@@ -791,6 +791,30 @@ klopt(onbekende_uid.antwoorden == [bw.GEWEIGERD], "agent: alleen onbekende accou
 kapot = NepAanroep()
 agent._methode(None, ":1.77", ag.PAD, "x", "BeginAuthentication", NepParams("te", "weinig"), kapot)
 klopt(kapot.antwoorden == [bw.GEWEIGERD], "agent: een fout in onze eigen code -> toch één antwoord (pkexec blijft niet hangen)")
+# Kan het venster niet open (een fout in onze eigen code), dan: 'geweigerd', het PAM-gesprek gestopt (de helper
+# wacht anders op een wachtwoord dat nooit komt), en het volgende verzoek kan gewoon.
+NepSessie.alle.clear()
+
+
+def kapotte_maker(verzoek, app_, mensen_):
+    v_ = maker(verzoek, app_, mensen_)
+
+    def toon():
+        raise RuntimeError("proef: het venster kan niet open")
+    v_.toon = toon
+    return v_
+
+
+agent2 = ag.Agent(None, NepGLib, None, None, autoriteit=NepAutoriteit(":1.5"), subject=NepSubject(),
+                  sessie_maker=NepSessie, venster_maker=kapotte_maker,
+                  accounts=lambda uids: bw.accounts(uids, ik=1000, gebruiker=nep_gebruiker))
+agent2.polkit_eigenaar = ":1.5"
+k1 = NepAanroep()
+agent2._methode(None, ":1.5", ag.PAD, "x", "BeginAuthentication", begin_params("kapot-1", uids=[1000]), k1)
+verwerk(50)
+klopt(k1.antwoorden == [bw.GEWEIGERD] and NepSessie.alle and NepSessie.alle[-1].geannuleerd
+      and not vensters_gemaakt[-1].isVisible() and agent2.lopend is None and agent2.wachtrij.bezig is None,
+      "agent: kan het venster niet open, dan één keer 'geweigerd', het PAM-gesprek stopt en de rij loopt door")
 aut.fout = NepFout("An authentication agent already exists for the given subject")
 klopt(agent._aanmelden(pogingen=1) is False and agent.code == 0,
       "agent: er is al een ander venster voor deze sessie -> stoppen zonder fout (systemd start niet steeds opnieuw)")

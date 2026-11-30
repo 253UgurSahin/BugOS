@@ -366,11 +366,15 @@ class Agent:
         except Exception:  # noqa: BLE001
             traceback.print_exc()
             self._beantwoord(item, "geweigerd")
-            if item.venster is not None:
-                try:
+            try:
+                if item.afhandeling is not None:
+                    # Het PAM-gesprek liep misschien al (de helper wacht op een wachtwoord): stoppen, en het venster
+                    # dicht. Het antwoord is al gegeven; annuleer() geeft er geen tweede.
+                    item.afhandeling.annuleer()
+                elif item.venster is not None:
                     item.venster.sluit()
-                except Exception:  # noqa: BLE001
-                    pass
+            except Exception:  # noqa: BLE001
+                pass
 
     def _echte_sessie(self, uid: int, cookie: str):
         """Het echte PAM-gesprek: polkit start daarvoor zijn helper (setuid root), die met PAM praat en het
