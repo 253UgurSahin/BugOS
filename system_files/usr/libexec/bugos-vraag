@@ -243,6 +243,21 @@ class Bericht(QTextEdit):
         # Smal mag: de tekst breekt toch overal af. Het venster bepaalt de echte breedte.
         return QSize(px(120), min(self.max_hoogte, px(20)))
 
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        """Een schuifbalk alleen als de tekst op de volle breedte echt niet past.
+
+        Met 'schuifbalk als het nodig is' bleef hij soms staan bij een tekst die wél paste (gezien bij 150 % met grote
+        letters): tijdens het opbouwen was het vak even smaller, de balk verscheen, en met de balk erbij werd de tekst
+        nét een regel langer dan het vak. Dus: past de tekst op de volle breedte, dan nooit een balk.
+
+        Let op: Qt roept dit aan als het binnenste vlak (viewport) van maat verandert, en e.size() is de maat van dat
+        vlak: smaller zolang de balk er staat. Daarom rekenen we met de maat van het hele tekstvak zelf."""
+        rand = 2 * self.frameWidth()   # 0 (geen kader), maar zo klopt het ook als dat ooit anders wordt
+        past = self._hoogte_voor(self.width() - rand) <= self.height() - rand
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff if past
+                                        else Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        super().resizeEvent(e)
+
     def schuift(self) -> bool:
         """Staat er meer tekst dan er in beeld past (dus met een schuifbalk)? Voor de tests."""
         return self.verticalScrollBar().maximum() > 0
@@ -280,7 +295,9 @@ class VraagVenster(QDialog):
         if soort == "fout":
             # Een fout krijgt een teken én kleur (docs/BRAND.md: kleur alleen is niet genoeg). Een zacht rood vlakje
             # met een rood uitroepteken in de lijnstijl van BugOS: duidelijk, maar niet schreeuwerig naast de rode knop.
-            self.chip = IcoonChip("lijn:uitroep", "rood", CHIP, vol=False)
+            # px(): met 'Grote letters' groeit het mee (net als de knoppen), anders werd het naast de grotere kop
+            # een klein vlekje.
+            self.chip = IcoonChip("lijn:uitroep", "rood", px(CHIP), vol=False)
             self.chip.setAccessibleName(t("Fout", "Error"))
             boven.addWidget(self.chip, 0, Qt.AlignmentFlag.AlignTop)
         self.bericht = Bericht(kop, uitleg, tekst.strip())
