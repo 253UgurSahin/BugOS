@@ -1049,8 +1049,13 @@ conf.write_text(json.dumps({"screens": [{"name": "s", "x": 0, "y": 0, "width": S
 # Details laten schuiven, anders vallen de knoppen onder de rand (482 px hoog bij 455 px vrij).
 rondes = [(s, False, taal) for s in SCHALEN for taal in ("nl", "en")] + \
     [(s, True, taal) for s in ("1", "1.5") for taal in ("nl", "en")]
-processen = []
-for schaal, groot, taal in rondes:
+# Drie rondes tegelijk, niet alle twaalf: elke ronde is een eigen Qt-proces, en lokaal draaien de tests acht tegelijk
+# (de rest van de tests mag niet lijden onder een piek van twaalf vensterprogramma's).
+TEGELIJK = 3
+
+
+def start_ronde(schaal: str, groot: bool, taal: str) -> subprocess.Popen:
+    """Eén opmaakronde in een eigen proces (QT_SCALE_FACTOR kan maar één keer per proces)."""
     thuis = TMP / f"opmaak-{schaal}-{groot}-{taal}"
     env = dict(os.environ)
     env.pop("LANGUAGE", None)
@@ -1058,17 +1063,23 @@ for schaal, groot, taal in rondes:
     loc = "nl_NL.UTF-8" if taal == "nl" else "en_US.UTF-8"
     env.update(QT_QPA_PLATFORM=f"offscreen:configfile={conf}", QT_SCALE_FACTOR=schaal, LC_ALL=loc, LANG=loc,
                PYTHONDONTWRITEBYTECODE="1")
-    processen.append(((schaal, groot, taal), subprocess.Popen(
+    return subprocess.Popen(
         [sys.executable, str(Path(__file__).resolve()), "--pas", schaal] + (["--groot"] if groot else []), env=env,
-        cwd=str(thuis),
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)))
+        cwd=str(thuis), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+
+uitslagen = []
+for i in range(0, len(rondes), TEGELIJK):
+    groep = [(r, start_ronde(*r)) for r in rondes[i:i + TEGELIJK]]
+    for r, p in groep:
+        try:
+            uit, err = p.communicate(timeout=300)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            uit, err = p.communicate()
+        uitslagen.append((r, uit, err))
 teksten: dict = {}
-for (schaal, groot, taal), p in processen:
-    try:
-        uit, err = p.communicate(timeout=300)
-    except subprocess.TimeoutExpired:
-        p.kill()
-        uit, err = p.communicate()
+for (schaal, groot, taal), uit, err in uitslagen:
     naam = f"{float(schaal) * 100:.0f}%" + (" grote letters" if groot else "") + f" {taal}"
     problemen = [r for r in uit.splitlines() if r.startswith("PAS ")]
     maten = [r.split(" ", 1)[1] for r in uit.splitlines() if r.startswith("MAAT ")]
