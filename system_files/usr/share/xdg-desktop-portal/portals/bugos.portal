@@ -1,0 +1,7 @@
+# BugOS: de bestandskiezer voor apps uit de Winkel (Flatpak). Zegt tegen xdg-desktop-portal dat er een portal
+# 'bugos' is die bestanden laat kiezen (FileChooser), en onder welke D-Bus-naam hij te vinden is. Welke apps hem
+# krijgen, staat in /etc/xdg-desktop-portal/kde-portals.conf (niet met het oude 'UseIn=': dat noemt xdg-desktop-portal
+# 1.22 verouderd). Het programma zelf: /usr/libexec/bugos-kiezer-portal (bugos_kiezer_portal.py).
+[portal]
+DBusName=org.freedesktop.impl.portal.desktop.bugos
+Interfaces=org.freedesktop.impl.portal.FileChooser;

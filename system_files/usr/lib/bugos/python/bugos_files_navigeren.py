@@ -2,7 +2,8 @@
 
 Jip-en-Janneke: links de vaste plekken en schijven, bovenin het pad (kruimels),
 en de knoppen Terug, Vooruit en Omhoog. Dit is een stukje van het venster
-(Bestanden in bugos_files_venster.py erft het).
+(Bestanden in bugos_files_venster.py erft het). Het pad zelf (kruimel_delen en
+vul_kruimels) deelt Bestanden met de BugOS-bestandskiezer (bugos_kiezer).
 """
 
 from __future__ import annotations
@@ -18,7 +19,108 @@ from bugos_files_plekken import HERKOMST_ROL, INFO_ROL, PAD_ROL, plekken, schijf
 from bugos_files_acties import prullenbak_inhoud
 from PySide6.QtCore import QModelIndex, Qt
 from PySide6.QtGui import QFontMetrics, QStandardItem
-from PySide6.QtWidgets import QLabel, QPushButton
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
+
+
+# ================================================================ het pad (kruimels) ===
+# Het pad bovenin ('Thuis › Documenten › Werk'): uitgerekend en passend gemaakt op één plek. Bestanden
+# (Navigeren.bouw_pad hieronder) en de BugOS-bestandskiezer (bugos_kiezer) gebruiken allebei deze twee functies, zodat
+# het inkorten (U272) en de namen voor de schermlezer (U281) overal hetzelfde werken. Dit stond eerst in bouw_pad zelf;
+# het is precies zo hierheen verhuisd, zonder iets aan het gedrag van Bestanden te veranderen.
+
+def kruimel_delen(huidig: Path, hier) -> list[tuple[str, Path]]:
+    """De stukjes van het pad naar 'huidig': (naam, map) van links naar rechts.
+
+    Van waar tellen we? Een open schijf ('hier', een bugos_drives.Schijf, of None), anders Thuis als de map daarin
+    ligt, anders de hele computer. Meer dan vijf stukjes: de middelste worden één '…' (die opent de map ervoor)."""
+    delen: list[tuple[str, Path]] = []
+    wortel_naam, wortel = t("Computer", "Computer"), Path("/")
+    if hier:
+        wortel_naam, wortel = hier.naam, Path(hier.wortel)
+    if wortel == Path("/") and (huidig == thuis() or zit_in(huidig, thuis())):
+        wortel_naam, wortel = t("Thuis", "Home"), thuis()
+    delen.append((wortel_naam, wortel))
+    try:
+        rest = huidig.resolve().relative_to(wortel.resolve()).parts
+    except ValueError:
+        rest = huidig.parts[1:]
+    p = wortel
+    for deel in rest:
+        p = p / deel
+        delen.append((deel, p))
+    if len(delen) > 5:
+        delen = delen[:1] + [("…", delen[-4][1])] + delen[-3:]
+    return delen
+
+
+def vul_kruimels(vak: QFrame, lay: QHBoxLayout, delen: list[tuple[str, Path]], ga_naar,
+                 minimum: int | None = None) -> int:
+    """Zet de kruimelknoppen voor 'delen' in 'lay' (de layout van het vak QFrame#pad), passend in de breedte van 'vak'.
+
+    Een klik op een kruimel roept ga_naar(map) aan. minimum: met minder ruimte dan dit wordt toch gerekend (Bestanden:
+    px(200), zijn pad is nooit smaller); de bestandskiezer geeft een kleinere waarde, want zijn pad kan op 150 % met
+    grote letters smaller zijn. Geeft terug hoeveel breedte de knoppen samen echt willen (sizeHint, met de marges van
+    de layout): de kiezer kijkt daarmee of het past, en probeert het anders met minder stukjes."""
+    # Wat er nog stond (de kruimels van de vorige map) eerst weg.
+    while lay.count():
+        w = lay.takeAt(0).widget()
+        if w:
+            w.deleteLater()
+    # Past het niet in de balk? Lange namen in het midden inkorten ('Geschie…stuk', de hele naam als tip), en
+    # zo nodig meer mappen achter '…' zetten. De laatste (waar je nu bent) blijft zo lang mogelijk heel (U272).
+    # Meten met een echte knop in de stijl van het pad: de letter en wat een knop om zijn tekst heen nodig heeft.
+    proef = QPushButton("x", vak)
+    proef.setObjectName("kruimel")
+    proef.setProperty("laatste", "true")   # vet: reken ruim
+    proef.ensurePolished()
+    fm = QFontMetrics(proef.font())
+    rand = proef.sizeHint().width() - fm.horizontalAdvance("x") + 16   # plus het pijltje ervoor
+    proef.deleteLater()
+    ruimte = max(vak.width() - 20, px(200) if minimum is None else minimum)
+    kort, lang = px(110), max(ruimte // 2, px(140))
+
+    def breedte(lijst) -> int:
+        return sum(min(fm.horizontalAdvance(n), lang if j == len(lijst) - 1 else kort) + rand
+                   for j, (n, _d) in enumerate(lijst))
+
+    while breedte(delen) > ruimte and len(delen) > 2:
+        if delen[1][0] == "…":
+            if len(delen) <= 3:
+                break
+            delen = delen[:2] + delen[3:]
+            delen[1] = ("…", delen[2][1].parent)
+        else:
+            delen = delen[:1] + [("…", delen[1][1])] + delen[2:]
+    nodig = 0
+    for i, (naam, doel) in enumerate(delen):
+        if i:
+            pijl = QLabel()
+            pijl.setPixmap(lijn_icoon("rechts", "tekst3", 14, gekozen=None).pixmap(14, 14))
+            lay.addWidget(pijl)
+            nodig += 14
+        if i == len(delen) - 1:   # de laatste krijgt wat er over is
+            maxw = max(ruimte - sum(min(fm.horizontalAdvance(n), kort) + rand for n, _d in delen[:-1]) - rand,
+                       px(60))
+        else:
+            maxw = kort
+        zichtbaar = fm.elidedText(naam, Qt.TextElideMode.ElideMiddle, maxw)
+        k = QPushButton(zichtbaar.replace("&", "&&"))   # een & in een mapnaam is geen sneltoets (U210)
+        if zichtbaar != naam:
+            k.setToolTip(platte_tip(naam))
+        # Een schermlezer hoort de hele naam, ook als hij ingekort is; '…' zegt welke map hij opent (U281).
+        k.setAccessibleName(doel.name if naam == "…" else naam)
+        if naam == "…":
+            k.setToolTip(platte_tip(str(doel)))
+        k.setObjectName("kruimel")
+        k.setProperty("laatste", "true" if i == len(delen) - 1 else "false")
+        k.setCursor(Qt.CursorShape.PointingHandCursor)
+        k.clicked.connect(lambda _=False, d=doel: ga_naar(d))
+        lay.addWidget(k)        # (de layout hangt de knop meteen in het vak: dan geldt de stijl van #kruimel)
+        k.ensurePolished()      # de stijl nu al toepassen, anders klopt sizeHint hieronder nog niet
+        nodig += k.sizeHint().width()
+    lay.addStretch(1)
+    marge = lay.contentsMargins()
+    return nodig + marge.left() + marge.right() + lay.spacing() * max(0, 2 * len(delen) - 2)
 
 
 class Navigeren:
@@ -278,71 +380,9 @@ class Navigeren:
             return
         self.setWindowTitle(self.venster_titel())
         self.pas_knoppen()
-        # Van waar tellen we? Thuis, een schijf, of de hele computer.
-        delen: list[tuple[str, Path]] = []
-        wortel_naam, wortel = t("Computer", "Computer"), Path("/")
-        if hier:
-            wortel_naam, wortel = hier.naam, Path(hier.wortel)
-        if wortel == Path("/") and (self.huidig == thuis() or zit_in(self.huidig, thuis())):
-            wortel_naam, wortel = t("Thuis", "Home"), thuis()
-        delen.append((wortel_naam, wortel))
-        try:
-            rest = self.huidig.resolve().relative_to(wortel.resolve()).parts
-        except ValueError:
-            rest = self.huidig.parts[1:]
-        p = wortel
-        for deel in rest:
-            p = p / deel
-            delen.append((deel, p))
-        if len(delen) > 5:
-            delen = delen[:1] + [("…", delen[-4][1])] + delen[-3:]
-        # Past het niet in de balk? Lange namen in het midden inkorten ('Geschie…stuk', de hele naam als tip), en
-        # zo nodig meer mappen achter '…' zetten. De laatste (waar je nu bent) blijft zo lang mogelijk heel (U272).
-        # Meten met een echte knop in de stijl van het pad: de letter en wat een knop om zijn tekst heen nodig heeft.
-        proef = QPushButton("x", self.pad_vak)
-        proef.setObjectName("kruimel")
-        proef.setProperty("laatste", "true")   # vet: reken ruim
-        proef.ensurePolished()
-        fm = QFontMetrics(proef.font())
-        rand = proef.sizeHint().width() - fm.horizontalAdvance("x") + 16   # plus het pijltje ervoor
-        proef.deleteLater()
+        # Van waar tellen we (Thuis, een schijf of de hele computer), en de kruimels passend in de balk (U272/U281).
+        # Dat staat bovenin dit bestand (kruimel_delen, vul_kruimels), zodat de BugOS-bestandskiezer (bugos_kiezer)
+        # precies hetzelfde pad bouwt. De breedte onthouden we hier: pad_passend bouwt het pad alleen opnieuw als die
+        # verandert.
         self._pad_breedte = self.pad_vak.width()
-        ruimte = max(self.pad_vak.width() - 20, px(200))
-        kort, lang = px(110), max(ruimte // 2, px(140))
-
-        def breedte(lijst) -> int:
-            return sum(min(fm.horizontalAdvance(n), lang if j == len(lijst) - 1 else kort) + rand
-                       for j, (n, _d) in enumerate(lijst))
-
-        while breedte(delen) > ruimte and len(delen) > 2:
-            if delen[1][0] == "…":
-                if len(delen) <= 3:
-                    break
-                delen = delen[:2] + delen[3:]
-                delen[1] = ("…", delen[2][1].parent)
-            else:
-                delen = delen[:1] + [("…", delen[1][1])] + delen[2:]
-        for i, (naam, doel) in enumerate(delen):
-            if i:
-                pijl = QLabel()
-                pijl.setPixmap(lijn_icoon("rechts", "tekst3", 14, gekozen=None).pixmap(14, 14))
-                self.pad_lay.addWidget(pijl)
-            if i == len(delen) - 1:   # de laatste krijgt wat er over is
-                maxw = max(ruimte - sum(min(fm.horizontalAdvance(n), kort) + rand for n, _d in delen[:-1]) - rand,
-                           px(60))
-            else:
-                maxw = kort
-            zichtbaar = fm.elidedText(naam, Qt.TextElideMode.ElideMiddle, maxw)
-            k = QPushButton(zichtbaar.replace("&", "&&"))   # een & in een mapnaam is geen sneltoets (U210)
-            if zichtbaar != naam:
-                k.setToolTip(platte_tip(naam))
-            # Een schermlezer hoort de hele naam, ook als hij ingekort is; '…' zegt welke map hij opent (U281).
-            k.setAccessibleName(doel.name if naam == "…" else naam)
-            if naam == "…":
-                k.setToolTip(platte_tip(str(doel)))
-            k.setObjectName("kruimel")
-            k.setProperty("laatste", "true" if i == len(delen) - 1 else "false")
-            k.setCursor(Qt.CursorShape.PointingHandCursor)
-            k.clicked.connect(lambda _=False, d=doel: self.ga_naar(d))
-            self.pad_lay.addWidget(k)
-        self.pad_lay.addStretch(1)
+        vul_kruimels(self.pad_vak, self.pad_lay, kruimel_delen(self.huidig, hier), self.ga_naar)

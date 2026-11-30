@@ -215,7 +215,8 @@ def cli(args: list[str]) -> int:
 def venster(apk: str) -> int:
     from bugos_ui import Banner, Chip, Kaart, Knop, label, maak_app, t, uitvoeren, vraag_ja
     from PySide6.QtCore import QProcess, QTimer
-    from PySide6.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QProgressBar, QVBoxLayout, QWidget
+    from PySide6.QtWidgets import QApplication, QHBoxLayout, QProgressBar, QVBoxLayout, QWidget
+    import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
 
     class Android(QWidget):
         def __init__(self):
@@ -471,8 +472,8 @@ def venster(apk: str) -> int:
                 self.doe("installeer", pad)
 
         def kies_apk(self) -> None:
-            pad, _ = QFileDialog.getOpenFileName(self, t("Een Android-app kiezen", "Choose an Android app"),
-                                                 str(Path.home() / "Downloads"), "Android-app (*.apk)")
+            pad = kiezer.kies_bestand(self, t("Een Android-app kiezen", "Choose an Android app"),
+                                      str(Path.home() / "Downloads"), t("Android-app (*.apk)", "Android app (*.apk)"))
             if pad:
                 self.apk = pad
                 self.vraag_apk()

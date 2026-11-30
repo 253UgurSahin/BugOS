@@ -3203,18 +3203,18 @@ class Winkel(Venster):
     def kies_exe(self) -> None:
         """Een .exe of .msi kiezen en openen met bugos-exe. Eén plek voor deze bestandskiezer: krijgt BugOS een eigen
         kiezer (in de stijl van Bestanden) in plaats van die van KDE, dan verandert alleen dit."""
-        from PySide6.QtWidgets import QFileDialog
-        pad, _ = QFileDialog.getOpenFileName(self, t("Een Windows-programma kiezen", "Choose a Windows program"),
-                                             str(Path.home() / "Downloads"),
-                                             t("Windows-programma's (*.exe *.msi)", "Windows programs (*.exe *.msi)"))
+        import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
+        pad = kiezer.kies_bestand(self, t("Een Windows-programma kiezen", "Choose a Windows program"),
+                                  str(Path.home() / "Downloads"),
+                                  t("Windows-programma's (*.exe *.msi)", "Windows programs (*.exe *.msi)"))
         if pad:
             start("bugos-exe", pad)
 
     def kies_apk(self) -> None:
         """Een .apk kiezen en installeren met bugos-android (dat vraagt het eerst). Zie kies_exe."""
-        from PySide6.QtWidgets import QFileDialog
-        pad, _ = QFileDialog.getOpenFileName(self, t("Een Android-app kiezen", "Choose an Android app"),
-                                             str(Path.home() / "Downloads"), "Android (*.apk)")
+        import bugos_kiezer as kiezer
+        pad = kiezer.kies_bestand(self, t("Een Android-app kiezen", "Choose an Android app"),
+                                  str(Path.home() / "Downloads"), t("Android-app (*.apk)", "Android app (*.apk)"))
         if pad:
             start("bugos-android", pad)
 

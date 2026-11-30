@@ -15,8 +15,9 @@ from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, KiesDialoog, Kolo
 from bugos_settings_systeem import Schakelaars
 from PySide6.QtCore import QProcess, QSize, Qt, QTimer
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import (QButtonGroup, QDialog, QFileDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout,
+from PySide6.QtWidgets import (QButtonGroup, QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout,
                                QWidget)
+import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
 
 MIC = "microfoon" if "microfoon" in bugos_ui.LIJN else "geluid"
 TEST_SECONDEN = 20              # de microfoontest stopt vanzelf
@@ -1172,8 +1173,8 @@ class UiterlijkPagina(Schakelaars, Blad):
         # De echte map Afbeeldingen (ook als je later een andere taal koos) (U114).
         from bugos_files_plekken import xdg_map
         map_ = xdg_map("PICTURES", "Pictures")
-        pad, _ = QFileDialog.getOpenFileName(self, t("Kies een foto", "Choose a photo"),
-                                             str(map_ if map_.exists() else Path.home()),
-                                             t("Foto's (*.jpg *.jpeg *.png *.webp)", "Photos (*.jpg *.jpeg *.png *.webp)"))
+        pad = kiezer.kies_bestand(self, t("Kies een foto", "Choose a photo"),
+                                  str(map_ if map_.exists() else Path.home()),
+                                  t("Foto's (*.jpg *.jpeg *.png *.webp)", "Photos (*.jpg *.jpeg *.png *.webp)"))
         if pad:
             self.zet_achtergrond(pad)
