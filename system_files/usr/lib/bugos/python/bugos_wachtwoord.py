@@ -670,7 +670,7 @@ def voorbeeld(staat: str = "begin") -> dict:
         verzoek = Verzoek("org.bugos.android", t("Typ je wachtwoord om Android-apps klaar te zetten of te verwijderen",
                                                  "Enter your password to set up or remove Android apps"),
                           "", {}, "voorbeeld", [m.uid for m in mensen])
-        app = App("Android-apps", "bugos-android", "/usr/bin/python3 /usr/bin/bugos-android")
+        app = App(t("Android-apps", "Android apps"), "bugos-android", "/usr/bin/python3 /usr/bin/bugos-android")
         opdracht = ""
     regels = [(t("Actie", "Action"), verzoek.action_id),
               (t("Gevraagd door", "Requested by"), "{programma} (pid 4242)".format(programma=app.programma))]

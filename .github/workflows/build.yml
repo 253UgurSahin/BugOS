@@ -148,6 +148,12 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_switch_stick.py
       - name: Quarantaine testen (een app proberen zonder dat hij bij je bestanden kan; met nep-bwrap en, als die werkt, een echte)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_quarantaine.py
+      # Het eigen wachtwoordvenster (polkit-agent). PyGObject, de polkit-typelib en dbus-daemon: voor de proef met de
+      # echte D-Bus-code op een eigen, lege bus; desktop-file-utils voor de starter. Geen polkitd en geen wachtwoord.
+      - name: Wachtwoordvenster testen (de eigen polkit-agent van BugOS; met nep-PAM, nep-polkitd en een eigen D-Bus)
+        run: |
+          sudo apt-get install -y -qq gir1.2-polkit-1.0 python3-gi dbus desktop-file-utils >/dev/null
+          QT_QPA_PLATFORM=offscreen python3 tools/test_wachtwoord.py
       - name: Android-apps testen (klaarzetten, een .apk installeren, F-Droid, verwijderen; met een nep-Waydroid)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_android.py
       - name: Programma's van buiten de Winkel testen (AppImage, Windows-programma's, onderdelen van Microsoft, Microsoft 365)

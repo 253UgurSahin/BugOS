@@ -124,17 +124,24 @@ class Agent:
     def start(self) -> bool:
         """Het object op de bus zetten en bij polkitd aanmelden. False: lukte niet (zie self.code)."""
         Gio = self.Gio  # noqa: N806
-        if self.bus is None:
-            # De gedeelde verbinding: Polkit.Authority gebruikt dezelfde, en polkitd belt ons op de naam waarmee we
-            # ons aanmeldden. Een eigen verbinding zou een andere naam hebben, en dan kwam er nooit iets binnen.
-            self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
-        info = Gio.DBusNodeInfo.new_for_xml(AGENT_XML).interfaces[0]
-        # register_object_with_closures2: GLib 2.84+ (daar geeft register_object een DeprecationWarning). Op een
-        # oudere GLib (Ubuntu in CI: 2.80) bestaat alleen register_object, met dezelfde aanroep.
-        registreer = getattr(self.bus, "register_object_with_closures2", None) or self.bus.register_object
-        self.reg_id = registreer(PAD, info, self._methode, None, None)
-        if self.autoriteit is None:
-            self.autoriteit = self.Polkit.Authority.get_sync(None)
+        try:
+            if self.bus is None:
+                # De gedeelde verbinding: Polkit.Authority gebruikt dezelfde, en polkitd belt ons op de naam waarmee
+                # we ons aanmeldden. Een eigen verbinding zou een andere naam hebben, en dan kwam er nooit iets binnen.
+                self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+            info = Gio.DBusNodeInfo.new_for_xml(AGENT_XML).interfaces[0]
+            # register_object_with_closures2: GLib 2.84+ (daar geeft register_object een DeprecationWarning). Op een
+            # oudere GLib (Ubuntu in CI: 2.80) bestaat alleen register_object, met dezelfde aanroep.
+            registreer = getattr(self.bus, "register_object_with_closures2", None) or self.bus.register_object
+            self.reg_id = registreer(PAD, info, self._methode, None, None)
+            if self.autoriteit is None:
+                self.autoriteit = self.Polkit.Authority.get_sync(None)
+        except self.GLib.Error as e:
+            # Geen systeembus of geen polkit: dan kan geen enkel wachtwoordvenster werken. Netjes stoppen (systemd
+            # probeert het opnieuw; na drie keer neemt het venster van KDE het over).
+            log(f"geen verbinding met de systeembus of polkit: {e.message}")
+            self.code = 1
+            return False
         self.autoriteit.connect("notify::owner", self._polkit_veranderd)
         if self.subject is None:
             # Als systemd-gebruikersdienst zit dit proces in geen enkele sessie; libpolkit neemt dan de 'Display'-

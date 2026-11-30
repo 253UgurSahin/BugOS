@@ -18,12 +18,15 @@ from __future__ import annotations
 import os
 import threading
 
-from PySide6.QtCore import QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPainterPath
-from PySide6.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLineEdit, QSizePolicy, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout,
+    QWidget,
+)
 
 # Eerst bugos_ui: die laadt onderaan zelf bugos_shell (anders een kringetje bij het laden).
-from bugos_ui import K, IcoonChip, Knop, label, lijn_icoon, px, schermmaat
+from bugos_ui import TITELBALK, K, IcoonChip, Knop, label, lijn_icoon, px, schermmaat, vrije_ruimte
 from bugos_base import kwin_script, t
 from bugos_shell import als_dialoog
 from bugos_wachtwoord import Account, caps_lock_aan, is_wachtwoordvraag
@@ -235,6 +238,45 @@ class WachtwoordVeld(QLineEdit):
         self.clear()
 
 
+class DetailsVak(QScrollArea):
+    """Het vak met Details: even hoog als de tekst, zonder rand of balk. Alleen als het venster anders niet op het
+    scherm past, maakt het venster het lager (max_hoogte), en schuift de tekst omhoog en omlaag (nooit opzij: de
+    tekst breekt af). Zo blijven Annuleren en Toestaan altijd in beeld, ook met grote letters op 150 %."""
+
+    ONBEPERKT = 1 << 20
+
+    def __init__(self, tekst: QLabel):
+        super().__init__()
+        self.tekst = tekst
+        self.max_hoogte = self.ONBEPERKT
+        self.setWidget(tekst)
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self.viewport().setAutoFillBackground(False)
+        beleid = self.sizePolicy()
+        beleid.setHeightForWidth(True)
+        self.setSizePolicy(beleid)
+
+    def zet_max(self, hoogte: int) -> None:
+        """Een nieuwe grens. updateGeometry(): de layout van Qt onthoudt de hoogte per breedte, en vergeet die
+        alleen dan (anders bleef het vak even hoog als eerst)."""
+        if hoogte != self.max_hoogte:
+            self.max_hoogte = hoogte
+            self.updateGeometry()
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802
+        return True
+
+    def heightForWidth(self, breed: int) -> int:  # noqa: N802
+        return min(self.tekst.heightForWidth(breed), self.max_hoogte)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        breed = self.width() if self.width() > 0 else self.tekst.sizeHint().width()
+        return QSize(self.tekst.sizeHint().width(), self.heightForWidth(breed))
+
+
 class WachtwoordVenster(QDialog):
     """Zegt in gewone woorden wat er gevraagd wordt en door wie, en vraagt het wachtwoord van een beheerder.
 
@@ -309,11 +351,13 @@ class WachtwoordVenster(QDialog):
         self.regel.setVisible(False)
         veld_en_regel.addWidget(self.regel)
         kolom.addLayout(veld_en_regel)
-        # 6. Details (dicht): voor wie meekijkt of helpt. Selecteerbaar, om over te nemen.
+        # 6. Details (dicht): voor wie meekijkt of helpt. Selecteerbaar, om over te nemen. In een vak dat alleen
+        #    schuift als het venster anders niet op het scherm past (zie DetailsVak).
         self.details = label("\n".join("{k}: {w}".format(k=k, w=w) for k, w in (details or [])), "klein",
                              kopieerbaar=True)
-        self.details.setVisible(False)
-        kolom.addWidget(self.details)
+        self.details_vak = DetailsVak(self.details)
+        self.details_vak.setVisible(False)
+        kolom.addWidget(self.details_vak)
         midden.addLayout(kolom, 1)
         lay.addLayout(midden)
 
@@ -467,12 +511,6 @@ class WachtwoordVenster(QDialog):
         self.show()
         self.raise_()
         self.activateWindow()
-        # Vraagt PAM nog niet om het wachtwoord (meestal ±50 ms, met een vingerafdruklezer langer), dan houdt het
-        # venster zelf de focus, niet 'Details' (zie _knoppen_bijwerken). Komt de vraag, dan gaat de focus naar het veld.
-        if self.veld.isEnabled():
-            self.veld.setFocus()
-        else:
-            self.setFocus(Qt.FocusReason.OtherFocusReason)
         if QGuiApplication.platformName().startswith(("wayland", "xcb")):
             # Even wachten tot KWin het venster kent; twee keer, want een trage computer kan het eerste missen.
             for ms in (150, 900):
@@ -488,6 +526,13 @@ class WachtwoordVenster(QDialog):
 
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)
+        # De eerste focus: het veld als je kunt typen. Anders (PAM vraagt nog niet, meestal ±50 ms, met een
+        # vingerafdruklezer langer; of we controleren) het venster zelf: Qt gaf hem anders aan 'Details' (een rode
+        # rand, en spatie klapte Details open). Komt de vraag van PAM, dan gaat de focus naar het veld (toon_vraag).
+        if self.veld.isEnabled():
+            self.veld.setFocus(Qt.FocusReason.OtherFocusReason)
+        else:
+            self.setFocus(Qt.FocusReason.OtherFocusReason)
         self._pas_maat()
         self._caps_bijwerken(-1)
         if caps_lock_aan() is not None:
@@ -499,16 +544,33 @@ class WachtwoordVenster(QDialog):
 
     def _pas_maat(self) -> None:
         """Precies de inhoud (zoals VraagDialoog): dan geeft KWin geen knop 'maximaliseren' (C-07), en groeit het
-        venster mee als er een melding of Details bij komt."""
+        venster mee als er een melding of Details bij komt. Past het met Details open niet op het scherm (grote
+        letters op 150 %: 482 px hoog bij 455 px vrij), dan wordt alleen het vak Details lager en schuift het: de
+        knoppen Annuleren en Toestaan mogen nooit onder de rand verdwijnen."""
         lay, breed = self.layout(), self.minimumWidth()
         if lay is None:
             return
+        self.details_vak.zet_max(DetailsVak.ONBEPERKT)
+        hoog = self._hoogte(lay, breed)
+        vrij = vrije_ruimte(self.screen())
+        if vrij is not None and self.details_vak.isVisibleTo(self):
+            past = max(200, vrij.height() - TITELBALK)    # zoals schermmaat: met de titelbalk van KWin erbij
+            if hoog > past:
+                heel = self.details_vak.heightForWidth(max(1, self.details_vak.width()))
+                self.details_vak.zet_max(max(px(54), heel - (hoog - past)))   # minstens drie regels
+                hoog = self._hoogte(lay, breed)
+        self.setFixedSize(breed, hoog)
+
+    @staticmethod
+    def _hoogte(lay, breed: int) -> int:
+        """De hoogte die de inhoud nodig heeft bij deze breedte (afgebroken tekst telt mee)."""
+        lay.invalidate()
         lay.activate()
         hoog = lay.totalHeightForWidth(breed) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
-        self.setFixedSize(breed, max(hoog, lay.totalMinimumSize().height()))
+        return max(hoog, lay.totalMinimumSize().height())
 
     def _details(self, aan: bool) -> None:
-        self.details.setVisible(aan)
+        self.details_vak.setVisible(aan)
         self.details_knop.setIcon(lijn_icoon("onder" if aan else "rechts", "tekst", 18, gekozen=None))
         self._pas_maat()
 
