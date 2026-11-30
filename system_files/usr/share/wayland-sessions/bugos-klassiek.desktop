@@ -1,9 +1,22 @@
+# BugOS: de terugweg naar het klassieke bureaublad, als keuze op het inlogscherm (docs/STANDALONE.md, fase 4).
+#
+# De naam is 'BugOS klassiek', zonder '(Plasma)': op het inlogscherm hoort niemand te lezen welk KDE-onderdeel eronder
+# zit. De gewone sessie heet 'BugOS' (plasma.desktop, hernoemd in style.sh).
+#
+# Welke sessie een nieuwe gebruiker voorgekozen krijgt (nagekeken in de broncode):
+#  - Plasma Login (de standaard): zet sessiebestanden die met 'plasma' beginnen altijd vooraan, dan op naam
+#    (plasma-login-manager Plasma/6.8, sessionmodel.cpp), en kiest de eerste als je nog nooit een sessie koos
+#    (GreeterState.qml). Dus 'BugOS' (plasma.desktop). Daarom heet dit bestand NIET plasma-iets.
+#  - SDDM (alleen in de proef, bugos-inlogscherm): zet de bestanden op bestandsnaam en kiest zonder eerdere aanmelding
+#    de eerste; dan staat dit bestand vóór plasma.desktop. Daarvoor hoort het BugOS-thema van SDDM 'BugOS' te kiezen.
+#
+# Inloggers lezen '#'-regels als uitleg (KDesktopFile van KDE en de eigen lezer van SDDM 0.21 slaan ze over).
 [Desktop Entry]
 Type=Application
-Name=BugOS classic (Plasma)
-Name[nl]=BugOS klassiek (Plasma)
-Comment=The classic BugOS desktop, if the new one does not work well (docs/STANDALONE.md)
-Comment[nl]=Het klassieke BugOS-bureaublad, als het nieuwe niet goed werkt (docs/STANDALONE.md)
+Name=BugOS classic
+Name[nl]=BugOS klassiek
+Comment=The classic BugOS desktop, for when the new one does not work well
+Comment[nl]=Het klassieke BugOS-bureaublad, voor als het nieuwe niet goed werkt
 Exec=/usr/bin/bugos-sessie klassiek
 DesktopNames=KDE
 X-KDE-PluginInfo-Version=1

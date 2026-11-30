@@ -280,7 +280,10 @@ PreviewImage=file:///usr/share/wallpapers/bugos/contents/screenshot.jpg
 EOF
 fi
 # Fase 4 (docs/STANDALONE.md): de gewone sessie is het nieuwe BugOS-bureaublad (bugos-schil), dus op het inlogscherm
-# heet hij 'BugOS', niet 'Plasma (Wayland)'. Het klassieke bureaublad is de sessie 'BugOS klassiek (Plasma)'.
+# heet hij 'BugOS', niet 'Plasma (Wayland)'. Het klassieke bureaublad is de sessie 'BugOS klassiek'
+# (wayland-sessions/bugos-klassiek.desktop). Plasma Login zet 'BugOS' bovenaan en kiest hem voor een nieuwe gebruiker:
+# het zet sessiebestanden die met 'plasma' beginnen altijd eerst (broncode plasma-login-manager Plasma/6.8,
+# sessionmodel.cpp), en neemt de eerste als je nog nooit een sessie koos (GreeterState.qml).
 if [ -f /usr/share/wayland-sessions/plasma.desktop ]; then
     sed -i -e '/^Name\[/d' -e '/^Comment\[/d' -e 's/^Name=.*/Name=BugOS/' \
         -e 's/^Comment=.*/Comment=The BugOS desktop/' /usr/share/wayland-sessions/plasma.desktop
