@@ -292,5 +292,69 @@ if [ -d "$REPO/tools" ]; then
     done
 fi
 
+# >>> sneltoetsen (style.sh kde_sneltoetsen_uit, bugos-panel stap 8; docs/PROGRAMMAS.md "Sneltoetsen zoals in Windows")
+# 8. Geen Windows-toets opent nog een KDE-programma. KWin (kglobalaccel 6.8) haalt de standaardtoetsen van programma's
+#    uit /usr/share/kglobalaccel (een koppeling naar het .desktop-bestand, of een eigen bestand van het pakket) EN uit
+#    elke app in /usr/share/applications met X-KDE-Shortcuts (ook een verborgen app). tools/test_sneltoetsen.py test
+#    hetzelfde met een kopie van Spectacle's bestand; hier met het echte beeld.
+for f in org.kde.spectacle.desktop org.kde.dolphin.desktop systemsettings.desktop org.kde.plasma.emojier.desktop \
+    org.kde.krunner.desktop org.kde.plasma-systemmonitor.desktop; do
+    [ -e "/usr/share/applications/$f" ] || continue
+    klopt '! grep -q "^X-KDE-Shortcuts=" "/usr/share/applications/$f" && ! grep -qs "^X-KDE-Shortcuts=" "/usr/share/kglobalaccel/$f"' \
+        "sneltoetsen: $f heeft geen eigen sneltoetsen meer (BugOS heeft er een eigen app of toets voor)"
+done
+for f in org.kde.plasma.emojier.desktop org.kde.krunner.desktop org.kde.plasma-systemmonitor.desktop; do
+    klopt '[ ! -e "/usr/share/kglobalaccel/$f" ]' "sneltoetsen: /usr/share/kglobalaccel/$f is weg (Win+., Alt+Spatie en Alt+F2, Win+Esc)"
+done
+# De koppelingen van de BugOS-apps wijzen echt naar een bestand met een sneltoets (een kapotte koppeling: de toets
+# doet niets, zonder foutmelding).
+for app in bugos-task-manager bugos-files bugos-settings bugos-knip; do
+    klopt '[ -f "/usr/share/kglobalaccel/$app.desktop" ] && grep -q "^X-KDE-Shortcuts=." "/usr/share/kglobalaccel/$app.desktop"' \
+        "sneltoetsen: /usr/share/kglobalaccel/$app.desktop wijst naar de app, met een sneltoets"
+done
+# Geen ander programma (van KDE of een ander pakket) heeft nog een toets die bij BugOS hoort of die naar het programma
+# moet gaan, op geen van beide plekken. Toetsen staan achter X-KDE-Shortcuts= met komma's of een letterlijke \t ertussen.
+bezet="$(python3 - <<'EOF'
+import glob, os
+WINDOWS = {"Meta+R", "Meta+S", "Meta+Up", "Meta+Down", "Print", "Meta+Print", "Shift+Print", "Meta+Shift+S",
+           "Meta+Esc", "Meta+.", "Alt+Space", "Alt+F2", "Meta+E", "Meta+I", "Tools"} | {f"Ctrl+F{n}" for n in range(1, 13)}
+uit = []
+for pad in sorted(glob.glob("/usr/share/kglobalaccel/*.desktop")) + sorted(glob.glob("/usr/share/applications/*.desktop")):
+    if os.path.basename(pad).startswith("bugos-"):
+        continue
+    try:
+        regels = open(pad, encoding="utf-8", errors="replace").read().splitlines()
+    except OSError:
+        continue
+    for regel in regels:
+        if regel.startswith("X-KDE-Shortcuts="):
+            for toets in regel.split("=", 1)[1].replace("\\t", ",").split(","):
+                if toets.strip() in WINDOWS:
+                    uit.append(f"{os.path.basename(pad)}: {toets.strip()}")
+print(" ".join(uit[:8]))
+EOF
+)"
+klopt '[ -z "$bezet" ]' "sneltoetsen: geen ander programma heeft nog een toets van BugOS ${bezet:+($bezet)}"
+# De namen die bugos-panel stap 8 gebruikt, moeten in deze KWin en Plasma bestaan: anders doet die stap stilletjes
+# niets (KDE kan een actie een andere naam geven). KWin: gewone tekst in libkwin; Plasma: UTF-16 (QStringLiteral).
+for a in "Window Maximize" "Window Restore" "Window Quick Tile Top" "Window Quick Tile Bottom" "Switch to Desktop %1"; do
+    klopt 'strings -a /usr/lib64/libkwin.so.6 | grep -qxF "$a"' "sneltoetsen: KWin kent de actie '$a'"
+done
+for a in "activate application launcher" "show dashboard"; do
+    klopt 'strings -a -el /usr/bin/plasmashell | grep -qxF "$a"' "sneltoetsen: Plasma kent de actie '$a'"
+done
+klopt 'find /usr/lib64/qt6/plugins/kwin -name "*windowview*" -print0 | xargs -0r strings -a -el | grep -qx "ExposeClass"' \
+    "sneltoetsen: KWin's vensteroverzicht heet nog Expose, ExposeAll en ExposeClass"
+# De test uit de repo, nu met de bash, sed en Qt van het beeld zelf (de kopie van de repo uit stap 7).
+if [ -n "${T:-}" ] && [ -f "$T/tools/test_sneltoetsen.py" ]; then
+    if (cd "$T" && timeout 300 python3 tools/test_sneltoetsen.py >"$T/test_sneltoetsen.log" 2>&1); then
+        ok "repo-test: test_sneltoetsen"
+    else
+        fout "repo-test: test_sneltoetsen ($(grep -E '^FOUT|Error' "$T/test_sneltoetsen.log" | head -3 | tr '\n' ' '))"
+        grep -qE '^FOUT|Error' "$T/test_sneltoetsen.log" || tail -n 15 "$T/test_sneltoetsen.log" | sed 's/^/      | /'
+    fi
+fi
+# <<< sneltoetsen
+
 echo "$fouten fout(en)."
 [ "$fouten" -eq 0 ]

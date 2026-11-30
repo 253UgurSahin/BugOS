@@ -46,3 +46,74 @@ Zie `docs/STANDALONE.md`, "Android-apps": `.apk` met dubbelklik, F-Droid, elke a
 - Programma's met anti-cheat, stuurprogramma's (drivers) of diepe Windows-koppelingen werken niet.
 - Een AppImage of `.run` van een website krijgt geen updates via BugOS: dat doet het programma zelf (of niet).
 - Getest met nagemaakte programma's (`tools/test_programmas.py`, `tools/test_exe.sh`), nog niet op een echte computer.
+
+## Sneltoetsen zoals in Windows
+
+Wie van Windows komt, drukt uit gewoonte dezelfde toetsen. In BugOS opent geen enkele toets nog een KDE-programma: een
+toets doet wat hij in Windows doet, of hij doet niets en gaat naar het programma waarin je werkt (gebouwd 2026-11-30).
+
+| Toets | In BugOS | Geregeld door |
+|---|---|---|
+| Win | Startmenu | bugos-shell (in de klassieke sessie: Plasma) |
+| Win+R, Win+S | Startmenu, met de cursor in het zoekveld (in Windows: Uitvoeren en Zoeken) | bugos-panel stap 8 (`startmenu-zoeken`) |
+| Win+E | Bestanden | `bugos-files.desktop` |
+| Win+I | Instellingen | `bugos-settings.desktop` |
+| PrtSc, Win+Shift+S | Knipprogramma | `bugos-knip.desktop` |
+| Ctrl+Shift+Esc | Taakbeheer | `bugos-task-manager.desktop` |
+| Win+pijl omhoog | Venster maximaliseren | bugos-panel stap 8 (`maximaliseren`) |
+| Win+pijl omlaag | Een gemaximaliseerd of vastgeklikt venster weer gewoon | bugos-panel stap 8 (`terugzetten`) |
+| Win+pijl links, Win+pijl rechts | Venster op de linker- of rechterhelft | KWin (standaard) |
+| Win+Shift+pijl links of rechts | Venster naar het andere scherm | KWin (standaard) |
+| Win+Ctrl+pijl links of rechts | Ander virtueel bureaublad | KWin (standaard) |
+| Win+D | Bureaublad tonen | KWin (standaard) |
+| Win+L | Vergrendelen | KDE (standaard; je ziet het BugOS-vergrendelscherm) |
+| Win+plus, Win+min, Win+0 | Vergrootglas | KWin (standaard) |
+| Alt+Tab, Alt+F4 | Wisselen tussen vensters, venster sluiten | KWin (standaard) |
+| Ctrl+Alt+Del | Afmelden, opnieuw opstarten of uitzetten | KDE (standaard; je ziet het BugOS-uitzetscherm) |
+| Win+P | Kiezen hoe je schermen samenwerken | KDE (standaard; nog een venster van KDE) |
+
+Deze toetsen doen niets meer (ze gaan naar het programma waarin je werkt):
+
+| Toets | Deed eerst (KDE) | Weggehaald door |
+|---|---|---|
+| Ctrl+F1 tot Ctrl+F4 | Wisselen van virtueel bureaublad; daardoor sloot Ctrl+F4 nooit een tabblad | bugos-panel stap 8 (Win+F1 tot F4 blijven) |
+| Ctrl+F7, Ctrl+F9, Ctrl+F10 | Het vensteroverzicht van KWin (in LibreOffice is Ctrl+F10 'opmaaktekens') | bugos-panel stap 8 (met de Windows-toets blijven ze) |
+| Ctrl+F12 | Bureaublad tonen in de klassieke sessie (in Word: 'Openen') | bugos-panel stap 8 |
+| Win+. | Het emojivenster van KDE | style.sh, `kde_sneltoetsen_uit` |
+| Alt+Spatie, Alt+F2 | KRunner, de opdrachtbalk van KDE | style.sh, `kde_sneltoetsen_uit` |
+| Win+Esc | De Systeemmonitor van KDE | style.sh, `kde_sneltoetsen_uit` |
+| Win+PrtSc, Shift+PrtSc, Win+Ctrl+PrtSc | Spectacle: een foto van het actieve venster, het hele scherm of het venster onder de muis | style.sh, `kde_sneltoetsen_uit` |
+| Win+Shift+R, Win+Alt+R, Win+Ctrl+R | Spectacle: het scherm opnemen (een stuk, alles, een venster) | style.sh, `kde_sneltoetsen_uit` |
+| Tools (de instellingentoets op sommige toetsenborden) | De Systeeminstellingen van KDE | style.sh, `kde_sneltoetsen_uit` |
+
+Hoe het werkt:
+
+- **Bij de bouw** (`build_files/style.sh`, functie `kde_sneltoetsen_uit`). KWin vindt de standaardtoetsen van
+  programma's op twee plekken: de bestanden in `/usr/share/kglobalaccel/`, en elke app in `/usr/share/applications/`
+  met `X-KDE-Shortcuts` (ook een verborgen app). Spectacle, Dolphin, de KDE-instellingen, het emojivenster, KRunner en
+  de Systeemmonitor raken op allebei hun toetsen kwijt, en de eigen sneltoetsbestanden van de laatste drie gaan weg.
+  De programma's zelf blijven werken (Spectacle is de stille motor van het Knipprogramma). Konsole (Ctrl+Alt+T), Win+P,
+  de schermlezer (Win+Alt+S) en het touchpad blijven.
+- **Bij het inloggen** (`bugos-panel standaard`, stap 8; in de BugOS-sessie en in de klassieke). Wat KWin en Plasma zelf
+  vastzetten, zet BugOS via kglobalaccel om. Elke regel één keer, en alleen als de toetsen nog precies die van KDE zijn:
+  wat je zelf koos, blijft van jou. Wat klaar is, staat in `~/.config/bugos/paneel-sneltoetsen-klaar`. Een regel die nog
+  niet kan (kglobalaccel antwoordt niet, de actie bestaat nog niet, of een toets is al van een ander), probeert het de
+  volgende keer inloggen opnieuw. kglobalaccel zelf houdt een dubbele toets niet tegen; BugOS vraagt het daarom eerst.
+- **Lukt een schermafbeelding niet**, dan vraagt het Knipprogramma of je het nog een keer wilt proberen. Vroeger opende
+  dan Spectacle, een venster van KDE.
+- Nakijken op je eigen computer: `gdbus call --session --dest org.kde.kglobalaccel --object-path /kglobalaccel --method
+  org.kde.KGlobalAccel.shortcutKeys "['kwin','Window Maximize','kwin','Window Maximize']"` geeft de toetsen als
+  Qt-codes (Win+pijl omhoog is 285212691, Win+PgUp 285212694).
+- Getest: `tools/test_sneltoetsen.py` (de bouwstap op een kopie van het echte bestand van Spectacle, en stap 8 met een
+  nagemaakte kglobalaccel), `tools/test_image.sh` (het gebouwde beeld), en in de test-VM met een eigen, virtuele KWin
+  (Fedora 44, KWin en Plasma 6.8.3).
+
+Eerlijk over de grenzen:
+
+- Win+pijl omhoog op een venster dat al gemaximaliseerd is, zet het terug: KWin kent alleen 'maximaliseren aan/uit'.
+  Win+pijl omlaag minimaliseert een gewoon venster niet (Windows wel); minimaliseren kan met Win+PgDn of de knop.
+- Win+R en Win+S openen of sluiten het startmenu, net als de Windows-toets zelf.
+- Nog niet in de BugOS-sessie: Win+V (klembord), Win+A (snelmenu), Win+N (meldingen), Win+X (het menu van de startknop)
+  en Win+1 tot Win+9 (de apps op de taakbalk). Die moet bugos-shell zelf aanmelden.
+- Win+. (emoji) en Win+PrtSc (meteen een foto van het hele scherm) doen niets tot BugOS er iets eigens voor heeft.
+- Win+P opent nog het schermkeuzevenster van KDE.
