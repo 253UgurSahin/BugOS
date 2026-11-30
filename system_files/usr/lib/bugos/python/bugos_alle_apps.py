@@ -7,7 +7,7 @@ Soorten (app['soort']):
   appimage  een Linux-programma van een website, geïnstalleerd met bugos-appimage   -> verwijderbaar
   windows   een Windows-programma (Wine, bugos-windows)                            -> verwijderbaar (eigen verwijderprogramma)
   android   een Android-app (Waydroid, bugos-android)                               -> verwijderbaar
-  m365      Word, Excel, ... van Microsoft 365 in je startmenu (web-apps)           -> verwijderbaar (uit het startmenu)
+  m365      Word, Excel, Teams ... van Microsoft 365 in je startmenu (web-apps)     -> verwijderbaar (uit het startmenu)
   systeem   hoort bij BugOS (in /usr/share/applications)                            -> niet verwijderbaar
 
 Elke app: {'id', 'naam', 'soort', 'icoon', 'uitleg', 'verwijderbaar', 'pad' (de starter, of ''), 'sleutel'}.
@@ -127,7 +127,17 @@ def android_apps() -> list[dict]:
 
 
 def m365_apps() -> list[dict]:
+    """De apps van Microsoft 365 in je startmenu (de starters bugos-m365-<sleutel>.desktop, bugos_windows.OFFICE).
+
+    In de volgorde van de pagina Microsoft 365 in de Winkel (Word, Excel, PowerPoint, Outlook ...), niet op
+    bestandsnaam: met veertien mogelijke apps kwamen anders de agenda, Clipchamp en Copilot vóór Word. Een starter die
+    BugOS niet (meer) kent, komt achteraan, op naam. De naam is die uit de starter, in jouw taal (Name[nl])."""
     map_ = data_map() / "applications"
+    try:
+        import bugos_windows
+        volgorde = {f"{M365_VOORVOEGSEL}{a.sleutel}": i for i, a in enumerate(bugos_windows.OFFICE)}
+    except (ImportError, AttributeError):   # zonder bugos_windows: gewoon op naam
+        volgorde = {}
     uit = []
     for pad in sorted(map_.glob(f"{M365_VOORVOEGSEL}*.desktop")) if map_.is_dir() else []:
         info = _zichtbaar(pad)
@@ -136,7 +146,7 @@ def m365_apps() -> list[dict]:
         uit.append({"id": f"m365:{pad.stem}", "naam": info[0], "soort": "m365", "icoon": info[1],
                     "uitleg": t("Microsoft 365 (in je browser)", "Microsoft 365 (in your browser)"),
                     "verwijderbaar": True, "pad": str(pad), "sleutel": pad.stem})
-    return uit
+    return sorted(uit, key=lambda a: (volgorde.get(a["sleutel"], len(volgorde)), a["naam"].lower()))
 
 
 def lokale_apps(met_windows: bool = True) -> list[dict]:

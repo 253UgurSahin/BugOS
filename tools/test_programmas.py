@@ -285,15 +285,28 @@ klopt(w.installeer_onderdeel("vcrun2022") == (True, "") and w.onderdelen_erop() 
       and f"WINEPREFIX={w.prefix()} -q vcrun2022" in log(),
       "een onderdeel toevoegen: in de Windows-map van BugOS; daarna staat het erop")
 klopt(w.installeer_onderdeel("dotnet48") == (False, "mislukt"), "een onderdeel dat niet lukt: 'mislukt'")
-klopt(not w.office_staat() and len(w.office_aan()) == 5 and w.office_staat(), "Microsoft 365 in het startmenu")
+# office_aan (Welkom, bugos-windows office aan, bugos-exe) zet de vaste apps neer: Word, Excel, PowerPoint, Outlook,
+# OneDrive en Teams. De andere apps van Microsoft 365 installeer je los in de Winkel (tools/test_store_m365.py).
+_m365 = sorted(f"bugos-m365-{a.sleutel}" for a in w.OFFICE if a.kern)
+klopt(not w.office_staat() and len(w.office_aan()) == 6 and w.office_staat()
+      and sorted(p.stem for p in (THUIS / ".local/share/applications").glob("bugos-m365-*.desktop")) == _m365,
+      f"Microsoft 365 in het startmenu: Word, Excel, PowerPoint, Outlook, OneDrive en Teams ({_m365})")
 word = configparser.ConfigParser(interpolation=None)
 word.optionxform = str
 word.read(THUIS / ".local/share/applications/bugos-m365-word.desktop")
-klopt(word["Desktop Entry"]["Exec"] == "bugos-webapp https://www.office.com/launch/word"
+klopt(word["Desktop Entry"]["Exec"] == "bugos-webapp https://word.cloud.microsoft/"
       and word["Desktop Entry"]["Categories"] == "Office;", "Word: een web-app via bugos-webapp, bij Kantoor")
-klopt(word["Desktop Entry"]["Icon"] == "bugos-m365-word"
-      and all((ROOT / f"system_files/usr/share/icons/BugOS/apps/scalable/bugos-m365-{k}.svg").is_file()
-              for k, *_ in w.OFFICE), "Microsoft 365: eigen, duidelijke pictogrammen (in het BugOS-thema)")
+# De pictogrammen staan in tools/icons/apps.py (EIGEN); tools/icons/make.py maakt er het BugOS-thema van, en de stap
+# 'Ontwerptaal is bijgewerkt' in build.yml faalt als het thema in de repo daar niet bij past. Dus: staat elk pictogram
+# in EIGEN, dan staat het ook in het thema.
+sys.path.insert(0, str(ROOT / "tools" / "icons"))
+try:
+    import apps as icoon_apps  # noqa: E402
+finally:
+    sys.path.remove(str(ROOT / "tools" / "icons"))   # alleen voor deze import (daar staan ook base.py en settings.py)
+
+klopt(word["Desktop Entry"]["Icon"] == "bugos-m365-word" and all(a.icoon in icoon_apps.EIGEN for a in w.OFFICE),
+      "Microsoft 365: eigen, duidelijke pictogrammen (in het BugOS-thema)")
 # Een oude starter (met het oude pictogram) wordt bij het inloggen bijgewerkt; zonder Microsoft 365 gebeurt er niets.
 _oud = THUIS / ".local/share/applications/bugos-m365-word.desktop"
 _oud.write_text(_oud.read_text().replace("Icon=bugos-m365-word", "Icon=x-office-document"))

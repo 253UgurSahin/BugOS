@@ -1014,15 +1014,6 @@ class LokaleRij(AppRij):
         self.weg.setEnabled(self.winkel.lokaal_bezig is None)
 
 
-def m365_uitleg(sleutel: str) -> str:
-    """Eén regel bij een app van Microsoft 365. (De namen zelf zijn merknamen: die blijven zoals ze zijn.)"""
-    return {"word": t("Brieven en documenten", "Letters and documents"),
-            "excel": t("Rekenbladen", "Spreadsheets"),
-            "powerpoint": t("Presentaties", "Presentations"),
-            "outlook": t("E-mail en agenda", "Email and calendar"),
-            "onedrive": t("Je bestanden in de cloud", "Your files in the cloud")}.get(sleutel, "Microsoft 365")
-
-
 class AppPagina(QWidget):
     """De pagina van één app die niet in de BugOS-selectie staat. Bovenaan altijd 'Terug', dan de kop (pictogram,
     naam, één regel, de maker) met rechts de knoppen, een melding, en bij een Flathub-app de feiten.
@@ -2324,48 +2315,108 @@ class Winkel(Venster):
         lay.addWidget(groep)
 
     def pagina_m365(self, lay: QVBoxLayout) -> None:
-        """Microsoft 365: elke app van Microsoft (Word, Excel...) als regel. 'Installeren' zet die ene web-app in je
-        startmenu (bugos-webapp opent hem in een eigen venster); daarna Openen en Verwijderen (uit het startmenu)."""
+        """Microsoft 365: elke app van Microsoft 365 (Word, Excel ... Copilot, bugos_windows.OFFICE) als regel, met
+        één regel uitleg. 'Installeren' zet die ene web-app in je startmenu (bugos-webapp opent hem in een eigen
+        venster); daarna Openen en Verwijderen (uit het startmenu). Wens van de eigenaar: 'de lijst met de apps van
+        Microsoft 365, met een knop om te installeren'.
+
+        Bovenaan wat het is, de eerlijke regel dat Office zelf (een .exe) niet werkt, en 'Alles installeren' zolang
+        er nog een app ontbreekt. Die knop alleen in de kaart bovenaan, als enige knop daar: in een Doorloop, dus bij
+        150 % of met lange teksten nooit opzij schuiven (T-FIT)."""
         import bugos_windows
+        knoppen = []
+        if not all(bugos_windows.office_app_staat(a.sleutel) for a in bugos_windows.OFFICE):
+            # 'rand' en geen rode hoofdknop: de rode knoppen zijn de Installeren-knoppen per app; dit is een extraatje
+            # voor wie alles wil. Staat alles er al, dan is de knop er niet (er valt niets meer te installeren).
+            alles = Knop(t("Alles installeren", "Install all"), "rand")
+            alles.setObjectName("m365_alles")   # terugvinden in tests (de tekst is in elke taal anders)
+            alles.clicked.connect(lambda _c=False: self.m365_alles())
+            knoppen.append(alles)
         lay.addWidget(self.uitleg_kaart(t(
-            "Word, Excel, PowerPoint, Outlook en OneDrive van Microsoft, in je browser. Je logt in met je "
-            "Microsoft-account; je bestanden staan in OneDrive. (Office zelf installeren met een .exe kan niet op "
-            "BugOS.)",
-            "Word, Excel, PowerPoint, Outlook and OneDrive from Microsoft, in your browser. You sign in with your "
-            "Microsoft account; your files are in OneDrive. (Installing Office itself with an .exe does not work on "
-            "BugOS.)"), []))
+            "De apps van Microsoft 365, in je browser: de echte Office van Microsoft. Wat je installeert, staat in je "
+            "startmenu en opent in een eigen venster. Je logt in met je Microsoft-account (gratis), of met dat van je "
+            "werk of school.",
+            "The Microsoft 365 apps, in your browser: the real Office from Microsoft. What you install is in your "
+            "start menu and opens in its own window. You sign in with your Microsoft account (free), or with the one "
+            "from your work or school."), knoppen,
+            klein=t("Office zelf installeren met een .exe kan niet op BugOS.",
+                    "Installing Office itself with an .exe does not work on BugOS.")))
         rijen = []
-        for sleutel, naam, adres, icoon_ in bugos_windows.OFFICE:
-            if bugos_windows.office_app_staat(sleutel):
+        for app in bugos_windows.OFFICE:
+            if bugos_windows.office_app_staat(app.sleutel):
                 weg = Knop(t("Verwijderen", "Remove"), "stil")
-                weg.clicked.connect(lambda _c=False, s=sleutel: self.m365_wissel(s, False))
+                weg.clicked.connect(lambda _c=False, s=app.sleutel: self.m365_wissel(s, False))
                 open_ = Knop(t("Openen", "Open"), "rand")
-                open_.clicked.connect(lambda _c=False, a=adres: start("bugos-webapp", a))
-                knoppen = [weg, open_]
+                # Het adres uit OFFICE, niet uit de starter: wat in de Winkel staat, opent ook echt die app.
+                open_.clicked.connect(lambda _c=False, a=app.adres: start("bugos-webapp", a))
+                knoppen_ = [weg, open_]
             else:
                 erbij = Knop(t("Installeren", "Install"), "hoofd")
-                erbij.clicked.connect(lambda _c=False, s=sleutel: self.m365_wissel(s, True))
-                knoppen = [erbij]
-            rijen.append(AppRij(icoon_, naam, m365_uitleg(sleutel), knoppen))
+                erbij.clicked.connect(lambda _c=False, s=app.sleutel: self.m365_wissel(s, True))
+                knoppen_ = [erbij]
+            rij = AppRij(app.icoon, bugos_windows.office_naam(app), bugos_windows.office_uitleg(app), knoppen_)
+            # Welke app deze regel is: na Installeren of Verwijderen staat de focus weer op deze regel (m365_focus).
+            rij.sleutel = app.sleutel
+            rijen.append(rij)
         self.lijst_groep(lay, t("Apps van Microsoft 365", "Microsoft 365 apps"), rijen)
 
     def m365_wissel(self, sleutel: str, aan: bool) -> None:
         """Eén app van Microsoft 365 in of uit het startmenu, en de pagina opnieuw (met de knoppen die nu kloppen).
         Een starter schrijven of weggooien gaat meteen: geen werkdraad en geen 'Bezig…'. Geen vraag bij Verwijderen:
-        het is alleen een starter, en 'Installeren' op dezelfde regel zet hem terug."""
+        het is alleen een starter (je bestanden staan bij Microsoft), en 'Installeren' op dezelfde regel zet hem
+        terug."""
         import bugos_windows
+        app = bugos_windows.office_app(sleutel)
+        if app is None:   # kan niet vanuit de knoppen; voor de zekerheid niets doen met een onbekende sleutel
+            return
         if aan:
             bugos_windows.office_app_aan(sleutel)
         else:
             bugos_windows.office_app_uit(sleutel)
-        # 'Mijn apps' leest dezelfde lijst. Microsoft 365 vooraan, zoals alle.lokale_apps() ze geeft: achteraan (na de
-        # apps van BugOS zelf) kwam er in Mijn apps een tweede kopje 'Ook op deze computer'.
-        self.lokaal = alle.m365_apps() + [a for a in self.lokaal if a["soort"] != "m365"]
-        naam = next((n for s_, n, *_r in bugos_windows.OFFICE if s_ == sleutel), sleutel)
+        self.m365_lokaal()
+        naam = bugos_windows.office_naam(app)
         self.meld(t("{} staat in je startmenu.", "{} is in your start menu.").format(naam) if aan else
                   t("{} is uit je startmenu gehaald.", "{} has been removed from your start menu.").format(naam),
                   "goed")
         self.toon()
+        self.m365_focus(sleutel)
+
+    def m365_alles(self) -> None:
+        """'Alles installeren': elke app van Microsoft 365 die nog niet in je startmenu staat, erbij. Wat er al stond,
+        blijft gewoon staan (office_aan schrijft dezelfde starter nog eens)."""
+        import bugos_windows
+        bugos_windows.office_aan(alles=True)
+        self.m365_lokaal()
+        self.meld(t("Alle apps van Microsoft 365 staan in je startmenu.",
+                    "All Microsoft 365 apps are in your start menu."), "goed")
+        self.toon()
+        # De knop 'Alles installeren' is nu weg: de focus naar de eerste app, niet nergens heen.
+        self.m365_focus(bugos_windows.OFFICE[0].sleutel)
+
+    def m365_lokaal(self) -> None:
+        """De apps van Microsoft 365 in self.lokaal opnieuw lezen: 'Mijn apps' toont dezelfde lijst. Microsoft 365
+        vooraan, zoals alle.lokale_apps() ze geeft: achteraan (na de apps van BugOS zelf) kwam er in Mijn apps een
+        tweede kopje 'Ook op deze computer'."""
+        self.lokaal = alle.m365_apps() + [a for a in self.lokaal if a["soort"] != "m365"]
+
+    def m365_focus(self, sleutel: str) -> None:
+        """Na Installeren of Verwijderen bouwt toon() de pagina opnieuw, en de knop waarop je drukte is weg. Zonder
+        dit stond de focus daarna nergens, en begon Tab weer bovenaan. Nu staat hij op de hoofdknop van dezelfde regel
+        (Openen na Installeren, Installeren na Verwijderen), en die regel blijft in beeld (na de opbouw, singleShot:
+        pas dan kloppen de plekken)."""
+        for houder in self.lokaal_kaarten:
+            for rij in houder.findChildren(AppRij):
+                if getattr(rij, "sleutel", None) == sleutel and rij.acties:
+                    knop = rij.acties[-1]
+                    knop.setFocus()
+
+                    def in_beeld(k=knop) -> None:
+                        try:
+                            self.scroll.ensureWidgetVisible(k, 0, px(24))
+                        except RuntimeError:   # al weg (een volgende toon())
+                            pass
+                    QTimer.singleShot(0, in_beeld)
+                    return
 
     def pagina_windows(self, lay: QVBoxLayout) -> None:
         """Windows-programma's: wat het is, een programma installeren (.exe of .msi), de onderdelen van Microsoft
