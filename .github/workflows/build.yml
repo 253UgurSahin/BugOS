@@ -130,6 +130,8 @@ jobs:
         run: bash tools/test_panel.sh
       - name: Sneltoetsen zoals in Windows testen (geen toets meer naar een KDE-programma; met een nagemaakte kglobalaccel)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_sneltoetsen.py
+      - name: Opstartscherm testen (Plymouth-thema bugos; wachtwoordveld op elk scherm in beeld, maker klopt)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_plymouth.py
       - name: Windows-programma openen testen (rare namen, mislukte Wine-start; met nep-programma's)
         run: bash tools/test_exe.sh
       - name: Windows-overstap testen (het startbestand opent een script dat bestaat)

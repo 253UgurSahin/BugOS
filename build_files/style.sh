@@ -310,9 +310,34 @@ mkdir -p /usr/share/plasma/look-and-feel/org.bugos.desktop/contents/logout
 install -m0644 "$UITZET" /usr/share/plasma/look-and-feel/org.bugos.desktop/contents/logout/Logout.qml
 install -m0644 "${UITZET%/*}/bugos-aftellen.js" /usr/share/plasma/look-and-feel/org.bugos.desktop/contents/logout/bugos-aftellen.js
 
-# Opstartlogo (Plymouth): het BugOS-logo onderaan het opstartscherm.
-if [ -d /usr/share/plymouth/themes/spinner ]; then
-    install -m0644 /usr/share/bugos/plymouth-watermark.png /usr/share/plymouth/themes/spinner/watermark.png
+# Opstartscherm (Plymouth): het eigen BugOS-thema 'bugos' (system_files/usr/share/plymouth/themes/bugos, gemaakt
+# door tools/plymouth/make.py; uitleg in tools/plymouth/README.md). Het logo met drie rode bolletjes bij opstarten en
+# uitzetten, en het BugOS-wachtwoordveld voor een versleutelde schijf, in plaats van Fedora's 'bgrt' met ons logo
+# eronder. Het thema draait op 'two-step', de module die Fedora zelf gebruikt (geen extra pakket).
+# Veiligheid: plymouth-set-default-theme zet 'Theme=bugos' in /etc/plymouth/plymouthd.conf; Fedora's eigen keuze
+# (bgrt, in /usr/share/plymouth/plymouthd.defaults) blijft staan. Laadt ons thema om wat voor reden niet, dan probeert
+# Plymouth eerst die en anders zijn tekstscherm: ook dat vraagt om het wachtwoord van de schijf.
+PLYMOUTH_THEMAS=/usr/share/plymouth/themes
+if [ -f "$PLYMOUTH_THEMAS/bugos/bugos.plymouth" ] && command -v plymouth-set-default-theme >/dev/null; then
+    # keymap-render.png: de namen van alle toetsenbordindelingen ('us', 'nl'...) in één plaatje. Plymouth knipt de
+    # naam eruit op plekken die IN Plymouth zelf staan, dus alleen Fedora's eigen plaatje van precies deze versie
+    # past; daarom kopiëren we het bij elke bouw uit het spinner-thema (pakket plymouth-theme-spinner) en maken we
+    # het niet zelf. Ontbreekt het, dan toont het wachtwoordscherm alleen geen naam van de indeling.
+    if [ -f "$PLYMOUTH_THEMAS/spinner/keymap-render.png" ]; then
+        install -m0644 "$PLYMOUTH_THEMAS/spinner/keymap-render.png" "$PLYMOUTH_THEMAS/bugos/keymap-render.png"
+    fi
+    if ! plymouth-set-default-theme bugos; then
+        echo "LET OP: Plymouth-thema bugos kon niet de standaard worden; het opstartscherm blijft Fedora's bgrt."
+    fi
+fi
+if [ -d "$PLYMOUTH_THEMAS/spinner" ]; then
+    # Reserve: Fedora's bgrt (de standaard van Fedora, die Plymouth probeert als 'bugos' niet laadt) toont onderaan
+    # het BugOS-logo in plaats van dat van Fedora.
+    install -m0644 /usr/share/bugos/plymouth-watermark.png "$PLYMOUTH_THEMAS/spinner/watermark.png"
+fi
+# De initramfs opnieuw maken: daarin staat het opstartscherm (en het wachtwoordveld) dat je ziet vóór de schijf open
+# is. plymouth-populate-initrd (via dracut) neemt het thema mee dat plymouth-set-default-theme hierboven koos.
+if [ -d "$PLYMOUTH_THEMAS" ]; then
     # De map met de echte kernel (vmlinuz), niet zomaar de eerste: een kmod-pakket kan een map voor een andere kernel
     # maken zonder de kernel zelf (zie iso_live/src/build.sh).
     KERNEL="$(find /usr/lib/modules -mindepth 2 -maxdepth 2 -name vmlinuz -printf '%h\n' | xargs -rn1 basename | sort -V | tail -1)"
