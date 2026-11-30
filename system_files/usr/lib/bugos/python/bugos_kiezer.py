@@ -97,6 +97,8 @@ class KiesVenster(QDialog):
         self._selectie_tekst = ""        # wat het aanklikken van tegels in het naamveld zette (zie keuze_veranderd)
         self._bestandsnaam = o.naam      # opslaan: de laatste echte naam in het veld (terug na het typen van een plek)
         self._weergave_nu = ""           # 'tegels' of 'lijst': wat er nu staat
+        self._voorkeur = weergave()      # wat je zelf koos (of ''); één keer lezen, niet bij elke nieuwe maat
+        self._dicht = False              # na done(): seinen van het model of de keuze doen dan niets meer
         titel = o.titel or standaard_titel(o.soort)
         if o.app_naam:
             # Via de portal: de app staat ook in de titel ('Opslaan als – LibreOffice Writer'). Dit venster staat los
@@ -121,7 +123,7 @@ class KiesVenster(QDialog):
         if self._filters:
             self._kies_filter(o.filter_nu)
         self.ga_naar(begin_map(o), geschiedenis=False)
-        self.zet_weergave(weergave() or "tegels", bewaar=False)   # bij het tonen kijkt kies_weergave nog eens
+        self.zet_weergave(self._voorkeur or "tegels", bewaar=False)   # bij het tonen kijkt kies_weergave nog eens
         if o.soort == "bewaar":
             self.naam.setText(o.naam)
             # Alleen de naam kiezen, niet '.odt': dan typ je meteen een nieuwe naam en blijft de soort (zoals Windows).
@@ -609,6 +611,7 @@ class KiesVenster(QDialog):
         """'tegels' (zoals Bestanden) of 'lijst' (compact: één regel per ding). bewaar: als je zelf koos, onthouden."""
         if bewaar:
             zet_weergave(soort)
+            self._voorkeur = soort
         if soort == self._weergave_nu:
             return
         self._weergave_nu = soort
@@ -641,8 +644,10 @@ class KiesVenster(QDialog):
     def kies_weergave(self) -> None:
         """Niets zelf gekozen? Dan de compacte lijst als er minder dan anderhalve rij tegels past (op 150 % met grote
         letters is er maar ruimte voor zo'n halve rij), anders de tegels."""
-        if weergave():
-            self.zet_weergave(weergave(), bewaar=False)
+        if self._dicht:
+            return
+        if self._voorkeur:
+            self.zet_weergave(self._voorkeur, bewaar=False)
             return
         hoog = self.stapel.height()
         if hoog <= 0:
@@ -656,6 +661,8 @@ class KiesVenster(QDialog):
 
     def _na_laden(self) -> None:
         """De map is gelezen (of het duurde langer dan 350 ms: een lege map meldt zich niet altijd)."""
+        if self._dicht:
+            return
         self._geladen = True
         self.ververs_leeg()
         if self.o.soort == "open" and self.o.naam:
@@ -668,6 +675,8 @@ class KiesVenster(QDialog):
 
     def ververs_leeg(self) -> None:
         """Staat er niets (meer) in beeld? Dan zeggen waarom: een lege map, niets van deze soort, of niets gevonden."""
+        if self._dicht:
+            return   # het venster gaat weg: het model kan bij het opruimen nog seinen geven
         model, wortel = self.lijst.model(), self.lijst.rootIndex()
         if model is None:
             return
@@ -708,7 +717,7 @@ class KiesVenster(QDialog):
         """Een bestand aanklikken zet zijn naam in het naamveld, zoals in Windows (bij 'een map kiezen': een map).
         Niets meer gekozen (of een andere map open)? Dan gaat die naam weer weg, behalve bij opslaan: een naam die je
         voor het opslaan gaf, blijft staan terwijl je een map zoekt."""
-        if self.naam_rij.isHidden():
+        if self._dicht or self.naam_rij.isHidden():
             return
         mappen = self.o.soort in ("map", "bewaar_meer")
         namen = [p.name for p in self.gekozen() if p.is_dir() == mappen]
@@ -1011,6 +1020,7 @@ class KiesVenster(QDialog):
         super().keyPressEvent(e)
 
     def done(self, code: int) -> None:  # noqa: N802
+        self._dicht = True
         self.apparaten.stop()
         self.laad_klok.stop()
         _laat_voorbeelden_los(self.voorbeelden)   # niet wachten op voorbeeldjes (de app of de portal wacht anders mee)
