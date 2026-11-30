@@ -292,5 +292,87 @@ if [ -d "$REPO/tools" ]; then
     done
 fi
 
+# >>> kde-minder (2026-11-30; dezelfde regels zonder KDE: tools/test_kde_minder.py)
+# 8. Zo min mogelijk KDE (docs/STANDALONE.md, 'Wat nog KDE is'), nu in het echte beeld met de echte KDE-programma's.
+#    Alles met de mappen van een echte sessie: Fedora's env.sh zet XDG_CONFIG_DIRS op
+#    /etc/xdg:/usr/share/kde-settings/kde-profile/default/xdg, en /etc/xdg moet winnen (zoals bij de gio-test in 5c).
+#    Een lege thuismap: alleen wat BugOS meegeeft telt, niet wat een gebruiker zelf koos.
+sessie_kde() {
+    env -u XDG_CONFIG_DIRS -u XDG_CONFIG_HOME HOME="$(mktemp -d)" XDG_CURRENT_DESKTOP=KDE bash -c \
+        'for f in /etc/xdg/plasma-workspace/env/*.sh; do [ -r "$f" ] && . "$f"; done; "$@"' _ "$@"
+}
+# 8a. De KDE-extra's zijn echt weg. De lijst komt uit build.sh zelf (één bron); zonder repo de vaste lijst.
+KDE_EXTRA=()
+if [ -f "$REPO/build_files/build.sh" ]; then
+    eval "$(sed -n '/^KDE_EXTRA=(/,/^)$/p' "$REPO/build_files/build.sh")"
+fi
+[ "${#KDE_EXTRA[@]}" -gt 0 ] || KDE_EXTRA=(kde-connect kdeconnectd kate kcharselect colord-kde khelpcenter kfind
+    kdebugsettings kjournald kinfocenter kwalletmanager5 krdp krfb plasma-vault audiocd-kio kaccounts-providers
+    kio-gdrive signon-ui kdenetwork-filesharing plasma-workspace-wallpapers plasma-drkonqi plasma-browser-integration
+    kde-inotify-survey)
+weg="$(rpm -q "${KDE_EXTRA[@]}" 2>/dev/null | grep -v 'is not installed' | paste -sd, - || true)"
+klopt '[ -z "$weg" ]' "KDE-minder: geen KDE-extra's meer in het beeld (${#KDE_EXTRA[@]} pakketten) ${weg:+(nog: $weg)}"
+# DrKonqi: zijn diensten zaten in het pakket zelf; er mag niets van over zijn (ook geen losse koppeling).
+drk="$(find /usr/lib/systemd/user /etc/systemd/user /usr/libexec -name '*drkonqi*' 2>/dev/null | head -3 | paste -sd' ' -)"
+klopt '[ -z "$drk" ]' "KDE-minder: niets meer van DrKonqi ('Hulp bij crashes'): crashes gaan naar coredumpctl ${drk}"
+# 8b. kded-modules uit (kded6 leest kded5rc). Bestaat de module nog (zijn pakket blijft), dan moet hij ook echt zo
+#     heten: hernoemt KDE hem ooit, dan doet onze regel niets meer, en dat moet deze test zien.
+for m in donationmessage devicenotifications kwrited browserintegrationreminder inotify; do
+    a="$(sessie_kde kreadconfig6 --file kded5rc --group "Module-$m" --key autoload 2>/dev/null)"
+    klopt '[ "$a" = false ]' "KDE-minder: kded-module $m start niet vanzelf (kded5rc autoload=${a:-niets})"
+done
+for m in donationmessage devicenotifications kwrited; do
+    klopt '[ -f "/usr/lib64/qt6/plugins/kf6/kded/$m.so" ]' "KDE-minder: de kded-module $m heet nog zo (anders doet kded5rc niets)"
+done
+klopt 'strings -el /usr/bin/kded6 | grep -qx kded5rc' "KDE-minder: kded6 leest nog steeds kded5rc (niet kded6rc)"
+# 8c. Geluiden en meldingen. --default STANDAARD: dan zie je het verschil tussen 'leeg' (uit) en 'niet ingevuld'.
+nr() { sessie_kde kreadconfig6 --file "$1" --group "Event/$2" --key Action --default STANDAARD 2>/dev/null; }
+klopt '[ -z "$(nr plasma_workspace.notifyrc startkde)" ] && [ -z "$(nr plasma_workspace.notifyrc exitkde)" ]' \
+    "KDE-minder: geen aanmeld- en afmeldgeluid, ook met Fedora's kde-profile in XDG_CONFIG_DIRS"
+klopt '[ "$(nr plasma_workspace.notifyrc deviceAdded)" = None ] && [ "$(nr plasma_workspace.notifyrc deviceRemoved)" = None ]' \
+    "KDE-minder: geen melding en plopgeluid bij insteken en uittrekken"
+klopt '[ "$(nr donationmessage.notifyrc ShowDonationMessage)" = None ]' "KDE-minder: nooit 'Doneer aan KDE'"
+klopt '[ "$(nr polkit-kde-authentication-agent-1.notifyrc authenticate)" = None ]' "KDE-minder: geen geluid bij het wachtwoordvenster"
+klopt '[ "$(nr networkmanagement.notifyrc NoLongerConnected)" = None ] && [ "$(nr networkmanagement.notifyrc LimitedConnectivity)" = None ] && [ "$(nr networkmanagement.notifyrc CaptivePortal)" = STANDAARD ]' \
+    "KDE-minder: geen 'Niet meer verbonden' en 'Beperkte verbinding'; 'Captive portal' (Inloggen) blijft"
+# Onze namen moeten bij KDE's eigen gebeurtenissen horen (anders zet de regel niets uit).
+ev=""
+for paar in plasma_workspace:startkde plasma_workspace:exitkde plasma_workspace:deviceAdded plasma_workspace:deviceRemoved \
+    donationmessage:ShowDonationMessage polkit-kde-authentication-agent-1:authenticate \
+    networkmanagement:NoLongerConnected networkmanagement:LimitedConnectivity; do
+    grep -qx "\[Event/${paar#*:}\]" "/usr/share/knotifications6/${paar%%:*}.notifyrc" 2>/dev/null || ev="$ev $paar"
+done
+klopt '[ -z "$ev" ]' "KDE-minder: elke stilgezette gebeurtenis bestaat echt in KDE's eigen .notifyrc ${ev}"
+# Batterij bijna leeg blijft hoorbaar: geen eigen regel in de config-mappen, en KDE's standaard heeft geluid.
+klopt '[ "$(nr powerdevil.notifyrc lowbattery)" = STANDAARD ] && sed -n "/^\[Event\/lowbattery\]/,/^\[/p" /usr/share/knotifications6/powerdevil.notifyrc | grep -q "^Action=.*Sound"' \
+    "KDE-minder: 'Batterij bijna leeg' blijft een geluid geven"
+# 8d. Geen springend app-pictogram (KWin leest klaunchrc) en de kiosk-regels in kdeglobals.
+klopt '[ "$(sessie_kde kreadconfig6 --file klaunchrc --group FeedbackStyle --key BusyCursor)" = false ] && grep -qa klaunchrc /usr/bin/kwin_wayland' \
+    "KDE-minder: geen opstartfeedback van KWin naast de aanwijzer (klaunchrc BusyCursor=false)"
+mist=""
+for a in action/help_contents action/help_whats_this action/help_about_app action/options_configure_keybinding \
+    action/options_configure_toolbars action/options_configure_notifications action/help_about_kde run_command; do
+    [ "$(sessie_kde kreadconfig6 --file kdeglobals --group "KDE Action Restrictions" --key "$a")" = false ] || mist="$mist $a"
+done
+klopt '[ -z "$mist" ]' "KDE-minder: kiosk-regels in kdeglobals (Handboek, Wat is dit, Over, Sneltoetsen/Werkbalken/Meldingen instellen, KRunner) ${mist}"
+# 8e. KRunner weigert zelf: hij vraagt KAuthorized::authorize("run_command") vóór D-Bus en stopt dan met -1 (255).
+#     Op een eigen D-Bus (dbus-run-session): zonder bus stopt KDBusService óók met 255, en dan zegt 255 niets. De
+#     tegenproef zonder BugOS' kdeglobals (lege config-map) moet dus NIET 255 geven (hij blijft dan draaien: 124).
+if command -v krunner >/dev/null && command -v dbus-run-session >/dev/null; then
+    sessie_kde env QT_QPA_PLATFORM=offscreen dbus-run-session -- timeout 20 krunner >/dev/null 2>&1
+    kr=$?
+    klopt '[ "$kr" = 255 ]' "KDE-minder: krunner stopt meteen (kiosk run_command=false; exit $kr: 255 geweigerd, 124 bleef draaien)"
+    leeg="$(mktemp -d)"
+    env HOME="$(mktemp -d)" XDG_CONFIG_DIRS="$leeg" QT_QPA_PLATFORM=offscreen dbus-run-session -- timeout 8 krunner >/dev/null 2>&1
+    tegen=$?
+    klopt '[ "$tegen" != 255 ]' "KDE-minder: tegenproef zonder kiosk-regel: krunner stopt dan niet met 255 (exit $tegen)"
+else
+    echo "LET OP KDE-minder: krunner of dbus-run-session ontbreekt; KRunner niet getest"
+fi
+# 8f. Het inlogscherm: 'BugOS klassiek', zonder '(Plasma)'.
+klopt 'grep -qx "Name=BugOS classic" /usr/share/wayland-sessions/bugos-klassiek.desktop && grep -qx "Name\[nl\]=BugOS klassiek" /usr/share/wayland-sessions/bugos-klassiek.desktop' \
+    "KDE-minder: de klassieke sessie heet 'BugOS klassiek' (zonder '(Plasma)')"
+# <<< kde-minder
+
 echo "$fouten fout(en)."
 [ "$fouten" -eq 0 ]
