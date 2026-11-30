@@ -721,6 +721,11 @@ LIJN = {
     "leren": '<path d="M2.5 9.5 12 5l9.5 4.5L12 14z"/><path d="M6.5 11.5v4c1.4 1.5 3.3 2.5 5.5 2.5s4.1-1 5.5-2.5v-4M21.5 9.5v4.5"/>',
     "handig": '<path d="M14.7 6.3a3.8 3.8 0 0 0 5 5L12 19a2.1 2.1 0 0 1-3-3l7.7-7.7a3.8 3.8 0 0 1-2-2z"/>',
     "code": '<path d="m8.5 8-4 4 4 4M15.5 8l4 4-4 4M13.5 5.5l-3 13"/>',
+    # Een grote vonk met een kleintje erbij: het onderwerp AI in de Winkel (store.json). Geen logo van een bedrijf,
+    # wel het teken dat veel apps voor 'AI' gebruiken, in de BugOS-lijnstijl. De grote vonk staat iets links en
+    # lager, zodat het geheel (met het kleintje rechtsboven) in het midden van het 24-raster valt.
+    "ai": '<path d="M10.5 5.5c.5 4.3 2.7 6.5 7 7-4.3.5-6.5 2.7-7 7-.5-4.3-2.7-6.5-7-7 4.3-.5 6.5-2.7 7-7z"/>'
+          '<path d="M18.5 4v4M16.5 6h4"/>',
     "vink": '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
     "huis": '<path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z"/>',
     "schakelaar": '<rect x="2.5" y="7" width="19" height="10" rx="5"/><circle cx="16.5" cy="12" r="2.5"/>',

@@ -47,10 +47,10 @@
          "nl": "Dezelfde Blender.", "en": "The same Blender."},
         {"windows": "^Audacity", "soort": "winkel", "id": "org.audacityteam.Audacity", "naam": "Audacity",
          "nl": "Dezelfde Audacity.", "en": "The same Audacity."},
-        {"windows": "^(Mozilla )?Thunderbird", "soort": "winkel", "id": "org.mozilla.Thunderbird", "naam": "Thunderbird",
+        {"windows": "^(Mozilla )?Thunderbird", "soort": "winkel", "id": "org.mozilla.thunderbird", "naam": "Thunderbird",
          "nl": "Dezelfde Thunderbird. Je mail komt terug zodra je je account opnieuw toevoegt.",
          "en": "The same Thunderbird. Your mail comes back once you add your account again."},
-        {"windows": "^(Microsoft )?Outlook|Windows Live Mail|^Mail and Calendar", "soort": "winkel", "id": "org.mozilla.Thunderbird", "naam": "Thunderbird",
+        {"windows": "^(Microsoft )?Outlook|Windows Live Mail|^Mail and Calendar", "soort": "winkel", "id": "org.mozilla.thunderbird", "naam": "Thunderbird",
          "nl": "Outlook bestaat niet voor Linux. Thunderbird leest dezelfde mail, of gebruik outlook.com in Firefox.",
          "en": "Outlook does not exist for Linux. Thunderbird reads the same mail, or use outlook.com in Firefox."},
 

@@ -2095,6 +2095,14 @@ class Winkel(Venster):
                               "_android": t("Android-apps", "Android apps")}[cat_id])
             # De pagina zet zijn apps zelf neer, als lijst (AppRij, LokaleRij): geen losse kaarten eronder.
             self.extra_pagina(cat_id)
+        elif cat_id == "ai":
+            # AI (wens van de eigenaar, 2026-11): bovenaan 'AI op het web' (websites als app, als regels zoals bij
+            # Microsoft 365), daaronder de AI-apps van Flathub als gewone kaarten. pagina_ai zet ze allebei neer:
+            # de kaarten moeten ónder de websites (vanaf rij 1), en de gewone lus hieronder begint op rij 0.
+            apps = []
+            item = self.lijst.item(rij)
+            self.kop.setText(item.text() if item else "")
+            self.pagina_ai()
         else:
             apps = [a for a in self.cat["apps"] if cat_id in a["cat"]]
             item = self.lijst.item(rij)
@@ -2581,6 +2589,120 @@ class Winkel(Venster):
             self.opdracht_melding.zet(t("Typ hierboven wat je zoekt, bijvoorbeeld \"muziek\" of \"Zoom\".",
                                         "Type above what you are looking for, for example \"music\" or \"Zoom\"."),
                                       "info")
+
+    # ---------------------------------------------------------------- AI: websites als app en AI-apps
+    def pagina_ai(self) -> None:
+        """Het onderwerp AI. Bovenaan 'AI op het web': websites als ChatGPT en Copilot (webapps.json), elk als regel
+        met dezelfde knoppen als een app van Microsoft 365 (Installeren zet een starter in je startmenu, daarna
+        Verwijderen en Openen). Daaronder de AI-apps van Flathub (store.json, onderwerp 'ai') als gewone kaarten.
+
+        Waarom deze methode zelf de kaarten neerzet (en toon() apps = [] krijgt): de websites staan in één houder op
+        rij 0, over alle kolommen, en de kaarten moeten daaronder (vanaf rij 1). De houder gaat in lokaal_kaarten
+        (zoals bij extra_pagina): de volgende toon() ruimt hem op, en de rij-telling van toon() klopt (één houder is
+        één rij). De kaarten gaan in self.kaarten, zoals altijd: dan ververst ververs_alles() ze tijdens het
+        installeren ('Bezig… 45%'), en kiest resizeEvent het aantal kolommen naar hun breedte."""
+        import bugos_webapps
+        if not getattr(self, "_web_bijgewerkt", False):
+            # Eén keer per keer dat de Winkel opent: starters van een oudere BugOS bijwerken (een nieuw adres of
+            # pictogram uit webapps.json). Alleen die er al zijn; een website die je weghaalde, komt niet terug.
+            self._web_bijgewerkt = True
+            try:
+                bugos_webapps.bijwerken()
+            except OSError:
+                pass   # dan blijft de oude starter gewoon staan (die werkt nog)
+        houder = QWidget()
+        lay = QVBoxLayout(houder)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
+        # De regels per sleutel onthouden: na Installeren of Verwijderen komt de focus weer op dezelfde regel.
+        self._web_rijen: dict[str, AppRij] = {}
+        websites = bugos_webapps.lees("ai")
+        if websites:
+            lay.addWidget(label(t("AI op het web", "AI on the web"), "kop3"))
+            lay.addWidget(label(t("Websites met AI, als app in je startmenu: elk in een eigen venster. Je logt in op "
+                                  "de website zelf. Wat je daar typt, gaat naar het bedrijf achter de website.",
+                                  "AI websites as apps in your start menu, each in its own window. You sign in on "
+                                  "the website itself. What you type there goes to the company behind the website."),
+                                "klein"))
+            groep = Groep()
+            groep.lay.setContentsMargins(4, 4, 4, 4)   # zoals Pagina.kaart() (bugos_shell) en Microsoft 365
+            for app in websites:
+                self._web_rijen[app["sleutel"]] = rij_ = self.web_rij(app)
+                groep.voeg(rij_)
+            lay.addWidget(groep)
+            lay.addSpacing(8)
+        apps = [a for a in self.cat["apps"] if "ai" in a["cat"]]
+        if apps:
+            lay.addWidget(label(t("AI-apps voor op je computer", "AI apps for your computer"), "kop3"))
+            lay.addWidget(label(t("Apps van Flathub. Sommige werken zonder internet, maar hebben dan een snelle "
+                                  "computer nodig.",
+                                  "Apps from Flathub. Some work without internet, but then need a fast computer."),
+                                "klein"))
+        self.lokaal_kaarten.append(houder)
+        self.raster.addWidget(houder, 0, 0, 1, max(1, self.kolommen))
+        for i, app in enumerate(apps):
+            kaart = AppKaart(app, self)
+            self.kaarten.append(kaart)
+            self.raster.addWidget(kaart, 1 + i // self.kolommen, i % self.kolommen)
+
+    def web_rij(self, app: dict) -> AppRij:
+        """Eén website als regel. Staat hij al in je startmenu: Verwijderen en Openen, anders: Installeren. Openen
+        gaat via de module-naam start(), net als bij Microsoft 365 (tests vangen die op)."""
+        import bugos_webapps
+        sleutel, naam = app["sleutel"], app["naam"]
+        if bugos_webapps.staat(sleutel):
+            weg = Knop(t("Verwijderen", "Remove"), "stil")
+            weg.clicked.connect(lambda _c=False, s=sleutel, n=naam: self.web_wissel(s, n, False))
+            open_ = Knop(t("Openen", "Open"), "rand")
+            open_.clicked.connect(lambda _c=False, a=app["adres"]: start("bugos-webapp", a))
+            knoppen = [weg, open_]
+        else:
+            erbij = Knop(t("Installeren", "Install"), "hoofd")
+            erbij.clicked.connect(lambda _c=False, s=sleutel, n=naam: self.web_wissel(s, n, True))
+            knoppen = [erbij]
+        return AppRij(app["icoon"], naam, tekst(app), knoppen)
+
+    def web_wissel(self, sleutel: str, naam: str, aan: bool) -> None:
+        """Eén website in of uit je startmenu, en de pagina opnieuw (met de knoppen die nu kloppen). Een starter
+        schrijven of weggooien gaat meteen: geen werkdraad en geen 'Bezig…'. Geen vraag bij Verwijderen: het is
+        alleen een starter, je account bij de website blijft, en 'Installeren' op dezelfde regel zet hem terug
+        (zoals bij Microsoft 365)."""
+        import bugos_webapps
+        try:
+            gelukt = (bugos_webapps.aan(sleutel) is not None) if aan else bugos_webapps.uit(sleutel)
+        except OSError:   # de schijf vol, of geen rechten in je eigen startmenu
+            gelukt = False
+        # 'Mijn apps' leest dezelfde lijst: de websites opnieuw, op hun vaste plek (na Microsoft 365, vóór de rest en
+        # vóór wat bij BugOS hoort), zoals alle.lokale_apps() ze geeft. Anders kwam er een tweede kopje 'Ook op deze
+        # computer' (de kopjes wisselen bij elke andere groep).
+        self.lokaal = ([a for a in self.lokaal if a["soort"] == "m365"] + alle.web_apps()
+                       + [a for a in self.lokaal if a["soort"] not in ("m365", "web")])
+        # Eerst de pagina opnieuw, dan pas de melding: toon() haalt elke melding weg die geen 'gelukt' is (C-12), en
+        # zo blijft ook 'lukte niet' staan.
+        self.toon()
+        if not gelukt:
+            self.meld(t("{} in je startmenu zetten lukte niet. Probeer het nog eens.",
+                        "Adding {} to your start menu did not work. Please try again.").format(naam) if aan else
+                      t("{} uit je startmenu halen lukte niet. Probeer het nog eens.",
+                        "Removing {} from your start menu did not work. Please try again.").format(naam), "fout")
+        else:
+            self.meld(t("{} staat in je startmenu.", "{} is in your start menu.").format(naam) if aan else
+                      t("{} is uit je startmenu gehaald.", "{} has been removed from your start menu.").format(naam),
+                      "goed")
+        # De knop waar je op drukte is weg (de pagina is opnieuw gemaakt): de focus naar dezelfde regel, op de knop
+        # die er nu staat (Openen of Installeren), zodat je met het toetsenbord niet kwijtraakt waar je was (U482).
+        # Pas na een rondje van Qt (singleShot 0): een nieuwe knop in een layout wordt pas dan zichtbaar, en een
+        # onzichtbare knop krijgt de focus niet.
+        rij_ = getattr(self, "_web_rijen", {}).get(sleutel)
+        if rij_ is not None and rij_.acties:
+            knop = rij_.acties[-1]
+
+            def focus() -> None:
+                try:
+                    knop.setFocus()
+                except RuntimeError:   # de pagina is intussen alweer opnieuw gemaakt: niets te doen
+                    pass
+            QTimer.singleShot(0, focus)
 
 
 def flatpak_voortgang(uit: str) -> tuple[int, int, int] | None:
