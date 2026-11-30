@@ -292,5 +292,34 @@ if [ -d "$REPO/tools" ]; then
     done
 fi
 
+# 8. Opstartscherm (Plymouth, style.sh): het eigen BugOS-thema 'bugos' is de standaard en zit echt in de initramfs.
+#    Daar moet het in: het wachtwoordveld van een versleutelde schijf verschijnt vóór de schijf open is, dus alleen
+#    wat in de initramfs staat telt. Valt er iets weg, dan toont Plymouth zijn tekstscherm (dat werkt ook, maar is
+#    niet BugOS); text.so en text.plymouth moeten daarom ook mee. Zie tools/plymouth/README.md.
+if [ -d /usr/share/plymouth/themes ]; then
+    klopt '[ "$(plymouth-set-default-theme 2>/dev/null)" = bugos ]' \
+        "opstartscherm: plymouth-set-default-theme zegt bugos ($(plymouth-set-default-theme 2>/dev/null))"
+    klopt 'grep -q "^Theme=" /usr/share/plymouth/plymouthd.defaults' \
+        "opstartscherm: Fedora's eigen keuze in plymouthd.defaults staat er nog (reserve als bugos niet laadt)"
+    klopt '[ -f /usr/lib64/plymouth/two-step.so ]' "opstartscherm: de module two-step is er"
+    klopt '[ ! -f /usr/share/plymouth/themes/spinner/keymap-render.png ] || cmp -s /usr/share/plymouth/themes/spinner/keymap-render.png /usr/share/plymouth/themes/bugos/keymap-render.png' \
+        "opstartscherm: keymap-render.png komt uit Fedora's spinner (past bij deze Plymouth)"
+    PLY_KERNEL="$(find /usr/lib/modules -mindepth 2 -maxdepth 2 -name vmlinuz -printf '%h\n' | xargs -rn1 basename | sort -V | tail -1)"
+    PLY_IMG="/usr/lib/modules/$PLY_KERNEL/initramfs.img"
+    # Eerst de hele lijst, dan zoeken (zie iso_live/src/build.sh: 'lsinitrd | grep -q' faalt met pipefail).
+    PLY_INHOUD="$(lsinitrd "$PLY_IMG" 2>/dev/null || true)"
+    ontbreekt=""
+    for f in usr/share/plymouth/themes/bugos/bugos.plymouth usr/share/plymouth/themes/bugos/lock.png \
+            usr/share/plymouth/themes/bugos/entry.png usr/share/plymouth/themes/bugos/bullet.png \
+            usr/share/plymouth/themes/bugos/box.png usr/share/plymouth/themes/bugos/header-image.png \
+            usr/share/plymouth/themes/bugos/throbber-0001.png usr/share/plymouth/themes/bugos/keymap-render.png \
+            usr/lib64/plymouth/two-step.so usr/lib64/plymouth/text.so usr/share/plymouth/themes/text/text.plymouth; do
+        grep -q " $f\$" <<<"$PLY_INHOUD" || ontbreekt="$ontbreekt $f"
+    done
+    klopt '[ -z "$ontbreekt" ]' "opstartscherm: thema bugos, two-step en het tekstscherm (reserve) staan in de initramfs${ontbreekt:+ (ontbreekt:$ontbreekt)}"
+    ply_conf="$(lsinitrd -f etc/plymouth/plymouthd.conf "$PLY_IMG" 2>/dev/null || true)"
+    klopt 'grep -qx "Theme=bugos" <<<"$ply_conf"' "opstartscherm: de initramfs start met Theme=bugos"
+fi
+
 echo "$fouten fout(en)."
 [ "$fouten" -eq 0 ]

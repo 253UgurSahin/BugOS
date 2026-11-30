@@ -116,6 +116,8 @@ jobs:
         run: bash tools/test_theme.sh
       - name: Taakbalk instellen testen (lukt het niet, dan volgende keer opnieuw; met nep-programma's)
         run: bash tools/test_panel.sh
+      - name: Opstartscherm testen (Plymouth-thema bugos; wachtwoordveld op elk scherm in beeld, maker klopt)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_plymouth.py
       - name: Windows-programma openen testen (rare namen, mislukte Wine-start; met nep-programma's)
         run: bash tools/test_exe.sh
       - name: Windows-overstap testen (het startbestand opent een script dat bestaat)
