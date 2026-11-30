@@ -60,6 +60,7 @@ Wayland-protocollen praat.
 | Achtergrond instellen vanuit een app (`setWallpaper` op /PlasmaShell) | `bugos-shell` kopieert de foto en schrijft `~/.config/bugos/achtergrond` | 5 |
 | Laatste stap van het opstartscherm (KSplash 'desktop', van plasmashell) | `bugos-shell` zodra de taakbalk er staat | 5 |
 | Afmelden, opnieuw opstarten, uitzetten (wat je ziet) | Het BugOS-uitzetscherm (`Logout.qml`, was er al) | (al klaar) |
+| 'Toon in map' uit andere apps (Dolphin, via `org.freedesktop.FileManager1`; Flatpak-apps via het portaal) | BugOS Bestanden: `bugos-files --dbus` (`bugos_files_dbus.py`) toont de map met het bestand gekozen, in een open venster met die map of een nieuw; Dolphin's D-Bus-bestand gaat eruit (build.sh 5b), en mappen nooit naar Dolphin (`/etc/xdg/mimeapps.list`) | (los van de schil) |
 | Inlogscherm | Proef: SDDM met het BugOS-thema (`/usr/share/sddm/themes/bugos`), aan met `sudo bugos-inlogscherm sddm`; de standaard blijft Plasma Login | 3 (proef) |
 | Sessie (startplasma, ksmserver) | Blijft voorlopig: onzichtbaar loodgieterswerk; pas nodig als plasma-workspace uit het image gaat | 4 |
 | Takenlijst (libtaskmanager uit plasma-workspace) | Eigen Wayland-client (plasma-window-management) | 4 |

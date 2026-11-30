@@ -1,0 +1,11 @@
+# BugOS Bestanden is de bestandsbeheerder achter 'Toon in map' (Firefox, Chrome, VS Code, Steam, de KDE-apps, en
+# Flatpak-apps via het portaal OpenURI.OpenDirectory). Die vragen het aan org.freedesktop.FileManager1; D-Bus start
+# deze dienst bij de eerste vraag. De dienst heeft zelf geen venster: hij laat een open venster van Bestanden met
+# die map het doen, of start een nieuw venster. Zie /usr/lib/bugos/python/bugos_files_dbus.py.
+# Geen SystemdService: dbus-broker start hem dan als tijdelijke systemd-dienst; de vensters krijgen elk een eigen
+# scope (bugos_base.eigen_plek), zodat ze blijven als de dienst stopt.
+# Dolphin bood dezelfde naam aan (org.kde.dolphin.FileManager1.service): build.sh haalt dat bestand weg, want twee
+# aanbieders voor één naam is onvoorspelbaar.
+[D-BUS Service]
+Name=org.freedesktop.FileManager1
+Exec=/usr/bin/bugos-files --dbus

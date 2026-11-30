@@ -108,6 +108,13 @@ jobs:
           QT_QPA_PLATFORM=offscreen /usr/bin/python3 tools/test_kiezer.py
       - name: Taakbeheer testen (meten, groeperen, opstarten; met een nep-/proc)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_task_manager.py
+      # 'Toon in map' (Firefox, Chrome, VS Code, KDE-apps, het portaal): BugOS Bestanden als org.freedesktop.FileManager1.
+      # De test start een eigen D-Bus (dbus-run-session) en praat er met busctl tegen; dbus staat er al voor de schil,
+      # maar zo werkt deze stap ook als de volgorde ooit verandert.
+      - name: "'Toon in map' testen (Bestanden als org.freedesktop.FileManager1 in plaats van Dolphin; op een eigen D-Bus)"
+        run: |
+          sudo apt-get install -y -qq dbus >/dev/null
+          QT_QPA_PLATFORM=offscreen python3 tools/test_filemanager1.py
       - name: Instellingen testen (wifi, bluetooth, geluid, scherm lezen; elke pagina opent)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_settings.py
       - name: Startmenu-gegevens testen (apps, instellingen zoeken, snelmenu-status; met nep-programma's)

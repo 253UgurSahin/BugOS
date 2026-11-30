@@ -352,6 +352,16 @@ QT_QPA_PLATFORM=offscreen HOME=/tmp PYTHONDONTWRITEBYTECODE=1 /usr/libexec/bugos
 # 5. Bestandstypes koppelen: .exe -> bugos-exe, .rpm/.deb -> bugos-package.
 update-desktop-database /usr/share/applications || true
 
+# 5b. 'Toon in map' (Firefox, Chrome, VS Code, de KDE-apps, en Flatpak-apps via het portaal) opent BugOS Bestanden,
+#     nooit Dolphin. Die apps vragen het aan org.freedesktop.FileManager1 op D-Bus, en Dolphin was de enige die die
+#     naam aanbood: met een D-Bus-bestand en een eigen systemd-dienst (plasma-dolphin.service, met dezelfde
+#     BusName). Nu biedt BugOS Bestanden hem aan (/usr/share/dbus-1/services/org.bugos.files.FileManager1.service,
+#     bugos_files_dbus.py). Twee aanbieders voor één naam is onvoorspelbaar (D-Bus kiest er stil één), dus die van
+#     Dolphin gaan weg. Dolphin zelf blijft werken; open je hem met de hand, dan vraagt hij de naam nog wel, maar
+#     zolang Bestanden hem heeft, wacht Dolphin in de rij (en houdt Bestanden hem vast). rm -f: geen fout als Dolphin
+#     ooit niet meer in het beeld zit. tools/test_image.sh controleert dit.
+rm -f /usr/share/dbus-1/services/org.kde.dolphin.FileManager1.service /usr/lib/systemd/user/plasma-dolphin.service
+
 # 6. Diensten aanzetten.
 systemctl enable bugos-first-boot.service
 # Het vangnet voor de standaard-apps: zonder internet bij de eerste start later nog eens (zie de timer zelf).
