@@ -48,7 +48,8 @@ def venster() -> int:
     from bugos_ui import (Banner, Chip, Groep, Knop, Rij, SchakelRij, label, leeg_groep, maak_app, schuifbaar, sectie,
                           start, t, uitvoeren, vraag_ja)
     from PySide6.QtCore import QProcess
-    from PySide6.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QVBoxLayout, QWidget
+    from PySide6.QtWidgets import QApplication, QHBoxLayout, QVBoxLayout, QWidget
+    import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
 
     class Venster(QWidget):
         def __init__(self):
@@ -160,9 +161,10 @@ def venster() -> int:
         # ------------------------------------------------------------------ doen
         def kies_exe(self) -> None:
             from pathlib import Path
-            pad, _ = QFileDialog.getOpenFileName(self, t("Een Windows-programma kiezen", "Choose a Windows program"),
-                                                 str(Path.home() / "Downloads"),
-                                                 t("Windows-programma", "Windows program") + " (*.exe *.msi *.EXE *.MSI)")
+            # (Hoofdletters tellen in de BugOS-kiezer niet: *.exe vindt ook SETUP.EXE.)
+            pad = kiezer.kies_bestand(self, t("Een Windows-programma kiezen", "Choose a Windows program"),
+                                      str(Path.home() / "Downloads"),
+                                      t("Windows-programma's (*.exe *.msi)", "Windows programs (*.exe *.msi)"))
             if pad:
                 start("bugos-exe", pad)
 

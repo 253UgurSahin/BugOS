@@ -10,8 +10,9 @@ from bugos_ui import (K, Banner, Groep, Knop, Rij, label, leeg_groep, lijn_icoon
 from bugos_settings_onderdelen import Blad, Doorloop, Keuzes, meer_knop, op_achtergrond, schuifje, tegelijk
 from PySide6.QtCore import ClassInfo, QEventLoop, QObject, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QIntValidator
-from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QStackedWidget,
+from PySide6.QtWidgets import (QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QStackedWidget,
                                QVBoxLayout, QWidget)
+import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
 
 try:   # D-Bus (BlueZ): zit in PySide6 in de image; zonder zegt 'Apparaat toevoegen' dat bluetooth het niet doet
     from PySide6.QtDBus import QDBusConnection, QDBusMessage, QDBusObjectPath, QDBusPendingCallWatcher
@@ -257,10 +258,10 @@ class ZakelijkDialoog(QDialog):
             QTimer.singleShot(0, lambda: self.vlak.ensureWidgetVisible(zien))
 
     def kies_ca(self) -> None:
-        pad, _ = QFileDialog.getOpenFileName(self, t("Certificaatbestand kiezen", "Choose certificate file"),
-                                             str(Path.home() / "Downloads"),
-                                             t("Certificaten", "Certificates") + " (*.pem *.crt *.cer *.der);;"
-                                             + t("Alle bestanden", "All files") + " (*)")
+        pad = kiezer.kies_bestand(self, t("Certificaatbestand kiezen", "Choose certificate file"),
+                                  str(Path.home() / "Downloads"),
+                                  t("Certificaten", "Certificates") + " (*.pem *.crt *.cer *.der);;"
+                                  + t("Alle bestanden", "All files") + " (*)")
         if pad:
             self.zet_ca(pad)
 

@@ -23,7 +23,7 @@ from bugos_ui import K, Knop, StreepKnop, kleur, lijn_icoon, maak_app, start, t 
 from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer, QUrl  # noqa: E402
 from PySide6.QtGui import (QColor, QDesktopServices, QGuiApplication, QIcon, QImage, QKeySequence, QPainter,  # noqa: E402
                            QPainterPath, QPen, QShortcut)
-from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,  # noqa: E402
                                QLabel, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
 DIM = QColor(10, 10, 14, 120)          # het donkere waas over wat je niet kiest
@@ -674,8 +674,11 @@ class Bewerker(QWidget):
         if self.doek.beeld.isNull():
             return
         begin = str(self.pad) if self.pad else str(kn.map_schermafbeeldingen())
-        pad, _ = QFileDialog.getSaveFileName(self, t("Opslaan als", "Save as"), begin,
-                                             t("Afbeelding (*.png *.jpg)", "Image (*.png *.jpg)"))
+        # De BugOS-bestandskiezer (pas hier geladen: knippen moet snel starten). Hij vraagt zelf 'Vervangen?' en zet
+        # .png achter een naam zonder soort; .jpeg telt ook als foto (anders werd 'foto.jpeg' 'foto.jpeg.png').
+        import bugos_kiezer as kiezer
+        pad = kiezer.bewaar_als(self, t("Opslaan als", "Save as"), begin,
+                                t("Afbeelding (*.png *.jpg *.jpeg)", "Image (*.png *.jpg *.jpeg)"))
         if not pad:
             return
         if not pad.lower().endswith((".png", ".jpg", ".jpeg")):

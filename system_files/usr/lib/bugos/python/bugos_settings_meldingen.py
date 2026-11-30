@@ -11,7 +11,8 @@ from bugos_ui import (TAAL, Banner, Chip, Groep, Knop, Rij, label, leeg_groep, p
 from bugos_settings_onderdelen import (Blad, KiesDialoog, Keuzes, Sein, meer_knop, menu_bij, op_achtergrond, schuifje,
                                        tegelijk)
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QDialog, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
+import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
 
 # Het scanprogramma dat Instellingen aanraadt (Flathub-id): 'Iets scannen' opent meteen zijn pagina in de Winkel (B-11).
 SCAN_APP = "org.kde.skanpage"
@@ -195,8 +196,8 @@ class ProgrammasPagina(Blad):
     # ----------------------------------------------------- een ander soort bestand ---
     def kies_bestand(self) -> None:
         """Kies een bestand van die soort; BugOS zegt wat het is en laat je het programma kiezen (geen KDE)."""
-        pad, _filter = QFileDialog.getOpenFileName(self, t("Kies een bestand van die soort", "Choose a file of that kind"),
-                                                   str(Path.home()))
+        pad = kiezer.kies_bestand(self, t("Kies een bestand van die soort", "Choose a file of that kind"),
+                                  str(Path.home()))
         if pad:
             op_achtergrond(self, lambda: bi.bestandssoort(pad), lambda mime: self.kies_soort(mime or ""))
 

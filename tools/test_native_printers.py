@@ -987,12 +987,13 @@ klopt(pg.melding.tekst.text() == "Dit soort bestand regelt BugOS zelf.", "progra
 pg.kies_soort("application/octet-stream")
 klopt(pg.melding.tekst.text() == "BugOS weet niet wat voor bestand dit is.",
       "programma's: een onbekende soort: dat zeggen, niet een lijst met alles")
-_echt_fd = sm.QFileDialog.getOpenFileName
-sm.QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (str(TMP / "boek.epub"), ""))
+# De BugOS-bestandskiezer (bugos_kiezer) nagedaan: hij geeft meteen het pad, zoals na een klik op 'Openen'.
+_echt_fd = sm.kiezer.kies_bestand
+sm.kiezer.kies_bestand = lambda *a, **k: str(TMP / "boek.epub")
 _keuzes_rij[:] = ["org.kde.okular.desktop"]
 pg.ander.click()
 wacht()
-sm.QFileDialog.getOpenFileName = _echt_fd
+sm.kiezer.kies_bestand = _echt_fd
 klopt(bi.standaard_voor_soort("application/epub+zip") == "org.kde.okular.desktop"
       and "opent voortaan met Okular" in pg.melding.tekst.text(),
       "programma's: de knop: een bestand kiezen, dan het programma")
