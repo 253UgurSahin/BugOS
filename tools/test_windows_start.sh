@@ -30,13 +30,14 @@ fi
 # wordt opgeruimd; een volle schijf wordt zo genoemd. (Alleen het script lezen: PowerShell draait hier niet.)
 PS="$(tr -d '\r' <"$ROOT/windows-switch/BugOS-Switch.ps1")"
 controle() { if eval "$1"; then echo "OK    $2"; else echo "FOUT  $2"; fouten=$((fouten + 1)); fi; }
-controle 'grep -q "DriveType -eq 3 -and (Test-UsbLetter" <<<"$PS" && ! grep -q "DriveType -in 2, 3" <<<"$PS"' \
-    "U284: stap 2 biedt geen schijf in de computer (D:) aan als back-upplek"
+# Sinds 'één stick voor alles' (2026-11-30) gaan je bestanden altijd naar de BugOS-stick; die moet aan USB hangen.
+controle 'grep -q "if (-not \$Test -and \$logisch -and -not (Test-UsbLetter \$logisch)) { continue }" <<<"$PS" && ! grep -q "DriveType -in 2, 3" <<<"$PS"' \
+    "U284: je bestanden gaan nooit naar een schijf in de computer (D:), alleen naar de BugOS-stick aan USB"
 # Sinds 'bestanden slimmer' staat de grootte eerst in $nodig (die noemt de melding ook), daarna de vergelijking.
 # Sinds het werk naast het venster loopt (runspace), komen vrij en al via $Mee mee.
 controle 'grep -q "\$nodig = Get-MeeneemGrootte" <<<"$PS" && grep -q "\$Mee.Vrij + \$Mee.Al -lt \$nodig" <<<"$PS"' "U286: nog een keer klikken telt wat er al op de schijf staat"
 controle '! grep -q "choose \"Automatic\"" <<<"$PS" && grep -q "Share disk with other operating systems" <<<"$PS"' \
-    "U285: na 'Ruimte maken' noemt hij de keuze die het installatieprogramma echt heeft"
+    "U285: 'Zo installeer je' noemt de keuze die het installatieprogramma echt heeft"
 controle 'grep -q "if (-not \$gelukt) { Remove-Item -LiteralPath \$doel" <<<"$PS"' "U287: een halve download wordt opgeruimd"
 controle 'grep -q "Get-Disk -ErrorAction Stop).BusType" <<<"$PS" && grep -q "MediaType)\" -like .External\*" <<<"$PS"' \
     "U296: een snelle USB-SSD (meldt zich als SCSI) staat toch in de lijst van stap 2"
@@ -60,9 +61,10 @@ PY
 )"
 controle '[ "$NV" = ok ] && grep -q "if (Test-NieuweNvidia \$gpu) { .nvidia. }" <<<"$PS" && grep -q "Name) -join .\\(, \\). *$" <<<"$(grep -A1 "function Get-IsoSoort" <<<"$PS")"' \
     "U396/U408: alleen GTX 16, RTX en MX 450+ krijgen de Nvidia-versie; oudere kaarten de gewone ($NV)"
-# U446: ruimte maken voor BugOS naast Windows zet de klok van Windows op UTC (anders 1-2 uur verschil na elke wissel).
-controle 'grep -A2 "Invoke-Krimp \$KrimpGB\s*$" <<<"$PS" | grep -q "Set-KlokUtc" && grep -A2 "Write-IsoNaarSchijf \$IsoPad" <<<"$PS" | grep -q "Set-KlokUtc" && grep -A2 "function Set-KlokUtc" <<<"$PS" | grep -q "RealTimeIsUniversal.*-Value 1 -Type DWord"' \
-    "U446/U453: naast Windows loopt de klok niet verkeerd (Windows op UTC, bij ruimte maken en bij de USB-stick)"
+# U446: BugOS naast Windows: de klok van Windows op UTC (anders 1-2 uur verschil na elke wissel). Sinds 'Ruimte maken'
+# weg is (het installatieprogramma maakt zelf ruimte), gebeurt dat bij de USB-stick: die stap is verplicht.
+controle 'grep -A2 "Write-BugOSStick \$IsoPad \$SchijfNummer \$melden" <<<"$PS" | grep -q "Set-KlokUtc" && ! grep -q "Invoke-Krimp\|Write-IsoNaarSchijf" <<<"$PS" && grep -A2 "function Set-KlokUtc" <<<"$PS" | grep -q "RealTimeIsUniversal.*-Value 1 -Type DWord"' \
+    "U446/U453: naast Windows loopt de klok niet verkeerd (Windows op UTC, bij het maken van de USB-stick)"
 # U535: naast BugOS gaat Windows 'Snel opstarten' uit (anders blijft de Windows-schijf half in slaap: bestanden kwijt).
 controle 'grep -A6 "function Set-KlokUtc" <<<"$PS" | grep -q "HiberbootEnabled.*-Value 0"' \
     "U535: de Windows-tool zet 'Snel opstarten' uit (de Windows-schijf blijft niet half in slaap)"
@@ -85,18 +87,36 @@ import re, sys
 s = open(sys.argv[1], encoding="utf-8-sig").read()
 koppen = re.findall(r"\$Paginas \+= \{\s*\n\s*\$kop\.Text = \(T '([^']+)'", s)
 kaart = dict(re.findall(r"(\w+) = \$Paginas\[(\d)\]", s[s.index("$script:Bladen = @{"):s.index("function Get-Volgorde")]))
-verwacht = {"welkom": "Welkom", "controle": "Kan mijn computer", "bestanden": "Je bestanden", "keuze": "Waar komt BugOS",
-            "ruimte": "Ruimte maken", "einde": "Zo installeer", "stick": "BugOS op een USB-stick",
-            "kiezen": "Wat neem je mee"}
+verwacht = {"welkom": "Welkom", "controle": "Kan mijn computer", "bestanden": "Je bestanden", "einde": "Zo installeer",
+            "stick": "BugOS op een USB-stick", "kiezen": "Wat neem je mee"}
 fout = [n for n, begin in verwacht.items() if n not in kaart or not koppen[int(kaart[n])].startswith(begin)]
-print("ok" if not fout and len(kaart) == 8 else f"fout: {fout} {kaart} {koppen}")
+# Precies zes pagina's: 'Waar komt BugOS?' en 'Ruimte maken' zijn weg (wens van de eigenaar, 2026-11-30).
+print("ok" if not fout and len(kaart) == 6 and len(koppen) == 6 else f"fout: {fout} {kaart} {koppen}")
 PY
 )"
 controle '[ "$BLADEN" = ok ]' "Switch: elke stap toont zijn eigen pagina ($BLADEN)"
-# Kies wat meegaat (wens van de eigenaar, 2026-11): vlak voor het kopiëren; de regels van 'Niet mee' gaan naar robocopy
-# (als /XF en /XD, ook bij de extra mappen); de vinkjes en regels gaan mee naar het werk naast het venster.
-controle 'grep -q "\$v = @(.welkom., .controle., .keuze., .stick., .kiezen., .bestanden.)" <<<"$PS"' \
-    "Switch: 'Kies wat meegaat' komt vlak voor het kopiëren"
+# Eén stick voor alles (wens van de eigenaar, 2026-11-30): eerst 'Kies wat meegaat' (dan weet je hoe groot de stick moet
+# zijn), dan de stick, dan het kopiëren, altijd dezelfde stappen. De regels van 'Niet mee' gaan naar robocopy (als /XF en
+# /XD, ook bij de extra mappen); de vinkjes en regels gaan mee naar het werk naast het venster.
+controle 'grep -q "\$v = @(.welkom., .controle., .kiezen., .stick., .bestanden., .einde.)" <<<"$PS" && ! grep -q "script:Plek" <<<"$PS"' \
+    "Switch: kiezen, dan de stick, dan kopiëren; geen stap die er stappen bij doet"
+controle 'grep -q "if ((Get-Blad) -eq .stick. -and -not \$script:StickKlaar) { return \$false }" <<<"$PS" && grep -q "verder.Enabled = -not \$bezig -and (Test-MagVerder)" <<<"$PS"' \
+    "Switch: zonder BugOS-stick kun je niet verder (de stick maken is verplicht)"
+# Een backup die al op de stick staat: eerst naar de computer (vóór het wissen), daarna terug (na het afronden).
+BEWAAR="$(python3 - "$ROOT/windows-switch/BugOS-Switch.ps1" <<'PY'
+import sys
+s = open(sys.argv[1], encoding="utf-8-sig").read()
+f = s[s.index("function Write-BugOSStick"):s.index("function Reset-Stick")]
+weg, wis, terug, af = f.index("Copy-Backup $backup $Bewaar"), f.index("Clear-Stick $nummer"), f.index("Copy-Backup $Bewaar"), f.index("-MbrType 0xEF")
+print("ok" if weg < wis < af < terug else f"volgorde: bewaren {weg}, wissen {wis}, afronden {af}, terug {terug}")
+PY
+)"
+controle '[ "$BEWAAR" = ok ] && grep -q "\$usbArgs += @(.-BewaarMap., " <<<"$PS"' \
+    "Switch: een backup op de stick wordt bewaard vóór het wissen en daarna teruggezet ($BEWAAR)"
+controle 'grep -q "Test-PastOpStick (\[int64\]\$stick.Size) \$n.Bestanden \$n.BugOS" <<<"$PS" && grep -q "Get-UsbAdvies \$totaal \$bugos" <<<"$PS"' \
+    "Switch: de stickmaat telt BugOS zelf mee, en een te kleine stick krijgt een waarschuwing vóór het wissen"
+controle 'grep -q "& \$meld (\[bool\]\$standaard -and (Test-Mee .firefox.)) (T .Firefox meenemen" <<<"$PS"' \
+    "Switch: 'Firefox meenemen...' staat er alleen als er een Firefox is"
 controle '[ "$(grep -c "/XF desktop.ini Thumbs.db @uitArg" <<<"$PS")" -eq 2 ] && grep -q "(@(\$namen) + @(./XD.) + @(\$namen))" <<<"$PS"' \
     "Switch: wat je bij 'Niet mee' uitsluit, slaat robocopy over (vaste en extra mappen, bestanden en mappen)"
 controle 'grep -q "Mee\[.NietMee.\] = @(\$script:NietMee)" <<<"$PS" && grep -q "Set-NietMee \$Mee.NietMee" <<<"$PS" && grep -q "Set-Uitsluiten \$Mee.Uitsluiten" <<<"$PS"' \
