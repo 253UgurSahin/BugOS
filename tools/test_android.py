@@ -438,8 +438,8 @@ with open(ROOT_SLOT, "w") as _slot:
     r = hulp("klaarzetten")
 klopt(r.returncode == 4 and r.stdout.strip() == "al-bezig" and "waydroid init" not in log(),
       "het hulpje: loopt er al een klaarzetten (het slot), dan 'al-bezig' (code 4) en verder niets")
-klopt(oct(ROOT_SLOT.stat().st_mode & 0o777) == "0o644" or os.geteuid() != 0 or True,
-      "het slot van het hulpje is voor iedereen leesbaar (zodat de Winkel het ziet)")
+klopt(ROOT_SLOT.stat().st_mode & 0o777 == 0o644,
+      f"het slot van het hulpje is voor iedereen leesbaar (zodat de Winkel het ziet) ({oct(ROOT_SLOT.stat().st_mode)})")
 nep_id = NEP / "id"
 nep_id.rename(NEP / "id.uit")
 r = hulp("klaarzetten")
@@ -833,8 +833,7 @@ except f.ControleMislukt:
 maak_repo(TIJD, verkeerde_sha=True)
 klopt(f.ververs(nu=True) == "controle-mislukt" and not f.catalogus_pad().exists(),
       "F-Droid: een index die niet past bij entry.json: niets gebruikt, geen catalogus")
-SERVER_UIT = TMP / "geen-server"
-f.REPO = "http://127.0.0.1:9/repo"
+f.REPO = "http://127.0.0.1:9/repo"   # poort 9 (discard): daar luistert niets
 klopt(f.ververs(nu=True) == "offline", "F-Droid: geen verbinding: 'offline'")
 f.REPO = REPO_URL
 
@@ -857,7 +856,8 @@ klopt("com.unciv.app" not in _apps and "com.unciv.app" in cat.get("lijst", []),
 klopt(_apps.get("org.secuso.privacyfriendly2048", {}).get("vc") == 100, "keuze: alleen 32-bit x86: als reserve goed")
 klopt(_apps.get("net.sourceforge.solitaire_cg") is not None and len(_apps) == len(f.lijst()) - 1,
       f"keuze: de rest van de lijst ({len(_apps)} van {len(f.lijst())})")
-_np = f.lees_pakketten(Path(tempfile.mkstemp()[1]), ["org.schabi.newpipe"])
+(TMP / "leeg.json").write_bytes(b"")
+_np = f.lees_pakketten(TMP / "leeg.json", ["org.schabi.newpipe"])
 klopt(_np == {}, "lezen: een leeg bestand geeft niets (en geen fout)")
 _idx = TMP / "index.json"
 _idx.write_bytes((REPO / "index-v2.json").read_bytes())
