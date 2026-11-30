@@ -1,9 +1,12 @@
 #include "instellingen.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
+#include <QHash>
+#include <QImageReader>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -83,6 +86,70 @@ void Instellingen::kijkOpnieuw()
         if (!al.contains(p))
             m_wachter->addPath(p);
     }
+}
+
+QString Instellingen::eigenAchtergrondMap()
+{
+    // XDG_DATA_HOME/wallpapers/bugos-eigen, zoals bugos_config_scherm.eigen_achtergrond_map().
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/wallpapers/bugos-eigen");
+}
+
+bool Instellingen::achtergrondVanBuiten(const QString &pad, QString *fout)
+{
+    auto mis = [fout](const QString &waarom) {
+        if (fout)
+            *fout = waarom;
+        return false;
+    };
+    const QFileInfo info(pad);
+    if (!info.isFile() || !info.isReadable())
+        return mis(QStringLiteral("Het bestand is er niet (of is niet te lezen)"));
+    // Een achtergrond van meer dan 64 MB is geen foto meer (of een vergissing): niet kopiëren.
+    if (info.size() <= 0 || info.size() > 64LL * 1024 * 1024)
+        return mis(QStringLiteral("Het bestand is leeg of te groot"));
+    // Alleen een beeld dat de schil ook echt kan tonen. De naam van het nieuwe bestand krijgt de echte soort, niet wat
+    // de naam zegt (een .jpg die eigenlijk een PNG is, of helemaal geen beeld).
+    QImageReader lezer(pad);
+    const QByteArray soort = lezer.format().toLower();
+    static const QHash<QByteArray, QString> achtervoegsel{
+        {"jpeg", QStringLiteral("jpg")}, {"jpg", QStringLiteral("jpg")}, {"png", QStringLiteral("png")},
+        {"webp", QStringLiteral("webp")}, {"bmp", QStringLiteral("bmp")}, {"gif", QStringLiteral("gif")},
+        {"tiff", QStringLiteral("tif")}, {"tif", QStringLiteral("tif")}, {"avif", QStringLiteral("avif")},
+        {"heif", QStringLiteral("heic")}, {"heic", QStringLiteral("heic")}, {"jxl", QStringLiteral("jxl")},
+        {"svg", QStringLiteral("svg")}};
+    const QString achter = achtervoegsel.value(soort);
+    if (soort.isEmpty() || achter.isEmpty() || !lezer.canRead())
+        return mis(QStringLiteral("Dit is geen beeld dat BugOS als achtergrond kan tonen"));
+
+    QString doel = info.absoluteFilePath();
+    // BugOS' eigen achtergronden staan in /usr en blijven daar: niet kopiëren (zoals Instellingen).
+    if (!doel.startsWith(QLatin1String("/usr/"))) {
+        const QString map = eigenAchtergrondMap();
+        QDir().mkpath(map);
+        if (info.canonicalPath() != QFileInfo(map).canonicalFilePath()) {
+            // Een veilige naam: alleen letters, cijfers, . _ en -, met de tijd erachter. Elke keer een nieuwe naam,
+            // anders zag de schil bij een andere foto met dezelfde naam (IMG_0001.jpg) geen verandering (U343).
+            QString stam = info.completeBaseName();
+            stam.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9._-]")), QStringLiteral("_"));
+            stam = stam.left(60);
+            if (stam.isEmpty() || stam.startsWith(QLatin1Char('.')))
+                stam = QStringLiteral("achtergrond") + stam;
+            doel = QStringLiteral("%1/%2-%3.%4").arg(map, stam, QString::number(QDateTime::currentSecsSinceEpoch()), achter);
+            QFile::remove(doel);   // (in dezelfde seconde nog een keer: de nieuwste wint)
+            if (!QFile::copy(pad, doel))
+                return mis(QStringLiteral("Kopiëren lukte niet (is de schijf vol?)"));
+        }
+    }
+    if (!bewaar(QStringLiteral("achtergrond"), doel + QLatin1Char('\n')))
+        return mis(QStringLiteral("De keuze bewaren lukte niet"));
+    // Pas nu (het is gelukt) de oude eigen kopieën weg, zoals Instellingen: anders groeit die map bij elke foto.
+    const QDir eigen(eigenAchtergrondMap());
+    const QString nieuw = QFileInfo(doel).canonicalFilePath();
+    for (const QFileInfo &oud : eigen.entryInfoList(QDir::Files)) {
+        if (oud.canonicalFilePath() != nieuw)
+            QFile::remove(oud.absoluteFilePath());
+    }
+    return true;
 }
 
 QString Instellingen::achtergrondBeeld(bool donker) const

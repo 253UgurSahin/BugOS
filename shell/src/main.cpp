@@ -1,4 +1,5 @@
-// bugos-shell: de eigen schil van BugOS (taakbalk, startmenu, snelmenu, klok, achtergrond en meldingen).
+// bugos-shell: de eigen schil van BugOS (taakbalk, startmenu, snelmenu, klok, achtergrond en meldingen, ook die van
+// Flatpak-apps via het meldingenportaal, en Win+P voor een tweede scherm).
 // Zie docs/STANDALONE.md. De QML staat in /usr/share/bugos/shell/Shell.qml.
 //
 //   bugos-shell                   de schil (in de sessie 'BugOS (nieuwe schil, proef)')
@@ -10,6 +11,9 @@
 #include "meldingen.h"
 #include "opdracht.h"
 #include "osd.h"
+#include "plaatjes.h"
+#include "portaal.h"
+#include "schermkeuze.h"
 #include "schil.h"
 #include "systeemvak.h"
 
@@ -69,6 +73,15 @@ public:
         const bool wit = id.endsWith(QLatin1String("?wit"));
         if (wit)
             id.chop(4);
+        // melding:<n>: een beeld dat een melding als bytes meestuurde (het meldingenportaal), uit het geheugen.
+        if (Plaatjes::isPlaatje(id)) {
+            const QImage beeld = Plaatjes::haal(id);
+            QPixmap pm = beeld.isNull() ? QPixmap() : QPixmap::fromImage(beeld.scaled(b, h, Qt::KeepAspectRatio,
+                                                                                    Qt::SmoothTransformation));
+            if (maat)
+                *maat = pm.size();
+            return pm;
+        }
         QIcon ic;
         if (id.startsWith(QLatin1String("bestand:")))
             ic = bestandIcoon(id.mid(8));
@@ -122,7 +135,20 @@ int main(int argc, char *argv[])
     Instellingen instellingen;
     Osd osd;
     Systeemvak systeemvak(QDBusConnection::sessionBus());
+    PortaalMeldingen portaal(&meldingen);
+    SchermKeuze schermKeuze;
+    schil.zetInstellingen(&instellingen);   // setWallpaper bewaart de achtergrond zoals Instellingen
     if (!opties.isSet(geenDbus)) {
+        // De andere namen van Plasma (het meldingenportaal van Flatpak-apps en de schermkeuze van Win+P) pas als de
+        // schil het bureaublad van deze sessie is: als org.kde.plasmashell van ons is (meteen, of iets later als een
+        // stoppende Plasma hem nog even had). Draait Plasma (de klassieke sessie, of iemand start bugos-shell met de
+        // hand), dan krijgen we die naam nooit, en blijven we van de rest van Plasma af.
+        QObject::connect(&schil, &Schil::bureaubladNaam, &portaal, [&portaal, &schermKeuze]() {
+            if (!portaal.aanmelden())
+                std::fprintf(stderr, "bugos-shell: het meldingenportaal aanmelden lukte niet\n");
+            if (!schermKeuze.aanmelden())
+                std::fprintf(stderr, "bugos-shell: de schermkeuze (Win+P) aanmelden lukte niet\n");
+        });
         // Eerst de meldingen: die zijn nodig vanaf het eerste moment van de sessie.
         if (!meldingen.aanmelden())
             std::fprintf(stderr, "bugos-shell: de meldingendienst is al van een ander programma\n");
@@ -141,6 +167,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("instellingen"), &instellingen);
     engine.rootContext()->setContextProperty(QStringLiteral("systeemvak"), &systeemvak);
     engine.rootContext()->setContextProperty(QStringLiteral("osd"), &osd);
+    engine.rootContext()->setContextProperty(QStringLiteral("schermkeuze"), &schermKeuze);
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      []() { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     engine.load(QUrl::fromLocalFile(opties.value(qmlOptie)));

@@ -482,6 +482,28 @@ if [ -f "$REPO/tools/test_vraag.py" ]; then
         grep -qE '^FOUT|Error' "${TMPDIR:-/tmp}/test_vraag.log" || tail -n 15 "${TMPDIR:-/tmp}/test_vraag.log" | sed 's/^/      | /'
     fi
 fi
+# --- [schil] De eigen schil neemt KDE-namen over (shell/: meldingenportaal, Win+P, achtergrond, opstartscherm). --------
+# bugos-shell rekent op deze afspraken met KDE- en Fedora-pakketten. Verandert er een (een nieuwe Plasma, een pakket
+# eruit), dan zie je het hier en niet pas als meldingen van Firefox weer stil verdwijnen.
+# (xdg-desktop-portal leest alleen het eerste kde-portals.conf dat het vindt: dat in /etc gaat voor dat in /usr.)
+portaalconf=/etc/xdg-desktop-portal/kde-portals.conf
+[ -f "$portaalconf" ] || portaalconf=/usr/share/xdg-desktop-portal/kde-portals.conf
+klopt 'grep -q "^org.freedesktop.impl.portal.Notification=plasmanotify" "$portaalconf" && grep -qx "DBusName=org.freedesktop.impl.portal.desktop.plasmanotify" /usr/share/xdg-desktop-portal/portals/plasmanotify.portal' \
+    "schil: meldingen van Flatpak-apps gaan naar plasmanotify ($portaalconf), de naam die bugos-shell overneemt"
+klopt 'grep -q "version 2 of this interface" /usr/share/dbus-1/interfaces/org.freedesktop.impl.portal.Notification.xml' \
+    "schil: het meldingenportaal is nog versie 2 (die spreekt bugos-shell)"
+if [ -f /usr/share/kglobalaccel/org.kde.kscreen.desktop ]; then
+    klopt 'grep -q "Meta+P" /usr/share/kglobalaccel/org.kde.kscreen.desktop && grep -q "dest=org.kde.kscreen.osdService.*showActionSelector" /usr/share/kglobalaccel/org.kde.kscreen.desktop' \
+        "schil: Win+P vraagt org.kde.kscreen.osdService showActionSelector (dan toont bugos-shell de BugOS-schermkeuze)"
+else
+    fout "schil: /usr/share/kglobalaccel/org.kde.kscreen.desktop is weg (kscreen eruit?): dan moet bugos-shell Win+P zelf bij kglobalaccel aanmelden"
+fi
+klopt 'command -v kscreen-doctor >/dev/null && command -v kwriteconfig6 >/dev/null' \
+    "schil: kscreen-doctor (Win+P) en kwriteconfig6 (Instellingen > Meldingen leert apps kennen) zijn er"
+klopt 'grep -q "^Exec=.*plasma_waitforname org.kde.KSplash" /usr/share/dbus-1/services/org.kde.KSplash.service && grep -q "Theme=org.bugos.desktop" /etc/xdg/ksplashrc' \
+    "schil: het BugOS-opstartscherm krijgt 'desktop' van bugos-shell (org.kde.KSplash via plasma_waitforname)"
+klopt '[ -f /usr/share/bugos/shell/SchermKeuze.qml ] && [ -f /usr/share/bugos/shell/schermkeuze.js ]' "schil: de schermkeuze (Win+P) staat erin"
+# --- [schil] einde ----------------------------------------------------------------------------------------------------
 
 echo "$fouten fout(en)."
 [ "$fouten" -eq 0 ]

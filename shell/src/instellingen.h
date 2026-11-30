@@ -24,6 +24,14 @@ public:
     // of een achtergrondpakket (een map met contents/images en contents/images_dark, zoals de BugOS-achtergrond).
     // Een pakket geeft de lichte of donkere versie, de grootste die er is. Niets gekozen: het BugOS-pakket.
     Q_INVOKABLE QString achtergrondBeeld(bool donker) const;
+    // Een achtergrond die van buiten de schil komt (setWallpaper: een app vroeg het via het achtergrondportaal en jij
+    // zei 'Toestaan'). Precies zoals Instellingen > Uiterlijk (bugos_config_scherm.zet_achtergrond): eerst een kopie in
+    // ~/.local/share/wallpapers/bugos-eigen (een foto in Downloads of op een USB-stick kan weg), dan het pad in
+    // ~/.config/bugos/achtergrond, dan de oude eigen kopieën weg. Geen beeld, te groot, of het lukt niet: false, en
+    // waarom in 'fout'.
+    bool achtergrondVanBuiten(const QString &pad, QString *fout = nullptr);
+    // De map met je eigen achtergronden (dezelfde als in Instellingen).
+    static QString eigenAchtergrondMap();
 
     static bool geldigeNaam(const QString &naam);
     QString map() const;

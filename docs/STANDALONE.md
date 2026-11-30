@@ -54,6 +54,11 @@ Wayland-protocollen praat.
 | Vergrendelscherm (wat je ziet) | Eigen scherm in het shell-pakket `org.bugos.schil`; het wachtwoord controleert kscreenlocker (PAM) | 3 |
 | Schermmelding bij volume- en helderheidstoetsen (OSD, in plasmashell) | `org.kde.osdService` in `bugos-shell` | 3 |
 | Meldingengeschiedenis (in plasmashell) | Meldingencentrum achter de bel op de taakbalk | 3 |
+| Meldingen van Flatpak-apps (het meldingenportaal 'plasmanotify', in plasmashell) | `org.freedesktop.impl.portal.desktop.plasmanotify` in `bugos-shell`: BugOS-kaartjes | 5 |
+| Meldingen per app uit/aan, 'niet storen' tijdens scherm delen (Inhibit), KDE-dienstnamen | `bugos-shell` leest plasmanotifyrc zoals Plasma; KDE-diensten heten 'Apparaten', 'Internet', ... | 5 |
+| Win+P: schermkeuze van kscreen (`org.kde.kscreen.osdService`) | BugOS-schermkeuze (`SchermKeuze.qml`), toepassen met kscreen-doctor zoals Instellingen > Scherm | 5 |
+| Achtergrond instellen vanuit een app (`setWallpaper` op /PlasmaShell) | `bugos-shell` kopieert de foto en schrijft `~/.config/bugos/achtergrond` | 5 |
+| Laatste stap van het opstartscherm (KSplash 'desktop', van plasmashell) | `bugos-shell` zodra de taakbalk er staat | 5 |
 | Afmelden, opnieuw opstarten, uitzetten (wat je ziet) | Het BugOS-uitzetscherm (`Logout.qml`, was er al) | (al klaar) |
 | Inlogscherm | Proef: SDDM met het BugOS-thema (`/usr/share/sddm/themes/bugos`), aan met `sudo bugos-inlogscherm sddm`; de standaard blijft Plasma Login | 3 (proef) |
 | Sessie (startplasma, ksmserver) | Blijft voorlopig: onzichtbaar loodgieterswerk; pas nodig als plasma-workspace uit het image gaat | 4 |
@@ -95,6 +100,35 @@ Wayland-protocollen praat.
      'BugOS klassiek' als terugweg. Het blijft dus, net als KWin, als onzichtbare motor. Pas als het nieuwe bureaublad
      een tijd goed werkt op echte computers, kan een volgende stap (een eigen sessie zonder startplasma, een eigen
      takenlijst-client) de klassieke sessie overbodig maken.
+
+5. **Wat plasmashell nog stilletjes deed** (gebouwd 2026-11-30). Zonder plasmashell had een paar KDE-namen op de bus
+   niemand meer, of liet de schil KDE-woorden zien. `bugos-shell` neemt die namen alleen als hij zelf
+   `org.kde.plasmashell` heeft (dus het bureaublad van de sessie is); in 'BugOS klassiek' blijft alles van Plasma.
+   - **Meldingen van Flatpak-apps** (Firefox: downloads, Gmail, WhatsApp Web, Teams) gingen stil verloren: Firefox mag
+     `org.freedesktop.Notifications` niet zelf gebruiken en gaat via xdg-desktop-portal, dat ze (volgens
+     `kde-portals.conf`) naar `org.freedesktop.impl.portal.desktop.plasmanotify` stuurt. Dat was plasmashell.
+     `bugos-shell` is nu die achterkant (versie 2 van `org.freedesktop.impl.portal.Notification`, `shell/src/portaal.cpp`):
+     de melding wordt een gewoon BugOS-kaartje met de naam en het pictogram van de app; een knop gaat terug via het
+     portaal (`ActionInvoked`) of, bij een actie `app.*`, rechtstreeks naar de app (`ActivateAction`). Nagekeken met de
+     echte xdg-desktop-portal 1.22.1 in de test-VM. Aan de portaalinstellingen hoeft niets te veranderen.
+   - **Meldingen netjes**: jouw keuze in Instellingen > Meldingen (`[Applications][<app>] ShowPopups`) en de standaarden
+     in `/etc/xdg/plasmanotifyrc` gelden nu ook in de schil; een app die een melding geeft, komt in die lijst
+     (`Seen=true`, via kwriteconfig6). KDE-diensten heten 'Apparaten', 'Internet', 'Batterij en energie', ... met een
+     BugOS-pictogram; KDE's jaarlijkse vraag om te doneren komt er niet door. `Inhibit`/`UnInhibit` (scherm delen):
+     dan geen kaartjes, wel in het meldingencentrum, en daarna één kaartje 'er kwamen N meldingen binnen'. Geen
+     plaatjes van internet in de tekst van een melding.
+   - **Win+P**: de sneltoets van kscreen (`/usr/share/kglobalaccel/org.kde.kscreen.desktop`) en KWin (bij een nieuw
+     scherm aan een laptop) vragen `org.kde.kscreen.osdService showActionSelector`. De schil toont dan vier BugOS-tegels
+     rechtsonder (alleen scherm 1, hetzelfde beeld, uitbreiden, alleen scherm 2) en zet ze om met kscreen-doctor, met
+     dezelfde regels als Instellingen > Scherm (`schermkeuze.js` = `bugos_config_scherm.py`). Blind terug naar je
+     eigen scherm: Win+P en dan 1. Gaat kscreen ooit uit het image, dan moet de schil Win+P zelf bij kglobalaccel
+     aanmelden (tools/test_image.sh waarschuwt).
+   - **Achtergrond vanuit een app**: na 'Toestaan' in het achtergrondportaal roept KDE `setWallpaper` aan op
+     `/PlasmaShell`; de schil kopieert de foto (zoals Instellingen) en schrijft `~/.config/bugos/achtergrond`.
+   - **Opstartscherm**: KSplash wacht op de stap 'desktop', die van plasmashell kwam. Zonder bleef het BugOS-
+     opstartscherm tot systemd het na 40 seconden stopte. Nu stuurt de schil die stap zodra de taakbalk er staat.
+   - Testen: `tools/test_shell_dbus.sh` (het echte programma op een eigen D-Bus, met `meldingen-test` voor de
+     meldingen van dichtbij) en `tools/test_shell.py` (de QML, met schermafbeeldingen via `BUGOS_SHELL_FOTO`).
 
 Elke fase eindigt met een werkende computer. Sinds fase 4 is 'BugOS klassiek' de terugweg. Op het inlogscherm staat
 'BugOS' bovenaan en is die voor een nieuwe gebruiker al gekozen: Plasma Login zet sessiebestanden die met `plasma`

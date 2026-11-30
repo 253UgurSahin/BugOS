@@ -1,5 +1,8 @@
 #include "schil.h"
 
+#include "dbusnaam.h"
+#include "instellingen.h"
+
 #include <QDBusConnection>
 #include <QDBusArgument>
 #include <QDBusConnectionInterface>
@@ -10,6 +13,7 @@
 #include <QMargins>
 #include <QScreen>
 #include <QTimer>
+#include <QUrl>
 #include <QWindow>
 
 #include <memory>
@@ -110,20 +114,82 @@ bool Schil::aanmelden()
         return false;
     bus.registerObject(QStringLiteral("/PlasmaShell"), this, QDBusConnection::ExportScriptableSlots);
     sneltoetsenAanmelden();
-    if (bus.registerService(QStringLiteral("org.kde.plasmashell")))
-        return true;
-    // De naam is (nog) van een ander: een Plasma die net stopt, of die er per ongeluk ook is. Zonder die naam doet de
-    // Windows-toets niets (KWin roept activateLauncherMenu aan op org.kde.plasmashell). Elke twee seconden opnieuw
-    // proberen, een minuut lang.
-    auto *klok = new QTimer(this);
-    klok->setInterval(2000);
-    auto pogingen = std::make_shared<int>(0);
-    connect(klok, &QTimer::timeout, this, [klok, pogingen]() {
-        if (QDBusConnection::sessionBus().registerService(QStringLiteral("org.kde.plasmashell")) || ++*pogingen >= 30)
-            klok->deleteLater();
-    });
-    klok->start();
-    return false;
+    // Is de naam (nog) van een ander (een Plasma die net stopt, of die er per ongeluk ook is), dan probeert
+    // DbusNaam::neem het elke twee seconden opnieuw, een minuut lang. Zonder die naam doet de Windows-toets niets
+    // (KWin roept activateLauncherMenu aan op org.kde.plasmashell).
+    return DbusNaam::neem(QStringLiteral("org.kde.plasmashell"), this, [this]() { naamBinnen(); });
+}
+
+void Schil::naamBinnen()
+{
+    m_isBureaublad = true;
+    Q_EMIT bureaubladNaam();
+    if (m_klaarGevraagd) {
+        stuurKsplash();
+        return;
+    }
+    // Vangnet: zegt de QML het niet (de taakbalk tekende nooit, bijvoorbeeld zonder beeldscherm), dan na tien seconden
+    // toch. Een bureaublad zonder taakbalk is beter dan een opstartscherm dat er veertig seconden over doet.
+    QTimer::singleShot(10000, this, [this]() { stuurKsplash(); });
+}
+
+void Schil::bureaubladKlaar()
+{
+    // Nog niet het bureaublad van deze sessie (de naam komt misschien later, of nooit: met --geen-dbus naast Plasma)?
+    // Dan onthouden; naamBinnen stuurt het dan.
+    if (!m_isBureaublad) {
+        m_klaarGevraagd = true;
+        return;
+    }
+    stuurKsplash();
+}
+
+void Schil::stuurKsplash()
+{
+    if (m_ksplashGemeld || !m_isBureaublad)
+        return;
+    m_ksplashGemeld = true;
+    // Zoals plasmashell (shellcorona.cpp): org.kde.KSplash /KSplash setStage("desktop"), zonder te wachten. Draait
+    // het opstartscherm nog niet, dan start D-Bus 'plasma_waitforname org.kde.KSplash' (de .service van KSplash), die
+    // even wacht tot het er is; zo komt de stap ook aan als de schil sneller is dan het opstartscherm. Is er geen
+    // opstartscherm (uitgezet), dan geeft dat na een paar tellen een fout die niemand ziet.
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.kde.KSplash"), QStringLiteral("/KSplash"),
+                                                    QStringLiteral("org.kde.KSplash"), QStringLiteral("setStage"));
+    m << QStringLiteral("desktop");
+    QDBusConnection::sessionBus().call(m, QDBus::NoBlock);
+}
+
+void Schil::setWallpaper(const QString &wallpaperPlugin, const QVariantMap &parameters, uint screenNum)
+{
+    Q_UNUSED(screenNum)
+    auto fout = [this](const QString &tekst) {
+        if (calledFromDBus())
+            sendErrorReply(QDBusError::NotSupported, tekst);
+    };
+    // Alleen een foto (dat is wat het achtergrondportaal van KDE vraagt); een kleur of een diavoorstelling kent de
+    // schil niet.
+    if (wallpaperPlugin != QLatin1String("org.kde.image")) {
+        fout(QStringLiteral("bugos-shell kent alleen org.kde.image"));
+        return;
+    }
+    // Een bestand op deze computer: file:///... of een gewoon pad. Nooit iets van internet ophalen.
+    const QString tekst = parameters.value(QStringLiteral("Image")).toString();
+    const QUrl url(tekst);
+    const QString pad = url.isLocalFile() ? url.toLocalFile() : (tekst.startsWith(QLatin1Char('/')) ? tekst : QString());
+    if (pad.isEmpty()) {
+        fout(QStringLiteral("Image moet een bestand op deze computer zijn"));
+        return;
+    }
+    // Het portaal vraagt het voor elk scherm apart, vlak na elkaar, met dezelfde foto: één keer kopiëren is genoeg.
+    if (pad == m_laatsteAchtergrond && m_achtergrondKlok.isValid() && m_achtergrondKlok.elapsed() < 10000)
+        return;
+    QString waarom;
+    if (!m_instellingen || !m_instellingen->achtergrondVanBuiten(pad, &waarom)) {
+        fout(waarom.isEmpty() ? QStringLiteral("De achtergrond bewaren lukte niet") : waarom);
+        return;
+    }
+    m_laatsteAchtergrond = pad;
+    m_achtergrondKlok.start();
 }
 
 void Schil::activateLauncherMenu()
