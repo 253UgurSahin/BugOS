@@ -12,7 +12,7 @@ Theme=BugOS
 name=bugos
 
 [kwinrc][WindowSwitcher]
-LayoutName=thumbnail_grid
+LayoutName=bugos
 
 [kwinrc][org.kde.kdecoration2]
 library=org.kde.breeze

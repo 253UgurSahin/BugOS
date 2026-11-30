@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "KWin/WindowSwitcher",
+    "KPlugin": {
+        "Authors": [{ "Name": "BugOS" }],
+        "Description": "De BugOS-vensterwisselaar (Alt+Tab): kaarten met een voorbeeld van elk venster",
+        "Description[en]": "The BugOS window switcher (Alt+Tab): cards with a preview of every window",
+        "Icon": "bugos-logo",
+        "Id": "bugos",
+        "License": "PolyForm-Noncommercial-1.0.0",
+        "Name": "BugOS",
+        "Version": "1.0",
+        "Website": "https://github.com/253UgurSahin/BugOS"
+    },
+    "X-Plasma-API": "declarativeappletscript"
+}

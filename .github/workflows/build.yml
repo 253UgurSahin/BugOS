@@ -124,6 +124,8 @@ jobs:
         run: bash tools/test_light_mode.sh
       - name: Licht/donker testen (snel zichtbaar, laatste keuze wint; met nep-programma's)
         run: bash tools/test_theme.sh
+      - name: KWin testen (Alt+Tab-wisselaar van BugOS, vastklikken, rustige effecten; QML met nep-onderdelen van KWin)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_kwin_bugos.py
       - name: Taakbalk instellen testen (lukt het niet, dan volgende keer opnieuw; met nep-programma's)
         run: bash tools/test_panel.sh
       - name: Sneltoetsen zoals in Windows testen (geen toets meer naar een KDE-programma; met een nagemaakte kglobalaccel)

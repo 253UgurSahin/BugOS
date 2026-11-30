@@ -504,6 +504,35 @@ klopt 'grep -q "^Exec=.*plasma_waitforname org.kde.KSplash" /usr/share/dbus-1/se
     "schil: het BugOS-opstartscherm krijgt 'desktop' van bugos-shell (org.kde.KSplash via plasma_waitforname)"
 klopt '[ -f /usr/share/bugos/shell/SchermKeuze.qml ] && [ -f /usr/share/bugos/shell/schermkeuze.js ]' "schil: de schermkeuze (Win+P) staat erin"
 # --- [schil] einde ----------------------------------------------------------------------------------------------------
+# 8. KWin (de vensterbeheerder): de BugOS-vensterwisselaar (Alt+Tab), het voorbeeld bij vastklikken en de rustige
+#    effecten uit /etc/xdg/kwinrc. tools/test_kwin_bugos.py controleert dit al zonder KWin; hier met de KWin van het
+#    beeld zelf, want een nieuwe KWin kan namen veranderen (en dan valt KWin stil terug op KDE, of meldt het
+#    'Window Switcher Broken').
+#    - KConfig leest de wisselaar uit /etc/xdg (een lege thuismap, zoals een nieuwe gebruiker);
+leeg="$(mktemp -d)"
+wissel="$(XDG_CONFIG_HOME="$leeg" kreadconfig6 --file kwinrc --group TabBox --key LayoutName 2>/dev/null)"
+klopt '[ "$wissel" = bugos ]' "kwin: een nieuwe gebruiker krijgt de BugOS-wisselaar (TabBox LayoutName=$wissel)"
+#    - KPackage (zo zoekt KWin het pakket, soort KWin/WindowSwitcher) vindt het, met main.qml waar KWin die zoekt;
+klopt 'HOME="$leeg" kpackagetool6 -t KWin/WindowSwitcher -g -s bugos >/dev/null 2>&1 && [ -s /usr/share/kwin/tabbox/bugos/contents/ui/main.qml ]'     "kwin: het pakket KWin/WindowSwitcher 'bugos' is te vinden (kpackagetool6)"
+#    - de onderdelen die de QML gebruikt bestaan: KWin.TabBoxSwitcher en KWin.WindowThumbnail (in libkwin) en Kirigami;
+klopt 'grep -aq TabBoxSwitcher /usr/lib64/libkwin.so.6 && grep -aq WindowThumbnail /usr/lib64/libkwin.so.6 && [ -f /usr/lib64/qt6/qml/org/kde/kirigami/qmldir ]'     "kwin: KWin.TabBoxSwitcher, KWin.WindowThumbnail en Kirigami zijn er"
+#    - het voorbeeld bij vastklikken: KWin leest nog [Outline] QmlPath, en het bestand staat waar kwinrc het zegt;
+rand="$(XDG_CONFIG_HOME="$leeg" kreadconfig6 --file kwinrc --group Outline --key QmlPath 2>/dev/null)"
+klopt 'grep -aq QmlPath /usr/lib64/libkwin.so.6 && [ -n "$rand" ] && [ -s "/usr/share/$rand" ]'     "kwin: het BugOS-voorbeeld bij vastklikken staat klaar (Outline QmlPath=$rand)"
+#    - elk effect in [Plugins] bestaat nog in deze KWin (een verkeerde naam zet stilletjes niets uit), en de
+#      schermvullende overzichten van KDE staan voor een nieuwe gebruiker echt uit.
+onbekend=""
+while read -r sleutel; do
+    [ -f "/usr/share/kwin/builtin-effects/$sleutel.json" ] || [ -f "/usr/share/kwin/effects/$sleutel/metadata.json" ] ||
+        onbekend="$onbekend $sleutel"
+done < <(sed -n '/^\[Plugins\]/,/^\[/p' /etc/xdg/kwinrc | grep -o '^[a-z]*Enabled' | sed 's/Enabled$//')
+klopt '[ -z "$onbekend" ]' "kwin: alle effecten uit kwinrc bestaan in deze KWin${onbekend:+ (onbekend:$onbekend)}"
+uit=""
+for e in overview windowview tileseditor windowaperture; do
+    [ "$(XDG_CONFIG_HOME="$leeg" kreadconfig6 --file kwinrc --group Plugins --key "${e}Enabled" 2>/dev/null)" = false ] || uit="$uit $e"
+done
+klopt '[ -z "$uit" ]' "kwin: Overzicht, Vensters presenteren, tegel-editor en vliegende vensters staan uit${uit:+ (aan:$uit)}"
+rm -rf "$leeg"
 
 echo "$fouten fout(en)."
 [ "$fouten" -eq 0 ]
