@@ -358,13 +358,30 @@ klopt '[ -z "$mist" ]' "KDE-minder: kiosk-regels in kdeglobals (Handboek, Wat is
 # 8e. KRunner weigert zelf: hij vraagt KAuthorized::authorize("run_command") vóór D-Bus en stopt dan met -1 (255).
 #     Op een eigen D-Bus (dbus-run-session): zonder bus stopt KDBusService óók met 255, en dan zegt 255 niets. De
 #     tegenproef zonder BugOS' kdeglobals (lege config-map) moet dus NIET 255 geven (hij blijft dan draaien: 124).
+#     De bus start zelf niets (geen servicedir). In de tegenproef start krunner wel zelf kactivitymanagerd (los, met
+#     setsid, dus buiten zijn procesgroep; gezien in de VM): opruimen() stopt daarna alles met die eigen thuismap.
+opruimen() {
+    local p
+    for p in $(pgrep -u "$(id -u)" 2>/dev/null); do
+        grep -qzx "HOME=$1" "/proc/$p/environ" 2>/dev/null && kill "$p" 2>/dev/null
+    done
+    return 0
+}
 if command -v krunner >/dev/null && command -v dbus-run-session >/dev/null; then
-    sessie_kde env QT_QPA_PLATFORM=offscreen dbus-run-session -- timeout 20 krunner >/dev/null 2>&1
+    bus="$(mktemp -d)"
+    printf '%s\n' '<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">' \
+        "<busconfig><type>session</type><listen>unix:tmpdir=$bus</listen><auth>EXTERNAL</auth>" \
+        '<policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>' \
+        >"$bus/bus.conf"
+    sessie_kde env QT_QPA_PLATFORM=offscreen dbus-run-session --config-file="$bus/bus.conf" -- timeout 20 krunner >/dev/null 2>&1
     kr=$?
     klopt '[ "$kr" = 255 ]' "KDE-minder: krunner stopt meteen (kiosk run_command=false; exit $kr: 255 geweigerd, 124 bleef draaien)"
     leeg="$(mktemp -d)"
-    env HOME="$(mktemp -d)" XDG_CONFIG_DIRS="$leeg" QT_QPA_PLATFORM=offscreen dbus-run-session -- timeout 8 krunner >/dev/null 2>&1
+    thuis="$(mktemp -d)"
+    env HOME="$thuis" XDG_CONFIG_DIRS="$leeg" QT_QPA_PLATFORM=offscreen \
+        dbus-run-session --config-file="$bus/bus.conf" -- timeout 8 krunner >/dev/null 2>&1
     tegen=$?
+    opruimen "$thuis"
     klopt '[ "$tegen" != 255 ]' "KDE-minder: tegenproef zonder kiosk-regel: krunner stopt dan niet met 255 (exit $tegen)"
 else
     echo "LET OP KDE-minder: krunner of dbus-run-session ontbreekt; KRunner niet getest"
