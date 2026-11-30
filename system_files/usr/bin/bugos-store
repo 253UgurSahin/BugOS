@@ -1014,6 +1014,639 @@ class LokaleRij(AppRij):
         self.weg.setEnabled(self.winkel.lokaal_bezig is None)
 
 
+# ======================================================================================= Android-apps (Waydroid) ===
+# De pagina Android-apps (Winkel.pagina_android) zet Android zelf klaar, met een echte voortgangsbalk en één keer je
+# wachtwoord, en laat een lijst goede Android-apps zien (bugos_fdroid: /usr/share/bugos/android/apps.json), elk met
+# Installeren, en daarna Openen en Verwijderen. Wens van de eigenaar (2026-11-30): 'een simpele lijst met apps en een
+# knop Installeren', na 'ik zette Android klaar en het vraagt weer om mijn wachtwoord'.
+#
+# Hoe het in elkaar zit:
+#   - toon() bouwt de pagina bij elke kleine verandering opnieuw (zoeken, een ander formaat, een lijst die binnenkomt).
+#     Wat langer moet leven (de processen, de voortgang, wat er wacht) staat daarom in AndroidBeheer, één per Winkel.
+#     De pagina leest bij het bouwen alleen wat AndroidBeheer weet, plus een paar goedkope blikken op schijf.
+#   - Het werk doet bugos-android in een los proces: klaarzetten (pkexec, één keer je wachtwoord), catalogus (de lijst
+#     van F-Droid ophalen en nakijken: 75 MB JSON, nooit in de Winkel zelf), haal <pakket> en weg <pakket>.
+#   - Eén klaarzetten tegelijk, en één app tegelijk. Een app die je kiest terwijl Android nog klaargezet wordt, wacht
+#     ('Wacht…') en komt daarna vanzelf.
+#   - Sluit je de Winkel terwijl er iets loopt, dan wacht hij (zoals bij Flatpak) en gaat daarna vanzelf dicht. Komt
+#     je terug in de Winkel, dan kijkt de pagina even of er iets veranderde (Android klaargezet in het venster
+#     Android-apps, een app die erbij kwam). Dat regelt AndroidBeheer.eventFilter op het venster van de Winkel, zodat
+#     closeEvent en de rest van de Winkel hier niets van hoeven te weten.
+# Hier ingelezen in plaats van bovenaan: zo blijft dit blok op zichzelf staan.
+from PySide6.QtCore import QObject  # noqa: E402
+from PySide6.QtWidgets import QProgressBar  # noqa: E402
+
+ANDROID = "bugos-android"   # het programma dat het werk doet (via PATH, zoals start(); in de test een kopie)
+
+
+class AndroidRij(AppRij):
+    """Eén Android-app als regel: pictogram, naam, één regel uitleg en rechts Installeren, of Verwijderen en Openen.
+    Wat er staat, komt uit AndroidBeheer.stand_van(): zo ziet een regel er na een nieuwe opbouw van de pagina precies
+    zo uit als ervoor ('Bezig… 45%', 'Wacht…'). Een app uit de lijst van BugOS heeft 'nl' en 'en'; een andere
+    Android-app (Ook geïnstalleerd) een vaste 'uitleg'."""
+
+    def __init__(self, app: dict, beheer: "AndroidBeheer"):
+        # Eerst de knoppen en de tekst, dan de regel zelf (Rij), dan pas onze eigen namen erop (zoals LokaleRij).
+        # Installeren is rood zodra Android klaar staat. Daarvoor een omlijnde knop: dan springt de ene rode knop
+        # bovenaan eruit ('Android klaarzetten'), in plaats van negentien rode knoppen naast elkaar. (Hij werkt wel:
+        # hij zet eerst Android klaar.) De pagina wordt na het klaarzetten toch opnieuw opgebouwd.
+        erbij = Knop(t("Installeren", "Install"), "hoofd" if beheer.klaar_nu else "rand")
+        weg = Knop(t("Verwijderen", "Remove"), "stil")
+        open_ = Knop(t("Openen", "Open"), "rand")
+        uitleg_ = app.get("uitleg") or (app.get("nl") if TAAL == "nl" else app.get("en")) or ""
+        pakket = app["pakket"]
+        super().__init__(beheer.icoon_van(pakket, app.get("icoon", "")), app["naam"], uitleg_, [weg, open_, erbij])
+        self.app, self.beheer, self.pakket, self.gewone_uitleg = app, beheer, pakket, uitleg_
+        self.erbij, self.weg, self.open_ = erbij, weg, open_
+        erbij.clicked.connect(lambda _c=False: beheer.vraag_erbij(pakket))
+        weg.clicked.connect(lambda _c=False: beheer.vraag_weg(pakket))
+        open_.clicked.connect(lambda _c=False: beheer.open_app(pakket))
+        self.ververs()
+
+    def ververs(self) -> None:
+        """De knoppen bij hoe het nu is: Installeren | Wacht… | Bezig… 45% | Werkt niet op deze pc | Verwijderen +
+        Openen. Verwijderen kan niet terwijl er een andere app bezig is (één tegelijk)."""
+        stand, tekst = self.beheer.stand_van(self.pakket)
+        self.erbij.setVisible(stand in ("erbij", "wacht", "haal", "niet"))
+        self.open_.setVisible(stand == "staat")
+        self.weg.setVisible(stand in ("staat", "weg"))
+        if stand == "haal":
+            self.erbij.setText(tekst or t("Bezig…", "Working…"))
+        elif stand == "wacht":
+            self.erbij.setText(t("Wacht…", "Waiting…"))
+        elif stand == "niet":
+            self.erbij.setText(t("Werkt niet op deze pc", "Doesn't work on this PC"))
+        else:
+            self.erbij.setText(t("Installeren", "Install"))
+        self.erbij.setEnabled(stand == "erbij")
+        self.weg.setText(t("Bezig…", "Working…") if stand == "weg" else t("Verwijderen", "Remove"))
+        self.weg.setEnabled(stand == "staat" and self.beheer.klus is None)
+        # Ging het daarnet mis met deze app? Dan staat dat hier, waar je keek (en ook bovenaan de pagina).
+        self.zet_uitleg(self.beheer.rij_fout.get(self.pakket) or self.gewone_uitleg)
+
+
+class AndroidBeheer(QObject):
+    """Alles van de pagina Android-apps dat langer leeft dan de pagina zelf. Eén per Winkel (Winkel.android()), en
+    pas gemaakt als je de pagina voor het eerst opent: wie nooit naar Android kijkt, merkt er niets van.
+
+    De stand van de pagina (toestand): 'geen' (Waydroid ontbreekt in deze BugOS), 'niet-klaar', 'bezig' (deze Winkel
+    zet Android klaar), 'elders' (een ander venster of de terminal doet dat; dan geen tweede knop en geen tweede
+    wachtwoord) of 'klaar'. Alles goedkoop te zien: twee keer stat (is_klaar) en een slot bekijken (bezig)."""
+
+    def __init__(self, winkel: "Winkel"):
+        super().__init__(winkel)
+        import bugos_android
+        import bugos_fdroid
+        self.a, self.f = bugos_android, bugos_fdroid
+        self.winkel = winkel
+        self.lijst = bugos_fdroid.lijst()               # de vaste lijst van BugOS (klein)
+        self.cat = bugos_fdroid.lees_catalogus()        # wat F-Droid nu heeft (klein; door bugos-android geschreven)
+        self.cat_tijd = self._cat_tijd()
+        # Klaarzetten: het proces, hoe ver het is, en wat er daarna moet gebeuren.
+        self.klaarzet: QProcess | None = None
+        self.v = bugos_android.Voortgang()
+        self.mislukt = False                            # het laatste klaarzetten lukte niet: knop 'Opnieuw proberen'
+        self.wachtrij: list[str] = []                   # apps die erna komen (één tegelijk)
+        # Eén app tegelijk installeren of verwijderen (haal/weg).
+        self.klus: QProcess | None = None
+        self.klus_pakket = ""
+        self.klus_soort = ""
+        self.klus_tekst = ""
+        self.klus_uit = ""
+        # Wat er bovenaan de pagina staat (gelukt, mislukt, even wachten), en per app wat er misging.
+        self.bericht: tuple[str, str] | None = None
+        self.rij_fout: dict[str, str] = {}
+        # De lijst van F-Droid bijwerken (los proces), en of Android draait (waydroid status, op de achtergrond).
+        # cat_bezig: van het besluit om te verversen tot het klaar is (ook terwijl we nog vragen of de verbinding per
+        # MB kost); zolang wacht een app die je kiest, anders haalt bugos-android haal de lijst nog eens.
+        self.cat_proces: QProcess | None = None
+        self.cat_bezig = False
+        self.draait: bool | None = None
+        self.draait_om = 0.0
+        # Wat de pagina nu laat zien (om bij terugkomen te zien of er iets veranderde), en de onderdelen die we
+        # tussendoor bijwerken (de balk, de regels). toon() gooit ze weg en bouw() maakt nieuwe.
+        self.gezien: tuple | None = None
+        self.klaar_nu = False   # stond Android klaar bij de laatste opbouw (dan is Installeren rood)
+        self.rijen: dict[str, AndroidRij] = {}
+        self.balk: QProgressBar | None = None
+        self.stap: QLabel | None = None
+        self.chip: Chip | None = None
+        # Wordt Android elders klaargezet? Dan elke 3 s even kijken (goedkoop), tot het klaar of gestopt is.
+        self.elders = QTimer(self)
+        self.elders.setInterval(3000)
+        self.elders.timeout.connect(self.kijk_elders)
+        winkel.installEventFilter(self)
+
+    # ------------------------------------------------------------------ kijken (goedkoop)
+    def toestand(self) -> str:
+        a = self.a
+        if not a.is_er():
+            return "geen"
+        if self.klaarzet is not None:
+            return "bezig"
+        if a.is_klaar():
+            return "klaar"
+        if a.bezig():
+            return "elders"
+        return "niet-klaar"
+
+    def _cat_tijd(self) -> float:
+        try:
+            return self.f.catalogus_pad().stat().st_mtime
+        except OSError:
+            return 0.0
+
+    def vingerafdruk(self, toestand: str | None = None) -> tuple:
+        """Wat de pagina laat zien, in het kort: de toestand, welke Android-apps er zijn, en hoe oud de catalogus is."""
+        return (toestand or self.toestand(), frozenset(self.a.starters()), self._cat_tijd())
+
+    def op_pagina(self) -> bool:
+        """Kijk je nu naar de pagina Android-apps (de lijst, zonder zoektekst)?"""
+        w = self.winkel
+        rij = w.lijst.currentRow()
+        return (w.stapel.currentIndex() == 0 and not w.zoek.text().strip() and rij >= 0
+                and w.lijst.sleutel(rij) == "_android")
+
+    def herbouw(self) -> None:
+        """De pagina opnieuw, als je hem nu ziet (toon() bouwt hem met wat er nu is). Anders niets: bij het
+        openen van de pagina bouwt toon() hem toch."""
+        if self.op_pagina():
+            self.winkel.toon()
+
+    def bezig_iets(self) -> bool:
+        """Loopt er iets dat je niet halverwege mag afbreken (klaarzetten, een app installeren of verwijderen)?"""
+        return self.klaarzet is not None or self.klus is not None
+
+    def naam_van(self, pakket: str) -> str:
+        app = next((x for x in self.lijst if x["pakket"] == pakket), None)
+        if app is not None:
+            return app["naam"]
+        pad = self.a.starters().get(pakket)
+        return (self.a.starter_info(pad)[0] if pad else "") or pakket
+
+    def icoon_van(self, pakket: str, eigen: str = "") -> str:
+        """Het pictogram van een app: dat van F-Droid (vers in de cache, of uit het image), anders dat van Android zelf
+        (Waydroid zet een .png in je thuismap), anders het lijnicoontje van Android-apps."""
+        pad = self.f.icoon(pakket)
+        if pad:
+            return pad
+        if eigen.startswith("/") and Path(eigen).is_file():
+            return eigen
+        return "lijn:telefoon"
+
+    def stand_van(self, pakket: str) -> tuple[str, str]:
+        """(stand, tekst) van één app: 'haal' of 'weg' (nu bezig, met 'Bezig… 45%'), 'staat' (geïnstalleerd),
+        'wacht' (komt hierna), 'niet' (F-Droid heeft er geen versie van voor een gewone pc) of 'erbij'."""
+        if self.klus is not None and self.klus_pakket == pakket:
+            return ("weg" if self.klus_soort == "weg" else "haal"), self.klus_tekst
+        if self.a.is_geinstalleerd(pakket):
+            return "staat", ""
+        if pakket in self.wachtrij:
+            return "wacht", ""
+        if self.cat and pakket in (self.cat.get("lijst") or []) and pakket not in (self.cat.get("apps") or {}):
+            return "niet", ""
+        return "erbij", ""
+
+    # ------------------------------------------------------------------ de pagina bouwen
+    def bouw(self, lay: QVBoxLayout) -> None:
+        """De pagina in lay zetten (vanuit Winkel.pagina_android, dus bij elke toon())."""
+        toestand = self.toestand()
+        self.gezien = self.vingerafdruk(toestand)
+        self.klaar_nu = toestand == "klaar"
+        self.rijen, self.balk, self.stap, self.chip = {}, None, None, None
+        if self.bericht:
+            lay.addWidget(Banner(*self.bericht))
+        if toestand == "geen":
+            # Waydroid zit niet in deze BugOS (dat gebeurt alleen als het pakket bij het bouwen ontbrak). Dan geen
+            # knoppen die toch niets kunnen, en geen lijst met apps die je niet kunt installeren.
+            lay.addWidget(self.winkel.uitleg_kaart(t(
+                "Android-apps zijn er nog niet op deze BugOS. Werk BugOS bij in Instellingen.",
+                "Android apps are not available on this BugOS yet. Update BugOS in Settings."), []))
+            return
+        lay.addWidget(self.bovenkaart(toestand))
+        groepen: dict[str, list] = {"app": [], "spel": [], "winkel": []}
+        for app in self.lijst:
+            rij = AndroidRij(app, self)
+            self.rijen[app["pakket"]] = rij
+            groepen.get(app["soort"], groepen["app"]).append(rij)
+        self.winkel.lijst_groep(lay, t("Apps", "Apps"), groepen["app"])
+        self.winkel.lijst_groep(lay, t("Spellen", "Games"), groepen["spel"])
+        self.winkel.lijst_groep(lay, t("Meer Android-apps", "More Android apps"), groepen["winkel"])
+        # Andere Android-apps die je hebt (uit F-Droid zelf, of een .apk): ook met Openen en Verwijderen. Niet de
+        # ingebouwde apps van Android (Instellingen, Bestanden...): die zet Waydroid verborgen in je startmenu.
+        overig = []
+        for pakket, pad in self.a.starters().items():
+            if pakket in self.rijen:
+                continue
+            naam, icoon_, zichtbaar = self.a.starter_info(pad)
+            if not zichtbaar:
+                continue
+            rij = AndroidRij({"pakket": pakket, "naam": naam or pakket, "icoon": icoon_,
+                              "uitleg": t("Android-app", "Android app")}, self)
+            self.rijen[pakket] = rij
+            overig.append(rij)
+        overig.sort(key=lambda r: zoeksleutel(r.app["naam"]))
+        self.winkel.lijst_groep(lay, t("Ook geïnstalleerd", "Also installed"), overig)
+        # Wat er op de achtergrond moet (na het bouwen: nooit tijdens toon() zelf iets starten).
+        if toestand == "elders":
+            self.elders.start()
+        elif toestand == "klaar":
+            QTimer.singleShot(0, self.ververs_catalogus)
+            QTimer.singleShot(0, self.vraag_draait)
+
+    def bovenkaart(self, toestand: str) -> QWidget:
+        """De kaart bovenaan: wat het is en de ene knop (niet-klaar), de voortgang (bezig, elders), of 'klaar' met de
+        knoppen voor een .apk en het venster Android-apps (starten, stoppen, Android verwijderen)."""
+        if toestand == "niet-klaar":
+            knop = Knop(t("Opnieuw proberen", "Try again") if self.mislukt else t("Android klaarzetten", "Set up Android"),
+                        "hoofd")
+            knop.clicked.connect(lambda _c=False: self.zet_klaar())
+            return self.winkel.uitleg_kaart(t(
+                "Android-apps en -spellen, elk in een eigen venster. BugOS zet Android eerst één keer klaar: ongeveer "
+                "1 GB downloaden, 5 tot 15 minuten, en één keer je wachtwoord.",
+                "Android apps and games, each in its own window. BugOS first sets up Android once: about 1 GB to "
+                "download, 5 to 15 minutes, and your password once."), [knop], klein=t(
+                "Google Play zit er niet in: de apps komen uit F-Droid, een winkel met vrije apps. Apps die Google nodig "
+                "hebben (zoals sommige bank-apps), werken niet.",
+                "Google Play is not included: the apps come from F-Droid, a store with free apps. Apps that need "
+                "Google (like some banking apps) do not work."))
+        if toestand in ("bezig", "elders"):
+            kaart = Kaart(marge=18, ruimte=10)
+            kaart.lay.addWidget(label(t("Android wordt klaargezet", "Setting up Android"), "kop3"))
+            balk = QProgressBar()
+            balk.setTextVisible(False)
+            balk.setAccessibleName(t("Hoe ver het klaarzetten is", "How far the setup is"))
+            if toestand == "bezig":
+                balk.setRange(0, 100)
+                balk.setValue(self.v.procent)
+            else:
+                balk.setRange(0, 0)   # we weten niet hoe ver het elders is: een balk die alleen 'bezig' zegt
+            kaart.lay.addWidget(balk)
+            stap = label(self.a.voortgang_tekst(self.v) if toestand == "bezig" else t(
+                "Dat gebeurt nu in een ander venster (bijvoorbeeld Android-apps). Deze pagina ziet vanzelf wanneer het "
+                "klaar is.",
+                "That is happening in another window right now (for example Android apps). This page notices by "
+                "itself when it is done."), "sub")
+            kaart.lay.addWidget(stap)
+            kaart.lay.addWidget(label(t(
+                "Je kunt de Winkel gewoon gebruiken. Sluit je hem, dan wacht hij tot Android klaar is.",
+                "You can keep using the Store. If you close it, it waits until Android is ready."), "klein"))
+            if toestand == "bezig":
+                self.balk, self.stap = balk, stap
+            return kaart
+        apk = Knop(t("Een .apk installeren…", "Install an .apk…"), "rand")
+        apk.clicked.connect(lambda _c=False: self.winkel.kies_apk())
+        meer = Knop(t("Android beheren…", "Manage Android…"), "stil")
+        meer.clicked.connect(lambda _c=False: start("bugos-android"))
+        kaart = self.winkel.uitleg_kaart(t(
+            "Android staat klaar. Kies hieronder een app: hij komt in je startmenu, en elke app opent in een eigen "
+            "venster.",
+            "Android is ready. Choose an app below: it goes into your start menu, and each app opens in its own "
+            "window."), [apk, meer])
+        self.chip = Chip(t("Android draait", "Android is running"), "goed")
+        self.chip.setVisible(bool(self.draait))
+        kaart.lay.insertWidget(0, self.chip, 0, Qt.AlignmentFlag.AlignLeft)
+        return kaart
+
+    def ververs_rijen(self) -> None:
+        """Alleen de knoppen van de regels bijwerken (geen nieuwe opbouw: de focus blijft waar hij was)."""
+        for rij in list(self.rijen.values()):
+            try:
+                rij.ververs()
+            except RuntimeError:   # de pagina is net opnieuw opgebouwd
+                pass
+
+    # ------------------------------------------------------------------ klaarzetten
+    def _nieuw_proces(self, klaar, leest, fout) -> QProcess:
+        """Een proces voor bugos-android: uitvoer en fouten samen (zoals in een terminal), en meteen doorgegeven."""
+        p = QProcess(self)
+        p.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        omgeving = QProcessEnvironment.systemEnvironment()
+        omgeving.insert("PYTHONUNBUFFERED", "1")
+        p.setProcessEnvironment(omgeving)
+        if leest is not None:
+            p.readyReadStandardOutput.connect(leest)
+        p.finished.connect(klaar)
+        p.errorOccurred.connect(fout)
+        return p
+
+    def zet_klaar(self, pakket: str | None = None) -> None:
+        """Android klaarzetten: bugos-android klaarzetten, met de voortgang op deze pagina. Precies één keer je
+        wachtwoord: niet als het al loopt (hier of elders) en niet als Android intussen klaar staat; dat kijkt
+        bugos-android zelf ook nog eens na vóór het pkexec start. pakket: een app die daarna meteen komt."""
+        a = self.a
+        if pakket and pakket not in self.wachtrij:
+            self.wachtrij.append(pakket)
+        if self.klaarzet is not None:
+            self.ververs_rijen()
+            return
+        if a.is_klaar():
+            self.herbouw()
+            self.volgende()
+            return
+        if a.bezig():
+            self.herbouw()   # dan 'elders': wachten, kijken, en daarna de app
+            return
+        self.bericht = None
+        self.mislukt = False
+        self.v = a.Voortgang()
+        self.klaarzet = self._nieuw_proces(self._klaarzet_klaar, self._klaarzet_leest, self._klaarzet_fout)
+        self.klaarzet.start(ANDROID, ["klaarzetten"])
+        self.herbouw()
+
+    def _klaarzet_leest(self) -> None:
+        if self.klaarzet is None:
+            return
+        self.v.voeg(bytes(self.klaarzet.readAllStandardOutput()).decode(errors="ignore"))
+        # Alleen de balk en de tekst eronder: de rest van de pagina blijft zoals hij is.
+        try:
+            if self.balk is not None:
+                self.balk.setValue(self.v.procent)
+            if self.stap is not None:
+                self.stap.setText(self.a.voortgang_tekst(self.v))
+        except RuntimeError:
+            self.balk = self.stap = None
+
+    def _klaarzet_fout(self, fout) -> None:
+        """bugos-android startte niet eens (dan komt er geen 'finished'): zeg wat je kunt doen."""
+        if fout == QProcess.ProcessError.FailedToStart and self.klaarzet is not None:
+            self._klaarzet_klaar(3, None)
+
+    def _klaarzet_klaar(self, code: int, _status) -> None:
+        a = self.a
+        p, self.klaarzet = self.klaarzet, None
+        if p is None:
+            return
+        self.v.voeg(bytes(p.readAllStandardOutput()).decode(errors="ignore") + "\n")
+        p.deleteLater()
+        if a.is_klaar():
+            # Echt klaar (nagekeken, niet op de code afgegaan). De apps die wachtten, komen nu.
+            self.mislukt = False
+            self.bericht = None
+            self.draait = None
+            self.herbouw()
+            self.ververs_catalogus()
+            self.volgende()
+        elif code == 4 or self.v.stap == "elders":
+            self.herbouw()   # er liep al een klaarzetten (elders): de pagina wacht daarop
+        else:
+            self.mislukt = True
+            self.bericht = a.klaarzet_melding(code, self.v)
+            self.wachtrij.clear()
+            # Mislukt terwijl je de Winkel wilde sluiten: open laten, zodat je de melding ziet (zoals bij Flatpak, U472).
+            self.winkel.sluit_na = False
+            self.herbouw()
+        self._misschien_dicht()
+
+    def kijk_elders(self) -> None:
+        """Elke 3 s zolang Android elders klaargezet wordt: klaar, of gestopt? Dan de pagina opnieuw."""
+        a = self.a
+        if a.bezig() and not a.is_klaar():
+            return
+        self.elders.stop()
+        self.herbouw()
+        if a.is_klaar():
+            self.ververs_catalogus()
+            self.volgende()
+
+    # ------------------------------------------------------------------ apps installeren en verwijderen
+    def vraag_erbij(self, pakket: str) -> None:
+        """Installeren. Staat Android nog niet klaar, dan eerst dat (na één vraag), en daarna vanzelf deze app."""
+        a = self.a
+        self.rij_fout.pop(pakket, None)
+        if self.bericht and self.bericht[1] != "bezig":
+            self.bericht = None
+        if a.is_klaar() or self.klaarzet is not None or a.bezig():
+            if pakket not in self.wachtrij:
+                self.wachtrij.append(pakket)
+            self.volgende()
+            self.ververs_rijen()
+            return
+        if not vraag_ja(self.winkel, t("Eerst Android klaarzetten?", "Set up Android first?"),
+                        t("Eerst zet BugOS Android klaar: één keer, ongeveer 1 GB downloaden, en één keer je "
+                          "wachtwoord. Daarna installeert BugOS {}.",
+                          "First BugOS sets up Android: once, about 1 GB to download, and your password once. Then "
+                          "BugOS installs {}.").format(self.naam_van(pakket)),
+                        t("Android klaarzetten", "Set up Android")):
+            return
+        self.zet_klaar(pakket)
+
+    def vraag_weg(self, pakket: str) -> None:
+        """Verwijderen, na de BugOS-vraag (Enter doet niets: weg is weg)."""
+        if self.klus is not None:
+            return
+        self.rij_fout.pop(pakket, None)
+        naam = self.naam_van(pakket)
+        if not vraag_ja(self.winkel, t("{} verwijderen?", "Remove {}?").format(naam),
+                        t("De app en alles wat je erin bewaarde, gaan van de computer.",
+                          "The app and everything you saved in it are removed from the computer."),
+                        t("Verwijderen", "Remove"), enter_is_nee=True):
+            return
+        self.bericht = None
+        self._start_klus("weg", pakket)
+
+    def open_app(self, pakket: str) -> None:
+        if self.a.open_app(pakket):
+            self.bericht = (t("{} gaat open. Draaide Android nog niet, dan duurt dat even (ongeveer een halve minuut).",
+                              "{} is opening. If Android was not running yet, that takes a moment (about half a "
+                              "minute).").format(self.naam_van(pakket)), "info")
+            self.draait = None
+            self.herbouw()
+
+    def volgende(self) -> None:
+        """De volgende app uit de wachtrij, als er niets anders loopt en Android klaar staat. Ook niet terwijl de lijst
+        van F-Droid net ververst wordt: dan zou bugos-android haal hem nog eens ophalen."""
+        if self.klus is not None or self.klaarzet is not None or self.cat_bezig or not self.a.is_klaar():
+            return
+        while self.wachtrij:
+            pakket = self.wachtrij.pop(0)
+            if not self.a.is_geinstalleerd(pakket):
+                self._start_klus("haal", pakket)
+                return
+        self.ververs_rijen()
+
+    def _start_klus(self, soort: str, pakket: str) -> None:
+        self.klus = self._nieuw_proces(self._klus_klaar, self._klus_leest, self._klus_fout)
+        self.klus_pakket, self.klus_soort, self.klus_uit = pakket, soort, ""
+        self.klus_tekst = t("Bezig…", "Working…")
+        self.klus.start(ANDROID, [soort, pakket])
+        self.ververs_rijen()
+
+    def _klus_leest(self) -> None:
+        """Wat bugos-android haal/weg zegt: DOWNLOAD <procent>, ANDROID-START of INSTALLEREN. Op de knop van die app."""
+        if self.klus is None:
+            return
+        self.klus_uit = (self.klus_uit + bytes(self.klus.readAllStandardOutput()).decode(errors="ignore"))[-4000:]
+        for regel in reversed(self.klus_uit.splitlines()):
+            regel = regel.strip()
+            if regel.startswith("DOWNLOAD "):
+                self.klus_tekst = t("Bezig… {}%", "Working… {}%").format(regel[len("DOWNLOAD "):].strip())
+            elif regel == "ANDROID-START":
+                self.klus_tekst = t("Android start…", "Starting Android…")
+            elif regel == "INSTALLEREN":
+                self.klus_tekst = t("Installeren…", "Installing…")
+            else:
+                continue
+            break
+        rij = self.rijen.get(self.klus_pakket)
+        if rij is not None:
+            try:
+                rij.ververs()
+            except RuntimeError:
+                pass
+
+    def _klus_fout(self, fout) -> None:
+        if fout == QProcess.ProcessError.FailedToStart and self.klus is not None:
+            self._klus_klaar(3, None)
+
+    def _klus_klaar(self, code: int, _status) -> None:
+        a = self.a
+        p, self.klus = self.klus, None
+        if p is None:
+            return
+        self.klus_uit += bytes(p.readAllStandardOutput()).decode(errors="ignore")
+        p.deleteLater()
+        pakket, soort = self.klus_pakket, self.klus_soort
+        naam = self.naam_van(pakket)
+        laatste = next((r.strip() for r in reversed(self.klus_uit.splitlines()) if r.strip()), "")
+        gelukt = code == 0 and (a.is_geinstalleerd(pakket) if soort == "haal" else not a.is_geinstalleerd(pakket))
+        if soort == "haal" and gelukt:
+            self.bericht = (t("{} is geïnstalleerd. Je vindt hem ook in het startmenu.",
+                              "{} is installed. You can also find it in the start menu.").format(naam), "goed")
+        elif soort == "haal":
+            tekst_ = {
+                "offline": t("{} downloaden lukte niet. Heb je internet? Probeer het nog eens.",
+                             "Downloading {} did not work. Are you online? Please try again."),
+                "controle-mislukt": t("De download van {} klopte niet (beschadigd of veranderd), dus BugOS heeft hem "
+                                      "niet geïnstalleerd. Probeer het later nog eens.",
+                                      "The download of {} did not check out (damaged or changed), so BugOS did not "
+                                      "install it. Please try again later."),
+                "niet-beschikbaar": t("{} werkt niet op deze pc: F-Droid heeft er nu geen versie van voor een gewone "
+                                      "pc.",
+                                      "{} does not work on this PC: F-Droid has no version of it for a regular PC "
+                                      "right now."),
+                "start-niet": t("Android startte niet, dus {} is niet geïnstalleerd. Start de computer opnieuw op en "
+                                "probeer het nog eens.",
+                                "Android did not start, so {} was not installed. Restart the computer and try "
+                                "again."),
+            }.get(laatste, t("Android wilde {} niet installeren. Probeer het nog eens.",
+                             "Android would not install {}. Please try again."))
+            self.bericht = (tekst_.format(naam), "fout")
+            self.rij_fout[pakket] = self.bericht[0]
+        elif gelukt:
+            self.bericht = (t("{} is verwijderd.", "{} has been removed.").format(naam), "goed")
+        else:
+            self.bericht = (t("{} verwijderen lukte niet. Probeer het nog eens.",
+                              "Removing {} did not work. Please try again.").format(naam), "fout")
+            self.rij_fout[pakket] = self.bericht[0]
+        if not gelukt:
+            self.winkel.sluit_na = False   # open laten: je moet de melding kunnen zien (U472)
+        self.klus_pakket = ""
+        self.draait = None   # Android kan nu draaien (het startte voor deze app)
+        # Mijn apps leest dezelfde starters: ook daar de nieuwe stand (op de achtergrond; die toont daarna opnieuw).
+        self.winkel.lokaal_laden()
+        self.herbouw()
+        self.volgende()
+        self._misschien_dicht()
+
+    # ------------------------------------------------------------------ op de achtergrond
+    def mag_verversen(self) -> bool:
+        """Mag de pagina zelf de lijst van F-Droid ophalen? Niet in de voorbeeldstand (foto's, tests) en niet als de
+        Winkel niet zelf mag verversen. Installeren haalt hem altijd zelf als hij nodig is."""
+        return not VOORBEELD and not os.environ.get("BUGOS_WINKEL_GEEN_VERVERS")
+
+    def ververs_catalogus(self, nu: bool = False) -> None:
+        """De lijst van F-Droid bijwerken als hij oud is (ouder dan 12 uur, of er nog niet): een los proces (75 MB
+        JSON nooit in de Winkel zelf), en niet op een verbinding die per MB kost (gemeten, op de achtergrond)."""
+        if self.cat_bezig or not self.mag_verversen() or not self.a.is_klaar():
+            return
+        if not nu and self.f.is_vers(self.cat):
+            return
+        self.cat_bezig = True
+
+        def start_als(gemeten_) -> None:
+            if gemeten_ is not False:
+                # Per MB (of het vragen lukte niet): niet vanzelf. Een app die wachtte, gaat nu door (bugos-android
+                # haal haalt de lijst zelf als het moet: dat koos je dan zelf).
+                self.cat_bezig = False
+                self.volgende()
+                return
+            self.cat_proces = self._nieuw_proces(self._cat_klaar, None, self._cat_fout)
+            self.cat_proces.start(ANDROID, ["catalogus"] + (["--nu"] if nu else []))
+        op_achtergrond(self, gemeten, start_als)
+
+    def _cat_fout(self, fout) -> None:
+        if fout == QProcess.ProcessError.FailedToStart and self.cat_proces is not None:
+            self._cat_klaar(3, None)
+
+    def _cat_klaar(self, _code: int, _status) -> None:
+        p, self.cat_proces = self.cat_proces, None
+        self.cat_bezig = False
+        if p is not None:
+            p.deleteLater()
+        oud = self.cat
+        self.cat = self.f.lees_catalogus()
+        self.cat_tijd = self._cat_tijd()
+        if self.cat != oud:
+            self.herbouw()   # nieuwe pictogrammen, of een app die niet meer werkt op een pc
+        self.volgende()
+
+    def vraag_draait(self) -> None:
+        """Draait Android? (waydroid status duurt een halve seconde: op de achtergrond, en hoogstens elke 5 s.)"""
+        if time.monotonic() - self.draait_om < 5 or not self.a.is_klaar():
+            return
+        self.draait_om = time.monotonic()
+
+        def klaar(draait_) -> None:
+            self.draait = bool(draait_)
+            try:
+                if self.chip is not None:
+                    self.chip.setVisible(self.draait)
+            except RuntimeError:
+                self.chip = None
+        op_achtergrond(self, self.a.draait, klaar)
+
+    # ------------------------------------------------------------------ het venster van de Winkel
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802
+        """Op het venster van de Winkel: sluiten terwijl er iets loopt (wachten), en terugkomen (even kijken)."""
+        if obj is self.winkel:
+            soort = e.type()
+            if soort == QEvent.Type.Close and self.bezig_iets():
+                # Nooit midden in het klaarzetten of installeren stoppen: wachten, en daarna vanzelf dicht. De
+                # vlag is die van de Winkel zelf (sluit_na): luister() zet hem uit als je de Winkel opnieuw opent.
+                self.winkel.sluit_na = True
+                tekst_ = (t("Even wachten: Android wordt nog klaargezet. Daarna gaat de Winkel vanzelf dicht.",
+                            "One moment: Android is still being set up. The Store closes by itself afterwards.")
+                          if self.klaarzet is not None else
+                          t("Even wachten: {} is nog bezig. Daarna gaat de Winkel vanzelf dicht.",
+                            "One moment: {} is still in progress. The Store closes by itself afterwards."
+                            ).format(self.naam_van(self.klus_pakket)))
+                self.bericht = (tekst_, "bezig")
+                self.herbouw()
+                self.winkel.meld(tekst_, "bezig", None)   # ook als je op een andere pagina was
+                e.ignore()
+                return True
+            if soort == QEvent.Type.ActivationChange and self.winkel.isActiveWindow():
+                QTimer.singleShot(0, self.kijk_opnieuw)
+        return False
+
+    def kijk_opnieuw(self) -> None:
+        """Terug in de Winkel: goedkoop kijken of er iets veranderde (Android klaargezet in het venster Android-apps,
+        een app erbij via F-Droid of een .apk, of weg). Alleen dan de pagina opnieuw."""
+        if not self.op_pagina():
+            return
+        if self._cat_tijd() != self.cat_tijd:
+            self.cat = self.f.lees_catalogus()
+            self.cat_tijd = self._cat_tijd()
+        if self.vingerafdruk() != self.gezien:
+            self.herbouw()
+
+    def _misschien_dicht(self) -> None:
+        """Je wilde de Winkel sluiten terwijl dit liep: nu het klaar is, gaat hij dicht (tenzij er nog iets loopt)."""
+        if getattr(self.winkel, "sluit_na", False) and not self.bezig_iets():
+            QTimer.singleShot(0, self.winkel.close)
+
+
 def m365_uitleg(sleutel: str) -> str:
     """Eén regel bij een app van Microsoft 365. (De namen zelf zijn merknamen: die blijven zoals ze zijn.)"""
     return {"word": t("Brieven en documenten", "Letters and documents"),
@@ -2383,30 +3016,18 @@ class Winkel(Venster):
                          [LokaleRij(a, self) for a in self.lokaal if a["soort"] == "windows"])
 
     def pagina_android(self, lay: QVBoxLayout) -> None:
-        """Android-apps (Waydroid): klaarzetten of openen, een .apk installeren, en de Android-apps die je hebt als
-        lijst. (Een lijst met aanbevolen apps uit F-Droid, elk met Installeren, kan er later bij: ook met AppRij.)"""
-        try:
-            import bugos_android
-            klaar_ = bugos_android.is_klaar()
-        except (ImportError, OSError):
-            klaar_ = False
-        hoofd = Knop(t("Android-apps openen", "Open Android apps") if klaar_ else
-                     t("Android klaarzetten", "Set up Android"), "hoofd")
-        hoofd.clicked.connect(lambda _c=False: start("bugos-android"))
-        knoppen = [hoofd]
-        if klaar_:
-            apk = Knop(t("Een .apk installeren…", "Install an .apk…"), "rand")
-            apk.clicked.connect(lambda _c=False: self.kies_apk())
-            knoppen.append(apk)
-        lay.addWidget(self.uitleg_kaart(t(
-            "Android-apps en -spellen, elk in een eigen venster. Apps haal je uit F-Droid (een winkel met vrije "
-            "Android-apps) of installeer je met een .apk-bestand.",
-            "Android apps and games, each in its own window. Get apps from F-Droid (a store with free Android apps) "
-            "or install them with an .apk file."), knoppen,
-            klein="" if klaar_ else t("Android staat nog niet klaar: dat is één keer ongeveer 1 GB downloaden.",
-                                      "Android is not set up yet: that is a one-time download of about 1 GB.")))
-        self.lijst_groep(lay, t("Geïnstalleerd", "Installed"),
-                         [LokaleRij(a, self) for a in self.lokaal if a["soort"] == "android"])
+        """Android-apps (Waydroid): Android klaarzetten met één knop en de voortgang hier op de pagina (één keer je
+        wachtwoord), daarna een lijst goede Android-apps uit F-Droid met Installeren, Openen en Verwijderen, en een
+        .apk installeren. Het opbouwen en alles wat langer duurt, staat in AndroidBeheer (zie daar)."""
+        self.android().bouw(lay)
+
+    def android(self) -> "AndroidBeheer":
+        """Het deel van de pagina Android-apps dat blijft bestaan als toon() de pagina opnieuw opbouwt (de processen,
+        de voortgang, wat er wacht). Eén per Winkel, pas bij het eerste bezoek aan de pagina."""
+        beheer = getattr(self, "_android", None)
+        if beheer is None:
+            beheer = self._android = AndroidBeheer(self)
+        return beheer
 
     def kies_exe(self) -> None:
         """Een .exe of .msi kiezen en openen met bugos-exe. Eén plek voor deze bestandskiezer: krijgt BugOS een eigen
