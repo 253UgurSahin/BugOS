@@ -647,9 +647,12 @@ klopt(not any(p in STYLE_TEKST for p in ("sharefileitemaction", "compressfileite
 # De controle in het gebouwde beeld (tools/test_image.sh) moet dezelfde vijf nakijken, anders gaat er bij een
 # wijziging aan één kant iets stil mis.
 TEST_IMAGE_TEKST = lees(ROOT / "tools/test_image.sh")
-_beeld = re.search(r"for p in ([a-z0-9_ -]+); do \[ -f /usr/lib64/qt6/plugins/kf6/kfileitemaction/\$p\.so \]", TEST_IMAGE_TEKST)
-klopt(_beeld is not None and _beeld.group(1).split() == BESTANDMENU_UIT,
-      f"D6: tools/test_image.sh kijkt in het beeld dezelfde vijf plug-ins na ({_beeld.group(1).split() if _beeld else None})")
+# Sinds KDE-minder (2026-11-30) staan KDE Connect en de kluis niet meer in het beeld: test_image.sh kijkt ze dan in een
+# tweede lus na (weg, of uit). Samen moeten de lussen op die regel nog steeds precies dezelfde vijf noemen.
+_regel = next((r for r in TEST_IMAGE_TEKST.splitlines() if "kfileitemaction/$p.so" in r), "")
+_beeld = [p for groep in re.findall(r"for p in ([a-z0-9_ -]+); do", _regel) for p in groep.split()]
+klopt(sorted(_beeld) == sorted(BESTANDMENU_UIT),
+      f"D6: tools/test_image.sh kijkt in het beeld dezelfde vijf plug-ins na ({_beeld})")
 
 # D7: de Filelight-regel op mappen ("schijfgebruik bekijken") is een los servicemenu-bestand van het pakket filelight
 # (rpm -ql filelight in Kinoite 44: /usr/share/kio/servicemenus/filelight.desktop). style.sh haalt het weg; dat mag

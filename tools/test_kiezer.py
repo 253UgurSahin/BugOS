@@ -215,8 +215,11 @@ klopt(_dienst.get("D-BUS Service", "Name", fallback="") == kp.NAAM
       "D-Bus-dienst: dezelfde naam, start /usr/libexec/bugos-kiezer-portal (een systemd-eenheid alleen als die er is)")
 _regel = ini(SYSTEM / "etc/xdg-desktop-portal/kde-portals.conf")
 klopt(_regel.sections() == ["preferred"]
-      and dict(_regel["preferred"]) == {"org.freedesktop.impl.portal.FileChooser": "bugos;kde;"},
-      "kde-portals.conf in /etc: alleen FileChooser (bugos, en kde als reserve), geen default= (de rest blijft KDE)")
+      and dict(_regel["preferred"]) == {"default": "kde", "org.freedesktop.impl.portal.Settings": "kde;gtk;",
+                                        "org.freedesktop.impl.portal.Secret": "kwallet",
+                                        "org.freedesktop.impl.portal.Notification": "plasmanotify",
+                                        "org.freedesktop.impl.portal.FileChooser": "bugos;kde;"},
+      "kde-portals.conf in /etc: KDE's eigen regels (ook Notification=plasmanotify voor de schil) plus FileChooser=bugos;kde")
 _start = SYSTEM / "usr/libexec/bugos-kiezer-portal"
 _bouw = (ROOT / "build_files" / "build.sh").read_text(encoding="utf-8")
 klopt(_start.is_file() and _start.read_text(encoding="utf-8").startswith("#!/usr/bin/python3")

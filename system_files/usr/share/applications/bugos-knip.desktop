@@ -12,4 +12,4 @@ Categories=Utility;Qt;KDE;
 Keywords=screenshot;snipping tool;snip;print screen;capture;picture of screen;
 Keywords[nl]=schermafbeelding;knipprogramma;knippen;screenshot;print screen;schermopname;foto van scherm;
 StartupWMClass=bugos-knip
-X-KDE-Shortcuts=Print,Meta+Shift+S
+X-KDE-Shortcuts=Print,Meta+Shift+S,Meta+Print,Shift+Print

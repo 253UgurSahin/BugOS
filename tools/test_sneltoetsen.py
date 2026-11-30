@@ -709,6 +709,8 @@ KAART = [
     ("PrtSc", "app", ("bugos-knip.desktop", ["Print"])),
     ("Win+Shift+S", "app", ("bugos-knip.desktop", ["Meta+Shift+S"])),
     ("Ctrl+Shift+Esc", "app", ("bugos-task-manager.desktop", ["Ctrl+Shift+Esc"])),
+    ("Win+Esc", "app", ("bugos-task-manager.desktop", ["Meta+Esc"])),
+    ("Win+PrtSc, Shift+PrtSc", "app", ("bugos-knip.desktop", ["Meta+Print", "Shift+Print"])),
     ("Win+pijl omhoog", "stap8", ("maximaliseren", ["Meta+Up"])),
     ("Win+pijl omlaag", "stap8", ("terugzetten", ["Meta+Down"])),
     ("Win+pijl links", "kde", ("kwin", "Window Quick Tile Left", ["Meta+Left"])),
@@ -726,8 +728,7 @@ KAART = [
     ("Ctrl+F12", "vrij", ["Ctrl+F12"]),
     ("Win+.", "vrij", ["Meta+."]),
     ("Alt+Spatie, Alt+F2", "vrij", ["Alt+Space", "Alt+F2"]),
-    ("Win+Esc", "vrij", ["Meta+Esc"]),
-    ("Win+PrtSc, Shift+PrtSc, Win+Ctrl+PrtSc", "vrij", ["Meta+Print", "Shift+Print", "Meta+Ctrl+Print"]),
+    ("Win+Ctrl+PrtSc", "vrij", ["Meta+Ctrl+Print"]),
     ("Win+Shift+R, Win+Alt+R, Win+Ctrl+R", "vrij", ["Meta+Shift+R", "Meta+Alt+R", "Meta+Ctrl+R"]),
 ]
 # Wat de bouw aan KDE-sneltoetsen overlaat (A3, op allebei de plekken): daaruit volgt welke toetsen KDE-programma's nog

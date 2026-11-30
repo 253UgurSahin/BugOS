@@ -75,8 +75,8 @@ toets doet wat hij in Windows doet, of hij doet niets en gaat naar het programma
 | Win+R, Win+S | Startmenu, met de cursor in het zoekveld (in Windows: Uitvoeren en Zoeken) | bugos-panel stap 8 (`startmenu-zoeken`) |
 | Win+E | Bestanden | `bugos-files.desktop` |
 | Win+I | Instellingen | `bugos-settings.desktop` |
-| PrtSc, Win+Shift+S | Knipprogramma | `bugos-knip.desktop` |
-| Ctrl+Shift+Esc | Taakbeheer | `bugos-task-manager.desktop` |
+| PrtSc, Win+Shift+S, Win+PrtSc, Shift+PrtSc | Knipprogramma (voor het hele scherm: kies 'Alles') | `bugos-knip.desktop` |
+| Ctrl+Shift+Esc, Win+Esc | Taakbeheer | `bugos-task-manager.desktop` |
 | Win+pijl omhoog | Venster maximaliseren | bugos-panel stap 8 (`maximaliseren`) |
 | Win+pijl omlaag | Een gemaximaliseerd of vastgeklikt venster weer gewoon | bugos-panel stap 8 (`terugzetten`) |
 | Win+pijl links, Win+pijl rechts | Venster op de linker- of rechterhelft | KWin (standaard) |
@@ -98,8 +98,7 @@ Deze toetsen doen niets meer (ze gaan naar het programma waarin je werkt):
 | Ctrl+F12 | Bureaublad tonen in de klassieke sessie (in Word: 'Openen') | bugos-panel stap 8 |
 | Win+. | Het emojivenster van KDE | style.sh, `kde_sneltoetsen_uit` |
 | Alt+Spatie, Alt+F2 | KRunner, de opdrachtbalk van KDE | style.sh, `kde_sneltoetsen_uit` |
-| Win+Esc | De Systeemmonitor van KDE | style.sh, `kde_sneltoetsen_uit` |
-| Win+PrtSc, Shift+PrtSc, Win+Ctrl+PrtSc | Spectacle: een foto van het actieve venster, het hele scherm of het venster onder de muis | style.sh, `kde_sneltoetsen_uit` |
+| Win+Ctrl+PrtSc | Spectacle: een foto van het venster onder de muis | style.sh, `kde_sneltoetsen_uit` |
 | Win+Shift+R, Win+Alt+R, Win+Ctrl+R | Spectacle: het scherm opnemen (een stuk, alles, een venster) | style.sh, `kde_sneltoetsen_uit` |
 | Tools (de instellingentoets op sommige toetsenborden) | De Systeeminstellingen van KDE | style.sh, `kde_sneltoetsen_uit` |
 
@@ -132,5 +131,6 @@ Eerlijk over de grenzen:
 - Win+R en Win+S openen of sluiten het startmenu, net als de Windows-toets zelf.
 - Nog niet in de BugOS-sessie: Win+V (klembord), Win+A (snelmenu), Win+N (meldingen), Win+X (het menu van de startknop)
   en Win+1 tot Win+9 (de apps op de taakbalk). Die moet bugos-shell zelf aanmelden.
-- Win+. (emoji) en Win+PrtSc (meteen een foto van het hele scherm) doen niets tot BugOS er iets eigens voor heeft.
+- Win+. (emoji) doet niets tot BugOS er iets eigens voor heeft. Win+PrtSc opent het Knipprogramma (kies 'Alles');
+  in Windows maakt hij meteen een foto van het hele scherm.
 - Win+P opent nog het schermkeuzevenster van KDE.

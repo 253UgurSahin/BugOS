@@ -337,6 +337,12 @@ TEKENS = {
 }
 STYLE_REDEN = "style.sh verbergt, hernoemt, zet een pictogram of zet een plug-in uit; elke stap slaat een ontbrekend bestand over"
 TOEGESTAAN = {
+    # Winkel, pagina Windows-programma's: 'Notepad++ / Kladblok -> Kate' wijst naar Kate van Flathub (org.kde.kate,
+    # te installeren in de Winkel), niet naar het systeempakket dat hier weggaat.
+    "system_files/usr/share/bugos/windows-apps.json": {"kate": "Flathub-app org.kde.kate via de Winkel, niet het pakket"},
+    # De schil zet namen van KDE-diensten in meldingen om naar BugOS-namen; een naam in die tabel is geen gebruik.
+    "shell/src/meldingregels.cpp": {p: "alleen een naam in de vertaaltabel van meldingen (KDE -> BugOS)"
+                                    for p in ("kde-inotify-survey", "kwalletmanager5", "plasma-drkonqi")},
     "build_files/build.sh": {"kate": "D-09 test 'kate --version' alleen als kate er is (command -v ... || continue)"},
     "build_files/style.sh": {p: STYLE_REDEN for p in ("kde-connect", "kate", "kcharselect", "khelpcenter", "kfind",
                                                       "kdebugsettings", "kjournald", "kinfocenter", "kwalletmanager5",

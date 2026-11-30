@@ -47,8 +47,9 @@ const QString KGLOBALACCEL = QStringLiteral("org.kde.kglobalaccel");
 // Dezelfde namen als Plasma (shellcorona.cpp): een eigen keuze in Systeeminstellingen > Sneltoetsen geldt zo ook hier.
 const QStringList STARTMENU_ACTIE{QStringLiteral("plasmashell"), QStringLiteral("activate application launcher"),
                                   QStringLiteral("plasmashell"), QStringLiteral("Activate Application Launcher")};
-// kglobalaccel: SetShortcutFlag (kglobalaccel_interface): IsDefault = 1, SetPresent = 2.
-constexpr uint IS_DEFAULT = 1;
+// kglobalaccel: SetShortcutFlag (kglobalaccel_interface): SetPresent = 2, NoAutoloading = 4, IsDefault = 8
+// (nagegaan in de VM: vlag 8 zet de standaardtoets, 1 is geen geldige vlag).
+constexpr uint IS_DEFAULT = 8;   // KGlobalAccel::SetShortcutFlag: SetPresent=2, NoAutoloading=4, IsDefault=8 (1 bestaat niet)
 constexpr uint SET_PRESENT = 2;
 }
 

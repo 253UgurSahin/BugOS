@@ -12,4 +12,4 @@ Categories=System;Monitor;Qt;KDE;
 Keywords=task manager;processes;frozen;stuck;slow;memory;cpu;startup;
 Keywords[nl]=taakbeheer;task manager;processen;vastgelopen;hangt;traag;geheugen;processor;cpu;opstarten;
 StartupWMClass=bugos-task-manager
-X-KDE-Shortcuts=Ctrl+Shift+Esc
+X-KDE-Shortcuts=Ctrl+Shift+Esc,Meta+Esc
