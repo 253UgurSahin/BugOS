@@ -1,16 +1,56 @@
 #!/usr/bin/bash
 # bugos-android-root - het deel van Android-apps (Waydroid) dat als beheerder moet. Alleen via pkexec, vanuit
-# bugos-android (polkit: org.bugos.android, één keer je wachtwoord).
+# bugos-android (polkit: org.bugos.android). Eén keer klaarzetten is één keer je wachtwoord: bugos-android roept dit
+# hulpje nooit aan als Android al klaar staat of als er al een klaarzetten loopt (zie bugos-android klaarzetten).
 #
-#   bugos-android-root klaarzetten   Android (LineageOS, zonder Google) downloaden en klaarzetten (ongeveer 1 GB),
+#   bugos-android-root klaarzetten   Android (LineageOS 20, zonder Google) downloaden en klaarzetten (ongeveer 1 GB),
 #                                    elke app in een eigen venster, en de Android-dienst aan
 #   bugos-android-root verwijderen   de Android-dienst uit en Android van de computer (de apps en hun gegevens weg)
 #
+# Wat het zegt, komt op stdout, regel voor regel en meteen. De Winkel en het venster Android-apps lezen mee en maken
+# er een voortgangsbalk van (bugos_android.Voortgang). Vaste regels van dit hulpje:
+#   STAP voorbereiden | STAP instellen   waar het hulpje nu is
+#   KLAAR                                gelukt, en echt nagekeken (de configuratie en het Android-systeem staan er)
+#   NIET-KLAAR <reden>                   mislukt; de reden is de laatste ERROR-regel van Waydroid (of leeg)
+#   al-bezig                             er loopt al een klaarzetten of verwijderen (code 4)
+# Daartussen staat wat Waydroid zelf schrijft: '[12:00:01] Downloading https://...-system.zip/download',
+# '\r[Downloading]  382.12 MB/847.45 MB ...', 'Validating system image', 'Extracting to ...', 'ERROR: ...'.
+#
+# Codes: 0 gelukt, 1 mislukt, 2 onbekende opdracht, 3 Waydroid ontbreekt, 4 er loopt al een klaarzetten.
+#
 # Waydroid regelt zelf de videokaart (op Nvidia tekent Android dan zonder videokaart: trager, maar het werkt).
-# Wat het zegt, komt op stdout: bugos-android laat de laatste regel zien als voortgang.
 set -u
+
+# Waydroid is Python en schrijft de downloadvoortgang met print(..., end=" ") zonder flush. Via een pijp hield Python
+# dat vast in een buffer van 8 KB, en kwam de voortgang maar eens in de paar minuten binnen: het leek alsof het hing.
+# pkexec laat alleen een vaste lijst variabelen door (deze niet), dus hier opnieuw zetten.
+export PYTHONUNBUFFERED=1
+# Wie meeleest (de Winkel, het venster) kan verdwijnen: venster dicht, uitloggen, een crash. Dan nooit halverwege
+# stoppen op SIGPIPE, maar doorwerken tot het eind, zodat Android, de firewall en de dienst kloppen. Schrijven naar een
+# dichte pijp geeft dan alleen een fout, en die negeert meld() hieronder. Waydroid en python3 erven 'negeren'.
+trap '' PIPE
+
 WAYDROID="${BUGOS_WAYDROID:-/usr/bin/waydroid}"
 DATA="${BUGOS_WAYDROID_DATA:-/var/lib/waydroid}"
+# Het slot van dit hulpje (zie slot hieronder). In /run: weg na een herstart, en nooit iets dat blijft hangen.
+SLOT="${BUGOS_ANDROID_ROOT_SLOT:-/run/bugos-android-root.lock}"
+# Het logboek van het laatste klaarzetten (alleen wat Waydroid schreef): handig als iemand vraagt waarom het niet
+# lukte. Elke keer opnieuw, dus het groeit niet.
+LOGBOEK="${BUGOS_ANDROID_LOGBOEK:-/var/log/bugos-android.log}"
+# De officiële downloadkanalen van Waydroid (LineageOS, zonder Google). Fedora haalt deze standaardadressen bij het
+# bouwen van het pakket weg (waydroid.spec: sed op tools/config/__init__.py), en zonder -c en -v downloadt
+# 'waydroid init' dan niets: het schrijft "ERROR: You must provide 'System OTA' and 'Vendor OTA' URLs." en stopt met
+# code 0. Dat was de fout achter 'ik zette Android klaar en het vraagt weer mijn wachtwoord'. Daarom hier altijd
+# expliciet. (De eigenaar koos voor deze VANILLA-beelden: ongeveer 847 + 190 MB, zonder Google Play.)
+SYSTEEM_KANAAL="https://ota.waydro.id/system"
+VENDOR_KANAAL="https://ota.waydro.id/vendor"
+# Elke app in een eigen venster (zoals gewone apps), in plaats van één groot Android-scherm.
+EIGENSCHAP="persist.waydroid.multi_windows"
+
+# Iets zeggen tegen wie meeleest. Is die er niet meer (dichte pijp), dan gewoon verder.
+meld() {
+    printf '%s\n' "$*" 2>/dev/null || true
+}
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "Alleen als beheerder (via pkexec)." >&2
@@ -21,23 +61,64 @@ if [ ! -x "$WAYDROID" ]; then
     exit 3
 fi
 
-# Elke app in een eigen venster (zoals gewone apps), in plaats van één groot Android-scherm. Een vaste eigenschap in
-# waydroid.cfg ([properties]); Waydroid neemt die over bij elke start van Android.
-eigen_vensters() {
-    python3 -I - "$DATA/waydroid.cfg" <<'PY'
-import configparser, sys
-pad = sys.argv[1]
-cfg = configparser.ConfigParser()
+# Klaar is klaar zoals Waydroid het zelf ziet (initializer.is_initialized): de configuratie én het Android-systeem
+# (rootfs) staan er. rootfs komt pas na beide downloads; zo telt een half klaargezet Android nooit als klaar.
+is_klaar() {
+    [ -f "$DATA/waydroid.cfg" ] && [ -d "$DATA/rootfs" ]
+}
+
+# Eén klaarzetten of verwijderen tegelijk, ook als het venster dat het startte al dicht is. bugos-android houdt zelf
+# ook een slot vast zolang het wacht (en vraagt dan niet nog eens om je wachtwoord), maar als dat venster wegvalt,
+# loopt dit hulpje door; dan houdt dit slot een tweede start tegen (twee keer 'waydroid init' tegelijk schrijft in
+# hetzelfde downloadbestand en eindigt met 'hash doesn't match'). Even wachten (-w 10): bugos-android kijkt soms heel
+# kort of het slot vrij is (zonder het te nemen), en dat mag hier geen 'al bezig' geven.
+# Het bestand mag iedereen lezen (0644): zo ziet bugos-android dat er hier iets loopt.
+slot() {
+    touch "$SLOT" 2>/dev/null || return 0
+    chmod 0644 "$SLOT" 2>/dev/null || true
+    exec 9>>"$SLOT"
+    if ! flock -w 10 9; then
+        meld "al-bezig"
+        exit 4
+    fi
+}
+
+# Zet persist.waydroid.multi_windows=true in [properties] van waydroid.cfg. Zegt 'veranderd' als het er nog niet stond.
+# Waydroid neemt [properties] alleen over in waydroid_base.prop bij 'init' en 'upgrade' (make_base_props); daarom
+# vóór init (init leest de bestaande cfg en houdt [properties]), of anders gevolgd door 'upgrade -o'. Vroeger
+# schreef BugOS dit pas na init, en dan deed het niets.
+zet_eigenschap() {
+    python3 -I - "$DATA/waydroid.cfg" "$EIGENSCHAP" <<'PY'
+import configparser, os, sys
+pad, sleutel = sys.argv[1], sys.argv[2]
+# Zonder interpolatie (een % in een bestaande waarde mag geen fout geven) en met de namen zoals ze zijn.
+cfg = configparser.ConfigParser(interpolation=None)
 cfg.optionxform = str
 cfg.read(pad)
 if not cfg.has_section("properties"):
     cfg.add_section("properties")
-cfg.set("properties", "persist.waydroid.multi_windows", "true")
+if cfg.get("properties", sleutel, fallback="") == "true":
+    print("zelfde")
+    sys.exit(0)
+cfg.set("properties", sleutel, "true")
+# Eerst een nieuw bestand, dan in één keer op zijn plek: nooit een half geschreven waydroid.cfg.
 with open(pad + ".nieuw", "w") as f:
     cfg.write(f)
-import os
 os.replace(pad + ".nieuw", pad)
+print("veranderd")
 PY
+}
+
+# De laatste foutregel van Waydroid uit het logboek ('[12:00:00] ERROR: Failed to get system OTA channel: ...'),
+# zonder tijd en zonder 'ERROR:'. De voortgang staat met \r in hetzelfde logboek: eerst die terugloop omzetten.
+laatste_fout() {
+    tr '\r' '\n' < "$LOGBOEK" 2>/dev/null | grep 'ERROR:' | tail -n 1 | sed 's/.*ERROR: *//' | cut -c1-300
+}
+
+# Waydroid draaien en wat het zegt meteen doorgeven én in het logboek zetten. tee -p: valt wie meeleest weg (dichte
+# pijp), dan schrijft tee gewoon verder in het logboek, en merkt Waydroid niets (geen BrokenPipe halverwege).
+waydroid_met_log() {
+    "$WAYDROID" "$@" 2>&1 | tee -p -a "$LOGBOEK" 2>/dev/null
 }
 
 # Internet in Android: de firewall van Fedora (firewalld) houdt het netwerk van Android (de brug waydroid0) anders
@@ -50,25 +131,69 @@ firewall() {
     fi
 }
 
-case "${1:-}" in
-klaarzetten)
-    # -s VANILLA: zonder Google-apps (die mag BugOS niet meeleveren). Nog eens klaarzetten (het vorige stopte
-    # halverwege) mag: Waydroid haalt alleen wat nog ontbreekt.
-    if ! "$WAYDROID" init -s VANILLA; then
-        echo "Android klaarzetten lukte niet." >&2
-        exit 1
+klaarzetten() {
+    slot
+    meld "STAP voorbereiden"
+    # Het logboek leeg beginnen. Kan dat niet (geen schrijfrecht), dan zonder logboek verder: alleen de reden bij een
+    # fout wordt dan leeg. (De accolades: dan gaat ook de foutmelding van de mislukte > naar /dev/null.)
+    { : > "$LOGBOEK"; } 2>/dev/null || LOGBOEK=/dev/null
+    if is_klaar; then
+        # Al klaar (nog eens klaarzetten, of het venster dat het startte viel weg na het downloaden): niet opnieuw
+        # 1 GB downloaden. Wel alles nalopen wat BugOS erbij zet: zo is nog eens klaarzetten altijd veilig.
+        if [ "$(zet_eigenschap 2>/dev/null)" = veranderd ]; then
+            # Alleen de instellingen opnieuw (-o: niets downloaden): dan staat de eigenschap in waydroid_base.prop.
+            waydroid_met_log upgrade -o
+        fi
+    else
+        # Stond er nog geen waydroid.cfg? Dan zetten we hem nu neer (met de eigenschap) en halen we hem weer weg als
+        # init mislukt: een waydroid.cfg zonder Android eromheen hoort er niet te blijven.
+        local cfg_was_er=0
+        [ -e "$DATA/waydroid.cfg" ] && cfg_was_er=1
+        mkdir -p "$DATA"
+        zet_eigenschap >/dev/null 2>&1 || meld "Eigen vensters per app instellen lukte niet; Android werkt wel."
+        # -s VANILLA: zonder Google-apps (die mag BugOS niet meeleveren). Nog eens klaarzetten na een afgebroken
+        # poging mag: Waydroid haalt alleen wat nog ontbreekt (het onthoudt per beeld wat het al heeft).
+        waydroid_met_log init -s VANILLA -c "$SYSTEEM_KANAAL" -v "$VENDOR_KANAAL"
+        # Nooit afgaan op de code van waydroid: die is ook 0 als het niets deed (zie SYSTEEM_KANAAL). Kijk of het
+        # er echt staat.
+        if ! is_klaar; then
+            if [ "$cfg_was_er" = 0 ] && [ ! -d "$DATA/rootfs" ]; then
+                rm -f "$DATA/waydroid.cfg"
+            fi
+            meld "NIET-KLAAR $(laatste_fout)"
+            return 1
+        fi
+        # Elke app een eigen venster: stond de eigenschap toch niet in waydroid_base.prop (een andere versie van
+        # Waydroid), dan alsnog de instellingen opnieuw, zonder te downloaden.
+        if ! grep -qs "^${EIGENSCHAP}=true" "$DATA/waydroid_base.prop"; then
+            zet_eigenschap >/dev/null 2>&1 || true
+            waydroid_met_log upgrade -o
+        fi
     fi
-    eigen_vensters || echo "Eigen vensters per app instellen lukte niet; Android werkt wel." >&2
+    meld "STAP instellen"
     firewall add
-    systemctl enable --now waydroid-container.service || { echo "De Android-dienst starten lukte niet." >&2; exit 1; }
-    echo "KLAAR"
-    ;;
-verwijderen)
+    if ! systemctl enable --now waydroid-container.service; then
+        meld "NIET-KLAAR dienst"
+        return 1
+    fi
+    meld "KLAAR"
+}
+
+verwijderen() {
+    slot
     systemctl disable --now waydroid-container.service >/dev/null 2>&1 || true
     firewall remove
     # Alleen de map van Waydroid zelf, nooit iets anders.
     case "$DATA" in */waydroid) rm -rf --one-file-system "$DATA" ;; esac
-    echo "KLAAR"
+    meld "KLAAR"
+}
+
+case "${1:-}" in
+klaarzetten)
+    klaarzetten
+    ;;
+verwijderen)
+    verwijderen
     ;;
 *)
     echo "Gebruik: bugos-android-root klaarzetten | verwijderen" >&2

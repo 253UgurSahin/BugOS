@@ -1,0 +1,21 @@
+# De starter 'Waydroid' van het pakket waydroid, vervangen door BugOS (build.sh zet hem na het installeren van het
+# pakket terug, want het pakket schrijft zijn eigen versie over deze heen).
+#
+# Waarom: Waydroid's eigen starter (Exec=waydroid) opent zonder klaargezet Android een Engels venster dat om 'System
+# OTA' en 'Vendor OTA' vraagt en daarna om je wachtwoord (polkit id.waydro.Initializer.Init; op Fedora zijn die
+# velden leeg), en met klaargezet Android het hele Android-scherm in één venster. Zijn actie 'Initialize Waydroid'
+# doet hetzelfde. Android-apps lopen in BugOS via de Winkel (Android-apps) en het venster Android-apps: daar zet BugOS
+# Android klaar, met één keer je wachtwoord, en opent elke app in een eigen venster.
+#
+# Daarom: niet in het startmenu (NoDisplay), zonder acties, en wie hem toch start (een oude snelkoppeling, of het
+# venster van de volledige Android-weergave dat zijn naam en pictogram hier zoekt) komt bij BugOS uit.
+[Desktop Entry]
+Type=Application
+Name=Android apps
+Name[nl]=Android-apps
+Comment=Use Android apps and games, each in its own window
+Comment[nl]=Android-apps en -spellen gebruiken, elk in een eigen venster
+Exec=bugos-android
+Icon=bugos-logo
+Terminal=false
+NoDisplay=true

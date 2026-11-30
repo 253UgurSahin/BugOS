@@ -734,10 +734,20 @@ klopt("Een Windows-programma installeren…" in _knoppen and "Onderdelen en inst
 w.lijst.setCurrentRow(_rijen["_android"])
 even(50)
 _knoppen = [b.text() for k in w.lokaal_kaarten for b in k.findChildren(winkel.Knop)]
-_fd = [r for k in w.lokaal_kaarten for r in k.findChildren(winkel.LokaleRij)]
-klopt(("Android klaarzetten" in _knoppen or "Android-apps openen" in _knoppen) and [r.app["naam"] for r in _fd] == ["F-Droid"]
-      and _fd[0].knop.accessibleDescription() == "F-Droid",
-      f"Android-apps: klaarzetten of openen, en de Android-apps die je hebt als lijst ({_knoppen})")
+# 2026-11-30: de pagina zet Android zelf klaar en toont dan een vaste lijst Android-apps (AndroidRij, met F-Droid
+# erbij); alles daarvan test tools/test_android.py, met een nagemaakte Waydroid. Hier draait meestal geen Waydroid
+# (CI): dan zegt de pagina eerlijk 'werk BugOS bij', zonder knoppen die niets kunnen en zonder lijst.
+import bugos_android  # noqa: E402
+_stand = bugos_android.status_snel()
+_ar = [r for k in w.lokaal_kaarten for r in k.findChildren(winkel.AndroidRij)]
+_fd = next((r for r in _ar if r.app["naam"] == "F-Droid"), None)
+_teksten = " ".join(lab.text() for k in w.lokaal_kaarten for lab in k.findChildren(winkel.QLabel))
+klopt(w.kop.text() == "Android-apps" and ((_stand == "geen" and not _ar and not _knoppen and "Werk BugOS bij" in _teksten)
+                                          or (_stand != "geen" and _fd is not None
+                                              and _fd.open_.accessibleDescription() == "F-Droid"
+                                              and ("Android klaarzetten" in _knoppen
+                                                   or "Een .apk installeren…" in _knoppen))),
+      f"Android-apps: zonder Waydroid uitleg, anders klaarzetten en de lijst met apps ({_stand}, {_knoppen})")
 # Word verwijderen (uit het startmenu), na de BugOS-vraag.
 winkel.vraag_ja = lambda *a, **k: True
 w.lijst.setCurrentRow(_rij_mijn)
