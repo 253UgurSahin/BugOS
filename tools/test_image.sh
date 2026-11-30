@@ -292,5 +292,42 @@ if [ -d "$REPO/tools" ]; then
     done
 fi
 
+# 8. (verkenner) 'Toon in map': Firefox, Chrome, VS Code, de KDE-apps en, via het portaal OpenURI.OpenDirectory,
+#    Flatpak-apps vragen het aan org.freedesktop.FileManager1 op D-Bus. Dat is BugOS Bestanden (bugos-files --dbus,
+#    bugos_files_dbus.py), nooit meer Dolphin van KDE (build.sh, stap 5b).
+FM1=/usr/share/dbus-1/services/org.bugos.files.FileManager1.service
+aanbieders="$(grep -lsx 'Name=org.freedesktop.FileManager1' /usr/share/dbus-1/services/*.service | xargs -rn1 basename | paste -sd, - || true)"
+klopt '[ "$aanbieders" = "$(basename "$FM1")" ]' "Toon in map: alleen BugOS Bestanden biedt org.freedesktop.FileManager1 aan (${aanbieders:-niemand})"
+klopt 'grep -qx "Exec=/usr/bin/bugos-files --dbus" "$FM1" && [ -x /usr/bin/bugos-files ]' "Toon in map: D-Bus start /usr/bin/bugos-files --dbus"
+klopt '[ ! -e /usr/share/dbus-1/services/org.kde.dolphin.FileManager1.service ] && [ ! -e /usr/lib/systemd/user/plasma-dolphin.service ]' \
+    "Toon in map: het D-Bus-bestand van Dolphin en plasma-dolphin.service zijn weg"
+# Ook geen systemd-dienst die de naam nog voor zich vraagt (zo deed plasma-dolphin.service het: BusName=).
+claim="$(grep -lsx 'BusName=org.freedesktop.FileManager1' /usr/lib/systemd/user/*.service | paste -sd, - || true)"
+klopt '[ -z "$claim" ]' "Toon in map: geen systemd-dienst met BusName=org.freedesktop.FileManager1 ${claim:+($claim)}"
+# Mappen openen in Bestanden, en Dolphin staat er ook als keuze niet meer bij (Removed Associations in
+# /etc/xdg/mimeapps.list). gio leest kde-mimeapps.list en mimeapps.list met de mappen van een echte Plasma-sessie,
+# net als bij 5c; en zonder de waarschuwing dat kde-mimeapps.list groepen heeft die daar niet mogen.
+thuis_fm1="$(mktemp -d)"
+mappen="$(env -u XDG_CONFIG_DIRS HOME="$thuis_fm1" XDG_CURRENT_DESKTOP=KDE LC_ALL=C bash -c \
+    'for f in /etc/xdg/plasma-workspace/env/*.sh; do [ -r "$f" ] && . "$f"; done; gio mime inode/directory 2>&1')"
+klopt 'echo "$mappen" | grep -q "^Default application for .*: bugos-files.desktop" && ! echo "$mappen" | grep -q dolphin' \
+    "Toon in map: mappen openen in Bestanden, en Dolphin staat niet bij de keuzes voor mappen ($(echo "$mappen" | head -1))"
+klopt '! echo "$mappen" | grep -q "not permitted here"' "Toon in map: gio leest de mimeapps-bestanden zonder waarschuwing"
+# De dienst start echt (op een eigen D-Bus, met de D-Bus-bestanden van het beeld) en kent de drie vragen. De uitvoer
+# naar een bestand, niet in $(...): de dienst erft de uitvoer van D-Bus, en $(...) wacht tot alle schrijvers weg zijn.
+introspectie="$(mktemp)"
+( cd / && HOME="$thuis_fm1" XDG_RUNTIME_DIR="$(mktemp -d)" timeout 60 dbus-run-session -- \
+    busctl --user introspect org.freedesktop.FileManager1 /org/freedesktop/FileManager1 org.freedesktop.FileManager1 ) \
+    >"$introspectie" 2>&1 </dev/null
+klopt '( for m in ShowFolders ShowItems ShowItemProperties; do grep -qE "^\.$m +method +ass " "$introspectie" || exit 1; done )' \
+    "Toon in map: D-Bus start de dienst, en busctl ziet ShowFolders, ShowItems en ShowItemProperties"
+# De hele test uit de repo, nu met de Qt, Python en D-Bus van Fedora zelf ($T: de kopie van de repo uit stap 7).
+if [ -n "${T:-}" ] && [ -f "$T/tools/test_filemanager1.py" ]; then
+    if (cd "$T" && timeout 300 python3 tools/test_filemanager1.py >"$T/test_filemanager1.log" 2>&1); then ok "repo-test: test_filemanager1"; else
+        fout "repo-test: test_filemanager1 ($(grep -E '^FOUT' "$T/test_filemanager1.log" | head -3 | tr '\n' ' '))"
+        grep -q '^FOUT' "$T/test_filemanager1.log" || tail -n 15 "$T/test_filemanager1.log" | sed 's/^/      | /'
+    fi
+fi
+
 echo "$fouten fout(en)."
 [ "$fouten" -eq 0 ]
