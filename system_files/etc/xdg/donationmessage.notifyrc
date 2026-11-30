@@ -1,0 +1,13 @@
+# BugOS: nooit de melding 'Doneer aan KDE: KDE heeft je hulp nodig! ...' met de knoppen Doneren / Nee, bedankt.
+#
+# KDE toont die elk jaar vanaf 1 december op computers die al meer dan 14 dagen geïnstalleerd zijn (de kded-module
+# donationmessage van plasma-workspace-libs, gebeurtenis ShowDonationMessage). De module zelf start al niet meer
+# (kded5rc, [Module-donationmessage] autoload=false). Dit bestand is de tweede grendel: zet iemand de module ooit weer
+# aan (KDE Instellingen > Achtergronddiensten), dan komt er toch geen melding.
+#
+# Hoe: KNotification leest per gebeurtenis eerst dit bestand in de config-mappen (/etc/xdg hoort daarbij) en pas dan
+# KDE's standaard in /usr/share/knotifications6/donationmessage.notifyrc (daar: Action=Popup). 'Action=None' is wat
+# KDE zelf schrijft voor "uit": geen popje, geen geluid. Nagekeken in de VM (plasma-workspace 6.8.3): de gebeurtenis
+# heet echt ShowDonationMessage.
+[Event/ShowDonationMessage]
+Action=None
