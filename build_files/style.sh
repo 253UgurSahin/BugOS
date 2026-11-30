@@ -345,15 +345,72 @@ hernoem org.kde.partitionmanager.desktop "Schijfbeheer (voor gevorderden)" "Disk
 hernoem org.kde.plasma-systemmonitor.desktop "Systeemmonitor (voor gevorderden)" "System Monitor (advanced)"
 hernoem org.kde.konsole.desktop "Terminal" "Terminal"
 # Windows+E en Windows+I openen BugOS Bestanden en Instellingen (zoals in Windows), niet Dolphin en de
-# KDE-instellingen: hun eigen sneltoetsen eraf (U322).
+# KDE-instellingen: hun eigen sneltoetsen eraf (U322). Voor de KDE-instellingen (Windows+I en de toets "Tools") doet
+# kde_sneltoetsen_uit hieronder dat, samen met alle andere toetsen van KDE-programma's.
 sed -i 's/^X-KDE-Shortcuts=Meta+E$//' /usr/share/applications/org.kde.dolphin.desktop
-sed -i 's/^X-KDE-Shortcuts=Tools,Meta+I$/X-KDE-Shortcuts=Tools/; s/^X-KDE-Shortcuts=Meta+I$//' /usr/share/applications/systemsettings.desktop
 # Print Screen en Windows+Shift+S openen het BugOS-Knipprogramma (bugos-knip), zoals in Windows. Spectacle blijft er
 # als de motor die de foto maakt (stil, op de achtergrond), maar zonder die sneltoetsen en niet in het startmenu.
 sed -i 's/^X-KDE-Shortcuts=Print,Meta+Shift+S$//; s/^X-KDE-Shortcuts=Meta+Shift+Print$//' \
     /usr/share/applications/org.kde.spectacle.desktop
-# KDE leest de standaard-sneltoets (X-KDE-Shortcuts) van een app alleen uit /usr/share/kglobalaccel/. Zonder die
-# koppeling deden Ctrl+Shift+Esc (Taakbeheer), Windows+E (Bestanden) en Windows+I (Instellingen) niets.
+# >>> sneltoetsen (getest door tools/test_sneltoetsen.py; de hele toetsenkaart staat in docs/PROGRAMMAS.md)
+# Geen enkele Windows-toets opent nog een KDE-programma: een toets opent iets van BugOS, of hij doet niets (en gaat
+# dan gewoon naar het programma waarin je werkt). De standaardtoetsen van een programma zijn de regels
+# X-KDE-Shortcuts= in zijn .desktop-bestand ([Desktop Entry] en elke [Desktop Action]). kglobalaccel (in KWin) vindt
+# ze op twee plekken (kglobalacceld 6.8.3, globalshortcutsregistry.cpp; nagekeken in de test-VM met een eigen,
+# virtuele KWin, 2026-11-30):
+#   a. /usr/share/kglobalaccel/*.desktop: een eigen bestand van het pakket, of een koppeling naar
+#      /usr/share/applications. Een bestand met NoDisplay=true slaat hij hier over;
+#   b. ELKE app in /usr/share/applications met X-KDE-Shortcuts (detectAppsWithShortcuts), ook een verborgen app.
+# Daarom gaan de toetsen uit allebei: alleen het bestand in /usr/share/kglobalaccel weghalen was niet genoeg (in de VM
+# hielden het emojivenster en de Systeemmonitor zo hun toets).
+#  1. KDE-programma's waar BugOS een eigen app of eigen toets voor heeft: ALLE eigen sneltoetsen eraf. De twee
+#     sed-regels hierboven halen alleen de toetsen weg die BugOS zelf gebruikt (Win+E, Print, Win+Shift+S,
+#     Win+Shift+Print). Spectacle had er nog zes (nagekeken in spectacle 6.8.3 van Kinoite 44): Shift+Print (heel
+#     scherm), Win+Print (actief venster), Win+Ctrl+Print, en opnemen met Win+R en Win+Shift+R (stuk), Win+Alt+R
+#     (scherm) en Win+Ctrl+R (venster). Win+R is in Windows 'Uitvoeren': in BugOS opent die het startmenu met het
+#     zoekveld (bugos-panel, stap 8). De KDE-instellingen hielden Win+I en de toets "Tools" (de instellingentoets op
+#     sommige toetsenborden): die opende KDE's Systeeminstellingen. Verder:
+#       - org.kde.plasma.emojier: KDE's emojivenster op Win+. (en Win+Ctrl+Alt+Shift+Spatie);
+#       - org.kde.krunner: KDE's opdrachtbalk op Alt+Spatie, Alt+F2, de zoektoets en Alt+Shift+F2 (zoeken doe je in het
+#         startmenu: de Windows-toets, of Win+R en Win+S);
+#       - org.kde.plasma-systemmonitor: KDE's Systeemmonitor op Win+Esc (BugOS Taakbeheer: Ctrl+Shift+Esc).
+#     Alles in één keer weghalen werkt ook als KDE de toetsen in een nieuwe versie verandert (de sed-regels hierboven
+#     kijken naar precies één regel). De programma's zelf blijven en werken (plasma-desktop en plasma-workspace kunnen
+#     niet weg); Spectacle blijft de stille motor van het Knipprogramma (bugos_knip.py). Een eigen kopie in
+#     /usr/share/kglobalaccel (een andere Fedora) gaat ook schoon; een koppeling niet aanraken: sed -i zou er een los
+#     bestand van maken (en het doel in /usr/share/applications is dan al schoon).
+#  2. De eigen sneltoetsbestanden van het emojivenster, KRunner en de Systeemmonitor in /usr/share/kglobalaccel (echte
+#     bestanden van het pakket, die alleen voor de sneltoets bestaan): weg. rm -f: geen fout als een nieuwe KDE ze
+#     niet meer heeft.
+#  Bestaande gebruikers merken het bij de volgende keer inloggen (KWin leest de mappen bij het starten). Alleen wie zelf
+#  in KDE een andere toets koos, houdt die (dat staat in zijn eigen ~/.config/kglobalshortcutsrc).
+#  Bewust NIET: Konsole (Ctrl+Alt+T, de terminal voor gevorderden), het schermkeuzevenster (Win+P, net als in Windows),
+#  de schermlezer Orca (Win+Alt+S) en het touchpad aan/uit. Wat KWin en Plasma zelf op toetsen zetten (Ctrl+F1 tot F4,
+#  Win+pijl omhoog/omlaag, ...) staat niet in .desktop-bestanden: dat regelt bugos-panel stap 8 bij het inloggen.
+#  $1 = de map met .desktop-bestanden, $2 = de kglobalaccel-map (de test geeft tijdelijke mappen mee). Breekt de bouw
+#  nooit (set -e): elke stap staat in een if, en de functie eindigt met return 0.
+kde_sneltoetsen_uit() {
+    local apps="$1" kga="$2" f
+    for f in org.kde.plasma.emojier.desktop org.kde.krunner.desktop org.kde.plasma-systemmonitor.desktop; do
+        rm -f "$kga/$f"
+    done
+    for f in org.kde.spectacle.desktop org.kde.dolphin.desktop systemsettings.desktop \
+        org.kde.plasma.emojier.desktop org.kde.krunner.desktop org.kde.plasma-systemmonitor.desktop; do
+        if [ -f "$apps/$f" ]; then
+            sed -i '/^X-KDE-Shortcuts=/d' "$apps/$f"
+        fi
+        if [ -f "$kga/$f" ] && [ ! -L "$kga/$f" ]; then
+            sed -i '/^X-KDE-Shortcuts=/d' "$kga/$f"
+        fi
+    done
+    return 0
+}
+# <<< sneltoetsen
+kde_sneltoetsen_uit /usr/share/applications /usr/share/kglobalaccel
+# De BugOS-apps ook in /usr/share/kglobalaccel (als koppeling), zodat KDE hun sneltoets zeker vindt. Zonder die
+# koppeling deden Ctrl+Shift+Esc (Taakbeheer), Windows+E (Bestanden) en Windows+I (Instellingen) niets: een oudere KDE
+# las alleen deze map. KWin 6.8 vindt ze ook in /usr/share/applications (zie kde_sneltoetsen_uit), en telt elke app
+# dan maar één keer (op naam).
 mkdir -p /usr/share/kglobalaccel
 for app in bugos-task-manager bugos-files bugos-settings bugos-knip; do
     ln -sf "../applications/$app.desktop" "/usr/share/kglobalaccel/$app.desktop"
