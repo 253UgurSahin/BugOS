@@ -1,0 +1,92 @@
+#!/usr/bin/python3
+"""bugos-wachtwoord - het BugOS-wachtwoordvenster: de polkit-agent van deze sessie.
+
+Wil een programma iets als beheerder doen (pkexec, of een systeemdienst die het aan polkit vraagt), dan vraagt polkitd
+dit programma om je toestemming, en dit toont dan een venster in de BugOS-stijl in plaats van KDE's 'Authentication
+Required'. Gestart door plasma-polkit-agent.service, via bugos-wachtwoord-of-kde (drop-in 50-bugos-wachtwoord.conf).
+
+    bugos-wachtwoord                       de agent (zoals de dienst hem start)
+    bugos-wachtwoord --voorbeeld [stand]   alleen het venster met voorbeeldgegevens (foto's, opmaak); de standen staan
+                                           in bugos_wachtwoord_venster.STANDEN
+    bugos-wachtwoord --zelftest            kan het hier draaien? (PyGObject, Polkit-1.0/PolkitAgent-1.0, Qt met GLib-lus)
+
+Dit bestand is bewust klein: hard maken, en het venster van KDE starten als het onze hier niet kan (dan zie je altijd
+een wachtwoordvenster, nooit niets). Het echte werk staat in /usr/lib/bugos/python/bugos_wachtwoord*.py.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, "/usr/lib/bugos/python")
+
+# Het vangnet. In tests een nep-programma (BUGOS_KDE_AGENT_BIN), net als in bugos-wachtwoord-of-kde.
+KDE_AGENT = os.environ.get("BUGOS_KDE_AGENT_BIN", "/usr/libexec/kf6/polkit-kde-authentication-agent-1")
+
+
+def log(tekst: str) -> None:
+    """Naar het logboek (stderr -> journal). Nooit een wachtwoord of cookie: die komen hier ook niet langs."""
+    print(f"bugos-wachtwoord: {tekst}", file=sys.stderr, flush=True)
+
+
+def hard_maken() -> None:
+    """Een getypt wachtwoord staat even in het geheugen van dit proces (Python en Qt kunnen het niet wissen). Daarom:
+    - PR_SET_DUMPABLE=0: andere programma's van jezelf kunnen niet meekijken (ptrace, /proc/<pid>/mem). In BugOS is
+      kernel.yama.ptrace_scope 0 (nagegaan): zonder dit mag elk eigen programma het geheugen van dit proces lezen.
+    - geen geheugendump bij een crash (RLIMIT_CORE 0; ook LimitCORE=0 in de dienst): fs.suid_dumpable is 2 en
+      core_pattern stuurt dumps naar systemd-coredump, dat bij grens 0 niets bewaart (nagegaan: %c in core_pattern).
+    - umask 077: wat we toch wegschrijven (een KWin-scriptje), is alleen voor jou.
+    Lukt iets hiervan niet (een vreemde kernel), dan gewoon door: het venster is belangrijker."""
+    try:
+        import ctypes
+        ctypes.CDLL(None, use_errno=True).prctl(4, 0, 0, 0, 0)   # 4 = PR_SET_DUMPABLE (nagegaan: werkt)
+    except (OSError, AttributeError):
+        pass
+    try:
+        import resource
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    except (ImportError, OSError, ValueError):
+        pass
+    os.umask(0o077)
+
+
+def naar_kde(reden: str) -> None:
+    """Het BugOS-venster kan hier niet draaien: meteen het venster van KDE, in dit proces (exec). systemd ziet dan
+    gewoon hetzelfde programma doorlopen; er draait nooit een tweede agent naast."""
+    log(f"{reden}; nu het venster van KDE")
+    sys.stdout.flush()
+    sys.stderr.flush()
+    if os.access(KDE_AGENT, os.X_OK):
+        os.execv(KDE_AGENT, [KDE_AGENT])
+    log("ook het venster van KDE ontbreekt")
+    sys.exit(1)   # systemd probeert het opnieuw; na drie keer stopt bugos-wachtwoord-of-kde ermee
+
+
+def main(argv: list[str]) -> int:
+    if "--zelftest" in argv:
+        import bugos_wachtwoord_agent
+        return bugos_wachtwoord_agent.zelftest()
+    if "--voorbeeld" in argv:
+        from bugos_ui import maak_app, uitvoeren
+        from bugos_wachtwoord_venster import STANDEN, voorbeeld_venster
+        staat = next((a for a in argv[argv.index("--voorbeeld") + 1:] if a in STANDEN), "begin")
+        app = maak_app("bugos-wachtwoord", "bugos-wachtwoord", argv)
+        venster = voorbeeld_venster(staat)
+        # Toestaan of Annuleren: klaar (er is geen polkitd die een antwoord wacht).
+        venster.toestaan.connect(lambda _w: app.quit())
+        venster.annuleren.connect(app.quit)
+        return uitvoeren(app, venster)
+    hard_maken()
+    try:
+        import bugos_wachtwoord_agent as agent
+        modules = agent.gi_laden()
+    except Exception as e:  # noqa: BLE001  (wat er ook ontbreekt of kapot is: dan het venster van KDE)
+        naar_kde(f"het BugOS-venster kan hier niet starten ({type(e).__name__}: {e})")
+        return 1
+    code = agent.draai(argv, modules)
+    if code == agent.GEEN_GLIB:
+        naar_kde("Qt draait zonder GLib-lus: de vragen van polkitd zouden nooit aankomen")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
