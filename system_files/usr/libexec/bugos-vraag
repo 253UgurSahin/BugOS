@@ -274,7 +274,9 @@ class VraagVenster(QDialog):
 
     def __init__(self, soort: str, tekst: str):
         super().__init__(None)
-        als_dialoog(self)   # alleen een kruisje in de titelbalk, geen minimaliseren of maximaliseren (C-07)
+        # Een dialoog, zoals VraagDialoog (C-07). Op Wayland beslist KWin zelf over de knoppen in de titelbalk: door
+        # de vaste maat (showEvent) is er geen 'maximaliseren'; 'minimaliseren' laat KWin staan (gezien in de VM).
+        als_dialoog(self)
         self.soort = soort
         kop, uitleg = kop_en_uitleg(tekst)
         # 'BugOS' in de titelbalk en de taakbalk, zoals eerst (kdialog --title BugOS): het is een vraag van BugOS.
