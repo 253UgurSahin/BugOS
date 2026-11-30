@@ -64,26 +64,21 @@ done
 # plug-in maar een los servicemenu-bestand van het pakket filelight (rpm -ql filelight, Kinoite 44). rm -f: geen
 # fout als filelight ooit niet meer in de basis zit.
 rm -f /usr/share/kio/servicemenus/filelight.desktop
-# Geen Overzicht van KDE als je per ongeluk de muis linksboven in de hoek duwt (net als Windows: daar gebeurt niets).
-kwriteconfig6 --file /etc/xdg/kwinrc --group Effect-overview --key BorderActivate 9
+# KWin (vensters, titelbalk, Alt+Tab, vastklikken, animaties, de hete hoek): alles staat in
+# system_files/etc/xdg/kwinrc, met uitleg. Schrijf hier NIET met kwriteconfig6 in /etc/xdg/kwinrc: dat haalt de uitleg
+# weg en dan klopt het bestand niet meer met de repo (tools/test_image.sh, 1b).
 # KDE Connect (koppelen met je telefoon) start niet vanzelf: het gaf meldingen met "KDE Connect" die niemand vroeg.
 # (Starten met de hand kan nog: kdeconnectd.)
 if [ -f /etc/xdg/autostart/org.kde.kdeconnect.daemon.desktop ]; then
     printf '%s\n' '[Desktop Entry]' 'Hidden=true' >/etc/xdg/autostart/org.kde.kdeconnect.daemon.desktop
 fi
 
-# De vensterbalk (titelbalk) in BugOS-stijl. We gebruiken de Breeze-rand van
-# KDE (goede schaduwen en ronde hoeken, volgt vanzelf licht en donker) met:
+# De vensterbalk (titelbalk) in BugOS-stijl: welke rand (Breeze), de knoppen en de dunne rand staan in
+# system_files/etc/xdg/kwinrc ([org.kde.kdecoration2]). Hier alleen hoe de Breeze-rand eruitziet:
 #  - de kleur van de bovenkant van het venster (BugOS-kleurenschema), zonder
 #    streep eronder: balk en venster lopen in elkaar over;
 #  - grote ronde knoppen, en een rood rondje bij "sluiten";
-#  - de titel links, zoals in de BugOS-apps; geen extra knoppen links.
-kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key library org.kde.breeze
-kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key theme Breeze
-kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key ButtonsOnLeft ""
-kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key ButtonsOnRight IAX
-kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key BorderSize None
-kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key BorderSizeAuto false
+#  - de titel links, zoals in de BugOS-apps.
 kwriteconfig6 --file /etc/xdg/breezerc --group Common --key OutlineCloseButton true
 kwriteconfig6 --file /etc/xdg/breezerc --group Common --key ShadowSize ShadowLarge
 kwriteconfig6 --file /etc/xdg/breezerc --group Windeco --key ButtonSize ButtonLarge
