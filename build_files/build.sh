@@ -89,6 +89,20 @@ fi
 if [ -f /usr/lib/systemd/system/waydroid-container.service ]; then
     systemctl disable waydroid-container.service >/dev/null 2>&1 || true
 fi
+# Waydroid's eigen startmenu-item 'Waydroid' opent zonder klaargezet Android een Engels venster dat om 'System OTA' en
+# 'Vendor OTA' vraagt en daarna om je wachtwoord (polkit id.waydro.Initializer.Init), en anders het hele Android-scherm
+# in één venster. In BugOS gaan Android-apps via de Winkel en het venster Android-apps: één keer je wachtwoord, elke app
+# een eigen venster. Daarom een verborgen BugOS-versie van die starter die bugos-android opent (uitleg in het bestand
+# zelf). Stap 1 legde hem al neer, maar het pakket (stap 2) schreef zijn eigen versie eroverheen: hier terugzetten.
+cp --remove-destination /ctx/system_files/usr/share/applications/Waydroid.desktop /usr/share/applications/Waydroid.desktop
+chmod 0644 /usr/share/applications/Waydroid.desktop
+# De pictogrammen van de Android-apps in de Winkel meeleveren (zoals de Winkel-pictogrammen van Flathub hierboven), via
+# dezelfde nagekeken weg als de Winkel zelf (bugos_fdroid: de handtekening van F-Droid en de sha256 van elk pictogram).
+# Dan staan ze er ook vóór het klaarzetten en zonder internet. Lukt het niet (geen internet tijdens het bouwen), dan
+# haalt de Winkel ze later zelf, en gaat de bouw gewoon door.
+PYTHONPATH=/usr/lib/bugos/python timeout 300 python3 -c 'from pathlib import Path; import bugos_fdroid as f
+print(f.bouw_iconen(Path("/usr/share/bugos/android/iconen")), "Android-pictogrammen")' || true
+chmod 0644 /usr/share/bugos/android/iconen/* 2>/dev/null || true
 
 # D-09: de teksteditor moet echt starten. De basis van Universal Blue (kinoite-main:44 van 2026-11-16) zet zelf Kate
 # erbij en haalt daarvoor kate, kate-libs en KWrite 26.08.3 uit 'updates', gebouwd tegen KDE Frameworks 6.32; de
