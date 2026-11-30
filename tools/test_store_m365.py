@@ -178,9 +178,11 @@ def pas(schaal: str, taal: str, groot: bool) -> int:
     os._exit(0)   # niet wachten op draadjes van de Winkel
 
 
-def start_kind(schaal: str, taal: str, groot: bool) -> tuple[str, subprocess.Popen]:
+def start_kind(schaal: str, taal: str, groot: bool) -> tuple[str, subprocess.Popen, Path]:
     """pas() in een eigen proces (QT_SCALE_FACTOR kan maar één keer per proces), met een eigen thuismap en een
-    scherm van 1280 x 800. Geeft (naam van de ronde, proces)."""
+    scherm van 1280 x 800. Geeft (naam van de ronde, proces, map). Wat het proces zegt, gaat naar uit.txt en
+    fout.txt in die map, niet naar een pijp: tien processen tegelijk die veel waarschuwingen geven, zouden anders
+    kunnen blijven hangen tot de ouder leest (en die leest pas aan het eind)."""
     naam = f"{schaal}{' grote letters' if groot else ''} {taal[:2]}"
     tmp = Path(tempfile.mkdtemp(prefix=f"bugos-m365-pas-{schaal}-{taal[:2]}-"))
     conf = tmp / "scherm.json"
@@ -191,8 +193,9 @@ def start_kind(schaal: str, taal: str, groot: bool) -> tuple[str, subprocess.Pop
     env.update(omgeving(tmp, taal))
     env.update(QT_QPA_PLATFORM=f"offscreen:configfile={conf}", QT_SCALE_FACTOR=schaal, PYTHONDONTWRITEBYTECODE="1")
     opdracht = [sys.executable, str(Path(__file__).resolve()), "--pas", schaal, taal] + (["--groot"] if groot else [])
-    return naam, subprocess.Popen(opdracht, env=env, cwd=str(tmp), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                  text=True)
+    with open(tmp / "uit.txt", "w", encoding="utf-8") as uit, open(tmp / "fout.txt", "w", encoding="utf-8") as fout:
+        proces = subprocess.Popen(opdracht, env=env, cwd=str(tmp), stdout=uit, stderr=fout)
+    return naam, proces, tmp
 
 
 if len(sys.argv) > 3 and sys.argv[1] == "--pas":
@@ -533,12 +536,14 @@ w.office_uit()
 venster.close()
 
 # ============================================================================================ past het op het scherm? ===
-for _naam, _proces in KINDEREN:
+for _naam, _proces, _map in KINDEREN:
     try:
-        _uit, _fout = _proces.communicate(timeout=300)
-    except subprocess.TimeoutExpired:
+        _proces.wait(timeout=300)
+    except subprocess.TimeoutExpired:   # bleef hangen: dan telt het als fout (geen STAAT-regels)
         _proces.kill()
-        _uit, _fout = _proces.communicate()
+        _proces.wait()
+    _uit = (_map / "uit.txt").read_text(encoding="utf-8", errors="replace")
+    _fout = (_map / "fout.txt").read_text(encoding="utf-8", errors="replace")
     _staten = [r.split()[1:] for r in _uit.splitlines() if r.startswith("STAAT ")]
     _pas = [r[4:] for r in _uit.splitlines() if r.startswith("PAS ")]
     _titels = next((json.loads(r[7:]) for r in _uit.splitlines() if r.startswith("TITELS ")), [])
