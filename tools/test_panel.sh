@@ -16,7 +16,10 @@ nep() { printf '#!/usr/bin/bash\n%s\n' "$2" >"$TMP/bin/$1"; chmod +x "$TMP/bin/$
 sed "s|/usr/share/bugos|$ROOT/system_files/usr/share/bugos|g" "$ROOT/system_files/usr/bin/bugos-panel" >"$TMP/paneel"
 nep gdbus 'echo "(true,)"'            # het bureaublad is er
 nep qdbus6 'exit 1'                   # ... maar antwoordt (nog) niet
-for p in notify-send kdialog sleep; do nep "$p" 'exit 0'; done
+# Het BugOS-vraagvenster (vraag, fout en info in lib.sh) is hier een nep-versie die meteen 0 geeft: lib.sh neemt
+# BUGOS_VRAAG. Zo opent de test nooit een echt venster dat op een klik blijft wachten.
+export BUGOS_VRAAG="$TMP/bin/bugos-vraag"
+for p in notify-send bugos-vraag sleep; do nep "$p" 'exit 0'; done
 MERK="$TMP/thuis/.config/bugos"
 draai() { HOME="$TMP/thuis" XDG_CONFIG_HOME="$TMP/thuis/.config" PATH="$TMP/bin:$PATH" bash "$TMP/paneel" standaard >/dev/null 2>&1; }
 

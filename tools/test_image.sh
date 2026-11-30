@@ -453,6 +453,35 @@ if [ -n "${T:-}" ] && [ -f "$T/tools/test_sneltoetsen.py" ]; then
     fi
 fi
 # <<< sneltoetsen
+# --- Vraagvenster (bugos-vraag): de vragen van de scripts in een BugOS-venster, niet meer in KDE's kdialog ---------
+# Met de Python en PySide6 van het beeld zelf. In de bouwcontainer is er geen scherm (geen WAYLAND_DISPLAY of DISPLAY):
+# dan moet het venster meteen stoppen met code 3 (en nooit blijven wachten), en zet lib.sh de tekst in de terminal.
+VRAAG=/usr/libexec/bugos-vraag
+klopt '[ -x "$VRAAG" ] && [ "$(head -n 1 "$VRAAG")" = "#!/usr/bin/python3 -I" ]' "vraagvenster: $VRAAG staat er, uitvoerbaar, met python3 -I"
+code_vraag="$(env -u WAYLAND_DISPLAY -u DISPLAY XDG_RUNTIME_DIR="$(mktemp -d)" timeout 60 "$VRAAG" fout "Het lukte niet." >/dev/null 2>&1; echo $?)"
+klopt '[ "$code_vraag" = 3 ]' "vraagvenster: zonder scherm meteen code 3, met alle onderdelen van het beeld geladen ($code_vraag)"
+code_vraag="$(timeout 60 "$VRAAG" onzin "x" >/dev/null 2>&1; echo $?)"
+klopt '[ "$code_vraag" = 2 ]' "vraagvenster: verkeerd gebruik geeft code 2 ($code_vraag)"
+# Met een (nep)scherm opent het venster en wacht het op een antwoord: timeout stopt het na 8 s (124), zonder Python-fout.
+fouten_vraag="$(WAYLAND_DISPLAY=bugos-test QT_QPA_PLATFORM=offscreen timeout 8 "$VRAAG" vraag "Wil je dit?" 2>&1 >/dev/null; echo "code=$?")"
+klopt '[[ "$fouten_vraag" == *code=124 ]] && [[ "$fouten_vraag" != *Traceback* ]]' \
+    "vraagvenster: met een scherm verschijnt het en wacht het op Ja of Nee (${fouten_vraag:0:300})"
+uit_vraag="$(env -u WAYLAND_DISPLAY -u DISPLAY XDG_RUNTIME_DIR="$(mktemp -d)" bash -c '. /usr/share/bugos/lib.sh; fout "Het lukte niet."; vraag "Wil je dit?"; echo "vraag=$?"' 2>&1)"
+klopt '[[ "$uit_vraag" == *"Het lukte niet."* ]] && [[ "$uit_vraag" == *vraag=3 ]]' \
+    "vraagvenster: lib.sh zonder scherm: fout zegt het in de terminal, vraag is geen Ja (${uit_vraag//$'\n'/ })"
+# kdialog blijft alleen in het beeld omdat winetricks hem eist ("kdialog if kdialog else zenity"); BugOS draait
+# winetricks altijd met -q (zonder venster). Eist niets hem meer, dan mag hij uit packages.txt: dat melden we.
+if rpm -q kdialog >/dev/null 2>&1; then
+    eisers="$(rpm -q --whatrequires kdialog --qf '%{NAME}\n' 2>/dev/null | sort -u | paste -sd, -)"
+    [ "$eisers" = winetricks ] || echo "LET OP kdialog: nodig voor '${eisers:-niets}' (verwacht: alleen winetricks); BugOS zelf gebruikt hem niet meer"
+fi
+# De test van het vraagvenster zelf, nu met de PySide6 en de letters van het beeld.
+if [ -f "$REPO/tools/test_vraag.py" ]; then
+    if (cd "$REPO" && timeout 600 python3 tools/test_vraag.py >"${TMPDIR:-/tmp}/test_vraag.log" 2>&1); then ok "repo-test: test_vraag"; else
+        fout "repo-test: test_vraag ($(grep -E '^FOUT|Error' "${TMPDIR:-/tmp}/test_vraag.log" | head -3 | tr '\n' ' '))"
+        grep -qE '^FOUT|Error' "${TMPDIR:-/tmp}/test_vraag.log" || tail -n 15 "${TMPDIR:-/tmp}/test_vraag.log" | sed 's/^/      | /'
+    fi
+fi
 
 echo "$fouten fout(en)."
 [ "$fouten" -eq 0 ]

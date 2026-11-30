@@ -116,6 +116,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_catalogus.py
       - name: Pakket installeren testen (rare bestandsnamen voeren niets uit; met nep-programma's)
         run: bash tools/test_package.sh
+      - name: BugOS-vraagvenster testen (vraag, fout en info zonder kdialog; Enter, Escape, lange teksten, past van 75 tot 150 procent)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_vraag.py
       - name: Game-modus testen (twee keer aan, dan uit zet alles terug; met nep-programma's)
         run: bash tools/test_game_mode.sh
       - name: Lichte stand testen (uit zet je eigen instellingen terug; met nep-programma's)

@@ -368,7 +368,9 @@ class Paneel:
             p = self.bin / naam
             p.write_text(NEP, encoding="utf-8", newline="\n")
             p.chmod(p.stat().st_mode | stat.S_IEXEC)
-        for naam in ("kdialog", "sleep"):
+        # bugos-vraag: het BugOS-vraagvenster (vraag, fout en info in lib.sh) als nep die meteen 0 geeft. lib.sh neemt
+        # BUGOS_VRAAG (zie draai): zo opent de test nooit een echt venster dat op een klik blijft wachten.
+        for naam in ("bugos-vraag", "sleep"):
             p = self.bin / naam
             p.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="\n")
             p.chmod(p.stat().st_mode | stat.S_IEXEC)
@@ -381,7 +383,8 @@ class Paneel:
         for f in (self.tmp / "log").iterdir():
             f.unlink()
         env = dict(os.environ, HOME=str(self.thuis), XDG_CONFIG_HOME=str(self.config), NEP_MAP=str(self.tmp),
-                   PATH=f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}", LANGUAGE="")
+                   PATH=f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}", LANGUAGE="",
+                   BUGOS_VRAAG=str(self.bin / "bugos-vraag"))
         # Nederlands, zoals de andere tests (t() kijkt naar LANG); zonder LC_ALL, want die taal hoeft niet geïnstalleerd te zijn.
         for k in ("LC_ALL", "LC_MESSAGES"):
             env.pop(k, None)

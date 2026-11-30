@@ -36,6 +36,23 @@ website. Dit is wat BugOS dan doet (gebouwd 2026-11-24).
 - `bugos-webapp <https-adres>` opent een web-app in de browser die je in Welkom koos als die een app-venster kan (Edge,
   Chrome, Chromium, Brave), anders een andere geïnstalleerde die het kan, en anders gewoon in de browser.
 
+## De vragen en meldingen: een BugOS-venster
+
+Wat `bugos-exe` en `bugos-package` vragen of melden ("Wil je ... installeren?", "... stopte meteen", "Het installeren is
+niet gelukt"), en ook de fouten van de ontwikkelaarsmodus en van een mislukte update, staat in een **BugOS-venster**,
+niet meer in kdialog van KDE (gebouwd 2026-11-30).
+
+- Het programma is `/usr/libexec/bugos-vraag` (Python met `-I`, de bouwstenen van `bugos_ui`). De scripts roepen het
+  aan via `vraag`, `fout` en `info` in `/usr/share/bugos/lib.sh`.
+- De eerste zin wordt de kop, de rest de uitleg. Een vraag heeft **Nee** en een rode **Ja** (Enter = Ja, Escape = Nee);
+  een fout of mededeling één rode knop **Sluiten**, een fout ook een rood uitroepteken. Licht en donker, en het past op
+  1280 x 800 van 75 tot 150 % (ook met grote letters): een lange naam breekt af, een heel lange tekst schuift.
+- Afsluitcodes zoals kdialog: 0 = Ja (of gelezen), 1 = Nee, Escape of het kruisje. 2 = verkeerd gebruikt, 3 = geen
+  scherm: dan zet `lib.sh` de tekst in de terminal, en een vraag telt als Nee.
+- kdialog staat nog in het image, maar alleen omdat het pakket winetricks hem eist ("kdialog of zenity"). BugOS draait
+  winetricks altijd met `-q` (zonder venster), dus kdialog komt nooit in beeld.
+- Getest in `tools/test_vraag.py` (en de scripts met een nep-venster in `tools/test_exe.sh` en `tools/test_package.sh`).
+
 ## Android-apps
 
 Zie `docs/STANDALONE.md`, "Android-apps": `.apk` met dubbelklik, F-Droid, elke app een eigen venster.

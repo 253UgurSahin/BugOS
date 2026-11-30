@@ -44,19 +44,42 @@ melding() {
         echo "$1: ${2:-}"
 }
 
-# Venster met Ja/Nee. Geeft 0 terug bij Ja.
-vraag() {
-    kdialog --title BugOS --yesno "$(printf '%b' "$1")" 2>/dev/null
+# --- Vensters: vraag, fout en info ---
+# Een vraag of melding in een BugOS-venster: /usr/libexec/bugos-vraag (Python, de BugOS-stijl, licht/donker, past op
+# elk scherm). Vroeger was dat kdialog van KDE; dat zag eruit als KDE en niet als BugOS. kdialog blijft alleen in het
+# beeld omdat winetricks hem nodig heeft (het pakket eist kdialog of zenity); BugOS zelf gebruikt hem nergens meer.
+#
+# De teksten mogen \n bevatten (printf %b maakt er een nieuwe regel van, zoals altijd): de eerste zin wordt de kop
+# van het venster, de rest de uitleg. Het venster toont alles als gewone tekst, nooit als opmaak.
+#
+# Afsluitcodes van bugos-vraag, dezelfde als die van kdialog (dus "if vraag ...; then" blijft werken):
+#   0 = Ja (of: gelezen en gesloten), 1 = Nee / Escape / het kruisje, 2 = verkeerd gebruikt, 3 = geen scherm.
+# Lukt het venster niet (geen scherm, of het programma ontbreekt), dan: vraag = Nee (het veilige antwoord, zoals
+# eerst), en fout en info zetten de tekst in de terminal, zoals eerst.
+#
+# BUGOS_VRAAG: alleen voor de tests (tools/test_*.sh), die zetten hier een nep-venster neer dat opschrijft wat er
+# gevraagd werd en zelf een antwoord geeft (net als eerst een nep-kdialog). Net zoals BUGOS_SHELL_BIN in bugos-schil.
+BUGOS_VRAAG="${BUGOS_VRAAG:-/usr/libexec/bugos-vraag}"
+
+# _bugos_venster <soort> <tekst>: het venster tonen en wachten tot het dicht is. Geeft de afsluitcode terug.
+# 2>/dev/null: de meldingen van Qt zelf (Wayland, lettertypes) horen niet in de uitvoer van het script.
+_bugos_venster() {
+    "$BUGOS_VRAAG" "$1" "$(printf '%b' "$2")" 2>/dev/null
 }
 
-# Venster met een uitleg dat iets niet lukte.
+# Venster met Ja/Nee. Geeft 0 terug bij Ja.
+vraag() {
+    _bugos_venster vraag "$1"
+}
+
+# Venster met een uitleg dat iets niet lukte (met een rood uitroepteken).
 fout() {
-    kdialog --title BugOS --sorry "$(printf '%b' "$1")" 2>/dev/null || echo "$1" >&2
+    _bugos_venster fout "$1" || echo "$1" >&2
 }
 
 # Venster met een gewone mededeling.
 info() {
-    kdialog --title BugOS --msgbox "$(printf '%b' "$1")" 2>/dev/null || echo "$1"
+    _bugos_venster info "$1" || echo "$1"
 }
 
 # Stroomprofiel (power-saver, balanced, performance). Fedora 44 heeft tuned-ppd: dezelfde dienst

@@ -1,0 +1,416 @@
+#!/usr/bin/python3 -I
+"""bugos-vraag - een vraag of melding van een BugOS-script, in een BugOS-venster.
+
+Jip-en-Janneke: een shell-script (zoals bugos-exe of bugos-package) kan zelf geen venster maken. Vroeger leende het
+daarvoor het venstertje van KDE (kdialog). Dat zag eruit als KDE, niet als BugOS. Dit programma is het BugOS-venstertje:
+dezelfde kleuren, letters en knoppen als de rest van BugOS, licht of donker, en het past op elk scherm.
+
+    bugos-vraag vraag "Tekst"     een vraag met Ja en Nee
+    bugos-vraag fout "Tekst"      iets lukte niet (met een rood uitroepteken), knop Sluiten
+    bugos-vraag info "Tekst"      een gewone mededeling, knop Sluiten
+
+De scripts roepen dit niet zelf aan, maar via vraag, fout en info in /usr/share/bugos/lib.sh.
+
+Afsluitcodes: precies zoals kdialog, zodat de scripts hetzelfde blijven ("if vraag ...; then").
+    0  Ja gekozen (vraag), of het venster is gelezen en gesloten (fout, info)
+    1  Nee gekozen, Escape of het kruisje (vraag): altijd het veilige antwoord
+    2  verkeerd gebruikt: een onbekende soort, of geen tekst (er is niets getoond)
+    3  geen scherm (geen WAYLAND_DISPLAY en geen DISPLAY): er is niets getoond. lib.sh zet de tekst dan in de
+       terminal (fout, info); een vraag telt als Nee.
+
+Waarom "python3 -I" (de eerste regel): dan kijkt Python niet naar PYTHONPATH (of een andere PYTHON...-variabele die
+een ander programma zette) en niet naar je eigen site-packages in ~/.local. Een eigen of kapotte PySide6 daar kan dit
+venster zo nooit veranderen of kapotmaken: alles komt uit /usr/lib/bugos/python en uit Fedora zelf. Het venster komt
+vaak net na een dubbelklik op een bestand van internet: dan hoort het niets van buiten mee te nemen.
+
+De tekst is altijd gewone tekst, nooit opmaak: een bestandsnaam als "<h1>Gratis.exe" staat er letterlijk (U251). De
+eerste zin wordt de kop (vet, groter), de rest de uitleg eronder: zie kop_en_uitleg(). Een heel lange naam zonder
+spaties breekt gewoon af (een QLabel kan dat niet), en een heel lange tekst schuift in plaats van van het scherm te
+vallen.
+"""
+
+from __future__ import annotations
+
+import gc
+import math
+import os
+import sys
+
+sys.path.insert(0, "/usr/lib/bugos/python")
+
+# Eerst bugos_ui: die laadt zelf bugos_widgets en bugos_shell (de onderdelen gebruiken elkaar).
+from bugos_ui import IcoonChip, Knop, maak_app, px, schermmaat, t, vrije_ruimte  # noqa: E402
+# bugos_ui zelf: DISPLAY (de letter van de kop), TITELBALK en kleur(). Die lezen we pas bij het tekenen, via de module:
+# maak_app en zet_thema (licht/donker) zetten ze daar, en dan tekent het venster meteen met de goede.
+import bugos_ui  # noqa: E402
+from bugos_shell import als_dialoog  # noqa: E402
+from PySide6.QtCore import QSize, Qt  # noqa: E402
+from PySide6.QtGui import (  # noqa: E402
+    QFont, QGuiApplication, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextOption,
+)
+from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QMenu, QSizePolicy, QTextEdit, QVBoxLayout  # noqa: E402
+
+# De afsluitcodes (zie boven). JA en NEE zijn die van kdialog --yesno.
+JA, NEE, VERKEERD, GEEN_SCHERM = 0, 1, 2, 3
+SOORTEN = ("vraag", "fout", "info")
+
+# Hoe lang de eerste zin mag zijn om kop te worden. Langer: geen kop, alles is uitleg. Een kop van vier regels in
+# de grote letter leest niet meer als kop, en duwt de echte uitleg naar onderen.
+KOP_MAX = 160
+
+# Breedte van het venster in px (bij gewone letters): zelfde maten als VraagDialoog in bugos_shell, zodat een vraag
+# van een script er net zo uitziet als een vraag in een BugOS-app.
+BREED_MIN, BREED_MAX = 440, 560
+MARGES = (24, 22, 24, 20)   # links, boven, rechts, onder (zoals VraagDialoog)
+RUIMTE = 16                 # tussen de tekst en de knoppen, en tussen het uitroepteken en de tekst
+CHIP = 40                   # het rode uitroepteken bij een fout
+
+
+# =========================================================================================== de tekst ===
+
+AANHALING = '"“”„'   # binnen een naam tussen aanhalingstekens is een punt geen einde van de zin
+# Afkortingen met een punt: daarna kan een hoofdletter staan ("bijv. Firefox") zonder dat de zin uit is.
+AFKORTINGEN = {"bijv.", "bv.", "o.a.", "d.w.z.", "m.a.w.", "incl.", "excl.", "ca.", "e.g.", "i.e.", "etc.", "approx."}
+
+
+def kop_en_uitleg(tekst: str) -> tuple[str, str]:
+    """Splits de tekst van een script in een kop (de eerste zin) en de uitleg (de rest).
+
+    De teksten van de scripts zijn geschreven voor kdialog: één blok tekst, met \\n\\n tussen de alinea's. In een
+    BugOS-vraag staat de kern bovenaan als kop en de uitleg eronder (zoals 'Echt weggooien?' in Bestanden). De eerste
+    zin is bijna altijd die kern: "Het installeren van "x" is niet gelukt." / "Wil je "x" installeren?".
+
+    Een zin eindigt bij . ? of ! gevolgd door het einde, een nieuwe regel, of een spatie met daarna een hoofdletter,
+    een cijfer, een aanhalingsteken of een haakje. Dus niet bij "bijv. de prullenbak" (kleine letter erna, en
+    'bijv.' is een afkorting) en niet in ".rpm-bestand" (geen spatie erna). Niet binnen aanhalingstekens: in
+    "Mijn spel. Deel 2.exe" is de punt deel van de naam. Een nieuwe regel vóór het einde van de zin sluit de kop ook
+    af. Is de eerste zin te lang (KOP_MAX), dan is er geen kop. Is de eerste zin de hele tekst, dan is er alleen een
+    kop. Er gaat nooit tekst verloren: kop en uitleg samen zijn altijd de hele tekst."""
+    tekst = tekst.strip()
+    binnen = False   # staan we binnen aanhalingstekens?
+    einde = -1
+    for i, teken in enumerate(tekst):
+        if teken == "\n":
+            einde = i - 1   # de kop stopt bij de regel; het teken ervoor hoort er nog bij
+            break
+        if teken in AANHALING:
+            binnen = not binnen
+            continue
+        if binnen or teken not in ".?!":
+            continue
+        na = tekst[i + 1:i + 3]
+        if na == "" or na[0] == "\n":
+            einde = i
+            break
+        woord = tekst[:i + 1].rsplit(None, 1)[-1].lower()   # het woord dat met deze punt eindigt
+        if teken == "." and woord.lstrip("(") in AFKORTINGEN:
+            continue
+        if na[0] == " " and len(na) > 1 and (na[1].isupper() or na[1].isdigit() or na[1] in AANHALING + "(‹'"):
+            einde = i
+            break
+        # Een "..." midden in een zin, of een punt met een kleine letter erna: verder zoeken.
+    if einde < 0:
+        einde = len(tekst) - 1   # geen einde gevonden: de hele tekst is één zin
+    kop, uitleg = tekst[:einde + 1].strip(), tekst[einde + 1:].strip()
+    if len(kop) > KOP_MAX:
+        return "", tekst
+    return kop, uitleg
+
+
+class Bericht(QTextEdit):
+    """De tekst van het venster: de kop (groot en vet) en de uitleg eronder, in één tekstvak om alleen te lezen.
+
+    Waarom geen QLabel (zoals VraagDialoog): een QLabel breekt alleen tussen woorden. Een lange bestandsnaam zonder
+    spaties ("Setup.X64.nl-nl_O365ProPlusRetail_….exe") maakte het venster dan breder dan het scherm, of de naam viel
+    er rechts af. Dit tekstvak breekt zo'n woord gewoon af (WrapAtWordBoundaryOrAnywhere), schuift bij een heel lange
+    tekst (met een schuifbalk, het venster blijft op het scherm) en je kunt de tekst kiezen en kopiëren (handig: in
+    een foutmelding staat soms een logboek). Het is gewone tekst: insertText maakt nooit opmaak van een naam (U251)."""
+
+    def __init__(self, kop: str, uitleg: str, heel: str = ""):
+        super().__init__()
+        self.kop, self.uitleg = kop, uitleg
+        self.heel = heel or "\n\n".join(x for x in (kop, uitleg) if x)   # de tekst precies zoals het script hem gaf
+        # Hoe hoog de tekst mag worden: het venster zet dit op wat er op het scherm past (VraagVenster._pas_tekst).
+        self.max_hoogte = 10_000
+        self.setReadOnly(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setLineWrapMode(QTextEdit.LineWrapMode.WidgetWidth)
+        self.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        # Kiezen met de muis (om te kopiëren), zonder knipperend tekstcursortje: het is een boodschap, geen tekstvak.
+        self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        # Alleen met de muis (klikken om te kiezen): Tab springt van knop naar knop, zoals in elke vraag. Enter en
+        # Escape gaan ook als je in de tekst klikte gewoon naar het venster (een tekstvak om te lezen doet er niets
+        # mee): Enter is dan nog steeds Ja, Escape nog steeds Nee.
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        # Doorzichtig: de tekst staat op de achtergrond van het venster, net als een gewoon label.
+        self.viewport().setAutoFillBackground(False)
+        self.setStyleSheet("QTextEdit { background: transparent; border: none; }")
+        self.document().setDocumentMargin(0)
+        beleid = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        beleid.setHeightForWidth(True)
+        self.setSizePolicy(beleid)
+        # Rechtsklik: één regel in de taal van BugOS. Het standaardmenu van Qt is altijd Engels ('Copy',
+        # 'Select All'): BugOS laadt geen vertalingen van Qt zelf.
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._menu)
+        # Voor een schermlezer: de kop als naam, de uitleg als beschrijving.
+        self.setAccessibleName(kop or uitleg)
+        self.setAccessibleDescription(uitleg if kop else "")
+        self.vul()
+
+    def vul(self) -> None:
+        """Zet de tekst neer in de kleuren en letters van nu (opnieuw bij een wissel van licht/donker)."""
+        doc = self.document()
+        doc.clear()
+        cursor = QTextCursor(doc)
+        if self.kop:
+            # De kop: de display-letter van BugOS (Funnel Display), 19 px, half vet: dezelfde als 'kop2' in
+            # bugos_ui (de kop van VraagDialoog). Met een beetje ruimte eronder, zoals tussen kop en uitleg daar.
+            letter = QFont(self.font())
+            letter.setFamilies([bugos_ui.DISPLAY, letter.family()])
+            letter.setPixelSize(px(19))
+            letter.setWeight(QFont.Weight.DemiBold)
+            vorm = QTextCharFormat()
+            vorm.setFont(letter)
+            vorm.setForeground(bugos_ui.kleur("tekst"))
+            blok = QTextBlockFormat()
+            blok.setBottomMargin(10 if self.uitleg else 0)
+            cursor.setBlockFormat(blok)
+            cursor.insertText(self.kop, vorm)
+        if self.uitleg:
+            letter = QFont(self.font())
+            letter.setPixelSize(px(14))
+            vorm = QTextCharFormat()
+            vorm.setFont(letter)
+            # Met een kop: de uitleg in het rustige grijs (zoals 'sub' in bugos_ui). Zonder kop is de uitleg de
+            # hele boodschap: dan in de gewone tekstkleur, anders leest de belangrijkste zin als bijzaak.
+            vorm.setForeground(bugos_ui.kleur("tekst2" if self.kop else "tekst"))
+            if self.kop:
+                # Een nieuwe alinea in de letter van de uitleg (niet die van de kop): anders is een lege regel
+                # in de uitleg zo hoog als een regel van de grote kop.
+                cursor.insertBlock(QTextBlockFormat(), vorm)
+            else:
+                cursor.setBlockCharFormat(vorm)
+            # insertText maakt van elke \n een nieuwe regel (alinea); de lege regel van \n\n blijft dus staan.
+            cursor.insertText(self.uitleg, vorm)
+        self.moveCursor(QTextCursor.MoveOperation.Start)   # bovenaan beginnen (ook na het opnieuw vullen)
+        self.updateGeometry()
+
+    def thema_veranderd(self) -> None:
+        """Licht of donker omgezet terwijl het venster open is (bugos_ui.zet_thema): de kleuren opnieuw."""
+        self.vul()
+
+    def hele_tekst(self) -> str:
+        """De boodschap precies zoals het script hem gaf, voor 'Kopiëren' zonder iets te kiezen."""
+        return self.heel
+
+    def kopieer(self) -> None:
+        """Wat je koos naar het klembord; koos je niets, dan de hele boodschap (om door te sturen aan wie je helpt)."""
+        # Qt zet tussen twee alinea's van een keuze een eigen teken (U+2029): voor het klembord een gewone regel.
+        gekozen = self.textCursor().selectedText().replace("\N{PARAGRAPH SEPARATOR}", "\n")
+        QGuiApplication.clipboard().setText(gekozen or self.hele_tekst())
+
+    def _menu(self, plek) -> None:
+        menu = QMenu(self)
+        menu.addAction(t("Kopiëren", "Copy"), self.kopieer)
+        menu.exec(self.viewport().mapToGlobal(plek))
+
+    # -------------------------------------------------------------------------- de maat in het venster ---
+
+    def _hoogte_voor(self, breedte: int) -> int:
+        """Hoe hoog de hele tekst is bij deze breedte (zonder grens)."""
+        doc = self.document().clone()
+        doc.setTextWidth(max(1, breedte))
+        return math.ceil(doc.size().height())
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802 (Qt-naam)
+        return True
+
+    def heightForWidth(self, breedte: int) -> int:  # noqa: N802
+        # Nooit hoger dan wat er op het scherm past: de rest schuift (de schuifbalk verschijnt vanzelf).
+        return min(self.max_hoogte, self._hoogte_voor(breedte))
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        """Zo breed als de langste regel zonder afbreken (het venster houdt zich aan zijn eigen grenzen)."""
+        doc = self.document().clone()
+        doc.setTextWidth(-1)
+        breedte = math.ceil(doc.idealWidth())
+        return QSize(breedte, self.heightForWidth(breedte))
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        # Smal mag: de tekst breekt toch overal af. Het venster bepaalt de echte breedte.
+        return QSize(px(120), min(self.max_hoogte, px(20)))
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        """Een schuifbalk alleen als de tekst op de volle breedte echt niet past.
+
+        Met 'schuifbalk als het nodig is' bleef hij soms staan bij een tekst die wél paste (gezien bij 150 % met grote
+        letters): tijdens het opbouwen was het vak even smaller, de balk verscheen, en met de balk erbij werd de tekst
+        nét een regel langer dan het vak. Dus: past de tekst op de volle breedte, dan nooit een balk.
+
+        Let op: Qt roept dit aan als het binnenste vlak (viewport) van maat verandert, en e.size() is de maat van dat
+        vlak: smaller zolang de balk er staat. Daarom rekenen we met de maat van het hele tekstvak zelf."""
+        rand = 2 * self.frameWidth()   # 0 (geen kader), maar zo klopt het ook als dat ooit anders wordt
+        past = self._hoogte_voor(self.width() - rand) <= self.height() - rand
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff if past
+                                        else Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        super().resizeEvent(e)
+
+    def schuift(self) -> bool:
+        """Staat er meer tekst dan er in beeld past (dus met een schuifbalk)? Voor de tests."""
+        return self.verticalScrollBar().maximum() > 0
+
+
+# ========================================================================================== het venster ===
+
+class VraagVenster(QDialog):
+    """Het venstertje: (bij een fout een rood uitroepteken,) de tekst, en rechtsonder de knoppen.
+
+    vraag: stil 'Nee' en rood 'Ja'. Enter = Ja, net als bij kdialog (je dubbelklikte zelf op het bestand: de vraag is
+    een bevestiging). Escape en het kruisje = Nee. fout/info: één rode knop 'Sluiten'; Enter, Escape en het kruisje
+    sluiten ook. Sta je met Tab op een knop, dan doet Enter die knop (zoals overal in Windows en in VraagDialoog)."""
+
+    def __init__(self, soort: str, tekst: str):
+        super().__init__(None)
+        # Een dialoog, zoals VraagDialoog (C-07). Op Wayland beslist KWin zelf over de knoppen in de titelbalk: door
+        # de vaste maat (showEvent) is er geen 'maximaliseren'; 'minimaliseren' laat KWin staan (gezien in de VM).
+        als_dialoog(self)
+        self.soort = soort
+        kop, uitleg = kop_en_uitleg(tekst)
+        # 'BugOS' in de titelbalk en de taakbalk, zoals eerst (kdialog --title BugOS): het is een vraag van BugOS.
+        self.setWindowTitle("BugOS")
+        self.setAccessibleName(kop or "BugOS")
+        self.setAccessibleDescription(uitleg if kop else tekst)
+        # Breedte: zoals VraagDialoog, maar nooit breder dan het scherm (bij 150 % en grote letters).
+        breed = schermmaat((px(BREED_MIN), 0))[0][0]
+        self.setMinimumWidth(breed)
+        self.setMaximumWidth(max(breed, px(BREED_MAX)))
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(*MARGES)
+        lay.setSpacing(RUIMTE)   # tussen de tekst en de knoppen: 16 px, zoals in VraagDialoog (12 + 4)
+        boven = QHBoxLayout()
+        boven.setSpacing(RUIMTE)
+        self.chip: IcoonChip | None = None
+        if soort == "fout":
+            # Een fout krijgt een teken én kleur (docs/BRAND.md: kleur alleen is niet genoeg). Een zacht rood vlakje
+            # met een rood uitroepteken in de lijnstijl van BugOS: duidelijk, maar niet schreeuwerig naast de rode knop.
+            # px(): met 'Grote letters' groeit het mee (net als de knoppen), anders werd het naast de grotere kop
+            # een klein vlekje.
+            self.chip = IcoonChip("lijn:uitroep", "rood", px(CHIP), vol=False)
+            self.chip.setAccessibleName(t("Fout", "Error"))
+            boven.addWidget(self.chip, 0, Qt.AlignmentFlag.AlignTop)
+        self.bericht = Bericht(kop, uitleg, tekst.strip())
+        boven.addWidget(self.bericht, 1)
+        lay.addLayout(boven)
+
+        knoppen = QHBoxLayout()
+        knoppen.setSpacing(8)
+        knoppen.addStretch(1)
+        self.nee: Knop | None = None
+        if soort == "vraag":
+            self.nee = Knop(t("Nee", "No"), "stil")
+            self.nee.clicked.connect(self.reject)
+            knoppen.addWidget(self.nee)
+            self.ja = Knop(t("Ja", "Yes"), "hoofd")
+        else:
+            self.ja = Knop(t("Sluiten", "Close"), "hoofd")
+        self.ja.clicked.connect(self.accept)
+        knoppen.addWidget(self.ja)
+        lay.addLayout(knoppen)
+        # De rode knop is de standaard (Enter) en heeft de focus: één toets en je bent klaar.
+        self.ja.setDefault(True)
+        self.ja.setFocus()
+        self._pas_tekst()
+
+    def _pas_tekst(self) -> None:
+        """Hoe hoog mag de tekst worden? Wat er op het scherm vrij is, min de titelbalk, de marges en de knoppen."""
+        vrij = vrije_ruimte()
+        if vrij is None:
+            return
+        knop_hoogte = max(self.ja.sizeHint().height(), self.ja.minimumHeight())
+        rest = MARGES[1] + MARGES[3] + self.layout().spacing() + knop_hoogte + bugos_ui.TITELBALK
+        self.bericht.max_hoogte = max(px(60), vrij.height() - rest)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        """Precies zo hoog als de inhoud bij de echte breedte (zoals VraagDialoog): geen lege strook boven de knoppen.
+        De breedte: wat de tekst graag wil, binnen de grenzen (440 tot 560 px, en het scherm)."""
+        lay = self.layout()
+        breed = max(self.minimumWidth(), min(self.maximumWidth(), lay.totalSizeHint().width()))
+        return QSize(breed, lay.totalHeightForWidth(breed))
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        # Een vaste maat: precies de inhoud. Dan kan het venster niet van grootte veranderen, en geeft KWin het geen
+        # knop 'maximaliseren' (C-07, zie als_dialoog).
+        self.setFixedSize(self.sizeHint())
+
+    @property
+    def standaard(self) -> str:
+        """De tekst van de knop die Enter kiest (voor de tests)."""
+        return self.ja.text() if self.ja.isDefault() else (self.nee.text() if self.nee else "")
+
+
+# ================================================================================================= start ===
+
+def heeft_scherm(omgeving=None) -> bool:
+    """Is er een scherm om een venster op te zetten? In een BugOS-sessie staan WAYLAND_DISPLAY en DISPLAY in de
+    omgeving (ook voor diensten van systemd, zoals bugos-updatecheck: Plasma geeft ze door).
+
+    Zonder scherm meteen stoppen (code 3), in plaats van Qt te laten vastlopen: Qt breekt dan af met een crash
+    (die KDE's crashmelder zou laten zien), of wacht met QT_QPA_PLATFORM=offscreen (een test, het gebouwde beeld)
+    eeuwig op een klik die nooit komt. De standaard-plek van Wayland (wayland-0 in XDG_RUNTIME_DIR) telt ook, voor
+    een dienst die WAYLAND_DISPLAY niet meekreeg: zie wayland_plek()."""
+    omgeving = os.environ if omgeving is None else omgeving
+    if omgeving.get("WAYLAND_DISPLAY") or omgeving.get("DISPLAY"):
+        return True
+    return wayland_plek(omgeving) != ""
+
+
+def wayland_plek(omgeving) -> str:
+    """'wayland-0' als dat het scherm is dat er is zonder dat WAYLAND_DISPLAY of DISPLAY het zegt, anders ''.
+
+    Qt kiest Wayland alleen als WAYLAND_DISPLAY (of XDG_SESSION_TYPE=wayland) er staat; anders probeert het X11 en
+    breekt het af. Dus zetten we hem dan zelf (zie main), op de plek die KWin altijd als eerste neemt."""
+    if omgeving.get("WAYLAND_DISPLAY") or omgeving.get("DISPLAY"):
+        return ""
+    runtime = omgeving.get("XDG_RUNTIME_DIR")
+    return "wayland-0" if runtime and os.path.exists(os.path.join(runtime, "wayland-0")) else ""
+
+
+def gebruik() -> int:
+    print("Gebruik: bugos-vraag vraag|fout|info \"tekst\"", file=sys.stderr)
+    return VERKEERD
+
+
+def main(argv: list[str]) -> int:
+    # Precies twee dingen: de soort en de tekst. Geen opties (--iets): dan kan een tekst die met een streepje begint
+    # (een bestandsnaam als "-x.exe") nooit als optie gelezen worden.
+    if len(argv) != 3 or argv[1] not in SOORTEN or not argv[2].strip():
+        return gebruik()
+    soort, tekst = argv[1], argv[2]
+    if not heeft_scherm():
+        return GEEN_SCHERM
+    plek = wayland_plek(os.environ)
+    if plek:
+        os.environ["WAYLAND_DISPLAY"] = plek   # alleen voor dit venster: Qt moet weten dat het Wayland is
+    # Alleen de programmanaam aan Qt geven, nooit de tekst: Qt leest zelf opties als "-platform" of "-reverse" uit
+    # de opdrachtregel, en een tekst met zo'n woord mag het venster niet veranderen.
+    app = maak_app("bugos-vraag", "bugos-vraag", argv[:1])
+    venster = VraagVenster(soort, tekst)
+    gekozen = venster.exec() == QDialog.DialogCode.Accepted
+    # Het venster weg vóór de app weggaat (zoals bugos_ui.uitvoeren): anders kan Qt bij het afsluiten crashen. Het
+    # venster heeft geen ouder, dus Python is de eigenaar: met de laatste verwijzing gaat het echte venster ook weg.
+    venster.hide()
+    del venster
+    gc.collect()
+    app.processEvents()   # wat het weghalen van het venster nog te doen gaf
+    if soort == "vraag":
+        return JA if gekozen else NEE
+    return 0   # fout en info: gelezen, hoe je het venster ook sloot (zoals kdialog --sorry en --msgbox)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

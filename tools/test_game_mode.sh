@@ -19,7 +19,10 @@ export BUGOS_GAMER_MAP="$TMP/shm"
 # Nep-stroomprofiel: onthoudt de stand in een bestand.
 echo balanced >"$TMP/profiel"
 nep powerprofilesctl 'case "$1" in get) cat "'"$TMP"'/profiel";; set) echo "$2" >"'"$TMP"'/profiel";; esac'
-for p in systemctl notify-send kdialog qdbus qdbus6 gdbus busctl dbus-send; do nep "$p" 'exit 0'; done
+# Het BugOS-vraagvenster (vraag, fout en info in lib.sh) is hier een nep-versie die meteen 0 geeft: lib.sh neemt
+# BUGOS_VRAAG. Zo opent de test nooit een echt venster dat op een klik blijft wachten.
+export BUGOS_VRAAG="$TMP/bin/bugos-vraag"
+for p in systemctl notify-send bugos-vraag qdbus qdbus6 gdbus busctl dbus-send; do nep "$p" 'exit 0'; done
 
 draai() { HOME="$TMP/thuis" XDG_CONFIG_HOME="$TMP/thuis/.config" PATH="$TMP/bin:$PATH" bash "$TMP/spelmodus" "$1" >/dev/null 2>&1; }
 draai aan

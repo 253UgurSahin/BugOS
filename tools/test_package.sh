@@ -1,6 +1,6 @@
 #!/usr/bin/bash
 # Test van bugos-package: een .rpm met een rare naam installeren mag nooit iets anders uitvoeren.
-# Met nep-programma's (distrobox, dnf, kdialog...): er wordt niets echt geïnstalleerd.
+# Met nep-programma's (distrobox, dnf, het BugOS-vraagvenster...): er wordt niets echt geïnstalleerd.
 #
 # Gebruik:  bash tools/test_package.sh
 set -u
@@ -15,7 +15,11 @@ klopt() { if eval "$1"; then echo "OK    $2"; else echo "FOUT  $2"; fouten=$((fo
 # lib.sh van deze repo, niet die van het systeem.
 sed "s|/usr/share/bugos|$ROOT/system_files/usr/share/bugos|g" "$ROOT/system_files/usr/bin/bugos-package" >"$TMP/bugos-package"
 nep() { printf '#!/usr/bin/bash\n%s\n' "$2" >"$TMP/bin/$1"; chmod +x "$TMP/bin/$1"; }
-nep kdialog 'exit 0'
+# Het BugOS-vraagvenster (bugos-vraag; vraag en fout in lib.sh roepen het aan) is hier een nep-versie: lib.sh neemt
+# BUGOS_VRAAG. De nep schrijft op wat er gevraagd werd ("<soort> <tekst>", soort = vraag of fout) en antwoordt zoals
+# het echte venster: 0 = Ja (of gelezen), 1 = Nee. Zo zien we ook of een fout echt als fout getoond wordt.
+export BUGOS_VRAAG="$TMP/bin/bugos-vraag"
+nep bugos-vraag 'exit 0'
 nep notify-send 'exit 0'
 nep flatpak 'exit 0'
 nep rpm '[ "$1" = -qp ] && echo voorbeeld; exit 0'
@@ -40,7 +44,7 @@ klopt 'grep -qxF -- "$RAAR2" "$TMP/dnf-args" 2>/dev/null' "naam met spaties, \" 
 
 # U057: in het Nederlands zegt flatpak "Geen overeenkomsten gevonden": dat is geen app, dus niet "staat in de Winkel".
 nep flatpak 'if [ "$1" = search ]; then if [ "${LC_ALL:-}" = C ]; then echo "No matches found"; else echo "Geen overeenkomsten gevonden"; fi; fi; exit 0'
-nep kdialog 'echo "$*" >>"'"$TMP"'/gevraagd"; exit 0'
+nep bugos-vraag 'echo "$*" >>"'"$TMP"'/gevraagd"; exit 0'
 nep bugos-store 'echo "$*" >"'"$TMP"'/winkel"; exit 0'
 rm -f "$TMP/gevraagd" "$TMP/winkel"
 LANG=nl_NL.UTF-8 installeer "$TMP/eigen-app.rpm"
@@ -60,11 +64,14 @@ klopt 'grep -q "Terminal" "$TMP/meldingen" 2>/dev/null && ! grep -q "staat nu in
     "U195: zonder plek in het startmenu: zeggen dat je het in de Terminal gebruikt"
 # U198: mislukt de installatie (bijv. geen internet), dan niet 'Klaar' zeggen, ook niet zonder plek in het startmenu.
 nep dnf 'exit 1'
-nep kdialog 'echo "$*" >>"'"$TMP"'/fouten"; exit 0'
+nep bugos-vraag 'echo "$*" >>"'"$TMP"'/fouten"; exit 0'
 rm -f "$TMP/meldingen" "$TMP/fouten"
 installeer "$TMP/kapot.rpm"
 klopt '! grep -q "Klaar\|Done" "$TMP/meldingen" 2>/dev/null && grep -q "niet gelukt\|did not work" "$TMP/fouten" 2>/dev/null' \
     "U198: een mislukte installatie zegt dat het niet lukte (niet 'Klaar')"
+# De soort staat vooraan (zie de nep): de vraag 'Wil je ... installeren?' is een vraag, het mislukken een fout.
+klopt 'grep -q "^vraag .*\(installeren?\|install\)" "$TMP/fouten" && grep -q "^fout .*\(niet gelukt\|did not work\)" "$TMP/fouten" && ! grep -q "^vraag .*\(niet gelukt\|did not work\)" "$TMP/fouten"' \
+    "BugOS-vraagvenster: 'installeren?' is een vraag (Ja/Nee), het mislukken een fout (rood uitroepteken, Sluiten)"
 # U351: een kapot .rpm-bestand: meteen zeggen, niet eerst een doosje maken.
 nep rpm 'exit 1'
 nep distrobox 'echo "$*" >>"'"$TMP"'/doos-log"; exit 0'
@@ -82,13 +89,13 @@ klopt 'grep -qi "vol\|full" "$TMP/fouten" 2>/dev/null && ! grep -qi "internet\|o
 # D-06: flatpak search zoekt "ongeveer" (voor hello kwam Discord bovenaan). Alleen een app die precies zo heet of
 # waarvan de app-naam op het pakket eindigt, telt; anders geen Winkel-vraag.
 nep flatpak 'if [ "$1" = search ]; then printf "Discord\tcom.discordapp.Discord\nHello Flatpak\torg.example.HelloWorld\n"; fi; exit 0'
-nep kdialog 'echo "$*" >>"'"$TMP"'/gevraagd"; exit 1'
+nep bugos-vraag 'echo "$*" >>"'"$TMP"'/gevraagd"; exit 1'
 rm -f "$TMP/gevraagd" "$TMP/winkel"
 LANG=nl_NL.UTF-8 installeer "$TMP/hello_2.10-3_amd64.deb" >/dev/null 2>&1
 klopt '! grep -qi "Winkel\|Store" "$TMP/gevraagd" 2>/dev/null && [ ! -f "$TMP/winkel" ]' \
     "D-06: hello.deb: geen 'staat ook in de Winkel' voor Discord of HelloWorld"
 nep flatpak 'if [ "$1" = search ]; then printf "GIMP User Manual\torg.gimp.GIMP.Manual\nGNU Image Manipulation Program\torg.gimp.GIMP\n"; fi; exit 0'
-nep kdialog 'echo "$*" >>"'"$TMP"'/gevraagd"; exit 0'
+nep bugos-vraag 'echo "$*" >>"'"$TMP"'/gevraagd"; exit 0'
 rm -f "$TMP/gevraagd" "$TMP/winkel"
 LANG=nl_NL.UTF-8 installeer "$TMP/gimp_2.10.38_amd64.deb" >/dev/null 2>&1
 klopt '[ "$(cat "$TMP/winkel" 2>/dev/null)" = "appstream://org.gimp.GIMP" ]' "D-06: gimp.deb: de echte GIMP (org.gimp.GIMP, niet de handleiding)"
@@ -101,7 +108,7 @@ klopt '[ "$(cat "$TMP/winkel" 2>/dev/null)" = "appstream://com.example.Groeter" 
 # wordt bijgewerkt (ophalen, klaarzetten, installeren), alles met lage voorrang.
 # D-08: daarna het doosje weer uitzetten (het bleef draaien, 715 MB), maar niet als het al draaide.
 nep flatpak 'exit 0'
-nep kdialog 'echo "$*" >>"'"$TMP"'/gevraagd"; exit 0'
+nep bugos-vraag 'echo "$*" >>"'"$TMP"'/gevraagd"; exit 0'
 nep notify-send 'echo "$*" >>"'"$TMP"'/meldingen"; case " $* " in *" --print-id "*) echo 42;; esac'
 nep podman 'echo "podman $*" >>"'"$TMP"'/doos-log"; [ "$1 $2" = "image exists" ] && exit 1; exit 0'
 nep skopeo 'echo "{\"LayersData\":[{\"Size\":200000000},{\"Size\":100000000}]}"'
@@ -177,7 +184,7 @@ nep dnf 'printf "%s
 nep distrobox 'case "$1" in list) echo " bugos-fedora ";; enter) shift; while [ "$1" != -- ]; do shift; done; shift; exec "$@";; esac'
 nep podman 'exit 0'
 nep flatpak 'exit 0'
-nep kdialog 'echo "$*" >>"'"$TMP"'/gevraagd"; exit 0'
+nep bugos-vraag 'echo "$*" >>"'"$TMP"'/gevraagd"; exit 0'
 nep notify-send 'echo "$*" >>"'"$TMP"'/meldingen"'
 mkdir -p "$RUN/bugos-package-bugos-fedora.bezig"; echo $$ >"$RUN/bugos-package-bugos-fedora.bezig/pid"   # $$ leeft
 rm -f "$TMP/gevraagd" "$TMP/meldingen" "$TMP/dnf-args"
@@ -192,6 +199,23 @@ nep flatpak 'if [ "$1" = search ]; then printf "Voorbeeld	org.voorbeeld.App
 nep bugos-store 'exit 0'
 touch "$TMP/voorbeeld.rpm"; XDG_RUNTIME_DIR="$RUN" PATH="$TMP/bin:$PATH" NEP_UIT="$TMP/dnf-args" bash "$TMP/bugos-package" "$TMP/voorbeeld.rpm"
 klopt '[ ! -e "$RUN/bugos-package-bugos-fedora.bezig" ]' "Eén tegelijk: naar de Winkel (exec) laat geen slot achter"
+
+# Het antwoord van het BugOS-vraagvenster telt, zoals eerst bij kdialog: 1 (Nee, Escape of het kruisje) bij
+# 'Wil je ... installeren?' installeert niets. 3 (geen scherm: het venster kon niet vragen) ook niet: een vraag zonder
+# antwoord is nooit Ja. 0 (Ja) installeert wel.
+nep flatpak 'exit 0'
+for antwoord in 1 3 0; do
+    nep bugos-vraag 'echo "$*" >>"'"$TMP"'/gevraagd"; exit '"$antwoord"
+    rm -f "$TMP/gevraagd"
+    installeer "$TMP/voorbeeld.rpm" >/dev/null 2>&1
+    if [ "$antwoord" = 0 ]; then
+        klopt 'grep -q "^vraag " "$TMP/gevraagd" 2>/dev/null && grep -qxF -- "$TMP/voorbeeld.rpm" "$TMP/dnf-args" 2>/dev/null' \
+            "BugOS-vraagvenster: Ja (0) bij 'installeren?': het pakket wordt geïnstalleerd"
+    else
+        klopt 'grep -q "^vraag " "$TMP/gevraagd" 2>/dev/null && [ ! -e "$TMP/dnf-args" ]' \
+            "BugOS-vraagvenster: antwoord $antwoord ($([ "$antwoord" = 1 ] && echo Nee || echo 'geen scherm')) bij 'installeren?': er wordt niets geïnstalleerd"
+    fi
+done
 
 echo "$fouten fout(en)."
 [ "$fouten" -eq 0 ]
