@@ -809,6 +809,15 @@ try:
 except (ImportError, ValueError) as e:
     GI = False
     print(f"LET OP  PyGObject of de polkit-typelib ontbreekt hier ({e}): de proef op een eigen D-Bus slaat over")
+if GI:
+    # Het einde van de sessie (SIGTERM) komt via de GLib-lus binnen (vang_signaal), zodat de agent netjes kan
+    # annuleren en afmelden. Hier met SIGUSR1: als de bron niet werkt, stopt dan alleen deze proef zichtbaar.
+    import signal as _signal
+    _sig_gezien: list = []
+    ag.vang_signaal(_glib, _signal.SIGUSR1, lambda *_a: (_sig_gezien.append(True), False)[1])
+    QTimer.singleShot(30, lambda: os.kill(os.getpid(), _signal.SIGUSR1))
+    klopt(wacht_tot(lambda: _sig_gezien, 3000), "signalen: een signaal (zoals SIGTERM aan het eind van de sessie) "
+          "komt via de GLib-lus bij de agent binnen")
 if GI and shutil.which("dbus-daemon"):
     Gio, GLib = _gio, _glib
     lus = app.eventDispatcher().metaObject().className()
@@ -920,6 +929,9 @@ bouw = (ROOT / "build_files/build.sh").read_text(encoding="utf-8")
 klopt(re.search(r"^chmod 0755 .*/usr/libexec/bugos-\*", bouw, re.M) is not None
       and all(os.access(LIBEXEC / n, os.X_OK) for n in ("bugos-wachtwoord", "bugos-wachtwoord-of-kde")),
       "bouw: de twee programma's zijn uitvoerbaar (in git, en build.sh doet chmod 0755 /usr/libexec/bugos-*)")
+_zelf = re.search(r"^[^#\n]*/usr/libexec/bugos-wachtwoord --zelftest$", bouw, re.M)
+klopt(_zelf is not None and bouw.index("dnf5 install") < _zelf.start() < bouw.index("# 3. BugOS is een eigen systeem"),
+      "bouw: build.sh draait de zelftest na het installeren van de pakketten (PySide6) en stopt de bouw als die faalt")
 werk = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
 klopt("python3 tools/test_wachtwoord.py" in werk and "gir1.2-polkit-1.0" in werk,
       "build.yml: draait deze test, met de polkit-typelib erbij")
