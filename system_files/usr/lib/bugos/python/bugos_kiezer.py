@@ -46,8 +46,8 @@ from bugos_settings_onderdelen import Doorloop
 from PySide6.QtCore import QDir, QEvent, QItemSelectionModel, QProcess, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QFileSystemModel, QFrame, QHBoxLayout, QLabel,
-    QLineEdit, QListView, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
+    QAbstractItemView, QApplication, QCheckBox, QDialog, QFileSystemModel, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QListView, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 # Voorbeeldjes (Voorbeelden) die nog bezig waren toen hun venster dichtging. We houden ze even vast: anders wacht
@@ -441,8 +441,12 @@ class KiesVenster(QDialog):
         self.bezig.add(x.apparaat)
         proces = QProcess(self)
         self.melding.toon(t("'{naam}' openen…", "Opening '{naam}'…").format(naam=x.naam), seconden=0)
+        gedaan = [False]   # Qt kan zowel 'fout' als 'klaar' melden (een programma dat vastloopt): één keer afhandelen
 
         def klaar(_code: int = 0, _status=None) -> None:
+            if gedaan[0]:
+                return
+            gedaan[0] = True
             self.bezig.discard(x.apparaat)
             proces.deleteLater()
             self._zijbalk_sleutels = None
@@ -962,9 +966,11 @@ class KiesVenster(QDialog):
         # Op 150 % met grote letters is px(200) een derde van het venster: dan krijgen de tegels te weinig. Een
         # kwart (27 %) is genoeg voor 'Afbeeldingen' met grote letters, en laat rechts het meeste over.
         self.zij.setFixedWidth(min(px(200), max(150, int(self.width() * 0.27))))
-        # Het zoekveld mag smaller als het krap is: het pad ernaast ('Thuis › Documenten') is belangrijker.
+        # Het zoekveld mag smaller als het krap is: het pad ernaast ('Thuis › Documenten') is belangrijker. Zo ook
+        # 'Soort bestand': nooit meer dan ruim een derde van de regel, de naam die je typt gaat voor.
         rechts = self.width() - self.zij.width() - 36
         self.zoek.setMaximumWidth(max(px(110), min(px(200), int(rechts * 0.28))))
+        self.soort.setMaximumWidth(max(px(120), min(px(280), int(rechts * 0.35))))
         # Een laag venster (150 %: 445 px hoog): wat minder ruimte tussen de regels, dan blijft er meer over voor de
         # tegels of de lijst.
         krap = self.height() < px(520)

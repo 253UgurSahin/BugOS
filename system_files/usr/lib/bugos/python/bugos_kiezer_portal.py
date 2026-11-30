@@ -284,6 +284,9 @@ class Dienst:
         venster.klaar.connect(lambda uit, h=handle: self._klaar(h, uit))
         try:
             venster.show()
+            # Zelf naar voren vragen mag (onder X11 helpt het soms); op Wayland beslist KWin, zie plaats_venster.
+            venster.raise_()
+            venster.activateWindow()
             plaats_venster(venster, app_id, ouder, o.modaal)
         except Exception:  # noqa: BLE001  tonen lukte niet: de app krijgt 2, niet eeuwig wachten
             traceback.print_exc()

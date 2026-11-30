@@ -904,13 +904,15 @@ def kde_roep(_c, _a, _p, _i, methode, params, inv) -> None:
 kp.registreer(kde, kp.PAD, kp._info()[0], kde_roep)
 kde_naam = Gio.bus_own_name_on_connection(kde, kp.KDE, Gio.BusNameOwnerFlags.NONE, lambda *_a: KDE_ER.append(True), None)
 wacht_tot(lambda: bool(KDE_ER))
-echt_maak = dienst.maak_venster
+echt_maak, echte_tb = dienst.maak_venster, kp.traceback
 dienst.maak_venster = lambda o: (_ for _ in ()).throw(RuntimeError("proef: het venster lukt niet"))
+# De portal schrijft zo'n fout (terecht) uit; hier is hij de bedoeling: een korte regel in plaats van een Traceback.
+kp.traceback = type("Stil", (), {"print_exc": staticmethod(lambda: print("      (de fout in het venster is hier nagedaan)"))})
 h, uit = roep("OpenFile", "Via KDE", {})
 klopt(wacht_tot(lambda: "antwoord" in uit) and uit["antwoord"] == (0, {"uris": ["file:///van-kde.txt"]})
       and kde_vragen == [("OpenFile", h)],
       f"noodweg: lukt ons venster niet, dan beantwoordt KDE's portal die vraag ({uit}, {kde_vragen})")
-dienst.maak_venster = echt_maak
+dienst.maak_venster, kp.traceback = echt_maak, echte_tb
 
 # 10. Het echte startpunt (main) als eigen proces: neemt de naam, antwoordt (PROEF), en stopt vanzelf als er een tijd
 #     niets gevraagd wordt (BUGOS_KIEZER_STIL_MS). Eerst geven wij de naam terug.
