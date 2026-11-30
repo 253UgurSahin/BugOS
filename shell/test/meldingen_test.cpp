@@ -1,0 +1,518 @@
+// Test van de meldingen van bugos-shell (Meldingen, PortaalMeldingen, MeldingRegels) op een eigen D-Bus.
+// Draai binnen dbus-run-session (tools/test_shell_dbus.sh doet dat). Eén programma met drie verbindingen met de bus:
+//   de schil       de meldingendienst (org.freedesktop.Notifications) en de portaal-achterkant (plasmanotify)
+//   'app'          speelt het portaal (xdg-desktop-portal) en een app met org.freedesktop.Application na
+//   'ander'        een tweede programma (iemand die stilzet en dan stopt, of andermans stilte probeert op te heffen)
+// Wat we nagaan: een melding van een Flatpak-app via het portaal wordt een BugOS-kaartje (naam uit het .desktop-
+// bestand, pictogram uit het thema, als bytes of als open bestand), knoppen gaan terug (ActionInvoked) of rechtstreeks
+// naar de app (app.*: ActivateAction), intrekken en bijwerken; jouw keuze per app (ShowPopups, ShowInHistory) en de
+// standaard van BugOS (ShowPopupsInDndMode); KDE-diensten met een BugOS-naam; even stil (Inhibit) en weer gewoon; geen
+// plaatjes van internet in de tekst; en Instellingen leert nieuwe apps kennen (Seen, via kwriteconfig6).
+//
+// Er verandert niets aan je computer: alle mappen (XDG_*) en kwriteconfig6 zijn nep, in een tijdelijke map.
+#include "../src/meldingen.h"
+#include "../src/meldingregels.h"
+#include "../src/plaatjes.h"
+#include "../src/portaal.h"
+
+#include <QBuffer>
+#include <QDBusArgument>
+#include <QDBusMetaType>
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusUnixFileDescriptor>
+#include <QDBusVariant>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QGuiApplication>
+#include <QImage>
+#include <QLocale>
+#include <QTemporaryDir>
+
+#include <cstdio>
+#include <functional>
+#include <sys/mman.h>
+#include <unistd.h>
+
+static int fouten = 0;
+static void klopt(bool goed, const QString &wat)
+{
+    std::printf("%s%s\n", goed ? "OK    " : "FOUT  ", qPrintable(wat));
+    std::fflush(stdout);
+    if (!goed)
+        ++fouten;
+}
+
+static bool wacht(const std::function<bool()> &klaar, int ms = 4000)
+{
+    QElapsedTimer t;
+    t.start();
+    while (!klaar() && t.elapsed() < ms)
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    return klaar();
+}
+
+static void even(int ms = 150)
+{
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < ms)
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+}
+
+// Een aanroep op de bus, zonder te blokkeren (de dienst zit in hetzelfde programma en moet kunnen antwoorden).
+static QDBusMessage roep(const QDBusConnection &bus, const QString &naam, const QString &pad, const QString &iface,
+                         const QString &methode, const QVariantList &args)
+{
+    QDBusMessage m = QDBusMessage::createMethodCall(naam, pad, iface, methode);
+    m.setArguments(args);
+    QDBusPendingCall pc = bus.asyncCall(m);
+    wacht([&pc]() { return pc.isFinished(); });
+    return pc.reply();
+}
+
+static const QString PORTAAL = QStringLiteral("org.freedesktop.impl.portal.desktop.plasmanotify");
+static const QString PORTAAL_PAD = QStringLiteral("/org/freedesktop/portal/desktop");
+static const QString PORTAAL_IF = QStringLiteral("org.freedesktop.impl.portal.Notification");
+static const QString FDO = QStringLiteral("org.freedesktop.Notifications");
+static const QString FDO_PAD = QStringLiteral("/org/freedesktop/Notifications");
+
+// (sv): een pictogram zoals het portaal het stuurt ('themed', 'bytes' of 'file-descriptor'). Een eigen type (en geen
+// los QDBusArgument): een open bestand (h) mag alleen mee als het bericht zelf weet dat de verbinding dat kan.
+struct Pictogram {
+    QString soort;
+    QDBusVariant inhoud;
+};
+Q_DECLARE_METATYPE(Pictogram)
+static QDBusArgument &operator<<(QDBusArgument &arg, const Pictogram &p)
+{
+    arg.beginStructure();
+    arg << p.soort << p.inhoud;
+    arg.endStructure();
+    return arg;
+}
+static const QDBusArgument &operator>>(const QDBusArgument &arg, Pictogram &p)
+{
+    arg.beginStructure();
+    arg >> p.soort >> p.inhoud;
+    arg.endStructure();
+    return arg;
+}
+
+static QVariant pictogram(const QString &soort, const QVariant &inhoud)
+{
+    return QVariant::fromValue(Pictogram{soort, QDBusVariant(inhoud)});
+}
+
+static QVariant knoppen(const QList<QVariantMap> &lijst)
+{
+    return QVariant::fromValue(lijst);
+}
+
+// Een waarde uit een 'v' (soms dubbel ingepakt): de waarde zelf.
+static QVariant uitpakken(QVariant v)
+{
+    while (v.canConvert<QDBusVariant>() && v.metaType() == QMetaType::fromType<QDBusVariant>())
+        v = v.value<QDBusVariant>().variant();
+    return v;
+}
+
+static QByteArray png(int maat, const QColor &kleur)
+{
+    QImage beeld(maat, maat, QImage::Format_ARGB32);
+    beeld.fill(kleur);
+    QByteArray bytes;
+    QBuffer buf(&bytes);
+    buf.open(QIODevice::WriteOnly);
+    beeld.save(&buf, "PNG");
+    return bytes;
+}
+
+static QVariantMap kaartje(const Meldingen &m, uint id, bool geschiedenis = false)
+{
+    for (const QVariant &v : geschiedenis ? m.geschiedenis() : m.lijst()) {
+        if (v.toMap().value(QStringLiteral("id")).toUInt() == id)
+            return v.toMap();
+    }
+    return QVariantMap();
+}
+
+static uint laatsteId(const Meldingen &m)
+{
+    return m.lijst().isEmpty() ? 0 : m.lijst().last().toMap().value(QStringLiteral("id")).toUInt();
+}
+
+// Een nep-app op de bus: org.freedesktop.Application, zoals een GApplication (GNotification-acties 'app.*').
+class NepApp : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.Application")
+public:
+    QStringList acties;
+    QVariantList doelen;
+    int geactiveerd = 0;
+public Q_SLOTS:
+    Q_SCRIPTABLE void ActivateAction(const QString &naam, const QVariantList &param, const QVariantMap &)
+    {
+        acties << naam;
+        doelen << (param.isEmpty() ? QVariant() : param.first());
+    }
+    Q_SCRIPTABLE void Activate(const QVariantMap &) { ++geactiveerd; }
+};
+
+// Vangt de seinen op die de schil uitzendt (zoals het portaal en een notify-send-app ze krijgen).
+class Luisteraar : public QObject
+{
+    Q_OBJECT
+public:
+    QList<QStringList> portaal;       // app, id, actie, en het eerste doel als tekst
+    QList<QVariantList> parameters;
+    QList<QPair<uint, uint>> gesloten;
+    QList<QPair<uint, QString>> fdoActies;
+public Q_SLOTS:
+    void portaalActie(const QString &app, const QString &id, const QString &actie, const QDBusMessage &bericht)
+    {
+        const QVariantList param = qdbus_cast<QVariantList>(bericht.arguments().value(3));
+        QString doel;
+        if (!param.isEmpty())
+            doel = uitpakken(param.first()).toString();
+        portaal << QStringList{app, id, actie, doel};
+        parameters << param;
+    }
+    void dicht(uint id, uint reden) { gesloten << qMakePair(id, reden); }
+    void fdoActie(uint id, const QString &sleutel) { fdoActies << qMakePair(id, sleutel); }
+};
+
+static void schrijf(const QString &pad, const QByteArray &inhoud)
+{
+    QDir().mkpath(QFileInfo(pad).absolutePath());
+    QFile f(pad);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        std::printf("FOUT  kan %s niet schrijven\n", qPrintable(pad));
+        ++fouten;
+        return;
+    }
+    f.write(inhoud);
+}
+
+static QString log(const QString &pad)
+{
+    QFile f(pad);
+    return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
+int main(int argc, char *argv[])
+{
+    // Alles in een tijdelijke map: instellingen (XDG_CONFIG_HOME, en /etc/xdg via XDG_CONFIG_DIRS), apps
+    // (XDG_DATA_DIRS/applications) en een nep-kwriteconfig6 die opschrijft wat hij moest doen.
+    QTemporaryDir tmp;
+    const QString T = tmp.path();
+    qputenv("XDG_CONFIG_HOME", (T + QStringLiteral("/config")).toUtf8());
+    qputenv("XDG_CONFIG_DIRS", (T + QStringLiteral("/etc-xdg")).toUtf8());
+    qputenv("XDG_DATA_HOME", (T + QStringLiteral("/data")).toUtf8());
+    qputenv("XDG_DATA_DIRS", (T + QStringLiteral("/share")).toUtf8());
+    qputenv("PATH", (T + QStringLiteral("/bin:") + qEnvironmentVariable("PATH")).toUtf8());
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    QDir().mkpath(T + QStringLiteral("/config"));
+    schrijf(T + QStringLiteral("/bin/kwriteconfig6"),
+            QStringLiteral("#!/bin/sh\necho \"$*\" >> '%1/kw.log'\n").arg(T).toUtf8());
+    QFile::setPermissions(T + QStringLiteral("/bin/kwriteconfig6"), QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+    schrijf(T + QStringLiteral("/share/applications/org.example.App.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Example\nName[nl]=Voorbeeld\nIcon=org.example.App\nExec=x\n");
+    schrijf(T + QStringLiteral("/share/applications/org.example.Stil.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Stil\nIcon=stil\nExec=x\n");
+    schrijf(T + QStringLiteral("/share/applications/org.example.Verborgen.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Verborgen\nNoDisplay=true\nExec=x\n");
+    schrijf(T + QStringLiteral("/share/applications/org.example.Dnd.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Dnd\nExec=x\n");
+    // De standaard van BugOS/KDE (/etc/xdg/plasmanotifyrc): deze app mag ook bij 'niet storen'.
+    schrijf(T + QStringLiteral("/etc-xdg/plasmanotifyrc"),
+            "[Applications][org.example.Dnd]\nShowPopupsInDndMode=true\n\n[Services][kded_stil]\nShowPopups=false\n");
+    QLocale::setDefault(QLocale(QLocale::Dutch, QLocale::Netherlands));
+
+    QGuiApplication app(argc, argv);
+    qDBusRegisterMetaType<Pictogram>();
+    qDBusRegisterMetaType<QList<QVariantMap>>();
+    QDBusConnection schilBus = QDBusConnection::sessionBus();
+    QDBusConnection appBus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("nep-app"));
+    // Als pointer: de verbinding gaat pas echt dicht als er geen QDBusConnection meer naar wijst (zie verderop).
+    auto *anderBus = new QDBusConnection(QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("ander")));
+    klopt(schilBus.isConnected() && appBus.isConnected() && anderBus->isConnected(), "drie verbindingen met de (eigen) sessiebus");
+
+    Meldingen meldingen;
+    PortaalMeldingen portaal(&meldingen);
+    klopt(meldingen.aanmelden() && portaal.aanmelden(), "de meldingendienst en de portaal-achterkant melden zich aan");
+    klopt(wacht([&]() { return schilBus.interface()->isServiceRegistered(PORTAAL).value(); }),
+          "de naam org.freedesktop.impl.portal.desktop.plasmanotify (van plasmashell) is nu van de schil");
+
+    Luisteraar luister;
+    appBus.connect(QString(), PORTAAL_PAD, PORTAAL_IF, QStringLiteral("ActionInvoked"), &luister,
+                   SLOT(portaalActie(QString, QString, QString, QDBusMessage)));
+    appBus.connect(QString(), FDO_PAD, FDO, QStringLiteral("NotificationClosed"), &luister, SLOT(dicht(uint, uint)));
+    appBus.connect(QString(), FDO_PAD, FDO, QStringLiteral("ActionInvoked"), &luister, SLOT(fdoActie(uint, QString)));
+    NepApp nepApp;
+    appBus.registerObject(QStringLiteral("/org/example/App"), &nepApp, QDBusConnection::ExportScriptableSlots);
+    appBus.registerService(QStringLiteral("org.example.App"));
+
+    // ----------------------------------------------------------------------------------------- het portaal
+    const QDBusMessage versie = roep(appBus, PORTAAL, PORTAAL_PAD, QStringLiteral("org.freedesktop.DBus.Properties"),
+                                     QStringLiteral("Get"), {PORTAAL_IF, QStringLiteral("version")});
+    klopt(versie.type() == QDBusMessage::ReplyMessage
+              && versie.arguments().value(0).value<QDBusVariant>().variant().toUInt() == 2,
+          "portaal: version = 2 (de versie die xdg-desktop-portal 1.22 beschrijft)");
+    const QDBusMessage opties = roep(appBus, PORTAAL, PORTAAL_PAD, QStringLiteral("org.freedesktop.DBus.Properties"),
+                                     QStringLiteral("Get"), {PORTAAL_IF, QStringLiteral("SupportedOptions")});
+    klopt(opties.type() == QDBusMessage::ReplyMessage, "portaal: SupportedOptions is te lezen");
+
+    QVariantMap n1{{QStringLiteral("title"), QStringLiteral("Download klaar")},
+                   {QStringLiteral("body"), QStringLiteral("a < b & c\nregel 2")},
+                   {QStringLiteral("icon"), pictogram(QStringLiteral("themed"),
+                                                      QStringList{QStringLiteral("../../etc/passwd"),
+                                                                  QStringLiteral("document-save")})},
+                   {QStringLiteral("default-action"), QStringLiteral("app.toon")},
+                   // Zoals het portaal het doorgeeft: het doel zelf als waarde in de a{sv} (één keer ingepakt).
+                   {QStringLiteral("default-action-target"), 42},
+                   {QStringLiteral("buttons"),
+                    knoppen({{{QStringLiteral("label"), QStringLiteral("Openen")},
+                              {QStringLiteral("action"), QStringLiteral("open")},
+                              {QStringLiteral("target"), QStringLiteral("rapport.pdf")}},
+                             {{QStringLiteral("action"), QStringLiteral("alarm")},
+                              {QStringLiteral("purpose"), QStringLiteral("system.custom-alert")}}})}};
+    QDBusMessage r = roep(appBus, PORTAAL, PORTAAL_PAD, PORTAAL_IF, QStringLiteral("AddNotification"),
+                          {QStringLiteral("org.example.App"), QStringLiteral("n1"), n1});
+    klopt(r.type() == QDBusMessage::ReplyMessage, "portaal: AddNotification lukt");
+    const uint id1 = laatsteId(meldingen);
+    const QVariantMap k1 = kaartje(meldingen, id1);
+    klopt(k1.value(QStringLiteral("app")).toString() == QLatin1String("Voorbeeld")
+              && k1.value(QStringLiteral("kop")).toString() == QLatin1String("Download klaar"),
+          QStringLiteral("portaal: een BugOS-kaartje met de naam van de app uit zijn .desktop-bestand (%1)")
+              .arg(k1.value(QStringLiteral("app")).toString()));
+    klopt(k1.value(QStringLiteral("tekst")).toString() == QLatin1String("a &lt; b &amp; c<br>regel 2"),
+          QStringLiteral("portaal: gewone tekst blijft gewone tekst ('<' wordt geen opmaak) (%1)")
+              .arg(k1.value(QStringLiteral("tekst")).toString()));
+    klopt(k1.value(QStringLiteral("icoon")).toString() == QLatin1String("document-save"),
+          QStringLiteral("portaal: pictogram uit het thema; een 'naam' die een pad is telt niet (%1)")
+              .arg(k1.value(QStringLiteral("icoon")).toString()));
+    const QVariantList kn = k1.value(QStringLiteral("knoppen")).toList();
+    klopt(kn.size() == 1 && kn.first().toMap().value(QStringLiteral("tekst")).toString() == QLatin1String("Openen")
+              && k1.value(QStringLiteral("standaard")).toBool(),
+          "portaal: de knop met tekst staat erop, een knop zonder tekst (alleen een 'purpose') niet");
+    klopt(!kaartje(meldingen, id1, true).isEmpty(), "portaal: de melding staat ook in het meldingencentrum");
+
+    meldingen.actie(id1, kn.first().toMap().value(QStringLiteral("sleutel")).toString());
+    wacht([&]() { return !luister.portaal.isEmpty(); });
+    klopt(luister.portaal.value(0) == QStringList({QStringLiteral("org.example.App"), QStringLiteral("n1"),
+                                                   QStringLiteral("open"), QStringLiteral("rapport.pdf")}),
+          QStringLiteral("portaal: een knop gaat terug als ActionInvoked(app, id, actie, [doel, ...]) (%1)")
+              .arg(luister.portaal.value(0).join(QLatin1Char('|'))));
+    klopt(luister.parameters.value(0).size() == 2, "portaal: met het doel en de platformgegevens (twee waarden, zoals KDE)");
+    klopt(kaartje(meldingen, id1).isEmpty() && kaartje(meldingen, id1, true).isEmpty() && luister.fdoActies.isEmpty(),
+          "portaal: na de klik is het kaartje weg (en notify-send-apps hoorden niets)");
+
+    // Klikken op het kaartje: de standaard-actie 'app.toon' gaat rechtstreeks naar de app (ActivateAction).
+    roep(appBus, PORTAAL, PORTAAL_PAD, PORTAAL_IF, QStringLiteral("AddNotification"),
+         {QStringLiteral("org.example.App"), QStringLiteral("n2"), n1});
+    const uint id2 = laatsteId(meldingen);
+    meldingen.actie(id2, QStringLiteral("default"));
+    wacht([&]() { return !nepApp.acties.isEmpty(); });
+    klopt(nepApp.acties == QStringList{QStringLiteral("toon")} && uitpakken(nepApp.doelen.value(0)).toInt() == 42,
+          "portaal: een actie 'app.toon' gaat rechtstreeks naar de app (org.freedesktop.Application.ActivateAction)");
+    // Zonder standaard-actie: klikken opent de app (Activate), zoals in GNOME.
+    roep(appBus, PORTAAL, PORTAAL_PAD, PORTAAL_IF, QStringLiteral("AddNotification"),
+         {QStringLiteral("org.example.App"), QStringLiteral("n3"),
+          QVariantMap{{QStringLiteral("title"), QStringLiteral("Zonder actie")}}});
+    meldingen.actie(laatsteId(meldingen), QStringLiteral("default"));
+    klopt(wacht([&]() { return nepApp.geactiveerd == 1; }), "portaal: zonder standaard-actie opent een klik de app (Activate)");
+
+    // Een pictogram als bytes (versie 1) en als open bestand (versie 2: memfd, zoals het portaal stuurt).
+    roep(appBus, PORTAAL, PORTAAL_PAD, PORTAAL_IF, QStringLiteral("AddNotification"),
+         {QStringLiteral("org.example.App"), QStringLiteral("bytes"),
+          QVariantMap{{QStringLiteral("title"), QStringLiteral("Bytes")},
+                      {QStringLiteral("icon"), pictogram(QStringLiteral("bytes"), png(48, Qt::red))}}});
+    const QString icoonBytes = kaartje(meldingen, laatsteId(meldingen)).value(QStringLiteral("icoon")).toString();
+    klopt(Plaatjes::isPlaatje(icoonBytes) && Plaatjes::haal(icoonBytes).width() == 48,
+          QStringLiteral("portaal: een pictogram als bytes wordt een beeld in het geheugen (%1)").arg(icoonBytes));
+    const int fd = memfd_create("bugos-test-icoon", MFD_ALLOW_SEALING);
+    const QByteArray groen = png(64, Qt::green);
+    const bool geschreven = fd >= 0 && write(fd, groen.constData(), size_t(groen.size())) == groen.size();
+    roep(appBus, PORTAAL, PORTAAL_PAD, PORTAAL_IF, QStringLiteral("AddNotification"),
+         {QStringLiteral("org.example.App"), QStringLiteral("fd"),
+          QVariantMap{{QStringLiteral("title"), QStringLiteral("Bestand")},
+                      {QStringLiteral("icon"), pictogram(QStringLiteral("file-descriptor"),
+                                                         QVariant::fromValue(QDBusUnixFileDescriptor(fd)))}}});
+    if (fd >= 0)
+        close(fd);
+    const QString icoonFd = kaartje(meldingen, laatsteId(meldingen)).value(QStringLiteral("icoon")).toString();
+    const QImage beeldFd = Plaatjes::haal(icoonFd);
+    klopt(geschreven && Plaatjes::isPlaatje(icoonFd) && beeldFd.width() == 64 && beeldFd.pixelColor(10, 10) == QColor(Qt::green),
+          QStringLiteral("portaal: een pictogram als open bestand (memfd) wordt vanaf het begin gelezen (%1)").arg(icoonFd));
+    klopt(Plaatjes::uitBytes(QByteArray(10, 'x')).isNull() && Plaatjes::uitBytes(QByteArray()).isNull(),
+          "portaal: geen beeld (rommel): geen pictogram, en niets loopt vast");
+
+    // Intrekken, bijwerken, en 'show-as-new'.
+    roep(appBus, PORTAAL, PORTAAL_PAD, PORTAAL_IF, QStringLiteral("RemoveNotification"),
+         {QStringLiteral("org.example.App"), QStringLiteral("fd")});
+    klopt(kaartje(meldingen, laatsteId(meldingen)).value(QStringLiteral("kop")).toString() != QLatin1String("Bestand"),
+          "portaal: RemoveNotification trekt het kaartje in");
+    roep(appBus, PORTAAL, PORTAAL_PAD, PORTAAL_IF, QStringLiteral("AddNotification"),
+         {QStringLiteral("org.example.App"), QStringLiteral("bij"), QVariantMap{{QStringLiteral("title"), QStringLiteral("10%")}}});
+    const uint idBij = laatsteId(meldingen);
+    roep(appBus, PORTAAL, PORTAAL_PAD, PORTAAL_IF, QStringLiteral("AddNotification"),
+         {QStringLiteral("org.example.App"), QStringLiteral("bij"), QVariantMap{{QStringLiteral("title"), QStringLiteral("90%")}}});
+    int keerInCentrum = 0;
+    for (const QVariant &v : meldingen.geschiedenis())
+        keerInCentrum += v.toMap().value(QStringLiteral("kop")).toString().endsWith(QLatin1Char('%')) ? 1 : 0;
+    klopt(laatsteId(meldingen) == idBij && kaartje(meldingen, idBij).value(QStringLiteral("kop")).toString() == QLatin1String("90%")
+              && keerInCentrum == 1,
+          "portaal: dezelfde id nog een keer werkt hetzelfde kaartje bij (ook maar één keer in het meldingencentrum)");
+    roep(appBus, PORTAAL, PORTAAL_PAD, PORTAAL_IF, QStringLiteral("AddNotification"),
+         {QStringLiteral("org.example.App"), QStringLiteral("bij"),
+          QVariantMap{{QStringLiteral("title"), QStringLiteral("Klaar")},
+                      {QStringLiteral("display-hint"), QStringList{QStringLiteral("show-as-new")}}}});
+    klopt(laatsteId(meldingen) != idBij && kaartje(meldingen, idBij).isEmpty(), "portaal: 'show-as-new' maakt een nieuw kaartje");
+    roep(appBus, PORTAAL, PORTAAL_PAD, PORTAAL_IF, QStringLiteral("AddNotification"),
+         {QStringLiteral("org.example.App"), QStringLiteral("dringend"),
+          QVariantMap{{QStringLiteral("title"), QStringLiteral("Wekker")}, {QStringLiteral("priority"), QStringLiteral("urgent")}}});
+    klopt(kaartje(meldingen, laatsteId(meldingen)).value(QStringLiteral("dringend")).toBool(),
+          "portaal: priority 'urgent' is een dringend kaartje (blijft staan, ook bij niet storen)");
+    // Een notify-send-app kan geen kaartje van het portaal wegklikken (CloseNotification op een geraden nummer).
+    const uint idPortaal = laatsteId(meldingen);
+    roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("CloseNotification"), {idPortaal});
+    klopt(!kaartje(meldingen, idPortaal).isEmpty(), "CloseNotification sluit geen kaartje van het portaal");
+    meldingen.trekIn(idPortaal);
+
+    // ------------------------------------------------------------------------- notify-send-apps: de regels
+    auto notify = [&](const QString &app, const QString &icoon, const QString &kop, const QString &tekst,
+                      const QVariantMap &hints) {
+        const QDBusMessage a = roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("Notify"),
+                                    {app, 0u, icoon, kop, tekst, QStringList(), hints, 5000});
+        return a.arguments().value(0).toUInt();
+    };
+    // Jouw keuze in Instellingen > Meldingen: deze app geen kaartjes (wel in het centrum), die ook niet in het centrum.
+    schrijf(T + QStringLiteral("/config/plasmanotifyrc"),
+            "[Applications][org.example.Stil]\nShowPopups=false\n\n[Applications][org.example.Weg]\nShowInHistory=false\n");
+    luister.gesloten.clear();
+    const uint stil = notify(QStringLiteral("Stil"), QString(), QStringLiteral("Psst"), QString(),
+                             {{QStringLiteral("desktop-entry"), QStringLiteral("org.example.Stil")}});
+    wacht([&]() { return !luister.gesloten.isEmpty(); });
+    klopt(kaartje(meldingen, stil).isEmpty() && !kaartje(meldingen, stil, true).isEmpty()
+              && luister.gesloten.contains(qMakePair(stil, 1u)),
+          "jouw keuze (ShowPopups=false): geen kaartje, wel in het meldingencentrum; de app hoort 'vervallen'");
+    const uint weg = notify(QStringLiteral("Weg"), QString(), QStringLiteral("Niet bewaren"), QString(),
+                            {{QStringLiteral("desktop-entry"), QStringLiteral("org.example.Weg.desktop")}});
+    klopt(!kaartje(meldingen, weg).isEmpty() && kaartje(meldingen, weg, true).isEmpty(),
+          "jouw keuze (ShowInHistory=false, desktop-entry met .desktop): wel een kaartje, niet in het centrum");
+    // KDE-dienst uitgezet in /etc/xdg ([Services][kded_stil]).
+    const uint dienst = notify(QStringLiteral("Iets"), QString(), QStringLiteral("Dienst"), QString(),
+                               {{QStringLiteral("x-kde-appname"), QStringLiteral("kded_stil")}});
+    klopt(kaartje(meldingen, dienst).isEmpty(), "de standaard in /etc/xdg geldt ook ([Services][dienst] ShowPopups=false)");
+    // Niet storen, maar deze app mag (ShowPopupsInDndMode=true in /etc/xdg); een andere niet.
+    schrijf(T + QStringLiteral("/config/plasmanotifyrc"), "[DoNotDisturb]\nUntil=2999,12,31,0,0,0\n");
+    const uint dnd = notify(QStringLiteral("Dnd"), QString(), QStringLiteral("Mag"), QString(),
+                            {{QStringLiteral("desktop-entry"), QStringLiteral("org.example.Dnd")}});
+    const uint nietDnd = notify(QStringLiteral("Ander"), QString(), QStringLiteral("Mag niet"), QString(), {});
+    klopt(!kaartje(meldingen, dnd).isEmpty() && kaartje(meldingen, nietDnd).isEmpty(),
+          "niet storen: geen kaartjes, behalve van een app die het mag (ShowPopupsInDndMode, /etc/xdg)");
+    QFile::remove(T + QStringLiteral("/config/plasmanotifyrc"));
+
+    // KDE-diensten krijgen een BugOS-naam en -pictogram; KDE's vraag om te doneren komt er niet door.
+    const uint kde = notify(QStringLiteral("Device Notifier"), QStringLiteral("device-notifier"),
+                            QStringLiteral("USB-stick"), QString(),
+                            {{QStringLiteral("x-kde-appname"), QStringLiteral("devicenotifications")}});
+    klopt(kaartje(meldingen, kde).value(QStringLiteral("app")).toString() == QLatin1String("Apparaten")
+              && kaartje(meldingen, kde).value(QStringLiteral("icoon")).toString() == QLatin1String("drive-removable-media-usb"),
+          QStringLiteral("KDE-dienst 'Device Notifier' heet hier 'Apparaten', met een BugOS-pictogram (%1, %2)")
+              .arg(kaartje(meldingen, kde).value(QStringLiteral("app")).toString(),
+                   kaartje(meldingen, kde).value(QStringLiteral("icoon")).toString()));
+    const uint plasma = notify(QStringLiteral("Power Management"), QStringLiteral("kde-symbolic"),
+                               QStringLiteral("Batterij"), QString(), {});
+    klopt(kaartje(meldingen, plasma).value(QStringLiteral("app")).toString() == QLatin1String("Batterij en energie")
+              && kaartje(meldingen, plasma).value(QStringLiteral("icoon")).toString() == QLatin1String("bugos-logo"),
+          "ook zonder x-kde-appname (op de Engelse naam), en het KDE-logo wordt het BugOS-logo");
+    const uint donatie = notify(QStringLiteral("Request for Donation"), QStringLiteral("kde-symbolic"),
+                                QStringLiteral("Donate to KDE"), QString(),
+                                {{QStringLiteral("x-kde-appname"), QStringLiteral("donationmessage")}});
+    klopt(kaartje(meldingen, donatie).isEmpty() && kaartje(meldingen, donatie, true).isEmpty(),
+          "KDE's jaarlijkse vraag om te doneren: geen kaartje en niet in het meldingencentrum");
+    // Geen plaatjes van internet en geen javascript-links in de tekst; gewone opmaak blijft.
+    const uint opmaak = notify(QStringLiteral("App"), QString(), QStringLiteral("Opmaak"),
+                               QStringLiteral("<b>vet</b> <img src='https://volger.example/p.png'>tekst "
+                                              "<a href=\"javascript:alert(1)\">klik</a> <a href='https://bugos.nl'>site</a> "
+                                              "<img src=x"),
+                               {});
+    const QString tekst = kaartje(meldingen, opmaak).value(QStringLiteral("tekst")).toString();
+    klopt(tekst == QLatin1String("<b>vet</b> tekst <a>klik</a> <a href=\"https://bugos.nl\">site</a> &lt;img src=x"),
+          QStringLiteral("opmaak: geen plaatje van internet, geen javascript-link, een halve tag wordt tekst (%1)").arg(tekst));
+
+    // Instellingen leert apps kennen (Seen=true, via kwriteconfig6): één keer, alleen echte apps, niet BugOS zelf.
+    notify(QStringLiteral("Voorbeeld"), QString(), QStringLiteral("a"), QString(),
+           {{QStringLiteral("desktop-entry"), QStringLiteral("org.example.App")}});
+    notify(QStringLiteral("Voorbeeld"), QString(), QStringLiteral("b"), QString(),
+           {{QStringLiteral("desktop-entry"), QStringLiteral("org.example.App")}});
+    notify(QStringLiteral("Verborgen"), QString(), QStringLiteral("c"), QString(),
+           {{QStringLiteral("desktop-entry"), QStringLiteral("org.example.Verborgen")}});
+    notify(QStringLiteral("BugOS"), QString(), QStringLiteral("d"), QString(),
+           {{QStringLiteral("desktop-entry"), QStringLiteral("bugos-store")}});
+    notify(QStringLiteral("Raar"), QString(), QStringLiteral("e"), QString(),
+           {{QStringLiteral("desktop-entry"), QStringLiteral("--delete")}});
+    wacht([&]() { return log(T + QStringLiteral("/kw.log")).contains(QLatin1String("org.example.App")); });
+    even(300);
+    const QString kw = log(T + QStringLiteral("/kw.log"));
+    klopt(kw.count(QStringLiteral("--file plasmanotifyrc --group Applications --group org.example.App --key Seen true")) == 1
+              && !kw.contains(QLatin1String("Verborgen")) && !kw.contains(QLatin1String("bugos"))
+              && !kw.contains(QLatin1String("delete")),
+          QStringLiteral("Instellingen > Meldingen leert nieuwe apps kennen (Seen), één keer, geen verborgen of BugOS (%1)")
+              .arg(kw.trimmed()));
+
+    // ----------------------------------------------------------------------------------- even stil (Inhibit)
+    const QDBusMessage koek = roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("Inhibit"),
+                                   {QStringLiteral("org.example.App"), QStringLiteral("Scherm delen"), QVariantMap()});
+    const uint koekje = koek.arguments().value(0).toUInt();
+    klopt(koekje > 0 && meldingen.stil() && meldingen.stilDoor() == QLatin1String("Voorbeeld"),
+          QStringLiteral("even stil: Inhibit geeft een nummer, en de schil weet op wiens vraag (%1)").arg(meldingen.stilDoor()));
+    const uint tijdensStil = notify(QStringLiteral("App"), QString(), QStringLiteral("Tijdens het delen"), QString(), {});
+    QVariantMap dringendeHints{{QStringLiteral("urgency"), QVariant::fromValue(uchar(2))}};
+    const uint dringend = notify(QStringLiteral("App"), QString(), QStringLiteral("Accu bijna leeg"), QString(), dringendeHints);
+    klopt(kaartje(meldingen, tijdensStil).isEmpty() && !kaartje(meldingen, tijdensStil, true).isEmpty()
+              && !kaartje(meldingen, dringend).isEmpty(),
+          "even stil: geen kaartjes (wel in het meldingencentrum), behalve een dringende");
+    roep(*anderBus, FDO, FDO_PAD, FDO, QStringLiteral("UnInhibit"), {koekje});
+    klopt(meldingen.stil(), "even stil: een ander programma kan de stilte niet opheffen");
+    roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("UnInhibit"), {koekje});
+    const QVariantMap samenvatting = kaartje(meldingen, laatsteId(meldingen));
+    klopt(!meldingen.stil() && samenvatting.value(QStringLiteral("kop")).toString() == QLatin1String("Meldingen stonden even stil")
+              && samenvatting.value(QStringLiteral("tekst")).toString().contains(QLatin1String("1 melding")),
+          QStringLiteral("even stil voorbij: één kaartje 'er kwam 1 melding binnen' (%1)")
+              .arg(samenvatting.value(QStringLiteral("tekst")).toString()));
+    // Iemand zet stil en stopt dan (vastgelopen, of het delen stopte hard): dan houdt het stil zijn vanzelf op.
+    roep(*anderBus, FDO, FDO_PAD, FDO, QStringLiteral("Inhibit"), {QString(), QStringLiteral("x"), QVariantMap()});
+    klopt(meldingen.stil(), "even stil: ook zonder app-naam");
+    delete anderBus;
+    QDBusConnection::disconnectFromBus(QStringLiteral("ander"));
+    klopt(wacht([&]() { return !meldingen.stil(); }), "even stil: stopt wie het vroeg, dan zijn meldingen weer gewoon");
+    const QStringList kunnen = roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("GetCapabilities"), {}).arguments().value(0).toStringList();
+    klopt(kunnen.contains(QStringLiteral("inhibitions")) && kunnen.contains(QStringLiteral("actions")),
+          "GetCapabilities zegt dat Inhibit kan (inhibitions), zoals Plasma");
+
+    // Een kaartje van de schil zelf: een knop gaat niet als D-Bus-sein naar notify-send-apps.
+    luister.fdoActies.clear();
+    const uint eigen = meldingen.eigenMelding(QStringLiteral("Van de schil"), QStringLiteral("Tekst"));
+    klopt(kaartje(meldingen, eigen).value(QStringLiteral("app")).toString() == QLatin1String("BugOS"), "een kaartje van de schil zelf heet BugOS");
+    meldingen.actie(eigen, QStringLiteral("default"));
+    even(200);
+    klopt(luister.fdoActies.isEmpty(), "een klik op een kaartje van de schil gaat niet naar notify-send-apps");
+
+    // Een gewone notify-send-app: zijn knop gaat wel als ActionInvoked naar hem.
+    const uint gewoon = notify(QStringLiteral("App"), QString(), QStringLiteral("Gewoon"), QString(), {});
+    meldingen.actie(gewoon, QStringLiteral("open"));
+    klopt(wacht([&]() { return luister.fdoActies.contains(qMakePair(gewoon, QStringLiteral("open"))); }),
+          "een knop van een notify-send-app gaat nog steeds als ActionInvoked naar die app");
+
+    std::printf("%d fout(en).\n", fouten);
+    return fouten == 0 ? 0 : 1;
+}
+
+#include "meldingen_test.moc"

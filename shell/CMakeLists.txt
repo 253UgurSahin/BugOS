@@ -12,6 +12,11 @@ add_executable(bugos-shell
     src/main.cpp
     src/opdracht.cpp
     src/meldingen.cpp
+    src/meldingregels.cpp
+    src/kdebestand.cpp
+    src/plaatjes.cpp
+    src/portaal.cpp
+    src/schermkeuze.cpp
     src/schil.cpp
     src/instellingen.cpp
     src/systeemvak.cpp
@@ -43,4 +48,8 @@ if(BUGOS_TESTS)
     # Een nagemaakte kglobalaccel: meldt de schil de Windows-toets aan, en opent hij dan het startmenu?
     add_executable(kglobalaccel-nep test/kglobalaccel_nep.cpp)
     target_link_libraries(kglobalaccel-nep PRIVATE Qt6::Core Qt6::DBus)
+    # De meldingen: het meldingenportaal (Flatpak-apps), knoppen, pictogrammen, jouw keuze per app, even stil.
+    add_executable(meldingen-test test/meldingen_test.cpp src/meldingen.cpp src/meldingregels.cpp src/kdebestand.cpp
+        src/plaatjes.cpp src/portaal.cpp)
+    target_link_libraries(meldingen-test PRIVATE Qt6::Core Qt6::Gui Qt6::DBus)
 endif()

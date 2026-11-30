@@ -1,8 +1,13 @@
 #include "meldingen.h"
 
+#include "meldingregels.h"
+
 #include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusServiceWatcher>
 #include <QDir>
-#include <QSettings>
+#include <QLocale>
+#include <QProcess>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QTimeZone>
@@ -11,11 +16,59 @@ namespace {
 constexpr int STANDAARD_MS = 6000;   // zoals Plasma: een melding zonder eigen tijd blijft 6 seconden staan
 constexpr int MAX_KAARTJES = 5;      // nooit meer dan vijf tegelijk op het scherm
 constexpr int MAX_GESCHIEDENIS = 50; // zoveel bewaart het meldingencentrum
+
+bool nederlands()
+{
+    static const bool nl = QLocale().name().startsWith(QLatin1String("nl"));
+    return nl;
 }
+
+// Nederlands of Engels, zoals de rest van BugOS (t("...", "...")).
+QString tr(const char *nl, const char *en)
+{
+    return QString::fromUtf8(nederlands() ? nl : en);
+}
+
+QString bronNaam(Meldingen::Bron bron)
+{
+    switch (bron) {
+    case Meldingen::Bron::Portaal:
+        return QStringLiteral("portaal");
+    case Meldingen::Bron::Schil:
+        return QStringLiteral("schil");
+    case Meldingen::Bron::Fdo:
+        break;
+    }
+    return QStringLiteral("fdo");
+}
+
+int plekIn(const QVariantList &lijst, uint id)
+{
+    for (int i = 0; i < lijst.size(); ++i) {
+        if (lijst.at(i).toMap().value(QStringLiteral("id")).toUInt() == id)
+            return i;
+    }
+    return -1;
+}
+} // namespace
 
 Meldingen::Meldingen(QObject *ouder)
     : QObject(ouder)
+    , m_wachter(new QDBusServiceWatcher(this))
 {
+    // Wie meldingen even stil zette en daarna van de bus verdwijnt (gestopt, vastgelopen): dan houdt het stil zijn op.
+    // Anders bleven je meldingen stil tot je opnieuw inlogde.
+    m_wachter->setConnection(QDBusConnection::sessionBus());
+    m_wachter->setWatchMode(QDBusServiceWatcher::WatchForUnregistration);
+    connect(m_wachter, &QDBusServiceWatcher::serviceUnregistered, this, [this](const QString &dienst) {
+        QList<uint> koekjes;
+        for (auto it = m_tegenhouders.cbegin(); it != m_tegenhouders.cend(); ++it) {
+            if (it->dienst == dienst)
+                koekjes << it.key();
+        }
+        m_wachter->removeWatchedService(dienst);
+        stilVoorbij(koekjes);
+    });
 }
 
 bool Meldingen::aanmelden()
@@ -23,6 +76,8 @@ bool Meldingen::aanmelden()
     auto bus = QDBusConnection::sessionBus();
     if (!bus.isConnected())
         return false;
+    // Alleen de methoden en seinen met Q_SCRIPTABLE, geen eigenschappen: lijst en geschiedenis zijn voor de QML, niet
+    // voor andere programma's.
     bus.registerObject(QStringLiteral("/org/freedesktop/Notifications"), this,
                        QDBusConnection::ExportScriptableSlots | QDBusConnection::ExportScriptableSignals);
     return bus.registerService(QStringLiteral("org.freedesktop.Notifications"));
@@ -30,8 +85,10 @@ bool Meldingen::aanmelden()
 
 QStringList Meldingen::GetCapabilities()
 {
-    return {QStringLiteral("body"), QStringLiteral("actions"), QStringLiteral("icon-static"),
-            QStringLiteral("persistence")};
+    // body-markup: de kaartjes tonen <b>, <i>, <u> en links als opmaak (MeldingRegels::veiligeOpmaak).
+    // inhibitions: Inhibit/UnInhibit werken (zoals bij Plasma).
+    return {QStringLiteral("body"), QStringLiteral("body-markup"), QStringLiteral("actions"),
+            QStringLiteral("icon-static"), QStringLiteral("persistence"), QStringLiteral("inhibitions")};
 }
 
 QString Meldingen::GetServerInformation(QString &vendor, QString &version, QString &spec_version)
@@ -65,71 +122,114 @@ bool Meldingen::tijdInToekomst(const QString &tekst, const QDateTime &nu)
     return tot.isValid() && tot > nu;
 }
 
-bool Meldingen::nietStoren() const
+bool Meldingen::nietStoren(const QList<KdeBestand::Inhoud> &lagen) const
 {
-    const QString pad = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
-        + QStringLiteral("/plasmanotifyrc");
-    QSettings ini(pad, QSettings::IniFormat);
-    // KConfig zet een waarde met komma's niet tussen aanhalingstekens: QSettings leest die dan als lijst.
-    const QVariant waarde = ini.value(QStringLiteral("DoNotDisturb/Until"));
-    const QString tekst = waarde.typeId() == QMetaType::QStringList ? waarde.toStringList().join(QLatin1Char(','))
-                                                                    : waarde.toString();
-    return tijdInToekomst(tekst, QDateTime::currentDateTime());
+    // KConfig zet '2026,11,30,22,0,0' zonder aanhalingstekens; KdeBestand geeft de tekst zoals hij er staat.
+    return tijdInToekomst(KdeBestand::waarde(lagen, QStringLiteral("DoNotDisturb"), QStringLiteral("Until")),
+                          QDateTime::currentDateTime());
 }
 
 uint Meldingen::Notify(const QString &app_name, uint replaces_id, const QString &app_icon, const QString &summary,
                        const QString &body, const QStringList &actions, const QVariantMap &hints, int expire_timeout)
 {
-    const bool dringend = hints.value(QStringLiteral("urgency")).toUInt() == 2;
-    uint id = replaces_id;
-    int plek = -1;
-    if (id != 0) {
-        for (int i = 0; i < m_lijst.size(); ++i) {
-            if (m_lijst.at(i).toMap().value(QStringLiteral("id")).toUInt() == id) {
-                plek = i;
-                break;
-            }
-        }
-    }
-    if (plek < 0)
-        id = m_volgende++;
+    Kaart k;
+    k.appId = KdeBestand::kaleId(hints.value(QStringLiteral("desktop-entry")).toString());
+    const QString dienst = hints.value(QStringLiteral("x-kde-appname")).toString();
+    k.dienst = KdeBestand::geldigeId(dienst) ? dienst : QString();
 
-    // Het pictogram: de app_icon, anders image-path, anders het pictogram van de app (desktop-entry).
+    // Het pictogram: de app_icon, anders image-path, anders het pictogram van de app (zijn .desktop-bestand, of
+    // gewoon zijn naam: Flatpak-apps hebben een pictogram met de naam van de app).
     QString icoon = app_icon;
     if (icoon.isEmpty())
         icoon = hints.value(QStringLiteral("image-path")).toString();
+    const KdeBestand::App app = k.appId.isEmpty() ? KdeBestand::App() : KdeBestand::app(k.appId);
     if (icoon.isEmpty())
-        icoon = hints.value(QStringLiteral("desktop-entry")).toString();
+        icoon = !app.icoon.isEmpty() ? app.icoon : k.appId;
     if (icoon.startsWith(QLatin1String("file://")))
         icoon = icoon.mid(7);
 
-    QVariantList knoppen;
+    // KDE-diensten krijgen een BugOS-naam en -pictogram; een app zonder naam de naam uit zijn .desktop-bestand.
+    const MeldingRegels::Herkomst h = MeldingRegels::herkomst(k.dienst, app_name, icoon, nederlands());
+    k.app = !h.naam.isEmpty() ? h.naam : app.naam;
+    k.icoon = h.icoon;
+    k.kop = summary.left(MeldingRegels::MAX_KOP);
+    k.tekst = MeldingRegels::veiligeOpmaak(body);
+
     for (int i = 0; i + 1 < actions.size(); i += 2) {
         if (actions.at(i) == QLatin1String("default"))
             continue;   // de 'standaard'-actie is klikken op het kaartje zelf
-        knoppen.append(QVariantMap{{QStringLiteral("sleutel"), actions.at(i)}, {QStringLiteral("tekst"), actions.at(i + 1)}});
+        k.knoppen.append(QVariantMap{{QStringLiteral("sleutel"), actions.at(i)}, {QStringLiteral("tekst"), actions.at(i + 1)}});
     }
-    const bool heeftStandaard = actions.contains(QStringLiteral("default"));
+    k.standaard = actions.contains(QStringLiteral("default"));
+    k.dringend = hints.value(QStringLiteral("urgency")).toUInt() == 2;
+    // 'transient': een melding die alleen nu telt (bijv. volume); die bewaren we niet.
+    k.vluchtig = hints.value(QStringLiteral("transient")).toBool();
+    k.ms = expire_timeout;
+    return plaats(k, replaces_id, Bron::Fdo);
+}
+
+uint Meldingen::plaats(const Kaart &k, uint vervang, Bron bron)
+{
+    // Het nummer: dat van het kaartje dat vervangen wordt (als het nog in beeld is), anders een nieuw. Nooit 0: dat
+    // betekent in de specificatie 'geen'.
+    const int plek = vervang != 0 ? plekIn(m_lijst, vervang) : -1;
+    uint id = vervang;
+    if (plek < 0) {
+        id = m_volgende++;
+        if (id == 0)
+            id = m_volgende++;
+    }
+    const bool fdo = bron == Bron::Fdo;
+    // Komt er geen kaartje, terwijl het kaartje dat dit vervangt er nog staat: dat klopt niet meer, dus ook weg.
+    // Zonder sein NotificationClosed: de app hoort via vervallen() al dat zijn melding weg is (anders kreeg hij er twee).
+    auto oudeWeg = [this, plek, id]() {
+        if (plek < 0)
+            return;
+        delete m_klokken.take(id);
+        m_lijst.removeAt(plek);
+        Q_EMIT lijstVeranderd();
+    };
+
+    // Elke keer opnieuw gelezen (een klein bestand): zet je in Instellingen een app uit, dan geldt dat meteen.
+    const QList<KdeBestand::Inhoud> lagen = KdeBestand::lagen(QStringLiteral("plasmanotifyrc"));
+    const MeldingRegels::Beleid beleid = MeldingRegels::beleid(lagen, k.appId, k.dienst);
+    if (beleid.weg) {
+        oudeWeg();
+        if (fdo)
+            vervallen(id);
+        return id;
+    }
+    if (bron != Bron::Schil)
+        registreerApp(k.appId);
 
     const QVariantMap kaartje{
         {QStringLiteral("id"), id},
-        {QStringLiteral("app"), app_name},
-        {QStringLiteral("icoon"), icoon},
-        {QStringLiteral("kop"), summary},
-        {QStringLiteral("tekst"), body},
-        {QStringLiteral("knoppen"), knoppen},
-        {QStringLiteral("standaard"), heeftStandaard},
-        {QStringLiteral("dringend"), dringend},
+        {QStringLiteral("app"), k.app},
+        {QStringLiteral("icoon"), k.icoon},
+        {QStringLiteral("kop"), k.kop},
+        {QStringLiteral("tekst"), k.tekst},
+        {QStringLiteral("knoppen"), k.knoppen},
+        {QStringLiteral("standaard"), k.standaard},
+        {QStringLiteral("dringend"), k.dringend},
         {QStringLiteral("tijd"), QDateTime::currentDateTime().toString(QStringLiteral("HH:mm"))},
+        // Waar het vandaan komt: een knop gaat naar notify-send-apps (D-Bus) of terug naar het portaal of de schil.
+        {QStringLiteral("bron"), bronNaam(bron)},
     };
-    // 'transient': een melding die alleen nu telt (bijv. volume); die bewaren we niet.
-    if (!hints.value(QStringLiteral("transient")).toBool())
+    if (!k.vluchtig && beleid.bewaren)
         bewaarInGeschiedenis(kaartje);
 
-    if (nietStoren() && !dringend) {
-        // Niet storen: geen kaartje (wel in het meldingencentrum). De app hoort dat de melding 'vervallen' is, zodat
-        // hij niet blijft wachten.
-        QTimer::singleShot(0, this, [this, id]() { Q_EMIT NotificationClosed(id, 1); });
+    // Geen kaartje: deze app staat uit (Instellingen), 'niet storen' staat aan, of het is even stil (scherm delen).
+    // Een dringende melding komt er wel door, en een app die bij niet storen mag (/etc/xdg: energie, het
+    // Knipprogramma) ook. Het meldingencentrum heeft hem in elk geval (hierboven).
+    const bool stilNu = nietStoren(lagen) || !m_tegenhouders.isEmpty();
+    const bool tonen = !k.geenKaartje && beleid.kaartje && (!stilNu || k.dringend || beleid.ookBijNietStoren);
+    if (!tonen) {
+        oudeWeg();
+        if (!m_tegenhouders.isEmpty() && beleid.kaartje && !k.geenKaartje)
+            ++m_gemist;
+        // De app hoort dat de melding 'vervallen' is, zodat hij niet blijft wachten.
+        if (fdo)
+            vervallen(id);
         return id;
     }
     if (plek >= 0) {
@@ -141,20 +241,56 @@ uint Meldingen::Notify(const QString &app_name, uint replaces_id, const QString 
     }
 
     delete m_klokken.take(id);
-    if (!dringend && expire_timeout != 0) {
+    if (!k.dringend && k.ms != 0) {
         auto *klok = new QTimer(this);
         klok->setSingleShot(true);
         connect(klok, &QTimer::timeout, this, [this, id]() { weg(id, 1); });
-        klok->start(expire_timeout > 0 ? expire_timeout : STANDAARD_MS);
+        klok->start(k.ms > 0 ? k.ms : STANDAARD_MS);
         m_klokken.insert(id, klok);
     }
     Q_EMIT lijstVeranderd();
     return id;
 }
 
+void Meldingen::vervallen(uint id)
+{
+    QTimer::singleShot(0, this, [this, id]() { Q_EMIT NotificationClosed(id, 1); });
+}
+
+Meldingen::Bron Meldingen::bronVan(uint id) const
+{
+    // Eerst wat in beeld is, dan het meldingencentrum (een knop op een oude melding).
+    int i = plekIn(m_lijst, id);
+    QString bron;
+    if (i >= 0)
+        bron = m_lijst.at(i).toMap().value(QStringLiteral("bron")).toString();
+    else if ((i = plekIn(m_geschiedenis, id)) >= 0)
+        bron = m_geschiedenis.at(i).toMap().value(QStringLiteral("bron")).toString();
+    if (bron == QLatin1String("portaal"))
+        return Bron::Portaal;
+    if (bron == QLatin1String("schil"))
+        return Bron::Schil;
+    return Bron::Fdo;
+}
+
+bool Meldingen::inBeeld(uint id) const
+{
+    return plekIn(m_lijst, id) >= 0;
+}
+
 void Meldingen::CloseNotification(uint id)
 {
+    // Een app mag alleen zijn eigen soort kaartjes sluiten: niet die van het portaal of van de schil (zo kan een
+    // programma niet raden en andermans melding wegklikken).
+    if ((plekIn(m_lijst, id) >= 0 || plekIn(m_geschiedenis, id) >= 0) && bronVan(id) != Bron::Fdo)
+        return;
     // De app zegt zelf dat de melding niet meer klopt: ook uit het meldingencentrum.
+    uitGeschiedenis(id);
+    weg(id, 3);
+}
+
+void Meldingen::trekIn(uint id)
+{
     uitGeschiedenis(id);
     weg(id, 3);
 }
@@ -166,33 +302,46 @@ void Meldingen::sluit(uint id)
 
 void Meldingen::actie(uint id, const QString &sleutel)
 {
+    const QString s = sleutel.isEmpty() ? QStringLiteral("default") : sleutel;
+    if (bronVan(id) == Bron::Fdo)
+        Q_EMIT ActionInvoked(id, s);
+    else
+        Q_EMIT andereActie(id, s);
     uitGeschiedenis(id);   // gedaan: hoeft niet meer in het meldingencentrum
-    Q_EMIT ActionInvoked(id, sleutel.isEmpty() ? QStringLiteral("default") : sleutel);
+    weg(id, 2);
+}
+
+void Meldingen::actieUitGeschiedenis(uint id, const QString &sleutel)
+{
+    const QString s = sleutel.isEmpty() ? QStringLiteral("default") : sleutel;
+    if (bronVan(id) == Bron::Fdo)
+        Q_EMIT ActionInvoked(id, s);
+    else
+        Q_EMIT andereActie(id, s);
+    uitGeschiedenis(id);
     weg(id, 2);
 }
 
 void Meldingen::weg(uint id, uint reden)
 {
     delete m_klokken.take(id);
-    for (int i = 0; i < m_lijst.size(); ++i) {
-        if (m_lijst.at(i).toMap().value(QStringLiteral("id")).toUInt() == id) {
-            m_lijst.removeAt(i);
-            Q_EMIT lijstVeranderd();
-            Q_EMIT NotificationClosed(id, reden);
-            return;
-        }
-    }
+    const int i = plekIn(m_lijst, id);
+    if (i < 0)
+        return;
+    const bool fdo = m_lijst.at(i).toMap().value(QStringLiteral("bron")).toString() == QLatin1String("fdo");
+    m_lijst.removeAt(i);
+    Q_EMIT lijstVeranderd();
+    // Alleen notify-send-apps luisteren naar NotificationClosed; het portaal kent geen 'gesloten'.
+    if (fdo)
+        Q_EMIT NotificationClosed(id, reden);
 }
 
 void Meldingen::bewaarInGeschiedenis(const QVariantMap &kaartje)
 {
     const uint id = kaartje.value(QStringLiteral("id")).toUInt();
-    for (int i = 0; i < m_geschiedenis.size(); ++i) {
-        if (m_geschiedenis.at(i).toMap().value(QStringLiteral("id")).toUInt() == id) {
-            m_geschiedenis.removeAt(i);   // een vervangen melding (replaces_id): de nieuwe bovenaan
-            break;
-        }
-    }
+    const int i = plekIn(m_geschiedenis, id);
+    if (i >= 0)
+        m_geschiedenis.removeAt(i);   // een vervangen melding (replaces_id): de nieuwe bovenaan
     m_geschiedenis.prepend(kaartje);
     while (m_geschiedenis.size() > MAX_GESCHIEDENIS)
         m_geschiedenis.removeLast();
@@ -202,14 +351,12 @@ void Meldingen::bewaarInGeschiedenis(const QVariantMap &kaartje)
 
 void Meldingen::uitGeschiedenis(uint id)
 {
-    for (int i = 0; i < m_geschiedenis.size(); ++i) {
-        if (m_geschiedenis.at(i).toMap().value(QStringLiteral("id")).toUInt() == id) {
-            m_geschiedenis.removeAt(i);
-            m_ongelezen = qMin(m_ongelezen, int(m_geschiedenis.size()));
-            Q_EMIT geschiedenisVeranderd();
-            return;
-        }
-    }
+    const int i = plekIn(m_geschiedenis, id);
+    if (i < 0)
+        return;
+    m_geschiedenis.removeAt(i);
+    m_ongelezen = qMin(m_ongelezen, int(m_geschiedenis.size()));
+    Q_EMIT geschiedenisVeranderd();
 }
 
 void Meldingen::wisGeschiedenis()
@@ -227,9 +374,125 @@ void Meldingen::allesGelezen()
     Q_EMIT geschiedenisVeranderd();
 }
 
-void Meldingen::actieUitGeschiedenis(uint id, const QString &sleutel)
+uint Meldingen::eigenMelding(const QString &kop, const QString &tekst, const QString &icoon)
 {
-    Q_EMIT ActionInvoked(id, sleutel.isEmpty() ? QStringLiteral("default") : sleutel);
-    uitGeschiedenis(id);
-    weg(id, 2);
+    Kaart k;
+    k.app = QStringLiteral("BugOS");
+    k.icoon = icoon.isEmpty() ? QStringLiteral("bugos-logo") : icoon;
+    k.kop = kop.left(MeldingRegels::MAX_KOP);
+    k.tekst = MeldingRegels::alsOpmaak(tekst);
+    return plaats(k, 0, Bron::Schil);
+}
+
+void Meldingen::registreerApp(const QString &appId)
+{
+    // Instellingen > Meldingen toont de apps die al eens een melding gaven: de groepen [Applications][<app>] in
+    // plasmanotifyrc. Plasma schreef daar 'Seen=true'; zonder Plasma doen wij dat, anders kon je een app die pas in
+    // de nieuwe schil meldingen gaf nooit uitzetten. Eén keer per app per sessie, en alleen voor een echte app (met
+    // een .desktop-bestand dat niet verborgen is), net als Plasma.
+    if (appId.isEmpty() || m_bekendeApps.contains(appId))
+        return;
+    m_bekendeApps.insert(appId);
+    // BugOS zelf staat bewust niet in die lijst: updates en 'opnieuw opstarten' moet je blijven zien (Instellingen
+    // laat je die ook niet uitzetten).
+    if (appId.startsWith(QLatin1String("bugos")) || appId.startsWith(QLatin1String("org.bugos")))
+        return;
+    const KdeBestand::App app = KdeBestand::app(appId);
+    if (!app.gevonden || app.verborgen)
+        return;
+    const QString eigen = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+        + QStringLiteral("/plasmanotifyrc");
+    if (KdeBestand::lees(eigen).contains(QStringLiteral("Applications/") + appId))
+        return;   // al bekend (jouw keuze, of Plasma zag hem al)
+    // Via kwriteconfig6, met de sloten van KConfig: Instellingen schrijft hetzelfde bestand. appId is gecontroleerd
+    // (KdeBestand::geldigeId): geen ']', geen '/', geen '--', dus geen andere groep en geen optie.
+    const QString kw = QStandardPaths::findExecutable(QStringLiteral("kwriteconfig6"));
+    if (kw.isEmpty())
+        return;
+    QProcess::startDetached(kw, {QStringLiteral("--file"), QStringLiteral("plasmanotifyrc"), QStringLiteral("--group"),
+                                 QStringLiteral("Applications"), QStringLiteral("--group"), appId, QStringLiteral("--key"),
+                                 QStringLiteral("Seen"), QStringLiteral("true")});
+}
+
+// ------------------------------------------------------------------------------------------- even stil (Inhibit)
+
+uint Meldingen::Inhibit(const QString &desktop_entry, const QString &reason, const QVariantMap &hints)
+{
+    Q_UNUSED(hints)
+    // Wie het vraagt: de unieke naam op de bus (':1.42'). Verdwijnt die, dan houdt dit stil zijn vanzelf op.
+    const QString dienst = calledFromDBus() ? message().service() : QString();
+    uint koekje = ++m_laatsteKoekje;
+    if (koekje == 0)
+        koekje = ++m_laatsteKoekje;   // 0 betekent 'mislukt'
+    m_tegenhouders.insert(koekje, Tegenhouder{KdeBestand::kaleId(desktop_entry), reason.left(200), dienst});
+    if (!dienst.isEmpty())
+        m_wachter->addWatchedService(dienst);
+    Q_EMIT stilVeranderd();
+    return koekje;
+}
+
+void Meldingen::UnInhibit(uint cookie)
+{
+    // Alleen wie het stil zette mag het weer opheffen (of de schil zelf); een ander programma kan niet raden en
+    // andermans stilte opheffen.
+    const auto it = m_tegenhouders.constFind(cookie);
+    if (it == m_tegenhouders.constEnd())
+        return;
+    if (calledFromDBus() && !it->dienst.isEmpty() && it->dienst != message().service())
+        return;
+    stilVoorbij({cookie});
+}
+
+void Meldingen::stilVoorbij(const QList<uint> &koekjes)
+{
+    bool veranderd = false;
+    for (uint koekje : koekjes) {
+        const auto it = m_tegenhouders.constFind(koekje);
+        if (it == m_tegenhouders.constEnd())
+            continue;
+        const QString dienst = it->dienst;
+        m_tegenhouders.erase(it);
+        veranderd = true;
+        // Niemand van die naam houdt nog iets stil: dan hoeven we hem ook niet meer in de gaten te houden.
+        bool nog = false;
+        for (const Tegenhouder &t : std::as_const(m_tegenhouders))
+            nog = nog || t.dienst == dienst;
+        if (!nog && !dienst.isEmpty())
+            m_wachter->removeWatchedService(dienst);
+    }
+    if (!veranderd)
+        return;
+    Q_EMIT stilVeranderd();
+    if (!m_tegenhouders.isEmpty() || m_gemist == 0)
+        return;
+    // Weer gewoon: zeg in één kaartje hoeveel er binnenkwamen (zoals Plasma). Vluchtig: het meldingencentrum heeft
+    // de meldingen zelf al.
+    const int aantal = m_gemist;
+    m_gemist = 0;
+    Kaart k;
+    k.app = QStringLiteral("BugOS");
+    k.icoon = QStringLiteral("preferences-desktop-notification-bell");
+    k.kop = tr("Meldingen stonden even stil", "Notifications were paused");
+    k.tekst = MeldingRegels::alsOpmaak(
+        aantal == 1 ? tr("Er kwam 1 melding binnen. Je vindt hem onder de bel.",
+                         "1 notification came in. You can find it under the bell.")
+                    : tr("Er kwamen %1 meldingen binnen. Je vindt ze onder de bel.",
+                         "%1 notifications came in. You can find them under the bell.").arg(aantal));
+    k.vluchtig = true;
+    plaats(k, 0, Bron::Schil);
+}
+
+QString Meldingen::stilDoor() const
+{
+    QStringList namen;
+    for (const Tegenhouder &t : m_tegenhouders) {
+        QString naam;
+        if (!t.appId.isEmpty()) {
+            const KdeBestand::App app = KdeBestand::app(t.appId);
+            naam = app.naam.isEmpty() ? t.appId : app.naam;
+        }
+        if (!naam.isEmpty() && !namen.contains(naam))
+            namen << naam;
+    }
+    return namen.join(QStringLiteral(", "));
 }
