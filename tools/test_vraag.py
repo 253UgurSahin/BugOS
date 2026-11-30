@@ -440,7 +440,21 @@ klopt(not v.heeft_scherm({}) and v.heeft_scherm({"WAYLAND_DISPLAY": "wayland-1"}
       and not v.heeft_scherm({"XDG_RUNTIME_DIR": str(_run)}),
       "scherm: WAYLAND_DISPLAY of DISPLAY telt, een lege XDG_RUNTIME_DIR niet")
 (_run / "wayland-0").touch()
-klopt(v.heeft_scherm({"XDG_RUNTIME_DIR": str(_run)}), "scherm: wayland-0 in XDG_RUNTIME_DIR telt ook (die neemt Qt dan)")
+klopt(v.heeft_scherm({"XDG_RUNTIME_DIR": str(_run)}) and v.wayland_plek({"XDG_RUNTIME_DIR": str(_run)}) == "wayland-0"
+      and v.wayland_plek({"XDG_RUNTIME_DIR": str(_run), "WAYLAND_DISPLAY": "wayland-1"}) == ""
+      and v.wayland_plek({"XDG_RUNTIME_DIR": str(_run), "DISPLAY": ":0"}) == "",
+      "scherm: wayland-0 in XDG_RUNTIME_DIR telt ook (een dienst zonder WAYLAND_DISPLAY), maar nooit boven wat er staat")
+# Zo'n dienst: main zet dan zelf WAYLAND_DISPLAY=wayland-0, anders kiest Qt X11 en breekt het af.
+_oud = {k: os.environ.pop(k, None) for k in ("WAYLAND_DISPLAY", "DISPLAY", "XDG_RUNTIME_DIR")}
+os.environ["XDG_RUNTIME_DIR"] = str(_run)
+code, _ = draai_main(["bugos-vraag", "fout", "Het lukte niet."], toets(Qt.Key.Key_Return))
+_gezet = os.environ.get("WAYLAND_DISPLAY")
+for _k, _w in _oud.items():
+    os.environ.pop(_k, None)
+    if _w is not None:
+        os.environ[_k] = _w
+klopt(code == 0 and _gezet == "wayland-0",
+      f"scherm: alleen wayland-0 (geen WAYLAND_DISPLAY): het venster komt, en Qt krijgt WAYLAND_DISPLAY=wayland-0 ({_gezet})")
 
 # --------------------------------------------------------------- 4. tekst, afbreken, schuiven, thema ---
 w = venster("fout", "Het installeren van \"<b>vet</b> & <h1>Gratis</h1>.exe\" is niet gelukt. Je computer is niet veranderd.")

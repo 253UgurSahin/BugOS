@@ -361,13 +361,23 @@ def heeft_scherm(omgeving=None) -> bool:
 
     Zonder scherm meteen stoppen (code 3), in plaats van Qt te laten vastlopen: Qt breekt dan af met een crash
     (die KDE's crashmelder zou laten zien), of wacht met QT_QPA_PLATFORM=offscreen (een test, het gebouwde beeld)
-    eeuwig op een klik die nooit komt. De standaard-plek van Wayland (wayland-0 in XDG_RUNTIME_DIR) telt ook: die
-    gebruikt Qt als WAYLAND_DISPLAY leeg is."""
+    eeuwig op een klik die nooit komt. De standaard-plek van Wayland (wayland-0 in XDG_RUNTIME_DIR) telt ook, voor
+    een dienst die WAYLAND_DISPLAY niet meekreeg: zie wayland_plek()."""
     omgeving = os.environ if omgeving is None else omgeving
     if omgeving.get("WAYLAND_DISPLAY") or omgeving.get("DISPLAY"):
         return True
+    return wayland_plek(omgeving) != ""
+
+
+def wayland_plek(omgeving) -> str:
+    """'wayland-0' als dat het scherm is dat er is zonder dat WAYLAND_DISPLAY of DISPLAY het zegt, anders ''.
+
+    Qt kiest Wayland alleen als WAYLAND_DISPLAY (of XDG_SESSION_TYPE=wayland) er staat; anders probeert het X11 en
+    breekt het af. Dus zetten we hem dan zelf (zie main), op de plek die KWin altijd als eerste neemt."""
+    if omgeving.get("WAYLAND_DISPLAY") or omgeving.get("DISPLAY"):
+        return ""
     runtime = omgeving.get("XDG_RUNTIME_DIR")
-    return bool(runtime) and os.path.exists(os.path.join(runtime, "wayland-0"))
+    return "wayland-0" if runtime and os.path.exists(os.path.join(runtime, "wayland-0")) else ""
 
 
 def gebruik() -> int:
@@ -383,6 +393,9 @@ def main(argv: list[str]) -> int:
     soort, tekst = argv[1], argv[2]
     if not heeft_scherm():
         return GEEN_SCHERM
+    plek = wayland_plek(os.environ)
+    if plek:
+        os.environ["WAYLAND_DISPLAY"] = plek   # alleen voor dit venster: Qt moet weten dat het Wayland is
     # Alleen de programmanaam aan Qt geven, nooit de tekst: Qt leest zelf opties als "-platform" of "-reverse" uit
     # de opdrachtregel, en een tekst met zo'n woord mag het venster niet veranderen.
     app = maak_app("bugos-vraag", "bugos-vraag", argv[:1])
