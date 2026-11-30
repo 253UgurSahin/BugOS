@@ -12,13 +12,14 @@ import getpass
 import os
 from pathlib import Path
 
-from bugos_ui import lijn_icoon, platte_tip, px, t
+from bugos_ui import platte_tip, t
 from bugos_drives import Schijf, schijven
 from bugos_files_plekken import HERKOMST_ROL, INFO_ROL, PAD_ROL, plekken, schijf_van, thuis, zit_in
 from bugos_files_acties import prullenbak_inhoud
+from bugos_files_onderdelen import kruimel_delen, vul_kruimels
 from PySide6.QtCore import QModelIndex, Qt
-from PySide6.QtGui import QFontMetrics, QStandardItem
-from PySide6.QtWidgets import QLabel, QPushButton
+from PySide6.QtGui import QStandardItem
+from PySide6.QtWidgets import QPushButton
 
 
 class Navigeren:
@@ -278,71 +279,8 @@ class Navigeren:
             return
         self.setWindowTitle(self.venster_titel())
         self.pas_knoppen()
-        # Van waar tellen we? Thuis, een schijf, of de hele computer.
-        delen: list[tuple[str, Path]] = []
-        wortel_naam, wortel = t("Computer", "Computer"), Path("/")
-        if hier:
-            wortel_naam, wortel = hier.naam, Path(hier.wortel)
-        if wortel == Path("/") and (self.huidig == thuis() or zit_in(self.huidig, thuis())):
-            wortel_naam, wortel = t("Thuis", "Home"), thuis()
-        delen.append((wortel_naam, wortel))
-        try:
-            rest = self.huidig.resolve().relative_to(wortel.resolve()).parts
-        except ValueError:
-            rest = self.huidig.parts[1:]
-        p = wortel
-        for deel in rest:
-            p = p / deel
-            delen.append((deel, p))
-        if len(delen) > 5:
-            delen = delen[:1] + [("…", delen[-4][1])] + delen[-3:]
-        # Past het niet in de balk? Lange namen in het midden inkorten ('Geschie…stuk', de hele naam als tip), en
-        # zo nodig meer mappen achter '…' zetten. De laatste (waar je nu bent) blijft zo lang mogelijk heel (U272).
-        # Meten met een echte knop in de stijl van het pad: de letter en wat een knop om zijn tekst heen nodig heeft.
-        proef = QPushButton("x", self.pad_vak)
-        proef.setObjectName("kruimel")
-        proef.setProperty("laatste", "true")   # vet: reken ruim
-        proef.ensurePolished()
-        fm = QFontMetrics(proef.font())
-        rand = proef.sizeHint().width() - fm.horizontalAdvance("x") + 16   # plus het pijltje ervoor
-        proef.deleteLater()
+        # Van waar tellen we (Thuis, een schijf of de hele computer), en de kruimels passend in de balk (U272/U281).
+        # Dat staat in bugos_files_onderdelen, zodat de BugOS-bestandskiezer (bugos_kiezer) precies hetzelfde pad
+        # bouwt. De breedte onthouden we hier: pad_passend bouwt het pad alleen opnieuw als die verandert.
         self._pad_breedte = self.pad_vak.width()
-        ruimte = max(self.pad_vak.width() - 20, px(200))
-        kort, lang = px(110), max(ruimte // 2, px(140))
-
-        def breedte(lijst) -> int:
-            return sum(min(fm.horizontalAdvance(n), lang if j == len(lijst) - 1 else kort) + rand
-                       for j, (n, _d) in enumerate(lijst))
-
-        while breedte(delen) > ruimte and len(delen) > 2:
-            if delen[1][0] == "…":
-                if len(delen) <= 3:
-                    break
-                delen = delen[:2] + delen[3:]
-                delen[1] = ("…", delen[2][1].parent)
-            else:
-                delen = delen[:1] + [("…", delen[1][1])] + delen[2:]
-        for i, (naam, doel) in enumerate(delen):
-            if i:
-                pijl = QLabel()
-                pijl.setPixmap(lijn_icoon("rechts", "tekst3", 14, gekozen=None).pixmap(14, 14))
-                self.pad_lay.addWidget(pijl)
-            if i == len(delen) - 1:   # de laatste krijgt wat er over is
-                maxw = max(ruimte - sum(min(fm.horizontalAdvance(n), kort) + rand for n, _d in delen[:-1]) - rand,
-                           px(60))
-            else:
-                maxw = kort
-            zichtbaar = fm.elidedText(naam, Qt.TextElideMode.ElideMiddle, maxw)
-            k = QPushButton(zichtbaar.replace("&", "&&"))   # een & in een mapnaam is geen sneltoets (U210)
-            if zichtbaar != naam:
-                k.setToolTip(platte_tip(naam))
-            # Een schermlezer hoort de hele naam, ook als hij ingekort is; '…' zegt welke map hij opent (U281).
-            k.setAccessibleName(doel.name if naam == "…" else naam)
-            if naam == "…":
-                k.setToolTip(platte_tip(str(doel)))
-            k.setObjectName("kruimel")
-            k.setProperty("laatste", "true" if i == len(delen) - 1 else "false")
-            k.setCursor(Qt.CursorShape.PointingHandCursor)
-            k.clicked.connect(lambda _=False, d=doel: self.ga_naar(d))
-            self.pad_lay.addWidget(k)
-        self.pad_lay.addStretch(1)
+        vul_kruimels(self.pad_vak, self.pad_lay, kruimel_delen(self.huidig, hier), self.ga_naar)
