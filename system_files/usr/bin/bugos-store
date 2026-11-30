@@ -1293,6 +1293,115 @@ class AppPagina(QWidget):
         self.weg_knop.setEnabled(w.bezig_met is None)
 
 
+# ============================================================ de pagina Windows-programma's: de regels ===
+# Onder de programma's die je al hebt (LokaleRij) staan op die pagina twee lijsten (Winkel.windows_lijsten, de
+# gegevens in windows-apps.json): een app van Flathub die doet wat een bekend Windows-programma deed (AlternatiefRij),
+# en een paar echte Windows-programma's van de maker zelf (WineRij). Beide in de stijl van AppRij, zoals Instellingen
+# > Geïnstalleerde apps. (Geen methode met een naam die met 'installeer' begint: tools/test_os_apps.py zoekt de
+# eerste daarvan en verwacht daar Winkel's eigen methode.)
+
+class AlternatiefRij(AppRij):
+    """'Gebruikte je dit op Windows?': één app van Flathub die hetzelfde doet als een bekend Windows-programma
+    (Paint -> KolourPaint). Installeren gaat zoals bij elke app in de Winkel (Winkel.installeer: flatpak, met
+    'Bezig… 45%' op de knop); daarna Openen, en Verwijderen (met de vraag van de Winkel). Zit de app al in BugOS
+    zelf (Kate), dan alleen Openen: er is niets te installeren of te verwijderen.
+
+    Dezelfde regels als AppKaart.ververs en AppKaart.klik, alleen als regel in een lijst. De Winkel ververst deze
+    regels zelf (Winkel.windows_ververs): ververs_alles kijkt alleen naar de kaarten in het raster."""
+
+    def __init__(self, app: dict, icoon_, uitleg_: str, winkel: "Winkel"):
+        weg = Knop(t("Verwijderen", "Remove"), "stil")
+        knop = Knop(t("Installeren", "Install"), "hoofd")
+        super().__init__(icoon_, app_naam(app), uitleg_, [weg, knop])
+        self.app, self.winkel, self.weg, self.knop = app, winkel, weg, knop
+        weg.clicked.connect(lambda _c=False: self.winkel.windows_verwijder(self.app))
+        knop.clicked.connect(lambda _c=False: self.klik())
+        self.ververs()
+
+    def systeem_pad(self) -> Path | None:
+        """Het .desktop-bestand als deze app als gewoon programma op de computer staat (Kate zit in BugOS zelf),
+        anders None. Uit systeem_ids (elke starter van het systeem), niet uit 'systeem': dat kent alleen de apps
+        uit de catalogus van de Winkel, en Kate staat daar niet in."""
+        return self.winkel.systeem_ids.get(self.app["id"].lower())
+
+    def ververs(self) -> None:
+        """De knoppen bij wat er nu is: aan het installeren of verwijderen, geïnstalleerd (als Flatpak, of in BugOS
+        zelf), of nog niet. Eén ding tegelijk: flatpak kan niet twee dingen tegelijk (net als op de kaarten)."""
+        w = self.winkel
+        bezig = w.bezig_met == self.app["id"]
+        flatpak = self.app["id"] in w.flatpaks
+        er_al = flatpak or self.systeem_pad() is not None
+        # Verwijderen alleen voor een Flatpak: wat in BugOS zelf zit, kun je niet los weghalen.
+        self.weg.setVisible(flatpak and not bezig)
+        self.weg.setEnabled(w.bezig_met is None)
+        if bezig:
+            self.knop.setText(w.bezig_knop_tekst())   # 'Bezig… 45%', zoals op de kaart (C-11)
+            self.knop.setEnabled(False)
+        elif er_al:
+            self.knop.setText(t("Openen", "Open"))
+            self.knop.setProperty("soort", "rand")
+            self.knop.setEnabled(True)
+        else:
+            self.knop.setText(t("Installeren", "Install"))
+            self.knop.setProperty("soort", "hoofd")
+            self.knop.setEnabled(w.bezig_met is None)
+        # Een andere soort knop (rood of met een rand) zie je pas na opnieuw opmaken.
+        self.knop.style().unpolish(self.knop)
+        self.knop.style().polish(self.knop)
+
+    def klik(self) -> None:
+        """Openen als de app er is (een Flatpak, of een programma van BugOS zelf), anders installeren."""
+        w = self.winkel
+        pad = self.systeem_pad()
+        if self.app["id"] in w.flatpaks:
+            start("flatpak", "run", self.app["id"])
+        elif pad is not None:
+            # Zoals AppKaart: het .desktop-bestand starten, net als het startmenu.
+            if bestaat("kioclient"):
+                start("kioclient", "exec", str(pad))
+            else:
+                start("gio", "launch", str(pad))
+        else:
+            w.installeer(self.app)
+            w.windows_ververs()   # meteen 'Bezig…' op deze regel (ververs_alles kent de regels niet)
+
+
+class WineRij(AppRij):
+    """Een echt Windows-programma dat goed werkt met Wine (Notepad++, 7-Zip, WinMerge), van de maker zelf.
+
+    Installeren: de Winkel haalt de nieuwste versie bij GitHub, controleert de vingerafdruk (sha256) en start pas
+    dan het installatieprogramma met bugos-exe (Winkel.wine_halen, bugos_wine_apps). Tijdens het downloaden staat
+    er 'Bezig… 45%' op de knop, en kan er geen tweede tegelijk. Staat het programma in 'Programma's en onderdelen'
+    van Wine (Winkel.lokaal, dus bugos_windows.programmas()), dan Openen."""
+
+    def __init__(self, programma: dict, winkel: "Winkel"):
+        knop = Knop(t("Installeren", "Install"), "hoofd")
+        # Het pictogram van een Windows-programma in BugOS, zoals bij 'Je Windows-programma's': het eigen
+        # pictogram van het programma zit nog in zijn installatieprogramma.
+        super().__init__("bugos-exe", programma["naam"], tekst(programma), [knop])
+        self.programma, self.winkel, self.knop = programma, winkel, knop
+        knop.clicked.connect(lambda _c=False: self.winkel.wine_klik(self.programma))
+        self.ververs()
+
+    def ververs(self) -> None:
+        w = self.winkel
+        bezig = getattr(w, "wine_bezig", None)   # de sleutel van het programma dat nu gedownload wordt, of None
+        if bezig == self.programma["sleutel"]:
+            tekst_, soort, aan = w.wine_knop_tekst(), "hoofd", False
+        elif w.wine_erop(self.programma):
+            tekst_, soort, aan = t("Openen", "Open"), "rand", True
+        else:
+            tekst_, soort, aan = t("Installeren", "Install"), "hoofd", bezig is None
+        # Alleen wat verandert: tijdens het downloaden komt dit vijf keer per seconde langs.
+        if self.knop.text() != tekst_:
+            self.knop.setText(tekst_)
+        if self.knop.property("soort") != soort:
+            self.knop.setProperty("soort", soort)
+            self.knop.style().unpolish(self.knop)
+            self.knop.style().polish(self.knop)
+        self.knop.setEnabled(aan)
+
+
 class Winkel(Venster):
     def __init__(self, catalogus: dict, opdracht: list[str] | None = None):
         """opdracht: de argumenten waarmee de Winkel gestart werd ('--zoek <tekst>', 'appstream://<id>', een
@@ -2369,7 +2478,8 @@ class Winkel(Venster):
 
     def pagina_windows(self, lay: QVBoxLayout) -> None:
         """Windows-programma's: wat het is, een programma installeren (.exe of .msi), de onderdelen van Microsoft
-        (bugos-windows), en de programma's die je al hebt als lijst (verwijderen met hun eigen verwijderprogramma)."""
+        (bugos-windows), en daaronder de lijsten (windows_lijsten, onderaan de Winkel): de programma's die je al
+        hebt, 'Gebruikte je dit op Windows?' en een paar echte Windows-programma's, elk met Installeren of Openen."""
         installeer = Knop(t("Een Windows-programma installeren…", "Install a Windows program…"), "hoofd")
         installeer.clicked.connect(lambda _c=False: self.kies_exe())
         meer = Knop(t("Onderdelen en instellingen", "Components and settings"), "rand")
@@ -2379,8 +2489,7 @@ class Winkel(Venster):
             "of er een app voor in de Winkel staat.",
             "Programs for Windows (.exe or .msi) work on BugOS through Wine. Not everything works equally well: first "
             "check whether the Store has an app for it."), [installeer, meer]))
-        self.lijst_groep(lay, t("Geïnstalleerd", "Installed"),
-                         [LokaleRij(a, self) for a in self.lokaal if a["soort"] == "windows"])
+        self.windows_lijsten(lay)
 
     def pagina_android(self, lay: QVBoxLayout) -> None:
         """Android-apps (Waydroid): klaarzetten of openen, een .apk installeren, en de Android-apps die je hebt als
@@ -2530,6 +2639,305 @@ class Winkel(Venster):
             self.opdracht_melding.zet(t("Typ hierboven wat je zoekt, bijvoorbeeld \"muziek\" of \"Zoom\".",
                                         "Type above what you are looking for, for example \"music\" or \"Zoom\"."),
                                       "info")
+
+    # ---------------------------------------------------------------- Windows-programma's: de lijsten
+    # Hoort bij pagina_windows (hierboven, bij Microsoft 365 en Android). De wens van de eigenaar: 'een lijst met apps
+    # en een knop Installeren'. Wat de Winkel hiervoor onthoudt (wine_bezig, wine_stand, _wine_...), maakt hij pas als
+    # het nodig is (getattr), net als 'klus' en 'sluit_na': zo blijft __init__ zoals hij was.
+
+    def windows_lijsten(self, lay: QVBoxLayout) -> None:
+        """De lijsten onder de kaart van de pagina Windows-programma's, elk met een kopje:
+          1. 'Je Windows-programma's': wat je al installeerde (LokaleRij: Openen, en Verwijderen met het eigen
+             verwijderprogramma). Alleen als er iets is;
+          2. 'Gebruikte je dit op Windows?': een app van Flathub die hetzelfde doet als een bekend Windows-programma
+             (AlternatiefRij). Eerst deze: een app voor BugOS werkt beter dan een Windows-programma via Wine;
+          3. 'Echte Windows-programma's': een paar die goed werken met Wine, van de maker zelf (WineRij).
+        De lijsten 2 en 3 komen uit windows-apps.json (bugos_wine_apps.lees). Is dat bestand kapot of weg, dan staan
+        ze er niet (geen leeg kopje), en werkt de rest van de pagina gewoon."""
+        import bugos_wine_apps as wa
+        self.windows_verbind()
+        data = wa.lees()
+        self.windows_groep(lay, t("Je Windows-programma's", "Your Windows programs"), "",
+                           [LokaleRij(a, self) for a in self.lokaal if a["soort"] == "windows"])
+        self.windows_groep(lay, t("Gebruikte je dit op Windows?", "Did you use this on Windows?"),
+                           t("Deze apps doen hetzelfde, en werken beter op BugOS.",
+                             "These apps do the same, and work better on BugOS."),
+                           [self.alternatief_rij(a) for a in data["alternatieven"]])
+        self.windows_groep(lay, t("Echte Windows-programma's", "Real Windows programs"),
+                           t("Deze werken goed met Wine. BugOS haalt ze bij de maker zelf en controleert elke "
+                             "download voordat het installatieprogramma start.",
+                             "These work well with Wine. BugOS gets them from the maker itself and checks every "
+                             "download before the installer starts."),
+                           [WineRij(p, self) for p in data["wine"]])
+
+    def windows_groep(self, lay: QVBoxLayout, kopje: str, uitleg_: str, rijen: list) -> None:
+        """Een kopje, eventueel één regel uitleg eronder, en de regels in één kaart (Groep), zoals lijst_groep (en
+        Instellingen > Geïnstalleerde apps). Kopje en uitleg dicht op elkaar (een eigen layout met 2 px ertussen):
+        met de gewone ruimte van de pagina (14 px) leek de uitleg bij de lijst erboven te horen. Zonder regels:
+        niets, ook geen kopje."""
+        if not rijen:
+            return
+        kop = QVBoxLayout()
+        kop.setSpacing(2)
+        kop.addWidget(label(kopje, "kop3"))
+        if uitleg_:
+            kop.addWidget(label(uitleg_, "klein"))
+        lay.addLayout(kop)
+        groep = Groep()
+        groep.lay.setContentsMargins(4, 4, 4, 4)   # zoals Pagina.kaart() in bugos_shell (en lijst_groep)
+        for r in rijen:
+            groep.voeg(r)
+        lay.addWidget(groep)
+
+    def alternatief_rij(self, a: dict) -> AlternatiefRij:
+        """Eén regel van 'Gebruikte je dit op Windows?'. Naam, uitleg en pictogram komen uit Flathub's lijst als die
+        er al is (entry_van; dezelfde naam als overal in de Winkel, ook in je eigen taal), anders uit
+        windows-apps.json. Geen pictogram te vinden: het gewone tegeltje voor een app, nooit een leeg vakje.
+        Daaronder: 'Voor Paint. Ziet eruit en werkt zoals de klassieke Paint.' (dezelfde woorden als 'Haal alles
+        van je oude pc' in BugOS Switch gebruikt)."""
+        e = self.entry_van(a["id"])
+        if a["id"].lower() in self.op_id:
+            app = entry_naar_app(e)
+        else:
+            app = {"id": a["id"], "naam": a["naam"], "nl": a["nl"], "en": a["en"]}
+        pm = flathub_icoon(e, 64)   # groter dan de 22 px van de regel: blijft scherp bij 150 %
+        icoon_ = QIcon(pm) if not pm.isNull() else "lijn:apps"
+        windows = a["windows_en"] if TAAL != "nl" and a.get("windows_en") else a["windows"]
+        return AlternatiefRij(app, icoon_, t("Voor {w}. ", "For {w}. ").format(w=windows) + tekst(a), self)
+
+    def windows_verbind(self) -> None:
+        """Eén keer per venster: als flatpak begint, iets schrijft (de voortgang) of klaar is, ook de regels van deze
+        pagina verversen. ververs_alles kijkt alleen naar de kaarten in het raster en naar de app-pagina, niet naar
+        regels in lokaal_kaarten: zonder dit bleef 'Installeren' staan tot je de pagina opnieuw opende.
+        De Winkel hing zijn eigen stappen (flatpak_schrijft, klaar) al in __init__ aan dezelfde seinen, en Qt roept ze
+        in die volgorde aan: als deze regels verversen, weet de Winkel dus al hoe ver het is en wat er nu op staat.
+        Staat de pagina niet open, dan zijn er geen regels en doet dit niets."""
+        if getattr(self, "_windows_verbonden", False):
+            return
+        self._windows_verbonden = True
+        self.proces.started.connect(lambda: self.windows_ververs())
+        self.proces.readyReadStandardOutput.connect(lambda: self.windows_ververs())
+        self.proces.finished.connect(lambda *_a: self.windows_ververs())
+
+    def windows_ververs(self, alleen_wine: bool = False) -> None:
+        """De regels van de pagina Windows-programma's laten zien wat er nu is. alleen_wine: alleen de echte
+        Windows-programma's (tijdens hun download, vijf keer per seconde; de rest verandert dan niet).
+        Een regel die net weg is (de pagina werd opnieuw opgebouwd), slaan we over."""
+        soorten = (WineRij,) if alleen_wine else (AlternatiefRij, WineRij)
+        for k in list(self.lokaal_kaarten):
+            for soort in soorten:
+                try:
+                    regels = k.findChildren(soort)
+                except RuntimeError:   # al weg
+                    continue
+                for r in regels:
+                    try:
+                        r.ververs()
+                    except RuntimeError:
+                        pass
+
+    def windows_verwijder(self, app: dict) -> None:
+        """Verwijderen vanaf een regel van 'Gebruikte je dit op Windows?': dezelfde vraag en dezelfde stappen als op
+        een kaart (vraag_verwijderen), en daarna meteen 'Bezig…' op de regel."""
+        self.vraag_verwijderen(app)
+        self.windows_ververs()
+
+    def wine_erop(self, programma: dict) -> str | None:
+        """Staat dit echte Windows-programma op de computer? Dan de naam zoals Wine hem kent ('Notepad++ (64-bit
+        x64)'), anders None. Uit self.lokaal: die lijst komt van bugos_windows.programmas() (wine uninstaller
+        --list) en wordt op de achtergrond gelezen (lokaal_laden), want Wine starten duurt een paar seconden."""
+        import bugos_wine_apps as wa
+        return wa.herken(programma, [a["naam"] for a in self.lokaal if a["soort"] == "windows"])
+
+    def wine_klik(self, programma: dict) -> None:
+        """De knop op een regel van 'Echte Windows-programma's': Openen als het er is, anders Installeren."""
+        if self.wine_erop(programma):
+            self.wine_openen(programma)
+        else:
+            self.wine_halen(programma)
+
+    def wine_openen(self, programma: dict) -> None:
+        """Het programma zelf openen, met de starter die zijn installatieprogramma in je startmenu zette (zoals
+        vanuit het startmenu). Is er geen (je zette er geen in), dan het venster met je Windows-programma's, net
+        als 'Openen' bij 'Je Windows-programma's' en in Mijn apps."""
+        import bugos_wine_apps as wa
+        pad = wa.starter(programma)
+        if pad is None:
+            start("bugos-windows")
+        elif bestaat("kioclient"):
+            start("kioclient", "exec", str(pad))
+        else:
+            start("gio", "launch", str(pad))
+
+    def wine_tekst(self, naam: str, stand: dict) -> str:
+        """De melding tijdens het ophalen: zoeken, downloaden (met hoe ver, zoals bij flatpak, C-11) of
+        controleren."""
+        fase = stand.get("fase")
+        if fase == "downloaden" and stand.get("totaal"):
+            p = min(100, int(stand.get("gedaan", 0)) * 100 // int(stand["totaal"]))
+            return t("{} wordt gedownload… {}%", "Downloading {}… {}%").format(naam, p)
+        if fase in ("controleren", "klaar"):
+            return t("{} wordt gecontroleerd…", "Checking {}…").format(naam)
+        return t("BugOS zoekt de nieuwste versie van {}…",
+                 "BugOS is looking for the newest version of {}…").format(naam)
+
+    def wine_knop_tekst(self) -> str:
+        """Op de knop tijdens het ophalen: 'Bezig… 45%' tijdens het downloaden, anders 'Bezig…' (dezelfde woorden
+        als bij een app van Flathub, zie bezig_knop_tekst)."""
+        stand = getattr(self, "wine_stand", None) or {}
+        if stand.get("fase") == "downloaden" and stand.get("totaal"):
+            return t("Bezig… {}%", "Working… {}%").format(min(100, int(stand.get("gedaan", 0)) * 100
+                                                                // int(stand["totaal"])))
+        return t("Bezig…", "Working…")
+
+    def wine_halen(self, programma: dict) -> None:
+        """Installeren van een echt Windows-programma: op de achtergrond de nieuwste versie bij de maker ophalen en
+        controleren (bugos_wine_apps.halen), en pas als de vingerafdruk klopt het installatieprogramma starten met
+        bugos-exe (_wine_binnen). Eén tegelijk.
+
+        Een eigen 'bezig' (wine_bezig), nooit self.proces: dat is alleen voor flatpak (en closeEvent wacht erop).
+        De voortgang: de werkdraad schrijft getallen in 'stand', een klok in het venster leest die vijf keer per
+        seconde (_wine_tik). Zo raakt de werkdraad nooit het venster aan.
+        Zonder Wine eerst niets downloaden: dan zegt de Winkel meteen wat bugos-exe anders na de download zou zeggen."""
+        import threading
+
+        import bugos_wine_apps as wa
+        from PySide6.QtCore import QCoreApplication
+        if getattr(self, "wine_bezig", None) is not None:
+            return
+        naam = programma["naam"]
+        if not wa.wine_er():
+            self.meld(wa.melding("geen_wine", naam), "fout")
+            return
+        stop = getattr(self, "_wine_stop", None)
+        if stop is None:
+            # Gaat de Winkel dicht tijdens een download, dan stopt die (anders wacht het afsluiten tot alles binnen
+            # is). Het halve bestand gaat dan weg (bugos_wine_apps.download).
+            stop = self._wine_stop = threading.Event()
+            app = QCoreApplication.instance()
+            if app is not None:
+                app.aboutToQuit.connect(stop.set)
+        stand = {"fase": "zoeken", "gedaan": 0, "totaal": 0}
+        self.wine_bezig, self.wine_stand, self._wine_programma = programma["sleutel"], stand, programma
+        self.meld(self.wine_tekst(naam, stand), "bezig")
+        self.windows_ververs(alleen_wine=True)
+        klok = getattr(self, "_wine_klok", None)
+        if klok is None:
+            klok = self._wine_klok = QTimer(self)
+            klok.setInterval(200)
+            klok.timeout.connect(self._wine_tik)
+        klok.start()
+
+        def werk():
+            # In de werkdraad: alleen bugos_wine_apps (geen Qt). Een WineFout geven we terug in plaats van hem te
+            # gooien: op_achtergrond maakt van een fout None, en dan wisten we niet meer wat er misging.
+            try:
+                return wa.halen(programma, stand=stand, stop=stop)
+            except wa.WineFout as fout:
+                return fout
+
+        op_achtergrond(self, werk, self._wine_binnen)
+
+    def _wine_tik(self) -> None:
+        """Vijf keer per seconde tijdens het ophalen: de melding (hoe ver) en de knop op de regel bijwerken. De
+        melding alleen opnieuw als hij anders is (een schermlezer leest 'bezig' niet voor, maar het blijft rustig).
+        Haalde iets anders hem weg (een ander onderwerp kiezen wist de melding), dan komt hij hier terug, zoals de
+        melding van flatpak in toon()."""
+        programma, stand = getattr(self, "_wine_programma", None), getattr(self, "wine_stand", None)
+        if programma is None or stand is None:
+            return
+        tekst_ = self.wine_tekst(programma["naam"], stand)
+        if self.melding.tekst.text() != tekst_ or self.melding.soort != "bezig":
+            self.meld(tekst_, "bezig")
+        self.windows_ververs(alleen_wine=True)
+
+    def _wine_binnen(self, uitkomst) -> None:
+        """Het ophalen is klaar (in het venster, via op_achtergrond). Een pad: gedownload én gecontroleerd, dus nu
+        pas bugos-exe met het installatieprogramma (zoals een dubbelklik op een .exe: de Windows-map klaarzetten, de
+        BugOS-kleuren, de meldingen als iets niet werkt). Een WineFout: zeggen wat er misging, en er start niets."""
+        import bugos_wine_apps as wa
+        klok = getattr(self, "_wine_klok", None)
+        if klok is not None:
+            klok.stop()
+        programma = getattr(self, "_wine_programma", None) or {}
+        naam = programma.get("naam", "")
+        self.wine_bezig = self.wine_stand = self._wine_programma = None
+        if isinstance(uitkomst, Path) and uitkomst.is_file():
+            # Welke starters van Wine er nu al zijn: vóór het starten bekijken, anders zou een snel
+            # installatieprogramma zijn starter al geschreven kunnen hebben en zag de Winkel niets nieuws.
+            voor = wa.alle_starters()
+            if start("bugos-exe", str(uitkomst)):
+                # 'opent zo': de eerste keer zet bugos-exe eerst Windows klaar (minuten, met een eigen melding).
+                self.meld(t("{} is gedownload en gecontroleerd. Het installatieprogramma van de maker opent zo; "
+                            "volg de stappen in dat venster.",
+                            "{} has been downloaded and checked. The maker's installer opens shortly; follow the "
+                            "steps in that window.").format(naam), "goed")
+                self.wine_wacht_op(programma, voor)
+            else:
+                self.meld(t("Het installatieprogramma van {} kon niet starten.",
+                            "The installer of {} could not start.").format(naam), "fout")
+        elif isinstance(uitkomst, wa.WineFout):
+            if uitkomst.code != "gestopt":   # gestopt: de Winkel ging dicht, er is niemand meer om het te lezen
+                self.meld(uitkomst.tekst(naam), "fout")
+        else:
+            self.meld(wa.melding("", naam), "fout")   # iets onverwachts (op_achtergrond gaf None)
+        self.windows_ververs(alleen_wine=True)
+
+    def wine_wacht_op(self, programma: dict, voor: dict) -> None:
+        """Na het starten van het installatieprogramma: kijken wanneer het programma erop staat, en dan Openen.
+
+        bugos-exe start los (start()), dus de Winkel hoort niet wanneer het installatieprogramma klaar is. Daarom
+        kijkt hij elke paar seconden (bugos_wine_apps.KIJK_MS) of er sinds 'voor' (de starters van vóór het starten)
+        een starter in je startmenu is bijgekomen: alleen bestanden bekijken, geen Wine starten. Pas dan leest hij de
+        lijst van Wine opnieuw (lokaal_laden: wine uninstaller --list, op de achtergrond). Maakt het
+        installatieprogramma geen starter (snelkoppeling uitgezet), dan toch elke HERLAAD_S seconden die lijst.
+        Hoogstens WACHT_S lang: wie het installeren stopte, krijgt geen melding."""
+        import bugos_wine_apps as wa
+        wacht = getattr(self, "_wine_wacht", None)
+        if wacht is None:
+            wacht = self._wine_wacht = {}
+        nu = time.monotonic()
+        wacht[programma["sleutel"]] = {"programma": programma, "voor": voor, "gezien": 0.0, "opnieuw": False,
+                                       "geladen": nu, "tot": nu + wa.WACHT_S}
+        klok = getattr(self, "_wine_kijk_klok", None)
+        if klok is None:
+            klok = self._wine_kijk_klok = QTimer(self)
+            klok.timeout.connect(self._wine_kijk)
+        klok.setInterval(wa.KIJK_MS)
+        klok.start()
+
+    def _wine_kijk(self) -> None:
+        """Eén keer kijken voor elk programma waarvan het installatieprogramma loopt (zie wine_wacht_op).
+          - staat het in de lijst van Wine (self.lokaal): klaar, met een melding; de regel zegt nu Openen;
+          - is er een nieuwe starter: de lijst van Wine opnieuw lezen, en na OPNIEUW_S seconden nog één keer (het
+            installatieprogramma schrijft zijn naam soms pas na de snelkoppeling);
+          - anders elke HERLAAD_S seconden die lijst (een installatie zonder snelkoppeling);
+          - te lang gewacht: de lijst nog één keer lezen, en stoppen (zonder melding)."""
+        import bugos_wine_apps as wa
+        wacht = getattr(self, "_wine_wacht", None) or {}
+        nu = time.monotonic()
+        for sleutel, w in list(wacht.items()):
+            programma = w["programma"]
+            if self.wine_erop(programma):
+                del wacht[sleutel]
+                self.meld(t("{} is geïnstalleerd. Je vindt het in het startmenu.",
+                            "{} is installed. You can find it in the start menu.").format(programma["naam"]), "goed")
+                self.windows_ververs(alleen_wine=True)
+            elif nu > w["tot"]:
+                del wacht[sleutel]
+                self.lokaal_laden()
+            elif not w["gezien"] and wa.nieuwe_starter(w["voor"]):
+                w["gezien"] = w["geladen"] = nu
+                self.lokaal_laden()
+            elif w["gezien"] and not w["opnieuw"] and nu - w["gezien"] >= wa.OPNIEUW_S:
+                w["opnieuw"], w["geladen"] = True, nu
+                self.lokaal_laden()
+            elif nu - w["geladen"] >= wa.HERLAAD_S:
+                w["geladen"] = nu
+                self.lokaal_laden()
+        klok = getattr(self, "_wine_kijk_klok", None)
+        if not wacht and klok is not None:
+            klok.stop()
 
 
 def flatpak_voortgang(uit: str) -> tuple[int, int, int] | None:

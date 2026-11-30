@@ -145,13 +145,16 @@ BLOK = 64 * 1024                  # zo veel per keer lezen en controleren
 MAX_ANTWOORD = 4 * 1024 * 1024    # de beschrijving van een versie (JSON) is nooit groter (Notepad++: 45 kB)
 MAX_GROOTTE = 300 * 1024 * 1024   # een installatieprogramma groter dan dit: geweigerd (WinMerge: 18 MB)
 
-# Voor de Winkel, na het starten van het installatieprogramma (zie Winkel.wine_wacht_op): zo vaak kijken of het
-# programma in het startmenu staat (alleen bestanden bekijken, geen Wine starten), zo lang, en na de eerste starter
-# de lijst van Wine nog één keer opnieuw, zo veel seconden later (het installatieprogramma schrijft zijn naam voor
-# 'Programma's en onderdelen' soms pas na de snelkoppeling). Te vervangen in tests.
+# Voor de Winkel, na het starten van het installatieprogramma (zie Winkel.wine_wacht_op): zo vaak kijken of er een
+# starter in het startmenu bijkwam (alleen bestanden bekijken, geen Wine starten), en zo lang. Na de eerste nieuwe
+# starter de lijst van Wine nog één keer opnieuw, zo veel seconden later (het installatieprogramma schrijft zijn naam
+# voor 'Programma's en onderdelen' soms pas na de snelkoppeling). En hoe dan ook elke HERLAAD_S seconden de lijst
+# van Wine: een installatieprogramma waarbij je 'snelkoppeling maken' uitzette, maakt geen starter. Te vervangen in
+# tests.
 KIJK_MS = 4000
 WACHT_S = 30 * 60
 OPNIEUW_S = 20
+HERLAAD_S = 120
 
 
 class WineFout(Exception):
@@ -544,24 +547,31 @@ def _naam_van_starter(pad: Path) -> str:
     return pad.stem
 
 
-def starters(programma: dict) -> dict:
-    """De starters die Wine voor dit programma in je startmenu zette (~/.local/share/applications/wine/...), met
-    wanneer ze geschreven zijn: {pad: tijd}. Alleen bestanden bekijken: dit start geen Wine, dus het mag vaak (de
-    Winkel kijkt zo of het installatieprogramma klaar is) en in het venster zelf."""
+def alle_starters() -> dict:
+    """Elke starter die Wine in je startmenu zette (~/.local/share/applications/wine/...), met wanneer hij
+    geschreven is: {pad: tijd}. Alleen bestanden bekijken: dit start geen Wine, dus het mag vaak (de Winkel kijkt zo
+    of het installatieprogramma klaar is) en in het venster zelf."""
     import bugos_windows
     try:
-        patroon = re.compile(programma["starter"], re.IGNORECASE)
         lijst = bugos_windows.starters()
-    except (KeyError, TypeError, re.error, OSError):
+    except OSError:
         return {}
     uit: dict = {}
     for pad in lijst:
-        if patroon.search(_naam_van_starter(pad)):
-            try:
-                uit[pad] = pad.stat().st_mtime
-            except OSError:
-                continue
+        try:
+            uit[pad] = pad.stat().st_mtime
+        except OSError:
+            continue
     return uit
+
+
+def starters(programma: dict) -> dict:
+    """De starters van dit ene programma (de naam past bij 'starter' in windows-apps.json), zoals alle_starters()."""
+    try:
+        patroon = re.compile(programma["starter"], re.IGNORECASE)
+    except (KeyError, TypeError, re.error):
+        return {}
+    return {pad: tijd for pad, tijd in alle_starters().items() if patroon.search(_naam_van_starter(pad))}
 
 
 def starter(programma: dict) -> Path | None:
@@ -570,8 +580,11 @@ def starter(programma: dict) -> Path | None:
     return min(gevonden) if gevonden else None
 
 
-def nieuwe_starter(programma: dict, voor: dict) -> bool:
-    """Is er sinds 'voor' (een uitkomst van starters()) een starter van dit programma bijgekomen of opnieuw
-    geschreven? Opnieuw geschreven telt ook: na verwijderen kan er een oude starter blijven staan, en die schrijft
-    Wine bij het opnieuw installeren gewoon over."""
-    return any(pad not in voor or voor[pad] != tijd for pad, tijd in starters(programma).items())
+def nieuwe_starter(voor: dict) -> bool:
+    """Is er sinds 'voor' (een uitkomst van alle_starters()) een starter bijgekomen of opnieuw geschreven?
+
+    Bewust elke starter, niet alleen een met de naam van het programma: zo hangt het zien dat het installeren klaar
+    is niet af van hoe de maker zijn snelkoppeling precies noemt (alleen 'Openen' kijkt naar die naam, en valt
+    anders terug op het venster met je Windows-programma's). Opnieuw geschreven telt ook: na verwijderen kan er een
+    oude starter blijven staan, en die schrijft Wine bij het opnieuw installeren gewoon over."""
+    return any(pad not in voor or voor[pad] != tijd for pad, tijd in alle_starters().items())
