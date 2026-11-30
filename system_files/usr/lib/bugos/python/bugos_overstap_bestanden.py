@@ -26,7 +26,13 @@ from bugos_base import t
 GOED, NIET, ZELF = ot.GOED, ot.NIET, ot.ZELF
 
 # Thunderbird als Flatpak (uit de Winkel) en als gewoon programma: waar ze hun profielen bewaren.
-FLATPAK_THUNDERBIRD = "org.mozilla.Thunderbird"
+# Sinds 2026 brengt Mozilla Thunderbird zelf uit op Flathub als org.mozilla.thunderbird (kleine letters): dat id
+# installeert de Winkel. Het oude org.mozilla.Thunderbird staat daar op 'end-of-life'; bij het bijwerken verhuist
+# Flathub die installaties (met je mail erbij) naar org.mozilla.thunderbird_esr. Wie nog een van die twee heeft,
+# houdt hem: BugOS zet het profiel dan in de map van die Thunderbird, niet in een lege map van een andere.
+FLATPAK_THUNDERBIRD = "org.mozilla.thunderbird"
+# Op volgorde van voorkeur: staan er twee, dan wint de Thunderbird uit de Winkel van nu.
+FLATPAK_THUNDERBIRDS = (FLATPAK_THUNDERBIRD, "org.mozilla.thunderbird_esr", "org.mozilla.Thunderbird")
 # Wat er van een Thunderbird-profiel nooit mee gaat, bovenop wat ook bij Firefox thuisblijft (wachtwoorden en
 # cookies): ImapMail is een kopie van de mail op de server; die haalt Thunderbird zelf opnieuw op.
 THUNDERBIRD_NIET = frozenset({"ImapMail"})
@@ -141,25 +147,41 @@ def thunderbird_op_stick(bron: Path, i: dict) -> Path | None:
     return pad
 
 
+def thunderbird_flatpak() -> str:
+    """Welke Thunderbird-Flatpak er op deze computer staat (een id uit FLATPAK_THUNDERBIRDS), of '' als er geen is.
+
+    Per id één keer 'flatpak info' (dat zegt 0 als die app er is, voor jou of voor de hele computer). Lukt flatpak
+    zelf niet (niet te starten, blijft hangen), dan stoppen we meteen: dan lukt het voor de andere ids ook niet,
+    en 'geen Thunderbird' is dan het veilige antwoord (het profiel komt in de map van de Winkel-Thunderbird)."""
+    if not shutil.which("flatpak"):
+        return ""
+    for app_id in FLATPAK_THUNDERBIRDS:
+        try:
+            if subprocess.run(["flatpak", "info", app_id], capture_output=True, timeout=15).returncode == 0:
+                return app_id
+        except (OSError, subprocess.SubprocessError):
+            return ""
+    return ""
+
+
 def thunderbird_soort() -> str:
     """'flatpak' (uit de Winkel), 'rpm' (gewoon programma) of '' (Thunderbird is er (nog) niet)."""
     if shutil.which("thunderbird"):
         return "rpm"
-    if shutil.which("flatpak"):
-        try:
-            if subprocess.run(["flatpak", "info", FLATPAK_THUNDERBIRD], capture_output=True, timeout=15).returncode == 0:
-                return "flatpak"
-        except (OSError, subprocess.SubprocessError):
-            pass
-    return ""
+    return "flatpak" if thunderbird_flatpak() else ""
 
 
-def thunderbird_map(soort: str) -> Path:
-    """De map met profiles.ini. Zonder Thunderbird: die van de Flatpak (zo installeer je hem in de Winkel), zodat
-    je mail meteen klaarstaat zodra je hem installeert."""
+def thunderbird_map(soort: str, flatpak_id: str = "") -> Path:
+    """De map met profiles.ini.
+
+    flatpak_id: welke Thunderbird-Flatpak er staat (thunderbird_flatpak()). Elke Flatpak heeft zijn eigen map
+    (~/.var/app/<id>), en alle drie bewaren hun profielen daarin in .thunderbird (--persist=.thunderbird: nagekeken
+    in het bouwscript van Mozilla voor de nieuwe en de ESR-versie, en in het oude Flathub-manifest, 2026-11-30).
+    Zonder (nog geen Thunderbird): de map van de Flatpak die de Winkel installeert, zodat je mail meteen klaarstaat
+    zodra je hem installeert."""
     if soort == "rpm":
         return Path.home() / ".thunderbird"
-    return Path.home() / ".var" / "app" / FLATPAK_THUNDERBIRD / ".thunderbird"
+    return Path.home() / ".var" / "app" / (flatpak_id or FLATPAK_THUNDERBIRD) / ".thunderbird"
 
 
 def thunderbird_draait() -> bool:
@@ -191,7 +213,9 @@ def zet_thunderbird(bron: Path, i: dict) -> list[ot.Uitslag]:
                                            "'E-mail' aan is genoeg).", "Thunderbird was open. Close it and press "
                                            "Transfer again (only 'E-mail' on is enough)."))]
     soort = thunderbird_soort()
-    map_ = thunderbird_map(soort)
+    # Welke Flatpak precies (de nieuwe, de ESR-versie of de oude): het profiel komt in zíjn map. Dat vraagt flatpak
+    # nog een keer, maar zo blijven thunderbird_soort() en thunderbird_map() los te gebruiken (en te testen).
+    map_ = thunderbird_map(soort, thunderbird_flatpak() if soort == "flatpak" else "")
     ini = ff._ini(map_ / "profiles.ini")
     if any(ini[s].get("Name") == naam for s in ini.sections() if s.startswith("Profile")):
         return [ot.Uitslag("mail", GOED, t("Je Thunderbird van Windows stond er al.",

@@ -16,7 +16,7 @@
     {"id": "org.mozilla.firefox", "naam": "Firefox", "cat": ["internet", "aanbevolen"], "nl": "Snelle, veilige internetbrowser.", "en": "Fast, safe web browser."},
     {"id": "com.google.Chrome", "naam": "Google Chrome", "cat": ["internet"], "nl": "De browser van Google.", "en": "Google's web browser."},
     {"id": "com.brave.Browser", "naam": "Brave", "cat": ["internet"], "nl": "Browser die reclame blokkeert.", "en": "Browser that blocks ads."},
-    {"id": "org.mozilla.Thunderbird", "naam": "Thunderbird", "cat": ["internet", "kantoor"], "nl": "E-mail en agenda.", "en": "Email and calendar."},
+    {"id": "org.mozilla.thunderbird", "naam": "Thunderbird", "cat": ["internet", "kantoor"], "nl": "E-mail en agenda.", "en": "Email and calendar."},
     {"id": "org.chromium.Chromium", "naam": "Chromium", "cat": ["internet"], "nl": "De open browser waar Chrome op gebouwd is.", "en": "The open browser Chrome is built on."},
     {"id": "com.microsoft.Edge", "naam": "Microsoft Edge", "cat": ["internet"], "nl": "De browser van Microsoft, zoals op Windows.", "en": "Microsoft's browser, like on Windows."},
     {"id": "org.qbittorrent.qBittorrent", "naam": "qBittorrent", "cat": ["internet"], "nl": "Torrents downloaden, zonder reclame.", "en": "Download torrents, without ads."},

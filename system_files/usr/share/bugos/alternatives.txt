@@ -20,7 +20,7 @@ telegram|Telegram|org.telegram.desktop
 ^tsetup|Telegram|org.telegram.desktop
 whatsapp|ZapZap (WhatsApp)|com.rtosta.zapzap
 vscode|Visual Studio Code|com.visualstudio.code
-thunderbird|Thunderbird|org.mozilla.Thunderbird
+thunderbird|Thunderbird|org.mozilla.thunderbird
 7z|Ark|org.kde.ark
 winrar|Ark|org.kde.ark
 epicgames|Heroic Games Launcher|com.heroicgameslauncher.hgl
