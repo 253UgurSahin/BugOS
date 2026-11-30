@@ -100,6 +100,12 @@ jobs:
 
       - name: Bestanden testen (veilig weggooien, terugzetten, kopiëren)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_files.py
+      # De BugOS-bestandskiezer en zijn portal voor apps uit de Winkel, op een eigen D-Bus (dbus-run-session). Met de
+      # Python van het systeem (/usr/bin/python3): daar hoort python3-gi (Gio) bij, net als bij de GTK-stap hierboven.
+      - name: Bestandskiezer testen (BugOS-kiezer en zijn portal, op een eigen D-Bus)
+        run: |
+          sudo apt-get install -y -qq dbus python3-gi >/dev/null
+          QT_QPA_PLATFORM=offscreen /usr/bin/python3 tools/test_kiezer.py
       - name: Taakbeheer testen (meten, groeperen, opstarten; met een nep-/proc)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_task_manager.py
       - name: Instellingen testen (wifi, bluetooth, geluid, scherm lezen; elke pagina opent)

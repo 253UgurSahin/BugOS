@@ -1,0 +1,975 @@
+#!/usr/bin/env python3
+"""Test van de BugOS-bestandskiezer (bugos_kiezer) en zijn portal voor apps uit de Winkel (bugos_kiezer_portal).
+
+Er verandert niets aan je computer: alles draait zonder scherm (Qt 'offscreen'), in een tijdelijke thuismap, en op
+een eigen tijdelijke D-Bus (dit bestand start zichzelf opnieuw onder dbus-run-session). Een tweede D-Bus-verbinding
+in dit proces speelt xdg-desktop-portal na: die roept org.freedesktop.impl.portal.FileChooser aan, precies zoals de
+echte (dezelfde handle-paden, dezelfde opties), en kijkt het antwoord na. Een derde 'speelt' KDE's portal (de noodweg).
+
+Wat er getest wordt:
+  1. wat BugOS neerlegt: bugos.portal, de D-Bus-dienst, de regel in /etc (FileChooser=bugos;kde;), het startpunt in
+     /usr/libexec; en nergens in BugOS nog de bestandsdialoog van Qt (dat was het venster van KDE);
+  2. de losse hulpjes: filters, hoofdletters, MIME, '_Openen', uri's, extensies, vrije namen, onthouden;
+  3. het venster zoals BugOS-apps het gebruiken (kies_bestand, kies_bestanden, bewaar_als, kies_map): filters, opslaan
+     met 'Vervangen?', een plek typen, Enter en Escape, terug/omhoog, Ctrl+H, zoeken, een USB-stick, een nieuwe map,
+     de compacte lijst, een lege map, licht/donker;
+  4. past het venster op 1280 x 800 bij 75, 100, 125 en 150 % (en met grote letters), in het Engels en het Nederlands;
+  5. de portal: OpenFile, SaveFile, SaveFiles, Close (ook tijdens 'Vervangen?'), writable=true, de antwoordcodes, twee
+     vragen tegelijk, rare opties, de noodweg via KDE, en het echte startpunt (main) dat vanzelf weer stopt.
+
+Gebruik:  python3 tools/test_kiezer.py        (in CI: /usr/bin/python3, met python3-gi, dbus en PySide6)
+          python3 tools/test_kiezer.py --pas 1.5 [--groot]   (alleen de schermtest bij 150 %, drukt 'PAS ...' af)
+"""
+
+from __future__ import annotations
+
+import configparser
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SYSTEM = ROOT / "system_files"
+PY = SYSTEM / "usr" / "lib" / "bugos" / "python"
+sys.path.insert(0, str(PY))
+sys.dont_write_bytecode = True
+SCHERM = (1280, 800)
+TAAKBALK, TITELBALK = 48, 30    # zoals tools/test_native_layout.py: de taakbalk en de titelbalk van KWin
+
+
+# ===================================================================== schermtest (in een eigen proces) ===
+
+def pas(groot: bool) -> int:
+    """Bouw het venster in een paar standen en druk af wat niet past ('PAS staat wat'). Dezelfde regels als kijk() in
+    tools/test_native_layout.py, plus: een keuzelijst niet smaller dan hij mag, de rode knop in beeld, en genoeg
+    tegels of regels om te kiezen (op 150 % met grote letters de compacte lijst)."""
+    from PySide6.QtCore import QEventLoop, QPoint, QRect, QTimer
+    from PySide6.QtWidgets import (
+        QAbstractItemView, QAbstractScrollArea, QApplication, QComboBox, QLabel, QPushButton, QWidget,
+    )
+
+    import bugos_ui
+    if groot:
+        bugos_ui.letter_schaal = lambda _f: 1.5     # zoals KDE 'Grote letters' (12 punten in plaats van 10)
+    app = bugos_ui.maak_app("bugos-kiezer", "bugos-kiezer", ["test"])
+    import bugos_kiezer as bk
+    from bugos_drives import Schijf
+    stick = Path(os.environ["HOME"]).parent / "stick"
+    bk.schijven = lambda: [Schijf(apparaat="/dev/sdb1", naam="USB-stick van Bugie met een lange naam", soort="stick",
+                                  station="/dev/sdb", wortel=str(stick))]
+
+    def wacht(ms: int = 250) -> None:
+        lus = QEventLoop()
+        QTimer.singleShot(ms, lus.quit)
+        lus.exec()
+
+    docs = Path(os.environ["HOME"]) / "Documents"
+    t = bugos_ui.t
+    lang = docs / "Schoolwerk 2026" / "Geschiedenis werkstuk" / "Bronnen en afbeeldingen"
+    filters = bk.filters_uit_qt(t("Afbeeldingen (*.png *.jpg *.jpeg *.webp *.bmp);;Alle bestanden (*)",
+                                  "Images (*.png *.jpg *.jpeg *.webp *.bmp);;All files (*)"))
+    keuzes = [bk.Keuze("enc", "Codering", [("utf8", "Unicode (UTF-8)"), ("l1", "West-Europees (ISO-8859-15)")], "utf8"),
+              bk.Keuze("ro", "Alleen lezen openen", [], "false"),
+              bk.Keuze("ext", "Automatische extensie voor de bestandsnaam", [], "true")]
+    staten = [
+        ("open", bk.Opdracht("open", t("Een Windows-programma kiezen", "Choose a Windows program"), docs,
+                             filters=filters, sleutel="layout/open")),
+        ("diep", bk.Opdracht("open", t("Kies een foto", "Choose a photo"), lang, filters=filters,
+                             sleutel="layout/diep")),
+        ("bewaar", bk.Opdracht("bewaar", t("Opslaan als", "Save as"), docs, naam="Schermafbeelding 2026-11-30 18.40.12.png",
+                               filters=filters, sleutel="layout/bewaar")),
+        ("map", bk.Opdracht("map", t("Een map kiezen", "Choose a folder"), docs, sleutel="layout/map")),
+        ("portal", bk.Opdracht("bewaar", "Opslaan als", docs, map_vast=True, naam="Verslag.odt", filters=filters,
+                               keuzes=keuzes, app_naam="LibreOffice Writer", extensie=False, sleutel="layout/portal")),
+        ("meer", bk.Opdracht("bewaar_meer", "Bijlagen bewaren", docs, map_vast=True, app_naam="Thunderbird",
+                             namen=[f"Bijlage {i}.pdf" for i in range(6)], sleutel="layout/meer")),
+    ]
+    for staat, o in staten:
+        v = bk.KiesVenster(None, o)
+        bugos_ui.pas_in_scherm(v)     # zoals uitvoeren() het doet: nooit groter dan het scherm (U133)
+        v.show()
+        wacht(600)
+        scherm = v.screen() or QApplication.primaryScreen()
+        hoog = scherm.geometry().height() - TAAKBALK - TITELBALK
+        breed = scherm.geometry().width()
+        fout: list[str] = []
+        if v.width() > breed or v.height() > hoog:
+            fout.append(f"venster {v.width()}x{v.height()} > {breed}x{hoog}")
+        for w in v.findChildren(QWidget):
+            if not w.isVisible() or w.visibleRegion().isEmpty():
+                continue
+            if isinstance(w, QAbstractScrollArea) and not isinstance(w, QAbstractItemView):
+                if w.horizontalScrollBar().maximum() > 1:
+                    fout.append(f"schuift opzij ({type(w).__name__})")
+            elif isinstance(w, QLabel) and w.text() and w.wordWrap() and (w.pixmap() is None or w.pixmap().isNull()):
+                if w.heightForWidth(w.width()) > w.height() + 1:
+                    fout.append(f"tekst afgeknipt {w.text()[:30]!r}")
+            elif isinstance(w, QPushButton) and w.text() and w.sizeHint().width() > w.width() + 1:
+                fout.append(f"knop te smal {w.text()[:30]!r} {w.width()}<{w.sizeHint().width()}")
+            elif isinstance(w, QComboBox) and w.minimumSizeHint().width() > w.width() + 1:
+                fout.append(f"keuzelijst te smal {w.currentText()[:20]!r} {w.width()}<{w.minimumSizeHint().width()}")
+        if v.ja.visibleRegion().isEmpty() or not v.rect().contains(QRect(v.ja.mapTo(v, QPoint(0, 0)), v.ja.size())):
+            fout.append("rode knop niet (helemaal) in beeld")
+        # Het pad bovenin past in zijn vak (de kruimels samen niet breder dan de balk).
+        knoppen = [v.pad_lay.itemAt(i).widget() for i in range(v.pad_lay.count())]
+        som = sum(k.sizeHint().width() for k in knoppen if isinstance(k, QPushButton)) + \
+            14 * max(0, len([k for k in knoppen if isinstance(k, QPushButton)]) - 1)
+        if som > v.pad_vak.width():
+            fout.append(f"pad te breed {som}>{v.pad_vak.width()}")
+        # Genoeg om te kiezen: anderhalve rij tegels, of (de compacte lijst) twee regels.
+        vlak = v.lijst.viewport().height()
+        nodig = 1.5 * bk.TegelTekenaar.maat().height() if v._weergave_nu == "tegels" else 2 * bk.RijTekenaar.hoogte()
+        if vlak + 1 < nodig:
+            fout.append(f"te weinig ruimte voor de {v._weergave_nu} ({vlak} < {nodig:.0f})")
+        for f in fout:
+            print(f"PAS {staat} {f}", flush=True)
+        print(f"KLAAR {staat} {v._weergave_nu} {v.width()}x{v.height()} vlak={vlak}", flush=True)
+        v.reject()
+        wacht(50)
+    del app
+    sys.stdout.flush()
+    os._exit(0)
+
+
+if len(sys.argv) > 2 and sys.argv[1] == "--pas":
+    sys.exit(pas(groot="--groot" in sys.argv))
+
+
+# ===================================================================== in dit proces (op een eigen D-Bus) ===
+
+if os.environ.get("BUGOS_KIEZER_TEST_BUS") != "1":
+    # Nooit op de echte sessiebus: een echte portal (of de echte BugOS-kiezer) zou dan meedoen.
+    if not shutil.which("dbus-run-session"):
+        print("FOUT  dbus-run-session ontbreekt (pakket dbus): de portal kan niet getest worden")
+        sys.exit(1)
+    sys.exit(subprocess.call(["dbus-run-session", "--", sys.executable, __file__, *sys.argv[1:]],
+                             env=dict(os.environ, BUGOS_KIEZER_TEST_BUS="1")))
+
+TMP = Path(tempfile.mkdtemp(prefix="bugos-kiezer-test-"))
+THUIS = TMP / "thuis"
+for m in ("Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos", ".config"):
+    (THUIS / m).mkdir(parents=True, exist_ok=True)
+DOCS = THUIS / "Documents"
+DOWN = THUIS / "Downloads"
+for n in ("a.txt", "b c.txt", "foto.png", "Verslag.txt", "een.txt", "FOTO2.JPG", ".verborgen.txt"):
+    (DOCS / n).write_text("x")
+(DOCS / "Werk").mkdir()
+(DOCS / "Leeg").mkdir()
+(DOWN / "setup.exe").write_text("x")
+os.environ.pop("LANGUAGE", None)
+os.environ.update(HOME=str(THUIS), XDG_CONFIG_HOME=str(THUIS / ".config"), XDG_DATA_HOME=str(THUIS / ".local/share"),
+                  XDG_CACHE_HOME=str(THUIS / ".cache"), BUGOS_THEMA="licht", BUGOS_MEERDERE="1", BUGOS_LSBLK="",
+                  LANG="nl_NL.UTF-8", LC_ALL="nl_NL.UTF-8", BUGOS_KIEZER_STIL_MS="600000",
+                  BUGOS_LETTERS=str(SYSTEM / "usr" / "share" / "fonts" / "bugos"))
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import gi  # noqa: E402
+
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib  # noqa: E402
+from PySide6.QtCore import QAbstractEventDispatcher, QElapsedTimer, QEventLoop, QItemSelectionModel, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QShortcut  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+import bugos_ui  # noqa: E402
+import bugos_kiezer as bk  # noqa: E402
+import bugos_kiezer_portal as kp  # noqa: E402
+
+fouten = 0
+
+
+def klopt(voorwaarde: bool, wat: str) -> None:
+    global fouten
+    print(("OK    " if voorwaarde else "FOUT  ") + wat, flush=True)
+    if not voorwaarde:
+        fouten += 1
+
+
+# ===================================================================== 1. wat BugOS neerlegt ===
+
+def ini(pad: Path) -> configparser.ConfigParser:
+    c = configparser.ConfigParser(interpolation=None, strict=False)
+    c.optionxform = str   # hoofdletters in sleutels tellen (DBusName, SystemdService)
+    c.read(pad, encoding="utf-8")
+    return c
+
+
+_portal = ini(SYSTEM / "usr/share/xdg-desktop-portal/portals/bugos.portal")
+klopt(_portal.get("portal", "DBusName", fallback="") == kp.NAAM
+      and kp.FC in _portal.get("portal", "Interfaces", fallback="").split(";")
+      and not _portal.has_option("portal", "UseIn"),
+      "bugos.portal: de D-Bus-naam van de kiezer, alleen FileChooser, zonder het verouderde UseIn")
+_dienst = ini(SYSTEM / f"usr/share/dbus-1/services/{kp.NAAM}.service")
+_unit = _dienst.get("D-BUS Service", "SystemdService", fallback="")
+klopt(_dienst.get("D-BUS Service", "Name", fallback="") == kp.NAAM
+      and _dienst.get("D-BUS Service", "Exec", fallback="") == "/usr/libexec/bugos-kiezer-portal"
+      and (not _unit or (SYSTEM / "usr/lib/systemd/user" / _unit).is_file()),
+      "D-Bus-dienst: dezelfde naam, start /usr/libexec/bugos-kiezer-portal (een systemd-eenheid alleen als die er is)")
+_regel = ini(SYSTEM / "etc/xdg-desktop-portal/kde-portals.conf")
+klopt(_regel.sections() == ["preferred"]
+      and dict(_regel["preferred"]) == {"org.freedesktop.impl.portal.FileChooser": "bugos;kde;"},
+      "kde-portals.conf in /etc: alleen FileChooser (bugos, en kde als reserve), geen default= (de rest blijft KDE)")
+_start = SYSTEM / "usr/libexec/bugos-kiezer-portal"
+_bouw = (ROOT / "build_files" / "build.sh").read_text(encoding="utf-8")
+klopt(_start.is_file() and _start.read_text(encoding="utf-8").startswith("#!/usr/bin/python3")
+      and "bugos_kiezer_portal" in _start.read_text(encoding="utf-8") and os.access(_start, os.X_OK)
+      and "/usr/libexec/bugos-*" in _bouw,
+      "startpunt /usr/libexec/bugos-kiezer-portal: Python, uitvoerbaar (ook in de image: chmod bugos-* in build.sh)")
+# Geen bestandsdialoog van Qt meer in BugOS: die toonde in Plasma het venster van KDE ('niet-BugOS verkenner').
+# Alle Python van BugOS: de onderdelen, en de programma's in /usr/bin en /usr/libexec die met Python starten.
+_qt_dialoog = re.compile(r"QFile" + r"Dialog")   # (zo gesplitst staat het woord niet letterlijk in deze test)
+_bronnen = sorted(PY.glob("*.py")) + [p for p in sorted((SYSTEM / "usr/bin").glob("*")) + sorted(
+    (SYSTEM / "usr/libexec").glob("*")) if p.is_file() and p.read_bytes()[:40].startswith(b"#!/usr/bin/python3")]
+_over = [str(p.relative_to(ROOT)) for p in _bronnen if _qt_dialoog.search(p.read_text(encoding="utf-8", errors="ignore"))]
+klopt(len(_bronnen) > 50 and not _over, f"nergens meer de bestandsdialoog van Qt/KDE in BugOS ({_over})")
+_plekken = {
+    "usr/bin/bugos-android": "kiezer.kies_bestand(", "usr/bin/bugos-knip": "kiezer.bewaar_als(",
+    "usr/bin/bugos-quarantaine": "bugos_kiezer.kies_bestand(", "usr/bin/bugos-windows": "kiezer.kies_bestand(",
+    "usr/lib/bugos/python/bugos_settings_account.py": "kiezer.kies_bestand(",
+    "usr/lib/bugos/python/bugos_settings_meldingen.py": "kiezer.kies_bestand(",
+    "usr/lib/bugos/python/bugos_settings_netwerk.py": "kiezer.kies_bestand(",
+    "usr/lib/bugos/python/bugos_settings_scherm.py": "kiezer.kies_bestand(",
+}
+_mist = [p for p, aanroep in _plekken.items() if aanroep not in (SYSTEM / p).read_text(encoding="utf-8")]
+_winkel = (SYSTEM / "usr/bin/bugos-store").read_text(encoding="utf-8")
+klopt(not _mist and _winkel.count("kiezer.kies_bestand(") == 2,
+      f"elke plek die een bestand liet kiezen, gebruikt nu de BugOS-kiezer (ook kies_exe en kies_apk in de Winkel) {_mist}")
+
+
+# ===================================================================== 2. losse hulpjes ===
+
+f = bk.filters_uit_qt("Afbeeldingen (*.png *.JPG);;Alle bestanden (*)")
+klopt([x.naam for x in f] == ["Afbeeldingen", "Alle bestanden"] and f[0].patronen == ((0, "*.png"), (0, "*.JPG")),
+      "filters: de schrijfwijze van Qt ('Naam (*.a *.b);;...') wordt Filters")
+klopt(bk.filters_uit_qt("*.exe *.msi")[0].patronen == ((0, "*.exe"), (0, "*.msi")) and bk.filters_uit_qt("") == [],
+      "filters: zonder haakjes zijn de woorden de patronen; leeg is geen filter")
+klopt(bk.past("/x/FOTO.jpg", f[0]) and not bk.past("/x/brief.odt", f[0]) and bk.past("/x/brief.odt", f[1])
+      and bk.past("/x/a.png", None),
+      "filters: hoofdletters tellen niet (FOTO.jpg past bij *.JPG); zonder filter past alles")
+klopt(bk.past("/x/a.png", bk.Filter("Beeld", ((1, "image/*"),))) and not bk.past("/x/a.txt", bk.Filter("B", ((1, "image/*"),)))
+      and bk.past("/x/a.txt", bk.Filter("T", ((1, "text/plain"),))),
+      "filters: een MIME-soort, ook met joker (image/*)")
+klopt(bk.ezelsbrug("_Openen") == "&Openen" and bk.ezelsbrug("Op__slaan") == "Op_slaan" and bk.ezelsbrug("A&B") == "A&&B",
+      "accept_label: '_Openen' (GTK) wordt '&Openen' voor Qt; een & blijft zichtbaar")
+klopt(bk.naar_uri(Path("/tmp/b c#1.txt")) == "file:///tmp/b%20c%231.txt", "uri: file:// met %20 en %23")
+klopt(bk.met_extensie(Path("/x/Verslag"), bk.Filter("PNG", ((0, "*.png"),))).name == "Verslag.png"
+      and bk.met_extensie(Path("/x/a.PNG"), bk.Filter("PNG", ((0, "*.png"),))).name == "a.PNG"
+      and bk.met_extensie(Path("/x/a"), bk.Filter("Alles", ((0, "*"),))).name == "a",
+      "opslaan: de extensie van het filter erachter, alleen als die ontbreekt (niet bij '*')")
+klopt([p.name for p in (bk.vrije_naam_bij(DOCS / "een.txt", set()),
+                        bk.vrije_naam_bij(DOCS / "een.txt", {DOCS / "een (2).txt"}),
+                        bk.vrije_naam_bij(DOCS / "nieuw.txt", {DOCS / "nieuw.txt"}))]
+      == ["een (2).txt", "een (3).txt", "nieuw (2).txt"],
+      "vrije namen: nooit een bestaand bestand, en ook niet twee keer dezelfde naam in één vraag")
+klopt(bk._map_en_naam(str(DOCS / "a.txt")) == (DOCS, "a.txt") and bk._map_en_naam(str(DOCS)) == (DOCS, "")
+      and bk._map_en_naam(str(DOCS / "Nieuw.png")) == (DOCS, "Nieuw.png") and bk._map_en_naam(None) == (None, ""),
+      "net als Qt: een pad met een bestandsnaam is die map en die naam")
+for i in range(205):
+    bk.onthoud_map(f"app{i}", DOCS)
+bk.onthoud_map("app0", DOWN)
+_mappen = bk.lees_config()["mappen"]
+klopt(len(_mappen) == 200 and list(_mappen)[-1] == "app0" and _mappen["app0"] == str(DOWN) and "app1" not in _mappen,
+      "onthouden: hoogstens 200 apps, de nieuwste achteraan, de oudste eruit")
+klopt(bk.laatste_map("app0") == DOWN and bk.laatste_map("bestaat-niet") is None, "onthouden: de laatste map per app")
+bk.onthoud_map("weg", TMP / "bestaat-niet")
+klopt(bk.laatste_map("weg") is None, "onthouden: een map die er niet meer is (een stick die eruit is) telt niet")
+(THUIS / ".config" / "bugos" / "kiezer.json").write_text("{kapot")
+klopt(bk.lees_config() == {} and bk.laatste_map("app0") is None, "onthouden: een kapot bestand laat niets vallen")
+(THUIS / ".config" / "bugos" / "kiezer.json").unlink()
+klopt(bk.begin_map(bk.Opdracht("open")) == DOWN and bk.begin_map(bk.Opdracht("bewaar")) == DOCS,
+      "begin: zonder iets Downloads bij openen, Documenten bij opslaan")
+bk.onthoud_map("x", DOWN)
+klopt(bk.begin_map(bk.Opdracht("open", map_=DOCS, sleutel="x")) == DOWN
+      and bk.begin_map(bk.Opdracht("open", map_=DOCS, map_vast=True, sleutel="x")) == DOCS,
+      "begin: een BugOS-app begint waar je was; een app via de portal begint waar hij zelf zegt")
+
+
+# ===================================================================== 3. het venster (BugOS-apps) ===
+
+app = bugos_ui.maak_app("bugos-kiezer-test", "bugos-kiezer", ["test"])
+app.setQuitOnLastWindowClosed(False)
+bk.schijven = lambda: []        # geen echte lsblk in de test (de USB-stick krijgt hieronder een eigen nep-schijf)
+echte_vraag_ja, echte_vraag_tekst = bk.vraag_ja, bk.vraag_tekst
+
+
+def wacht_tot(vw, ms: int = 5000) -> bool:
+    klok = QElapsedTimer()
+    klok.start()
+    while not vw() and klok.elapsed() < ms:
+        app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 30)
+    return bool(vw())
+
+
+def even(ms: int = 150) -> None:
+    wacht_tot(lambda: False, ms)
+
+
+def venster():
+    vs = [w for w in QApplication.topLevelWidgets() if isinstance(w, bk.KiesVenster) and w.isVisible()]
+    return vs[-1] if vs else None
+
+
+def namen_in_beeld(v) -> list[str]:
+    m, wortel = v.lijst.model(), v.lijst.rootIndex()
+    return sorted(Path(m.index(r, 0, wortel).data(bk.PAD_ROL)).name for r in range(m.rowCount(wortel)))
+
+
+def kies_tegels(v, *namen: str) -> None:
+    sel = v.lijst.selectionModel()
+    sel.clear()
+    for n in namen:
+        idx = v.sorteer.mapFromSource(v.model.index(str(v.huidig / n)))
+        sel.select(idx, QItemSelectionModel.SelectionFlag.Select)
+
+
+def tijdens(doe) -> None:
+    """Straks, zodra het venster openstaat (een BugOS-app wacht in exec()), doe(venster) en klik dan wat de test wil.
+    Gaat er iets mis, dan Annuleren: anders bleef de test eeuwig wachten."""
+    def stap() -> None:
+        v = venster()
+        if v is None:
+            QTimer.singleShot(20, stap)
+            return
+        try:
+            doe(v)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+            if v.isVisible():
+                v.reject()
+    QTimer.singleShot(0, stap)
+
+
+# a. Eén bestand openen met een filter; daarna begint het venster in die map (onthouden per app en titel).
+gezien: dict = {}
+
+
+def open_a(v) -> None:
+    gezien["geladen"] = wacht_tot(lambda: "a.txt" in namen_in_beeld(v))
+    gezien["namen"] = namen_in_beeld(v)
+    gezien["titel"], gezien["knop"] = v.windowTitle(), v.ja.text()
+    kies_tegels(v, "a.txt")
+    gezien["veld"] = v.naam.text()
+    v.ja.click()
+
+
+tijdens(open_a)
+uit = bk.kies_bestand(None, "Een tekst kiezen", str(DOCS), "Tekst (*.txt);;Alles (*)")
+klopt(gezien.get("geladen") and "foto.png" not in gezien["namen"] and "Werk" in gezien["namen"]
+      and ".verborgen.txt" not in gezien["namen"],
+      f"kies_bestand: begint in de map van de app; het filter verbergt foto.png, mappen blijven ({gezien.get('namen')})")
+klopt(gezien.get("titel") == "Een tekst kiezen" and gezien.get("knop") == "Openen" and gezien.get("veld") == "a.txt",
+      "kies_bestand: de titel van de app, 'Openen', en aanklikken zet de naam in het veld (zoals Windows)")
+klopt(uit == str(DOCS / "a.txt") and isinstance(uit, str), f"kies_bestand: geeft het pad als tekst ({uit!r})")
+tijdens(lambda v: (gezien.__setitem__("begin", v.huidig), v.reject()))
+uit = bk.kies_bestand(None, "Een tekst kiezen", str(DOWN), "Tekst (*.txt)")
+klopt(gezien.get("begin") == DOCS and uit == "", f"kies_bestand: begint waar je de vorige keer was; Annuleren geeft '' ({gezien.get('begin')})")
+tijdens(lambda v: (gezien.__setitem__("begin", v.huidig), QTest.keyClick(v.lijst, Qt.Key.Key_Escape)))
+uit = bk.kies_bestand(None, "Iets anders kiezen", str(DOWN))
+klopt(gezien.get("begin") == DOWN and uit == "",
+      "kies_bestand: een andere titel onthoudt een eigen map (begint in Downloads); Escape is Annuleren")
+
+
+# b. Typen: een plek (~/, relatief) en Enter gaat erheen; een bestandsnaam en Enter kiest hem. Enter op een tegel.
+def typen(v) -> None:
+    wacht_tot(lambda: bool(namen_in_beeld(v)))
+    v.naam.setText("~/Documents")
+    QTest.keyClick(v.naam, Qt.Key.Key_Return)
+    gezien["na_thuis"] = (v.huidig, v.naam.text())
+    v.naam.setText("Werk")
+    QTest.keyClick(v.naam, Qt.Key.Key_Return)
+    gezien["na_werk"] = v.huidig
+    v.terug()
+    gezien["terug"] = v.huidig
+    v.vooruit()
+    gezien["vooruit"] = v.huidig
+    v.omhoog()
+    gezien["omhoog"] = v.huidig
+    v.naam.setText("bestaat-niet.txt")
+    QTest.keyClick(v.naam, Qt.Key.Key_Return)
+    gezien["melding"] = v.melding.tekst.text() if v.melding.isVisible() else ""
+    gezien["nog_open"] = v.isVisible()
+    v.naam.setText("b c.txt")
+    QTest.keyClick(v.naam, Qt.Key.Key_Return)
+
+
+tijdens(typen)
+uit = bk.kies_bestand(None, "Typen", str(DOWN))
+klopt(gezien.get("na_thuis") == (DOCS, "") and gezien.get("na_werk") == DOCS / "Werk",
+      f"typen: '~/Documents' en 'Werk' + Enter gaan naar die map, het veld is daarna leeg ({gezien.get('na_thuis')})")
+klopt(gezien.get("terug") == DOCS and gezien.get("vooruit") == DOCS / "Werk" and gezien.get("omhoog") == DOCS,
+      "terug, vooruit en omhoog")
+klopt("bestaat-niet.txt" in gezien.get("melding", "") and gezien.get("nog_open"),
+      f"typen: een naam die er niet is: een melding, het venster blijft open ({gezien.get('melding')!r})")
+klopt(uit == str(DOCS / "b c.txt"), f"typen: een bestandsnaam + Enter kiest dat bestand ({uit!r})")
+
+
+def enter_op_tegel(v) -> None:
+    wacht_tot(lambda: "Werk" in namen_in_beeld(v))
+    idx = v.sorteer.mapFromSource(v.model.index(str(DOCS / "Werk")))
+    v.lijst.setCurrentIndex(idx)
+    v.lijst.setFocus()
+    QTest.keyClick(v.lijst, Qt.Key.Key_Return)          # een map: erin
+    gezien["in_werk"] = v.huidig
+    v.terug()
+    wacht_tot(lambda: "een.txt" in namen_in_beeld(v))
+    idx = v.sorteer.mapFromSource(v.model.index(str(DOCS / "een.txt")))
+    v.lijst.setCurrentIndex(idx)
+    QTest.keyClick(v.lijst, Qt.Key.Key_Return)          # een bestand: gekozen
+
+
+tijdens(enter_op_tegel)
+uit = bk.kies_bestand(None, "Enter", str(DOCS))
+klopt(gezien.get("in_werk") == DOCS / "Werk" and uit == str(DOCS / "een.txt"),
+      f"Enter op een tegel: een map gaat open, een bestand is gekozen ({uit!r})")
+
+
+# c. Meer bestanden tegelijk; Ctrl+H (verborgen bestanden); zoeken en Escape (eerst het zoeken weg).
+def meer(v) -> None:
+    wacht_tot(lambda: "a.txt" in namen_in_beeld(v))
+    v.wissel_verborgen()
+    gezien["verborgen"] = wacht_tot(lambda: ".verborgen.txt" in namen_in_beeld(v))
+    v.wissel_verborgen()
+    v.zoek.setText("verslag")
+    gezien["zoek"] = namen_in_beeld(v)
+    QTest.keyClick(v.zoek, Qt.Key.Key_Escape)
+    gezien["na_escape"] = (v.zoek.text(), v.isVisible())
+    kies_tegels(v, "a.txt", "een.txt")
+    gezien["veld"] = v.naam.text()
+    v.ja.click()
+
+
+tijdens(meer)
+uit = bk.kies_bestanden(None, "Meer", str(DOCS), "Tekst (*.txt)")
+klopt(gezien.get("verborgen"), "Ctrl+H: verborgen bestanden (met een punt ervoor) te zien")
+klopt(gezien.get("zoek") == ["Verslag.txt"] and gezien.get("na_escape") == ("", True),
+      f"zoeken in de map; Escape haalt eerst het zoeken weg, het venster blijft open ({gezien.get('zoek')})")
+klopt(sorted(uit) == [str(DOCS / "a.txt"), str(DOCS / "een.txt")] and gezien.get("veld") == '"a.txt" "een.txt"',
+      f"kies_bestanden: twee bestanden tegelijk ({uit})")
+tijdens(lambda v: v.reject())
+klopt(bk.kies_bestanden(None, "Meer", str(DOCS)) == [], "kies_bestanden: Annuleren geeft een lege lijst")
+
+
+# d. Opslaan: de naam met de stam gekozen, de extensie van het filter erachter, 'Vervangen?' (nee, dan ja).
+gevraagd: list = []
+bk.vraag_ja = lambda *a, **k: gevraagd.append(a[1]) or len(gevraagd) > 1
+
+
+def opslaan(v) -> None:
+    gezien["veld"] = (v.naam.text(), v.naam.selectedText(), v.ja.text())
+    v.naam.setText("nieuw")
+    v.ja.click()
+
+
+tijdens(opslaan)
+uit = bk.bewaar_als(None, "Opslaan als", str(DOCS / "Verslag.txt"), "Tekst (*.txt)")
+klopt(gezien.get("veld") == ("Verslag.txt", "Verslag", "Opslaan"),
+      f"bewaar_als: een pad met naam (zoals bij Qt) zet de naam klaar, alleen de stam gekozen ({gezien.get('veld')})")
+klopt(uit == str(DOCS / "nieuw.txt") and not gevraagd, f"bewaar_als: 'nieuw' wordt nieuw.txt (het filter) ({uit!r})")
+
+
+def vervangen(v) -> None:
+    v.naam.setText("a.txt")
+    v.ja.click()
+    gezien["eerste"] = (len(gevraagd), v.isVisible(), v.naam.selectedText())
+    v.ja.click()
+
+
+tijdens(vervangen)
+uit = bk.bewaar_als(None, "Opslaan als", str(DOCS), "Tekst (*.txt)")
+klopt(gezien.get("eerste") == (1, True, "a") and len(gevraagd) == 2 and uit == str(DOCS / "a.txt"),
+      f"bewaar_als: een bestaand bestand: eerst 'Vervangen?' (nee: open, de naam gekozen), dan ja ({gezien.get('eerste')})")
+bk.vraag_ja = echte_vraag_ja
+
+
+def plek_bij_opslaan(v) -> None:
+    v.naam.clear()
+    QTest.keyClicks(v.naam, "Brief.txt")               # echt getypt (textEdited), zoals een mens
+    # Ctrl+L: het veld met de map waar je bent. (Zonder scherm wordt een venster niet 'actief', en dan doen
+    # sneltoetsen niets: dus de sneltoets nakijken, en de functie zelf aanroepen.)
+    gezien["sneltoetsen"] = sorted(s.key().toString() for s in v.findChildren(QShortcut))
+    v.typ_plek()
+    gezien["ctrl_l"] = v.naam.text()
+    v.naam.setText("~/Downloads")
+    QTest.keyClick(v.naam, Qt.Key.Key_Return)
+    gezien["na"] = (v.huidig, v.naam.text())
+    v.ja.click()
+
+
+tijdens(plek_bij_opslaan)
+uit = bk.bewaar_als(None, "Plek typen", str(DOCS))
+klopt(gezien.get("ctrl_l") == str(DOCS) + "/" and gezien.get("na") == (DOWN, "Brief.txt") and uit == str(DOWN / "Brief.txt"),
+      f"opslaan: Ctrl+L en een plek typen; daarna staat je naam er weer ({gezien.get('na')})")
+klopt({"Alt+Left", "Alt+Right", "Alt+Up", "Backspace", "Ctrl+F", "Ctrl+H", "Ctrl+L", "F5"} <= set(gezien.get("sneltoetsen", [])),
+      f"sneltoetsen zoals in Bestanden en Windows ({gezien.get('sneltoetsen')})")
+
+if os.geteuid() != 0:   # (als root mag je overal schrijven: dan valt hier niets te testen)
+    _alleen_lezen = TMP / "alleen-lezen"
+    _alleen_lezen.mkdir()
+    _alleen_lezen.chmod(0o555)
+
+    def alleen_lezen(v) -> None:
+        v.naam.setText("x.txt")
+        v.ja.click()
+        gezien["melding"] = (v.isVisible(), v.melding.tekst.text())
+        v.reject()
+
+    tijdens(alleen_lezen)
+    bk.bewaar_als(None, "Alleen lezen", str(_alleen_lezen))
+    klopt(gezien.get("melding", (0, ""))[0] and "Hier mag je niets opslaan" in gezien["melding"][1],
+          f"opslaan in een map waar je niet mag schrijven: een melding, het venster blijft open ({gezien.get('melding')})")
+    _alleen_lezen.chmod(0o755)
+
+
+# e. Een map kiezen: alleen mappen te zien, dubbelklik gaat erin, de rode knop kiest; een nieuwe map maken.
+bk.vraag_tekst = lambda *a, **k: "Foto's 2026"
+
+
+def map_kiezen(v) -> None:
+    wacht_tot(lambda: "Werk" in namen_in_beeld(v))
+    gezien["namen"] = namen_in_beeld(v)
+    gezien["knop"] = v.ja.text()
+    kies_tegels(v, "Werk")
+    gezien["veld"] = v.naam.text()
+    v.nieuw_knop.click()                                # Nieuwe map: meteen erin
+    gezien["nieuw"] = v.huidig
+    v.omhoog()
+    wacht_tot(lambda: "Werk" in namen_in_beeld(v))
+    kies_tegels(v, "Werk")
+    v.ja.click()
+
+
+tijdens(map_kiezen)
+uit = bk.kies_map(None, "Een map kiezen", str(DOCS))
+klopt(gezien.get("namen") == ["Leeg", "Werk"], f"kies_map: alleen mappen te zien ({gezien.get('namen')})")
+klopt(gezien.get("knop") == "Deze map kiezen" and gezien.get("veld") == "Werk" and uit == str(DOCS / "Werk"),
+      f"kies_map: aanklikken en de rode knop kiest die map ({uit!r})")
+klopt(gezien.get("nieuw") == DOCS / "Foto's 2026" and (DOCS / "Foto's 2026").is_dir(),
+      "Nieuwe map: gemaakt, en je staat er meteen in")
+tijdens(lambda v: (even(300), v.ja.click()))
+klopt(bk.kies_map(None, "Map zonder keuze", str(DOWN)) == str(DOWN),
+      "kies_map: niets aangeklikt: de map waar je in staat")
+bk.vraag_tekst = echte_vraag_tekst
+
+
+# f. Een lege map en 'niets van deze soort': een uitleg in plaats van een leeg vlak.
+def leeg(v) -> None:
+    wacht_tot(lambda: v.stapel.currentWidget() is v.leeg_vlak, 3000)
+    gezien["leeg"] = (v.stapel.currentWidget() is v.leeg_vlak, v.leeg_kop.text())
+    v.ga_naar(DOWN)
+    wacht_tot(lambda: v.stapel.currentWidget() is v.leeg_vlak, 3000)
+    gezien["soort"] = (v.stapel.currentWidget() is v.leeg_vlak, v.leeg_kop.text())
+    v.soort.setCurrentIndex(1)                          # 'Alles': dan staat setup.exe er wel
+    gezien["alles"] = wacht_tot(lambda: v.stapel.currentWidget() is v.lijst and "setup.exe" in namen_in_beeld(v))
+    v.reject()
+
+
+tijdens(leeg)
+bk.kies_bestand(None, "Leeg", str(DOCS / "Leeg"), "Tekst (*.txt);;Alles (*)")
+klopt(gezien.get("leeg") == (True, "Deze map is leeg"), f"een lege map: 'Deze map is leeg' ({gezien.get('leeg')})")
+klopt(gezien.get("soort") == (True, "Hier staat niets van deze soort") and gezien.get("alles"),
+      f"niets van deze soort: dat zeggen; een andere soort kiezen laat het zien ({gezien.get('soort')})")
+
+
+# g. Een USB-stick: in de zijbalk onder Schijven, erin klikken, en eruit halen terwijl je erin staat.
+from bugos_drives import Schijf  # noqa: E402
+
+STICK = TMP / "stick"
+STICK.mkdir()
+(STICK / "vakantie.txt").write_text("x")
+_stick = Schijf(apparaat="/dev/sdz1", naam="USB-stick van Bugie", soort="stick", station="/dev/sdz", wortel=str(STICK))
+bk.schijven = lambda: [_stick]
+
+
+def usb(v) -> None:
+    rijen = [v.zijbalk.item(i).text() for i in range(v.zijbalk.count())]
+    gezien["zijbalk"] = rijen
+    item = next(v.zijbalk.item(i) for i in range(v.zijbalk.count()) if v.zijbalk.item(i).text() == _stick.naam)
+    v.zijbalk_klik(item)
+    gezien["op_stick"] = (v.huidig, wacht_tot(lambda: "vakantie.txt" in namen_in_beeld(v)),
+                          [v.pad_lay.itemAt(i).widget().text() for i in range(v.pad_lay.count())
+                           if v.pad_lay.itemAt(i).widget() is not None and hasattr(v.pad_lay.itemAt(i).widget(), "text")
+                           and v.pad_lay.itemAt(i).widget().text()])
+    bk.schijven = lambda: []
+    v.vul_zijbalk()
+    gezien["eruit"] = (v.huidig, v.melding.tekst.text())
+    v.reject()
+
+
+tijdens(usb)
+bk.kies_bestand(None, "USB", str(DOCS))
+klopt("Schijven" in gezien.get("zijbalk", []) and "USB-stick van Bugie" in gezien.get("zijbalk", [])
+      and "Deze computer" not in gezien.get("zijbalk", []) and "Prullenbak" not in gezien.get("zijbalk", []),
+      f"zijbalk: de vaste plekken en de USB-stick, geen 'Deze computer' of prullenbak ({gezien.get('zijbalk')})")
+klopt(gezien.get("op_stick", (None,))[0] == STICK and gezien["op_stick"][1] and gezien["op_stick"][2] == ["USB-stick van Bugie"],
+      f"USB-stick: erin klikken toont wat erop staat, het pad heet zoals de stick ({gezien.get('op_stick')})")
+klopt(gezien.get("eruit", (None, ""))[0] == THUIS and "eruit gehaald" in gezien["eruit"][1],
+      f"USB-stick eruit terwijl je erin stond: terug naar Thuis, met een melding ({gezien.get('eruit')})")
+
+
+# h. De compacte lijst: vanzelf in een laag venster, de knop wisselt en BugOS onthoudt het; tekenen gaat goed.
+def lijst(v) -> None:
+    wacht_tot(lambda: "a.txt" in namen_in_beeld(v))
+    v.setMinimumSize(0, 0)
+    v.resize(820, 330)        # (zoals 150 % met grote letters: minder dan anderhalve rij tegels)
+    even(300)
+    gezien["vanzelf"] = (v._weergave_nu, v.stapel.height())
+    gezien["beeld_lijst"] = not v.grab().isNull()
+    v.weergave_knop.click()
+    gezien["geklikt"] = (v._weergave_nu, bk.weergave())
+    v.resize(980, 640)
+    even(300)
+    gezien["onthouden"] = v._weergave_nu
+    v.weergave_knop.click()
+    gezien["terug"] = (v._weergave_nu, bk.weergave())
+    v.reject()
+
+
+tijdens(lijst)
+bk.kies_bestand(None, "Lijst", str(DOCS))
+klopt(gezien.get("vanzelf", ("",))[0] == "lijst" and gezien.get("beeld_lijst"),
+      f"compacte lijst: vanzelf als er geen anderhalve rij tegels past, en hij tekent ({gezien.get('vanzelf')})")
+klopt(gezien.get("geklikt") == ("tegels", "tegels") and gezien.get("onthouden") == "tegels"
+      and gezien.get("terug") == ("lijst", "lijst"),
+      f"compacte lijst: de knop wisselt, en wat je kiest onthoudt BugOS ({gezien.get('geklikt')}, {gezien.get('terug')})")
+bk.zet_weergave("")
+
+
+# i. Licht en donker terwijl het venster open is; en het pad van Bestanden (passend in de balk).
+def thema(v) -> None:
+    diep = DOCS / "Schoolwerk 2024" / "Geschiedenis werkstuk" / "Bronnen en afbeeldingen"
+    diep.mkdir(parents=True, exist_ok=True)
+    v.ga_naar(diep)
+    even(200)
+    knoppen = [v.pad_lay.itemAt(i).widget() for i in range(v.pad_lay.count())]
+    knoppen = [k for k in knoppen if k is not None and hasattr(k, "accessibleName") and type(k).__name__ == "QPushButton"]
+    som = sum(k.sizeHint().width() for k in knoppen) + 14 * (len(knoppen) - 1)
+    gezien["pad"] = (som <= v.pad_vak.width(), [k.accessibleName() for k in knoppen])
+    oud = v.styleSheet()
+    gezien["donker"] = bugos_ui.zet_thema(True)
+    gezien["anders"] = v.styleSheet() != oud and not v.grab().isNull()
+    bugos_ui.zet_thema(False)
+    v.reject()
+
+
+tijdens(thema)
+bk.kies_bestand(None, "Thema", str(DOCS))
+klopt(gezien.get("pad", (False,))[0] and gezien["pad"][1][-1] == "Bronnen en afbeeldingen",
+      f"het pad (zoals Bestanden): past in de balk, de laatste map voluit voor de schermlezer ({gezien.get('pad')})")
+klopt(gezien.get("donker") and gezien.get("anders"), "licht/donker: het venster kleurt mee terwijl het open is")
+
+
+# ===================================================================== 4. past het op 1280 x 800? ===
+
+def schermtest() -> list[str]:
+    """Elke schaal in een eigen proces (QT_SCALE_FACTOR kan maar één keer per proces), tegelijk."""
+    rondes = [(s, "", "en_US.UTF-8") for s in ("0.75", "1", "1.25", "1.5")]
+    rondes += [("1.5", "", "nl_NL.UTF-8"), ("1", "--groot", "en_US.UTF-8"), ("1.5", "--groot", "en_US.UTF-8"),
+               ("1.5", "--groot", "nl_NL.UTF-8")]
+    conf = TMP / "scherm.json"
+    conf.write_text(json.dumps({"screens": [{"name": "s", "x": 0, "y": 0, "width": SCHERM[0], "height": SCHERM[1],
+                                             "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1}]}))
+    lang = THUIS / "Documents" / "Schoolwerk 2026" / "Geschiedenis werkstuk" / "Bronnen en afbeeldingen"
+    lang.mkdir(parents=True, exist_ok=True)
+    for i in range(14):
+        (THUIS / "Documents" / f"Een bestand met een lange naam {i}.txt").write_text("x")
+    (TMP / "stick").mkdir(exist_ok=True)
+    lopend = []
+    for schaal, groot, taal in rondes:
+        env = dict(os.environ, QT_QPA_PLATFORM=f"offscreen:configfile={conf}", QT_SCALE_FACTOR=schaal, LANG=taal,
+                   LC_ALL=taal, PYTHONDONTWRITEBYTECODE="1")
+        naam = f"{schaal}{' grote letters' if groot else ''} {taal[:2]}"
+        p = subprocess.Popen([sys.executable, __file__, "--pas", schaal] + ([groot] if groot else []), env=env,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        lopend.append((naam, p))
+    regels = []
+    for naam, p in lopend:
+        try:
+            uit_, fout_ = p.communicate(timeout=240)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            uit_, fout_ = p.communicate()
+            regels.append(f"PAS {naam}: bleef hangen")
+            continue
+        klaar = [r for r in uit_.splitlines() if r.startswith("KLAAR ")]
+        regels += [f"{r} ({naam})" for r in uit_.splitlines() if r.startswith("PAS ")]
+        if len(klaar) != 6:
+            regels.append(f"PAS {naam}: niet elke stand gebouwd ({len(klaar)}/6) {fout_.strip()[-300:]}")
+        print(f"      {naam}: " + "; ".join(r[6:] for r in klaar), flush=True)
+    return regels
+
+
+_pas = schermtest()
+for r in _pas:
+    print("      " + r)
+klopt(not _pas, "past op 1280 x 800 bij 75-150 %, ook met grote letters, Engels en Nederlands (geen PAS-regels)")
+
+
+# ===================================================================== 5. de portal op een eigen D-Bus ===
+
+kp.zorg_voor_glib(app)
+klopt("Glib" in QAbstractEventDispatcher.instance().metaObject().className() or hasattr(app, "_bugos_glib_pomp"),
+      "Qt draait de GLib-lus (of de pomp loopt): D-Bus komt binnen op de Qt-draad")
+bk.schijven = lambda: []
+dienst = kp.Dienst()
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+dienst.start(bus)
+NAAM_ER: list = []
+eigen_naam = Gio.bus_own_name_on_connection(bus, kp.NAAM, Gio.BusNameOwnerFlags.NONE,
+                                            lambda *_a: NAAM_ER.append(True), None)
+
+
+def verbinding():
+    return Gio.DBusConnection.new_for_address_sync(
+        os.environ["DBUS_SESSION_BUS_ADDRESS"],
+        Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
+
+
+nep = verbinding()   # de nagespeelde xdg-desktop-portal
+TELLER = [0]
+
+
+def roep(methode: str, titel: str, opties: dict, naar: str = kp.NAAM) -> tuple[str, dict]:
+    """Zoals xdg-desktop-portal: een handle-pad per vraag, en asynchroon wachten op (response, results). (Nooit
+    call_sync naar een dienst in hetzelfde proces: GDBus wacht dan op zichzelf.)"""
+    TELLER[0] += 1
+    handle = f"/org/freedesktop/portal/desktop/request/1_99/bugos_test{TELLER[0]}"
+    uit_: dict = {}
+
+    def terug(bron, res) -> None:
+        try:
+            uit_["antwoord"] = bron.call_finish(res).unpack()
+        except GLib.Error as e:
+            uit_["fout"] = e.message
+
+    nep.call(naar, kp.PAD, kp.FC, methode,
+             GLib.Variant("(osssa{sv})", (handle, "org.example.App", "wayland:abc", titel, opties)),
+             GLib.VariantType.new("(ua{sv})"), Gio.DBusCallFlags.NONE, GLib.MAXINT, None, terug)
+    return handle, uit_
+
+
+def roep_close(handle: str) -> dict:
+    uit_: dict = {}
+
+    def terug(bron, res) -> None:
+        try:
+            bron.call_finish(res)
+            uit_["ok"] = True
+        except GLib.Error as e:
+            uit_["fout"] = e.message
+
+    nep.call(kp.NAAM, handle, kp.REQ, "Close", None, None, Gio.DBusCallFlags.NONE, 5000, None, terug)
+    return uit_
+
+
+TEKST = ("Tekst", [(0, "*.txt")])
+basis = {"current_folder": GLib.Variant("ay", os.fsencode(DOCS) + b"\0"),
+         "filters": GLib.Variant("a(sa(us))", [TEKST, ("Afbeeldingen", [(1, "image/png")])]),
+         "current_filter": GLib.Variant("(sa(us))", TEKST),
+         "choices": GLib.Variant("a(ssa(ss)s)", [("enc", "Codering", [("utf8", "UTF-8"), ("l1", "Westers")], "utf8"),
+                                                 ("ro", "Alleen lezen", [], "false")]),
+         "accept_label": GLib.Variant("s", "_Uploaden")}
+
+klopt(wacht_tot(lambda: bool(NAAM_ER)), f"de dienst heeft de naam {kp.NAAM}")
+
+# 1. Openen, twee bestanden, met filter en keuzes
+t0 = time.monotonic()
+h, uit = roep("OpenFile", "Bestand uploaden", dict(basis, multiple=GLib.Variant("b", True)))
+klopt(wacht_tot(lambda: venster() is not None), f"OpenFile: het BugOS-venster gaat open ({(time.monotonic() - t0) * 1000:.0f} ms)")
+v = venster()
+klopt(wacht_tot(lambda: "a.txt" in namen_in_beeld(v)) and "foto.png" not in namen_in_beeld(v) and "Werk" in namen_in_beeld(v),
+      f"OpenFile: begint in current_folder, filter Tekst verbergt foto.png, mappen blijven ({namen_in_beeld(v)})")
+klopt(v.ja.text() == "&Uploaden" and v.windowTitle() == "Bestand uploaden" and v.parent() is None,
+      "OpenFile: titel en knoptekst van de app, een eigen venster")
+kies_tegels(v, "a.txt", "b c.txt")
+v.keuze_vakken[0][1].setCurrentIndex(1)
+v.ja.click()
+klopt(wacht_tot(lambda: "antwoord" in uit), "OpenFile: het antwoord komt pas nadat je kiest")
+code, res = uit.get("antwoord", (None, {}))
+klopt(code == 0 and sorted(res.get("uris", [])) == [f"file://{DOCS}/a.txt", f"file://{DOCS}/b%20c.txt"],
+      f"OpenFile: 0 en beide uri's ({uit})")
+klopt(res.get("current_filter") == ("Tekst", [(0, "*.txt")]) and res.get("choices") == [("enc", "l1"), ("ro", "false")]
+      and res.get("writable") is True, "OpenFile: current_filter, choices en writable=true (anders alleen-lezen)")
+klopt(bk.laatste_map("org.example.App") == DOCS, "de laatste map is onthouden (per app)")
+
+# 2. Annuleren, en zonder current_folder: de onthouden map
+h, uit = roep("OpenFile", "Annuleren", {})
+wacht_tot(lambda: venster() is not None)
+klopt(venster().huidig == DOCS, "zonder current_folder: begint in de map die voor deze app onthouden is")
+venster().reject()
+klopt(wacht_tot(lambda: "antwoord" in uit) and uit["antwoord"] == (1, {}), f"Annuleren: response 1 ({uit})")
+
+# 3. Opslaan over een bestaand bestand: eerst 'nee' (venster blijft open), dan 'ja'
+gevraagd = []
+bk.vraag_ja = lambda *a, **k: gevraagd.append(a[1]) or len(gevraagd) > 1
+h, uit = roep("SaveFile", "Opslaan", dict(basis, current_name=GLib.Variant("s", "Verslag.txt")))
+wacht_tot(lambda: venster() is not None)
+v = venster()
+klopt(v.naam.text() == "Verslag.txt" and v.naam.selectedText() == "Verslag", "SaveFile: de naam staat er, de stam gekozen")
+v.ja.click()
+klopt(len(gevraagd) == 1 and "antwoord" not in uit and venster() is v, "SaveFile: 'Vervangen?' en bij nee blijft het open")
+v.ja.click()
+klopt(wacht_tot(lambda: "antwoord" in uit) and uit["antwoord"][0] == 0
+      and uit["antwoord"][1]["uris"] == [f"file://{DOCS}/Verslag.txt"] and "writable" not in uit["antwoord"][1],
+      f"SaveFile: na ja de uri, zonder writable ({uit})")
+bk.vraag_ja = echte_vraag_ja
+
+# 3b. SaveFile met current_file: zijn map en zijn naam; een andere naam typen (de app regelt zelf de extensie)
+h, uit = roep("SaveFile", "Opslaan als", {"current_file": GLib.Variant("ay", os.fsencode(DOWN / "setup.exe") + b"\0")})
+wacht_tot(lambda: venster() is not None)
+v = venster()
+klopt(v.huidig == DOWN and v.naam.text() == "setup.exe", "SaveFile met current_file: zijn map en zijn naam")
+v.naam.setText("kopie")
+v.ja.click()
+klopt(wacht_tot(lambda: "antwoord" in uit) and uit["antwoord"][1].get("uris") == [f"file://{DOWN}/kopie"],
+      f"SaveFile: de naam zoals getypt (geen extensie erbij voor apps via de portal) ({uit})")
+
+# 4. De app trekt de vraag in: Request.Close
+h, uit = roep("OpenFile", "Sluiten", {})
+wacht_tot(lambda: venster() is not None)
+dicht = roep_close(h)
+klopt(wacht_tot(lambda: "antwoord" in uit and "ok" in dicht) and uit["antwoord"] == (2, {})
+      and wacht_tot(lambda: venster() is None), f"Close: venster dicht, response 2, Close zelf beantwoord ({uit}, {dicht})")
+nog = roep_close(h)
+klopt(wacht_tot(lambda: "fout" in nog or "ok" in nog) and "fout" in nog, f"Close: het Request-object is daarna weg ({nog})")
+
+# 4b. Close terwijl 'Vervangen?' openstaat: ook die vraag gaat dicht (anders bleef hij staan)
+h, uit = roep("SaveFile", "Close tijdens vraag", dict(basis, current_name=GLib.Variant("s", "a.txt")))
+wacht_tot(lambda: venster() is not None)
+v = venster()
+QTimer.singleShot(300, lambda h=h: roep_close(h))   # komt binnen terwijl 'Vervangen?' hieronder openstaat
+v.ja.click()     # blijft hier staan tot 'Vervangen?' dichtgaat (de Close hierboven komt binnen in die lus)
+klopt(wacht_tot(lambda: "antwoord" in uit) and uit["antwoord"] == (2, {}) and wacht_tot(lambda: venster() is None)
+      and not [w for w in QApplication.topLevelWidgets() if w.isVisible() and w.windowTitle() == "Vervangen?"],
+      f"Close tijdens 'Vervangen?': de vraag en het venster gaan dicht, response 2 ({uit})")
+
+# 5. SaveFiles: twee keer 'een.txt' in een map waar een.txt al staat: nooit overschrijven
+h, uit = roep("SaveFiles", "Bewaar alles", {"current_folder": basis["current_folder"],
+                                            "files": GLib.Variant("aay", [b"een.txt\0", b"een.txt\0"])})
+wacht_tot(lambda: venster() is not None)
+venster().ja.click()
+klopt(wacht_tot(lambda: "antwoord" in uit) and uit["antwoord"][1].get("uris") == [f"file://{DOCS}/een%20(2).txt",
+                                                                                  f"file://{DOCS}/een%20(3).txt"],
+      f"SaveFiles: vrije namen ({uit})")
+
+# 6. Een map kiezen (directory=true)
+h, uit = roep("OpenFile", "Map", {"directory": GLib.Variant("b", True), "current_folder": basis["current_folder"]})
+wacht_tot(lambda: venster() is not None)
+v = venster()
+klopt(wacht_tot(lambda: "Werk" in namen_in_beeld(v)) and "a.txt" not in namen_in_beeld(v), "map: alleen mappen te zien")
+v.ja.click()
+klopt(wacht_tot(lambda: "antwoord" in uit) and uit["antwoord"][1].get("uris") == [f"file://{DOCS}"]
+      and uit["antwoord"][1].get("writable") is True, f"map: de map waar je staat, writable ({uit})")
+
+# 7. Twee apps tegelijk: twee vensters, elk zijn eigen antwoord
+h1, uit1 = roep("OpenFile", "Een", {"current_folder": basis["current_folder"]})
+h2, uit2 = roep("OpenFile", "Twee", {"current_folder": basis["current_folder"]})
+klopt(wacht_tot(lambda: len([w for w in QApplication.topLevelWidgets() if isinstance(w, bk.KiesVenster)
+                             and w.isVisible()]) == 2), "tegelijk: twee vensters")
+for w in [w for w in QApplication.topLevelWidgets() if isinstance(w, bk.KiesVenster) and w.isVisible()]:
+    if w.windowTitle() == "Een":
+        w.reject()
+    else:
+        wacht_tot(lambda w=w: "a.txt" in namen_in_beeld(w))
+        kies_tegels(w, "a.txt")
+        w.ja.click()
+klopt(wacht_tot(lambda: "antwoord" in uit1 and "antwoord" in uit2) and uit1["antwoord"][0] == 1
+      and uit2["antwoord"][0] == 0, "tegelijk: elk venster beantwoordt zijn eigen vraag")
+
+# 8. Een rare optie (verkeerd type) laat de dienst niet vallen
+h, uit = roep("OpenFile", "Raar", {"multiple": GLib.Variant("s", "ja"), "current_folder": GLib.Variant("s", "/etc")})
+klopt(wacht_tot(lambda: venster() is not None), "rare opties: genegeerd, het venster gaat gewoon open")
+venster().reject()
+wacht_tot(lambda: "antwoord" in uit)
+klopt(not dienst.vragen and dienst.stil_loopt(), "na de laatste vraag loopt de klok om stil te stoppen")
+
+# 9. Lukt ons venster niet (een fout na een update)? Dan die ene vraag naar KDE's portal (hier nagespeeld).
+kde = verbinding()
+KDE_ER: list = []
+kde_vragen: list = []
+
+
+def kde_roep(_c, _a, _p, _i, methode, params, inv) -> None:
+    kde_vragen.append((methode, params.get_child_value(0).get_string()))
+    inv.return_value(GLib.Variant("(ua{sv})", (0, {"uris": GLib.Variant("as", ["file:///van-kde.txt"])})))
+
+
+kp.registreer(kde, kp.PAD, kp._info()[0], kde_roep)
+kde_naam = Gio.bus_own_name_on_connection(kde, kp.KDE, Gio.BusNameOwnerFlags.NONE, lambda *_a: KDE_ER.append(True), None)
+wacht_tot(lambda: bool(KDE_ER))
+echt_maak = dienst.maak_venster
+dienst.maak_venster = lambda o: (_ for _ in ()).throw(RuntimeError("proef: het venster lukt niet"))
+h, uit = roep("OpenFile", "Via KDE", {})
+klopt(wacht_tot(lambda: "antwoord" in uit) and uit["antwoord"] == (0, {"uris": ["file:///van-kde.txt"]})
+      and kde_vragen == [("OpenFile", h)],
+      f"noodweg: lukt ons venster niet, dan beantwoordt KDE's portal die vraag ({uit}, {kde_vragen})")
+dienst.maak_venster = echt_maak
+
+# 10. Het echte startpunt (main) als eigen proces: neemt de naam, antwoordt (PROEF), en stopt vanzelf als er een tijd
+#     niets gevraagd wordt (BUGOS_KIEZER_STIL_MS). Eerst geven wij de naam terug.
+Gio.bus_unown_name(eigen_naam)
+even(300)
+STARTPUNT = SYSTEM / "usr" / "libexec" / "bugos-kiezer-portal"
+
+
+def heeft_naam() -> bool:
+    # De bus zelf (een ander proces) mag wel synchroon: alleen een call_sync naar onszelf wacht op zichzelf.
+    return nep.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
+                         GLib.Variant("(s)", (kp.NAAM,)), GLib.VariantType.new("(b)"), Gio.DBusCallFlags.NONE, 2000,
+                         None).unpack()[0]
+
+
+def start_main(extra: dict) -> subprocess.Popen:
+    env = dict(os.environ, BUGOS_PYTHON=str(PY), BUGOS_KIEZER_STIL_MS="1500", **extra)
+    return subprocess.Popen([sys.executable, str(STARTPUNT)], env=env)
+
+
+def stopt(proces: subprocess.Popen) -> int | None:
+    klok = time.monotonic()
+    while proces.poll() is None and time.monotonic() - klok < 15:
+        app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 50)   # (KDE hier blijft antwoorden)
+    if proces.poll() is None:
+        proces.kill()
+        return None
+    return proces.returncode
+
+
+t0 = time.monotonic()
+proces = start_main({"BUGOS_KIEZER_PROEF": "annuleer"})
+klopt(wacht_tot(heeft_naam, 15000), f"main(): het proces neemt de naam ({(time.monotonic() - t0) * 1000:.0f} ms na starten)")
+h, uit = roep("OpenFile", "Proef", {})
+klopt(wacht_tot(lambda: "antwoord" in uit, 10000) and uit["antwoord"] == (1, {}), f"main(): antwoordt (proef: annuleer) ({uit})")
+code = stopt(proces)
+klopt(code == 0, f"main(): stopt vanzelf na een stille tijd (code {code})")
+
+proces = start_main({"BUGOS_KIEZER_PROEF": f"kies:{DOCS / 'a.txt'}"})
+wacht_tot(heeft_naam, 15000)
+h, uit = roep("OpenFile", "Proef kiezen", {"current_folder": basis["current_folder"]})
+klopt(wacht_tot(lambda: "antwoord" in uit, 10000) and uit["antwoord"][0] == 0
+      and uit["antwoord"][1].get("uris") == [f"file://{DOCS}/a.txt"] and uit["antwoord"][1].get("writable") is True,
+      f"main(): een gekozen bestand komt als uri terug, writable ({uit})")
+stopt(proces)
+
+# Zonder scherm (geen Wayland, geen X, geen offscreen): Qt zou het hele proces stoppen. Dan alleen Gio, alles naar KDE.
+zonder = {k: "" for k in ("WAYLAND_DISPLAY", "DISPLAY")}
+zonder["QT_QPA_PLATFORM"] = ""
+proces = start_main(zonder)
+wacht_tot(heeft_naam, 15000)
+kde_vragen.clear()
+h, uit = roep("SaveFile", "Zonder scherm", {})
+klopt(wacht_tot(lambda: "antwoord" in uit, 10000) and uit["antwoord"] == (0, {"uris": ["file:///van-kde.txt"]})
+      and kde_vragen == [("SaveFile", h)], f"noodstand zonder scherm: alles via KDE's portal ({uit})")
+code = stopt(proces)
+klopt(code == 0, f"noodstand: stopt ook vanzelf (code {code})")
+Gio.bus_unown_name(kde_naam)
+
+print(f"\n{fouten} fout(en)", flush=True)
+shutil.rmtree(TMP, ignore_errors=True)
+os._exit(1 if fouten else 0)
