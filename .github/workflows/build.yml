@@ -172,6 +172,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_native_shell.py
       - name: Native Winkel testen (heel Flathub, app-pagina, Mijn apps, .flatpakref; zonder KDE Discover)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_native_store.py
+      - name: Winkel Microsoft 365 testen (elke app los installeren, openen en verwijderen; Outlook en de adressen; past van 75 tot 150 procent)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_m365.py
       - name: Native gereedschap testen (grootste mappen, schijf wissen, Taakbeheer Details; heeft GNU du nodig)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_native_tools.py
       - name: Uitzetscherm testen (laadt het, en kloppen de knoppen per situatie)

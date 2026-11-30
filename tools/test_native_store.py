@@ -696,11 +696,17 @@ def rijen365() -> list:
     return [r for k in w.lokaal_kaarten for r in k.findChildren(winkel.AppRij)]
 
 
+# office_aan() zette de vaste apps neer (Word, Excel, PowerPoint, Outlook, OneDrive, Teams): die met Verwijderen en
+# Openen, de andere apps van Microsoft 365 met Installeren. De namen in jouw taal (Outlook-agenda). Meer over deze
+# pagina (elke app apart, Alles installeren, past op het scherm): tools/test_store_m365.py.
 _r365 = rijen365()
-klopt(w.kop.text() == "Microsoft 365" and [r.titel.text() for r in _r365] == [n for _s, n, *_x in bugos_windows.OFFICE]
-      and all([k.text() for k in r.acties] == ["Verwijderen", "Openen"] for r in _r365)
+klopt(w.kop.text() == "Microsoft 365"
+      and [r.titel.text() for r in _r365] == [bugos_windows.office_naam(a) for a in bugos_windows.OFFICE]
+      and all([k.text() for k in r.acties] == (["Verwijderen", "Openen"] if a.kern else ["Installeren"])
+              for r, a in zip(_r365, bugos_windows.OFFICE))
       and not any(isinstance(k, winkel.LokaleKaart) for k in w.lokaal_kaarten),
-      f"Microsoft 365: elke app als regel, met Verwijderen en Openen ({[r.titel.text() for r in _r365]})")
+      f"Microsoft 365: elke app als regel; de vaste apps met Verwijderen en Openen, de rest met Installeren "
+      f"({[r.titel.text() for r in _r365]})")
 gestart.clear()
 _r365[0].acties[1].click()
 klopt(gestart == [("bugos-webapp", bugos_windows.OFFICE[0][2])], f"Microsoft 365: Openen start de web-app ({gestart})")
