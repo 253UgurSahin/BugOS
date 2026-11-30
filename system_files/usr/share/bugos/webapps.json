@@ -1,0 +1,26 @@
+{
+    "_uitleg": "Websites die BugOS als app in je startmenu kan zetten (bugos_webapps; in de Winkel op de pagina AI onder 'AI op het web'). Zo'n app is alleen een starter: bugos-webapp opent de website in een eigen venster van je browser, en je logt in op de website zelf. sleutel: kleine letters, cijfers en '-' (de starter heet bugos-web-<sleutel>.desktop). adres: alleen https met een gewoon pad, zonder ? # % & en dergelijke (bugos_webapps.ADRES; strenger dan bugos-webapp zelf). icoon: een eigen tegel uit het BugOS-pictogramthema (tools/icons/apps.py, onderaan: een kleur en een letter, nooit het logo van het bedrijf). groep: op welke pagina van de Winkel de website staat. nl/en: één korte regel uitleg. woorden: extra zoekwoorden voor het startmenu. tools/test_store_catalogus.py kijkt dit bestand na.",
+    "apps": [
+        {"sleutel": "chatgpt", "naam": "ChatGPT", "adres": "https://chatgpt.com/", "icoon": "bugos-web-chatgpt", "groep": "ai",
+         "nl": "De bekendste AI-chat, van OpenAI.", "en": "The best-known AI chat, by OpenAI.",
+         "woorden": ["ai", "chat", "openai", "gpt"]},
+        {"sleutel": "copilot", "naam": "Microsoft Copilot", "adres": "https://copilot.microsoft.com/", "icoon": "bugos-web-copilot", "groep": "ai",
+         "nl": "De AI-assistent van Microsoft, zoals in Windows.", "en": "Microsoft's AI assistant, like in Windows.",
+         "woorden": ["ai", "chat", "microsoft", "bing"]},
+        {"sleutel": "gemini", "naam": "Google Gemini", "adres": "https://gemini.google.com/app", "icoon": "bugos-web-gemini", "groep": "ai",
+         "nl": "De AI-assistent van Google.", "en": "Google's AI assistant.",
+         "woorden": ["ai", "chat", "google", "bard"]},
+        {"sleutel": "claude", "naam": "Claude", "adres": "https://claude.ai/", "icoon": "bugos-web-claude", "groep": "ai",
+         "nl": "De AI-assistent van Anthropic.", "en": "Anthropic's AI assistant.",
+         "woorden": ["ai", "chat", "anthropic"]},
+        {"sleutel": "perplexity", "naam": "Perplexity", "adres": "https://www.perplexity.ai/", "icoon": "bugos-web-perplexity", "groep": "ai",
+         "nl": "Zoeken met AI: antwoorden met de bronnen erbij.", "en": "Search with AI: answers with their sources.",
+         "woorden": ["ai", "zoeken", "search"]},
+        {"sleutel": "lechat", "naam": "Le Chat (Mistral)", "adres": "https://chat.mistral.ai/", "icoon": "bugos-web-lechat", "groep": "ai",
+         "nl": "AI-chat van Mistral, een Europees bedrijf uit Frankrijk.", "en": "AI chat by Mistral, a European company from France.",
+         "woorden": ["ai", "chat", "mistral"]},
+        {"sleutel": "duckai", "naam": "Duck.ai", "adres": "https://duck.ai/", "icoon": "bugos-web-duckai", "groep": "ai",
+         "nl": "Chatten met AI zonder account, van DuckDuckGo.", "en": "Chat with AI without an account, by DuckDuckGo.",
+         "woorden": ["ai", "chat", "duckduckgo"]}
+    ]
+}

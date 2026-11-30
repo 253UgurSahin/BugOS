@@ -329,3 +329,58 @@ def maak(b: basis.Bouwer) -> None:
         b.schrijf(MAP, naam + "-symbolic", symbool(glyph, **opties))
     for naam, svg in EIGEN.items():
         b.schrijf(MAP, naam, svg)
+
+
+# ------------------------------------------------- websites als app (AI op het web) ---
+# Websites die BugOS als app in het startmenu zet (bugos_webapps; de lijst staat in
+# system_files/usr/share/bugos/webapps.json, veld 'icoon'). Net als Microsoft 365 hierboven geen grijze tegel, maar
+# een gekleurde tegel met een letter, zodat je ze in het startmenu en op de taakbalk uit elkaar houdt. Nooit het logo
+# van het bedrijf (dat is beschermd, en BugOS tekent alles zelf): alleen een kleur en een letter. Elke tegel heeft
+# een eigen kleur (groen, paars, blauw, zand, leisteen, geel, oranjerood), zodat er geen twee op elkaar lijken.
+# Een eigen stuk onderaan dit bestand, los van Microsoft 365. tools/test_store_catalogus.py kijkt na dat er voor
+# elk pictogram uit webapps.json hier een tegel is, en dat maak() hem ook echt schrijft.
+
+_WEB_LETTER = "Inter, 'Segoe UI', 'Noto Sans', sans-serif"   # dezelfde letters als de Microsoft 365-tegels
+
+
+def web_tegel(boven: str, onder: str, letter: str, grootte: float = 26, inkt: str = "#FFFFFF") -> str:
+    """Een tegel voor een website als app, in de vorm van de Microsoft 365-tegels: 42 x 42 op het 48-doek, hoek 10,
+    een verloop van boven naar onder, een dunne donkere rand, en in het midden de letter(s) in 'inkt'.
+
+    grootte: de lettergrootte. Eén letter 26 (zoals W, X, P bij Microsoft 365); twee of drie letters kleiner,
+    zodat ze binnen de tegel blijven. De basislijn staat zo dat hoofdletters precies in het midden staan (de
+    hoogte van een hoofdletter in Inter is ongeveer 0,73 van de lettergrootte).
+    inkt: de kleur van de letter; wit, behalve op een lichte tegel (geel), waar wit slecht te lezen is."""
+    basislijn = 24 + 0.364 * grootte
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">\n'
+        '<defs><linearGradient id="t" x1="0" y1="3" x2="0" y2="45" gradientUnits="userSpaceOnUse">'
+        f'<stop offset="0" stop-color="{boven}"/><stop offset="1" stop-color="{onder}"/></linearGradient></defs>\n'
+        '<rect x="3" y="3" width="42" height="42" rx="10" fill="url(#t)"/>\n'
+        '<rect x="3.5" y="3.5" width="41" height="41" rx="9.5" fill="none" stroke="#000" stroke-opacity=".12"/>\n'
+        f'<text x="24" y="{_n(basislijn)}" text-anchor="middle" font-family="{_WEB_LETTER}" font-weight="700" '
+        f'font-size="{_n(grootte)}" fill="{inkt}">{letter}</text>\n'
+        "</svg>\n"
+    )
+
+
+# naam (zoals in webapps.json) -> tegel
+WEB = {
+    # ChatGPT: groen, 'GPT' (één letter zou op Copilot of Claude lijken).
+    "bugos-web-chatgpt": web_tegel("#1DB38A", "#0B7A5E", "GPT", grootte=15),
+    # Microsoft Copilot: paars, 'Co' (C is al van Claude).
+    "bugos-web-copilot": web_tegel("#8E6BF2", "#6235D6", "Co", grootte=21),
+    # Google Gemini: blauw, G.
+    "bugos-web-gemini": web_tegel("#4D8DF6", "#1D58D6", "G"),
+    # Claude: zand, C.
+    "bugos-web-claude": web_tegel("#D49A72", "#AA6A45", "C"),
+    # Perplexity: leisteen (blauwgrijs), P. (Bijna zwart viel weg in een donker startmenu.)
+    "bugos-web-perplexity": web_tegel("#62728A", "#3B475B", "P"),
+    # Le Chat van Mistral: geel met een donkere M (wit is op geel niet te lezen).
+    "bugos-web-lechat": web_tegel("#FFCB52", "#F2A20C", "M", inkt="#1C1D21"),
+    # Duck.ai van DuckDuckGo: oranjerood, D.
+    "bugos-web-duckai": web_tegel("#EE6A42", "#C8461F", "D"),
+}
+# Bij de andere eigen tegels: maak() hierboven schrijft alles uit EIGEN. (Hier toegevoegd in plaats van in EIGEN
+# zelf, zodat dit stuk los blijft van de Microsoft 365-tegels.)
+EIGEN.update(WEB)
