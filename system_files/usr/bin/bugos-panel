@@ -27,9 +27,193 @@
 WAT="${1:-}"
 ACTIE="${2:-status}"
 
+# >>> sneltoetsen (stap 8; getest door tools/test_sneltoetsen.py; de hele toetsenkaart staat in docs/PROGRAMMAS.md)
+# Stap 8 van 'standaard': sneltoetsen zoals in Windows. KWin en Plasma zetten zelf toetsen vast die in Windows iets
+# anders doen, of die je programma's nodig hebben. Die staan niet in een .desktop-bestand (dat doet style.sh,
+# kde_sneltoetsen_uit), maar in KWin en Plasma zelf, dus BugOS zet ze bij het inloggen om:
+#  - Ctrl+F1 tot Ctrl+F4 wisselden van virtueel bureaublad (BugOS gebruikt er één): Ctrl+F4 sloot nooit een tabblad,
+#    en Ctrl+F1 tot F3 kwamen nooit aan bij Office of LibreOffice. Win+F1 tot F4 blijven (die gebruikt Windows niet).
+#  - Ctrl+F7, Ctrl+F9 en Ctrl+F10 openden KWin's vensteroverzicht (in LibreOffice is Ctrl+F10 'opmaaktekens'); de
+#    varianten met de Windows-toets blijven. Ctrl+F12 (Plasma: bureaublad tonen; in Word: 'Openen') gaat ook uit.
+#  - Win+pijl omhoog maximaliseert en Win+pijl omlaag zet een gemaximaliseerd of vastgeklikt venster weer gewoon, zoals
+#    in Windows (KDE zette het venster op de bovenste of onderste helft). KWin's 'Restore Window' doet precies dat:
+#    eerst volledig scherm uit, anders losmaken van een kant, anders niet meer gemaximaliseerd (KWin 6.8.3,
+#    useractions.cpp). Een gewoon venster minimaliseert hij niet (dat doet Windows wel; minimaliseren blijft Win+PgDn
+#    of de knop). KWin's eigen toetsen (Win+PgUp, Win+Backspace) blijven erbij.
+#  - Win+R en Win+S openen het startmenu met de cursor in het zoekveld (in Windows: Uitvoeren en Zoeken). Het is de
+#    actie van de Windows-toets zelf ('activate application launcher'): bugos-shell (en in de klassieke sessie Plasma)
+#    meldt die aan, en het startmenu zet bij elke keer openen de cursor in het zoekveld (StartMenu.qml).
+#    Spectacle's Win+R (opnemen) is al weg: style.sh, kde_sneltoetsen_uit.
+# Zo werkt het, net als stap 7: via kglobalaccel (zit in KWin) op D-Bus, bij elk inloggen, maar elke regel maar één
+# keer. Een regel verandert alleen iets als de toetsen nog precies die van KDE zijn: wie zelf iets anders koos (of de
+# toets leegmaakte), houdt dat. Wat klaar is (veranderd, al goed, of van jou) staat per regel in
+# ~/.config/bugos/paneel-sneltoetsen-klaar; zo'n regel kijkt BugOS nooit meer aan, ook niet als je later zelf de toets
+# van KDE terugzet. Een regel die nog niet kan, probeert het bij de volgende keer inloggen opnieuw:
+#  - kglobalaccel antwoordt niet;
+#  - het onderdeel heeft zich nog nooit aangemeld (Plasma's Ctrl+F12 bestaat pas als de klassieke sessie ooit draaide);
+#  - een toets die erbij komt, is al van een ander (je eigen sneltoets, een ander programma). kglobalaccel houdt zo'n
+#    dubbele toets zelf NIET tegen (VM-test 2026-11-30), dus BugOS vraagt het eerst (isGlobalShortcutAvailable) en
+#    verandert dan niets.
+# Nagekeken in de test-VM (Fedora 44, KWin en Plasma 6.8.3) met een eigen, virtuele KWin (kwin_wayland --virtual op
+# een eigen D-Bus): de namen van de acties, de toetscodes, de antwoorden van kglobalaccel, en dat de volgorde van de
+# toetsen niet vastligt (kglobalaccel bewaart een verzameling: Ctrl+F9 en Win+F9 kwamen in twee volgordes terug).
+# Daarom vergelijkt BugOS gesorteerde lijsten. Werkt in allebei de sessies: zie de twee aanroepen van
+# sneltoetsen_windows hieronder (de BugOS-sessie met bugos-shell, en 'standaard' in de klassieke sessie).
+
+# De Qt-toetscode van elke toets hieronder: zo praat kglobalaccel over D-Bus (één getal per toets; een
+# toetscombinatie zoals Win+R is de toets plus de Qt-waarde van de modifiers). tools/test_sneltoetsen.py rekent ze
+# na met Qt zelf (QKeySequence), en de VM gaf precies deze getallen terug. 'Meta' alleen is de Windows-toets zelf
+# (Qt::Key_Meta), zoals KDE en bugos-shell hem aanmelden.
+declare -A SNELTOETS_CODE=(
+    [Meta]=16777250 [Alt+F1]=150994992
+    [Ctrl+F1]=83886128 [Ctrl+F2]=83886129 [Ctrl+F3]=83886130 [Ctrl+F4]=83886131
+    [Meta+F1]=285212720 [Meta+F2]=285212721 [Meta+F3]=285212722 [Meta+F4]=285212723
+    [Ctrl+F7]=83886134 [Meta+F7]=285212726 [Ctrl+F9]=83886136 [Meta+F9]=285212728
+    [Ctrl+F10]=83886137 [Meta+F10]=285212729 ["Launch (C)"]=16777390 [Ctrl+F12]=83886139
+    [Meta+Up]=285212691 [Meta+Down]=285212693 [Meta+PgUp]=285212694 [Meta+Backspace]=285212675
+    [Meta+R]=268435538 [Meta+S]=268435539
+)
+
+# De regels, in deze volgorde: een toets moet vrij zijn voordat een latere regel hem neemt (eerst gaan Win+pijl
+# omhoog en omlaag van de helften af, dan pas naar maximaliseren en terugzetten). Per regel:
+#   id | onderdeel | actie | toetsen van KDE | toetsen van BugOS     (toetsen met komma's; leeg = geen toets)
+# Onderdeel en actie zijn de namen van kglobalaccel (zie ~/.config/kglobalshortcutsrc), niet de vertaalde. De id staat
+# in paneel-sneltoetsen-klaar: verander je later wat een regel doet, geef hem dan een nieuwe id (bijv. met '-2'
+# erachter), anders slaat BugOS hem over bij wie hem al had. Geen aanhalingstekens in de namen (ze gaan in een
+# D-Bus-tekst tussen enkele aanhalingstekens; de test kijkt dat na).
+SNELTOETS_REGELS=(
+    "bureaublad-1|kwin|Switch to Desktop 1|Ctrl+F1,Meta+F1|Meta+F1"
+    "bureaublad-2|kwin|Switch to Desktop 2|Ctrl+F2,Meta+F2|Meta+F2"
+    "bureaublad-3|kwin|Switch to Desktop 3|Ctrl+F3,Meta+F3|Meta+F3"
+    "bureaublad-4|kwin|Switch to Desktop 4|Ctrl+F4,Meta+F4|Meta+F4"
+    "overzicht-app|kwin|ExposeClass|Ctrl+F7,Meta+F7|Meta+F7"
+    "overzicht|kwin|Expose|Ctrl+F9,Meta+F9|Meta+F9"
+    "overzicht-alles|kwin|ExposeAll|Launch (C),Ctrl+F10,Meta+F10|Launch (C),Meta+F10"
+    "bureaublad-tonen|plasmashell|show dashboard|Ctrl+F12|"
+    "helft-boven|kwin|Window Quick Tile Top|Meta+Up|"
+    "helft-onder|kwin|Window Quick Tile Bottom|Meta+Down|"
+    "maximaliseren|kwin|Window Maximize|Meta+PgUp|Meta+Up,Meta+PgUp"
+    "terugzetten|kwin|Window Restore|Meta+Backspace|Meta+Down,Meta+Backspace"
+    "startmenu-zoeken|plasmashell|activate application launcher|Meta,Alt+F1|Meta,Alt+F1,Meta+R,Meta+S"
+)
+SNELTOETSEN_KLAAR="$BUGOS_CONFIG/paneel-sneltoetsen-klaar"
+
+# Staat deze naam op de sessiebus? (org.kde.kglobalaccel = KWin; org.kde.plasmashell = bugos-shell of Plasma)
+naam_op_bus() {
+    [ "$(gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+        --method org.freedesktop.DBus.NameHasOwner "$1" 2>/dev/null)" = "(true,)" ]
+}
+
+# Een vraag aan kglobalaccel: kga <methode> <argumenten...>. Geeft wat gdbus teruggeeft, of een fout.
+kga() {
+    gdbus call --session --dest org.kde.kglobalaccel --object-path /kglobalaccel \
+        --method "org.kde.KGlobalAccel.$1" "${@:2}" 2>/dev/null
+}
+
+# Toetsnamen ("Ctrl+F1,Meta+F1") naar gesorteerde codes ("83886128,285212720"); leeg blijft leeg. Een naam die niet in
+# SNELTOETS_CODE staat, geeft een fout (de test vangt dat; dan doet die regel niets). read -ra: geen *-uitbreiding.
+toetscodes() {
+    local namen=() naam getallen=()
+    IFS=',' read -ra namen <<<"$1"
+    for naam in "${namen[@]}"; do
+        [ -n "${SNELTOETS_CODE[$naam]:-}" ] || return 1
+        getallen+=("${SNELTOETS_CODE[$naam]}")
+    done
+    [ "${#getallen[@]}" -gt 0 ] || return 0
+    printf '%s\n' "${getallen[@]}" | LC_ALL=C sort -n | paste -sd, -
+}
+
+# De toetsen van een actie, als gesorteerde codes met komma's (niets = geen toets). $1 = shortcutKeys (de toetsen nu)
+# of defaultShortcutKeys (die van het programma zelf), $2 = de actie. kglobalaccel geeft een lijst toetsreeksen van
+# elk vier codes: ([([285212694, 0, 0, 0],), ...],), of (@a(ai) [],) als er geen is. Een reeks van meer toetsen na
+# elkaar (bijv. Ctrl+X, Ctrl+Y) wordt "a.b": die is nooit gelijk aan een toets uit de tabel, dus van jou. Geen of
+# een vreemd antwoord: code 1 (dan de volgende keer opnieuw).
+toetsen_van() {
+    local uit
+    uit="$(kga "$1" "$2")" || return 1
+    case "$uit" in
+    "(@a(ai) [],)") return 0 ;;
+    "([("*",)") ;;
+    *) return 1 ;;
+    esac
+    printf '%s\n' "$uit" | grep -oE '\[[-0-9, ]+\]' | tr -d '[] ' | sed -E 's/(,0)+$//; s/,/./g' |
+        LC_ALL=C sort -n | paste -sd, -
+}
+
+# Is deze toets (een code) nog van niemand? $2 = het onderdeel dat hem wil hebben.
+toets_vrij() {
+    [ "$(kga isGlobalShortcutAvailable "$1" "$2")" = "(true,)" ]
+}
+
+# Zet de toetsen van een actie: $1 = de actie, $2 = codes met komma's (leeg = geen toets). Net als bugos-shell elke
+# toets als een reeks van vier codes; de toetsen van KDE die niet in de lijst staan, gaan eraf.
+zet_toetsen() {
+    local codes=() c tekst=""
+    IFS=',' read -ra codes <<<"$2"
+    for c in "${codes[@]}"; do
+        tekst="${tekst:+$tekst, }([$c, 0, 0, 0],)"
+    done
+    if [ -z "$tekst" ]; then tekst='@a(ai) []'; else tekst="[$tekst]"; fi
+    kga setForeignShortcutKeys "$1" "$tekst" >/dev/null
+}
+
+# Stap 8 zelf: elke regel die nog niet klaar is (zie boven). Wacht hooguit een halve minuut op kglobalaccel (KWin):
+# bij het inloggen is die er bijna altijd al. Print niets; een fout betekent alleen 'de volgende keer opnieuw'.
+sneltoetsen_windows() {
+    local regel id onderdeel actie kde bugos aid nu c vrij codes=()
+    for _ in $(seq 1 15); do
+        naam_op_bus org.kde.kglobalaccel && break
+        sleep 2
+    done
+    naam_op_bus org.kde.kglobalaccel || return 0
+    mkdir -p "$BUGOS_CONFIG"
+    for regel in "${SNELTOETS_REGELS[@]}"; do
+        IFS='|' read -r id onderdeel actie kde bugos <<<"$regel"
+        if [ -f "$SNELTOETSEN_KLAAR" ] && grep -Fxq -- "$id" "$SNELTOETSEN_KLAAR"; then
+            continue
+        fi
+        # Namen naar codes. Kan alleen mislukken bij een tikfout in de tabel (tools/test_sneltoetsen.py vangt die).
+        if ! kde="$(toetscodes "$kde")" || ! bugos="$(toetscodes "$bugos")"; then
+            continue
+        fi
+        aid="['$onderdeel','$actie','$onderdeel','$actie']"
+        nu="$(toetsen_van shortcutKeys "$aid")" || continue
+        if [ -z "$nu" ]; then
+            # Geen toets. Heeft de actie wel toetsen van zichzelf, dan maakte iemand hem leeg: klaar (zoals BugOS
+            # wil, of jouw keuze). Zonder heeft het onderdeel zich nog niet aangemeld: de volgende keer opnieuw.
+            # (Ook als kglobalaccel niet antwoordt: dan is de uitkomst hier leeg.)
+            [ -n "$(toetsen_van defaultShortcutKeys "$aid")" ] || continue
+        elif [ "$nu" = "$kde" ] && [ "$nu" != "$bugos" ]; then
+            # Nog precies de toetsen van KDE: nu die van BugOS. Elke toets die erbij komt, moet vrij zijn; is er
+            # één van een ander, dan nu niets veranderen en de volgende keer opnieuw kijken.
+            vrij=1
+            IFS=',' read -ra codes <<<"$bugos"
+            for c in "${codes[@]}"; do
+                case ",$nu," in *",$c,"*) continue ;; esac
+                toets_vrij "$c" "$onderdeel" || vrij=0
+            done
+            [ "$vrij" = 1 ] || continue
+            zet_toetsen "$aid" "$bugos" || continue
+        fi
+        # Klaar: nu veranderd, al zoals BugOS wil, of je eigen keuze (die blijft).
+        printf '%s\n' "$id" >>"$SNELTOETSEN_KLAAR"
+    done
+}
+# <<< sneltoetsen
+
 # In de proefsessie met de eigen BugOS-schil (bugos-sessie, docs/STANDALONE.md) is er geen Plasma om in te stellen:
 # dan niets doen (en niet steeds 'niet bereikbaar' melden bij het inloggen). 'status' zegt 'uit'.
 if [ "${BUGOS_SCHIL:-}" = 1 ]; then
+    # Behalve stap 8 (sneltoetsen zoals in Windows): die hoort bij KWin, niet bij Plasma, dus ook in deze sessie.
+    # Eerst hooguit een halve minuut wachten op bugos-shell (de naam org.kde.plasmashell): die meldt de Windows-toets
+    # aan, en daar komen Win+R en Win+S bij. Komt hij niet, dan doet stap 8 de rest en die ene regel de volgende keer.
+    if [ "$WAT" = standaard ]; then
+        for _ in $(seq 1 15); do
+            naam_op_bus org.kde.plasmashell && break
+            sleep 2
+        done
+        sneltoetsen_windows
+    fi
     [ "$ACTIE" = status ] && echo uit
     exit 0
 fi
@@ -631,6 +815,9 @@ standaard:*)
             ;;
         esac
     fi
+    # Stap 8: sneltoetsen zoals in Windows (sneltoetsen_windows, bovenaan; per regel onthouden, dus geen merkteken
+    # hier). Plasma is er al (zie het wachten hierboven), dus zijn Windows-toets ook: daar komen Win+R en Win+S bij.
+    sneltoetsen_windows
     # Altijd: het slot erop (goedkoop). Herstelt ook een slot dat KDE's unlock_widgets.js of iets anders eraf haalde.
     plasma_script "$JS slot($(slot_na));" >/dev/null || true
     ;;
