@@ -231,7 +231,13 @@ GNOME apps), an app from the Store (Flatpak), the terminal or a Windows program.
   corners, sliders, switches and red accent, through the route the program itself reads (the color scheme, a
   GTK layer, the terminal profile, Wine's system colors). We never patch one program at a time, and what
   someone chooses themselves (another theme, another terminal profile, removing the GTK layer) stays.
-- **Where we stop.** The login and lock screen, the boot screen and the boot menu already follow BugOS through
-  the Plasma style, the wallpaper, the BugOS logo and the name BugOS. Programs that draw everything themselves
-  (Steam, games, Electron apps such as Discord) keep their own look. The mouse pointer and the system sounds stay
-  Breeze and Ocean: calm and familiar, and they do not need to say BugOS.
+- **As little KDE as possible.** The owner's goal: every surface someone sees or hears is BugOS's own, looks like
+  BugOS and speaks plain BugOS words. When a KDE part cannot be replaced yet, we hide it or silence it, safely.
+  What is still KDE, and why, is listed in [STANDALONE.md](STANDALONE.md#wat-nog-kde-is).
+  - The lock screen and the sign-out screen are BugOS's own. The login screen (Plasma Login) only has the BugOS
+    wallpaper and the name BugOS; its layout and words are KDE's, so the BugOS login screen (the SDDM trial) is
+    the goal. The boot screen and the boot menu carry the BugOS logo and name.
+  - Sounds that only say "KDE" are off: signing in and out, plugging in a device, the password window. The mouse
+    pointer (Breeze) and the remaining system sounds (Ocean: the bell, message boxes, low battery) stay until BugOS
+    has its own pointer and sound theme; they are calm, and useful feedback should not go silent.
+  - Programs that draw everything themselves (Steam, games, Electron apps such as Discord) keep their own look.

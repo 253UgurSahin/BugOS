@@ -1,0 +1,39 @@
+# BugOS: geen KDE-geluid bij aanmelden en afmelden, en geen KDE-melding met plopgeluid bij elk apparaat dat je insteekt.
+#
+# Hoe KDE dit leest (KNotification, nagekeken in knotifications 6.32, knotifyconfig.cpp): per gebeurtenis eerst
+# plasma_workspace.notifyrc in de config-mappen (~/.config, dan XDG_CONFIG_DIRS), en pas als daar niets staat de
+# standaard in /usr/share/knotifications6/plasma_workspace.notifyrc. Een waarde die er staat, ook een lege, wint.
+#
+# Waarom dit bestand nodig is: Fedora zet het aanmeld- en afmeldgeluid zelf AAN, in
+# /usr/share/kde-settings/kde-profile/default/xdg/plasma_workspace.notifyrc (Action=Sound bij startkde en exitkde).
+# Die map komt in XDG_CONFIG_DIRS via /etc/xdg/plasma-workspace/env/env.sh, maar ACHTER /etc/xdg
+# (XDG_CONFIG_DIRS=/etc/xdg:/usr/share/kde-settings/kde-profile/default/xdg). Dit bestand wint dus van Fedora's keuze.
+# Nagekeken in de VM met kreadconfig6 en precies die mappen: zonder dit bestand 'Sound', met dit bestand '' (leeg).
+#
+# Wat KDE's knoppen in de config betekenen: 'Action=' (leeg) is wat KDE zelf in zijn standaard zet voor "niets", en
+# 'Action=None' is wat KDE zelf schrijft voor "uit" (zie networkmanagement.notifyrc). Allebei: geen geluid, geen popje.
+#
+# Bewust NIET stil (een bewuste keuze, geen vergeten regel):
+#  - de systeembel ('beep') en de geluiden bij foutmeldingen en vragen in KDE-programma's: dat is nuttige
+#    terugkoppeling (ook Windows piept daar), en voor wie slecht ziet soms de enige. Een eigen BugOS-geluidsthema
+#    vervangt later het KDE-geluid zelf (docs/STANDALONE.md, 'Wat nog KDE is');
+#  - 'Prullenbak geleegd': ook Windows laat dat horen;
+#  - batterij bijna leeg (powerdevil.notifyrc, een ander bestand): die waarschuwing moet je blijven horen.
+
+# Het aanmeldgeluid van KDE (Ocean 'desktop-login'). Windows 11 heeft geen aanmeldgeluid.
+[Event/startkde]
+Action=
+
+# Het afmeldgeluid van KDE (Ocean 'desktop-logout').
+[Event/exitkde]
+Action=
+
+# 'USB-apparaat gevonden' / 'Beeldscherm gevonden' met plopgeluid (de kded-module devicenotifications gebruikt deze
+# gebeurtenissen van plasma_workspace). kded5rc zet die module al uit; dit is de tweede grendel, voor als iemand de
+# module weer aanzet of een ander KDE-onderdeel dezelfde gebeurtenis stuurt. 'None' en niet leeg: de standaard van
+# KDE is hier Popup|Sound, en 'None' laat geen twijfel.
+[Event/deviceAdded]
+Action=None
+
+[Event/deviceRemoved]
+Action=None

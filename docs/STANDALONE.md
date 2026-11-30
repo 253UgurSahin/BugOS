@@ -11,8 +11,13 @@
 | B. Eigen motor erbij | Daarna ook een eigen compositor (op wlroots of Smithay, zoals COSMIC). | Een jaar of meer |
 | C. Alles vanaf nul | Ook alles eronder zelf. | Niet realistisch |
 
-Voor de gebruiker is weg A al "helemaal BugOS": niets van KDE is nog te zien. Bijna elk eigen bureaublad gebruikt een
-bestaande motor. Weg B blijft later mogelijk, omdat de schil met gewone Wayland-protocollen praat.
+Het doel van weg A (wens van de eigenaar): de gebruiker ziet en hoort zo min mogelijk van KDE. Elk scherm is van
+BugOS, ziet eruit als BugOS en zegt het in gewone BugOS-woorden. Kan iets van KDE (nog) niet weg, dan verbergen we het
+of zetten we het stil, zonder dat er iets stukgaat. Dat is nog niet af: wat er nog van KDE te zien is, en waarom, staat
+in [Wat nog KDE is](#wat-nog-kde-is). Helemaal nul wordt het niet zolang KWin de motor is (het venstermenu, het
+vergrootglas, de vragen bij bediening op afstand en het noodscherm van het vergrendelscherm horen bij KWin).
+Bijna elk eigen bureaublad gebruikt een bestaande motor. Weg B blijft later mogelijk, omdat de schil met gewone
+Wayland-protocollen praat.
 
 ## Hoe de schil in elkaar zit
 
@@ -76,7 +81,7 @@ bestaande motor. Weg B blijft later mogelijk, omdat de schil met gewone Wayland-
 4. **De nieuwe schil is de standaard** (gebouwd 2026-11-24).
    - De gewone sessie (op het inlogscherm 'BugOS') geeft het nieuwe bureaublad: `/etc/xdg/plasma-workspace/env/bugos-schil.sh`
      vraagt `bugos-schil kies` en zet dan `BUGOS_SCHIL=1` en `PLASMA_DEFAULT_SHELL=org.bugos.schil`.
-   - Terugweg: de sessie **'BugOS klassiek (Plasma)'** op het inlogscherm, de schakelaar **Instellingen > Uiterlijk >
+   - Terugweg: de sessie **'BugOS klassiek'** op het inlogscherm, de schakelaar **Instellingen > Uiterlijk >
      Het nieuwe BugOS-bureaublad**, of `bugos-schil klassiek`. Een beheerder kan het voor de hele computer kiezen:
      `echo klassiek | sudo tee /etc/bugos/schil`.
    - Vangnet: start de nieuwe schil binnen anderhalve minuut drie keer (hij loopt steeds vast), dan krijg je voor de rest
@@ -91,7 +96,10 @@ bestaande motor. Weg B blijft later mogelijk, omdat de schil met gewone Wayland-
      een tijd goed werkt op echte computers, kan een volgende stap (een eigen sessie zonder startplasma, een eigen
      takenlijst-client) de klassieke sessie overbodig maken.
 
-Elke fase eindigt met een werkende computer. Sinds fase 4 is 'BugOS klassiek (Plasma)' de terugweg.
+Elke fase eindigt met een werkende computer. Sinds fase 4 is 'BugOS klassiek' de terugweg. Op het inlogscherm staat
+'BugOS' bovenaan en is die voor een nieuwe gebruiker al gekozen: Plasma Login zet sessiebestanden die met `plasma`
+beginnen altijd eerst (`plasma.desktop` heet in BugOS 'BugOS'), en kiest de eerste als je nog nooit een sessie koos
+(broncode plasma-login-manager Plasma/6.8, `sessionmodel.cpp` en `GreeterState.qml`).
 
 ## Het inlogscherm (proef met SDDM)
 
@@ -110,7 +118,48 @@ eigen BugOS-thema, eerst als proef.
 - Kun je niet inloggen terwijl SDDM wel draait: Ctrl+Alt+F3, inloggen, `sudo bugos-inlogscherm plasma`. Terug naar een
   vorige BugOS bij het opstarten helpt hier niet: de keuze staat in /etc.
 - Veilig bekijken zonder iets te veranderen: `sddm-greeter-qt6 --test-mode --theme /usr/share/sddm/themes/bugos`.
+- Let op, nog te doen voor SDDM de standaard kan worden: SDDM 0.21 zet de sessies op bestandsnaam en kiest zonder
+  eerdere aanmelding de eerste (`lastIndex` 0, broncode SDDM `SessionModel.cpp`). Dat is `bugos-klassiek.desktop`,
+  vóór `plasma.desktop`. Het BugOS-thema moet dan zelf 'BugOS' kiezen (`userModel.lastUser` is dan leeg).
 - Werkt de proef goed (inloggen, automatisch inloggen, de proefsessie kiezen), dan wordt SDDM de standaard.
+
+## Wat nog KDE is
+
+Het doel (zie boven): zo min mogelijk KDE zien en horen. Wat al weg of stil is, en wat (nog) blijft:
+
+**Weg of stil** (KDE-minder, 2026-11-30; getest door `tools/test_kde_minder.py`, in het beeld door `tools/test_image.sh`):
+
+| Wat je van KDE zag of hoorde | Wat BugOS doet | Waar |
+|---|---|---|
+| Elk jaar vanaf 1 december 'Doneer aan KDE' | De kded-module `donationmessage` start niet, en de melding staat ook zelf uit | `/etc/xdg/kded5rc`, `donationmessage.notifyrc` |
+| 'USB-apparaat gevonden', 'Beeldscherm gevonden', met plopgeluid | Module `devicenotifications` uit, de gebeurtenissen ook | `kded5rc`, `plasma_workspace.notifyrc` |
+| Aanmeld- en afmeldgeluid (Fedora zet dat aan) | Stil; `/etc/xdg` gaat vóór Fedora's kde-profile in `XDG_CONFIG_DIRS` | `plasma_workspace.notifyrc` |
+| Geluid als het wachtwoordvenster opent | Stil (het venster zelf blijft tot BugOS een eigen venster heeft) | `polkit-kde-authentication-agent-1.notifyrc` |
+| 'Niet meer verbonden', 'Beperkte verbinding' | Stil; 'Captive portal' (met Inloggen) en echte fouten blijven | `networkmanagement.notifyrc` |
+| Springend app-pictogram naast de aanwijzer bij elke start | KWin's opstartfeedback uit | `/etc/xdg/klaunchrc` |
+| 'Handboek' (F1), 'Wat is dit?', 'Over <programma>', 'Sneltoetsen/Werkbalken/Meldingen instellen' in KDE-programma's | Kiosk-regels `action/...=false`; geldt voor de KDE-programma's in BugOS zelf (KWrite, Konsole, Ark), niet voor Flatpaks uit de Winkel | `style.sh` (kdeglobals) |
+| KRunner (Alt+F2, Alt+spatie) | Stopt meteen: kiosk-sleutel `run_command=false` (zonder `action/`) | `style.sh` (kdeglobals) |
+| 'Nieuw bericht' van wall/write, de inotify-vraag, 'Get Plasma Browser Integration' | Modules uit (`kwrited`, `inotify`, `browserintegrationreminder`) | `kded5rc` |
+| KDE Connect (tel:/sms:-links), Kate, KCharSelect, KHelpCenter, colord-kde, KFind, KDebugSettings, KJournald, KInfoCenter, KWalletManager, KRDP, Krfb, Plasma Vault, audio-cd's, KDE-accounts, het tabblad Delen, KDE's achtergronden, DrKonqi, Plasma Browser Integration, kde-inotify-survey | Pakketten uit het beeld (`rpm -e`, zonder `--nodeps`) | `build.sh` (KDE_EXTRA) |
+
+Kate en KCharSelect ('Speciale tekens') staan in de Winkel (Flathub) voor wie ze mist; het startmenu geeft ze dan
+dezelfde BugOS-naam. Een eigen BugOS-kiezer voor emoji en speciale tekens op Win+. (zoals in Windows 11) is een
+volgende stap.
+
+**Blijft, met reden:**
+
+- **kamera**: een fotocamera (PTP) openen in Bestanden gaat via `camera:/` en kio-fuse (U225).
+- **flatpak-kcm**: de enige plek om toestemmingen van apps terug te draaien (Geavanceerde instellingen).
+- **De systeembel en de geluiden bij meldingen in KDE-programma's**: nuttige terugkoppeling (ook Windows piept daar).
+  **Batterij bijna leeg** blijft hoorbaar.
+- **De muisaanwijzer (Breeze) en de geluiden (Ocean)**: nog van KDE, tot er een BugOS-aanwijzer en een
+  BugOS-geluidsthema zijn. De geluiden die alleen 'KDE' zeggen (aanmelden, afmelden, insteken, wachtwoordvenster)
+  zijn al stil.
+- **Het inlogscherm (Plasma Login)**: alleen de achtergrond is van BugOS; indeling en teksten zijn van KDE. Het
+  BugOS-inlogscherm is de proef met SDDM hierboven.
+- **KDE Instellingen** ('Geavanceerde instellingen'): de ene bewuste deur voor gevorderden.
+- **Wat bij KWin hoort** (het venstermenu, het vergrootglas, vragen bij bediening op afstand, het noodscherm van het
+  vergrendelscherm) en de pakketten die plasma-workspace nodig heeft (`rpm -e --test` weigert): zie fase 4.
 
 ## Android-apps (gebouwd 2026-11-24)
 
