@@ -154,6 +154,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_android.py
       - name: Programma's van buiten de Winkel testen (AppImage, Windows-programma's, onderdelen van Microsoft, Microsoft 365)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_programmas.py
+      - name: Winkel Windows-programma's testen (apps voor wie van Windows komt, echte Windows-programma's ophalen en controleren; met nep-internet)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_windows.py
       - name: Muis en touchpad testen (een nieuw touchpad scrollt zoals in Windows, één keer; je eigen keuze blijft)
         run: python3 tools/test_invoer.py
       - name: Knipprogramma testen (knippen op 200 %, tekenen, ongedaan maken, gum, bewaren en klembord)
