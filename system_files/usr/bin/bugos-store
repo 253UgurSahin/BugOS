@@ -1384,6 +1384,9 @@ class WineRij(AppRij):
         self.ververs()
 
     def ververs(self) -> None:
+        """De knop bij wat er nu is: dit programma wordt opgehaald (Bezig… 45%, uit), het staat erop (Openen), of
+        nog niet (Installeren; uit zolang een ander programma opgehaald wordt: één tegelijk). Een programma dat erop
+        staat, kun je ook openen terwijl er een ander opgehaald wordt."""
         w = self.winkel
         bezig = getattr(w, "wine_bezig", None)   # de sleutel van het programma dat nu gedownload wordt, of None
         if bezig == self.programma["sleutel"]:
@@ -2690,11 +2693,11 @@ class Winkel(Venster):
         lay.addWidget(groep)
 
     def alternatief_rij(self, a: dict) -> AlternatiefRij:
-        """Eén regel van 'Gebruikte je dit op Windows?'. Naam, uitleg en pictogram komen uit Flathub's lijst als die
-        er al is (entry_van; dezelfde naam als overal in de Winkel, ook in je eigen taal), anders uit
-        windows-apps.json. Geen pictogram te vinden: het gewone tegeltje voor een app, nooit een leeg vakje.
-        Daaronder: 'Voor Paint. Ziet eruit en werkt zoals de klassieke Paint.' (dezelfde woorden als 'Haal alles
-        van je oude pc' in BugOS Switch gebruikt)."""
+        """Eén regel van 'Gebruikte je dit op Windows?'. Naam en pictogram komen uit Flathub's lijst als die er al is
+        (entry_van; dezelfde naam als overal in de Winkel, ook in je eigen taal), anders uit windows-apps.json. Geen
+        pictogram te vinden: het gewone tegeltje voor een app, nooit een leeg vakje. De regel uitleg komt altijd uit
+        windows-apps.json: 'Voor Paint. Ziet eruit en werkt zoals de klassieke Paint.' ('Voor {w}. ': dezelfde
+        woorden als 'Haal alles van je oude pc' in BugOS Switch gebruikt)."""
         e = self.entry_van(a["id"])
         if a["id"].lower() in self.op_id:
             app = entry_naar_app(e)
@@ -2920,8 +2923,13 @@ class Winkel(Venster):
             programma = w["programma"]
             if self.wine_erop(programma):
                 del wacht[sleutel]
-                self.meld(t("{} is geïnstalleerd. Je vindt het in het startmenu.",
-                            "{} is installed. You can find it in the start menu.").format(programma["naam"]), "goed")
+                # 'In het startmenu' alleen als het installatieprogramma daar echt een starter zette.
+                if wa.starter(programma) is not None:
+                    self.meld(t("{} is geïnstalleerd. Je vindt het in het startmenu.",
+                                "{} is installed. You can find it in the start menu.").format(programma["naam"]),
+                              "goed")
+                else:
+                    self.meld(t("{} is geïnstalleerd.", "{} is installed.").format(programma["naam"]), "goed")
                 self.windows_ververs(alleen_wine=True)
             elif nu > w["tot"]:
                 del wacht[sleutel]
