@@ -926,13 +926,17 @@ klopt(verstuurd[_n:] == [("fout", "org.bluez.Error.Canceled")], "agent: venster 
 agent.koppelaar = None
 
 # B-25: geen KDE-popjes 'Verbinding Bekabelde verbinding 1 geactiveerd/gedeactiveerd': BugOS toont de netwerkstand
-# zelf. Alleen die twee gewone gebeurtenissen gaan uit (Action=None, zoals KDE zelf voor uit), fouten meldt KDE nog wel.
+# zelf. Alleen gewone gebeurtenissen gaan uit (Action=None, zoals KDE zelf voor uit), fouten meldt KDE nog wel. Sinds
+# KDE-minder (2026-11-30, tools/test_kde_minder.py) staan ook 'Niet meer verbonden' en 'Beperkte verbinding' stil;
+# elke andere gebeurtenis in het bestand (zoals een Failed...-melding of CaptivePortal) laat deze test falen.
 import configparser  # noqa: E402
 _nm = configparser.ConfigParser(interpolation=None)
 _nm.read(ROOT / "system_files/etc/xdg/networkmanagement.notifyrc", encoding="utf-8")
+_NM_GEWOON = ["Event/ConnectionActivated", "Event/ConnectionDeactivated", "Event/NoLongerConnected",
+              "Event/LimitedConnectivity"]
 klopt(_nm.get("Event/ConnectionActivated", "Action", fallback=None) == "None"
       and _nm.get("Event/ConnectionDeactivated", "Action", fallback=None) == "None"
-      and [s for s in _nm.sections() if s.startswith("Event/")] == ["Event/ConnectionActivated", "Event/ConnectionDeactivated"],
+      and [s for s in _nm.sections() if s.startswith("Event/")] == _NM_GEWOON,
       "B-25: KDE meldt 'verbinding geactiveerd/gedeactiveerd' niet meer; andere netwerkmeldingen (fouten) blijven")
 
 # ==================================================================== eind ===

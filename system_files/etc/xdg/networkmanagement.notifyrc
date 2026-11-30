@@ -6,11 +6,30 @@
 #
 # Hoe: KDE (KNotification) leest per gebeurtenis eerst dit bestand (networkmanagement.notifyrc in de config-mappen,
 # /etc/xdg hoort daarbij), en pas daarna de standaard van plasma-nm (/usr/share/knotifications6/). 'Action=None' (zoals KDE het zelf schrijft voor uit)
-# betekent: niets doen, geen popje en geen geluid. Alleen deze twee gewone gebeurtenissen: echte problemen (bijv.
-# 'verbinden mislukt', een verkeerd wifi-wachtwoord) meldt KDE nog wel. Wie het in KDE's eigen instellingen weer
-# aanzet, schrijft dat in ~/.config en dat gaat voor.
+# betekent: niets doen, geen popje en geen geluid. Alleen gewone gebeurtenissen gaan uit: echte problemen (bijv.
+# 'verbinden mislukt', een verkeerd wifi-wachtwoord, een hotelnetwerk waar je moet inloggen) meldt KDE nog wel. Wie
+# het in KDE's eigen instellingen weer aanzet, schrijft dat in ~/.config en dat gaat voor.
+#
+# De namen van de gebeurtenissen komen uit plasma-nm zelf (nagekeken in de VM, plasma-nm 6.8.3:
+# /usr/share/knotifications6/networkmanagement.notifyrc). Bewust AAN gelaten: CaptivePortal ('Log in' bij hotel- en
+# treinwifi: die knop heb je echt nodig), FailedToActivateConnection, FailedToGetSecrets, DeviceFailed en de andere
+# Failed...-meldingen, MissingVpnPlugin. Die gaan pas uit als BugOS ze zelf in eigen woorden meldt.
 [Event/ConnectionActivated]
 Action=None
 
 [Event/ConnectionDeactivated]
+Action=None
+
+# 'Niet meer verbonden met een netwerk' als de wifi wegvalt of de kabel eruit gaat (KDE-minder, 2026-11-30). De
+# BugOS-taakbalk laat dat al zien: het netwerkpictogram rechtsonder zegt dan 'geen internet' (bugos-start-data leest
+# de stand van elk apparaat met nmcli). Een tweede KDE-popje erover zegt niets nieuws.
+[Event/NoLongerConnected]
+Action=None
+
+# 'Beperkte verbinding' (wel netwerk, geen internet). Komt vooral even voorbij tijdens het verbinden, en bij een
+# hotel- of treinwifi; voor dat laatste blijft de melding 'Captive portal' met de knop 'Inloggen' wél aan.
+# Eerlijk over wat je mist: de BugOS-taakbalk kijkt alleen of je met een netwerk verbonden bent, niet of er
+# daarachter internet is (zie nmcli 'device' in bugos-start-data). Een BugOS-melding in eigen woorden voor 'wel
+# wifi, geen internet' is de volgende stap (de NetworkManager-'connectivity' lezen); tot dan zegt KDE het niet meer.
+[Event/LimitedConnectivity]
 Action=None
