@@ -10,12 +10,37 @@ kwriteconfig6 --file /etc/xdg/kdeglobals --group General --key ColorScheme BugOS
 # Dubbelklik om te openen, net als in Windows.
 kwriteconfig6 --file /etc/xdg/kdeglobals --group KDE --key SingleClick false
 
+# >>> kde-minder: kiosk-regels (getest door tools/test_kde_minder.py en tools/test_image.sh)
 # Zo min mogelijk KDE zien (een echt BugOS-gevoel). Kiosk-regels van KDE voor iedereen:
 #  - geen "Over KDE", "Fout melden bij KDE", "Doneren" en "Taal van dit programma" in de Help-menu's;
-#  - geen KRunner (Alt+spatie, Alt+F2): het BugOS-startmenu zoekt apps, bestanden en instellingen al.
-for actie in help_about_kde help_report_bug help_donate switch_application_language run_command; do
+#  - ook geen "<Programma>-handboek" (F1: KDE's handleiding in KHelpCenter, dat in build.sh weggaat), "Wat is dit?"
+#    en "Over <programma>" (een venster met tabbladen over KDE Frameworks): van KDE's eigen Help-menu blijft dan
+#    niets over (alleen wat een programma er zelf in zet);
+#  - geen "Sneltoetsen instellen...", "Werkbalken instellen..." en "Meldingen instellen..." in het menu Instellingen
+#    van KDE-programma's: drie KDE-vensters vol KDE-begrippen. Het gewone "<Programma> instellen..." blijft: daar
+#    staan de instellingen van het programma zelf (in de VM nagekeken met KWrite, voor en na);
+#  - geen KRunner (Alt+spatie, Alt+F2) in de menu's van Plasma: het BugOS-startmenu zoekt apps, bestanden en
+#    instellingen al.
+# Met 'action/' ervoor: KDE's menu's vragen KAuthorized::authorizeAction("<naam>"), en dat leest de sleutel
+# "action/<naam>". KHelpMenu en KActionCollection (kf6-kxmlgui) zetten een geweigerde actie dan uit én verbergen hem,
+# ook zijn sneltoets (F1, Shift+F1). Nagekeken in de VM (KDE Frameworks 6.32): alle namen staan in libKF6XmlGui,
+# libKF6ConfigGui en libKF6ConfigWidgets, libKF6XmlGui gebruikt authorizeAction, en een echte KWrite liet de acties
+# weg (org.kde.KMainWindow.actionIsEnabled gaf false, en de menu's misten ze).
+# Geldt voor de KDE-programma's die in BugOS zelf zitten (KWrite, Konsole, Ark, Dolphin, Spectacle). KDE-apps uit de
+# Winkel (Flatpak, zoals Foto's/Gwenview en Okular) zien /etc/xdg van de computer niet; daar blijven deze regels.
+for actie in help_about_kde help_report_bug help_donate switch_application_language run_command \
+    help_contents help_whats_this help_about_app \
+    options_configure_keybinding options_configure_toolbars options_configure_notifications; do
     kwriteconfig6 --file /etc/xdg/kdeglobals --group "KDE Action Restrictions" --key "action/$actie" false
 done
+# KRunner zelf leest een ANDERE sleutel: zonder 'action/'. /usr/bin/krunner vraagt alleen
+# KAuthorized::authorize("run_command") (nm -D: hij gebruikt geen authorizeAction; broncode krunner/main.cpp van
+# Plasma 6.8), en dat vóór hij zich op D-Bus aanmeldt. Met alleen action/run_command bleef KRunner gewoon werken. Met
+# deze sleutel stopt krunner meteen (exit 255), ook als Alt+F2 of Alt+spatie hem via D-Bus start
+# (plasma-krunner.service heeft Restart=no: geen herstart-lus). tools/test_image.sh kijkt dat na in het beeld.
+# Niets in BugOS gebruikt KRunner: het startmenu zoekt zelf (bugos-start-data), ook in de klassieke sessie.
+kwriteconfig6 --file /etc/xdg/kdeglobals --group "KDE Action Restrictions" --key run_command false
+# <<< kde-minder: kiosk-regels
 #  - geen "Configureren..." in de rechtermuismenu's van taakbalk, startknop en apps zolang ze op slot staan
 #    (bugos-panel zet taakbalk en bureaublad op slot). Zonder slot doet deze regel niets. NOOIT de sleutel
 #    plasma/plasmashell/unlockedDesktop gebruiken: dan weigert Plasma de scripts van bugos-panel.
