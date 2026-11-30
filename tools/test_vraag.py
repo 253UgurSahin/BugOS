@@ -666,10 +666,11 @@ bouw = (ROOT / "build_files" / "build.sh").read_text(encoding="utf-8")
 klopt(re.search(r"^chmod 0755 .*/usr/libexec/bugos-(\*|vraag)", bouw, re.M) is not None,
       "build.sh: /usr/libexec/bugos-vraag wordt uitvoerbaar (chmod 0755 /usr/libexec/bugos-*)")
 workflow = (ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
+# Na de test van bugos-package (die het venster als nep gebruikt). Niet 'precies de stap erna': dan zou een stap van
+# een ander onderdeel ertussen deze test laten falen, terwijl er niets mis is.
 _pakket = workflow.find("run: bash tools/test_package.sh")
-_vraag = workflow.find("tools/test_vraag.py")
-klopt(0 < _pakket < _vraag and workflow[_pakket:_vraag].count("- name:") == 1,
-      "build.yml: deze test draait in CI, direct na de test van bugos-package")
+_vraag = workflow.find("run: QT_QPA_PLATFORM=offscreen python3 tools/test_vraag.py")
+klopt(0 < _pakket < _vraag, "build.yml: deze test draait in CI (zonder scherm), na de test van bugos-package")
 hulp_tekst = HULP.read_text(encoding="utf-8")
 klopt("QMessageBox" not in hulp_tekst and "QInputDialog" not in hulp_tekst and "subprocess" not in hulp_tekst,
       "programma: geen QMessageBox/QInputDialog van Qt (blauw vraagteken, verkeerde knoppen) en geen andere programma's")
