@@ -647,7 +647,8 @@ klopt(not _geweigerd, f"test 24 / R14: mappen, .msi, links, Flatpak-bestanden en
     "[DoNotDisturb]\nWhenFullscreen=true\n", encoding="utf-8")
 _apps_map = TMP / ".local" / "share" / "applications"
 _apps_map.mkdir(parents=True, exist_ok=True)
-for _id, _naam in (("firefox", "Firefox"), ("org.mozilla.thunderbird", "Thunderbird"), ("bugos-settings", "Instellingen")):
+for _id, _naam in (("firefox", "Firefox"), ("org.mozilla.thunderbird", "Thunderbird"),
+                   ("bugos-settings", "Instellingen")):
     (_apps_map / f"{_id}.desktop").write_text(f"[Desktop Entry]\nType=Application\nName={_naam}\nExec=x\n", encoding="utf-8")
 _, _, am = vang_cups(bi.app_meldingen, "nl", antwoord=lambda c: (0, "false\n") if "org.mozilla.thunderbird" in c
                      else (0, "true\n"))
