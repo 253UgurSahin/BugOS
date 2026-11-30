@@ -1,0 +1,72 @@
+# BugOS-opstartscherm (Plymouth, module two-step).
+# Gemaakt door tools/plymouth/make.py: niet hier aanpassen, maar daar, en dan opnieuw maken.
+# Uitleg en plaatjes: tools/plymouth/README.md in de BugOS-repo.
+[Plymouth Theme]
+Name=BugOS
+Description=BugOS boot screen: the BugOS logo with three red dots, and the BugOS password field for an encrypted disk
+Description[nl]=Opstartscherm van BugOS: het logo met drie rode bolletjes, en het BugOS-wachtwoordveld voor een versleutelde schijf
+ModuleName=two-step
+
+[two-step]
+ImageDir=/usr/share/plymouth/themes/bugos
+# Letters die Plymouth zelf tekent (de zin van systemd onder het veld, meldingen, titels bij bijwerken).
+# In de initramfs neemt Plymouth altijd de standaardletter van het systeem en kijkt het alleen naar de
+# grootte; 'Sans' is die standaardletter, zo komt er geen extra lettertype in de initramfs.
+Font=Sans 11
+TitleFont=Sans 16
+# De bolletjes (en het logo erboven) en het wachtwoordveld: delen van de schermbreedte en -hoogte.
+HorizontalAlignment=.5
+VerticalAlignment=0.58
+DialogHorizontalAlignment=.5
+DialogVerticalAlignment=0.42
+TitleHorizontalAlignment=.5
+TitleVerticalAlignment=0.78
+Transition=none
+TransitionDuration=0.0
+# Het BugOS-zwart, overal effen (zelfde kleur als na het inloggen en op het inlogscherm).
+BackgroundStartColor=0x0e0f13
+BackgroundEndColor=0x0e0f13
+# Voortgangsbalk (alleen bij bijwerken): BugOS-rood op de donkere rand-kleur.
+ProgressBarBackgroundColor=0x2b2e36
+ProgressBarForegroundColor=0xea3b4b
+ProgressBarWidth=280
+ProgressBarHeight=4
+MessageBelowAnimation=true
+
+# Opstarten, uitzetten en herstarten: alleen het logo met de bolletjes, zonder slot-animatie.
+[boot-up]
+UseEndAnimation=false
+
+[shutdown]
+UseEndAnimation=false
+
+[reboot]
+UseEndAnimation=false
+
+[updates]
+SuppressMessages=true
+ProgressBarShowPercentComplete=true
+UseProgressBar=true
+Title=BugOS wordt bijgewerkt / Updating BugOS
+SubTitle=Zet je computer niet uit / Do not turn off your computer
+
+[system-upgrade]
+SuppressMessages=true
+ProgressBarShowPercentComplete=true
+UseProgressBar=true
+Title=BugOS krijgt een nieuwe versie / Upgrading BugOS
+SubTitle=Zet je computer niet uit / Do not turn off your computer
+
+[firmware-upgrade]
+SuppressMessages=true
+ProgressBarShowPercentComplete=true
+UseProgressBar=true
+Title=De firmware wordt bijgewerkt / Updating firmware
+SubTitle=Zet je computer niet uit / Do not turn off your computer
+
+[system-reset]
+SuppressMessages=true
+ProgressBarShowPercentComplete=true
+UseProgressBar=true
+Title=BugOS wordt teruggezet / Resetting BugOS
+SubTitle=Zet je computer niet uit / Do not turn off your computer
