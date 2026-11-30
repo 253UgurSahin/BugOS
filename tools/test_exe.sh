@@ -1,7 +1,7 @@
 #!/usr/bin/bash
 # shellcheck disable=SC2016,SC2034  # de $ in de nep-programma's en controles is bedoeld (wordt later uitgevoerd)
 # Test van bugos-exe: een rare bestandsnaam staat goed in de melding, en een mislukte Wine-start
-# laat geen halve Windows-map achter. Met nep-programma's (wine, kdialog): er wordt niets geïnstalleerd.
+# laat geen halve Windows-map achter. Met nep-programma's (wine, het BugOS-vraagvenster): er wordt niets geïnstalleerd.
 #
 # Gebruik:  bash tools/test_exe.sh
 set -u
@@ -14,7 +14,11 @@ klopt() { if eval "$1"; then echo "OK    $2"; else echo "FOUT  $2"; fouten=$((fo
 nep() { printf '#!/usr/bin/bash\n%s\n' "$2" >"$TMP/bin/$1"; chmod +x "$TMP/bin/$1"; }
 
 sed "s|/usr/share/bugos|$ROOT/system_files/usr/share/bugos|g" "$ROOT/system_files/usr/bin/bugos-exe" >"$TMP/exe"
-nep kdialog 'printf "%s\n" "$@" >>"'"$TMP"'/dialogen"'
+# Het BugOS-vraagvenster (bugos-vraag; vraag en fout in lib.sh) is een nep-versie: lib.sh neemt BUGOS_VRAAG. Hij
+# schrijft de soort (vraag, fout) en de tekst op, elk op een eigen regel, en antwoordt zoals het echte venster
+# (0 = Ja of gelezen; verderop ook 1 = Nee).
+export BUGOS_VRAAG="$TMP/bin/bugos-vraag"
+nep bugos-vraag 'printf "%s\n" "$@" >>"'"$TMP"'/dialogen"'
 nep notify-send 'exit 0'
 nep bugos-theme 'echo licht'
 nep wine 'exit 1'                                   # het programma stopt meteen met een fout
@@ -32,6 +36,9 @@ code="$(draai "$RAAR")"
 klopt '[ "$code" = 1 ] && [ ! -e "$TMP/thuis/.local/share/bugos/windows" ]' \
     "Wine klaarzetten mislukt: duidelijke melding, geen halve Windows-map"
 klopt 'grep -q "Klaarzetten voor Windows" "$TMP/dialogen"' "Wine klaarzetten mislukt: de melding zegt wat er is"
+# De nep schrijft eerst de soort op een eigen regel: 'fout' (rood uitroepteken, knop Sluiten), geen vraag.
+klopt 'grep -qx "fout" "$TMP/dialogen" && ! grep -qx "vraag" "$TMP/dialogen"' \
+    "BugOS-vraagvenster: 'klaarzetten lukte niet' is een fout-venster, geen vraag"
 
 nep wineboot 'mkdir -p "$WINEPREFIX"; exit 0'
 : >"$TMP/dialogen"
@@ -157,7 +164,7 @@ klopt 'grep -qF "fcontext -a -t textrel_shlib_t" "$BOUW" && grep -qF "/usr/lib/w
     "D-03: build.sh zet textrel_shlib_t op /usr/lib64/wine-wow64 (en stopt de bouw als het niet klopt)"
 
 # Microsoft Office: niet Wine proberen, maar Microsoft 365 (web-apps) in het startmenu aanbieden.
-nep kdialog 'printf "%s\n" "$@" >>"'"$TMP"'/dialogen"; [ -f "'"$TMP"'/nee" ] && exit 1; exit 0'
+nep bugos-vraag 'printf "%s\n" "$@" >>"'"$TMP"'/dialogen"; [ -f "'"$TMP"'/nee" ] && exit 1; exit 0'
 nep bugos-windows 'echo "$*" >>"'"$TMP"'/bugos-windows"'
 nep wine 'echo "$*" >>"'"$TMP"'/wine-gestart"; exit 0'
 nep winepath 'echo "C:\\pad\\$(basename "$2")"'
@@ -168,6 +175,8 @@ rm -f "$TMP/wine-gestart" "$TMP/bugos-windows" "$TMP/nee"
 code="$(draai "$TMP/OfficeSetup.exe")"
 klopt '[ "$code" = 0 ] && grep -q "Microsoft Office" "$TMP/dialogen" && grep -qx "office aan" "$TMP/bugos-windows" && [ ! -e "$TMP/wine-gestart" ]' \
     "Office: Microsoft 365 in het startmenu aangeboden, Wine niet gestart"
+klopt 'grep -qx "vraag" "$TMP/dialogen" && ! grep -qx "fout" "$TMP/dialogen"' \
+    "BugOS-vraagvenster: 'Wil je Word, Excel ... in je startmenu?' is een vraag (Ja/Nee)"
 rm -f "$TMP/bugos-windows"
 touch "$TMP/nee"
 draai "$TMP/Setup.X64.nl-nl_O365ProPlusRetail_abc.exe" >/dev/null
@@ -185,6 +194,14 @@ rm -f "$TMP/bugos-windows"
 draai "$TMP/kapot.exe" >/dev/null
 klopt 'grep -q "Visual C++" "$TMP/dialogen" && [ -e "$TMP/bugos-windows" ]' \
     "programma stopt meteen: onderdelen van Microsoft aangeboden (Windows-programma's)"
+# Geen scherm (het vraagvenster geeft 3): dan telt het als Nee, net als eerst bij kdialog. Niets openen, gewoon stoppen.
+nep bugos-vraag 'printf "%s\n" "$@" >>"'"$TMP"'/dialogen"; exit 3'
+rm -f "$TMP/bugos-windows"
+: >"$TMP/dialogen"
+code="$(draai "$TMP/kapot.exe")"
+klopt '[ "$code" = 1 ] && grep -q "Visual C++" "$TMP/dialogen" && [ ! -e "$TMP/bugos-windows" ]' \
+    "BugOS-vraagvenster: geen scherm (3) is geen Ja: Windows-programma's gaat niet open ($code)"
+nep bugos-vraag 'printf "%s\n" "$@" >>"'"$TMP"'/dialogen"; [ -f "'"$TMP"'/nee" ] && exit 1; exit 0'
 # Dezelfde herkenning als bugos_windows.is_office_installatie (Instellingen en het venster gebruiken die).
 OFFICE_RE="$(grep -o 'officesetup|o365.*\\. \]\]' "$ROOT/system_files/usr/bin/bugos-exe" | sed 's/ \]\]$//')"
 verschil=0

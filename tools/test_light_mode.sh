@@ -25,7 +25,10 @@ printf false >"$K/baloofilerc.Basic Settings.Indexing-Enabled"
 nep balooctl6 'f="'"$K"'/baloofilerc.Basic Settings.Indexing-Enabled"; case "$1" in
 status) if [ "$(cat "$f" 2>/dev/null)" = false ]; then echo "Baloo is momenteel uitgeschakeld." >&2; exit 1; fi; echo "Baloo File Indexer is running";;
 enable) printf true >"$f";; disable) printf false >"$f";; esac'
-for p in qdbus6 notify-send kdialog; do nep "$p" 'exit 0'; done
+# Het BugOS-vraagvenster (vraag, fout en info in lib.sh) is hier een nep-versie die meteen 0 geeft: lib.sh neemt
+# BUGOS_VRAAG. Zo opent de test nooit een echt venster dat op een klik blijft wachten.
+export BUGOS_VRAAG="$TMP/bin/bugos-vraag"
+for p in qdbus6 notify-send bugos-vraag; do nep "$p" 'exit 0'; done
 
 printf true >"$K/kwinrc.Plugins.blurEnabled"   # zelf ingesteld: wazige effecten aan
 draai() { HOME="$TMP/thuis" XDG_CONFIG_HOME="$TMP/thuis/.config" PATH="$TMP/bin:$PATH" bash "$TMP/lichte-stand" "$1" >/dev/null 2>&1; }
