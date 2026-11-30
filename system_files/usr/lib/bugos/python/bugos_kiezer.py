@@ -33,7 +33,8 @@ from bugos_ui import Knop, Melding, Zijbalk, label, lijn_icoon, px, ronde_knop, 
 from bugos_shell import als_dialoog
 from bugos_drives import Schijf, openen_stappen, schijven
 from bugos_files_acties import vrije_naam
-from bugos_files_onderdelen import Zoekbalk, kruimel_delen, stijl, vul_kruimels
+from bugos_files_navigeren import kruimel_delen, vul_kruimels
+from bugos_files_onderdelen import Zoekbalk, stijl
 from bugos_files_plekken import PAD_ROL, bijzondere_mappen, plekken, schijf_van, thuis, zit_in
 from bugos_files_tegels import TegelTekenaar, Voorbeelden
 from bugos_kiezer_onderdelen import (  # noqa: F401  (ook hier te halen: apps en de portal gebruiken bugos_kiezer)
