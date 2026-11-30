@@ -690,9 +690,36 @@ _rijen = {w.lijst.sleutel(i): i for i in range(w.lijst.count())}
 klopt({"_m365", "_windows", "_android"} <= set(_rijen), "Winkel: onderwerpen Microsoft 365, Windows-programma's, Android-apps")
 w.lijst.setCurrentRow(_rijen["_m365"])
 even(50)
-_knoppen = [b.text() for k in w.lokaal_kaarten for b in k.findChildren(winkel.Knop)]
-klopt(w.kop.text() == "Microsoft 365" and "Uit het startmenu halen" in _knoppen and "Word" in _knoppen,
-      f"Microsoft 365: uitleg, uit/in het startmenu, en elke app los te openen ({_knoppen[:8]})")
+
+
+def rijen365() -> list:
+    return [r for k in w.lokaal_kaarten for r in k.findChildren(winkel.AppRij)]
+
+
+_r365 = rijen365()
+klopt(w.kop.text() == "Microsoft 365" and [r.titel.text() for r in _r365] == [n for _s, n, *_x in bugos_windows.OFFICE]
+      and all([k.text() for k in r.acties] == ["Verwijderen", "Openen"] for r in _r365)
+      and not any(isinstance(k, winkel.LokaleKaart) for k in w.lokaal_kaarten),
+      f"Microsoft 365: elke app als regel, met Verwijderen en Openen ({[r.titel.text() for r in _r365]})")
+gestart.clear()
+_r365[0].acties[1].click()
+klopt(gestart == [("bugos-webapp", bugos_windows.OFFICE[0][2])], f"Microsoft 365: Openen start de web-app ({gestart})")
+_r365[0].acties[0].click()
+even(50)
+_r365 = rijen365()
+klopt(not (_eigen / "bugos-m365-word.desktop").exists() and [k.text() for k in _r365[0].acties] == ["Installeren"]
+      and (_eigen / "bugos-m365-excel.desktop").exists(),
+      "Microsoft 365: Verwijderen haalt alleen Word uit het startmenu; dan staat er Installeren")
+_r365[0].acties[0].click()
+even(50)
+_r365 = rijen365()
+klopt((_eigen / "bugos-m365-word.desktop").exists() and [k.text() for k in _r365[0].acties] == ["Verwijderen", "Openen"]
+      and "startmenu" in w.melding.tekst.text() and w.melding.soort == "goed",
+      f"Microsoft 365: Installeren zet Word terug, met een melding ({w.melding.tekst.text()!r})")
+w.lijst.setCurrentRow(_rij_mijn)
+even(50)
+_koppen = [k.text() for k in w.lokaal_kaarten if type(k) is winkel.QLabel]
+klopt(_koppen.count("Ook op deze computer") == 1, f"Mijn apps: na Installeren één kopje 'Ook op deze computer' ({_koppen})")
 w.lijst.setCurrentRow(_rijen["_windows"])
 even(50)
 _knoppen = [b.text() for k in w.lokaal_kaarten for b in k.findChildren(winkel.Knop)]
@@ -701,9 +728,10 @@ klopt("Een Windows-programma installeren…" in _knoppen and "Onderdelen en inst
 w.lijst.setCurrentRow(_rijen["_android"])
 even(50)
 _knoppen = [b.text() for k in w.lokaal_kaarten for b in k.findChildren(winkel.Knop)]
-_fd = [k for k in w.lokaal_kaarten if isinstance(k, winkel.LokaleKaart)]
-klopt(("Android klaarzetten" in _knoppen or "Android-apps openen" in _knoppen) and [k.app["naam"] for k in _fd] == ["F-Droid"],
-      f"Android-apps: klaarzetten of openen, en de Android-apps die je hebt ({_knoppen})")
+_fd = [r for k in w.lokaal_kaarten for r in k.findChildren(winkel.LokaleRij)]
+klopt(("Android klaarzetten" in _knoppen or "Android-apps openen" in _knoppen) and [r.app["naam"] for r in _fd] == ["F-Droid"]
+      and _fd[0].knop.accessibleDescription() == "F-Droid",
+      f"Android-apps: klaarzetten of openen, en de Android-apps die je hebt als lijst ({_knoppen})")
 # Word verwijderen (uit het startmenu), na de BugOS-vraag.
 winkel.vraag_ja = lambda *a, **k: True
 w.lijst.setCurrentRow(_rij_mijn)

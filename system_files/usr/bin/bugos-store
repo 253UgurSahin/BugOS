@@ -27,10 +27,10 @@ from pathlib import Path
 sys.path.insert(0, "/usr/lib/bugos/python")
 
 from bugos_ui import (  # noqa: E402
-    TAAL, ZIJBALK_BREEDTE, Banner, Chip, IcoonChip, Kaart, Knop, Venster, Zoekveld, bestaat, draai, label,
-    lijn_icoon, maak_app, raster, start, t, uitvoeren, vraag_ja, zoeksleutel,
+    TAAL, ZIJBALK_BREEDTE, Banner, Chip, Groep, IcoonChip, Kaart, Knop, Rij, Venster, Zoekveld, bestaat, draai,
+    label, lijn_icoon, maak_app, raster, start, t, uitvoeren, vraag_ja, zoeksleutel,
 )
-from bugos_settings_onderdelen import op_achtergrond  # noqa: E402
+from bugos_settings_onderdelen import Doorloop, op_achtergrond  # noqa: E402
 import bugos_alle_apps as alle  # noqa: E402
 from bugos_ui import px  # noqa: E402
 from PySide6.QtCore import QEvent, QProcess, QProcessEnvironment, QSize, Qt, QTimer  # noqa: E402
@@ -948,6 +948,79 @@ class LokaleKaart(Kaart):
         bezig = self.winkel.lokaal_bezig == self.app["id"]
         self.weg.setText(t("Bezig…", "Working…") if bezig else t("Verwijderen", "Remove"))
         self.weg.setEnabled(self.winkel.lokaal_bezig is None)
+
+
+def app_qicon(icoon_) -> QIcon:
+    """Het pictogram van een app voor een regel in een lijst. icoon_ kan zijn: een QIcon (zoals hij is), een volledig
+    pad (een AppImage, of een Android-app: Waydroid zet een .png in je thuismap), 'lijn:naam' (een BugOS-lijnicoon
+    uit bugos_ui.LIJN) of een naam uit het pictogramthema (bugos-m365-word). Leeg of onbekend: het gewone
+    programma-pictogram, zodat er nooit een leeg vakje staat (zoals LokaleKaart dat ook doet)."""
+    if isinstance(icoon_, QIcon):
+        return icoon_
+    icoon_ = icoon_ or ""
+    if icoon_.startswith("lijn:"):
+        return lijn_icoon(icoon_[5:], "tekst2", 22, gekozen=None)
+    if icoon_.startswith("/") and Path(icoon_).is_file():
+        return QIcon(icoon_)
+    return QIcon.fromTheme(icoon_, QIcon.fromTheme("application-x-executable"))
+
+
+class AppRij(Rij):
+    """Eén app als regel in een lijst: pictogram, naam, één regel uitleg en rechts de knoppen (Installeren, of
+    Verwijderen en Openen). Voor de lijsten op de pagina's Microsoft 365, Windows-programma's en Android-apps.
+
+    Waarom een Rij (uit bugos_ui) en geen eigen kaart: 'Geïnstalleerde apps' in Instellingen (bugos_settings_apps) is
+    al zo'n lijst, met precies deze bouwsteen in een Groep. Zo zien de Winkel en Instellingen er hetzelfde uit, en
+    krijgt de Winkel gratis wat Rij al kan: wordt het venster te smal (125 of 150 %, Grote letters, half scherm), dan
+    gaan de knoppen onder de tekst in plaats van dat de pagina opzij gaat schuiven (Rij.resizeEvent, T-FIT).
+
+    knoppen: van links naar rechts, zoals op een kaart: eerst de stille (Verwijderen), dan de hoofdknop. Elke knop
+    krijgt de naam van de app als uitleg voor de schermlezer: 'Installeren' van welke app? (U482)"""
+
+    def __init__(self, icoon_, naam: str, uitleg_: str, knoppen: list):
+        # Eén houder voor alle knoppen: een Rij zet precies één onderdeel rechts (en bij een smal venster eronder).
+        houder = QWidget()
+        rij = QHBoxLayout(houder)
+        rij.setContentsMargins(0, 0, 0, 0)
+        rij.setSpacing(8)
+        for knop in knoppen:
+            knop.setAccessibleDescription(naam)
+            rij.addWidget(knop)
+        super().__init__(app_qicon(icoon_), naam, uitleg_, rechts=houder)
+        # De knoppen terugvinden (tests, ververs()). Niet 'knoppen' genoemd: Rij leest een attribuut met die naam op
+        # het onderdeel rechts (keuzeknoppen, U483), en dit is iets anders.
+        self.acties: list = list(knoppen)
+
+
+class LokaleRij(AppRij):
+    """Een app die geen Flatpak is (bugos_alle_apps: een Windows-programma, een Android-app) als regel: Openen, en
+    Verwijderen als dat kan. Dezelfde knoppen en stappen als LokaleKaart (verwijder_lokaal, alle.open_app), alleen
+    als regel in een lijst, zoals in Instellingen."""
+
+    def __init__(self, app: dict, winkel: "Winkel"):
+        weg = Knop(t("Verwijderen", "Remove"), "stil")
+        knop = Knop(t("Openen", "Open"), "rand")
+        super().__init__(app.get("icoon") or "", app["naam"], app.get("uitleg", ""), [weg, knop])
+        self.app, self.winkel, self.weg, self.knop = app, winkel, weg, knop
+        weg.clicked.connect(lambda _c=False: self.winkel.verwijder_lokaal(self.app))
+        weg.setVisible(bool(app.get("verwijderbaar")))
+        knop.clicked.connect(lambda _c=False: alle.open_app(self.app))
+        self.ververs()
+
+    def ververs(self) -> None:
+        """Dezelfde regels als LokaleKaart.ververs: 'Bezig…' bij de app die nu weggaat, en één tegelijk."""
+        bezig = self.winkel.lokaal_bezig == self.app["id"]
+        self.weg.setText(t("Bezig…", "Working…") if bezig else t("Verwijderen", "Remove"))
+        self.weg.setEnabled(self.winkel.lokaal_bezig is None)
+
+
+def m365_uitleg(sleutel: str) -> str:
+    """Eén regel bij een app van Microsoft 365. (De namen zelf zijn merknamen: die blijven zoals ze zijn.)"""
+    return {"word": t("Brieven en documenten", "Letters and documents"),
+            "excel": t("Rekenbladen", "Spreadsheets"),
+            "powerpoint": t("Presentaties", "Presentations"),
+            "outlook": t("E-mail en agenda", "Email and calendar"),
+            "onedrive": t("Je bestanden in de cloud", "Your files in the cloud")}.get(sleutel, "Microsoft 365")
 
 
 class AppPagina(QWidget):
@@ -2029,11 +2102,8 @@ class Winkel(Venster):
             apps = []
             self.kop.setText({"_m365": "Microsoft 365", "_windows": t("Windows-programma's", "Windows programs"),
                               "_android": t("Android-apps", "Android apps")}[cat_id])
+            # De pagina zet zijn apps zelf neer, als lijst (AppRij, LokaleRij): geen losse kaarten eronder.
             self.extra_pagina(cat_id)
-            lokaal = [a for a in self.lokaal if a["soort"] == cat_id[1:]]
-            extra_kop = {"_m365": t("In je startmenu", "In your start menu"),
-                         "_windows": t("Geïnstalleerd", "Installed"),
-                         "_android": t("Geïnstalleerd", "Installed")}[cat_id] if lokaal else ""
         else:
             apps = [a for a in self.cat["apps"] if cat_id in a["cat"]]
             item = self.lijst.item(rij)
@@ -2206,85 +2276,155 @@ class Winkel(Venster):
         # geen beheerder is), dan vroeg flatpak anders 'welke installatie?', en dat kan zonder terminal niemand zeggen.
         self.start_flatpak(["install", "--system", "-y", "flathub", app["id"]])
 
+    # ---------------------------------------------------------------- Microsoft 365, Windows, Android
     def extra_pagina(self, cat_id: str) -> None:
-        """Bovenaan de onderwerpen Microsoft 365, Windows-programma's en Android-apps: wat het is en wat je kunt doen."""
+        """De onderwerpen Microsoft 365, Windows-programma's en Android-apps: wat het is, wat je kunt doen, en de apps
+        als lijst. Elke pagina heeft een eigen methode (pagina_m365, pagina_windows, pagina_android) die één houder
+        vult.
+
+        Waarom één houder op rij 0, over alle kolommen: toon() rekent de eerste vrije rij van het raster uit als
+        len(self.lokaal_kaarten). Dat klopt alleen als alles wat hier in lokaal_kaarten komt, samen precies één rij
+        beslaat. En bij de volgende toon() gaat de houder weer weg, met alles erin."""
+        houder = QWidget()
+        lay = QVBoxLayout(houder)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(14)
+        maker = {"_m365": self.pagina_m365, "_windows": self.pagina_windows, "_android": self.pagina_android}[cat_id]
+        maker(lay)
+        self.lokaal_kaarten.append(houder)
+        self.raster.addWidget(houder, 0, 0, 1, max(1, self.kolommen))
+
+    def uitleg_kaart(self, tekst_: str, knoppen: list, klein: str = "") -> Kaart:
+        """De kaart bovenaan zo'n pagina: wat het is (één of twee zinnen), eventueel een kleine regel eronder, en de
+        knoppen naast elkaar. Hoogstens twee korte knoppen: zes naast elkaar (de oude Microsoft 365-pagina) schoven bij
+        125 en 150 % opzij."""
         kaart = Kaart(marge=18, ruimte=10)
-        knoppen = QHBoxLayout()
-        knoppen.setSpacing(10)
-        if cat_id == "_m365":
-            import bugos_windows
-            kaart.lay.addWidget(label(t("Word, Excel, PowerPoint, Outlook en OneDrive van Microsoft, in je browser. Je "
-                                        "logt in met je Microsoft-account; je bestanden staan in OneDrive. (Office "
-                                        "zelf installeren met een .exe kan niet op BugOS.)",
-                                        "Word, Excel, PowerPoint, Outlook and OneDrive from Microsoft, in your browser. "
-                                        "You sign in with your Microsoft account; your files are in OneDrive. "
-                                        "(Installing Office itself with an .exe does not work on BugOS.)"), "sub"))
-            aan = bugos_windows.office_staat()
-            zet = Knop(t("Uit het startmenu halen", "Remove from start menu") if aan else
-                       t("In het startmenu zetten", "Add to start menu"), "rand" if aan else "hoofd")
+        kaart.lay.addWidget(label(tekst_, "sub"))
+        if klein:
+            kaart.lay.addWidget(label(klein, "klein"))
+        if knoppen:
+            # Een Doorloop (uit Instellingen): past de tweede knop er niet meer naast (150 %, of de langere Nederlandse
+            # teksten), dan komt hij eronder in plaats van dat de pagina opzij schuift (B-02, T-FIT).
+            rij = Doorloop(10)
+            for k in knoppen:
+                rij.addWidget(k)
+            kaart.lay.addLayout(rij)
+        return kaart
 
-            def wissel(_c=False, aan=aan) -> None:
-                bugos_windows.office_uit() if aan else bugos_windows.office_aan()
-                self.lokaal = [a for a in self.lokaal if a["soort"] != "m365"] + ([] if aan else alle.m365_apps())
-                self.toon()
-            zet.clicked.connect(wissel)
-            knoppen.addWidget(zet)
-            for _sleutel, naam, adres, _icoon in bugos_windows.OFFICE:
-                k = Knop(naam, "stil")
-                k.clicked.connect(lambda _c=False, a=adres: start("bugos-webapp", a))
-                knoppen.addWidget(k)
-        elif cat_id == "_windows":
-            kaart.lay.addWidget(label(t("Programma's voor Windows (.exe of .msi) werken op BugOS via Wine. Niet alles "
-                                        "werkt even goed: kijk eerst of er een app voor in de Winkel staat.",
-                                        "Programs for Windows (.exe or .msi) work on BugOS through Wine. Not everything "
-                                        "works equally well: first check whether the Store has an app for it."), "sub"))
-            installeer = Knop(t("Een Windows-programma installeren…", "Install a Windows program…"), "hoofd")
+    def lijst_groep(self, lay: QVBoxLayout, kopje: str, rijen: list) -> None:
+        """Een kopje met daaronder de regels in één kaart (Groep), zoals Instellingen > Geïnstalleerde apps. Zonder
+        regels: niets (geen leeg kopje)."""
+        if not rijen:
+            return
+        lay.addWidget(label(kopje, "kop3"))
+        groep = Groep()
+        groep.lay.setContentsMargins(4, 4, 4, 4)   # zoals Pagina.kaart() in bugos_shell
+        for r in rijen:
+            groep.voeg(r)
+        lay.addWidget(groep)
 
-            def kies(_c=False) -> None:
-                from PySide6.QtWidgets import QFileDialog
-                pad, _ = QFileDialog.getOpenFileName(self, t("Een Windows-programma kiezen", "Choose a Windows program"),
-                                                     str(Path.home() / "Downloads"),
-                                                     t("Windows-programma's (*.exe *.msi)", "Windows programs (*.exe *.msi)"))
-                if pad:
-                    start("bugos-exe", pad)
-            installeer.clicked.connect(kies)
-            knoppen.addWidget(installeer)
-            meer = Knop(t("Onderdelen en instellingen", "Components and settings"), "rand")
-            meer.clicked.connect(lambda _c=False: start("bugos-windows"))
-            knoppen.addWidget(meer)
+    def pagina_m365(self, lay: QVBoxLayout) -> None:
+        """Microsoft 365: elke app van Microsoft (Word, Excel...) als regel. 'Installeren' zet die ene web-app in je
+        startmenu (bugos-webapp opent hem in een eigen venster); daarna Openen en Verwijderen (uit het startmenu)."""
+        import bugos_windows
+        lay.addWidget(self.uitleg_kaart(t(
+            "Word, Excel, PowerPoint, Outlook en OneDrive van Microsoft, in je browser. Je logt in met je "
+            "Microsoft-account; je bestanden staan in OneDrive. (Office zelf installeren met een .exe kan niet op "
+            "BugOS.)",
+            "Word, Excel, PowerPoint, Outlook and OneDrive from Microsoft, in your browser. You sign in with your "
+            "Microsoft account; your files are in OneDrive. (Installing Office itself with an .exe does not work on "
+            "BugOS.)"), []))
+        rijen = []
+        for sleutel, naam, adres, icoon_ in bugos_windows.OFFICE:
+            if bugos_windows.office_app_staat(sleutel):
+                weg = Knop(t("Verwijderen", "Remove"), "stil")
+                weg.clicked.connect(lambda _c=False, s=sleutel: self.m365_wissel(s, False))
+                open_ = Knop(t("Openen", "Open"), "rand")
+                open_.clicked.connect(lambda _c=False, a=adres: start("bugos-webapp", a))
+                knoppen = [weg, open_]
+            else:
+                erbij = Knop(t("Installeren", "Install"), "hoofd")
+                erbij.clicked.connect(lambda _c=False, s=sleutel: self.m365_wissel(s, True))
+                knoppen = [erbij]
+            rijen.append(AppRij(icoon_, naam, m365_uitleg(sleutel), knoppen))
+        self.lijst_groep(lay, t("Apps van Microsoft 365", "Microsoft 365 apps"), rijen)
+
+    def m365_wissel(self, sleutel: str, aan: bool) -> None:
+        """Eén app van Microsoft 365 in of uit het startmenu, en de pagina opnieuw (met de knoppen die nu kloppen).
+        Een starter schrijven of weggooien gaat meteen: geen werkdraad en geen 'Bezig…'. Geen vraag bij Verwijderen:
+        het is alleen een starter, en 'Installeren' op dezelfde regel zet hem terug."""
+        import bugos_windows
+        if aan:
+            bugos_windows.office_app_aan(sleutel)
         else:
-            try:
-                import bugos_android
-                klaar_ = bugos_android.is_klaar()
-            except (ImportError, OSError):
-                klaar_ = False
-            kaart.lay.addWidget(label(t("Android-apps en -spellen, elk in een eigen venster. Apps haal je uit F-Droid "
-                                        "(een winkel met vrije Android-apps) of installeer je met een .apk-bestand.",
-                                        "Android apps and games, each in its own window. Get apps from F-Droid (a store "
-                                        "with free Android apps) or install them with an .apk file."), "sub"))
-            if not klaar_:
-                kaart.lay.addWidget(label(t("Android staat nog niet klaar: dat is één keer ongeveer 1 GB downloaden.",
-                                            "Android is not set up yet: that is a one-time download of about 1 GB."),
-                                          "klein"))
-            hoofd = Knop(t("Android-apps openen", "Open Android apps") if klaar_ else
-                         t("Android klaarzetten", "Set up Android"), "hoofd")
-            hoofd.clicked.connect(lambda _c=False: start("bugos-android"))
-            knoppen.addWidget(hoofd)
-            if klaar_:
-                apk = Knop(t("Een .apk installeren…", "Install an .apk…"), "rand")
+            bugos_windows.office_app_uit(sleutel)
+        # 'Mijn apps' leest dezelfde lijst. Microsoft 365 vooraan, zoals alle.lokale_apps() ze geeft: achteraan (na de
+        # apps van BugOS zelf) kwam er in Mijn apps een tweede kopje 'Ook op deze computer'.
+        self.lokaal = alle.m365_apps() + [a for a in self.lokaal if a["soort"] != "m365"]
+        naam = next((n for s_, n, *_r in bugos_windows.OFFICE if s_ == sleutel), sleutel)
+        self.meld(t("{} staat in je startmenu.", "{} is in your start menu.").format(naam) if aan else
+                  t("{} is uit je startmenu gehaald.", "{} has been removed from your start menu.").format(naam),
+                  "goed")
+        self.toon()
 
-                def kies_apk(_c=False) -> None:
-                    from PySide6.QtWidgets import QFileDialog
-                    pad, _ = QFileDialog.getOpenFileName(self, t("Een Android-app kiezen", "Choose an Android app"),
-                                                         str(Path.home() / "Downloads"), "Android (*.apk)")
-                    if pad:
-                        start("bugos-android", pad)
-                apk.clicked.connect(kies_apk)
-                knoppen.addWidget(apk)
-        knoppen.addStretch(1)
-        kaart.lay.addLayout(knoppen)
-        self.lokaal_kaarten.append(kaart)
-        self.raster.addWidget(kaart, 0, 0, 1, max(1, self.kolommen))
+    def pagina_windows(self, lay: QVBoxLayout) -> None:
+        """Windows-programma's: wat het is, een programma installeren (.exe of .msi), de onderdelen van Microsoft
+        (bugos-windows), en de programma's die je al hebt als lijst (verwijderen met hun eigen verwijderprogramma)."""
+        installeer = Knop(t("Een Windows-programma installeren…", "Install a Windows program…"), "hoofd")
+        installeer.clicked.connect(lambda _c=False: self.kies_exe())
+        meer = Knop(t("Onderdelen en instellingen", "Components and settings"), "rand")
+        meer.clicked.connect(lambda _c=False: start("bugos-windows"))
+        lay.addWidget(self.uitleg_kaart(t(
+            "Programma's voor Windows (.exe of .msi) werken op BugOS via Wine. Niet alles werkt even goed: kijk eerst "
+            "of er een app voor in de Winkel staat.",
+            "Programs for Windows (.exe or .msi) work on BugOS through Wine. Not everything works equally well: first "
+            "check whether the Store has an app for it."), [installeer, meer]))
+        self.lijst_groep(lay, t("Geïnstalleerd", "Installed"),
+                         [LokaleRij(a, self) for a in self.lokaal if a["soort"] == "windows"])
+
+    def pagina_android(self, lay: QVBoxLayout) -> None:
+        """Android-apps (Waydroid): klaarzetten of openen, een .apk installeren, en de Android-apps die je hebt als
+        lijst. (Een lijst met aanbevolen apps uit F-Droid, elk met Installeren, kan er later bij: ook met AppRij.)"""
+        try:
+            import bugos_android
+            klaar_ = bugos_android.is_klaar()
+        except (ImportError, OSError):
+            klaar_ = False
+        hoofd = Knop(t("Android-apps openen", "Open Android apps") if klaar_ else
+                     t("Android klaarzetten", "Set up Android"), "hoofd")
+        hoofd.clicked.connect(lambda _c=False: start("bugos-android"))
+        knoppen = [hoofd]
+        if klaar_:
+            apk = Knop(t("Een .apk installeren…", "Install an .apk…"), "rand")
+            apk.clicked.connect(lambda _c=False: self.kies_apk())
+            knoppen.append(apk)
+        lay.addWidget(self.uitleg_kaart(t(
+            "Android-apps en -spellen, elk in een eigen venster. Apps haal je uit F-Droid (een winkel met vrije "
+            "Android-apps) of installeer je met een .apk-bestand.",
+            "Android apps and games, each in its own window. Get apps from F-Droid (a store with free Android apps) "
+            "or install them with an .apk file."), knoppen,
+            klein="" if klaar_ else t("Android staat nog niet klaar: dat is één keer ongeveer 1 GB downloaden.",
+                                      "Android is not set up yet: that is a one-time download of about 1 GB.")))
+        self.lijst_groep(lay, t("Geïnstalleerd", "Installed"),
+                         [LokaleRij(a, self) for a in self.lokaal if a["soort"] == "android"])
+
+    def kies_exe(self) -> None:
+        """Een .exe of .msi kiezen en openen met bugos-exe. Eén plek voor deze bestandskiezer: krijgt BugOS een eigen
+        kiezer (in de stijl van Bestanden) in plaats van die van KDE, dan verandert alleen dit."""
+        from PySide6.QtWidgets import QFileDialog
+        pad, _ = QFileDialog.getOpenFileName(self, t("Een Windows-programma kiezen", "Choose a Windows program"),
+                                             str(Path.home() / "Downloads"),
+                                             t("Windows-programma's (*.exe *.msi)", "Windows programs (*.exe *.msi)"))
+        if pad:
+            start("bugos-exe", pad)
+
+    def kies_apk(self) -> None:
+        """Een .apk kiezen en installeren met bugos-android (dat vraagt het eerst). Zie kies_exe."""
+        from PySide6.QtWidgets import QFileDialog
+        pad, _ = QFileDialog.getOpenFileName(self, t("Een Android-app kiezen", "Choose an Android app"),
+                                             str(Path.home() / "Downloads"), "Android (*.apk)")
+        if pad:
+            start("bugos-android", pad)
 
     def lokaal_laden(self) -> None:
         """De lijst met apps die geen Flatpak zijn opnieuw ophalen (op de achtergrond), en daarna tonen als je kijkt."""
@@ -2312,8 +2452,9 @@ class Winkel(Venster):
             return
         self.lokaal_bezig = app["id"]
         for k in self.lokaal_kaarten:
-            if isinstance(k, LokaleKaart):
-                k.ververs()
+            # Een kaart (Mijn apps) of een regel in de lijst van een pagina (Windows, Android): overal 'Bezig…'.
+            for item in ([k] if isinstance(k, LokaleKaart) else k.findChildren(LokaleRij)):
+                item.ververs()
         self.meld(t(f"{app['naam']} wordt verwijderd…", f"Removing {app['naam']}…"), "bezig", None)
 
         def klaar(gelukt) -> None:

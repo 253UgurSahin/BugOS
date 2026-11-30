@@ -158,32 +158,62 @@ def office_staat() -> bool:
     return all((data_map() / "applications" / f"{OFFICE_VOORVOEGSEL}{k}.desktop").is_file() for k, *_ in OFFICE)
 
 
+def _starter(sleutel: str) -> Path:
+    """Waar de starter van één Microsoft 365-app staat (in je eigen startmenu)."""
+    return data_map() / "applications" / f"{OFFICE_VOORVOEGSEL}{sleutel}.desktop"
+
+
+def _schrijf_starter(sleutel: str, naam: str, adres: str, icoon: str) -> Path:
+    """De starter van één Microsoft 365-app schrijven: een web-app via bugos-webapp (precies wat office_aan altijd
+    schreef, zodat office_bijwerken niets ziet veranderen)."""
+    p = _starter(sleutel)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("[Desktop Entry]\nType=Application\n"
+                 f"Name={naam}\nGenericName=Microsoft 365\n"
+                 f"Comment=Microsoft 365 {naam} (web)\nComment[nl]=Microsoft 365 {naam} (in je browser)\n"
+                 f"Exec=bugos-webapp {adres}\nIcon={icoon}\nCategories=Office;\nTerminal=false\n"
+                 f"Keywords=microsoft;office;365;{sleutel};\n")
+    return p
+
+
+def office_app_staat(sleutel: str) -> bool:
+    """Staat deze ene Microsoft 365-app (word, excel...) in het startmenu?"""
+    return any(s == sleutel for s, *_ in OFFICE) and _starter(sleutel).is_file()
+
+
+def office_app_aan(sleutel: str) -> Path | None:
+    """Eén Microsoft 365-app in het startmenu (de knop 'Installeren' in de Winkel). Alleen een sleutel uit OFFICE: zo
+    komt er nooit een ander adres in een starter. None bij een onbekende sleutel."""
+    for s, naam, adres, icoon in OFFICE:
+        if s == sleutel:
+            return _schrijf_starter(s, naam, adres, icoon)
+    return None
+
+
+def office_app_uit(sleutel: str) -> None:
+    """Eén Microsoft 365-app uit het startmenu (alleen een sleutel uit OFFICE)."""
+    if any(s == sleutel for s, *_ in OFFICE):
+        _starter(sleutel).unlink(missing_ok=True)
+
+
 def office_aan() -> list[Path]:
     """Word, Excel, PowerPoint, Outlook en OneDrive in het startmenu (web-apps via bugos-webapp)."""
-    map_ = data_map() / "applications"
-    map_.mkdir(parents=True, exist_ok=True)
-    gemaakt = []
-    for sleutel, naam, adres, icoon in OFFICE:
-        p = map_ / f"{OFFICE_VOORVOEGSEL}{sleutel}.desktop"
-        p.write_text("[Desktop Entry]\nType=Application\n"
-                     f"Name={naam}\nGenericName=Microsoft 365\n"
-                     f"Comment=Microsoft 365 {naam} (web)\nComment[nl]=Microsoft 365 {naam} (in je browser)\n"
-                     f"Exec=bugos-webapp {adres}\nIcon={icoon}\nCategories=Office;\nTerminal=false\n"
-                     f"Keywords=microsoft;office;365;{sleutel};\n")
-        gemaakt.append(p)
-    return gemaakt
+    return [_schrijf_starter(*o) for o in OFFICE]
 
 
 def office_bijwerken() -> bool:
-    """Staat (een deel van) Microsoft 365 in het startmenu, en wijkt een starter af van wat office_aan nu schrijft
-    (bijv. de oude pictogrammen), dan alles opnieuw schrijven. Geeft True als er iets veranderde."""
-    map_ = data_map() / "applications"
-    bestaand = [map_ / f"{OFFICE_VOORVOEGSEL}{k}.desktop" for k, *_ in OFFICE]
-    if not any(p.is_file() for p in bestaand):
-        return False
-    voor = [p.read_text(encoding="utf-8", errors="replace") if p.is_file() else "" for p in bestaand]
-    office_aan()
-    return voor != [p.read_text(encoding="utf-8", errors="replace") for p in bestaand]
+    """Bij het inloggen: de starters van Microsoft 365 die er al zijn opnieuw schrijven (bijv. nieuwe pictogrammen).
+    Alleen die: sinds je in de Winkel per app kunt installeren, kwam een app die je zelf weghaalde anders bij het
+    volgende inloggen terug. Geeft True als er iets veranderde."""
+    veranderd = False
+    for s, naam, adres, icoon in OFFICE:
+        p = _starter(s)
+        if not p.is_file():
+            continue
+        voor = p.read_text(encoding="utf-8", errors="replace")
+        _schrijf_starter(s, naam, adres, icoon)
+        veranderd = veranderd or voor != p.read_text(encoding="utf-8", errors="replace")
+    return veranderd
 
 
 def office_uit() -> None:
