@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Password window
+Name[nl]=Wachtwoordvenster
+Comment=Asks for your password when a program wants to change something on the whole computer
+Comment[nl]=Vraagt je wachtwoord als een programma iets aan de hele computer wil veranderen
+Exec=/usr/libexec/bugos-wachtwoord
+Icon=bugos-logo
+NoDisplay=true
+OnlyShowIn=KDE;
+# Niet in het startmenu (NoDisplay): dit bestand is er alleen zodat KWin, de taakbalk en Taakbeheer het venster
+# herkennen (app_id bugos-wachtwoord, zie maak_app) en het de BugOS-naam en het BugOS-pictogram geven.

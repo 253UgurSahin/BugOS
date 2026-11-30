@@ -257,6 +257,13 @@ for regel in "${WINKEL_PAKKETTEN[@]}"; do
     fi
 done
 
+# Het BugOS-wachtwoordvenster (de polkit-agent, /usr/libexec/bugos-wachtwoord) moet in dit beeld kunnen draaien:
+# PyGObject, de typelibs Polkit-1.0 en PolkitAgent-1.0 (polkit-libs) en Qt met de GLib-lus. Kan dat niet, dan ziet
+# iedereen stilletjes weer het venster van KDE (het vangnet in bugos-wachtwoord-of-kde): liever luid stoppen bij het
+# bouwen. Hier, na stap 2: PySide6 komt pas met de pakketten. Geen scherm nodig (QCoreApplication); HOME=/tmp en geen
+# .pyc schrijven: de zelftest laat niets achter in het beeld. Uitvoerbaar is hij al: chmod 0755 /usr/libexec/bugos-*.
+QT_QPA_PLATFORM=offscreen HOME=/tmp PYTHONDONTWRITEBYTECODE=1 /usr/libexec/bugos-wachtwoord --zelftest
+
 # 3. BugOS is een eigen systeem, net als Bazzite (naam, logo, ondertekende updates): zie system.sh.
 # shellcheck source=build_files/system.sh
 . /ctx/system.sh
