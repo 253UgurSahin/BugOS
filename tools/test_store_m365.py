@@ -524,10 +524,10 @@ klopt([k.app["naam"] for k in _kaarten] == [w.office_naam(a) for a in w.OFFICE]
 # Terug naar Microsoft 365: één app verwijderen laat de rest staan, en 'Alles installeren' komt terug.
 venster.lijst.setCurrentRow(_onderwerp["_m365"])
 even()
-regels()[SLEUTELS.index("copilot")].acties[0].click()
+regels()[SLEUTELS.index("designer")].acties[0].click()
 even()
-klopt(m365_starters() == sorted(s for s in SLEUTELS if s != "copilot") and alles_knop() is not None
-      and knoppen(regels()[SLEUTELS.index("copilot")]) == ["Installeren"],
+klopt(m365_starters() == sorted(s for s in SLEUTELS if s != "designer") and alles_knop() is not None
+      and knoppen(regels()[SLEUTELS.index("designer")]) == ["Installeren"],
       "één app verwijderen: de rest blijft, en Alles installeren staat er weer")
 venster.m365_wissel("onzin", True)
 even()

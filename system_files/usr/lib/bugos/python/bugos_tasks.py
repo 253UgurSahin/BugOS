@@ -63,6 +63,7 @@ BESCHERMD_KORT = {naam[:15] for naam in BESCHERMD}
 BESCHERMDE_EENHEID = re.compile(r"^(plasma-.+\.service|session-[^/]+\.scope|init\.scope|dbus(-broker)?\.service"
                                 r"|dbus-:.+\.service|at-spi-dbus-bus\.service|dconf\.service|xdg-.+\.service)$")
 BEKENDE_NAMEN = {  # achtergrond: gewone woorden in plaats van programmanamen
+    "bugos-kiezer-portal": ("Bestanden kiezen", "Choosing files"),   # de BugOS-bestandskiezer voor apps
     "plasmashell": ("Bureaublad (Plasma)", "Desktop (Plasma)"),
     "kwin_wayland": ("Vensters (KWin)", "Windows (KWin)"),
     "pipewire": ("Geluid (PipeWire)", "Sound (PipeWire)"),

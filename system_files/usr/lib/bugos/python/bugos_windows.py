@@ -135,10 +135,8 @@ OFFICE = [
             "Eenvoudig video's maken en bewerken.", "Make and edit videos easily."),
     M365App("designer", "Designer", "https://designer.microsoft.com/", "bugos-m365-designer",
             "Uitnodigingen, kaarten en posts ontwerpen met AI.", "Design invites, cards and posts with AI."),
-    # copilot.microsoft.com stuurt door naar copilot.com; het adres van Microsoft zelf blijft hier staan (dat hoort
-    # bij Microsoft, ook als de doorverwijzing ooit verandert).
-    M365App("copilot", "Copilot", "https://copilot.microsoft.com/", "bugos-m365-copilot",
-            "De AI-assistent van Microsoft.", "Microsoft's AI assistant."),
+    # Copilot staat hier bewust niet: die staat in de Winkel op de pagina AI (webapps.json, bij ChatGPT en Gemini),
+    # waar mensen hem zoeken. Stond hij op beide pagina's, dan kon je twee Copilots in je startmenu krijgen.
 ]
 OFFICE_VOORVOEGSEL = "bugos-m365-"
 # Een sleutel uit 'wine uninstaller --list': meestal {GUID}, soms een naam ('Notepad++'). Nooit met - beginnen.

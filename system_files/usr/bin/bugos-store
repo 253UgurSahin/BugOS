@@ -2275,8 +2275,10 @@ class Winkel(Venster):
         self._meer_sleutel = None
         self.zoek_meer()
         rij = self.lijst.currentRow()
-        if not self.zoek.text().strip() and rij >= 0 and self.lijst.sleutel(rij) == "_mijn":
-            self.toon()   # 'Mijn apps': nu met pictogram, uitleg en maker uit Flathub's lijst
+        if not self.zoek.text().strip() and rij >= 0 and self.lijst.sleutel(rij) in ("_mijn", "_windows"):
+            # 'Mijn apps': nu met pictogram, uitleg en maker uit Flathub's lijst. 'Windows-programma's': de regels
+            # 'Gebruikte je dit op Windows?' krijgen nu de naam en het pictogram uit Flathub's lijst.
+            self.toon()
         self._toon_wachtende()   # een pagina die op deze index wachtte: nu de app zelf (of wat er nu waar is)
 
     def _toon_wachtende(self) -> None:

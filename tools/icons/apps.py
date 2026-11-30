@@ -395,7 +395,6 @@ EIGEN = {
     'bugos-m365-forms': m365_tegel("#1FB3A2", "#03787C", m365_letter("F")),
     'bugos-m365-clipchamp': m365_tegel("#F5A524", "#D35F0A", _M365_AFSPELEN),
     'bugos-m365-designer': m365_tegel("#F06BB0", "#C0246E", _M365_PEN),
-    'bugos-m365-copilot': m365_tegel("#35B5F0", "#7B4FE6", _M365_BALLON),
 }
 
 

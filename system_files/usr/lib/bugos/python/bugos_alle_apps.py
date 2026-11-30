@@ -124,6 +124,10 @@ def android_apps() -> list[dict]:
         if c is None:
             continue
         s = c["Desktop Entry"]
+        # Waydroid zet bij elke start ook ~15 ingebouwde LineageOS-apps neer, met NoDisplay=true. Die horen niet
+        # in 'Mijn apps': ze staan niet in je startmenu en Verwijderen kan bij een systeem-app niet.
+        if s.get("NoDisplay", "").lower() == "true" or s.get("Hidden", "").lower() == "true":
+            continue
         uit.append({"id": f"android:{pakket}", "naam": vertaald(s, "Name") or pakket, "soort": "android",
                     "icoon": s.get("Icon", ""), "uitleg": t("Android-app", "Android app"), "verwijderbaar": True,
                     "pad": str(pad), "sleutel": pakket})
@@ -220,13 +224,8 @@ def verwijder(app: dict) -> bool:
         except (OSError, subprocess.SubprocessError):
             return False
     if soort == "android":
-        if not PAKKET.match(sleutel):
-            return False
+        # Via bugos_android.verwijder_app: 'waydroid app remove' zegt ook 0 als het mislukt. verwijder_app kijkt de
+        # pakketnaam na, start Android als dat nodig is, haalt de app weg en controleert daarna echt dat hij weg is.
         import bugos_android
-        if not bugos_android.draait() and not bugos_android.start():
-            return False
-        code, _ = bugos_android.draai(bugos_android.WAYDROID, "app", "remove", sleutel, timeout=120)
-        if code == 0:
-            (data_map() / "applications" / f"waydroid.{sleutel}.desktop").unlink(missing_ok=True)
-        return code == 0
+        return bugos_android.verwijder_app(sleutel)
     return False
