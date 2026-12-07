@@ -21,22 +21,26 @@ from pathlib import Path
 
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
+import bugos_code as bc  # noqa: E402
 import bugos_teksteditor as te  # noqa: E402
+import bugos_teksteditor_code as tc  # noqa: E402
 import bugos_ui  # noqa: E402
 from bugos_shell import VraagDialoog  # noqa: E402
 from bugos_ui import (CONFIG, K, Banner, Knop, label, lijn_icoon, maak_app, ronde_knop, start, t,  # noqa: E402
                       uitvoeren, vraag_ja, vraag_tekst)
-from PySide6.QtCore import (QDateTime, QEvent, QFileSystemWatcher, QLocale, QPoint, QRect, QRectF, QSize, Qt,  # noqa: E402
-                            QTimer, Signal)
+from PySide6.QtCore import (QDateTime, QEvent, QFileInfo, QFileSystemWatcher, QLocale, QPoint, QPointF, QRect, QRectF,  # noqa: E402
+                            QSize, Qt, QTimer, Signal)
 from PySide6.QtGui import (QAction, QColor, QFont, QFontDatabase, QKeySequence, QPainter, QTextCharFormat,  # noqa: E402
                            QTextCursor, QTextDocument, QTextOption)
 from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QFrame,  # noqa: E402
                                QGraphicsDropShadowEffect, QHBoxLayout, QLineEdit, QMenu, QMenuBar, QPlainTextEdit,
-                               QProxyStyle, QPushButton, QStackedWidget, QStyle, QTabBar, QTextEdit, QVBoxLayout,
+                               QProxyStyle, QPushButton, QSplitter, QStackedWidget, QStyle, QTabBar, QTextEdit,
+                               QVBoxLayout,
                                QWidget)
 
 INSTELLINGEN = CONFIG / "teksteditor.json"
-STANDAARD = {"terugloop": True, "vaste_breedte": True, "zoom": 100, "statusbalk": True, "regelnummers": True}
+STANDAARD = {"terugloop": True, "vaste_breedte": True, "zoom": 100, "statusbalk": True, "regelnummers": True,
+             "minikaart": True, "zijbalk": True, "map": ""}
 ZOOM_STAPPEN = (10, 500)          # zoals Kladblok: van 10 % tot 500 %, per 10 %
 TEKSTSOORTEN = ("*.txt *.text *.log *.md *.ini *.cfg *.conf *.csv *.json *.xml *.yaml *.yml *.bat *.cmd *.ps1 *.sh "
                 "*.py *.js *.html *.css *.srt")
@@ -88,6 +92,9 @@ class ZonderStreepjes(QProxyStyle):
         return super().styleHint(hint, opt, widget, terug)
 
 
+PAREN_TOETS = bc.PAREN
+
+
 # ===================================================================================================== één blad
 
 class Kantlijn(QWidget):
@@ -122,17 +129,51 @@ class Blad(QPlainTextEdit):
         self.setObjectName("blad")
         self.setPlaceholderText(t("Begin met typen…", "Start typing…"))
         self.toon_nummers = True
+        self.toon_kaart = True
+        self.kaders: dict[str, list] = {}
+        eerste = gelezen.tekst.split("\n", 1)[0] if gelezen else ""
+        self.taal = bc.taal_van(pad, eerste)
+        self.stap = bc.stap_van(gelezen.tekst) if gelezen else "    "
+        self.kleurder: tc.Kleurder | None = None
         self.kantlijn = Kantlijn(self)
+        self.minikaart = tc.Minikaart(self)
         self.blockCountChanged.connect(lambda _n: self._marge_bij())
         self.updateRequest.connect(self._kantlijn_mee)
         self.cursorPositionChanged.connect(self._regel_veranderd)
         self._vorige_regel = -1
         if gelezen is not None:
             self.setPlainText(gelezen.tekst)
+        self.zet_taal(self.taal)
         self.document().setModified(False)
         self.onthoud_stempel()
         self._marge_bij()
 
+    # ---------------------------------------------------------------- taal en kleurtjes
+    def zet_taal(self, taal: bc.Taal) -> None:
+        self.taal = taal
+        groot = self.document().characterCount() > tc.GROOT
+        if taal.is_code and not groot:
+            if self.kleurder is None:
+                self.kleurder = tc.Kleurder(self.document(), taal)
+            else:
+                self.kleurder.zet_taal(taal)
+        elif self.kleurder is not None:
+            self.kleurder.setDocument(None)
+            self.kleurder = None
+        self._marge_bij()
+        self.minikaart.klok.start()
+        self.viewport().update()
+
+    def kaart_aan(self) -> bool:
+        return self.toon_kaart and self.taal.is_code and self.document().characterCount() <= tc.GROOT
+
+    def zet_kader(self, soort: str, lijst: list) -> None:
+        """De extra kleurtjes (zoeken, het haakje-paar) samen op het blad."""
+        if lijst:
+            self.kaders[soort] = lijst
+        else:
+            self.kaders.pop(soort, None)
+        self.setExtraSelections([s for lijst_ in self.kaders.values() for s in lijst_])
     # ---------------------------------------------------------------- regelnummers en de regel waar je staat
     def kantlijn_breedte(self) -> int:
         if not self.toon_nummers:
@@ -141,13 +182,23 @@ class Blad(QPlainTextEdit):
         return bugos_ui.px(18) + self.fontMetrics().horizontalAdvance("9") * cijfers + bugos_ui.px(14)
 
     def _marge_bij(self) -> None:
-        self.setViewportMargins(self.kantlijn_breedte(), 0, 0, 0)
+        kaart = self.minikaart.breedte() if self.kaart_aan() else 0
+        self.setViewportMargins(self.kantlijn_breedte(), 0, kaart, 0)
         self.kantlijn.setVisible(self.toon_nummers)
+        was = self.minikaart.isVisible()
+        self.minikaart.setVisible(bool(kaart))
+        if kaart and not was:
+            self.minikaart.klok.start()
         self._kantlijn_plek()
 
     def _kantlijn_plek(self) -> None:
         r = self.contentsRect()
         self.kantlijn.setGeometry(QRect(r.left(), r.top(), self.kantlijn_breedte(), r.height()))
+        if self.kaart_aan():
+            b = self.minikaart.breedte()
+            balk = self.verticalScrollBar()
+            rechts = r.right() - (balk.width() if balk.isVisible() else 0)
+            self.minikaart.setGeometry(QRect(rechts - b + 1, r.top(), b, r.height()))
 
     def _kantlijn_mee(self, rect, dy: int) -> None:
         if dy:
@@ -161,6 +212,45 @@ class Blad(QPlainTextEdit):
             self._vorige_regel = regel
             self.viewport().update()
             self.kantlijn.update()
+        self._paar_bij()
+
+    def _paar_bij(self) -> None:
+        """Staat de cursor bij een haakje? Dan lichten dat haakje en het haakje dat erbij hoort op."""
+        doc = self.document()
+        if not self.taal.is_code or doc.characterCount() > tc.GROOT:
+            self.zet_kader("paar", [])
+            return
+        pos = self.textCursor().position()
+        kandidaten = [pos, pos - 1]
+        tekst = None
+        for p in kandidaten:
+            if p < 0 or doc.characterAt(p) not in "()[]{}":
+                continue
+            if tekst is None:
+                tekst = self.toPlainText()
+            ander = bc.zoek_paar(tekst, p)
+            opmaak = QTextCharFormat()
+            kleur = QColor(K["tekst"])
+            kleur.setAlpha(40 if bugos_ui.DONKER else 28)
+            opmaak.setBackground(kleur)
+            opmaak.setFontWeight(QFont.Weight.Bold)
+            kader = []
+            for plek in ([p, ander] if ander is not None else [p]):
+                sel = QTextEdit.ExtraSelection()
+                c = QTextCursor(doc)
+                c.setPosition(plek)
+                c.setPosition(plek + 1, QTextCursor.MoveMode.KeepAnchor)
+                sel.cursor = c
+                if ander is None:
+                    fout = QTextCharFormat()
+                    fout.setForeground(QColor(K["fout"]))
+                    sel.format = fout
+                else:
+                    sel.format = opmaak
+                kader.append(sel)
+            self.zet_kader("paar", kader)
+            return
+        self.zet_kader("paar", [])
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
@@ -204,6 +294,262 @@ class Blad(QPlainTextEdit):
             p.fillRect(QRectF(0, r.top(), self.viewport().width(), r.height()), kleur)
             p.end()
         super().paintEvent(e)
+        if self.taal.is_code:
+            self._teken_lijntjes(e)
+
+    def _teken_lijntjes(self, e) -> None:
+        """Dunne lijntjes bij elke stap inspringen, zoals in een codeerprogramma."""
+        stap = 4 if self.stap == "\t" else max(1, len(self.stap))
+        teken = self.fontMetrics().horizontalAdvance(" ")
+        if teken <= 0:
+            return
+        p = QPainter(self.viewport())
+        kleur = QColor(K["tekst"])
+        kleur.setAlpha(26 if bugos_ui.DONKER else 22)
+        p.setPen(kleur)
+        x0 = self.contentOffset().x() + self.document().documentMargin()
+        blok = self.firstVisibleBlock()
+        boven = self.blockBoundingGeometry(blok).translated(self.contentOffset()).top()
+        vorige = 0
+        regels = []
+        while blok.isValid() and boven <= e.rect().bottom():
+            hoog = self.blockBoundingRect(blok).height()
+            tekst = blok.text()
+            if tekst.strip():
+                vorige = len(bc.inspringing(tekst).expandtabs(4))
+                diepte = vorige
+            else:
+                diepte = vorige
+            regels.append((boven, hoog, diepte))
+            boven += hoog
+            blok = blok.next()
+        for boven, hoog, diepte in regels:
+            for k in range(1, diepte // stap):
+                x = round(x0 + k * stap * teken) + 0.5
+                p.drawLine(QPointF(x, boven), QPointF(x, boven + hoog))
+        p.end()
+
+    # ---------------------------------------------------------------- slimme toetsen
+    def _regels(self) -> tuple[int, int]:
+        """De eerste en laatste regel (blok) van wat je gekozen hebt."""
+        c = self.textCursor()
+        doc = self.document()
+        a = doc.findBlock(c.selectionStart()).blockNumber()
+        eind = c.selectionEnd()
+        b = doc.findBlock(eind).blockNumber()
+        if c.hasSelection() and b > a and doc.findBlock(eind).position() == eind:
+            b -= 1      # tot aan het begin van een regel gekozen: die regel telt niet mee
+        return a, b
+
+    def vervang_regels(self, a: int, b: int, nieuw: list[str], kies: bool = True) -> None:
+        doc = self.document()
+        c = QTextCursor(doc)
+        c.beginEditBlock()
+        c.setPosition(doc.findBlockByNumber(a).position())
+        laatste = doc.findBlockByNumber(b)
+        c.setPosition(laatste.position() + laatste.length() - 1, QTextCursor.MoveMode.KeepAnchor)
+        c.insertText("\n".join(nieuw))
+        c.endEditBlock()
+        if kies:
+            k = QTextCursor(doc)
+            k.setPosition(doc.findBlockByNumber(a).position())
+            eind = doc.findBlockByNumber(a + len(nieuw) - 1)
+            k.setPosition(eind.position() + eind.length() - 1, QTextCursor.MoveMode.KeepAnchor)
+            self.setTextCursor(k)
+
+    def regel_teksten(self, a: int, b: int) -> list[str]:
+        doc = self.document()
+        return [doc.findBlockByNumber(i).text() for i in range(a, b + 1)]
+
+    def verschuif(self, richting: int) -> None:
+        """Tab of Shift+Tab met meer regels gekozen: allemaal een stap verder in of terug."""
+        a, b = self._regels()
+        regels = self.regel_teksten(a, b)
+        stap = self.stap
+        uit = []
+        for r in regels:
+            if richting > 0:
+                uit.append(stap + r if r.strip() else r)
+            else:
+                if r.startswith("\t"):
+                    uit.append(r[1:])
+                else:
+                    weg = min(len(r) - len(r.lstrip(" ")), len(stap) if stap != "\t" else 4)
+                    uit.append(r[weg:])
+        self.vervang_regels(a, b, uit, kies=a != b or self.textCursor().hasSelection())
+
+    def commentaar(self) -> None:
+        a, b = self._regels()
+        regels = self.regel_teksten(a, b)
+        nieuw = bc.wissel_commentaar(regels, self.taal if self.taal.is_code else bc.TALEN["shell"])
+        if nieuw != regels:
+            plek = self.textCursor().positionInBlock()
+            self.vervang_regels(a, b, nieuw, kies=a != b)
+            if a == b:
+                c = self.textCursor()
+                blok = self.document().findBlockByNumber(a)
+                c.setPosition(blok.position() + min(len(blok.text()), plek + len(nieuw[0]) - len(regels[0])))
+                self.setTextCursor(c)
+
+    def dupliceer(self) -> None:
+        c = self.textCursor()
+        if c.hasSelection() and self.document().findBlock(c.selectionStart()) == \
+                self.document().findBlock(c.selectionEnd()):
+            tekst = c.selectedText()
+            eind = c.selectionEnd()
+            c.setPosition(eind)
+            c.insertText(tekst)
+            c.setPosition(eind)
+            c.setPosition(eind + len(tekst), QTextCursor.MoveMode.KeepAnchor)
+            self.setTextCursor(c)
+            return
+        a, b = self._regels()
+        regels = self.regel_teksten(a, b)
+        kolom, rij = c.positionInBlock(), c.blockNumber()   # (nu al: c schuift mee met de wijziging)
+        self.vervang_regels(a, b, regels + regels, kies=False)
+        k = self.textCursor()
+        blok = self.document().findBlockByNumber(b + 1 + (rij - a))
+        k.setPosition(blok.position() + min(kolom, len(blok.text())))
+        self.setTextCursor(k)
+
+    def verplaats(self, richting: int) -> None:
+        """Alt+pijl: de regel(s) een plek omhoog of omlaag."""
+        a, b = self._regels()
+        doc = self.document()
+        if (richting < 0 and a == 0) or (richting > 0 and b >= doc.blockCount() - 1):
+            return
+        c = self.textCursor()
+        kolom, rij = c.positionInBlock(), c.blockNumber()   # (nu al: c schuift mee met de wijziging)
+        hadkeus = c.hasSelection()
+        regels = self.regel_teksten(a, b)
+        if richting < 0:
+            buur = doc.findBlockByNumber(a - 1).text()
+            self.vervang_regels(a - 1, b, regels + [buur], kies=False)
+            na, nb = a - 1, b - 1
+        else:
+            buur = doc.findBlockByNumber(b + 1).text()
+            self.vervang_regels(a, b + 1, [buur] + regels, kies=False)
+            na, nb = a + 1, b + 1
+        k = QTextCursor(doc)
+        if hadkeus:
+            k.setPosition(doc.findBlockByNumber(na).position())
+            eind = doc.findBlockByNumber(nb)
+            k.setPosition(eind.position() + eind.length() - 1, QTextCursor.MoveMode.KeepAnchor)
+        else:
+            blok = doc.findBlockByNumber(na + (rij - a))
+            k.setPosition(blok.position() + min(kolom, len(blok.text())))
+        self.setTextCursor(k)
+
+    def verwijder_regel(self) -> None:
+        a, b = self._regels()
+        doc = self.document()
+        c = QTextCursor(doc)
+        c.beginEditBlock()
+        eerste, laatste = doc.findBlockByNumber(a), doc.findBlockByNumber(b)
+        if b < doc.blockCount() - 1:
+            c.setPosition(eerste.position())
+            c.setPosition(laatste.next().position(), QTextCursor.MoveMode.KeepAnchor)
+        else:
+            c.setPosition(max(0, eerste.position() - (1 if a > 0 else 0)))
+            c.setPosition(laatste.position() + laatste.length() - 1, QTextCursor.MoveMode.KeepAnchor)
+        c.removeSelectedText()
+        c.endEditBlock()
+        self.setTextCursor(c)
+
+    def _naast(self) -> tuple[str, str]:
+        c = self.textCursor()
+        tekst = c.block().text()
+        i = c.positionInBlock()
+        return (tekst[i - 1] if i > 0 else ""), (tekst[i] if i < len(tekst) else "")
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        if self.isReadOnly():
+            super().keyPressEvent(e)
+            return
+        k, mod = e.key(), e.modifiers()
+        ctrl_alt = mod & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier |
+                          Qt.KeyboardModifier.MetaModifier)
+        code = self.taal.is_code
+        c = self.textCursor()
+        if k in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not ctrl_alt:
+            self._enter()
+            return
+        meer_regels = c.hasSelection() and self._regels()[0] != self._regels()[1]
+        if k == Qt.Key.Key_Tab and not ctrl_alt:
+            if meer_regels:
+                self.verschuif(1)
+                return
+            if code and self.stap != "\t":
+                kolom = len(c.block().text()[:c.positionInBlock()].expandtabs(4))
+                c.insertText(" " * (len(self.stap) - kolom % len(self.stap)))
+                return
+        if k == Qt.Key.Key_Backtab:
+            self.verschuif(-1)
+            return
+        voor, na = self._naast()
+        if code and k == Qt.Key.Key_Backspace and not c.hasSelection() and not ctrl_alt:
+            if voor and PAREN_TOETS.get(voor) == na and na:
+                c.beginEditBlock()
+                c.deletePreviousChar()
+                c.deleteChar()
+                c.endEditBlock()
+                return
+            links = c.block().text()[:c.positionInBlock()]
+            if links and not links.strip(" ") and self.stap != "\t" and "\t" not in links:
+                weg = (len(links) - 1) % len(self.stap) + 1
+                c.movePosition(QTextCursor.MoveOperation.Left, QTextCursor.MoveMode.KeepAnchor, weg)
+                c.removeSelectedText()
+                return
+        teken = e.text()
+        if code and len(teken) == 1 and not ctrl_alt:
+            aanhalings = self.taal.sleutel not in ("markdown", "csv", "subtitels")
+            if teken in ")]}\"'`" and na == teken and not c.hasSelection():
+                c.movePosition(QTextCursor.MoveOperation.Right)
+                self.setTextCursor(c)
+                return
+            if teken in PAREN_TOETS and (teken in "([{" or aanhalings):
+                if c.hasSelection():
+                    gekozen = c.selectedText()
+                    begin = c.selectionStart()
+                    c.insertText(teken + gekozen + PAREN_TOETS[teken])
+                    c.setPosition(begin + 1)
+                    c.setPosition(begin + 1 + len(gekozen), QTextCursor.MoveMode.KeepAnchor)
+                    self.setTextCursor(c)
+                    return
+                if bc.mag_sluiten(teken, voor, na):
+                    c.insertText(teken + PAREN_TOETS[teken])
+                    c.movePosition(QTextCursor.MoveOperation.Left)
+                    self.setTextCursor(c)
+                    return
+        super().keyPressEvent(e)
+
+    def _enter(self) -> None:
+        """Enter: de nieuwe regel springt even ver in (en verder na ':' of '{'). Tussen {} komt de cursor op een
+        eigen regel, met het sluithaakje eronder."""
+        c = self.textCursor()
+        c.beginEditBlock()
+        c.removeSelectedText()
+        tekst = c.block().text()
+        i = c.positionInBlock()
+        links, rechts = tekst[:i], tekst[i:]
+        basis = bc.inspringing(links)
+        nieuw = bc.nieuwe_inspringing(links, self.taal, self.stap)
+        # Spaties achter de cursor schuiven niet mee naar de nieuwe regel.
+        weg = len(rechts) - len(rechts.lstrip(" \t"))
+        if weg:
+            c.movePosition(QTextCursor.MoveOperation.Right, QTextCursor.MoveMode.KeepAnchor, weg)
+            c.removeSelectedText()
+            rechts = rechts.lstrip(" \t")
+        kaal = links.rstrip()
+        if self.taal.is_code and kaal and rechts and PAREN_TOETS.get(kaal[-1]) == rechts[0] and kaal[-1] in "([{":
+            c.insertText("\n" + nieuw + "\n" + basis)
+            c.movePosition(QTextCursor.MoveOperation.Up)
+            c.movePosition(QTextCursor.MoveOperation.EndOfBlock)
+        else:
+            c.insertText("\n" + nieuw)
+        c.endEditBlock()
+        self.setTextCursor(c)
+        self.ensureCursorVisible()
 
     def naam(self) -> str:
         return self.pad.name if self.pad else t("Naamloos", "Untitled")
@@ -472,6 +818,10 @@ class Teksteditor(QWidget):
         ol = QHBoxLayout(self.opdracht)
         ol.setContentsMargins(bugos_ui.px(6), 2, bugos_ui.px(8), 2)
         ol.setSpacing(2)
+        self.k_zijbalk = self._balkknop("zijbalk", t("Verkenner tonen of verbergen (Ctrl+B)",
+                                                    "Show or hide the explorer (Ctrl+B)"),
+                                        lambda: self.a_zijbalk.toggle())
+        ol.addWidget(self.k_zijbalk)
         self.menubalk = QMenuBar()
         self.menubalk.setNativeMenuBar(False)
         self._zonder_streepjes = ZonderStreepjes()
@@ -482,6 +832,8 @@ class Teksteditor(QWidget):
                                          lambda: self.blad().undo())
         self.k_opnieuw = self._balkknop("opnieuw", t("Opnieuw (Ctrl+Y)", "Redo (Ctrl+Y)"), lambda: self.blad().redo())
         self.k_zoek = self._balkknop("zoek", t("Zoeken (Ctrl+F)", "Find (Ctrl+F)"), lambda: self.zoek_open(False))
+        self.k_palet = self._balkknop("lijst", t("Alle opdrachten (Ctrl+Shift+P)", "All commands (Ctrl+Shift+P)"),
+                                      self.toon_opdrachten)
         self.k_opslaan = self._balkknop("opslaan", t("Opslaan (Ctrl+S)", "Save (Ctrl+S)"), lambda: self.opslaan())
         for k in (self.k_ongedaan, self.k_opnieuw):
             ol.addWidget(k)
@@ -492,6 +844,7 @@ class Teksteditor(QWidget):
         ol.addWidget(streep)
         ol.addSpacing(4)
         ol.addWidget(self.k_zoek)
+        ol.addWidget(self.k_palet)
         ol.addWidget(self.k_opslaan)
         lay.addWidget(self.opdracht)
 
@@ -520,11 +873,29 @@ class Teksteditor(QWidget):
         ml.setContentsMargins(0, 0, 0, 0)
         self.stapel = QStackedWidget()
         ml.addWidget(self.stapel)
-        lay.addWidget(self.midden, 1)
+        # Links de verkenner (een map), rechts de bladen; de streep ertussen kun je verslepen.
+        self.verkenner = tc.Verkenner()
+        self.verkenner.setMinimumWidth(bugos_ui.px(170))
+        self.verkenner.open_bestand.connect(lambda pad: self.open_bestand(Path(pad)))
+        self.verkenner.open_map.connect(self.map_openen)
+        self.verkenner.sluiten.connect(lambda: self.a_zijbalk.setChecked(False))
+        self.splitser = QSplitter(Qt.Orientation.Horizontal)
+        self.splitser.setObjectName("splitser")
+        self.splitser.setHandleWidth(1)
+        self.splitser.setChildrenCollapsible(False)
+        self.splitser.addWidget(self.verkenner)
+        self.splitser.addWidget(self.midden)
+        self.splitser.setStretchFactor(0, 0)
+        self.splitser.setStretchFactor(1, 1)
+        self.splitser.setSizes([bugos_ui.px(240), bugos_ui.px(800)])
+        lay.addWidget(self.splitser, 1)
         self.zoekbalk = Zoekbalk(self)
         self.zoekbalk.setParent(self.midden)
         self.zoekbalk.hide()
         self.midden.installEventFilter(self)
+        self.palet = tc.Palet(self)
+        self.palet.gekozen.connect(self._palet_gekozen)
+        self._palet_terug: QWidget | None = None
 
         # De statusbalk onderin.
         self.status = QFrame()
@@ -549,6 +920,9 @@ class Teksteditor(QWidget):
         sl.addStretch(1)
         self._woorden_klok = QTimer(self, singleShot=True, interval=300, timeout=self._woorden_bij)
         self._bewaard_klok = QTimer(self, singleShot=True, interval=2500, timeout=self.bewaard.hide)
+        self.taal_knop = self._status_knop(t("Taal van het bestand", "Language of the file"))
+        self.taal_knop.setToolTip(t("Kleurtjes voor welke taal?", "Colours for which language?"))
+        self.taal_knop.clicked.connect(lambda: self._toon_menu(self.taal_menu, self.taal_knop))
         self.zoom_knop = self._status_knop(t("Zoom", "Zoom"))
         self.zoom_knop.clicked.connect(lambda: self.zet_zoom(100))
         self.zoom_knop.setToolTip(t("Terug naar 100 % (Ctrl+0)", "Back to 100% (Ctrl+0)"))
@@ -556,13 +930,20 @@ class Teksteditor(QWidget):
         self.einde_knop.clicked.connect(lambda: self._toon_menu(self.einde_menu, self.einde_knop))
         self.codering_knop = self._status_knop(t("Codering", "Encoding"))
         self.codering_knop.clicked.connect(lambda: self._toon_menu(self.codering_menu, self.codering_knop))
-        for w in (self.zoom_knop, self.einde_knop, self.codering_knop):
+        for w in (self.taal_knop, self.zoom_knop, self.einde_knop, self.codering_knop):
             sl.addWidget(w)
         lay.addWidget(self.status)
 
         self._maak_menus()
         self.thema_veranderd()
         self.status.setVisible(self.inst["statusbalk"])
+        self.verkenner.zet_map(Path(self.inst["map"]) if self.inst["map"] else None)
+        # Zonder map blijft de verkenner weg (een brief heeft er niets aan); Ctrl+B laat hem toch zien.
+        zichtbaar = bool(self.inst["zijbalk"]) and self.verkenner.map is not None
+        self.verkenner.setVisible(zichtbaar)
+        self.a_zijbalk.blockSignals(True)
+        self.a_zijbalk.setChecked(zichtbaar)
+        self.a_zijbalk.blockSignals(False)
 
         geopend = self.open_paden(args, melden=True)
         if not geopend and self.tabs.count() == 0:
@@ -646,13 +1027,17 @@ class Teksteditor(QWidget):
             a.triggered.connect(lambda _c=False: doe())
         menu.addAction(a)
         self.addAction(a)
+        self._acties.append((menu, a))
         return a
 
     def _maak_menus(self) -> None:
+        self._acties: list[tuple[QMenu, QAction]] = []
         mb = self.menubalk
         bestand = mb.addMenu(t("&Bestand", "&File"))
         self._actie(bestand, "plus", t("Nieuw tabblad", "New tab"), self.nieuw, ("Ctrl+N", "Ctrl+T"))
         self._actie(bestand, "map_open", t("Openen…", "Open…"), self.openen, ("Ctrl+O",))
+        self._actie(bestand, "map", t("Map openen…", "Open folder…"), self.map_openen, ("Ctrl+Shift+O",))
+        self._actie(bestand, "zoek", t("Ga naar bestand…", "Go to file…"), self.toon_bestanden, ("Ctrl+E",))
         self._actie(bestand, "opslaan", t("Opslaan", "Save"), self.opslaan, ("Ctrl+S",))
         self._actie(bestand, None, t("Opslaan als…", "Save as…"), self.opslaan_als, ("Ctrl+Shift+S",))
         self._actie(bestand, None, t("Alles opslaan", "Save all"), self.alles_opslaan, ("Ctrl+Alt+S",))
@@ -695,14 +1080,31 @@ class Teksteditor(QWidget):
         self._actie(bewerken, None, t("Vervangen…", "Replace…"), lambda: self.zoek_open(True), ("Ctrl+H",))
         self._actie(bewerken, None, t("Ga naar regel…", "Go to line…"), self.ga_naar, ("Ctrl+G",))
         bewerken.addSeparator()
+        regel = bewerken.addMenu(lijn_icoon("code", "tekst", 18), t("Regels", "Lines"))
+        self._actie(regel, None, t("Commentaar aan of uit", "Toggle comment"), lambda: self.blad().commentaar(),
+                    ("Ctrl+/",))
+        self._actie(regel, None, t("Regel dupliceren", "Duplicate line"), lambda: self.blad().dupliceer(),
+                    ("Ctrl+D",))
+        self._actie(regel, None, t("Regel omhoog", "Move line up"), lambda: self.blad().verplaats(-1), ("Alt+Up",))
+        self._actie(regel, None, t("Regel omlaag", "Move line down"), lambda: self.blad().verplaats(1),
+                    ("Alt+Down",))
+        self._actie(regel, None, t("Regel verwijderen", "Delete line"), lambda: self.blad().verwijder_regel(),
+                    ("Ctrl+Shift+K",))
+        regel.addSeparator()
+        self._actie(regel, None, t("Verder inspringen", "Indent"), lambda: self.blad().verschuif(1), ("Ctrl+]",))
+        self._actie(regel, None, t("Minder inspringen", "Outdent"), lambda: self.blad().verschuif(-1), ("Ctrl+[",))
+        bewerken.addSeparator()
         self._actie(bewerken, "vink", t("Alles selecteren", "Select all"), lambda: self.blad().selectAll(), ("Ctrl+A",))
         self._actie(bewerken, "klok", t("Tijd en datum invoegen", "Insert time and date"), self.tijd_datum, ("F5",))
         esc = QAction(self)
         esc.setShortcut(QKeySequence("Esc"))
-        esc.triggered.connect(self.zoek_dicht)
+        esc.triggered.connect(lambda _c=False: self.palet.verberg() if self.palet.isVisible() else self.zoek_dicht())
         self.addAction(esc)
 
         beeld = mb.addMenu(t("Bee&ld", "&View"))
+        self._actie(beeld, "lijst", t("Alle opdrachten…", "All commands…"), self.toon_opdrachten,
+                    ("Ctrl+Shift+P", "F1"))
+        beeld.addSeparator()
         self._actie(beeld, "inzoomen", t("Inzoomen", "Zoom in"), lambda: self.zet_zoom(self.inst["zoom"] + 10),
                     ("Ctrl++", "Ctrl+="))
         self._actie(beeld, "uitzoomen", t("Uitzoomen", "Zoom out"), lambda: self.zet_zoom(self.inst["zoom"] - 10),
@@ -716,16 +1118,28 @@ class Teksteditor(QWidget):
                                   lambda aan: self.zet("vaste_breedte", aan), kan_aan=True)
         self.a_nummers = self._actie(beeld, None, t("Regelnummers", "Line numbers"),
                                      lambda aan: self.zet("regelnummers", aan), kan_aan=True)
+        self.a_kaart = self._actie(beeld, None, t("Minikaart", "Minimap"),
+                                   lambda aan: self.zet("minikaart", aan), kan_aan=True)
         self.a_status = self._actie(beeld, None, t("Statusbalk", "Status bar"),
                                     lambda aan: self.zet("statusbalk", aan), kan_aan=True)
+        self.a_zijbalk = self._actie(beeld, "zijbalk", t("Verkenner", "Explorer"),
+                                     lambda aan: self.zet("zijbalk", aan), ("Ctrl+B",), kan_aan=True)
+        self.taal_menu = QMenu(t("Taal", "Language"), self)
+        for taal in sorted(bc.TALEN.values(), key=lambda x: (x.sleutel != "tekst", x.naam.lower())):
+            a = self.taal_menu.addAction(taal.naam)
+            a.setCheckable(True)
+            a.setData(taal.sleutel)
+            a.triggered.connect(lambda _c=False, tl=taal: self.zet_taal(tl))
         for a, sleutel in ((self.a_terugloop, "terugloop"), (self.a_vast, "vaste_breedte"),
-                           (self.a_nummers, "regelnummers"), (self.a_status, "statusbalk")):
+                           (self.a_nummers, "regelnummers"), (self.a_kaart, "minikaart"),
+                           (self.a_status, "statusbalk"), (self.a_zijbalk, "zijbalk")):
             a.blockSignals(True)
             a.setChecked(bool(self.inst[sleutel]))
             a.blockSignals(False)
 
     def thema_veranderd(self) -> None:
         r = bugos_ui.px(10)
+        dicht, open_ = tc.pijltjes()
         self.setStyleSheet(f"""
             QWidget#teksteditor, QWidget#boven {{ background: {K['achter']}; }}
             QTabBar#tabs::tab {{ background: transparent; color: {K['tekst2']}; border: none;
@@ -754,12 +1168,42 @@ class Teksteditor(QWidget):
             QPushButton#statusknop {{ background: transparent; border: none; border-radius: 6px; padding: 4px 10px;
                 color: {K['tekst2']}; font-size: {bugos_ui.px(12)}px; }}
             QPushButton#statusknop:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
+            QSplitter#splitser::handle {{ background: {K['rand']}; }}
+            QFrame#verkenner {{ background: {K['achter']}; }}
+            QLabel#verkennerkop {{ color: {K['tekst3']}; font-weight: 700; letter-spacing: 1px; }}
+            QPushButton#verkennerknop {{ background: transparent; border: none; border-radius: 6px; }}
+            QPushButton#verkennerknop:hover {{ background: {K['knop']}; }}
+            QTreeView#boom {{ background: transparent; border: none; color: {K['tekst']}; outline: none;
+                selection-background-color: transparent; show-decoration-selected: 0;
+                padding: 0 {bugos_ui.px(6)}px; }}
+            QTreeView#boom::item {{ padding: {bugos_ui.px(4)}px 2px; border-radius: 6px; }}
+            QTreeView#boom::item:hover {{ background: {K['knop']}; }}
+            QTreeView#boom::item:selected {{ background: {K['accent_zacht']}; color: {K['tekst']}; }}
+            QTreeView#boom::branch, QTreeView#boom::branch:selected, QTreeView#boom::branch:hover {{
+                background: transparent; border: none; }}
+            QTreeView#boom::branch:has-children:closed {{ image: url("{dicht}"); }}
+            QTreeView#boom::branch:has-children:open {{ image: url("{open_}"); }}
+            QFrame#palet {{ background: {K['vlak']}; border: 1px solid {K['rand_sterk']}; border-radius: 14px; }}
+            QLineEdit#paletveld {{ background: {K['achter']}; color: {K['tekst']}; border: 1px solid {K['rand']};
+                border-radius: 10px; padding: {bugos_ui.px(8)}px {bugos_ui.px(12)}px;
+                font-size: {bugos_ui.px(15)}px; }}
+            QLineEdit#paletveld:focus {{ border-color: {K['accent']}; }}
+            QListWidget#paletlijst {{ background: transparent; border: none; outline: none; }}
+            QListWidget#paletlijst::item {{ border-radius: 8px; }}
+            QListWidget#paletlijst::item:selected {{ background: {K['accent_zacht']}; }}
+            QListWidget#paletlijst::item:hover:!selected {{ background: {K['knop']}; }}
         """)
         for k, icoon in ((self.k_ongedaan, "ongedaan"), (self.k_opnieuw, "opnieuw"), (self.k_zoek, "zoek"),
-                         (self.k_opslaan, "opslaan")):
+                         (self.k_opslaan, "opslaan"), (self.k_zijbalk, "zijbalk"), (self.k_palet, "lijst")):
             k.setIcon(lijn_icoon(icoon, "tekst", 18))
             k.setIconSize(QSize(18, 18))
         self.zoekbalk.thema_veranderd()
+        self.verkenner.thema_veranderd()
+        for b in self.bladen():
+            if b.kleurder is not None:
+                b.kleurder.thema_veranderd()
+            b.minikaart.klok.start()
+            b._regel_veranderd()
         for i in range(self.tabs.count()):
             self._tab_knop(i)
         self.zoek_bijwerken(verplaats=False)
@@ -807,10 +1251,12 @@ class Teksteditor(QWidget):
         k.setIcon(lijn_icoon("kruis", "tekst2", 14, gekozen=None))
         if isinstance(blad, Blad):
             k.zet_gewijzigd(blad.document().isModified())
-        self.tabs.setTabIcon(i, lijn_icoon("document", "tekst2", 16, gekozen=None))
+        code = isinstance(blad, Blad) and blad.taal.is_code
+        self.tabs.setTabIcon(i, lijn_icoon("code" if code else "document", "accent" if code else "tekst2", 16,
+                                           gekozen=None))
 
     def _stijl_blad(self, blad: Blad) -> None:
-        if self.inst["vaste_breedte"]:
+        if self.inst["vaste_breedte"] or blad.taal.is_code:
             f = mono_letter()
         else:
             f = QFont(QApplication.font())
@@ -824,7 +1270,9 @@ class Teksteditor(QWidget):
         blad.document().setDocumentMargin(bugos_ui.px(12))   # (dit zet 'gewijzigd' aan: weer terug)
         blad.document().setModified(was)
         blad.toon_nummers = bool(self.inst["regelnummers"])
+        blad.toon_kaart = bool(self.inst["minikaart"])
         blad._marge_bij()
+        blad.minikaart.klok.start()
 
     def nieuw(self, pad: Path | None = None) -> Blad:
         return self._voeg_toe(Blad(pad))
@@ -866,6 +1314,7 @@ class Teksteditor(QWidget):
         self._knoppen_bij()
         self._woorden_bij()
         self.zoek_bijwerken(verplaats=False)
+        self.verkenner.toon_bestand(blad.pad)
         blad.setFocus()
 
     def _status_bij(self, blad: Blad) -> None:
@@ -878,6 +1327,9 @@ class Teksteditor(QWidget):
         gekozen = abs(c.selectionEnd() - c.selectionStart())
         self.tekens.setText(t(f"{gekozen} van {totaal} tekens gekozen", f"{gekozen} of {totaal} characters selected")
                             if gekozen else t(f"{totaal} tekens", f"{totaal} characters"))
+        self.taal_knop.setText(blad.taal.naam)
+        for a in self.taal_menu.actions():
+            a.setChecked(a.data() == blad.taal.sleutel)
         self.zoom_knop.setText(f"{self.inst['zoom']} %")
         self.einde_knop.setText(te.regeleinde_naam(blad.regeleinde))
         self.codering_knop.setText(te.codering_naam(blad.codering))
@@ -1011,6 +1463,16 @@ class Teksteditor(QWidget):
         blad.buiten_veranderd = False
         blad.document().setModified(False)
         self._volg(blad.pad)
+        if oud_pad is None or blad.pad.suffix.lower() != oud_pad.suffix.lower():
+            # Een nieuwe naam (zoals .py): misschien nu een andere taal, met andere kleurtjes.
+            nieuw = bc.taal_van(blad.pad, blad.document().firstBlock().text())
+            if nieuw is not blad.taal and (nieuw.is_code or blad.taal.is_code):
+                blad.zet_taal(nieuw)
+                self._stijl_blad(blad)
+                blad.document().setModified(False)
+            if blad in self.bladen():
+                self._tab_knop(self.bladen().index(blad))
+        self.verkenner.toon_bestand(blad.pad)
         self._naam_bij(blad)
         self._status_bij(blad)
         self._banner_bij()
@@ -1181,7 +1643,7 @@ class Teksteditor(QWidget):
         self.zoekbalk.hide()
         w = self.stapel.currentWidget()
         if isinstance(w, Blad):
-            w.setExtraSelections([])
+            w.zet_kader("zoek", [])
             w.setFocus()
 
     def _vlaggen(self, achteruit: bool = False) -> QTextDocument.FindFlag:
@@ -1245,7 +1707,7 @@ class Teksteditor(QWidget):
         """Licht alle plekken op (hooguit 2000) en zet '3 van 12' naast het zoekveld."""
         wat = self.zoekbalk.veld.text()
         if not wat:
-            blad.setExtraSelections([])
+            blad.zet_kader("zoek", [])
             self._teller_bij(0, -1)
             return
         doc = blad.document()
@@ -1267,7 +1729,7 @@ class Teksteditor(QWidget):
             kader.append(sel)
             if c.selectionStart() == huidig.selectionStart() and c.selectionEnd() == huidig.selectionEnd():
                 nummer = len(kader)
-        blad.setExtraSelections(kader)
+        blad.zet_kader("zoek", kader)
         self._teller_bij(nummer, len(kader))
 
     def _teller_bij(self, nummer: int, totaal: int) -> None:
@@ -1353,9 +1815,100 @@ class Teksteditor(QWidget):
         self.inst[sleutel] = bool(aan)
         if sleutel == "statusbalk":
             self.status.setVisible(bool(aan))
+        if sleutel == "zijbalk":
+            self.verkenner.setVisible(bool(aan))
+            if not aan and isinstance(self.stapel.currentWidget(), Blad):
+                self.stapel.currentWidget().setFocus()
         for b in self.bladen():
             self._stijl_blad(b)
         bewaar_instellingen(self.inst)
+
+    def zet_taal(self, taal: bc.Taal) -> None:
+        blad = self.blad()
+        blad.zet_taal(taal)
+        self._stijl_blad(blad)
+        self._tab_knop(self.tabs.currentIndex())
+        self._status_bij(blad)
+
+    # --------------------------------------------------------------------------------------------- codeer-dingen
+    def map_openen(self) -> None:
+        pad = self.blad().pad
+        start_map = self.inst["map"] or (str(pad.parent) if pad else str(documenten()))
+        gekozen = QFileDialog.getExistingDirectory(self, t("Map openen", "Open folder"), start_map)
+        if gekozen:
+            self.zet_map(Path(gekozen))
+
+    def zet_map(self, pad: Path) -> None:
+        self.inst["map"] = str(pad)
+        self.verkenner.zet_map(pad)
+        self.a_zijbalk.setChecked(True)
+        bewaar_instellingen(self.inst)
+        self.verkenner.toon_bestand(self.blad().pad)
+
+    def opdrachten(self) -> list[tuple[str, str, object, object]]:
+        """Alle opdrachten uit de menu's, voor het palet: (naam, sneltoets, icoon, doen)."""
+        keuzes = []
+        gezien = set()
+        for menu, a in self._acties:
+            if a in gezien or not a.isEnabled():
+                continue
+            gezien.add(a)
+            soort = menu.title().replace("&", "")
+            naam = f"{soort}: {a.text().replace('&', '').rstrip('…')}"
+            if a.isCheckable():
+                naam += "  " + (t("(aan)", "(on)") if a.isChecked() else t("(uit)", "(off)"))
+            toets = a.shortcut().toString(QKeySequence.SequenceFormat.NativeText)
+            toets = toets.replace("Up", "↑").replace("Down", "↓")
+            keuzes.append((naam, toets, None, a.trigger))
+        return keuzes
+
+    def toon_opdrachten(self) -> None:
+        """Ctrl+Shift+P: alle opdrachten, om te zoeken."""
+        self._open_palet(self.opdrachten(), t("Typ een opdracht…", "Type a command…"))
+
+    def snel_bestanden(self) -> list[tuple[str, str, object, object]]:
+        """Voor Ctrl+E: de open tabbladen, en daarna alle bestanden in de map van de verkenner."""
+        keuzes = []
+        gezien: set[Path] = set()
+        icoontjes = self._icoontjes = getattr(self, "_icoontjes", None) or tc.Icoontjes()
+        kaart = self.verkenner.map
+        for b in self.bladen():
+            if b.pad is None:
+                keuzes.append((b.naam(), t("open", "open"), lijn_icoon("document", "tekst2", 16, gekozen=None), b))
+                continue
+            gezien.add(b.pad)
+            keuzes.append((b.pad.name, tc.plek_tekst(b.pad, kaart), icoontjes.icon(QFileInfo(str(b.pad))), b))
+        if kaart is not None:
+            for pad in tc.bestanden_in(kaart):
+                if pad not in gezien:
+                    keuzes.append((pad.name, tc.plek_tekst(pad, kaart), icoontjes.icon(QFileInfo(str(pad))), pad))
+        return keuzes
+
+    def toon_bestanden(self) -> None:
+        hint = t("Typ een deel van de naam…", "Type part of the name…") if self.verkenner.map is not None else \
+            t("Typ een naam (open een map voor al je bestanden)…", "Type a name (open a folder for all your files)…")
+        self._open_palet(self.snel_bestanden(), hint)
+
+    def _open_palet(self, keuzes: list, hint: str) -> None:
+        if not self.palet.isVisible():
+            self._palet_terug = QApplication.focusWidget()
+        self.palet.toon(keuzes, hint)
+
+    def palet_dicht(self) -> None:
+        terug = self._palet_terug
+        self._palet_terug = None
+        if isinstance(terug, QWidget) and terug.isVisible():
+            terug.setFocus()
+        elif isinstance(self.stapel.currentWidget(), Blad):
+            self.stapel.currentWidget().setFocus()
+
+    def _palet_gekozen(self, waarde) -> None:
+        if isinstance(waarde, Blad) and waarde in self.bladen():
+            self.tabs.setCurrentIndex(self.bladen().index(waarde))
+        elif isinstance(waarde, Path):
+            self.open_bestand(waarde)
+        elif callable(waarde):
+            waarde()
 
     # --------------------------------------------------------------------------------------------- de rest
     def afdrukken(self) -> None:

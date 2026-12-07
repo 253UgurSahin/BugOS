@@ -120,7 +120,7 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
 
 | Wat je ziet | Nu | Was | Test |
 |---|---|---|---|
-| **Teksteditor** (zoals Kladblok) | `bugos-teksteditor`, logica in `bugos_teksteditor.py` | KWrite (blijft, verborgen) | `tools/test_teksteditor.py` |
+| **Teksteditor** (zoals Kladblok, en een codeerprogramma) | `bugos-teksteditor`, logica in `bugos_teksteditor.py`, code-logica in `bugos_code.py`, codeer-onderdelen in `bugos_teksteditor_code.py` | KWrite (blijft, verborgen) | `tools/test_teksteditor.py`, `tools/test_code.py` |
 | **Foto's** (zoals Foto's van Windows) | `bugos-fotos`, logica in `bugos_fotos.py` | Gwenview (in de Winkel) | `tools/test_fotos.py` |
 | **Rekenmachine** (zoals die van Windows) | `bugos-rekenmachine`, logica in `bugos_rekenmachine.py` | KCalc (in de Winkel) | `tools/test_rekenmachine.py` |
 | **PDF-lezer** (zoals die in Edge) | `bugos-pdf`, logica in `bugos_pdf.py` | Okular (in de Winkel) | `tools/test_pdf.py` |
@@ -138,6 +138,14 @@ het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._
   (Beeld > Regelnummers), JetBrains Mono, een werkbalk met Ongedaan/Opnieuw/Zoeken/Opslaan naast de menu's, een
   zwevend zoekvak rechtsboven, een stip op het tabblad als er iets niet bewaard is, en onderin ook het aantal woorden
   en even 'Opgeslagen' na Ctrl+S.
+- Teksteditor als codeerprogramma (zonder AI, alles op je eigen computer): kleurtjes voor ruim twintig talen
+  (Python, JavaScript/TypeScript, C/C++, C#, Java, Kotlin, Go, Rust, PHP, HTML, CSS, JSON, YAML, SQL, shell,
+  PowerShell, Markdown en meer; herkend aan de naam of de `#!`-regel, te kiezen onderin). Slim typen: Enter springt
+  goed in (verder na `:` of `{`), Tab gebruikt de inspringing van het bestand, haakjes en aanhalingstekens gaan
+  vanzelf dicht en het paar licht op. Regels: Ctrl+/ (commentaar), Ctrl+D (dupliceren), Alt+↑/↓ (verplaatsen),
+  Ctrl+Shift+K (weg). Links de verkenner (Bestand > Map openen, Ctrl+B), rechts een minikaart van het hele bestand,
+  lijntjes bij de inspringing, Ctrl+Shift+P (alle opdrachten, om te zoeken) en Ctrl+E (snel een bestand uit de map).
+  Een gewone `.txt` blijft rustig: geen kleurtjes en geen minikaart.
 - Foto's: de foto's van dezelfde map doorbladeren (pijlen, strook onderin), zoomen (muiswiel, slepen), draaien,
   weggooien naar de prullenbak, gegevens (datum, camera), volledig scherm, als achtergrond instellen. Draaien van een
   JPEG verandert alleen het EXIF-getal: geen kwaliteitsverlies, de gegevens van de camera blijven. Foto's opent

@@ -245,7 +245,7 @@ klopt(b2.lineWrapMode() == b2.LineWrapMode.NoWrap and ed.lees_instellingen()["te
 w.a_terugloop.setChecked(True)
 ed.INSTELLINGEN.write_text('{"zoom": true, "terugloop": "ja", "statusbalk": false}')
 klopt(ed.lees_instellingen() == {"terugloop": True, "vaste_breedte": True, "zoom": 100, "statusbalk": False,
-                                 "regelnummers": True},
+                                 "regelnummers": True, "minikaart": True, "zijbalk": True, "map": ""},
       "rare instellingen: de gewone waarden")
 ed.INSTELLINGEN.write_text('{"zoom": 9000}')
 klopt(ed.lees_instellingen()["zoom"] == 500, "een te grote zoom in het bestand: 500 %")

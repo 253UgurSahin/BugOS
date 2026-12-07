@@ -160,6 +160,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_knip.py
       - name: Teksteditor testen (coderingen, regeleinden, veilig bewaren, tabbladen, zoeken en vervangen, sluiten)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_teksteditor.py
+      - name: Teksteditor als codeerprogramma testen (talen, kleurtjes, inspringen, regels, verkenner, palet)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_code.py
       - name: Foto's testen (doorbladeren, zoomen, draaien zonder kwaliteitsverlies via EXIF, weggooien, gegevens)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_fotos.py
       - name: Rekenmachine testen (rekenregels zonder afrondingsfoutjes, procent, haakjes, typen, geschiedenis, geheugen)
