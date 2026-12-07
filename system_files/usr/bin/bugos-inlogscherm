@@ -1,24 +1,36 @@
 #!/usr/bin/bash
-# bugos-inlogscherm - welk inlogscherm BugOS gebruikt (docs/STANDALONE.md, fase 3).
+# bugos-inlogscherm - welk inlogscherm BugOS gebruikt (docs/STANDALONE.md, Het inlogscherm).
 #
-#   bugos-inlogscherm status        plasma (Plasma Login, de standaard), sddm (het BugOS-inlogscherm) of anders
-#   sudo bugos-inlogscherm sddm     het BugOS-inlogscherm proberen (SDDM met het thema 'bugos'); werkt na opnieuw
-#                                   opstarten
-#   sudo bugos-inlogscherm plasma   terug naar het gewone inlogscherm
-#   bugos-inlogscherm plasma --nu   ook meteen starten (het vangnet: bugos-inlogscherm-terug.service, als SDDM niet start)
+#   bugos-inlogscherm status        sddm (het BugOS-inlogscherm, de standaard), plasma (het oude: Plasma Login) of anders
+#   sudo bugos-inlogscherm plasma   terug naar het oude inlogscherm; die keuze blijft, ook na een update van BugOS
+#   sudo bugos-inlogscherm sddm     weer het BugOS-inlogscherm; werkt na opnieuw opstarten
 #
-# Waarom een proef: er is maar één inlogscherm per computer. Start SDDM niet, dan zet het vangnet vanzelf Plasma Login
-# terug (sddm.service.d/50-bugos-vangnet.conf). Kun je niet inloggen terwijl SDDM wel draait: Ctrl+Alt+F3, log in met
-# je naam en wachtwoord, en typ 'sudo bugos-inlogscherm plasma'. Let op: terug naar een vorige BugOS bij het opstarten
-# helpt hier niet, want deze keuze staat in /etc (die gaat mee naar elke versie).
+# Voor systemd en PAM (niet zelf typen):
+#   bugos-inlogscherm controle      vóór SDDM start (sddm.service.d/50-bugos-vangnet.conf): moet hij starten?
+#   bugos-inlogscherm gelukt        iemand is ingelogd via SDDM (pam_exec, style.sh): het scherm werkt
+#   bugos-inlogscherm plasma --nu   het vangnet (bugos-inlogscherm-terug.service): meteen Plasma Login starten
+#
+# De vangnetten, zodat je altijd kunt inloggen:
+#   1. SDDM start niet (of 'controle' zegt nee): sddm.service mislukt, en OnFailure zet Plasma Login terug en start het.
+#   2. SDDM start drie keer zonder dat iemand inlogt (het scherm staat er, maar inloggen lukt niet): 'controle' zegt nee.
+#      Inloggen zet de teller weer op nul ('gelukt' via PAM, en ook als SDDM zijn state.conf bijwerkt).
+#   3. Je koos zelf voor het oude scherm (/etc/bugos/inlogscherm = plasma): 'controle' zegt nee, ook als een update van
+#      BugOS SDDM weer aanzet.
+#   Lukt het allemaal niet: Ctrl+Alt+F3, log in met je naam en wachtwoord, en typ 'sudo bugos-inlogscherm plasma'.
 # Automatisch inloggen (bugos-login) gaat mee: het bestand wordt naar de map van het gekozen inlogscherm gekopieerd.
 set -u
 
 SYSTEEM="${BUGOS_SYSTEMD_MAP:-/etc/systemd/system}"
 THEMA="${BUGOS_SDDM_THEMA:-/usr/share/sddm/themes/bugos}"
+PLASMA_DIENST="${BUGOS_PLASMA_DIENST:-/usr/lib/systemd/system/plasmalogin.service}"
+KEUZE="${BUGOS_INLOG_KEUZE:-/etc/bugos/inlogscherm}"
+# In de map van SDDM: daar mogen zowel systemd (controle) als SDDM zelf (gelukt, via PAM) schrijven, ook met SELinux.
+TELLER="${BUGOS_INLOG_TELLER:-/var/lib/sddm/bugos-starts}"
+STAAT="${BUGOS_SDDM_STAAT:-/var/lib/sddm/state.conf}"
+OUDE_PROEF="${BUGOS_INLOG_OUDE_PROEF:-/var/lib/bugos/inlogscherm-sddm}"
 PLASMA_LOGIN=/etc/plasmalogin.conf.d/50-bugos-login.conf
 SDDM_LOGIN=/etc/sddm.conf.d/50-bugos-login.conf
-PROEF="${BUGOS_INLOG_PROEF:-/var/lib/bugos/inlogscherm-sddm}"
+MAX_STARTS=3
 
 huidig() {
     local doel
@@ -40,7 +52,7 @@ beheerder() {
 naar_sddm() {
     beheerder sddm
     if ! systemctl cat sddm.service >/dev/null 2>&1; then
-        echo "SDDM staat niet op deze computer (een BugOS van voor deze proef). Werk BugOS eerst bij." >&2
+        echo "SDDM staat niet op deze computer. Werk BugOS eerst bij." >&2
         exit 3
     fi
     if [ ! -f "$THEMA/Main.qml" ]; then
@@ -54,15 +66,14 @@ naar_sddm() {
         chmod 0644 "$SDDM_LOGIN"
     fi
     systemctl disable plasmalogin.service >/dev/null 2>&1 || true
-    if ! systemctl enable sddm.service >/dev/null 2>&1; then
+    if ! systemctl enable --force sddm.service >/dev/null 2>&1; then
         systemctl enable --force plasmalogin.service >/dev/null 2>&1 || true
-        echo "SDDM aanzetten lukte niet; het gewone inlogscherm blijft." >&2
+        echo "SDDM aanzetten lukte niet; het oude inlogscherm blijft." >&2
         exit 1
     fi
-    mkdir -p "${PROEF%/*}"
-    touch "$PROEF"
+    rm -f "$KEUZE" "$TELLER" "$OUDE_PROEF"
     echo "Het BugOS-inlogscherm staat klaar. Start de computer opnieuw op om het te zien."
-    echo "Terug naar het gewone inlogscherm: sudo bugos-inlogscherm plasma"
+    echo "Terug naar het oude inlogscherm: sudo bugos-inlogscherm plasma"
 }
 
 naar_plasma() {
@@ -72,20 +83,69 @@ naar_plasma() {
         echo "Plasma Login aanzetten lukte niet." >&2
         exit 1
     fi
-    rm -f "$PROEF"
+    # De keuze onthouden (ook als het vangnet hem maakte: dan werkte SDDM niet op deze computer). Zonder dit zou een
+    # update van BugOS SDDM weer aanzetten; 'controle' houdt hem dan tegen.
+    mkdir -p "${KEUZE%/*}"
+    echo plasma >"$KEUZE"
+    rm -f "$TELLER" "$OUDE_PROEF"
     if [ "${1:-}" = --nu ]; then
-        # Het vangnet: SDDM is gestopt (failed). Meteen het gewone inlogscherm, zodat je kunt inloggen.
+        # Het vangnet: SDDM is gestopt (failed). Meteen het oude inlogscherm, zodat je kunt inloggen.
         systemctl reset-failed sddm.service >/dev/null 2>&1 || true
         systemctl start plasmalogin.service
         return
     fi
-    echo "Het gewone inlogscherm (Plasma Login) staat weer aan. Start de computer opnieuw op."
+    echo "Het oude inlogscherm (Plasma Login) staat weer aan. Start de computer opnieuw op."
+    echo "Terug naar het BugOS-inlogscherm: sudo bugos-inlogscherm sddm"
+}
+
+# Vóór SDDM start (ExecStartPre, als root). 0 = starten; 1 = niet starten, dan zet het vangnet Plasma Login terug.
+# Zegt alleen nee als Plasma Login er echt is: zonder reserve start SDDM altijd (nooit zonder inlogscherm).
+controle() {
+    # Automatisch inloggen, aangezet toen SDDM nog niet in BugOS zat: alleen voor Plasma Login. Zonder deze kopie zou
+    # het na de overstap op het BugOS-inlogscherm ongemerkt stoppen. (Uitzetten haalt beide weg: bugos-login uit.)
+    if [ -f "$PLASMA_LOGIN" ] && [ ! -e "$SDDM_LOGIN" ]; then
+        mkdir -p "${SDDM_LOGIN%/*}" 2>/dev/null && cp -f "$PLASMA_LOGIN" "$SDDM_LOGIN" 2>/dev/null &&
+            chmod 0644 "$SDDM_LOGIN" 2>/dev/null
+    fi
+    [ -f "$PLASMA_DIENST" ] || exit 0
+    if [ "$(head -c 64 "$KEUZE" 2>/dev/null | tr -d '[:space:]')" = plasma ]; then
+        echo "bugos-inlogscherm: je koos het oude inlogscherm (Plasma Login)" >&2
+        exit 1
+    fi
+    # Geen map voor de teller (SDDM is anders ingericht): dan niet tellen.
+    [ -d "${TELLER%/*}" ] || exit 0
+    local n
+    n="$(head -c 16 "$TELLER" 2>/dev/null | tr -d '[:space:]')"
+    case "$n" in
+    '' | *[!0-9]*) n=0 ;;
+    ?????*) n=$MAX_STARTS ;;
+    esac
+    # SDDM schrijft state.conf (de laatste gebruiker) bij het inloggen: nieuwer dan de teller, dan is er ingelogd.
+    if [ -f "$TELLER" ] && [ "$STAAT" -nt "$TELLER" ]; then
+        n=0
+    fi
+    if [ "$n" -ge "$MAX_STARTS" ]; then
+        echo "bugos-inlogscherm: SDDM startte $n keer zonder dat iemand inlogde; terug naar Plasma Login" >&2
+        exit 1
+    fi
+    echo $((n + 1)) >"$TELLER" 2>/dev/null || true
+    exit 0
+}
+
+# Iemand is ingelogd via SDDM (pam_exec in /etc/pam.d/sddm en sddm-autologin): het inlogscherm werkt.
+gelukt() {
+    case "${PAM_TYPE:-open_session}" in
+    open_session) rm -f "$TELLER" 2>/dev/null ;;
+    esac
+    exit 0
 }
 
 case "${1:-status}" in
 status) huidig ;;
 sddm) naar_sddm ;;
 plasma) naar_plasma "${2:-}" ;;
+controle) controle ;;
+gelukt) gelukt ;;
 *)
     echo "Gebruik: bugos-inlogscherm status | sddm | plasma" >&2
     exit 2

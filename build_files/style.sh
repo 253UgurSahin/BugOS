@@ -450,3 +450,17 @@ else
         fi
     done
 fi
+
+# 4g. Het inlogscherm (SDDM met het BugOS-thema, de standaard; build.sh): inloggen zet de teller van het vangnet op nul
+#     (bugos-inlogscherm: start SDDM drie keer zonder dat iemand inlogt, dan terug naar Plasma Login). Via pam_exec in
+#     de sessie van SDDM (gewoon en automatisch inloggen), 'optional': lukt het niet, dan logt je toch gewoon in. Staat
+#     het PAM-bestand alleen in /usr/lib/pam.d, dan een kopie in /etc/pam.d (die gaat voor).
+for pam_naam in sddm sddm-autologin; do
+    pam_bestand="/etc/pam.d/$pam_naam"
+    if [ ! -f "$pam_bestand" ] && [ -f "/usr/lib/pam.d/$pam_naam" ]; then
+        cp "/usr/lib/pam.d/$pam_naam" "$pam_bestand"
+    fi
+    if [ -f "$pam_bestand" ] && ! grep -q 'bugos-inlogscherm gelukt' "$pam_bestand"; then
+        printf 'session    optional     pam_exec.so quiet /usr/bin/bugos-inlogscherm gelukt\n' >>"$pam_bestand"
+    fi
+done

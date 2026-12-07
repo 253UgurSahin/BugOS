@@ -75,11 +75,13 @@ if [ "${#PAKKETTEN[@]}" -gt 0 ]; then
     dnf5 install -y --skip-unavailable "${PAKKETTEN[@]}"
 fi
 
-# Het inlogscherm: Plasma Login blijft de standaard. SDDM (packages.txt) staat erbij voor de proef met het BugOS-
-# inlogscherm (bugos-inlogscherm sddm). Het installeren van SDDM kan hem via de presets van Fedora aanzetten
-# (display-manager.service): hier dus expliciet terug naar Plasma Login. Is er geen Plasma Login, dan blijft alles zoals
-# de basis het had.
-if [ -f /usr/lib/systemd/system/plasmalogin.service ]; then
+# Het inlogscherm: het BugOS-inlogscherm (SDDM met het thema 'bugos', packages.txt) is de standaard. Plasma Login
+# blijft op de computer als reserve: de vangnetten van bugos-inlogscherm zetten het terug als SDDM niet werkt, en
+# 'sudo bugos-inlogscherm plasma' kiest het zelf. Ontbreekt SDDM of het thema, dan blijft Plasma Login de standaard.
+if [ -f /usr/lib/systemd/system/sddm.service ] && [ -f /usr/share/sddm/themes/bugos/Main.qml ]; then
+    systemctl disable plasmalogin.service >/dev/null 2>&1 || true
+    systemctl enable --force sddm.service
+elif [ -f /usr/lib/systemd/system/plasmalogin.service ]; then
     systemctl disable sddm.service >/dev/null 2>&1 || true
     systemctl enable --force plasmalogin.service
 fi

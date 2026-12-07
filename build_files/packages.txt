@@ -56,8 +56,8 @@ dosfstools
 # --- Eén ontwerptaal: de BugOS-stijl voor alle KDE-programma's (zie tools/design/README.md) ---
 kvantum
 
-# --- Inlogscherm (proef): SDDM met het BugOS-inlogscherm (thema 'bugos', docs/STANDALONE.md). ---
-# Staat uit: de standaard blijft Plasma Login (build.sh zet dat expliciet terug). Proberen: sudo bugos-inlogscherm sddm.
+# --- Inlogscherm: SDDM met het BugOS-inlogscherm (thema 'bugos', docs/STANDALONE.md). ---
+# De standaard (build.sh); Plasma Login blijft als reserve. Terug naar het oude: sudo bugos-inlogscherm plasma.
 sddm
 sddm-wayland-plasma
 

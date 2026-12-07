@@ -50,7 +50,7 @@ bestaande motor. Weg B blijft later mogelijk, omdat de schil met gewone Wayland-
 | Schermmelding bij volume- en helderheidstoetsen (OSD, in plasmashell) | `org.kde.osdService` in `bugos-shell` | 3 |
 | Meldingengeschiedenis (in plasmashell) | Meldingencentrum achter de bel op de taakbalk | 3 |
 | Afmelden, opnieuw opstarten, uitzetten (wat je ziet) | Het BugOS-uitzetscherm (`Logout.qml`, was er al) | (al klaar) |
-| Inlogscherm | Proef: SDDM met het BugOS-thema (`/usr/share/sddm/themes/bugos`), aan met `sudo bugos-inlogscherm sddm`; de standaard blijft Plasma Login | 3 (proef) |
+| Inlogscherm | Het BugOS-inlogscherm: SDDM met het thema `/usr/share/sddm/themes/bugos` (de standaard sinds 2026-12-07); Plasma Login blijft als reserve | 3 |
 | Sessie (startplasma, ksmserver) | Blijft voorlopig: onzichtbaar loodgieterswerk; pas nodig als plasma-workspace uit het image gaat | 4 |
 | Takenlijst (libtaskmanager uit plasma-workspace) | Eigen Wayland-client (plasma-window-management) | 4 |
 | plasma-workspace en Plasma-pakketten | Uit het image | 4 |
@@ -74,7 +74,7 @@ bestaande motor. Weg B blijft later mogelijk, omdat de schil met gewone Wayland-
      Veilig proberen zonder te vergrendelen: `/usr/libexec/kscreenlocker_greet --testing --shell org.bugos.schil`.
    - Bewust niet in fase 3: de sessie zelf (startplasma) en de takenlijst-client. Die zie je niet, en ze zijn pas
      nodig als plasma-workspace uit het image gaat (fase 4). Ze nu vervangen zou alleen risico geven.
-   - Het inlogscherm: zie "Open keuze" hieronder.
+   - Het inlogscherm: zie "Het inlogscherm (SDDM met het BugOS-thema)" hieronder.
 4. **De nieuwe schil is de standaard** (gebouwd 2026-11-24).
    - De gewone sessie (op het inlogscherm 'BugOS') geeft het nieuwe bureaublad: `/etc/xdg/plasma-workspace/env/bugos-schil.sh`
      vraagt `bugos-schil kies` en zet dan `BUGOS_SCHIL=1` en `PLASMA_DEFAULT_SHELL=org.bugos.schil`.
@@ -95,24 +95,39 @@ bestaande motor. Weg B blijft later mogelijk, omdat de schil met gewone Wayland-
 
 Elke fase eindigt met een werkende computer. Sinds fase 4 is 'BugOS klassiek (Plasma)' de terugweg.
 
-## Het inlogscherm (proef met SDDM)
+## Het inlogscherm (SDDM met het BugOS-thema)
 
 Fedora 44 gebruikt Plasma Login Manager. Het scherm daarvan zit vast in het programma (Main.qml in de qrc, nagekeken in
 plasma-login-manager); alleen de achtergrond is in te stellen. Daarom (keuze van de eigenaar, 2026-11-24): SDDM met een
-eigen BugOS-thema, eerst als proef.
+eigen BugOS-thema. Eerst als proef, sinds 2026-12-07 de standaard, met vangnetten.
 
-- BugOS bevat SDDM (`sddm`, `sddm-wayland-plasma` in packages.txt), maar zet het niet aan: `build.sh` houdt Plasma Login
-  als standaard (`systemctl enable --force plasmalogin.service`).
-- Proberen: `sudo bugos-inlogscherm sddm` en opnieuw opstarten. Terug: `sudo bugos-inlogscherm plasma`.
-  Automatisch inloggen (`bugos-login`) gaat mee.
-- Het thema volgt de afspraken uit de broncode van SDDM (GreeterApp.cpp, GreeterProxy.h, UserModel, SessionModel).
-  Lukt het laden niet, dan toont SDDM zijn ingebouwde scherm: inloggen kan dan nog steeds.
-- Start SDDM helemaal niet, dan zet het vangnet (`sddm.service.d/50-bugos-vangnet.conf` met OnFailure=
-  `bugos-inlogscherm-terug.service`) vanzelf Plasma Login terug en start het.
-- Kun je niet inloggen terwijl SDDM wel draait: Ctrl+Alt+F3, inloggen, `sudo bugos-inlogscherm plasma`. Terug naar een
-  vorige BugOS bij het opstarten helpt hier niet: de keuze staat in /etc.
+- **Het scherm** (`Main.qml`): de klok, je foto of je eerste letter, je naam, het wachtwoordveld met een oogje om het
+  even te tonen, een melding bij een fout wachtwoord en bij Caps Lock, pijltjes voor een andere gebruiker, een lijst
+  met sessies ('BugOS' of 'BugOS klassiek (Plasma)'), en slaapstand, opnieuw opstarten en uitzetten. Zonder
+  gebruikerslijst typ je je inlognaam. Op een tweede scherm alleen de achtergrond. Hetzelfde uiterlijk als het
+  vergrendelscherm. Het thema volgt de afspraken uit de broncode van SDDM (GreeterApp.cpp, GreeterProxy.h, UserModel,
+  SessionModel). Test: `tools/test_sddm_thema.py`.
+- **De standaard**: `build.sh` zet `sddm.service` aan (alleen als SDDM en het thema er zijn; anders blijft Plasma Login).
+  Plasma Login blijft op de computer als reserve.
+- **Vangnetten**, zodat je altijd kunt inloggen (`bugos-inlogscherm`, test in `tools/test_os_system.sh`):
+  1. Lukt het laden van het thema niet, dan toont SDDM zijn eigen ingebouwde scherm: inloggen kan dan nog steeds.
+  2. Start SDDM niet, dan zet OnFailure (`sddm.service.d/50-bugos-vangnet.conf`, `bugos-inlogscherm-terug.service`)
+     Plasma Login terug en start het meteen.
+  3. Start SDDM drie keer zonder dat iemand inlogt (het scherm staat er, maar inloggen lukt niet), dan zegt
+     `bugos-inlogscherm controle` (ExecStartPre van SDDM) nee, en doet vangnet 2 de rest. Inloggen zet de teller
+     (`/var/lib/sddm/bugos-starts`) op nul: via `pam_exec` in `/etc/pam.d/sddm` en `sddm-autologin` (style.sh), en ook
+     als SDDM zijn `state.conf` bijwerkt. Zonder Plasma Login als reserve zegt `controle` nooit nee.
+  4. Kun je niet inloggen terwijl SDDM wel draait: Ctrl+Alt+F3, inloggen, `sudo bugos-inlogscherm plasma`.
+- **Zelf kiezen**: `sudo bugos-inlogscherm plasma` (het oude scherm) of `sudo bugos-inlogscherm sddm` (weer het
+  BugOS-scherm), daarna opnieuw opstarten. De keuze voor het oude scherm staat in `/etc/bugos/inlogscherm` en blijft
+  ook als een update van BugOS SDDM weer aanzet (dan houdt `controle` SDDM tegen). Een vangnet dat inspringt, onthoudt
+  dat ook: op die computer werkte SDDM niet.
+- **Automatisch inloggen** (`bugos-login`) staat in de instellingen van allebei. Was het aangezet toen SDDM nog niet in
+  BugOS zat, dan kopieert `controle` het vóór de eerste start van SDDM, zodat het na de update blijft werken.
 - Veilig bekijken zonder iets te veranderen: `sddm-greeter-qt6 --test-mode --theme /usr/share/sddm/themes/bugos`.
-- Werkt de proef goed (inloggen, automatisch inloggen, de proefsessie kiezen), dan wordt SDDM de standaard.
+- **Nog niet op een echte computer getest**: SDDM op Wayland met KWin als motor (`50-bugos.conf`), en of SELinux
+  `pam_exec` in de sessie van SDDM laat werken. Lukt dat laatste niet, dan telt alleen `state.conf`; in het ergste
+  geval springt vangnet 3 onterecht in en zie je het oude inlogscherm (je kunt dan gewoon inloggen).
 
 ## Eigen apps in plaats van KDE-apps (gebouwd 2026-12-07)
 

@@ -1065,11 +1065,11 @@ if command -v shellcheck >/dev/null 2>&1; then
     klopt 'shellcheck -x "$BIN/bugos-browser"' "Browser: shellcheck vindt niets in bugos-browser"
 fi
 
-# Het inlogscherm wisselen (bugos-inlogscherm, de proef met SDDM en het BugOS-thema).
+# Het inlogscherm (bugos-inlogscherm): het BugOS-inlogscherm (SDDM) is de standaard, Plasma Login de reserve.
 kopie bugos-inlogscherm
 IS="$TMP/inlog"
-mkdir -p "$IS/systemd" "$IS/thema" "$IS/plasmalogin.conf.d" "$IS/sddm.conf.d"
-touch "$IS/thema/Main.qml"
+mkdir -p "$IS/systemd" "$IS/thema" "$IS/plasmalogin.conf.d" "$IS/sddm.conf.d" "$IS/etc-bugos" "$IS/sddm-var"
+touch "$IS/thema/Main.qml" "$IS/plasmalogin.service"
 sed -i -e "s|/etc/plasmalogin.conf.d|$IS/plasmalogin.conf.d|g" -e "s|/etc/sddm.conf.d|$IS/sddm.conf.d|g" "$TMP/bugos-inlogscherm"
 # Een nep-systemctl die display-manager.service echt omzet (zoals Alias= in de diensten), en alles opschrijft.
 nep systemctl 'echo "$*" >>"'"$IS"'/log"
@@ -1080,26 +1080,69 @@ case "$1" in
     disable) case "$(readlink "'"$IS"'/systemd/display-manager.service")" in */"$2") rm -f "'"$IS"'/systemd/display-manager.service" ;; esac ;;
 esac
 exit 0'
-ln -sfn /usr/lib/systemd/system/plasmalogin.service "$IS/systemd/display-manager.service"
-inlog() { BUGOS_SYSTEMD_MAP="$IS/systemd" BUGOS_SDDM_THEMA="$IS/thema" BUGOS_INLOG_PROEF="$IS/proef" draai bugos-inlogscherm "$@"; }
+ln -sfn /usr/lib/systemd/system/sddm.service "$IS/systemd/display-manager.service"
+inlog() {
+    BUGOS_SYSTEMD_MAP="$IS/systemd" BUGOS_SDDM_THEMA="$IS/thema" BUGOS_PLASMA_DIENST="$IS/plasmalogin.service" \
+        BUGOS_INLOG_KEUZE="$IS/etc-bugos/inlogscherm" BUGOS_INLOG_TELLER="$IS/sddm-var/bugos-starts" \
+        BUGOS_SDDM_STAAT="$IS/sddm-var/state.conf" BUGOS_INLOG_OUDE_PROEF="$IS/oude-proef" draai bugos-inlogscherm "$@"
+}
 inlog status
-klopt 'grep -qx plasma "$TMP/uit"' "inlogscherm: de standaard is Plasma Login"
+klopt 'grep -qx sddm "$TMP/uit"' "inlogscherm: de standaard is het BugOS-inlogscherm (SDDM)"
 printf '[Autologin]\nUser=bugie\nSession=plasma\n' >"$IS/plasmalogin.conf.d/50-bugos-login.conf"
+inlog controle
+klopt '[ "$code" -eq 0 ] && cmp -s "$IS/plasmalogin.conf.d/50-bugos-login.conf" "$IS/sddm.conf.d/50-bugos-login.conf"' \
+    "inlogscherm: automatisch inloggen van vóór SDDM gaat vanzelf mee (anders stopt het na de update)"
+rm -f "$IS/plasmalogin.conf.d/50-bugos-login.conf" "$IS/sddm.conf.d/50-bugos-login.conf" "$IS/sddm-var/bugos-starts"
+
+# Vangnet 2: start SDDM drie keer zonder dat iemand inlogt, dan zegt 'controle' nee (dan zet OnFailure Plasma Login terug).
+reeks=""
+for _ in 1 2 3; do inlog controle; reeks+=$code; done
+inlog controle
+klopt '[ "'"$reeks"'" = 000 ] && [ "$code" -eq 1 ] && grep -q "zonder dat iemand inlogde" "$TMP/uit"' \
+    "inlogscherm: SDDM start drie keer zonder dat iemand inlogt, de vierde keer niet (terug naar Plasma Login)"
+PAM_TYPE=open_session inlog gelukt
+inlog controle
+klopt '[ "$code" -eq 0 ] && grep -qx 1 "$IS/sddm-var/bugos-starts"' "inlogscherm: inloggen (PAM) zet de teller weer op nul"
+PAM_TYPE=close_session inlog gelukt
+klopt '[ "$code" -eq 0 ] && [ -e "$IS/sddm-var/bugos-starts" ]' "inlogscherm: uitloggen telt niet als inloggen"
+inlog controle; inlog controle
+touch -d '+1 minute' "$IS/sddm-var/state.conf"
+inlog controle
+klopt '[ "$code" -eq 0 ] && grep -qx 1 "$IS/sddm-var/bugos-starts"' \
+    "inlogscherm: ook als SDDM zijn state.conf bijwerkt (de laatste gebruiker), telt dat als inloggen"
+echo 'rommel' >"$IS/sddm-var/bugos-starts"
+inlog controle
+klopt '[ "$code" -eq 0 ] && grep -qx 1 "$IS/sddm-var/bugos-starts"' "inlogscherm: een kapotte teller begint gewoon opnieuw"
+echo 3 >"$IS/sddm-var/bugos-starts"; rm -f "$IS/sddm-var/state.conf"
+rm -f "$IS/plasmalogin.service"
+inlog controle
+klopt '[ "$code" -eq 0 ]' "inlogscherm: zonder Plasma Login als reserve start SDDM altijd (nooit zonder inlogscherm)"
+touch "$IS/plasmalogin.service"
+rm -f "$IS/sddm-var/bugos-starts"
+
+# Zelf kiezen; vangnet 3: de keuze blijft, ook als een update SDDM weer aanzet.
+printf '[Autologin]\nUser=bugie\nSession=plasma\n' >"$IS/plasmalogin.conf.d/50-bugos-login.conf"
+touch "$IS/oude-proef"
+inlog plasma
+klopt '[ "$code" -eq 0 ] && [ "$(readlink "$IS/systemd/display-manager.service")" = /usr/lib/systemd/system/plasmalogin.service ] && grep -qx plasma "$IS/etc-bugos/inlogscherm" && [ ! -e "$IS/oude-proef" ]' \
+    "inlogscherm: 'plasma' zet het oude inlogscherm aan en onthoudt dat"
+ln -sfn /usr/lib/systemd/system/sddm.service "$IS/systemd/display-manager.service"   # een update zet SDDM weer aan
+inlog controle
+klopt '[ "$code" -eq 1 ] && grep -q "oude inlogscherm" "$TMP/uit"' \
+    "inlogscherm: na een update die SDDM weer aanzet, blijft je keuze (SDDM start niet, het vangnet zet Plasma Login terug)"
 inlog sddm
-klopt '[ "$code" -eq 0 ] && [ "$(readlink "$IS/systemd/display-manager.service")" = /usr/lib/systemd/system/sddm.service ] && [ -e "$IS/proef" ]' \
-    "inlogscherm: 'sddm' zet het BugOS-inlogscherm aan (na opnieuw opstarten)"
+klopt '[ "$code" -eq 0 ] && [ "$(readlink "$IS/systemd/display-manager.service")" = /usr/lib/systemd/system/sddm.service ] && [ ! -e "$IS/etc-bugos/inlogscherm" ]' \
+    "inlogscherm: 'sddm' zet het BugOS-inlogscherm weer aan en vergeet de keuze"
 klopt 'cmp -s "$IS/plasmalogin.conf.d/50-bugos-login.conf" "$IS/sddm.conf.d/50-bugos-login.conf"' \
     "inlogscherm: automatisch inloggen gaat mee naar SDDM"
-inlog status
-klopt 'grep -qx sddm "$TMP/uit"' "inlogscherm: status zegt sddm"
-inlog plasma
-klopt '[ "$code" -eq 0 ] && [ "$(readlink "$IS/systemd/display-manager.service")" = /usr/lib/systemd/system/plasmalogin.service ] && [ ! -e "$IS/proef" ]' \
-    "inlogscherm: 'plasma' zet het gewone inlogscherm terug"
+inlog controle
+klopt '[ "$code" -eq 0 ]' "inlogscherm: daarna start SDDM weer"
+
+# Vangnet 1: SDDM start niet, dan meteen Plasma Login (en dat blijft zo).
 : >"$IS/log"
-inlog sddm
 inlog plasma --nu
-klopt 'grep -qx "start plasmalogin.service" "$IS/log" && grep -qx "reset-failed sddm.service" "$IS/log"' \
-    "inlogscherm: het vangnet (SDDM start niet) start meteen weer Plasma Login"
+klopt 'grep -qx "start plasmalogin.service" "$IS/log" && grep -qx "reset-failed sddm.service" "$IS/log" && grep -qx plasma "$IS/etc-bugos/inlogscherm"' \
+    "inlogscherm: het vangnet (SDDM start niet) start meteen Plasma Login en onthoudt dat"
 touch "$IS/kapot-sddm.service"
 inlog sddm
 klopt '[ "$code" -ne 0 ] && [ "$(readlink "$IS/systemd/display-manager.service")" = /usr/lib/systemd/system/plasmalogin.service ]' \
@@ -1113,8 +1156,12 @@ rm -f "$IS/geen-sddm.service" "$IS/thema/Main.qml"
 inlog sddm
 klopt '[ "$code" -eq 3 ]' "inlogscherm: zonder het BugOS-thema niet naar SDDM"
 nep systemctl 'exit 0'
-klopt 'grep -q "systemctl enable --force plasmalogin.service" "$ROOT/build_files/build.sh" && grep -qx sddm "$ROOT/build_files/packages.txt"' \
-    "inlogscherm: SDDM staat in BugOS, maar de bouw houdt Plasma Login als standaard"
+klopt 'grep -q "systemctl enable --force sddm.service" "$ROOT/build_files/build.sh" && grep -q "systemctl disable plasmalogin.service" "$ROOT/build_files/build.sh" && grep -qx sddm "$ROOT/build_files/packages.txt"' \
+    "inlogscherm: de bouw zet het BugOS-inlogscherm aan, Plasma Login blijft als reserve"
+klopt 'grep -qx "ExecStartPre=/usr/bin/bugos-inlogscherm controle" "$ROOT/system_files/usr/lib/systemd/system/sddm.service.d/50-bugos-vangnet.conf" && grep -qx "OnFailure=bugos-inlogscherm-terug.service" "$ROOT/system_files/usr/lib/systemd/system/sddm.service.d/50-bugos-vangnet.conf"' \
+    "inlogscherm: de vangnetten zitten aan SDDM vast (controle vooraf, OnFailure)"
+klopt 'grep -q "pam_exec.so quiet /usr/bin/bugos-inlogscherm gelukt" "$ROOT/build_files/style.sh"' \
+    "inlogscherm: inloggen via SDDM zet de teller op nul (PAM)"
 if command -v shellcheck >/dev/null 2>&1; then
     klopt 'shellcheck "$BIN/bugos-inlogscherm"' "inlogscherm: shellcheck vindt niets"
 fi

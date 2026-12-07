@@ -73,6 +73,7 @@ Rectangle {
         if (naam === "" || bezig)
             return
         bezig = true
+        kijk.aan = false
         melding = ""
         sddm.login(naam, wachtwoord.text, sessie)
     }
@@ -80,13 +81,18 @@ Rectangle {
         if (userModel.count > 1) {
             gebruiker = (gebruiker + stap + userModel.count) % userModel.count
             wachtwoord.text = ""
+            kijk.aan = false
             melding = ""
             wachtwoord.forceActiveFocus()
         }
     }
-    function volgendeSessie() {
-        if (sessionModel.count > 1)
-            sessie = (sessie + 1) % sessionModel.count
+    function kiesSessie(i) {
+        sessie = i
+        sessieLijst.visible = false
+        if (userModel.count === 0 && naamVeld.text === "")
+            naamVeld.forceActiveFocus()
+        else
+            wachtwoord.forceActiveFocus()
     }
 
     Connections {
@@ -236,11 +242,11 @@ Rectangle {
                 id: wachtwoord
                 objectName: "wachtwoord"
                 anchors.left: parent.left
-                anchors.right: gaan.left
+                anchors.right: kijk.left
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.leftMargin: 16
                 anchors.rightMargin: 8
-                echoMode: TextInput.Password
+                echoMode: kijk.aan ? TextInput.Normal : TextInput.Password
                 passwordCharacter: "●"
                 color: "#16171C"
                 font.pixelSize: 17
@@ -264,6 +270,22 @@ Rectangle {
                     font.pixelSize: 17
                 }
             }
+            // Het wachtwoord even laten zien (en weer verbergen), zoals op het vergrendelscherm.
+            Rectangle {
+                id: kijk
+                objectName: "kijkKnop"
+                property bool aan: false
+                anchors.right: gaan.left
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.rightMargin: 4
+                width: 36; height: 36; radius: 8
+                color: kijkMuis.containsMouse ? "#EEEAEA" : "transparent"
+                Accessible.role: Accessible.CheckBox
+                Accessible.name: root.tr("Wachtwoord tonen", "Show password")
+                Accessible.checked: aan
+                Text { anchors.centerIn: parent; text: kijk.aan ? "◡" : "◉"; color: "#5D6270"; font.pixelSize: 16 }
+                MouseArea { id: kijkMuis; anchors.fill: parent; hoverEnabled: true; onClicked: { kijk.aan = !kijk.aan; wachtwoord.forceActiveFocus() } }
+            }
             Rectangle {
                 id: gaan
                 objectName: "inlogKnop"
@@ -271,7 +293,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.rightMargin: 6
                 width: 36; height: 36; radius: 8
-                color: "#DE2F3E"
+                color: wachtwoord.text !== "" || !root.wachtwoordNodig ? "#DE2F3E" : "#D5D0D0"
                 Accessible.role: Accessible.Button
                 Accessible.name: root.tr("Inloggen", "Sign in")
                 Text { anchors.centerIn: parent; text: "→"; color: "white"; font.pixelSize: 18; font.bold: true }
@@ -308,8 +330,9 @@ Rectangle {
     }
 
     // ------------------------------------------------------------------------------------- onderaan
-    // Links: de sessie (alleen als er een keus is, zoals de proefsessie met de nieuwe schil).
+    // Links: de sessie (alleen als er een keus is: 'BugOS' of 'BugOS klassiek (Plasma)'). Een klik toont de lijst.
     Rectangle {
+        id: sessieKnop
         objectName: "sessieKnop"
         visible: root.hoofd && sessionModel.count > 1
         anchors.left: parent.left
@@ -329,7 +352,69 @@ Rectangle {
             font.pixelSize: 15
             textFormat: Text.PlainText
         }
-        MouseArea { id: sessieMuis; anchors.fill: parent; hoverEnabled: true; onClicked: root.volgendeSessie() }
+        MouseArea { id: sessieMuis; anchors.fill: parent; hoverEnabled: true; onClicked: sessieLijst.visible = !sessieLijst.visible }
+    }
+    // Klik ernaast: de lijst gaat dicht.
+    MouseArea {
+        anchors.fill: parent
+        visible: sessieLijst.visible
+        onClicked: sessieLijst.visible = false
+    }
+    Rectangle {
+        id: sessieLijst
+        objectName: "sessieLijst"
+        visible: false
+        anchors.left: sessieKnop.left
+        anchors.bottom: sessieKnop.top
+        anchors.bottomMargin: 8
+        width: Math.max(sessieKnop.width, sessieKolom.implicitWidth + 12)
+        height: sessieKolom.implicitHeight + 12
+        radius: 12
+        color: "#1E2027"
+        border.width: 1
+        border.color: Qt.rgba(1, 1, 1, 0.12)
+        Accessible.role: Accessible.List
+        Accessible.name: root.tr("Sessies", "Sessions")
+        Keys.onEscapePressed: { visible = false; wachtwoord.forceActiveFocus() }
+        onVisibleChanged: if (visible) forceActiveFocus()
+        Column {
+            id: sessieKolom
+            anchors.centerIn: parent
+            spacing: 2
+            Repeater {
+                model: sessionModel
+                delegate: Rectangle {
+                    id: rij
+                    required property int index
+                    required property string name
+                    Component.onCompleted: objectName = "sessie-" + index
+                    width: Math.max(sessieKolom.width, rijKolom.implicitWidth + 40)
+                    height: rijKolom.implicitHeight + 16
+                    radius: 8
+                    color: rijMuis.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : "transparent"
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: name
+                    Accessible.selected: index === root.sessie
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 4; height: 18; radius: 2
+                        color: "#DE2F3E"
+                        visible: rij.index === root.sessie
+                    }
+                    Column {
+                        id: rijKolom
+                        anchors.left: parent.left
+                        anchors.leftMargin: 22
+                        anchors.verticalCenter: parent.verticalCenter
+                        // Alleen de naam: de beschrijving in de sessie is Engels, ook op een Nederlands scherm.
+                        Text { text: rij.name; color: "white"; font.pixelSize: 15; textFormat: Text.PlainText }
+                    }
+                    MouseArea { id: rijMuis; anchors.fill: parent; hoverEnabled: true; onClicked: root.kiesSessie(rij.index) }
+                }
+            }
+        }
     }
 
     // Rechts: slaapstand, opnieuw opstarten en uitzetten (alleen wat de computer kan).

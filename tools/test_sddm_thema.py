@@ -122,8 +122,8 @@ class NepConfig(QObject):
 app = QGuiApplication(sys.argv)
 GEBRUIKERS = [{"name": "bugie", "realName": "Bugie Lieveheer", "icon": "", "needsPassword": True, "homeDir": "/home/bugie"},
               {"name": "jan", "realName": "Jan", "icon": "", "needsPassword": True, "homeDir": "/home/jan"}]
-SESSIES = [{"name": "Plasma (Wayland)", "file": "plasma.desktop", "comment": ""},
-           {"name": "BugOS (nieuwe schil, proef)", "file": "bugos-schil.desktop", "comment": ""}]
+SESSIES = [{"name": "BugOS", "file": "plasma.desktop", "comment": "The BugOS desktop"},
+           {"name": "BugOS klassiek (Plasma)", "file": "bugos-klassiek.desktop", "comment": ""}]
 
 
 def laad(gebruikers, sessies, primair=True, kan=True):
@@ -201,14 +201,50 @@ QTest.keyClick(view, Qt.Key.Key_Up)
 wacht()
 klopt(kind("naam").property("text") == "Bugie Lieveheer", "pijltje: een andere gebruiker")
 klopt(kind("sessieKnop").property("visible"), "een keus van sessies: de knop staat er")
-root.setProperty("sessie", 1)
+
+
+def klik(view_, item):
+    QTest.mouseClick(view_, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     item.mapToScene(item.boundingRect().center()).toPoint())
+    wacht()
+
+
+klik(view, kind("sessieKnop"))
+klopt(kind("sessieLijst").property("visible"), "klik op de sessie: de lijst met sessies gaat open")
+if FOTO:
+    view.grabWindow().scaled(960, 600).save(f"{FOTO}/inlogscherm-sessies.png")
+QTest.keyClick(view, Qt.Key.Key_Escape)
 wacht()
+klopt(not kind("sessieLijst").property("visible") and kind("wachtwoord").property("activeFocus"),
+      "Escape: de lijst dicht, terug in het wachtwoordveld")
+klik(view, kind("sessieKnop"))
+klik(view, kind("sessie-1"))
+klopt(root.property("sessie") == 1 and not kind("sessieLijst").property("visible"),
+      "een sessie kiezen in de lijst: gekozen, en de lijst gaat dicht")
+klopt(kind("wachtwoord").property("activeFocus"), "na het kiezen kun je meteen je wachtwoord typen")
 sddm.pogingen.clear()
 for t in "x":
     QTest.keyClick(view, t)
 QTest.keyClick(view, Qt.Key.Key_Enter)
 wacht()
-klopt(sddm.pogingen == [("bugie", "x", 1)], f"inloggen in de gekozen sessie (de proefsessie) ({sddm.pogingen})")
+klopt(sddm.pogingen == [("bugie", "x", 1)], f"inloggen in de gekozen sessie (BugOS klassiek) ({sddm.pogingen})")
+sddm.loginFailed.emit()
+wacht()
+
+# Het oogje: het wachtwoord even laten zien
+for t in "abc":
+    QTest.keyClick(view, t)
+wacht()
+klopt(kind("wachtwoord").property("displayText") == "●●●", "het wachtwoord is verborgen (bolletjes)")
+klik(view, kind("kijkKnop"))
+klopt(kind("wachtwoord").property("displayText") == "abc" and kind("wachtwoord").property("activeFocus"),
+      "het oogje: het wachtwoord is te zien, en je typt gewoon verder")
+if FOTO:
+    view.grabWindow().scaled(960, 600).save(f"{FOTO}/inlogscherm-oog.png")
+QTest.keyClick(view, Qt.Key.Key_Down)
+wacht()
+klopt(not kind("kijkKnop").property("aan") and kind("wachtwoord").property("text") == "",
+      "een andere gebruiker: het veld leeg en weer verborgen")
 
 # Aan/uit
 for naam in ("knop-slaap", "knop-herstart", "knop-uit"):
