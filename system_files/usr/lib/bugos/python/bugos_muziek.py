@@ -1001,7 +1001,8 @@ class Wachtrij:
 
 # ===================================================================================================== instellingen
 
-STANDAARD = {"volume": 70, "shuffle": False, "herhaal": "uit", "mappen": [], "positie": 0}
+STANDAARD = {"volume": 70, "shuffle": False, "herhaal": "uit", "mappen": [], "positie": 0,
+             "radio": []}   # radio: 'My stations' (see bugos_music_lists.Station.to_dict)
 
 
 def lees_json(pad: Path) -> dict:

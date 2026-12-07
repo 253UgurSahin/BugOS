@@ -5,6 +5,9 @@
 
 Jip-en-Janneke:
   - Links kies je: Nummers, Albums, Artiesten of de Wachtrij (wat hierna komt).
+  - Playlists: make one, add songs with the right mouse button ('Add to playlist'), play it. Each is an ordinary
+    .m3u8 file, and .m3u/.pls files from elsewhere open here too.
+  - Radio: your own stations, and finding stations through radio-browser.info (only what you search for is sent).
   - Dubbelklik op een nummer of een album om het af te spelen. Onderin: afspelen/pauze, vorige, volgende,
     shuffle (door elkaar), herhalen, en het volume.
   - Je muziek komt uit de map Muziek (en de mappen die je erbij zet met 'Mappen'). Dubbelklik je ergens anders op
@@ -23,17 +26,20 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 import bugos_muziek as mz  # noqa: E402
 import bugos_speler as sp  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_ui import (CONFIG, K, Banner, Knop, label, lijn_icoon, maak_app, ronde_knop, start, t,  # noqa: E402
-                      uitvoeren)
-from PySide6.QtCore import (QAbstractTableModel, QModelIndex, QPoint, QSize, QStandardPaths, Qt, QThread, QTimer,  # noqa: E402
-                            QUrl, Signal)
+import bugos_music_lists as ml  # noqa: E402
+from bugos_ui import (CONFIG, K, Banner, Knop, label, lijn_icoon, maak_app, ronde_knop, sectie, start, t,  # noqa: E402
+                      uitvoeren, vraag_ja, vraag_tekst)
+from PySide6.QtCore import (QAbstractTableModel, QLocale, QModelIndex, QPoint, QSize, QStandardPaths, Qt,  # noqa: E402
+                            QThread, QTimer, QUrl, Signal)
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPixmap  # noqa: E402
-from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer  # noqa: E402
+from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer  # noqa: E402
 from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QFrame, QHBoxLayout, QHeaderView,  # noqa: E402
                                QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QPushButton,
-                               QSizePolicy, QStackedWidget, QTreeView, QVBoxLayout, QWidget)
+                               QSizePolicy, QStackedWidget, QTreeView, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+                               QWidget)
 
 INSTELLINGEN = CONFIG / "muziek.json"
+PLAYLISTS = CONFIG / "playlists"     # one .m3u8 per playlist (bugos_music_lists.Playlists)
 HOES = 150          # de plaatjes van de albums
 DATA = Qt.ItemDataRole.UserRole
 
@@ -52,8 +58,8 @@ def index_pad() -> Path:
     return basis / "bugos" / "muziek-index.json"
 
 
-def leeg_hoesje(maat: int) -> QPixmap:
-    """Een album zonder plaatje: een vlak met een muzieknootje."""
+def leeg_hoesje(maat: int, icon: str = "muziek") -> QPixmap:
+    """Een album zonder plaatje: een vlak met een muzieknootje (or another line icon, such as the radio)."""
     pm = QPixmap(maat, maat)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
@@ -61,7 +67,7 @@ def leeg_hoesje(maat: int) -> QPixmap:
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(K["knop"]))
     p.drawRoundedRect(0, 0, maat, maat, maat * 0.08, maat * 0.08)
-    noot = lijn_icoon("muziek", "tekst3", maat // 3, gekozen=None).pixmap(maat // 3, maat // 3)
+    noot = lijn_icoon(icon, "tekst3", maat // 3, gekozen=None).pixmap(maat // 3, maat // 3)
     p.drawPixmap((maat - noot.width()) // 2, (maat - noot.height()) // 2, noot)
     p.end()
     return pm
@@ -98,6 +104,7 @@ class NummerModel(QAbstractTableModel):
         super().__init__()
         self.rijen: list[mz.Nummer] = []
         self.met_nummer = met_nummer
+        self.positions = False      # '#' is the place in a playlist, not the track number on the album
         self.huidig: str | None = None
         self.kolommen = (["#"] if met_nummer else []) + [t("Titel", "Title"), t("Artiest", "Artist"),
                                                           t("Album", "Album"), t("Duur", "Length")]
@@ -136,6 +143,8 @@ class NummerModel(QAbstractTableModel):
         kol = index.column() - (1 if self.met_nummer else 0)
         if rol == Qt.ItemDataRole.DisplayRole:
             if kol == -1:
+                if self.positions:
+                    return str(index.row() + 1)
                 return str(n.nummer) if n.nummer else ""
             return (n.toon_titel, n.toon_artiest, n.toon_album, mz.tijd_tekst(n.duur) if n.duur else "")[kol]
         if rol == Qt.ItemDataRole.ToolTipRole and kol == 0:
@@ -202,6 +211,21 @@ class Zoeker(QThread):
 
 # ===================================================================================================== het venster
 
+class Background(QThread):
+    """Runs one function away from the window (looking up radio stations); done(result, error) comes back here."""
+    done = Signal(object, object)
+
+    def __init__(self, work, parent=None):
+        super().__init__(parent)
+        self.work = work
+
+    def run(self) -> None:
+        try:
+            self.done.emit(self.work(), None)
+        except Exception as e:   # noqa: BLE001 (shown as a message, never raised in the window)
+            self.done.emit(None, e)
+
+
 class Muziek(QWidget):
     def __init__(self, args: list[str]):
         super().__init__()
@@ -221,7 +245,18 @@ class Muziek(QWidget):
         self.zoeker: Zoeker | None = None
         self.albums: list[mz.Album] = []
         self.artiesten: list[tuple[str, list[mz.Nummer]]] = []
-        self.detail_soort = ""          # 'album' of 'artiest'
+        self.detail_soort = ""          # 'album', 'artiest' or 'lijst' (a playlist)
+        self.detail_rows: list[int] = []   # a playlist: where each row in the table is in the playlist file
+        self.lists = ml.Playlists(PLAYLISTS)
+        # Radio: what plays now (None: the queue), my stations, and what a search found.
+        self.radio: ml.Station | None = None
+        self.radio_title = ""
+        self.stations = [st for st in map(ml.station_from_dict, self.inst["radio"]) if st is not None]
+        self.found: list[ml.Station] = []
+        self.found_for: str | None = None   # None: nothing looked up yet; '': the popular stations
+        self.jobs: list[Background] = []
+        self.search_stations = ml.search_stations   # (the tests put a fake one here: no internet)
+        self.resolve_stream = ml.resolve_stream
         self.detail_sleutel = None
         self.hoezen: dict[str, QPixmap | None] = {}   # pad van het eerste nummer -> plaatje (None: geen)
         self._hoes_rij: list[tuple[str, int]] = []
@@ -239,6 +274,7 @@ class Muziek(QWidget):
         self.speler.playbackStateChanged.connect(lambda _s: self._knoppen_bij())
         self.speler.errorOccurred.connect(self._fout)
         self.speler.durationChanged.connect(self._duur_bekend)
+        self.speler.metaDataChanged.connect(self._radio_meta)
 
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -261,7 +297,10 @@ class Muziek(QWidget):
         self.p_detail = self._maak_detail()
         self.p_wachtrij = self._maak_wachtrij()
         self.p_leeg = self._maak_leeg()
-        for p in (self.p_nummers, self.p_albums, self.p_artiesten, self.p_detail, self.p_wachtrij, self.p_leeg):
+        self.p_lijsten = self._make_playlists()
+        self.p_radio = self._make_radio()
+        for p in (self.p_nummers, self.p_albums, self.p_artiesten, self.p_detail, self.p_wachtrij, self.p_leeg,
+                  self.p_lijsten, self.p_radio):
             self.stapel.addWidget(p)
         rechts.addWidget(self.stapel, 1)
         rechts.addWidget(self._maak_spelerbalk())
@@ -298,6 +337,8 @@ class Muziek(QWidget):
         self.nav: dict[str, QPushButton] = {}
         for sleutel, ic, tekst in (("nummers", "muziek", t("Nummers", "Songs")), ("albums", "cd", t("Albums", "Albums")),
                                    ("artiesten", "persoon", t("Artiesten", "Artists")),
+                                   ("lijsten", "afspeellijst", t("Afspeellijsten", "Playlists")),
+                                   ("radio", "radio", t("Radio", "Radio")),
                                    ("wachtrij", "lijst", t("Wachtrij", "Play queue"))):
             k = QPushButton(tekst)
             k.setObjectName("nav")
@@ -397,7 +438,8 @@ class Muziek(QWidget):
         kop.setContentsMargins(20, 16, 20, 12)
         kop.setSpacing(18)
         self.d_terug = ronde_knop("links", t("Terug", "Back"), klein=True)
-        self.d_terug.clicked.connect(lambda: self.toon(self.detail_soort == "album" and "albums" or "artiesten"))
+        self.d_terug.clicked.connect(lambda: self.toon({"album": "albums", "lijst": "lijsten"}.get(self.detail_soort,
+                                                                                                 "artiesten")))
         kop.addWidget(self.d_terug, 0, Qt.AlignmentFlag.AlignTop)
         self.d_hoes = label("", wrap=False)
         self.d_hoes.setFixedSize(HOES, HOES)
@@ -416,7 +458,12 @@ class Muziek(QWidget):
         self.d_shuffle.clicked.connect(lambda: self.speel_lijst(self.m_detail.rijen, -1, shuffle=True))
         self.d_wachtrij = ronde_knop("plus", t("Aan wachtrij toevoegen", "Add to queue"), klein=True)
         self.d_wachtrij.clicked.connect(lambda: self.voeg_toe([n.pad for n in self.m_detail.rijen]))
-        for k in (self.d_speel, self.d_shuffle, self.d_wachtrij):
+        self.d_lijst = ronde_knop("afspeellijst", t("Aan afspeellijst toevoegen", "Add to playlist"), klein=True)
+        self.d_lijst.clicked.connect(lambda: self._playlist_menu([n.pad for n in self.m_detail.rijen]).exec(
+            self.d_lijst.mapToGlobal(self.d_lijst.rect().bottomLeft())))
+        self.d_meer = ronde_knop("meer", t("Meer", "More"), klein=True)
+        self.d_meer.clicked.connect(self._playlist_more)
+        for k in (self.d_speel, self.d_shuffle, self.d_wachtrij, self.d_lijst, self.d_meer):
             knoppen.addWidget(k)
         knoppen.addStretch(1)
         tekst.addSpacing(8)
@@ -438,6 +485,9 @@ class Muziek(QWidget):
         kop = self._kop(t("Wachtrij", "Play queue"))
         self.k_wis = Knop(t("Wissen", "Clear"), "stil", "lijn:prullenbak")
         self.k_wis.clicked.connect(self.wis_wachtrij)
+        self.k_queue_save = Knop(t("Opslaan als afspeellijst", "Save as playlist"), "stil", "lijn:afspeellijst")
+        self.k_queue_save.clicked.connect(self.save_queue)
+        kop.addWidget(self.k_queue_save)
         kop.addWidget(self.k_wis)
         lay.addLayout(kop)
         self.v_wachtrij = QListWidget()
@@ -492,7 +542,7 @@ class Muziek(QWidget):
         self.n_hoes.setFixedSize(56, 56)
         self.n_hoes.setCursor(Qt.CursorShape.PointingHandCursor)
         self.n_hoes.setToolTip(t("Naar de wachtrij", "Go to the queue"))
-        self.n_hoes.mousePressEvent = lambda _e: self.toon("wachtrij")
+        self.n_hoes.mousePressEvent = lambda _e: self.toon("radio" if self.radio else "wachtrij")
         links = QVBoxLayout()
         links.setSpacing(0)
         self.n_titel = label("", "", wrap=False)
@@ -599,12 +649,17 @@ class Muziek(QWidget):
             QFrame#spelerbalk {{ background: {K['vlak']}; border-top: 1px solid {K['rand']}; }}
             QPushButton#speelknop {{ background: {K['knop_hoofd']}; border: none; border-radius: {bugos_ui.px(22)}px; }}
             QPushButton#speelknop:hover {{ background: {K['knop_hoofd_hover']}; }}
-            QTreeView#nummers, QListWidget#albums, QListWidget#artiesten, QListWidget#wachtrij {{
+            QTreeView#nummers, QListWidget#albums, QListWidget#artiesten, QListWidget#wachtrij, QListWidget#lijsten,
+            QTreeWidget#zenders {{
                 background: {K['vlak']}; border: none; border-top: 1px solid {K['rand']}; }}
             QTreeView#nummers::item {{ padding: 5px 4px; }}
             QTreeView#nummers::item:selected, QListWidget#wachtrij::item:selected,
             QListWidget#artiesten::item:selected {{ background: {K['accent_zacht']}; color: {K['tekst']}; }}
-            QListWidget#artiesten::item, QListWidget#wachtrij::item {{ padding: 7px 12px; }}
+            QListWidget#artiesten::item, QListWidget#wachtrij::item, QListWidget#lijsten::item {{ padding: 7px 12px; }}
+            QListWidget#lijsten::item:selected, QTreeWidget#zenders::item:selected {{
+                background: {K['accent_zacht']}; color: {K['tekst']}; }}
+            QTreeWidget#zenders::item {{ padding: 6px 4px; }}
+            QLabel#radio_note {{ color: {K['tekst3']}; }}
             QListWidget#albums::item {{ border-radius: 10px; padding: 6px; color: {K['tekst']}; }}
             QListWidget#albums::item:hover {{ background: {K['knop']}; }}
             QListWidget#albums::item:selected {{ background: {K['accent_zacht']}; color: {K['tekst']}; }}
@@ -711,6 +766,7 @@ class Muziek(QWidget):
         heeft = len(self.wachtrij) > 0
         self.wachtrij_leeg.setVisible(not heeft)
         self.k_wis.setEnabled(heeft)
+        self.k_queue_save.setEnabled(heeft)
         if 0 <= self.wachtrij.pos < self.v_wachtrij.count():
             self.v_wachtrij.scrollToItem(self.v_wachtrij.item(self.wachtrij.pos),
                                          QAbstractItemView.ScrollHint.PositionAtCenter)
@@ -730,14 +786,20 @@ class Muziek(QWidget):
 
     def toon(self, wat: str) -> None:
         pagina = {"nummers": self.p_nummers, "albums": self.p_albums, "artiesten": self.p_artiesten,
-                  "wachtrij": self.p_wachtrij}[wat]
+                  "wachtrij": self.p_wachtrij, "lijsten": self.p_lijsten, "radio": self.p_radio}[wat]
         for s, k in self.nav.items():
             k.setChecked(s == wat)
-        if wat != "wachtrij" and not self.bib.nummers:
+        if wat in ("nummers", "albums", "artiesten") and not self.bib.nummers:
             pagina = self.p_leeg
         self.stapel.setCurrentWidget(pagina)
         if wat == "wachtrij":
             self.vul_wachtrij()
+        elif wat == "lijsten":
+            self.fill_playlists()
+        elif wat == "radio":
+            self.fill_radio()
+            if self.found_for is None:
+                self.find_stations("")
 
     def open_album(self, i: int) -> None:
         if i is None or not 0 <= i < len(self.albums):
@@ -754,7 +816,22 @@ class Muziek(QWidget):
         self.stapel.setCurrentWidget(self.p_detail)
 
     def _vul_detail(self) -> None:
-        if self.detail_soort == "album":
+        lijst = self.detail_soort == "lijst"
+        self.d_meer.setVisible(lijst)
+        self.d_lijst.setVisible(not lijst)
+        self.d_terug.setToolTip(t("Terug", "Back"))
+        if lijst:
+            if not self.lists.exists(self.detail_sleutel):
+                self.toon("lijsten")
+                return
+            locations = self.lists.load(self.detail_sleutel)
+            # Songs that are gone (or on a USB stick that is not in) are not shown; they stay in the file.
+            self.detail_rows = [i for i, loc in enumerate(locations) if os.path.isfile(loc)]
+            nummers = [self.nummer(locations[i]) for i in self.detail_rows]
+            self.d_titel.setText(self.detail_sleutel)
+            delen = []
+            weg = len(locations) - len(self.detail_rows)
+        elif self.detail_soort == "album":
             a = next((a for a in self.albums if a.sleutel == self.detail_sleutel), None)
             if a is None:
                 self.toon("albums")
@@ -778,8 +855,13 @@ class Muziek(QWidget):
         duur = sum(x.duur for x in nummers)
         if duur:
             delen.append(mz.totaal_tekst(duur))
+        if lijst and weg:
+            delen.append(t(f"{weg} niet gevonden", f"{weg} not found"))
         self.d_sub.setText(" · ".join(delen))
+        for k in (self.d_speel, self.d_shuffle, self.d_wachtrij, self.d_lijst):
+            k.setEnabled(bool(nummers))
         self.d_hoes.setPixmap(self.hoes_van(nummers[0].pad, HOES) if nummers else leeg_hoesje(HOES))
+        self.m_detail.positions = lijst
         self.m_detail.zet(nummers)
         self.m_detail.zet_huidig(self.wachtrij.huidig)
 
@@ -901,6 +983,7 @@ class Muziek(QWidget):
         self._bewaar_later()
 
     def laad_huidig(self, spelen: bool = True) -> None:
+        self._leave_radio()
         pad = self.wachtrij.huidig
         if pad is None:
             self.stop()
@@ -914,8 +997,16 @@ class Muziek(QWidget):
 
     def _toon_nu(self, pad: str | None) -> None:
         for m in (self.m_nummers, self.m_detail):
-            m.zet_huidig(pad)
-        if pad is None:
+            m.zet_huidig(None if self.radio else pad)
+        if self.radio is not None:
+            st = self.radio
+            self._nu_teksten = (st.name, self.radio_title or t("Radio", "Radio") + (f" · {st.country}"
+                                                                                     if st.country else ""))
+            self._kort_nu()
+            self.n_titel.setToolTip(st.name)
+            self.n_hoes.setPixmap(leeg_hoesje(56, "radio"))
+            self.setWindowTitle(f"{st.name} – {appnaam()}")
+        elif pad is None:
             # Er speelt niets: geen lege plek, maar een hoesje met een noot en wat je kunt doen.
             self._nu_teksten = (t("Niets aan het afspelen", "Nothing playing"),
                                 t("Dubbelklik op een nummer", "Double-click a song"))
@@ -948,6 +1039,13 @@ class Muziek(QWidget):
 
     def speel_pauze(self) -> None:
         staat = self.speler.playbackState()
+        if self.radio is not None:
+            # Live radio cannot wait for you: stop, and start again from 'now'.
+            if staat == QMediaPlayer.PlaybackState.PlayingState:
+                self.speler.stop()
+            else:
+                self.speler.play()
+            return
         if staat == QMediaPlayer.PlaybackState.PlayingState:
             self.speler.pause()
             return
@@ -966,6 +1064,8 @@ class Muziek(QWidget):
         self.speler.stop()
 
     def volgende(self) -> None:
+        if self.radio is not None:
+            return
         if self.wachtrij.volgende() is None:
             # Aan het eind (zonder herhalen): stoppen, klaar om opnieuw te beginnen.
             self.speler.stop()
@@ -974,6 +1074,8 @@ class Muziek(QWidget):
         self.laad_huidig(spelen=True)
 
     def vorige(self) -> None:
+        if self.radio is not None:
+            return
         voor = (self.wachtrij.pos, self.wachtrij.huidig_index)
         if self.wachtrij.vorige(self.speler.position()) is None:
             return
@@ -1012,12 +1114,20 @@ class Muziek(QWidget):
         self.k_herhaal.setToolTip({"uit": t("Herhalen: uit (Ctrl+T)", "Repeat: off (Ctrl+T)"),
                                    "alles": t("Herhalen: alles (Ctrl+T)", "Repeat: all (Ctrl+T)"),
                                    "een": t("Herhalen: dit nummer (Ctrl+T)", "Repeat: this song (Ctrl+T)")}[h])
-        heeft = len(self.wachtrij) > 0
+        heeft = len(self.wachtrij) > 0 and self.radio is None
         self.k_vorige.setEnabled(heeft)
         self.k_volgende.setEnabled(heeft)
+        self.k_shuffle.setEnabled(self.radio is None)
+        self.k_herhaal.setEnabled(self.radio is None)
 
     def _status(self, status) -> None:
         S = QMediaPlayer.MediaStatus
+        if self.radio is not None:
+            if status == S.EndOfMedia:
+                self.melding(t(f"'{self.radio.name}' zendt nu niets uit.", f"'{self.radio.name}' is not on air now."),
+                             "let_op")
+                self.speler.stop()
+            return
         if status in (S.LoadedMedia, S.BufferedMedia):
             if status == S.BufferedMedia:
                 self._fouten = 0
@@ -1036,6 +1146,12 @@ class Muziek(QWidget):
                 self.laad_huidig(spelen=True)
 
     def _fout(self, _fout, tekst: str) -> None:
+        if self.radio is not None:
+            self.melding(t(f"'{self.radio.name}' is nu niet te bereiken. Probeer later nog eens, of kies een andere "
+                           "zender.", f"'{self.radio.name}' cannot be reached now. Try again later, or choose "
+                           "another station."), "fout")
+            self.speler.stop()
+            return
         pad = self.wachtrij.huidig
         naam = self.nummer(pad).toon_titel if pad else ""
         self.melding(t(f"'{naam}' kan niet afgespeeld worden.", f"'{naam}' cannot be played."), "fout")
@@ -1048,7 +1164,7 @@ class Muziek(QWidget):
 
     def _duur_bekend(self, ms: int) -> None:
         pad = self.wachtrij.huidig
-        if pad and ms > 0:
+        if pad and ms > 0 and self.radio is None:
             self.bib.werk_bij(pad, ms / 1000)
 
     def _volume(self, waarde: int, uit: bool) -> None:
@@ -1058,8 +1174,9 @@ class Muziek(QWidget):
         self._bewaar_later()
 
     def wis_wachtrij(self) -> None:
-        self.speler.stop()
-        self.speler.setSource(QUrl())
+        if self.radio is None:     # the radio plays on: it is not in the queue
+            self.speler.stop()
+            self.speler.setSource(QUrl())
         self.wachtrij.wis()
         self._toon_nu(None)
         self.vul_wachtrij()
@@ -1075,7 +1192,7 @@ class Muziek(QWidget):
         speelde = False
         for item in sorted(set(items), reverse=True):
             speelde = self.wachtrij.verwijder(item) or speelde
-        if speelde:
+        if speelde and self.radio is None:
             if self.wachtrij.huidig is not None:
                 self.laad_huidig(spelen=self.speler.playbackState() == QMediaPlayer.PlaybackState.PlayingState)
             else:
@@ -1109,21 +1226,473 @@ class Muziek(QWidget):
         a.triggered.connect(lambda: self.voeg_toe(paden, hierna=True))
         a = m.addAction(lijn_icoon("plus", "tekst", 18, gekozen=None), t("Aan wachtrij toevoegen", "Add to queue"))
         a.triggered.connect(lambda: self.voeg_toe(paden))
+        m.addMenu(self._playlist_menu(paden, m))
+        if view is self.v_detail and self.detail_soort == "lijst":
+            m.addSeparator()
+            a = m.addAction(lijn_icoon("boven", "tekst", 18, gekozen=None), t("Eerder", "Move up"))
+            a.triggered.connect(lambda: self.move_in_playlist(rijen[0], -1))
+            a.setEnabled(len(rijen) == 1 and rijen[0] > 0)
+            a = m.addAction(lijn_icoon("onder", "tekst", 18, gekozen=None), t("Later", "Move down"))
+            a.triggered.connect(lambda: self.move_in_playlist(rijen[0], 1))
+            a.setEnabled(len(rijen) == 1 and rijen[0] < len(model.rijen) - 1)
+            a = m.addAction(lijn_icoon("kruis", "tekst", 18, gekozen=None),
+                            t("Uit deze afspeellijst halen", "Remove from this playlist"))
+            a.triggered.connect(lambda: self.remove_from_playlist(rijen))
         m.addSeparator()
         a = m.addAction(lijn_icoon("map_open", "tekst", 18, gekozen=None), t("Laten zien in Bestanden", "Show in Files"))
         a.triggered.connect(lambda: start("bugos-files", paden[0]))
         m.exec(view.viewport().mapToGlobal(punt))
 
+    # --------------------------------------------------------------------------------------------- playlists
+    def _make_playlists(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        kop = self._kop(t("Afspeellijsten", "Playlists"))
+        self.k_new_list = Knop(t("Nieuwe afspeellijst", "New playlist"), "gewoon", "lijn:plus")
+        self.k_new_list.clicked.connect(lambda: self.new_playlist())
+        kop.addWidget(self.k_new_list)
+        lay.addLayout(kop)
+        self.lists_empty = label(t("Nog geen afspeellijsten. Maak er een, of klik met de rechtermuisknop op een nummer "
+                                   "en kies 'Aan afspeellijst toevoegen'.",
+                                   "No playlists yet. Make one, or right-click a song and choose 'Add to playlist'."),
+                                 "klein")
+        self.lists_empty.setContentsMargins(20, 0, 20, 8)
+        lay.addWidget(self.lists_empty)
+        self.v_lijsten = QListWidget()
+        self.v_lijsten.setObjectName("lijsten")
+        self.v_lijsten.setIconSize(QSize(20, 20))
+        self.v_lijsten.itemActivated.connect(lambda it: self.open_playlist(it.data(DATA)))
+        self.v_lijsten.itemClicked.connect(lambda it: self.open_playlist(it.data(DATA)))
+        lay.addWidget(self.v_lijsten, 1)
+        return w
+
+    def fill_playlists(self) -> None:
+        self.v_lijsten.clear()
+        ic = lijn_icoon("afspeellijst", "tekst2", 20, gekozen=None)
+        names = self.lists.names()
+        for name in names:
+            n = sum(1 for loc in self.lists.load(name) if os.path.isfile(loc))
+            it = QListWidgetItem(ic, f"{name}   ·   " + (t(f"{n} nummer", f"{n} song") if n == 1
+                                                         else t(f"{n} nummers", f"{n} songs")))
+            it.setData(DATA, name)
+            self.v_lijsten.addItem(it)
+        self.lists_empty.setVisible(not names)
+
+    def open_playlist(self, name: str) -> None:
+        if not name or not self.lists.exists(name):
+            return
+        for s_, k in self.nav.items():
+            k.setChecked(s_ == "lijsten")
+        self.detail_soort, self.detail_sleutel = "lijst", name
+        self._vul_detail()
+        self.stapel.setCurrentWidget(self.p_detail)
+
+    def _titles(self, location: str) -> tuple[str, float]:
+        """What the .m3u8 says about a song: 'Artist - Title' and its length (other players show this)."""
+        if not os.path.isfile(location):
+            return "", 0.0
+        n = self.nummer(location)
+        return (f"{n.artiest} - {n.toon_titel}" if n.artiest else n.toon_titel), n.duur
+
+    def _playlist_menu(self, paden: list[str], ouder: QWidget | None = None) -> QMenu:
+        m = QMenu(t("Aan afspeellijst toevoegen", "Add to playlist"), ouder or self)
+        m.setIcon(lijn_icoon("afspeellijst", "tekst", 18, gekozen=None))
+        for name in self.lists.names():
+            if self.detail_soort == "lijst" and name == self.detail_sleutel and \
+                    self.stapel.currentWidget() is self.p_detail:
+                continue    # not into the playlist you are looking at
+            a = m.addAction(name)
+            a.triggered.connect(lambda _c=False, n=name: self.add_to_playlist(n, paden))
+        if m.actions():
+            m.addSeparator()
+        a = m.addAction(lijn_icoon("plus", "tekst", 18, gekozen=None), t("Nieuwe afspeellijst…", "New playlist…"))
+        a.triggered.connect(lambda: self.new_playlist(paden))
+        return m
+
+    def new_playlist(self, paden: list[str] | None = None) -> str | None:
+        """Ask a name, make the playlist (with these songs in it). Returns the name, or None."""
+        naam = vraag_tekst(self, t("Nieuwe afspeellijst", "New playlist"), t("Hoe heet de afspeellijst?",
+                                                                            "What is the playlist called?"),
+                           t("Nieuwe afspeellijst", "New playlist"), t("Maken", "Create"))
+        if naam is None:
+            return None
+        if ml.valid_name(naam) is None:
+            self.melding(t("Die naam kan niet: geen / en niet alleen punten.", "That name is not possible: no / and "
+                           "not only dots."), "fout")
+            return None
+        try:
+            naam = self.lists.create(naam, paden or [], self._titles)
+        except OSError:
+            self.melding(t("De afspeellijst kon niet bewaard worden.", "The playlist could not be saved."), "fout")
+            return None
+        if paden:
+            n = len(paden)
+            self.melding(t(f"'{naam}' gemaakt, met {n} nummer(s).", f"'{naam}' made, with {n} song(s)."), "goed")
+        else:
+            self.melding(t(f"'{naam}' gemaakt. Klik met de rechtermuisknop op een nummer om het toe te voegen.",
+                           f"'{naam}' made. Right-click a song to add it."), "goed")
+        self.fill_playlists()
+        return naam
+
+    def add_to_playlist(self, name: str, paden: list[str]) -> None:
+        if not paden:
+            return
+        try:
+            n = self.lists.add(name, paden, self._titles)
+        except OSError:
+            self.melding(t("De afspeellijst kon niet bewaard worden.", "The playlist could not be saved."), "fout")
+            return
+        self.melding(t(f"{n} nummer(s) in '{name}' gezet.", f"{n} song(s) added to '{name}'."), "goed")
+        if self.stapel.currentWidget() is self.p_detail and self.detail_soort == "lijst" and \
+                self.detail_sleutel == name:
+            self._vul_detail()
+
+    def remove_from_playlist(self, rows: list[int]) -> None:
+        if self.detail_soort != "lijst":
+            return
+        self.lists.remove(self.detail_sleutel, [self.detail_rows[r] for r in rows if 0 <= r < len(self.detail_rows)],
+                          self._titles)
+        self._vul_detail()
+
+    def move_in_playlist(self, row: int, step: int) -> None:
+        if self.detail_soort != "lijst" or not 0 <= row + step < len(self.detail_rows):
+            return
+        self.lists.move(self.detail_sleutel, self.detail_rows[row], self.detail_rows[row + step], self._titles)
+        self._vul_detail()
+        self.v_detail.setCurrentIndex(self.m_detail.index(row + step, 0))
+
+    def _playlist_more(self) -> None:
+        m = QMenu(self)
+        a = m.addAction(lijn_icoon("potlood", "tekst", 18, gekozen=None), t("Naam wijzigen…", "Rename…"))
+        a.triggered.connect(self.rename_playlist)
+        a = m.addAction(lijn_icoon("opslaan", "tekst", 18, gekozen=None), t("Opslaan als bestand…", "Save as file…"))
+        a.triggered.connect(self.export_playlist)
+        m.addSeparator()
+        a = m.addAction(lijn_icoon("prullenbak", "tekst", 18, gekozen=None), t("Verwijderen", "Delete"))
+        a.triggered.connect(self.delete_playlist)
+        m.exec(self.d_meer.mapToGlobal(self.d_meer.rect().bottomLeft()))
+
+    def rename_playlist(self) -> None:
+        oud = self.detail_sleutel
+        nieuw = vraag_tekst(self, t("Naam wijzigen", "Rename"), t("Nieuwe naam:", "New name:"), oud,
+                            t("Naam wijzigen", "Rename"))
+        if not nieuw or nieuw.strip() == oud:
+            return
+        try:
+            self.detail_sleutel = self.lists.rename(oud, nieuw)
+        except ValueError:
+            self.melding(t("Die naam kan niet: geen / en niet alleen punten.", "That name is not possible: no / and "
+                           "not only dots."), "fout")
+            return
+        except OSError:
+            self.melding(t("De naam kon niet veranderd worden.", "The name could not be changed."), "fout")
+            return
+        self._vul_detail()
+
+    def delete_playlist(self) -> None:
+        naam = self.detail_sleutel
+        if not vraag_ja(self, t("Afspeellijst verwijderen?", "Delete playlist?"),
+                        t(f"'{naam}' verdwijnt. De nummers zelf blijven gewoon staan.",
+                          f"'{naam}' goes away. The songs themselves stay where they are."),
+                        t("Verwijderen", "Delete"), enter_is_nee=True):
+            return
+        self.lists.delete(naam)
+        self.melding(t(f"'{naam}' is verwijderd.", f"'{naam}' is deleted."), "goed")
+        self.toon("lijsten")
+
+    def export_playlist(self) -> None:
+        naam = self.detail_sleutel
+        doel, _f = QFileDialog.getSaveFileName(self, t("Afspeellijst opslaan als", "Save playlist as"),
+                                               str(muziekmap() / f"{naam}.m3u8"),
+                                               t("Afspeellijst", "Playlist") + " (*.m3u8 *.m3u)")
+        if not doel:
+            return
+        if not doel.lower().endswith((".m3u8", ".m3u")):
+            doel += ".m3u8"
+        try:
+            ml.write_m3u8(doel, [ml.Entry(loc, *self._titles(loc)) for loc in self.lists.load(naam)])
+        except OSError:
+            self.melding(t("Dat bestand kon niet bewaard worden.", "That file could not be saved."), "fout")
+            return
+        self.melding(t(f"Bewaard als '{Path(doel).name}'.", f"Saved as '{Path(doel).name}'."), "goed")
+
+    def save_queue(self) -> None:
+        paden = [self.wachtrij.items[i] for i in self.wachtrij.volgorde]
+        if paden:
+            self.new_playlist(paden)
+
+    # --------------------------------------------------------------------------------------------- radio
+    def _make_radio(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        kop = self._kop(t("Radio", "Radio"))
+        self.k_add_station = Knop(t("Zender toevoegen…", "Add station…"), "gewoon", "lijn:plus")
+        self.k_add_station.clicked.connect(self.add_station)
+        self.radio_search = QLineEdit()
+        self.radio_search.setPlaceholderText(t("Zoek een zender", "Find a station"))
+        self.radio_search.setClearButtonEnabled(True)
+        self.radio_search.setFixedWidth(bugos_ui.px(240))
+        self.radio_search.addAction(lijn_icoon("zoek", "tekst3", 16, gekozen=None),
+                                    QLineEdit.ActionPosition.LeadingPosition)
+        self._radio_typing = QTimer(self, singleShot=True, interval=700,
+                                    timeout=lambda: self.find_stations(self.radio_search.text()))
+        self.radio_search.textChanged.connect(lambda _t: self._radio_typing.start())
+        self.radio_search.returnPressed.connect(lambda: (self._radio_typing.stop(),
+                                                         self.find_stations(self.radio_search.text())))
+        kop.addWidget(self.k_add_station)
+        kop.addSpacing(8)
+        kop.addWidget(self.radio_search)
+        lay.addLayout(kop)
+        binnen = QVBoxLayout()
+        binnen.setContentsMargins(20, 0, 20, 12)
+        binnen.setSpacing(6)
+        self.mine_title = sectie(t("Mijn zenders", "My stations"))
+        binnen.addWidget(self.mine_title)
+        self.v_mine = self._station_tree()
+        binnen.addWidget(self.v_mine)
+        self.found_title = sectie("")
+        binnen.addSpacing(6)
+        binnen.addWidget(self.found_title)
+        self.radio_status = label("", "klein")
+        binnen.addWidget(self.radio_status)
+        self.v_found = self._station_tree()
+        binnen.addWidget(self.v_found, 1)
+        note = label(t("Zenders zoeken gaat via radio-browser.info, een gratis lijst van zenders. Alleen wat je zoekt "
+                       "gaat erheen.", "Finding stations goes through radio-browser.info, a free list of stations. "
+                       "Only what you search for is sent there."), "klein")
+        note.setObjectName("radio_note")
+        binnen.addWidget(note)
+        lay.addLayout(binnen, 1)
+        return w
+
+    def _station_tree(self) -> QTreeWidget:
+        v = QTreeWidget()
+        v.setObjectName("zenders")
+        v.setColumnCount(2)
+        v.setHeaderHidden(True)
+        v.setRootIsDecorated(False)
+        v.setIconSize(QSize(18, 18))
+        v.setUniformRowHeights(True)
+        v.header().setStretchLastSection(True)
+        v.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
+        v.setColumnWidth(0, bugos_ui.px(300))
+        v.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        v.itemActivated.connect(lambda it, _c: self.play_station(it.data(0, DATA)))
+        v.customContextMenuRequested.connect(lambda p, v=v: self._station_menu(v, p))
+        return v
+
+    def _fill_station_tree(self, v: QTreeWidget, stations: list[ml.Station]) -> None:
+        v.clear()
+        gewoon = lijn_icoon("radio", "tekst2", 18, gekozen=None)
+        speelt = lijn_icoon("geluid", "accent", 18, gekozen="accent_tekst")
+        for st in stations:
+            it = QTreeWidgetItem([st.name, st.detail])
+            it.setData(0, DATA, st)
+            it.setToolTip(0, st.url)
+            nu = self.radio is not None and self.radio.url == st.url
+            it.setIcon(0, speelt if nu else gewoon)
+            if nu:
+                f = it.font(0)
+                f.setWeight(QFont.Weight.DemiBold)
+                it.setFont(0, f)
+            it.setForeground(1, QColor(K["tekst3"]))
+            v.addTopLevelItem(it)
+
+    def fill_radio(self) -> None:
+        self._fill_station_tree(self.v_mine, self.stations)
+        has = bool(self.stations)
+        self.mine_title.setVisible(has)
+        self.v_mine.setVisible(has)
+        rij = self.v_mine.sizeHintForRow(0) if has else 0
+        self.v_mine.setFixedHeight(min(6, len(self.stations)) * max(rij, 1) + 4)
+        mine = {st.url for st in self.stations}
+        self._fill_station_tree(self.v_found, [st for st in self.found if st.url not in mine])
+
+    def find_stations(self, text: str) -> None:
+        """Look up stations (in the background): with no text, the popular ones in your country."""
+        text = text.strip()
+        land_code = ml.country_code(QLocale().name())
+        land = QLocale.territoryToString(QLocale().territory()) if land_code else ""
+        self.found_for = text
+        if text:
+            self.found_title.setText(t(f"Gevonden voor '{text}'", f"Found for '{text}'"))
+        else:
+            self.found_title.setText(t(f"Populair in {land}", f"Popular in {land}") if land else
+                                     t("Populair", "Popular"))
+        self.radio_status.setText(t("Zenders zoeken…", "Looking for stations…"))
+        self.radio_status.show()
+        search = self.search_stations
+        job = Background(lambda: search(text, "" if text else land_code), self)
+        job.done.connect(lambda result, error, text=text, job=job: self._found(text, result, error, job))
+        self.jobs.append(job)
+        job.start()
+
+    def _found(self, text: str, result, error, job: Background) -> None:
+        if job in self.jobs:
+            self.jobs.remove(job)
+        job.deleteLater()
+        if text != self.found_for:
+            return    # you typed on: a newer search is coming
+        if error is not None:
+            self.found = []
+            self.radio_status.setText(t("Zenders zoeken lukt nu niet. Is er internet?",
+                                        "Finding stations does not work now. Is there internet?"))
+        else:
+            self.found = list(result or [])
+            self.radio_status.setText("" if self.found else t("Niets gevonden. Probeer een ander woord.",
+                                                              "Nothing found. Try another word."))
+        self.radio_status.setVisible(bool(self.radio_status.text()))
+        self.fill_radio()
+
+    def wait_for_jobs(self, ms: int = 10000) -> None:
+        """For the tests."""
+        from PySide6.QtCore import QCoreApplication, QElapsedTimer
+        klok = QElapsedTimer()
+        klok.start()
+        while self.jobs and klok.elapsed() < ms:
+            self.jobs[0].wait(20)
+            QCoreApplication.processEvents()
+
+    def play_station(self, st: ml.Station | None) -> None:
+        if st is None:
+            return
+        self.speler.stop()
+        self.radio = st
+        self.radio_title = ""
+        self.tijdbalk.live(True)
+        self._toon_nu(None)
+        self.fill_radio()
+        self._knoppen_bij()
+        resolve = self.resolve_stream
+        if st.url.lower().split("?")[0].endswith((".pls", ".m3u")):
+            job = Background(lambda: resolve(st.url), self)
+            job.done.connect(lambda url, _e, st=st, job=job: self._start_stream(st, url or st.url, job))
+            self.jobs.append(job)
+            job.start()
+        else:
+            self._start_stream(st, st.url)
+
+    def _start_stream(self, st: ml.Station, url: str, job: Background | None = None) -> None:
+        if job is not None:
+            if job in self.jobs:
+                self.jobs.remove(job)
+            job.deleteLater()
+        if self.radio is not st:
+            return    # you chose something else in the meantime
+        self.speler.setSource(QUrl(url))
+        self.speler.play()
+
+    def _leave_radio(self) -> None:
+        """Back to the queue: the radio stops."""
+        if self.radio is None:
+            return
+        self.speler.stop()
+        self.radio = None
+        self.radio_title = ""
+        self.tijdbalk.live(False)
+        if self.stapel.currentWidget() is self.p_radio:
+            self.fill_radio()
+
+    def _radio_meta(self) -> None:
+        """Many stations send the song that is on now: show it under the station name."""
+        if self.radio is None:
+            return
+        titel = (self.speler.metaData().stringValue(QMediaMetaData.Key.Title) or "").strip()
+        if titel and titel != self.radio.name and titel != self.radio_title:
+            self.radio_title = titel
+            self._toon_nu(None)
+
+    def is_mine(self, st: ml.Station) -> bool:
+        return any(x.url == st.url for x in self.stations)
+
+    def keep_station(self, st: ml.Station) -> None:
+        if not self.is_mine(st):
+            self.stations.append(st)
+            self.melding(t(f"'{st.name}' staat nu bij Mijn zenders.", f"'{st.name}' is now in My stations."), "goed")
+            self.fill_radio()
+            self.bewaar()
+
+    def forget_station(self, st: ml.Station) -> None:
+        self.stations = [x for x in self.stations if x.url != st.url]
+        self.fill_radio()
+        self.bewaar()
+
+    def rename_station(self, st: ml.Station) -> None:
+        nieuw = vraag_tekst(self, t("Naam wijzigen", "Rename"), t("Nieuwe naam:", "New name:"), st.name,
+                            t("Naam wijzigen", "Rename"))
+        if nieuw and nieuw.strip():
+            st.name = " ".join(nieuw.split())[:ml.MAX_NAME]
+            self.fill_radio()
+            if self.radio is st:
+                self._toon_nu(None)
+            self.bewaar()
+
+    def add_station(self) -> None:
+        url = vraag_tekst(self, t("Zender toevoegen", "Add station"),
+                          t("Het internetadres van de zender. Het begint met http:// of https:// en eindigt vaak op "
+                            ".mp3, .aac of .pls.", "The internet address of the station. It starts with http:// or "
+                            "https:// and often ends in .mp3, .aac or .pls."), "", t("Toevoegen", "Add"))
+        if url is None:
+            return
+        st = ml.station_from_dict({"url": url.strip()})
+        if st is None:
+            self.melding(t("Dat is geen internetadres van een zender (het moet beginnen met http:// of https://).",
+                           "That is not the internet address of a station (it must start with http:// or https://)."),
+                         "fout")
+            return
+        self.keep_station(st)
+        self.play_station(st)
+
+    def _station_menu(self, v: QTreeWidget, punt) -> None:
+        it = v.itemAt(punt)
+        if it is None:
+            return
+        st: ml.Station = it.data(0, DATA)
+        m = QMenu(self)
+        a = m.addAction(lijn_icoon("afspelen", "tekst", 18, gekozen=None), t("Afspelen", "Play"))
+        a.triggered.connect(lambda: self.play_station(st))
+        if self.is_mine(st):
+            a = m.addAction(lijn_icoon("potlood", "tekst", 18, gekozen=None), t("Naam wijzigen…", "Rename…"))
+            a.triggered.connect(lambda: self.rename_station(st))
+            a = m.addAction(lijn_icoon("kruis", "tekst", 18, gekozen=None),
+                            t("Uit Mijn zenders halen", "Remove from My stations"))
+            a.triggered.connect(lambda: self.forget_station(st))
+        else:
+            a = m.addAction(lijn_icoon("ster", "tekst", 18, gekozen=None),
+                            t("Bewaren bij Mijn zenders", "Keep in My stations"))
+            a.triggered.connect(lambda: self.keep_station(st))
+        if st.homepage:
+            m.addSeparator()
+            a = m.addAction(lijn_icoon("wereld", "tekst", 18, gekozen=None), t("Website van de zender",
+                                                                               "Station website"))
+            a.triggered.connect(lambda: start("xdg-open", st.homepage))
+        m.exec(v.viewport().mapToGlobal(punt))
+
     # --------------------------------------------------------------------------------------------- van buiten
     def open_paden(self, paden: list[str]) -> None:
-        """Dubbelklik in Bestanden (of erop slepen): die nummers spelen. Een map: alles erin."""
+        """Dubbelklik in Bestanden (of erop slepen): die nummers spelen. Een map: alles erin.
+        A playlist (.m3u, .m3u8, .pls): its songs; one with only internet addresses plays as a radio station."""
         bestanden: list[str] = []
+        streams: list[tuple[str, ml.Entry]] = []
         for p in paden:
             p = os.path.abspath(p)
             if os.path.isdir(p):
                 bestanden.extend(mz.Bibliotheek.zoek_bestanden([p]))
+            elif os.path.isfile(p) and ml.is_playlist(p):
+                for e in ml.read_playlist(p):
+                    if ml.is_stream(e.location):
+                        streams.append((Path(p).stem, e))
+                    elif os.path.isfile(e.location):
+                        bestanden.append(e.location)
             elif os.path.isfile(p):
                 bestanden.append(p)
+        if not bestanden and streams:
+            naam, e = streams[0]
+            self.play_station(ml.Station(name=e.title or naam, url=e.location))
+            self.toon("radio")
+            return
         bestanden = [b for b in bestanden if mz.is_muziek(b)] or [b for b in bestanden if os.path.isfile(b)]
         if not bestanden:
             self.melding(t("Daar staat geen muziek in.", "There is no music in there."), "let_op")
@@ -1167,7 +1736,8 @@ class Muziek(QWidget):
         data["volume"] = self.volume.waarde
         data["shuffle"] = self.wachtrij.shuffle
         data["herhaal"] = self.wachtrij.herhaal
-        data["positie"] = int(self.speler.position()) if self.wachtrij.huidig else 0
+        data["positie"] = int(self.speler.position()) if self.wachtrij.huidig and self.radio is None else 0
+        data["radio"] = [st.to_dict() for st in self.stations]
         data["wachtrij"] = self.wachtrij.naar_dict()
         mz.bewaar_json(INSTELLINGEN, data)
 
@@ -1176,6 +1746,8 @@ class Muziek(QWidget):
         if self.zoeker is not None:
             self.zoeker.gestopt = True
             self.zoeker.wait(3000)
+        for job in list(self.jobs):
+            job.wait(3000)
         self.speler.stop()
         e.accept()
 

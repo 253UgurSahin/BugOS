@@ -186,6 +186,89 @@ klopt(w2.items == ["a", "c", "d"] and w2.huidig == (w.huidig if w.huidig != "b" 
 klopt(mz.Wachtrij.uit_dict({"items": ["a"], "volgorde": [5], "pos": 0}).items == [] and
       mz.Wachtrij.uit_dict("onzin").items == [], "een kapot bestand met de wachtrij: gewoon leeg")
 
+# ------------------------------------------------------------------------------------------------ playlists and radio
+print("\n== playlists and radio (logic)")
+import bugos_music_lists as ml  # noqa: E402
+
+PL = TMP / "pl"
+(PL / "sub").mkdir(parents=True)
+(PL / "sub" / "a.mp3").write_bytes(b"x")
+(PL / "m3u.m3u").write_text("#EXTM3U\n#EXTINF:123,Artist - Song A\nsub/a.mp3\n\n# a comment\n"
+                            "file:///muziek/b%20c.flac\nhttp://radio.example/stream.mp3\nC:\\Music\\x.mp3\n"
+                            "rtsp://x/y\nsub\\a.mp3\n", encoding="utf-8")
+e = ml.read_playlist(PL / "m3u.m3u")
+klopt([x.location for x in e] == [str(PL / "sub/a.mp3"), "/muziek/b c.flac", "http://radio.example/stream.mp3",
+                                  str(PL / "sub/a.mp3")] and e[0].title == "Artist - Song A" and e[0].duration == 123,
+      f"m3u: relative, file://, a stream; Windows paths and rtsp left out ({[x.location for x in e]})")
+(PL / "oud.m3u").write_bytes("#EXTINF:5,Caf\xe9\nsub/a.mp3\n".encode("latin-1"))
+klopt(ml.read_playlist(PL / "oud.m3u")[0].title == "Café", "an old latin-1 .m3u")
+(PL / "radio.pls").write_text("[playlist]\nFile1=https://s.example/live\nTitle1=Live FM\nFile2=sub/a.mp3\n"
+                              "Length2=60\nNumberOfEntries=2\n")
+e = ml.read_playlist(PL / "radio.pls")
+klopt([(x.location, x.title, x.duration) for x in e] == [("https://s.example/live", "Live FM", 0.0),
+                                                         (str(PL / "sub/a.mp3"), "", 60.0)], "pls")
+klopt(ml.read_playlist(PL / "er-niet.m3u") == [] and ml.is_playlist("x.M3U8") and not ml.is_playlist("x.mp3"),
+      "a missing playlist: empty")
+ml.write_m3u8(PL / "uit.m3u8", [ml.Entry("/a b/é.mp3", "Zanger - Lied", 61.6), ml.Entry("/c.mp3")])
+klopt((PL / "uit.m3u8").read_text() == "#EXTM3U\n#EXTINF:62,Zanger - Lied\n/a b/é.mp3\n/c.mp3\n"
+      and [x.location for x in ml.read_playlist(PL / "uit.m3u8")] == ["/a b/é.mp3", "/c.mp3"], "write .m3u8 and read back")
+
+lists = ml.Playlists(TMP / "lists")
+klopt(lists.names() == [], "no playlists yet")
+klopt(lists.create(" Feest  muziek ") == "Feest muziek" and lists.create("Feest muziek", ["/a"]) == "Feest muziek (2)"
+      and lists.create("avond") == "avond", "create: spaces cleaned, a second one gets ' (2)'")
+klopt(lists.names() == ["avond", "Feest muziek", "Feest muziek (2)"], f"sorted names: {lists.names()}")
+for slecht in ("", "  ", "a/b", "..", ".verborgen", "x" * 200):
+    try:
+        lists.create(slecht)
+        klopt(False, f"name {slecht!r}: no error?")
+    except ValueError:
+        pass
+klopt(lists.add("avond", ["/1", "/2", "/3"]) == 3 and lists.load("avond") == ["/1", "/2", "/3"], "add")
+klopt(lists.move("avond", 0, 2) == 2 and lists.load("avond") == ["/2", "/3", "/1"], "move")
+lists.remove("avond", [1])
+klopt(lists.load("avond") == ["/2", "/1"], "remove")
+klopt(lists.rename("avond", "Avond") == "Avond" and lists.names()[0] == "Avond", "rename: other capitals")
+klopt(lists.rename("Avond", "Feest muziek") == "Feest muziek (3)", "rename onto an existing name: ' (3)'")
+lists.delete("Feest muziek (3)")
+klopt("Feest muziek (3)" not in lists.names(), "delete")
+
+data = [{"name": " Radio  Een ", "url": "http://a/x.pls", "url_resolved": "https://a/stream", "country": "Netherlands",
+         "tags": "pop,news,talk,more", "bitrate": 128, "homepage": "https://a.example", "stationuuid": "u1"},
+        {"name": "Kapot", "url": "https://b/", "lastcheckok": 0},
+        {"name": "Dubbel", "url_resolved": "https://a/stream"},
+        {"name": "Geen adres", "url": "ftp://c/"}, "onzin"]
+st = ml.stations_from_list(data)
+klopt(len(st) == 1 and st[0].name == "Radio Een" and st[0].url == "https://a/stream"
+      and st[0].detail == "Netherlands · pop, news, talk · 128 kbit/s",
+      f"stations from radio-browser: broken, double and unusable left out ({st})")
+klopt(ml.station_from_dict(st[0].to_dict()) == st[0], "a station back from the settings")
+gevraagd: list[str] = []
+
+
+def nep_fetch(url: str) -> bytes:
+    gevraagd.append(url)
+    if "all.api" in url:
+        raise OSError("down")
+    return json.dumps(data).encode()
+
+
+klopt([x.name for x in ml.search_stations("jazz fm", fetcher=nep_fetch)] == ["Radio Een"]
+      and "de1.api" in gevraagd[-1] and "name=jazz+fm" in gevraagd[-1] and "hidebroken=true" in gevraagd[-1],
+      f"search: the next server when one is down ({gevraagd[-1]})")
+ml.search_stations("", "nl", fetcher=nep_fetch)
+klopt("countrycode=NL" in gevraagd[-1] and "name=" not in gevraagd[-1], "popular: the country code")
+try:
+    ml.search_stations("x", fetcher=lambda _u: (_ for _ in ()).throw(OSError("geen internet")))
+    klopt(False, "no internet: no error?")
+except OSError:
+    klopt(True, "no internet: OSError")
+klopt(ml.resolve_stream("http://r/x.pls", lambda _u: b"[playlist]\nFile1=http://r/live\n") == "http://r/live"
+      and ml.resolve_stream("http://r/live.mp3", nep_fetch) == "http://r/live.mp3"
+      and ml.resolve_stream("http://r/hls.m3u8", nep_fetch) == "http://r/hls.m3u8", "resolve a .pls station")
+klopt(ml.country_code("nl_NL") == "NL" and ml.country_code("nl-BE") == "BE" and ml.country_code("C") == "",
+      "country code from the language setting")
+
 # ------------------------------------------------------------------------------------------------ het venster
 print("\n== venster")
 lader = importlib.machinery.SourceFileLoader("muziek_app", str(ROOT / "system_files/usr/bin/bugos-muziek"))
@@ -327,6 +410,190 @@ wacht(lambda: v.speler.playbackState() == SPEELT)
 QTest.keyClick(v.v_nummers, Qt.Key.Key_Space)
 klopt(wacht(lambda: v.speler.playbackState() != SPEELT), "spatie: pauze")
 
+# Playlists in the window.
+klopt(list(v.nav) == ["nummers", "albums", "artiesten", "lijsten", "radio", "wachtrij"], "the sidebar: playlists, radio")
+v.toon("lijsten")
+klopt(v.stapel.currentWidget() is v.p_lijsten and v.lists_empty.isVisibleTo(v) and v.v_lijsten.count() == 0,
+      "no playlists: an explanation")
+antwoorden: list = []
+rk.vraag_tekst = lambda *_a, **_k: antwoorden.pop(0) if antwoorden else None
+ja_nee: list = []
+rk.vraag_ja = lambda *_a, **_k: ja_nee.pop(0) if ja_nee else False
+album = v.bib.albums()[0]
+paden = [n.pad for n in album.nummers]
+antwoorden[:] = ["Mijn lijst"]
+klopt(v.new_playlist(paden[:2]) == "Mijn lijst" and v.v_lijsten.count() == 1 and "Mijn lijst" in
+      v.v_lijsten.item(0).text() and "2 nummers" in v.v_lijsten.item(0).text(), "a new playlist with two songs")
+pl_bestand = THUIS / ".config/bugos/playlists/Mijn lijst.m3u8"
+klopt(pl_bestand.is_file() and "#EXTINF:" in pl_bestand.read_text() and "Artiest A - Drie" in pl_bestand.read_text(),
+      "an ordinary .m3u8 file, with 'Artist - Title'")
+v.add_to_playlist("Mijn lijst", [paden[2]])
+v.open_playlist("Mijn lijst")
+klopt(v.stapel.currentWidget() is v.p_detail and v.d_titel.text() == "Mijn lijst" and v.m_detail.rowCount() == 3
+      and v.d_meer.isVisibleTo(v) and not v.d_lijst.isVisibleTo(v) and v.nav["lijsten"].isChecked(),
+      "open the playlist: three songs, the 'more' button")
+v.move_in_playlist(2, -1)
+klopt([n.pad for n in v.m_detail.rijen] == [paden[0], paden[2], paden[1]], "move a song up")
+v.remove_from_playlist([0])
+klopt([n.pad for n in v.m_detail.rijen] == [paden[2], paden[1]] and v.lists.load("Mijn lijst") == [paden[2], paden[1]],
+      "remove a song from the playlist")
+# A song that is gone stays in the file, but is not shown.
+v.lists.add("Mijn lijst", [str(TMP / "weg.mp3")])
+v._vul_detail()
+klopt(v.m_detail.rowCount() == 2 and "1 niet gevonden" in v.d_sub.text(), f"a missing song: '{v.d_sub.text()}'")
+v.d_speel.click()
+klopt(wacht(lambda: v.speler.playbackState() == SPEELT) and v.wachtrij.items == [paden[2], paden[1]],
+      "play the playlist")
+antwoorden[:] = ["Avondlijst"]
+v.rename_playlist()
+klopt(v.d_titel.text() == "Avondlijst" and v.lists.names() == ["Avondlijst"], "rename the playlist")
+# The context menu of a song has 'Add to playlist'.
+m = v._playlist_menu([paden[0]])
+klopt([a.text() for a in m.actions() if a.text()] == ["Nieuwe afspeellijst…"],
+      "the playlist you are looking at is not in its own 'Add to' menu")
+v.toon("nummers")
+m = v._playlist_menu([paden[0]])
+klopt([a.text() for a in m.actions() if a.text()] == ["Avondlijst", "Nieuwe afspeellijst…"], "'Add to playlist' menu")
+# The queue as a playlist.
+antwoorden[:] = ["Wachtrij van vandaag"]
+v.toon("wachtrij")
+v.k_queue_save.click()
+klopt(v.lists.load("Wachtrij van vandaag") == [v.wachtrij.items[i] for i in v.wachtrij.volgorde],
+      "the queue saved as a playlist")
+# Export.
+doel_export = TMP / "export"
+
+
+class NepDialoog2(NepDialoog):
+    @staticmethod
+    def getSaveFileName(*_a, **_k):  # noqa: N802
+        return str(doel_export), ""
+
+
+rk.QFileDialog = NepDialoog2
+v.open_playlist("Avondlijst")
+v.export_playlist()
+klopt([x.location for x in ml.read_playlist(TMP / "export.m3u8")] == v.lists.load("Avondlijst"),
+      "save the playlist as a file elsewhere ('.m3u8' added)")
+rk.QFileDialog = NepDialoog
+ja_nee[:] = [False]
+v.delete_playlist()
+klopt("Avondlijst" in v.lists.names(), "delete: 'Cancel' keeps it")
+ja_nee[:] = [True]
+v.delete_playlist()
+klopt("Avondlijst" not in v.lists.names() and v.stapel.currentWidget() is v.p_lijsten, "delete")
+# Double-click an .m3u in Files: its songs play.
+(TMP / "los.m3u").write_text(f"{paden[1]}\n{TMP / 'weg.mp3'}\n{paden[0]}\n")
+v.tweede_start([str(TMP / "los.m3u")])
+klopt(wacht(lambda: v.wachtrij.items == [paden[1], paden[0]]), "open an .m3u from Files: its songs play")
+
+# Radio, with a small web server here as the 'station' (no internet needed).
+import http.server  # noqa: E402
+import threading  # noqa: E402
+
+STATION = TMP / "station"
+STATION.mkdir()
+mm.wav(STATION / "live.wav", 20.0, {"TIT2": "Op de radio"})
+(STATION / "zender.pls").write_text("[playlist]\nFile1=http://127.0.0.1:{poort}/live.wav\n")
+
+
+class Stil(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *a, **k):
+        super().__init__(*a, directory=str(STATION), **k)
+
+    def log_message(self, *_a):
+        pass
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Stil)
+poort = server.server_address[1]
+(STATION / "zender.pls").write_text(f"[playlist]\nFile1=http://127.0.0.1:{poort}/live.wav\n")
+threading.Thread(target=server.serve_forever, daemon=True).start()
+zoekvragen: list = []
+
+
+def nep_zoek(text, cc=""):
+    zoekvragen.append((text, cc))
+    if text == "stuk":
+        raise OSError("geen internet")
+    return [ml.Station("Test FM", f"http://127.0.0.1:{poort}/live.wav", "Netherlands", "pop", bitrate=128,
+                       homepage="https://test.example"),
+            ml.Station("Pls Radio", f"http://127.0.0.1:{poort}/zender.pls")] if text != "niets" else []
+
+
+v.search_stations = nep_zoek
+v.toon("radio")
+v.wait_for_jobs()
+klopt(v.stapel.currentWidget() is v.p_radio and zoekvragen[-1] == ("", "NL") and v.v_found.topLevelItemCount() == 2
+      and "Populair in" in v.found_title.text() and not v.v_mine.isVisibleTo(v),
+      f"the radio page: popular stations in your country ({zoekvragen[-1]}, '{v.found_title.text()}')")
+klopt(v.v_found.topLevelItem(0).text(1) == "Netherlands · pop · 128 kbit/s", "with country, kind and quality")
+v.play_station(v.v_found.topLevelItem(0).data(0, rk.DATA))
+klopt(wacht(lambda: v.speler.playbackState() == SPEELT and v.speler.position() > 300, 8000)
+      and v.radio.name == "Test FM", "a station plays")
+klopt(v.n_titel.toolTip() == "Test FM" and v.windowTitle() == "Test FM – Muziek" and v.tijdbalk.totaal.text() == "Live"
+      and not v.k_volgende.isEnabled() and not v.k_shuffle.isEnabled(), "underneath: the station, 'Live', no next")
+# What is on now comes in the stream (ICY); a file over http does not carry it, so hand it over here.
+from PySide6.QtMultimedia import QMediaMetaData  # noqa: E402
+
+_md = QMediaMetaData()
+_md.insert(QMediaMetaData.Key.Title, "Op de radio")
+v.speler.metaData = lambda: _md
+v._radio_meta()
+del v.speler.metaData
+klopt(v.radio_title == "Op de radio" and "Op de radio" in v.n_artiest.text(),
+      f"what the station says is on now ('{v.radio_title}')")
+bezig = v.v_found.topLevelItem(0).font(0).weight() == rk.QFont.Weight.DemiBold
+klopt(bezig, "the station that plays is bold in the list")
+v.speel_pauze()
+klopt(wacht(lambda: v.speler.playbackState() == QMediaPlayer.PlaybackState.StoppedState), "pause: the radio stops")
+v.speel_pauze()
+klopt(wacht(lambda: v.speler.playbackState() == SPEELT), "and plays again")
+v.keep_station(v.radio)
+klopt(v.is_mine(v.radio) and v.v_mine.topLevelItemCount() == 1 and v.v_found.topLevelItemCount() == 1
+      and v.v_mine.isVisibleTo(v), "keep it in My stations")
+# A .pls station: first the address inside.
+v.play_station(v.v_found.topLevelItem(0).data(0, rk.DATA))
+klopt(wacht(lambda: v.speler.playbackState() == SPEELT, 8000) and v.speler.source().toString().endswith("/live.wav"),
+      f"a .pls station: the stream in it plays ({v.speler.source().toString()})")
+# A station that is not there.
+v.play_station(ml.Station("Weg FM", "http://127.0.0.1:1/live.mp3"))
+klopt(wacht(lambda: "niet te bereiken" in v.banner.tekst.text(), 8000) and v.radio.name == "Weg FM"
+      and v.wachtrij.items == [paden[1], paden[0]], "a station that cannot be reached: a message, the queue untouched")
+# Search.
+v.radio_search.setText("niets")
+v.radio_search.returnPressed.emit()
+v.wait_for_jobs()
+klopt(v.v_found.topLevelItemCount() == 0 and "Niets gevonden" in v.radio_status.text()
+      and "'niets'" in v.found_title.text(), "search: nothing found")
+v.radio_search.setText("stuk")
+v.radio_search.returnPressed.emit()
+v.wait_for_jobs()
+klopt("internet" in v.radio_status.text(), f"no internet: '{v.radio_status.text()}'")
+# Add a station by its address.
+antwoorden[:] = ["geen adres"]
+v.add_station()
+klopt(len(v.stations) == 1 and "geen internetadres" in v.banner.tekst.text(), "add a station: not an address")
+antwoorden[:] = [f"http://127.0.0.1:{poort}/live.wav?eigen=1"]
+v.add_station()
+klopt(len(v.stations) == 2 and v.stations[1].name == "127.0.0.1" and v.radio is v.stations[1],
+      "add a station by its address: kept and playing")
+antwoorden[:] = ["Mijn eigen zender"]
+v.rename_station(v.stations[1])
+klopt(v.stations[1].name == "Mijn eigen zender" and v.n_titel.toolTip() == "Mijn eigen zender", "rename a station")
+# Back to the queue: the radio stops.
+v.speel_lijst(album.nummers, 0)
+klopt(v.radio is None and wacht(lambda: v.speler.playbackState() == SPEELT) and v.tijdbalk.totaal.text() != "Live"
+      and v.k_volgende.isEnabled(), "play a song: the radio stops, the time bar is back")
+v.forget_station(v.stations[1])
+klopt([x.name for x in v.stations] == ["Test FM"], "remove from My stations")
+# A .pls file with only a stream, from Files: plays as a station.
+v.tweede_start([str(STATION / "zender.pls")])
+klopt(v.radio is not None and v.radio.name == "zender" and v.stapel.currentWidget() is v.p_radio
+      and wacht(lambda: v.speler.playbackState() == SPEELT, 8000), "open a .pls with a stream: plays as radio")
+v.speel_lijst(album.nummers, 0)
+server.shutdown()
+
 # Onthouden: opnieuw starten, dan staat de wachtrij er nog (zonder vanzelf te spelen).
 v.speel_lijst(v.bib.albums()[0].nummers, 1)
 wacht(lambda: v.speler.position() > 200)
@@ -336,6 +603,7 @@ v.close()
 inst = json.loads((THUIS / ".config/bugos/muziek.json").read_text())
 klopt(inst["volume"] == 50 and inst["shuffle"] and len(inst["wachtrij"]["items"]) == 3 and inst["positie"] > 0,
       "bij sluiten bewaard: volume, shuffle, wachtrij en waar je was")
+klopt([d["name"] for d in inst["radio"]] == ["Test FM"], "and My stations")
 v2 = rk.Muziek([])
 v2.show()
 v2.wacht_op_zoeken()
@@ -343,6 +611,7 @@ klopt(v2.wachtrij.huidig is not None and v2.wachtrij.huidig.endswith("2.wav") an
       and v2.k_shuffle.isChecked() and v2.speler.playbackState() != SPEELT and v2.n_titel.toolTip() == "Twee",
       "opnieuw gestart: dezelfde wachtrij, klaar om verder te spelen")
 klopt(wacht(lambda: v2.speler.position() > 0), f"en op dezelfde plek in het nummer ({v2.speler.position()} ms)")
+klopt([x.name for x in v2.stations] == ["Test FM"] and v2.radio is None, "My stations are back; no radio on its own")
 
 # Mappen: een map erbij.
 extra = TMP / "Meer muziek"

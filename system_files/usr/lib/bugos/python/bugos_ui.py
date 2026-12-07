@@ -743,6 +743,10 @@ LIJN = {
     "pijlen": '<path d="M4 8.5h15l-3.5-3.5M20 15.5H5l3.5 3.5"/>',
     "omega": '<path d="M4.5 19.5h5v-2.2a7 7 0 1 1 5 0v2.2h5"/>',
     "vormen": '<rect x="3.5" y="13" width="7.5" height="7.5" rx="1.2"/><circle cx="16.8" cy="16.8" r="3.7"/><path d="M12 3.5 16.5 10.5h-9z"/>',
+    # Music: a playlist (lines with a note) and a radio (a box with a speaker and an aerial).
+    "afspeellijst": '<path d="M3 6h12M3 11h12M3 16h7"/><path d="M19 17V7.5l2.5-1"/><circle cx="16.5" cy="17" r="2.5"/>',
+    "radio": '<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M7 8l10-4.5"/><circle cx="15.5" cy="14" r="2.5"/>'
+             '<path d="M6.5 12h4M6.5 16h4"/>',
     # Photos: crop (two corner brackets that overlap) and compare (two photos side by side).
     "bijsnijden": '<path d="M7 3v12.5a1.5 1.5 0 0 0 1.5 1.5H21M3 7h12.5A1.5 1.5 0 0 1 17 8.5V21"/>',
     "vergelijken": '<rect x="3" y="5" width="7.5" height="14" rx="1.5"/><rect x="13.5" y="5" width="7.5" height="14" rx="1.5"/>',

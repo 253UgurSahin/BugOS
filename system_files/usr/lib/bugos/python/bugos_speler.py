@@ -83,6 +83,7 @@ class Tijdbalk(QWidget):
         lay.addWidget(self.schuif, 1)
         lay.addWidget(self.totaal)
         self.speler = None
+        self.is_live = False      # a radio station: no end, no jumping ('Live' instead of the length)
         if speler is not None:
             self.zet_speler(speler)
 
@@ -90,13 +91,28 @@ class Tijdbalk(QWidget):
         self.speler = speler
         speler.durationChanged.connect(self._duur)
         speler.positionChanged.connect(self._positie)
-        speler.seekableChanged.connect(lambda kan: self.schuif.setEnabled(kan))
+        speler.seekableChanged.connect(lambda kan: self.schuif.setEnabled(kan and not self.is_live))
 
     def _duur(self, ms: int) -> None:
+        if self.is_live:
+            return
         self.schuif.setRange(0, max(0, ms))
         self.totaal.setText(tijd_tekst(ms))
 
+    def live(self, aan: bool) -> None:
+        """Radio: the bar stays empty, the time counts up, and the end says 'Live'."""
+        self.is_live = aan
+        self.schuif.setEnabled(not aan)
+        if aan:
+            self.schuif.setRange(0, 0)
+            self.totaal.setText(t("Live", "Live"))
+        elif self.speler is not None:
+            self._duur(int(self.speler.duration()))
+
     def _positie(self, ms: int) -> None:
+        if self.is_live:
+            self.nu.setText(tijd_tekst(ms))
+            return
         if not self.schuif.isSliderDown():
             self.schuif.blockSignals(True)
             self.schuif.setValue(ms)
