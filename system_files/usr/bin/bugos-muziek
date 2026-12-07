@@ -174,7 +174,10 @@ def maak_tabel(model: NummerModel) -> QTreeView:
     kop.setSectionResizeMode(eerste, QHeaderView.ResizeMode.Stretch)
     kop.setSectionResizeMode(eerste + 1, QHeaderView.ResizeMode.Stretch)
     kop.setSectionResizeMode(eerste + 2, QHeaderView.ResizeMode.Stretch)
-    kop.setSectionResizeMode(eerste + 3, QHeaderView.ResizeMode.ResizeToContents)
+    # De duur: een vaste breedte. 'Naar de inhoud' rekende zonder de opvulling van de kop, en dan viel 'Duur' eraf.
+    kop.setSectionResizeMode(eerste + 3, QHeaderView.ResizeMode.Fixed)
+    kop.resizeSection(eerste + 3, bugos_ui.px(76))
+    kop.setMinimumSectionSize(bugos_ui.px(40))
     v.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
     return v
 
@@ -276,6 +279,8 @@ class Muziek(QWidget):
         else:
             if self.wachtrij.huidig:
                 self.laad_huidig(spelen=False)
+            else:
+                self._toon_nu(None)
             self.toon("nummers")
         self.zoek_muziek()
 
@@ -911,9 +916,11 @@ class Muziek(QWidget):
         for m in (self.m_nummers, self.m_detail):
             m.zet_huidig(pad)
         if pad is None:
-            self._nu_teksten = ("", "")
-            self.n_titel.setText("")
-            self.n_artiest.setText("")
+            # Er speelt niets: geen lege plek, maar een hoesje met een noot en wat je kunt doen.
+            self._nu_teksten = (t("Niets aan het afspelen", "Nothing playing"),
+                                t("Dubbelklik op een nummer", "Double-click a song"))
+            self._kort_nu()
+            self.n_titel.setToolTip("")
             self.n_hoes.setPixmap(leeg_hoesje(56))
             self.setWindowTitle(appnaam())
             self.tijdbalk.leeg()

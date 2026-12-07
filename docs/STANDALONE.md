@@ -128,6 +128,9 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
 | **Muziek** (zoals Mediaspeler in Windows) | `bugos-muziek`, logica in `bugos_muziek.py`, speler-onderdelen in `bugos_speler.py` | Elisa (in de Winkel) | `tools/test_muziek.py` |
 | **Video's** (zoals Films & tv in Windows) | `bugos-videos`, logica in `bugos_videos.py`, speler-onderdelen in `bugos_speler.py` | Haruna (in de Winkel) | `tools/test_videos.py` |
 
+Overal in BugOS: lijsten met kolommen (Muziek, Uitpakken, Back-up) hebben een rustige, platte kop in plaats van
+het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._stijlblad`).
+
 - Teksteditor: tabbladen, de bekende sneltoetsen, zoeken en vervangen, ga naar regel, zoom, en onderin regel/kolom,
   regeleinden (Windows/Unix) en codering (UTF-8, UTF-16, Windows-1252: oude Windows-bestanden lezen goed). Bewaart
   veilig (eerst ernaast, dan in één keer), vraagt bij sluiten, en ziet het als een ander programma het bestand
@@ -163,7 +166,12 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
   QtMultimedia; een bestand dat niet speelt wordt overgeslagen met een melding. Mediatoetsen werken als het venster
   actief is (nog niet systeembreed: geen MPRIS). Elisa komt niet meer vanzelf.
 - Video's: een overzicht van je map Video's met plaatjes (uit de video zelf, in `~/.cache/bugos/video-plaatjes`),
-  de duur, en een rood streepje tot waar je keek; zoeken en meer mappen. De speler: afspelen/pauze, 10 seconden
+  de duur, een rood streepje tot waar je keek en eronder de map of hoeveel er nog over is; bovenaan een plank
+  **Verder kijken**; zoeken en meer mappen. De speler is altijd donker en het beeld vult het venster: de knoppen
+  liggen erop met een zacht verloop en verdwijnen als je de muis niet beweegt (ook in een gewoon venster), bij pauze
+  een grote afspeelknop in het midden, en korte meldingen op het beeld ('+10 s', 'Volume 60%'). Het beeld tekent de
+  app zelf (uit een QVideoSink): een QVideoWidget is een eigen venstertje waar geen knoppen overheen kunnen. De
+  ondertitels ook: wit met een zwarte rand, en ze schuiven omhoog als de knoppen er zijn. Verder: afspelen/pauze, 10 seconden
   terug of vooruit, de vorige/volgende video uit dezelfde map (aflevering 2 komt na 1, en 10 na 2), volume,
   snelheid (0,5× tot 2×), geluidsspoor (taal) en volledig scherm (de balken en de muispijl verdwijnen als je niets
   doet). Klik op het beeld is pauze, dubbelklik is volledig scherm; de sneltoetsen van YouTube (K, J, L, F, M, C,

@@ -4,8 +4,10 @@
     bugos-videos [video.mp4 | map]
 
 Jip-en-Janneke:
-  - Zonder bestand zie je de video's uit je map Video's, met een plaatje. Een rood streepje eronder: daar was je.
-  - Klik op een video en hij speelt, verder waar je was. Klik op het beeld: pauze. Dubbelklik: volledig scherm.
+  - Zonder bestand zie je de video's uit je map Video's, met een plaatje. Bovenaan 'Verder kijken': de video's
+    waar je middenin zat. Een rood streepje onder een plaatje: tot daar had je gekeken.
+  - Klik op een video en hij speelt, verder waar je was. Het beeld vult het venster; de knoppen liggen erop en
+    verdwijnen als je de muis niet beweegt. Klik op het beeld: pauze. Dubbelklik: volledig scherm. Muiswiel: volume.
   - Onderin: afspelen/pauze, 10 seconden terug of vooruit, de volgende video uit dezelfde map (de volgende
     aflevering), het volume, ondertitels, de snelheid en volledig scherm.
   - Ondertitels: een .srt of .vtt naast de video met dezelfde naam ('Film.srt', 'Film.nl.srt') gaat vanzelf aan.
@@ -26,23 +28,25 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 import bugos_speler as sp  # noqa: E402
 import bugos_ui  # noqa: E402
 import bugos_videos as vd  # noqa: E402
-from bugos_ui import CONFIG, K, Banner, Knop, label, lijn_icoon, maak_app, ronde_knop, start, t, uitvoeren  # noqa: E402
-from PySide6.QtCore import (QEvent, QLocale, QObject, QPoint, QRectF, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl,  # noqa: E402
+from bugos_ui import CONFIG, K, Banner, Knop, label, lijn_icoon, maak_app, start, t, uitvoeren  # noqa: E402
+from PySide6.QtCore import (QDateTime, QEasingCurve, QEvent, QLocale, QObject, QPoint, QPointF,  # noqa: E402
+                            QPropertyAnimation, QRectF, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl,
                             Signal)
-from PySide6.QtGui import (QAction, QActionGroup, QColor, QCursor, QFont, QIcon, QImage, QKeySequence,  # noqa: E402
-                           QPainter, QPainterPath, QPixmap)
+from PySide6.QtGui import (QAction, QActionGroup, QColor, QCursor, QFont, QFontMetricsF, QIcon, QImage,  # noqa: E402
+                           QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap)
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer, QVideoSink  # noqa: E402
-from PySide6.QtMultimediaWidgets import QVideoWidget  # noqa: E402
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QFrame, QHBoxLayout,  # noqa: E402
-                               QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QPushButton,
-                               QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QFrame,  # noqa: E402
+                               QGraphicsOpacityEffect, QHBoxLayout, QLineEdit, QListView, QListWidget,
+                               QListWidgetItem, QMenu, QPushButton, QSizePolicy, QStackedWidget, QStyle,
+                               QStyledItemDelegate, QVBoxLayout, QWidget)
 
 INSTELLINGEN = CONFIG / "videos.json"
 PLEKKEN = CONFIG / "videos-plekken.json"
-PB, PH = 224, 126          # de plaatjes in het overzicht (16:9)
+PB, PH = 240, 135          # de plaatjes in het overzicht (16:9)
 DATA = Qt.ItemDataRole.UserRole
 STAP_MS = 10_000           # pijltjes en de spoelknoppen
-VERBERG_MS = 2500          # volledig scherm: de balken weg als de muis zo lang stil is
+VERBERG_MS = 2500          # de knoppen op het beeld gaan weg als de muis zo lang stil is
+WIT = "#ffffff"
 
 
 def appnaam() -> str:
@@ -62,6 +66,14 @@ def cache_map() -> Path:
 def video_filter() -> str:
     soorten = " ".join(f"*{e}" for e in sorted(vd.VIDEO_EXT))
     return t(f"Video's ({soorten});;Alle bestanden (*)", f"Videos ({soorten});;All files (*)")
+
+
+def minuten_tekst(ms: int) -> str:
+    m = max(1, round(ms / 60000))
+    if m < 60:
+        return t(f"{m} min", f"{m} min")
+    u, m = divmod(m, 60)
+    return t(f"{u} u {m} min", f"{u} h {m} min") if m else t(f"{u} uur", f"{u} h")
 
 
 # ===================================================================================================== achter de schermen
@@ -231,9 +243,9 @@ class Wakker:
         self.cookie = None
 
 
-# ===================================================================================================== plaatjes
+# ===================================================================================================== het overzicht
 
-def rond(pm: QPixmap, straal: float = 10) -> QPixmap:
+def rond(pm: QPixmap, straal: float = 12) -> QPixmap:
     uit = QPixmap(pm.size())
     uit.setDevicePixelRatio(pm.devicePixelRatio())
     uit.fill(Qt.GlobalColor.transparent)
@@ -251,41 +263,334 @@ def rond(pm: QPixmap, straal: float = 10) -> QPixmap:
 def voorbeeld(jpg: str, duur: int, voortgang: float | None) -> QPixmap:
     """Het plaatje in het overzicht: het beeld (of een filmpje als er nog geen is), de duur rechtsonder en een
     rood streepje voor hoe ver je was."""
-    pm = QPixmap(PB, PH)
-    pm.fill(QColor("#1c1c1f"))
+    dpr = 2.0
+    pm = QPixmap(int(PB * dpr), int(PH * dpr))
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(QColor("#232327"))
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
     beeld = QPixmap(jpg) if jpg else QPixmap()
     if not beeld.isNull():
-        b = beeld.scaled(PB, PH, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+        b = beeld.scaled(int(PB * dpr), int(PH * dpr), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                          Qt.TransformationMode.SmoothTransformation)
-        p.drawPixmap((PB - b.width()) // 2, (PH - b.height()) // 2, b)
+        b.setDevicePixelRatio(dpr)
+        p.drawPixmap(QPointF((PB - b.width() / dpr) / 2, (PH - b.height() / dpr) / 2), b)
     else:
-        icoon = bugos_ui.lijn_pixmap("film", "#8a8a90", 44, 1.6)
-        p.drawPixmap((PB - 44) // 2, (PH - 44) // 2, icoon)
+        verloop = QLinearGradient(0, 0, PB, PH)
+        verloop.setColorAt(0, QColor("#2c2c33"))
+        verloop.setColorAt(1, QColor("#1a1a1e"))
+        p.fillRect(QRectF(0, 0, PB, PH), verloop)
+        icoon = bugos_ui.lijn_pixmap("film", "#7d7d86", 88, 1.4)
+        icoon.setDevicePixelRatio(dpr)
+        p.drawPixmap(QPointF((PB - 44) / 2, (PH - 44) / 2), icoon)
     if duur > 0:
         tekst = sp.tijd_tekst(duur)
-        f = QFont(p.font())
-        f.setPointSizeF(max(7.5, f.pointSizeF() * 0.85))
+        f = QFont(QApplication.font())
+        f.setPixelSize(bugos_ui.px(12))
         f.setWeight(QFont.Weight.DemiBold)
         p.setFont(f)
         br = p.fontMetrics().horizontalAdvance(tekst) + 12
         hg = p.fontMetrics().height() + 4
-        vak = QRectF(PB - br - 6, PH - hg - 9, br, hg)
+        vak = QRectF(PB - br - 8, PH - hg - (12 if voortgang is not None else 8), br, hg)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(0, 0, 0, 170))
-        p.drawRoundedRect(vak, 5, 5)
+        p.setBrush(QColor(0, 0, 0, 175))
+        p.drawRoundedRect(vak, 6, 6)
         p.setPen(QColor("white"))
         p.drawText(vak, Qt.AlignmentFlag.AlignCenter, tekst)
     if voortgang is not None:
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(255, 255, 255, 90))
+        p.setBrush(QColor(255, 255, 255, 70))
         p.drawRect(QRectF(0, PH - 4, PB, 4))
         p.setBrush(QColor(K["accent"]))
-        p.drawRect(QRectF(0, PH - 4, PB * voortgang, 4))
+        p.drawRect(QRectF(0, PH - 4, PB * max(0.02, voortgang), 4))
     p.end()
     return rond(pm)
+
+
+class Kaart(QStyledItemDelegate):
+    """Een video in het overzicht: het plaatje, de naam (vet) en een regel eronder ('Serie · nog 12 min')."""
+
+    def sizeHint(self, _opt, _index) -> QSize:  # noqa: N802
+        return QSize(PB + 20, PH + bugos_ui.px(62))
+
+    def paint(self, p: QPainter, opt, index) -> None:
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(opt.rect).adjusted(4, 2, -4, -2)
+        gekozen = bool(opt.state & QStyle.StateFlag.State_Selected)
+        onder = bool(opt.state & QStyle.StateFlag.State_MouseOver)
+        if gekozen or onder:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(K["accent_zacht"] if gekozen else K["knop"]))
+            p.drawRoundedRect(r, 16, 16)
+        x = r.x() + (r.width() - PB) / 2
+        y = r.y() + 6
+        icoon = index.data(Qt.ItemDataRole.DecorationRole)
+        if isinstance(icoon, QIcon):
+            pm = icoon.pixmap(QSize(PB, PH), 2.0)
+            p.drawPixmap(QRectF(x, y, PB, PH), pm, QRectF(pm.rect()))
+        if onder:
+            p.setPen(QPen(QColor(255, 255, 255, 60), 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(QRectF(x, y, PB, PH).adjusted(0.5, 0.5, -0.5, -0.5), 12, 12)
+        f = QFont(opt.font)
+        f.setPixelSize(bugos_ui.px(14))
+        f.setWeight(QFont.Weight.DemiBold)
+        p.setFont(f)
+        fm = p.fontMetrics()
+        p.setPen(QColor(K["tekst"]))
+        titel = fm.elidedText(index.data(Qt.ItemDataRole.DisplayRole) or "", Qt.TextElideMode.ElideRight, int(PB - 4))
+        p.drawText(QRectF(x + 2, y + PH + 8, PB - 4, fm.height()), Qt.AlignmentFlag.AlignLeft, titel)
+        meta = index.data(DATA + 2) or ""
+        if meta:
+            f2 = QFont(opt.font)
+            f2.setPixelSize(bugos_ui.px(12))
+            p.setFont(f2)
+            fm2 = p.fontMetrics()
+            p.setPen(QColor(K["tekst2"]))
+            p.drawText(QRectF(x + 2, y + PH + 10 + fm.height(), PB - 4, fm2.height()), Qt.AlignmentFlag.AlignLeft,
+                       fm2.elidedText(meta, Qt.TextElideMode.ElideRight, int(PB - 4)))
+        p.restore()
+
+
+def maak_rooster(horizontaal: bool = False) -> QListWidget:
+    lijst = QListWidget()
+    lijst.setObjectName("plank" if horizontaal else "lijst")
+    lijst.setViewMode(QListView.ViewMode.IconMode)
+    lijst.setMovement(QListView.Movement.Static)
+    lijst.setItemDelegate(Kaart(lijst))
+    lijst.setIconSize(QSize(PB, PH))
+    lijst.setGridSize(QSize(PB + 20, PH + bugos_ui.px(62)))
+    lijst.setUniformItemSizes(True)
+    lijst.setMouseTracking(True)
+    lijst.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+    lijst.setFrameShape(QFrame.Shape.NoFrame)
+    lijst.viewport().setAutoFillBackground(False)
+    if horizontaal:
+        lijst.setFlow(QListView.Flow.LeftToRight)
+        lijst.setWrapping(False)
+        lijst.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        lijst.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        lijst.setFixedHeight(PH + bugos_ui.px(62) + 14)
+    else:
+        lijst.setResizeMode(QListView.ResizeMode.Adjust)
+        lijst.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+    return lijst
+
+
+# ===================================================================================================== de speler
+
+class Doek(QWidget):
+    """Het beeld. Tekent de video zelf (de beelden komen uit een QVideoSink), met de ondertitels erop, en draagt de
+    knoppen: die liggen als lagen over het beeld (een QVideoWidget is een eigen venstertje waar niets overheen kan).
+
+    Signalen: geklikt (één klik, na de tijd van een dubbelklik), dubbel, wiel(+1/-1)."""
+    geklikt = Signal()
+    dubbel = Signal()
+    wiel = Signal(int)
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("doek")
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName(t("Video", "Video"))
+        self.sink = QVideoSink(self)
+        self.sink.videoFrameChanged.connect(self._nieuw_beeld)
+        self._frame = None
+        self._bron: QImage | None = None      # het laatste beeld van de video
+        self._beeld: QImage | None = None     # op de maat van het scherm
+        self.tekst = ""                       # de ondertitel nu
+        self.tekst_omhoog = 0                 # zoveel hoger als de knoppen er zijn
+        self.lagen: list[tuple[QWidget, str]] = []
+        self._klik = QTimer(self, singleShot=True, interval=QApplication.doubleClickInterval(),
+                            timeout=self.geklikt.emit)
+
+    # ------------------------------------------------------------------------------- beeld en tekst
+    def leeg(self) -> None:
+        self._frame = None
+        self._bron = None
+        self._beeld = None
+        self.tekst = ""
+        self.update()
+
+    def heeft_beeld(self) -> bool:
+        return self._frame is not None
+
+    def _nieuw_beeld(self, frame) -> None:
+        if not frame.isValid():
+            return
+        self._frame = frame
+        self._bron = None
+        self._beeld = None
+        self.update()
+
+    def zet_tekst(self, tekst: str) -> None:
+        tekst = (tekst or "").strip()
+        if tekst != self.tekst:
+            self.tekst = tekst
+            self.update()
+
+    def zet_omhoog(self, px: int) -> None:
+        if px != self.tekst_omhoog:
+            self.tekst_omhoog = px
+            if self.tekst:
+                self.update()
+
+    def beeld_vak(self) -> QRectF:
+        """Waar het beeld staat (zwarte randen eromheen als de verhouding anders is)."""
+        if self._bron is None and self._frame is not None:
+            self._bron = self._frame.toImage()
+        if self._bron is None or self._bron.isNull():
+            return QRectF(self.rect())
+        maat = self._bron.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
+        return QRectF((self.width() - maat.width()) / 2, (self.height() - maat.height()) / 2,
+                      maat.width(), maat.height())
+
+    def paintEvent(self, e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.fillRect(e.rect(), QColor("black"))
+        if self._frame is not None:
+            vak = self.beeld_vak()
+            if self._bron is not None and not self._bron.isNull():
+                dpr = self.devicePixelRatioF()
+                if self._beeld is None or self._beeld.size() != QSize(round(vak.width() * dpr),
+                                                                      round(vak.height() * dpr)):
+                    self._beeld = self._bron.scaled(QSize(round(vak.width() * dpr), round(vak.height() * dpr)),
+                                                    Qt.AspectRatioMode.IgnoreAspectRatio,
+                                                    Qt.TransformationMode.SmoothTransformation)
+                    self._beeld.setDevicePixelRatio(dpr)
+                p.drawImage(vak.topLeft(), self._beeld)
+        if self.tekst:
+            self._teken_tekst(p)
+        p.end()
+
+    def _teken_tekst(self, p: QPainter) -> None:
+        """Ondertitels zoals in de bioscoop: witte letters met een zwarte rand, onderin het beeld (en omhoog als de
+        knoppen er zijn). Te lange regels gaan netjes over twee regels."""
+        vak = self.beeld_vak()
+        grootte = max(15.0, min(54.0, vak.height() * 0.05))
+        f = QFont(self.font())
+        f.setPixelSize(int(grootte))
+        f.setWeight(QFont.Weight.DemiBold)
+        fm = QFontMetricsF(f)
+        breed = vak.width() * 0.88
+        regels: list[str] = []
+        for regel in self.tekst.split("\n"):
+            woorden, nu = regel.split(), ""
+            for w in woorden:
+                proef = f"{nu} {w}".strip()
+                if nu and fm.horizontalAdvance(proef) > breed:
+                    regels.append(nu)
+                    nu = w
+                else:
+                    nu = proef
+            if nu:
+                regels.append(nu)
+        hoogte = fm.lineSpacing()
+        onder = min(vak.bottom(), self.height() - self.tekst_omhoog) - max(grootte * 0.9, vak.height() * 0.05)
+        pad = QPainterPath()
+        for i, regel in enumerate(reversed(regels)):
+            x = vak.center().x() - fm.horizontalAdvance(regel) / 2
+            pad.addText(QPointF(x, onder - i * hoogte), f, regel)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.strokePath(pad, QPen(QColor(0, 0, 0, 220), max(3.0, grootte / 6.5), Qt.PenStyle.SolidLine,
+                               Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        p.fillPath(pad, QColor("white"))
+
+    # ------------------------------------------------------------------------------- de lagen erop
+    def leg(self, w: QWidget, plek: str) -> None:
+        """plek: 'boven', 'onder' (volle breedte), 'midden', 'melding' (een stukje boven het midden)."""
+        w.setParent(self)
+        self.lagen.append((w, plek))
+        self.schik()
+
+    def schik(self) -> None:
+        br, hg = self.width(), self.height()
+        for w, plek in self.lagen:
+            s = w.sizeHint()
+            if plek == "boven":
+                w.setGeometry(0, 0, br, s.height())
+            elif plek == "onder":
+                w.setGeometry(0, hg - s.height(), br, s.height())
+            elif plek == "midden":
+                breedte = min(s.width(), br - 32)
+                w.setGeometry((br - breedte) // 2, (hg - s.height()) // 2, breedte, s.height())
+            elif plek == "melding":
+                w.setGeometry((br - s.width()) // 2, max(70, int(hg * 0.2)), s.width(), s.height())
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._beeld = None
+        self.schik()
+
+    # ------------------------------------------------------------------------------- de muis
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._klik.start()
+            e.accept()
+            return
+        super().mousePressEvent(e)
+
+    def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._klik.stop()
+            self.dubbel.emit()
+            e.accept()
+            return
+        super().mouseDoubleClickEvent(e)
+
+    def wheelEvent(self, e) -> None:  # noqa: N802
+        d = e.angleDelta().y()
+        if d:
+            self.wiel.emit(1 if d > 0 else -1)
+        e.accept()
+
+
+class Verloop(QWidget):
+    """Een laag over het beeld met een zacht donker verloop (boven: van zwart naar niets, onder: andersom), zodat
+    witte knoppen en tekst op elk beeld leesbaar zijn. Klikken erop gaan niet door naar het beeld."""
+
+    def __init__(self, onder: bool):
+        super().__init__()
+        self.onder = onder
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        g = QLinearGradient(0, 0, 0, self.height())
+        donker, niets = QColor(0, 0, 0, 185 if self.onder else 160), QColor(0, 0, 0, 0)
+        g.setColorAt(0, niets if self.onder else donker)
+        g.setColorAt(1, donker if self.onder else niets)
+        p.fillRect(self.rect(), g)
+        p.end()
+
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        e.accept()
+
+    def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
+        e.accept()
+
+
+def beeldknop(icoon: str, tip: str, maat: int = 40, icoon_maat: int = 22) -> QPushButton:
+    """Een rond, doorzichtig knopje met een wit icoon, voor op het beeld."""
+    k = QPushButton()
+    k.setObjectName("beeldknop")
+    k.setFixedSize(maat, maat)
+    k.setIcon(lijn_icoon(icoon, WIT, icoon_maat, gekozen=None))
+    k.setIconSize(QSize(icoon_maat, icoon_maat))
+    k.setToolTip(tip)
+    k.setAccessibleName(tip)
+    k.setCursor(Qt.CursorShape.PointingHandCursor)
+    k.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+    return k
+
+
+def zet_icoon(k: QPushButton, icoon: str, kleur: str = WIT) -> None:
+    maat = k.iconSize().width()
+    k.setIcon(lijn_icoon(icoon, kleur, maat, gekozen=None))
 
 
 # ===================================================================================================== het venster
@@ -295,7 +600,7 @@ class Videos(QWidget):
         super().__init__()
         self.setObjectName("videos")
         self.setWindowTitle(appnaam())
-        self.resize(*bugos_ui.schermmaat((bugos_ui.px(1080), bugos_ui.px(700)))[0])
+        self.resize(*bugos_ui.schermmaat((bugos_ui.px(1120), bugos_ui.px(720)))[0])
         self.setMinimumSize(560, 400)
         self.setAcceptDrops(True)
         self.inst = vd.lees_instellingen(INSTELLINGEN)
@@ -309,13 +614,12 @@ class Videos(QWidget):
         self.ondertitel: vd.Ondertitel | None = None      # het gekozen bestand (None: uit of uit de video zelf)
         self._hervat_naar = 0
         self._was_maximaal = False
-        self._laatste_klik = (0, 0)
         self.wakker = Wakker()
 
         self.maker = Plaatjesmaker(self)
         self.maker.klaar.connect(self._plaatje_klaar)
 
-        # De speler.
+        # De speler. Het beeld tekent Doek zelf, zodat de knoppen erover kunnen liggen.
         self.speler = QMediaPlayer(self)
         self.audio = QAudioOutput(self)
         self.speler.setAudioOutput(self.audio)
@@ -323,13 +627,14 @@ class Videos(QWidget):
         self.speler.playbackStateChanged.connect(self._speelstand)
         self.speler.errorOccurred.connect(self._fout)
         self.speler.tracksChanged.connect(self._sporen_bekend)
+        self.speler.positionChanged.connect(self._tijd_bij)
+        self.speler.durationChanged.connect(lambda _d: self._tijd_bij(self.speler.position()))
 
         self._melding_klok = QTimer(self, singleShot=True, interval=8000, timeout=lambda: self.melding(""))
         self._onthoud_klok = QTimer(self, interval=5000, timeout=self.onthoud)
         self._ondertitel_klok = QTimer(self, interval=100, timeout=self._ondertitel_bij)
         self._verberg_klok = QTimer(self, singleShot=True, interval=VERBERG_MS, timeout=self._verberg_balken)
-        self._klik_klok = QTimer(self, singleShot=True, timeout=self.speel_pauze)
-        self._klik_klok.setInterval(QApplication.doubleClickInterval())
+        self._osd_klok = QTimer(self, singleShot=True, timeout=self._osd_weg)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -353,16 +658,23 @@ class Videos(QWidget):
             self.open_paden(paden)
         else:
             self.toon("overzicht")
+            self.lijst.setFocus()       # niet het zoekveld: dat gaf meteen een rode rand
 
-    # --------------------------------------------------------------------------------------------- opbouw
+    # --------------------------------------------------------------------------------------------- opbouw: overzicht
     def _maak_overzicht(self) -> QWidget:
         w = QWidget()
+        w.setObjectName("overzicht")
         lay = QVBoxLayout(w)
-        lay.setContentsMargins(24, 18, 24, 0)
-        lay.setSpacing(12)
+        lay.setContentsMargins(28, 22, 28, 0)
+        lay.setSpacing(10)
         kop = QHBoxLayout()
         kop.setSpacing(8)
-        kop.addWidget(label(appnaam(), "kop2", wrap=False))
+        titels = QVBoxLayout()
+        titels.setSpacing(0)
+        titels.addWidget(label(appnaam(), "titel", wrap=False))
+        self.o_aantal = label("", "klein", wrap=False)
+        titels.addWidget(self.o_aantal)
+        kop.addLayout(titels)
         kop.addStretch(1)
         self.zoekveld = QLineEdit()
         self.zoekveld.setPlaceholderText(t("Zoeken", "Search"))
@@ -370,48 +682,58 @@ class Videos(QWidget):
         self.zoekveld.setMaximumWidth(bugos_ui.px(260))
         self.zoekveld.addAction(lijn_icoon("zoek", "tekst2", 16, gekozen=None), QLineEdit.ActionPosition.LeadingPosition)
         self.zoekveld.textChanged.connect(self._filter)
-        kop.addWidget(self.zoekveld)
+        kop.addWidget(self.zoekveld, 0, Qt.AlignmentFlag.AlignVCenter)
         self.k_mappen = Knop(t("Mappen", "Folders"), "", "lijn:map")
         self.k_mappen.clicked.connect(self._mappen_menu)
-        kop.addWidget(self.k_mappen)
-        k_open = Knop(t("Openen", "Open"), "", "lijn:openen")
+        kop.addWidget(self.k_mappen, 0, Qt.AlignmentFlag.AlignVCenter)
+        k_open = Knop(t("Openen", "Open"), "hoofd", "lijn:openen")
         k_open.setToolTip(t("Een video openen (Ctrl+O)", "Open a video (Ctrl+O)"))
         k_open.clicked.connect(self.kies_bestand)
-        kop.addWidget(k_open)
+        kop.addWidget(k_open, 0, Qt.AlignmentFlag.AlignVCenter)
         lay.addLayout(kop)
+        lay.addSpacing(6)
+
         self.o_stapel = QStackedWidget()
-        self.lijst = QListWidget()
-        self.lijst.setObjectName("lijst")
-        self.lijst.setViewMode(QListView.ViewMode.IconMode)
-        self.lijst.setResizeMode(QListView.ResizeMode.Adjust)
-        self.lijst.setMovement(QListView.Movement.Static)
-        self.lijst.setIconSize(QSize(PB, PH))
-        self.lijst.setGridSize(QSize(PB + 20, PH + 58))
-        self.lijst.setWordWrap(True)
-        self.lijst.setUniformItemSizes(True)
-        self.lijst.setSpacing(4)
-        self.lijst.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.lijst.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        inhoud = QWidget()
+        il = QVBoxLayout(inhoud)
+        il.setContentsMargins(0, 0, 0, 0)
+        il.setSpacing(4)
+        # Verder kijken: de video's waar je middenin zat.
+        self.k_verder = label(t("Verder kijken", "Continue watching"), "kop3", wrap=False)
+        il.addWidget(self.k_verder)
+        self.plank = maak_rooster(horizontaal=True)
+        self.plank.itemActivated.connect(lambda it: self.open_video(it.data(DATA)))
+        self.plank.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.plank.customContextMenuRequested.connect(lambda punt: self._video_menu(self.plank, punt))
+        il.addWidget(self.plank)
+        self.k_alles = label(t("Alle video's", "All videos"), "kop3", wrap=False)
+        il.addWidget(self.k_alles)
+        self.lijst = maak_rooster()
         self.lijst.itemActivated.connect(lambda it: self.open_video(it.data(DATA)))
         self.lijst.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.lijst.customContextMenuRequested.connect(self._video_menu)
+        self.lijst.customContextMenuRequested.connect(lambda punt: self._video_menu(self.lijst, punt))
         self.lijst.verticalScrollBar().valueChanged.connect(lambda _v: self._vraag_zichtbare())
-        self.o_stapel.addWidget(self.lijst)
+        il.addWidget(self.lijst, 1)
+        self.o_inhoud = inhoud
+        self.o_stapel.addWidget(inhoud)
+
         # Leeg: uitleg.
         leeg = QWidget()
         ll = QVBoxLayout(leeg)
+        ll.setSpacing(8)
         ll.addStretch(1)
         icoon = label("", wrap=False)
-        icoon.setPixmap(lijn_icoon("film", "tekst2", 64, gekozen=None).pixmap(64, 64))
+        icoon.setPixmap(lijn_icoon("film", "tekst3", 72, gekozen=None).pixmap(72, 72))
         icoon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         ll.addWidget(icoon)
         self.leeg_titel = label(t("Nog geen video's", "No videos yet"), "kop2", wrap=True)
         self.leeg_titel.setAlignment(Qt.AlignmentFlag.AlignCenter)
         ll.addWidget(self.leeg_titel)
         self.leeg_uitleg = label(t("Zet video's in je map Video's, of sleep een video hierheen.",
-                                   "Put videos in your Videos folder, or drag a video here."), "klein", wrap=True)
+                                   "Put videos in your Videos folder, or drag a video here."), "sub", wrap=True)
         self.leeg_uitleg.setAlignment(Qt.AlignmentFlag.AlignCenter)
         ll.addWidget(self.leeg_uitleg)
+        ll.addSpacing(8)
         rij = QHBoxLayout()
         rij.addStretch(1)
         self.k_leeg_open = Knop(t("Map Video's openen", "Open Videos folder"), "", "lijn:map_open")
@@ -429,99 +751,168 @@ class Videos(QWidget):
         self.o_banner = Banner("", "info")
         self.o_banner.hide()
         lay.addWidget(self.o_banner)
+        lay.addSpacing(8)
         return w
 
+    # --------------------------------------------------------------------------------------------- opbouw: speler
     def _maak_speler(self) -> QWidget:
-        w = QWidget()
-        w.setObjectName("spelervlak")
-        lay = QVBoxLayout(w)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(0)
-        # Boven: terug en de naam.
-        self.s_boven = QFrame()
-        self.s_boven.setObjectName("bovenbalk")
+        self.doek = Doek()
+        self.doek.geklikt.connect(self.speel_pauze)
+        self.doek.dubbel.connect(self.wissel_vol_scherm)
+        self.doek.wiel.connect(lambda r: self.zet_volume_stap(5 * r))
+        self.speler.setVideoSink(self.doek.sink)
+        # Ondertitels uit de video zelf (mkv) komen via de sink binnen; die van een bestand zet _ondertitel_bij.
+        self.doek.sink.subtitleTextChanged.connect(
+            lambda tekst: self.doek.zet_tekst(tekst) if self.ondertitel is None else None)
+        self.beeld = self.doek
+
+        # Boven: terug, de naam en de map, en rechts 'Vanaf het begin' of 'Volgende'.
+        self.s_boven = Verloop(onder=False)
+        self.s_boven.setObjectName("bovenlaag")
         bl = QHBoxLayout(self.s_boven)
-        bl.setContentsMargins(10, 6, 14, 6)
-        bl.setSpacing(8)
-        self.k_terug = ronde_knop("terug", t("Terug naar je video's (Backspace)", "Back to your videos (Backspace)"),
-                                  klein=True)
+        bl.setContentsMargins(14, 12, 18, 34)
+        bl.setSpacing(10)
+        self.k_terug = beeldknop("terug", t("Terug naar je video's (Backspace)", "Back to your videos (Backspace)"))
         self.k_terug.clicked.connect(self.terug)
-        bl.addWidget(self.k_terug)
+        bl.addWidget(self.k_terug, 0, Qt.AlignmentFlag.AlignTop)
+        namen = QVBoxLayout()
+        namen.setSpacing(0)
         self.s_titel = label("", "", wrap=False)
         self.s_titel.setObjectName("stitel")
         self.s_titel.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        bl.addWidget(self.s_titel, 1)
-        self.k_begin = Knop(t("Vanaf het begin", "From the start"), "", "lijn:draai_links")
+        self.s_map = label("", "", wrap=False)
+        self.s_map.setObjectName("smap")
+        self.s_map.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        namen.addWidget(self.s_titel)
+        namen.addWidget(self.s_map)
+        bl.addLayout(namen, 1)
+        self.k_begin = QPushButton(t("Vanaf het begin", "From the start"))
+        self.k_begin.setObjectName("pil")
+        self.k_begin.setIcon(lijn_icoon("draai_links", WIT, 16, gekozen=None))
+        self.k_begin.setCursor(Qt.CursorShape.PointingHandCursor)
         self.k_begin.clicked.connect(self.vanaf_begin)
         self.k_begin.hide()
-        bl.addWidget(self.k_begin)
-        self.k_hierna = Knop("", "hoofd", "lijn:volgende_nummer")
+        bl.addWidget(self.k_begin, 0, Qt.AlignmentFlag.AlignTop)
+        self.k_hierna = QPushButton("")
+        self.k_hierna.setObjectName("pil_hoofd")
+        self.k_hierna.setIcon(lijn_icoon("volgende_nummer", WIT, 16, gekozen=None))
+        self.k_hierna.setCursor(Qt.CursorShape.PointingHandCursor)
         self.k_hierna.clicked.connect(self.volgende)
         self.k_hierna.hide()
-        bl.addWidget(self.k_hierna)
-        lay.addWidget(self.s_boven)
-        self.banner = Banner("", "info")
-        self.banner_rand = QWidget()
-        brl = QVBoxLayout(self.banner_rand)
-        brl.setContentsMargins(12, 8, 12, 8)
-        brl.addWidget(self.banner)
-        self.banner_rand.hide()
-        lay.addWidget(self.banner_rand)
-        # Het beeld.
-        self.beeld = QVideoWidget()
-        self.beeld.setObjectName("beeld")
-        self.beeld.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.beeld.setMinimumSize(200, 120)
-        self.beeld.setAccessibleName(t("Video", "Video"))
-        self.speler.setVideoOutput(self.beeld)
-        lay.addWidget(self.beeld, 1)
-        # Onder: de tijd en de knoppen.
-        self.s_onder = QFrame()
-        self.s_onder.setObjectName("onderbalk")
+        bl.addWidget(self.k_hierna, 0, Qt.AlignmentFlag.AlignTop)
+        self.doek.leg(self.s_boven, "boven")
+
+        # Onder: de tijdbalk over de hele breedte, daaronder de knoppen.
+        self.s_onder = Verloop(onder=True)
+        self.s_onder.setObjectName("onderlaag")
         ol = QVBoxLayout(self.s_onder)
-        ol.setContentsMargins(14, 6, 14, 8)
+        ol.setContentsMargins(18, 44, 18, 12)
         ol.setSpacing(2)
         self.tijdbalk = sp.Tijdbalk(self.speler)
+        self.tijdbalk.nu.hide()
+        self.tijdbalk.totaal.hide()
         self.tijdbalk.schuif.setAccessibleName(t("Waar je bent in de video", "Position"))
         ol.addWidget(self.tijdbalk)
         rij = QHBoxLayout()
-        rij.setSpacing(6)
-        self.k_vorige = ronde_knop("vorige_nummer", t("Vorige video in de map (Shift+N)",
-                                                      "Previous video in the folder (Shift+N)"), klein=True)
-        self.k_vorige.clicked.connect(self.vorige)
-        self.k_terugspoel = ronde_knop("terugspoelen", t("10 seconden terug (←)", "Back 10 seconds (←)"), klein=True)
-        self.k_terugspoel.clicked.connect(lambda: self.spring(-STAP_MS))
-        self.k_speel = QPushButton()
-        self.k_speel.setObjectName("speelknop")
-        self.k_speel.setFixedSize(QSize(bugos_ui.px(42), bugos_ui.px(42)))
-        self.k_speel.setIconSize(QSize(20, 20))
-        self.k_speel.setCursor(Qt.CursorShape.PointingHandCursor)
+        rij.setSpacing(4)
+        self.k_speel = beeldknop("afspelen", t("Afspelen (spatie)", "Play (space)"), 46, 24)
         self.k_speel.clicked.connect(self.speel_pauze)
-        self.k_vooruit = ronde_knop("vooruitspoelen", t("10 seconden vooruit (→)", "Forward 10 seconds (→)"),
-                                    klein=True)
+        self.k_terugspoel = beeldknop("terugspoelen", t("10 seconden terug (←)", "Back 10 seconds (←)"))
+        self.k_terugspoel.clicked.connect(lambda: self.spring(-STAP_MS))
+        self.k_vooruit = beeldknop("vooruitspoelen", t("10 seconden vooruit (→)", "Forward 10 seconds (→)"))
         self.k_vooruit.clicked.connect(lambda: self.spring(STAP_MS))
-        self.k_volgende = ronde_knop("volgende_nummer", t("Volgende video in de map (N)",
-                                                          "Next video in the folder (N)"), klein=True)
+        self.k_vorige = beeldknop("vorige_nummer", t("Vorige video in de map (Shift+N)",
+                                                     "Previous video in the folder (Shift+N)"))
+        self.k_vorige.clicked.connect(self.vorige)
+        self.k_volgende = beeldknop("volgende_nummer", t("Volgende video in de map (N)",
+                                                         "Next video in the folder (N)"))
         self.k_volgende.clicked.connect(self.volgende)
-        for k in (self.k_vorige, self.k_terugspoel, self.k_speel, self.k_vooruit, self.k_volgende):
-            k.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        for k in (self.k_speel, self.k_terugspoel, self.k_vooruit, self.k_vorige, self.k_volgende):
             rij.addWidget(k)
-        rij.addStretch(1)
-        self.volume = sp.Volume(self.inst["volume"])
+        rij.addSpacing(4)
+        self.volume = sp.Volume(self.inst["volume"], kleur=WIT, breedte=bugos_ui.px(96))
         self.volume.veranderd.connect(self._volume)
         rij.addWidget(self.volume)
-        self.k_ondertitel = ronde_knop("ondertitel", t("Ondertitels (C)", "Subtitles (C)"), klein=True)
+        rij.addSpacing(10)
+        self.s_tijd = label("0:00 / 0:00", "", wrap=False)
+        self.s_tijd.setObjectName("stijd")
+        rij.addWidget(self.s_tijd)
+        rij.addStretch(1)
+        self.k_snelheid = QPushButton("1×")
+        self.k_snelheid.setObjectName("pil")
+        self.k_snelheid.setToolTip(t("Snelheid ([ en ])", "Speed ([ and ])"))
+        self.k_snelheid.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.k_snelheid.clicked.connect(self._snelheid_menu)
+        self.k_snelheid.hide()
+        rij.addWidget(self.k_snelheid)
+        self.k_ondertitel = beeldknop("ondertitel", t("Ondertitels (C)", "Subtitles (C)"))
         self.k_ondertitel.clicked.connect(self._ondertitel_menu)
-        self.k_meer = ronde_knop("meer", t("Meer: snelheid, geluid", "More: speed, audio"), klein=True)
+        self.k_meer = beeldknop("meer", t("Meer: snelheid, geluid", "More: speed, audio"))
         self.k_meer.clicked.connect(self._meer_menu)
-        self.k_vol = ronde_knop("vol_scherm", t("Volledig scherm (F)", "Full screen (F)"), klein=True)
+        self.k_vol = beeldknop("vol_scherm", t("Volledig scherm (F)", "Full screen (F)"))
         self.k_vol.clicked.connect(self.wissel_vol_scherm)
         for k in (self.k_ondertitel, self.k_meer, self.k_vol):
-            k.setFocusPolicy(Qt.FocusPolicy.TabFocus)
             rij.addWidget(k)
         ol.addLayout(rij)
-        lay.addWidget(self.s_onder)
-        return w
+        self.doek.leg(self.s_onder, "onder")
+
+        # Midden: een grote afspeelknop als de video stilstaat.
+        self.k_groot = QPushButton()
+        self.k_groot.setObjectName("grootspeel")
+        self.k_groot.setFixedSize(bugos_ui.px(84), bugos_ui.px(84))
+        self.k_groot.setIcon(lijn_icoon("afspelen", WIT, 40, gekozen=None))
+        self.k_groot.setIconSize(QSize(40, 40))
+        self.k_groot.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.k_groot.setToolTip(t("Afspelen", "Play"))
+        self.k_groot.setAccessibleName(t("Afspelen", "Play"))
+        self.k_groot.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.k_groot.clicked.connect(self.speel_pauze)
+        self.k_groot.hide()
+        self.doek.leg(self.k_groot, "midden")
+
+        # Even een melding op het beeld: '+10 s', 'Volume 60%', 'Ondertitels uit'.
+        self.osd = label("", "", wrap=False)
+        self.osd.setObjectName("osd")
+        self.osd.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._osd_effect = QGraphicsOpacityEffect(self.osd)
+        self.osd.setGraphicsEffect(self._osd_effect)
+        self._osd_anim = QPropertyAnimation(self._osd_effect, b"opacity", self)
+        self._osd_anim.setDuration(260)
+        self._osd_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._osd_anim.finished.connect(lambda: self.osd.hide() if self._osd_effect.opacity() < 0.05 else None)
+        self.osd.hide()
+        self.doek.leg(self.osd, "melding")
+
+        # Als het niet lukt: een vlak in het midden met wat er mis is en wat je kunt doen.
+        self.foutvlak = QFrame()
+        self.foutvlak.setObjectName("foutvlak")
+        fl = QVBoxLayout(self.foutvlak)
+        fl.setContentsMargins(26, 22, 26, 22)
+        fl.setSpacing(10)
+        ic = label("", wrap=False)
+        ic.setPixmap(lijn_icoon("uitroep", WIT, 36, gekozen=None).pixmap(36, 36))
+        ic.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        fl.addWidget(ic)
+        self.fout_tekst = label("", "", wrap=True)
+        self.fout_tekst.setObjectName("fouttekst")
+        self.fout_tekst.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        fl.addWidget(self.fout_tekst)
+        fr = QHBoxLayout()
+        fr.addStretch(1)
+        k = QPushButton(t("Terug naar je video's", "Back to your videos"))
+        k.setObjectName("pil")
+        k.clicked.connect(self.terug)
+        fr.addWidget(k)
+        k = QPushButton(t("Andere video openen", "Open another video"))
+        k.setObjectName("pil_hoofd")
+        k.clicked.connect(self.kies_bestand)
+        fr.addWidget(k)
+        fr.addStretch(1)
+        fl.addLayout(fr)
+        self.foutvlak.setFixedWidth(bugos_ui.px(460))
+        self.foutvlak.hide()
+        self.doek.leg(self.foutvlak, "midden")
+        return self.doek
 
     def _actie(self, toetsen, doe, overal: bool = False) -> QAction:
         a = QAction(self)
@@ -536,8 +927,8 @@ class Videos(QWidget):
         self._actie(("Ctrl+W", "Ctrl+Q"), self.close, overal=True)
         self._actie(("F11",), self.wissel_vol_scherm)
         self._actie(("F7",), self.volume.wissel, overal=True)
-        self._actie(("F8",), lambda: self.volume.stap(-10), overal=True)
-        self._actie(("F9",), lambda: self.volume.stap(10), overal=True)
+        self._actie(("F8",), lambda: self.zet_volume_stap(-10), overal=True)
+        self._actie(("F9",), lambda: self.zet_volume_stap(10), overal=True)
         self._actie(("Ctrl+F",), self._naar_zoeken, overal=True)
         self._actie(("Alt+Left",), self.terug)
 
@@ -562,7 +953,7 @@ class Videos(QWidget):
             Qt.Key.Key_Space: self.speel_pauze, Qt.Key.Key_K: self.speel_pauze,
             Qt.Key.Key_Left: lambda: self.spring(-STAP_MS), Qt.Key.Key_J: lambda: self.spring(-STAP_MS),
             Qt.Key.Key_Right: lambda: self.spring(STAP_MS), Qt.Key.Key_L: lambda: self.spring(STAP_MS),
-            Qt.Key.Key_Up: lambda: self.volume.stap(5), Qt.Key.Key_Down: lambda: self.volume.stap(-5),
+            Qt.Key.Key_Up: lambda: self.zet_volume_stap(5), Qt.Key.Key_Down: lambda: self.zet_volume_stap(-5),
             Qt.Key.Key_F: self.wissel_vol_scherm, Qt.Key.Key_M: self.volume.wissel,
             Qt.Key.Key_C: self.wissel_ondertitels, Qt.Key.Key_N: self.volgende,
             Qt.Key.Key_BracketLeft: lambda: self.zet_snelheid_stap(-1),
@@ -580,31 +971,62 @@ class Videos(QWidget):
             return
         if geen and Qt.Key.Key_0 <= k <= Qt.Key.Key_9 and self.speler.duration() > 0:
             self.speler.setPosition(self.speler.duration() * (k - Qt.Key.Key_0) // 10)
+            self._toon_balken()
             return
         if (geen or k in (Qt.Key.Key_BracketLeft, Qt.Key.Key_BracketRight)) and k in doen:
             doen[k]()
-            self._toon_balken()
+            if k not in (Qt.Key.Key_Space, Qt.Key.Key_K, Qt.Key.Key_F):
+                self._toon_balken()
             return
         super().keyPressEvent(e)
 
     def thema_veranderd(self) -> None:
+        # Het overzicht volgt licht/donker; de speler is altijd donker, zoals in de bioscoop.
+        straal = bugos_ui.px(42)
         self.setStyleSheet(f"""
-            QWidget#videos {{ background: {K['achter']}; }}
-            QWidget#spelervlak {{ background: black; }}
-            QVideoWidget#beeld {{ background: black; }}
-            QFrame#bovenbalk, QFrame#onderbalk {{ background: {K['vlak']}; }}
-            QFrame#bovenbalk {{ border-bottom: 1px solid {K['rand']}; }}
-            QFrame#onderbalk {{ border-top: 1px solid {K['rand']}; }}
-            QLabel#stitel {{ font-weight: 600; }}
-            QPushButton#speelknop {{ background: {K['knop_hoofd']}; border: none; border-radius: {bugos_ui.px(21)}px; }}
-            QPushButton#speelknop:hover {{ background: {K['knop_hoofd_hover']}; }}
-            QListWidget#lijst {{ background: transparent; border: none; }}
-            QListWidget#lijst::item {{ border-radius: 12px; padding: 6px; color: {K['tekst']}; }}
-            QListWidget#lijst::item:hover {{ background: {K['knop']}; }}
-            QListWidget#lijst::item:selected {{ background: {K['accent_zacht']}; color: {K['tekst']}; }}
+            QWidget#videos, QWidget#overzicht {{ background: {K['achter']}; }}
+            QListWidget#lijst, QListWidget#plank {{ background: transparent; border: none; }}
+            QWidget#doek {{ background: black; }}
+            QWidget#doek QLabel {{ color: white; }}
+            QLabel#stitel {{ font-size: {bugos_ui.px(17)}px; font-weight: 600; }}
+            QLabel#smap {{ color: rgba(255,255,255,0.7); font-size: {bugos_ui.px(13)}px; }}
+            QLabel#stijd {{ color: rgba(255,255,255,0.9); font-size: {bugos_ui.px(13)}px; font-weight: 500; }}
+            QPushButton#beeldknop, QWidget#doek QPushButton#rond_klein {{ background: transparent; border: none;
+                border-radius: 20px; padding: 0; }}
+            QPushButton#beeldknop {{ border-radius: {bugos_ui.px(23)}px; }}
+            QPushButton#beeldknop:hover, QWidget#doek QPushButton#rond_klein:hover {{
+                background: rgba(255,255,255,0.16); }}
+            QPushButton#beeldknop:pressed {{ background: rgba(255,255,255,0.26); }}
+            QPushButton#beeldknop:focus {{ border: 2px solid rgba(255,255,255,0.8); }}
+            QPushButton#beeldknop:disabled {{ background: transparent; }}
+            QPushButton#pil, QPushButton#pil_hoofd {{ background: rgba(255,255,255,0.16); color: white; border: none;
+                border-radius: 16px; padding: 7px 16px; font-weight: 600; }}
+            QPushButton#pil:hover {{ background: rgba(255,255,255,0.26); }}
+            QPushButton#pil_hoofd {{ background: {K['accent']}; }}
+            QPushButton#pil_hoofd:hover {{ background: {K['knop_hoofd_hover']}; }}
+            QPushButton#grootspeel {{ background: rgba(0,0,0,0.5); border: 2px solid rgba(255,255,255,0.85);
+                border-radius: {straal}px; padding-left: 5px; }}
+            QPushButton#grootspeel:hover {{ background: rgba(0,0,0,0.65); border-color: white; }}
+            QLabel#osd {{ background: rgba(20,20,22,0.82); color: white; border-radius: 18px; padding: 9px 20px;
+                font-size: {bugos_ui.px(15)}px; font-weight: 600; }}
+            QFrame#foutvlak {{ background: rgba(28,28,32,0.94); border: 1px solid rgba(255,255,255,0.12);
+                border-radius: 20px; }}
+            QLabel#fouttekst {{ color: white; font-size: {bugos_ui.px(15)}px; }}
+            QWidget#doek QSlider#tijdschuif {{ min-height: 22px; }}
+            QWidget#doek QSlider#tijdschuif::groove:horizontal {{ height: 4px; background: rgba(255,255,255,0.28);
+                border-radius: 2px; }}
+            QWidget#doek QSlider#tijdschuif::sub-page:horizontal {{ background: {K['accent']}; border-radius: 2px; }}
+            QWidget#doek QSlider#tijdschuif::handle:horizontal {{ background: {K['accent']}; border: none;
+                width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; }}
+            QWidget#doek QSlider#tijdschuif::handle:horizontal:hover {{ background: white; }}
+            QWidget#doek QSlider#volumeschuif::groove:horizontal {{ height: 4px; background: rgba(255,255,255,0.28);
+                border-radius: 2px; }}
+            QWidget#doek QSlider#volumeschuif::sub-page:horizontal {{ background: white; border-radius: 2px; }}
+            QWidget#doek QSlider#volumeschuif::handle:horizontal {{ background: white; border: none; width: 12px;
+                height: 12px; margin: -4px 0; border-radius: 6px; }}
         """ + sp.schuif_stijl())
-        self.banner.thema_veranderd()
         self.o_banner.thema_veranderd()
+        self.volume._icoon()
         self._knoppen_bij()
         if self.videos:
             self.vul_lijst()
@@ -633,45 +1055,89 @@ class Videos(QWidget):
             QApplication.processEvents()
             QApplication.processEvents()
 
+    def _maak_item(self, pad: str) -> QListWidgetItem:
+        it = QListWidgetItem(vd.toon_naam(pad))
+        it.setData(DATA, pad)
+        it.setToolTip(pad)
+        self._zet_plaatje(it)
+        return it
+
     def vul_lijst(self) -> None:
         self.lijst.clear()
         for pad in self.videos:
-            it = QListWidgetItem(vd.toon_naam(pad))
-            it.setData(DATA, pad)
-            it.setToolTip(pad)
-            it.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
-            self._zet_plaatje(it)
-            self.lijst.addItem(it)
+            self.lijst.addItem(self._maak_item(pad))
+        self.vul_plank()
+        n = len(self.videos)
+        self.o_aantal.setText(t(f"{n} video's" if n != 1 else "1 video", f"{n} videos" if n != 1 else "1 video")
+                              if n else "")
         self._filter(self.zoekveld.text())
-        self._leeg_bij()
         QTimer.singleShot(0, self._vraag_zichtbare)
+
+    def vul_plank(self) -> None:
+        """Verder kijken: de video's waar je middenin zat, de laatst bekeken eerst."""
+        self.plank.clear()
+        bekend = set(self.videos)
+        verder = [p for p in self.plekken.data if p in bekend and os.path.isfile(p)]
+        verder.sort(key=lambda p: -self.plekken.data[p].get("tijd", 0))
+        for pad in verder[:12]:
+            self.plank.addItem(self._maak_item(pad))
+        self._plank_bij()
+
+    def _plank_bij(self) -> None:
+        zichtbaar = self.plank.count() > 0 and not self.zoekveld.text().strip()
+        self.k_verder.setVisible(zichtbaar)
+        self.plank.setVisible(zichtbaar)
+        self.k_alles.setVisible(zichtbaar)
+
+    def _submap(self, pad: str) -> str:
+        """De naam van de map van een video, als dat niet een van je videomappen zelf is ('Serie')."""
+        map_ = os.path.abspath(os.path.dirname(pad))
+        if map_ in [os.path.abspath(m) for m in self.inst["mappen"]] or map_ == os.path.abspath(videomap()):
+            return ""
+        return os.path.basename(map_)
+
+    def _meta(self, pad: str, duur: int) -> str:
+        delen: list[str] = [self._submap(pad)]
+        v = self.plekken.voortgang(pad)
+        if v is not None and duur > 0:
+            delen.append(t(f"nog {minuten_tekst(int(duur * (1 - v)))}", f"{minuten_tekst(int(duur * (1 - v)))} left"))
+        else:
+            try:
+                tijd = QDateTime.fromSecsSinceEpoch(int(os.path.getmtime(pad)))
+                delen.append(QLocale().toString(tijd.date(), t("d MMM yyyy", "MMM d, yyyy")))
+            except OSError:
+                pass
+        return " · ".join(d for d in delen if d)
 
     def _zet_plaatje(self, it: QListWidgetItem) -> None:
         pad = it.data(DATA)
         jpg, duur = self.maker.plaatje(pad)
         it.setIcon(QIcon(voorbeeld(jpg, duur, self.plekken.voortgang(pad))))
         it.setData(DATA + 1, bool(jpg))
+        it.setData(DATA + 2, self._meta(pad, duur))
+
+    def _items(self):
+        for lijst in (self.lijst, self.plank):
+            for i in range(lijst.count()):
+                yield lijst, lijst.item(i)
 
     def _vraag_zichtbare(self) -> None:
         """Alleen plaatjes maken voor wat je ziet (en een stukje verder): niet duizend video's tegelijk openen."""
         if not self.isVisible() or self.speelt_pagina():
             return
-        hoogte = self.lijst.viewport().height()
-        for i in range(self.lijst.count()):
-            it = self.lijst.item(i)
-            if it.isHidden() or it.data(DATA + 1):
+        for lijst, it in self._items():
+            if it.isHidden() or it.data(DATA + 1) or not lijst.isVisible():
                 continue
-            r = self.lijst.visualItemRect(it)
-            if r.bottom() >= -PH and r.top() <= hoogte + 2 * PH:
+            r = lijst.visualItemRect(it)
+            vp = lijst.viewport()
+            if r.bottom() >= -PH and r.top() <= vp.height() + 2 * PH and r.left() <= vp.width() + PB:
                 self.maker.vraag(it.data(DATA))
 
     def _plaatje_klaar(self, pad: str, _jpg: str, _duur: int) -> None:
-        for i in range(self.lijst.count()):
-            it = self.lijst.item(i)
+        for _lijst, it in self._items():
             if it.data(DATA) == pad:
                 self._zet_plaatje(it)
                 it.setData(DATA + 1, True)     # niet nog eens proberen, ook als het niet lukte
-                break
 
     def _filter(self, tekst: str) -> None:
         zoek = tekst.casefold().strip()
@@ -679,6 +1145,7 @@ class Videos(QWidget):
             it = self.lijst.item(i)
             it.setHidden(bool(zoek) and zoek not in it.text().casefold()
                          and zoek not in os.path.basename(it.data(DATA)).casefold())
+        self._plank_bij()
         self._leeg_bij()
         QTimer.singleShot(0, self._vraag_zichtbare)
 
@@ -693,10 +1160,10 @@ class Videos(QWidget):
             self.leeg_titel.setText(t("Niets gevonden", "Nothing found"))
             self.leeg_uitleg.setText(t(f"Geen video met '{self.zoekveld.text()}' in de naam.",
                                        f"No video with '{self.zoekveld.text()}' in its name."))
-        self.o_stapel.setCurrentWidget(self.lijst if zichtbaar else self.p_leeg)
+        self.o_stapel.setCurrentWidget(self.o_inhoud if zichtbaar else self.p_leeg)
 
-    def _video_menu(self, punt) -> None:
-        it = self.lijst.itemAt(punt)
+    def _video_menu(self, lijst: QListWidget, punt) -> None:
+        it = lijst.itemAt(punt)
         if it is None:
             return
         pad = it.data(DATA)
@@ -706,10 +1173,19 @@ class Videos(QWidget):
         if self.plekken.voortgang(pad) is not None:
             a = m.addAction(lijn_icoon("draai_links", "tekst", 18, gekozen=None), t("Vanaf het begin", "From the start"))
             a.triggered.connect(lambda: self.open_video(pad, vanaf_begin=True))
+            a = m.addAction(lijn_icoon("kruis", "tekst", 18, gekozen=None),
+                            t("Weghalen uit Verder kijken", "Remove from Continue watching"))
+            a.triggered.connect(lambda: self.vergeet(pad))
         m.addSeparator()
         a = m.addAction(lijn_icoon("map_open", "tekst", 18, gekozen=None), t("Laten zien in Bestanden", "Show in Files"))
         a.triggered.connect(lambda: start("bugos-files", pad))
-        m.exec(self.lijst.viewport().mapToGlobal(punt))
+        m.exec(lijst.viewport().mapToGlobal(punt))
+
+    def vergeet(self, pad: str) -> None:
+        self.plekken.vergeet(pad)
+        self.plekken.bewaar()
+        self.vernieuw_voortgang(pad)
+        self.vul_plank()
 
     def _mappen_menu(self) -> None:
         m = QMenu(self)
@@ -766,6 +1242,8 @@ class Videos(QWidget):
         else:
             if self.isFullScreen():
                 self.wissel_vol_scherm()
+            self._verberg_klok.stop()
+            self.unsetCursor()
             self.stapel.setCurrentWidget(self.p_overzicht)
             self.setWindowTitle(appnaam())
             QTimer.singleShot(0, self._vraag_zichtbare)
@@ -782,22 +1260,29 @@ class Videos(QWidget):
             self.onthoud()
         self.huidig = pad
         self.melding("")
+        self.foutvlak.hide()
         self.k_hierna.hide()
+        self.doek.leeg()
         self._hervat_naar = 0 if vanaf_begin else self.plekken.hervat(pad)
         self.k_begin.setVisible(self._hervat_naar > 0)
         self.s_titel.setText(vd.toon_naam(pad))
         self.s_titel.setToolTip(pad)
+        # Bovenin onder de naam: de map, maar alleen een eigen map (een serie), niet gewoon 'Video's'.
+        self.s_map.setText(self._submap(pad))
+        self.s_map.setVisible(bool(self.s_map.text()))
         self.tijdbalk.leeg()
         # Ondertitels: een bestand naast de video gaat vanzelf aan (als je ze aan had), het liefst in je eigen taal.
         self.ondertitels = vd.ondertitels_naast(pad)
         self._zet_ondertitel_bestand(self._beste_ondertitel() if self.inst["ondertitels"] else None, stil=True)
         self.speler.setActiveSubtitleTrack(-1)
+        # Eerst de speler in beeld: Qt kan de video al tijdens setSource laden (en dan meldt hij 'Verder bij ...').
+        self.toon("speler")
         self.speler.setSource(QUrl.fromLocalFile(pad))
         self.speler.setPlaybackRate(self.inst["snelheid"])
-        self.toon("speler")
         self.speler.play()
         self._knoppen_bij()
-        self.beeld.setFocus()
+        self._toon_balken()
+        self.doek.setFocus()
 
     def _beste_ondertitel(self) -> str | None:
         if not self.ondertitels:
@@ -819,8 +1304,7 @@ class Videos(QWidget):
             self.plekken.vergeet(self.huidig)
 
     def speel_pauze(self) -> None:
-        self._klik_klok.stop()
-        if self.huidig is None:
+        if self.huidig is None or self.foutvlak.isVisible():
             return
         if self.speler.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             self.speler.pause()
@@ -829,7 +1313,6 @@ class Videos(QWidget):
             if self.speler.mediaStatus() == QMediaPlayer.MediaStatus.EndOfMedia:
                 self.speler.setPosition(0)
             self.speler.play()
-        self._toon_balken()
 
     def spring(self, ms: int) -> None:
         if self.huidig is None or not self.speler.isSeekable():
@@ -840,6 +1323,7 @@ class Videos(QWidget):
             doel = min(doel, max(0, duur - 500))
         self.speler.setPosition(doel)
         self._ondertitel_bij()
+        self.osd_toon(t(f"{'+' if ms > 0 else '−'}{abs(ms) // 1000} s", f"{'+' if ms > 0 else '−'}{abs(ms) // 1000} s"))
 
     def volgende(self) -> None:
         if self.huidig and (p := vd.volgende_in_map(self.huidig, 1)):
@@ -859,13 +1343,13 @@ class Videos(QWidget):
         self.speler.pause()
         self.onthoud()
         self.plekken.bewaar()
-        self.vernieuw_voortgang()
+        self.vernieuw_voortgang(self.huidig)
+        self.vul_plank()
         self.toon("overzicht")
 
-    def vernieuw_voortgang(self) -> None:
-        for i in range(self.lijst.count()):
-            it = self.lijst.item(i)
-            if it.data(DATA) == self.huidig:
+    def vernieuw_voortgang(self, pad: str | None) -> None:
+        for _lijst, it in self._items():
+            if it.data(DATA) == pad:
                 self._zet_plaatje(it)
 
     def onthoud(self) -> None:
@@ -883,8 +1367,7 @@ class Videos(QWidget):
             naar, self._hervat_naar = self._hervat_naar, 0
             if 0 < naar < self.speler.duration():
                 self.speler.setPosition(naar)
-                self.melding(t(f"Verder gekeken bij {sp.tijd_tekst(naar)}.",
-                               f"Resumed at {sp.tijd_tekst(naar)}."), "info")
+                self.osd_toon(t(f"Verder bij {sp.tijd_tekst(naar)}", f"Resumed at {sp.tijd_tekst(naar)}"), 2500)
             else:
                 self.k_begin.hide()
         elif status == S.EndOfMedia:
@@ -896,8 +1379,7 @@ class Videos(QWidget):
             if volgende:
                 self.k_hierna.setText(t(f"Volgende: {vd.toon_naam(volgende)}", f"Next: {vd.toon_naam(volgende)}"))
                 self.k_hierna.show()
-            if self.isFullScreen():
-                self._toon_balken(blijf=True)
+            self._toon_balken(blijf=True)
         self._knoppen_bij()
 
     def _speelstand(self, stand) -> None:
@@ -907,41 +1389,92 @@ class Videos(QWidget):
             self._onthoud_klok.start()
             if self.k_begin.isVisible():
                 QTimer.singleShot(15000, self.k_begin.hide)
+            self._toon_balken()
         else:
             self.wakker.uit()
             self._onthoud_klok.stop()
-            if self.isFullScreen():
-                self._toon_balken(blijf=True)
+            self._toon_balken(blijf=True)
         self._knoppen_bij()
 
     def _fout(self, _fout, tekst: str) -> None:
         naam = vd.toon_naam(self.huidig) if self.huidig else ""
-        self.melding(t(f"'{naam}' speelt niet af ({tekst or 'onbekende fout'}). VLC uit de Winkel kan soms meer "
-                       "soorten video aan.",
-                       f"'{naam}' won't play ({tekst or 'unknown error'}). VLC from the Store can play more kinds "
-                       "of video."), "fout")
+        self.fout_tekst.setText(t(f"'{naam}' speelt niet af ({tekst or 'onbekende fout'}).\n"
+                                  "VLC uit de Winkel kan soms meer soorten video aan.",
+                                  f"'{naam}' won't play ({tekst or 'unknown error'}).\n"
+                                  "VLC from the Store can play more kinds of video."))
+        self.foutvlak.adjustSize()
+        self.doek.schik()
+        self.foutvlak.show()
+        self.foutvlak.raise_()
+        self.k_groot.hide()
+        self._toon_balken(blijf=True)
         self._knoppen_bij()
+
+    def _tijd_bij(self, ms: int) -> None:
+        duur = self.speler.duration()
+        self.s_tijd.setText(f"{sp.tijd_tekst(ms)} / {sp.tijd_tekst(duur)}" if duur > 0 else sp.tijd_tekst(ms))
 
     def _knoppen_bij(self) -> None:
         speelt = self.speler.playbackState() == QMediaPlayer.PlaybackState.PlayingState
-        self.k_speel.setIcon(lijn_icoon("pauze" if speelt else "afspelen", "#ffffff", 20, gekozen=None))
+        zet_icoon(self.k_speel, "pauze" if speelt else "afspelen")
         self.k_speel.setToolTip(t("Pauze (spatie)", "Pause (space)") if speelt else t("Afspelen (spatie)",
                                                                                       "Play (space)"))
         self.k_speel.setAccessibleName(self.k_speel.toolTip())
         heeft = self.huidig is not None
-        self.k_volgende.setEnabled(heeft and vd.volgende_in_map(self.huidig, 1) is not None)
-        self.k_vorige.setEnabled(heeft and vd.volgende_in_map(self.huidig, -1) is not None)
+        volgende = heeft and vd.volgende_in_map(self.huidig, 1) is not None
+        vorige = heeft and vd.volgende_in_map(self.huidig, -1) is not None
+        self.k_volgende.setEnabled(volgende)
+        self.k_vorige.setEnabled(vorige)
+        # Een losse video (niets ervoor of erna in de map): de knoppen voor de map hebben dan geen zin.
+        self.k_volgende.setVisible(volgende or vorige)
+        self.k_vorige.setVisible(volgende or vorige)
+        zet_icoon(self.k_volgende, "volgende_nummer", WIT if volgende else "#77777d")
+        zet_icoon(self.k_vorige, "vorige_nummer", WIT if vorige else "#77777d")
         vol = self.isFullScreen()
-        self.k_vol.setIcon(lijn_icoon("klein_scherm" if vol else "vol_scherm", "tekst2", 20, gekozen=None))
+        zet_icoon(self.k_vol, "klein_scherm" if vol else "vol_scherm")
         self.k_vol.setToolTip(t("Uit volledig scherm (Esc)", "Exit full screen (Esc)") if vol
                               else t("Volledig scherm (F)", "Full screen (F)"))
         aan = self.ondertitel is not None or self.speler.activeSubtitleTrack() >= 0
-        self.k_ondertitel.setIcon(lijn_icoon("ondertitel", "accent" if aan else "tekst2", 20, gekozen=None))
+        zet_icoon(self.k_ondertitel, "ondertitel", K["accent"] if aan else WIT)
+        snel = self.inst["snelheid"]
+        self.k_snelheid.setText(f"{snel:g}".replace(".", t(",", ".")) + "×")
+        self.k_snelheid.setVisible(snel != 1.0)
+        stil = not speelt and heeft and not self.foutvlak.isVisible() and \
+            self.speler.mediaStatus() not in (QMediaPlayer.MediaStatus.LoadingMedia,
+                                              QMediaPlayer.MediaStatus.NoMedia)
+        self.k_groot.setVisible(stil)
+        if stil:
+            self.k_groot.raise_()
+
+    def zet_volume_stap(self, delta: int) -> None:
+        self.volume.stap(delta)
+        self.osd_toon(t(f"Volume {self.volume.waarde}%", f"Volume {self.volume.waarde}%"))
 
     def _volume(self, waarde: int, uit: bool) -> None:
         self.audio.setMuted(uit)
         sp.zet_volume(self.audio, waarde)
         self.inst["volume"] = waarde
+        if self.speelt_pagina() and uit:
+            self.osd_toon(t("Geluid uit", "Muted"))
+
+    # --------------------------------------------------------------------------------------------- de melding op het beeld
+    def osd_toon(self, tekst: str, ms: int = 1100) -> None:
+        if not self.speelt_pagina():
+            return
+        self.osd.setText(tekst)
+        self.osd.adjustSize()
+        self.doek.schik()
+        self._osd_anim.stop()
+        self._osd_effect.setOpacity(1.0)
+        self.osd.show()
+        self.osd.raise_()
+        self._osd_klok.start(ms)
+
+    def _osd_weg(self) -> None:
+        self._osd_anim.stop()
+        self._osd_anim.setStartValue(self._osd_effect.opacity())
+        self._osd_anim.setEndValue(0.0)
+        self._osd_anim.start()
 
     # --------------------------------------------------------------------------------------------- ondertitels
     def _sporen_bekend(self) -> None:
@@ -980,32 +1513,27 @@ class Videos(QWidget):
             if self.ondertitel is not None and not len(self.ondertitel):
                 self.ondertitel = None
                 if not stil:
-                    self.melding(t("In dat bestand staan geen ondertitels die ik kan lezen.",
-                                   "That file has no subtitles I can read."), "let_op")
+                    self.osd_toon(t("In dat bestand staan geen ondertitels die ik kan lezen.",
+                                    "That file has no subtitles I can read."), 3000)
         if self.ondertitel is not None:
             self.speler.setActiveSubtitleTrack(-1)
             self._ondertitel_klok.start()
         else:
             self._ondertitel_klok.stop()
-        self._zet_tekst("")
+        self.doek.zet_tekst("")
         self._ondertitel_bij()
         self._knoppen_bij()
 
-    def _zet_tekst(self, tekst: str) -> None:
-        sink = self.beeld.videoSink()
-        if sink is not None and sink.subtitleText() != tekst:
-            sink.setSubtitleText(tekst)
-
     def _ondertitel_bij(self) -> None:
         if self.ondertitel is not None:
-            self._zet_tekst(self.ondertitel.op(self.speler.position()))
+            self.doek.zet_tekst(self.ondertitel.op(self.speler.position()))
 
     def kies_ondertitel(self, keuze) -> None:
         """keuze: None (uit), ('bestand', pad) of ('spoor', i)."""
         if keuze is None:
             self._zet_ondertitel_bestand(None)
             self.speler.setActiveSubtitleTrack(-1)
-            self._zet_tekst("")
+            self.doek.zet_tekst("")
             self.inst["ondertitels"] = False
         elif keuze[0] == "bestand":
             self._zet_ondertitel_bestand(keuze[1])
@@ -1019,17 +1547,16 @@ class Videos(QWidget):
     def wissel_ondertitels(self) -> None:
         if self.ondertitel is not None or self.speler.activeSubtitleTrack() >= 0:
             self.kies_ondertitel(None)
-            self.melding(t("Ondertitels uit.", "Subtitles off."))
+            self.osd_toon(t("Ondertitels uit", "Subtitles off"))
             return
         if self.ondertitels:
             self.kies_ondertitel(("bestand", self._beste_ondertitel() or self.ondertitels[0][0]))
         elif self.speler.subtitleTracks():
             self.kies_ondertitel(("spoor", 0))
         else:
-            self.melding(t("Deze video heeft geen ondertitels. Kies een .srt-bestand met de knop Ondertitels.",
-                           "This video has no subtitles. Choose an .srt file with the Subtitles button."), "info")
+            self.osd_toon(t("Geen ondertitels bij deze video", "No subtitles for this video"), 2000)
             return
-        self.melding(t("Ondertitels aan.", "Subtitles on."))
+        self.osd_toon(t("Ondertitels aan", "Subtitles on"))
 
     def ondertitel_kiezen(self) -> None:
         begin = os.path.dirname(self.huidig) if self.huidig else str(Path.home())
@@ -1040,6 +1567,13 @@ class Videos(QWidget):
             if all(p != pad for p, _n in self.ondertitels):
                 self.ondertitels.append((pad, os.path.basename(pad)))
             self.kies_ondertitel(("bestand", pad))
+
+    def _open_menu(self, m: QMenu, knop: QPushButton) -> None:
+        """Een menu boven een knop op het beeld (onderin is geen plek), en de knoppen blijven zolang staan."""
+        self._toon_balken(blijf=True)
+        hoogte = m.sizeHint().height()
+        m.exec(knop.mapToGlobal(QPoint(knop.width() - m.sizeHint().width(), -hoogte - 6)))
+        self._toon_balken()
 
     def _ondertitel_menu(self) -> None:
         m = QMenu(self)
@@ -1069,16 +1603,15 @@ class Videos(QWidget):
         m.addSeparator()
         a = m.addAction(lijn_icoon("openen", "tekst", 18, gekozen=None), t("Bestand kiezen…", "Choose file…"))
         a.triggered.connect(self.ondertitel_kiezen)
-        self._toon_balken(blijf=True)
-        m.exec(self.k_ondertitel.mapToGlobal(self.k_ondertitel.rect().topLeft()) - QPoint(0, m.sizeHint().height()))
-        self._toon_balken()
+        self._open_menu(m, self.k_ondertitel)
 
     # --------------------------------------------------------------------------------------------- meer
     def zet_snelheid(self, snelheid: float) -> None:
         self.inst["snelheid"] = snelheid
         self.speler.setPlaybackRate(snelheid)
         tekst = f"{snelheid:g}".replace(".", t(",", "."))
-        self.melding(t(f"Snelheid {tekst}×", f"Speed {tekst}×"))
+        self.osd_toon(t(f"Snelheid {tekst}×", f"Speed {tekst}×"))
+        self._knoppen_bij()
 
     def zet_snelheid_stap(self, stap: int) -> None:
         nu = self.inst["snelheid"]
@@ -1086,17 +1619,24 @@ class Videos(QWidget):
         i = max(0, min(len(vd.SNELHEDEN) - 1, i + stap))
         self.zet_snelheid(vd.SNELHEDEN[i])
 
-    def _meer_menu(self) -> None:
-        m = QMenu(self)
-        sub = m.addMenu(t("Snelheid", "Speed"))
-        groep = QActionGroup(sub)
+    def _snelheden(self, m: QMenu) -> None:
+        groep = QActionGroup(m)
         for s in vd.SNELHEDEN:
             tekst = t("Gewoon", "Normal") if s == 1.0 else f"{s:g}".replace(".", t(",", ".")) + "×"
-            a = sub.addAction(tekst)
+            a = m.addAction(tekst)
             a.setCheckable(True)
             a.setChecked(s == self.inst["snelheid"])
             a.triggered.connect(lambda _c=False, v=s: self.zet_snelheid(v))
             groep.addAction(a)
+
+    def _snelheid_menu(self) -> None:
+        m = QMenu(self)
+        self._snelheden(m)
+        self._open_menu(m, self.k_snelheid)
+
+    def _meer_menu(self) -> None:
+        m = QMenu(self)
+        self._snelheden(m.addMenu(t("Snelheid", "Speed")))
         sporen = self.speler.audioTracks()
         if len(sporen) > 1:
             sub = m.addMenu(t("Geluid (taal)", "Audio (language)"))
@@ -1114,84 +1654,66 @@ class Videos(QWidget):
             a.triggered.connect(lambda: start("bugos-files", self.huidig))
         a = m.addAction(lijn_icoon("openen", "tekst", 18, gekozen=None), t("Andere video openen…", "Open another video…"))
         a.triggered.connect(self.kies_bestand)
-        self._toon_balken(blijf=True)
-        m.exec(self.k_meer.mapToGlobal(self.k_meer.rect().topLeft()) - QPoint(0, m.sizeHint().height()))
-        self._toon_balken()
+        self._open_menu(m, self.k_meer)
 
-    # --------------------------------------------------------------------------------------------- volledig scherm
+    # --------------------------------------------------------------------------------------------- de knoppen op het beeld
     def wissel_vol_scherm(self) -> None:
         if self.isFullScreen():
             if self._was_maximaal:
                 self.showMaximized()
             else:
                 self.showNormal()
-            self._verberg_klok.stop()
-            self._toon_balken()
         elif self.huidig:
             self._was_maximaal = self.isMaximized()
             self.toon("speler")
             self.showFullScreen()
-            self._toon_balken()
+        self._toon_balken()
         self._knoppen_bij()
 
     def changeEvent(self, e) -> None:  # noqa: N802
         if e.type() == QEvent.Type.WindowStateChange:
             QTimer.singleShot(0, self._knoppen_bij)
-            if not self.isFullScreen():
-                self._toon_balken()
         super().changeEvent(e)
+
+    def _speelt(self) -> bool:
+        return self.speler.playbackState() == QMediaPlayer.PlaybackState.PlayingState
 
     def _toon_balken(self, blijf: bool = False) -> None:
         self.s_boven.show()
         self.s_onder.show()
-        self.beeld.unsetCursor()
+        self.s_boven.raise_()
+        self.s_onder.raise_()
+        self.doek.unsetCursor()
+        self.doek.zet_omhoog(self.s_onder.height() - bugos_ui.px(24))
         self._verberg_klok.stop()
-        if self.isFullScreen() and not blijf and \
-                self.speler.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+        if not blijf and self._speelt() and self.speelt_pagina():
             self._verberg_klok.start()
 
     def _verberg_balken(self) -> None:
-        if not self.isFullScreen() or self.speler.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
+        """Na een paar seconden zonder muis: alleen het beeld (en geen muispijl), ook in een gewoon venster."""
+        if not self._speelt() or not self.speelt_pagina() or self.foutvlak.isVisible():
             return
-        # Niet als de muis net op een balk staat (je wilt daar iets aanklikken).
+        # Niet als de muis net op een knop staat (je wilt daar iets aanklikken), of als er een menu open is.
         for balk in (self.s_boven, self.s_onder):
-            if balk.rect().contains(balk.mapFromGlobal(QCursor.pos())):
+            plek = balk.mapFromGlobal(QCursor.pos())
+            kind = balk.childAt(plek)
+            if balk.rect().contains(plek) and kind is not None and kind is not balk:
                 self._verberg_klok.start()
                 return
         if QApplication.activePopupWidget() is not None:
             return
         self.s_boven.hide()
         self.s_onder.hide()
-        self.beeld.setCursor(Qt.CursorShape.BlankCursor)
-
-    def _op_beeld(self) -> bool:
-        return self.speelt_pagina() and self.beeld.isVisible() and \
-            self.beeld.rect().contains(self.beeld.mapFromGlobal(QCursor.pos()))
+        self.doek.zet_omhoog(0)
+        self.doek.setCursor(Qt.CursorShape.BlankCursor)
 
     def eventFilter(self, obj, e) -> bool:  # noqa: N802
-        """Het beeld is een eigen venstertje (QVideoWidget): zijn muisklikken komen niet altijd bij ons. Dus hier,
-        voor de hele app: klik op het beeld is pauze, dubbelklik is volledig scherm, bewegen laat de balken zien."""
-        soort = e.type()
-        if soort not in (QEvent.Type.MouseMove, QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick):
-            return False
-        if not self.isActiveWindow() or not self.speelt_pagina():
-            return False
-        if soort == QEvent.Type.MouseMove:
-            if self.isFullScreen() and (not self.s_onder.isVisible() or self._verberg_klok.isActive()):
+        """Muis bewogen ergens in dit venster: de knoppen laten zien (en na een poosje weer weg)."""
+        if e.type() == QEvent.Type.MouseMove and self.speelt_pagina() and self.isActiveWindow():
+            if not self.s_onder.isVisible() or self._verberg_klok.isActive():
                 self._toon_balken()
-            return False
-        if e.button() != Qt.MouseButton.LeftButton or not self._op_beeld():
-            return False
-        # Dezelfde klik komt soms twee keer langs (bij het venstertje en bij het widget).
-        stempel = (int(soort.value) if hasattr(soort, "value") else int(soort), e.timestamp())
-        if stempel == self._laatste_klik:
-            return False
-        self._laatste_klik = stempel
-        if soort == QEvent.Type.MouseButtonDblClick:
-            self._klik_klok.stop()
-            self.wissel_vol_scherm()
-        else:
-            self._klik_klok.start()       # wacht even: misschien wordt het een dubbelklik
+        elif e.type() == QEvent.Type.Leave and obj is self.doek and self._speelt():
+            self._verberg_klok.start(600)
         return False
 
     # --------------------------------------------------------------------------------------------- van buiten
@@ -1231,16 +1753,15 @@ class Videos(QWidget):
 
     # --------------------------------------------------------------------------------------------- overig
     def melding(self, tekst: str, soort: str = "info") -> None:
-        if self.speelt_pagina() or self.huidig:
-            self.banner.zet(tekst, soort)
-            self.banner_rand.setVisible(bool(tekst))
-        if not self.speelt_pagina():
-            self.o_banner.zet(tekst, soort)
-            self.o_banner.setVisible(bool(tekst))
+        """Op het beeld een korte melding, in het overzicht een balk onderin."""
+        if self.speelt_pagina():
+            if tekst:
+                self.osd_toon(tekst, 3000)
+            return
+        self.o_banner.zet(tekst, soort)
+        self.o_banner.setVisible(bool(tekst))
         if tekst:
             self._melding_klok.start()
-        else:
-            self.o_banner.hide()
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)

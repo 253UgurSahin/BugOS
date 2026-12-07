@@ -245,7 +245,8 @@ namen = [Path(p).name for p in v.videos]
 klopt(sorted(namen) == sorted(["Film.mp4", "Lang.mp4", "Aflevering 1.mkv", "Aflevering 2.mkv", "Aflevering 10.mkv",
                                "kapot.mp4"]) and v.lijst.count() == 6,
       f"het overzicht: alle video's uit de map Video's, niet die in een verborgen map ({namen})")
-klopt(v.stapel.currentWidget() is v.p_overzicht and v.o_stapel.currentWidget() is v.lijst, "begint bij het overzicht")
+klopt(v.stapel.currentWidget() is v.p_overzicht and v.o_stapel.currentWidget() is v.o_inhoud, "begint bij het overzicht")
+klopt("6 video's" in v.o_aantal.text() and not v.plank.isVisibleTo(v), "bovenaan hoeveel video's; nog niets om verder te kijken")
 klopt(wacht(lambda: not v.maker.bezig and not v.maker.rij and all(v.lijst.item(i).data(rk.DATA + 1)
                                                                     for i in range(v.lijst.count())), 30),
       "voor elke video een plaatje geprobeerd")
@@ -263,7 +264,7 @@ klopt(sorted(zichtbaar) == ["Aflevering 1", "Aflevering 10", "Aflevering 2"], f"
 v.zoekveld.setText("xyz")
 klopt(v.o_stapel.currentWidget() is v.p_leeg and "Niets gevonden" in v.leeg_titel.text(), "niets gevonden: dat staat er")
 v.zoekveld.setText("")
-klopt(v.o_stapel.currentWidget() is v.lijst, "zoekveld leeg: alles weer")
+klopt(v.o_stapel.currentWidget() is v.o_inhoud, "zoekveld leeg: alles weer")
 
 # Afspelen met ondertitels.
 film = str(VIDEOS / "Film.mp4")
@@ -275,10 +276,15 @@ klopt(wacht(lambda: v.speler.playbackState() == P.PlayingState and v.speler.posi
       f"de video speelt ({v.speler.position()} ms)")
 klopt([n for _p, n in v.ondertitels] == ["Nederlands"] and v.ondertitel is not None,
       "de Nederlandse ondertitels naast de video gaan vanzelf aan")
-klopt(wacht(lambda: v.beeld.videoSink().subtitleText() == "Hallo daar", 3),
-      f"en staan op het beeld ({v.beeld.videoSink().subtitleText()!r})")
+klopt(wacht(lambda: v.doek.tekst == "Hallo daar", 3), f"en staan op het beeld ({v.doek.tekst!r})")
+klopt(wacht(lambda: v.doek.heeft_beeld(), 3), "het beeld komt binnen (Doek tekent de video zelf)")
+plaat = v.doek.grab().toImage()
+midden = plaat.pixelColor(plaat.width() // 2, plaat.height() // 3)
+klopt(midden.lightness() > 20, f"en staat echt op het scherm (niet zwart: {midden.name()})")
+klopt(v.s_onder.isVisible() and v.s_boven.isVisible() and v.s_titel.text() == "Film" and not v.s_map.isVisibleTo(v.s_boven),
+      "de knoppen liggen op het beeld, bovenin de naam (geen map: hij staat gewoon in Video's)")
 v.wissel_ondertitels()
-klopt(v.ondertitel is None and v.beeld.videoSink().subtitleText() == "" and v.inst["ondertitels"] is False,
+klopt(v.ondertitel is None and v.doek.tekst == "" and v.inst["ondertitels"] is False and "uit" in v.osd.text(),
       "C: ondertitels uit (en dat onthoudt hij)")
 v.wissel_ondertitels()
 klopt(v.ondertitel is not None and v.inst["ondertitels"] is True, "C: weer aan")
@@ -297,21 +303,29 @@ v.spring(10_000)
 klopt(wacht(lambda: 5000 <= v.speler.position() <= 5600, 2), f"10 seconden vooruit: niet voorbij het eind ({v.speler.position()})")
 v.spring(-10_000)
 klopt(wacht(lambda: v.speler.position() < 300, 2), "10 seconden terug: niet voor het begin")
+klopt(v.osd.isVisible() and v.osd.text().startswith("−10"), f"op het beeld even '−10 s' ({v.osd.text()!r})")
+klopt(v.k_groot.isVisible(), "stilgezet: een grote afspeelknop in het midden")
 toets(v, Qt.Key.Key_5, tekst="5")
 klopt(wacht(lambda: abs(v.speler.position() - 3000) < 300, 2), f"toets 5: naar 50% ({v.speler.position()})")
 toets(v, Qt.Key.Key_Space, tekst=" ")
-klopt(wacht(lambda: v.speler.playbackState() == P.PlayingState, 2), "spatie: afspelen")
+klopt(wacht(lambda: v.speler.playbackState() == P.PlayingState, 2) and not v.k_groot.isVisible(),
+      "spatie: afspelen (en de grote knop is weg)")
 toets(v, Qt.Key.Key_K, tekst="k")
 klopt(wacht(lambda: v.speler.playbackState() == P.PausedState, 2), "K: pauze")
 toets(v, Qt.Key.Key_BracketRight, tekst="]")
-klopt(v.inst["snelheid"] == 1.25 and abs(v.speler.playbackRate() - 1.25) < 0.01, "]: sneller (1,25×)")
+klopt(v.inst["snelheid"] == 1.25 and abs(v.speler.playbackRate() - 1.25) < 0.01 and v.k_snelheid.isVisibleTo(v.s_onder)
+      and v.k_snelheid.text() == "1,25×", "]: sneller (1,25×), en dat staat onderin")
 for _ in range(9):
     v.zet_snelheid_stap(1)
 klopt(v.inst["snelheid"] == 2.0, "niet sneller dan 2×")
 v.zet_snelheid(1.0)
+klopt(not v.k_snelheid.isVisibleTo(v.s_onder), "gewone snelheid: geen knopje")
 oud_vol = v.volume.waarde
 toets(v, Qt.Key.Key_Down)
-klopt(v.volume.waarde == oud_vol - 5, "↓: zachter")
+klopt(v.volume.waarde == oud_vol - 5 and v.osd.text() == f"Volume {oud_vol - 5}%", "↓: zachter, en dat staat op het beeld")
+v.doek.wiel.emit(1)
+klopt(v.volume.waarde == oud_vol, "muiswiel omhoog: harder")
+v.doek.wiel.emit(-1)
 toets(v, Qt.Key.Key_M, tekst="m")
 klopt(v.audio.isMuted(), "M: geluid uit")
 toets(v, Qt.Key.Key_M, tekst="m")
@@ -348,47 +362,44 @@ klopt([c[0] for c in bus.calls] == ["Inhibit", "UnInhibit"] and bus.calls[1][1] 
       "met D-Bus: één keer Inhibit bij afspelen, UnInhibit met hetzelfde nummer bij pauze")
 
 # Volledig scherm. De muis in het midden van het beeld (niet linksboven, op de balk: dan blijft die staan).
-rk.QCursor = type("NepMuis", (), {"pos": staticmethod(lambda: v.beeld.mapToGlobal(v.beeld.rect().center()))})
+rk.QCursor = type("NepMuis", (), {"pos": staticmethod(lambda: v.doek.mapToGlobal(v.doek.rect().center()))})
 v.speler.play()
 wacht(lambda: v.speler.playbackState() == P.PlayingState, 2)
 toets(v, Qt.Key.Key_F, tekst="f")
 klopt(wacht(lambda: v.isFullScreen(), 2), "F: volledig scherm")
 v._verberg_balken()
 klopt(not v.s_onder.isVisible() and not v.s_boven.isVisible(), "volledig scherm: de balken gaan weg als je niets doet")
-klopt(v.beeld.cursor().shape() == Qt.CursorShape.BlankCursor, "en de muispijl ook")
+klopt(v.doek.cursor().shape() == Qt.CursorShape.BlankCursor and v.doek.tekst_omhoog == 0,
+      "en de muispijl ook (en de ondertitels zakken weer naar onderen)")
 v._toon_balken()
-klopt(v.s_onder.isVisible(), "en komen terug als je de muis beweegt")
+klopt(v.s_onder.isVisible() and v.doek.tekst_omhoog > 0, "en komen terug als je de muis beweegt (ondertitels erboven)")
 toets(v, Qt.Key.Key_Escape)
 klopt(wacht(lambda: not v.isFullScreen(), 2) and v.s_onder.isVisible(), "Esc: uit volledig scherm, de balken zijn er")
 
 
 
-def muis(soort, stempel: int) -> None:
+def muis(soort) -> None:
     from PySide6.QtCore import QPointF
     from PySide6.QtGui import QMouseEvent
-    midden = QPointF(v.beeld.rect().center())
-    e = QMouseEvent(soort, midden, QPointF(v.beeld.mapToGlobal(v.beeld.rect().center())), Qt.MouseButton.LeftButton,
+    midden = QPointF(v.doek.rect().center())
+    e = QMouseEvent(soort, midden, QPointF(v.doek.mapToGlobal(v.doek.rect().center())), Qt.MouseButton.LeftButton,
                     Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
-    e.setTimestamp(stempel)
-    v.eventFilter(v.beeld, e)
+    QApplication.sendEvent(v.doek, e)
 
 
-v.isActiveWindow = lambda: True
 v.speler.play()
 wacht(lambda: v.speler.playbackState() == P.PlayingState, 2)
-muis(QEvent.Type.MouseButtonPress, 1000)
-muis(QEvent.Type.MouseButtonPress, 1000)          # dezelfde klik nog eens (bij het venstertje en bij het widget)
+muis(QEvent.Type.MouseButtonPress)
 klopt(wacht(lambda: v.speler.playbackState() == P.PausedState, 2), "klik op het beeld: pauze")
-klopt(wacht(lambda: not v._klik_klok.isActive(), 2) and v.speler.playbackState() == P.PausedState,
-      "dezelfde klik twee keer gemeld: telt één keer")
-muis(QEvent.Type.MouseButtonPress, 2000)
-muis(QEvent.Type.MouseButtonDblClick, 2100)
+muis(QEvent.Type.MouseButtonPress)
+muis(QEvent.Type.MouseButtonDblClick)
 klopt(wacht(lambda: v.isFullScreen(), 2), "dubbelklik op het beeld: volledig scherm")
-wacht(lambda: not v._klik_klok.isActive(), 2)
+wacht(lambda: not v.doek._klik.isActive(), 2)
 klopt(v.speler.playbackState() == P.PausedState, "en de dubbelklik zet hem niet ook nog op afspelen")
-muis(QEvent.Type.MouseButtonDblClick, 3000)
+muis(QEvent.Type.MouseButtonDblClick)
 klopt(wacht(lambda: not v.isFullScreen(), 2), "nog een dubbelklik: terug")
-del v.isActiveWindow
+v.k_groot.click()
+klopt(wacht(lambda: v.speler.playbackState() == P.PlayingState, 2), "de grote knop in het midden: afspelen")
 
 # Verder kijken.
 lang = str(VIDEOS / "Lang.mp4")
@@ -402,9 +413,19 @@ v.terug()
 klopt(v.stapel.currentWidget() is v.p_overzicht and v.speler.playbackState() != P.PlayingState,
       "Backspace/terug: naar het overzicht, de video staat stil")
 klopt(abs((v.plekken.voortgang(lang) or 0) - 0.5) < 0.05, f"halverwege onthouden ({v.plekken.voortgang(lang)})")
+plank = [v.plank.item(i).data(rk.DATA) for i in range(v.plank.count())]
+klopt(plank == [lang] and v.plank.isVisibleTo(v) and v.k_verder.isVisibleTo(v),
+      f"bovenaan 'Verder kijken' met die video ({[Path(x).name for x in plank]})")
+meta = v.plank.item(0).data(rk.DATA + 2)
+klopt(meta.startswith("nog "), f"op de kaart: hoeveel er nog over is ({meta!r})")
+serie = next(v.lijst.item(i) for i in range(v.lijst.count()) if v.lijst.item(i).text() == "Aflevering 1")
+klopt(serie.data(rk.DATA + 2).startswith("Serie · "), f"een video in een submap: de map op de kaart ({serie.data(rk.DATA + 2)!r})")
+v.zoekveld.setText("afl")
+klopt(not v.plank.isVisibleTo(v), "tijdens zoeken: geen 'Verder kijken'")
+v.zoekveld.setText("")
 v.open_video(lang)
 klopt(wacht(lambda: v.speler.position() >= 16_000, 5) and v.k_begin.isVisibleTo(v.s_boven)
-      and "Verder gekeken bij 0:17" in v.banner.tekst.text(),
+      and "Verder bij 0:17" in v.osd.text(),
       f"opnieuw openen: verder waar je was, met een knop 'Vanaf het begin' ({v.speler.position()} ms)")
 v.k_begin.click()
 klopt(wacht(lambda: v.speler.position() < 1500, 3) and v.plekken.hervat(lang) == 0, "'Vanaf het begin' werkt")
@@ -419,6 +440,7 @@ v = rk.Videos([str(VIDEOS / "Serie")])
 v.show()
 a1, a2, a10 = (str(VIDEOS / "Serie" / n) for n in ("Aflevering 1.mkv", "Aflevering 2.mkv", "Aflevering 10.mkv"))
 klopt(v.huidig == a1 and v.speelt_pagina(), "een map openen: de eerste aflevering speelt")
+klopt(v.s_map.text() == "Serie" and v.s_map.isVisibleTo(v.s_boven), "bovenin onder de naam: de map van de serie")
 klopt(v.k_volgende.isEnabled() and not v.k_vorige.isEnabled(), "de eerste: wel 'volgende', geen 'vorige'")
 klopt(wacht(lambda: v.speler.duration() > 0, 5), "geladen")
 v.speler.setPosition(v.speler.duration() - 200)
@@ -435,8 +457,8 @@ klopt(v.huidig == film, "nog een keer starten met een video (dubbelklik in Besta
 
 # Kapot.
 v.open_video(str(VIDEOS / "kapot.mp4"))
-klopt(wacht(lambda: v.banner_rand.isVisibleTo(v) and "VLC" in v.banner.tekst.text(), 6),
-      f"een kapotte video: een melding met wat je kunt doen ({v.banner.tekst.text()!r})")
+klopt(wacht(lambda: v.foutvlak.isVisibleTo(v) and "VLC" in v.fout_tekst.text(), 6) and not v.k_groot.isVisible(),
+      f"een kapotte video: een vlak in het midden met wat je kunt doen ({v.fout_tekst.text()!r})")
 
 # Een map toevoegen.
 extra = TMP / "Extra"

@@ -118,8 +118,9 @@ class Volume(QWidget):
     """Luidspreker (klik: geluid uit of aan) en een schuif. Signaal veranderd(waarde 0..100, uit)."""
     veranderd = Signal(int, bool)
 
-    def __init__(self, waarde: int = 70):
+    def __init__(self, waarde: int = 70, kleur: str = "tekst2", breedte: int = 110):
         super().__init__()
+        self.kleur = kleur          # Video's: wit, op het beeld
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(4)
@@ -130,7 +131,7 @@ class Volume(QWidget):
         self.schuif.setObjectName("volumeschuif")
         self.schuif.setRange(0, 100)
         self.schuif.setValue(waarde)
-        self.schuif.setFixedWidth(110)
+        self.schuif.setFixedWidth(breedte)
         self.schuif.setAccessibleName(t("Volume", "Volume"))
         self.schuif.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.schuif.valueChanged.connect(self._schuif)
@@ -164,7 +165,7 @@ class Volume(QWidget):
 
     def _icoon(self) -> None:
         stil = self.uit or self.waarde == 0
-        self.knop.setIcon(lijn_icoon("geluid_uit" if stil else "geluid", "tekst2", 20, gekozen=None))
+        self.knop.setIcon(lijn_icoon("geluid_uit" if stil else "geluid", self.kleur, 20, gekozen=None))
         self.knop.setIconSize(QSize(20, 20))
         self.knop.setToolTip(t("Geluid aan (F7)", "Unmute (F7)") if self.uit else t("Geluid uit (F7)", "Mute (F7)"))
         self.schuif.setToolTip(t(f"Volume {self.waarde}%", f"Volume {self.waarde}%"))

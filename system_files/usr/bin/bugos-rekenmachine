@@ -177,7 +177,7 @@ class Rekenmachine(QWidget):
         self.wet = QWidget()
         wg = QGridLayout(self.wet)
         wg.setContentsMargins(0, 0, 0, 0)
-        wg.setSpacing(3)
+        wg.setSpacing(bugos_ui.px(5))
         wet_knoppen = [
             [("sin", "sin", "Sinus"), ("cos", "cos", "Cosinus"), ("tan", "tan", "Tangens"), ("pi", "π", "Pi"),
              ("e", "e", t("Het getal e", "The number e"))],
@@ -195,7 +195,7 @@ class Rekenmachine(QWidget):
 
         # De gewone knoppen.
         rooster = QGridLayout()
-        rooster.setSpacing(3)
+        rooster.setSpacing(bugos_ui.px(5))
         rijen = [
             [("%", "%", "teken", t("Procent", "Percent")), ("CE", "CE", "teken", t("Invoer wissen (Delete)", "Clear entry (Delete)")),
              ("C", "C", "teken", t("Alles wissen (Esc)", "Clear all (Esc)")), ("weg", "⌫", "teken", t("Laatste teken weg (Backspace)", "Backspace"))],
@@ -256,7 +256,8 @@ class Rekenmachine(QWidget):
 
     def _knop(self, code: str, tekst: str, soort: str, uitleg: str) -> QPushButton:
         k = QPushButton(tekst)
-        k.setObjectName(soort)
+        # De vier bewerkingen krijgen een eigen kleur, zodat je ze in één oogopslag vindt.
+        k.setObjectName("bewerking" if soort == "teken" and code in ("/", "*", "-", "+") else soort)
         k.setToolTip(uitleg)
         k.setAccessibleName(uitleg)
         k.setFocusPolicy(Qt.FocusPolicy.NoFocus)    # het toetsenbord blijft bij de som
@@ -270,19 +271,26 @@ class Rekenmachine(QWidget):
         return k
 
     def thema_veranderd(self) -> None:
-        r = bugos_ui.px(8)
+        r = bugos_ui.px(12)
+        rand = "transparent" if bugos_ui.DONKER else K['rand']
         self.setStyleSheet(f"""
             QWidget#rekenmachine {{ background: {K['achter']}; }}
-            QPushButton#cijfer, QPushButton#teken, QPushButton#is {{ border-radius: {r}px; border: 1px solid {K['rand']};
-                font-size: {bugos_ui.px(18)}px; }}
-            QPushButton#cijfer {{ background: {K['vlak']}; color: {K['tekst']}; font-weight: 600; }}
-            QPushButton#cijfer:hover {{ background: {K['knop']}; }}
-            QPushButton#teken {{ background: {K['knop']}; color: {K['tekst']}; }}
-            QPushButton#teken:hover {{ background: {K['vlak']}; }}
-            QPushButton#is {{ background: {K['accent']}; color: #FFFFFF; border-color: {K['accent']};
-                font-size: {bugos_ui.px(22)}px; }}
-            QPushButton#is:hover {{ background: {K['accent_hover'] if 'accent_hover' in K else K['accent']}; }}
-            QPushButton#cijfer:pressed, QPushButton#teken:pressed {{ background: {K['rand']}; }}
+            QPushButton#cijfer, QPushButton#teken, QPushButton#bewerking, QPushButton#is {{ border-radius: {r}px;
+                border: 1px solid {rand}; font-size: {bugos_ui.px(19)}px; padding: 0; }}
+            QPushButton#cijfer {{ background: {K['vlak']}; color: {K['tekst']}; font-size: {bugos_ui.px(21)}px;
+                font-weight: 500; }}
+            QPushButton#cijfer:hover {{ background: {K['vlak_hover']}; border-color: {K['rand_sterk']}; }}
+            QPushButton#teken {{ background: {K['knop']}; color: {K['tekst2']}; font-weight: 600; }}
+            QPushButton#teken:hover {{ background: {K['knop_hover']}; color: {K['tekst']}; }}
+            QPushButton#bewerking {{ background: {K['accent_zacht']}; color: {K['accent_gekozen']}; border-color: transparent;
+                font-size: {bugos_ui.px(24)}px; font-weight: 500; }}
+            QPushButton#bewerking:hover {{ background: {K['accent_lijn']}; }}
+            QPushButton#is {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #FF5C50, stop:1 {K['accent']});
+                color: #FFFFFF; border: none; font-size: {bugos_ui.px(26)}px; font-weight: 500; }}
+            QPushButton#is:hover {{ background: {K['knop_hoofd_hover']}; }}
+            QPushButton#is:pressed {{ background: {K['accent']}; }}
+            QPushButton#cijfer:pressed, QPushButton#teken:pressed, QPushButton#bewerking:pressed {{
+                background: {K['rand_sterk']}; }}
             QPushButton#geheugen {{ background: transparent; border: none; border-radius: 6px; color: {K['tekst']};
                 font-size: {bugos_ui.px(13)}px; font-weight: 600; }}
             QPushButton#geheugen:hover {{ background: {K['knop']}; }}

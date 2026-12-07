@@ -1188,8 +1188,9 @@ class PdfLezer(QWidget):
     def _balk_bij(self) -> None:
         b = self.blad()
         heeft = b is not None
-        self.balk.setVisible(not self.isFullScreen())
-        self.boven.setVisible(not self.isFullScreen())
+        # Zonder PDF geen halflege werkbalk en geen lege tabbladenrij: alleen de uitleg met 'PDF openen'.
+        self.balk.setVisible(heeft and not self.isFullScreen())
+        self.boven.setVisible(heeft and not self.isFullScreen())
         for w in self.pdf_knoppen:
             w.setEnabled(heeft)
         self.k_zijbalk.setChecked(heeft and self.inst["zijbalk"])

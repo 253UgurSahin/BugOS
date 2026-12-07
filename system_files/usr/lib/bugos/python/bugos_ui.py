@@ -293,6 +293,19 @@ QPushButton#balkknop:hover {{ background: {k['knop']}; }}
 QPushButton#balkknop:focus {{ background: {k['knop']}; border: 2px solid {k['accent']}; padding: 7px 12px; }}
 QFrame#streep {{ background: {k['rand']}; min-width: 1px; max-width: 1px; border: none; }}
 
+/* Lijsten met kolommen (Muziek, Uitpakken, ...): een rustige kop zonder het glimmende verloop van Fusion, zoals in
+   Taakbeheer, en een zachte kleur onder de muis. */
+QHeaderView {{ background: transparent; border: none; }}
+QHeaderView::section {{ background: {k['vlak']}; color: {k['tekst2']}; border: none; border-bottom: 1px solid {k['rand']};
+  padding: 8px 10px; font-size: 13px; font-weight: 600; }}
+QHeaderView::section:hover {{ color: {k['tekst']}; }}
+QHeaderView::down-arrow, QHeaderView::up-arrow {{ width: 10px; height: 10px; subcontrol-position: center right;
+  right: 6px; }}
+QTreeView, QTableView {{ background: {k['vlak']}; border: none; alternate-background-color: {k['vlak']}; }}
+QTreeView::item, QTableView::item {{ padding: 4px 2px; border: none; }}
+QTreeView::item:hover, QTableView::item:hover {{ background: {k['vlak_hover']}; }}
+QTreeView::item:selected, QTableView::item:selected {{ background: {k['accent_zacht']}; color: {k['tekst']}; }}
+
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 4px 2px; }}
 QScrollBar::handle:vertical {{ background: {k['rand_sterk']}; border-radius: 3px; min-height: 40px; }}
 QScrollBar::handle:vertical:hover {{ background: {k['tekst3']}; }}
