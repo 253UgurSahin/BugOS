@@ -134,7 +134,10 @@ het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._
 - Teksteditor: tabbladen, de bekende sneltoetsen, zoeken en vervangen, ga naar regel, zoom, en onderin regel/kolom,
   regeleinden (Windows/Unix) en codering (UTF-8, UTF-16, Windows-1252: oude Windows-bestanden lezen goed). Bewaart
   veilig (eerst ernaast, dan in één keer), vraagt bij sluiten, en ziet het als een ander programma het bestand
-  verandert. Een `.txt` opent er standaard in.
+  verandert. Een `.txt` opent er standaard in. Opmaak: regelnummers en een zacht balkje op de regel waar je staat
+  (Beeld > Regelnummers), JetBrains Mono, een werkbalk met Ongedaan/Opnieuw/Zoeken/Opslaan naast de menu's, een
+  zwevend zoekvak rechtsboven, een stip op het tabblad als er iets niet bewaard is, en onderin ook het aantal woorden
+  en even 'Opgeslagen' na Ctrl+S.
 - Foto's: de foto's van dezelfde map doorbladeren (pijlen, strook onderin), zoomen (muiswiel, slepen), draaien,
   weggooien naar de prullenbak, gegevens (datum, camera), volledig scherm, als achtergrond instellen. Draaien van een
   JPEG verandert alleen het EXIF-getal: geen kwaliteitsverlies, de gegevens van de camera blijven. Foto's opent
@@ -150,7 +153,9 @@ het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._
   Opent waar je de vorige keer was, en laadt opnieuw als het bestand verandert. Een formulier invullen of
   ondertekenen kan hij niet: dan wijst hij naar Okular in de Winkel. Okular komt niet meer vanzelf; daardoor is
   `standaard-apps.txt` nu leeg, en zet `bugos-first-boot` op een nieuwe computer alleen Flathub klaar.
-- Uitpakken: zip, 7z, rar, tar (.gz/.bz2/.xz/.zst), iso en losse .gz/.xz-bestanden bekijken als mappen en
+- Uitpakken: een kop met een groot plaatje van het archief en waar het heen gaat ('Komt in: Downloads › boek',
+  met 'Andere plek…'), icoontjes in de kleuren van Bestanden, onderin wat je gekozen hebt, een groot sleepvlak als er
+  nog niets open is en een vlak dat zegt wat er gebeurt als je iets erheen sleept. Zip, 7z, rar, tar (.gz/.bz2/.xz/.zst), iso en losse .gz/.xz-bestanden bekijken als mappen en
   bestanden. **Alles uitpakken** zet alles in een nieuwe map naast het archief (geen `boek/boek` als alles al in één
   map zit) en laat die map in Bestanden zien. Een deel kiezen en uitpakken, een bestand openen met een dubbelklik, of
   bestanden naar buiten slepen. Wachtwoord (vraagt opnieuw als het fout is), stoppen (niets half achtergelaten). Leest

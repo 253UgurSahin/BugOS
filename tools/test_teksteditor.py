@@ -142,7 +142,7 @@ lader.exec_module(ed)
 
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QDialog  # noqa: E402
+from PySide6.QtWidgets import QDialog, QTabBar  # noqa: E402
 
 app = ed.maak_app("bugos-teksteditor", "bugos-teksteditor.desktop", ["test"])
 meldingen: list[str] = []
@@ -178,17 +178,32 @@ c.movePosition(c.MoveOperation.End)
 b1.setTextCursor(c)
 QTest.keyClicks(b1, "drie harde spatie")
 klopt(b1.document().isModified() and w.windowTitle().startswith("• windows.txt")
-      and w.tabs.tabText(0).endswith("•"), "na typen: een stip in de titel en op het tabblad")
+      and w.tabs.tabButton(0, QTabBar.ButtonPosition.RightSide).gewijzigd,
+      "na typen: een stip in de titel en op het tabblad")
 QTest.keyClick(w, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
 klopt((docs / "windows.txt").read_bytes() == "regel een\r\nregel twee\r\ndrie harde spatie".encode(),
       "Ctrl+S: bewaard met Windows-regeleinden, en de harde spatie bleef een harde spatie")
-klopt(not b1.document().isModified() and not w.windowTitle().startswith("•"), "na bewaren: geen stip meer")
+klopt(not b1.document().isModified() and not w.windowTitle().startswith("•")
+      and not w.tabs.tabButton(0, QTabBar.ButtonPosition.RightSide).gewijzigd and w.bewaard.isVisible()
+      and "Opgeslagen" in w.bewaard.text(), "na bewaren: geen stip meer, en even 'Opgeslagen'")
+klopt(w.k_ongedaan.isEnabled() and not w.k_opnieuw.isEnabled(), "na typen: 'Ongedaan maken' kan, 'Opnieuw' nog niet")
+w._woorden_bij()
+klopt(w.woorden.text() == "7 woorden", f"onderin ook de woorden ({w.woorden.text()})")
+klopt(b1.kantlijn.isVisible() and b1.kantlijn_breedte() > 0 and b1.viewportMargins().left() == b1.kantlijn_breedte(),
+      "regelnummers links")
+w.a_nummers.setChecked(False)
+klopt(not b1.kantlijn.isVisible() and b1.viewportMargins().left() == 0 and not w.inst["regelnummers"],
+      "Beeld > Regelnummers uit")
+w.a_nummers.setChecked(True)
+klopt(b1.kantlijn.isVisible() and not b1.document().isModified(), "en weer aan (het blad blijft 'opgeslagen')")
 
 # Zoeken en vervangen.
 w.tabs.setCurrentIndex(1)
 b2 = w.blad()
 QTest.keyClick(w, Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
 klopt(w.zoekbalk.isVisible() and not w.zoekbalk.vervang_rij.isVisible(), "Ctrl+F: de zoekbalk, zonder vervangen")
+klopt(w.zoekbalk.parent() is w.midden and w.zoekbalk.geometry().right() < w.midden.width()
+      and w.zoekbalk.y() < 40, f"het zoekvak zweeft rechtsboven ({w.zoekbalk.geometry()})")
 w.zoekbalk.veld.setText("appel")
 klopt(w.zoekbalk.teller.text() == "1 van 3" and b2.textCursor().selectedText() == "appel",
       f"typen in het zoekveld: meteen de eerste ({w.zoekbalk.teller.text()})")
@@ -229,7 +244,8 @@ klopt(b2.lineWrapMode() == b2.LineWrapMode.NoWrap and ed.lees_instellingen()["te
       "lange regels afbreken uit: geldt meteen en wordt onthouden")
 w.a_terugloop.setChecked(True)
 ed.INSTELLINGEN.write_text('{"zoom": true, "terugloop": "ja", "statusbalk": false}')
-klopt(ed.lees_instellingen() == {"terugloop": True, "vaste_breedte": True, "zoom": 100, "statusbalk": False},
+klopt(ed.lees_instellingen() == {"terugloop": True, "vaste_breedte": True, "zoom": 100, "statusbalk": False,
+                                 "regelnummers": True},
       "rare instellingen: de gewone waarden")
 ed.INSTELLINGEN.write_text('{"zoom": 9000}')
 klopt(ed.lees_instellingen()["zoom"] == 500, "een te grote zoom in het bestand: 500 %")
