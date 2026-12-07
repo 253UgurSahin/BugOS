@@ -57,6 +57,9 @@ dosfstools
 kvantum
 # The BugOS title bars are an Aurorae theme (tools/aurorae/make.py). Without this package KWin keeps Breeze.
 aurorae
+# kcmshell6 opens one KDE settings module on its own, from Settings > Advanced (bugos_kde_modules). The base
+# usually has it already; then this line does nothing.
+kf6-kcmutils
 
 # --- Inlogscherm: SDDM met het BugOS-inlogscherm (thema 'bugos', docs/STANDALONE.md). ---
 # De standaard (build.sh); Plasma Login blijft als reserve. Terug naar het oude: sudo bugos-inlogscherm plasma.

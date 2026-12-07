@@ -161,6 +161,12 @@ klopt '[ -f /usr/share/kwin-wayland/effects/bugos_overview/contents/ui/main.qml 
     [ "$(kreadconfig6 --file /etc/xdg/kwinrc --group Plugins --key overviewEnabled)" = false ] &&
     [ "$(kreadconfig6 --file /etc/xdg/kwinrc --group Plugins --key bugos_overviewEnabled)" = true ]' \
     "overview: KWin uses the BugOS overview, KDE's is off"
+# KDE System Settings: 'systemsettings' opens BugOS Settings; KDE's app is kept aside, modules open with kcmshell6.
+klopt '[ "$(readlink -f /usr/bin/systemsettings)" = /usr/libexec/bugos-systemsettings ] &&
+    [ -x /usr/libexec/bugos-systemsettings ] && [ -x /usr/libexec/kde-systemsettings ]' \
+    "settings: systemsettings opens BugOS Settings, KDE's app is at /usr/libexec/kde-systemsettings"
+klopt 'command -v kcmshell6 >/dev/null' \
+    "settings: kcmshell6 is there to open one KDE module on its own"
 # Fase 4: de gewone sessie heet 'BugOS' (het nieuwe bureaublad), met 'BugOS klassiek (Plasma)' ernaast.
 if [ -f /usr/share/wayland-sessions/plasma.desktop ]; then
     klopt 'grep -qx "Name=BugOS" /usr/share/wayland-sessions/plasma.desktop && [ -f /usr/share/wayland-sessions/bugos-klassiek.desktop ]' \

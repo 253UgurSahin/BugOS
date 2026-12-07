@@ -574,12 +574,13 @@ class OverPagina(Blad):
         kopieer = Knop(t("Gegevens kopiëren", "Copy details"), "gewoon", "lijn:kopieer")
         kopieer.clicked.connect(self.kopieer)
         self.lay.addWidget(kopieer, 0, Qt.AlignmentFlag.AlignLeft)
-        # De enige weg naar alle KDE-instellingen: voor wie meer wil, uit het zicht van de rest (Bugie-test).
+        # All KDE settings, for whoever wants more, out of sight of the rest (Bugie test). They are on the Advanced tab
+        # of this group (bugos_settings_advanced), in BugOS, not in the KDE System Settings app.
         g = self.kaart(t("Voor gevorderden", "For advanced users"))
         meer = Rij("code", t("Geavanceerde instellingen", "Advanced settings"),
                    t("Alle instellingen van KDE, het onderdeel waar BugOS op draait. Hier hoef je normaal niet te zijn.",
                      "All settings of KDE, the part BugOS runs on. You normally never need to be here."), klikbaar=True)
-        meer.geklikt.connect(lambda: None if bi.VOORBEELD else start("systemsettings"))
+        meer.geklikt.connect(lambda: self.venster.ga_naar("geavanceerd"))
         g.voeg(meer)
 
     def kopieer(self) -> None:

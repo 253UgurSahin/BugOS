@@ -398,8 +398,8 @@ for app in kdesystemsettings.desktop htop.desktop nvtop.desktop org.kde.kdebugse
     verberg "$app"
 done
 # Een echt BugOS-gevoel: de KDE-programma's waar BugOS een eigen app (of knop) voor heeft, staan niet in het
-# startmenu. Ze blijven geïnstalleerd en werken gewoon. Samen met de pakketten store en tools opent BugOS er nog
-# maar één zelf: KDE Instellingen ("Geavanceerde instellingen" onder Over deze computer). Bestanden laat zelf zien
+# startmenu. Ze blijven geïnstalleerd en werken gewoon. Samen met de pakketten store en tools opent BugOS er geen
+# meer zelf: the KDE settings are now a tab of BugOS Settings (section 4d2 below). Bestanden laat zelf zien
 # wat de meeste ruimte inneemt (dus geen Filelight) en opent geen Dolphin of Schijfbeheer meer (pakket tools).
 # Discover: de Winkel doet alle apps zelf (pakket store, dat Discover ook uit het beeld haalt). Zolang de basis
 # Discover nog meebrengt, blijft hij hier verborgen; is hij weg, dan doet verberg niets (het bestand ontbreekt).
@@ -446,6 +446,17 @@ icoon() {
 icoon systemsettings.desktop systemsettings
 icoon org.kde.kinfocenter.desktop org.kde.kinfocenter
 icoon org.kde.kwalletmanager.desktop org.kde.kwalletmanager
+
+# 4d2. KDE System Settings becomes BugOS Settings. KDE's app moves to /usr/libexec/kde-systemsettings and
+#      /usr/bin/systemsettings points to /usr/libexec/bugos-systemsettings. Whatever opens "systemsettings" (the
+#      desktop's "Configure display settings...", a KDE app, the hidden "All settings" entry) then opens BugOS
+#      Settings: the BugOS page for that module, or the Advanced tab with every KDE module in plain groups. A module
+#      BugOS has no page for opens on its own with kcmshell6, never the big KDE app. Only once (a second run of this
+#      script finds the link already there).
+if [ -x /usr/libexec/bugos-systemsettings ] && [ -f /usr/bin/systemsettings ] && [ ! -L /usr/bin/systemsettings ]; then
+    mv /usr/bin/systemsettings /usr/libexec/kde-systemsettings
+    ln -s /usr/libexec/bugos-systemsettings /usr/bin/systemsettings
+fi
 
 # 4e. 'Openen' en 'Opslaan als' van BugOS zelf (bugos-kiezen, via bugos-portal) in elke app, in plaats van het
 #     venster van KDE. De portal leest eerst /etc/xdg/xdg-desktop-portal/ en pas daarna /usr/share: daar komt dezelfde

@@ -143,11 +143,9 @@ def draai(*cmd: str, timeout: int = 20) -> tuple[int, str]:
 
 
 def kde_instelling(module: str) -> None:
-    """Open één onderdeel van de (grote) KDE-instellingen."""
-    if bestaat("systemsettings"):
-        start("systemsettings", module)
-    else:
-        start("kcmshell6", module)
+    """Open one module of the KDE settings on its own (kcmshell6), not the whole KDE app. See bugos_kde_modules."""
+    from bugos_kde_modules import open_module
+    open_module(module)
 
 
 def platte_tip(tekst: str) -> str:

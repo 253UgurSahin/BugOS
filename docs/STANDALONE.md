@@ -54,6 +54,7 @@ bestaande motor. Weg B blijft later mogelijk, omdat de schil met gewone Wayland-
 | Window title bars (KWin's Breeze decoration) | BugOS's own title bars: the Aurorae themes `BugOS` and `BugOSDark` (made by `tools/aurorae/make.py`); Breeze stays as the fallback | 3 |
 | Alt+Tab window switcher (KWin's default layout) | BugOS's own switcher: `/usr/share/kwin-wayland/tabbox/bugos` | 3 |
 | Overview (KWin's Overview effect: Meta+W, four fingers up) | BugOS's own overview: the QML KWin effect `/usr/share/kwin-wayland/effects/bugos_overview`; KDE's Overview is off | 3 |
+| KDE System Settings (`systemsettings`) | BugOS Settings > Updates and system > Advanced: every KDE module in plain groups, with search; `/usr/bin/systemsettings` opens BugOS (`/usr/libexec/bugos-systemsettings`) | 3 |
 | Sessie (startplasma, ksmserver) | Blijft voorlopig: onzichtbaar loodgieterswerk; pas nodig als plasma-workspace uit het image gaat | 4 |
 | Takenlijst (libtaskmanager uit plasma-workspace) | Eigen Wayland-client (plasma-window-management) | 4 |
 | plasma-workspace en Plasma-pakketten | Uit het image | 4 |
@@ -174,8 +175,37 @@ KWin's public formats (an Aurorae theme and a window switcher package); everythi
   out of Alt+Tab are not shown. Test: `tools/test_overview.py`, with stand-ins for KWin's types (same names and shape
   as KWin Plasma/6.5).
 - **Not yet tested on a real computer**: all three inside a real KWin session (the tests use stand-ins and a drawing of the
-  Aurorae layout). If the title bar looks wrong, KDE Settings > Window Decorations brings back Breeze; for Alt+Tab,
-  KDE Settings > Task Switcher; for the overview, KDE Settings > Desktop Effects (turn Overview back on).
+  Aurorae layout). If the title bar looks wrong, Settings > Updates and system > Advanced > Window Decorations brings
+  back Breeze; for Alt+Tab, Advanced > Task Switcher; for the overview, Advanced > Desktop Effects (turn Overview back
+  on).
+
+## KDE System Settings becomes BugOS Settings (built 2026-12-07)
+
+KDE's System Settings app was the last big KDE window you could still open (Settings > About this computer > Advanced
+settings, and every "Configure..." link in KDE). Now it is part of BugOS Settings:
+
+- **Updates and system > Advanced** (`bugos_settings_advanced.py`, key `geavanceerd`; `bugos-settings geavanceerd`)
+  lists every KDE settings module on the computer, in our own plain groups (Appearance and style, Windows and desktop,
+  Devices and input, Network and accounts, Language, time and accessibility, Apps and files, System, Other), with a
+  search field. The list is read from the computer, not copied from KDE (`bugos_kde_modules.py`): the JSON metadata of
+  the KCM plugins in `<qt6 plugins>/plasma/kcms/systemsettings{,_qwidgets}` (read with `QPluginLoader`, without loading
+  them; the Dutch name when KDE has one) and the `kcm_*.desktop` files. A module that is new to us goes by KDE's
+  category, or else to Other.
+- **What BugOS already does opens in BugOS**: Display, Sound, Wi-Fi, Bluetooth, Printers, Power, Appearance,
+  Notifications, Mouse, Keyboard, Easier to see, Time and language, Login, Startup apps, Default programs, Privacy,
+  Updates and About (`COVERED`). Their rows say "Also in BugOS: ..." and go to that page.
+- **Everything else opens on its own** with `kcmshell6` (package `kf6-kcmutils`): one small window with just that
+  module, never the big KDE app. Modules that change the whole look (application style, Plasma style, icons, cursors,
+  window decorations, fonts, login and boot screens, Alt+Tab) say so on their row.
+- **`systemsettings` itself opens BugOS**: `style.sh` moves KDE's app to `/usr/libexec/kde-systemsettings` and links
+  `/usr/bin/systemsettings` to `/usr/libexec/bugos-systemsettings`. `systemsettings` alone opens the Advanced tab;
+  `systemsettings kcm_x` runs `bugos-settings --kde-module kcm_x` (the BugOS page, or the module on its own);
+  `systemsettings --list` still goes to KDE's app. Without BugOS Settings, KDE's app opens as before.
+  `kde_instelling()` (used by a few pages) opens a module on its own too, and never through the wrapper.
+- **What stays KDE**: the controls inside the modules that BugOS has no page for (in the BugOS colours through
+  Kvantum and the BugOS colour scheme). Rewriting all ~70 modules is not worth it for settings you normally never need.
+- Test: `tools/test_settings_advanced.py` (reading metadata and desktop files, groups, search, clicks, `--kde-module`,
+  the wrapper, the build step). Not yet tested on a real computer: the real list of modules on Kinoite.
 
 ## Eigen apps in plaats van KDE-apps (gebouwd 2026-12-07)
 

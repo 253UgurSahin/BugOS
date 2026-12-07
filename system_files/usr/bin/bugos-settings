@@ -28,6 +28,8 @@ from bugos_ui import (  # noqa: E402
 )
 import bugos_ui  # noqa: E402  (DONKER en zet_thema via de module: ze veranderen terwijl de app open is)
 from bugos_settings_account import InloggenPagina, TijdPagina, _foto_icoon  # noqa: E402
+from bugos_kde_modules import module_argument, open_module, page_for  # noqa: E402
+from bugos_settings_advanced import AdvancedPage  # noqa: E402
 # Geïnstalleerde apps: dezelfde lijst en hetzelfde verwijderen als 'Mijn apps' in de Winkel (bugos_apps).
 from bugos_settings_apps import AppsPagina  # noqa: E402
 from bugos_settings_meldingen import MeldingenPagina, PrintersPagina, ProgrammasPagina  # noqa: E402
@@ -375,7 +377,7 @@ class StartPagina(Blad):
 PAGINAS: list[type[Blad]] = [StartPagina, WifiPagina, BluetoothPagina, PrintersPagina, GeluidPagina, SchermPagina,
                              EnergiePagina, UiterlijkPagina, MeldingenPagina, MuisPagina, ToetsenbordPagina, ZienPagina,
                              TijdPagina, InloggenPagina, PrivacyPagina, AppsPagina, ProgrammasPagina, SpelenPagina,
-                             UpdatesPagina, OpstartenPagina, OverPagina]
+                             UpdatesPagina, OpstartenPagina, OverPagina, AdvancedPage]
 OUDE_NAMEN = {"schakelaars": "updates"}
 
 
@@ -422,10 +424,12 @@ GROEPEN: list[Indeling] = [
              "Remove your apps, default programs, game mode and developer mode.",
              [AppsPagina, ProgrammasPagina, SpelenPagina]),
     # Opstart-apps hier en niet bij Apps: daar passen vier tabjes niet naast elkaar (op 800 px breed).
+    # Advanced (all KDE settings) is the fourth tab here: its name is short, and on a narrow window the tabs wrap
+    # onto a second line (Doorloop).
     Indeling("systeem", UpdatesPagina.icoon, "Updates en systeem", "Updates and system",
-             "Updates, terug naar de vorige versie, opstart-apps, over deze computer.",
-             "Updates, back to the previous version, startup apps, about this computer.",
-             [UpdatesPagina, OpstartenPagina, OverPagina]),
+             "Updates, terug naar de vorige versie, opstart-apps, over deze computer, geavanceerd.",
+             "Updates, back to the previous version, startup apps, about this computer, advanced.",
+             [UpdatesPagina, OpstartenPagina, OverPagina, AdvancedPage]),
 ]
 GROEP_VAN = {k.sleutel: g for g in GROEPEN for k in g.paginas}
 
@@ -645,9 +649,28 @@ def begin_pagina(args: list[str]) -> str:
     return next((a for a in args if a in namen), "start")
 
 
+def kde_module_args(args: list[str]) -> list[str] | None:
+    """'bugos-settings --kde-module kcm_x' (what /usr/bin/systemsettings sends, see /usr/libexec/bugos-systemsettings):
+    a module that BugOS has a page for opens that page (the arguments become that page's key); any other module opens
+    on its own with kcmshell6 and Settings itself does not open (None). Without --kde-module: the arguments as they are."""
+    module = module_argument(args)
+    if not module:
+        return args
+    page = page_for(module)
+    if page:
+        return [page]
+    if not open_module(module):
+        print(f"bugos-settings: could not open the KDE module {module}; showing the advanced settings", file=sys.stderr)
+        return ["geavanceerd"]
+    return None
+
+
 def main() -> int:
-    app = maak_app("bugos-settings", "bugos-settings", sys.argv, een_keer=True)   # (U208)
-    return uitvoeren(app, Instellingen(begin_pagina(sys.argv[1:])))
+    args = kde_module_args(sys.argv[1:])
+    if args is None:
+        return 0
+    app = maak_app("bugos-settings", "bugos-settings", [sys.argv[0], *args], een_keer=True)   # (U208)
+    return uitvoeren(app, Instellingen(begin_pagina(args)))
 
 
 if __name__ == "__main__":

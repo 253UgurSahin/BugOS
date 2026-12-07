@@ -1,0 +1,38 @@
+#!/usr/bin/bash
+# bugos-systemsettings - takes the place of KDE's System Settings app. build_files/style.sh moves KDE's own
+# /usr/bin/systemsettings to /usr/libexec/kde-systemsettings and links /usr/bin/systemsettings to this script.
+#
+# Everything that opens "systemsettings" (a KDE menu entry, "Configure display settings..." on the desktop, a link in
+# another app) then lands in BugOS:
+#   systemsettings              -> BugOS Settings, the Advanced tab (all KDE settings, in plain groups)
+#   systemsettings kcm_kscreen  -> bugos-settings --kde-module kcm_kscreen: the BugOS page that does the same
+#                                  (here: Display); a module BugOS has no page for opens on its own (kcmshell6)
+#   systemsettings --list       -> KDE's own app (it prints the modules; nothing opens)
+# Without BugOS Settings, KDE's own app opens, exactly as asked.
+SETTINGS="${BUGOS_SETTINGS_BIN:-/usr/bin/bugos-settings}"
+KDE="${BUGOS_KDE_SYSTEMSETTINGS:-/usr/libexec/kde-systemsettings}"
+
+original=("$@")
+module=""
+list=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --list) list=1 ;;
+        --args) shift ;;   # extra arguments for the module: the BugOS pages do not take any
+        -*) ;;             # other Qt or KDE options
+        *) [ -z "$module" ] && module="$1" ;;
+    esac
+    [ $# -gt 0 ] && shift
+done
+
+if [ "$list" = 0 ] && [ -x "$SETTINGS" ]; then
+    if [ -n "$module" ]; then
+        exec "$SETTINGS" --kde-module "$module"
+    fi
+    exec "$SETTINGS" geavanceerd
+fi
+if [ -x "$KDE" ]; then
+    exec "$KDE" "${original[@]}"
+fi
+echo "bugos-systemsettings: neither BugOS Settings ($SETTINGS) nor KDE System Settings ($KDE) is installed" >&2
+exit 1
