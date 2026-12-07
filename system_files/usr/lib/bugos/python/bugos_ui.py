@@ -743,6 +743,9 @@ LIJN = {
     "pijlen": '<path d="M4 8.5h15l-3.5-3.5M20 15.5H5l3.5 3.5"/>',
     "omega": '<path d="M4.5 19.5h5v-2.2a7 7 0 1 1 5 0v2.2h5"/>',
     "vormen": '<rect x="3.5" y="13" width="7.5" height="7.5" rx="1.2"/><circle cx="16.8" cy="16.8" r="3.7"/><path d="M12 3.5 16.5 10.5h-9z"/>',
+    # Photos: crop (two corner brackets that overlap) and compare (two photos side by side).
+    "bijsnijden": '<path d="M7 3v12.5a1.5 1.5 0 0 0 1.5 1.5H21M3 7h12.5A1.5 1.5 0 0 1 17 8.5V21"/>',
+    "vergelijken": '<rect x="3" y="5" width="7.5" height="14" rx="1.5"/><rect x="13.5" y="5" width="7.5" height="14" rx="1.5"/>',
     "kader": '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M12 4v16M4 12h16"/>',
     "smiley": '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01"/>',
     "hart": '<path d="M12 20s-7.5-4.6-7.5-10.2A4.1 4.1 0 0 1 12 7.4a4.1 4.1 0 0 1 7.5 2.4C19.5 15.4 12 20 12 20z"/>',

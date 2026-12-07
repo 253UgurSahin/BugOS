@@ -385,6 +385,118 @@ for _ in range(50):
 klopt(gezet == [str(MAP / "IMG_0001.jpg")] and w.banner.tekst.text() == "Dit is nu je achtergrond.",
       "Als achtergrond instellen (op de achtergrond, met een melding)")
 
+# Cropping (pure logic first).
+klopt(fo.crop_for_ratio(4000, 3000, 1.0) == (500.0, 0.0, 3000.0, 3000) and fo.crop_for_ratio(400, 300, None) == (0, 0, 400, 300),
+      "crop: the largest square, centred; free = the whole photo")
+klopt(fo.crop_ratio("4:3", 300, 400, portrait=True) == 0.75 and fo.crop_ratio("origineel", 400, 300) == 4 / 3
+      and fo.crop_ratio("vrij", 400, 300) is None, "crop: 4:3 stands up for a photo that stands up; original = its own")
+_r = fo.drag_crop((10, 10, 100, 100), "br", 500, 500, (200, 150))
+klopt(_r == (10, 10, 190, 140), f"crop: dragging a corner stops at the edge of the photo ({_r})")
+_r = fo.drag_crop((50, 50, 100, 100), "move", -500, 20, (400, 300))
+klopt(_r == (0.0, 70, 100, 100), f"crop: moving stays inside the photo ({_r})")
+_r = fo.drag_crop((0, 0, 160, 90), "br", 200, 0, (400, 300), 16 / 9)
+klopt(abs(_r[2] / _r[3] - 16 / 9) < 1e-9 and _r[0] == 0 and _r[1] == 0 and _r[2] <= 400 and _r[3] <= 300,
+      f"crop: with a shape the corner keeps it, and the opposite corner stays ({_r})")
+_r = fo.drag_crop((100, 100, 50, 50), "tl", 60, 60, (400, 300))
+klopt(_r[2] >= fo.CROP_MINIMUM and _r[3] >= fo.CROP_MINIMUM, f"crop: never smaller than the minimum ({_r})")
+klopt(fo.crop_pixels((-3.4, 2.6, 900, 10.2), (100, 50)) == (0, 3, 100, 10), "crop: in whole pixels inside the photo")
+_n = fo.cropped_name(MAP / "IMG_0001.jpg")
+klopt(_n.name == "IMG_0001 (bijgesneden).jpg", f"crop: the name of the copy ({_n.name})")
+_n.write_bytes(b"x")
+klopt(fo.cropped_name(MAP / "IMG_0001.jpg").name == "IMG_0001 (bijgesneden 2).jpg"
+      and fo.cropped_name(_n).name == "IMG_0001 (bijgesneden 2).jpg", "crop: a second copy gets number 2")
+_n.unlink()
+_d = fo.camera_details(camera)
+_nieuw = fo.with_camera_details(jpeg(), _d)
+_e = fo.lees_exif(_nieuw)
+klopt(_e.camera == "Canon EOS 80D" and _e.datum.startswith("2024") and _e.orientatie == 1
+      and not zoals_getoond(_nieuw).isNull(), f"crop: the copy keeps date and camera, upright ({_e.camera}, {_e.datum})")
+klopt(fo.with_camera_details(jpeg(), {}) == jpeg() and fo.with_camera_details(b"no jpeg", _d) == b"no jpeg",
+      "crop: nothing to keep, or no JPEG: unchanged")
+
+# Cropping in the window.
+KNIP = THUIS / "knippen"
+KNIP.mkdir()
+(KNIP / "a.jpg").write_bytes(fo.with_camera_details(jpeg(120, 80), _d))
+(KNIP / "b.jpg").write_bytes(jpeg(90, 60))
+_png2 = QImage(100, 60, QImage.Format.Format_RGB32)
+_png2.fill(QColor("#00ff00"))
+_png2.save(str(KNIP / "c.png"))
+w.zet("strook", True)
+w.open_pad(str(KNIP / "a.jpg"))
+QTest.qWait(30)
+QTest.keyClick(w, Qt.Key.Key_C)
+QTest.qWait(30)
+klopt(w.beeld.crop == (0.0, 0.0, 120.0, 80.0) and w.cropbar.isVisible() and not w.boven.isVisible()
+      and not w.strook.isVisible() and w.crop_size.text() == "120 × 80",
+      "C: cropping starts with the whole photo, its own bar, no strip")
+QTest.keyClick(w, Qt.Key.Key_Right)
+klopt(w.pad.name == "a.jpg", "cropping: the arrow keys do not go to another photo")
+w.choose_crop_shape("vierkant")
+klopt(w.beeld.crop == (20.0, 0.0, 80.0, 80.0) and w.crop_size.text() == "80 × 80", "Square: the largest square")
+# Drag the bottom-right corner with the mouse, inward.
+_hoek = w.beeld.crop_on_screen().bottomRight().toPoint()
+klopt(w.beeld.crop_handle_at(QPointF(_hoek)) == "br" and w.beeld.crop_handle_at(w.beeld.crop_on_screen().center()) == "move",
+      "the corner and the inside are found under the mouse")
+QTest.mousePress(w.beeld, Qt.MouseButton.LeftButton, pos=_hoek)
+QTest.mouseMove(w.beeld, _hoek - QPoint(60, 0))
+QTest.mouseRelease(w.beeld, Qt.MouseButton.LeftButton, pos=_hoek - QPoint(60, 0))
+_c = w.beeld.crop
+klopt(_c[0] == 20.0 and _c[1] == 0.0 and abs(_c[2] - _c[3]) < 1e-6 and _c[2] < 80,
+      f"dragging the corner: smaller, still square, the other corner stays ({_c})")
+QTest.keyClick(w, Qt.Key.Key_Escape)
+klopt(w.beeld.crop is None and w.boven.isVisible() and not w.cropbar.isVisible() and w.pad.name == "a.jpg",
+      "Esc: cropping stops, nothing saved")
+klopt(sorted(p.name for p in KNIP.iterdir()) == ["a.jpg", "b.jpg", "c.png"], "Esc: no file written")
+w.start_crop()
+klopt(not w.save_crop(False) and "hele foto" in w.banner.tekst.text(), "save without cutting anything: a hint")
+w.beeld.set_crop((0.0, 0.0, 40.0, 40.0))   # the red corner
+QTest.keyClick(w, Qt.Key.Key_Return)
+_kopie = KNIP / "a (bijgesneden).jpg"
+_ki = QImage(str(_kopie))
+klopt(_kopie.exists() and _ki.width() == 40 and _ki.height() == 40 and _ki.pixelColor(5, 5).red() > 200
+      and w.pad == _kopie and "a (bijgesneden).jpg" in w.banner.tekst.text(),
+      "Enter: saved as a copy next to it, the copy is shown")
+_e = fo.lees_exif(_kopie.read_bytes())
+klopt(_e.camera == "Canon EOS 80D" and _e.datum.startswith("2024") and (KNIP / "a.jpg").read_bytes() != _kopie.read_bytes(),
+      "the copy keeps date and camera; the original is still there")
+klopt(w.strook.count() == 4, "the copy is in the strip")
+# Replace the original (a PNG, after a question).
+w.open_pad(str(KNIP / "c.png"))
+w.start_crop()
+w.beeld.set_crop((0.0, 0.0, 50.0, 30.0))
+vragen.clear()
+antwoord[0] = False
+klopt(not w.save_crop(True) and vragen == ["Origineel vervangen?"] and QImage(str(KNIP / "c.png")).width() == 100,
+      "Replace original: asks first; No = nothing changes")
+antwoord[0] = True
+klopt(w.save_crop(True) and QImage(str(KNIP / "c.png")).width() == 50 and QImage(str(KNIP / "c.png")).height() == 30
+      and w.beeld.crop is None, "Replace original: Yes = the photo itself is cropped")
+
+# Comparing (the copy sorts before 'a.jpg': 'a (...' < 'a.jpg').
+w.open_pad(str(KNIP / "a.jpg"))
+QTest.keyClick(w, Qt.Key.Key_V)
+QTest.qWait(30)
+klopt(w.pad2 is not None and w.pad2.name == "b.jpg" and w.beeld2.isVisible() and w.comparebar.isVisible()
+      and w.k_compare.isChecked(), f"V: the next photo next to it ({w.pad2})")
+QTest.keyClick(w, Qt.Key.Key_Right)
+klopt(w.pad.name == "a.jpg" and w.pad2.name == "c.png" and "c.png" in w.compare_names.text(),
+      "comparing: the arrow keys change the photo on the right; the left one stays")
+w.strook.setCurrentRow(0)
+klopt(w.pad2.name == "a (bijgesneden).jpg" and w.pad.name == "a.jpg", "comparing: the strip picks the photo on the right")
+w.beeld.zet_zoom(2.0)
+klopt(not w.beeld2.pas and abs(w.beeld2.zoom() * w.beeld2.pix.width() - 2.0 * w.beeld.pix.width()) < 1e-6,
+      "comparing: zooming in on one zooms the other just as far (relative to its size)")
+w.beeld.passend_maken()
+klopt(w.beeld2.pas, "comparing: fit on one, fit on the other")
+QTest.keyClick(w, Qt.Key.Key_Escape)
+klopt(w.pad2 is None and not w.beeld2.isVisible() and not w.comparebar.isVisible() and w.pad.name == "a.jpg",
+      "Esc: comparing stops")
+w.toggle_compare()
+w.start_crop()
+klopt(w.pad2 is None and w.beeld.crop is not None, "cropping stops comparing first")
+w.cancel_crop()
+
 # De strook uit.
 w.zet("strook", False)
 klopt(not w.strook.isVisible() and ft.lees_instellingen()["strook"] is False, "de strook uit: weg en onthouden")

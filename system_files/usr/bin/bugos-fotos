@@ -10,6 +10,9 @@ Jip-en-Janneke:
   - Draaien (Ctrl+R) wordt meteen bewaard. Een JPEG wordt daarbij niet slechter: alleen het 'zo staat hij'-getal
     verandert (zie bugos_fotos.py).
   - Weggooien (Delete) gaat naar de prullenbak. F11: volledig scherm. 'i': de gegevens van de foto.
+  - Crop (C): drag the corners or edges, pick a shape (free, original, square, 4:3, 3:2, 16:9), then save as a copy
+    next to it or replace the original. Compare (V): a second photo next to this one; the arrow keys and the strip
+    pick the photo on the right, zooming and moving around one does the same in the other.
 """
 from __future__ import annotations
 
@@ -26,12 +29,12 @@ import bugos_fotos as fo  # noqa: E402
 import bugos_ui  # noqa: E402
 from bugos_ui import (CONFIG, K, Banner, Knop, label, lijn_icoon, maak_app, ronde_knop, start, t,  # noqa: E402
                       uitvoeren, vraag_ja)
-from PySide6.QtCore import (QDateTime, QEvent, QFile, QFileSystemWatcher, QLocale, QMimeData, QPointF, QRectF,  # noqa: E402
-                            QSize, QStandardPaths, Qt, QTimer, QUrl, Signal)
+from PySide6.QtCore import (QBuffer, QDateTime, QEvent, QFile, QFileSystemWatcher, QIODevice, QLocale,  # noqa: E402
+                            QMimeData, QPointF, QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QIcon, QImage, QImageReader, QImageWriter, QKeySequence, QMovie,  # noqa: E402
-                           QPainter, QPixmap, QTransform)
-from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QListWidget,  # noqa: E402
-                               QListWidgetItem, QMenu, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
+                           QPainter, QPen, QPixmap, QTransform)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QFrame, QGridLayout, QHBoxLayout,  # noqa: E402
+                               QListWidget, QListWidgetItem, QMenu, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 INSTELLINGEN = CONFIG / "fotos.json"
 STANDAARD = {"strook": True, "info": False}
@@ -86,12 +89,21 @@ def naar_prullenbak(pad: Path) -> bool:
 
 # ===================================================================================================== het beeld
 
+# The mouse pointer over each crop handle.
+CROP_CURSORS = {"tl": Qt.CursorShape.SizeFDiagCursor, "br": Qt.CursorShape.SizeFDiagCursor,
+                "tr": Qt.CursorShape.SizeBDiagCursor, "bl": Qt.CursorShape.SizeBDiagCursor,
+                "l": Qt.CursorShape.SizeHorCursor, "r": Qt.CursorShape.SizeHorCursor,
+                "t": Qt.CursorShape.SizeVerCursor, "b": Qt.CursorShape.SizeVerCursor,
+                "move": Qt.CursorShape.SizeAllCursor}
+
+
 class Beeld(QWidget):
     """De foto zelf: passend in het vak, of ingezoomd (muiswiel), met slepen om rond te kijken."""
 
     zoom_veranderd = Signal()
     vorige = Signal()
     volgende = Signal()
+    crop_changed = Signal()
 
     def __init__(self):
         super().__init__()
@@ -107,6 +119,10 @@ class Beeld(QWidget):
         self._sleep: QPointF | None = None
         self._klein: tuple[QSize, QPixmap] | None = None
         self.donker = False              # volledig scherm: zwart eromheen
+        self.margin = 16                 # room around the photo when it fits (more while cropping: for the handles)
+        self.crop: tuple | None = None   # cropping: (x, y, width, height) in pixels of the photo; None: not cropping
+        self.crop_ratio: float | None = None
+        self._grip: tuple | None = None  # dragging the crop: (handle, start position, crop at the start)
         self.pijl_links = ronde_knop("links", t("Vorige foto (pijl links)", "Previous photo (left arrow)"))
         self.pijl_rechts = ronde_knop("rechts", t("Volgende foto (pijl rechts)", "Next photo (right arrow)"))
         for k, sig in ((self.pijl_links, self.vorige), (self.pijl_rechts, self.volgende)):
@@ -121,7 +137,7 @@ class Beeld(QWidget):
     def passend_zoom(self) -> float:
         if self.pix is None:
             return 1.0
-        return fo.passend(self.pix.width(), self.pix.height(), self.width() - 16, self.height() - 16)
+        return fo.passend(self.pix.width(), self.pix.height(), self.width() - self.margin, self.height() - self.margin)
 
     def zoom(self) -> float:
         return self.passend_zoom() if self.pas else self._zoom
@@ -227,6 +243,63 @@ class Beeld(QWidget):
             # Ingezoomd: vanaf 300 % de echte beeldpunten (scherp), daaronder zacht.
             p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, z < 3.0)
             p.drawPixmap(doel, self.pix, QRectF(self.pix.rect()))
+        if self.crop is not None:
+            self._paint_crop(p, doel)
+
+    # ----------------------------------------------------------------------------------------------- cropping
+    def crop_on_screen(self) -> QRectF:
+        """Where the crop is in this widget."""
+        doel, z = self.doelvak(), self.zoom()
+        x, y, w, h = self.crop
+        return QRectF(doel.x() + x * z, doel.y() + y * z, w * z, h * z)
+
+    def _paint_crop(self, p: QPainter, doel: QRectF) -> None:
+        r = self.crop_on_screen()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        dim = QColor(0, 0, 0, 150)
+        p.fillRect(QRectF(doel.left(), doel.top(), doel.width(), r.top() - doel.top()), dim)
+        p.fillRect(QRectF(doel.left(), r.bottom(), doel.width(), doel.bottom() - r.bottom()), dim)
+        p.fillRect(QRectF(doel.left(), r.top(), r.left() - doel.left(), r.height()), dim)
+        p.fillRect(QRectF(r.right(), r.top(), doel.right() - r.right(), r.height()), dim)
+        thin = QPen(QColor(255, 255, 255, 120), 1)
+        p.setPen(thin)
+        for i in (1, 2):   # the rule of thirds
+            p.drawLine(QPointF(r.left() + r.width() * i / 3, r.top()), QPointF(r.left() + r.width() * i / 3, r.bottom()))
+            p.drawLine(QPointF(r.left(), r.top() + r.height() * i / 3), QPointF(r.right(), r.top() + r.height() * i / 3))
+        p.setPen(QPen(QColor("#FFFFFF"), 1.5))
+        p.drawRect(r)
+        thick = QPen(QColor("#FFFFFF"), 4)
+        thick.setCapStyle(Qt.PenCapStyle.FlatCap)
+        p.setPen(thick)
+        n = min(bugos_ui.px(20), r.width() / 3, r.height() / 3)
+        for cx, cy, sx, sy in ((r.left(), r.top(), 1, 1), (r.right(), r.top(), -1, 1), (r.left(), r.bottom(), 1, -1),
+                               (r.right(), r.bottom(), -1, -1)):
+            p.drawLine(QPointF(cx, cy), QPointF(cx + sx * n, cy))
+            p.drawLine(QPointF(cx, cy), QPointF(cx, cy + sy * n))
+        for a, b in ((QPointF(r.center().x() - n / 2, r.top()), QPointF(r.center().x() + n / 2, r.top())),
+                     (QPointF(r.center().x() - n / 2, r.bottom()), QPointF(r.center().x() + n / 2, r.bottom())),
+                     (QPointF(r.left(), r.center().y() - n / 2), QPointF(r.left(), r.center().y() + n / 2)),
+                     (QPointF(r.right(), r.center().y() - n / 2), QPointF(r.right(), r.center().y() + n / 2))):
+            p.drawLine(a, b)
+
+    def crop_handle_at(self, pos: QPointF) -> str:
+        """Which part of the crop is under the mouse: 'tl', 't', ... 'move' (inside), or '' (outside)."""
+        r = self.crop_on_screen()
+        reach = bugos_ui.px(14)
+        near_l, near_r = abs(pos.x() - r.left()) <= reach, abs(pos.x() - r.right()) <= reach
+        near_t, near_b = abs(pos.y() - r.top()) <= reach, abs(pos.y() - r.bottom()) <= reach
+        in_x = r.left() - reach <= pos.x() <= r.right() + reach
+        in_y = r.top() - reach <= pos.y() <= r.bottom() + reach
+        vertical = "t" if near_t and in_x else "b" if near_b and in_x else ""
+        horizontal = "l" if near_l and in_y else "r" if near_r and in_y else ""
+        if vertical or horizontal:
+            return vertical + horizontal
+        return "move" if r.contains(pos) else ""
+
+    def set_crop(self, rect: tuple | None) -> None:
+        self.crop = rect
+        self.update()
+        self.crop_changed.emit()
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
@@ -241,13 +314,17 @@ class Beeld(QWidget):
     # ----------------------------------------------------------------------------------------------- de muis
     def wheelEvent(self, e) -> None:  # noqa: N802
         stap = e.angleDelta().y() or e.angleDelta().x()
-        if not stap or self.pix is None:
+        if not stap or self.pix is None or self.crop is not None:
             return
         factor = 1.25 ** (stap / 120)
         self.zet_zoom(self.zoom() * factor, e.position())
         e.accept()
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
+        if self.crop is not None:
+            handle = self.crop_handle_at(e.position()) if e.button() == Qt.MouseButton.LeftButton else ""
+            self._grip = (handle, e.position(), self.crop) if handle else None
+            return
         if e.button() == Qt.MouseButton.LeftButton and self.kan_schuiven():
             self._sleep = e.position()
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
@@ -258,22 +335,34 @@ class Beeld(QWidget):
         super().mousePressEvent(e)
 
     def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        if self.crop is not None:
+            if self._grip is not None:
+                handle, begin, rect = self._grip
+                z = self.zoom()
+                verschil = (e.position() - begin) / z
+                self.set_crop(fo.drag_crop(rect, handle, verschil.x(), verschil.y(),
+                                           (self.pix.width(), self.pix.height()), self.crop_ratio))
+            else:
+                self.setCursor(CROP_CURSORS.get(self.crop_handle_at(e.position()), Qt.CursorShape.ArrowCursor))
+            return
         if self._sleep is not None:
             verschil = e.position() - self._sleep
             self._sleep = e.position()
             self.midden -= verschil / self.zoom()
             self._binnen_houden()
             self.update()
+            self.zoom_veranderd.emit()   # (also: the other photo while comparing follows)
         else:
             self.setCursor(Qt.CursorShape.OpenHandCursor if self.kan_schuiven() else Qt.CursorShape.ArrowCursor)
 
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        self._grip = None
         if self._sleep is not None:
             self._sleep = None
             self.setCursor(Qt.CursorShape.OpenHandCursor if self.kan_schuiven() else Qt.CursorShape.ArrowCursor)
 
     def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
-        if self.pix is None or e.button() != Qt.MouseButton.LeftButton:
+        if self.pix is None or e.button() != Qt.MouseButton.LeftButton or self.crop is not None:
             return
         if self.pas or abs(self.zoom() - self.passend_zoom()) < 1e-6:
             self.zet_zoom(1.0 if self.passend_zoom() < 1.0 else 2.0, e.position())
@@ -301,6 +390,8 @@ class Fotos(QWidget):
         self.film: QMovie | None = None
         self.beeld_img: QImage | None = None
         self.te_draaien = 0                      # kwartslagen rechtsom die nog bewaard moeten worden
+        self.pad2: Path | None = None            # comparing: the photo on the right; None: not comparing
+        self._syncing = False
         self._duimen: dict[str, tuple[int, QIcon]] = {}
         self._duim_rij: list[int] = []
         self._eigen_schrijf: set[str] = set()   # net zelf bewaard (draaien): geen 'veranderd van buiten'
@@ -350,6 +441,12 @@ class Fotos(QWidget):
         self.k_links.clicked.connect(lambda: self.draai(-1))
         self.k_rechts = ronde_knop("draai_rechts", t("Rechtsom draaien (Ctrl+R)", "Rotate right (Ctrl+R)"), klein=True)
         self.k_rechts.clicked.connect(lambda: self.draai(1))
+        self.k_crop = ronde_knop("bijsnijden", t("Bijsnijden (C)", "Crop (C)"), klein=True)
+        self.k_crop.clicked.connect(self.start_crop)
+        self.k_compare = ronde_knop("vergelijken", t("Naast elkaar vergelijken (V)", "Compare side by side (V)"),
+                                    klein=True)
+        self.k_compare.setCheckable(True)
+        self.k_compare.clicked.connect(self.toggle_compare)
         self.k_weg = ronde_knop("prullenbak", t("Naar de prullenbak (Delete)", "Move to the bin (Delete)"), klein=True)
         self.k_weg.clicked.connect(self.weggooien)
         self.k_info = ronde_knop("info", t("Gegevens van de foto (i)", "Photo details (i)"), klein=True)
@@ -365,13 +462,18 @@ class Fotos(QWidget):
         for w in (self.k_uit, self.k_zoom, self.k_in):
             fl.addWidget(w)
         fl.addSpacing(10)
-        for w in (self.k_links, self.k_rechts, self.k_weg, self.k_info):
+        for w in (self.k_links, self.k_rechts, self.k_crop, self.k_compare, self.k_weg, self.k_info):
             fl.addWidget(w)
         bl.addWidget(self.fotoknoppen)
         bl.addWidget(self.k_meer)
-        for w in (self.k_uit, self.k_zoom, self.k_in, self.k_links, self.k_rechts, self.k_weg, self.k_info, self.k_meer):
+        for w in (self.k_uit, self.k_zoom, self.k_in, self.k_links, self.k_rechts, self.k_crop, self.k_compare, self.k_weg,
+                  self.k_info, self.k_meer):
             w.setFocusPolicy(Qt.FocusPolicy.TabFocus)   # klikken geeft ze geen focus: de pijltoetsen blijven bij de foto
         lay.addWidget(self.boven)
+        self.cropbar = self._make_crop_bar()
+        lay.addWidget(self.cropbar)
+        self.comparebar = self._make_compare_bar()
+        lay.addWidget(self.comparebar)
 
         self.banner = Banner("", "info")
         self.banner_rand = QWidget()
@@ -391,8 +493,23 @@ class Fotos(QWidget):
         self.beeld.vorige.connect(lambda: self.stap(-1))
         self.beeld.volgende.connect(lambda: self.stap(1))
         self.beeld.zoom_veranderd.connect(self._zoom_bij)
+        self.beeld.crop_changed.connect(self._crop_size_bij)
+        # Comparing: a second photo next to the first; zooming or moving around one does the same in the other.
+        self.beeld2 = Beeld()
+        self.beeld2.setAccessibleName(t("De foto rechts", "The photo on the right"))
+        self.beeld2.vorige.connect(lambda: self.stap(-1))
+        self.beeld2.volgende.connect(lambda: self.stap(1))
+        self.beeld2.hide()
+        self.beeld.zoom_veranderd.connect(lambda: self._sync_view(self.beeld, self.beeld2))
+        self.beeld2.zoom_veranderd.connect(lambda: self._sync_view(self.beeld2, self.beeld))
+        self.beeldvak = QWidget()
+        bv = QHBoxLayout(self.beeldvak)
+        bv.setContentsMargins(0, 0, 0, 0)
+        bv.setSpacing(2)
+        bv.addWidget(self.beeld, 1)
+        bv.addWidget(self.beeld2, 1)
         self.stapel.addWidget(self.leeg)
-        self.stapel.addWidget(self.beeld)
+        self.stapel.addWidget(self.beeldvak)
         midden.addWidget(self.stapel, 1)
         self.info = self._maak_info()
         midden.addWidget(self.info)
@@ -498,7 +615,12 @@ class Fotos(QWidget):
         self._actie(("Ctrl+0",), self.beeld.passend_maken)
         self._actie(("Ctrl+1",), lambda: self.beeld.zet_zoom(1.0))
         self._actie(("F11",), self.wissel_vol_scherm)
-        self._actie(("Esc",), self.uit_vol_scherm)
+        self._actie(("Esc",), self.escape)
+        self._actie(("C",), self.start_crop)
+        self._actie(("V",), self.toggle_compare)
+        # Only while cropping: otherwise Enter stays with the button that has the focus.
+        self.a_crop_save = self._actie(("Return", "Enter"), lambda: self.save_crop(False))
+        self.a_crop_save.setEnabled(False)
         self._actie(("I", "Alt+Return"), lambda: self.zet("info", not self.inst["info"]))
         self._actie(("Ctrl+O",), self.openen)
         self._actie(("Ctrl+C",), self.kopieer)
@@ -517,6 +639,11 @@ class Fotos(QWidget):
             QPushButton#zoomknop {{ background: transparent; border: none; border-radius: 8px; padding: 4px 8px;
                 color: {K['tekst2']}; min-width: {bugos_ui.px(54)}px; }}
             QPushButton#zoomknop:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
+            QPushButton#vorm {{ background: transparent; border: 1px solid {K['rand']}; border-radius: 12px;
+                padding: 4px 12px; color: {K['tekst2']}; font-weight: 600; }}
+            QPushButton#vorm:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
+            QPushButton#vorm:checked {{ background: {K['accent_zacht']}; color: {K['accent_gekozen']};
+                border-color: {K['accent_lijn']}; }}
             QPushButton#pijl {{ background: {K['vlak']}; border: 1px solid {K['rand']};
                 border-radius: {bugos_ui.px(22)}px; }}
             QPushButton#pijl:hover {{ background: {K['knop']}; }}
@@ -567,6 +694,8 @@ class Fotos(QWidget):
             self.wachter.addPath(str(map_))
 
     def _toon_leeg(self) -> None:
+        self.end_compare()
+        self.beeld.set_crop(None)
         self._stop_film()
         self.pad = None
         self.beeld_img = None
@@ -587,13 +716,15 @@ class Fotos(QWidget):
 
     def toon(self, pad: Path) -> None:
         """Laat deze foto zien (een draai die nog bewaard moet worden, eerst bewaren)."""
+        if self.beeld.crop is not None:
+            self.cancel_crop()
         if self._draai_klok.isActive():
             self._draai_klok.stop()
             self.bewaar_draai()
         self._stop_film()
         self.pad = pad
         self.te_draaien = 0
-        self.stapel.setCurrentWidget(self.beeld)
+        self.stapel.setCurrentWidget(self.beeldvak)
         self.beeld.setFocus()
         melding = ""
         pix = None
@@ -636,6 +767,13 @@ class Fotos(QWidget):
         return fo.plek_in(self.lijst, self.pad) if self.pad else -1
 
     def stap(self, richting: int) -> None:
+        if self.beeld.crop is not None:
+            return   # cropping: the arrow keys do not go to another photo
+        if self.pad2 is not None:
+            j = fo.plek_in(self.lijst, self.pad2)
+            if 0 <= j + richting < len(self.lijst):
+                self.show_second(self.lijst[j + richting])
+            return
         i = self.huidige_plek()
         if i < 0:
             return
@@ -647,7 +785,10 @@ class Fotos(QWidget):
 
     def _strook_gekozen(self, rij: int) -> None:
         if 0 <= rij < len(self.lijst):
-            self.ga_naar(rij)
+            if self.pad2 is not None:
+                self.show_second(self.lijst[rij])   # comparing: the strip picks the photo on the right
+            else:
+                self.ga_naar(rij)
 
     def _knoppen_bij(self) -> None:
         i = self.huidige_plek()
@@ -660,12 +801,26 @@ class Fotos(QWidget):
         kan_draaien = heeft_beeld and self.film is None
         self.k_links.setEnabled(kan_draaien)
         self.k_rechts.setEnabled(kan_draaien)
+        self.k_crop.setEnabled(kan_draaien)
+        self.k_compare.setEnabled(heeft and len(self.lijst) > 1)
+        self.k_compare.setChecked(self.pad2 is not None)
         self.k_weg.setEnabled(heeft)
         self.fotoknoppen.setVisible(heeft)
         self.k_info.setChecked(self.inst["info"])
-        self.info.setVisible(self.inst["info"] and heeft and not self.isFullScreen())
-        self.strook.setVisible(self.inst["strook"] and len(self.lijst) > 1 and not self.isFullScreen())
-        self.boven.setVisible(not self.isFullScreen())
+        cropping = self.beeld.crop is not None
+        self.a_crop_save.setEnabled(cropping)
+        vol = self.isFullScreen()
+        self.info.setVisible(self.inst["info"] and heeft and not vol and not cropping)
+        self.strook.setVisible(self.inst["strook"] and len(self.lijst) > 1 and not vol and not cropping)
+        self.boven.setVisible(not vol and not cropping)
+        self.cropbar.setVisible(cropping and not vol)
+        self.comparebar.setVisible(self.pad2 is not None and not vol and not cropping)
+        if self.pad2 is not None:
+            j = fo.plek_in(self.lijst, self.pad2)
+            self.beeld.pijl_links.hide()
+            self.beeld.pijl_rechts.hide()
+            self.beeld2.pijl_links.setVisible(j > 0)
+            self.beeld2.pijl_rechts.setVisible(0 <= j < len(self.lijst) - 1)
 
     def _zoom_bij(self) -> None:
         if self.beeld.pix is None:
@@ -879,6 +1034,240 @@ class Fotos(QWidget):
             raise
         return True
 
+    # --------------------------------------------------------------------------------------------- cropping
+    def _make_crop_bar(self) -> QFrame:
+        f = QFrame()
+        f.setObjectName("boven")
+        lay = QHBoxLayout(f)
+        lay.setContentsMargins(16, 8, 12, 8)
+        lay.setSpacing(6)
+        lay.addWidget(label(t("Bijsnijden", "Crop"), "kop3", wrap=False))
+        lay.addSpacing(10)
+        self.crop_shapes: dict[str, QPushButton] = {}
+        shapes = QButtonGroup(f)
+        for key, nl, en, _ratio in fo.CROP_RATIOS:
+            b = QPushButton(t(nl, en))
+            b.setObjectName("vorm")
+            b.setCheckable(True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setToolTip(t("De vorm van wat je overhoudt", "The shape of what you keep"))
+            b.clicked.connect(lambda _c=False, k=key: self.choose_crop_shape(k))
+            shapes.addButton(b)
+            lay.addWidget(b)
+            self.crop_shapes[key] = b
+        lay.addSpacing(10)
+        self.crop_size = label("", "klein", wrap=False)
+        lay.addWidget(self.crop_size)
+        lay.addStretch(1)
+        self.k_crop_cancel = Knop(t("Annuleren", "Cancel"), "stil")
+        self.k_crop_cancel.clicked.connect(self.cancel_crop)
+        self.k_crop_replace = Knop(t("Origineel vervangen", "Replace original"), "gewoon")
+        self.k_crop_replace.clicked.connect(lambda: self.save_crop(True))
+        self.k_crop_copy = Knop(t("Opslaan als kopie", "Save as copy"), "hoofd", "lijn:opslaan")
+        self.k_crop_copy.clicked.connect(lambda: self.save_crop(False))
+        for k in (self.k_crop_cancel, self.k_crop_replace, self.k_crop_copy):
+            lay.addWidget(k)
+        f.hide()
+        return f
+
+    def start_crop(self) -> None:
+        if not self.k_crop.isEnabled() or self.beeld.crop is not None:
+            return
+        self.end_compare()
+        if self._draai_klok.isActive():
+            self._draai_klok.stop()
+            self.bewaar_draai()
+        self.beeld.margin = bugos_ui.px(64)
+        self.beeld.crop_ratio = None
+        self.beeld.set_crop((0.0, 0.0, float(self.beeld.pix.width()), float(self.beeld.pix.height())))
+        self.crop_shapes["vrij"].setChecked(True)
+        self.beeld.passend_maken()
+        self._knoppen_bij()
+        self.beeld.setFocus()
+
+    def choose_crop_shape(self, key: str) -> None:
+        if self.beeld.crop is None or self.beeld.pix is None:
+            return
+        w, h = self.beeld.pix.width(), self.beeld.pix.height()
+        ratio = fo.crop_ratio(key, w, h, portrait=h > w)
+        self.crop_shapes[key].setChecked(True)
+        self.beeld.crop_ratio = ratio
+        if ratio:
+            self.beeld.set_crop(fo.crop_for_ratio(w, h, ratio))
+
+    def _crop_size_bij(self) -> None:
+        if self.beeld.crop is None or self.beeld.pix is None:
+            self.crop_size.setText("")
+            return
+        _x, _y, w, h = fo.crop_pixels(self.beeld.crop, (self.beeld.pix.width(), self.beeld.pix.height()))
+        self.crop_size.setText(f"{w} × {h}")
+
+    def cancel_crop(self) -> None:
+        self.beeld.margin = 16
+        self.beeld.set_crop(None)
+        self.beeld.passend_maken()
+        self._knoppen_bij()
+
+    def _write_format(self, pad: Path) -> str | None:
+        soort = pad.suffix.lower().lstrip(".")
+        soort = {"jpe": "jpeg", "jfif": "jpeg", "jpg": "jpeg", "tif": "tiff"}.get(soort, soort)
+        return soort if soort.encode() in [bytes(f.data()) for f in QImageWriter.supportedImageFormats()] else None
+
+    def save_crop(self, replace: bool) -> bool:
+        """Save what is inside the crop: as a copy next to it ('Holiday (cropped).jpg'), or in place of the photo.
+        A JPEG keeps when it was taken and the camera (not the GPS position, not the old preview inside)."""
+        pad, crop = self.pad, self.beeld.crop
+        if pad is None or crop is None or self.beeld.pix is None:
+            return False
+        img = self.beeld_img if self.beeld_img is not None else self.beeld.pix.toImage()
+        x, y, w, h = fo.crop_pixels(crop, (img.width(), img.height()))
+        if (x, y, w, h) == (0, 0, img.width(), img.height()):
+            self.melding(t("Sleep eerst aan de hoeken of randen: nu blijft de hele foto over.",
+                           "First drag the corners or edges: now the whole photo stays."), "let_op")
+            return False
+        soort = self._write_format(pad)
+        if replace and soort is None:
+            self.melding(t("Dit soort foto kan BugOS niet opslaan. Kies 'Opslaan als kopie' (als PNG).",
+                           "BugOS cannot save this kind of photo. Choose 'Save as copy' (as PNG)."), "let_op")
+            return False
+        if replace and not vraag_ja(self, t("Origineel vervangen?", "Replace the original?"),
+                                    t(f"'{pad.name}' wordt de bijgesneden foto. Wat je wegsnijdt, ben je kwijt.",
+                                      f"'{pad.name}' becomes the cropped photo. What you cut off is gone."),
+                                    t("Vervangen", "Replace")):
+            return False
+        buf = QBuffer()
+        buf.open(QIODevice.OpenModeFlag.WriteOnly)
+        writer = QImageWriter(buf, (soort or "png").encode())
+        if soort in ("jpeg", "webp"):
+            writer.setQuality(95)
+        if not writer.write(img.copy(x, y, w, h)):
+            self.melding(t(f"Opslaan lukte niet ({writer.errorString()}).",
+                           f"Saving did not work ({writer.errorString()})."), "fout")
+            return False
+        data = bytes(buf.data())
+        if soort == "jpeg":
+            try:
+                with open(pad, "rb") as f:
+                    data = fo.with_camera_details(data, fo.camera_details(f.read(256 * 1024)))
+            except OSError:
+                pass
+        try:
+            if replace:
+                self._eigen_schrijf.add(str(pad))
+                fo.schrijf_veilig(pad, data)
+                target = pad
+            else:
+                target = fo.cropped_name(pad if soort else pad.with_suffix(".png"))
+                with open(target, "xb") as f:
+                    f.write(data)
+        except OSError as e:
+            self._eigen_schrijf.discard(str(pad))
+            self.melding(t(f"Opslaan lukte niet ({e.strerror or e}).", f"Saving did not work ({e.strerror or e})."),
+                         "fout")
+            return False
+        self.cancel_crop()
+        self._duimen.pop(str(target), None)
+        self.lijst = fo.fotos_in_map(target.parent, self.extensies)
+        if fo.plek_in(self.lijst, target) < 0:
+            self.lijst.append(target)
+        self._vul_strook()
+        self.toon(target)
+        self.melding(t("Bijgesneden en opgeslagen." if replace else f"Opgeslagen als '{target.name}'.",
+                       "Cropped and saved." if replace else f"Saved as '{target.name}'."), "goed")
+        return True
+
+    # --------------------------------------------------------------------------------------------- comparing
+    def _make_compare_bar(self) -> QFrame:
+        f = QFrame()
+        f.setObjectName("boven")
+        lay = QHBoxLayout(f)
+        lay.setContentsMargins(16, 6, 12, 6)
+        lay.setSpacing(10)
+        lay.addWidget(label(t("Vergelijken", "Comparing"), "kop3", wrap=False))
+        self.compare_names = label("", "klein", wrap=False)
+        lay.addWidget(self.compare_names, 1)
+        klaar = Knop(t("Klaar", "Done"), "gewoon")
+        klaar.clicked.connect(self.end_compare)
+        lay.addWidget(klaar)
+        f.hide()
+        return f
+
+    def _load(self, pad: Path) -> QImage | None:
+        lezer = QImageReader(str(pad))
+        lezer.setAutoTransform(True)
+        img = lezer.read()
+        return None if img.isNull() else img
+
+    def toggle_compare(self) -> None:
+        if self.pad2 is not None:
+            self.end_compare()
+            return
+        i = self.huidige_plek()
+        if self.pad is None or len(self.lijst) < 2 or i < 0 or self.beeld.crop is not None:
+            self._knoppen_bij()
+            return
+        self.show_second(self.lijst[i + 1] if i + 1 < len(self.lijst) else self.lijst[i - 1])
+        self.beeld2.show()
+
+    def show_second(self, pad: Path) -> None:
+        """Comparing: this photo on the right (the arrow keys and the strip pick another one)."""
+        self.pad2 = pad
+        img = self._load(pad)
+        self.beeld2.zet_beeld(QPixmap.fromImage(img) if img is not None else None,
+                              t(f"'{pad.name}' kan niet geopend worden.", f"'{pad.name}' cannot be opened."))
+        self.beeld2.donker = self.beeld.donker
+        self._sync_view(self.beeld, self.beeld2)
+        self.compare_names.setText(t(f"Links: {self.pad.name if self.pad else ''}   ·   Rechts: {pad.name}",
+                                     f"Left: {self.pad.name if self.pad else ''}   ·   Right: {pad.name}"))
+        j = fo.plek_in(self.lijst, pad)
+        if j >= 0 and self.strook.currentRow() != j:
+            self.strook.blockSignals(True)
+            self.strook.setCurrentRow(j)
+            self.strook.blockSignals(False)
+            self.strook.scrollToItem(self.strook.item(j), QListWidget.ScrollHint.PositionAtCenter)
+        self._knoppen_bij()
+
+    def end_compare(self) -> None:
+        if self.pad2 is None:
+            return
+        self.pad2 = None
+        self.beeld2.hide()
+        self.beeld2.zet_beeld(None)
+        i = self.huidige_plek()
+        if i >= 0:
+            self.strook.blockSignals(True)
+            self.strook.setCurrentRow(i)
+            self.strook.blockSignals(False)
+        self._knoppen_bij()
+
+    def _sync_view(self, bron: Beeld, doel: Beeld) -> None:
+        """Comparing: the other photo shows the same part, as big (relative to its own size)."""
+        if self._syncing or self.pad2 is None or bron.pix is None or doel.pix is None:
+            return
+        self._syncing = True
+        try:
+            if bron.pas:
+                doel.passend_maken()
+            else:
+                factor = doel.pix.width() / bron.pix.width()
+                doel.pas = False
+                doel._zoom = max(fo.ZOOM_MIN, min(fo.ZOOM_MAX, bron.zoom() / factor))
+                doel.midden = QPointF(bron.midden.x() * factor, bron.midden.y() / bron.pix.height() * doel.pix.height())
+                doel._binnen_houden()
+                doel._klein = None
+                doel.update()
+        finally:
+            self._syncing = False
+
+    def escape(self) -> None:
+        """Esc: stop cropping, else stop comparing, else leave full screen."""
+        if self.beeld.crop is not None:
+            self.cancel_crop()
+        elif self.pad2 is not None:
+            self.end_compare()
+        else:
+            self.uit_vol_scherm()
+
     # --------------------------------------------------------------------------------------------- weggooien
     def weggooien(self) -> None:
         pad = self.pad
@@ -905,6 +1294,7 @@ class Fotos(QWidget):
                 self.melding(t(f"Weggooien lukte niet ({e.strerror or e}).", f"Could not delete it ({e.strerror or e})."),
                              "fout")
                 return
+        self.end_compare()
         plek = self.huidige_plek()
         volgende = fo.na_weghalen(self.lijst, plek) if plek >= 0 else -1
         self.lijst = [p for p in self.lijst if p != pad]
@@ -975,6 +1365,9 @@ class Fotos(QWidget):
         actie("afdrukken", t("Afdrukken…", "Print…"), self.afdrukken, self.beeld.pix is not None)
         actie("schermen", t("Als achtergrond instellen", "Set as background"), self.als_achtergrond,
               heeft and self.beeld.pix is not None)
+        actie("bijsnijden", t("Bijsnijden (C)", "Crop (C)"), self.start_crop, self.k_crop.isEnabled())
+        actie("vergelijken", t("Naast elkaar vergelijken (V)", "Compare side by side (V)"), self.toggle_compare,
+              self.k_compare.isEnabled(), vink=self.pad2 is not None)
         menu.addSeparator()
         actie("vol_scherm", t("Volledig scherm (F11)", "Full screen (F11)"), self.wissel_vol_scherm, heeft)
         actie(None, t("Strook met foto's", "Filmstrip"), lambda: self.zet("strook", not self.inst["strook"]),

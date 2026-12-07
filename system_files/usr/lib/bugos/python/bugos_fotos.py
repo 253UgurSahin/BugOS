@@ -289,3 +289,182 @@ def exif_datum(datum: str) -> tuple[int, int, int, int, int] | None:
     if j < 1900 or not 1 <= mnd <= 12 or not 1 <= d <= 31 or u > 23 or mi > 59:
         return None
     return j, mnd, d, u, mi
+
+
+# ===================================================================================================== cropping
+# A crop is a rectangle (x, y, width, height) in pixels of the photo as you see it (after its EXIF orientation).
+
+# The shapes you can pick while cropping: key, Dutch, English, width / height (None: free, 0: the photo's own).
+CROP_RATIOS = (
+    ("vrij", "Vrij", "Free", None),
+    ("origineel", "Origineel", "Original", 0),
+    ("vierkant", "Vierkant", "Square", 1.0),
+    ("4:3", "4:3", "4:3", 4 / 3),
+    ("3:2", "3:2", "3:2", 3 / 2),
+    ("16:9", "16:9", "16:9", 16 / 9),
+)
+CROP_MINIMUM = 16   # pixels: a crop never gets smaller than this
+
+
+def crop_ratio(key: str, width: int, height: int, portrait: bool = False) -> float | None:
+    """The width / height a crop shape stands for. 'portrait' turns 4:3 into 3:4 (for a photo standing up)."""
+    for k, _nl, _en, r in CROP_RATIOS:
+        if k == key:
+            if r == 0:
+                return width / height if width > 0 and height > 0 else None
+            if r is not None and portrait and r != 1.0:
+                return 1 / r
+            return r
+    return None
+
+
+def crop_for_ratio(width: int, height: int, ratio: float | None, inside: tuple | None = None) -> tuple:
+    """The largest crop with this shape, centred (in 'inside', a crop, or else the whole photo)."""
+    x, y, w, h = inside if inside is not None else (0, 0, width, height)
+    if not ratio:
+        return (x, y, w, h)
+    if w / h > ratio:
+        nw, nh = h * ratio, h
+    else:
+        nw, nh = w, w / ratio
+    return (x + (w - nw) / 2, y + (h - nh) / 2, nw, nh)
+
+
+def drag_crop(rect: tuple, handle: str, dx: float, dy: float, bounds: tuple, ratio: float | None = None,
+              minimum: float = CROP_MINIMUM) -> tuple:
+    """Move a crop, or drag one of its edges or corners. handle: 'move', or the edges it holds: 't', 'b', 'l', 'r',
+    'tl', 'tr', 'bl', 'br'. It always stays inside the photo (bounds = width, height); with a ratio it keeps its shape
+    (the opposite corner or edge stays put)."""
+    x, y, w, h = rect
+    full_w, full_h = bounds
+    if handle == "move":
+        return (min(max(0.0, x + dx), full_w - w), min(max(0.0, y + dy), full_h - h), w, h)
+    left, top, right, bottom = x, y, x + w, y + h
+    if "l" in handle:
+        left = min(max(0.0, left + dx), right - minimum)
+    if "r" in handle:
+        right = max(min(full_w, right + dx), left + minimum)
+    if "t" in handle:
+        top = min(max(0.0, top + dy), bottom - minimum)
+    if "b" in handle:
+        bottom = max(min(full_h, bottom + dy), top + minimum)
+    if not ratio:
+        return (left, top, right - left, bottom - top)
+    # Keep the shape: the opposite side (or the middle of it) is the anchor.
+    anchor_x = right if "l" in handle else left if "r" in handle else x + w / 2
+    anchor_y = bottom if "t" in handle else top if "b" in handle else y + h / 2
+    nw, nh = right - left, bottom - top
+    if handle in ("t", "b"):
+        nw = nh * ratio
+    elif handle in ("l", "r") or abs(nw - w) >= abs(nh - h) * ratio:   # a corner: the side you moved most decides
+        nh = nw / ratio
+    else:
+        nw = nh * ratio
+    room_w = anchor_x if "l" in handle else full_w - anchor_x if "r" in handle else 2 * min(anchor_x, full_w - anchor_x)
+    room_h = anchor_y if "t" in handle else full_h - anchor_y if "b" in handle else 2 * min(anchor_y, full_h - anchor_y)
+    scale = min(1.0, room_w / nw, room_h / nh)
+    nw, nh = nw * scale, nh * scale
+    grow = max(1.0, minimum / nw, minimum / nh)
+    if nw * grow <= room_w and nh * grow <= room_h:
+        nw, nh = nw * grow, nh * grow
+    left = anchor_x - nw if "l" in handle else anchor_x if "r" in handle else anchor_x - nw / 2
+    top = anchor_y - nh if "t" in handle else anchor_y if "b" in handle else anchor_y - nh / 2
+    return (left, top, nw, nh)
+
+
+def crop_pixels(rect: tuple, bounds: tuple) -> tuple[int, int, int, int]:
+    """The crop in whole pixels, inside the photo."""
+    full_w, full_h = bounds
+    x = max(0, min(full_w - 1, round(rect[0])))
+    y = max(0, min(full_h - 1, round(rect[1])))
+    w = max(1, min(full_w - x, round(rect[2])))
+    h = max(1, min(full_h - y, round(rect[3])))
+    return x, y, w, h
+
+
+def cropped_name(path: Path) -> Path:
+    """'Holiday.jpg' -> 'Holiday (cropped).jpg' next to it, or '(cropped 2)' and so on when that is taken."""
+    word = t("bijgesneden", "cropped")
+    stem = re.sub(rf" \({re.escape(word)}( \d+)?\)$", "", path.stem)
+    for n in range(1, 10000):
+        name = f"{stem} ({word}).{path.suffix.lstrip('.')}" if n == 1 else f"{stem} ({word} {n}).{path.suffix.lstrip('.')}"
+        candidate = path.with_name(name if path.suffix else name.rstrip("."))
+        if not candidate.exists():
+            return candidate
+    raise FileExistsError(path)
+
+
+def camera_details(data: bytes) -> dict:
+    """What is worth keeping from the EXIF of a JPEG when it is saved anew: when it was taken and the camera. Not the
+    GPS position and not the small preview picture inside (that would still show the part you cut off)."""
+    found: dict = {}
+    for kind, begin, _length in _segmenten(data):
+        if kind != 0xE1 or data[begin:begin + 6] != b"Exif\x00\x00":
+            continue
+        tiff = begin + 6
+        head = data[tiff:tiff + 8]
+        if len(head) < 8 or head[:2] not in (b"II", b"MM"):
+            continue
+        order = "<" if head[:2] == b"II" else ">"
+        tags: dict = {}
+        try:
+            _lees_ifd(data, tiff, struct.unpack(order + "I", head[4:8])[0], order, tags, {})
+            if 0x8769 in tags:
+                _lees_ifd(data, tiff, tags[0x8769], order, tags, {})
+        except struct.error:
+            pass
+        for tag, key in ((0x010F, "make"), (0x0110, "model"), (0x9003, "taken")):
+            if isinstance(tags.get(tag), str) and tags[tag]:
+                found[key] = tags[tag][:120]
+        break
+    return found
+
+
+def _ifd_bytes(entries: list, start: int) -> bytes:
+    """One TIFF list (big-endian) at 'start': entries are (tag, type, count, value bytes)."""
+    data_start = start + 2 + 12 * len(entries) + 4
+    head, data = struct.pack(">H", len(entries)), b""
+    for tag, kind, count, value in sorted(entries):
+        if len(value) <= 4:
+            head += struct.pack(">HHI", tag, kind, count) + value.ljust(4, b"\x00")
+        else:
+            head += struct.pack(">HHII", tag, kind, count, data_start + len(data))
+            data += value + (b"\x00" if len(value) % 2 else b"")
+    return head + struct.pack(">I", 0) + data
+
+
+def small_exif(details: dict) -> bytes:
+    """A small, fresh EXIF block (APP1) with the date, the camera and 'upright' (orientation 1)."""
+    def ascii_(text: str) -> bytes:
+        return text.encode("latin-1", "replace") + b"\x00"
+    ifd0 = [(0x0112, 3, 1, struct.pack(">H", 1))]
+    for tag, key in ((0x010F, "make"), (0x0110, "model")):
+        if details.get(key):
+            v = ascii_(details[key])
+            ifd0.append((tag, 2, len(v), v))
+    sub = []
+    if details.get("taken"):
+        v = ascii_(details["taken"])
+        sub.append((0x9003, 2, len(v), v))
+    if sub:
+        ifd0.append((0x8769, 4, 1, struct.pack(">I", 0)))
+        first = _ifd_bytes(ifd0, 8)
+        ifd0[-1] = (0x8769, 4, 1, struct.pack(">I", 8 + len(first)))
+        first = _ifd_bytes(ifd0, 8)
+        tiff = b"MM\x00\x2a" + struct.pack(">I", 8) + first + _ifd_bytes(sub, 8 + len(first))
+    else:
+        tiff = b"MM\x00\x2a" + struct.pack(">I", 8) + _ifd_bytes(ifd0, 8)
+    body = b"Exif\x00\x00" + tiff
+    return b"\xff\xe1" + struct.pack(">H", len(body) + 2) + body
+
+
+def with_camera_details(jpeg: bytes, details: dict) -> bytes:
+    """A newly saved JPEG (it has no EXIF) with the date and camera of the original put back in."""
+    if not details or not jpeg.startswith(b"\xff\xd8") or lees_exif(jpeg).heeft_exif:
+        return jpeg
+    at = 2
+    for kind, begin, length in _segmenten(jpeg):
+        if kind == 0xE0:
+            at = begin + length
+        break
+    return jpeg[:at] + small_exif(details) + jpeg[at:]
