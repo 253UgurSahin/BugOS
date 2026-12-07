@@ -222,6 +222,10 @@ APPS: dict[str, tuple[str, dict]] = {
     "bugos-rekenmachine": ('<rect x="5.5" y="3" width="13" height="18" rx="2.5"/><path d="M8.5 6.5h7v3h-7z"/>'
                            '<path d="M8.6 13h.01M12 13h.01M15.4 13h.01M8.6 16.8h.01M12 16.8h.01"/>'
                            '<path d="M14.4 16h2M14.4 17.8h2" stroke="{r}"/>', {}),
+    # PDF-lezer (bugos-pdf): een blad met een omgevouwen hoek en een rood PDF-labeltje.
+    "bugos-pdf": ('<path d="M7 3.5h6.5l4.5 4.5v11.5a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z"/>'
+                  '<path d="M13.5 3.5V8H18M9 8.5h2.5"/><rect x="3.5" y="11.5" width="11" height="6" rx="1.2" stroke="{r}"/>'
+                  '<path d="M6.3 14.5h5.4" stroke="{r}"/>', {}),
     # Quarantaine (een app veilig proberen): een schild met een rood vinkje.
     "bugos-quarantaine": ('<path d="M12 3.5 19 6.2v5.3c0 4.2-2.9 7.5-7 9-4.1-1.5-7-4.8-7-9V6.2z"/>'
                           '<path d="m9 12.2 2.2 2.2 3.9-4.2" stroke="{r}"/>', {}),

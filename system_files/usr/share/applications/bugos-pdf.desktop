@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=PDF reader
+Name[nl]=PDF-lezer
+GenericName=Read PDFs
+GenericName[nl]=PDF's lezen
+Comment=Read, search and print PDF files
+Comment[nl]=PDF-bestanden lezen, doorzoeken en afdrukken
+Exec=bugos-pdf %F
+Icon=bugos-pdf
+Categories=Office;Viewer;Qt;
+MimeType=application/pdf;
+Keywords=pdf;reader;viewer;document;documents;acrobat;okular;
+Keywords[nl]=pdf;lezer;lezen;document;documenten;bekijken;acrobat;okular;
+StartupWMClass=bugos-pdf
+StartupNotify=true

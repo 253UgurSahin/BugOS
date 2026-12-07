@@ -1,0 +1,1659 @@
+#!/usr/bin/python3
+"""BugOS PDF-lezer - PDF's lezen, zoals de PDF-lezer in Edge.
+
+    bugos-pdf [bestand.pdf ...]
+
+Jip-en-Janneke:
+  - Dubbelklik op een PDF: hij opent hier, op de pagina waar je de vorige keer was. Elke PDF krijgt een tabblad.
+  - Links de inhoud van het boek (hoofdstukken) of kleine plaatjes van alle pagina's: klik om erheen te gaan.
+  - Bovenin het paginanummer (typ een ander nummer + Enter), zoomen (of Ctrl + muiswiel), zoeken (Ctrl+F) en
+    afdrukken (Ctrl+P).
+  - Tekst kopiëren: sleep met de muis over de tekst en druk Ctrl+C. Een link klik je gewoon aan.
+  - Een formulier invullen of ondertekenen kan deze lezer niet: dan wijst hij je de weg naar Okular.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_pdf as pd  # noqa: E402
+import bugos_ui  # noqa: E402
+from bugos_ui import (CONFIG, K, Banner, Knop, label, lijn_icoon, maak_app, ronde_knop, start, t,  # noqa: E402
+                      uitvoeren, vraag_tekst)
+from PySide6.QtCore import (QEvent, QFileSystemWatcher, QLocale, QMargins, QModelIndex, QPoint, QPointF, QRect,  # noqa: E402
+                            QRectF, QSize, QSizeF, QStandardPaths, Qt, QTimer, QUrl, Signal)
+from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence,  # noqa: E402
+                           QPainter, QPalette, QPixmap)
+from PySide6.QtPdf import QPdfBookmarkModel, QPdfDocument, QPdfLinkModel, QPdfSearchModel  # noqa: E402
+from PySide6.QtPdfWidgets import QPdfView  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout,  # noqa: E402
+                               QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton, QSplitter,
+                               QStackedWidget, QTabBar, QTreeView, QVBoxLayout, QWidget)
+
+INSTELLINGEN = CONFIG / "pdf-lezer.json"
+PLEKKEN = CONFIG / "pdf-plekken.json"
+STANDAARD = {"zijbalk": True}
+DUIM = 120          # breedte van de plaatjes van de pagina's in de zijbalk
+OKULAR = "org.kde.okular.desktop"
+
+
+def appnaam() -> str:
+    return t("PDF-lezer", "PDF reader")
+
+
+def lees_instellingen() -> dict:
+    try:
+        uit = json.loads(INSTELLINGEN.read_text(encoding="utf-8"))
+        if not isinstance(uit, dict):
+            uit = {}
+    except (OSError, ValueError):
+        uit = {}
+    return {k: uit[k] if type(uit.get(k)) is type(v) else v for k, v in STANDAARD.items()}
+
+
+def bewaar_instellingen(inst: dict) -> None:
+    try:
+        INSTELLINGEN.parent.mkdir(parents=True, exist_ok=True)
+        tijdelijk = INSTELLINGEN.with_suffix(".nieuw")
+        tijdelijk.write_text(json.dumps(inst), encoding="utf-8")
+        os.replace(tijdelijk, INSTELLINGEN)
+    except OSError:
+        pass
+
+
+def documenten() -> Path:
+    pad = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+    return Path(pad) if pad else Path.home()
+
+
+def okular_starter() -> Path | None:
+    """Het .desktop-bestand van Okular, als die er is (uit de Winkel: een Flatpak)."""
+    mappen = [Path.home() / ".local/share/flatpak/exports/share/applications",
+              Path("/var/lib/flatpak/exports/share/applications")]
+    for d in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":"):
+        if d:
+            mappen.append(Path(d) / "applications")
+    for m in mappen:
+        if (m / OKULAR).is_file():
+            return m / OKULAR
+    return None
+
+
+# ===================================================================================================== de pagina's
+
+class Beeld(QPdfView):
+    """De pagina's onder elkaar (QPdfView), met wat Qt zelf niet doet: tekst kiezen met de muis, links aanklikken,
+    zoomen met Ctrl + muiswiel en met de pijltjes naar de vorige of volgende pagina."""
+
+    zoom_vraag = Signal(bool)           # True = inzoomen
+    gekozen_veranderd = Signal()
+
+    MARGE = 16
+    TUSSENRUIMTE = 12
+
+    def __init__(self, doc: QPdfDocument):
+        super().__init__()
+        self.setObjectName("beeld")
+        self.setDocument(doc)
+        self.setPageMode(QPdfView.PageMode.MultiPage)
+        self.setZoomMode(QPdfView.ZoomMode.FitToWidth)
+        self.setDocumentMargins(QMargins(self.MARGE, self.MARGE, self.MARGE, self.MARGE))
+        self.setPageSpacing(self.TUSSENRUIMTE)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.viewport().setMouseTracking(True)
+        self.gekozen = None                 # QPdfSelection (op één pagina)
+        self.gekozen_pagina = -1
+        self._begin: tuple[int, QPointF] | None = None
+        self._gesleept = False
+        self._links: dict[int, list[tuple[QRectF, QUrl, int, QPointF]]] = {}
+        self._tekens: dict[int, tuple[str, list]] = {}
+        self._link_model = QPdfLinkModel(self)
+        self._link_model.setDocument(doc)
+        doc.statusChanged.connect(lambda _s: self.vergeet())
+        # Waar je bent (pagina + hoe ver erin): bij een andere breedte (zijbalk, venster groter) worden de pagina's
+        # groter of kleiner. Zonder dit bleef de schuifbalk staan en zat je ineens op een andere pagina.
+        self._plek: tuple[int, float] | None = None
+        self._in_resize = False
+        self.verticalScrollBar().valueChanged.connect(self._onthoud_plek)
+        self.kleuren()
+
+    def kleuren(self) -> None:
+        pal = self.palette()
+        achter = QColor(K["achter"]).darker(108) if not bugos_ui.DONKER else QColor(K["achter"]).darker(130)
+        pal.setColor(QPalette.ColorRole.Dark, achter)
+        pal.setColor(QPalette.ColorRole.Window, achter)
+        self.setPalette(pal)
+        self.viewport().update()
+
+    # --------------------------------------------------------------------------------------------- waar staat wat
+    def schermresolutie(self) -> float:
+        scherm = QGuiApplication.primaryScreen()
+        return (scherm.logicalDotsPerInch() if scherm else 96.0) / 72.0
+
+    def vakken(self) -> dict[int, QRect]:
+        """Waar elke pagina staat (in punten van het hele document, zonder schuiven), zoals QPdfView ze legt."""
+        doc = self.document()
+        n = doc.pageCount() if doc is not None else 0
+        if n <= 0:
+            return {}
+        m = self.documentMargins()
+        vw, vh = self.viewport().width(), self.viewport().height()
+        res = self.schermresolutie()
+        if self.pageMode() == QPdfView.PageMode.SinglePage:
+            eerste = self.pageNavigator().currentPage()
+            paginas = range(eerste, eerste + 1)
+        else:
+            paginas = range(n)
+        maten: dict[int, QSize] = {}
+        breedst = 0
+        for p in paginas:
+            pt = doc.pagePointSize(p)
+            if self.zoomMode() == QPdfView.ZoomMode.Custom:
+                maat = (pt * res * self.zoomFactor()).toSize()
+            elif self.zoomMode() == QPdfView.ZoomMode.FitToWidth:
+                maat = (pt * res).toSize()
+                if maat.width() > 0:
+                    maat = maat * ((vw - m.left() - m.right()) / maat.width())
+            else:
+                ruimte = QSize(vw - m.left() - m.right(), vh - self.pageSpacing())
+                maat = (pt * res).toSize().scaled(ruimte, Qt.AspectRatioMode.KeepAspectRatio)
+            breedst = max(breedst, maat.width())
+            maten[p] = maat
+        breedst += m.left() + m.right()
+        y = m.top()
+        uit: dict[int, QRect] = {}
+        for p in paginas:
+            maat = maten[p]
+            x = (max(breedst, vw) - maat.width()) // 2
+            uit[p] = QRect(x, y, maat.width(), maat.height())
+            y += maat.height() + self.pageSpacing()
+        return uit
+
+    def vak(self, pagina: int) -> QRect | None:
+        """Waar de pagina nu op het scherm staat (in het venster, na schuiven)."""
+        v = self.vakken().get(pagina)
+        if v is None:
+            return None
+        return v.translated(-self.horizontalScrollBar().value(), -self.verticalScrollBar().value())
+
+    def plek_nu(self) -> tuple[int, float] | None:
+        y = self.verticalScrollBar().value()
+        for p, v in sorted(self.vakken().items()):
+            if v.bottom() + self.pageSpacing() >= y:
+                return p, max(0.0, (y - v.top()) / max(1, v.height()))
+        return None
+
+    def _onthoud_plek(self, _w: int = 0) -> None:
+        if not self._in_resize:
+            self._plek = self.plek_nu()
+
+    def _zet_plek(self, plek: tuple[int, float]) -> None:
+        v = self.vakken().get(plek[0])
+        if v is not None:
+            self._in_resize = True
+            self.verticalScrollBar().setValue(round(v.top() + plek[1] * v.height()))
+            self._in_resize = False
+            self._plek = plek
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        plek = self._plek
+        self._in_resize = True
+        try:
+            super().resizeEvent(e)
+        finally:
+            self._in_resize = False
+        if plek is not None and self.pageMode() == QPdfView.PageMode.MultiPage:
+            self._zet_plek(plek)
+            QTimer.singleShot(0, lambda: self._zet_plek(plek) if self._plek == plek else None)
+
+    def echte_zoom(self) -> float:
+        """De zoom zoals je hem ziet (ook bij 'passende breedte'): 1.0 = even groot als op papier."""
+        doc = self.document()
+        if doc is None or doc.pageCount() <= 0:
+            return 1.0
+        p = max(0, self.pageNavigator().currentPage())
+        v = self.vakken().get(p)
+        pt = doc.pagePointSize(p)
+        if v is None or pt.width() <= 0:
+            return self.zoomFactor()
+        return v.width() / (pt.width() * self.schermresolutie())
+
+    def op_pagina(self, pos: QPointF, vast: int = -1) -> tuple[int, QPointF] | None:
+        """Welke pagina en welk punt (in PDF-punten) onder de muis staat. vast: alleen deze pagina (en dan
+        binnen de pagina gehouden, voor slepen tot buiten de pagina)."""
+        doc = self.document()
+        for p, v in self.vakken().items():
+            if vast >= 0 and p != vast:
+                continue
+            v = v.translated(-self.horizontalScrollBar().value(), -self.verticalScrollBar().value())
+            if vast < 0 and not QRectF(v).contains(pos):
+                continue
+            pt = doc.pagePointSize(p)
+            schaal = v.width() / pt.width() if pt.width() > 0 else 1.0
+            x = min(max(pos.x(), v.left()), v.right() + 1) - v.left()
+            y = min(max(pos.y(), v.top()), v.bottom() + 1) - v.top()
+            return p, QPointF(x / schaal, y / schaal)
+        return None
+
+    def links_op(self, pagina: int) -> list[tuple[QRectF, QUrl, int, QPointF]]:
+        if pagina not in self._links:
+            lijst = []
+            self._link_model.setPage(pagina)
+            for r in range(self._link_model.rowCount(QModelIndex())):
+                i = self._link_model.index(r, 0)
+                rect = self._link_model.data(i, QPdfLinkModel.Role.Rectangle.value)
+                url = self._link_model.data(i, QPdfLinkModel.Role.Url.value)
+                naar = self._link_model.data(i, QPdfLinkModel.Role.Page.value)
+                plek = self._link_model.data(i, QPdfLinkModel.Role.Location.value)
+                if isinstance(rect, QRectF):
+                    lijst.append((rect, url if isinstance(url, QUrl) else QUrl(),
+                                  naar if isinstance(naar, int) else -1, plek if isinstance(plek, QPointF) else QPointF()))
+            self._links[pagina] = lijst
+        return self._links[pagina]
+
+    def link_bij(self, pos: QPointF):
+        plek = self.op_pagina(pos)
+        if plek is None:
+            return None
+        p, punt = plek
+        for rect, url, naar, waar in self.links_op(p):
+            if rect.contains(punt):
+                return url, naar, waar
+        return None
+
+    def vergeet(self) -> None:
+        """Een ander (of opnieuw geladen) document: wat we over de pagina's wisten, klopt niet meer."""
+        self._plek = None
+        self._links.clear()
+        self._tekens.clear()
+        self.gekozen = None
+        self.gekozen_pagina = -1
+
+    # --------------------------------------------------------------------------------------------- tekst kiezen
+    def tekens(self, pagina: int) -> tuple[str, list]:
+        """De tekst van een pagina, en waar de stukken tekst (regels) staan: (x, y, breedte, hoogte, nummer)."""
+        if pagina not in self._tekens:
+            doc = self.document()
+            alles = doc.getAllText(pagina) if doc is not None else None
+            tekst = alles.text() if alles is not None and alles.isValid() else ""
+            stukken = []
+            if tekst:
+                for i, vorm in enumerate(alles.bounds()):
+                    r = vorm.boundingRect()
+                    if r.width() > 0 and r.height() > 0:
+                        stukken.append((r.x(), r.y(), r.width(), r.height(), i))
+            self._tekens[pagina] = (tekst, stukken)
+        return self._tekens[pagina]
+
+    def index_bij(self, pagina: int, punt: QPointF) -> int:
+        """Het nummer van de letter (in de tekst van de pagina) die het dichtst bij een punt staat, of -1.
+
+        PDFium vindt een letter alleen als je er precies op wijst. Daarom eerst naar de dichtstbijzijnde regel,
+        en dan de letter daarop: zo kun je ook voorbij het eind van een regel of in de kantlijn beginnen."""
+        _tekst, stukken = self.tekens(pagina)
+        i = pd.dichtstbij_teken(stukken, punt.x(), punt.y())
+        if i < 0:
+            return -1
+        x, y, b, h, _n = next(st for st in stukken if st[4] == i)
+        midden = y + h / 2
+        begin = QPointF(x + 0.5, midden)
+        doel = QPointF(min(max(punt.x(), x + 0.5), x + b - 0.5), midden)
+        doc = self.document()
+        sel = doc.getSelection(pagina, begin, doel)
+        if sel.isValid():
+            return sel.endIndex()
+        sel = doc.getSelection(pagina, begin, QPointF(x + b - 0.5, midden))
+        return sel.startIndex() if sel.isValid() else -1
+
+    def _kies_index(self, pagina: int, begin: int, eind: int) -> None:
+        sel = self.document().getSelectionAtIndex(pagina, begin, eind - begin) if eind > begin else None
+        self.gekozen = sel if sel is not None and sel.isValid() and sel.text() else None
+        self.gekozen_pagina = pagina if self.gekozen is not None else -1
+        self.viewport().update()
+        self.gekozen_veranderd.emit()
+
+    def kies(self, pagina: int, van: QPointF, tot: QPointF) -> None:
+        a = self.index_bij(pagina, van)
+        b = self.index_bij(pagina, tot)
+        if a < 0 or b < 0:
+            self.wis_keuze()
+            return
+        a, b = min(a, b), max(a, b)
+        self._kies_index(pagina, a, b + 1)
+
+    def kies_pagina(self, pagina: int) -> None:
+        sel = self.document().getAllText(pagina)
+        self.gekozen = sel if sel.isValid() and sel.text() else None
+        self.gekozen_pagina = pagina if self.gekozen is not None else -1
+        self.viewport().update()
+        self.gekozen_veranderd.emit()
+
+    def wis_keuze(self) -> None:
+        if self.gekozen is not None:
+            self.gekozen = None
+            self.gekozen_pagina = -1
+            self.viewport().update()
+            self.gekozen_veranderd.emit()
+
+    def gekozen_tekst(self) -> str:
+        return pd.schone_tekst(self.gekozen.text()) if self.gekozen is not None else ""
+
+    # --------------------------------------------------------------------------------------------- muis en toetsen
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._begin = self.op_pagina(e.position())
+            self._gesleept = False
+            if self._begin is None:
+                self.wis_keuze()
+            e.accept()
+            return
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        if self._begin is not None and e.buttons() & Qt.MouseButton.LeftButton:
+            p, van = self._begin
+            tot = self.op_pagina(e.position(), vast=p)
+            if tot is not None and (self._gesleept or (tot[1] - van).manhattanLength() > 3):
+                self._gesleept = True
+                self.kies(p, van, tot[1])
+            e.accept()
+            return
+        link = self.link_bij(e.position())
+        if link is not None:
+            self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
+            self.viewport().setToolTip(link[0].toString() if link[0].isValid() else "")
+        elif self.op_pagina(e.position()) is not None:
+            self.viewport().setCursor(Qt.CursorShape.IBeamCursor)
+            self.viewport().setToolTip("")
+        else:
+            self.viewport().unsetCursor()
+            self.viewport().setToolTip("")
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton and self._begin is not None:
+            if not self._gesleept:
+                self.wis_keuze()
+                link = self.link_bij(e.position())
+                if link is not None:
+                    self.volg_link(*link)
+            self._begin = None
+            e.accept()
+            return
+        super().mouseReleaseEvent(e)
+
+    def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
+        # Dubbelklik: het woord onder de muis.
+        plek = self.op_pagina(e.position())
+        if plek is None:
+            return
+        p, punt = plek
+        alles, _stukken = self.tekens(p)
+        i = self.index_bij(p, punt)
+        if i >= 0:
+            self._kies_index(p, *pd.woord_rond(alles, i))
+        self._begin = None
+
+    def volg_link(self, url: QUrl, naar: int, waar: QPointF) -> None:
+        if url.isValid() and not url.isEmpty():
+            if url.scheme() in ("http", "https", "mailto"):
+                QDesktopServices.openUrl(url)
+            return
+        if naar >= 0:
+            self.pageNavigator().jump(naar, waar, 0)
+
+    def wheelEvent(self, e) -> None:  # noqa: N802
+        if e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            if e.angleDelta().y():
+                self.zoom_vraag.emit(e.angleDelta().y() > 0)
+            e.accept()
+            return
+        super().wheelEvent(e)
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        # Links/rechts: een pagina terug of verder, als er niets opzij te schuiven is.
+        if e.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right) and not e.modifiers() \
+                and self.horizontalScrollBar().maximum() == 0:
+            self.stap(1 if e.key() == Qt.Key.Key_Right else -1)
+            e.accept()
+            return
+        super().keyPressEvent(e)
+
+    def stap(self, richting: int) -> None:
+        doc = self.document()
+        n = doc.pageCount() if doc is not None else 0
+        if n <= 0:
+            return
+        nu = self.pageNavigator().currentPage()
+        doel = max(0, min(n - 1, nu + richting))
+        if doel != nu:
+            self.ga_naar(doel)
+
+    def ga_naar(self, pagina: int) -> None:
+        self.pageNavigator().jump(pagina, QPointF(), 0)
+
+    def paintEvent(self, e) -> None:  # noqa: N802
+        super().paintEvent(e)
+        if self.gekozen is None or self.gekozen_pagina < 0:
+            return
+        v = self.vak(self.gekozen_pagina)
+        if v is None:
+            return
+        pt = self.document().pagePointSize(self.gekozen_pagina)
+        if pt.width() <= 0:
+            return
+        schaal = v.width() / pt.width()
+        p = QPainter(self.viewport())
+        kleur_ = QColor(K["accent"])
+        kleur_.setAlpha(80)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(kleur_)
+        p.translate(v.topLeft())
+        p.scale(schaal, schaal)
+        for vorm in self.gekozen.bounds():
+            p.drawPolygon(vorm)
+        p.end()
+
+
+# ===================================================================================================== één PDF
+
+class Blad(QWidget):
+    """Eén geopende PDF (een tabblad): links de zijbalk, rechts de pagina's."""
+
+    pagina_veranderd = Signal()
+
+    def __init__(self, lezer: "PdfLezer", pad: Path):
+        super().__init__()
+        self.lezer = lezer
+        self.pad = pad
+        self.formulier = False
+        self.wachtwoord = ""
+        self.doc = QPdfDocument(self)
+        self.beeld = Beeld(self.doc)
+        self.zoek_model = QPdfSearchModel(self)
+        self.zoek_model.setDocument(self.doc)
+        self.beeld.setSearchModel(self.zoek_model)
+        # Zoeken gebeurt op de achtergrond: de resultaten komen er stukje voor stukje bij.
+        for sig in (self.zoek_model.rowsInserted, self.zoek_model.rowsRemoved, self.zoek_model.modelReset):
+            sig.connect(lambda *_a: self.lezer.zoek_resultaten(self))
+        self.inhoud_model = QPdfBookmarkModel(self)
+        self.inhoud_model.setDocument(self.doc)
+        self._duimen: set[int] = set()
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        # Een melding bij deze PDF (verder waar je was, een formulier), met een knop ernaast.
+        self.melding_rand = QWidget()
+        ml = QHBoxLayout(self.melding_rand)
+        ml.setContentsMargins(12, 8, 12, 8)
+        ml.setSpacing(8)
+        self.melding = Banner("", "info")
+        ml.addWidget(self.melding, 1)
+        self.melding_knop = Knop("", "rand")
+        self.melding_knop.clicked.connect(self._melding_knop_geklikt)
+        ml.addWidget(self.melding_knop, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.melding_sluit = ronde_knop("kruis", t("Melding sluiten", "Close message"), klein=True)
+        self.melding_sluit.clicked.connect(lambda: self.zet_melding(""))
+        ml.addWidget(self.melding_sluit, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.melding_rand.hide()
+        self._melding_doe = None
+        lay.addWidget(self.melding_rand)
+
+        self.splitser = QSplitter(Qt.Orientation.Horizontal)
+        self.splitser.setChildrenCollapsible(False)
+        self.zijbalk = self._maak_zijbalk()
+        self.splitser.addWidget(self.zijbalk)
+        self.splitser.addWidget(self.beeld)
+        self.splitser.setStretchFactor(1, 1)
+        self.splitser.setSizes([bugos_ui.px(230), 800])
+        lay.addWidget(self.splitser, 1)
+
+        self.beeld.pageNavigator().currentPageChanged.connect(lambda _p: self._pagina_bij())
+        self.beeld.zoomFactorChanged.connect(lambda _z: self.pagina_veranderd.emit())
+        self.beeld.zoomModeChanged.connect(lambda _z: self.pagina_veranderd.emit())
+        self._duim_klok = QTimer(self, interval=0, timeout=self._maak_een_duim)
+
+    # --------------------------------------------------------------------------------------------- zijbalk
+    def _maak_zijbalk(self) -> QFrame:
+        f = QFrame()
+        f.setObjectName("zijbalk")
+        f.setMinimumWidth(bugos_ui.px(160))
+        lay = QVBoxLayout(f)
+        lay.setContentsMargins(8, 8, 8, 8)
+        lay.setSpacing(6)
+        keuze = QHBoxLayout()
+        keuze.setSpacing(4)
+        self.k_inhoud = QPushButton(t("Inhoud", "Contents"))
+        self.k_paginas = QPushButton(t("Pagina's", "Pages"))
+        for k in (self.k_inhoud, self.k_paginas):
+            k.setObjectName("keuze")
+            k.setCheckable(True)
+            k.setCursor(Qt.CursorShape.PointingHandCursor)
+            keuze.addWidget(k)
+        keuze.addStretch(1)
+        self.k_inhoud.clicked.connect(lambda: self.toon_zijbalk_deel("inhoud"))
+        self.k_paginas.clicked.connect(lambda: self.toon_zijbalk_deel("paginas"))
+        lay.addLayout(keuze)
+        self.zij_stapel = QStackedWidget()
+        self.inhoud = QTreeView()
+        self.inhoud.setObjectName("inhoud")
+        self.inhoud.setHeaderHidden(True)
+        self.inhoud.setModel(self.inhoud_model)
+        self.inhoud.setAccessibleName(t("Inhoud van het document", "Document contents"))
+        self.inhoud.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.inhoud.clicked.connect(self._inhoud_gekozen)
+        self.inhoud.activated.connect(self._inhoud_gekozen)
+        self.paginas = QListWidget()
+        self.paginas.setObjectName("paginas")
+        self.paginas.setViewMode(QListWidget.ViewMode.IconMode)
+        self.paginas.setFlow(QListWidget.Flow.TopToBottom)
+        self.paginas.setWrapping(False)
+        self.paginas.setMovement(QListWidget.Movement.Static)
+        self.paginas.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.paginas.setIconSize(QSize(DUIM, round(DUIM * 1.42)))
+        self.paginas.setSpacing(6)
+        self.paginas.setUniformItemSizes(True)
+        self.paginas.setAccessibleName(t("Alle pagina's", "All pages"))
+        self.paginas.currentRowChanged.connect(self._duim_gekozen)
+        self.paginas.verticalScrollBar().valueChanged.connect(lambda _w: self.vraag_duimen())
+        self.zij_stapel.addWidget(self.inhoud)
+        self.zij_stapel.addWidget(self.paginas)
+        lay.addWidget(self.zij_stapel, 1)
+        return f
+
+    def heeft_inhoud(self) -> bool:
+        return self.inhoud_model.rowCount(QModelIndex()) > 0
+
+    def toon_zijbalk_deel(self, deel: str) -> None:
+        if deel == "inhoud" and not self.heeft_inhoud():
+            deel = "paginas"
+        self.k_inhoud.setVisible(self.heeft_inhoud())
+        self.k_inhoud.setChecked(deel == "inhoud")
+        self.k_paginas.setChecked(deel == "paginas")
+        self.zij_stapel.setCurrentWidget(self.inhoud if deel == "inhoud" else self.paginas)
+        if deel == "paginas":
+            QTimer.singleShot(0, self.vraag_duimen)
+
+    def _inhoud_gekozen(self, i: QModelIndex) -> None:
+        pagina = self.inhoud_model.data(i, QPdfBookmarkModel.Role.Page.value)
+        plek = self.inhoud_model.data(i, QPdfBookmarkModel.Role.Location.value)
+        if isinstance(pagina, int) and pagina >= 0:
+            self.beeld.pageNavigator().jump(pagina, plek if isinstance(plek, QPointF) else QPointF(), 0)
+            self.beeld.setFocus()
+
+    def _vul_paginas(self) -> None:
+        self.paginas.clear()
+        self._duimen.clear()
+        leeg = QPixmap(self.paginas.iconSize())
+        leeg.fill(Qt.GlobalColor.transparent)
+        p = QPainter(leeg)
+        p.fillRect(leeg.rect().adjusted(8, 0, -8, 0), QColor("white"))
+        p.setPen(QColor(0, 0, 0, 40))
+        p.drawRect(leeg.rect().adjusted(8, 0, -9, -1))
+        p.end()
+        for p in range(self.doc.pageCount()):
+            it = QListWidgetItem(self._duim_icoon(leeg), self.doc.pageLabel(p) or str(p + 1))
+            it.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
+            self.paginas.addItem(it)
+
+    def vraag_duimen(self) -> None:
+        if self.zijbalk.isVisible() and self.zij_stapel.currentWidget() is self.paginas:
+            self._duim_klok.start()
+
+    def _zichtbare_duimen(self) -> list[int]:
+        n = self.paginas.count()
+        if n == 0:
+            return []
+        boven = self.paginas.indexAt(QPoint(self.paginas.viewport().width() // 2, 4))
+        eerste = boven.row() if boven.isValid() else 0
+        hoogte = max(1, self.paginas.sizeHintForRow(0) + self.paginas.spacing() * 2)
+        aantal = self.paginas.viewport().height() // hoogte + 2
+        return [r for r in range(max(0, eerste - 1), min(n, eerste + aantal + 1)) if r not in self._duimen]
+
+    def _maak_een_duim(self) -> None:
+        rijen = self._zichtbare_duimen()
+        if not rijen:
+            self._duim_klok.stop()
+            return
+        r = rijen[0]
+        self._duimen.add(r)
+        pt = self.doc.pagePointSize(r)
+        if pt.width() <= 0:
+            return
+        maat = QSizeF(pt).scaled(QSizeF(self.paginas.iconSize()) * self.devicePixelRatioF(),
+                                 Qt.AspectRatioMode.KeepAspectRatio).toSize()
+        img = self.doc.render(r, maat)
+        if img.isNull():
+            return
+        img.setDevicePixelRatio(self.devicePixelRatioF())
+        vol = QPixmap(self.paginas.iconSize() * self.devicePixelRatioF())
+        vol.setDevicePixelRatio(self.devicePixelRatioF())
+        vol.fill(Qt.GlobalColor.transparent)
+        p = QPainter(vol)
+        b = img.width() / self.devicePixelRatioF()
+        h = img.height() / self.devicePixelRatioF()
+        x = (self.paginas.iconSize().width() - b) / 2
+        p.fillRect(QRectF(x, 0, b, h), QColor("white"))
+        p.drawImage(QPointF(x, 0), img)
+        p.setPen(QColor(0, 0, 0, 60))
+        p.drawRect(QRectF(x, 0, b - 1, h - 1))
+        p.end()
+        it = self.paginas.item(r)
+        if it is not None:
+            it.setIcon(self._duim_icoon(vol))
+
+    @staticmethod
+    def _duim_icoon(pm: QPixmap) -> QIcon:
+        # Ook als 'gekozen' hetzelfde plaatje: anders kleurt Qt de gekozen pagina roze.
+        ic = QIcon(pm)
+        ic.addPixmap(pm, QIcon.Mode.Selected)
+        return ic
+
+    def _duim_gekozen(self, rij: int) -> None:
+        if rij >= 0 and rij != self.beeld.pageNavigator().currentPage():
+            self.beeld.ga_naar(rij)
+
+    def _pagina_bij(self) -> None:
+        p = self.beeld.pageNavigator().currentPage()
+        self.paginas.blockSignals(True)
+        self.paginas.setCurrentRow(p)
+        self.paginas.blockSignals(False)
+        self.pagina_veranderd.emit()
+
+    # --------------------------------------------------------------------------------------------- laden
+    def laad(self, vraag_wachtwoord: bool = True) -> bool:
+        """De PDF openen. Met een wachtwoord: dat wordt gevraagd. False als het niet lukt (melding in de lezer)."""
+        self.doc.setPassword(self.wachtwoord)
+        fout = self.doc.load(str(self.pad))
+        eerste = True
+        while fout == QPdfDocument.Error.IncorrectPassword:
+            if not vraag_wachtwoord:
+                return False
+            vraag = (t(f"'{self.pad.name}' is beveiligd. Typ het wachtwoord om hem te openen.",
+                       f"'{self.pad.name}' is protected. Type the password to open it.") if eerste else
+                     t("Dat wachtwoord klopt niet. Probeer het nog eens.", "That password is not right. Try again."))
+            eerste = False
+            antwoord = vraag_tekst(self.lezer, t("Wachtwoord", "Password"), vraag, "", t("Openen", "Open"),
+                                   wachtwoord=True)
+            if antwoord is None:
+                self.lezer.melding(t(f"'{self.pad.name}' is niet geopend: er is een wachtwoord nodig.",
+                                     f"'{self.pad.name}' was not opened: it needs a password."), "let_op")
+                return False
+            self.wachtwoord = antwoord
+            self.doc.setPassword(antwoord)
+            fout = self.doc.load(str(self.pad))
+        if fout != QPdfDocument.Error.None_ or self.doc.pageCount() <= 0:
+            self.lezer.melding(self.foutuitleg(fout), "fout")
+            return False
+        self.formulier = pd.heeft_formulier(self.pad)
+        self.beeld.vergeet()
+        self.wis_zoeken()
+        self._vul_paginas()
+        self.inhoud.expandToDepth(0)
+        self.toon_zijbalk_deel("inhoud" if self.heeft_inhoud() else "paginas")
+        return True
+
+    def foutuitleg(self, fout) -> str:
+        naam = self.pad.name
+        if fout == QPdfDocument.Error.FileNotFound:
+            return t(f"'{naam}' is er niet (meer).", f"'{naam}' is not there (any more).")
+        if fout == QPdfDocument.Error.UnsupportedSecurityScheme:
+            return t(f"'{naam}' is beveiligd op een manier die deze lezer niet kent. Probeer Okular uit de Winkel.",
+                     f"'{naam}' is protected in a way this reader does not know. Try Okular from the Store.")
+        if not pd.is_pdf(self.pad):
+            return t(f"'{naam}' is geen PDF-bestand.", f"'{naam}' is not a PDF file.")
+        return t(f"'{naam}' kan niet geopend worden: het bestand is misschien kapot of niet helemaal gedownload.",
+                 f"'{naam}' cannot be opened: the file may be damaged or not fully downloaded.")
+
+    def wis_zoeken(self) -> None:
+        self.zoek_model.setSearchString("")
+        self.beeld.setCurrentSearchResultIndex(-1)
+
+    # --------------------------------------------------------------------------------------------- melding
+    def zet_melding(self, tekst: str, soort: str = "info", knop: str = "", doe=None) -> None:
+        self.melding.zet(tekst, soort)
+        self.melding_knop.setText(knop)
+        self.melding_knop.setVisible(bool(knop))
+        self._melding_doe = doe
+        self.melding_rand.setVisible(bool(tekst))
+
+    def _melding_knop_geklikt(self) -> None:
+        doe = self._melding_doe
+        if doe is not None:
+            doe()
+
+    # --------------------------------------------------------------------------------------------- stand
+    def pagina(self) -> int:
+        return max(0, self.beeld.pageNavigator().currentPage())
+
+    def zoom_stand(self):
+        if self.beeld.zoomMode() == QPdfView.ZoomMode.FitToWidth:
+            return "breedte"
+        if self.beeld.zoomMode() == QPdfView.ZoomMode.FitInView:
+            return "pagina"
+        return round(self.beeld.zoomFactor(), 3)
+
+    def zet_zoom_stand(self, zoom) -> None:
+        if zoom == "pagina":
+            self.beeld.setZoomMode(QPdfView.ZoomMode.FitInView)
+        elif type(zoom) in (int, float):
+            self.beeld.setZoomMode(QPdfView.ZoomMode.Custom)
+            self.beeld.setZoomFactor(max(pd.ZOOM_MIN, min(pd.ZOOM_MAX, float(zoom))))
+        else:
+            self.beeld.setZoomMode(QPdfView.ZoomMode.FitToWidth)
+
+    def naam(self) -> str:
+        return self.pad.name
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        QTimer.singleShot(0, self.vraag_duimen)
+
+
+# ===================================================================================================== zoeken
+
+class Zoekbalk(QFrame):
+    """Zoeken in de PDF (Ctrl+F): de woorden worden op de pagina aangewezen."""
+
+    def __init__(self, lezer: "PdfLezer"):
+        super().__init__()
+        self.lezer = lezer
+        self.setObjectName("zoekbalk")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(12, 8, 12, 8)
+        lay.setSpacing(6)
+        self.veld = QLineEdit()
+        self.veld.setPlaceholderText(t("Zoeken in de PDF", "Find in PDF"))
+        self.veld.setAccessibleName(t("Zoeken naar", "Find what"))
+        self.veld.setClearButtonEnabled(True)
+        self.veld.textChanged.connect(lambda _t: self._klok.start())
+        self.veld.returnPressed.connect(lambda: self.lezer.zoek(achteruit=bool(
+            QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier)))
+        lay.addWidget(self.veld, 1)
+        self.teller = label("", "klein", wrap=False)
+        self.teller.setMinimumWidth(bugos_ui.px(110))
+        lay.addWidget(self.teller)
+        self.vorige = ronde_knop("boven", t("Vorige (Shift+F3)", "Previous (Shift+F3)"), klein=True)
+        self.vorige.clicked.connect(lambda: self.lezer.zoek(achteruit=True))
+        self.volgende = ronde_knop("onder", t("Volgende (F3)", "Next (F3)"), klein=True)
+        self.volgende.clicked.connect(lambda: self.lezer.zoek())
+        self.dicht = ronde_knop("kruis", t("Zoeken sluiten (Esc)", "Close find (Esc)"), klein=True)
+        self.dicht.clicked.connect(self.lezer.zoek_dicht)
+        for k in (self.vorige, self.volgende, self.dicht):
+            lay.addWidget(k)
+        # Zoeken pas als je even stopt met typen: bij een dik boek kost elke letter anders tijd.
+        self._klok = QTimer(self, singleShot=True, interval=250, timeout=self.lezer.zoek_bijwerken)
+        self.thema_veranderd()
+
+    def thema_veranderd(self) -> None:
+        self.setStyleSheet(f"QFrame#zoekbalk {{ background: {K['vlak']}; border-bottom: 1px solid {K['rand']}; }}")
+
+
+# ===================================================================================================== het venster
+
+class PdfLezer(QWidget):
+    def __init__(self, args: list[str]):
+        super().__init__()
+        self.setObjectName("pdflezer")
+        self.inst = lees_instellingen()
+        self.plekken = pd.Plekken(PLEKKEN)
+        self.resize(*bugos_ui.schermmaat((bugos_ui.px(1100), bugos_ui.px(820)))[0])
+        self.setMinimumSize(520, 380)
+        self.setAcceptDrops(True)
+        self.was_gemaximaliseerd = False
+        self.wachter = QFileSystemWatcher(self)
+        self.wachter.fileChanged.connect(self._buiten_veranderd)
+        self._herlaad_klok = QTimer(self, singleShot=True, interval=600, timeout=self._herlaad_veranderd)
+        self._te_herladen: set[str] = set()
+        self._onthoud_klok = QTimer(self, singleShot=True, interval=1500, timeout=self.onthoud_alles)
+        self._melding_klok = QTimer(self, singleShot=True, interval=7000, timeout=lambda: self.melding(""))
+        self._zoek_wacht = False     # nieuw gezocht: nog naar de eerste plek vanaf deze pagina gaan
+        self._zoek_terug = QTimer(self, singleShot=True, interval=400, timeout=self._zoek_val_terug)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+
+        # Bovenin: de tabbladen.
+        self.boven = QWidget()
+        self.boven.setObjectName("boven")
+        bl = QHBoxLayout(self.boven)
+        bl.setContentsMargins(8, 6, 8, 0)
+        bl.setSpacing(4)
+        self.tabs = QTabBar()
+        self.tabs.setObjectName("tabs")
+        self.tabs.setMovable(True)
+        self.tabs.setExpanding(False)
+        self.tabs.setDocumentMode(True)
+        self.tabs.setElideMode(Qt.TextElideMode.ElideMiddle)
+        self.tabs.setUsesScrollButtons(True)
+        self.tabs.setDrawBase(False)
+        self.tabs.currentChanged.connect(self._tab_gekozen)
+        self.tabs.tabMoved.connect(self._tab_verschoven)
+        bl.addWidget(self.tabs, 0, Qt.AlignmentFlag.AlignBottom)
+        self.plus = ronde_knop("plus", t("Een PDF openen (Ctrl+O)", "Open a PDF (Ctrl+O)"), klein=True)
+        self.plus.clicked.connect(self.openen)
+        bl.addWidget(self.plus, 0, Qt.AlignmentFlag.AlignVCenter)
+        bl.addStretch(1)
+        lay.addWidget(self.boven)
+
+        # De knoppenbalk.
+        self.balk = QFrame()
+        self.balk.setObjectName("balk")
+        kl = QHBoxLayout(self.balk)
+        kl.setContentsMargins(10, 6, 10, 6)
+        kl.setSpacing(4)
+        self.k_zijbalk = ronde_knop("zijbalk", t("Inhoud en pagina's", "Contents and pages"), klein=True)
+        self.k_zijbalk.setCheckable(True)
+        self.k_zijbalk.clicked.connect(lambda aan: self.zet_zijbalk(aan))
+        kl.addWidget(self.k_zijbalk)
+        kl.addSpacing(8)
+        self.k_vorige = ronde_knop("boven", t("Vorige pagina", "Previous page"), klein=True)
+        self.k_vorige.clicked.connect(lambda: self.blad() and self.blad().beeld.stap(-1))
+        self.k_volgende = ronde_knop("onder", t("Volgende pagina", "Next page"), klein=True)
+        self.k_volgende.clicked.connect(lambda: self.blad() and self.blad().beeld.stap(1))
+        self.pagina_veld = QLineEdit()
+        self.pagina_veld.setObjectName("paginaveld")
+        self.pagina_veld.setFixedWidth(bugos_ui.px(56))
+        self.pagina_veld.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.pagina_veld.setAccessibleName(t("Pagina", "Page"))
+        self.pagina_veld.setToolTip(t("Typ een paginanummer en druk op Enter (Ctrl+G)",
+                                      "Type a page number and press Enter (Ctrl+G)"))
+        self.pagina_veld.returnPressed.connect(self._pagina_getypt)
+        self.pagina_veld.editingFinished.connect(self._balk_bij)
+        self.aantal = label("", "klein", wrap=False)
+        for w in (self.k_vorige, self.pagina_veld, self.aantal, self.k_volgende):
+            kl.addWidget(w)
+        kl.addSpacing(12)
+        self.k_uit = ronde_knop("uitzoomen", t("Uitzoomen (Ctrl+-)", "Zoom out (Ctrl+-)"), klein=True)
+        self.k_uit.clicked.connect(lambda: self.zoom_stap(False))
+        self.k_zoom = QPushButton()
+        self.k_zoom.setObjectName("zoomknop")
+        self.k_zoom.setToolTip(t("Zoom kiezen", "Choose zoom"))
+        self.k_zoom.setAccessibleName(t("Zoom", "Zoom"))
+        self.k_zoom.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.k_zoom.clicked.connect(self._zoom_menu)
+        self.k_in = ronde_knop("inzoomen", t("Inzoomen (Ctrl++)", "Zoom in (Ctrl++)"), klein=True)
+        self.k_in.clicked.connect(lambda: self.zoom_stap(True))
+        for w in (self.k_uit, self.k_zoom, self.k_in):
+            kl.addWidget(w)
+        kl.addStretch(1)
+        self.k_zoek = ronde_knop("zoek", t("Zoeken (Ctrl+F)", "Find (Ctrl+F)"), klein=True)
+        self.k_zoek.clicked.connect(self.zoek_open)
+        self.k_print = ronde_knop("afdrukken", t("Afdrukken (Ctrl+P)", "Print (Ctrl+P)"), klein=True)
+        self.k_print.clicked.connect(self.afdrukken)
+        self.k_meer = ronde_knop("meer", t("Meer", "More"), klein=True)
+        self.k_meer.clicked.connect(self._meer_menu)
+        for w in (self.k_zoek, self.k_print, self.k_meer):
+            kl.addWidget(w)
+        self.pdf_knoppen = [self.k_zijbalk, self.k_vorige, self.pagina_veld, self.aantal, self.k_volgende,
+                            self.k_uit, self.k_zoom, self.k_in, self.k_zoek, self.k_print]
+        for w in self.pdf_knoppen + [self.k_meer, self.plus]:
+            if isinstance(w, QPushButton):
+                w.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        lay.addWidget(self.balk)
+
+        self.zoekbalk = Zoekbalk(self)
+        self.zoekbalk.hide()
+        lay.addWidget(self.zoekbalk)
+
+        self.banner = Banner("", "info")
+        self.banner_rand = QWidget()
+        brl = QVBoxLayout(self.banner_rand)
+        brl.setContentsMargins(12, 8, 12, 0)
+        brl.addWidget(self.banner)
+        self.banner_rand.hide()
+        lay.addWidget(self.banner_rand)
+
+        self.stapel = QStackedWidget()
+        self.leeg = self._maak_leeg()
+        self.stapel.addWidget(self.leeg)
+        lay.addWidget(self.stapel, 1)
+
+        self._maak_acties()
+        self.thema_veranderd()
+
+        paden = [a for a in args if a and not a.startswith("-")]
+        for a in paden:
+            self.open_pad(a)
+        if not self.bladen():
+            self._toon_leeg()
+
+    # --------------------------------------------------------------------------------------------- opbouw
+    def _maak_leeg(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.addStretch(1)
+        plaatje = label("", wrap=False)
+        plaatje.setPixmap(lijn_icoon("document", "tekst2", 64, gekozen=None).pixmap(64, 64))
+        plaatje.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        kop = label(t("PDF's lezen", "Read PDFs"), "kop2", wrap=False)
+        kop.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        uitleg = label(t("Open een PDF, of sleep er een naar dit venster.", "Open a PDF, or drag one onto this window."))
+        uitleg.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.k_open = Knop(t("PDF openen", "Open PDF"), "hoofd", "lijn:map_open")
+        self.k_open.clicked.connect(self.openen)
+        for x in (plaatje, kop, uitleg):
+            lay.addWidget(x)
+        lay.addSpacing(10)
+        lay.addWidget(self.k_open, 0, Qt.AlignmentFlag.AlignHCenter)
+        lay.addSpacing(18)
+        self.recent_kop = label(t("Onlangs geopend", "Recently opened"), "sectie", wrap=False)
+        self.recent_kop.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(self.recent_kop)
+        self.recent_lijst = QVBoxLayout()
+        self.recent_lijst.setSpacing(4)
+        lay.addLayout(self.recent_lijst)
+        lay.addStretch(1)
+        return w
+
+    def _vul_recent(self) -> None:
+        while self.recent_lijst.count():
+            it = self.recent_lijst.takeAt(0)
+            if it.widget() is not None:
+                it.widget().deleteLater()
+        recent = self.plekken.recent(6)
+        self.recent_kop.setVisible(bool(recent))
+        for pad in recent:
+            k = Knop(pad.name, "stil", "lijn:document")
+            k.setToolTip(str(pad))
+            k.clicked.connect(lambda _c=False, p=pad: self.open_pad(str(p)))
+            self.recent_lijst.addWidget(k, 0, Qt.AlignmentFlag.AlignHCenter)
+
+    def _actie(self, toetsen, doe) -> QAction:
+        a = QAction(self)
+        a.setShortcuts([QKeySequence(k) for k in toetsen])
+        a.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        a.triggered.connect(lambda _c=False: doe())
+        self.addAction(a)
+        return a
+
+    def _met_blad(self, doe):
+        def wrap() -> None:
+            b = self.blad()
+            if b is not None:
+                doe(b)
+        return wrap
+
+    def _maak_acties(self) -> None:
+        self._actie(("Ctrl+O",), self.openen)
+        self._actie(("Ctrl+W", "Ctrl+F4"), lambda: self.sluit_blad(self.blad()) if self.blad() else self.close())
+        self._actie(("Ctrl+Tab", "Ctrl+PgDown"), lambda: self._tab_stap(1))
+        self._actie(("Ctrl+Shift+Tab", "Ctrl+PgUp"), lambda: self._tab_stap(-1))
+        self._actie(("Ctrl+F",), self.zoek_open)
+        self._actie(("F3",), lambda: self.zoek())
+        self._actie(("Shift+F3",), lambda: self.zoek(achteruit=True))
+        self._actie(("Esc",), self._escape)
+        self._actie(("Ctrl+P",), self.afdrukken)
+        self._actie(("Ctrl+C",), self.kopieer)
+        self._actie(("Ctrl+A",), self._met_blad(lambda b: b.beeld.kies_pagina(b.pagina())))
+        self._actie(("Ctrl+G",), self._naar_paginaveld)
+        self._actie(("Home", "Ctrl+Home"), self._met_blad(lambda b: b.beeld.ga_naar(0)))
+        self._actie(("End", "Ctrl+End"), self._met_blad(lambda b: b.beeld.ga_naar(b.doc.pageCount() - 1)))
+        self._actie(("Ctrl++", "Ctrl+="), lambda: self.zoom_stap(True))
+        self._actie(("Ctrl+-",), lambda: self.zoom_stap(False))
+        self._actie(("Ctrl+0",), lambda: self.zet_zoom("breedte"))
+        self._actie(("Ctrl+9",), lambda: self.zet_zoom("pagina"))
+        self._actie(("Ctrl+1",), lambda: self.zet_zoom(1.0))
+        self._actie(("F11",), self.wissel_vol_scherm)
+        self._actie(("Alt+Return",), self.eigenschappen)
+
+    def thema_veranderd(self) -> None:
+        self.setStyleSheet(f"""
+            QWidget#pdflezer, QWidget#boven {{ background: {K['achter']}; }}
+            QTabBar#tabs::tab {{ background: transparent; color: {K['tekst2']}; border: 1px solid transparent;
+                border-bottom: none; border-top-left-radius: 10px; border-top-right-radius: 10px;
+                padding: 8px 10px 8px 14px; margin-right: 2px; min-width: {bugos_ui.px(90)}px;
+                max-width: {bugos_ui.px(240)}px; }}
+            QTabBar#tabs::tab:selected {{ background: {K['vlak']}; color: {K['tekst']}; border-color: {K['rand']}; }}
+            QTabBar#tabs::tab:hover:!selected {{ background: {K['knop']}; color: {K['tekst']}; }}
+            QFrame#balk {{ background: {K['vlak']}; border-top: 1px solid {K['rand']};
+                border-bottom: 1px solid {K['rand']}; }}
+            QFrame#zijbalk {{ background: {K['vlak']}; border: none; border-right: 1px solid {K['rand']}; }}
+            QTreeView#inhoud, QListWidget#paginas {{ background: transparent; border: none; }}
+            QTreeView#inhoud::item {{ padding: 5px 2px; border-radius: 6px; }}
+            QTreeView#inhoud::item:hover {{ background: {K['knop']}; }}
+            QTreeView#inhoud::item:selected {{ background: {K['accent_zacht']}; color: {K['tekst']}; }}
+            QListWidget#paginas::item {{ border-radius: 8px; padding: 4px; color: {K['tekst2']}; }}
+            QListWidget#paginas::item:selected {{ background: {K['accent_zacht']}; border: 2px solid {K['accent']};
+                color: {K['tekst']}; }}
+            QPushButton#keuze {{ background: transparent; border: 1px solid transparent; border-radius: 8px;
+                padding: 5px 12px; color: {K['tekst2']}; }}
+            QPushButton#keuze:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
+            QPushButton#keuze:checked {{ background: {K['knop']}; border-color: {K['rand']}; color: {K['tekst']};
+                font-weight: 600; }}
+            QPushButton#zoomknop {{ background: transparent; border: none; border-radius: 8px; padding: 4px 8px;
+                color: {K['tekst2']}; min-width: {bugos_ui.px(64)}px; }}
+            QPushButton#zoomknop:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
+            QLineEdit#paginaveld {{ padding: 3px 4px; }}
+        """)
+        self.banner.thema_veranderd()
+        self.zoekbalk.thema_veranderd()
+        for b in self.bladen():
+            b.beeld.kleuren()
+            b.melding.thema_veranderd()
+        for i in range(self.tabs.count()):
+            self._tab_knop(i)
+
+    # --------------------------------------------------------------------------------------------- tabbladen
+    def blad(self) -> Blad | None:
+        w = self.stapel.currentWidget()
+        return w if isinstance(w, Blad) else None
+
+    def bladen(self) -> list[Blad]:
+        return [self.tabs.tabData(i) for i in range(self.tabs.count())]
+
+    def _tab_knop(self, i: int) -> None:
+        blad = self.tabs.tabData(i)
+        k = self.tabs.tabButton(i, QTabBar.ButtonPosition.RightSide)
+        if not isinstance(k, QPushButton):
+            k = ronde_knop("kruis", t("Tabblad sluiten", "Close tab"), klein=True)
+            k.setFixedSize(QSize(bugos_ui.px(22), bugos_ui.px(22)))
+            k.setIconSize(QSize(14, 14))
+            k.clicked.connect(lambda _c=False, b=blad: self.sluit_blad(b))
+            self.tabs.setTabButton(i, QTabBar.ButtonPosition.RightSide, k)
+        k.setIcon(lijn_icoon("kruis", "tekst2", 14, gekozen=None))
+
+    def _tab_gekozen(self, i: int) -> None:
+        blad = self.tabs.tabData(i) if i >= 0 else None
+        if isinstance(blad, Blad):
+            self.stapel.setCurrentWidget(blad)
+            blad.zijbalk.setVisible(self.inst["zijbalk"])
+            if self.zoekbalk.isVisible():
+                self.zoek_bijwerken()
+        self._balk_bij()
+
+    def _tab_verschoven(self, _van: int, _naar: int) -> None:
+        pass   # de gegevens (tabData) schuiven mee; de stapel hoeft niet op volgorde
+
+    def _tab_stap(self, richting: int) -> None:
+        n = self.tabs.count()
+        if n > 1:
+            self.tabs.setCurrentIndex((self.tabs.currentIndex() + richting) % n)
+
+    def open_pad(self, a: str) -> bool:
+        if a.startswith("file://"):
+            a = QUrl(a).toLocalFile()
+        pad = Path(os.path.abspath(os.path.expanduser(a)))
+        # Al open? Dan naar dat tabblad.
+        for i, b in enumerate(self.bladen()):
+            if os.path.realpath(b.pad) == os.path.realpath(pad):
+                self.tabs.setCurrentIndex(i)
+                return True
+        if not pad.is_file():
+            self.melding(t(f"'{pad.name}' is er niet (meer).", f"'{pad.name}' is not there (any more)."), "let_op")
+            return False
+        blad = Blad(self, pad)
+        if not blad.laad():
+            blad.deleteLater()
+            if not self.bladen():
+                self._toon_leeg()
+            return False
+        blad.beeld.zoom_vraag.connect(self.zoom_stap)
+        blad.beeld.gekozen_veranderd.connect(self._balk_bij)
+        blad.pagina_veranderd.connect(lambda b=blad: self._blad_bewoog(b))
+        self.stapel.addWidget(blad)
+        i = self.tabs.addTab(blad.naam())
+        self.tabs.setTabData(i, blad)
+        self.tabs.setTabToolTip(i, str(pad))
+        self._tab_knop(i)
+        self.tabs.setCurrentIndex(i)
+        self._tab_gekozen(i)
+        self.wachter.addPath(str(pad))
+        self._begin_plek(blad)
+        blad.beeld.setFocus()
+        return True
+
+    def _begin_plek(self, blad: Blad) -> None:
+        """Verder waar je was (pagina en zoom), met een melding en 'Naar het begin'."""
+        plek = self.plekken.plek(blad.pad)
+        meldingen = []
+        if plek is not None:
+            blad.zet_zoom_stand(plek["zoom"])
+            pagina = min(plek["pagina"], blad.doc.pageCount() - 1)
+            if pagina > 0:
+                # Pas als de pagina's gelegd zijn (na het tonen): anders springt QPdfView terug naar boven.
+                QTimer.singleShot(0, lambda: blad.beeld.ga_naar(pagina))
+                meldingen.append((t(f"Verder waar je was: pagina {pagina + 1}.",
+                                    f"Continuing where you left off: page {pagina + 1}."),
+                                  t("Naar het begin", "Go to start"), lambda: (blad.beeld.ga_naar(0),
+                                                                               blad.zet_melding(""))))
+        if blad.formulier:
+            ok = okular_starter()
+            if ok is not None:
+                meldingen.insert(0, (t("Dit is een formulier. Invullen en ondertekenen kan in Okular.",
+                                       "This is a form. You can fill it in and sign it in Okular."),
+                                     t("Openen in Okular", "Open in Okular"),
+                                     lambda: start("gio", "launch", str(ok), str(blad.pad))))
+            else:
+                meldingen.insert(0, (t("Dit is een formulier. Invullen en ondertekenen kan met Okular, uit de Winkel.",
+                                       "This is a form. To fill it in and sign it, get Okular from the Store."),
+                                     t("Naar de Winkel", "Go to the Store"),
+                                     lambda: start("bugos-store", "appstream://org.kde.okular")))
+        if meldingen:
+            tekst, knop, doe = meldingen[0]
+            blad.zet_melding(tekst, "info", knop, doe)
+
+    def _blad_bewoog(self, blad: Blad) -> None:
+        if blad is self.blad():
+            self._balk_bij()
+        self._onthoud_klok.start()
+
+    def sluit_blad(self, blad: Blad | None) -> None:
+        if blad is None:
+            return
+        self.onthoud(blad)
+        self.plekken.bewaar()
+        i = self.bladen().index(blad) if blad in self.bladen() else -1
+        if i >= 0:
+            self.tabs.removeTab(i)
+        self.stapel.removeWidget(blad)
+        if str(blad.pad) in self.wachter.files() and not any(b.pad == blad.pad for b in self.bladen()):
+            self.wachter.removePath(str(blad.pad))
+        blad.doc.close()
+        blad.deleteLater()
+        if not self.bladen():
+            self._toon_leeg()
+        else:
+            self._tab_gekozen(self.tabs.currentIndex())
+
+    def _toon_leeg(self) -> None:
+        self.stapel.setCurrentWidget(self.leeg)
+        self._vul_recent()
+        self.zoek_dicht()
+        self._balk_bij()
+        self.k_open.setFocus()
+
+    def tweede_start(self, args: list[str]) -> None:
+        for a in args:
+            if a and not a.startswith("-"):
+                self.open_pad(a)
+
+    def openen(self) -> None:
+        b = self.blad()
+        begin = str(b.pad.parent) if b else str(documenten())
+        paden, _f = QFileDialog.getOpenFileNames(self, t("PDF openen", "Open PDF"), begin,
+                                                 f"{t('PDF-bestanden', 'PDF files')} (*.pdf *.PDF);;"
+                                                 f"{t('Alle bestanden', 'All files')} (*)")
+        for pad in paden:
+            self.open_pad(pad)
+
+    # --------------------------------------------------------------------------------------------- de balk
+    def _balk_bij(self) -> None:
+        b = self.blad()
+        heeft = b is not None
+        self.balk.setVisible(not self.isFullScreen())
+        self.boven.setVisible(not self.isFullScreen())
+        for w in self.pdf_knoppen:
+            w.setEnabled(heeft)
+        self.k_zijbalk.setChecked(heeft and self.inst["zijbalk"])
+        if not heeft:
+            self.setWindowTitle(appnaam())
+            self.pagina_veld.clear()
+            self.aantal.setText("")
+            self.k_zoom.setText("")
+            return
+        n = b.doc.pageCount()
+        p = b.pagina()
+        if not self.pagina_veld.hasFocus():
+            self.pagina_veld.setText(pd.pagina_tekst(p, n, b.doc.pageLabel(p)))
+        self.aantal.setText(t(f"van {n}", f"of {n}"))
+        self.k_vorige.setEnabled(p > 0)
+        self.k_volgende.setEnabled(p < n - 1)
+        self.k_zoom.setText(pd.zoom_tekst(b.beeld.echte_zoom()))
+        titel = b.doc.metaData(QPdfDocument.MetaDataField.Title)
+        self.setWindowTitle(f"{b.naam()} – {appnaam()}")
+        self.tabs.setTabToolTip(self.tabs.currentIndex(), f"{titel}\n{b.pad}" if titel else str(b.pad))
+
+    def _pagina_getypt(self) -> None:
+        b = self.blad()
+        if b is None:
+            return
+        n = b.doc.pageCount()
+        p = pd.pagina_uit_invoer(self.pagina_veld.text(), n, [b.doc.pageLabel(i) for i in range(n)])
+        if p is None:
+            self.melding(t(f"Typ een paginanummer van 1 tot en met {n}.", f"Type a page number from 1 to {n}."),
+                         "let_op")
+        else:
+            b.beeld.ga_naar(p)
+        b.beeld.setFocus()
+        self._balk_bij()
+
+    def _naar_paginaveld(self) -> None:
+        if self.blad() is not None:
+            self.pagina_veld.setFocus()
+            self.pagina_veld.selectAll()
+
+    def zet_zijbalk(self, aan: bool) -> None:
+        self.inst["zijbalk"] = aan
+        bewaar_instellingen(self.inst)
+        for b in self.bladen():
+            b.zijbalk.setVisible(aan)
+            if aan:
+                b.vraag_duimen()
+        self._balk_bij()
+
+    # --------------------------------------------------------------------------------------------- zoom
+    def zoom_stap(self, erin: bool) -> None:
+        b = self.blad()
+        if b is None:
+            return
+        self.zet_zoom(pd.zoom_stap(b.beeld.echte_zoom(), erin))
+
+    def zet_zoom(self, zoom) -> None:
+        b = self.blad()
+        if b is None:
+            return
+        pagina = b.pagina()
+        b.zet_zoom_stand(zoom)
+        # Op dezelfde pagina blijven: anders schuift alles weg bij een andere grootte.
+        QTimer.singleShot(0, lambda: b.beeld.ga_naar(pagina))
+        self._balk_bij()
+        self._onthoud_klok.start()
+
+    def _zoom_menu(self) -> None:
+        b = self.blad()
+        if b is None:
+            return
+        menu = QMenu(self)
+        stand = b.zoom_stand()
+        for naam, waarde in ((t("Passende breedte (Ctrl+0)", "Fit width (Ctrl+0)"), "breedte"),
+                             (t("Hele pagina (Ctrl+9)", "Whole page (Ctrl+9)"), "pagina")):
+            a = menu.addAction(naam)
+            a.setCheckable(True)
+            a.setChecked(stand == waarde)
+            a.triggered.connect(lambda _c=False, w=waarde: self.zet_zoom(w))
+        menu.addSeparator()
+        for z in (0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0):
+            a = menu.addAction(pd.zoom_tekst(z) + ("  (Ctrl+1)" if z == 1.0 else ""))
+            a.setCheckable(True)
+            a.setChecked(stand == z)
+            a.triggered.connect(lambda _c=False, w=z: self.zet_zoom(w))
+        menu.exec(self.k_zoom.mapToGlobal(self.k_zoom.rect().bottomLeft()))
+
+    # --------------------------------------------------------------------------------------------- zoeken
+    def zoek_open(self) -> None:
+        if self.blad() is None:
+            return
+        self.zoekbalk.show()
+        b = self.blad()
+        if b.beeld.gekozen is not None and "\n" not in b.beeld.gekozen_tekst():
+            self.zoekbalk.veld.setText(b.beeld.gekozen_tekst())
+        self.zoekbalk.veld.setFocus()
+        self.zoekbalk.veld.selectAll()
+        self.zoek_bijwerken()
+
+    def zoek_dicht(self) -> None:
+        self.zoekbalk.hide()
+        for b in self.bladen():
+            b.wis_zoeken()
+        b = self.blad()
+        if b is not None:
+            b.beeld.setFocus()
+
+    def zoek_bijwerken(self) -> None:
+        """Zoek opnieuw (andere tekst of ander tabblad) en ga naar de eerste plek vanaf de pagina waar je bent."""
+        b = self.blad()
+        if b is None:
+            return
+        tekst = self.zoekbalk.veld.text().strip()
+        self._zoek_wacht = bool(tekst)
+        b.beeld.setCurrentSearchResultIndex(-1)
+        if b.zoek_model.searchString() != tekst:
+            b.zoek_model.setSearchString(tekst)
+        self.zoek_resultaten(b)
+
+    def zoek_resultaten(self, b: Blad) -> None:
+        """Er kwamen zoekresultaten bij (of de zoektekst veranderde): de teller bij, en na een nieuwe zoektekst
+        naar de eerste plek vanaf de pagina waar je bent."""
+        if b is not self.blad() or not self.zoekbalk.isVisible():
+            return
+        tekst = b.zoek_model.searchString()
+        aantal = b.zoek_model.rowCount(QModelIndex()) if tekst else 0
+        if not tekst:
+            self.zoekbalk.teller.setText("")
+            return
+        if aantal == 0:
+            self.zoekbalk.teller.setText(t("Niet gevonden", "Not found"))
+            if self._zoek_wacht:
+                self._zoek_terug.start()
+            return
+        if self._zoek_wacht:
+            nu = b.pagina()
+            eerste = next((i for i in range(aantal) if b.zoek_model.resultAtIndex(i).page() >= nu), -1)
+            if eerste >= 0:
+                self._zoek_wacht = False
+                self._naar_resultaat(b, eerste)
+                return
+            # Alles tot nu toe staat vóór deze pagina: even wachten of er nog wat komt, anders vooraan beginnen.
+            self.zoekbalk.teller.setText(t(f"{aantal} gevonden", f"{aantal} found"))
+            self._zoek_terug.start()
+            return
+        i = b.beeld.currentSearchResultIndex()
+        self.zoekbalk.teller.setText(t(f"{i + 1} van {aantal}", f"{i + 1} of {aantal}") if i >= 0 else
+                                     t(f"{aantal} gevonden", f"{aantal} found"))
+
+    def _zoek_val_terug(self) -> None:
+        b = self.blad()
+        if b is None or not self._zoek_wacht:
+            return
+        self._zoek_wacht = False
+        if b.zoek_model.rowCount(QModelIndex()) > 0:
+            self._naar_resultaat(b, 0)
+
+    def _naar_resultaat(self, b: Blad, i: int) -> None:
+        aantal = b.zoek_model.rowCount(QModelIndex())
+        if aantal <= 0:
+            return
+        i %= aantal
+        b.beeld.setCurrentSearchResultIndex(i)
+        link = b.zoek_model.resultAtIndex(i)
+        if link.page() != b.pagina():
+            b.beeld.pageNavigator().jump(link.page(), link.location(), 0)
+        self.zoekbalk.teller.setText(t(f"{i + 1} van {aantal}", f"{i + 1} of {aantal}"))
+
+    def zoek(self, achteruit: bool = False) -> None:
+        b = self.blad()
+        if b is None:
+            return
+        if not self.zoekbalk.isVisible() or not self.zoekbalk.veld.text().strip():
+            self.zoek_open()
+            return
+        if b.zoek_model.searchString() != self.zoekbalk.veld.text().strip():
+            self.zoek_bijwerken()
+            return
+        self._zoek_wacht = False
+        i = b.beeld.currentSearchResultIndex()
+        if i < 0:   # nog niets gekozen: de eerste vanaf deze pagina
+            aantal = b.zoek_model.rowCount(QModelIndex())
+            nu = b.pagina()
+            i = next((j for j in range(aantal) if b.zoek_model.resultAtIndex(j).page() >= nu), 0)
+            self._naar_resultaat(b, i if not achteruit else i - 1)
+            return
+        self._naar_resultaat(b, i + (-1 if achteruit else 1))
+
+    def _escape(self) -> None:
+        if self.isFullScreen():
+            self.uit_vol_scherm()
+        elif self.zoekbalk.isVisible():
+            self.zoek_dicht()
+        elif self.blad() is not None:
+            self.blad().beeld.wis_keuze()
+
+    # --------------------------------------------------------------------------------------------- overige
+    def melding(self, tekst: str, soort: str = "info") -> None:
+        self.banner.zet(tekst, soort)
+        self.banner_rand.setVisible(bool(tekst))
+        if tekst:
+            self._melding_klok.start()
+
+    def kopieer(self) -> None:
+        if self.pagina_veld.hasFocus() or self.zoekbalk.veld.hasFocus():
+            veld = self.pagina_veld if self.pagina_veld.hasFocus() else self.zoekbalk.veld
+            veld.copy()
+            return
+        b = self.blad()
+        if b is None:
+            return
+        tekst = b.beeld.gekozen_tekst()
+        if not tekst:
+            self.melding(t("Kies eerst tekst: sleep er met de muis overheen.",
+                           "Select text first: drag over it with the mouse."), "info")
+            return
+        QApplication.clipboard().setText(tekst)
+
+    def kopieer_pagina(self) -> None:
+        b = self.blad()
+        if b is None:
+            return
+        tekst = pd.schone_tekst(b.doc.getAllText(b.pagina()).text())
+        if not tekst:
+            self.melding(t("Op deze pagina staat geen tekst om te kopiëren (misschien is het een scan).",
+                           "There is no text to copy on this page (maybe it is a scan)."), "let_op")
+            return
+        QApplication.clipboard().setText(tekst)
+        self.melding(t("De tekst van deze pagina is gekopieerd.", "The text of this page was copied."), "goed")
+
+    def _meer_menu(self) -> None:
+        menu = QMenu(self)
+        b = self.blad()
+        heeft = b is not None
+
+        def actie(icoon: str | None, tekst: str, doe, aan: bool = True, vink: bool | None = None) -> None:
+            a = menu.addAction(lijn_icoon(icoon, "tekst", 18) if icoon else QIcon(), tekst)
+            a.setEnabled(aan)
+            if vink is not None:
+                a.setCheckable(True)
+                a.setChecked(vink)
+            a.triggered.connect(lambda _c=False: doe())
+
+        actie("map_open", t("Openen… (Ctrl+O)", "Open… (Ctrl+O)"), self.openen)
+        actie("map", t("Tonen in Bestanden", "Show in Files"), self.toon_in_bestanden, heeft)
+        actie("kopieer", t("Tekst van deze pagina kopiëren", "Copy the text of this page"), self.kopieer_pagina, heeft)
+        actie("info", t("Eigenschappen (Alt+Enter)", "Properties (Alt+Enter)"), self.eigenschappen, heeft)
+        ok = okular_starter()
+        if ok is not None:
+            actie("openen", t("Openen in Okular (invullen, aantekeningen)", "Open in Okular (fill in, notes)"),
+                  lambda: start("gio", "launch", str(ok), str(self.blad().pad)), heeft)
+        menu.addSeparator()
+        actie("vol_scherm", t("Volledig scherm (F11)", "Full screen (F11)"), self.wissel_vol_scherm, heeft)
+        menu.exec(self.k_meer.mapToGlobal(self.k_meer.rect().bottomLeft()))
+
+    def toon_in_bestanden(self) -> None:
+        b = self.blad()
+        start("bugos-files", str(b.pad) if b else str(documenten()))
+
+    def eigenschappen(self) -> None:
+        b = self.blad()
+        if b is None:
+            return
+        d = QDialog(self)
+        d.setWindowTitle(t("Eigenschappen", "Properties"))
+        lay = QVBoxLayout(d)
+        lay.setContentsMargins(24, 20, 24, 20)
+        lay.setSpacing(12)
+        lay.addWidget(label(b.naam(), "kop3"))
+        rooster = QGridLayout()
+        rooster.setHorizontalSpacing(16)
+        rooster.setVerticalSpacing(8)
+        loc = QLocale()
+        veld = QPdfDocument.MetaDataField
+
+        def datum(v) -> str:
+            try:
+                return loc.toString(v, QLocale.FormatType.ShortFormat) if v is not None and v.isValid() else ""
+            except (AttributeError, TypeError):
+                return ""
+
+        try:
+            grootte = pd.grootte_tekst(b.pad.stat().st_size)
+        except OSError:
+            grootte = ""
+        pt = b.doc.pagePointSize(b.pagina())
+        rijen = [(t("Titel", "Title"), b.doc.metaData(veld.Title) or ""),
+                 (t("Schrijver", "Author"), b.doc.metaData(veld.Author) or ""),
+                 (t("Onderwerp", "Subject"), b.doc.metaData(veld.Subject) or ""),
+                 (t("Pagina's", "Pages"), str(b.doc.pageCount())),
+                 (t("Papier", "Paper"), pd.papier_naam(pt.width(), pt.height())),
+                 (t("Gemaakt op", "Created"), datum(b.doc.metaData(veld.CreationDate))),
+                 (t("Gewijzigd op", "Modified"), datum(b.doc.metaData(veld.ModificationDate))),
+                 (t("Gemaakt met", "Made with"), b.doc.metaData(veld.Creator) or b.doc.metaData(veld.Producer) or ""),
+                 (t("PDF-versie", "PDF version"), pd.pdf_versie(b.pad)),
+                 (t("Formulier", "Form"), t("ja", "yes") if b.formulier else ""),
+                 (t("Beveiligd", "Protected"), t("met een wachtwoord", "with a password") if b.wachtwoord else ""),
+                 (t("Grootte", "Size"), grootte),
+                 (t("Map", "Folder"), str(b.pad.parent))]
+        r = 0
+        for naam, waarde in rijen:
+            if not waarde:
+                continue
+            rooster.addWidget(label(naam, "klein", wrap=False), r, 0, Qt.AlignmentFlag.AlignTop)
+            rooster.addWidget(label(str(waarde), wrap=True, kopieerbaar=True), r, 1)
+            r += 1
+        rooster.setColumnStretch(1, 1)
+        lay.addLayout(rooster)
+        knoppen = QHBoxLayout()
+        toon = Knop(t("Tonen in Bestanden", "Show in Files"), "rand", "lijn:map")
+        toon.clicked.connect(self.toon_in_bestanden)
+        sluit = Knop(t("Sluiten", "Close"), "hoofd")
+        sluit.clicked.connect(d.accept)
+        knoppen.addWidget(toon)
+        knoppen.addStretch(1)
+        knoppen.addWidget(sluit)
+        lay.addLayout(knoppen)
+        d.setMinimumWidth(bugos_ui.px(440))
+        self._eigenschappen = d
+        d.open()
+
+    def afdrukken(self) -> None:
+        b = self.blad()
+        if b is None:
+            return
+        try:
+            from PySide6.QtPrintSupport import QAbstractPrintDialog, QPrintDialog, QPrinter
+        except ImportError:
+            self.melding(t("Afdrukken lukt niet: het onderdeel ervoor ontbreekt.",
+                           "Printing does not work: the part for it is missing."), "fout")
+            return
+        n = b.doc.pageCount()
+        printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        printer.setDocName(b.naam())
+        printer.setFromTo(1, n)
+        d = QPrintDialog(printer, self)
+        d.setWindowTitle(t("Afdrukken", "Print"))
+        d.setMinMax(1, n)
+        d.setOption(QAbstractPrintDialog.PrintDialogOption.PrintPageRange, True)
+        d.setOption(QAbstractPrintDialog.PrintDialogOption.PrintCurrentPage, True)
+        if d.exec() != QPrintDialog.DialogCode.Accepted:
+            return
+        self.druk_af(b, printer)
+
+    def welke_paginas(self, b: Blad, printer) -> list[int]:
+        from PySide6.QtPrintSupport import QPrinter
+        n = b.doc.pageCount()
+        bereik = printer.printRange()
+        if bereik == QPrinter.PrintRange.CurrentPage:
+            return [b.pagina()]
+        if bereik == QPrinter.PrintRange.PageRange and printer.fromPage() > 0:
+            van = max(1, printer.fromPage())
+            tot = min(n, printer.toPage() or n)
+            return list(range(van - 1, tot))
+        return list(range(n))
+
+    def druk_af(self, b: Blad, printer) -> bool:
+        """Elke pagina als plaatje (300 dpi) op het papier, passend en in het midden."""
+        paginas = self.welke_paginas(b, printer)
+        p = QPainter()
+        if not paginas or not p.begin(printer):
+            self.melding(t("Afdrukken lukte niet. Staat de printer aan?", "Printing did not work. Is the printer on?"),
+                         "fout")
+            return False
+        dpi = min(300, printer.resolution())
+        for j, pagina in enumerate(paginas):
+            if j:
+                printer.newPage()
+            self.melding(t(f"Afdrukken… pagina {j + 1} van {len(paginas)}", f"Printing… page {j + 1} of {len(paginas)}"),
+                         "bezig")
+            QApplication.processEvents()
+            pt = b.doc.pagePointSize(pagina)
+            img = b.doc.render(pagina, (pt * dpi / 72).toSize())
+            vak = p.viewport()
+            maat = img.size().scaled(vak.size(), Qt.AspectRatioMode.KeepAspectRatio)
+            doel = QRect(vak.x() + (vak.width() - maat.width()) // 2, vak.y() + (vak.height() - maat.height()) // 2,
+                         maat.width(), maat.height())
+            p.drawImage(doel, img)
+        p.end()
+        self.melding(t("Naar de printer gestuurd.", "Sent to the printer."), "goed")
+        return True
+
+    # --------------------------------------------------------------------------------------------- onthouden
+    def onthoud(self, b: Blad) -> None:
+        self.plekken.onthoud(b.pad, b.pagina(), b.zoom_stand())
+
+    def onthoud_alles(self) -> None:
+        for b in self.bladen():
+            self.onthoud(b)
+        self.plekken.bewaar()
+
+    # --------------------------------------------------------------------------------------------- van buiten veranderd
+    def _buiten_veranderd(self, pad: str) -> None:
+        self._te_herladen.add(pad)
+        self._herlaad_klok.start()
+
+    def _herlaad_veranderd(self) -> None:
+        paden, self._te_herladen = self._te_herladen, set()
+        for pad in paden:
+            if os.path.exists(pad) and pad not in self.wachter.files():
+                self.wachter.addPath(pad)   # opnieuw bewaard als een nieuw bestand: weer volgen
+            for b in self.bladen():
+                if str(b.pad) != pad:
+                    continue
+                if not pd.is_pdf(pad):
+                    continue   # nog bezig met schrijven of weg: laat zien wat er was
+                pagina = b.pagina()
+                if b.laad(vraag_wachtwoord=False):
+                    # Pas als de pagina's opnieuw gelegd zijn: anders springt QPdfView daarna nog naar boven.
+                    QTimer.singleShot(0, lambda b=b, p=min(pagina, b.doc.pageCount() - 1): b.beeld.ga_naar(p))
+                    if b is self.blad():
+                        self.melding(t(f"'{b.naam()}' is veranderd en opnieuw geladen.",
+                                       f"'{b.naam()}' changed and was reloaded."), "info")
+        self._balk_bij()
+
+    # --------------------------------------------------------------------------------------------- scherm
+    def wissel_vol_scherm(self) -> None:
+        if self.isFullScreen():
+            self.uit_vol_scherm()
+        elif self.blad() is not None:
+            self.was_gemaximaliseerd = self.isMaximized()
+            self.showFullScreen()
+            for b in self.bladen():
+                b.zijbalk.hide()
+            self._balk_bij()
+
+    def uit_vol_scherm(self) -> None:
+        if not self.isFullScreen():
+            return
+        if self.was_gemaximaliseerd:
+            self.showMaximized()
+        else:
+            self.showNormal()
+        for b in self.bladen():
+            b.zijbalk.setVisible(self.inst["zijbalk"])
+        self._balk_bij()
+
+    def changeEvent(self, e) -> None:  # noqa: N802
+        super().changeEvent(e)
+        if e.type() == QEvent.Type.WindowStateChange:
+            self._balk_bij()
+
+    def dragEnterEvent(self, e) -> None:  # noqa: N802
+        if e.mimeData().hasUrls() and any(u.isLocalFile() for u in e.mimeData().urls()):
+            e.acceptProposedAction()
+
+    def dropEvent(self, e) -> None:  # noqa: N802
+        geopend = False
+        for u in e.mimeData().urls():
+            if u.isLocalFile():
+                geopend = self.open_pad(u.toLocalFile()) or geopend
+        if geopend:
+            e.acceptProposedAction()
+
+    def closeEvent(self, e) -> None:  # noqa: N802
+        self.onthoud_alles()
+        e.accept()
+
+
+def main() -> int:
+    app = maak_app("bugos-pdf", "bugos-pdf.desktop", sys.argv, een_keer=True)
+    venster = PdfLezer(sys.argv[1:])
+    return uitvoeren(app, venster)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

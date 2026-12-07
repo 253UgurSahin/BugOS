@@ -24,7 +24,7 @@
 
     {"id": "org.libreoffice.LibreOffice", "naam": "LibreOffice", "cat": ["kantoor", "aanbevolen"], "nl": "Brieven, rekenbladen en presentaties. Opent ook Word- en Excel-bestanden.", "en": "Letters, spreadsheets and presentations. Also opens Word and Excel files."},
     {"id": "org.onlyoffice.desktopeditors", "naam": "ONLYOFFICE", "cat": ["kantoor"], "nl": "Kantoorpakket dat veel op Microsoft Office lijkt.", "en": "Office suite that looks a lot like Microsoft Office."},
-    {"id": "org.kde.okular", "naam": "Okular", "cat": ["kantoor"], "nl": "PDF's lezen, invullen en ondertekenen.", "en": "Read, fill in and sign PDFs."},
+    {"id": "org.kde.okular", "naam": "Okular", "cat": ["kantoor"], "nl": "PDF-formulieren invullen, ondertekenen en aantekeningen maken. (Lezen kan BugOS zelf al.)", "en": "Fill in and sign PDF forms and add notes. (BugOS can already read PDFs.)"},
     {"id": "md.obsidian.Obsidian", "naam": "Obsidian", "cat": ["kantoor"], "nl": "Notities maken en aan elkaar koppelen.", "en": "Take notes and link them together."},
     {"id": "com.github.jeromerobert.pdfarranger", "naam": "PDF Arranger", "cat": ["kantoor", "handig"], "nl": "Pagina's van PDF's samenvoegen, draaien en weghalen.", "en": "Merge, rotate and remove pages of PDFs."},
     {"id": "com.github.xournalpp.xournalpp", "naam": "Xournal++", "cat": ["kantoor", "leren"], "nl": "Handgeschreven notities, ook op een PDF.", "en": "Handwritten notes, also on a PDF."},

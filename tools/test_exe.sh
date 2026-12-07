@@ -70,6 +70,8 @@ klopt '[ "$(zoek tsetup-x64.5.1.exe)" = "Telegram|org.telegram.desktop" ] && [ -
 klopt '[ "$(zoek npp.8.7.1.Installer.x64.exe)" = "de Teksteditor|bugos-teksteditor|the Text editor" ] && [ "$(zoek Audacity-3.7.1-64bit.exe)" = "Audacity|org.audacityteam.Audacity" ] && [ "$(zoek paint.net.5.1.2.install.x64.exe)" = "Pinta|com.github.PintaProject.Pinta" ] && [ "$(zoek 7z2408-x64.exe)" = "Ark|org.kde.ark" ] && [ "$(zoek OBS-Studio-31.0.0-Windows-Installer.exe)" = "OBS Studio|com.obsproject.Studio" ] && [ "$(zoek LibreOffice_25.2.0_Win_x86-64.msi)" = "LibreOffice|org.libreoffice.LibreOffice" ]' \
     "D-04: Notepad++, Audacity, Paint.NET, 7-Zip, OBS en LibreOffice: eerst de BugOS-versie aangeboden"
 klopt '[ -z "$(zoek happynpp.exe)" ] && [ -z "$(zoek spel.exe)" ]' "D-04: 'npp.' alleen aan het begin van de naam (niet in happynpp.exe)"
+klopt '[ "$(zoek AcroRdrDC2400120615_nl_NL.exe)" = "de PDF-lezer|bugos-pdf|the PDF reader" ] && [ "$(zoek FoxitPDFReader20241_L10N_Setup_Prom.exe)" = "de PDF-lezer|bugos-pdf|the PDF reader" ] && [ "$(zoek SumatraPDF-3.5.2-64-install.exe)" = "de PDF-lezer|bugos-pdf|the PDF reader" ]' \
+    "Acrobat Reader, Foxit en SumatraPDF: BugOS heeft al een PDF-lezer"
 
 # D-04: staat de BugOS-versie al op de computer (de Teksteditor voor Notepad++), dan meteen die openen, niet de Winkel.
 mkdir -p "$TMP/thuis/.local/share/applications"

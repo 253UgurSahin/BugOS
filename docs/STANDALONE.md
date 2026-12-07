@@ -123,6 +123,7 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
 | **Teksteditor** (zoals Kladblok) | `bugos-teksteditor`, logica in `bugos_teksteditor.py` | KWrite (blijft, verborgen) | `tools/test_teksteditor.py` |
 | **Foto's** (zoals Foto's van Windows) | `bugos-fotos`, logica in `bugos_fotos.py` | Gwenview (in de Winkel) | `tools/test_fotos.py` |
 | **Rekenmachine** (zoals die van Windows) | `bugos-rekenmachine`, logica in `bugos_rekenmachine.py` | KCalc (in de Winkel) | `tools/test_rekenmachine.py` |
+| **PDF-lezer** (zoals die in Edge) | `bugos-pdf`, logica in `bugos_pdf.py` | Okular (in de Winkel) | `tools/test_pdf.py` |
 
 - Teksteditor: tabbladen, de bekende sneltoetsen, zoeken en vervangen, ga naar regel, zoom, en onderin regel/kolom,
   regeleinden (Windows/Unix) en codering (UTF-8, UTF-16, Windows-1252: oude Windows-bestanden lezen goed). Bewaart
@@ -137,6 +138,12 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
   aanklikt om verder te rekenen, en alvast de uitkomst terwijl je typt. Rekent met `Decimal` (0,1 + 0,2 = 0,3, geen
   0,30000000000000004) en een eigen ontleder: nooit `eval`. Het hele toetsenbord werkt (ook de rekenmachine-toets,
   plakken van `1.234,56`). KCalc komt niet meer vanzelf.
+- PDF-lezer: met QtPdf (PDFium, zit al in PySide6). Tabbladen, links de inhoud (hoofdstukken) of plaatjes van de
+  pagina's, paginanummer typen, zoomen (passende breedte, hele pagina, Ctrl + muiswiel), zoeken (Ctrl+F, F3), tekst
+  kiezen met de muis en kopiëren, links aanklikken, wachtwoord, afdrukken (300 dpi), eigenschappen, volledig scherm.
+  Opent waar je de vorige keer was, en laadt opnieuw als het bestand verandert. Een formulier invullen of
+  ondertekenen kan hij niet: dan wijst hij naar Okular in de Winkel. Okular komt niet meer vanzelf; daardoor is
+  `standaard-apps.txt` nu leeg, en zet `bugos-first-boot` op een nieuwe computer alleen Flathub klaar.
 - Nog niet op een echte computer getest; wel volledig zonder scherm (offscreen) en op plaatjes nagekeken.
 
 ## Android-apps (gebouwd 2026-11-24)

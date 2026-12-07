@@ -815,6 +815,8 @@ LIJN = {
     "uitzoomen": '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5M8.5 11h5"/>',
     "afdrukken": '<path d="M7 9V4h10v5"/><rect x="3.5" y="9" width="17" height="7.5" rx="2"/>'
                  '<path d="M7 14h10v6H7z"/>',
+    # PDF-lezer: de zijbalk (inhoud en pagina's) aan of uit.
+    "zijbalk": '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15M5.8 8.5h1.6M5.8 11.5h1.6"/>',
 }
 
 

@@ -1,0 +1,158 @@
+"""Kleine PDF's maken voor de tests van de PDF-lezer, zonder extra pakketten (tools/test_pdf.py).
+
+maak_pdf(paginas, ...) schrijft een echte PDF met tekst (Helvetica), en desgewenst een inhoud (hoofdstukken),
+links, een formulier of een wachtwoord (de 'standaardbeveiliging' van PDF: RC4 met 40 bits, revisie 2).
+"""
+from __future__ import annotations
+
+import hashlib
+import zlib
+
+_OPVUL = bytes.fromhex("28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A")
+
+
+def _rc4(sleutel: bytes, data: bytes) -> bytes:
+    s = list(range(256))
+    j = 0
+    for i in range(256):
+        j = (j + s[i] + sleutel[i % len(sleutel)]) % 256
+        s[i], s[j] = s[j], s[i]
+    i = j = 0
+    uit = bytearray()
+    for b in data:
+        i = (i + 1) % 256
+        j = (j + s[i]) % 256
+        s[i], s[j] = s[j], s[i]
+        uit.append(b ^ s[(s[i] + s[j]) % 256])
+    return bytes(uit)
+
+
+def _tekst(s: str) -> bytes:
+    return s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)").encode("latin-1")
+
+
+def maak_pdf(pad, paginas: list[list[str]], titel: str = "", hoofdstukken: list[tuple[str, int]] | None = None,
+             link_naar: int | None = None, web_link: str = "", formulier: bool = False, wachtwoord: str = "",
+             ingepakt: bool = False, liggend: bool = False) -> None:
+    """paginas: per pagina de regels tekst. hoofdstukken: (titel, pagina vanaf 0). link_naar: een link op pagina 1
+    naar die pagina ('Ga naar ...'). web_link: een link naar een website op pagina 1. ingepakt: de inhoud van de
+    pagina's met Flate ingepakt."""
+    b, h = (842, 595) if liggend else (595, 842)
+    objs: dict[int, bytes] = {}
+    n_pag = len(paginas)
+    # 1 catalogus, 2 paginaboom, 3 lettertype, 4 info; dan per pagina: pagina + inhoud; dan de rest.
+    volgende = 5
+    pag_ids = []
+    for _ in range(n_pag):
+        pag_ids.append((volgende, volgende + 1))
+        volgende += 2
+    extra = volgende
+
+    def nieuw() -> int:
+        nonlocal extra
+        extra += 1
+        return extra - 1
+
+    annots: dict[int, list[int]] = {}
+    if link_naar is not None:
+        lid = nieuw()
+        objs[lid] = (f"<< /Type /Annot /Subtype /Link /Rect [72 600 300 620] /Border [0 0 0] "
+                     f"/Dest [{pag_ids[link_naar][0]} 0 R /XYZ 0 842 0] >>").encode()
+        annots.setdefault(0, []).append(lid)
+    if web_link:
+        lid = nieuw()
+        objs[lid] = (f"<< /Type /Annot /Subtype /Link /Rect [72 560 300 580] /Border [0 0 0] "
+                     f"/A << /S /URI /URI ({web_link}) >> >>").encode()
+        annots.setdefault(0, []).append(lid)
+    veld_id = None
+    if formulier:
+        veld_id = nieuw()
+        objs[veld_id] = (f"<< /Type /Annot /Subtype /Widget /FT /Tx /T (naam) /Rect [72 500 300 520] "
+                         f"/P {pag_ids[0][0]} 0 R /F 4 >>").encode()
+        annots.setdefault(0, []).append(veld_id)
+    for i, regels in enumerate(paginas):
+        pid, cid = pag_ids[i]
+        inhoud = b"BT /F1 14 Tf 72 " + str(h - 72).encode() + b" Td 18 TL\n"
+        for r in regels:
+            inhoud += b"(" + _tekst(r) + b") Tj T*\n"
+        inhoud += b"ET"
+        objs[cid] = inhoud   # stroom; wordt hieronder ingepakt
+        a = annots.get(i)
+        annot = (" /Annots [" + " ".join(f"{x} 0 R" for x in a) + "]") if a else ""
+        objs[pid] = (f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {b} {h}] /Contents {cid} 0 R "
+                     f"/Resources << /Font << /F1 3 0 R >> >>{annot} >>").encode()
+    outline = ""
+    if hoofdstukken:
+        oid = nieuw()
+        ids = [nieuw() for _ in hoofdstukken]
+        for j, (naam, pag) in enumerate(hoofdstukken):
+            delen = [f"/Title ({naam})", f"/Parent {oid} 0 R", f"/Dest [{pag_ids[pag][0]} 0 R /XYZ 0 {h} 0]"]
+            if j:
+                delen.append(f"/Prev {ids[j - 1]} 0 R")
+            if j < len(ids) - 1:
+                delen.append(f"/Next {ids[j + 1]} 0 R")
+            objs[ids[j]] = ("<< " + " ".join(delen) + " >>").encode()
+        objs[oid] = f"<< /Type /Outlines /First {ids[0]} 0 R /Last {ids[-1]} 0 R /Count {len(ids)} >>".encode()
+        outline = f" /Outlines {oid} 0 R /PageMode /UseOutlines"
+    acro = f" /AcroForm << /Fields [{veld_id} 0 R] >>" if veld_id else ""
+    objs[1] = f"<< /Type /Catalog /Pages 2 0 R{outline}{acro} >>".encode()
+    objs[2] = ("<< /Type /Pages /Kids [" + " ".join(f"{p} 0 R" for p, _c in pag_ids) +
+               f"] /Count {n_pag} >>").encode()
+    objs[3] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+    objs[4] = b"<< /Title (" + _tekst(titel) + b") /Author (BugOS test) /Producer (pdf_maker) >>"
+    stromen = {cid for _p, cid in pag_ids}
+
+    # Beveiliging (revisie 2): de sleutel komt uit het wachtwoord, de O-waarde en de rechten.
+    sleutel = b""
+    encrypt = ""
+    bestand_id = hashlib.md5(b"bugos-test" + titel.encode()).digest()
+    if wachtwoord:
+        eigenaar = (wachtwoord.encode() + _OPVUL)[:32]
+        o_sleutel = hashlib.md5(eigenaar).digest()[:5]
+        o_waarde = _rc4(o_sleutel, (wachtwoord.encode() + _OPVUL)[:32])
+        rechten = -4   # alles mag
+        sleutel = hashlib.md5((wachtwoord.encode() + _OPVUL)[:32] + o_waarde + rechten.to_bytes(4, "little", signed=True)
+                              + bestand_id).digest()[:5]
+        u_waarde = _rc4(sleutel, _OPVUL)
+        eid = nieuw()
+        objs[eid] = (b"<< /Filter /Standard /V 1 /R 2 /O <" + o_waarde.hex().encode() + b"> /U <"
+                     + u_waarde.hex().encode() + b"> /P -4 >>")
+        encrypt = f" /Encrypt {eid} 0 R"
+
+    def versleuteld(nr: int, data: bytes) -> bytes:
+        if not sleutel:
+            return data
+        k = hashlib.md5(sleutel + nr.to_bytes(3, "little") + (0).to_bytes(2, "little")).digest()[:10]
+        return _rc4(k, data)
+
+    if wachtwoord:
+        # Strings in de info versleutelen (de titel), anders klopt het niet.
+        objs[4] = (b"<< /Title <" + versleuteld(4, titel.encode("latin-1")).hex().encode() + b"> /Producer <"
+                   + versleuteld(4, b"pdf_maker").hex().encode() + b"> >>")
+
+    uit = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    plekken = {}
+    for nr in sorted(objs):
+        plekken[nr] = len(uit)
+        if nr in stromen:
+            data = objs[nr]
+            filter_ = ""
+            if ingepakt:
+                data = zlib.compress(data)
+                filter_ = " /Filter /FlateDecode"
+            data = versleuteld(nr, data)
+            uit += f"{nr} 0 obj\n<< /Length {len(data)}{filter_} >>\nstream\n".encode() + data + b"\nendstream\nendobj\n"
+        else:
+            uit += f"{nr} 0 obj\n".encode() + objs[nr] + b"\nendobj\n"
+    xref = len(uit)
+    hoogste = max(objs)
+    uit += f"xref\n0 {hoogste + 1}\n0000000000 65535 f \n".encode()
+    for nr in range(1, hoogste + 1):
+        if nr in plekken:
+            uit += f"{plekken[nr]:010d} 00000 n \n".encode()
+        else:
+            uit += b"0000000000 65535 f \n"
+    uit += (f"trailer\n<< /Size {hoogste + 1} /Root 1 0 R /Info 4 0 R{encrypt} /ID [<{bestand_id.hex()}> "
+            f"<{bestand_id.hex()}>] >>\nstartxref\n{xref}\n%%EOF\n").encode()
+    with open(pad, "wb") as f:
+        f.write(bytes(uit))

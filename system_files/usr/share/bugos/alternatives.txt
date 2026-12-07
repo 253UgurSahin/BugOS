@@ -34,6 +34,12 @@ gog_galaxy|Heroic Games Launcher|com.heroicgameslauncher.hgl
 ^npp.|de Teksteditor|bugos-teksteditor|the Text editor
 notepad++|de Teksteditor|bugos-teksteditor|the Text editor
 notepadplusplus|de Teksteditor|bugos-teksteditor|the Text editor
+acrordr|de PDF-lezer|bugos-pdf|the PDF reader
+acrobat|de PDF-lezer|bugos-pdf|the PDF reader
+readerdc|de PDF-lezer|bugos-pdf|the PDF reader
+foxitpdfreader|de PDF-lezer|bugos-pdf|the PDF reader
+foxitreader|de PDF-lezer|bugos-pdf|the PDF reader
+sumatrapdf|de PDF-lezer|bugos-pdf|the PDF reader
 audacity|Audacity|org.audacityteam.Audacity
 paint.net|Pinta|com.github.PintaProject.Pinta
 paintdotnet|Pinta|com.github.PintaProject.Pinta

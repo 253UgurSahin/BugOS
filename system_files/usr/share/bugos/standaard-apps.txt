@@ -8,11 +8,11 @@
 # Komt er later een regel bij (een nieuwe BugOS-versie), dan krijgen computers die de eerste start al deden die app
 # ook, één keer.
 
-# Zo weinig mogelijk vooraf (2026-11): alleen wat nodig is om een PDF met dubbelklik te openen. Al het andere
-# (LibreOffice, VLC, Steam, ...) haal je zelf uit de Winkel als je het nodig hebt. Wie BugOS al had, houdt wat er al
-# stond (en kan het in de Winkel bij 'Mijn apps' verwijderen).
+# Zo weinig mogelijk vooraf (2026-11). Sinds 2026-12 staat hier niets meer: wat je vanaf de eerste dag nodig hebt,
+# zit in BugOS zelf. Al het andere (LibreOffice, VLC, Steam, ...) haal je zelf uit de Winkel als je het nodig hebt.
+# Wie BugOS al had, houdt wat er al stond (en kan het in de Winkel bij 'Mijn apps' verwijderen).
 # Internet: geen vaste browser. Je kiest hem zelf in Welkom (bugos-browser): Firefox, Chrome, Edge, Brave of Chromium.
 # Wie BugOS al had (toen zat Firefox erin), houdt Firefox: zie bugos-first-boot.
-# PDF's openen met dubbelklik: de basis (Kinoite) heeft er geen programma voor (U224). Foto's opent BugOS zelf
-# (bugos-fotos); Gwenview komt daarom niet meer vanzelf (wie hem al had, houdt hem).
-org.kde.okular
+# Foto's (bugos-fotos), PDF's (bugos-pdf), tekst (bugos-teksteditor) en rekenen (bugos-rekenmachine) doet BugOS zelf:
+# Gwenview, Okular en KCalc komen daarom niet meer vanzelf (U224; wie ze al had, houdt ze).
+# Ook met een lege lijst zet bugos-first-boot op een nieuwe computer één keer Flathub klaar voor de Winkel.

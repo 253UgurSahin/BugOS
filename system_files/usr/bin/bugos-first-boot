@@ -115,10 +115,11 @@ if [ -f "$KLAAR" ] && [ "${#TE_DOEN[@]}" -gt 0 ] && ! /usr/bin/bugos-updates mag
     TE_DOEN=("${WEL[@]}")
 fi
 
-if [ "${#TE_DOEN[@]}" -eq 0 ]; then
+if [ "${#TE_DOEN[@]}" -eq 0 ] && [ -f "$KLAAR" ]; then
     # Niets te doen (de gewone toestand na de eerste keer): meteen klaar, zonder op internet te wachten.
     exit 0
 fi
+# (Een nieuwe computer zonder standaard-apps: toch één keer verder, om Flathub klaar te zetten voor de Winkel.)
 
 # Even wachten op internet. Niet met network-online.target in de dienst: dan wachtte het opstarten (en dus het
 # inloggen) op het netwerk, ook lang na de eerste keer (U312). nm-online vraagt NetworkManager zelf of er een

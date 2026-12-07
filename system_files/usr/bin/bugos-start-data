@@ -124,10 +124,8 @@ def app_mappen() -> list[Path]:
 # Programma's die een gewone naam krijgen in het startmenu (Flatpaks kun je bij het bouwen niet aanpassen), met
 # een uitleg in gewone woorden eronder. De oude naam blijft vindbaar met zoeken.
 EIGEN_NAMEN = {
-    # (Gwenview en KCalc staan hier niet meer: 'Foto's' en 'Rekenmachine' zijn die van BugOS zelf, bugos-fotos en
-    # bugos-rekenmachine. Haal je Gwenview of KCalc uit de Winkel, dan heet hij gewoon zo: anders had je er twee.)
-    "org.kde.okular.desktop": ("Documenten bekijken", "Document viewer", "PDF's en andere documenten lezen",
-                               "Read PDFs and other documents"),
+    # (Gwenview, Okular en KCalc staan hier niet meer: 'Foto's', 'PDF-lezer' en 'Rekenmachine' zijn die van BugOS
+    # zelf. Haal je Gwenview, Okular of KCalc uit de Winkel, dan heet hij gewoon zo: anders had je er twee.)
     "org.kde.spectacle.desktop": ("Schermafbeelding (KDE)", "Screenshot (KDE)", "Een foto van je scherm maken",
                                   "Take a picture of your screen"),
     "org.kde.konsole.desktop": ("Terminal", "Terminal", "Opdrachten typen (voor gevorderden)",

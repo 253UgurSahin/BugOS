@@ -220,7 +220,9 @@ WINKEL_PAKKETTEN=(
     "marble org.kde.marble ja"
     # Foto's bekijken doet BugOS zelf (bugos-fotos): Gwenview niet meer vanzelf als Flatpak (wel in de Winkel).
     "gwenview org.kde.gwenview nee"
-    "okular org.kde.okular ja"
+    # PDF's lezen doet BugOS zelf (bugos-pdf): Okular niet meer vanzelf als Flatpak (wel in de Winkel, voor
+    # formulieren en aantekeningen).
+    "okular org.kde.okular nee"
 )
 STANDAARD_APPS=/usr/share/bugos/standaard-apps.txt
 for regel in "${WINKEL_PAKKETTEN[@]}"; do
