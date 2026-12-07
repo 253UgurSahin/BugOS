@@ -468,6 +468,7 @@ w = rk.Uitpakken([])
 w.show()
 klopt(w.stapel.currentWidget() is w.leeg and not w.k_alles.isVisible() and w.windowTitle() == "Uitpakken",
       "zonder archief: 'Zip-bestanden openen en maken'")
+klopt(not w.balk.isVisible() and not w.voet.isVisible(), "zonder archief: alleen het sleepvlak")
 
 # Een zip openen.
 W = TMP / "venster"
@@ -480,6 +481,21 @@ klopt(namen_in_lijst(w) == ["boek", "  hoofdstuk", "    b.txt", "  a.txt", "  gr
 klopt(w.windowTitle() == "boek.zip – Uitpakken" and "4 bestanden" in w.info.text() and "uitgepakt" in w.info.text(),
       f"titel en '{w.info.text()}'")
 klopt(w.k_alles.isEnabled() and not w.k_kies.isEnabled(), "'Alles uitpakken' kan, 'Uitpakken' pas als je iets kiest")
+klopt(w.doel_tekst.text() == "Komt in: venster › boek" and w.k_doel.isVisible() and w.balk.isVisible(),
+      f"de kop zegt waar het heen gaat ('{w.doel_tekst.text()}')")
+klopt(zoek_knoop(w, "hoofdstuk").text(1) == "1 item" and zoek_knoop(w, "boek").text(1) == "4 items",
+      "bij een map: hoeveel erin zit")
+klopt(not zoek_knoop(w, "a.txt").icon(0).isNull() and not zoek_knoop(w, "boek").icon(0).isNull(), "icoontjes")
+klopt(w.voet.isVisible() and w.keus_tekst.text() == "Niets gekozen", f"onderin: '{w.keus_tekst.text()}'")
+zoek_knoop(w, "a.txt").setSelected(True)
+klopt(w.keus_tekst.text().startswith("1 bestand gekozen"), f"iets gekozen: '{w.keus_tekst.text()}'")
+w.lijst.clearSelection()
+w._toon_bezig("x", 2000)
+w._voortgang(500, "boek/a.txt")
+klopt(w.bezig_getal.text() == "500 bytes van 2,0 KB · 25 %" or "25 %" in w.bezig_getal.text(),
+      f"bezig: '{w.bezig_getal.text()}'")
+w.stapel.setCurrentWidget(w.lijst)
+w._balk_bij()
 
 # Alles uitpakken: een nieuwe map 'boek' naast de zip, en Bestanden laat hem zien.
 gestart.clear()
@@ -592,9 +608,15 @@ sleep.mkdir()
 (sleep / "y.txt").write_text("y")
 data = QMimeData()
 data.setUrls([QUrl.fromLocalFile(str(sleep / "x.txt")), QUrl.fromLocalFile(str(sleep / "y.txt"))])
+from PySide6.QtGui import QDragEnterEvent  # noqa: E402
+w.dragEnterEvent(QDragEnterEvent(QPoint(10, 10), Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton,
+                                 Qt.KeyboardModifier.NoModifier))
+klopt(w.sleepvlak.isVisible() and "in te pakken" in w.sleepvlak.tekst and w.sleepvlak.uitleg == "2 onderdelen",
+      f"erover slepen: '{w.sleepvlak.tekst}' ({w.sleepvlak.uitleg})")
 los = QDropEvent(QPointF(10, 10), Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton,
                  Qt.KeyboardModifier.NoModifier)
 w.dropEvent(los)
+klopt(not w.sleepvlak.isVisible(), "losgelaten: het sleepvlak weg")
 w.wacht_op_klus()
 klopt(wacht(lambda: (sleep / "x.zip").exists() and w.archief == sleep / "x.zip"), "bestanden erop slepen: 'x.zip'")
 w.wacht_op_klus()
