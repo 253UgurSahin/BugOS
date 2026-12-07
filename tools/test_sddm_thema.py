@@ -26,7 +26,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import (  # noqa: E402
-    Property, QAbstractListModel, QModelIndex, QObject, Qt, QUrl, Signal, Slot,
+    Property, QAbstractListModel, QModelIndex, QObject, QPoint, Qt, QUrl, Signal, Slot,
 )
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtQuick import QQuickView  # noqa: E402
@@ -140,6 +140,11 @@ def laad(gebruikers, sessies, primair=True, kan=True):
     view.resize(1280, 800)
     view.setSource(QUrl.fromLocalFile(str(THEMA / "Main.qml")))
     view.show()
+    # Zonder vensterbeheer (Xvfb) wordt een venster niet vanzelf actief, en dan komen de toetsen nergens aan.
+    view.requestActivate()
+    eind = time.time() + 2
+    while not view.isActive() and time.time() < eind:
+        QTest.qWait(20)
     return view, sddm, toets
 
 
@@ -201,6 +206,8 @@ QTest.keyClick(view, Qt.Key.Key_Up)
 wacht()
 klopt(kind("naam").property("text") == "Bugie Lieveheer", "pijltje: een andere gebruiker")
 klopt(kind("sessieKnop").property("visible"), "een keus van sessies: de knop staat er")
+klopt(kind("gebruikersRij").property("visible") and kind("gebruiker-0") is not None and kind("gebruiker-1") is not None,
+      "meer mensen op de computer: hun foto's staan onder het wachtwoordveld")
 
 
 def klik(view_, item):
@@ -246,7 +253,27 @@ wacht()
 klopt(not kind("kijkKnop").property("aan") and kind("wachtwoord").property("text") == "",
       "een andere gebruiker: het veld leeg en weer verborgen")
 
-# Aan/uit
+# Een andere gebruiker kiezen door op zijn foto te klikken
+klik(view, kind("gebruiker-1"))
+klopt(kind("naam").property("text") == "Jan" and kind("wachtwoord").property("activeFocus"),
+      "klik op een foto: die gebruiker is gekozen, en je typt meteen je wachtwoord")
+
+# Aan/uit: ronde knoppen met alleen een pictogram; de naam als uitleg bij aanwijzen
+uit = kind("knop-uit")
+QTest.mouseMove(view, uit.mapToScene(uit.boundingRect().center()).toPoint())
+wacht(200)
+uitleg = [k for k in uit.childItems() if k.property("tekst") is not None]
+klopt(bool(uitleg) and uitleg[0].property("visible") and uitleg[0].property("tekst") in ("Uitzetten", "Shut down"),
+      "muis op de knop: de uitleg ('Uitzetten') verschijnt")
+if uitleg:
+    tip = uitleg[0]
+    links = tip.mapToItem(root, 0, 0).x()
+    klopt(links >= 0 and links + tip.property("width") <= root.property("width"),
+          f"de uitleg blijft binnen het scherm (ook bij de knop in de hoek) ({links:.0f})")
+if FOTO:
+    view.grabWindow().scaled(960, 600).save(f"{FOTO}/inlogscherm-uitleg.png")
+QTest.mouseMove(view, QPoint(5, 5))
+wacht()
 for naam in ("knop-slaap", "knop-herstart", "knop-uit"):
     klopt(kind(naam) is not None and kind(naam).property("visible"), f"{naam}: zichtbaar als het kan")
 # Klikken op Opnieuw opstarten: naar sddm.reboot
@@ -260,7 +287,7 @@ view2, sddm2, _ = laad(GEBRUIKERS[:1], SESSIES[:1], kan=False)
 wacht(200)
 r2 = view2.rootObject()
 klopt(not zoek(r2, "knop-uit").property("visible") and not zoek(r2, "sessieKnop").property("visible")
-      and not zoek(r2, "vorigeGebruiker").property("visible"),
+      and not zoek(r2, "gebruikersRij").property("visible"),
       "kan niet uitzetten, één sessie, één gebruiker: die knoppen staan er niet")
 view2.close()
 

@@ -101,11 +101,15 @@ Fedora 44 gebruikt Plasma Login Manager. Het scherm daarvan zit vast in het prog
 plasma-login-manager); alleen de achtergrond is in te stellen. Daarom (keuze van de eigenaar, 2026-11-24): SDDM met een
 eigen BugOS-thema. Eerst als proef, sinds 2026-12-07 de standaard, met vangnetten.
 
-- **Het scherm** (`Main.qml`): de klok, je foto of je eerste letter, je naam, het wachtwoordveld met een oogje om het
-  even te tonen, een melding bij een fout wachtwoord en bij Caps Lock, pijltjes voor een andere gebruiker, een lijst
-  met sessies ('BugOS' of 'BugOS klassiek (Plasma)'), en slaapstand, opnieuw opstarten en uitzetten. Zonder
-  gebruikerslijst typ je je inlognaam. Op een tweede scherm alleen de achtergrond. Hetzelfde uiterlijk als het
-  vergrendelscherm. Het thema volgt de afspraken uit de broncode van SDDM (GreeterApp.cpp, GreeterProxy.h, UserModel,
+- **Het scherm** (`Main.qml`): pictogrammen in plaats van tekstknoppen. Een zacht vervaagde achtergrond, de klok, je
+  foto (of je eerste letter) met een gloed, je naam, en een wachtwoordveld met een oog (tonen/verbergen), een
+  Caps Lock-pijltje en een pijl om in te loggen. Een melding bij een fout wachtwoord. Meer mensen op de computer: hun
+  ronde foto's eronder (klik, of pijltje omhoog/omlaag). Linksonder een knop met een beeldscherm voor het bureaublad
+  ('BugOS' of 'BugOS klassiek (Plasma)', een lijst met vinkje); rechtsonder ronde knoppen voor slaapstand, opnieuw
+  opstarten en uitzetten. De naam van een knop verschijnt als je de muis erop houdt. Zonder gebruikerslijst typ je je
+  inlognaam. Op een tweede scherm alleen de achtergrond. De pictogrammen zijn de lijnen uit het BugOS-pictogrammen-
+  thema, getekend met QtQuick.Shapes; vervagen en ronde foto's met QtQuick.Effects (allebei uit Qt Quick zelf). Kan de
+  computer dat vervagen niet tekenen, dan blijft de gewone achtergrond. Dezelfde stijl als het vergrendelscherm. Het thema volgt de afspraken uit de broncode van SDDM (GreeterApp.cpp, GreeterProxy.h, UserModel,
   SessionModel). Test: `tools/test_sddm_thema.py`.
 - **De standaard**: `build.sh` zet `sddm.service` aan (alleen als SDDM en het thema er zijn; anders blijft Plasma Login).
   Plasma Login blijft op de computer als reserve.

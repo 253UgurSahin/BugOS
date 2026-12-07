@@ -127,6 +127,9 @@ if [ -x /usr/bin/sddm ]; then
     klopt 'grep -q "bugos-inlogscherm gelukt" /etc/pam.d/sddm && /usr/bin/bugos-inlogscherm status >/dev/null' \
         "inlogscherm: inloggen zet de teller van het vangnet op nul (PAM)"
     klopt '[ -f /usr/lib/systemd/system/plasmalogin.service ]' "inlogscherm: Plasma Login staat erin als reserve"
+    # Het thema gebruikt QtQuick.Shapes (de pictogrammen) en QtQuick.Effects (de vervaagde achtergrond, de ronde foto).
+    klopt 'ls /usr/lib*/qt6/qml/QtQuick/Shapes/qmldir /usr/lib*/qt6/qml/QtQuick/Effects/qmldir >/dev/null 2>&1' \
+        "inlogscherm: de Qt-onderdelen voor de pictogrammen en de vervaagde achtergrond staan erin"
 elif [ -f /usr/lib/systemd/system/plasmalogin.service ]; then
     klopt '[ "$(readlink /etc/systemd/system/display-manager.service)" = /usr/lib/systemd/system/plasmalogin.service ]' \
         "inlogscherm: zonder SDDM blijft Plasma Login de standaard"
