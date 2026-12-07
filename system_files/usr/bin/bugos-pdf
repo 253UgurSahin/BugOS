@@ -9,10 +9,12 @@ Jip-en-Janneke:
   - Bovenin het paginanummer (typ een ander nummer + Enter), zoomen (of Ctrl + muiswiel), zoeken (Ctrl+F) en
     afdrukken (Ctrl+P).
   - Tekst kopiëren: sleep met de muis over de tekst en druk Ctrl+C. Een link klik je gewoon aan.
-  - Een formulier invullen of ondertekenen kan deze lezer niet: dan wijst hij je de weg naar Okular.
+  - Fill in a form, sign, add text, notes, highlights and ticks (the pencil button): you save it as a new PDF.
 """
 from __future__ import annotations
 
+import copy
+import itertools
 import json
 import os
 import sys
@@ -21,24 +23,27 @@ from pathlib import Path
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_pdf as pd  # noqa: E402
+import bugos_pdf_edit as pe  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_ui import (CONFIG, K, Banner, Knop, label, lijn_icoon, maak_app, ronde_knop, start, t,  # noqa: E402
-                      uitvoeren, vraag_tekst)
+from bugos_shell import als_dialoog  # noqa: E402
+from bugos_ui import (CONFIG, K, Banner, KeuzeKaart, Knop, label, lijn_icoon, maak_app,  # noqa: E402
+                      ronde_knop, sectie, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from PySide6.QtCore import (QEvent, QFileSystemWatcher, QLocale, QMargins, QModelIndex, QPoint, QPointF, QRect,  # noqa: E402
                             QRectF, QSize, QSizeF, QStandardPaths, Qt, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence,  # noqa: E402
-                           QPainter, QPalette, QPixmap)
+                           QPainter, QPalette, QPen, QPixmap)
 from PySide6.QtPdf import QPdfBookmarkModel, QPdfDocument, QPdfLinkModel, QPdfSearchModel  # noqa: E402
 from PySide6.QtPdfWidgets import QPdfView  # noqa: E402
-from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout,  # noqa: E402
-                               QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton, QSplitter,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog,  # noqa: E402
+                               QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QListWidget,
+                               QListWidgetItem, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QSplitter,
                                QStackedWidget, QTabBar, QTreeView, QVBoxLayout, QWidget)
 
 INSTELLINGEN = CONFIG / "pdf-lezer.json"
 PLEKKEN = CONFIG / "pdf-plekken.json"
 STANDAARD = {"zijbalk": True}
 DUIM = 120          # breedte van de plaatjes van de pagina's in de zijbalk
-OKULAR = "org.kde.okular.desktop"
+HANDTEKENING = CONFIG / "pdf-handtekening.json"   # your drawn signature (mode 600), if you chose to keep it
 
 
 def appnaam() -> str:
@@ -68,19 +73,6 @@ def bewaar_instellingen(inst: dict) -> None:
 def documenten() -> Path:
     pad = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
     return Path(pad) if pad else Path.home()
-
-
-def okular_starter() -> Path | None:
-    """Het .desktop-bestand van Okular, als die er is (uit de Winkel: een Flatpak)."""
-    mappen = [Path.home() / ".local/share/flatpak/exports/share/applications",
-              Path("/var/lib/flatpak/exports/share/applications")]
-    for d in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":"):
-        if d:
-            mappen.append(Path(d) / "applications")
-    for m in mappen:
-        if (m / OKULAR).is_file():
-            return m / OKULAR
-    return None
 
 
 # ===================================================================================================== de pagina's
@@ -120,6 +112,9 @@ class Beeld(QPdfView):
         self._plek: tuple[int, float] | None = None
         self._in_resize = False
         self.verticalScrollBar().valueChanged.connect(self._onthoud_plek)
+        self.blad: Blad | None = None        # filling in and signing: the state lives in the Blad
+        self._sleep: dict | None = None     # dragging a mark (move or resize)
+        self._kader: tuple[int, QPointF, QPointF] | None = None   # dragging a highlight on a page without text
         self.kleuren()
 
     def kleuren(self) -> None:
@@ -180,6 +175,25 @@ class Beeld(QPdfView):
         if v is None:
             return None
         return v.translated(-self.horizontalScrollBar().value(), -self.verticalScrollBar().value())
+
+    def schaal(self, pagina: int) -> float:
+        """Screen pixels per page point, for that page."""
+        v = self.vakken().get(pagina)
+        pt = self.document().pagePointSize(pagina) if self.document() is not None else QSizeF()
+        return v.width() / pt.width() if v is not None and pt.width() > 0 else 1.0
+
+    def toon_vak(self, pagina: int, rect: QRectF) -> None:
+        """Scroll so that this part of a page (in page points) can be seen."""
+        v = self.vakken().get(pagina)
+        if v is None:
+            return
+        s = self.schaal(pagina)
+        boven = v.top() + rect.top() * s
+        onder = v.top() + rect.bottom() * s
+        y = self.verticalScrollBar().value()
+        h = self.viewport().height()
+        if boven < y + 8 or onder > y + h - 8:
+            self.verticalScrollBar().setValue(round(boven - h / 3))
 
     def plek_nu(self) -> tuple[int, float] | None:
         y = self.verticalScrollBar().value()
@@ -345,6 +359,11 @@ class Beeld(QPdfView):
 
     # --------------------------------------------------------------------------------------------- muis en toetsen
     def mousePressEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton and self.blad is not None \
+                and self.blad.bewerk_druk(self.op_pagina(e.position())):
+            self._begin = None
+            e.accept()
+            return
         if e.button() == Qt.MouseButton.LeftButton:
             self._begin = self.op_pagina(e.position())
             self._gesleept = False
@@ -355,6 +374,17 @@ class Beeld(QPdfView):
         super().mousePressEvent(e)
 
     def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        if self.blad is not None and (self._sleep is not None or self._kader is not None):
+            self.blad.bewerk_sleep(e.position())
+            e.accept()
+            return
+        if self.blad is not None and not e.buttons():
+            vorm = self.blad.cursor_bij(self.op_pagina(e.position()))
+            if vorm is not None:
+                self.viewport().setCursor(vorm)
+                self.viewport().setToolTip("")
+                super().mouseMoveEvent(e)
+                return
         if self._begin is not None and e.buttons() & Qt.MouseButton.LeftButton:
             p, van = self._begin
             tot = self.op_pagina(e.position(), vast=p)
@@ -376,7 +406,15 @@ class Beeld(QPdfView):
         super().mouseMoveEvent(e)
 
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton and self.blad is not None \
+                and (self._sleep is not None or self._kader is not None):
+            self.blad.bewerk_los()
+            e.accept()
+            return
         if e.button() == Qt.MouseButton.LeftButton and self._begin is not None:
+            if self._gesleept and self.blad is not None and self.blad.bewerken \
+                    and self.blad.gereedschap == "highlight":
+                self.blad.markeer_keuze()
             if not self._gesleept:
                 self.wis_keuze()
                 link = self.link_bij(e.position())
@@ -391,6 +429,8 @@ class Beeld(QPdfView):
         # Dubbelklik: het woord onder de muis.
         plek = self.op_pagina(e.position())
         if plek is None:
+            return
+        if self.blad is not None and self.blad.bewerk_dubbel(plek):
             return
         p, punt = plek
         alles, _stukken = self.tekens(p)
@@ -416,6 +456,11 @@ class Beeld(QPdfView):
         super().wheelEvent(e)
 
     def keyPressEvent(self, e) -> None:  # noqa: N802
+        if e.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.blad is not None \
+                and self.blad.gekozen_mark is not None:
+            self.blad.verwijder_mark()
+            e.accept()
+            return
         # Links/rechts: een pagina terug of verder, als er niets opzij te schuiven is.
         if e.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right) and not e.modifiers() \
                 and self.horizontalScrollBar().maximum() == 0:
@@ -439,6 +484,49 @@ class Beeld(QPdfView):
 
     def paintEvent(self, e) -> None:  # noqa: N802
         super().paintEvent(e)
+        self._teken_keuze()
+        self._teken_bewerkingen()
+
+    def _teken_bewerkingen(self) -> None:
+        """The form fields with what is in them (Qt's PDF engine does not draw them), and what you added."""
+        b = self.blad
+        if b is None or not (b.velden or b.marks or self._kader is not None):
+            return
+        doc = self.document()
+        zicht = QRectF(self.viewport().rect())
+        dx, dy = self.horizontalScrollBar().value(), self.verticalScrollBar().value()
+        p = QPainter(self.viewport())
+        for nr, v in self.vakken().items():
+            v = QRectF(v.translated(-dx, -dy))
+            pt = doc.pagePointSize(nr)
+            if not v.intersects(zicht) or pt.width() <= 0:
+                continue
+            s = v.width() / pt.width()
+            p.save()
+            p.translate(v.topLeft())
+            p.scale(s, s)
+            for f in b.velden:
+                for w in f.widgets:
+                    if w.page == nr:
+                        pe.paint_field(p, f, w, b.waarde(f), screen=True, focus=b.bewerken and f.name == b.veld_focus)
+            for m in b.marks:
+                if m.page == nr:
+                    pe.paint_mark(p, m, selected=m is b.gekozen_mark)
+            if self._kader is not None and self._kader[0] == nr:
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(*pe.HIGHLIGHT))
+                p.drawRect(QRectF(self._kader[1], self._kader[2]).normalized())
+            p.restore()
+            m = b.gekozen_mark
+            if m is not None and m.page == nr:
+                # The corner to drag for a bigger or smaller mark.
+                hx, hy = v.left() + (m.x + m.w) * s, v.top() + (m.y + m.h) * s
+                p.setPen(QPen(QColor(K["accent"]), 1.5))
+                p.setBrush(QColor("white"))
+                p.drawRect(QRectF(hx - 4, hy - 4, 8, 8))
+        p.end()
+
+    def _teken_keuze(self) -> None:
         if self.gekozen is None or self.gekozen_pagina < 0:
             return
         v = self.vak(self.gekozen_pagina)
@@ -460,6 +548,362 @@ class Beeld(QPdfView):
         p.end()
 
 
+# ===================================================================================================== invullen en ondertekenen
+# What you add to a PDF (form answers, a signature, text, notes, highlights) stays in the Blad until you save it as a
+# new PDF (or over the old one). The logic (reading the fields, drawing, writing) is in bugos_pdf_edit.
+
+TOOLS = (  # key, icon, name (nl, en), what to do (nl, en)
+    ("text", "letter", ("Tekst", "Text"), ("Klik op de pagina waar de tekst moet komen.",
+                                           "Click on the page where the text should go.")),
+    ("signature", "potlood", ("Handtekening", "Signature"), ("Klik waar je handtekening moet komen.",
+                                                           "Click where your signature should go.")),
+    ("note", "aanhaling", ("Notitie", "Note"), ("Klik waar de notitie moet komen.", "Click where the note should go.")),
+    ("highlight", "markeer", ("Markeren", "Highlight"), ("Sleep over de tekst die je wilt markeren.",
+                                                       "Drag over the text you want to highlight.")),
+    ("tick", "vink", ("Vinkje", "Tick"), ("Klik waar een vinkje moet komen.", "Click where a tick should go.")),
+)
+
+
+class Tekenvlak(QWidget):
+    """A white strip to draw your signature on with the mouse, a touchpad or a pen."""
+
+    veranderd = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("tekenvlak")
+        self.setMinimumSize(bugos_ui.px(420), bugos_ui.px(150))
+        self.setCursor(Qt.CursorShape.CrossCursor)
+        self.setAccessibleName(t("Teken hier je handtekening", "Draw your signature here"))
+        self.strokes: list[list[tuple[float, float]]] = []
+
+    def wis(self) -> None:
+        self.strokes = []
+        self.update()
+        self.veranderd.emit()
+
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.strokes.append([(e.position().x(), e.position().y())])
+            self.update()
+
+    def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        if e.buttons() & Qt.MouseButton.LeftButton and self.strokes:
+            self.strokes[-1].append((e.position().x(), e.position().y()))
+            self.update()
+
+    def mouseReleaseEvent(self, _e) -> None:  # noqa: N802
+        self.veranderd.emit()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        p.setPen(QPen(QColor(K["rand"]), 1))
+        p.setBrush(QColor("white"))
+        p.drawRoundedRect(r, 10, 10)
+        lijn_y = r.bottom() - r.height() * 0.28
+        p.setPen(QPen(QColor("#B8BCC6"), 1, Qt.PenStyle.DashLine))
+        p.drawLine(QPointF(r.left() + 24, lijn_y), QPointF(r.right() - 24, lijn_y))
+        if not self.strokes:
+            p.setPen(QColor("#8A8F99"))
+            p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), t("Teken hier je handtekening", "Draw your signature here"))
+        pen = QPen(QColor(pe.INK), 2.4)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        for s in self.strokes:
+            if len(s) == 1:
+                p.drawPoint(QPointF(*s[0]))
+            for a, b in itertools.pairwise(s):
+                p.drawLine(QPointF(*a), QPointF(*b))
+        p.end()
+
+
+class HandtekeningDialoog(QDialog):
+    """Draw your signature once; it can be kept for next time (only on this computer)."""
+
+    def __init__(self, ouder: QWidget | None, onthouden: bool = True):
+        super().__init__(ouder)
+        als_dialoog(self)
+        self.setWindowTitle(t("Je handtekening", "Your signature"))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 22, 24, 20)
+        lay.setSpacing(12)
+        lay.addWidget(label(t("Je handtekening", "Your signature"), "kop2"))
+        lay.addWidget(label(t("Teken je handtekening met de muis, het touchpad of een pen.",
+                              "Draw your signature with the mouse, the touchpad or a pen."), "sub"))
+        self.vlak = Tekenvlak()
+        lay.addWidget(self.vlak, 1)
+        self.onthoud = QCheckBox(t("Onthouden voor de volgende keer (alleen op deze computer)",
+                                   "Remember for next time (only on this computer)"))
+        self.onthoud.setChecked(onthouden)
+        lay.addWidget(self.onthoud)
+        knoppen = QHBoxLayout()
+        knoppen.setSpacing(8)
+        self.k_wis = Knop(t("Opnieuw", "Start over"), "stil", "lijn:gum")
+        self.k_wis.clicked.connect(self.vlak.wis)
+        knoppen.addWidget(self.k_wis)
+        knoppen.addStretch(1)
+        nee = Knop(t("Annuleren", "Cancel"), "stil")
+        nee.clicked.connect(self.reject)
+        self.k_ok = Knop(t("Gebruiken", "Use"), "hoofd")
+        self.k_ok.clicked.connect(self.accept)
+        self.k_ok.setEnabled(False)
+        knoppen.addWidget(nee)
+        knoppen.addWidget(self.k_ok)
+        lay.addLayout(knoppen)
+        self.vlak.veranderd.connect(lambda: self.k_ok.setEnabled(bool(self.vlak.strokes)))
+
+    def handtekening(self) -> tuple[list, float] | None:
+        strokes, ratio = pe.normalize_strokes(self.vlak.strokes)
+        return (strokes, ratio) if strokes else None
+
+
+class OpslaanDialoog(QDialog):
+    """Before saving a form: keep it fillable, or fix the answers into the pages ('flatten')."""
+
+    def __init__(self, ouder: QWidget | None, vast: bool):
+        super().__init__(ouder)
+        als_dialoog(self)
+        self.setWindowTitle(t("Opslaan", "Save"))
+        self.setMinimumWidth(bugos_ui.px(500))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 22, 24, 20)
+        lay.setSpacing(12)
+        lay.addWidget(label(t("Hoe wil je het formulier bewaren?", "How do you want to save the form?"), "kop2"))
+        lay.addWidget(label(t("Je krijgt een nieuwe PDF; het origineel blijft zoals het was.",
+                              "You get a new PDF; the original stays as it was."), "sub"))
+        rij = QHBoxLayout()
+        rij.setSpacing(8)
+        self.groep = QButtonGroup(self)
+        self.kaarten: dict[bool, KeuzeKaart] = {}
+        for plat, kop, uitleg in (
+                (False, t("Invulbaar laten", "Keep it fillable"),
+                 t("De antwoorden kun je later nog aanpassen.", "You can still change the answers later.")),
+                (True, t("Vastzetten", "Flatten"),
+                 t("Alles wordt deel van de pagina: elk programma en elke printer toont het precies zo. Handig om "
+                   "op te sturen.", "Everything becomes part of the page: every program and every printer shows "
+                   "it exactly like this. Good for sending it off."))):
+            binnen = QWidget()
+            il = QVBoxLayout(binnen)
+            il.setContentsMargins(2, 0, 2, 0)
+            il.setSpacing(3)
+            il.addWidget(label(kop, "kop3", wrap=False))
+            il.addWidget(label(uitleg, "klein"))
+            il.addStretch(1)
+            kaart = KeuzeKaart(binnen)
+            self.groep.addButton(kaart)
+            self.kaarten[plat] = kaart
+            rij.addWidget(kaart, 1)
+        self.kaarten[vast].setChecked(True)
+        lay.addLayout(rij)
+        knoppen = QHBoxLayout()
+        knoppen.addStretch(1)
+        nee = Knop(t("Annuleren", "Cancel"), "stil")
+        nee.clicked.connect(self.reject)
+        ja = Knop(t("Verder", "Continue"), "hoofd")
+        ja.clicked.connect(self.accept)
+        ja.setDefault(True)
+        knoppen.addWidget(nee)
+        knoppen.addWidget(ja)
+        lay.addLayout(knoppen)
+
+    def plat(self) -> bool:
+        return self.kaarten[True].isChecked()
+
+
+class FormPaneel(QScrollArea):
+    """The form in the side bar: each field with its name and a place to type or choose. What you type shows on the
+    page at once; clicking a field on the page brings you here."""
+
+    def __init__(self, blad: Blad):
+        super().__init__()
+        self.blad = blad
+        self.setObjectName("formpaneel")
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.editors: dict[str, QWidget] = {}
+        self._bezig = False
+        self.bouw()
+
+    def bouw(self) -> None:
+        self.editors = {}
+        binnen = QWidget()
+        binnen.setObjectName("formbinnen")
+        lay = QVBoxLayout(binnen)
+        lay.setContentsMargins(4, 4, 8, 8)
+        lay.setSpacing(4)
+        pagina = -1
+        for f in self.blad.velden:
+            if f.page != pagina and self.blad.doc.pageCount() > 1:
+                pagina = f.page
+                lay.addWidget(sectie(t(f"Pagina {pagina + 1}", f"Page {pagina + 1}")))
+            ed = self._editor(f)
+            if f.kind == "check":
+                # The text next to the box wraps (a long one would make the side bar too wide); clicking it ticks.
+                rij = QHBoxLayout()
+                rij.setSpacing(6)
+                rij.addWidget(ed, 0, Qt.AlignmentFlag.AlignTop)
+                tekst = label(f.label, wrap=True)
+                tekst.setProperty("vink_voor", f.name)
+                tekst.installEventFilter(self)
+                rij.addWidget(tekst, 1)
+                lay.addLayout(rij)
+            else:
+                naam = label(f.label, "klein")
+                naam.setBuddy(ed)
+                lay.addWidget(naam)
+                lay.addWidget(ed)
+            lay.addSpacing(6)
+            self.editors[f.name] = ed
+        lay.addStretch(1)
+        self.setWidget(binnen)
+        self.vul()
+
+    def _editor(self, f: pe.Field) -> QWidget:
+        if f.kind == "check":
+            ed = QCheckBox()
+            ed.toggled.connect(lambda aan, f=f: self._gezet(f, aan))
+        elif f.kind in ("choice", "radio"):
+            ed = QComboBox()
+            ed.addItem("", "")
+            keuzes = f.options if f.kind == "choice" else [(w.state, w.state) for w in f.widgets if w.state]
+            for e, s in dict(keuzes).items():
+                ed.addItem(s, e)
+            if f.kind == "choice" and f.editable:
+                ed.setEditable(True)
+                ed.lineEdit().textEdited.connect(lambda tekst, f=f: self._gezet(f, tekst))
+            ed.currentIndexChanged.connect(lambda _i, f=f, ed=ed: self._gezet(f, ed.currentData() or ""))
+        elif f.kind == "signature":
+            ed = Knop(t("Ondertekenen", "Sign"), "rand", "lijn:potlood")
+            ed.clicked.connect(lambda _c=False, f=f: self.blad.onderteken_veld(f, f.widgets[0]))
+        elif f.multiline:
+            ed = QPlainTextEdit()
+            ed.setFixedHeight(bugos_ui.px(84))
+            ed.setTabChangesFocus(True)
+            ed.textChanged.connect(lambda f=f, ed=ed: self._gezet(f, ed.toPlainText()))
+        else:
+            ed = QLineEdit()
+            if f.max_len:
+                ed.setMaxLength(f.max_len)
+            if f.password:
+                ed.setEchoMode(QLineEdit.EchoMode.Password)
+            ed.textEdited.connect(lambda tekst, f=f: self._gezet(f, tekst))
+        ed.setAccessibleName(f.label)
+        ed.setEnabled(not f.readonly)
+        ed.installEventFilter(self)
+        ed.setProperty("veld", f.name)
+        return ed
+
+    def vul(self) -> None:
+        """Show the values as they are now (after undo, or after loading)."""
+        self._bezig = True
+        try:
+            for f in self.blad.velden:
+                ed = self.editors.get(f.name)
+                v = self.blad.waarde(f)
+                if isinstance(ed, QCheckBox):
+                    ed.setChecked(bool(v))
+                elif isinstance(ed, QComboBox):
+                    i = ed.findData(v)
+                    if i >= 0:
+                        ed.setCurrentIndex(i)
+                    elif ed.isEditable():
+                        ed.setEditText(str(v))
+                elif isinstance(ed, QPlainTextEdit) and ed.toPlainText() != v:
+                    ed.setPlainText(str(v))
+                elif isinstance(ed, QLineEdit) and ed.text() != v:
+                    ed.setText(str(v))
+        finally:
+            self._bezig = False
+
+    def _gezet(self, f: pe.Field, waarde) -> None:
+        if not self._bezig:
+            self.blad.zet_waarde(f, waarde)
+
+    def focus(self, naam: str) -> None:
+        ed = self.editors.get(naam)
+        if ed is not None:
+            self.ensureWidgetVisible(ed, 20, 40)
+            ed.setFocus()
+            if isinstance(ed, QLineEdit):
+                ed.selectAll()
+
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802
+        if e.type() == QEvent.Type.FocusIn and obj.property("veld"):
+            self.blad.toon_veld(obj.property("veld"))
+        elif e.type() == QEvent.Type.MouseButtonRelease and obj.property("vink_voor"):
+            ed = self.editors.get(obj.property("vink_voor"))
+            if isinstance(ed, QCheckBox) and ed.isEnabled():
+                ed.toggle()
+                ed.setFocus()
+            return True
+        return super().eventFilter(obj, e)
+
+
+class Bewerkbalk(QFrame):
+    """The bar for filling in and signing: what to add, undo, stop and save."""
+
+    def __init__(self, lezer: PdfLezer):
+        super().__init__()
+        self.lezer = lezer
+        self.setObjectName("bewerkbalk")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(10, 6, 10, 6)
+        lay.setSpacing(4)
+        self.knoppen: dict[str, Knop] = {}
+        for key, icoon, naam, _uitleg in TOOLS:
+            k = Knop(t(*naam), "stil", f"lijn:{icoon}")
+            k.setCheckable(True)
+            k.setProperty("gereedschap", "true")
+            k.clicked.connect(lambda _c=False, key=key: self.lezer.kies_gereedschap(key))
+            self.knoppen[key] = k
+            lay.addWidget(k)
+        lay.addSpacing(6)
+        self.k_ongedaan = ronde_knop("ongedaan", t("Ongedaan maken (Ctrl+Z)", "Undo (Ctrl+Z)"), klein=True)
+        self.k_ongedaan.clicked.connect(lambda: self.lezer.blad() and self.lezer.blad().ongedaan())
+        lay.addWidget(self.k_ongedaan)
+        lay.addSpacing(8)
+        self.hint = label("", "klein")
+        self.hint.setMinimumWidth(bugos_ui.px(120))
+        lay.addWidget(self.hint, 1)
+        self.k_ander = Knop(t("Andere handtekening", "Other signature"), "stil")
+        self.k_ander.clicked.connect(lambda: self.lezer.teken_handtekening() and self.lezer.kies_gereedschap("signature",
+                                                                                                              aan=True))
+        lay.addWidget(self.k_ander)
+        self.k_stop = Knop(t("Stoppen", "Stop"), "stil")
+        self.k_stop.clicked.connect(lambda: self.lezer.stop_bewerken(self.lezer.blad()))
+        self.k_opslaan = Knop(t("Opslaan…", "Save…"), "hoofd", "lijn:opslaan")
+        self.k_opslaan.setToolTip(t("Opslaan als een nieuwe PDF (Ctrl+S)", "Save as a new PDF (Ctrl+S)"))
+        self.k_opslaan.clicked.connect(lambda: self.lezer.bewaar_bewerkingen(self.lezer.blad()))
+        lay.addWidget(self.k_stop)
+        lay.addWidget(self.k_opslaan)
+
+    def bij(self, blad: Blad | None) -> None:
+        if blad is None:
+            return
+        for key, k in self.knoppen.items():
+            k.setChecked(blad.gereedschap == key)
+        self.k_ongedaan.setEnabled(bool(blad.stappen))
+        self.k_ander.setVisible(blad.gereedschap == "signature")
+        uitleg = next((u for key, _i, _n, u in TOOLS if key == blad.gereedschap), None)
+        if uitleg is not None:
+            self.hint.setText(t(*uitleg))
+        elif blad.gekozen_mark is not None:
+            self.hint.setText(t("Sleep om te verplaatsen, of aan het hoekje om groter of kleiner te maken. Delete "
+                                "haalt het weg.", "Drag to move it, or drag the corner to resize it. Delete removes "
+                                "it."))
+        elif blad.velden:
+            self.hint.setText(t("Klik op een vak om het in te vullen, of kies wat je wilt toevoegen.",
+                                "Click a box to fill it in, or choose what you want to add."))
+        else:
+            self.hint.setText(t("Kies wat je wilt toevoegen, en klik dan op de pagina.",
+                                "Choose what you want to add, then click on the page."))
+        self.k_opslaan.setEnabled(blad.veranderd)
+
+
 # ===================================================================================================== één PDF
 
 class Blad(QWidget):
@@ -473,8 +917,19 @@ class Blad(QWidget):
         self.pad = pad
         self.formulier = False
         self.wachtwoord = ""
+        # Filling in and signing (see 'invullen' below): nothing changes in the file until you save.
+        self.velden: list[pe.Field] = []
+        self.waarden: dict[str, str | bool] = {}
+        self.marks: list[pe.Mark] = []
+        self.bewerken = False
+        self.gereedschap: str | None = None
+        self.gekozen_mark: pe.Mark | None = None
+        self.veld_focus = ""
+        self.stappen: list[tuple[dict, list]] = []
+        self._laatste: str | None = None
         self.doc = QPdfDocument(self)
         self.beeld = Beeld(self.doc)
+        self.beeld.blad = self
         self.zoek_model = QPdfSearchModel(self)
         self.zoek_model.setDocument(self.doc)
         self.beeld.setSearchModel(self.zoek_model)
@@ -531,14 +986,17 @@ class Blad(QWidget):
         keuze.setSpacing(4)
         self.k_inhoud = QPushButton(t("Inhoud", "Contents"))
         self.k_paginas = QPushButton(t("Pagina's", "Pages"))
-        for k in (self.k_inhoud, self.k_paginas):
-            k.setObjectName("keuze")
+        self.k_form = QPushButton(t("Formulier", "Form"))
+        self.k_form.hide()
+        for k in (self.k_inhoud, self.k_paginas, self.k_form):
+            k.setObjectName("zijkeuze")
             k.setCheckable(True)
             k.setCursor(Qt.CursorShape.PointingHandCursor)
             keuze.addWidget(k)
         keuze.addStretch(1)
         self.k_inhoud.clicked.connect(lambda: self.toon_zijbalk_deel("inhoud"))
         self.k_paginas.clicked.connect(lambda: self.toon_zijbalk_deel("paginas"))
+        self.k_form.clicked.connect(lambda: self.toon_zijbalk_deel("formulier"))
         lay.addLayout(keuze)
         self.zij_stapel = QStackedWidget()
         self.inhoud = QTreeView()
@@ -562,8 +1020,10 @@ class Blad(QWidget):
         self.paginas.setAccessibleName(t("Alle pagina's", "All pages"))
         self.paginas.currentRowChanged.connect(self._duim_gekozen)
         self.paginas.verticalScrollBar().valueChanged.connect(lambda _w: self.vraag_duimen())
+        self.paneel = FormPaneel(self)
         self.zij_stapel.addWidget(self.inhoud)
         self.zij_stapel.addWidget(self.paginas)
+        self.zij_stapel.addWidget(self.paneel)
         lay.addWidget(self.zij_stapel, 1)
         return f
 
@@ -571,12 +1031,16 @@ class Blad(QWidget):
         return self.inhoud_model.rowCount(QModelIndex()) > 0
 
     def toon_zijbalk_deel(self, deel: str) -> None:
+        if deel == "formulier" and not self.velden:
+            deel = "inhoud"
         if deel == "inhoud" and not self.heeft_inhoud():
             deel = "paginas"
         self.k_inhoud.setVisible(self.heeft_inhoud())
+        self.k_form.setVisible(bool(self.velden))
         self.k_inhoud.setChecked(deel == "inhoud")
         self.k_paginas.setChecked(deel == "paginas")
-        self.zij_stapel.setCurrentWidget(self.inhoud if deel == "inhoud" else self.paginas)
+        self.k_form.setChecked(deel == "formulier")
+        self.zij_stapel.setCurrentWidget({"inhoud": self.inhoud, "formulier": self.paneel}.get(deel, self.paginas))
         if deel == "paginas":
             QTimer.singleShot(0, self.vraag_duimen)
 
@@ -692,6 +1156,9 @@ class Blad(QWidget):
             self.lezer.melding(self.foutuitleg(fout), "fout")
             return False
         self.formulier = pd.heeft_formulier(self.pad)
+        self.velden = pe.read_fields(self.pad, self.wachtwoord) if self.formulier and pe.available() else []
+        self.wis_bewerkingen()
+        self.paneel.bouw()
         self.beeld.vergeet()
         self.wis_zoeken()
         self._vul_paginas()
@@ -704,8 +1171,9 @@ class Blad(QWidget):
         if fout == QPdfDocument.Error.FileNotFound:
             return t(f"'{naam}' is er niet (meer).", f"'{naam}' is not there (any more).")
         if fout == QPdfDocument.Error.UnsupportedSecurityScheme:
-            return t(f"'{naam}' is beveiligd op een manier die deze lezer niet kent. Probeer Okular uit de Winkel.",
-                     f"'{naam}' is protected in a way this reader does not know. Try Okular from the Store.")
+            return t(f"'{naam}' is beveiligd op een manier die deze lezer niet kent. Vraag wie hem maakte om een "
+                     f"PDF zonder deze beveiliging.", f"'{naam}' is protected in a way this reader does not know. Ask "
+                     f"whoever made it for a PDF without this protection.")
         if not pd.is_pdf(self.pad):
             return t(f"'{naam}' is geen PDF-bestand.", f"'{naam}' is not a PDF file.")
         return t(f"'{naam}' kan niet geopend worden: het bestand is misschien kapot of niet helemaal gedownload.",
@@ -754,6 +1222,278 @@ class Blad(QWidget):
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)
         QTimer.singleShot(0, self.vraag_duimen)
+
+    # --------------------------------------------------------------------------------------------- invullen
+    @property
+    def veranderd(self) -> bool:
+        return bool(self.waarden or self.marks)
+
+    def waarde(self, f: pe.Field):
+        return self.waarden.get(f.name, f.value)
+
+    def wis_bewerkingen(self) -> None:
+        self.waarden, self.marks, self.stappen = {}, [], []
+        self.gereedschap = None
+        self.gekozen_mark = None
+        self.veld_focus = ""
+        self._laatste = None
+        if hasattr(self, "paneel"):
+            self.paneel.vul()
+        self.beeld.viewport().update()
+
+    def _stap(self, wat: str | None = None) -> None:
+        """Remember how it was, for undo. Typing in one field is one step."""
+        if wat is not None and wat == self._laatste:
+            return
+        self._laatste = wat
+        self.stappen.append((dict(self.waarden), copy.deepcopy(self.marks)))
+        del self.stappen[:-200]
+
+    def ongedaan(self) -> None:
+        if not self.stappen:
+            return
+        self.waarden, self.marks = self.stappen.pop()
+        self._laatste = None
+        self.gekozen_mark = None
+        self.paneel.vul()
+        self._bij()
+
+    def _bij(self) -> None:
+        self.beeld.viewport().update()
+        self.lezer.bewerk_bij(self)
+
+    def zet_waarde(self, f: pe.Field, waarde) -> None:
+        if not self.bewerken and not self.lezer.start_bewerken(self):
+            return
+        waarde = pe.clean_value(f, waarde)
+        if waarde == self.waarde(f):
+            return
+        self._stap(f.name)
+        if waarde == pe.clean_value(f, f.value):
+            self.waarden.pop(f.name, None)
+        else:
+            self.waarden[f.name] = waarde
+        self.veld_focus = f.name
+        self._bij()
+
+    def toon_veld(self, naam: str) -> None:
+        """A field got the focus in the panel: show it on the page."""
+        self.veld_focus = naam
+        f = next((x for x in self.velden if x.name == naam), None)
+        if f is not None and f.widgets:
+            w = f.widgets[0]
+            self.beeld.toon_vak(w.page, QRectF(*w.rect))
+        self.beeld.viewport().update()
+
+    def _past(self, m: pe.Mark) -> None:
+        """Keep a mark on its page."""
+        pt = self.doc.pagePointSize(m.page)
+        m.x = min(max(0.0, m.x), max(0.0, pt.width() - m.w))
+        m.y = min(max(0.0, m.y), max(0.0, pt.height() - m.h))
+
+    def _voeg_toe(self, m: pe.Mark) -> None:
+        self._past(m)
+        self._stap()
+        self._laatste = None
+        self.marks.append(m)
+        self.gekozen_mark = m
+        self._bij()
+
+    def plaats(self, gereedschap: str, pagina: int, x: float, y: float) -> None:
+        if gereedschap == "signature":
+            if self.lezer.handtekening is None and not self.lezer.teken_handtekening():
+                return
+            m = pe.signature_mark(pagina, x, y, *self.lezer.handtekening)
+        elif gereedschap in ("text", "note"):
+            titel = t("Tekst toevoegen", "Add text") if gereedschap == "text" else t("Notitie toevoegen", "Add a note")
+            tekst = vraag_tekst(self.lezer, titel, t("Wat moet er op de pagina komen?", "What should go on the page?"),
+                                "", t("Plaatsen", "Place"))
+            if not tekst or not tekst.strip():
+                return
+            m = pe.Mark(pagina, gereedschap, x, y, 0, 0, text=tekst.strip(), size=11.0)
+            pe.fit_text(m)
+            if gereedschap == "text":
+                m.y -= m.h / 2
+        else:
+            m = pe.Mark(pagina, "tick", x - 7, y - 7, 14, 14)
+        if gereedschap != "tick":
+            self.gereedschap = None   # one at a time; ticks often come in rows
+        self._voeg_toe(m)
+
+    def onderteken_veld(self, f: pe.Field, w: pe.Widget) -> None:
+        """Your signature in a signature field, as big as fits."""
+        if not self.bewerken and not self.lezer.start_bewerken(self):
+            return
+        if self.lezer.handtekening is None and not self.lezer.teken_handtekening():
+            return
+        strokes, ratio = self.lezer.handtekening
+        x, y, bw, bh = w.rect
+        hoog = max(8.0, min(bh * 0.9, bw * 0.9 / ratio))
+        self.veld_focus = f.name
+        self._voeg_toe(pe.signature_mark(w.page, x + bw / 2, y + bh / 2, strokes, ratio, height=hoog))
+
+    def markeer_keuze(self) -> None:
+        sel, pagina = self.beeld.gekozen, self.beeld.gekozen_pagina
+        if sel is None or pagina < 0:
+            return
+        self._stap()
+        self._laatste = None
+        for vorm in sel.bounds():
+            r = vorm.boundingRect()
+            if r.width() > 0 and r.height() > 0:
+                self.marks.append(pe.Mark(pagina, "highlight", r.x(), r.y(), r.width(), r.height()))
+        self.beeld.wis_keuze()
+        self._bij()
+
+    def verwijder_mark(self) -> None:
+        m = self.gekozen_mark
+        if m is None or m not in self.marks:
+            return
+        self._stap()
+        self._laatste = None
+        self.marks.remove(m)
+        self.gekozen_mark = None
+        self._bij()
+
+    def _bij_hoek(self, m: pe.Mark | None, pagina: int, x: float, y: float) -> bool:
+        if m is None or m.page != pagina:
+            return False
+        greep = 7 / self.beeld.schaal(pagina)
+        return abs(x - (m.x + m.w)) <= greep and abs(y - (m.y + m.h)) <= greep
+
+    def bewerk_druk(self, plek) -> bool:
+        """The mouse went down on a page. True: handled here (no text selection)."""
+        if plek is None or not (self.bewerken or self.velden):
+            return False
+        pagina, punt = plek
+        x, y = punt.x(), punt.y()
+        if self.bewerken:
+            self.beeld.setFocus()   # Delete, Esc and Ctrl+Z act on the page, not on a field in the side bar
+        if self.bewerken and self.gereedschap in ("text", "note", "signature", "tick"):
+            self.plaats(self.gereedschap, pagina, x, y)
+            return True
+        if self.bewerken and self.gereedschap == "highlight":
+            if self.beeld.tekens(pagina)[1]:
+                return False      # text: select it as usual; it is highlighted when you let go
+            self.beeld._kader = (pagina, punt, punt)
+            return True
+        if self.bewerken:
+            m = self.gekozen_mark
+            modus = "maat" if self._bij_hoek(m, pagina, x, y) else "verplaats"
+            if modus == "verplaats":
+                m = pe.mark_at(self.marks, pagina, x, y)
+            if m is not None:
+                self.gekozen_mark = m
+                self.beeld._sleep = {"mark": m, "modus": modus, "van": (x, y), "was": (m.x, m.y, m.w, m.h, m.size),
+                                     "stap": (dict(self.waarden), copy.deepcopy(self.marks))}
+                self._bij()
+                return True
+            if self.gekozen_mark is not None:
+                self.gekozen_mark = None
+                self._bij()
+        raak = pe.field_at(self.velden, pagina, x, y)
+        if raak is None or raak[0].readonly:
+            return False
+        f, w = raak
+        if not self.bewerken and not self.lezer.start_bewerken(self):
+            return False
+        self.lezer.toon_formulier(self)
+        if f.kind == "check":
+            self.zet_waarde(f, not self.waarde(f))
+            self._laatste = None
+        elif f.kind == "radio":
+            self.zet_waarde(f, w.state)
+            self._laatste = None
+        elif f.kind == "signature":
+            self.onderteken_veld(f, w)
+        if f.kind in ("check", "radio", "signature"):
+            self.veld_focus = f.name
+            self.paneel.vul()
+            self._bij()
+        else:
+            self.paneel.focus(f.name)
+        return True
+
+    def bewerk_sleep(self, pos: QPointF) -> None:
+        s = self.beeld._sleep
+        if s is not None:
+            m = s["mark"]
+            plek = self.beeld.op_pagina(pos, vast=m.page)
+            if plek is None:
+                return
+            dx, dy = plek[1].x() - s["van"][0], plek[1].y() - s["van"][1]
+            x0, y0, w0, h0, size0 = s["was"]
+            if s["modus"] == "verplaats":
+                m.x, m.y = x0 + dx, y0 + dy
+            else:
+                m.w, m.h, m.size = w0, h0, size0
+                pe.resize(m, w0 + dx, h0 + dy, keep_ratio=m.kind not in ("highlight", "note"))
+            self._past(m)
+            self.beeld.viewport().update()
+            return
+        k = self.beeld._kader
+        if k is not None:
+            plek = self.beeld.op_pagina(pos, vast=k[0])
+            if plek is not None:
+                self.beeld._kader = (k[0], k[1], plek[1])
+                self.beeld.viewport().update()
+
+    def bewerk_los(self) -> None:
+        s, self.beeld._sleep = self.beeld._sleep, None
+        if s is not None:
+            m = s["mark"]
+            if (m.x, m.y, m.w, m.h, m.size) != s["was"]:
+                self.stappen.append(s["stap"])
+                self._laatste = None
+            self._bij()
+            return
+        k, self.beeld._kader = self.beeld._kader, None
+        if k is not None:
+            r = QRectF(k[1], k[2]).normalized()
+            if r.width() > 3 and r.height() > 3:
+                self._stap()
+                self._laatste = None
+                self.marks.append(pe.Mark(k[0], "highlight", r.x(), r.y(), r.width(), r.height()))
+            self._bij()
+
+    def bewerk_dubbel(self, plek) -> bool:
+        """Double-click on a text or a note: change what it says."""
+        if not self.bewerken or plek is None:
+            return False
+        pagina, punt = plek
+        m = pe.mark_at(self.marks, pagina, punt.x(), punt.y())
+        if m is None:
+            return False
+        if m.kind in ("text", "note"):
+            nieuw = vraag_tekst(self.lezer, t("Tekst aanpassen", "Change the text"), "", m.text, t("OK", "OK"))
+            if nieuw and nieuw.strip() and nieuw.strip() != m.text:
+                self._stap()
+                self._laatste = None
+                m.text = nieuw.strip()
+                pe.fit_text(m)
+                self._past(m)
+                self._bij()
+        return True
+
+    def cursor_bij(self, plek):
+        """The mouse pointer over a page while filling in: a cross to place something, arrows to move it."""
+        if plek is None or not (self.bewerken or self.velden):
+            return None
+        pagina, punt = plek
+        x, y = punt.x(), punt.y()
+        if self.bewerken:
+            if self.gereedschap in ("text", "note", "signature", "tick"):
+                return Qt.CursorShape.CrossCursor
+            if self.gereedschap == "highlight":
+                return Qt.CursorShape.IBeamCursor if self.beeld.tekens(pagina)[1] else Qt.CursorShape.CrossCursor
+            if self._bij_hoek(self.gekozen_mark, pagina, x, y):
+                return Qt.CursorShape.SizeFDiagCursor
+            if pe.mark_at(self.marks, pagina, x, y) is not None:
+                return Qt.CursorShape.SizeAllCursor
+        raak = pe.field_at(self.velden, pagina, x, y)
+        if raak is not None and not raak[0].readonly:
+            return Qt.CursorShape.IBeamCursor if raak[0].kind == "text" else Qt.CursorShape.PointingHandCursor
+        return None
 
 
 # ===================================================================================================== zoeken
@@ -815,6 +1555,9 @@ class PdfLezer(QWidget):
         self._melding_klok = QTimer(self, singleShot=True, interval=7000, timeout=lambda: self.melding(""))
         self._zoek_wacht = False     # nieuw gezocht: nog naar de eerste plek vanaf deze pagina gaan
         self._zoek_terug = QTimer(self, singleShot=True, interval=400, timeout=self._zoek_val_terug)
+        self._eigen_bewaard: set[str] = set()   # saved over itself: the file watcher should not say 'changed'
+        self.handtekening_store = pe.SignatureStore(HANDTEKENING)
+        self.handtekening = self.handtekening_store.load()
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -884,20 +1627,27 @@ class PdfLezer(QWidget):
         for w in (self.k_uit, self.k_zoom, self.k_in):
             kl.addWidget(w)
         kl.addStretch(1)
+        self.k_bewerk = ronde_knop("potlood", t("Invullen en ondertekenen", "Fill in and sign"), klein=True)
+        self.k_bewerk.setCheckable(True)
+        self.k_bewerk.clicked.connect(lambda _c=False: self.wissel_bewerken())
         self.k_zoek = ronde_knop("zoek", t("Zoeken (Ctrl+F)", "Find (Ctrl+F)"), klein=True)
         self.k_zoek.clicked.connect(self.zoek_open)
         self.k_print = ronde_knop("afdrukken", t("Afdrukken (Ctrl+P)", "Print (Ctrl+P)"), klein=True)
         self.k_print.clicked.connect(self.afdrukken)
         self.k_meer = ronde_knop("meer", t("Meer", "More"), klein=True)
         self.k_meer.clicked.connect(self._meer_menu)
-        for w in (self.k_zoek, self.k_print, self.k_meer):
+        for w in (self.k_bewerk, self.k_zoek, self.k_print, self.k_meer):
             kl.addWidget(w)
         self.pdf_knoppen = [self.k_zijbalk, self.k_vorige, self.pagina_veld, self.aantal, self.k_volgende,
-                            self.k_uit, self.k_zoom, self.k_in, self.k_zoek, self.k_print]
+                            self.k_uit, self.k_zoom, self.k_in, self.k_bewerk, self.k_zoek, self.k_print]
         for w in self.pdf_knoppen + [self.k_meer, self.plus]:
             if isinstance(w, QPushButton):
                 w.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         lay.addWidget(self.balk)
+
+        self.bewerkbalk = Bewerkbalk(self)
+        self.bewerkbalk.hide()
+        lay.addWidget(self.bewerkbalk)
 
         self.zoekbalk = Zoekbalk(self)
         self.zoekbalk.hide()
@@ -1003,6 +1753,8 @@ class PdfLezer(QWidget):
         self._actie(("Ctrl+1",), lambda: self.zet_zoom(1.0))
         self._actie(("F11",), self.wissel_vol_scherm)
         self._actie(("Alt+Return",), self.eigenschappen)
+        self._actie(("Ctrl+Z",), self._met_blad(lambda b: b.ongedaan() if b.bewerken else None))
+        self._actie(("Ctrl+S",), self._met_blad(lambda b: self.bewaar_bewerkingen(b) if b.bewerken else None))
 
     def thema_veranderd(self) -> None:
         self.setStyleSheet(f"""
@@ -1023,15 +1775,19 @@ class PdfLezer(QWidget):
             QListWidget#paginas::item {{ border-radius: 8px; padding: 4px; color: {K['tekst2']}; }}
             QListWidget#paginas::item:selected {{ background: {K['accent_zacht']}; border: 2px solid {K['accent']};
                 color: {K['tekst']}; }}
-            QPushButton#keuze {{ background: transparent; border: 1px solid transparent; border-radius: 8px;
+            QPushButton#zijkeuze {{ background: transparent; border: 1px solid transparent; border-radius: 8px;
                 padding: 5px 12px; color: {K['tekst2']}; }}
-            QPushButton#keuze:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
-            QPushButton#keuze:checked {{ background: {K['knop']}; border-color: {K['rand']}; color: {K['tekst']};
+            QPushButton#zijkeuze:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
+            QPushButton#zijkeuze:checked {{ background: {K['knop']}; border-color: {K['rand']}; color: {K['tekst']};
                 font-weight: 600; }}
             QPushButton#zoomknop {{ background: transparent; border: none; border-radius: 8px; padding: 4px 8px;
                 color: {K['tekst2']}; min-width: {bugos_ui.px(64)}px; }}
             QPushButton#zoomknop:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
             QLineEdit#paginaveld {{ padding: 3px 4px; }}
+            QFrame#bewerkbalk {{ background: {K['vlak']}; border-bottom: 1px solid {K['rand']}; }}
+            QPushButton[gereedschap="true"]:checked {{ background: {K['accent_zacht']}; color: {K['tekst']};
+                border: 1px solid {K['accent']}; }}
+            QScrollArea#formpaneel, QWidget#formbinnen {{ background: transparent; border: none; }}
         """)
         self.banner.thema_veranderd()
         self.zoekbalk.thema_veranderd()
@@ -1125,17 +1881,19 @@ class PdfLezer(QWidget):
                                   t("Naar het begin", "Go to start"), lambda: (blad.beeld.ga_naar(0),
                                                                                blad.zet_melding(""))))
         if blad.formulier:
-            ok = okular_starter()
-            if ok is not None:
-                meldingen.insert(0, (t("Dit is een formulier. Invullen en ondertekenen kan in Okular.",
-                                       "This is a form. You can fill it in and sign it in Okular."),
-                                     t("Openen in Okular", "Open in Okular"),
-                                     lambda: start("gio", "launch", str(ok), str(blad.pad))))
+            if blad.velden:
+                meldingen.insert(0, (t("Dit is een formulier. Klik op een vak om het in te vullen.",
+                                       "This is a form. Click a box to fill it in."),
+                                     t("Invullen", "Fill in"), lambda: self.start_bewerken(blad)))
+            elif not pe.available():
+                meldingen.insert(0, (t("Dit is een formulier, maar het onderdeel om het in te vullen (pypdf) "
+                                       "ontbreekt.", "This is a form, but the part to fill it in (pypdf) is missing."),
+                                     "", None))
             else:
-                meldingen.insert(0, (t("Dit is een formulier. Invullen en ondertekenen kan met Okular, uit de Winkel.",
-                                       "This is a form. To fill it in and sign it, get Okular from the Store."),
-                                     t("Naar de Winkel", "Go to the Store"),
-                                     lambda: start("bugos-store", "appstream://org.kde.okular")))
+                meldingen.insert(0, (t("Dit formulier is van een soort (XFA) die alleen in Adobe Reader werkt. "
+                                       "Je kunt er wel tekst en je handtekening op zetten.",
+                                       "This form is of a kind (XFA) that only works in Adobe Reader. You can still "
+                                       "put text and your signature on it."), "", None))
         if meldingen:
             tekst, knop, doe = meldingen[0]
             blad.zet_melding(tekst, "info", knop, doe)
@@ -1146,7 +1904,7 @@ class PdfLezer(QWidget):
         self._onthoud_klok.start()
 
     def sluit_blad(self, blad: Blad | None) -> None:
-        if blad is None:
+        if blad is None or not self.stop_bewerken(blad):
             return
         self.onthoud(blad)
         self.plekken.bewaar()
@@ -1191,8 +1949,11 @@ class PdfLezer(QWidget):
         # Zonder PDF geen halflege werkbalk en geen lege tabbladenrij: alleen de uitleg met 'PDF openen'.
         self.balk.setVisible(heeft and not self.isFullScreen())
         self.boven.setVisible(heeft and not self.isFullScreen())
+        self.bewerkbalk.setVisible(heeft and b.bewerken and not self.isFullScreen())
         for w in self.pdf_knoppen:
             w.setEnabled(heeft)
+        self.k_bewerk.setChecked(heeft and b.bewerken)
+        self.bewerkbalk.bij(b)
         self.k_zijbalk.setChecked(heeft and self.inst["zijbalk"])
         if not heeft:
             self.setWindowTitle(appnaam())
@@ -1380,10 +2141,15 @@ class PdfLezer(QWidget):
         self._naar_resultaat(b, i + (-1 if achteruit else 1))
 
     def _escape(self) -> None:
+        b = self.blad()
         if self.isFullScreen():
             self.uit_vol_scherm()
         elif self.zoekbalk.isVisible():
             self.zoek_dicht()
+        elif b is not None and b.bewerken and (b.gereedschap or b.gekozen_mark is not None):
+            b.gereedschap = None
+            b.gekozen_mark = None
+            self.bewerk_bij(b)
         elif self.blad() is not None:
             self.blad().beeld.wis_keuze()
 
@@ -1438,10 +2204,8 @@ class PdfLezer(QWidget):
         actie("map", t("Tonen in Bestanden", "Show in Files"), self.toon_in_bestanden, heeft)
         actie("kopieer", t("Tekst van deze pagina kopiëren", "Copy the text of this page"), self.kopieer_pagina, heeft)
         actie("info", t("Eigenschappen (Alt+Enter)", "Properties (Alt+Enter)"), self.eigenschappen, heeft)
-        ok = okular_starter()
-        if ok is not None:
-            actie("openen", t("Openen in Okular (invullen, aantekeningen)", "Open in Okular (fill in, notes)"),
-                  lambda: start("gio", "launch", str(ok), str(self.blad().pad)), heeft)
+        actie("potlood", t("Invullen en ondertekenen", "Fill in and sign"), self.start_bewerken,
+              heeft and not b.bewerken)
         menu.addSeparator()
         actie("vol_scherm", t("Volledig scherm (F11)", "Full screen (F11)"), self.wissel_vol_scherm, heeft)
         menu.exec(self.k_meer.mapToGlobal(self.k_meer.rect().bottomLeft()))
@@ -1569,8 +2333,155 @@ class PdfLezer(QWidget):
             doel = QRect(vak.x() + (vak.width() - maat.width()) // 2, vak.y() + (vak.height() - maat.height()) // 2,
                          maat.width(), maat.height())
             p.drawImage(doel, img)
+            self._teken_bewerkingen(p, b, pagina, QRectF(doel))
         p.end()
         self.melding(t("Naar de printer gestuurd.", "Sent to the printer."), "goed")
+        return True
+
+    @staticmethod
+    def _teken_bewerkingen(p: QPainter, b: Blad, pagina: int, doel: QRectF) -> None:
+        """On paper too: the filled-in fields and what you added (Qt's PDF engine leaves the fields out)."""
+        pt = b.doc.pagePointSize(pagina)
+        if pt.width() <= 0 or not (b.velden or b.marks):
+            return
+        p.save()
+        p.translate(doel.topLeft())
+        p.scale(doel.width() / pt.width(), doel.width() / pt.width())
+        for f in b.velden:
+            for w in f.widgets:
+                if w.page == pagina:
+                    pe.paint_field(p, f, w, b.waarde(f), screen=False)
+        for m in b.marks:
+            if m.page == pagina:
+                pe.paint_mark(p, m)
+        p.restore()
+
+    # --------------------------------------------------------------------------------------------- invullen en ondertekenen
+    def wissel_bewerken(self) -> None:
+        b = self.blad()
+        if b is not None and b.bewerken:
+            self.stop_bewerken(b)
+        else:
+            self.start_bewerken(b)
+        self._balk_bij()
+
+    def start_bewerken(self, b: Blad | None = None) -> bool:
+        b = b or self.blad()
+        if b is None:
+            return False
+        if not pe.available():
+            self.melding(t("Invullen en ondertekenen lukt niet: het onderdeel ervoor (pypdf) ontbreekt.",
+                           "Filling in and signing does not work: the part for it (pypdf) is missing."), "fout")
+            return False
+        if not b.bewerken:
+            b.bewerken = True
+            b.gereedschap = None
+            b.zet_melding("")
+            if b.velden:
+                self.toon_formulier(b)
+        self._balk_bij()
+        return True
+
+    def toon_formulier(self, b: Blad) -> None:
+        if b.velden:
+            b.zijbalk.setVisible(True)
+            b.toon_zijbalk_deel("formulier")
+
+    def stop_bewerken(self, b: Blad | None) -> bool:
+        """Stop filling in. With unsaved changes you are asked first. False: you chose to go back."""
+        if b is None or not b.bewerken:
+            return True
+        if b.veranderd and not vraag_ja(self, t("Wijzigingen weggooien?", "Discard your changes?"),
+                                        t("Wat je hebt ingevuld en toegevoegd in "
+                                          f"'{b.naam()}', is nog niet bewaard.",
+                                          f"What you filled in and added in '{b.naam()}' has not been saved yet."),
+                                        t("Weggooien", "Discard"), t("Terug", "Back"), enter_is_nee=True):
+            return False
+        b.bewerken = False
+        b.wis_bewerkingen()
+        b.zijbalk.setVisible(self.inst["zijbalk"] and not self.isFullScreen())
+        self._balk_bij()
+        return True
+
+    def kies_gereedschap(self, key: str | None, aan: bool = False) -> None:
+        b = self.blad()
+        if b is None or not self.start_bewerken(b):
+            return
+        if key is None or (key == b.gereedschap and not aan):
+            b.gereedschap = None
+        else:
+            if key == "signature" and self.handtekening is None and not self.teken_handtekening():
+                self.bewerk_bij(b)
+                return
+            b.gereedschap = key
+            b.gekozen_mark = None
+        b.beeld.wis_keuze()
+        b.beeld.setFocus()
+        self.bewerk_bij(b)
+
+    def bewerk_bij(self, b: Blad) -> None:
+        if b is self.blad():
+            self.bewerkbalk.bij(b)
+        b.beeld.viewport().update()
+
+    def teken_handtekening(self) -> bool:
+        """Draw your signature (once; kept if you want). False if you cancelled."""
+        d = HandtekeningDialoog(self, onthouden=True)
+        self._handtekening_dialoog = d
+        if d.exec() != QDialog.DialogCode.Accepted:
+            return False
+        h = d.handtekening()
+        if h is None:
+            return False
+        self.handtekening = h
+        if d.onthoud.isChecked():
+            self.handtekening_store.save(*h)
+        else:
+            self.handtekening_store.forget()
+        return True
+
+    def bewaar_bewerkingen(self, b: Blad | None) -> bool:
+        """Save what you filled in and added as a PDF (a new one next to the original, unless you choose otherwise)."""
+        if b is None or not b.bewerken:
+            return False
+        if not b.veranderd:
+            self.melding(t("Er is nog niets ingevuld of toegevoegd.", "Nothing has been filled in or added yet."))
+            return False
+        getekend = any(m.kind == "signature" for m in b.marks)
+        plat = False
+        if b.velden:
+            d = OpslaanDialoog(self, vast=getekend)
+            self._opslaan_dialoog = d
+            if d.exec() != QDialog.DialogCode.Accepted:
+                return False
+            plat = d.plat()
+        voorstel = b.pad.parent / pe.edited_name(b.pad, getekend)
+        pad, _f = QFileDialog.getSaveFileName(self, t("Opslaan als", "Save as"), str(voorstel),
+                                              f"{t('PDF-bestanden', 'PDF files')} (*.pdf *.PDF)")
+        if not pad:
+            return False
+        doel = Path(pad)
+        if doel.suffix.lower() != ".pdf":
+            doel = doel.with_name(doel.name + ".pdf")
+        try:
+            pe.save(b.pad, doel, values=b.waarden, marks=b.marks, fields=b.velden, flatten=plat,
+                    password=b.wachtwoord)
+        except pe.SaveError as e:
+            self.melding(str(e), "fout")
+            return False
+        b.bewerken = False
+        b.wis_bewerkingen()
+        b.zijbalk.setVisible(self.inst["zijbalk"] and not self.isFullScreen())
+        for ander in self.bladen():
+            if os.path.realpath(ander.pad) == os.path.realpath(doel):
+                self._eigen_bewaard.add(str(ander.pad))
+                pagina = ander.pagina()
+                if ander.laad(vraag_wachtwoord=False):
+                    terug = min(pagina, ander.doc.pageCount() - 1)
+                    QTimer.singleShot(0, lambda a=ander, p=terug: a.beeld.ga_naar(p))
+        self.open_pad(str(doel))
+        self.melding(t(f"Bewaard als '{doel.name}'.", f"Saved as '{doel.name}'."), "goed")
+        self._balk_bij()
         return True
 
     # --------------------------------------------------------------------------------------------- onthouden
@@ -1592,6 +2503,9 @@ class PdfLezer(QWidget):
         for pad in paden:
             if os.path.exists(pad) and pad not in self.wachter.files():
                 self.wachter.addPath(pad)   # opnieuw bewaard als een nieuw bestand: weer volgen
+            if pad in self._eigen_bewaard:
+                self._eigen_bewaard.discard(pad)   # we saved it ourselves, and reloaded it already
+                continue
             for b in self.bladen():
                 if str(b.pad) != pad:
                     continue
@@ -1646,6 +2560,12 @@ class PdfLezer(QWidget):
             e.acceptProposedAction()
 
     def closeEvent(self, e) -> None:  # noqa: N802
+        for i, b in enumerate(self.bladen()):
+            if b.bewerken and b.veranderd:
+                self.tabs.setCurrentIndex(i)
+                if not self.stop_bewerken(b):
+                    e.ignore()
+                    return
         self.onthoud_alles()
         e.accept()
 

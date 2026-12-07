@@ -3,7 +3,7 @@
 - onthouden waar je was in elk PDF-bestand (pagina en zoom), en welke je laatst opende;
 - een paginanummer dat je typt ('12', of 'iv' als het boek zijn pagina's zo noemt);
 - zoomstappen, papierformaat (A4 staand), de PDF-versie;
-- herkennen of een PDF een formulier is om in te vullen (dat kan de PDF-lezer niet: dan Okular uit de Winkel).
+- recognise whether a PDF is a form to fill in (filling it in and signing: see bugos_pdf_edit).
 """
 from __future__ import annotations
 

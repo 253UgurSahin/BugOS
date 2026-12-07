@@ -27,6 +27,8 @@ kdialog
 libnotify
 # Voorbeeldjes van PDF's en video's in Bestanden (U172)
 poppler-utils
+# The PDF reader: fill in forms, sign, add text and notes (reads and writes the PDF)
+python3-pypdf
 ffmpegthumbnailer
 # Voorbeeldjes van JPEG XL (.jxl), AVIF en HEIC in Bestanden: de beeldplug-ins van KDE voor Qt (C-05). De basis brengt
 # ze waarschijnlijk al mee (Gwenview en de voorbeeldjes van KDE gebruiken ze); dan doet deze regel niets.

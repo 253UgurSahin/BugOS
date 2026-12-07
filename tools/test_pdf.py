@@ -352,24 +352,388 @@ klopt(not w.open_pad(str(GEEN)) and "geen PDF-bestand" in w.banner.tekst.text() 
 klopt(not w.open_pad(str(KAPOT)) and "kapot" in w.banner.tekst.text(), f"een kapotte PDF ({w.banner.tekst.text()})")
 klopt(not w.open_pad(str(D / "weg.pdf")) and "er niet" in w.banner.tekst.text(), "een bestand dat er niet is")
 
-# Een formulier: de weg naar Okular.
+# A form: fill it in and sign it, here in the PDF reader (no Okular needed).
+import bugos_pdf_edit as pe  # noqa: E402
+
+klopt(pe.available(), "pypdf is there (the part that fills in forms)")
+
+# The logic (bugos_pdf_edit): turned pages, what may go in a field, the signature, saving.
+from pypdf import PdfReader  # noqa: E402
+from PySide6.QtPdf import QPdfLinkModel  # noqa: E402
+
+for _draai in (0, 90, 180, 270):
+    maak_pdf(TMP / "draai.pdf", [["x"], ["y"]], link_naar=1, rotate=_draai)
+    _doc = QPdfDocument()
+    _doc.load(str(TMP / "draai.pdf"))
+    _lm = QPdfLinkModel()
+    _lm.setDocument(_doc)
+    _lm.setPage(0)
+    _q = _lm.data(_lm.index(0, 0), QPdfLinkModel.Role.Rectangle.value).normalized()
+    _box = pe.PageBox.of(PdfReader(str(TMP / "draai.pdf")).pages[0])
+    _mijn = _box.rect_to_view([72, 600, 300, 620])
+    klopt(all(abs(a - b) < 0.6 for a, b in zip(_mijn, (_q.x(), _q.y(), _q.width(), _q.height())))
+          and _box.view_size == (_doc.pagePointSize(0).width(), _doc.pagePointSize(0).height()),
+          f"a page turned {_draai}°: positions match what Qt shows ({tuple(round(v) for v in _mijn)})")
+    _doc.close()
+
+_f = pe.Field("x", "text", "X", "", max_len=3)
+_m = pe.Field("y", "text", "Y", "", multiline=True)
+_r = pe.Field("r", "radio", "R", "", widgets=[pe.Widget(0, (0, 0, 1, 1), "A"), pe.Widget(0, (0, 0, 1, 1), "B")])
+_c = pe.Field("c", "choice", "C", "", options=[("nl", "Nederland")])
+klopt(pe.clean_value(_f, "abcdef") == "abc" and pe.clean_value(_f, "a\nb") == "a b"
+      and pe.clean_value(_m, "a\nb") == "a\nb" and pe.clean_value(_r, "B") == "B" and pe.clean_value(_r, "Z") == ""
+      and pe.clean_value(_c, "nl") == "nl" and pe.clean_value(_c, "xx") == "" and _c.shown("nl") == "Nederland",
+      "what may go in a field: not too long, one line, only known choices")
+_s, _ratio = pe.normalize_strokes([[(10, 10), (110, 60)], [(60, 20)]])
+klopt(_s == [[(0.0, 0.0), (1.0, 1.0)], [(0.5, 0.2)]] and _ratio == 2.0 and pe.normalize_strokes([]) == ([], 0.0),
+      "a drawing becomes lines in a 0..1 box of its own shape")
+_mk = pe.Mark(0, "signature", 0, 0, 90, 30)
+pe.resize(_mk, 180, 10)
+_mt = pe.Mark(0, "text", 0, 0, 50, 10, text="x", size=10)
+pe.resize(_mt, 100, 20)
+klopt((_mk.w, _mk.h) == (180, 60) and _mt.size == 20.0, "resizing keeps the shape; a text grows its letters")
+klopt(pe.edited_name("/a/contract.pdf", True) == "contract (ondertekend).pdf"
+      and pe.edited_name("/a/form.PDF") == "form (ingevuld).PDF", "the name of the new PDF")
+_st = pe.SignatureStore(TMP / "sig" / "h.json")
+klopt(_st.load() is None and _st.save([[(0, 0), (1, 1)]], 2.5) and _st.load() == ([[(0.0, 0.0), (1.0, 1.0)]], 2.5)
+      and (_st.path.stat().st_mode & 0o777) == 0o600, "the signature file: kept, only for you")
+_st.path.write_text('{"strokes": "rommel", "ratio": -1}')
+klopt(_st.load() is None, "a broken signature file: as if there is none")
+_st.forget()
+klopt(not _st.path.exists(), "forget the signature")
+
+# Saving: a PDF with a password keeps it; a broken file or a folder you cannot write to gives a clear message.
+_uit = TMP / "geheim-getekend.pdf"
+pe.save(W, _uit, marks=[pe.Mark(0, "tick", 100, 100, 14, 14)], password="kaas")
+_rd = PdfReader(str(_uit))
+klopt(_rd.is_encrypted and _rd.decrypt("kaas") != 0 and len(_rd.pages) == 2,
+      "a PDF with a password: the new one has the same password")
+try:
+    pe.save(KAPOT, TMP / "x.pdf", marks=[pe.Mark(0, "tick", 1, 1, 9, 9)])
+    _fout = ""
+except pe.SaveError as _e:
+    _fout = str(_e)
+klopt("kapot" in _fout, f"a broken PDF: a clear message ({_fout})")
+_dicht = TMP / "dicht"
+_dicht.mkdir()
+_dicht.chmod(0o500)
+try:
+    pe.save(A, _dicht / "x.pdf", marks=[pe.Mark(0, "tick", 1, 1, 9, 9)])
+    _fout = ""
+except pe.SaveError as _e:
+    _fout = str(_e)
+_dicht.chmod(0o700)
+klopt("kon niet bewaard" in _fout or os.geteuid() == 0, f"a folder you may not write in: a clear message ({_fout})")
+klopt(not list(TMP.glob("**/.bugos-pdf-*")), "no half-written files left behind")
+maak_pdf(TMP / "draaiform.pdf", [["x"]], rotate=90, fields=[{"kind": "text", "name": "n", "rect": (100, 700, 300, 720)}])
+_vf = pe.read_fields(TMP / "draaiform.pdf")
+pe.save(TMP / "draaiform.pdf", TMP / "draaiform-vast.pdf", values={"n": "Turned text"}, fields=_vf, flatten=True)
+_dv = QPdfDocument()
+_dv.load(str(TMP / "draaiform-vast.pdf"))
+klopt(_vf[0].widgets[0].rotate == 90 and "Turned text" in _dv.getAllText(0).text()
+      and pe.read_fields(TMP / "draaiform-vast.pdf") == [], "a turned page: the answer is put on the page too")
+_dv.close()
 klopt(w.open_pad(str(F)) and w.tabs.count() == 2, "een formulier openen")
 bf = w.blad()
-klopt(bf.formulier and bf.melding_rand.isVisible() and "formulier" in bf.melding.tekst.text()
-      and bf.melding_knop.text() == "Naar de Winkel", "een formulier: 'Invullen kan met Okular, uit de Winkel'")
-gestart.clear()
-bf.melding_knop.click()
-klopt(gestart == [("bugos-store", "appstream://org.kde.okular")], f"en die knop opent de Winkel bij Okular ({gestart})")
-(TMP / "data" / "applications").mkdir(parents=True)
-(TMP / "data" / "applications" / "org.kde.okular.desktop").write_text("[Desktop Entry]\nName=Okular\n")
-w.sluit_blad(bf)
-w.open_pad(str(F))
-bf = w.blad()
-gestart.clear()
-bf.melding_knop.click()
-klopt(bf.melding_knop.text() == "Openen in Okular" and gestart and gestart[0][:2] == ("gio", "launch")
-      and gestart[0][-1] == str(F), "is Okular er al: 'Openen in Okular'")
+klopt(bf.formulier and bf.melding_rand.isVisible() and "Klik op een vak" in bf.melding.tekst.text()
+      and bf.melding_knop.text() == "Invullen" and [f.name for f in bf.velden] == ["naam"],
+      f"a form: 'Click a box to fill it in' ({bf.melding.tekst.text()!r})")
 klopt(not b.melding_rand.isVisible() or "formulier" not in b.melding.tekst.text(), "het boek zelf is geen formulier")
+
+FV = D / "aanvraag.pdf"
+VELDEN = [
+    {"kind": "text", "name": "name", "rect": (150, 700, 400, 720), "label": "Your name"},
+    {"kind": "text", "name": "notes", "rect": (150, 600, 400, 680), "multiline": True},
+    {"kind": "text", "name": "address.street", "rect": (150, 570, 400, 590), "value": "Old street 1"},
+    {"kind": "check", "name": "agree", "rect": (150, 540, 164, 554), "label": "I agree"},
+    {"kind": "choice", "name": "country", "rect": (150, 510, 300, 530), "options": ["Nederland", "België"],
+     "value": "Nederland"},
+    {"kind": "radio", "name": "size", "options": [("S", (150, 480, 164, 494)), ("M", (180, 480, 194, 494))]},
+    {"kind": "signature", "name": "sig", "rect": (150, 400, 350, 450)},
+    {"kind": "text", "name": "code", "rect": (72, 700, 200, 720), "page": 1, "max_len": 4},
+]
+maak_pdf(FV, TEKST[:2], fields=VELDEN)
+
+
+def punt_op(blad, pagina: int, x_pt: float, y_pt: float) -> QPointF:
+    v = blad.beeld.vak(pagina)
+    s = v.width() / blad.doc.pagePointSize(pagina).width()
+    return QPointF(v.left() + x_pt * s, v.top() + y_pt * s)
+
+
+def klik(blad, pagina: int, x_pt: float, y_pt: float) -> None:
+    vp_ = blad.beeld.viewport()
+    muis(vp_, QEvent.Type.MouseButtonPress, punt_op(blad, pagina, x_pt, y_pt))
+    muis(vp_, QEvent.Type.MouseButtonRelease, punt_op(blad, pagina, x_pt, y_pt))
+
+
+def sleep(blad, pagina: int, van: tuple, naar: tuple) -> None:
+    vp_ = blad.beeld.viewport()
+    muis(vp_, QEvent.Type.MouseButtonPress, punt_op(blad, pagina, *van))
+    muis(vp_, QEvent.Type.MouseMove, punt_op(blad, pagina, (van[0] + naar[0]) / 2, (van[1] + naar[1]) / 2))
+    muis(vp_, QEvent.Type.MouseMove, punt_op(blad, pagina, *naar))
+    muis(vp_, QEvent.Type.MouseButtonRelease, punt_op(blad, pagina, *naar))
+
+
+klopt(w.open_pad(str(FV)), "a form with all kinds of fields")
+bv = w.blad()
+bv.zet_zoom_stand("breedte")
+QTest.qWait(50)
+soorten = {f.name: f.kind for f in bv.velden}
+klopt(soorten == {"name": "text", "notes": "text", "address.street": "text", "agree": "check", "country": "choice",
+                  "size": "radio", "sig": "signature", "code": "text"}, f"every kind of field found ({soorten})")
+plaat = bv.beeld.viewport().grab().toImage()
+_c = QColor(plaat.pixelColor(punt_op(bv, 0, 300, 132).toPoint()))
+klopt(_c.blue() > _c.red() + 10, f"the fields show light blue on the page (Qt does not draw them itself) ({_c.name()})")
+klopt(not w.bewerkbalk.isVisible() and not w.k_bewerk.isChecked(), "not filling in yet: no extra bar")
+
+bv.melding_knop.click()
+klopt(bv.bewerken and w.bewerkbalk.isVisible() and w.k_bewerk.isChecked() and not bv.melding_rand.isVisible()
+      and bv.zijbalk.isVisible() and bv.k_form.isChecked() and bv.zij_stapel.currentWidget() is bv.paneel,
+      "'Fill in': the bar for filling in, the form in the side bar")
+klopt("Klik op een vak" in w.bewerkbalk.hint.text() and not w.bewerkbalk.k_opslaan.isEnabled(),
+      "the bar says what to do; nothing to save yet")
+eds = bv.paneel.editors
+klopt(isinstance(eds["name"], rk.QLineEdit) and isinstance(eds["notes"], rk.QPlainTextEdit)
+      and isinstance(eds["agree"], rk.QCheckBox) and isinstance(eds["country"], rk.QComboBox)
+      and isinstance(eds["size"], rk.QComboBox) and eds["address.street"].text() == "Old street 1"
+      and eds["code"].maxLength() == 4 and eds["country"].currentText() == "Nederland",
+      "the side bar: a place to type or choose for each field, with what is already filled in")
+
+klik(bv, 0, 300, 132)
+klopt(wacht(lambda: eds["name"].hasFocus()) and bv.veld_focus == "name",
+      "click the name field on the page: the cursor goes to it in the side bar")
+QTest.keyClicks(eds["name"], "Ada Lovelace")
+klopt(bv.waarden.get("name") == "Ada Lovelace" and w.bewerkbalk.k_opslaan.isEnabled(), "type: it is filled in")
+QTest.keyClicks(eds["code"], "123456")
+klopt(bv.waarden.get("code") == "1234", "a field for 4 characters takes no more")
+eds["notes"].setPlainText("Line one\nLine two")
+eds["country"].setCurrentIndex(eds["country"].findData("België"))
+klopt(bv.waarden.get("notes") == "Line one\nLine two" and bv.waarden.get("country") == "België",
+      "more lines, and a choice from a list")
+klik(bv, 0, 157, 295)
+klopt(bv.waarden.get("agree") is True and eds["agree"].isChecked(), "click the check box on the page: ticked")
+klik(bv, 0, 187, 355)
+klopt(bv.waarden.get("size") == "M" and eds["size"].currentData() == "M", "click a round button: that choice")
+klik(bv, 0, 157, 355)
+klopt(bv.waarden.get("size") == "S", "the other round button")
+QTest.keyClick(w, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+klopt(bv.waarden.get("size") == "M" and eds["size"].currentData() == "M", "Ctrl+Z: one step back")
+klik(bv, 0, 157, 295)
+klik(bv, 0, 157, 295)
+klopt(bv.waarden.get("agree") is True, "the box off and on again")
+w.bewerkbalk.k_ongedaan.click()
+klopt("agree" not in bv.waarden and not eds["agree"].isChecked(), "undo: each click is its own step")
+klik(bv, 0, 157, 295)
+plaat = bv.beeld.viewport().grab().toImage()
+_c = QColor(plaat.pixelColor(punt_op(bv, 0, 157, 296).toPoint()))
+klopt(_c.lightness() < 120, f"the tick shows on the page ({_c.name()})")
+
+# The signature: draw it once.
+hd = rk.HandtekeningDialoog(w)
+vlak = hd.vlak
+hd.show()
+QTest.qWait(30)
+klopt(not hd.k_ok.isEnabled() and hd.onthoud.isChecked(), "signature: 'Use' only once something is drawn")
+for _x, _y in ((20, 100), (80, 40), (140, 110), (200, 50), (260, 90)):
+    muis(vlak, QEvent.Type.MouseMove if _x > 20 else QEvent.Type.MouseButtonPress, QPointF(_x, _y))
+muis(vlak, QEvent.Type.MouseButtonRelease, QPointF(260, 90))
+klopt(hd.k_ok.isEnabled() and len(vlak.strokes) == 1 and len(vlak.strokes[0]) == 5, "drawn with the mouse")
+_strokes, _ratio = hd.handtekening()
+klopt(abs(_ratio - 240 / 70) < 0.01 and _strokes[0][0] == (0.0, 0.8571) and max(x for x, _ in _strokes[0]) == 1.0,
+      f"the drawing is kept as lines in a box of its own shape ({_ratio:.2f})")
+hd.k_wis.click()
+klopt(not vlak.strokes and not hd.k_ok.isEnabled(), "'Start over'")
+hd.close()
+w.activateWindow()
+QTest.qWaitForWindowActive(w)
+
+
+class NepHandtekening:
+    """Draw a signature without a person: the dialog says 'Use' with a zigzag."""
+    getoond = 0
+
+    def __init__(self, *_a, **_k):
+        self.onthoud = rk.QCheckBox()
+        self.onthoud.setChecked(True)
+
+    def exec(self):
+        NepHandtekening.getoond += 1
+        return rk.QDialog.DialogCode.Accepted
+
+    @staticmethod
+    def handtekening():
+        return [[(0.0, 1.0), (0.3, 0.0), (0.6, 1.0), (1.0, 0.2)]], 3.0
+
+
+rk.HandtekeningDialoog = NepHandtekening
+klopt(w.handtekening is None and not rk.HANDTEKENING.exists(), "no signature kept yet")
+w.bewerkbalk.knoppen["signature"].click()
+klopt(NepHandtekening.getoond == 1 and bv.gereedschap == "signature" and w.bewerkbalk.knoppen["signature"].isChecked()
+      and "handtekening" in w.bewerkbalk.hint.text() and w.bewerkbalk.k_ander.isVisible(),
+      "'Signature': first draw it, then the bar says to click where it goes")
+klopt(rk.HANDTEKENING.exists() and (rk.HANDTEKENING.stat().st_mode & 0o777) == 0o600,
+      "the signature is kept, only readable by you")
+klopt(bv.cursor_bij((0, QPointF(450, 600))) == Qt.CursorShape.CrossCursor, "a cross to show where it goes")
+klik(bv, 0, 450, 600)
+sig = bv.marks[-1] if bv.marks else None
+klopt(sig is not None and sig.kind == "signature" and abs(sig.x + sig.w / 2 - 450) < 0.5
+      and abs(sig.h - 42) < 0.5 and bv.gereedschap is None and bv.gekozen_mark is sig,
+      "click: the signature is there, chosen, and the tool is put away")
+_oud = (sig.x, sig.y)
+sleep(bv, 0, (450, 600), (430, 650))
+klopt(abs(sig.x - (_oud[0] - 20)) < 0.5 and abs(sig.y - (_oud[1] + 50)) < 0.5, "drag it somewhere else")
+QTest.keyClick(w, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+sig = bv.marks[-1]
+klopt(abs(sig.x - _oud[0]) < 0.5 and abs(sig.y - _oud[1]) < 0.5, "undo: back where it was")
+bv.gekozen_mark = sig
+_w0 = sig.w
+sleep(bv, 0, (sig.x + sig.w, sig.y + sig.h), (sig.x + sig.w * 1.5, sig.y + sig.h))
+klopt(abs(sig.w - _w0 * 1.5) < 1 and abs(sig.w / sig.h - 3.0) < 0.01, "drag the corner: bigger, same shape")
+klik(bv, 0, 250, 417)
+klopt(len([m for m in bv.marks if m.kind == "signature"]) == 2 and abs(bv.marks[-1].y + bv.marks[-1].h / 2 - 417) < 1,
+      "click the signature field: your signature fits in it")
+QTest.keyClick(bv.beeld, Qt.Key.Key_Delete)
+klopt(len([m for m in bv.marks if m.kind == "signature"]) == 1, "Delete: the chosen one is gone")
+
+# Text, a note, ticks, highlighting.
+antwoorden[:] = ["Paid on 7 December"]
+w.bewerkbalk.knoppen["text"].click()
+klik(bv, 0, 420, 760)
+tm = bv.marks[-1]
+klopt(tm.kind == "text" and tm.text == "Paid on 7 December" and tm.w > 60 and bv.gereedschap is None,
+      f"text: typed, and placed where you clicked ({tm.w:.0f}×{tm.h:.0f})")
+antwoorden[:] = ["Paid on 8 December"]
+muis(bv.beeld.viewport(), QEvent.Type.MouseButtonDblClick, punt_op(bv, 0, tm.x + 5, tm.y + 5))
+klopt(tm.text == "Paid on 8 December", "double-click the text: change it")
+antwoorden[:] = ["Please check the address once more before Friday."]
+w.kies_gereedschap("note")
+klik(bv, 0, 380, 120)
+nm = bv.marks[-1]
+klopt(nm.kind == "note" and nm.w == pe.NOTE_WIDTH and nm.h > 30, "a note: a yellow card that fits its text")
+antwoorden[:] = [None]
+n_voor = len(bv.marks)
+w.kies_gereedschap("text")
+klik(bv, 0, 420, 700)
+klopt(len(bv.marks) == n_voor, "text: 'Cancel' adds nothing")
+w.kies_gereedschap("tick")
+klik(bv, 0, 480, 300)
+klik(bv, 0, 480, 330)
+klopt([m.kind for m in bv.marks[-2:]] == ["tick", "tick"] and bv.gereedschap == "tick",
+      "ticks: the tool stays, for a row of them")
+QTest.keyClick(w, Qt.Key.Key_Escape)
+klopt(bv.gereedschap is None and bv.bewerken, "Esc: the tool is put away (still filling in)")
+w.kies_gereedschap("highlight")
+sleep(bv, 0, (70, 86), (180, 86))
+klopt(bv.marks[-1].kind == "highlight" and bv.beeld.gekozen is None and bv.marks[-1].w > 60,
+      "highlight: drag over a line of text")
+klopt(len(bv.stappen) > 5 and w.bewerkbalk.k_ongedaan.isEnabled(), "every step can be undone")
+
+# Save: a new PDF next to the original.
+gevraagd: list[str] = []
+
+
+class NepOpslaan:
+    plat = False
+
+    def __init__(self, _ouder, vast):
+        gevraagd.append(f"vast={vast}")
+
+    def exec(self):
+        return rk.QDialog.DialogCode.Accepted
+
+    def plat(self):  # noqa: F811
+        return NepOpslaan.keuze
+
+
+NepOpslaan.keuze = False
+rk.OpslaanDialoog = NepOpslaan
+bewaar_als: list[str] = []
+
+
+class NepBewaarDialoog:
+    @staticmethod
+    def getSaveFileName(_ouder, _titel, voorstel, _filter):  # noqa: N802
+        bewaar_als.append(voorstel)
+        return (bewaar_als.pop(0) if False else NepBewaarDialoog.antwoord or voorstel), ""
+
+    @staticmethod
+    def getOpenFileNames(*_a, **_k):  # noqa: N802
+        return [], ""
+
+
+NepBewaarDialoog.antwoord = ""
+rk.QFileDialog = NepBewaarDialoog
+n_tabs = w.tabs.count()
+w.bewerkbalk.k_opslaan.click()
+UIT = D / "aanvraag (ondertekend).pdf"
+klopt(gevraagd == ["vast=True"] and bewaar_als == [str(UIT)],
+      f"save: keep it fillable or flatten (flatten chosen, it is signed); the name says 'signed' ({bewaar_als})")
+klopt(UIT.exists() and w.tabs.count() == n_tabs + 1 and w.blad().pad == UIT and not bv.bewerken and not bv.veranderd
+      and "Bewaard als" in w.banner.tekst.text(), "saved: the new PDF opens in a tab; the original is untouched")
+bu = w.blad()
+terug = {f.name: f.value for f in bu.velden}
+klopt(terug["name"] == "Ada Lovelace" and terug["agree"] is True and terug["size"] == "M"
+      and terug["country"] == "België" and terug["notes"] == "Line one\nLine two" and terug["code"] == "1234"
+      and terug["address.street"] == "Old street 1", f"the answers are in the new PDF ({terug})")
+klopt({f.name: f.value for f in pe.read_fields(FV)}["name"] == "", "the original form is still empty")
+_tekst = bu.doc.getAllText(0).text()
+klopt("Paid on 8 December" in _tekst and "Please check the address" in _tekst,
+      "the text and the note are part of the page (you can even select and find them)")
+_beeld = bu.doc.render(0, bu.doc.pagePointSize(0).toSize())
+_inkt = [QColor(_beeld.pixelColor(x, y)) for x in range(int(sig.x), int(sig.x + sig.w)) for y in range(int(sig.y),
+                                                                                                         int(sig.y + sig.h))]
+klopt(any(c.blue() > c.red() + 20 and c.lightness() < 120 for c in _inkt), "the signature is on the page, in dark ink")
+
+# Flatten: the answers become part of the page.
+w.start_bewerken(bu)
+klopt(bu.bewerken and bu.paneel.editors["name"].text() == "Ada Lovelace", "the saved PDF can be filled in again")
+QTest.keyClicks(bu.paneel.editors["name"], " Byron")
+NepOpslaan.keuze = True
+VAST = D / "vast.pdf"
+NepBewaarDialoog.antwoord = str(D / "vast")
+klopt(w.bewaar_bewerkingen(bu) and VAST.exists(), "save as 'vast': .pdf is added to the name")
+bvast = w.blad()
+klopt(bvast.pad == VAST and not bvast.formulier and bvast.velden == [] and "Ada Lovelace Byron" in bvast.doc.getAllText(0).text(),
+      "flattened: no form any more, the answers are text on the page")
+klopt(not bvast.melding_rand.isVisible() or "formulier" not in bvast.melding.tekst.text(), "and no 'this is a form'")
+
+# Save over the original itself.
+w.tabs.setCurrentIndex(w.bladen().index(bu))
+w.start_bewerken(bu)
+bu.paneel.editors["code"].selectAll()
+QTest.keyClicks(bu.paneel.editors["code"], "5678")
+NepOpslaan.keuze = False
+NepBewaarDialoog.antwoord = str(UIT)
+w.banner.zet("", "info")
+klopt(w.bewaar_bewerkingen(bu) and w.blad() is bu and not bu.bewerken
+      and {f.name: f.value for f in bu.velden}["code"] == "5678", "save over the same file: reloaded with the answers")
+QTest.qWait(900)
+klopt("opnieuw geladen" not in w.banner.tekst.text(), "without 'changed outside and reloaded'")
+
+# Stop with unsaved changes: asked first.
+gevraagd_ja: list[str] = []
+rk.vraag_ja = lambda _o, titel, *_a, **_k: gevraagd_ja.append(titel) or ja_antwoord
+w.start_bewerken(bu)
+QTest.keyClicks(bu.paneel.editors["name"], "!")
+ja_antwoord = False
+w.k_bewerk.click()
+klopt(gevraagd_ja == ["Wijzigingen weggooien?"] and bu.bewerken and bu.veranderd, "stop: asked first; 'Back' keeps it")
+ja_antwoord = True
+w.k_bewerk.click()
+klopt(not bu.bewerken and not bu.veranderd and not w.bewerkbalk.isVisible(), "'Discard': back to reading")
+w.start_bewerken(bu)
+w.stop_bewerken(bu)
+klopt(len(gevraagd_ja) == 2, "nothing changed: no question")
+
+# The signature is remembered (next time no drawing).
+w3 = rk.PdfLezer([str(FV)])
+klopt(w3.handtekening is not None and w3.handtekening[1] == 3.0, "next time: the signature is still there")
+w3.close()
+w3.deleteLater()
+for _b in [x for x in w.bladen() if x not in (b, bf)]:
+    w.sluit_blad(_b)
+w.tabs.setCurrentIndex(w.bladen().index(bf))
 
 # Tabbladen.
 QTest.keyClick(w, Qt.Key.Key_Tab, Qt.KeyboardModifier.ControlModifier)

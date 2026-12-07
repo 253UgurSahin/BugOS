@@ -31,12 +31,102 @@ def _tekst(s: str) -> bytes:
     return s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)").encode("latin-1")
 
 
+def _pdf_string(s: str) -> str:
+    return "(" + _tekst(s).decode("latin-1") + ")"
+
+
+def _make_fields(fields: list[dict], objs: dict, nieuw, pag_ids: list, annots: dict) -> list[int]:
+    """Write the form fields; returns the top-level field objects (for /AcroForm /Fields).
+
+    Each field: {"kind": "text" | "check" | "choice" | "radio" | "signature", "name": ..., "rect": (x0, y0, x1, y1),
+    "page": 0, "label": tooltip (/TU), "value": ...}; text: "multiline", "max_len"; check: "on" (export name),
+    "checked"; choice: "options", "combo"; radio: "options" as [(export name, rect), ...]."""
+    top: list[int] = []
+    groups: dict[str, int] = {}
+
+    def appearance(w: float, h: float, body: str = "") -> int:
+        oid = nieuw()
+        objs[oid] = (f"<< /Type /XObject /Subtype /Form /BBox [0 0 {w} {h}] /Length {len(body)} >>\nstream\n"
+                     f"{body}\nendstream").encode("latin-1")
+        return oid
+
+    def widget(f: dict, rect, extra: str) -> int:
+        wid = nieuw()
+        page = f.get("page", 0)
+        x0, y0, x1, y1 = rect
+        objs[wid] = (f"<< /Type /Annot /Subtype /Widget /Rect [{x0} {y0} {x1} {y1}] /P {pag_ids[page][0]} 0 R "
+                     f"/F 4 /MK << /BC [0 0 0] /BG [0.95 0.95 1] >> {extra} >>").encode("latin-1")
+        annots.setdefault(page, []).append(wid)
+        return wid
+
+    for f in fields:
+        kind = f["kind"]
+        group, _, name = f["name"].rpartition(".")
+        tu = f" /TU {_pdf_string(f['label'])}" if f.get("label") else ""
+        own = f" /T {_pdf_string(name)}{tu}"
+        fid = None
+        if kind == "text":
+            ff = 4096 if f.get("multiline") else 0
+            ml = f" /MaxLen {f['max_len']}" if f.get("max_len") else ""
+            v = f" /V {_pdf_string(f['value'])}" if f.get("value") else ""
+            fid = widget(f, f["rect"], f"/FT /Tx{own} /Ff {ff}{ml}{v} /DA (/Helv 11 Tf 0 g)")
+        elif kind == "check":
+            on = f.get("on", "Yes")
+            w, h = f["rect"][2] - f["rect"][0], f["rect"][3] - f["rect"][1]
+            yes = appearance(w, h, f"q 0 G 2 w 2 {h / 2:.1f} m {w * 0.4:.1f} 2 l {w - 2:.1f} {h - 2:.1f} l S Q")
+            off = appearance(w, h)
+            state = f"/{on}" if f.get("checked") else "/Off"
+            fid = widget(f, f["rect"], f"/FT /Btn{own} /V {state} /AS {state} "
+                                       f"/AP << /N << /{on} {yes} 0 R /Off {off} 0 R >> >>")
+        elif kind == "choice":
+            ff = (1 << 17) if f.get("combo", True) else 0
+            opts = " ".join(_pdf_string(o) for o in f["options"])
+            v = f" /V {_pdf_string(f['value'])}" if f.get("value") else ""
+            fid = widget(f, f["rect"], f"/FT /Ch{own} /Ff {ff} /Opt [{opts}]{v} /DA (/Helv 11 Tf 0 g)")
+        elif kind == "signature":
+            fid = widget(f, f["rect"], f"/FT /Sig{own}")
+        elif kind == "radio":
+            fid = nieuw()
+            kids = []
+            for export, rect in f["options"]:
+                w, h = rect[2] - rect[0], rect[3] - rect[1]
+                on = appearance(w, h, f"q 0 g {w / 2:.1f} {h / 2:.1f} m {w / 2 + 0.1:.1f} {h / 2:.1f} l "
+                                      f"{h / 2:.1f} w 1 J S Q")
+                off = appearance(w, h)
+                state = f"/{export}" if f.get("value") == export else "/Off"
+                kid = widget(f, rect, f"/Parent {fid} 0 R /AS {state} /AP << /N << /{export} {on} 0 R "
+                                      f"/Off {off} 0 R >> >>")
+                kids.append(kid)
+            v = f" /V /{f['value']}" if f.get("value") else ""
+            objs[fid] = (f"<< /FT /Btn /Ff {(1 << 15) | (1 << 14)}{own}{v} /Kids ["
+                         + " ".join(f"{k} 0 R" for k in kids) + "] >>").encode("latin-1")
+        if group:
+            if group not in groups:
+                groups[group] = nieuw()
+                top.append(groups[group])
+                objs[groups[group]] = b""
+            gid = groups[group]
+            objs[fid] = objs[fid].replace(b"<< ", f"<< /Parent {gid} 0 R ".encode(), 1)
+            objs.setdefault(f"kids{gid}", []).append(fid)
+        else:
+            top.append(fid)
+    for group, gid in groups.items():
+        kids = objs.pop(f"kids{gid}")
+        objs[gid] = (f"<< /T {_pdf_string(group)} /Kids [" + " ".join(f"{k} 0 R" for k in kids) + "] >>").encode("latin-1")
+    return top
+
+
 def maak_pdf(pad, paginas: list[list[str]], titel: str = "", hoofdstukken: list[tuple[str, int]] | None = None,
              link_naar: int | None = None, web_link: str = "", formulier: bool = False, wachtwoord: str = "",
-             ingepakt: bool = False, liggend: bool = False) -> None:
+             ingepakt: bool = False, liggend: bool = False, fields: list[dict] | None = None,
+             rotate: int = 0) -> None:
     """paginas: per pagina de regels tekst. hoofdstukken: (titel, pagina vanaf 0). link_naar: een link op pagina 1
     naar die pagina ('Ga naar ...'). web_link: een link naar een website op pagina 1. ingepakt: de inhoud van de
-    pagina's met Flate ingepakt."""
+    pagina's met Flate ingepakt.
+
+    fields: a real form to fill in (see _make_fields): text (one line or more), check boxes, a choice list, radio
+    buttons and a signature field, with a dotted name ('address.street') for a field inside a group.
+    rotate: /Rotate on every page (0, 90, 180 or 270)."""
     b, h = (842, 595) if liggend else (595, 842)
     objs: dict[int, bytes] = {}
     n_pag = len(paginas)
@@ -70,6 +160,9 @@ def maak_pdf(pad, paginas: list[list[str]], titel: str = "", hoofdstukken: list[
         objs[veld_id] = (f"<< /Type /Annot /Subtype /Widget /FT /Tx /T (naam) /Rect [72 500 300 520] "
                          f"/P {pag_ids[0][0]} 0 R /F 4 >>").encode()
         annots.setdefault(0, []).append(veld_id)
+    field_ids: list[int] = []
+    if fields:
+        field_ids = _make_fields(fields, objs, nieuw, pag_ids, annots)
     for i, regels in enumerate(paginas):
         pid, cid = pag_ids[i]
         inhoud = b"BT /F1 14 Tf 72 " + str(h - 72).encode() + b" Td 18 TL\n"
@@ -79,8 +172,9 @@ def maak_pdf(pad, paginas: list[list[str]], titel: str = "", hoofdstukken: list[
         objs[cid] = inhoud   # stroom; wordt hieronder ingepakt
         a = annots.get(i)
         annot = (" /Annots [" + " ".join(f"{x} 0 R" for x in a) + "]") if a else ""
+        draai = f" /Rotate {rotate}" if rotate else ""
         objs[pid] = (f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {b} {h}] /Contents {cid} 0 R "
-                     f"/Resources << /Font << /F1 3 0 R >> >>{annot} >>").encode()
+                     f"/Resources << /Font << /F1 3 0 R >> >>{annot}{draai} >>").encode()
     outline = ""
     if hoofdstukken:
         oid = nieuw()
@@ -95,6 +189,9 @@ def maak_pdf(pad, paginas: list[list[str]], titel: str = "", hoofdstukken: list[
         objs[oid] = f"<< /Type /Outlines /First {ids[0]} 0 R /Last {ids[-1]} 0 R /Count {len(ids)} >>".encode()
         outline = f" /Outlines {oid} 0 R /PageMode /UseOutlines"
     acro = f" /AcroForm << /Fields [{veld_id} 0 R] >>" if veld_id else ""
+    if field_ids:
+        acro = (" /AcroForm << /Fields [" + " ".join(f"{x} 0 R" for x in field_ids) + "] "
+                "/DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 3 0 R >> >> >>")
     objs[1] = f"<< /Type /Catalog /Pages 2 0 R{outline}{acro} >>".encode()
     objs[2] = ("<< /Type /Pages /Kids [" + " ".join(f"{p} 0 R" for p, _c in pag_ids) +
                f"] /Count {n_pag} >>").encode()

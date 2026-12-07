@@ -182,7 +182,10 @@ jobs:
       - name: Rekenmachine testen (rekenregels zonder afrondingsfoutjes, procent, haakjes, typen, geschiedenis, geheugen)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_rekenmachine.py
       - name: PDF-lezer testen (bladeren, zoomen, zoeken, tekst kiezen, links, wachtwoord, verder lezen, afdrukken)
-        run: QT_QPA_PLATFORM=offscreen python3 tools/test_pdf.py
+        run: |
+          # pypdf fills in forms and writes the signed PDF (on BugOS: the Fedora package python3-pypdf).
+          sudo pip install -q --break-system-packages pypdf
+          QT_QPA_PLATFORM=offscreen python3 tools/test_pdf.py
       - name: Uitpakken testen (zip, tar, 7z, losse .gz, wachtwoord, zip slip, inpakken, met en zonder libarchive)
         run: |
           # libarchive zoals op BugOS (Fedora heeft hem in de basis), en 'zip' om een zip met wachtwoord te maken.
