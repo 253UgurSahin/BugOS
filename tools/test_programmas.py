@@ -211,7 +211,7 @@ def doe(w) -> int:
 
 bugos_ui.uitvoeren = lambda _a, w: doe(w)
 bugos_ui.vraag_ja = lambda *_a, **_k: True
-nep("konsole", 'echo "konsole $*" >>"$NEP_LOG"\n')
+nep("bugos-terminal", 'echo "bugos-terminal $*" >>"$NEP_LOG"\n')
 nep("bugos-store", 'echo "store $*" >>"$NEP_LOG"\n')
 nep("bugos-quarantaine", 'echo "quarantaine $*" >>"$NEP_LOG"\n')
 venster_ai, kopie_ai = laad("bugos_appimage_app", BIN / "bugos-appimage")
@@ -238,9 +238,10 @@ def stap_script(w):
     klopt(w.soort == "script" and not w.derde.isVisible(), "venster: een .run-installatiescript herkend")
     w.hoofd.click()
     eind = time.monotonic() + 5
-    while "konsole" not in log() and time.monotonic() < eind:
+    while "bugos-terminal" not in log() and time.monotonic() < eind:
         time.sleep(0.05)
-    klopt(f"konsole --hold -e bash {script.resolve()}" in log(), "venster: het script opent in een terminal")
+    klopt(f"bugos-terminal --hold -e bash {script.resolve()}" in log(),
+          "venster: het script opent in de Terminal van BugOS (die blijft open tot je hem sluit)")
 
 
 stap["f"] = stap_script

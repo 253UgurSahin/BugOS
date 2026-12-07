@@ -1,0 +1,1559 @@
+#!/usr/bin/python3
+"""BugOS Terminal - opdrachten typen, zoals Windows Terminal.
+
+    bugos-terminal [--map MAP] [--hold] [-e OPDRACHT ...]
+
+Jip-en-Janneke:
+  - Elke opdrachtregel in een eigen tabblad (Ctrl+Shift+T). Het tabblad heet naar de map waar je staat, of naar het
+    programma dat draait (htop, nano).
+  - Kopiëren en plakken zoals in Windows: Ctrl+C kopieert als je iets gekozen hebt (anders stopt het een programma,
+    zoals altijd), Ctrl+V plakt. Ook Ctrl+Shift+C en Ctrl+Shift+V, en de rechtermuisknop.
+  - Plak je meer regels tegelijk, dan vraagt hij het eerst: anders wordt elke regel meteen uitgevoerd.
+  - Zoeken (Ctrl+Shift+F) in alles wat er voorbij kwam, terugscrollen met het muiswiel of Shift+Page Up.
+  - Ctrl+klik op een adres opent het. Sleep een bestand erin: dan staat het pad er (met aanhalingstekens).
+  - Groter en kleiner met Ctrl+= en Ctrl+- (of Ctrl + muiswiel).
+De logica (het scherm, de stuurcodes, toetsen, het proces) staat in bugos_terminal.py.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_terminal as bt  # noqa: E402
+import bugos_ui  # noqa: E402
+from bugos_shell import vraag_ja, vraag_tekst  # noqa: E402
+from bugos_ui import CONFIG, K, label, lijn_icoon, maak_app, ronde_knop, start, t, uitvoeren  # noqa: E402
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, QSocketNotifier, Qt, QTimer, QUrl, Signal  # noqa: E402
+from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QFontMetricsF,  # noqa: E402
+                           QGuiApplication, QKeySequence, QPainter, QPainterPath, QPen)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,  # noqa: E402
+                               QLineEdit, QMenu, QPushButton, QScrollBar, QStackedWidget, QTabBar, QVBoxLayout,
+                               QWidget)
+
+INSTELLINGEN = CONFIG / "terminal.json"
+STANDAARD = {"grootte": 14, "cursor": "streep", "knipperen": True, "kleuren": "systeem"}
+CURSORS = ("streep", "blok", "lijn")
+KLEUREN = ("systeem", "licht", "donker")
+
+
+def lees_instellingen() -> dict:
+    try:
+        uit = json.loads(INSTELLINGEN.read_text(encoding="utf-8"))
+        if not isinstance(uit, dict):
+            uit = {}
+    except (OSError, ValueError):
+        uit = {}
+    inst = {k: uit[k] if type(uit.get(k)) is type(v) else v for k, v in STANDAARD.items()}
+    inst["grootte"] = max(8, min(40, inst["grootte"]))
+    if inst["cursor"] not in CURSORS:
+        inst["cursor"] = STANDAARD["cursor"]
+    if inst["kleuren"] not in KLEUREN:
+        inst["kleuren"] = STANDAARD["kleuren"]
+    return inst
+
+
+def bewaar_instellingen(inst: dict) -> None:
+    try:
+        INSTELLINGEN.parent.mkdir(parents=True, exist_ok=True)
+        tijdelijk = INSTELLINGEN.with_suffix(".nieuw")
+        tijdelijk.write_text(json.dumps(inst), encoding="utf-8")
+        os.replace(tijdelijk, INSTELLINGEN)
+    except OSError:
+        pass
+
+
+def mono_letter(pixels: int) -> QFont:
+    """De letter met vaste breedte: JetBrains Mono (zit in BugOS), anders die van het systeem."""
+    if "JetBrains Mono" in QFontDatabase.families():
+        f = QFont("JetBrains Mono")
+    else:
+        f = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+    f.setStyleHint(QFont.StyleHint.Monospace)
+    f.setFixedPitch(True)
+    f.setKerning(False)
+    f.setPixelSize(max(6, pixels))
+    return f
+
+
+def plek_namen() -> dict[str, str]:
+    """'~/Downloads' heet op een tabblad 'Downloads', '~/Pictures' 'Afbeeldingen' (zoals in Bestanden)."""
+    try:
+        import bugos_files_plekken
+        namen = dict(bugos_files_plekken.plek_namen())
+    except Exception:  # noqa: BLE001  (zonder Bestanden: gewoon de echte namen)
+        namen = {}
+    namen[os.path.expanduser("~")] = t("Thuis", "Home")
+    return namen
+
+
+TOETSNAMEN = {
+    Qt.Key.Key_Up: "Up", Qt.Key.Key_Down: "Down", Qt.Key.Key_Left: "Left", Qt.Key.Key_Right: "Right",
+    Qt.Key.Key_Home: "Home", Qt.Key.Key_End: "End", Qt.Key.Key_Insert: "Insert", Qt.Key.Key_Delete: "Delete",
+    Qt.Key.Key_PageUp: "PageUp", Qt.Key.Key_PageDown: "PageDown", Qt.Key.Key_Return: "Enter",
+    Qt.Key.Key_Enter: "Enter", Qt.Key.Key_Backspace: "Backspace", Qt.Key.Key_Tab: "Tab", Qt.Key.Key_Backtab: "Tab",
+    Qt.Key.Key_Escape: "Escape",
+    **{getattr(Qt.Key, f"Key_F{i}"): f"F{i}" for i in range(1, 13)},
+}
+
+
+# ===================================================================================================== één terminal
+
+class Veld(QWidget):
+    """Eén terminal: tekent het scherm van bugos_terminal.Scherm en praat met het programma (Sessie)."""
+
+    titel_veranderd = Signal()
+    gestopt = Signal()
+    belletje = Signal()
+    zoom_vraag = Signal(int)
+    menu_vraag = Signal(object)
+
+    def __init__(self, venster: "Terminal", opdracht: list[str] | None = None, map_: str | None = None,
+                 hold: bool = False):
+        super().__init__()
+        self.venster = venster
+        self.setObjectName("veld")
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
+        self.setMouseTracking(True)
+        self.setCursor(Qt.CursorShape.IBeamCursor)
+        self.setAcceptDrops(True)
+        self.setAccessibleName(t("Terminal", "Terminal"))
+        self.opdracht, self.start_map, self.hold = opdracht, map_, hold
+        self.scherm = bt.Scherm(80, 24)
+        self.sessie: bt.Sessie | None = None
+        self.code: int | None = None          # de afsluitcode als het programma klaar is
+        self.eigen_naam = ""                   # een naam die je zelf gaf (tabblad > Naam geven)
+        self.naam = t("Terminal", "Terminal")
+        self.bel_gehoord = False
+        self.schuif = 0                        # zoveel regels omhoog gescrold (0: onderaan, bij de cursor)
+        self._anker: tuple[int, int] | None = None
+        self._selectie: tuple[tuple[int, int], tuple[int, int]] | None = None
+        self._blok = False
+        self._klik_soort = 1
+        self._laatste_klik = 0
+        self._sleept = False
+        self._muis_knop: int | None = None
+        self.treffers: list[tuple[int, int, int]] = []
+        self.treffer = -1
+        self._lees_wacht: QSocketNotifier | None = None
+        self._schrijf_wacht: QSocketNotifier | None = None
+        self._cursor_aan = True
+        self._kleur_cache: dict[str, QColor] = {}
+        self._link: tuple[int, int, int, str] | None = None
+        self.marge = bugos_ui.px(10)
+
+        self.balk = QScrollBar(Qt.Orientation.Vertical, self)
+        self.balk.setObjectName("terminalbalk")
+        self.balk.setCursor(Qt.CursorShape.ArrowCursor)
+        self.balk.valueChanged.connect(self._balk_bewogen)
+        self.balk.hide()
+        self._teken_klok = QTimer(self, singleShot=True, interval=8, timeout=self._teken)
+        self._knipper_klok = QTimer(self, interval=530, timeout=self._knipper)
+        self._synchroon_klok = QTimer(self, singleShot=True, interval=150, timeout=self.update)
+        self._sleep_klok = QTimer(self, interval=50, timeout=self._sleep_scroll)
+        self._klik_klok = QTimer(self, singleShot=True, interval=QApplication.doubleClickInterval())
+        self.zet_letter(venster.inst["grootte"])
+
+    # ------------------------------------------------------------------------------------------- maten
+    def zet_letter(self, grootte: int) -> None:
+        self.letter = mono_letter(bugos_ui.px(grootte))
+        self.letters = {}
+        for vet in (False, True):
+            for schuin in (False, True):
+                f = QFont(self.letter)
+                f.setBold(vet)
+                f.setItalic(schuin)
+                self.letters[(vet, schuin)] = f
+        fm = QFontMetricsF(self.letter)
+        self.cel_b = max(1.0, fm.horizontalAdvance("M"))
+        self.cel_h = max(1.0, math.ceil(fm.height()))
+        self.basis = fm.ascent() + (self.cel_h - fm.height()) / 2
+        self.dun = max(1.0, round(self.cel_h / 14))
+        self._pas_maat()
+        self.update()
+
+    def rooster(self) -> tuple[int, int]:
+        """Hoeveel kolommen en rijen er passen."""
+        breed = self.width() - 2 * self.marge - bugos_ui.px(6)
+        hoog = self.height() - 2 * self.marge
+        return max(2, int(breed / self.cel_b)), max(1, int(hoog / self.cel_h))
+
+    def _pas_maat(self) -> None:
+        k, r = self.rooster()
+        if (k, r) != (self.scherm.kolommen, self.scherm.rijen):
+            self.scherm.maat(k, r)
+            self._selectie = None
+            if self.sessie is not None:
+                self.sessie.maat(k, r, int(k * self.cel_b), int(r * self.cel_h))
+        bw = bugos_ui.px(10)
+        self.balk.setGeometry(self.width() - bw - 2, 2, bw, self.height() - 4)
+        self._balk_bij()
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._pas_maat()
+        if self.sessie is None and self.code is None:
+            self.start()
+
+    # ------------------------------------------------------------------------------------------- het programma
+    def start(self) -> None:
+        """Start de shell (of de opdracht) in de maat van het venster."""
+        if self.sessie is not None:
+            return
+        k, r = self.rooster()
+        self.scherm.maat(k, r)
+        try:
+            self.sessie = bt.Sessie(self.opdracht, self.start_map, None, k, r)
+        except OSError as fout:
+            self.code = 127
+            self.scherm.voer_tekst("\x1b[1m" + t("Kon niet starten", "Could not start") + f":\x1b[0m {fout}\r\n")
+            self._klaar_tekst()
+            return
+        self.code = None
+        self._lees_wacht = QSocketNotifier(self.sessie.fd, QSocketNotifier.Type.Read, self)
+        self._lees_wacht.activated.connect(self._lees)
+        self._schrijf_wacht = QSocketNotifier(self.sessie.fd, QSocketNotifier.Type.Write, self)
+        self._schrijf_wacht.setEnabled(False)
+        self._schrijf_wacht.activated.connect(self._spoel)
+        self._zet_kleuren_voor_vragen()
+        self._herstart_knipper()
+
+    def herstart(self) -> None:
+        """Na 'klaar': Enter start hetzelfde opnieuw (in de map waar je was)."""
+        self.stop()
+        self.code = None
+        self.scherm.voer_tekst("\r\n")
+        self.start()
+        self.update()
+
+    def stop(self) -> None:
+        for wacht in (self._lees_wacht, self._schrijf_wacht):
+            if wacht is not None:
+                wacht.setEnabled(False)
+                wacht.deleteLater()
+        self._lees_wacht = self._schrijf_wacht = None
+        if self.sessie is not None:
+            map_ = self.sessie.map()
+            if map_:
+                self.start_map = map_
+            self.sessie.stop()
+            self.sessie = None
+
+    def bezig(self) -> str | None:
+        """Wat er nu draait (behalve de shell zelf), om te vragen voor je sluit."""
+        return self.sessie.voorgrond() if self.sessie is not None else None
+
+    def map(self) -> str | None:
+        return (self.sessie.map() if self.sessie is not None else None) or self.start_map
+
+    def _lees(self) -> None:
+        if self.sessie is None:
+            return
+        totaal = 0
+        while totaal < 1 << 20:      # hooguit 1 MB per keer, dan eerst tekenen (ook 'yes' blijft te bedienen)
+            data = self.sessie.lees()
+            if data is None:
+                self._na_uitvoer()
+                self._klaar()
+                return
+            if not data:
+                break
+            self.scherm.voer(data)
+            totaal += len(data)
+        self._na_uitvoer()
+
+    def _na_uitvoer(self) -> None:
+        s = self.scherm
+        if s.antwoord:
+            self.stuur(bytes(s.antwoord), naar_onder=False)
+            s.antwoord.clear()
+        if s.bel:
+            s.bel = 0
+            self.bel_gehoord = True
+            self.belletje.emit()
+        if self.schuif:
+            # Je kijkt terug: blijf op dezelfde regels kijken terwijl er onderaan nieuwe bijkomen.
+            nieuw = s.scherm_id() - getattr(self, "_vorige_scherm_id", s.scherm_id())
+            self.schuif = min(self.schuif + max(0, nieuw), self._max_schuif())
+        self._vorige_scherm_id = s.scherm_id()
+        if s.titel != getattr(self, "_vorige_titel", ""):
+            self._vorige_titel = s.titel
+            self.titel_veranderd.emit()
+        self._cursor_aan = True
+        self._balk_bij()
+        if s.synchroon:
+            if not self._synchroon_klok.isActive():
+                self._synchroon_klok.start()
+        else:
+            self._synchroon_klok.stop()
+            if not self._teken_klok.isActive():
+                self._teken_klok.start()
+
+    def _teken(self) -> None:
+        self.update()
+
+    def _klaar(self) -> None:
+        code = None
+        if self.sessie is not None:
+            try:
+                code = self.sessie.proces.wait(timeout=0.5)
+            except Exception:  # noqa: BLE001  (blijft hangen: dan geldt het als gestopt)
+                code = -1
+        self.stop()
+        self.code = 0 if code is None else code
+        if self.code == 0 and not self.hold:
+            self.gestopt.emit()
+            return
+        self._klaar_tekst()
+        self.titel_veranderd.emit()
+        self.update()
+
+    def _klaar_tekst(self) -> None:
+        if self.code == 0:
+            wat = t("[Klaar.", "[Done.")
+        else:
+            wat = t(f"[Gestopt met code {self.code}.", f"[Stopped with code {self.code}.")
+        uitleg = t(" Enter: opnieuw starten. Esc: tabblad sluiten.]",
+                   " Enter: start again. Esc: close the tab.]")
+        self.scherm.voer_tekst("\x1b[0m\r\n\x1b[2m" + wat + uitleg + "\x1b[0m")
+
+    def stuur(self, data: bytes, naar_onder: bool = True) -> None:
+        if self.sessie is None or not data:
+            return
+        if self.sessie.schrijf(data) and self._schrijf_wacht is not None:
+            self._schrijf_wacht.setEnabled(True)
+        if naar_onder and self.schuif:
+            self.schuif = 0
+            self._balk_bij()
+            self.update()
+
+    def _spoel(self) -> None:
+        if self.sessie is None or not self.sessie.spoel():
+            if self._schrijf_wacht is not None:
+                self._schrijf_wacht.setEnabled(False)
+
+    def _zet_kleuren_voor_vragen(self) -> None:
+        pal = self.venster.palet()
+        self.scherm.voor_hex, self.scherm.achter_hex = pal["voor"], pal["achter"]
+
+    # ------------------------------------------------------------------------------------------- scrollen
+    def _max_schuif(self) -> int:
+        return self.scherm.scherm_id() - self.scherm.eerste_id()
+
+    def zicht_id(self) -> int:
+        """Het nummer van de bovenste regel die je nu ziet."""
+        return self.scherm.scherm_id() - self.schuif
+
+    def scroll(self, regels: int) -> None:
+        """Positief: terug (omhoog)."""
+        nieuw = max(0, min(self._max_schuif(), self.schuif + regels))
+        if nieuw != self.schuif:
+            self.schuif = nieuw
+            self._balk_bij()
+            self.update()
+
+    def naar_onder(self) -> None:
+        self.scroll(-self.schuif)
+
+    def _balk_bij(self) -> None:
+        m = self._max_schuif()
+        self.schuif = min(self.schuif, m)
+        self.balk.blockSignals(True)
+        self.balk.setRange(0, m)
+        self.balk.setPageStep(self.scherm.rijen)
+        self.balk.setValue(m - self.schuif)
+        self.balk.blockSignals(False)
+        self.balk.setVisible(m > 0)
+
+    def _balk_bewogen(self, waarde: int) -> None:
+        self.schuif = self._max_schuif() - waarde
+        self.update()
+
+    # ------------------------------------------------------------------------------------------- toetsen
+    def event(self, e) -> bool:  # noqa: N802
+        if e.type() == QEvent.Type.ShortcutOverride:
+            # Een sneltoets van het venster (Ctrl+Shift+..., Ctrl+=, F11) mag; de rest is voor het programma.
+            if not self._is_venster_toets(e):
+                e.accept()
+                return True
+        if e.type() == QEvent.Type.KeyPress and e.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+            self.keyPressEvent(e)
+            return True
+        return super().event(e)
+
+    def _is_venster_toets(self, e) -> bool:
+        mods = e.modifiers()
+        ctrl = bool(mods & Qt.KeyboardModifier.ControlModifier)
+        shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+        k = e.key()
+        if k == Qt.Key.Key_F11:
+            return True
+        if ctrl and shift and k not in (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_Left, Qt.Key.Key_Right,
+                                        Qt.Key.Key_Home, Qt.Key.Key_End):
+            return True
+        if ctrl and k in (Qt.Key.Key_Equal, Qt.Key.Key_Plus, Qt.Key.Key_Minus, Qt.Key.Key_0, Qt.Key.Key_Tab,
+                          Qt.Key.Key_Backtab):
+            return True
+        return False
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        k = e.key()
+        mods = e.modifiers()
+        shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+        ctrl = bool(mods & Qt.KeyboardModifier.ControlModifier)
+        alt = bool(mods & Qt.KeyboardModifier.AltModifier)
+        if self.code is not None and self.sessie is None:
+            if k in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                self.herstart()
+            elif k == Qt.Key.Key_Escape or (ctrl and k == Qt.Key.Key_D):
+                self.gestopt.emit()
+            return
+        # Terugscrollen zonder muis (zoals Konsole): Shift+Page Up/Down, Shift+Home/End.
+        if shift and not ctrl and not alt and k in (Qt.Key.Key_PageUp, Qt.Key.Key_PageDown, Qt.Key.Key_Home,
+                                                    Qt.Key.Key_End) and not self.scherm.alt:
+            stap = {Qt.Key.Key_PageUp: self.scherm.rijen - 1, Qt.Key.Key_PageDown: -(self.scherm.rijen - 1),
+                    Qt.Key.Key_Home: self._max_schuif(), Qt.Key.Key_End: -self.schuif}[k]
+            self.scroll(stap)
+            return
+        if shift and k == Qt.Key.Key_Insert:
+            self.plak()
+            return
+        # Zoals Windows Terminal: Ctrl+C kopieert als je iets gekozen hebt (anders gewoon 'stop'), Ctrl+V plakt
+        # (niet in vim of nano: die gebruiken Ctrl+V zelf).
+        if ctrl and not shift and not alt and k == Qt.Key.Key_C and self.heeft_selectie():
+            self.kopieer()
+            self.wis_selectie()
+            return
+        if ctrl and not shift and not alt and k == Qt.Key.Key_V and not self.scherm.alt:
+            self.plak()
+            return
+        naam = TOETSNAMEN.get(k, "")
+        tekst = e.text()
+        if ctrl and Qt.Key.Key_A <= k <= Qt.Key.Key_Z:
+            tekst = chr(k).lower()
+        elif ctrl and k == Qt.Key.Key_Space:
+            tekst = " "
+        if naam == "Tab" and k == Qt.Key.Key_Backtab:
+            shift = True
+        data = bt.toets(naam, tekst, shift=shift, alt=alt, ctrl=ctrl, app_cursor=self.scherm.app_cursor)
+        if data:
+            self.stuur(data)
+            self._herstart_knipper()
+            if self.heeft_selectie() and naam not in ("", "Escape"):
+                self.wis_selectie()
+        else:
+            super().keyPressEvent(e)
+
+    def inputMethodEvent(self, e) -> None:  # noqa: N802
+        if e.commitString():
+            self.stuur(e.commitString().encode("utf-8", "replace"))
+        e.accept()
+
+    def focusInEvent(self, e) -> None:  # noqa: N802
+        super().focusInEvent(e)
+        if self.scherm.focus_melden:
+            self.stuur(b"\x1b[I", naar_onder=False)
+        self._herstart_knipper()
+
+    def focusOutEvent(self, e) -> None:  # noqa: N802
+        super().focusOutEvent(e)
+        if self.scherm.focus_melden:
+            self.stuur(b"\x1b[O", naar_onder=False)
+        self._knipper_klok.stop()
+        self._cursor_aan = True
+        self.update()
+
+    def focusNextPrevChild(self, volgende: bool) -> bool:  # noqa: N802
+        return False
+
+    def _herstart_knipper(self) -> None:
+        self._cursor_aan = True
+        knipper = self.scherm.cursor_knippert
+        if knipper is None:
+            knipper = self.venster.inst["knipperen"]
+        if knipper and self.hasFocus():
+            self._knipper_klok.start()
+        else:
+            self._knipper_klok.stop()
+        self.update()
+
+    def _knipper(self) -> None:
+        self._cursor_aan = not self._cursor_aan
+        self.update(self._cursor_rect().toAlignedRect().adjusted(-2, -2, 2, 2))
+
+    # ------------------------------------------------------------------------------ kiezen, kopiëren, plakken
+    def heeft_selectie(self) -> bool:
+        return self._selectie is not None and self._selectie[0] != self._selectie[1]
+
+    def selectie(self) -> tuple[tuple[int, int], tuple[int, int]] | None:
+        if not self.heeft_selectie():
+            return None
+        a, b = sorted(self._selectie)
+        return a, b
+
+    def wis_selectie(self) -> None:
+        if self._selectie is not None:
+            self._selectie = None
+            self.update()
+
+    def kies_alles(self) -> None:
+        s = self.scherm
+        self._blok = False
+        self._selectie = ((s.eerste_id(), 0), (s.scherm_id() + s.rijen - 1, s.kolommen))
+        self.update()
+
+    def gekozen_tekst(self) -> str:
+        sel = self.selectie()
+        if sel is None:
+            return ""
+        return self.scherm.tekst_tussen(sel[0], sel[1], blok=self._blok)
+
+    def kopieer(self) -> bool:
+        tekst = self.gekozen_tekst()
+        if tekst:
+            QGuiApplication.clipboard().setText(tekst)
+        return bool(tekst)
+
+    def plak(self, tekst: str | None = None) -> None:
+        if tekst is None:
+            tekst = QGuiApplication.clipboard().text()
+        if not tekst or self.sessie is None:
+            return
+        haakjes = self.scherm.haakjes_plakken
+        if bt.plakken_is_riskant(tekst, haakjes):
+            aantal = len(tekst.replace("\r\n", "\n").rstrip("\n").split("\n"))
+            if not vraag_ja(self, t(f"{aantal} regels plakken?", f"Paste {aantal} lines?"),
+                            t("In de terminal wordt elke regel meteen uitgevoerd, alsof je na elke regel op Enter "
+                              "drukt. Plak alleen iets waarvan je weet wat het doet.",
+                              "In the terminal every line runs straight away, as if you press Enter after each "
+                              "line. Only paste something you know what it does."),
+                            t("Toch plakken", "Paste anyway"), enter_is_nee=True):
+                return
+        self.stuur(bt.plak(tekst, haakjes))
+        self.setFocus()
+
+    # ------------------------------------------------------------------------------------------- muis
+    def cel_op(self, pos: QPointF, grens: bool = False) -> tuple[int, int]:
+        """(regel-id, kolom) onder de muis. grens: de dichtstbijzijnde rand tussen twee vakjes (om te kiezen)."""
+        rij = int((pos.y() - self.marge) // self.cel_h)
+        rij = max(0, min(self.scherm.rijen - 1, rij))
+        x = (pos.x() - self.marge) / self.cel_b
+        kol = round(x) if grens else int(math.floor(x))
+        kol = max(0, min(self.scherm.kolommen if grens else self.scherm.kolommen - 1, kol))
+        return self.zicht_id() + rij, kol
+
+    def _muis_voor_programma(self, e) -> bool:
+        """Wil het programma de muis zelf (htop, mc)? Met Shift ingedrukt kies je toch gewoon tekst."""
+        return bool(self.scherm.muis) and not (e.modifiers() & Qt.KeyboardModifier.ShiftModifier) and \
+            self.sessie is not None
+
+    def _stuur_muis(self, knop: int, pos: QPointF, soort: str, mods) -> None:
+        rij = max(0, min(self.scherm.rijen - 1, int((pos.y() - self.marge) // self.cel_h)))
+        kol = max(0, min(self.scherm.kolommen - 1, int((pos.x() - self.marge) // self.cel_b)))
+        self.stuur(bt.muis(knop, kol, rij, soort, self.scherm.muis_sgr,
+                           shift=bool(mods & Qt.KeyboardModifier.ShiftModifier),
+                           alt=bool(mods & Qt.KeyboardModifier.AltModifier),
+                           ctrl=bool(mods & Qt.KeyboardModifier.ControlModifier)), naar_onder=False)
+
+    @staticmethod
+    def _knop_nummer(knop) -> int | None:
+        return {Qt.MouseButton.LeftButton: 0, Qt.MouseButton.MiddleButton: 1,
+                Qt.MouseButton.RightButton: 2}.get(knop)
+
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        self.setFocus()
+        pos = e.position()
+        if self._muis_voor_programma(e) and self._knop_nummer(e.button()) is not None:
+            self._muis_knop = self._knop_nummer(e.button())
+            self._stuur_muis(self._muis_knop, pos, "druk", e.modifiers())
+            return
+        if e.button() == Qt.MouseButton.LeftButton:
+            link = self._link_op(pos)
+            if link and e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                QDesktopServices.openUrl(QUrl(link[3]))
+                return
+            # Een, twee of drie keer klikken: een letter, een woord, een hele regel (drie: vlak na een dubbelklik).
+            drie = self._klik_klok.isActive() and self._klik_soort == 2
+            self._begin_kiezen(pos, 3 if drie else 1, e.modifiers())
+        elif e.button() == Qt.MouseButton.MiddleButton:
+            self.plak(QGuiApplication.clipboard().text(QGuiApplication.clipboard().Mode.Selection))
+        elif e.button() == Qt.MouseButton.RightButton:
+            self.menu_vraag.emit(e.globalPosition().toPoint())
+
+    def _begin_kiezen(self, pos: QPointF, soort: int, mods) -> None:
+        self._klik_soort = soort
+        self._klik_klok.start()
+        self._blok = bool(mods & Qt.KeyboardModifier.AltModifier)
+        plek = self.cel_op(pos, grens=soort == 1)
+        self._anker = plek
+        self._sleept = True
+        if soort == 1:
+            self._selectie = (plek, plek)
+        else:
+            self._kies_tot(pos)
+        self.update()
+
+    def _kies_tot(self, pos: QPointF) -> None:
+        if self._anker is None:
+            return
+        if self._klik_soort == 1:
+            self._selectie = (self._anker, self.cel_op(pos, grens=True))
+            return
+        a_rid, a_kol = self._anker
+        b_rid, b_kol = self.cel_op(pos)
+        if self._klik_soort == 2:
+            ab, ae = self.scherm.woord_om(a_rid, a_kol)
+            bb, be = self.scherm.woord_om(b_rid, b_kol)
+            if (b_rid, b_kol) >= (a_rid, a_kol):
+                self._selectie = ((a_rid, ab), (b_rid, be))
+            else:
+                self._selectie = ((b_rid, bb), (a_rid, ae))
+        else:
+            boven, onder = sorted((a_rid, b_rid))
+            self._selectie = ((boven, 0), (onder, self.scherm.kolommen))
+
+    def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        pos = e.position()
+        if self._muis_voor_programma(e):
+            if self._muis_knop is not None and self.scherm.muis in (1002, 1003):
+                self._stuur_muis(self._muis_knop, pos, "beweeg", e.modifiers())
+            elif self._muis_knop is None and self.scherm.muis == 1003:
+                self._stuur_muis(3, pos, "beweeg", e.modifiers())
+            return
+        if self._sleept and e.buttons() & Qt.MouseButton.LeftButton:
+            self._kies_tot(pos)
+            buiten = pos.y() < self.marge or pos.y() > self.height() - self.marge
+            if buiten and not self._sleep_klok.isActive():
+                self._sleep_klok.start()
+            elif not buiten:
+                self._sleep_klok.stop()
+            self.update()
+            return
+        link = self._link_op(pos)
+        if link != self._link:
+            self._link = link
+            self.setCursor(Qt.CursorShape.PointingHandCursor if link else Qt.CursorShape.IBeamCursor)
+            self.setToolTip(t(f"Ctrl+klik om te openen: {link[3]}", f"Ctrl+click to open: {link[3]}")
+                            if link else "")
+            self.update()
+
+    def _sleep_scroll(self) -> None:
+        pos = self.mapFromGlobal(self.cursor().pos())
+        if pos.y() < self.marge:
+            self.scroll(1)
+        elif pos.y() > self.height() - self.marge:
+            self.scroll(-1)
+        else:
+            self._sleep_klok.stop()
+            return
+        self._kies_tot(QPointF(pos))
+        self.update()
+
+    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        if self._muis_knop is not None:
+            if self._muis_voor_programma(e):
+                self._stuur_muis(self._muis_knop, e.position(), "los", e.modifiers())
+            self._muis_knop = None
+            return
+        self._sleep_klok.stop()
+        if self._sleept:
+            self._sleept = False
+            tekst = self.gekozen_tekst()
+            if tekst:     # zoals overal op Linux: gekozen tekst plak je met de middelste muisknop
+                QGuiApplication.clipboard().setText(tekst, QGuiApplication.clipboard().Mode.Selection)
+            elif self._klik_soort == 1:
+                self._selectie = None
+            self.update()
+
+    def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton and not self._muis_voor_programma(e):
+            self._begin_kiezen(e.position(), 2, e.modifiers())
+        else:
+            self.mousePressEvent(e)
+
+    def wheelEvent(self, e) -> None:  # noqa: N802
+        hoek = e.angleDelta().y()
+        if not hoek:
+            return
+        if e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self.zoom_vraag.emit(1 if hoek > 0 else -1)
+            return
+        stappen = max(1, round(abs(hoek) / 40))
+        if self._muis_voor_programma(e):
+            for _ in range(min(stappen, 10)):
+                self._stuur_muis(64 if hoek > 0 else 65, e.position(), "druk", e.modifiers())
+            return
+        if self.scherm.alt and self.scherm.alt_scrollen:
+            # less, man, vim zonder muis: het wiel wordt pijltjes (zoals in andere terminals).
+            self.stuur(bt.toets("Up" if hoek > 0 else "Down", app_cursor=self.scherm.app_cursor) * stappen,
+                       naar_onder=False)
+            return
+        self.scroll(stappen if hoek > 0 else -stappen)
+
+    def leaveEvent(self, e) -> None:  # noqa: N802
+        super().leaveEvent(e)
+        if self._link:
+            self._link = None
+            self.update()
+
+    def _link_op(self, pos: QPointF) -> tuple[int, int, int, str] | None:
+        rid, kol = self.cel_op(pos)
+        rg = self.scherm.regel_op(rid)
+        if rg is None:
+            return None
+        tekst, kolommen = self.scherm.regel_tekst(rg)
+        for b, e, adres in bt.links_in(tekst):
+            if kolommen and kolommen[b] <= kol <= kolommen[min(e, len(kolommen)) - 1]:
+                return rid, kolommen[b], kolommen[min(e, len(kolommen)) - 1] + 1, adres
+        return None
+
+    def link_onder(self, pos) -> str | None:
+        link = self._link_op(QPointF(self.mapFromGlobal(pos)))
+        return link[3] if link else None
+
+    # ------------------------------------------------------------------------------------------- slepen
+    def dragEnterEvent(self, e) -> None:  # noqa: N802
+        if e.mimeData().hasUrls() or e.mimeData().hasText():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e) -> None:  # noqa: N802
+        md = e.mimeData()
+        paden = [u.toLocalFile() for u in md.urls() if u.isLocalFile()]
+        if paden:
+            self.stuur(bt.citeer_paden(paden).encode("utf-8", "replace"))
+        elif md.hasText():
+            self.plak(md.text())
+        e.acceptProposedAction()
+        self.setFocus()
+
+    # ------------------------------------------------------------------------------------------- zoeken
+    def zoek(self, term: str, hoofdletters: bool) -> None:
+        self.treffers = self.scherm.zoek(term, hoofdletters)
+        self.treffer = len(self.treffers) - 1    # de onderste: wat het laatst voorbij kwam
+        self._toon_treffer()
+
+    def volgende_treffer(self, omhoog: bool) -> None:
+        if not self.treffers:
+            return
+        self.treffer = (self.treffer + (-1 if omhoog else 1)) % len(self.treffers)
+        self._toon_treffer()
+
+    def _toon_treffer(self) -> None:
+        if 0 <= self.treffer < len(self.treffers):
+            rid = self.treffers[self.treffer][0]
+            boven = self.zicht_id()
+            if not boven <= rid < boven + self.scherm.rijen:
+                midden = rid - self.scherm.rijen // 2
+                self.schuif = max(0, min(self._max_schuif(), self.scherm.scherm_id() - midden))
+                self._balk_bij()
+        self.update()
+
+    def wis_zoeken(self) -> None:
+        self.treffers, self.treffer = [], -1
+        self.update()
+
+    def wis(self) -> None:
+        """Alles wissen (ook de geschiedenis); de shell tekent zijn regel opnieuw (Ctrl+L)."""
+        s = self.scherm
+        if s.alt:
+            return
+        s.wis_geschiedenis()
+        bewaar = s.regels[s.y]
+        s.regels = [s._nieuwe_regel() for _ in range(s.rijen)]
+        s.regels[0] = bewaar
+        s.y = 0
+        self.schuif = 0
+        self._selectie = None
+        self.wis_zoeken()
+        self._balk_bij()
+        self.stuur(b"\x0c")
+        self.update()
+
+    # ------------------------------------------------------------------------------------------- tekenen
+    def _kleur(self, hx: str) -> QColor:
+        c = self._kleur_cache.get(hx)
+        if c is None:
+            c = self._kleur_cache[hx] = QColor(hx)
+        return c
+
+    def _kleuren(self, st: bt.Stijl, pal: dict) -> tuple[QColor, QColor | None]:
+        """De kleur van de letter en van het vakje (None: de gewone achtergrond)."""
+        voor = st.voor
+        if st.vet and 0 <= voor < 8:
+            voor += 8      # vet is fel, zoals in de meeste terminals
+        std_voor, std_achter = pal["voor"], pal["achter"]
+        if self.scherm.omgekeerd_scherm:
+            std_voor, std_achter = std_achter, std_voor
+        v = bt.kleur_hex(voor, pal["ansi"], std_voor)
+        a = bt.kleur_hex(st.achter, pal["ansi"], std_achter) if st.achter >= 0 else None
+        if st.omgekeerd:
+            v, a = (a or std_achter), v
+        if st.zwak:
+            v = QColor(v)
+            ach = QColor(a or std_achter)
+            v = QColor(round(v.red() * .6 + ach.red() * .4), round(v.green() * .6 + ach.green() * .4),
+                       round(v.blue() * .6 + ach.blue() * .4)).name()
+        return self._kleur(v), (self._kleur(a) if a else None)
+
+    def _cursor_rect(self) -> QRectF:
+        s = self.scherm
+        rij = s.scherm_id() + s.y - self.zicht_id()
+        return QRectF(self.marge + s.x * self.cel_b, self.marge + rij * self.cel_h, self.cel_b, self.cel_h)
+
+    def paintEvent(self, e) -> None:  # noqa: N802
+        if self.scherm.synchroon and self._synchroon_klok.isActive():
+            return     # het programma is nog een heel scherm aan het tekenen: straks in één keer
+        p = QPainter(self)
+        pal = self.venster.palet()
+        s = self.scherm
+        achter = pal["voor"] if s.omgekeerd_scherm else pal["achter"]
+        p.fillRect(self.rect(), self._kleur(achter))
+        boven = self.zicht_id()
+        sel = self.selectie()
+        sel_kleur = QColor(K["accent"])
+        sel_kleur.setAlpha(80 if bugos_ui.DONKER or self.venster.donker() else 60)
+        zoek_kleur = QColor(K["accent"])
+        zoek_kleur.setAlpha(70)
+        nu_kleur = QColor(K["accent"])
+        treffers_per_regel: dict[int, list[tuple[int, int, bool]]] = {}
+        for i, (rid, b, en) in enumerate(self.treffers):
+            if boven <= rid < boven + s.rijen:
+                treffers_per_regel.setdefault(rid, []).append((b, en, i == self.treffer))
+        rechts = self.width()
+        for rij in range(s.rijen):
+            rid = boven + rij
+            rg = s.regel_op(rid)
+            if rg is None:
+                continue
+            y = self.marge + rij * self.cel_h
+            stukken = s.stukken(rg)
+            kleuren = [self._kleuren(st, pal) for _x, _tx, st, _w in stukken]
+            # 1. de achtergrond van gekleurde vakjes
+            for (x, _tx, _st, w), (_v, a) in zip(stukken, kleuren):
+                if a is not None:
+                    links = self.marge + x * self.cel_b
+                    eind = links + w * self.cel_b
+                    if x + w >= s.kolommen:
+                        eind = rechts     # tot de rand, zoals een balk in htop of mc
+                    p.fillRect(QRectF(links, y, eind - links, self.cel_h), a)
+            # 2. zoeken en kiezen
+            for b, en, nu in treffers_per_regel.get(rid, []):
+                p.fillRect(QRectF(self.marge + b * self.cel_b, y, (en - b) * self.cel_b, self.cel_h),
+                           nu_kleur if nu else zoek_kleur)
+            if sel is not None:
+                (r1, k1), (r2, k2) = sel
+                if self._blok:
+                    k1, k2 = sorted((k1, k2))
+                if r1 <= rid <= r2:
+                    van = k1 if (rid == r1 or self._blok) else 0
+                    tot = k2 if (rid == r2 or self._blok) else s.kolommen
+                    if tot > van:
+                        p.fillRect(QRectF(self.marge + van * self.cel_b, y, (tot - van) * self.cel_b, self.cel_h),
+                                   sel_kleur)
+            # 3. de letters
+            for (x, tekst, st, w), (v, _a) in zip(stukken, kleuren):
+                if st.verborgen or tekst.isspace() and not (st.onder or st.door):
+                    continue
+                if st.knipper and not self._cursor_aan and self.hasFocus():
+                    continue
+                links = self.marge + x * self.cel_b
+                for nu in treffers_per_regel.get(rid, []):
+                    if nu[2] and nu[0] <= x < nu[1]:
+                        v = self._kleur(pal["achter"] if not self.venster.donker() else "#FFFFFF")
+                self._teken_tekst(p, links, y, tekst, st, w, v)
+            # Een adres onder de muis: onderstreept in het accent.
+            if self._link and self._link[0] == rid:
+                _r, b, en, _adres = self._link
+                p.fillRect(QRectF(self.marge + b * self.cel_b, y + self.cel_h - self.dun - 1,
+                                  (en - b) * self.cel_b, self.dun), self._kleur(K["accent"]))
+        self._teken_cursor(p, pal)
+        p.end()
+
+    def _teken_tekst(self, p: QPainter, links: float, y: float, tekst: str, st: bt.Stijl, w: int,
+                     kleur: QColor) -> None:
+        if len(tekst) == 1 or (len(tekst) > 1 and not tekst.isascii()):
+            c = tekst[0]
+            if self._teken_bijzonder(p, links, y, c, kleur, w):
+                return
+        p.setFont(self.letters[(st.vet, st.schuin)])
+        p.setPen(kleur)
+        p.drawText(QPointF(links, y + self.basis), tekst)
+        breed = w * self.cel_b
+        if st.onder:
+            onder = y + self.basis + max(1.0, self.dun)
+            p.fillRect(QRectF(links, onder, breed, self.dun), kleur)
+            if st.onder == 2:
+                p.fillRect(QRectF(links, onder + 2 * self.dun, breed, self.dun), kleur)
+        if st.door:
+            p.fillRect(QRectF(links, y + self.cel_h / 2, breed, self.dun), kleur)
+
+    def _teken_bijzonder(self, p: QPainter, links: float, y: float, c: str, kleur: QColor, w: int) -> bool:
+        """Lijntjes, blokjes en de pijlen van Powerline zelf tekenen, precies tot de rand van het vakje."""
+        b, h = self.cel_b, self.cel_h
+        lijn = bt.kader_lijnen(c)
+        if lijn is not None:
+            boven, rechts, onder, links_, rond = lijn
+            cx, cy = links + b / 2, y + h / 2
+            dik = {1: self.dun, 2: self.dun * 2, 3: self.dun}
+            p.save()
+            p.setRenderHint(QPainter.RenderHint.Antialiasing, rond)
+            if rond:
+                pen = QPen(kleur, self.dun)
+                pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+                p.setPen(pen)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                pad = QPainterPath()
+                r = min(b, h) / 2
+                ex = links + b if rechts else links
+                ey = y + h if onder else y
+                pad.moveTo(cx, ey)
+                pad.lineTo(cx, cy + (r if onder else -r))
+                pad.quadTo(cx, cy, cx + (r if rechts else -r), cy)
+                pad.lineTo(ex, cy)
+                p.drawPath(pad)
+                p.restore()
+                return True
+            for kant, gewicht in ((0, boven), (1, rechts), (2, onder), (3, links_)):
+                if not gewicht:
+                    continue
+                d = dik[gewicht]
+                verschuif = (-self.dun * 1.5, self.dun * 1.5) if gewicht == 3 else (0.0,)
+                for o in verschuif:
+                    if kant in (0, 2):
+                        y0, y1 = (y, cy + d / 2) if kant == 0 else (cy - d / 2, y + h)
+                        p.fillRect(QRectF(cx - d / 2 + o, y0, d, y1 - y0), kleur)
+                    else:
+                        x0, x1 = (cx - d / 2, links + b) if kant == 1 else (links, cx + d / 2)
+                        p.fillRect(QRectF(x0, cy - d / 2 + o, x1 - x0, d), kleur)
+            p.restore()
+            return True
+        vlakken = bt.blok_vlakken(c)
+        if vlakken is not None:
+            for x0, y0, x1, y1, dek in vlakken:
+                k = QColor(kleur)
+                k.setAlphaF(dek)
+                p.fillRect(QRectF(links + x0 * b, y + y0 * h, (x1 - x0) * b, (y1 - y0) * h), k)
+            return True
+        if c in "":
+            p.save()
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            pad = QPainterPath()
+            naar_rechts = c in ""
+            punt = QPointF(links + b if naar_rechts else links, y + h / 2)
+            basis_x = links if naar_rechts else links + b
+            pad.moveTo(basis_x, y)
+            pad.lineTo(punt)
+            pad.lineTo(basis_x, y + h)
+            if c in "":
+                pad.closeSubpath()
+                p.fillPath(pad, kleur)
+            else:
+                p.setPen(QPen(kleur, self.dun))
+                p.drawPath(pad)
+            p.restore()
+            return True
+        return False
+
+    def _teken_cursor(self, p: QPainter, pal: dict) -> None:
+        s = self.scherm
+        if not s.cursor_zichtbaar or (self.code is not None and self.sessie is None):
+            return
+        r = self._cursor_rect()
+        if r.bottom() <= 0 or r.top() >= self.height():
+            return
+        accent = self._kleur(K["accent"])
+        if not self.hasFocus():
+            p.setPen(QPen(accent, 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRect(r.adjusted(0.5, 0.5, -0.5, -0.5))
+            return
+        if not self._cursor_aan:
+            return
+        vorm = s.cursorvorm or self.venster.inst["cursor"]
+        dik = max(2.0, self.dun * 2)
+        if vorm == "blok":
+            rg = s.regel_op(s.scherm_id() + s.y)
+            p.fillRect(r, accent)
+            if rg is not None and s.x < len(rg.tekens) and rg.tekens[s.x] not in ("", " "):
+                st = rg.stijlen[s.x]
+                p.setFont(self.letters[(st.vet, st.schuin)])
+                p.setPen(self._kleur("#FFFFFF"))
+                p.drawText(QPointF(r.left(), r.top() + self.basis), rg.tekens[s.x])
+        elif vorm == "lijn":
+            p.fillRect(QRectF(r.left(), r.bottom() - dik, r.width(), dik), accent)
+        else:
+            p.fillRect(QRectF(r.left(), r.top(), dik, r.height()), accent)
+
+    def thema_veranderd(self) -> None:
+        self._kleur_cache.clear()
+        self._zet_kleuren_voor_vragen()
+        self.update()
+
+
+# ===================================================================================================== zoeken
+
+class Zoekbalk(QFrame):
+    """Zoeken (Ctrl+Shift+F) in alles wat er voorbij kwam, zwevend rechtsboven."""
+
+    def __init__(self, venster: "Terminal"):
+        super().__init__()
+        self.venster = venster
+        self.setObjectName("zoekbalk")
+        schaduw = QGraphicsDropShadowEffect(self)
+        schaduw.setBlurRadius(28)
+        schaduw.setOffset(0, 6)
+        schaduw.setColor(QColor(0, 0, 0, 60))
+        self.setGraphicsEffect(schaduw)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(10, 8, 10, 8)
+        lay.setSpacing(6)
+        self.veld = QLineEdit()
+        self.veld.setPlaceholderText(t("Zoeken", "Find"))
+        self.veld.setAccessibleName(t("Zoeken naar", "Find what"))
+        self.veld.setClearButtonEnabled(True)
+        self.veld.textChanged.connect(lambda _t: self.zoek())
+        self.veld.returnPressed.connect(
+            lambda: self.stap(not QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier))
+        self.veld.installEventFilter(self)
+        lay.addWidget(self.veld, 1)
+        self.teller = label("", "klein", wrap=False)
+        self.teller.setMinimumWidth(bugos_ui.px(84))
+        lay.addWidget(self.teller)
+        self.omhoog = ronde_knop("boven", t("Eerder (Enter)", "Earlier (Enter)"), klein=True)
+        self.omhoog.clicked.connect(lambda: self.stap(True))
+        self.omlaag = ronde_knop("onder", t("Later (Shift+Enter)", "Later (Shift+Enter)"), klein=True)
+        self.omlaag.clicked.connect(lambda: self.stap(False))
+        lay.addWidget(self.omhoog)
+        lay.addWidget(self.omlaag)
+        self.hoofdletters = QCheckBox(t("Hoofdletters", "Match case"))
+        self.hoofdletters.toggled.connect(lambda _a: self.zoek())
+        lay.addWidget(self.hoofdletters)
+        self.dicht = ronde_knop("kruis", t("Zoeken sluiten (Esc)", "Close find (Esc)"), klein=True)
+        self.dicht.clicked.connect(self.sluit)
+        lay.addWidget(self.dicht)
+        self.thema_veranderd()
+
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802
+        if obj is self.veld and e.type() == QEvent.Type.KeyPress and e.key() == Qt.Key.Key_Escape:
+            self.sluit()
+            return True
+        return super().eventFilter(obj, e)
+
+    def stap(self, omhoog: bool) -> None:
+        """Naar de vorige plek (omhoog: eerder voorbij gekomen) of de volgende."""
+        self.venster.veld().volgende_treffer(bool(omhoog))
+        self.teller_bij()
+
+    def zoek(self) -> None:
+        self.venster.veld().zoek(self.veld.text(), self.hoofdletters.isChecked())
+        self.teller_bij()
+
+    def teller_bij(self) -> None:
+        v = self.venster.veld()
+        if not self.veld.text():
+            self.teller.setText("")
+        elif not v.treffers:
+            self.teller.setText(t("Niet gevonden", "Not found"))
+        else:
+            self.teller.setText(t(f"{v.treffer + 1} van {len(v.treffers)}", f"{v.treffer + 1} of {len(v.treffers)}"))
+
+    def sluit(self) -> None:
+        self.hide()
+        self.venster.veld().wis_zoeken()
+        self.venster.veld().setFocus()
+
+    def thema_veranderd(self) -> None:
+        self.setStyleSheet(f"""
+            QFrame#zoekbalk {{ background: {K['vlak']}; border: 1px solid {K['rand_sterk']};
+                border-radius: {bugos_ui.px(14)}px; }}
+        """)
+
+
+class TabKnop(QPushButton):
+    """Het kruisje op een tabblad."""
+
+    def __init__(self, tip: str, kleur: str):
+        super().__init__()
+        self.setObjectName("tabknop")
+        self.setToolTip(tip)
+        self.setAccessibleName(tip)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedSize(QSize(bugos_ui.px(22), bugos_ui.px(22)))
+        self.setIconSize(QSize(14, 14))
+        self.setIcon(lijn_icoon("kruis", kleur, 14, gekozen=None))
+
+
+# ===================================================================================================== het venster
+
+class Terminal(QWidget):
+    def __init__(self, args: dict):
+        super().__init__()
+        self.setObjectName("terminal")
+        self.inst = lees_instellingen()
+        self.args = args
+        self.namen = plek_namen()
+        self.resize(*bugos_ui.schermmaat((bugos_ui.px(900), bugos_ui.px(560)))[0])
+        self.setMinimumSize(360, 220)
+        self.setWindowTitle(t("Terminal", "Terminal"))
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        boven = QWidget()
+        boven.setObjectName("boven")
+        bl = QHBoxLayout(boven)
+        bl.setContentsMargins(bugos_ui.px(10), bugos_ui.px(8), bugos_ui.px(8), 0)
+        bl.setSpacing(4)
+        self.tabs = QTabBar()
+        self.tabs.setObjectName("tabs")
+        self.tabs.setMovable(True)
+        self.tabs.setExpanding(False)
+        self.tabs.setDocumentMode(True)
+        self.tabs.setElideMode(Qt.TextElideMode.ElideMiddle)
+        self.tabs.setIconSize(QSize(16, 16))
+        self.tabs.setUsesScrollButtons(True)
+        self.tabs.setDrawBase(False)
+        self.tabs.currentChanged.connect(self._tab_gekozen)
+        self.tabs.tabMoved.connect(self._tab_verschoven)
+        self.tabs.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tabs.customContextMenuRequested.connect(self._tab_menu)
+        self.tabs.tabBarDoubleClicked.connect(lambda i: self.nieuw() if i < 0 else self.geef_naam(i))
+        bl.addWidget(self.tabs, 0, Qt.AlignmentFlag.AlignBottom)
+        self.plus = ronde_knop("plus", t("Nieuw tabblad (Ctrl+Shift+T)", "New tab (Ctrl+Shift+T)"), klein=True)
+        self.plus.setObjectName("balkknop")
+        self.plus.clicked.connect(lambda: self.nieuw())
+        bl.addWidget(self.plus, 0, Qt.AlignmentFlag.AlignVCenter)
+        bl.addStretch(1)
+        self.meer = ronde_knop("meer", t("Meer", "More"), klein=True)
+        self.meer.setObjectName("balkknop")
+        self.meer.clicked.connect(lambda: self.menu.exec(self.meer.mapToGlobal(self.meer.rect().bottomLeft())))
+        bl.addWidget(self.meer, 0, Qt.AlignmentFlag.AlignVCenter)
+        lay.addWidget(boven)
+
+        self.midden = QWidget()
+        self.midden.setObjectName("midden")
+        ml = QVBoxLayout(self.midden)
+        ml.setContentsMargins(0, 0, 0, 0)
+        self.stapel = QStackedWidget()
+        ml.addWidget(self.stapel)
+        lay.addWidget(self.midden, 1)
+        self.zoekbalk = Zoekbalk(self)
+        self.zoekbalk.setParent(self.midden)
+        self.zoekbalk.hide()
+        self.midden.installEventFilter(self)
+
+        self._maak_acties()
+        self._titel_klok = QTimer(self, interval=1000, timeout=self._namen_bij)
+        self._titel_klok.start()
+        self.thema_veranderd()
+        map_ = args.get("map") or self._begin_map()
+        self.nieuw(map_, args.get("opdracht"), bool(args.get("hold")))
+
+    @staticmethod
+    def _begin_map() -> str:
+        try:
+            nu = os.getcwd()
+        except OSError:
+            nu = ""
+        return nu if nu and nu != "/" else os.path.expanduser("~")
+
+    # ------------------------------------------------------------------------------------------- kleuren
+    def donker(self) -> bool:
+        keuze = self.inst["kleuren"]
+        return bugos_ui.DONKER if keuze == "systeem" else keuze == "donker"
+
+    def palet(self) -> dict:
+        return bt.PALETTEN["donker" if self.donker() else "licht"]
+
+    def balk_kleuren(self) -> dict[str, str]:
+        """De kleuren van de tabbalk, uit die van de terminal zelf (ook als de terminal 'altijd donker' is en de
+        rest van BugOS licht): de balk iets lichter (donker) of grijzer (licht) dan het vlak eronder."""
+        pal = self.palet()
+        donker = self.donker()
+
+        def meng(a: str, b: str, f: float) -> str:
+            ca, cb = QColor(a), QColor(b)
+            return QColor(*(round(x + (y - x) * f) for x, y in zip(ca.getRgb()[:3], cb.getRgb()[:3]))).name()
+        vlak, voor = pal["achter"], pal["voor"]
+        return {"vlak": vlak, "balk": meng(vlak, "#FFFFFF" if donker else "#000000", .055 if donker else .045),
+                "tekst": voor, "tekst2": meng(voor, vlak, .35), "wijs": meng(vlak, voor, .09),
+                "wijs2": meng(vlak, voor, .16)}
+
+    # ------------------------------------------------------------------------------------------- acties en menu
+    def _actie(self, tekst: str, toetsen: list[str], doe, icoon: str = "") -> QAction:
+        a = QAction(tekst, self)
+        if toetsen:
+            a.setShortcuts([QKeySequence(k) for k in toetsen])
+            a.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        a.triggered.connect(lambda _c=False: doe())
+        if icoon:
+            a.setIcon(lijn_icoon(icoon, "tekst2", 18))
+        self.addAction(a)
+        return a
+
+    def _maak_acties(self) -> None:
+        self.a_nieuw = self._actie(t("Nieuw tabblad", "New tab"), ["Ctrl+Shift+T"], lambda: self.nieuw(), "plus")
+        self.a_venster = self._actie(t("Nieuw venster", "New window"), ["Ctrl+Shift+N"], self.nieuw_venster,
+                                     "terminal")
+        self.a_sluit = self._actie(t("Tabblad sluiten", "Close tab"), ["Ctrl+Shift+W"],
+                                   lambda: self.sluit_tab(self.tabs.currentIndex()), "kruis")
+        self.a_kopieer = self._actie(t("Kopiëren", "Copy"), ["Ctrl+Shift+C"], lambda: self.veld().kopieer(),
+                                     "kopieer")
+        self.a_plak = self._actie(t("Plakken", "Paste"), ["Ctrl+Shift+V"], lambda: self.veld().plak(), "plak")
+        self.a_alles = self._actie(t("Alles selecteren", "Select all"), ["Ctrl+Shift+A"],
+                                   lambda: self.veld().kies_alles())
+        self.a_zoek = self._actie(t("Zoeken…", "Find…"), ["Ctrl+Shift+F"], self.zoek_open, "zoek")
+        self.a_wis = self._actie(t("Wissen", "Clear"), ["Ctrl+Shift+K"], lambda: self.veld().wis(), "gum")
+        self.a_groter = self._actie(t("Groter", "Bigger"), ["Ctrl+=", "Ctrl++", "Ctrl+Shift+="],
+                                    lambda: self.zoom(1), "inzoomen")
+        self.a_kleiner = self._actie(t("Kleiner", "Smaller"), ["Ctrl+-"], lambda: self.zoom(-1), "uitzoomen")
+        self.a_gewoon = self._actie(t("Gewone grootte", "Normal size"), ["Ctrl+0"],
+                                    lambda: self.zoom(STANDAARD["grootte"] - self.inst["grootte"]))
+        self.a_volgende = self._actie(t("Volgend tabblad", "Next tab"), ["Ctrl+Tab"], lambda: self._wissel(1))
+        self.a_vorige = self._actie(t("Vorig tabblad", "Previous tab"), ["Ctrl+Shift+Tab", "Ctrl+Backtab"],
+                                    lambda: self._wissel(-1))
+        self.a_scherm = self._actie(t("Volledig scherm", "Full screen"), ["F11"], self._volledig, "vol_scherm")
+        self.a_map = self._actie(t("Deze map openen in Bestanden", "Open this folder in Files"), [],
+                                 self.open_in_bestanden, "map")
+
+        self.menu = QMenu(self)
+        for a in (self.a_nieuw, self.a_venster):
+            self.menu.addAction(a)
+        self.menu.addSeparator()
+        for a in (self.a_kopieer, self.a_plak, self.a_alles, self.a_zoek, self.a_wis):
+            self.menu.addAction(a)
+        self.menu.addSeparator()
+        for a in (self.a_groter, self.a_kleiner, self.a_gewoon):
+            self.menu.addAction(a)
+        cursor_menu = self.menu.addMenu(t("Cursor", "Cursor"))
+        self.cursor_acties = {}
+        for sleutel, naam in (("streep", t("Streepje", "Bar")), ("blok", t("Blokje", "Block")),
+                              ("lijn", t("Lijntje eronder", "Underline"))):
+            a = cursor_menu.addAction(naam)
+            a.setCheckable(True)
+            a.triggered.connect(lambda _c=False, s=sleutel: self.zet("cursor", s))
+            self.cursor_acties[sleutel] = a
+        cursor_menu.addSeparator()
+        self.a_knipper = cursor_menu.addAction(t("Knipperen", "Blink"))
+        self.a_knipper.setCheckable(True)
+        self.a_knipper.triggered.connect(lambda aan: self.zet("knipperen", bool(aan)))
+        kleur_menu = self.menu.addMenu(t("Kleuren", "Colours"))
+        self.kleur_acties = {}
+        for sleutel, naam in (("systeem", t("Zoals BugOS (licht of donker)", "Like BugOS (light or dark)")),
+                              ("licht", t("Altijd licht", "Always light")),
+                              ("donker", t("Altijd donker", "Always dark"))):
+            a = kleur_menu.addAction(naam)
+            a.setCheckable(True)
+            a.triggered.connect(lambda _c=False, s=sleutel: self.zet("kleuren", s))
+            self.kleur_acties[sleutel] = a
+        self.menu.addSeparator()
+        self.menu.addAction(self.a_map)
+        self.menu.addAction(self.a_scherm)
+        self.menu.aboutToShow.connect(self._menu_bij)
+        self.menu.aboutToHide.connect(self._acties_aan)
+        self._menu_bij()
+        self._acties_aan()
+
+    def _menu_bij(self) -> None:
+        for sleutel, a in self.cursor_acties.items():
+            a.setChecked(self.inst["cursor"] == sleutel)
+        for sleutel, a in self.kleur_acties.items():
+            a.setChecked(self.inst["kleuren"] == sleutel)
+        self.a_knipper.setChecked(self.inst["knipperen"])
+        v = self.veld() if self.tabs.count() else None
+        self.a_kopieer.setEnabled(bool(v and v.heeft_selectie()))
+        self.a_map.setEnabled(bool(v and v.map()))
+
+    def _acties_aan(self) -> None:
+        """Na een menu: Kopiëren en 'Map openen' weer aan, anders deden hun sneltoetsen niets meer (een uitgezette
+        actie reageert ook niet op Ctrl+Shift+C). Zonder iets gekozen kopieert hij gewoon niets."""
+        self.a_kopieer.setEnabled(True)
+        self.a_map.setEnabled(True)
+
+    def zet(self, sleutel: str, waarde) -> None:
+        self.inst[sleutel] = waarde
+        bewaar_instellingen(self.inst)
+        self._menu_bij()
+        if sleutel == "kleuren":
+            self.thema_veranderd()
+        for v in self.velden():
+            v._herstart_knipper()
+            v.update()
+
+    def zoom(self, stap: int) -> None:
+        nieuw = max(8, min(40, self.inst["grootte"] + stap))
+        if nieuw != self.inst["grootte"]:
+            self.inst["grootte"] = nieuw
+            bewaar_instellingen(self.inst)
+            for v in self.velden():
+                v.zet_letter(nieuw)
+
+    def _volledig(self) -> None:
+        self.showNormal() if self.isFullScreen() else self.showFullScreen()
+
+    def nieuw_venster(self) -> None:
+        start("bugos-terminal", "--map", (self.veld().map() if self.tabs.count() else None) or self._begin_map())
+
+    def open_in_bestanden(self) -> None:
+        m = self.veld().map()
+        if m:
+            start("bugos-files", m)
+
+    def veld_menu(self, plek) -> None:
+        v = self.veld()
+        m = QMenu(self)
+        adres = v.link_onder(plek)
+        if adres:
+            m.addAction(lijn_icoon("wereld", "tekst2", 18), t("Adres openen", "Open address"),
+                        lambda: QDesktopServices.openUrl(QUrl(adres)))
+            m.addAction(lijn_icoon("kopieer", "tekst2", 18), t("Adres kopiëren", "Copy address"),
+                        lambda: QGuiApplication.clipboard().setText(adres))
+            m.addSeparator()
+        self._menu_bij()
+        for a in (self.a_kopieer, self.a_plak, self.a_alles):
+            m.addAction(a)
+        m.addSeparator()
+        for a in (self.a_zoek, self.a_wis):
+            m.addAction(a)
+        m.addSeparator()
+        m.addAction(self.a_nieuw)
+        m.addAction(self.a_map)
+        m.exec(plek)
+        self._acties_aan()
+
+    # ------------------------------------------------------------------------------------------- tabbladen
+    def velden(self) -> list[Veld]:
+        return [self.tabs.tabData(i) for i in range(self.tabs.count())]
+
+    def veld(self) -> Veld:
+        return self.stapel.currentWidget()
+
+    def nieuw(self, map_: str | None = None, opdracht: list[str] | None = None, hold: bool = False) -> Veld:
+        if map_ is None and self.tabs.count():
+            map_ = self.veld().map()
+        v = Veld(self, opdracht, map_ or self._begin_map(), hold)
+        v.titel_veranderd.connect(self._namen_bij)
+        v.gestopt.connect(lambda v=v: self._veld_weg(v))
+        v.belletje.connect(lambda v=v: self._bel(v))
+        v.zoom_vraag.connect(self.zoom)
+        v.menu_vraag.connect(self.veld_menu)
+        self.stapel.addWidget(v)
+        i = self.tabs.addTab(t("Terminal", "Terminal"))
+        self.tabs.setTabData(i, v)
+        k = TabKnop(t("Tabblad sluiten", "Close tab"), self.balk_kleuren()["tekst2"])
+        k.clicked.connect(lambda _c=False, v=v: self.sluit_tab(self.velden().index(v)))
+        self.tabs.setTabButton(i, QTabBar.ButtonPosition.RightSide, k)
+        self.tabs.setCurrentIndex(i)
+        self._tab_gekozen(i)
+        self._tabs_zichtbaar()
+        v.setFocus()
+        self._namen_bij()
+        return v
+
+    def _tabs_zichtbaar(self) -> None:
+        for i in range(self.tabs.count()):
+            knop = self.tabs.tabButton(i, QTabBar.ButtonPosition.RightSide)
+            if knop is not None:
+                knop.setVisible(self.tabs.count() > 1)
+
+    def _tab_gekozen(self, i: int) -> None:
+        if i < 0:
+            return
+        v = self.tabs.tabData(i)
+        if not isinstance(v, Veld):
+            return
+        self.stapel.setCurrentWidget(v)
+        v.bel_gehoord = False
+        v.setFocus()
+        if self.zoekbalk.isVisible():
+            self.zoekbalk.zoek()
+        self._namen_bij()
+
+    def _tab_verschoven(self, _van: int, _naar: int) -> None:
+        pass     # tabData gaat vanzelf mee; de stapel kijkt naar het veld, niet naar het nummer
+
+    def _wissel(self, stap: int) -> None:
+        n = self.tabs.count()
+        if n > 1:
+            self.tabs.setCurrentIndex((self.tabs.currentIndex() + stap) % n)
+
+    def sluit_tab(self, i: int, vragen: bool = True) -> bool:
+        if not 0 <= i < self.tabs.count():
+            return False
+        v = self.tabs.tabData(i)
+        bezig = v.bezig()
+        if vragen and bezig and not vraag_ja(
+                self, t("Tabblad sluiten?", "Close tab?"),
+                t(f"In dit tabblad draait nog '{bezig}'. Sluit je het, dan stopt dat ook.",
+                  f"'{bezig}' is still running in this tab. If you close it, that stops too."),
+                t("Sluiten", "Close"), enter_is_nee=True):
+            return False
+        self._veld_weg(v)
+        return True
+
+    def _veld_weg(self, v: Veld) -> None:
+        if v not in self.velden():
+            return
+        i = self.velden().index(v)
+        v.stop()
+        self.tabs.removeTab(i)
+        self.stapel.removeWidget(v)
+        v.deleteLater()
+        if self.tabs.count() == 0:
+            self.close()
+            return
+        self._tabs_zichtbaar()
+        self._tab_gekozen(self.tabs.currentIndex())
+
+    def _bel(self, v: Veld) -> None:
+        if v is not self.veld() or not self.isActiveWindow():
+            QApplication.alert(self)
+        self._namen_bij()
+
+    def geef_naam(self, i: int) -> None:
+        v = self.tabs.tabData(i)
+        naam = vraag_tekst(self, t("Naam van dit tabblad", "Name of this tab"),
+                           t("Leeg laten: de naam volgt weer de map of het programma.",
+                             "Leave empty: the name follows the folder or the program again."),
+                           v.eigen_naam or v.naam, t("Opslaan", "Save"))
+        if naam is not None:
+            v.eigen_naam = naam.strip()
+            self._namen_bij()
+
+    def _tab_menu(self, plek) -> None:
+        i = self.tabs.tabAt(plek)
+        m = QMenu(self)
+        m.addAction(self.a_nieuw)
+        if i >= 0:
+            m.addAction(t("Naam geven…", "Rename…"), lambda: self.geef_naam(i))
+            m.addSeparator()
+            m.addAction(lijn_icoon("kruis", "tekst2", 18), t("Tabblad sluiten", "Close tab"),
+                        lambda: self.sluit_tab(i))
+            if self.tabs.count() > 1:
+                m.addAction(t("Andere tabbladen sluiten", "Close other tabs"), lambda: self._sluit_andere(i))
+        m.exec(self.tabs.mapToGlobal(plek))
+
+    def _sluit_andere(self, i: int) -> None:
+        houd = self.tabs.tabData(i)
+        for v in [v for v in self.velden() if v is not houd]:
+            self.sluit_tab(self.velden().index(v))
+
+    def _namen_bij(self) -> None:
+        thuis = os.path.expanduser("~")
+        for i, v in enumerate(self.velden()):
+            bezig = v.bezig()
+            if v.eigen_naam:
+                naam = v.eigen_naam
+            elif v.code is not None and v.sessie is None:
+                naam = t("Klaar", "Done")
+            else:
+                naam = bt.tab_naam(v.map(), thuis, bezig, self.namen)
+            v.naam = naam
+            if self.tabs.tabText(i) != naam:
+                self.tabs.setTabText(i, naam)
+            tip = v.map() or ""
+            if v.scherm.titel:
+                tip = f"{v.scherm.titel}\n{tip}" if tip else v.scherm.titel
+            self.tabs.setTabToolTip(i, tip)
+            sleutel = ("bel" if v.bel_gehoord and v is not self.veld() else "bezig" if bezig else "rust")
+            if getattr(v, "_icoon_sleutel", None) != sleutel:
+                v._icoon_sleutel = sleutel
+                kleur = "accent" if sleutel != "rust" else self.balk_kleuren()["tekst2"]
+                self.tabs.setTabIcon(i, lijn_icoon("bel" if sleutel == "bel" else "terminal", kleur, 16,
+                                                   gekozen=None))
+        if self.tabs.count():
+            self.setWindowTitle(t(f"{self.veld().naam} – Terminal", f"{self.veld().naam} – Terminal"))
+
+    # ------------------------------------------------------------------------------------------- zoeken
+    def zoek_open(self) -> None:
+        zb = self.zoekbalk
+        gekozen = self.veld().gekozen_tekst()
+        if gekozen and "\n" not in gekozen:
+            zb.veld.setText(gekozen)
+        zb.show()
+        zb.raise_()
+        self.zoekbalk_plek()
+        zb.veld.setFocus()
+        zb.veld.selectAll()
+        zb.zoek()
+
+    def zoekbalk_plek(self) -> None:
+        zb = self.zoekbalk
+        breed = min(bugos_ui.px(520), self.midden.width() - bugos_ui.px(40))
+        zb.setFixedWidth(max(bugos_ui.px(280), breed))
+        zb.adjustSize()
+        zb.move(self.midden.width() - zb.width() - bugos_ui.px(24), bugos_ui.px(10))
+
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802
+        if obj is self.midden and e.type() == QEvent.Type.Resize and self.zoekbalk.isVisible():
+            self.zoekbalk_plek()
+        return super().eventFilter(obj, e)
+
+    # ------------------------------------------------------------------------------------------- stijl
+    def thema_veranderd(self) -> None:
+        r = bugos_ui.px(10)
+        kl = self.balk_kleuren()
+        self.setStyleSheet(f"""
+            QWidget#terminal, QWidget#boven {{ background: {kl['balk']}; }}
+            QWidget#midden {{ background: {kl['vlak']}; }}
+            QTabBar#tabs::tab {{ background: transparent; color: {kl['tekst2']}; border: none;
+                border-top-left-radius: {r}px; border-top-right-radius: {r}px;
+                padding: 10px 8px 10px 14px; margin: 4px 2px 0 0; min-width: {bugos_ui.px(110)}px;
+                max-width: {bugos_ui.px(220)}px; }}
+            QTabBar#tabs::tab:selected {{ background: {kl['vlak']}; color: {kl['tekst']}; margin-top: 0; }}
+            QTabBar#tabs::tab:hover:!selected {{ background: {kl['wijs']}; color: {kl['tekst']};
+                border-radius: {r}px; margin-bottom: 4px; }}
+            QPushButton#tabknop, QPushButton#balkknop {{ background: transparent; border: none; border-radius: 6px; }}
+            QPushButton#tabknop:hover {{ background: {kl['wijs2']}; }}
+            QPushButton#balkknop {{ border-radius: {bugos_ui.px(8)}px; }}
+            QPushButton#balkknop:hover {{ background: {kl['wijs']}; }}
+            QScrollBar#terminalbalk {{ background: transparent; width: {bugos_ui.px(10)}px; margin: 0; }}
+            QScrollBar#terminalbalk::handle {{ background: {K['rand_sterk']}; border-radius: {bugos_ui.px(4)}px;
+                min-height: {bugos_ui.px(28)}px; margin: 2px; }}
+            QScrollBar#terminalbalk::handle:hover {{ background: {K['tekst3']}; }}
+            QScrollBar#terminalbalk::add-line, QScrollBar#terminalbalk::sub-line {{ height: 0; }}
+            QScrollBar#terminalbalk::add-page, QScrollBar#terminalbalk::sub-page {{ background: transparent; }}
+        """)
+        self.zoekbalk.thema_veranderd()
+        for knop, icoon in ((self.plus, "plus"), (self.meer, "meer")):
+            knop.setIcon(lijn_icoon(icoon, kl["tekst2"], 20, gekozen=None))
+        for i in range(self.tabs.count()):
+            knop = self.tabs.tabButton(i, QTabBar.ButtonPosition.RightSide)
+            if knop is not None:
+                knop.setIcon(lijn_icoon("kruis", kl["tekst2"], 14, gekozen=None))
+        for v in self.velden():
+            v.thema_veranderd()
+            v._icoon_sleutel = None
+        if self.tabs.count():
+            self._namen_bij()
+
+    # ------------------------------------------------------------------------------------------- sluiten
+    def closeEvent(self, e) -> None:  # noqa: N802
+        bezig = [b for b in (v.bezig() for v in self.velden()) if b]
+        if bezig and not vraag_ja(
+                self, t("Terminal sluiten?", "Close Terminal?"),
+                t(f"Er draait nog iets: {', '.join(sorted(set(bezig)))}. Sluit je de terminal, dan stopt dat ook.",
+                  f"Something is still running: {', '.join(sorted(set(bezig)))}. If you close the terminal, that "
+                  "stops too."),
+                t("Sluiten", "Close"), enter_is_nee=True):
+            e.ignore()
+            return
+        for v in self.velden():
+            v.stop()
+        e.accept()
+
+
+def main() -> int:
+    args = bt.lees_args(sys.argv[1:])
+    app = maak_app("bugos-terminal", "bugos-terminal.desktop", sys.argv[:1])
+    venster = Terminal(args)
+    return uitvoeren(app, venster)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

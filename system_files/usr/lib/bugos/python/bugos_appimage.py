@@ -291,6 +291,8 @@ def script_opdracht(pad: str | Path) -> list[str]:
     """Het installatiescript in een terminal (je ziet wat het doet en kunt antwoorden), en de terminal blijft open
     tot je hem sluit. Met bash, zodat het niet eerst uitvoerbaar hoeft te zijn."""
     p = str(Path(pad).resolve())
+    if shutil.which("bugos-terminal"):
+        return ["bugos-terminal", "--hold", "-e", "bash", p]
     if shutil.which("konsole"):
         return ["konsole", "--hold", "-e", "bash", p]
     return ["xterm", "-hold", "-e", "bash", p]

@@ -137,6 +137,10 @@ done
 # Terminal (Konsole): het BugOS-profiel (kleuren uit tools/konsole/make.py,
 # JetBrains Mono). bugos-theme wisselt licht/donker.
 kwriteconfig6 --file /etc/xdg/konsolerc --group "Desktop Entry" --key DefaultProfile BugOS.profile
+# Maar de terminal van BugOS is de eigen Terminal (bugos-terminal): 'Terminal hier openen' (in Dolphin), apps met
+# Terminal=true (htop) en KDE-opdrachten die een terminal vragen, openen daarin. Konsole blijft als reserve.
+kwriteconfig6 --file /etc/xdg/kdeglobals --group General --key TerminalApplication bugos-terminal
+kwriteconfig6 --file /etc/xdg/kdeglobals --group General --key TerminalService bugos-terminal.desktop
 
 # Lettertypes: Inter voor alles, JetBrains Mono voor code (meegeleverd in /usr/share/fonts/bugos).
 fc-cache -f /usr/share/fonts/bugos || true
@@ -315,7 +319,6 @@ hernoem org.kde.dolphin.desktop "Dolphin (voor gevorderden)" "Dolphin (advanced)
 hernoem systemsettings.desktop "Alle instellingen" "All settings"
 hernoem org.kde.partitionmanager.desktop "Schijfbeheer (voor gevorderden)" "Disk management (advanced)"
 hernoem org.kde.plasma-systemmonitor.desktop "Systeemmonitor (voor gevorderden)" "System Monitor (advanced)"
-hernoem org.kde.konsole.desktop "Terminal" "Terminal"
 # Windows+E en Windows+I openen BugOS Bestanden en Instellingen (zoals in Windows), niet Dolphin en de
 # KDE-instellingen: hun eigen sneltoetsen eraf (U322).
 sed -i 's/^X-KDE-Shortcuts=Meta+E$//' /usr/share/applications/org.kde.dolphin.desktop
@@ -324,11 +327,15 @@ sed -i 's/^X-KDE-Shortcuts=Tools,Meta+I$/X-KDE-Shortcuts=Tools/; s/^X-KDE-Shortc
 # als de motor die de foto maakt (stil, op de achtergrond), maar zonder die sneltoetsen en niet in het startmenu.
 sed -i 's/^X-KDE-Shortcuts=Print,Meta+Shift+S$//; s/^X-KDE-Shortcuts=Meta+Shift+Print$//' \
     /usr/share/applications/org.kde.spectacle.desktop
+# Ctrl+Alt+T opent de Terminal van BugOS (bugos-terminal), niet Konsole: Konsole's eigen sneltoets eraf.
+if [ -f /usr/share/applications/org.kde.konsole.desktop ]; then
+    sed -i 's/^X-KDE-Shortcuts=Ctrl+Alt+T$//' /usr/share/applications/org.kde.konsole.desktop
+fi
 # KDE leest de standaard-sneltoets (X-KDE-Shortcuts) van een app alleen uit /usr/share/kglobalaccel/. Zonder die
 # koppeling deden Ctrl+Shift+Esc (Taakbeheer), Windows+E (Bestanden) en Windows+I (Instellingen) niets. De
-# rekenmachine-toets op een toetsenbord opent de Rekenmachine.
+# rekenmachine-toets op een toetsenbord opent de Rekenmachine, en Ctrl+Alt+T de Terminal.
 mkdir -p /usr/share/kglobalaccel
-for app in bugos-task-manager bugos-files bugos-settings bugos-knip bugos-rekenmachine; do
+for app in bugos-task-manager bugos-files bugos-settings bugos-knip bugos-rekenmachine bugos-terminal; do
     ln -sf "../applications/$app.desktop" "/usr/share/kglobalaccel/$app.desktop"
 done
 
@@ -383,6 +390,9 @@ verberg org.kde.spectacle.desktop
 # (een .txt kan er nog mee openen), maar staat niet in het startmenu: anders had je twee Teksteditors. Kate is een
 # editor voor programmeurs, met LSP, projecten, git en sessies, en dat schrikt af (A-14): hij zegt dat ook.
 verberg org.kde.kwrite.desktop
+# 'Terminal' is die van BugOS zelf (bugos-terminal, zoals Windows Terminal). Konsole blijft geïnstalleerd als reserve
+# (en voor wie hem zelf terugzet), maar staat niet in het startmenu: anders had je twee Terminals.
+verberg org.kde.konsole.desktop
 hernoem org.kde.kate.desktop "Kate (voor programmeurs)" "Kate (for programmers)"
 hernoem org.kde.kcharselect.desktop "Speciale tekens" "Special characters"
 

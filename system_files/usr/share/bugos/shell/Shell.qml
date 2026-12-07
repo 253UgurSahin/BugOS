@@ -246,7 +246,7 @@ Houder {
             { tekst: tr("Taakbeheer", "Task Manager"), icoon: "bugos-task-manager", doe: () => startApp("bugos-task-manager.desktop") },
             { tekst: tr("Instellingen", "Settings"), icoon: "bugos-settings", doe: () => startApp("bugos-settings.desktop") },
             { tekst: tr("Bestanden", "Files"), icoon: "bugos-files", doe: () => startApp("bugos-files.desktop") },
-            { tekst: tr("Terminal", "Terminal"), icoon: "utilities-terminal", doe: () => startApp("org.kde.konsole.desktop") },
+            { tekst: tr("Terminal", "Terminal"), icoon: "bugos-terminal", doe: () => startApp("bugos-terminal.desktop") },
             { tekst: tr("Er werkt iets niet", "Something is not working"), icoon: "bugos-help", doe: () => startApp("bugos-help.desktop") },
             { scheiding: true },
             { tekst: tr("Vergrendelen", "Lock"), icoon: "system-lock-screen", doe: () => startData(["--aan-uit", "slot"]) },

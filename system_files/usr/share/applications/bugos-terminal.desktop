@@ -1,0 +1,26 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Name[nl]=Terminal
+GenericName=Type commands
+GenericName[nl]=Opdrachten typen
+Comment=Type commands, with tabs (for advanced users)
+Comment[nl]=Opdrachten typen, met tabbladen (voor gevorderden)
+Exec=bugos-terminal
+Icon=bugos-terminal
+Terminal=false
+Categories=System;TerminalEmulator;Qt;
+Keywords=terminal;console;command line;shell;bash;cmd;powershell;prompt;konsole;
+Keywords[nl]=terminal;console;opdrachtregel;opdrachtprompt;shell;bash;cmd;powershell;konsole;
+StartupWMClass=bugos-terminal
+StartupNotify=true
+X-KDE-Shortcuts=Ctrl+Alt+T
+X-TerminalArgExec=-e
+X-TerminalArgDir=--workdir
+X-TerminalArgHold=--hold
+Actions=NieuwVenster;
+
+[Desktop Action NieuwVenster]
+Name=New window
+Name[nl]=Nieuw venster
+Exec=bugos-terminal

@@ -72,8 +72,8 @@ PlasmoidItem {
         },
         PlasmaCore.Action {
             text: root.tr("Terminal", "Terminal")
-            icon.name: "utilities-terminal"
-            onTriggered: root.startApp("org.kde.konsole.desktop")
+            icon.name: "bugos-terminal"
+            onTriggered: root.startApp("bugos-terminal.desktop")
         },
         PlasmaCore.Action {
             text: root.tr("Er werkt iets niet", "Something is not working")

@@ -127,6 +127,7 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
 | **Uitpakken** (zoals 'Alles uitpakken' in Windows) | `bugos-uitpakken`, logica in `bugos_uitpakken.py` | Ark (in de Winkel) | `tools/test_uitpakken.py` |
 | **Muziek** (zoals Mediaspeler in Windows) | `bugos-muziek`, logica in `bugos_muziek.py`, speler-onderdelen in `bugos_speler.py` | Elisa (in de Winkel) | `tools/test_muziek.py` |
 | **Video's** (zoals Films & tv in Windows) | `bugos-videos`, logica in `bugos_videos.py`, speler-onderdelen in `bugos_speler.py` | Haruna (in de Winkel) | `tools/test_videos.py` |
+| **Terminal** (zoals Windows Terminal) | `bugos-terminal`, het scherm, de stuurcodes, toetsen en het proces in `bugos_terminal.py` | Konsole (blijft, verborgen) | `tools/test_terminal.py` |
 
 Overal in BugOS: lijsten met kolommen (Muziek, Uitpakken, Back-up) hebben een rustige, platte kop in plaats van
 het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._stijlblad`).
@@ -194,6 +195,21 @@ het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._
   Terwijl er iets speelt gaat het scherm niet uit (org.freedesktop.ScreenSaver). Afspelen met QtMultimedia (FFmpeg,
   met de codecs van Universal Blue). Haruna komt niet meer vanzelf; Dragon (als de basis die heeft) wordt een app
   uit de Winkel.
+- Terminal: een eigen terminal, zonder KDE-onderdelen: de shell draait in een pseudo-terminal (pty) en
+  `bugos_terminal.Scherm` leest zelf de stuurcodes van xterm-256color (cursor, wissen, invoegen, scrollgebied, 256 en
+  ware kleuren, vet/schuin/onderstreept, het tweede scherm voor vim/htop/less, muis, 'plakken tussen haakjes', titels,
+  brede tekens en emoji, de DEC-lijntjes). Lijntjes (┌─┐) en blokjes (█▀▄) tekent hij zelf tot de rand van het vakje:
+  geen gaatjes in htop, mc of tmux. Tabbladen (Ctrl+Shift+T) die heten naar de map of het programma dat draait,
+  een nieuw tabblad in dezelfde map, terugscrollen (10.000 regels, muiswiel of Shift+Page Up), zoeken
+  (Ctrl+Shift+F), groter/kleiner (Ctrl+= en Ctrl+-, ook Ctrl + muiswiel). Kopiëren en plakken zoals Windows
+  Terminal: Ctrl+C kopieert als je iets gekozen hebt (anders gewoon 'stop'), Ctrl+V plakt (niet in vim/nano, die
+  hebben Ctrl+V zelf), en ook Ctrl+Shift+C/V. Dubbelklik kiest een woord of pad, driemaal een regel, Alt+slepen een
+  blok. Plak je meer regels zonder dat de shell 'tussen haakjes' vraagt, dan vraagt hij eerst (anders voert elke
+  regel zich meteen uit). Ctrl+klik op een adres opent het; een bestand erin slepen zet het pad erin. Sluit je een
+  tabblad of het venster terwijl er iets draait, dan vraagt hij het. Kleuren: alleen het accent voor de cursor en wat
+  je kiest; programma's kleuren met de BugOS-kleuren van het Konsole-profiel (fel wit is wel echt wit). Ctrl+Alt+T
+  opent hem, net als Terminal in Win+X; KDE ('Terminal hier openen', apps met Terminal=true) en installatiescripts
+  van AppImages gebruiken hem ook. Konsole blijft als reserve, verborgen en zonder Ctrl+Alt+T.
 - Nog niet op een echte computer getest; wel volledig zonder scherm (offscreen) en op plaatjes nagekeken.
 
 ## Android-apps (gebouwd 2026-11-24)
