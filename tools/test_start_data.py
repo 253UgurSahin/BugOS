@@ -395,14 +395,14 @@ _spel = sd.lees_desktop(ROOT / "system_files/usr/share/applications/bugos-game-m
 _mist = [z for z in ("game mode", "gamemode", "gamen", "game-modus", "spelmodus")
          if not _spel or not all(w in _spel["zoek"] for w in sd.zoeksleutel(z).split())]
 klopt(not _mist, f"A-11: zoeken op 'game mode', 'gamemode' en 'gamen' vindt 'Game-modus aan/uit' (mist: {_mist})")
-# A-14: 'Teksteditor' in het startmenu is die van BugOS zelf (bugos-teksteditor); Kate zegt dat hij voor
-# programmeurs is, ook zonder KWrite ernaast. sd.TAAL bepaalt de taal van t().
+# A-14: 'Teksteditor' in het startmenu is die van BugOS zelf (bugos-teksteditor), ook voor code. Kate is verborgen
+# als reserve; zet je hem zelf terug, dan heet hij gewoon Kate. sd.TAAL bepaalt de taal van t().
 _a14 = TMP / "a14" / "applications"
 _a14.mkdir(parents=True)
 (_a14 / "org.kde.kate.desktop").write_text("[Desktop Entry]\nType=Application\nName=Kate\nExec=kate %U\n")
 _kate = sd.lees_desktop(_a14 / "org.kde.kate.desktop") or {}
 _eigen = sd.lees_desktop(ROOT / "system_files/usr/share/applications/bugos-teksteditor.desktop") or {}
-klopt(_kate.get("naam", "").startswith("Kate (") and "kate" in _kate.get("zoek", "")
+klopt(_kate.get("naam", "") == "Kate" and "kate" in _kate.get("zoek", "")
       and _eigen.get("naam") in ("Teksteditor", "Text editor")
       and all(w in _eigen.get("zoek", "") for w in ("kladblok", "notepad", "txt")),
       f"A-14: de Teksteditor is van BugOS (vindbaar als kladblok/notepad), Kate heet Kate ({_eigen.get('naam')!r}, "
@@ -413,6 +413,10 @@ _stijl = (ROOT / "build_files/style.sh").read_text(encoding="utf-8")
 klopt("text/plain=bugos-teksteditor.desktop;org.kde.kwrite.desktop;" in _mime and "kwrite" in _pakk
       and "verberg org.kde.kwrite.desktop" in _stijl and 'hernoem org.kde.kwrite.desktop "Teksteditor"' not in _stijl,
       "A-14: een .txt opent in de BugOS Teksteditor; KWrite blijft als reserve, maar niet in het startmenu")
+klopt("verberg org.kde.kate.desktop" in _stijl and "hernoem org.kde.kate.desktop" not in _stijl
+      and all(f"{m}=bugos-teksteditor.desktop;" in _mime for m in ("text/x-python", "text/x-csrc", "text/javascript"))
+      and "text/html=bugos-teksteditor" not in _mime,
+      "Kate is verborgen (reserve); code (.py, .c, .js) opent in de Teksteditor, een webpagina niet")
 
 # 6. Het menu van de rechtermuisknop op een app (StartMenu.qml, appMenu).
 def wacht_op(tekst: str) -> bool:

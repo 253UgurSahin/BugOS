@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Test van Speciale tekens (bugos-tekens): de groepen, de namen, zoeken (Nederlands, Engels, code), Recent, en het
+venster (klikken = kopiëren, pijltjes, zoeken, meer tekens tegelijk, de emoji van Windows+punt).
+
+Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_tekens.py
+"""
+from __future__ import annotations
+
+import importlib.machinery
+import importlib.util
+import json
+import os
+import sys
+import tempfile
+import unicodedata
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+ROOT = Path(__file__).resolve().parent.parent
+TMP = Path(tempfile.mkdtemp(prefix="bugos-tekens-test-"))
+os.environ.pop("LC_ALL", None)
+os.environ.update(HOME=str(TMP), XDG_CONFIG_HOME=str(TMP / ".config"), LANG="nl_NL.UTF-8", LC_CTYPE="C.UTF-8",
+                  LANGUAGE="nl", XDG_RUNTIME_DIR=str(TMP), BUGOS_PYTHON=str(ROOT / "system_files/usr/lib/bugos/python"),
+                  BUGOS_MEERDERE="1", BUGOS_THEMA="licht")
+sys.path.insert(0, str(ROOT / "system_files/usr/lib/bugos/python"))
+
+fouten = 0
+
+
+def klopt(voorwaarde: bool, wat: str) -> None:
+    global fouten
+    print(("OK    " if voorwaarde else "FOUT  ") + wat)
+    if not voorwaarde:
+        fouten += 1
+
+
+import bugos_tekens as bt  # noqa: E402
+import bugos_ui  # noqa: E402
+
+# ------------------------------------------------------------------ 1. groepen
+for g in bt.GROEPEN:
+    tekens = g.tekens
+    klopt(len(tekens) >= 20 and len(set(tekens)) == len(tekens),
+          f"groep {g.sleutel}: {len(tekens)} tekens, elk één keer")
+    zonder_naam = [c for c in tekens if bt.naam(c) in ("", "?")]
+    klopt(not zonder_naam, f"groep {g.sleutel}: elk teken heeft een naam {zonder_naam[:5]}")
+    klopt(g.icoon in bugos_ui.LIJN, f"groep {g.sleutel}: lijnicoon '{g.icoon}' bestaat")
+geen = [c for g in bt.GROEPEN for c in g.tekens
+        if len(c) == 1 and unicodedata.category(c)[0] in "MCZ"]
+klopt(not geen, f"geen onzichtbare of combinerende tekens in de groepen {geen[:5]}")
+klopt(not any(0x1F3FB <= ord(c[0]) <= 0x1F3FF for g in bt.GROEPEN for c in g.tekens),
+      "geen losse huidskleur-vlakjes")
+klopt("❤️" in bt.GROEP["hartjes"].tekens and "❤" not in bt.GROEP["hartjes"].tekens,
+      "emoji onder U+1F000 krijgen VS16 (gekleurd hartje, geen zwart letterteken)")
+klopt(bt.vlag("NL") == "🇳🇱" and "🇳🇱" in bt.GROEP["vlaggen"].tekens and "🏳️‍🌈" in bt.GROEP["vlaggen"].tekens,
+      "vlaggen: Nederland en de regenboogvlag")
+klopt(all(g.emoji == (g.sleutel in ("smileys", "mensen", "hartjes", "natuur", "eten", "activiteiten", "reizen",
+                                      "voorwerpen", "vlaggen")) for g in bt.GROEPEN), "de emoji-groepen staan apart")
+alle = bt.alle_tekens()
+kaal = [c.replace(bt.VS16, "") for c in alle]
+klopt(len(kaal) == len(set(kaal)) and "✅️" in alle and "✅" not in alle,
+      "alle tekens: elk één keer, de emoji-vorm gaat voor (✅)")
+
+# ------------------------------------------------------------------ 2. namen
+klopt(bt.naam("€") == "Euroteken" and bt.naam("°") == "Graden" and bt.naam("ĳ").startswith("ij"),
+      "Nederlandse namen voor bekende tekens")
+klopt(bt.naam("é") == "Kleine e met accent aigu (´)" and bt.naam("Ç") == "Hoofdletter C met cedille"
+      and bt.naam("ü") == "Kleine u met trema (¨)", f"letters met een accent heten Nederlands ({bt.naam('é')!r})")
+klopt(bt.naam("🇧🇪") == "Vlag: België" and bt.naam("🏳️‍🌈") == "Regenboogvlag" and bt.naam("❤️") == "Rood hartje",
+      "vlaggen en emoji met meer tekens")
+klopt(bt.naam("⨌") == "Quadruple integral operator",
+      f"onbekend: de Unicode-naam met een hoofdletter ({bt.naam('⨌')!r})")
+klopt(bt.code("€") == "U+20AC" and bt.code("🇳🇱") == "U+1F1F3 U+1F1F1" and bt.html_code("€") == "&#8364;",
+      "code en HTML-code")
+
+# ------------------------------------------------------------------ 3. zoeken
+z = bt.zoek
+klopt(z("euro")[:1] == ["€"], f"'euro' vindt eerst € ({''.join(z('euro')[:5])})")
+klopt("↑" in z("pijl omhoog") and "↓" not in z("pijl omhoog"), "'pijl omhoog' vindt ↑, niet ↓")
+klopt({"é", "è", "ê", "ë"} <= set(z("e met accent")) and "a" not in "".join(z("e met accent")),
+      "'e met accent' vindt é è ê ë (geen a's)")
+klopt({"é", "á", "ó"} <= set(z("accent aigu")) and "è" not in z("accent aigu"), "'accent aigu' (Nederlands)")
+klopt(set(z("trema")) >= {"ë", "ï", "ö", "ü"}, "'trema' vindt ë ï ö ü")
+klopt("×" not in z("kat") and "🐱" in z("kat"), "'kat' vindt een kat, niet 'multiplication' (×)")
+klopt(z("ij") == ["ĳ", "Ĳ"], f"'ij' vindt alleen ĳ en Ĳ, niet alles met 'gelijk' ({''.join(z('ij')[:8])})")
+klopt("❤️" in z("hartje") and "♥" in z("hartje"), "'hartje' vindt ♥ en ❤️")
+klopt(z("U+20AC") == ["€"] and z("u+20ac") == ["€"] and z("20ac") == ["€"] and z("0x20AC") == ["€"],
+      "op code: U+20AC, 20ac, 0x20AC")
+klopt(z("€") == ["€"] and z("→") == ["→"] and z("€ →") == ["€", "→"], "het teken zelf (geplakt)")
+klopt(z("🇧🇪") and z("belgie") == ["🇧🇪"] and z("België") == ["🇧🇪"], "'belgie' en 'België' vinden de vlag")
+klopt(z("") == [] and z("   ") == [] and z("zzqqxx") == [] and isinstance(z("cafe"), list), "leeg of niets: []")
+klopt("👍" in z("duim omhoog") and "👎" not in z("duim omhoog"), "'duim omhoog' vindt 👍")
+klopt("°" in z("graden") and "℃" in z("graden"), "'graden' vindt ° en ℃")
+klopt("€" in z("EURO SIGN") and "π" in z("pi"), "ook in het Engels ('EURO SIGN') en 'pi'")
+klopt(len(z("e")) <= bt.MAX_TREFFERS, "nooit meer dan MAX_TREFFERS")
+import time  # noqa: E402
+_t = time.monotonic()
+for woord in ("pijl", "a", "smiley", "kruis", "letter"):
+    z(woord)
+klopt(time.monotonic() - _t < 3.0, f"zoeken is vlot ({time.monotonic() - _t:.2f} s voor vijf zoekwoorden)")
+
+# ------------------------------------------------------------------ 4. recent
+r = []
+for c in "abcab":
+    r = bt.voeg_recent(r, c)
+klopt(r == ["b", "a", "c"], f"recent: laatste vooraan, elk één keer ({r})")
+r = []
+for i in range(bt.MAX_RECENT + 10):
+    r = bt.voeg_recent(r, chr(0x41 + i))
+klopt(len(r) == bt.MAX_RECENT, "recent: hooguit MAX_RECENT")
+bt.bewaar_recent(["€", "🇳🇱", "é"])
+klopt(bt.lees_recent() == ["€", "🇳🇱", "é"], "recent bewaard en teruggelezen")
+cfg = TMP / ".config/bugos/tekens.json"
+klopt(json.loads(cfg.read_text(encoding="utf-8")) == {"recent": ["€", "🇳🇱", "é"]}, "in ~/.config/bugos/tekens.json")
+cfg.write_text("{kapot", encoding="utf-8")
+klopt(bt.lees_recent() == [], "een kapot bestand: gewoon leeg")
+cfg.write_text(json.dumps({"recent": ["€", 5, "x" * 40, ""]}), encoding="utf-8")
+klopt(bt.lees_recent() == ["€"], "rare waarden worden overgeslagen")
+cfg.unlink()
+
+# ------------------------------------------------------------------ 5. het venster
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+_lader = importlib.machinery.SourceFileLoader("bugos_tekens_app", str(ROOT / "system_files/usr/bin/bugos-tekens"))
+_spec = importlib.util.spec_from_loader("bugos_tekens_app", _lader)
+app_mod = importlib.util.module_from_spec(_spec)
+_lader.exec_module(app_mod)
+app = app_mod.maak_app("bugos-tekens", "bugos-tekens.desktop", ["bugos-tekens"])
+w = app_mod.Tekens()
+w.resize(1000, 680)
+w.show()
+QTest.qWaitForWindowExposed(w)
+klopt(w.groep == "veel" and w.titel.text() == "Veelgebruikt" and w.rooster.tekens[0] == "€",
+      "zonder Recent opent hij bij Veelgebruikt")
+klopt(w.naam.text() == "Euroteken" and "U+20AC" in w.code.text(), "onderin: naam en code van het gekozen teken")
+ro = w.rooster
+klopt(all(ro.index_bij(ro.rect_van(i).center()) == i for i in range(min(60, len(ro.tekens)))),
+      "elk vakje hoort bij zijn teken (klik = dat teken)")
+QApplication.clipboard().clear()
+QTest.mouseClick(ro.viewport(), Qt.MouseButton.LeftButton, pos=ro.rect_van(1).center())
+klopt(QApplication.clipboard().text() == "£" and w.teken == "£", "één klik = gekopieerd (£)")
+klopt(w.melding.isVisible() and "gekopieerd" in w.melding.tekst.text() and "Ctrl+V" in w.melding.tekst.text(),
+      "en dat zegt hij, met hoe je plakt")
+klopt(bt.lees_recent() == ["£"] and w.recent == ["£"], "het staat bij Recent (ook op schijf)")
+QTest.mouseClick(ro.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(ro.viewport().width() - 3,
+                                                                    ro.viewport().height() - 3))
+klopt(w.teken == "£", "klik naast de tekens: er gebeurt niets")
+ro.setFocus()
+QTest.keyClick(ro, Qt.Key.Key_Right)
+klopt(w.teken == "$", "pijltje rechts: volgend teken")
+QTest.keyClick(ro, Qt.Key.Key_Down)
+klopt(ro.huidig == 2 + ro.kolommen(), "pijltje omlaag: een rij verder")
+QTest.keyClick(ro, Qt.Key.Key_End)
+klopt(ro.huidig == len(ro.tekens) - 1, "End: het laatste teken")
+QTest.keyClick(ro, Qt.Key.Key_Home)
+QTest.keyClick(ro, Qt.Key.Key_Return)
+klopt(QApplication.clipboard().text() == "€" and w.recent[:2] == ["€", "£"], "Enter kopieert ook")
+QTest.keyClick(ro, Qt.Key.Key_Right)
+QTest.keyClick(ro, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+klopt(QApplication.clipboard().text() == "£", "Ctrl+C kopieert het gekozen teken")
+
+# Groepen.
+w.zijbalk.kies("pijlen")
+klopt(w.groep == "pijlen" and ro.tekens == bt.GROEP["pijlen"].tekens and "Pijlen" in w.titel.text(),
+      "een groep links kiezen: zijn tekens")
+w.zijbalk.kies("smileys")
+klopt(ro.emoji and ro.vak() > bugos_ui.px(48), "emoji krijgen grotere vakjes")
+w.zijbalk.kies("recent")
+klopt(ro.tekens == w.recent and w.aantal.text() == "2 tekens", "Recent: wat je kopieerde")
+
+# Zoeken.
+QTest.keyClicks(w.zoekveld, "hartje")
+w.zoekklok.timeout.emit()
+klopt("♥" in ro.tekens and w.titel.text().startswith("Zoeken") and w.zijbalk.currentRow() == -1,
+      "zoeken: tekens uit alle groepen, links niets gekozen")
+QTest.keyClick(w.zoekveld, Qt.Key.Key_Down)
+klopt(ro.hasFocus(), "pijltje omlaag in het zoekveld: naar de tekens")
+w.zoekveld.setFocus()
+QTest.keyClick(w.zoekveld, Qt.Key.Key_Escape)
+klopt(w.zoekveld.text() == "" and w.groep == "recent" and w.zijbalk.sleutel(w.zijbalk.currentRow()) == "recent"
+      and ro.tekens == w.recent, "Esc: zoeken weg, terug naar de groep van daarnet")
+w.zoekveld.setText("zzqqxx")
+w.zoekklok.timeout.emit()
+klopt(ro.tekens == [] and "Niets gevonden" in ro.leeg_tekst and not w.k_kopieer.isEnabled()
+      and w.aantal.text() == "", "niets gevonden: dat zegt hij, en Kopiëren kan niet")
+w.zoekveld.setText("€")
+w.zoekklok.timeout.emit()
+klopt(ro.tekens == ["€"], "een geplakt teken zoeken")
+w.zoekveld.clear()
+w.zoekklok.timeout.emit()
+w.zijbalk.kies("pijlen")
+w.zoekveld.setText("pi")
+w.zoekklok.timeout.emit()
+w.zijbalk.kies("valuta")   # een groep kiezen stopt het zoeken
+klopt(w.zoekveld.text() == "" and ro.tekens == bt.GROEP["valuta"].tekens and w.groep == "valuta",
+      "een groep kiezen tijdens zoeken: zoeken weg")
+
+# Meer tekens tegelijk.
+w.zijbalk.kies("veel")
+w.erbij("€")
+w.erbij("→")
+w.erbij("🇳🇱")
+klopt(w.verzamel.text() == "€→🇳🇱" and w.k_alles.isEnabled(), "Erbij zetten: tekens op een rij")
+w.kopieer_alles()
+klopt(QApplication.clipboard().text() == "€→🇳🇱" and w.recent[:3] == ["€", "→", "🇳🇱"],
+      "Alles kopiëren: de hele rij, en elk teken bij Recent")
+klopt(w.verzamel_tekens("🇳🇱❤️🏳️‍🌈ab") == ["🇳🇱", "❤️", "🏳️‍🌈", "a", "b"], "een vlag of 🏳️‍🌈 blijft één teken")
+w.verzamel.clear()
+klopt(not w.k_alles.isEnabled(), "lege rij: Alles kopiëren kan niet")
+
+# Windows+punt: de emoji.
+w.tweede_start(["--emoji"])
+klopt(w.groep == "smileys" and ro.emoji, "Windows+punt bij een open venster: naar de emoji")
+bt.bewaar_recent([])
+w2 = app_mod.Tekens(emoji=True)
+klopt(w2.groep == "smileys", "bugos-tekens --emoji opent bij de smileys")
+bt.bewaar_recent(["€"])
+w3 = app_mod.Tekens()
+klopt(w3.groep == "recent", "met iets in Recent opent hij daar")
+bugos_ui.zet_thema(True, app)
+w.grab()
+klopt(True, "donker thema: tekent zonder fouten")
+for x in (w2, w3):
+    x.deleteLater()
+w.close()
+
+# ------------------------------------------------------------------ 6. in BugOS
+DESKTOP = (ROOT / "system_files/usr/share/applications/bugos-tekens.desktop").read_text(encoding="utf-8")
+klopt("Name[nl]=Speciale tekens" in DESKTOP and "Exec=bugos-tekens\n" in DESKTOP
+      and "Exec=bugos-tekens --emoji" in DESKTOP and "X-KDE-Shortcuts=Meta+." in DESKTOP,
+      "in het startmenu als Speciale tekens; Windows+punt opent de emoji")
+klopt(os.access(ROOT / "system_files/usr/bin/bugos-tekens", os.X_OK), "bugos-tekens is uitvoerbaar")
+STIJL = (ROOT / "build_files/style.sh").read_text(encoding="utf-8")
+klopt("verberg org.kde.kcharselect.desktop" in STIJL and "hernoem org.kde.kcharselect" not in STIJL,
+      "KCharSelect blijft als reserve, verborgen")
+klopt("bugos-terminal bugos-tekens; do" in STIJL and "org.kde.plasma.emojier.desktop /usr/share/kglobalaccel" in STIJL,
+      "Windows+punt: die van KDE's emojikiezer eraf, die van BugOS erop")
+klopt((ROOT / "system_files/usr/share/icons/BugOS/apps/scalable/bugos-tekens.svg").exists(), "een eigen pictogram")
+
+print()
+print("Alles goed." if not fouten else f"{fouten} fout(en).")
+sys.exit(1 if fouten else 0)

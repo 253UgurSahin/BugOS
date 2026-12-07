@@ -217,6 +217,9 @@ APPS: dict[str, tuple[str, dict]] = {
                           + _POTLOOD.replace('<path ', '<path stroke="{r}" '), {"dx": -1.2, "dy": -.5}),
     # Terminal (bugos-terminal): een venster met een prompt en een rood streepje (de cursor).
     "bugos-terminal": (VENSTER + '<path d="M7 9.5l3 2.5-3 2.5"/><path d="M12.5 15h4.5" stroke="{r}"/>', {}),
+    # Speciale tekens (bugos-tekens): een venster met een Ω, en een accentje erboven.
+    "bugos-tekens": (VENSTER + '<path d="M7.5 16.5h2.6v-1.1a3.3 3.3 0 1 1 3.8 0v1.1h2.6"/>'
+                     '<path d="M15.5 8.2l1.6-1.4" stroke="{r}"/>', {}),
     # Foto's (bugos-fotos): een foto met bergen en een rode zon.
     "bugos-fotos": ('<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="m4 17.5 5-4.5 3.5 3 3-2.5 4.5 4"/>'
                     + stip(9, 10, 1.7), {}),

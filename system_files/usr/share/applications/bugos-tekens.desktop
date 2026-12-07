@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Name=Special characters
+Name[nl]=Speciale tekens
+GenericName=Characters and emoji
+GenericName[nl]=Tekens en emoji
+Comment=Find a character or emoji (€, é, →, ♥, 😀) and copy it
+Comment[nl]=Een teken of emoji zoeken (€, é, →, ♥, 😀) en kopiëren
+Exec=bugos-tekens
+Icon=bugos-tekens
+Categories=Utility;Qt;
+Keywords=character map;charmap;special characters;symbols;emoji;accents;unicode;euro;kcharselect;
+Keywords[nl]=speciale tekens;tekenoverzicht;tekens;symbolen;emoji;accenten;trema;euroteken;unicode;kcharselect;charmap;
+StartupWMClass=bugos-tekens
+StartupNotify=true
+Actions=Emoji;
+
+[Desktop Action Emoji]
+Name=Emoji
+Name[nl]=Emoji
+Exec=bugos-tekens --emoji
+X-KDE-Shortcuts=Meta+.

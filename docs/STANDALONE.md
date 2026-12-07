@@ -120,7 +120,7 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
 
 | Wat je ziet | Nu | Was | Test |
 |---|---|---|---|
-| **Teksteditor** (zoals Kladblok, en een codeerprogramma) | `bugos-teksteditor`, logica in `bugos_teksteditor.py`, code-logica in `bugos_code.py`, codeer-onderdelen in `bugos_teksteditor_code.py` | KWrite (blijft, verborgen) | `tools/test_teksteditor.py`, `tools/test_code.py` |
+| **Teksteditor** (zoals Kladblok, en een codeerprogramma) | `bugos-teksteditor`, logica in `bugos_teksteditor.py`, code-logica in `bugos_code.py`, codeer-onderdelen in `bugos_teksteditor_code.py` | KWrite en Kate (blijven, verborgen; code opent ook in de Teksteditor) | `tools/test_teksteditor.py`, `tools/test_code.py` |
 | **Foto's** (zoals Foto's van Windows) | `bugos-fotos`, logica in `bugos_fotos.py` | Gwenview (in de Winkel) | `tools/test_fotos.py` |
 | **Rekenmachine** (zoals die van Windows) | `bugos-rekenmachine`, logica in `bugos_rekenmachine.py` | KCalc (in de Winkel) | `tools/test_rekenmachine.py` |
 | **PDF-lezer** (zoals die in Edge) | `bugos-pdf`, logica in `bugos_pdf.py` | Okular (in de Winkel) | `tools/test_pdf.py` |
@@ -128,6 +128,7 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
 | **Muziek** (zoals Mediaspeler in Windows) | `bugos-muziek`, logica in `bugos_muziek.py`, speler-onderdelen in `bugos_speler.py` | Elisa (in de Winkel) | `tools/test_muziek.py` |
 | **Video's** (zoals Films & tv in Windows) | `bugos-videos`, logica in `bugos_videos.py`, speler-onderdelen in `bugos_speler.py` | Haruna (in de Winkel) | `tools/test_videos.py` |
 | **Terminal** (zoals Windows Terminal) | `bugos-terminal`, het scherm, de stuurcodes, toetsen en het proces in `bugos_terminal.py` | Konsole (blijft, verborgen) | `tools/test_terminal.py` |
+| **Speciale tekens** (zoals Tekenoverzicht en het emojivenster) | `bugos-tekens`, groepen, namen en zoeken in `bugos_tekens.py` | KCharSelect en KDE's emojikiezer (blijven, verborgen) | `tools/test_tekens.py` |
 
 Overal in BugOS: lijsten met kolommen (Muziek, Uitpakken, Back-up) hebben een rustige, platte kop in plaats van
 het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._stijlblad`).
@@ -195,6 +196,15 @@ het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._
   Terwijl er iets speelt gaat het scherm niet uit (org.freedesktop.ScreenSaver). Afspelen met QtMultimedia (FFmpeg,
   met de codecs van Universal Blue). Haruna komt niet meer vanzelf; Dragon (als de basis die heeft) wordt een app
   uit de Winkel.
+- Speciale tekens: een teken of emoji zoeken en kopiëren, zoals Tekenoverzicht en het emojivenster van Windows.
+  Links de groepen (letters met accenten, leestekens, geld, wiskunde, getallen en breuken, pijlen, Grieks, vormen,
+  lijntjes, en de emoji: smileys, mensen, hartjes, dieren, eten, feest, reizen, voorwerpen, vlaggen). Zoeken mag in
+  het Nederlands ('euro', 'pijl omhoog', 'e met accent', 'trema', 'hartje', 'belgie'), in het Engels, met de code
+  (U+20AC) of met het teken zelf. Bekende tekens en letters met een accent heten Nederlands ('Kleine e met accent
+  aigu'). Eén klik = gekopieerd (hij zegt erbij: plak met Ctrl+V); pijltjes en Enter werken ook. 'Erbij zetten'
+  zet meer tekens op een rij om ze in één keer te kopiëren. Wat je kopieerde staat bij Recent. Windows+punt opent
+  hem bij de emoji (KDE's emojikiezer krijgt die sneltoets niet meer). Alleen de accentkleur; de emoji zelf zijn
+  gekleurd, want dat is wat je kopieert.
 - Terminal: een eigen terminal, zonder KDE-onderdelen: de shell draait in een pseudo-terminal (pty) en
   `bugos_terminal.Scherm` leest zelf de stuurcodes van xterm-256color (cursor, wissen, invoegen, scrollgebied, 256 en
   ware kleuren, vet/schuin/onderstreept, het tweede scherm voor vim/htop/less, muis, 'plakken tussen haakjes', titels,

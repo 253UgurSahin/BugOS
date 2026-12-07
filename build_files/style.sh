@@ -331,11 +331,17 @@ sed -i 's/^X-KDE-Shortcuts=Print,Meta+Shift+S$//; s/^X-KDE-Shortcuts=Meta+Shift+
 if [ -f /usr/share/applications/org.kde.konsole.desktop ]; then
     sed -i 's/^X-KDE-Shortcuts=Ctrl+Alt+T$//' /usr/share/applications/org.kde.konsole.desktop
 fi
+# Windows+punt opent de emoji van Speciale tekens (bugos-tekens --emoji), niet KDE's emojikiezer: die sneltoets eraf.
+for f in /usr/share/applications/org.kde.plasma.emojier.desktop /usr/share/kglobalaccel/org.kde.plasma.emojier.desktop; do
+    if [ -f "$f" ] && [ ! -L "$f" ]; then
+        sed -i '/^X-KDE-Shortcuts=/d' "$f"
+    fi
+done
 # KDE leest de standaard-sneltoets (X-KDE-Shortcuts) van een app alleen uit /usr/share/kglobalaccel/. Zonder die
 # koppeling deden Ctrl+Shift+Esc (Taakbeheer), Windows+E (Bestanden) en Windows+I (Instellingen) niets. De
-# rekenmachine-toets op een toetsenbord opent de Rekenmachine, en Ctrl+Alt+T de Terminal.
+# rekenmachine-toets op een toetsenbord opent de Rekenmachine, Ctrl+Alt+T de Terminal en Windows+punt de emoji.
 mkdir -p /usr/share/kglobalaccel
-for app in bugos-task-manager bugos-files bugos-settings bugos-knip bugos-rekenmachine bugos-terminal; do
+for app in bugos-task-manager bugos-files bugos-settings bugos-knip bugos-rekenmachine bugos-terminal bugos-tekens; do
     ln -sf "../applications/$app.desktop" "/usr/share/kglobalaccel/$app.desktop"
 done
 
@@ -388,13 +394,16 @@ done
 verberg org.kde.spectacle.desktop
 # 'Teksteditor' is die van BugOS zelf (bugos-teksteditor, zoals Kladblok). KWrite blijft geïnstalleerd als reserve
 # (een .txt kan er nog mee openen), maar staat niet in het startmenu: anders had je twee Teksteditors. Kate is een
-# editor voor programmeurs, met LSP, projecten, git en sessies, en dat schrikt af (A-14): hij zegt dat ook.
+# editor voor programmeurs, met LSP, projecten, git en sessies: de Teksteditor kan nu zelf coderen (kleuren, regelnummers,
+# een map openen), dus ook Kate blijft alleen als reserve, verborgen. Code opent in de Teksteditor (kde-mimeapps.list).
 verberg org.kde.kwrite.desktop
+verberg org.kde.kate.desktop
 # 'Terminal' is die van BugOS zelf (bugos-terminal, zoals Windows Terminal). Konsole blijft geïnstalleerd als reserve
 # (en voor wie hem zelf terugzet), maar staat niet in het startmenu: anders had je twee Terminals.
 verberg org.kde.konsole.desktop
-hernoem org.kde.kate.desktop "Kate (voor programmeurs)" "Kate (for programmers)"
-hernoem org.kde.kcharselect.desktop "Speciale tekens" "Special characters"
+# 'Speciale tekens' is die van BugOS zelf (bugos-tekens, zoals Tekenoverzicht en het emojivenster van Windows).
+# KCharSelect blijft als reserve, verborgen; KDE's emojikiezer staat al hierboven bij de verborgen hulpjes.
+verberg org.kde.kcharselect.desktop
 
 # 4d. Eigen pictogramnamen voor KDE-programma's waarvan de standaardnaam ook in
 #     KDE Instellingen gebruikt wordt (daar is het een lijnicoon, hier een app-tegel).

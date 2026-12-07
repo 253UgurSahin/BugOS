@@ -164,6 +164,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_code.py
       - name: Terminal testen (stuurcodes, kleuren, brede tekens, tweede scherm, toetsen, plakken, tabbladen, zoeken)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_terminal.py
+      - name: Speciale tekens testen (groepen, Nederlandse namen, zoeken op woord en code, Recent, kopiëren, emoji)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_tekens.py
       - name: Foto's testen (doorbladeren, zoomen, draaien zonder kwaliteitsverlies via EXIF, weggooien, gegevens)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_fotos.py
       - name: Rekenmachine testen (rekenregels zonder afrondingsfoutjes, procent, haakjes, typen, geschiedenis, geheugen)

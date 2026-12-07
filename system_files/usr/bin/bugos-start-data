@@ -131,10 +131,8 @@ EIGEN_NAMEN = {
                                   "Take a picture of your screen"),
     # (Konsole staat hier niet meer: 'Terminal' is die van BugOS zelf (bugos-terminal). Konsole blijft als reserve,
     # verborgen; zet je hem zelf terug, dan heet hij gewoon Konsole.)
-    # 'Teksteditor' is die van BugOS zelf (bugos-teksteditor, zoals Kladblok). KWrite blijft als reserve (verborgen;
-    # zet je hem zelf terug, dan heet hij gewoon KWrite). Kate is voor programmeurs en zegt dat ook (A-14).
-    "org.kde.kate.desktop": ("Kate (voor programmeurs)", "Kate (for programmers)", "Code en tekst bewerken",
-                             "Edit code and text"),
+    # ('Teksteditor' is die van BugOS zelf (bugos-teksteditor, zoals Kladblok), ook voor code. KWrite en Kate blijven als
+    # reserve, verborgen; zet je er een zelf terug, dan heet hij gewoon KWrite of Kate.)
     # (Filelight staat hier niet meer: 'Wat de meeste ruimte inneemt' zit nu in Bestanden > Deze computer, Hulp
     # opent dat, en het startmenu laat Filelight niet meer zien. Installeer je hem zelf uit de Winkel, dan heet hij
     # gewoon Filelight, zoals je hem koos.)

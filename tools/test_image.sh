@@ -185,11 +185,13 @@ for a in json.load(sys.stdin)["apps"]:
 klopt '[ -n "$apps" ]' "startmenu: bugos-start-data geeft de apps"
 raar="$(echo "$apps" | grep -E '^K[A-Z]|^K[a-z]+[A-Z]|^Krfb|Kvantum|DOSBox|Firewall|KDE|Dolphin|Discover|Info Center|System Monitor|Menu Editor' | paste -sd, - || true)"
 klopt '[ -z "$raar" ]' "startmenu: geen KDE-namen of hulpjes voor gevorderden tussen de apps ${raar:+($raar)}"
-# A-14: 'Teksteditor' is die van BugOS zelf; KWrite blijft als reserve (verborgen), Kate zegt dat hij voor programmeurs is.
-klopt '[ -x /usr/bin/bugos-teksteditor ] && grep -qx "Name\[nl\]=Teksteditor" /usr/share/applications/bugos-teksteditor.desktop && grep -qx "NoDisplay=true" /usr/share/applications/org.kde.kwrite.desktop' \
-    "startmenu: Teksteditor is die van BugOS (KWrite verborgen als reserve), niet Kate voor programmeurs"
+# A-14: 'Teksteditor' is die van BugOS zelf, ook voor code; KWrite en Kate blijven als reserve (verborgen).
+klopt '[ -x /usr/bin/bugos-teksteditor ] && grep -qx "Name\[nl\]=Teksteditor" /usr/share/applications/bugos-teksteditor.desktop && grep -qx "NoDisplay=true" /usr/share/applications/org.kde.kwrite.desktop && { [ ! -f /usr/share/applications/org.kde.kate.desktop ] || grep -qx "NoDisplay=true" /usr/share/applications/org.kde.kate.desktop; }' \
+    "startmenu: Teksteditor is die van BugOS (KWrite en Kate verborgen als reserve)"
 klopt '[ -x /usr/bin/bugos-terminal ] && grep -qx "Name\[nl\]=Terminal" /usr/share/applications/bugos-terminal.desktop && grep -qx "NoDisplay=true" /usr/share/applications/org.kde.konsole.desktop && [ -L /usr/share/kglobalaccel/bugos-terminal.desktop ] && grep -q "^TerminalApplication=bugos-terminal" /etc/xdg/kdeglobals' \
     "startmenu: Terminal is die van BugOS (Ctrl+Alt+T, 'Terminal hier openen'), Konsole verborgen als reserve"
+klopt '[ -x /usr/bin/bugos-tekens ] && grep -qx "Name\[nl\]=Speciale tekens" /usr/share/applications/bugos-tekens.desktop && { [ ! -f /usr/share/applications/org.kde.kcharselect.desktop ] || grep -qx "NoDisplay=true" /usr/share/applications/org.kde.kcharselect.desktop; } && [ -L /usr/share/kglobalaccel/bugos-tekens.desktop ]' \
+    "startmenu: Speciale tekens is die van BugOS (Windows+punt), KCharSelect verborgen als reserve"
 klopt '[ -x /usr/bin/bugos-fotos ] && grep -q "^Name\[nl\]=Foto" /usr/share/applications/bugos-fotos.desktop && grep -q "^image/jpeg=bugos-fotos.desktop" /etc/xdg/kde-mimeapps.list' \
     "startmenu: Foto's is die van BugOS, en een foto opent erin"
 klopt '[ -x /usr/bin/bugos-rekenmachine ] && grep -qx "Name\[nl\]=Rekenmachine" /usr/share/applications/bugos-rekenmachine.desktop && [ -L /usr/share/kglobalaccel/bugos-rekenmachine.desktop ] && ! grep -qx org.kde.kcalc /usr/share/bugos/standaard-apps.txt' \

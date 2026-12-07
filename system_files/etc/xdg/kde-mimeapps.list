@@ -88,6 +88,32 @@ video/3gpp=bugos-videos.desktop;org.kde.haruna.desktop;
 text/plain=bugos-teksteditor.desktop;org.kde.kwrite.desktop;
 text/x-log=bugos-teksteditor.desktop;
 text/markdown=bugos-teksteditor.desktop;
+# Code opent ook in de Teksteditor (die kan sinds kort ook coderen): Kate is verborgen als reserve.
+text/x-python=bugos-teksteditor.desktop;
+application/x-shellscript=bugos-teksteditor.desktop;
+application/json=bugos-teksteditor.desktop;
+text/css=bugos-teksteditor.desktop;
+application/xml=bugos-teksteditor.desktop;
+text/xml=bugos-teksteditor.desktop;
+application/x-yaml=bugos-teksteditor.desktop;
+text/javascript=bugos-teksteditor.desktop;
+application/javascript=bugos-teksteditor.desktop;
+application/x-php=bugos-teksteditor.desktop;
+text/x-csrc=bugos-teksteditor.desktop;
+text/x-chdr=bugos-teksteditor.desktop;
+text/x-c++src=bugos-teksteditor.desktop;
+text/x-c++hdr=bugos-teksteditor.desktop;
+text/x-java=bugos-teksteditor.desktop;
+text/x-rust=bugos-teksteditor.desktop;
+text/x-go=bugos-teksteditor.desktop;
+text/x-sql=bugos-teksteditor.desktop;
+application/sql=bugos-teksteditor.desktop;
+application/yaml=bugos-teksteditor.desktop;
+application/toml=bugos-teksteditor.desktop;
+text/x-makefile=bugos-teksteditor.desktop;
+text/x-cmake=bugos-teksteditor.desktop;
+text/x-patch=bugos-teksteditor.desktop;
+text/x-diff=bugos-teksteditor.desktop;
 
 [Added Associations]
 inode/directory=bugos-files.desktop;org.kde.dolphin.desktop;
