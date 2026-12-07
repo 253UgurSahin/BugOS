@@ -411,6 +411,37 @@ klopt(not bugos_ui.DONKER and bugos_ui.KLEUREN["licht"]["vlak"] in venster.style
       "B-10: de eigen tegel 'Donker' uit: Instellingen zelf wordt meteen licht")
 _kdeglobals("BugOSLight")
 _wacht(600)
+from PySide6.QtCore import QSize, Qt  # noqa: E402
+from PySide6.QtGui import QResizeEvent  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+
+from bugos_ui import px  # noqa: E402
+
+# Mooier (2026-12): bovenaan Start een kaart met je naam, en elk onderdeel een gekleurd tegeltje.
+_start.ververs()
+_wacht(800)
+klopt(_start.ik_naam.text().startswith("Hallo, ") and len(_start.ik_naam.text()) > len("Hallo, "),
+      f"Start: de kaart bovenaan zegt 'Hallo' met je naam ({_start.ik_naam.text()!r})")
+klopt(_start.ik_foto.pixmap() is not None and not _start.ik_foto.pixmap().isNull(), "Start: een foto of je eerste letter")
+_kleur_rij = _start.rijen["wifi"].icoon.pixmap().toImage()
+_midden = _kleur_rij.pixelColor(_kleur_rij.width() // 2, _kleur_rij.height() // 8)
+klopt(_midden.blue() > 200 and _midden.red() < 120, f"Start: 'Wifi en internet' heeft een blauw tegeltje ({_midden.name()})")
+_aan_uit = []
+for _aan in (True, False):
+    _start.zet_snel_icoon("bt", _aan)
+    _beeld = _start.snel_icoon["bt"][0].pixmap().toImage()
+    _aan_uit.append(_beeld.pixelColor(_beeld.width() // 2, _beeld.height() // 8).saturation())
+klopt(_aan_uit[0] > 120 and _aan_uit[1] < 40, f"Start: een snelle tegel is gekleurd als hij aan staat, grijs als uit ({_aan_uit})")
+# (Of het op een half scherm echt past, ziet T-FIT in test_native_layout; hier de regel zelf.)
+_start.eventFilter(_start.ik_kaart, QResizeEvent(QSize(px(400), 90), QSize()))
+klopt(_start.ik_knop.isHidden(), "Start: op een smal venster geen knop 'Je account' (de hele kaart is de knop)")
+_start.eventFilter(_start.ik_kaart, QResizeEvent(QSize(px(700), 90), QSize()))
+klopt(not _start.ik_knop.isHidden(), "Start: breed genoeg: de knop 'Je account' staat er weer")
+QTest.mouseClick(_start.ik_kaart, Qt.MouseButton.LeftButton)
+_wacht(100)
+klopt(venster.huidige() == "inloggen", f"Start: klik op de kaart: naar je account ({venster.huidige()})")
+venster.ga_naar("start")
+_wacht(100)
 # A-01: KDE zet na een stijlwissel (StyleChanged) zijn eigen stijl in de app; BugOS-apps zetten Fusion terug.
 app.setStyle("Windows")
 bugos_ui.zet_thema(bugos_ui.DONKER)

@@ -16,17 +16,18 @@ Hier staan de startpagina en het venster; de andere pagina's staan in /usr/lib/b
 
 from __future__ import annotations
 
+import socket
 import sys
 
 sys.path.insert(0, "/usr/lib/bugos/python")
 
 import bugos_config as bi  # noqa: E402
 from bugos_ui import (  # noqa: E402
-    K, Groep, Rij, Schuif, StreepKnop, Venster, label, leeg_groep, lijn_icoon, maak_app, px, schaal_css, sectie, start,
-    t, uitvoeren, zet_label_icoon, zoeksleutel,
+    K, Groep, Knop, Rij, Schuif, StreepKnop, Venster, label, leeg_groep, lijn_pixmap, maak_app, px,
+    schaal_css, sectie, start, t, uitvoeren, zet_label_icoon, zoeksleutel,
 )
 import bugos_ui  # noqa: E402  (DONKER en zet_thema via de module: ze veranderen terwijl de app open is)
-from bugos_settings_account import InloggenPagina, TijdPagina  # noqa: E402
+from bugos_settings_account import InloggenPagina, TijdPagina, _foto_icoon  # noqa: E402
 # Geïnstalleerde apps: dezelfde lijst en hetzelfde verwijderen als 'Mijn apps' in de Winkel (bugos_apps).
 from bugos_settings_apps import AppsPagina  # noqa: E402
 from bugos_settings_meldingen import MeldingenPagina, PrintersPagina, ProgrammasPagina  # noqa: E402
@@ -39,10 +40,88 @@ from bugos_settings_onderdelen import (  # noqa: E402,F401  (KiesDialoog en Wach
 from bugos_settings_scherm import EnergiePagina, GeluidPagina, SchermPagina, UiterlijkPagina  # noqa: E402
 from bugos_settings_systeem import OverPagina, SpelenPagina, UpdatesPagina  # noqa: E402
 from bugos_settings_zien import MuisPagina, ZienPagina  # noqa: E402
-from PySide6.QtCore import QEvent, Qt, QTimer  # noqa: E402
+from PySide6.QtCore import QEvent, QRectF, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPixmap  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QStackedWidget, QVBoxLayout, QWidget,
 )
+
+
+# ================================================================= kleuren ===
+# Elk onderdeel zijn eigen kleur, zoals in Windows 11 en op een telefoon: een gekleurd tegeltje met een wit icoon.
+# Dan vind je 'Geluid' of 'Energie' met één blik terug in de lijst, in plaats van tien grijze icoontjes.
+KLEUREN = {"wifi": "#2F7BF5", "apparaten": "#5B5BD6", "geluid-groep": "#EA8A0B", "beeld": "#0E9F9E",
+           "energie": "#2FA84F", "account": "#8E5BD9", "zien": "#D6407E", "apps": "#E5484D", "systeem": "#64748B",
+           # de snelle tegels bovenaan Start
+           "bt": "#5B5BD6", "nacht": "#EA8A0B", "donker": "#6D5BD0"}
+
+
+def tegel_icoon(naam: str, kleur: str, maat: int = 34, aan: bool = True):
+    """Een functie die een gekleurd tegeltje met een wit lijnicoon geeft (uit: grijs). Een functie, zodat
+    zet_label_icoon het bij een wissel van licht en donker opnieuw tekent."""
+    def maak() -> QIcon:
+        icoon = QIcon()
+        for dpr in (1.0, 2.0):
+            pm = QPixmap(int(maat * dpr), int(maat * dpr))
+            pm.setDevicePixelRatio(dpr)
+            pm.fill(Qt.GlobalColor.transparent)
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            p.setPen(Qt.PenStyle.NoPen)
+            if aan:
+                verloop = QLinearGradient(0, 0, 0, maat)
+                verloop.setColorAt(0, QColor(kleur).lighter(112))
+                verloop.setColorAt(1, QColor(kleur))
+                p.setBrush(verloop)
+            else:
+                p.setBrush(QColor(K["knop"]))
+            p.drawRoundedRect(QRectF(0, 0, maat, maat), maat * 0.28, maat * 0.28)
+            m = maat * 0.56
+            beeld = lijn_pixmap(naam, QColor("#FFFFFF") if aan else QColor(K["tekst2"]), int(m * dpr), 2.0)
+            p.drawPixmap(QRectF((maat - m) / 2, (maat - m) / 2, m, m), beeld, QRectF(beeld.rect()))
+            p.end()
+            icoon.addPixmap(pm)
+        return icoon
+    return maak
+
+
+def kleur_rij(rij: Rij, naam: str, kleur: str, maat: int = 34) -> None:
+    """Geef een regel een gekleurd tegeltje in plaats van een grijs icoontje."""
+    rij.icoon.setFixedSize(maat, maat)
+    zet_label_icoon(rij.icoon, tegel_icoon(naam, kleur, maat), maat)
+
+
+def foto_icoon(naam: str, foto: str, maat: int):
+    """Je foto in een rondje, of (zonder foto) de eerste letter van je naam op een rood rondje."""
+    def maak() -> QIcon:
+        if foto:
+            ic = _foto_icoon(foto, maat)
+            if ic is not None:
+                return ic
+        icoon = QIcon()
+        for dpr in (1.0, 2.0):
+            pm = QPixmap(int(maat * dpr), int(maat * dpr))
+            pm.setDevicePixelRatio(dpr)
+            pm.fill(Qt.GlobalColor.transparent)
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(Qt.PenStyle.NoPen)
+            verloop = QLinearGradient(0, 0, maat, maat)
+            verloop.setColorAt(0, QColor(K["accent"]).lighter(115))
+            verloop.setColorAt(1, QColor(K["accent"]).darker(112))
+            p.setBrush(verloop)
+            p.drawEllipse(QRectF(0, 0, maat, maat))
+            f = QFont(QApplication.font())
+            f.setPixelSize(int(maat * 0.42))
+            f.setWeight(QFont.Weight.DemiBold)
+            p.setFont(f)
+            p.setPen(QColor("#FFFFFF"))
+            p.drawText(QRectF(0, 0, maat, maat), Qt.AlignmentFlag.AlignCenter, (naam.strip()[:1] or "?").upper())
+            p.end()
+            icoon.addPixmap(pm)
+        return icoon
+    return maak
 
 
 # ================================================================= start ===
@@ -54,11 +133,40 @@ class StartPagina(Blad):
     uitleg_en = "Everything in one place, in plain words."
 
     def bouw(self) -> None:
+        # Bovenaan: wie je bent, op welke computer (zoals de kaart bovenaan Start in Windows 11).
+        self.ik_kaart = QFrame()
+        self.ik_kaart.setObjectName("ik")
+        il = QHBoxLayout(self.ik_kaart)
+        il.setContentsMargins(px(18), px(16), px(18), px(16))
+        il.setSpacing(px(16))
+        self.ik_foto = QLabel()
+        self.ik_foto.setFixedSize(px(56), px(56))
+        zet_label_icoon(self.ik_foto, foto_icoon("", "", px(56)), px(56))
+        il.addWidget(self.ik_foto)
+        tekst = QVBoxLayout()
+        tekst.setSpacing(2)
+        self.ik_naam = label(t("Hallo!", "Hello!"), "kop2")
+        self.ik_uitleg = label(socket.gethostname().split(".")[0], "sub")
+        tekst.addWidget(self.ik_naam)
+        tekst.addWidget(self.ik_uitleg)
+        il.addLayout(tekst, 1)
+        self.ik_knop = Knop(t("Je account", "Your account"), "rand", "lijn:persoon")
+        self.ik_knop.clicked.connect(lambda _c=False: self.venster.ga_naar("inloggen"))
+        il.addWidget(self.ik_knop, 0, Qt.AlignmentFlag.AlignVCenter)
+        # De hele kaart is ook een knop naar je account; op een smal venster (half scherm) alleen dat, zonder de
+        # knop rechts (anders schoof de pagina opzij, B-02).
+        self.ik_kaart.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.ik_kaart.setToolTip(t("Je naam, foto en wachtwoord", "Your name, picture and password"))
+        self.ik_kaart.installEventFilter(self)
+        self.lay.addWidget(self.ik_kaart)
+        self._ik_stijl()
+
         # snel: de schuifjes die je het vaakst nodig hebt. In Kolommen: vier naast elkaar, en op een half scherm
         # (640 px) twee en twee in plaats van dat de pagina opzij schuift (B-02).
         self.snel_rij = Kolommen(12)
         self.snel: dict[str, Schuif] = {}
         self.snel_uitleg: dict[str, QLabel] = {}
+        self.snel_icoon: dict[str, tuple[QLabel, str]] = {}
         for sleutel, ic, naam in (("wifi", "wifi", t("Wifi", "Wi-Fi")),
                                                  ("bt", "bluetooth", "Bluetooth"),
                                                  ("nacht", "maan", t("Nachtlicht", "Night light")),
@@ -70,7 +178,10 @@ class StartPagina(Blad):
             vl.setSpacing(10)
             boven = QHBoxLayout()
             ik = QLabel()
-            zet_label_icoon(ik, lijn_icoon(ic, "tekst", 22, gekozen=None), 22)   # kleurt mee met licht/donker
+            ik.setFixedSize(px(34), px(34))
+            # Een tegeltje: gekleurd als het aan staat, grijs als het uit staat (zie zet_snel_icoon).
+            zet_label_icoon(ik, tegel_icoon(ic, KLEUREN[sleutel], px(34), False), px(34))
+            self.snel_icoon[sleutel] = (ik, ic)
             boven.addWidget(ik)
             boven.addStretch(1)
             schuif = Schuif(False)
@@ -88,7 +199,9 @@ class StartPagina(Blad):
         self.volume = Regelaar(50)
         self.volume.veranderd.connect(self.zet_volume)
         self.luidspreker = ""   # de naam van de luidspreker die nu gebruikt wordt (voor de regel 'Geluid en meldingen')
-        g.voeg(Rij("geluid", t("Volume", "Volume"), "", self.volume))
+        volume_rij = Rij("geluid", t("Volume", "Volume"), "", self.volume)
+        kleur_rij(volume_rij, "geluid", KLEUREN["geluid-groep"])
+        g.voeg(volume_rij)
         # zoeken
         self.zoek_kop = sectie(t("Gevonden", "Found"), wrap=True)
         self.zoek_kop.hide()
@@ -102,6 +215,7 @@ class StartPagina(Blad):
         self.rijen: dict[str, Rij] = {}
         for g in GROEPEN[1:]:
             rij = Rij(g.icoon, g.naam(), g.uitleg(), klikbaar=True)
+            kleur_rij(rij, g.icoon, KLEUREN.get(g.sleutel, K["tekst3"]))
             eerste = g.paginas[0].sleutel
             rij.geklikt.connect(lambda s=eerste: self.venster.ga_naar(s))
             self.alles.voeg(rij)
@@ -118,7 +232,11 @@ class StartPagina(Blad):
         def snel():
             bt, nacht, donker, geluid, heeft_bt = tegelijk(bi.bt_aan, bi.nachtlicht, bi.donker, bi.geluid,
                                                            lambda: bi.VOORBEELD or bi.bt_hardware())
-            return {"bt": bt, "nacht": nacht, "donker": donker, "geluid": geluid, "heeft_bt": heeft_bt}
+            try:
+                ik = bi.gebruiker()
+            except Exception:   # noqa: BLE001  (geen naam: dan gewoon 'Hallo!')
+                ik = None
+            return {"bt": bt, "nacht": nacht, "donker": donker, "geluid": geluid, "heeft_bt": heeft_bt, "ik": ik}
 
         def netwerk():
             wifi, netwerken, heeft_wifi, kabel = tegelijk(bi.wifi_aan, lambda: bi.netwerken(zoeken=False),
@@ -146,6 +264,14 @@ class StartPagina(Blad):
         for sleutel, aan, uitleg in tegels:
             self.snel[sleutel].zet_stil(bool(aan))
             self.snel_uitleg[sleutel].setText(uitleg)
+            self.zet_snel_icoon(sleutel, bool(aan))
+        if s.get("ik") is not None:
+            ik = s["ik"]
+            naam = ik.volledige_naam or ik.naam
+            self.ik_naam.setText(t(f"Hallo, {naam}", f"Hello, {naam}"))
+            soort = t("Beheerder", "Administrator") if ik.beheerder else t("Gewoon account", "Standard account")
+            self.ik_uitleg.setText(f"{socket.gethostname().split('.')[0]}  ·  {soort}")
+            zet_label_icoon(self.ik_foto, foto_icoon(naam, getattr(ik, "foto", ""), px(56)), px(56))
         if "wifi" in s:
             # Een pc zonder wifi (aan een kabel): geen wifi-tegel die niets doet (U111).
             self.snel["wifi"].parentWidget().setVisible(s.get("heeft_wifi", True))
@@ -160,6 +286,24 @@ class StartPagina(Blad):
             self.luidspreker = gebruikt.omschrijving if gebruikt else ""
             if gebruikt:
                 self.rijen["geluid"].zet_uitleg(f"{volume}% · {gebruikt.omschrijving}")
+
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802
+        if obj is getattr(self, "ik_kaart", None):
+            if e.type() == QEvent.Type.Resize:
+                self.ik_knop.setVisible(e.size().width() >= px(460))
+            elif e.type() == QEvent.Type.MouseButtonRelease and e.button() == Qt.MouseButton.LeftButton:
+                self.venster.ga_naar("inloggen")
+                return True
+        return super().eventFilter(obj, e)
+
+    def zet_snel_icoon(self, sleutel: str, aan: bool) -> None:
+        ik, ic = self.snel_icoon[sleutel]
+        zet_label_icoon(ik, tegel_icoon(ic, KLEUREN[sleutel], px(34), aan), px(34))
+
+    def _ik_stijl(self) -> None:
+        self.ik_kaart.setStyleSheet(
+            f"QFrame#ik {{ border: 1px solid {K['rand']}; border-radius: 16px; background: qlineargradient("
+            f"x1:0, y1:0, x2:1, y2:0, stop:0 {K['accent_zacht']}, stop:0.55 {K['vlak']}, stop:1 {K['vlak']}); }}")
 
     @staticmethod
     def netwerk_uitleg(nu, s: dict) -> str:
@@ -197,8 +341,11 @@ class StartPagina(Blad):
     def thema_veranderd(self) -> None:
         # Ergens anders omgezet (snelmenu, Welkom): de tegel 'Donker' zegt meteen wat er echt aan staat (A-03).
         # bugos_ui.DONKER is net door zet_thema gezet uit kdeglobals, dezelfde bron als bi.donker().
+        if hasattr(self, "ik_kaart"):
+            self._ik_stijl()
         if "donker" in getattr(self, "snel", {}):   # (nog niet gebouwd: dan zet ververs() het later)
             self.snel["donker"].zet_stil(bugos_ui.DONKER)
+            self.zet_snel_icoon("donker", bugos_ui.DONKER)
             self.snel_uitleg["donker"].setText(t("Aan", "On") if bugos_ui.DONKER else t("Uit", "Off"))
 
     def zoek(self, tekst: str) -> None:
@@ -211,6 +358,9 @@ class StartPagina(Blad):
                                    f"{klasse.zoekwoorden}")
                 if all(w in bron for w in woorden):
                     rij = Rij(klasse.icoon, klasse.naam(), t(klasse.uitleg_nl, klasse.uitleg_en), klikbaar=True)
+                    groep = GROEP_VAN.get(klasse.sleutel)
+                    if groep is not None:
+                        kleur_rij(rij, klasse.icoon, KLEUREN.get(groep.sleutel, K["tekst3"]))
                     rij.geklikt.connect(lambda s=klasse.sleutel: self.venster.ga_naar(s))
                     self.zoek_kaart.voeg(rij)
                     gevonden += 1
