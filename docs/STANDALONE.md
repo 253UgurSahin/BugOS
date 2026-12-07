@@ -224,6 +224,7 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
 | **Speciale tekens** (zoals Tekenoverzicht en het emojivenster) | `bugos-tekens`, groepen, namen en zoeken in `bugos_tekens.py` | KCharSelect en KDE's emojikiezer (blijven, verborgen) | `tools/test_tekens.py` |
 | **Openen en Opslaan als** (in elke app, zoals in Windows) | `bugos-kiezen` (het venster), `/usr/libexec/bugos-portal` (de portal-dienst), regels in `bugos_kiezen.py` | Het bestandsvenster van KDE (blijft de reserve) | `tools/test_kiezen.py` |
 | **Wachtwoord voor beheerderstaken** (zoals Gebruikersaccountbeheer) | `bugos-wachtwoord` (het venster), `/usr/libexec/bugos-polkit-agent` (de polkit-agent), regels in `bugos_polkit.py` | Het wachtwoordvenster van KDE (polkit-kde-agent, blijft de reserve) | `tools/test_wachtwoord.py` |
+| **App stopped working** (like "X has stopped working" in Windows) | `bugos-app-stopped` (the window), `/usr/libexec/bugos-crash-launcher` (receives the crash), logic in `bugos_crash.py` | DrKonqi (stays as the safety net) | `tools/test_crash.py` |
 
 Overal in BugOS: lijsten met kolommen (Muziek, Uitpakken, Back-up) hebben een rustige, platte kop in plaats van
 het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._stijlblad`).
@@ -363,6 +364,18 @@ het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._
   ook. Bij de volgende keer inloggen probeert BugOS het weer met het eigen venster. In de container nagekeken
   tegen de echte polkitd en PAM: goed wachtwoord, eerst fout en dan goed, en annuleren
   (`BUGOS_POLKIT_ECHT=1 tools/test_wachtwoord.py`, als root).
+- App stopped working: a crash goes from systemd-coredump to DrKonqi's processor, which sends the journal entry
+  over the socket `drkonqi-coredump-launcher.socket` (a SEQPACKET socket, one connection per crash). The drop-in
+  `drkonqi-coredump-launcher@.service.d/50-bugos.conf` swaps only the program on the receiving end for
+  `bugos-crash-launcher`. That reads the entry (JSON) and decides (`bugos_crash.decide`): an app you opened (a
+  visible .desktop file, found by its `app-…` scope, also for Flatpaks, or else by its program) that is really gone
+  gets the window `bugos-app-stopped`: 'Kate is gestopt', what that means, Reopen (`gio launch` of the .desktop
+  file, in a scope of its own via `systemd-run`, because systemd ends the crash service once the window closes) and 'Meer weten' with the program and the signal in plain words. Quiet (one line in the log): background
+  parts and the desktop itself, a helper or a browser tab while the app still runs (other processes left in its
+  scope), the same app again within a minute, and crashes from an earlier session (DrKonqi's pickup). Safety net:
+  an entry we cannot read, or a window that does not start, goes to KDE's own launcher with exactly the same
+  packets on a fresh socket of the same kind as fd 3 (with `LISTEN_FDS`/`LISTEN_PID` like systemd sets them). Want
+  DrKonqi back: create `~/.config/bugos/drkonqi` (or set `BUGOS_CRASH=kde`).
 - Nog niet op een echte computer getest; wel volledig zonder scherm (offscreen) en op plaatjes nagekeken.
 
 ## Android-apps (gebouwd 2026-11-24)

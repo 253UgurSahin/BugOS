@@ -1,0 +1,193 @@
+#!/usr/bin/python3
+"""BugOS 'X stopped working' - the window you see when an app crashes (instead of KDE's DrKonqi).
+
+Started by /usr/libexec/bugos-crash-launcher with one line of JSON (see bugos_crash.window_request): the name and
+icon of the app, its .desktop file, and what happened. Reopen starts the app again; Close just closes.
+
+    bugos-app-stopped --request '<json>'
+    bugos-app-stopped --preview          to see what it looks like
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import uuid
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_crash as bc  # noqa: E402
+from bugos_ui import K, Knop, label, lijn_icoon, maak_app, px, t  # noqa: E402
+from PySide6.QtCore import QSize, Qt  # noqa: E402
+from PySide6.QtGui import QIcon, QKeySequence, QShortcut  # noqa: E402
+from PySide6.QtWidgets import (  # noqa: E402
+    QApplication,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+PREVIEW = {"name": "Kate", "icon": "org.kde.kate", "desktop": "/usr/share/applications/org.kde.kate.desktop",
+           "id": "org.kde.kate", "exe": "/usr/bin/kate", "signal": "SIGSEGV", "pid": 4242}
+
+
+def app_icon(name: str) -> QIcon:
+    if name and os.path.isabs(name) and os.path.exists(name):
+        return QIcon(name)
+    icon = QIcon.fromTheme(name) if name else QIcon()
+    return icon if not icon.isNull() else lijn_icoon("apps", "accent", 28, gekozen=None)
+
+
+def details_text(req: dict) -> str:
+    sig = str(req.get("signal") or "")
+    why = bc.SIGNAL_TEXT.get(sig)
+    reason = t(why[0], why[1]) if why else ""
+    when = time.strftime("%H:%M:%S", time.localtime(float(req.get("time") or time.time())))
+    lines = [
+        t(f"Programma: {req.get('exe') or '?'}", f"Program: {req.get('exe') or '?'}"),
+        t(f"Tijd: {when}", f"Time: {when}"),
+        t(f"Wat er gebeurde: {sig}", f"What happened: {sig}") + (f" ({reason})" if reason else "") if sig else "",
+        t(f"Procesnummer: {req.get('pid')}", f"Process number: {req.get('pid')}") if req.get("pid") else "",
+    ]
+    return "\n".join(x for x in lines if x)
+
+
+def unit_name(desktop_id: str) -> str:
+    """'org.kde.kate' -> 'app-org.kde.kate-<random>.scope', like the desktop names an app it starts (and like
+    bugos_crash.desktop_id_from_unit reads it back)."""
+    safe = "".join(chr(b) if chr(b).isascii() and (chr(b).isalnum() or chr(b) in ":_.-") else f"\\x{b:02x}"
+                   for b in desktop_id.encode("utf-8")) or "app"
+    return f"app-{safe}-{uuid.uuid4().hex}.scope"
+
+
+def reopen_command(req: dict) -> list[str] | None:
+    """gio launch of the .desktop file, in a scope of its own: this window runs inside the crash service, and
+    systemd ends everything in there when the window closes."""
+    path = str(req.get("desktop") or "")
+    if not (path.endswith(".desktop") and os.path.isfile(path)):
+        return None
+    launch = ["gio", "launch", path]
+    if shutil.which("systemd-run"):
+        desktop_id = str(req.get("id") or os.path.basename(path)[:-len(".desktop")])
+        return ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=app.slice",
+                f"--unit={unit_name(desktop_id)}", *launch]
+    return launch
+
+
+class Stopped(QWidget):
+    def __init__(self, req: dict):
+        super().__init__()
+        self.req = req
+        name = str(req.get("name") or t("Het programma", "The program"))
+        self.setWindowTitle(t(f"{name} is gestopt", f"{name} stopped working"))
+        self.setWindowIcon(app_icon(str(req.get("icon") or "")))
+        self.setObjectName("gestopt")
+        self.setStyleSheet(f"""
+QWidget#gestopt {{ background: {K['vlak']}; }}
+QPushButton#meer {{ background: transparent; border: none; color: {K['tekst2']}; padding: 2px 0; text-align: left; }}
+QPushButton#meer:hover {{ color: {K['tekst']}; }}
+QLabel#details {{ color: {K['tekst2']}; font-family: monospace; }}
+""")
+        self.setFixedWidth(px(460))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(px(28), px(26), px(28), px(22))
+        lay.setSpacing(px(12))
+
+        head = QHBoxLayout()
+        head.setSpacing(px(14))
+        self.icon = QLabel()
+        self.icon.setPixmap(app_icon(str(req.get("icon") or "")).pixmap(QSize(px(40), px(40))))
+        self.icon.setFixedSize(px(48), px(48))
+        self.icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        head.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
+        self.title = label(t(f"{name} is gestopt", f"{name} stopped working"), "kop2")
+        head.addWidget(self.title, 1)
+        lay.addLayout(head)
+
+        self.text = label(t("Het programma liep vast en is gesloten. Wat je nog niet had opgeslagen, is misschien "
+                            "weg. Meestal werkt het weer gewoon als je het opnieuw opent.",
+                            "The program ran into a problem and closed. Anything you had not saved may be lost. "
+                            "It usually works fine again when you reopen it."), "")
+        self.text.setWordWrap(True)
+        lay.addWidget(self.text)
+
+        self.more = QPushButton(t("Meer weten", "Details"))
+        self.more.setObjectName("meer")
+        self.more.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.more.setCheckable(True)
+        self.details = label(details_text(req), "", kopieerbaar=True)
+        self.details.setObjectName("details")
+        self.details.setWordWrap(True)
+        self.details.hide()
+        self.more.toggled.connect(self.toggle_details)
+        lay.addWidget(self.more, 0, Qt.AlignmentFlag.AlignLeft)
+        lay.addWidget(self.details)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        self.close_button = Knop(t("Sluiten", "Close"), "gewoon")
+        self.close_button.clicked.connect(self.close)
+        self.reopen_button = Knop(t("Opnieuw openen", "Reopen"), "hoofd", "lijn:opnieuw")
+        self.reopen_button.setMinimumWidth(px(140))
+        self.reopen_button.clicked.connect(self.reopen)
+        self.reopen_button.setVisible(reopen_command(req) is not None)
+        buttons.addWidget(self.close_button)
+        buttons.addWidget(self.reopen_button)
+        lay.addSpacing(px(4))
+        lay.addLayout(buttons)
+        QShortcut(QKeySequence("Escape"), self, activated=self.close)
+        (self.reopen_button if reopen_command(req) is not None else self.close_button).setDefault(True)
+        self.started: list[list[str]] = []
+
+    def toggle_details(self, on: bool) -> None:
+        self.details.setVisible(on)
+        self.adjustSize()
+
+    def reopen(self) -> None:
+        cmd = reopen_command(self.req)
+        if cmd:
+            try:
+                subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+                self.started.append(cmd)
+            except OSError:
+                pass
+        self.close()
+
+
+def read_request(argv: list[str]) -> dict | None:
+    if "--preview" in argv:
+        return dict(PREVIEW, time=time.time())
+    if "--request" in argv:
+        i = argv.index("--request")
+        if i + 1 < len(argv):
+            try:
+                req = json.loads(argv[i + 1])
+            except ValueError:
+                return None
+            return req if isinstance(req, dict) else None
+    return None
+
+
+def main() -> int:
+    req = read_request(sys.argv[1:])
+    if req is None:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    app = maak_app("bugos-app-stopped", "bugos-app-stopped", sys.argv[:1])
+    w = Stopped(req)
+    w.show()
+    w.raise_()
+    w.activateWindow()
+    app.exec()
+    QApplication.quit()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

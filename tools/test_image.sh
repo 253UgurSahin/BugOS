@@ -237,6 +237,10 @@ klopt '[ -x /usr/libexec/bugos-portal ] && [ -x /usr/bin/bugos-kiezen ] && [ -f 
     "Openen en Opslaan als: de portal vraagt het venster aan BugOS (KDE blijft de reserve en doet de rest)"
 klopt '[ -x /usr/libexec/bugos-polkit-agent ] && [ -x /usr/libexec/bugos-kde-polkit-agent ] && grep -q "ExecStart=/usr/libexec/bugos-wachtwoord-of-kde" /usr/lib/systemd/user/plasma-polkit-agent.service.d/50-bugos-wachtwoord.conf && python3 -c "import gi; gi.require_version(\"Polkit\", \"1.0\"); gi.require_version(\"PolkitAgent\", \"1.0\"); from gi.repository import Polkit, PolkitAgent"' \
     "wachtwoordvenster: de agent van BugOS kan met polkit praten (Polkit en PolkitAgent), KDE als reserve"
+# A crash shows the BugOS window (bugos-app-stopped) instead of DrKonqi: our drop-in replaces the program behind
+# DrKonqi's socket, and KDE's launcher (the safety net) must be where bugos-crash-launcher looks for it.
+klopt '[ -x /usr/libexec/bugos-crash-launcher ] && [ -x /usr/bin/bugos-app-stopped ] && { [ ! -f /usr/lib/systemd/user/drkonqi-coredump-launcher@.service ] || { grep -qx "ExecStart=/usr/libexec/drkonqi-coredump-launcher" /usr/lib/systemd/user/drkonqi-coredump-launcher@.service && [ -x /usr/libexec/drkonqi-coredump-launcher ] && grep -qx "ExecStart=/usr/libexec/bugos-crash-launcher" /usr/lib/systemd/user/drkonqi-coredump-launcher@.service.d/50-bugos.conf; }; }' \
+    "crash: BugOS says 'X stopped working' instead of DrKonqi; KDE's launcher is there as the safety net"
 klopt '[ -x /usr/bin/bugos-fotos ] && grep -q "^Name\[nl\]=Foto" /usr/share/applications/bugos-fotos.desktop && grep -q "^image/jpeg=bugos-fotos.desktop" /etc/xdg/kde-mimeapps.list' \
     "startmenu: Foto's is die van BugOS, en een foto opent erin"
 klopt '[ -x /usr/bin/bugos-rekenmachine ] && grep -qx "Name\[nl\]=Rekenmachine" /usr/share/applications/bugos-rekenmachine.desktop && [ -L /usr/share/kglobalaccel/bugos-rekenmachine.desktop ] && ! grep -qx org.kde.kcalc /usr/share/bugos/standaard-apps.txt' \

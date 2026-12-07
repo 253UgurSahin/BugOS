@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=App stopped working
+Name[nl]=App gestopt
+Comment=Tells you when an app crashed, and opens it again if you like
+Comment[nl]=Zegt het als een app vastliep, en opent hem weer als je wilt
+Exec=bugos-app-stopped --preview
+Icon=dialog-warning
+NoDisplay=true
+Categories=System;Qt;
+StartupWMClass=bugos-app-stopped

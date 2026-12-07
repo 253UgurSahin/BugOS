@@ -177,6 +177,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_kiezen.py
       - name: Wachtwoordvenster testen (wie mag, fout wachtwoord, andere beheerder, annuleren, vangnet naar KDE)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_wachtwoord.py
+      - name: Test 'app stopped working' (reading a crash, finding the app, staying quiet, safety net to DrKonqi, the window)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_crash.py
       - name: Foto's testen (doorbladeren, zoomen, draaien zonder kwaliteitsverlies via EXIF, weggooien, gegevens)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_fotos.py
       - name: Rekenmachine testen (rekenregels zonder afrondingsfoutjes, procent, haakjes, typen, geschiedenis, geheugen)

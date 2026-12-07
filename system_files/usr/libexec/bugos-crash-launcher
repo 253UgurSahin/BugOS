@@ -1,0 +1,127 @@
+#!/usr/bin/python3
+"""bugos-crash-launcher - says 'X stopped working' in BugOS style when an app crashes, instead of KDE's DrKonqi.
+
+systemd starts this once per crash, for one connection on the socket drkonqi-coredump-launcher.socket (drop-in
+50-bugos.conf replaces KDE's drkonqi-coredump-launcher). The connection is file descriptor 3; it carries the journal
+entry of the crash as JSON. What happens with it is decided in bugos_crash.py.
+
+The safety net: if we cannot read the entry, if our window does not start, or if you want KDE's DrKonqi
+(~/.config/bugos/drkonqi or BUGOS_CRASH=kde), KDE's own launcher gets exactly the bytes we received, on a fresh
+connection of the same kind. Nothing is ever lost.
+"""
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import sys
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_crash as bc  # noqa: E402
+
+KDE_LAUNCHER = os.environ.get("BUGOS_KDE_CRASH_LAUNCHER", "/usr/libexec/drkonqi-coredump-launcher")
+WINDOW = os.environ.get("BUGOS_CRASH_WINDOW", "/usr/bin/bugos-app-stopped")
+FD = 3
+MAX_PACKET = 16 * 1024 * 1024
+
+
+def log(text: str) -> None:
+    print(f"bugos-crash-launcher: {text}", file=sys.stderr, flush=True)
+
+
+def read_packets(fd: int = FD) -> list[bytes]:
+    """Every packet on the connection, until the other side closes it."""
+    try:
+        s = socket.socket(fileno=fd)
+    except OSError as e:
+        log(f"no connection on fd {fd} ({e})")
+        return []
+    packets = []
+    s.settimeout(30)
+    try:
+        while True:
+            p = s.recv(MAX_PACKET)
+            if not p:
+                break
+            packets.append(p)
+    except OSError as e:
+        log(f"reading stopped ({e})")
+    finally:
+        s.detach()
+    return packets
+
+
+def to_kde(packets: list[bytes]) -> int:
+    """KDE's launcher, with the same packets on a new connection of the same type as fd 3 (as systemd gives it)."""
+    if not os.access(KDE_LAUNCHER, os.X_OK):
+        log(f"KDE's launcher is not there ({KDE_LAUNCHER})")
+        return 0
+    kind = socket_type(FD)
+    ours, theirs = socket.socketpair(socket.AF_UNIX, kind)
+    for p in packets:
+        if kind == socket.SOCK_STREAM:
+            ours.sendall(p)
+        else:
+            ours.send(p)
+    ours.shutdown(socket.SHUT_WR)
+
+    def as_fd3() -> None:
+        os.dup2(theirs.fileno(), FD)
+
+    env = dict(os.environ, LISTEN_FDS="1", LISTEN_FDNAMES="connection")
+    env.pop("LISTEN_PID", None)
+    # LISTEN_PID must be the pid of KDE's launcher itself: the shell sets it to its own pid and then becomes it.
+    p = subprocess.Popen(["/bin/sh", "-c", 'LISTEN_PID=$$; export LISTEN_PID; exec "$0"', KDE_LAUNCHER],
+                         env=env, preexec_fn=as_fd3, close_fds=False)  # noqa: PLW1509 (no threads here)
+    theirs.close()
+    code = p.wait()
+    ours.close()
+    return code
+
+
+def socket_type(fd: int) -> int:
+    """SOCK_SEQPACKET for the real socket (ListenSequentialPacket=); whatever fd 3 is, in a test."""
+    try:
+        s = socket.socket(fileno=os.dup(fd))
+    except OSError:
+        return socket.SOCK_SEQPACKET
+    kind = s.type
+    s.close()
+    return kind
+
+
+def show_window(request: dict) -> bool:
+    """The window, and wait until it closes: systemd ends this service (and everything in it) once we exit. The
+    window starts a reopened app in its own scope, so that one stays."""
+    try:
+        p = subprocess.Popen([WINDOW, "--request", json.dumps(request, ensure_ascii=False)], stdin=subprocess.DEVNULL)
+    except OSError as e:
+        log(f"the window did not start ({e})")
+        return False
+    p.wait()
+    return True
+
+
+def main() -> int:
+    packets = read_packets()
+    if bc.kde_wanted():
+        return to_kde(packets)
+    crash = bc.parse_entry(b"".join(packets)) if packets else None
+    if crash is None:
+        log("could not read the crash; KDE takes over")
+        return to_kde(packets)
+    path = bc.seen_file()
+    seen = bc.load_seen(path)
+    d = bc.decide(crash, os.getuid(), seen)
+    bc.save_seen(path, seen)
+    name = d.app.name if d.app else (os.path.basename(crash.exe) or crash.comm)
+    log(f"{name} (pid {crash.pid}, {crash.signal or 'crash'}): {'window' if d.show else 'quiet: ' + d.reason}")
+    if d.show and d.app is not None and not show_window(bc.window_request(crash, d.app)):
+        return to_kde(packets)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
