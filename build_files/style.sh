@@ -113,6 +113,15 @@ if [ -f /usr/share/kwin-wayland/tabbox/bugos/contents/ui/main.qml ] && [ -f /usr
     kwriteconfig6 --file /etc/xdg/kwinrc --group TabBox --key LayoutName bugos
 fi
 
+# The overview: BugOS's own (system_files/usr/share/kwin-wayland/effects/bugos_overview): all open windows side by
+# side with search. It takes over KDE's "Overview" shortcut (Meta+W, or the key someone set), plus Meta+Tab and four
+# fingers up; KDE's Overview is switched off so the two do not both react. Only when the package is there.
+if [ -f /usr/share/kwin-wayland/effects/bugos_overview/contents/ui/main.qml ] &&
+    [ -f /usr/share/kwin-wayland/effects/bugos_overview/metadata.json ]; then
+    kwriteconfig6 --file /etc/xdg/kwinrc --group Plugins --key overviewEnabled false
+    kwriteconfig6 --file /etc/xdg/kwinrc --group Plugins --key bugos_overviewEnabled true
+fi
+
 # Eén ontwerptaal voor het hele systeem (zie tools/design/README.md). De eigen
 # BugOS-apps tekenen zichzelf; al het andere krijgt dezelfde stijl van:
 #  - KDE-programma's (ook KDE Instellingen, Dolphin, Schijfbeheer): de

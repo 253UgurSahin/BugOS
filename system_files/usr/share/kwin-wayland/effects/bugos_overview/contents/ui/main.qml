@@ -1,0 +1,471 @@
+/*
+    BugOS overview: all open windows side by side, like Task View in Windows.
+
+    A KWin effect written in QML (metadata.json: X-Plasma-API declarativescript). It replaces KDE's Overview, which
+    build_files/style.sh switches off. Opens with:
+      - the shortcut of KDE's Overview (the action is called "Overview" here too, so the key someone set stays:
+        Meta+W by default),
+      - Meta+Tab, like Task View in Windows,
+      - four fingers up on the touchpad (four fingers down closes it).
+    On every screen: the wallpaper, dimmed; a search field; the windows of that screen and desktop as big previews in
+    rows, each with its icon and title. Click a window (or pick one with the arrow keys and press Enter) to go to it;
+    the round button on a window closes it, and so does a middle click. Typing searches the window titles. Escape, or a
+    click next to the windows, closes the overview.
+
+    What KWin gives us (org.kde.kwin 3.0, Plasma 6.5): SceneEffect (visible, delegate: one per screen),
+    SceneView.screen (attached: the screen of this view), ShortcutHandler, SwipeGestureHandler, WindowModel and
+    WindowFilterModel (role "window"), WindowThumbnail (client), DesktopBackground and the Workspace singleton
+    (activeWindow, currentDesktop, currentActivity). Window: caption, icon, minimized, closeable, width, height,
+    skipSwitcher, closeWindow(). Tested by tools/test_overview.py with stand-ins.
+*/
+import QtQuick
+import org.kde.kirigami as Kirigami
+import org.kde.kwin as KWin
+
+KWin.SceneEffect {
+    id: effect
+
+    readonly property bool dutch: Qt.locale().name.indexOf("nl") === 0
+    function tr(nl, en) { return dutch ? nl : en }
+
+    readonly property color accent: "#DE2F3E"
+
+    function toggle() { effect.visible = !effect.visible }
+
+    // Lay out windows (sizes: [{w, h}], or null for a window that is not shown) in rows inside a box of width x
+    // height. Tries every number of rows, fills each row up to its share of the total width-to-height ratio, never
+    // makes a window bigger than it is, and keeps the layout that shows the most window. Returns [{x, y, w, h, row}]
+    // for the previews (labels go below them); a window that is not shown gets an empty place.
+    function arrange(all, width, height, gap, label) {
+        const shown = [];
+        all.forEach((s, i) => { if (s) shown.push(i); });
+        const placed = layoutRows(shown.map(i => all[i]), width, height, gap, label);
+        const result = all.map(() => ({ x: 0, y: 0, w: 0, h: 0, row: -1 }));
+        shown.forEach((i, k) => { result[i] = placed[k]; });
+        return result;
+    }
+    function layoutRows(sizes, width, height, gap, label) {
+        const n = sizes.length;
+        if (n === 0 || width <= 0 || height <= 0) {
+            return [];
+        }
+        const ratios = sizes.map(s => Math.min(4, Math.max(0.3, s.w / Math.max(1, s.h))));
+        const total = ratios.reduce((a, b) => a + b, 0);
+        let best = null;
+        for (let rows = 1; rows <= n; rows++) {
+            const lines = [];
+            let current = [];
+            let sum = 0;
+            for (let i = 0; i < n; i++) {
+                current.push(i);
+                sum += ratios[i];
+                const remaining = n - i - 1;
+                if (sum >= total / rows && remaining > 0 && lines.length < rows - 1) {
+                    lines.push(current);
+                    current = [];
+                    sum = 0;
+                }
+            }
+            if (current.length) {
+                lines.push(current);
+            }
+            const rowSpace = (height - gap * (lines.length - 1)) / lines.length - label;
+            if (rowSpace <= 20) {
+                continue;
+            }
+            let area = 0;
+            const placed = lines.map(line => {
+                const lineRatio = line.reduce((a, i) => a + ratios[i], 0);
+                const fit = Math.min(rowSpace, (width - gap * (line.length - 1)) / lineRatio);
+                const items = line.map(i => {
+                    const h = Math.min(fit, sizes[i].h);
+                    const w = h * ratios[i];
+                    area += w * h;
+                    return { index: i, w: w, h: h };
+                });
+                return { items: items, h: Math.max(...items.map(it => it.h)) };
+            });
+            if (!best || area > best.area) {
+                best = { area: area, lines: placed };
+            }
+        }
+        if (!best) {
+            return sizes.map(() => ({ x: 0, y: 0, w: 0, h: 0, row: 0 }));
+        }
+        const result = new Array(n);
+        const usedHeight = best.lines.reduce((a, l) => a + l.h + label, 0) + gap * (best.lines.length - 1);
+        let y = (height - usedHeight) / 2;
+        best.lines.forEach((line, row) => {
+            const lineWidth = line.items.reduce((a, it) => a + it.w, 0) + gap * (line.items.length - 1);
+            let x = (width - lineWidth) / 2;
+            for (const it of line.items) {
+                result[it.index] = { x: x, y: y + (line.h - it.h) / 2, w: it.w, h: it.h, row: row };
+                x += it.w + gap;
+            }
+            y += line.h + label + gap;
+        });
+        return result;
+    }
+
+    KWin.ShortcutHandler {
+        name: "Overview"
+        text: effect.tr("Overzicht aan/uit", "Toggle Overview")
+        sequence: "Meta+W"
+        onActivated: effect.toggle()
+    }
+    KWin.ShortcutHandler {
+        name: "BugOS Task View"
+        text: effect.tr("Overzicht aan/uit (zoals Taakweergave)", "Toggle Overview (like Task View)")
+        sequence: "Meta+Tab"
+        onActivated: effect.toggle()
+    }
+    KWin.SwipeGestureHandler {
+        direction: KWin.SwipeGestureHandler.Up
+        fingerCount: 4
+        onActivated: effect.visible = true
+    }
+    KWin.SwipeGestureHandler {
+        direction: KWin.SwipeGestureHandler.Down
+        fingerCount: 4
+        onActivated: effect.visible = false
+    }
+
+    delegate: FocusScope {
+        id: view
+        objectName: "overviewView"
+        focus: true
+
+        readonly property var screen: KWin.SceneView.screen
+        readonly property int gap: 28
+        readonly property int labelHeight: 38
+        property int selected: -1
+        property var places: []
+        opacity: 0
+        Component.onCompleted: opacity = 1
+        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+        function close() { effect.visible = false }
+        function activate(window) {
+            if (!window) {
+                return;
+            }
+            if (window.minimized) {
+                window.minimized = false;
+            }
+            KWin.Workspace.activeWindow = window;
+            close();
+        }
+        function relayout() {
+            const sizes = [];
+            for (let i = 0; i < cards.count; i++) {
+                const card = cards.itemAt(i);
+                sizes.push(card && card.window && !card.window.skipSwitcher
+                           ? { w: card.window.width, h: card.window.height } : null);
+            }
+            places = effect.arrange(sizes, area.width, area.height, gap, labelHeight);
+            if (selected >= cards.count) {
+                selected = cards.count - 1;
+            }
+        }
+        // The next shown window (step 1) or the previous one (step -1), going round.
+        function step(direction) {
+            const n = cards.count;
+            for (let k = 1; k <= n; k++) {
+                const i = ((selected < 0 ? (direction > 0 ? -1 : 0) : selected) + direction * k + n * k) % n;
+                if (places[i] && places[i].row >= 0) {
+                    selected = i;
+                    return;
+                }
+            }
+        }
+        // Up or down a row: the window in that row whose middle is closest.
+        function moveRow(step) {
+            if (cards.count === 0) {
+                return;
+            }
+            if (selected < 0) {
+                step(1);
+                return;
+            }
+            const here = places[selected];
+            const row = here.row + step;
+            let best = -1;
+            let distance = 1e9;
+            places.forEach((p, i) => {
+                const d = Math.abs((p.x + p.w / 2) - (here.x + here.w / 2));
+                if (p.row === row && d < distance) {
+                    best = i;
+                    distance = d;
+                }
+            });
+            if (best >= 0) {
+                selected = best;
+            }
+        }
+
+        // The wallpaper, dimmed, so the windows stand out.
+        KWin.DesktopBackground {
+            anchors.fill: parent
+            outputName: view.screen ? view.screen.name : ""
+            activity: KWin.Workspace.currentActivity
+            desktop: KWin.Workspace.currentDesktop
+        }
+        Rectangle {
+            anchors.fill: parent
+            color: "#0B0C10"
+            opacity: 0.55
+        }
+        // A click next to the windows closes the overview.
+        MouseArea {
+            anchors.fill: parent
+            onClicked: view.close()
+        }
+
+        // Search: typing anywhere goes here (it has the keyboard).
+        Rectangle {
+            id: searchBox
+            objectName: "overviewSearch"
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.top
+            anchors.topMargin: 40
+            width: Math.min(480, parent.width - 80)
+            height: 44
+            radius: 22
+            color: Qt.rgba(1, 1, 1, search.activeFocus ? 0.20 : 0.14)
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1, 0.22)
+
+            // A click on the field stays in the field (the click area behind it would close the overview).
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.IBeamCursor
+                onClicked: search.forceActiveFocus()
+            }
+            Kirigami.Icon {
+                id: searchIcon
+                anchors.left: parent.left
+                anchors.leftMargin: 16
+                anchors.verticalCenter: parent.verticalCenter
+                width: 18
+                height: 18
+                source: "edit-find"
+                color: "#FFFFFF"
+                isMask: true
+            }
+            TextInput {
+                id: search
+                objectName: "overviewSearchInput"
+                anchors.left: searchIcon.right
+                anchors.leftMargin: 10
+                anchors.right: parent.right
+                anchors.rightMargin: 18
+                anchors.verticalCenter: parent.verticalCenter
+                focus: true
+                color: "#FFFFFF"
+                selectionColor: effect.accent
+                font.pixelSize: 15
+                clip: true
+                onTextChanged: {
+                    if (text.length > 0) {
+                        view.selected = -1;
+                        view.step(1);
+                    }
+                }
+
+                Text {
+                    anchors.fill: parent
+                    visible: search.text.length === 0
+                    text: effect.tr("Zoek een venster", "Search for a window")
+                    color: Qt.rgba(1, 1, 1, 0.65)
+                    font: search.font
+                    verticalAlignment: Text.AlignVCenter
+                }
+
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Escape) {
+                        if (search.text.length > 0) {
+                            search.text = "";
+                        } else {
+                            view.close();
+                        }
+                    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                        if (view.selected < 0) {
+                            view.step(1);
+                        }
+                        const card = cards.itemAt(view.selected);
+                        view.activate(card ? card.window : null);
+                    } else if (event.key === Qt.Key_Right || (event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier))) {
+                        view.step(1);
+                    } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Backtab) {
+                        view.step(-1);
+                    } else if (event.key === Qt.Key_Down) {
+                        view.moveRow(1);
+                    } else if (event.key === Qt.Key_Up) {
+                        view.moveRow(-1);
+                    } else {
+                        return;
+                    }
+                    event.accepted = true;
+                }
+            }
+        }
+
+        // The windows of this screen, on this desktop.
+        Item {
+            id: area
+            anchors {
+                left: parent.left
+                right: parent.right
+                top: searchBox.bottom
+                bottom: parent.bottom
+                leftMargin: 48
+                rightMargin: 48
+                topMargin: 28
+                bottomMargin: 48
+            }
+            onWidthChanged: view.relayout()
+            onHeightChanged: view.relayout()
+
+            Repeater {
+                id: cards
+                model: KWin.WindowFilterModel {
+                    windowModel: KWin.WindowModel {}
+                    activity: KWin.Workspace.currentActivity
+                    desktop: KWin.Workspace.currentDesktop
+                    screenName: view.screen ? view.screen.name : ""
+                    windowType: KWin.WindowFilterModel.Normal | KWin.WindowFilterModel.Dialog
+                    minimizedWindows: true
+                    filter: search.text
+                }
+                onCountChanged: view.relayout()
+
+                delegate: Item {
+                    id: card
+                    objectName: "overviewWindow-" + index
+                    required property var window
+                    required property int index
+                    readonly property var place: view.places[index] || ({ x: 0, y: 0, w: 0, h: 0 })
+                    readonly property bool current: view.selected === index
+                    readonly property bool hovered: mouse.containsMouse || closeMouse.containsMouse
+                    visible: !window.skipSwitcher
+                    x: place.x
+                    y: place.y
+                    width: place.w
+                    height: place.h + view.labelHeight
+                    Component.onCompleted: {
+                        view.relayout();
+                        if (window.active && view.selected < 0) {
+                            view.selected = index;
+                        }
+                    }
+
+                    Rectangle {
+                        id: ring
+                        x: -5
+                        y: -5
+                        width: card.width + 10
+                        height: card.place.h + 10
+                        radius: 14
+                        color: "transparent"
+                        border.width: 3
+                        border.color: card.current ? effect.accent : Qt.rgba(1, 1, 1, 0.55)
+                        visible: card.current || card.hovered
+                    }
+                    KWin.WindowThumbnail {
+                        id: thumbnail
+                        width: card.width
+                        height: card.place.h
+                        client: card.window
+                        opacity: card.window.minimized ? 0.6 : 1
+                    }
+                    MouseArea {
+                        id: mouse
+                        anchors.fill: thumbnail
+                        hoverEnabled: true
+                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                        onEntered: view.selected = card.index
+                        onClicked: event => {
+                            if (event.button === Qt.MiddleButton) {
+                                if (card.window.closeable) {
+                                    card.window.closeWindow();
+                                }
+                            } else {
+                                view.activate(card.window);
+                            }
+                        }
+                    }
+
+                    // Icon and title, in a dark pill under the preview.
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: card.place.h + 10
+                        height: 28
+                        width: Math.min(card.width, titleRow.implicitWidth + 20)
+                        radius: 14
+                        color: card.current ? effect.accent : Qt.rgba(0, 0, 0, 0.45)
+
+                        Row {
+                            id: titleRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Kirigami.Icon {
+                                width: 18
+                                height: 18
+                                anchors.verticalCenter: parent.verticalCenter
+                                source: card.window.icon
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(implicitWidth, card.width - 44)
+                                text: card.window.caption
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                color: "#FFFFFF"
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        id: closeButton
+                        objectName: "overviewClose-" + card.index
+                        visible: card.window.closeable && (card.hovered || card.current)
+                        width: 30
+                        height: 30
+                        radius: 15
+                        x: card.width - width / 2 - 6
+                        y: -width / 2 + 6
+                        color: closeMouse.containsMouse ? effect.accent : "#16171C"
+                        border.width: 2
+                        border.color: "#FFFFFF"
+
+                        Kirigami.Icon {
+                            anchors.centerIn: parent
+                            width: 14
+                            height: 14
+                            source: "window-close"
+                            color: "#FFFFFF"
+                            isMask: true
+                        }
+                        MouseArea {
+                            id: closeMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: card.window.closeWindow()
+                        }
+                    }
+                }
+            }
+
+            Text {
+                anchors.centerIn: parent
+                visible: cards.count === 0
+                text: search.text.length > 0 ? effect.tr("Geen venster gevonden", "No window found")
+                                             : effect.tr("Geen open vensters", "No open windows")
+                color: "#FFFFFF"
+                font.pixelSize: 18
+            }
+        }
+    }
+}

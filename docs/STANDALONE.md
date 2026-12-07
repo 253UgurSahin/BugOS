@@ -53,6 +53,7 @@ bestaande motor. Weg B blijft later mogelijk, omdat de schil met gewone Wayland-
 | Inlogscherm | Het BugOS-inlogscherm: SDDM met het thema `/usr/share/sddm/themes/bugos` (de standaard sinds 2026-12-07); Plasma Login blijft als reserve | 3 |
 | Window title bars (KWin's Breeze decoration) | BugOS's own title bars: the Aurorae themes `BugOS` and `BugOSDark` (made by `tools/aurorae/make.py`); Breeze stays as the fallback | 3 |
 | Alt+Tab window switcher (KWin's default layout) | BugOS's own switcher: `/usr/share/kwin-wayland/tabbox/bugos` | 3 |
+| Overview (KWin's Overview effect: Meta+W, four fingers up) | BugOS's own overview: the QML KWin effect `/usr/share/kwin-wayland/effects/bugos_overview`; KDE's Overview is off | 3 |
 | Sessie (startplasma, ksmserver) | Blijft voorlopig: onzichtbaar loodgieterswerk; pas nodig als plasma-workspace uit het image gaat | 4 |
 | Takenlijst (libtaskmanager uit plasma-workspace) | Eigen Wayland-client (plasma-window-management) | 4 |
 | plasma-workspace en Plasma-pakketten | Uit het image | 4 |
@@ -140,7 +141,7 @@ eigen BugOS-thema. Eerst als proef, sinds 2026-12-07 de standaard, met vangnette
   `pam_exec` in de sessie van SDDM laat werken. Lukt dat laatste niet, dan telt alleen `state.conf`; in het ergste
   geval springt vangnet 3 onterecht in en zie je het oude inlogscherm (je kunt dan gewoon inloggen).
 
-## Title bars and Alt+Tab (built 2026-12-07)
+## Title bars, Alt+Tab and the overview (built 2026-12-07)
 
 KWin stays as the engine that draws windows, but the two things of it that you see are now BugOS's own. Both use
 KWin's public formats (an Aurorae theme and a window switcher package); everything in them is written for BugOS.
@@ -162,9 +163,19 @@ KWin's public formats (an Aurorae theme and a window switcher package); everythi
   a card closes that window, minimized windows look dimmer. Many windows wrap into rows that fit the screen. It only
   uses modules every KWin has, because KWin has no switcher at all when the file does not load.
   Test: `tools/test_tabbox.py`, with stand-ins for KWin's types (same names and shape as KWin Plasma/6.5).
-- **Not yet tested on a real computer**: both inside a real KWin session (the tests use stand-ins and a drawing of the
+- **Overview**: a KWin effect written in QML (`/usr/share/kwin-wayland/effects/bugos_overview`, `X-Plasma-API`
+  `declarativescript`), on by default; `style.sh` switches KDE's Overview off (`kwinrc [Plugins]`) when the package is
+  there. It opens with KDE's own "Overview" shortcut (the action has the same name, so Meta+W or a key someone set
+  keeps working), with Meta+Tab (like Task View in Windows) and with four fingers up on the touchpad (four down
+  closes it). Per screen: the wallpaper, dimmed; a search field that takes what you type; the windows of that screen
+  and desktop as big previews in centred rows (never bigger than the window itself), each with its icon and title.
+  Arrow keys and Enter, or a click, go to a window (a minimized one comes back); the round button or a middle click
+  closes one; Escape (after clearing the search) or a click next to the windows closes the overview. Windows that keep
+  out of Alt+Tab are not shown. Test: `tools/test_overview.py`, with stand-ins for KWin's types (same names and shape
+  as KWin Plasma/6.5).
+- **Not yet tested on a real computer**: all three inside a real KWin session (the tests use stand-ins and a drawing of the
   Aurorae layout). If the title bar looks wrong, KDE Settings > Window Decorations brings back Breeze; for Alt+Tab,
-  KDE Settings > Task Switcher.
+  KDE Settings > Task Switcher; for the overview, KDE Settings > Desktop Effects (turn Overview back on).
 
 ## Eigen apps in plaats van KDE-apps (gebouwd 2026-12-07)
 

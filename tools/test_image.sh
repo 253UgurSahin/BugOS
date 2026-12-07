@@ -156,6 +156,11 @@ fi
 klopt '[ -f /usr/share/kwin-wayland/tabbox/bugos/contents/ui/main.qml ] &&
     [ "$(kreadconfig6 --file /etc/xdg/kwinrc --group TabBox --key LayoutName)" = bugos ]' \
     "Alt+Tab: KWin uses the BugOS window switcher"
+# The overview: BugOS's own instead of KDE's.
+klopt '[ -f /usr/share/kwin-wayland/effects/bugos_overview/contents/ui/main.qml ] &&
+    [ "$(kreadconfig6 --file /etc/xdg/kwinrc --group Plugins --key overviewEnabled)" = false ] &&
+    [ "$(kreadconfig6 --file /etc/xdg/kwinrc --group Plugins --key bugos_overviewEnabled)" = true ]' \
+    "overview: KWin uses the BugOS overview, KDE's is off"
 # Fase 4: de gewone sessie heet 'BugOS' (het nieuwe bureaublad), met 'BugOS klassiek (Plasma)' ernaast.
 if [ -f /usr/share/wayland-sessions/plasma.desktop ]; then
     klopt 'grep -qx "Name=BugOS" /usr/share/wayland-sessions/plasma.desktop && [ -f /usr/share/wayland-sessions/bugos-klassiek.desktop ]' \

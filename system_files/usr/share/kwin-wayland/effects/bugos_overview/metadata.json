@@ -1,0 +1,21 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "BugOS"
+            }
+        ],
+        "Category": "Window Management",
+        "Description": "All open windows side by side, with search (Meta+W, Meta+Tab or four fingers up)",
+        "Description[nl]": "Alle open vensters naast elkaar, met zoeken (Meta+W, Meta+Tab of vier vingers omhoog)",
+        "EnabledByDefault": true,
+        "Icon": "preferences-system-windows-effect-overview",
+        "Id": "bugos_overview",
+        "License": "PolyForm-Noncommercial-1.0.0",
+        "Name": "BugOS Overview",
+        "Name[nl]": "BugOS-overzicht"
+    },
+    "X-KDE-Ordering": 60,
+    "X-Plasma-API": "declarativescript"
+}
