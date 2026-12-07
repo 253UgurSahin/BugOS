@@ -479,6 +479,7 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
 .voet-pagina a { text-decoration: none; }
 .voet-pagina a:hover { color: var(--inkt); }
 .voet-pagina .klein { margin-top: 56px; padding-top: 24px; border-top: 1px solid var(--lijn); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; font-size: 14px; color: var(--tekst3); }
+{{STIJL}}
 </style>
 </head>
 <body>
@@ -490,6 +491,7 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
       <nav id="nav" aria-label="Main menu">
         <a href="#verhaal">The story</a>
         <a href="#dag">How it works</a>
+        <a href="#apps">Apps</a>
         <a href="#functies">Features</a>
         <a href="#overstappen">Switching</a>
         <a href="#weten">Questions</a>
@@ -610,7 +612,7 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
         <li class="moment">
           <time datetime="11:30">11:30</time>
           <h3>The holiday photos.</h3><p>In Files, your photos, documents and downloads each have their own place, just like in Windows. You see a small preview of every file right away. Click something, and the bottom shows what you can do with it.</p><span class="wie">The file manager</span>
-          <figure><div class="venster"><img loading="lazy" data-licht="assets/explorer-light.webp" data-donker="assets/explorer-dark.webp" src="assets/explorer-light.webp" width="2360" height="1480" alt="Files, the BugOS file manager: the Pictures folder with folders and previews of the photos."></div></figure>
+          <figure><div class="venster"><img loading="lazy" data-licht="assets/explorer-light.webp" data-donker="assets/explorer-dark.webp" src="assets/explorer-light.webp" width="2240" height="1480" alt="Files, the BugOS file manager: the folder Holiday by the sea in Pictures, with a preview of each of the six photos."></div></figure>
         </li>
         <li class="moment">
           <time datetime="13:00">13:00</time>
@@ -670,6 +672,109 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
   </div>
 </section>
 
+<!-- ============================================================ EIGEN APPS -->
+<section class="sectie apps-sectie" id="apps">
+  <div class="wrap">
+    <div class="apps-kop">
+      <div class="kop-blok">
+        <span class="label">BugOS's own apps</span>
+        <h2 class="rv">Made by BugOS. Made for you.</h2>
+        <p class="lead rv">Your photos, music, videos, letters and notes open in apps that BugOS made itself. They look alike, they speak plain language and they follow light or dark.</p>
+        <ul class="vinkjes rv">
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>One look in every app: big buttons, plain words</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Nothing extra to install: it's all there from the start</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Every common file opens with a double-click</li>
+        </ul>
+      </div>
+      <div class="app-stapel" data-depth="stack" role="img" aria-label="Four of BugOS's own apps, stacked like windows: Photos in front, then Music, the PDF reader and the Text editor.">
+        <div class="paneel"><img data-licht="assets/photos-light.webp" data-donker="assets/photos-dark.webp" src="assets/photos-light.webp" width="2200" height="1520" alt=""></div>
+        <div class="paneel"><img data-licht="assets/music-light.webp" data-donker="assets/music-dark.webp" src="assets/music-light.webp" width="2160" height="1440" alt=""></div>
+        <div class="paneel"><img data-licht="assets/pdf-light.webp" data-donker="assets/pdf-dark.webp" src="assets/pdf-light.webp" width="2200" height="1640" alt=""></div>
+        <div class="paneel"><img data-licht="assets/text-light.webp" data-donker="assets/text-dark.webp" src="assets/text-light.webp" width="1960" height="1400" alt=""></div>
+      </div>
+    </div>
+    <ul class="app-raster">
+      <li class="rv">
+        <div class="app-kaart" data-depth="tilt">
+          <div class="app-beeld" data-depth-layer="2"><img loading="lazy" data-licht="assets/photos-light.webp" data-donker="assets/photos-dark.webp" src="assets/photos-light.webp" width="2200" height="1520" alt="Photos: the picture Dunes, with the other holiday photos in a row below it."></div>
+          <div class="app-tekst" data-depth-layer="1"><h3>Photos</h3><p>Look through your pictures, crop them, turn them and compare two side by side.</p></div>
+        </div>
+      </li>
+      <li class="rv" style="--d:.08s">
+        <div class="app-kaart" data-depth="tilt">
+          <div class="app-beeld" data-depth-layer="2"><img loading="lazy" data-licht="assets/music-light.webp" data-donker="assets/music-dark.webp" src="assets/music-light.webp" width="2160" height="1440" alt="Music: three albums with their covers, and the play buttons at the bottom."></div>
+          <div class="app-tekst" data-depth-layer="1"><h3>Music</h3><p>Your songs, albums and playlists, and radio stations from the internet.</p></div>
+        </div>
+      </li>
+      <li class="rv" style="--d:.16s">
+        <div class="app-kaart" data-depth="tilt">
+          <div class="app-beeld" data-depth-layer="2"><img loading="lazy" data-licht="assets/videos-light.webp" data-donker="assets/videos-dark.webp" src="assets/videos-light.webp" width="2240" height="1440" alt="Videos: three holiday videos as big pictures, each with its length."></div>
+          <div class="app-tekst" data-depth-layer="1"><h3>Videos</h3><p>Your videos as big pictures. Click one and it plays, with a playlist if you like.</p></div>
+        </div>
+      </li>
+      <li class="rv">
+        <div class="app-kaart" data-depth="tilt">
+          <div class="app-beeld" data-depth-layer="2"><img loading="lazy" data-licht="assets/pdf-light.webp" data-donker="assets/pdf-dark.webp" src="assets/pdf-light.webp" width="2200" height="1640" alt="PDF reader: a letter from the town council, with the pages on the left."></div>
+          <div class="app-tekst" data-depth-layer="1"><h3>PDF reader</h3><p>Read a letter, fill in a form, sign it, add a note and print it.</p></div>
+        </div>
+      </li>
+      <li class="rv" style="--d:.08s">
+        <div class="app-kaart" data-depth="tilt">
+          <div class="app-beeld" data-depth-layer="2"><img loading="lazy" data-licht="assets/text-light.webp" data-donker="assets/text-dark.webp" src="assets/text-light.webp" width="1960" height="1400" alt="Text editor: a weekend plan in one tab and a small Python program in the other."></div>
+          <div class="app-tekst" data-depth-layer="1"><h3>Text editor</h3><p>Notes and lists for everyone, and a real code editor when you program.</p></div>
+        </div>
+      </li>
+      <li class="rv" style="--d:.16s">
+        <div class="app-kaart" data-depth="tilt">
+          <div class="app-beeld" data-depth-layer="2"><img loading="lazy" data-licht="assets/archives-light.webp" data-donker="assets/archives-dark.webp" src="assets/archives-light.webp" width="1640" height="1200" alt="Archives: the seven files in Holiday photos.zip, with an Extract all button."></div>
+          <div class="app-tekst" data-depth-layer="1"><h3>Archives</h3><p>Open zip, 7z, rar and tar files, or pack your own, with a password if you want.</p></div>
+        </div>
+      </li>
+      <li class="rv">
+        <div class="app-kaart" data-depth="tilt">
+          <div class="app-beeld" data-depth-layer="2"><img loading="lazy" data-licht="assets/calculator-light.webp" data-donker="assets/calculator-dark.webp" src="assets/calculator-light.webp" width="680" height="1120" alt="Calculator: big keys, with Standard and Scientific at the top."></div>
+          <div class="app-tekst" data-depth-layer="1"><h3>Calculator</h3><p>Big keys for everyday sums, a scientific mode and a list of what you did.</p></div>
+        </div>
+      </li>
+      <li class="rv" style="--d:.08s">
+        <div class="app-kaart" data-depth="tilt">
+          <div class="app-beeld" data-depth-layer="2"><img loading="lazy" data-licht="assets/tasks-light.webp" data-donker="assets/tasks-dark.webp" src="assets/tasks-light.webp" width="2160" height="1440" alt="Task Manager: everything is running smoothly, with Firefox, LibreOffice Writer, Spotify, Steam and Files open."></div>
+          <div class="app-tekst" data-depth-layer="1"><h3>Task Manager</h3><p>Ctrl+Shift+Esc, just like in Windows. See what's busy and close a program that's stuck.</p></div>
+        </div>
+      </li>
+      <li class="rv" style="--d:.16s">
+        <div class="app-kaart" data-depth="tilt">
+          <div class="app-beeld" data-depth-layer="2"><img loading="lazy" data-licht="assets/chars-light.webp" data-donker="assets/chars-dark.webp" src="assets/chars-light.webp" width="1840" height="1240" alt="Special characters: the popular characters, with the euro sign chosen and a Copy button."></div>
+          <div class="app-tekst" data-depth-layer="1"><h3>Special characters</h3><p>€, é, → or a smiley: find it, click it and paste it where you type.</p></div>
+        </div>
+      </li>
+    </ul>
+    <p class="apps-ook rv">Also new: a <b>Terminal</b> for those who like typing commands, and a <b>Snipping Tool</b> for a picture of your screen (Windows+Shift+S).</p>
+  </div>
+</section>
+
+<!-- ============================================================ VENSTERS -->
+<section class="sectie grijs" id="vensters">
+  <div class="wrap twee">
+    <div>
+      <span class="label">Familiar windows</span>
+      <h2 class="rv" style="margin-top:24px">Feels like home from the first click.</h2>
+      <p class="lead rv" style="margin-top:24px">The title bars, Alt+Tab, the windows to open, save and print a file: BugOS made them all itself. So every window looks the same, and you always know what a button does.</p>
+      <ul class="vinkjes rv">
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Alt+Tab shows your windows big and clear, Windows+Tab shows them all side by side</li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Open and Save windows with your own folders on the left</li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>A print window in plain words: printer, pages, paper, done</li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>A calm message when an app stops, with a button to open it again</li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>A login and lock screen with your picture and big buttons</li>
+      </ul>
+    </div>
+    <div class="venster-paar" data-depth="scene" data-depth-drift="0">
+      <figure class="laag-a" data-depth-layer="-1"><img loading="lazy" data-licht="assets/print-light.webp" data-donker="assets/print-dark.webp" src="assets/print-light.webp" width="960" height="934" alt="The BugOS print window: the printer Bugie's HP LaserJet, 1 copy, all pages, A4, portrait, and a red Print button."></figure>
+      <figure class="laag-b" data-depth-layer="2"><img loading="lazy" data-licht="assets/stopped-light.webp" data-donker="assets/stopped-dark.webp" src="assets/stopped-light.webp" width="920" height="488" alt="Photo Editor stopped working: a short explanation in plain words, with Close and Reopen buttons."></figure>
+    </div>
+  </div>
+</section>
+
 <!-- ============================================================ ALLES IN BUGOS -->
 <section class="sectie" id="functies">
   <div class="wrap">
@@ -698,7 +803,7 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
       </li>
       <li class="tegel klein rv" style="--d:.16s">
         <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="m10 9.5 4.5 2.5-4.5 2.5z"/></svg></span>
-        <h3>Movies and music</h3><p>All common files play right away. Nothing extra needed.</p>
+        <h3>Movies and music</h3><p>BugOS's own Music and Videos play all common files right away. Nothing extra needed.</p>
       </li>
       <li class="tegel half rv">
         <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg></span>
@@ -822,7 +927,8 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
         <details><summary>Can I keep Windows?</summary><p>Yes. BugOS Switch can make Windows a bit smaller, so BugOS fits next to it. When you start up, you pick which one you want to use.</p></details>
         <details><summary>What if an update goes wrong?</summary><p>Then you pick yesterday's version when you start up. Everything is back the way it was. You can also do it from Settings, with the "Back to previous version" button.</p></details>
         <details><summary>Is it good for gaming?</summary><p>For sure. Steam with Proton is built in, controllers work in Steam games and game mode gets the most out of your computer. Games with strict anti-cheat (some online shooters) sometimes don't work; check protondb.com to be sure.</p></details>
-        <details><summary>Will my printer work?</summary><p>Most printers work right away. Doesn't yours? Then open "Something is not working": BugOS checks it and helps you add the printer.</p></details>
+        <details><summary>Will my printer work?</summary><p>Most printers work right away, and BugOS shows its own simple print window. Doesn't yours work? Then open "Something is not working": BugOS checks it and helps you add the printer.</p></details>
+        <details><summary>Which apps come with BugOS?</summary><p>A web browser you pick the first time you start, plus BugOS's own apps: Files, Photos, Music, Videos, a PDF reader, a Text editor, Archives, a Calculator, a Task Manager, a Terminal and more. Anything else, like LibreOffice, Spotify or Steam, is one click away in the BugOS Store.</p></details>
         <details><summary>Is BugOS safe?</summary><p>Yes. Programs can't change the system itself, apps run in their own closed-off space and updates come by themselves. Every update carries BugOS's own signature, and your computer refuses one that doesn't. On top of that, BugOS collects nothing about you.</p></details>
         <details><summary>Do my passwords come along from Windows?</summary><p>No, never. BugOS Switch takes your files, bookmarks, settings, Wi-Fi names and printers, but no passwords: not for your Wi-Fi, not from your browser and not from your e-mail. You sign in once more in BugOS, and that's it.</p></details>
       </div>
@@ -837,30 +943,42 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
       <div class="kop-blok">
         <span class="label">What's new</span>
         <h2 class="rv">New in BugOS {{VERSIE}}.</h2>
-        <p class="lead rv">Safer updates, a smarter move from Windows and a lot of small things that make every day easier.</p>
+        <p class="lead rv">Ten apps of BugOS's own, windows that feel familiar, safer updates and a lot of small things that make every day easier.</p>
       </div>
       <p class="versie-groot" aria-hidden="true">{{VERSIE_KOP}}<span>.</span>{{VERSIE_STAART}}</p>
     </div>
     <ul class="nieuws">
       <li class="uitgelicht rv">
+        <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M3.5 9h17"/><path d="m9 13 2 2 4-4"/></svg></span>
+        <h3>Ten apps of our own</h3><p>Photos, Music, Videos, a PDF reader, a Text editor, Archives, a Calculator and more. Made by BugOS, so they all look and work the same.</p><span class="tag">New apps</span>
+      </li>
+      <li class="rv" style="--d:.08s">
+        <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14.5 3.5V8H19"/><path d="M8.5 16.5c1.2-1.6 2.2-1.6 3 0s1.8 1.6 3.5-.5"/></svg></span>
+        <h3>Fill in and sign PDFs</h3><p>Fill in a form, put your signature on it, add text or a note, and print it. No other program needed.</p><span class="tag">PDF reader</span>
+      </li>
+      <li class="rv" style="--d:.16s">
+        <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8.5V4h10v4.5"/><rect x="3.5" y="8.5" width="17" height="8" rx="2"/><path d="M7 14h10v6H7z"/></svg></span>
+        <h3>A print window in plain words</h3><p>Pick the printer, the pages and the paper, and press Print. The same window in every app.</p><span class="tag">Printing</span>
+      </li>
+      <li class="rv">
+        <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="12" height="9" rx="2"/><rect x="9" y="10" width="12" height="9" rx="2"/></svg></span>
+        <h3>Alt+Tab and all your windows</h3><p>Alt+Tab shows your windows big and clear. Windows+Tab puts them all side by side. With BugOS's own title bars.</p><span class="tag">Windows</span>
+      </li>
+      <li class="rv" style="--d:.08s">
+        <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5"/><path d="M12 16h.01"/></svg></span>
+        <h3>When an app stops</h3><p>No technical report, but one calm message: which app stopped, and a button to open it again.</p><span class="tag">Help</span>
+      </li>
+      <li class="rv" style="--d:.16s">
         <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.3 7.5 9.5 4.3-1.2 7.5-4.9 7.5-9.5V6L12 3z"/><path d="m8.8 12.2 2.3 2.3 4.3-4.6"/></svg></span>
         <h3>Signed updates</h3><p>Your computer only installs an update that carries BugOS's own signature. Even someone who broke into our account couldn't send you a fake one.</p><span class="tag">Safety</span>
       </li>
-      <li class="rv" style="--d:.08s">
+      <li class="rv">
         <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5h12M11 3.5l4 4-4 4"/><path d="M21 16.5H9M13 12.5l-4 4 4 4"/></svg></span>
         <h3>Bring everything from your old PC</h3><p>Files, extra folders, bookmarks, settings, Wi-Fi names, printers, fonts and e-mail. Never a password. Changed your mind? Undo everything.</p><span class="tag">Switching</span>
       </li>
-      <li class="rv" style="--d:.16s">
-        <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 5 12 2.5-6h4"/></svg></span>
-        <h3>A Task Manager</h3><p>Ctrl+Shift+Esc, just like in Windows. It tells you in plain words how your computer is doing, and closes a program that's stuck.</p><span class="tag">New app</span>
-      </li>
-      <li class="rv">
-        <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.2 11.1a2 2 0 0 1-2 1.9H8.2a2 2 0 0 1-2-1.9L5 8z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg></span>
-        <h3>60+ apps, and every app can go</h3><p>The Store has more apps and searches all of Flathub. Firefox and Steam are normal apps now, so you can remove anything in My apps.</p><span class="tag">BugOS Store</span>
-      </li>
       <li class="rv" style="--d:.08s">
-        <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8 9h8M8 12.5h8M8 16h5"/></svg></span>
-        <h3>Right-click in the start menu</h3><p>Every app has its own menu, like in Windows 11: open a new window, pin it to Start or the taskbar, or uninstall it.</p><span class="tag">Start menu</span>
+        <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.2 11.1a2 2 0 0 1-2 1.9H8.2a2 2 0 0 1-2-1.9L5 8z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg></span>
+        <h3>60+ apps, and every app can go</h3><p>The Store has more apps and searches all of Flathub. You can remove any app in My apps, even Firefox and Steam.</p><span class="tag">BugOS Store</span>
       </li>
       <li class="rv" style="--d:.16s">
         <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.5 5.2 3.5 8.5s-1.1 6.1-3.5 8.5c-2.4-2.4-3.5-5.2-3.5-8.5s1.1-6.1 3.5-8.5z"/></svg></span>
@@ -937,7 +1055,7 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
         <a class="merk" href="#boven">{{MERK:voetmerk}}BugOS</a>
         <p style="margin-top:16px;max-width:22rem">The computer that just works. Free, safe and open, for everyone at home.</p>
       </div>
-      <div><h4>BugOS</h4><ul><li><a href="#verhaal">The story</a></li><li><a href="#dag">How it works</a></li><li><a href="#functies">Features</a></li><li><a href="#nieuw">What's new</a></li><li><a href="#download">Download</a></li></ul></div>
+      <div><h4>BugOS</h4><ul><li><a href="#verhaal">The story</a></li><li><a href="#dag">How it works</a></li><li><a href="#apps">BugOS's own apps</a></li><li><a href="#functies">Features</a></li><li><a href="#nieuw">What's new</a></li><li><a href="#download">Download</a></li></ul></div>
       <div><h4>Get involved</h4><ul><li><a href="https://github.com/253UgurSahin/BugOS">GitHub</a></li><li><a href="https://github.com/253UgurSahin/BugOS/blob/main/docs/TRANSLATING.md">Translate</a></li><li><a href="https://github.com/253UgurSahin/BugOS/blob/main/docs/BRAND.md">Brand guide</a></li><li><a href="https://github.com/253UgurSahin/BugOS/blob/main/SECURITY.md">Report a security issue</a></li><li><a href="https://github.com/253UgurSahin/BugOS/blob/main/NOTICE.md">License</a></li></ul></div>
       <div><h4>Built on</h4><ul><li><a href="https://fedoraproject.org">Fedora</a></li><li><a href="https://kde.org">KDE Plasma</a></li><li><a href="https://universal-blue.org">Universal Blue</a></li></ul></div>
     </div>
@@ -1103,5 +1221,6 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
   });
 })();
 </script>
+<script>{{DIEPTE}}</script>
 </body>
 </html>

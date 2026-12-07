@@ -87,6 +87,7 @@ def csp(pagina: str) -> str:
     kloppen met de scripts in de pagina."""
     scripts = re.findall(r"<script>(.*?)</script>", pagina, flags=re.S)
     assert scripts, "geen scripts gevonden"
+    assert len(scripts) == pagina.count("<script"), "a '<script' in a comment or a string breaks the fingerprints"
     hashes = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(s.encode("utf-8")).digest()).decode() + "'"
                       for s in scripts)
     regels = ["default-src 'none'", f"script-src {hashes}",
@@ -111,7 +112,7 @@ ZELFDE = {
     "40 GB", "Minimum", "Intel, AMD or Nvidia", "Nvidia GTX 16 or RTX", "Back", "Next", "BugOS Switch",
     "BugOS Store", "Steam", "EN", "NL", "English", "Nederlands", ".", "“", "”", "$", "#", "!",
     "BugOS for Nvidia", "Download (.iso)", "BugOS Switch (.zip)", "distrobox enter dev", "code BugOS",
-    "git clone https://github.com/253UgurSahin/BugOS", "0 trackers", "trackers", "accounts", "bug", "Computer",
+    "git clone https://github.com/253UgurSahin/BugOS", "0 trackers", "Apps", "Terminal", "trackers", "accounts", "bug", "Computer",
     "computer", "Privacy", "Download (.iso)", "Internet", "Download BugOS", "BugOS 2026.11.01", "BugOS 2026.11.02",
 }
 
@@ -226,6 +227,21 @@ def pagina_voor(sjabloon: str, taal: tuple, cfg: dict) -> str:
     return re.sub(r"\{\{([A-Z_]+)\}\}", lambda m: vul[m.group(1)] if m.group(1) in vul else m.group(0), sjabloon)
 
 
+def stijl() -> str:
+    """The extra CSS: the apps and windows sections with their motion (motion.css), then depth.css of the scene kit."""
+    return "\n".join((HIER / naam).read_text(encoding="utf-8") for naam in ("motion.css", "scenes/depth.css"))
+
+
+def diepte() -> str:
+    """depth.js of the scene kit as a plain script (the page has no modules), started on the whole page.
+
+    tilt 7: a card leans 7 degrees at its edge; lift 12: a layer 2 rises 24px off its card."""
+    js = (HIER / "scenes" / "depth.js").read_text(encoding="utf-8")
+    assert js.count("export function mount(") == 1 and "import " not in js.split("*/", 1)[1], "depth.js changed shape"
+    js = js.replace("export function mount(", "function mount(")
+    return ('(function () {\n' + js + '\nmount(document.querySelector("main"), { tilt: 7, lift: 12 });\n})();')
+
+
 def htaccess(cfg: dict) -> str:
     if cfg["https"]:
         https = ("  # Always https (the second line keeps hosts behind a proxy from looping)\n"
@@ -280,6 +296,8 @@ def main() -> int:
         else:
             uit = vertaal(uit, taal[0])
             controleer_vertaling(engels, uit, taal[0])
+        # after the translation, so no English sentence is ever replaced inside the CSS or the script
+        uit = uit.replace("{{STIJL}}", stijl()).replace("{{DIEPTE}}", diepte())
         uit = uit.replace("{{CSP}}", csp(uit))
         assert "{{" not in uit, f"er staat nog een lege plek in {taal[1]}"
         (site / taal[1]).write_text(uit, encoding="utf-8")

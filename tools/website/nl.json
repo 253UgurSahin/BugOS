@@ -262,10 +262,6 @@
    ">De verkenner<"
   ],
   [
-   "Files, the BugOS file manager: the Pictures folder with folders and previews of the photos.",
-   "Bestanden, de verkenner van BugOS: de map Afbeeldingen met mappen en voorbeelden van de foto's."
-  ],
-  [
    "<h3>Getting an app.</h3>",
    "<h3>Een app halen.</h3>"
   ],
@@ -432,10 +428,6 @@
   [
    "<h3>Movies and music</h3>",
    "<h3>Films en muziek</h3>"
-  ],
-  [
-   "All common files play right away. Nothing extra needed.",
-   "Alle gewone bestanden spelen meteen af. Niets extra nodig."
   ],
   [
    "<h3>Files from Windows</h3>",
@@ -682,10 +674,6 @@
    "<summary>Werkt mijn printer?</summary>"
   ],
   [
-   "Most printers work right away. Doesn't yours? Then open \"Something is not working\": BugOS checks it and helps you add the printer.",
-   "De meeste printers werken meteen. Die van jou niet? Open dan \"Er werkt iets niet\": BugOS kijkt het na en helpt je de printer toe te voegen."
-  ],
-  [
    "<summary>Is BugOS safe?</summary>",
    "<summary>Is BugOS veilig?</summary>"
   ],
@@ -708,10 +696,6 @@
   [
    "New in BugOS {v}.",
    "Nieuw in BugOS {v}."
-  ],
-  [
-   "Safer updates, a smarter move from Windows and a lot of small things that make every day easier.",
-   "Veiligere updates, slimmer overstappen vanaf Windows en heel veel kleine dingen die elke dag makkelijker maken."
   ],
   [
    "<h3>Signed updates</h3>",
@@ -738,40 +722,12 @@
    "<span class=\"tag\">Overstappen</span>"
   ],
   [
-   "<h3>A Task Manager</h3>",
-   "<h3>Taakbeheer</h3>"
-  ],
-  [
-   "Ctrl+Shift+Esc, just like in Windows. It tells you in plain words how your computer is doing, and closes a program that's stuck.",
-   "Ctrl+Shift+Esc, net als in Windows. Het zegt in gewone woorden hoe het met je computer gaat, en sluit een programma dat vastzit."
-  ],
-  [
-   "<span class=\"tag\">New app</span>",
-   "<span class=\"tag\">Nieuwe app</span>"
-  ],
-  [
    "<h3>60+ apps, and every app can go</h3>",
    "<h3>60+ apps, en elke app kan weg</h3>"
   ],
   [
-   "The Store has more apps and searches all of Flathub. Firefox and Steam are normal apps now, so you can remove anything in My apps.",
-   "De Winkel heeft meer apps en zoekt in heel Flathub. Firefox en Steam zijn nu gewone apps, dus je kunt alles verwijderen in Mijn apps."
-  ],
-  [
    "<span class=\"tag\">BugOS Store</span>",
    "<span class=\"tag\">BugOS Winkel</span>"
-  ],
-  [
-   "<h3>Right-click in the start menu</h3>",
-   "<h3>Rechtsklikken in het startmenu</h3>"
-  ],
-  [
-   "Every app has its own menu, like in Windows 11: open a new window, pin it to Start or the taskbar, or uninstall it.",
-   "Elke app heeft zijn eigen menu, zoals in Windows 11: een nieuw venster openen, vastzetten aan Start of de taakbalk, of verwijderen."
-  ],
-  [
-   "<span class=\"tag\">Start menu</span>",
-   "<span class=\"tag\">Startmenu</span>"
   ],
   [
    "<h3>English first, made for everyone</h3>",
@@ -924,6 +880,278 @@
   [
    ">License</a>",
    ">Licentie</a>"
+  ],
+  [
+   "<a href=\"#apps\">BugOS's own apps</a>",
+   "<a href=\"#apps\">Eigen apps van BugOS</a>"
+  ],
+  [
+   "Files, the BugOS file manager: the folder Holiday by the sea in Pictures, with a preview of each of the six photos.",
+   "Bestanden, de verkenner van BugOS: de map Holiday by the sea in Afbeeldingen, met een voorbeeld van elk van de zes foto's."
+  ],
+  [
+   "<span class=\"label\">BugOS's own apps</span>",
+   "<span class=\"label\">Eigen apps van BugOS</span>"
+  ],
+  [
+   "Made by BugOS. Made for you.",
+   "Gemaakt door BugOS. Gemaakt voor jou."
+  ],
+  [
+   "Your photos, music, videos, letters and notes open in apps that BugOS made itself. They look alike, they speak plain language and they follow light or dark.",
+   "Je foto's, muziek, video's, brieven en briefjes openen in apps die BugOS zelf heeft gemaakt. Ze lijken op elkaar, praten gewone taal en volgen licht of donker."
+  ],
+  [
+   "One look in every app: big buttons, plain words",
+   "Eén look in elke app: grote knoppen, gewone woorden"
+  ],
+  [
+   "Nothing extra to install: it's all there from the start",
+   "Niets extra te installeren: alles is er vanaf het begin"
+  ],
+  [
+   "Every common file opens with a double-click",
+   "Elk gewoon bestand opent met een dubbelklik"
+  ],
+  [
+   "Four of BugOS's own apps, stacked like windows: Photos in front, then Music, the PDF reader and the Text editor.",
+   "Vier eigen apps van BugOS, gestapeld als vensters: Foto's vooraan, dan Muziek, de PDF-lezer en de Teksteditor."
+  ],
+  [
+   "<h3>Photos</h3>",
+   "<h3>Foto's</h3>"
+  ],
+  [
+   "Look through your pictures, crop them, turn them and compare two side by side.",
+   "Blader door je foto's, snij ze bij, draai ze en vergelijk er twee naast elkaar."
+  ],
+  [
+   "Photos: the picture Dunes, with the other holiday photos in a row below it.",
+   "Foto's: de foto Dunes, met de andere vakantiefoto's op een rij eronder."
+  ],
+  [
+   "<h3>Music</h3>",
+   "<h3>Muziek</h3>"
+  ],
+  [
+   "Your songs, albums and playlists, and radio stations from the internet.",
+   "Je nummers, albums en afspeellijsten, en radiozenders van internet."
+  ],
+  [
+   "Music: three albums with their covers, and the play buttons at the bottom.",
+   "Muziek: drie albums met hun hoesjes, en de afspeelknoppen onderaan."
+  ],
+  [
+   "<h3>Videos</h3>",
+   "<h3>Video's</h3>"
+  ],
+  [
+   "Your videos as big pictures. Click one and it plays, with a playlist if you like.",
+   "Je video's als grote plaatjes. Klik er een aan en hij speelt, met een afspeellijst als je wilt."
+  ],
+  [
+   "Videos: three holiday videos as big pictures, each with its length.",
+   "Video's: drie vakantievideo's als grote plaatjes, elk met hoe lang hij duurt."
+  ],
+  [
+   "<h3>PDF reader</h3>",
+   "<h3>PDF-lezer</h3>"
+  ],
+  [
+   "Read a letter, fill in a form, sign it, add a note and print it.",
+   "Lees een brief, vul een formulier in, onderteken het, zet er een notitie bij en druk het af."
+  ],
+  [
+   "PDF reader: a letter from the town council, with the pages on the left.",
+   "PDF-lezer: een brief van de gemeente, met de pagina's links."
+  ],
+  [
+   "<h3>Text editor</h3>",
+   "<h3>Teksteditor</h3>"
+  ],
+  [
+   "Notes and lists for everyone, and a real code editor when you program.",
+   "Briefjes en lijstjes voor iedereen, en een echt codeerprogramma als je programmeert."
+  ],
+  [
+   "Text editor: a weekend plan in one tab and a small Python program in the other.",
+   "Teksteditor: een weekendplan in het ene tabblad en een klein Python-programma in het andere."
+  ],
+  [
+   "<h3>Archives</h3>",
+   "<h3>Uitpakken</h3>"
+  ],
+  [
+   "Open zip, 7z, rar and tar files, or pack your own, with a password if you want.",
+   "Open zip-, 7z-, rar- en tar-bestanden, of pak zelf in, met een wachtwoord als je wilt."
+  ],
+  [
+   "Archives: the seven files in Holiday photos.zip, with an Extract all button.",
+   "Uitpakken: de zeven bestanden in Holiday photos.zip, met een knop om alles uit te pakken."
+  ],
+  [
+   "<h3>Calculator</h3>",
+   "<h3>Rekenmachine</h3>"
+  ],
+  [
+   "Big keys for everyday sums, a scientific mode and a list of what you did.",
+   "Grote toetsen voor gewone sommen, een wetenschappelijke stand en een lijstje van wat je deed."
+  ],
+  [
+   "Calculator: big keys, with Standard and Scientific at the top.",
+   "Rekenmachine: grote toetsen, met Standaard en Wetenschappelijk bovenaan."
+  ],
+  [
+   "<h3>Task Manager</h3>",
+   "<h3>Taakbeheer</h3>"
+  ],
+  [
+   "Ctrl+Shift+Esc, just like in Windows. See what's busy and close a program that's stuck.",
+   "Ctrl+Shift+Esc, net als in Windows. Zie wat er bezig is en sluit een programma dat vastzit."
+  ],
+  [
+   "Task Manager: everything is running smoothly, with Firefox, LibreOffice Writer, Spotify, Steam and Files open.",
+   "Taakbeheer: alles loopt soepel, met Firefox, LibreOffice Writer, Spotify, Steam en Bestanden open."
+  ],
+  [
+   "<h3>Special characters</h3>",
+   "<h3>Speciale tekens</h3>"
+  ],
+  [
+   "€, é, → or a smiley: find it, click it and paste it where you type.",
+   "€, é, → of een smiley: zoek hem, klik erop en plak hem waar je typt."
+  ],
+  [
+   "Special characters: the popular characters, with the euro sign chosen and a Copy button.",
+   "Speciale tekens: de veelgebruikte tekens, met het euroteken gekozen en een knop Kopiëren."
+  ],
+  [
+   "Also new: a <b>Terminal</b> for those who like typing commands, and a <b>Snipping Tool</b> for a picture of your screen (Windows+Shift+S).",
+   "Ook nieuw: een <b>Terminal</b> voor wie graag opdrachten typt, en een <b>Knipprogramma</b> voor een plaatje van je scherm (Windows+Shift+S)."
+  ],
+  [
+   "<span class=\"label\">Familiar windows</span>",
+   "<span class=\"label\">Vertrouwde vensters</span>"
+  ],
+  [
+   "Feels like home from the first click.",
+   "Voelt vanaf de eerste klik vertrouwd."
+  ],
+  [
+   "The title bars, Alt+Tab, the windows to open, save and print a file: BugOS made them all itself. So every window looks the same, and you always know what a button does.",
+   "De titelbalken, Alt+Tab, de vensters om een bestand te openen, op te slaan en af te drukken: BugOS heeft ze allemaal zelf gemaakt. Zo ziet elk venster er hetzelfde uit, en weet je altijd wat een knop doet."
+  ],
+  [
+   "Alt+Tab shows your windows big and clear, Windows+Tab shows them all side by side",
+   "Alt+Tab laat je vensters groot en duidelijk zien, Windows+Tab zet ze allemaal naast elkaar"
+  ],
+  [
+   "Open and Save windows with your own folders on the left",
+   "Openen- en Opslaan-vensters met je eigen mappen links"
+  ],
+  [
+   "A print window in plain words: printer, pages, paper, done",
+   "Een afdrukvenster in gewone woorden: printer, pagina's, papier, klaar"
+  ],
+  [
+   "A calm message when an app stops, with a button to open it again",
+   "Een rustige melding als een app stopt, met een knop om hem weer te openen"
+  ],
+  [
+   "A login and lock screen with your picture and big buttons",
+   "Een inlog- en vergrendelscherm met je foto en grote knoppen"
+  ],
+  [
+   "The BugOS print window: the printer Bugie's HP LaserJet, 1 copy, all pages, A4, portrait, and a red Print button.",
+   "Het afdrukvenster van BugOS: de printer Bugie's HP LaserJet, 1 exemplaar, alle pagina's, A4, staand, en een rode knop Afdrukken."
+  ],
+  [
+   "Photo Editor stopped working: a short explanation in plain words, with Close and Reopen buttons.",
+   "Photo Editor werkt niet meer: een korte uitleg in gewone woorden, met de knoppen Sluiten en Opnieuw openen."
+  ],
+  [
+   "BugOS's own Music and Videos play all common files right away. Nothing extra needed.",
+   "Muziek en Video's van BugOS zelf spelen alle gewone bestanden meteen af. Niets extra nodig."
+  ],
+  [
+   "Most printers work right away, and BugOS shows its own simple print window. Doesn't yours work? Then open \"Something is not working\": BugOS checks it and helps you add the printer.",
+   "De meeste printers werken meteen, en BugOS laat zijn eigen, eenvoudige afdrukvenster zien. Werkt die van jou niet? Open dan \"Er werkt iets niet\": BugOS kijkt het na en helpt je de printer toe te voegen."
+  ],
+  [
+   "Which apps come with BugOS?",
+   "Welke apps zitten er in BugOS?"
+  ],
+  [
+   "A web browser you pick the first time you start, plus BugOS's own apps: Files, Photos, Music, Videos, a PDF reader, a Text editor, Archives, a Calculator, a Task Manager, a Terminal and more. Anything else, like LibreOffice, Spotify or Steam, is one click away in the BugOS Store.",
+   "Een webbrowser die je kiest als je de eerste keer opstart, plus de eigen apps van BugOS: Bestanden, Foto's, Muziek, Video's, een PDF-lezer, een Teksteditor, Uitpakken, een Rekenmachine, Taakbeheer, een Terminal en meer. Al het andere, zoals LibreOffice, Spotify of Steam, staat één klik verderop in de BugOS Winkel."
+  ],
+  [
+   "Ten apps of BugOS's own, windows that feel familiar, safer updates and a lot of small things that make every day easier.",
+   "Tien eigen apps van BugOS, vensters die vertrouwd voelen, veiligere updates en heel veel kleine dingen die elke dag makkelijker maken."
+  ],
+  [
+   "<h3>Ten apps of our own</h3>",
+   "<h3>Tien eigen apps</h3>"
+  ],
+  [
+   "Photos, Music, Videos, a PDF reader, a Text editor, Archives, a Calculator and more. Made by BugOS, so they all look and work the same.",
+   "Foto's, Muziek, Video's, een PDF-lezer, een Teksteditor, Uitpakken, een Rekenmachine en meer. Gemaakt door BugOS, dus ze zien er allemaal hetzelfde uit en werken hetzelfde."
+  ],
+  [
+   "<span class=\"tag\">New apps</span>",
+   "<span class=\"tag\">Nieuwe apps</span>"
+  ],
+  [
+   "<h3>Fill in and sign PDFs</h3>",
+   "<h3>PDF's invullen en ondertekenen</h3>"
+  ],
+  [
+   "Fill in a form, put your signature on it, add text or a note, and print it. No other program needed.",
+   "Vul een formulier in, zet je handtekening eronder, voeg tekst of een notitie toe en druk het af. Geen ander programma nodig."
+  ],
+  [
+   "<span class=\"tag\">PDF reader</span>",
+   "<span class=\"tag\">PDF-lezer</span>"
+  ],
+  [
+   "<h3>A print window in plain words</h3>",
+   "<h3>Een afdrukvenster in gewone woorden</h3>"
+  ],
+  [
+   "Pick the printer, the pages and the paper, and press Print. The same window in every app.",
+   "Kies de printer, de pagina's en het papier, en druk op Afdrukken. Hetzelfde venster in elke app."
+  ],
+  [
+   "<span class=\"tag\">Printing</span>",
+   "<span class=\"tag\">Afdrukken</span>"
+  ],
+  [
+   "<h3>Alt+Tab and all your windows</h3>",
+   "<h3>Alt+Tab en al je vensters</h3>"
+  ],
+  [
+   "Alt+Tab shows your windows big and clear. Windows+Tab puts them all side by side. With BugOS's own title bars.",
+   "Alt+Tab laat je vensters groot en duidelijk zien. Windows+Tab zet ze allemaal naast elkaar. Met de eigen titelbalken van BugOS."
+  ],
+  [
+   "<span class=\"tag\">Windows</span>",
+   "<span class=\"tag\">Vensters</span>"
+  ],
+  [
+   "<h3>When an app stops</h3>",
+   "<h3>Als een app stopt</h3>"
+  ],
+  [
+   "No technical report, but one calm message: which app stopped, and a button to open it again.",
+   "Geen technisch verslag, maar één rustige melding: welke app stopte, en een knop om hem weer te openen."
+  ],
+  [
+   "<span class=\"tag\">Help</span>",
+   "<span class=\"tag\">Hulp</span>"
+  ],
+  [
+   "The Store has more apps and searches all of Flathub. You can remove any app in My apps, even Firefox and Steam.",
+   "De Winkel heeft meer apps en zoekt in heel Flathub. Je kunt elke app verwijderen in Mijn apps, zelfs Firefox en Steam."
   ]
  ]
 }

@@ -244,17 +244,19 @@ NL_WOORDEN = {
 }
 
 
-def naam(teken: str) -> str:
-    """De naam van een teken: Nederlands als we hem kennen, anders de Unicode-naam (met een hoofdletter)."""
-    if teken in NL_NAMEN:
+def naam(teken: str, english: bool = False) -> str:
+    """De naam van een teken: Nederlands als we hem kennen, anders de Unicode-naam (met een hoofdletter).
+
+    english=True: always the Unicode name, for an English screen (a flag is 'Flag: BE')."""
+    if not english and teken in NL_NAMEN:
         return NL_NAMEN[teken]
     kaal = teken.replace(VS16, "")
-    if kaal in NL_NAMEN:
+    if not english and kaal in NL_NAMEN:
         return NL_NAMEN[kaal]
     if len(kaal) == 2 and all(0x1F1E6 <= ord(c) <= 0x1F1FF for c in kaal):
         land = "".join(chr(ord(c) - 0x1F1E6 + ord("A")) for c in kaal)
-        return f"Vlag: {LANDEN.get(land, land)}"
-    if len(kaal) == 1:
+        return f"Flag: {land}" if english else f"Vlag: {LANDEN.get(land, land)}"
+    if len(kaal) == 1 and not english:
         letter = _letter_naam(kaal)
         if letter:
             return letter

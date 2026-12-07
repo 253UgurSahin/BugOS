@@ -70,6 +70,8 @@ klopt(bt.naam("🇧🇪") == "Vlag: België" and bt.naam("🏳️‍🌈") == "R
       "vlaggen en emoji met meer tekens")
 klopt(bt.naam("⨌") == "Quadruple integral operator",
       f"onbekend: de Unicode-naam met een hoofdletter ({bt.naam('⨌')!r})")
+klopt(bt.naam("€", english=True) == "Euro sign" and bt.naam("é", english=True) == "Latin small letter e with acute"
+      and bt.naam("🇧🇪", english=True) == "Flag: BE", f"English names on an English screen ({bt.naam('€', True)!r})")
 klopt(bt.code("€") == "U+20AC" and bt.code("🇳🇱") == "U+1F1F3 U+1F1F1" and bt.html_code("€") == "&#8364;",
       "code en HTML-code")
 

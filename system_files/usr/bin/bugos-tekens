@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (QAbstractScrollArea, QApplication, QFrame, QHBoxL
                                QLineEdit, QToolTip, QVBoxLayout, QWidget)
 
 EMOJI_LETTER = "Noto Color Emoji"
+ENGLISH = t("nl", "en") == "en"   # an English screen shows the English (Unicode) name of a character
 TEKEN_LETTERS = ["Inter", "Noto Sans", "Noto Sans Math", "Noto Sans Symbols", "Noto Sans Symbols 2", "DejaVu Sans",
                  "OpenSymbol", EMOJI_LETTER]
 
@@ -190,7 +191,7 @@ class Rooster(QAbstractScrollArea):
         if e.type() == QEvent.Type.ToolTip:
             i = self.index_bij(e.pos())
             if i >= 0:
-                QToolTip.showText(e.globalPos(), bt.naam(self.tekens[i]), self.viewport(), self.rect_van(i))
+                QToolTip.showText(e.globalPos(), bt.naam(self.tekens[i], ENGLISH), self.viewport(), self.rect_van(i))
             else:
                 QToolTip.hideText()
             return True
@@ -444,7 +445,7 @@ class Tekens(QWidget):
         families = ", ".join(f'"{f}"' for f in ([EMOJI_LETTER] if bt.is_emoji(c) else TEKEN_LETTERS))
         self.groot.setStyleSheet(f"font-family: {families}; font-size: {bugos_ui.px(40)}px; font-weight: 400;")
         self.groot.setText(c)
-        self.naam.setText(bt.naam(c))
+        self.naam.setText(bt.naam(c, ENGLISH))
         self.code.setText(f"{bt.code(c)}   ·   HTML {bt.html_code(c)}")
 
     def kopieer(self, c: str) -> None:

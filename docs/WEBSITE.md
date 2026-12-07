@@ -21,6 +21,8 @@ Never edit `website/*.html` or `website/.htaccess` by hand: they are built.
 | `tools/website/site.json` | Settings: the address, the folder on the server, https, the BugOS version |
 | `tools/website/htaccess` | The template for `website/.htaccess` |
 | `tools/website/404.html` | The "page not found" page |
+| `tools/website/motion.css` | The style and motion of the apps and windows sections; the build puts it in the page |
+| `tools/website/scenes/depth.js`, `depth.css` | Real depth in CSS 3D (tilting cards, the stack of app windows, layers that move as you scroll); the build puts them in the page, so the strict Content-Security-Policy stays as it is |
 
 Then build:
 
@@ -35,6 +37,12 @@ is built from the latest sources.
 
 **A new BugOS version?** Change `"versie"` in `site.json` and build. The label at the top, the
 "What's new" section and the "still in development" line follow.
+
+**Pictures of the apps?** `tools/screenshots/studio.sh` makes them in English, with the example home of
+`tools/screenshots/sample_home.py` (holiday pictures, music, videos and letters, all made by code).
+
+**Motion.** Everything that moves sits inside `prefers-reduced-motion: no-preference`: with "reduce
+motion" on, the page is still and shows everything. Only `transform` and `opacity` animate.
 
 **Another language?** Add it to `TALEN` in `build.py` and make `tools/website/<code>.json` like `nl.json`.
 

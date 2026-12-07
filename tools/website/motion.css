@@ -1,0 +1,65 @@
+/* Website v5: BugOS's own apps, the familiar windows, and the depth of look level 3.
+   The build (build.py) puts this file and scenes/depth.css into the page's <style>, and scenes/depth.js
+   into a script element of its own. Every movement sits inside prefers-reduced-motion: no-preference, and
+   only transform and opacity animate. */
+
+:root {
+  /* the tokens depth.css mixes its shadows and glare from */
+  --color-text: var(--inkt); --color-bg: var(--bg); --color-border: var(--lijn);
+  /* a spring: overshoots a little, then settles */
+  --veer: cubic-bezier(.34, 1.56, .64, 1);
+}
+
+/* ---- BugOS's own apps */
+.apps-kop { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(40px, 6vw, 96px); align-items: center; margin-bottom: clamp(64px, 8vw, 112px); }
+.apps-kop > * { min-width: 0; }
+.apps-kop .kop-blok { margin-bottom: 0; }
+.apps-kop h2 { font-size: clamp(40px, 5vw, 68px); }
+.apps-kop .vinkjes { margin-top: 8px; }
+/* the stack: three panels peek out 56px above each other, so it needs that room above */
+.app-stapel { padding-top: 168px; --depth-perspective: 1400px; }
+.app-stapel .paneel { border-radius: 20px; overflow: hidden; background: var(--vlak); border: 1px solid var(--lijn); aspect-ratio: 3 / 2; }
+.app-stapel .paneel img { width: 100%; height: 100%; object-fit: cover; object-position: 0 0; }
+.app-raster { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.app-raster > li { min-width: 0; display: flex; }
+.app-kaart { flex: 1; border-radius: var(--r-tegel); background: var(--bg2); box-shadow: var(--depth-shadow, none), var(--tegel-rand); padding: 14px 14px 28px; display: flex; flex-direction: column; gap: 22px; }
+.app-beeld { border-radius: 20px; overflow: hidden; aspect-ratio: 16 / 10; background: var(--vlak); box-shadow: 0 0 0 1px var(--lijn), var(--schaduw); }
+.app-beeld img { width: 100%; height: 100%; object-fit: cover; object-position: 0 0; }
+.app-beeld img[src*="calculator"] { object-position: 50% 0; }
+.app-tekst { padding: 0 12px; display: grid; gap: 8px; }
+.app-tekst h3 { font-size: clamp(21px, 1.8vw, 25px); letter-spacing: -0.025em; line-height: 1.12; }
+.app-tekst p { color: var(--tekst2); font-size: 16.5px; line-height: 1.55; }
+.apps-ook { margin-top: 32px; color: var(--tekst2); font-size: 16.5px; }
+.apps-ook b { color: var(--inkt); font-weight: 600; }
+@media (max-width: 960px) {
+  .apps-kop { grid-template-columns: 1fr; }
+  .app-raster { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) { .app-raster { grid-template-columns: 1fr; } }
+
+/* ---- Familiar windows: the print window behind, the "stopped working" message in front */
+.venster-paar { position: relative; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: end; padding-bottom: 48px; }
+.venster-paar figure { margin: 0; border-radius: 22px; overflow: hidden; border: 1px solid var(--lijn); background: var(--vlak); box-shadow: var(--schaduw-groot); }
+.venster-paar img { width: 100%; }
+.laag-a { grid-column: 1 / span 8; grid-row: 1; }
+.laag-b { grid-column: 5 / span 8; grid-row: 1; margin-bottom: -48px; position: relative; z-index: 1; }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* switching between English and Dutch cross-fades instead of flashing white */
+  @view-transition { navigation: auto; }
+  /* app cards arrive on a spring, one after another */
+  .js .app-raster > li.rv { transform: translateY(36px) scale(.96); transition: opacity .7s var(--zacht), transform .9s var(--veer); transition-delay: var(--d, 0s); }
+  .js .app-raster > li.rv.in { transform: none; }
+  /* the ticks pop in on a spring once their list shows */
+  .js .vinkjes.rv { transform: none; }
+  .js .vinkjes.rv li svg { opacity: 0; transform: scale(.3) rotate(-20deg); transition: opacity .3s ease, transform .6s var(--veer); }
+  .js .vinkjes.rv.in li svg { opacity: 1; transform: none; }
+  .js .vinkjes.rv li:nth-child(2) svg { transition-delay: .1s; }
+  .js .vinkjes.rv li:nth-child(3) svg { transition-delay: .2s; }
+  .js .vinkjes.rv li:nth-child(4) svg { transition-delay: .3s; }
+  .js .vinkjes.rv li:nth-child(5) svg { transition-delay: .4s; }
+  /* the What's new cards spring up a little on hover */
+  .nieuws > li { transition: transform .5s var(--veer), box-shadow .45s var(--zacht); }
+  /* the line about the Terminal rises on a spring */
+  .apps-ook { transition: opacity .8s var(--zacht), transform .8s var(--veer); }
+}

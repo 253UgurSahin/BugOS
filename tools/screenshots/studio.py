@@ -81,11 +81,23 @@ BACKUP = ("usr/bin/bugos-backup",)
 SWITCH = ("usr/bin/bugos-switch", "usr/bin/bugos-overstap")
 LIVE = ("../iso_live/src/bugos-live", "usr/bin/bugos-live")
 FILES = ("usr/bin/bugos-files", "usr/bin/bugos-bestanden")
+# BugOS's own apps (since 0.4). They open files from the example home of sample_home.py ($HOME).
+TEXT = ("usr/bin/bugos-teksteditor",)
+PHOTOS = ("usr/bin/bugos-fotos",)
+PDF = ("usr/bin/bugos-pdf",)
+MUSIC = ("usr/bin/bugos-muziek",)
+VIDEOS = ("usr/bin/bugos-videos",)
+ARCHIVES = ("usr/bin/bugos-uitpakken",)
+CALC = ("usr/bin/bugos-rekenmachine",)
+TASKS = ("usr/bin/bugos-task-manager",)
+CHARS = ("usr/bin/bugos-tekens",)
+PRINT = ("usr/bin/bugos-print",)
+STOPPED = ("usr/bin/bugos-app-stopped",)
 SAMPLE = {"BUGOS_INSTELLINGEN_VOORBEELD": "1"}
 
 # name: (programs, arguments, extra environment, prepare(globals), state(window), crop (x, y, w, h) in real pixels)
 SCENES = {
-    "welcome": (WELCOME, [], {}, None, lambda w: (w.stapels.setCurrentIndex(2), w.ververs()), None),
+    "welcome": (WELCOME, [], {}, None, lambda w: (w.stapels.setCurrentIndex(3), w.ververs()), None),
     "help": (HELP, [], {}, help_all_good, None, None),
     "help-crop": (HELP, [], {}, help_all_good, None, (0, 0, 1760, 1120)),
     "settings": (SETTINGS, [], SAMPLE, None, None, None),
@@ -96,6 +108,23 @@ SCENES = {
     "live": (LIVE, [], {}, None, None, None),
     # Files needs a home folder with example files: studio.sh starts it through explorer.sh.
     "files": (FILES, [], {}, None, None, None),
+    "files-home": (FILES, ["~/Pictures/Holiday by the sea"],
+                   {"BUGOS_LSBLK": str(Path(__file__).with_name("no-drives.json"))}, None, None, None),
+    "text": (TEXT, ["~/Documents/Weekend plan.txt", "~/Documents/garden_planner.py"], {}, None, None, None),
+    "photos": (PHOTOS, ["~/Pictures/Holiday by the sea"], {}, None, None, None),
+    "pdf": (PDF, ["~/Documents/Letter from the council.pdf"], {}, None, None, None),
+    "music": (MUSIC, [], {}, None, lambda w: w.toon("albums"), None),
+    "videos": (VIDEOS, [], {}, None, None, None),
+    "archives": (ARCHIVES, ["~/Downloads/Holiday photos.zip"], {}, None, None, None),
+    "calculator": (CALC, [], {}, None, None, None),
+    "tasks": (TASKS, [], {"BUGOS_TAKEN_VOORBEELD": "1"}, None, None, None),
+    "chars": (CHARS, [], {}, None, None, None),
+    "print": (PRINT, ["--preview"], SAMPLE, None, None, None),
+    "stopped": (STOPPED, ["--request", json.dumps({"name": "Photo Editor", "icon": "",
+                                                    "desktop": os.path.expanduser(
+                                                        "~/.local/share/applications/photo-editor.desktop"),
+                                                    "exe": "/usr/bin/photo-editor", "signal": "SIGSEGV",
+                                                    "pid": 4242})], {}, None, None, None),
 }
 
 
@@ -110,6 +139,9 @@ def main() -> int:
     path = program(*programs)
     for k, v in env.items():
         os.environ[k] = fake_drives() if v == "fake" else v
+
+    import socket
+    socket.gethostname = lambda: "living-room-pc"   # the example computer, not the one the photos are made on
 
     import bugos_ui
     from PySide6.QtCore import QRect, QTimer
@@ -131,8 +163,29 @@ def main() -> int:
         QTimer.singleShot(WAIT, snap)
         return app.exec()
 
-    bugos_ui.uitvoeren = run  # the apps import this name, so replace it before they load
-    sys.argv = [path, *args, *extra]
+    # Windows that run their own loop (the Print window's dialog, 'X stopped working'): photograph the biggest
+    # window on screen once the app has had time to load.
+    make_app = bugos_ui.maak_app
+
+    def own_loop(*a, **k):
+        app = make_app(*a, **k)
+
+        def snap_top():
+            shown = [w for w in app.topLevelWidgets() if w.isVisible()]
+            if not shown:
+                return
+            window = max(shown, key=lambda w: w.width() * w.height())
+            img = window.grab()
+            ok = img.save(str(out))
+            print(f"{name}: {img.width()}x{img.height()} -> {out}" if ok else f"ERROR: {name} not saved")
+            os._exit(0 if ok else 1)    # a modal dialog would otherwise wait for a click
+
+        QTimer.singleShot(WAIT + 500, snap_top)
+        return app
+
+    bugos_ui.maak_app = own_loop
+    bugos_ui.uitvoeren = run  # the apps import these names, so replace them before they load
+    sys.argv = [path, *(os.path.expanduser(a) for a in args), *extra]
     g = runpy.run_path(path, run_name="studio")
     if prepare:
         prepare(g)

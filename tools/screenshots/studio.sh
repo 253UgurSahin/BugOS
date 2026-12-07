@@ -49,7 +49,10 @@ EOF'
 
 echo "== The apps"
 # shellcheck disable=SC2016  # runs inside the container: $s and $th expand there
-run "$IMAGE" 'for s in welcome help help-crop settings power-crop store backup switch; do
+# BugOS's own apps open the files of an English example home (sample_home.py: pictures, music, videos, documents).
+run "$IMAGE" 'python3 /repo/tools/screenshots/sample_home.py /tmp/home >/dev/null && export HOME=/tmp/home
+for s in welcome help help-crop settings power-crop store backup switch text photos pdf music videos archives \
+         calculator tasks chars print stopped; do
     for th in licht donker; do
         name=$s-$([ $th = licht ] && echo light || echo dark)
         case $s in *-crop) name=${s%-crop}-$([ $th = licht ] && echo light || echo dark)-crop;; esac
