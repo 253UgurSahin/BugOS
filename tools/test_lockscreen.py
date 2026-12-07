@@ -26,7 +26,7 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import Property, QByteArray, QObject, Qt, QUrl, Signal, Slot  # noqa: E402
+from PySide6.QtCore import Property, QByteArray, QObject, QPoint, Qt, QUrl, Signal, Slot  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtQuick import QQuickView  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
@@ -105,6 +105,11 @@ klopt(view.status() == QQuickView.Status.Ready, f"LockScreen.qml laadt ({[e.toSt
 if view.status() != QQuickView.Status.Ready:
     sys.exit(1)
 view.show()
+# Without a window manager (Xvfb) a window does not become active by itself, and then key presses go nowhere.
+view.requestActivate()
+_end = time.time() + 2
+while not view.isActive() and time.time() < _end:
+    QTest.qWait(20)
 root = view.rootObject()
 
 
@@ -144,6 +149,20 @@ klopt(kind("invoerBlok").property("visible") and veld.property("text") == "f",
 klopt(veld.property("displayText") == "●", f"het wachtwoord staat er als bolletjes ({veld.property('displayText')!r})")
 if FOTO:
     view.grabWindow().scaled(960, 600).save(f"{FOTO}/vergrendeld-invoer.png")
+
+
+def click(item) -> None:
+    QTest.mouseClick(view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     item.mapToScene(item.boundingRect().center()).toPoint())
+    wacht(200)
+
+
+# The eye: show the password for a moment, and keep typing
+click(kind("kijkKnop"))
+klopt(veld.property("displayText") == "f" and veld.property("activeFocus"),
+      "eye icon: the password is visible, and you keep typing")
+click(kind("kijkKnop"))
+klopt(veld.property("displayText") == "●", "eye icon again: hidden again")
 
 # Fout wachtwoord
 for t in "out":
@@ -188,6 +207,19 @@ klopt(not kind("slaapKnop").property("visible"), "geen slaapstand-knop als de co
 root.setProperty("suspendToRamSupported", True)
 wacht(100)
 klopt(kind("slaapKnop").property("visible"), "wel een slaapstand-knop als het kan")
+slaap = kind("slaapKnop")
+QTest.mouseMove(view, slaap.mapToScene(slaap.boundingRect().center()).toPoint())
+wacht(200)
+tips = [k for k in slaap.childItems() if k.property("target") is not None]
+klopt(bool(tips) and tips[0].property("visible") and tips[0].property("text") in ("Slaapstand", "Sleep"),
+      "sleep is a round icon button; hovering shows its name ('Sleep')")
+if tips:
+    links = tips[0].mapToItem(root, 0, 0).x()
+    klopt(links >= 0 and links + tips[0].property("width") <= root.property("width"),
+          f"the tooltip stays on screen (button in the corner) ({links:.0f})")
+if FOTO:
+    view.grabWindow().scaled(960, 600).save(f"{FOTO}/vergrendeld-zonder.png")
+QTest.mouseMove(view, QPoint(5, 5))
 
 # Het pakket
 meta = json.loads((PAKKET / "metadata.json").read_text())

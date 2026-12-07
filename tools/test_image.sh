@@ -135,6 +135,9 @@ elif [ -f /usr/lib/systemd/system/plasmalogin.service ]; then
         "inlogscherm: zonder SDDM blijft Plasma Login de standaard"
 fi
 klopt '[ -f /usr/share/plasma/shells/org.bugos.schil/contents/lockscreen/LockScreen.qml ]' "vergrendelscherm: het BugOS-pakket staat erin"
+# The lock screen uses QtQuick.Shapes (icons) and QtQuick.Effects (blurred wallpaper, round picture).
+klopt 'ls /usr/lib*/qt6/qml/QtQuick/Shapes/qmldir /usr/lib*/qt6/qml/QtQuick/Effects/qmldir >/dev/null 2>&1' \
+    "lock screen: the Qt modules for its icons and blurred wallpaper are installed"
 # Fase 4: de gewone sessie heet 'BugOS' (het nieuwe bureaublad), met 'BugOS klassiek (Plasma)' ernaast.
 if [ -f /usr/share/wayland-sessions/plasma.desktop ]; then
     klopt 'grep -qx "Name=BugOS" /usr/share/wayland-sessions/plasma.desktop && [ -f /usr/share/wayland-sessions/bugos-klassiek.desktop ]' \

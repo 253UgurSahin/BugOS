@@ -1,27 +1,31 @@
-// BugOS vergrendelscherm (fase 3 van de eigen schil, docs/STANDALONE.md).
+// BugOS lock screen (phase 3 of the BugOS shell, docs/STANDALONE.md).
 //
-// Wat je ziet is van BugOS; de beveiliging blijft van KDE. kscreenlocker_greet laadt dit bestand (het shell-pakket
-// org.bugos.schil, gekozen met PLASMA_DEFAULT_SHELL in bugos-sessie) en geeft het mee (nagekeken in kscreenlocker
-// Plasma/6.5, greeter/greeterapp.cpp en pamauthenticators.h):
-//   authenticator            startAuthenticating(), respond(wachtwoord), signalen succeeded() en failed(soort),
-//                            eigenschappen prompt, infoMessage, errorMessage, hadPrompt, busy
-//   kscreenlocker_userName   je gebruikersnaam
-//   kscreenlocker_userImage  je foto (pad), of leeg
-// en leest/verbindt op dit wortel-item: locked, viewVisible, suspendToRamSupported, suspendToDiskSupported,
-// suspendToRam(), suspendToDisk(). Ontgrendelen = Qt.quit() na een gelukt wachtwoord (zo doet KDE het ook).
+// What you see is BugOS; the security stays KDE's. kscreenlocker_greet loads this file (shell package
+// org.bugos.schil, chosen with PLASMA_DEFAULT_SHELL in bugos-sessie) and passes in (checked against kscreenlocker
+// Plasma/6.5, greeter/greeterapp.cpp and pamauthenticators.h):
+//   authenticator            startAuthenticating(), respond(password), signals succeeded() and failed(kind),
+//                            properties prompt, infoMessage, errorMessage, hadPrompt, busy
+//   kscreenlocker_userName   your user name
+//   kscreenlocker_userImage  your picture (path), or empty
+// and reads/connects these on the root item: locked, viewVisible, suspendToRamSupported, suspendToDiskSupported,
+// suspendToRam(), suspendToDisk(). Unlocking = Qt.quit() after a successful password (that is how KDE does it too).
 //
-// Lukt het laden van dit bestand niet, dan valt kscreenlocker zelf terug op zijn eigen noodscherm: je wordt nooit
-// buitengesloten. Alleen gewone QtQuick (geen KDE-onderdelen), zodat het ook buiten de greeter te testen is
-// (tools/test_lockscreen.py). Uitproberen zonder echt te vergrendelen:
+// Same look as the BugOS login screen (/usr/share/sddm/themes/bugos/Main.qml): icons instead of text buttons, drawn
+// from the line paths of the BugOS icon theme with QtQuick.Shapes; blur and round pictures with QtQuick.Effects.
+// If this file fails to load, kscreenlocker falls back to its own emergency screen: you are never locked out. Only
+// modules from Qt Quick itself (no KDE parts), so it can be tested outside the greeter (tools/test_lockscreen.py).
+// Try it without really locking:
 //   /usr/libexec/kscreenlocker_greet --testing --shell org.bugos.schil
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Window
+import QtQuick.Shapes
+import QtQuick.Effects
 
 Item {
     id: root
 
-    // Deze namen zoekt kscreenlocker op dit item (niet hernoemen).
+    // kscreenlocker looks up these names on this item (do not rename).
     property bool locked: false
     property bool viewVisible: false
     property bool suspendToRamSupported: false
@@ -32,15 +36,26 @@ Item {
     implicitWidth: 800
     implicitHeight: 600
 
+    readonly property color accent: "#DE2F3E"
     readonly property bool nederlands: Qt.locale().name.indexOf("nl") === 0
     function tr(nl, en) { return nederlands ? nl : en }
     readonly property real schaal: Qt.application.font.pointSize > 0
         ? Math.min(1.5, Math.max(1, Qt.application.font.pointSize / 10)) : 1
 
-    // Twee standen, zoals Windows: eerst alleen de klok; een toets of een klik toont je naam en het wachtwoordveld.
+    // Icons: paths from the BugOS icon theme (24x24, line width 2); circles and rectangles as arcs and lines.
+    readonly property var paths: ({
+        "sleep": "M19.5 14.6A8 8 0 1 1 9.4 4.5a6.4 6.4 0 0 0 10.1 10.1z",
+        "next": "M9.5 5.5L16 12L9.5 18.5",
+        "eye": "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM9.2 12a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0-5.6 0",
+        "eyeOff": "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM9.2 12a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0-5.6 0M3.5 3.5L20.5 20.5",
+        "lock": "M7.5 10.5h9a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5",
+        "unlock": "M7.5 10.5h9a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM8.5 10.5V8a3.5 3.5 0 0 1 6.8-1.2"
+    })
+
+    // Two states, like Windows: first only the clock; a key or a click shows your name and the password field.
     property bool invoer: false
     property string melding: ""
-    property bool zonderWachtwoord: false   // ontgrendeld zonder wachtwoord (bijv. vingerafdruk): nog één klik
+    property bool zonderWachtwoord: false   // unlocked without a password (e.g. fingerprint): one more click
     property date nu: new Date()
 
     function toonInvoer() {
@@ -54,12 +69,14 @@ Item {
     function verberg() {
         invoer = false
         veld.text = ""
+        kijk.aan = false
         melding = ""
-        root.forceActiveFocus()   // anders gaat de volgende toets nergens heen (het veld is weg)
+        root.forceActiveFocus()   // otherwise the next key goes nowhere (the field is gone)
     }
     function probeer() {
         if (veld.text === "" || wachten.running)
             return
+        kijk.aan = false
         authenticator.respond(veld.text)
     }
 
@@ -68,13 +85,13 @@ Item {
     Connections {
         target: authenticator
         function onFailed(soort) {
-            if (soort != 0)   // een andere manier (vingerafdruk, smartcard) die niet lukte: niets zeggen
+            if (soort != 0)   // another method (fingerprint, smartcard) that failed: say nothing
                 return
             root.melding = root.tr("Het wachtwoord klopt niet. Probeer het nog eens.",
                                    "That password is not right. Please try again.")
             veld.text = ""
             schud.start()
-            wachten.restart()   // even wachten, zoals KDE (en dan opnieuw beginnen)
+            wachten.restart()   // wait a moment, like KDE (and then start again)
         }
         function onSucceeded() {
             if (authenticator.hadPrompt)
@@ -92,7 +109,7 @@ Item {
         interval: 3000
         onTriggered: authenticator.startAuthenticating()
     }
-    Timer {   // niets gedaan en niets getypt: terug naar alleen de klok
+    Timer {   // nothing done and nothing typed: back to only the clock
         id: wegTimer
         interval: 30000
         onTriggered: if (veld.text === "") root.verberg()
@@ -102,20 +119,133 @@ Item {
         onTriggered: root.nu = new Date()
     }
 
-    // ------------------------------------------------------------------------------------- achtergrond
+    // ------------------------------------------------------------------------------------- building blocks
+    // An icon from 'paths' (drawn in a 24x24 box, scaled to the size of the item).
+    component Icon: Item {
+        id: icon
+        property string name
+        property color color: "white"
+        property real lineWidth: 2
+        implicitWidth: 22
+        implicitHeight: 22
+        Shape {
+            width: 24
+            height: 24
+            scale: icon.width / 24
+            transformOrigin: Item.TopLeft
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                strokeColor: icon.color
+                strokeWidth: icon.lineWidth
+                fillColor: "transparent"
+                capStyle: ShapePath.RoundCap
+                joinStyle: ShapePath.RoundJoin
+                PathSvg { path: root.paths[icon.name] || "" }
+            }
+        }
+    }
+
+    // A tooltip that appears when you hover a button (and always stays on screen).
+    component Tooltip: Rectangle {
+        id: tip
+        property Item target
+        property string text
+        visible: text !== "" && target !== null && target.hovered
+        width: tipText.implicitWidth + 22
+        height: tipText.implicitHeight + 12
+        radius: 8
+        color: "#1E2027"
+        border.width: 1
+        border.color: Qt.rgba(1, 1, 1, 0.12)
+        z: 10
+        y: -height - 10
+        x: {
+            visible   // recalculate when it appears
+            const p = target ? target.mapToItem(root, 0, 0) : Qt.point(0, 0)
+            const wanted = ((target ? target.width : 0) - width) / 2
+            return Math.max(12 - p.x, Math.min(wanted, root.width - 12 - p.x - width))
+        }
+        Text {
+            id: tipText
+            anchors.centerIn: parent
+            text: tip.text
+            color: "white"
+            font.pixelSize: 13
+            textFormat: Text.PlainText
+        }
+    }
+
+    // A round glass button with only an icon; its name is in the tooltip (and for screen readers).
+    component RoundButton: Rectangle {
+        id: button
+        property string icon
+        property string label
+        readonly property bool hovered: mouse.containsMouse
+        signal clicked()
+        width: 48
+        height: 48
+        radius: 24
+        color: mouse.pressed ? Qt.rgba(1, 1, 1, 0.32) : (hovered || activeFocus ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(1, 1, 1, 0.10))
+        border.width: activeFocus ? 2 : 1
+        border.color: activeFocus ? "white" : Qt.rgba(1, 1, 1, 0.16)
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: label
+        Accessible.onPressAction: clicked()
+        Keys.onReturnPressed: clicked()
+        Keys.onEnterPressed: clicked()
+        Keys.onSpacePressed: clicked()
+        Behavior on color { ColorAnimation { duration: 120 } }
+        Icon { anchors.centerIn: parent; width: 22; height: 22; name: button.icon }
+        MouseArea {
+            id: mouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: button.clicked()
+        }
+        Tooltip { target: button; text: button.label }
+    }
+
+    // ------------------------------------------------------------------------------------- background
     Rectangle { anchors.fill: parent; color: "#0E0F13" }
     Image {
+        id: wallpaper
         anchors.fill: parent
         source: "file:///usr/share/wallpapers/bugos/contents/images_dark/3840x2160.jpg"
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         sourceSize.width: root.width
     }
+    // Sharp with only the clock; softly blurred (like frosted glass) once you unlock. If the computer cannot draw
+    // the blur, the plain wallpaper stays.
+    MultiEffect {
+        anchors.fill: wallpaper
+        source: wallpaper
+        visible: opacity > 0 && wallpaper.status === Image.Ready
+        opacity: root.invoer || root.zonderWachtwoord ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 250 } }
+        blurEnabled: true
+        blur: 0.85
+        blurMax: 48
+        autoPaddingEnabled: false
+    }
     Rectangle {
         anchors.fill: parent
         color: "black"
-        opacity: root.invoer || root.zonderWachtwoord ? 0.55 : 0.2
+        opacity: root.invoer || root.zonderWachtwoord ? 0.4 : 0.2
         Behavior on opacity { NumberAnimation { duration: 250 } }
+    }
+    // A little darker at the bottom, so the clock and the buttons stand out.
+    Rectangle {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: Math.round(parent.height * 0.4)
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: "transparent" }
+            GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.45) }
+        }
     }
 
     MouseArea {
@@ -133,14 +263,14 @@ Item {
         }
         if (!root.invoer) {
             root.toonInvoer()
-            // Begin je meteen te typen, dan gaat die eerste letter niet verloren.
+            // If you start typing straight away, that first letter is not lost.
             if (event.text.length === 1 && event.text >= " ")
                 veld.text += event.text
             event.accepted = true
         }
     }
 
-    // ------------------------------------------------------------------------------------- de klok (zonder invoer)
+    // ------------------------------------------------------------------------------------- the clock (no input)
     Column {
         id: grooteKlok
         objectName: "grooteKlok"
@@ -165,18 +295,32 @@ Item {
             style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.3)
         }
         Item { width: 1; height: 24 }
-        Text {
-            text: root.tr("Druk op een toets of klik om te ontgrendelen", "Press a key or click to unlock")
-            color: Qt.rgba(1, 1, 1, 0.8)
-            font.pixelSize: Math.round(15 * root.schaal)
+        // A lock and a short hint: press a key or click.
+        Row {
+            spacing: 10
+            Rectangle {
+                width: 36; height: 36; radius: 18
+                anchors.verticalCenter: parent.verticalCenter
+                color: Qt.rgba(1, 1, 1, 0.14)
+                border.width: 1
+                border.color: Qt.rgba(1, 1, 1, 0.18)
+                Icon { anchors.centerIn: parent; width: 18; height: 18; name: "lock" }
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.tr("Druk op een toets of klik", "Press a key or click")
+                color: Qt.rgba(1, 1, 1, 0.8)
+                font.pixelSize: Math.round(15 * root.schaal)
+            }
         }
     }
 
-    // ------------------------------------------------------------------------------------- naam en wachtwoord
+    // ------------------------------------------------------------------------------------- name and password
     ColumnLayout {
         id: blok
         objectName: "invoerBlok"
         anchors.centerIn: parent
+        anchors.verticalCenterOffset: -20
         width: Math.min(parent.width - 48, 380)
         spacing: 16
         opacity: root.invoer || root.zonderWachtwoord ? 1 : 0
@@ -184,47 +328,87 @@ Item {
         enabled: visible
         Behavior on opacity { NumberAnimation { duration: 200 } }
 
-        // Je foto, of de eerste letter van je naam in een rode cirkel.
-        Rectangle {
+        // Your picture (or the first letter of your name), with a soft glow in the BugOS colour.
+        Item {
             Layout.alignment: Qt.AlignHCenter
-            width: 112; height: 112; radius: 56
-            color: "#DE2F3E"
-            clip: true
-            Text {
+            Layout.preferredWidth: 152
+            Layout.preferredHeight: 152
+            Rectangle {
                 anchors.centerIn: parent
-                visible: foto.status !== Image.Ready
-                text: (kscreenlocker_userName || "?").charAt(0).toUpperCase()
-                color: "white"
-                font.pixelSize: 48
-                font.bold: true
+                width: 152; height: 152; radius: 76
+                color: "transparent"
+                border.width: 10
+                border.color: Qt.rgba(0.87, 0.18, 0.24, 0.22)
             }
-            Image {
-                id: foto
-                anchors.fill: parent
-                source: kscreenlocker_userImage ? "file://" + kscreenlocker_userImage : ""
-                fillMode: Image.PreserveAspectCrop
-                sourceSize.width: 224
+            Rectangle {
+                anchors.centerIn: parent
+                width: 134; height: 134; radius: 67
+                color: "transparent"
+                border.width: 3
+                border.color: Qt.rgba(1, 1, 1, 0.85)
+            }
+            Item {
+                anchors.centerIn: parent
+                width: 124; height: 124
+                Rectangle {
+                    anchors.fill: parent
+                    radius: width / 2
+                    color: root.accent
+                    Text {
+                        anchors.centerIn: parent
+                        visible: foto.status !== Image.Ready
+                        text: (kscreenlocker_userName || "?").charAt(0).toUpperCase()
+                        color: "white"
+                        font.pixelSize: 52
+                        font.weight: Font.DemiBold
+                    }
+                }
+                Image {
+                    id: foto
+                    anchors.fill: parent
+                    visible: false
+                    source: kscreenlocker_userImage ? "file://" + kscreenlocker_userImage : ""
+                    fillMode: Image.PreserveAspectCrop
+                    sourceSize.width: 248
+                    asynchronous: true
+                }
+                Rectangle {
+                    id: fotoMask
+                    anchors.fill: parent
+                    radius: width / 2
+                    visible: false
+                    layer.enabled: true
+                }
+                MultiEffect {
+                    anchors.fill: parent
+                    source: foto
+                    visible: foto.status === Image.Ready
+                    maskEnabled: true
+                    maskSource: fotoMask
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin: 1.0
+                }
             }
         }
         Text {
             Layout.alignment: Qt.AlignHCenter
             text: kscreenlocker_userName || ""
             color: "white"
-            font.pixelSize: Math.round(24 * root.schaal)
-            font.bold: true
+            font.pixelSize: Math.round(28 * root.schaal)
+            font.weight: Font.DemiBold
             textFormat: Text.PlainText
         }
 
-        // Het wachtwoordveld (of, na een vingerafdruk, één knop).
+        // The password field: a pill with the eye and the arrow to unlock (or, after a fingerprint, one button).
         Rectangle {
             id: veldVlak
             visible: !root.zonderWachtwoord
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.round(48 * root.schaal)
-            radius: 10
+            Layout.preferredHeight: Math.round(52 * root.schaal)
+            radius: height / 2
             color: Qt.rgba(1, 1, 1, 0.92)
             border.width: veld.activeFocus ? 2 : 0
-            border.color: "#DE2F3E"
+            border.color: root.accent
             transform: Translate { id: schuif }
 
             TextInput {
@@ -233,8 +417,8 @@ Item {
                 anchors.left: parent.left
                 anchors.right: kijk.left
                 anchors.verticalCenter: parent.verticalCenter
-                anchors.leftMargin: 16
-                anchors.rightMargin: 8
+                anchors.leftMargin: 22
+                anchors.rightMargin: 6
                 echoMode: kijk.aan ? TextInput.Normal : TextInput.Password
                 passwordCharacter: "●"
                 color: "#16171C"
@@ -256,33 +440,43 @@ Item {
                     font.pixelSize: veld.font.pixelSize
                 }
             }
-            // Het wachtwoord even laten zien (en weer verbergen).
+            // Show the password for a moment (and hide it again).
             Rectangle {
                 id: kijk
+                objectName: "kijkKnop"
                 property bool aan: false
+                readonly property bool hovered: kijkMuis.containsMouse
                 anchors.right: gaan.left
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.rightMargin: 4
-                width: 36; height: 36; radius: 8
-                color: kijkMuis.containsMouse ? "#EEEAEA" : "transparent"
+                width: 38; height: 38; radius: 19
+                color: kijkMuis.containsMouse ? "#EAE6E6" : "transparent"
                 Accessible.role: Accessible.CheckBox
                 Accessible.name: root.tr("Wachtwoord tonen", "Show password")
                 Accessible.checked: aan
-                Text { anchors.centerIn: parent; text: kijk.aan ? "◡" : "◉"; color: "#5D6270"; font.pixelSize: 16 }
-                MouseArea { id: kijkMuis; anchors.fill: parent; hoverEnabled: true; onClicked: { kijk.aan = !kijk.aan; veld.forceActiveFocus() } }
+                Icon { anchors.centerIn: parent; width: 20; height: 20; name: kijk.aan ? "eyeOff" : "eye"; color: "#5D6270" }
+                MouseArea {
+                    id: kijkMuis
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: { kijk.aan = !kijk.aan; veld.forceActiveFocus() }
+                }
+                Tooltip { target: kijk; text: kijk.aan ? root.tr("Wachtwoord verbergen", "Hide password") : root.tr("Wachtwoord tonen", "Show password") }
             }
             Rectangle {
                 id: gaan
                 objectName: "ontgrendelKnop"
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                anchors.rightMargin: 6
-                width: 36; height: 36; radius: 8
-                color: veld.text !== "" ? "#DE2F3E" : "#D5D0D0"
+                anchors.rightMargin: 7
+                width: 38; height: 38; radius: 19
+                color: veld.text !== "" ? (gaanMuis.containsMouse ? "#C8213A" : root.accent) : "#D5D0D0"
+                Behavior on color { ColorAnimation { duration: 150 } }
                 Accessible.role: Accessible.Button
                 Accessible.name: root.tr("Ontgrendelen", "Unlock")
-                Text { anchors.centerIn: parent; text: "→"; color: "white"; font.pixelSize: 18; font.bold: true }
-                MouseArea { anchors.fill: parent; onClicked: root.probeer() }
+                Icon { anchors.centerIn: parent; width: 20; height: 20; name: "next"; lineWidth: 2.4 }
+                MouseArea { id: gaanMuis; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.probeer() }
             }
 
             SequentialAnimation {
@@ -294,18 +488,22 @@ Item {
             }
         }
 
+        // Unlocked without a password (fingerprint): one round button with an open lock.
         Rectangle {
             id: zonderKnop
             objectName: "zonderWachtwoordKnop"
+            readonly property bool hovered: zonderMuis.containsMouse
             visible: root.zonderWachtwoord
-            Layout.fillWidth: true
-            Layout.preferredHeight: Math.round(48 * root.schaal)
-            radius: 10
-            color: "#DE2F3E"
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: 64
+            Layout.preferredHeight: 64
+            radius: 32
+            color: zonderMuis.containsMouse ? "#C8213A" : root.accent
             Accessible.role: Accessible.Button
             Accessible.name: root.tr("Ontgrendelen", "Unlock")
-            Text { anchors.centerIn: parent; text: root.tr("Ontgrendelen", "Unlock"); color: "white"; font.pixelSize: 17; font.bold: true }
-            MouseArea { anchors.fill: parent; onClicked: Qt.quit() }
+            Icon { anchors.centerIn: parent; width: 28; height: 28; name: "unlock" }
+            MouseArea { id: zonderMuis; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Qt.quit() }
+            Tooltip { target: zonderKnop; text: root.tr("Ontgrendelen", "Unlock") }
         }
 
         Text {
@@ -323,20 +521,15 @@ Item {
         }
     }
 
-    // ------------------------------------------------------------------------------------- slaapstand
-    Rectangle {
+    // ------------------------------------------------------------------------------------- sleep
+    RoundButton {
         objectName: "slaapKnop"
         visible: root.suspendToRamSupported && (root.invoer || root.zonderWachtwoord)
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: 32
-        width: slaapTekst.implicitWidth + 32
-        height: 44
-        radius: 10
-        color: slaapMuis.containsMouse ? Qt.rgba(1, 1, 1, 0.25) : Qt.rgba(1, 1, 1, 0.12)
-        Accessible.role: Accessible.Button
-        Accessible.name: slaapTekst.text
-        Text { id: slaapTekst; anchors.centerIn: parent; text: root.tr("Slaapstand", "Sleep"); color: "white"; font.pixelSize: 15 }
-        MouseArea { id: slaapMuis; anchors.fill: parent; hoverEnabled: true; onClicked: { root.verberg(); root.suspendToRam() } }
+        icon: "sleep"
+        label: root.tr("Slaapstand", "Sleep")
+        onClicked: { root.verberg(); root.suspendToRam() }
     }
 }
