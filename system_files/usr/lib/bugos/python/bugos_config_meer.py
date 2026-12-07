@@ -1,0 +1,385 @@
+"""BugOS Instellingen: toetsenbord (herhalen, NumLock), opstart-apps (~/.config/autostart) en privacy (wat BugOS
+onthoudt: recente bestanden, het klembord; de firewall).
+
+Hiermee hoef je voor deze dingen niet meer naar de KDE-instellingen:
+  toetsenbord  -> kcminputrc [Keyboard] KeyRepeat, RepeatDelay, RepeatRate, NumLock (--notify: KWin hoort het)
+  opstarten    -> de XDG-autostartmappen: /etc/xdg/autostart en ~/.config/autostart (Hidden=true zet er een uit)
+  privacy      -> kdeglobals [RecentDocuments], kactivitymanagerd, gsettings (GTK), klipperrc, firewalld
+
+Hoort bij bugos_config (importeer het via daar). draai, VOORBEELD en _VB komen via bugos_config (_c.draai).
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+
+import bugos_config as _c
+
+
+def _thuis_config() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+
+
+def _thuis_data() -> Path:
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+
+
+# ============================================================== toetsenbord ===
+# Herhalen: een letter die je ingedrukt houdt, komt vanzelf vaker (aaaaa). Wachten = hoe lang je hem eerst moet
+# vasthouden, snelheid = hoe vaak per seconde hij daarna komt. De keuzes zijn die van Windows, in gewone woorden.
+
+WACHTEN = {"kort": 250, "gewoon": 600, "lang": 1000}          # ms (KDE: 600)
+SNELHEID = {"langzaam": 10, "gewoon": 25, "snel": 40}         # tekens per seconde (KDE: 25)
+
+
+def _dichtste(keuzes: dict[str, int], waarde: float) -> str:
+    return min(keuzes, key=lambda k: abs(keuzes[k] - waarde))
+
+
+@dataclass
+class Typen:
+    herhalen: bool = True
+    wachten: str = "gewoon"
+    snelheid: str = "gewoon"
+    numlock: bool = False
+
+
+def typen() -> Typen:
+    if _c.VOORBEELD:
+        return Typen(**_c._VB.setdefault("typen", {}))
+    herhaal = _c.kde_lees("kcminputrc", "Keyboard", "KeyRepeat", "repeat")
+    try:
+        wacht = float(_c.kde_lees("kcminputrc", "Keyboard", "RepeatDelay", "600") or 600)
+    except ValueError:
+        wacht = 600
+    try:
+        snel = float(_c.kde_lees("kcminputrc", "Keyboard", "RepeatRate", "25") or 25)
+    except ValueError:
+        snel = 25
+    numlock = _c.kde_lees("kcminputrc", "Keyboard", "NumLock", "2") == "0"
+    return Typen(herhaal != "nothing", _dichtste(WACHTEN, wacht), _dichtste(SNELHEID, snel), numlock)
+
+
+def zet_typen(wat: str, waarde) -> bool:
+    """wat: 'herhalen' (bool), 'wachten' ('kort', 'gewoon', 'lang'), 'snelheid' ('langzaam', 'gewoon', 'snel') of
+    'numlock' (bool: aan bij het opstarten)."""
+    if _c.VOORBEELD:
+        _c._VB.setdefault("typen", {})[wat] = waarde
+        return True
+    if wat == "herhalen":
+        return _c.kde_schrijf("kcminputrc", "Keyboard", "KeyRepeat", "repeat" if waarde else "nothing")
+    if wat == "wachten" and waarde in WACHTEN:
+        return _c.kde_schrijf("kcminputrc", "Keyboard", "RepeatDelay", str(WACHTEN[waarde]))
+    if wat == "snelheid" and waarde in SNELHEID:
+        return _c.kde_schrijf("kcminputrc", "Keyboard", "RepeatRate", str(SNELHEID[waarde]))
+    if wat == "numlock":
+        # 0 = aan, 1 = uit, 2 = laten zoals hij was (de KDE-standaard). Uit hier = 'laten zoals hij was'.
+        return _c.kde_schrijf("kcminputrc", "Keyboard", "NumLock", "0" if waarde else "2")
+    return False
+
+
+# De sneltoetsen die BugOS zelf meebrengt (de .desktop-bestanden met X-KDE-Shortcuts en de standaard van KDE die
+# BugOS houdt). Alleen om te lezen: wie ze wil veranderen, kan dat in de geavanceerde instellingen.
+SNELTOETSEN = [
+    ("huis", ("Startmenu openen", "Open the start menu"), "Win"),
+    ("lijst", ("Snelle lijst", "Quick list"), "Win + X"),
+    ("map", ("Bestanden", "Files"), "Win + E"),
+    ("schakelaar", ("Instellingen", "Settings"), "Win + I"),
+    ("schaar", ("Knipprogramma", "Snipping tool"), "Win + Shift + S"),
+    ("smiley", ("Emoji", "Emoji"), "Win + ."),
+    ("plak", ("Klembord", "Clipboard"), "Win + V"),
+    ("slot", ("Vergrendelen", "Lock"), "Win + L"),
+    ("terminal", ("Terminal", "Terminal"), "Ctrl + Alt + T"),
+    ("grafiek", ("Taakbeheer", "Task Manager"), "Ctrl + Shift + Esc"),
+    ("schermen", ("Ander venster", "Other window"), "Alt + Tab"),
+]
+
+
+# ================================================================ opstarten ===
+
+@dataclass
+class OpstartApp:
+    id: str             # de bestandsnaam, bv. steam.desktop
+    naam: str
+    icoon: str
+    aan: bool
+    pad: str = ""       # het bestand dat telt (eigen of van het systeem)
+
+
+def _autostart_systeem() -> list[Path]:
+    mappen = os.environ.get("XDG_CONFIG_DIRS") or "/etc/xdg"
+    return [Path(m) / "autostart" for m in mappen.split(":") if m]
+
+
+def _autostart_eigen() -> Path:
+    return _thuis_config() / "autostart"
+
+
+def _lees_desktop(pad: Path) -> dict[str, str]:
+    """De [Desktop Entry] van een .desktop-bestand (sleutel -> waarde)."""
+    uit: dict[str, str] = {}
+    try:
+        regels = pad.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return uit
+    groep = ""
+    for r in regels:
+        r = r.strip()
+        if r.startswith("["):
+            groep = r
+            continue
+        if groep == "[Desktop Entry]" and "=" in r and not r.startswith("#"):
+            k, _, v = r.partition("=")
+            uit.setdefault(k.strip(), v.strip())
+    return uit
+
+
+def _naam(d: dict[str, str], taal: str) -> str:
+    return d.get(f"Name[{taal}]") or d.get("Name") or ""
+
+
+def _zichtbare_apps() -> set[str]:
+    """De bestandsnamen van de apps die in het startmenu staan (niet NoDisplay)."""
+    import bugos_config_meldingen as _m
+    uit: set[str] = set()
+    for map_ in _m.app_mappen():
+        try:
+            for pad in map_.glob("*.desktop"):
+                d = _lees_desktop(pad)
+                if d.get("NoDisplay", "").lower() != "true" and d.get("Hidden", "").lower() != "true":
+                    uit.add(pad.name)
+        except OSError:
+            continue
+    return uit
+
+
+def startmenu_apps(taal: str = "nl") -> list[tuple[str, str]]:
+    """De apps uit het startmenu (bestandsnaam, naam), om er een bij de opstart-apps te zetten."""
+    if _c.VOORBEELD:
+        return [("org.mozilla.firefox.desktop", "Firefox"), ("org.mozilla.Thunderbird.desktop", "Thunderbird"),
+                ("steam.desktop", "Steam"), ("com.discordapp.Discord.desktop", "Discord")]
+    import bugos_config_meldingen as _m
+    gezien: dict[str, str] = {}
+    for map_ in _m.app_mappen():
+        try:
+            for pad in sorted(map_.glob("*.desktop")):
+                if pad.name in gezien:
+                    continue
+                d = _lees_desktop(pad)
+                if (d.get("NoDisplay", "").lower() == "true" or d.get("Hidden", "").lower() == "true"
+                        or d.get("Type", "Application") != "Application" or not _naam(d, taal)):
+                    gezien.setdefault(pad.name, "")
+                    continue
+                gezien[pad.name] = _naam(d, taal)
+        except OSError:
+            continue
+    return sorted(((i, n) for i, n in gezien.items() if n), key=lambda x: x[1].lower())
+
+
+def _voor_kde(d: dict[str, str]) -> bool:
+    alleen = [x for x in d.get("OnlyShowIn", "").split(";") if x]
+    niet = [x for x in d.get("NotShowIn", "").split(";") if x]
+    return (not alleen or "KDE" in alleen) and "KDE" not in niet
+
+
+def opstart_apps(taal: str = "nl") -> list[OpstartApp]:
+    """De apps die starten als je inlogt, zoals 'Opstart-apps' in Windows. Hulpjes van het systeem zelf (KDE,
+    BugOS, het toetsenbord, de wachtwoordkluis) staan er niet bij: alleen wat ook een app in het startmenu is, of
+    wat je (of een app) zelf in je eigen opstartmap zette."""
+    if _c.VOORBEELD:
+        return [OpstartApp(**a) for a in _c._VB.setdefault("opstart", [
+            {"id": "steam.desktop", "naam": "Steam", "icoon": "steam", "aan": True},
+            {"id": "com.discordapp.Discord.desktop", "naam": "Discord", "icoon": "com.discordapp.Discord",
+             "aan": False},
+            {"id": "org.nextcloud.Nextcloud.desktop", "naam": "Nextcloud", "icoon": "Nextcloud", "aan": True}])]
+    systeem: dict[str, Path] = {}
+    for map_ in reversed(_autostart_systeem()):   # de eerste map in XDG_CONFIG_DIRS wint
+        try:
+            for pad in map_.glob("*.desktop"):
+                systeem[pad.name] = pad
+        except OSError:
+            continue
+    eigen: dict[str, Path] = {}
+    try:
+        eigen = {p.name: p for p in _autostart_eigen().glob("*.desktop")}
+    except OSError:
+        pass
+    apps = _zichtbare_apps()
+    uit: list[OpstartApp] = []
+    for naam_ in sorted(set(systeem) | set(eigen)):
+        pad = eigen.get(naam_) or systeem[naam_]
+        d = _lees_desktop(pad)
+        # Een eigen bestand dat alleen een systeemhulpje uitzet (Hidden=true), telt als dat hulpje.
+        if naam_ in systeem and naam_ not in apps:
+            continue
+        basis = _lees_desktop(systeem[naam_]) if naam_ in systeem and not _naam(d, taal) else d
+        if not _voor_kde(basis) or d.get("Type", basis.get("Type", "Application")) != "Application":
+            continue
+        weergave = _naam(basis, taal) or naam_.removesuffix(".desktop")
+        aan = d.get("Hidden", "").lower() != "true" and d.get("X-GNOME-Autostart-enabled", "true").lower() != "false"
+        uit.append(OpstartApp(naam_, weergave, basis.get("Icon", ""), aan, str(pad)))
+    return sorted(uit, key=lambda a: a.naam.lower())
+
+
+def zet_opstart(app_id: str, aan: bool) -> bool:
+    """Zet een opstart-app aan of uit. Uit: Hidden=true in je eigen opstartmap (het systeembestand blijft zoals het
+    is). Aan: dat weer weg."""
+    if _c.VOORBEELD:
+        for a in _c._VB.get("opstart", []):
+            if a["id"] == app_id:
+                a["aan"] = aan
+        return True
+    if "/" in app_id or not app_id.endswith(".desktop"):
+        return False
+    eigen = _autostart_eigen() / app_id
+    systeem = next((m / app_id for m in _autostart_systeem() if (m / app_id).is_file()), None)
+    try:
+        if eigen.is_file():
+            regels = eigen.read_text(encoding="utf-8", errors="replace").splitlines()
+            regels = [r for r in regels if not r.strip().startswith(("Hidden=", "X-GNOME-Autostart-enabled="))]
+            if aan:
+                inhoud = [r for r in regels if r.strip() and not r.strip().startswith("#")]
+                if systeem is not None and inhoud == ["[Desktop Entry]"]:
+                    eigen.unlink()   # alleen een 'uit'-briefje voor het systeembestand: weg ermee
+                    return True
+            else:
+                plek = next((i + 1 for i, r in enumerate(regels) if r.strip() == "[Desktop Entry]"), None)
+                if plek is None:
+                    regels.insert(0, "[Desktop Entry]")
+                    plek = 1
+                regels.insert(plek, "Hidden=true")
+            eigen.write_text("\n".join(regels) + "\n", encoding="utf-8")
+            return True
+        if systeem is None:
+            return False
+        if not aan:
+            eigen.parent.mkdir(parents=True, exist_ok=True)
+            eigen.write_text("[Desktop Entry]\nHidden=true\n", encoding="utf-8")
+        return True
+    except OSError:
+        return False
+
+
+def voeg_opstart_toe(app_id: str) -> bool:
+    """Zet een app uit het startmenu bij de opstart-apps (een kopie van zijn .desktop-bestand)."""
+    if _c.VOORBEELD:
+        lijst = _c._VB.setdefault("opstart", [])
+        if not any(a["id"] == app_id for a in lijst):
+            lijst.append({"id": app_id, "naam": app_id.removesuffix(".desktop"), "icoon": "", "aan": True})
+        return True
+    import bugos_config_meldingen as _m
+    if "/" in app_id or not app_id.endswith(".desktop"):
+        return False
+    bron = next((m / app_id for m in _m.app_mappen() if (m / app_id).is_file()), None)
+    if bron is None:
+        return False
+    doel = _autostart_eigen() / app_id
+    try:
+        doel.parent.mkdir(parents=True, exist_ok=True)
+        regels = [r for r in bron.read_text(encoding="utf-8", errors="replace").splitlines()
+                  if not r.startswith(("Hidden=", "NoDisplay=", "X-GNOME-Autostart-enabled=", "DBusActivatable="))]
+        doel.write_text("\n".join(regels) + "\n", encoding="utf-8")
+        return True
+    except OSError:
+        return False
+
+
+# ================================================================== privacy ===
+
+def onthoud_recent() -> bool:
+    if _c.VOORBEELD:
+        return _c._VB.setdefault("onthoud_recent", True)
+    return _c.kde_lees("kdeglobals", "RecentDocuments", "UseRecent", "true").lower() != "false"
+
+
+def zet_onthoud_recent(aan: bool) -> bool:
+    """Onthouden welke bestanden je opende (de lijst Recent in het startmenu). Voor KDE-apps (kdeglobals),
+    KDE's activiteiten (kactivitymanagerd) en GTK-apps zoals GIMP (gsettings)."""
+    if _c.VOORBEELD:
+        _c._VB["onthoud_recent"] = aan
+        return True
+    ok = _c.kde_schrijf("kdeglobals", "RecentDocuments", "UseRecent", "true" if aan else "false")
+    # 0 = alles onthouden, 2 = niets (de keuze 'Niet onthouden' van KDE).
+    _c.kde_schrijf("kactivitymanagerd-pluginsrc", "Plugin-org.kde.ActivityManager.Resources.Scoring",
+                   "what-to-remember", "0" if aan else "2")
+    if shutil.which("gsettings"):
+        _c.draai("gsettings", "set", "org.gnome.desktop.privacy", "remember-recent-files", "true" if aan else "false",
+                 timeout=5)
+    return ok
+
+
+def recente_lijsten() -> list[Path]:
+    """De lijsten met recente bestanden: die van jou en die van elke app uit de Winkel (Flatpak)."""
+    lijsten = [_thuis_data() / "recently-used.xbel"]
+    try:
+        lijsten += sorted((Path.home() / ".var" / "app").glob("*/data/recently-used.xbel"))
+    except OSError:
+        pass
+    return lijsten
+
+
+def wis_geschiedenis() -> bool:
+    """Gooi de lijsten met recente bestanden weg, en vraag KDE om zijn eigen lijst te vergeten."""
+    if _c.VOORBEELD:
+        return True
+    ok = True
+    for pad in recente_lijsten():
+        try:
+            pad.unlink(missing_ok=True)
+        except OSError:
+            ok = False
+    oud = _thuis_data() / "RecentDocuments"
+    try:
+        for p in oud.glob("*.desktop"):
+            p.unlink(missing_ok=True)
+    except OSError:
+        ok = False
+    _c.draai("gdbus", "call", "--session", "--dest", "org.kde.ActivityManager", "--object-path",
+             "/ActivityManager/Resources/Scoring", "--method",
+             "org.kde.ActivityManager.ResourcesScoring.DeleteRecentStats", "", "0", "everything", timeout=5)
+    return ok
+
+
+def klembord_bewaren() -> bool:
+    if _c.VOORBEELD:
+        return _c._VB.setdefault("klembord_bewaren", True)
+    return _c.kde_lees("klipperrc", "General", "KeepClipboardContents", "true").lower() != "false"
+
+
+def zet_klembord_bewaren(aan: bool) -> bool:
+    """Wat je kopieerde, ook na opnieuw opstarten nog in de klembordgeschiedenis (Windows-toets + V)."""
+    if _c.VOORBEELD:
+        _c._VB["klembord_bewaren"] = aan
+        return True
+    return _c.kde_schrijf("klipperrc", "General", "KeepClipboardContents", "true" if aan else "false")
+
+
+def wis_klembord() -> bool:
+    """Maak de klembordgeschiedenis leeg (Windows-toets + V)."""
+    if _c.VOORBEELD:
+        return True
+    return _c.draai("gdbus", "call", "--session", "--dest", "org.kde.klipper", "--object-path", "/klipper",
+                    "--method", "org.kde.klipper.klipper.clearClipboardHistory", timeout=5)[0] == 0
+
+
+def firewall() -> bool | None:
+    """Staat de firewall aan? None: er is geen firewall (firewalld) op deze computer."""
+    if _c.VOORBEELD:
+        return _c._VB.setdefault("firewall", True)
+    if not shutil.which("firewall-cmd"):
+        return None
+    code, uit = _c.draai("firewall-cmd", "--state", timeout=10)
+    return code == 0 and uit.strip() == "running"
+
+
+def zet_firewall(aan: bool) -> bool:
+    """Firewall aan of uit (en zo bij het opstarten). Als beheerder: pkexec vraagt je wachtwoord."""
+    if _c.VOORBEELD:
+        _c._VB["firewall"] = aan
+        return True
+    actie = ["enable", "--now"] if aan else ["disable", "--now"]
+    code = _c.draai("pkexec", "systemctl", *actie, "firewalld.service", timeout=120)[0]
+    return code == 0 and firewall() is aan

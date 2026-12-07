@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""Test van de pagina's Toetsenbord, Opstart-apps en Privacy en beveiliging van BugOS Instellingen
+(bugos_config_meer en bugos_settings_meer): echte bestanden in een tijdelijke map, en de pagina's in het venster.
+
+Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_settings_meer.py
+"""
+from __future__ import annotations
+
+import importlib.machinery
+import importlib.util
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+ROOT = Path(__file__).resolve().parent.parent
+TMP = Path(tempfile.mkdtemp(prefix="bugos-settings-meer-test-"))
+THUIS = TMP / "thuis"
+SYSTEEM = TMP / "etc-xdg"
+APPS = TMP / "share"
+for m in (THUIS / ".config/autostart", SYSTEEM / "autostart", APPS / "applications", THUIS / ".local/share"):
+    m.mkdir(parents=True, exist_ok=True)
+os.environ.pop("BUGOS_INSTELLINGEN_VOORBEELD", None)
+os.environ.update(HOME=str(THUIS), XDG_CONFIG_HOME=str(THUIS / ".config"), XDG_DATA_HOME=str(THUIS / ".local/share"),
+                  XDG_CONFIG_DIRS=str(SYSTEEM), XDG_DATA_DIRS=str(APPS), LC_ALL="nl_NL.UTF-8")
+sys.path.insert(0, str(ROOT / "system_files/usr/lib/bugos/python"))
+
+fouten = 0
+
+
+def klopt(voorwaarde: bool, wat: str) -> None:
+    global fouten
+    print(("OK    " if voorwaarde else "FOUT  ") + wat)
+    if not voorwaarde:
+        fouten += 1
+
+
+import bugos_config as bi  # noqa: E402
+import bugos_config_meer as bm  # noqa: E402
+
+# KDE-bestanden: een nep-kreadconfig6/kwriteconfig6 in een woordenboek (de echte zijn er niet in een test).
+KDE: dict[tuple[str, str, str], str] = {}
+OPDRACHTEN: list[tuple] = []
+
+
+def nep_lees(bestand, groep, sleutel, standaard=""):
+    return KDE.get((bestand, groep, sleutel), standaard)
+
+
+def nep_schrijf(bestand, groepen, sleutel, waarde):
+    groep = groepen if isinstance(groepen, str) else "/".join(groepen)
+    if waarde is None:
+        KDE.pop((bestand, groep, sleutel), None)
+    else:
+        KDE[(bestand, groep, sleutel)] = waarde
+    return True
+
+
+def nep_draai(*cmd, **_kw):
+    OPDRACHTEN.append(cmd)
+    if cmd[:2] == ("firewall-cmd", "--state"):
+        return (0, "running\n") if KDE.get(("fw", "", "")) == "aan" else (252, "not running\n")
+    if cmd[:1] == ("pkexec",):
+        KDE[("fw", "", "")] = "aan" if "enable" in cmd else "uit"
+        return 0, ""
+    return 0, ""
+
+
+bi.kde_lees, bi.kde_schrijf, bi.draai = nep_lees, nep_schrijf, nep_draai
+
+# ------------------------------------------------------------------ 1. toetsenbord
+ty = bm.typen()
+klopt(ty.herhalen and ty.wachten == "gewoon" and ty.snelheid == "gewoon" and not ty.numlock,
+      "toetsenbord: zonder instellingen de KDE-standaard (herhalen, 600 ms, 25 per seconde, NumLock zoals hij was)")
+for wat, waarde in (("herhalen", False), ("wachten", "lang"), ("snelheid", "snel"), ("numlock", True)):
+    bm.zet_typen(wat, waarde)
+klopt(KDE[("kcminputrc", "Keyboard", "KeyRepeat")] == "nothing" and KDE[("kcminputrc", "Keyboard", "RepeatDelay")]
+      == "1000" and KDE[("kcminputrc", "Keyboard", "RepeatRate")] == "40" and KDE[("kcminputrc", "Keyboard",
+                                                                                     "NumLock")] == "0",
+      "toetsenbord: geschreven in kcminputrc zoals KDE het leest")
+ty = bm.typen()
+klopt(not ty.herhalen and ty.wachten == "lang" and ty.snelheid == "snel" and ty.numlock, "en zo teruggelezen")
+KDE[("kcminputrc", "Keyboard", "RepeatDelay")] = "300"
+KDE[("kcminputrc", "Keyboard", "RepeatRate")] = "kapot"
+ty = bm.typen()
+klopt(ty.wachten == "kort" and ty.snelheid == "gewoon", "een eigen waarde: de dichtstbijzijnde keuze; onzin: gewoon")
+bm.zet_typen("numlock", False)
+klopt(KDE[("kcminputrc", "Keyboard", "NumLock")] == "2" and not bm.zet_typen("wachten", "eeuwig"),
+      "NumLock uit = 'laten zoals hij was'; een onbekende keuze schrijft niets")
+klopt(all(len(s) == 3 and s[0] for s in bm.SNELTOETSEN), "het lijstje sneltoetsen")
+_bureau = {p.name: p.read_text(encoding="utf-8")
+           for p in (ROOT / "system_files/usr/share/applications").glob("*.desktop")}
+for naam_, toets in (("bugos-files.desktop", "Meta+E"), ("bugos-settings.desktop", "Meta+I"),
+                     ("bugos-knip.desktop", "Meta+Shift+S"), ("bugos-tekens.desktop", "Meta+."),
+                     ("bugos-terminal.desktop", "Ctrl+Alt+T"), ("bugos-task-manager.desktop", "Ctrl+Shift+Esc")):
+    klopt(toets in _bureau.get(naam_, ""), f"sneltoets klopt: {toets} staat echt in {naam_}")
+
+
+# ------------------------------------------------------------------ 2. opstart-apps
+def desktop(pad: Path, naam: str, extra: str = "") -> None:
+    pad.write_text(f"[Desktop Entry]\nType=Application\nName={naam}\nName[nl]={naam} NL\nExec={naam.lower()}\n"
+                   f"Icon={naam.lower()}\n{extra}", encoding="utf-8")
+
+
+desktop(APPS / "applications/steam.desktop", "Steam")
+desktop(APPS / "applications/dropbox.desktop", "Dropbox")
+desktop(APPS / "applications/org.kde.baloo.desktop", "Baloo", "NoDisplay=true\n")
+desktop(APPS / "applications/firefox.desktop", "Firefox")
+desktop(SYSTEEM / "autostart/dropbox.desktop", "Dropbox")                 # een app: telt mee
+desktop(SYSTEEM / "autostart/org.kde.baloo.desktop", "Baloo")             # een hulpje van KDE: niet
+desktop(SYSTEEM / "autostart/polkit-agent.desktop", "Polkit")             # geen app in het startmenu: niet
+desktop(SYSTEEM / "autostart/gnome-only.desktop", "Gnome", "OnlyShowIn=GNOME;\n")
+desktop(THUIS / ".config/autostart/steam.desktop", "Steam")               # Steam zette zichzelf erbij
+desktop(THUIS / ".config/autostart/mijnscript.desktop", "Mijn script")    # zelf gemaakt
+apps = bm.opstart_apps("nl")
+klopt([a.naam for a in apps] == ["Dropbox NL", "Mijn script NL", "Steam NL"] and all(a.aan for a in apps),
+      f"opstart-apps: alleen echte apps, geen hulpjes van het systeem ({[a.naam for a in apps]})")
+klopt(bm.zet_opstart("dropbox.desktop", False)
+      and (THUIS / ".config/autostart/dropbox.desktop").read_text() == "[Desktop Entry]\nHidden=true\n"
+      and (SYSTEEM / "autostart/dropbox.desktop").exists(),
+      "uitzetten van een systeemapp: een briefje met Hidden=true in je eigen map, het systeembestand blijft")
+klopt(not next(a for a in bm.opstart_apps("nl") if a.id == "dropbox.desktop").aan
+      and next(a for a in bm.opstart_apps("nl") if a.id == "dropbox.desktop").naam == "Dropbox NL",
+      "en dan staat hij uit, met zijn gewone naam")
+klopt(bm.zet_opstart("dropbox.desktop", True) and not (THUIS / ".config/autostart/dropbox.desktop").exists(),
+      "weer aan: het briefje is weg")
+bm.zet_opstart("steam.desktop", False)
+steam = (THUIS / ".config/autostart/steam.desktop").read_text()
+klopt("Hidden=true" in steam and "Exec=steam" in steam and steam.index("Hidden") > steam.index("[Desktop Entry]"),
+      "uitzetten van je eigen app: Hidden=true erin, de rest blijft")
+bm.zet_opstart("steam.desktop", True)
+steam = (THUIS / ".config/autostart/steam.desktop").read_text()
+klopt("Hidden" not in steam and "Exec=steam" in steam, "en weer aan: Hidden eruit, het bestand blijft")
+klopt(not bm.zet_opstart("../kwaad.desktop", False) and not bm.zet_opstart("bestaatniet.desktop", False),
+      "een rare of onbekende naam: niets")
+klopt(bm.voeg_opstart_toe("firefox.desktop") and "Exec=firefox" in (THUIS / ".config/autostart/firefox.desktop")
+      .read_text() and any(a.id == "firefox.desktop" and a.aan for a in bm.opstart_apps("nl")),
+      "App toevoegen: een kopie in je eigen opstartmap")
+klopt(not bm.voeg_opstart_toe("bestaatniet.desktop") and not bm.voeg_opstart_toe("../x.desktop"),
+      "toevoegen van iets wat er niet is: niets")
+sm = bm.startmenu_apps("nl")
+klopt(("firefox.desktop", "Firefox NL") in sm and not any(i == "org.kde.baloo.desktop" for i, _ in sm),
+      "de keuzelijst: apps uit het startmenu (Nederlandse naam), geen verborgen hulpjes")
+
+# ------------------------------------------------------------------ 3. privacy
+klopt(bm.onthoud_recent() and bm.klembord_bewaren(),
+      "privacy: standaard onthoudt BugOS recente bestanden en het klembord")
+OPDRACHTEN.clear()
+bm.zet_onthoud_recent(False)
+klopt(KDE[("kdeglobals", "RecentDocuments", "UseRecent")] == "false" and not bm.onthoud_recent()
+      and KDE[("kactivitymanagerd-pluginsrc", "Plugin-org.kde.ActivityManager.Resources.Scoring",
+               "what-to-remember")] == "2", "recent uit: voor KDE-apps en KDE's activiteiten")
+xbel = THUIS / ".local/share/recently-used.xbel"
+xbel.write_text("<xbel/>")
+flat = THUIS / ".var/app/org.libreoffice.LibreOffice/data/recently-used.xbel"
+flat.parent.mkdir(parents=True)
+flat.write_text("<xbel/>")
+(THUIS / ".local/share/RecentDocuments").mkdir()
+(THUIS / ".local/share/RecentDocuments/brief.desktop").write_text("x")
+klopt(bm.wis_geschiedenis() and not xbel.exists() and not flat.exists()
+      and not list((THUIS / ".local/share/RecentDocuments").iterdir()),
+      "wissen: de lijsten weg, ook die van apps uit de Winkel")
+klopt(any("DeleteRecentStats" in " ".join(c) for c in OPDRACHTEN), "en KDE vergeet zijn eigen lijst")
+# Het startmenu volgt de keuze.
+_ld = importlib.machinery.SourceFileLoader("start_data", str(ROOT / "system_files/usr/bin/bugos-start-data"))
+_sp = importlib.util.spec_from_loader("start_data", _ld)
+sd = importlib.util.module_from_spec(_sp)
+_ld.exec_module(sd)
+(THUIS / "brief.txt").write_text("hoi")
+xbel.write_text(f'<xbel><bookmark href="file://{THUIS}/brief.txt" modified="2026-01-01T00:00:00Z"/></xbel>')
+(THUIS / ".config/kdeglobals").write_text("[General]\nx=1\n\n[RecentDocuments]\nUseRecent=false\n")
+klopt(sd.recente_bestanden() == [], "startmenu: recent uit, dan geen recente bestanden")
+(THUIS / ".config/kdeglobals").write_text("[RecentDocuments]\nUseRecent=true\n")
+klopt([r["naam"] for r in sd.recente_bestanden()] == ["brief.txt"], "recent aan: wel")
+bm.zet_klembord_bewaren(False)
+klopt(KDE[("klipperrc", "General", "KeepClipboardContents")] == "false" and not bm.klembord_bewaren(),
+      "klembord niet bewaren: klipperrc")
+OPDRACHTEN.clear()
+bm.wis_klembord()
+klopt(any("clearClipboardHistory" in " ".join(c) for c in OPDRACHTEN), "klembord wissen via Klipper")
+import shutil  # noqa: E402
+_which = shutil.which
+shutil.which = lambda p: None if p == "firewall-cmd" else _which(p)
+klopt(bm.firewall() is None, "geen firewalld: dan ook geen schakelaar")
+shutil.which = lambda p: "/usr/bin/" + p
+KDE[("fw", "", "")] = "aan"
+klopt(bm.firewall() is True, "firewall aan (firewall-cmd --state: running)")
+OPDRACHTEN.clear()
+klopt(bm.zet_firewall(False) and OPDRACHTEN[0][:4] == ("pkexec", "systemctl", "disable", "--now")
+      and bm.firewall() is False, "firewall uit: als beheerder via pkexec, en daarna echt uit")
+klopt(bm.zet_firewall(True) and bm.firewall() is True, "en weer aan")
+shutil.which = _which
+
+# ------------------------------------------------------------------ 4. de pagina's (voorbeeldstand)
+bi.VOORBEELD = True
+os.environ["BUGOS_INSTELLINGEN_VOORBEELD"] = "1"
+lader = importlib.machinery.SourceFileLoader("instellingen", str(ROOT / "system_files/usr/bin/bugos-settings"))
+spec = importlib.util.spec_from_loader("instellingen", lader)
+mod = importlib.util.module_from_spec(spec)
+sys.modules["instellingen"] = mod
+lader.exec_module(mod)
+from PySide6.QtCore import QThreadPool  # noqa: E402
+
+import bugos_settings_meer as sm_  # noqa: E402
+
+app = mod.maak_app("bugos-settings", "bugos-settings", ["test"])
+venster = mod.Instellingen("toetsenbord")
+venster.show()
+
+
+def wacht() -> None:
+    for _ in range(4):
+        QThreadPool.globalInstance().waitForDone(5000)
+        app.processEvents()
+
+
+wacht()
+klopt(venster.huidige() == "toetsenbord" and venster.nav.sleutel(venster.nav.currentRow()) == "account",
+      "'bugos-settings toetsenbord': Account en privacy > Toetsenbord (naast Tijd en taal, zoals Typen in Windows)")
+tp = venster.paginas["toetsenbord"]
+tp.wachten.knoppen["lang"].click()
+wacht()
+klopt(bi._VB["typen"].get("wachten") == "lang", "toetsenbord: 'Lang' kiezen zet het")
+tp.herhalen.click()
+wacht()
+klopt(bi._VB["typen"].get("herhalen") is False and not tp.wachten_rij.isEnabled(),
+      "herhalen uit: wachten en snelheid op slot")
+klopt(len([r for r in tp.findChildren(mod.Rij) if r.findChild(sm_.Chip)]) == len(bi.SNELTOETSEN),
+      "het lijstje sneltoetsen staat erop")
+venster.ga_naar("opstarten")
+wacht()
+op = venster.paginas["opstarten"]
+klopt(venster.nav.sleutel(venster.nav.currentRow()) == "systeem"
+      and [r.titel.text() for r in op.lijst.findChildren(mod.Rij)] == ["Steam", "Discord", "Nextcloud"],
+      "opstart-apps: Updates en systeem > Opstart-apps, met de apps")
+discord = next(a for a in bi.opstart_apps() if a.naam == "Discord")
+op.zet(discord, True)
+wacht()
+klopt(next(a for a in bi.opstart_apps() if a.naam == "Discord").aan and "Discord" in op.melding.tekst.text(),
+      "een app aanzetten, en dat zegt hij")
+_kies = sm_.KiesDialoog.exec
+sm_.KiesDialoog.exec = lambda self: (setattr(self, "gekozen", "org.mozilla.firefox.desktop"),
+                                     sm_.KiesDialoog.DialogCode.Accepted)[1]
+op.toevoegen()
+wacht()
+klopt(any(a.id == "org.mozilla.firefox.desktop" for a in bi.opstart_apps()) and "Firefox" in op.melding.tekst.text(),
+      "App toevoegen: Firefox erbij")
+sm_.KiesDialoog.exec = _kies
+venster.ga_naar("privacy")
+wacht()
+pp = venster.paginas["privacy"]
+klopt(venster.nav.sleutel(venster.nav.currentRow()) == "account" and pp.fw_kaart.isVisible() and pp.fw.isEnabled(),
+      "privacy: Account en privacy > Privacy, met de firewall")
+pp.recent.click()
+wacht()
+klopt(bi._VB["onthoud_recent"] is False and "niet meer" in pp.melding.tekst.text(), "recent uit, en dat zegt hij")
+_vraag = sm_.vraag_ja
+sm_.vraag_ja = lambda *a, **k: False
+pp.fw.click()
+wacht()
+klopt(pp.fw.isChecked() and bi._VB["firewall"] is True, "firewall uitzetten en dan 'Annuleren': hij blijft aan")
+sm_.vraag_ja = lambda *a, **k: True
+pp.fw.click()
+wacht()
+klopt(not pp.fw.isChecked() and bi._VB["firewall"] is False and "Zet hem aan" in pp.fw_rij.uitleg.text(),
+      "firewall uit na 'Uitzetten', en de uitleg zegt dat je hem beter aanzet")
+sm_.vraag_ja = _vraag
+venster.zoekveld.setText("opstarten")
+app.processEvents()
+gevonden = [r.titel.text() for r in venster.paginas["start"].zoek_kaart.findChildren(mod.Rij)]
+klopt("Opstart-apps" in gevonden, f"zoeken: 'opstarten' vindt Opstart-apps ({gevonden[:4]})")
+venster.zoekveld.setText("numlock")
+app.processEvents()
+gevonden = [r.titel.text() for r in venster.paginas["start"].zoek_kaart.findChildren(mod.Rij)]
+klopt("Toetsenbord" in gevonden, "zoeken: 'numlock' vindt Toetsenbord")
+venster.zoekveld.setText("firewall")
+app.processEvents()
+gevonden = [r.titel.text() for r in venster.paginas["start"].zoek_kaart.findChildren(mod.Rij)]
+klopt("Privacy" in gevonden, "zoeken: 'firewall' vindt Privacy")
+_breed = {g: sum(k.sizeHint().width() for k in venster.groepen[g].tabs.values()) for g in venster.groepen}
+klopt(all(b <= 560 for b in _breed.values()), f"de tabjes van elke groep passen naast elkaar op 800 px ({_breed})")
+klopt(venster.nav.count() <= 10, "de zijbalk houdt hooguit 10 onderdelen")
+venster.close()
+
+# ------------------------------------------------------------------ 5. Kate en de geavanceerde weg
+r = subprocess.run(["grep", "-c", "kde_instelling",
+                    str(ROOT / "system_files/usr/lib/bugos/python/bugos_settings_meer.py")],
+                   capture_output=True, text=True)
+klopt(r.stdout.strip() == "2", "maar één weg naar KDE op deze pagina's: 'Sneltoetsen veranderen' (voor gevorderden)")
+
+print()
+print("Alles goed." if not fouten else f"{fouten} fout(en).")
+sys.exit(1 if fouten else 0)

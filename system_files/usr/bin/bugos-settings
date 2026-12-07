@@ -31,6 +31,7 @@ from bugos_settings_account import InloggenPagina, TijdPagina, _foto_icoon  # no
 # Geïnstalleerde apps: dezelfde lijst en hetzelfde verwijderen als 'Mijn apps' in de Winkel (bugos_apps).
 from bugos_settings_apps import AppsPagina  # noqa: E402
 from bugos_settings_meldingen import MeldingenPagina, PrintersPagina, ProgrammasPagina  # noqa: E402
+from bugos_settings_meer import OpstartenPagina, PrivacyPagina, ToetsenbordPagina  # noqa: E402
 from bugos_settings_netwerk import BluetoothPagina, WifiPagina  # noqa: E402
 # Doorloop (tabjes die naar een tweede regel gaan) staat in bugos_settings_onderdelen, zodat de pagina's hem ook
 # kunnen gebruiken (Uiterlijk, D05); hier blijft hij onder dezelfde naam te vinden (de test kijkt naar inst.Doorloop).
@@ -372,8 +373,9 @@ class StartPagina(Blad):
 
 
 PAGINAS: list[type[Blad]] = [StartPagina, WifiPagina, BluetoothPagina, PrintersPagina, GeluidPagina, SchermPagina,
-                             EnergiePagina, UiterlijkPagina, MeldingenPagina, MuisPagina, ZienPagina, TijdPagina,
-                             InloggenPagina, AppsPagina, ProgrammasPagina, SpelenPagina, UpdatesPagina, OverPagina]
+                             EnergiePagina, UiterlijkPagina, MeldingenPagina, MuisPagina, ToetsenbordPagina, ZienPagina,
+                             TijdPagina, InloggenPagina, PrivacyPagina, AppsPagina, ProgrammasPagina, SpelenPagina,
+                             UpdatesPagina, OpstartenPagina, OverPagina]
 OUDE_NAMEN = {"schakelaars": "updates"}
 
 
@@ -408,9 +410,10 @@ GROEPEN: list[Indeling] = [
              "Brightness, size, light or dark, background and taskbar.", [SchermPagina, UiterlijkPagina]),
     Indeling("energie", EnergiePagina.icoon, "Energie", "Power",
              "Zuinig of snel, batterij en slaapstand.", "Saving or fast, battery and sleep.", [EnergiePagina]),
-    Indeling("account", InloggenPagina.icoon, "Account en taal", "Account and language",
-             "Je naam en wachtwoord, de klok en de taal.", "Your name and password, the clock and the language.",
-             [InloggenPagina, TijdPagina]),
+    Indeling("account", InloggenPagina.icoon, "Account en privacy", "Account and privacy",
+             "Je naam en wachtwoord, klok, taal en toetsenbord, wat BugOS onthoudt en de firewall.",
+             "Your name and password, clock, language and keyboard, what BugOS remembers and the firewall.",
+             [InloggenPagina, TijdPagina, ToetsenbordPagina, PrivacyPagina]),
     Indeling("zien", ZienPagina.icoon, "Makkelijker zien", "Easier to see",
              "Grotere letters, vergrootglas, voorlezen.", "Bigger text, magnifier, read aloud.", [ZienPagina]),
     # Zoals Windows 11 (Apps > Geïnstalleerde apps): eerst je apps, met Verwijderen; dan de standaardprogramma's.
@@ -418,9 +421,11 @@ GROEPEN: list[Indeling] = [
              "Je apps verwijderen, standaardprogramma's, game-modus en ontwikkelaarsmodus.",
              "Remove your apps, default programs, game mode and developer mode.",
              [AppsPagina, ProgrammasPagina, SpelenPagina]),
-    Indeling("systeem", UpdatesPagina.icoon, "Updates en info", "Updates and info",
-             "Updates, terug naar de vorige versie, over deze computer.",
-             "Updates, back to the previous version, about this computer.", [UpdatesPagina, OverPagina]),
+    # Opstart-apps hier en niet bij Apps: daar passen vier tabjes niet naast elkaar (op 800 px breed).
+    Indeling("systeem", UpdatesPagina.icoon, "Updates en systeem", "Updates and system",
+             "Updates, terug naar de vorige versie, opstart-apps, over deze computer.",
+             "Updates, back to the previous version, startup apps, about this computer.",
+             [UpdatesPagina, OpstartenPagina, OverPagina]),
 ]
 GROEP_VAN = {k.sleutel: g for g in GROEPEN for k in g.paginas}
 

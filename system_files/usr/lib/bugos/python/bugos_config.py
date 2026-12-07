@@ -14,11 +14,14 @@ Elke instelling praat met het gewone gereedschap van Linux/KDE:
   meldingen   -> plasmanotifyrc
   programma's -> xdg-mime, xdg-settings
   printers    -> lpstat, lpoptions, lp (CUPS)
+  toetsenbord -> kcminputrc (herhalen, NumLock)
+  opstarten   -> ~/.config/autostart en /etc/xdg/autostart
+  privacy     -> kdeglobals, kactivitymanagerd, gsettings, klipperrc, firewalld
 De 'lees'-functies zijn los te testen met voorbeelduitvoer. Met BUGOS_INSTELLINGEN_VOORBEELD=1
 wordt er niets aan de computer veranderd en zie je voorbeeldgegevens (voor foto's en tests).
 
 Hier staat wat alle onderdelen delen (draai, VOORBEELD, de voorbeeldgegevens, de KDE-hulpjes); de
-onderdelen zelf staan in bugos_config_netwerk, _scherm, _zien, _account en _meldingen. Importeer
+onderdelen zelf staan in bugos_config_netwerk, _scherm, _zien, _account, _meldingen en _meer. Importeer
 altijd bugos_config: alles staat hier ook.
 """
 
@@ -123,3 +126,4 @@ from bugos_config_account import *  # noqa: E402,F401,F403  tijd en taal, inlogg
 from bugos_config_account import _accounts, _accounts_dbus  # noqa: E402,F401
 from bugos_config_meldingen import *  # noqa: E402,F401,F403  meldingen, programma's, printers
 from bugos_config_meldingen import _VB_APPS  # noqa: E402,F401
+from bugos_config_meer import *  # noqa: E402,F401,F403  toetsenbord, opstarten, privacy

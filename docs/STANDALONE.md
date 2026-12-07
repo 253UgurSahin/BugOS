@@ -196,6 +196,17 @@ het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._
   Terwijl er iets speelt gaat het scherm niet uit (org.freedesktop.ScreenSaver). Afspelen met QtMultimedia (FFmpeg,
   met de codecs van Universal Blue). Haruna komt niet meer vanzelf; Dragon (als de basis die heeft) wordt een app
   uit de Winkel.
+- Instellingen, nieuwe pagina's zodat je de KDE-instellingen bijna nooit meer nodig hebt (`bugos_settings_meer.py`,
+  de knoppen in `bugos_config_meer.py`, test `tools/test_settings_meer.py`):
+  - Account en privacy > Toetsenbord (naast Tijd en taal, zoals Typen in Windows): of een ingedrukte toets herhaalt, hoe lang hij eerst wacht en hoe snel (Kort/Gewoon/
+    Lang, Langzaam/Gewoon/Snel, met een vakje om het uit te proberen), NumLock aan bij het opstarten, en een lijstje
+    met de sneltoetsen van BugOS (Win+E, Win+., Ctrl+Alt+T...). Alleen 'Sneltoetsen veranderen' gaat nog naar KDE.
+  - Updates en systeem > Opstart-apps: welke apps vanzelf starten als je inlogt, aan of uit (zoals Windows), en 'App
+    toevoegen'. Hulpjes van het systeem staan er niet tussen. Uit = Hidden=true in ~/.config/autostart; het
+    systeembestand blijft zoals het is.
+  - Account en privacy > Privacy: onthouden welke bestanden je opende (ook het startmenu volgt dat)
+    en die lijst wissen, het klembord bewaren of wissen (Win+V), en de firewall aan of uit (uitzetten vraagt het
+    eerst; als beheerder via pkexec).
 - Speciale tekens: een teken of emoji zoeken en kopiëren, zoals Tekenoverzicht en het emojivenster van Windows.
   Links de groepen (letters met accenten, leestekens, geld, wiskunde, getallen en breuken, pijlen, Grieks, vormen,
   lijntjes, en de emoji: smileys, mensen, hartjes, dieren, eten, feest, reizen, voorwerpen, vlaggen). Zoeken mag in

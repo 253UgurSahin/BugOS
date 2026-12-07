@@ -601,7 +601,27 @@ def map_naam(map_pad: Path) -> str:
     return str(map_pad)
 
 
+def recent_onthouden() -> bool:
+    """Staat 'Onthoud welke bestanden je opende' (Instellingen > Privacy) aan? Uit: het startmenu toont geen
+    recente bestanden, ook niet die nog in een oude lijst stonden (kdeglobals [RecentDocuments] UseRecent)."""
+    pad = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "kdeglobals"
+    groep = ""
+    try:
+        regels = pad.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return True
+    for r in regels:
+        r = r.strip()
+        if r.startswith("["):
+            groep = r
+        elif groep == "[RecentDocuments]" and r.replace(" ", "").lower().startswith("userecent="):
+            return r.split("=", 1)[1].strip().lower() != "false"
+    return True
+
+
 def recente_bestanden(max_aantal: int = 8) -> list[dict]:
+    if not recent_onthouden():
+        return []
     # Ook die van apps uit de Winkel (Flatpak: LibreOffice, VLC, ...): die schrijven hun lijst in hun eigen map (U113).
     lijsten = [Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share")) / "recently-used.xbel"]
     lijsten += sorted((HOME / ".var" / "app").glob("*/data/recently-used.xbel"))

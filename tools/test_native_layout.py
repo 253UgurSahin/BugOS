@@ -75,6 +75,8 @@ ZELFDE_MAG = {
     "Bugie's HP LaserJet", "Canon PIXMA", "Intel Core i5-1235U", "LibreOffice Writer", "Haruna (video)",
     # Namen die het systeem zelf geeft (PipeWire, BlueZ): die vertaalt BugOS niet, ook niet in de voorbeeldstand.
     "Bugie's headphones", "Built-in speakers", "TV (HDMI)",
+    # Toetscombinaties (Instellingen > Toetsenbord): die heten in elke taal hetzelfde.
+    "Win + ", "Ctrl + ", "Alt + ",
 }
 # Nederlandse namen in de voorbeeldstand die andere pakketten nog vertalen (D08 in het verslag). Tot dan: gemeld,
 # geen fout. Zodra ze vertaald zijn, verschijnen ze vanzelf niet meer (en meldt de test 'OPGELOST?': haal ze weg).
