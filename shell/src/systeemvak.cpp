@@ -10,6 +10,8 @@
 #include <QDateTime>
 #include <QDirIterator>
 #include <QFileInfo>
+#include <QTextDocument>
+#include <QTextDocumentFragment>
 #include <QtEndian>
 
 namespace {
@@ -348,9 +350,16 @@ void Systeemvak::verwerk(const QString &sleutel, const QVariantMap &e)
     const QVariant t = e.value(QStringLiteral("ToolTip"));
     if (t.canConvert<QDBusArgument>())
         t.value<QDBusArgument>() >> tip;
-    it.uitleg = tip.kop.isEmpty() ? it.titel : tip.kop;
-    if (!tip.tekst.isEmpty())
-        it.uitleg += QStringLiteral("\n") + tip.tekst;
+    // Sommige apps sturen opmaak mee (<b>, <br>, &amp;): de uitleg is gewone tekst (ook voor een schermlezer).
+    const auto gewoon = [](const QString &tekst) {
+        return Qt::mightBeRichText(tekst) || tekst.contains(QLatin1Char('&'))
+                   ? QTextDocumentFragment::fromHtml(tekst).toPlainText().trimmed()
+                   : tekst.trimmed();
+    };
+    const QString kop = gewoon(tip.kop), tekst = gewoon(tip.tekst);
+    it.uitleg = kop.isEmpty() ? it.titel : kop;
+    if (!tekst.isEmpty() && tekst != it.uitleg)
+        it.uitleg += QStringLiteral("\n") + tekst;
     Q_EMIT dataChanged(index(rij), index(rij));
 }
 

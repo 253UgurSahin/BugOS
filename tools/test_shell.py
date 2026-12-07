@@ -29,7 +29,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["QML_XHR_ALLOW_FILE_READ"] = "1"
 
 from PySide6.QtCore import (  # noqa: E402
-    Q_ARG, Property, QAbstractListModel, QMetaObject, QModelIndex, QObject, Qt, QTimer, QUrl, Signal, Slot,
+    Q_ARG, Q_RETURN_ARG, Property, QAbstractListModel, QMetaObject, QModelIndex, QObject, Qt, QTimer, QUrl, Signal, Slot,
 )
 from PySide6.QtGui import QColor, QGuiApplication, QPixmap  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
@@ -189,6 +189,7 @@ class NepInstellingen(QObject):
         super().__init__()
         self.map = map_
         self._bureaublad = str(bureaublad)
+        self.bewaard: list[str] = []
 
     def _bb(self):
         return self._bureaublad
@@ -205,6 +206,9 @@ class NepInstellingen(QObject):
     @Slot(str, str, result=bool)
     def bewaar(self, naam, tekst):
         (self.map / naam).write_text(tekst)
+        self.bewaard.append(naam)
+        # Zoals de echte (QFileSystemWatcher): een seintje, net na het schrijven.
+        QTimer.singleShot(0, lambda: self.veranderd.emit(naam))
         return True
 
     @Slot(bool, result=str)
@@ -507,6 +511,64 @@ roep(los, "kies", 2)
 wacht()
 klopt(systeemvak.geklikt == [(0, 9)] and not los.isVisible(), "een keuze in het menu gaat naar de app; het menu gaat dicht")
 
+# Klikken met de muis op een pictogram in het systeemvak: links opent de app (Activate), rechts zijn menu.
+from PySide6.QtCore import QPoint, QPointF  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+vak = paneel.findChild(QObject, "systeemvak")
+vak_knop = next((k for k in vak.childItems() if k.property("titel") == "Steam"), None) if vak else None
+klopt(vak_knop is not None and vak_knop.property("visible"), "het systeemvak toont Steam (en de passieve app niet)")
+vak_plek = vak_knop.mapToScene(QPointF(vak_knop.width() / 2, vak_knop.height() / 2)).toPoint()
+systeemvak.geactiveerd.clear()
+QTest.mouseClick(paneel, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, vak_plek)
+wacht()
+klopt(systeemvak.geactiveerd == [0], f"links klikken op Steam in het systeemvak opent Steam ({systeemvak.geactiveerd})")
+QTest.mouseClick(paneel, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, vak_plek)
+wacht()
+klopt(los.isVisible() and [r["tekst"] for r in los.property("platteRegels").toVariant()] == ["Openen", "", "Stoppen"],
+      "rechts klikken op Steam: zijn menu")
+roep(los, "sluit")
+wacht()
+
+# Aanwijzen: na even wachten verschijnt de uitleg boven de taakbalk (de tooltip van de app), en hij gaat weer weg.
+uitleg_v = venster("uitlegVenster")
+QTest.mouseMove(paneel, QPoint(5, 5))
+wacht(250)
+QTest.mouseMove(paneel, vak_plek)
+wacht(200)
+klopt(uitleg_v is not None and not uitleg_v.isVisible(), "aanwijzen: niet meteen een uitleg (pas na even wachten)")
+wacht(600)
+uitleg_tekst = uitleg_v.findChild(QObject, "uitlegTekst") if uitleg_v else None
+klopt(uitleg_v.isVisible() and uitleg_tekst.property("text") == "Steam",
+      f"een app in het systeemvak even aanwijzen: zijn uitleg ({uitleg_tekst.property('text') if uitleg_tekst else None})")
+hoogte = app.screens()[0].size().height()
+klopt(schil.plekken and schil.plekken[-1][1] + uitleg_v.height() <= hoogte - 48
+      and abs(schil.plekken[-1][0] + uitleg_v.width() / 2 - vak_plek.x()) <= 2,
+      f"de uitleg staat boven de taakbalk, midden boven het pictogram ({schil.plekken[-1:]}, {uitleg_v.width()} px)")
+klopt(bool(uitleg_v.flags() & Qt.WindowType.WindowTransparentForInput), "de uitleg pakt de muis niet")
+if FOTO:
+    uitleg_v.grabWindow().save(f"{FOTO}/uitleg.png")
+klok = paneel.findChild(QObject, "klok")
+klok_plek = klok.mapToScene(QPointF(klok.width() / 2, klok.height() / 2)).toPoint()
+QTest.mouseMove(paneel, klok_plek)
+wacht(150)
+tekst = uitleg_tekst.property("text")
+klopt(uitleg_v.isVisible() and tekst != "Steam" and any(c.isdigit() for c in tekst) and len(tekst.split()) >= 4,
+      f"naar de klok: meteen de hele datum in woorden ({tekst})")
+QTest.mouseMove(paneel, QPoint(5, 5))
+wacht(300)
+klopt(not uitleg_v.isVisible(), "de muis eraf: de uitleg gaat weg")
+snel_knop = paneel.findChild(QObject, "snelKnop")
+klopt("\n" in snel_knop.property("uitleg") or snel_knop.property("uitleg") != "",
+      f"het snelmenu legt uit hoe het ervoor staat ({snel_knop.property('uitleg')!r})")
+QTest.mouseMove(paneel, vak_plek)
+wacht(800)
+QTest.mouseClick(paneel, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, vak_plek)
+wacht()
+klopt(los.isVisible() and not uitleg_v.isVisible(), "een menu open: geen uitleg erdoorheen")
+roep(los, "sluit")
+QTest.mouseMove(paneel, QPoint(5, 5))
+wacht(300)
+
 # Rechtermuisknop op Start: de snelle lijst (Win+X)
 roep(root, "startKnopMenu", None, 8)
 wacht()
@@ -551,6 +613,104 @@ wacht()
 klopt((["bugos-start-data", "--start", "/home/x/Bureaublad/Steam.desktop"], "") in opdracht.uitgevoerd
       and (["bugos-start-data", "--open", "/home/x/Bureaublad/brief.odt"], "") in opdracht.uitgevoerd,
       "dubbelklik: een starter start de app, een bestand opent")
+
+# Slepen op het bureaublad: een plek kiezen (die BugOS onthoudt), in een map zetten, iets van buiten neerzetten.
+def indeling() -> dict:
+    w = bb.property("indeling")
+    return w.toVariant() if hasattr(w, "toVariant") else w
+
+
+def plekken_bestand() -> dict:
+    try:
+        return json.loads((TMP / "config" / "bugos" / "bureaublad-plekken").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def midden(k: int, r: int) -> tuple[int, int]:
+    return 12 + k * 100 + 48, 12 + r * 104 + 50
+
+
+def laat_los(naam: str, k: int, r: int) -> str:
+    x, y = midden(k, r)
+    uit = QMetaObject.invokeMethod(bb, "laatLos", Qt.ConnectionType.DirectConnection,
+                                   Q_RETURN_ARG("QVariant"), Q_ARG("QVariant", naam), Q_ARG("QVariant", x),
+                                   Q_ARG("QVariant", y))
+    wacht(50)
+    return uit
+
+
+wacht(100)
+klopt(indeling() == {"Foto's": [0, 0], "Boodschappen.txt": [0, 1], "Setup.exe": [0, 2]},
+      f"pictogrammen: van linksboven naar beneden, mappen eerst ({indeling()})")
+klopt(laat_los("Setup.exe", 3, 2) == "plek" and indeling().get("Setup.exe") == [3, 2],
+      f"een pictogram naar een lege plek slepen: het blijft daar staan ({indeling()})")
+klopt(plekken_bestand() == {"Foto's": [0, 0], "Boodschappen.txt": [0, 1], "Setup.exe": [3, 2]},
+      f"de plekken worden bewaard, ook die van de andere pictogrammen (die schuiven niet op) ({plekken_bestand()})")
+klopt(laat_los("Setup.exe", 0, 1) == "plek" and indeling().get("Setup.exe") in ([0, 2], [1, 1]),
+      f"op een ander bestand loslaten: de dichtstbijzijnde vrije plek ({indeling()})")
+klopt(laat_los("Setup.exe", 3, 2) == "plek" and laat_los("Setup.exe", 3, 2) == "zelfde",
+      "op zijn eigen plek loslaten doet niets")
+opdracht.uitgevoerd.clear()
+klopt(laat_los("Boodschappen.txt", 0, 0) == "map", "een bestand op een map loslaten")
+klopt(opdracht.uitgevoerd == [(["bugos-start-data", "--naar-map", "verplaats", str(BUREAUBLAD / "Foto's"),
+                                str(BUREAUBLAD / "Boodschappen.txt")], "bureaublad-slepen")],
+      f"... gaat met bugos-start-data --naar-map verplaats in die map (losse argumenten) ({opdracht.uitgevoerd})")
+klopt(laat_los("Foto's", 0, 0) == "zelfde", "een map op zichzelf loslaten doet niets")
+
+# Echt slepen met de muis: drukken, bewegen, loslaten (Setup.exe van [3,2] naar [5,1]).
+from PySide6.QtCore import QPoint  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+van, naar = midden(3, 2), midden(5, 1)
+QTest.mousePress(bb, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(*van))
+for i in range(1, 11):
+    QTest.mouseMove(bb, QPoint(van[0] + (naar[0] - van[0]) * i // 10, van[1] + (naar[1] - van[1]) * i // 10))
+    wacht(10)
+sleep_beeld = bb.findChild(QObject, "bureaubladSleepbeeld")
+klopt(sleep_beeld is not None and sleep_beeld.property("visible"), "tijdens het slepen gaat er een pictogram met de muis mee")
+if FOTO:
+    bb.grabWindow().scaled(960, 600).save(f"{FOTO}/bureaublad-slepen.png")
+QTest.mouseRelease(bb, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(*naar))
+wacht(100)
+klopt(indeling().get("Setup.exe") == [5, 1] and not sleep_beeld.property("visible"),
+      f"met de muis slepen en loslaten: het pictogram staat op zijn nieuwe plek ({indeling().get('Setup.exe')})")
+
+# Iets uit Bestanden hierheen slepen: kopiëren naar de bureaubladmap, en neerzetten waar je losliet.
+opdracht.uitgevoerd.clear()
+x, y = midden(4, 3)
+uit = QMetaObject.invokeMethod(bb, "zetNeer", Qt.ConnectionType.DirectConnection, Q_RETURN_ARG("QVariant"),
+                               Q_ARG("QVariant", ["/home/x/Downloads/reis.pdf"]), Q_ARG("QVariant", x),
+                               Q_ARG("QVariant", y), Q_ARG("QVariant", False))
+klopt(uit == "bureaublad" and opdracht.uitgevoerd == [(["bugos-start-data", "--naar-map", "kopieer", str(BUREAUBLAD),
+                                                       "/home/x/Downloads/reis.pdf"], "bureaublad-neerzetten")],
+      f"iets van buiten op het bureaublad loslaten: kopiëren naar de bureaubladmap ({opdracht.uitgevoerd})")
+opdracht.klaar.emit("bureaublad-neerzetten", 0, json.dumps({"nieuw": [str(BUREAUBLAD / "reis.pdf")], "fouten": []}))
+wacht(50)
+klopt(plekken_bestand().get("reis.pdf") == [4, 3],
+      f"... en het nieuwe bestand komt waar je het losliet ({plekken_bestand().get('reis.pdf')})")
+opdracht.uitgevoerd.clear()
+x, y = midden(0, 0)
+uit = QMetaObject.invokeMethod(bb, "zetNeer", Qt.ConnectionType.DirectConnection, Q_RETURN_ARG("QVariant"),
+                               Q_ARG("QVariant", ["/home/x/Downloads/a.jpg"]), Q_ARG("QVariant", x),
+                               Q_ARG("QVariant", y), Q_ARG("QVariant", True))
+klopt(uit == "map" and opdracht.uitgevoerd and opdracht.uitgevoerd[0][0][2:4] == ["verplaats", str(BUREAUBLAD / "Foto's")],
+      f"van buiten op een map loslaten, met Shift: verplaatsen in die map ({opdracht.uitgevoerd})")
+uit = QMetaObject.invokeMethod(bb, "zetNeer", Qt.ConnectionType.DirectConnection, Q_RETURN_ARG("QVariant"),
+                               Q_ARG("QVariant", [str(BUREAUBLAD / "Setup.exe")]), Q_ARG("QVariant", 700),
+                               Q_ARG("QVariant", 300), Q_ARG("QVariant", False))
+klopt(uit == "", "een bestand dat al op het bureaublad staat, wordt niet nog eens gekopieerd")
+
+# Rechtermuisknop op het bureaublad: 'Pictogrammen sorteren op naam' zet alles weer op volgorde.
+roep(root, "bureaubladMenu", None, 300, 200, "")
+wacht()
+regels = los.property("platteRegels").toVariant()
+i_sorteer = next((i for i, r in enumerate(regels) if r.get("tekst") in ("Pictogrammen sorteren op naam", "Sort icons by name")), -1)
+klopt(i_sorteer >= 0, f"rechtermuisknop op het bureaublad: 'Pictogrammen sorteren op naam' ({[r.get('tekst') for r in regels]})")
+roep(los, "kies", i_sorteer)
+wacht(100)
+klopt(plekken_bestand() == {} and indeling().get("Setup.exe") == [0, 2],
+      f"... dan staat alles weer op naam, van linksboven ({indeling()})")
+
 roep(root, "bureaubladWissel")
 klopt(schil.bureaublad_getoond == [True], "Bureaublad tonen (het strookje rechts)")
 klopt(paneel is not None and paneel.findChild(QObject, "systeemvak") is not None, "de taakbalk van het hoofdscherm heeft het systeemvak")

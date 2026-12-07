@@ -1,5 +1,6 @@
 // Een knop op de taakbalk (Start, snelmenu, klok, ...): een afgerond vlakje dat zacht oplicht bij aanwijzen, iets
 // sterker als je erop drukt of als zijn menu open is (zoals Windows 11). Met Enter, spatie of een klik.
+// uitleg: de tekst die verschijnt als je de knop even aanwijst (de taakbalk laat hem zien, zie aanwijzen).
 import QtQuick
 
 Item {
@@ -11,7 +12,9 @@ Item {
     property color vol: Qt.rgba(0, 0, 0, 0.08)      // ingedrukt of open
     property real maat: 40
     property real breedte: maat
+    property string uitleg: ""
     signal geklikt()
+    signal aanwijzen(bool aan)      // de muis komt op de knop (true) of gaat eraf / drukt (false)
     default property alias inhoud: vlak.data
 
     implicitWidth: breedte
@@ -39,6 +42,8 @@ Item {
         id: muis
         anchors.fill: parent
         hoverEnabled: true
+        onContainsMouseChanged: knop.aanwijzen(containsMouse)
+        onPressed: knop.aanwijzen(false)
         onClicked: knop.geklikt()
     }
 }

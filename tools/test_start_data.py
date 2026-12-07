@@ -387,26 +387,24 @@ _spel = sd.lees_desktop(ROOT / "system_files/usr/share/applications/bugos-game-m
 _mist = [z for z in ("game mode", "gamemode", "gamen", "game-modus", "spelmodus")
          if not _spel or not all(w in _spel["zoek"] for w in sd.zoeksleutel(z).split())]
 klopt(not _mist, f"A-11: zoeken op 'game mode', 'gamemode' en 'gamen' vindt 'Game-modus aan/uit' (mist: {_mist})")
-# A-14: 'Teksteditor' in het startmenu is de eenvoudige KWrite; Kate (voor programmeurs) houdt zijn eigen naam.
-# Is KWrite er niet, dan blijft Kate de Teksteditor (anders is er geen). sd.TAAL bepaalt de taal van t().
+# A-14: 'Teksteditor' in het startmenu is die van BugOS zelf (bugos-teksteditor); Kate zegt dat hij voor
+# programmeurs is, ook zonder KWrite ernaast. sd.TAAL bepaalt de taal van t().
 _a14 = TMP / "a14" / "applications"
 _a14.mkdir(parents=True)
 (_a14 / "org.kde.kate.desktop").write_text("[Desktop Entry]\nType=Application\nName=Kate\nExec=kate %U\n")
-_kate_alleen = sd.lees_desktop(_a14 / "org.kde.kate.desktop") or {}
-klopt(_kate_alleen.get("naam") in ("Teksteditor", "Text editor"),
-      f"A-14: zonder KWrite blijft Kate de Teksteditor ({_kate_alleen.get('naam')!r})")
-(_a14 / "org.kde.kwrite.desktop").write_text("[Desktop Entry]\nType=Application\nName=KWrite\nExec=kwrite %U\n")
-_kwrite = sd.lees_desktop(_a14 / "org.kde.kwrite.desktop") or {}
 _kate = sd.lees_desktop(_a14 / "org.kde.kate.desktop") or {}
-klopt(_kwrite.get("naam") in ("Teksteditor", "Text editor") and _kate.get("naam", "").startswith("Kate (")
-      and "kwrite" in _kwrite.get("zoek", "") and "kate" in _kate.get("zoek", ""),
-      f"A-14: met KWrite is die de Teksteditor en heet Kate gewoon Kate ({_kwrite.get('naam')!r}, {_kate.get('naam')!r})")
+_eigen = sd.lees_desktop(ROOT / "system_files/usr/share/applications/bugos-teksteditor.desktop") or {}
+klopt(_kate.get("naam", "").startswith("Kate (") and "kate" in _kate.get("zoek", "")
+      and _eigen.get("naam") in ("Teksteditor", "Text editor")
+      and all(w in _eigen.get("zoek", "") for w in ("kladblok", "notepad", "txt")),
+      f"A-14: de Teksteditor is van BugOS (vindbaar als kladblok/notepad), Kate heet Kate ({_eigen.get('naam')!r}, "
+      f"{_kate.get('naam')!r})")
 _mime = (ROOT / "system_files/etc/xdg/kde-mimeapps.list").read_text(encoding="utf-8")
 _pakk = (ROOT / "build_files/packages.txt").read_text(encoding="utf-8").split("\n")
 _stijl = (ROOT / "build_files/style.sh").read_text(encoding="utf-8")
-klopt("text/plain=org.kde.kwrite.desktop" in _mime and "kwrite" in _pakk
-      and 'hernoem org.kde.kwrite.desktop "Teksteditor"' in _stijl and "org.kde.kwrite.desktop org.kde.khelpcenter" not in _stijl,
-      "A-14: KWrite zit in het beeld, opent .txt-bestanden, heet Teksteditor en is niet meer verborgen")
+klopt("text/plain=bugos-teksteditor.desktop;org.kde.kwrite.desktop;" in _mime and "kwrite" in _pakk
+      and "verberg org.kde.kwrite.desktop" in _stijl and 'hernoem org.kde.kwrite.desktop "Teksteditor"' not in _stijl,
+      "A-14: een .txt opent in de BugOS Teksteditor; KWrite blijft als reserve, maar niet in het startmenu")
 
 # 6. Het menu van de rechtermuisknop op een app (StartMenu.qml, appMenu).
 def wacht_op(tekst: str) -> bool:
@@ -547,6 +545,30 @@ LOG.write_text("")
 draai("--verwijder", "org.mozilla.firefox; rm -rf ~")
 time.sleep(0.3)
 klopt("bugos-store" not in logboek(), "verwijderen: een vreemde naam opent niets")
+
+# Slepen op het bureaublad (de schil): naar een map, met dezelfde code als Bestanden (nooit overschrijven).
+_py = {"PYTHONPATH": str(ROOT / "system_files/usr/lib/bugos/python")}
+_bb = TMP / "thuis" / "Bureaublad"
+(_bb / "Map").mkdir(parents=True, exist_ok=True)
+(_bb / "brief.txt").write_text("hoi")
+(_bb / "Map" / "brief.txt").write_text("al daar")
+(TMP / "elders").mkdir(exist_ok=True)
+(TMP / "elders" / "foto.jpg").write_text("jpg")
+uit = json.loads(draai("--naar-map", "verplaats", str(_bb / "Map"), str(_bb / "brief.txt"), env_extra=_py) or "{}")
+klopt(uit.get("nieuw") == [str(_bb / "Map" / "brief (2).txt")] and not (_bb / "brief.txt").exists()
+      and (_bb / "Map" / "brief.txt").read_text() == "al daar",
+      f"bureaublad: op een map slepen verplaatst, en overschrijft nooit (brief (2).txt) ({uit})")
+uit = json.loads(draai("--naar-map", "kopieer", str(_bb), str(TMP / "elders" / "foto.jpg"), env_extra=_py) or "{}")
+klopt(uit.get("nieuw") == [str(_bb / "foto.jpg")] and (TMP / "elders" / "foto.jpg").exists(),
+      f"bureaublad: uit een ander venster hierheen: kopiëren (het origineel blijft) ({uit})")
+uit = json.loads(draai("--naar-map", "verplaats", str(_bb / "Map"), str(_bb / "Map"), env_extra=_py) or "{}")
+klopt(not uit.get("nieuw") and uit.get("fouten") and (_bb / "Map").is_dir(),
+      f"bureaublad: een map kan niet in zichzelf ({uit})")
+uit = json.loads(draai("--naar-map", "kopieer", str(_bb), "relatief.txt", "/bestaat/niet", env_extra=_py) or "{}")
+klopt(not uit.get("nieuw") and len(uit.get("fouten", [])) == 2,
+      f"bureaublad: een relatief of onbekend pad doet niets ({uit})")
+uit = json.loads(draai("--naar-map", "wis", str(_bb), str(_bb / "foto.jpg"), env_extra=_py) or "{}")
+klopt("nieuw" not in uit and (_bb / "foto.jpg").exists(), "bureaublad: alleen kopieer of verplaats")
 
 shutil.rmtree(TMP, ignore_errors=True)
 print()

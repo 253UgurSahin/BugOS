@@ -29,6 +29,10 @@ LaagVenster {
 
     // x (vanaf links van het scherm) van een plek op de taakbalk: voor menu's.
     function plekVan(item, x) { return item.mapToItem(null, x, 0).x }
+    // De uitleg bij een knop die je aanwijst (boven de taakbalk, in het midden van de knop).
+    function wijsAan(knop, aan) {
+        paneel.r.uitlegBij(aan ? knop.uitleg : "", plekVan(knop, knop.width / 2), paneel.screen, knop)
+    }
 
     Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: paneel.r.o.rand }
 
@@ -58,6 +62,8 @@ LaagVenster {
             zweef: paneel.zweefKleur
             vol: paneel.actiefVlak
             maat: paneel.knopMaat
+            uitleg: "Start"
+            onAanwijzen: aan => paneel.wijsAan(startKnop, aan)
             onGeklikt: paneel.r.toon("start", paneel.screen)
             Image {
                 anchors.centerIn: parent
@@ -124,9 +130,20 @@ LaagVenster {
                     naam: uitleg !== "" ? uitleg : titel
                     o: paneel.r.o
                     zweef: paneel.zweefKleur
-            vol: paneel.actiefVlak
+                    vol: paneel.actiefVlak
                     maat: paneel.knopMaat
                     breedte: Math.round(paneel.knopMaat * 0.75)
+                    // Aanwijzen: de naam van de app en wat hij te zeggen heeft (de tooltip van de app).
+                    onAanwijzen: aan => paneel.wijsAan(vakKnop, aan)
+                    // Links klikken (of Enter): de app openen; wil hij alleen een menu, dan dat menu. De MouseArea
+                    // van PaneelKnop ligt bovenop en vangt de linkerknop: daarom hier, niet in de MouseArea eronder
+                    // (anders deed links klikken niets, gevonden 2026-12-07).
+                    onGeklikt: {
+                        const x = paneel.plekVan(vakKnop, 0)
+                        const y = (paneel.screen ? paneel.screen.height : 800) - paneel.height
+                        if (!systeemvak.activeer(vakKnop.index, x, y))
+                            paneel.r.vakMenu(paneel.screen, x, vakKnop.index)
+                    }
                     Image {
                         anchors.centerIn: parent
                         width: 16; height: 16
@@ -139,16 +156,15 @@ LaagVenster {
                         anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 6
                         color: paneel.r.o.accent
                     }
-                    MouseArea {
+                    MouseArea {   // rechts: het menu van de app; middelste knop: zijn tweede actie; scrollen
                         anchors.fill: parent
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                        acceptedButtons: Qt.RightButton | Qt.MiddleButton
                         onClicked: mouse => {
+                            vakKnop.aanwijzen(false)
                             const x = paneel.plekVan(vakKnop, 0)
                             const y = (paneel.screen ? paneel.screen.height : 800) - paneel.height
                             if (mouse.button === Qt.MiddleButton)
                                 systeemvak.secundair(vakKnop.index, x, y)
-                            else if (mouse.button === Qt.LeftButton && systeemvak.activeer(vakKnop.index, x, y))
-                                return
                             else
                                 paneel.r.vakMenu(paneel.screen, x, vakKnop.index)
                         }
@@ -170,6 +186,10 @@ LaagVenster {
             vol: paneel.actiefVlak
             maat: paneel.knopMaat
             breedte: icoontjes.implicitWidth + 20
+            // Aanwijzen: hoe het ervoor staat, in woorden, elk op een eigen regel (Internet via wifi, Volume 60%).
+            uitleg: statusTekst !== "" ? statusTekst.split(", ").map(d => d.charAt(0).toUpperCase() + d.slice(1)).join("\n")
+                                       : paneel.r.tr("Snelmenu", "Quick menu")
+            onAanwijzen: aan => paneel.wijsAan(snelKnop, aan)
             onGeklikt: paneel.r.toon("snel", paneel.screen)
             // Scrollen op de knop: het volume harder of zachter (zoals Windows).
             WheelHandler {
@@ -240,6 +260,9 @@ LaagVenster {
             vol: paneel.actiefVlak
             maat: paneel.knopMaat
             breedte: Math.max(tijd.implicitWidth, datum.implicitWidth) + 20
+            // Aanwijzen: de hele datum, in woorden (maandag 7 december 2026), zoals Windows.
+            uitleg: klok.nu.toLocaleDateString(Qt.locale(), "dddd d MMMM yyyy")
+            onAanwijzen: aan => paneel.wijsAan(klok, aan)
             onGeklikt: paneel.r.toon("kalender", paneel.screen)
             property date nu: new Date()
             Timer { interval: 1000; repeat: true; running: true; triggeredOnStart: true; onTriggered: klok.nu = new Date() }
@@ -266,6 +289,8 @@ LaagVenster {
             vol: paneel.actiefVlak
             maat: paneel.knopMaat
             breedte: Math.round(paneel.knopMaat * 0.9)
+            uitleg: naam
+            onAanwijzen: aan => paneel.wijsAan(belKnop, aan)
             onGeklikt: paneel.r.toon("meldingen", paneel.screen)
             // Een belletje van een paar vormen (geen pictogramthema nodig). Niet storen aan: doorgestreept.
             Item {

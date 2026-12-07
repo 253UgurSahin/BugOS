@@ -206,6 +206,14 @@ bool Schil::laag(QWindow *venster, const QString &soort, int marge)
         l->setMargins(QMargins(marge, marge, 0, 0));
         l->setExclusiveZone(0);
         l->setKeyboardInteractivity(W::KeyboardInteractivityExclusive);
+    } else if (soort == QLatin1String("uitleg")) {
+        // De uitleg als je een knop op de taakbalk aanwijst (een tooltip): boven alles, op de plek die plaats()
+        // zet, zonder toetsenbord. Hij pakt ook de muis niet (Qt::WindowTransparentForInput in de QML).
+        l->setLayer(W::LayerOverlay);
+        l->setAnchors(W::Anchors(W::AnchorTop | W::AnchorLeft));
+        l->setMargins(QMargins(marge, marge, 0, 0));
+        l->setExclusiveZone(0);
+        l->setKeyboardInteractivity(W::KeyboardInteractivityNone);
     } else if (soort == QLatin1String("vangnet")) {
         l->setLayer(W::LayerTop);
         l->setAnchors(W::Anchors(W::AnchorTop | W::AnchorBottom | W::AnchorLeft | W::AnchorRight));

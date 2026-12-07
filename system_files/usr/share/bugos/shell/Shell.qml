@@ -197,9 +197,37 @@ Houder {
             meldingen.allesGelezen()
     }
     function sluitAlles() {
+        uitlegBij("", 0, null, null)
         open = ""
         losMenu.sluit()
     }
+
+    // ------------------------------------------------------------------------------------- uitleg (tooltip)
+    // Wijs je een knop op de taakbalk even aan (een app in het systeemvak, de klok, het snelmenu), dan verschijnt
+    // erboven wat het is. Van de ene knop naar de volgende: meteen de nieuwe uitleg (zoals Windows).
+    // bron: de knop die het vraagt. Qt meldt 'de muis is op de nieuwe knop' vóór 'de muis is van de oude af': dat
+    // laatste haalt de uitleg alleen weg als hij nog van die oude knop is (anders verdween de nieuwe meteen weer).
+    property var uitleg: null          // wat in beeld is: { tekst, x, scherm, bron }
+    property var uitlegWacht: null     // wat na even wachten in beeld komt
+    function uitlegBij(tekst, x, scherm, bron) {
+        if (tekst === "" || open !== "") {
+            if (bron && uitlegWacht !== null && uitlegWacht.bron !== bron)
+                return
+            uitlegWacht = null
+            uitlegKlok.stop()
+            uitlegWeg.restart()
+            return
+        }
+        uitlegWacht = { tekst: tekst, x: x, scherm: scherm || hoofdScherm, bron: bron || null }
+        uitlegWeg.stop()
+        if (uitleg !== null)
+            uitleg = uitlegWacht
+        else
+            uitlegKlok.restart()
+    }
+    Timer { id: uitlegKlok; interval: 600; onTriggered: root.uitleg = root.uitlegWacht }
+    // Even wachten met weghalen: ga je naar de knop ernaast, dan blijft de uitleg staan (en springt hij mee).
+    Timer { id: uitlegWeg; interval: 120; onTriggered: if (root.uitlegWacht === null) root.uitleg = null }
 
     // Een los menu: x vanaf links van het scherm; y = -1: net boven de taakbalk.
     function toonMenu(scherm, x, y, regels, terug) {
@@ -253,6 +281,8 @@ Houder {
                 { tekst: tr("Achtergrond wijzigen", "Change background"), icoon: "preferences-desktop-wallpaper", doe: () => instelling("uiterlijk") },
                 { tekst: tr("Beeldscherm", "Display"), icoon: "video-display", doe: () => instelling("scherm") },
                 { scheiding: true },
+                // De plekken vergeten: alle pictogrammen weer op naam, van linksboven naar beneden (Bureaublad.qml).
+                { tekst: tr("Pictogrammen sorteren op naam", "Sort icons by name"), icoon: "view-sort-ascending-name", doe: () => instellingen.bewaar("bureaublad-plekken", "{}") },
                 { tekst: tr("Bureaubladmap openen", "Open desktop folder"), icoon: "folder", doe: () => opdracht.start(["bugos-files", instellingen.bureaubladMap]) }
             ], r => r.doe())
             return
@@ -568,6 +598,54 @@ Houder {
             }
         }
         Shortcut { sequence: "Escape"; onActivated: root.sluitAlles() }
+    }
+
+    // ------------------------------------------------------------------------------------- uitleg (tooltip)
+    property LaagVenster uitlegVenster: LaagVenster {
+        id: uitlegVenster
+        objectName: "uitlegVenster"
+        soort: "uitleg"
+        // Hij pakt de muis niet: de knop eronder blijft 'aangewezen', en klikken gaat gewoon naar de taakbalk.
+        flags: Qt.FramelessWindowHint | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus
+        screen: root.uitleg ? root.uitleg.scherm : root.hoofdScherm
+        width: Math.ceil(uitlegTekst.width) + 24
+        height: Math.ceil(uitlegTekst.height) + 16
+        visible: root.uitleg !== null && root.open === ""
+        // Boven de taakbalk, in het midden van de knop, maar nooit buiten het scherm.
+        function zetNeer() {
+            if (!root.uitleg)
+                return
+            const sb = screen ? screen.width : 1280
+            const sh = screen ? screen.height : 800
+            schil.plaats(uitlegVenster, Math.round(Math.max(8, Math.min(root.uitleg.x - width / 2, sb - width - 8))),
+                         sh - root.paneelHoogte - height - 8)
+        }
+        onWidthChanged: zetNeer()
+        onHeightChanged: zetNeer()
+        Connections {
+            target: root
+            function onUitlegChanged() { uitlegVenster.zetNeer() }
+        }
+        Rectangle {
+            anchors.fill: parent
+            radius: 8
+            color: root.o.vlak
+            border.color: root.o.rand
+            Text {
+                id: uitlegTekst
+                objectName: "uitlegTekst"
+                x: 12
+                y: 8
+                width: Math.min(implicitWidth, 336)
+                text: root.uitleg ? root.uitleg.tekst : ""
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                maximumLineCount: 6
+                elide: Text.ElideRight
+                color: root.o.tekst
+                font.pixelSize: 13
+            }
+        }
     }
 
     // ------------------------------------------------------------------------------------- volume, helderheid (OSD)

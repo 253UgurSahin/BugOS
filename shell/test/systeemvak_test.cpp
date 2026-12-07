@@ -55,6 +55,7 @@ public:
     QString naam = QStringLiteral("steam");
     VakPixmaps pixmaps;
     QString menuPad = QStringLiteral("/MenuBar");
+    QString tipTekst = QStringLiteral("Draait");
     int geactiveerd = 0;
 
     QString id() const { return QStringLiteral("nep"); }
@@ -65,7 +66,7 @@ public:
     VakPixmaps iconPixmap() const { return pixmaps; }
     bool itemIsMenu() const { return false; }
     QDBusObjectPath menu() const { return QDBusObjectPath(menuPad); }
-    VakTooltip toolTip() const { return VakTooltip{QString(), {}, titel, QStringLiteral("Draait")}; }
+    VakTooltip toolTip() const { return VakTooltip{QString(), {}, titel, tipTekst}; }
 
 public Q_SLOTS:
     Q_SCRIPTABLE void Activate(int, int) { ++geactiveerd; }
@@ -202,6 +203,12 @@ int main(int argc, char *argv[])
                                            QStringLiteral("NewTitle")));
     klopt(wacht([&] { return rol(0, Systeemvak::TitelRol).toString() == QLatin1String("Nieuwe titel"); }),
           "NewTitle: de schil leest de app opnieuw");
+    // Opmaak in de uitleg (sommige apps sturen HTML): gewone tekst, zonder tags.
+    item1.tipTekst = QStringLiteral("<b>3</b> nieuwe berichten<br/>Tom &amp; Jerry");
+    appBus.send(QDBusMessage::createSignal(QStringLiteral("/StatusNotifierItem"), QStringLiteral("org.kde.StatusNotifierItem"),
+                                           QStringLiteral("NewToolTip")));
+    klopt(wacht([&] { return rol(0, Systeemvak::UitlegRol).toString() == QLatin1String("Nieuwe titel\n3 nieuwe berichten\nTom & Jerry"); }),
+          "NewToolTip: de uitleg zonder opmaak (<b>, <br/>, &amp;)");
 
     // De verbinding gaat pas echt dicht als niemand hem meer vasthoudt (ook appBus hier niet).
     appBus = QDBusConnection(QStringLiteral("niets"));
