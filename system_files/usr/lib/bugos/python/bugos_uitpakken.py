@@ -2,10 +2,12 @@
 
 - bekijken wat er in een zip, 7z, rar, tar(.gz/.bz2/.xz/.zst), iso of los .gz-bestand zit;
 - veilig uitpakken: nooit iets buiten de map die je koos (geen '../', geen '/etc/...', geen link naar buiten);
-- inpakken als zip (zoals 'Comprimeren tot ZIP-bestand' in Windows).
+- inpakken als zip (zoals 'Comprimeren tot ZIP-bestand' in Windows);
+- packing as 7z, tar.gz or tar.xz too, and a zip with a password (AES-256), so Ark is never needed.
 
 Lezen gaat met libarchive (in de basis van Fedora: Ark, rpm-ostree en flatpak gebruiken het ook), via ctypes. Is die
 er niet, dan kan Python zelf nog zip en tar (BUGOS_GEEN_LIBARCHIVE=1 zet dat aan voor de tests).
+Writing a 7z or a zip with a password also goes through libarchive; zip, tar.gz and tar.xz Python can do on its own.
 """
 from __future__ import annotations
 
@@ -682,11 +684,36 @@ def _weg(pad: Path) -> None:
 
 # ===================================================================================================== inpakken
 
-def zip_naam(bronnen: list[Path]) -> Path:
-    """Waar 'Inpakken als zip' het nieuwe bestand zet: naast het eerste, met diens naam (zoals Windows)."""
+# The formats you can pack into: key -> (extension, name, nl, en). zip first: it opens everywhere.
+PACK_FORMATS = {
+    "zip": (".zip", "zip", "Opent overal: Windows, Mac, je telefoon.", "Opens everywhere: Windows, Mac, your phone."),
+    "7z": (".7z", "7z", "Het kleinst. Op Windows heb je 7-Zip nodig om het te openen.",
+           "The smallest. On Windows you need 7-Zip to open it."),
+    "tar.gz": (".tar.gz", "tar.gz", "Gewoon op Linux en Mac. Snel.", "Common on Linux and Mac. Fast."),
+    "tar.xz": (".tar.xz", "tar.xz", "Zoals tar.gz, maar kleiner en trager.", "Like tar.gz, but smaller and slower."),
+}
+
+
+def pack_formats() -> list[str]:
+    """The formats that can be made on this computer: 7z needs libarchive, the rest Python does itself."""
+    return [k for k in PACK_FORMATS if k != "7z" or _write_lib() is not None]
+
+
+def can_password(fmt: str) -> bool:
+    """Only a zip gets a password (AES-256, which 7-Zip, WinRAR and Ark open). It needs libarchive."""
+    return fmt == "zip" and _write_lib() is not None
+
+
+def pack_name(bronnen: list[Path], fmt: str = "zip") -> Path:
+    """Where packing puts the new file: next to the first one, with its name (like Windows)."""
     eerste = bronnen[0]
     naam = eerste.name if eerste.is_dir() else (eerste.stem or eerste.name)
-    return vrije_naam(eerste.parent / f"{naam}.zip")
+    return vrije_naam(eerste.parent / f"{naam}{PACK_FORMATS[fmt][0]}")
+
+
+def zip_naam(bronnen: list[Path]) -> Path:
+    """Waar 'Inpakken als zip' het nieuwe bestand zet: naast het eerste, met diens naam (zoals Windows)."""
+    return pack_name(bronnen, "zip")
 
 
 def _alle_bestanden(bronnen: list[Path]) -> list[tuple[Path, str]]:
@@ -713,43 +740,33 @@ def _alle_bestanden(bronnen: list[Path]) -> list[tuple[Path, str]]:
 
 
 def inpakken(bronnen: list[str | os.PathLike], doel: str | os.PathLike,
-             voortgang: Callable[[int, str], None] | None = None, stop: Callable[[], bool] | None = None) -> int:
-    """Bestanden en mappen samen in één zip (eerst ernaast, dan in één keer). Geeft het aantal bestanden."""
+             voortgang: Callable[[int, str], None] | None = None, stop: Callable[[], bool] | None = None,
+             fmt: str = "zip", password: str | None = None) -> int:
+    """Bestanden en mappen samen in één archief (eerst ernaast, dan in één keer). Geeft het aantal bestanden.
+
+    fmt: a key of PACK_FORMATS. password: only for a zip (see can_password); it goes straight to libarchive and is
+    never written anywhere else."""
+    if fmt not in PACK_FORMATS:
+        raise ValueError(fmt)
+    if password and not can_password(fmt):
+        raise Fout("onbekend", "no password for this format")
     bronnen = [Path(b) for b in bronnen]
     doel = Path(doel)
     lijst_ = _alle_bestanden(bronnen)
     if not lijst_:
         raise Fout("onbekend", "niets")
-    gedaan = 0
-    aantal = 0
     try:
-        fd, tijdelijk = tempfile.mkstemp(prefix=".bugos-inpak-", suffix=".zip", dir=doel.parent)
+        fd, tijdelijk = tempfile.mkstemp(prefix=".bugos-inpak-", suffix=PACK_FORMATS[fmt][0], dir=doel.parent)
         os.close(fd)
     except OSError as e:
         raise Fout("ruimte" if e.errno == errno.ENOSPC else "schrijven", str(e)) from None
     try:
-        with zipfile.ZipFile(tijdelijk, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6,
-                             allowZip64=True) as z:
-            for pad, naam in lijst_:
-                if stop is not None and stop():
-                    raise Fout("stop")
-                if naam.endswith("/"):
-                    z.writestr(zipfile.ZipInfo.from_file(pad, naam), b"")
-                    continue
-                info = zipfile.ZipInfo.from_file(pad, naam)
-                info.compress_type = zipfile.ZIP_DEFLATED
-                with open(pad, "rb") as bron, z.open(info, "w", force_zip64=True) as uit:
-                    while True:
-                        blok = bron.read(BLOK)
-                        if not blok:
-                            break
-                        uit.write(blok)
-                        gedaan += len(blok)
-                        if voortgang is not None:
-                            voortgang(gedaan, naam)
-                        if stop is not None and stop():
-                            raise Fout("stop")
-                aantal += 1
+        if fmt == "7z" or password:
+            aantal = _pack_libarchive(lijst_, tijdelijk, fmt, password, voortgang, stop)
+        elif fmt.startswith("tar."):
+            aantal = _pack_tar(lijst_, tijdelijk, fmt, voortgang, stop)
+        else:
+            aantal = _pack_zip(lijst_, tijdelijk, voortgang, stop)
         os.chmod(tijdelijk, 0o644)
         os.replace(tijdelijk, doel)
     except BaseException as e:
@@ -760,6 +777,178 @@ def inpakken(bronnen: list[str | os.PathLike], doel: str | os.PathLike,
         if isinstance(e, OSError):
             raise Fout("ruimte" if e.errno == errno.ENOSPC else "schrijven", str(e)) from None
         raise
+    return aantal
+
+
+def _pack_zip(lijst_: list[tuple[Path, str]], tijdelijk: str, voortgang, stop) -> int:
+    gedaan = 0
+    aantal = 0
+    with zipfile.ZipFile(tijdelijk, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6,
+                         allowZip64=True) as z:
+        for pad, naam in lijst_:
+            if stop is not None and stop():
+                raise Fout("stop")
+            if naam.endswith("/"):
+                z.writestr(zipfile.ZipInfo.from_file(pad, naam), b"")
+                continue
+            info = zipfile.ZipInfo.from_file(pad, naam)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            with open(pad, "rb") as bron, z.open(info, "w", force_zip64=True) as uit:
+                while True:
+                    blok = bron.read(BLOK)
+                    if not blok:
+                        break
+                    uit.write(blok)
+                    gedaan += len(blok)
+                    if voortgang is not None:
+                        voortgang(gedaan, naam)
+                    if stop is not None and stop():
+                        raise Fout("stop")
+            aantal += 1
+    return aantal
+
+
+class _Counting:
+    """A file you read from that reports how far it is, and stops when you ask (for tarfile)."""
+
+    def __init__(self, f, naam: str, start: int, voortgang, stop):
+        self.f, self.naam, self.gedaan, self.voortgang, self.stop = f, naam, start, voortgang, stop
+
+    def read(self, n: int = -1) -> bytes:
+        if self.stop is not None and self.stop():
+            raise Fout("stop")
+        blok = self.f.read(n if n is not None and 0 <= n <= BLOK else BLOK)
+        self.gedaan += len(blok)
+        if blok and self.voortgang is not None:
+            self.voortgang(self.gedaan, self.naam)
+        return blok
+
+
+def _pack_tar(lijst_: list[tuple[Path, str]], tijdelijk: str, fmt: str, voortgang, stop) -> int:
+    gedaan = 0
+    aantal = 0
+    mode = "w:gz" if fmt == "tar.gz" else "w:xz"
+    with tarfile.open(tijdelijk, mode, format=tarfile.PAX_FORMAT) as tar:
+        for pad, naam in lijst_:
+            if stop is not None and stop():
+                raise Fout("stop")
+            st = pad.stat()
+            info = tarfile.TarInfo(naam.rstrip("/"))
+            info.mtime = int(st.st_mtime)
+            if naam.endswith("/"):
+                info.type = tarfile.DIRTYPE
+                info.mode = 0o755
+                tar.addfile(info)
+                continue
+            info.type = tarfile.REGTYPE
+            info.mode = stat.S_IMODE(st.st_mode) or 0o644
+            info.size = st.st_size
+            with open(pad, "rb") as bron:
+                teller = _Counting(bron, naam, gedaan, voortgang, stop)
+                tar.addfile(info, teller)
+                gedaan = teller.gedaan
+            aantal += 1
+    return aantal
+
+
+def _write_lib() -> ctypes.CDLL | None:
+    """libarchive with its write functions bound (for 7z and a zip with a password), or None."""
+    lib = libarchive()
+    if lib is None:
+        return None
+    ok = getattr(lib, "_bugos_write_ok", None)
+    if ok is None:
+        p, i, s, i64, u = ctypes.c_void_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_int64, ctypes.c_uint
+        ok = True
+        try:
+            for naam_, res, args in (
+                    ("archive_write_new", p, []), ("archive_write_free", i, [p]),
+                    ("archive_write_set_format_7zip", i, [p]), ("archive_write_set_format_zip", i, [p]),
+                    ("archive_write_set_options", i, [p, s]), ("archive_write_set_passphrase", i, [p, s]),
+                    ("archive_write_open_filename", i, [p, s]), ("archive_write_header", i, [p, p]),
+                    ("archive_write_data", ctypes.c_ssize_t, [p, p, ctypes.c_size_t]),
+                    ("archive_write_finish_entry", i, [p]), ("archive_write_close", i, [p]),
+                    ("archive_errno", i, [p]),
+                    ("archive_entry_new", p, []), ("archive_entry_free", None, [p]),
+                    ("archive_entry_set_pathname_utf8", None, [p, s]), ("archive_entry_set_size", None, [p, i64]),
+                    ("archive_entry_set_filetype", None, [p, u]), ("archive_entry_set_perm", None, [p, u]),
+                    ("archive_entry_set_mtime", None, [p, ctypes.c_long, ctypes.c_long])):
+                f = getattr(lib, naam_)
+                f.restype = res
+                f.argtypes = args
+        except AttributeError:
+            ok = False
+        lib._bugos_write_ok = ok
+    return lib if ok else None
+
+
+def _pack_libarchive(lijst_: list[tuple[Path, str]], tijdelijk: str, fmt: str, password: str | None,
+                     voortgang, stop) -> int:
+    lib = _write_lib()
+    if lib is None:
+        raise Fout("onbekend", "libarchive missing")
+    a = lib.archive_write_new()
+    if not a:
+        raise MemoryError
+
+    def check(code: int, waar: str) -> None:
+        if code < ARCHIVE_WARN:
+            if lib.archive_errno(a) == errno.ENOSPC:
+                raise Fout("ruimte", waar)
+            raise Fout("schrijven", waar)
+
+    gedaan = 0
+    aantal = 0
+    entry = None
+    try:
+        if fmt == "7z":
+            check(lib.archive_write_set_format_7zip(a), "format")
+            check(lib.archive_write_set_options(a, b"compression=lzma2"), "options")
+        else:
+            check(lib.archive_write_set_format_zip(a), "format")
+        if password:
+            check(lib.archive_write_set_options(a, b"zip:encryption=aes256"), "encryption")
+            check(lib.archive_write_set_passphrase(a, password.encode("utf-8")), "passphrase")
+        check(lib.archive_write_open_filename(a, os.fsencode(tijdelijk)), "open")
+        buf = ctypes.create_string_buffer(BLOK)
+        for pad, naam in lijst_:
+            if stop is not None and stop():
+                raise Fout("stop")
+            st = pad.stat()
+            entry = lib.archive_entry_new()
+            lib.archive_entry_set_pathname_utf8(entry, naam.rstrip("/").encode("utf-8", "surrogateescape"))
+            lib.archive_entry_set_mtime(entry, int(st.st_mtime), 0)
+            if naam.endswith("/"):
+                lib.archive_entry_set_filetype(entry, AE_IFDIR)
+                lib.archive_entry_set_perm(entry, 0o755)
+                lib.archive_entry_set_size(entry, 0)
+                check(lib.archive_write_header(a, entry), "header")
+            else:
+                lib.archive_entry_set_filetype(entry, AE_IFREG)
+                lib.archive_entry_set_perm(entry, stat.S_IMODE(st.st_mode) or 0o644)
+                lib.archive_entry_set_size(entry, st.st_size)
+                check(lib.archive_write_header(a, entry), "header")
+                with open(pad, "rb") as bron:
+                    while True:
+                        n = bron.readinto(buf)
+                        if not n:
+                            break
+                        if lib.archive_write_data(a, buf, n) < 0:
+                            check(ARCHIVE_FATAL, "data")
+                        gedaan += n
+                        if voortgang is not None:
+                            voortgang(gedaan, naam)
+                        if stop is not None and stop():
+                            raise Fout("stop")
+                aantal += 1
+            check(lib.archive_write_finish_entry(a), "entry")
+            lib.archive_entry_free(entry)
+            entry = None
+        check(lib.archive_write_close(a), "close")
+    finally:
+        if entry is not None:
+            lib.archive_entry_free(entry)
+        lib.archive_write_free(a)
     return aantal
 
 

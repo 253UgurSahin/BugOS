@@ -130,7 +130,7 @@ class Bewerken:
         """Het menu onder de rechtermuisknop, zoals in de Verkenner van Windows (C-01). Dezelfde acties als de
         knoppenbalk onderin en de knoppen bovenin: niets dat alleen hier kan.
 
-          op een tegel:  Openen, Openen met ▸, (Alles uitpakken), Inpakken als zip, Knippen, Kopiëren,
+          op een tegel:  Openen, Openen met ▸, (Alles uitpakken), Inpakken als zip, Inpakken als…, Knippen, Kopiëren,
                          Naam wijzigen, Weggooien, Eigenschappen
           op leeg vlak:  Nieuwe map, Nieuw tekstbestand, Plakken (als er iets gekopieerd is), Sorteren op ▸
           prullenbak:    Zet terug, Prullenbak leegmaken
@@ -187,6 +187,9 @@ class Bewerken:
                       lambda a=archieven: start("bugos-uitpakken", "--uitpakken", *map(str, a)))
             actie("doos", t("Inpakken als zip", "Compress to zip"),
                   lambda g=list(gekozen): start("bugos-uitpakken", "--inpakken", *map(str, g)))
+            # Another format (7z, tar.gz, tar.xz) or a zip with a password: Archives asks first.
+            actie("doos", t("Inpakken als…", "Compress as…"),
+                  lambda g=list(gekozen): start("bugos-uitpakken", "--inpakken-als", *map(str, g)))
             m.addSeparator()
             actie("schaar", t("Knippen", "Cut"), self.knip)
             actie("kopieer", t("Kopiëren", "Copy"), self.kopieer)

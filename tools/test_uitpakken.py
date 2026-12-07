@@ -349,6 +349,56 @@ def logica(soort: str) -> None:
         klopt(e.soort == "stop" and not (d / "stop.zip").exists() and not list(d.glob(".bugos-inpak*")),
               "inpakken stoppen: geen halve zip")
 
+    # Packing as 7z, tar.gz and tar.xz (7z and a password need libarchive).
+    met_lib = up.libarchive() is not None
+    klopt(up.pack_formats() == (["zip", "7z", "tar.gz", "tar.xz"] if met_lib else ["zip", "tar.gz", "tar.xz"]),
+          f"formats to pack: {up.pack_formats()}")
+    klopt(up.can_password("zip") == met_lib and not up.can_password("7z") and not up.can_password("tar.gz"),
+          "a password: only for a zip, with libarchive")
+    bronnen = [d / "boek", d / "foto.jpg"]
+    for fmt in up.pack_formats():
+        doel = up.pack_name(bronnen, fmt)
+        stappen = []
+        n = up.inpakken(bronnen, doel, voortgang=lambda g, _n, s=stappen: s.append(g), fmt=fmt)
+        uit = nieuwe_map()
+        up.uitpakken(doel, uit)
+        klopt(doel.name.startswith("boek") and doel.name.endswith(up.PACK_FORMATS[fmt][0]) and n == 5
+              and (uit / "boek/groot.bin").read_bytes() == GROOT and (uit / "foto.jpg").read_bytes() == b"jpg"
+              and (uit / "boek/hoofdstuk/b.txt").exists() and stappen[-1] == up.inpak_grootte(bronnen),
+              f"pack as {fmt}: '{doel.name}', everything back out")
+        try:
+            up.inpakken([d / "boek"], d / f"stop{up.PACK_FORMATS[fmt][0]}", stop=lambda: True, fmt=fmt)
+            klopt(False, f"stop {fmt}: no error?")
+        except up.Fout as e:
+            klopt(e.soort == "stop" and not list(d.glob("stop*")) and not list(d.glob(".bugos-inpak*")),
+                  f"stop packing {fmt}: no half file")
+    if fmt == "tar.xz":
+        with tarfile.open(d / "boek.tar.xz") as tar:
+            leden = {m.name: m for m in tar.getmembers()}
+            klopt(leden["boek/script.sh"].mode & 0o100 and leden["boek/hoofdstuk"].isdir(),
+                  "tar keeps a script runnable and folders as folders")
+    if met_lib:
+        doel = d / "geheim-nieuw.zip"
+        up.inpakken([d / "boek"], doel, password="Gëheim 7")
+        klopt(all(i.versleuteld for i in up.lijst(doel) if not i.map), "a zip with a password: every file locked")
+        try:
+            up.uitpakken(doel, nieuwe_map(), "fout")
+            klopt(False, "wrong password: no error?")
+        except up.Fout as e:
+            klopt(e.soort == "wachtwoord", "wrong password: 'wachtwoord'")
+        uit = nieuwe_map()
+        up.uitpakken(doel, uit, "Gëheim 7")
+        klopt((uit / "boek/groot.bin").read_bytes() == GROOT, "the right password: everything out")
+        if shutil.which("unzip"):
+            r = subprocess.run(["unzip", "-l", str(doel)], capture_output=True, text=True, check=False)
+            klopt(r.returncode == 0 and "boek/a.txt" in r.stdout, "unzip can read it as well")
+    else:
+        try:
+            up.inpakken([d / "boek"], d / "x.zip", password="a")
+            klopt(False, "a password without libarchive: no error?")
+        except up.Fout as e:
+            klopt(e.soort == "onbekend" and not (d / "x.zip").exists(), "a password without libarchive: refused")
+
 
 up._LIB = False
 klopt(up.libarchive() is not None, "libarchive is er (zoals op BugOS)")
@@ -678,6 +728,71 @@ klopt(wacht(lambda: not w4.isVisible(), 8000) and (B / "map.zip").exists(), "--i
 with zipfile.ZipFile(B / "map.zip") as z:
     klopt(set(z.namelist()) == {"map/", "map/c.txt", "los.zip"}, f"met alles erin ({z.namelist()})")
 klopt(gestart == [("bugos-files", str(B / "map.zip"))], "Bestanden laat de zip zien")
+
+# --inpakken-als: first the PackDialog (name, format, password).
+dialogen: list = []
+
+
+def nep_exec(d, doe=None):
+    dialogen.append(d)
+    return (doe or (lambda _d: QDialog.DialogCode.Rejected))(d)
+
+
+from PySide6.QtWidgets import QDialog  # noqa: E402
+
+rk.PackDialog.exec = lambda d: nep_exec(d)
+gestart.clear()
+w6 = rk.Uitpakken(["--inpakken-als", str(B / "map")])
+w6.show()
+klopt(wacht(lambda: not w6.isVisible(), 8000) and dialogen and not list(B.glob("map (2)*")),
+      "--inpakken-als, cancelled: nothing made, closed")
+d = dialogen[-1]
+klopt(d.fmt() == "zip" and d.naam.text() == "map (2)" and d.ext.text() == ".zip" and d.ja.isEnabled(),
+      f"the dialog: zip, name 'map (2)' ({d.naam.text()}{d.ext.text()})")
+klopt(not d.ww.isVisible() and d.slot.isEnabled(), "no password fields until you switch it on")
+
+
+def kies(d, fmt="7z", naam="Mijn pakket", ww=None):
+    d.naam.setText(naam)
+    d.kaarten[fmt].click()
+    if ww:
+        d.slot.schuif.setChecked(True)
+        d.ww.setText(ww[0])
+        d.ww2.setText(ww[1])
+    return QDialog.DialogCode.Accepted if d.ja.isEnabled() else QDialog.DialogCode.Rejected
+
+
+rk.PackDialog.exec = lambda d: nep_exec(d, lambda d_: kies(d_, "7z"))
+w7 = rk.Uitpakken(["--inpakken-als", str(B / "map")])
+w7.show()
+klopt(wacht(lambda: not w7.isVisible(), 8000) and (B / "Mijn pakket.7z").exists(),
+      "--inpakken-als 7z: 'Mijn pakket.7z', and closed")
+d = dialogen[-1]
+klopt(d.ext.text() == ".7z" and not d.slot.isEnabled() and "zip" in d.slot_uitleg.text(),
+      f"7z: no password ('{d.slot_uitleg.text()}')")
+klopt(gestart[-1] == ("bugos-files", str(B / "Mijn pakket.7z")), "Files shows the new 7z")
+
+# A zip with a password: both fields must match.
+d = rk.PackDialog(None, [B / "map"])
+d.slot.schuif.setChecked(True)
+klopt(d.ww.isVisibleTo(d) and not d.ja.isEnabled(), "password on: two fields, 'Compress' waits")
+d.ww.setText("abc")
+d.ww2.setText("abd")
+klopt(not d.ja.isEnabled() and d.ww_fout.text(), f"not the same: '{d.ww_fout.text()}'")
+d.ww2.setText("abc")
+klopt(d.ja.isEnabled() and d.password() == "abc" and not d.ww_fout.text(), "the same: OK")
+d.kaarten["tar.gz"].click()
+klopt(d.password() is None and not d.slot.schuif.isChecked() and d.target().name == "map (2).tar.gz",
+      "another format: the password is gone")
+d.naam.setText("a/b")
+klopt(not d.ja.isEnabled(), "a name with '/': not allowed")
+d.close()
+
+rk.PackDialog.exec = lambda d: nep_exec(d, lambda d_: kies(d_, "zip", "Slot", ("Zeer geheim", "Zeer geheim")))
+w8 = rk.Uitpakken(["--inpakken-als", str(B / "map")])
+w8.show()
+klopt(wacht(lambda: not w8.isVisible(), 8000) and (B / "Slot.zip").exists()
+      and all(i.versleuteld for i in up.lijst(B / "Slot.zip") if not i.map), "--inpakken-als with a password")
 
 if HEEFT_ZIP:
     shutil.copy(A / "geheim.zip", B / "geheim.zip")

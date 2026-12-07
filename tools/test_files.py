@@ -879,9 +879,10 @@ def _idx(naam):
 # C-01: het menu op een tegel en op het lege vlak, zoals in de Verkenner van Windows.
 _punt = venster.lijst.visualRect(_idx("brief.txt")).center()
 _m = venster.maak_menu(_punt)
-klopt(_teksten(_m) == ["Openen", "Openen met", "Inpakken als zip", "Knippen", "Kopiëren", "Naam wijzigen",
-                       "Weggooien", "Eigenschappen"] and venster.gekozen() == [_c / "brief.txt"],
-      f"C-01: rechts op een bestand: Openen, Openen met, Inpakken als zip, Knippen, Kopiëren, Naam wijzigen, "
+klopt(_teksten(_m) == ["Openen", "Openen met", "Inpakken als zip", "Inpakken als…", "Knippen", "Kopiëren",
+                       "Naam wijzigen", "Weggooien", "Eigenschappen"] and venster.gekozen() == [_c / "brief.txt"],
+      f"C-01: rechts op een bestand: Openen, Openen met, Inpakken als zip, Inpakken als…, Knippen, Kopiëren, "
+      f"Naam wijzigen, "
       f"Prullenbak, Eigenschappen ({_teksten(_m)})")
 # Een zip: ook 'Alles uitpakken' (zoals Windows). Beide gaan naar bugos-uitpakken.
 import zipfile as _zipfile  # noqa: E402
@@ -899,10 +900,12 @@ _bew_zip.start = lambda *cmd: _zip_gestart.append(cmd) or True
 _acties = {a.text(): a for a in _m.actions()}
 _acties["Alles uitpakken"].trigger()
 _acties["Inpakken als zip"].trigger()
+_acties["Inpakken als…"].trigger()
 _bew_zip.start = _zip_oud
 klopt(_zip_gestart == [("bugos-uitpakken", "--uitpakken", str(_c / "pakket.zip")),
-                       ("bugos-uitpakken", "--inpakken", str(_c / "pakket.zip"))],
-      f"'Alles uitpakken' en 'Inpakken als zip' starten Uitpakken ({_zip_gestart})")
+                       ("bugos-uitpakken", "--inpakken", str(_c / "pakket.zip")),
+                       ("bugos-uitpakken", "--inpakken-als", str(_c / "pakket.zip"))],
+      f"'Alles uitpakken', 'Inpakken als zip' and 'Inpakken als…' start Archives ({_zip_gestart})")
 (_c / "pakket.zip").unlink()
 for _ in range(40):
     app.processEvents()

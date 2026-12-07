@@ -4,6 +4,8 @@
     bugos-uitpakken [archief]                 kijken wat erin zit
     bugos-uitpakken --uitpakken archief ...   meteen alles uitpakken (Bestanden: 'Alles uitpakken')
     bugos-uitpakken --inpakken pad ...        samen in één zip zetten (Bestanden: 'Inpakken als zip')
+    bugos-uitpakken --inpakken-als path ...   choose zip, 7z, tar.gz or tar.xz and a password first
+                                              (Files: 'Compress as...')
 
 Jip-en-Janneke:
   - Dubbelklik op een zip: je ziet wat erin zit, als mappen en bestanden. Dubbelklik op een bestand om het te openen.
@@ -25,16 +27,18 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_ui  # noqa: E402
 import bugos_uitpakken as up  # noqa: E402
-from bugos_ui import (K, Banner, Knop, label, lijn_icoon, maak_app, ronde_knop, start, t, uitvoeren,  # noqa: E402
-                      vraag_ja, vraag_tekst)
+from bugos_ui import (K, Banner, KeuzeKaart, Knop, SchakelRij, label, lijn_icoon, maak_app, ronde_knop,  # noqa: E402
+                      sectie, start, t, uitvoeren, vraag_ja, vraag_tekst)
+from bugos_shell import als_dialoog  # noqa: E402
 from bugos_files_plekken import AFBEELDING, SOORTEN  # noqa: E402
 from bugos_files_tegels import teken_papier  # noqa: E402
 from PySide6.QtCore import (QItemSelectionModel, QMimeData, QRectF, QSize, QStandardPaths, Qt, QThread,  # noqa: E402
                             QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QDrag, QFont, QIcon, QKeySequence, QPainter,  # noqa: E402
                            QPainterPath, QPen, QPixmap)
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QFrame, QHBoxLayout,  # noqa: E402
-                               QHeaderView, QMenu, QProgressBar, QPushButton, QStackedWidget, QStyle,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QDialog, QFileDialog,  # noqa: E402
+                               QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu,
+                               QProgressBar, QPushButton, QStackedWidget, QStyle,
                                QStyledItemDelegate, QStyleOptionViewItem, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
@@ -355,6 +359,7 @@ class Uitpakken(QWidget):
         self.totaal = 0
         self.na_klus = None           # wat er na het uitpakken gebeurt
         self.modus = "kijken"         # of 'uitpakken'/'inpakken': het venster sluit als het klaar is
+        self.last_format = "zip"      # what PackDialog chose last time (for the next time in this window)
         self._melding_klok = QTimer(self, singleShot=True, interval=9000, timeout=lambda: self.melding(""))
 
         lay = QVBoxLayout(self)
@@ -460,7 +465,10 @@ class Uitpakken(QWidget):
         ruim_op(tijdelijke_map())
 
         paden = [a for a in args if a and not a.startswith("-")]
-        if "--inpakken" in args and paden:
+        if "--inpakken-als" in args and paden:
+            self.modus = "inpakken"
+            QTimer.singleShot(0, lambda: self.inpakken_als([Path(p) for p in paden]))
+        elif "--inpakken" in args and paden:
             self.modus = "inpakken"
             QTimer.singleShot(0, lambda: self.inpakken([Path(p) for p in paden]))
         elif "--uitpakken" in args and paden:
@@ -508,7 +516,7 @@ class Uitpakken(QWidget):
         knoppen.addStretch(1)
         self.k_leeg_open = Knop(t("Archief openen", "Open archive"), "hoofd", "lijn:map_open", groot=True)
         self.k_leeg_open.clicked.connect(self.openen)
-        self.k_leeg_inpak = Knop(t("Inpakken als zip…", "Compress to zip…"), "gewoon", "lijn:doos", groot=True)
+        self.k_leeg_inpak = Knop(t("Inpakken…", "Compress…"), "gewoon", "lijn:doos", groot=True)
         self.k_leeg_inpak.clicked.connect(self.kies_om_in_te_pakken)
         knoppen.addWidget(self.k_leeg_open)
         knoppen.addWidget(self.k_leeg_inpak)
@@ -1073,7 +1081,7 @@ class Uitpakken(QWidget):
         a.triggered.connect(lambda: start("bugos-files", str(self.archief)))
         a.setEnabled(self.archief is not None)
         m.addSeparator()
-        a = m.addAction(lijn_icoon("doos", "tekst", 18, gekozen=None), t("Inpakken als zip…", "Compress to zip…"))
+        a = m.addAction(lijn_icoon("doos", "tekst", 18, gekozen=None), t("Inpakken…", "Compress…"))
         a.triggered.connect(self.kies_om_in_te_pakken)
         a.setEnabled(self.klus is None)
         m.exec(self.k_meer.mapToGlobal(self.k_meer.rect().bottomLeft()))
@@ -1131,11 +1139,28 @@ class Uitpakken(QWidget):
     # --------------------------------------------------------------------------------------------- inpakken
     def kies_om_in_te_pakken(self) -> None:
         begin = str(self.archief.parent) if self.archief else str(Path.home())
-        paden, _f = QFileDialog.getOpenFileNames(self, t("Wat moet er in de zip?", "What goes in the zip?"), begin)
+        paden, _f = QFileDialog.getOpenFileNames(self, t("Wat moet erin?", "What goes in?"), begin)
         if paden:
-            self.inpakken([Path(p) for p in paden])
+            self.inpakken_als([Path(p) for p in paden])
 
-    def inpakken(self, bronnen: list[Path]) -> None:
+    def inpakken_als(self, bronnen: list[Path]) -> None:
+        """First ask the name, the format and maybe a password (PackDialog), then pack."""
+        if self.klus is not None:
+            return
+        bronnen = [b.absolute() for b in bronnen if b.exists()]
+        if not bronnen:
+            self.inpakken(bronnen)   # says the files are gone
+            return
+        d = PackDialog(self, bronnen, self.last_format)
+        if d.exec() != QDialog.DialogCode.Accepted:
+            if self.modus == "inpakken":
+                self.close()
+            return
+        self.last_format = d.fmt()
+        self.inpakken(bronnen, d.fmt(), d.password(), d.target())
+
+    def inpakken(self, bronnen: list[Path], fmt: str = "zip", password: str | None = None,
+                 doel: Path | None = None) -> None:
         if self.klus is not None:
             return
         bronnen = [b.absolute() for b in bronnen if b.exists()]
@@ -1144,12 +1169,12 @@ class Uitpakken(QWidget):
             if self.modus == "inpakken":
                 self._toon_klaar_scherm()
             return
-        doel = up.zip_naam(bronnen)
+        doel = doel or up.pack_name(bronnen, fmt)
         totaal = up.inpak_grootte(bronnen)
         self._toon_bezig(t(f"Inpakken in '{doel.name}'…", f"Compressing into '{doel.name}'…"), totaal)
 
         def doe(k: Klus):
-            return up.inpakken(bronnen, doel, voortgang=k.meld, stop=lambda: k.gestopt)
+            return up.inpakken(bronnen, doel, voortgang=k.meld, stop=lambda: k.gestopt, fmt=fmt, password=password)
 
         def klaar(_aantal: int) -> None:
             if self.modus == "inpakken":
@@ -1215,6 +1240,169 @@ class Uitpakken(QWidget):
             self.klus.stop()
             self.klus.wait(5000)
         e.accept()
+
+
+class PackDialog(QDialog):
+    """Before packing: the name, the format (zip, 7z, tar.gz, tar.xz) and, for a zip, a password.
+
+    The password only lives in the two fields and in password(); it is never shown, logged or put on a command line."""
+
+    def __init__(self, ouder: QWidget | None, bronnen: list[Path], fmt: str = "zip"):
+        super().__init__(ouder)
+        als_dialoog(self)
+        self.bronnen = bronnen
+        self.setWindowTitle(t("Inpakken", "Compress"))
+        self.setMinimumWidth(bugos_ui.px(520))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 22, 24, 20)
+        lay.setSpacing(12)
+        lay.addWidget(label(t("Inpakken", "Compress"), "kop2"))
+        n = len(bronnen)
+        wat = bronnen[0].name if n == 1 else t(f"{n} onderdelen", f"{n} items")
+        grootte = up.inpak_grootte(bronnen)
+        self.uitleg = label(f"{wat} · {up.grootte_tekst(grootte)}", "sub")
+        lay.addWidget(self.uitleg)
+
+        lay.addWidget(sectie(t("Naam", "Name")))
+        rij = QHBoxLayout()
+        rij.setSpacing(8)
+        self.naam = QLineEdit(up.stam(up.pack_name(bronnen, "zip").name))
+        self.naam.setMinimumHeight(bugos_ui.px(36))
+        self.naam.setAccessibleName(t("Naam", "Name"))
+        self.naam.textChanged.connect(self._check)
+        self.ext = label("", "sub", wrap=False)
+        rij.addWidget(self.naam, 1)
+        rij.addWidget(self.ext)
+        lay.addLayout(rij)
+
+        lay.addWidget(sectie(t("Soort", "Format")))
+        raster = QGridLayout()
+        raster.setSpacing(8)
+        self.soorten = QButtonGroup(self)
+        self.soorten.setExclusive(True)
+        self.kaarten: dict[str, KeuzeKaart] = {}
+        for i, key in enumerate(up.pack_formats()):
+            _ext, naam, nl, en = up.PACK_FORMATS[key]
+            binnen = QWidget()
+            il = QVBoxLayout(binnen)
+            il.setContentsMargins(2, 0, 2, 0)
+            il.setSpacing(3)
+            il.addWidget(label(naam, "kop3", wrap=False))
+            il.addWidget(label(t(nl, en), "klein"))
+            il.addStretch(1)   # a one-line explanation stays at the top, like the others
+            kaart = KeuzeKaart(binnen)
+            kaart.setProperty("fmt", key)
+            self.soorten.addButton(kaart)
+            self.kaarten[key] = kaart
+            raster.addWidget(kaart, i // 2, i % 2)
+        lay.addLayout(raster)
+        self.soorten.buttonToggled.connect(lambda _k, aan: aan and self._soort_bij())
+
+        self.slot = SchakelRij(t("Met wachtwoord", "With a password"),
+                               t("Alleen wie het wachtwoord weet, kan het openen.",
+                                 "Only someone who knows the password can open it."), False, "lijn:slot")
+        self.slot.setProperty("kaart", "true")
+        self.slot_uitleg = next(x for x in self.slot.findChildren(QLabel) if x.text().startswith(
+            t("Alleen wie", "Only someone")))
+        self.slot.omgezet.connect(lambda _aan: self._soort_bij())
+        lay.addWidget(self.slot)
+        self.ww = QLineEdit()
+        self.ww2 = QLineEdit()
+        for veld, tekst in ((self.ww, t("Wachtwoord", "Password")), (self.ww2, t("Nog een keer", "Once more"))):
+            veld.setEchoMode(QLineEdit.EchoMode.Password)
+            veld.setPlaceholderText(tekst)
+            veld.setAccessibleName(tekst)
+            veld.setMinimumHeight(bugos_ui.px(36))
+            veld.textChanged.connect(self._check)
+            lay.addWidget(veld)
+        self.oog = Knop(t("Laten zien", "Show"), "stil", "lijn:oog")
+        self.oog.setCheckable(True)
+        self.oog.setAutoDefault(False)
+        self.oog.toggled.connect(self._laat_zien)
+        self.ww_fout = label("", "klein", wrap=False)
+        self.ww_fout.setStyleSheet(f"color: {K['fout']};")
+        onder = QHBoxLayout()
+        onder.addWidget(self.oog)
+        onder.addStretch(1)
+        onder.addWidget(self.ww_fout)
+        self.ww_onder = QWidget()
+        self.ww_onder.setLayout(onder)
+        onder.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.ww_onder)
+
+        lay.addSpacing(4)
+        knoppen = QHBoxLayout()
+        knoppen.setSpacing(8)
+        knoppen.addStretch(1)
+        self.nee = Knop(t("Annuleren", "Cancel"), "stil")
+        self.nee.clicked.connect(self.reject)
+        self.ja = Knop(t("Inpakken", "Compress"), "hoofd", "lijn:doos")
+        self.ja.setDefault(True)
+        self.ja.clicked.connect(self.accept)
+        knoppen.addWidget(self.nee)
+        knoppen.addWidget(self.ja)
+        lay.addLayout(knoppen)
+
+        (self.kaarten.get(fmt) or self.kaarten["zip"]).setChecked(True)
+        self._soort_bij()
+        self.naam.setFocus()
+        self.naam.selectAll()
+
+    def fmt(self) -> str:
+        knop = self.soorten.checkedButton()
+        return knop.property("fmt") if knop is not None else "zip"
+
+    def password(self) -> str | None:
+        if self.slot.schuif.isChecked() and up.can_password(self.fmt()):
+            return self.ww.text() or None
+        return None
+
+    def target(self) -> Path:
+        """The new file: the name you typed plus the extension, never over a file that is already there."""
+        naam = self.naam.text().strip()
+        return up.vrije_naam(self.bronnen[0].parent / f"{naam}{up.PACK_FORMATS[self.fmt()][0]}")
+
+    def _soort_bij(self) -> None:
+        fmt = self.fmt()
+        self.ext.setText(up.PACK_FORMATS[fmt][0])
+        kan = up.can_password(fmt)
+        self.slot.setEnabled(kan)
+        if not kan:
+            self.slot.schuif.zet_stil(False)
+            uitleg = (t("Alleen een zip kan een wachtwoord krijgen.", "Only a zip can get a password.")
+                      if up.can_password("zip") else
+                      t("Een wachtwoord kan op deze computer niet.", "A password is not possible on this computer."))
+        else:
+            uitleg = t("Alleen wie het wachtwoord weet, kan het openen.",
+                       "Only someone who knows the password can open it.")
+        self.slot_uitleg.setText(uitleg)
+        aan = self.slot.schuif.isChecked()
+        for w in (self.ww, self.ww2, self.ww_onder):
+            w.setVisible(aan)
+        if aan and not self.ww.text():
+            self.ww.setFocus()
+        self._check()
+        self.adjustSize()
+
+    def _laat_zien(self, aan: bool) -> None:
+        modus = QLineEdit.EchoMode.Normal if aan else QLineEdit.EchoMode.Password
+        self.ww.setEchoMode(modus)
+        self.ww2.setEchoMode(modus)
+
+    def _check(self) -> None:
+        naam = self.naam.text().strip()
+        goed = bool(naam) and "/" not in naam and naam.strip(".") != ""
+        fout = ""
+        if self.slot.schuif.isChecked():
+            if not self.ww.text():
+                goed = False
+            elif self.ww2.text() and self.ww2.text() != self.ww.text():
+                goed = False
+                fout = t("De twee zijn niet hetzelfde", "The two do not match")
+            elif self.ww2.text() != self.ww.text():
+                goed = False
+        self.ww_fout.setText(fout)
+        self.ja.setEnabled(goed)
 
 
 class QLocaleTekst:
