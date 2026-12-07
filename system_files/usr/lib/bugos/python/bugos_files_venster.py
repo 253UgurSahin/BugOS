@@ -8,20 +8,22 @@ navigeren, bewerken, Deze computer en schijven.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
-from bugos_ui import ActieBalk, Knop, Melding, Venster, Zijbalk, label, lijn_icoon, px, ronde_knop, start, t
+from bugos_ui import (ActieBalk, K, Knop, Melding, Venster, Zijbalk, label, lijn_pixmap, px, ronde_knop,
+                      start, t)
 from bugos_drives import Schijf, mooie_maat
 from bugos_files_plekken import PAD_ROL, bijzondere_mappen, schijf_van, thuis, vrije_ruimte
 from bugos_files_acties import Klus
-from bugos_files_tegels import Sorteerder, TegelTekenaar, Voorbeelden
+from bugos_files_tegels import Sorteerder, TegelTekenaar, Voorbeelden, teken_map
 from bugos_files_onderdelen import RechtsKlik, Zoekbalk, stijl
 from bugos_files_navigeren import Navigeren
 from bugos_files_bewerken import Bewerken, eigen_opener, laat_klembord_los
 from bugos_files_computer import Computer
 from bugos_files_schijven import Schijven
-from PySide6.QtCore import QDir, QEvent, QPoint, QRect, Qt, QThreadPool, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut, QStandardItemModel
+from PySide6.QtCore import QDir, QEvent, QPoint, QRect, QRectF, Qt, QThreadPool, QTimer, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QKeySequence, QPainter, QPixmap, QShortcut, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QFileSystemModel, QFrame, QHBoxLayout, QLabel, QListView, QScrollArea, QSizePolicy,
     QStackedWidget, QVBoxLayout, QWidget,
@@ -29,6 +31,30 @@ from PySide6.QtWidgets import (
 
 
 # ================================================================ venster ===
+
+def leeg_plaatje(icoon: str, map_: bool, dpr: float = 1.0) -> QPixmap:
+    """Het plaatje boven 'Deze map is leeg': een zachte cirkel met een grote map (of een prullenbak, een vergrootglas)."""
+    maat = px(120)
+    pm = QPixmap(int(maat * dpr), int(maat * dpr))
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(K["accent_zacht"]))
+    p.drawEllipse(QRectF(0, 0, maat, maat))
+    if map_:
+        r = QRectF(0, 0, maat * 0.52, maat * 0.41)
+        r.moveCenter(QRectF(0, 0, maat, maat).center())
+        teken_map(p, r)
+    else:
+        m = maat * 0.42
+        beeld = lijn_pixmap(icoon, QColor(K["accent"]), int(m * dpr), 2.0)
+        p.drawPixmap(QRectF((maat - m) / 2, (maat - m) / 2, m, m), beeld, QRectF(beeld.rect()))
+    p.end()
+    return pm
+
 
 class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
     def __init__(self, start: Path | None = None, kies: Path | None = None):
@@ -192,12 +218,18 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         ll.addStretch(1)
         self.leeg_beeld = QLabel()
         self.leeg_beeld.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.leeg_beeld.setContentsMargins(0, 0, 0, px(8))
         self.leeg_kop = label("", "kop2")
         self.leeg_kop.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.leeg_sub = label("", "sub")
         self.leeg_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         for w in (self.leeg_beeld, self.leeg_kop, self.leeg_sub):
             ll.addWidget(w)
+        ll.addSpacing(px(10))
+        # In een lege map meteen iets om te doen (zoals de lege staat in Windows: niet alleen een zin).
+        self.leeg_nieuw = Knop(t("Nieuwe map", "New folder"), "rand", "lijn:map-plus")
+        self.leeg_nieuw.clicked.connect(self.nieuwe_map)
+        ll.addWidget(self.leeg_nieuw, 0, Qt.AlignmentFlag.AlignHCenter)
         self.leeg.setAcceptDrops(True)  # "Sleep er iets naartoe": dat moet dan ook werken
         self.leeg.installEventFilter(self)
         # Ook in een lege map een menu (Nieuwe map, Nieuw tekstbestand, Plakken): daar staan geen tegels, dus het
@@ -284,16 +316,20 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         aantal = model.rowCount(self.lijst.rootIndex())
         gekozen = len(self.gekozen())
         if aantal == 0:
+            soort = "map"
             if self.in_prullenbak:
+                soort = "bak"
                 ic, kop, sub = "prullenbak", t("De prullenbak is leeg", "The trash is empty"), \
                     t("Wat je weggooit, komt eerst hier. Je kunt het terugzetten.", "What you delete comes here first. You can restore it.")
             elif self.sorteer.zoek:
-                ic, kop, sub = "map", t("Niks gevonden", "Nothing found"), \
+                soort = "zoek"
+                ic, kop, sub = "zoek", t("Niks gevonden", "Nothing found"), \
                     t(f"Er staat niks met '{self.zoek.text()}' in deze map.", f"Nothing with '{self.zoek.text()}' in this folder.")
             else:
                 ic, kop, sub = "map", t("Deze map is leeg", "This folder is empty"), \
                     t("Sleep er iets naartoe, of maak een nieuwe map.", "Drag something here, or make a new folder.")
-            self.leeg_beeld.setPixmap(lijn_icoon(ic, "tekst3", 56, gekozen=None).pixmap(56, 56))
+            self.leeg_beeld.setPixmap(leeg_plaatje(ic, soort == "map", self.devicePixelRatioF()))
+            self.leeg_nieuw.setVisible(soort == "map" and os.access(self.huidig, os.W_OK))
             self.leeg_kop.setText(kop)
             self.leeg_sub.setText(sub)
             self.stapel.setCurrentWidget(self.leeg)

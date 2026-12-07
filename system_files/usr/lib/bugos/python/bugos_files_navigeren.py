@@ -14,7 +14,7 @@ from pathlib import Path
 
 from bugos_ui import lijn_icoon, platte_tip, px, t
 from bugos_drives import Schijf, schijven
-from bugos_files_plekken import HERKOMST_ROL, INFO_ROL, PAD_ROL, plekken, schijf_van, thuis, zit_in
+from bugos_files_plekken import HERKOMST_ROL, INFO_ROL, PAD_ROL, plek_namen, plekken, schijf_van, thuis, zit_in
 from bugos_files_acties import prullenbak_inhoud
 from PySide6.QtCore import QModelIndex, Qt
 from PySide6.QtGui import QFontMetrics, QStandardItem
@@ -291,9 +291,10 @@ class Navigeren:
         except ValueError:
             rest = self.huidig.parts[1:]
         p = wortel
+        namen = plek_namen()   # 'Pictures' heet in het pad 'Afbeeldingen', net als in de zijbalk
         for deel in rest:
             p = p / deel
-            delen.append((deel, p))
+            delen.append((namen.get(str(p), deel), p))
         if len(delen) > 5:
             delen = delen[:1] + [("…", delen[-4][1])] + delen[-3:]
         # Past het niet in de balk? Lange namen in het midden inkorten ('Geschie…stuk', de hele naam als tip), en
@@ -302,6 +303,7 @@ class Navigeren:
         proef = QPushButton("x", self.pad_vak)
         proef.setObjectName("kruimel")
         proef.setProperty("laatste", "true")   # vet: reken ruim
+        proef.hide()                            # alleen om te meten, nooit in beeld
         proef.ensurePolished()
         fm = QFontMetrics(proef.font())
         rand = proef.sizeHint().width() - fm.horizontalAdvance("x") + 16   # plus het pijltje ervoor

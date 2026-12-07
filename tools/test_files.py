@@ -1133,6 +1133,46 @@ _eters = [w for w in _pagina.findChildren(QWidget) if isinstance(w, (QAbstractSc
 klopt(not _eters, f"C-09c: niets op Deze computer vangt het muiswiel zelf ({_eters})")
 venster.resize(1120, 740)
 
+# Mooier (2026-12): vaste mappen met hun naam uit de zijbalk, en een lege map met een plaatje en een knop.
+_foto = thuis / "Pictures"   # zonder user-dirs.dirs: de standaardnaam
+_foto.mkdir(exist_ok=True)
+(_foto / "Zomer").mkdir(exist_ok=True)
+(thuis / "Agenda").mkdir(exist_ok=True)
+klopt(b.plek_namen().get(str(_foto)) == "Afbeeldingen", "Pictures heet in beeld 'Afbeeldingen'")
+klopt(str(thuis) not in b.plek_namen(), "Thuis staat er niet in (die heet al zo in het pad)")
+venster.ga_naar(_foto)
+for _ in range(50):
+    app.processEvents()
+klopt(venster.plek_naam() == "Afbeeldingen", f"het pad bovenin zegt 'Afbeeldingen' ({venster.plek_naam()})")
+klopt(_foto.name == "Pictures", "de map zelf houdt zijn echte naam")
+venster.ga_naar(thuis)
+for _ in range(80):
+    app.processEvents()
+_rijen = [venster.sorteer.index(i, 0, venster.lijst.rootIndex()).data(b.PAD_ROL)
+          for i in range(venster.sorteer.rowCount(venster.lijst.rootIndex()))]
+_rijen = [Path(r).name for r in _rijen if r]
+klopt("Pictures" in _rijen and "Agenda" in _rijen and _rijen.index("Pictures") < _rijen.index("Agenda"),
+      f"sorteren op de naam in beeld: Afbeeldingen voor Agenda ({_rijen})")
+venster.zoek.setText("afbeel")
+for _ in range(50):
+    app.processEvents()
+_gevonden = [Path(venster.sorteer.index(i, 0, venster.lijst.rootIndex()).data(b.PAD_ROL) or "").name
+             for i in range(venster.sorteer.rowCount(venster.lijst.rootIndex()))]
+klopt(_gevonden == ["Pictures"], f"zoeken op 'afbeel' vindt Pictures ({_gevonden})")
+venster.zoek.clear()
+_leeg = thuis / "Agenda"
+venster.ga_naar(_leeg)
+for _ in range(80):
+    app.processEvents()
+klopt(venster.stapel.currentWidget() is venster.leeg and not venster.leeg_nieuw.isHidden(),
+      "lege map: het lege vlak met de knop 'Nieuwe map'")
+klopt(venster.leeg_beeld.pixmap() is not None and not venster.leeg_beeld.pixmap().isNull(), "lege map: een plaatje")
+venster.open_prullenbak()
+for _ in range(50):
+    app.processEvents()
+if venster.stapel.currentWidget() is venster.leeg:
+    klopt(venster.leeg_nieuw.isHidden(), "lege prullenbak: geen knop 'Nieuwe map'")
+
 venster.close()
 import shutil  # noqa: E402
 

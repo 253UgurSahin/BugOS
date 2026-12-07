@@ -103,6 +103,12 @@ def plekken() -> list[tuple[str, str, str, Path]]:
     return lijst
 
 
+def plek_namen() -> dict[str, str]:
+    """Pad -> naam uit de zijbalk ('Pictures' heet 'Afbeeldingen'), zoals Windows dat ook laat zien. Alleen
+    wat je ziet: de map zelf houdt zijn echte naam (en zo heet hij ook als je hem een andere naam geeft)."""
+    return {str(p): n for sleutel, n, _ic, p in plekken() if sleutel != "thuis" and p.name != n}
+
+
 def bijzondere_mappen() -> dict[str, str]:
     """Pad -> lijn-icoon, zodat 'Documenten' ook in het overzicht een eigen tekentje krijgt."""
     return {str(p): ic for sleutel, _n, ic, p in plekken() if sleutel != "thuis"}

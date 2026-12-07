@@ -12,10 +12,11 @@ import os
 import zipfile
 from pathlib import Path
 
+import bugos_ui
 from bugos_ui import K, lijn_pixmap, px, zoeksleutel
-from bugos_files_plekken import AFBEELDING, ODF, PAD_ROL, SOORTEN, thuis, toon_naam
+from bugos_files_plekken import AFBEELDING, ODF, PAD_ROL, SOORTEN, plek_namen, thuis, toon_naam
 from PySide6.QtCore import (
-    QCollator, QModelIndex, QObject, QRectF, QRunnable, QSize, QSortFilterProxyModel, Qt, QThreadPool, QTimer, QUrl,
+    QCollator, QModelIndex, QObject, QPointF, QRectF, QRunnable, QSize, QSortFilterProxyModel, Qt, QThreadPool, QTimer, QUrl,
     Signal,
 )
 from PySide6.QtGui import (
@@ -212,26 +213,45 @@ class Voorbeelden(QObject):
 # ================================================================ tekenen ===
 
 def teken_map(p: QPainter, r: QRectF, teken: str = "") -> None:
-    """Een zachte BugOS-map in een rustige tint (met eventueel een tekentje erop, zoals bij Documenten)."""
+    """Een zachte BugOS-map in een rustige tint (met eventueel een tekentje erop, zoals bij Documenten).
+
+    In lagen, van achter naar voor: een zachte schaduw, de achterkant met het lipje, een vel papier dat er net
+    uitsteekt, en de voorkant met een verloop en een lichte rand bovenaan."""
     midden, donker, tekenkleur = QColor(K["map_voor"]), QColor(K["map_achter"]), QColor(K["map_teken"])
-    licht = midden.lighter(104)
+    licht = midden.lighter(106)
+    onder = midden.darker(104)
     w, h = r.width(), r.height()
     straal = w * 0.085
+    p.save()
+    p.setPen(Qt.PenStyle.NoPen)
+    # Schaduw: twee vegen onder de map, zodat hij een beetje boven het vlak zweeft.
+    for dy, alfa in ((3.0, 26), (1.4, 22)):
+        schaduw = QPainterPath()
+        schaduw.addRoundedRect(QRectF(r.left() + 2, r.top() + h * 0.24 + dy, w - 4, h * 0.76), straal, straal)
+        p.fillPath(schaduw, QColor(0, 0, 0, alfa))
+    achter_verloop = QLinearGradient(0, r.top(), 0, r.bottom())
+    achter_verloop.setColorAt(0, donker.lighter(104))
+    achter_verloop.setColorAt(1, donker.darker(106))
     tab = QPainterPath()
-    tab.addRoundedRect(QRectF(r.left(), r.top(), w * 0.44, h * 0.32), straal, straal)
-    p.fillPath(tab, donker)
+    tab.addRoundedRect(QRectF(r.left(), r.top(), w * 0.42, h * 0.32), straal, straal)
     achter = QPainterPath()
     achter.addRoundedRect(QRectF(r.left(), r.top() + h * 0.1, w, h * 0.9), straal, straal)
-    p.fillPath(achter, donker)
+    p.fillPath(tab.united(achter), achter_verloop)
+    # Het vel papier dat er bovenuit steekt.
+    vel = QPainterPath()
+    vel.addRoundedRect(QRectF(r.left() + w * 0.07, r.top() + h * 0.15, w * 0.86, h * 0.5), straal * 0.7, straal * 0.7)
+    p.fillPath(vel, QColor(K["tekst3"]) if bugos_ui.DONKER else QColor(K["vlak"]))
     voor = QPainterPath()
     voor_r = QRectF(r.left(), r.top() + h * 0.24, w, h * 0.76)
     voor.addRoundedRect(voor_r, straal, straal)
     verloop = QLinearGradient(0, voor_r.top(), 0, voor_r.bottom())
     verloop.setColorAt(0, licht)
-    verloop.setColorAt(1, midden)
+    verloop.setColorAt(1, onder)
     p.fillPath(voor, verloop)
-    p.setPen(QPen(QColor(255, 255, 255, 90), 1.2))
-    p.drawLine(int(voor_r.left() + straal), int(voor_r.top() + 1), int(voor_r.right() - straal), int(voor_r.top() + 1))
+    p.setPen(QPen(QColor(255, 255, 255, 110), 1.2))
+    p.drawLine(QPointF(voor_r.left() + straal, voor_r.top() + 0.8),
+               QPointF(voor_r.right() - straal, voor_r.top() + 0.8))
+    p.restore()
     if teken:
         m = h * 0.38
         dpr = p.device().devicePixelRatioF() if p.device() else 1.0
@@ -324,10 +344,11 @@ class TegelTekenaar(QStyledItemDelegate):
         """De tegel groeit mee met 'Grote letters' (de naam eronder past dan nog) (U085)."""
         return QSize(px(148), px(164))
 
-    def __init__(self, voorbeelden: Voorbeelden, bijzonder: dict[str, str]):
+    def __init__(self, voorbeelden: Voorbeelden, bijzonder: dict[str, str], namen: dict[str, str] | None = None):
         super().__init__()
         self.voorbeelden = voorbeelden
         self.bijzonder = bijzonder
+        self.namen = plek_namen() if namen is None else namen
 
     def sizeHint(self, _optie, _index) -> QSize:  # noqa: N802
         return self.maat()
@@ -340,11 +361,12 @@ class TegelTekenaar(QStyledItemDelegate):
         gekozen = bool(optie.state & QStyle.StateFlag.State_Selected)
         boven = bool(optie.state & QStyle.StateFlag.State_MouseOver)
         if gekozen or boven:
+            # Gekozen: zacht rood met een rood randje, net als de gekozen plek in de zijbalk. Eronder: grijs.
             vak = QPainterPath()
             vak.addRoundedRect(r, 14, 14)
-            p.fillPath(vak, QColor(K["knop_hover"] if gekozen else K["knop"]))
+            p.fillPath(vak, QColor(K["accent_zacht"] if gekozen else K["knop"]))
             if gekozen:
-                p.setPen(QPen(QColor(K["rand_sterk"]), 1.2))
+                p.setPen(QPen(QColor(K["accent_lijn"]), 1.2))
                 p.drawPath(vak)
         pad = index.data(PAD_ROL) or ""
         is_map = os.path.isdir(pad)
@@ -377,7 +399,8 @@ class TegelTekenaar(QStyledItemDelegate):
                 papier = QRectF(0, 0, 62, 80)
                 papier.moveCenter(plek.center())
                 teken_papier(p, papier, Path(pad).suffix.lower().lstrip("."))
-        naam = toon_naam(index.data(Qt.ItemDataRole.DisplayRole) or Path(pad).name, is_map)
+        naam = self.namen.get(pad) if is_map else None
+        naam = naam or toon_naam(index.data(Qt.ItemDataRole.DisplayRole) or Path(pad).name, is_map)
         f = QFont(optie.font)
         f.setPixelSize(px(13))
         if gekozen:
@@ -408,6 +431,7 @@ class Sorteerder(QSortFilterProxyModel):
         self.collator = QCollator()
         self.collator.setNumericMode(True)
         self.collator.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self.namen = plek_namen()   # 'Pictures' staat als 'Afbeeldingen' bij de A (zo heet hij in beeld)
 
     def zet_sleutel(self, sleutel: str) -> None:
         if sleutel not in ("naam", "datum", "grootte", "soort") or sleutel == self.sleutel:
@@ -430,7 +454,11 @@ class Sorteerder(QSortFilterProxyModel):
         bron = self.sourceModel()
         if bron.filePath(ouder) != self.wortel:
             return True
-        return self.zoek in zoeksleutel(bron.fileName(bron.index(rij, 0, ouder)))
+        idx = bron.index(rij, 0, ouder)
+        if self.zoek in zoeksleutel(bron.fileName(idx)):
+            return True
+        naam = self.namen.get(bron.filePath(idx))
+        return bool(naam) and self.zoek in zoeksleutel(naam)
 
     def lessThan(self, a: QModelIndex, b: QModelIndex) -> bool:  # noqa: N802
         bron = self.sourceModel()
@@ -450,4 +478,8 @@ class Sorteerder(QSortFilterProxyModel):
             if sa != sb:
                 return self.collator.compare(sa, sb) < 0
         # Gelijk (of op naam): op naam, met 'Foto 2' voor 'Foto 10'.
+        if map_a and self.namen:
+            na = self.namen.get(bron.filePath(a)) or bron.fileName(a)
+            nb = self.namen.get(bron.filePath(b)) or bron.fileName(b)
+            return self.collator.compare(na, nb) < 0
         return self.collator.compare(bron.fileName(a), bron.fileName(b)) < 0
