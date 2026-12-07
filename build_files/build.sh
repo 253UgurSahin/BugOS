@@ -214,7 +214,8 @@ WINKEL_PAKKETTEN=(
     # inneemt. Wie hem toch wil, haalt hem uit de Winkel (en kan hem dan ook weer verwijderen).
     "filelight org.kde.filelight nee"
     # Niet zeker of de basis deze meebrengt; is het zo, dan worden ze een Flatpak die je houdt.
-    "kcalc org.kde.kcalc ja"
+    # Rekenen doet BugOS zelf (bugos-rekenmachine): KCalc niet meer vanzelf als Flatpak (wel in de Winkel).
+    "kcalc org.kde.kcalc nee"
     "elisa-player org.kde.elisa ja"
     "marble org.kde.marble ja"
     # Foto's bekijken doet BugOS zelf (bugos-fotos): Gwenview niet meer vanzelf als Flatpak (wel in de Winkel).

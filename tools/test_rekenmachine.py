@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""Test van de Rekenmachine (bugos-rekenmachine): de rekenregels, wat je ziet, typen met het toetsenbord,
+geschiedenis en geheugen.
+
+Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_rekenmachine.py
+"""
+from __future__ import annotations
+
+import importlib.machinery
+import importlib.util
+import os
+import sys
+import tempfile
+from decimal import Decimal
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+ROOT = Path(__file__).resolve().parent.parent
+TMP = Path(tempfile.mkdtemp(prefix="bugos-rekenmachine-test-"))
+(TMP / "thuis" / ".config").mkdir(parents=True)
+os.environ.update(HOME=str(TMP / "thuis"), XDG_CONFIG_HOME=str(TMP / "thuis" / ".config"), LC_ALL="nl_NL.UTF-8",
+                  LANGUAGE="nl", XDG_RUNTIME_DIR=str(TMP), BUGOS_PYTHON=str(ROOT / "system_files/usr/lib/bugos/python"),
+                  BUGOS_MEERDERE="1")
+sys.path.insert(0, str(ROOT / "system_files/usr/lib/bugos/python"))
+
+fouten = 0
+
+
+def klopt(voorwaarde: bool, wat: str) -> None:
+    global fouten
+    print(("OK    " if voorwaarde else "FOUT  ") + wat)
+    if not voorwaarde:
+        fouten += 1
+
+
+import bugos_rekenmachine as rm  # noqa: E402
+
+
+def uit(som: str, graden: bool = True) -> str:
+    try:
+        return rm.toon_getal(rm.bereken(som, graden))
+    except rm.Fout as e:
+        return "!" + e.soort
+
+
+SOMMEN = [
+    ("0.1+0.2", "0,3", "geen afrondingsfoutjes zoals 0,30000000000000004"),
+    ("12+3*4", "24", "keer gaat voor plus"),
+    ("(12+3)*4", "60", "haakjes eerst"),
+    ("10-4-3", "3", "min van links naar rechts"),
+    ("100/4/5", "5", "delen van links naar rechts"),
+    ("200+10%", "220", "procent zoals Windows: 200 + 10% = 220"),
+    ("200-10%", "180", "200 − 10% = 180"),
+    ("200*10%", "20", "200 × 10% = 20"),
+    ("10%", "0,1", "10% = 0,1"),
+    ("2^10", "1.024", "macht, met een punt per duizendtal"),
+    ("2^3^2", "512", "machten van rechts: 2^(3^2)"),
+    ("-2^2", "-4", "−2² = −4 (zoals op school)"),
+    ("(-2)^2", "4", "(−2)² = 4"),
+    ("2^-1", "0,5", "een negatieve macht"),
+    ("2*-3", "-6", "keer een negatief getal"),
+    ("3(4+1)", "15", "keer zonder teken voor haakjes"),
+    ("2pi", "6,283185307179586", "2π"),
+    ("5!", "120", "faculteit"),
+    ("0!", "1", "0! = 1"),
+    ("1/3*3", "1", "1/3 × 3 = 1 (niet 0,999…)"),
+    ("sqrt(2)", "1,414213562373095", "wortel, 16 cijfers"),
+    ("sqr(-3)", "9", "kwadraat"),
+    ("inv(8)", "0,125", "1/x"),
+    ("negate(5)+1", "-4", "negate"),
+    ("abs(-7)", "7", "|x|"),
+    ("sin(30)", "0,5", "sin 30° = 0,5 (precies)"),
+    ("cos(90)", "0", "cos 90° = 0 (niet 6e-17)"),
+    ("sin(180)", "0", "sin 180° = 0"),
+    ("tan(45)", "1", "tan 45° = 1"),
+    ("asin(1)", "90", "sin⁻¹(1) = 90°"),
+    ("ln(e)", "1", "ln(e) = 1"),
+    ("log(1000)", "3", "log(1000) = 3"),
+    ("((2+3", "5", "open haakjes gaan vanzelf dicht"),
+    ("9999999999999999*10", "9,999999999999999e+16", "heel groot: met e+16"),
+    ("1/7", "0,1428571428571429", "1/7 op 16 cijfers"),
+    ("0.000000000000001", "1e-15", "heel klein: met e-15"),
+    ("1/0", "!nul", "delen door nul"),
+    ("inv(0)", "!nul", "1/0 via 1/x"),
+    ("0^-1", "!nul", "0 tot de macht −1"),
+    ("sqrt(-1)", "!ongeldig", "wortel van een negatief getal"),
+    ("ln(0)", "!ongeldig", "ln(0)"),
+    ("tan(90)", "!ongeldig", "tan 90° bestaat niet"),
+    ("(-8)^(1/3)", "!ongeldig", "een gebroken macht van een negatief getal"),
+    ("2.5!", "!ongeldig", "faculteit van een kommagetal"),
+    ("3249!", "!groot", "3249! is te groot (zoals in Windows)"),
+    ("10^999999999", "!groot", "veel te groot"),
+    ("2+", "!ongeldig", "een halve som"),
+    ("import os", "!ongeldig", "geen Python: alleen sommen"),
+    ("__import__('os')", "!ongeldig", "geen eval"),
+]
+for som, verwacht, wat in SOMMEN:
+    kreeg = uit(som)
+    klopt(kreeg == verwacht, f"{wat}: {som} = {kreeg}")
+klopt(uit("sin(pi/2)", graden=False) == "1" and uit("cos(pi)", graden=False) == "-1", "radialen: sin(π/2) = 1")
+klopt(uit("") == "0", "een lege som is 0")
+
+klopt(rm.toon_getal(Decimal("1234567.891")) == "1.234.567,891" and rm.toon_getal(Decimal("-0.5")) == "-0,5"
+      and rm.toon_getal(Decimal("1234.5"), ".", ",") == "1,234.5", "getallen tonen: Nederlands en Engels")
+klopt(rm.toon_som("12+sqrt(9)*3-(-5)/2^2") == "12 + √(9) × 3 − (−5) ÷ 2^2" and rm.toon_som("1234.50*-2") == "1.234,50 × −2"
+      and rm.toon_som("2*pi") == "2 × π", "de som tonen: × ÷ −, √, π, en een min die bij het getal hoort")
+
+
+def typ(tekst: str, som: str = "") -> str:
+    for c in tekst:
+        som = rm.tik(som, c)
+    return som
+
+
+klopt(typ("007") == "7" and typ("0.5") == "0.5" and typ("1..2") == "1.2" and typ(".5") == "0.5",
+      "typen: geen 007, één komma per getal, ,5 wordt 0,5")
+klopt(typ("5+*") == "5*" and typ("*3") == "0*3" and typ("5*-3") == "5*-3" and typ("5-+") == "5+",
+      "twee tekens na elkaar: het laatste telt (maar 5 × −3 mag)")
+klopt(typ("2(3") == "2*(3" and typ("(2)3") == "(2)*3" and typ("5)") == "5" and typ("(5+)") == "(5+",
+      "haakjes: keer ertussen; geen ) zonder (")
+klopt(typ("%") == "" and typ("50%") == "50%" and typ("5!") == "5!", "% en ! alleen na een getal")
+klopt(rm.pas_toe("9", "sqrt") == "sqrt(9)" and rm.pas_toe("5+4", "sqr") == "5+sqr(4)" and rm.pas_toe("5+", "sqrt") == "5+sqrt(5)"
+      and rm.pas_toe("(1+2)", "inv") == "inv((1+2))" and rm.pas_toe("sqrt(9)", "sqr") == "sqr(sqrt(9))" and rm.pas_toe("", "sqrt") == "sqrt(0)",
+      "√, x², 1/x op het laatste getal, zoals Windows (5 + √ = 5 + √(5))")
+klopt(rm.wissel_teken("12+3") == "12+-3" and rm.wissel_teken("12+-3") == "12+3" and rm.wissel_teken("5") == "-5"
+      and rm.wissel_teken("-5") == "5" and rm.wissel_teken("sqrt(9)") == "negate(sqrt(9))"
+      and rm.wissel_teken("negate(sqrt(9))") == "sqrt(9)" and uit(rm.wissel_teken("10-3")) == "13", "± (F9)")
+klopt(rm.weg("5+sqrt(") == "5+" and rm.weg("2*pi") == "2*" and rm.weg("12") == "1" and rm.weg("") == "",
+      "Backspace: 'sqrt(' en π in één keer")
+klopt(rm.wis_invoer("12+345") == "12+" and rm.wis_invoer("12+") == "12+", "CE: alleen het laatste getal weg")
+klopt(rm.plak("1.234,56") == "1234.56" and rm.plak("3 × 4") == "3*4" and rm.plak("hallo") is None
+      and rm.plak("1.234.567") == "1234567" and rm.plak("1,5e+20") is not None and rm.plak("12+3=") == "12+3"
+      and rm.plak("3.5", ".") == "3.5", "plakken: Nederlandse getallen, × en =; tekst niet")
+
+# ------------------------------------------------------------------------------------------------ het programma
+lader = importlib.machinery.SourceFileLoader("rekenmachine", str(ROOT / "system_files/usr/bin/bugos-rekenmachine"))
+spec = importlib.util.spec_from_loader("rekenmachine", lader)
+rk = importlib.util.module_from_spec(spec)
+lader.exec_module(rk)
+
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+app = rk.maak_app("bugos-rekenmachine", "bugos-rekenmachine.desktop", ["test"])
+w = rk.Rekenmachine()
+w.show()
+QTest.qWait(50)
+klopt(w.groot.text() == "0" and w.windowTitle() == "Rekenmachine" and not w.wet.isVisible() and not w.hist.isVisible(),
+      "begint op 0, standaard, zonder geschiedenis")
+
+
+def toetsen(tekst: str) -> None:
+    QTest.keyClicks(w, tekst)
+
+
+def enter() -> None:
+    QTest.keyClick(w, Qt.Key.Key_Return)
+
+
+toetsen("1234,5+3*4")
+klopt(w.groot.text() == "1.234,5 + 3 × 4" and w.voorproef.text() == "= 1.246,5",
+      f"typen: de hele som, met alvast de uitkomst ({w.groot.text()} {w.voorproef.text()})")
+enter()
+klopt(w.groot.text() == "1.246,5" and w.boven_regel.text() == "1.234,5 + 3 × 4 =" and len(w.geschiedenis) == 1,
+      "Enter: de uitkomst, de som erboven, in de geschiedenis")
+toetsen("+1")
+enter()
+klopt(w.groot.text() == "1.247,5", "na =: een teken rekent verder met de uitkomst")
+toetsen("7")
+klopt(w.groot.text() == "7" and w.boven_regel.text() == "", "na =: een cijfer begint een nieuwe som")
+QTest.keyClick(w, Qt.Key.Key_Escape)
+klopt(w.groot.text() == "0", "Esc: alles weg")
+
+for k in ("9", "sqrt"):
+    w.druk(k)
+klopt(w.groot.text() == "√(9)" and w.voorproef.text() == "= 3", "knop √: op het getal")
+w.druk("=")
+w.druk("sqr")
+klopt(w.groot.text() == "sqr(3)" and w.voorproef.text() == "= 9", "na =: x² op de uitkomst")
+w.druk("C")
+toetsen("8/0")
+enter()
+klopt(w.groot.text() == "Kan niet delen door nul" and not w.knoppen["+"].isEnabled(),
+      "delen door nul: een duidelijke melding, en de tekens even niet")
+toetsen("5")
+klopt(w.groot.text() == "5" and w.knoppen["+"].isEnabled(), "na een fout: een cijfer begint opnieuw")
+QTest.keyClick(w, Qt.Key.Key_F9)
+klopt(w.groot.text() == "−5", "F9: plus of min")
+QTest.keyClick(w, Qt.Key.Key_Backspace)
+QTest.keyClick(w, Qt.Key.Key_Backspace)
+klopt(w.groot.text() == "0", "Backspace: teken voor teken weg")
+toetsen("12+345")
+QTest.keyClick(w, Qt.Key.Key_Delete)
+klopt(w.groot.text() == "12 + ", "Delete (CE): alleen het laatste getal weg")
+w.druk("C")
+
+# Geheugen.
+toetsen("40")
+w.druk("MS")
+klopt(w.knoppen["MR"].isEnabled() and w.geheugen == 40, "MS: in het geheugen (MR en MC gaan aan)")
+w.druk("C")
+toetsen("2")
+w.druk("M+")
+toetsen("+")
+w.druk("MR")
+klopt(w.groot.text() == "2 + 42", f"M+ en MR ({w.groot.text()})")
+QTest.keyClick(w, Qt.Key.Key_L, Qt.KeyboardModifier.ControlModifier)
+klopt(w.geheugen is None and not w.knoppen["MR"].isEnabled(), "Ctrl+L (MC): geheugen leeg")
+w.druk("C")
+
+# Kopiëren en plakken.
+toetsen("6*7")
+enter()
+QTest.keyClick(w, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+klopt(QApplication.clipboard().text() == "42", "Ctrl+C: de uitkomst")
+QApplication.clipboard().setText("1.000,5")
+QTest.keyClick(w, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
+klopt(w.groot.text() == "1.000,5", "Ctrl+V: een Nederlands getal")
+w.druk("C")
+
+# Geschiedenis.
+QTest.keyClick(w, Qt.Key.Key_H, Qt.KeyboardModifier.ControlModifier)
+klopt(w.hist.isVisible() and w.hist_lijst.count() == len(w.geschiedenis) == 4 and rk.lees_instellingen()["geschiedenis"],
+      f"Ctrl+H: de geschiedenis (nieuwste bovenaan), onthouden ({w.hist_lijst.count()})")
+klopt(w.hist_lijst.item(0).text() == "6 × 7 =\n42", f"zo staat een som erin ({w.hist_lijst.item(0).text()!r})")
+w.hist_lijst.itemClicked.emit(w.hist_lijst.item(3))
+klopt(w.groot.text() == "1.246,5" and w.klaar, "klik op een oude som: met die uitkomst verder")
+toetsen("*2")
+enter()
+klopt(w.groot.text() == "2.493", "en verder rekenen")
+w.wis_geschiedenis()
+klopt(w.hist_lijst.count() == 0 and w.hist_leeg.isVisible(), "geschiedenis wissen")
+
+# Wetenschappelijk.
+w.zet_wetenschappelijk(True)
+klopt(w.wet.isVisible() and w.k_graden.text() == "DEG" and rk.lees_instellingen()["wetenschappelijk"],
+      "wetenschappelijk: extra knoppen, graden, onthouden")
+w.druk("C")
+for k in ("sin", "3", "0", ")", "+", "pi"):
+    w.druk(k)
+klopt(w.groot.text() == "sin(30) + π" and w.voorproef.text() == "= 3,641592653589793",
+      f"sin( typen, dan het getal ({w.groot.text()} {w.voorproef.text()})")
+w.zet_graden(False)
+klopt(w.k_graden.text() == "RAD" and w.voorproef.text().startswith("= 2,1"), "radialen: meteen een andere uitkomst")
+w.zet_graden(True)
+w.druk("C")
+toetsen("2^8")
+enter()
+klopt(w.groot.text() == "256", "^ met het toetsenbord")
+w.zet_wetenschappelijk(False)
+QTest.keyClick(w, Qt.Key.Key_Escape)
+toetsen("s")
+klopt(w.groot.text() == "0", "standaard: 's' doet niets (geen sin)")
+w.close()
+
+print()
+print("Alles goed." if not fouten else f"{fouten} fout(en).")
+sys.exit(1 if fouten else 0)

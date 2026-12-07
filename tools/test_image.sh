@@ -190,6 +190,8 @@ klopt '[ -x /usr/bin/bugos-teksteditor ] && grep -qx "Name\[nl\]=Teksteditor" /u
     "startmenu: Teksteditor is die van BugOS (KWrite verborgen als reserve), niet Kate voor programmeurs"
 klopt '[ -x /usr/bin/bugos-fotos ] && grep -q "^Name\[nl\]=Foto" /usr/share/applications/bugos-fotos.desktop && grep -q "^image/jpeg=bugos-fotos.desktop" /etc/xdg/kde-mimeapps.list' \
     "startmenu: Foto's is die van BugOS, en een foto opent erin"
+klopt '[ -x /usr/bin/bugos-rekenmachine ] && grep -qx "Name\[nl\]=Rekenmachine" /usr/share/applications/bugos-rekenmachine.desktop && [ -L /usr/share/kglobalaccel/bugos-rekenmachine.desktop ] && ! grep -qx org.kde.kcalc /usr/share/bugos/standaard-apps.txt' \
+    "startmenu: Rekenmachine is die van BugOS (de rekenmachine-toets opent hem), KCalc komt niet meer vanzelf"
 
 # 5c. Geen KDE Discover en geen KDE Partition Manager (build.sh, stap 2): de BugOS Winkel doet alle apps van Flathub
 #     zelf, ook een .flatpakref uit Firefox (de knop 'Install' op flathub.org) en een flatpak+https://- of

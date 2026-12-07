@@ -325,9 +325,10 @@ sed -i 's/^X-KDE-Shortcuts=Tools,Meta+I$/X-KDE-Shortcuts=Tools/; s/^X-KDE-Shortc
 sed -i 's/^X-KDE-Shortcuts=Print,Meta+Shift+S$//; s/^X-KDE-Shortcuts=Meta+Shift+Print$//' \
     /usr/share/applications/org.kde.spectacle.desktop
 # KDE leest de standaard-sneltoets (X-KDE-Shortcuts) van een app alleen uit /usr/share/kglobalaccel/. Zonder die
-# koppeling deden Ctrl+Shift+Esc (Taakbeheer), Windows+E (Bestanden) en Windows+I (Instellingen) niets.
+# koppeling deden Ctrl+Shift+Esc (Taakbeheer), Windows+E (Bestanden) en Windows+I (Instellingen) niets. De
+# rekenmachine-toets op een toetsenbord opent de Rekenmachine.
 mkdir -p /usr/share/kglobalaccel
-for app in bugos-task-manager bugos-files bugos-settings bugos-knip; do
+for app in bugos-task-manager bugos-files bugos-settings bugos-knip bugos-rekenmachine; do
     ln -sf "../applications/$app.desktop" "/usr/share/kglobalaccel/$app.desktop"
 done
 

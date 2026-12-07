@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Calculator
+Name[nl]=Rekenmachine
+GenericName=Do sums
+GenericName[nl]=Rekenen
+Comment=Do sums, from simple to scientific
+Comment[nl]=Rekenen, van gewone sommen tot wetenschappelijk
+Exec=bugos-rekenmachine
+Icon=bugos-rekenmachine
+Categories=Utility;Calculator;Qt;
+Keywords=calculator;calc;sum;math;maths;scientific;rekenmachine;kcalc;
+Keywords[nl]=rekenmachine;rekenen;som;sommen;wiskunde;wetenschappelijk;calculator;kcalc;
+StartupWMClass=bugos-rekenmachine
+StartupNotify=true
+X-KDE-Shortcuts=Calculator

@@ -1,0 +1,618 @@
+#!/usr/bin/python3
+"""BugOS Rekenmachine - rekenen, zoals de Rekenmachine van Windows 11.
+
+    bugos-rekenmachine
+
+Jip-en-Janneke:
+  - Je ziet de hele som terwijl je typt (12 + 3 × 4), en eronder alvast de uitkomst in het grijs.
+  - Keer en delen gaan voor plus en min, zoals je op school leerde. Procent zoals in Windows: 200 + 10% = 220.
+  - Typen mag gewoon met het toetsenbord (ook de komma). Esc wist alles, Backspace het laatste teken.
+  - Geschiedenis (Ctrl+H): je vorige sommen; klik erop om met die uitkomst verder te rekenen.
+  - Wetenschappelijk: sin, cos, tan, ln, log, machten, haakjes, π en n!.
+De logica staat in bugos_rekenmachine.py.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from decimal import Decimal
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_rekenmachine as rm  # noqa: E402
+import bugos_ui  # noqa: E402
+from bugos_ui import CONFIG, K, label, lijn_icoon, maak_app, ronde_knop, t, uitvoeren  # noqa: E402
+from PySide6.QtCore import QLocale, QSize, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QFont, QFontMetrics, QKeySequence  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel,  # noqa: E402
+                               QListWidget, QListWidgetItem, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
+
+INSTELLINGEN = CONFIG / "rekenmachine.json"
+STANDAARD = {"wetenschappelijk": False, "graden": True, "geschiedenis": False}
+MAX_GESCHIEDENIS = 100
+
+
+def lees_instellingen() -> dict:
+    try:
+        uit = json.loads(INSTELLINGEN.read_text(encoding="utf-8"))
+        if not isinstance(uit, dict):
+            uit = {}
+    except (OSError, ValueError):
+        uit = {}
+    return {k: uit[k] if type(uit.get(k)) is type(v) else v for k, v in STANDAARD.items()}
+
+
+def bewaar_instellingen(inst: dict) -> None:
+    try:
+        INSTELLINGEN.parent.mkdir(parents=True, exist_ok=True)
+        tijdelijk = INSTELLINGEN.with_suffix(".nieuw")
+        tijdelijk.write_text(json.dumps(inst), encoding="utf-8")
+        os.replace(tijdelijk, INSTELLINGEN)
+    except OSError:
+        pass
+
+
+class PassendLabel(QLabel):
+    """Grote cijfers die kleiner worden als de som lang wordt (en dan het eind laten zien)."""
+
+    def __init__(self, groot: int, klein: int):
+        super().__init__()
+        self.groot, self.klein = groot, klein
+        self._tekst = ""
+        self._maat = 0
+        self.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.setMinimumHeight(round(groot * 1.35))
+        self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+
+    def zet(self, tekst: str) -> None:
+        self._tekst = tekst
+        self.setAccessibleName(tekst)
+        self._pas()
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._pas()
+
+    def _pas(self) -> None:
+        f = QFont(self.font())
+        f.setWeight(QFont.Weight.DemiBold)
+        ruimte = max(20, self.width() - 4)
+        maat = self.groot
+        while maat > self.klein:
+            f.setPixelSize(maat)
+            if QFontMetrics(f).horizontalAdvance(self._tekst) <= ruimte:
+                break
+            maat -= 2
+        f.setPixelSize(maat)
+        # Via het stijlblad: het stijlblad van BugOS zou een gewone setFont overschrijven.
+        if self._maat != maat:
+            self._maat = maat
+            self.setStyleSheet(f"font-size: {maat}px; font-weight: 600; color: {K['tekst']};")
+        self.setText(QFontMetrics(f).elidedText(self._tekst, Qt.TextElideMode.ElideLeft, ruimte))
+
+
+class Rekenmachine(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("rekenmachine")
+        self.inst = lees_instellingen()
+        loc = QLocale()
+        self.komma = loc.decimalPoint() or ","
+        self.punt = loc.groupSeparator() or ("." if self.komma == "," else ",")
+        if self.punt == self.komma:
+            self.punt = ""
+        self.som = ""
+        self.klaar = False                   # net op = gedrukt
+        self.uitkomst: Decimal | None = None
+        self.vorige_som = ""                 # wat er boven staat na =
+        self.fout = ""
+        self.geheugen: Decimal | None = None
+        self.geschiedenis: list[tuple[str, Decimal]] = []
+        self.knoppen: dict[str, QPushButton] = {}
+
+        self.setMinimumSize(300, 460)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        links = QWidget()
+        ll = QVBoxLayout(links)
+        ll.setContentsMargins(10, 8, 10, 10)
+        ll.setSpacing(6)
+        lay.addWidget(links, 1)
+
+        # Bovenin: standaard of wetenschappelijk, graden of radialen, en de geschiedenis.
+        boven = QHBoxLayout()
+        boven.setSpacing(4)
+        self.k_standaard = self._keuzeknop(t("Standaard", "Standard"))
+        self.k_wet = self._keuzeknop(t("Wetenschappelijk", "Scientific"))
+        groep = QButtonGroup(self)
+        groep.addButton(self.k_standaard)
+        groep.addButton(self.k_wet)
+        self.k_standaard.clicked.connect(lambda: self.zet_wetenschappelijk(False))
+        self.k_wet.clicked.connect(lambda: self.zet_wetenschappelijk(True))
+        boven.addWidget(self.k_standaard)
+        boven.addWidget(self.k_wet)
+        boven.addStretch(1)
+        self.k_graden = QPushButton()
+        self.k_graden.setObjectName("graden")
+        self.k_graden.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.k_graden.setToolTip(t("Graden of radialen (voor sin, cos en tan)", "Degrees or radians (for sin, cos and tan)"))
+        self.k_graden.clicked.connect(lambda: self.zet_graden(not self.inst["graden"]))
+        boven.addWidget(self.k_graden)
+        self.k_hist = ronde_knop("klok", t("Geschiedenis (Ctrl+H)", "History (Ctrl+H)"), klein=True)
+        self.k_hist.setCheckable(True)
+        self.k_hist.clicked.connect(lambda aan: self.zet_geschiedenis(aan))
+        boven.addWidget(self.k_hist)
+        ll.addLayout(boven)
+
+        # Het scherm: de som (groot), erboven de vorige som, eronder alvast de uitkomst.
+        self.boven_regel = label("", "klein", wrap=False)
+        self.boven_regel.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.boven_regel.setObjectName("bovenregel")
+        self.groot = PassendLabel(bugos_ui.px(46), bugos_ui.px(18))
+        self.groot.setObjectName("groot")
+        self.voorproef = label("", "klein", wrap=False)
+        self.voorproef.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.voorproef.setObjectName("voorproef")
+        ll.addSpacing(8)
+        ll.addWidget(self.boven_regel)
+        ll.addWidget(self.groot)
+        ll.addWidget(self.voorproef)
+
+        # Geheugen.
+        geh = QHBoxLayout()
+        geh.setSpacing(2)
+        for code, tekst, uitleg in (("MC", "MC", t("Geheugen wissen", "Memory clear")),
+                                    ("MR", "MR", t("Uit het geheugen halen", "Memory recall")),
+                                    ("M+", "M+", t("Bij het geheugen optellen", "Memory add")),
+                                    ("M-", "M−", t("Van het geheugen aftrekken", "Memory subtract")),
+                                    ("MS", "MS", t("In het geheugen zetten", "Memory store"))):
+            k = self._knop(code, tekst, "geheugen", uitleg)
+            geh.addWidget(k)
+        ll.addLayout(geh)
+
+        # Wetenschappelijk: extra knoppen.
+        self.wet = QWidget()
+        wg = QGridLayout(self.wet)
+        wg.setContentsMargins(0, 0, 0, 0)
+        wg.setSpacing(3)
+        wet_knoppen = [
+            [("sin", "sin", "Sinus"), ("cos", "cos", "Cosinus"), ("tan", "tan", "Tangens"), ("pi", "π", "Pi"),
+             ("e", "e", t("Het getal e", "The number e"))],
+            [("asin", "sin⁻¹", "Arcsinus"), ("acos", "cos⁻¹", "Arccosinus"), ("atan", "tan⁻¹", "Arctangens"),
+             ("(", "(", t("Haakje openen", "Open bracket")), (")", ")", t("Haakje sluiten", "Close bracket"))],
+            [("ln", "ln", t("Natuurlijke logaritme", "Natural logarithm")),
+             ("log", "log", t("Logaritme (grondtal 10)", "Logarithm (base 10)")),
+             ("^", "xʸ", t("Macht (^)", "Power (^)")), ("!", "n!", t("Faculteit (!)", "Factorial (!)")),
+             ("abs", "|x|", t("Absolute waarde", "Absolute value"))],
+        ]
+        for r, rij in enumerate(wet_knoppen):
+            for c, (code, tekst, uitleg) in enumerate(rij):
+                wg.addWidget(self._knop(code, tekst, "teken", uitleg), r, c)
+        ll.addWidget(self.wet)
+
+        # De gewone knoppen.
+        rooster = QGridLayout()
+        rooster.setSpacing(3)
+        rijen = [
+            [("%", "%", "teken", t("Procent", "Percent")), ("CE", "CE", "teken", t("Invoer wissen (Delete)", "Clear entry (Delete)")),
+             ("C", "C", "teken", t("Alles wissen (Esc)", "Clear all (Esc)")), ("weg", "⌫", "teken", t("Laatste teken weg (Backspace)", "Backspace"))],
+            [("inv", "¹⁄ₓ", "teken", t("Eén gedeeld door (R)", "Reciprocal (R)")), ("sqr", "x²", "teken", t("Kwadraat (Q)", "Square (Q)")),
+             ("sqrt", "²√x", "teken", t("Wortel (@)", "Square root (@)")), ("/", "÷", "teken", t("Delen (/)", "Divide (/)"))],
+            [("7", "7", "cijfer", "7"), ("8", "8", "cijfer", "8"), ("9", "9", "cijfer", "9"),
+             ("*", "×", "teken", t("Keer (*)", "Multiply (*)"))],
+            [("4", "4", "cijfer", "4"), ("5", "5", "cijfer", "5"), ("6", "6", "cijfer", "6"),
+             ("-", "−", "teken", t("Min (-)", "Minus (-)"))],
+            [("1", "1", "cijfer", "1"), ("2", "2", "cijfer", "2"), ("3", "3", "cijfer", "3"),
+             ("+", "+", "teken", t("Plus (+)", "Plus (+)"))],
+            [("±", "+/−", "cijfer", t("Plus of min (F9)", "Positive or negative (F9)")), ("0", "0", "cijfer", "0"),
+             (".", self.komma, "cijfer", t("Komma", "Decimal point")), ("=", "=", "is", t("Is (Enter)", "Equals (Enter)"))],
+        ]
+        for r, rij in enumerate(rijen):
+            for c, (code, tekst, soort, uitleg) in enumerate(rij):
+                rooster.addWidget(self._knop(code, tekst, soort, uitleg), r, c)
+        ll.addLayout(rooster, 1)
+
+        # Rechts: de geschiedenis.
+        self.hist = QFrame()
+        self.hist.setObjectName("hist")
+        self.hist.setFixedWidth(bugos_ui.px(250))
+        hl = QVBoxLayout(self.hist)
+        hl.setContentsMargins(12, 12, 12, 12)
+        kop = QHBoxLayout()
+        kop.addWidget(label(t("Geschiedenis", "History"), "kop3", wrap=False))
+        kop.addStretch(1)
+        self.k_wis_hist = ronde_knop("prullenbak", t("Geschiedenis wissen", "Clear history"), klein=True)
+        self.k_wis_hist.clicked.connect(self.wis_geschiedenis)
+        kop.addWidget(self.k_wis_hist)
+        hl.addLayout(kop)
+        self.hist_leeg = label(t("Nog geen geschiedenis.", "No history yet."), "klein")
+        hl.addWidget(self.hist_leeg)
+        self.hist_lijst = QListWidget()
+        self.hist_lijst.setObjectName("histlijst")
+        self.hist_lijst.setWordWrap(True)
+        self.hist_lijst.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.hist_lijst.itemClicked.connect(self._hist_gekozen)
+        hl.addWidget(self.hist_lijst, 1)
+        lay.addWidget(self.hist)
+
+        self.thema_veranderd()
+        self.zet_wetenschappelijk(self.inst["wetenschappelijk"], bewaar=False)
+        self.zet_graden(self.inst["graden"], bewaar=False)
+        self.zet_geschiedenis(self.inst["geschiedenis"], bewaar=False)
+        self.resize(bugos_ui.px(340 if not self.inst["wetenschappelijk"] else 420), bugos_ui.px(560))
+        self.bij()
+
+    # --------------------------------------------------------------------------------------------- opbouw
+    def _keuzeknop(self, tekst: str) -> QPushButton:
+        k = QPushButton(tekst)
+        k.setObjectName("keuze")
+        k.setCheckable(True)
+        k.setCursor(Qt.CursorShape.PointingHandCursor)
+        k.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        return k
+
+    def _knop(self, code: str, tekst: str, soort: str, uitleg: str) -> QPushButton:
+        k = QPushButton(tekst)
+        k.setObjectName(soort)
+        k.setToolTip(uitleg)
+        k.setAccessibleName(uitleg)
+        k.setFocusPolicy(Qt.FocusPolicy.NoFocus)    # het toetsenbord blijft bij de som
+        k.setCursor(Qt.CursorShape.PointingHandCursor)
+        k.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        k.setMinimumSize(QSize(bugos_ui.px(44), bugos_ui.px(28 if soort == "geheugen" else 40)))
+        if soort == "geheugen":
+            k.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        k.clicked.connect(lambda _c=False, c=code: self.druk(c))
+        self.knoppen[code] = k
+        return k
+
+    def thema_veranderd(self) -> None:
+        r = bugos_ui.px(8)
+        self.setStyleSheet(f"""
+            QWidget#rekenmachine {{ background: {K['achter']}; }}
+            QPushButton#cijfer, QPushButton#teken, QPushButton#is {{ border-radius: {r}px; border: 1px solid {K['rand']};
+                font-size: {bugos_ui.px(18)}px; }}
+            QPushButton#cijfer {{ background: {K['vlak']}; color: {K['tekst']}; font-weight: 600; }}
+            QPushButton#cijfer:hover {{ background: {K['knop']}; }}
+            QPushButton#teken {{ background: {K['knop']}; color: {K['tekst']}; }}
+            QPushButton#teken:hover {{ background: {K['vlak']}; }}
+            QPushButton#is {{ background: {K['accent']}; color: #FFFFFF; border-color: {K['accent']};
+                font-size: {bugos_ui.px(22)}px; }}
+            QPushButton#is:hover {{ background: {K['accent_hover'] if 'accent_hover' in K else K['accent']}; }}
+            QPushButton#cijfer:pressed, QPushButton#teken:pressed {{ background: {K['rand']}; }}
+            QPushButton#geheugen {{ background: transparent; border: none; border-radius: 6px; color: {K['tekst']};
+                font-size: {bugos_ui.px(13)}px; font-weight: 600; }}
+            QPushButton#geheugen:hover {{ background: {K['knop']}; }}
+            QPushButton#geheugen:disabled {{ color: {K['tekst2']}; }}
+            QPushButton#keuze {{ background: transparent; border: none; border-radius: 8px; padding: 6px 12px;
+                color: {K['tekst2']}; font-weight: 600; }}
+            QPushButton#keuze:checked {{ background: {K['vlak']}; color: {K['tekst']}; border: 1px solid {K['rand']}; }}
+            QPushButton#keuze:hover:!checked {{ background: {K['knop']}; }}
+            QPushButton#graden {{ background: transparent; border: 1px solid {K['rand']}; border-radius: 8px;
+                padding: 4px 10px; color: {K['tekst']}; font-weight: 600; }}
+            QPushButton#graden:hover {{ background: {K['knop']}; }}
+            QLabel#bovenregel, QLabel#voorproef {{ color: {K['tekst2']}; font-size: {bugos_ui.px(15)}px; }}
+            QFrame#hist {{ background: {K['vlak']}; border-left: 1px solid {K['rand']}; }}
+            QListWidget#histlijst {{ background: transparent; border: none; }}
+            QListWidget#histlijst::item {{ border-radius: 8px; padding: 8px 6px; }}
+            QListWidget#histlijst::item:hover {{ background: {K['knop']}; }}
+        """)
+        self.k_hist.setIcon(lijn_icoon("klok", "tekst2", 20, gekozen=None))
+        if hasattr(self, "groot"):
+            self.groot._maat = 0
+            self.groot._pas()
+
+    # --------------------------------------------------------------------------------------------- standen
+    def zet_wetenschappelijk(self, aan: bool, bewaar: bool = True) -> None:
+        self.inst["wetenschappelijk"] = bool(aan)
+        self.wet.setVisible(bool(aan))
+        self.k_graden.setVisible(bool(aan))
+        self.k_wet.setChecked(bool(aan))
+        self.k_standaard.setChecked(not aan)
+        self.setWindowTitle(t("Rekenmachine", "Calculator"))
+        if bewaar:
+            bewaar_instellingen(self.inst)
+            if aan and self.width() < bugos_ui.px(400):
+                self.resize(bugos_ui.px(420), max(self.height(), bugos_ui.px(620)))
+
+    def zet_graden(self, aan: bool, bewaar: bool = True) -> None:
+        self.inst["graden"] = bool(aan)
+        self.k_graden.setText("DEG" if aan else "RAD")
+        self.k_graden.setAccessibleName(t("Graden", "Degrees") if aan else t("Radialen", "Radians"))
+        if bewaar:
+            bewaar_instellingen(self.inst)
+        self.bij()
+
+    def zet_geschiedenis(self, aan: bool, bewaar: bool = True) -> None:
+        self.inst["geschiedenis"] = bool(aan)
+        self.hist.setVisible(bool(aan))
+        self.k_hist.setChecked(bool(aan))
+        if bewaar:
+            bewaar_instellingen(self.inst)
+            if aan:
+                self.resize(self.width() + self.hist.width(), self.height())
+            else:
+                self.resize(max(self.minimumWidth(), self.width() - self.hist.width()), self.height())
+
+    # --------------------------------------------------------------------------------------------- rekenen
+    def mooi(self, som: str) -> str:
+        return rm.toon_som(som, self.komma, self.punt)
+
+    def getal(self, d: Decimal) -> str:
+        return rm.toon_getal(d, self.komma, self.punt)
+
+    def huidige_waarde(self) -> Decimal | None:
+        if self.fout:
+            return None
+        if self.klaar and self.uitkomst is not None:
+            return self.uitkomst
+        return rm.probeer(self.som, self.inst["graden"]) if self.som else Decimal(0)
+
+    def _nieuw_begin(self) -> None:
+        """Na = of een foutmelding: een nieuwe som."""
+        if self.klaar or self.fout:
+            self.som = ""
+            self.klaar = False
+            self.fout = ""
+            self.vorige_som = ""
+
+    def _verder_met_uitkomst(self) -> None:
+        """Na =: rekenen met de uitkomst (5 + na '= 10' wordt 10 + 5)."""
+        if self.fout:
+            self.som, self.fout = "", ""
+        elif self.klaar and self.uitkomst is not None:
+            self.som = rm.als_getal_tekst(self.uitkomst)
+        self.klaar = False
+        self.vorige_som = ""
+
+    def druk(self, code: str) -> None:
+        """Eén knop (of toets)."""
+        g = self.inst["graden"]
+        if code in "0123456789" or code == ".":
+            self._nieuw_begin()
+            self.som = rm.tik(self.som, code)
+        elif code in ("+", "-", "*", "/", "^"):
+            if self.fout:
+                return
+            self._verder_met_uitkomst()
+            self.som = rm.tik(self.som, code)
+        elif code in ("(",):
+            self._nieuw_begin()
+            self.som = rm.tik(self.som, code)
+        elif code in (")", "%", "!"):
+            if self.fout:
+                return
+            self._verder_met_uitkomst()
+            self.som = rm.tik(self.som, code)
+        elif code in ("pi", "e"):
+            self._nieuw_begin()
+            self.som = rm.constante(self.som, code)
+        elif code in ("sin", "cos", "tan", "asin", "acos", "atan", "ln", "log", "abs"):
+            if self.fout:
+                return
+            if self.klaar:
+                self._verder_met_uitkomst()
+                self.som = rm.pas_toe(self.som, code)
+            elif self.som and rm.begin_laatste(self.som.rstrip(".")) is not None and not self.som.endswith("("):
+                self.som = rm.pas_toe(self.som, code)
+            else:
+                self.som = rm.functie_open(self.som, code)
+        elif code in ("sqrt", "sqr", "inv"):
+            if self.fout:
+                return
+            self._verder_met_uitkomst()
+            self.som = rm.pas_toe(self.som, code)
+        elif code == "±":
+            if self.fout:
+                return
+            self._verder_met_uitkomst()
+            self.som = rm.wissel_teken(self.som)
+        elif code == "weg":
+            if self.fout:
+                self._nieuw_begin()
+            elif self.klaar:
+                self._verder_met_uitkomst()
+            else:
+                self.som = rm.weg(self.som)
+        elif code == "C":
+            self.som, self.klaar, self.fout, self.vorige_som, self.uitkomst = "", False, "", "", None
+        elif code == "CE":
+            if self.klaar or self.fout:
+                self.druk("C")
+                return
+            self.som = rm.wis_invoer(self.som)
+        elif code == "=":
+            self.is_gelijk()
+            return
+        elif code in ("MC", "MR", "M+", "M-", "MS"):
+            self.geheugen_knop(code, g)
+            return
+        self.bij()
+
+    def is_gelijk(self) -> None:
+        if self.fout:
+            self.druk("C")
+            return
+        if self.klaar or not self.som:
+            return
+        som = rm.sluit_haakjes(self.som.rstrip("+-*/^("))
+        if not som:
+            return
+        try:
+            uitkomst = rm.bereken(som, self.inst["graden"])
+        except rm.Fout as e:
+            self.fout = e.uitleg()
+            self.vorige_som = self.mooi(som) + " ="
+            self.bij()
+            return
+        self.vorige_som = self.mooi(som) + " ="
+        self.uitkomst = uitkomst
+        self.klaar = True
+        if not rm.re.fullmatch(r"-?(\d+\.?\d*|\.\d+)", som):     # een los getal hoort niet in de geschiedenis
+            self.geschiedenis.insert(0, (self.vorige_som, uitkomst))
+            del self.geschiedenis[MAX_GESCHIEDENIS:]
+            self._hist_bij()
+        self.bij()
+
+    def geheugen_knop(self, code: str, _graden: bool) -> None:
+        if code == "MC":
+            self.geheugen = None
+        elif code == "MR":
+            if self.geheugen is None:
+                return
+            tekst = rm.als_getal_tekst(self.geheugen)
+            if self.klaar or self.fout or not self.som:
+                self.som, self.klaar, self.fout, self.vorige_som = tekst, False, "", ""
+            elif self.som[-1] in rm.OPERATOREN + "(":
+                self.som += tekst if not tekst.startswith("-") or self.som[-1] != "-" else f"({tekst})"
+            else:
+                rest = rm.wis_invoer(self.som)
+                self.som = rest + (tekst if not (tekst.startswith("-") and rest.endswith("-")) else f"({tekst})")
+        else:
+            waarde = self.huidige_waarde()
+            if waarde is None:
+                return
+            if code == "MS":
+                self.geheugen = waarde
+            else:
+                basis = self.geheugen if self.geheugen is not None else Decimal(0)
+                try:
+                    self.geheugen = rm.bereken(f"{basis}{'+' if code == 'M+' else '-'}({waarde})")
+                except rm.Fout:
+                    return
+        self.bij()
+
+    # --------------------------------------------------------------------------------------------- tonen
+    def bij(self) -> None:
+        if self.fout:
+            self.boven_regel.setText(self.vorige_som)
+            self.groot.zet(self.fout)
+            self.voorproef.setText("")
+        elif self.klaar and self.uitkomst is not None:
+            self.boven_regel.setText(self.vorige_som)
+            self.groot.zet(self.getal(self.uitkomst))
+            self.voorproef.setText("")
+        else:
+            self.boven_regel.setText(self.vorige_som)
+            self.groot.zet(self.mooi(self.som) if self.som else "0")
+            voorproef = ""
+            # Alvast de uitkomst (grijs), als er iets te rekenen valt (niet bij een los getal).
+            if self.som and not rm.re.fullmatch(r"-?(\d+\.?\d*|\.\d+)", self.som):
+                w = rm.probeer(rm.sluit_haakjes(self.som.rstrip("+-*/^(")), self.inst["graden"])
+                if w is not None:
+                    voorproef = "= " + self.getal(w)
+            self.voorproef.setText(voorproef)
+        heeft = self.geheugen is not None
+        self.knoppen["MC"].setEnabled(heeft)
+        self.knoppen["MR"].setEnabled(heeft)
+        self.knoppen["MR"].setToolTip(t("Uit het geheugen halen", "Memory recall")
+                                      + (f": {self.getal(self.geheugen)}" if heeft else ""))
+        geblokkeerd = bool(self.fout)
+        for code in ("+", "-", "*", "/", "%", "sqrt", "sqr", "inv", "±", "MS", "M+", "M-", "^", "!", ")"):
+            if code in self.knoppen:
+                self.knoppen[code].setEnabled(not geblokkeerd)
+
+    def _hist_bij(self) -> None:
+        self.hist_lijst.clear()
+        for som, uitkomst in self.geschiedenis:
+            item = QListWidgetItem(f"{som}\n{self.getal(uitkomst)}")
+            item.setTextAlignment(Qt.AlignmentFlag.AlignRight)
+            item.setData(Qt.ItemDataRole.UserRole, str(uitkomst))
+            f = item.font()
+            f.setPixelSize(bugos_ui.px(15))
+            item.setFont(f)
+            self.hist_lijst.addItem(item)
+        self.hist_leeg.setVisible(not self.geschiedenis)
+        self.k_wis_hist.setEnabled(bool(self.geschiedenis))
+
+    def _hist_gekozen(self, item: QListWidgetItem) -> None:
+        i = self.hist_lijst.row(item)
+        if 0 <= i < len(self.geschiedenis):
+            som, uitkomst = self.geschiedenis[i]
+            self.vorige_som, self.uitkomst, self.klaar, self.fout, self.som = som, uitkomst, True, "", ""
+            self.bij()
+
+    def wis_geschiedenis(self) -> None:
+        self.geschiedenis.clear()
+        self._hist_bij()
+
+    # --------------------------------------------------------------------------------------------- toetsenbord
+    def kopieer(self) -> None:
+        w = self.huidige_waarde()
+        if w is not None:
+            QApplication.clipboard().setText(rm.toon_getal(w, self.komma, ""))
+
+    def plak(self) -> None:
+        som = rm.plak(QApplication.clipboard().text(), self.komma)
+        if som is None:
+            return
+        self._nieuw_begin()
+        if self.som and self.som[-1] not in rm.OPERATOREN + "(":
+            self.som = rm.wis_invoer(self.som)
+        self.som += som if self.som == "" or som[0] != "-" else f"({som})"
+        self.bij()
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        if e.matches(QKeySequence.StandardKey.Copy):
+            self.kopieer()
+            return
+        if e.matches(QKeySequence.StandardKey.Paste):
+            self.plak()
+            return
+        mod = e.modifiers() & ~Qt.KeyboardModifier.KeypadModifier & ~Qt.KeyboardModifier.ShiftModifier
+        sleutel = e.key()
+        if mod == Qt.KeyboardModifier.ControlModifier:
+            code = {Qt.Key.Key_H: "hist", Qt.Key.Key_M: "MS", Qt.Key.Key_P: "M+", Qt.Key.Key_Q: "M-",
+                    Qt.Key.Key_R: "MR", Qt.Key.Key_L: "MC"}.get(sleutel)
+            if code == "hist":
+                self.zet_geschiedenis(not self.inst["geschiedenis"])
+            elif code:
+                self._druk_zichtbaar(code)
+            else:
+                super().keyPressEvent(e)
+            return
+        if mod not in (Qt.KeyboardModifier.NoModifier,):
+            super().keyPressEvent(e)
+            return
+        code = {Qt.Key.Key_Return: "=", Qt.Key.Key_Enter: "=", Qt.Key.Key_Backspace: "weg",
+                Qt.Key.Key_Escape: "C", Qt.Key.Key_Delete: "CE", Qt.Key.Key_F9: "±"}.get(sleutel)
+        tekst = e.text()
+        if code is None and tekst:
+            code = {",": ".", ".": ".", "x": "*", "X": "*", "×": "*", "÷": "/", ":": "/", "=": "=", "r": "inv",
+                    "R": "inv", "@": "sqrt", "q": "sqr", "Q": "sqr", "p": "pi", "s": "sin", "o": "cos", "t": "tan",
+                    "l": "log", "n": "ln", "e": "e"}.get(tekst)
+            if code is None and tekst in "0123456789+-*/^()%!":
+                code = tekst
+            if code in ("sin", "cos", "tan", "log", "ln", "e", "pi") and not self.inst["wetenschappelijk"]:
+                code = None if code not in ("pi",) else code
+        if code is None:
+            super().keyPressEvent(e)
+            return
+        self._druk_zichtbaar(code)
+
+    def _druk_zichtbaar(self, code: str) -> None:
+        """Een toets: de knop licht even op (zodat je ziet wat je typte), en doet wat hij doet."""
+        k = self.knoppen.get(code)
+        if k is not None and k.isVisible() and k.isEnabled():
+            k.setDown(True)
+            QTimer.singleShot(90, lambda: k.setDown(False))
+        if k is not None and not k.isEnabled():
+            return
+        self.druk(code)
+
+    def closeEvent(self, e) -> None:  # noqa: N802
+        bewaar_instellingen(self.inst)
+        e.accept()
+
+
+def main() -> int:
+    app = maak_app("bugos-rekenmachine", "bugos-rekenmachine.desktop", sys.argv, een_keer=True)
+    venster = Rekenmachine()
+    return uitvoeren(app, venster)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

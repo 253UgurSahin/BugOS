@@ -122,6 +122,7 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
 |---|---|---|---|
 | **Teksteditor** (zoals Kladblok) | `bugos-teksteditor`, logica in `bugos_teksteditor.py` | KWrite (blijft, verborgen) | `tools/test_teksteditor.py` |
 | **Foto's** (zoals Foto's van Windows) | `bugos-fotos`, logica in `bugos_fotos.py` | Gwenview (in de Winkel) | `tools/test_fotos.py` |
+| **Rekenmachine** (zoals die van Windows) | `bugos-rekenmachine`, logica in `bugos_rekenmachine.py` | KCalc (in de Winkel) | `tools/test_rekenmachine.py` |
 
 - Teksteditor: tabbladen, de bekende sneltoetsen, zoeken en vervangen, ga naar regel, zoom, en onderin regel/kolom,
   regeleinden (Windows/Unix) en codering (UTF-8, UTF-16, Windows-1252: oude Windows-bestanden lezen goed). Bewaart
@@ -131,6 +132,11 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
   weggooien naar de prullenbak, gegevens (datum, camera), volledig scherm, als achtergrond instellen. Draaien van een
   JPEG verandert alleen het EXIF-getal: geen kwaliteitsverlies, de gegevens van de camera blijven. Foto's opent
   standaard in deze app; Gwenview komt niet meer vanzelf (wie hem al had, houdt hem).
+- Rekenmachine: standaard en wetenschappelijk (sin/cos/tan in graden of radialen, ln, log, machten, n!), procent
+  zoals Windows (200 + 10% = 220), haakjes en voorrangsregels, geheugen (MC MR M+ M− MS), een geschiedenis die je
+  aanklikt om verder te rekenen, en alvast de uitkomst terwijl je typt. Rekent met `Decimal` (0,1 + 0,2 = 0,3, geen
+  0,30000000000000004) en een eigen ontleder: nooit `eval`. Het hele toetsenbord werkt (ook de rekenmachine-toets,
+  plakken van `1.234,56`). KCalc komt niet meer vanzelf.
 - Nog niet op een echte computer getest; wel volledig zonder scherm (offscreen) en op plaatjes nagekeken.
 
 ## Android-apps (gebouwd 2026-11-24)

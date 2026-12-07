@@ -218,6 +218,10 @@ APPS: dict[str, tuple[str, dict]] = {
     # Foto's (bugos-fotos): een foto met bergen en een rode zon.
     "bugos-fotos": ('<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="m4 17.5 5-4.5 3.5 3 3-2.5 4.5 4"/>'
                     + stip(9, 10, 1.7), {}),
+    # Rekenmachine (bugos-rekenmachine): een rekenmachine met een scherm en een rode =-knop.
+    "bugos-rekenmachine": ('<rect x="5.5" y="3" width="13" height="18" rx="2.5"/><path d="M8.5 6.5h7v3h-7z"/>'
+                           '<path d="M8.6 13h.01M12 13h.01M15.4 13h.01M8.6 16.8h.01M12 16.8h.01"/>'
+                           '<path d="M14.4 16h2M14.4 17.8h2" stroke="{r}"/>', {}),
     # Quarantaine (een app veilig proberen): een schild met een rood vinkje.
     "bugos-quarantaine": ('<path d="M12 3.5 19 6.2v5.3c0 4.2-2.9 7.5-7 9-4.1-1.5-7-4.8-7-9V6.2z"/>'
                           '<path d="m9 12.2 2.2 2.2 3.9-4.2" stroke="{r}"/>', {}),
