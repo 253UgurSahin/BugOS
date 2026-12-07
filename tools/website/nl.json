@@ -914,8 +914,8 @@
    "Elk gewoon bestand opent met een dubbelklik"
   ],
   [
-   "Four of BugOS's own apps, stacked like windows: Photos in front, then Music, the PDF reader and the Text editor.",
-   "Vier eigen apps van BugOS, gestapeld als vensters: Foto's vooraan, dan Muziek, de PDF-lezer en de Teksteditor."
+   "Four of BugOS's own apps, stacked like windows: the PDF reader in front, then Music, the Text editor and Photos.",
+   "Vier eigen apps van BugOS, gestapeld als vensters: de PDF-lezer vooraan, dan Muziek, de Teksteditor en Foto's."
   ],
   [
    "<h3>Photos</h3>",
@@ -1054,8 +1054,8 @@
    "Een afdrukvenster in gewone woorden: printer, pagina's, papier, klaar"
   ],
   [
-   "A calm message when an app stops, with a button to open it again",
-   "Een rustige melding als een app stopt, met een knop om hem weer te openen"
+   "A calm message when an app stops, with a button to reopen it",
+   "Een rustige melding als een app stopt, met een knop om hem opnieuw te openen"
   ],
   [
    "A login and lock screen with your picture and big buttons",
@@ -1086,12 +1086,12 @@
    "Een webbrowser die je kiest als je de eerste keer opstart, plus de eigen apps van BugOS: Bestanden, Foto's, Muziek, Video's, een PDF-lezer, een Teksteditor, Uitpakken, een Rekenmachine, Taakbeheer, een Terminal en meer. Al het andere, zoals LibreOffice, Spotify of Steam, staat één klik verderop in de BugOS Winkel."
   ],
   [
-   "Ten apps of BugOS's own, windows that feel familiar, safer updates and a lot of small things that make every day easier.",
-   "Tien eigen apps van BugOS, vensters die vertrouwd voelen, veiligere updates en heel veel kleine dingen die elke dag makkelijker maken."
+   "BugOS's own apps, windows that feel familiar, safer updates and a lot of small things that make every day easier.",
+   "Eigen apps van BugOS, vensters die vertrouwd voelen, veiligere updates en heel veel kleine dingen die elke dag makkelijker maken."
   ],
   [
-   "<h3>Ten apps of our own</h3>",
-   "<h3>Tien eigen apps</h3>"
+   "<h3>A full set of apps of our own</h3>",
+   "<h3>Een hele rij eigen apps</h3>"
   ],
   [
    "Photos, Music, Videos, a PDF reader, a Text editor, Archives, a Calculator and more. Made by BugOS, so they all look and work the same.",

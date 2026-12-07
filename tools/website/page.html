@@ -686,11 +686,11 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
           <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Every common file opens with a double-click</li>
         </ul>
       </div>
-      <div class="app-stapel" data-depth="stack" role="img" aria-label="Four of BugOS's own apps, stacked like windows: Photos in front, then Music, the PDF reader and the Text editor.">
-        <div class="paneel"><img data-licht="assets/photos-light.webp" data-donker="assets/photos-dark.webp" src="assets/photos-light.webp" width="2200" height="1520" alt=""></div>
-        <div class="paneel"><img data-licht="assets/music-light.webp" data-donker="assets/music-dark.webp" src="assets/music-light.webp" width="2160" height="1440" alt=""></div>
+      <div class="app-stapel" data-depth="stack" data-depth-stack-gap="80" role="img" aria-label="Four of BugOS's own apps, stacked like windows: the PDF reader in front, then Music, the Text editor and Photos.">
         <div class="paneel"><img data-licht="assets/pdf-light.webp" data-donker="assets/pdf-dark.webp" src="assets/pdf-light.webp" width="2200" height="1640" alt=""></div>
+        <div class="paneel"><img data-licht="assets/music-light.webp" data-donker="assets/music-dark.webp" src="assets/music-light.webp" width="2160" height="1440" alt=""></div>
         <div class="paneel"><img data-licht="assets/text-light.webp" data-donker="assets/text-dark.webp" src="assets/text-light.webp" width="1960" height="1400" alt=""></div>
+        <div class="paneel"><img data-licht="assets/photos-light.webp" data-donker="assets/photos-dark.webp" src="assets/photos-light.webp" width="2200" height="1520" alt=""></div>
       </div>
     </div>
     <ul class="app-raster">
@@ -764,7 +764,7 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
         <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Alt+Tab shows your windows big and clear, Windows+Tab shows them all side by side</li>
         <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Open and Save windows with your own folders on the left</li>
         <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>A print window in plain words: printer, pages, paper, done</li>
-        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>A calm message when an app stops, with a button to open it again</li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>A calm message when an app stops, with a button to reopen it</li>
         <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>A login and lock screen with your picture and big buttons</li>
       </ul>
     </div>
@@ -943,14 +943,14 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
       <div class="kop-blok">
         <span class="label">What's new</span>
         <h2 class="rv">New in BugOS {{VERSIE}}.</h2>
-        <p class="lead rv">Ten apps of BugOS's own, windows that feel familiar, safer updates and a lot of small things that make every day easier.</p>
+        <p class="lead rv">BugOS's own apps, windows that feel familiar, safer updates and a lot of small things that make every day easier.</p>
       </div>
       <p class="versie-groot" aria-hidden="true">{{VERSIE_KOP}}<span>.</span>{{VERSIE_STAART}}</p>
     </div>
     <ul class="nieuws">
       <li class="uitgelicht rv">
         <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M3.5 9h17"/><path d="m9 13 2 2 4-4"/></svg></span>
-        <h3>Ten apps of our own</h3><p>Photos, Music, Videos, a PDF reader, a Text editor, Archives, a Calculator and more. Made by BugOS, so they all look and work the same.</p><span class="tag">New apps</span>
+        <h3>A full set of apps of our own</h3><p>Photos, Music, Videos, a PDF reader, a Text editor, Archives, a Calculator and more. Made by BugOS, so they all look and work the same.</p><span class="tag">New apps</span>
       </li>
       <li class="rv" style="--d:.08s">
         <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14.5 3.5V8H19"/><path d="M8.5 16.5c1.2-1.6 2.2-1.6 3 0s1.8 1.6 3.5-.5"/></svg></span>
