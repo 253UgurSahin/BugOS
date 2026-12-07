@@ -24,6 +24,7 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_pdf as pd  # noqa: E402
 import bugos_pdf_edit as pe  # noqa: E402
+import bugos_print_dialog  # noqa: E402
 import bugos_ui  # noqa: E402
 from bugos_shell import als_dialoog  # noqa: E402
 from bugos_ui import (CONFIG, K, Banner, KeuzeKaart, Knop, label, lijn_icoon, maak_app,  # noqa: E402
@@ -2280,6 +2281,29 @@ class PdfLezer(QWidget):
         b = self.blad()
         if b is None:
             return
+        # The BugOS Print window; Qt's own only when you asked for KDE's (~/.config/bugos/print-kde).
+        n = b.doc.pageCount()
+        request = {"title": b.naam(), "page_count": n, "current": True, "current_page": b.pagina(),
+                   "orientation": "landscape" if self._liggend(b) else "portrait"}
+        what, detail = bugos_print_dialog.print_document(
+            self, request, lambda printer, pages: self.druk_af(b, printer, pages, klaar=False))
+        if what == "printed":
+            self.melding(t("Naar de printer gestuurd.", "Sent to the printer."), "goed")
+        elif what == "saved":
+            self.melding(t(f"Opgeslagen als {Path(detail).name}", f"Saved as {Path(detail).name}"), "goed")
+        elif what == "failed":
+            self.melding(detail, "fout")
+        elif what == "kde":
+            self.afdrukken_qt(b)
+
+    @staticmethod
+    def _liggend(b: Blad) -> bool:
+        """Is the first page wider than it is tall?"""
+        pt = b.doc.pagePointSize(0)
+        return pt.width() > pt.height() > 0
+
+    def afdrukken_qt(self, b: Blad) -> None:
+        """Qt's own print window (KDE's look), for who wants it back."""
         try:
             from PySide6.QtPrintSupport import QAbstractPrintDialog, QPrintDialog, QPrinter
         except ImportError:
@@ -2311,9 +2335,11 @@ class PdfLezer(QWidget):
             return list(range(van - 1, tot))
         return list(range(n))
 
-    def druk_af(self, b: Blad, printer) -> bool:
-        """Elke pagina als plaatje (300 dpi) op het papier, passend en in het midden."""
-        paginas = self.welke_paginas(b, printer)
+    def druk_af(self, b: Blad, printer, paginas: list[int] | None = None, klaar: bool = True) -> bool:
+        """Elke pagina als plaatje (300 dpi) op het papier, passend en in het midden.
+        paginas: which pages (from 0); None: all, or what Qt's print window chose. klaar: say 'sent' at the end."""
+        n = b.doc.pageCount()
+        paginas = self.welke_paginas(b, printer) if paginas is None else [x for x in paginas if 0 <= x < n]
         p = QPainter()
         if not paginas or not p.begin(printer):
             self.melding(t("Afdrukken lukte niet. Staat de printer aan?", "Printing did not work. Is the printer on?"),
@@ -2335,7 +2361,8 @@ class PdfLezer(QWidget):
             p.drawImage(doel, img)
             self._teken_bewerkingen(p, b, pagina, QRectF(doel))
         p.end()
-        self.melding(t("Naar de printer gestuurd.", "Sent to the printer."), "goed")
+        if klaar:
+            self.melding(t("Naar de printer gestuurd.", "Sent to the printer."), "goed")
         return True
 
     @staticmethod

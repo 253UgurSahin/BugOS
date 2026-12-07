@@ -9,12 +9,12 @@ The rules are in bugos_print.py; the printers and what they can do come from bug
 """
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
 import bugos_print as bp
-from bugos_shell import ronde_knop
-from bugos_ui import K, Knop, label, lijn_icoon, px, t
+from bugos_ui import K, Knop, label, lijn_icoon, px, ronde_knop, t
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import (
@@ -381,3 +381,136 @@ QLabel#fout {{ color: {K['fout']}; }}
         if not self.ok_button.isEnabled():
             return
         super().accept()
+
+
+# ================================================================================================= for BugOS's own apps
+
+def page_layout(c: bp.Choice):
+    """QPageLayout for the paper and orientation in the choice (margins like GTK's default)."""
+    from PySide6.QtCore import QMarginsF, QSizeF
+    from PySide6.QtGui import QPageLayout, QPageSize
+    _gtk, w, h = bp.PAPERS.get(c.paper, bp.PAPERS["A4"])
+    size = QPageSize(QSizeF(w, h), QPageSize.Unit.Millimeter, c.paper, QPageSize.SizeMatchPolicy.FuzzyMatch)
+    orient = (QPageLayout.Orientation.Landscape if c.orientation == "landscape"
+              else QPageLayout.Orientation.Portrait)
+    m = bp.DEFAULT_MARGIN_MM
+    return QPageLayout(size, orient, QMarginsF(m, m, m, m), QPageLayout.Unit.Millimeter)
+
+
+def pdf_printer(path: str, c: bp.Choice, title: str = ""):
+    """A QPrinter that writes a PDF with the paper and orientation from the choice."""
+    from PySide6.QtPrintSupport import QPrinter
+    printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+    printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+    printer.setOutputFileName(path)
+    printer.setPageLayout(page_layout(c))
+    printer.setDocName(title)
+    printer.setCreator("BugOS")
+    if not c.color:
+        printer.setColorMode(QPrinter.ColorMode.GrayScale)
+    return printer
+
+
+def print_document(parent: QWidget | None, request: dict, render, dialog_fn=None) -> tuple[str, str]:
+    """BugOS's own apps print with this: the BugOS Print window, then the document as a PDF (render draws it),
+    then lp, or the PDF stays where you chose to save it.
+
+    request: as for bugos-print (title, page_count, current, and 'current_page': the page you are on, from 0).
+    render(printer, pages) -> bool: draw the document on the QPrinter; pages is a sorted list of page numbers
+    from 0, or None for all of them.
+    Returns (what, detail): ('printed', printer), ('saved', path), ('cancelled', ''), ('failed', why) or
+    ('kde', '') when you asked for KDE's window (the app then shows Qt's own)."""
+    if bp.kde_wanted():
+        return "kde", ""
+    import importlib.util
+    if importlib.util.find_spec("PySide6.QtPrintSupport") is None:     # is the part for printing there?
+        return "failed", t("Het onderdeel om af te drukken ontbreekt.", "The part for printing is missing.")
+    d = (dialog_fn or PrintDialog)(request, parent)
+    if not d.exec():
+        return "cancelled", ""
+    c = d.choice()
+    title = str(request.get("title") or "")
+    pages = bp.page_list(c, int(request.get("page_count") or 0), int(request.get("current_page") or 0))
+    if c.result == "pdf":
+        target = Path(c.pdf_path)
+        part = target.with_name(target.name + ".part")
+        try:
+            ok = render(pdf_printer(str(part), c, title), pages) and part.exists()
+            if ok:
+                part.replace(target)
+        except OSError:
+            ok = False
+        part.unlink(missing_ok=True)
+        if not ok:
+            return "failed", t("Opslaan als PDF lukte niet. Kun je op die plek opslaan?",
+                               "Saving as PDF did not work. Can you save in that place?")
+        return "saved", str(target)
+    import tempfile
+    fd, tmp = tempfile.mkstemp(prefix="bugos-print-", suffix=".pdf",
+                               dir=os.environ.get("XDG_RUNTIME_DIR") or None)
+    os.close(fd)
+    try:
+        if not render(pdf_printer(tmp, c, title), pages):
+            return "failed", t("Afdrukken lukte niet: het document kon niet worden klaargemaakt.",
+                               "Printing did not work: the document could not be prepared.")
+        if not bp.send_to_printer(c, tmp, title, (c.extra or {}).get("ppd")):
+            return "failed", t("Afdrukken lukte niet. Staat de printer aan?", "Printing did not work. Is the printer on?")
+        return "printed", c.printer
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
+def text_document_for(doc, printer, font=None):
+    """A copy of a QTextDocument laid out on the paper of this printer (2 cm margins, like Qt does).
+    font: the letters on paper (default: the document's own, so zooming in on screen does not count when given)."""
+    from PySide6.QtCore import QSizeF
+    from PySide6.QtGui import QFont, QTextOption
+    from PySide6.QtPrintSupport import QPrinter
+    copy = doc.clone()
+    font = QFont(font if font is not None else doc.defaultFont())
+    if font.pixelSize() > 0:      # a size in screen pixels would come out tiny on a 1200 dpi printer
+        font.setPointSizeF(font.pixelSize() * 72 / 96)
+    copy.setDefaultFont(font)
+    option = copy.defaultTextOption()
+    option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)   # long lines go on, not off the paper
+    copy.setDefaultTextOption(option)
+    copy.documentLayout().setPaintDevice(printer)
+    body = printer.pageRect(QPrinter.Unit.DevicePixel)
+    copy.setPageSize(QSizeF(body.width(), body.height()))
+    fmt = copy.rootFrame().frameFormat()
+    fmt.setMargin(2 / 2.54 * 96)        # 2 cm; the layout itself scales this up to the printer's resolution
+    copy.rootFrame().setFrameFormat(fmt)
+    return copy
+
+
+def text_page_count(doc, c: bp.Choice | None = None, font=None) -> int:
+    """How many pages a QTextDocument takes on paper (A4 portrait unless the choice says otherwise)."""
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".pdf", dir=os.environ.get("XDG_RUNTIME_DIR") or None) as f:
+        return text_document_for(doc, pdf_printer(f.name, c or bp.Choice()), font).pageCount()
+
+
+def paint_text_document(doc, printer, pages: list[int] | None = None, font=None) -> bool:
+    """Draw a QTextDocument on the printer, only the given pages (from 0), each on its own sheet."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QAbstractTextDocumentLayout, QPainter
+    copy = text_document_for(doc, printer, font)
+    total = copy.pageCount()
+    todo = [p for p in (range(total) if pages is None else pages) if 0 <= p < total]
+    if not todo:
+        return False
+    page = copy.pageSize()
+    painter = QPainter()
+    if not painter.begin(printer):
+        return False
+    for i, n in enumerate(todo):
+        if i:
+            printer.newPage()
+        painter.save()
+        painter.translate(0, -n * page.height())
+        ctx = QAbstractTextDocumentLayout.PaintContext()
+        ctx.clip = QRectF(0, n * page.height(), page.width(), page.height())
+        painter.setClipRect(ctx.clip)
+        copy.documentLayout().draw(painter, ctx)
+        painter.restore()
+    return painter.end()

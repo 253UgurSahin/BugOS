@@ -22,6 +22,7 @@ from pathlib import Path
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_code as bc  # noqa: E402
+import bugos_print_dialog  # noqa: E402
 import bugos_teksteditor as te  # noqa: E402
 import bugos_teksteditor_code as tc  # noqa: E402
 import bugos_ui  # noqa: E402
@@ -1912,6 +1913,30 @@ class Teksteditor(QWidget):
 
     # --------------------------------------------------------------------------------------------- de rest
     def afdrukken(self) -> None:
+        """The BugOS Print window; Qt's own only when you asked for KDE's (~/.config/bugos/print-kde)."""
+        blad = self.blad()
+        doc = blad.document()
+        font = QFont(doc.defaultFont())
+        font.setPointSizeF(10)            # on paper always 10 pt, however far you zoomed in on screen
+        try:
+            pages = bugos_print_dialog.text_page_count(doc, font=font)
+        except (ImportError, OSError):
+            pages = 0
+        what, detail = bugos_print_dialog.print_document(
+            self, {"title": blad.naam(), "page_count": pages},
+            lambda printer, wanted: bugos_print_dialog.paint_text_document(doc, printer, wanted, font))
+        if what == "failed":
+            self._fout(t("Afdrukken lukt niet", "Printing does not work"), detail)
+        elif what in ("printed", "saved"):
+            self.bewaard.setText("✓  " + (t("Naar de printer gestuurd", "Sent to the printer") if what == "printed"
+                                          else t(f"Opgeslagen als {Path(detail).name}", f"Saved as {Path(detail).name}")))
+            self.bewaard.show()
+            self._bewaard_klok.start()
+        elif what == "kde":
+            self.afdrukken_qt()
+
+    def afdrukken_qt(self) -> None:
+        """Qt's own print window (KDE's look), for who wants it back."""
         try:
             from PySide6.QtPrintSupport import QPrintDialog, QPrinter
         except ImportError:

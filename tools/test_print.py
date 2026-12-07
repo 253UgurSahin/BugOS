@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import ClassVar
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parent.parent
@@ -181,6 +182,90 @@ klopt(printer_state(bi.Printer("x", "x", "gestopt", False, gepauzeerd=True)).sta
       "window: a paused printer says how to turn it back on")
 for w in (d2, d3, d4):
     w.close()
+
+print("== 2b. BugOS's own apps (PDF reader, Text editor) print with the same window")
+klopt(bp.page_list(bp.Choice(), 5) is None and bp.page_list(bp.Choice(pages="current"), 5, 3) == [3]
+      and bp.page_list(bp.Choice(pages="ranges", ranges="4-9, 1, 2-3"), 5) == [0, 1, 2, 3, 4]
+      and bp.page_list(bp.Choice(pages="ranges", ranges="2, 2"), 0) == [1]
+      and bp.page_list(bp.Choice(pages="current"), 5, 99) == [4],
+      "pages to draw (from 0): all, this page, ranges in order and once, cut off at the end")
+import bugos_print_dialog as bpd  # noqa: E402
+from PySide6.QtGui import QTextDocument  # noqa: E402
+from PySide6.QtPdf import QPdfDocument  # noqa: E402
+
+
+class FakeDialog:
+    """Stands in for the window: says yes with this choice (None: Cancel)."""
+    answer: bp.Choice | None = None
+    requests: ClassVar[list[dict]] = []
+
+    def __init__(self, request, parent=None):
+        FakeDialog.requests.append(request)
+
+    def exec(self) -> bool:
+        return FakeDialog.answer is not None
+
+    def choice(self) -> bp.Choice:
+        return FakeDialog.answer
+
+
+def pdf_pages(path: Path) -> tuple[int, str]:
+    d = QPdfDocument()
+    d.load(str(path))
+    return d.pageCount(), d.getAllText(0).text() if d.pageCount() else ""
+
+
+text = QTextDocument()
+text.setPlainText("\n".join(f"Line {i} " + "word " * (40 if i == 3 else 1) for i in range(1, 201)))
+n = bpd.text_page_count(text)
+klopt(3 <= n <= 6 and bpd.text_page_count(text, bp.Choice(orientation="landscape")) > n,
+      f"text: how many pages on A4 ({n}); lying down it takes more")
+LP_BIN = TMP / "own_lp"
+LP_BIN.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > '{TMP / 'own_lp.args'}'\n"
+                  f"for last; do :; done\ncp \"$last\" '{TMP / 'own_lp.pdf'}'\nexit 0\n")
+LP_BIN.chmod(0o755)
+os.environ["BUGOS_LP"] = str(LP_BIN)
+
+
+def draw(printer, pages) -> bool:
+    return bpd.paint_text_document(text, printer, pages)
+
+
+FakeDialog.answer = bp.Choice(printer="HP_LaserJet", copies=2, pages="ranges", ranges="2-3", two_sided=True,
+                              extra={"ppd": {"two_sided": {"een": "None", "twee": "DuplexNoTumble"}}})
+what, detail = bpd.print_document(None, {"title": "Notes.txt", "page_count": n}, draw, FakeDialog)
+args = (TMP / "own_lp.args").read_text().split("\n")
+pages, first = pdf_pages(TMP / "own_lp.pdf")
+klopt(what == "printed" and detail == "HP_LaserJet" and args[:4] == ["-d", "HP_LaserJet", "-n", "2"]
+      and "Duplex=DuplexNoTumble" in args and "Notes.txt" in args and pages == 2 and "Line 1 " not in first
+      and not list(TMP.glob("bugos-print-*.pdf")),
+      f"print: pages 2-3 as a PDF to lp (2 copies, two sides); the temporary file is gone ({what}, {pages})")
+FakeDialog.answer = bp.Choice(result="pdf", pdf_path=str(HOME / "Documents/Notes.pdf"), orientation="landscape",
+                              pages="current")
+what, detail = bpd.print_document(None, {"title": "Notes.txt", "page_count": n, "current_page": 0}, draw,
+                                  FakeDialog)
+doc = QPdfDocument()
+doc.load(detail)
+klopt(what == "saved" and detail.endswith("Documents/Notes.pdf") and doc.pageCount() == 1
+      and doc.pagePointSize(0).width() > doc.pagePointSize(0).height()
+      and not (HOME / "Documents/Notes.pdf.part").exists(),
+      "save as PDF: this page, lying down, where you chose")
+FakeDialog.answer = bp.Choice(result="pdf", pdf_path=str(TMP / "no/such/folder/x.pdf"))
+what, detail = bpd.print_document(None, {"title": "x"}, draw, FakeDialog)
+klopt(what == "failed" and "Opslaan als PDF lukte niet" in detail, "save in a place that does not exist: said plainly")
+FakeDialog.answer = bp.Choice(printer="HP_LaserJet")
+os.environ["BUGOS_LP"] = "/bin/false"
+what, detail = bpd.print_document(None, {"title": "x"}, draw, FakeDialog)
+klopt(what == "failed" and "Staat de printer aan" in detail and not list(TMP.glob("bugos-print-*.pdf")),
+      "lp refuses: 'Is the printer on?', nothing left behind")
+os.environ["BUGOS_LP"] = str(LP_BIN)
+FakeDialog.answer = None
+klopt(bpd.print_document(None, {}, draw, FakeDialog)[0] == "cancelled", "Cancel: nothing happens")
+(HOME / ".config/bugos/print-kde").touch()
+klopt(bpd.print_document(None, {}, draw, FakeDialog)[0] == "kde", "~/.config/bugos/print-kde: the app shows Qt's own")
+(HOME / ".config/bugos/print-kde").unlink()
+src = (ROOT / "system_files/usr/bin/bugos-pdf").read_text() + (ROOT / "system_files/usr/bin/bugos-teksteditor").read_text()
+klopt(src.count("bugos_print_dialog.print_document(") == 2, "the PDF reader and the Text editor both use it")
 
 print("== 3. bugos-print (one line of JSON in, one out)")
 fake_choice = TMP / "fake_print.py"

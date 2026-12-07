@@ -769,6 +769,34 @@ pr.setFromTo(2, 3)
 klopt(w.welke_paginas(b, pr) == [1, 2], "alleen pagina 2 tot en met 3")
 pr.setPrintRange(QPrinter.PrintRange.CurrentPage)
 klopt(w.welke_paginas(b, pr) == [b.pagina()], "alleen deze pagina")
+klopt(w.druk_af(b, pr, [0, 4, 9], klaar=False), "print given pages (from the BugOS Print window)")
+_af.load(str(TMP / "afdruk.pdf"))
+klopt(_af.pageCount() == 2, f"only pages 1 and 5; a page that does not exist is skipped ({_af.pageCount()})")
+
+# The BugOS Print window (here a stand-in that picks this page, saved as a PDF).
+import bugos_print as bp  # noqa: E402
+import bugos_print_dialog as bpd  # noqa: E402
+
+_gevraagd: list[dict] = []
+
+
+class _StandIn:
+    def __init__(self, request, parent=None):
+        _gevraagd.append(request)
+
+    def exec(self) -> bool:
+        return True
+
+    def choice(self) -> bp.Choice:
+        return bp.Choice(result="pdf", pdf_path=str(TMP / "bewaard.pdf"), pages="current")
+
+
+bpd.PrintDialog = _StandIn
+w.afdrukken()
+_af.load(str(TMP / "bewaard.pdf"))
+klopt(_gevraagd and _gevraagd[-1]["page_count"] == 5 and _gevraagd[-1]["current"]
+      and _gevraagd[-1]["current_page"] == b.pagina() and _af.pageCount() == 1,
+      f"print: the BugOS window with 5 pages and 'this page'; saved as a PDF ({_gevraagd[-1] if _gevraagd else None})")
 
 # De zijbalk uit (onthouden).
 w.zet_zijbalk(False)

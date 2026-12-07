@@ -385,8 +385,11 @@ het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._
   printer's own PPD names for duplex and colour when it has them), or saves it as a PDF (in Documents by default).
   A `Print` without `PreparePrint` shows the window first. Safety net: a token we did not hand out, a window that
   does not start, or three failures in a row go to KDE's Print portal with the same file descriptor. Want KDE's
-  window back: create `~/.config/bugos/print-kde` (or set `BUGOS_PRINT=kde`). Qt and KDE apps that print
-  themselves still show Qt's own print window; the KWallet password prompt, the screen-share picker and the KDE
+  window back: create `~/.config/bugos/print-kde` (or set `BUGOS_PRINT=kde`). BugOS's own PDF reader and Text
+  editor show the same window in their own process (`bugos_print_dialog.print_document`): they draw the chosen
+  pages into a PDF with the chosen paper and orientation, which goes to `lp` or is saved; the Text editor always
+  prints at 10 pt, however far you zoomed in. Other Qt and KDE apps that print themselves still show Qt's own
+  print window; the KWallet password prompt, the screen-share picker and the KDE
   modules under Settings > Advanced also stay KDE's, because KDE offers no way to put another window in their place.
 - Nog niet op een echte computer getest; wel volledig zonder scherm (offscreen) en op plaatjes nagekeken.
 

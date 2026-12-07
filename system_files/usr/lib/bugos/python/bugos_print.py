@@ -119,6 +119,20 @@ def cups_ranges(ranges: list[tuple[int, int]]) -> str:
     return ",".join(f"{a}" if a == b else f"{a}-{b}" for a, b in ranges)
 
 
+def page_list(c: Choice, page_count: int, current: int = 0) -> list[int] | None:
+    """The pages to print, counted from 0 (the way our own apps draw them); None for the whole document.
+    A range past the end is cut off at the last page; pages appear once, in order."""
+    if c.pages == "current":
+        return [max(0, min(current, page_count - 1))] if page_count > 0 else None
+    if c.pages != "ranges":
+        return None
+    ranges = parse_ranges(c.ranges, page_count) or parse_ranges(c.ranges)
+    if not ranges:
+        return None
+    last = page_count if page_count > 0 else max(b for _a, b in ranges)
+    return sorted({p - 1 for a, b in ranges for p in range(a, min(b, last) + 1)})
+
+
 # ================================================================================================= the portal
 
 def _s(v) -> str:
@@ -324,6 +338,22 @@ def save_pdf(src_fd: int, dst: str) -> bool:
             os.unlink(tmp)
         except OSError:
             pass
+        return False
+
+
+def lp_program() -> str:
+    """lp, or BUGOS_LP (the tests use a fake one)."""
+    return os.environ.get("BUGOS_LP") or "lp"
+
+
+def send_to_printer(c: Choice, path: str, title: str = "", ppd: dict | None = None, timeout: int = 60) -> bool:
+    """Hand a finished PDF to CUPS. lp returns once CUPS has its own copy, so the file can go right after."""
+    cmd = lp_command(c, path, title, ppd)
+    cmd[0] = lp_program()
+    try:
+        return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
+                              check=False).returncode == 0
+    except (OSError, subprocess.SubprocessError):
         return False
 
 

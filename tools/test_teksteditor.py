@@ -322,6 +322,40 @@ w.close()
 klopt(not w.isVisible() and (docs / "lijst.txt").read_text() == "xpruim\npeer\nAppel\nkers appel\n",
       f"het venster sluiten en Opslaan: bewaard en dicht ({(docs / 'lijst.txt').read_text()!r})")
 
+# Print: the BugOS Print window (here a stand-in that picks Save as PDF), then the text as a PDF.
+import bugos_print as bp  # noqa: E402
+import bugos_print_dialog as bpd  # noqa: E402
+from PySide6.QtPdf import QPdfDocument  # noqa: E402
+
+asked: list[dict] = []
+
+
+class StandInPrintWindow:
+    def __init__(self, request, parent=None):
+        asked.append(request)
+
+    def exec(self) -> bool:
+        return True
+
+    def choice(self) -> bp.Choice:
+        return bp.Choice(result="pdf", pdf_path=str(docs / "printed.pdf"), pages="ranges", ranges="2")
+
+
+bpd.PrintDialog = StandInPrintWindow
+w3 = ed.Teksteditor([])
+w3.show()
+w3.blad().setPlainText("\n".join(f"line {i}" for i in range(1, 151)))
+w3.zet_zoom(300)
+w3.afdrukken()
+printed = QPdfDocument()
+printed.load(str(docs / "printed.pdf"))
+klopt(asked and asked[-1]["page_count"] >= 2 and printed.pageCount() == 1
+      and "line 1\r" not in printed.getAllText(0).text() and "printed.pdf" in w3.bewaard.text(),
+      f"print: the BugOS window ({asked[-1] if asked else None}), page 2 saved as a PDF, zoom does not count")
+w3.zet_zoom(100)
+w3.blad().document().setModified(False)
+w3.close()
+
 # Het laatste tabblad sluiten sluit het venster (zoals Kladblok).
 w2 = ed.Teksteditor([])
 w2.show()
