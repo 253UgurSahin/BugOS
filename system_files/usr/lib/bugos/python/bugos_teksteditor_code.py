@@ -16,7 +16,7 @@ from pathlib import Path
 import bugos_code as bc
 import bugos_ui
 from bugos_ui import K, label, lijn_icoon, t
-from PySide6.QtCore import QDir, QFileInfo, QModelIndex, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QDir, QFileInfo, QModelIndex, QPersistentModelIndex, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QAbstractFileIconProvider, QColor, QFont, QImage, QPainter, QSyntaxHighlighter,
                            QTextCharFormat)
 from PySide6.QtWidgets import (QFileSystemModel, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLineEdit,
@@ -212,6 +212,43 @@ class Icoontjes(QAbstractFileIconProvider):
         return self._cache[sleutel]
 
 
+class Boom(QTreeView):
+    """De bestandenboom. De kleur onder de gekozen regel (en onder de muis) tekenen we zelf, als één afgerond
+    vlak over de hele regel; Qt zelf tekent het inspringvak los, met een naadje ertussen."""
+
+    def __init__(self):
+        super().__init__()
+        self.setMouseTracking(True)
+        self.onder_muis = QModelIndex()
+
+    def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        idx = self.indexAt(e.position().toPoint())
+        if idx != self.onder_muis:
+            self.onder_muis = QPersistentModelIndex(idx)
+            self.viewport().update()
+        super().mouseMoveEvent(e)
+
+    def leaveEvent(self, e) -> None:  # noqa: N802
+        self.onder_muis = QModelIndex()
+        self.viewport().update()
+        super().leaveEvent(e)
+
+    def drawRow(self, p: QPainter, opt, idx) -> None:  # noqa: N802
+        gekozen = self.selectionModel() is not None and self.selectionModel().isSelected(idx)
+        kleur = K["accent_zacht"] if gekozen else K["knop"] if idx == self.onder_muis else None
+        if kleur is not None:
+            r = QRectF(opt.rect).adjusted(0, 1, 0, -1)
+            r.setLeft(self.viewport().rect().left() + bugos_ui.px(6))
+            r.setRight(self.viewport().rect().right() - bugos_ui.px(6))
+            p.save()
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(kleur))
+            p.drawRoundedRect(r, bugos_ui.px(6), bugos_ui.px(6))
+            p.restore()
+        super().drawRow(p, opt, idx)
+
+
 class Verkenner(QFrame):
     """Links: de bestanden van een map. Klik op een bestand en het gaat open."""
 
@@ -264,7 +301,7 @@ class Verkenner(QFrame):
         self.model.setIconProvider(Icoontjes())
         self.model.setFilter(QDir.Filter.AllEntries | QDir.Filter.NoDotAndDotDot | QDir.Filter.AllDirs)
         self.model.setReadOnly(True)
-        self.boom = QTreeView()
+        self.boom = Boom()
         self.boom.setObjectName("boom")
         self.boom.setModel(self.model)
         self.boom.setHeaderHidden(True)
@@ -535,5 +572,5 @@ def plek_tekst(pad: Path, map_: Path | None) -> str:
         return str(pad.parent)
 
 
-__all__ = ["Kleurder", "Minikaart", "Verkenner", "Palet", "PaletRegel", "bestanden_in", "plek_tekst", "pijltjes",
+__all__ = ["Kleurder", "Minikaart", "Boom", "Verkenner", "Palet", "PaletRegel", "bestanden_in", "plek_tekst", "pijltjes",
            "GROOT"]

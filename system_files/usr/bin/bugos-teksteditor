@@ -1176,9 +1176,9 @@ class Teksteditor(QWidget):
             QTreeView#boom {{ background: transparent; border: none; color: {K['tekst']}; outline: none;
                 selection-background-color: transparent; show-decoration-selected: 0;
                 padding: 0 {bugos_ui.px(6)}px; }}
-            QTreeView#boom::item {{ padding: {bugos_ui.px(4)}px 2px; border-radius: 6px; }}
-            QTreeView#boom::item:hover {{ background: {K['knop']}; }}
-            QTreeView#boom::item:selected {{ background: {K['accent_zacht']}; color: {K['tekst']}; }}
+            QTreeView#boom::item {{ padding: {bugos_ui.px(4)}px 2px; }}
+            QTreeView#boom::item:hover, QTreeView#boom::item:selected {{ background: transparent;
+                color: {K['tekst']}; }}
             QTreeView#boom::branch, QTreeView#boom::branch:selected, QTreeView#boom::branch:hover {{
                 background: transparent; border: none; }}
             QTreeView#boom::branch:has-children:closed {{ image: url("{dicht}"); }}
