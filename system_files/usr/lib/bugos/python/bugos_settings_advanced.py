@@ -20,7 +20,7 @@ from bugos_kde_modules import (
     sample_modules,
 )
 from bugos_settings_onderdelen import Blad, op_achtergrond
-from bugos_ui import TAAL, Chip, Groep, Rij, Zoekveld, sectie, t, zoeksleutel
+from bugos_ui import TAAL, Groep, Rij, Zoekveld, sectie, t, zoeksleutel
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
@@ -114,18 +114,18 @@ class AdvancedPage(Blad):
     def make_row(self, m: KdeModule) -> Rij:
         icon = QIcon.fromTheme(m.icon) if m.icon else QIcon()
         detail = m.comment
-        right = None
         if m.page:
             page_widget = self.venster.paginas.get(m.page) if hasattr(self.venster, "paginas") else None
             name = page_widget.naam() if isinstance(page_widget, Blad) else m.page
+            # Only the line below the name says so: an 'In BugOS' chip next to a long name ("Beeldscherminstellingen")
+            # made the page scroll sideways when Settings has half the screen.
             detail = t(f"Staat ook in BugOS: {name}", f"Also in BugOS: {name}")
-            right = Chip(t("In BugOS", "In BugOS"))
         elif m.id in CHANGES_LOOK:
             if detail and detail[-1] not in ".!?":
                 detail += "."
             detail = (detail + " " if detail else "") + t("Let op: dit verandert de stijl van BugOS.",
                                                           "Note: this changes the BugOS style.")
-        row = Rij(icon if not icon.isNull() else group_icon(m.group), m.name, detail, right, klikbaar=True,
+        row = Rij(icon if not icon.isNull() else group_icon(m.group), m.name, detail, None, klikbaar=True,
                   pijl=True)
         row.setProperty("kde_module", m.id)
         row.setAccessibleName(m.name)
