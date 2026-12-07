@@ -425,13 +425,19 @@ klopt(_start.ik_naam.text().startswith("Hallo, ") and len(_start.ik_naam.text())
 klopt(_start.ik_foto.pixmap() is not None and not _start.ik_foto.pixmap().isNull(), "Start: een foto of je eerste letter")
 _kleur_rij = _start.rijen["wifi"].icoon.pixmap().toImage()
 _midden = _kleur_rij.pixelColor(_kleur_rij.width() // 2, _kleur_rij.height() // 8)
-klopt(_midden.blue() > 200 and _midden.red() < 120, f"Start: 'Wifi en internet' heeft een blauw tegeltje ({_midden.name()})")
+klopt(_midden.name().lower() == bugos_ui.K["accent_zacht"].lower(),
+      f"Start: 'Wifi en internet' heeft een tegeltje in de accentkleur, geen eigen kleur ({_midden.name()})")
+_tegels = set()
+for _rij in _start.rijen.values():
+    _b = _rij.icoon.pixmap().toImage()
+    _tegels.add(_b.pixelColor(_b.width() // 2, _b.height() // 8).name())
+klopt(len(_tegels) == 1, f"Start: alle tegeltjes dezelfde kleur (alleen accent, geen regenboog: {_tegels})")
 _aan_uit = []
 for _aan in (True, False):
     _start.zet_snel_icoon("bt", _aan)
     _beeld = _start.snel_icoon["bt"][0].pixmap().toImage()
     _aan_uit.append(_beeld.pixelColor(_beeld.width() // 2, _beeld.height() // 8).saturation())
-klopt(_aan_uit[0] > 120 and _aan_uit[1] < 40, f"Start: een snelle tegel is gekleurd als hij aan staat, grijs als uit ({_aan_uit})")
+klopt(_aan_uit[0] > 120 and _aan_uit[1] < 40, f"Start: een snelle tegel is rood als hij aan staat, grijs als uit ({_aan_uit})")
 # (Of het op een half scherm echt past, ziet T-FIT in test_native_layout; hier de regel zelf.)
 _start.eventFilter(_start.ik_kaart, QResizeEvent(QSize(px(400), 90), QSize()))
 klopt(_start.ik_knop.isHidden(), "Start: op een smal venster geen knop 'Je account' (de hele kaart is de knop)")

@@ -191,7 +191,8 @@ class Minikaart(QWidget):
 # ===================================================================================================== verkenner
 
 class Icoontjes(QAbstractFileIconProvider):
-    """Mappen en bestanden in de verkenner: lijntekeningen in de BugOS-stijl (een codebestand krijgt </>)."""
+    """Mappen en bestanden in de verkenner: lijntekeningen in de BugOS-stijl (een codebestand krijgt </>). Mappen
+    en code in de accentkleur, de rest grijs."""
 
     def __init__(self):
         super().__init__()
@@ -201,11 +202,11 @@ class Icoontjes(QAbstractFileIconProvider):
         if not isinstance(info, QFileInfo):
             return lijn_icoon("map", "tekst2", 16, gekozen=None)
         if info.isDir():
-            sleutel, naam, kleur = "map", "map", "#D98A0B"
+            sleutel, naam, kleur = "map", "map", K["accent"]     # (geen eigen kleurtjes: alleen het accent)
         else:
             taal = bc.taal_van(info.fileName())
             sleutel = "code" if taal.is_code else "doc"
-            naam, kleur = ("code", "#2F7BF5") if taal.is_code else ("document", K["tekst3"])
+            naam, kleur = ("code", K["accent"]) if taal.is_code else ("document", K["tekst3"])
         sleutel += "-" + str(bugos_ui.DONKER)
         if sleutel not in self._cache:
             self._cache[sleutel] = lijn_icoon(naam, kleur, 16, gekozen=None)

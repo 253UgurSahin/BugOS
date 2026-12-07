@@ -47,18 +47,15 @@ from PySide6.QtWidgets import (  # noqa: E402
 )
 
 
-# ================================================================= kleuren ===
-# Elk onderdeel zijn eigen kleur, zoals in Windows 11 en op een telefoon: een gekleurd tegeltje met een wit icoon.
-# Dan vind je 'Geluid' of 'Energie' met één blik terug in de lijst, in plaats van tien grijze icoontjes.
-KLEUREN = {"wifi": "#2F7BF5", "apparaten": "#5B5BD6", "geluid-groep": "#EA8A0B", "beeld": "#0E9F9E",
-           "energie": "#2FA84F", "account": "#8E5BD9", "zien": "#D6407E", "apps": "#E5484D", "systeem": "#64748B",
-           # de snelle tegels bovenaan Start
-           "bt": "#5B5BD6", "nacht": "#EA8A0B", "donker": "#6D5BD0"}
+# ================================================================= tegeltjes ===
+# Een icoon op een tegeltje, in de accentkleur van BugOS (geen regenboog: één kleur, zoals de rest van BugOS).
+#   zacht: zacht rood vlak met een rood icoon (de regels van Alle instellingen, zoeken, volume)
+#   aan:   rood vlak met een wit icoon (een snelle tegel die aan staat)
+#   uit:   grijs vlak met een grijs icoon (een snelle tegel die uit staat)
 
-
-def tegel_icoon(naam: str, kleur: str, maat: int = 34, aan: bool = True):
-    """Een functie die een gekleurd tegeltje met een wit lijnicoon geeft (uit: grijs). Een functie, zodat
-    zet_label_icoon het bij een wissel van licht en donker opnieuw tekent."""
+def tegel_icoon(naam: str, stand: str = "zacht", maat: int = 34):
+    """Een functie die het tegeltje geeft. Een functie, zodat zet_label_icoon het bij een wissel van licht en
+    donker opnieuw tekent (de accentkleuren verschillen per thema)."""
     def maak() -> QIcon:
         icoon = QIcon()
         for dpr in (1.0, 2.0):
@@ -69,16 +66,21 @@ def tegel_icoon(naam: str, kleur: str, maat: int = 34, aan: bool = True):
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
             p.setPen(Qt.PenStyle.NoPen)
-            if aan:
+            if stand == "aan":
                 verloop = QLinearGradient(0, 0, 0, maat)
-                verloop.setColorAt(0, QColor(kleur).lighter(112))
-                verloop.setColorAt(1, QColor(kleur))
+                verloop.setColorAt(0, QColor(K["accent"]).lighter(110))
+                verloop.setColorAt(1, QColor(K["accent"]))
                 p.setBrush(verloop)
-            else:
+                lijn = QColor("#FFFFFF")
+            elif stand == "uit":
                 p.setBrush(QColor(K["knop"]))
+                lijn = QColor(K["tekst2"])
+            else:
+                p.setBrush(QColor(K["accent_zacht"]))
+                lijn = QColor(K["accent"])
             p.drawRoundedRect(QRectF(0, 0, maat, maat), maat * 0.28, maat * 0.28)
             m = maat * 0.56
-            beeld = lijn_pixmap(naam, QColor("#FFFFFF") if aan else QColor(K["tekst2"]), int(m * dpr), 2.0)
+            beeld = lijn_pixmap(naam, lijn, int(m * dpr), 2.0)
             p.drawPixmap(QRectF((maat - m) / 2, (maat - m) / 2, m, m), beeld, QRectF(beeld.rect()))
             p.end()
             icoon.addPixmap(pm)
@@ -86,10 +88,10 @@ def tegel_icoon(naam: str, kleur: str, maat: int = 34, aan: bool = True):
     return maak
 
 
-def kleur_rij(rij: Rij, naam: str, kleur: str, maat: int = 34) -> None:
-    """Geef een regel een gekleurd tegeltje in plaats van een grijs icoontje."""
+def tegel_rij(rij: Rij, naam: str, maat: int = 34) -> None:
+    """Geef een regel een tegeltje (zacht rood) in plaats van een los grijs icoontje."""
     rij.icoon.setFixedSize(maat, maat)
-    zet_label_icoon(rij.icoon, tegel_icoon(naam, kleur, maat), maat)
+    zet_label_icoon(rij.icoon, tegel_icoon(naam, "zacht", maat), maat)
 
 
 def foto_icoon(naam: str, foto: str, maat: int):
@@ -179,8 +181,8 @@ class StartPagina(Blad):
             boven = QHBoxLayout()
             ik = QLabel()
             ik.setFixedSize(px(34), px(34))
-            # Een tegeltje: gekleurd als het aan staat, grijs als het uit staat (zie zet_snel_icoon).
-            zet_label_icoon(ik, tegel_icoon(ic, KLEUREN[sleutel], px(34), False), px(34))
+            # Een tegeltje: rood als het aan staat, grijs als het uit staat (zie zet_snel_icoon).
+            zet_label_icoon(ik, tegel_icoon(ic, "uit", px(34)), px(34))
             self.snel_icoon[sleutel] = (ik, ic)
             boven.addWidget(ik)
             boven.addStretch(1)
@@ -200,7 +202,7 @@ class StartPagina(Blad):
         self.volume.veranderd.connect(self.zet_volume)
         self.luidspreker = ""   # de naam van de luidspreker die nu gebruikt wordt (voor de regel 'Geluid en meldingen')
         volume_rij = Rij("geluid", t("Volume", "Volume"), "", self.volume)
-        kleur_rij(volume_rij, "geluid", KLEUREN["geluid-groep"])
+        tegel_rij(volume_rij, "geluid")
         g.voeg(volume_rij)
         # zoeken
         self.zoek_kop = sectie(t("Gevonden", "Found"), wrap=True)
@@ -215,7 +217,7 @@ class StartPagina(Blad):
         self.rijen: dict[str, Rij] = {}
         for g in GROEPEN[1:]:
             rij = Rij(g.icoon, g.naam(), g.uitleg(), klikbaar=True)
-            kleur_rij(rij, g.icoon, KLEUREN.get(g.sleutel, K["tekst3"]))
+            tegel_rij(rij, g.icoon)
             eerste = g.paginas[0].sleutel
             rij.geklikt.connect(lambda s=eerste: self.venster.ga_naar(s))
             self.alles.voeg(rij)
@@ -298,7 +300,7 @@ class StartPagina(Blad):
 
     def zet_snel_icoon(self, sleutel: str, aan: bool) -> None:
         ik, ic = self.snel_icoon[sleutel]
-        zet_label_icoon(ik, tegel_icoon(ic, KLEUREN[sleutel], px(34), aan), px(34))
+        zet_label_icoon(ik, tegel_icoon(ic, "aan" if aan else "uit", px(34)), px(34))
 
     def _ik_stijl(self) -> None:
         self.ik_kaart.setStyleSheet(
@@ -358,9 +360,7 @@ class StartPagina(Blad):
                                    f"{klasse.zoekwoorden}")
                 if all(w in bron for w in woorden):
                     rij = Rij(klasse.icoon, klasse.naam(), t(klasse.uitleg_nl, klasse.uitleg_en), klikbaar=True)
-                    groep = GROEP_VAN.get(klasse.sleutel)
-                    if groep is not None:
-                        kleur_rij(rij, klasse.icoon, KLEUREN.get(groep.sleutel, K["tekst3"]))
+                    tegel_rij(rij, klasse.icoon)
                     rij.geklikt.connect(lambda s=klasse.sleutel: self.venster.ga_naar(s))
                     self.zoek_kaart.voeg(rij)
                     gevonden += 1

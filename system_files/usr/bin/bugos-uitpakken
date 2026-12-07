@@ -106,7 +106,7 @@ def soort_van(naam: str) -> tuple[str, str]:
 
 
 def bestandsicoon(naam: str, is_map: bool, maat: int = 22) -> QIcon:
-    """Een rond tegeltje in de kleur van de soort (een map: oranje), met een lijntekening erin."""
+    """Een rond tegeltje in de kleur van de soort (een map: de accentkleur), met een lijntekening erin."""
     sleutel = ("map" if is_map else soort_van(naam), maat, bugos_ui.DONKER)
     if sleutel in _ICONEN:
         return _ICONEN[sleutel]
@@ -117,7 +117,7 @@ def bestandsicoon(naam: str, is_map: bool, maat: int = 22) -> QIcon:
         pm.fill(Qt.GlobalColor.transparent)
         p = QPainter(pm)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        kleur, lijn = ("#D98A0B", "map") if is_map else soort_van(naam)
+        kleur, lijn = (K["accent"], "map") if is_map else soort_van(naam)   # een map: het accent van BugOS
         vak = QPainterPath()
         vak.addRoundedRect(QRectF(0.5, 0.5, maat - 1, maat - 1), maat * 0.28, maat * 0.28)
         zacht = QColor(kleur)
