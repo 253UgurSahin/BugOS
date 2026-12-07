@@ -28,16 +28,18 @@ import bugos_uitpakken as up  # noqa: E402
 from bugos_ui import (K, Banner, Knop, label, lijn_icoon, maak_app, ronde_knop, start, t, uitvoeren,  # noqa: E402
                       vraag_ja, vraag_tekst)
 from bugos_files_plekken import AFBEELDING, SOORTEN  # noqa: E402
-from bugos_files_tegels import teken_map, teken_papier  # noqa: E402
+from bugos_files_tegels import teken_papier  # noqa: E402
 from PySide6.QtCore import (QItemSelectionModel, QMimeData, QRectF, QSize, QStandardPaths, Qt, QThread,  # noqa: E402
                             QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QDrag, QFont, QIcon, QKeySequence, QPainter,  # noqa: E402
                            QPainterPath, QPen, QPixmap)
-from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QFrame, QHBoxLayout,  # noqa: E402
-                               QHeaderView, QMenu, QProgressBar, QPushButton, QStackedWidget, QTreeWidget,
-                               QTreeWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QFrame, QHBoxLayout,  # noqa: E402
+                               QHeaderView, QMenu, QProgressBar, QPushButton, QStackedWidget, QStyle,
+                               QStyledItemDelegate, QStyleOptionViewItem, QTreeWidget, QTreeWidgetItem,
+                               QVBoxLayout, QWidget)
 
 NAAM = Qt.ItemDataRole.UserRole
+SOORT = Qt.ItemDataRole.UserRole + 1     # de tweede, grijze regel onder de naam ('PDF-document', 'Map · 3 items')
 MAX_SLEPEN = 512 * 1024 * 1024      # groter: niet slepen (dan duurt het te lang voor je loslaat) maar 'Uitpakken'
 
 
@@ -104,8 +106,8 @@ def soort_van(naam: str) -> tuple[str, str]:
 
 
 def bestandsicoon(naam: str, is_map: bool, maat: int = 22) -> QIcon:
-    """Een map (zoals in Bestanden) of een rond tegeltje in de kleur van de soort, met een lijntekening erin."""
-    sleutel = ("map" if is_map else soort_van(naam), maat, K["vlak"])
+    """Een rond tegeltje in de kleur van de soort (een map: oranje), met een lijntekening erin."""
+    sleutel = ("map" if is_map else soort_van(naam), maat, bugos_ui.DONKER)
     if sleutel in _ICONEN:
         return _ICONEN[sleutel]
     ic = QIcon()
@@ -115,18 +117,15 @@ def bestandsicoon(naam: str, is_map: bool, maat: int = 22) -> QIcon:
         pm.fill(Qt.GlobalColor.transparent)
         p = QPainter(pm)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if is_map:
-            teken_map(p, QRectF(1, maat * 0.14, maat - 2, maat * 0.74))
-        else:
-            kleur, lijn = soort_van(naam)
-            vak = QPainterPath()
-            vak.addRoundedRect(QRectF(0.5, 0.5, maat - 1, maat - 1), maat * 0.28, maat * 0.28)
-            zacht = QColor(kleur)
-            zacht.setAlpha(38)
-            p.fillPath(vak, zacht)
-            m = maat * 0.62
-            tek = bugos_ui.lijn_pixmap(lijn, QColor(kleur), int(m * schaal), 2.0)
-            p.drawPixmap(QRectF((maat - m) / 2, (maat - m) / 2, m, m), tek, QRectF())
+        kleur, lijn = ("#D98A0B", "map") if is_map else soort_van(naam)
+        vak = QPainterPath()
+        vak.addRoundedRect(QRectF(0.5, 0.5, maat - 1, maat - 1), maat * 0.28, maat * 0.28)
+        zacht = QColor(kleur)
+        zacht.setAlpha(46 if bugos_ui.DONKER else 34)
+        p.fillPath(vak, zacht)
+        m = maat * 0.56
+        tek = bugos_ui.lijn_pixmap(lijn, QColor(kleur), int(m * schaal), 2.0)
+        p.drawPixmap(QRectF((maat - m) / 2, (maat - m) / 2, m, m), tek, QRectF())
         p.end()
         ic.addPixmap(pm)
     _ICONEN[sleutel] = ic
@@ -148,6 +147,73 @@ def archief_plaatje(naam: str, maat: int) -> QPixmap:
     teken_papier(p, QRectF((maat - breed) / 2, 1, breed, maat - 2), ext)
     p.end()
     return pm
+
+
+def soort_tekst(naam: str) -> str:
+    """'PDF-document', 'JPEG-afbeelding' (zoals de computer het noemt), of 'BIN-bestand' als hij het niet kent."""
+    from PySide6.QtCore import QMimeDatabase
+    soort = QMimeDatabase().mimeTypeForFile(naam, QMimeDatabase.MatchMode.MatchExtension)
+    if soort.isDefault() or not soort.comment():
+        ext = PurePosixPath(naam).suffix.lstrip(".").upper()
+        return t(f"{ext}-bestand", f"{ext} file") if ext else t("Bestand", "File")
+    tekst = soort.comment()
+    return tekst[:1].upper() + tekst[1:]
+
+
+class Regel(QStyledItemDelegate):
+    """De naam-kolom: een groot icoontje, de naam, en daaronder in grijs wat het is."""
+
+    def sizeHint(self, opt, idx) -> QSize:  # noqa: N802
+        return QSize(bugos_ui.px(240), bugos_ui.px(48))
+
+    def paint(self, p: QPainter, opt, idx) -> None:
+        o = QStyleOptionViewItem(opt)
+        self.initStyleOption(o, idx)
+        ic = QIcon(idx.data(Qt.ItemDataRole.DecorationRole) or QIcon())
+        o.text = ""
+        o.icon = QIcon()
+        stijl = o.widget.style() if o.widget else QApplication.style()
+        stijl.drawControl(QStyle.ControlElement.CE_ItemViewItem, o, p, o.widget)
+        r = o.rect
+        m = bugos_ui.px(32)
+        x = r.left() + bugos_ui.px(4)
+        ic.paint(p, x, r.center().y() - m // 2, m, m)
+        x += m + bugos_ui.px(12)
+        breed = max(10, r.right() - x - bugos_ui.px(8))
+        naam = idx.data(Qt.ItemDataRole.DisplayRole) or ""
+        soort = idx.data(SOORT) or ""
+        f = QFont(o.font)
+        f.setPixelSize(bugos_ui.px(14))
+        f.setWeight(QFont.Weight.Medium)
+        p.save()
+        p.setFont(f)
+        p.setPen(QColor(K["tekst"]))
+        hoog = bugos_ui.px(19)
+        boven = r.center().y() - hoog + (0 if soort else hoog // 2)
+        p.drawText(QRectF(x, boven, breed, hoog), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                   p.fontMetrics().elidedText(naam, Qt.TextElideMode.ElideMiddle, breed))
+        if soort:
+            f.setPixelSize(bugos_ui.px(12))
+            f.setWeight(QFont.Weight.Normal)
+            p.setFont(f)
+            p.setPen(QColor(K["tekst3"]))
+            p.drawText(QRectF(x, r.center().y() + 1, breed, bugos_ui.px(17)),
+                       Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                       p.fontMetrics().elidedText(soort, Qt.TextElideMode.ElideRight, breed))
+        p.restore()
+
+
+def pijl_plaatjes() -> tuple[str, str]:
+    """Twee kleine pijltjes (dicht en open) als bestand, voor de stijl van de lijst."""
+    uit = []
+    for naam in ("rechts", "onder"):
+        pad = tijdelijke_map() / f"pijl-{naam}-{K['tekst2'].lstrip('#')}.png"
+        if not pad.exists():
+            bugos_ui.lijn_pixmap(naam, QColor(K["tekst2"]), 14, 2.0).save(str(pad))
+            # (de scherpe voor een scherm met 200 %: Qt zoekt zelf naar '@2x')
+            bugos_ui.lijn_pixmap(naam, QColor(K["tekst2"]), 28, 2.0).save(str(pad.with_name(pad.stem + "@2x.png")))
+        uit.append(str(pad))
+    return uit[0], uit[1]
 
 
 class Sleepvlak(QWidget):
@@ -248,8 +314,10 @@ class Lijst(QTreeWidget):
         self.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
         self.setUniformRowHeights(True)
         self.setAlternatingRowColors(False)
-        self.setIconSize(QSize(bugos_ui.px(22), bugos_ui.px(22)))
-        self.setIndentation(bugos_ui.px(22))
+        self.setIconSize(QSize(bugos_ui.px(32), bugos_ui.px(32)))
+        self.setIndentation(bugos_ui.px(26))
+        self.setItemDelegateForColumn(0, Regel(self))
+        self.setHeaderHidden(True)
         self.setAnimated(True)
         self.setSortingEnabled(False)
         self.setAccessibleName(t("Wat in het archief zit", "What is in the archive"))
@@ -359,7 +427,16 @@ class Uitpakken(QWidget):
         self.lijst.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.lijst.customContextMenuRequested.connect(self._lijst_menu)
         self.bezig = self._maak_bezig()
-        for w in (self.leeg, self.lijst, self.bezig):
+        self.lijst_kaart = QFrame()
+        self.lijst_kaart.setObjectName("lijstkaart")
+        kaart_lay = QVBoxLayout(self.lijst_kaart)
+        kaart_lay.setContentsMargins(bugos_ui.px(6), bugos_ui.px(6), bugos_ui.px(6), bugos_ui.px(6))
+        kaart_lay.addWidget(self.lijst)
+        self.lijst_rand = QWidget()
+        rand_lay = QVBoxLayout(self.lijst_rand)
+        rand_lay.setContentsMargins(bugos_ui.px(16), bugos_ui.px(14), bugos_ui.px(16), bugos_ui.px(10))
+        rand_lay.addWidget(self.lijst_kaart)
+        for w in (self.leeg, self.lijst_rand, self.bezig):
             self.stapel.addWidget(w)
         lay.addWidget(self.stapel, 1)
 
@@ -506,11 +583,12 @@ class Uitpakken(QWidget):
         self._actie(("Ctrl+E",), lambda: self.alles_uitpakken() if self._kan_uitpakken() else None)
         self._actie(("Ctrl+W", "Ctrl+Q"), self.close)
         self._actie(("Esc",), lambda: self.stop_klus() if self.klus is not None else self.melding(""))
-        self._actie(("Ctrl+A",), lambda: self.lijst.selectAll() if self.stapel.currentWidget() is self.lijst
+        self._actie(("Ctrl+A",), lambda: self.lijst.selectAll() if self.stapel.currentWidget() is self.lijst_rand
                     else None)
 
     def thema_veranderd(self) -> None:
         r = bugos_ui.px(20)
+        dicht, open_ = pijl_plaatjes()
         self.setStyleSheet(f"""
             QWidget#uitpakken {{ background: {K['achter']}; }}
             QFrame#balk {{ background: {K['vlak']}; border-bottom: 1px solid {K['rand']}; }}
@@ -518,11 +596,16 @@ class Uitpakken(QWidget):
             QPushButton#link {{ background: transparent; border: none; color: {K['accent']}; padding: 0 2px;
                 font-size: {bugos_ui.px(13)}px; font-weight: 600; }}
             QPushButton#link:hover {{ text-decoration: underline; }}
-            QTreeWidget#lijst {{ background: {K['vlak']}; border: none; outline: none; }}
-            QTreeWidget#lijst::item {{ padding: 6px 4px; border: none; }}
-            QTreeWidget#lijst::item:hover {{ background: {K['vlak_hover']}; }}
-            QTreeWidget#lijst::item:selected {{ background: {K['accent_zacht']}; color: {K['tekst']}; }}
-            QFrame#voet {{ background: {K['vlak']}; border-top: 1px solid {K['rand']}; }}
+            QFrame#lijstkaart {{ background: {K['vlak']}; border: 1px solid {K['rand']}; border-radius: {r}px; }}
+            QTreeWidget#lijst {{ background: transparent; border: none; outline: none; }}
+            QTreeWidget#lijst::item {{ padding: 0 10px; border: none; }}
+            QTreeWidget#lijst::item:hover, QTreeWidget#lijst::branch:hover {{ background: {K['knop']}; }}
+            QTreeWidget#lijst::item:selected, QTreeWidget#lijst::branch:selected {{
+                background: {K['accent_zacht']}; color: {K['tekst']}; }}
+            QTreeWidget#lijst::branch {{ background: transparent; }}
+            QTreeWidget#lijst::branch:has-children:closed {{ image: url("{dicht}"); }}
+            QTreeWidget#lijst::branch:has-children:open {{ image: url("{open_}"); }}
+            QFrame#voet {{ background: transparent; border: none; }}
             QLabel#tip {{ color: {K['tekst3']}; }}
             QFrame#leegvlak {{ background: {K['vlak']}; border: 2px dashed {K['rand_sterk']}; border-radius: {r}px; }}
             QLabel#leegrond {{ background: {K['accent_zacht']}; border-radius: {bugos_ui.px(48)}px; }}
@@ -597,7 +680,7 @@ class Uitpakken(QWidget):
 
     def _keus_bij(self) -> None:
         """Onderin: hoeveel je gekozen hebt (en hoe groot), of hoeveel er in totaal in zit."""
-        zichtbaar = self.archief is not None and bool(self.items) and self.stapel.currentWidget() is self.lijst
+        zichtbaar = self.archief is not None and bool(self.items) and self.stapel.currentWidget() is self.lijst_rand
         self.voet.setVisible(zichtbaar and self.modus == "kijken")
         if not zichtbaar:
             return
@@ -709,7 +792,7 @@ class Uitpakken(QWidget):
         self.bezig_stop.show()
         self.items = items
         self.vul_lijst()
-        self.stapel.setCurrentWidget(self.lijst)
+        self.stapel.setCurrentWidget(self.lijst_rand)
         self.lijst.setFocus()
         self._balk_bij()
         overgeslagen = [i.naam for i in items if up.veilige_naam(i.naam) is None]
@@ -759,11 +842,21 @@ class Uitpakken(QWidget):
             else:
                 self.lijst.addTopLevelItem(knoop)
             knopen[sleutel] = knoop
-        # Bij een map: hoeveel erin zit.
+        # De grijze regel onder de naam: bij een map hoeveel erin zit, anders wat het is.
+        soorten: dict[str, str] = {}
         for knoop in knopen.values():
             if knoop.data(1, NAAM):
                 n = knoop.childCount()
-                knoop.setText(1, t(f"{n} item", f"{n} item") if n == 1 else t(f"{n} items", f"{n} items"))
+                knoop.setData(0, SOORT, t(f"Map · {n} item", f"Folder · {n} item") if n == 1
+                              else t(f"Map · {n} items", f"Folder · {n} items"))
+            else:
+                ext = PurePosixPath(knoop.text(0)).suffix.lower()
+                if ext not in soorten:
+                    soorten[ext] = soort_tekst(knoop.text(0))
+                tekst = soorten[ext]
+                if knoop.toolTip(0):
+                    tekst += " · " + t("met wachtwoord", "password protected")
+                knoop.setData(0, SOORT, tekst)
         self._kleur_lijst()
         # Zit alles in één map: die meteen open, dan zie je meteen wat erin zit.
         if self.lijst.topLevelItemCount() == 1:
@@ -778,7 +871,7 @@ class Uitpakken(QWidget):
         it = QTreeWidgetItemIterator(self.lijst)
         while it.value():
             knoop = it.value()
-            knoop.setIcon(0, bestandsicoon(knoop.text(0), bool(knoop.data(1, NAAM)), bugos_ui.px(22)))
+            knoop.setIcon(0, bestandsicoon(knoop.text(0), bool(knoop.data(1, NAAM)), bugos_ui.px(32)))
             knoop.setForeground(1, grijs)
             knoop.setForeground(2, grijs)
             it += 1
@@ -868,7 +961,7 @@ class Uitpakken(QWidget):
             self.uitgepakt.append(toon)
             self._volgende_uit_rij()
             return
-        self.stapel.setCurrentWidget(self.lijst)
+        self.stapel.setCurrentWidget(self.lijst_rand)
         delen = [t(f"Klaar: {res.bestanden} bestand(en) uitgepakt naar '{doel.name or doel}'.",
                    f"Done: {res.bestanden} file(s) extracted to '{doel.name or doel}'.")]
         if res.overgeslagen:
@@ -899,7 +992,7 @@ class Uitpakken(QWidget):
             self.melding(self.wachtrij_fout, "fout", blijf=True)
             self._toon_klaar_scherm()
             return
-        self.stapel.setCurrentWidget(self.lijst if self.items else self.leeg)
+        self.stapel.setCurrentWidget(self.lijst_rand if self.items else self.leeg)
         self.melding(fout.uitleg(self.archief.name if self.archief else ""),
                      "info" if fout.soort == "stop" else "fout", blijf=fout.soort != "stop")
 
@@ -1077,7 +1170,7 @@ class Uitpakken(QWidget):
                 self.melding(fout.uitleg(doel.name), "fout", blijf=True)
                 self._toon_klaar_scherm()
                 return
-            self.stapel.setCurrentWidget(self.lijst if self.items else self.leeg)
+            self.stapel.setCurrentWidget(self.lijst_rand if self.items else self.leeg)
             self.melding(fout.uitleg(doel.name), "info" if fout.soort == "stop" else "fout")
 
         self._start_klus(doe, klaar, mislukt)

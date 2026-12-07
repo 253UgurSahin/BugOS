@@ -475,7 +475,7 @@ W = TMP / "venster"
 W.mkdir()
 shutil.copy(A / "boek.zip", W / "boek.zip")
 w.open_pad(str(W / "boek.zip"))
-klopt(wacht(lambda: w.stapel.currentWidget() is w.lijst), "zip open: de lijst")
+klopt(wacht(lambda: w.stapel.currentWidget() is w.lijst_rand), "zip open: de lijst")
 klopt(namen_in_lijst(w) == ["boek", "  hoofdstuk", "    b.txt", "  a.txt", "  groot.bin", "  script.sh"],
       f"mappen eerst, op naam, de ene map al open ({namen_in_lijst(w)})")
 klopt(w.windowTitle() == "boek.zip – Uitpakken" and "4 bestanden" in w.info.text() and "uitgepakt" in w.info.text(),
@@ -483,8 +483,12 @@ klopt(w.windowTitle() == "boek.zip – Uitpakken" and "4 bestanden" in w.info.te
 klopt(w.k_alles.isEnabled() and not w.k_kies.isEnabled(), "'Alles uitpakken' kan, 'Uitpakken' pas als je iets kiest")
 klopt(w.doel_tekst.text() == "Komt in: venster › boek" and w.k_doel.isVisible() and w.balk.isVisible(),
       f"de kop zegt waar het heen gaat ('{w.doel_tekst.text()}')")
-klopt(zoek_knoop(w, "hoofdstuk").text(1) == "1 item" and zoek_knoop(w, "boek").text(1) == "4 items",
-      "bij een map: hoeveel erin zit")
+klopt(zoek_knoop(w, "hoofdstuk").data(0, rk.SOORT) == "Map · 1 item"
+      and zoek_knoop(w, "boek").data(0, rk.SOORT) == "Map · 4 items" and zoek_knoop(w, "boek").text(1) == "",
+      "bij een map: hoeveel erin zit (onder de naam)")
+klopt(bool(zoek_knoop(w, "a.txt").data(0, rk.SOORT)) and zoek_knoop(w, "groot.bin").data(0, rk.SOORT),
+      f"bij een bestand: wat het is ({zoek_knoop(w, 'groot.bin').data(0, rk.SOORT)})")
+klopt(w.lijst.isHeaderHidden() and w.lijst.itemDelegateForColumn(0) is not None, "rustige lijst zonder kop")
 klopt(not zoek_knoop(w, "a.txt").icon(0).isNull() and not zoek_knoop(w, "boek").icon(0).isNull(), "icoontjes")
 klopt(w.voet.isVisible() and w.keus_tekst.text() == "Niets gekozen", f"onderin: '{w.keus_tekst.text()}'")
 zoek_knoop(w, "a.txt").setSelected(True)
@@ -504,7 +508,7 @@ w.wacht_op_klus()
 klopt(wacht(lambda: (W / "boek" / "hoofdstuk" / "b.txt").exists()) and (W / "boek" / "groot.bin").read_bytes() == GROOT,
       "'Alles uitpakken': map 'boek' naast de zip")
 klopt(gestart and gestart[-1] == ("bugos-files", str(W / "boek")), f"en Bestanden laat hem zien ({gestart[-1:]})")
-klopt(w.banner_rand.isVisible() and "4 bestand" in w.banner.tekst.text() and w.stapel.currentWidget() is w.lijst,
+klopt(w.banner_rand.isVisible() and "4 bestand" in w.banner.tekst.text() and w.stapel.currentWidget() is w.lijst_rand,
       f"melding '{w.banner.tekst.text()}'")
 w.k_alles.click()
 w.wacht_op_klus()
@@ -563,7 +567,7 @@ klopt(not oud.exists() and paden[0].exists(), "na een dag opgeruimd, nieuwe niet
 if HEEFT_ZIP:
     shutil.copy(A / "geheim.zip", W / "geheim.zip")
     w.open_pad(str(W / "geheim.zip"))
-    klopt(wacht(lambda: w.stapel.currentWidget() is w.lijst) and "met wachtwoord" in w.info.text(),
+    klopt(wacht(lambda: w.stapel.currentWidget() is w.lijst_rand) and "met wachtwoord" in w.info.text(),
           f"wachtwoord-zip: '{w.info.text()}'")
     vragen.clear()
     antwoorden[:] = ["fout", "geheim"]
@@ -576,17 +580,17 @@ if HEEFT_ZIP:
           "met het goede wachtwoord: uitgepakt")
     # Annuleren: niets half achtergelaten.
     w.open_pad(str(W / "geheim.zip"))
-    wacht(lambda: w.stapel.currentWidget() is w.lijst)
+    wacht(lambda: w.stapel.currentWidget() is w.lijst_rand)
     antwoorden[:] = [None]
     voor = set(W.iterdir())
     w.k_alles.click()
     w.wacht_op_klus()
-    klopt(set(W.iterdir()) == voor and w.stapel.currentWidget() is w.lijst, "wachtwoord geannuleerd: niets gemaakt")
+    klopt(set(W.iterdir()) == voor and w.stapel.currentWidget() is w.lijst_rand, "wachtwoord geannuleerd: niets gemaakt")
 
 # Gevaarlijk archief: een waarschuwing, en alleen het veilige deel.
 shutil.copy(A / "kwaad.zip", W / "kwaad.zip")
 w.open_pad(str(W / "kwaad.zip"))
-klopt(wacht(lambda: w.stapel.currentWidget() is w.lijst) and w.banner_rand.isVisible()
+klopt(wacht(lambda: w.stapel.currentWidget() is w.lijst_rand) and w.banner_rand.isVisible()
       and "buiten de map" in w.banner.tekst.text() and "buiten.txt" not in "".join(namen_in_lijst(w)),
       f"zip slip: waarschuwing, en de gevaarlijke namen staan niet in de lijst ({namen_in_lijst(w)})")
 
@@ -599,7 +603,7 @@ klopt(wacht(lambda: w.stapel.currentWidget() is w.leeg) and w.banner.tekst.text(
 
 # Een los .gz-bestand.
 w.open_pad(str(A / "rapport.txt.gz"))
-klopt(wacht(lambda: w.stapel.currentWidget() is w.lijst) and namen_in_lijst(w) == ["rapport.txt"], "los .gz-bestand")
+klopt(wacht(lambda: w.stapel.currentWidget() is w.lijst_rand) and namen_in_lijst(w) == ["rapport.txt"], "los .gz-bestand")
 
 # Bestanden erop slepen: inpakken als zip.
 sleep = TMP / "sleep"
@@ -627,7 +631,7 @@ data = QMimeData()
 data.setUrls([QUrl.fromLocalFile(str(W / "boek.zip"))])
 w.dropEvent(QDropEvent(QPointF(10, 10), Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton,
                        Qt.KeyboardModifier.NoModifier))
-klopt(wacht(lambda: w.archief == W / "boek.zip" and w.stapel.currentWidget() is w.lijst), "een zip erop slepen: open")
+klopt(wacht(lambda: w.archief == W / "boek.zip" and w.stapel.currentWidget() is w.lijst_rand), "een zip erop slepen: open")
 
 # Stoppen tijdens het uitpakken: niets half achtergelaten.
 GROOT_ZIP = TMP / "groot.zip"
@@ -635,12 +639,12 @@ with zipfile.ZipFile(GROOT_ZIP, "w", zipfile.ZIP_STORED) as z:
     for i in range(40):
         z.writestr(f"groot/{i}.bin", os.urandom(2_000_000))
 w.open_pad(str(GROOT_ZIP))
-wacht(lambda: w.stapel.currentWidget() is w.lijst)
+wacht(lambda: w.stapel.currentWidget() is w.lijst_rand)
 w.k_alles.click()
 QTest.qWait(30)
 w.stop_klus()
 w.wacht_op_klus()
-klopt(wacht(lambda: w.klus is None) and not (TMP / "groot").exists() and w.stapel.currentWidget() is w.lijst
+klopt(wacht(lambda: w.klus is None) and not (TMP / "groot").exists() and w.stapel.currentWidget() is w.lijst_rand
       and "Gestopt" in w.banner.tekst.text(), "stoppen: de halve map is weer weg")
 w.close()
 

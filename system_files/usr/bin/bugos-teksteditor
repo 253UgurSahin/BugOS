@@ -32,7 +32,8 @@ from PySide6.QtGui import (QAction, QColor, QFont, QFontDatabase, QKeySequence, 
                            QTextCursor, QTextDocument, QTextOption)
 from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QFrame,  # noqa: E402
                                QGraphicsDropShadowEffect, QHBoxLayout, QLineEdit, QMenu, QMenuBar, QPlainTextEdit,
-                               QPushButton, QStackedWidget, QTabBar, QTextEdit, QVBoxLayout, QWidget)
+                               QProxyStyle, QPushButton, QStackedWidget, QStyle, QTabBar, QTextEdit, QVBoxLayout,
+                               QWidget)
 
 INSTELLINGEN = CONFIG / "teksteditor.json"
 STANDAARD = {"terugloop": True, "vaste_breedte": True, "zoom": 100, "statusbalk": True, "regelnummers": True}
@@ -76,6 +77,15 @@ def mono_letter() -> QFont:
         f.setStyleHint(QFont.StyleHint.Monospace)
         return f
     return QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+
+
+class ZonderStreepjes(QProxyStyle):
+    """Geen streepje onder de B van Bestand (pas als je Alt indrukt, zoals in Windows)."""
+
+    def styleHint(self, hint, opt=None, widget=None, terug=None):  # noqa: N802
+        if hint == QStyle.StyleHint.SH_UnderlineShortcut:
+            return 0
+        return super().styleHint(hint, opt, widget, terug)
 
 
 # ===================================================================================================== één blad
@@ -434,7 +444,7 @@ class Teksteditor(QWidget):
         boven = QWidget()
         boven.setObjectName("boven")
         bl = QHBoxLayout(boven)
-        bl.setContentsMargins(8, 6, 8, 0)
+        bl.setContentsMargins(bugos_ui.px(10), bugos_ui.px(8), 8, 0)
         bl.setSpacing(4)
         self.tabs = QTabBar()
         self.tabs.setObjectName("tabs")
@@ -464,6 +474,8 @@ class Teksteditor(QWidget):
         ol.setSpacing(2)
         self.menubalk = QMenuBar()
         self.menubalk.setNativeMenuBar(False)
+        self._zonder_streepjes = ZonderStreepjes()
+        self.menubalk.setStyle(self._zonder_streepjes)
         ol.addWidget(self.menubalk)
         ol.addStretch(1)
         self.k_ongedaan = self._balkknop("ongedaan", t("Ongedaan maken (Ctrl+Z)", "Undo (Ctrl+Z)"),
@@ -716,15 +728,14 @@ class Teksteditor(QWidget):
         r = bugos_ui.px(10)
         self.setStyleSheet(f"""
             QWidget#teksteditor, QWidget#boven {{ background: {K['achter']}; }}
-            QTabBar#tabs::tab {{ background: transparent; color: {K['tekst2']}; border: 1px solid transparent;
-                border-bottom: none; border-top-left-radius: {r}px; border-top-right-radius: {r}px;
-                padding: 9px 8px 9px 12px; margin-right: 2px; min-width: {bugos_ui.px(110)}px;
+            QTabBar#tabs::tab {{ background: transparent; color: {K['tekst2']}; border: none;
+                border-top-left-radius: {r}px; border-top-right-radius: {r}px;
+                padding: 10px 8px 10px 14px; margin: 4px 2px 0 0; min-width: {bugos_ui.px(120)}px;
                 max-width: {bugos_ui.px(240)}px; }}
-            QTabBar#tabs::tab:selected {{ background: {K['vlak']}; color: {K['tekst']}; border-color: {K['rand']};
-                font-weight: 600; }}
-            QTabBar#tabs::tab:hover:!selected {{ background: {K['knop']}; color: {K['tekst']}; }}
-            QFrame#opdracht {{ background: {K['vlak']}; border: none; border-top: 1px solid {K['rand']};
-                border-bottom: 1px solid {K['rand']}; }}
+            QTabBar#tabs::tab:selected {{ background: {K['vlak']}; color: {K['tekst']}; margin-top: 0; }}
+            QTabBar#tabs::tab:hover:!selected {{ background: {K['knop']}; color: {K['tekst']};
+                border-radius: {r}px; margin-bottom: 4px; }}
+            QFrame#opdracht {{ background: {K['vlak']}; border: none; border-bottom: 1px solid {K['rand']}; }}
             QFrame#streep {{ background: {K['rand_sterk']}; }}
             QPushButton#balkknop {{ background: transparent; border: none; border-radius: 8px; padding: 0; }}
             QPushButton#balkknop:hover {{ background: {K['knop']}; }}
@@ -732,7 +743,8 @@ class Teksteditor(QWidget):
             QPushButton#tabknop {{ background: transparent; border: none; border-radius: 6px; }}
             QPushButton#tabknop:hover {{ background: {K['knop_hover']}; }}
             QMenuBar {{ background: transparent; border: none; padding: 0; }}
-            QMenuBar::item {{ background: transparent; color: {K['tekst']}; padding: 6px 12px; border-radius: 8px; }}
+            QMenuBar::item {{ background: transparent; color: {K['tekst']}; padding: 6px 12px; border-radius: 8px;
+                margin: 3px 1px; }}
             QMenuBar::item:selected, QMenuBar::item:pressed {{ background: {K['knop']}; }}
             QPlainTextEdit#blad {{ background: {K['vlak']}; color: {K['tekst']}; border: none;
                 selection-background-color: {K['accent_lijn']}; selection-color: {K['tekst']}; padding: 0; }}
