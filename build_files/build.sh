@@ -212,25 +212,25 @@ WINKEL_PAKKETTEN=(
     # BugOS al had (toen zat Firefox erin).
     "firefox,firefox-langpacks org.mozilla.firefox nee"
     "steam com.valvesoftware.Steam ja"
-    # Filelight zit in de basis (Kinoite 44), maar is verborgen: Bestanden laat zelf zien wat de meeste ruimte
-    # inneemt. Wie hem toch wil, haalt hem uit de Winkel (en kan hem dan ook weer verwijderen).
+    # Filelight is in the base (Kinoite 44), but hidden: Files shows what takes up the most space itself. It is
+    # not in the Store either (BugOS has its own app for each of these KDE ones).
     "filelight org.kde.filelight nee"
     # Niet zeker of de basis deze meebrengt; is het zo, dan worden ze een Flatpak die je houdt.
-    # Rekenen doet BugOS zelf (bugos-rekenmachine): KCalc niet meer vanzelf als Flatpak (wel in de Winkel).
+    # BugOS does the maths itself (bugos-rekenmachine): no KCalc Flatpak, and not in the Store.
     "kcalc org.kde.kcalc nee"
-    # Muziek afspelen doet BugOS zelf (bugos-muziek): Elisa niet meer vanzelf als Flatpak (wel in de Winkel).
+    # BugOS plays music itself (bugos-muziek, with playlists and radio): no Elisa Flatpak, and not in the Store.
     "elisa-player org.kde.elisa nee"
     # Video's kijken doet BugOS zelf (bugos-videos). Brengt de basis Dragon (de videospeler van KDE) mee, dan
     # wordt die een app uit de Winkel, net als de rest: geen twee videospelers in het startmenu.
     "dragon org.kde.dragonplayer nee"
     "marble org.kde.marble ja"
-    # Foto's bekijken doet BugOS zelf (bugos-fotos): Gwenview niet meer vanzelf als Flatpak (wel in de Winkel).
+    # BugOS shows photos itself (bugos-fotos, with cropping): no Gwenview Flatpak, and not in the Store.
     "gwenview org.kde.gwenview nee"
-    # PDF's lezen doet BugOS zelf (bugos-pdf): Okular niet meer vanzelf als Flatpak (wel in de Winkel, voor
-    # formulieren en aantekeningen).
+    # BugOS reads PDFs itself (bugos-pdf, which also fills in and signs forms): no Okular Flatpak, and not in the
+    # Store.
     "okular org.kde.okular nee"
-    # Zip-bestanden openen en maken doet BugOS zelf (bugos-uitpakken): Ark niet meer vanzelf als Flatpak (wel in de
-    # Winkel). libarchive, waar Uitpakken mee leest, blijft: rpm-ostree en flatpak hebben die ook nodig.
+    # BugOS opens and makes archives itself (bugos-uitpakken, also 7z and tar): no Ark Flatpak, and not in the
+    # Store. libarchive, which Archives reads with, stays: rpm-ostree and flatpak need it too.
     "ark org.kde.ark nee"
 )
 STANDAARD_APPS=/usr/share/bugos/standaard-apps.txt

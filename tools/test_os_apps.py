@@ -1476,8 +1476,14 @@ klopt("eneshecan" not in _alt and "com.rtosta.zapzap" in _alt and any(a["id"] ==
       "U173: WhatsApp verwijst naar ZapZap (de oude app is van Flathub gehaald), en ZapZap staat in de Winkel")
 klopt(all(w in _alt for w in ("^tsetup|", "epicinstaller|", "gog_galaxy|")),
       "U176: de echte bestandsnamen van Telegram, Epic en GOG Galaxy worden herkend")
-klopt(next(a for a in _store["apps"] if a["id"] == "org.kde.kcalc").get("naam_en") == "Calculator",
-      "U175: de rekenmachine heet in het Engels 'Calculator'")
+# The KDE look-alikes of BugOS's own apps left the Store (the BugOS apps now crop, make 7z/tar, keep playlists and
+# fill in forms); KDE apps that do something BugOS does not (Krita, Kdenlive, GCompris, Marble) stay.
+_store_ids = {a["id"] for a in _store["apps"]}
+_kde_twins = {"org.kde.kcalc", "org.kde.filelight", "org.kde.ark", "org.kde.gwenview", "org.kde.elisa",
+              "org.kde.haruna", "org.kde.okular"}
+klopt(not _kde_twins & _store_ids
+      and {"org.kde.krita", "org.kde.kdenlive", "org.kde.gcompris", "org.kde.marble"} <= _store_ids,
+      f"Store: no KDE look-alikes of BugOS apps, Krita, Kdenlive, GCompris and Marble stay ({sorted(_kde_twins & _store_ids)})")
 klopt('draai("pkexec", "/usr/bin/systemctl", "restart", "cups", timeout=120)' in (ROOT / "system_files/usr/bin/bugos-help").read_text(),
       "U177: Hulp wacht op het wachtwoord voor de printerdienst voor hij opnieuw kijkt")
 # U246: met het beheerderswachtwoord draait altijd het echte programma, niet een gelijknamig bestand op je PATH.

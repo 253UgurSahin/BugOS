@@ -72,7 +72,7 @@ def bekend(regel: str, ronde: str = "") -> str:
 
 # Teksten die in het Nederlands en het Engels hetzelfde zijn, en dat ook moeten zijn (namen, merken).
 ZELFDE_MAG = {
-    "Bugie's HP LaserJet", "Canon PIXMA", "Intel Core i5-1235U", "LibreOffice Writer", "Haruna (video)",
+    "Bugie's HP LaserJet", "Canon PIXMA", "Intel Core i5-1235U", "LibreOffice Writer",
     # Namen die het systeem zelf geeft (PipeWire, BlueZ): die vertaalt BugOS niet, ook niet in de voorbeeldstand.
     "Bugie's headphones", "Built-in speakers", "TV (HDMI)",
     # Toetscombinaties (Instellingen > Toetsenbord): die heten in elke taal hetzelfde.
@@ -1079,9 +1079,8 @@ D08_VOORBEELD = [
     ("bluetooth", "Muis", "Mouse"),                                     # bugos_config_netwerk.py: bt_apparaten()
     ("bluetooth", "Telefoon", "Phone"),
     ("printers", "Canon PIXMA (boven)", "Canon PIXMA (upstairs)"),      # bugos_config_meldingen.py: printers()
-    # bugos_config_meldingen.py: _VB_APPS. Op de pagina staat per soort bestand alleen wat het nu opent: sinds de
-    # eigen BugOS-apps zijn dat Foto's, Muziek, Video's, PDF-lezer, Uitpakken en Teksteditor (niet meer Gwenview, Elisa
-    # of Okular; die staan alleen nog in de keuzelijst).
+    # bugos_config_meldingen.py: _VB_APPS. The page shows, per kind of file, only what opens it now: since BugOS has
+    # its own apps, those are Photos, Music, Videos, PDF reader, Archives and Text editor.
     ("programmas", "Foto's", "Photos"),
     ("programmas", "Muziek", "Music"),
     ("programmas", "Video's", "Videos"),

@@ -24,12 +24,10 @@
 
     {"id": "org.libreoffice.LibreOffice", "naam": "LibreOffice", "cat": ["kantoor", "aanbevolen"], "nl": "Brieven, rekenbladen en presentaties. Opent ook Word- en Excel-bestanden.", "en": "Letters, spreadsheets and presentations. Also opens Word and Excel files."},
     {"id": "org.onlyoffice.desktopeditors", "naam": "ONLYOFFICE", "cat": ["kantoor"], "nl": "Kantoorpakket dat veel op Microsoft Office lijkt.", "en": "Office suite that looks a lot like Microsoft Office."},
-    {"id": "org.kde.okular", "naam": "Okular", "cat": ["kantoor"], "nl": "PDF-formulieren invullen, ondertekenen en aantekeningen maken. (Lezen kan BugOS zelf al.)", "en": "Fill in and sign PDF forms and add notes. (BugOS can already read PDFs.)"},
     {"id": "md.obsidian.Obsidian", "naam": "Obsidian", "cat": ["kantoor"], "nl": "Notities maken en aan elkaar koppelen.", "en": "Take notes and link them together."},
     {"id": "com.github.jeromerobert.pdfarranger", "naam": "PDF Arranger", "cat": ["kantoor", "handig"], "nl": "Pagina's van PDF's samenvoegen, draaien en weghalen.", "en": "Merge, rotate and remove pages of PDFs."},
     {"id": "com.github.xournalpp.xournalpp", "naam": "Xournal++", "cat": ["kantoor", "leren"], "nl": "Handgeschreven notities, ook op een PDF.", "en": "Handwritten notes, also on a PDF."},
 
-    {"id": "org.kde.gwenview", "naam": "Gwenview", "cat": ["foto"], "nl": "Foto's bekijken, met meer knoppen dan Foto's van BugOS (zoals bijsnijden en vergelijken).", "en": "View photos, with more buttons than BugOS Photos (like cropping and comparing)."},
     {"id": "org.gimp.GIMP", "naam": "GIMP", "cat": ["foto"], "nl": "Foto's bewerken, zoals Photoshop.", "en": "Edit photos, like Photoshop."},
     {"id": "org.kde.krita", "naam": "Krita", "cat": ["foto"], "nl": "Tekenen en schilderen.", "en": "Drawing and painting."},
     {"id": "org.kde.kdenlive", "naam": "Kdenlive", "cat": ["foto"], "nl": "Video's monteren.", "en": "Edit videos."},
@@ -43,9 +41,7 @@
 
     {"id": "org.videolan.VLC", "naam": "VLC", "cat": ["muziek", "aanbevolen"], "nl": "Speelt elke film en elk muziekbestand af.", "en": "Plays every movie and music file."},
     {"id": "com.spotify.Client", "naam": "Spotify", "cat": ["muziek", "aanbevolen"], "nl": "Muziek en podcasts.", "en": "Music and podcasts."},
-    {"id": "org.kde.elisa", "naam": "Elisa", "cat": ["muziek"], "nl": "Muziekspeler van KDE, met afspeellijsten en radio. (Je muziek afspelen kan BugOS zelf al.)", "en": "KDE's music player, with playlists and radio. (BugOS can already play your music.)"},
     {"id": "org.audacityteam.Audacity", "naam": "Audacity", "cat": ["muziek"], "nl": "Geluid opnemen en bewerken.", "en": "Record and edit audio."},
-    {"id": "org.kde.haruna", "naam": "Haruna", "cat": ["muziek"], "nl": "Videospeler van KDE, met afspeellijsten en YouTube. (Video's kijken kan BugOS zelf al.)", "en": "KDE's video player, with playlists and YouTube. (BugOS can already play your videos.)"},
     {"id": "tv.kodi.Kodi", "naam": "Kodi", "cat": ["muziek"], "nl": "Je films, series en muziek op de tv.", "en": "Your movies, shows and music on the TV."},
     {"id": "org.musescore.MuseScore", "naam": "MuseScore", "cat": ["muziek", "leren"], "nl": "Bladmuziek schrijven en afspelen.", "en": "Write and play sheet music."},
     {"id": "com.github.wwmm.easyeffects", "naam": "Easy Effects", "cat": ["muziek", "handig"], "nl": "Je geluid beter laten klinken (equalizer).", "en": "Make your sound better (equalizer)."},
@@ -77,9 +73,6 @@
 
     {"id": "org.keepassxc.KeePassXC", "naam": "KeePassXC", "cat": ["handig"], "nl": "Al je wachtwoorden veilig op één plek.", "en": "All your passwords safe in one place."},
     {"id": "com.bitwarden.desktop", "naam": "Bitwarden", "cat": ["handig"], "nl": "Wachtwoordkluis, ook op je telefoon.", "en": "Password vault, also on your phone."},
-    {"id": "org.kde.kcalc", "naam": "Rekenmachine", "naam_en": "Calculator", "cat": ["handig"], "nl": "De rekenmachine van KDE. BugOS heeft er zelf al een.", "en": "The KDE calculator. BugOS already has one of its own."},
-    {"id": "org.kde.ark", "naam": "Ark", "cat": ["handig"], "nl": "Archieven maken en bewerken, ook 7z en tar. (Zip-bestanden openen en maken kan BugOS zelf al.)", "en": "Make and edit archives, also 7z and tar. (BugOS can already open and make zip files.)"},
-    {"id": "org.kde.filelight", "naam": "Filelight", "cat": ["handig"], "nl": "Zien wat je schijf vol maakt.", "en": "See what fills up your disk."},
     {"id": "com.github.tchx84.Flatseal", "naam": "Flatseal", "cat": ["handig"], "nl": "Bepalen wat apps mogen (voor gevorderden).", "en": "Control what apps may do (advanced)."},
     {"id": "org.localsend.localsend_app", "naam": "LocalSend", "cat": ["handig"], "nl": "Bestanden naar je telefoon sturen, zonder kabel.", "en": "Send files to your phone, without a cable."},
     {"id": "com.rustdesk.RustDesk", "naam": "RustDesk", "cat": ["handig"], "nl": "Iemand op afstand helpen, zoals TeamViewer.", "en": "Help someone remotely, like TeamViewer."},

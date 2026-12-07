@@ -245,8 +245,11 @@ klopt(_per["Microsoft 365 - nl-nl"] is _per["Microsoft Word 2016"] and _per["Mic
       "programma's: Office en Word samen bij LibreOffice, met een eerlijke regel (opmaak soms anders)")
 klopt(_per["Adobe Photoshop 2024"].soort == "niet" and _per["OneDrive"].soort == "niet"
       and _per["Adobe Acrobat Reader DC"].soort == "ingebouwd" and _per["Adobe Acrobat Reader DC"].naam == "PDF-lezer"
-      and "Okular" in _per["Adobe Acrobat Reader DC"].tekst and _per["paint.net"].id == "com.github.PintaProject.Pinta",
-      "programma's: Photoshop en OneDrive 'niet op BugOS'; Acrobat -> de PDF-lezer van BugOS (Okular om in te vullen), Paint.NET -> Pinta")
+      and "Okular" not in _per["Adobe Acrobat Reader DC"].tekst
+      and any(w in _per["Adobe Acrobat Reader DC"].tekst for w in ("ondertekenen", "signs"))
+      and _per["paint.net"].id == "com.github.PintaProject.Pinta",
+      "programs: Photoshop and OneDrive 'not on BugOS'; Acrobat -> the BugOS PDF reader (which also fills in and signs"
+      " forms), Paint.NET -> Pinta")
 klopt(_per["Minecraft Launcher"].id == "org.prismlauncher.PrismLauncher" and _per["Epic Games Launcher"].id
       == "com.heroicgameslauncher.hgl" and _per["Battle.net"].soort == "niet",
       "programma's: Minecraft -> Prism Launcher, Epic -> Heroic, Battle.net: niet (via Lutris)")

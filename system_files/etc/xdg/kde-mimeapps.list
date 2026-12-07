@@ -20,67 +20,68 @@ x-scheme-handler/flatpak+https=bugos-store.desktop
 application/vnd.flatpak.ref=bugos-store.desktop
 application/vnd.flatpak.repo=bugos-store.desktop
 application/vnd.flatpak=bugos-store.desktop
-# Een foto opent in Foto's van BugOS zelf (bugos-fotos), zoals in Windows. Haal je Gwenview uit de Winkel, dan
-# staat die als tweede keus in 'Openen met'.
-image/jpeg=bugos-fotos.desktop;org.kde.gwenview.desktop;
-image/png=bugos-fotos.desktop;org.kde.gwenview.desktop;
-image/gif=bugos-fotos.desktop;org.kde.gwenview.desktop;
-image/webp=bugos-fotos.desktop;org.kde.gwenview.desktop;
-image/heif=bugos-fotos.desktop;org.kde.gwenview.desktop;
-image/heic=bugos-fotos.desktop;org.kde.gwenview.desktop;
-image/bmp=bugos-fotos.desktop;org.kde.gwenview.desktop;
-image/tiff=bugos-fotos.desktop;org.kde.gwenview.desktop;
-image/avif=bugos-fotos.desktop;org.kde.gwenview.desktop;
-application/pdf=bugos-pdf.desktop;org.kde.okular.desktop;
-# Een zip (of 7z, rar, tar) opent in Uitpakken van BugOS zelf (bugos-uitpakken), zoals in de Verkenner van
-# Windows. Haal je Ark uit de Winkel, dan staat die als tweede keus in 'Openen met'.
-application/zip=bugos-uitpakken.desktop;org.kde.ark.desktop;
-application/x-zip-compressed=bugos-uitpakken.desktop;org.kde.ark.desktop;
-application/x-7z-compressed=bugos-uitpakken.desktop;org.kde.ark.desktop;
-application/vnd.rar=bugos-uitpakken.desktop;org.kde.ark.desktop;
-application/x-rar=bugos-uitpakken.desktop;org.kde.ark.desktop;
-application/x-tar=bugos-uitpakken.desktop;org.kde.ark.desktop;
-application/x-compressed-tar=bugos-uitpakken.desktop;org.kde.ark.desktop;
-application/x-bzip-compressed-tar=bugos-uitpakken.desktop;org.kde.ark.desktop;
-application/x-bzip2-compressed-tar=bugos-uitpakken.desktop;org.kde.ark.desktop;
-application/x-xz-compressed-tar=bugos-uitpakken.desktop;org.kde.ark.desktop;
-application/x-zstd-compressed-tar=bugos-uitpakken.desktop;org.kde.ark.desktop;
-application/gzip=bugos-uitpakken.desktop;org.kde.ark.desktop;
-application/x-bzip2=bugos-uitpakken.desktop;org.kde.ark.desktop;
-application/x-xz=bugos-uitpakken.desktop;org.kde.ark.desktop;
-application/zstd=bugos-uitpakken.desktop;org.kde.ark.desktop;
-application/x-cd-image=bugos-uitpakken.desktop;org.kde.ark.desktop;
-# Muziek opent in Muziek van BugOS zelf (bugos-muziek), zoals Mediaspeler in Windows. Haal je Elisa uit de
-# Winkel, dan staat die als tweede keus in 'Openen met'.
-audio/mpeg=bugos-muziek.desktop;org.kde.elisa.desktop;
-audio/flac=bugos-muziek.desktop;org.kde.elisa.desktop;
-audio/x-flac=bugos-muziek.desktop;org.kde.elisa.desktop;
-audio/ogg=bugos-muziek.desktop;org.kde.elisa.desktop;
-audio/x-vorbis+ogg=bugos-muziek.desktop;org.kde.elisa.desktop;
-audio/opus=bugos-muziek.desktop;org.kde.elisa.desktop;
-audio/x-opus+ogg=bugos-muziek.desktop;org.kde.elisa.desktop;
-audio/mp4=bugos-muziek.desktop;org.kde.elisa.desktop;
-audio/x-m4a=bugos-muziek.desktop;org.kde.elisa.desktop;
-audio/aac=bugos-muziek.desktop;org.kde.elisa.desktop;
-audio/x-wav=bugos-muziek.desktop;org.kde.elisa.desktop;
-audio/vnd.wave=bugos-muziek.desktop;org.kde.elisa.desktop;
-audio/x-ms-wma=bugos-muziek.desktop;org.kde.elisa.desktop;
-audio/x-aiff=bugos-muziek.desktop;org.kde.elisa.desktop;
+# A photo opens in BugOS's own Photos (bugos-fotos), as in Windows. Cropping is built in, so Gwenview is
+# no longer a second choice (and no longer in the Store).
+image/jpeg=bugos-fotos.desktop;
+image/png=bugos-fotos.desktop;
+image/gif=bugos-fotos.desktop;
+image/webp=bugos-fotos.desktop;
+image/heif=bugos-fotos.desktop;
+image/heic=bugos-fotos.desktop;
+image/bmp=bugos-fotos.desktop;
+image/tiff=bugos-fotos.desktop;
+image/avif=bugos-fotos.desktop;
+# A PDF opens in the BugOS PDF reader, which also fills in and signs forms (no Okular needed).
+application/pdf=bugos-pdf.desktop;
+# A zip (or 7z, rar, tar) opens in BugOS's own Archives (bugos-uitpakken), as in Windows Explorer. It also
+# makes 7z and tar archives, so Ark is no longer a second choice.
+application/zip=bugos-uitpakken.desktop;
+application/x-zip-compressed=bugos-uitpakken.desktop;
+application/x-7z-compressed=bugos-uitpakken.desktop;
+application/vnd.rar=bugos-uitpakken.desktop;
+application/x-rar=bugos-uitpakken.desktop;
+application/x-tar=bugos-uitpakken.desktop;
+application/x-compressed-tar=bugos-uitpakken.desktop;
+application/x-bzip-compressed-tar=bugos-uitpakken.desktop;
+application/x-bzip2-compressed-tar=bugos-uitpakken.desktop;
+application/x-xz-compressed-tar=bugos-uitpakken.desktop;
+application/x-zstd-compressed-tar=bugos-uitpakken.desktop;
+application/gzip=bugos-uitpakken.desktop;
+application/x-bzip2=bugos-uitpakken.desktop;
+application/x-xz=bugos-uitpakken.desktop;
+application/zstd=bugos-uitpakken.desktop;
+application/x-cd-image=bugos-uitpakken.desktop;
+# Music opens in BugOS's own Music (bugos-muziek), like Media Player in Windows, playlists included. Elisa is
+# no longer a second choice.
+audio/mpeg=bugos-muziek.desktop;
+audio/flac=bugos-muziek.desktop;
+audio/x-flac=bugos-muziek.desktop;
+audio/ogg=bugos-muziek.desktop;
+audio/x-vorbis+ogg=bugos-muziek.desktop;
+audio/opus=bugos-muziek.desktop;
+audio/x-opus+ogg=bugos-muziek.desktop;
+audio/mp4=bugos-muziek.desktop;
+audio/x-m4a=bugos-muziek.desktop;
+audio/aac=bugos-muziek.desktop;
+audio/x-wav=bugos-muziek.desktop;
+audio/vnd.wave=bugos-muziek.desktop;
+audio/x-ms-wma=bugos-muziek.desktop;
+audio/x-aiff=bugos-muziek.desktop;
 # Video's openen in Video's van BugOS zelf (bugos-videos), zoals Films & tv in Windows. VLC uit de Winkel kies
 # je bij 'Openen met' of als standaard in Instellingen.
-video/mp4=bugos-videos.desktop;org.kde.haruna.desktop;
-video/x-m4v=bugos-videos.desktop;org.kde.haruna.desktop;
-video/x-matroska=bugos-videos.desktop;org.kde.haruna.desktop;
-video/webm=bugos-videos.desktop;org.kde.haruna.desktop;
-video/x-msvideo=bugos-videos.desktop;org.kde.haruna.desktop;
-video/avi=bugos-videos.desktop;org.kde.haruna.desktop;
-video/quicktime=bugos-videos.desktop;org.kde.haruna.desktop;
-video/x-ms-wmv=bugos-videos.desktop;org.kde.haruna.desktop;
-video/x-flv=bugos-videos.desktop;org.kde.haruna.desktop;
-video/mpeg=bugos-videos.desktop;org.kde.haruna.desktop;
-video/mp2t=bugos-videos.desktop;org.kde.haruna.desktop;
-video/ogg=bugos-videos.desktop;org.kde.haruna.desktop;
-video/3gpp=bugos-videos.desktop;org.kde.haruna.desktop;
+video/mp4=bugos-videos.desktop;
+video/x-m4v=bugos-videos.desktop;
+video/x-matroska=bugos-videos.desktop;
+video/webm=bugos-videos.desktop;
+video/x-msvideo=bugos-videos.desktop;
+video/avi=bugos-videos.desktop;
+video/quicktime=bugos-videos.desktop;
+video/x-ms-wmv=bugos-videos.desktop;
+video/x-flv=bugos-videos.desktop;
+video/mpeg=bugos-videos.desktop;
+video/mp2t=bugos-videos.desktop;
+video/ogg=bugos-videos.desktop;
+video/3gpp=bugos-videos.desktop;
 # Internet: geen vaste browser. bugos-browser zet de browser die je in Welkom kiest als standaard (in je eigen
 # ~/.config/mimeapps.list). Kies je niets, dan neemt KDE de browser die je later installeert.
 # Een .txt opent in de eigen BugOS Teksteditor (zoals Kladblok), niet in Kate voor programmeurs (A-14). KWrite

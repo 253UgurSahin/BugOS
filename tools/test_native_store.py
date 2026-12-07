@@ -1335,4 +1335,7 @@ for _weg in ("BUGOS_TEST_LIJST_NAAR", "BUGOS_TEST_LIJST_XML", "BUGOS_TEST_VERVER
 
 print()
 print("Fouten:", fouten)
-sys.exit(1 if fouten else 0)
+# os._exit, like the other Qt tests: tearing down the Qt objects at interpreter exit can crash (exit 139) even
+# when every check passed, depending on what is still alive.
+sys.stdout.flush()
+os._exit(1 if fouten else 0)

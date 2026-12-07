@@ -214,12 +214,12 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
 | Wat je ziet | Nu | Was | Test |
 |---|---|---|---|
 | **Teksteditor** (zoals Kladblok, en een codeerprogramma) | `bugos-teksteditor`, logica in `bugos_teksteditor.py`, code-logica in `bugos_code.py`, codeer-onderdelen in `bugos_teksteditor_code.py` | KWrite en Kate (blijven, verborgen; code opent ook in de Teksteditor) | `tools/test_teksteditor.py`, `tools/test_code.py` |
-| **Foto's** (zoals Foto's van Windows) | `bugos-fotos`, logica in `bugos_fotos.py` | Gwenview (in de Winkel) | `tools/test_fotos.py` |
-| **Rekenmachine** (zoals die van Windows) | `bugos-rekenmachine`, logica in `bugos_rekenmachine.py` | KCalc (in de Winkel) | `tools/test_rekenmachine.py` |
-| **PDF-lezer** (zoals die in Edge) | `bugos-pdf`, logica in `bugos_pdf.py` | Okular (in de Winkel) | `tools/test_pdf.py` |
-| **Uitpakken** (zoals 'Alles uitpakken' in Windows) | `bugos-uitpakken`, logica in `bugos_uitpakken.py` | Ark (in de Winkel) | `tools/test_uitpakken.py` |
-| **Muziek** (zoals Mediaspeler in Windows) | `bugos-muziek`, logica in `bugos_muziek.py`, speler-onderdelen in `bugos_speler.py` | Elisa (in de Winkel) | `tools/test_muziek.py` |
-| **Video's** (zoals Films & tv in Windows) | `bugos-videos`, logica in `bugos_videos.py`, speler-onderdelen in `bugos_speler.py` | Haruna (in de Winkel) | `tools/test_videos.py` |
+| **Foto's** (zoals Foto's van Windows) | `bugos-fotos`, logica in `bugos_fotos.py` | Gwenview (not in the Store either) | `tools/test_fotos.py` |
+| **Rekenmachine** (zoals die van Windows) | `bugos-rekenmachine`, logica in `bugos_rekenmachine.py` | KCalc (not in the Store either) | `tools/test_rekenmachine.py` |
+| **PDF-lezer** (zoals die in Edge) | `bugos-pdf`, logica in `bugos_pdf.py` | Okular (not in the Store either) | `tools/test_pdf.py` |
+| **Uitpakken** (zoals 'Alles uitpakken' in Windows) | `bugos-uitpakken`, logica in `bugos_uitpakken.py` | Ark (not in the Store either) | `tools/test_uitpakken.py` |
+| **Muziek** (zoals Mediaspeler in Windows) | `bugos-muziek`, logica in `bugos_muziek.py`, speler-onderdelen in `bugos_speler.py` | Elisa (not in the Store either) | `tools/test_muziek.py` |
+| **Video's** (zoals Films & tv in Windows) | `bugos-videos`, logica in `bugos_videos.py`, speler-onderdelen in `bugos_speler.py` | Haruna (not in the Store either) | `tools/test_videos.py` |
 | **Terminal** (zoals Windows Terminal) | `bugos-terminal`, het scherm, de stuurcodes, toetsen en het proces in `bugos_terminal.py` | Konsole (blijft, verborgen) | `tools/test_terminal.py` |
 | **Speciale tekens** (zoals Tekenoverzicht en het emojivenster) | `bugos-tekens`, groepen, namen en zoeken in `bugos_tekens.py` | KCharSelect en KDE's emojikiezer (blijven, verborgen) | `tools/test_tekens.py` |
 | **Openen en Opslaan als** (in elke app, zoals in Windows) | `bugos-kiezen` (het venster), `/usr/libexec/bugos-portal` (de portal-dienst), regels in `bugos_kiezen.py` | Het bestandsvenster van KDE (blijft de reserve) | `tools/test_kiezen.py` |
@@ -246,18 +246,23 @@ het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._
 - Foto's: de foto's van dezelfde map doorbladeren (pijlen, strook onderin), zoomen (muiswiel, slepen), draaien,
   weggooien naar de prullenbak, gegevens (datum, camera), volledig scherm, als achtergrond instellen. Draaien van een
   JPEG verandert alleen het EXIF-getal: geen kwaliteitsverlies, de gegevens van de camera blijven. Foto's opent
-  standaard in deze app; Gwenview komt niet meer vanzelf (wie hem al had, houdt hem).
+  standaard in deze app. It also crops and compares photos, so Gwenview is no longer installed or in the Store
+  (whoever already had it keeps it).
 - Rekenmachine: standaard en wetenschappelijk (sin/cos/tan in graden of radialen, ln, log, machten, n!), procent
   zoals Windows (200 + 10% = 220), haakjes en voorrangsregels, geheugen (MC MR M+ M− MS), een geschiedenis die je
   aanklikt om verder te rekenen, en alvast de uitkomst terwijl je typt. Rekent met `Decimal` (0,1 + 0,2 = 0,3, geen
   0,30000000000000004) en een eigen ontleder: nooit `eval`. Het hele toetsenbord werkt (ook de rekenmachine-toets,
-  plakken van `1.234,56`). KCalc komt niet meer vanzelf.
+  plakken van `1.234,56`). KCalc is no longer installed or in the Store.
 - PDF-lezer: met QtPdf (PDFium, zit al in PySide6). Tabbladen, links de inhoud (hoofdstukken) of plaatjes van de
   pagina's, paginanummer typen, zoomen (passende breedte, hele pagina, Ctrl + muiswiel), zoeken (Ctrl+F, F3), tekst
   kiezen met de muis en kopiëren, links aanklikken, wachtwoord, afdrukken (300 dpi), eigenschappen, volledig scherm.
-  Opent waar je de vorige keer was, en laadt opnieuw als het bestand verandert. Een formulier invullen of
-  ondertekenen kan hij niet: dan wijst hij naar Okular in de Winkel. Okular komt niet meer vanzelf; daardoor is
-  `standaard-apps.txt` nu leeg, en zet `bugos-first-boot` op een nieuwe computer alleen Flathub klaar.
+  Opent waar je de vorige keer was, en laadt opnieuw als het bestand verandert.
+  Forms: the pencil button (or the banner on a form) fills in text fields, check boxes, radio buttons and lists,
+  and adds a signature (drawn once, remembered if you like), text, notes, highlights and ticks anywhere on a page.
+  The reader paints the form fields itself, because QtPdf never draws them. Saving writes a copy ("x (signed).pdf")
+  with pypdf, either still fillable or flattened, and keeps the password. Logic in `bugos_pdf_edit.py`. Okular is no
+  longer installed or in the Store; so `standaard-apps.txt` is empty, and `bugos-first-boot` only sets up Flathub on
+  a new computer.
 - Uitpakken: een kop met een groot plaatje van het archief en waar het heen gaat ('Komt in: Downloads › boek',
   met 'Andere plek…'), icoontjes in de kleuren van Bestanden, onderin wat je gekozen hebt, een groot sleepvlak als er
   nog niets open is en een vlak dat zegt wat er gebeurt als je iets erheen sleept. Zip, 7z, rar, tar (.gz/.bz2/.xz/.zst), iso en losse .gz/.xz-bestanden bekijken als mappen en
@@ -266,15 +271,16 @@ het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._
   bestanden naar buiten slepen. Wachtwoord (vraagt opnieuw als het fout is), stoppen (niets half achtergelaten). Leest
   met libarchive (via ctypes; zit in de basis van Fedora), met Python zelf als reserve voor zip en tar. Veilig: namen
   met `../` of `/etc/...`, links naar buiten en apparaten worden overgeslagen (zip slip). Bestanden heeft in het menu
-  van de rechtermuisknop **Alles uitpakken** (op een archief) en **Inpakken als zip** (op alles). Ark komt niet meer
-  vanzelf.
+  van de rechtermuisknop **Alles uitpakken** (op een archief) en **Inpakken als zip** (op alles). It also makes 7z
+  and tar archives, so Ark is no longer installed or in the Store.
 - Muziek: zoekt zelf in de map Muziek (en andere mappen die je toevoegt) en laat **Nummers**, **Albums** (met
   hoesjes) en **Artiesten** zien, met zoeken. De gegevens (titel, artiest, album, nummer, jaar, duur, hoesje) leest
   hij zelf uit mp3 (ID3v1/v2), flac, ogg/opus, m4a en wav: geen extra pakketten. Een **wachtrij** (hierna afspelen,
   achteraan toevoegen, weghalen), door elkaar, herhalen (alles of één), en onderin een balk met hoesje, knoppen,
   tijd en volume (dat klinkt zoals je oor het hoort). Onthoudt de wachtrij en waar je was. Afspelen met
   QtMultimedia; een bestand dat niet speelt wordt overgeslagen met een melding. Mediatoetsen werken als het venster
-  actief is (nog niet systeembreed: geen MPRIS). Elisa komt niet meer vanzelf.
+  actief is (nog niet systeembreed: geen MPRIS). With playlists and radio, so Elisa is no longer installed or in the
+  Store.
 - Video's: een overzicht van je map Video's met plaatjes (uit de video zelf, in `~/.cache/bugos/video-plaatjes`),
   de duur, een rood streepje tot waar je keek en eronder de map of hoeveel er nog over is; bovenaan een plank
   **Verder kijken**; zoeken en meer mappen. De speler is altijd donker en het beeld vult het venster: de knoppen
@@ -289,8 +295,8 @@ het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._
   vanzelf aan, het liefst in je eigen taal; oude Windows-bestanden (cp1252) lezen goed; ook ondertitels in de video
   zelf (mkv). **Verder kijken**: na 15 seconden onthoudt hij waar je was, in de aftiteling telt de video als gezien.
   Terwijl er iets speelt gaat het scherm niet uit (org.freedesktop.ScreenSaver). Afspelen met QtMultimedia (FFmpeg,
-  met de codecs van Universal Blue). Haruna komt niet meer vanzelf; Dragon (als de basis die heeft) wordt een app
-  uit de Winkel.
+  met de codecs van Universal Blue). A playlist (P) plays several videos in a row, so Haruna is no longer installed
+  or in the Store; Dragon (if the base has it) is removed from the image too.
 - Instellingen, nieuwe pagina's zodat je de KDE-instellingen bijna nooit meer nodig hebt (`bugos_settings_meer.py`,
   de knoppen in `bugos_config_meer.py`, test `tools/test_settings_meer.py`):
   - Account en privacy > Toetsenbord (naast Tijd en taal, zoals Typen in Windows): of een ingedrukte toets herhaalt, hoe lang hij eerst wacht en hoe snel (Kort/Gewoon/
