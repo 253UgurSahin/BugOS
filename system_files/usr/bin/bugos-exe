@@ -46,7 +46,7 @@ zoek_alternatief() {
 }
 
 # Het .desktop-bestand van een app die al op deze computer staat (uit het systeem, een Flatpak of je eigen map), of
-# niets. Zo zien we dat bijv. KWrite (voor Notepad++) of Firefox er al is: dan hoeft hij niet uit de Winkel (D-04).
+# niets. Zo zien we dat bijv. de Teksteditor (voor Notepad++) of Firefox er al is: dan hoeft hij niet uit de Winkel (D-04).
 geinstalleerde_app() {
     local map
     local IFS=:

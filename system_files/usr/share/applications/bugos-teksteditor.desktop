@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Text editor
+Name[nl]=Teksteditor
+GenericName=Write plain text, like Notepad
+GenericName[nl]=Gewone tekst schrijven, zoals Kladblok
+Comment=Write and read plain text files (.txt), with tabs, find and replace
+Comment[nl]=Gewone tekstbestanden (.txt) schrijven en lezen, met tabbladen, zoeken en vervangen
+Exec=bugos-teksteditor %F
+Icon=bugos-teksteditor
+Categories=Utility;TextEditor;Qt;
+MimeType=text/plain;text/x-log;text/markdown;text/csv;text/x-ini;application/x-desktop;application/json;application/xml;text/xml;application/x-yaml;application/x-shellscript;text/x-python;text/css;text/html;application/x-subrip;
+Keywords=notepad;kladblok;text editor;text;txt;write;note;notes;editor;kwrite;
+Keywords[nl]=kladblok;teksteditor;tekst;txt;schrijven;notitie;notities;briefje;editor;notepad;kwrite;
+StartupWMClass=bugos-teksteditor
+StartupNotify=true

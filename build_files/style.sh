@@ -378,15 +378,11 @@ for app in org.dosbox-staging.dosbox-staging.desktop firewall-config.desktop org
 done
 # Spectacle: vervangen door het Knipprogramma (bugos-knip), dat Spectacle zelf als motor gebruikt.
 verberg org.kde.spectacle.desktop
-# 'Teksteditor' is de eenvoudige KWrite (zoals Kladblok), niet Kate: Kate is een editor voor programmeurs, met
-# LSP, projecten, git en sessies, en dat schrikt af (A-14). Kate blijft er, onder zijn eigen naam. Is KWrite er
-# (onverwacht) niet, dan blijft Kate de Teksteditor, anders is er helemaal geen.
-if [ -f /usr/share/applications/org.kde.kwrite.desktop ]; then
-    hernoem org.kde.kwrite.desktop "Teksteditor" "Text editor"
-    hernoem org.kde.kate.desktop "Kate (voor programmeurs)" "Kate (for programmers)"
-else
-    hernoem org.kde.kate.desktop "Teksteditor" "Text editor"
-fi
+# 'Teksteditor' is die van BugOS zelf (bugos-teksteditor, zoals Kladblok). KWrite blijft geïnstalleerd als reserve
+# (een .txt kan er nog mee openen), maar staat niet in het startmenu: anders had je twee Teksteditors. Kate is een
+# editor voor programmeurs, met LSP, projecten, git en sessies, en dat schrikt af (A-14): hij zegt dat ook.
+verberg org.kde.kwrite.desktop
+hernoem org.kde.kate.desktop "Kate (voor programmeurs)" "Kate (for programmers)"
 hernoem org.kde.kcharselect.desktop "Speciale tekens" "Special characters"
 
 # 4d. Eigen pictogramnamen voor KDE-programma's waarvan de standaardnaam ook in

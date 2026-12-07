@@ -67,13 +67,13 @@ klopt '[ "$(zoek tsetup-x64.5.1.exe)" = "Telegram|org.telegram.desktop" ] && [ -
     "U190: Telegram herkennen aan het begin van de naam, niet in ChatGPTSetup of MinecraftSetup"
 
 # D-04: veelgebruikte Windows-installaties krijgen ook een BugOS-versie aangeboden (op de echte bestandsnamen).
-klopt '[ "$(zoek npp.8.7.1.Installer.x64.exe)" = "KWrite (Teksteditor)|org.kde.kwrite|KWrite (Text editor)" ] && [ "$(zoek Audacity-3.7.1-64bit.exe)" = "Audacity|org.audacityteam.Audacity" ] && [ "$(zoek paint.net.5.1.2.install.x64.exe)" = "Pinta|com.github.PintaProject.Pinta" ] && [ "$(zoek 7z2408-x64.exe)" = "Ark|org.kde.ark" ] && [ "$(zoek OBS-Studio-31.0.0-Windows-Installer.exe)" = "OBS Studio|com.obsproject.Studio" ] && [ "$(zoek LibreOffice_25.2.0_Win_x86-64.msi)" = "LibreOffice|org.libreoffice.LibreOffice" ]' \
+klopt '[ "$(zoek npp.8.7.1.Installer.x64.exe)" = "de Teksteditor|bugos-teksteditor|the Text editor" ] && [ "$(zoek Audacity-3.7.1-64bit.exe)" = "Audacity|org.audacityteam.Audacity" ] && [ "$(zoek paint.net.5.1.2.install.x64.exe)" = "Pinta|com.github.PintaProject.Pinta" ] && [ "$(zoek 7z2408-x64.exe)" = "Ark|org.kde.ark" ] && [ "$(zoek OBS-Studio-31.0.0-Windows-Installer.exe)" = "OBS Studio|com.obsproject.Studio" ] && [ "$(zoek LibreOffice_25.2.0_Win_x86-64.msi)" = "LibreOffice|org.libreoffice.LibreOffice" ]' \
     "D-04: Notepad++, Audacity, Paint.NET, 7-Zip, OBS en LibreOffice: eerst de BugOS-versie aangeboden"
 klopt '[ -z "$(zoek happynpp.exe)" ] && [ -z "$(zoek spel.exe)" ]' "D-04: 'npp.' alleen aan het begin van de naam (niet in happynpp.exe)"
 
-# D-04: staat de BugOS-versie al op de computer (KWrite voor Notepad++), dan meteen die openen, niet de Winkel.
+# D-04: staat de BugOS-versie al op de computer (de Teksteditor voor Notepad++), dan meteen die openen, niet de Winkel.
 mkdir -p "$TMP/thuis/.local/share/applications"
-printf '[Desktop Entry]\nType=Application\nName=KWrite\nExec=kwrite %%U\n' >"$TMP/thuis/.local/share/applications/org.kde.kwrite.desktop"
+printf '[Desktop Entry]\nType=Application\nName=Teksteditor\nExec=bugos-teksteditor %%F\n' >"$TMP/thuis/.local/share/applications/bugos-teksteditor.desktop"
 nep gio 'echo "$*" >"'"$TMP"'/gio"'
 nep bugos-store 'echo "$*" >"'"$TMP"'/winkel"'
 nep wine 'echo gestart >"'"$TMP"'/wine-gestart"; exit 0'
@@ -81,18 +81,18 @@ touch "$TMP/npp.8.7.1.Installer.x64.exe"
 : >"$TMP/dialogen"
 rm -f "$TMP/gio" "$TMP/winkel" "$TMP/wine-gestart"
 XDG_DATA_HOME="$TMP/thuis/.local/share" draai "$TMP/npp.8.7.1.Installer.x64.exe" >/dev/null
-klopt 'grep -q "BugOS heeft al KWrite" "$TMP/dialogen" && grep -q "launch .*org.kde.kwrite.desktop" "$TMP/gio" 2>/dev/null && [ ! -e "$TMP/winkel" ] && [ ! -e "$TMP/wine-gestart" ]' \
-    "D-04: Notepad++ met KWrite al op de computer: KWrite openen aangeboden (niet de Winkel, niet Wine)"
+klopt 'grep -q "BugOS heeft al de Teksteditor" "$TMP/dialogen" && grep -q "Wil je de Teksteditor openen" "$TMP/dialogen" && grep -q "launch .*bugos-teksteditor.desktop" "$TMP/gio" 2>/dev/null && [ ! -e "$TMP/winkel" ] && [ ! -e "$TMP/wine-gestart" ]' \
+    "D-04: Notepad++: de Teksteditor van BugOS openen aangeboden (niet de Winkel, niet Wine)"
 # VM-test 2026-11-23: in het Engels stond er "BugOS already has KWrite (Teksteditor)". Nu de Engelse naam uit het
 # vierde veld van alternatives.txt, en in het Nederlands nog steeds de Nederlandse.
 : >"$TMP/dialogen"
 XDG_DATA_HOME="$TMP/thuis/.local/share" HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" LANG=en_US.UTF-8 \
     bash "$TMP/exe" "$TMP/npp.8.7.1.Installer.x64.exe" >/dev/null 2>&1
-klopt 'grep -q "BugOS already has KWrite (Text editor)" "$TMP/dialogen" && ! grep -q "Teksteditor" "$TMP/dialogen"' \
-    "Notepad++ in het Engels: 'KWrite (Text editor)', geen Nederlands woord in de Engelse vraag"
+klopt 'grep -q "BugOS already has the Text editor" "$TMP/dialogen" && ! grep -q "Teksteditor" "$TMP/dialogen"' \
+    "Notepad++ in het Engels: 'the Text editor', geen Nederlands woord in de Engelse vraag"
 klopt '[ "$(zoek Audacity-3.7.1-64bit.exe)" = "Audacity|org.audacityteam.Audacity" ]' \
     "Een regel zonder Engelse naam geeft nog steeds 'naam|id' (geen lege derde kolom)"
-rm -f "$TMP/thuis/.local/share/applications/org.kde.kwrite.desktop"
+rm -f "$TMP/thuis/.local/share/applications/bugos-teksteditor.desktop"
 
 # D-02: Wine maakt alleen de laatste map (zoals de echte wineboot: mkdir zonder -p). Op een nieuwe computer bestaat
 # ~/.local/share/bugos nog niet: bugos-exe moet die zelf maken, anders mislukt het klaarzetten altijd.

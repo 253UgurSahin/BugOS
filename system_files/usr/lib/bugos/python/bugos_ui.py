@@ -801,6 +801,19 @@ LIJN = {
                 '<path d="M6 16.5h4M16 20.5"/>',
     "opslaan": '<path d="M5.5 3.5h10l3 3v12a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2z"/>'
                '<path d="M8 3.5v5h7v-5M8 20.5v-6h8v6"/>',
+    # Teksteditor en Foto's: een nieuw tabblad, zoeken omhoog, een map openen, draaien, schermvullend.
+    "plus": '<path d="M12 5v14M5 12h14"/>',
+    "boven": '<path d="m6.5 14.5 5.5-5.5 5.5 5.5"/>',
+    "map_open": '<path d="M3.5 18.5v-11a2 2 0 0 1 2-2h3.5l2 2h6.5a2 2 0 0 1 2 2v1.5"/>'
+                '<path d="M3.5 18.5 6.2 11.6a1.5 1.5 0 0 1 1.4-1h12.4a1 1 0 0 1 .93 1.37L18.6 17.6a1.5 1.5 0 0 1-1.4.9z"/>',
+    "draai_links": '<path d="M4.5 4.5v4.5H9"/><path d="M5 9a7.5 7.5 0 1 1-.5 6"/>',
+    "draai_rechts": '<path d="M19.5 4.5v4.5H15"/><path d="M19 9a7.5 7.5 0 1 0 .5 6"/>',
+    "vol_scherm": '<path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 '
+                  '1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/>',
+    "inzoomen": '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5M8.5 11h5M11 8.5v5"/>',
+    "uitzoomen": '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5M8.5 11h5"/>',
+    "afdrukken": '<path d="M7 9V4h10v5"/><rect x="3.5" y="9" width="17" height="7.5" rx="2"/>'
+                 '<path d="M7 14h10v6H7z"/>',
 }
 
 

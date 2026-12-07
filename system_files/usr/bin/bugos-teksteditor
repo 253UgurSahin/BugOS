@@ -1,0 +1,1124 @@
+#!/usr/bin/python3
+"""BugOS Teksteditor - gewone tekst schrijven en lezen, zoals Kladblok van Windows 11.
+
+    bugos-teksteditor [bestand ...]
+
+Jip-en-Janneke:
+  - Elk bestand in een eigen tabblad. Een tweede keer openen (dubbelklik op een .txt) komt in hetzelfde venster.
+  - Bestand, Bewerken en Beeld bovenin, met de sneltoetsen die je van Windows kent (Ctrl+S, Ctrl+F, Ctrl+H, ...).
+  - Onderin: waar je staat (regel, kolom), hoeveel tekens, de zoom, en hoe het bestand bewaard wordt (Windows- of
+    Unix-regeleinden, UTF-8 of het oude Windows-1252). Klik erop om het te veranderen.
+  - Veilig bewaren (eerst ernaast, dan in één keer), en nooit zomaar iets kwijt: sluiten vraagt eerst of je wilt
+    opslaan. Verandert een ander programma het bestand, dan zie je dat.
+De logica (coderingen, regeleinden, bewaren) staat in bugos_teksteditor.py.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_teksteditor as te  # noqa: E402
+import bugos_ui  # noqa: E402
+from bugos_shell import VraagDialoog  # noqa: E402
+from bugos_ui import (CONFIG, K, Banner, Knop, label, lijn_icoon, maak_app, ronde_knop, start, t,  # noqa: E402
+                      uitvoeren, vraag_ja, vraag_tekst)
+from PySide6.QtCore import QDateTime, QEvent, QFileSystemWatcher, QLocale, QPoint, QSize, Qt, QTimer, Signal  # noqa: E402
+from PySide6.QtGui import (QAction, QColor, QFont, QFontDatabase, QKeySequence, QTextCharFormat,  # noqa: E402
+                           QTextCursor, QTextDocument, QTextOption)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QFrame, QHBoxLayout,  # noqa: E402
+                               QLineEdit, QMenu, QMenuBar, QPlainTextEdit, QPushButton, QStackedWidget,
+                               QTabBar, QTextEdit, QVBoxLayout, QWidget)
+
+INSTELLINGEN = CONFIG / "teksteditor.json"
+STANDAARD = {"terugloop": True, "vaste_breedte": True, "zoom": 100, "statusbalk": True}
+ZOOM_STAPPEN = (10, 500)          # zoals Kladblok: van 10 % tot 500 %, per 10 %
+TEKSTSOORTEN = ("*.txt *.text *.log *.md *.ini *.cfg *.conf *.csv *.json *.xml *.yaml *.yml *.bat *.cmd *.ps1 *.sh "
+                "*.py *.js *.html *.css *.srt")
+
+
+def lees_instellingen() -> dict:
+    try:
+        uit = json.loads(INSTELLINGEN.read_text(encoding="utf-8"))
+        if not isinstance(uit, dict):
+            raise ValueError
+    except (OSError, ValueError):
+        uit = {}
+    inst = {k: uit[k] if type(uit.get(k)) is type(v) else v for k, v in STANDAARD.items()}
+    inst["zoom"] = max(ZOOM_STAPPEN[0], min(ZOOM_STAPPEN[1], inst["zoom"]))
+    return inst
+
+
+def bewaar_instellingen(inst: dict) -> None:
+    try:
+        INSTELLINGEN.parent.mkdir(parents=True, exist_ok=True)
+        tijdelijk = INSTELLINGEN.with_suffix(".nieuw")
+        tijdelijk.write_text(json.dumps(inst, indent=1), encoding="utf-8")
+        os.replace(tijdelijk, INSTELLINGEN)
+    except OSError:
+        pass   # niet erg: dan is het de volgende keer weer zoals gewoon
+
+
+def documenten() -> Path:
+    from PySide6.QtCore import QStandardPaths
+    pad = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+    return Path(pad) if pad else Path.home()
+
+
+# ===================================================================================================== één blad
+
+class Blad(QPlainTextEdit):
+    """Eén bestand (of een nieuw, naamloos blad) in een tabblad."""
+
+    bestanden_gesleept = Signal(list)    # bestanden op het blad losgelaten: die openen (niet de namen erin plakken)
+    zoom_vraag = Signal(int)             # Ctrl + muiswiel: +10 of -10
+
+    def __init__(self, pad: Path | None = None, gelezen: te.Gelezen | None = None):
+        super().__init__()
+        self.pad = pad
+        self.codering = gelezen.codering if gelezen else "utf-8"
+        self.regeleinde = gelezen.regeleinde if gelezen else "\n"
+        self.eigen_stempel: tuple[int, int] | None = None   # (mtime, grootte) van wat wij het laatst bewaarden
+        self.buiten_veranderd = False
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setObjectName("blad")
+        if gelezen is not None:
+            self.setPlainText(gelezen.tekst)
+        self.document().setModified(False)
+        self.onthoud_stempel()
+
+    def naam(self) -> str:
+        return self.pad.name if self.pad else t("Naamloos", "Untitled")
+
+    def tekst(self) -> str:
+        """De tekst precies zoals hij is. (toPlainText maakt van een harde spatie een gewone: dat zou je bestand
+        ongemerkt veranderen.)"""
+        ruw = self.document().toRawText()
+        return ruw.replace("\u2029", "\n").replace("\u2028", "\n").replace("\ufdd0", "").replace("\ufdd1", "")
+
+    def onthoud_stempel(self) -> None:
+        try:
+            s = os.stat(self.pad) if self.pad else None
+            self.eigen_stempel = (s.st_mtime_ns, s.st_size) if s else None
+        except OSError:
+            self.eigen_stempel = None
+
+    def stempel_nu(self) -> tuple[int, int] | None:
+        try:
+            s = os.stat(self.pad) if self.pad else None
+            return (s.st_mtime_ns, s.st_size) if s else None
+        except OSError:
+            return None
+
+    def contextMenuEvent(self, e) -> None:  # noqa: N802
+        """Ons eigen menu, in gewone woorden (het menu van Qt is Engels en noemt 'Insert Unicode control character')."""
+        menu = QMenu(self)
+        heeft_keus = self.textCursor().hasSelection()
+        alleen_lezen = self.isReadOnly()
+
+        def actie(icoon: str, tekst: str, doe, aan: bool = True) -> None:
+            a = menu.addAction(lijn_icoon(icoon, "tekst", 18), tekst)
+            a.setEnabled(aan)
+            a.triggered.connect(doe)
+
+        actie("ongedaan", t("Ongedaan maken", "Undo"), self.undo, self.document().isUndoAvailable() and not alleen_lezen)
+        actie("opnieuw", t("Opnieuw", "Redo"), self.redo, self.document().isRedoAvailable() and not alleen_lezen)
+        menu.addSeparator()
+        actie("schaar", t("Knippen", "Cut"), self.cut, heeft_keus and not alleen_lezen)
+        actie("kopieer", t("Kopiëren", "Copy"), self.copy, heeft_keus)
+        actie("plak", t("Plakken", "Paste"), self.paste, self.canPaste() and not alleen_lezen)
+        actie("prullenbak", t("Verwijderen", "Delete"), lambda: self.textCursor().removeSelectedText(),
+              heeft_keus and not alleen_lezen)
+        menu.addSeparator()
+        actie("vink", t("Alles selecteren", "Select all"), self.selectAll, not self.document().isEmpty())
+        menu.exec(e.globalPos())
+
+    def wheelEvent(self, e) -> None:  # noqa: N802
+        if e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            stap = e.angleDelta().y()
+            if stap:
+                self.zoom_vraag.emit(10 if stap > 0 else -10)
+            e.accept()
+            return
+        super().wheelEvent(e)
+
+    @staticmethod
+    def _bestanden(data) -> list[Path]:
+        if data is None or not data.hasUrls():
+            return []
+        paden = [Path(u.toLocalFile()) for u in data.urls() if u.isLocalFile()]
+        return [p for p in paden if p.is_file()]
+
+    def dragEnterEvent(self, e) -> None:  # noqa: N802
+        if self._bestanden(e.mimeData()):
+            e.acceptProposedAction()
+            return
+        super().dragEnterEvent(e)
+
+    def dragMoveEvent(self, e) -> None:  # noqa: N802
+        if self._bestanden(e.mimeData()):
+            e.acceptProposedAction()
+            return
+        super().dragMoveEvent(e)
+
+    def dropEvent(self, e) -> None:  # noqa: N802
+        paden = self._bestanden(e.mimeData())
+        if paden:
+            e.acceptProposedAction()
+            self.bestanden_gesleept.emit(paden)
+            return
+        super().dropEvent(e)
+
+
+class BewaarVraag(VraagDialoog):
+    """'Wil je de wijzigingen opslaan?' met drie knoppen: Opslaan (rood), Niet opslaan en Annuleren."""
+
+    NIET = 2
+
+    def __init__(self, ouder: QWidget, naam: str):
+        super().__init__(ouder, t(f"Wijzigingen in '{naam}' opslaan?", f"Save changes to '{naam}'?"),
+                         t("Als je niet opslaat, ben je wat je veranderd hebt kwijt.",
+                           "If you do not save, what you changed is lost."),
+                         t("Opslaan", "Save"))
+        self.niet = Knop(t("Niet opslaan", "Don't save"), "stil")
+        self.niet.clicked.connect(lambda: self.done(self.NIET))
+        knoppen = self.layout().itemAt(self.layout().count() - 1).layout()
+        knoppen.insertWidget(1, self.niet)
+
+
+# ===================================================================================================== zoeken
+
+class Zoekbalk(QFrame):
+    """Zoeken (Ctrl+F) en vervangen (Ctrl+H), boven de tekst, zoals in Kladblok."""
+
+    def __init__(self, editor: "Teksteditor"):
+        super().__init__()
+        self.editor = editor
+        self.setObjectName("zoekbalk")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 8, 12, 8)
+        lay.setSpacing(6)
+        rij1 = QHBoxLayout()
+        rij1.setSpacing(6)
+        self.wissel = ronde_knop("onder", t("Ook vervangen", "Also replace"), klein=True)
+        self.wissel.clicked.connect(lambda: self.toon(not self.vervang_rij.isVisible()))
+        rij1.addWidget(self.wissel)
+        self.veld = QLineEdit()
+        self.veld.setPlaceholderText(t("Zoeken", "Find"))
+        self.veld.setAccessibleName(t("Zoeken naar", "Find what"))
+        self.veld.setClearButtonEnabled(True)
+        self.veld.textChanged.connect(lambda _t: self.editor.zoek_bijwerken(verplaats=True))
+        self.veld.returnPressed.connect(lambda: self.editor.zoek(achteruit=bool(
+            QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier)))
+        rij1.addWidget(self.veld, 1)
+        self.teller = label("", "klein", wrap=False)
+        self.teller.setMinimumWidth(bugos_ui.px(92))
+        rij1.addWidget(self.teller)
+        self.vorige = ronde_knop("boven", t("Vorige (Shift+F3)", "Previous (Shift+F3)"), klein=True)
+        self.vorige.clicked.connect(lambda: self.editor.zoek(achteruit=True))
+        self.volgende = ronde_knop("onder", t("Volgende (F3)", "Next (F3)"), klein=True)
+        self.volgende.clicked.connect(lambda: self.editor.zoek())
+        rij1.addWidget(self.vorige)
+        rij1.addWidget(self.volgende)
+        self.hoofdletters = QCheckBox(t("Hoofdletters", "Match case"))
+        self.hoofdletters.toggled.connect(lambda _a: self.editor.zoek_bijwerken(verplaats=False))
+        rij1.addWidget(self.hoofdletters)
+        self.dicht = ronde_knop("kruis", t("Zoeken sluiten (Esc)", "Close find (Esc)"), klein=True)
+        self.dicht.clicked.connect(self.editor.zoek_dicht)
+        rij1.addWidget(self.dicht)
+        lay.addLayout(rij1)
+        self.vervang_rij = QWidget()
+        rij2 = QHBoxLayout(self.vervang_rij)
+        rij2.setContentsMargins(bugos_ui.px(38), 0, 0, 0)
+        rij2.setSpacing(6)
+        self.door = QLineEdit()
+        self.door.setPlaceholderText(t("Vervangen door", "Replace with"))
+        self.door.setAccessibleName(t("Vervangen door", "Replace with"))
+        self.door.returnPressed.connect(self.editor.vervang_een)
+        rij2.addWidget(self.door, 1)
+        self.vervang = Knop(t("Vervangen", "Replace"), "rand")
+        self.vervang.clicked.connect(self.editor.vervang_een)
+        self.alles = Knop(t("Alles vervangen", "Replace all"), "rand")
+        self.alles.clicked.connect(self.editor.vervang_alles)
+        rij2.addWidget(self.vervang)
+        rij2.addWidget(self.alles)
+        lay.addWidget(self.vervang_rij)
+        self.vervang_rij.hide()
+        self.thema_veranderd()
+
+    def toon(self, vervangen: bool) -> None:
+        self.vervang_rij.setVisible(vervangen)
+        self.wissel.setIcon(lijn_icoon("boven" if vervangen else "onder", "tekst2", 20, gekozen=None))
+        self.wissel.setToolTip(t("Niet vervangen", "Hide replace") if vervangen else t("Ook vervangen", "Also replace"))
+        self.show()
+
+    def thema_veranderd(self) -> None:
+        self.setStyleSheet(f"QFrame#zoekbalk {{ background: {K['achter']}; border-bottom: 1px solid {K['rand']}; }}")
+
+
+# ===================================================================================================== het venster
+
+class Teksteditor(QWidget):
+    def __init__(self, args: list[str]):
+        super().__init__()
+        self.setObjectName("teksteditor")
+        self.inst = lees_instellingen()
+        self.resize(*bugos_ui.schermmaat((bugos_ui.px(980), bugos_ui.px(700)))[0])
+        self.setMinimumSize(420, 300)
+        self.setAcceptDrops(True)
+        self.wachter = QFileSystemWatcher(self)
+        self.wachter.fileChanged.connect(self._buiten_veranderd)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+
+        # Tabbladen, met + voor een nieuw blad.
+        boven = QWidget()
+        boven.setObjectName("boven")
+        bl = QHBoxLayout(boven)
+        bl.setContentsMargins(8, 6, 8, 0)
+        bl.setSpacing(4)
+        self.tabs = QTabBar()
+        self.tabs.setObjectName("tabs")
+        self.tabs.setMovable(True)
+        self.tabs.setExpanding(False)
+        self.tabs.setDocumentMode(True)
+        self.tabs.setElideMode(Qt.TextElideMode.ElideMiddle)
+        self.tabs.setUsesScrollButtons(True)
+        self.tabs.setDrawBase(False)
+        self.tabs.currentChanged.connect(self._tab_gekozen)
+        self.tabs.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tabs.customContextMenuRequested.connect(self._tab_menu)
+        self.tabs.tabBarDoubleClicked.connect(lambda i: self.nieuw() if i < 0 else None)
+        bl.addWidget(self.tabs, 0, Qt.AlignmentFlag.AlignBottom)
+        self.plus = ronde_knop("plus", t("Nieuw tabblad (Ctrl+N)", "New tab (Ctrl+N)"), klein=True)
+        self.plus.clicked.connect(lambda: self.nieuw())
+        bl.addWidget(self.plus, 0, Qt.AlignmentFlag.AlignVCenter)
+        bl.addStretch(1)
+        lay.addWidget(boven)
+
+        self.menubalk = QMenuBar()
+        self.menubalk.setNativeMenuBar(False)
+        lay.addWidget(self.menubalk)
+
+        self.banner = Banner("", "let_op")
+        self.banner_knoppen = QWidget()
+        bk = QHBoxLayout(self.banner_knoppen)
+        bk.setContentsMargins(0, 0, 0, 0)
+        self.herlaad = Knop(t("Opnieuw laden", "Reload"), "rand")
+        self.herlaad.clicked.connect(self.herlaad_buiten)
+        self.negeer = Knop(t("Mijn versie houden", "Keep my version"), "stil")
+        self.negeer.clicked.connect(self.negeer_buiten)
+        bk.addWidget(self.herlaad)
+        bk.addWidget(self.negeer)
+        self.banner.layout().addWidget(self.banner_knoppen)
+        banner_rand = QWidget()
+        brl = QVBoxLayout(banner_rand)
+        brl.setContentsMargins(12, 8, 12, 4)
+        brl.addWidget(self.banner)
+        self.banner_rand = banner_rand
+        banner_rand.hide()
+        lay.addWidget(banner_rand)
+
+        self.zoekbalk = Zoekbalk(self)
+        self.zoekbalk.hide()
+        lay.addWidget(self.zoekbalk)
+
+        self.stapel = QStackedWidget()
+        lay.addWidget(self.stapel, 1)
+
+        # De statusbalk onderin.
+        self.status = QFrame()
+        self.status.setObjectName("status")
+        sl = QHBoxLayout(self.status)
+        sl.setContentsMargins(14, 2, 8, 2)
+        sl.setSpacing(4)
+        self.plek = label("", "klein", wrap=False)
+        self.tekens = label("", "klein", wrap=False)
+        sl.addWidget(self.plek)
+        sl.addSpacing(18)
+        sl.addWidget(self.tekens)
+        sl.addStretch(1)
+        self.zoom_knop = self._status_knop(t("Zoom", "Zoom"))
+        self.zoom_knop.clicked.connect(lambda: self.zet_zoom(100))
+        self.zoom_knop.setToolTip(t("Terug naar 100 % (Ctrl+0)", "Back to 100% (Ctrl+0)"))
+        self.einde_knop = self._status_knop(t("Regeleinden", "Line endings"))
+        self.einde_knop.clicked.connect(lambda: self._toon_menu(self.einde_menu, self.einde_knop))
+        self.codering_knop = self._status_knop(t("Codering", "Encoding"))
+        self.codering_knop.clicked.connect(lambda: self._toon_menu(self.codering_menu, self.codering_knop))
+        for w in (self.zoom_knop, self.einde_knop, self.codering_knop):
+            sl.addWidget(w)
+        lay.addWidget(self.status)
+
+        self._maak_menus()
+        self.thema_veranderd()
+        self.status.setVisible(self.inst["statusbalk"])
+
+        geopend = self.open_paden(args, melden=True)
+        if not geopend and self.tabs.count() == 0:
+            self.nieuw()
+
+    # --------------------------------------------------------------------------------------------- opbouw
+    def _status_knop(self, naam: str) -> QPushButton:
+        k = QPushButton()
+        k.setObjectName("statusknop")
+        k.setFlat(True)
+        k.setAccessibleName(naam)
+        k.setCursor(Qt.CursorShape.PointingHandCursor)
+        return k
+
+    def _toon_menu(self, menu: QMenu, knop: QWidget) -> None:
+        """Het menu van een knop in de statusbalk: boven de knop (onderin het scherm is geen plek)."""
+        menu.exec(knop.mapToGlobal(QPoint(0, -menu.sizeHint().height())))
+
+    def _actie(self, menu: QMenu, icoon: str | None, tekst: str, doe, toetsen=(), kan_aan: bool = False) -> QAction:
+        a = QAction(tekst, self)
+        if icoon:
+            a.setIcon(lijn_icoon(icoon, "tekst", 18))
+        if toetsen:
+            a.setShortcuts([QKeySequence(k) for k in toetsen])
+            a.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        if kan_aan:
+            a.setCheckable(True)
+            a.toggled.connect(doe)
+        else:
+            a.triggered.connect(lambda _c=False: doe())
+        menu.addAction(a)
+        self.addAction(a)
+        return a
+
+    def _maak_menus(self) -> None:
+        mb = self.menubalk
+        bestand = mb.addMenu(t("&Bestand", "&File"))
+        self._actie(bestand, "plus", t("Nieuw tabblad", "New tab"), self.nieuw, ("Ctrl+N", "Ctrl+T"))
+        self._actie(bestand, "map_open", t("Openen…", "Open…"), self.openen, ("Ctrl+O",))
+        self._actie(bestand, "opslaan", t("Opslaan", "Save"), self.opslaan, ("Ctrl+S",))
+        self._actie(bestand, None, t("Opslaan als…", "Save as…"), self.opslaan_als, ("Ctrl+Shift+S",))
+        self._actie(bestand, None, t("Alles opslaan", "Save all"), self.alles_opslaan, ("Ctrl+Alt+S",))
+        bestand.addSeparator()
+        self.codering_menu = bestand.addMenu(t("Codering", "Encoding"))
+        for sleutel in te.CODERINGEN:
+            a = self.codering_menu.addAction(te.codering_naam(sleutel))
+            a.setCheckable(True)
+            a.setData(sleutel)
+            a.triggered.connect(lambda _c=False, s=sleutel: self.zet_codering(s))
+        self.einde_menu = bestand.addMenu(t("Regeleinden", "Line endings"))
+        for sleutel in ("\r\n", "\n", "\r"):
+            a = self.einde_menu.addAction(te.regeleinde_naam(sleutel))
+            a.setCheckable(True)
+            a.setData(sleutel)
+            a.triggered.connect(lambda _c=False, s=sleutel: self.zet_regeleinde(s))
+        bestand.addSeparator()
+        self._actie(bestand, "afdrukken", t("Afdrukken…", "Print…"), self.afdrukken, ("Ctrl+P",))
+        self._actie(bestand, "map", t("Tonen in Bestanden", "Show in Files"), self.toon_in_bestanden)
+        bestand.addSeparator()
+        self._actie(bestand, "kruis", t("Tabblad sluiten", "Close tab"), lambda: self.sluit_tab(self.tabs.currentIndex()),
+                    ("Ctrl+W", "Ctrl+F4"))
+        self._actie(bestand, None, t("Venster sluiten", "Close window"), self.close, ("Ctrl+Shift+W",))
+
+        bewerken = mb.addMenu(t("Be&werken", "&Edit"))
+        self.a_ongedaan = self._actie(bewerken, "ongedaan", t("Ongedaan maken", "Undo"), lambda: self.blad().undo())
+        self.a_ongedaan.setShortcut(QKeySequence("Ctrl+Z"))
+        self.a_opnieuw = self._actie(bewerken, "opnieuw", t("Opnieuw", "Redo"), lambda: self.blad().redo(),
+                                     ("Ctrl+Y",))
+        bewerken.addSeparator()
+        # (De sneltoetsen doet het blad zelf; hier staan ze erbij, zodat je ze in het menu ziet.)
+        self._actie(bewerken, "schaar", t("Knippen", "Cut"), lambda: self.blad().cut(), ("Ctrl+X",))
+        self._actie(bewerken, "kopieer", t("Kopiëren", "Copy"), lambda: self.blad().copy(), ("Ctrl+C",))
+        self._actie(bewerken, "plak", t("Plakken", "Paste"), lambda: self.blad().paste(), ("Ctrl+V",))
+        bewerken.addSeparator()
+        self._actie(bewerken, "zoek", t("Zoeken…", "Find…"), lambda: self.zoek_open(False), ("Ctrl+F",))
+        self._actie(bewerken, None, t("Volgende zoeken", "Find next"), lambda: self.zoek(), ("F3",))
+        self._actie(bewerken, None, t("Vorige zoeken", "Find previous"), lambda: self.zoek(achteruit=True),
+                    ("Shift+F3",))
+        self._actie(bewerken, None, t("Vervangen…", "Replace…"), lambda: self.zoek_open(True), ("Ctrl+H",))
+        self._actie(bewerken, None, t("Ga naar regel…", "Go to line…"), self.ga_naar, ("Ctrl+G",))
+        bewerken.addSeparator()
+        self._actie(bewerken, "vink", t("Alles selecteren", "Select all"), lambda: self.blad().selectAll(), ("Ctrl+A",))
+        self._actie(bewerken, "klok", t("Tijd en datum invoegen", "Insert time and date"), self.tijd_datum, ("F5",))
+        esc = QAction(self)
+        esc.setShortcut(QKeySequence("Esc"))
+        esc.triggered.connect(self.zoek_dicht)
+        self.addAction(esc)
+
+        beeld = mb.addMenu(t("Bee&ld", "&View"))
+        self._actie(beeld, "inzoomen", t("Inzoomen", "Zoom in"), lambda: self.zet_zoom(self.inst["zoom"] + 10),
+                    ("Ctrl++", "Ctrl+="))
+        self._actie(beeld, "uitzoomen", t("Uitzoomen", "Zoom out"), lambda: self.zet_zoom(self.inst["zoom"] - 10),
+                    ("Ctrl+-",))
+        self._actie(beeld, None, t("Standaardzoom (100 %)", "Default zoom (100%)"), lambda: self.zet_zoom(100),
+                    ("Ctrl+0",))
+        beeld.addSeparator()
+        self.a_terugloop = self._actie(beeld, None, t("Lange regels afbreken", "Word wrap"),
+                                       lambda aan: self.zet("terugloop", aan), kan_aan=True)
+        self.a_vast = self._actie(beeld, None, t("Letters met vaste breedte", "Fixed-width letters"),
+                                  lambda aan: self.zet("vaste_breedte", aan), kan_aan=True)
+        self.a_status = self._actie(beeld, None, t("Statusbalk", "Status bar"),
+                                    lambda aan: self.zet("statusbalk", aan), kan_aan=True)
+        for a, sleutel in ((self.a_terugloop, "terugloop"), (self.a_vast, "vaste_breedte"),
+                           (self.a_status, "statusbalk")):
+            a.blockSignals(True)
+            a.setChecked(bool(self.inst[sleutel]))
+            a.blockSignals(False)
+
+    def thema_veranderd(self) -> None:
+        self.setStyleSheet(f"""
+            QWidget#teksteditor, QWidget#boven {{ background: {K['achter']}; }}
+            QTabBar#tabs::tab {{ background: transparent; color: {K['tekst2']}; border: 1px solid transparent;
+                border-bottom: none; border-top-left-radius: 10px; border-top-right-radius: 10px;
+                padding: 8px 10px 8px 14px; margin-right: 2px; min-width: {bugos_ui.px(90)}px;
+                max-width: {bugos_ui.px(240)}px; }}
+            QTabBar#tabs::tab:selected {{ background: {K['vlak']}; color: {K['tekst']}; border-color: {K['rand']}; }}
+            QTabBar#tabs::tab:hover:!selected {{ background: {K['knop']}; color: {K['tekst']}; }}
+            QMenuBar {{ background: {K['vlak']}; border: none; border-top: 1px solid {K['rand']};
+                border-bottom: 1px solid {K['rand']}; padding: 2px 6px; }}
+            QMenuBar::item {{ background: transparent; color: {K['tekst']}; padding: 6px 12px; border-radius: 8px; }}
+            QMenuBar::item:selected, QMenuBar::item:pressed {{ background: {K['knop']}; }}
+            QPlainTextEdit#blad {{ background: {K['vlak']}; color: {K['tekst']}; border: none;
+                selection-background-color: {K['accent_lijn']}; selection-color: {K['tekst']};
+                padding: 8px 10px; }}
+            QFrame#status {{ background: {K['achter']}; border-top: 1px solid {K['rand']}; }}
+            QPushButton#statusknop {{ background: transparent; border: none; border-radius: 6px; padding: 4px 10px;
+                color: {K['tekst2']}; font-size: {bugos_ui.px(12)}px; }}
+            QPushButton#statusknop:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
+        """)
+        self.zoekbalk.thema_veranderd()
+        for i in range(self.tabs.count()):
+            self._tab_knop(i)
+        self.zoek_bijwerken(verplaats=False)
+
+    # --------------------------------------------------------------------------------------------- bladen
+    def blad(self) -> Blad:
+        w = self.stapel.currentWidget()
+        if w is None:
+            w = self.nieuw()
+        return w
+
+    def bladen(self) -> list[Blad]:
+        return [self.tabs.tabData(i) for i in range(self.tabs.count())]
+
+    def _voeg_toe(self, blad: Blad) -> Blad:
+        blad.setAcceptDrops(True)
+        self._stijl_blad(blad)
+        blad.document().modificationChanged.connect(lambda _m, b=blad: self._naam_bij(b))
+        blad.cursorPositionChanged.connect(lambda b=blad: self._status_bij(b))
+        blad.selectionChanged.connect(lambda b=blad: self._status_bij(b))
+        blad.textChanged.connect(lambda b=blad: self._tekst_veranderd(b))
+        blad.bestanden_gesleept.connect(lambda paden: self.open_paden([str(p) for p in paden], melden=True))
+        blad.zoom_vraag.connect(lambda stap: self.zet_zoom(self.inst["zoom"] + stap))
+        self.stapel.addWidget(blad)
+        i = self.tabs.addTab(blad.naam())
+        self.tabs.setTabData(i, blad)
+        self._tab_knop(i)
+        self._naam_bij(blad)
+        if blad.pad is not None:
+            self._volg(blad.pad)
+        self.tabs.setCurrentIndex(i)
+        self._tab_gekozen(i)   # (het eerste tabblad: currentChanged kwam al vóór setTabData)
+        return blad
+
+    def _tab_knop(self, i: int) -> None:
+        """Een eigen kruisje op het tabblad (in de BugOS-stijl, met een naam voor de schermlezer)."""
+        blad = self.tabs.tabData(i)
+        k = self.tabs.tabButton(i, QTabBar.ButtonPosition.RightSide)
+        if not isinstance(k, QPushButton):
+            k = ronde_knop("kruis", t("Tabblad sluiten", "Close tab"), klein=True)
+            k.setFixedSize(QSize(bugos_ui.px(22), bugos_ui.px(22)))
+            k.setIconSize(QSize(14, 14))
+            k.clicked.connect(lambda _c=False, b=blad: self.sluit_blad(b))
+            self.tabs.setTabButton(i, QTabBar.ButtonPosition.RightSide, k)
+        k.setIcon(lijn_icoon("kruis", "tekst2", 14, gekozen=None))
+
+    def _stijl_blad(self, blad: Blad) -> None:
+        if self.inst["vaste_breedte"]:
+            f = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+        else:
+            f = QFont(QApplication.font())
+        f.setPixelSize(max(4, round(bugos_ui.px(15) * self.inst["zoom"] / 100)))
+        blad.setFont(f)
+        blad.setTabStopDistance(blad.fontMetrics().horizontalAdvance(" ") * 4)
+        blad.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth if self.inst["terugloop"]
+                             else QPlainTextEdit.LineWrapMode.NoWrap)
+        blad.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+
+    def nieuw(self, pad: Path | None = None) -> Blad:
+        return self._voeg_toe(Blad(pad))
+
+    def _naam_bij(self, blad: Blad) -> None:
+        i = self.bladen().index(blad) if blad in self.bladen() else -1
+        if i < 0:
+            return
+        gewijzigd = blad.document().isModified()
+        self.tabs.setTabText(i, blad.naam() + ("  •" if gewijzigd else ""))
+        self.tabs.setTabToolTip(i, str(blad.pad) if blad.pad else t("Nog niet opgeslagen", "Not saved yet"))
+        blad.setAccessibleName(t(f"Tekst van {blad.naam()}", f"Text of {blad.naam()}"))
+        if blad is self.stapel.currentWidget():
+            self._titel_bij()
+
+    def _titel_bij(self) -> None:
+        w = self.stapel.currentWidget()
+        if not isinstance(w, Blad):
+            self.setWindowTitle(t("Teksteditor", "Text editor"))
+            return
+        merk = "• " if w.document().isModified() else ""
+        self.setWindowTitle(f"{merk}{w.naam()} - {t('Teksteditor', 'Text editor')}")
+
+    def _tab_gekozen(self, i: int) -> None:
+        if i < 0:
+            return
+        blad = self.tabs.tabData(i)
+        if not isinstance(blad, Blad):
+            return
+        self.stapel.setCurrentWidget(blad)
+        self._titel_bij()
+        self._status_bij(blad)
+        self._banner_bij()
+        self.zoek_bijwerken(verplaats=False)
+        blad.setFocus()
+
+    def _status_bij(self, blad: Blad) -> None:
+        if blad is not self.stapel.currentWidget():
+            return
+        c = blad.textCursor()
+        self.plek.setText(t(f"Regel {c.blockNumber() + 1}, kolom {c.positionInBlock() + 1}",
+                            f"Line {c.blockNumber() + 1}, column {c.positionInBlock() + 1}"))
+        totaal = max(0, blad.document().characterCount() - 1)
+        gekozen = abs(c.selectionEnd() - c.selectionStart())
+        self.tekens.setText(t(f"{gekozen} van {totaal} tekens gekozen", f"{gekozen} of {totaal} characters selected")
+                            if gekozen else t(f"{totaal} tekens", f"{totaal} characters"))
+        self.zoom_knop.setText(f"{self.inst['zoom']} %")
+        self.einde_knop.setText(te.regeleinde_naam(blad.regeleinde))
+        self.codering_knop.setText(te.codering_naam(blad.codering))
+        for menu, waarde in ((self.einde_menu, blad.regeleinde), (self.codering_menu, blad.codering)):
+            for a in menu.actions():
+                a.setChecked(a.data() == waarde)
+
+    def _tekst_veranderd(self, blad: Blad) -> None:
+        self._status_bij(blad)
+        if self.zoekbalk.isVisible() and blad is self.stapel.currentWidget():
+            self._markeer_klok.start()
+
+    # --------------------------------------------------------------------------------------------- openen
+    def open_paden(self, args: list[str], melden: bool = False) -> int:
+        """Open elk bestand in een tabblad. Staat het al open, dan naar dat tabblad. Bestaat het nog niet, dan een
+        leeg blad met die naam (bewaren maakt het). Geeft hoeveel er open gingen."""
+        aantal = 0
+        for a in args:
+            if not a or a.startswith("-"):
+                continue
+            if a.startswith("file://"):
+                from PySide6.QtCore import QUrl
+                a = QUrl(a).toLocalFile()
+            pad = Path(os.path.abspath(os.path.expanduser(a)))
+            if pad.is_dir():
+                continue
+            if self.open_bestand(pad, melden):
+                aantal += 1
+        return aantal
+
+    def _al_open(self, pad: Path) -> Blad | None:
+        echt = os.path.realpath(pad)
+        for b in self.bladen():
+            if b.pad is not None and os.path.realpath(b.pad) == echt:
+                return b
+        return None
+
+    def open_bestand(self, pad: Path, melden: bool = True) -> Blad | None:
+        al = self._al_open(pad)
+        if al is not None:
+            self.tabs.setCurrentIndex(self.bladen().index(al))
+            return al
+        if not pad.exists():
+            if not pad.parent.is_dir():
+                if melden:
+                    self._fout(t("Openen lukte niet", "Could not open"), te.fout_uitleg(FileNotFoundError()))
+                return None
+            return self._vervang_leeg(Blad(pad))
+        try:
+            gelezen = te.lees(pad)
+        except (OSError, ValueError) as e:
+            if melden:
+                self._fout(t(f"'{pad.name}' openen lukte niet", f"Could not open '{pad.name}'"), te.fout_uitleg(e))
+            return None
+        return self._vervang_leeg(Blad(pad, gelezen))
+
+    def _vervang_leeg(self, blad: Blad) -> Blad:
+        """Een leeg, ongebruikt naamloos blad (net gestart) maakt plaats voor het bestand dat je opent."""
+        oud = self.stapel.currentWidget()
+        nieuw = self._voeg_toe(blad)
+        if isinstance(oud, Blad) and oud.pad is None and not oud.document().isModified() and oud.document().isEmpty():
+            self._weg(oud)
+        return nieuw
+
+    def openen(self) -> None:
+        huidig = self.stapel.currentWidget()
+        begin = str(huidig.pad.parent) if isinstance(huidig, Blad) and huidig.pad else str(documenten())
+        paden, _f = QFileDialog.getOpenFileNames(
+            self, t("Openen", "Open"), begin,
+            f"{t('Tekstbestanden', 'Text files')} ({TEKSTSOORTEN});;{t('Alle bestanden', 'All files')} (*)")
+        self.open_paden(paden, melden=True)
+
+    def tweede_start(self, args: list[str]) -> None:
+        """Nog een keer gestart (dubbelklik op een ander .txt): in een nieuw tabblad van dit venster."""
+        if not self.open_paden(args, melden=True):
+            self.nieuw()
+
+    # --------------------------------------------------------------------------------------------- bewaren
+    def opslaan(self, blad: Blad | None = None) -> bool:
+        blad = blad or self.blad()
+        if blad.pad is None:
+            return self.opslaan_als(blad)
+        return self._schrijf(blad, blad.pad)
+
+    def opslaan_als(self, blad: Blad | None = None) -> bool:
+        blad = blad or self.blad()
+        if blad.pad is not None:
+            voorstel = str(blad.pad)
+        else:
+            voorstel = str(documenten() / te.standaard_naam(blad.tekst()))
+        d = QFileDialog(self, t("Opslaan als", "Save as"), voorstel,
+                        f"{t('Tekstbestanden', 'Text files')} (*.txt);;{t('Alle bestanden', 'All files')} (*)")
+        d.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
+        d.setDefaultSuffix("txt")
+        d.selectFile(voorstel)
+        if d.exec() != QDialog.DialogCode.Accepted or not d.selectedFiles():
+            return False
+        return self._schrijf(blad, Path(d.selectedFiles()[0]))
+
+    def alles_opslaan(self) -> None:
+        for b in self.bladen():
+            if b.document().isModified() and not self.opslaan(b):
+                return
+
+    def _schrijf(self, blad: Blad, pad: Path) -> bool:
+        tekst = blad.tekst()
+        codering = blad.codering
+        if not te.kan_coderen(tekst, codering):
+            if not vraag_ja(self, t("Als UTF-8 opslaan?", "Save as UTF-8?"),
+                            t(f"Een paar tekens (zoals een emoji) passen niet in {te.codering_naam(codering)}. "
+                              "Als UTF-8 passen ze wel, en elk programma van nu kan dat lezen.",
+                              f"Some characters (like an emoji) do not fit {te.codering_naam(codering)}. In UTF-8 "
+                              "they do, and every program today can read that."),
+                            t("Opslaan als UTF-8", "Save as UTF-8")):
+                return False
+            codering = "utf-8"
+        oud_pad = blad.pad
+        self._vergeet(oud_pad)
+        try:
+            echt = te.bewaar(pad, tekst, codering, blad.regeleinde)
+        except (OSError, UnicodeEncodeError) as e:
+            if oud_pad is not None:
+                self._volg(oud_pad)
+            self._fout(t("Opslaan lukte niet", "Could not save"), te.fout_uitleg(e))
+            return False
+        blad.pad = pad if pad.is_symlink() else echt
+        blad.codering = codering
+        blad.onthoud_stempel()
+        blad.buiten_veranderd = False
+        blad.document().setModified(False)
+        self._volg(blad.pad)
+        self._naam_bij(blad)
+        self._status_bij(blad)
+        self._banner_bij()
+        return True
+
+    def zet_codering(self, codering: str) -> None:
+        blad = self.blad()
+        if blad.codering != codering:
+            blad.codering = codering
+            blad.document().setModified(True)
+        self._status_bij(blad)
+
+    def zet_regeleinde(self, regeleinde: str) -> None:
+        blad = self.blad()
+        if blad.regeleinde != regeleinde:
+            blad.regeleinde = regeleinde
+            blad.document().setModified(True)
+        self._status_bij(blad)
+
+    # --------------------------------------------------------------------------------------------- sluiten
+    def mag_weg(self, blad: Blad) -> bool:
+        """Mag dit blad dicht? Bij wijzigingen eerst vragen: opslaan, niet opslaan of annuleren."""
+        if not blad.document().isModified():
+            return True
+        self.tabs.setCurrentIndex(self.bladen().index(blad))
+        d = BewaarVraag(self, blad.naam())
+        uit = d.exec()
+        if uit == BewaarVraag.NIET:
+            return True
+        if uit == QDialog.DialogCode.Accepted:
+            return self.opslaan(blad)
+        return False
+
+    def _vergeet(self, pad: Path | None) -> None:
+        if pad is not None and str(pad) in self.wachter.files():
+            self.wachter.removePath(str(pad))
+
+    def _weg(self, blad: Blad) -> None:
+        i = self.bladen().index(blad)
+        if not any(b is not blad and b.pad == blad.pad for b in self.bladen()):
+            self._vergeet(blad.pad)
+        self.tabs.removeTab(i)
+        self.stapel.removeWidget(blad)
+        blad.deleteLater()
+
+    def sluit_blad(self, blad: Blad) -> None:
+        if blad not in self.bladen() or not self.mag_weg(blad):
+            return
+        if self.tabs.count() == 1:
+            # Het laatste tabblad: zoals Kladblok gaat dan het venster dicht.
+            blad.document().setModified(False)
+            self.close()
+            return
+        self._weg(blad)
+
+    def sluit_tab(self, i: int) -> None:
+        if 0 <= i < self.tabs.count():
+            self.sluit_blad(self.tabs.tabData(i))
+
+    def closeEvent(self, e) -> None:  # noqa: N802
+        # Per blad met wijzigingen de vraag. Annuleren bij één ervan: het venster blijft open, met alles erin.
+        for blad in self.bladen():
+            if not self.mag_weg(blad):
+                e.ignore()
+                return
+        bewaar_instellingen(self.inst)
+        e.accept()
+
+    def _tab_menu(self, punt) -> None:
+        i = self.tabs.tabAt(punt)
+        if i < 0:
+            return
+        blad = self.tabs.tabData(i)
+        menu = QMenu(self)
+        menu.addAction(lijn_icoon("kruis", "tekst", 18), t("Sluiten", "Close")).triggered.connect(
+            lambda: self.sluit_blad(blad))
+        andere = menu.addAction(t("Andere tabbladen sluiten", "Close other tabs"))
+        andere.setEnabled(self.tabs.count() > 1)
+        andere.triggered.connect(lambda: [self.sluit_blad(b) for b in self.bladen() if b is not blad])
+        menu.addSeparator()
+        kopie = menu.addAction(lijn_icoon("kopieer", "tekst", 18), t("Pad kopiëren", "Copy path"))
+        kopie.setEnabled(blad.pad is not None)
+        kopie.triggered.connect(lambda: QApplication.clipboard().setText(str(blad.pad)))
+        toon = menu.addAction(lijn_icoon("map", "tekst", 18), t("Tonen in Bestanden", "Show in Files"))
+        toon.setEnabled(blad.pad is not None)
+        toon.triggered.connect(lambda: start("bugos-files", str(blad.pad)))
+        menu.exec(self.tabs.mapToGlobal(punt))
+
+    # --------------------------------------------------------------------------------------------- van buiten
+    def _volg(self, pad: Path) -> None:
+        if pad.exists() and str(pad) not in self.wachter.files():
+            self.wachter.addPath(str(pad))
+
+    def _buiten_veranderd(self, pad_tekst: str) -> None:
+        """Een ander programma veranderde (of verving) een open bestand."""
+        QTimer.singleShot(150, lambda: self._bekijk_buiten(pad_tekst))
+
+    def _bekijk_buiten(self, pad_tekst: str) -> None:
+        for blad in self.bladen():
+            if blad.pad is None or str(blad.pad) != pad_tekst:
+                continue
+            self._volg(blad.pad)   # een vervangen bestand (bewaren door een ander) valt uit de wachter
+            nu = blad.stempel_nu()
+            if nu is None or nu == blad.eigen_stempel:
+                continue           # weggehaald (dan houden we je tekst), of het was onze eigen opslag
+            if not blad.document().isModified():
+                self._herlaad(blad)
+            else:
+                blad.buiten_veranderd = True
+        self._banner_bij()
+
+    def _herlaad(self, blad: Blad) -> None:
+        try:
+            gelezen = te.lees(blad.pad)
+        except (OSError, ValueError):
+            return
+        plek = blad.textCursor().position()
+        schuif = blad.verticalScrollBar().value()
+        c = blad.textCursor()
+        c.select(QTextCursor.SelectionType.Document)
+        c.insertText(gelezen.tekst)   # zo kun je het opnieuw laden ook ongedaan maken
+        c.setPosition(min(plek, max(0, blad.document().characterCount() - 1)))
+        blad.setTextCursor(c)
+        blad.verticalScrollBar().setValue(schuif)
+        blad.codering, blad.regeleinde = gelezen.codering, gelezen.regeleinde
+        blad.onthoud_stempel()
+        blad.buiten_veranderd = False
+        blad.document().setModified(False)
+        self._status_bij(blad)
+
+    def _banner_bij(self) -> None:
+        blad = self.stapel.currentWidget()
+        if isinstance(blad, Blad) and blad.buiten_veranderd:
+            self.banner.zet(t(f"'{blad.naam()}' is veranderd door een ander programma. Opnieuw laden (dan ben je je "
+                              "eigen wijzigingen kwijt) of je eigen versie houden?",
+                              f"'{blad.naam()}' was changed by another program. Reload it (your own changes are "
+                              "lost) or keep your version?"), "let_op")
+            self.banner_rand.show()
+        else:
+            self.banner.zet("", "let_op")
+            self.banner_rand.hide()
+
+    def herlaad_buiten(self) -> None:
+        self._herlaad(self.blad())
+        self._banner_bij()
+
+    def negeer_buiten(self) -> None:
+        blad = self.blad()
+        blad.buiten_veranderd = False
+        blad.onthoud_stempel()
+        self._banner_bij()
+
+    # --------------------------------------------------------------------------------------------- zoeken
+    def zoek_open(self, vervangen: bool) -> None:
+        blad = self.blad()
+        keus = blad.textCursor().selectedText()
+        if keus and " " not in keus:
+            self.zoekbalk.veld.setText(keus)
+        self.zoekbalk.toon(vervangen)
+        (self.zoekbalk.door if vervangen and self.zoekbalk.veld.text() else self.zoekbalk.veld).setFocus()
+        self.zoekbalk.veld.selectAll()
+        self.zoek_bijwerken(verplaats=False)
+
+    def zoek_dicht(self) -> None:
+        if not self.zoekbalk.isVisible():
+            return
+        self.zoekbalk.hide()
+        w = self.stapel.currentWidget()
+        if isinstance(w, Blad):
+            w.setExtraSelections([])
+            w.setFocus()
+
+    def _vlaggen(self, achteruit: bool = False) -> QTextDocument.FindFlag:
+        v = QTextDocument.FindFlag(0)
+        if self.zoekbalk.hoofdletters.isChecked():
+            v |= QTextDocument.FindFlag.FindCaseSensitively
+        if achteruit:
+            v |= QTextDocument.FindFlag.FindBackward
+        return v
+
+    def zoek(self, achteruit: bool = False, vanaf: int | None = None) -> bool:
+        """Zoek het volgende (of vorige); aan het eind verder vanaf het begin, zoals Kladblok met 'Teruglopen'."""
+        wat = self.zoekbalk.veld.text()
+        if not wat:
+            if not self.zoekbalk.isVisible():
+                self.zoek_open(False)
+            return False
+        blad = self.blad()
+        doc = blad.document()
+        c = blad.textCursor()
+        if vanaf is not None:
+            c.setPosition(vanaf)
+        gevonden = doc.find(wat, c, self._vlaggen(achteruit))
+        if gevonden.isNull():
+            rand = QTextCursor(doc)
+            rand.movePosition(QTextCursor.MoveOperation.End if achteruit else QTextCursor.MoveOperation.Start)
+            gevonden = doc.find(wat, rand, self._vlaggen(achteruit))
+        if gevonden.isNull():
+            self._teller_bij(0, 0)
+            return False
+        blad.setTextCursor(gevonden)
+        blad.centerCursor()
+        self._markeer(blad)
+        return True
+
+    def zoek_bijwerken(self, verplaats: bool) -> None:
+        """Na typen in het zoekveld: meteen naar de eerste plek vanaf waar je stond (zoals Kladblok), en alles
+        oplichten."""
+        if not hasattr(self, "zoekbalk") or not self.zoekbalk.isVisible():
+            return
+        blad = self.stapel.currentWidget()
+        if not isinstance(blad, Blad):
+            return
+        if verplaats and self.zoekbalk.veld.text():
+            self.zoek(vanaf=blad.textCursor().selectionStart())
+        else:
+            self._markeer(blad)
+
+    @property
+    def _markeer_klok(self) -> QTimer:
+        klok = getattr(self, "_mk", None)
+        if klok is None:
+            klok = QTimer(self)
+            klok.setSingleShot(True)
+            klok.setInterval(250)
+            klok.timeout.connect(lambda: self.zoek_bijwerken(verplaats=False))
+            self._mk = klok
+        return klok
+
+    def _markeer(self, blad: Blad) -> None:
+        """Licht alle plekken op (hooguit 2000) en zet '3 van 12' naast het zoekveld."""
+        wat = self.zoekbalk.veld.text()
+        if not wat:
+            blad.setExtraSelections([])
+            self._teller_bij(0, -1)
+            return
+        doc = blad.document()
+        opmaak = QTextCharFormat()
+        opmaak.setBackground(QColor(K["accent_zacht"]))
+        kader = []
+        c = QTextCursor(doc)
+        huidig = blad.textCursor()
+        nummer = 0
+        while len(kader) < 2000:
+            c = doc.find(wat, c, self._vlaggen())
+            if c.isNull():
+                break
+            sel = QTextEdit.ExtraSelection()
+            sel.cursor = c
+            sel.format = opmaak
+            kader.append(sel)
+            if c.selectionStart() == huidig.selectionStart() and c.selectionEnd() == huidig.selectionEnd():
+                nummer = len(kader)
+        blad.setExtraSelections(kader)
+        self._teller_bij(nummer, len(kader))
+
+    def _teller_bij(self, nummer: int, totaal: int) -> None:
+        if totaal < 0:
+            self.zoekbalk.teller.setText("")
+        elif totaal == 0:
+            self.zoekbalk.teller.setText(t("Niet gevonden", "Not found"))
+        elif nummer:
+            self.zoekbalk.teller.setText(t(f"{nummer} van {totaal}", f"{nummer} of {totaal}"))
+        else:
+            self.zoekbalk.teller.setText(t(f"{totaal} gevonden", f"{totaal} found"))
+        self.zoekbalk.teller.setStyleSheet(f"color: {K['fout'] if totaal == 0 else K['tekst2']};")
+
+    def _keus_is_gezocht(self, blad: Blad) -> bool:
+        keus = blad.textCursor().selectedText()
+        wat = self.zoekbalk.veld.text()
+        if not keus or not wat:
+            return False
+        return keus == wat if self.zoekbalk.hoofdletters.isChecked() else keus.casefold() == wat.casefold()
+
+    def vervang_een(self) -> None:
+        blad = self.blad()
+        if blad.isReadOnly():
+            return
+        if self._keus_is_gezocht(blad):
+            blad.textCursor().insertText(self.zoekbalk.door.text())
+        self.zoek()
+
+    def vervang_alles(self) -> int:
+        """Alles in één keer (en met één keer Ctrl+Z weer terug)."""
+        blad = self.blad()
+        wat, door = self.zoekbalk.veld.text(), self.zoekbalk.door.text()
+        if not wat or blad.isReadOnly():
+            return 0
+        doc = blad.document()
+        w = QTextCursor(doc)
+        w.beginEditBlock()
+        aantal = 0
+        gevonden = doc.find(wat, 0, self._vlaggen())
+        while not gevonden.isNull():
+            w.setPosition(gevonden.selectionStart())
+            w.setPosition(gevonden.selectionEnd(), QTextCursor.MoveMode.KeepAnchor)
+            w.insertText(door)
+            aantal += 1
+            gevonden = doc.find(wat, w.position(), self._vlaggen())
+        w.endEditBlock()
+        self._markeer(blad)
+        self.zoekbalk.teller.setText(t(f"{aantal} keer vervangen", f"Replaced {aantal} times"))
+        return aantal
+
+    def ga_naar(self) -> None:
+        blad = self.blad()
+        totaal = blad.document().blockCount()
+        antwoord = vraag_tekst(self, t("Ga naar regel", "Go to line"),
+                               t(f"Welke regel? (1 tot en met {totaal})", f"Which line? (1 to {totaal})"),
+                               str(blad.textCursor().blockNumber() + 1), t("Ga", "Go"))
+        if antwoord is None:
+            return
+        try:
+            regel = int(antwoord.strip())
+        except ValueError:
+            return
+        regel = max(1, min(totaal, regel))
+        c = QTextCursor(blad.document().findBlockByNumber(regel - 1))
+        blad.setTextCursor(c)
+        blad.centerCursor()
+        blad.setFocus()
+
+    def tijd_datum(self) -> None:
+        nu = QLocale().toString(QDateTime.currentDateTime(), QLocale.FormatType.ShortFormat)
+        self.blad().insertPlainText(nu)
+
+    # --------------------------------------------------------------------------------------------- beeld
+    def zet_zoom(self, zoom: int) -> None:
+        self.inst["zoom"] = max(ZOOM_STAPPEN[0], min(ZOOM_STAPPEN[1], int(round(zoom / 10) * 10)))
+        for b in self.bladen():
+            self._stijl_blad(b)
+        w = self.stapel.currentWidget()
+        if isinstance(w, Blad):
+            self._status_bij(w)
+
+    def zet(self, sleutel: str, aan: bool) -> None:
+        self.inst[sleutel] = bool(aan)
+        if sleutel == "statusbalk":
+            self.status.setVisible(bool(aan))
+        for b in self.bladen():
+            self._stijl_blad(b)
+        bewaar_instellingen(self.inst)
+
+    # --------------------------------------------------------------------------------------------- de rest
+    def afdrukken(self) -> None:
+        try:
+            from PySide6.QtPrintSupport import QPrintDialog, QPrinter
+        except ImportError:
+            self._fout(t("Afdrukken lukt niet", "Printing does not work"),
+                       t("Het onderdeel om af te drukken ontbreekt.", "The part for printing is missing."))
+            return
+        blad = self.blad()
+        printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        printer.setDocName(blad.naam())
+        d = QPrintDialog(printer, self)
+        d.setWindowTitle(t("Afdrukken", "Print"))
+        if d.exec() == QDialog.DialogCode.Accepted:
+            blad.document().print_(printer)
+
+    def toon_in_bestanden(self) -> None:
+        blad = self.blad()
+        if blad.pad is not None:
+            start("bugos-files", str(blad.pad))
+        else:
+            start("bugos-files", str(documenten()))
+
+    def _fout(self, kop: str, tekst: str) -> None:
+        d = VraagDialoog(self, kop, tekst, t("OK", "OK"))
+        d.nee.hide()
+        d.exec()
+
+    def dragEnterEvent(self, e) -> None:  # noqa: N802
+        if Blad._bestanden(e.mimeData()):
+            e.acceptProposedAction()
+
+    def dropEvent(self, e) -> None:  # noqa: N802
+        paden = Blad._bestanden(e.mimeData())
+        if paden:
+            e.acceptProposedAction()
+            self.open_paden([str(p) for p in paden], melden=True)
+
+    def changeEvent(self, e) -> None:  # noqa: N802
+        super().changeEvent(e)
+        if e.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            # Terug in het venster: was het bestand intussen veranderd? (Een wachter mist soms iets op een stick.)
+            for blad in self.bladen():
+                if blad.pad is not None and blad.eigen_stempel is not None:
+                    nu = blad.stempel_nu()
+                    if nu is not None and nu != blad.eigen_stempel:
+                        self._bekijk_buiten(str(blad.pad))
+                        break
+
+
+def main() -> int:
+    app = maak_app("bugos-teksteditor", "bugos-teksteditor.desktop", sys.argv, een_keer=True)
+    venster = Teksteditor(sys.argv[1:])
+    return uitvoeren(app, venster)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

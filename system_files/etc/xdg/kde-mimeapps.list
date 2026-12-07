@@ -32,8 +32,11 @@ image/avif=org.kde.gwenview.desktop
 application/pdf=org.kde.okular.desktop
 # Internet: geen vaste browser. bugos-browser zet de browser die je in Welkom kiest als standaard (in je eigen
 # ~/.config/mimeapps.list). Kies je niets, dan neemt KDE de browser die je later installeert.
-# Een .txt opent in de eenvoudige Teksteditor (KWrite), niet in Kate voor programmeurs (A-14).
-text/plain=org.kde.kwrite.desktop
+# Een .txt opent in de eigen BugOS Teksteditor (zoals Kladblok), niet in Kate voor programmeurs (A-14). KWrite
+# staat er nog als reserve (verborgen in het startmenu).
+text/plain=bugos-teksteditor.desktop;org.kde.kwrite.desktop;
+text/x-log=bugos-teksteditor.desktop;
+text/markdown=bugos-teksteditor.desktop;
 
 [Added Associations]
 inode/directory=bugos-files.desktop;org.kde.dolphin.desktop;

@@ -158,8 +158,8 @@ _VB_APPS = {"internet": ("org.mozilla.firefox.desktop", [("org.mozilla.firefox.d
                         [("org.libreoffice.LibreOffice.calc.desktop",
                           t("LibreOffice Calc (rekenbladen)", "LibreOffice Calc (spreadsheets)"))]),
             "zip": ("org.kde.ark.desktop", [("org.kde.ark.desktop", "Ark")]),
-            # (voorbeeld) Tekstbestanden openen standaard in de eenvoudige Teksteditor, KWrite (A-14).
-            "tekst": ("org.kde.kwrite.desktop", [("org.kde.kwrite.desktop", t("Teksteditor", "Text editor")),
+            # (voorbeeld) Tekstbestanden openen standaard in de BugOS Teksteditor (A-14).
+            "tekst": ("bugos-teksteditor.desktop", [("bugos-teksteditor.desktop", t("Teksteditor", "Text editor")),
                                                  ("org.kde.kate.desktop", t("Kate (voor programmeurs)",
                                                                             "Kate (for programmers)"))])}
 

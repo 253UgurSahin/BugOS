@@ -19,6 +19,7 @@ apps/scalable/bugos-settings.svg
 apps/scalable/bugos-store.svg
 apps/scalable/bugos-switch.svg
 apps/scalable/bugos-task-manager.svg
+apps/scalable/bugos-teksteditor.svg
 apps/scalable/bugos-welcome.svg
 apps/scalable/debug-run-symbolic.svg
 apps/scalable/debug-run.svg

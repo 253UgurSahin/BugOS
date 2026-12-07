@@ -212,6 +212,9 @@ APPS: dict[str, tuple[str, dict]] = {
                    '1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/>'
                    '<circle cx="9.2" cy="14.6" r="1.9" stroke="{r}"/><circle cx="14.8" cy="14.6" r="1.9" stroke="{r}"/>'
                    '<path d="m10.6 13.3 4.4-5.3M13.4 13.3 9 8" stroke="{r}"/>', {}),
+    # Teksteditor (bugos-teksteditor, zoals Kladblok): een blad met regels en een rood potlood.
+    "bugos-teksteditor": (_BLAD_OPEN + '<path d="M8 8h5M8 11.5h5M8 15h2"/>'
+                          + _POTLOOD.replace('<path ', '<path stroke="{r}" '), {"dx": -1.2, "dy": -.5}),
     # Quarantaine (een app veilig proberen): een schild met een rood vinkje.
     "bugos-quarantaine": ('<path d="M12 3.5 19 6.2v5.3c0 4.2-2.9 7.5-7 9-4.1-1.5-7-4.8-7-9V6.2z"/>'
                           '<path d="m9 12.2 2.2 2.2 3.9-4.2" stroke="{r}"/>', {}),
