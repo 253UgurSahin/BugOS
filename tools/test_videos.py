@@ -151,9 +151,18 @@ klopt(len(pl.data) == vd.MAX_PLEKKEN and "/v/veel0.mp4" not in pl.data and f"/v/
 (TMP / "kapot.json").write_text("{kapot")
 klopt(vd.Plekken(TMP / "kapot.json").data == {}, "een kapot bestand: gewoon leeg beginnen")
 
+# The playlist: what comes after (or before) a video.
+q = ["/v/a.mkv", "/v/b.mkv", "/v/c.mkv"]
+klopt(vd.queue_step(q, "/v/a.mkv") == "/v/b.mkv" and vd.queue_step(q, "/v/c.mkv") is None
+      and vd.queue_step(q, "/v/b.mkv", -1) == "/v/a.mkv" and vd.queue_step(q, "/v/a.mkv", -1) is None
+      and vd.queue_step(q, "/elders.mkv") == "/v/a.mkv" and vd.queue_step([], "/v/a.mkv") is None,
+      "playlist: next and previous, the first when the video is not in it")
+klopt(vd.clean_queue(["/v/a.mkv", "/v/x.mkv", "/v/a.mkv", 3, ""], exists=lambda p: p != "/v/x.mkv") == ["/v/a.mkv"],
+      "playlist: missing files and doubles left out")
+
 (TMP / "inst.json").write_text(json.dumps({"volume": 250, "snelheid": 3.0, "ondertitels": "ja", "mappen": [1, "/m"]}))
 inst = vd.lees_instellingen(TMP / "inst.json")
-klopt(inst == {"volume": 100, "snelheid": 1.0, "ondertitels": True, "mappen": ["/m"]},
+klopt(inst == {"volume": 100, "snelheid": 1.0, "ondertitels": True, "mappen": ["/m"], "afspeellijst": []},
       f"rare instellingen worden netjes ({inst})")
 (TMP / "inst.json").write_text(json.dumps({"snelheid": 1.5, "ondertitels": False}))
 klopt(vd.lees_instellingen(TMP / "inst.json")["snelheid"] == 1.5, "snelheid 1,5 blijft")
@@ -194,7 +203,7 @@ rk = importlib.util.module_from_spec(spec)
 lader.exec_module(rk)
 
 from PySide6.QtCore import QEvent, Qt  # noqa: E402
-from PySide6.QtGui import QKeyEvent  # noqa: E402
+from PySide6.QtGui import QFont, QKeyEvent  # noqa: E402
 from PySide6.QtMultimedia import QMediaPlayer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -454,6 +463,47 @@ toets(v, Qt.Key.Key_N, Qt.KeyboardModifier.ShiftModifier, "N")
 klopt(v.huidig == a2, "Shift+N: terug naar aflevering 2")
 v.tweede_start([str(VIDEOS / "Film.mp4")])
 klopt(v.huidig == film, "nog een keer starten met een video (dubbelklik in Bestanden): die speelt in dit venster")
+
+# The playlist.
+v.terug()
+klopt(not v.q_kop.isVisibleTo(v.o_inhoud) and not v.k_lijst.isVisibleTo(v.s_onder), "no playlist: nothing about it")
+v.add_to_queue([film, a10])
+klopt(v.queue == [film, a10] and v.q_kop.isVisibleTo(v.o_inhoud) and v.q_plank.count() == 2
+      and "2 video's" in v.q_aantal.text(), "add two videos: the playlist shows on the overview")
+v.add_to_queue([film])
+klopt(v.queue == [film, a10], "the same video twice: only once")
+v.add_to_queue([a1], next_=True)
+klopt(v.queue == [film, a1, a10], "'play next': right after the video that is open (Film)")
+v.move_in_queue(a1, -1)
+klopt(v.queue == [a1, film, a10], "move a video up")
+klopt(json.loads(rk.INSTELLINGEN.read_text())["afspeellijst"] == [a1, film, a10], "the playlist is saved")
+v.k_q_speel.click()
+klopt(v.huidig == a1 and v.k_lijst.isVisibleTo(v.s_onder) and "afspeellijst" in v.k_volgende.toolTip(),
+      "'Play': the first, the next button follows the playlist")
+toets(v, Qt.Key.Key_N, tekst="n")
+klopt(v.huidig == film, "N: the next in the playlist (not the next in the folder)")
+toets(v, Qt.Key.Key_P, tekst="p")
+klopt(v.paneel.isVisibleTo(v) and v.p_lijst.count() == 3 and v.p_lijst.item(1).font().weight() == QFont.Weight.DemiBold,
+      "P: the playlist on the right, what plays in bold")
+klopt(wacht(lambda: v.speler.duration() > 0, 5), "loaded")
+v.speler.setPosition(v.speler.duration() - 200)
+klopt(wacht(lambda: v.huidig == a10, 8) and not v.k_hierna.isVisibleTo(v.s_boven),
+      "at the end: the next one in the playlist plays by itself")
+klopt(not v.k_volgende.isEnabled(), "the last one: no 'next'")
+v.p_lijst.itemDoubleClicked.emit(v.p_lijst.item(0))
+klopt(v.huidig == a1, "double-click in the panel: that video")
+toets(v, Qt.Key.Key_P, tekst="p")
+klopt(not v.paneel.isVisibleTo(v), "P again: the panel goes away")
+v.remove_from_queue(a10)
+v.clear_queue()
+klopt(v.queue == [] and not v.k_lijst.isVisibleTo(v.s_onder), "clear the playlist")
+# Several videos at once from Files: they become the playlist.
+v.tweede_start([a2, film])
+klopt(v.queue == [a2, film] and v.huidig == a2, "open two videos at once: a playlist, the first plays")
+(TMP / "lijst.m3u").write_text(f"{film}\n{TMP / 'weg.mkv'}\n{a1}\n")
+v.tweede_start([str(TMP / "lijst.m3u")])
+klopt(v.queue == [film, a1] and v.huidig == film, "an .m3u with videos: its videos as the playlist")
+v.clear_queue()
 
 # Kapot.
 v.open_video(str(VIDEOS / "kapot.mp4"))

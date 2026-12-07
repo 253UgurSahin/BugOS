@@ -7,6 +7,8 @@
   ondertitels_naast(pad)       [(pad, naam)] van .srt/.vtt-bestanden die bij deze video horen
   Ondertitel.lees(pad)         een ondertitelbestand; .op(ms) geeft de tekst op dat moment
   Plekken(json)                waar je was in elke video: .hervat(pad), .onthoud(pad, ms, duur), .voortgang(pad)
+  queue_step(queue, cur, step) the video after (or before) this one in your playlist, or None
+  clean_queue(paths)           a playlist without missing files and without doubles
 """
 from __future__ import annotations
 
@@ -24,7 +26,30 @@ VIDEO_EXT = {".mp4", ".m4v", ".mkv", ".webm", ".avi", ".mov", ".wmv", ".asf", ".
              ".mts", ".ts", ".vob", ".ogv", ".3gp", ".3g2", ".divx", ".f4v", ".rm", ".rmvb"}
 ONDERTITEL_EXT = {".srt", ".vtt"}
 SNELHEDEN = (0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
-STANDAARD = {"volume": 80, "snelheid": 1.0, "ondertitels": True, "mappen": []}
+STANDAARD = {"volume": 80, "snelheid": 1.0, "ondertitels": True, "mappen": [],
+             "afspeellijst": []}   # the playlist: videos that play one after the other
+
+def queue_step(queue: list[str], current: str | None, step: int = 1) -> str | None:
+    """The video after (step 1) or before (step -1) the current one in the playlist. A video that is not in it: the
+    first one comes next. None at either end."""
+    if not queue:
+        return None
+    if current in queue:
+        i = queue.index(current) + step
+        return queue[i] if 0 <= i < len(queue) else None
+    return queue[0] if step > 0 else None
+
+
+def clean_queue(paths, exists=os.path.isfile) -> list[str]:
+    """Absolute paths, only files that are there, each once (in the order you gave them)."""
+    out: list[str] = []
+    for p in paths:
+        if isinstance(p, str) and p:
+            p = os.path.abspath(p)
+            if p not in out and exists(p):
+                out.append(p)
+    return out
+
 
 # Onder deze tijd begin je gewoon opnieuw; zo dicht bij het eind telt hij als gezien.
 HERVAT_VANAF_MS = 15_000
