@@ -1077,10 +1077,15 @@ D08_VOORBEELD = [
     ("bluetooth", "Muis", "Mouse"),                                     # bugos_config_netwerk.py: bt_apparaten()
     ("bluetooth", "Telefoon", "Phone"),
     ("printers", "Canon PIXMA (boven)", "Canon PIXMA (upstairs)"),      # bugos_config_meldingen.py: printers()
-    ("programmas", "Gwenview (foto's bekijken)", "Gwenview (view photos)"),   # bugos_config_meldingen.py: _VB_APPS
-    ("programmas", "Elisa (muziek)", "Elisa (music)"),
-    ("programmas", "Okular (documenten)", "Okular (documents)"),
-    ("programmas", "Teksteditor", "Text editor"),   # tekstbestanden: de eenvoudige KWrite (A-14)
+    # bugos_config_meldingen.py: _VB_APPS. Op de pagina staat per soort bestand alleen wat het nu opent: sinds de
+    # eigen BugOS-apps zijn dat Foto's, Muziek, Video's, PDF-lezer, Uitpakken en Teksteditor (niet meer Gwenview, Elisa
+    # of Okular; die staan alleen nog in de keuzelijst).
+    ("programmas", "Foto's", "Photos"),
+    ("programmas", "Muziek", "Music"),
+    ("programmas", "Video's", "Videos"),
+    ("programmas", "PDF-lezer", "PDF reader"),
+    ("programmas", "Uitpakken", "Archives"),
+    ("programmas", "Teksteditor", "Text editor"),   # tekstbestanden (A-14)
 ]
 _d08 = [f"{_pagina}: {_nl!r} -> {_en!r}" for _pagina, _nl, _en in D08_VOORBEELD
         if ("settings", _pagina, _en) not in _talen["en"] or any(x[2] == _nl for x in _talen["en"])]
