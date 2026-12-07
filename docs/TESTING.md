@@ -110,7 +110,7 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
 - [ ] On a PC with OneDrive: BugOS Switch asks about files that are only in OneDrive; choose No, and in BugOS the summary names them
 - [ ] In BugOS, **Bring everything from your old PC**: transfer, then **Undo everything**. Files from the old PC are in the trash, a file you changed in between stays, settings, Wi-Fi and printers are back to how they were
 - [ ] Open the **BugOS Store** and install something
-- [ ] After installing BugOS (with internet): Firefox, LibreOffice, VLC, Gwenview, Okular and Steam arrive by themselves within a few minutes, and Firefox opens web links. Firefox has the normal window title bar (no buttons in the tab bar)
+- [ ] After installing BugOS (with internet): Okular arrives by itself within a few minutes. A photo opens in BugOS Photos and a .txt in the BugOS Text editor (double-click in Files). Firefox has the normal window title bar (no buttons in the tab bar)
 - [ ] On the normal stick **without internet**: "Install BugOS" is off and the stick says to connect first; "Choose Wi-Fi" helps; after connecting the button turns on
 - [ ] Install BugOS, then pull the cable / turn Wi-Fi off before the first start, sign in (it must not wait), then connect: within about 5 minutes the apps arrive (`systemctl status bugos-first-boot`)
 - [ ] A BugOS from before Firefox and Steam were Flatpaks, after the update and signing in: Firefox has your bookmarks and history, Steam still knows you and your games

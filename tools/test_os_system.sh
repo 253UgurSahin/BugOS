@@ -707,8 +707,8 @@ klopt '[ "$code" -ne 0 ] && ! grep -q "^install" "$TMP/flatpak-log"' "U180: eers
 nep busctl 'exit 0'
 : >"$TMP/flatpak-log"
 draai bugos-first-boot
-klopt '[ "$code" -eq 0 ] && grep -q "org.kde.gwenview" "$TMP/flatpak-log" && grep -q "org.kde.okular" "$TMP/flatpak-log"' \
-    "U224: na de installatie is er een programma voor foto's (Gwenview) en PDF's (Okular)"
+klopt '[ "$code" -eq 0 ] && ! grep -q "org.kde.gwenview" "$TMP/flatpak-log" && grep -q "org.kde.okular" "$TMP/flatpak-log"' \
+    "U224: na de installatie is er een programma voor PDF's (Okular); foto's opent BugOS zelf (geen Gwenview meer)"
 klopt '! grep -q "org.mozilla.firefox" "$TMP/flatpak-log" && ! grep -qE "LibreOffice|VLC|Steam" "$TMP/flatpak-log"' \
     "Zo weinig mogelijk vooraf: geen Firefox (je kiest je browser in Welkom), geen LibreOffice, VLC of Steam (die haal je uit de Winkel)"
 klopt 'grep -qx org.mozilla.firefox "$TMP/var-bugos/standaard-apps-klaargezet"' \
@@ -729,18 +729,22 @@ draai bugos-first-boot
 klopt '[ "$code" -eq 0 ] && ! grep -q "^install" "$TMP/flatpak-log"' \
     "Winkel: een standaard-app die je zelf verwijderde, komt niet vanzelf terug"
 # Eén app lukt niet (de server hapert): de andere komen toch, en alleen die ene wordt later opnieuw geprobeerd.
+# (Met een eigen lijst van twee apps: de echte lijst heeft er nu maar één.)
+printf '%s\n' org.voorbeeld.Foto org.kde.okular >"$TMP/lijst-twee"
+export BUGOS_STANDAARD_APPS="$TMP/lijst-twee"
 rm -f "$TMP/var-bugos/standaard-apps-klaargezet" "$TMP/var-bugos/eerste-start-klaar"
 : >"$TMP/fp-geinstalleerd"
 echo org.kde.okular >"$TMP/fp-faal"
 : >"$TMP/flatpak-log"
 draai bugos-first-boot
-klopt '[ "$code" -ne 0 ] && grep -qx org.kde.gwenview "$TMP/var-bugos/standaard-apps-klaargezet" && ! grep -qx org.kde.okular "$TMP/var-bugos/standaard-apps-klaargezet" && [ ! -e "$TMP/var-bugos/eerste-start-klaar" ]' \
+klopt '[ "$code" -ne 0 ] && grep -qx org.voorbeeld.Foto "$TMP/var-bugos/standaard-apps-klaargezet" && ! grep -qx org.kde.okular "$TMP/var-bugos/standaard-apps-klaargezet" && [ ! -e "$TMP/var-bugos/eerste-start-klaar" ]' \
     "Winkel: lukt één app niet, dan komen de andere toch, en de dienst probeert het later opnieuw (Restart=on-failure)"
 : >"$TMP/fp-faal"
 : >"$TMP/flatpak-log"
 draai bugos-first-boot
 klopt '[ "$code" -eq 0 ] && [ "$(grep -c "^install" "$TMP/flatpak-log")" -eq 1 ] && grep -q "flathub org.kde.okular$" "$TMP/flatpak-log"' \
     "Winkel: de volgende keer alleen de app die nog niet lukte"
+unset BUGOS_STANDAARD_APPS
 # Een computer van vóór deze versie (de oude vaste lijst: eerste-start-klaar en standaard-apps-2). LibreOffice, VLC,
 # Gwenview en Okular zette die al klaar (en wie ze verwijderde, krijgt ze niet terug); Firefox en Steam waren pakketten
 # die met deze update weg zijn: die komen als Flatpak, ook als je je updates zelf doet.
@@ -789,8 +793,8 @@ klopt '! grep -qE "^(x-scheme-handler/https?|text/html)=" "$ROOT/system_files/et
 klopt 'grep -q "^L+ /var/lib/flatpak/extension/org.mozilla.firefox.systemconfig/x86_64/stable .* /usr/share/bugos/firefox-systemconfig$" "$ROOT/system_files/usr/lib/tmpfiles.d/bugos-firefox.conf" && grep -qF "pref(\"browser.tabs.inTitlebar\", 0);" "$ROOT/system_files/usr/share/bugos/firefox-systemconfig/defaults/pref/bugos.js"' \
     "Winkel: de BugOS-instellingen voor Firefox (zelfde vensterbalk) gelden ook voor de Flatpak"
 nep bugos-updates 'exit 0'
-klopt 'grep -q "^image/jpeg=org.kde.gwenview.desktop" "$ROOT/system_files/etc/xdg/kde-mimeapps.list" && grep -q "^application/pdf=org.kde.okular.desktop" "$ROOT/system_files/etc/xdg/kde-mimeapps.list"' \
-    "U224: een foto opent standaard in Gwenview en een PDF in Okular"
+klopt 'grep -q "^image/jpeg=bugos-fotos.desktop;" "$ROOT/system_files/etc/xdg/kde-mimeapps.list" && grep -q "^application/pdf=org.kde.okular.desktop" "$ROOT/system_files/etc/xdg/kde-mimeapps.list" && grep -q "^MimeType=.*image/jpeg;" "$ROOT/system_files/usr/share/applications/bugos-fotos.desktop"' \
+    "U224: een foto opent standaard in Foto's van BugOS en een PDF in Okular"
 klopt 'grep -qx "kio-fuse" "$ROOT/build_files/packages.txt"' \
     "U225: een telefoon of camera opent in Bestanden (kio-fuse geeft KDE-adressen als gewone map)"
 # U247: inloggen zonder wachtwoord: niet voor root, en het bestand is leesbaar ook met umask 077.

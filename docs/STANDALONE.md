@@ -61,8 +61,10 @@ bestaande motor. Weg B blijft later mogelijk, omdat de schil met gewone Wayland-
    (Toen een aparte proefsessie; sinds fase 4 de gewone sessie 'BugOS'.)
 2. **Compleet voor elke dag** (gebouwd 2026-11-24): systeemvak, bureaubladpictogrammen, meerdere schermen,
    rechtermuisknopmenu's, vastmaken aan de taakbalk, Bureaublad tonen, je eigen achtergrond.
-   Nog open voor een volgende ronde: de meldingengeschiedenis (de bel), uitleg bij het aanwijzen van een pictogram
-   in het systeemvak, Alt+F1 (de Meta-toets werkt al; Win+D doet KWin zelf), slepen op het bureaublad.
+   Wat eerst nog open stond, is nu ook klaar: de meldingengeschiedenis (de bel, fase 3), Alt+F1, een uitleg (tooltip)
+   bij het aanwijzen van Start, apps, het systeemvak, de snelknoppen, de klok en de bel, en slepen op het bureaublad
+   (pictogrammen op een eigen plek, op een map loslaten verplaatst het bestand erin, bestanden van buiten neerzetten;
+   'Pictogrammen sorteren op naam' zet alles terug). De plekken staan in `~/.config/bugos/bureaublad-plekken`.
 3. **Eigen sessie** (gebouwd 2026-11-24): het BugOS-vergrendelscherm, de schermmelding bij de volume- en
    helderheidstoetsen, en het meldingencentrum (de bel). Wat je bij afmelden en uitzetten ziet, was al van BugOS.
    - Vergrendelscherm: `bugos-sessie` zet `PLASMA_DEFAULT_SHELL=org.bugos.schil`; kscreenlocker (via KWin) laadt dan
@@ -111,6 +113,25 @@ eigen BugOS-thema, eerst als proef.
   vorige BugOS bij het opstarten helpt hier niet: de keuze staat in /etc.
 - Veilig bekijken zonder iets te veranderen: `sddm-greeter-qt6 --test-mode --theme /usr/share/sddm/themes/bugos`.
 - Werkt de proef goed (inloggen, automatisch inloggen, de proefsessie kiezen), dan wordt SDDM de standaard.
+
+## Eigen apps in plaats van KDE-apps (gebouwd 2026-12-07)
+
+Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. De KDE-app blijft als reserve.
+
+| Wat je ziet | Nu | Was | Test |
+|---|---|---|---|
+| **Teksteditor** (zoals Kladblok) | `bugos-teksteditor`, logica in `bugos_teksteditor.py` | KWrite (blijft, verborgen) | `tools/test_teksteditor.py` |
+| **Foto's** (zoals Foto's van Windows) | `bugos-fotos`, logica in `bugos_fotos.py` | Gwenview (in de Winkel) | `tools/test_fotos.py` |
+
+- Teksteditor: tabbladen, de bekende sneltoetsen, zoeken en vervangen, ga naar regel, zoom, en onderin regel/kolom,
+  regeleinden (Windows/Unix) en codering (UTF-8, UTF-16, Windows-1252: oude Windows-bestanden lezen goed). Bewaart
+  veilig (eerst ernaast, dan in één keer), vraagt bij sluiten, en ziet het als een ander programma het bestand
+  verandert. Een `.txt` opent er standaard in.
+- Foto's: de foto's van dezelfde map doorbladeren (pijlen, strook onderin), zoomen (muiswiel, slepen), draaien,
+  weggooien naar de prullenbak, gegevens (datum, camera), volledig scherm, als achtergrond instellen. Draaien van een
+  JPEG verandert alleen het EXIF-getal: geen kwaliteitsverlies, de gegevens van de camera blijven. Foto's opent
+  standaard in deze app; Gwenview komt niet meer vanzelf (wie hem al had, houdt hem).
+- Nog niet op een echte computer getest; wel volledig zonder scherm (offscreen) en op plaatjes nagekeken.
 
 ## Android-apps (gebouwd 2026-11-24)
 

@@ -158,6 +158,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_knip.py
       - name: Teksteditor testen (coderingen, regeleinden, veilig bewaren, tabbladen, zoeken en vervangen, sluiten)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_teksteditor.py
+      - name: Foto's testen (doorbladeren, zoomen, draaien zonder kwaliteitsverlies via EXIF, weggooien, gegevens)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_fotos.py
       # The native packages (BugOS's own pages instead of KDE's). Each branch brought its own test file but none
       # added it here; tools/test_edges.py (F10-H1) wants every tools/test_* file to be run by this workflow.
       - name: Native account testen (klok met de hand, andere mensen, eigen foto, toetsenborden; met nagedane D-Bus)

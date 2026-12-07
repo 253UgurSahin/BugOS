@@ -29,7 +29,7 @@
     {"id": "com.github.jeromerobert.pdfarranger", "naam": "PDF Arranger", "cat": ["kantoor", "handig"], "nl": "Pagina's van PDF's samenvoegen, draaien en weghalen.", "en": "Merge, rotate and remove pages of PDFs."},
     {"id": "com.github.xournalpp.xournalpp", "naam": "Xournal++", "cat": ["kantoor", "leren"], "nl": "Handgeschreven notities, ook op een PDF.", "en": "Handwritten notes, also on a PDF."},
 
-    {"id": "org.kde.gwenview", "naam": "Gwenview", "cat": ["foto", "aanbevolen"], "nl": "Je foto's bekijken.", "en": "View your photos."},
+    {"id": "org.kde.gwenview", "naam": "Gwenview", "cat": ["foto"], "nl": "Foto's bekijken, met meer knoppen dan Foto's van BugOS (zoals bijsnijden en vergelijken).", "en": "View photos, with more buttons than BugOS Photos (like cropping and comparing)."},
     {"id": "org.gimp.GIMP", "naam": "GIMP", "cat": ["foto"], "nl": "Foto's bewerken, zoals Photoshop.", "en": "Edit photos, like Photoshop."},
     {"id": "org.kde.krita", "naam": "Krita", "cat": ["foto"], "nl": "Tekenen en schilderen.", "en": "Drawing and painting."},
     {"id": "org.kde.kdenlive", "naam": "Kdenlive", "cat": ["foto"], "nl": "Video's monteren.", "en": "Edit videos."},

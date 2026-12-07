@@ -8,11 +8,11 @@
 # Komt er later een regel bij (een nieuwe BugOS-versie), dan krijgen computers die de eerste start al deden die app
 # ook, één keer.
 
-# Zo weinig mogelijk vooraf (2026-11): alleen wat nodig is om een foto of PDF met dubbelklik te openen. Al het andere
+# Zo weinig mogelijk vooraf (2026-11): alleen wat nodig is om een PDF met dubbelklik te openen. Al het andere
 # (LibreOffice, VLC, Steam, ...) haal je zelf uit de Winkel als je het nodig hebt. Wie BugOS al had, houdt wat er al
 # stond (en kan het in de Winkel bij 'Mijn apps' verwijderen).
 # Internet: geen vaste browser. Je kiest hem zelf in Welkom (bugos-browser): Firefox, Chrome, Edge, Brave of Chromium.
 # Wie BugOS al had (toen zat Firefox erin), houdt Firefox: zie bugos-first-boot.
-# Foto's en PDF's openen met dubbelklik: de basis (Kinoite) heeft er geen programma voor (U224).
-org.kde.gwenview
+# PDF's openen met dubbelklik: de basis (Kinoite) heeft er geen programma voor (U224). Foto's opent BugOS zelf
+# (bugos-fotos); Gwenview komt daarom niet meer vanzelf (wie hem al had, houdt hem).
 org.kde.okular

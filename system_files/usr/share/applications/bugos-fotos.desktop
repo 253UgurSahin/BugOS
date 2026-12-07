@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Photos
+Name[nl]=Foto's
+GenericName=Look at your photos
+GenericName[nl]=Je foto's bekijken
+Comment=View, rotate and browse your photos
+Comment[nl]=Je foto's bekijken, draaien en doorbladeren
+Exec=bugos-fotos %f
+Icon=bugos-fotos
+Categories=Graphics;Viewer;Photography;Qt;
+MimeType=image/jpeg;image/png;image/gif;image/webp;image/bmp;image/tiff;image/heif;image/heic;image/avif;image/jxl;image/x-tga;image/x-portable-pixmap;image/x-portable-graymap;image/x-portable-bitmap;image/x-portable-anymap;
+Keywords=photos;photo;pictures;picture;image;images;viewer;gallery;foto;gwenview;
+Keywords[nl]=foto's;foto;afbeeldingen;afbeelding;plaatjes;fotoweergave;bekijken;photos;gwenview;
+StartupWMClass=bugos-fotos
+StartupNotify=true

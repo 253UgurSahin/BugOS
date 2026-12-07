@@ -3,6 +3,7 @@ apps/scalable/ark.svg
 apps/scalable/bugos-backup.svg
 apps/scalable/bugos-exe.svg
 apps/scalable/bugos-files.svg
+apps/scalable/bugos-fotos.svg
 apps/scalable/bugos-game-mode.svg
 apps/scalable/bugos-help.svg
 apps/scalable/bugos-install.svg

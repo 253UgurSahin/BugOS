@@ -217,7 +217,8 @@ WINKEL_PAKKETTEN=(
     "kcalc org.kde.kcalc ja"
     "elisa-player org.kde.elisa ja"
     "marble org.kde.marble ja"
-    "gwenview org.kde.gwenview ja"
+    # Foto's bekijken doet BugOS zelf (bugos-fotos): Gwenview niet meer vanzelf als Flatpak (wel in de Winkel).
+    "gwenview org.kde.gwenview nee"
     "okular org.kde.okular ja"
 )
 STANDAARD_APPS=/usr/share/bugos/standaard-apps.txt

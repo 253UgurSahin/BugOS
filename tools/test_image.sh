@@ -188,6 +188,8 @@ klopt '[ -z "$raar" ]' "startmenu: geen KDE-namen of hulpjes voor gevorderden tu
 # A-14: 'Teksteditor' is die van BugOS zelf; KWrite blijft als reserve (verborgen), Kate zegt dat hij voor programmeurs is.
 klopt '[ -x /usr/bin/bugos-teksteditor ] && grep -qx "Name\[nl\]=Teksteditor" /usr/share/applications/bugos-teksteditor.desktop && grep -qx "NoDisplay=true" /usr/share/applications/org.kde.kwrite.desktop' \
     "startmenu: Teksteditor is die van BugOS (KWrite verborgen als reserve), niet Kate voor programmeurs"
+klopt '[ -x /usr/bin/bugos-fotos ] && grep -q "^Name\[nl\]=Foto" /usr/share/applications/bugos-fotos.desktop && grep -q "^image/jpeg=bugos-fotos.desktop" /etc/xdg/kde-mimeapps.list' \
+    "startmenu: Foto's is die van BugOS, en een foto opent erin"
 
 # 5c. Geen KDE Discover en geen KDE Partition Manager (build.sh, stap 2): de BugOS Winkel doet alle apps van Flathub
 #     zelf, ook een .flatpakref uit Firefox (de knop 'Install' op flathub.org) en een flatpak+https://- of

@@ -1,0 +1,1099 @@
+#!/usr/bin/python3
+"""BugOS Foto's - je foto's bekijken, zoals Foto's van Windows 11.
+
+    bugos-fotos [foto of map]
+
+Jip-en-Janneke:
+  - Dubbelklik op een foto: hij past in het venster. Met de pijltjes (of de pijltoetsen) zie je de andere foto's uit
+    dezelfde map, in dezelfde volgorde als in Bestanden. Onderin een strook met alle foto's van de map.
+  - Inzoomen met het muiswiel, slepen om rond te kijken, dubbelklik om terug te gaan naar passend.
+  - Draaien (Ctrl+R) wordt meteen bewaard. Een JPEG wordt daarbij niet slechter: alleen het 'zo staat hij'-getal
+    verandert (zie bugos_fotos.py).
+  - Weggooien (Delete) gaat naar de prullenbak. F11: volledig scherm. 'i': de gegevens van de foto.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_fotos as fo  # noqa: E402
+import bugos_ui  # noqa: E402
+from bugos_ui import (CONFIG, K, Banner, Knop, label, lijn_icoon, maak_app, ronde_knop, start, t,  # noqa: E402
+                      uitvoeren, vraag_ja)
+from PySide6.QtCore import (QDateTime, QEvent, QFile, QFileSystemWatcher, QLocale, QMimeData, QPointF, QRectF,  # noqa: E402
+                            QSize, QStandardPaths, Qt, QTimer, QUrl, Signal)
+from PySide6.QtGui import (QAction, QColor, QIcon, QImage, QImageReader, QImageWriter, QKeySequence, QMovie,  # noqa: E402
+                           QPainter, QPixmap, QTransform)
+from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QListWidget,  # noqa: E402
+                               QListWidgetItem, QMenu, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
+
+INSTELLINGEN = CONFIG / "fotos.json"
+STANDAARD = {"strook": True, "info": False}
+DUIM = 64   # de plaatjes in de strook onderin
+
+
+def appnaam() -> str:
+    return t("Foto's", "Photos")
+
+
+def lees_instellingen() -> dict:
+    try:
+        uit = json.loads(INSTELLINGEN.read_text(encoding="utf-8"))
+        if not isinstance(uit, dict):
+            uit = {}
+    except (OSError, ValueError):
+        uit = {}
+    return {k: uit[k] if type(uit.get(k)) is type(v) else v for k, v in STANDAARD.items()}
+
+
+def bewaar_instellingen(inst: dict) -> None:
+    try:
+        INSTELLINGEN.parent.mkdir(parents=True, exist_ok=True)
+        tijdelijk = INSTELLINGEN.with_suffix(".nieuw")
+        tijdelijk.write_text(json.dumps(inst), encoding="utf-8")
+        os.replace(tijdelijk, INSTELLINGEN)
+    except OSError:
+        pass
+
+
+def leesbare_extensies() -> set[str]:
+    """De soorten foto's die deze computer kan lezen (wat Qt kent, en wat Foto's een foto vindt)."""
+    kan = {"." + bytes(f.data()).decode("ascii", "replace").lower() for f in QImageReader.supportedImageFormats()}
+    if ".jpeg" in kan or ".jpg" in kan:
+        kan |= fo.JPEG
+    if ".heif" in kan or ".heic" in kan:
+        kan |= {".heif", ".heic"}
+    if ".tif" in kan or ".tiff" in kan:
+        kan |= {".tif", ".tiff"}
+    return fo.EXTENSIES & kan
+
+
+def afbeeldingen() -> Path:
+    pad = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation)
+    return Path(pad) if pad else Path.home()
+
+
+def naar_prullenbak(pad: Path) -> bool:
+    uit = QFile.moveToTrash(str(pad))
+    return bool(uit[0] if isinstance(uit, tuple) else uit)
+
+
+# ===================================================================================================== het beeld
+
+class Beeld(QWidget):
+    """De foto zelf: passend in het vak, of ingezoomd (muiswiel), met slepen om rond te kijken."""
+
+    zoom_veranderd = Signal()
+    vorige = Signal()
+    volgende = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("beeld")
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setMinimumSize(200, 150)
+        self.pix: QPixmap | None = None
+        self.melding = ""
+        self.pas = True                  # passend in het vak (de zoom volgt het venster)
+        self._zoom = 1.0
+        self.midden = QPointF()          # welk punt van de foto midden in het vak staat
+        self._sleep: QPointF | None = None
+        self._klein: tuple[QSize, QPixmap] | None = None
+        self.donker = False              # volledig scherm: zwart eromheen
+        self.pijl_links = ronde_knop("links", t("Vorige foto (pijl links)", "Previous photo (left arrow)"))
+        self.pijl_rechts = ronde_knop("rechts", t("Volgende foto (pijl rechts)", "Next photo (right arrow)"))
+        for k, sig in ((self.pijl_links, self.vorige), (self.pijl_rechts, self.volgende)):
+            k.setParent(self)
+            k.setObjectName("pijl")
+            k.setFixedSize(bugos_ui.px(44), bugos_ui.px(44))
+            k.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            k.clicked.connect(sig.emit)
+            k.hide()
+
+    # ----------------------------------------------------------------------------------------------- zoom
+    def passend_zoom(self) -> float:
+        if self.pix is None:
+            return 1.0
+        return fo.passend(self.pix.width(), self.pix.height(), self.width() - 16, self.height() - 16)
+
+    def zoom(self) -> float:
+        return self.passend_zoom() if self.pas else self._zoom
+
+    def zet_beeld(self, pix: QPixmap | None, melding: str = "", houd_zoom: bool = False) -> None:
+        self.pix = pix if pix is not None and not pix.isNull() else None
+        self.melding = melding
+        self._klein = None
+        if not houd_zoom:
+            self.pas = True
+        if self.pix is not None:
+            if not houd_zoom or self.midden.isNull():
+                self.midden = QPointF(self.pix.width() / 2, self.pix.height() / 2)
+            self._binnen_houden()
+        self.setCursor(Qt.CursorShape.ArrowCursor)
+        self.update()
+        self.zoom_veranderd.emit()
+
+    def zet_frame(self, pix: QPixmap) -> None:
+        """Een nieuw beeldje van een bewegende foto (GIF): de zoom blijft."""
+        self.pix = pix
+        self._klein = None
+        self.update()
+
+    def zet_zoom(self, zoom: float, rond: QPointF | None = None) -> None:
+        """Zoom naar 'zoom' (1.0 = 100 %). 'rond': dit punt van het venster blijft op zijn plek (de muis)."""
+        if self.pix is None:
+            return
+        oud = self.zoom()
+        nieuw = max(fo.ZOOM_MIN, min(fo.ZOOM_MAX, zoom))
+        midden_vak = QPointF(self.width() / 2, self.height() / 2)
+        if rond is None:
+            rond = midden_vak
+        onder_muis = self.midden + (rond - midden_vak) / oud
+        self.pas = False
+        self._zoom = nieuw
+        self.midden = onder_muis - (rond - midden_vak) / nieuw
+        if abs(nieuw - self.passend_zoom()) < 1e-6 and nieuw <= 1.0:
+            self.pas = True
+        self._binnen_houden()
+        self._klein = None
+        self.update()
+        self.zoom_veranderd.emit()
+
+    def passend_maken(self) -> None:
+        if self.pix is None:
+            return
+        self.pas = True
+        self.midden = QPointF(self.pix.width() / 2, self.pix.height() / 2)
+        self.update()
+        self.zoom_veranderd.emit()
+
+    def _binnen_houden(self) -> None:
+        """Niet verder schuiven dan de rand van de foto; past hij, dan in het midden."""
+        if self.pix is None:
+            return
+        z = self.zoom()
+        b, h = self.pix.width(), self.pix.height()
+        x, y = self.midden.x(), self.midden.y()
+        half_b, half_h = self.width() / (2 * z), self.height() / (2 * z)
+        x = b / 2 if b * z <= self.width() else max(half_b, min(b - half_b, x))
+        y = h / 2 if h * z <= self.height() else max(half_h, min(h - half_h, y))
+        self.midden = QPointF(x, y)
+
+    def kan_schuiven(self) -> bool:
+        if self.pix is None:
+            return False
+        z = self.zoom()
+        return self.pix.width() * z > self.width() + 0.5 or self.pix.height() * z > self.height() + 0.5
+
+    def doelvak(self) -> QRectF:
+        z = self.zoom()
+        links = self.width() / 2 - self.midden.x() * z
+        boven = self.height() / 2 - self.midden.y() * z
+        return QRectF(links, boven, self.pix.width() * z, self.pix.height() * z)
+
+    # ----------------------------------------------------------------------------------------------- tekenen
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("#000000") if self.donker else QColor(K["achter"]))
+        if self.pix is None:
+            if self.melding:
+                p.setPen(QColor("#FFFFFF") if self.donker else QColor(K["tekst2"]))
+                f = p.font()
+                f.setPixelSize(bugos_ui.px(15))
+                p.setFont(f)
+                p.drawText(self.rect().adjusted(40, 40, -40, -40),
+                           int(Qt.AlignmentFlag.AlignCenter) | int(Qt.TextFlag.TextWordWrap), self.melding)
+            return
+        doel = self.doelvak()
+        z = self.zoom()
+        if z < 1.0:
+            # Verkleind: één keer netjes verkleinen en bewaren (anders is elke keer tekenen traag bij 24 megapixel).
+            dpr = self.devicePixelRatioF()
+            maat = QSize(max(1, round(doel.width() * dpr)), max(1, round(doel.height() * dpr)))
+            if self._klein is None or self._klein[0] != maat:
+                klein = self.pix.scaled(maat, Qt.AspectRatioMode.IgnoreAspectRatio,
+                                        Qt.TransformationMode.SmoothTransformation)
+                klein.setDevicePixelRatio(dpr)
+                self._klein = (maat, klein)
+            p.drawPixmap(doel.topLeft(), self._klein[1])
+        else:
+            # Ingezoomd: vanaf 300 % de echte beeldpunten (scherp), daaronder zacht.
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, z < 3.0)
+            p.drawPixmap(doel, self.pix, QRectF(self.pix.rect()))
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        m = bugos_ui.px(12)
+        y = (self.height() - self.pijl_links.height()) // 2
+        self.pijl_links.move(m, y)
+        self.pijl_rechts.move(self.width() - m - self.pijl_rechts.width(), y)
+        self._binnen_houden()
+        self._klein = None
+        self.zoom_veranderd.emit()
+
+    # ----------------------------------------------------------------------------------------------- de muis
+    def wheelEvent(self, e) -> None:  # noqa: N802
+        stap = e.angleDelta().y() or e.angleDelta().x()
+        if not stap or self.pix is None:
+            return
+        factor = 1.25 ** (stap / 120)
+        self.zet_zoom(self.zoom() * factor, e.position())
+        e.accept()
+
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton and self.kan_schuiven():
+            self._sleep = e.position()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        elif e.button() == Qt.MouseButton.BackButton:
+            self.vorige.emit()
+        elif e.button() == Qt.MouseButton.ForwardButton:
+            self.volgende.emit()
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        if self._sleep is not None:
+            verschil = e.position() - self._sleep
+            self._sleep = e.position()
+            self.midden -= verschil / self.zoom()
+            self._binnen_houden()
+            self.update()
+        else:
+            self.setCursor(Qt.CursorShape.OpenHandCursor if self.kan_schuiven() else Qt.CursorShape.ArrowCursor)
+
+    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        if self._sleep is not None:
+            self._sleep = None
+            self.setCursor(Qt.CursorShape.OpenHandCursor if self.kan_schuiven() else Qt.CursorShape.ArrowCursor)
+
+    def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
+        if self.pix is None or e.button() != Qt.MouseButton.LeftButton:
+            return
+        if self.pas or abs(self.zoom() - self.passend_zoom()) < 1e-6:
+            self.zet_zoom(1.0 if self.passend_zoom() < 1.0 else 2.0, e.position())
+        else:
+            self.passend_maken()
+
+
+# ===================================================================================================== het venster
+
+class Fotos(QWidget):
+    achtergrond_klaar = Signal(bool)   # uit de draad die de achtergrond instelt (signalen gaan veilig over)
+
+    def __init__(self, args: list[str]):
+        super().__init__()
+        self.setObjectName("fotos")
+        self.inst = lees_instellingen()
+        self.extensies = leesbare_extensies()
+        self.resize(*bugos_ui.schermmaat((bugos_ui.px(1100), bugos_ui.px(760)))[0])
+        self.setMinimumSize(480, 360)
+        self.setAcceptDrops(True)
+        QImageReader.setAllocationLimit(1024)   # MB: een foto van 100 megapixel gaat nog, een 'bom' niet
+
+        self.lijst: list[Path] = []
+        self.pad: Path | None = None
+        self.film: QMovie | None = None
+        self.beeld_img: QImage | None = None
+        self.te_draaien = 0                      # kwartslagen rechtsom die nog bewaard moeten worden
+        self._duimen: dict[str, tuple[int, QIcon]] = {}
+        self._duim_rij: list[int] = []
+        self._eigen_schrijf: set[str] = set()   # net zelf bewaard (draaien): geen 'veranderd van buiten'
+        self.was_gemaximaliseerd = False
+
+        self.wachter = QFileSystemWatcher(self)
+        self.wachter.directoryChanged.connect(lambda _p: self._map_klok.start())
+        self.wachter.fileChanged.connect(self._bestand_veranderd)
+        self._map_klok = QTimer(self, singleShot=True, interval=300, timeout=self.herlees_map)
+        self._draai_klok = QTimer(self, singleShot=True, interval=700, timeout=self.bewaar_draai)
+        self._duim_klok = QTimer(self, interval=0, timeout=self._laad_een_duim)
+        self._melding_klok = QTimer(self, singleShot=True, interval=6000, timeout=lambda: self.melding(""))
+        self.achtergrond_klaar.connect(lambda gelukt: self.melding(
+            t("Dit is nu je achtergrond.", "This is your background now.") if gelukt else
+            t("Achtergrond instellen lukte niet. Probeer het in Instellingen > Uiterlijk.",
+              "Setting the background did not work. Try Settings > Appearance."), "goed" if gelukt else "fout"))
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+
+        # Bovenin: de naam, en de knoppen.
+        self.boven = QFrame()
+        self.boven.setObjectName("boven")
+        bl = QHBoxLayout(self.boven)
+        bl.setContentsMargins(16, 6, 10, 6)
+        bl.setSpacing(4)
+        self.naam = label("", "kop3", wrap=False)
+        self.naam.setObjectName("naam")
+        self.teller = label("", "klein", wrap=False)
+        bl.addWidget(self.naam, 0)
+        bl.addSpacing(10)
+        bl.addWidget(self.teller, 0)
+        bl.addStretch(1)
+        self.k_uit = ronde_knop("uitzoomen", t("Uitzoomen (-)", "Zoom out (-)"), klein=True)
+        self.k_uit.clicked.connect(lambda: self.zoom_stap(False))
+        self.k_zoom = QPushButton()
+        self.k_zoom.setObjectName("zoomknop")
+        self.k_zoom.setToolTip(t("Passend of 100 % (Ctrl+0, Ctrl+1)", "Fit or 100% (Ctrl+0, Ctrl+1)"))
+        self.k_zoom.setAccessibleName(t("Zoom", "Zoom"))
+        self.k_zoom.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.k_zoom.clicked.connect(self.wissel_passend)
+        self.k_in = ronde_knop("inzoomen", t("Inzoomen (+)", "Zoom in (+)"), klein=True)
+        self.k_in.clicked.connect(lambda: self.zoom_stap(True))
+        self.k_links = ronde_knop("draai_links", t("Linksom draaien (Ctrl+Shift+R)", "Rotate left (Ctrl+Shift+R)"),
+                                  klein=True)
+        self.k_links.clicked.connect(lambda: self.draai(-1))
+        self.k_rechts = ronde_knop("draai_rechts", t("Rechtsom draaien (Ctrl+R)", "Rotate right (Ctrl+R)"), klein=True)
+        self.k_rechts.clicked.connect(lambda: self.draai(1))
+        self.k_weg = ronde_knop("prullenbak", t("Naar de prullenbak (Delete)", "Move to the bin (Delete)"), klein=True)
+        self.k_weg.clicked.connect(self.weggooien)
+        self.k_info = ronde_knop("info", t("Gegevens van de foto (i)", "Photo details (i)"), klein=True)
+        self.k_info.setCheckable(True)
+        self.k_info.clicked.connect(lambda aan: self.zet("info", aan))
+        self.k_meer = ronde_knop("meer", t("Meer", "More"), klein=True)
+        self.k_meer.clicked.connect(self._meer_menu)
+        # De knoppen voor een foto (zonder foto open: weg, alleen 'Meer' blijft).
+        self.fotoknoppen = QWidget()
+        fl = QHBoxLayout(self.fotoknoppen)
+        fl.setContentsMargins(0, 0, 0, 0)
+        fl.setSpacing(4)
+        for w in (self.k_uit, self.k_zoom, self.k_in):
+            fl.addWidget(w)
+        fl.addSpacing(10)
+        for w in (self.k_links, self.k_rechts, self.k_weg, self.k_info):
+            fl.addWidget(w)
+        bl.addWidget(self.fotoknoppen)
+        bl.addWidget(self.k_meer)
+        for w in (self.k_uit, self.k_zoom, self.k_in, self.k_links, self.k_rechts, self.k_weg, self.k_info, self.k_meer):
+            w.setFocusPolicy(Qt.FocusPolicy.TabFocus)   # klikken geeft ze geen focus: de pijltoetsen blijven bij de foto
+        lay.addWidget(self.boven)
+
+        self.banner = Banner("", "info")
+        self.banner_rand = QWidget()
+        brl = QVBoxLayout(self.banner_rand)
+        brl.setContentsMargins(12, 8, 12, 0)
+        brl.addWidget(self.banner)
+        self.banner_rand.hide()
+        lay.addWidget(self.banner_rand)
+
+        # Het midden: de foto (of 'nog niets open'), met rechts de gegevens.
+        midden = QHBoxLayout()
+        midden.setContentsMargins(0, 0, 0, 0)
+        midden.setSpacing(0)
+        self.stapel = QStackedWidget()
+        self.leeg = self._maak_leeg()
+        self.beeld = Beeld()
+        self.beeld.vorige.connect(lambda: self.stap(-1))
+        self.beeld.volgende.connect(lambda: self.stap(1))
+        self.beeld.zoom_veranderd.connect(self._zoom_bij)
+        self.stapel.addWidget(self.leeg)
+        self.stapel.addWidget(self.beeld)
+        midden.addWidget(self.stapel, 1)
+        self.info = self._maak_info()
+        midden.addWidget(self.info)
+        lay.addLayout(midden, 1)
+
+        # Onderin: een strook met alle foto's uit de map.
+        self.strook = QListWidget()
+        self.strook.setObjectName("strook")
+        self.strook.setViewMode(QListWidget.ViewMode.IconMode)
+        self.strook.setFlow(QListWidget.Flow.LeftToRight)
+        self.strook.setWrapping(False)
+        self.strook.setMovement(QListWidget.Movement.Static)
+        self.strook.setIconSize(QSize(DUIM, DUIM))
+        self.strook.setGridSize(QSize(DUIM + 10, DUIM + 10))
+        self.strook.setUniformItemSizes(True)
+        self.strook.setFixedHeight(DUIM + 30)
+        self.strook.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.strook.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.strook.setAccessibleName(t("Alle foto's in deze map", "All photos in this folder"))
+        self.strook.currentRowChanged.connect(self._strook_gekozen)
+        self.strook.horizontalScrollBar().valueChanged.connect(lambda _w: self._duimen_vragen())
+        lay.addWidget(self.strook)
+
+        self._maak_acties()
+        self.thema_veranderd()
+        self._knoppen_bij()
+
+        eerste = next((a for a in args if a and not a.startswith("-")), None)
+        if eerste:
+            self.open_pad(eerste)
+        else:
+            self._toon_leeg()
+
+    # --------------------------------------------------------------------------------------------- opbouw
+    def _maak_leeg(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.addStretch(1)
+        plaatje = label("", wrap=False)
+        plaatje.setPixmap(lijn_icoon("foto", "tekst2", 64, gekozen=None).pixmap(64, 64))
+        plaatje.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        kop = label(t("Je foto's bekijken", "Look at your photos"), "kop2", wrap=False)
+        kop.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        uitleg = label(t("Open een foto, of sleep er een naar dit venster.", "Open a photo, or drag one onto this window."))
+        uitleg.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.k_open = Knop(t("Foto openen", "Open photo"), "hoofd", "lijn:map_open")
+        self.k_open.clicked.connect(self.openen)
+        for x in (plaatje, kop, uitleg):
+            lay.addWidget(x)
+        lay.addSpacing(10)
+        lay.addWidget(self.k_open, 0, Qt.AlignmentFlag.AlignHCenter)
+        lay.addStretch(1)
+        return w
+
+    def _maak_info(self) -> QFrame:
+        f = QFrame()
+        f.setObjectName("info")
+        f.setFixedWidth(bugos_ui.px(290))
+        lay = QVBoxLayout(f)
+        lay.setContentsMargins(18, 16, 18, 16)
+        lay.setSpacing(4)
+        lay.addWidget(label(t("Gegevens", "Details"), "kop3", wrap=False))
+        lay.addSpacing(8)
+        self.info_velden: dict[str, object] = {}
+        rooster = QGridLayout()
+        rooster.setVerticalSpacing(10)
+        rooster.setHorizontalSpacing(10)
+        for i, (sleutel, naam) in enumerate((("naam", t("Naam", "Name")), ("datum", t("Gemaakt op", "Taken on")),
+                                            ("camera", t("Camera", "Camera")), ("maat", t("Afmetingen", "Dimensions")),
+                                            ("grootte", t("Grootte", "Size")), ("map", t("Map", "Folder")))):
+            kop = label(naam, "klein", wrap=False)
+            waarde = label("", wrap=True, kopieerbaar=True)
+            rooster.addWidget(kop, i, 0, Qt.AlignmentFlag.AlignTop)
+            rooster.addWidget(waarde, i, 1)
+            self.info_velden[sleutel] = (kop, waarde)
+        rooster.setColumnStretch(1, 1)
+        lay.addLayout(rooster)
+        lay.addSpacing(10)
+        toon = Knop(t("Tonen in Bestanden", "Show in Files"), "rand", "lijn:map")
+        toon.clicked.connect(self.toon_in_bestanden)
+        lay.addWidget(toon, 0, Qt.AlignmentFlag.AlignLeft)
+        lay.addStretch(1)
+        return f
+
+    def _actie(self, toetsen, doe) -> QAction:
+        a = QAction(self)
+        a.setShortcuts([QKeySequence(k) for k in toetsen])
+        a.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        a.triggered.connect(lambda _c=False: doe())
+        self.addAction(a)
+        return a
+
+    def _maak_acties(self) -> None:
+        self._actie(("Right", "PgDown"), lambda: self.stap(1))
+        self._actie(("Left", "PgUp"), lambda: self.stap(-1))
+        self._actie(("Home",), lambda: self.ga_naar(0))
+        self._actie(("End",), lambda: self.ga_naar(len(self.lijst) - 1))
+        self._actie(("Ctrl+R",), lambda: self.draai(1))
+        self._actie(("Ctrl+Shift+R", "Ctrl+L"), lambda: self.draai(-1))
+        self._actie(("Delete",), self.weggooien)
+        self._actie(("+", "=", "Ctrl++", "Ctrl+="), lambda: self.zoom_stap(True))
+        self._actie(("-", "Ctrl+-"), lambda: self.zoom_stap(False))
+        self._actie(("Ctrl+0",), self.beeld.passend_maken)
+        self._actie(("Ctrl+1",), lambda: self.beeld.zet_zoom(1.0))
+        self._actie(("F11",), self.wissel_vol_scherm)
+        self._actie(("Esc",), self.uit_vol_scherm)
+        self._actie(("I", "Alt+Return"), lambda: self.zet("info", not self.inst["info"]))
+        self._actie(("Ctrl+O",), self.openen)
+        self._actie(("Ctrl+C",), self.kopieer)
+        self._actie(("Ctrl+P",), self.afdrukken)
+        self._actie(("Ctrl+W",), self.close)
+
+    def thema_veranderd(self) -> None:
+        self.setStyleSheet(f"""
+            QWidget#fotos {{ background: {K['achter']}; }}
+            QFrame#boven {{ background: {K['vlak']}; border-bottom: 1px solid {K['rand']}; }}
+            QFrame#info {{ background: {K['vlak']}; border-left: 1px solid {K['rand']}; }}
+            QListWidget#strook {{ background: {K['vlak']}; border: none; border-top: 1px solid {K['rand']};
+                padding: 4px 8px; }}
+            QListWidget#strook::item {{ border-radius: 8px; padding: 2px; }}
+            QListWidget#strook::item:selected {{ background: {K['accent_zacht']}; border: 2px solid {K['accent']}; }}
+            QPushButton#zoomknop {{ background: transparent; border: none; border-radius: 8px; padding: 4px 8px;
+                color: {K['tekst2']}; min-width: {bugos_ui.px(54)}px; }}
+            QPushButton#zoomknop:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
+            QPushButton#pijl {{ background: {K['vlak']}; border: 1px solid {K['rand']};
+                border-radius: {bugos_ui.px(22)}px; }}
+            QPushButton#pijl:hover {{ background: {K['knop']}; }}
+        """)
+        self.banner.thema_veranderd()
+        self.beeld.update()
+
+    # --------------------------------------------------------------------------------------------- openen
+    def open_pad(self, a: str) -> bool:
+        if a.startswith("file://"):
+            a = QUrl(a).toLocalFile()
+        pad = Path(os.path.abspath(os.path.expanduser(a)))
+        if pad.is_dir():
+            lijst = fo.fotos_in_map(pad, self.extensies)
+            if not lijst:
+                self.melding(t(f"In '{pad.name}' staan geen foto's.", f"There are no photos in '{pad.name}'."), "let_op")
+                return False
+            pad = lijst[0]
+        if not pad.is_file():
+            self.melding(t(f"'{pad.name}' is er niet (meer).", f"'{pad.name}' is not there (any more)."), "let_op")
+            return False
+        self._volg_map(pad.parent)
+        self.lijst = fo.fotos_in_map(pad.parent, self.extensies)
+        if fo.plek_in(self.lijst, pad) < 0:
+            self.lijst.append(pad)           # een foto met een vreemde naam (zonder .jpg): toch laten zien
+        self._vul_strook()
+        self.toon(pad)
+        return True
+
+    def tweede_start(self, args: list[str]) -> None:
+        eerste = next((a for a in args if a and not a.startswith("-")), None)
+        if eerste:
+            self.open_pad(eerste)
+
+    def openen(self) -> None:
+        begin = str(self.pad.parent) if self.pad else str(afbeeldingen())
+        soorten = " ".join(f"*{e}" for e in sorted(self.extensies))
+        pad, _f = QFileDialog.getOpenFileName(self, t("Foto openen", "Open photo"), begin,
+                                              f"{appnaam()} ({soorten});;{t('Alle bestanden', 'All files')} (*)")
+        if pad:
+            self.open_pad(pad)
+
+    def _volg_map(self, map_: Path) -> None:
+        oud = self.wachter.directories()
+        if oud and oud != [str(map_)]:
+            self.wachter.removePaths(oud)
+        if str(map_) not in self.wachter.directories():
+            self.wachter.addPath(str(map_))
+
+    def _toon_leeg(self) -> None:
+        self._stop_film()
+        self.pad = None
+        self.beeld_img = None
+        self.beeld.zet_beeld(None)
+        self.stapel.setCurrentWidget(self.leeg)
+        self.k_open.setFocus()
+        self.setWindowTitle(appnaam())
+        self.naam.setText("")
+        self.teller.setText("")
+        self._info_bij()
+        self._knoppen_bij()
+
+    def _stop_film(self) -> None:
+        if self.film is not None:
+            self.film.stop()
+            self.film.deleteLater()
+            self.film = None
+
+    def toon(self, pad: Path) -> None:
+        """Laat deze foto zien (een draai die nog bewaard moet worden, eerst bewaren)."""
+        if self._draai_klok.isActive():
+            self._draai_klok.stop()
+            self.bewaar_draai()
+        self._stop_film()
+        self.pad = pad
+        self.te_draaien = 0
+        self.stapel.setCurrentWidget(self.beeld)
+        self.beeld.setFocus()
+        melding = ""
+        pix = None
+        self.beeld_img = None
+        kijk = QImageReader(str(pad))
+        if kijk.supportsAnimation() and kijk.imageCount() != 1:
+            film = QMovie(str(pad))
+            if film.isValid() and film.frameCount() != 1:
+                self.film = film
+                film.frameChanged.connect(lambda _n: self.beeld.zet_frame(film.currentPixmap()))
+                film.start()
+                pix = film.currentPixmap()
+        if self.film is None:
+            lezer = QImageReader(str(pad))
+            lezer.setAutoTransform(True)
+            img = lezer.read()
+            if img.isNull():
+                melding = t(f"'{pad.name}' kan niet geopend worden. Misschien is de foto kapot, of kent BugOS dit soort "
+                            "foto nog niet.",
+                            f"'{pad.name}' cannot be opened. Maybe the photo is damaged, or BugOS does not know this kind "
+                            "of photo yet.")
+            else:
+                self.beeld_img = img
+                pix = QPixmap.fromImage(img)
+        self.beeld.zet_beeld(pix, melding)
+        self.setWindowTitle(f"{pad.name} - {appnaam()}")
+        self.naam.setText(pad.name)
+        i = fo.plek_in(self.lijst, pad)
+        self.teller.setText(t(f"{i + 1} van {len(self.lijst)}", f"{i + 1} of {len(self.lijst)}") if i >= 0 else "")
+        if i >= 0 and self.strook.currentRow() != i:
+            self.strook.blockSignals(True)
+            self.strook.setCurrentRow(i)
+            self.strook.blockSignals(False)
+            self.strook.scrollToItem(self.strook.item(i), QListWidget.ScrollHint.PositionAtCenter)
+        self._duimen_vragen()
+        self._info_bij()
+        self._knoppen_bij()
+
+    def huidige_plek(self) -> int:
+        return fo.plek_in(self.lijst, self.pad) if self.pad else -1
+
+    def stap(self, richting: int) -> None:
+        i = self.huidige_plek()
+        if i < 0:
+            return
+        self.ga_naar(i + richting)
+
+    def ga_naar(self, i: int) -> None:
+        if 0 <= i < len(self.lijst) and self.lijst[i] != self.pad:
+            self.toon(self.lijst[i])
+
+    def _strook_gekozen(self, rij: int) -> None:
+        if 0 <= rij < len(self.lijst):
+            self.ga_naar(rij)
+
+    def _knoppen_bij(self) -> None:
+        i = self.huidige_plek()
+        heeft = self.pad is not None
+        heeft_beeld = self.beeld.pix is not None
+        self.beeld.pijl_links.setVisible(i > 0)
+        self.beeld.pijl_rechts.setVisible(0 <= i < len(self.lijst) - 1)
+        for k in (self.k_uit, self.k_zoom, self.k_in):
+            k.setEnabled(heeft_beeld)
+        kan_draaien = heeft_beeld and self.film is None
+        self.k_links.setEnabled(kan_draaien)
+        self.k_rechts.setEnabled(kan_draaien)
+        self.k_weg.setEnabled(heeft)
+        self.fotoknoppen.setVisible(heeft)
+        self.k_info.setChecked(self.inst["info"])
+        self.info.setVisible(self.inst["info"] and heeft and not self.isFullScreen())
+        self.strook.setVisible(self.inst["strook"] and len(self.lijst) > 1 and not self.isFullScreen())
+        self.boven.setVisible(not self.isFullScreen())
+
+    def _zoom_bij(self) -> None:
+        if self.beeld.pix is None:
+            self.k_zoom.setText("")
+            return
+        self.k_zoom.setText(f"{round(self.beeld.zoom() * 100)} %")
+
+    # --------------------------------------------------------------------------------------------- de map
+    def herlees_map(self) -> None:
+        """De map veranderde (een foto erbij, weg of hernoemd): de lijst en de strook bijwerken."""
+        if self.pad is None:
+            return
+        oud_plek = max(0, self.huidige_plek())
+        self.lijst = fo.fotos_in_map(self.pad.parent, self.extensies)
+        self._vul_strook()
+        if self.pad.exists() and fo.plek_in(self.lijst, self.pad) >= 0:
+            i = fo.plek_in(self.lijst, self.pad)
+            self.teller.setText(t(f"{i + 1} van {len(self.lijst)}", f"{i + 1} of {len(self.lijst)}"))
+            self.strook.blockSignals(True)
+            self.strook.setCurrentRow(i)
+            self.strook.blockSignals(False)
+            self._knoppen_bij()
+        elif self.lijst:
+            self.toon(self.lijst[min(oud_plek, len(self.lijst) - 1)])
+        else:
+            self._toon_leeg()
+
+    def _bestand_veranderd(self, pad_tekst: str) -> None:
+        if pad_tekst in self._eigen_schrijf:
+            self._eigen_schrijf.discard(pad_tekst)
+            return
+        if self.pad is not None and str(self.pad) == pad_tekst and self.pad.exists():
+            QTimer.singleShot(200, lambda: self.pad and str(self.pad) == pad_tekst and self._herlaad())
+
+    def _herlaad(self) -> None:
+        if self.pad is not None:
+            self._duimen.pop(str(self.pad), None)
+            self.toon(self.pad)
+
+    # --------------------------------------------------------------------------------------------- de strook
+    def _vul_strook(self) -> None:
+        self.strook.blockSignals(True)
+        self.strook.clear()
+        leeg = self._leeg_duim()
+        for p in self.lijst:
+            item = QListWidgetItem(leeg, "")
+            item.setToolTip(p.name)
+            item.setData(Qt.ItemDataRole.AccessibleTextRole, p.name)
+            item.setSizeHint(QSize(DUIM + 10, DUIM + 10))
+            self.strook.addItem(item)
+        self.strook.blockSignals(False)
+        self._duimen_vragen()
+
+    def _leeg_duim(self) -> QIcon:
+        pm = QPixmap(DUIM * 2, DUIM * 2)
+        pm.fill(QColor(K["knop"]))
+        return QIcon(pm)
+
+    def _duimen_vragen(self) -> None:
+        """Alleen de plaatjes die je ziet (en een paar ernaast) laden: een map met 3000 foto's blijft snel."""
+        if not self.strook.isVisible() or not self.lijst:
+            self._duim_rij = []
+            return
+        breedte = DUIM + 10
+        eerste = max(0, self.strook.horizontalScrollBar().value() // max(1, breedte) - 4)
+        aantal = self.strook.viewport().width() // breedte + 10
+        self._duim_rij = [i for i in range(eerste, min(len(self.lijst), eerste + aantal))
+                          if not self._duim_klaar(i)]
+        if self._duim_rij:
+            self._duim_klok.start()
+
+    def _duim_klaar(self, i: int) -> bool:
+        p = self.lijst[i]
+        bewaard = self._duimen.get(str(p))
+        if bewaard is None:
+            return False
+        try:
+            if bewaard[0] != p.stat().st_mtime_ns:
+                return False
+        except OSError:
+            return True
+        item = self.strook.item(i)
+        if item is not None and item.data(Qt.ItemDataRole.UserRole) != "klaar":
+            item.setIcon(bewaard[1])
+            item.setData(Qt.ItemDataRole.UserRole, "klaar")
+        return True
+
+    def _laad_een_duim(self) -> None:
+        if not self._duim_rij:
+            self._duim_klok.stop()
+            return
+        i = self._duim_rij.pop(0)
+        if i >= len(self.lijst):
+            return
+        p = self.lijst[i]
+        lezer = QImageReader(str(p))
+        lezer.setAutoTransform(True)
+        maat = lezer.size()
+        doel = DUIM * 2
+        if maat.isValid() and maat.width() > 0 and maat.height() > 0:
+            f = max(doel / maat.width(), doel / maat.height())
+            if f < 1:
+                lezer.setScaledSize(QSize(max(1, round(maat.width() * f)), max(1, round(maat.height() * f))))
+        img = lezer.read()
+        if img.isNull():
+            pm = QPixmap(doel, doel)
+            pm.fill(QColor(K["knop"]))
+            icoon = QIcon(pm)
+        else:
+            img = img.scaled(doel, doel, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                             Qt.TransformationMode.SmoothTransformation)
+            x, y = (img.width() - doel) // 2, (img.height() - doel) // 2
+            pm = QPixmap.fromImage(img.copy(x, y, doel, doel))
+            icoon = QIcon(pm)
+            icoon.addPixmap(pm, QIcon.Mode.Selected)   # gekozen: de rode rand, geen gekleurde waas over de foto
+        try:
+            stempel = p.stat().st_mtime_ns
+        except OSError:
+            stempel = 0
+        self._duimen[str(p)] = (stempel, icoon)
+        item = self.strook.item(i)
+        if item is not None:
+            item.setIcon(icoon)
+            item.setData(Qt.ItemDataRole.UserRole, "klaar")
+
+    # --------------------------------------------------------------------------------------------- zoom
+    def zoom_stap(self, erin: bool) -> None:
+        if self.beeld.pix is not None:
+            self.beeld.zet_zoom(fo.volgende_zoom(self.beeld.zoom(), erin))
+
+    def wissel_passend(self) -> None:
+        if self.beeld.pas:
+            self.beeld.zet_zoom(1.0)
+        else:
+            self.beeld.passend_maken()
+
+    # --------------------------------------------------------------------------------------------- draaien
+    def draai(self, kwartslagen: int) -> None:
+        """Meteen op het scherm; even later (na het laatste klikje) bewaard."""
+        if self.beeld.pix is None or self.film is not None or self.pad is None:
+            return
+        m = QTransform().rotate(90 * kwartslagen)
+        if self.beeld_img is not None:
+            self.beeld_img = self.beeld_img.transformed(m)
+        self.beeld.zet_beeld(self.beeld.pix.transformed(m, Qt.TransformationMode.SmoothTransformation))
+        self.te_draaien = (self.te_draaien + kwartslagen) % 4
+        self._info_bij()
+        self._draai_klok.start()
+
+    def bewaar_draai(self) -> bool:
+        """De draai in het bestand. Een JPEG: alleen het 'zo staat hij'-getal (zonder kwaliteit te verliezen)."""
+        k, self.te_draaien = self.te_draaien % 4, 0
+        pad = self.pad
+        if not k or pad is None:
+            return True
+        try:
+            gedaan = False
+            if pad.suffix.lower() in fo.JPEG:
+                data = pad.read_bytes()
+                nieuw = fo.met_orientatie(data, fo.draai_orientatie(fo.lees_exif(data).orientatie, k))
+                if nieuw is not None:
+                    self._eigen_schrijf.add(str(pad))
+                    fo.schrijf_veilig(pad, nieuw)
+                    gedaan = True
+            if not gedaan:
+                gedaan = self._schrijf_gedraaid(pad, k)
+            if not gedaan:
+                self.melding(t("Gedraaid, maar alleen op het scherm: dit soort foto kan BugOS niet opslaan.",
+                               "Rotated, but only on the screen: BugOS cannot save this kind of photo."), "let_op")
+                return False
+        except PermissionError:
+            self.melding(t("Gedraaid, maar alleen op het scherm: deze foto mag je niet veranderen.",
+                           "Rotated, but only on the screen: you may not change this photo."), "let_op")
+            return False
+        except OSError as e:
+            self.melding(t(f"Gedraaid, maar opslaan lukte niet ({e.strerror or e}).",
+                           f"Rotated, but saving did not work ({e.strerror or e})."), "fout")
+            return False
+        self._duimen.pop(str(pad), None)
+        self._duimen_vragen()
+        return True
+
+    def _schrijf_gedraaid(self, pad: Path, k: int) -> bool:
+        """Geen JPEG (of een JPEG waarbij het getal niet kan): de foto echt gedraaid opnieuw opslaan."""
+        soort = pad.suffix.lower().lstrip(".")
+        soort = {"jpe": "jpeg", "jfif": "jpeg", "tif": "tiff"}.get(soort, soort)
+        if soort.encode() not in [bytes(f.data()) for f in QImageWriter.supportedImageFormats()]:
+            return False
+        lezer = QImageReader(str(pad))
+        lezer.setAutoTransform(True)
+        img = lezer.read()
+        if img.isNull():
+            return False
+        img = img.transformed(QTransform().rotate(90 * k))
+        fd, tijdelijk = tempfile.mkstemp(prefix=f".{pad.name}.", suffix=".bugos-bezig", dir=pad.parent)
+        os.close(fd)
+        try:
+            schrijver = QImageWriter(tijdelijk, soort.encode())
+            if soort in ("jpeg", "jpg", "webp"):
+                schrijver.setQuality(95)
+            if not schrijver.write(img):
+                raise OSError(schrijver.errorString())
+            os.chmod(tijdelijk, pad.stat().st_mode & 0o7777)
+            self._eigen_schrijf.add(str(pad))
+            os.replace(tijdelijk, pad)
+        except BaseException:
+            try:
+                os.unlink(tijdelijk)
+            except OSError:
+                pass
+            raise
+        return True
+
+    # --------------------------------------------------------------------------------------------- weggooien
+    def weggooien(self) -> None:
+        pad = self.pad
+        if pad is None:
+            return
+        if not vraag_ja(self, t("Naar de prullenbak?", "Move to the bin?"),
+                        t(f"'{pad.name}' gaat naar de prullenbak. Daar kun je hem terugzetten.",
+                          f"'{pad.name}' goes to the bin. You can restore it from there."),
+                        t("Naar de prullenbak", "Move to the bin")):
+            return
+        self._draai_klok.stop()
+        self.te_draaien = 0
+        if not naar_prullenbak(pad):
+            if not vraag_ja(self, t("Definitief verwijderen?", "Delete for good?"),
+                            t("Hier is geen prullenbak (bijvoorbeeld op een USB-stick). Wil je de foto definitief "
+                              "verwijderen? Dat kun je niet ongedaan maken.",
+                              "There is no bin here (for example on a USB stick). Do you want to delete the photo for "
+                              "good? You cannot undo that."),
+                            t("Definitief verwijderen", "Delete for good"), enter_is_nee=True):
+                return
+            try:
+                pad.unlink()
+            except OSError as e:
+                self.melding(t(f"Weggooien lukte niet ({e.strerror or e}).", f"Could not delete it ({e.strerror or e})."),
+                             "fout")
+                return
+        plek = self.huidige_plek()
+        volgende = fo.na_weghalen(self.lijst, plek) if plek >= 0 else -1
+        self.lijst = [p for p in self.lijst if p != pad]
+        self._vul_strook()
+        if volgende >= 0 and self.lijst:
+            self.toon(self.lijst[volgende])
+        else:
+            self._toon_leeg()
+
+    # --------------------------------------------------------------------------------------------- de rest
+    def _info_bij(self) -> None:
+        pad = self.pad
+        waarden = dict.fromkeys(self.info_velden, "")
+        if pad is not None:
+            waarden["naam"] = pad.name
+            waarden["map"] = str(pad.parent).replace(str(Path.home()), "~", 1)
+            try:
+                waarden["grootte"] = fo.grootte_tekst(pad.stat().st_size)
+            except OSError:
+                pass
+            if self.beeld.pix is not None:
+                b = self.beeld_img.width() if self.beeld_img is not None else self.beeld.pix.width()
+                h = self.beeld_img.height() if self.beeld_img is not None else self.beeld.pix.height()
+                waarden["maat"] = f"{b} × {h}"
+            if pad.suffix.lower() in fo.JPEG:
+                try:
+                    with open(pad, "rb") as f:
+                        exif = fo.lees_exif(f.read(256 * 1024))
+                except OSError:
+                    exif = fo.Exif()
+                d = fo.exif_datum(exif.datum)
+                if d:
+                    dt = QDateTime.fromString(f"{d[0]:04d}-{d[1]:02d}-{d[2]:02d} {d[3]:02d}:{d[4]:02d}", "yyyy-MM-dd HH:mm")
+                    waarden["datum"] = QLocale().toString(dt, "d MMMM yyyy, HH:mm")
+                waarden["camera"] = exif.camera
+        for sleutel, (kop, waarde) in self.info_velden.items():
+            waarde.setText(waarden[sleutel])
+            kop.setVisible(bool(waarden[sleutel]))
+            waarde.setVisible(bool(waarden[sleutel]))
+
+    def zet(self, sleutel: str, aan: bool) -> None:
+        self.inst[sleutel] = bool(aan)
+        bewaar_instellingen(self.inst)
+        self._knoppen_bij()
+        self._duimen_vragen()
+
+    def melding(self, tekst: str, soort: str = "info") -> None:
+        self.banner.zet(tekst, soort)
+        self.banner_rand.setVisible(bool(tekst))
+        if tekst:
+            self._melding_klok.start()
+
+    def _meer_menu(self) -> None:
+        menu = QMenu(self)
+
+        def actie(icoon: str | None, tekst: str, doe, aan: bool = True, vink: bool | None = None) -> None:
+            a = menu.addAction(lijn_icoon(icoon, "tekst", 18) if icoon else QIcon(), tekst)
+            a.setEnabled(aan)
+            if vink is not None:
+                a.setCheckable(True)
+                a.setChecked(vink)
+            a.triggered.connect(lambda _c=False: doe())
+
+        heeft = self.pad is not None
+        actie("map_open", t("Openen…", "Open…"), self.openen)
+        actie("map", t("Tonen in Bestanden", "Show in Files"), self.toon_in_bestanden, heeft)
+        actie("kopieer", t("Kopiëren", "Copy"), self.kopieer, heeft and self.beeld.pix is not None)
+        actie("afdrukken", t("Afdrukken…", "Print…"), self.afdrukken, self.beeld.pix is not None)
+        actie("schermen", t("Als achtergrond instellen", "Set as background"), self.als_achtergrond,
+              heeft and self.beeld.pix is not None)
+        menu.addSeparator()
+        actie("vol_scherm", t("Volledig scherm (F11)", "Full screen (F11)"), self.wissel_vol_scherm, heeft)
+        actie(None, t("Strook met foto's", "Filmstrip"), lambda: self.zet("strook", not self.inst["strook"]),
+              vink=self.inst["strook"])
+        menu.exec(self.k_meer.mapToGlobal(self.k_meer.rect().bottomLeft()))
+
+    def toon_in_bestanden(self) -> None:
+        start("bugos-files", str(self.pad) if self.pad else str(afbeeldingen()))
+
+    def kopieer(self) -> None:
+        if self.pad is None or self.beeld.pix is None:
+            return
+        data = QMimeData()
+        data.setImageData(self.beeld_img if self.beeld_img is not None else self.beeld.pix.toImage())
+        data.setUrls([QUrl.fromLocalFile(str(self.pad))])
+        QApplication.clipboard().setMimeData(data)
+        self.melding(t("Gekopieerd. Plak hem waar je wilt (Ctrl+V).", "Copied. Paste it anywhere (Ctrl+V)."), "goed")
+
+    def afdrukken(self) -> None:
+        if self.beeld.pix is None:
+            return
+        try:
+            from PySide6.QtPrintSupport import QPrintDialog, QPrinter
+        except ImportError:
+            self.melding(t("Afdrukken lukt niet: het onderdeel ervoor ontbreekt.", "Printing does not work: the part for "
+                           "it is missing."), "fout")
+            return
+        printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        printer.setDocName(self.pad.name if self.pad else "")
+        d = QPrintDialog(printer, self)
+        d.setWindowTitle(t("Afdrukken", "Print"))
+        if d.exec() != QPrintDialog.DialogCode.Accepted:
+            return
+        img = self.beeld_img if self.beeld_img is not None else self.beeld.pix.toImage()
+        p = QPainter(printer)
+        vak = p.viewport()
+        maat = img.size().scaled(vak.size(), Qt.AspectRatioMode.KeepAspectRatio)
+        p.setViewport(vak.x() + (vak.width() - maat.width()) // 2, vak.y() + (vak.height() - maat.height()) // 2,
+                      maat.width(), maat.height())
+        p.setWindow(img.rect())
+        p.drawImage(0, 0, img)
+        p.end()
+
+    def als_achtergrond(self) -> None:
+        if self.pad is None:
+            return
+        if self._draai_klok.isActive():
+            self._draai_klok.stop()
+            self.bewaar_draai()
+        pad = str(self.pad)
+        self.melding(t("Even geduld…", "One moment…"), "bezig")
+
+        def doe() -> None:
+            try:
+                import bugos_config
+                gelukt = bugos_config.zet_achtergrond(pad)
+            except Exception:  # noqa: BLE001 - een fout hier mag Foto's niet laten vallen
+                gelukt = False
+            self.achtergrond_klaar.emit(gelukt)
+
+        threading.Thread(target=doe, daemon=True).start()
+
+    def wissel_vol_scherm(self) -> None:
+        if self.isFullScreen():
+            self.uit_vol_scherm()
+        elif self.pad is not None:
+            self.was_gemaximaliseerd = self.isMaximized()
+            self.showFullScreen()
+            self.beeld.donker = True
+            self._knoppen_bij()
+
+    def uit_vol_scherm(self) -> None:
+        if not self.isFullScreen():
+            return
+        if self.was_gemaximaliseerd:
+            self.showMaximized()
+        else:
+            self.showNormal()
+        self.beeld.donker = False
+        self._knoppen_bij()
+
+    def dragEnterEvent(self, e) -> None:  # noqa: N802
+        if e.mimeData().hasUrls() and any(u.isLocalFile() for u in e.mimeData().urls()):
+            e.acceptProposedAction()
+
+    def dropEvent(self, e) -> None:  # noqa: N802
+        for u in e.mimeData().urls():
+            if u.isLocalFile():
+                e.acceptProposedAction()
+                self.open_pad(u.toLocalFile())
+                return
+
+    def changeEvent(self, e) -> None:  # noqa: N802
+        super().changeEvent(e)
+        if e.type() == QEvent.Type.WindowStateChange:
+            self.beeld.donker = self.isFullScreen()
+            self._knoppen_bij()
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        QTimer.singleShot(0, self._duimen_vragen)
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._duimen_vragen()
+
+    def closeEvent(self, e) -> None:  # noqa: N802
+        if self._draai_klok.isActive():
+            self._draai_klok.stop()
+            self.bewaar_draai()
+        self._stop_film()
+        e.accept()
+
+
+def main() -> int:
+    app = maak_app("bugos-fotos", "bugos-fotos.desktop", sys.argv, een_keer=True)
+    venster = Fotos(sys.argv[1:])
+    return uitvoeren(app, venster)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

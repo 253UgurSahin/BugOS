@@ -144,8 +144,9 @@ SOORTEN = [
 
 _VB_APPS = {"internet": ("org.mozilla.firefox.desktop", [("org.mozilla.firefox.desktop", "Firefox"), ("org.chromium.Chromium.desktop", "Chromium")]),
             "mail": ("org.mozilla.Thunderbird.desktop", [("org.mozilla.Thunderbird.desktop", "Thunderbird")]),
-            "fotos": ("org.kde.gwenview.desktop", [("org.kde.gwenview.desktop",
-                                                    t("Gwenview (foto's bekijken)", "Gwenview (view photos)")),
+            "fotos": ("bugos-fotos.desktop", [("bugos-fotos.desktop", t("Foto's", "Photos")),
+                                              ("org.kde.gwenview.desktop",
+                                               t("Gwenview (foto's bekijken)", "Gwenview (view photos)")),
                                                    ("org.kde.krita.desktop", "Krita")]),
             "muziek": ("org.kde.elisa.desktop", [("org.kde.elisa.desktop", t("Elisa (muziek)", "Elisa (music)")),
                                                  ("vlc.desktop", "VLC")]),
