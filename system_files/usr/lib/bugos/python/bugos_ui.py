@@ -817,6 +817,19 @@ LIJN = {
                  '<path d="M7 14h10v6H7z"/>',
     # PDF-lezer: de zijbalk (inhoud en pagina's) aan of uit.
     "zijbalk": '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15M5.8 8.5h1.6M5.8 11.5h1.6"/>',
+    # Muziek en Video's: de knoppen van de speler ({k}: gevuld, in de kleur van de lijn).
+    "afspelen": '<path d="M8 5.5v13l10.5-6.5z" fill="{k}"/>',
+    "pauze": '<path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3"/>',
+    "vorige_nummer": '<path d="M18 6v12l-9-6z" fill="{k}"/><path d="M6.5 6v12"/>',
+    "volgende_nummer": '<path d="M6 6v12l9-6z" fill="{k}"/><path d="M17.5 6v12"/>',
+    "shuffle": '<path d="M3.5 7h3c4.7 0 5.3 10 10 10h4M18 14.5l2.5 2.5-2.5 2.5M3.5 17h3c1.5 0 2.5-1 3.3-2.4'
+               'M13.2 9.4C14 8 15 7 16.5 7h4M18 4.5 20.5 7 18 9.5"/>',
+    "herhaal": '<path d="M17 4.5 19.5 7 17 9.5M4.5 11.5V10a3 3 0 0 1 3-3h12M7 19.5 4.5 17 7 14.5'
+               'M19.5 12.5V14a3 3 0 0 1-3 3h-12"/>',
+    "herhaal_een": '<path d="M17 4.5 19.5 7 17 9.5M4.5 11.5V10a3 3 0 0 1 3-3h12M7 19.5 4.5 17 7 14.5'
+                   'M19.5 12.5V14a3 3 0 0 1-3 3h-12M11 10.8l1.5-.8v4"/>',
+    "geluid_uit": '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="m15.5 9.5 5 5M20.5 9.5l-5 5"/>',
+    "lijst": '<path d="M9 7h10.5M9 12h10.5M9 17h10.5M4.5 7h.01M4.5 12h.01M4.5 17h.01"/>',
 }
 
 
@@ -825,7 +838,8 @@ def lijn_pixmap(naam: str, kleur_: str | QColor, px: int, dikte: float = 2.0) ->
     from PySide6.QtSvg import QSvgRenderer
     k = QColor(K.get(kleur_, kleur_) if isinstance(kleur_, str) else kleur_).name()
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{k}" '
-           f'stroke-width="{dikte}" stroke-linecap="round" stroke-linejoin="round">{LIJN.get(naam, "")}</svg>')
+           f'stroke-width="{dikte}" stroke-linecap="round" stroke-linejoin="round">'
+           f'{LIJN.get(naam, "").replace("{k}", k)}</svg>')     # {k}: een gevuld stuk in dezelfde kleur
     pm = QPixmap(px, px)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)

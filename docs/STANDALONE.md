@@ -125,6 +125,7 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
 | **Rekenmachine** (zoals die van Windows) | `bugos-rekenmachine`, logica in `bugos_rekenmachine.py` | KCalc (in de Winkel) | `tools/test_rekenmachine.py` |
 | **PDF-lezer** (zoals die in Edge) | `bugos-pdf`, logica in `bugos_pdf.py` | Okular (in de Winkel) | `tools/test_pdf.py` |
 | **Uitpakken** (zoals 'Alles uitpakken' in Windows) | `bugos-uitpakken`, logica in `bugos_uitpakken.py` | Ark (in de Winkel) | `tools/test_uitpakken.py` |
+| **Muziek** (zoals Mediaspeler in Windows) | `bugos-muziek`, logica in `bugos_muziek.py`, speler-onderdelen in `bugos_speler.py` | Elisa (in de Winkel) | `tools/test_muziek.py` |
 
 - Teksteditor: tabbladen, de bekende sneltoetsen, zoeken en vervangen, ga naar regel, zoom, en onderin regel/kolom,
   regeleinden (Windows/Unix) en codering (UTF-8, UTF-16, Windows-1252: oude Windows-bestanden lezen goed). Bewaart
@@ -153,6 +154,13 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
   met `../` of `/etc/...`, links naar buiten en apparaten worden overgeslagen (zip slip). Bestanden heeft in het menu
   van de rechtermuisknop **Alles uitpakken** (op een archief) en **Inpakken als zip** (op alles). Ark komt niet meer
   vanzelf.
+- Muziek: zoekt zelf in de map Muziek (en andere mappen die je toevoegt) en laat **Nummers**, **Albums** (met
+  hoesjes) en **Artiesten** zien, met zoeken. De gegevens (titel, artiest, album, nummer, jaar, duur, hoesje) leest
+  hij zelf uit mp3 (ID3v1/v2), flac, ogg/opus, m4a en wav: geen extra pakketten. Een **wachtrij** (hierna afspelen,
+  achteraan toevoegen, weghalen), door elkaar, herhalen (alles of één), en onderin een balk met hoesje, knoppen,
+  tijd en volume (dat klinkt zoals je oor het hoort). Onthoudt de wachtrij en waar je was. Afspelen met
+  QtMultimedia; een bestand dat niet speelt wordt overgeslagen met een melding. Mediatoetsen werken als het venster
+  actief is (nog niet systeembreed: geen MPRIS). Elisa komt niet meer vanzelf.
 - Nog niet op een echte computer getest; wel volledig zonder scherm (offscreen) en op plaatjes nagekeken.
 
 ## Android-apps (gebouwd 2026-11-24)

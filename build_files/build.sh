@@ -216,7 +216,8 @@ WINKEL_PAKKETTEN=(
     # Niet zeker of de basis deze meebrengt; is het zo, dan worden ze een Flatpak die je houdt.
     # Rekenen doet BugOS zelf (bugos-rekenmachine): KCalc niet meer vanzelf als Flatpak (wel in de Winkel).
     "kcalc org.kde.kcalc nee"
-    "elisa-player org.kde.elisa ja"
+    # Muziek afspelen doet BugOS zelf (bugos-muziek): Elisa niet meer vanzelf als Flatpak (wel in de Winkel).
+    "elisa-player org.kde.elisa nee"
     "marble org.kde.marble ja"
     # Foto's bekijken doet BugOS zelf (bugos-fotos): Gwenview niet meer vanzelf als Flatpak (wel in de Winkel).
     "gwenview org.kde.gwenview nee"

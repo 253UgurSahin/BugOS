@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Music
+Name[nl]=Muziek
+GenericName=Play your music
+GenericName[nl]=Je muziek afspelen
+Comment=Play your music: songs, albums and artists
+Comment[nl]=Je muziek afspelen: nummers, albums en artiesten
+Exec=bugos-muziek %F
+Icon=bugos-muziek
+Categories=AudioVideo;Audio;Player;Qt;
+MimeType=audio/mpeg;audio/mp3;audio/x-mp3;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/vorbis;audio/opus;audio/x-opus+ogg;audio/mp4;audio/m4a;audio/x-m4a;audio/aac;audio/x-aac;audio/wav;audio/x-wav;audio/vnd.wave;audio/x-ms-wma;audio/aiff;audio/x-aiff;audio/x-ape;audio/x-wavpack;audio/x-matroska;
+Keywords=music;songs;mp3;flac;player;album;artist;media player;itunes;groove;elisa;
+Keywords[nl]=muziek;nummers;liedjes;mp3;flac;speler;album;artiest;mediaspeler;itunes;elisa;
+StartupWMClass=bugos-muziek
+StartupNotify=true

@@ -171,6 +171,9 @@ jobs:
           # libarchive zoals op BugOS (Fedora heeft hem in de basis), en 'zip' om een zip met wachtwoord te maken.
           sudo apt-get install -y -qq libarchive-tools zip >/dev/null
           QT_QPA_PLATFORM=offscreen python3 tools/test_uitpakken.py
+      - name: Muziek testen (gegevens uit mp3/flac/opus/m4a/wav, bibliotheek, albums, wachtrij, door elkaar, herhalen, afspelen)
+        # Zonder PipeWire-daemon loopt QAudioOutput vast; de PulseAudio-weg speelt stil af zonder geluidskaart.
+        run: QT_QPA_PLATFORM=offscreen QT_AUDIO_BACKEND=pulseaudio python3 tools/test_muziek.py
       # The native packages (BugOS's own pages instead of KDE's). Each branch brought its own test file but none
       # added it here; tools/test_edges.py (F10-H1) wants every tools/test_* file to be run by this workflow.
       - name: Native account testen (klok met de hand, andere mensen, eigen foto, toetsenborden; met nagedane D-Bus)

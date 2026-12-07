@@ -1,0 +1,1183 @@
+#!/usr/bin/python3
+"""BugOS Muziek - je muziek afspelen, zoals Mediaspeler in Windows.
+
+    bugos-muziek [bestand.mp3 ... | map]
+
+Jip-en-Janneke:
+  - Links kies je: Nummers, Albums, Artiesten of de Wachtrij (wat hierna komt).
+  - Dubbelklik op een nummer of een album om het af te spelen. Onderin: afspelen/pauze, vorige, volgende,
+    shuffle (door elkaar), herhalen, en het volume.
+  - Je muziek komt uit de map Muziek (en de mappen die je erbij zet met 'Mappen'). Dubbelklik je ergens anders op
+    een mp3, dan speelt hij hier ook.
+  - Sneltoetsen: spatie (afspelen/pauze), Ctrl+→ en Ctrl+← (volgende/vorige), Ctrl+H (shuffle), Ctrl+T (herhalen),
+    F7 (geluid uit), F8 en F9 (zachter, harder), Ctrl+F (zoeken). De mediatoetsen werken ook.
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_muziek as mz  # noqa: E402
+import bugos_speler as sp  # noqa: E402
+import bugos_ui  # noqa: E402
+from bugos_ui import (CONFIG, K, Banner, Knop, label, lijn_icoon, maak_app, ronde_knop, start, t,  # noqa: E402
+                      uitvoeren)
+from PySide6.QtCore import (QAbstractTableModel, QModelIndex, QPoint, QSize, QStandardPaths, Qt, QThread, QTimer,  # noqa: E402
+                            QUrl, Signal)
+from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPixmap  # noqa: E402
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer  # noqa: E402
+from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QFrame, QHBoxLayout, QHeaderView,  # noqa: E402
+                               QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QPushButton,
+                               QSizePolicy, QStackedWidget, QTreeView, QVBoxLayout, QWidget)
+
+INSTELLINGEN = CONFIG / "muziek.json"
+HOES = 150          # de plaatjes van de albums
+DATA = Qt.ItemDataRole.UserRole
+
+
+def appnaam() -> str:
+    return t("Muziek", "Music")
+
+
+def muziekmap() -> Path:
+    pad = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.MusicLocation)
+    return Path(pad) if pad else Path.home() / "Music"
+
+
+def index_pad() -> Path:
+    basis = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    return basis / "bugos" / "muziek-index.json"
+
+
+def leeg_hoesje(maat: int) -> QPixmap:
+    """Een album zonder plaatje: een vlak met een muzieknootje."""
+    pm = QPixmap(maat, maat)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(K["knop"]))
+    p.drawRoundedRect(0, 0, maat, maat, maat * 0.08, maat * 0.08)
+    noot = lijn_icoon("muziek", "tekst3", maat // 3, gekozen=None).pixmap(maat // 3, maat // 3)
+    p.drawPixmap((maat - noot.width()) // 2, (maat - noot.height()) // 2, noot)
+    p.end()
+    return pm
+
+
+def rond_hoesje(data: bytes | None, maat: int) -> QPixmap | None:
+    """Het plaatje uit een muziekbestand, vierkant bijgesneden met ronde hoekjes."""
+    if not data:
+        return None
+    bron = QPixmap()
+    if not bron.loadFromData(data):
+        return None
+    bron = bron.scaled(maat, maat, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                       Qt.TransformationMode.SmoothTransformation)
+    pm = QPixmap(maat, maat)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    from PySide6.QtGui import QPainterPath
+    pad = QPainterPath()
+    pad.addRoundedRect(0, 0, maat, maat, maat * 0.08, maat * 0.08)
+    p.setClipPath(pad)
+    p.drawPixmap((maat - bron.width()) // 2, (maat - bron.height()) // 2, bron)
+    p.end()
+    return pm
+
+
+# ===================================================================================================== lijsten
+
+class NummerModel(QAbstractTableModel):
+    """Nummers in een tabel: (#), titel, artiest, album, duur. Het nummer dat speelt is vet, met een luidspreker."""
+
+    def __init__(self, met_nummer: bool = False):
+        super().__init__()
+        self.rijen: list[mz.Nummer] = []
+        self.met_nummer = met_nummer
+        self.huidig: str | None = None
+        self.kolommen = (["#"] if met_nummer else []) + [t("Titel", "Title"), t("Artiest", "Artist"),
+                                                          t("Album", "Album"), t("Duur", "Length")]
+        self._speelt = lijn_icoon("geluid", "accent", 16, gekozen="accent_tekst")
+
+    def zet(self, rijen: list[mz.Nummer]) -> None:
+        self.beginResetModel()
+        self.rijen = list(rijen)
+        self.endResetModel()
+
+    def zet_huidig(self, pad: str | None) -> None:
+        if pad == self.huidig:
+            return
+        self.huidig = pad
+        if self.rijen:
+            self.dataChanged.emit(self.index(0, 0), self.index(len(self.rijen) - 1, len(self.kolommen) - 1))
+
+    def rowCount(self, ouder=QModelIndex()) -> int:  # noqa: N802, B008
+        return 0 if ouder.isValid() else len(self.rijen)
+
+    def columnCount(self, ouder=QModelIndex()) -> int:  # noqa: N802, B008
+        return 0 if ouder.isValid() else len(self.kolommen)
+
+    def headerData(self, sectie, richting, rol=Qt.ItemDataRole.DisplayRole):  # noqa: N802
+        if richting == Qt.Orientation.Horizontal and rol == Qt.ItemDataRole.DisplayRole:
+            return self.kolommen[sectie]
+        if richting == Qt.Orientation.Horizontal and rol == Qt.ItemDataRole.TextAlignmentRole \
+                and sectie == len(self.kolommen) - 1:
+            return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        return None
+
+    def data(self, index, rol=Qt.ItemDataRole.DisplayRole):
+        if not index.isValid():
+            return None
+        n = self.rijen[index.row()]
+        kol = index.column() - (1 if self.met_nummer else 0)
+        if rol == Qt.ItemDataRole.DisplayRole:
+            if kol == -1:
+                return str(n.nummer) if n.nummer else ""
+            return (n.toon_titel, n.toon_artiest, n.toon_album, mz.tijd_tekst(n.duur) if n.duur else "")[kol]
+        if rol == Qt.ItemDataRole.ToolTipRole and kol == 0:
+            return n.pad
+        if rol == Qt.ItemDataRole.DecorationRole and kol == 0 and n.pad == self.huidig:
+            return self._speelt
+        if rol == Qt.ItemDataRole.FontRole and n.pad == self.huidig:
+            f = QFont()
+            f.setWeight(QFont.Weight.DemiBold)
+            return f
+        if rol == Qt.ItemDataRole.ForegroundRole and kol != 0:
+            return QColor(K["tekst2"])
+        if rol == Qt.ItemDataRole.TextAlignmentRole and (kol == 3 or kol == -1):
+            return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        if rol == DATA:
+            return n.pad
+        return None
+
+
+def maak_tabel(model: NummerModel) -> QTreeView:
+    v = QTreeView()
+    v.setObjectName("nummers")
+    v.setModel(model)
+    v.setRootIsDecorated(False)
+    v.setUniformRowHeights(True)
+    v.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+    v.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+    v.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+    v.setAllColumnsShowFocus(True)
+    v.setIconSize(QSize(16, 16))
+    kop = v.header()
+    kop.setStretchLastSection(False)
+    eerste = 1 if model.met_nummer else 0
+    if model.met_nummer:
+        kop.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+    kop.setSectionResizeMode(eerste, QHeaderView.ResizeMode.Stretch)
+    kop.setSectionResizeMode(eerste + 1, QHeaderView.ResizeMode.Stretch)
+    kop.setSectionResizeMode(eerste + 2, QHeaderView.ResizeMode.Stretch)
+    kop.setSectionResizeMode(eerste + 3, QHeaderView.ResizeMode.ResizeToContents)
+    v.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+    return v
+
+
+class Zoeker(QThread):
+    """De muziek in je mappen zoeken (en de gegevens lezen), op de achtergrond."""
+    voortgang = Signal(int, int)
+
+    def __init__(self, bib: mz.Bibliotheek, mappen: list[str], ouder=None):
+        super().__init__(ouder)
+        self.bib = bib
+        self.mappen = mappen
+        self.gestopt = False
+        self.veranderd = False
+
+    def run(self) -> None:
+        self.veranderd = self.bib.bijwerken(self.mappen, voortgang=lambda i, n: self.voortgang.emit(i, n),
+                                            stop=lambda: self.gestopt)
+        if self.veranderd and not self.gestopt:
+            self.bib.bewaar_index()
+
+
+# ===================================================================================================== het venster
+
+class Muziek(QWidget):
+    def __init__(self, args: list[str]):
+        super().__init__()
+        self.setObjectName("muziek")
+        self.setWindowTitle(appnaam())
+        self.resize(*bugos_ui.schermmaat((bugos_ui.px(1080), bugos_ui.px(720)))[0])
+        self.setMinimumSize(640, 460)
+        self.setAcceptDrops(True)
+        self.inst = mz.lees_instellingen(INSTELLINGEN)
+        if not self.inst["mappen"]:
+            self.inst["mappen"] = [str(muziekmap())]
+        self.bib = mz.Bibliotheek(index_pad())
+        self.los: dict[str, mz.Nummer] = {}            # nummers van buiten de bibliotheek (dubbelklik in Bestanden)
+        self.wachtrij = mz.Wachtrij.uit_dict(self.inst.get("wachtrij", {}))
+        self.wachtrij.shuffle = self.inst["shuffle"]
+        self.wachtrij.herhaal = self.inst["herhaal"]
+        self.zoeker: Zoeker | None = None
+        self.albums: list[mz.Album] = []
+        self.artiesten: list[tuple[str, list[mz.Nummer]]] = []
+        self.detail_soort = ""          # 'album' of 'artiest'
+        self.detail_sleutel = None
+        self.hoezen: dict[str, QPixmap | None] = {}   # pad van het eerste nummer -> plaatje (None: geen)
+        self._hoes_rij: list[tuple[str, int]] = []
+        self._hoes_klok = QTimer(self, interval=0, timeout=self._maak_hoes)
+        self._fouten = 0
+        self._herstel_positie = self.inst["positie"] if self.wachtrij.huidig else 0
+        self._bewaar_klok = QTimer(self, singleShot=True, interval=2000, timeout=self.bewaar)
+        self._melding_klok = QTimer(self, singleShot=True, interval=8000, timeout=lambda: self.melding(""))
+
+        # De speler.
+        self.speler = QMediaPlayer(self)
+        self.audio = QAudioOutput(self)
+        self.speler.setAudioOutput(self.audio)
+        self.speler.mediaStatusChanged.connect(self._status)
+        self.speler.playbackStateChanged.connect(lambda _s: self._knoppen_bij())
+        self.speler.errorOccurred.connect(self._fout)
+        self.speler.durationChanged.connect(self._duur_bekend)
+
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        lay.addWidget(self._maak_zijbalk())
+        rechts = QVBoxLayout()
+        rechts.setContentsMargins(0, 0, 0, 0)
+        rechts.setSpacing(0)
+        self.banner = Banner("", "info")
+        self.banner_rand = QWidget()
+        brl = QVBoxLayout(self.banner_rand)
+        brl.setContentsMargins(16, 10, 16, 0)
+        brl.addWidget(self.banner)
+        self.banner_rand.hide()
+        rechts.addWidget(self.banner_rand)
+        self.stapel = QStackedWidget()
+        self.p_nummers = self._maak_nummers()
+        self.p_albums = self._maak_albums()
+        self.p_artiesten = self._maak_artiesten()
+        self.p_detail = self._maak_detail()
+        self.p_wachtrij = self._maak_wachtrij()
+        self.p_leeg = self._maak_leeg()
+        for p in (self.p_nummers, self.p_albums, self.p_artiesten, self.p_detail, self.p_wachtrij, self.p_leeg):
+            self.stapel.addWidget(p)
+        rechts.addWidget(self.stapel, 1)
+        rechts.addWidget(self._maak_spelerbalk())
+        lay.addLayout(rechts, 1)
+
+        self._maak_acties()
+        self.volume.zet(self.inst["volume"])
+        sp.zet_volume(self.audio, self.inst["volume"])
+        self.thema_veranderd()
+        self.vul_alles()
+
+        paden = [a for a in args if a and not a.startswith("-")]
+        if paden:
+            self.open_paden(paden)
+        else:
+            if self.wachtrij.huidig:
+                self.laad_huidig(spelen=False)
+            self.toon("nummers")
+        self.zoek_muziek()
+
+    # --------------------------------------------------------------------------------------------- opbouw
+    def _maak_zijbalk(self) -> QFrame:
+        z = QFrame()
+        z.setObjectName("zijbalk")
+        z.setFixedWidth(bugos_ui.px(210))
+        lay = QVBoxLayout(z)
+        lay.setContentsMargins(10, 14, 10, 10)
+        lay.setSpacing(2)
+        kop = label(appnaam(), "kop3", wrap=False)
+        kop.setContentsMargins(10, 0, 0, 8)
+        lay.addWidget(kop)
+        self.nav: dict[str, QPushButton] = {}
+        for sleutel, ic, tekst in (("nummers", "muziek", t("Nummers", "Songs")), ("albums", "cd", t("Albums", "Albums")),
+                                   ("artiesten", "persoon", t("Artiesten", "Artists")),
+                                   ("wachtrij", "lijst", t("Wachtrij", "Play queue"))):
+            k = QPushButton(tekst)
+            k.setObjectName("nav")
+            k.setCheckable(True)
+            k.setIcon(lijn_icoon(ic, "tekst2", 18, gekozen=None))
+            k.setIconSize(QSize(18, 18))
+            k.setCursor(Qt.CursorShape.PointingHandCursor)
+            k.clicked.connect(lambda _c=False, s=sleutel: self.toon(s))
+            lay.addWidget(k)
+            self.nav[sleutel] = k
+        lay.addStretch(1)
+        self.zoek_tekst = label("", "klein")
+        self.zoek_tekst.setContentsMargins(10, 0, 0, 4)
+        lay.addWidget(self.zoek_tekst)
+        self.k_mappen = QPushButton(t("Mappen", "Folders"))
+        self.k_mappen.setObjectName("nav")
+        self.k_mappen.setIcon(lijn_icoon("map", "tekst2", 18, gekozen=None))
+        self.k_mappen.setIconSize(QSize(18, 18))
+        self.k_mappen.setToolTip(t("Waar je muziek staat", "Where your music is"))
+        self.k_mappen.clicked.connect(self._mappen_menu)
+        lay.addWidget(self.k_mappen)
+        return z
+
+    def _kop(self, tekst: str) -> QHBoxLayout:
+        rij = QHBoxLayout()
+        rij.setContentsMargins(20, 16, 20, 8)
+        rij.addWidget(label(tekst, "kop2", wrap=False))
+        rij.addStretch(1)
+        return rij
+
+    def _maak_nummers(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        kop = self._kop(t("Nummers", "Songs"))
+        self.zoekveld = QLineEdit()
+        self.zoekveld.setPlaceholderText(t("Zoeken (Ctrl+F)", "Search (Ctrl+F)"))
+        self.zoekveld.setClearButtonEnabled(True)
+        self.zoekveld.setFixedWidth(bugos_ui.px(260))
+        self.zoekveld.addAction(lijn_icoon("zoek", "tekst3", 16, gekozen=None), QLineEdit.ActionPosition.LeadingPosition)
+        self.zoekveld.textChanged.connect(lambda _t: self.vul_nummers())
+        self.k_shuffle_alles = Knop(t("Alles door elkaar", "Shuffle all"), "gewoon", "lijn:shuffle")
+        self.k_shuffle_alles.clicked.connect(self.alles_door_elkaar)
+        kop.addWidget(self.k_shuffle_alles)
+        kop.addSpacing(8)
+        kop.addWidget(self.zoekveld)
+        lay.addLayout(kop)
+        self.m_nummers = NummerModel()
+        self.v_nummers = maak_tabel(self.m_nummers)
+        self.v_nummers.activated.connect(lambda i: self.speel_lijst(self.m_nummers.rijen, i.row()))
+        self.v_nummers.customContextMenuRequested.connect(lambda p: self._nummer_menu(self.v_nummers, p))
+        self.geen_treffers = label("", "klein")
+        self.geen_treffers.setContentsMargins(20, 0, 0, 0)
+        self.geen_treffers.hide()
+        lay.addWidget(self.geen_treffers)
+        lay.addWidget(self.v_nummers, 1)
+        return w
+
+    def _maak_albums(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addLayout(self._kop(t("Albums", "Albums")))
+        self.v_albums = QListWidget()
+        self.v_albums.setObjectName("albums")
+        self.v_albums.setViewMode(QListView.ViewMode.IconMode)
+        self.v_albums.setResizeMode(QListView.ResizeMode.Adjust)
+        self.v_albums.setMovement(QListView.Movement.Static)
+        self.v_albums.setIconSize(QSize(HOES, HOES))
+        self.v_albums.setGridSize(QSize(HOES + 34, HOES + 64))
+        self.v_albums.setWordWrap(True)
+        self.v_albums.setUniformItemSizes(True)
+        self.v_albums.setSpacing(4)
+        self.v_albums.itemActivated.connect(lambda it: self.open_album(it.data(DATA)))
+        self.v_albums.itemClicked.connect(lambda it: self.open_album(it.data(DATA)))
+        lay.addWidget(self.v_albums, 1)
+        return w
+
+    def _maak_artiesten(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addLayout(self._kop(t("Artiesten", "Artists")))
+        self.v_artiesten = QListWidget()
+        self.v_artiesten.setObjectName("artiesten")
+        self.v_artiesten.setIconSize(QSize(20, 20))
+        self.v_artiesten.itemActivated.connect(lambda it: self.open_artiest(it.data(DATA)))
+        self.v_artiesten.itemClicked.connect(lambda it: self.open_artiest(it.data(DATA)))
+        lay.addWidget(self.v_artiesten, 1)
+        return w
+
+    def _maak_detail(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        kop = QHBoxLayout()
+        kop.setContentsMargins(20, 16, 20, 12)
+        kop.setSpacing(18)
+        self.d_terug = ronde_knop("links", t("Terug", "Back"), klein=True)
+        self.d_terug.clicked.connect(lambda: self.toon(self.detail_soort == "album" and "albums" or "artiesten"))
+        kop.addWidget(self.d_terug, 0, Qt.AlignmentFlag.AlignTop)
+        self.d_hoes = label("", wrap=False)
+        self.d_hoes.setFixedSize(HOES, HOES)
+        kop.addWidget(self.d_hoes)
+        tekst = QVBoxLayout()
+        tekst.setSpacing(4)
+        tekst.addStretch(1)
+        self.d_titel = label("", "kop2")
+        self.d_sub = label("", "klein")
+        tekst.addWidget(self.d_titel)
+        tekst.addWidget(self.d_sub)
+        knoppen = QHBoxLayout()
+        self.d_speel = Knop(t("Afspelen", "Play"), "hoofd", "lijn:afspelen")
+        self.d_speel.clicked.connect(lambda: self.speel_lijst(self.m_detail.rijen, 0, shuffle=False))
+        self.d_shuffle = Knop(t("Door elkaar", "Shuffle"), "gewoon", "lijn:shuffle")
+        self.d_shuffle.clicked.connect(lambda: self.speel_lijst(self.m_detail.rijen, -1, shuffle=True))
+        self.d_wachtrij = ronde_knop("plus", t("Aan wachtrij toevoegen", "Add to queue"), klein=True)
+        self.d_wachtrij.clicked.connect(lambda: self.voeg_toe([n.pad for n in self.m_detail.rijen]))
+        for k in (self.d_speel, self.d_shuffle, self.d_wachtrij):
+            knoppen.addWidget(k)
+        knoppen.addStretch(1)
+        tekst.addSpacing(8)
+        tekst.addLayout(knoppen)
+        tekst.addStretch(1)
+        kop.addLayout(tekst, 1)
+        lay.addLayout(kop)
+        self.m_detail = NummerModel(met_nummer=True)
+        self.v_detail = maak_tabel(self.m_detail)
+        self.v_detail.activated.connect(lambda i: self.speel_lijst(self.m_detail.rijen, i.row(), shuffle=False))
+        self.v_detail.customContextMenuRequested.connect(lambda p: self._nummer_menu(self.v_detail, p))
+        lay.addWidget(self.v_detail, 1)
+        return w
+
+    def _maak_wachtrij(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        kop = self._kop(t("Wachtrij", "Play queue"))
+        self.k_wis = Knop(t("Wissen", "Clear"), "stil", "lijn:prullenbak")
+        self.k_wis.clicked.connect(self.wis_wachtrij)
+        kop.addWidget(self.k_wis)
+        lay.addLayout(kop)
+        self.v_wachtrij = QListWidget()
+        self.v_wachtrij.setObjectName("wachtrij")
+        self.v_wachtrij.setIconSize(QSize(16, 16))
+        self.v_wachtrij.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.v_wachtrij.itemActivated.connect(self._wachtrij_gekozen)
+        self.v_wachtrij.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.v_wachtrij.customContextMenuRequested.connect(self._wachtrij_menu)
+        self.wachtrij_leeg = label(t("De wachtrij is leeg. Dubbelklik op een nummer of album om het af te spelen.",
+                                     "The queue is empty. Double-click a song or album to play it."), "klein")
+        self.wachtrij_leeg.setContentsMargins(20, 0, 20, 0)
+        lay.addWidget(self.wachtrij_leeg)
+        lay.addWidget(self.v_wachtrij, 1)
+        return w
+
+    def _maak_leeg(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.addStretch(1)
+        plaatje = label("", wrap=False)
+        plaatje.setPixmap(lijn_icoon("muziek", "tekst2", 64, gekozen=None).pixmap(64, 64))
+        plaatje.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        kop = label(t("Hier komt je muziek", "Your music goes here"), "kop2", wrap=False)
+        kop.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.leeg_uitleg = label("")
+        self.leeg_uitleg.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        knoppen = QHBoxLayout()
+        knoppen.addStretch(1)
+        self.k_leeg_open = Knop(t("Map Muziek openen", "Open Music folder"), "hoofd", "lijn:map_open")
+        self.k_leeg_open.clicked.connect(self._open_muziekmap)
+        self.k_leeg_kies = Knop(t("Een andere map kiezen…", "Choose another folder…"), "gewoon", "lijn:map-plus")
+        self.k_leeg_kies.clicked.connect(self.map_toevoegen)
+        knoppen.addWidget(self.k_leeg_open)
+        knoppen.addWidget(self.k_leeg_kies)
+        knoppen.addStretch(1)
+        for x in (plaatje, kop, self.leeg_uitleg):
+            lay.addWidget(x)
+        lay.addSpacing(10)
+        lay.addLayout(knoppen)
+        lay.addStretch(1)
+        return w
+
+    def _maak_spelerbalk(self) -> QFrame:
+        b = QFrame()
+        b.setObjectName("spelerbalk")
+        lay = QHBoxLayout(b)
+        lay.setContentsMargins(14, 10, 14, 10)
+        lay.setSpacing(12)
+        # Links: wat er speelt.
+        self.n_hoes = label("", wrap=False)
+        self.n_hoes.setFixedSize(56, 56)
+        self.n_hoes.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.n_hoes.setToolTip(t("Naar de wachtrij", "Go to the queue"))
+        self.n_hoes.mousePressEvent = lambda _e: self.toon("wachtrij")
+        links = QVBoxLayout()
+        links.setSpacing(0)
+        self.n_titel = label("", "", wrap=False)
+        self.n_titel.setObjectName("ntitel")
+        self.n_artiest = label("", "klein", wrap=False)
+        for lab in (self.n_titel, self.n_artiest):
+            lab.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        links.addStretch(1)
+        links.addWidget(self.n_titel)
+        links.addWidget(self.n_artiest)
+        links.addStretch(1)
+        self.n_tekst = QWidget()
+        self.n_tekst.setLayout(links)
+        self.n_tekst.setMinimumWidth(bugos_ui.px(90))
+        self.n_tekst.setMaximumWidth(bugos_ui.px(260))
+        lay.addWidget(self.n_hoes)
+        lay.addWidget(self.n_tekst, 1)
+        # Midden: de knoppen en de tijd.
+        midden = QVBoxLayout()
+        midden.setSpacing(2)
+        knoppen = QHBoxLayout()
+        knoppen.setSpacing(6)
+        knoppen.addStretch(1)
+        self.k_shuffle = ronde_knop("shuffle", t("Door elkaar (Ctrl+H)", "Shuffle (Ctrl+H)"), klein=True)
+        self.k_shuffle.setCheckable(True)
+        self.k_shuffle.clicked.connect(lambda aan: self.zet_shuffle(aan))
+        self.k_vorige = ronde_knop("vorige_nummer", t("Vorige (Ctrl+←)", "Previous (Ctrl+←)"), klein=True)
+        self.k_vorige.clicked.connect(self.vorige)
+        self.k_speel = QPushButton()
+        self.k_speel.setObjectName("speelknop")
+        self.k_speel.setFixedSize(QSize(bugos_ui.px(44), bugos_ui.px(44)))
+        self.k_speel.setIconSize(QSize(22, 22))
+        self.k_speel.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.k_speel.clicked.connect(self.speel_pauze)
+        self.k_volgende = ronde_knop("volgende_nummer", t("Volgende (Ctrl+→)", "Next (Ctrl+→)"), klein=True)
+        self.k_volgende.clicked.connect(self.volgende)
+        self.k_herhaal = ronde_knop("herhaal", "", klein=True)
+        self.k_herhaal.setCheckable(True)
+        self.k_herhaal.clicked.connect(lambda _c: self.wissel_herhaal())
+        for k in (self.k_shuffle, self.k_vorige, self.k_speel, self.k_volgende, self.k_herhaal):
+            k.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            knoppen.addWidget(k)
+        knoppen.addStretch(1)
+        midden.addLayout(knoppen)
+        self.tijdbalk = sp.Tijdbalk(self.speler)
+        self.tijdbalk.setMinimumWidth(bugos_ui.px(220))
+        midden.addWidget(self.tijdbalk)
+        lay.addLayout(midden, 2)
+        # Rechts: het volume.
+        self.volume = sp.Volume(self.inst["volume"])
+        self.volume.veranderd.connect(self._volume)
+        vw = QWidget()
+        vl = QHBoxLayout(vw)
+        vl.setContentsMargins(0, 0, 0, 0)
+        vl.addStretch(1)
+        vl.addWidget(self.volume)
+        vw.setMaximumWidth(bugos_ui.px(260) + 56 + 12)
+        lay.addWidget(vw, 1)
+        return b
+
+    def _actie(self, toetsen, doe) -> QAction:
+        a = QAction(self)
+        a.setShortcuts([QKeySequence(k) for k in toetsen])
+        a.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        a.triggered.connect(lambda _c=False: doe())
+        self.addAction(a)
+        return a
+
+    def _maak_acties(self) -> None:
+        self._actie(("Ctrl+Right",), self.volgende)
+        self._actie(("Ctrl+Left",), self.vorige)
+        self._actie(("Ctrl+P",), self.speel_pauze)
+        self._actie(("Ctrl+H",), lambda: self.zet_shuffle(not self.wachtrij.shuffle))
+        self._actie(("Ctrl+T",), self.wissel_herhaal)
+        self._actie(("F7",), self.volume.wissel)
+        self._actie(("F8",), lambda: self.volume.stap(-10))
+        self._actie(("F9",), lambda: self.volume.stap(10))
+        self._actie(("Ctrl+F",), self._naar_zoeken)
+        self._actie(("Ctrl+W", "Ctrl+Q"), self.close)
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        k = e.key()
+        if k == Qt.Key.Key_Space and not isinstance(self.focusWidget(), QLineEdit):
+            self.speel_pauze()
+            return
+        media = {Qt.Key.Key_MediaTogglePlayPause: self.speel_pauze, Qt.Key.Key_MediaPlay: self.speel_pauze,
+                 Qt.Key.Key_MediaPause: self.speler.pause, Qt.Key.Key_MediaNext: self.volgende,
+                 Qt.Key.Key_MediaPrevious: self.vorige, Qt.Key.Key_MediaStop: self.stop}
+        if k in media:
+            if k == Qt.Key.Key_MediaPlay and self.speler.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+                return
+            media[k]()
+            return
+        super().keyPressEvent(e)
+
+    def thema_veranderd(self) -> None:
+        self.setStyleSheet(f"""
+            QWidget#muziek {{ background: {K['achter']}; }}
+            QFrame#zijbalk {{ background: {K['zijbalk']}; border-right: 1px solid {K['rand']}; }}
+            QPushButton#nav {{ text-align: left; padding: 8px 10px; border: none; border-radius: 8px;
+                background: transparent; color: {K['tekst']}; }}
+            QPushButton#nav:hover {{ background: {K['knop']}; }}
+            QPushButton#nav:checked {{ background: {K['accent_zacht']}; color: {K['tekst']}; font-weight: 600; }}
+            QFrame#spelerbalk {{ background: {K['vlak']}; border-top: 1px solid {K['rand']}; }}
+            QPushButton#speelknop {{ background: {K['knop_hoofd']}; border: none; border-radius: {bugos_ui.px(22)}px; }}
+            QPushButton#speelknop:hover {{ background: {K['knop_hoofd_hover']}; }}
+            QTreeView#nummers, QListWidget#albums, QListWidget#artiesten, QListWidget#wachtrij {{
+                background: {K['vlak']}; border: none; border-top: 1px solid {K['rand']}; }}
+            QTreeView#nummers::item {{ padding: 5px 4px; }}
+            QTreeView#nummers::item:selected, QListWidget#wachtrij::item:selected,
+            QListWidget#artiesten::item:selected {{ background: {K['accent_zacht']}; color: {K['tekst']}; }}
+            QListWidget#artiesten::item, QListWidget#wachtrij::item {{ padding: 7px 12px; }}
+            QListWidget#albums::item {{ border-radius: 10px; padding: 6px; color: {K['tekst']}; }}
+            QListWidget#albums::item:hover {{ background: {K['knop']}; }}
+            QListWidget#albums::item:selected {{ background: {K['accent_zacht']}; color: {K['tekst']}; }}
+            QLabel#ntitel {{ font-weight: 600; }}
+        """ + sp.schuif_stijl())
+        self.banner.thema_veranderd()
+        self._knoppen_bij()
+
+    # --------------------------------------------------------------------------------------------- vullen
+    def nummer(self, pad: str) -> mz.Nummer:
+        n = self.bib.nummers.get(pad) or self.los.get(pad)
+        if n is None:
+            n = self.los[pad] = mz.lees(pad)[0]
+        return n
+
+    def vul_alles(self) -> None:
+        self.albums = self.bib.albums()
+        self.artiesten = self.bib.artiesten()
+        self.vul_nummers()
+        self.vul_albums()
+        self.vul_artiesten()
+        self.vul_wachtrij()
+        if self.stapel.currentWidget() is self.p_detail:
+            self._vul_detail()
+        self._leeg_bij()
+
+    def vul_nummers(self) -> None:
+        alle = self.bib.alle()
+        rijen = mz.Bibliotheek.zoek(alle, self.zoekveld.text())
+        self.m_nummers.zet(rijen)
+        zoekt = bool(self.zoekveld.text().strip())
+        self.geen_treffers.setVisible(zoekt and not rijen)
+        self.geen_treffers.setText(t(f"Niets gevonden voor '{self.zoekveld.text().strip()}'.",
+                                     f"Nothing found for '{self.zoekveld.text().strip()}'."))
+        self.k_shuffle_alles.setEnabled(bool(alle))
+
+    def vul_albums(self) -> None:
+        self.v_albums.clear()
+        leeg = QIcon(leeg_hoesje(HOES))
+        self._hoes_rij.clear()
+        for i, a in enumerate(self.albums):
+            it = QListWidgetItem(f"{a.toon_naam}\n{a.toon_artiest}")
+            it.setData(DATA, i)
+            it.setToolTip(f"{a.toon_naam} — {a.toon_artiest}")
+            it.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+            sleutel = a.nummers[0].pad
+            pm = self.hoezen.get(sleutel, False)
+            it.setIcon(QIcon(pm) if pm else leeg)
+            if pm is False:
+                self._hoes_rij.append((sleutel, i))
+            self.v_albums.addItem(it)
+        if self._hoes_rij:
+            self._hoes_klok.start()
+
+    def _maak_hoes(self) -> None:
+        """Eén plaatje per keer (zo blijft het venster vlot), voor de albums in de lijst."""
+        if not self._hoes_rij:
+            self._hoes_klok.stop()
+            return
+        sleutel, i = self._hoes_rij.pop(0)
+        if sleutel not in self.hoezen:
+            self.hoezen[sleutel] = rond_hoesje(mz.hoes(sleutel), HOES)
+        pm = self.hoezen[sleutel]
+        it = self.v_albums.item(i)
+        if pm and it is not None and it.data(DATA) == i:
+            it.setIcon(QIcon(pm))
+
+    def hoes_van(self, pad: str, maat: int) -> QPixmap:
+        if pad not in self.hoezen:
+            self.hoezen[pad] = rond_hoesje(mz.hoes(pad), HOES)
+        pm = self.hoezen[pad]
+        if not pm:
+            return leeg_hoesje(maat)
+        return pm.scaled(maat, maat, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+
+    def vul_artiesten(self) -> None:
+        self.v_artiesten.clear()
+        ic = lijn_icoon("persoon", "tekst2", 20, gekozen=None)
+        for i, (naam, nummers) in enumerate(self.artiesten):
+            n = len(nummers)
+            it = QListWidgetItem(ic, f"{naam}   ·   " + (t(f"{n} nummer", f"{n} song") if n == 1
+                                                          else t(f"{n} nummers", f"{n} songs")))
+            it.setData(DATA, i)
+            self.v_artiesten.addItem(it)
+
+    def vul_wachtrij(self) -> None:
+        self.v_wachtrij.clear()
+        speelt = lijn_icoon("geluid", "accent", 16, gekozen="accent_tekst")
+        leeg = QIcon()
+        for plek, item in enumerate(self.wachtrij.volgorde):
+            n = self.nummer(self.wachtrij.items[item])
+            it = QListWidgetItem(f"{n.toon_titel}   —   {n.toon_artiest}")
+            it.setData(DATA, item)
+            if plek == self.wachtrij.pos:
+                it.setIcon(speelt)
+                f = it.font()
+                f.setWeight(QFont.Weight.DemiBold)
+                it.setFont(f)
+            else:
+                it.setIcon(leeg)
+                if plek < self.wachtrij.pos:
+                    it.setForeground(QColor(K["tekst3"]))     # al gespeeld
+            self.v_wachtrij.addItem(it)
+        heeft = len(self.wachtrij) > 0
+        self.wachtrij_leeg.setVisible(not heeft)
+        self.k_wis.setEnabled(heeft)
+        if 0 <= self.wachtrij.pos < self.v_wachtrij.count():
+            self.v_wachtrij.scrollToItem(self.v_wachtrij.item(self.wachtrij.pos),
+                                         QAbstractItemView.ScrollHint.PositionAtCenter)
+
+    def _leeg_bij(self) -> None:
+        mappen = ", ".join(Path(m).name or m for m in self.inst["mappen"])
+        self.leeg_uitleg.setText(t(f"Zet je muziek in de map Muziek, of kies een andere map. BugOS kijkt nu in: {mappen}.",
+                                   f"Put your music in the Music folder, or choose another folder. BugOS now looks in: "
+                                   f"{mappen}."))
+        if not self.bib.nummers and self.stapel.currentWidget() in (self.p_nummers, self.p_albums, self.p_artiesten):
+            self.stapel.setCurrentWidget(self.p_leeg)
+        elif self.bib.nummers and self.stapel.currentWidget() is self.p_leeg:
+            self.toon(self._gekozen_nav())
+
+    def _gekozen_nav(self) -> str:
+        return next((s for s, k in self.nav.items() if k.isChecked()), "nummers")
+
+    def toon(self, wat: str) -> None:
+        pagina = {"nummers": self.p_nummers, "albums": self.p_albums, "artiesten": self.p_artiesten,
+                  "wachtrij": self.p_wachtrij}[wat]
+        for s, k in self.nav.items():
+            k.setChecked(s == wat)
+        if wat != "wachtrij" and not self.bib.nummers:
+            pagina = self.p_leeg
+        self.stapel.setCurrentWidget(pagina)
+        if wat == "wachtrij":
+            self.vul_wachtrij()
+
+    def open_album(self, i: int) -> None:
+        if i is None or not 0 <= i < len(self.albums):
+            return
+        self.detail_soort, self.detail_sleutel = "album", self.albums[i].sleutel
+        self._vul_detail()
+        self.stapel.setCurrentWidget(self.p_detail)
+
+    def open_artiest(self, i: int) -> None:
+        if i is None or not 0 <= i < len(self.artiesten):
+            return
+        self.detail_soort, self.detail_sleutel = "artiest", self.artiesten[i][0].casefold()
+        self._vul_detail()
+        self.stapel.setCurrentWidget(self.p_detail)
+
+    def _vul_detail(self) -> None:
+        if self.detail_soort == "album":
+            a = next((a for a in self.albums if a.sleutel == self.detail_sleutel), None)
+            if a is None:
+                self.toon("albums")
+                return
+            self.d_titel.setText(a.toon_naam)
+            delen = [a.toon_artiest] + ([a.jaar] if a.jaar else [])
+            nummers = a.nummers
+            self.m_detail.met_nummer = True
+        else:
+            gevonden = next(((n, ns) for n, ns in self.artiesten if n.casefold() == self.detail_sleutel), None)
+            if gevonden is None:
+                self.toon("artiesten")
+                return
+            naam, nummers = gevonden
+            self.d_titel.setText(naam)
+            albums = len({n.album.casefold() for n in nummers if n.album})
+            delen = [t(f"{albums} album", f"{albums} album") if albums == 1 else t(f"{albums} albums",
+                                                                                   f"{albums} albums")] if albums else []
+        n = len(nummers)
+        delen.append(t(f"{n} nummer", f"{n} song") if n == 1 else t(f"{n} nummers", f"{n} songs"))
+        duur = sum(x.duur for x in nummers)
+        if duur:
+            delen.append(mz.totaal_tekst(duur))
+        self.d_sub.setText(" · ".join(delen))
+        self.d_hoes.setPixmap(self.hoes_van(nummers[0].pad, HOES) if nummers else leeg_hoesje(HOES))
+        self.m_detail.zet(nummers)
+        self.m_detail.zet_huidig(self.wachtrij.huidig)
+
+    # --------------------------------------------------------------------------------------------- bibliotheek
+    def zoek_muziek(self) -> None:
+        if self.zoeker is not None:
+            return
+        self.zoeker = Zoeker(self.bib, list(self.inst["mappen"]), self)
+        self.zoeker.voortgang.connect(self._zoek_voortgang)
+        self.zoeker.finished.connect(self._gezocht)
+        self.zoek_tekst.setText(t("Muziek zoeken…", "Looking for music…"))
+        self.zoeker.start()
+
+    def _zoek_voortgang(self, i: int, n: int) -> None:
+        if n > 50:
+            self.zoek_tekst.setText(t(f"Muziek zoeken… {i} van {n}", f"Looking for music… {i} of {n}"))
+
+    def _gezocht(self) -> None:
+        z = self.zoeker
+        self.zoeker = None
+        self.zoek_tekst.setText("")
+        if z is None:
+            return
+        z.deleteLater()
+        if z.gestopt:
+            return
+        if z.veranderd:
+            self.vul_alles()
+        else:
+            self._leeg_bij()
+        if self.wachtrij.huidig:
+            self._toon_nu(self.wachtrij.huidig)
+
+    def wacht_op_zoeken(self, ms: int = 20000) -> None:
+        """Voor de tests."""
+        from PySide6.QtCore import QCoreApplication, QElapsedTimer
+        klok = QElapsedTimer()
+        klok.start()
+        while self.zoeker is not None and klok.elapsed() < ms:
+            self.zoeker.wait(20)
+            QCoreApplication.processEvents()
+
+    def _mappen_menu(self) -> None:
+        m = QMenu(self)
+        for map_ in self.inst["mappen"]:
+            sub = m.addMenu(lijn_icoon("map", "tekst", 18, gekozen=None), map_)
+            a = sub.addAction(t("Openen in Bestanden", "Open in Files"))
+            a.triggered.connect(lambda _c=False, p=map_: start("bugos-files", p))
+            a = sub.addAction(t("Niet meer in Muziek", "Remove from Music"))
+            a.triggered.connect(lambda _c=False, p=map_: self.map_weghalen(p))
+            a.setEnabled(len(self.inst["mappen"]) > 1)
+        m.addSeparator()
+        a = m.addAction(lijn_icoon("map-plus", "tekst", 18, gekozen=None), t("Map toevoegen…", "Add folder…"))
+        a.triggered.connect(self.map_toevoegen)
+        a = m.addAction(lijn_icoon("verversen", "tekst", 18, gekozen=None), t("Opnieuw zoeken", "Look again"))
+        a.triggered.connect(self.zoek_muziek)
+        m.exec(self.k_mappen.mapToGlobal(self.k_mappen.rect().topLeft() - QPoint(0, m.sizeHint().height())))
+
+    def map_toevoegen(self, map_: str | None = None) -> None:
+        if not map_:
+            map_ = QFileDialog.getExistingDirectory(self, t("Welke map heeft muziek?", "Which folder has music?"),
+                                                    str(Path.home()))
+        if not map_:
+            return
+        map_ = os.path.abspath(map_)
+        if map_ not in self.inst["mappen"]:
+            self.inst["mappen"].append(map_)
+            self.bewaar()
+            self.zoek_muziek_opnieuw()
+
+    def map_weghalen(self, map_: str) -> None:
+        if map_ in self.inst["mappen"] and len(self.inst["mappen"]) > 1:
+            self.inst["mappen"].remove(map_)
+            self.bewaar()
+            self.zoek_muziek_opnieuw()
+
+    def zoek_muziek_opnieuw(self) -> None:
+        if self.zoeker is not None:
+            self.zoeker.gestopt = True
+            self.zoeker.wait(5000)
+            self._gezocht()
+        self.zoek_muziek()
+
+    def _open_muziekmap(self) -> None:
+        m = muziekmap()
+        try:
+            m.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+        start("bugos-files", str(m))
+
+    # --------------------------------------------------------------------------------------------- afspelen
+    def speel_lijst(self, nummers: list[mz.Nummer], begin: int = 0, shuffle: bool | None = None) -> None:
+        if not nummers:
+            return
+        if shuffle is not None and shuffle != self.wachtrij.shuffle:
+            self.wachtrij.shuffle = shuffle
+        if begin < 0:
+            begin = self.wachtrij.rnd.randrange(len(nummers)) if self.wachtrij.shuffle else 0
+        self.wachtrij.speel([n.pad for n in nummers], begin)
+        self._fouten = 0
+        self.laad_huidig(spelen=True)
+        self.vul_wachtrij()
+
+    def alles_door_elkaar(self) -> None:
+        self.speel_lijst(self.bib.alle(), -1, shuffle=True)
+
+    def voeg_toe(self, paden: list[str], hierna: bool = False) -> None:
+        if not paden:
+            return
+        leeg = self.wachtrij.huidig is None and not len(self.wachtrij)
+        self.wachtrij.voeg_toe(paden, hierna)
+        if leeg:
+            self.wachtrij.pos = 0
+            self.laad_huidig(spelen=True)
+        n = len(paden)
+        self.melding(t(f"{n} nummer(s) in de wachtrij gezet.", f"{n} song(s) added to the queue."), "goed")
+        self.vul_wachtrij()
+        self._bewaar_later()
+
+    def laad_huidig(self, spelen: bool = True) -> None:
+        pad = self.wachtrij.huidig
+        if pad is None:
+            self.stop()
+            self._toon_nu(None)
+            return
+        self.speler.setSource(QUrl.fromLocalFile(pad))
+        if spelen:
+            self.speler.play()
+        self._toon_nu(pad)
+        self._bewaar_later()
+
+    def _toon_nu(self, pad: str | None) -> None:
+        for m in (self.m_nummers, self.m_detail):
+            m.zet_huidig(pad)
+        if pad is None:
+            self._nu_teksten = ("", "")
+            self.n_titel.setText("")
+            self.n_artiest.setText("")
+            self.n_hoes.setPixmap(leeg_hoesje(56))
+            self.setWindowTitle(appnaam())
+            self.tijdbalk.leeg()
+        else:
+            n = self.nummer(pad)
+            self._nu_teksten = (n.toon_titel, f"{n.toon_artiest} — {n.toon_album}" if n.album else n.toon_artiest)
+            self._kort_nu()
+            self.n_titel.setToolTip(n.toon_titel)
+            self.n_hoes.setPixmap(self.hoes_van(pad, 56))
+            self.setWindowTitle(f"{n.toon_titel} – {appnaam()}")
+        if self.stapel.currentWidget() is self.p_wachtrij:
+            self.vul_wachtrij()
+        self._knoppen_bij()
+
+    def _kort_nu(self) -> None:
+        """De titel en artiest onderin, ingekort met '…' als ze niet passen."""
+        titel, sub = getattr(self, "_nu_teksten", ("", ""))
+        breedte = max(40, self.n_tekst.width())
+        self.n_titel.setText(self.n_titel.fontMetrics().elidedText(titel, Qt.TextElideMode.ElideRight, breedte))
+        self.n_artiest.setText(self.n_artiest.fontMetrics().elidedText(sub, Qt.TextElideMode.ElideRight, breedte))
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        QTimer.singleShot(0, self._kort_nu)
+
+    def speel_pauze(self) -> None:
+        staat = self.speler.playbackState()
+        if staat == QMediaPlayer.PlaybackState.PlayingState:
+            self.speler.pause()
+            return
+        if self.speler.source().isEmpty() or self.wachtrij.huidig is None:
+            if self.wachtrij.huidig is None and len(self.wachtrij):
+                self.wachtrij.pos = 0
+            if self.wachtrij.huidig is not None:
+                self.laad_huidig(spelen=True)
+                return
+            if self.m_nummers.rijen:
+                self.speel_lijst(self.m_nummers.rijen, 0)
+            return
+        self.speler.play()
+
+    def stop(self) -> None:
+        self.speler.stop()
+
+    def volgende(self) -> None:
+        if self.wachtrij.volgende() is None:
+            # Aan het eind (zonder herhalen): stoppen, klaar om opnieuw te beginnen.
+            self.speler.stop()
+            self._knoppen_bij()
+            return
+        self.laad_huidig(spelen=True)
+
+    def vorige(self) -> None:
+        voor = (self.wachtrij.pos, self.wachtrij.huidig_index)
+        if self.wachtrij.vorige(self.speler.position()) is None:
+            return
+        if (self.wachtrij.pos, self.wachtrij.huidig_index) == voor:
+            # Hetzelfde nummer: terug naar het begin ervan.
+            self.speler.setPosition(0)
+            if self.speler.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
+                self.speler.play()
+            return
+        self.laad_huidig(spelen=True)
+
+    def zet_shuffle(self, aan: bool) -> None:
+        self.wachtrij.zet_shuffle(aan)
+        self.inst["shuffle"] = aan
+        self._knoppen_bij()
+        self.vul_wachtrij()
+        self._bewaar_later()
+
+    def wissel_herhaal(self) -> None:
+        self.inst["herhaal"] = self.wachtrij.volgende_herhaal()
+        self._knoppen_bij()
+        self._bewaar_later()
+
+    def _knoppen_bij(self) -> None:
+        speelt = self.speler.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+        self.k_speel.setIcon(lijn_icoon("pauze" if speelt else "afspelen", "accent_tekst", 22, gekozen=None))
+        self.k_speel.setToolTip(t("Pauze (spatie)", "Pause (space)") if speelt else t("Afspelen (spatie)",
+                                                                                   "Play (space)"))
+        self.k_speel.setAccessibleName(self.k_speel.toolTip())
+        self.k_shuffle.setChecked(self.wachtrij.shuffle)
+        self.k_shuffle.setIcon(lijn_icoon("shuffle", "accent" if self.wachtrij.shuffle else "tekst2", 20, gekozen=None))
+        h = self.wachtrij.herhaal
+        self.k_herhaal.setChecked(h != "uit")
+        self.k_herhaal.setIcon(lijn_icoon("herhaal_een" if h == "een" else "herhaal",
+                                          "tekst2" if h == "uit" else "accent", 20, gekozen=None))
+        self.k_herhaal.setToolTip({"uit": t("Herhalen: uit (Ctrl+T)", "Repeat: off (Ctrl+T)"),
+                                   "alles": t("Herhalen: alles (Ctrl+T)", "Repeat: all (Ctrl+T)"),
+                                   "een": t("Herhalen: dit nummer (Ctrl+T)", "Repeat: this song (Ctrl+T)")}[h])
+        heeft = len(self.wachtrij) > 0
+        self.k_vorige.setEnabled(heeft)
+        self.k_volgende.setEnabled(heeft)
+
+    def _status(self, status) -> None:
+        S = QMediaPlayer.MediaStatus
+        if status in (S.LoadedMedia, S.BufferedMedia):
+            if status == S.BufferedMedia:
+                self._fouten = 0
+            if self._herstel_positie:
+                self.speler.setPosition(self._herstel_positie)
+                self._herstel_positie = 0
+        elif status == S.EndOfMedia:
+            pad = self.wachtrij.volgende(vanzelf=True)
+            if pad is None:
+                self.speler.stop()
+                self._knoppen_bij()
+            elif self.wachtrij.herhaal == "een":
+                self.speler.setPosition(0)
+                self.speler.play()
+            else:
+                self.laad_huidig(spelen=True)
+
+    def _fout(self, _fout, tekst: str) -> None:
+        pad = self.wachtrij.huidig
+        naam = self.nummer(pad).toon_titel if pad else ""
+        self.melding(t(f"'{naam}' kan niet afgespeeld worden.", f"'{naam}' cannot be played."), "fout")
+        self._fouten += 1
+        # Naar het volgende nummer, maar niet eindeloos als niets wil spelen.
+        if self._fouten < len(self.wachtrij) and self.wachtrij.volgende() is not None:
+            QTimer.singleShot(0, lambda: self.laad_huidig(spelen=True))
+        else:
+            self.speler.stop()
+
+    def _duur_bekend(self, ms: int) -> None:
+        pad = self.wachtrij.huidig
+        if pad and ms > 0:
+            self.bib.werk_bij(pad, ms / 1000)
+
+    def _volume(self, waarde: int, uit: bool) -> None:
+        self.audio.setMuted(uit)
+        sp.zet_volume(self.audio, waarde)
+        self.inst["volume"] = waarde
+        self._bewaar_later()
+
+    def wis_wachtrij(self) -> None:
+        self.speler.stop()
+        self.speler.setSource(QUrl())
+        self.wachtrij.wis()
+        self._toon_nu(None)
+        self.vul_wachtrij()
+        self._bewaar_later()
+
+    def _wachtrij_gekozen(self, it: QListWidgetItem) -> None:
+        self.wachtrij.ga_naar(it.data(DATA))
+        self._fouten = 0
+        self.laad_huidig(spelen=True)
+        self.vul_wachtrij()
+
+    def verwijder_uit_wachtrij(self, items: list[int]) -> None:
+        speelde = False
+        for item in sorted(set(items), reverse=True):
+            speelde = self.wachtrij.verwijder(item) or speelde
+        if speelde:
+            if self.wachtrij.huidig is not None:
+                self.laad_huidig(spelen=self.speler.playbackState() == QMediaPlayer.PlaybackState.PlayingState)
+            else:
+                self.wis_wachtrij()
+        self.vul_wachtrij()
+        self._knoppen_bij()
+        self._bewaar_later()
+
+    def _wachtrij_menu(self, punt) -> None:
+        items = [it.data(DATA) for it in self.v_wachtrij.selectedItems()]
+        if not items:
+            return
+        m = QMenu(self)
+        a = m.addAction(lijn_icoon("afspelen", "tekst", 18, gekozen=None), t("Afspelen", "Play"))
+        a.triggered.connect(lambda: self._wachtrij_gekozen(self.v_wachtrij.currentItem()))
+        a = m.addAction(lijn_icoon("kruis", "tekst", 18, gekozen=None), t("Uit de wachtrij halen", "Remove from queue"))
+        a.triggered.connect(lambda: self.verwijder_uit_wachtrij(items))
+        m.exec(self.v_wachtrij.viewport().mapToGlobal(punt))
+
+    def _nummer_menu(self, view: QTreeView, punt) -> None:
+        model: NummerModel = view.model()
+        rijen = sorted({i.row() for i in view.selectionModel().selectedRows()})
+        if not rijen:
+            return
+        paden = [model.rijen[r].pad for r in rijen]
+        m = QMenu(self)
+        a = m.addAction(lijn_icoon("afspelen", "tekst", 18, gekozen=None), t("Afspelen", "Play"))
+        a.triggered.connect(lambda: self.speel_lijst([model.rijen[r] for r in rijen], 0) if len(rijen) > 1
+                            else self.speel_lijst(model.rijen, rijen[0]))
+        a = m.addAction(lijn_icoon("volgende_nummer", "tekst", 18, gekozen=None), t("Hierna afspelen", "Play next"))
+        a.triggered.connect(lambda: self.voeg_toe(paden, hierna=True))
+        a = m.addAction(lijn_icoon("plus", "tekst", 18, gekozen=None), t("Aan wachtrij toevoegen", "Add to queue"))
+        a.triggered.connect(lambda: self.voeg_toe(paden))
+        m.addSeparator()
+        a = m.addAction(lijn_icoon("map_open", "tekst", 18, gekozen=None), t("Laten zien in Bestanden", "Show in Files"))
+        a.triggered.connect(lambda: start("bugos-files", paden[0]))
+        m.exec(view.viewport().mapToGlobal(punt))
+
+    # --------------------------------------------------------------------------------------------- van buiten
+    def open_paden(self, paden: list[str]) -> None:
+        """Dubbelklik in Bestanden (of erop slepen): die nummers spelen. Een map: alles erin."""
+        bestanden: list[str] = []
+        for p in paden:
+            p = os.path.abspath(p)
+            if os.path.isdir(p):
+                bestanden.extend(mz.Bibliotheek.zoek_bestanden([p]))
+            elif os.path.isfile(p):
+                bestanden.append(p)
+        bestanden = [b for b in bestanden if mz.is_muziek(b)] or [b for b in bestanden if os.path.isfile(b)]
+        if not bestanden:
+            self.melding(t("Daar staat geen muziek in.", "There is no music in there."), "let_op")
+            self.toon("nummers")
+            return
+        self.speel_lijst([self.nummer(b) for b in bestanden], 0, shuffle=False if len(bestanden) > 1 else None)
+        self.toon("wachtrij")
+
+    def tweede_start(self, args: list[str]) -> None:
+        paden = [a for a in args if a and not a.startswith("-")]
+        if paden:
+            self.open_paden(paden)
+
+    def dragEnterEvent(self, e) -> None:  # noqa: N802
+        if e.mimeData().hasUrls() and any(u.isLocalFile() for u in e.mimeData().urls()):
+            e.acceptProposedAction()
+
+    def dropEvent(self, e) -> None:  # noqa: N802
+        paden = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+        if paden:
+            e.acceptProposedAction()
+            self.open_paden(paden)
+
+    # --------------------------------------------------------------------------------------------- overig
+    def _naar_zoeken(self) -> None:
+        self.toon("nummers")
+        self.zoekveld.setFocus()
+        self.zoekveld.selectAll()
+
+    def melding(self, tekst: str, soort: str = "info") -> None:
+        self.banner.zet(tekst, soort)
+        self.banner_rand.setVisible(bool(tekst))
+        if tekst:
+            self._melding_klok.start()
+
+    def _bewaar_later(self) -> None:
+        self._bewaar_klok.start()
+
+    def bewaar(self) -> None:
+        data = {k: self.inst[k] for k in mz.STANDAARD}
+        data["volume"] = self.volume.waarde
+        data["shuffle"] = self.wachtrij.shuffle
+        data["herhaal"] = self.wachtrij.herhaal
+        data["positie"] = int(self.speler.position()) if self.wachtrij.huidig else 0
+        data["wachtrij"] = self.wachtrij.naar_dict()
+        mz.bewaar_json(INSTELLINGEN, data)
+
+    def closeEvent(self, e) -> None:  # noqa: N802
+        self.bewaar()
+        if self.zoeker is not None:
+            self.zoeker.gestopt = True
+            self.zoeker.wait(3000)
+        self.speler.stop()
+        e.accept()
+
+
+def main() -> int:
+    app = maak_app("bugos-muziek", "bugos-muziek.desktop", sys.argv, een_keer=True)
+    venster = Muziek(sys.argv[1:])
+    return uitvoeren(app, venster)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

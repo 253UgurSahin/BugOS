@@ -1,0 +1,184 @@
+"""Bouwstenen voor de spelers van BugOS (Muziek en Video's): de tijdbalk en het volume.
+
+  Tijdbalk(speler)   een schuif met de tijd ervoor en de duur erachter; klik ergens om erheen te gaan
+  Volume()           een luidsprekerknop (geluid uit/aan) met een schuif ernaast
+  zet_volume(audio, 0..100)  hoe hard, zoals het oor het hoort (niet rechtlijnig)
+"""
+from __future__ import annotations
+
+from bugos_ui import K, label, lijn_icoon, ronde_knop, t
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtWidgets import QHBoxLayout, QSlider, QStyle, QStyleOptionSlider, QWidget
+
+
+def tijd_tekst(ms: int) -> str:
+    s = max(0, int(ms // 1000))
+    u, rest = divmod(s, 3600)
+    m, s = divmod(rest, 60)
+    return f"{u}:{m:02d}:{s:02d}" if u else f"{m}:{s:02d}"
+
+
+def zet_volume(audio, waarde: int) -> None:
+    """0..100 zoals je het hoort -> het lineaire volume van Qt. 50 klinkt dan echt als half zo hard."""
+    v = max(0, min(100, waarde)) / 100
+    try:
+        from PySide6.QtMultimedia import QtAudio
+        lin = QtAudio.convertVolume(v, QtAudio.VolumeScale.LogarithmicVolumeScale,
+                                    QtAudio.VolumeScale.LinearVolumeScale)
+    except (ImportError, AttributeError):
+        lin = v * v
+    audio.setVolume(lin)
+
+
+class Schuif(QSlider):
+    """Een schuif waar een klik meteen naar die plek springt (niet stapje voor stapje, zoals Qt standaard doet)."""
+    gesprongen = Signal(int)
+
+    def __init__(self, richting=Qt.Orientation.Horizontal):
+        super().__init__(richting)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def _waarde_bij(self, x: float) -> int:
+        opt = QStyleOptionSlider()
+        self.initStyleOption(opt)
+        groef = self.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt,
+                                            QStyle.SubControl.SC_SliderGroove, self)
+        knop = self.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt,
+                                           QStyle.SubControl.SC_SliderHandle, self)
+        begin = groef.x() + knop.width() / 2
+        breedte = max(1, groef.width() - knop.width())
+        return QStyle.sliderValueFromPosition(self.minimum(), self.maximum(), int(x - begin), int(breedte))
+
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton and self.maximum() > self.minimum():
+            waarde = self._waarde_bij(e.position().x())
+            self.setValue(waarde)
+            self.gesprongen.emit(waarde)
+        super().mousePressEvent(e)
+
+
+class Tijdbalk(QWidget):
+    """'1:23 ━━━━●──── 4:05' voor een QMediaPlayer. Slepen of klikken gaat naar die plek."""
+
+    def __init__(self, speler=None):
+        super().__init__()
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        self.nu = label("0:00", "klein", wrap=False)
+        self.totaal = label("0:00", "klein", wrap=False)
+        for lab in (self.nu, self.totaal):
+            lab.setMinimumWidth(self.nu.fontMetrics().horizontalAdvance("00:00:00"))
+        self.nu.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.schuif = Schuif()
+        self.schuif.setObjectName("tijdschuif")
+        self.schuif.setRange(0, 0)
+        self.schuif.setAccessibleName(t("Waar je bent in het nummer", "Position"))
+        self.schuif.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.schuif.setPageStep(10000)
+        self.schuif.sliderMoved.connect(lambda v: self.nu.setText(tijd_tekst(v)))
+        self.schuif.sliderReleased.connect(lambda: self._ga(self.schuif.value()))
+        self.schuif.gesprongen.connect(self._ga)
+        lay.addWidget(self.nu)
+        lay.addWidget(self.schuif, 1)
+        lay.addWidget(self.totaal)
+        self.speler = None
+        if speler is not None:
+            self.zet_speler(speler)
+
+    def zet_speler(self, speler) -> None:
+        self.speler = speler
+        speler.durationChanged.connect(self._duur)
+        speler.positionChanged.connect(self._positie)
+        speler.seekableChanged.connect(lambda kan: self.schuif.setEnabled(kan))
+
+    def _duur(self, ms: int) -> None:
+        self.schuif.setRange(0, max(0, ms))
+        self.totaal.setText(tijd_tekst(ms))
+
+    def _positie(self, ms: int) -> None:
+        if not self.schuif.isSliderDown():
+            self.schuif.blockSignals(True)
+            self.schuif.setValue(ms)
+            self.schuif.blockSignals(False)
+            self.nu.setText(tijd_tekst(ms))
+
+    def _ga(self, ms: int) -> None:
+        if self.speler is not None:
+            self.speler.setPosition(ms)
+        self.nu.setText(tijd_tekst(ms))
+
+    def leeg(self) -> None:
+        self.schuif.setRange(0, 0)
+        self.nu.setText("0:00")
+        self.totaal.setText("0:00")
+
+
+class Volume(QWidget):
+    """Luidspreker (klik: geluid uit of aan) en een schuif. Signaal veranderd(waarde 0..100, uit)."""
+    veranderd = Signal(int, bool)
+
+    def __init__(self, waarde: int = 70):
+        super().__init__()
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        self.uit = False
+        self.knop = ronde_knop("geluid", t("Geluid uit (F7)", "Mute (F7)"), klein=True)
+        self.knop.clicked.connect(self.wissel)
+        self.schuif = Schuif()
+        self.schuif.setObjectName("volumeschuif")
+        self.schuif.setRange(0, 100)
+        self.schuif.setValue(waarde)
+        self.schuif.setFixedWidth(110)
+        self.schuif.setAccessibleName(t("Volume", "Volume"))
+        self.schuif.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.schuif.valueChanged.connect(self._schuif)
+        lay.addWidget(self.knop)
+        lay.addWidget(self.schuif)
+        self._icoon()
+
+    @property
+    def waarde(self) -> int:
+        return self.schuif.value()
+
+    def zet(self, waarde: int) -> None:
+        self.schuif.setValue(max(0, min(100, waarde)))
+
+    def stap(self, delta: int) -> None:
+        self.uit = False
+        self.zet(self.waarde + delta)
+        self._icoon()
+        self.veranderd.emit(self.waarde, self.uit)
+
+    def wissel(self) -> None:
+        self.uit = not self.uit
+        self._icoon()
+        self.veranderd.emit(self.waarde, self.uit)
+
+    def _schuif(self, _v: int) -> None:
+        if self.uit:
+            self.uit = False
+        self._icoon()
+        self.veranderd.emit(self.waarde, self.uit)
+
+    def _icoon(self) -> None:
+        stil = self.uit or self.waarde == 0
+        self.knop.setIcon(lijn_icoon("geluid_uit" if stil else "geluid", "tekst2", 20, gekozen=None))
+        self.knop.setIconSize(QSize(20, 20))
+        self.knop.setToolTip(t("Geluid aan (F7)", "Unmute (F7)") if self.uit else t("Geluid uit (F7)", "Mute (F7)"))
+        self.schuif.setToolTip(t(f"Volume {self.waarde}%", f"Volume {self.waarde}%"))
+
+
+def schuif_stijl() -> str:
+    """De stijl van de schuiven: dun, rood waar je al bent."""
+    return f"""
+        QSlider#tijdschuif::groove:horizontal, QSlider#volumeschuif::groove:horizontal {{
+            height: 4px; background: {K['rand']}; border-radius: 2px; }}
+        QSlider#tijdschuif::sub-page:horizontal, QSlider#volumeschuif::sub-page:horizontal {{
+            background: {K['accent']}; border-radius: 2px; }}
+        QSlider#tijdschuif::handle:horizontal, QSlider#volumeschuif::handle:horizontal {{
+            background: {K['vlak']}; border: 2px solid {K['accent']}; width: 10px; height: 10px; margin: -5px 0;
+            border-radius: 7px; }}
+        QSlider#tijdschuif::handle:horizontal:disabled {{ border-color: {K['rand_sterk']}; }}
+    """

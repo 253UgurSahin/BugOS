@@ -124,8 +124,9 @@ def app_mappen() -> list[Path]:
 # Programma's die een gewone naam krijgen in het startmenu (Flatpaks kun je bij het bouwen niet aanpassen), met
 # een uitleg in gewone woorden eronder. De oude naam blijft vindbaar met zoeken.
 EIGEN_NAMEN = {
-    # (Gwenview, Okular, KCalc en Ark staan hier niet meer: 'Foto's', 'PDF-lezer', 'Rekenmachine' en 'Uitpakken'
-    # zijn die van BugOS zelf. Haal je er een uit de Winkel, dan heet hij gewoon zo: anders had je er twee.)
+    # (Gwenview, Okular, KCalc, Ark en Elisa staan hier niet meer: 'Foto's', 'PDF-lezer', 'Rekenmachine',
+    # 'Uitpakken' en 'Muziek' zijn die van BugOS zelf. Haal je er een uit de Winkel, dan heet hij gewoon zo: anders
+    # had je er twee.)
     "org.kde.spectacle.desktop": ("Schermafbeelding (KDE)", "Screenshot (KDE)", "Een foto van je scherm maken",
                                   "Take a picture of your screen"),
     "org.kde.konsole.desktop": ("Terminal", "Terminal", "Opdrachten typen (voor gevorderden)",
@@ -134,7 +135,6 @@ EIGEN_NAMEN = {
     # zet je hem zelf terug, dan heet hij gewoon KWrite). Kate is voor programmeurs en zegt dat ook (A-14).
     "org.kde.kate.desktop": ("Kate (voor programmeurs)", "Kate (for programmers)", "Code en tekst bewerken",
                              "Edit code and text"),
-    "org.kde.elisa.desktop": ("Muziek", "Music", "Je muziek afspelen", "Play your music"),
     "org.kde.haruna.desktop": ("Video's", "Videos", "Video's afspelen", "Play videos"),
     # (Filelight staat hier niet meer: 'Wat de meeste ruimte inneemt' zit nu in Bestanden > Deze computer, Hulp
     # opent dat, en het startmenu laat Filelight niet meer zien. Installeer je hem zelf uit de Winkel, dan heet hij

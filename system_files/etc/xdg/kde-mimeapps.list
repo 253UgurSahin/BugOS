@@ -50,6 +50,22 @@ application/x-bzip2=bugos-uitpakken.desktop;org.kde.ark.desktop;
 application/x-xz=bugos-uitpakken.desktop;org.kde.ark.desktop;
 application/zstd=bugos-uitpakken.desktop;org.kde.ark.desktop;
 application/x-cd-image=bugos-uitpakken.desktop;org.kde.ark.desktop;
+# Muziek opent in Muziek van BugOS zelf (bugos-muziek), zoals Mediaspeler in Windows. Haal je Elisa uit de
+# Winkel, dan staat die als tweede keus in 'Openen met'.
+audio/mpeg=bugos-muziek.desktop;org.kde.elisa.desktop;
+audio/flac=bugos-muziek.desktop;org.kde.elisa.desktop;
+audio/x-flac=bugos-muziek.desktop;org.kde.elisa.desktop;
+audio/ogg=bugos-muziek.desktop;org.kde.elisa.desktop;
+audio/x-vorbis+ogg=bugos-muziek.desktop;org.kde.elisa.desktop;
+audio/opus=bugos-muziek.desktop;org.kde.elisa.desktop;
+audio/x-opus+ogg=bugos-muziek.desktop;org.kde.elisa.desktop;
+audio/mp4=bugos-muziek.desktop;org.kde.elisa.desktop;
+audio/x-m4a=bugos-muziek.desktop;org.kde.elisa.desktop;
+audio/aac=bugos-muziek.desktop;org.kde.elisa.desktop;
+audio/x-wav=bugos-muziek.desktop;org.kde.elisa.desktop;
+audio/vnd.wave=bugos-muziek.desktop;org.kde.elisa.desktop;
+audio/x-ms-wma=bugos-muziek.desktop;org.kde.elisa.desktop;
+audio/x-aiff=bugos-muziek.desktop;org.kde.elisa.desktop;
 # Internet: geen vaste browser. bugos-browser zet de browser die je in Welkom kiest als standaard (in je eigen
 # ~/.config/mimeapps.list). Kies je niets, dan neemt KDE de browser die je later installeert.
 # Een .txt opent in de eigen BugOS Teksteditor (zoals Kladblok), niet in Kate voor programmeurs (A-14). KWrite

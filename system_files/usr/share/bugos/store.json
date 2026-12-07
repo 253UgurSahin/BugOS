@@ -43,7 +43,7 @@
 
     {"id": "org.videolan.VLC", "naam": "VLC", "cat": ["muziek", "aanbevolen"], "nl": "Speelt elke film en elk muziekbestand af.", "en": "Plays every movie and music file."},
     {"id": "com.spotify.Client", "naam": "Spotify", "cat": ["muziek", "aanbevolen"], "nl": "Muziek en podcasts.", "en": "Music and podcasts."},
-    {"id": "org.kde.elisa", "naam": "Elisa", "cat": ["muziek"], "nl": "Je eigen muziek afspelen.", "en": "Play your own music."},
+    {"id": "org.kde.elisa", "naam": "Elisa", "cat": ["muziek"], "nl": "Muziekspeler van KDE, met afspeellijsten en radio. (Je muziek afspelen kan BugOS zelf al.)", "en": "KDE's music player, with playlists and radio. (BugOS can already play your music.)"},
     {"id": "org.audacityteam.Audacity", "naam": "Audacity", "cat": ["muziek"], "nl": "Geluid opnemen en bewerken.", "en": "Record and edit audio."},
     {"id": "org.kde.haruna", "naam": "Haruna", "cat": ["muziek"], "nl": "Eenvoudige videospeler.", "en": "Simple video player."},
     {"id": "tv.kodi.Kodi", "naam": "Kodi", "cat": ["muziek"], "nl": "Je films, series en muziek op de tv.", "en": "Your movies, shows and music on the TV."},
