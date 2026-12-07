@@ -1,0 +1,49 @@
+#!/usr/bin/python3
+"""BugOS Print window for the portal: Flatpak and GTK apps that print get this instead of KDE's print window.
+
+bugos-portal starts it and gives it one line of JSON on stdin (see bugos_print.py); the answer is one line of JSON
+on stdout. It only chooses; the printing itself is done by bugos-portal (lp) once the app sent the document.
+
+    bugos-print --request-on-stdin
+    bugos-print --preview          to see what it looks like (prints the answer)
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_print as bp  # noqa: E402
+from bugos_print_dialog import PrintDialog  # noqa: E402
+from bugos_ui import maak_app  # noqa: E402
+
+
+def main() -> int:
+    if "--preview" in sys.argv[1:]:
+        request = {"title": "Invoice March", "page_count": 4, "current": True}
+    elif "--request-on-stdin" in sys.argv[1:]:
+        try:
+            request = json.loads(sys.stdin.readline() or "{}")
+        except ValueError:
+            request = {}
+    else:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    app = maak_app("bugos-print", "bugos-print", sys.argv[:1])
+    d = PrintDialog(request)
+    d.show()
+    d.raise_()
+    d.activateWindow()
+    if d.exec():
+        answer = d.choice()
+    else:
+        answer = bp.Choice(result="cancel")
+    print(answer.as_json(), flush=True)
+    app.quit()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

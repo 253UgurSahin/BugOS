@@ -225,6 +225,7 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
 | **Openen en Opslaan als** (in elke app, zoals in Windows) | `bugos-kiezen` (het venster), `/usr/libexec/bugos-portal` (de portal-dienst), regels in `bugos_kiezen.py` | Het bestandsvenster van KDE (blijft de reserve) | `tools/test_kiezen.py` |
 | **Wachtwoord voor beheerderstaken** (zoals Gebruikersaccountbeheer) | `bugos-wachtwoord` (het venster), `/usr/libexec/bugos-polkit-agent` (de polkit-agent), regels in `bugos_polkit.py` | Het wachtwoordvenster van KDE (polkit-kde-agent, blijft de reserve) | `tools/test_wachtwoord.py` |
 | **App stopped working** (like "X has stopped working" in Windows) | `bugos-app-stopped` (the window), `/usr/libexec/bugos-crash-launcher` (receives the crash), logic in `bugos_crash.py` | DrKonqi (stays as the safety net) | `tools/test_crash.py` |
+| **Print** (the print window, like in Windows) | `bugos-print` (the window), `/usr/libexec/bugos-portal` (the portal's Print), logic in `bugos_print.py`, window in `bugos_print_dialog.py` | KDE's print window (stays as the safety net) | `tools/test_print.py` |
 
 Overal in BugOS: lijsten met kolommen (Muziek, Uitpakken, Back-up) hebben een rustige, platte kop in plaats van
 het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._stijlblad`).
@@ -376,6 +377,17 @@ het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._
   an entry we cannot read, or a window that does not start, goes to KDE's own launcher with exactly the same
   packets on a fresh socket of the same kind as fd 3 (with `LISTEN_FDS`/`LISTEN_PID` like systemd sets them). Want
   DrKonqi back: create `~/.config/bugos/drkonqi` (or set `BUGOS_CRASH=kde`).
+- Print: apps that print through xdg-desktop-portal (Flatpaks, GTK and Chromium-based apps) get BugOS's window.
+  The portal's `PreparePrint` shows `bugos-print`: the printer (the default first, with its state in plain words:
+  ready, not reachable, paused), Save as PDF, copies, pages ('1-3, 5'; a wrong range says why and turns Print off),
+  paper and orientation, colour and two-sided (only when the printer can). The app gets GTK's settings and page
+  setup back plus our token; its `Print` call with that token sends the document straight to `lp` (with the
+  printer's own PPD names for duplex and colour when it has them), or saves it as a PDF (in Documents by default).
+  A `Print` without `PreparePrint` shows the window first. Safety net: a token we did not hand out, a window that
+  does not start, or three failures in a row go to KDE's Print portal with the same file descriptor. Want KDE's
+  window back: create `~/.config/bugos/print-kde` (or set `BUGOS_PRINT=kde`). Qt and KDE apps that print
+  themselves still show Qt's own print window; the KWallet password prompt, the screen-share picker and the KDE
+  modules under Settings > Advanced also stay KDE's, because KDE offers no way to put another window in their place.
 - Nog niet op een echte computer getest; wel volledig zonder scherm (offscreen) en op plaatjes nagekeken.
 
 ## Android-apps (gebouwd 2026-11-24)

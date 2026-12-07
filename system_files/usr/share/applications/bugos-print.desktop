@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Print
+Name[nl]=Afdrukken
+Comment=The print window apps show when you print
+Comment[nl]=Het afdrukvenster dat apps laten zien als je afdrukt
+Exec=bugos-print --preview
+Icon=document-print
+NoDisplay=true
+Categories=System;Qt;
+StartupWMClass=bugos-print

@@ -462,19 +462,22 @@ fi
 #     venster van KDE. De portal leest eerst /etc/xdg/xdg-desktop-portal/ en pas daarna /usr/share: daar komt dezelfde
 #     kde-portals.conf als die van KDE, met één regel erbij. 'bugos;kde': KDE blijft de reserve als bugos.portal ooit
 #     ontbreekt; loopt ons venster vast, dan vraagt bugos-portal het zelf aan KDE (zie /usr/libexec/bugos-portal).
-#     De rest (schermdelen, afdrukken, meldingen...) blijft bij KDE.
+#     Printing goes the same way (Print=bugos;kde: the BugOS Print window, bugos-print). The rest (screen sharing,
+#     notifications...) stays with KDE.
 mkdir -p /etc/xdg/xdg-desktop-portal
 if [ -f /usr/share/xdg-desktop-portal/kde-portals.conf ]; then
     awk '
-        /^\[/ { if (in_pref && !gedaan) { print "org.freedesktop.impl.portal.FileChooser=bugos;kde"; gedaan = 1 }
+        function ours() { print "org.freedesktop.impl.portal.FileChooser=bugos;kde"
+                          print "org.freedesktop.impl.portal.Print=bugos;kde" }
+        /^\[/ { if (in_pref && !gedaan) { ours(); gedaan = 1 }
                 in_pref = ($0 == "[preferred]") }
-        in_pref && /^org\.freedesktop\.impl\.portal\.FileChooser=/ { next }
+        in_pref && /^org\.freedesktop\.impl\.portal\.(FileChooser|Print)=/ { next }
         { print }
-        END { if (!gedaan) { if (!in_pref) print "[preferred]"; print "org.freedesktop.impl.portal.FileChooser=bugos;kde" } }
+        END { if (!gedaan) { if (!in_pref) print "[preferred]"; ours() } }
     ' /usr/share/xdg-desktop-portal/kde-portals.conf >/etc/xdg/xdg-desktop-portal/kde-portals.conf
 else
     printf '%s\n' '[preferred]' 'default=kde' 'org.freedesktop.impl.portal.FileChooser=bugos;kde' \
-        >/etc/xdg/xdg-desktop-portal/kde-portals.conf
+        'org.freedesktop.impl.portal.Print=bugos;kde' >/etc/xdg/xdg-desktop-portal/kde-portals.conf
 fi
 
 # 4f. Het wachtwoordvenster voor beheerderstaken van BugOS zelf (bugos-polkit-agent en bugos-wachtwoord), in plaats van

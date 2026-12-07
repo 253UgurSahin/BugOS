@@ -1,0 +1,343 @@
+#!/usr/bin/env python3
+"""Test of the BugOS Print window (bugos_print.py, bugos_print_dialog.py, bugos-print) and the portal's Print
+(bugos-portal): page ranges, what the app gets back, the lp command, saving as PDF, the window, and the whole way
+over D-Bus (PreparePrint, then Print with the document; the safety net to KDE).
+
+Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_print.py
+
+The D-Bus part needs a python with python3-gi (BUGOS_GI_PYTHON=/usr/bin/python3.12 if this one has none), and
+dbus-daemon. Without them that part is skipped.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+ROOT = Path(__file__).resolve().parent.parent
+PY = ROOT / "system_files/usr/lib/bugos/python"
+TMP = Path(tempfile.mkdtemp(prefix="bugos-print-test-"))
+HOME = TMP / "home"
+(HOME / ".config/bugos").mkdir(parents=True)
+(HOME / "Documents").mkdir()
+os.environ.pop("LC_ALL", None)
+os.environ.pop("BUGOS_PRINT", None)
+os.environ.update(HOME=str(HOME), XDG_CONFIG_HOME=str(HOME / ".config"), XDG_RUNTIME_DIR=str(TMP), LANG="nl_NL.UTF-8",
+                  LANGUAGE="nl", BUGOS_PYTHON=str(PY), BUGOS_THEMA="licht", BUGOS_MEERDERE="1",
+                  BUGOS_INSTELLINGEN_VOORBEELD="1")
+sys.path.insert(0, str(PY))
+
+import bugos_print as bp  # noqa: E402
+
+fouten = 0
+
+
+def klopt(cond: bool, text: str) -> None:
+    global fouten
+    print(("OK    " if cond else "FOUT  ") + text, flush=True)
+    if not cond:
+        fouten += 1
+
+
+print("== 1. the rules")
+klopt(bp.parse_ranges("1-3, 5") == [(1, 3), (5, 5)] and bp.parse_ranges("2-", 6) == [(2, 6)]
+      and bp.parse_ranges("-2") == [(1, 2)] and bp.parse_ranges("4;7") == [(4, 4), (7, 7)]
+      and bp.parse_ranges("1–2") == [(1, 2)],
+      "pages: '1-3, 5', '2-' (to the end), '-2', a semicolon, a long dash")
+klopt(bp.parse_ranges("") is None and bp.parse_ranges("3-1") is None and bp.parse_ranges("0") is None
+      and bp.parse_ranges("a") is None and bp.parse_ranges("2-") is None and bp.parse_ranges("1-9", 4) is None
+      and bp.parse_ranges("-") is None,
+      "pages: empty, backwards, page 0, letters, '2-' without a page count, past the end, a lone dash: refused")
+klopt(bp.gtk_ranges([(1, 3), (5, 5)]) == "0-2,4" and bp.from_gtk_ranges("0-2,4") == "1-3, 5"
+      and bp.cups_ranges([(1, 3), (5, 5)]) == "1-3,5", "pages: GTK counts from 0, CUPS and you from 1")
+
+req = bp.request_from_portal("org.gnome.TextEditor", "Brief", {"printer": "HP_LaserJet", "n-copies": "3",
+                             "print-pages": "ranges", "page-ranges": "1-2", "duplex": "horizontal",
+                             "use-color": "false"},
+                             {"Orientation": "landscape", "Name": "na_letter"}, {"modal": True})
+klopt(req["printer"] == "HP_LaserJet" and req["copies"] == 3 and req["pages"] == "ranges" and req["ranges"] == "2-3"
+      and req["two_sided"] and req["color"] is False and req["orientation"] == "landscape" and req["paper"] == "Letter"
+      and req["title"] == "Brief", "portal -> request: printer, copies, pages, sides, colour, orientation, paper")
+klopt(bp.request_from_portal("", "", {"n-copies": "lots"}, {}, {})["copies"] == 1
+      and bp.clean_request({"copies": 5000, "pages": "weird", "two_sided": "yes"}) == {
+          "title": "", "app": "", "current": False, "page_count": 0, "copies": 999},
+      "request: nonsense becomes safe defaults")
+
+c = bp.Choice(printer="HP_LaserJet", copies=2, pages="ranges", ranges="2-3", orientation="landscape",
+              two_sided=True, color=False, paper="A4")
+s = bp.portal_settings(c)
+klopt(s["printer"] == "HP_LaserJet" and s["n-copies"] == "2" and s["print-pages"] == "ranges"
+      and s["page-ranges"] == "1-2" and s["duplex"] == "horizontal" and s["use-color"] == "false"
+      and s["orientation"] == "landscape" and s["paper-format"] == "iso_a4" and s["paper-width"] == "210",
+      "choice -> settings for the app (all text, GTK's names)")
+ps = bp.portal_page_setup(c, {"MarginTop": 10.0, "MarginLeft": "x"})
+klopt(ps["Name"] == "iso_a4" and ps["Width"] == 210.0 and ps["Height"] == 297.0 and ps["Orientation"] == "landscape"
+      and ps["MarginTop"] == 10.0 and ps["MarginLeft"] == bp.DEFAULT_MARGIN_MM, "choice -> page setup (mm, margins)")
+
+klopt(bp.read_answer('noise\n{"result": "print", "printer": "P", "copies": 4, "two_sided": true, '
+                     '"extra": {"ppd": {"color": {"kleur": "RGB", "zw": "Gray"}, "two_sided": {"een": "x;rm"}}}}')
+      == bp.Choice(printer="P", copies=4, two_sided=True, extra={"ppd": {"color": {"kleur": "RGB", "zw": "Gray"}}})
+      and bp.read_answer("") is None and bp.read_answer('{"result": "maybe"}') is None,
+      "answer: the last line of JSON; a printer name that looks like a command is dropped; nothing: None")
+
+cmd = bp.lp_command(c, "/tmp/doc.pdf", "Brief\nx", {"two_sided": {"een": "None", "twee": "DuplexNoTumble"},
+                                                    "color": {"kleur": "RGB", "zw": "Gray"}})
+klopt(cmd[:5] == ["lp", "-d", "HP_LaserJet", "-n", "2"] and "Duplex=DuplexNoTumble" in cmd
+      and "ColorModel=Gray" in cmd and "media=A4" in cmd and cmd[-2:] == ["--", "/tmp/doc.pdf"]
+      and "Brief x" in cmd and not any(x.startswith("page-ranges") for x in cmd),
+      "lp: printer, copies, the printer's own names for sides and colour; no page ranges (the app did that)")
+cmd = bp.lp_command(bp.Choice(printer="P", two_sided=True, color=False, pages="ranges", ranges="1,3"), "/f",
+                    apply_ranges=True)
+klopt("sides=two-sided-long-edge" in cmd and "print-color-mode=monochrome" in cmd and "page-ranges=1,3" in cmd,
+      "lp without a PPD: the standard IPP names; our own apps let CUPS pick the pages")
+
+p = bp.default_pdf_path("Factuur: maart/april", HOME / "Documents")
+klopt(p == HOME / "Documents/Factuur  maart april.pdf", f"PDF: a safe name in Documents ({p.name})")
+p.write_text("x")
+klopt(bp.default_pdf_path("Factuur: maart/april", HOME / "Documents").name == "Factuur  maart april (2).pdf"
+      and bp.default_pdf_path("", HOME / "Documents").name == "Document.pdf"
+      and bp.default_pdf_path("a.pdf", HOME / "Documents").name == "a.pdf",
+      "PDF: ' (2)' when taken, 'Document' without a title, no '.pdf.pdf'")
+src = TMP / "src.pdf"
+src.write_bytes(b"%PDF-1.4 hello")
+fd = os.open(src, os.O_RDONLY)
+os.lseek(fd, 5, 0)
+ok = bp.save_pdf(fd, str(HOME / "Documents/out.pdf"))
+klopt(ok and (HOME / "Documents/out.pdf").read_bytes() == b"%PDF-1.4 hello"
+      and not (HOME / "Documents/out.pdf.part").exists() and os.lseek(fd, 0, 1) >= 0,
+      "save: the whole document (from the start), via a temporary file")
+klopt(not bp.save_pdf(fd, str(TMP / "no/such/dir/x.pdf")), "save: an impossible place: False, nothing left behind")
+os.close(fd)
+klopt(not bp.kde_wanted(), "KDE's print window only if you ask for it")
+(HOME / ".config/bugos/print-kde").touch()
+klopt(bp.kde_wanted(), "~/.config/bugos/print-kde: KDE's print window")
+(HOME / ".config/bugos/print-kde").unlink()
+
+print("== 2. the window")
+import bugos_config as bi  # noqa: E402
+import bugos_ui  # noqa: E402
+from bugos_print_dialog import PDF, PrintDialog, printer_state  # noqa: E402
+
+app = bugos_ui.maak_app("bugos-print", "bugos-print", ["x"])
+d = PrintDialog({"title": "Factuur maart", "page_count": 4, "current": True})
+d.show()
+app.processEvents()
+klopt(d.printer.currentData() == "HP_LaserJet" and "standaard" in d.printer.currentText()
+      and d.printer.itemData(d.printer.count() - 1) == PDF and d.state.text() == "Klaar"
+      and d.ok_button.text() == "Afdrukken" and d.windowTitle() == "Afdrukken: Factuur maart",
+      "window: the default printer first and ready, 'Save as PDF' last")
+klopt(d.two_sided.isVisible() and d.color.isVisible() and d.ppd == {"two_sided": {"een": "None",
+      "twee": "DuplexNoTumble"}, "color": {"kleur": "RGB", "zw": "Gray"}} and d.paper.currentData() == "A4",
+      "window: this printer can do two sides and black and white; paper A4 (from lpoptions)")
+d.more.click()
+d.more.click()
+d.less.click()
+klopt(d.copies_value() == 2 and d.less.isEnabled(), "window: + + - gives 2 copies")
+d.set_copies(1)
+klopt(not d.less.isEnabled(), "window: 1 copy: the minus button is off")
+d.ranges.setText("2-3")
+klopt(d.pages.currentData() == "ranges" and d.ok_button.isEnabled(), "window: typing pages picks 'Kies pagina's'")
+d.ranges.setText("2-9")
+klopt(not d.ok_button.isEnabled() and d.range_error.isVisible() and "4 pagina's" in d.range_error.text(),
+      "window: page 9 of 4: a clear message and Print is off")
+d.ranges.setText("2-3")
+d.two_sided.setChecked(True)
+d.color.setCurrentIndex(1)
+ch = d.choice()
+klopt(ch.printer == "HP_LaserJet" and ch.ranges == "2-3" and ch.two_sided and not ch.color and ch.result == "print"
+      and ch.extra["ppd"]["color"]["zw"] == "Gray", "window: the choice (printer, pages, sides, colour, PPD names)")
+d.printer.setCurrentIndex(1)
+app.processEvents()
+klopt("Niet bereikbaar" in d.state.text() and not d.two_sided.isVisible() and d.paper.findData("4x6") < 0
+      and d.paper.findData("Photo4x6") >= 0,
+      "window: the Canon is not reachable (said plainly); no duplexer installed: no two sides; its own papers")
+d.printer.setCurrentIndex(d.printer.count() - 1)
+app.processEvents()
+ch = d.choice()
+klopt(d.ok_button.text() == "Opslaan" and not d.copies_box.isVisible() and not d.color.isVisible()
+      and d.where.isVisible() and d.where_label.text() == "Factuur maart.pdf"
+      and ch.result == "pdf" and ch.pdf_path.endswith("Documents/Factuur maart.pdf") and ch.printer == "",
+      "window: Save as PDF: no copies or colour, where it goes, and Save")
+d.close()
+
+d2 = PrintDialog({"printer": "Canon_PIXMA", "copies": 3, "orientation": "landscape", "color": False, "pages": "ranges",
+                  "ranges": "1"}, printers_fn=list, options_fn=lambda n: None)
+d2.show()
+app.processEvents()
+klopt(d2.printer.count() == 1 and d2.printer.currentData() == PDF and d2.no_printer.isVisible()
+      and d2.add_printer.isVisible(), "window: no printer yet: say so, offer to add one, Save as PDF still works")
+d3 = PrintDialog({"printer": "Canon_PIXMA", "copies": 3, "orientation": "landscape", "color": False})
+klopt(d3.printer.currentData() == "Canon_PIXMA" and d3.copies_value() == 3 and d3.orientation.currentData() ==
+      "landscape" and d3.color.currentData() is False, "window: what the app suggested is filled in")
+d4 = PrintDialog({}, printers_fn=lambda: (_ for _ in ()).throw(OSError("no cups")))
+klopt(d4.printer.count() == 1, "window: CUPS not answering: only Save as PDF, no crash")
+klopt(printer_state(bi.Printer("x", "x", "gestopt", False, gepauzeerd=True)).startswith("Gepauzeerd"),
+      "window: a paused printer says how to turn it back on")
+for w in (d2, d3, d4):
+    w.close()
+
+print("== 3. bugos-print (one line of JSON in, one out)")
+fake_choice = TMP / "fake_print.py"
+fake_choice.write_text(f"""
+import json, os, sys
+req = json.loads(sys.stdin.readline())
+open({str(TMP / 'print.log')!r}, "a").write(json.dumps(req) + "\\n")
+mode = open({str(TMP / 'mode')!r}).read().strip()
+if mode == "print":
+    print(json.dumps({{"result": "print", "printer": "HP_LaserJet", "copies": 2, "pages": "all", "ranges": "",
+                      "orientation": "portrait", "two_sided": False, "color": True, "paper": "A4", "pdf_path": "",
+                      "extra": {{"ppd": {{}}}}}}))
+elif mode == "pdf":
+    print(json.dumps({{"result": "pdf", "pdf_path": {str(HOME / 'Documents/saved.pdf')!r}, "paper": "A4"}}))
+elif mode == "cancel":
+    print(json.dumps({{"result": "cancel"}}))
+else:
+    sys.exit(3)
+""", encoding="utf-8")
+
+GI_PY = os.environ.get("BUGOS_GI_PYTHON", sys.executable)
+has_gi = subprocess.run([GI_PY, "-c", "import gi; gi.require_version('Gio','2.0'); from gi.repository import Gio"],
+                        capture_output=True, check=False).returncode == 0
+if not (has_gi and shutil.which("dbus-daemon")):
+    print("SKIPPED: no python3-gi or dbus-daemon (see the top of this file)")
+else:
+    print("== 4. bugos-portal: Print over D-Bus")
+    FAKE_KDE = TMP / "fake_kde.py"
+    FAKE_KDE.write_text("""
+import os
+import gi; gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+XML = '''<node><interface name="org.freedesktop.impl.portal.Print">
+<method name="PreparePrint"><arg type="o" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/>
+<arg type="s" direction="in"/><arg type="a{sv}" direction="in"/><arg type="a{sv}" direction="in"/>
+<arg type="a{sv}" direction="in"/><arg type="u" direction="out"/><arg type="a{sv}" direction="out"/></method>
+<method name="Print"><arg type="o" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/>
+<arg type="s" direction="in"/><arg type="h" direction="in"/><arg type="a{sv}" direction="in"/>
+<arg type="u" direction="out"/><arg type="a{sv}" direction="out"/></method></interface></node>'''
+conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+def m(c, s, p, i, name, params, inv):
+    if name == "PreparePrint":
+        inv.return_value(GLib.Variant("(ua{sv})", (0, {"token": GLib.Variant("u", 7), "kde": GLib.Variant("b", True)})))
+    else:
+        fds = inv.get_message().get_unix_fd_list()
+        fd = fds.get(params.unpack()[4])
+        data = os.read(fd, 100)
+        open(os.environ["KDE_LOG"], "a").write(params.unpack()[3] + ":" + data.decode() + ":" + str(params.unpack()[5].get("token")) + "\\n")
+        inv.return_value(GLib.Variant("(ua{sv})", (0, {})))
+conn.register_object("/org/freedesktop/portal/desktop", Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], m, None, None)
+Gio.bus_own_name_on_connection(conn, "org.freedesktop.impl.portal.desktop.kde", 0, None, None)
+GLib.MainLoop().run()
+""", encoding="utf-8")
+    CLIENT = TMP / "client.py"
+    CLIENT.write_text("""
+import json, os, sys
+import gi; gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+what, title = sys.argv[1], sys.argv[2]
+NAME, PATH, IFACE = "org.freedesktop.impl.portal.desktop.bugos", "/org/freedesktop/portal/desktop", "org.freedesktop.impl.portal.Print"
+handle = "/org/freedesktop/portal/desktop/request/1_1/t" + str(os.getpid())
+if what == "prepare":
+    v = conn.call_sync(NAME, PATH, IFACE, "PreparePrint", GLib.Variant("(osssa{sv}a{sv}a{sv})", (handle, "org.app", "", title,
+        {"n-copies": GLib.Variant("s", "2")}, {"MarginTop": GLib.Variant("d", 12.0)}, {})),
+        GLib.VariantType("(ua{sv})"), 0, 60000, None)
+    code, res = v.unpack()
+    print(json.dumps({"code": code, "res": res}))
+else:
+    token = int(sys.argv[3])
+    path = sys.argv[4]
+    fd = os.open(path, os.O_RDONLY)
+    fds = Gio.UnixFDList.new()
+    idx = fds.append(fd)
+    opts = {"token": GLib.Variant("u", token)} if token else {}
+    v, _ = conn.call_with_unix_fd_list_sync(NAME, PATH, IFACE, "Print", GLib.Variant("(osssha{sv})", (handle, "org.app", "", title, idx, opts)),
+        GLib.VariantType("(ua{sv})"), 0, 60000, fds, None)
+    print(json.dumps({"code": v.unpack()[0]}))
+""", encoding="utf-8")
+    FAKE_LP = TMP / "fake_lp"
+    FAKE_LP.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > '{TMP / 'lp.args'}'\n"
+                       f"for last; do :; done\ncp \"$last\" '{TMP / 'lp.doc'}'\nexit 0\n")
+    FAKE_LP.chmod(0o755)
+    bus = subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--print-address=1"], stdout=subprocess.PIPE,
+                           text=True)
+    address = bus.stdout.readline().strip()
+    env = {**os.environ, "DBUS_SESSION_BUS_ADDRESS": address, "BUGOS_PRINT_UI": f"{sys.executable} {fake_choice}",
+           "BUGOS_LP": str(FAKE_LP), "KDE_LOG": str(TMP / "kde.log"), "PYTHONDONTWRITEBYTECODE": "1"}
+    service = subprocess.Popen([GI_PY, str(ROOT / "system_files/usr/libexec/bugos-portal")], env=env,
+                               stderr=subprocess.PIPE, text=True)
+    kde = subprocess.Popen([GI_PY, str(FAKE_KDE)], env=env)
+    time.sleep(1.5)
+
+    def client(*args: str) -> dict:
+        out = subprocess.run([GI_PY, str(CLIENT), *args], env=env, capture_output=True, text=True, timeout=60,
+                             check=False)
+        try:
+            return json.loads(out.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            return {"error": out.stderr[-300:]}
+
+    doc = TMP / "doc.pdf"
+    doc.write_bytes(b"%PDF-1.4 the document")
+    (TMP / "mode").write_text("print")
+    r = client("prepare", "Brief")
+    res = r.get("res", {})
+    token = res.get("token", 0)
+    logged = json.loads((TMP / "print.log").read_text().splitlines()[-1])
+    klopt(r.get("code") == 0 and token >= 0x40000000 and res.get("settings", {}).get("printer") == "HP_LaserJet"
+          and res["settings"].get("n-copies") == "2" and res.get("page-setup", {}).get("MarginTop") == 12.0
+          and logged.get("copies") == 2 and logged.get("title") == "Brief",
+          f"PreparePrint: our window; the app gets settings, page setup (its margins) and our token ({r})")
+    r = client("print", "Brief", str(token), str(doc))
+    args = (TMP / "lp.args").read_text().split("\n") if (TMP / "lp.args").exists() else []
+    klopt(r.get("code") == 0 and args[:5] == ["-d", "HP_LaserJet", "-n", "2", "-o"]
+          and (TMP / "lp.doc").read_bytes() == doc.read_bytes()
+          and not list(TMP.glob("bugos-print-*.pdf")),
+          f"Print with our token: no second window, lp gets the document; the temporary copy is gone ({r}, {args[:6]})")
+    r = client("print", "Brief", str(token), str(doc))
+    klopt(r.get("code") == 0 and "Brief:%PDF" in (TMP / "kde.log").read_text(),
+          "Print with a token that was used already: KDE (it may know it), never a crash")
+    (TMP / "mode").write_text("pdf")
+    r = client("print", "Opslaan", "0", str(doc))
+    klopt(r.get("code") == 0 and (HOME / "Documents/saved.pdf").read_bytes() == doc.read_bytes(),
+          "Print without PreparePrint: our window first; Save as PDF writes the document")
+    (TMP / "mode").write_text("cancel")
+    r = client("prepare", "Weg")
+    klopt(r.get("code") == 1, "Cancel: 1 back")
+    (TMP / "mode").write_text("crash")
+    r = client("prepare", "Vangnet")
+    klopt(r.get("code") == 0 and r.get("res", {}).get("kde") is True and r["res"].get("token") == 7,
+          "the window crashes: KDE's PreparePrint (its token)")
+    (TMP / "mode").write_text("print")
+    (TMP / "kde.log").unlink(missing_ok=True)
+    r = client("print", "KDE-job", "7", str(doc))
+    klopt(r.get("code") == 0 and "KDE-job:%PDF-1.4 the document:7" in (TMP / "kde.log").read_text(),
+          "Print with KDE's token: to KDE, with the document")
+    (HOME / ".config/bugos/print-kde").touch()
+    r = client("prepare", "Altijd-KDE")
+    klopt(r.get("res", {}).get("kde") is True, "~/.config/bugos/print-kde: KDE's print window")
+    (HOME / ".config/bugos/print-kde").unlink()
+    for proc in (service, kde, bus):
+        proc.terminate()
+        proc.wait(5)
+
+print("== 5. in the image")
+SF = ROOT / "system_files"
+portal = (SF / "usr/share/xdg-desktop-portal/portals/bugos.portal").read_text()
+klopt("org.freedesktop.impl.portal.Print" in portal and "org.freedesktop.impl.portal.FileChooser" in portal,
+      "bugos.portal: FileChooser and Print")
+style = (ROOT / "build_files/style.sh").read_text()
+klopt("org.freedesktop.impl.portal.Print=bugos;kde" in style, "style.sh: Print first bugos, then kde")
+klopt(os.access(SF / "usr/bin/bugos-print", os.X_OK)
+      and "NoDisplay=true" in (SF / "usr/share/applications/bugos-print.desktop").read_text(),
+      "bugos-print is executable and not in the start menu")
+klopt("tools/test_print.py" in (ROOT / ".github/workflows/build.yml").read_text(), "CI runs this test")
+
+print(f"\n{fouten} fout(en).")
+sys.stdout.flush()
+os._exit(1 if fouten else 0)

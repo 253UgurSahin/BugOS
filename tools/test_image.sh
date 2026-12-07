@@ -241,6 +241,9 @@ klopt '[ -x /usr/libexec/bugos-polkit-agent ] && [ -x /usr/libexec/bugos-kde-pol
 # DrKonqi's socket, and KDE's launcher (the safety net) must be where bugos-crash-launcher looks for it.
 klopt '[ -x /usr/libexec/bugos-crash-launcher ] && [ -x /usr/bin/bugos-app-stopped ] && { [ ! -f /usr/lib/systemd/user/drkonqi-coredump-launcher@.service ] || { grep -qx "ExecStart=/usr/libexec/drkonqi-coredump-launcher" /usr/lib/systemd/user/drkonqi-coredump-launcher@.service && [ -x /usr/libexec/drkonqi-coredump-launcher ] && grep -qx "ExecStart=/usr/libexec/bugos-crash-launcher" /usr/lib/systemd/user/drkonqi-coredump-launcher@.service.d/50-bugos.conf; }; }' \
     "crash: BugOS says 'X stopped working' instead of DrKonqi; KDE's launcher is there as the safety net"
+# Printing from a Flatpak or GTK app goes through the portal's Print: BugOS's window first, KDE's as the safety net.
+klopt '[ -x /usr/bin/bugos-print ] && grep -qx "org.freedesktop.impl.portal.Print=bugos;kde" /etc/xdg/xdg-desktop-portal/kde-portals.conf && grep -q "org.freedesktop.impl.portal.Print" /usr/share/xdg-desktop-portal/portals/bugos.portal && command -v lp >/dev/null' \
+    "print window: the portal asks BugOS (bugos-print, then lp); KDE stays the safety net"
 klopt '[ -x /usr/bin/bugos-fotos ] && grep -q "^Name\[nl\]=Foto" /usr/share/applications/bugos-fotos.desktop && grep -q "^image/jpeg=bugos-fotos.desktop" /etc/xdg/kde-mimeapps.list' \
     "startmenu: Foto's is die van BugOS, en een foto opent erin"
 klopt '[ -x /usr/bin/bugos-rekenmachine ] && grep -qx "Name\[nl\]=Rekenmachine" /usr/share/applications/bugos-rekenmachine.desktop && [ -L /usr/share/kglobalaccel/bugos-rekenmachine.desktop ] && ! grep -qx org.kde.kcalc /usr/share/bugos/standaard-apps.txt' \

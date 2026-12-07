@@ -1,6 +1,10 @@
 #!/usr/bin/python3
 """bugos-portal - de dienst achter 'Openen' en 'Opslaan als' in elke app (org.freedesktop.impl.portal.FileChooser).
 
+Also Print (org.freedesktop.impl.portal.Print): PreparePrint shows the BugOS Print window (bugos-print) and gives the
+app its settings and a token; Print receives the finished document and saves it as a PDF or hands it to lp. KDE is
+the safety net here too (a window that fails, ~/.config/bugos/print-kde, or a token KDE handed out).
+
 Jip-en-Janneke: een app (Firefox, LibreOffice, een Flatpak, een Qt- of GTK-app) vraagt xdg-desktop-portal om een
 bestand te laten kiezen. Die vraagt het aan ons (zie /etc/xdg/xdg-desktop-portal/kde-portals.conf). Wij starten
 het venster bugos-kiezen, geven het de vraag als één regel JSON, en geven zijn antwoord terug aan de portal.
@@ -19,11 +23,14 @@ import json
 import os
 import shlex
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_kiezen as bk  # noqa: E402
+import bugos_print as bpr  # noqa: E402
 
 import gi  # noqa: E402
 
@@ -35,6 +42,9 @@ KDE = os.environ.get("BUGOS_PORTAL_KDE", "org.freedesktop.impl.portal.desktop.kd
 PAD = "/org/freedesktop/portal/desktop"
 KIEZER = "org.freedesktop.impl.portal.FileChooser"
 VERZOEK = "org.freedesktop.impl.portal.Request"
+PRINT = "org.freedesktop.impl.portal.Print"
+PREPARED_SECONDS = 3600          # a PreparePrint answer waits this long for its Print
+FIRST_TOKEN = 0x40000000         # our tokens; KDE's (from the safety net) are remembered separately
 MAX_FOUTEN = 2          # zo vaak mag ons venster mislukken; daarna deze sessie meteen KDE
 ZONDER_TIJDSLIMIET = GLib.MAXINT
 
@@ -60,6 +70,21 @@ XML = """
       <arg type="u" name="response" direction="out"/><arg type="a{sv}" name="results" direction="out"/>
     </method>
   </interface>
+  <interface name="org.freedesktop.impl.portal.Print">
+    <method name="PreparePrint">
+      <arg type="o" name="handle" direction="in"/><arg type="s" name="app_id" direction="in"/>
+      <arg type="s" name="parent_window" direction="in"/><arg type="s" name="title" direction="in"/>
+      <arg type="a{sv}" name="settings" direction="in"/><arg type="a{sv}" name="page_setup" direction="in"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="u" name="response" direction="out"/><arg type="a{sv}" name="results" direction="out"/>
+    </method>
+    <method name="Print">
+      <arg type="o" name="handle" direction="in"/><arg type="s" name="app_id" direction="in"/>
+      <arg type="s" name="parent_window" direction="in"/><arg type="s" name="title" direction="in"/>
+      <arg type="h" name="fd" direction="in"/><arg type="a{sv}" name="options" direction="in"/>
+      <arg type="u" name="response" direction="out"/><arg type="a{sv}" name="results" direction="out"/>
+    </method>
+  </interface>
   <interface name="org.freedesktop.impl.portal.Request">
     <method name="Close"/>
   </interface>
@@ -78,6 +103,24 @@ def altijd_kde() -> bool:
 def venster_opdracht() -> list[str]:
     eigen = os.environ.get("BUGOS_KIEZEN_UI")
     return shlex.split(eigen) if eigen else ["/usr/bin/bugos-kiezen", "--vraag-op-stdin"]
+
+
+def print_window_command() -> list[str]:
+    own = os.environ.get("BUGOS_PRINT_UI")
+    return shlex.split(own) if own else ["/usr/bin/bugos-print", "--request-on-stdin"]
+
+
+def print_variant(code: int, choice: bpr.Choice | None = None, page_setup: dict | None = None,
+                  token: int = 0) -> GLib.Variant:
+    """PreparePrint's answer: the settings (text), the page setup (text and mm) and our token."""
+    if choice is None:
+        return GLib.Variant("(ua{sv})", (code, {}))
+    settings = {k: GLib.Variant("s", v) for k, v in bpr.portal_settings(choice).items()}
+    setup = {k: GLib.Variant("d", float(v)) if isinstance(v, float) else GLib.Variant("s", str(v))
+             for k, v in bpr.portal_page_setup(choice, page_setup).items()}
+    return GLib.Variant("(ua{sv})", (code, {"settings": GLib.Variant("a{sv}", settings),
+                                            "page-setup": GLib.Variant("a{sv}", setup),
+                                            "token": GLib.Variant("u", token)}))
 
 
 def naar_variant(code: int, results: dict) -> GLib.Variant:
@@ -172,12 +215,211 @@ class Klus:
         self.dienst.klussen.discard(self)
 
 
+class PrintJob:
+    """One PreparePrint or Print of an app: our window (bugos-print), then lp; or (safety net) KDE."""
+
+    def __init__(self, dienst: Dienst, method: str, params: GLib.Variant, invocation: Gio.DBusMethodInvocation):
+        self.dienst, self.method, self.params, self.invocation = dienst, method, params, invocation
+        values = params.unpack()
+        self.handle, self.app_id, _parent, self.title = values[0], values[1], values[2], values[3]
+        self.fd = -1
+        self.fd_list = None
+        if method == "PreparePrint":
+            self.settings, self.page_setup, self.options = values[4], values[5], values[6]
+        else:
+            self.settings, self.page_setup, self.options = {}, {}, values[5]
+            self.fd_list = invocation.get_message().get_unix_fd_list()
+            if self.fd_list is not None and values[4] < self.fd_list.get_length():
+                self.fd = self.fd_list.get(values[4])        # our own copy; closed in done()
+        self.process: Gio.Subprocess | None = None
+        self.closed = False
+        self.answered = False
+        self.request_id = 0
+        try:
+            self.request_id = dienst.conn.register_object(self.handle, INFO.lookup_interface(VERZOEK), self._request,
+                                                          None, None)
+        except GLib.Error:
+            self.request_id = 0
+
+    def start(self) -> None:
+        token = int(self.options.get("token", 0) or 0)
+        if self.method == "Print" and token:
+            if token in self.dienst.kde_tokens or token not in self.dienst.prepared:
+                self.to_kde()                    # prepared by KDE (the safety net), or unknown: KDE knows
+                return
+            choice, _setup, _when = self.dienst.prepared.pop(token)
+            self.print_it(choice)
+            return
+        if bpr.kde_wanted() or self.dienst.print_failures >= MAX_FOUTEN:
+            self.to_kde()
+            return
+        self.show_window()
+
+    def show_window(self) -> None:
+        request = bpr.request_from_portal(self.app_id, self.title, self.settings, self.page_setup, self.options)
+        try:
+            self.process = Gio.Subprocess.new(print_window_command(),
+                                              Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE)
+        except GLib.Error as e:
+            print(f"bugos-portal: the print window did not start ({e.message}); KDE takes over", file=sys.stderr)
+            self.dienst.print_failures += 1
+            self.to_kde()
+            return
+        self.process.communicate_utf8_async(json.dumps(request, ensure_ascii=False) + "\n", None, self._window_done)
+
+    def _window_done(self, process: Gio.Subprocess, res: Gio.AsyncResult) -> None:
+        try:
+            _ok, out, _err = process.communicate_utf8_finish(res)
+        except GLib.Error:
+            out = ""
+        if self.closed:
+            self.answer(print_variant(bpr.CANCELLED))
+            return
+        choice = bpr.read_answer(out or "")
+        if choice is None:
+            print("bugos-portal: the print window gave no answer; KDE takes over", file=sys.stderr)
+            self.dienst.print_failures += 1
+            self.to_kde()
+            return
+        if choice.result == "cancel":
+            self.answer(print_variant(bpr.CANCELLED))
+            return
+        if self.method == "PreparePrint":
+            token = self.dienst.new_token(choice, self.page_setup)
+            self.answer(print_variant(bpr.OK, choice, self.page_setup, token))
+        else:
+            self.print_it(choice)
+
+    def print_it(self, choice: bpr.Choice) -> None:
+        """The app sent the finished document (fd): save it as a PDF, or give it to lp."""
+        if self.fd < 0:
+            self.answer(print_variant(bpr.OTHER))
+            return
+        if choice.result == "pdf":
+            ok = bpr.save_pdf(self.fd, choice.pdf_path)
+            if not ok:
+                print(f"bugos-portal: could not save {choice.pdf_path}", file=sys.stderr)
+            self.answer(print_variant(bpr.OK if ok else bpr.OTHER))
+            return
+        runtime = os.environ.get("XDG_RUNTIME_DIR") or GLib.get_user_runtime_dir()
+        fd, tmp = tempfile.mkstemp(prefix="bugos-print-", suffix=".pdf", dir=runtime)
+        os.close(fd)
+        if not bpr.save_pdf(self.fd, tmp):
+            self.answer(print_variant(bpr.OTHER))
+            return
+        self.tmp = tmp
+        cmd = bpr.lp_command(choice, tmp, self.title, choice.extra.get("ppd"))
+        if os.environ.get("BUGOS_LP"):
+            cmd[0] = os.environ["BUGOS_LP"]
+        try:
+            lp = Gio.Subprocess.new(cmd, Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE)
+        except GLib.Error as e:
+            print(f"bugos-portal: lp did not start ({e.message})", file=sys.stderr)
+            self._remove_tmp()
+            self.answer(print_variant(bpr.OTHER))
+            return
+        lp.communicate_utf8_async(None, None, self._lp_done)
+
+    def _lp_done(self, process: Gio.Subprocess, res: Gio.AsyncResult) -> None:
+        try:
+            _ok, _out, err = process.communicate_utf8_finish(res)
+        except GLib.Error:
+            err = ""
+        self._remove_tmp()
+        ok = process.get_if_exited() and process.get_exit_status() == 0
+        if not ok:
+            print(f"bugos-portal: lp failed: {(err or '').strip()[:300]}", file=sys.stderr)
+        self.answer(print_variant(bpr.OK if ok else bpr.OTHER))
+
+    def _remove_tmp(self) -> None:
+        try:
+            os.unlink(getattr(self, "tmp", ""))
+        except OSError:
+            pass
+
+    def to_kde(self) -> None:
+        """The safety net: the very same call to KDE's portal (with the document, for Print)."""
+        if self.method == "Print":
+            self.dienst.conn.call_with_unix_fd_list(KDE, PAD, PRINT, self.method, self.params,
+                                                    GLib.VariantType("(ua{sv})"), Gio.DBusCallFlags.NONE,
+                                                    ZONDER_TIJDSLIMIET, self.fd_list, None, self._kde_done)
+        else:
+            self.dienst.conn.call(KDE, PAD, PRINT, self.method, self.params, GLib.VariantType("(ua{sv})"),
+                                  Gio.DBusCallFlags.NONE, ZONDER_TIJDSLIMIET, None, self._kde_done)
+
+    def _kde_done(self, conn: Gio.DBusConnection, res: Gio.AsyncResult) -> None:
+        try:
+            if self.method == "Print":
+                value, _fds = conn.call_with_unix_fd_list_finish(res)
+            else:
+                value = conn.call_finish(res)
+                token = value.unpack()[1].get("token")
+                if token:
+                    self.dienst.kde_tokens.add(int(token))
+            self.answer(value)
+        except GLib.Error as e:
+            print(f"bugos-portal: KDE could not print either ({e.message})", file=sys.stderr)
+            self.answer(print_variant(bpr.OTHER))
+
+    def _request(self, _conn, _sender, _path, _iface, method, _params, invocation) -> None:
+        if method == "Close":
+            self.closed = True
+            if self.process is not None:
+                self.process.force_exit()
+            else:
+                self.dienst.conn.call(KDE, self.handle, VERZOEK, "Close", None, None, Gio.DBusCallFlags.NONE, -1,
+                                      None, None)
+        invocation.return_value(None)
+
+    def answer(self, value: GLib.Variant) -> None:
+        if self.answered:
+            return
+        self.answered = True
+        if self.request_id:
+            self.dienst.conn.unregister_object(self.request_id)
+            self.request_id = 0
+        if self.fd >= 0:
+            os.close(self.fd)
+            self.fd = -1
+        self.invocation.return_value(value)
+        self.dienst.klussen.discard(self)
+
+
 class Dienst:
     def __init__(self, conn: Gio.DBusConnection):
         self.conn = conn
         self.fouten = 0
-        self.klussen: set[Klus] = set()
+        self.klussen: set = set()
+        self.print_failures = 0
+        self.prepared: dict[int, tuple[bpr.Choice, dict, float]] = {}
+        self.kde_tokens: set[int] = set()
+        self.next_token = FIRST_TOKEN
         conn.register_object(PAD, INFO.lookup_interface(KIEZER), self._methode, None, None)
+        conn.register_object(PAD, INFO.lookup_interface(PRINT), self._print, None, None)
+
+    def new_token(self, choice: bpr.Choice, page_setup: dict) -> int:
+        now = time.monotonic()
+        for token in [k for k, v in self.prepared.items() if now - v[2] > PREPARED_SECONDS]:
+            del self.prepared[token]
+        self.next_token += 1
+        self.prepared[self.next_token] = (choice, page_setup, now)
+        return self.next_token
+
+    def _print(self, _conn, _sender, _path, _iface, method, params, invocation) -> None:
+        if method not in ("PreparePrint", "Print"):
+            invocation.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", method)
+            return
+        try:
+            job = PrintJob(self, method, params, invocation)
+        except Exception as e:  # noqa: BLE001  a strange request: KDE, as it came
+            print(f"bugos-portal: print request not readable ({e}); KDE takes over", file=sys.stderr)
+            fds = invocation.get_message().get_unix_fd_list()
+            self.conn.call_with_unix_fd_list(KDE, PAD, PRINT, method, params, GLib.VariantType("(ua{sv})"),
+                                             Gio.DBusCallFlags.NONE, ZONDER_TIJDSLIMIET, fds, None,
+                                             lambda c, r: _pass_on_fd(c, r, invocation))
+            return
+        self.klussen.add(job)
+        job.start()
 
     def _methode(self, _conn, _afzender, _pad, _iface, methode, params, invocation) -> None:
         if methode not in ("OpenFile", "SaveFile", "SaveFiles"):
@@ -193,6 +435,13 @@ class Dienst:
             return
         self.klussen.add(klus)
         klus.begin()
+
+
+def _pass_on_fd(conn: Gio.DBusConnection, res: Gio.AsyncResult, invocation: Gio.DBusMethodInvocation) -> None:
+    try:
+        invocation.return_value(conn.call_with_unix_fd_list_finish(res)[0])
+    except GLib.Error:
+        invocation.return_value(GLib.Variant("(ua{sv})", (bpr.OTHER, {})))
 
 
 def _geef_door(conn: Gio.DBusConnection, res: Gio.AsyncResult, invocation: Gio.DBusMethodInvocation) -> None:

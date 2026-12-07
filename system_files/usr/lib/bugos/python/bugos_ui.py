@@ -839,6 +839,7 @@ LIJN = {
                '<path d="M8 3.5v5h7v-5M8 20.5v-6h8v6"/>',
     # Teksteditor en Foto's: een nieuw tabblad, zoeken omhoog, een map openen, draaien, schermvullend.
     "plus": '<path d="M12 5v14M5 12h14"/>',
+    "min": '<path d="M5 12h14"/>',
     "boven": '<path d="m6.5 14.5 5.5-5.5 5.5 5.5"/>',
     "map_open": '<path d="M3.5 18.5v-11a2 2 0 0 1 2-2h3.5l2 2h6.5a2 2 0 0 1 2 2v1.5"/>'
                 '<path d="M3.5 18.5 6.2 11.6a1.5 1.5 0 0 1 1.4-1h12.4a1 1 0 0 1 .93 1.37L18.6 17.6a1.5 1.5 0 0 1-1.4.9z"/>',

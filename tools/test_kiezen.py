@@ -444,7 +444,7 @@ print("== 4. bestanden in het image")
 SF = ROOT / "system_files"
 portal = (SF / "usr/share/xdg-desktop-portal/portals/bugos.portal").read_text(encoding="utf-8")
 klopt("DBusName=org.freedesktop.impl.portal.desktop.bugos" in portal and
-      "Interfaces=org.freedesktop.impl.portal.FileChooser" in portal, "bugos.portal: onze naam, alleen FileChooser")
+      "Interfaces=org.freedesktop.impl.portal.FileChooser" in portal, "bugos.portal: our name, FileChooser (and Print, see test_print)")
 dienst_bestand = (SF / "usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.bugos.service").read_text()
 klopt("SystemdService=bugos-portal.service" in dienst_bestand, "D-Bus start de dienst via systemd")
 unit = (SF / "usr/lib/systemd/user/bugos-portal.service").read_text(encoding="utf-8")

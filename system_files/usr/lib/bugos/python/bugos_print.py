@@ -1,0 +1,335 @@
+"""BugOS printing: the rules behind the Print window (no Qt here, so it is easy to test).
+
+Who uses it:
+  - bugos-portal (org.freedesktop.impl.portal.Print): Flatpak apps and GTK apps (Firefox, GIMP, LibreOffice as a
+    Flatpak) ask the portal to print. PreparePrint shows our window (bugos-print) and gives the app the settings it
+    renders with; Print then gets the finished document (a PDF) and we send it to the printer with lp, or save it.
+  - BugOS's own apps (PDF reader, Text editor) show the same window in their own process.
+
+The window and the portal talk in one line of JSON:
+
+  request (to bugos-print, on stdin):
+    title     the document's name ("Invoice March")
+    app       who asks (an app id), for the window title only
+    printer, copies, pages ("all", "ranges", "current"), ranges ("1-3, 5"), orientation ("portrait"/"landscape"),
+    two_sided (bool), color (bool), paper ("A4"): what the app suggested (from its last print), all optional
+    current    the app can print 'this page' (bool)
+    page_count how many pages, if known (0 = unknown)
+
+  answer (from bugos-print, on stdout):
+    result    "print", "pdf" (save as PDF) or "cancel"
+    printer, copies, pages, ranges, orientation, two_sided, color, paper: what was chosen
+    pdf_path  where to save, for "pdf"
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+OK, CANCELLED, OTHER = 0, 1, 2      # the portal's response codes
+
+# Paper: (our key, GTK name, width mm, height mm). The key is the CUPS PageSize name.
+PAPERS = {
+    "A4": ("iso_a4", 210.0, 297.0), "A5": ("iso_a5", 148.0, 210.0), "A3": ("iso_a3", 297.0, 420.0),
+    "A6": ("iso_a6", 105.0, 148.0), "ISOB5": ("iso_b5", 176.0, 250.0), "Letter": ("na_letter", 215.9, 279.4),
+    "Legal": ("na_legal", 215.9, 355.6), "4x6": ("na_index-4x6", 101.6, 152.4),
+    "Photo4x6": ("na_index-4x6", 101.6, 152.4), "EnvDL": ("iso_dl", 110.0, 220.0),
+    "Env10": ("na_number-10", 104.775, 241.3),
+}
+GTK_TO_PAPER = {v[0]: k for k, v in PAPERS.items() if k not in ("Photo4x6",)}
+DEFAULT_MARGIN_MM = 6.35
+
+
+@dataclass
+class Choice:
+    printer: str = ""
+    copies: int = 1
+    pages: str = "all"              # "all", "ranges" or "current"
+    ranges: str = ""                # as you type it: "1-3, 5"
+    orientation: str = "portrait"
+    two_sided: bool = False
+    color: bool = True
+    paper: str = "A4"
+    result: str = "print"           # "print", "pdf" or "cancel"
+    pdf_path: str = ""
+    extra: dict = field(default_factory=dict)
+
+    def as_json(self) -> str:
+        return json.dumps(asdict(self), ensure_ascii=False)
+
+
+# ================================================================================================= page ranges
+
+def parse_ranges(text: str, page_count: int = 0) -> list[tuple[int, int]] | None:
+    """'1-3, 5, 8-' -> [(1, 3), (5, 5), (8, page_count)] (1-based, as you see them). None if it makes no sense."""
+    text = text.replace(" ", "").replace(";", ",").replace("–", "-")
+    if not text:
+        return None
+    out = []
+    for part in text.split(","):
+        if not part:
+            continue
+        m = re.fullmatch(r"(\d*)-(\d*)|(\d+)", part)
+        if not m:
+            return None
+        if m.group(3):
+            a = b = int(m.group(3))
+        else:
+            if not m.group(1) and not m.group(2):
+                return None
+            a = int(m.group(1)) if m.group(1) else 1
+            if m.group(2):
+                b = int(m.group(2))
+            elif page_count:
+                b = page_count
+            else:
+                return None
+        if a < 1 or b < a or (page_count and b > page_count):
+            return None
+        out.append((a, b))
+    return out or None
+
+
+def gtk_ranges(ranges: list[tuple[int, int]]) -> str:
+    """GtkPrintSettings counts from 0: [(1, 3), (5, 5)] -> '0-2,4'."""
+    return ",".join(f"{a - 1}" if a == b else f"{a - 1}-{b - 1}" for a, b in ranges)
+
+
+def from_gtk_ranges(text: str) -> str:
+    """'0-2,4' -> '1-3, 5' (for the field in the window)."""
+    out = []
+    for part in text.split(","):
+        part = part.strip()
+        m = re.fullmatch(r"(\d+)(?:-(\d+))?", part)
+        if not m:
+            continue
+        a = int(m.group(1)) + 1
+        b = int(m.group(2)) + 1 if m.group(2) else a
+        out.append(f"{a}" if a == b else f"{a}-{b}")
+    return ", ".join(out)
+
+
+def cups_ranges(ranges: list[tuple[int, int]]) -> str:
+    """For lp -o page-ranges=: [(1, 3), (5, 5)] -> '1-3,5'."""
+    return ",".join(f"{a}" if a == b else f"{a}-{b}" for a, b in ranges)
+
+
+# ================================================================================================= the portal
+
+def _s(v) -> str:
+    return v if isinstance(v, str) else str(v) if isinstance(v, (int, float)) else ""
+
+
+def request_from_portal(app_id: str, title: str, settings: dict, page_setup: dict, options: dict) -> dict:
+    """The portal's PreparePrint (GtkPrintSettings and GtkPageSetup as plain values) -> our request."""
+    req: dict = {"title": _s(title)[:300], "app": _s(app_id)[:200], "current": False, "page_count": 0}
+    if settings.get("printer"):
+        req["printer"] = _s(settings["printer"])
+    try:
+        req["copies"] = max(1, min(999, int(_s(settings.get("n-copies") or "1"))))
+    except ValueError:
+        req["copies"] = 1
+    pages = _s(settings.get("print-pages"))
+    if pages in ("all", "ranges", "current"):
+        req["pages"] = pages
+    if settings.get("page-ranges"):
+        req["ranges"] = from_gtk_ranges(_s(settings["page-ranges"]))
+    orientation = _s(page_setup.get("Orientation") or settings.get("orientation"))
+    if orientation in ("portrait", "landscape", "reverse_portrait", "reverse_landscape"):
+        req["orientation"] = "landscape" if "landscape" in orientation else "portrait"
+    duplex = _s(settings.get("duplex"))
+    if duplex:
+        req["two_sided"] = duplex in ("horizontal", "vertical")
+    if _s(settings.get("use-color")) in ("true", "false"):
+        req["color"] = _s(settings["use-color"]) == "true"
+    paper = GTK_TO_PAPER.get(_s(page_setup.get("Name") or settings.get("paper-format")))
+    if paper:
+        req["paper"] = paper
+    if options.get("modal") is not None:
+        req["modal"] = bool(options["modal"])
+    return req
+
+
+def clean_request(raw) -> dict:
+    r = raw if isinstance(raw, dict) else {}
+    out = {"title": _s(r.get("title"))[:300], "app": _s(r.get("app"))[:200],
+           "current": bool(r.get("current")), "page_count": 0}
+    try:
+        out["page_count"] = max(0, int(r.get("page_count") or 0))
+    except (TypeError, ValueError):
+        pass
+    for key in ("printer", "ranges", "paper"):
+        if isinstance(r.get(key), str):
+            out[key] = r[key][:200]
+    if r.get("pages") in ("all", "ranges", "current"):
+        out["pages"] = r["pages"]
+    if r.get("orientation") in ("portrait", "landscape"):
+        out["orientation"] = r["orientation"]
+    for key in ("two_sided", "color"):
+        if isinstance(r.get(key), bool):
+            out[key] = r[key]
+    try:
+        out["copies"] = max(1, min(999, int(r.get("copies") or 1)))
+    except (TypeError, ValueError):
+        out["copies"] = 1
+    return out
+
+
+def read_answer(text: str) -> Choice | None:
+    """The window's last line of JSON -> Choice (None: no answer, it crashed)."""
+    lines = [x for x in (text or "").strip().splitlines() if x.strip()]
+    if not lines:
+        return None
+    try:
+        d = json.loads(lines[-1])
+    except ValueError:
+        return None
+    if not isinstance(d, dict) or d.get("result") not in ("print", "pdf", "cancel"):
+        return None
+    c = Choice()
+    for k in ("printer", "pages", "ranges", "orientation", "paper", "result", "pdf_path"):
+        if isinstance(d.get(k), str):
+            setattr(c, k, d[k])
+    for k in ("two_sided", "color"):
+        if isinstance(d.get(k), bool):
+            setattr(c, k, d[k])
+    try:
+        c.copies = max(1, min(999, int(d.get("copies") or 1)))
+    except (TypeError, ValueError):
+        c.copies = 1
+    ppd = (d.get("extra") or {}).get("ppd") if isinstance(d.get("extra"), dict) else None
+    if isinstance(ppd, dict):
+        clean = {}
+        for k in ("two_sided", "color"):
+            v = ppd.get(k)
+            if isinstance(v, dict) and all(isinstance(x, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", x)
+                                           for x in v.values()):
+                clean[k] = dict(v)
+        c.extra["ppd"] = clean
+    if c.pages not in ("all", "ranges", "current"):
+        c.pages = "all"
+    if c.orientation not in ("portrait", "landscape"):
+        c.orientation = "portrait"
+    return c
+
+
+def portal_settings(c: Choice, page_count: int = 0) -> dict[str, str]:
+    """Choice -> GtkPrintSettings for the app (all values are text)."""
+    s = {"n-copies": str(c.copies), "collate": "true", "orientation": c.orientation,
+         "duplex": "horizontal" if c.two_sided else "simplex", "use-color": "true" if c.color else "false",
+         "print-pages": "all"}
+    if c.result == "print" and c.printer:
+        s["printer"] = c.printer
+    if c.pages == "ranges":
+        r = parse_ranges(c.ranges, page_count)
+        if r:
+            s["print-pages"] = "ranges"
+            s["page-ranges"] = gtk_ranges(r)
+    elif c.pages == "current":
+        s["print-pages"] = "current"
+    paper = PAPERS.get(c.paper)
+    if paper:
+        s["paper-format"] = paper[0]
+        s["paper-width"] = f"{paper[1]:g}"
+        s["paper-height"] = f"{paper[2]:g}"
+    if c.result == "pdf":
+        s["output-file-format"] = "pdf"
+    return s
+
+
+def portal_page_setup(c: Choice, incoming: dict | None = None) -> dict:
+    """Choice -> GtkPageSetup: paper (name and mm), margins (the app's, or 6.35 mm) and the orientation."""
+    incoming = incoming or {}
+    name, w, h = PAPERS.get(c.paper, PAPERS["A4"])
+    out: dict = {"PPDName": c.paper if c.paper in PAPERS else "A4", "Name": name, "DisplayName": c.paper,
+                 "Width": w, "Height": h, "Orientation": c.orientation}
+    for key in ("MarginTop", "MarginBottom", "MarginLeft", "MarginRight"):
+        v = incoming.get(key)
+        out[key] = float(v) if isinstance(v, (int, float)) and 0 <= v < 100 else DEFAULT_MARGIN_MM
+    return out
+
+
+# ================================================================================================= printing
+
+def lp_command(c: Choice, path: str, title: str = "", ppd: dict | None = None,
+               page_count: int = 0, apply_ranges: bool = False) -> list[str]:
+    """The lp command for this choice. ppd: the printer's own names, as bugos_config.printer_keuzes found them
+    ({'two_sided': {'een': 'None', 'twee': 'DuplexNoTumble'}, 'color': {'kleur': 'RGB', 'zw': 'Gray'}}); without
+    them the standard IPP names, which every CUPS printer understands.
+    apply_ranges: let CUPS pick the pages (our own apps send the whole document; a portal app already did it)."""
+    cmd = ["lp", "-d", c.printer, "-n", str(c.copies), "-o", "collate=true"]
+    if title:
+        cmd += ["-t", re.sub(r"[\x00-\x1f]", " ", title)[:200]]
+    ppd = ppd or {}
+    sides = ppd.get("two_sided") or {}
+    if sides:
+        cmd += ["-o", f"Duplex={sides['twee'] if c.two_sided else sides['een']}"]
+    else:
+        cmd += ["-o", "sides=two-sided-long-edge" if c.two_sided else "sides=one-sided"]
+    colors = ppd.get("color") or {}
+    if colors:
+        cmd += ["-o", f"ColorModel={colors['kleur'] if c.color else colors['zw']}"]
+    elif not c.color:
+        cmd += ["-o", "print-color-mode=monochrome"]
+    if c.paper in PAPERS:
+        cmd += ["-o", f"media={c.paper}"]
+    if apply_ranges and c.pages == "ranges":
+        r = parse_ranges(c.ranges, page_count)
+        if r:
+            cmd += ["-o", f"page-ranges={cups_ranges(r)}"]
+    return [*cmd, "--", path]
+
+
+def default_pdf_path(title: str, folder: Path | None = None) -> Path:
+    """~/Documents/<title>.pdf, with ' (2)' when that is taken. Never a path out of the folder."""
+    if folder is None:
+        docs = ""
+        try:
+            docs = subprocess.run(["xdg-user-dir", "DOCUMENTS"], capture_output=True, text=True, timeout=3,
+                                  check=False).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+        folder = Path(docs) if docs and Path(docs).is_dir() else Path.home() / "Documents"
+    name = re.sub(r'[\\/\x00-\x1f:*?"<>|]', " ", title or "").strip(" .") or "Document"
+    name = name[:120]
+    if name.lower().endswith(".pdf"):
+        name = name[:-4]
+    p = folder / f"{name}.pdf"
+    n = 2
+    while p.exists():
+        p = folder / f"{name} ({n}).pdf"
+        n += 1
+    return p
+
+
+def save_pdf(src_fd: int, dst: str) -> bool:
+    """Copy the document (the portal's file descriptor) to dst, via a temporary file next to it."""
+    tmp = f"{dst}.part"
+    try:
+        with os.fdopen(os.dup(src_fd), "rb") as f_in, open(tmp, "wb") as f_out:
+            try:
+                f_in.seek(0)
+            except OSError:
+                pass
+            shutil.copyfileobj(f_in, f_out)
+        os.replace(tmp, dst)
+        return True
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        return False
+
+
+def kde_wanted() -> bool:
+    """Always KDE's print window: BUGOS_PRINT=kde, or the file ~/.config/bugos/print-kde."""
+    if os.environ.get("BUGOS_PRINT") == "kde":
+        return True
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return (config / "bugos" / "print-kde").exists()

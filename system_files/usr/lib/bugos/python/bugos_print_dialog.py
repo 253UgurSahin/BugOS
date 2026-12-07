@@ -1,0 +1,383 @@
+"""The BugOS Print window (Qt): printer, copies, pages, paper, orientation, colour, two-sided, or save as PDF.
+
+Used by bugos-print (for the portal: Flatpak and GTK apps) and by BugOS's own apps (PDF reader, Text editor).
+The rules are in bugos_print.py; the printers and what they can do come from bugos_config (lpstat, lpoptions).
+
+    d = PrintDialog(request, parent)        # request: see bugos_print (title, page_count, current, ...)
+    if d.exec():
+        choice = d.choice()                 # bugos_print.Choice
+"""
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import bugos_print as bp
+from bugos_shell import ronde_knop
+from bugos_ui import K, Knop, label, lijn_icoon, px, t
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QIntValidator
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QFileDialog,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QVBoxLayout,
+    QWidget,
+)
+
+PDF = "__pdf__"
+DEFAULT_PAPERS = ["A4", "Letter", "A5", "A3", "Legal"]
+
+
+def paper_name(key: str) -> str:
+    return {"Letter": t("Letter (VS)", "Letter (US)"), "Legal": t("Legal (VS)", "Legal (US)"),
+            "ISOB5": "B5", "4x6": t("Foto 10 x 15 cm", "Photo 10 x 15 cm"),
+            "Photo4x6": t("Foto 10 x 15 cm", "Photo 10 x 15 cm"), "EnvDL": t("Envelop DL", "Envelope DL"),
+            "Env10": t("Envelop #10", "Envelope #10")}.get(key, key)
+
+
+def _printers():
+    import bugos_config as bi
+    return bi.printers()
+
+
+def _options(name: str):
+    import bugos_config as bi
+    return bi.printer_opties(name)
+
+
+def printer_state(p) -> str:
+    """One short line under the printer: is it ready?"""
+    if getattr(p, "onbereikbaar", False):
+        return t("Niet bereikbaar. Staat hij aan, en op hetzelfde netwerk?",
+                 "Not reachable. Is it on, and on the same network?")
+    if getattr(p, "gepauzeerd", False):
+        return t("Gepauzeerd. Zet hem weer aan in Instellingen > Printers.",
+                 "Paused. Turn it back on in Settings > Printers.")
+    if p.staat == "gestopt":
+        return t("Gestopt", "Stopped") + (f": {p.reden}" if p.reden else "")
+    if p.staat == "bezig":
+        return t("Bezig met afdrukken", "Printing")
+    return t("Klaar", "Ready")
+
+
+class PrintDialog(QDialog):
+    def __init__(self, request: dict | None = None, parent: QWidget | None = None, printers_fn=None, options_fn=None):
+        super().__init__(parent)
+        self.req = bp.clean_request(request or {})
+        self.printers_fn = printers_fn or _printers
+        self.options_fn = options_fn or _options
+        self.ppd: dict = {}            # what the chosen printer calls its choices (for lp)
+        self.pdf_path = bp.default_pdf_path(self.req.get("title", ""))
+        title = self.req.get("title") or ""
+        self.setWindowTitle(t(f"Afdrukken: {title}", f"Print: {title}") if title else t("Afdrukken", "Print"))
+        self.setObjectName("afdrukken")
+        self.setStyleSheet(f"""
+QDialog#afdrukken {{ background: {K['vlak']}; }}
+QLabel#staat {{ color: {K['tekst2']}; }}
+QLabel#staat[soort="let_op"] {{ color: {K['let_op']}; }}
+QLabel#fout {{ color: {K['fout']}; }}
+""")
+        self.setMinimumWidth(px(480))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(px(28), px(24), px(28), px(20))
+        lay.setSpacing(px(14))
+
+        head = QHBoxLayout()
+        head.setSpacing(px(14))
+        icon = QLabel()
+        icon.setPixmap(lijn_icoon("printer", "accent", 28, gekozen=None).pixmap(QSize(px(28), px(28))))
+        icon.setFixedSize(px(48), px(48))
+        icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        icon.setStyleSheet(f"background: {K['accent_zacht']}; border-radius: {px(24)}px;")
+        head.addWidget(icon, 0, Qt.AlignmentFlag.AlignTop)
+        words = QVBoxLayout()
+        words.setSpacing(px(2))
+        words.addWidget(label(t("Afdrukken", "Print"), "kop2"))
+        self.doc = label(title, "sub")
+        self.doc.setVisible(bool(title))
+        words.addWidget(self.doc)
+        head.addLayout(words, 1)
+        lay.addLayout(head)
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(px(14))
+        grid.setVerticalSpacing(px(10))
+        grid.setColumnStretch(1, 1)
+        row = 0
+
+        def add(text: str, widget: QWidget) -> QLabel:
+            nonlocal row
+            lab = label(text, "", wrap=False)
+            lab.setBuddy(widget)
+            grid.addWidget(lab, row, 0, Qt.AlignmentFlag.AlignVCenter)
+            grid.addWidget(widget, row, 1)
+            row += 1
+            return lab
+
+        self.printer = QComboBox()
+        self.printer.setAccessibleName(t("Printer", "Printer"))
+        add(t("Printer", "Printer"), self.printer)
+        self.state = label("", "klein")
+        self.state.setObjectName("staat")
+        self.state.setWordWrap(True)
+        grid.addWidget(self.state, row, 1)
+        row += 1
+
+        self.where = QWidget()
+        wl = QHBoxLayout(self.where)
+        wl.setContentsMargins(0, 0, 0, 0)
+        self.where_label = label("", "", wrap=False)
+        self.where_label.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+        self.where_button = Knop(t("Andere plek…", "Elsewhere…"), "stil")
+        self.where_button.clicked.connect(self.choose_place)
+        wl.addWidget(self.where_label, 1)
+        wl.addWidget(self.where_button)
+        self.where_row = add(t("Opslaan als", "Save as"), self.where)
+
+        self.copies_box = QWidget()
+        cl = QHBoxLayout(self.copies_box)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.setSpacing(px(6))
+        self.copies = QLineEdit(str(self.req.get("copies", 1)))
+        self.copies.setValidator(QIntValidator(1, 999, self.copies))
+        self.copies.setAccessibleName(t("Aantal", "Copies"))
+        self.copies.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.copies.setFixedWidth(px(72))
+        self.less = ronde_knop("min", t("Eén minder", "One less"), klein=True)
+        self.more = ronde_knop("plus", t("Eén meer", "One more"), klein=True)
+        self.less.clicked.connect(lambda: self.set_copies(self.copies_value() - 1))
+        self.more.clicked.connect(lambda: self.set_copies(self.copies_value() + 1))
+        self.copies.textChanged.connect(lambda _t: self.copies_changed())
+        self.copies.editingFinished.connect(lambda: self.set_copies(self.copies_value()))
+        cl.addWidget(self.less)
+        cl.addWidget(self.copies)
+        cl.addWidget(self.more)
+        cl.addStretch(1)
+        self.copies_row = add(t("Aantal", "Copies"), self.copies_box)
+
+        pages = QWidget()
+        pl = QHBoxLayout(pages)
+        pl.setContentsMargins(0, 0, 0, 0)
+        pl.setSpacing(px(8))
+        self.pages = QComboBox()
+        self.pages.addItem(t("Alle pagina's", "All pages"), "all")
+        if self.req.get("current"):
+            self.pages.addItem(t("Deze pagina", "This page"), "current")
+        self.pages.addItem(t("Kies pagina's", "Choose pages"), "ranges")
+        self.pages.setAccessibleName(t("Pagina's", "Pages"))
+        self.ranges = QLineEdit(self.req.get("ranges", ""))
+        self.ranges.setPlaceholderText(t("bijv. 1-3, 5", "e.g. 1-3, 5"))
+        self.ranges.setAccessibleName(t("Welke pagina's", "Which pages"))
+        pl.addWidget(self.pages)
+        pl.addWidget(self.ranges, 1)
+        add(t("Pagina's", "Pages"), pages)
+        self.range_error = label("", "klein")
+        self.range_error.setObjectName("fout")
+        self.range_error.hide()
+        grid.addWidget(self.range_error, row, 1)
+        row += 1
+
+        self.paper = QComboBox()
+        self.paper.setAccessibleName(t("Papier", "Paper"))
+        add(t("Papier", "Paper"), self.paper)
+
+        self.orientation = QComboBox()
+        self.orientation.addItem(t("Staand", "Portrait"), "portrait")
+        self.orientation.addItem(t("Liggend", "Landscape"), "landscape")
+        self.orientation.setAccessibleName(t("Richting", "Orientation"))
+        add(t("Richting", "Orientation"), self.orientation)
+
+        self.color = QComboBox()
+        self.color.addItem(t("Kleur", "Colour"), True)
+        self.color.addItem(t("Zwart-wit", "Black and white"), False)
+        self.color.setAccessibleName(t("Kleur", "Colour"))
+        self.color_row = add(t("Kleur", "Colour"), self.color)
+
+        self.two_sided = QCheckBox(t("Op beide kanten van het papier", "On both sides of the paper"))
+        self.two_sided_row = add(t("Kanten", "Sides"), self.two_sided)
+
+        lay.addLayout(grid)
+        self.no_printer = label(t("Er is nog geen printer. Voeg er een toe in Instellingen > Printers, of sla het op "
+                                  "als PDF.", "There is no printer yet. Add one in Settings > Printers, or save it "
+                                  "as a PDF."), "")
+        self.no_printer.setWordWrap(True)
+        self.no_printer.hide()
+        lay.addWidget(self.no_printer)
+
+        buttons = QHBoxLayout()
+        self.add_printer = Knop(t("Printer toevoegen", "Add a printer"), "stil", "lijn:printer")
+        self.add_printer.clicked.connect(self.open_printer_settings)
+        buttons.addWidget(self.add_printer)
+        buttons.addStretch(1)
+        self.cancel_button = Knop(t("Annuleren", "Cancel"), "gewoon")
+        self.cancel_button.clicked.connect(self.reject)
+        self.ok_button = Knop(t("Afdrukken", "Print"), "hoofd", "lijn:printer")
+        self.ok_button.setMinimumWidth(px(130))
+        self.ok_button.setDefault(True)
+        self.ok_button.clicked.connect(self.accept)
+        buttons.addWidget(self.cancel_button)
+        buttons.addWidget(self.ok_button)
+        lay.addSpacing(px(4))
+        lay.addLayout(buttons)
+
+        self.fill_printers()
+        self._set_initial()
+        self.copies_changed()
+        self.ok_button.setFocus()
+        self.printer.currentIndexChanged.connect(lambda _i: self.printer_changed())
+        self.pages.currentIndexChanged.connect(lambda _i: self.update_state())
+        self.ranges.textChanged.connect(lambda _t: self.ranges_typed())
+        self.printer_changed()
+
+    # ------------------------------------------------------------------------------------------------ filling
+    def fill_printers(self) -> None:
+        try:
+            self.printer_list = list(self.printers_fn() or [])
+        except Exception:  # noqa: BLE001  CUPS not there or not answering: then only PDF
+            self.printer_list = []
+        self.printer_list.sort(key=lambda p: (not p.standaard, p.omschrijving.lower()))
+        for p in self.printer_list:
+            text = p.omschrijving + (t(" (standaard)", " (default)") if p.standaard else "")
+            self.printer.addItem(lijn_icoon("printer", "tekst2", 18, gekozen=None), text, p.naam)
+        self.printer.addItem(lijn_icoon("document", "tekst2", 18, gekozen=None), t("Opslaan als PDF", "Save as PDF"),
+                             PDF)
+        self.no_printer.setVisible(not self.printer_list)
+        self.add_printer.setVisible(not self.printer_list)
+
+    def _set_initial(self) -> None:
+        wanted = self.req.get("printer", "")
+        i = self.printer.findData(wanted) if wanted else -1
+        self.printer.setCurrentIndex(max(i, 0))
+        i = self.pages.findData(self.req.get("pages", "all"))
+        self.pages.setCurrentIndex(max(0, i))
+        self.orientation.setCurrentIndex(max(0, self.orientation.findData(self.req.get("orientation", "portrait"))))
+        self.color.setCurrentIndex(0 if self.req.get("color", True) else 1)
+        self.two_sided.setChecked(bool(self.req.get("two_sided", False)))
+
+    def current_printer(self):
+        name = self.printer.currentData()
+        return next((p for p in self.printer_list if p.naam == name), None)
+
+    def printer_changed(self) -> None:
+        is_pdf = self.printer.currentData() == PDF
+        p = self.current_printer()
+        opts = None
+        if p is not None:
+            try:
+                opts = self.options_fn(p.naam)
+            except Exception:  # noqa: BLE001  lpoptions failed: then the standard IPP choices
+                opts = None
+        self.ppd = {}
+        papers = [k for k, _ in opts.papieren] if opts and opts.papieren else list(DEFAULT_PAPERS)
+        keep = self.paper.currentData() or self.req.get("paper") or (opts.papier if opts else None) or "A4"
+        self.paper.blockSignals(True)
+        self.paper.clear()
+        for k in papers:
+            self.paper.addItem(paper_name(k), k)
+        i = self.paper.findData(keep)
+        if i < 0 and opts and opts.papier:
+            i = self.paper.findData(opts.papier)
+        self.paper.setCurrentIndex(max(0, i))
+        self.paper.blockSignals(False)
+        can_two = bool(opts and opts.zijden is not None)
+        if can_two:
+            self.ppd["two_sided"] = dict(opts.zijden_waarde)
+        if opts and opts.kleur is not None:
+            self.ppd["color"] = dict(opts.kleur_waarde)
+        self.copies_row.setVisible(not is_pdf)
+        self.copies_box.setVisible(not is_pdf)
+        self.color_row.setVisible(not is_pdf)
+        self.color.setVisible(not is_pdf)
+        self.two_sided_row.setVisible(not is_pdf and can_two)
+        self.two_sided.setVisible(not is_pdf and can_two)
+        self.where_row.setVisible(is_pdf)
+        self.where.setVisible(is_pdf)
+        self.where_label.setText(self.pdf_path.name)
+        self.where_label.setToolTip(str(self.pdf_path))
+        self.ok_button.setText(t("Opslaan", "Save") if is_pdf else t("Afdrukken", "Print"))
+        self.ok_button.setIcon(lijn_icoon("opslaan" if is_pdf else "printer", "#FFFFFF", 18, gekozen=None))
+        self.state.setVisible(p is not None)
+        if p is not None:
+            self.state.setText(printer_state(p))
+            self.state.setProperty("soort", "let_op" if p.staat == "gestopt" or p.onbereikbaar else "")
+            self.state.style().unpolish(self.state)
+            self.state.style().polish(self.state)
+        self.update_state()
+
+    # ------------------------------------------------------------------------------------------------ copies
+    def copies_value(self) -> int:
+        try:
+            return max(1, min(999, int(self.copies.text() or "1")))
+        except ValueError:
+            return 1
+
+    def set_copies(self, n: int) -> None:
+        self.copies.setText(str(max(1, min(999, n))))
+
+    def copies_changed(self) -> None:
+        n = self.copies_value()
+        self.less.setEnabled(n > 1)
+        self.more.setEnabled(n < 999)
+
+    # ------------------------------------------------------------------------------------------------ checks
+    def ranges_typed(self) -> None:
+        if self.ranges.text().strip() and self.pages.currentData() != "ranges":
+            self.pages.setCurrentIndex(self.pages.findData("ranges"))
+        self.update_state()
+
+    def ranges_ok(self) -> bool:
+        if self.pages.currentData() != "ranges":
+            return True
+        return bp.parse_ranges(self.ranges.text(), self.req.get("page_count", 0)) is not None
+
+    def update_state(self) -> None:
+        choose = self.pages.currentData() == "ranges"
+        self.ranges.setEnabled(choose)
+        ok = self.ranges_ok()
+        empty = choose and not self.ranges.text().strip()
+        self.range_error.setVisible(choose and not ok and not empty)
+        n = self.req.get("page_count", 0)
+        self.range_error.setText(
+            t(f"Dat begrijp ik niet. Typ bijvoorbeeld 1-3, 5 (het document heeft {n} pagina's).",
+              f"I don't understand that. Type for example 1-3, 5 (the document has {n} pages).") if n else
+            t("Dat begrijp ik niet. Typ bijvoorbeeld 1-3, 5.", "I don't understand that. Type for example 1-3, 5."))
+        self.ok_button.setEnabled(ok and not empty)
+
+    # ------------------------------------------------------------------------------------------------ actions
+    def choose_place(self) -> None:
+        path, _f = QFileDialog.getSaveFileName(self, t("Opslaan als PDF", "Save as PDF"), str(self.pdf_path),
+                                               t("PDF-bestand (*.pdf)", "PDF file (*.pdf)"))
+        if path:
+            if not path.lower().endswith(".pdf"):
+                path += ".pdf"
+            self.pdf_path = Path(path)
+            self.where_label.setText(self.pdf_path.name)
+            self.where_label.setToolTip(str(self.pdf_path))
+
+    def open_printer_settings(self) -> None:
+        try:
+            subprocess.Popen(["bugos-settings", "printers"], stdin=subprocess.DEVNULL, start_new_session=True)
+        except OSError:
+            pass
+
+    def choice(self) -> bp.Choice:
+        is_pdf = self.printer.currentData() == PDF
+        return bp.Choice(
+            printer="" if is_pdf else str(self.printer.currentData() or ""),
+            copies=1 if is_pdf else self.copies_value(),
+            pages=str(self.pages.currentData() or "all"), ranges=self.ranges.text().strip(),
+            orientation=str(self.orientation.currentData()), two_sided=not is_pdf and self.two_sided.isChecked()
+            and self.two_sided.isVisibleTo(self), color=True if is_pdf else bool(self.color.currentData()),
+            paper=str(self.paper.currentData() or "A4"), result="pdf" if is_pdf else "print",
+            pdf_path=str(self.pdf_path) if is_pdf else "", extra={} if is_pdf else {"ppd": dict(self.ppd)})
+
+    def accept(self) -> None:
+        if not self.ok_button.isEnabled():
+            return
+        super().accept()
