@@ -54,9 +54,9 @@
          "nl": "Outlook bestaat niet voor Linux. Thunderbird leest dezelfde mail, of gebruik outlook.com in Firefox.",
          "en": "Outlook does not exist for Linux. Thunderbird reads the same mail, or use outlook.com in Firefox."},
 
-        {"windows": "^7-Zip|^WinRAR|^WinZip|^PeaZip|^Bandizip", "soort": "ingebouwd", "naam": "Ark",
-         "nl": "Niet nodig: zip-, 7z- en rar-bestanden openen kan al in BugOS (Ark).",
-         "en": "Not needed: BugOS already opens zip, 7z and rar files (Ark)."},
+        {"windows": "^7-Zip|^WinRAR|^WinZip|^PeaZip|^Bandizip", "soort": "ingebouwd", "naam": "Uitpakken",
+         "nl": "Niet nodig: zip-, 7z- en rar-bestanden openen en maken kan al in BugOS (dubbelklik op een zip, of 'Inpakken als zip' in Bestanden).",
+         "en": "Not needed: BugOS already opens and makes zip, 7z and rar files (double-click a zip, or 'Compress to zip' in Files)."},
         {"windows": "^Notepad\\+\\+|^Sublime Text|^Notepad2", "soort": "ingebouwd", "naam": "Teksteditor",
          "nl": "De Teksteditor zit al in BugOS (zoek 'Teksteditor' in het startmenu). Kate kan nog meer, voor programmeurs.",
          "en": "The Text editor is already in BugOS (search 'Text editor' in the start menu). Kate can do even more, for programmers."},

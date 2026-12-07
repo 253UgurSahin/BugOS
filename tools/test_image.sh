@@ -194,6 +194,8 @@ klopt '[ -x /usr/bin/bugos-rekenmachine ] && grep -qx "Name\[nl\]=Rekenmachine" 
     "startmenu: Rekenmachine is die van BugOS (de rekenmachine-toets opent hem), KCalc komt niet meer vanzelf"
 klopt '[ -x /usr/bin/bugos-pdf ] && grep -q "^application/pdf=bugos-pdf.desktop" /etc/xdg/kde-mimeapps.list && python3 -c "from PySide6.QtPdf import QPdfDocument; from PySide6.QtPdfWidgets import QPdfView"' \
     "PDF-lezer: een PDF opent in die van BugOS, en Qt kan PDF's lezen (QtPdf zit in het beeld)"
+klopt '[ -x /usr/bin/bugos-uitpakken ] && grep -q "^application/zip=bugos-uitpakken.desktop" /etc/xdg/kde-mimeapps.list && ! grep -qx org.kde.ark /usr/share/bugos/standaard-apps.txt && python3 -c "import sys; sys.path.insert(0, \"/usr/lib/bugos/python\"); import bugos_uitpakken as u; assert u.libarchive() is not None"' \
+    "Uitpakken: een zip opent in die van BugOS, en libarchive is er (zip, 7z, rar), Ark komt niet meer vanzelf"
 
 # 5c. Geen KDE Discover en geen KDE Partition Manager (build.sh, stap 2): de BugOS Winkel doet alle apps van Flathub
 #     zelf, ook een .flatpakref uit Firefox (de knop 'Install' op flathub.org) en een flatpak+https://- of

@@ -1,0 +1,667 @@
+#!/usr/bin/env python3
+"""Test van Uitpakken (bugos-uitpakken): kijken wat in een zip zit, alles uitpakken, een deel uitpakken, een
+wachtwoord, gevaarlijke archieven (zip slip), losse .gz-bestanden, 7z, inpakken als zip, en de opdrachten die
+Bestanden gebruikt (--uitpakken en --inpakken).
+
+Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_uitpakken.py
+
+Alles twee keer: met libarchive (zoals op BugOS) en met alleen Python (BUGOS_GEEN_LIBARCHIVE=1).
+"""
+from __future__ import annotations
+
+import ctypes
+import importlib.machinery
+import importlib.util
+import io
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+ROOT = Path(__file__).resolve().parent.parent
+TMP = Path(tempfile.mkdtemp(prefix="bugos-uitpak-test-"))
+(TMP / "thuis" / ".config").mkdir(parents=True)
+os.environ.update(HOME=str(TMP / "thuis"), XDG_CONFIG_HOME=str(TMP / "thuis" / ".config"),
+                  XDG_CACHE_HOME=str(TMP / "thuis" / ".cache"), LC_ALL="nl_NL.UTF-8", LANGUAGE="nl",
+                  XDG_RUNTIME_DIR=str(TMP), BUGOS_PYTHON=str(ROOT / "system_files/usr/lib/bugos/python"),
+                  BUGOS_MEERDERE="1")
+sys.path.insert(0, str(ROOT / "system_files/usr/lib/bugos/python"))
+
+fouten = 0
+
+
+def klopt(voorwaarde: bool, wat: str) -> None:
+    global fouten
+    print(("OK    " if voorwaarde else "FOUT  ") + wat)
+    if not voorwaarde:
+        fouten += 1
+
+
+import bugos_uitpakken as up  # noqa: E402
+
+# ------------------------------------------------------------------------------------------------ de archieven
+A = TMP / "archieven"
+A.mkdir()
+BOEK = TMP / "bron" / "boek"
+(BOEK / "hoofdstuk").mkdir(parents=True)
+(BOEK / "a.txt").write_text("hallo\n")
+(BOEK / "hoofdstuk" / "b.txt").write_text("tweede\n")
+(BOEK / "script.sh").write_text("#!/bin/sh\necho hoi\n")
+os.chmod(BOEK / "script.sh", 0o755)
+GROOT = os.urandom(300_000)
+(BOEK / "groot.bin").write_bytes(GROOT)
+
+
+def maak_zip(pad: Path, bestanden: dict[str, bytes], mappen=True) -> None:
+    with zipfile.ZipFile(pad, "w", zipfile.ZIP_DEFLATED) as z:
+        for naam, data in bestanden.items():
+            z.writestr(naam, data)
+
+
+with zipfile.ZipFile(A / "boek.zip", "w", zipfile.ZIP_DEFLATED) as z:
+    for p in sorted(BOEK.rglob("*")):
+        z.write(p, str(p.relative_to(BOEK.parent)))
+with tarfile.open(A / "boek.tar.gz", "w:gz") as tf:
+    tf.add(BOEK, "boek")
+# Losse bestanden bovenin (geen map eromheen): dan komt er een map met de naam van de zip.
+maak_zip(A / "los.zip", {"een.txt": b"1", "twee.txt": b"2", "map/drie.txt": b"3"})
+# Zonder mappen erin genoemd (zoals veel Windows-zips): toch als mappen te zien.
+maak_zip(A / "zondermap.zip", {"x/y/z.txt": b"z"})
+# Een zip met Windows-scheidingstekens.
+maak_zip(A / "windows.zip", {"docs\\brief.txt": b"brief"})
+# Zip slip: namen die buiten de map willen, en een link naar buiten.
+with zipfile.ZipFile(A / "kwaad.zip", "w") as z:
+    z.writestr("../buiten.txt", "x")
+    z.writestr("/tmp/absoluut.txt", "x")
+    z.writestr("C:\\Windows\\c.txt", "x")
+    z.writestr("goed/ok.txt", "ok")
+    i = zipfile.ZipInfo("goed/linkbuiten")
+    i.external_attr = 0o120777 << 16
+    z.writestr(i, "../../../../etc/passwd")
+    i = zipfile.ZipInfo("goed/linkbinnen")
+    i.external_attr = 0o120777 << 16
+    z.writestr(i, "ok.txt")
+with tarfile.open(A / "kwaad.tar", "w") as tf:
+    ti = tarfile.TarInfo("map/a.txt")
+    ti.size = 3
+    tf.addfile(ti, io.BytesIO(b"hoi"))
+    ti = tarfile.TarInfo("map/hard")
+    ti.type = tarfile.LNKTYPE
+    ti.linkname = "map/a.txt"
+    tf.addfile(ti)
+    ti = tarfile.TarInfo("map/hardbuiten")
+    ti.type = tarfile.LNKTYPE
+    ti.linkname = "/etc/passwd"
+    tf.addfile(ti)
+    ti = tarfile.TarInfo("map/sym")
+    ti.type = tarfile.SYMTYPE
+    ti.linkname = "/etc/passwd"
+    tf.addfile(ti)
+    ti = tarfile.TarInfo("map/apparaat")
+    ti.type = tarfile.CHRTYPE
+    tf.addfile(ti)
+    # Eerst een link 'map/via' naar buiten, dan een bestand 'map/via/x' erdoor: mag nooit buiten komen.
+    ti = tarfile.TarInfo("map/via")
+    ti.type = tarfile.SYMTYPE
+    ti.linkname = str(TMP / "buiten_via")
+    tf.addfile(ti)
+    ti = tarfile.TarInfo("map/via/x.txt")
+    ti.size = 1
+    tf.addfile(ti, io.BytesIO(b"x"))
+(TMP / "buiten_via").mkdir()
+# Losse ingepakte bestanden.
+import bz2 as _bz2  # noqa: E402
+import gzip as _gzip  # noqa: E402
+import lzma as _lzma  # noqa: E402
+
+(A / "rapport.txt.gz").write_bytes(_gzip.compress(b"rapport\n"))
+(A / "rapport.txt.xz").write_bytes(_lzma.compress(b"rapport xz\n"))
+(A / "rapport.txt.bz2").write_bytes(_bz2.compress(b"rapport bz2\n"))
+# Een tar die toch .gz heet.
+with tarfile.open(A / "vermomd.gz", "w:gz") as tf:
+    tf.add(BOEK / "a.txt", "binnen/a.txt")
+# Kapot en geen archief.
+data = (A / "boek.zip").read_bytes()
+(A / "half.zip").write_bytes(data[: len(data) // 2])
+(A / "geen.zip").write_text("Dit is gewoon tekst.\n")
+# Een zip met een wachtwoord (ZipCrypto, zoals Windows en 7-Zip standaard doen).
+HEEFT_ZIP = shutil.which("zip") is not None
+if HEEFT_ZIP:
+    subprocess.run(["zip", "-q", "-P", "geheim", "-r", str(A / "geheim.zip"), "boek"], cwd=BOEK.parent, check=True)
+
+
+def maak_7z(pad: Path) -> bool:
+    """Een 7z maken met libarchive zelf (er is geen 7z-programma nodig)."""
+    try:
+        lib = ctypes.CDLL("libarchive.so.13")
+    except OSError:
+        return False
+    p, i = ctypes.c_void_p, ctypes.c_int
+    for n, r, a in (("archive_write_new", p, []), ("archive_write_set_format_7zip", i, [p]),
+                    ("archive_write_open_filename", i, [p, ctypes.c_char_p]), ("archive_entry_new", p, []),
+                    ("archive_entry_set_pathname", None, [p, ctypes.c_char_p]),
+                    ("archive_entry_set_size", None, [p, ctypes.c_int64]),
+                    ("archive_entry_set_filetype", None, [p, ctypes.c_uint]),
+                    ("archive_entry_set_perm", None, [p, ctypes.c_uint]), ("archive_write_header", i, [p, p]),
+                    ("archive_write_data", ctypes.c_ssize_t, [p, ctypes.c_char_p, ctypes.c_size_t]),
+                    ("archive_entry_free", None, [p]), ("archive_write_close", i, [p]),
+                    ("archive_write_free", i, [p])):
+        f = getattr(lib, n)
+        f.restype, f.argtypes = r, a
+    a = lib.archive_write_new()
+    if lib.archive_write_set_format_7zip(a) != 0:
+        return False
+    lib.archive_write_open_filename(a, os.fsencode(pad))
+    for naam, inhoud in (("fotos/een.txt", b"een"), ("fotos/twee.txt", b"twee"), ("lees mij.txt", b"lees")):
+        e = lib.archive_entry_new()
+        lib.archive_entry_set_pathname(e, naam.encode())
+        lib.archive_entry_set_size(e, len(inhoud))
+        lib.archive_entry_set_filetype(e, 0o100000)
+        lib.archive_entry_set_perm(e, 0o644)
+        lib.archive_write_header(a, e)
+        lib.archive_write_data(a, inhoud, len(inhoud))
+        lib.archive_entry_free(e)
+    lib.archive_write_close(a)
+    lib.archive_write_free(a)
+    return True
+
+
+HEEFT_7Z = maak_7z(A / "vak.7z")
+
+
+def bestanden_in(d: Path) -> dict[str, str]:
+    uit = {}
+    for p in sorted(d.rglob("*")):
+        naam = str(p.relative_to(d))
+        if p.is_symlink():
+            uit[naam] = "-> " + os.readlink(p)
+        elif p.is_dir():
+            uit[naam] = "/"
+        else:
+            uit[naam] = p.read_bytes().decode("utf-8", "replace") if p.stat().st_size < 1000 else f"<{p.stat().st_size}>"
+    return uit
+
+
+def nieuwe_map() -> Path:
+    return Path(tempfile.mkdtemp(dir=TMP))
+
+
+# ------------------------------------------------------------------------------------------------ namen
+klopt(up.stam("Foto's.tar.gz") == "Foto's" and up.stam("boek.zip") == "boek" and up.stam("rapport.pdf.gz") ==
+      "rapport.pdf" and up.stam("LEESMIJ") == "LEESMIJ" and up.stam(".zip") == ".zip", "de naam zonder .zip/.tar.gz")
+klopt(up.is_archief("a.ZIP") and up.is_archief("b.tar.zst") and up.is_archief("c.7z") and not up.is_archief("d.txt"),
+      "herkent archieven aan de naam")
+klopt(up.veilige_naam("../x") is None and up.veilige_naam("/etc/passwd") is None and up.veilige_naam("C:/x") is None
+      and up.veilige_naam("a/../../x") is None and str(up.veilige_naam("a\\b.txt")) == "a/b.txt"
+      and str(up.veilige_naam("./a//b/")) == "a/b", "gevaarlijke namen worden geweigerd, '\\' wordt '/'")
+d = nieuwe_map()
+(d / "boek").mkdir()
+(d / "a.zip").write_text("")
+klopt(up.vrije_naam(d / "boek").name == "boek (2)" and up.vrije_naam(d / "a.zip").name == "a (2).zip"
+      and up.vrije_naam(d / "nieuw").name == "nieuw", "een vrije naam: 'boek (2)'")
+klopt(up.grootte_tekst(500) == "500 bytes" and up.grootte_tekst(1536) == "1,5 KB"
+      and up.grootte_tekst(5 * 1024 ** 3) == "5,0 GB", "groottes in gewone taal")
+
+
+# ------------------------------------------------------------------------------------------------ de logica
+def logica(soort: str) -> None:
+    print(f"\n== {soort}")
+    namen = [i.naam for i in up.lijst(A / "boek.zip")]
+    klopt(set(namen) >= {"boek/a.txt", "boek/hoofdstuk/b.txt", "boek/script.sh", "boek/groot.bin"},
+          f"{soort}: zip bekijken")
+    items = up.lijst(A / "boek.zip")
+    klopt(up.aantal_bestanden(items) == 4 and up.totale_grootte(items) == sum(f.stat().st_size for f in BOEK.rglob('*') if f.is_file()),
+          "aantal en grootte")
+    doel, strip = up.uitpak_doel(A / "boek.zip", items, nieuwe_map())
+    klopt(doel.name == "boek" and strip == 1, "alles in één map 'boek': niet 'boek/boek'")
+    r = up.uitpakken(A / "boek.zip", doel, strip=strip)
+    b = bestanden_in(doel)
+    klopt(r.bestanden == 4 and b.get("a.txt") == "hallo\n" and b.get("hoofdstuk/b.txt") == "tweede\n"
+          and b.get("groot.bin") == f"<{len(GROOT)}>" and (doel / "groot.bin").read_bytes() == GROOT,
+          f"zip uitpakken ({r.bestanden} bestanden)")
+    klopt(os.access(doel / "script.sh", os.X_OK) and not os.access(doel / "a.txt", os.X_OK),
+          "een script blijft uitvoerbaar, de rest niet")
+    klopt(not any(p.name.startswith(".bugos-uitpak") for p in doel.rglob("*")), "geen halve bestanden achtergelaten")
+
+    items = up.lijst(A / "boek.tar.gz")
+    d = nieuwe_map()
+    doel, strip = up.uitpak_doel(A / "boek.tar.gz", items, d)
+    r = up.uitpakken(A / "boek.tar.gz", doel, strip=strip)
+    klopt(doel == d / "boek" and bestanden_in(doel).get("hoofdstuk/b.txt") == "tweede\n", "tar.gz uitpakken")
+    klopt(abs((doel / "a.txt").stat().st_mtime - (BOEK / "a.txt").stat().st_mtime) < 2,
+          "de tijd van de bestanden blijft")
+    doel2, _ = up.uitpak_doel(A / "boek.tar.gz", items, d)
+    klopt(doel2.name == "boek (2)", "nog eens: 'boek (2)', niets overschreven")
+
+    items = up.lijst(A / "los.zip")
+    d = nieuwe_map()
+    doel, strip = up.uitpak_doel(A / "los.zip", items, d)
+    up.uitpakken(A / "los.zip", doel, strip=strip)
+    klopt(doel == d / "los" and strip == 0 and bestanden_in(doel) == {"een.txt": "1", "map": "/", "map/drie.txt": "3",
+                                                                       "twee.txt": "2"},
+          "losse bestanden: een nieuwe map met de naam van de zip")
+
+    items = up.met_mappen(up.lijst(A / "zondermap.zip"))
+    klopt({i.naam for i in items if i.map} == {"x", "x/y"}, "mappen die de zip niet noemt komen erbij")
+    d = nieuwe_map()
+    up.uitpakken(A / "windows.zip", d)
+    klopt(bestanden_in(d) == {"docs": "/", "docs/brief.txt": "brief"}, "Windows-zip met '\\': gewone mappen")
+
+    # Een deel: alleen de gekozen bestanden, zonder de mappen erboven.
+    d = nieuwe_map()
+    r = up.uitpakken(A / "boek.zip", d, kies={"boek/hoofdstuk"}, strip=1)
+    klopt(bestanden_in(d) == {"hoofdstuk": "/", "hoofdstuk/b.txt": "tweede\n"}, "alleen de gekozen map")
+    d = nieuwe_map()
+    up.uitpakken(A / "boek.zip", d, kies={"boek/hoofdstuk/b.txt"}, plat=True)
+    klopt(bestanden_in(d) == {"b.txt": "tweede\n"}, "één bestand, los (om te openen of te slepen)")
+    # Er staat al iets: vervangen of overslaan.
+    (d / "b.txt").write_text("van mij")
+    r = up.uitpakken(A / "boek.zip", d, kies={"boek/hoofdstuk/b.txt"}, plat=True, vervang=False)
+    klopt((d / "b.txt").read_text() == "van mij" and r.bestond == ["boek/hoofdstuk/b.txt"], "overslaan: blijft van jou")
+    klopt(up.botsingen(up.lijst(A / "boek.zip"), d, 2, {"boek/hoofdstuk/b.txt"}) == ["boek/hoofdstuk/b.txt"],
+          "vooraf zien wat er al staat")
+    up.uitpakken(A / "boek.zip", d, kies={"boek/hoofdstuk/b.txt"}, plat=True)
+    klopt((d / "b.txt").read_text() == "tweede\n", "vervangen")
+
+    # Zip slip: nooit buiten de map.
+    d = nieuwe_map()
+    r = up.uitpakken(A / "kwaad.zip", d)
+    b = bestanden_in(d)
+    klopt(b == {"goed": "/", "goed/ok.txt": "ok", "goed/linkbinnen": "-> ok.txt"}
+          and not (d.parent / "buiten.txt").exists() and not Path("/tmp/absoluut.txt").exists()
+          and len(r.overgeslagen) == 4, f"zip slip: alleen wat veilig is ({sorted(b)}, {r.overgeslagen})")
+    d = nieuwe_map()
+    r = up.uitpakken(A / "kwaad.tar", d)
+    b = bestanden_in(d)
+    klopt(b.get("map/a.txt") == "hoi" and b.get("map/hard") == "hoi" and "map/hardbuiten" not in b
+          and "map/sym" not in b and "map/apparaat" not in b and not any((TMP / "buiten_via").iterdir()),
+          f"tar: harde link binnen wel, links naar buiten en apparaten niet ({sorted(b)})")
+
+    # Losse .gz/.xz/.bz2.
+    for naam, inhoud in (("rapport.txt.gz", "rapport\n"), ("rapport.txt.xz", "rapport xz\n"),
+                         ("rapport.txt.bz2", "rapport bz2\n")):
+        items = up.lijst(A / naam)
+        d = nieuwe_map()
+        doel, strip = up.uitpak_doel(A / naam, items, d)
+        up.uitpakken(A / naam, d)
+        klopt([i.naam for i in items] == ["rapport.txt"] and bestanden_in(d) == {"rapport.txt": inhoud}
+              and doel.name == "rapport.txt", f"los {naam}: één bestand 'rapport.txt'")
+    klopt([i.naam for i in up.lijst(A / "vermomd.gz")] == ["binnen/a.txt"], "een tar die .gz heet: toch een tar")
+
+    # Kapot of geen archief: een fout die je begrijpt.
+    for naam, verwacht in (("half.zip", ("kapot",)), ("geen.zip", ("onbekend", "kapot")),
+                           ("bestaat-niet.zip", ("kapot",))):
+        try:
+            items = up.lijst(A / naam)
+            up.uitpakken(A / naam, nieuwe_map())
+            klopt(False, f"{naam}: geen fout?")
+        except up.Fout as e:
+            klopt(e.soort in verwacht and e.uitleg(naam), f"{naam}: '{e.uitleg(naam)}'")
+
+    # Wachtwoord.
+    if HEEFT_ZIP:
+        items = up.lijst(A / "geheim.zip")
+        klopt(up.heeft_wachtwoord(items), "zip met wachtwoord: herkend")
+        for ww in (None, "fout"):
+            try:
+                up.uitpakken(A / "geheim.zip", nieuwe_map(), ww)
+                klopt(False, f"wachtwoord {ww!r}: geen fout?")
+            except up.Fout as e:
+                klopt(e.soort == "wachtwoord", f"wachtwoord {ww!r}: vraagt om het wachtwoord")
+        d = nieuwe_map()
+        up.uitpakken(A / "geheim.zip", d, "geheim")
+        klopt(bestanden_in(d).get("boek/a.txt") == "hallo\n", "met het goede wachtwoord: uitgepakt")
+    else:
+        print("      (geen 'zip'-programma: wachtwoord overgeslagen)")
+
+    # Stoppen: niets half achtergelaten.
+    d = nieuwe_map()
+    try:
+        up.uitpakken(A / "boek.zip", d, stop=lambda: True)
+        klopt(False, "stoppen: geen fout?")
+    except up.Fout as e:
+        klopt(e.soort == "stop" and not list(d.rglob(".bugos-uitpak*")), "stoppen werkt")
+
+    # Inpakken.
+    d = nieuwe_map()
+    shutil.copytree(BOEK, d / "boek")
+    (d / "foto.jpg").write_bytes(b"jpg")
+    doel = up.zip_naam([d / "boek", d / "foto.jpg"])
+    klopt(doel == d / "boek.zip", "de zip heet zoals het eerste ('boek.zip')")
+    stappen = []
+    n = up.inpakken([d / "boek", d / "foto.jpg"], doel, voortgang=lambda g, _n: stappen.append(g))
+    with zipfile.ZipFile(doel) as z:
+        namen = set(z.namelist())
+        klopt(z.testzip() is None and {"boek/a.txt", "boek/hoofdstuk/b.txt", "foto.jpg", "boek/hoofdstuk/"} <= namen
+              and z.read("boek/groot.bin") == GROOT and n == 5, f"inpakken: alles erin ({n} bestanden)")
+    klopt(stappen and stappen[-1] == up.inpak_grootte([d / "boek", d / "foto.jpg"]), "met voortgang")
+    klopt(up.zip_naam([d / "foto.jpg"]).name == "foto.zip" and up.zip_naam([d / "boek"]).name == "boek (2).zip",
+          "nog een zip: 'boek (2).zip'")
+    try:
+        up.inpakken([d / "boek"], d / "stop.zip", stop=lambda: True)
+    except up.Fout as e:
+        klopt(e.soort == "stop" and not (d / "stop.zip").exists() and not list(d.glob(".bugos-inpak*")),
+              "inpakken stoppen: geen halve zip")
+
+
+up._LIB = False
+klopt(up.libarchive() is not None, "libarchive is er (zoals op BugOS)")
+logica("libarchive")
+if HEEFT_7Z and up.libarchive() is not None:
+    items = up.lijst(A / "vak.7z")
+    d = nieuwe_map()
+    doel, strip = up.uitpak_doel(A / "vak.7z", items, d)
+    up.uitpakken(A / "vak.7z", doel, strip=strip)
+    klopt(doel.name == "vak" and bestanden_in(doel) == {"fotos": "/", "fotos/een.txt": "een", "fotos/twee.txt": "twee",
+                                                         "lees mij.txt": "lees"}, "7z uitpakken")
+
+os.environ["BUGOS_GEEN_LIBARCHIVE"] = "1"
+up._LIB = False
+klopt(up.libarchive() is None, "zonder libarchive")
+logica("Python")
+if HEEFT_7Z:
+    try:
+        up.lijst(A / "vak.7z")
+        klopt(False, "7z zonder libarchive: geen fout?")
+    except up.Fout as e:
+        klopt(e.soort == "onbekend", "7z zonder libarchive: 'geen archief dat BugOS kan openen'")
+del os.environ["BUGOS_GEEN_LIBARCHIVE"]
+up._LIB = False
+
+# ------------------------------------------------------------------------------------------------ het venster
+print("\n== venster")
+lader = importlib.machinery.SourceFileLoader("uitpakken_app", str(ROOT / "system_files/usr/bin/bugos-uitpakken"))
+spec = importlib.util.spec_from_loader("uitpakken_app", lader)
+rk = importlib.util.module_from_spec(spec)
+lader.exec_module(rk)
+rk.up = up
+
+from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl  # noqa: E402
+from PySide6.QtGui import QDropEvent  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+
+gestart: list[tuple] = []
+rk.start = lambda *cmd: gestart.append(cmd) or True
+geopend: list[str] = []
+
+
+class NepDesktop:
+    @staticmethod
+    def openUrl(url):  # noqa: N802
+        geopend.append(url.toLocalFile())
+        return True
+
+
+rk.QDesktopServices = NepDesktop
+antwoorden: list[str | None] = []
+vragen: list[str] = []
+
+
+def nep_vraag_tekst(_ouder, _titel, vraag, *_a, **_k):
+    vragen.append(vraag)
+    return antwoorden.pop(0) if antwoorden else None
+
+
+rk.vraag_tekst = nep_vraag_tekst
+ja_nee: list[bool] = []
+rk.vraag_ja = lambda *_a, **_k: ja_nee.pop(0) if ja_nee else False
+gekozen_map: list[str] = []
+
+
+class NepDialoog:
+    @staticmethod
+    def getExistingDirectory(*_a, **_k):  # noqa: N802
+        return gekozen_map.pop(0) if gekozen_map else ""
+
+    @staticmethod
+    def getOpenFileName(*_a, **_k):  # noqa: N802
+        return "", ""
+
+    @staticmethod
+    def getOpenFileNames(*_a, **_k):  # noqa: N802
+        return [], ""
+
+
+rk.QFileDialog = NepDialoog
+app = rk.maak_app("bugos-uitpakken", "bugos-uitpakken.desktop", ["test"])
+
+
+def wacht(voorwaarde, ms: int = 5000) -> bool:
+    eind = time.monotonic() + ms / 1000
+    while time.monotonic() < eind:
+        if voorwaarde():
+            return True
+        QTest.qWait(20)
+    return voorwaarde()
+
+
+def namen_in_lijst(w) -> list[str]:
+    uit = []
+
+    def loop(knoop, diepte):
+        uit.append("  " * diepte + knoop.text(0))
+        for i in range(knoop.childCount()):
+            loop(knoop.child(i), diepte + 1)
+    for i in range(w.lijst.topLevelItemCount()):
+        loop(w.lijst.topLevelItem(i), 0)
+    return uit
+
+
+def zoek_knoop(w, tekst: str):
+    from PySide6.QtWidgets import QTreeWidgetItemIterator
+    it = QTreeWidgetItemIterator(w.lijst)
+    while it.value():
+        if it.value().text(0) == tekst:
+            return it.value()
+        it += 1
+    return None
+
+
+# Leeg venster.
+w = rk.Uitpakken([])
+w.show()
+klopt(w.stapel.currentWidget() is w.leeg and not w.k_alles.isVisible() and w.windowTitle() == "Uitpakken",
+      "zonder archief: 'Zip-bestanden openen en maken'")
+
+# Een zip openen.
+W = TMP / "venster"
+W.mkdir()
+shutil.copy(A / "boek.zip", W / "boek.zip")
+w.open_pad(str(W / "boek.zip"))
+klopt(wacht(lambda: w.stapel.currentWidget() is w.lijst), "zip open: de lijst")
+klopt(namen_in_lijst(w) == ["boek", "  hoofdstuk", "    b.txt", "  a.txt", "  groot.bin", "  script.sh"],
+      f"mappen eerst, op naam, de ene map al open ({namen_in_lijst(w)})")
+klopt(w.windowTitle() == "boek.zip – Uitpakken" and "4 bestanden" in w.info.text() and "uitgepakt" in w.info.text(),
+      f"titel en '{w.info.text()}'")
+klopt(w.k_alles.isEnabled() and not w.k_kies.isEnabled(), "'Alles uitpakken' kan, 'Uitpakken' pas als je iets kiest")
+
+# Alles uitpakken: een nieuwe map 'boek' naast de zip, en Bestanden laat hem zien.
+gestart.clear()
+w.k_alles.click()
+w.wacht_op_klus()
+klopt(wacht(lambda: (W / "boek" / "hoofdstuk" / "b.txt").exists()) and (W / "boek" / "groot.bin").read_bytes() == GROOT,
+      "'Alles uitpakken': map 'boek' naast de zip")
+klopt(gestart and gestart[-1] == ("bugos-files", str(W / "boek")), f"en Bestanden laat hem zien ({gestart[-1:]})")
+klopt(w.banner_rand.isVisible() and "4 bestand" in w.banner.tekst.text() and w.stapel.currentWidget() is w.lijst,
+      f"melding '{w.banner.tekst.text()}'")
+w.k_alles.click()
+w.wacht_op_klus()
+klopt(wacht(lambda: (W / "boek (2)" / "a.txt").exists()), "nog eens: 'boek (2)'")
+
+# Een deel uitpakken: kies 'hoofdstuk' en 'a.txt'.
+w.lijst.clearSelection()
+zoek_knoop(w, "hoofdstuk").setSelected(True)
+zoek_knoop(w, "a.txt").setSelected(True)
+klopt(w.k_kies.isEnabled() and sorted(w.gekozen_namen()) == ["boek/a.txt", "boek/hoofdstuk"], "iets gekozen")
+deel = TMP / "deel"
+deel.mkdir()
+gekozen_map.append(str(deel))
+w.k_kies.click()
+w.wacht_op_klus()
+klopt(wacht(lambda: bestanden_in(deel) == {"a.txt": "hallo\n", "hoofdstuk": "/", "hoofdstuk/b.txt": "tweede\n"}),
+      f"alleen wat je koos, zonder 'boek' eromheen ({bestanden_in(deel)})")
+# Nog eens: het staat er al. 'Overslaan' laat jouw bestand staan.
+(deel / "a.txt").write_text("van mij")
+gekozen_map.append(str(deel))
+ja_nee.append(False)
+w.k_kies.click()
+w.wacht_op_klus()
+klopt((deel / "a.txt").read_text() == "van mij", "staat er al, 'Overslaan': jouw bestand blijft")
+gekozen_map.append(str(deel))
+ja_nee.append(True)
+w.k_kies.click()
+w.wacht_op_klus()
+klopt((deel / "a.txt").read_text() == "hallo\n", "'Vervangen'")
+
+# Dubbelklik op een bestand: openen (uitgepakt in een tijdelijke map).
+geopend.clear()
+w._geactiveerd(zoek_knoop(w, "b.txt"))
+klopt(len(geopend) == 1 and Path(geopend[0]).name == "b.txt" and Path(geopend[0]).read_text() == "tweede\n"
+      and str(TMP / "thuis" / ".cache") in geopend[0], f"dubbelklik op een bestand: geopend ({geopend})")
+knoop = zoek_knoop(w, "hoofdstuk")
+open_was = knoop.isExpanded()
+w._geactiveerd(knoop)
+klopt(knoop.isExpanded() != open_was and len(geopend) == 1, "dubbelklik op een map: open- of dichtklappen")
+
+# Slepen naar buiten: de gekozen bestanden komen in een tijdelijke map.
+w.lijst.clearSelection()
+zoek_knoop(w, "hoofdstuk").setSelected(True)
+paden = w.pak_uit_voor_slepen()
+klopt([p.name for p in paden] == ["hoofdstuk"] and (paden[0] / "b.txt").read_text() == "tweede\n",
+      "slepen naar buiten: de map 'hoofdstuk'")
+
+# Oude tijdelijke mappen worden opgeruimd.
+oud = rk.tijdelijke_map() / "oud"
+oud.mkdir()
+os.utime(oud, (time.time() - 3 * 86400, time.time() - 3 * 86400))
+rk.ruim_op(rk.tijdelijke_map())
+klopt(not oud.exists() and paden[0].exists(), "na een dag opgeruimd, nieuwe niet")
+
+# Een zip met wachtwoord: BugOS vraagt erom, en nog eens als het fout is.
+if HEEFT_ZIP:
+    shutil.copy(A / "geheim.zip", W / "geheim.zip")
+    w.open_pad(str(W / "geheim.zip"))
+    klopt(wacht(lambda: w.stapel.currentWidget() is w.lijst) and "met wachtwoord" in w.info.text(),
+          f"wachtwoord-zip: '{w.info.text()}'")
+    vragen.clear()
+    antwoorden[:] = ["fout", "geheim"]
+    w.k_alles.click()
+    w.wacht_op_klus()
+    wacht(lambda: len(vragen) >= 2 and w.klus is None, 3000)
+    w.wacht_op_klus()
+    klopt(len(vragen) == 2 and "klopt niet" in vragen[1], f"eerst gevraagd, dan 'klopt niet' ({vragen})")
+    klopt(wacht(lambda: (W / "boek (3)" / "a.txt").exists()) and (W / "boek (3)" / "a.txt").read_text() == "hallo\n",
+          "met het goede wachtwoord: uitgepakt")
+    # Annuleren: niets half achtergelaten.
+    w.open_pad(str(W / "geheim.zip"))
+    wacht(lambda: w.stapel.currentWidget() is w.lijst)
+    antwoorden[:] = [None]
+    voor = set(W.iterdir())
+    w.k_alles.click()
+    w.wacht_op_klus()
+    klopt(set(W.iterdir()) == voor and w.stapel.currentWidget() is w.lijst, "wachtwoord geannuleerd: niets gemaakt")
+
+# Gevaarlijk archief: een waarschuwing, en alleen het veilige deel.
+shutil.copy(A / "kwaad.zip", W / "kwaad.zip")
+w.open_pad(str(W / "kwaad.zip"))
+klopt(wacht(lambda: w.stapel.currentWidget() is w.lijst) and w.banner_rand.isVisible()
+      and "buiten de map" in w.banner.tekst.text() and "buiten.txt" not in "".join(namen_in_lijst(w)),
+      f"zip slip: waarschuwing, en de gevaarlijke namen staan niet in de lijst ({namen_in_lijst(w)})")
+
+# Kapot of geen archief: een melding, terug naar het begin.
+w.open_pad(str(A / "half.zip"))
+klopt(wacht(lambda: w.stapel.currentWidget() is w.leeg) and "kapot" in w.banner.tekst.text(),
+      f"kapotte zip: '{w.banner.tekst.text()}'")
+w.open_pad(str(A / "geen.zip"))
+klopt(wacht(lambda: w.stapel.currentWidget() is w.leeg) and w.banner.tekst.text(), "geen archief: een melding")
+
+# Een los .gz-bestand.
+w.open_pad(str(A / "rapport.txt.gz"))
+klopt(wacht(lambda: w.stapel.currentWidget() is w.lijst) and namen_in_lijst(w) == ["rapport.txt"], "los .gz-bestand")
+
+# Bestanden erop slepen: inpakken als zip.
+sleep = TMP / "sleep"
+sleep.mkdir()
+(sleep / "x.txt").write_text("x")
+(sleep / "y.txt").write_text("y")
+data = QMimeData()
+data.setUrls([QUrl.fromLocalFile(str(sleep / "x.txt")), QUrl.fromLocalFile(str(sleep / "y.txt"))])
+los = QDropEvent(QPointF(10, 10), Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton,
+                 Qt.KeyboardModifier.NoModifier)
+w.dropEvent(los)
+w.wacht_op_klus()
+klopt(wacht(lambda: (sleep / "x.zip").exists() and w.archief == sleep / "x.zip"), "bestanden erop slepen: 'x.zip'")
+w.wacht_op_klus()
+klopt(wacht(lambda: namen_in_lijst(w) == ["x.txt", "y.txt"]) and "x.zip" in w.banner.tekst.text(),
+      f"en meteen te zien ({namen_in_lijst(w)}, '{w.banner.tekst.text()}')")
+# Een archief erop slepen: openen.
+data = QMimeData()
+data.setUrls([QUrl.fromLocalFile(str(W / "boek.zip"))])
+w.dropEvent(QDropEvent(QPointF(10, 10), Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton,
+                       Qt.KeyboardModifier.NoModifier))
+klopt(wacht(lambda: w.archief == W / "boek.zip" and w.stapel.currentWidget() is w.lijst), "een zip erop slepen: open")
+
+# Stoppen tijdens het uitpakken: niets half achtergelaten.
+GROOT_ZIP = TMP / "groot.zip"
+with zipfile.ZipFile(GROOT_ZIP, "w", zipfile.ZIP_STORED) as z:
+    for i in range(40):
+        z.writestr(f"groot/{i}.bin", os.urandom(2_000_000))
+w.open_pad(str(GROOT_ZIP))
+wacht(lambda: w.stapel.currentWidget() is w.lijst)
+w.k_alles.click()
+QTest.qWait(30)
+w.stop_klus()
+w.wacht_op_klus()
+klopt(wacht(lambda: w.klus is None) and not (TMP / "groot").exists() and w.stapel.currentWidget() is w.lijst
+      and "Gestopt" in w.banner.tekst.text(), "stoppen: de halve map is weer weg")
+w.close()
+
+# Vanuit Bestanden: --uitpakken (meteen, in een nieuwe map naast het archief) en --inpakken.
+B = TMP / "bestanden"
+B.mkdir()
+shutil.copy(A / "boek.zip", B / "boek.zip")
+shutil.copy(A / "los.zip", B / "los.zip")
+gestart.clear()
+w2 = rk.Uitpakken(["--uitpakken", str(B / "boek.zip"), str(B / "los.zip")])
+w2.show()
+klopt(wacht(lambda: not w2.isVisible(), 8000), "--uitpakken: klaar en weer dicht")
+klopt(bestanden_in(B / "boek").get("hoofdstuk/b.txt") == "tweede\n" and bestanden_in(B / "los").get("een.txt") == "1",
+      "beide archieven uitgepakt naast zichzelf")
+klopt(gestart == [("bugos-files", str(B / "los"))], f"Bestanden laat het resultaat zien ({gestart})")
+
+gestart.clear()
+w3 = rk.Uitpakken(["--uitpakken", str(A / "half.zip")])
+w3.show()
+klopt(wacht(lambda: w3.bezig_stop.text() == "Sluiten") and w3.isVisible() and "kapot" in w3.banner.tekst.text(),
+      "--uitpakken van een kapotte zip: melding en 'Sluiten'")
+w3.bezig_stop.click()
+klopt(wacht(lambda: not w3.isVisible()) and not gestart, "'Sluiten'")
+
+gestart.clear()
+(B / "map").mkdir()
+(B / "map" / "c.txt").write_text("c")
+w4 = rk.Uitpakken(["--inpakken", str(B / "map"), str(B / "los.zip")])
+w4.show()
+klopt(wacht(lambda: not w4.isVisible(), 8000) and (B / "map.zip").exists(), "--inpakken: 'map.zip', en dicht")
+with zipfile.ZipFile(B / "map.zip") as z:
+    klopt(set(z.namelist()) == {"map/", "map/c.txt", "los.zip"}, f"met alles erin ({z.namelist()})")
+klopt(gestart == [("bugos-files", str(B / "map.zip"))], "Bestanden laat de zip zien")
+
+if HEEFT_ZIP:
+    shutil.copy(A / "geheim.zip", B / "geheim.zip")
+    antwoorden[:] = [None]
+    w5 = rk.Uitpakken(["--uitpakken", str(B / "geheim.zip")])
+    w5.show()
+    klopt(wacht(lambda: not w5.isVisible(), 8000) and not (B / "boek (2)").exists(),
+          "--uitpakken met wachtwoord, geannuleerd: niets gemaakt, dicht")
+
+shutil.rmtree(TMP, ignore_errors=True)
+print()
+print("Alles goed." if not fouten else f"{fouten} fout(en).")
+sys.exit(1 if fouten else 0)

@@ -223,6 +223,9 @@ WINKEL_PAKKETTEN=(
     # PDF's lezen doet BugOS zelf (bugos-pdf): Okular niet meer vanzelf als Flatpak (wel in de Winkel, voor
     # formulieren en aantekeningen).
     "okular org.kde.okular nee"
+    # Zip-bestanden openen en maken doet BugOS zelf (bugos-uitpakken): Ark niet meer vanzelf als Flatpak (wel in de
+    # Winkel). libarchive, waar Uitpakken mee leest, blijft: rpm-ostree en flatpak hebben die ook nodig.
+    "ark org.kde.ark nee"
 )
 STANDAARD_APPS=/usr/share/bugos/standaard-apps.txt
 for regel in "${WINKEL_PAKKETTEN[@]}"; do

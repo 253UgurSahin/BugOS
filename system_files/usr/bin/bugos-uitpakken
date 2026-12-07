@@ -1,0 +1,866 @@
+#!/usr/bin/python3
+"""BugOS Uitpakken - zip-bestanden (en 7z, rar, tar...) bekijken, uitpakken en maken.
+
+    bugos-uitpakken [archief]                 kijken wat erin zit
+    bugos-uitpakken --uitpakken archief ...   meteen alles uitpakken (Bestanden: 'Alles uitpakken')
+    bugos-uitpakken --inpakken pad ...        samen in één zip zetten (Bestanden: 'Inpakken als zip')
+
+Jip-en-Janneke:
+  - Dubbelklik op een zip: je ziet wat erin zit, als mappen en bestanden. Dubbelklik op een bestand om het te openen.
+  - 'Alles uitpakken' zet alles in een nieuwe map naast de zip (met de naam van de zip), en laat die map zien.
+  - Wil je maar een paar bestanden? Kies ze en klik 'Uitpakken', of sleep ze naar het bureaublad of een map.
+  - Een zip met een wachtwoord: BugOS vraagt erom.
+  - Nooit gevaarlijk: wat buiten de gekozen map zou komen ('../', '/etc/...') wordt overgeslagen.
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+import tempfile
+import time
+from pathlib import Path, PurePosixPath
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_ui  # noqa: E402
+import bugos_uitpakken as up  # noqa: E402
+from bugos_ui import (K, Banner, Knop, label, lijn_icoon, maak_app, ronde_knop, start, t, uitvoeren,  # noqa: E402
+                      vraag_ja, vraag_tekst)
+from PySide6.QtCore import QItemSelectionModel, QMimeData, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal  # noqa: E402
+from PySide6.QtGui import QAction, QDesktopServices, QDrag, QIcon, QKeySequence  # noqa: E402
+from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QFrame, QHBoxLayout, QHeaderView,  # noqa: E402
+                               QMenu, QProgressBar, QStackedWidget, QTreeWidget, QTreeWidgetItem,
+                               QVBoxLayout, QWidget)
+
+NAAM = Qt.ItemDataRole.UserRole
+MAX_SLEPEN = 512 * 1024 * 1024      # groter: niet slepen (dan duurt het te lang voor je loslaat) maar 'Uitpakken'
+
+
+def appnaam() -> str:
+    return t("Uitpakken", "Archives")
+
+
+def tijdelijke_map() -> Path:
+    """Waar een bestand heen gaat dat je opent of naar buiten sleept (oude worden na een dag opgeruimd)."""
+    basis = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation) or
+                 Path.home() / ".cache") / "bugos-uitpakken"
+    basis.mkdir(parents=True, exist_ok=True)
+    return basis
+
+
+def ruim_op(basis: Path, ouder_dan: float = 24 * 3600) -> None:
+    nu = time.time()
+    try:
+        for d in basis.iterdir():
+            try:
+                if d.is_dir() and not d.is_symlink() and nu - d.stat().st_mtime > ouder_dan:
+                    shutil.rmtree(d, ignore_errors=True)
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
+def gedeelde_diepte(namen: list[str]) -> int:
+    """Hoeveel mappen van boven eraf gaan als je deze namen uitpakt: de map waar ze samen in zitten.
+    'boek/hoofdstuk/a.txt' en 'boek/hoofdstuk/b.txt' -> 2 (je krijgt a.txt en b.txt); een map 'boek/hoofdstuk'
+    -> 1 (je krijgt de map 'hoofdstuk')."""
+    ouders = [PurePosixPath(n).parent.parts for n in namen]
+    if not ouders:
+        return 0
+    diepte = 0
+    for delen in zip(*ouders):
+        if len(set(delen)) != 1:
+            break
+        diepte += 1
+    return diepte
+
+
+def zonder_dubbel(namen: list[str]) -> list[str]:
+    """Een gekozen bestand in een gekozen map hoeft niet apart: alleen de bovenste."""
+    uit = []
+    for n in sorted(set(namen)):
+        if not any(n.startswith(m + "/") for m in uit):
+            uit.append(n)
+    return uit
+
+
+def bestandsicoon(naam: str, is_map: bool) -> QIcon:
+    if is_map:
+        return lijn_icoon("map", "tekst2", 18, gekozen=None)
+    from PySide6.QtCore import QMimeDatabase
+    soort = QMimeDatabase().mimeTypeForFile(naam, QMimeDatabase.MatchMode.MatchExtension)
+    ic = QIcon.fromTheme(soort.iconName())
+    if ic.isNull():
+        ic = QIcon.fromTheme(soort.genericIconName())
+    return ic if not ic.isNull() else lijn_icoon("document", "tekst2", 18, gekozen=None)
+
+
+# ===================================================================================================== werk op de achtergrond
+
+class Klus(QThread):
+    """Lezen, uitpakken of inpakken zonder dat het venster vastloopt. De uitkomst (of de fout) gaat pas naar het
+    venster als de klus helemaal klaar is: dan kan het venster meteen een nieuwe klus beginnen."""
+    voortgang = Signal(object, str)     # gedaan (bytes), naam
+
+    def __init__(self, doe, klaar, mislukt, ouder=None):
+        super().__init__(ouder)
+        self.doe = doe
+        self.bij_klaar = klaar
+        self.bij_mislukt = mislukt
+        self.gestopt = False
+        self.uitkomst = None
+        self.fout: up.Fout | None = None
+        self._laatst = 0.0
+
+    def stop(self) -> None:
+        self.gestopt = True
+
+    def meld(self, gedaan: int, naam: str) -> None:
+        nu = time.monotonic()
+        if nu - self._laatst > 0.05:       # niet vaker dan 20 keer per seconde: anders loopt het venster achter
+            self._laatst = nu
+            self.voortgang.emit(gedaan, naam)
+
+    def run(self) -> None:
+        try:
+            self.uitkomst = self.doe(self)
+        except up.Fout as e:
+            self.fout = e
+        except Exception as e:  # noqa: BLE001 - een fout in een archief mag het venster nooit laten vallen
+            self.fout = up.Fout("kapot", repr(e))
+
+
+class Lijst(QTreeWidget):
+    """De bestanden in het archief. Slepen naar buiten = die bestanden uitpakken."""
+
+    def __init__(self, venster: "Uitpakken"):
+        super().__init__()
+        self.venster = venster
+        self.setObjectName("lijst")
+        self.setColumnCount(3)
+        self.setHeaderLabels([t("Naam", "Name"), t("Grootte", "Size"), t("Gewijzigd", "Date modified")])
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.setDragEnabled(True)
+        self.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
+        self.setUniformRowHeights(True)
+        self.setAlternatingRowColors(False)
+        self.setSortingEnabled(False)
+        self.setAccessibleName(t("Wat in het archief zit", "What is in the archive"))
+        kop = self.header()
+        kop.setStretchLastSection(False)
+        kop.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        kop.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        kop.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+
+    def startDrag(self, _acties) -> None:  # noqa: N802
+        paden = self.venster.pak_uit_voor_slepen()
+        if not paden:
+            return
+        data = QMimeData()
+        data.setUrls([QUrl.fromLocalFile(str(p)) for p in paden])
+        sleep = QDrag(self)
+        sleep.setMimeData(data)
+        sleep.exec(Qt.DropAction.CopyAction)
+
+
+# ===================================================================================================== het venster
+
+class Uitpakken(QWidget):
+    def __init__(self, args: list[str]):
+        super().__init__()
+        self.setObjectName("uitpakken")
+        self.setWindowTitle(appnaam())
+        self.resize(*bugos_ui.schermmaat((bugos_ui.px(820), bugos_ui.px(600)))[0])
+        self.setMinimumSize(440, 320)
+        self.setAcceptDrops(True)
+        self.archief: Path | None = None
+        self.items: list[up.Item] = []
+        self.wachtwoord: str | None = None
+        self.klus: Klus | None = None
+        self.totaal = 0
+        self.na_klus = None           # wat er na het uitpakken gebeurt
+        self.modus = "kijken"         # of 'uitpakken'/'inpakken': het venster sluit als het klaar is
+        self._melding_klok = QTimer(self, singleShot=True, interval=9000, timeout=lambda: self.melding(""))
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+
+        # De balk: naam van het archief, en de knoppen.
+        self.balk = QFrame()
+        self.balk.setObjectName("balk")
+        kl = QHBoxLayout(self.balk)
+        kl.setContentsMargins(12, 8, 10, 8)
+        kl.setSpacing(6)
+        tekst = QVBoxLayout()
+        tekst.setSpacing(0)
+        self.titel = label("", "kop3", wrap=False)
+        self.info = label("", "klein", wrap=False)
+        tekst.addWidget(self.titel)
+        tekst.addWidget(self.info)
+        kl.addLayout(tekst, 1)
+        self.k_open = ronde_knop("map_open", t("Een ander archief openen (Ctrl+O)", "Open another archive (Ctrl+O)"),
+                                 klein=True)
+        self.k_open.clicked.connect(self.openen)
+        self.k_kies = Knop(t("Uitpakken", "Extract"), "gewoon", "lijn:download")
+        self.k_kies.setToolTip(t("Wat je gekozen hebt uitpakken naar een map", "Extract what you selected to a folder"))
+        self.k_kies.clicked.connect(self.gekozen_uitpakken)
+        self.k_alles = Knop(t("Alles uitpakken", "Extract all"), "hoofd", "lijn:map_open")
+        self.k_alles.setToolTip(t("Alles in een nieuwe map naast het archief zetten (Ctrl+E)",
+                                  "Put everything in a new folder next to the archive (Ctrl+E)"))
+        self.k_alles.clicked.connect(lambda: self.alles_uitpakken())
+        self.k_meer = ronde_knop("meer", t("Meer", "More"), klein=True)
+        self.k_meer.clicked.connect(self._meer_menu)
+        for w in (self.k_open, self.k_kies, self.k_alles, self.k_meer):
+            kl.addWidget(w)
+        lay.addWidget(self.balk)
+
+        self.banner = Banner("", "info")
+        self.banner_rand = QWidget()
+        brl = QVBoxLayout(self.banner_rand)
+        brl.setContentsMargins(12, 8, 12, 0)
+        brl.addWidget(self.banner)
+        self.banner_rand.hide()
+        lay.addWidget(self.banner_rand)
+
+        self.stapel = QStackedWidget()
+        self.leeg = self._maak_leeg()
+        self.lijst = Lijst(self)
+        self.lijst.itemActivated.connect(self._geactiveerd)
+        self.lijst.itemSelectionChanged.connect(self._balk_bij)
+        self.lijst.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.lijst.customContextMenuRequested.connect(self._lijst_menu)
+        self.bezig = self._maak_bezig()
+        for w in (self.leeg, self.lijst, self.bezig):
+            self.stapel.addWidget(w)
+        lay.addWidget(self.stapel, 1)
+
+        self._maak_acties()
+        self.thema_veranderd()
+        ruim_op(tijdelijke_map())
+
+        paden = [a for a in args if a and not a.startswith("-")]
+        if "--inpakken" in args and paden:
+            self.modus = "inpakken"
+            QTimer.singleShot(0, lambda: self.inpakken([Path(p) for p in paden]))
+        elif "--uitpakken" in args and paden:
+            self.modus = "uitpakken"
+            self.wachtrij = [Path(p) for p in paden]
+            self.uitgepakt: list[Path] = []
+            QTimer.singleShot(0, self._volgende_uit_rij)
+        elif paden:
+            self.open_pad(paden[0])
+        else:
+            self._toon_leeg()
+        if self.modus != "kijken":
+            self.balk.hide()
+            self.resize(bugos_ui.px(460), bugos_ui.px(220))
+
+    # --------------------------------------------------------------------------------------------- opbouw
+    def _maak_leeg(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.addStretch(1)
+        plaatje = label("", wrap=False)
+        plaatje.setPixmap(lijn_icoon("doos", "tekst2", 64, gekozen=None).pixmap(64, 64))
+        plaatje.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        kop = label(t("Zip-bestanden openen en maken", "Open and make zip files"), "kop2", wrap=False)
+        kop.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        uitleg = label(t("Open een zip, 7z, rar of tar, of sleep er een naar dit venster.\n"
+                         "Of zet bestanden samen in één zip om ze makkelijk te versturen.",
+                         "Open a zip, 7z, rar or tar, or drag one onto this window.\n"
+                         "Or put files together in one zip to send them easily."))
+        uitleg.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        knoppen = QHBoxLayout()
+        knoppen.addStretch(1)
+        self.k_leeg_open = Knop(t("Archief openen", "Open archive"), "hoofd", "lijn:map_open")
+        self.k_leeg_open.clicked.connect(self.openen)
+        self.k_leeg_inpak = Knop(t("Inpakken als zip…", "Compress to zip…"), "gewoon", "lijn:doos")
+        self.k_leeg_inpak.clicked.connect(self.kies_om_in_te_pakken)
+        knoppen.addWidget(self.k_leeg_open)
+        knoppen.addWidget(self.k_leeg_inpak)
+        knoppen.addStretch(1)
+        for x in (plaatje, kop, uitleg):
+            lay.addWidget(x)
+        lay.addSpacing(10)
+        lay.addLayout(knoppen)
+        lay.addStretch(1)
+        return w
+
+    def _maak_bezig(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(bugos_ui.px(32), 0, bugos_ui.px(32), 0)
+        lay.addStretch(1)
+        self.bezig_kop = label("", "kop3")
+        self.bezig_naam = label("", "klein", wrap=False)
+        self.bezig_naam.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+        self.balkje = QProgressBar()
+        self.balkje.setTextVisible(False)
+        self.balkje.setAccessibleName(t("Voortgang", "Progress"))
+        self.bezig_stop = Knop(t("Stoppen", "Stop"), "gewoon")
+        self.bezig_stop.clicked.connect(self.stop_klus)
+        for x in (self.bezig_kop, self.balkje, self.bezig_naam):
+            lay.addWidget(x)
+        lay.addSpacing(8)
+        lay.addWidget(self.bezig_stop, 0, Qt.AlignmentFlag.AlignRight)
+        lay.addStretch(1)
+        return w
+
+    def _actie(self, toetsen, doe) -> QAction:
+        a = QAction(self)
+        a.setShortcuts([QKeySequence(k) for k in toetsen])
+        a.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        a.triggered.connect(lambda _c=False: doe())
+        self.addAction(a)
+        return a
+
+    def _maak_acties(self) -> None:
+        self._actie(("Ctrl+O",), self.openen)
+        self._actie(("Ctrl+E",), lambda: self.alles_uitpakken() if self._kan_uitpakken() else None)
+        self._actie(("Ctrl+W", "Ctrl+Q"), self.close)
+        self._actie(("Esc",), lambda: self.stop_klus() if self.klus is not None else self.melding(""))
+        self._actie(("Ctrl+A",), lambda: self.lijst.selectAll() if self.stapel.currentWidget() is self.lijst
+                    else None)
+
+    def thema_veranderd(self) -> None:
+        self.setStyleSheet(f"""
+            QWidget#uitpakken {{ background: {K['achter']}; }}
+            QFrame#balk {{ background: {K['vlak']}; border-bottom: 1px solid {K['rand']}; }}
+            QTreeWidget#lijst {{ background: {K['vlak']}; border: none; }}
+            QTreeWidget#lijst::item {{ padding: 4px 2px; }}
+            QTreeWidget#lijst::item:selected {{ background: {K['accent_zacht']}; color: {K['tekst']}; }}
+        """)
+        self.banner.thema_veranderd()
+
+    # --------------------------------------------------------------------------------------------- staat
+    def melding(self, tekst: str, soort: str = "info", blijf: bool = False) -> None:
+        self.banner.zet(tekst, soort)
+        self.banner_rand.setVisible(bool(tekst))
+        self._melding_klok.stop()
+        if tekst and not blijf:
+            self._melding_klok.start()
+
+    def _kan_uitpakken(self) -> bool:
+        return self.archief is not None and bool(self.items) and self.klus is None
+
+    def _balk_bij(self) -> None:
+        heeft = self._kan_uitpakken()
+        self.k_alles.setEnabled(heeft)
+        self.k_kies.setEnabled(heeft and bool(self.lijst.selectedItems()))
+        self.k_kies.setVisible(self.archief is not None)
+        self.k_alles.setVisible(self.archief is not None)
+        if self.archief is None:
+            self.titel.setText(appnaam())
+            self.info.setText("")
+            self.setWindowTitle(appnaam())
+            return
+        self.titel.setText(self.archief.name)
+        self.setWindowTitle(f"{self.archief.name} – {appnaam()}")
+        if self.items:
+            n = up.aantal_bestanden(self.items)
+            delen = [t(f"{n} bestand", f"{n} file") if n == 1 else t(f"{n} bestanden", f"{n} files")]
+            grootte = up.totale_grootte(self.items)
+            if grootte:
+                delen.append(t(f"uitgepakt {up.grootte_tekst(grootte)}", f"{up.grootte_tekst(grootte)} extracted"))
+            if up.heeft_wachtwoord(self.items):
+                delen.append(t("met wachtwoord", "password protected"))
+            self.info.setText(" · ".join(delen))
+        else:
+            self.info.setText("")
+
+    def _toon_leeg(self) -> None:
+        self.archief = None
+        self.items = []
+        self.stapel.setCurrentWidget(self.leeg)
+        self._balk_bij()
+        self.k_leeg_open.setFocus()
+
+    def _toon_bezig(self, kop: str, totaal: int) -> None:
+        self.bezig_kop.setText(kop)
+        self.bezig_naam.setText("")
+        self.totaal = totaal
+        self.balkje.setRange(0, 1000 if totaal > 0 else 0)   # 0..0: heen en weer (we weten niet hoeveel)
+        self.balkje.setValue(0)
+        self.bezig_stop.setEnabled(True)
+        self.stapel.setCurrentWidget(self.bezig)
+
+    def _voortgang(self, gedaan: int, naam: str) -> None:
+        if self.totaal > 0:
+            self.balkje.setValue(min(1000, int(gedaan * 1000 / self.totaal)))
+        metrics = self.bezig_naam.fontMetrics()
+        self.bezig_naam.setText(metrics.elidedText(naam, Qt.TextElideMode.ElideMiddle,
+                                                   max(100, self.bezig_naam.width())))
+
+    def _start_klus(self, doe, klaar, mislukt) -> None:
+        self.klus = Klus(doe, klaar, mislukt, self)
+        self.klus.voortgang.connect(self._voortgang)
+        self.klus.finished.connect(self._klus_weg)
+        self._balk_bij()
+        self.klus.start()
+
+    def _klus_weg(self) -> None:
+        k = self.klus
+        if k is None or k.isRunning():
+            return
+        self.klus = None
+        k.deleteLater()
+        self._balk_bij()
+        if k.fout is not None:
+            k.bij_mislukt(k.fout)
+        else:
+            k.bij_klaar(k.uitkomst)
+
+    def stop_klus(self) -> None:
+        if self.klus is not None:
+            self.klus.stop()
+            self.bezig_stop.setEnabled(False)
+            self.bezig_kop.setText(t("Bezig met stoppen…", "Stopping…"))
+
+    def wacht_op_klus(self, ms: int = 30000) -> None:
+        """Voor de tests: wacht tot het werk klaar is."""
+        from PySide6.QtWidgets import QApplication
+        eind = time.monotonic() + ms / 1000
+        while self.klus is not None and time.monotonic() < eind:
+            self.klus.wait(50)
+            QApplication.processEvents()
+        QApplication.processEvents()
+
+    # --------------------------------------------------------------------------------------------- openen
+    def openen(self) -> None:
+        begin = str(self.archief.parent) if self.archief else str(Path.home() / "Downloads")
+        if not os.path.isdir(begin):
+            begin = str(Path.home())
+        soorten = " ".join(f"*{e}" for e in up.DUBBEL + up.ENKEL)
+        pad, _f = QFileDialog.getOpenFileName(self, t("Archief openen", "Open archive"), begin,
+                                              f"{t('Archieven', 'Archives')} ({soorten});;"
+                                              f"{t('Alle bestanden', 'All files')} (*)")
+        if pad:
+            self.open_pad(pad)
+
+    def open_pad(self, pad: str, wachtwoord: str | None = None) -> None:
+        if self.klus is not None:
+            return
+        archief = Path(pad).absolute()
+        if archief.is_dir():
+            self.melding(t("Dat is een map. Wil je hem inpakken? Kies 'Inpakken als zip'.",
+                           "That is a folder. Want to compress it? Choose 'Compress to zip'."), "let_op")
+            return
+        self.archief = archief
+        self.wachtwoord = wachtwoord
+        self.items = []
+        self.lijst.clear()
+        self.melding("")
+        self._toon_bezig(t(f"'{archief.name}' lezen…", f"Reading '{archief.name}'…"), 0)
+        self.bezig_stop.hide()
+        self._start_klus(lambda _k: up.lijst(archief, wachtwoord), self._gelezen, self._lezen_mislukt)
+
+    def _gelezen(self, items: list[up.Item]) -> None:
+        self.bezig_stop.show()
+        self.items = items
+        self.vul_lijst()
+        self.stapel.setCurrentWidget(self.lijst)
+        self.lijst.setFocus()
+        self._balk_bij()
+        overgeslagen = [i.naam for i in items if up.veilige_naam(i.naam) is None]
+        if overgeslagen:
+            self.melding(t(f"Let op: {len(overgeslagen)} bestand(en) in dit archief wijzen naar een plek buiten de map. "
+                           "Die worden niet uitgepakt.",
+                           f"Note: {len(overgeslagen)} file(s) in this archive point outside the folder. "
+                           "They will not be extracted."), "let_op", blijf=True)
+
+    def _lezen_mislukt(self, fout: up.Fout) -> None:
+        self.bezig_stop.show()
+        naam = self.archief.name if self.archief else ""
+        if fout.soort == "wachtwoord":
+            # Een 7z of rar waarvan zelfs de namen beveiligd zijn: eerst het wachtwoord.
+            ww = self.vraag_wachtwoord(bool(self.wachtwoord))
+            if ww is not None and self.archief is not None:
+                pad = str(self.archief)
+                self.archief = None
+                QTimer.singleShot(0, lambda: self.open_pad(pad, ww))
+                return
+        self._toon_leeg()
+        self.melding(fout.uitleg(naam), "fout", blijf=True)
+
+    def vul_lijst(self) -> None:
+        self.lijst.clear()
+        knopen: dict[str, QTreeWidgetItem] = {}
+        items = [i for i in up.met_mappen(self.items) if up.veilige_naam(i.naam) is not None]
+        items.sort(key=lambda i: (str(up.veilige_naam(i.naam)).count("/"), not i.map,
+                                  str(up.veilige_naam(i.naam)).lower()))
+        datum = QLocaleTekst()
+        for it in items:
+            p = up.veilige_naam(it.naam)
+            sleutel = str(p)
+            if sleutel in knopen:
+                continue
+            ouder = knopen.get(str(p.parent)) if len(p.parts) > 1 else None
+            knoop = QTreeWidgetItem([p.name, "" if it.map else up.grootte_tekst(it.grootte) if it.grootte or
+                                     not self.archief or not up._is_los(self.archief) else "",
+                                     datum.tekst(it.tijd)])
+            knoop.setData(0, NAAM, it.naam if not it.map else sleutel)
+            knoop.setData(1, NAAM, it.map)
+            knoop.setIcon(0, bestandsicoon(p.name, it.map))
+            knoop.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            if it.versleuteld:
+                knoop.setToolTip(0, t("Beveiligd met een wachtwoord", "Protected with a password"))
+            if ouder is not None:
+                ouder.addChild(knoop)
+            else:
+                self.lijst.addTopLevelItem(knoop)
+            knopen[sleutel] = knoop
+        # Zit alles in één map: die meteen open, dan zie je meteen wat erin zit.
+        if self.lijst.topLevelItemCount() == 1:
+            self.lijst.topLevelItem(0).setExpanded(True)
+        if self.lijst.topLevelItemCount():
+            self.lijst.setCurrentItem(self.lijst.topLevelItem(0), 0, QItemSelectionModel.SelectionFlag.NoUpdate)
+
+    def gekozen_namen(self) -> list[str]:
+        return zonder_dubbel([str(i.data(0, NAAM)) for i in self.lijst.selectedItems()])
+
+    # --------------------------------------------------------------------------------------------- wachtwoord
+    def vraag_wachtwoord(self, was_fout: bool) -> str | None:
+        naam = self.archief.name if self.archief else ""
+        vraag = (t("Dat wachtwoord klopt niet. Probeer het nog eens.", "That password is not right. Try again.")
+                 if was_fout else
+                 t(f"'{naam}' is beveiligd. Typ het wachtwoord dat je erbij gekregen hebt.",
+                   f"'{naam}' is protected. Type the password you got with it."))
+        ww = vraag_tekst(self, t("Wachtwoord", "Password"), vraag, "", t("Uitpakken", "Extract"), wachtwoord=True)
+        return ww if ww else None
+
+    def _wachtwoord_vooraf(self, namen: list[str] | None) -> bool:
+        """Vraag het wachtwoord voordat het uitpakken begint (als het nodig is). False: je klikte Annuleren."""
+        if self.wachtwoord:
+            return True
+        nodig = [i for i in self.items if i.versleuteld and (namen is None or up._gekozen(i.naam, set(namen)))]
+        if not nodig:
+            return True
+        ww = self.vraag_wachtwoord(False)
+        if ww is None:
+            return False
+        self.wachtwoord = ww
+        return True
+
+    # --------------------------------------------------------------------------------------------- uitpakken
+    def alles_uitpakken(self, map_: Path | None = None) -> None:
+        if not self._kan_uitpakken():
+            return
+        doel, strip = up.uitpak_doel(self.archief, self.items, map_)
+        if not self._wachtwoord_vooraf(None):
+            return
+        self._uitpakken(doel, None, strip, True, toon=doel)
+
+    def uitpakken_naar(self) -> None:
+        if not self._kan_uitpakken():
+            return
+        map_ = QFileDialog.getExistingDirectory(self, t("Waar moet de nieuwe map komen?",
+                                                        "Where should the new folder go?"),
+                                                str(self.archief.parent))
+        if map_:
+            self.alles_uitpakken(Path(map_))
+
+    def gekozen_uitpakken(self) -> None:
+        namen = self.gekozen_namen()
+        if not namen or not self._kan_uitpakken():
+            return
+        map_ = QFileDialog.getExistingDirectory(self, t("Uitpakken naar", "Extract to"), str(self.archief.parent))
+        if not map_:
+            return
+        doel = Path(map_)
+        strip = gedeelde_diepte(namen)
+        vervang = True
+        botst = up.botsingen(self.items, doel, strip, set(namen))
+        if botst:
+            n = len(botst)
+            vervang = vraag_ja(self, t("Vervangen?", "Replace?"),
+                               t(f"Er staan al {n} bestand(en) met dezelfde naam in die map. Vervangen?",
+                                 f"{n} file(s) with the same name are already in that folder. Replace them?"),
+                               t("Vervangen", "Replace"), t("Overslaan", "Skip"), enter_is_nee=True)
+        if not self._wachtwoord_vooraf(namen):
+            return
+        eerste = doel / PurePosixPath(namen[0]).parts[strip] if len(PurePosixPath(namen[0]).parts) > strip else doel
+        self._uitpakken(doel, set(namen), strip, vervang, toon=eerste)
+
+    def _uitpakken(self, doel: Path, kies: set[str] | None, strip: int, vervang: bool, toon: Path) -> None:
+        archief = self.archief
+        ww = self.wachtwoord
+        totaal = up.totale_grootte(i for i in self.items if kies is None or up._gekozen(i.naam, kies))
+        self._toon_bezig(t(f"'{archief.name}' uitpakken…", f"Extracting '{archief.name}'…"), totaal)
+
+        def doe(k: Klus):
+            return up.uitpakken(archief, doel, ww, kies=kies, strip=strip, vervang=vervang, voortgang=k.meld,
+                                stop=lambda: k.gestopt)
+
+        self.na_klus = (doel, kies, strip, vervang, toon)
+        self._start_klus(doe, self._uitgepakt, self._uitpakken_mislukt)
+
+    def _uitgepakt(self, res: up.Resultaat) -> None:
+        doel, _kies, _strip, _vervang, toon = self.na_klus
+        if self.modus == "uitpakken":
+            self.uitgepakt.append(toon)
+            self._volgende_uit_rij()
+            return
+        self.stapel.setCurrentWidget(self.lijst)
+        delen = [t(f"Klaar: {res.bestanden} bestand(en) uitgepakt naar '{doel.name or doel}'.",
+                   f"Done: {res.bestanden} file(s) extracted to '{doel.name or doel}'.")]
+        if res.overgeslagen:
+            delen.append(t(f"{len(res.overgeslagen)} overgeslagen (niet veilig of geen gewoon bestand).",
+                           f"{len(res.overgeslagen)} skipped (not safe or not a normal file)."))
+        if res.bestond:
+            delen.append(t(f"{len(res.bestond)} stonden er al.", f"{len(res.bestond)} were already there."))
+        self.melding(" ".join(delen), "let_op" if res.overgeslagen else "goed")
+        start("bugos-files", str(toon))     # laten zien wat er uitgepakt is (zoals Windows)
+
+    def _uitpakken_mislukt(self, fout: up.Fout) -> None:
+        doel, kies, strip, vervang, toon = self.na_klus
+        if fout.soort == "wachtwoord":
+            ww = self.vraag_wachtwoord(bool(self.wachtwoord))
+            if ww is not None:
+                self.wachtwoord = ww
+                QTimer.singleShot(0, lambda: self._uitpakken(doel, kies, strip, vervang, toon))
+                return
+            fout = up.Fout("stop")
+        # Wat half klaar is weer weg, als het een nieuwe map was (bij 'Alles uitpakken').
+        if kies is None and doel.is_dir() and not doel.is_symlink():
+            shutil.rmtree(doel, ignore_errors=True)
+        if self.modus == "uitpakken":
+            if fout.soort == "stop":
+                self.close()
+                return
+            self.wachtrij_fout = fout.uitleg(self.archief.name if self.archief else "")
+            self.melding(self.wachtrij_fout, "fout", blijf=True)
+            self._toon_klaar_scherm()
+            return
+        self.stapel.setCurrentWidget(self.lijst if self.items else self.leeg)
+        self.melding(fout.uitleg(self.archief.name if self.archief else ""),
+                     "info" if fout.soort == "stop" else "fout", blijf=fout.soort != "stop")
+
+    # --------------------------------------------------------------------------------------------- openen en slepen
+    def _naar_tijdelijk(self, namen: list[str], plat: bool) -> list[Path]:
+        """De gekozen bestanden uitpakken in een nieuwe tijdelijke map (om te openen of te slepen)."""
+        if not self._kan_uitpakken():
+            return []
+        kies = set(namen)
+        grootte = up.totale_grootte(i for i in self.items if up._gekozen(i.naam, kies))
+        if grootte > MAX_SLEPEN:
+            self.melding(t("Dat is te groot om zo te doen. Kies 'Uitpakken'.",
+                           "That is too big to do this way. Choose 'Extract'."), "let_op")
+            return []
+        if not self._wachtwoord_vooraf(namen):
+            return []
+        doel = Path(tempfile.mkdtemp(dir=tijdelijke_map()))
+        strip = gedeelde_diepte(namen)
+        self.setCursor(Qt.CursorShape.BusyCursor)
+        try:
+            for poging in range(3):
+                try:
+                    up.uitpakken(self.archief, doel, self.wachtwoord, kies=kies, strip=strip, plat=plat)
+                    break
+                except up.Fout as e:
+                    if e.soort != "wachtwoord" or poging == 2:
+                        self.melding(e.uitleg(self.archief.name), "fout")
+                        return []
+                    ww = self.vraag_wachtwoord(bool(self.wachtwoord))
+                    if ww is None:
+                        return []
+                    self.wachtwoord = ww
+        finally:
+            self.unsetCursor()
+        return sorted(doel.iterdir())
+
+    def pak_uit_voor_slepen(self) -> list[Path]:
+        return self._naar_tijdelijk(self.gekozen_namen(), plat=False)
+
+    def open_bestand(self, naam: str) -> None:
+        paden = self._naar_tijdelijk([naam], plat=True)
+        if paden:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(paden[0])))
+
+    def _geactiveerd(self, knoop: QTreeWidgetItem, _kolom: int = 0) -> None:
+        if knoop.data(1, NAAM):
+            knoop.setExpanded(not knoop.isExpanded())
+        else:
+            self.open_bestand(str(knoop.data(0, NAAM)))
+
+    def _lijst_menu(self, punt) -> None:
+        if not self._kan_uitpakken():
+            return
+        knoop = self.lijst.itemAt(punt)
+        if knoop is not None and not knoop.isSelected():
+            self.lijst.setCurrentItem(knoop)
+        m = QMenu(self)
+        namen = self.gekozen_namen()
+        if len(namen) == 1 and knoop is not None and not knoop.data(1, NAAM):
+            a = m.addAction(lijn_icoon("openen", "tekst", 18, gekozen=None), t("Openen", "Open"))
+            a.triggered.connect(lambda: self.open_bestand(namen[0]))
+        if namen:
+            a = m.addAction(lijn_icoon("download", "tekst", 18, gekozen=None), t("Uitpakken naar…", "Extract to…"))
+            a.triggered.connect(self.gekozen_uitpakken)
+            m.addSeparator()
+        a = m.addAction(lijn_icoon("map_open", "tekst", 18, gekozen=None), t("Alles uitpakken", "Extract all"))
+        a.triggered.connect(lambda: self.alles_uitpakken())
+        m.exec(self.lijst.viewport().mapToGlobal(punt))
+
+    def _meer_menu(self) -> None:
+        m = QMenu(self)
+        heeft = self._kan_uitpakken()
+        a = m.addAction(lijn_icoon("map", "tekst", 18, gekozen=None), t("Alles uitpakken naar…", "Extract all to…"))
+        a.triggered.connect(self.uitpakken_naar)
+        a.setEnabled(heeft)
+        a = m.addAction(lijn_icoon("map_open", "tekst", 18, gekozen=None),
+                        t("Laten zien in Bestanden", "Show in Files"))
+        a.triggered.connect(lambda: start("bugos-files", str(self.archief)))
+        a.setEnabled(self.archief is not None)
+        m.addSeparator()
+        a = m.addAction(lijn_icoon("doos", "tekst", 18, gekozen=None), t("Inpakken als zip…", "Compress to zip…"))
+        a.triggered.connect(self.kies_om_in_te_pakken)
+        a.setEnabled(self.klus is None)
+        m.exec(self.k_meer.mapToGlobal(self.k_meer.rect().bottomLeft()))
+
+    # --------------------------------------------------------------------------------------------- vanuit Bestanden
+    def _volgende_uit_rij(self) -> None:
+        """--uitpakken: het ene archief na het andere, elk in een nieuwe map naast zichzelf."""
+        if not self.wachtrij:
+            self._klaar_met_rij()
+            return
+        pad = self.wachtrij.pop(0).absolute()
+        self.archief = pad
+        self.wachtwoord = None
+        self._toon_bezig(t(f"'{pad.name}' lezen…", f"Reading '{pad.name}'…"), 0)
+
+        def gelezen(items: list[up.Item]) -> None:
+            self.items = items
+            self.alles_uitpakken()
+            if self.klus is None and self.stapel.currentWidget() is self.bezig:
+                self.close()       # je klikte Annuleren bij het wachtwoord
+
+        def mislukt(fout: up.Fout) -> None:
+            if fout.soort == "wachtwoord":
+                ww = self.vraag_wachtwoord(bool(self.wachtwoord))
+                if ww is not None:
+                    self.wachtwoord = ww
+                    self._start_klus(lambda _k: up.lijst(pad, ww), gelezen, mislukt)
+                    return
+                self.close()
+                return
+            self.melding(fout.uitleg(pad.name), "fout", blijf=True)
+            self._toon_klaar_scherm()
+
+        QTimer.singleShot(0, lambda: self._start_klus(lambda _k: up.lijst(pad), gelezen, mislukt))
+
+    def _klaar_met_rij(self) -> None:
+        if self.uitgepakt:
+            start("bugos-files", str(self.uitgepakt[-1]))
+        self.close()
+
+    def _toon_klaar_scherm(self) -> None:
+        """Iets ging mis bij --uitpakken/--inpakken: laat de melding staan met een knop om te sluiten."""
+        self.bezig_kop.setText(t("Dat lukte niet", "That did not work"))
+        self.balkje.setRange(0, 1)
+        self.balkje.setValue(0)
+        self.bezig_naam.setText("")
+        self.bezig_stop.setText(t("Sluiten", "Close"))
+        self.bezig_stop.setEnabled(True)
+        try:
+            self.bezig_stop.clicked.disconnect()
+        except (RuntimeError, TypeError):
+            pass
+        self.bezig_stop.clicked.connect(self.close)
+
+    # --------------------------------------------------------------------------------------------- inpakken
+    def kies_om_in_te_pakken(self) -> None:
+        begin = str(self.archief.parent) if self.archief else str(Path.home())
+        paden, _f = QFileDialog.getOpenFileNames(self, t("Wat moet er in de zip?", "What goes in the zip?"), begin)
+        if paden:
+            self.inpakken([Path(p) for p in paden])
+
+    def inpakken(self, bronnen: list[Path]) -> None:
+        if self.klus is not None:
+            return
+        bronnen = [b.absolute() for b in bronnen if b.exists()]
+        if not bronnen:
+            self.melding(t("Die bestanden zijn er niet meer.", "Those files are gone."), "fout", blijf=True)
+            if self.modus == "inpakken":
+                self._toon_klaar_scherm()
+            return
+        doel = up.zip_naam(bronnen)
+        totaal = up.inpak_grootte(bronnen)
+        self._toon_bezig(t(f"Inpakken in '{doel.name}'…", f"Compressing into '{doel.name}'…"), totaal)
+
+        def doe(k: Klus):
+            return up.inpakken(bronnen, doel, voortgang=k.meld, stop=lambda: k.gestopt)
+
+        def klaar(_aantal: int) -> None:
+            if self.modus == "inpakken":
+                start("bugos-files", str(doel))
+                self.gemaakt = doel
+                self.close()
+                return
+            self.gemaakt = doel
+            self.open_pad(str(doel))
+            QTimer.singleShot(0, lambda: self.melding(t(f"Klaar: '{doel.name}' staat naast je bestanden.",
+                                                        f"Done: '{doel.name}' is next to your files."), "goed"))
+
+        def mislukt(fout: up.Fout) -> None:
+            if self.modus == "inpakken":
+                if fout.soort == "stop":
+                    self.close()
+                    return
+                self.melding(fout.uitleg(doel.name), "fout", blijf=True)
+                self._toon_klaar_scherm()
+                return
+            self.stapel.setCurrentWidget(self.lijst if self.items else self.leeg)
+            self.melding(fout.uitleg(doel.name), "info" if fout.soort == "stop" else "fout")
+
+        self._start_klus(doe, klaar, mislukt)
+
+    # --------------------------------------------------------------------------------------------- venster
+    def dragEnterEvent(self, e) -> None:  # noqa: N802
+        if e.source() is self.lijst:
+            return
+        if e.mimeData().hasUrls() and any(u.isLocalFile() for u in e.mimeData().urls()):
+            e.acceptProposedAction()
+
+    def dropEvent(self, e) -> None:  # noqa: N802
+        paden = [Path(u.toLocalFile()) for u in e.mimeData().urls() if u.isLocalFile()]
+        if not paden or self.klus is not None:
+            return
+        e.acceptProposedAction()
+        if len(paden) == 1 and paden[0].is_file() and up.is_archief(paden[0]):
+            self.open_pad(str(paden[0]))
+        else:
+            self.inpakken(paden)     # gewone bestanden of mappen erop slepen: inpakken als zip
+
+    def closeEvent(self, e) -> None:  # noqa: N802
+        if self.klus is not None:
+            self.klus.stop()
+            self.klus.wait(5000)
+        e.accept()
+
+
+class QLocaleTekst:
+    """Een datum zoals de computer hem schrijft ('7-12-2026 14:03')."""
+
+    def __init__(self):
+        from PySide6.QtCore import QDateTime, QLocale
+        self.QDateTime = QDateTime
+        self.locale = QLocale()
+
+    def tekst(self, tijd: float | None) -> str:
+        if not tijd:
+            return ""
+        d = self.QDateTime.fromSecsSinceEpoch(int(tijd))
+        return self.locale.toString(d, self.locale.dateTimeFormat(self.locale.FormatType.ShortFormat))
+
+
+def main() -> int:
+    app = maak_app("bugos-uitpakken", "bugos-uitpakken.desktop", sys.argv)
+    venster = Uitpakken(sys.argv[1:])
+    return uitvoeren(app, venster)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

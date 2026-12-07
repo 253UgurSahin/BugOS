@@ -239,7 +239,7 @@ klopt("Microsoft Edge WebView2 Runtime" not in _per and "Microsoft Visual C++ 20
       and "Microsoft Visual C++ 2015-2022 Redistributable (x64)" not in _rest,
       "programma's: hulpstukken van Windows (WebView2, Visual C++) laten we niet zien")
 klopt(_per["7-Zip 23.01 (x64)"].soort == "ingebouwd" and _per["Notepad++ (64-bit)"].soort == "ingebouwd",
-      "programma's: 7-Zip en Notepad++ zitten al in BugOS (Ark, KWrite)")
+      "programma's: 7-Zip en Notepad++ zitten al in BugOS (Uitpakken, Teksteditor)")
 klopt(_per["Microsoft 365 - nl-nl"] is _per["Microsoft Word 2016"] and _per["Microsoft Word 2016"].naam == "LibreOffice"
       and "anders" in _per["Microsoft Word 2016"].tekst.lower() + _per["Microsoft Word 2016"].tekst.lower(),
       "programma's: Office en Word samen bij LibreOffice, met een eerlijke regel (opmaak soms anders)")

@@ -21,15 +21,13 @@ telegram|Telegram|org.telegram.desktop
 whatsapp|ZapZap (WhatsApp)|com.rtosta.zapzap
 vscode|Visual Studio Code|com.visualstudio.code
 thunderbird|Thunderbird|org.mozilla.Thunderbird
-7z|Ark|org.kde.ark
-winrar|Ark|org.kde.ark
 epicgames|Heroic Games Launcher|com.heroicgameslauncher.hgl
 epicinstaller|Heroic Games Launcher|com.heroicgameslauncher.hgl
 goggalaxy|Heroic Games Launcher|com.heroicgameslauncher.hgl
 gog_galaxy|Heroic Games Launcher|com.heroicgameslauncher.hgl
 # Meer veelgebruikte Windows-installaties (D-04). De naam van het bestand is wat je van de website krijgt, bijv.
 # npp.8.7.1.Installer.x64.exe, Audacity-3.7.1-64bit.exe, paint.net.5.1.2.install.x64.exe. Staat de app al op BugOS
-# (zoals de Teksteditor, Firefox en Ark), dan biedt bugos-exe aan hem meteen te openen in plaats van hem uit de Winkel
+# (zoals de Teksteditor, Firefox en Uitpakken), dan biedt bugos-exe aan hem meteen te openen in plaats van hem uit de Winkel
 # te halen. (De Teksteditor is van BugOS zelf: hij staat er altijd.)
 ^npp.|de Teksteditor|bugos-teksteditor|the Text editor
 notepad++|de Teksteditor|bugos-teksteditor|the Text editor
@@ -38,6 +36,11 @@ acrordr|de PDF-lezer|bugos-pdf|the PDF reader
 acrobat|de PDF-lezer|bugos-pdf|the PDF reader
 readerdc|de PDF-lezer|bugos-pdf|the PDF reader
 foxitpdfreader|de PDF-lezer|bugos-pdf|the PDF reader
+^7z|Uitpakken|bugos-uitpakken|Archives
+winrar|Uitpakken|bugos-uitpakken|Archives
+winzip|Uitpakken|bugos-uitpakken|Archives
+peazip|Uitpakken|bugos-uitpakken|Archives
+bandizip|Uitpakken|bugos-uitpakken|Archives
 foxitreader|de PDF-lezer|bugos-pdf|the PDF reader
 sumatrapdf|de PDF-lezer|bugos-pdf|the PDF reader
 audacity|Audacity|org.audacityteam.Audacity

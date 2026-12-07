@@ -226,6 +226,10 @@ APPS: dict[str, tuple[str, dict]] = {
     "bugos-pdf": ('<path d="M7 3.5h6.5l4.5 4.5v11.5a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z"/>'
                   '<path d="M13.5 3.5V8H18M9 8.5h2.5"/><rect x="3.5" y="11.5" width="11" height="6" rx="1.2" stroke="{r}"/>'
                   '<path d="M6.3 14.5h5.4" stroke="{r}"/>', {}),
+    # Uitpakken (bugos-uitpakken): een doos met een rode rits in het midden.
+    "bugos-uitpakken": ('<rect x="3" y="4.5" width="18" height="5" rx="1.5"/>'
+                        '<path d="M4.5 9.5v8.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V9.5"/>'
+                        '<path d="M12 4.5v15M10.6 6.5h2.8M10.6 11h2.8M10.6 15.5h2.8" stroke="{r}"/>', {}),
     # Quarantaine (een app veilig proberen): een schild met een rood vinkje.
     "bugos-quarantaine": ('<path d="M12 3.5 19 6.2v5.3c0 4.2-2.9 7.5-7 9-4.1-1.5-7-4.8-7-9V6.2z"/>'
                           '<path d="m9 12.2 2.2 2.2 3.9-4.2" stroke="{r}"/>', {}),

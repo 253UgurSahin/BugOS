@@ -82,7 +82,9 @@ jobs:
           sudo apt-get install -y -qq libegl1 libgl1 libxkbcommon0 libfontconfig1 >/dev/null
           # Systeembreed (sudo), net als op BugOS zelf: in ~/.local vond een Python-proces met -I (de index van de
           # Winkel, maak_index_apart) PySide6 niet, en een test met een nep-thuismap ook niet (2026-11-17).
-          sudo pip install -q --break-system-packages PySide6-Essentials
+          # Addons erbij: QtPdf (de PDF-lezer) en QtMultimedia (Muziek, Video's) zitten daarin. Op BugOS zelf
+          # brengt Fedora's python3-pyside6 ze allemaal mee.
+          sudo pip install -q --break-system-packages PySide6-Essentials PySide6-Addons
           QT_QPA_PLATFORM=offscreen python3 tools/qml-test.py
 
       - name: Eigen schil bouwen en testen (bugos-shell; QML met nep-onderdelen, het C++-programma op een eigen D-Bus)
@@ -164,6 +166,11 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_rekenmachine.py
       - name: PDF-lezer testen (bladeren, zoomen, zoeken, tekst kiezen, links, wachtwoord, verder lezen, afdrukken)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_pdf.py
+      - name: Uitpakken testen (zip, tar, 7z, losse .gz, wachtwoord, zip slip, inpakken, met en zonder libarchive)
+        run: |
+          # libarchive zoals op BugOS (Fedora heeft hem in de basis), en 'zip' om een zip met wachtwoord te maken.
+          sudo apt-get install -y -qq libarchive-tools zip >/dev/null
+          QT_QPA_PLATFORM=offscreen python3 tools/test_uitpakken.py
       # The native packages (BugOS's own pages instead of KDE's). Each branch brought its own test file but none
       # added it here; tools/test_edges.py (F10-H1) wants every tools/test_* file to be run by this workflow.
       - name: Native account testen (klok met de hand, andere mensen, eigen foto, toetsenborden; met nagedane D-Bus)

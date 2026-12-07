@@ -18,6 +18,7 @@ from bugos_shell import VraagDialoog
 from bugos_desktop import app_mappen, lees_bureaublad, vertaald
 from bugos_drives import mooie_maat
 from bugos_files_plekken import INFO_ROL, PAD_ROL, VERBERG_EXT, thuis, toon_naam
+from bugos_uitpakken import is_archief
 from bugos_files_acties import (  # noqa: I001
     NAAM_FOUTEN, RECHTEN_FOUTEN, Klus, Weggooien, achter_uitleg, naar_prullenbak, op_losse_schijf, prullenbak_legen, terugzetten, vrije_naam,
     zelfde_schijf,
@@ -129,7 +130,8 @@ class Bewerken:
         """Het menu onder de rechtermuisknop, zoals in de Verkenner van Windows (C-01). Dezelfde acties als de
         knoppenbalk onderin en de knoppen bovenin: niets dat alleen hier kan.
 
-          op een tegel:  Openen, Openen met ▸, Knippen, Kopiëren, Naam wijzigen, Weggooien, Eigenschappen
+          op een tegel:  Openen, Openen met ▸, (Alles uitpakken), Inpakken als zip, Knippen, Kopiëren,
+                         Naam wijzigen, Weggooien, Eigenschappen
           op leeg vlak:  Nieuwe map, Nieuw tekstbestand, Plakken (als er iets gekopieerd is), Sorteren op ▸
           prullenbak:    Zet terug, Prullenbak leegmaken
 
@@ -177,6 +179,14 @@ class Bewerken:
                 if in_quarantaine_kan(gekozen[0]):
                     actie("slot", t("Openen in quarantaine", "Open in quarantine"),
                           lambda p=gekozen[0]: start("bugos-quarantaine", "--venster", str(p)))
+            # Zoals de Verkenner van Windows: 'Alles uitpakken' op een zip, en alles samen 'Inpakken als zip'
+            # (bugos-uitpakken doet het werk en laat daarna de nieuwe map of zip zien).
+            archieven = [p for p in gekozen if p.is_file() and is_archief(p)]
+            if archieven:
+                actie("map_open", t("Alles uitpakken", "Extract all"),
+                      lambda a=archieven: start("bugos-uitpakken", "--uitpakken", *map(str, a)))
+            actie("doos", t("Inpakken als zip", "Compress to zip"),
+                  lambda g=list(gekozen): start("bugos-uitpakken", "--inpakken", *map(str, g)))
             m.addSeparator()
             actie("schaar", t("Knippen", "Cut"), self.knip)
             actie("kopieer", t("Kopiëren", "Copy"), self.kopieer)

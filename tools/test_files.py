@@ -879,10 +879,33 @@ def _idx(naam):
 # C-01: het menu op een tegel en op het lege vlak, zoals in de Verkenner van Windows.
 _punt = venster.lijst.visualRect(_idx("brief.txt")).center()
 _m = venster.maak_menu(_punt)
-klopt(_teksten(_m) == ["Openen", "Openen met", "Knippen", "Kopiëren", "Naam wijzigen", "Weggooien",
-                       "Eigenschappen"] and venster.gekozen() == [_c / "brief.txt"],
-      f"C-01: rechts op een bestand: Openen, Openen met, Knippen, Kopiëren, Naam wijzigen, Prullenbak, Eigenschappen "
-      f"({_teksten(_m)})")
+klopt(_teksten(_m) == ["Openen", "Openen met", "Inpakken als zip", "Knippen", "Kopiëren", "Naam wijzigen",
+                       "Weggooien", "Eigenschappen"] and venster.gekozen() == [_c / "brief.txt"],
+      f"C-01: rechts op een bestand: Openen, Openen met, Inpakken als zip, Knippen, Kopiëren, Naam wijzigen, "
+      f"Prullenbak, Eigenschappen ({_teksten(_m)})")
+# Een zip: ook 'Alles uitpakken' (zoals Windows). Beide gaan naar bugos-uitpakken.
+import zipfile as _zipfile  # noqa: E402
+with _zipfile.ZipFile(_c / "pakket.zip", "w") as _z:
+    _z.writestr("a.txt", "a")
+for _ in range(40):
+    app.processEvents()
+_m = venster.maak_menu(venster.lijst.visualRect(_idx("pakket.zip")).center())
+klopt(_teksten(_m)[:4] == ["Openen", "Openen met", "Alles uitpakken", "Inpakken als zip"],
+      f"rechts op een zip: 'Alles uitpakken' ({_teksten(_m)})")
+import bugos_files_bewerken as _bew_zip  # noqa: E402
+_zip_gestart: list = []
+_zip_oud = _bew_zip.start
+_bew_zip.start = lambda *cmd: _zip_gestart.append(cmd) or True
+_acties = {a.text(): a for a in _m.actions()}
+_acties["Alles uitpakken"].trigger()
+_acties["Inpakken als zip"].trigger()
+_bew_zip.start = _zip_oud
+klopt(_zip_gestart == [("bugos-uitpakken", "--uitpakken", str(_c / "pakket.zip")),
+                       ("bugos-uitpakken", "--inpakken", str(_c / "pakket.zip"))],
+      f"'Alles uitpakken' en 'Inpakken als zip' starten Uitpakken ({_zip_gestart})")
+(_c / "pakket.zip").unlink()
+for _ in range(40):
+    app.processEvents()
 QApplication.clipboard().clear()
 _leeg_punt = QPoint(venster.lijst.viewport().width() - 5, venster.lijst.viewport().height() - 5)
 _m = venster.maak_menu(_leeg_punt)

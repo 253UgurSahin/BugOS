@@ -160,7 +160,8 @@ _VB_APPS = {"internet": ("org.mozilla.firefox.desktop", [("org.mozilla.firefox.d
             "rekenen": ("org.libreoffice.LibreOffice.calc.desktop",
                         [("org.libreoffice.LibreOffice.calc.desktop",
                           t("LibreOffice Calc (rekenbladen)", "LibreOffice Calc (spreadsheets)"))]),
-            "zip": ("org.kde.ark.desktop", [("org.kde.ark.desktop", "Ark")]),
+            "zip": ("bugos-uitpakken.desktop", [("bugos-uitpakken.desktop", t("Uitpakken", "Archives")),
+                                                ("org.kde.ark.desktop", "Ark")]),
             # (voorbeeld) Tekstbestanden openen standaard in de BugOS Teksteditor (A-14).
             "tekst": ("bugos-teksteditor.desktop", [("bugos-teksteditor.desktop", t("Teksteditor", "Text editor")),
                                                  ("org.kde.kate.desktop", t("Kate (voor programmeurs)",

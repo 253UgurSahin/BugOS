@@ -948,7 +948,7 @@ pg = venster.paginas["programmas"]
 venster.ga_naar("programmas")
 wacht()
 klopt(len(pg.rijen) == 10 and list(pg.rijen)[5:9] == ["pdf", "kantoor", "rekenen", "zip"]
-      and pg.rijen["kantoor"].uitleg.text() == "LibreOffice Writer" and pg.rijen["zip"].uitleg.text() == "Ark"
+      and pg.rijen["kantoor"].uitleg.text() == "LibreOffice Writer" and pg.rijen["zip"].uitleg.text() == "Uitpakken"
       and pg.ander.text() == "Een ander soort bestand...",
       f"programma's: tien soorten (ook Word, Excel en zip) en 'Een ander soort bestand...' "
       f"({[(k, r.uitleg.text()) for k, r in pg.rijen.items()]})")

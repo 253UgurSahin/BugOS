@@ -32,6 +32,24 @@ image/bmp=bugos-fotos.desktop;org.kde.gwenview.desktop;
 image/tiff=bugos-fotos.desktop;org.kde.gwenview.desktop;
 image/avif=bugos-fotos.desktop;org.kde.gwenview.desktop;
 application/pdf=bugos-pdf.desktop;org.kde.okular.desktop;
+# Een zip (of 7z, rar, tar) opent in Uitpakken van BugOS zelf (bugos-uitpakken), zoals in de Verkenner van
+# Windows. Haal je Ark uit de Winkel, dan staat die als tweede keus in 'Openen met'.
+application/zip=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/x-zip-compressed=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/x-7z-compressed=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/vnd.rar=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/x-rar=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/x-tar=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/x-compressed-tar=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/x-bzip-compressed-tar=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/x-bzip2-compressed-tar=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/x-xz-compressed-tar=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/x-zstd-compressed-tar=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/gzip=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/x-bzip2=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/x-xz=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/zstd=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/x-cd-image=bugos-uitpakken.desktop;org.kde.ark.desktop;
 # Internet: geen vaste browser. bugos-browser zet de browser die je in Welkom kiest als standaard (in je eigen
 # ~/.config/mimeapps.list). Kies je niets, dan neemt KDE de browser die je later installeert.
 # Een .txt opent in de eigen BugOS Teksteditor (zoals Kladblok), niet in Kate voor programmeurs (A-14). KWrite

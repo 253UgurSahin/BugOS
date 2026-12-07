@@ -124,6 +124,7 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
 | **Foto's** (zoals Foto's van Windows) | `bugos-fotos`, logica in `bugos_fotos.py` | Gwenview (in de Winkel) | `tools/test_fotos.py` |
 | **Rekenmachine** (zoals die van Windows) | `bugos-rekenmachine`, logica in `bugos_rekenmachine.py` | KCalc (in de Winkel) | `tools/test_rekenmachine.py` |
 | **PDF-lezer** (zoals die in Edge) | `bugos-pdf`, logica in `bugos_pdf.py` | Okular (in de Winkel) | `tools/test_pdf.py` |
+| **Uitpakken** (zoals 'Alles uitpakken' in Windows) | `bugos-uitpakken`, logica in `bugos_uitpakken.py` | Ark (in de Winkel) | `tools/test_uitpakken.py` |
 
 - Teksteditor: tabbladen, de bekende sneltoetsen, zoeken en vervangen, ga naar regel, zoom, en onderin regel/kolom,
   regeleinden (Windows/Unix) en codering (UTF-8, UTF-16, Windows-1252: oude Windows-bestanden lezen goed). Bewaart
@@ -144,6 +145,14 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
   Opent waar je de vorige keer was, en laadt opnieuw als het bestand verandert. Een formulier invullen of
   ondertekenen kan hij niet: dan wijst hij naar Okular in de Winkel. Okular komt niet meer vanzelf; daardoor is
   `standaard-apps.txt` nu leeg, en zet `bugos-first-boot` op een nieuwe computer alleen Flathub klaar.
+- Uitpakken: zip, 7z, rar, tar (.gz/.bz2/.xz/.zst), iso en losse .gz/.xz-bestanden bekijken als mappen en
+  bestanden. **Alles uitpakken** zet alles in een nieuwe map naast het archief (geen `boek/boek` als alles al in één
+  map zit) en laat die map in Bestanden zien. Een deel kiezen en uitpakken, een bestand openen met een dubbelklik, of
+  bestanden naar buiten slepen. Wachtwoord (vraagt opnieuw als het fout is), stoppen (niets half achtergelaten). Leest
+  met libarchive (via ctypes; zit in de basis van Fedora), met Python zelf als reserve voor zip en tar. Veilig: namen
+  met `../` of `/etc/...`, links naar buiten en apparaten worden overgeslagen (zip slip). Bestanden heeft in het menu
+  van de rechtermuisknop **Alles uitpakken** (op een archief) en **Inpakken als zip** (op alles). Ark komt niet meer
+  vanzelf.
 - Nog niet op een echte computer getest; wel volledig zonder scherm (offscreen) en op plaatjes nagekeken.
 
 ## Android-apps (gebouwd 2026-11-24)

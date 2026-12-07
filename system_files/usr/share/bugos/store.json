@@ -78,6 +78,7 @@
     {"id": "org.keepassxc.KeePassXC", "naam": "KeePassXC", "cat": ["handig"], "nl": "Al je wachtwoorden veilig op één plek.", "en": "All your passwords safe in one place."},
     {"id": "com.bitwarden.desktop", "naam": "Bitwarden", "cat": ["handig"], "nl": "Wachtwoordkluis, ook op je telefoon.", "en": "Password vault, also on your phone."},
     {"id": "org.kde.kcalc", "naam": "Rekenmachine", "naam_en": "Calculator", "cat": ["handig"], "nl": "De rekenmachine van KDE. BugOS heeft er zelf al een.", "en": "The KDE calculator. BugOS already has one of its own."},
+    {"id": "org.kde.ark", "naam": "Ark", "cat": ["handig"], "nl": "Archieven maken en bewerken, ook 7z en tar. (Zip-bestanden openen en maken kan BugOS zelf al.)", "en": "Make and edit archives, also 7z and tar. (BugOS can already open and make zip files.)"},
     {"id": "org.kde.filelight", "naam": "Filelight", "cat": ["handig"], "nl": "Zien wat je schijf vol maakt.", "en": "See what fills up your disk."},
     {"id": "com.github.tchx84.Flatseal", "naam": "Flatseal", "cat": ["handig"], "nl": "Bepalen wat apps mogen (voor gevorderden).", "en": "Control what apps may do (advanced)."},
     {"id": "org.localsend.localsend_app", "naam": "LocalSend", "cat": ["handig"], "nl": "Bestanden naar je telefoon sturen, zonder kabel.", "en": "Send files to your phone, without a cable."},

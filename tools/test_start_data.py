@@ -95,6 +95,8 @@ apps.mkdir(parents=True)
 (apps / "tr.desktop").write_text("[Desktop Entry]\nType=Application\nName=Sistem İzleyicisi\nCategories=System;\n")
 (apps / "geheim.desktop").write_text("[Desktop Entry]\nType=Application\nName=Geheim\nNoDisplay=true\n")
 # Een programma met een eigen BugOS-naam, en een waarvan de uitleg de naam herhaalt.
+(apps / "org.kde.spectacle.desktop").write_text("[Desktop Entry]\nType=Application\nName=Spectacle\n"
+                                                 "GenericName=Screenshot Capture Utility\nCategories=Utility;\n")
 (apps / "org.kde.ark.desktop").write_text("[Desktop Entry]\nType=Application\nName=Ark\n"
                                            "GenericName=Archiving Tool\nCategories=Utility;\nIcon=ark\n")
 (apps / "org.kde.okular.desktop").write_text("[Desktop Entry]\nType=Application\nName=Okular\n"
@@ -121,11 +123,13 @@ _tr = next((a for a in data["apps"] if a["naam"] == "Sistem İzleyicisi"), None)
 klopt(_tr is not None and "izleyici" in _tr["zoek"],
       f"U268: de zoektekst van 'Sistem İzleyicisi' bevat 'izleyici' (Turkse İ), zodat het startmenu hem vindt ({_tr and _tr['zoek']!r})")
 namen = [a["naam"] for a in data["apps"] if a["soort"] == "app"]
-klopt(namen == ["Bestanden", "Firefox", "Okular", "Sistem İzleyicisi", "Steam", "Terminal", "Uitpakken"],
-      f"gegevens: apps op naam, verborgen niet ({namen})")
+klopt(namen == ["Ark", "Bestanden", "Firefox", "Okular", "Schermafbeelding (KDE)", "Sistem İzleyicisi", "Steam",
+                "Terminal"], f"gegevens: apps op naam, verborgen niet ({namen})")
+_sp = next((a for a in data["apps"] if a["id"] == "org.kde.spectacle.desktop"), {})
+klopt(_sp.get("uitleg") == "Een foto van je scherm maken" and "spectacle" in _sp.get("zoek", ""),
+      f"startmenu: Spectacle heet 'Schermafbeelding (KDE)' met een eigen uitleg, en is als 'spectacle' te vinden ({_sp})")
 _ok = next((a for a in data["apps"] if a["id"] == "org.kde.ark.desktop"), {})
-klopt(_ok.get("uitleg") == "Zip-bestanden openen en maken" and "ark" in _ok.get("zoek", ""),
-      f"startmenu: Ark heet 'Uitpakken' met een eigen uitleg, en is als 'ark' te vinden ({_ok})")
+klopt(_ok.get("naam") == "Ark", f"startmenu: Ark heet gewoon Ark ('Uitpakken' is die van BugOS) ({_ok.get('naam')})")
 _okl = next((a for a in data["apps"] if a["id"] == "org.kde.okular.desktop"), {})
 klopt(_okl.get("naam") == "Okular", f"startmenu: Okular heet gewoon Okular ('PDF-lezer' is die van BugOS) ({_okl.get('naam')})")
 _db = next((a for a in data["apps"] if a["id"] == "dubbel.desktop"), {})
