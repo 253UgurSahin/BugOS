@@ -1,0 +1,467 @@
+#!/usr/bin/env python3
+"""Test van Video's (bugos-videos): welke bestanden video's zijn, de volgorde in een map (aflevering 2 voor 10),
+ondertitels zoeken en lezen (srt, vtt, oude Windows-codering), onthouden waar je was, en het venster met echte
+video's (gemaakt met ffmpeg): plaatjes en duur in het overzicht, zoeken, afspelen, ondertitels op het beeld,
+springen, snelheid, verder kijken, de volgende aflevering, een kapot bestand, volledig scherm en het scherm
+wakker houden.
+
+Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_videos.py      (ffmpeg nodig om de video's te maken)
+"""
+from __future__ import annotations
+
+import importlib.machinery
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# Zonder geluidskaart: via PulseAudio stil 'afspelen' (het PipeWire-deel van Qt valt om zonder PipeWire).
+os.environ.setdefault("QT_AUDIO_BACKEND", "pulseaudio")
+ROOT = Path(__file__).resolve().parent.parent
+TMP = Path(tempfile.mkdtemp(prefix="bugos-videos-test-"))
+THUIS = TMP / "thuis"
+(THUIS / ".config").mkdir(parents=True)
+os.environ.update(HOME=str(THUIS), XDG_CONFIG_HOME=str(THUIS / ".config"), XDG_CACHE_HOME=str(THUIS / ".cache"),
+                  LC_ALL="nl_NL.UTF-8", LANGUAGE="nl", XDG_RUNTIME_DIR=str(TMP),
+                  BUGOS_PYTHON=str(ROOT / "system_files/usr/lib/bugos/python"), BUGOS_MEERDERE="1")
+os.environ.pop("DBUS_SESSION_BUS_ADDRESS", None)
+sys.path.insert(0, str(ROOT / "system_files/usr/lib/bugos/python"))
+
+fouten = 0
+
+
+def klopt(voorwaarde: bool, wat: str) -> None:
+    global fouten
+    print(("OK    " if voorwaarde else "FOUT  ") + wat)
+    if not voorwaarde:
+        fouten += 1
+
+
+import bugos_videos as vd  # noqa: E402
+
+# ------------------------------------------------------------------------------------------------ namen en volgorde
+klopt(vd.is_video("a.MKV") and vd.is_video("/x/b.mp4") and not vd.is_video("c.srt") and not vd.is_video("d.mp3"),
+      "is_video: mkv/mp4 wel, srt/mp3 niet")
+namen = ["Aflevering 10.mkv", "Aflevering 2.mkv", "aflevering 1.mkv", "Bonus.mkv"]
+klopt(sorted(namen, key=vd.natuurlijk) == ["aflevering 1.mkv", "Aflevering 2.mkv", "Aflevering 10.mkv", "Bonus.mkv"],
+      "volgorde zoals mensen tellen: 1, 2, 10 (en hoofdletters maken niet uit)")
+klopt(vd.toon_naam("/v/De.Film.2024.mkv") == "De Film 2024" and vd.toon_naam("Mijn film.mp4") == "Mijn film"
+      and vd.toon_naam("x_y.avi") == "x y", "namen: 'De.Film.2024' wordt 'De Film 2024'")
+
+L = TMP / "logica"
+(L / "Serie").mkdir(parents=True)
+(L / ".verborgen").mkdir()
+for n in ("Aflevering 1.mkv", "Aflevering 2.mkv", "Aflevering 10.mkv", "notities.txt"):
+    (L / "Serie" / n).write_bytes(b"x")
+(L / "oud.mp4").write_bytes(b"x")
+(L / "nieuw.webm").write_bytes(b"x")
+(L / ".verborgen" / "geheim.mp4").write_bytes(b"x")
+os.symlink(L / "oud.mp4", L / "Serie" / "link.mp4")
+nu = time.time()
+for i, p in enumerate(sorted(L.rglob("*"))):
+    if p.is_file() and not p.is_symlink():
+        os.utime(p, (nu - 1000 + i, nu - 1000 + i))
+os.utime(L / "oud.mp4", (nu - 5000, nu - 5000))
+os.utime(L / "nieuw.webm", (nu, nu))
+gevonden = vd.zoek_videos([str(L), str(L / "bestaat-niet")])
+klopt(len(gevonden) == 5 and gevonden[0].endswith("nieuw.webm") and gevonden[-1].endswith("oud.mp4")
+      and not any("geheim" in g for g in gevonden),
+      f"zoeken: nieuwste eerst, geen verborgen mappen, een link maar één keer ({[Path(g).name for g in gevonden]})")
+klopt(vd.zoek_videos([str(L)], stop=lambda: True) == [], "zoeken kan stoppen")
+s1 = str(L / "Serie" / "Aflevering 1.mkv")
+klopt([Path(p).name for p in vd.in_map(s1)] == ["Aflevering 1.mkv", "Aflevering 2.mkv", "Aflevering 10.mkv", "link.mp4"],
+      "de video's in een map, in de goede volgorde")
+klopt(vd.volgende_in_map(s1) == str(L / "Serie" / "Aflevering 2.mkv")
+      and vd.volgende_in_map(str(L / "Serie" / "Aflevering 2.mkv")) == str(L / "Serie" / "Aflevering 10.mkv")
+      and vd.volgende_in_map(s1, -1) is None and vd.volgende_in_map(str(L / "Serie" / "link.mp4")) is None,
+      "de volgende aflevering (2 na 1, 10 na 2), niets voor de eerste of na de laatste")
+
+# ------------------------------------------------------------------------------------------------ ondertitels zoeken
+O = TMP / "ondertitels"
+(O / "Subs").mkdir(parents=True)
+for n in ("Film.mkv", "Ander.mkv", "Film.srt", "Film.nl.srt", "Film.en.forced.vtt", "Ander.srt", "Film.txt"):
+    (O / n).write_text("x")
+(O / "Subs" / "Film.de.srt").write_text("x")
+naast = vd.ondertitels_naast(str(O / "Film.mkv"))
+klopt([n for _p, n in naast] == ["", "Engels (forced)", "Nederlands", "Duits"]
+      and not any("Ander" in p for p, _n in naast),
+      f"ondertitels bij Film.mkv: Film.srt, .nl, .en.forced en Subs/Film.de, niet die van Ander ({naast})")
+E = TMP / "een"
+E.mkdir()
+(E / "film_2024.mp4").write_text("x")
+(E / "Film 2024 NL.srt").write_text("x")
+klopt([Path(p).name for p, _n in vd.ondertitels_naast(str(E / "film_2024.mp4"))] == ["Film 2024 NL.srt"],
+      "staat er maar één video in de map, dan hoort elke ondertitel erbij (andere naam)")
+klopt(vd.taal_naam("nl") == "Nederlands" and vd.taal_naam("ENG", engels=True) == "English" and vd.taal_naam("xx") == "xx",
+      "taalnamen")
+
+# ------------------------------------------------------------------------------------------------ ondertitels lezen
+SRT = ("﻿1\r\n00:00:01,000 --> 00:00:03,500\r\n<i>Hallo</i> daar\r\n{\\an8}tweede regel\r\n\r\n"
+       "2\r\n00:00:04,000 --> 00:00:05,000\r\nDag\r\n\r\n"
+       "3\r\n00:00:06,000 --> 00:00:05,000\r\nverkeerd om\r\n\r\n"
+       "4\r\n01:02:03,004 --> 01:02:04,000\r\nLaat\r\n")
+regels = vd.lees_ondertitels(SRT)
+klopt([(r.begin, r.eind, r.tekst) for r in regels] ==
+      [(1000, 3500, "Hallo daar\ntweede regel"), (4000, 5000, "Dag"), (3723004, 3724000, "Laat")],
+      f"SRT: tijden, twee regels, opmaak weg, een blok dat verkeerd om staat overgeslagen ({regels})")
+VTT = ("WEBVTT\n\nNOTE zomaar\n\n00:01.000 --> 00:02.500 line:0 position:10%\n<v Jan>Een</v>\n\n"
+       "intro\n00:00:02.000 --> 00:00:04.000\nTwee\n")
+regels = vd.lees_ondertitels(VTT)
+klopt([(r.begin, r.eind, r.tekst) for r in regels] == [(1000, 2500, "Een"), (2000, 4000, "Twee")],
+      "WebVTT: tijden zonder uren, instellingen achter de tijd, namen van sprekers weg")
+o = vd.Ondertitel(regels)
+klopt((o.op(500), o.op(1500), o.op(2200), o.op(3000), o.op(4000), o.op(9999)) == ("", "Een", "Een\nTwee", "Twee", "", ""),
+      "de tekst op elk moment, ook twee tegelijk")
+klopt(o.op(2200, verschuiving=1000) == "Een", "ondertitels verschuiven")
+(O / "oud.srt").write_bytes("1\n00:00:01,000 --> 00:00:02,000\nÉén keer café\n".encode("cp1252"))
+(O / "utf16.srt").write_bytes("1\n00:00:01,000 --> 00:00:02,000\nÉén\n".encode("utf-16"))
+klopt(vd.Ondertitel.lees(str(O / "oud.srt")).op(1500) == "Één keer café"
+      and vd.Ondertitel.lees(str(O / "utf16.srt")).op(1500) == "Één",
+      "oude Windows-ondertitels (cp1252) en UTF-16 lezen goed")
+klopt(len(vd.Ondertitel.lees(str(O / "Film.srt"))) == 0, "een bestand zonder ondertitels: leeg, geen fout")
+
+# ------------------------------------------------------------------------------------------------ waar je was
+klok = [1000.0]
+pl = vd.Plekken(TMP / "plekken.json", nu=lambda: klok[0])
+pl.onthoud("/v/a.mp4", 10_000, 3_600_000)
+klopt(pl.hervat("/v/a.mp4") == 0 and pl.voortgang("/v/a.mp4") is None, "na 10 seconden: nog niets onthouden")
+pl.onthoud("/v/a.mp4", 1_800_000, 3_600_000)
+klopt(pl.hervat("/v/a.mp4") == 1_797_000 and pl.voortgang("/v/a.mp4") == 0.5,
+      "halverwege een film: verder 3 seconden ervoor, en de voortgang is 50%")
+pl.onthoud("/v/a.mp4", 3_500_000, 3_600_000)
+klopt(pl.hervat("/v/a.mp4") == 0, "in de aftiteling (laatste 5%): telt als gezien, je begint opnieuw")
+pl.onthoud("/v/kort.mp4", 40_000, 60_000)
+pl.onthoud("/v/kort2.mp4", 58_000, 60_000)
+klopt(pl.hervat("/v/kort.mp4") > 0 and pl.hervat("/v/kort2.mp4") == 0, "een kort filmpje: alleen de laatste 5% telt als klaar")
+pl.onthoud("/v/b.mp4", 20_000, 0)
+klopt(pl.hervat("/v/b.mp4") == 0, "zonder duur: niets onthouden")
+pl.bewaar()
+klopt(vd.Plekken(TMP / "plekken.json").hervat("/v/kort.mp4") == 37_000, "bewaard en weer gelezen")
+for i in range(vd.MAX_PLEKKEN + 5):
+    klok[0] += 1
+    pl.onthoud(f"/v/veel{i}.mp4", 20_000, 100_000)
+klopt(len(pl.data) == vd.MAX_PLEKKEN and "/v/veel0.mp4" not in pl.data and f"/v/veel{vd.MAX_PLEKKEN + 4}.mp4" in pl.data,
+      f"hoogstens {vd.MAX_PLEKKEN} video's onthouden: de oudste gaan eruit")
+(TMP / "kapot.json").write_text("{kapot")
+klopt(vd.Plekken(TMP / "kapot.json").data == {}, "een kapot bestand: gewoon leeg beginnen")
+
+(TMP / "inst.json").write_text(json.dumps({"volume": 250, "snelheid": 3.0, "ondertitels": "ja", "mappen": [1, "/m"]}))
+inst = vd.lees_instellingen(TMP / "inst.json")
+klopt(inst == {"volume": 100, "snelheid": 1.0, "ondertitels": True, "mappen": ["/m"]},
+      f"rare instellingen worden netjes ({inst})")
+(TMP / "inst.json").write_text(json.dumps({"snelheid": 1.5, "ondertitels": False}))
+klopt(vd.lees_instellingen(TMP / "inst.json")["snelheid"] == 1.5, "snelheid 1,5 blijft")
+a = vd.plaatje_naam(str(O / "Film.mkv"))
+os.utime(O / "Film.mkv", (nu + 100, nu + 100))
+klopt(a != vd.plaatje_naam(str(O / "Film.mkv")) and a.endswith(".jpg"), "een veranderde video krijgt een nieuw plaatje")
+
+# ================================================================================================ het venster
+if not shutil.which("ffmpeg"):
+    print("FOUT  ffmpeg ontbreekt: nodig om echte video's te maken voor de test van het venster")
+    sys.exit(1)
+
+VIDEOS = THUIS / "Videos"
+(VIDEOS / "Serie").mkdir(parents=True)
+(VIDEOS / ".verborgen").mkdir()
+
+
+def maak(pad: Path, sec: float, bron: str = "testsrc", geluid: bool = False) -> None:
+    cmd = ["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"{bron}=duration={sec}:size=160x90:rate=10"]
+    if geluid:
+        cmd += ["-f", "lavfi", "-i", f"sine=frequency=440:duration={sec}", "-c:a", "aac", "-shortest"]
+    cmd += ["-c:v", "mpeg4", "-q:v", "8", str(pad)]
+    subprocess.run(cmd, check=True)
+
+
+maak(VIDEOS / "Film.mp4", 6, geluid=True)
+(VIDEOS / "Film.nl.srt").write_text("1\n00:00:00,000 --> 00:00:04,000\nHallo daar\n\n2\n00:00:04,500 --> 00:00:05,500\nDoei\n")
+maak(VIDEOS / "Lang.mp4", 40, "smptebars")
+for n in ("Aflevering 1.mkv", "Aflevering 2.mkv", "Aflevering 10.mkv"):
+    maak(VIDEOS / "Serie" / n, 3, "smptebars")
+maak(VIDEOS / ".verborgen" / "geheim.mp4", 2)
+(VIDEOS / "kapot.mp4").write_bytes(b"\0\0\0\x18ftypisom" + os.urandom(3000))
+os.utime(VIDEOS / "kapot.mp4", (nu - 9999, nu - 9999))
+
+lader = importlib.machinery.SourceFileLoader("bugos_videos_app", str(ROOT / "system_files/usr/bin/bugos-videos"))
+spec = importlib.util.spec_from_loader("bugos_videos_app", lader)
+rk = importlib.util.module_from_spec(spec)
+lader.exec_module(rk)
+
+from PySide6.QtCore import QEvent, Qt  # noqa: E402
+from PySide6.QtGui import QKeyEvent  # noqa: E402
+from PySide6.QtMultimedia import QMediaPlayer  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+app = QApplication.instance() or QApplication([])
+rk.videomap = lambda: VIDEOS
+gestart: list = []
+rk.start = lambda *cmd: gestart.append(cmd) or True
+
+
+class NepDialoog:
+    antwoord = ""
+
+    @staticmethod
+    def getOpenFileName(*_a, **_k):  # noqa: N802
+        return NepDialoog.antwoord, ""
+
+    @staticmethod
+    def getExistingDirectory(*_a, **_k):  # noqa: N802
+        return NepDialoog.antwoord
+
+
+rk.QFileDialog = NepDialoog
+
+
+def wacht(voorwaarde, sec: float = 8.0) -> bool:
+    eind = time.time() + sec
+    while time.time() < eind:
+        app.processEvents()
+        if voorwaarde():
+            return True
+        time.sleep(0.01)
+    app.processEvents()
+    return bool(voorwaarde())
+
+
+def toets(w, k, mod=Qt.KeyboardModifier.NoModifier, tekst: str = "") -> None:
+    w.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, k, mod, tekst))
+
+
+S = QMediaPlayer.MediaStatus
+P = QMediaPlayer.PlaybackState
+
+v = rk.Videos([])
+v.resize(1000, 700)
+v.show()
+v.wacht_op_zoeken()
+namen = [Path(p).name for p in v.videos]
+klopt(sorted(namen) == sorted(["Film.mp4", "Lang.mp4", "Aflevering 1.mkv", "Aflevering 2.mkv", "Aflevering 10.mkv",
+                               "kapot.mp4"]) and v.lijst.count() == 6,
+      f"het overzicht: alle video's uit de map Video's, niet die in een verborgen map ({namen})")
+klopt(v.stapel.currentWidget() is v.p_overzicht and v.o_stapel.currentWidget() is v.lijst, "begint bij het overzicht")
+klopt(wacht(lambda: not v.maker.bezig and not v.maker.rij and all(v.lijst.item(i).data(rk.DATA + 1)
+                                                                    for i in range(v.lijst.count())), 30),
+      "voor elke video een plaatje geprobeerd")
+jpg, duur = v.maker.plaatje(str(VIDEOS / "Film.mp4"))
+klopt(bool(jpg) and Path(jpg).stat().st_size > 500 and abs(duur - 6000) < 300,
+      f"een plaatje uit de video (in ~/.cache/bugos/video-plaatjes) en de duur ({duur} ms)")
+jpg_k, _d = v.maker.plaatje(str(VIDEOS / "kapot.mp4"))
+klopt(jpg_k == "", "een kapotte video: geen plaatje, en het overzicht loopt niet vast")
+klopt((THUIS / ".cache/bugos/video-plaatjes/duren.json").exists() or wacht(
+    lambda: (THUIS / ".cache/bugos/video-plaatjes/duren.json").exists(), 3), "de duren worden bewaard")
+
+v.zoekveld.setText("afl")
+zichtbaar = [v.lijst.item(i).text() for i in range(v.lijst.count()) if not v.lijst.item(i).isHidden()]
+klopt(sorted(zichtbaar) == ["Aflevering 1", "Aflevering 10", "Aflevering 2"], f"zoeken op 'afl' ({zichtbaar})")
+v.zoekveld.setText("xyz")
+klopt(v.o_stapel.currentWidget() is v.p_leeg and "Niets gevonden" in v.leeg_titel.text(), "niets gevonden: dat staat er")
+v.zoekveld.setText("")
+klopt(v.o_stapel.currentWidget() is v.lijst, "zoekveld leeg: alles weer")
+
+# Afspelen met ondertitels.
+film = str(VIDEOS / "Film.mp4")
+for i in range(v.lijst.count()):
+    if v.lijst.item(i).data(rk.DATA) == film:
+        v.lijst.itemActivated.emit(v.lijst.item(i))
+klopt(v.speelt_pagina() and v.huidig == film and "Film" in v.windowTitle(), "klik op een video: hij opent in de speler")
+klopt(wacht(lambda: v.speler.playbackState() == P.PlayingState and v.speler.position() > 300),
+      f"de video speelt ({v.speler.position()} ms)")
+klopt([n for _p, n in v.ondertitels] == ["Nederlands"] and v.ondertitel is not None,
+      "de Nederlandse ondertitels naast de video gaan vanzelf aan")
+klopt(wacht(lambda: v.beeld.videoSink().subtitleText() == "Hallo daar", 3),
+      f"en staan op het beeld ({v.beeld.videoSink().subtitleText()!r})")
+v.wissel_ondertitels()
+klopt(v.ondertitel is None and v.beeld.videoSink().subtitleText() == "" and v.inst["ondertitels"] is False,
+      "C: ondertitels uit (en dat onthoudt hij)")
+v.wissel_ondertitels()
+klopt(v.ondertitel is not None and v.inst["ondertitels"] is True, "C: weer aan")
+NepDialoog.antwoord = str(O / "oud.srt")
+v.ondertitel_kiezen()
+klopt(v.ondertitel is not None and v.ondertitel.pad == str(O / "oud.srt") and any(p == str(O / "oud.srt")
+                                                                                  for p, _n in v.ondertitels),
+      "een ander ondertitelbestand kiezen")
+v.kies_ondertitel(("bestand", str(VIDEOS / "Film.nl.srt")))
+
+v.speler.pause()
+wacht(lambda: v.speler.playbackState() == P.PausedState, 2)
+v.speler.setPosition(2000)
+wacht(lambda: abs(v.speler.position() - 2000) < 200, 2)
+v.spring(10_000)
+klopt(wacht(lambda: 5000 <= v.speler.position() <= 5600, 2), f"10 seconden vooruit: niet voorbij het eind ({v.speler.position()})")
+v.spring(-10_000)
+klopt(wacht(lambda: v.speler.position() < 300, 2), "10 seconden terug: niet voor het begin")
+toets(v, Qt.Key.Key_5, tekst="5")
+klopt(wacht(lambda: abs(v.speler.position() - 3000) < 300, 2), f"toets 5: naar 50% ({v.speler.position()})")
+toets(v, Qt.Key.Key_Space, tekst=" ")
+klopt(wacht(lambda: v.speler.playbackState() == P.PlayingState, 2), "spatie: afspelen")
+toets(v, Qt.Key.Key_K, tekst="k")
+klopt(wacht(lambda: v.speler.playbackState() == P.PausedState, 2), "K: pauze")
+toets(v, Qt.Key.Key_BracketRight, tekst="]")
+klopt(v.inst["snelheid"] == 1.25 and abs(v.speler.playbackRate() - 1.25) < 0.01, "]: sneller (1,25×)")
+for _ in range(9):
+    v.zet_snelheid_stap(1)
+klopt(v.inst["snelheid"] == 2.0, "niet sneller dan 2×")
+v.zet_snelheid(1.0)
+oud_vol = v.volume.waarde
+toets(v, Qt.Key.Key_Down)
+klopt(v.volume.waarde == oud_vol - 5, "↓: zachter")
+toets(v, Qt.Key.Key_M, tekst="m")
+klopt(v.audio.isMuted(), "M: geluid uit")
+toets(v, Qt.Key.Key_M, tekst="m")
+klopt(not v.audio.isMuted(), "M: geluid weer aan")
+
+# Het scherm wakker houden.
+klopt(v.wakker.cookie is None, "zonder sessiebus: het scherm wakker houden doet gewoon niets")
+
+
+class NepAntwoord:
+    def __init__(self, args):
+        self._a = args
+
+    def arguments(self):
+        return self._a
+
+
+class NepBus:
+    def __init__(self):
+        self.calls = []
+
+    def call(self, *a):
+        self.calls.append(a)
+        return NepAntwoord([42] if a[0] == "Inhibit" else [])
+
+
+bus = NepBus()
+w2 = rk.Wakker()
+w2._bus = lambda: bus
+w2.aan()
+w2.aan()
+w2.uit()
+klopt([c[0] for c in bus.calls] == ["Inhibit", "UnInhibit"] and bus.calls[1][1] == 42 and w2.cookie is None,
+      "met D-Bus: één keer Inhibit bij afspelen, UnInhibit met hetzelfde nummer bij pauze")
+
+# Volledig scherm. De muis in het midden van het beeld (niet linksboven, op de balk: dan blijft die staan).
+rk.QCursor = type("NepMuis", (), {"pos": staticmethod(lambda: v.beeld.mapToGlobal(v.beeld.rect().center()))})
+v.speler.play()
+wacht(lambda: v.speler.playbackState() == P.PlayingState, 2)
+toets(v, Qt.Key.Key_F, tekst="f")
+klopt(wacht(lambda: v.isFullScreen(), 2), "F: volledig scherm")
+v._verberg_balken()
+klopt(not v.s_onder.isVisible() and not v.s_boven.isVisible(), "volledig scherm: de balken gaan weg als je niets doet")
+klopt(v.beeld.cursor().shape() == Qt.CursorShape.BlankCursor, "en de muispijl ook")
+v._toon_balken()
+klopt(v.s_onder.isVisible(), "en komen terug als je de muis beweegt")
+toets(v, Qt.Key.Key_Escape)
+klopt(wacht(lambda: not v.isFullScreen(), 2) and v.s_onder.isVisible(), "Esc: uit volledig scherm, de balken zijn er")
+
+
+
+def muis(soort, stempel: int) -> None:
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QMouseEvent
+    midden = QPointF(v.beeld.rect().center())
+    e = QMouseEvent(soort, midden, QPointF(v.beeld.mapToGlobal(v.beeld.rect().center())), Qt.MouseButton.LeftButton,
+                    Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    e.setTimestamp(stempel)
+    v.eventFilter(v.beeld, e)
+
+
+v.isActiveWindow = lambda: True
+v.speler.play()
+wacht(lambda: v.speler.playbackState() == P.PlayingState, 2)
+muis(QEvent.Type.MouseButtonPress, 1000)
+muis(QEvent.Type.MouseButtonPress, 1000)          # dezelfde klik nog eens (bij het venstertje en bij het widget)
+klopt(wacht(lambda: v.speler.playbackState() == P.PausedState, 2), "klik op het beeld: pauze")
+klopt(wacht(lambda: not v._klik_klok.isActive(), 2) and v.speler.playbackState() == P.PausedState,
+      "dezelfde klik twee keer gemeld: telt één keer")
+muis(QEvent.Type.MouseButtonPress, 2000)
+muis(QEvent.Type.MouseButtonDblClick, 2100)
+klopt(wacht(lambda: v.isFullScreen(), 2), "dubbelklik op het beeld: volledig scherm")
+wacht(lambda: not v._klik_klok.isActive(), 2)
+klopt(v.speler.playbackState() == P.PausedState, "en de dubbelklik zet hem niet ook nog op afspelen")
+muis(QEvent.Type.MouseButtonDblClick, 3000)
+klopt(wacht(lambda: not v.isFullScreen(), 2), "nog een dubbelklik: terug")
+del v.isActiveWindow
+
+# Verder kijken.
+lang = str(VIDEOS / "Lang.mp4")
+v.open_video(lang)
+klopt(wacht(lambda: v.speler.mediaStatus() in (S.BufferedMedia, S.LoadedMedia) and v.speler.duration() > 0, 5),
+      "een tweede video openen")
+klopt(v.ondertitel is None and v.ondertitels == [], "zonder ondertitels ernaast: geen ondertitels")
+v.speler.setPosition(20_000)
+wacht(lambda: v.speler.position() >= 20_000, 3)
+v.terug()
+klopt(v.stapel.currentWidget() is v.p_overzicht and v.speler.playbackState() != P.PlayingState,
+      "Backspace/terug: naar het overzicht, de video staat stil")
+klopt(abs((v.plekken.voortgang(lang) or 0) - 0.5) < 0.05, f"halverwege onthouden ({v.plekken.voortgang(lang)})")
+v.open_video(lang)
+klopt(wacht(lambda: v.speler.position() >= 16_000, 5) and v.k_begin.isVisibleTo(v.s_boven)
+      and "Verder gekeken bij 0:17" in v.banner.tekst.text(),
+      f"opnieuw openen: verder waar je was, met een knop 'Vanaf het begin' ({v.speler.position()} ms)")
+v.k_begin.click()
+klopt(wacht(lambda: v.speler.position() < 1500, 3) and v.plekken.hervat(lang) == 0, "'Vanaf het begin' werkt")
+v.speler.setPosition(25_000)
+wacht(lambda: v.speler.position() >= 25_000, 3)
+v.close()
+klopt(vd.Plekken(rk.PLEKKEN).hervat(lang) >= 20_000 and json.loads(rk.INSTELLINGEN.read_text())["volume"] == oud_vol - 5,
+      "sluiten: waar je was en het volume zijn bewaard")
+
+# De volgende aflevering.
+v = rk.Videos([str(VIDEOS / "Serie")])
+v.show()
+a1, a2, a10 = (str(VIDEOS / "Serie" / n) for n in ("Aflevering 1.mkv", "Aflevering 2.mkv", "Aflevering 10.mkv"))
+klopt(v.huidig == a1 and v.speelt_pagina(), "een map openen: de eerste aflevering speelt")
+klopt(v.k_volgende.isEnabled() and not v.k_vorige.isEnabled(), "de eerste: wel 'volgende', geen 'vorige'")
+klopt(wacht(lambda: v.speler.duration() > 0, 5), "geladen")
+v.speler.setPosition(v.speler.duration() - 200)
+klopt(wacht(lambda: v.speler.mediaStatus() == S.EndOfMedia, 6) and v.k_hierna.isVisibleTo(v.s_boven)
+      and "Aflevering 2" in v.k_hierna.text(), "aan het eind: een knop 'Volgende: Aflevering 2'")
+v.k_hierna.click()
+klopt(v.huidig == a2 and not v.k_hierna.isVisibleTo(v.s_boven), "de knop speelt aflevering 2")
+toets(v, Qt.Key.Key_N, tekst="n")
+klopt(v.huidig == a10 and not v.k_volgende.isEnabled(), "N: aflevering 10, de laatste (dus geen 'volgende')")
+toets(v, Qt.Key.Key_N, Qt.KeyboardModifier.ShiftModifier, "N")
+klopt(v.huidig == a2, "Shift+N: terug naar aflevering 2")
+v.tweede_start([str(VIDEOS / "Film.mp4")])
+klopt(v.huidig == film, "nog een keer starten met een video (dubbelklik in Bestanden): die speelt in dit venster")
+
+# Kapot.
+v.open_video(str(VIDEOS / "kapot.mp4"))
+klopt(wacht(lambda: v.banner_rand.isVisibleTo(v) and "VLC" in v.banner.tekst.text(), 6),
+      f"een kapotte video: een melding met wat je kunt doen ({v.banner.tekst.text()!r})")
+
+# Een map toevoegen.
+extra = TMP / "Extra"
+extra.mkdir()
+shutil.copy(VIDEOS / "Serie" / "Aflevering 1.mkv", extra / "Huisfilm.mkv")
+v.map_toevoegen(str(extra))
+v.wacht_op_zoeken()
+klopt(any(p.endswith("Huisfilm.mkv") for p in v.videos) and str(extra) in v.inst["mappen"], "een map toevoegen")
+v.map_weghalen(str(extra))
+v.wacht_op_zoeken()
+klopt(not any(p.endswith("Huisfilm.mkv") for p in v.videos), "en weer weghalen")
+v.close()
+
+# Geen video's: uitleg en een knop naar de map.
+shutil.rmtree(VIDEOS)
+v3 = rk.Videos([])
+v3.show()
+v3.wacht_op_zoeken()
+klopt(v3.o_stapel.currentWidget() is v3.p_leeg and "Nog geen video's" in v3.leeg_titel.text(), "geen video's: uitleg")
+gestart.clear()
+v3.k_leeg_open.click()
+klopt(gestart == [("bugos-files", str(VIDEOS))] and VIDEOS.is_dir(), "'Map Video's openen' (en hij wordt gemaakt)")
+v3.close()
+
+shutil.rmtree(TMP, ignore_errors=True)
+print()
+print("Alles goed." if not fouten else f"{fouten} fout(en).")
+sys.exit(1 if fouten else 0)

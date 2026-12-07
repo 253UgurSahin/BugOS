@@ -707,8 +707,8 @@ klopt '[ "$code" -ne 0 ] && ! grep -q "^install" "$TMP/flatpak-log"' "U180: eers
 nep busctl 'exit 0'
 : >"$TMP/flatpak-log"
 draai bugos-first-boot
-klopt '[ "$code" -eq 0 ] && ! grep -qE "org.kde.(gwenview|okular|kcalc|ark|elisa)" "$TMP/flatpak-log" && [ -x "$BIN/bugos-pdf" ] && [ -x "$BIN/bugos-fotos" ] && [ -x "$BIN/bugos-uitpakken" ] && [ -x "$BIN/bugos-muziek" ]' \
-    "U224: na de installatie opent BugOS zelf PDF's, foto's, zip-bestanden en muziek (geen Okular, Gwenview, KCalc, Ark of Elisa meer vooraf)"
+klopt '[ "$code" -eq 0 ] && ! grep -qE "org.kde.(gwenview|okular|kcalc|ark|elisa|haruna|dragonplayer)" "$TMP/flatpak-log" && [ -x "$BIN/bugos-pdf" ] && [ -x "$BIN/bugos-fotos" ] && [ -x "$BIN/bugos-uitpakken" ] && [ -x "$BIN/bugos-muziek" ] && [ -x "$BIN/bugos-videos" ]' \
+    "U224: na de installatie opent BugOS zelf PDF's, foto's, zip-bestanden, muziek en video's (geen Okular, Gwenview, KCalc, Ark, Elisa of Haruna meer vooraf)"
 klopt '! grep -q "org.mozilla.firefox" "$TMP/flatpak-log" && ! grep -qE "LibreOffice|VLC|Steam" "$TMP/flatpak-log"' \
     "Zo weinig mogelijk vooraf: geen Firefox (je kiest je browser in Welkom), geen LibreOffice, VLC of Steam (die haal je uit de Winkel)"
 klopt 'grep -qx org.mozilla.firefox "$TMP/var-bugos/standaard-apps-klaargezet"' \
@@ -800,8 +800,8 @@ klopt '! grep -qE "^(x-scheme-handler/https?|text/html)=" "$ROOT/system_files/et
 klopt 'grep -q "^L+ /var/lib/flatpak/extension/org.mozilla.firefox.systemconfig/x86_64/stable .* /usr/share/bugos/firefox-systemconfig$" "$ROOT/system_files/usr/lib/tmpfiles.d/bugos-firefox.conf" && grep -qF "pref(\"browser.tabs.inTitlebar\", 0);" "$ROOT/system_files/usr/share/bugos/firefox-systemconfig/defaults/pref/bugos.js"' \
     "Winkel: de BugOS-instellingen voor Firefox (zelfde vensterbalk) gelden ook voor de Flatpak"
 nep bugos-updates 'exit 0'
-klopt 'grep -q "^image/jpeg=bugos-fotos.desktop;" "$ROOT/system_files/etc/xdg/kde-mimeapps.list" && grep -q "^application/pdf=bugos-pdf.desktop;" "$ROOT/system_files/etc/xdg/kde-mimeapps.list" && grep -q "^MimeType=.*image/jpeg;" "$ROOT/system_files/usr/share/applications/bugos-fotos.desktop" && grep -q "^MimeType=application/pdf;" "$ROOT/system_files/usr/share/applications/bugos-pdf.desktop" && grep -q "^application/zip=bugos-uitpakken.desktop;" "$ROOT/system_files/etc/xdg/kde-mimeapps.list" && grep -q "^MimeType=application/zip;.*application/x-7z-compressed;.*application/vnd.rar;" "$ROOT/system_files/usr/share/applications/bugos-uitpakken.desktop" && grep -q "^audio/mpeg=bugos-muziek.desktop;" "$ROOT/system_files/etc/xdg/kde-mimeapps.list" && grep -q "^MimeType=audio/mpeg;.*audio/flac;" "$ROOT/system_files/usr/share/applications/bugos-muziek.desktop"' \
-    "U224: een foto opent standaard in Foto's van BugOS, een PDF in de PDF-lezer, een zip in Uitpakken en een mp3 in Muziek"
+klopt 'grep -q "^image/jpeg=bugos-fotos.desktop;" "$ROOT/system_files/etc/xdg/kde-mimeapps.list" && grep -q "^application/pdf=bugos-pdf.desktop;" "$ROOT/system_files/etc/xdg/kde-mimeapps.list" && grep -q "^MimeType=.*image/jpeg;" "$ROOT/system_files/usr/share/applications/bugos-fotos.desktop" && grep -q "^MimeType=application/pdf;" "$ROOT/system_files/usr/share/applications/bugos-pdf.desktop" && grep -q "^application/zip=bugos-uitpakken.desktop;" "$ROOT/system_files/etc/xdg/kde-mimeapps.list" && grep -q "^MimeType=application/zip;.*application/x-7z-compressed;.*application/vnd.rar;" "$ROOT/system_files/usr/share/applications/bugos-uitpakken.desktop" && grep -q "^audio/mpeg=bugos-muziek.desktop;" "$ROOT/system_files/etc/xdg/kde-mimeapps.list" && grep -q "^MimeType=audio/mpeg;.*audio/flac;" "$ROOT/system_files/usr/share/applications/bugos-muziek.desktop" && grep -q "^video/mp4=bugos-videos.desktop;" "$ROOT/system_files/etc/xdg/kde-mimeapps.list" && grep -q "^MimeType=video/mp4;.*video/x-matroska;" "$ROOT/system_files/usr/share/applications/bugos-videos.desktop"' \
+    "U224: een foto opent standaard in Foto's van BugOS, een PDF in de PDF-lezer, een zip in Uitpakken, een mp3 in Muziek en een mp4 in Video's"
 klopt 'grep -qx "kio-fuse" "$ROOT/build_files/packages.txt"' \
     "U225: een telefoon of camera opent in Bestanden (kio-fuse geeft KDE-adressen als gewone map)"
 # U247: inloggen zonder wachtwoord: niet voor root, en het bestand is leesbaar ook met umask 077.

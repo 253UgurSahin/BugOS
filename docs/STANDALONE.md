@@ -126,6 +126,7 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
 | **PDF-lezer** (zoals die in Edge) | `bugos-pdf`, logica in `bugos_pdf.py` | Okular (in de Winkel) | `tools/test_pdf.py` |
 | **Uitpakken** (zoals 'Alles uitpakken' in Windows) | `bugos-uitpakken`, logica in `bugos_uitpakken.py` | Ark (in de Winkel) | `tools/test_uitpakken.py` |
 | **Muziek** (zoals Mediaspeler in Windows) | `bugos-muziek`, logica in `bugos_muziek.py`, speler-onderdelen in `bugos_speler.py` | Elisa (in de Winkel) | `tools/test_muziek.py` |
+| **Video's** (zoals Films & tv in Windows) | `bugos-videos`, logica in `bugos_videos.py`, speler-onderdelen in `bugos_speler.py` | Haruna (in de Winkel) | `tools/test_videos.py` |
 
 - Teksteditor: tabbladen, de bekende sneltoetsen, zoeken en vervangen, ga naar regel, zoom, en onderin regel/kolom,
   regeleinden (Windows/Unix) en codering (UTF-8, UTF-16, Windows-1252: oude Windows-bestanden lezen goed). Bewaart
@@ -161,6 +162,17 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
   tijd en volume (dat klinkt zoals je oor het hoort). Onthoudt de wachtrij en waar je was. Afspelen met
   QtMultimedia; een bestand dat niet speelt wordt overgeslagen met een melding. Mediatoetsen werken als het venster
   actief is (nog niet systeembreed: geen MPRIS). Elisa komt niet meer vanzelf.
+- Video's: een overzicht van je map Video's met plaatjes (uit de video zelf, in `~/.cache/bugos/video-plaatjes`),
+  de duur, en een rood streepje tot waar je keek; zoeken en meer mappen. De speler: afspelen/pauze, 10 seconden
+  terug of vooruit, de vorige/volgende video uit dezelfde map (aflevering 2 komt na 1, en 10 na 2), volume,
+  snelheid (0,5× tot 2×), geluidsspoor (taal) en volledig scherm (de balken en de muispijl verdwijnen als je niets
+  doet). Klik op het beeld is pauze, dubbelklik is volledig scherm; de sneltoetsen van YouTube (K, J, L, F, M, C,
+  0-9). **Ondertitels**: een `.srt` of `.vtt` naast de video (`Film.srt`, `Film.nl.srt`, of in een map `Subs`) gaat
+  vanzelf aan, het liefst in je eigen taal; oude Windows-bestanden (cp1252) lezen goed; ook ondertitels in de video
+  zelf (mkv). **Verder kijken**: na 15 seconden onthoudt hij waar je was, in de aftiteling telt de video als gezien.
+  Terwijl er iets speelt gaat het scherm niet uit (org.freedesktop.ScreenSaver). Afspelen met QtMultimedia (FFmpeg,
+  met de codecs van Universal Blue). Haruna komt niet meer vanzelf; Dragon (als de basis die heeft) wordt een app
+  uit de Winkel.
 - Nog niet op een echte computer getest; wel volledig zonder scherm (offscreen) en op plaatjes nagekeken.
 
 ## Android-apps (gebouwd 2026-11-24)

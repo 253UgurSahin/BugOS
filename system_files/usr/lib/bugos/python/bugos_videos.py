@@ -1,0 +1,364 @@
+"""De logica van Video's (bugos-videos), zonder Qt: welke bestanden video's zijn, de video's in een map, ondertitels
+(.srt en .vtt) lezen, en onthouden waar je was.
+
+  zoek_videos(mappen)          alle video's in die mappen (verborgen mappen overgeslagen), nieuwste eerst
+  in_map(pad)                  de video's naast deze, in de volgorde van Bestanden (aflevering 2 voor aflevering 10)
+  volgende_in_map(pad)         de video hierna in dezelfde map (de volgende aflevering), of None
+  ondertitels_naast(pad)       [(pad, naam)] van .srt/.vtt-bestanden die bij deze video horen
+  Ondertitel.lees(pad)         een ondertitelbestand; .op(ms) geeft de tekst op dat moment
+  Plekken(json)                waar je was in elke video: .hervat(pad), .onthoud(pad, ms, duur), .voortgang(pad)
+"""
+from __future__ import annotations
+
+import bisect
+import hashlib
+import json
+import os
+import re
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+VIDEO_EXT = {".mp4", ".m4v", ".mkv", ".webm", ".avi", ".mov", ".wmv", ".asf", ".flv", ".mpg", ".mpeg", ".m2ts",
+             ".mts", ".ts", ".vob", ".ogv", ".3gp", ".3g2", ".divx", ".f4v", ".rm", ".rmvb"}
+ONDERTITEL_EXT = {".srt", ".vtt"}
+SNELHEDEN = (0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
+STANDAARD = {"volume": 80, "snelheid": 1.0, "ondertitels": True, "mappen": []}
+
+# Onder deze tijd begin je gewoon opnieuw; zo dicht bij het eind telt hij als gezien.
+HERVAT_VANAF_MS = 15_000
+KLAAR_MS = 30_000
+MAX_PLEKKEN = 300
+
+
+def is_video(pad: str | os.PathLike) -> bool:
+    return Path(pad).suffix.lower() in VIDEO_EXT
+
+
+def natuurlijk(tekst: str) -> list:
+    """Sorteren zoals mensen het doen: 'Aflevering 2' voor 'Aflevering 10'."""
+    return [(0, int(d), "") if d else (1, 0, s) for d, s in
+            ((m.group(1), m.group(2)) for m in re.finditer(r"(\d+)|(\D+)", tekst.casefold()))]
+
+
+def toon_naam(pad: str | os.PathLike) -> str:
+    """De naam om te laten zien: zonder extensie, en 'De.Film.2024' wordt 'De Film 2024'."""
+    stam = Path(pad).stem
+    if " " not in stam and re.search(r"[._]", stam):
+        stam = re.sub(r"[._]+", " ", stam).strip()
+    return stam or Path(pad).name
+
+
+# --------------------------------------------------------------------------------------------- bestanden zoeken
+
+def zoek_videos(mappen: list[str], stop=None) -> list[str]:
+    """Alle video's in deze mappen en hun submappen, de nieuwste eerst. Verborgen mappen niet."""
+    gezien: set[str] = set()
+    uit: list[tuple[float, str]] = []
+    for basis in mappen:
+        if not basis or not os.path.isdir(basis):
+            continue
+        for wortel, mapjes, bestanden in os.walk(basis):
+            if stop and stop():
+                return [p for _t, p in sorted(uit, reverse=True)]
+            mapjes[:] = [m for m in mapjes if not m.startswith(".")]
+            for b in bestanden:
+                if b.startswith(".") or not is_video(b):
+                    continue
+                pad = os.path.join(wortel, b)
+                echt = os.path.realpath(pad)
+                if echt in gezien:
+                    continue
+                gezien.add(echt)
+                try:
+                    uit.append((os.path.getmtime(pad), pad))
+                except OSError:
+                    continue
+    return [p for _t, p in sorted(uit, key=lambda x: (-x[0], natuurlijk(x[1])))]
+
+
+def in_map(pad: str) -> list[str]:
+    map_ = os.path.dirname(os.path.abspath(pad))
+    try:
+        namen = [n for n in os.listdir(map_) if not n.startswith(".") and is_video(n)
+                 and os.path.isfile(os.path.join(map_, n))]
+    except OSError:
+        return [os.path.abspath(pad)]
+    return [os.path.join(map_, n) for n in sorted(namen, key=natuurlijk)]
+
+
+def volgende_in_map(pad: str, stap: int = 1) -> str | None:
+    lijst = in_map(pad)
+    pad = os.path.abspath(pad)
+    if pad not in lijst:
+        return None
+    i = lijst.index(pad) + stap
+    return lijst[i] if 0 <= i < len(lijst) else None
+
+
+# --------------------------------------------------------------------------------------------- ondertitels
+
+TALEN = {"nl": ("Nederlands", "Dutch"), "nld": ("Nederlands", "Dutch"), "dut": ("Nederlands", "Dutch"),
+         "en": ("Engels", "English"), "eng": ("Engels", "English"), "de": ("Duits", "German"),
+         "ger": ("Duits", "German"), "deu": ("Duits", "German"), "fr": ("Frans", "French"),
+         "fre": ("Frans", "French"), "fra": ("Frans", "French"), "es": ("Spaans", "Spanish"),
+         "spa": ("Spaans", "Spanish"), "it": ("Italiaans", "Italian"), "ita": ("Italiaans", "Italian"),
+         "pt": ("Portugees", "Portuguese"), "por": ("Portugees", "Portuguese"), "tr": ("Turks", "Turkish"),
+         "tur": ("Turks", "Turkish"), "ar": ("Arabisch", "Arabic"), "ara": ("Arabisch", "Arabic"),
+         "pl": ("Pools", "Polish"), "pol": ("Pools", "Polish"), "ru": ("Russisch", "Russian"),
+         "rus": ("Russisch", "Russian"), "uk": ("Oekraïens", "Ukrainian"), "ja": ("Japans", "Japanese"),
+         "jpn": ("Japans", "Japanese"), "zh": ("Chinees", "Chinese"), "chi": ("Chinees", "Chinese"),
+         "sv": ("Zweeds", "Swedish"), "da": ("Deens", "Danish"), "no": ("Noors", "Norwegian"),
+         "fi": ("Fins", "Finnish")}
+
+
+def taal_naam(code: str, engels: bool = False) -> str:
+    c = code.lower().split("-")[0].split("_")[0]
+    if c in TALEN:
+        return TALEN[c][1 if engels else 0]
+    return code
+
+
+def ondertitels_naast(pad: str) -> list[tuple[str, str]]:
+    """De ondertitels die bij een video horen: 'Film.srt', 'Film.nl.srt', 'Film.en.forced.vtt', en die in een
+    map 'Subs' ernaast. Staat er maar één video in de map, dan horen alle ondertitels erbij. [(pad, naam)]"""
+    video = Path(os.path.abspath(pad))
+    stam = video.stem.casefold()
+    alleen = len(in_map(str(video))) <= 1
+    uit: list[tuple[str, str]] = []
+    plekken = [video.parent] + [video.parent / m for m in ("Subs", "subs", "Subtitles", "subtitles", "Sub", "sub")]
+    gezien: set[str] = set()
+    for map_ in plekken:
+        try:
+            namen = sorted(os.listdir(map_), key=natuurlijk)
+        except OSError:
+            continue
+        for naam in namen:
+            p = map_ / naam
+            if p.suffix.lower() not in ONDERTITEL_EXT or not p.is_file():
+                continue
+            if str(p.resolve()) in gezien:
+                continue
+            klein = p.stem.casefold()
+            if klein == stam:
+                rest = ""                                       # Film.srt
+            elif klein.startswith((stam + ".", stam + "_", stam + " ")):
+                rest = p.stem[len(video.stem) + 1:]             # Film.nl.srt -> 'nl'
+            elif map_ != video.parent or alleen:
+                rest = p.stem                                   # in Subs/, of de enige video in de map
+            else:
+                continue
+            gezien.add(str(p.resolve()))
+            uit.append((str(p), _ondertitel_naam(rest, p.suffix)))
+    # Precies dezelfde naam ('Film.srt') eerst: dat is meestal de goede.
+    uit.sort(key=lambda x: x[1] != "")
+    return uit
+
+
+def _ondertitel_naam(rest: str, ext: str) -> str:
+    """'nl' -> 'Nederlands'; 'en.forced' -> 'Engels (forced)'; '' -> '' (de app noemt hem dan 'Ondertitels')."""
+    if not rest:
+        return ""
+    delen = [d for d in re.split(r"[._ ]+", rest) if d]
+    if delen and delen[0].casefold() in TALEN:
+        naam = taal_naam(delen[0])
+        extra = " ".join(delen[1:])
+        return f"{naam} ({extra})" if extra else naam
+    return rest
+
+
+def lees_tekst(pad: str) -> str:
+    """Een tekstbestand met een onbekende codering: UTF-8 (met of zonder BOM), UTF-16, anders Windows-1252 (oude
+    Nederlandse ondertitels)."""
+    data = Path(pad).read_bytes()
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16", errors="replace")
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("cp1252", errors="replace")
+
+
+@dataclass
+class Regel:
+    begin: int      # ms
+    eind: int
+    tekst: str
+
+
+_TIJD = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[.,](\d{1,3}))?")
+_PIJL = re.compile(r"^\s*(\S+)\s*-->\s*(\S+)")
+_TAG = re.compile(r"<[^>]*>|\{\\[^}]*\}")
+
+
+def _ms(tekst: str) -> int | None:
+    m = _TIJD.fullmatch(tekst.strip())
+    if not m:
+        return None
+    u, mi, s, f = m.groups()
+    frac = int((f or "0").ljust(3, "0")[:3])
+    return ((int(u or 0) * 60 + int(mi)) * 60 + int(s)) * 1000 + frac
+
+
+def lees_ondertitels(tekst: str) -> list[Regel]:
+    """SRT en WebVTT (ze lijken genoeg op elkaar): blokken met 'begin --> eind' en daaronder de tekst. Opmaak
+    (<i>, {\\an8}) gaat eruit; het beeld laat platte tekst zien."""
+    uit: list[Regel] = []
+    regels = tekst.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    i = 0
+    while i < len(regels):
+        m = _PIJL.match(regels[i])
+        if not m:
+            i += 1
+            continue
+        begin, eind = _ms(m.group(1)), _ms(m.group(2))
+        i += 1
+        stuk: list[str] = []
+        while i < len(regels) and regels[i].strip() and not _PIJL.match(regels[i]):
+            stuk.append(regels[i])
+            i += 1
+        # Een nummer van het volgende blok (SRT) dat per ongeluk aan de tekst vastzit.
+        if stuk and i < len(regels) and _PIJL.match(regels[i]) and stuk[-1].strip().isdigit():
+            stuk.pop()
+        if begin is None or eind is None or eind <= begin:
+            continue
+        schoon = "\n".join(s for s in (_TAG.sub("", r).strip() for r in stuk) if s)
+        if schoon:
+            uit.append(Regel(begin, eind, schoon))
+    uit.sort(key=lambda r: r.begin)
+    return uit
+
+
+class Ondertitel:
+    def __init__(self, regels: list[Regel], pad: str = ""):
+        self.regels = regels
+        self.pad = pad
+        self._begins = [r.begin for r in regels]
+        self._langste = max((r.eind - r.begin for r in regels), default=0)
+
+    @classmethod
+    def lees(cls, pad: str) -> Ondertitel:
+        return cls(lees_ondertitels(lees_tekst(pad)), pad)
+
+    def op(self, ms: int, verschuiving: int = 0) -> str:
+        """De tekst op dit moment ('' als er niets is). Overlappende regels komen onder elkaar."""
+        ms -= verschuiving
+        i = bisect.bisect_right(self._begins, ms)
+        nu: list[str] = []
+        j = i - 1
+        while j >= 0 and self.regels[j].begin >= ms - self._langste:
+            r = self.regels[j]
+            if r.begin <= ms < r.eind:
+                nu.append(r.tekst)
+            j -= 1
+        return "\n".join(reversed(nu))
+
+    def __len__(self) -> int:
+        return len(self.regels)
+
+
+# --------------------------------------------------------------------------------------------- bewaren
+
+def lees_json(pad: Path) -> dict:
+    try:
+        data = json.loads(Path(pad).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def bewaar_json(pad: Path, data: dict) -> None:
+    """Eerst ernaast schrijven, dan in één keer vervangen: nooit een half bestand."""
+    pad = Path(pad)
+    try:
+        pad.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".", suffix=".tmp", dir=pad.parent)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, pad)
+    except OSError:
+        pass
+
+
+def lees_instellingen(pad: Path) -> dict:
+    data = lees_json(pad)
+    uit = dict(STANDAARD)
+    for k, std in STANDAARD.items():
+        v = data.get(k)
+        if isinstance(std, bool):
+            if isinstance(v, bool):
+                uit[k] = v
+        elif isinstance(std, int):
+            if isinstance(v, int) and not isinstance(v, bool):
+                uit[k] = max(0, min(100, v))
+        elif isinstance(std, float):
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and float(v) in SNELHEDEN:
+                uit[k] = float(v)
+        elif isinstance(std, list):
+            if isinstance(v, list):
+                uit[k] = [str(x) for x in v if isinstance(x, str) and x]
+    return uit
+
+
+class Plekken:
+    """Waar je was in elke video, zodat je verder kunt kijken. Alleen als je er echt in zat (na 15 seconden) en nog
+    niet bijna aan het eind (de aftiteling telt als gezien)."""
+
+    def __init__(self, pad: Path, nu=time.time):
+        self.pad = Path(pad)
+        self.nu = nu
+        self.data: dict[str, dict] = {}
+        for k, v in lees_json(self.pad).items():
+            if isinstance(v, dict) and isinstance(v.get("pos"), int) and isinstance(v.get("duur"), int):
+                self.data[k] = v
+
+    @staticmethod
+    def bijna_klaar(pos: int, duur: int) -> bool:
+        """Het laatste stukje: 5% (de aftiteling), en bij een lange video minstens 30 seconden."""
+        grens = duur // 20
+        if duur > 5 * KLAAR_MS:
+            grens = max(KLAAR_MS, grens)
+        return duur > 0 and duur - pos <= grens
+
+    def onthoud(self, pad: str, pos: int, duur: int) -> None:
+        pad = os.path.abspath(pad)
+        if duur <= 0:
+            return
+        if pos < HERVAT_VANAF_MS or self.bijna_klaar(pos, duur):
+            self.data.pop(pad, None)
+            return
+        self.data[pad] = {"pos": int(pos), "duur": int(duur), "tijd": int(self.nu())}
+        if len(self.data) > MAX_PLEKKEN:
+            oudste = sorted(self.data, key=lambda k: self.data[k].get("tijd", 0))
+            for k in oudste[:len(self.data) - MAX_PLEKKEN]:
+                del self.data[k]
+
+    def vergeet(self, pad: str) -> None:
+        self.data.pop(os.path.abspath(pad), None)
+
+    def hervat(self, pad: str) -> int:
+        """Waar je verder kijkt (ms), of 0 om vooraan te beginnen. Iets terug, zodat je weet waar je was."""
+        d = self.data.get(os.path.abspath(pad))
+        if not d:
+            return 0
+        return max(0, d["pos"] - 3000)
+
+    def voortgang(self, pad: str) -> float | None:
+        d = self.data.get(os.path.abspath(pad))
+        if not d or d["duur"] <= 0:
+            return None
+        return max(0.0, min(1.0, d["pos"] / d["duur"]))
+
+    def bewaar(self) -> None:
+        bewaar_json(self.pad, self.data)
+
+
+def plaatje_naam(pad: str) -> str:
+    """De naam van het voorbeeldplaatje in de cache: verandert als de video verandert."""
+    try:
+        st = os.stat(pad)
+        sleutel = f"{os.path.abspath(pad)}\0{st.st_size}\0{int(st.st_mtime)}"
+    except OSError:
+        sleutel = os.path.abspath(pad)
+    return hashlib.sha1(sleutel.encode("utf-8", "surrogateescape")).hexdigest() + ".jpg"

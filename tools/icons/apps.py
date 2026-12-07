@@ -230,6 +230,9 @@ APPS: dict[str, tuple[str, dict]] = {
     "bugos-uitpakken": ('<rect x="3" y="4.5" width="18" height="5" rx="1.5"/>'
                         '<path d="M4.5 9.5v8.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V9.5"/>'
                         '<path d="M12 4.5v15M10.6 6.5h2.8M10.6 11h2.8M10.6 15.5h2.8" stroke="{r}"/>', {}),
+    # Video's (bugos-videos): een scherm met een rode afspeelknop erin.
+    "bugos-videos": ('<rect x="3" y="5" width="18" height="14" rx="3"/>'
+                     '<path d="m10.2 9.2 4.8 2.8-4.8 2.8z" fill="{rv}" stroke="{rv}"/>', {}),
     # Muziek (bugos-muziek): twee muzieknoten aan een balk, met een rode stip als noot.
     "bugos-muziek": ('<path d="M9 17.5V6.2l10-2.2v11.5"/><circle cx="6.5" cy="17.5" r="2.5"/>'
                      '<path d="M9 9.6l10-2.2"/>' + stip(16.5, 15.5, 2.5), {}),

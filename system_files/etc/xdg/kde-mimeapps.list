@@ -66,6 +66,21 @@ audio/x-wav=bugos-muziek.desktop;org.kde.elisa.desktop;
 audio/vnd.wave=bugos-muziek.desktop;org.kde.elisa.desktop;
 audio/x-ms-wma=bugos-muziek.desktop;org.kde.elisa.desktop;
 audio/x-aiff=bugos-muziek.desktop;org.kde.elisa.desktop;
+# Video's openen in Video's van BugOS zelf (bugos-videos), zoals Films & tv in Windows. VLC uit de Winkel kies
+# je bij 'Openen met' of als standaard in Instellingen.
+video/mp4=bugos-videos.desktop;org.kde.haruna.desktop;
+video/x-m4v=bugos-videos.desktop;org.kde.haruna.desktop;
+video/x-matroska=bugos-videos.desktop;org.kde.haruna.desktop;
+video/webm=bugos-videos.desktop;org.kde.haruna.desktop;
+video/x-msvideo=bugos-videos.desktop;org.kde.haruna.desktop;
+video/avi=bugos-videos.desktop;org.kde.haruna.desktop;
+video/quicktime=bugos-videos.desktop;org.kde.haruna.desktop;
+video/x-ms-wmv=bugos-videos.desktop;org.kde.haruna.desktop;
+video/x-flv=bugos-videos.desktop;org.kde.haruna.desktop;
+video/mpeg=bugos-videos.desktop;org.kde.haruna.desktop;
+video/mp2t=bugos-videos.desktop;org.kde.haruna.desktop;
+video/ogg=bugos-videos.desktop;org.kde.haruna.desktop;
+video/3gpp=bugos-videos.desktop;org.kde.haruna.desktop;
 # Internet: geen vaste browser. bugos-browser zet de browser die je in Welkom kiest als standaard (in je eigen
 # ~/.config/mimeapps.list). Kies je niets, dan neemt KDE de browser die je later installeert.
 # Een .txt opent in de eigen BugOS Teksteditor (zoals Kladblok), niet in Kate voor programmeurs (A-14). KWrite

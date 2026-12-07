@@ -218,6 +218,9 @@ WINKEL_PAKKETTEN=(
     "kcalc org.kde.kcalc nee"
     # Muziek afspelen doet BugOS zelf (bugos-muziek): Elisa niet meer vanzelf als Flatpak (wel in de Winkel).
     "elisa-player org.kde.elisa nee"
+    # Video's kijken doet BugOS zelf (bugos-videos). Brengt de basis Dragon (de videospeler van KDE) mee, dan
+    # wordt die een app uit de Winkel, net als de rest: geen twee videospelers in het startmenu.
+    "dragon org.kde.dragonplayer nee"
     "marble org.kde.marble ja"
     # Foto's bekijken doet BugOS zelf (bugos-fotos): Gwenview niet meer vanzelf als Flatpak (wel in de Winkel).
     "gwenview org.kde.gwenview nee"

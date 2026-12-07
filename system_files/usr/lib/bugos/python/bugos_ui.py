@@ -830,6 +830,13 @@ LIJN = {
                    'M19.5 12.5V14a3 3 0 0 1-3 3h-12M11 10.8l1.5-.8v4"/>',
     "geluid_uit": '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="m15.5 9.5 5 5M20.5 9.5l-5 5"/>',
     "lijst": '<path d="M9 7h10.5M9 12h10.5M9 17h10.5M4.5 7h.01M4.5 12h.01M4.5 17h.01"/>',
+    # Video's: ondertitels, 10 seconden terug/vooruit, en terug uit volledig scherm.
+    "ondertitel": ('<rect x="3.5" y="5" width="17" height="14" rx="2.5"/>'
+                   '<path d="M7 12.5h4M13.5 12.5H17M7 15.5h6.5M16 15.5h1"/>'),
+    "terugspoelen": '<path d="M11.5 7v10L4.5 12z" fill="{k}"/><path d="M19.5 7v10l-7-5z" fill="{k}"/>',
+    "vooruitspoelen": '<path d="M12.5 7v10l7-5z" fill="{k}"/><path d="M4.5 7v10l7-5z" fill="{k}"/>',
+    "klein_scherm": '<path d="M9 4v3.5A1.5 1.5 0 0 1 7.5 9H4M15 4v3.5A1.5 1.5 0 0 0 16.5 9H20M20 15h-3.5a1.5 1.5 0 0 0-1.5 '
+                    '1.5V20M4 15h3.5A1.5 1.5 0 0 1 9 16.5V20"/>',
 }
 
 

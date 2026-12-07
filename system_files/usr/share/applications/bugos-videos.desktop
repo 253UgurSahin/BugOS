@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Videos
+Name[nl]=Video's
+GenericName=Watch videos
+GenericName[nl]=Video's kijken
+Comment=Watch your videos and films, with subtitles
+Comment[nl]=Je video's en films kijken, met ondertitels
+Exec=bugos-videos %F
+Icon=bugos-videos
+Categories=AudioVideo;Video;Player;Qt;
+MimeType=video/mp4;video/x-m4v;video/x-matroska;video/webm;video/x-msvideo;video/avi;video/msvideo;video/quicktime;video/x-ms-wmv;video/x-ms-asf;video/x-flv;video/mpeg;video/mp2t;video/vnd.mpegurl;video/ogg;video/3gpp;video/3gpp2;video/x-ogm+ogg;video/dv;video/x-mpeg2;video/vnd.rn-realvideo;application/vnd.rn-realmedia;application/x-matroska;
+Keywords=video;videos;film;movie;mp4;mkv;avi;player;subtitles;media player;films & tv;haruna;
+Keywords[nl]=video;video's;film;films;series;mp4;mkv;avi;speler;ondertitels;mediaspeler;films en tv;haruna;
+StartupWMClass=bugos-videos
+StartupNotify=true
