@@ -415,3 +415,38 @@ icoon() {
 icoon systemsettings.desktop systemsettings
 icoon org.kde.kinfocenter.desktop org.kde.kinfocenter
 icoon org.kde.kwalletmanager.desktop org.kde.kwalletmanager
+
+# 4e. 'Openen' en 'Opslaan als' van BugOS zelf (bugos-kiezen, via bugos-portal) in elke app, in plaats van het
+#     venster van KDE. De portal leest eerst /etc/xdg/xdg-desktop-portal/ en pas daarna /usr/share: daar komt dezelfde
+#     kde-portals.conf als die van KDE, met één regel erbij. 'bugos;kde': KDE blijft de reserve als bugos.portal ooit
+#     ontbreekt; loopt ons venster vast, dan vraagt bugos-portal het zelf aan KDE (zie /usr/libexec/bugos-portal).
+#     De rest (schermdelen, afdrukken, meldingen...) blijft bij KDE.
+mkdir -p /etc/xdg/xdg-desktop-portal
+if [ -f /usr/share/xdg-desktop-portal/kde-portals.conf ]; then
+    awk '
+        /^\[/ { if (in_pref && !gedaan) { print "org.freedesktop.impl.portal.FileChooser=bugos;kde"; gedaan = 1 }
+                in_pref = ($0 == "[preferred]") }
+        in_pref && /^org\.freedesktop\.impl\.portal\.FileChooser=/ { next }
+        { print }
+        END { if (!gedaan) { if (!in_pref) print "[preferred]"; print "org.freedesktop.impl.portal.FileChooser=bugos;kde" } }
+    ' /usr/share/xdg-desktop-portal/kde-portals.conf >/etc/xdg/xdg-desktop-portal/kde-portals.conf
+else
+    printf '%s\n' '[preferred]' 'default=kde' 'org.freedesktop.impl.portal.FileChooser=bugos;kde' \
+        >/etc/xdg/xdg-desktop-portal/kde-portals.conf
+fi
+
+# 4f. Het wachtwoordvenster voor beheerderstaken van BugOS zelf (bugos-polkit-agent en bugos-wachtwoord), in plaats van
+#     dat van KDE. plasma-polkit-agent.service start nu bugos-wachtwoord-of-kde (drop-in 50-bugos-wachtwoord.conf);
+#     dat start het venster van KDE als reserve via deze vaste link. Het pad lezen we uit KDE's eigen unit (het
+#     verschilt per versie: /usr/libexec of /usr/libexec/kf6).
+kde_agent="$(sed -n 's/^ExecStart=//p' /usr/lib/systemd/user/plasma-polkit-agent.service 2>/dev/null | head -n1)"
+if [ -n "$kde_agent" ] && [ -x "$kde_agent" ]; then
+    ln -sf "$kde_agent" /usr/libexec/bugos-kde-polkit-agent
+else
+    for kde_agent in /usr/libexec/polkit-kde-authentication-agent-1 /usr/libexec/kf6/polkit-kde-authentication-agent-1; do
+        if [ -x "$kde_agent" ]; then
+            ln -sf "$kde_agent" /usr/libexec/bugos-kde-polkit-agent
+            break
+        fi
+    done
+fi

@@ -1,0 +1,13 @@
+# Openen en Opslaan als van BugOS (de portal-dienst voor elke app). D-Bus start hem als een app erom vraagt.
+# Zie /usr/libexec/bugos-portal en docs/STANDALONE.md.
+[Unit]
+Description=BugOS Openen en Opslaan als (portal)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=org.freedesktop.impl.portal.desktop.bugos
+ExecStart=/usr/libexec/bugos-portal
+Slice=session.slice
+# Geen Restart: D-Bus start hem gewoon opnieuw bij de volgende vraag.

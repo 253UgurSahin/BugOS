@@ -1,0 +1,24 @@
+# Vensterregels van BugOS voor KWin. Het wachtwoordvenster en 'Openen en Opslaan als' komen uit een ander proces dan
+# de app die erom vroeg; zonder deze regel kon KWin ze achter die app laten openen (bescherming tegen 'focus stelen').
+# fsplevel=0 met regel 2 (forceren): deze vensters krijgen meteen de focus. Het wachtwoordvenster blijft ook bovenop
+# (above, regel 3: bij het openen; je kunt het zelf nog verplaatsen). Zelf regels maken (KDE-instellingen > Vensterbeheer)
+# kan gewoon: dan gelden de jouwe.
+[General]
+count=2
+rules=bugos-wachtwoord,bugos-kiezen
+
+[bugos-wachtwoord]
+Description=BugOS: wachtwoord voor beheerderstaken
+wmclass=bugos-wachtwoord
+wmclassmatch=1
+fsplevel=0
+fsplevelrule=2
+above=true
+aboverule=3
+
+[bugos-kiezen]
+Description=BugOS: Openen en Opslaan als
+wmclass=bugos-kiezen
+wmclassmatch=1
+fsplevel=0
+fsplevelrule=2

@@ -1,0 +1,327 @@
+#!/usr/bin/python3
+"""BugOS wachtwoordvenster - 'Je wachtwoord is nodig' als een app iets wil doen wat alleen een beheerder mag.
+
+Jip-en-Janneke: dit venster start bugos-polkit-agent (de dienst achter polkit). Het praat met die dienst via regels
+JSON (zie bugos_polkit.py): de dienst zegt wat er gevraagd wordt, het venster stuurt terug wat je typt. Het
+controleren doet polkit zelf; dit venster weet nooit of een wachtwoord klopt, het hoort alleen 'gelukt' of 'mislukt'.
+
+    bugos-wachtwoord          (alleen via bugos-polkit-agent; met de hand starten doet niets nuttigs)
+    bugos-wachtwoord --proef  om te kijken hoe het eruitziet (er wordt niets gecontroleerd)
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_polkit as bp  # noqa: E402
+from bugos_ui import K, Knop, label, lijn_icoon, maak_app, px, t  # noqa: E402
+from PySide6.QtCore import QSize, QSocketNotifier, Qt  # noqa: E402
+from PySide6.QtGui import QAction, QColor, QFont, QKeySequence, QPainter, QPixmap, QShortcut  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,  # noqa: E402
+                               QPushButton, QVBoxLayout, QWidget)
+
+
+def initiaal(naam: str, maat: int) -> QPixmap:
+    """Een rondje met de eerste letter van de naam, in de accentkleur (zoals bij Inloggen in Instellingen)."""
+    pm = QPixmap(maat * 2, maat * 2)
+    pm.setDevicePixelRatio(2)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setBrush(QColor(K["accent_zacht"]))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.drawEllipse(0, 0, maat, maat)
+    f = QFont()
+    f.setPixelSize(int(maat * 0.45))
+    f.setWeight(QFont.Weight.DemiBold)
+    p.setFont(f)
+    p.setPen(QColor(K["accent_gekozen"]))
+    p.drawText(0, 0, maat, maat, Qt.AlignmentFlag.AlignCenter, (naam.strip()[:1] or "?").upper())
+    p.end()
+    return pm
+
+
+class Wachtwoord(QWidget):
+    def __init__(self, proef: bool = False):
+        super().__init__()
+        self.proef = proef
+        self.klaar = False
+        self.bezig = False      # we wachten op polkit (na 'Toestaan')
+        self.vraagt = False     # PAM vraagt nu iets
+        self.gebruikers: list[dict] = []
+        self.buffer = b""
+        self.setWindowTitle(t("Beheerder nodig", "Administrator needed"))
+        self.setObjectName("wachtwoord")
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+        self.setStyleSheet(f"""
+QWidget#wachtwoord {{ background: {K['vlak']}; }}
+QFrame#wie {{ background: {K['achter']}; border: 1px solid {K['rand']}; border-radius: 12px; }}
+QLabel#fout {{ color: {K['fout']}; }}
+QPushButton#meer {{ background: transparent; border: none; color: {K['tekst2']}; padding: 2px 0; text-align: left; }}
+QPushButton#meer:hover {{ color: {K['tekst']}; }}
+QLabel#details {{ color: {K['tekst2']}; font-family: monospace; }}
+""")
+        self.setFixedWidth(px(460))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(px(28), px(26), px(28), px(22))
+        lay.setSpacing(px(12))
+
+        kop = QHBoxLayout()
+        kop.setSpacing(px(14))
+        slot = QLabel()
+        slot.setPixmap(lijn_icoon("slot", "accent", 28, gekozen=None).pixmap(QSize(px(28), px(28))))
+        slot.setFixedSize(px(48), px(48))
+        slot.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        slot.setStyleSheet(f"background: {K['accent_zacht']}; border-radius: {px(24)}px;")
+        kop.addWidget(slot, 0, Qt.AlignmentFlag.AlignTop)
+        self.titel = label(t("Je wachtwoord is nodig", "Your password is needed"), "kop2")
+        kop.addWidget(self.titel, 1)
+        lay.addLayout(kop)
+
+        self.bericht = label("", "")
+        self.bericht.setWordWrap(True)
+        lay.addWidget(self.bericht)
+
+        # Wie: jij (meestal), of kies een andere beheerder.
+        self.wie = QFrame()
+        self.wie.setObjectName("wie")
+        wl = QHBoxLayout(self.wie)
+        wl.setContentsMargins(px(12), px(10), px(12), px(10))
+        wl.setSpacing(px(12))
+        self.foto = QLabel()
+        self.foto.setFixedSize(px(36), px(36))
+        wl.addWidget(self.foto)
+        namen = QVBoxLayout()
+        namen.setSpacing(0)
+        self.naam = label("", "", wrap=False)
+        f = self.naam.font()
+        f.setWeight(QFont.Weight.DemiBold)
+        self.naam.setFont(f)
+        self.login = label("", "sub", wrap=False)
+        namen.addWidget(self.naam)
+        namen.addWidget(self.login)
+        wl.addLayout(namen, 1)
+        self.kies_wie = QComboBox()
+        self.kies_wie.setAccessibleName(t("Andere beheerder", "Other administrator"))
+        self.kies_wie.hide()
+        self.kies_wie.activated.connect(self.ander_gekozen)
+        wl.addWidget(self.kies_wie, 1)
+        lay.addWidget(self.wie)
+
+        self.vraag = label(t("Wachtwoord", "Password"), "", wrap=False)
+        lay.addWidget(self.vraag)
+        self.veld = QLineEdit()
+        self.veld.setEchoMode(QLineEdit.EchoMode.Password)
+        self.veld.setMinimumHeight(px(40))
+        self.veld.setAccessibleName(t("Wachtwoord", "Password"))
+        self.oog = QAction(lijn_icoon("oog", "tekst3", 18, gekozen=None), t("Laten zien", "Show"), self.veld)
+        self.oog.setCheckable(True)
+        self.oog.toggled.connect(self.laat_zien)
+        self.veld.addAction(self.oog, QLineEdit.ActionPosition.TrailingPosition)
+        self.veld.textChanged.connect(lambda _t: self.ververs_knoppen())
+        self.veld.returnPressed.connect(self.toestaan)
+        lay.addWidget(self.veld)
+        self.fout = label("", "")
+        self.fout.setObjectName("fout")
+        self.fout.setWordWrap(True)
+        self.fout.hide()
+        lay.addWidget(self.fout)
+
+        self.meer = QPushButton(t("Meer weten", "Details"))
+        self.meer.setObjectName("meer")
+        self.meer.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.meer.setCheckable(True)
+        self.meer.toggled.connect(lambda aan: self.details.setVisible(aan))
+        self.details = label("", "", kopieerbaar=True)
+        self.details.setObjectName("details")
+        self.details.setWordWrap(True)
+        self.details.hide()
+        lay.addWidget(self.meer, 0, Qt.AlignmentFlag.AlignLeft)
+        lay.addWidget(self.details)
+
+        knoppen = QHBoxLayout()
+        knoppen.addStretch(1)
+        self.annuleer_knop = Knop(t("Annuleren", "Cancel"), "gewoon")
+        self.annuleer_knop.clicked.connect(self.annuleren)
+        self.ok_knop = Knop(t("Toestaan", "Allow"), "hoofd")
+        self.ok_knop.setMinimumWidth(px(120))
+        self.ok_knop.clicked.connect(self.toestaan)
+        knoppen.addWidget(self.annuleer_knop)
+        knoppen.addWidget(self.ok_knop)
+        lay.addSpacing(px(4))
+        lay.addLayout(knoppen)
+        QShortcut(QKeySequence("Escape"), self, activated=self.annuleren)
+
+        self.ververs_knoppen()
+        if not proef:
+            os.set_blocking(0, False)
+            self.lezer = QSocketNotifier(0, QSocketNotifier.Type.Read, self)
+            self.lezer.activated.connect(self._lees)
+
+    # ---------------------------------------------------------------- van de dienst
+    def _lees(self, *_a) -> None:
+        try:
+            stuk = os.read(0, 65536)
+        except BlockingIOError:
+            return
+        except OSError:
+            stuk = b""
+        if not stuk:   # de dienst is weg: dicht
+            self.lezer.setEnabled(False)
+            self.sluit()
+            return
+        self.buffer += stuk
+        while b"\n" in self.buffer:
+            regel, self.buffer = self.buffer.split(b"\n", 1)
+            try:
+                bericht = json.loads(regel.decode("utf-8"))
+            except ValueError:
+                continue
+            if isinstance(bericht, dict):
+                self.verwerk(bericht)
+
+    def verwerk(self, b: dict) -> None:
+        soort = b.get("soort")
+        if soort == "begin":
+            self.begin(b)
+        elif soort == "vraag":
+            self.vraagt = True
+            self.bezig = False
+            self.vraag.setText(str(b.get("tekst") or t("Wachtwoord", "Password")))
+            self.veld.setAccessibleName(self.vraag.text())
+            self.veld.setEchoMode(QLineEdit.EchoMode.Normal if b.get("zichtbaar") else QLineEdit.EchoMode.Password)
+            self.oog.setVisible(not b.get("zichtbaar"))
+            self.veld.setEnabled(True)
+            self.veld.setFocus()
+            self.ververs_knoppen()
+        elif soort == "mislukt":
+            self.bezig = False
+            self.toon_fout(t("Dat wachtwoord klopt niet. Probeer het nog eens.",
+                             "That password is not right. Try again."))
+            self.veld.clear()
+            self.ververs_knoppen()
+        elif soort in ("info", "fout"):
+            tekst = str(b.get("tekst") or "").strip()
+            if tekst:
+                self.toon_fout(tekst, fout=soort == "fout")
+        elif soort in ("gelukt", "stop"):
+            self.sluit()
+
+    def begin(self, b: dict) -> None:
+        self.bericht.setText(str(b.get("bericht") or ""))
+        self.gebruikers = [g for g in b.get("gebruikers", []) if isinstance(g, dict)]
+        actie, programma = str(b.get("actie") or ""), str(b.get("programma") or "")
+        self.details.setText("\n".join(x for x in (actie, programma) if x))
+        self.meer.setVisible(bool(self.details.text()))
+        self.kies_wie.clear()
+        for g in self.gebruikers:
+            self.kies_wie.addItem(g.get("volledig") or g.get("naam", ""))
+        meer = len(self.gebruikers) > 1
+        # Meer beheerders: de keuzelijst staat op de plek van de naam (anders stond de naam er twee keer).
+        self.kies_wie.setVisible(meer)
+        self.naam.setVisible(not meer)
+        self.login.setVisible(not meer)
+        self.toon_gebruiker(int(b.get("gekozen") or 0))
+        self.adjustSize()
+
+    def toon_gebruiker(self, i: int) -> None:
+        if not self.gebruikers:
+            return
+        i = max(0, min(i, len(self.gebruikers) - 1))
+        g = self.gebruikers[i]
+        volledig, naam = g.get("volledig") or g.get("naam", ""), g.get("naam", "")
+        self.naam.setText(volledig)
+        self.login.setText(naam if naam != volledig else t("Beheerder", "Administrator"))
+        self.foto.setPixmap(initiaal(volledig, px(36)))
+        self.kies_wie.setCurrentIndex(i)
+        ik = g.get("uid") == os.getuid()
+        self.titel.setText(t("Je wachtwoord is nodig", "Your password is needed") if ik
+                           else t("Het wachtwoord van een beheerder is nodig", "An administrator's password is needed"))
+        self.vraag.setText(t(f"Wachtwoord van {volledig}", f"Password of {volledig}") if not ik
+                           else t("Wachtwoord", "Password"))
+
+    # ---------------------------------------------------------------- naar de dienst
+    def stuur(self, bericht: dict) -> None:
+        if self.proef:
+            return
+        try:
+            sys.stdout.write(json.dumps(bericht, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+        except OSError:
+            self.sluit()
+
+    def ander_gekozen(self, i: int) -> None:
+        self.vraagt = False
+        self.veld.clear()
+        self.fout.hide()
+        self.toon_gebruiker(i)
+        self.stuur({"soort": "gebruiker", "index": i})
+        self.ververs_knoppen()
+
+    def toestaan(self) -> None:
+        if not self.ok_knop.isEnabled():
+            return
+        self.bezig = True
+        self.vraagt = False
+        self.fout.hide()
+        self.stuur({"soort": "antwoord", "tekst": self.veld.text()})
+        self.ververs_knoppen()
+
+    def annuleren(self) -> None:
+        self.stuur({"soort": "annuleer"})
+        self.sluit()
+
+    # ---------------------------------------------------------------- het venster
+    def laat_zien(self, aan: bool) -> None:
+        self.veld.setEchoMode(QLineEdit.EchoMode.Normal if aan else QLineEdit.EchoMode.Password)
+        self.oog.setText(t("Verbergen", "Hide") if aan else t("Laten zien", "Show"))
+
+    def toon_fout(self, tekst: str, fout: bool = True) -> None:
+        self.fout.setText(tekst)
+        self.fout.setStyleSheet("" if fout else f"color: {K['tekst2']};")
+        self.fout.show()
+        self.adjustSize()
+
+    def ververs_knoppen(self) -> None:
+        self.ok_knop.setEnabled(self.vraagt and not self.bezig and bool(self.veld.text()))
+        self.ok_knop.setText(t("Controleren…", "Checking…") if self.bezig else t("Toestaan", "Allow"))
+        self.veld.setEnabled(not self.bezig)
+        self.kies_wie.setEnabled(not self.bezig)
+
+    def sluit(self) -> None:
+        if self.klaar:
+            return
+        self.klaar = True
+        self.veld.clear()
+        self.close()
+        QApplication.quit()
+
+    def closeEvent(self, e) -> None:  # noqa: N802
+        if not self.klaar:
+            self.stuur({"soort": "annuleer"})
+            self.klaar = True
+            QApplication.quit()
+        super().closeEvent(e)
+
+
+def main() -> int:
+    proef = "--proef" in sys.argv[1:]
+    app = maak_app("bugos-wachtwoord", "bugos-wachtwoord", sys.argv[:1])
+    venster = Wachtwoord(proef=proef)
+    if proef:
+        venster.verwerk(bp.begin_bericht("org.bugos.proef", "", {}, bp.gebruikers_uit(
+            [("unix-user", {"uid": os.getuid()})]), t))
+        venster.verwerk({"soort": "vraag", "tekst": t("Wachtwoord", "Password"), "zichtbaar": False})
+    venster.show()
+    venster.raise_()
+    venster.activateWindow()
+    venster.stuur({"soort": "getoond"})
+    app.exec()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

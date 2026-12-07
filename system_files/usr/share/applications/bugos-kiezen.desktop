@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Open and save
+Name[nl]=Openen en opslaan
+Comment=Choose a file to open or a place to save, for every app
+Comment[nl]=Een bestand kiezen om te openen of een plek om op te slaan, voor elke app
+Exec=bugos-kiezen --openen
+Icon=bugos-files
+NoDisplay=true
+Categories=System;Qt;
+StartupWMClass=bugos-kiezen

@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.freedesktop.impl.portal.desktop.bugos
+Exec=/usr/libexec/bugos-portal
+SystemdService=bugos-portal.service

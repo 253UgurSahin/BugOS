@@ -168,6 +168,10 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_terminal.py
       - name: Speciale tekens testen (groepen, Nederlandse namen, zoeken op woord en code, Recent, kopiëren, emoji)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_tekens.py
+      - name: Openen en Opslaan als testen (filters, namen, vervangen, de map van de vorige keer, de portal over D-Bus, vangnet naar KDE)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_kiezen.py
+      - name: Wachtwoordvenster testen (wie mag, fout wachtwoord, andere beheerder, annuleren, vangnet naar KDE)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_wachtwoord.py
       - name: Foto's testen (doorbladeren, zoomen, draaien zonder kwaliteitsverlies via EXIF, weggooien, gegevens)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_fotos.py
       - name: Rekenmachine testen (rekenregels zonder afrondingsfoutjes, procent, haakjes, typen, geschiedenis, geheugen)

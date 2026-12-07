@@ -129,6 +129,8 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
 | **Video's** (zoals Films & tv in Windows) | `bugos-videos`, logica in `bugos_videos.py`, speler-onderdelen in `bugos_speler.py` | Haruna (in de Winkel) | `tools/test_videos.py` |
 | **Terminal** (zoals Windows Terminal) | `bugos-terminal`, het scherm, de stuurcodes, toetsen en het proces in `bugos_terminal.py` | Konsole (blijft, verborgen) | `tools/test_terminal.py` |
 | **Speciale tekens** (zoals Tekenoverzicht en het emojivenster) | `bugos-tekens`, groepen, namen en zoeken in `bugos_tekens.py` | KCharSelect en KDE's emojikiezer (blijven, verborgen) | `tools/test_tekens.py` |
+| **Openen en Opslaan als** (in elke app, zoals in Windows) | `bugos-kiezen` (het venster), `/usr/libexec/bugos-portal` (de portal-dienst), regels in `bugos_kiezen.py` | Het bestandsvenster van KDE (blijft de reserve) | `tools/test_kiezen.py` |
+| **Wachtwoord voor beheerderstaken** (zoals Gebruikersaccountbeheer) | `bugos-wachtwoord` (het venster), `/usr/libexec/bugos-polkit-agent` (de polkit-agent), regels in `bugos_polkit.py` | Het wachtwoordvenster van KDE (polkit-kde-agent, blijft de reserve) | `tools/test_wachtwoord.py` |
 
 Overal in BugOS: lijsten met kolommen (Muziek, Uitpakken, Back-up) hebben een rustige, platte kop in plaats van
 het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._stijlblad`).
@@ -231,6 +233,37 @@ het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._
   je kiest; programma's kleuren met de BugOS-kleuren van het Konsole-profiel (fel wit is wel echt wit). Ctrl+Alt+T
   opent hem, net als Terminal in Win+X; KDE ('Terminal hier openen', apps met Terminal=true) en installatiescripts
   van AppImages gebruiken hem ook. Konsole blijft als reserve, verborgen en zonder Ctrl+Alt+T.
+- Openen en Opslaan als: elke app vraagt het venster aan xdg-desktop-portal (Flatpak-apps altijd; Qt- en KDE-apps
+  door `PLASMA_INTEGRATION_USE_PORTAL=1`, GTK-apps door `GTK_USE_PORTAL=1`, allebei in
+  `/etc/xdg/plasma-workspace/env/bugos-kiezen.sh`). De portal vraagt het aan BugOS:
+  `/etc/xdg/xdg-desktop-portal/kde-portals.conf` (gemaakt door style.sh uit die van KDE) zegt
+  `org.freedesktop.impl.portal.FileChooser=bugos;kde`; al het andere (schermdelen, afdrukken...) blijft bij KDE.
+  `bugos-portal` (alleen Gio, D-Bus-naam `org.freedesktop.impl.portal.desktop.bugos`, gestart door D-Bus via
+  `bugos-portal.service`) start per vraag het venster `bugos-kiezen` en geeft het de vraag als één regel JSON.
+  Het venster lijkt op Bestanden: links je plekken, schijven en Computer, bovenin terug/omhoog, het pad, zoeken,
+  Nieuwe map en het oogje voor verborgen bestanden (Ctrl+H), in het midden de tegels met voorbeeldjes. Onderin bij
+  opslaan de naam (alleen het stuk voor de soort is gekozen), het soort bestand (een andere soort past de naam aan;
+  typ je 'Vakantie' bij PNG, dan wordt het 'Vakantie.png'), en de keuzes van de app (vinkjes en lijstjes). Bestaat
+  het bestand al, dan vraagt hij of het vervangen mag. Een pad typen mag ook ('~/Afbeeldingen/x.png', de naam van
+  een map gaat die map in). Openen: dubbelklik, of meer tegelijk als de app dat vraagt; een map kiezen toont alleen
+  mappen. Hij onthoudt per app waar je de vorige keer koos (`~/.config/bugos/kiezen.json`), net als Windows.
+  Vangnet: start het venster niet of loopt het vast zonder antwoord, dan stelt `bugos-portal` dezelfde vraag aan
+  de portal van KDE; na twee keer gaat de rest van de sessie meteen naar KDE. Altijd het venster van KDE: maak
+  `~/.config/bugos/kiezen-kde` aan. KWin geeft het venster meteen de focus (`/etc/xdg/kwinrulesrc`).
+- Wachtwoord voor beheerderstaken: `plasma-polkit-agent.service` start nu `bugos-wachtwoord-of-kde` (drop-in
+  `50-bugos-wachtwoord.conf`). Dat start `bugos-polkit-agent`: die meldt zich bij polkit voor je sessie en start
+  per vraag het venster `bugos-wachtwoord`. Het venster toont de zin van de app (uit zijn .policy-bestand, in je
+  eigen taal), jouw naam (of een keuzelijst als er meer beheerders zijn), het wachtwoordveld met een oogje, en
+  'Meer weten' (de actie, en bij pkexec de opdracht). Het controleren doet polkit zelf met PAM
+  (`PolkitAgent.Session`, `polkit-agent-helper-1`): het venster hoort alleen 'gelukt' of 'mislukt'. Fout
+  wachtwoord: een rode zin en nog eens. Het wachtwoord gaat alleen via een pijp van het venster naar de agent;
+  nooit op een opdrachtregel of in een log. De agent neemt alleen vragen aan van polkit zelf (anders kon elk
+  programma een nep-venster laten zien). Vangnet: kan de agent niet starten (een onderdeel ontbreekt, polkit wil hem
+  niet) of komt het venster niet op het scherm, dan zet hij de noodstand aan en wordt hij het venster van KDE
+  (`/usr/libexec/bugos-kde-polkit-agent`, de link die style.sh legt); start hij binnen twee minuten drie keer, dan
+  ook. Bij de volgende keer inloggen probeert BugOS het weer met het eigen venster. In de container nagekeken
+  tegen de echte polkitd en PAM: goed wachtwoord, eerst fout en dan goed, en annuleren
+  (`BUGOS_POLKIT_ECHT=1 tools/test_wachtwoord.py`, als root).
 - Nog niet op een echte computer getest; wel volledig zonder scherm (offscreen) en op plaatjes nagekeken.
 
 ## Android-apps (gebouwd 2026-11-24)

@@ -192,6 +192,10 @@ klopt '[ -x /usr/bin/bugos-terminal ] && grep -qx "Name\[nl\]=Terminal" /usr/sha
     "startmenu: Terminal is die van BugOS (Ctrl+Alt+T, 'Terminal hier openen'), Konsole verborgen als reserve"
 klopt '[ -x /usr/bin/bugos-tekens ] && grep -qx "Name\[nl\]=Speciale tekens" /usr/share/applications/bugos-tekens.desktop && { [ ! -f /usr/share/applications/org.kde.kcharselect.desktop ] || grep -qx "NoDisplay=true" /usr/share/applications/org.kde.kcharselect.desktop; } && [ -L /usr/share/kglobalaccel/bugos-tekens.desktop ]' \
     "startmenu: Speciale tekens is die van BugOS (Windows+punt), KCharSelect verborgen als reserve"
+klopt '[ -x /usr/libexec/bugos-portal ] && [ -x /usr/bin/bugos-kiezen ] && [ -f /usr/share/xdg-desktop-portal/portals/bugos.portal ] && grep -qx "org.freedesktop.impl.portal.FileChooser=bugos;kde" /etc/xdg/xdg-desktop-portal/kde-portals.conf && grep -q "^default=kde" /etc/xdg/xdg-desktop-portal/kde-portals.conf && python3 -c "import gi; gi.require_version(\"Gio\", \"2.0\"); from gi.repository import Gio"' \
+    "Openen en Opslaan als: de portal vraagt het venster aan BugOS (KDE blijft de reserve en doet de rest)"
+klopt '[ -x /usr/libexec/bugos-polkit-agent ] && [ -x /usr/libexec/bugos-kde-polkit-agent ] && grep -q "ExecStart=/usr/libexec/bugos-wachtwoord-of-kde" /usr/lib/systemd/user/plasma-polkit-agent.service.d/50-bugos-wachtwoord.conf && python3 -c "import gi; gi.require_version(\"Polkit\", \"1.0\"); gi.require_version(\"PolkitAgent\", \"1.0\"); from gi.repository import Polkit, PolkitAgent"' \
+    "wachtwoordvenster: de agent van BugOS kan met polkit praten (Polkit en PolkitAgent), KDE als reserve"
 klopt '[ -x /usr/bin/bugos-fotos ] && grep -q "^Name\[nl\]=Foto" /usr/share/applications/bugos-fotos.desktop && grep -q "^image/jpeg=bugos-fotos.desktop" /etc/xdg/kde-mimeapps.list' \
     "startmenu: Foto's is die van BugOS, en een foto opent erin"
 klopt '[ -x /usr/bin/bugos-rekenmachine ] && grep -qx "Name\[nl\]=Rekenmachine" /usr/share/applications/bugos-rekenmachine.desktop && [ -L /usr/share/kglobalaccel/bugos-rekenmachine.desktop ] && ! grep -qx org.kde.kcalc /usr/share/bugos/standaard-apps.txt' \

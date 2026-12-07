@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Administrator password
+Name[nl]=Beheerderswachtwoord
+Comment=Asks your password when an app wants to do something only an administrator may do
+Comment[nl]=Vraagt je wachtwoord als een app iets wil doen wat alleen een beheerder mag
+Exec=bugos-wachtwoord --proef
+Icon=dialog-password
+NoDisplay=true
+Categories=System;Qt;
+StartupWMClass=bugos-wachtwoord

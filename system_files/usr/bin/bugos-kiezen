@@ -1,0 +1,674 @@
+#!/usr/bin/python3
+"""BugOS Openen en Opslaan als - het venster waarin je een bestand of map kiest, voor elke app.
+
+Jip-en-Janneke: klik je in een app op 'Openen' of 'Opslaan als', dan vraagt die app het aan BugOS (via de portal,
+zie bugos-portal). Dit venster ziet eruit als Bestanden: links je vaste plekken en schijven, bovenin het pad, in het
+midden de tegels. Onderin de naam (bij opslaan), het soort bestand en de knoppen.
+
+    bugos-kiezen --vraag-op-stdin      één regel JSON op stdin (zie bugos_kiezen.py); zo start bugos-portal ons
+    bugos-kiezen --openen [--meer]     om te proberen
+    bugos-kiezen --map
+    bugos-kiezen --opslaan [naam]
+
+Het antwoord komt als één regel JSON op stdout. Code 0, ook bij Annuleren (dat staat in het antwoord).
+De logica (filters, namen, de map waar we beginnen) staat in bugos_kiezen.py.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_kiezen as bk  # noqa: E402
+from bugos_ui import K, Knop, Melding, Zijbalk, Zoekveld, label, lijn_icoon, maak_app, px, t  # noqa: E402
+from bugos_shell import ronde_knop, vraag_ja, vraag_tekst  # noqa: E402
+from bugos_files_onderdelen import stijl  # noqa: E402
+from bugos_files_plekken import plek_namen, plekken, thuis, xdg_map, zit_in  # noqa: E402
+from bugos_files_tegels import Sorteerder, TegelTekenaar, Voorbeelden  # noqa: E402
+from PySide6.QtCore import QDir, QMimeDatabase, QModelIndex, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QFontMetrics, QIcon, QKeySequence, QShortcut  # noqa: E402
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileSystemModel,  # noqa: E402
+                               QFrame, QHBoxLayout, QLabel, QLineEdit, QListView, QPushButton, QStackedWidget,
+                               QVBoxLayout, QWidget)
+
+MIME = QMimeDatabase()
+
+
+def mime_van(naam: str) -> list[str]:
+    """De soorten bij deze naam, met waar ze van afstammen (een .odt is ook een zip). Alleen op de naam: de inhoud
+    lezen van elk bestand in een grote map zou het venster traag maken."""
+    uit: list[str] = []
+    for m in MIME.mimeTypesForFileName(naam)[:3]:
+        uit.append(m.name().lower())
+        uit += [a.lower() for a in m.allAncestors()]
+    return uit
+
+
+class KiesSorteerder(Sorteerder):
+    """Zoals in Bestanden (mappen eerst, 'Foto 2' voor 'Foto 10', zoeken), plus het filter van de app."""
+
+    def __init__(self):
+        super().__init__()
+        self.filt: list | None = None
+
+    def zet_filter(self, filt: list | None) -> None:
+        if hasattr(self, "beginFilterChange"):
+            self.beginFilterChange()
+            self.filt = filt
+            self.endFilterChange()
+        else:
+            self.filt = filt
+            self.invalidateFilter()
+
+    def filterAcceptsRow(self, rij: int, ouder: QModelIndex) -> bool:  # noqa: N802
+        if not super().filterAcceptsRow(rij, ouder):
+            return False
+        bron = self.sourceModel()
+        if bron.filePath(ouder) != self.wortel or not self.filt:
+            return True
+        idx = bron.index(rij, 0, ouder)
+        return bk.past(bron.fileName(idx), self.filt, mime_van, bron.isDir(idx))
+
+
+class Kiezer(QWidget):
+    def __init__(self, vraag: dict):
+        super().__init__()
+        self.v = bk.schoon_verzoek(vraag)
+        self.klaar = False
+        self.huidig = Path("/")
+        self.terug_lijst: list[Path] = []
+        self.vooruit_lijst: list[Path] = []
+        onthouden = bk.lees_onthouden()
+        self.verborgen = bool(onthouden.get("verborgen"))
+        titel, knop = bk.soort_tekst(self.v, t)
+        self.setWindowTitle(titel)
+        self.setObjectName("kiezer")
+        self.setStyleSheet(stijl() + f"""
+QWidget#kiezer {{ background: {K['achter']}; }}
+QFrame#onderbalk {{ background: {K['vlak']}; border-top: 1px solid {K['rand']}; }}
+""")
+        self.resize(px(980), px(640))
+        self.setMinimumSize(px(640), px(440))
+
+        hoofd = QHBoxLayout(self)
+        hoofd.setContentsMargins(0, 0, 0, 0)
+        hoofd.setSpacing(0)
+
+        # ---- links: de vaste plekken en de schijven
+        links = QVBoxLayout()
+        links.setContentsMargins(px(12), px(16), px(8), px(12))
+        kop = label(titel, "kop2", wrap=False)
+        kop.setContentsMargins(px(10), 0, 0, px(8))
+        fm = QFontMetrics(kop.font())
+        kop.setText(fm.elidedText(titel, Qt.TextElideMode.ElideRight, px(190)))
+        kop.setToolTip(titel if kop.text() != titel else "")
+        links.addWidget(kop)
+        self.zijbalk = Zijbalk()
+        self.zijbalk.setFixedWidth(px(210))
+        self.plek_paden: dict[str, Path] = {}
+        for sleutel, naam, ic, pad in plekken():
+            self.zijbalk.voeg_toe("lijn:" + ic, naam, sleutel)
+            self.plek_paden[sleutel] = pad
+        self._voeg_schijven_toe()
+        self.zijbalk.itemClicked.connect(lambda it: self.ga_naar(self.plek_paden.get(it.data(Qt.ItemDataRole.UserRole))))
+        links.addWidget(self.zijbalk, 1)
+        hoofd.addLayout(links)
+
+        # ---- rechts
+        rechts = QVBoxLayout()
+        rechts.setContentsMargins(px(8), px(14), 0, 0)
+        rechts.setSpacing(px(8))
+        balk = QHBoxLayout()
+        balk.setContentsMargins(0, 0, px(16), 0)
+        balk.setSpacing(px(6))
+        self.terug_knop = ronde_knop("links", t("Terug", "Back"), klein=True)
+        self.terug_knop.clicked.connect(self.terug)
+        self.boven_knop = ronde_knop("boven", t("Een map omhoog", "Up one folder"), klein=True)
+        self.boven_knop.clicked.connect(self.omhoog)
+        balk.addWidget(self.terug_knop)
+        balk.addWidget(self.boven_knop)
+        self.pad_vak = QFrame()
+        self.pad_vak.setObjectName("pad")
+        self.pad_lay = QHBoxLayout(self.pad_vak)
+        self.pad_lay.setContentsMargins(px(6), px(2), px(6), px(2))
+        self.pad_lay.setSpacing(0)
+        balk.addWidget(self.pad_vak, 1)
+        self.zoek = Zoekveld(t("Zoeken in deze map", "Search this folder"))
+        self.zoek.setFixedWidth(px(220))
+        self.zoek.textChanged.connect(self._zoek)
+        balk.addWidget(self.zoek)
+        self.nieuw_knop = ronde_knop("map-plus", t("Nieuwe map", "New folder"), klein=True)
+        self.nieuw_knop.clicked.connect(self.nieuwe_map)
+        balk.addWidget(self.nieuw_knop)
+        self.oog_knop = ronde_knop("oog", t("Verborgen bestanden tonen (Ctrl+H)", "Show hidden files (Ctrl+H)"),
+                                   klein=True)
+        self.oog_knop.setCheckable(True)
+        self.oog_knop.setChecked(self.verborgen)
+        self.oog_knop.toggled.connect(self.zet_verborgen)
+        balk.addWidget(self.oog_knop)
+        rechts.addLayout(balk)
+
+        self.melding = Melding()
+        rechts.addWidget(self.melding)
+
+        self.model = QFileSystemModel(self)
+        self.model.setReadOnly(True)
+        self.sorteer = KiesSorteerder()
+        self.sorteer.setSourceModel(self.model)
+        self.sorteer.setDynamicSortFilter(True)
+        self.sorteer.sort(0)
+        self.voorbeelden = Voorbeelden()
+        self.lijst = QListView()
+        self.lijst.setObjectName("tegels")
+        self.lijst.setViewMode(QListView.ViewMode.IconMode)
+        self.lijst.setResizeMode(QListView.ResizeMode.Adjust)
+        self.lijst.setMovement(QListView.Movement.Static)
+        self.lijst.setUniformItemSizes(True)
+        self.lijst.setGridSize(TegelTekenaar.maat())
+        meer = self.v["meer"] and not self.v["map_kiezen"]
+        self.lijst.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection if meer
+                                    else QAbstractItemView.SelectionMode.SingleSelection)
+        self.lijst.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.lijst.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.lijst.setItemDelegate(TegelTekenaar(self.voorbeelden, {str(p): ic for s, _n, ic, p in plekken()
+                                                                     if s != "thuis"}))
+        self.lijst.setModel(self.sorteer)
+        self.lijst.activated.connect(self.geactiveerd)
+        self.lijst.selectionModel().selectionChanged.connect(lambda *_: self.keuze_veranderd())
+        self.voorbeelden.bijgewerkt.connect(self.lijst.viewport().update)
+        self.model.directoryLoaded.connect(lambda _p: self.ververs_staat())
+        for sein in (self.sorteer.rowsInserted, self.sorteer.rowsRemoved, self.sorteer.layoutChanged):
+            sein.connect(lambda *_: self.ververs_staat())
+        self.leeg = label("", "sub")
+        self.leeg.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.stapel = QStackedWidget()
+        self.stapel.addWidget(self.lijst)
+        self.stapel.addWidget(self.leeg)
+        rechts.addWidget(self.stapel, 1)
+
+        # ---- onderin: naam, soort, keuzes en de knoppen
+        onder = QFrame()
+        onder.setObjectName("onderbalk")
+        ol = QVBoxLayout(onder)
+        ol.setContentsMargins(px(16), px(12), px(16), px(14))
+        ol.setSpacing(px(10))
+        rij1 = QHBoxLayout()
+        rij1.setSpacing(px(10))
+        self.naam = QLineEdit()
+        self.naam.setMinimumHeight(px(36))
+        self.naam.setAccessibleName(t("Naam", "Name"))
+        opslaan = self.v["soort"] == "opslaan"
+        if opslaan:
+            rij1.addWidget(label(t("Naam", "Name"), wrap=False))
+            rij1.addWidget(self.naam, 1)
+            naam = bk.begin_naam(self.v)
+            self.naam.setText(naam)
+            self.naam.setSelection(0, bk.stam_lengte(naam))
+            self.naam.textChanged.connect(lambda _t: self.keuze_veranderd())
+            self.naam.returnPressed.connect(self.kies)
+        else:
+            self.naam.hide()
+            self.uitleg = label("", "sub", wrap=False)
+            rij1.addWidget(self.uitleg, 1)
+        self.filter_keuze = QComboBox()
+        self.filter_keuze.setAccessibleName(t("Soort bestand", "File type"))
+        self.filter_keuze.setMinimumHeight(px(36))
+        for naam_f, _regels in self.v["filters"]:
+            self.filter_keuze.addItem(naam_f)
+        self.filter_keuze.setVisible(bool(self.v["filters"]) and not self.v["map_kiezen"])
+        self.filter_keuze.setMaximumWidth(px(320))
+        rij1.addWidget(self.filter_keuze)
+        ol.addLayout(rij1)
+
+        self.keuze_velden: list[tuple[str, QWidget]] = []
+        if self.v["keuzes"]:
+            rij2 = QHBoxLayout()
+            rij2.setSpacing(px(16))
+            for kid, tekst, opties, standaard in self.v["keuzes"]:
+                if not opties:
+                    vak = QCheckBox(tekst)
+                    vak.setChecked(standaard == "true")
+                    rij2.addWidget(vak)
+                else:
+                    rij2.addWidget(label(tekst, wrap=False))
+                    vak = QComboBox()
+                    vak.setAccessibleName(tekst)
+                    for waarde, o_tekst in opties:
+                        vak.addItem(o_tekst, waarde)
+                    i = vak.findData(standaard)
+                    vak.setCurrentIndex(max(i, 0))
+                    rij2.addWidget(vak)
+                self.keuze_velden.append((kid, vak))
+            rij2.addStretch(1)
+            ol.addLayout(rij2)
+
+        rij3 = QHBoxLayout()
+        rij3.addStretch(1)
+        self.annuleer = Knop(t("Annuleren", "Cancel"), "gewoon")
+        self.annuleer.clicked.connect(self.annuleren)
+        self.hoofdknop = Knop(knop, "hoofd")
+        self.hoofdknop.setDefault(True)
+        self.hoofdknop.clicked.connect(self.kies)
+        self.hoofdknop.setMinimumWidth(px(120))
+        rij3.addWidget(self.annuleer)
+        rij3.addWidget(self.hoofdknop)
+        ol.addLayout(rij3)
+        rechts.addWidget(onder)
+        hoofd.addLayout(rechts, 1)
+
+        # ---- toetsen
+        for toets, doe in (("Alt+Left", self.terug), ("Alt+Up", self.omhoog), ("Backspace", self._backspace),
+                           ("Ctrl+H", lambda: self.oog_knop.toggle()), ("Ctrl+F", self.zoek.setFocus),
+                           ("Ctrl+L", self._naar_naam), ("Ctrl+Shift+N", self.nieuwe_map), ("Escape", self._esc)):
+            QShortcut(QKeySequence(toets), self, activated=doe)
+
+        self.zet_verborgen(self.verborgen, bewaar=False)
+        if self.v["filter"] is not None:
+            self.filter_keuze.setCurrentIndex(self.v["filter"])
+        self.filter_keuze.currentIndexChanged.connect(self.filter_veranderd)
+        self.filter_veranderd(self.filter_keuze.currentIndex())
+        self.ga_naar(bk.begin_map(self.v, xdg_map("DOCUMENTS", "Documents")), geschiedenis=False)
+        if opslaan:
+            QTimer.singleShot(0, self.naam.setFocus)
+        else:
+            QTimer.singleShot(0, self.lijst.setFocus)
+
+    # ------------------------------------------------------------- plekken ---
+    def _voeg_schijven_toe(self) -> None:
+        try:
+            from bugos_drives import schijven
+            lijst = [s for s in schijven() if s.wortel and s.wortel != "/" and not zit_in(Path(s.wortel), thuis())]
+        except Exception:  # noqa: BLE001  geen schijven zien is geen reden om het venster niet te tonen
+            lijst = []
+        if lijst:
+            self.zijbalk.voeg_kop(t("SCHIJVEN", "DRIVES"))
+            for i, s in enumerate(lijst):
+                sleutel = f"schijf{i}"
+                self.zijbalk.voeg_toe("lijn:" + s.icoon, s.naam, sleutel)
+                self.plek_paden[sleutel] = Path(s.wortel)
+        self.zijbalk.voeg_toe("lijn:schijf", t("Computer", "Computer"), "computer")
+        self.plek_paden["computer"] = Path("/")
+
+    def _kies_in_zijbalk(self) -> None:
+        beste, lengte = "", -1
+        for sleutel, pad in self.plek_paden.items():
+            if (self.huidig == pad or zit_in(self.huidig, pad)) and len(str(pad)) > lengte:
+                beste, lengte = sleutel, len(str(pad))
+        self.zijbalk.blockSignals(True)
+        if beste:
+            self.zijbalk.kies(beste)
+        else:
+            self.zijbalk.clearSelection()
+        self.zijbalk.blockSignals(False)
+
+    # ------------------------------------------------------------- gaan ---
+    def ga_naar(self, pad: Path | None, geschiedenis: bool = True) -> None:
+        if pad is None:
+            return
+        try:
+            pad = Path(os.path.abspath(pad))
+            ok = pad.is_dir() and os.access(pad, os.R_OK | os.X_OK)
+        except OSError:
+            ok = False
+        if not ok:
+            self.melding.toon(t("Die map kan BugOS niet openen.", "BugOS cannot open that folder."), "fout")
+            return
+        if geschiedenis and pad != self.huidig:
+            self.terug_lijst.append(self.huidig)
+            self.vooruit_lijst.clear()
+        self.huidig = pad
+        self.voorbeelden.vergeet()
+        self.zoek.blockSignals(True)
+        self.zoek.clear()
+        self.zoek.blockSignals(False)
+        self.sorteer.zet_zoek("")
+        self.sorteer.wortel = str(pad)
+        self.model.setRootPath(str(pad))
+        self.lijst.setRootIndex(self.sorteer.mapFromSource(self.model.index(str(pad))))
+        self.terug_knop.setEnabled(bool(self.terug_lijst))
+        self.boven_knop.setEnabled(pad != pad.parent)
+        self._kies_in_zijbalk()
+        self.bouw_pad()
+        self.ververs_staat()
+        self.keuze_veranderd()
+
+    def terug(self) -> None:
+        while self.terug_lijst:
+            vorig = self.terug_lijst.pop()
+            if vorig.is_dir():
+                self.vooruit_lijst.append(self.huidig)
+                self.ga_naar(vorig, geschiedenis=False)
+                return
+
+    def omhoog(self) -> None:
+        if self.huidig != self.huidig.parent:
+            vorig = self.huidig
+            self.ga_naar(self.huidig.parent)
+            QTimer.singleShot(150, lambda: self.selecteer(vorig))
+
+    def _backspace(self) -> None:
+        if not (self.naam.hasFocus() or self.zoek.hasFocus()):
+            self.omhoog()
+
+    def _naar_naam(self) -> None:
+        if self.naam.isVisible():
+            self.naam.setFocus()
+            self.naam.selectAll()
+        else:
+            self.zoek.setFocus()
+
+    def _esc(self) -> None:
+        if self.zoek.hasFocus() and self.zoek.text():
+            self.zoek.clear()
+            return
+        self.annuleren()
+
+    def bouw_pad(self) -> None:
+        while self.pad_lay.count():
+            w = self.pad_lay.takeAt(0).widget()
+            if w:
+                w.deleteLater()
+        delen: list[tuple[str, Path]] = []
+        wortel_naam, wortel = t("Computer", "Computer"), Path("/")
+        for sleutel, pad in self.plek_paden.items():
+            if sleutel.startswith("schijf") and (self.huidig == pad or zit_in(self.huidig, pad)):
+                it = next((self.zijbalk.item(r) for r in range(self.zijbalk.count())
+                           if self.zijbalk.sleutel(r) == sleutel), None)
+                wortel_naam, wortel = (it.text() if it else pad.name), pad
+        if wortel == Path("/") and (self.huidig == thuis() or zit_in(self.huidig, thuis())):
+            wortel_naam, wortel = t("Thuis", "Home"), thuis()
+        delen.append((wortel_naam, wortel))
+        try:
+            rest = self.huidig.relative_to(wortel).parts
+        except ValueError:
+            rest = self.huidig.parts[1:]
+        p = wortel
+        namen = plek_namen()
+        for deel in rest:
+            p = p / deel
+            delen.append((namen.get(str(p), deel), p))
+        if len(delen) > 4:
+            delen = delen[:1] + [("…", delen[-3][1])] + delen[-2:]
+        fm = QFontMetrics(self.font())
+        for i, (naam, doel) in enumerate(delen):
+            if i:
+                pijl = QLabel()
+                pijl.setPixmap(lijn_icoon("rechts", "tekst3", 14, gekozen=None).pixmap(14, 14))
+                self.pad_lay.addWidget(pijl)
+            zichtbaar = fm.elidedText(naam, Qt.TextElideMode.ElideMiddle, px(180))
+            k = QPushButton(zichtbaar.replace("&", "&&"))
+            k.setObjectName("kruimel")
+            k.setProperty("laatste", "true" if i == len(delen) - 1 else "false")
+            k.setAccessibleName(doel.name if naam == "…" else naam)
+            if zichtbaar != naam or naam == "…":
+                k.setToolTip(str(doel))
+            k.setCursor(Qt.CursorShape.PointingHandCursor)
+            k.clicked.connect(lambda _=False, d=doel: self.ga_naar(d))
+            self.pad_lay.addWidget(k)
+        self.pad_lay.addStretch(1)
+
+    # ------------------------------------------------------------- lijst ---
+    def _zoek(self, tekst: str) -> None:
+        self.sorteer.zet_zoek(tekst)
+        self.ververs_staat()
+
+    def zet_verborgen(self, aan: bool, bewaar: bool = True) -> None:
+        self.verborgen = aan
+        filt = QDir.Filter.AllDirs | QDir.Filter.NoDotAndDotDot
+        if not self.v["map_kiezen"]:
+            filt |= QDir.Filter.Files
+        if aan:
+            filt |= QDir.Filter.Hidden
+        self.model.setFilter(filt)
+        if bewaar:
+            bk.bewaar_map(self.v["app"], getattr(self, "huidig", thuis()), verborgen=aan)
+
+    def filter_veranderd(self, i: int) -> None:
+        filters = self.v["filters"]
+        filt = filters[i] if 0 <= i < len(filters) and not self.v["map_kiezen"] else None
+        self.sorteer.zet_filter(filt)
+        if self.v["soort"] == "opslaan" and filt:
+            # Een andere soort gekozen: de naam krijgt de soort die erbij hoort ('Vakantie.jpg' -> 'Vakantie.png').
+            naam, ext = self.naam.text(), bk.extensie_van(filt)
+            if ext and bk.heeft_soort(naam) and not bk.past(naam, filt):
+                self.naam.setText(str(Path(naam).with_suffix(ext)))
+        self.ververs_staat()
+
+    def ververs_staat(self) -> None:
+        wortel = self.lijst.rootIndex()
+        aantal = self.sorteer.rowCount(wortel)
+        if aantal == 0 and self.model.rootPath() == str(self.huidig):
+            if self.zoek.text().strip():
+                self.leeg.setText(t("Niets gevonden in deze map.", "Nothing found in this folder."))
+            elif self.v["map_kiezen"]:
+                self.leeg.setText(t("Hier staan geen mappen meer in.\nKies deze map, of maak een nieuwe.",
+                                    "There are no more folders in here.\nChoose this folder, or make a new one."))
+            elif self.sorteer.filt:
+                self.leeg.setText(t("Hier staat niets van deze soort.", "Nothing of this type in here."))
+            else:
+                self.leeg.setText(t("Deze map is leeg.", "This folder is empty."))
+            self.stapel.setCurrentWidget(self.leeg)
+        else:
+            self.stapel.setCurrentWidget(self.lijst)
+
+    def gekozen_paden(self) -> list[Path]:
+        # selectedIndexes en niet selectedRows: de tegels kiezen alleen kolom 0 (selectedRows wil de hele rij).
+        paden: list[Path] = []
+        for i in self.lijst.selectionModel().selectedIndexes():
+            pad = Path(self.model.filePath(self.sorteer.mapToSource(i)))
+            if i.column() == 0 and pad not in paden:
+                paden.append(pad)
+        return paden
+
+    def selecteer(self, pad: Path) -> None:
+        idx = self.sorteer.mapFromSource(self.model.index(str(pad)))
+        if idx.isValid():
+            self.lijst.setCurrentIndex(idx)
+            self.lijst.scrollTo(idx)
+
+    def keuze_veranderd(self) -> None:
+        paden = self.gekozen_paden()
+        soort = self.v["soort"]
+        if soort == "opslaan":
+            bestanden = [p for p in paden if not p.is_dir()]
+            if bestanden and self.lijst.hasFocus():
+                self.naam.setText(bestanden[0].name)
+            self.hoofdknop.setEnabled(bool(self.naam.text().strip()))
+            return
+        if soort == "opslaan_meer":
+            self.uitleg.setText(t(f"{len(self.v['bestanden'])} bestanden komen in: {self.huidig.name or '/'}",
+                                  f"{len(self.v['bestanden'])} files go into: {self.huidig.name or '/'}"))
+            self.hoofdknop.setEnabled(True)
+            return
+        if self.v["map_kiezen"]:
+            doel = paden[0] if paden else self.huidig
+            naam = plek_namen().get(str(doel), doel.name or "/")
+            self.uitleg.setText(t(f"Gekozen: {naam}", f"Chosen: {naam}"))
+            self.hoofdknop.setEnabled(True)
+            return
+        bestanden = [p for p in paden if not p.is_dir()]
+        if len(bestanden) > 1:
+            self.uitleg.setText(t(f"{len(bestanden)} bestanden gekozen", f"{len(bestanden)} files chosen"))
+        elif bestanden:
+            self.uitleg.setText(bestanden[0].name)
+        else:
+            self.uitleg.setText(t("Kies een bestand.", "Choose a file.") if not paden else "")
+        self.hoofdknop.setEnabled(bool(paden))
+
+    def geactiveerd(self, idx: QModelIndex) -> None:
+        pad = Path(self.model.filePath(self.sorteer.mapToSource(idx)))
+        if pad.is_dir():
+            self.ga_naar(pad)
+            return
+        if self.v["soort"] == "opslaan":
+            self.naam.setText(pad.name)
+        self.kies()
+
+    def nieuwe_map(self) -> None:
+        naam = vraag_tekst(self, t("Nieuwe map", "New folder"), t("Naam van de map:", "Folder name:"),
+                           t("Nieuwe map", "New folder"), ok=t("Maken", "Make"))
+        if not naam:
+            return
+        fout = bk.naam_fout(naam, t)
+        if fout:
+            self.melding.toon(fout, "fout")
+            return
+        doel = self.huidig / naam
+        i = 2
+        while doel.exists():
+            doel = self.huidig / f"{naam} ({i})"
+            i += 1
+        try:
+            doel.mkdir()
+        except OSError as e:
+            self.melding.toon(t(f"De map maken lukte niet: {e.strerror or e}.",
+                                f"Could not make the folder: {e.strerror or e}."), "fout")
+            return
+        if self.v["map_kiezen"]:
+            QTimer.singleShot(250, lambda: self.selecteer(doel))
+        else:
+            self.ga_naar(doel)
+
+    # ------------------------------------------------------------- klaar ---
+    def keuzes(self) -> list[tuple[str, str]]:
+        uit = []
+        for kid, vak in self.keuze_velden:
+            if isinstance(vak, QCheckBox):
+                uit.append((kid, "true" if vak.isChecked() else "false"))
+            else:
+                uit.append((kid, str(vak.currentData())))
+        return uit
+
+    def _filter_index(self) -> int | None:
+        i = self.filter_keuze.currentIndex()
+        return i if self.v["filters"] and i >= 0 else None
+
+    def kies(self) -> None:
+        if not self.hoofdknop.isEnabled():
+            return
+        soort = self.v["soort"]
+        if soort == "opslaan":
+            self._kies_opslaan()
+            return
+        if soort == "opslaan_meer":
+            doelen = bk.doelen_meer(self.huidig, self.v)
+            bestaan = bk.al_bestaand(self.v, doelen)
+            if bestaan and not vraag_ja(
+                    self, t("Bestanden vervangen?", "Replace files?"),
+                    t(f"{len(bestaan)} van deze bestanden staan al in deze map. Wil je ze vervangen?",
+                      f"{len(bestaan)} of these files are already in this folder. Do you want to replace them?"),
+                    t("Vervangen", "Replace"), enter_is_nee=True):
+                return
+            if not os.access(self.huidig, os.W_OK):
+                self.melding.toon(t("In deze map mag je niets opslaan. Kies een andere map.",
+                                    "You cannot save in this folder. Choose another folder."), "fout")
+                return
+            self.klaar_met(doelen, self.huidig)
+            return
+        paden = self.gekozen_paden()
+        if self.v["map_kiezen"]:
+            doel = paden[0] if paden and paden[0].is_dir() else self.huidig
+            self.klaar_met([doel], doel.parent if paden else self.huidig)
+            return
+        if len(paden) == 1 and paden[0].is_dir():
+            self.ga_naar(paden[0])
+            return
+        bestanden = [p for p in paden if not p.is_dir()]
+        if bestanden:
+            self.klaar_met(bestanden, self.huidig)
+
+    def _kies_opslaan(self) -> None:
+        tekst = self.naam.text().strip()
+        pad = bk.getypt_pad(tekst, self.huidig)
+        if pad is not None:
+            if pad.is_dir():
+                self.ga_naar(pad)
+                self.naam.clear()
+                return
+            if not pad.parent.is_dir():
+                self.melding.toon(t("Die map bestaat niet.", "That folder does not exist."), "fout")
+                return
+            map_, tekst = pad.parent, pad.name
+        else:
+            map_ = self.huidig
+        fout = bk.naam_fout(tekst, t)
+        if fout:
+            self.melding.toon(fout, "fout")
+            return
+        filters = self.v["filters"]
+        i = self._filter_index()
+        tekst = bk.met_extensie(tekst, filters[i] if i is not None else None)
+        doel = map_ / tekst
+        if doel.is_dir():
+            self.ga_naar(doel)
+            self.naam.clear()
+            return
+        if not os.access(map_, os.W_OK):
+            self.melding.toon(t("In deze map mag je niets opslaan. Kies een andere map, bijvoorbeeld Documenten.",
+                                "You cannot save in this folder. Choose another folder, such as Documents."), "fout")
+            return
+        if (doel.exists() or doel.is_symlink()) and not vraag_ja(
+                self, t("Bestand vervangen?", "Replace file?"),
+                t(f"'{tekst}' staat al in deze map. Wil je het vervangen?",
+                  f"'{tekst}' is already in this folder. Do you want to replace it?"),
+                t("Vervangen", "Replace"), enter_is_nee=True):
+            return
+        self.klaar_met([doel], map_)
+
+    def klaar_met(self, paden: list[Path], map_: Path) -> None:
+        bk.bewaar_map(self.v["app"], map_)
+        self.stuur(bk.antwoord(bk.GEKOZEN, paden, self.keuzes(), self._filter_index()))
+
+    def annuleren(self) -> None:
+        self.stuur(bk.antwoord(bk.GEANNULEERD))
+
+    def stuur(self, antw: dict) -> None:
+        if self.klaar:
+            return
+        self.klaar = True
+        sys.stdout.write(json.dumps(antw, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
+        self.voorbeelden.stop()
+        self.close()
+        QApplication.quit()
+
+    def closeEvent(self, e) -> None:  # noqa: N802
+        if not self.klaar:
+            self.annuleren()
+        super().closeEvent(e)
+
+
+def vraag_uit_argumenten(args: list[str]) -> dict:
+    if "--vraag-op-stdin" in args:
+        try:
+            return json.loads(sys.stdin.readline() or "{}")
+        except ValueError:
+            return {}
+    v = bk.leeg_verzoek("opslaan" if "--opslaan" in args else "openen")
+    v["meer"] = "--meer" in args
+    v["map_kiezen"] = "--map" in args
+    rest = [a for a in args if not a.startswith("--")]
+    if v["soort"] == "opslaan" and rest:
+        v["naam"] = rest[0]
+    return v
+
+
+def main() -> int:
+    vraag = vraag_uit_argumenten(sys.argv[1:])
+    app = maak_app("bugos-kiezen", "bugos-kiezen", sys.argv[:1])
+    app.setWindowIcon(QIcon.fromTheme("bugos-files", app.windowIcon()))
+    venster = Kiezer(vraag)
+    venster.show()
+    venster.raise_()
+    venster.activateWindow()
+    app.exec()
+    if not venster.klaar:
+        venster.annuleren()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
