@@ -58,11 +58,11 @@ jobs:
           python3 tools/icons/make.py
           if [ -f tools/kvantum/make.py ]; then python3 tools/kvantum/make.py; fi
           python3 tools/design/make_qml.py --check
-          for m in tools/plasma/surfaces.py tools/plasma/buttons.py tools/gtk/make.py tools/konsole/make.py tools/wine/make.py; do python3 "$m"; done
-          ANDERS="$(git status --porcelain -- system_files/usr/share/icons/BugOS system_files/usr/share/Kvantum system_files/usr/share/plasma/desktoptheme/bugos system_files/usr/share/color-schemes tools/icons/lists system_files/usr/share/bugos/gtk system_files/usr/share/bugos/wine system_files/usr/share/konsole)"
+          for m in tools/plasma/surfaces.py tools/plasma/buttons.py tools/gtk/make.py tools/konsole/make.py tools/wine/make.py tools/aurorae/make.py; do python3 "$m"; done
+          ANDERS="$(git status --porcelain -- system_files/usr/share/icons/BugOS system_files/usr/share/Kvantum system_files/usr/share/plasma/desktoptheme/bugos system_files/usr/share/color-schemes tools/icons/lists system_files/usr/share/bugos/gtk system_files/usr/share/bugos/wine system_files/usr/share/konsole system_files/usr/share/aurorae)"
           if [ -n "$ANDERS" ]; then
             echo "$ANDERS" | head -20
-            echo "Draai de makers (tools/icons, kvantum, plasma, gtk, konsole, wine: make.py) en zet het resultaat in de repo."
+            echo "Draai de makers (tools/icons, kvantum, plasma, gtk, konsole, wine, aurorae: make.py) en zet het resultaat in de repo."
             exit 1
           fi
 
@@ -99,6 +99,8 @@ jobs:
           QT_QPA_PLATFORM=offscreen python3 tools/test_shell.py
           QT_QPA_PLATFORM=offscreen python3 tools/test_lockscreen.py
           QT_QPA_PLATFORM=offscreen python3 tools/test_sddm_thema.py
+          QT_QPA_PLATFORM=offscreen python3 tools/test_aurorae.py
+          QT_QPA_PLATFORM=offscreen python3 tools/test_tabbox.py
 
       - name: Bestanden testen (veilig weggooien, terugzetten, kopiëren)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_files.py

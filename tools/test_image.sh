@@ -138,6 +138,24 @@ klopt '[ -f /usr/share/plasma/shells/org.bugos.schil/contents/lockscreen/LockScr
 # The lock screen uses QtQuick.Shapes (icons) and QtQuick.Effects (blurred wallpaper, round picture).
 klopt 'ls /usr/lib*/qt6/qml/QtQuick/Shapes/qmldir /usr/lib*/qt6/qml/QtQuick/Effects/qmldir >/dev/null 2>&1' \
     "lock screen: the Qt modules for its icons and blurred wallpaper are installed"
+# Title bars: BugOS's own (Aurorae theme) when the plugin is there; otherwise Breeze stays (never the broken fallback).
+klopt '[ -f /usr/share/aurorae/themes/BugOS/BugOSrc ] && [ -f /usr/share/aurorae/themes/BugOSDark/BugOSDarkrc ] &&
+    [ -f /usr/share/aurorae/themes/BugOS/close.svg ] && [ -f /usr/share/aurorae/themes/BugOSDark/decoration.svg ]' \
+    "title bar: the BugOS title bars (light and dark) are installed"
+if ls /usr/lib*/qt6/plugins/org.kde.kdecoration3/org.kde.kwin.aurorae.so >/dev/null 2>&1; then
+    klopt '[ "$(kreadconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key library)" = org.kde.kwin.aurorae ] &&
+        [ "$(kreadconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key theme)" = __aurorae__svg__BugOS ]' \
+        "title bar: KWin uses the BugOS title bar"
+    klopt 'ls /usr/lib*/qt6/qml/org/kde/kwin/decoration/qmldir >/dev/null 2>&1 && [ -f /usr/share/kwin/aurorae/aurorae.qml ]' \
+        "title bar: the Aurorae parts it needs (decoration QML) are installed"
+else
+    klopt '[ "$(kreadconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key library)" = org.kde.breeze ]' \
+        "title bar: without Aurorae KWin keeps Breeze"
+fi
+# Alt+Tab: the BugOS window switcher.
+klopt '[ -f /usr/share/kwin-wayland/tabbox/bugos/contents/ui/main.qml ] &&
+    [ "$(kreadconfig6 --file /etc/xdg/kwinrc --group TabBox --key LayoutName)" = bugos ]' \
+    "Alt+Tab: KWin uses the BugOS window switcher"
 # Fase 4: de gewone sessie heet 'BugOS' (het nieuwe bureaublad), met 'BugOS klassiek (Plasma)' ernaast.
 if [ -f /usr/share/wayland-sessions/plasma.desktop ]; then
     klopt 'grep -qx "Name=BugOS" /usr/share/wayland-sessions/plasma.desktop && [ -f /usr/share/wayland-sessions/bugos-klassiek.desktop ]' \

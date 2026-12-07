@@ -682,6 +682,48 @@ if [ -f /usr/share/wine/wine.inf ]; then
 fi
 rm -f "$TMP/thuis/.local/share/bugos/windows/.update-timestamp"
 nep wine 'exit 0'
+# Title bars: light/dark switches the BugOS title bar (Aurorae theme BugOS <-> BugOSDark) and tells KWin, but only
+# when a BugOS title bar is in use. Fake KDE: kwinrc's library and theme in files, gdbus writes a log.
+kopie bugos-theme
+export BUGOS_AURORAE_THEMES="$ROOT/system_files/usr/share/aurorae/themes"
+echo org.kde.kwin.aurorae >"$TMP/deco-lib"
+echo __aurorae__svg__BugOS >"$TMP/deco-theme"
+nep kreadconfig6 'case "$*" in *ColorScheme*) cat "'"$TMP"'/schema" 2>/dev/null ;;
+    *kdecoration2*library*) cat "'"$TMP"'/deco-lib" ;; *kdecoration2*theme*) cat "'"$TMP"'/deco-theme" ;; esac'
+nep kwriteconfig6 'case "$*" in *kdecoration2*theme*) printf "%s\n" "${!#}" >"'"$TMP"'/deco-theme" ;; esac'
+nep gdbus 'echo "$*" >>"'"$TMP"'/gdbus-log"'
+: >"$TMP/gdbus-log"
+draai bugos-theme donker
+klopt '[ "$(cat "$TMP/deco-theme")" = __aurorae__svg__BugOSDark ] && grep -q "org.kde.KWin.reconfigure" "$TMP/gdbus-log"' \
+    "title bar: dark switches to the dark BugOS title bar and KWin redraws it"
+: >"$TMP/gdbus-log"
+draai bugos-theme donker
+klopt '[ "$(cat "$TMP/deco-theme")" = __aurorae__svg__BugOSDark ] && ! grep -q "KWin.reconfigure" "$TMP/gdbus-log"' \
+    "title bar: already dark: nothing to redraw"
+draai bugos-theme licht
+klopt '[ "$(cat "$TMP/deco-theme")" = __aurorae__svg__BugOS ]' "title bar: light switches back to the light BugOS title bar"
+echo __aurorae__svg__SomethingElse >"$TMP/deco-theme"
+: >"$TMP/gdbus-log"
+draai bugos-theme donker
+klopt '[ "$(cat "$TMP/deco-theme")" = __aurorae__svg__SomethingElse ] && ! grep -q "KWin.reconfigure" "$TMP/gdbus-log"' \
+    "title bar: a title bar you picked yourself stays"
+echo org.kde.breeze >"$TMP/deco-lib"
+echo Breeze >"$TMP/deco-theme"
+draai bugos-theme licht
+klopt '[ "$(cat "$TMP/deco-theme")" = Breeze ]' "title bar: Breeze (the fallback) stays Breeze"
+echo org.kde.kwin.aurorae >"$TMP/deco-lib"
+echo __aurorae__svg__BugOS >"$TMP/deco-theme"
+echo BugOSDark >"$TMP/schema"
+nep flatpak 'exit 0'
+draai bugos-theme inloggen
+klopt '[ "$(cat "$TMP/deco-theme")" = __aurorae__svg__BugOSDark ]' \
+    "title bar: logging in with dark (for example after the update that brought it) gives the dark title bar"
+BUGOS_AURORAE_THEMES="$TMP/nowhere" draai bugos-theme licht
+klopt '[ "$(cat "$TMP/deco-theme")" = __aurorae__svg__BugOSDark ]' "title bar: without the theme files nothing changes"
+unset BUGOS_AURORAE_THEMES
+rm -f "$TMP/bin/gdbus"
+nep kreadconfig6 'case "$*" in *ColorScheme*) cat "'"$TMP"'/schema" 2>/dev/null ;; esac'
+nep kwriteconfig6 'exit 0'
 # U180: de eerste start downloadt de apps niet over een telefoon-hotspot (later opnieuw).
 nep nm-online 'echo nm-online >>"'"$TMP"'/nm-log"; exit 0'
 kopie bugos-first-boot
@@ -1096,7 +1138,7 @@ rm -f "$IS/plasmalogin.conf.d/50-bugos-login.conf" "$IS/sddm.conf.d/50-bugos-log
 
 # Vangnet 2: start SDDM drie keer zonder dat iemand inlogt, dan zegt 'controle' nee (dan zet OnFailure Plasma Login terug).
 reeks=""
-for _ in 1 2 3; do inlog controle; reeks+=$code; done
+for _ in 1 2 3; do inlog controle; reeks+="$code"; done
 inlog controle
 klopt '[ "'"$reeks"'" = 000 ] && [ "$code" -eq 1 ] && grep -q "zonder dat iemand inlogde" "$TMP/uit"' \
     "inlogscherm: SDDM start drie keer zonder dat iemand inlogt, de vierde keer niet (terug naar Plasma Login)"

@@ -72,14 +72,29 @@ if [ -f /etc/xdg/autostart/org.kde.kdeconnect.daemon.desktop ]; then
     printf '%s\n' '[Desktop Entry]' 'Hidden=true' >/etc/xdg/autostart/org.kde.kdeconnect.daemon.desktop
 fi
 
-# De vensterbalk (titelbalk) in BugOS-stijl. We gebruiken de Breeze-rand van
-# KDE (goede schaduwen en ronde hoeken, volgt vanzelf licht en donker) met:
-#  - de kleur van de bovenkant van het venster (BugOS-kleurenschema), zonder
-#    streep eronder: balk en venster lopen in elkaar over;
-#  - grote ronde knoppen, en een rood rondje bij "sluiten";
-#  - de titel links, zoals in de BugOS-apps; geen extra knoppen links.
-kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key library org.kde.breeze
-kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key theme Breeze
+# The window title bar: BugOS's own (an Aurorae theme, tools/aurorae/make.py): the colour of the window, no line
+# between bar and window, rounded top corners, a soft shadow, BugOS line icons as buttons, red behind "close" on
+# hover, the title on the left. "BugOS" is light, "BugOSDark" dark; bugos-theme licht|donker switches between them.
+# Without the Aurorae plugin or the theme files, KWin would show a broken fallback: then Breeze with BugOS settings
+# (below) stays the title bar.
+AURORAE_PLUGIN=""
+for map in /usr/lib64/qt6/plugins /usr/lib/qt6/plugins; do
+    if [ -f "$map/org.kde.kdecoration3/org.kde.kwin.aurorae.so" ]; then
+        AURORAE_PLUGIN="$map/org.kde.kdecoration3/org.kde.kwin.aurorae.so"
+    fi
+done
+if [ -n "$AURORAE_PLUGIN" ] && [ -f /usr/share/aurorae/themes/BugOS/decoration.svg ] &&
+    [ -f /usr/share/aurorae/themes/BugOS/BugOSrc ] && [ -f /usr/share/aurorae/themes/BugOSDark/decoration.svg ]; then
+    kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key library org.kde.kwin.aurorae
+    kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key theme __aurorae__svg__BugOS
+else
+    echo "NOTE: the Aurorae plugin or the BugOS title bar is missing; KWin keeps Breeze as the title bar."
+    kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key library org.kde.breeze
+    kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key theme Breeze
+fi
+# Settings that hold for both: buttons on the right (minimize, maximize, close), none on the left, no border around
+# the window (the shadow shows where it ends). For Breeze (the fallback, and for whoever picks it in the KDE
+# settings): the colour of the window without a line under the bar, big buttons, a red round close button.
 kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key ButtonsOnLeft ""
 kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key ButtonsOnRight IAX
 kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key BorderSize None
@@ -90,6 +105,13 @@ kwriteconfig6 --file /etc/xdg/breezerc --group Windeco --key ButtonSize ButtonLa
 kwriteconfig6 --file /etc/xdg/breezerc --group Windeco --key DrawTitleBarSeparator false
 kwriteconfig6 --file /etc/xdg/breezerc --group Windeco --key DrawBackgroundGradient false
 kwriteconfig6 --file /etc/xdg/breezerc --group Windeco --key TitleAlignment AlignLeft
+
+# Alt+Tab: BugOS's own window switcher (system_files/usr/share/kwin-wayland/tabbox/bugos): a card per window with a
+# live preview, its icon and its title, the current one in a red frame. Only when the package is there; otherwise
+# KWin keeps its own default.
+if [ -f /usr/share/kwin-wayland/tabbox/bugos/contents/ui/main.qml ] && [ -f /usr/share/kwin-wayland/tabbox/bugos/metadata.json ]; then
+    kwriteconfig6 --file /etc/xdg/kwinrc --group TabBox --key LayoutName bugos
+fi
 
 # Eén ontwerptaal voor het hele systeem (zie tools/design/README.md). De eigen
 # BugOS-apps tekenen zichzelf; al het andere krijgt dezelfde stijl van:

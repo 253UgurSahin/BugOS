@@ -51,6 +51,8 @@ bestaande motor. Weg B blijft later mogelijk, omdat de schil met gewone Wayland-
 | Meldingengeschiedenis (in plasmashell) | Meldingencentrum achter de bel op de taakbalk | 3 |
 | Afmelden, opnieuw opstarten, uitzetten (wat je ziet) | Het BugOS-uitzetscherm (`Logout.qml`, was er al) | (al klaar) |
 | Inlogscherm | Het BugOS-inlogscherm: SDDM met het thema `/usr/share/sddm/themes/bugos` (de standaard sinds 2026-12-07); Plasma Login blijft als reserve | 3 |
+| Window title bars (KWin's Breeze decoration) | BugOS's own title bars: the Aurorae themes `BugOS` and `BugOSDark` (made by `tools/aurorae/make.py`); Breeze stays as the fallback | 3 |
+| Alt+Tab window switcher (KWin's default layout) | BugOS's own switcher: `/usr/share/kwin-wayland/tabbox/bugos` | 3 |
 | Sessie (startplasma, ksmserver) | Blijft voorlopig: onzichtbaar loodgieterswerk; pas nodig als plasma-workspace uit het image gaat | 4 |
 | Takenlijst (libtaskmanager uit plasma-workspace) | Eigen Wayland-client (plasma-window-management) | 4 |
 | plasma-workspace en Plasma-pakketten | Uit het image | 4 |
@@ -137,6 +139,32 @@ eigen BugOS-thema. Eerst als proef, sinds 2026-12-07 de standaard, met vangnette
 - **Nog niet op een echte computer getest**: SDDM op Wayland met KWin als motor (`50-bugos.conf`), en of SELinux
   `pam_exec` in de sessie van SDDM laat werken. Lukt dat laatste niet, dan telt alleen `state.conf`; in het ergste
   geval springt vangnet 3 onterecht in en zie je het oude inlogscherm (je kunt dan gewoon inloggen).
+
+## Title bars and Alt+Tab (built 2026-12-07)
+
+KWin stays as the engine that draws windows, but the two things of it that you see are now BugOS's own. Both use
+KWin's public formats (an Aurorae theme and a window switcher package); everything in them is written for BugOS.
+
+- **Title bars**: an Aurorae SVG theme in two versions, `BugOS` (light) and `BugOSDark` (dark), in
+  `/usr/share/aurorae/themes`. The bar has the colour of the window with no line under it, rounded top corners, a soft
+  shadow with a hairline edge, the title on the left, and the BugOS line icons as buttons (minimize, maximize/restore,
+  close); a rounded patch shows on hover, red behind close. The text colour of an Aurorae theme is fixed, hence two
+  themes: `bugos-theme licht|donker` (and every login) switches between them and tells KWin to redraw, but only while a
+  BugOS title bar is in use; a title bar you picked yourself in the KDE settings stays. `style.sh` makes it the default
+  only when the Aurorae plugin (package `aurorae`) and the theme files are there; otherwise Breeze with the BugOS
+  settings stays (KWin would show a broken fallback for a missing plugin). Made from the BugOS colours and icons by
+  `python3 tools/aurorae/make.py`; `tools/aurorae/preview.py` draws them the way Aurorae puts the parts together.
+  Test: `tools/test_aurorae.py` (parts and sizes, colours, the round corner, the shadow, the red close button,
+  readable titles), and the light/dark switch in `tools/test_os_system.sh`.
+- **Alt+Tab**: a window switcher package in `/usr/share/kwin-wayland/tabbox/bugos` (`kwinrc [TabBox] LayoutName=bugos`,
+  set by `style.sh` when the package is there). A card per window with a live preview, the app icon and the title; the
+  window Alt+Tab is on has a red frame. Arrow keys move too, a click brings a window to the front, the round button on
+  a card closes that window, minimized windows look dimmer. Many windows wrap into rows that fit the screen. It only
+  uses modules every KWin has, because KWin has no switcher at all when the file does not load.
+  Test: `tools/test_tabbox.py`, with stand-ins for KWin's types (same names and shape as KWin Plasma/6.5).
+- **Not yet tested on a real computer**: both inside a real KWin session (the tests use stand-ins and a drawing of the
+  Aurorae layout). If the title bar looks wrong, KDE Settings > Window Decorations brings back Breeze; for Alt+Tab,
+  KDE Settings > Task Switcher.
 
 ## Eigen apps in plaats van KDE-apps (gebouwd 2026-12-07)
 

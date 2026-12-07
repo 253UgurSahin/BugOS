@@ -17,6 +17,7 @@
 #     BugOS-laag bugos.css (alleen vormen en het rood) uit /usr/share/bugos/gtk
 #   - Flatpak-apps: dezelfde bestanden, alleen lezen (en bugos-flatpak-style zet de stijl erbij)
 #   - de Terminal: het profiel "BugOS" of "BugOSDark"
+#   - the window title bars: the Aurorae theme "BugOS" or "BugOSDark" (set_title_bar)
 # Wat iemand zelf anders koos, laten we staan.
 # Snelmenu, BugOS Welkom en Instellingen gebruiken allemaal dit script.
 
@@ -174,6 +175,26 @@ terminal_zet() {
     esac
 }
 
+# The window title bar: the BugOS one in the light or dark version (its text colour is fixed per version, so it is
+# two themes: tools/aurorae/make.py). Only when a BugOS title bar is in use: someone who picked another title bar in
+# the KDE settings keeps it. KWin redraws the title bars when it is told to reconfigure.
+set_title_bar() {
+    local library theme wanted=__aurorae__svg__BugOS themes="${BUGOS_AURORAE_THEMES:-/usr/share/aurorae/themes}"
+    [ "$1" = donker ] && wanted=__aurorae__svg__BugOSDark
+    [ -f "$themes/${wanted#__aurorae__svg__}/decoration.svg" ] || return 0
+    library="$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key library 2>/dev/null)"
+    theme="$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme 2>/dev/null)"
+    [ "$library" = org.kde.kwin.aurorae ] || return 0
+    case "$theme" in
+    __aurorae__svg__BugOS | __aurorae__svg__BugOSDark) ;;
+    *) return 0 ;;
+    esac
+    [ "$theme" = "$wanted" ] && return 0
+    kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme "$wanted" || return 0
+    timeout 5 gdbus call --session --dest org.kde.KWin --object-path /KWin \
+        --method org.kde.KWin.reconfigure >/dev/null 2>&1 || true
+}
+
 # Windows-programma's (Wine) krijgen de nieuwe kleuren ook, niet pas als je een .exe via BugOS opent (U132).
 # Op de achtergrond: Wine opstarten duurt even. Zelfde stempel als bugos-exe, dan doet die het niet nog eens.
 windows_kleuren() {
@@ -324,6 +345,8 @@ licht | donker)
     # 2. De knoppen en velden (Kvantum) van KDE-programma's die al open zijn (wachtwoordvraag, bureaubladmenu,
     #    klok-instellingen): zie stijl_zet.
     stijl_zet "$1" melden 9>&-
+    #    The window title bars (see set_title_bar).
+    set_title_bar "$1" 9>&-
     # 3. De Plasma-stijl "bugos" volgt het kleurenschema; zet hem alleen terug als er
     #    nog een Breeze-stijl van vroeger stond (BugOS zette toen default/breeze-dark).
     stijl="$(kreadconfig6 --file plasmarc --group Theme --key name 2>/dev/null)"
@@ -348,6 +371,8 @@ inloggen)
     slot_pakken
     oude_namen
     terminal_zet "$(huidig)"
+    # The title bar that goes with light or dark (also after an update that brought the BugOS title bar).
+    set_title_bar "$(huidig)"
     # Wie al donker had met de oude naam "kvantum": nu "kvantum-dark", anders verandert de naam bij de volgende
     # wissel naar licht niet en blijven open programma's donker (A-01). Zelf gekozen stijlen blijven staan.
     stijl_zet "$(huidig)"

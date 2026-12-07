@@ -1,0 +1,18 @@
+{
+    "KPackageStructure": "KWin/WindowSwitcher",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "BugOS"
+            }
+        ],
+        "Description": "BugOS: a card per window with a live preview, its icon and its title",
+        "Description[nl]": "BugOS: een kaart per venster met een voorbeeld, het pictogram en de titel",
+        "Icon": "preferences-system-windows-switcher",
+        "Id": "bugos",
+        "License": "PolyForm-Noncommercial-1.0.0",
+        "Name": "BugOS",
+        "Name[nl]": "BugOS"
+    },
+    "X-Plasma-API": "declarativeappletscript"
+}

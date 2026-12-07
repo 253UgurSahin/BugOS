@@ -55,6 +55,8 @@ dosfstools
 
 # --- Eén ontwerptaal: de BugOS-stijl voor alle KDE-programma's (zie tools/design/README.md) ---
 kvantum
+# The BugOS title bars are an Aurorae theme (tools/aurorae/make.py). Without this package KWin keeps Breeze.
+aurorae
 
 # --- Inlogscherm: SDDM met het BugOS-inlogscherm (thema 'bugos', docs/STANDALONE.md). ---
 # De standaard (build.sh); Plasma Login blijft als reserve. Terug naar het oude: sudo bugos-inlogscherm plasma.
