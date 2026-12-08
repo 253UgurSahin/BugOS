@@ -5,15 +5,17 @@ This little program helps you switch from Windows to BugOS.
 
 1. Unzip the zip file (right-click -> Extract All).
 2. Double-click "Start BugOS Switch.bat".
-3. Follow the four steps on the screen:
-   1. Check         - can your computer run BugOS?
-   2. Make USB stick - put BugOS on a USB stick (at least 8 GB).
-   3. Take your files - choose what goes along (folders, bookmarks per
-                       browser, settings; rules like *node* for what stays
-                       home), see how big your USB drive must be, then copy it
-                       to that stick or another USB drive.
-   4. Where does BugOS go? - instead of Windows, next to it, or on
-                       another disk (a second disk or an external USB drive).
+3. Follow the steps on the screen:
+   1. Check                - can your computer run BugOS?
+   2. Where does BugOS go? - instead of Windows, next to it, or on another
+                             disk (a second disk or an external USB drive).
+   3. Make USB stick       - put BugOS on a USB stick (at least 8 GB).
+   4. Choose what to take  - folders, bookmarks per browser, settings;
+                             rules like *node* for what stays home. You see
+                             right away how big your USB drive must be.
+   5. Take your files      - copy it to that stick or another USB drive.
+   6. Make space           - only next to Windows: makes Windows smaller.
+   Then: How to install    - what to do with the stick.
 
 The USB stick is only the installer: you start your computer from it,
 and BugOS then goes on a disk of your choice.
@@ -36,16 +38,17 @@ Dit programmaatje helpt je om van Windows over te stappen naar BugOS.
 
 1. Pak de zip uit (rechtermuisknop -> Alles uitpakken).
 2. Dubbelklik op "Start BugOS Switch.bat".
-3. Volg de vier stappen op het scherm:
-   1. Controleren        - kan je computer BugOS aan?
-   2. USB-stick maken    - BugOS op een USB-stick (minstens 8 GB).
-   3. Bestanden meenemen - kies wat meegaat (mappen, bladwijzers per
-                           browser, instellingen; regels zoals *node* voor
-                           wat thuisblijft), zie hoe groot je USB-schijf moet
-                           zijn, en kopieer het naar die stick of een andere
-                           USB-schijf.
-   4. Waar komt BugOS?   - in plaats van Windows, ernaast, of op een andere
-                           schijf (een tweede schijf of een externe USB-schijf).
+3. Volg de stappen op het scherm:
+   1. Controleren          - kan je computer BugOS aan?
+   2. Waar komt BugOS?     - in plaats van Windows, ernaast, of op een andere
+                             schijf (een tweede schijf of een externe USB-schijf).
+   3. USB-stick maken      - BugOS op een USB-stick (minstens 8 GB).
+   4. Kies wat meegaat     - mappen, bladwijzers per browser, instellingen;
+                             regels zoals *node* voor wat thuisblijft. Je ziet
+                             meteen hoe groot je USB-schijf moet zijn.
+   5. Bestanden meenemen   - kopieer het naar die stick of een andere USB-schijf.
+   6. Ruimte maken         - alleen naast Windows: maakt Windows kleiner.
+   Daarna: Zo installeer je - wat je met de stick doet.
 
 De USB-stick is alleen het installatieprogramma: je start je computer
 ervan op, en BugOS komt dan op de schijf die jij kiest.
