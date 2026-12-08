@@ -254,11 +254,11 @@ XDG_DOCUMENTS_DIR="$HOME/Documents"
 XDG_DOWNLOAD_DIR="$HOME/Downloads"
 XDG_MUSIC_DIR="$HOME/Music"
 XDG_PICTURES_DIR="$HOME/Pictures"
-XDG_PUBLICSHARE_DIR="$HOME/Openbaar"
-XDG_TEMPLATES_DIR="$HOME/Sjablonen"
+XDG_PUBLICSHARE_DIR="$HOME/Public"
+XDG_TEMPLATES_DIR="$HOME/Templates"
 XDG_VIDEOS_DIR="$HOME/Videos"
 MAPPEN
-echo "nl_NL" > .config/user-dirs.locale
+echo "en_US" > .config/user-dirs.locale
 
 # Voorbeeldbestanden
 cp "$REPO"/tools/screenshots/demo/* Documents/
@@ -269,7 +269,7 @@ cp "$REPO/website/assets/desktop-light.webp" "Pictures/Desktop light.webp"
 cp "$REPO/website/assets/desktop-dark.webp" "Pictures/Desktop dark.webp"
 cp "$REPO/website/assets/store-light.webp" "Pictures/BugOS Store.webp"
 cp "$REPO/website/assets/welcome-light.webp" "Pictures/BugOS Welcome.webp"
-cp "$REPO/tools/screenshots/demo/Letter from the council.pdf" Downloads/
+cp "$REPO/tools/screenshots/demo/Energy bill November.pdf" Downloads/
 : > Downloads/SpotifySetup.exe
 
 # Pas geopende bestanden, zodat het startmenu bij "Recent geopend" iets laat zien
@@ -278,7 +278,7 @@ cat > .local/share/recently-used.xbel <<RECENT
 <?xml version="1.0" encoding="UTF-8"?>
 <xbel version="1.0" xmlns:bookmark="http://www.freedesktop.org/standards/desktop-bookmarks" xmlns:mime="http://www.freedesktop.org/standards/shared-mime-info">
   <bookmark href="file://$THUIS/Documents/Bugie's%20recipes.odt" added="2026-10-30T09:12:00Z" modified="2026-11-02T15:40:00Z" visited="2026-11-02T15:40:00Z"/>
-  <bookmark href="file://$THUIS/Downloads/Letter%20from%20the%20council.pdf" added="2026-10-31T10:00:00Z" modified="2026-11-02T11:05:00Z" visited="2026-11-02T11:05:00Z"/>
+  <bookmark href="file://$THUIS/Downloads/Energy%20bill%20November.pdf" added="2026-10-31T10:00:00Z" modified="2026-11-02T11:05:00Z" visited="2026-11-02T11:05:00Z"/>
   <bookmark href="file://$THUIS/Documents/Shopping%20list.odt" added="2026-10-29T08:00:00Z" modified="2026-11-01T17:30:00Z" visited="2026-11-01T17:30:00Z"/>
   <bookmark href="file://$THUIS/Pictures/Stip%20background.jpg" added="2026-10-28T14:00:00Z" modified="2026-10-31T19:20:00Z" visited="2026-10-31T19:20:00Z"/>
   <bookmark href="file://$THUIS/Documents/Birthdays.ods" added="2026-10-20T12:00:00Z" modified="2026-10-30T12:00:00Z" visited="2026-10-30T12:00:00Z"/>

@@ -12,6 +12,7 @@ import io
 import zipfile
 from pathlib import Path
 
+import sample_bill
 from PIL import Image, ImageDraw, ImageFont
 
 HIER = Path(__file__).resolve().parent
@@ -85,15 +86,12 @@ def main() -> None:
         "  Preheat the oven to 175 degrees.", "  Bake for about an hour."]), "Bugie's apple pie")
     odf("Shopping list.odt", "text", pagina("Shopping", [
         "[x]  Bread", "[x]  Milk", "[  ]  Cheese", "[  ]  Apples", "[  ]  Coffee",
-        "[  ]  Flowers for Sanne"]), "Shopping")
+        "[  ]  Flowers for Lucy"]), "Shopping")
     odf("Birthdays.ods", "spreadsheet", pagina("Birthdays", [
-        "Sanne|14 March", "Daan|2 June", "Uncle Henk|19 August", "Aunt Ria|3 October",
+        "Lucy|14 March", "Sam|2 June", "Uncle Peter|19 August", "Aunt Rose|3 October",
         "Bugie|11 December"], tabel=True), "Birthdays")
-    brief = pagina("Town council", ["To: R. de Vries", "Subject: your application", "",
-                                    "Dear R. de Vries,", "", "  This letter confirms",
-                                    "  your application for a new", "  parking permit.", "",
-                                    "Kind regards,", "Citizen Services"])
-    brief.save(UIT / "Letter from the council.pdf", "PDF", resolution=72)
+    # A real two-page PDF with sharp text (a made-up energy bill), so the PDF reader looks like it does at home.
+    sample_bill.make(UIT / "Energy bill November.pdf")
     print("demo-bestanden gemaakt in", UIT)
 
 

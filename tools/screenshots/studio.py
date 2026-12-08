@@ -112,7 +112,7 @@ SCENES = {
                    {"BUGOS_LSBLK": str(Path(__file__).with_name("no-drives.json"))}, None, None, None),
     "text": (TEXT, ["~/Documents/Weekend plan.txt", "~/Documents/garden_planner.py"], {}, None, None, None),
     "photos": (PHOTOS, ["~/Pictures/Holiday by the sea"], {}, None, None, None),
-    "pdf": (PDF, ["~/Documents/Letter from the council.pdf"], {}, None, None, None),
+    "pdf": (PDF, ["~/Documents/Energy bill November.pdf"], {}, None, None, None),
     "music": (MUSIC, [], {}, None, lambda w: w.toon("albums"), None),
     "videos": (VIDEOS, [], {}, None, None, None),
     "archives": (ARCHIVES, ["~/Downloads/Holiday photos.zip"], {}, None, None, None),

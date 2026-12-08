@@ -104,7 +104,7 @@ def notes() -> str:
     return """Weekend plan
 
 Saturday
-- Market in the morning: apples, cheese, flowers for Sanne
+- Market in the morning: apples, cheese, flowers for Lucy
 - Fix the bike light
 - Call Grandma about Sunday lunch
 
@@ -163,11 +163,11 @@ def make(home: Path, videos: bool = True) -> Path:
         shutil.copy(f, home / "Documents" / f.name)
     (home / "Documents/Weekend plan.txt").write_text(notes(), encoding="utf-8")
     (home / "Documents/garden_planner.py").write_text(program(), encoding="utf-8")
-    shutil.copy(demo / "Letter from the council.pdf", home / "Downloads")
+    shutil.copy(demo / "Energy bill November.pdf", home / "Downloads")
     with zipfile.ZipFile(home / "Downloads/Holiday photos.zip", "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(pictures.iterdir()):
             z.write(f, f"Holiday photos/{f.name}")
-        z.writestr("Holiday photos/Read me.txt", "Photos from our week by the sea. Love, Sanne\n")
+        z.writestr("Holiday photos/Read me.txt", "Photos from our week by the sea. Love, Lucy\n")
 
     for artist, album, colour, songs in ALBUMS:
         folder = home / "Music" / artist / album

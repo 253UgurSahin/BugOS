@@ -44,7 +44,7 @@ cp "$REPO/website/assets/desktop-light.webp" "Pictures/Desktop light.webp"
 cp "$REPO/website/assets/desktop-dark.webp" "Pictures/Desktop dark.webp"
 cp "$REPO/website/assets/store-light.webp" "Pictures/BugOS Store.webp"
 cp "$REPO/website/assets/welcome-light.webp" "Pictures/BugOS Welcome.webp"
-cp "$REPO/tools/screenshots/demo/Letter from the council.pdf" Downloads/
+cp "$REPO/tools/screenshots/demo/Energy bill November.pdf" Downloads/
 : > Downloads/SpotifySetup.exe
 
 if [ "$THEMA" = donker ]; then
@@ -95,8 +95,8 @@ for schijf in json.load(open(sys.argv[1], encoding="utf-8"))["blockdevices"]:
 PY
     STICK="/run/media/bugie/Bugie's stick"
     if [ -d "$STICK" ]; then
-        mkdir -p "$STICK/Foto's van de kleinkinderen"
-        cp "Pictures/Stip background.jpg" "$STICK/Daan birthday.jpg"
+        mkdir -p "$STICK/Photos of the grandchildren"
+        cp "Pictures/Stip background.jpg" "$STICK/Sam birthday.jpg"
         cp "Pictures/BugOS Welcome.webp" "$STICK/Christmas.webp"
         cp "$REPO/tools/screenshots/demo/Bugie's recipes.odt" "$STICK/"
     fi
