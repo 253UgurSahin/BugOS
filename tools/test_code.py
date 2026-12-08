@@ -246,4 +246,7 @@ w.close()
 
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")
-sys.exit(1 if fouten else 0)
+# Skip Qt's teardown: tearing down the widgets at interpreter exit can segfault (exit code 139 in CI)
+# after every check has passed.
+sys.stdout.flush()
+os._exit(1 if fouten else 0)
