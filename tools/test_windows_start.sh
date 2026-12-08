@@ -35,8 +35,9 @@ controle 'grep -q "DriveType -eq 3 -and (Test-UsbLetter" <<<"$PS" && ! grep -q "
 # Sinds 'bestanden slimmer' staat de grootte eerst in $nodig (die noemt de melding ook), daarna de vergelijking.
 # Sinds het werk naast het venster loopt (runspace), komen vrij en al via $Mee mee.
 controle 'grep -q "\$nodig = Get-MeeneemGrootte" <<<"$PS" && grep -q "\$Mee.Vrij + \$Mee.Al -lt \$nodig" <<<"$PS"' "U286: nog een keer klikken telt wat er al op de schijf staat"
-controle '! grep -q "choose \"Automatic\"" <<<"$PS" && grep -q "Share disk with other operating systems" <<<"$PS"' \
-    "U285: na 'Ruimte maken' noemt hij de keuze die het installatieprogramma echt heeft"
+# The BugOS installer shows Anaconda's "Share disk with other operating systems" in its own words (iso_live/src/bugos_webui.py).
+controle '! grep -q "choose \"Automatic\"" <<<"$PS" && grep -q "Share the disk with Windows or another system" <<<"$PS" && ! grep -q "Share disk with other operating systems" <<<"$PS"' \
+    "U285: after 'Make space' it names the choice the installer really shows"
 controle 'grep -q "if (-not \$gelukt) { Remove-Item -LiteralPath \$doel" <<<"$PS"' "U287: een halve download wordt opgeruimd"
 controle 'grep -q "Get-Disk -ErrorAction Stop).BusType" <<<"$PS" && grep -q "MediaType)\" -like .External\*" <<<"$PS"' \
     "U296: een snelle USB-SSD (meldt zich als SCSI) staat toch in de lijst van stap 2"

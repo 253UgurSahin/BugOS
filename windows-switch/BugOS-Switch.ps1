@@ -106,7 +106,7 @@ function Get-Controle {
     }
 
     $is64 = [Environment]::Is64BitOperatingSystem
-    Voeg (T '64-bit' '64-bit') $is64 ($(if ($is64) { T 'Je computer is 64-bit. Goed!' 'Your computer is 64-bit. Good!' } else { T 'BugOS heeft een 64-bit computer nodig.' 'BugOS needs a 64-bit computer.' }))
+    Voeg (T '64-bit' '64-bit') $is64 ($(if ($is64) { T 'Je computer is 64-bit. Goed.' 'Your computer is 64-bit. Good.' } else { T 'BugOS heeft een 64-bit computer nodig.' 'BugOS needs a 64-bit computer.' }))
 
     $gb = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
     if ($gb -ge 6) { Voeg (T 'Geheugen' 'Memory') $true (T "$gb GB. Ruim genoeg." "$gb GB. Plenty.") }
@@ -115,7 +115,7 @@ function Get-Controle {
 
     $uefi = $env:firmware_type
     if (-not $uefi) { try { $null = Confirm-SecureBootUEFI; $uefi = 'UEFI' } catch [System.PlatformNotSupportedException] { $uefi = 'Legacy' } catch { $uefi = 'UEFI' } }
-    Voeg 'UEFI' ($uefi -eq 'UEFI') ($(if ($uefi -eq 'UEFI') { T 'Je computer start op de moderne manier (UEFI). Goed!' 'Your computer boots the modern way (UEFI). Good!' } else { T 'Je computer start op de oude manier (Legacy/BIOS). Zet UEFI aan in het opstartmenu van je computer.' 'Your computer uses the old boot mode (Legacy/BIOS). Turn on UEFI in your computer''s firmware menu.' }))
+    Voeg 'UEFI' ($uefi -eq 'UEFI') ($(if ($uefi -eq 'UEFI') { T 'Je computer start op de moderne manier (UEFI). Goed.' 'Your computer boots the modern way (UEFI). Good.' } else { T 'Je computer start op de oude manier (Legacy/BIOS). Zet UEFI aan in het opstartmenu van je computer.' 'Your computer uses the old boot mode (Legacy/BIOS). Turn on UEFI in your computer''s firmware menu.' }))
 
     $vrij = [math]::Round((Get-PSDrive C).Free / 1GB)
     if ($vrij -ge 80) { Voeg (T 'Ruimte op C:' 'Space on C:') $true (T "$vrij GB vrij. Genoeg om BugOS naast Windows te zetten." "$vrij GB free. Enough to put BugOS next to Windows.") }
@@ -124,18 +124,18 @@ function Get-Controle {
     try {
         $bl = (New-Object -ComObject Shell.Application).NameSpace('C:').Self.ExtendedProperty('System.Volume.BitLockerProtection')
         if ($bl -in 1, 3, 5) {
-            Voeg 'BitLocker' $true (T 'C: is versleuteld met BitLocker. Schrijf je herstelsleutel op (account.microsoft.com/devices/recoverykey) voordat je verder gaat!' 'C: is encrypted with BitLocker. Write down your recovery key (account.microsoft.com/devices/recoverykey) before you continue!') $true
+            Voeg 'BitLocker' $true (T 'C: is versleuteld met BitLocker. Schrijf je herstelsleutel op (account.microsoft.com/devices/recoverykey) voordat je verder gaat.' 'C: is encrypted with BitLocker. Write down your recovery key (account.microsoft.com/devices/recoverykey) before you continue.') $true
         }
     } catch { }
 
     $gpu = (Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name) -join ', '
     if (Test-NieuweNvidia $gpu) {
-        Voeg (T 'Videokaart' 'Graphics') $true (T "Nvidia gevonden ($gpu). Kies de versie 'bugos-nvidia'." "Nvidia found ($gpu). Choose the 'bugos-nvidia' version.") $true
+        Voeg (T 'Videokaart' 'Graphics') $true (T "Nvidia gevonden ($gpu). BugOS Switch downloadt straks de versie voor Nvidia." "Nvidia found ($gpu). BugOS Switch downloads the version for Nvidia for you.") $true
     } elseif ($gpu -match 'NVIDIA') {
         # Ouder dan GTX 16 / RTX: het Nvidia-stuurprogramma van BugOS kent die niet; de gewone versie werkt wel (U396).
-        Voeg (T 'Videokaart' 'Graphics') $true (T "Een oudere Nvidia-kaart ($gpu). Kies de gewone versie 'bugos': de Nvidia-versie werkt alleen met GTX 16 en RTX." "An older Nvidia card ($gpu). Choose the normal 'bugos' version: the Nvidia version only works with GTX 16 and RTX.")
+        Voeg (T 'Videokaart' 'Graphics') $true (T "Een oudere Nvidia-kaart ($gpu). BugOS Switch downloadt straks de gewone versie: de Nvidia-versie werkt alleen met GTX 16 en RTX." "An older Nvidia card ($gpu). BugOS Switch downloads the normal version for you: the Nvidia version only works with GTX 16 and RTX.")
     } else {
-        Voeg (T 'Videokaart' 'Graphics') $true (T "$gpu. Kies de gewone versie 'bugos'." "$gpu. Choose the normal 'bugos' version.")
+        Voeg (T 'Videokaart' 'Graphics') $true (T "$gpu. BugOS Switch downloadt straks de gewone versie." "$gpu. BugOS Switch downloads the normal version for you.")
     }
     return $uitslag
 }
@@ -1617,7 +1617,7 @@ function Write-BugOSStick([string] $iso, [int] $nummer, [scriptblock] $Voortgang
         [System.IO.File]::WriteAllText((Join-Path $efiLetter ($g -replace '/', '\')), $tekst, $zonderBom)
     }
     Copy-UitIso $kaart 'LiveOS/squashfs.img' (Join-Path $dataLetter 'LiveOS\squashfs.img') $teller $Voortgang
-    $uitleg = (T "Dit is je BugOS-stick.`r`n`r`nStart je computer van deze stick om BugOS te proberen of te installeren.`r`nJe kunt er gewoon ook je eigen bestanden op zetten. Laat alleen de map LiveOS staan.`r`n`r`nWil je de stick weer helemaal leeg? Gebruik 'Stick weer gewoon maken' in BugOS Switch.`r`n" "This is your BugOS stick.`r`n`r`nStart your computer from this stick to try or install BugOS.`r`nYou can also put your own files on it. Just leave the LiveOS folder alone.`r`n`r`nWant the stick completely empty again? Use 'Make stick normal again' in BugOS Switch.`r`n")
+    $uitleg = (T "Dit is je BugOS-stick.`r`n`r`nStart je computer van deze stick om BugOS te proberen of te installeren.`r`nJe kunt er gewoon ook je eigen bestanden op zetten. Laat alleen de map LiveOS staan.`r`n`r`nWil je de stick weer helemaal leeg? Gebruik 'Stick leeg maken' in BugOS Switch.`r`n" "This is your BugOS stick.`r`n`r`nStart your computer from this stick to try or install BugOS.`r`nYou can also put your own files on it. Just leave the LiveOS folder alone.`r`n`r`nWant the stick completely empty again? Use 'Empty the stick' in BugOS Switch.`r`n")
     [System.IO.File]::WriteAllText((Join-Path $dataLetter (T 'Over deze BugOS-stick.txt' 'About this BugOS stick.txt')), $uitleg, [System.Text.Encoding]::UTF8)
     # Je keuze uit stap 2 (waar BugOS komt), zodat BugOS die bij het installeren kan laten zien.
     if ($Plek) {
@@ -3104,8 +3104,9 @@ $Paginas += {
     $y += 14
     $y += (Nieuw-Rij 'nummer' (T 'Controleren' 'Check') (T 'Kan je computer BugOS aan? Dat zie je meteen.' 'Can your computer run BugOS? You see it right away.') $y '1') + 10
     $y += (Nieuw-Rij 'nummer' (T 'Waar komt BugOS?' 'Where does BugOS go?') (T 'In plaats van Windows, ernaast, of op een andere schijf. De stappen hierna passen zich aan.' 'Instead of Windows, next to it, or on another disk. The next steps adapt to it.') $y '2') + 10
-    $y += (Nieuw-Rij 'nummer' (T 'USB-stick maken' 'Make the USB stick') (T 'BugOS op een USB-stick van minstens 8 GB. Daarvan start je straks je computer.' 'BugOS on a USB stick of at least 8 GB. You start your computer from it later.') $y '3') + 10
-    [void](Nieuw-Rij 'nummer' (T 'Bestanden meenemen' 'Take your files') (T "Kies wat meegaat (mappen, bladwijzers, instellingen) en zie hoe groot je USB-schijf moet zijn. BugOS zet het straks terug." 'Choose what goes along (folders, bookmarks, settings) and see how big your USB drive must be. BugOS puts it back later.') $y '4')
+    $y += (Nieuw-Rij 'nummer' (T 'USB-stick maken' 'Make USB stick') (T 'BugOS op een USB-stick van minstens 8 GB. Daarvan start je straks je computer.' 'BugOS on a USB stick of at least 8 GB. You start your computer from it later.') $y '3') + 10
+    $y += (Nieuw-Rij 'nummer' (T 'Kies wat meegaat' 'Choose what to take') (T 'Mappen, bladwijzers en instellingen. Je ziet meteen hoe groot je USB-schijf moet zijn.' 'Folders, bookmarks and settings. You see right away how big your USB drive must be.') $y '4') + 10
+    [void](Nieuw-Rij 'nummer' (T 'Bestanden meenemen' 'Take your files') (T 'Een kopie op een USB-schijf. BugOS zet alles straks terug.' 'A copy on a USB drive. BugOS puts everything back later.') $y '5')
 }
 
 # --- Pagina 1: controle -----------------------------------------------------
@@ -3222,7 +3223,7 @@ $Paginas += {
         $script:W.schijfNoot.Left = 0; $script:W.schijfNoot.Width = Px $script:Breedte
         $script:W.schijfNoot.Top = Px ($script:W.schijfY + 4); $script:W.schijfNoot.Height = Px 40
         $script:W.schijfNoot.Text = if ($kaal.Count -gt 0) {
-            T "'$($kaal[0].FriendlyName)' is leeg. Zet er eerst BugOS op in stap 2." "'$($kaal[0].FriendlyName)' is empty. Put BugOS on it first in step 2."
+            T "'$($kaal[0].FriendlyName)' is leeg. Zet er eerst BugOS op in stap $(Get-StapNr 'stick')." "'$($kaal[0].FriendlyName)' is empty. Put BugOS on it first in step $(Get-StapNr 'stick')."
         } else {
             T 'Geen USB-schijf gevonden. Steek er een in en klik op Terug en weer op Volgende.' 'No USB drive found. Plug one in, then click Back and Next again.'
         }
@@ -3455,13 +3456,17 @@ function Start-Ruimte {
                 $script:W.krimpKnop.Enabled = $true
                 $script:W.krimpBalk.Visible = $false
                 if ($r.Code -eq 0) {
-                    Toon-Klaar (T 'Er is ruimte voor BugOS' 'There is space for BugOS') (T "Windows is kleiner gemaakt; je bestanden in Windows staan er nog.`n`nZo installeer je BugOS:`n1. Start je computer opnieuw op vanaf de BugOS-stick: druk tijdens het opstarten op F12, F11, F9 of Esc en kies de USB-stick.`n2. Kies bij het installeren `"De schijf delen met Windows of een ander systeem`" (niet `"De hele schijf gebruiken`": dan gaat Windows weg)." "Windows was made smaller; your files in Windows are still there.`n`nThis is how you install BugOS:`n1. Restart your computer from the BugOS stick: while it starts, press F12, F11, F9 or Esc and choose the USB stick.`n2. When installing, choose `"Share disk with other operating systems`" (not `"Use entire disk`": that removes Windows).") (T 'Verder: zo installeer je' 'Next: how to install')
+                    Toon-Klaar (T 'Er is ruimte voor BugOS' 'There is space for BugOS') (T "Windows is kleiner gemaakt; je bestanden in Windows staan er nog.`n`nZo installeer je BugOS:`n1. Start je computer opnieuw op vanaf de BugOS-stick: druk tijdens het opstarten op F12, F11, F9 of Esc en kies de USB-stick.`n2. Kies bij het installeren `"De schijf delen met Windows of een ander systeem`" (niet `"De hele schijf gebruiken`": dan gaat Windows weg)." "Windows was made smaller; your files in Windows are still there.`n`nThis is how you install BugOS:`n1. Restart your computer from the BugOS stick: while it starts, press F12, F11, F9 or Esc and choose the USB stick.`n2. When installing, choose `"Share the disk with Windows or another system`" (not `"Use the whole disk`": that removes Windows).") (T 'Verder: zo installeer je' 'Next: how to install')
                 } else {
                     $script:W.krimpStatus.Text = ''
                     Toon-Fout (T 'Ruimte maken lukte niet' 'Making space did not work') (T 'Windows is niet kleiner gemaakt; er is niets veranderd. Herstart je computer en probeer het nog een keer. Lukt het dan nog niet, kies dan "Op een andere schijf" of "In plaats van Windows".' 'Windows was not made smaller; nothing changed. Restart your computer and try again. If it still does not work, choose "On another disk" or "Instead of Windows".') $r.Fout
                 }
             }
-            if (-not $gestart) { $script:W.krimpKnop.Enabled = $true }
+            if (-not $gestart) {
+                $script:W.krimpKnop.Enabled = $true
+                $script:W.krimpStatus.ForeColor = $LetOp
+                $script:W.krimpStatus.Text = (T 'Er is niets veranderd: Windows vroeg om toestemming en die is niet gegeven. Druk nog eens op de knop en kies Ja.' 'Nothing changed: Windows asked for permission, and it was not given. Press the button again and choose Yes.')
+            }
         })
     }
 }
@@ -3503,17 +3508,22 @@ $Paginas += {
             $u = @($staat.Uitkomst)[-1]
             $pad = $script:W.isoPad
             $script:IsoGekozen = $pad
-            if ($u.Bruikbaar) {
-                $script:IsoManier = 'bruikbaar'
-                $script:W.isoLabel.Text = (Split-Path -Leaf $pad) + "`n" + (T 'Goed: de stick blijft bruikbaar in Windows (één schijf BUGOS, met ruimte over).' 'Good: the stick stays usable in Windows (one drive BUGOS, with space left).')
-                $script:W.isoLabel.ForeColor = $Goed
-            } else {
-                $script:IsoManier = 'heel'
-                $script:W.isoLabel.Text = (Split-Path -Leaf $pad) + "`n" + (T 'Een oudere BugOS: de hele stick wordt voor BugOS gebruikt. Na het installeren maak je hem weer gewoon met de knop hieronder.' 'An older BugOS: the whole stick is used for BugOS. After installing, make it normal again with the button below.')
-                $script:W.isoLabel.ForeColor = $LetOp
-            }
+            $script:IsoManier = if ($u.Bruikbaar) { 'bruikbaar' } else { 'heel' }
+            Zet-IsoLabel
         }
     }
+    function script:Zet-IsoLabel {
+        # The chosen file and what it means for the stick (also when the page is drawn again: Back, Next, 'Again').
+        $pad = $script:IsoGekozen
+        if ($script:IsoManier -eq 'bruikbaar') {
+            $script:W.isoLabel.Text = (Split-Path -Leaf $pad) + "`n" + (T 'Goed: de stick blijft bruikbaar in Windows (één schijf BUGOS, met ruimte over).' 'Good: the stick stays usable in Windows (one drive BUGOS, with space left).')
+            $script:W.isoLabel.ForeColor = $Goed
+        } else {
+            $script:W.isoLabel.Text = (Split-Path -Leaf $pad) + "`n" + (T 'Een oudere BugOS: de hele stick wordt voor BugOS gebruikt. Na het installeren maak je hem weer gewoon met de knop hieronder.' 'An older BugOS: the whole stick is used for BugOS. After installing, make it normal again with the button below.')
+            $script:W.isoLabel.ForeColor = $LetOp
+        }
+    }
+    if ($script:IsoGekozen -and (Test-Path -LiteralPath $script:IsoGekozen)) { Zet-IsoLabel }
 
     $download.Add_Click({
         $label = $script:W.isoLabel
@@ -3535,7 +3545,7 @@ $Paginas += {
             $gevonden = $u.Gevonden
             $groot = [math]::Round((($gevonden.Info.delen | Measure-Object grootte -Sum).Sum) / 1GB, 1)
             $wat = if ($u.Soort -eq 'nvidia') { T 'de versie voor Nvidia-videokaarten' 'the version for Nvidia graphics cards' } else { T 'de gewone versie' 'the normal version' }
-            if (-not (Vraag (T "Ik ga $($gevonden.Versie) downloaden ($wat, $groot GB) naar je map Downloads. Dit kan een tijdje duren; je kunt intussen gewoon verder met andere dingen. Doorgaan?" "I will download $($gevonden.Versie) ($wat, $groot GB) to your Downloads folder. This can take a while; you can do other things in the meantime. Continue?"))) {
+            if (-not (Vraag (T "Ik ga $($gevonden.Versie) downloaden ($wat, $groot GB) naar je map Downloads. Dit kan een tijdje duren; je kunt intussen andere programma's gebruiken. Doorgaan?" "I will download $($gevonden.Versie) ($wat, $groot GB) to your Downloads folder. This can take a while; you can use other programs in the meantime. Continue?"))) {
                 $script:W.downloadBalk.Visible = $false
                 $label.Text = (T 'Nog geen bestand gekozen.' 'No file chosen yet.')
                 return
@@ -3627,7 +3637,7 @@ $Paginas += {
             }
             Toon-Klaar (T 'De USB-stick is klaar' 'The USB stick is ready') $tekst (T 'Verder: kies wat meegaat' 'Next: choose what to take')
         }
-        if (-not $gestart) { $script:W.stickStatus.Text = '' }
+        if (-not $gestart) { $script:W.stickStatus.ForeColor = $LetOp; $script:W.stickStatus.Text = (T 'Er is niets veranderd: Windows vroeg om toestemming en die is niet gegeven. Druk nog eens op de knop en kies Ja.' 'Nothing changed: Windows asked for permission, and it was not given. Press the button again and choose Yes.') }
     })
 
     $gewoon.Add_Click({
@@ -3647,7 +3657,7 @@ $Paginas += {
             }
             Toon-Klaar (T 'De stick is weer leeg' 'The stick is empty again') (T 'Het is weer een gewone USB-stick, zonder BugOS erop. Je kunt hem in Windows gebruiken zoals je wilt.' 'It is a normal USB stick again, without BugOS on it. You can use it in Windows however you like.')
         }
-        if (-not $gestart) { $script:W.stickStatus.Text = '' }
+        if (-not $gestart) { $script:W.stickStatus.ForeColor = $LetOp; $script:W.stickStatus.Text = (T 'Er is niets veranderd: Windows vroeg om toestemming en die is niet gegeven. Druk nog eens op de knop en kies Ja.' 'Nothing changed: Windows asked for permission, and it was not given. Press the button again and choose Yes.') }
     })
 }
 

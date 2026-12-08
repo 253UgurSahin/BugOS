@@ -546,24 +546,24 @@
    "<h3>Kan mijn computer BugOS aan?</h3>"
   ],
   [
-   "<small>Your computer is 64-bit. Good!</small>",
-   "<small>Je computer is 64-bit. Goed!</small>"
+   "<small>Your computer is 64-bit. Good.</small>",
+   "<small>Je computer is 64-bit. Goed.</small>"
   ],
   [
    "<b>Memory</b><small>16 GB. Plenty.</small>",
    "<b>Geheugen</b><small>16 GB. Ruim genoeg.</small>"
   ],
   [
-   "<small>Your computer boots the modern way (UEFI). Good!</small>",
-   "<small>Je computer start op de moderne manier (UEFI). Goed!</small>"
+   "<small>Your computer boots the modern way (UEFI). Good.</small>",
+   "<small>Je computer start op de moderne manier (UEFI). Goed.</small>"
   ],
   [
    "<b>Space on C:</b><small>212 GB free. Enough to put BugOS next to Windows.</small>",
    "<b>Ruimte op C:</b><small>212 GB vrij. Genoeg om BugOS naast Windows te zetten.</small>"
   ],
   [
-   "<b>Graphics</b><small>Nvidia found (GeForce RTX 3060). Choose the 'bugos-nvidia' version.</small>",
-   "<b>Videokaart</b><small>Nvidia gevonden (GeForce RTX 3060). Kies de versie 'bugos-nvidia'.</small>"
+   "<b>Graphics</b><small>Nvidia found (GeForce RTX 3060). BugOS Switch downloads the version for Nvidia for you.</small>",
+   "<b>Videokaart</b><small>Nvidia gevonden (GeForce RTX 3060). BugOS Switch downloadt straks de versie voor Nvidia.</small>"
   ],
   [
    "<span>Back</span><span>Next</span>",
