@@ -506,8 +506,8 @@
    "Je computer is van jou. BugOS verzamelt niets, laat geen reclame zien en vraagt nooit om een account. Deze website gebruikt ook geen cookies."
   ],
   [
-   "From Windows to BugOS in five steps.",
-   "Van Windows naar BugOS in vijf stappen."
+   "From Windows to BugOS in four steps.",
+   "Van Windows naar BugOS in vier stappen."
   ],
   [
    "The little BugOS Switch program does the heavy lifting on your Windows computer. Nothing happens until you press a button.",
@@ -522,24 +522,24 @@
    "Kan je computer BugOS aan? BugOS Switch kijkt het voor je na."
   ],
   [
-   "<h3>Make room</h3>",
-   "<h3>Ruimte maken</h3>"
+   "<h3>Choose what to take</h3>",
+   "<h3>Kies wat meegaat</h3>"
   ],
   [
    "<h3>Make a USB stick</h3>",
    "<h3>USB-stick maken</h3>"
   ],
   [
-   "BugOS Switch on Windows, step 1 of 5: Can my computer run BugOS? Green check marks next to 64-bit, memory, UEFI and space on C:, and a tip to choose the Nvidia version.",
-   "BugOS Switch op Windows, stap 1 van 5: Kan mijn computer BugOS aan? Groene vinkjes bij 64-bit, geheugen, UEFI en ruimte op C:, en een tip om de Nvidia-versie te kiezen."
+   "BugOS Switch on Windows, step 1 of 4: Can my computer run BugOS? Green check marks next to 64-bit, memory, UEFI and space on C:, and a tip to choose the Nvidia version.",
+   "BugOS Switch op Windows, stap 1 van 4: Kan mijn computer BugOS aan? Groene vinkjes bij 64-bit, geheugen, UEFI en ruimte op C:, en een tip om de Nvidia-versie te kiezen."
   ],
   [
-   "<li class=\"klaar\">Welcome</li><li class=\"nu\">Check</li><li>Where does BugOS go?</li><li>Make USB stick</li><li>Choose what to take</li><li>Take your files</li><li>How to install</li>",
-   "<li class=\"klaar\">Welkom</li><li class=\"nu\">Controleren</li><li>Waar komt BugOS?</li><li>USB-stick maken</li><li>Kies wat meegaat</li><li>Bestanden meenemen</li><li>Zo installeer je</li>"
+   "<li class=\"klaar\">Welcome</li><li class=\"nu\">Check</li><li>Choose what to take</li><li>Make USB stick</li><li>Take your files</li><li>How to install</li>",
+   "<li class=\"klaar\">Welkom</li><li class=\"nu\">Controleren</li><li>Kies wat meegaat</li><li>USB-stick maken</li><li>Bestanden meenemen</li><li>Zo installeer je</li>"
   ],
   [
-   ">STEP 1 OF 5<",
-   ">STAP 1 VAN 5<"
+   ">STEP 1 OF 4<",
+   ">STAP 1 VAN 4<"
   ],
   [
    "<h3>Can my computer run BugOS?</h3>",
@@ -622,8 +622,8 @@
    "<summary>Kan ik Windows houden?</summary>"
   ],
   [
-   "Yes. BugOS Switch can make Windows a bit smaller, so BugOS fits next to it. When you start up, you pick which one you want to use.",
-   "Ja. BugOS Switch kan Windows wat kleiner maken, zodat BugOS ernaast past. Bij het opstarten kies je welke je wilt gebruiken."
+   "Yes. The installer on the BugOS stick can make Windows a bit smaller, so BugOS fits next to it. When you start up, you pick which one you want to use.",
+   "Ja. Het installatieprogramma op de BugOS-stick kan Windows wat kleiner maken, zodat BugOS ernaast past. Bij het opstarten kies je welke je wilt gebruiken."
   ],
   [
    "<summary>What if an update goes wrong?</summary>",
@@ -1186,28 +1186,20 @@
    ">BugOS Switch</a> kijkt het voor je na.</p>"
   ],
   [
-   "<h3>Where does BugOS go?</h3>",
-   "<h3>Waar komt BugOS?</h3>"
-  ],
-  [
-   "Instead of Windows, next to it, or on another disk. The next steps adapt to your choice.",
-   "In plaats van Windows, ernaast, of op een andere schijf. De stappen hierna passen zich aan je keuze aan."
-  ],
-  [
-   "BugOS is downloaded, checked and put on a USB stick of at least 8&nbsp;GB.",
-   "BugOS wordt gedownload, gecontroleerd en op een USB-stick van minstens 8&nbsp;GB gezet."
+   "BugOS is downloaded, checked and put on the stick. You start your computer from it later.",
+   "BugOS wordt gedownload, gecontroleerd en op de stick gezet. Daarvan start je straks je computer."
   ],
   [
    "<h3>Take your files</h3>",
    "<h3>Bestanden meenemen</h3>"
   ],
   [
-   "Choose what goes along: files, bookmarks, wallpaper, settings, Wi-Fi names and printers. Passwords never do.",
-   "Kies wat meegaat: bestanden, bladwijzers, achtergrond, instellingen, wifi-namen en printers. Wachtwoorden nooit."
+   "Files, bookmarks, wallpaper, settings, Wi-Fi names and printers. Passwords never do. You see right away how big your USB stick must be.",
+   "Bestanden, bladwijzers, achtergrond, instellingen, wifi-namen en printers. Wachtwoorden nooit. Je ziet meteen hoe groot je USB-stick moet zijn."
   ],
   [
-   "Keeping Windows? Then BugOS Switch makes it a little smaller, so BugOS fits next to it.",
-   "Houd je Windows? Dan maakt BugOS Switch het wat kleiner, zodat BugOS ernaast past."
+   "A copy of what you chose goes on that same stick. Where BugOS goes, you choose in the installer on the stick.",
+   "Een kopie van wat je koos gaat op diezelfde stick. Waar BugOS komt, kies je in het installatieprogramma op de stick."
   ],
   [
    "Version 2026.11.27-1",
