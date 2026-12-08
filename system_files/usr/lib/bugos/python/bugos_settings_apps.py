@@ -95,7 +95,7 @@ def app_icoon(app: dict):
 
 class AppsPagina(Blad):
     sleutel, icoon = "mijnapps", "apps"
-    titel_nl, titel_en = "Geïnstalleerde apps", "Installed apps"
+    titel_nl, titel_en = "Mijn apps", "My apps"
     uitleg_nl = "De apps op deze computer. Verwijder wat je niet meer gebruikt; nieuwe apps haal je uit de Winkel."
     uitleg_en = "The apps on this computer. Remove what you no longer use; get new apps from the Store."
     zoekwoorden = ("apps app programma's programma geïnstalleerd geinstalleerd verwijderen weghalen deïnstalleren "

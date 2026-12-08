@@ -236,7 +236,7 @@ settings, and every "Configure..." link in KDE). Now it is part of BugOS Setting
   them; the Dutch name when KDE has one) and the `kcm_*.desktop` files. A module that is new to us goes by KDE's
   category, or else to Other.
 - **What BugOS already does opens in BugOS**: Display, Sound, Wi-Fi, Bluetooth, Printers, Power, Appearance,
-  Notifications, Mouse, Keyboard, Easier to see, Time and language, Login, Startup apps, Default programs, Privacy,
+  Notifications, Mouse, Keyboard, Easier to see, Time and language, Login, Startup apps, Default apps, Privacy,
   Updates and About (`COVERED`). Their rows say "Also in BugOS: ..." and go to that page.
 - **Everything else opens on its own** with `kcmshell6` (package `kf6-kcmutils`): one small window with just that
   module, never the big KDE app. Modules that change the whole look (application style, Plasma style, icons, cursors,
@@ -469,7 +469,7 @@ BugOS has its own Special characters app with emoji on Win+. (`bugos-tekens`, li
 Waydroid: een echt Android (LineageOS, zonder Google) in een container. Elke app krijgt een eigen venster en komt in
 het startmenu, zoals een gewone app.
 
-- **Android-apps** in het startmenu (`bugos-android`), ook via Instellingen > Apps en gamen > Geïnstalleerde apps.
+- **Android-apps** in het startmenu (`bugos-android`), ook via Instellingen > Apps en gamen > Mijn apps.
   - Nog niet klaar: één knop, **Android klaarzetten**. Dat is ongeveer 1 GB downloaden, en het vraagt één keer je
     wachtwoord (`pkexec /usr/libexec/bugos-android-root klaarzetten`, polkit `org.bugos.android`).
   - Klaar: **Appwinkel F-Droid installeren**, **Een .apk-bestand installeren…**, Android starten of stoppen, en

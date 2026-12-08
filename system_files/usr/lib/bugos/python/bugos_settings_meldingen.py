@@ -141,7 +141,7 @@ class MeldingenPagina(Blad):
 
 class ProgrammasPagina(Blad):
     sleutel, icoon = "programmas", "apps"
-    titel_nl, titel_en = "Standaardprogramma's", "Default programs"
+    titel_nl, titel_en = "Standaard-apps", "Default apps"
     uitleg_nl = "Welk programma opent wat: internet, e-mail, foto's, muziek, video's en documenten."
     uitleg_en = "Which program opens what: internet, email, photos, music, videos and documents."
     zoekwoorden = ("standaardapps standaardprogramma standaard programma app browser internet e-mail mail foto's muziek video pdf openen met "

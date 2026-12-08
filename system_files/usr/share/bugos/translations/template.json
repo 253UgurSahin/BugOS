@@ -1831,7 +1831,7 @@
   "This file wants to add another app shop. BugOS does not do that: the Store only uses Flathub, so your apps are checked and kept up to date.": "",
   "This folder is empty": "",
   "This form is of a kind (XFA) that only works in Adobe Reader. You can still put text and your signature on it.": "",
-  "This is a Linux program from a website (AppImage). Install puts it in your start menu, with its own name and icon. You can remove it later in Settings > Installed apps.\n\nOnly install programs you trust. Also have a look in the Store: apps from there get updates by themselves.": "",
+  "This is a Linux program from a website (AppImage). Install puts it in your start menu, with its own name and icon. You can remove it later in Settings > My apps.\n\nOnly install programs you trust. Also have a look in the Store: apps from there get updates by themselves.": "",
   "This is a folder, not a file.": "",
   "This is a form, but the part to fill it in (pypdf) is missing.": "",
   "This is a form. Click a box to fill it in.": "",

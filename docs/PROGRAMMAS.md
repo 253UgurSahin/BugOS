@@ -15,7 +15,7 @@ website. Dit is wat BugOS dan doet (gebouwd 2026-11-24).
   USB-stick gekopieerd. Een nieuwere versie van hetzelfde programma vervangt de oude.
 - Naam, pictogram en vensterklasse komen uit het programma zelf (`--appimage-extract`, zonder FUSE).
 - Zonder FUSE 2 (`libfuse.so.2`) start BugOS hem uitgepakt (`APPIMAGE_EXTRACT_AND_RUN=1`). `fuse-libs` zit in het image.
-- Weghalen: **Instellingen > Geïnstalleerde apps** (daar staan ze tussen de andere apps), of `bugos-appimage verwijder <id>`.
+- Weghalen: **Instellingen > Mijn apps** (daar staan ze tussen de andere apps), of `bugos-appimage verwijder <id>`.
 
 ## Windows-programma's
 
@@ -27,7 +27,7 @@ website. Dit is wat BugOS dan doet (gebouwd 2026-11-24).
   in je browser, gratis met een Microsoft-account). Nee kiezen probeert het installatieprogramma toch.
 - **Start een programma meteen niet**, dan vraagt BugOS of je onderdelen van Microsoft wilt toevoegen.
 - **Welkom** > "Wat ga je doen?" heeft de schakelaar **Ik gebruik Microsoft Office**: dan staat Microsoft 365 meteen in het startmenu.
-- **Windows-programma's** (in het startmenu, en in Instellingen > Geïnstalleerde apps) = `bugos-windows`:
+- **Windows-programma's** (in het startmenu, en in Instellingen > Mijn apps) = `bugos-windows`:
   - je Windows-programma's, met **Verwijderen** (hun eigen verwijderprogramma, zoals in Windows);
   - **Onderdelen van Microsoft**: Visual C++ 2015-2022, .NET Framework 4.8, .NET Desktop Runtime 8,
     Microsoft-lettertypen, DirectX 9, Visual Basic 6 (via `winetricks -q`, dat ze bij Microsoft haalt);

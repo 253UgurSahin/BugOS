@@ -2,7 +2,7 @@
 
 Een AppImage is één bestand met een heel programma erin (zoals een 'portable' .exe op Windows). Zonder BugOS moet je
 het eerst 'uitvoerbaar' maken, en het komt nooit in je startmenu. Met BugOS: dubbelklik, 'Installeren', en het staat
-in het startmenu met zijn eigen naam en pictogram, en je haalt het weer weg in Instellingen > Geïnstalleerde apps.
+in het startmenu met zijn eigen naam en pictogram, en je haalt het weer weg in Instellingen > Mijn apps.
 
 - Het programma komt in ~/.local/share/bugos/appimages/<id>.AppImage (uit je home verplaatst, van een USB-stick
   gekopieerd), het pictogram in .../icons/, de starter in ~/.local/share/applications/bugos-appimage-<id>.desktop

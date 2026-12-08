@@ -6,7 +6,7 @@
     bugos-appimage start <pad> [args]    een AppImage starten (de starters in het startmenu doen dit; zonder FUSE 2
                                          pakt het hem eerst uit)
     bugos-appimage lijst                 de geïnstalleerde AppImages (id, naam)
-    bugos-appimage verwijder <id>        een geïnstalleerde AppImage weg (ook in Instellingen > Geïnstalleerde apps)
+    bugos-appimage verwijder <id>        een geïnstalleerde AppImage weg (ook in Instellingen > Mijn apps)
 
 De logica staat in /usr/lib/bugos/python/bugos_appimage.py.
 """
@@ -114,11 +114,11 @@ def venster(pad: Path) -> int:
                 self.titel.setText(t(f"{naam} installeren?", f"Install {naam}?"))
                 self.uitleg_tekst.setText(t(
                     "Dit is een Linux-programma van een website (AppImage). Met Installeren komt het in je startmenu, "
-                    "met zijn eigen naam en pictogram. Weghalen kan later in Instellingen > Geïnstalleerde apps.\n\n"
+                    "met zijn eigen naam en pictogram. Weghalen kan later in Instellingen > Mijn apps.\n\n"
                     "Installeer alleen programma's die je vertrouwt. Kijk ook even in de Winkel: daar krijgt een app "
                     "vanzelf updates.",
                     "This is a Linux program from a website (AppImage). Install puts it in your start menu, with its "
-                    "own name and icon. You can remove it later in Settings > Installed apps.\n\n"
+                    "own name and icon. You can remove it later in Settings > My apps.\n\n"
                     "Only install programs you trust. Also have a look in the Store: apps from there get updates by "
                     "themselves."))
                 self.hoofd.setText(t("Installeren", "Install"))
