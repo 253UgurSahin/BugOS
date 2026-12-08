@@ -355,12 +355,12 @@ code { font-family: var(--f-code); font-size: .9em; }
 .nul .uitleg { color: var(--nacht-tekst2); max-width: 36rem; margin: 30px auto 0; font-size: clamp(18px, 1.5vw, 20px); }
 
 /* overstappen */
-.stappen { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; counter-reset: stap; }
+.stappen { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; counter-reset: stap; }
 .stappen li { background: var(--bg2); border-radius: 24px; box-shadow: var(--tegel-rand); padding: 26px 24px 28px; display: grid; gap: 10px; align-content: start; }
 .stappen .nr { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font: 600 14px/1 var(--f-code); color: var(--tekst2); background: var(--vlak); box-shadow: var(--tegel-rand); margin-bottom: 10px; }
 .stappen li:first-child .nr { background: var(--rood); color: #fff; box-shadow: none; }
 .stappen p { color: var(--tekst2); font-size: 16.5px; }
-@media (max-width: 960px) { .stappen { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { .stappen { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 520px) { .stappen { grid-template-columns: 1fr; } }
 .win-venster { margin: clamp(56px, 7vw, 88px) auto 0; max-width: 940px; border-radius: 12px; overflow: hidden; background: #FFFFFF; border: 1px solid var(--lijn); box-shadow: var(--schaduw-groot); }
 .win-balk { display: flex; align-items: center; gap: 10px; height: 36px; padding-left: 14px; background: #F3F3F3; color: #1F1F1F; font: 400 13px/1 "Segoe UI", system-ui, sans-serif; border-bottom: 1px solid #E5E5E5; }
@@ -376,8 +376,8 @@ code { font-family: var(--f-code); font-size: .9em; }
 .sw-zij > * { position: relative; }
 .sw-merk { display: flex; align-items: center; gap: 10px; font: 650 22px/1 var(--f-display); letter-spacing: -0.02em; margin: 0 0 26px 8px; }
 .sw-merk img { width: 26px; height: 26px; }
-.sw-stappen { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 14.5px; }
-.sw-stappen li { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 10px; color: #8E929C; }
+.sw-stappen { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 14.5px; }
+.sw-stappen li { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 10px; color: #8E929C; white-space: nowrap; }
 .sw-stappen li::before { content: ""; width: 22px; height: 22px; border-radius: 50%; border: 2px solid #4A4C55; box-sizing: border-box; flex: none; }
 .sw-stappen .klaar { color: #E6E7EA; }
 .sw-stappen .klaar::before { border: 0; background: #E52F3E url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 12.5 4 4 8-9'/%3E%3C/svg%3E") center / 14px no-repeat; }
@@ -490,7 +490,7 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
 .sommen { margin-top: 14px; color: #A6ABB4; font-size: 14.5px; }
 .zelf-weten { margin-top: 18px; font-size: 16.5px; color: var(--tekst2); }
 .extra .zelf-weten { color: var(--nacht-tekst2); }
-.stap-uit { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 0 0 clamp(40px, 5vw, 64px); }
+.stap-uit { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 28px 0 clamp(40px, 5vw, 64px); }
 .stap-uit span { color: var(--tekst2); font-size: 16px; }
 
 .let-op svg { width: 18px; height: 18px; flex: none; color: #F2B544; }
@@ -889,14 +889,15 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
   <div class="wrap">
     <div class="kop-blok">
       <span class="label">Switching</span>
-      <h2 class="rv">From Windows to BugOS in four steps.</h2>
+      <h2 class="rv">From Windows to BugOS in five steps.</h2>
       <p class="lead rv">The little BugOS Switch program does the heavy lifting on your Windows computer. Nothing happens until you press a button.</p>
     </div>
     <ol class="stappen">
       <li class="rv"><span class="nr">1</span><h3>Check</h3><p>Can your computer run BugOS? BugOS Switch checks it for you.</p></li>
-      <li class="rv" style="--d:.08s"><span class="nr">2</span><h3>Bring along</h3><p>Your files, bookmarks, wallpaper, settings, Wi-Fi names and printers go to a USB drive. Passwords never do.</p></li>
-      <li class="rv" style="--d:.16s"><span class="nr">3</span><h3>Make room</h3><p>Want to keep Windows? Then BugOS Switch makes room, so BugOS fits next to it.</p></li>
-      <li class="rv" style="--d:.24s"><span class="nr">4</span><h3>Make a USB stick</h3><p>BugOS is downloaded, checked and put on a USB stick.</p></li>
+      <li class="rv" style="--d:.06s"><span class="nr">2</span><h3>Where does BugOS go?</h3><p>Instead of Windows, next to it, or on another disk. The next steps adapt to your choice.</p></li>
+      <li class="rv" style="--d:.12s"><span class="nr">3</span><h3>Make a USB stick</h3><p>BugOS is downloaded, checked and put on a USB stick of at least 8&nbsp;GB.</p></li>
+      <li class="rv" style="--d:.18s"><span class="nr">4</span><h3>Take your files</h3><p>Choose what goes along: files, bookmarks, wallpaper, settings, Wi-Fi names and printers. Passwords never do.</p></li>
+      <li class="rv" style="--d:.24s"><span class="nr">5</span><h3>Make room</h3><p>Keeping Windows? Then BugOS Switch makes it a little smaller, so BugOS fits next to it.</p></li>
     </ol>
     <div class="knoppen stap-uit rv">
       <a class="knop knop-rood" href="https://github.com/253UgurSahin/BugOS/releases/latest/download/BugOS-Switch.zip">Download BugOS Switch</a>
@@ -904,15 +905,15 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
     </div>
     <figure class="win-venster rv" style="margin-bottom:0">
       <div class="win-balk" aria-hidden="true">{{MERK:winmerk}}BugOS Switch<div class="win-knoppen"><span><svg viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor"/></svg></span><span><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" fill="none" stroke="currentColor"/></svg></span><span><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0 0 10" stroke="currentColor"/></svg></span></div></div>
-      <div class="sw" role="img" aria-label="BugOS Switch on Windows, step 1 of 4: Can my computer run BugOS? Green check marks next to 64-bit, memory, UEFI and space on C:, and a tip to choose the Nvidia version.">
+      <div class="sw" role="img" aria-label="BugOS Switch on Windows, step 1 of 5: Can my computer run BugOS? Green check marks next to 64-bit, memory, UEFI and space on C:, and a tip to choose the Nvidia version.">
         <div class="sw-zij" aria-hidden="true">
           <div class="sw-merk"><img src="assets/bugos-mark-dark.svg" alt="" width="26" height="26">BugOS</div>
-          <ol class="sw-stappen"><li class="klaar">Welcome</li><li class="nu">Check</li><li>Take your files</li><li>Make space</li><li>Make USB stick</li></ol>
-          <p class="sw-noot">Nothing happens until you press a button.</p>
+          <ol class="sw-stappen"><li class="klaar">Welcome</li><li class="nu">Check</li><li>Where does BugOS go?</li><li>Make USB stick</li><li>Choose what to take</li><li>Take your files</li><li>How to install</li></ol>
+          <p class="sw-noot">Version 2026.11.27-1</p>
         </div>
         <div class="sw-main" aria-hidden="true">
           <div class="sw-inhoud">
-            <div class="sw-stap">STEP 1 OF 4</div>
+            <div class="sw-stap">STEP 1 OF 5</div>
             <h3>Can my computer run BugOS?</h3>
             <ul class="sw-lijst">
               <li><span class="ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 12.5 4 4 8-9"/></svg></span><div><b>64-bit</b><small>Your computer is 64-bit. Good!</small></div></li>
