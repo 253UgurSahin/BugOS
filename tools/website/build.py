@@ -112,7 +112,8 @@ ZELFDE = {
     "40 GB", "Minimum", "Intel, AMD or Nvidia", "Nvidia GTX 16 or RTX", "Back", "Next", "BugOS Switch",
     "BugOS Store", "Steam", "EN", "NL", "English", "Nederlands", ".", "“", "”", "$", "#", "!",
     "BugOS for Nvidia", "Download (.iso)", "BugOS Switch (.zip)", "distrobox enter dev", "code BugOS",
-    "git clone https://github.com/253UgurSahin/BugOS", "0 trackers", "Apps", "Terminal", "trackers", "accounts", "bug", "Computer",
+    "git clone https://github.com/253UgurSahin/BugOS", "0 trackers", "Apps", "Terminal", "Menu", "Download BugOS (.iso)", "Download BugOS Switch",
+    "Fedora Media Writer", "balenaEtcher", "trackers", "accounts", "bug", "Computer",
     "computer", "Privacy", "Download (.iso)", "Internet", "Download BugOS", "BugOS 2026.11.01", "BugOS 2026.11.02",
 }
 

@@ -62,10 +62,6 @@
    "BugOS is een besturingssysteem dat niet stuk kan, zichzelf bijwerkt en niets over je verzamelt. Gemaakt voor Bugie, en net zo fijn voor gamers en ontwikkelaars."
   ],
   [
-   ">Download BugOS<",
-   ">Download BugOS<"
-  ],
-  [
    ">Read the story<",
    ">Lees het verhaal<"
   ],
@@ -76,10 +72,6 @@
   [
    ">No account</li>",
    ">Geen account</li>"
-  ],
-  [
-   ">0 trackers</li>",
-   ">0 trackers</li>"
   ],
   [
    ">Built on Universal Blue, Fedora and KDE</li>",
@@ -762,32 +754,12 @@
    "Vanaf de USB-stick: er is nog niets aan je computer veranderd."
   ],
   [
-   "For most computers and laptops, with an Intel or AMD processor.",
-   "Voor de meeste computers en laptops, met een Intel- of AMD-processor."
-  ],
-  [
    "<h3>BugOS for Nvidia</h3>",
    "<h3>BugOS voor Nvidia</h3>"
   ],
   [
-   "Do you have an Nvidia graphics card (GTX 16 or RTX)? Then the right driver is already in there.",
-   "Heb je een Nvidia-videokaart (GTX 16 of RTX)? Dan zit de juiste driver er al in."
-  ],
-  [
    "<h3>Still on Windows?</h3>",
    "<h3>Nog op Windows?</h3>"
-  ],
-  [
-   "BugOS Switch picks the right version, brings your files along and makes the USB stick for you.",
-   "BugOS Switch kiest de juiste versie, neemt je bestanden mee en maakt de USB-stick voor je."
-  ],
-  [
-   "For Windows 10 and 11",
-   "Voor Windows 10 en 11"
-  ],
-  [
-   "Already on Fedora Atomic or Bazzite?",
-   "Al op Fedora Atomic of Bazzite?"
   ],
   [
    "Switch without a USB stick. Type this in the terminal and restart:",
@@ -796,10 +768,6 @@
   [
    "data-klaar=\"Copied ✓\">Copy<",
    "data-klaar=\"Gekopieerd ✓\">Kopieer<"
-  ],
-  [
-   "<li><b>64-bit</b> computer</li>",
-   "<li><b>64-bit</b> computer</li>"
   ],
   [
    "<li><b>4 GB</b> memory</li>",
@@ -844,18 +812,6 @@
   [
    "This website uses no cookies and no tracking.",
    "Deze website gebruikt geen cookies en volgt je niet."
-  ],
-  [
-   "About 5.6 GB · 64-bit · <a",
-   "Ongeveer 5,6 GB · 64-bit · <a"
-  ],
-  [
-   "About 6 GB · 64-bit · <a",
-   "Ongeveer 6 GB · 64-bit · <a"
-  ],
-  [
-   ">Checksum</a>",
-   ">Controlegetal</a>"
   ],
   [
    "Start from a USB stick and look around first. Your computer only changes when you press \"Install BugOS\". Installing fetches BugOS over the internet, so you always get exactly the version you tried.",
@@ -1152,6 +1108,102 @@
   [
    "The Store has more apps and searches all of Flathub. You can remove any app in My apps, even Firefox and Steam.",
    "De Winkel heeft meer apps en zoekt in heel Flathub. Je kunt elke app verwijderen in Mijn apps, zelfs Firefox en Steam."
+  ],
+  [
+   "<a href=\"#weten\">Requirements</a>",
+   "<a href=\"#weten\">Wat heb je nodig</a>"
+  ],
+  [
+   "<a href=\"#vragen\">Questions</a>",
+   "<a href=\"#vragen\">Vragen</a>"
+  ],
+  [
+   "<span class=\"naar-donker\">Dark</span>",
+   "<span class=\"naar-donker\">Donker</span>"
+  ],
+  [
+   "<span class=\"naar-licht\">Light</span>",
+   "<span class=\"naar-licht\">Licht</span>"
+  ],
+  [
+   "Free, for Windows 10 and 11. Unzip it and double-click \"BugOS Switch\".",
+   "Gratis, voor Windows 10 en 11. Pak het uit en dubbelklik op \"BugOS Switch\"."
+  ],
+  [
+   "Not sure what your computer has? On Windows, <a",
+   "Weet je niet wat je computer heeft? Op Windows kijkt <a"
+  ],
+  [
+   ">BugOS Switch</a> checks it for you and says which version to pick.",
+   ">BugOS Switch</a> het voor je na en zegt welke versie je kiest."
+  ],
+  [
+   "<span class=\"aanrader\">Start here</span>",
+   "<span class=\"aanrader\">Begin hier</span>"
+  ],
+  [
+   "BugOS Switch checks your computer, picks the right version, brings your files along and makes the USB stick for you.",
+   "BugOS Switch controleert je computer, kiest de juiste versie, neemt je bestanden mee en maakt de USB-stick voor je."
+  ],
+  [
+   "Free, for Windows 10 and 11</small>",
+   "Gratis, voor Windows 10 en 11</small>"
+  ],
+  [
+   "For most computers and laptops. Pick this one unless you have an Nvidia graphics card.",
+   "Voor de meeste computers en laptops. Kies deze, tenzij je een videokaart van Nvidia hebt."
+  ],
+  [
+   "About 5.6 GB · for 64-bit computers",
+   "Ongeveer 5,6 GB · voor 64-bit computers"
+  ],
+  [
+   "For computers with an Nvidia graphics card (GTX 16 or RTX): the right driver is already in there.",
+   "Voor computers met een videokaart van Nvidia (GTX 16 of RTX): het juiste stuurprogramma zit er al in."
+  ],
+  [
+   ">Download BugOS for Nvidia (.iso)<",
+   ">Download BugOS voor Nvidia (.iso)<"
+  ],
+  [
+   "About 6 GB · for 64-bit computers",
+   "Ongeveer 6 GB · voor 64-bit computers"
+  ],
+  [
+   "Downloaded a .iso file? Put it on a USB stick with <a",
+   "Een .iso-bestand gedownload? Zet het op een USB-stick met <a"
+  ],
+  [
+   ">balenaEtcher</a>, then start your computer from the stick.",
+   ">balenaEtcher</a> en start je computer daarna vanaf de stick."
+  ],
+  [
+   "Media Writer</a> or <a",
+   "Media Writer</a> of <a"
+  ],
+  [
+   "For experts: already on Fedora Atomic or Bazzite?",
+   "Voor kenners: zit je al op Fedora Atomic of Bazzite?"
+  ],
+  [
+   "Check a download: <a",
+   "Een download controleren: <a"
+  ],
+  [
+   ">checksum of BugOS</a> · <a",
+   ">controlegetal van BugOS</a> · <a"
+  ],
+  [
+   ">checksum of BugOS for Nvidia</a>",
+   ">controlegetal van BugOS voor Nvidia</a>"
+  ],
+  [
+   "<p class=\"zelf-weten\">Not sure? <a",
+   "<p class=\"zelf-weten\">Twijfel je? <a"
+  ],
+  [
+   ">BugOS Switch</a> checks it for you.</p>",
+   ">BugOS Switch</a> kijkt het voor je na.</p>"
   ]
  ]
 }
