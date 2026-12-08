@@ -78,8 +78,8 @@
    ">Gebouwd op Universal Blue, Fedora en KDE</li>"
   ],
   [
-   "The BugOS desktop: the start menu with a 'Good afternoon' greeting and pinned apps, next to the BugOS Store, on the red Dot wallpaper.",
-   "Het BugOS-bureaublad: het startmenu met de groet 'Goedemiddag' en vastgezette apps, naast de BugOS Winkel, op de rode Stip-achtergrond."
+   "The BugOS desktop: the start menu with a 'Good morning' greeting, pinned apps and recently opened files, in front of the BugOS Store, with the taskbar below, on the red Dot wallpaper.",
+   "Het BugOS-bureaublad: het startmenu met de groet 'Good morning', vastgezette apps en recent geopende bestanden, voor de BugOS Winkel, met de taakbalk eronder, op de rode Dot-achtergrond."
   ],
   [
    "<b>Updated last night</b><small>Nothing for you to do.</small>",
@@ -282,8 +282,8 @@
    ">Voor gamers<"
   ],
   [
-   "The quick menu with big buttons for Wi-Fi, Bluetooth, game mode, dark, do not disturb and mute, and a volume slider. Dark is on.",
-   "Het snelmenu met grote knoppen voor wifi, bluetooth, game-modus, donker, niet storen en geluid uit, en een volumeschuif. Donker staat aan."
+   "The quick menu with buttons for Wi-Fi, Bluetooth, do not disturb, night light, dark and game mode, sliders for volume and brightness, and the battery. Wi-Fi, Bluetooth and dark are on.",
+   "Het snelmenu met knoppen voor wifi, Bluetooth, niet storen, nachtlampje, donker en game-modus, schuiven voor volume en helderheid, en de batterij. Wifi, Bluetooth en donker staan aan."
   ],
   [
    "<h3>Time to code.</h3>",
@@ -398,8 +398,8 @@
    "Open het startmenu en typ wat je zoekt: een app of een instelling."
   ],
   [
-   "The start menu: a greeting, a search box for apps and settings, pinned apps, and buttons to lock, sign out, restart and shut down.",
-   "Het startmenu: een groet, een zoekvak voor apps en instellingen, vastgezette apps, en knoppen om te vergrendelen, af te melden, opnieuw op te starten en af te sluiten."
+   "The start menu: a greeting, a search box for apps and settings, pinned apps, recently opened files, and buttons to lock, sign out, restart and shut down.",
+   "Het startmenu: een groet, een zoekvak voor apps en instellingen, vastgezette apps, recent geopende bestanden, en knoppen om te vergrendelen, af te melden, opnieuw op te starten en uit te zetten."
   ],
   [
    "<h3>Windows programs</h3>",
