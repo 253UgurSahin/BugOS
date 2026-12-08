@@ -1,26 +1,33 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-    BugOS Switch - van Windows naar BugOS, in vier simpele stappen.
+    BugOS Switch - van Windows naar BugOS, met één USB-stick voor alles.
 
 .DESCRIPTION
-    Jip-en-Janneke:
-      1. Controleren  - kan deze computer BugOS draaien?
-      2. USB-stick    - BugOS op een USB-stick zetten (die blijft bruikbaar in
-                        Windows: een exFAT-schijf BUGOS, zie 4b hieronder).
-      3. Meenemen     - eerst kiezen wat meegaat (Kies wat meegaat: vinkjes per map,
-                        per browserprofiel en per soort instelling, regels voor wat
-                        thuisblijft zoals *node*, en hoe groot de USB-schijf moet
-                        zijn), dan je documenten, foto's, muziek, video's, bureaublad,
-                        downloads, bladwijzers en achtergrond naar een USB-schijf
-                        (ook de BugOS-stick), plus je instellingen, de NAMEN van
-                        je wifi-netwerken, je netwerkprinters en een lijstje van
-                        je programma's (formaat 2, zie FORMAT.md). Nooit
-                        wachtwoorden.
-      4. Waar komt BugOS? - in plaats van Windows, ernaast (dan maakt deze stap
-                        Windows wat kleiner) of op een andere schijf.
-    In de code heten de pagina's nog naar hun oude plek (2 meenemen, 3 ruimte, 4 stick, 7 kiezen); de volgorde
-    staat bij Get-Volgorde.
+    Jip-en-Janneke (de volgorde staat bij Get-Volgorde):
+      1. Controleren      - kan deze computer BugOS draaien?
+      2. Kies wat meegaat - vinkjes per map, per browserprofiel en per soort instelling,
+                            regels voor wat thuisblijft zoals *node*. Hier zie je ook
+                            meteen hoe groot je USB-stick moet zijn: BugOS zelf PLUS
+                            je bestanden, want alles komt op één stick. Is de stick
+                            die erin zit te klein, dan zegt deze stap dat al.
+      3. USB-stick maken  - BugOS op de stick zetten (die blijft bruikbaar in Windows:
+                            een exFAT-schijf BUGOS, zie 4b hieronder). Verplicht: zonder
+                            BugOS-stick kun je niet verder. Staat er al een backup van je
+                            bestanden op de stick, dan bewaart de Switch die zolang op
+                            deze computer en zet hem daarna terug.
+      4. Meenemen         - je documenten, foto's, muziek, video's, bureaublad, downloads,
+                            bladwijzers en achtergrond naar de BugOS-stick, plus je
+                            instellingen, de NAMEN van je wifi-netwerken, je netwerkprinters
+                            en een lijstje van je programma's (formaat 2, zie FORMAT.md).
+                            Nooit wachtwoorden.
+      5. Zo installeer je - waar BugOS komt (in plaats van Windows, ernaast of op een andere
+                            schijf) kies je pas in het installatieprogramma op de stick.
+                            Dat kan zelf Windows kleiner maken ('Eerst ruimte maken').
+    Wens van de eigenaar (2026-11-30): de oude stap 'Waar komt BugOS?' en 'Ruimte maken' zijn weg. Die keuze veranderde
+    het aantal stappen onderweg (eerst 'stap 2 van 6', later 'stap 4 van 5'), en de stick moest toch altijd gemaakt
+    worden. Eerst kiezen wat meegaat en dán de stick maken: zo weet de Switch hoe groot de stick moet zijn.
+    In de code heten de pagina's naar hun naam (welkom, controle, kiezen, stick, bestanden, einde), zie $script:Bladen.
 
     Starten: dubbelklik op "Start BugOS Switch.bat".
 
@@ -29,18 +36,17 @@
 
 param(
     # Alleen intern gebruikt: dezelfde stap opnieuw starten als beheerder.
-    [ValidateSet('', 'Krimp', 'Usb', 'Herstel', 'Foto', 'Zelftest')] [string] $Taak = '',
-    [int] $KrimpGB = 0,
+    [ValidateSet('', 'Usb', 'Herstel', 'Foto', 'Zelftest')] [string] $Taak = '',
     [string] $IsoPad = '',
     [int] $SchijfNummer = -1,
-    # Welke schijf het precies moet zijn (gekozen in stap 4): na eruit halen/insteken kan een andere hetzelfde nummer krijgen (U370).
+    # Welke schijf het precies moet zijn (gekozen bij 'USB-stick maken'): na eruit halen/insteken kan een andere hetzelfde
+    # nummer krijgen (U370).
     [string] $SchijfId = '',
-    # Hoe de stick gemaakt wordt: 'bruikbaar' (exFAT, blijft bruikbaar in Windows) of 'heel' (de ISO rauw, oude manier).
-    [ValidateSet('bruikbaar', 'heel')] [string] $Manier = 'bruikbaar',
     # Waar een beheerder-taak zijn voortgang neerzet (het hoofdvenster leest het; zo blijft dat venster bewegen).
     [string] $VoortgangBestand = '',
-    # Waar BugOS komt (stap 2), voor op de stick: vervang, naast of ander.
-    [ValidateSet('', 'vervang', 'naast', 'ander')] [string] $Keuze = '',
+    # Alleen bij -Taak Usb: staat er al een backup (de map BugOS-Switch) op de stick, dan zet de taak die eerst in deze
+    # map op de computer, maakt de stick, en zet hem daarna terug. Leeg = er is niets te bewaren (of het past niet).
+    [string] $BewaarMap = '',
     # Alleen voor de zelftest op GitHub: ook een nep-schijf uit een bestand (VHD) mag, nooit een echte vaste schijf.
     [switch] $TestSchijf,
     # Taal kiezen (nl of en). Leeg = de taal van Windows.
@@ -54,7 +60,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 # Welke versie dit is: staat in de titelbalk en onderin de zijbalk, zodat je ziet of je de nieuwste hebt.
-$script:Versie = '2026.11.27-1'
+$script:Versie = '2026.11.30-1'
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -1082,6 +1088,13 @@ function Invoke-Meenemen([string] $doelSchijf, [scriptblock] $Voortgang) {
     # mappen, en daarna: extra mappen, lettertypen, e-mail, bladwijzers, het Firefox-profiel, de achtergrond, en
     # instellingen/wifi/printers/programma's.
     $aantal = $script:Mappen.Count + 8
+    # De balk gaat bij elk onderdeel een stukje verder, maar de tekst ('Firefox meenemen...') verandert alleen als dat
+    # onderdeel er echt is en een vinkje heeft. Met een lege tekst houdt het venster de vorige tekst (zie Start-Werk).
+    # Zo staat er nooit 'Firefox meenemen...' op een computer zonder Firefox (gemeld door de eigenaar, 2026-11-30).
+    $meld = {
+        param([bool] $echt, [string] $tekst)
+        & $Voortgang ([int](100 * $stap / $aantal)) $(if ($echt) { $tekst } else { '' })
+    }
     $stap++
     & $Voortgang ([int](100 * $stap / $aantal)) (T 'Opruimen wat niet meer mee moet...' 'Cleaning up what no longer goes along...')
     $null = Remove-OudeResten $doel
@@ -1119,7 +1132,7 @@ function Invoke-Meenemen([string] $doelSchijf, [scriptblock] $Voortgang) {
     # extra mappen hebben gehad: die blijven op de schijf staan, maar BugOS kijkt alleen naar wat in de JSON staat.
     # De namen tellen over ALLE extra mappen (ook zonder vinkje), zodat een map steeds dezelfde naam houdt.
     $stap++
-    & $Voortgang ([int](100 * $stap / $aantal)) (T 'Kopiëren: je andere mappen...' 'Copying: your other folders...')
+    & $meld ([bool]@($mee | Where-Object { $_.Extra }).Count) (T 'Kopiëren: je andere mappen...' 'Copying: your other folders...')
     $extra = New-Object System.Collections.Generic.List[object]
     $gebruikt = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     foreach ($e in $script:ExtraMappen) {
@@ -1133,9 +1146,9 @@ function Invoke-Meenemen([string] $doelSchijf, [scriptblock] $Voortgang) {
 
     # Je eigen lettertypen (alleen die jij installeerde, niet die van Windows).
     $stap++
-    & $Voortgang ([int](100 * $stap / $aantal)) (T 'Lettertypen meenemen...' 'Taking fonts...')
     $letters = @()
     if (Test-Mee 'lettertypen') { $letters = @(Get-Lettertypen) }
+    & $meld ($letters.Count -gt 0) (T 'Lettertypen meenemen...' 'Taking fonts...')
     if ($letters.Count -gt 0) {
         $lmap = Join-Path $doel 'Lettertypen'
         New-Item -ItemType Directory -Force -Path $lmap | Out-Null
@@ -1144,10 +1157,12 @@ function Invoke-Meenemen([string] $doelSchijf, [scriptblock] $Voortgang) {
 
     # E-mail: je Thunderbird (zonder wachtwoorden), en Outlook-mailbestanden (.pst) die niet al in Documenten staan.
     $stap++
-    & $Voortgang ([int](100 * $stap / $aantal)) (T 'E-mail meenemen...' 'Taking e-mail...')
     $tbProfiel = $null
     $tb = $null
     if (Test-Mee 'thunderbird') { $tb = Get-ThunderbirdProfiel }
+    $outlook = @()
+    if (Test-Mee 'outlook') { $outlook = @(Get-OutlookBestanden) }
+    & $meld ([bool]$tb -or $outlook.Count -gt 0) (T 'E-mail meenemen...' 'Taking e-mail...')
     if ($tb) {
         try {
             Copy-ThunderbirdProfiel $tb.Pad (Join-Path (Join-Path $doel 'Thunderbird') $tb.Profiel)
@@ -1155,8 +1170,6 @@ function Invoke-Meenemen([string] $doelSchijf, [scriptblock] $Voortgang) {
         } catch { Write-Verbose 'Thunderbird niet gekopieerd.' }
     }
     $pst = New-Object System.Collections.Generic.List[string]
-    $outlook = @()
-    if (Test-Mee 'outlook') { $outlook = @(Get-OutlookBestanden) }
     if ($outlook.Count -gt 0) {
         $omap = Join-Path $doel 'Outlook'
         New-Item -ItemType Directory -Force -Path $omap | Out-Null
@@ -1206,12 +1219,13 @@ function Invoke-Meenemen([string] $doelSchijf, [scriptblock] $Voortgang) {
         } catch { Write-Verbose "Bladwijzers van Firefox-profiel $($p.Profiel) niet gelukt." }
     }
 
-    # Het standaardprofiel van Firefox (alleen als Windows Firefox heeft), zonder wachtwoorden en cookies.
+    # Het standaardprofiel van Firefox (alleen als Windows Firefox heeft), zonder wachtwoorden en cookies. De tekst
+    # 'Firefox meenemen...' alleen als er echt een Firefox is (eigenaar: 'ik heb geen Firefox', maar het stond er wel).
     $stap++
-    & $Voortgang ([int](100 * $stap / $aantal)) (T 'Firefox meenemen...' 'Taking Firefox...')
     $script:FirefoxOverslagen = @()
     $firefoxProfiel = $null
     $standaard = @($firefox | Where-Object { $_.Standaard }) | Select-Object -First 1
+    & $meld ([bool]$standaard -and (Test-Mee 'firefox')) (T 'Firefox meenemen...' 'Taking Firefox...')
     if ($standaard -and (Test-Mee 'firefox')) {
         try {
             $script:FirefoxOverslagen = @(Copy-FirefoxProfiel $standaard.Pad (Join-Path (Join-Path $doel 'Firefox') $standaard.Profiel))
@@ -1221,7 +1235,7 @@ function Invoke-Meenemen([string] $doelSchijf, [scriptblock] $Voortgang) {
 
     # De bureaubladachtergrond, zodat BugOS meteen vertrouwd voelt.
     $stap++
-    & $Voortgang ([int](100 * $stap / $aantal)) (T 'Achtergrond meenemen...' 'Taking wallpaper...')
+    & $meld ((Test-Mee 'achtergrond') -and (Test-Path -LiteralPath $script:AchtergrondBestand)) (T 'Achtergrond meenemen...' 'Taking wallpaper...')
     if ((Test-Mee 'achtergrond') -and (Test-Path -LiteralPath $script:AchtergrondBestand)) { Copy-Item -LiteralPath $script:AchtergrondBestand -Destination (Join-Path $doel 'achtergrond.jpg') -Force }
 
     # Instellingen, wifi-namen, netwerkprinters en het lijstje programma's. Elk onderdeel apart: lukt er één niet
@@ -1274,25 +1288,12 @@ function Invoke-Meenemen([string] $doelSchijf, [scriptblock] $Voortgang) {
     & $Voortgang 100 (T 'Klaar!' 'Done!')
 }
 
-# ======================================================== 3. RUIMTE MAKEN ==
-
-function Get-KrimpMogelijk {
-    $part = Get-Partition -DriveLetter C
-    $grens = Get-PartitionSupportedSize -DriveLetter C
-    $kanWeg = [math]::Floor(($part.Size - $grens.SizeMin) / 1GB) - 10   # 10 GB marge voor Windows
-    return [math]::Max(0.0, [double]$kanWeg)
-}
-
-function Invoke-Krimp([int] $gb) {
-    $part = Get-Partition -DriveLetter C
-    $nieuw = $part.Size - ([int64]$gb * 1GB)
-    Resize-Partition -DriveLetter C -Size $nieuw
-}
-
 # ========================================================== 4. USB-STICK ==
+# (Vroeger stond hier '3. Ruimte maken': Windows kleiner maken voor BugOS ernaast. Dat doet het installatieprogramma op
+# de stick nu zelf, met 'Eerst ruimte maken' na 'De schijf delen met Windows of een ander systeem'.)
 
 function Test-UsbLetter([object] $logisch) {
-    # Hangt deze schijfletter aan een USB-schijf? Eerst zoals stap 4 (Get-Disk: BusType USB, ook voor snelle
+    # Hangt deze schijfletter aan een USB-schijf? Eerst zoals 'USB-stick maken' (Get-Disk: BusType USB, ook voor snelle
     # USB-SSD's die zich als SCSI melden) (U296); lukt dat niet (geen beheerdersrechten), dan via WMI (U284).
     try {
         $bus = (Get-Partition -DriveLetter $logisch.DeviceID.Substring(0, 1) -ErrorAction Stop | Get-Disk -ErrorAction Stop).BusType
@@ -1313,53 +1314,60 @@ function Get-UsbSchijven {
     Get-Disk | Where-Object { $_.BusType -eq 'USB' -and $_.Size -gt 7GB -and -not $_.IsBoot -and -not $_.IsSystem }
 }
 
-function Test-SwitchBestanden([int] $nummer) {
-    # Heeft een partitie op deze schijf de map BugOS-Switch met bugos-switch.json (uit stap 2)?
+function Get-SwitchBackup([int] $nummer) {
+    # Staat er op deze schijf (een USB-stick) al een backup van je bestanden: de map BugOS-Switch met bugos-switch.json?
+    # Geeft het pad van die map (bijv. 'E:\BugOS-Switch'), of $null. Gebruikt bij 'USB-stick maken': die wist de stick,
+    # dus een backup die erop staat, moet eerst veilig (U095: vroeger weigerde de Switch dan; nu bewaart hij hem).
     foreach ($p in @(Get-Partition -DiskNumber $nummer -ErrorAction SilentlyContinue)) {
-        if ("$($p.DriveLetter)" -match '^[A-Za-z]$' -and (Test-Path -LiteralPath "$($p.DriveLetter):\BugOS-Switch\bugos-switch.json")) { return $true }
+        if ("$($p.DriveLetter)" -match '^[A-Za-z]$') {
+            $map = "$($p.DriveLetter):\BugOS-Switch"
+            if (Test-Path -LiteralPath (Join-Path $map 'bugos-switch.json')) { return $map }
+        }
     }
-    return $false
+    return $null
 }
 
-function Write-IsoNaarSchijf([string] $iso, [int] $nummer, [scriptblock] $Voortgang, [string] $id = '') {
-    $schijf = Get-Disk -Number $nummer
-    if ($schijf.BusType -ne 'USB' -or $schijf.IsBoot -or $schijf.IsSystem) {
-        throw (T 'Veiligheidsstop: dit is geen USB-stick.' 'Safety stop: this is not a USB stick.')
-    }
-    if ($id -and "$($schijf.UniqueId)" -ne $id) {
-        throw (T 'Veiligheidsstop: dit is niet meer de USB-stick die je koos. Kies hem opnieuw.' 'Safety stop: this is no longer the USB stick you chose. Choose it again.')
-    }
-    $grootte = (Get-Item -LiteralPath $iso).Length
-    if ($grootte -gt $schijf.Size) { throw (T 'De USB-stick is te klein.' 'The USB stick is too small.') }
+function Test-SwitchBestanden([int] $nummer) {
+    # Kort: staat er een backup op deze schijf? (Zie Get-SwitchBackup.)
+    return [bool](Get-SwitchBackup $nummer)
+}
 
-    # Alles van de stick halen, zodat Windows hem niet meer vasthoudt.
-    & $Voortgang 0 (T 'USB-stick leegmaken...' 'Erasing USB stick...')
-    Clear-Disk -Number $nummer -RemoveData -RemoveOEM -Confirm:$false
-    Start-Sleep -Seconds 2
+# Wat BugOS zelf op de stick inneemt als we de ISO nog niet kennen: een schatting met ruim marge (de ISO is nu zo'n
+# 4,7 GB; het opstartdeel en de marge erbij). Zodra je een ISO kiest, rekenen we met de echte grootte.
+$script:BugOSSchatting = 6.5e9
+# De echte grootte van de gekozen ISO (alles wat erop staat), gezet door 'USB-stick maken' zodra je een ISO kiest.
+$script:IsoGrootte = 0L
 
-    $blok = 4MB
-    $buffer = New-Object byte[] $blok
-    $bronStroom = [System.IO.File]::OpenRead($iso)
-    $uit = New-Object System.IO.FileStream("\\.\PhysicalDrive$nummer", [System.IO.FileMode]::Open, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite, $blok, [System.IO.FileOptions]::WriteThrough)
+function Get-BugOSRuimte {
+    # Hoeveel ruimte BugOS zelf op de stick nodig heeft, in bytes. Met een gekozen ISO: de echte grootte van wat erop
+    # komt plus het opstartdeel en wat marge (zie Write-BugOSStick: minstens 256 MB voor het opstartdeel). Zonder ISO:
+    # de schatting hierboven, zodat de maat nooit te krap uitvalt.
+    if ($script:IsoGrootte -gt 0) { return [double]$script:IsoGrootte + 512MB }
+    return $script:BugOSSchatting
+}
+
+function Test-PastOpStick([int64] $schijfBytes, [int64] $bestanden, [double] $bugos) {
+    # Past BugOS plus je bestanden op een stick van $schijfBytes (de echte grootte, zoals Windows hem meet)? Met dezelfde
+    # marge als Get-UsbAdvies: 10 procent en 256 MB op je bestanden (kleine bestanden nemen op een grote stick meer
+    # plek in dan ze groot zijn), en BugOS zelf zonder marge (daar zit hij al in).
+    return ([double]$schijfBytes -ge ([double]$bestanden * 1.10 + 256MB + $bugos))
+}
+
+function Get-BugOSStickVolume([switch] $Test) {
+    # De BugOS-stick die nu in de computer zit: de schijf BUGOS met de map LiveOS (die maakte 'USB-stick maken').
+    # Alleen een schijf aan USB telt (Test-UsbLetter), zodat een toevallige schijf die ook BUGOS heet niet meedoet.
+    # -Test: alleen voor de zelftest op GitHub, waar de 'stick' een nep-schijf uit een bestand is (niet aan USB).
+    # Geeft Letter ('E:'), Vrij (vrije bytes) en Grootte (bytes van de hele schijf BUGOS), of $null als er geen is.
     try {
-        $geschreven = 0L
-        while (($n = $bronStroom.Read($buffer, 0, $blok)) -gt 0) {
-            if ($n % 512 -ne 0) {
-                # Schijven willen hele sectoren: het laatste stukje aanvullen met nullen.
-                $vol = [int]([math]::Ceiling($n / 512) * 512)
-                [Array]::Clear($buffer, $n, $vol - $n)
-                $n = $vol
-            }
-            $uit.Write($buffer, 0, $n)
-            $geschreven += $n
-            & $Voortgang ([int](100 * $geschreven / $grootte)) (T "Schrijven: $([math]::Round($geschreven / 1GB, 1)) van $([math]::Round($grootte / 1GB, 1)) GB" "Writing: $([math]::Round($geschreven / 1GB, 1)) of $([math]::Round($grootte / 1GB, 1)) GB")
+        foreach ($v in @(Get-Volume -ErrorAction Stop | Where-Object { $_.FileSystemLabel -eq $script:StickLabel -and "$($_.DriveLetter)" -match '^[A-Za-z]$' })) {
+            $letter = "$($v.DriveLetter):"
+            if (-not (Test-Path -LiteralPath "$letter\LiveOS\squashfs.img")) { continue }
+            $logisch = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$letter'" -ErrorAction SilentlyContinue
+            if (-not $Test -and $logisch -and -not (Test-UsbLetter $logisch)) { continue }
+            return [pscustomobject]@{ Letter = $letter; Vrij = [int64]$v.SizeRemaining; Grootte = [int64]$v.Size }
         }
-        $uit.Flush()
-    } finally {
-        $uit.Dispose()
-        $bronStroom.Dispose()
-    }
-    Update-HostStorageCache -ErrorAction SilentlyContinue
+    } catch { Write-Verbose 'Kon de schijven niet bekijken.' }
+    return $null
 }
 
 # ------------------------------------------------- 4b. een stick die in Windows bruikbaar blijft --
@@ -1576,7 +1584,18 @@ function Get-Letter([int] $nummer, [int] $deel) {
     throw (T 'Windows gaf de USB-stick geen stationsletter. Haal hem eruit, steek hem er weer in en probeer het opnieuw.' 'Windows did not give the USB stick a drive letter. Unplug it, plug it in again and try again.')
 }
 
-function Write-BugOSStick([string] $iso, [int] $nummer, [scriptblock] $Voortgang, [string] $id = '', [switch] $Test, [string] $Plek = '') {
+function Copy-Backup([string] $van, [string] $naar) {
+    # Een backup (de map BugOS-Switch) in zijn geheel kopiëren, met robocopy: die kan lange paden en houdt de datums.
+    # /E: ook lege mappen; /R:1 /W:1: niet eindeloos opnieuw proberen bij een bestand dat niet wil. Robocopy geeft 0-7
+    # als het gelukt is (8 en hoger: er ging iets mis).
+    $null = & robocopy.exe $van $naar /E /COPY:DAT /DCOPY:T /R:1 /W:1 /NFL /NDL /NJH /NJS /NP
+    if ($LASTEXITCODE -ge 8) { throw (T "Je backup kopiëren lukte niet (van $van naar $naar)." "Copying your backup failed (from $van to $naar).") }
+}
+
+function Write-BugOSStick([string] $iso, [int] $nummer, [scriptblock] $Voortgang, [string] $id = '', [switch] $Test, [string] $Bewaar = '') {
+    # BugOS op de stick, zo dat hij in Windows bruikbaar blijft (zie 4b). Met -Bewaar: een backup die al op de stick
+    # staat (de map BugOS-Switch), eerst in die map op de computer zetten, en na het schrijven weer terug op de stick.
+    # Zo raak je hem niet kwijt als je de stick (opnieuw) maakt nadat je je bestanden er al op had gezet.
     & $Voortgang -1 (T 'Het BugOS-bestand nakijken...' 'Checking the BugOS file...')
     $info = Get-IsoStickInfo $iso
     if (-not $info.Bruikbaar) { throw (T 'Deze BugOS-versie kan nog niet op een stick die bruikbaar blijft. Download de nieuwste BugOS.' 'This BugOS version cannot go on a stick that stays usable yet. Download the newest BugOS.') }
@@ -1591,6 +1610,18 @@ function Write-BugOSStick([string] $iso, [int] $nummer, [scriptblock] $Voortgang
     $efiMB = [int64][math]::Max(256.0, [math]::Ceiling(($efiBytes * 1.15 + 32MB) / 64MB) * 64)
     $squash = Get-IsoGrootte $kaart 'LiveOS/squashfs.img'
     if ($squash + $efiMB * 1MB + 256MB -gt $schijf.Size) { throw (T 'De USB-stick is te klein.' 'The USB stick is too small.') }
+
+    # De backup eerst veilig op de computer, VOOR er iets gewist wordt. Lukt dat niet, dan stopt alles hier en staat de
+    # stick er nog precies zo bij als eerst.
+    $backup = $null
+    if ($Bewaar) {
+        $backup = Get-SwitchBackup $nummer
+        if ($backup) {
+            & $Voortgang -1 (T 'Je backup even op deze computer bewaren...' 'Keeping your backup on this computer for a moment...')
+            if (Test-Path -LiteralPath $Bewaar) { Remove-Item -LiteralPath $Bewaar -Recurse -Force }
+            Copy-Backup $backup $Bewaar
+        }
+    }
 
     & $Voortgang -1 (T 'USB-stick leegmaken...' 'Erasing USB stick...')
     Clear-Stick $nummer
@@ -1619,11 +1650,9 @@ function Write-BugOSStick([string] $iso, [int] $nummer, [scriptblock] $Voortgang
     Copy-UitIso $kaart 'LiveOS/squashfs.img' (Join-Path $dataLetter 'LiveOS\squashfs.img') $teller $Voortgang
     $uitleg = (T "Dit is je BugOS-stick.`r`n`r`nStart je computer van deze stick om BugOS te proberen of te installeren.`r`nJe kunt er gewoon ook je eigen bestanden op zetten. Laat alleen de map LiveOS staan.`r`n`r`nWil je de stick weer helemaal leeg? Gebruik 'Stick leeg maken' in BugOS Switch.`r`n" "This is your BugOS stick.`r`n`r`nStart your computer from this stick to try or install BugOS.`r`nYou can also put your own files on it. Just leave the LiveOS folder alone.`r`n`r`nWant the stick completely empty again? Use 'Empty the stick' in BugOS Switch.`r`n")
     [System.IO.File]::WriteAllText((Join-Path $dataLetter (T 'Over deze BugOS-stick.txt' 'About this BugOS stick.txt')), $uitleg, [System.Text.Encoding]::UTF8)
-    # Je keuze uit stap 2 (waar BugOS komt), zodat BugOS die bij het installeren kan laten zien.
-    if ($Plek) {
-        $keuzeJson = @{ formaat = 1; plek = $Plek; switch = $script:Versie } | ConvertTo-Json -Compress
-        [System.IO.File]::WriteAllText((Join-Path $dataLetter 'BugOS-keuze.json'), $keuzeJson, (New-Object System.Text.UTF8Encoding($false)))
-    }
+    # (Hier kwam vroeger BugOS-keuze.json: de keuze uit de oude stap 'Waar komt BugOS?'. Niets in BugOS las die; de keuze
+    # maak je nu in het installatieprogramma zelf.)
+
 
     & $Voortgang -1 (T 'Afronden...' 'Finishing...')
     # Het opstartdeel verbergen: type EF (EFI). Windows laat zo'n deel niet zien; de computer start er juist van.
@@ -1638,6 +1667,18 @@ function Write-BugOSStick([string] $iso, [int] $nummer, [scriptblock] $Voortgang
         Remove-Item -LiteralPath $bestand -Force -ErrorAction SilentlyContinue
     }
     Update-HostStorageCache -ErrorAction SilentlyContinue
+
+    # Pas nu (de stick is af en het opstartdeel verborgen) de backup terug op de stick. Lukt dat niet (bijv. de stick is toch te vol), dan blijft hij op de computer staan en
+    # zeggen we waar: weggooien doen we hem dan nooit.
+    if ($backup) {
+        & $Voortgang -1 (T 'Je backup terugzetten op de stick...' 'Putting your backup back on the stick...')
+        try {
+            Copy-Backup $Bewaar (Join-Path $dataLetter 'BugOS-Switch')
+        } catch {
+            throw (T "BugOS staat op de stick, maar je backup paste er niet meer bij. Hij staat veilig op deze computer, in $Bewaar. Zet je bestanden opnieuw op de stick in de stap 'Bestanden meenemen' (zet eventueel iets uit), daarna mag die map weg." "BugOS is on the stick, but your backup no longer fit. It is safe on this computer, in $Bewaar. Put your files on the stick again in the step 'Take your files' (untick something if needed); after that, that folder may go.")
+        }
+        Remove-Item -LiteralPath $Bewaar -Recurse -Force -ErrorAction SilentlyContinue
+    }
     & $Voortgang 100 (T 'Klaar.' 'Done.')
     return $dataLetter
 }
@@ -2210,11 +2251,12 @@ ovLUnl0L5eQZEbTp/9k=
 '@
 
 # ==================================================== beheerder-taken =====
-# Het programma start zichzelf opnieuw als beheerder voor stap 3 en 4.
+# Het programma start zichzelf opnieuw als beheerder voor de USB-stick (maken en weer leeg maken).
 
 # Windows en BugOS naast elkaar: Windows houdt de klok van de pc in de lokale tijd, BugOS (zoals Linux) in UTC. Dan loopt
-# na elke wissel de klok aan een kant 1 of 2 uur verkeerd. Windows ook UTC laten gebruiken (U446). Bij 'Ruimte maken' en
-# bij het maken van de USB-stick (die stap doet iedereen, ook wie BugOS op een tweede schijf zet) (U453).
+# na elke wissel de klok aan een kant 1 of 2 uur verkeerd. Windows ook UTC laten gebruiken (U446). Bij het maken van de
+# USB-stick: die stap doet iedereen (hij is verplicht), ook wie BugOS later naast Windows of op een tweede schijf zet
+# (U453). Vroeger ook bij 'Ruimte maken', maar die stap is weg (het installatieprogramma maakt nu zelf ruimte).
 # Onschuldig als Windows later alleen draait (Windows 10/11 kunnen dit gewoon).
 function Set-KlokUtc {
     try { Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\TimeZoneInformation' -Name 'RealTimeIsUniversal' -Value 1 -Type DWord -ErrorAction Stop } catch { Write-Verbose 'Klok niet op UTC gezet.' }
@@ -2232,7 +2274,7 @@ function Schrijf-Voortgang([string] $pad, [hashtable] $staat) {
     } catch { Write-Verbose 'Voortgang niet geschreven.' }
 }
 
-if ($Taak -in 'Krimp', 'Usb', 'Herstel') {
+if ($Taak -in 'Usb', 'Herstel') {
     # Een beheerder-taak draait onzichtbaar; het hoofdvenster laat de voortgang zien (uit $VoortgangBestand).
     $script:LaatsteMelding = [DateTime]::MinValue
     $script:LaatsteStap = ''
@@ -2256,14 +2298,10 @@ if ($Taak -in 'Krimp', 'Usb', 'Herstel') {
     }
     try {
         switch ($Taak) {
-            'Krimp' {
-                & $melden -1 (T 'Windows kleiner maken... Dit kan een paar minuten duren.' 'Shrinking Windows... This can take a few minutes.')
-                Invoke-Krimp $KrimpGB
-                Set-KlokUtc
-            }
             'Usb' {
-                if ($Manier -eq 'heel') { Write-IsoNaarSchijf $IsoPad $SchijfNummer $melden $SchijfId }
-                else { [void](Write-BugOSStick $IsoPad $SchijfNummer $melden $SchijfId -Test:$TestSchijf -Plek $Keuze) }
+                # Altijd een stick die in Windows bruikbaar blijft: daar komen je bestanden straks ook op. (De oude manier,
+                # de ISO rauw op de stick, is weg: dan paste er niets meer bij.)
+                [void](Write-BugOSStick $IsoPad $SchijfNummer $melden $SchijfId -Test:$TestSchijf -Bewaar $BewaarMap)
                 Set-KlokUtc
             }
             'Herstel' { [void](Reset-Stick $SchijfNummer $melden $SchijfId -Test:$TestSchijf) }
@@ -2348,7 +2386,7 @@ $form.AcceptButton = $verder
 # Het venster liep vast: alles (kijken wat er mee gaat, kopiëren, downloaden, controleren, de stick maken) gebeurde in
 # het venster zelf. Dan tekent Windows het niet meer en zegt het 'Reageert niet'. Nu loopt zwaar werk ernaast:
 #   - Start-Werk: in een eigen 'runspace' (een tweede PowerShell in hetzelfde programma), met de functies hierboven;
-#   - Start-BeheerderTaak: als beheerder (stap 3 en 4), onzichtbaar; die schrijft zijn voortgang in een bestand.
+#   - Start-BeheerderTaak: als beheerder (de USB-stick maken of leeg maken), onzichtbaar; die schrijft zijn voortgang in een bestand.
 # Een klokje kijkt elke 0,12 seconde hoe ver het is: de balk beweegt (ook als we niet weten hoeveel procent), de tekst
 # zegt wat er gebeurt, en Terug/Volgende staan uit zolang er iets loopt dat je niet mag onderbreken.
 
@@ -2378,11 +2416,18 @@ function Test-Bezig {
     return $false
 }
 
+function Test-MagVerder {
+    # Mag je naar de volgende stap? Bij 'USB-stick maken' pas als er een BugOS-stick klaar is: zonder stick kun je
+    # BugOS niet installeren, en je bestanden gaan juist op die stick (wens van de eigenaar, 2026-11-30: eerst sloeg je
+    # deze stap over, zette je een backup op de stick, en dan mocht BugOS er niet meer op).
+    if ((Get-Blad) -eq 'stick' -and -not $script:StickKlaar) { return $false }
+    return $true
+}
+
 function Zet-Navigatie {
     $bezig = Test-Bezig
     $terug.Enabled = ($script:Pagina -gt 0) -and -not $bezig
-    # Bij 'Waar komt BugOS?' pas verder als je iets gekozen hebt.
-    $verder.Enabled = -not $bezig -and -not ((Get-Blad) -eq 'keuze' -and -not $script:Plek)
+    $verder.Enabled = -not $bezig -and (Test-MagVerder)
     $terug.Invalidate(); $verder.Invalidate()
 }
 
@@ -2475,7 +2520,7 @@ function Nieuw-StopKnop([double] $x, [double] $y, $vervangt = $null) {
 }
 
 function Start-BeheerderTaak([string[]] $Argumenten, [scriptblock] $Klaar, $Balk = $null, $Label = $null, [string] $Tekst = '') {
-    # Stap 3 en 4 als beheerder: Windows vraagt eerst toestemming. Het proces draait onzichtbaar; het hoofdvenster
+    # De USB-stick (maken of leeg maken) als beheerder: Windows vraagt eerst toestemming. Het proces draait onzichtbaar; het hoofdvenster
     # leest zijn voortgang. Geeft $false als je 'Nee' zei op de vraag van Windows.
     $bestand = Join-Path $env:TEMP ('bugos-switch-' + [guid]::NewGuid().ToString('N') + '.json')
     $alles = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', "`"$PSCommandPath`"") + $Argumenten + @('-VoortgangBestand', "`"$bestand`"")
@@ -2616,10 +2661,9 @@ function Teken-Zijbalk($zij, $e) {
     $g.DrawImage($script:ZijBeeld, 0, 0, $zij.Width, $zij.Height)
     $g.DrawImage($script:LogoBeeld, (Fx 28), (Fx 32), (Fx 118), (Fx 32))
 
-    $naam = @{ welkom = (T 'Welkom' 'Welcome'); controle = (T 'Controleren' 'Check'); keuze = (T 'Waar komt BugOS?' 'Where does BugOS go?')
-               stick = (T 'USB-stick maken' 'Make USB stick'); kiezen = (T 'Kies wat meegaat' 'Choose what to take')
-               bestanden = (T 'Bestanden meenemen' 'Take your files')
-               ruimte = (T 'Ruimte maken' 'Make space'); einde = (T 'Zo installeer je' 'How to install') }
+    $naam = @{ welkom = (T 'Welkom' 'Welcome'); controle = (T 'Controleren' 'Check')
+               kiezen = (T 'Kies wat meegaat' 'Choose what to take'); stick = (T 'USB-stick maken' 'Make USB stick')
+               bestanden = (T 'Bestanden meenemen' 'Take your files'); einde = (T 'Zo installeer je' 'How to install') }
     $namen = @(Get-Volgorde | ForEach-Object { $naam[$_] })
     $vlag = [System.Windows.Forms.TextFormatFlags]'VerticalCenter, SingleLine, EndEllipsis, NoPadding'
     for ($i = 0; $i -lt $namen.Count; $i++) {
@@ -2627,7 +2671,7 @@ function Teken-Zijbalk($zij, $e) {
         $nu = $i -eq $script:Pagina
         # A step with real work counts only when it was done (also after Back); the others once you passed them.
         $blad = (Get-Volgorde)[$i]
-        $klaar = -not $nu -and $(if ($blad -in 'stick', 'bestanden', 'ruimte') { $script:Gedaan.Contains($blad) } else { $i -lt $script:Pagina })
+        $klaar = -not $nu -and $(if ($blad -in 'stick', 'bestanden') { $script:Gedaan.Contains($blad) } else { $i -lt $script:Pagina })
         if ($nu) {
             $pil = Rond-Pad (Fx 16) (Fx ($y - 8)) (Fx 208) (Fx 42) (Fx 12)
             $kwast = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(34, 255, 255, 255))
@@ -2994,7 +3038,7 @@ function Teken-Kaart($k, $e) {
     $pen = New-Object System.Drawing.Pen($Grijs3, (Fx 1.5))
     $g.DrawRectangle($pen, (Fx 274), (Fx 22), (Fx 10), (Fx 9))
     $pen.Dispose()
-    [System.Windows.Forms.TextRenderer]::DrawText($g, (T 'USB-SCHIJF NODIG' 'USB DRIVE NEEDED'), $script:LetterOog, (New-Object System.Drawing.Rectangle((Px 302), (Px 12), (Px 232), (Px 16))), $Grijs, $vlag)
+    [System.Windows.Forms.TextRenderer]::DrawText($g, (T 'USB-STICK NODIG' 'USB STICK NEEDED'),$script:LetterOog, (New-Object System.Drawing.Rectangle((Px 302), (Px 12), (Px 232), (Px 16))), $Grijs, $vlag)
     $advies = if ($t.Bezig) { '…' } else { $t.Advies }
     [System.Windows.Forms.TextRenderer]::DrawText($g, $advies, $script:LetterTitel, (New-Object System.Drawing.Rectangle((Px 302), (Px 29), (Px 232), (Px 26))), $RoodTekst, $vlag)
     if (-not $t.Bezig -and $t.Stick) {
@@ -3147,11 +3191,12 @@ $Paginas += {
     $kop.Text = (T 'Welkom bij BugOS Switch' 'Welcome to BugOS Switch')
     $y = Nieuw-Tekst (T 'Dit programma helpt je van Windows over te stappen op BugOS:' 'This program helps you move from Windows to BugOS:') 0
     $y += 14
+    # Eén stick voor alles (wens van de eigenaar, 2026-11-30): eerst kiezen wat meegaat, dan weet je hoe groot de stick
+    # moet zijn; dan BugOS op de stick, en dan je bestanden erbij. Waar BugOS komt, kies je pas bij het installeren.
     $y += (Nieuw-Rij 'nummer' (T 'Controleren' 'Check') (T 'Kan je computer BugOS aan? Dat zie je meteen.' 'Can your computer run BugOS? You see it right away.') $y '1') + 10
-    $y += (Nieuw-Rij 'nummer' (T 'Waar komt BugOS?' 'Where does BugOS go?') (T 'In plaats van Windows, ernaast, of op een andere schijf. De stappen hierna passen zich aan.' 'Instead of Windows, next to it, or on another disk. The next steps adapt to it.') $y '2') + 10
-    $y += (Nieuw-Rij 'nummer' (T 'USB-stick maken' 'Make USB stick') (T 'BugOS op een USB-stick van minstens 8 GB. Daarvan start je straks je computer.' 'BugOS on a USB stick of at least 8 GB. You start your computer from it later.') $y '3') + 10
-    $y += (Nieuw-Rij 'nummer' (T 'Kies wat meegaat' 'Choose what to take') (T 'Mappen, bladwijzers en instellingen. Je ziet meteen hoe groot je USB-schijf moet zijn.' 'Folders, bookmarks and settings. You see right away how big your USB drive must be.') $y '4') + 10
-    [void](Nieuw-Rij 'nummer' (T 'Bestanden meenemen' 'Take your files') (T 'Een kopie op een USB-schijf. BugOS zet alles straks terug.' 'A copy on a USB drive. BugOS puts everything back later.') $y '5')
+    $y += (Nieuw-Rij 'nummer' (T 'Kies wat meegaat' 'Choose what to take') (T 'Mappen, bladwijzers, instellingen. Je ziet meteen hoe groot je USB-stick moet zijn.' 'Folders, bookmarks, settings. You see right away how big your USB stick must be.') $y '2') + 10
+    $y += (Nieuw-Rij 'nummer' (T 'USB-stick maken' 'Make USB stick') (T 'BugOS op de stick. Daarvan start je straks je computer.' 'BugOS on the stick. You start your computer from it later.') $y '3') + 10
+    [void](Nieuw-Rij 'nummer' (T 'Bestanden meenemen' 'Take your files') (T 'Je bestanden op diezelfde stick. BugOS zet ze straks terug.' 'Your files on that same stick. BugOS puts them back later.') $y '4')
 }
 
 # --- Pagina 1: controle -----------------------------------------------------
@@ -3190,28 +3235,32 @@ $Paginas += {
     # Geen woorden met een koppelteken aan het eind van de zin: Windows brak 'wifi-namen' af als 'wifi' + '-namen' (en
     # een koppelteken dat niet afbreekt, U+2011, tekent Windows Forms als 'wifi- namen').
     # De grootte staat in een eigen label: die komt uit 'Kies wat meegaat' (of wordt hier even uitgerekend).
-    if ($script:Plek -eq 'vervang') {
-        $y = Nieuw-Tekst (T 'Een kopie van je spullen op een USB-schijf. Nodig: bij het installeren gaat Windows met alles erop weg.' 'A copy of your things on a USB drive. Needed: when installing, Windows goes away with everything on it.') 0 $LetOp
-    } else {
-        $y = Nieuw-Tekst (T 'Een kopie van je spullen op een USB-schijf. Windows blijft staan, dus dit mag je overslaan.' 'A copy of your things on a USB drive. Windows stays, so you may skip this.') 0
-    }
+    # Waar de kopie heen gaat, kies je niet meer: altijd de BugOS-stick uit de vorige stap (wens van de eigenaar,
+    # 2026-11-30: één stick voor alles). Geen lijstje met schijven dus, en ook geen 'dit mag je overslaan' meer
+    # bovenaan: of Windows blijft, kies je pas bij het installeren. Wil je niets meenemen, dan klik je gewoon op Volgende.
+    $y = Nieuw-Tekst (T 'Een kopie van je spullen op je BugOS-stick. Na het installeren zet BugOS ze terug. Hoeft er niets mee? Klik dan op Volgende.' 'A copy of your things on your BugOS stick. After installing, BugOS puts them back. Nothing to take? Then click Next.') 0
     $script:W.groot = Nieuw-Label (T 'Wat gaat er mee (even rekenen…)' 'What goes along (working it out…)') ($y + 8) 24 $null -Vet
-    $y = Nieuw-Tekst (T 'Wat je in de vorige stap koos (Terug om het te veranderen). Nooit wachtwoorden.' 'What you chose in the previous step (Back to change it). Never passwords.') ($y + 32) $Grijs -Klein
-    $y = Nieuw-Stap '1' (T 'Kies waar de kopie heen gaat' 'Choose where the copy goes') ($y + 12)
-    $script:W.schijf = Nieuw-Lijst $y 300
-    $lijst = $script:W.schijf
-    $script:W.schijven = @()
-    # Alleen schijven die je eruit haalt: een D:-schijf in de laptop gaat mee de prullenbak in als je straks
-    # bij het installeren de hele schijf kiest (U284). Een vaste (type 3) schijf telt alleen als hij via USB hangt.
-    Get-CimInstance Win32_LogicalDisk | Where-Object { $_.DeviceID -ne 'C:' -and ($_.DriveType -eq 2 -or ($_.DriveType -eq 3 -and (Test-UsbLetter $_))) } | ForEach-Object {
-        [void]$lijst.Items.Add("$($_.DeviceID)  $($_.VolumeName)  ($([math]::Round($_.FreeSpace / 1GB)) GB $(T 'vrij' 'free'))")
-        $script:W.schijven += [pscustomobject]@{ Letter = $_.DeviceID; Vrij = [int64]$_.FreeSpace; Al = (Test-Path -LiteralPath "$($_.DeviceID)\BugOS-Switch\bugos-switch.json") }
+    $y = Nieuw-Tekst (T "Wat je in stap $(Get-StapNr 'kiezen') koos (Terug om het te veranderen). Nooit wachtwoorden." "What you chose in step $(Get-StapNr 'kiezen') (Back to change it). Never passwords.") ($y + 32) $Grijs -Klein
+    $y = Nieuw-Stap '1' (T 'Waar het heen gaat' 'Where it goes') ($y + 12)
+    # De BugOS-stick die nu in de computer zit (de schijf BUGOS met de map LiveOS). Al = er staat al een kopie van een
+    # eerdere keer; die wordt bijgewerkt (U286: wat er al staat, telt mee bij 'past het').
+    $script:W.doel = $null
+    $stick = Get-BugOSStickVolume
+    if ($stick) {
+        # Max: wat er hooguit vrij kan komen voor je bestanden (de hele schijf BUGOS min BugOS zelf). Past het daar niet
+        # in, dan is de stick hoe dan ook te klein, ook als er al een kopie van een eerdere keer op staat.
+        $squash = 0L
+        try { $squash = [int64](Get-Item -LiteralPath "$($stick.Letter)\LiveOS\squashfs.img").Length } catch { $squash = 0L }
+        $script:W.doel = [pscustomobject]@{ Letter = $stick.Letter; Vrij = $stick.Vrij; Max = [int64]($stick.Grootte - $squash)
+                                            Al = (Test-Path -LiteralPath "$($stick.Letter)\BugOS-Switch\bugos-switch.json") }
+        $script:W.doelLabel = Nieuw-Label (T "Je BugOS-stick ($($stick.Letter)), in de map BugOS-Switch. $(Tekst-Grootte $stick.Vrij) vrij." "Your BugOS stick ($($stick.Letter)), in the folder BugOS-Switch. $(Tekst-Grootte $stick.Vrij) free.") ($y + 6) 24 $Inkt
+    } else {
+        # Geen BugOS-stick: zeg waar hij vandaan komt (de stap ervoor), op de plek waar je kijkt.
+        $script:W.doelLabel = Nieuw-Label (T "Geen BugOS-stick gevonden. Steek hem erin, of maak hem in stap $(Get-StapNr 'stick'). Klik daarna op Opnieuw kijken." "No BugOS stick found. Plug it in, or make it in step $(Get-StapNr 'stick'). Then click Look again.") ($y + 6) 40 $LetOp
+        $script:W.doelLabel.Width = Px ($script:Breedte - 172)
+        [void](Nieuw-OpnieuwKnop ($script:Breedte - 160) ($y + 4))
     }
-    if ($lijst.Items.Count -gt 0) { $lijst.SelectedIndex = 0 }
-    $noot = Nieuw-Label (T 'Je BugOS-stick (BUGOS) mag ook.' 'Your BugOS stick (BUGOS) is fine too.') ($y + 6) 24 $Grijs -Klein
-    $noot.Left = Px 312; $noot.Width = Px ($script:Breedte - 312)
-    $script:W.schijfNoot = $noot; $script:W.schijfY = $y
-    # Past het op de gekozen schijf? (Een hint; vlak voor het kopiëren rekenen we het nog precies na.)
+    # Past het op de stick? (Een hint; vlak voor het kopiëren rekenen we het nog precies na.)
     $script:W.past = Nieuw-Label '' ($y + 38) 36 $Grijs -Klein
     $y = Nieuw-Stap '2' (T 'Kopiëren' 'Copy') ($y + 78)
     $script:W.knop = Nieuw-Knop (T 'Bestanden kopiëren' 'Copy files') 0 $y 220 'hoofd'
@@ -3219,16 +3268,17 @@ $Paginas += {
     $script:W.totaal = $null
     # script: zodat de knoppen en het werk (die later draaien, buiten deze pagina) de functies ook vinden.
     function script:Zet-Past {
-        # Onder het lijstje: past wat meegaat op deze schijf? Met dezelfde marge als de kaart op 'Kies wat meegaat'.
+        # Past wat meegaat op de BugOS-stick? Met dezelfde marge als de kaart op 'Kies wat meegaat'.
         $l = $script:W.past
-        $i = $script:W.schijf.SelectedIndex
-        if ($i -lt 0 -or $null -eq $script:W.totaal -or $i -ge @($script:W.schijven).Count) { $l.Text = ''; return }
-        $s = @($script:W.schijven)[$i]
+        $s = $script:W.doel
+        if (-not $s -or $null -eq $script:W.totaal) { $l.Text = ''; return }
         $nodig = [int64]$script:W.totaal
         if ($s.Vrij -ge ([double]$nodig * 1.10 + 256MB)) {
             $l.ForeColor = $Goed
             $l.Text = T "Past: er is $(Tekst-Grootte $s.Vrij) vrij, en er moet $(Tekst-Grootte $nodig) op." "Fits: $(Tekst-Grootte $s.Vrij) is free, and $(Tekst-Grootte $nodig) must go on it."
-        } elseif ($s.Al) {
+        } elseif ($s.Al -and $s.Max -ge ([double]$nodig * 1.10 + 256MB)) {
+            # Er staat al een kopie: die wordt bijgewerkt, dus 'vrij' zegt te weinig. Alleen als het op een lege stick
+            # (min BugOS) zou passen; anders is hij hoe dan ook te klein (zie hieronder).
             $l.ForeColor = $Grijs
             $l.Text = T 'Hier staat al een kopie van een eerdere keer; die wordt bijgewerkt. Of het past, rekenen we na als je op Kopiëren klikt.' 'There is already a copy from an earlier time here; it gets updated. Whether it fits, we check when you click Copy.'
         } elseif ($s.Vrij -ge $nodig) {
@@ -3236,14 +3286,15 @@ $Paginas += {
             $l.Text = T "Krap: er is $(Tekst-Grootte $s.Vrij) vrij, en er moet $(Tekst-Grootte $nodig) op. Het past misschien net." "Tight: $(Tekst-Grootte $s.Vrij) is free, and $(Tekst-Grootte $nodig) must go on it. It may just fit."
         } else {
             $l.ForeColor = $LetOp
-            $l.Text = T "Te klein: er is $(Tekst-Grootte $s.Vrij) vrij, en er moet $(Tekst-Grootte $nodig) op. Kies een schijf van minstens $(Get-UsbAdvies $nodig) GB, of zet in de vorige stap iets uit." "Too small: $(Tekst-Grootte $s.Vrij) is free, and $(Tekst-Grootte $nodig) must go on it. Choose a drive of at least $(Get-UsbAdvies $nodig) GB, or untick something in the previous step."
+            # Te klein: zeg wat je kunt doen. Iets uitzetten in 'Kies wat meegaat', of een grotere stick (die moet dan
+            # opnieuw gemaakt worden, dus de maat inclusief BugOS zelf).
+            $l.Text = T "Te klein: er is $(Tekst-Grootte $s.Vrij) vrij, en er moet $(Tekst-Grootte $nodig) op. Zet in stap $(Get-StapNr 'kiezen') iets uit, of gebruik een stick van minstens $(Get-UsbAdvies $nodig (Get-BugOSRuimte)) GB." "Too small: $(Tekst-Grootte $s.Vrij) is free, and $(Tekst-Grootte $nodig) must go on it. Untick something in step $(Get-StapNr 'kiezen'), or use a stick of at least $(Get-UsbAdvies $nodig (Get-BugOSRuimte)) GB."
         }
     }
     function script:Zet-Grootte {
         $script:W.groot.Text = if ($null -eq $script:W.totaal) { T 'Wat gaat er mee' 'What goes along' } else { T "Wat gaat er mee ($(Tekst-Grootte ([int64]$script:W.totaal)))" "What goes along ($(Tekst-Grootte ([int64]$script:W.totaal)))" }
         Zet-Past
     }
-    $script:W.schijf.Add_SelectedIndexChanged({ Zet-Past })
     # De grootte: al uitgerekend op 'Kies wat meegaat' (voor deze extra mappen en regels)? Dan meteen. Anders hier, naast
     # het venster (bij veel foto's kan dat een halve minuut duren).
     if ($null -ne $script:Overzicht -and $script:OverzichtVoor -eq (Get-OverzichtSleutel)) {
@@ -3259,31 +3310,14 @@ $Paginas += {
     $script:W.balk = Nieuw-Balk 0 ($y + 52) ($script:Breedte - 4) $vlak
     $script:W.balk.Visible = $false
     $script:W.status = Nieuw-Label '' ($y + 66) 60 $Grijs
-    if ($script:W.schijf.Items.Count -eq 0) {
-        # Een lege lijst zonder uitleg: dan weet je niet wat je moet doen. Zit er wel een USB-stick in, maar zonder
-        # schijf die Windows kan openen (net leeggemaakt, of een stick op de oude manier)? Dat zeggen we erbij. De uitleg
-        # staat naast het lijstje, waar je kijkt (niet onderaan, buiten beeld).
-        $kaal = @(Get-UsbSchijven | Where-Object { @(Get-Partition -DiskNumber $_.Number -ErrorAction SilentlyContinue | Where-Object { "$($_.DriveLetter)" -match '^[A-Za-z]$' }).Count -eq 0 })
-        $script:W.schijf.Visible = $false
-        $script:W.schijfNoot.ForeColor = $LetOp
-        $script:W.schijfNoot.Left = 0; $script:W.schijfNoot.Width = Px $script:Breedte
-        $script:W.schijfNoot.Top = Px ($script:W.schijfY + 4); $script:W.schijfNoot.Height = Px 40
-        $script:W.schijfNoot.Text = if ($kaal.Count -gt 0) {
-            T "'$($kaal[0].FriendlyName)' is leeg. Zet er eerst BugOS op in stap $(Get-StapNr 'stick')." "'$($kaal[0].FriendlyName)' is empty. Put BugOS on it first in step $(Get-StapNr 'stick')."
-        } else {
-            T 'Geen USB-schijf gevonden. Steek er een in en klik op Opnieuw kijken.' 'No USB drive found. Plug one in and click Look again.'
-        }
-        $script:W.schijfNoot.Width = Px ($script:Breedte - 172)
-        [void](Nieuw-OpnieuwKnop ($script:Breedte - 160) ($script:W.schijfY - 2))
-    }
     $script:W.knop.Add_Click({
-        $lijst = $script:W.schijf; $status = $script:W.status
-        if ($lijst.SelectedIndex -lt 0) { Toon (T 'Steek eerst een USB-schijf in en klik op Opnieuw kijken.' 'Plug in a USB drive first, then click Look again.'); return }
-        $letter = ($lijst.SelectedItem -split '\s+')[0] + '\'
-        # Een extra map die op die schijf zelf staat, kan niet naar die schijf gekopieerd worden.
+        $status = $script:W.status
+        if (-not $script:W.doel) { Toon (T "Steek eerst je BugOS-stick in (of maak hem in stap $(Get-StapNr 'stick')), en klik op Opnieuw kijken." "Plug in your BugOS stick first (or make it in step $(Get-StapNr 'stick')), then click Look again."); return }
+        $letter = $script:W.doel.Letter + '\'
+        # Een extra map die op de stick zelf staat, kan niet naar de stick gekopieerd worden.
         foreach ($e in @($script:ExtraMappen)) {
             if ((Test-Mee "extra:$e") -and ($e + '\').StartsWith($letter, [StringComparison]::OrdinalIgnoreCase)) {
-                Toon (T "De map '$(Split-Path $e -Leaf)' staat op die schijf zelf. Kies een andere schijf, of zet die map uit in de vorige stap." "The folder '$(Split-Path $e -Leaf)' is on that drive itself. Choose another drive, or untick that folder in the previous step.") 'Warning'
+                Toon (T "De map '$(Split-Path $e -Leaf)' staat op de stick zelf. Zet die map uit in stap $(Get-StapNr 'kiezen')." "The folder '$(Split-Path $e -Leaf)' is on the stick itself. Untick that folder in step $(Get-StapNr 'kiezen').") 'Warning'
                 return
             }
         }
@@ -3307,7 +3341,7 @@ $Paginas += {
             $status = $script:W.status
             if ($staat.Fout) { $script:W.balk.Visible = $false; $status.Text = ''; Toon $staat.Fout 'Error'; return }
             $u = @($staat.Uitkomst)[-1]
-            $letter = ($script:W.schijf.SelectedItem -split '\s+')[0] + '\'
+            $letter = $script:W.doel.Letter + '\'
             # Van een eerdere keer: wat nu niet meer mee moet, gaat van de schijf (anders zet BugOS het straks toch terug).
             # Weghalen is iets anders dan kopiëren: eerst vragen, met een paar namen erbij.
             $resten = @($u.Resten | Where-Object { $_ })
@@ -3352,9 +3386,10 @@ $Paginas += {
                 if ($staat.Fout) { $status.Text = ''; Toon $staat.Fout 'Error'; return }
                 $u = @($staat.Uitkomst)[-1]
                 if ($u.TeKlein) {
-                    # Precies zeggen hoeveel er nodig is en hoeveel er is, dan weet je hoe groot je andere schijf moet zijn.
+                    # Precies zeggen hoeveel er nodig is en hoeveel er is, en wat je kunt doen: iets uitzetten, of een
+                    # grotere stick (met BugOS erbij, want die moet dan opnieuw gemaakt worden).
                     $status.Text = ''
-                    Toon (T "Er is niet genoeg ruimte op die schijf: er moet $([math]::Round($u.Nodig / 1GB, 1)) GB op, en er is $([math]::Round($u.Heb / 1GB, 1)) GB. Gebruik een grotere schijf (minstens $(Get-UsbAdvies $u.Nodig) GB), of zet in de vorige stap iets uit." "Not enough space on that drive: $([math]::Round($u.Nodig / 1GB, 1)) GB must go on it, and there is $([math]::Round($u.Heb / 1GB, 1)) GB. Use a bigger drive (at least $(Get-UsbAdvies $u.Nodig) GB), or untick something in the previous step.") 'Warning'
+                    Toon (T "Er is niet genoeg ruimte op je BugOS-stick: er moet $([math]::Round($u.Nodig / 1GB, 1)) GB op, en er is $([math]::Round($u.Heb / 1GB, 1)) GB. Zet in stap $(Get-StapNr 'kiezen') iets uit, of gebruik een stick van minstens $(Get-UsbAdvies $u.Nodig (Get-BugOSRuimte)) GB (die maak je in stap $(Get-StapNr 'stick'))." "Not enough space on your BugOS stick: $([math]::Round($u.Nodig / 1GB, 1)) GB must go on it, and there is $([math]::Round($u.Heb / 1GB, 1)) GB. Untick something in step $(Get-StapNr 'kiezen'), or use a stick of at least $(Get-UsbAdvies $u.Nodig (Get-BugOSRuimte)) GB (you make it in step $(Get-StapNr 'stick')).") 'Warning'
                     return
                 }
                 $deels = @($staat.Terug['Deels'] | Where-Object { $_ })
@@ -3365,15 +3400,15 @@ $Paginas += {
                 $script:BestandenMee = $true
                 Zet-Gedaan 'bestanden'
                 if ($deels.Count -eq 0) {
-                    $letter = ($script:W.schijf.SelectedItem -split '\s+')[0]
-                    $tekst = T "Ze staan in de map BugOS-Switch op $letter. Op deze computer is niets veranderd.`n`nHaal de schijf er pas uit als je BugOS gaat installeren. In BugOS zet je alles terug met 'Haal alles van je oude pc'." "They are in the BugOS-Switch folder on $letter. Nothing changed on this computer.`n`nKeep the drive until you install BugOS. In BugOS you put everything back with 'Bring everything from your old PC'."
+                    $letter = $script:W.doel.Letter
+                    $tekst = T "Ze staan op je BugOS-stick ($letter), in de map BugOS-Switch. Op deze computer is niets veranderd.`n`nLaat de stick erin: daarmee installeer je BugOS, en daarna zet je alles terug met 'Haal alles van je oude pc'." "They are on your BugOS stick ($letter), in the folder BugOS-Switch. Nothing changed on this computer.`n`nKeep the stick in: you install BugOS with it, and afterwards you put everything back with 'Bring everything from your old PC'."
                     if ($ffTekst) { $tekst += "`n`n" + $ffTekst }
-                    Toon-Klaar (T 'Je bestanden staan klaar' 'Your files are ready') $tekst $(if ($script:Plek -eq 'naast') { T 'Verder: ruimte maken' 'Next: make space' } else { T 'Verder: zo installeer je' 'Next: how to install' })
+                    Toon-Klaar (T 'Je bestanden staan klaar' 'Your files are ready') $tekst (T 'Verder: zo installeer je' 'Next: how to install')
                     return
                 }
                 if ($deels.Count -gt 0 -and $u.NogVrij -lt 64MB) {
                     # Vol geraakt (kleine bestanden nemen op een grote stick meer ruimte in dan ze groot zijn) (U288).
-                    $status.Text = (T 'De schijf is vol geraakt: niet alles kon mee. Gebruik een grotere schijf, of maak ruimte op deze en klik nog een keer.' 'The drive got full: not everything could be copied. Use a bigger drive, or make room on this one and click again.')
+                    $status.Text = (T "De schijf is vol geraakt: niet alles kon mee. Zet in stap $(Get-StapNr 'kiezen') iets uit en klik nog een keer, of gebruik een grotere stick." "The drive got full: not everything could be copied. Untick something in step $(Get-StapNr 'kiezen') and click again, or use a bigger stick.")
                     $status.ForeColor = $Fout
                 } elseif ($deels.Count -gt 0) {
                     $welke = $deels -join ', '
@@ -3386,154 +3421,48 @@ $Paginas += {
     })
 }
 
-# --- Pagina 3: ruimte maken ------------------------------------------------
-# Waar komt BugOS? Die keuze komt vooraan, want hij bepaalt de rest:
-#   - vervang: BugOS op de schijf van Windows; die wordt gewist. Je bestanden meenemen is dan echt nodig.
-#   - naast:   op dezelfde schijf naast Windows; daarvoor komt er een stap 'Ruimte maken' bij.
-#   - ander:   op een andere schijf (tweede SSD of externe USB-schijf); Windows blijft onaangeroerd.
-# De keuze gaat ook op de stick (BugOS-keuze.json), en de laatste pagina zegt wat je bij het installeren kiest.
-$script:Plek = ''
-$script:BestandenMee = $false
-# Steps with real work (the stick, your files, making space) get a check mark in the step list only when it was done.
+# --- Pagina 3: zo installeer je ---------------------------------------------
+# De laatste pagina. Hier stonden vroeger ook 'Waar komt BugOS?' (in plaats van Windows, ernaast of op een andere
+# schijf) en 'Ruimte maken' (Windows kleiner maken). Die zijn weg (wens van de eigenaar, 2026-11-30): de keuze veranderde
+# onderweg het aantal stappen ('stap 2 van 6', later 'stap 4 van 5'), en het installatieprogramma op de stick kan het
+# zelf, ook Windows kleiner maken ('Eerst ruimte maken'). Deze pagina noemt de keuzes zoals het installatieprogramma ze
+# noemt (iso_live/src/bugos_webui.py): 'Share the disk with Windows or another system', 'Use the whole disk' and
+# 'Choose another disk' (Dutch: 'De schijf delen met Windows of een ander systeem', 'De hele schijf gebruiken', 'Een andere
+# schijf kiezen').
+$script:BestandenMee = $false   # gezet door 'Bestanden meenemen' zodra je bestanden op de stick staan
+# Steps with real work (the stick, your files) get a check mark in the step list only when it was done.
 $script:Gedaan = New-Object 'System.Collections.Generic.HashSet[string]'
 function Zet-Gedaan([string] $blad, [bool] $aan = $true) {
     if ($aan) { [void]$script:Gedaan.Add($blad) } else { [void]$script:Gedaan.Remove($blad) }
     $zij.Invalidate()
 }
 $Paginas += {
-    $kop.Text = (T 'Waar komt BugOS?' 'Where does BugOS go?')
-    $y = Nieuw-Tekst (T 'BugOS komt op een schijf. Kies waar: de stappen hierna passen zich daarop aan.' 'BugOS goes on a disk. Choose where: the next steps adapt to it.') 0
-    $keuzes = @(
-        @('vervang', (T 'In plaats van Windows' 'Instead of Windows'), (T 'Windows gaat weg, met alles erop.' 'Windows goes away, with everything on it.')),
-        @('naast', (T 'Naast Windows' 'Next to Windows'), (T 'Allebei op deze computer. Bij het aanzetten kies je.' 'Both on this computer. You choose when it starts.')),
-        @('ander', (T 'Op een andere schijf' 'On another disk'), (T 'Een tweede schijf of een externe USB-schijf. Windows blijft.' 'A second disk or an external USB drive. Windows stays.'))
-    )
-    $y += 10
-    foreach ($k in $keuzes) {
-        $soort = if ($script:Plek -eq $k[0]) { 'hoofd' } else { 'gewoon' }
-        $knop = Nieuw-Knop $k[1] 0 $y 220 $soort
-        $knop.Tag.Plek = $k[0]
-        $knop.Add_Click({
-            if (Test-Bezig) { return }
-            $script:Plek = $this.Tag.Plek
-            Toon-Pagina
-        })
-        $uitleg = Nieuw-Label $k[2] ($y + 2) 40 $Grijs -Klein
-        $uitleg.Left = Px 232; $uitleg.Width = Px ($script:Breedte - 232)
-        $y += 50
-    }
-    $y += 4
-    switch ($script:Plek) {
-        'vervang' {
-            [void](Nieuw-Rij 'let_op' (T 'Windows gaat weg' 'Windows goes away') (T "Bij het installeren wordt de schijf van deze computer gewist: Windows en al je bestanden. Neem je bestanden dus mee (stap $(Get-StapNr 'kiezen') en $(Get-StapNr 'bestanden')); dat is dan echt nodig." "When installing, the disk of this computer is erased: Windows and all your files. So take your files along (steps $(Get-StapNr 'kiezen') and $(Get-StapNr 'bestanden')); then that is really needed.") $y)
-        }
-        'naast' {
-            [void](Nieuw-Rij 'goed' (T 'Windows blijft' 'Windows stays') (T "In stap $(Get-StapNr 'ruimte') maken we Windows wat kleiner, zodat BugOS ernaast past. Je bestanden blijven staan. Bij het aanzetten kies je daarna Windows of BugOS." "In step $(Get-StapNr 'ruimte') we make Windows a bit smaller so BugOS fits next to it. Your files stay. When the computer starts, you then choose Windows or BugOS.") $y)
-        }
-        'ander' {
-            # Welke andere schijven er zijn, met naam en grootte: die herken je straks in het installatieprogramma.
-            $andere = @()
-            try { $andere = @(Get-Disk -ErrorAction Stop | Where-Object { -not $_.IsBoot -and -not $_.IsSystem -and $_.Size -ge 32GB }) } catch { $andere = @() }
-            $wat = if ($andere.Count -gt 0) {
-                (T 'Gevonden: ' 'Found: ') + (($andere | ForEach-Object { "$($_.FriendlyName) ($([math]::Round($_.Size / 1GB)) GB)" }) -join ', ') + '.'
-            } else {
-                T 'Nu zit er nog geen andere schijf in. Sluit hem aan voordat je BugOS installeert.' 'There is no other disk connected yet. Connect it before you install BugOS.'
-            }
-            [void](Nieuw-Rij 'goed' (T 'Windows blijft onaangeroerd' 'Windows is left untouched') ((T 'Bij het installeren kies je de andere schijf; alleen die wordt gewist. ' 'When installing you choose the other disk; only that one is erased. ') + $wat) $y)
-        }
-        default {
-            [void](Nieuw-Label (T 'Kies er een om verder te gaan.' 'Choose one to continue.') ($y + 6) 24 $Grijs -Klein)
-        }
-    }
-}
-
-# Ruimte maken: alleen als BugOS naast Windows komt (zie Get-Volgorde).
-$Paginas += {
-    $kop.Text = (T 'Ruimte maken naast Windows' 'Make space next to Windows')
-    $y = Nieuw-Tekst (T 'Windows wordt een stukje kleiner, zodat BugOS ernaast past. Je bestanden in Windows blijven staan.' 'Windows becomes a bit smaller so BugOS fits next to it. Your files in Windows stay where they are.') 0
-    $script:W.y3 = $y - 8
-    Start-Ruimte
-}
-
-# De laatste pagina: zo installeer je BugOS, passend bij je keuze.
-$Paginas += {
     $kop.Text = (T 'Zo installeer je BugOS' 'This is how you install BugOS')
     $y = 0
-    if ($script:Plek -eq 'vervang' -and -not $script:BestandenMee) {
-        $y += (Nieuw-Rij 'let_op' (T 'Je bestanden zijn nog niet meegenomen' 'Your files have not been taken along yet') (T "Bij het installeren gaat alles op deze computer weg. Wil je ze bewaren? Ga dan terug naar stap $(Get-StapNr 'kiezen')." "When installing, everything on this computer goes away. Want to keep them? Then go back to step $(Get-StapNr 'kiezen').") $y) + 12
+    # Geen bestanden meegenomen? Dan vooraan een waarschuwing: met 'De hele schijf gebruiken' ben je ze kwijt.
+    if (-not $script:BestandenMee) {
+        $y += (Nieuw-Rij 'let_op' (T 'Je bestanden zijn nog niet meegenomen' 'Your files have not been taken along yet') (T "Kies je straks 'De hele schijf gebruiken', dan gaan ze weg. Wil je ze bewaren? Ga terug naar stap $(Get-StapNr 'bestanden')." "If you choose 'Use the whole disk' later, they go away. Want to keep them? Go back to step $(Get-StapNr 'bestanden').") $y) + 12
     }
     $y += (Nieuw-Rij 'nummer' (T 'Start op vanaf de BugOS-stick' 'Start from the BugOS stick') (T 'Laat de stick erin en start de computer opnieuw. Druk tijdens het aanzetten op F12, F11, F9 of Esc (verschilt per computer) en kies de USB-stick.' 'Leave the stick in and restart the computer. While it starts, press F12, F11, F9 or Esc (differs per computer) and choose the USB stick.') $y '1') + 10
-    $schijf = switch ($script:Plek) {
-        'naast' { T "Kies 'De schijf delen met Windows of een ander systeem'. Niet 'De hele schijf gebruiken': dan gaat Windows weg." "Choose 'Share the disk with Windows or another system'. Not 'Use the whole disk': that removes Windows." }
-        'ander' { T "Kies via 'Een andere schijf kiezen' de andere schijf (let op naam en grootte), en 'De hele schijf gebruiken'." "Use 'Choose another disk' to pick the other disk (check name and size), and 'Use the whole disk'." }
-        default { T "Kies de schijf van deze computer en 'De hele schijf gebruiken'." "Choose the disk of this computer and 'Use the whole disk'." }
-    }
-    $y += (Nieuw-Rij 'nummer' (T "Kies bij 'Installeren op'" "At 'Install on'") $schijf $y '2') + 10
-    [void](Nieuw-Rij 'nummer' (T 'Zet je bestanden terug' 'Put your files back') (T "Steek in BugOS de schijf met je bestanden in en open 'Haal alles van je oude pc'." "In BugOS, plug in the drive with your files and open 'Bring everything from your old PC'.") $y '3')
-}
-
-function Start-Ruimte {
-    $y = $script:W.y3
-    $script:W.ruimteLabel = Nieuw-Label (T 'Even uitrekenen hoeveel ruimte er is…' 'Working out how much space there is…') ($y + 18) 26 $Grijs
-    $script:W.ruimteBalk = Nieuw-Balk 0 ($y + 52) ($script:Breedte - 4) $vlak
-    # Windows vragen hoe klein C: kan worden duurt soms een halve minuut: ernaast.
-    Start-Werk -Werk { Get-KrimpMogelijk } -Balk $script:W.ruimteBalk -Klaar {
-        param($staat)
-        $y = $script:W.y3
-        $script:W.ruimteLabel.Visible = $false; $script:W.ruimteBalk.Visible = $false
-        if ($staat.Fout) {
-            [void](Nieuw-Rij 'let_op' (T 'Ik heb even je hulp nodig' 'I need your help') (T 'Ik kon niet uitrekenen hoeveel ruimte er is. Klik met de rechtermuisknop op het programma en kies "Als administrator uitvoeren".' 'I could not work out how much space there is. Right-click the program and choose "Run as administrator".') ($y + 18))
-            return
-        }
-        $kan = [int](@($staat.Uitkomst)[-1])
-        if ($kan -lt 40) {
-            [void](Nieuw-Rij 'fout' (T 'Niet genoeg ruimte' 'Not enough space') (T "Er kan maar $kan GB vrijgemaakt worden. BugOS heeft minstens 40 GB nodig. Ruim eerst wat op, of laat BugOS Windows vervangen." "Only $kan GB can be freed. BugOS needs at least 40 GB. Clean up first, or let BugOS replace Windows.") ($y + 18))
-            return
-        }
-        $y = Nieuw-Tekst (T "Hoeveel ruimte krijgt BugOS? (40 tot $kan GB)" "How much space does BugOS get? (40 to $kan GB)") ($y + 18) -Vet
-        $script:W.getal = New-Object System.Windows.Forms.NumericUpDown
-        $getal = $script:W.getal
-        $getal.Font = $script:LetterGewoon
-        Plaats $getal 0 ($y + 6) 120 32
-        $getal.Minimum = 40; $getal.Maximum = $kan; $getal.Value = [math]::Min(100, $kan)
-        $vlak.Controls.Add($getal)
-        $gb = Nieuw-Label 'GB' ($y + 9) 28 $Grijs
-        $gb.Left = Px 130; $gb.Width = Px 60
-        $script:W.krimpKnop = Nieuw-Knop (T 'Ruimte maken' 'Make space') 0 ($y + 58) 220 'hoofd'
-        $script:W.krimpBalk = Nieuw-Balk 0 ($y + 112) ($script:Breedte - 4) $vlak
-        $script:W.krimpBalk.Visible = $false
-        $script:W.krimpStatus = Nieuw-Label '' ($y + 128) 110 $Grijs
-        $script:W.krimpKnop.Add_Click({
-            $getal = $script:W.getal
-            if (-not (Vraag (T "Windows wordt $($getal.Value) GB kleiner. Je bestanden blijven gewoon staan.`n`nHeb je je bestanden meegenomen (stap $(Get-StapNr 'bestanden'))? Doorgaan?" "Windows will shrink by $($getal.Value) GB. Your files stay where they are.`n`nDid you take your files along (step $(Get-StapNr 'bestanden'))? Continue?"))) { return }
-            $script:W.krimpKnop.Enabled = $false
-            $gestart = Start-BeheerderTaak @('-Taak', 'Krimp', '-KrimpGB', [string][int]$getal.Value) -Balk $script:W.krimpBalk -Label $script:W.krimpStatus -Tekst (T 'Windows kleiner maken… Dit kan een paar minuten duren.' 'Shrinking Windows… This can take a few minutes.') -Klaar {
-                param($r)
-                $script:W.krimpKnop.Enabled = $true
-                $script:W.krimpBalk.Visible = $false
-                if ($r.Code -eq 0) {
-                    Zet-Gedaan 'ruimte'
-                    Toon-Klaar (T 'Er is ruimte voor BugOS' 'There is space for BugOS') (T "Windows is kleiner gemaakt; je bestanden in Windows staan er nog.`n`nZo installeer je BugOS:`n1. Start je computer opnieuw op vanaf de BugOS-stick: druk tijdens het opstarten op F12, F11, F9 of Esc en kies de USB-stick.`n2. Kies bij het installeren `"De schijf delen met Windows of een ander systeem`" (niet `"De hele schijf gebruiken`": dan gaat Windows weg)." "Windows was made smaller; your files in Windows are still there.`n`nThis is how you install BugOS:`n1. Restart your computer from the BugOS stick: while it starts, press F12, F11, F9 or Esc and choose the USB stick.`n2. When installing, choose `"Share the disk with Windows or another system`" (not `"Use the whole disk`": that removes Windows).") (T 'Verder: zo installeer je' 'Next: how to install')
-                } else {
-                    $script:W.krimpStatus.Text = ''
-                    Toon-Fout (T 'Ruimte maken lukte niet' 'Making space did not work') (T 'Windows is niet kleiner gemaakt; er is niets veranderd. Herstart je computer en probeer het nog een keer. Lukt het dan nog niet, kies dan "Op een andere schijf" of "In plaats van Windows".' 'Windows was not made smaller; nothing changed. Restart your computer and try again. If it still does not work, choose "On another disk" or "Instead of Windows".') $r.Fout
-                }
-            }
-            if (-not $gestart) {
-                $script:W.krimpKnop.Enabled = $true
-                $script:W.krimpStatus.ForeColor = $LetOp
-                $script:W.krimpStatus.Text = (T 'Er is niets veranderd: Windows vroeg om toestemming en die is niet gegeven. Druk nog eens op de knop en kies Ja.' 'Nothing changed: Windows asked for permission, and it was not given. Press the button again and choose Yes.')
-            }
-        })
-    }
+    # Waar BugOS komt: de drie keuzes van de oude stap 2, nu met de woorden die je in het installatieprogramma ziet.
+    $y += (Nieuw-Rij 'nummer' (T 'Kies waar BugOS komt' 'Choose where BugOS goes') (T "Naast Windows: 'De schijf delen met Windows of een ander systeem' (te weinig plek? Dan maak je Windows daar kleiner). In plaats van Windows: 'De hele schijf gebruiken'. Op een andere schijf: 'Een andere schijf kiezen'." "Next to Windows: 'Share the disk with Windows or another system' (not enough room? Then you make Windows smaller there). Instead of Windows: 'Use the whole disk'. On another disk: 'Choose another disk'.") $y '2') + 10
+    [void](Nieuw-Rij 'nummer' (T 'Zet je bestanden terug' 'Put your files back') (T "Open in BugOS 'Haal alles van je oude pc', met de stick erin." "In BugOS, open 'Bring everything from your old PC', with the stick plugged in.") $y '3')
 }
 
 # --- Pagina 4: USB-stick ----------------------------------------------------
+# Deze stap is verplicht (Test-MagVerder): pas met een BugOS-stick mag je verder. Zit er al een BugOS-stick in (van een
+# eerdere keer, of net gemaakt), dan mag je meteen door; opnieuw maken kan altijd.
 $script:IsoGekozen = ''
-$script:IsoManier = 'bruikbaar'
+$script:StickKlaar = $false     # er zit een BugOS-stick in (gevonden, of net gemaakt)
 $Paginas += {
     $kop.Text = (T 'BugOS op een USB-stick zetten' 'Put BugOS on a USB stick')
-    $y = Nieuw-Tekst (T 'Van deze stick start je straks je computer om BugOS te installeren. Je hebt een stick van minstens 8 GB nodig.' 'You start your computer from this stick later to install BugOS. You need a stick of at least 8 GB.') 0
+    $klaar = Get-BugOSStickVolume
+    $script:StickKlaar = [bool]$klaar
+    if ($klaar) {
+        $y = Nieuw-Tekst (T "Er zit al een BugOS-stick in ($($klaar.Letter)). Klik op Volgende, of maak hem hieronder opnieuw." "There is already a BugOS stick plugged in ($($klaar.Letter)). Click Next, or make it again below.") 0 $Goed
+    } else {
+        $y = Nieuw-Tekst (T 'Van deze stick start je straks je computer, en je bestanden gaan er ook op. Zonder stick kun je niet verder.' 'You start your computer from this stick later, and your files go on it too. Without a stick you cannot continue.') 0
+    }
     $y = Nieuw-Stap '1' (T 'Haal BugOS binnen' 'Get BugOS') ($y + 10)
     $download = Nieuw-Knop (T 'BugOS downloaden' 'Download BugOS') 0 $y 200 'hoofd'
     $kies = Nieuw-Knop (T 'Ik heb al een .iso-bestand…' 'I already have an .iso file…') 212 $y 270
@@ -3546,8 +3475,10 @@ $Paginas += {
     $script:W.downloadStop = Nieuw-StopKnop 212 $y $kies
 
     function script:Kijk-Iso([string] $pad) {
-        # Welke manier past bij deze ISO? Een nieuwe BugOS: een stick die bruikbaar blijft. Een oudere: de oude manier.
+        # Kan deze ISO op een stick die bruikbaar blijft? Alleen dan: je bestanden moeten er straks bij. Een oudere BugOS
+        # (zonder merkteken) nam de hele stick in; die weigeren we nu en we vragen om de nieuwste.
         $script:IsoGekozen = ''
+        $script:IsoGrootte = 0L
         $script:W.isoPad = $pad
         $script:W.isoLabel.ForeColor = $Grijs
         $script:W.isoLabel.Text = (T 'Het bestand nakijken…' 'Checking the file…')
@@ -3565,21 +3496,26 @@ $Paginas += {
             }
             $u = @($staat.Uitkomst)[-1]
             $pad = $script:W.isoPad
+            if (-not $u.Bruikbaar) {
+                $script:W.isoLabel.Text = (Split-Path -Leaf $pad) + "`n" + (T "Een oudere BugOS: die neemt de hele stick in, dan passen je bestanden er niet bij. Klik op 'BugOS downloaden' voor de nieuwste." "An older BugOS: it takes the whole stick, so your files would not fit on it. Click 'Download BugOS' for the newest.")
+                $script:W.isoLabel.ForeColor = $LetOp
+                return
+            }
             $script:IsoGekozen = $pad
-            $script:IsoManier = if ($u.Bruikbaar) { 'bruikbaar' } else { 'heel' }
+            $script:IsoGrootte = [int64]$u.Grootte
             Zet-IsoLabel
+            # Het BugOS-bestand zelf (een paar GB, meestal in Downloads) hoeft niet mee: één keer vanzelf bij 'Niet mee'.
+            # Kan dat niet (het staat niet in een map die meegaat), dan ging het toch al niet mee.
+            [void](Voeg-UitRegel $pad -Stil)
+            # Met de echte grootte van BugOS weten we nu precies of de gekozen stick groot genoeg is.
+            Zet-StickPast
         }
     }
     function script:Zet-IsoLabel {
-        # The chosen file and what it means for the stick (also when the page is drawn again: Back, Next, 'Again').
-        $pad = $script:IsoGekozen
-        if ($script:IsoManier -eq 'bruikbaar') {
-            $script:W.isoLabel.Text = (Split-Path -Leaf $pad) + "`n" + (T 'Goed: de stick blijft bruikbaar in Windows (één schijf BUGOS, met ruimte over).' 'Good: the stick stays usable in Windows (one drive BUGOS, with space left).')
-            $script:W.isoLabel.ForeColor = $Goed
-        } else {
-            $script:W.isoLabel.Text = (Split-Path -Leaf $pad) + "`n" + (T 'Een oudere BugOS: de hele stick wordt voor BugOS gebruikt. Na het installeren maak je hem weer gewoon met de knop hieronder.' 'An older BugOS: the whole stick is used for BugOS. After installing, make it normal again with the button below.')
-            $script:W.isoLabel.ForeColor = $LetOp
-        }
+        # The chosen file and what it means for the stick (also when the page is drawn again: Back, Next, 'Look again').
+        # Kijk-Iso only keeps a BugOS that leaves the rest of the stick free for your files.
+        $script:W.isoLabel.Text = (Split-Path -Leaf $script:IsoGekozen) + "`n" + (T "Goed: BugOS neemt $(Tekst-Grootte $script:IsoGrootte) in; de rest van de stick blijft vrij voor je bestanden." "Good: BugOS takes $(Tekst-Grootte $script:IsoGrootte); the rest of the stick stays free for your files.")
+        $script:W.isoLabel.ForeColor = $Goed
     }
     if ($script:IsoGekozen -and (Test-Path -LiteralPath $script:IsoGekozen)) { Zet-IsoLabel }
 
@@ -3639,6 +3575,10 @@ $Paginas += {
     $script:W.stick = Nieuw-Lijst $y 300
     $noot = Nieuw-Label (T 'Alles wat er nu op staat, wordt gewist.' 'Everything on it now gets erased.') ($y + 6) 24 $Grijs -Klein
     $noot.Left = Px 312; $noot.Width = Px ($script:Breedte - 312)
+    # Onder het lijstje: past BugOS plus wat je in 'Kies wat meegaat' koos op deze stick? Alles komt op één stick, dus
+    # dat zeggen we hier al, VOOR er iets gewist wordt (wens van de eigenaar: 'je weet dat ik een 8 GB-stick heb
+    # ingeplugd, waarom waarschuw je niet dat er niet genoeg ruimte is?').
+    $script:W.stickPast = Nieuw-Label '' ($y + 40) 36 $Grijs -Klein
     $y -= 4
     $lijst = $script:W.stick
     $script:W.sticks = @(Get-UsbSchijven)
@@ -3658,64 +3598,133 @@ $Paginas += {
         $noot.Left = 0; $noot.Width = Px ($script:Breedte - 172); $noot.Top = Px ($y + 4); $noot.Height = Px 40
         [void](Nieuw-OpnieuwKnop ($script:Breedte - 160) ($y + 2))
     }
-    $y = Nieuw-Stap '3' (T 'Zet BugOS op de stick' 'Put BugOS on the stick') ($y + 48)
+    $y = Nieuw-Stap '3' (T 'Zet BugOS op de stick' 'Put BugOS on the stick') ($y + 92)
     $maak = Nieuw-Knop (T 'BugOS op de stick zetten' 'Put BugOS on the stick') 0 $y 260 'hoofd'
     $script:W.stickBalk = Nieuw-Balk 0 ($y + 54) ($script:Breedte - 4) $vlak
     $script:W.stickBalk.Visible = $false
-    $script:W.stickStatus = Nieuw-Label (T 'Dit duurt een paar minuten.' 'This takes a few minutes.') ($y + 70) 110 $Grijs
+    $script:W.stickStatus = Nieuw-Label (T 'Dit duurt een paar minuten.' 'This takes a few minutes.') ($y + 70) 84 $Grijs
     # Apart en onderaan, zodat je hem niet verwart met de rode knop: BugOS er weer af halen.
-    $y = Nieuw-Tekst (T 'Klaar met BugOS installeren en wil je de stick weer helemaal leeg? Of is hij door een oudere versie in stukken verdeeld?' 'Done installing BugOS and want the stick completely empty again? Or did an older version split it into pieces?') ($y + 186) $Grijs -Klein
+    $y = Nieuw-Tekst (T 'Klaar met BugOS installeren en wil je de stick weer helemaal leeg? Of is hij door een oudere versie in stukken verdeeld?' 'Done installing BugOS and want the stick completely empty again? Or did an older version split it into pieces?') ($y + 160) $Grijs -Klein
     $gewoon = Nieuw-Knop (T 'Stick leeg maken…' 'Empty the stick…') 0 ($y + 6) 220
 
+    function script:Get-StickNodig {
+        # Wat er op de stick moet: BugOS zelf (echt of geschat, zie Get-BugOSRuimte) en wat je in 'Kies wat meegaat'
+        # aanvinkte (0 als dat nog niet uitgerekend is: dan rekenen we alleen met BugOS).
+        return [pscustomobject]@{ Bestanden = [int64](Get-GekozenTotaal); BugOS = [double](Get-BugOSRuimte) }
+    }
+
+    function script:Zet-StickPast {
+        # De regel onder het lijstje bijwerken voor de gekozen stick (ook na het kiezen van een ISO: dan is BugOS precies).
+        $l = $script:W.stickPast
+        if (-not $l -or $l.IsDisposed) { return }
+        $i = $script:W.stick.SelectedIndex
+        if ($i -lt 0 -or $i -ge @($script:W.sticks).Count) { $l.Text = ''; return }
+        $s = @($script:W.sticks)[$i]
+        $n = Get-StickNodig
+        $samen = [int64]([double]$n.Bestanden * 1.10 + 256MB + $n.BugOS)
+        if (Test-PastOpStick ([int64]$s.Size) $n.Bestanden $n.BugOS) {
+            $l.ForeColor = $Goed
+            $l.Text = if ($n.Bestanden -gt 0) {
+                T "Past: BugOS en je bestanden (samen zo'n $(Tekst-Grootte $samen)) passen op deze stick." "Fits: BugOS and your files (together about $(Tekst-Grootte $samen)) fit on this stick."
+            } else {
+                T "Past: BugOS (zo'n $(Tekst-Grootte $samen)) past op deze stick." "Fits: BugOS (about $(Tekst-Grootte $samen)) fits on this stick."
+            }
+        } else {
+            $l.ForeColor = $LetOp
+            $l.Text = T "Te klein voor BugOS en je bestanden (samen zo'n $(Tekst-Grootte $samen)). Neem een stick van minstens $(Get-UsbAdvies $n.Bestanden $n.BugOS) GB, of zet in stap $(Get-StapNr 'kiezen') iets uit." "Too small for BugOS and your files (together about $(Tekst-Grootte $samen)). Use a stick of at least $(Get-UsbAdvies $n.Bestanden $n.BugOS) GB, or untick something in step $(Get-StapNr 'kiezen')."
+        }
+    }
+    $script:W.stick.Add_SelectedIndexChanged({ Zet-StickPast })
+    Zet-StickPast
+
     function script:Get-GekozenStick {
+        # De stick uit het lijstje. (Een backup die erop staat, blokkeert niet meer: die bewaren we, zie $maak.)
         $sticks = $script:W.sticks
         if ($sticks.Count -eq 0) { Toon (T 'Steek eerst een USB-stick in en klik op Opnieuw kijken.' 'Plug in a USB stick first, then click Look again.'); return $null }
-        $stick = $sticks[$script:W.stick.SelectedIndex]
-        # Staan je bestanden uit 'Bestanden meenemen' op deze stick? Dan niet wissen: die ben je anders kwijt (U095).
-        if (Test-SwitchBestanden $stick.Number) {
-            $n = Get-StapNr 'bestanden'
-            Toon (T "Op '$($stick.FriendlyName)' staan je bestanden uit stap $n (de map BugOS-Switch). Die zou je kwijtraken. Zet ze eerst ergens anders neer, of gebruik een andere stick." "'$($stick.FriendlyName)' holds your files from step $n (the BugOS-Switch folder). You would lose them. Put them somewhere else first, or use a different stick.") 'Warning'
-            return $null
-        }
-        return $stick
+        return $sticks[$script:W.stick.SelectedIndex]
     }
 
     $maak.Add_Click({
         if (-not $script:IsoGekozen) { Toon (T "Haal eerst BugOS binnen (bij 1): druk op 'BugOS downloaden', of kies je .iso-bestand." "Get BugOS first (at 1): press 'Download BugOS', or choose your .iso file."); return }
         $stick = Get-GekozenStick
         if (-not $stick) { return }
-        $hoe = if ($script:IsoManier -eq 'bruikbaar') { T 'Daarna is het een BugOS-stick die je in Windows gewoon kunt blijven gebruiken.' 'After that it is a BugOS stick you can keep using in Windows.' } else { T "Let op: dit .iso-bestand is een oudere BugOS. Dan gebruikt BugOS de hele stick, en Windows ziet daarna twee vreemde schijven en vraagt of je ze wilt formatteren (klik dan op Annuleren). Met een nieuwere BugOS blijft de stick gewoon één schijf." "Note: this .iso file is an older BugOS. Then BugOS uses the whole stick, and afterwards Windows sees two odd drives and asks whether to format them (click Cancel). With a newer BugOS the stick stays one normal drive." }
-        if (-not (Vraag (T "ALLES op '$($stick.FriendlyName)' ($([math]::Round($stick.Size / 1GB)) GB) wordt gewist. $hoe Doorgaan?" "EVERYTHING on '$($stick.FriendlyName)' ($([math]::Round($stick.Size / 1GB)) GB) will be erased. $hoe Continue?"))) { return }
+        # Te klein voor BugOS plus je bestanden? Dan nu zeggen, voor er iets gewist wordt. Je mag toch door (BugOS zelf
+        # past wel: dat keek Get-UsbSchijven na), maar dan weet je dat je bestanden er straks niet allemaal op passen.
+        $n = Get-StickNodig
+        if ($n.Bestanden -gt 0 -and -not (Test-PastOpStick ([int64]$stick.Size) $n.Bestanden $n.BugOS)) {
+            if (-not (Vraag (T "Deze stick ($([math]::Round($stick.Size / 1GB)) GB) is te klein voor BugOS én je bestanden ($(Tekst-Grootte $n.Bestanden)). BugOS past er wel op, maar je bestanden straks niet allemaal.`n`nNeem liever een stick van minstens $(Get-UsbAdvies $n.Bestanden $n.BugOS) GB, of zet in stap $(Get-StapNr 'kiezen') iets uit.`n`nToch BugOS op deze stick zetten?" "This stick ($([math]::Round($stick.Size / 1GB)) GB) is too small for BugOS and your files ($(Tekst-Grootte $n.Bestanden)). BugOS fits, but your files will not all fit later.`n`nBetter use a stick of at least $(Get-UsbAdvies $n.Bestanden $n.BugOS) GB, or untick something in step $(Get-StapNr 'kiezen').`n`nPut BugOS on this stick anyway?"))) { return }
+        }
+        # Staat er al een backup op (de map BugOS-Switch)? Kijken hoe groot die is en of hij even op deze computer past:
+        # naast het venster, want bij een grote backup duurt tellen even.
         $script:W.stickStatus.ForeColor = $Grijs
         Toon-Onderaan $script:W.stickStatus
-        $usbArgs = @('-Taak', 'Usb', '-IsoPad', "`"$($script:IsoGekozen)`"", '-SchijfNummer', [string]$stick.Number, '-SchijfId', "`"$($stick.UniqueId)`"", '-Manier', $script:IsoManier)
-        # De keuze alleen meegeven als die er is (een leeg argument valt weg; dan pakt -Keuze het volgende woord).
-        if ($script:Plek) { $usbArgs += @('-Keuze', $script:Plek) }
-        $gestart = Start-BeheerderTaak $usbArgs -Balk $script:W.stickBalk -Label $script:W.stickStatus -Tekst (T 'De USB-stick wordt gemaakt…' 'Making the USB stick…') -Klaar {
-            param($r)
+        Start-Werk -Blokkeer -Balk $script:W.stickBalk -Label $script:W.stickStatus -Tekst (T 'Even kijken wat er op de stick staat…' 'Checking what is on the stick…') -Mee @{ Nummer = $stick.Number } -Werk {
+            $map = Get-SwitchBackup $Mee.Nummer
+            $groot = 0L
+            if ($map) { $groot = [int64](Get-ChildItem -LiteralPath $map -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum }
+            [pscustomobject]@{ Map = $map; Grootte = $groot; VrijC = [int64](Get-PSDrive C).Free }
+        } -Klaar {
+            param($staat)
             $script:W.stickBalk.Visible = $false
-            if ($r.Code -ne 0) {
-                $script:W.stickStatus.Text = ''
-                Toon-Fout (T 'De USB-stick maken lukte niet' 'Making the USB stick did not work') (T 'Haal de stick eruit, steek hem er weer in en probeer het opnieuw. Lukt het dan nog niet, probeer een andere USB-poort of een andere stick.' 'Unplug the stick, plug it in again and try again. If it still does not work, try another USB port or another stick.') $r.Fout
-                return
+            $script:W.stickStatus.Text = ''
+            if ($staat.Fout) { Toon $staat.Fout 'Error'; return }
+            $u = @($staat.Uitkomst)[-1]
+            $stick = Get-GekozenStick
+            if (-not $stick) { return }
+            $n = Get-StickNodig
+            $wis = T "ALLES op '$($stick.FriendlyName)' ($([math]::Round($stick.Size / 1GB)) GB) wordt gewist." "EVERYTHING on '$($stick.FriendlyName)' ($([math]::Round($stick.Size / 1GB)) GB) will be erased."
+            $bewaar = ''
+            if ($u.Map) {
+                # Een backup: bewaren als hij op deze computer past (met 2 GB over voor Windows) en straks ook weer naast
+                # BugOS op de stick. Anders zeggen we eerlijk dat hij weggaat; je bestanden staan nog op deze computer.
+                $opC = $u.VrijC -ge ($u.Grootte + 2GB)
+                $terug = Test-PastOpStick ([int64]$stick.Size) $u.Grootte $n.BugOS
+                if ($opC -and $terug) {
+                    $bewaar = Join-Path $env:LOCALAPPDATA 'BugOS Switch\Backup bewaard'
+                    $wis += ' ' + (T "Je backup die erop staat (de map BugOS-Switch, $(Tekst-Grootte $u.Grootte)) bewaar ik zolang op deze computer en zet ik daarna terug." "The backup on it (the BugOS-Switch folder, $(Tekst-Grootte $u.Grootte)) I keep on this computer meanwhile and put back afterwards.")
+                } else {
+                    $waarom = if (-not $opC) { T 'past niet op deze computer om even te bewaren' 'does not fit on this computer to keep it meanwhile' } else { T 'past straks niet meer naast BugOS op deze stick' 'will no longer fit next to BugOS on this stick' }
+                    $wis += ' ' + (T "Je backup die erop staat ($(Tekst-Grootte $u.Grootte)) $waarom, dus die gaat weg. Je bestanden staan nog gewoon op deze computer: in stap $(Get-StapNr 'bestanden') zet je ze er opnieuw op." "The backup on it ($(Tekst-Grootte $u.Grootte)) $waarom, so it goes away. Your files are still on this computer: in step $(Get-StapNr 'bestanden') you put them on again.")
+                }
             }
-            # Een klaar-scherm in het venster, geen los meldingsvenster erbovenop.
-            $tekst = if ($script:IsoManier -eq 'bruikbaar') {
-                T "In Windows heet de stick nu BUGOS. Je kunt er ook je eigen bestanden op zetten; laat alleen de map LiveOS staan.`n`nVolgende stap: zet je bestanden erbij. Haal de stick er dus nog niet uit." "In Windows the stick is now called BUGOS. You can put your own files on it too; just leave the LiveOS folder alone.`n`nNext step: add your files. So do not unplug the stick yet."
-            } else {
-                T "Deze stick is nu helemaal voor BugOS (een oudere BugOS). Zet je bestanden in de volgende stap dus op een andere USB-schijf." "This stick is now completely for BugOS (an older BugOS). So put your files on another USB drive in the next step."
+            if (-not (Vraag ($wis + "`n`n" + (T 'Daarna is het een BugOS-stick die je in Windows gewoon kunt blijven gebruiken. Doorgaan?' 'After that it is a BugOS stick you can keep using in Windows. Continue?')))) { return }
+            $script:W.bewaar = $bewaar
+            $script:W.stickStatus.ForeColor = $Grijs
+            Toon-Onderaan $script:W.stickStatus
+            $usbArgs = @('-Taak', 'Usb', '-IsoPad', "`"$($script:IsoGekozen)`"", '-SchijfNummer', [string]$stick.Number, '-SchijfId', "`"$($stick.UniqueId)`"")
+            # De bewaarplek alleen meegeven als die er is (een leeg argument valt weg; dan pakt -BewaarMap het volgende woord).
+            if ($bewaar) { $usbArgs += @('-BewaarMap', "`"$bewaar`"") }
+            $gestart = Start-BeheerderTaak $usbArgs -Balk $script:W.stickBalk -Label $script:W.stickStatus -Tekst (T 'De USB-stick wordt gemaakt…' 'Making the USB stick…') -Klaar {
+                param($r)
+                $script:W.stickBalk.Visible = $false
+                $bewaar = $script:W.bewaar
+                if ($r.Code -ne 0) {
+                    $script:W.stickStatus.Text = ''
+                    $watNu = T 'Haal de stick eruit, steek hem er weer in en probeer het opnieuw. Lukt het dan nog niet, probeer een andere USB-poort of een andere stick.' 'Unplug the stick, plug it in again and try again. If it still does not work, try another USB port or another stick.'
+                    # Ging het mis nadat je backup al bewaard was? Dan staat hij nog op deze computer: zeg waar.
+                    if ($bewaar -and (Test-Path -LiteralPath $bewaar)) { $watNu += ' ' + (T "Je backup staat veilig op deze computer, in $bewaar." "Your backup is safe on this computer, in $bewaar.") }
+                    Toon-Fout (T 'De USB-stick maken lukte niet' 'Making the USB stick did not work') $watNu $r.Fout
+                    return
+                }
+                # De stick is klaar: nu mag je verder (Test-MagVerder).
+                $script:StickKlaar = $true
+                Zet-Gedaan 'stick'
+                Zet-Navigatie
+                $tekst = T "In Windows heet de stick nu BUGOS. Je kunt er ook je eigen bestanden op zetten; laat alleen de map LiveOS staan.`n`nVolgende stap: zet je bestanden erbij. Haal de stick er dus nog niet uit." "In Windows the stick is now called BUGOS. You can put your own files on it too; just leave the LiveOS folder alone.`n`nNext step: add your files. So do not unplug the stick yet."
+                if ($bewaar) { $tekst = (T 'Je backup staat er ook weer op. ' 'Your backup is back on it too. ') + $tekst }
+                Toon-Klaar (T 'De USB-stick is klaar' 'The USB stick is ready') $tekst (T 'Verder: bestanden meenemen' 'Next: take your files')
             }
-            Zet-Gedaan 'stick'
-            Toon-Klaar (T 'De USB-stick is klaar' 'The USB stick is ready') $tekst (T 'Verder: kies wat meegaat' 'Next: choose what to take')
+            if (-not $gestart) { $script:W.stickStatus.ForeColor = $LetOp; $script:W.stickStatus.Text = (T 'Er is niets veranderd: Windows vroeg om toestemming en die is niet gegeven. Druk nog eens op de knop en kies Ja.' 'Nothing changed: Windows asked for permission, and it was not given. Press the button again and choose Yes.') }
         }
-        if (-not $gestart) { $script:W.stickStatus.ForeColor = $LetOp; $script:W.stickStatus.Text = (T 'Er is niets veranderd: Windows vroeg om toestemming en die is niet gegeven. Druk nog eens op de knop en kies Ja.' 'Nothing changed: Windows asked for permission, and it was not given. Press the button again and choose Yes.') }
     })
 
     $gewoon.Add_Click({
         # Een stick die BugOS (ook op de oude manier) helemaal had ingenomen, of die je klaar bent: weer één gewone schijf.
         $stick = Get-GekozenStick
         if (-not $stick) { return }
-        if (-not (Vraag (T "ALLES op '$($stick.FriendlyName)' ($([math]::Round($stick.Size / 1GB)) GB) wordt gewist, ook BugOS als dat erop staat. Daarna is het weer een gewone, lege USB-stick. Doorgaan?" "EVERYTHING on '$($stick.FriendlyName)' ($([math]::Round($stick.Size / 1GB)) GB) will be erased, including BugOS if it is on it. After that it is a normal, empty USB stick again. Continue?"))) { return }
+        # Staat er een backup op, dan gaat die hier echt weg (weer leeg maken is juist de bedoeling): zeg het erbij.
+        $ook = if (Test-SwitchBestanden $stick.Number) { T ' Ook je backup (de map BugOS-Switch) gaat weg.' ' Your backup (the BugOS-Switch folder) goes away too.' } else { '' }
+        if (-not (Vraag (T "ALLES op '$($stick.FriendlyName)' ($([math]::Round($stick.Size / 1GB)) GB) wordt gewist, ook BugOS als dat erop staat.$ook Daarna is het weer een gewone, lege USB-stick. Doorgaan?" "EVERYTHING on '$($stick.FriendlyName)' ($([math]::Round($stick.Size / 1GB)) GB) will be erased, including BugOS if it is on it.$ook After that it is a normal, empty USB stick again. Continue?"))) { return }
         $script:W.stickStatus.ForeColor = $Grijs
         Toon-Onderaan $script:W.stickStatus
         $gestart = Start-BeheerderTaak @('-Taak', 'Herstel', '-SchijfNummer', [string]$stick.Number, '-SchijfId', "`"$($stick.UniqueId)`"") -Balk $script:W.stickBalk -Label $script:W.stickStatus -Tekst (T 'De stick wordt weer gewoon gemaakt…' 'Making the stick normal again…') -Klaar {
@@ -3727,6 +3736,9 @@ $Paginas += {
                 return
             }
             Zet-Gedaan 'stick' $false
+            # Was dit je BugOS-stick? Dan is er nu misschien geen meer: opnieuw kijken, zodat 'Volgende' klopt.
+            $script:StickKlaar = [bool](Get-BugOSStickVolume)
+            Zet-Navigatie
             Toon-Klaar (T 'De stick is weer leeg' 'The stick is empty again') (T 'Het is weer een gewone USB-stick, zonder BugOS erop. Je kunt hem in Windows gebruiken zoals je wilt.' 'It is a normal USB stick again, without BugOS on it. You can use it in Windows however you like.')
         }
         if (-not $gestart) { $script:W.stickStatus.ForeColor = $LetOp; $script:W.stickStatus.Text = (T 'Er is niets veranderd: Windows vroeg om toestemming en die is niet gegeven. Druk nog eens op de knop en kies Ja.' 'Nothing changed: Windows asked for permission, and it was not given. Press the button again and choose Yes.') }
@@ -3743,8 +3755,9 @@ $script:Overzicht = $null       # Get-Overzicht: alles wat mee kan, met de groot
 $script:OverzichtVoor = ''      # voor welke extra mappen en regels dat uitgerekend is
 $script:OverzichtNr = 0         # het nummer van de laatste berekening (een oudere die later klaar is, telt niet)
 $script:Stick = $null           # een aangesloten BugOS-stick (BUGOS): letter, wat BugOS inneemt, hoeveel er vrij is
+$script:UsbSticks = @()         # de USB-sticks die erin zitten (naam en grootte), voor 'past het op je stick?'
 $script:KiesTab = 'mappen'
-$script:IsoRegel = $false       # het BugOS-bestand zelf (stap 3) staat al één keer bij 'Niet mee'
+$script:IsoRegel = $false       # BugOS-bestanden (.iso) in Downloads staan al één keer bij 'Niet mee'
 
 function Get-OverzichtSleutel { (@($script:ExtraMappen) -join '|') + '#' + (@($script:Uitsluiten) -join '|') }
 
@@ -3829,7 +3842,11 @@ function Start-Overzicht {
                 break
             }
         } catch { $stick = $null }
-        [pscustomobject]@{ Nr = $Mee.Nr; Voor = $Mee.Voor; Lijst = @(Get-Overzicht); Stick = $stick }
+        # De USB-sticks die erin zitten (nog geen BugOS-stick): dan zegt de kaart meteen of de grootste groot genoeg is
+        # voor BugOS plus je bestanden (wens van de eigenaar: een 8 GB-stick in de computer, en geen waarschuwing).
+        $usb = @()
+        try { $usb = @(Get-UsbSchijven | ForEach-Object { [pscustomobject]@{ Naam = [string]$_.FriendlyName; Grootte = [int64]$_.Size } }) } catch { $usb = @() }
+        [pscustomobject]@{ Nr = $Mee.Nr; Voor = $Mee.Voor; Lijst = @(Get-Overzicht); Stick = $stick; Usb = $usb }
     } -Klaar {
         param($staat)
         $u = @($staat.Uitkomst)[-1]
@@ -3844,6 +3861,7 @@ function Start-Overzicht {
         $script:Overzicht = @($u.Lijst)
         $script:OverzichtVoor = $u.Voor
         $script:Stick = $u.Stick
+        $script:UsbSticks = @($u.Usb | Where-Object { $_ })
         Zet-Samenvatting
         # Het tabblad 'Niet mee' niet opnieuw tekenen: daar typ je misschien net iets.
         if ($script:KiesTab -ne 'uit') { Toon-KiesTab $script:KiesTab }
@@ -3851,22 +3869,36 @@ function Start-Overzicht {
 }
 
 function Zet-Samenvatting {
-    # De kaart bovenaan: het totaal van wat een vinkje heeft, en de USB-schijf die daarvoor nodig is.
+    # De kaart bovenaan: het totaal van wat een vinkje heeft, en de USB-stick die daarvoor nodig is. Alles komt op één
+    # stick (wens van de eigenaar, 2026-11-30), dus de maat is BugOS zelf PLUS je bestanden. Daaronder: past het op de
+    # stick die erin zit? Een BugOS-stick die er al is (dan telt wat er vrij is), anders de grootste gewone USB-stick.
     $kaart = $script:W.kaart
     if (-not $kaart -or $kaart.IsDisposed -or $null -eq $script:Overzicht) { return }
     $totaal = Get-GekozenTotaal
     $kaart.Tag.Bezig = $false
     $kaart.Tag.Groot = if ($totaal -le 0) { '0 MB' } else { Tekst-Grootte $totaal }
-    $kaart.Tag.Advies = T "$(Get-UsbAdvies $totaal) GB of groter" "$(Get-UsbAdvies $totaal) GB or larger"
     $s = $script:Stick
+    # Wat BugOS inneemt: op een bestaande BugOS-stick gemeten, anders de echte ISO of de schatting (Get-BugOSRuimte).
+    $bugos = if ($s) { [double]$s.BugOS } else { Get-BugOSRuimte }
+    $kaart.Tag.Advies = T "$(Get-UsbAdvies $totaal $bugos) GB of groter" "$(Get-UsbAdvies $totaal $bugos) GB or larger"
+    $usb = @($script:UsbSticks | Sort-Object Grootte -Descending)
     if ($s) {
         $kaart.Tag.Stick = if ($s.Vrij -ge ([double]$totaal * 1.10 + 256MB)) {
-            T "Past ook op je BugOS-stick ($($s.Letter))." "Also fits on your BugOS stick ($($s.Letter))."
+            T "Past op je BugOS-stick ($($s.Letter))." "Fits on your BugOS stick ($($s.Letter))."
         } else {
-            T "Op je BugOS-stick ($($s.Letter)) past het niet: $(Tekst-Grootte $s.Vrij) vrij." "Does not fit on your BugOS stick ($($s.Letter)): $(Tekst-Grootte $s.Vrij) free."
+            T "Past niet op je BugOS-stick ($($s.Letter)): $(Tekst-Grootte $s.Vrij) vrij." "Does not fit on your BugOS stick ($($s.Letter)): $(Tekst-Grootte $s.Vrij) free."
+        }
+    } elseif ($usb.Count -gt 0) {
+        # De grootste stick die erin zit: is die groot genoeg? Zo niet, dan zie je dat nu al (niet pas na het wissen).
+        $g = $usb[0]
+        $gb = [math]::Round($g.Grootte / 1e9)
+        $kaart.Tag.Stick = if (Test-PastOpStick $g.Grootte $totaal $bugos) {
+            T "Past op je stick ($gb GB)." "Fits on your stick ($gb GB)."
+        } else {
+            T "Je stick ($gb GB) is te klein." "Your stick ($gb GB) is too small."
         }
     } else {
-        $kaart.Tag.Stick = T "Alles op je BugOS-stick? Dan $(Get-UsbAdvies $totaal 6.5e9) GB." "All on your BugOS stick? Then $(Get-UsbAdvies $totaal 6.5e9) GB."
+        $kaart.Tag.Stick = T 'Voor BugOS en je bestanden samen.' 'For BugOS and your files together.'
     }
     $script:Tip.SetToolTip($kaart, $kaart.Tag.Stick)
     $kaart.Invalidate()
@@ -4090,10 +4122,18 @@ function Vul-Uit($p) {
 
 $Paginas += {
     $kop.Text = (T 'Wat neem je mee naar BugOS?' 'What do you take to BugOS?')
-    # Het BugOS-bestand uit stap 3 (een paar GB in Downloads) hoeft niet mee: één keer vanzelf bij 'Niet mee'.
-    if (-not $script:IsoRegel -and $script:IsoGekozen) {
+    # BugOS-bestanden zelf (een paar GB, van een eerdere download in Downloads) hoeven niet mee: één keer vanzelf bij
+    # 'Niet mee'. Deze stap komt nu vóór 'USB-stick maken', dus we kijken naar wat er al in Downloads staat; een ISO die
+    # je daarna kiest of downloadt, zet Kijk-Iso er zelf bij. Haal je zo'n regel weg, dan komt hij niet terug.
+    if (-not $script:IsoRegel) {
         $script:IsoRegel = $true
-        [void](Voeg-UitRegel $script:IsoGekozen -Stil)
+        $downloads = Get-BekendeMap 'Downloads'
+        if ($downloads) {
+            foreach ($iso in @(Get-ChildItem -LiteralPath $downloads -Filter 'BugOS-*.iso' -File -ErrorAction SilentlyContinue)) {
+                [void](Voeg-UitRegel $iso.FullName -Stil)
+            }
+        }
+        if ($script:IsoGekozen) { [void](Voeg-UitRegel $script:IsoGekozen -Stil) }
     }
     $script:W.kaart = Nieuw-Kaart 0
     $script:W.kaartBalk = Nieuw-Balk 18 62 214 $script:W.kaart
@@ -4118,16 +4158,18 @@ $Paginas += {
     if ($null -ne $script:Overzicht -and $script:OverzichtVoor -eq (Get-OverzichtSleutel)) { Zet-Samenvatting } else { Start-Overzicht }
 }
 
-# De pagina's op naam, en de volgorde: eerst waar BugOS komt (dat bepaalt de rest), dan de stick (die blijft bruikbaar),
-# dan je bestanden (die kunnen op diezelfde stick), 'Ruimte maken' alleen naast Windows, en tot slot hoe je installeert.
+# De pagina's op naam, en de volgorde (wens van de eigenaar, 2026-11-30: één stick voor alles):
+#   1. controle  - kan je computer BugOS aan?
+#   2. kiezen    - wat gaat er mee; dan weet je hoe groot de stick moet zijn (BugOS plus je bestanden);
+#   3. stick     - BugOS op de stick (verplicht, zie Test-MagVerder);
+#   4. bestanden - je bestanden op diezelfde stick;
+#   en tot slot 'einde': hoe je installeert (daar kies je ook waar BugOS komt).
+# Altijd dezelfde stappen: vroeger veranderde de keuze 'Waar komt BugOS?' het aantal stappen onderweg.
 # Let op: de nummers volgen de volgorde van de '$Paginas += {' hierboven in dit bestand (de test kijkt dat na).
-$script:Bladen = @{ welkom = $Paginas[0]; controle = $Paginas[1]; bestanden = $Paginas[2]; keuze = $Paginas[3]
-                    ruimte = $Paginas[4]; einde = $Paginas[5]; stick = $Paginas[6]; kiezen = $Paginas[7] }
+$script:Bladen = @{ welkom = $Paginas[0]; controle = $Paginas[1]; bestanden = $Paginas[2]; einde = $Paginas[3]
+                    stick = $Paginas[4]; kiezen = $Paginas[5] }
 function Get-Volgorde {
-    # 'kiezen' (Kies wat meegaat) vlak voor 'bestanden' (kopiëren): eerst kiezen en zien hoe groot de schijf moet zijn.
-    $v = @('welkom', 'controle', 'keuze', 'stick', 'kiezen', 'bestanden')
-    if ($script:Plek -eq 'naast') { $v += 'ruimte' }
-    $v += 'einde'
+    $v = @('welkom', 'controle', 'kiezen', 'stick', 'bestanden', 'einde')
     return ,$v
 }
 function Get-Blad { return (Get-Volgorde)[$script:Pagina] }
@@ -4137,7 +4179,7 @@ function Ga-Naar([string] $blad) {
     Toon-Pagina
 }
 function Naar-Volgende {
-    if ((Test-Bezig) -or ((Get-Blad) -eq 'keuze' -and -not $script:Plek)) { return }
+    if ((Test-Bezig) -or -not (Test-MagVerder)) { return }
     if ($script:Pagina -ge (Get-Volgorde).Count - 1) { $form.Close() } else { $script:Pagina++; Toon-Pagina }
 }
 
@@ -4161,11 +4203,11 @@ function Toon-Pagina {
     $laatste = $script:Pagina -eq $volgorde.Count - 1
     $verder.Text = if ($laatste) { (T 'Sluiten' 'Close') } else { (T 'Volgende' 'Next') }
     # Heeft de pagina zelf een rode knop? Dan is 'Volgende' rustig grijs.
-    $verder.Tag.Soort = if ($blad -in 'stick', 'bestanden', 'ruimte') { 'gewoon' } else { 'hoofd' }
+    $verder.Tag.Soort = if ($blad -in 'stick', 'bestanden') { 'gewoon' } else { 'hoofd' }
     $terug.Invalidate(); $verder.Invalidate(); $zij.Invalidate()
 }
 
-# Het klaar-scherm: als iets af is (de stick, je bestanden, ruimte maken), maakt de pagina plaats voor een groot vinkje,
+# Het klaar-scherm: als iets af is (de stick, je bestanden), maakt de pagina plaats voor een groot vinkje,
 # wat er nu is en wat je daarna doet, met een knop naar de volgende stap. 'Nog een keer' tekent de pagina opnieuw.
 # Let op: de schakelaar heet niet -Fout: dan zou hij de kleur $Fout verbergen (PowerShell kent geen hoofdletters).
 function Toon-Klaar([string] $titel, [string] $tekst, [string] $verderTekst = '', [switch] $Mislukt) {
@@ -4252,20 +4294,15 @@ if ($Taak -eq 'Foto') {
     [void]$script:NietMee.Add('map:Videos')
     # Ook het klaar-scherm en het foutscherm (die zie je anders alleen na echt werk): als extra plaatjes.
     $extra = @(
-        { Ga-Naar 'stick'; Zet-Gedaan 'stick'; Toon-Klaar (T 'De USB-stick is klaar' 'The USB stick is ready') (T "In Windows heet de stick nu BUGOS. Je kunt er ook je eigen bestanden op zetten; laat alleen de map LiveOS staan.`n`nVolgende stap: zet je bestanden erbij. Haal de stick er dus nog niet uit." "In Windows the stick is now called BUGOS. You can put your own files on it too; just leave the LiveOS folder alone.`n`nNext step: add your files. So do not unplug the stick yet.") (T 'Verder: kies wat meegaat' 'Next: choose what to take') },
+        { Ga-Naar 'stick'; Zet-Gedaan 'stick'; Toon-Klaar (T 'De USB-stick is klaar' 'The USB stick is ready') (T "In Windows heet de stick nu BUGOS. Je kunt er ook je eigen bestanden op zetten; laat alleen de map LiveOS staan.`n`nVolgende stap: zet je bestanden erbij. Haal de stick er dus nog niet uit." "In Windows the stick is now called BUGOS. You can put your own files on it too; just leave the LiveOS folder alone.`n`nNext step: add your files. So do not unplug the stick yet.") (T 'Verder: bestanden meenemen' 'Next: take your files') },
         { Ga-Naar 'stick'; Toon-Fout (T 'De USB-stick maken lukte niet' 'Making the USB stick did not work') (T 'Haal de stick eruit, steek hem er weer in en probeer het opnieuw. Lukt het dan nog niet, probeer een andere USB-poort of een andere stick.' 'Unplug the stick, plug it in again and try again. If it still does not work, try another USB port or another stick.') 'The disk has already been initialized. Activity ID: {1ba05f16-7cf6-0008-ac5f-b31bf67cdd01}' },
-        { $script:Plek = 'vervang'; Ga-Naar 'keuze' },
-        { $script:Plek = 'vervang'; Ga-Naar 'bestanden' },
-        { $script:Plek = 'vervang'; Ga-Naar 'einde' },
-        { $script:Plek = 'ander'; Ga-Naar 'keuze' },
-        { $script:Plek = 'naast'; Ga-Naar 'keuze' },
-        { $script:Plek = 'naast'; Ga-Naar 'ruimte' },
-        { $script:Plek = 'naast'; Ga-Naar 'einde' },
+        # De laatste pagina als je bestanden WEL mee zijn (zonder de waarschuwing bovenaan).
+        { $script:BestandenMee = $true; Ga-Naar 'einde'; $script:BestandenMee = $false },
         # De twee andere tabbladen van 'Kies wat meegaat'.
-        { $script:Plek = ''; Ga-Naar 'kiezen'; Toon-KiesTab 'meer' },
-        { $script:Plek = ''; Ga-Naar 'kiezen'; Toon-KiesTab 'uit' }
+        { Ga-Naar 'kiezen'; Toon-KiesTab 'meer' },
+        { Ga-Naar 'kiezen'; Toon-KiesTab 'uit' }
     )
-    $aantal = (Get-Volgorde).Count   # zonder keuze: zonder 'Ruimte maken' (die komt bij de extra plaatjes)
+    $aantal = (Get-Volgorde).Count   # elke stap één keer, daarna de extra plaatjes
     for ($i = 0; $i -lt $aantal + $extra.Count; $i++) {
         if ($i -lt $aantal) {
             $script:Pagina = $i
@@ -4398,6 +4435,11 @@ if ($Taak -eq 'Zelftest') {
         Klopt ($reden -ne '') "regel '$slecht' wordt geweigerd ($reden)"
     }
     Klopt ((Get-UsbAdvies 0L) -eq 8 -and (Get-UsbAdvies 20GB) -eq 32 -and (Get-UsbAdvies 100GB) -eq 128 -and (Get-UsbAdvies 0L 6.5e9) -eq 8 -and (Get-UsbAdvies 20GB 6.5e9) -eq 64) "USB-maat: 0 -> 8 GB, 20 GB -> 32 GB, 100 GB -> 128 GB; met BugOS erbij 20 GB -> 64 GB"
+    # Past het op een stick? Een stick van '8 GB' is echt zo'n 7,45 miljard bytes (zoals Windows hem meet).
+    $acht = [int64](8e9 * 0.93); $vier64 = [int64](64e9 * 0.93)
+    Klopt ((Test-PastOpStick $acht 0L 6.5e9) -and -not (Test-PastOpStick $acht 20GB 6.5e9) -and (Test-PastOpStick $vier64 20GB 6.5e9) -and -not (Test-PastOpStick $vier64 60GB 6.5e9)) 'past op de stick: BugOS alleen op 8 GB wel, met 20 GB bestanden niet; op 64 GB met 20 GB wel, met 60 GB niet'
+    # Elke stap één keer, altijd dezelfde (geen keuze die er stappen bij doet), en 'Kies wat meegaat' vóór de stick.
+    Klopt (((Get-Volgorde) -join ',') -eq 'welkom,controle,kiezen,stick,bestanden,einde') "de stappen: $((Get-Volgorde) -join ', ')"
     # Een project met node_modules en een oude map, als extra map. De vaste zes zonder vinkje (van de bouwcomputer zelf).
     $proj = Join-Path $map 'Projecten'
     foreach ($b in @(@('app\node_modules\pakket\index.js', 50000), @('app\src\main.js', 7000), @('app\node-notities.txt', 3000), @('Oud\oud.bin', 11000))) {
@@ -4464,7 +4506,18 @@ if ($Taak -eq 'Zelftest') {
     Klopt ($vinkje -and $script:NietMee.Contains("extra:$proj") -and ($voor - (Get-GekozenTotaal)) -eq 71000) "een vinkje uit: het project gaat niet mee, het totaal is meteen 71000 bytes kleiner ($voor -> $(Get-GekozenTotaal))"
     foreach ($tab in @('meer', 'uit', 'mappen')) { Toon-KiesTab $tab }
     Klopt ($script:KiesTab -eq 'mappen' -and $script:W.tabVlak.Controls.Count -gt 0) 'de drie tabbladen openen'
+    Klopt ($script:W.kaart.Tag.Stick -ne '') "de kaart zegt iets over je stick ($($script:W.kaart.Tag.Stick))"
     Set-NietMee @(); $script:ExtraMappen.Clear()
+
+    Stap 'de stap USB-stick maken is verplicht'
+    # Zonder BugOS-stick geen 'Volgende' (wens van de eigenaar, 2026-11-30); met een BugOS-stick wel.
+    Ga-Naar 'stick'
+    Klopt ($verder.Enabled -eq $script:StickKlaar) "Volgende staat $(if ($verder.Enabled) { 'aan' } else { 'uit' }), BugOS-stick gevonden: $($script:StickKlaar)"
+    $script:StickKlaar = $false; Zet-Navigatie
+    Klopt (-not $verder.Enabled) 'zonder BugOS-stick kun je niet verder'
+    $script:StickKlaar = $true; Zet-Navigatie
+    Klopt ($verder.Enabled) 'met een BugOS-stick wel'
+    $script:StickKlaar = $false
 
     Stap 'de ISO lezen'
     # 4. De ISO zelf lezen (gemaakt met pycdlib zoals xorriso -R: alleen Rock Ridge-namen, geen Joliet).
@@ -4498,7 +4551,17 @@ if ($Taak -eq 'Zelftest') {
     # 5. De stick op een nep-stick (VHD): bruikbaar maken, nakijken, en weer gewoon maken (als beheerder-taak).
     if ($IsoPad -and $SchijfNummer -ge 0) {
         $teksten = New-Object 'System.Collections.Generic.List[string]'
-        $letter = Write-BugOSStick $IsoPad $SchijfNummer { param($p, $t) $teksten.Add("$p $t") } '' -Test -Plek 'naast'
+        # Eerst een 'backup van een eerdere keer' op de nep-stick (zoals na 'Bestanden meenemen'), zodat we zien dat die
+        # het maken van de stick overleeft (-Bewaar: zolang op de computer, daarna terug).
+        Clear-Stick $SchijfNummer
+        $oudDeel = New-Partition -DiskNumber $SchijfNummer -UseMaximumSize
+        Format-Volume -Partition $oudDeel -FileSystem exFAT -NewFileSystemLabel 'USB-STICK' -Confirm:$false | Out-Null
+        $oudLetter = Get-Letter $SchijfNummer $oudDeel.PartitionNumber
+        New-Item -ItemType Directory -Force -Path (Join-Path $oudLetter 'BugOS-Switch\Documenten') | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $oudLetter 'BugOS-Switch\bugos-switch.json'), '{"formaat":2}')
+        [System.IO.File]::WriteAllBytes((Join-Path $oudLetter 'BugOS-Switch\Documenten\brief.bin'), (New-Object byte[] 12345))
+        $bewaar = Join-Path $env:TEMP ('bugos-zelftest-bewaard-' + [guid]::NewGuid().ToString('N'))
+        $letter = Write-BugOSStick $IsoPad $SchijfNummer { param($p, $t) $teksten.Add("$p $t") } '' -Test -Bewaar $bewaar
         $delen = @(Get-Partition -DiskNumber $SchijfNummer | Sort-Object PartitionNumber)
         Klopt ($delen.Count -eq 2) "twee delen op de stick ($($delen.Count))"
         $vol1 = $delen[0] | Get-Volume
@@ -4507,9 +4570,12 @@ if ($Taak -eq 'Zelftest') {
         $squash = Join-Path $letter 'LiveOS\squashfs.img'
         Klopt ((Test-Path -LiteralPath $squash) -and (Get-Item -LiteralPath $squash).Length -eq 3000000) 'LiveOS\squashfs.img staat op BUGOS, heel'
         Klopt (Test-Path -LiteralPath (Join-Path $letter 'Over deze BugOS-stick.txt')) 'een uitleg op de stick'
-        $keuzeBestand = Join-Path $letter 'BugOS-keuze.json'
-        $keuzeJson = if (Test-Path -LiteralPath $keuzeBestand) { [System.IO.File]::ReadAllText($keuzeBestand) | ConvertFrom-Json } else { $null }
-        Klopt ($keuzeJson -and $keuzeJson.plek -eq 'naast') 'de keuze uit stap 2 staat op de stick (BugOS-keuze.json)'
+        $brief = Join-Path $letter 'BugOS-Switch\Documenten\brief.bin'
+        Klopt ((Test-Path -LiteralPath (Join-Path $letter 'BugOS-Switch\bugos-switch.json')) -and (Test-Path -LiteralPath $brief) -and (Get-Item -LiteralPath $brief).Length -eq 12345) 'de backup van een eerdere keer staat na het maken weer op de stick'
+        Klopt (-not (Test-Path -LiteralPath $bewaar)) 'de tijdelijke kopie van de backup op de computer is weer opgeruimd'
+        Klopt (-not (Test-Path -LiteralPath (Join-Path $letter 'BugOS-keuze.json'))) 'geen BugOS-keuze.json meer (de keuze maak je in het installatieprogramma)'
+        $gevonden = Get-BugOSStickVolume -Test
+        Klopt ($gevonden -and $gevonden.Letter -eq $letter.TrimEnd('\')) "Get-BugOSStickVolume vindt de nieuwe BugOS-stick ($(if ($gevonden) { $gevonden.Letter } else { 'niets' }))"
         Klopt (@($teksten | Where-Object { $_ -match '^\d+ BugOS op de stick' }).Count -ge 1) 'voortgang in procenten tijdens het kopiëren'
         # Het opstartdeel even zichtbaar maken om na te kijken.
         Set-Partition -DiskNumber $SchijfNummer -PartitionNumber 2 -MbrType 0x0C
