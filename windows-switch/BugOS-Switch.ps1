@@ -2537,7 +2537,9 @@ function Start-BeheerderTaak([string[]] $Argumenten, [scriptblock] $Klaar, $Balk
         return $false
     }
     [void]$script:Werken.Add(@{ Soort = 'proces'; Proces = $p; Bestand = $bestand; Klaar = $Klaar; Balk = $Balk; Label = $Label
-                         Blokkeer = $true; Pagina = $script:PaginaTeller; Laatst = $null })
+                         Blokkeer = $true; Pagina = $script:PaginaTeller; Laatst = $null
+                         # Rond-Af reads these under StrictMode; an admin task has no Stop button.
+                         StopKnop = $null; Gestopt = $false })
     if ($Balk) { $Balk.Visible = $true; $Balk.Tag.Bezig = $true }
     if ($Label -and $Tekst) { $Label.Text = $Tekst }
     $script:WerkKlok.Start()
