@@ -79,12 +79,13 @@ jobs:
 
       - name: Menu's (QML) laden zonder Plasma
         run: |
-          sudo apt-get install -y -qq libegl1 libgl1 libxkbcommon0 libfontconfig1 >/dev/null
+          # libva: QtMultimedia (Music, Videos) links against libva-drm.so.2; without it they do not even load.
+          sudo apt-get install -y -qq libegl1 libgl1 libxkbcommon0 libfontconfig1 libva2 libva-drm2 >/dev/null
           # Systeembreed (sudo), net als op BugOS zelf: in ~/.local vond een Python-proces met -I (de index van de
           # Winkel, maak_index_apart) PySide6 niet, en een test met een nep-thuismap ook niet (2026-11-17).
           # Addons erbij: QtPdf (de PDF-lezer) en QtMultimedia (Muziek, Video's) zitten daarin. Op BugOS zelf
-          # brengt Fedora's python3-pyside6 ze allemaal mee.
-          sudo pip install -q --break-system-packages PySide6-Essentials PySide6-Addons
+          # brengt Fedora's python3-pyside6 ze allemaal mee. Since PySide6 6.12 QtPdf is its own wheel (PySide6-Pdf).
+          sudo pip install -q --break-system-packages PySide6-Essentials PySide6-Addons PySide6-Pdf
           QT_QPA_PLATFORM=offscreen python3 tools/qml-test.py
 
       - name: Eigen schil bouwen en testen (bugos-shell; QML met nep-onderdelen, het C++-programma op een eigen D-Bus)
