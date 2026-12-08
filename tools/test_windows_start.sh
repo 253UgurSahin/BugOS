@@ -105,5 +105,14 @@ controle 'grep -q "Mee\[.NietMee.\] = @(\$script:NietMee)" <<<"$PS" && grep -q "
 # Weghalen van oude resten: alleen binnen de map BugOS-Switch op de USB-schijf, en pas na een vraag.
 controle 'grep -A4 "function Get-OudeResten" <<<"$PS" | grep -q "BugOS-Switch" && grep -A8 "function Remove-OudeResten" <<<"$PS" | grep -q "\$basis = \[System.IO.Path\]::GetFullPath(\$doel)" && grep -A8 "function Remove-OudeResten" <<<"$PS" | grep -q "StartsWith(\$basis" && grep -q "\$resten.Count -gt 0" <<<"$PS"' \
     "Switch: oude resten gaan alleen uit BugOS-Switch op de schijf weg, en pas na een vraag"
+# UX check (S10-S13): the step list, an empty USB list, stopping, and the stick list. (Reads the script only.)
+controle 'grep -q "\$script:Gedaan.Contains(\$blad)" <<<"$PS" && grep -q "Zet-Gedaan .stick." <<<"$PS" && grep -q "Zet-Gedaan .bestanden." <<<"$PS" && grep -q "Zet-Gedaan .ruimte." <<<"$PS"' \
+    "Switch: the step list marks the stick, the files and the space only when that was done"
+controle '[ "$(grep -c "Nieuw-OpnieuwKnop (" <<<"$PS")" -ge 2 ] && ! grep -q "click Back and Next again" <<<"$PS"' \
+    "Switch: an empty USB list has a 'Look again' button (no Back and Next needed)"
+controle 'grep -q "\-StopKnop \$script:W.downloadStop" <<<"$PS" && grep -q "\-StopKnop \$script:W.kopieStop" <<<"$PS" && grep -q "BeginStop" <<<"$PS" && grep -q "if (\$w.Gestopt) { \$staat\[.Fout.\] = \$null }" <<<"$PS"' \
+    "Switch: downloading and copying have a Stop button; stopping is not shown as an error"
+controle '! grep -q "Items.Add(\"#\$(\$s.Number)" <<<"$PS" && grep -q "(disk \$(\$sticks\[\$i\].Number))" <<<"$PS"' \
+    "Switch: the stick list shows the name and size; the disk number only for two equal sticks"
 echo "$fouten fout(en)."
 [ "$fouten" -eq 0 ]

@@ -2387,7 +2387,8 @@ function Zet-Navigatie {
 }
 
 function Start-Werk([scriptblock] $Werk, [hashtable] $Mee = @{}, [scriptblock] $Klaar, $Balk = $null, $Label = $null,
-                    [string] $Tekst = '', [switch] $Blokkeer, [string[]] $TerugVars = @()) {
+                    [string] $Tekst = '', [switch] $Blokkeer, [string[]] $TerugVars = @(), $StopKnop = $null) {
+    # -StopKnop: a 'Stop' button that shows while this work runs (see Stop-Werk). Klaar then gets .Gestopt.
     # $Werk draait in de runspace; daar heet wat je meegeeft $Mee. Klaar krijgt de staat: .Uitkomst, .Fout, .Terug.
     # Zonder -Blokkeer mag je weg van de pagina: dan wordt Klaar niet meer aangeroepen (de pagina is er niet meer).
     # Wat je koos op 'Kies wat meegaat' (vinkjes en 'Niet mee') gaat altijd mee: de runspace heeft eigen variabelen.
@@ -2428,11 +2429,49 @@ $Staat['Klaar'] = $true
     [void]$ps.AddScript((Get-FunctieTekst) + "`n" + $start)
     $handle = $ps.BeginInvoke()
     [void]$script:Werken.Add(@{ Soort = 'runspace'; Staat = $staat; PS = $ps; RS = $rs; Handle = $handle; Klaar = $Klaar
-                         Balk = $Balk; Label = $Label; Blokkeer = [bool]$Blokkeer; Pagina = $script:PaginaTeller })
+                         Balk = $Balk; Label = $Label; Blokkeer = [bool]$Blokkeer; Pagina = $script:PaginaTeller
+                         StopKnop = $StopKnop; Gestopt = $false })
     if ($Balk) { $Balk.Visible = $true; $Balk.Tag.Bezig = $true }
     if ($Label -and $Tekst) { $Label.Text = $Tekst }
+    if ($StopKnop) { Zet-StopKnop $StopKnop $true }
     $script:WerkKlok.Start()
     Zet-Navigatie
+}
+
+function Zet-StopKnop($knop, [bool] $aan) {
+    # The Stop button takes the place of the button next to it (Tag.Vervangt) while the work runs.
+    $knop.Enabled = $true
+    $knop.Visible = $aan
+    if ($knop.Tag.Vervangt) { $knop.Tag.Vervangt.Visible = -not $aan }
+}
+
+function Stop-Werk($knop) {
+    # Stops the download or the copy that belongs to this button, the same way closing the window does. What is
+    # already copied stays; a half download is removed (the finally in Save-BugOSIso).
+    $lijst = $script:Werken.ToArray()
+    for ($i = 0; $i -lt $lijst.Length; $i++) {
+        $w = $lijst[$i]
+        if ($w.Soort -ne 'runspace' -or -not [object]::ReferenceEquals($w.StopKnop, $knop) -or $w.Gestopt) { continue }
+        $w.Gestopt = $true
+        $knop.Enabled = $false
+        if ($w.Label) { $w.Label.Text = (T 'Stoppen…' 'Stopping…') }
+        try { [void]$w.PS.BeginStop($null, $null) } catch { Write-Verbose 'Stopping did not work.' }
+    }
+}
+
+function Nieuw-OpnieuwKnop([double] $x, [double] $y) {
+    # Next to an empty USB list: draw the page again, which looks for USB drives again (no Back and Next needed).
+    $k = Nieuw-Knop (T 'Opnieuw kijken' 'Look again') $x $y 160
+    $k.Add_Click({ if (-not (Test-Bezig)) { Toon-Pagina } })
+    return $k
+}
+
+function Nieuw-StopKnop([double] $x, [double] $y, $vervangt = $null) {
+    $k = Nieuw-Knop (T 'Stoppen' 'Stop') $x $y 140
+    $k.Tag.Vervangt = $vervangt
+    $k.Visible = $false
+    $k.Add_Click({ Stop-Werk $this })
+    return $k
 }
 
 function Start-BeheerderTaak([string[]] $Argumenten, [scriptblock] $Klaar, $Balk = $null, $Label = $null, [string] $Tekst = '') {
@@ -2523,6 +2562,7 @@ function Verwerk-Een($w) {
 
 function Rond-Af($w) {
     if ($w.Balk) { $w.Balk.Tag.Bezig = $false; $w.Balk.Invalidate() }
+    if ($w.StopKnop) { Zet-StopKnop $w.StopKnop $false }
     if ($w.Soort -eq 'runspace') {
         # Een gewone kopie voor Klaar (daar mag dan gewoon $staat.Fout).
         $gedeeld = $w.Staat
@@ -2531,6 +2571,9 @@ function Rond-Af($w) {
         try { [void]$w.PS.EndInvoke($w.Handle) } catch { if (-not $staat['Fout']) { $staat['Fout'] = $_.Exception.Message } }
         if (-not $staat['Klaar'] -and -not $staat['Fout'] -and $w.PS.Streams.Error.Count -gt 0) { $staat['Fout'] = "$($w.PS.Streams.Error[0])" }
         if ($null -eq $staat['Terug']) { $staat['Terug'] = @{} }
+        # Stopped with the Stop button: no error message, Klaar says it was stopped.
+        $staat['Gestopt'] = [bool]$w.Gestopt
+        if ($w.Gestopt) { $staat['Fout'] = $null }
         $w.PS.Dispose(); $w.RS.Dispose()
     } else {
         $v = Lees-Voortgang $w.Bestand
@@ -2581,8 +2624,10 @@ function Teken-Zijbalk($zij, $e) {
     $vlag = [System.Windows.Forms.TextFormatFlags]'VerticalCenter, SingleLine, EndEllipsis, NoPadding'
     for ($i = 0; $i -lt $namen.Count; $i++) {
         $y = 116 + $i * 50
-        $klaar = $i -lt $script:Pagina
         $nu = $i -eq $script:Pagina
+        # A step with real work counts only when it was done (also after Back); the others once you passed them.
+        $blad = (Get-Volgorde)[$i]
+        $klaar = -not $nu -and $(if ($blad -in 'stick', 'bestanden', 'ruimte') { $script:Gedaan.Contains($blad) } else { $i -lt $script:Pagina })
         if ($nu) {
             $pil = Rond-Pad (Fx 16) (Fx ($y - 8)) (Fx 208) (Fx 42) (Fx 12)
             $kwast = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(34, 255, 255, 255))
@@ -3170,6 +3215,7 @@ $Paginas += {
     $script:W.past = Nieuw-Label '' ($y + 38) 36 $Grijs -Klein
     $y = Nieuw-Stap '2' (T 'Kopiëren' 'Copy') ($y + 78)
     $script:W.knop = Nieuw-Knop (T 'Bestanden kopiëren' 'Copy files') 0 $y 220 'hoofd'
+    $script:W.kopieStop = Nieuw-StopKnop 232 $y
     $script:W.totaal = $null
     # script: zodat de knoppen en het werk (die later draaien, buiten deze pagina) de functies ook vinden.
     function script:Zet-Past {
@@ -3225,12 +3271,14 @@ $Paginas += {
         $script:W.schijfNoot.Text = if ($kaal.Count -gt 0) {
             T "'$($kaal[0].FriendlyName)' is leeg. Zet er eerst BugOS op in stap $(Get-StapNr 'stick')." "'$($kaal[0].FriendlyName)' is empty. Put BugOS on it first in step $(Get-StapNr 'stick')."
         } else {
-            T 'Geen USB-schijf gevonden. Steek er een in en klik op Terug en weer op Volgende.' 'No USB drive found. Plug one in, then click Back and Next again.'
+            T 'Geen USB-schijf gevonden. Steek er een in en klik op Opnieuw kijken.' 'No USB drive found. Plug one in and click Look again.'
         }
+        $script:W.schijfNoot.Width = Px ($script:Breedte - 172)
+        [void](Nieuw-OpnieuwKnop ($script:Breedte - 160) ($script:W.schijfY - 2))
     }
     $script:W.knop.Add_Click({
         $lijst = $script:W.schijf; $status = $script:W.status
-        if ($lijst.SelectedIndex -lt 0) { Toon (T 'Steek eerst een USB-schijf in en ga even terug en weer verder.' 'Plug in a USB drive first, then go back and forward again.'); return }
+        if ($lijst.SelectedIndex -lt 0) { Toon (T 'Steek eerst een USB-schijf in en klik op Opnieuw kijken.' 'Plug in a USB drive first, then click Look again.'); return }
         $letter = ($lijst.SelectedItem -split '\s+')[0] + '\'
         # Een extra map die op die schijf zelf staat, kan niet naar die schijf gekopieerd worden.
         foreach ($e in @($script:ExtraMappen)) {
@@ -3290,7 +3338,7 @@ $Paginas += {
             $script:W.knop.Enabled = $false
             # Stap 2 (ernaast): uitrekenen of het past, en dan kopiëren. Wat er al in BugOS-Switch staat (een eerdere
             # keer), hoeft er niet nog een keer bij (U286).
-            Start-Werk -Blokkeer -Balk $script:W.balk -Label $status -Tekst (T 'Uitrekenen hoeveel ruimte er nodig is…' 'Working out how much space is needed…') -TerugVars @('Deels', 'FirefoxOverslagen') -Mee @{ ExtraMappen = @($script:ExtraMappen); CloudMee = $script:CloudMee; Cloud = $script:Cloud; Letter = $letter; Vrij = $u.Vrij; Al = $u.Al } -Werk {
+            Start-Werk -Blokkeer -Balk $script:W.balk -Label $status -Tekst (T 'Uitrekenen hoeveel ruimte er nodig is…' 'Working out how much space is needed…') -TerugVars @('Deels', 'FirefoxOverslagen') -StopKnop $script:W.kopieStop -Mee @{ ExtraMappen = @($script:ExtraMappen); CloudMee = $script:CloudMee; Cloud = $script:Cloud; Letter = $letter; Vrij = $u.Vrij; Al = $u.Al } -Werk {
                 $nodig = Get-MeeneemGrootte
                 if ($Mee.Vrij + $Mee.Al -lt $nodig) { return [pscustomobject]@{ TeKlein = $true; Nodig = $nodig; Heb = ($Mee.Vrij + $Mee.Al); NogVrij = 0L } }
                 $null = Invoke-Meenemen $Mee.Letter $Voortgang
@@ -3300,6 +3348,7 @@ $Paginas += {
                 $status = $script:W.status
                 $script:W.knop.Enabled = $true
                 $script:W.balk.Visible = $false
+                if ($staat.Gestopt) { $status.ForeColor = $LetOp; $status.Text = (T 'Gestopt. Wat al gekopieerd is, blijft op de schijf staan; klik nog eens op Bestanden kopiëren om verder te gaan.' 'Stopped. What was already copied stays on the drive; click Copy files again to carry on.'); return }
                 if ($staat.Fout) { $status.Text = ''; Toon $staat.Fout 'Error'; return }
                 $u = @($staat.Uitkomst)[-1]
                 if ($u.TeKlein) {
@@ -3314,6 +3363,7 @@ $Paginas += {
                 $ffTekst = ''
                 if ($firefox.Count -gt 0) { $ffTekst = T "Uit Firefox bleven een paar heel grote mappen thuis ($($firefox -join ', ')); websites maken die vanzelf opnieuw." "A few very large Firefox folders stayed behind ($($firefox -join ', ')); websites make them again by themselves." }
                 $script:BestandenMee = $true
+                Zet-Gedaan 'bestanden'
                 if ($deels.Count -eq 0) {
                     $letter = ($script:W.schijf.SelectedItem -split '\s+')[0]
                     $tekst = T "Ze staan in de map BugOS-Switch op $letter. Op deze computer is niets veranderd.`n`nHaal de schijf er pas uit als je BugOS gaat installeren. In BugOS zet je alles terug met 'Haal alles van je oude pc'." "They are in the BugOS-Switch folder on $letter. Nothing changed on this computer.`n`nKeep the drive until you install BugOS. In BugOS you put everything back with 'Bring everything from your old PC'."
@@ -3344,6 +3394,12 @@ $Paginas += {
 # De keuze gaat ook op de stick (BugOS-keuze.json), en de laatste pagina zegt wat je bij het installeren kiest.
 $script:Plek = ''
 $script:BestandenMee = $false
+# Steps with real work (the stick, your files, making space) get a check mark in the step list only when it was done.
+$script:Gedaan = New-Object 'System.Collections.Generic.HashSet[string]'
+function Zet-Gedaan([string] $blad, [bool] $aan = $true) {
+    if ($aan) { [void]$script:Gedaan.Add($blad) } else { [void]$script:Gedaan.Remove($blad) }
+    $zij.Invalidate()
+}
 $Paginas += {
     $kop.Text = (T 'Waar komt BugOS?' 'Where does BugOS go?')
     $y = Nieuw-Tekst (T 'BugOS komt op een schijf. Kies waar: de stappen hierna passen zich daarop aan.' 'BugOS goes on a disk. Choose where: the next steps adapt to it.') 0
@@ -3456,6 +3512,7 @@ function Start-Ruimte {
                 $script:W.krimpKnop.Enabled = $true
                 $script:W.krimpBalk.Visible = $false
                 if ($r.Code -eq 0) {
+                    Zet-Gedaan 'ruimte'
                     Toon-Klaar (T 'Er is ruimte voor BugOS' 'There is space for BugOS') (T "Windows is kleiner gemaakt; je bestanden in Windows staan er nog.`n`nZo installeer je BugOS:`n1. Start je computer opnieuw op vanaf de BugOS-stick: druk tijdens het opstarten op F12, F11, F9 of Esc en kies de USB-stick.`n2. Kies bij het installeren `"De schijf delen met Windows of een ander systeem`" (niet `"De hele schijf gebruiken`": dan gaat Windows weg)." "Windows was made smaller; your files in Windows are still there.`n`nThis is how you install BugOS:`n1. Restart your computer from the BugOS stick: while it starts, press F12, F11, F9 or Esc and choose the USB stick.`n2. When installing, choose `"Share the disk with Windows or another system`" (not `"Use the whole disk`": that removes Windows).") (T 'Verder: zo installeer je' 'Next: how to install')
                 } else {
                     $script:W.krimpStatus.Text = ''
@@ -3486,6 +3543,7 @@ $Paginas += {
     $script:W.downloadBalk = Nieuw-Balk 0 ($y + 72) ($script:Breedte - 4) $vlak
     $script:W.downloadBalk.Visible = $false
     $script:W.downloadKnop = $download
+    $script:W.downloadStop = Nieuw-StopKnop 212 $y $kies
 
     function script:Kijk-Iso([string] $pad) {
         # Welke manier past bij deze ISO? Een nieuwe BugOS: een stick die bruikbaar blijft. Een oudere: de oude manier.
@@ -3550,11 +3608,16 @@ $Paginas += {
                 $label.Text = (T 'Nog geen bestand gekozen.' 'No file chosen yet.')
                 return
             }
-            Start-Werk -Blokkeer -Balk $script:W.downloadBalk -Label $label -Tekst (T 'Downloaden…' 'Downloading…') -Mee @{ Gevonden = $gevonden; Map = $u.Map } -Werk {
+            Start-Werk -Blokkeer -Balk $script:W.downloadBalk -Label $label -Tekst (T 'Downloaden…' 'Downloading…') -StopKnop $script:W.downloadStop -Mee @{ Gevonden = $gevonden; Map = $u.Map } -Werk {
                 Save-BugOSIso $Mee.Gevonden $Mee.Map $Voortgang
             } -Klaar {
                 param($staat)
                 $script:W.downloadBalk.Visible = $false
+                if ($staat.Gestopt) {
+                    $script:W.isoLabel.Text = (T 'Het downloaden is gestopt. Klik op BugOS downloaden om opnieuw te beginnen.' 'The download was stopped. Click Download BugOS to start again.')
+                    $script:W.isoLabel.ForeColor = $LetOp
+                    return
+                }
                 if ($staat.Fout) {
                     $script:W.isoLabel.Text = (T 'Nog geen BugOS gekozen.' 'No BugOS chosen yet.')
                     $script:W.isoLabel.ForeColor = $Grijs
@@ -3580,13 +3643,20 @@ $Paginas += {
     $lijst = $script:W.stick
     $script:W.sticks = @(Get-UsbSchijven)
     $sticks = $script:W.sticks
-    foreach ($s in $sticks) { [void]$lijst.Items.Add("#$($s.Number)  $($s.FriendlyName)  ($([math]::Round($s.Size / 1GB)) GB)") }
+    $namen = @($sticks | ForEach-Object { "$($_.FriendlyName)  ($([math]::Round($_.Size / 1GB)) GB)" })
+    for ($i = 0; $i -lt $sticks.Count; $i++) {
+        # Two sticks with the same name and size: then the disk number tells them apart.
+        $tekst = $namen[$i]
+        if (@($namen | Where-Object { $_ -eq $tekst }).Count -gt 1) { $tekst += T "  (schijf $($sticks[$i].Number))" "  (disk $($sticks[$i].Number))" }
+        [void]$lijst.Items.Add($tekst)
+    }
     if ($lijst.Items.Count -gt 0) { $lijst.SelectedIndex = 0 } else {
         # Geen stick: de uitleg naast het lege lijstje (in het lijstje zelf viel hij er half af).
         $lijst.Visible = $false
-        $noot.Text = (T 'Geen USB-stick gevonden. Steek er een in en klik op Terug en weer op Volgende.' 'No USB stick found. Plug one in, then click Back and Next again.')
+        $noot.Text = (T 'Geen USB-stick gevonden. Steek er een in en klik op Opnieuw kijken.' 'No USB stick found. Plug one in and click Look again.')
         $noot.ForeColor = $LetOp
-        $noot.Left = 0; $noot.Width = Px $script:Breedte; $noot.Top = Px ($y + 4); $noot.Height = Px 40
+        $noot.Left = 0; $noot.Width = Px ($script:Breedte - 172); $noot.Top = Px ($y + 4); $noot.Height = Px 40
+        [void](Nieuw-OpnieuwKnop ($script:Breedte - 160) ($y + 2))
     }
     $y = Nieuw-Stap '3' (T 'Zet BugOS op de stick' 'Put BugOS on the stick') ($y + 48)
     $maak = Nieuw-Knop (T 'BugOS op de stick zetten' 'Put BugOS on the stick') 0 $y 260 'hoofd'
@@ -3599,7 +3669,7 @@ $Paginas += {
 
     function script:Get-GekozenStick {
         $sticks = $script:W.sticks
-        if ($sticks.Count -eq 0) { Toon (T 'Steek eerst een USB-stick in, en ga dan terug en weer verder.' 'Plug in a USB stick first, then go back and forward again.'); return $null }
+        if ($sticks.Count -eq 0) { Toon (T 'Steek eerst een USB-stick in en klik op Opnieuw kijken.' 'Plug in a USB stick first, then click Look again.'); return $null }
         $stick = $sticks[$script:W.stick.SelectedIndex]
         # Staan je bestanden uit 'Bestanden meenemen' op deze stick? Dan niet wissen: die ben je anders kwijt (U095).
         if (Test-SwitchBestanden $stick.Number) {
@@ -3635,6 +3705,7 @@ $Paginas += {
             } else {
                 T "Deze stick is nu helemaal voor BugOS (een oudere BugOS). Zet je bestanden in de volgende stap dus op een andere USB-schijf." "This stick is now completely for BugOS (an older BugOS). So put your files on another USB drive in the next step."
             }
+            Zet-Gedaan 'stick'
             Toon-Klaar (T 'De USB-stick is klaar' 'The USB stick is ready') $tekst (T 'Verder: kies wat meegaat' 'Next: choose what to take')
         }
         if (-not $gestart) { $script:W.stickStatus.ForeColor = $LetOp; $script:W.stickStatus.Text = (T 'Er is niets veranderd: Windows vroeg om toestemming en die is niet gegeven. Druk nog eens op de knop en kies Ja.' 'Nothing changed: Windows asked for permission, and it was not given. Press the button again and choose Yes.') }
@@ -3655,6 +3726,7 @@ $Paginas += {
                 Toon-Fout (T 'De stick leeg maken lukte niet' 'Emptying the stick did not work') (T 'Haal de stick eruit, steek hem er weer in en probeer het opnieuw.' 'Unplug the stick, plug it in again and try again.') $r.Fout
                 return
             }
+            Zet-Gedaan 'stick' $false
             Toon-Klaar (T 'De stick is weer leeg' 'The stick is empty again') (T 'Het is weer een gewone USB-stick, zonder BugOS erop. Je kunt hem in Windows gebruiken zoals je wilt.' 'It is a normal USB stick again, without BugOS on it. You can use it in Windows however you like.')
         }
         if (-not $gestart) { $script:W.stickStatus.ForeColor = $LetOp; $script:W.stickStatus.Text = (T 'Er is niets veranderd: Windows vroeg om toestemming en die is niet gegeven. Druk nog eens op de knop en kies Ja.' 'Nothing changed: Windows asked for permission, and it was not given. Press the button again and choose Yes.') }
@@ -4180,7 +4252,7 @@ if ($Taak -eq 'Foto') {
     [void]$script:NietMee.Add('map:Videos')
     # Ook het klaar-scherm en het foutscherm (die zie je anders alleen na echt werk): als extra plaatjes.
     $extra = @(
-        { Ga-Naar 'stick'; Toon-Klaar (T 'De USB-stick is klaar' 'The USB stick is ready') (T "In Windows heet de stick nu BUGOS. Je kunt er ook je eigen bestanden op zetten; laat alleen de map LiveOS staan.`n`nVolgende stap: zet je bestanden erbij. Haal de stick er dus nog niet uit." "In Windows the stick is now called BUGOS. You can put your own files on it too; just leave the LiveOS folder alone.`n`nNext step: add your files. So do not unplug the stick yet.") (T 'Verder: bestanden meenemen' 'Next: take your files') },
+        { Ga-Naar 'stick'; Zet-Gedaan 'stick'; Toon-Klaar (T 'De USB-stick is klaar' 'The USB stick is ready') (T "In Windows heet de stick nu BUGOS. Je kunt er ook je eigen bestanden op zetten; laat alleen de map LiveOS staan.`n`nVolgende stap: zet je bestanden erbij. Haal de stick er dus nog niet uit." "In Windows the stick is now called BUGOS. You can put your own files on it too; just leave the LiveOS folder alone.`n`nNext step: add your files. So do not unplug the stick yet.") (T 'Verder: kies wat meegaat' 'Next: choose what to take') },
         { Ga-Naar 'stick'; Toon-Fout (T 'De USB-stick maken lukte niet' 'Making the USB stick did not work') (T 'Haal de stick eruit, steek hem er weer in en probeer het opnieuw. Lukt het dan nog niet, probeer een andere USB-poort of een andere stick.' 'Unplug the stick, plug it in again and try again. If it still does not work, try another USB port or another stick.') 'The disk has already been initialized. Activity ID: {1ba05f16-7cf6-0008-ac5f-b31bf67cdd01}' },
         { $script:Plek = 'vervang'; Ga-Naar 'keuze' },
         { $script:Plek = 'vervang'; Ga-Naar 'bestanden' },
