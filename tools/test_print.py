@@ -27,6 +27,8 @@ TMP = Path(tempfile.mkdtemp(prefix="bugos-print-test-"))
 HOME = TMP / "home"
 (HOME / ".config/bugos").mkdir(parents=True)
 (HOME / "Documents").mkdir()
+# Where xdg-user-dir is installed (the CI runner) it answers $HOME when DOCUMENTS is not set; say it, like on BugOS.
+(HOME / ".config/user-dirs.dirs").write_text('XDG_DOCUMENTS_DIR="$HOME/Documents"\n', encoding="utf-8")
 os.environ.pop("LC_ALL", None)
 os.environ.pop("BUGOS_PRINT", None)
 os.environ.update(HOME=str(HOME), XDG_CONFIG_HOME=str(HOME / ".config"), XDG_RUNTIME_DIR=str(TMP), LANG="nl_NL.UTF-8",
