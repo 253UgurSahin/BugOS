@@ -43,6 +43,8 @@ ap.add_argument("theme", choices=("light", "dark"))
 ap.add_argument("out", type=Path)
 ap.add_argument("--app", type=Path, help="screenshot of the app window's contents (at scale 2)")
 ap.add_argument("--title", default="BugOS Store")
+ap.add_argument("--running", default="bugos-store.desktop",
+                help="the app whose window is open (and in front), as its .desktop name; it shows as open on the taskbar")
 args = ap.parse_args()
 DARK = args.theme == "dark"
 
@@ -113,6 +115,60 @@ def start_data() -> dict:
 
 
 GEGEVENS = start_data()
+
+
+def task_list_stand_in() -> Path:
+    """A stand-in for KDE's org.kde.taskmanager, for the task list on the taskbar (Takenlijst.qml).
+
+    The real TasksModel reads the open windows from KWin, and there is no KWin here; it would only show the pinned
+    apps. This one shows the pinned apps too, with --running as an open window in front (the line under its icon).
+    Returns the folder to put first in the QML import path."""
+    folder = HOME / "qml"
+    module = folder / "org/kde/taskmanager"
+    module.mkdir(parents=True)
+    apps = {}
+    for dirs in (DATA / "applications", SYS / "usr/share/applications", Path("/usr/share/applications")):
+        for f in sorted(dirs.glob("*.desktop")):
+            entry = {}
+            for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+                if line.startswith("[") and line != "[Desktop Entry]":
+                    break
+                key, _, value = line.partition("=")
+                entry.setdefault(key.strip(), value.strip())
+            apps.setdefault(f"applications:{f.name}", {"name": entry.get("Name", ""), "icon": entry.get("Icon", "")})
+    (module / "qmldir").write_text("module org.kde.taskmanager\nTasksModel 1.0 TasksModel.qml\n")
+    (module / "TasksModel.qml").write_text("""import QtQuick
+
+ListModel {
+    enum GroupMode { GroupDisabled, GroupApplications }
+    enum SortMode { SortDisabled, SortManual }
+    property int groupMode
+    property int sortMode
+    property bool separateLaunchers
+    property bool launchInPlace
+    property bool filterByVirtualDesktop
+    property var launcherList: []
+    readonly property var apps: __APPS__
+    readonly property string running: __RUNNING__
+    function fill() {
+        clear()
+        for (const url of launcherList) {
+            const app = apps[url] || { name: "", icon: "" }
+            const open = url === running
+            append({ display: app.name, decoration: app.icon, IsLauncher: !open, IsActive: open,
+                     LauncherUrlWithoutIcon: url, ChildCount: open ? 1 : 0 })
+        }
+    }
+    onLauncherListChanged: fill()
+    Component.onCompleted: fill()
+    function makeModelIndex(i) { return i }
+    function requestNewInstance(i) {}
+    function requestActivate(i) {}
+    function requestToggleMinimized(i) {}
+    function requestClose(i) {}
+}
+""".replace("__APPS__", json.dumps(apps)).replace("__RUNNING__", json.dumps(f"applications:{args.running}")))
+    return folder
 SNEL = {"wifi": True, "wifi_naam": "Home", "internet": "wifi", "bluetooth": True, "spel": False, "donker": DARK,
         "nachtlicht": False, "volume": 60, "stil": False, "niet_storen": False, "helderheid": 80, "batterij": 86,
         "laadt": False, "verborgen": []}
@@ -330,6 +386,7 @@ for role, part, key in ((QPalette.ColorRole.Window, "Window", "BackgroundNormal"
 app.setPalette(pal)
 
 engine = QQmlApplicationEngine()
+engine.addImportPath(str(task_list_stand_in()))
 engine.addImageProvider("icon", IconProvider())
 parts = {"opdracht": Command(), "schil": Shell(), "meldingen": Notifications(), "instellingen": Settings(),
          "systeemvak": Tray(), "osd": Osd()}
@@ -406,7 +463,7 @@ if args.app:
     title_h = max(theme.num("TitleHeight"), theme.num("ButtonHeight") + theme.num("ButtonMarginTop"))
     x = W - cw - 56
     y = max(title_h + 14, (H - ph - chh + title_h) / 2)
-    preview.window(p, theme, x, y, cw, chh, title=args.title, active=False)
+    preview.window(p, theme, x, y, cw, chh, title=args.title)
     p.drawImage(QRectF(x, y, cw, chh), shot)
 p.drawImage(QRectF(8, H - ph - 8 - sh, sw, sh), start)
 p.drawImage(QRectF(0, H - ph, W, ph), bar)
