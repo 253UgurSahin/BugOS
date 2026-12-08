@@ -1,0 +1,6 @@
+# BugOS: the Print window (bugos-print) for every app that prints through xdg-desktop-portal. Which apps get it is in
+# /etc/xdg-desktop-portal/kde-portals.conf (Print=bugosprint;kde;). The service itself: /usr/libexec/bugos-portal.
+# 'Open' and 'Save as' are a separate portal: bugos.portal (/usr/libexec/bugos-kiezer-portal).
+[portal]
+DBusName=org.freedesktop.impl.portal.desktop.bugosprint
+Interfaces=org.freedesktop.impl.portal.Print;

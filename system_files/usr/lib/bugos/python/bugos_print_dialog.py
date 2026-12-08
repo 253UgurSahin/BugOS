@@ -21,7 +21,6 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
-    QFileDialog,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -351,8 +350,9 @@ QLabel#fout {{ color: {K['fout']}; }}
 
     # ------------------------------------------------------------------------------------------------ actions
     def choose_place(self) -> None:
-        path, _f = QFileDialog.getSaveFileName(self, t("Opslaan als PDF", "Save as PDF"), str(self.pdf_path),
-                                               t("PDF-bestand (*.pdf)", "PDF file (*.pdf)"))
+        import bugos_kiezer as kiezer   # the BugOS file chooser (in the style of Files), not KDE's
+        path = kiezer.bewaar_als(self, t("Opslaan als PDF", "Save as PDF"), str(self.pdf_path),
+                                 t("PDF-bestand (*.pdf)", "PDF file (*.pdf)"))
         if path:
             if not path.lower().endswith(".pdf"):
                 path += ".pdf"

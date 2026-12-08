@@ -1,42 +1,67 @@
 #!/usr/bin/bash
-# bugos-wachtwoord-of-kde - start het wachtwoordvenster voor beheerderstaken (de polkit-agent) van deze sessie: dat van
-# BugOS (bugos-polkit-agent), of als reserve dat van KDE. Gestart door plasma-polkit-agent.service (drop-in
-# 50-bugos-wachtwoord.conf); bij een crash start systemd het opnieuw.
+# bugos-wachtwoord-of-kde - start het wachtwoordvenster van deze sessie (de polkit-agent): dat van BugOS, of dat van
+# KDE als vangnet. Gestart door plasma-polkit-agent.service (drop-in 50-bugos-wachtwoord.conf); bij een crash start
+# systemd het opnieuw (Restart=on-failure uit KDE's eigen eenheid). Zelfde opzet als bugos-schil-of-plasma.
 #
-# Het vangnet, net als bij het bureaublad (bugos-schil-of-plasma): start de agent van BugOS binnen twee minuten drie
-# keer, dan loopt hij steeds vast. Dan krijg je voor de rest van deze sessie het venster van KDE. Ook de agent zelf zet
-# die noodstand aan als hij niet kan werken (een onderdeel ontbreekt, of zijn venster komt niet op het scherm). Bij de
-# volgende keer inloggen probeert BugOS het gewoon weer met het eigen venster.
+# Wat telt, in deze volgorde:
+#   1. 'kde' in ~/.config/bugos/wachtwoordvenster (alleen jij) of /etc/bugos/wachtwoordvenster (de hele computer):
+#      altijd het venster van KDE. Een noodknop voor wie helpt; er is geen schakelaar in Instellingen.
+#   2. Het vangnet: start het BugOS-venster binnen twee minuten drie keer, dan loopt het steeds vast. Dan het venster
+#      van KDE voor de rest van deze sessie, met één melding. Bij de volgende keer inloggen probeert BugOS het weer.
+#   3. Anders het BugOS-venster.
+# Kan het BugOS-venster hier helemaal niet draaien (PyGObject of de polkit-typelib ontbreekt, Qt zonder GLib-lus), dan
+# start het zelf meteen het venster van KDE (exec), zonder eerst drie keer mis te gaan.
+#
+# Er draait zo altijd precies één agent: polkitd weigert een tweede voor dezelfde sessie ('An authentication agent
+# already exists for the given subject', nagegaan), en 'fallback' helpt daar niet bij.
+set -u
+# De vertalingen (t). Ontbreekt lib.sh (een kapotte installatie), dan Engels: het vangnet mag nooit zelf struikelen.
+# shellcheck source=system_files/usr/share/bugos/lib.sh
+if ! . /usr/share/bugos/lib.sh 2>/dev/null; then
+    t() { printf '%s\n' "$2"; }
+fi
 RT="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 STARTS="$RT/bugos-wachtwoord-starts"
 NOOD="$RT/bugos-wachtwoord-noodstand"
-EIGEN="${BUGOS_POLKIT_AGENT_BIN:-/usr/libexec/bugos-polkit-agent}"
-KDE="${BUGOS_KDE_POLKIT_AGENT:-/usr/libexec/bugos-kde-polkit-agent}"
+BUGOS_BIN="${BUGOS_WACHTWOORD_BIN:-/usr/libexec/bugos-wachtwoord}"
+KDE_BIN="${BUGOS_KDE_AGENT_BIN:-/usr/libexec/kf6/polkit-kde-authentication-agent-1}"
+EIGEN="${XDG_CONFIG_HOME:-$HOME/.config}/bugos/wachtwoordvenster"
+SYSTEEM="${BUGOS_WACHTWOORD_SYSTEEM:-/etc/bugos/wachtwoordvenster}"
 VENSTER=120
 GRENS=3
 
-if [ -x "$EIGEN" ] && [ ! -e "$NOOD" ]; then
+# De eerste regel van een keuzebestand, zonder spaties en in kleine letters ('kde', of leeg als het er niet is).
+keuze_uit() {
+    head -n 1 "$1" 2>/dev/null | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]'
+}
+
+if [ "$(keuze_uit "$EIGEN")" != kde ] && [ "$(keuze_uit "$SYSTEEM")" != kde ] &&
+    [ -x "$BUGOS_BIN" ] && [ ! -e "$NOOD" ]; then
+    # Tel de starts van de laatste twee minuten (oudere tellen niet mee: één crash per week is geen noodgeval).
     nu="$(date +%s)"
     recent=0
     nieuw=""
     if [ -f "$STARTS" ]; then
-        while read -r t; do
-            case "$t" in '' | *[!0-9]*) continue ;; esac
-            if [ $((nu - t)) -lt "$VENSTER" ]; then
+        while read -r tijd; do
+            case "$tijd" in '' | *[!0-9]*) continue ;; esac
+            if [ $((nu - tijd)) -lt "$VENSTER" ]; then
                 recent=$((recent + 1))
-                nieuw="$nieuw$t"$'\n'
+                nieuw="$nieuw$tijd"$'\n'
             fi
         done <"$STARTS"
     fi
     if [ "$recent" -lt "$GRENS" ]; then
         printf '%s%s\n' "$nieuw" "$nu" >"$STARTS" 2>/dev/null || true
-        exec "$EIGEN"
+        exec "$BUGOS_BIN" "$@"
     fi
+    # Steeds vastgelopen: voor deze sessie het venster van KDE, en één melding (zodra er meldingen kunnen).
     touch "$NOOD" 2>/dev/null || true
-    echo "bugos-wachtwoord-of-kde: de agent van BugOS liep steeds vast; deze sessie het venster van KDE" >&2
+    (
+        sleep 5
+        notify-send --app-name=BugOS --icon=bugos-logo \
+            "$(t "Het BugOS-wachtwoordvenster startte niet goed" "The BugOS password window did not start properly")" \
+            "$(t "Vraagt de computer om een wachtwoord, dan zie je nu het venster van KDE. Bij de volgende keer inloggen probeert BugOS het weer." "When the computer asks for a password, you now see the KDE window. BugOS tries again the next time you sign in.")" \
+            >/dev/null 2>&1 || true
+    ) &
 fi
-if [ -x "$KDE" ]; then
-    exec "$KDE"
-fi
-echo "bugos-wachtwoord-of-kde: geen wachtwoordvenster gevonden ($EIGEN, $KDE)" >&2
-exit 1
+exec "$KDE_BIN" "$@"

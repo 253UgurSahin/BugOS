@@ -1,0 +1,22 @@
+#!/usr/bin/python3
+"""BugOS: de bestandskiezer voor apps uit de Winkel (xdg-desktop-portal, FileChooser).
+
+Jip-en-Janneke: wil Firefox (of een andere app uit de Winkel) dat je een bestand kiest, dan vraagt hij dat aan
+xdg-desktop-portal, en die start dit programma via D-Bus (org.freedesktop.impl.portal.desktop.bugos, zie
+/usr/share/dbus-1/services). Je ziet dan het BugOS-venster in plaats van dat van KDE. Na tien minuten zonder vragen
+stopt het vanzelf weer. Alles staat in /usr/lib/bugos/python/bugos_kiezer_portal.py.
+
+De naam begint met bugos-: dan maakt build_files/build.sh hem uitvoerbaar (chmod 0755 /usr/libexec/bugos-*), en
+tools/test_image.sh kijkt dat na.
+"""
+
+import os
+import sys
+
+# Net als de BugOS-apps: BUGOS_PYTHON mag (voor tests) naar de onderdelen in de repo wijzen.
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+from bugos_kiezer_portal import main  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -756,6 +756,11 @@ LIJN = {
     "dier": '<circle cx="6.5" cy="10.5" r="1.7"/><circle cx="10" cy="6.5" r="1.7"/><circle cx="14" cy="6.5" r="1.7"/><circle cx="17.5" cy="10.5" r="1.7"/><path d="M12 12c-3 0-5.5 3.6-5.5 5.6 0 1.5 1.3 2.5 2.9 2.1.9-.2 1.7-.6 2.6-.6s1.7.4 2.6.6c1.6.4 2.9-.6 2.9-2.1 0-2-2.5-5.6-5.5-5.6z"/>',
     "eten": '<path d="M4.5 9h12v4a5.5 5.5 0 0 1-5.5 5.5h-1A5.5 5.5 0 0 1 4.5 13zM16.5 10.5h1.5a2.5 2.5 0 0 1 0 5h-1.8M8 3.5v2.5M12 3.5v2.5"/>',
     "vlag": '<path d="M5.5 21V4M5.5 4.5h11l-2.5 4 2.5 4h-11"/>',
+    # Een grote vonk met een kleintje erbij: het onderwerp AI in de Winkel (store.json). Geen logo van een bedrijf,
+    # wel het teken dat veel apps voor 'AI' gebruiken, in de BugOS-lijnstijl. De grote vonk staat iets links en
+    # lager, zodat het geheel (met het kleintje rechtsboven) in het midden van het 24-raster valt.
+    "ai": '<path d="M10.5 5.5c.5 4.3 2.7 6.5 7 7-4.3.5-6.5 2.7-7 7-.5-4.3-2.7-6.5-7-7 4.3-.5 6.5-2.7 7-7z"/>'
+          '<path d="M18.5 4v4M16.5 6h4"/>',
     "vink": '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
     "huis": '<path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z"/>',
     "schakelaar": '<rect x="2.5" y="7" width="19" height="10" rx="5"/><circle cx="16.5" cy="12" r="2.5"/>',

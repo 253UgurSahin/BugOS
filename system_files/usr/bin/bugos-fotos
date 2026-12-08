@@ -33,7 +33,7 @@ from PySide6.QtCore import (QBuffer, QDateTime, QEvent, QFile, QFileSystemWatche
                             QMimeData, QPointF, QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QIcon, QImage, QImageReader, QImageWriter, QKeySequence, QMovie,  # noqa: E402
                            QPainter, QPen, QPixmap, QTransform)
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QFrame, QGridLayout, QHBoxLayout,  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout,  # noqa: E402
                                QListWidget, QListWidgetItem, QMenu, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 INSTELLINGEN = CONFIG / "fotos.json"
@@ -681,8 +681,9 @@ class Fotos(QWidget):
     def openen(self) -> None:
         begin = str(self.pad.parent) if self.pad else str(afbeeldingen())
         soorten = " ".join(f"*{e}" for e in sorted(self.extensies))
-        pad, _f = QFileDialog.getOpenFileName(self, t("Foto openen", "Open photo"), begin,
-                                              f"{appnaam()} ({soorten});;{t('Alle bestanden', 'All files')} (*)")
+        import bugos_kiezer as kiezer   # the BugOS file chooser (in the style of Files), not KDE's
+        pad = kiezer.kies_bestand(self, t("Foto openen", "Open photo"), begin,
+                                  f"{appnaam()} ({soorten});;{t('Alle bestanden', 'All files')} (*)")
         if pad:
             self.open_pad(pad)
 

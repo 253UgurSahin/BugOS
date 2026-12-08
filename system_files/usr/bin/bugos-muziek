@@ -33,7 +33,7 @@ from PySide6.QtCore import (QAbstractTableModel, QLocale, QModelIndex, QPoint, Q
                             QThread, QTimer, QUrl, Signal)
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPixmap  # noqa: E402
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer  # noqa: E402
-from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QFrame, QHBoxLayout, QHeaderView,  # noqa: E402
+from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QHeaderView,  # noqa: E402
                                QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QPushButton,
                                QSizePolicy, QStackedWidget, QTreeView, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
                                QWidget)
@@ -922,8 +922,8 @@ class Muziek(QWidget):
 
     def map_toevoegen(self, map_: str | None = None) -> None:
         if not map_:
-            map_ = QFileDialog.getExistingDirectory(self, t("Welke map heeft muziek?", "Which folder has music?"),
-                                                    str(Path.home()))
+            import bugos_kiezer as kiezer   # the BugOS file chooser, not KDE's
+            map_ = kiezer.kies_map(self, t("Welke map heeft muziek?", "Which folder has music?"), str(Path.home()))
         if not map_:
             return
         map_ = os.path.abspath(map_)
@@ -1403,9 +1403,9 @@ class Muziek(QWidget):
 
     def export_playlist(self) -> None:
         naam = self.detail_sleutel
-        doel, _f = QFileDialog.getSaveFileName(self, t("Afspeellijst opslaan als", "Save playlist as"),
-                                               str(muziekmap() / f"{naam}.m3u8"),
-                                               t("Afspeellijst", "Playlist") + " (*.m3u8 *.m3u)")
+        import bugos_kiezer as kiezer   # the BugOS file chooser, not KDE's
+        doel = kiezer.bewaar_als(self, t("Afspeellijst opslaan als", "Save playlist as"),
+                                 str(muziekmap() / f"{naam}.m3u8"), t("Afspeellijst", "Playlist") + " (*.m3u8 *.m3u)")
         if not doel:
             return
         if not doel.lower().endswith((".m3u8", ".m3u")):

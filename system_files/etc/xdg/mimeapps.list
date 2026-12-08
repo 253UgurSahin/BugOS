@@ -1,0 +1,13 @@
+# Extra keuzes per soort bestand, voor elke app (KDE en gio: Firefox, GTK-apps, het portaal). De standaard-apps zelf
+# staan in /etc/xdg/kde-mimeapps.list. Deze groepen horen hier en niet daar: gio leest ze alleen in een mimeapps.list
+# die niet bij één bureaublad hoort, en negeerde ze in kde-mimeapps.list (met een waarschuwing in elke GTK-app).
+
+[Added Associations]
+# Mappen: BugOS Bestanden (ook de standaard, zie kde-mimeapps.list).
+inode/directory=bugos-files.desktop;
+
+[Removed Associations]
+# Mappen nooit in Dolphin (de bestandsbeheerder van KDE, verborgen): niet bij 'Openen met', niet in de app-kiezer van
+# het portaal, niet als gio of een app zelf 'een bestandsbeheerder' zoekt. Dolphin zelf blijft gewoon werken.
+# 'Toon in map' loopt via D-Bus (org.freedesktop.FileManager1): ook dat is BugOS Bestanden (bugos_files_dbus.py).
+inode/directory=org.kde.dolphin.desktop;

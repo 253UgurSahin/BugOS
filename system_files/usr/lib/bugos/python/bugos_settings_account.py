@@ -16,8 +16,9 @@ from bugos_settings_onderdelen import (
 from PySide6.QtCore import QDate, QDateTime, QLocale, Qt, QTime, QTimer
 from PySide6.QtGui import QIcon, QImage, QPixmap
 from PySide6.QtWidgets import (
-    QDateEdit, QDialog, QFileDialog, QGridLayout, QHBoxLayout, QLineEdit, QTimeEdit, QVBoxLayout, QWidget,
+    QDateEdit, QDialog, QGridLayout, QHBoxLayout, QLineEdit, QTimeEdit, QVBoxLayout, QWidget,
 )
+import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
 
 
 # ============================================================ tijd en taal ===
@@ -749,10 +750,10 @@ class InloggenPagina(Blad):
         # De echte map Afbeeldingen (ook als je later een andere taal koos) (U114), zoals bij de achtergrond.
         from bugos_files_plekken import xdg_map
         map_ = xdg_map("PICTURES", "Pictures")
-        pad, _ = QFileDialog.getOpenFileName(self, t("Kies een foto", "Choose a photo"),
-                                             str(map_ if map_.exists() else map_.parent),
-                                             t("Afbeeldingen (*.png *.jpg *.jpeg *.webp *.bmp)",
-                                               "Images (*.png *.jpg *.jpeg *.webp *.bmp)"))
+        pad = kiezer.kies_bestand(self, t("Kies een foto", "Choose a photo"),
+                                  str(map_ if map_.exists() else map_.parent),
+                                  t("Afbeeldingen (*.png *.jpg *.jpeg *.webp *.bmp)",
+                                    "Images (*.png *.jpg *.jpeg *.webp *.bmp)"))
         if pad:
             self.zet_foto(pad)
 

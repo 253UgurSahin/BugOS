@@ -5,7 +5,8 @@
                                     onderdelen van Microsoft (Visual C++, .NET, lettertypen, DirectX), Microsoft 365
                                     in je startmenu, de C:-schijf, opnieuw beginnen
     bugos-windows onderdeel <naam>  een onderdeel installeren (winetricks), zonder venster
-    bugos-windows office aan|uit    Microsoft 365 (web-apps) in of uit je startmenu
+    bugos-windows office aan|uit    Microsoft 365 (web-apps) in of uit je startmenu: aan zet Word, Excel, PowerPoint,
+                                    Outlook, OneDrive en Teams neer; uit haalt alle apps van Microsoft 365 weg
     bugos-windows office bijwerken  (bij het inloggen) de starters van Microsoft 365 bijwerken, als ze er zijn
     bugos-windows lijst             de geïnstalleerde Windows-programma's
 
@@ -29,10 +30,14 @@ def cli(args: list[str]) -> int:
             print(reden or "mislukt")
         return 0 if gelukt else 1
     if args[0] == "office" and args[1:] in (["aan"], ["uit"]):
+        # Welkom ('Ik gebruik Microsoft Office') en bugos-exe (een installatieprogramma van Office) gebruiken dit.
+        # aan: de vaste apps (kern in bugos_windows.OFFICE); de andere apps installeer je los in de Winkel.
+        # uit: alle apps van Microsoft 365, ook die je los installeerde ('Microsoft 365 uit' = niets meer ervan).
         w.office_aan() if args[1] == "aan" else w.office_uit()
         return 0
     if args == ["office", "bijwerken"]:
-        # Bij het inloggen: staat Microsoft 365 aan, dan de starters opnieuw schrijven (nieuwe pictogrammen, adressen).
+        # Bij het inloggen: de starters van Microsoft 365 die er zijn bijwerken (nieuwe pictogrammen, adressen). Nooit
+        # een app erbij: wat je zelf weghaalde, blijft weg.
         if w.office_bijwerken():
             print("bijgewerkt")
         return 0
@@ -48,7 +53,8 @@ def venster() -> int:
     from bugos_ui import (Banner, Chip, Groep, Knop, Rij, SchakelRij, label, leeg_groep, maak_app, schuifbaar, sectie,
                           start, t, uitvoeren, vraag_ja)
     from PySide6.QtCore import QProcess
-    from PySide6.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QVBoxLayout, QWidget
+    from PySide6.QtWidgets import QApplication, QHBoxLayout, QVBoxLayout, QWidget
+    import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
 
     class Venster(QWidget):
         def __init__(self):
@@ -96,16 +102,17 @@ def venster() -> int:
             self.onderdelen = Groep()
             lay.addWidget(self.onderdelen)
 
-            # Microsoft 365
+            # Microsoft 365: één schakelaar voor de vaste apps (aan: office_aan, uit: office_uit haalt alles weg). Elke
+            # app los (ook OneNote, To Do, Teams voor werk of school ...) staat in de Winkel; dat zegt de tekst.
             lay.addWidget(sectie(t("Microsoft Office", "Microsoft Office")))
             self.office = SchakelRij(
                 t("Microsoft 365 in je startmenu", "Microsoft 365 in your start menu"),
-                t("Word, Excel, PowerPoint, Outlook en OneDrive als apps, elk in een eigen venster. Het is de echte "
-                  "Office van Microsoft, in je browser; gratis met een Microsoft-account. (Office zelf installeren "
-                  "met een .exe werkt op BugOS niet goed.)",
-                  "Word, Excel, PowerPoint, Outlook and OneDrive as apps, each in its own window. It is the real "
-                  "Office from Microsoft, in your browser; free with a Microsoft account. (Installing Office itself "
-                  "with an .exe does not work well on BugOS.)"),
+                t("Word, Excel, PowerPoint, Outlook, OneDrive en Teams als apps, elk in een eigen venster. Het is de "
+                  "echte Office van Microsoft, in je browser; gratis met een Microsoft-account. Meer apps van "
+                  "Microsoft staan in de Winkel. (Office zelf installeren met een .exe werkt op BugOS niet goed.)",
+                  "Word, Excel, PowerPoint, Outlook, OneDrive and Teams as apps, each in its own window. It is the "
+                  "real Office from Microsoft, in your browser; free with a Microsoft account. More Microsoft apps "
+                  "are in the Store. (Installing Office itself with an .exe does not work well on BugOS.)"),
                 w.office_staat(), "lijn:document")
             self.office.setProperty("kaart", "true")
             self.office.omgezet.connect(self.zet_office)
@@ -160,9 +167,10 @@ def venster() -> int:
         # ------------------------------------------------------------------ doen
         def kies_exe(self) -> None:
             from pathlib import Path
-            pad, _ = QFileDialog.getOpenFileName(self, t("Een Windows-programma kiezen", "Choose a Windows program"),
-                                                 str(Path.home() / "Downloads"),
-                                                 t("Windows-programma", "Windows program") + " (*.exe *.msi *.EXE *.MSI)")
+            # (Hoofdletters tellen in de BugOS-kiezer niet: *.exe vindt ook SETUP.EXE.)
+            pad = kiezer.kies_bestand(self, t("Een Windows-programma kiezen", "Choose a Windows program"),
+                                      str(Path.home() / "Downloads"),
+                                      t("Windows-programma's (*.exe *.msi)", "Windows programs (*.exe *.msi)"))
             if pad:
                 start("bugos-exe", pad)
 
@@ -222,11 +230,13 @@ def venster() -> int:
             return omg
 
         def zet_office(self, aan: bool) -> None:
+            """De schakelaar 'Microsoft 365 in je startmenu': aan zet de vaste apps neer, uit haalt alle apps van
+            Microsoft 365 weg (ook die je los in de Winkel installeerde)."""
             if aan:
                 w.office_aan()
-                self.melding.zet(t("Word, Excel, PowerPoint, Outlook en OneDrive staan in je startmenu. Log in met je "
-                                   "Microsoft-account.", "Word, Excel, PowerPoint, Outlook and OneDrive are in your "
-                                   "start menu. Sign in with your Microsoft account."), "goed")
+                self.melding.zet(t("Word, Excel, PowerPoint, Outlook, OneDrive en Teams staan in je startmenu. Log in "
+                                   "met je Microsoft-account.", "Word, Excel, PowerPoint, Outlook, OneDrive and Teams "
+                                   "are in your start menu. Sign in with your Microsoft account."), "goed")
             else:
                 w.office_uit()
                 self.melding.zet(t("Microsoft 365 is uit je startmenu.", "Microsoft 365 is out of your start menu."),

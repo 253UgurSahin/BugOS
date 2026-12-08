@@ -1,0 +1,34 @@
+// Plaatjes: de pictogrammen die een melding als beeld meestuurt (niet als naam uit het thema), in het geheugen.
+//
+// Een Flatpak-app (Firefox) stuurt via het meldingenportaal zijn pictogram als de bytes van een PNG of JPEG, of als
+// een bestand dat alleen open is (een 'file descriptor'). De QML toont pictogrammen als image://icon/<naam>; voor zo'n
+// beeld wordt de naam "melding:<nummer>" en zoekt de pictogrammenleverancier (main.cpp) het hier op.
+//
+// Waarom in het geheugen en niet als bestand: er blijft niets op schijf achter (een avatar of een websitepictogram
+// zegt iets over jou), en er hoeft niets opgeruimd te worden. Er zijn er nooit meer dan MAX (genoeg voor de kaartjes
+// en het meldingencentrum); het oudste gaat eerst weg.
+#pragma once
+
+#include <QByteArray>
+#include <QImage>
+#include <QString>
+
+namespace Plaatjes
+{
+constexpr int MAX = 80;                      // meldingencentrum (50) + kaartjes (5) + ruimte
+constexpr qint64 MAX_BYTES = 4 * 1024 * 1024; // een pictogram van meer dan 4 MB lezen we niet
+constexpr int MAX_MAAT = 256;                 // groter dan 256 px hoeft niet (het kaartje toont 32 px)
+
+// Bewaar een beeld; geeft de naam voor de QML ("melding:7"). Een leeg beeld: een lege naam.
+QString bewaar(const QImage &beeld);
+// Het beeld bij een naam ("melding:7"), of een leeg beeld als het er (niet meer) is.
+QImage haal(const QString &naam);
+bool isPlaatje(const QString &naam);
+
+// Bytes (PNG, JPEG, SVG, WebP, ...) als beeld, hoogstens MAX_MAAT groot. Te veel bytes, onleesbaar, of een beeld dat
+// zegt dat het gigantisch is: een leeg beeld (en dan krijgt de melding gewoon het pictogram van de app).
+QImage uitBytes(const QByteArray &bytes);
+// Een open bestand (file descriptor) lezen, vanaf het begin, hoogstens MAX_BYTES. Het bestand blijft open (de
+// aanroeper is er eigenaar van). Lukt het niet: lege bytes.
+QByteArray uitBestand(int fd);
+}

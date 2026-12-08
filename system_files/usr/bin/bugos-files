@@ -9,10 +9,15 @@ Jip-en-Janneke:
   - Weggooien gaat altijd eerst naar de prullenbak. Daar zet je het terug.
   - Meer knoppen nodig? Rechtermuisknop.
   - Deze computer: hoeveel ruimte er is, en wat de meeste ruimte inneemt.
+  - 'Toon in map' in Firefox, Chrome en andere apps opent ook Bestanden (niet de bestandsbeheerder van KDE): de
+    map, met het bestand al gekozen. Zie bugos_files_dbus.py.
 
 Gebruik:  bugos-files [map of bestand]
           bugos-files computer:/          (Deze computer)
           bugos-files computer:/ruimte    (meteen naar 'Wat de meeste ruimte inneemt')
+          bugos-files --kies <pad>...     (de map van het eerste pad, met deze dingen gekozen: 'Toon in map')
+          bugos-files --eigenschappen <pad>  (hetzelfde, en meteen Eigenschappen)
+          bugos-files --dbus              (de dienst org.freedesktop.FileManager1; D-Bus start die zelf)
 """
 
 from __future__ import annotations
@@ -22,6 +27,13 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, "/usr/lib/bugos/python")
+
+# De dienst voor 'Toon in map' (bugos-files --dbus, gestart door D-Bus) heeft geen venster. Hij laadt alleen QtCore en
+# QtDBus, dus dit staat vóór de rest: zo start hij snel en kost hij weinig geheugen (niet heel Bestanden en
+# QtWidgets). Alleen als programma: tests laden dit bestand als module en willen dan gewoon de onderdelen hieronder.
+if __name__ == "__main__" and sys.argv[1:2] == ["--dbus"]:
+    from bugos_files_dbus import dienst
+    sys.exit(dienst(sys.argv))
 
 from bugos_ui import maak_app, uitvoeren  # noqa: E402
 # Alles hieronder woont nu in /usr/lib/bugos/python/bugos_files_*.py (gesorteerd op klus).
@@ -42,6 +54,7 @@ from bugos_files_tegels import (  # noqa: E402,F401
 from bugos_files_onderdelen import RuimteBalk, SchijfRij, Zoekbalk, stijl, stip_icoon  # noqa: E402,F401
 from bugos_files_bewerken import laat_klembord_los, zet_op_klembord  # noqa: E402,F401
 from bugos_files_venster import Bestanden  # noqa: E402
+from bugos_files_dbus import kies_in_venster, lees_opdracht, luister_venster  # noqa: E402
 from PySide6.QtCore import QUrl  # noqa: E402
 
 
@@ -60,12 +73,25 @@ def start_pad(args: list[str]) -> tuple[Path | None, Path | None]:
 
 
 def main() -> int:
+    # Het startbewijs waarmee dit venster startte (XDG_ACTIVATION_TOKEN, van het startmenu of van de dienst voor
+    # 'Toon in map'): Qt gebruikt het zelf als het venster verschijnt; we onthouden het alleen (luister_venster).
+    token = os.environ.get("XDG_ACTIVATION_TOKEN", "")
     app = maak_app("bugos-files", "bugos-files", sys.argv)
     app.aboutToQuit.connect(laat_klembord_los)
-    start, kies = start_pad(sys.argv[1:])
-    venster = Bestanden(start, kies)
-    if any(a.startswith("computer:") for a in sys.argv[1:]):  # bugos-files computer:/
-        venster.open_computer(geschiedenis=False)
+    opdracht = lees_opdracht(sys.argv[1:])
+    if opdracht is not None:
+        # Gestart door de dienst voor 'Toon in map': de map, met de dingen gekozen (en zo nodig Eigenschappen).
+        map_, kies, eigenschappen = opdracht
+        venster = Bestanden(map_, None)
+        kies_in_venster(venster, kies, eigenschappen)
+    else:
+        start, kies_een = start_pad(sys.argv[1:])
+        venster = Bestanden(start, kies_een)
+        if any(a.startswith("computer:") for a in sys.argv[1:]):  # bugos-files computer:/
+            venster.open_computer(geschiedenis=False)
+    # Elk venster luistert naar de dienst: vraagt een app later 'Toon in map' voor de map die dit venster laat zien,
+    # dan komt dit venster naar voren in plaats van een tweede (zoals de Verkenner van Windows).
+    luister_venster(venster, token)
     return uitvoeren(app, venster)
 
 

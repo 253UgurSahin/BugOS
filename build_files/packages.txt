@@ -5,6 +5,9 @@
 wine
 wine-mono
 winetricks
+# kdialog alleen omdat winetricks hem eist ("(kdialog if kdialog else zenity)"); BugOS draait winetricks altijd met -q
+# (zonder venster) en vraagt zelf via /usr/libexec/bugos-vraag. Zonder kdialog zou zenity (GTK) erbij komen.
+kdialog
 
 # --- Gamers ---
 gamemode
@@ -23,7 +26,6 @@ skopeo
 rsync
 xdg-user-dirs
 python3-pyside6
-kdialog
 libnotify
 # Voorbeeldjes van PDF's en video's in Bestanden (U172)
 poppler-utils

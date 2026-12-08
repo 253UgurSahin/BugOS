@@ -7,7 +7,8 @@ Soorten (app['soort']):
   appimage  een Linux-programma van een website, geïnstalleerd met bugos-appimage   -> verwijderbaar
   windows   een Windows-programma (Wine, bugos-windows)                            -> verwijderbaar (eigen verwijderprogramma)
   android   een Android-app (Waydroid, bugos-android)                               -> verwijderbaar
-  m365      Word, Excel, ... van Microsoft 365 in je startmenu (web-apps)           -> verwijderbaar (uit het startmenu)
+  m365      Word, Excel, Teams ... van Microsoft 365 in je startmenu (web-apps)     -> verwijderbaar (uit het startmenu)
+  web       een website als app, zoals ChatGPT (bugos_webapps, de pagina AI)        -> verwijderbaar (uit het startmenu)
   systeem   hoort bij BugOS (in /usr/share/applications)                            -> niet verwijderbaar
 
 Elke app: {'id', 'naam', 'soort', 'icoon', 'uitleg', 'verwijderbaar', 'pad' (de starter, of ''), 'sleutel'}.
@@ -20,11 +21,14 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import bugos_webapps
 from bugos_base import t
 from bugos_desktop import lees_bureaublad, vertaald
 
 PAKKET = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$")
 M365_VOORVOEGSEL = "bugos-m365-"
+# De starters van websites als app (bugos_webapps): niet 'van BugOS zelf', maar iets wat jij in je startmenu zette.
+WEB_VOORVOEGSEL = bugos_webapps.VOORVOEGSEL
 
 
 def data_map() -> Path:
@@ -70,7 +74,7 @@ def systeem_apps() -> list[dict]:
         except OSError:
             continue
         for pad in bestanden:
-            if pad.name in uit or pad.name.startswith((M365_VOORVOEGSEL, "waydroid.")):
+            if pad.name in uit or pad.name.startswith((M365_VOORVOEGSEL, WEB_VOORVOEGSEL, "waydroid.")):
                 continue
             eigen_kopie = eigen / pad.name
             info = _zichtbaar(eigen_kopie if eigen_kopie.is_file() else pad)
@@ -120,6 +124,10 @@ def android_apps() -> list[dict]:
         if c is None:
             continue
         s = c["Desktop Entry"]
+        # Waydroid zet bij elke start ook ~15 ingebouwde LineageOS-apps neer, met NoDisplay=true. Die horen niet
+        # in 'Mijn apps': ze staan niet in je startmenu en Verwijderen kan bij een systeem-app niet.
+        if s.get("NoDisplay", "").lower() == "true" or s.get("Hidden", "").lower() == "true":
+            continue
         uit.append({"id": f"android:{pakket}", "naam": vertaald(s, "Name") or pakket, "soort": "android",
                     "icoon": s.get("Icon", ""), "uitleg": t("Android-app", "Android app"), "verwijderbaar": True,
                     "pad": str(pad), "sleutel": pakket})
@@ -127,7 +135,17 @@ def android_apps() -> list[dict]:
 
 
 def m365_apps() -> list[dict]:
+    """De apps van Microsoft 365 in je startmenu (de starters bugos-m365-<sleutel>.desktop, bugos_windows.OFFICE).
+
+    In de volgorde van de pagina Microsoft 365 in de Winkel (Word, Excel, PowerPoint, Outlook ...), niet op
+    bestandsnaam: met veertien mogelijke apps kwamen anders de agenda, Clipchamp en Copilot vóór Word. Een starter die
+    BugOS niet (meer) kent, komt achteraan, op naam. De naam is die uit de starter, in jouw taal (Name[nl])."""
     map_ = data_map() / "applications"
+    try:
+        import bugos_windows
+        volgorde = {f"{M365_VOORVOEGSEL}{a.sleutel}": i for i, a in enumerate(bugos_windows.OFFICE)}
+    except (ImportError, AttributeError):   # zonder bugos_windows: gewoon op naam
+        volgorde = {}
     uit = []
     for pad in sorted(map_.glob(f"{M365_VOORVOEGSEL}*.desktop")) if map_.is_dir() else []:
         info = _zichtbaar(pad)
@@ -136,12 +154,29 @@ def m365_apps() -> list[dict]:
         uit.append({"id": f"m365:{pad.stem}", "naam": info[0], "soort": "m365", "icoon": info[1],
                     "uitleg": t("Microsoft 365 (in je browser)", "Microsoft 365 (in your browser)"),
                     "verwijderbaar": True, "pad": str(pad), "sleutel": pad.stem})
-    return uit
+    return sorted(uit, key=lambda a: (volgorde.get(a["sleutel"], len(volgorde)), a["naam"].lower()))
+
+
+def web_apps() -> list[dict]:
+    """Websites als app in je startmenu (bugos_webapps: ChatGPT, Copilot ... van de pagina AI in de Winkel), op
+    naam. Ook een starter van een website die niet meer in webapps.json staat: die werkt nog, en hier kun je hem
+    weghalen. 'sleutel' is de sleutel van bugos_webapps (chatgpt), niet de bestandsnaam: daarmee haalt
+    bugos_webapps.uit() hem weg, en die controleert hem eerst."""
+    uit = []
+    for pad in bugos_webapps.starters():
+        info = _zichtbaar(pad)
+        if info is None:
+            continue
+        sleutel = pad.name[len(WEB_VOORVOEGSEL):-len(".desktop")]
+        uit.append({"id": f"web:{sleutel}", "naam": info[0], "soort": "web", "icoon": info[1],
+                    "uitleg": t("Website (in je browser)", "Website (in your browser)"),
+                    "verwijderbaar": True, "pad": str(pad), "sleutel": sleutel})
+    return sorted(uit, key=lambda a: a["naam"].lower())
 
 
 def lokale_apps(met_windows: bool = True) -> list[dict]:
     """Alles behalve de Flatpaks: eerst wat je zelf installeerde (op soort), dan wat bij BugOS hoort."""
-    eigen = m365_apps() + appimage_apps() + (windows_apps() if met_windows else []) + android_apps()
+    eigen = m365_apps() + web_apps() + appimage_apps() + (windows_apps() if met_windows else []) + android_apps()
     return eigen + systeem_apps()
 
 
@@ -174,6 +209,10 @@ def verwijder(app: dict) -> bool:
             return False
         (data_map() / "applications" / f"{sleutel}.desktop").unlink(missing_ok=True)
         return True
+    if soort == "web":
+        # Alleen de starter: je account bij de website blijft. bugos_webapps.uit() controleert de sleutel zelf
+        # (nooit een '/' of '..' in een bestandsnaam).
+        return bugos_webapps.uit(sleutel)
     if soort == "windows":
         import bugos_windows
         opdracht = bugos_windows.verwijder_opdracht(sleutel)
@@ -185,13 +224,8 @@ def verwijder(app: dict) -> bool:
         except (OSError, subprocess.SubprocessError):
             return False
     if soort == "android":
-        if not PAKKET.match(sleutel):
-            return False
+        # Via bugos_android.verwijder_app: 'waydroid app remove' zegt ook 0 als het mislukt. verwijder_app kijkt de
+        # pakketnaam na, start Android als dat nodig is, haalt de app weg en controleert daarna echt dat hij weg is.
         import bugos_android
-        if not bugos_android.draait() and not bugos_android.start():
-            return False
-        code, _ = bugos_android.draai(bugos_android.WAYDROID, "app", "remove", sleutel, timeout=120)
-        if code == 0:
-            (data_map() / "applications" / f"waydroid.{sleutel}.desktop").unlink(missing_ok=True)
-        return code == 0
+        return bugos_android.verwijder_app(sleutel)
     return False

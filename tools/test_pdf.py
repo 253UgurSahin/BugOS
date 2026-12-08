@@ -652,18 +652,23 @@ bewaar_als: list[str] = []
 
 
 class NepBewaarDialoog:
+    """Stands in for the BugOS file chooser (bugos_kiezer.bewaar_als and kies_bestanden)."""
+    antwoord = ""
+
     @staticmethod
-    def getSaveFileName(_ouder, _titel, voorstel, _filter):  # noqa: N802
+    def bewaar_als(_ouder, _titel, voorstel, _filter="", **_k):
         bewaar_als.append(voorstel)
-        return (bewaar_als.pop(0) if False else NepBewaarDialoog.antwoord or voorstel), ""
+        return NepBewaarDialoog.antwoord or voorstel
 
     @staticmethod
-    def getOpenFileNames(*_a, **_k):  # noqa: N802
-        return [], ""
+    def kies_bestanden(*_a, **_k):
+        return []
 
 
-NepBewaarDialoog.antwoord = ""
-rk.QFileDialog = NepBewaarDialoog
+import bugos_kiezer  # noqa: E402
+
+bugos_kiezer.bewaar_als = NepBewaarDialoog.bewaar_als
+bugos_kiezer.kies_bestanden = NepBewaarDialoog.kies_bestanden
 n_tabs = w.tabs.count()
 w.bewerkbalk.k_opslaan.click()
 UIT = D / "aanvraag (ondertekend).pdf"

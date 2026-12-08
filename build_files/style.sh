@@ -10,12 +10,37 @@ kwriteconfig6 --file /etc/xdg/kdeglobals --group General --key ColorScheme BugOS
 # Dubbelklik om te openen, net als in Windows.
 kwriteconfig6 --file /etc/xdg/kdeglobals --group KDE --key SingleClick false
 
+# >>> kde-minder: kiosk-regels (getest door tools/test_kde_minder.py en tools/test_image.sh)
 # Zo min mogelijk KDE zien (een echt BugOS-gevoel). Kiosk-regels van KDE voor iedereen:
 #  - geen "Over KDE", "Fout melden bij KDE", "Doneren" en "Taal van dit programma" in de Help-menu's;
-#  - geen KRunner (Alt+spatie, Alt+F2): het BugOS-startmenu zoekt apps, bestanden en instellingen al.
-for actie in help_about_kde help_report_bug help_donate switch_application_language run_command; do
+#  - ook geen "<Programma>-handboek" (F1: KDE's handleiding in KHelpCenter, dat in build.sh weggaat), "Wat is dit?"
+#    en "Over <programma>" (een venster met tabbladen over KDE Frameworks): van KDE's eigen Help-menu blijft dan
+#    niets over (alleen wat een programma er zelf in zet);
+#  - geen "Sneltoetsen instellen...", "Werkbalken instellen..." en "Meldingen instellen..." in het menu Instellingen
+#    van KDE-programma's: drie KDE-vensters vol KDE-begrippen. Het gewone "<Programma> instellen..." blijft: daar
+#    staan de instellingen van het programma zelf (in de VM nagekeken met KWrite, voor en na);
+#  - geen KRunner (Alt+spatie, Alt+F2) in de menu's van Plasma: het BugOS-startmenu zoekt apps, bestanden en
+#    instellingen al.
+# Met 'action/' ervoor: KDE's menu's vragen KAuthorized::authorizeAction("<naam>"), en dat leest de sleutel
+# "action/<naam>". KHelpMenu en KActionCollection (kf6-kxmlgui) zetten een geweigerde actie dan uit én verbergen hem,
+# ook zijn sneltoets (F1, Shift+F1). Nagekeken in de VM (KDE Frameworks 6.32): alle namen staan in libKF6XmlGui,
+# libKF6ConfigGui en libKF6ConfigWidgets, libKF6XmlGui gebruikt authorizeAction, en een echte KWrite liet de acties
+# weg (org.kde.KMainWindow.actionIsEnabled gaf false, en de menu's misten ze).
+# Geldt voor de KDE-programma's die in BugOS zelf zitten (KWrite, Konsole, Ark, Dolphin, Spectacle). KDE-apps uit de
+# Winkel (Flatpak, zoals Foto's/Gwenview en Okular) zien /etc/xdg van de computer niet; daar blijven deze regels.
+for actie in help_about_kde help_report_bug help_donate switch_application_language run_command \
+    help_contents help_whats_this help_about_app \
+    options_configure_keybinding options_configure_toolbars options_configure_notifications; do
     kwriteconfig6 --file /etc/xdg/kdeglobals --group "KDE Action Restrictions" --key "action/$actie" false
 done
+# KRunner zelf leest een ANDERE sleutel: zonder 'action/'. /usr/bin/krunner vraagt alleen
+# KAuthorized::authorize("run_command") (nm -D: hij gebruikt geen authorizeAction; broncode krunner/main.cpp van
+# Plasma 6.8), en dat vóór hij zich op D-Bus aanmeldt. Met alleen action/run_command bleef KRunner gewoon werken. Met
+# deze sleutel stopt krunner meteen (exit 255), ook als Alt+F2 of Alt+spatie hem via D-Bus start
+# (plasma-krunner.service heeft Restart=no: geen herstart-lus). tools/test_image.sh kijkt dat na in het beeld.
+# Niets in BugOS gebruikt KRunner: het startmenu zoekt zelf (bugos-start-data), ook in de klassieke sessie.
+kwriteconfig6 --file /etc/xdg/kdeglobals --group "KDE Action Restrictions" --key run_command false
+# <<< kde-minder: kiosk-regels
 #  - geen "Configureren..." in de rechtermuismenu's van taakbalk, startknop en apps zolang ze op slot staan
 #    (bugos-panel zet taakbalk en bureaublad op slot). Zonder slot doet deze regel niets. NOOIT de sleutel
 #    plasma/plasmashell/unlockedDesktop gebruiken: dan weigert Plasma de scripts van bugos-panel.
@@ -64,41 +89,30 @@ done
 # plug-in maar een los servicemenu-bestand van het pakket filelight (rpm -ql filelight, Kinoite 44). rm -f: geen
 # fout als filelight ooit niet meer in de basis zit.
 rm -f /usr/share/kio/servicemenus/filelight.desktop
-# Geen Overzicht van KDE als je per ongeluk de muis linksboven in de hoek duwt (net als Windows: daar gebeurt niets).
-kwriteconfig6 --file /etc/xdg/kwinrc --group Effect-overview --key BorderActivate 9
+# KWin (vensters, titelbalk, Alt+Tab, vastklikken, animaties, de hete hoek): alles staat in
+# system_files/etc/xdg/kwinrc, met uitleg. Schrijf hier NIET met kwriteconfig6 in /etc/xdg/kwinrc: dat haalt de uitleg
+# weg en dan klopt het bestand niet meer met de repo (tools/test_image.sh, 1b).
 # KDE Connect (koppelen met je telefoon) start niet vanzelf: het gaf meldingen met "KDE Connect" die niemand vroeg.
 # (Starten met de hand kan nog: kdeconnectd.)
 if [ -f /etc/xdg/autostart/org.kde.kdeconnect.daemon.desktop ]; then
     printf '%s\n' '[Desktop Entry]' 'Hidden=true' >/etc/xdg/autostart/org.kde.kdeconnect.daemon.desktop
 fi
 
-# The window title bar: BugOS's own (an Aurorae theme, tools/aurorae/make.py): the colour of the window, no line
-# between bar and window, rounded top corners, a soft shadow, BugOS line icons as buttons, red behind "close" on
-# hover, the title on the left. "BugOS" is light, "BugOSDark" dark; bugos-theme licht|donker switches between them.
-# Without the Aurorae plugin or the theme files, KWin would show a broken fallback: then Breeze with BugOS settings
-# (below) stays the title bar.
+# The window title bar: BugOS's own (an Aurorae theme, tools/aurorae/make.py), set in system_files/etc/xdg/kwinrc.
+# Without the Aurorae plugin (package 'aurorae', packages.txt) or the theme files KWin would show a broken fallback,
+# so then the build stops here, loudly. The breezerc settings below give Breeze (for whoever picks it in the KDE
+# settings) the BugOS look too.
 AURORAE_PLUGIN=""
 for map in /usr/lib64/qt6/plugins /usr/lib/qt6/plugins; do
     if [ -f "$map/org.kde.kdecoration3/org.kde.kwin.aurorae.so" ]; then
         AURORAE_PLUGIN="$map/org.kde.kdecoration3/org.kde.kwin.aurorae.so"
     fi
 done
-if [ -n "$AURORAE_PLUGIN" ] && [ -f /usr/share/aurorae/themes/BugOS/decoration.svg ] &&
-    [ -f /usr/share/aurorae/themes/BugOS/BugOSrc ] && [ -f /usr/share/aurorae/themes/BugOSDark/decoration.svg ]; then
-    kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key library org.kde.kwin.aurorae
-    kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key theme __aurorae__svg__BugOS
-else
-    echo "NOTE: the Aurorae plugin or the BugOS title bar is missing; KWin keeps Breeze as the title bar."
-    kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key library org.kde.breeze
-    kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key theme Breeze
+if [ -z "$AURORAE_PLUGIN" ] || [ ! -f /usr/share/aurorae/themes/BugOS/decoration.svg ] ||
+    [ ! -f /usr/share/aurorae/themes/BugOS/BugOSrc ] || [ ! -f /usr/share/aurorae/themes/BugOSDark/decoration.svg ]; then
+    echo "ERROR: the Aurorae plugin or the BugOS title bar is missing, but KWin is set to use it (see kwinrc in system_files)." >&2
+    exit 1
 fi
-# Settings that hold for both: buttons on the right (minimize, maximize, close), none on the left, no border around
-# the window (the shadow shows where it ends). For Breeze (the fallback, and for whoever picks it in the KDE
-# settings): the colour of the window without a line under the bar, big buttons, a red round close button.
-kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key ButtonsOnLeft ""
-kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key ButtonsOnRight IAX
-kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key BorderSize None
-kwriteconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key BorderSizeAuto false
 kwriteconfig6 --file /etc/xdg/breezerc --group Common --key OutlineCloseButton true
 kwriteconfig6 --file /etc/xdg/breezerc --group Common --key ShadowSize ShadowLarge
 kwriteconfig6 --file /etc/xdg/breezerc --group Windeco --key ButtonSize ButtonLarge
@@ -106,21 +120,7 @@ kwriteconfig6 --file /etc/xdg/breezerc --group Windeco --key DrawTitleBarSeparat
 kwriteconfig6 --file /etc/xdg/breezerc --group Windeco --key DrawBackgroundGradient false
 kwriteconfig6 --file /etc/xdg/breezerc --group Windeco --key TitleAlignment AlignLeft
 
-# Alt+Tab: BugOS's own window switcher (system_files/usr/share/kwin-wayland/tabbox/bugos): a card per window with a
-# live preview, its icon and its title, the current one in a red frame. Only when the package is there; otherwise
-# KWin keeps its own default.
-if [ -f /usr/share/kwin-wayland/tabbox/bugos/contents/ui/main.qml ] && [ -f /usr/share/kwin-wayland/tabbox/bugos/metadata.json ]; then
-    kwriteconfig6 --file /etc/xdg/kwinrc --group TabBox --key LayoutName bugos
-fi
-
-# The overview: BugOS's own (system_files/usr/share/kwin-wayland/effects/bugos_overview): all open windows side by
-# side with search. It takes over KDE's "Overview" shortcut (Meta+W, or the key someone set), plus Meta+Tab and four
-# fingers up; KDE's Overview is switched off so the two do not both react. Only when the package is there.
-if [ -f /usr/share/kwin-wayland/effects/bugos_overview/contents/ui/main.qml ] &&
-    [ -f /usr/share/kwin-wayland/effects/bugos_overview/metadata.json ]; then
-    kwriteconfig6 --file /etc/xdg/kwinrc --group Plugins --key overviewEnabled false
-    kwriteconfig6 --file /etc/xdg/kwinrc --group Plugins --key bugos_overviewEnabled true
-fi
+# Alt+Tab (the BugOS window switcher) and the BugOS overview are set in system_files/etc/xdg/kwinrc.
 
 # Eén ontwerptaal voor het hele systeem (zie tools/design/README.md). De eigen
 # BugOS-apps tekenen zichzelf; al het andere krijgt dezelfde stijl van:
@@ -290,7 +290,10 @@ PreviewImage=file:///usr/share/wallpapers/bugos/contents/screenshot.jpg
 EOF
 fi
 # Fase 4 (docs/STANDALONE.md): de gewone sessie is het nieuwe BugOS-bureaublad (bugos-schil), dus op het inlogscherm
-# heet hij 'BugOS', niet 'Plasma (Wayland)'. Het klassieke bureaublad is de sessie 'BugOS klassiek (Plasma)'.
+# heet hij 'BugOS', niet 'Plasma (Wayland)'. Het klassieke bureaublad is de sessie 'BugOS klassiek'
+# (wayland-sessions/bugos-klassiek.desktop). Plasma Login zet 'BugOS' bovenaan en kiest hem voor een nieuwe gebruiker:
+# het zet sessiebestanden die met 'plasma' beginnen altijd eerst (broncode plasma-login-manager Plasma/6.8,
+# sessionmodel.cpp), en neemt de eerste als je nog nooit een sessie koos (GreeterState.qml).
 if [ -f /usr/share/wayland-sessions/plasma.desktop ]; then
     sed -i -e '/^Name\[/d' -e '/^Comment\[/d' -e 's/^Name=.*/Name=BugOS/' \
         -e 's/^Comment=.*/Comment=The BugOS desktop/' /usr/share/wayland-sessions/plasma.desktop
@@ -322,9 +325,34 @@ mkdir -p /usr/share/plasma/look-and-feel/org.bugos.desktop/contents/logout
 install -m0644 "$UITZET" /usr/share/plasma/look-and-feel/org.bugos.desktop/contents/logout/Logout.qml
 install -m0644 "${UITZET%/*}/bugos-aftellen.js" /usr/share/plasma/look-and-feel/org.bugos.desktop/contents/logout/bugos-aftellen.js
 
-# Opstartlogo (Plymouth): het BugOS-logo onderaan het opstartscherm.
-if [ -d /usr/share/plymouth/themes/spinner ]; then
-    install -m0644 /usr/share/bugos/plymouth-watermark.png /usr/share/plymouth/themes/spinner/watermark.png
+# Opstartscherm (Plymouth): het eigen BugOS-thema 'bugos' (system_files/usr/share/plymouth/themes/bugos, gemaakt
+# door tools/plymouth/make.py; uitleg in tools/plymouth/README.md). Het logo met drie rode bolletjes bij opstarten en
+# uitzetten, en het BugOS-wachtwoordveld voor een versleutelde schijf, in plaats van Fedora's 'bgrt' met ons logo
+# eronder. Het thema draait op 'two-step', de module die Fedora zelf gebruikt (geen extra pakket).
+# Veiligheid: plymouth-set-default-theme zet 'Theme=bugos' in /etc/plymouth/plymouthd.conf; Fedora's eigen keuze
+# (bgrt, in /usr/share/plymouth/plymouthd.defaults) blijft staan. Laadt ons thema om wat voor reden niet, dan probeert
+# Plymouth eerst die en anders zijn tekstscherm: ook dat vraagt om het wachtwoord van de schijf.
+PLYMOUTH_THEMAS=/usr/share/plymouth/themes
+if [ -f "$PLYMOUTH_THEMAS/bugos/bugos.plymouth" ] && command -v plymouth-set-default-theme >/dev/null; then
+    # keymap-render.png: de namen van alle toetsenbordindelingen ('us', 'nl'...) in één plaatje. Plymouth knipt de
+    # naam eruit op plekken die IN Plymouth zelf staan, dus alleen Fedora's eigen plaatje van precies deze versie
+    # past; daarom kopiëren we het bij elke bouw uit het spinner-thema (pakket plymouth-theme-spinner) en maken we
+    # het niet zelf. Ontbreekt het, dan toont het wachtwoordscherm alleen geen naam van de indeling.
+    if [ -f "$PLYMOUTH_THEMAS/spinner/keymap-render.png" ]; then
+        install -m0644 "$PLYMOUTH_THEMAS/spinner/keymap-render.png" "$PLYMOUTH_THEMAS/bugos/keymap-render.png"
+    fi
+    if ! plymouth-set-default-theme bugos; then
+        echo "LET OP: Plymouth-thema bugos kon niet de standaard worden; het opstartscherm blijft Fedora's bgrt."
+    fi
+fi
+if [ -d "$PLYMOUTH_THEMAS/spinner" ]; then
+    # Reserve: Fedora's bgrt (de standaard van Fedora, die Plymouth probeert als 'bugos' niet laadt) toont onderaan
+    # het BugOS-logo in plaats van dat van Fedora.
+    install -m0644 /usr/share/bugos/plymouth-watermark.png "$PLYMOUTH_THEMAS/spinner/watermark.png"
+fi
+# De initramfs opnieuw maken: daarin staat het opstartscherm (en het wachtwoordveld) dat je ziet vóór de schijf open
+# is. plymouth-populate-initrd (via dracut) neemt het thema mee dat plymouth-set-default-theme hierboven koos.
+if [ -d "$PLYMOUTH_THEMAS" ]; then
     # De map met de echte kernel (vmlinuz), niet zomaar de eerste: een kmod-pakket kan een map voor een andere kernel
     # maken zonder de kernel zelf (zie iso_live/src/build.sh).
     KERNEL="$(find /usr/lib/modules -mindepth 2 -maxdepth 2 -name vmlinuz -printf '%h\n' | xargs -rn1 basename | sort -V | tail -1)"
@@ -351,26 +379,75 @@ hernoem systemsettings.desktop "Alle instellingen" "All settings"
 hernoem org.kde.partitionmanager.desktop "Schijfbeheer (voor gevorderden)" "Disk management (advanced)"
 hernoem org.kde.plasma-systemmonitor.desktop "Systeemmonitor (voor gevorderden)" "System Monitor (advanced)"
 # Windows+E en Windows+I openen BugOS Bestanden en Instellingen (zoals in Windows), niet Dolphin en de
-# KDE-instellingen: hun eigen sneltoetsen eraf (U322).
+# KDE-instellingen: hun eigen sneltoetsen eraf (U322). Voor de KDE-instellingen (Windows+I en de toets "Tools") doet
+# kde_sneltoetsen_uit hieronder dat, samen met alle andere toetsen van KDE-programma's.
 sed -i 's/^X-KDE-Shortcuts=Meta+E$//' /usr/share/applications/org.kde.dolphin.desktop
-sed -i 's/^X-KDE-Shortcuts=Tools,Meta+I$/X-KDE-Shortcuts=Tools/; s/^X-KDE-Shortcuts=Meta+I$//' /usr/share/applications/systemsettings.desktop
 # Print Screen en Windows+Shift+S openen het BugOS-Knipprogramma (bugos-knip), zoals in Windows. Spectacle blijft er
 # als de motor die de foto maakt (stil, op de achtergrond), maar zonder die sneltoetsen en niet in het startmenu.
 sed -i 's/^X-KDE-Shortcuts=Print,Meta+Shift+S$//; s/^X-KDE-Shortcuts=Meta+Shift+Print$//' \
     /usr/share/applications/org.kde.spectacle.desktop
-# Ctrl+Alt+T opent de Terminal van BugOS (bugos-terminal), niet Konsole: Konsole's eigen sneltoets eraf.
-if [ -f /usr/share/applications/org.kde.konsole.desktop ]; then
-    sed -i 's/^X-KDE-Shortcuts=Ctrl+Alt+T$//' /usr/share/applications/org.kde.konsole.desktop
-fi
-# Windows+punt opent de emoji van Speciale tekens (bugos-tekens --emoji), niet KDE's emojikiezer: die sneltoets eraf.
-for f in /usr/share/applications/org.kde.plasma.emojier.desktop /usr/share/kglobalaccel/org.kde.plasma.emojier.desktop; do
-    if [ -f "$f" ] && [ ! -L "$f" ]; then
-        sed -i '/^X-KDE-Shortcuts=/d' "$f"
-    fi
-done
-# KDE leest de standaard-sneltoets (X-KDE-Shortcuts) van een app alleen uit /usr/share/kglobalaccel/. Zonder die
-# koppeling deden Ctrl+Shift+Esc (Taakbeheer), Windows+E (Bestanden) en Windows+I (Instellingen) niets. De
-# rekenmachine-toets op een toetsenbord opent de Rekenmachine, Ctrl+Alt+T de Terminal en Windows+punt de emoji.
+# >>> sneltoetsen (getest door tools/test_sneltoetsen.py; de hele toetsenkaart staat in docs/PROGRAMMAS.md)
+# Geen enkele Windows-toets opent nog een KDE-programma: een toets opent iets van BugOS, of hij doet niets (en gaat
+# dan gewoon naar het programma waarin je werkt). De standaardtoetsen van een programma zijn de regels
+# X-KDE-Shortcuts= in zijn .desktop-bestand ([Desktop Entry] en elke [Desktop Action]). kglobalaccel (in KWin) vindt
+# ze op twee plekken (kglobalacceld 6.8.3, globalshortcutsregistry.cpp; nagekeken in de test-VM met een eigen,
+# virtuele KWin, 2026-11-30):
+#   a. /usr/share/kglobalaccel/*.desktop: een eigen bestand van het pakket, of een koppeling naar
+#      /usr/share/applications. Een bestand met NoDisplay=true slaat hij hier over;
+#   b. ELKE app in /usr/share/applications met X-KDE-Shortcuts (detectAppsWithShortcuts), ook een verborgen app.
+# Daarom gaan de toetsen uit allebei: alleen het bestand in /usr/share/kglobalaccel weghalen was niet genoeg (in de VM
+# hielden het emojivenster en de Systeemmonitor zo hun toets).
+#  1. KDE-programma's waar BugOS een eigen app of eigen toets voor heeft: ALLE eigen sneltoetsen eraf. De twee
+#     sed-regels hierboven halen alleen de toetsen weg die BugOS zelf gebruikt (Win+E, Print, Win+Shift+S,
+#     Win+Shift+Print). Spectacle had er nog zes (nagekeken in spectacle 6.8.3 van Kinoite 44): Shift+Print (heel
+#     scherm), Win+Print (actief venster), Win+Ctrl+Print, en opnemen met Win+R en Win+Shift+R (stuk), Win+Alt+R
+#     (scherm) en Win+Ctrl+R (venster). Win+R is in Windows 'Uitvoeren': in BugOS opent die het startmenu met het
+#     zoekveld (bugos-panel, stap 8). De KDE-instellingen hielden Win+I en de toets "Tools" (de instellingentoets op
+#     sommige toetsenborden): die opende KDE's Systeeminstellingen. Verder:
+#       - org.kde.plasma.emojier: KDE's emojivenster op Win+. (en Win+Ctrl+Alt+Shift+Spatie);
+#       - org.kde.krunner: KDE's opdrachtbalk op Alt+Spatie, Alt+F2, de zoektoets en Alt+Shift+F2 (zoeken doe je in het
+#         startmenu: de Windows-toets, of Win+R en Win+S);
+#       - org.kde.plasma-systemmonitor: KDE's Systeemmonitor op Win+Esc (BugOS Taakbeheer: Ctrl+Shift+Esc).
+#       - org.kde.konsole: Ctrl+Alt+T opens the BugOS Terminal (bugos-terminal), not Konsole. Konsole has a real copy
+#         in /usr/share/kglobalaccel too (Plasma 6.8.3), so its key goes from both places.
+#     Alles in één keer weghalen werkt ook als KDE de toetsen in een nieuwe versie verandert (de sed-regels hierboven
+#     kijken naar precies één regel). De programma's zelf blijven en werken (plasma-desktop en plasma-workspace kunnen
+#     niet weg); Spectacle blijft de stille motor van het Knipprogramma (bugos_knip.py). Een eigen kopie in
+#     /usr/share/kglobalaccel (een andere Fedora) gaat ook schoon; een koppeling niet aanraken: sed -i zou er een los
+#     bestand van maken (en het doel in /usr/share/applications is dan al schoon).
+#  2. De eigen sneltoetsbestanden van het emojivenster, KRunner en de Systeemmonitor in /usr/share/kglobalaccel (echte
+#     bestanden van het pakket, die alleen voor de sneltoets bestaan): weg. rm -f: geen fout als een nieuwe KDE ze
+#     niet meer heeft.
+#  Bestaande gebruikers merken het bij de volgende keer inloggen (KWin leest de mappen bij het starten). Alleen wie zelf
+#  in KDE een andere toets koos, houdt die (dat staat in zijn eigen ~/.config/kglobalshortcutsrc).
+#  Bewust NIET: het schermkeuzevenster (Win+P, net als in Windows),
+#  de schermlezer Orca (Win+Alt+S) en het touchpad aan/uit. Wat KWin en Plasma zelf op toetsen zetten (Ctrl+F1 tot F4,
+#  Win+pijl omhoog/omlaag, ...) staat niet in .desktop-bestanden: dat regelt bugos-panel stap 8 bij het inloggen.
+#  $1 = de map met .desktop-bestanden, $2 = de kglobalaccel-map (de test geeft tijdelijke mappen mee). Breekt de bouw
+#  nooit (set -e): elke stap staat in een if, en de functie eindigt met return 0.
+kde_sneltoetsen_uit() {
+    local apps="$1" kga="$2" f
+    for f in org.kde.plasma.emojier.desktop org.kde.krunner.desktop org.kde.plasma-systemmonitor.desktop; do
+        rm -f "$kga/$f"
+    done
+    for f in org.kde.spectacle.desktop org.kde.dolphin.desktop systemsettings.desktop org.kde.konsole.desktop \
+        org.kde.plasma.emojier.desktop org.kde.krunner.desktop org.kde.plasma-systemmonitor.desktop; do
+        if [ -f "$apps/$f" ]; then
+            sed -i '/^X-KDE-Shortcuts=/d' "$apps/$f"
+        fi
+        if [ -f "$kga/$f" ] && [ ! -L "$kga/$f" ]; then
+            sed -i '/^X-KDE-Shortcuts=/d' "$kga/$f"
+        fi
+    done
+    return 0
+}
+# <<< sneltoetsen
+kde_sneltoetsen_uit /usr/share/applications /usr/share/kglobalaccel
+# De BugOS-apps ook in /usr/share/kglobalaccel (als koppeling), zodat KDE hun sneltoets zeker vindt. Zonder die
+# koppeling deden Ctrl+Shift+Esc (Taakbeheer), Windows+E (Bestanden) en Windows+I (Instellingen) niets: een oudere KDE
+# las alleen deze map. KWin 6.8 vindt ze ook in /usr/share/applications (zie kde_sneltoetsen_uit), en telt elke app
+# dan maar één keer (op naam). The calculator key on a keyboard opens the Calculator, Ctrl+Alt+T the Terminal and
+# Windows+period the emoji.
 mkdir -p /usr/share/kglobalaccel
 for app in bugos-task-manager bugos-files bugos-settings bugos-knip bugos-rekenmachine bugos-terminal bugos-tekens; do
     ln -sf "../applications/$app.desktop" "/usr/share/kglobalaccel/$app.desktop"
@@ -458,43 +535,8 @@ if [ -x /usr/libexec/bugos-systemsettings ] && [ -f /usr/bin/systemsettings ] &&
     ln -s /usr/libexec/bugos-systemsettings /usr/bin/systemsettings
 fi
 
-# 4e. 'Openen' en 'Opslaan als' van BugOS zelf (bugos-kiezen, via bugos-portal) in elke app, in plaats van het
-#     venster van KDE. De portal leest eerst /etc/xdg/xdg-desktop-portal/ en pas daarna /usr/share: daar komt dezelfde
-#     kde-portals.conf als die van KDE, met één regel erbij. 'bugos;kde': KDE blijft de reserve als bugos.portal ooit
-#     ontbreekt; loopt ons venster vast, dan vraagt bugos-portal het zelf aan KDE (zie /usr/libexec/bugos-portal).
-#     Printing goes the same way (Print=bugos;kde: the BugOS Print window, bugos-print). The rest (screen sharing,
-#     notifications...) stays with KDE.
-mkdir -p /etc/xdg/xdg-desktop-portal
-if [ -f /usr/share/xdg-desktop-portal/kde-portals.conf ]; then
-    awk '
-        function ours() { print "org.freedesktop.impl.portal.FileChooser=bugos;kde"
-                          print "org.freedesktop.impl.portal.Print=bugos;kde" }
-        /^\[/ { if (in_pref && !gedaan) { ours(); gedaan = 1 }
-                in_pref = ($0 == "[preferred]") }
-        in_pref && /^org\.freedesktop\.impl\.portal\.(FileChooser|Print)=/ { next }
-        { print }
-        END { if (!gedaan) { if (!in_pref) print "[preferred]"; ours() } }
-    ' /usr/share/xdg-desktop-portal/kde-portals.conf >/etc/xdg/xdg-desktop-portal/kde-portals.conf
-else
-    printf '%s\n' '[preferred]' 'default=kde' 'org.freedesktop.impl.portal.FileChooser=bugos;kde' \
-        'org.freedesktop.impl.portal.Print=bugos;kde' >/etc/xdg/xdg-desktop-portal/kde-portals.conf
-fi
-
-# 4f. Het wachtwoordvenster voor beheerderstaken van BugOS zelf (bugos-polkit-agent en bugos-wachtwoord), in plaats van
-#     dat van KDE. plasma-polkit-agent.service start nu bugos-wachtwoord-of-kde (drop-in 50-bugos-wachtwoord.conf);
-#     dat start het venster van KDE als reserve via deze vaste link. Het pad lezen we uit KDE's eigen unit (het
-#     verschilt per versie: /usr/libexec of /usr/libexec/kf6).
-kde_agent="$(sed -n 's/^ExecStart=//p' /usr/lib/systemd/user/plasma-polkit-agent.service 2>/dev/null | head -n1)"
-if [ -n "$kde_agent" ] && [ -x "$kde_agent" ]; then
-    ln -sf "$kde_agent" /usr/libexec/bugos-kde-polkit-agent
-else
-    for kde_agent in /usr/libexec/polkit-kde-authentication-agent-1 /usr/libexec/kf6/polkit-kde-authentication-agent-1; do
-        if [ -x "$kde_agent" ]; then
-            ln -sf "$kde_agent" /usr/libexec/bugos-kde-polkit-agent
-            break
-        fi
-    done
-fi
+# (4e and 4f are gone: 'Open', 'Save as', Print and the password window are set up by files in system_files: see
+#  /etc/xdg-desktop-portal/kde-portals.conf and plasma-polkit-agent.service.d/50-bugos-wachtwoord.conf.)
 
 # 4g. Het inlogscherm (SDDM met het BugOS-thema, de standaard; build.sh): inloggen zet de teller van het vangnet op nul
 #     (bugos-inlogscherm: start SDDM drie keer zonder dat iemand inlogt, dan terug naar Plasma Login). Via pam_exec in

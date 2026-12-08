@@ -336,15 +336,94 @@ SYMBOLISCH = ["kate", "kdeconnect", "krfb", "utilities-terminal", "wine", "debug
 
 
 # Microsoft 365 (web-apps in het startmenu, bugos_windows.OFFICE): geen grijze tegel maar de kleur die mensen bij
-# die app kennen, met een witte letter (Word blauw W, Excel groen X, ...). Geen logo's van Microsoft: die zijn
-# beschermd. De algemene KDE-pictogrammen (een documentje, een map) waren slecht te zien en niet te herkennen.
+# die app kennen, met een witte letter (Word blauw W, Excel groen X, ...) of een eenvoudig wit tekentje (een wolk,
+# een agenda, een vinkje). Geen logo's van Microsoft: die zijn beschermd, en dit zijn onze eigen tekeningen. De
+# algemene KDE-pictogrammen (een documentje, een map) waren slecht te zien en niet te herkennen.
+#
+# Elke app heeft een eigen pictogram (bugos-m365-<sleutel>, het veld 'icoon' in bugos_windows.OFFICE; de test
+# tools/test_store_m365.py kijkt of ze er allemaal zijn en allemaal verschillen). Ze hebben dezelfde vorm
+# (m365_tegel): een afgeronde tegel van 42 x 42 met een verloop van boven naar onder en een donkere haarlijn, zodat
+# ze ook op een witte of zwarte achtergrond een rand hebben. Een gat in een wit tekentje (de dagen van de agenda, het
+# oog van de pen) krijgt hetzelfde verloop als de tegel (url(#t)): dan lijkt het of je erdoorheen kijkt.
+#
+# Kleuren: zo dicht mogelijk bij wat mensen kennen (Teams paars-blauw, OneNote paars, Forms groenblauw), en waar
+# twee apps op elkaar zouden lijken een andere tint (Clipchamp oranje, Designer roze, Copilot van lucht- naar
+# paarsblauw). Een letter of tekentje maakt het verschil waar de kleur hetzelfde is (Outlook O en de agenda).
+_M365_LETTERTYPE = "Inter, 'Segoe UI', 'Noto Sans', sans-serif"
+
+
+def m365_letter(letter: str, x: float = 24) -> str:
+    """Een witte hoofdletter op de tegel (W voor Word), standaard in het midden; x schuift hem opzij (Teams voor werk
+    of school: ruimte voor de aktetas). Het lettertype is Inter, de letter van BugOS."""
+    return (f'<text x="{x}" y="33.5" text-anchor="middle" font-family="{_M365_LETTERTYPE}" font-weight="700" '
+            f'font-size="26" fill="#fff">{letter}</text>')
+
+
+def m365_tegel(boven: str, onder: str, binnen: str) -> str:
+    """Een Microsoft 365-pictogram: de gekleurde tegel (verloop van 'boven' naar 'onder') met 'binnen' erop.
+    Geeft precies dezelfde bestanden als de vijf pictogrammen die hier eerst los stonden (Word ... OneDrive)."""
+    return ('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">\n'
+            '<defs><linearGradient id="t" x1="0" y1="3" x2="0" y2="45" gradientUnits="userSpaceOnUse">'
+            f'<stop offset="0" stop-color="{boven}"/><stop offset="1" stop-color="{onder}"/></linearGradient></defs>\n'
+            '<rect x="3" y="3" width="42" height="42" rx="10" fill="url(#t)"/>\n'
+            '<rect x="3.5" y="3.5" width="41" height="41" rx="9.5" fill="none" stroke="#000" stroke-opacity=".12"/>\n'
+            f'{binnen}\n</svg>\n')
+
+
+# De witte tekentjes (op het 48-doek, binnen de tegel van 3 tot 45).
+# OneDrive: een wolk.
+_M365_WOLK = ('<path d="M16 33h18.5a6.5 6.5 0 0 0 .9-12.94A9 9 0 0 0 18.2 18.2 7.4 7.4 0 0 0 16 33z" '
+              'fill="#fff"/>')
+# Agenda: een kalenderblad met twee ringen bovenop en zes dagen als gaatjes.
+_M365_AGENDA = ('<rect x="12" y="14" width="24" height="22" rx="4" fill="#fff"/>'
+                '<path d="M18 10.5v6M30 10.5v6" stroke="#fff" stroke-width="3" stroke-linecap="round"/>'
+                '<g fill="url(#t)">'
+                + "".join(f'<rect x="{x}" y="{y}" width="4" height="3.5" rx="1"/>' for y in (22.5, 28.5)
+                          for x in (16, 22, 28))
+                + '</g>')
+# To Do: een dik vinkje.
+_M365_VINK = ('<path d="M14.5 24.5l6 6L33.5 17.5" fill="none" stroke="#fff" stroke-width="4.6" '
+              'stroke-linecap="round" stroke-linejoin="round"/>')
+# Clipchamp (video's maken): een afspeelknop, iets naar rechts zodat hij in het midden lijkt te staan.
+_M365_AFSPELEN = ('<path d="M19.5 15.8v16.4a1.6 1.6 0 0 0 2.45 1.36l13.1-8.2a1.6 1.6 0 0 0 0-2.72l-13.1-8.2'
+                  'a1.6 1.6 0 0 0-2.45 1.36z" fill="#fff"/>')
+# Designer (ontwerpen): de punt van een pen, met het oog en de spleet.
+_M365_PEN = ('<rect x="18" y="11" width="12" height="4.5" rx="1.5" fill="#fff"/>'
+             '<path d="M17.5 18h13l3 6.5L24 37l-9.5-12.5z" fill="#fff"/>'
+             '<circle cx="24" cy="26" r="2.6" fill="url(#t)"/>'
+             '<path d="M24 28.6V37" stroke="url(#t)" stroke-width="1.8"/>')
+# Copilot (de AI-assistent): een tekstballon met een sterretje (zoals de vonk bij AI).
+_M365_BALLON = ('<path d="M15.5 12.5h17a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-9l-6 5v-5h-2a4 4 0 0 1-4-4v-10'
+                'a4 4 0 0 1 4-4z" fill="#fff"/>'
+                '<path d="M24 16c.5 3 1.7 4.2 4.7 4.7-3 .5-4.2 1.7-4.7 4.7-.5-3-1.7-4.2-4.7-4.7 3-.5 4.2-1.7 4.7-4.7z" '
+                'fill="url(#t)"/>')
+# Teams voor werk of school: dezelfde T als Teams (iets naar links), met rechtsonder een wit rondje met een aktetas.
+# Zo zie je in het startmenu welke van de twee het is (de naam zegt het ook). Een brede tas met een lage handgreep en
+# een streep over het midden: een smalle tas met een hoge greep leek op een hangslot (en dat betekent iets anders).
+_M365_AKTETAS = ('<circle cx="35.5" cy="35.5" r="9" fill="#fff" stroke="url(#t)" stroke-width="1.6"/>'
+                 '<rect x="29.5" y="32.6" width="12" height="7.6" rx="1.8" fill="url(#t)"/>'
+                 '<path d="M33 32.6v-1.3a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1.3" fill="none" stroke="url(#t)" '
+                 'stroke-width="1.4"/>'
+                 '<path d="M29.5 35.9h12" stroke="#fff" stroke-width="1.1"/>')
+
 EIGEN = {
+    # Het pictogram van 'Microsoft 365' zelf (de autostart die de starters bijwerkt): vier tegeltjes W X P O.
     'bugos-m365': '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">\n<rect x="4" y="4" width="19" height="19" rx="5" fill="#185ABD"/><rect x="25" y="4" width="19" height="19" rx="5" fill="#107C41"/>\n<rect x="4" y="25" width="19" height="19" rx="5" fill="#C43E1C"/><rect x="25" y="25" width="19" height="19" rx="5" fill="#0F6CBD"/>\n<g font-family="Inter, \'Segoe UI\', \'Noto Sans\', sans-serif" font-weight="700" font-size="13" fill="#fff" text-anchor="middle">\n<text x="13.5" y="18.5">W</text><text x="34.5" y="18.5">X</text><text x="13.5" y="39.5">P</text><text x="34.5" y="39.5">O</text></g>\n</svg>\n',
-    'bugos-m365-word': '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">\n<defs><linearGradient id="t" x1="0" y1="3" x2="0" y2="45" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2B7CD3"/><stop offset="1" stop-color="#185ABD"/></linearGradient></defs>\n<rect x="3" y="3" width="42" height="42" rx="10" fill="url(#t)"/>\n<rect x="3.5" y="3.5" width="41" height="41" rx="9.5" fill="none" stroke="#000" stroke-opacity=".12"/>\n<text x="24" y="33.5" text-anchor="middle" font-family="Inter, \'Segoe UI\', \'Noto Sans\', sans-serif" font-weight="700" font-size="26" fill="#fff">W</text>\n</svg>\n',
-    'bugos-m365-excel': '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">\n<defs><linearGradient id="t" x1="0" y1="3" x2="0" y2="45" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#21A366"/><stop offset="1" stop-color="#107C41"/></linearGradient></defs>\n<rect x="3" y="3" width="42" height="42" rx="10" fill="url(#t)"/>\n<rect x="3.5" y="3.5" width="41" height="41" rx="9.5" fill="none" stroke="#000" stroke-opacity=".12"/>\n<text x="24" y="33.5" text-anchor="middle" font-family="Inter, \'Segoe UI\', \'Noto Sans\', sans-serif" font-weight="700" font-size="26" fill="#fff">X</text>\n</svg>\n',
-    'bugos-m365-powerpoint': '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">\n<defs><linearGradient id="t" x1="0" y1="3" x2="0" y2="45" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ED6C47"/><stop offset="1" stop-color="#C43E1C"/></linearGradient></defs>\n<rect x="3" y="3" width="42" height="42" rx="10" fill="url(#t)"/>\n<rect x="3.5" y="3.5" width="41" height="41" rx="9.5" fill="none" stroke="#000" stroke-opacity=".12"/>\n<text x="24" y="33.5" text-anchor="middle" font-family="Inter, \'Segoe UI\', \'Noto Sans\', sans-serif" font-weight="700" font-size="26" fill="#fff">P</text>\n</svg>\n',
-    'bugos-m365-outlook': '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">\n<defs><linearGradient id="t" x1="0" y1="3" x2="0" y2="45" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#28A8EA"/><stop offset="1" stop-color="#0F6CBD"/></linearGradient></defs>\n<rect x="3" y="3" width="42" height="42" rx="10" fill="url(#t)"/>\n<rect x="3.5" y="3.5" width="41" height="41" rx="9.5" fill="none" stroke="#000" stroke-opacity=".12"/>\n<text x="24" y="33.5" text-anchor="middle" font-family="Inter, \'Segoe UI\', \'Noto Sans\', sans-serif" font-weight="700" font-size="26" fill="#fff">O</text>\n</svg>\n',
-    'bugos-m365-onedrive': '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">\n<defs><linearGradient id="t" x1="0" y1="3" x2="0" y2="45" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#1490DF"/><stop offset="1" stop-color="#0364B8"/></linearGradient></defs>\n<rect x="3" y="3" width="42" height="42" rx="10" fill="url(#t)"/>\n<rect x="3.5" y="3.5" width="41" height="41" rx="9.5" fill="none" stroke="#000" stroke-opacity=".12"/>\n<path d="M16 33h18.5a6.5 6.5 0 0 0 .9-12.94A9 9 0 0 0 18.2 18.2 7.4 7.4 0 0 0 16 33z" fill="#fff"/>\n</svg>\n',
+    # De vaste apps (Welkom, bugos-windows office aan).
+    'bugos-m365-word': m365_tegel("#2B7CD3", "#185ABD", m365_letter("W")),
+    'bugos-m365-excel': m365_tegel("#21A366", "#107C41", m365_letter("X")),
+    'bugos-m365-powerpoint': m365_tegel("#ED6C47", "#C43E1C", m365_letter("P")),
+    'bugos-m365-outlook': m365_tegel("#28A8EA", "#0F6CBD", m365_letter("O")),
+    'bugos-m365-onedrive': m365_tegel("#1490DF", "#0364B8", _M365_WOLK),
+    'bugos-m365-teams': m365_tegel("#7B83EB", "#4B53BC", m365_letter("T")),
+    # De andere apps (los te installeren in de Winkel).
+    'bugos-m365-agenda': m365_tegel("#28A8EA", "#0F6CBD", _M365_AGENDA),   # de kleur van Outlook: het hoort erbij
+    'bugos-m365-teams-werk': m365_tegel("#7B83EB", "#4B53BC", m365_letter("T", x=21.5) + _M365_AKTETAS),
+    'bugos-m365-onenote': m365_tegel("#B65ED8", "#7719AA", m365_letter("N")),
+    'bugos-m365-todo': m365_tegel("#3E8EF7", "#1A5FD0", _M365_VINK),
+    'bugos-m365-forms': m365_tegel("#1FB3A2", "#03787C", m365_letter("F")),
+    'bugos-m365-clipchamp': m365_tegel("#F5A524", "#D35F0A", _M365_AFSPELEN),
+    'bugos-m365-designer': m365_tegel("#F06BB0", "#C0246E", _M365_PEN),
 }
 
 
@@ -358,3 +437,58 @@ def maak(b: basis.Bouwer) -> None:
         b.schrijf(MAP, naam + "-symbolic", symbool(glyph, **opties))
     for naam, svg in EIGEN.items():
         b.schrijf(MAP, naam, svg)
+
+
+# ------------------------------------------------- websites als app (AI op het web) ---
+# Websites die BugOS als app in het startmenu zet (bugos_webapps; de lijst staat in
+# system_files/usr/share/bugos/webapps.json, veld 'icoon'). Net als Microsoft 365 hierboven geen grijze tegel, maar
+# een gekleurde tegel met een letter, zodat je ze in het startmenu en op de taakbalk uit elkaar houdt. Nooit het logo
+# van het bedrijf (dat is beschermd, en BugOS tekent alles zelf): alleen een kleur en een letter. Elke tegel heeft
+# een eigen kleur (groen, paars, blauw, zand, leisteen, geel, oranjerood), zodat er geen twee op elkaar lijken.
+# Een eigen stuk onderaan dit bestand, los van Microsoft 365. tools/test_store_catalogus.py kijkt na dat er voor
+# elk pictogram uit webapps.json hier een tegel is, en dat maak() hem ook echt schrijft.
+
+_WEB_LETTER = "Inter, 'Segoe UI', 'Noto Sans', sans-serif"   # dezelfde letters als de Microsoft 365-tegels
+
+
+def web_tegel(boven: str, onder: str, letter: str, grootte: float = 26, inkt: str = "#FFFFFF") -> str:
+    """Een tegel voor een website als app, in de vorm van de Microsoft 365-tegels: 42 x 42 op het 48-doek, hoek 10,
+    een verloop van boven naar onder, een dunne donkere rand, en in het midden de letter(s) in 'inkt'.
+
+    grootte: de lettergrootte. Eén letter 26 (zoals W, X, P bij Microsoft 365); twee of drie letters kleiner,
+    zodat ze binnen de tegel blijven. De basislijn staat zo dat hoofdletters precies in het midden staan (de
+    hoogte van een hoofdletter in Inter is ongeveer 0,73 van de lettergrootte).
+    inkt: de kleur van de letter; wit, behalve op een lichte tegel (geel), waar wit slecht te lezen is."""
+    basislijn = 24 + 0.364 * grootte
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">\n'
+        '<defs><linearGradient id="t" x1="0" y1="3" x2="0" y2="45" gradientUnits="userSpaceOnUse">'
+        f'<stop offset="0" stop-color="{boven}"/><stop offset="1" stop-color="{onder}"/></linearGradient></defs>\n'
+        '<rect x="3" y="3" width="42" height="42" rx="10" fill="url(#t)"/>\n'
+        '<rect x="3.5" y="3.5" width="41" height="41" rx="9.5" fill="none" stroke="#000" stroke-opacity=".12"/>\n'
+        f'<text x="24" y="{_n(basislijn)}" text-anchor="middle" font-family="{_WEB_LETTER}" font-weight="700" '
+        f'font-size="{_n(grootte)}" fill="{inkt}">{letter}</text>\n'
+        "</svg>\n"
+    )
+
+
+# naam (zoals in webapps.json) -> tegel
+WEB = {
+    # ChatGPT: groen, 'GPT' (één letter zou op Copilot of Claude lijken).
+    "bugos-web-chatgpt": web_tegel("#1DB38A", "#0B7A5E", "GPT", grootte=15),
+    # Microsoft Copilot: paars, 'Co' (C is al van Claude).
+    "bugos-web-copilot": web_tegel("#8E6BF2", "#6235D6", "Co", grootte=21),
+    # Google Gemini: blauw, G.
+    "bugos-web-gemini": web_tegel("#4D8DF6", "#1D58D6", "G"),
+    # Claude: zand, C.
+    "bugos-web-claude": web_tegel("#D49A72", "#AA6A45", "C"),
+    # Perplexity: leisteen (blauwgrijs), P. (Bijna zwart viel weg in een donker startmenu.)
+    "bugos-web-perplexity": web_tegel("#62728A", "#3B475B", "P"),
+    # Le Chat van Mistral: geel met een donkere M (wit is op geel niet te lezen).
+    "bugos-web-lechat": web_tegel("#FFCB52", "#F2A20C", "M", inkt="#1C1D21"),
+    # Duck.ai van DuckDuckGo: oranjerood, D.
+    "bugos-web-duckai": web_tegel("#EE6A42", "#C8461F", "D"),
+}
+# Bij de andere eigen tegels: maak() hierboven schrijft alles uit EIGEN. (Hier toegevoegd in plaats van in EIGEN
+# zelf, zodat dit stuk los blijft van de Microsoft 365-tegels.)
+EIGEN.update(WEB)

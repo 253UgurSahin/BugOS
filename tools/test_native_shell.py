@@ -368,7 +368,9 @@ class Paneel:
             p = self.bin / naam
             p.write_text(NEP, encoding="utf-8", newline="\n")
             p.chmod(p.stat().st_mode | stat.S_IEXEC)
-        for naam in ("kdialog", "sleep"):
+        # bugos-vraag: het BugOS-vraagvenster (vraag, fout en info in lib.sh) als nep die meteen 0 geeft. lib.sh neemt
+        # BUGOS_VRAAG (zie draai): zo opent de test nooit een echt venster dat op een klik blijft wachten.
+        for naam in ("bugos-vraag", "sleep"):
             p = self.bin / naam
             p.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="\n")
             p.chmod(p.stat().st_mode | stat.S_IEXEC)
@@ -381,7 +383,8 @@ class Paneel:
         for f in (self.tmp / "log").iterdir():
             f.unlink()
         env = dict(os.environ, HOME=str(self.thuis), XDG_CONFIG_HOME=str(self.config), NEP_MAP=str(self.tmp),
-                   PATH=f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}", LANGUAGE="")
+                   PATH=f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}", LANGUAGE="",
+                   BUGOS_VRAAG=str(self.bin / "bugos-vraag"))
         # Nederlands, zoals de andere tests (t() kijkt naar LANG); zonder LC_ALL, want die taal hoeft niet geïnstalleerd te zijn.
         for k in ("LC_ALL", "LC_MESSAGES"):
             env.pop(k, None)
@@ -644,9 +647,12 @@ klopt(not any(p in STYLE_TEKST for p in ("sharefileitemaction", "compressfileite
 # De controle in het gebouwde beeld (tools/test_image.sh) moet dezelfde vijf nakijken, anders gaat er bij een
 # wijziging aan één kant iets stil mis.
 TEST_IMAGE_TEKST = lees(ROOT / "tools/test_image.sh")
-_beeld = re.search(r"for p in ([a-z0-9_ -]+); do \[ -f /usr/lib64/qt6/plugins/kf6/kfileitemaction/\$p\.so \]", TEST_IMAGE_TEKST)
-klopt(_beeld is not None and _beeld.group(1).split() == BESTANDMENU_UIT,
-      f"D6: tools/test_image.sh kijkt in het beeld dezelfde vijf plug-ins na ({_beeld.group(1).split() if _beeld else None})")
+# Sinds KDE-minder (2026-11-30) staan KDE Connect en de kluis niet meer in het beeld: test_image.sh kijkt ze dan in een
+# tweede lus na (weg, of uit). Samen moeten de lussen op die regel nog steeds precies dezelfde vijf noemen.
+_regel = next((r for r in TEST_IMAGE_TEKST.splitlines() if "kfileitemaction/$p.so" in r), "")
+_beeld = [p for groep in re.findall(r"for p in ([a-z0-9_ -]+); do", _regel) for p in groep.split()]
+klopt(sorted(_beeld) == sorted(BESTANDMENU_UIT),
+      f"D6: tools/test_image.sh kijkt in het beeld dezelfde vijf plug-ins na ({_beeld})")
 
 # D7: de Filelight-regel op mappen ("schijfgebruik bekijken") is een los servicemenu-bestand van het pakket filelight
 # (rpm -ql filelight in Kinoite 44: /usr/share/kio/servicemenus/filelight.desktop). style.sh haalt het weg; dat mag

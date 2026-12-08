@@ -330,8 +330,10 @@ def kiezer() -> int:
     from bugos_ui import Kaart, Knop, label, maak_app, start, t, uitvoeren
     from PySide6.QtCore import QSize, Qt
     from PySide6.QtGui import QIcon
-    from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout,
+    from PySide6.QtWidgets import (QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout,
                                    QWidget)
+    # De BugOS-bestandskiezer. Zonder 'as kiezer': deze functie heet zelf al kiezer().
+    import bugos_kiezer
 
     class Kiezer(QWidget):
         def __init__(self):
@@ -397,9 +399,9 @@ def kiezer() -> int:
                 self.open_in_quarantaine(str(item.data(Qt.ItemDataRole.UserRole)))
 
         def kies_bestand(self) -> None:
-            pad, _ = QFileDialog.getOpenFileName(self, t("Een programma kiezen", "Choose a program"), str(Path.home()),
-                                                 t("Programma's (*.exe *.msi *.AppImage *.appimage)",
-                                                   "Programs (*.exe *.msi *.AppImage *.appimage)"))
+            pad = bugos_kiezer.kies_bestand(self, t("Een programma kiezen", "Choose a program"), str(Path.home()),
+                                            t("Programma's (*.exe *.msi *.AppImage *.appimage)",
+                                              "Programs (*.exe *.msi *.AppImage *.appimage)"))
             if pad:
                 self.open_in_quarantaine(pad)
 

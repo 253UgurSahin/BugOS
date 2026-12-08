@@ -116,5 +116,6 @@ text/x-cmake=bugos-teksteditor.desktop;
 text/x-patch=bugos-teksteditor.desktop;
 text/x-diff=bugos-teksteditor.desktop;
 
-[Added Associations]
-inode/directory=bugos-files.desktop;org.kde.dolphin.desktop;
+# Alleen standaard-apps in dit bestand. Extra keuzes toevoegen of weghalen (zoals: voor mappen nooit Dolphin) staat in
+# /etc/xdg/mimeapps.list: gio (Firefox, GTK-apps, het portaal) leest die groepen alleen daar, en negeerde ze hier met
+# een waarschuwing ("not permitted here"). KDE leest allebei de bestanden.

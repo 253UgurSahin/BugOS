@@ -618,12 +618,13 @@ _echte.mkdir(exist_ok=True)
 _oud_dirs = (_xdg / "user-dirs.dirs").read_text() if (_xdg / "user-dirs.dirs").exists() else None
 (_xdg / "user-dirs.dirs").write_text('XDG_PICTURES_DIR="$HOME/Mijn Fotos"\n')
 _gevraagd: list = []
-_oud_dlg = _scherm.QFileDialog.getOpenFileName
-_scherm.QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (_gevraagd.append(a[2]), ("", ""))[1])
+# De BugOS-bestandskiezer nagedaan: onthoud waar hij begint (het derde argument, net als vroeger) en 'Annuleren' ('').
+_oud_dlg = _scherm.kiezer.kies_bestand
+_scherm.kiezer.kies_bestand = lambda *a, **k: (_gevraagd.append(a[2]), "")[1]
 venster.ga_naar("uiterlijk")
 wacht()
 venster.paginas["uiterlijk"].kies_foto()
-_scherm.QFileDialog.getOpenFileName = _oud_dlg
+_scherm.kiezer.kies_bestand = _oud_dlg
 if _oud_dirs is None:
     (_xdg / "user-dirs.dirs").unlink()
 else:

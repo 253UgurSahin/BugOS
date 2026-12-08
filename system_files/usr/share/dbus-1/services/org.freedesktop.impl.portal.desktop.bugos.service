@@ -1,4 +1,8 @@
+# BugOS: start de bestandskiezer voor apps uit de Winkel zodra xdg-desktop-portal hem nodig heeft (D-Bus-activering);
+# na tien minuten zonder vragen stopt hij vanzelf weer. Zonder 'SystemdService=': dan start dbus-broker hem zelf in een
+# tijdelijke eenheid (dbus-:<id>-org.freedesktop.impl.portal.desktop.bugos@0.service), net als KDE's kwallet-portal.
+# Taakbeheer rekent zo'n eenheid tot de sessie (bugos_tasks.BESCHERMDE_EENHEID), dus je kunt hem daar niet per
+# ongeluk stoppen.
 [D-BUS Service]
 Name=org.freedesktop.impl.portal.desktop.bugos
-Exec=/usr/libexec/bugos-portal
-SystemdService=bugos-portal.service
+Exec=/usr/libexec/bugos-kiezer-portal

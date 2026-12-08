@@ -2,15 +2,25 @@
 //
 // KWin en KDE-programma's praten met 'org.kde.plasmashell'. Zonder Plasma neemt bugos-shell die naam over, zodat:
 //  - de Meta-toets (Windows-toets) het BugOS-startmenu opent (KWin roept activateLauncherMenu aan);
-//  - systemd de dienst als 'gestart' ziet (plasma-plasmashell.service is Type=dbus met die naam).
+//  - systemd de dienst als 'gestart' ziet (plasma-plasmashell.service is Type=dbus met die naam);
+//  - 'Achtergrond instellen' vanuit een app werkt (het achtergrondportaal van KDE roept na 'Toestaan' setWallpaper
+//    aan; zonder die methode gebeurde er in de BugOS-sessie niets).
 // Wat de schil niet kent, geeft een gewone D-Bus-fout: niets loopt vast.
+//
+// Heeft de schil die naam (bureaubladNaam), dan is hij het bureaublad van deze sessie. Pas dan neemt hij ook de andere
+// namen van Plasma (het meldingenportaal, de schermkeuze van Win+P: zie main.cpp), en zegt hij tegen het opstartscherm
+// (KSplash) dat het bureaublad klaar is.
 #pragma once
 
+#include <QDBusContext>
+#include <QElapsedTimer>
 #include <QObject>
+#include <QVariantMap>
 
+class Instellingen;
 class QWindow;
 
-class Schil : public QObject
+class Schil : public QObject, protected QDBusContext
 {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.kde.PlasmaShell")
@@ -21,6 +31,15 @@ class Schil : public QObject
 public:
     explicit Schil(QObject *ouder = nullptr);
     bool aanmelden();   // de naam org.kde.plasmashell en het object /PlasmaShell op de sessiebus
+    // Waar setWallpaper de achtergrond bewaart (~/.config/bugos/achtergrond, zie Instellingen).
+    void zetInstellingen(Instellingen *instellingen) { m_instellingen = instellingen; }
+    // Is de schil het bureaublad van deze sessie (heeft hij org.kde.plasmashell)?
+    bool isBureaublad() const { return m_isBureaublad; }
+
+    // De QML zegt het zodra de taakbalk van het hoofdscherm er echt staat (zijn eerste beeld). Dan krijgt KSplash
+    // (het BugOS-opstartscherm na het inloggen) de laatste stap 'desktop' en gaat het weg. Zonder dit bleef het tot
+    // systemd het na 40 seconden stopte (plasma-ksplash.service: TimeoutSec=40), want die stap kwam van plasmashell.
+    Q_INVOKABLE void bureaubladKlaar();
 
     // Een venster van de schil op zijn plek zetten met layer-shell, vóór het getoond wordt. soort:
     //   paneel      onderaan, over de hele breedte, met gereserveerde ruimte (hoogte = exclusieve zone)
@@ -54,9 +73,24 @@ public Q_SLOTS:
     Q_SCRIPTABLE void activateLauncherMenu();
     Q_SCRIPTABLE void toggleDashboard();
     Q_SCRIPTABLE void showDesktop(bool tonen);
+    // Zoals Plasma (shellcorona.h): setWallpaper("org.kde.image", {"Image": "file:///..."}, scherm). De schil heeft één
+    // achtergrond voor alle schermen (zoals Instellingen > Uiterlijk), dus het scherm doet er niet toe.
+    Q_SCRIPTABLE void setWallpaper(const QString &wallpaperPlugin, const QVariantMap &parameters, uint screenNum);
 
 Q_SIGNALS:
     void startmenu();             // het startmenu openen of sluiten
     void bureaublad(bool tonen);  // 'Bureaublad tonen'
     void hoofdSchermVeranderd();
+    void bureaubladNaam();        // org.kde.plasmashell is nu van ons: wij zijn het bureaublad van deze sessie
+
+private:
+    void naamBinnen();
+    void stuurKsplash();
+
+    Instellingen *m_instellingen = nullptr;
+    bool m_isBureaublad = false;
+    bool m_klaarGevraagd = false;   // de QML zei al 'klaar' voordat de naam van ons was
+    bool m_ksplashGemeld = false;
+    QString m_laatsteAchtergrond;   // het portaal vraagt het per scherm: dezelfde foto kort na elkaar maar één keer
+    QElapsedTimer m_achtergrondKlok;
 };

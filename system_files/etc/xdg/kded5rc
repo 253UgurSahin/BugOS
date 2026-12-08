@@ -1,0 +1,46 @@
+# BugOS: KDE-achtergronddiensten die BugOS niet wil, starten niet vanzelf (docs/STANDALONE.md: zo min mogelijk KDE).
+#
+# Wat: kded6 (de "KDE-diensten" in Taakbeheer) laadt bij het aanmelden kleine modules. Elke module hieronder gaf een
+# KDE-melding of KDE-venster dat in BugOS niets toevoegt. 'autoload=false' betekent: niet vanzelf laden.
+#
+# Waarom de bestandsnaam kded5rc en NIET kded6rc: kded6 van KDE Frameworks 6 leest nog steeds kded5rc. Nagekeken in de
+# test-VM (Fedora 44, kf6-kded 6.32): de tekst "kded5rc" staat in /usr/bin/kded6 en in kcm_kded.so (als UTF-16, dus
+# alleen te zien met 'strings -el'), samen met "Module-"; de testgebruiker had zelf ook ~/.config/kded5rc. Een bestand
+# kded6rc leest niemand: dan bleef alles gewoon aan.
+#
+# Hoe: KDE leest eerst ~/.config/kded5rc en daarna de mappen uit XDG_CONFIG_DIRS; /etc/xdg staat daar vooraan (vóór
+# Fedora's kde-profile). Wie een module zelf weer aanzet (KDE Instellingen > Achtergronddiensten), schrijft dat in
+# ~/.config/kded5rc, en dat gaat voor. Een module laden 'op verzoek' (via D-Bus) kan nog; geen van deze vijf wordt
+# door BugOS of door KDE zelf op die manier gevraagd.
+#
+# Nagekeken in de VM (2026-11-30): elke naam hieronder is de bestandsnaam van de module in
+# /usr/lib64/qt6/plugins/kf6/kded/ (zonder .so), en dat is ook de naam die kded6 gebruikt. tools/test_kde_minder.py
+# kijkt de inhoud na, tools/test_image.sh kijkt in het gebouwde beeld.
+
+# "Doneer aan KDE: KDE heeft je hulp nodig!" met het KDE-logo. KDE toont dat elk jaar vanaf 1 december, op elke
+# computer die al meer dan 14 dagen geïnstalleerd is (plasma-workspace-libs: donationmessage.so). bugos-shell toont het
+# als een gewone melding. Een besturingssysteem dat om geld voor een ander vraagt, past niet bij BugOS.
+[Module-donationmessage]
+autoload=false
+
+# "USB-apparaat gevonden: ... is aangesloten" / "Beeldscherm gevonden" bij elk apparaat dat je insteekt, met KDE's
+# plopgeluid. Bestanden laat een nieuwe USB-stick of schijf zelf zien; voor een muis of een beeldscherm hoef je
+# geen melding. (Zie ook plasma_workspace.notifyrc: daar staan dezelfde meldingen óók stil, voor de zekerheid.)
+[Module-devicenotifications]
+autoload=false
+
+# Een pictogram 'Get Plasma Browser Integration' in het systeemvak. Het pakket plasma-browser-integration gaat bij
+# het bouwen weg (build.sh); deze regel houdt het stil als het ooit terugkomt.
+[Module-browserintegrationreminder]
+autoload=false
+
+# KDE's melding 'Nieuw bericht ontvangen' met berichten van 'wall' of 'write' (bijvoorbeeld van een beheerder op een
+# server). Op een thuiscomputer komen die niet voor; BugOS zelf gebruikt ze niet.
+[Module-kwrited]
+autoload=false
+
+# 'Je programma's willen te veel bestanden in de gaten houden' met de knop 'Limiet verhogen' (en dan KDE's
+# wachtwoordvenster). Het pakket kde-inotify-survey gaat bij het bouwen weg (build.sh); deze regel houdt het stil als
+# het ooit terugkomt.
+[Module-inotify]
+autoload=false

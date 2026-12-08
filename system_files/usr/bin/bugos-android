@@ -1,16 +1,21 @@
 #!/usr/bin/python3
 """BugOS Android-apps (Waydroid): Android-apps op je computer, elke app in een eigen venster.
 
-    bugos-android                 het venster (klaarzetten, F-Droid, een .apk installeren, starten/stoppen, verwijderen)
-    bugos-android <bestand.apk>   het venster, en die app installeren (dubbelklik op een .apk)
-    bugos-android status          geen | niet-klaar | uit | aan
-    bugos-android klaarzetten     Android klaarzetten (ongeveer 1 GB; vraagt één keer je wachtwoord)
+    bugos-android                  het venster (klaarzetten, F-Droid, een .apk installeren, starten/stoppen, verwijderen)
+    bugos-android <bestand.apk>    het venster, en die app installeren (dubbelklik op een .apk)
+    bugos-android status           geen | niet-klaar | uit | aan
+    bugos-android klaarzetten      Android klaarzetten (ongeveer 1 GB; vraagt één keer je wachtwoord)
+    bugos-android catalogus [--nu] de lijst met Android-apps van F-Droid bijwerken (nagekeken, zie bugos_fdroid)
+    bugos-android haal <pakket>    een app uit die lijst installeren (downloaden, nakijken, installeren)
+    bugos-android weg <pakket>     een Android-app verwijderen (en nakijken dat hij echt weg is)
     bugos-android installeer <bestand.apk>
-    bugos-android fdroid          F-Droid (de vrije Android-appwinkel) installeren
+    bugos-android fdroid           F-Droid (de vrije Android-appwinkel) installeren, net als 'haal org.fdroid.fdroid'
     bugos-android start | stop
-    bugos-android verwijderen     Android met alle Android-apps en hun gegevens van de computer
+    bugos-android verwijderen      Android met alle Android-apps en hun gegevens van de computer
 
-De logica staat in /usr/lib/bugos/python/bugos_android.py.
+De Winkel (pagina Android-apps) gebruikt dezelfde opdrachten: klaarzetten, catalogus, haal en weg. Wat ze zeggen,
+staat per opdracht hieronder; elke regel komt meteen (ook via een pijp), zodat de Winkel een voortgangsbalk kan tonen.
+De logica staat in /usr/lib/bugos/python/bugos_android.py en bugos_fdroid.py.
 """
 
 import os
@@ -22,27 +27,28 @@ sys.path.insert(0, "/usr/lib/bugos/python")
 
 import bugos_android as a  # noqa: E402
 
-GEBRUIK = __doc__.split("De logica")[0]
+GEBRUIK = __doc__.split("De Winkel")[0]
 
 
-def tt(nl: str, en: str) -> str:
-    from bugos_base import t
-    return t(nl, en)
-
-
-def cache() -> Path:
-    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "bugos" / "android"
+def meld(tekst: str) -> None:
+    """Eén regel voor wie meeleest (de Winkel, het venster), meteen: flush, ook via een pijp. Is wie meelas weg
+    (venster dicht), dan gewoon doorgaan: wat we doen, maken we af (anders een app half geïnstalleerd)."""
+    try:
+        print(tekst, flush=True)
+    except (BrokenPipeError, OSError):
+        # Niet nog eens proberen bij het afsluiten (dan stopt Python met een foutcode): voortaan naar niets.
+        sys.stdout = open(os.devnull, "w")
 
 
 def root(opdracht: str) -> int:
-    """Het beheerdersdeel via pkexec (één keer je wachtwoord); wat het zegt, gaat door naar stdout."""
+    """Het beheerdersdeel via pkexec (je wachtwoord); wat het zegt, gaat meteen door naar stdout."""
     # Eerst kijken of het hulpje er is en uitvoerbaar is. Zo niet, dan vraagt pkexec wel je wachtwoord maar kan
     # het daarna niets starten: dat leek op 'wachtwoord niet goed' (het hulpje was eens 0644 in het image).
     # Code 3 is dezelfde als 'Waydroid ontbreekt' in het hulpje zelf: werk BugOS bij.
     # Alleen als het bestand er wél is maar niet uitvoerbaar: ontbreekt het helemaal, dan zegt pkexec dat zelf
     # (code 127, met de reden), en in de tests bestaat het echte pad niet (daar draait een nep-pkexec).
     if os.path.exists(a.ROOT_HULP) and not os.access(a.ROOT_HULP, os.X_OK):
-        print("hulp-ontbreekt")
+        meld("hulp-ontbreekt")
         return 3
     try:
         return subprocess.call(["pkexec", a.ROOT_HULP, opdracht])
@@ -50,32 +56,153 @@ def root(opdracht: str) -> int:
         return 127
 
 
+def klaarzetten() -> int:
+    """Android klaarzetten, met precies één keer je wachtwoord. Daarvoor zorgen drie dingen:
+      1. staat Android al klaar, dan meteen 'al-klaar', zonder pkexec (een tweede venster, een knop van daarnet,
+         de .apk waarop je dubbelklikte);
+      2. loopt er al een klaarzetten (ander venster, de terminal, of het hulpje dat doorliep toen zijn venster dicht
+         ging), dan 'al-bezig' met code 4, ook zonder pkexec;
+      3. zolang pkexec loopt, houdt dit proces het slot vast (bugos_android.Slot): een tweede start ziet dat (punt 2).
+    Gelukt is gelukt als Android er echt staat (is_klaar), nooit alleen omdat een code 0 was.
+    Wat het zegt: al-klaar | al-bezig | de regels van bugos-android-root (STAP, Waydroid, KLAAR, NIET-KLAAR)."""
+    if a.is_klaar():
+        meld("al-klaar")
+        return 0
+    with a.Slot() as gelukt:
+        if not gelukt or a.root_bezig():
+            meld("al-bezig")
+            return 4
+        code = root("klaarzetten")
+    if a.is_klaar():
+        return 0
+    return code or 1
+
+
+def catalogus(args: list[str]) -> int:
+    """De lijst met Android-apps bijwerken (bugos_fdroid.ververs). Zegt KLAAR, offline, controle-mislukt of fout.
+    --nu: ook als hij nog vers is."""
+    import bugos_fdroid as f
+    uitkomst = f.ververs(nu="--nu" in args)
+    meld(uitkomst)
+    return 0 if uitkomst == "KLAAR" else 1
+
+
+def haal(pakket: str) -> int:
+    """Een app uit de lijst van BugOS installeren: de juiste APK kiezen (bugos_fdroid.kies_versie), downloaden en
+    nakijken (grootte en sha256 uit de nagekeken lijst van F-Droid), Android starten als dat nodig is, installeren,
+    en nakijken dat hij er echt is. Alleen apps uit de lijst: zo kan niets van buiten (een link, een script) via
+    deze weg zomaar een andere app neerzetten.
+    Wat het zegt: DOWNLOAD <procent> | ANDROID-START | INSTALLEREN | KLAAR <naam>
+                  of één van: onbekend | niet-klaar | offline | controle-mislukt | niet-beschikbaar | start-niet |
+                  mislukt."""
+    import bugos_fdroid as f
+    app = f.in_lijst(pakket)
+    if app is None:
+        meld("onbekend")
+        return 2
+    if not a.is_klaar():
+        meld("niet-klaar")
+        return 1
+    if a.is_geinstalleerd(pakket):
+        meld(f"KLAAR {app['naam']}")   # er al: niets te doen
+        return 0
+    try:
+        keuze = f.keuze_van(pakket)
+        if keuze is None:
+            meld("niet-beschikbaar")
+            return 1
+        try:
+            apk = f.haal_apk(pakket, keuze, voortgang=lambda p: meld(f"DOWNLOAD {p}"))
+        except f.NietGevonden:
+            # F-Droid heeft deze versie niet meer (de repo houdt alleen de laatste paar): de lijst nu bijwerken en
+            # het nog één keer proberen met wat er dan is.
+            if f.ververs(nu=True) == "offline":
+                raise f.Offline("catalogus") from None
+            keuze = f.keuze_van(pakket, verversen=False)
+            if keuze is None:
+                meld("niet-beschikbaar")
+                return 1
+            apk = f.haal_apk(pakket, keuze, voortgang=lambda p: meld(f"DOWNLOAD {p}"))
+    except (f.Offline, f.NietGevonden):
+        meld("offline")
+        return 1
+    except f.ControleMislukt:
+        meld("controle-mislukt")
+        return 1
+    except OSError:   # bijvoorbeeld een volle schijf
+        meld("mislukt")
+        return 1
+    try:
+        if not a.draait():
+            meld("ANDROID-START")
+            if not a.start():
+                meld("start-niet")
+                return 1
+        meld("INSTALLEREN")
+        gelukt, naam = a.installeer(str(apk), pakket=pakket)
+    finally:
+        apk.unlink(missing_ok=True)   # de APK staat nu in Android; de kopie hoeft niet te blijven
+    if gelukt:
+        f.onthoud(pakket, keuze)
+        meld(f"KLAAR {naam}")
+        return 0
+    meld("start-niet" if naam == "start-niet" else "mislukt")
+    return 1
+
+
+def weg(pakket: str) -> int:
+    """Een Android-app verwijderen, en nakijken dat hij echt weg is (bugos_android.verwijder_app).
+    Wat het zegt: ANDROID-START | KLAAR, of één van: onbekend | niet-klaar | mislukt."""
+    if not a.PAKKET.match(pakket):
+        meld("onbekend")
+        return 2
+    if not a.is_klaar():
+        meld("niet-klaar")
+        return 1
+    if not a.draait():
+        meld("ANDROID-START")
+    if a.verwijder_app(pakket):
+        import bugos_fdroid as f
+        f.vergeet(pakket)
+        meld("KLAAR")
+        return 0
+    meld("mislukt")
+    return 1
+
+
 def cli(args: list[str]) -> int:
     wat = args[0]
     if wat == "status":
-        print(a.status())
+        meld(a.status())
         return 0
     if wat == "klaarzetten":
-        return root("klaarzetten")
+        return klaarzetten()
+    if wat == "catalogus":
+        return catalogus(args[1:])
+    if wat == "haal" and len(args) == 2:
+        return haal(args[1])
+    if wat == "weg" and len(args) == 2:
+        return weg(args[1])
     if wat == "installeer" and len(args) == 2:
         gelukt, naam = a.installeer(args[1])
-        print(naam)
+        meld(naam)
         return 0 if gelukt else 1
     if wat == "fdroid":
-        apk = a.fdroid_halen(cache())
-        if apk is None:
-            print("download-mislukt")
-            return 1
-        gelukt, naam = a.installeer(str(apk))
-        print(naam)
-        return 0 if gelukt else 1
+        # De appwinkel F-Droid: via dezelfde nagekeken weg als elke app uit de lijst (vroeger een losse download van
+        # F-Droid.apk, alleen met https nagekeken).
+        return haal(a.FDROID_PAKKET)
     if wat == "start":
         return 0 if a.start() else 1
     if wat == "stop":
         return 0 if a.stop() else 1
     if wat == "verwijderen":
         a.stop()
-        code = root("verwijderen")
+        # Hetzelfde slot als klaarzetten: nooit verwijderen terwijl er (ergens anders) klaargezet wordt.
+        with a.Slot() as gelukt:
+            if not gelukt or a.root_bezig():
+                meld("al-bezig")
+                return 4
+            code = root("verwijderen")
         if code == 0:
             a.eigen_gegevens_weg()
         return code
@@ -88,7 +215,8 @@ def cli(args: list[str]) -> int:
 def venster(apk: str) -> int:
     from bugos_ui import Banner, Chip, Kaart, Knop, label, maak_app, t, uitvoeren, vraag_ja
     from PySide6.QtCore import QProcess, QTimer
-    from PySide6.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QProgressBar, QVBoxLayout, QWidget
+    from PySide6.QtWidgets import QApplication, QHBoxLayout, QProgressBar, QVBoxLayout, QWidget
+    import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
 
     class Android(QWidget):
         def __init__(self):
@@ -152,6 +280,13 @@ def venster(apk: str) -> int:
             self.knoppen.addLayout(rij)
             lay.addLayout(self.knoppen)
             self.stand = ""
+            # Hoe ver het klaarzetten is (bugos_android.Voortgang): dezelfde lezer als de Winkel gebruikt.
+            self.v = a.Voortgang()
+            # Wordt Android ergens anders klaargezet (de Winkel, de terminal)? Dan elke 3 s even kijken, zodat dit
+            # venster vanzelf 'klaar' laat zien zodra het af is (zonder een tweede klaarzetten).
+            self.elders = QTimer(self)
+            self.elders.setInterval(3000)
+            self.elders.timeout.connect(self.ververs)
             self.ververs()
             if self.apk:
                 QTimer.singleShot(0, self.vraag_apk)
@@ -171,23 +306,35 @@ def venster(apk: str) -> int:
                                  "Play Android games and use Android apps, each app in its own window. First BugOS "
                                  "sets up Android: about 1 GB to download, and it asks for your password once.")),
                 "uit": (t("Klaar", "Ready"), "goed",
-                        t("Android-apps staan in het startmenu. Dubbelklik op een .apk-bestand om een app te "
-                          "installeren, of haal apps uit F-Droid.",
-                          "Android apps are in the start menu. Double-click an .apk file to install an app, or get "
-                          "apps from F-Droid.")),
+                        t("Kies Android-apps in de Winkel (Android-apps), of dubbelklik op een .apk-bestand. Ze staan "
+                          "daarna in het startmenu, elk in een eigen venster.",
+                          "Choose Android apps in the Store (Android apps), or double-click an .apk file. They are "
+                          "then in the start menu, each in its own window.")),
                 "aan": (t("Android draait", "Android is running"), "goed",
-                        t("Android-apps staan in het startmenu. Dubbelklik op een .apk-bestand om een app te "
-                          "installeren, of haal apps uit F-Droid.",
-                          "Android apps are in the start menu. Double-click an .apk file to install an app, or get "
-                          "apps from F-Droid.")),
+                        t("Kies Android-apps in de Winkel (Android-apps), of dubbelklik op een .apk-bestand. Ze staan "
+                          "daarna in het startmenu, elk in een eigen venster.",
+                          "Choose Android apps in the Store (Android apps), or double-click an .apk file. They are "
+                          "then in the start menu, each in its own window.")),
             }
             chip, soort, uitleg = teksten[self.stand]
+            # Wordt Android nu ergens anders klaargezet (de Winkel, de terminal)? Dan hier geen tweede knop: die zou
+            # nog eens om je wachtwoord vragen. Wel zeggen wat er gebeurt, en vanzelf verder kijken (self.elders).
+            elders = self.stand == "niet-klaar" and not bezig and a.bezig()
+            if elders:
+                chip, soort = t("Wordt klaargezet", "Being set up"), "grijs"
+                uitleg = t("Android wordt al klaargezet in een ander venster (bijvoorbeeld de Winkel). Dit venster "
+                           "ziet vanzelf wanneer het klaar is.",
+                           "Android is already being set up in another window (for example the Store). This window "
+                           "notices by itself when it is done.")
+                self.elders.start()
+            else:
+                self.elders.stop()
             self.chip.setText(chip)
             self.chip.soort = soort
             self.chip.thema_veranderd()
             self.uitleg.setText(uitleg)
             klaar = self.stand in ("uit", "aan")
-            self.klaarzetten.setVisible(self.stand == "niet-klaar")
+            self.klaarzetten.setVisible(self.stand == "niet-klaar" and not elders)
             for k in (self.fdroid, self.apk_knop, self.aanuit, self.weg):
                 k.setVisible(klaar)
             self.aanuit.setText(t("Android stoppen", "Stop Android") if self.stand == "aan"
@@ -199,6 +346,17 @@ def venster(apk: str) -> int:
             self.melding.zet(tekst, soort)
             self.melding.show()
 
+        def tweede_start(self, args: list[str]) -> None:
+            """bugos-android werd nog eens gestart terwijl dit venster open is (een dubbelklik op nog een .apk, de
+            Winkel, Instellingen): geen tweede venster, want dan stonden er twee knoppen 'Android klaarzetten' en kon
+            je twee keer om je wachtwoord gevraagd worden (U208). Dit venster neemt de .apk over."""
+            self.ververs()
+            if args and Path(args[0]).is_file():
+                self.apk = args[0]
+                if self.proces is None:
+                    QTimer.singleShot(0, self.vraag_apk)
+                # Loopt er een klus, dan vraagt klaar() daarna naar deze .apk.
+
         # ------------------------------------------------------------------ klussen (in bugos-android zelf, los)
         def doe(self, klus: str, *extra: str) -> None:
             if self.proces is not None:
@@ -206,9 +364,19 @@ def venster(apk: str) -> int:
             self.klus = klus
             self.proces = QProcess(self)
             self.proces.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+            # Meteen alles doorgeven, ook via de pijp (Python houdt het anders vast tot er 8 KB is). (Hier ingelezen en
+            # niet bovenaan venster(): die regels laten we zoals ze zijn.)
+            from PySide6.QtCore import QProcessEnvironment
+            omgeving = QProcessEnvironment.systemEnvironment()
+            omgeving.insert("PYTHONUNBUFFERED", "1")
+            self.proces.setProcessEnvironment(omgeving)
             self.proces.readyReadStandardOutput.connect(self.lees)
             self.proces.finished.connect(self.klaar)
             self.uitvoer = ""
+            self.v = a.Voortgang()
+            # Klaarzetten heeft een echte voortgang (van 0 tot 100); de rest een balk die alleen 'bezig' zegt.
+            self.balk.setRange(0, 100 if klus == "klaarzetten" else 0)
+            self.balk.setValue(0)
             self.balk.show()
             self.voortgang.setText({
                 "klaarzetten": t("Android wordt klaargezet. Dit kan een kwartier duren…", "Setting up Android. This can take 15 minutes…"),
@@ -226,9 +394,13 @@ def venster(apk: str) -> int:
         def lees(self) -> None:
             nieuw = bytes(self.proces.readAllStandardOutput()).decode(errors="ignore")
             self.uitvoer = (self.uitvoer + nieuw)[-20000:]
-            regels = [r.strip() for r in self.uitvoer.replace("\r", "\n").splitlines() if r.strip()]
-            if regels and self.klus == "klaarzetten":
-                self.voortgang.setText(t("Android wordt klaargezet: ", "Setting up Android: ") + regels[-1][-90:])
+            if self.klus == "klaarzetten":
+                # Dezelfde lezer als de Winkel: 'Android downloaden (deel 1 van 2): 382 van 847 MB, nog ...'.
+                self.v.voeg(nieuw)
+                self.balk.setValue(self.v.procent)
+                tekst = a.voortgang_tekst(self.v)
+                if tekst:
+                    self.voortgang.setText(tekst)
 
         def klaar(self, code: int, _status) -> None:
             self.lees()   # wat er op het laatst nog kwam
@@ -240,39 +412,30 @@ def venster(apk: str) -> int:
             self.voortgang.hide()
             self.ververs()
             if klus == "klaarzetten":
-                if code == 0:
-                    self.toon(t("Android staat klaar. Installeer nu F-Droid om apps te vinden.",
-                                "Android is ready. Now install F-Droid to find apps."), "goed")
+                # Nooit afgaan op de code alleen: klaar is klaar als Android er echt staat. (Vroeger stond hier 'Android
+                # staat klaar' naast 'Nog niet klaar' en dezelfde knop, toen het klaarzetten niets gedaan had.)
+                if a.is_klaar():
+                    self.toon(t("Android staat klaar. Kies apps in de Winkel, of installeer hieronder F-Droid.",
+                                "Android is ready. Choose apps in the Store, or install F-Droid below."), "goed")
                     if self.apk:
                         QTimer.singleShot(0, self.vraag_apk)
-                elif code == 126:
-                    self.toon(t("Er was geen toestemming: het venster werd gesloten of het wachtwoord was niet goed. "
-                                "Probeer het nog eens.",
-                                "Permission was not given: the window was closed or the password was not right. "
-                                "Please try again."), "let_op")
-                elif code == 127:
-                    # pkexec zelf kon niet: geen toestemmingsvenster (agent), of het hulpje ontbreekt. Zeg wat hij zei.
-                    reden = next((r for r in reversed(uit) if r.strip()), "")
-                    self.toon(t("Het toestemmingsvenster kon niet openen. Log uit en weer in, en probeer het nog eens.",
-                                "The permission window could not open. Sign out and in again, and try again.")
-                              + (f" ({reden})" if reden else ""), "let_op")
-                elif code == 3:
-                    # Het hulpje of Waydroid zelf ontbreekt (of is niet uitvoerbaar): niet jouw wachtwoord, maar
-                    # BugOS. Een nieuwere BugOS lost dat op.
-                    self.toon(t("Android-apps zijn op deze BugOS nog niet compleet. Werk BugOS bij in Instellingen "
-                                "en probeer het daarna nog eens.",
-                                "Android apps are not complete on this BugOS yet. Update BugOS in Settings, then "
-                                "try again."), "fout")
                 else:
-                    self.toon(t("Klaarzetten lukte niet. Heb je internet? Probeer het nog eens.",
-                                "Setting up did not work. Are you online? Please try again."), "fout")
+                    tekst, soort = a.klaarzet_melding(code, self.v)
+                    self.toon(tekst, soort)
             elif klus in ("installeer", "fdroid"):
                 if code == 0:
-                    self.toon(t(f"{laatste} is geïnstalleerd. Je vindt hem in het startmenu.",
-                                f"{laatste} is installed. You can find it in the start menu."), "goed")
-                elif laatste == "download-mislukt":
+                    # 'KLAAR F-Droid' (fdroid, via haal) of alleen de naam (installeer).
+                    naam = laatste[len("KLAAR "):] if laatste.startswith("KLAAR ") else laatste
+                    self.toon(t("{} is geïnstalleerd. Je vindt hem in het startmenu.",
+                                "{} is installed. You can find it in the start menu.").format(naam), "goed")
+                elif laatste == "offline":
                     self.toon(t("F-Droid downloaden lukte niet. Heb je internet?",
                                 "Downloading F-Droid did not work. Are you online?"), "fout")
+                elif laatste == "controle-mislukt":
+                    self.toon(t("De download klopte niet (beschadigd of veranderd), dus BugOS heeft hem niet "
+                                "geïnstalleerd. Probeer het later nog eens.",
+                                "The download did not check out (damaged or changed), so BugOS did not install it. "
+                                "Please try again later."), "fout")
                 elif laatste == "start-niet":
                     self.toon(t("Android startte niet. Start de computer opnieuw op en probeer het nog eens.",
                                 "Android did not start. Restart the computer and try again."), "fout")
@@ -281,8 +444,15 @@ def venster(apk: str) -> int:
                                 "Installing did not work. Maybe this app is made only for phones."), "fout")
             elif klus == "verwijderen" and code == 0:
                 self.toon(t("Android is van de computer.", "Android has been removed."), "goed")
+            elif klus == "verwijderen" and code == 4:
+                self.toon(t("Android wordt nu ergens anders klaargezet. Probeer het daarna nog eens.",
+                            "Android is being set up somewhere else right now. Try again after that."), "let_op")
             elif code != 0:
                 self.toon(t("Dat lukte niet.", "That did not work."), "fout")
+            # Kwam er tijdens deze klus nog een .apk binnen (tweede_start)? Dan nu daarnaar vragen, als Android klaar
+            # staat. (Na klaarzetten deed dat hierboven al; na een mislukt klaarzetten niet: eerst opnieuw proberen.)
+            if klus != "klaarzetten" and self.apk and a.is_klaar():
+                QTimer.singleShot(0, self.vraag_apk)
 
         # ------------------------------------------------------------------ keuzes
         def vraag_apk(self) -> None:
@@ -302,8 +472,8 @@ def venster(apk: str) -> int:
                 self.doe("installeer", pad)
 
         def kies_apk(self) -> None:
-            pad, _ = QFileDialog.getOpenFileName(self, t("Een Android-app kiezen", "Choose an Android app"),
-                                                 str(Path.home() / "Downloads"), "Android-app (*.apk)")
+            pad = kiezer.kies_bestand(self, t("Een Android-app kiezen", "Choose an Android app"),
+                                      str(Path.home() / "Downloads"), t("Android-app (*.apk)", "Android app (*.apk)"))
             if pad:
                 self.apk = pad
                 self.vraag_apk()
@@ -315,7 +485,9 @@ def venster(apk: str) -> int:
                         t("Verwijderen", "Remove"), enter_is_nee=True):
                 self.doe("verwijderen")
 
-    app = QApplication.instance() or maak_app("bugos-android", "bugos-android", sys.argv)
+    # Eén venster: is het al open, dan komt dat naar voren en krijgt het de .apk (tweede_start). Twee vensters met
+    # elk een knop 'Android klaarzetten' waren twee keer je wachtwoord.
+    app = QApplication.instance() or maak_app("bugos-android", "bugos-android", sys.argv, een_keer=True)
     return uitvoeren(app, Android())
 
 
@@ -323,7 +495,8 @@ def main(args: list[str]) -> int:
     if args[:1] in (["-h"], ["--help"]):
         print(GEBRUIK)
         return 0
-    if args and args[0] in ("status", "klaarzetten", "installeer", "fdroid", "start", "stop", "verwijderen"):
+    if args and args[0] in ("status", "klaarzetten", "catalogus", "haal", "weg", "installeer", "fdroid", "start",
+                            "stop", "verwijderen"):
         return cli(args)
     # Geen opdracht, of een bestand (dubbelklik op een .apk): het venster. Iets anders: de uitleg.
     if args and not Path(args[0]).is_file():

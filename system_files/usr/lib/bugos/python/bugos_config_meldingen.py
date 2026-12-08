@@ -142,8 +142,12 @@ SOORTEN = [
     ("tekst", "potlood", ("Tekstbestanden", "Text files"), ["text/plain"]),
 ]
 
+# Alleen voor de voorbeeldstand (foto's, tests). Het echte zoeken hieronder (apps_voor, standaard_app) leest wat er
+# op de computer staat, dus elke Thunderbird telt mee: de nieuwe org.mozilla.thunderbird uit de Winkel, de oude
+# org.mozilla.Thunderbird (op Flathub 'end-of-life' sinds 2026) en org.mozilla.thunderbird_esr (waar Flathub die oude
+# installaties naartoe verhuist). Hier staat de Thunderbird die de Winkel nu installeert.
 _VB_APPS = {"internet": ("org.mozilla.firefox.desktop", [("org.mozilla.firefox.desktop", "Firefox"), ("org.chromium.Chromium.desktop", "Chromium")]),
-            "mail": ("org.mozilla.Thunderbird.desktop", [("org.mozilla.Thunderbird.desktop", "Thunderbird")]),
+            "mail": ("org.mozilla.thunderbird.desktop", [("org.mozilla.thunderbird.desktop", "Thunderbird")]),
             # (sample) The alternatives are Store apps that do something else; the KDE look-alikes (Gwenview,
             # Elisa, Haruna, Okular, Ark) are no longer in the Store.
             "fotos": ("bugos-fotos.desktop", [("bugos-fotos.desktop", t("Foto's", "Photos")),
@@ -429,8 +433,10 @@ def app_meldingen(taalcode: str = "nl") -> list[tuple[str, str, bool]]:
     """[(app, naam, aan)] voor elke app die al eens een melding gaf (plasmanotifyrc [Applications][app]).
     BugOS zelf niet: updates en 'opnieuw opstarten' moet je blijven zien (review R21)."""
     if _c.VOORBEELD:
+        # (De Thunderbird uit de Winkel heet sinds 2026 org.mozilla.thunderbird. Buiten de voorbeeldstand telt elke
+        # naam die in plasmanotifyrc staat, dus ook een oude org.mozilla.Thunderbird.)
         return _c._VB.setdefault("app_meldingen", [("firefox", "Firefox", True),
-                                                   ("org.mozilla.Thunderbird", "Thunderbird", True),
+                                                   ("org.mozilla.thunderbird", "Thunderbird", True),
                                                    ("org.telegram.desktop", "Telegram", False)])
     pad = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "plasmanotifyrc"
     try:

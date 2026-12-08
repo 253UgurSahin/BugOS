@@ -4,18 +4,36 @@
 // De QML toont de lijst (lijst) als kaartjes rechtsonder. Een melding verdwijnt vanzelf na de tijd die de app vraagt
 // (standaard 6 seconden), behalve een dringende (urgency 2). 'Niet storen' (snelmenu) staat in plasmanotifyrc
 // [DoNotDisturb] Until, zoals bugos-start-data het schrijft: dan geen kaartje (behalve dringend).
+//
+// Verder (zie MeldingRegels):
+//  - Wat je per app koos in Instellingen > Meldingen (plasmanotifyrc [Applications][<app>] ShowPopups=false) geldt
+//    hier ook, net als de standaarden van BugOS en KDE in /etc/xdg/plasmanotifyrc (ShowInHistory, ShowPopupsInDndMode).
+//    Een app die een melding stuurt, komt in die lijst van Instellingen (Seen=true, zoals Plasma dat deed).
+//  - Meldingen van KDE-diensten heten hier 'Apparaten', 'Internet', 'Batterij en energie' in plaats van 'Device
+//    Notifier' en de rest, met een BugOS-pictogram. KDE's jaarlijkse vraag om te doneren komt er niet door.
+//  - Even stil (Inhibit/UnInhibit, zoals Plasma): xdg-desktop-portal-kde vraagt dat zolang je je scherm deelt. Dan
+//    geen kaartjes (behalve dringende), wel in het meldingencentrum, en daarna één kaartje 'er kwamen N meldingen
+//    binnen'. Stopt de app die erom vroeg (of loopt hij vast) zonder UnInhibit, dan houdt het stil zijn vanzelf op.
+//  - Dezelfde kaartjes voor het meldingenportaal van Flatpak-apps (PortaalMeldingen) en voor de schil zelf
+//    (eigenMelding). Hun knoppen gaan niet als D-Bus-sein naar notify-send-apps, maar terug naar wie het kaartje
+//    maakte (het sein andereActie).
 #pragma once
 
+#include "kdebestand.h"
+
+#include <QDBusContext>
 #include <QDateTime>
 #include <QHash>
 #include <QObject>
+#include <QSet>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 
+class QDBusServiceWatcher;
 class QTimer;
 
-class Meldingen : public QObject
+class Meldingen : public QObject, protected QDBusContext
 {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.freedesktop.Notifications")
@@ -23,12 +41,46 @@ class Meldingen : public QObject
     // Het meldingencentrum (de bel): de laatste meldingen, nieuwste eerst, ook die je tijdens 'niet storen' niet zag.
     Q_PROPERTY(QVariantList geschiedenis READ geschiedenis NOTIFY geschiedenisVeranderd)
     Q_PROPERTY(int ongelezen READ ongelezen NOTIFY geschiedenisVeranderd)
+    // Voor het meldingencentrum: staan meldingen nu even stil (Inhibit), en op wiens vraag ('Firefox').
+    // (Alleen voor de QML: deze eigenschappen staan niet op D-Bus, want het object exporteert geen eigenschappen. Zo kan
+    // geen ander programma je meldingen (geschiedenis) uitlezen.)
+    Q_PROPERTY(bool stil READ stil NOTIFY stilVeranderd)
+    Q_PROPERTY(QString stilDoor READ stilDoor NOTIFY stilVeranderd)
 public:
+    // Van wie een kaartje komt: een gewone app (D-Bus, notify-send), het meldingenportaal (Flatpak), of de schil zelf.
+    enum class Bron { Fdo, Portaal, Schil };
+
+    // Een nieuw kaartje, van welke bron ook (zie plaats).
+    struct Kaart {
+        QString app;              // de naam boven het kaartje (Firefox, Apparaten, BugOS)
+        QString icoon;            // naam uit het thema, een pad, of melding:<n> (Plaatjes)
+        QString kop;              // gewone tekst (geen opmaak)
+        QString tekst;            // al veilige opmaak (MeldingRegels::veiligeOpmaak of alsOpmaak)
+        QVariantList knoppen;     // [{sleutel, tekst}]
+        bool standaard = false;   // klikken op het kaartje zelf doet iets (sleutel "default")
+        bool dringend = false;    // blijft staan tot je hem wegklikt, ook bij 'niet storen'
+        bool vluchtig = false;    // niet bewaren in het meldingencentrum
+        bool geenKaartje = false; // alleen in het meldingencentrum, niet rechtsonder
+        int ms = -1;              // hoe lang in beeld: -1 standaard (6 s), 0 blijft staan
+        QString appId;            // desktop-entry zonder .desktop: voor jouw keuze per app (en Seen)
+        QString dienst;           // x-kde-appname van een KDE-dienst: voor de keuzes per dienst
+    };
+
     explicit Meldingen(QObject *ouder = nullptr);
     bool aanmelden();
     QVariantList lijst() const { return m_lijst; }
     QVariantList geschiedenis() const { return m_geschiedenis; }
     int ongelezen() const { return m_ongelezen; }
+    bool stil() const { return !m_tegenhouders.isEmpty(); }
+    QString stilDoor() const;
+
+    // Een kaartje tonen (en/of bewaren) volgens de regels; geeft zijn nummer. vervang: het nummer van een kaartje dat
+    // nog in beeld is en dat door dit kaartje vervangen wordt (zelfde nummer); anders komt er een nieuw nummer.
+    uint plaats(const Kaart &kaart, uint vervang, Bron bron);
+    // Een melding klopt niet meer (de app trekt hem in): van het scherm en uit het meldingencentrum.
+    void trekIn(uint id);
+    // Staat dit nummer nog in beeld?
+    bool inBeeld(uint id) const;
 
     // Het meldingencentrum: alles weg, één weg, alles gezien (de bel opent), of een knop van een oude melding.
     Q_INVOKABLE void wisGeschiedenis();
@@ -40,6 +92,9 @@ public:
     Q_INVOKABLE void sluit(uint id);
     Q_INVOKABLE void actie(uint id, const QString &sleutel);
 
+    // Een kaartje van de schil zelf (bijvoorbeeld: 'het scherm veranderen lukte niet'), als BugOS.
+    Q_INVOKABLE uint eigenMelding(const QString &kop, const QString &tekst, const QString &icoon = QString());
+
     // Hulp voor 'niet storen' (ook voor de test): 'jaar,maand,dag,uur,min,sec[,zone]' of een ISO-tijd.
     static bool tijdInToekomst(const QString &tekst, const QDateTime &nu);
 
@@ -50,21 +105,44 @@ public Q_SLOTS:
                              const QVariantMap &hints, int expire_timeout);
     Q_SCRIPTABLE void CloseNotification(uint id);
     Q_SCRIPTABLE QString GetServerInformation(QString &vendor, QString &version, QString &spec_version);
+    // Even stil (een uitbreiding van KDE op de specificatie, die xdg-desktop-portal-kde gebruikt bij scherm delen).
+    // Geeft een nummer ('koekje') terug; met UnInhibit(koekje) mag het weer.
+    Q_SCRIPTABLE uint Inhibit(const QString &desktop_entry, const QString &reason, const QVariantMap &hints);
+    Q_SCRIPTABLE void UnInhibit(uint cookie);
 
 Q_SIGNALS:
     Q_SCRIPTABLE void NotificationClosed(uint id, uint reason);
     Q_SCRIPTABLE void ActionInvoked(uint id, const QString &action_key);
     void lijstVeranderd();
     void geschiedenisVeranderd();
+    void stilVeranderd();
+    // Een knop (of het kaartje zelf: "default") op een kaartje van het portaal of de schil.
+    void andereActie(uint id, const QString &sleutel);
 
 private:
-    void weg(uint id, uint reden);
-    bool nietStoren() const;
+    struct Tegenhouder {
+        QString appId;    // wie het vroeg (desktop-entry), voor 'stil op vraag van Firefox'
+        QString reden;
+        QString dienst;   // de unieke naam op de bus (':1.42'): verdwijnt die, dan stopt dit stil zijn
+    };
 
+    void weg(uint id, uint reden);
+    void vervallen(uint id);   // een D-Bus-app hoort meteen dat zijn melding 'vervallen' is (geen kaartje)
+    bool nietStoren(const QList<KdeBestand::Inhoud> &lagen) const;
     void bewaarInGeschiedenis(const QVariantMap &kaartje);
+    void registreerApp(const QString &appId);
+    void stilVoorbij(const QList<uint> &koekjes);
+    Bron bronVan(uint id) const;
+
     QVariantList m_lijst;
     QVariantList m_geschiedenis;
     int m_ongelezen = 0;
     QHash<uint, QTimer *> m_klokken;
     uint m_volgende = 1;
+
+    QHash<uint, Tegenhouder> m_tegenhouders;   // koekje -> wie
+    uint m_laatsteKoekje = 0;
+    int m_gemist = 0;                          // kaartjes die er niet kwamen omdat het even stil was
+    QDBusServiceWatcher *m_wachter;
+    QSet<QString> m_bekendeApps;               // al aangemeld bij Instellingen (Seen), deze sessie
 };

@@ -1,0 +1,125 @@
+# BugOS - de standaard van KWin voor iedereen (KWin is de vensterbeheerder onder BugOS: vensters, titelbalken,
+# Alt+Tab, vastklikken aan de randen en de animaties).
+#
+# Jip-en-Janneke: hier staat hoe BugOS de vensters wil laten werken: zoals in Windows, rustig, en zo min mogelijk
+# KDE dat je ziet. Wat je zelf verandert (bijvoorbeeld in de geavanceerde instellingen van KDE) komt in
+# ~/.config/kwinrc en gaat altijd voor op dit bestand. Zet je daar iets terug naar 'standaard', dan schrijft KDE
+# 'sleutel[$d]' en geldt de standaard van KDE zelf weer (nagekeken in Fedora 44).
+#
+# Waarom hier en niet in Fedora's profiel: /etc/xdg staat in XDG_CONFIG_DIRS vóór
+# /usr/share/kde-settings/kde-profile/default/xdg (/etc/xdg/plasma-workspace/env/env.sh), dus dit bestand wint.
+#
+# Let op voor wie bouwt: dit bestand komt precies zo in het beeld (build.sh, stap 1). Schrijf er NIET in met
+# kwriteconfig6 vanuit build_files/style.sh: dat gooit alle uitleg (#-regels) weg en zet de groepen op een andere
+# volgorde, en dan faalt tools/test_image.sh (1b: 'alles uit system_files staat er ongeschonden in'). Verander het
+# hier. tools/test_kwin_bugos.py kijkt bij elke controle of de sleutels hieronder kloppen.
+
+# =================================================================== de vensterbalk (titelbalk)
+# The title bar is BugOS's own: an Aurorae theme (tools/aurorae/make.py, /usr/share/aurorae/themes/BugOS and BugOSDark):
+# the colour of the window with no line under the bar, rounded top corners, a soft shadow, BugOS line icons as
+# buttons with red behind "close" on hover, and the title on the left. bugos-theme licht|donker switches between
+# BugOS (light) and BugOSDark (dark), only while a BugOS title bar is in use. The plugin comes from the package
+# 'aurorae' (packages.txt); build_files/style.sh stops the build if the plugin or the theme is missing, because KWin
+# would then show a broken fallback.
+#  - buttons on the right, in the order of Windows: minimize (I), maximize (A) and close (X); none on the left;
+#  - no thick border around the window (BorderSize=None): you resize at the invisible edge, like Windows 11.
+# Breeze (picked in the KDE settings) keeps the BugOS look as well: see breezerc in build_files/style.sh.
+[org.kde.kdecoration2]
+library=org.kde.kwin.aurorae
+theme=__aurorae__svg__BugOS
+ButtonsOnLeft=
+ButtonsOnRight=IAX
+BorderSize=None
+BorderSizeAuto=false
+
+# =================================================================== Alt+Tab: de BugOS-vensterwisselaar
+# Alt+Tab (en Win+Tab, en Alt+` voor de vensters van één app) toont de vensterwisselaar van BugOS: kaarten met het
+# pictogram, de titel en een voorbeeld van elk venster, midden op het scherm (/usr/share/kwin/tabbox/bugos).
+# KWin zoekt LayoutName eerst als look-and-feel-pakket en dan als pakket van de soort KWin/WindowSwitcher in
+# /usr/share/kwin/tabbox/ (nagekeken in KWin 6.8). Bestaat het pakket niet, dan valt KWin terug op zijn eigen
+# 'thumbnail_grid'; laadt het wel maar zit er een fout in, dan meldt KWin 'Window Switcher Broken'. Daarom test
+# tools/test_kwin_bugos.py het pakket bij elke controle.
+#  - HighlightWindows=false: tijdens het wisselen maakt KDE anders alle andere vensters doorzichtig en zet het
+#    gekozen venster naar voren. Dat flitst bij elke Tab over het hele scherm; Windows doet dat niet, en de
+#    kaarten laten al zien welk venster het is.
+#  - De rest blijft de standaard van KDE, die al gelijk is aan Windows: alleen de vensters van dit bureaublad,
+#    ook geminimaliseerde, in de volgorde waarin je ze het laatst gebruikte.
+[TabBox]
+LayoutName=bugos
+HighlightWindows=false
+
+# =================================================================== vastklikken: het voorbeeld aan de rand
+# Sleep je een venster naar een rand of hoek (of druk je Win+pijltje), dan laat KWin eerst zien waar het venster
+# komt. Dat voorbeeld is van BugOS: een zacht rood vlak met afgeronde hoeken, zoals de rest van BugOS
+# (/usr/share/kwin/outline/bugos/outline.qml). KWin zoekt dit pad op in de gegevensmappen (XDG_DATA_DIRS); zonder
+# deze regel gebruikt het 'kwin/outline/plasma/outline.qml' in de stijl van Plasma.
+[Outline]
+QmlPath=kwin/outline/bugos/outline.qml
+
+# =================================================================== de hete hoek
+# Geen Overzicht van KDE als je per ongeluk de muis linksboven in de hoek duwt (net als Windows: daar gebeurt
+# niets). Het Overzicht staat hieronder ook helemaal uit; deze regel blijft voor wie het zelf weer aanzet.
+[Effect-overview]
+BorderActivate=9
+
+# =================================================================== effecten en animaties: rustig, zoals Windows
+# Elke regel is '<naam van het effect>Enabled'. De namen zijn die van KWin 6.8 in Fedora 44 (/usr/share/kwin/
+# builtin-effects/*.json en /usr/share/kwin/effects/*/metadata.json); tools/test_image.sh kijkt in het gebouwde
+# beeld of ze nog bestaan.
+#
+# Uit: de schermvullende overzichten van KDE. Daar kom je per ongeluk in (Win+W, Win+G, Win+T, Ctrl+F7/F9/F10, een
+# veeg met vier vingers, de Launch-toets) en ze zien er helemaal KDE uit. Windows-gebruikers verwachten op die
+# toetsen iets anders (Widgets, Game Bar, de taakbalk). Uit betekent ook: hun sneltoetsen doen niets meer en gaan
+# gewoon naar het programma waarin je werkt. Voor wisselen tussen vensters is Alt+Tab (en Win+Tab) er.
+#   overview     Overzicht (Win+W) en Rasterweergave (Win+G), met een zoekveld van KDE
+#   windowview   Vensters presenteren (Ctrl+F9, Ctrl+F10, Ctrl+F7 en dezelfde met Win)
+#   tileseditor  de tegel-editor (Win+T)
+[Plugins]
+overviewEnabled=false
+#
+# BugOS's own overview (/usr/share/kwin-wayland/effects/bugos_overview) instead of KDE's: Meta+W (KDE's 'Overview'
+# shortcut), Meta+Tab and four fingers up show all windows side by side, with search.
+bugos_overviewEnabled=true
+windowviewEnabled=false
+tileseditorEnabled=false
+#
+# Openen en sluiten: een korte, zachte schaal (zie Effect-scale hieronder), zoals Windows 11. Geen 'Glide' of
+# 'Fade' (dat zijn andere keuzes in dezelfde groep: er kan er maar één tegelijk aan staan).
+scaleEnabled=true
+glideEnabled=false
+fadeEnabled=false
+#
+# Minimaliseren: het venster krimpt naar zijn knop op de taakbalk (squash), zoals Windows. Niet de 'Magische lamp'
+# van KDE (het venster wordt een golvende slurf).
+squashEnabled=true
+magiclampEnabled=false
+#
+# Bureaublad tonen (Win+D, of de hoek van de taakbalk): de vensters gaan meteen weg en komen meteen terug. Zonder
+# dit vliegen ze naar de hoeken van het scherm (windowaperture) of naar het midden (eyeonscreen).
+windowapertureEnabled=false
+eyeonscreenEnabled=false
+#
+# Volledig scherm (F11, een film): meteen, zonder het uitrekken van KDE. (Maximaliseren houdt wel zijn korte
+# overgang, 'maximize': dat doet Windows ook.)
+fullscreenEnabled=false
+#
+# Speelse effecten van KDE blijven uit, ook als KDE ze ooit standaard aanzet: wiebelende vensters, uit elkaar
+# vallen bij sluiten, de kubus, de 'Sheet'-animatie voor dialogen.
+wobblywindowsEnabled=false
+fallapartEnabled=false
+cubeEnabled=false
+sheetEnabled=false
+#
+# Wat BugOS zelf regelt, staat hier NIET (anders zou een /etc/xdg-waarde die keuzes in de war sturen):
+#   blur, contrast, slidingpopups  bugos-light-mode zet ze uit op een oude of trage computer
+#   zoom, shakecursor              Instellingen > Makkelijker zien (vergrootglas, muis schudden)
+#   startupfeedback                het opstart-teken bij de muis (klaunchrc)
+
+# Openen en sluiten van vensters (het effect 'scale'): KDE laat een nieuw venster groeien vanaf 80% van zijn maat, in
+# 200 ms. BugOS: vanaf 92% en iets sneller (160 ms), dat is rustiger en lijkt op Windows 11. KWin rekent de tijd nog
+# om met de algemene animatiesnelheid (kdeglobals AnimationDurationFactor; de lichte stand zet die op 0 = geen
+# animaties).
+[Effect-scale]
+Duration=160
+InScale=0.92
+OutScale=0.92

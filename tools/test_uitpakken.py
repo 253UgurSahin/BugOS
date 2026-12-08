@@ -464,21 +464,12 @@ rk.vraag_ja = lambda *_a, **_k: ja_nee.pop(0) if ja_nee else False
 gekozen_map: list[str] = []
 
 
-class NepDialoog:
-    @staticmethod
-    def getExistingDirectory(*_a, **_k):  # noqa: N802
-        return gekozen_map.pop(0) if gekozen_map else ""
+# The app asks the BugOS file chooser (bugos_kiezer); here it answers itself.
+import bugos_kiezer  # noqa: E402
 
-    @staticmethod
-    def getOpenFileName(*_a, **_k):  # noqa: N802
-        return "", ""
-
-    @staticmethod
-    def getOpenFileNames(*_a, **_k):  # noqa: N802
-        return [], ""
-
-
-rk.QFileDialog = NepDialoog
+bugos_kiezer.kies_map = lambda *_a, **_k: gekozen_map.pop(0) if gekozen_map else ""
+bugos_kiezer.kies_bestand = lambda *_a, **_k: ""
+bugos_kiezer.kies_bestanden = lambda *_a, **_k: []
 app = rk.maak_app("bugos-uitpakken", "bugos-uitpakken.desktop", ["test"])
 
 

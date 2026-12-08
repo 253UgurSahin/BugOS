@@ -94,7 +94,7 @@ lader.exec_module(ed)
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QFontInfo, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QFileDialog  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = ed.maak_app("bugos-teksteditor", "bugos-teksteditor.desktop", ["test"])
 ed.Teksteditor._fout = lambda self, kop, tekst: None
@@ -197,7 +197,8 @@ klopt(nieuw.taal is py and nieuw.kleurder is not None, "opgeslagen als nieuw.py:
 klopt(not nieuw.document().isModified(), "en het blad telt als bewaard")
 
 # De verkenner.
-QFileDialog.getExistingDirectory = staticmethod(lambda *a, **k: str(project))
+import bugos_kiezer  # noqa: E402  (the app asks the BugOS file chooser; here it answers itself)
+bugos_kiezer.kies_map = lambda *a, **k: str(project)
 w.map_openen()
 klopt(w.verkenner.isVisible() and w.verkenner.map == project, "Map openen: de verkenner laat de map zien")
 klopt(ed.lees_instellingen()["map"] == str(project), "de map wordt onthouden")

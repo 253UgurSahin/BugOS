@@ -740,7 +740,8 @@ STIJL = (ROOT / "build_files/style.sh").read_text(encoding="utf-8")
 klopt("--key TerminalApplication bugos-terminal" in STIJL and "--key TerminalService bugos-terminal.desktop" in STIJL,
       "KDE opent een terminal ('Terminal hier openen', htop) in die van BugOS")
 klopt("verberg org.kde.konsole.desktop" in STIJL and re.search(r"for app in [^\n]*bugos-terminal[^\n]*; do", STIJL)
-      and "s/^X-KDE-Shortcuts=Ctrl+Alt+T$//" in STIJL, "Konsole blijft als reserve, verborgen, zonder Ctrl+Alt+T")
+      and re.search(r"for f in [^\n]*org\.kde\.konsole\.desktop", STIJL) is not None,
+      "Konsole blijft als reserve, verborgen, zonder Ctrl+Alt+T (kde_sneltoetsen_uit)")
 SHELL_QML = (ROOT / "system_files/usr/share/bugos/shell/Shell.qml").read_text(encoding="utf-8")
 klopt('startApp("bugos-terminal.desktop")' in SHELL_QML and "org.kde.konsole" not in SHELL_QML,
       "Win+X: Terminal opent die van BugOS")

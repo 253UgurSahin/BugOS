@@ -1,0 +1,5 @@
+# BugOS: starts the print service (/usr/libexec/bugos-portal) as soon as xdg-desktop-portal needs it.
+[D-BUS Service]
+Name=org.freedesktop.impl.portal.desktop.bugosprint
+Exec=/usr/libexec/bugos-portal
+SystemdService=bugos-portal.service

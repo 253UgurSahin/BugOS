@@ -142,18 +142,14 @@ klopt 'ls /usr/lib*/qt6/qml/QtQuick/Shapes/qmldir /usr/lib*/qt6/qml/QtQuick/Effe
 klopt '[ -f /usr/share/aurorae/themes/BugOS/BugOSrc ] && [ -f /usr/share/aurorae/themes/BugOSDark/BugOSDarkrc ] &&
     [ -f /usr/share/aurorae/themes/BugOS/close.svg ] && [ -f /usr/share/aurorae/themes/BugOSDark/decoration.svg ]' \
     "title bar: the BugOS title bars (light and dark) are installed"
-if ls /usr/lib*/qt6/plugins/org.kde.kdecoration3/org.kde.kwin.aurorae.so >/dev/null 2>&1; then
-    klopt '[ "$(kreadconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key library)" = org.kde.kwin.aurorae ] &&
-        [ "$(kreadconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key theme)" = __aurorae__svg__BugOS ]' \
-        "title bar: KWin uses the BugOS title bar"
-    klopt 'ls /usr/lib*/qt6/qml/org/kde/kwin/decoration/qmldir >/dev/null 2>&1 && [ -f /usr/share/kwin/aurorae/aurorae.qml ]' \
-        "title bar: the Aurorae parts it needs (decoration QML) are installed"
-else
-    klopt '[ "$(kreadconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key library)" = org.kde.breeze ]' \
-        "title bar: without Aurorae KWin keeps Breeze"
-fi
+klopt 'ls /usr/lib*/qt6/plugins/org.kde.kdecoration3/org.kde.kwin.aurorae.so >/dev/null 2>&1 &&
+    [ "$(kreadconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key library)" = org.kde.kwin.aurorae ] &&
+    [ "$(kreadconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key theme)" = __aurorae__svg__BugOS ]' \
+    "title bar: KWin uses the BugOS title bar (the Aurorae plugin is there)"
+klopt 'ls /usr/lib*/qt6/qml/org/kde/kwin/decoration/qmldir >/dev/null 2>&1 && [ -f /usr/share/kwin/aurorae/aurorae.qml ]' \
+    "title bar: the Aurorae parts it needs (decoration QML) are installed"
 # Alt+Tab: the BugOS window switcher.
-klopt '[ -f /usr/share/kwin-wayland/tabbox/bugos/contents/ui/main.qml ] &&
+klopt '[ -f /usr/share/kwin/tabbox/bugos/contents/ui/main.qml ] &&
     [ "$(kreadconfig6 --file /etc/xdg/kwinrc --group TabBox --key LayoutName)" = bugos ]' \
     "Alt+Tab: KWin uses the BugOS window switcher"
 # The overview: BugOS's own instead of KDE's.
@@ -206,7 +202,7 @@ klopt 'grep -q "plasma/allow_configure_when_locked=false" /etc/xdg/kdeglobals &&
 klopt 'grep -q BugosBureaubladActies.qml "$MAP/FolderViewLayer.qml" && [ -f "$MAP/BugosBureaubladActies.qml" ]' "bureaubladmenu: BugOS-regels in de mapweergave van KDE"
 klopt '! grep -q "Ctrl+Shift+D" "$MAP/main.qml"' "bureaubladmenu: geen Ctrl+Shift+D (KDE's achtergrondvenster)"
 klopt 'grep -q "edit mode=false" /etc/skel/.config/plasma-org.kde.plasma.desktop-appletsrc && grep -q "RightButton;NoModifier=org.kde.contextmenu" /etc/skel/.config/plasma-org.kde.plasma.desktop-appletsrc' "nieuwe gebruikers: bureaubladmenu zonder KDE-regels"
-klopt '( for p in kactivitymanagerd_fileitem_linking_plugin tagsfileitemaction kdeconnectfileitemaction plasmavaultfileitemaction kio-admin; do [ -f /usr/lib64/qt6/plugins/kf6/kfileitemaction/$p.so ] && grep -qx "$p=false" /etc/xdg/kservicemenurc || exit 1; done )' "bestandsmenu: geen Activiteiten, tags, KDE Connect, kluis en Openen als beheerder (de plug-ins bestaan en staan uit)"
+klopt '( for p in kactivitymanagerd_fileitem_linking_plugin tagsfileitemaction kio-admin; do [ -f /usr/lib64/qt6/plugins/kf6/kfileitemaction/$p.so ] && grep -qx "$p=false" /etc/xdg/kservicemenurc || exit 1; done; for p in kdeconnectfileitemaction plasmavaultfileitemaction; do [ ! -f /usr/lib64/qt6/plugins/kf6/kfileitemaction/$p.so ] || grep -qx "$p=false" /etc/xdg/kservicemenurc || exit 1; done )' "bestandsmenu: geen Activiteiten, tags en Openen als beheerder (de plug-ins bestaan en staan uit); KDE Connect en de kluis zijn weg (build.sh KDE_EXTRA) of staan uit"
 klopt '[ ! -e /usr/share/kio/servicemenus/filelight.desktop ]' "bestandsmenu: geen 'Gebruiksstatistieken van schijven bekijken' (Filelight) op mappen"
 # Discover en Filelight niet in het startmenu (style.sh, 4c): weg uit het beeld (Discover: pakket store) of verborgen.
 # Werkt met en zonder Discover in het beeld. 5b hieronder ziet alleen namen met "Discover" erin, Filelight niet.
@@ -233,16 +229,12 @@ klopt '[ -x /usr/bin/bugos-terminal ] && grep -qx "Name\[nl\]=Terminal" /usr/sha
     "startmenu: Terminal is die van BugOS (Ctrl+Alt+T, 'Terminal hier openen'), Konsole verborgen als reserve"
 klopt '[ -x /usr/bin/bugos-tekens ] && grep -qx "Name\[nl\]=Speciale tekens" /usr/share/applications/bugos-tekens.desktop && { [ ! -f /usr/share/applications/org.kde.kcharselect.desktop ] || grep -qx "NoDisplay=true" /usr/share/applications/org.kde.kcharselect.desktop; } && [ -L /usr/share/kglobalaccel/bugos-tekens.desktop ]' \
     "startmenu: Speciale tekens is die van BugOS (Windows+punt), KCharSelect verborgen als reserve"
-klopt '[ -x /usr/libexec/bugos-portal ] && [ -x /usr/bin/bugos-kiezen ] && [ -f /usr/share/xdg-desktop-portal/portals/bugos.portal ] && grep -qx "org.freedesktop.impl.portal.FileChooser=bugos;kde" /etc/xdg/xdg-desktop-portal/kde-portals.conf && grep -q "^default=kde" /etc/xdg/xdg-desktop-portal/kde-portals.conf && python3 -c "import gi; gi.require_version(\"Gio\", \"2.0\"); from gi.repository import Gio"' \
-    "Openen en Opslaan als: de portal vraagt het venster aan BugOS (KDE blijft de reserve en doet de rest)"
-klopt '[ -x /usr/libexec/bugos-polkit-agent ] && [ -x /usr/libexec/bugos-kde-polkit-agent ] && grep -q "ExecStart=/usr/libexec/bugos-wachtwoord-of-kde" /usr/lib/systemd/user/plasma-polkit-agent.service.d/50-bugos-wachtwoord.conf && python3 -c "import gi; gi.require_version(\"Polkit\", \"1.0\"); gi.require_version(\"PolkitAgent\", \"1.0\"); from gi.repository import Polkit, PolkitAgent"' \
-    "wachtwoordvenster: de agent van BugOS kan met polkit praten (Polkit en PolkitAgent), KDE als reserve"
 # A crash shows the BugOS window (bugos-app-stopped) instead of DrKonqi: our drop-in replaces the program behind
 # DrKonqi's socket, and KDE's launcher (the safety net) must be where bugos-crash-launcher looks for it.
 klopt '[ -x /usr/libexec/bugos-crash-launcher ] && [ -x /usr/bin/bugos-app-stopped ] && { [ ! -f /usr/lib/systemd/user/drkonqi-coredump-launcher@.service ] || { grep -qx "ExecStart=/usr/libexec/drkonqi-coredump-launcher" /usr/lib/systemd/user/drkonqi-coredump-launcher@.service && [ -x /usr/libexec/drkonqi-coredump-launcher ] && grep -qx "ExecStart=/usr/libexec/bugos-crash-launcher" /usr/lib/systemd/user/drkonqi-coredump-launcher@.service.d/50-bugos.conf; }; }' \
     "crash: BugOS says 'X stopped working' instead of DrKonqi; KDE's launcher is there as the safety net"
 # Printing from a Flatpak or GTK app goes through the portal's Print: BugOS's window first, KDE's as the safety net.
-klopt '[ -x /usr/bin/bugos-print ] && grep -qx "org.freedesktop.impl.portal.Print=bugos;kde" /etc/xdg/xdg-desktop-portal/kde-portals.conf && grep -q "org.freedesktop.impl.portal.Print" /usr/share/xdg-desktop-portal/portals/bugos.portal && command -v lp >/dev/null' \
+klopt '[ -x /usr/bin/bugos-print ] && [ -x /usr/libexec/bugos-portal ] && grep -qx "org.freedesktop.impl.portal.Print=bugosprint;kde;" /etc/xdg-desktop-portal/kde-portals.conf && grep -q "org.freedesktop.impl.portal.Print" /usr/share/xdg-desktop-portal/portals/bugosprint.portal && command -v lp >/dev/null' \
     "print window: the portal asks BugOS (bugos-print, then lp); KDE stays the safety net"
 klopt '[ -x /usr/bin/bugos-fotos ] && grep -q "^Name\[nl\]=Foto" /usr/share/applications/bugos-fotos.desktop && grep -q "^image/jpeg=bugos-fotos.desktop" /etc/xdg/kde-mimeapps.list' \
     "startmenu: Foto's is die van BugOS, en een foto opent erin"
@@ -358,6 +350,309 @@ if [ -d "$REPO/tools" ]; then
             grep -q '^FOUT' "$T/$t.log" || tail -n 15 "$T/$t.log" | sed 's/^/      | /'
         fi
     done
+fi
+
+# >>> kde-minder (2026-11-30; dezelfde regels zonder KDE: tools/test_kde_minder.py)
+# 8. Zo min mogelijk KDE (docs/STANDALONE.md, 'Wat nog KDE is'), nu in het echte beeld met de echte KDE-programma's.
+#    Alles met de mappen van een echte sessie: Fedora's env.sh zet XDG_CONFIG_DIRS op
+#    /etc/xdg:/usr/share/kde-settings/kde-profile/default/xdg, en /etc/xdg moet winnen (zoals bij de gio-test in 5c).
+#    Een lege thuismap: alleen wat BugOS meegeeft telt, niet wat een gebruiker zelf koos.
+sessie_kde() {
+    env -u XDG_CONFIG_DIRS -u XDG_CONFIG_HOME HOME="$(mktemp -d)" XDG_CURRENT_DESKTOP=KDE bash -c \
+        'for f in /etc/xdg/plasma-workspace/env/*.sh; do [ -r "$f" ] && . "$f"; done; "$@"' _ "$@"
+}
+# 8a. De KDE-extra's zijn echt weg. De lijst komt uit build.sh zelf (één bron); zonder repo de vaste lijst.
+KDE_EXTRA=()
+if [ -f "$REPO/build_files/build.sh" ]; then
+    eval "$(sed -n '/^KDE_EXTRA=(/,/^)$/p' "$REPO/build_files/build.sh")"
+fi
+[ "${#KDE_EXTRA[@]}" -gt 0 ] || KDE_EXTRA=(kde-connect kdeconnectd kate kcharselect colord-kde khelpcenter kfind
+    kdebugsettings kjournald kinfocenter kwalletmanager5 krdp krfb plasma-vault audiocd-kio kaccounts-providers
+    kio-gdrive signon-ui kdenetwork-filesharing plasma-workspace-wallpapers plasma-browser-integration
+    kde-inotify-survey)
+weg="$(rpm -q "${KDE_EXTRA[@]}" 2>/dev/null | grep -v 'is not installed' | paste -sd, - || true)"
+klopt '[ -z "$weg" ]' "KDE-minder: geen KDE-extra's meer in het beeld (${#KDE_EXTRA[@]} pakketten) ${weg:+(nog: $weg)}"
+# 8b. kded-modules uit (kded6 leest kded5rc). Bestaat de module nog (zijn pakket blijft), dan moet hij ook echt zo
+#     heten: hernoemt KDE hem ooit, dan doet onze regel niets meer, en dat moet deze test zien.
+for m in donationmessage devicenotifications kwrited browserintegrationreminder inotify; do
+    a="$(sessie_kde kreadconfig6 --file kded5rc --group "Module-$m" --key autoload 2>/dev/null)"
+    klopt '[ "$a" = false ]' "KDE-minder: kded-module $m start niet vanzelf (kded5rc autoload=${a:-niets})"
+done
+for m in donationmessage devicenotifications kwrited; do
+    klopt '[ -f "/usr/lib64/qt6/plugins/kf6/kded/$m.so" ]' "KDE-minder: de kded-module $m heet nog zo (anders doet kded5rc niets)"
+done
+klopt 'strings -el /usr/bin/kded6 | grep -qx kded5rc' "KDE-minder: kded6 leest nog steeds kded5rc (niet kded6rc)"
+# 8c. Geluiden en meldingen. --default STANDAARD: dan zie je het verschil tussen 'leeg' (uit) en 'niet ingevuld'.
+nr() { sessie_kde kreadconfig6 --file "$1" --group "Event/$2" --key Action --default STANDAARD 2>/dev/null; }
+klopt '[ -z "$(nr plasma_workspace.notifyrc startkde)" ] && [ -z "$(nr plasma_workspace.notifyrc exitkde)" ]' \
+    "KDE-minder: geen aanmeld- en afmeldgeluid, ook met Fedora's kde-profile in XDG_CONFIG_DIRS"
+klopt '[ "$(nr plasma_workspace.notifyrc deviceAdded)" = None ] && [ "$(nr plasma_workspace.notifyrc deviceRemoved)" = None ]' \
+    "KDE-minder: geen melding en plopgeluid bij insteken en uittrekken"
+klopt '[ "$(nr donationmessage.notifyrc ShowDonationMessage)" = None ]' "KDE-minder: nooit 'Doneer aan KDE'"
+klopt '[ "$(nr polkit-kde-authentication-agent-1.notifyrc authenticate)" = None ]' "KDE-minder: geen geluid bij het wachtwoordvenster"
+klopt '[ "$(nr networkmanagement.notifyrc NoLongerConnected)" = None ] && [ "$(nr networkmanagement.notifyrc LimitedConnectivity)" = None ] && [ "$(nr networkmanagement.notifyrc CaptivePortal)" = STANDAARD ]' \
+    "KDE-minder: geen 'Niet meer verbonden' en 'Beperkte verbinding'; 'Captive portal' (Inloggen) blijft"
+# Onze namen moeten bij KDE's eigen gebeurtenissen horen (anders zet de regel niets uit).
+ev=""
+for paar in plasma_workspace:startkde plasma_workspace:exitkde plasma_workspace:deviceAdded plasma_workspace:deviceRemoved \
+    donationmessage:ShowDonationMessage polkit-kde-authentication-agent-1:authenticate \
+    networkmanagement:NoLongerConnected networkmanagement:LimitedConnectivity; do
+    grep -qx "\[Event/${paar#*:}\]" "/usr/share/knotifications6/${paar%%:*}.notifyrc" 2>/dev/null || ev="$ev $paar"
+done
+klopt '[ -z "$ev" ]' "KDE-minder: elke stilgezette gebeurtenis bestaat echt in KDE's eigen .notifyrc ${ev}"
+# Batterij bijna leeg blijft hoorbaar: geen eigen regel in de config-mappen, en KDE's standaard heeft geluid.
+klopt '[ "$(nr powerdevil.notifyrc lowbattery)" = STANDAARD ] && sed -n "/^\[Event\/lowbattery\]/,/^\[/p" /usr/share/knotifications6/powerdevil.notifyrc | grep -q "^Action=.*Sound"' \
+    "KDE-minder: 'Batterij bijna leeg' blijft een geluid geven"
+# 8d. Geen springend app-pictogram (KWin leest klaunchrc) en de kiosk-regels in kdeglobals.
+klopt '[ "$(sessie_kde kreadconfig6 --file klaunchrc --group FeedbackStyle --key BusyCursor)" = false ] && grep -qa klaunchrc /usr/bin/kwin_wayland' \
+    "KDE-minder: geen opstartfeedback van KWin naast de aanwijzer (klaunchrc BusyCursor=false)"
+mist=""
+for a in action/help_contents action/help_whats_this action/help_about_app action/options_configure_keybinding \
+    action/options_configure_toolbars action/options_configure_notifications action/help_about_kde run_command; do
+    [ "$(sessie_kde kreadconfig6 --file kdeglobals --group "KDE Action Restrictions" --key "$a")" = false ] || mist="$mist $a"
+done
+klopt '[ -z "$mist" ]' "KDE-minder: kiosk-regels in kdeglobals (Handboek, Wat is dit, Over, Sneltoetsen/Werkbalken/Meldingen instellen, KRunner) ${mist}"
+# 8e. KRunner weigert zelf: hij vraagt KAuthorized::authorize("run_command") vóór D-Bus en stopt dan met -1 (255).
+#     Op een eigen D-Bus (dbus-run-session): zonder bus stopt KDBusService óók met 255, en dan zegt 255 niets. De
+#     tegenproef zonder BugOS' kdeglobals (lege config-map) moet dus NIET 255 geven (hij blijft dan draaien: 124).
+#     De bus start zelf niets (geen servicedir). In de tegenproef start krunner wel zelf kactivitymanagerd (los, met
+#     setsid, dus buiten zijn procesgroep; gezien in de VM): opruimen() stopt daarna alles met die eigen thuismap.
+opruimen() {
+    local p
+    for p in $(pgrep -u "$(id -u)" 2>/dev/null); do
+        grep -qzx "HOME=$1" "/proc/$p/environ" 2>/dev/null && kill "$p" 2>/dev/null
+    done
+    return 0
+}
+if command -v krunner >/dev/null && command -v dbus-run-session >/dev/null; then
+    bus="$(mktemp -d)"
+    printf '%s\n' '<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">' \
+        "<busconfig><type>session</type><listen>unix:tmpdir=$bus</listen><auth>EXTERNAL</auth>" \
+        '<policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>' \
+        >"$bus/bus.conf"
+    sessie_kde env QT_QPA_PLATFORM=offscreen dbus-run-session --config-file="$bus/bus.conf" -- timeout 20 krunner >/dev/null 2>&1
+    kr=$?
+    klopt '[ "$kr" = 255 ]' "KDE-minder: krunner stopt meteen (kiosk run_command=false; exit $kr: 255 geweigerd, 124 bleef draaien)"
+    leeg="$(mktemp -d)"
+    thuis="$(mktemp -d)"
+    env HOME="$thuis" XDG_CONFIG_DIRS="$leeg" QT_QPA_PLATFORM=offscreen \
+        dbus-run-session --config-file="$bus/bus.conf" -- timeout 8 krunner >/dev/null 2>&1
+    tegen=$?
+    opruimen "$thuis"
+    klopt '[ "$tegen" != 255 ]' "KDE-minder: tegenproef zonder kiosk-regel: krunner stopt dan niet met 255 (exit $tegen)"
+else
+    echo "LET OP KDE-minder: krunner of dbus-run-session ontbreekt; KRunner niet getest"
+fi
+# 8f. Het inlogscherm: 'BugOS klassiek', zonder '(Plasma)'.
+klopt 'grep -qx "Name=BugOS classic" /usr/share/wayland-sessions/bugos-klassiek.desktop && grep -qx "Name\[nl\]=BugOS klassiek" /usr/share/wayland-sessions/bugos-klassiek.desktop' \
+    "KDE-minder: de klassieke sessie heet 'BugOS klassiek' (zonder '(Plasma)')"
+# <<< kde-minder
+# >>> sneltoetsen (style.sh kde_sneltoetsen_uit, bugos-panel stap 8; docs/PROGRAMMAS.md "Sneltoetsen zoals in Windows")
+# 8. Geen Windows-toets opent nog een KDE-programma. KWin (kglobalaccel 6.8) haalt de standaardtoetsen van programma's
+#    uit /usr/share/kglobalaccel (een koppeling naar het .desktop-bestand, of een eigen bestand van het pakket) EN uit
+#    elke app in /usr/share/applications met X-KDE-Shortcuts (ook een verborgen app). tools/test_sneltoetsen.py test
+#    hetzelfde met een kopie van Spectacle's bestand; hier met het echte beeld.
+for f in org.kde.spectacle.desktop org.kde.dolphin.desktop systemsettings.desktop org.kde.plasma.emojier.desktop \
+    org.kde.krunner.desktop org.kde.plasma-systemmonitor.desktop; do
+    [ -e "/usr/share/applications/$f" ] || continue
+    klopt '! grep -q "^X-KDE-Shortcuts=" "/usr/share/applications/$f" && ! grep -qs "^X-KDE-Shortcuts=" "/usr/share/kglobalaccel/$f"' \
+        "sneltoetsen: $f heeft geen eigen sneltoetsen meer (BugOS heeft er een eigen app of toets voor)"
+done
+for f in org.kde.plasma.emojier.desktop org.kde.krunner.desktop org.kde.plasma-systemmonitor.desktop; do
+    klopt '[ ! -e "/usr/share/kglobalaccel/$f" ]' "sneltoetsen: /usr/share/kglobalaccel/$f is weg (Win+., Alt+Spatie en Alt+F2, Win+Esc)"
+done
+# De koppelingen van de BugOS-apps wijzen echt naar een bestand met een sneltoets (een kapotte koppeling: de toets
+# doet niets, zonder foutmelding).
+for app in bugos-task-manager bugos-files bugos-settings bugos-knip; do
+    klopt '[ -f "/usr/share/kglobalaccel/$app.desktop" ] && grep -q "^X-KDE-Shortcuts=." "/usr/share/kglobalaccel/$app.desktop"' \
+        "sneltoetsen: /usr/share/kglobalaccel/$app.desktop wijst naar de app, met een sneltoets"
+done
+# Geen ander programma (van KDE of een ander pakket) heeft nog een toets die bij BugOS hoort of die naar het programma
+# moet gaan, op geen van beide plekken. Toetsen staan achter X-KDE-Shortcuts= met komma's of een letterlijke \t ertussen.
+bezet="$(python3 - <<'EOF'
+import glob, os
+WINDOWS = {"Meta+R", "Meta+S", "Meta+Up", "Meta+Down", "Print", "Meta+Print", "Shift+Print", "Meta+Shift+S",
+           "Meta+Esc", "Meta+.", "Alt+Space", "Alt+F2", "Meta+E", "Meta+I", "Tools"} | {f"Ctrl+F{n}" for n in range(1, 13)}
+uit = []
+for pad in sorted(glob.glob("/usr/share/kglobalaccel/*.desktop")) + sorted(glob.glob("/usr/share/applications/*.desktop")):
+    if os.path.basename(pad).startswith("bugos-"):
+        continue
+    try:
+        regels = open(pad, encoding="utf-8", errors="replace").read().splitlines()
+    except OSError:
+        continue
+    for regel in regels:
+        if regel.startswith("X-KDE-Shortcuts="):
+            for toets in regel.split("=", 1)[1].replace("\\t", ",").split(","):
+                if toets.strip() in WINDOWS:
+                    uit.append(f"{os.path.basename(pad)}: {toets.strip()}")
+print(" ".join(uit[:8]))
+EOF
+)"
+klopt '[ -z "$bezet" ]' "sneltoetsen: geen ander programma heeft nog een toets van BugOS ${bezet:+($bezet)}"
+# De namen die bugos-panel stap 8 gebruikt, moeten in deze KWin en Plasma bestaan: anders doet die stap stilletjes
+# niets (KDE kan een actie een andere naam geven). KWin: gewone tekst in libkwin; Plasma: UTF-16 (QStringLiteral).
+for a in "Window Maximize" "Window Restore" "Window Quick Tile Top" "Window Quick Tile Bottom" "Switch to Desktop %1"; do
+    klopt 'strings -a /usr/lib64/libkwin.so.6 | grep -qxF "$a"' "sneltoetsen: KWin kent de actie '$a'"
+done
+for a in "activate application launcher" "show dashboard"; do
+    klopt 'strings -a -el /usr/bin/plasmashell | grep -qxF "$a"' "sneltoetsen: Plasma kent de actie '$a'"
+done
+klopt 'find /usr/lib64/qt6/plugins/kwin -name "*windowview*" -print0 | xargs -0r strings -a -el | grep -qx "ExposeClass"' \
+    "sneltoetsen: KWin's vensteroverzicht heet nog Expose, ExposeAll en ExposeClass"
+# De test uit de repo, nu met de bash, sed en Qt van het beeld zelf (de kopie van de repo uit stap 7).
+if [ -n "${T:-}" ] && [ -f "$T/tools/test_sneltoetsen.py" ]; then
+    if (cd "$T" && timeout 300 python3 tools/test_sneltoetsen.py >"$T/test_sneltoetsen.log" 2>&1); then
+        ok "repo-test: test_sneltoetsen"
+    else
+        fout "repo-test: test_sneltoetsen ($(grep -E '^FOUT|Error' "$T/test_sneltoetsen.log" | head -3 | tr '\n' ' '))"
+        grep -qE '^FOUT|Error' "$T/test_sneltoetsen.log" || tail -n 15 "$T/test_sneltoetsen.log" | sed 's/^/      | /'
+    fi
+fi
+# <<< sneltoetsen
+# --- Vraagvenster (bugos-vraag): de vragen van de scripts in een BugOS-venster, niet meer in KDE's kdialog ---------
+# Met de Python en PySide6 van het beeld zelf. In de bouwcontainer is er geen scherm (geen WAYLAND_DISPLAY of DISPLAY):
+# dan moet het venster meteen stoppen met code 3 (en nooit blijven wachten), en zet lib.sh de tekst in de terminal.
+VRAAG=/usr/libexec/bugos-vraag
+klopt '[ -x "$VRAAG" ] && [ "$(head -n 1 "$VRAAG")" = "#!/usr/bin/python3 -I" ]' "vraagvenster: $VRAAG staat er, uitvoerbaar, met python3 -I"
+code_vraag="$(env -u WAYLAND_DISPLAY -u DISPLAY XDG_RUNTIME_DIR="$(mktemp -d)" timeout 60 "$VRAAG" fout "Het lukte niet." >/dev/null 2>&1; echo $?)"
+klopt '[ "$code_vraag" = 3 ]' "vraagvenster: zonder scherm meteen code 3, met alle onderdelen van het beeld geladen ($code_vraag)"
+code_vraag="$(timeout 60 "$VRAAG" onzin "x" >/dev/null 2>&1; echo $?)"
+klopt '[ "$code_vraag" = 2 ]' "vraagvenster: verkeerd gebruik geeft code 2 ($code_vraag)"
+# Met een (nep)scherm opent het venster en wacht het op een antwoord: timeout stopt het na 8 s (124), zonder Python-fout.
+fouten_vraag="$(WAYLAND_DISPLAY=bugos-test QT_QPA_PLATFORM=offscreen timeout 8 "$VRAAG" vraag "Wil je dit?" 2>&1 >/dev/null; echo "code=$?")"
+klopt '[[ "$fouten_vraag" == *code=124 ]] && [[ "$fouten_vraag" != *Traceback* ]]' \
+    "vraagvenster: met een scherm verschijnt het en wacht het op Ja of Nee (${fouten_vraag:0:300})"
+uit_vraag="$(env -u WAYLAND_DISPLAY -u DISPLAY XDG_RUNTIME_DIR="$(mktemp -d)" bash -c '. /usr/share/bugos/lib.sh; fout "Het lukte niet."; vraag "Wil je dit?"; echo "vraag=$?"' 2>&1)"
+klopt '[[ "$uit_vraag" == *"Het lukte niet."* ]] && [[ "$uit_vraag" == *vraag=3 ]]' \
+    "vraagvenster: lib.sh zonder scherm: fout zegt het in de terminal, vraag is geen Ja (${uit_vraag//$'\n'/ })"
+# kdialog blijft alleen in het beeld omdat winetricks hem eist ("kdialog if kdialog else zenity"); BugOS draait
+# winetricks altijd met -q (zonder venster). Eist niets hem meer, dan mag hij uit packages.txt: dat melden we.
+if rpm -q kdialog >/dev/null 2>&1; then
+    eisers="$(rpm -q --whatrequires kdialog --qf '%{NAME}\n' 2>/dev/null | sort -u | paste -sd, -)"
+    [ "$eisers" = winetricks ] || echo "LET OP kdialog: nodig voor '${eisers:-niets}' (verwacht: alleen winetricks); BugOS zelf gebruikt hem niet meer"
+fi
+# De test van het vraagvenster zelf, nu met de PySide6 en de letters van het beeld.
+if [ -f "$REPO/tools/test_vraag.py" ]; then
+    if (cd "$REPO" && timeout 600 python3 tools/test_vraag.py >"${TMPDIR:-/tmp}/test_vraag.log" 2>&1); then ok "repo-test: test_vraag"; else
+        fout "repo-test: test_vraag ($(grep -E '^FOUT|Error' "${TMPDIR:-/tmp}/test_vraag.log" | head -3 | tr '\n' ' '))"
+        grep -qE '^FOUT|Error' "${TMPDIR:-/tmp}/test_vraag.log" || tail -n 15 "${TMPDIR:-/tmp}/test_vraag.log" | sed 's/^/      | /'
+    fi
+fi
+# --- [schil] De eigen schil neemt KDE-namen over (shell/: meldingenportaal, Win+P, achtergrond, opstartscherm). --------
+# bugos-shell rekent op deze afspraken met KDE- en Fedora-pakketten. Verandert er een (een nieuwe Plasma, een pakket
+# eruit), dan zie je het hier en niet pas als meldingen van Firefox weer stil verdwijnen.
+# (xdg-desktop-portal leest alleen het eerste kde-portals.conf dat het vindt: dat in /etc gaat voor dat in /usr.)
+portaalconf=/etc/xdg-desktop-portal/kde-portals.conf
+[ -f "$portaalconf" ] || portaalconf=/usr/share/xdg-desktop-portal/kde-portals.conf
+klopt 'grep -q "^org.freedesktop.impl.portal.Notification=plasmanotify" "$portaalconf" && grep -qx "DBusName=org.freedesktop.impl.portal.desktop.plasmanotify" /usr/share/xdg-desktop-portal/portals/plasmanotify.portal' \
+    "schil: meldingen van Flatpak-apps gaan naar plasmanotify ($portaalconf), de naam die bugos-shell overneemt"
+klopt 'grep -q "version 2 of this interface" /usr/share/dbus-1/interfaces/org.freedesktop.impl.portal.Notification.xml' \
+    "schil: het meldingenportaal is nog versie 2 (die spreekt bugos-shell)"
+if [ -f /usr/share/kglobalaccel/org.kde.kscreen.desktop ]; then
+    klopt 'grep -q "Meta+P" /usr/share/kglobalaccel/org.kde.kscreen.desktop && grep -q "dest=org.kde.kscreen.osdService.*showActionSelector" /usr/share/kglobalaccel/org.kde.kscreen.desktop' \
+        "schil: Win+P vraagt org.kde.kscreen.osdService showActionSelector (dan toont bugos-shell de BugOS-schermkeuze)"
+else
+    fout "schil: /usr/share/kglobalaccel/org.kde.kscreen.desktop is weg (kscreen eruit?): dan moet bugos-shell Win+P zelf bij kglobalaccel aanmelden"
+fi
+klopt 'command -v kscreen-doctor >/dev/null && command -v kwriteconfig6 >/dev/null' \
+    "schil: kscreen-doctor (Win+P) en kwriteconfig6 (Instellingen > Meldingen leert apps kennen) zijn er"
+klopt 'grep -q "^Exec=.*plasma_waitforname org.kde.KSplash" /usr/share/dbus-1/services/org.kde.KSplash.service && grep -q "Theme=org.bugos.desktop" /etc/xdg/ksplashrc' \
+    "schil: het BugOS-opstartscherm krijgt 'desktop' van bugos-shell (org.kde.KSplash via plasma_waitforname)"
+klopt '[ -f /usr/share/bugos/shell/SchermKeuze.qml ] && [ -f /usr/share/bugos/shell/schermkeuze.js ]' "schil: de schermkeuze (Win+P) staat erin"
+# --- [schil] einde ----------------------------------------------------------------------------------------------------
+# 8. KWin (de vensterbeheerder): de BugOS-vensterwisselaar (Alt+Tab), het voorbeeld bij vastklikken en de rustige
+#    effecten uit /etc/xdg/kwinrc. tools/test_kwin_bugos.py controleert dit al zonder KWin; hier met de KWin van het
+#    beeld zelf, want een nieuwe KWin kan namen veranderen (en dan valt KWin stil terug op KDE, of meldt het
+#    'Window Switcher Broken').
+#    - KConfig leest de wisselaar uit /etc/xdg (een lege thuismap, zoals een nieuwe gebruiker);
+leeg="$(mktemp -d)"
+wissel="$(XDG_CONFIG_HOME="$leeg" kreadconfig6 --file kwinrc --group TabBox --key LayoutName 2>/dev/null)"
+klopt '[ "$wissel" = bugos ]' "kwin: een nieuwe gebruiker krijgt de BugOS-wisselaar (TabBox LayoutName=$wissel)"
+#    - KPackage (zo zoekt KWin het pakket, soort KWin/WindowSwitcher) vindt het, met main.qml waar KWin die zoekt;
+klopt 'HOME="$leeg" kpackagetool6 -t KWin/WindowSwitcher -g -s bugos >/dev/null 2>&1 && [ -s /usr/share/kwin/tabbox/bugos/contents/ui/main.qml ]'     "kwin: het pakket KWin/WindowSwitcher 'bugos' is te vinden (kpackagetool6)"
+#    - de onderdelen die de QML gebruikt bestaan: KWin.TabBoxSwitcher en KWin.WindowThumbnail (in libkwin) en Kirigami;
+klopt 'grep -aq TabBoxSwitcher /usr/lib64/libkwin.so.6 && grep -aq WindowThumbnail /usr/lib64/libkwin.so.6 && [ -f /usr/lib64/qt6/qml/org/kde/kirigami/qmldir ]'     "kwin: KWin.TabBoxSwitcher, KWin.WindowThumbnail en Kirigami zijn er"
+#    - het voorbeeld bij vastklikken: KWin leest nog [Outline] QmlPath, en het bestand staat waar kwinrc het zegt;
+rand="$(XDG_CONFIG_HOME="$leeg" kreadconfig6 --file kwinrc --group Outline --key QmlPath 2>/dev/null)"
+klopt 'grep -aq QmlPath /usr/lib64/libkwin.so.6 && [ -n "$rand" ] && [ -s "/usr/share/$rand" ]'     "kwin: het BugOS-voorbeeld bij vastklikken staat klaar (Outline QmlPath=$rand)"
+#    - elk effect in [Plugins] bestaat nog in deze KWin (een verkeerde naam zet stilletjes niets uit), en de
+#      schermvullende overzichten van KDE staan voor een nieuwe gebruiker echt uit.
+onbekend=""
+while read -r sleutel; do
+    [ -f "/usr/share/kwin/builtin-effects/$sleutel.json" ] || [ -f "/usr/share/kwin/effects/$sleutel/metadata.json" ] ||
+        onbekend="$onbekend $sleutel"
+done < <(sed -n '/^\[Plugins\]/,/^\[/p' /etc/xdg/kwinrc | grep -o '^[a-z]*Enabled' | sed 's/Enabled$//')
+klopt '[ -z "$onbekend" ]' "kwin: alle effecten uit kwinrc bestaan in deze KWin${onbekend:+ (onbekend:$onbekend)}"
+uit=""
+for e in overview windowview tileseditor windowaperture; do
+    [ "$(XDG_CONFIG_HOME="$leeg" kreadconfig6 --file kwinrc --group Plugins --key "${e}Enabled" 2>/dev/null)" = false ] || uit="$uit $e"
+done
+klopt '[ -z "$uit" ]' "kwin: Overzicht, Vensters presenteren, tegel-editor en vliegende vensters staan uit${uit:+ (aan:$uit)}"
+rm -rf "$leeg"
+# 8. Opstartscherm (Plymouth, style.sh): het eigen BugOS-thema 'bugos' is de standaard en zit echt in de initramfs.
+#    Daar moet het in: het wachtwoordveld van een versleutelde schijf verschijnt vóór de schijf open is, dus alleen
+#    wat in de initramfs staat telt. Valt er iets weg, dan toont Plymouth zijn tekstscherm (dat werkt ook, maar is
+#    niet BugOS); text.so en text.plymouth moeten daarom ook mee. Zie tools/plymouth/README.md.
+if [ -d /usr/share/plymouth/themes ]; then
+    klopt '[ "$(plymouth-set-default-theme 2>/dev/null)" = bugos ]' \
+        "opstartscherm: plymouth-set-default-theme zegt bugos ($(plymouth-set-default-theme 2>/dev/null))"
+    klopt 'grep -q "^Theme=" /usr/share/plymouth/plymouthd.defaults' \
+        "opstartscherm: Fedora's eigen keuze in plymouthd.defaults staat er nog (reserve als bugos niet laadt)"
+    klopt '[ -f /usr/lib64/plymouth/two-step.so ]' "opstartscherm: de module two-step is er"
+    klopt '[ ! -f /usr/share/plymouth/themes/spinner/keymap-render.png ] || cmp -s /usr/share/plymouth/themes/spinner/keymap-render.png /usr/share/plymouth/themes/bugos/keymap-render.png' \
+        "opstartscherm: keymap-render.png komt uit Fedora's spinner (past bij deze Plymouth)"
+    PLY_KERNEL="$(find /usr/lib/modules -mindepth 2 -maxdepth 2 -name vmlinuz -printf '%h\n' | xargs -rn1 basename | sort -V | tail -1)"
+    PLY_IMG="/usr/lib/modules/$PLY_KERNEL/initramfs.img"
+    # Eerst de hele lijst, dan zoeken (zie iso_live/src/build.sh: 'lsinitrd | grep -q' faalt met pipefail).
+    PLY_INHOUD="$(lsinitrd "$PLY_IMG" 2>/dev/null || true)"
+    ontbreekt=""
+    for f in usr/share/plymouth/themes/bugos/bugos.plymouth usr/share/plymouth/themes/bugos/lock.png \
+            usr/share/plymouth/themes/bugos/entry.png usr/share/plymouth/themes/bugos/bullet.png \
+            usr/share/plymouth/themes/bugos/box.png usr/share/plymouth/themes/bugos/header-image.png \
+            usr/share/plymouth/themes/bugos/throbber-0001.png usr/share/plymouth/themes/bugos/keymap-render.png \
+            usr/lib64/plymouth/two-step.so usr/lib64/plymouth/text.so usr/share/plymouth/themes/text/text.plymouth; do
+        grep -q " $f\$" <<<"$PLY_INHOUD" || ontbreekt="$ontbreekt $f"
+    done
+    klopt '[ -z "$ontbreekt" ]' "opstartscherm: thema bugos, two-step en het tekstscherm (reserve) staan in de initramfs${ontbreekt:+ (ontbreekt:$ontbreekt)}"
+    ply_conf="$(lsinitrd -f etc/plymouth/plymouthd.conf "$PLY_IMG" 2>/dev/null || true)"
+    klopt 'grep -qx "Theme=bugos" <<<"$ply_conf"' "opstartscherm: de initramfs start met Theme=bugos"
+fi
+# 8. (verkenner) 'Toon in map': Firefox, Chrome, VS Code, de KDE-apps en, via het portaal OpenURI.OpenDirectory,
+#    Flatpak-apps vragen het aan org.freedesktop.FileManager1 op D-Bus. Dat is BugOS Bestanden (bugos-files --dbus,
+#    bugos_files_dbus.py), nooit meer Dolphin van KDE (build.sh, stap 5b).
+FM1=/usr/share/dbus-1/services/org.bugos.files.FileManager1.service
+aanbieders="$(grep -lsx 'Name=org.freedesktop.FileManager1' /usr/share/dbus-1/services/*.service | xargs -rn1 basename | paste -sd, - || true)"
+klopt '[ "$aanbieders" = "$(basename "$FM1")" ]' "Toon in map: alleen BugOS Bestanden biedt org.freedesktop.FileManager1 aan (${aanbieders:-niemand})"
+klopt 'grep -qx "Exec=/usr/bin/bugos-files --dbus" "$FM1" && [ -x /usr/bin/bugos-files ]' "Toon in map: D-Bus start /usr/bin/bugos-files --dbus"
+klopt '[ ! -e /usr/share/dbus-1/services/org.kde.dolphin.FileManager1.service ] && [ ! -e /usr/lib/systemd/user/plasma-dolphin.service ]' \
+    "Toon in map: het D-Bus-bestand van Dolphin en plasma-dolphin.service zijn weg"
+# Ook geen systemd-dienst die de naam nog voor zich vraagt (zo deed plasma-dolphin.service het: BusName=).
+claim="$(grep -lsx 'BusName=org.freedesktop.FileManager1' /usr/lib/systemd/user/*.service | paste -sd, - || true)"
+klopt '[ -z "$claim" ]' "Toon in map: geen systemd-dienst met BusName=org.freedesktop.FileManager1 ${claim:+($claim)}"
+# Mappen openen in Bestanden, en Dolphin staat er ook als keuze niet meer bij (Removed Associations in
+# /etc/xdg/mimeapps.list). gio leest kde-mimeapps.list en mimeapps.list met de mappen van een echte Plasma-sessie,
+# net als bij 5c; en zonder de waarschuwing dat kde-mimeapps.list groepen heeft die daar niet mogen.
+thuis_fm1="$(mktemp -d)"
+mappen="$(env -u XDG_CONFIG_DIRS HOME="$thuis_fm1" XDG_CURRENT_DESKTOP=KDE LC_ALL=C bash -c \
+    'for f in /etc/xdg/plasma-workspace/env/*.sh; do [ -r "$f" ] && . "$f"; done; gio mime inode/directory 2>&1')"
+klopt 'echo "$mappen" | grep -q "^Default application for .*: bugos-files.desktop" && ! echo "$mappen" | grep -q dolphin' \
+    "Toon in map: mappen openen in Bestanden, en Dolphin staat niet bij de keuzes voor mappen ($(echo "$mappen" | head -1))"
+klopt '! echo "$mappen" | grep -q "not permitted here"' "Toon in map: gio leest de mimeapps-bestanden zonder waarschuwing"
+# De dienst start echt (op een eigen D-Bus, met de D-Bus-bestanden van het beeld) en kent de drie vragen. De uitvoer
+# naar een bestand, niet in $(...): de dienst erft de uitvoer van D-Bus, en $(...) wacht tot alle schrijvers weg zijn.
+introspectie="$(mktemp)"
+( cd / && HOME="$thuis_fm1" XDG_RUNTIME_DIR="$(mktemp -d)" timeout 60 dbus-run-session -- \
+    busctl --user introspect org.freedesktop.FileManager1 /org/freedesktop/FileManager1 org.freedesktop.FileManager1 ) \
+    >"$introspectie" 2>&1 </dev/null
+klopt '( for m in ShowFolders ShowItems ShowItemProperties; do grep -qE "^\.$m +method +ass " "$introspectie" || exit 1; done )' \
+    "Toon in map: D-Bus start de dienst, en busctl ziet ShowFolders, ShowItems en ShowItemProperties"
+# De hele test uit de repo, nu met de Qt, Python en D-Bus van Fedora zelf ($T: de kopie van de repo uit stap 7).
+if [ -n "${T:-}" ] && [ -f "$T/tools/test_filemanager1.py" ]; then
+    if (cd "$T" && timeout 300 python3 tools/test_filemanager1.py >"$T/test_filemanager1.log" 2>&1); then ok "repo-test: test_filemanager1"; else
+        fout "repo-test: test_filemanager1 ($(grep -E '^FOUT' "$T/test_filemanager1.log" | head -3 | tr '\n' ' '))"
+        grep -q '^FOUT' "$T/test_filemanager1.log" || tail -n 15 "$T/test_filemanager1.log" | sed 's/^/      | /'
+    fi
 fi
 
 echo "$fouten fout(en)."

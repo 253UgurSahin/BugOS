@@ -1,0 +1,14 @@
+# BugOS: geen KDE-geluid (Ocean 'dialog-warning-auth') als het venster om je wachtwoord opent.
+#
+# Waarom: elke keer dat BugOS je wachtwoord vraagt (Welkom, Instellingen, Android klaarzetten, een schijf wissen ...),
+# speelde KDE's wachtwoordvenster een eigen waarschuwingsgeluid. Dat geluid is KDE, niet BugOS, en het laat een gewone
+# vraag als een alarm klinken. BugOS krijgt een eigen wachtwoordvenster; zolang KDE's venster het vangnet is, blijft
+# het stil.
+#
+# Hoe: polkit-kde-authentication-agent-1 stuurt de KNotification-gebeurtenis 'authenticate' onder zijn eigen naam
+# (nagekeken in de VM, polkit-kde 6.8.3: beide teksten staan in /usr/libexec/kf6/polkit-kde-authentication-agent-1;
+# KDE's standaard staat in /usr/share/knotifications6/polkit-kde-authentication-agent-1.notifyrc met Action=Sound).
+# KNotification leest eerst dit bestand in de config-mappen (/etc/xdg hoort daarbij). 'Action=None' is wat KDE zelf
+# schrijft voor "uit". Het venster zelf verandert niet: alleen het geluid is weg.
+[Event/authenticate]
+Action=None

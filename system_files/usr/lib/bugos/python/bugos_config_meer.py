@@ -159,7 +159,7 @@ def _zichtbare_apps() -> set[str]:
 def startmenu_apps(taal: str = "nl") -> list[tuple[str, str]]:
     """De apps uit het startmenu (bestandsnaam, naam), om er een bij de opstart-apps te zetten."""
     if _c.VOORBEELD:
-        return [("org.mozilla.firefox.desktop", "Firefox"), ("org.mozilla.Thunderbird.desktop", "Thunderbird"),
+        return [("org.mozilla.firefox.desktop", "Firefox"), ("org.mozilla.thunderbird.desktop", "Thunderbird"),
                 ("steam.desktop", "Steam"), ("com.discordapp.Discord.desktop", "Discord")]
     import bugos_config_meldingen as _m
     gezien: dict[str, str] = {}

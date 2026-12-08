@@ -227,7 +227,8 @@ klopt((ob.lettertypen_map() / "MijnLetter.ttf").is_file() and u[0].soort == ot.G
 klopt(ob.zet_lettertypen(S, I)[0].tekst.startswith("Ze stonden er al"), "lettertypen: een tweede keer: 'stonden er al'")
 
 u = ob.zet_thunderbird(S, I)
-TBMAP = THUIS / ".var" / "app" / "org.mozilla.Thunderbird" / ".thunderbird"
+# De map van de Thunderbird die de Winkel installeert (sinds 2026 org.mozilla.thunderbird, van Mozilla zelf).
+TBMAP = THUIS / ".var" / "app" / "org.mozilla.thunderbird" / ".thunderbird"
 _profiel = next(TBMAP.glob("*.van-windows"), None)
 klopt(_profiel is not None and (_profiel / "Mail" / "Local Folders" / "Inbox").is_file(),
       "Thunderbird: het profiel staat klaar in de map van de Flatpak (ook al is hij nog niet geïnstalleerd)")
@@ -242,6 +243,26 @@ klopt(any(_ini[s].get("Default") == "1" and _ini[s].get("Path") == getattr(_prof
           for s in _ini.sections()), "Thunderbird: een nieuw profiles.ini met dit profiel als standaard")
 klopt(u and u[0].soort == ot.ZELF and "Winkel" in u[0].tekst,
       f"Thunderbird nog niet geïnstalleerd: 'installeer hem in de Winkel' ({u[0].tekst[:60] if u else ''})")
+# Wie al een Thunderbird-Flatpak heeft, houdt die (2026-11): de oude org.mozilla.Thunderbird (op Flathub 'end-of-life'),
+# de ESR-versie (daar verhuist Flathub de oude naartoe) of de nieuwe. Het profiel hoort dan in de map van díe
+# Thunderbird, niet in een lege map van een andere. Een nep-flatpak zegt 'staat erop' voor de ids in NEP_THUNDERBIRD.
+nep("flatpak", 'if [ "$1" = info ]; then case " ${NEP_THUNDERBIRD:-} " in *" $2 "*) exit 0 ;; esac; fi\nexit 1\n')
+_tb = {}
+for _ids in ("org.mozilla.Thunderbird", "org.mozilla.thunderbird_esr", "org.mozilla.thunderbird",
+             "org.mozilla.Thunderbird org.mozilla.thunderbird"):
+    os.environ["NEP_THUNDERBIRD"] = _ids
+    _fp = ob.thunderbird_flatpak()
+    _tb[_ids] = (_fp, ob.thunderbird_soort(), ob.thunderbird_map("flatpak", _fp))
+os.environ["NEP_THUNDERBIRD"] = ""
+_geen_tb = (ob.thunderbird_flatpak(), ob.thunderbird_soort(), ob.thunderbird_map(""))
+os.environ.pop("NEP_THUNDERBIRD")
+(NEP / "flatpak").unlink()   # de rest van de test gaat weer uit van 'geen flatpak'
+_verwacht_tb = {i: (i, "flatpak", THUIS / ".var" / "app" / i / ".thunderbird")
+                for i in ("org.mozilla.Thunderbird", "org.mozilla.thunderbird_esr", "org.mozilla.thunderbird")}
+_verwacht_tb["org.mozilla.Thunderbird org.mozilla.thunderbird"] = _verwacht_tb["org.mozilla.thunderbird"]
+klopt(_tb == _verwacht_tb and _geen_tb == ("", "", TBMAP),
+      f"Thunderbird: de oude, de ESR- en de nieuwe Flatpak houden elk hun eigen map; staan er twee, dan wint die uit "
+      f"de Winkel; geen: de map van de Winkel-Thunderbird ({_tb}, {_geen_tb})")
 
 u = ob.zet_outlook(S, I, THUIS / "Documents")
 klopt((THUIS / "Documents" / "Outlook-bestanden" / "thuis.pst").is_file() and u[0].soort == ot.ZELF
@@ -301,7 +322,7 @@ klopt(not lb.pad().exists() and any(lb.map_().glob("logboek-teruggedraaid-*.json
 klopt(lb.terugdraaien()[0].soort == ot.NIET, "terugdraaien zonder logboek: 'er is niets om terug te draaien'")
 # VM-test 2026-11-16: na terugdraaien bleven lege mappen staan die BugOS zelf had gemaakt.
 klopt(not (THUIS / ".local" / "share" / "fonts").exists() and not TBMAP.exists()
-      and not (THUIS / ".var" / "app" / "org.mozilla.Thunderbird").exists(),
+      and not (THUIS / ".var" / "app" / "org.mozilla.thunderbird").exists(),
       "terugdraaien: geen lege mappen van BugOS over (fonts, de Thunderbird-map)")
 klopt("mail:goed:Je Thunderbird van Windows" in _teksten and "Taal en notatie" in _teksten,
       "terugdraaien: Thunderbird heet Thunderbird (niet 'Firefox'); taal teruggezet: 'zie je na opnieuw inloggen'")

@@ -5,11 +5,15 @@
 // Van bugos-shell (C++) krijgt deze QML:
 //   opdracht      voerUit([argv], sleutel) -> klaar(sleutel, code, uitvoer), start([argv]): zonder shell, dus veilig
 //   schil         laag(venster, soort, marge), plaats(venster, x, y), heeftLagen(), bureaubladTonen(aan),
+//                 bureaubladKlaar() (de taakbalk staat er: het opstartscherm mag weg),
 //                 en de signalen startmenu() (Meta-toets) en bureaublad()
 //   meldingen     lijst (de kaartjes), sluit(id), actie(id, sleutel): de meldingendienst org.freedesktop.Notifications
+//                 (ook de meldingen van Flatpak-apps via het meldingenportaal); stil en stilDoor (even stil: een app
+//                 deelt je scherm), eigenMelding(kop, tekst, icoon)
 //   instellingen  lees(naam), bewaar(naam, tekst), veranderd(naam), achtergrondBeeld(donker), bureaubladMap
 //   systeemvak    een lijst (titel, icoon, status, uitleg, heeftMenu) met activeer/menu/menuKlik/contextMenu/...
 //   osd           icoon, tekst, waarde (-1: alleen tekst), maximum en het sein getoond(): volume, helderheid, ...
+//   schermkeuze   de seinen tonen() en verbergen(): Win+P (SchermKeuze.qml)
 //
 // Per scherm een taakbalk en een bureaublad (Instantiator over root.schermen: de schermen, gespiegelde maar één keer). De menu's gaan open op het
 // scherm waar je klikte (menuScherm); de Meta-toets opent het startmenu op het hoofdscherm.
@@ -178,7 +182,7 @@ Houder {
     }
 
     // ------------------------------------------------------------------------------------- menu's open en dicht
-    property string open: ""        // "start", "snel", "kalender", "menu" of ""
+    property string open: ""        // "start", "snel", "kalender", "meldingen", "schermkeuze", "menu" of ""
     property var menuScherm: hoofdScherm
     function toon(wat, scherm) {
         const zelfde = open === wat && (!scherm || scherm === menuScherm)
@@ -192,6 +196,8 @@ Houder {
             startMenu.terugNaarBegin()
         } else if (wat === "snel" || wat === "meldingen") {
             startData(["--snel"], "snel")   // ook voor 'niet storen' in het meldingencentrum
+        } else if (wat === "schermkeuze") {
+            schermKeuzeVenster.openen()      // de schermen opnieuw lezen, de focus op wat nu geldt
         }
         if (wat === "meldingen")
             meldingen.allesGelezen()
@@ -314,6 +320,27 @@ Houder {
         target: schil
         function onStartmenu() { root.toon("start", root.hoofdScherm) }
         function onBureaublad(tonen) { root.bureaubladGetoond = tonen }
+    }
+    // De taakbalk van het hoofdscherm tekende zijn eerste beeld (Paneel.qml): dan mag het opstartscherm (KSplash) weg.
+    // Eén keer; de schil (C++) let erop dat het maar één keer gaat, en alleen als hij het bureaublad van de sessie is.
+    property bool klaarGemeld: false
+    function bureaubladKlaar() {
+        if (klaarGemeld)
+            return
+        klaarGemeld = true
+        schil.bureaubladKlaar()
+    }
+
+    // Win+P (of een nieuw scherm aan een laptop): de schermkeuze. Nog een keer terwijl hij open is: de volgende tegel.
+    Connections {
+        target: schermkeuze
+        function onTonen() {
+            if (root.open === "schermkeuze")
+                root.schermKeuzeVenster.volgende()
+            else
+                root.toon("schermkeuze", root.hoofdScherm)
+        }
+        function onVerbergen() { if (root.open === "schermkeuze") root.sluitAlles() }
     }
     Timer {   // het snelmenu bijwerken zolang het open is (zoals in Plasma)
         interval: 5000; repeat: true; running: root.open === "snel"
@@ -565,6 +592,33 @@ Houder {
                         Text { id: wisTekst; anchors.centerIn: parent; text: root.tr("Alles wissen", "Clear all"); color: root.o.tekst2; font.pixelSize: 13 }
                     }
                 }
+                // Even stil (een app deelt je scherm, xdg-desktop-portal-kde vroeg Inhibit): zeg dat, anders lijkt het
+                // alsof meldingen kapot zijn. Ze komen wel hieronder in de lijst.
+                Rectangle {
+                    objectName: "stilRegel"
+                    visible: meldingen.stil === true
+                    Layout.fillWidth: true
+                    implicitHeight: stilTekst.implicitHeight + 16
+                    radius: 8
+                    color: root.o.letOpZacht
+                    Text {
+                        id: stilTekst
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
+                        color: root.o.tekst
+                        font.pixelSize: 13
+                        text: (meldingen.stilDoor || "") !== ""
+                              ? root.tr("Meldingen staan even stil, op vraag van %1. Ze komen hieronder wel binnen.",
+                                        "Notifications are paused, as asked by %1. They still arrive below.").arg(meldingen.stilDoor)
+                              : root.tr("Meldingen staan even stil, op vraag van een app. Ze komen hieronder wel binnen.",
+                                        "Notifications are paused, as asked by an app. They still arrive below.")
+                    }
+                }
                 Text {
                     visible: meldingen.geschiedenis.length === 0
                     Layout.fillWidth: true
@@ -647,6 +701,9 @@ Houder {
             }
         }
     }
+
+    // ------------------------------------------------------------------------------------- Win+P: de schermkeuze
+    property SchermKeuze schermKeuzeVenster: SchermKeuze { r: root }
 
     // ------------------------------------------------------------------------------------- volume, helderheid (OSD)
     property LaagVenster osdVenster: LaagVenster {

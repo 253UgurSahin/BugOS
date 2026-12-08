@@ -12,7 +12,8 @@ zonder D-Bus te testen is. Wat we nagaan:
   - het startmenu biedt in de schil geen 'Vastmaken aan taakbalk' (komt in fase 2);
   - de bestanden voor de sessie (bugos-shell.desktop, de proefsessie, de keuze tussen schil en Plasma).
 
-Met BUGOS_SHELL_FOTO=<map> bewaart de test ook schermafbeeldingen van de taakbalk en de menu's.
+Met BUGOS_SHELL_FOTO=<map> bewaart de test ook schermafbeeldingen van de taakbalk en de menu's (met
+BUGOS_SHELL_DONKER=1 in donker; de taal volgt LANG).
 
 Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_shell.py
 """
@@ -31,7 +32,7 @@ os.environ["QML_XHR_ALLOW_FILE_READ"] = "1"
 from PySide6.QtCore import (  # noqa: E402
     Q_ARG, Q_RETURN_ARG, Property, QAbstractListModel, QMetaObject, QModelIndex, QObject, Qt, QTimer, QUrl, Signal, Slot,
 )
-from PySide6.QtGui import QColor, QGuiApplication, QPixmap  # noqa: E402
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QKeyEvent, QPixmap  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
 from PySide6.QtQuick import QQuickImageProvider  # noqa: E402
 
@@ -78,6 +79,15 @@ class NepOpdracht(QObject):
         super().__init__()
         self.uitgevoerd: list[tuple[list, str]] = []
         self.gestart: list[list] = []
+        # Win+P: wat 'kscreen-doctor -j' antwoordt (de schermen), en wat 'kscreen-doctor <stappen>' zegt. Met
+        # schermen_wacht=True komt het antwoord pas als de test geef_schermen() roept (een trage kscreen-doctor).
+        self.schermen_json = ""
+        self.schermen_code = 0
+        self.schermen_wacht = False
+        self.zet_uitvoer = "Enabling output 1\n"
+
+    def geef_schermen(self):
+        self.klaar.emit("schermkeuze-lees", self.schermen_code, self.schermen_json)
 
     @Slot("QVariantList", str)
     def voerUit(self, argv, sleutel):  # noqa: N802
@@ -87,6 +97,10 @@ class NepOpdracht(QObject):
             QTimer.singleShot(0, lambda: self.klaar.emit(sleutel, 0, json.dumps(GEGEVENS)))
         elif sleutel == "snel":
             QTimer.singleShot(0, lambda: self.klaar.emit(sleutel, 0, json.dumps(SNEL)))
+        elif sleutel == "schermkeuze-lees" and not self.schermen_wacht:
+            QTimer.singleShot(0, self.geef_schermen)
+        elif sleutel == "schermkeuze-zet":
+            QTimer.singleShot(0, lambda: self.klaar.emit(sleutel, 0, self.zet_uitvoer))
 
     @Slot("QVariantList", result=bool)
     def start(self, argv):
@@ -103,6 +117,11 @@ class NepSchil(QObject):
         self.lagen: list[tuple[str, int]] = []
         self.plekken: list[tuple[int, int]] = []
         self.bureaublad_getoond: list[bool] = []
+        self.klaar = 0   # hoe vaak de QML zei dat de taakbalk er staat (KSplash 'desktop')
+
+    @Slot()
+    def bureaubladKlaar(self):  # noqa: N802
+        self.klaar += 1
 
     @Slot(QObject, str, int, result=bool)
     def laag(self, _venster, soort, marge):
@@ -180,6 +199,29 @@ class NepMeldingen(QObject):
     def actie(self, id_, sleutel):
         self.acties.append((int(id_), sleutel))
         self.zet([m for m in self._lijst if m["id"] != id_])
+
+    # Even stil (Inhibit: een app deelt je scherm) en een kaartje van de schil zelf (eigenMelding).
+    stilVeranderd = Signal()
+    _stil = False
+    _stil_door = ""
+    stil = Property(bool, lambda self: self._stil, notify=stilVeranderd)
+    stilDoor = Property(str, lambda self: self._stil_door, notify=stilVeranderd)
+    eigen: list = []
+
+    def zet_stil(self, aan, door=""):
+        self._stil, self._stil_door = aan, door
+        self.stilVeranderd.emit()
+
+    @Slot(str, str, str, result=int)
+    def eigenMelding(self, kop, tekst, icoon):  # noqa: N802
+        self.eigen.append((kop, tekst, icoon))
+        return 99
+
+
+class NepSchermkeuze(QObject):
+    """De C++-kant van Win+P (shell/src/schermkeuze.h): alleen de twee seinen naar de QML."""
+    tonen = Signal()
+    verbergen = Signal()
 
 
 class NepInstellingen(QObject):
@@ -293,19 +335,56 @@ class NepOsd(QObject):
 
 
 class NepPictogram(QQuickImageProvider):
+    """image://icon/<naam>: uit het BugOS-pictogramthema van de repo als het daar staat (mooiere schermafbeeldingen),
+    anders een rood vlakje. melding:<n> (een beeld dat een melding als bytes meestuurde, shell/src/plaatjes.h): een
+    getekend rondje, zoals het pictogram van een app."""
+
     def __init__(self):
         super().__init__(QQuickImageProvider.ImageType.Pixmap)
 
-    def requestPixmap(self, _id, maat, gevraagd):  # noqa: N802
-        pm = QPixmap(max(16, gevraagd.width()), max(16, gevraagd.height()))
+    def requestPixmap(self, id_, maat, gevraagd):  # noqa: N802
+        b, h = max(16, gevraagd.width()), max(16, gevraagd.height())
+        if id_.startswith("melding:"):
+            pm = QPixmap(b, h)
+            pm.fill(QColor(0, 0, 0, 0))
+            from PySide6.QtGui import QPainter, QRadialGradient
+            verf = QPainter(pm)
+            verf.setRenderHint(QPainter.RenderHint.Antialiasing)
+            verloop = QRadialGradient(b * 0.35, h * 0.35, b * 0.7)
+            verloop.setColorAt(0, QColor("#FFB347"))
+            verloop.setColorAt(1, QColor("#E8590C"))
+            verf.setBrush(verloop)
+            verf.setPen(Qt.PenStyle.NoPen)
+            verf.drawEllipse(1, 1, b - 2, h - 2)
+            verf.end()
+            return pm
+        icoon = QIcon.fromTheme(id_.removesuffix("?wit"))
+        if not icoon.isNull():
+            pm = icoon.pixmap(b, h)
+            if not pm.isNull():
+                return pm
+        pm = QPixmap(b, h)
         pm.fill(QColor("#DE2F3E"))
         return pm
 
 
 app = QGuiApplication(sys.argv)
+if os.environ.get("BUGOS_SHELL_DONKER") == "1":
+    # Schermafbeeldingen in donker: de schil volgt het palet van het systeem (SystemPalette in Shell.qml).
+    from PySide6.QtGui import QPalette
+    donker = QPalette()
+    for rol, kleur in ((QPalette.ColorRole.Window, "#111216"), (QPalette.ColorRole.WindowText, "#EDEEF1"),
+                       (QPalette.ColorRole.Base, "#1C1E24"), (QPalette.ColorRole.Text, "#EDEEF1"),
+                       (QPalette.ColorRole.Button, "#262930"), (QPalette.ColorRole.ButtonText, "#EDEEF1")):
+        donker.setColor(rol, QColor(kleur))
+    app.setPalette(donker)
+# Het BugOS-pictogramthema uit de repo (zonder Breeze: wat daar niet in staat, wordt een rood vlakje).
+QIcon.setThemeSearchPaths([str(ROOT / "system_files" / "usr" / "share" / "icons")] + QIcon.themeSearchPaths())
+QIcon.setThemeName("BugOS")
 opdracht, schil, meldingen = NepOpdracht(), NepSchil(), NepMeldingen()
 instellingen, systeemvak = NepInstellingen(TMP / "config" / "bugos", BUREAUBLAD), NepSysteemvak()
 osd = NepOsd()
+schermkeuze = NepSchermkeuze()
 engine = QQmlApplicationEngine()
 engine.addImageProvider("icon", NepPictogram())
 ctx = engine.rootContext()
@@ -315,6 +394,7 @@ ctx.setContextProperty("meldingen", meldingen)
 ctx.setContextProperty("instellingen", instellingen)
 ctx.setContextProperty("systeemvak", systeemvak)
 ctx.setContextProperty("osd", osd)
+ctx.setContextProperty("schermkeuze", schermkeuze)
 fout_meldingen: list[str] = []
 engine.warnings.connect(lambda ws: fout_meldingen.extend(w.toString() for w in ws))
 engine.load(QUrl.fromLocalFile(str(SHELL / "Shell.qml")))
@@ -832,8 +912,279 @@ klopt(shell_qml.count("model: root.schermen") == 2 and "u.virtualX === s.virtual
 klopt("l->setScreen(venster->screen())" in schil_cpp and "BUGOS_LAYERSHELL_SCHERM" in schil_cpp,
       "de taakbalk zit vast aan zijn eigen scherm (layer-shell 6.6+)")
 klopt("pkill -u" in keuze and "plasmashell" in keuze, "in de nieuwe schil draait er geen Plasma ernaast")
-klopt("registerService" in schil_cpp and "QTimer" in schil_cpp and "activateLauncherMenu" in schil_cpp,
+dbusnaam_h = (ROOT / "shell/src/dbusnaam.h").read_text()
+klopt("DbusNaam::neem(QStringLiteral(\"org.kde.plasmashell\")" in schil_cpp and "registerService" in dbusnaam_h
+      and "QTimer" in dbusnaam_h and "activateLauncherMenu" in schil_cpp,
       "Windows-toets: de naam org.kde.plasmashell wordt opnieuw geprobeerd als hij nog bezet is")
+
+# ============================================================================= minder KDE in de schil (2026-11-30) ===
+# Het opstartscherm (KSplash): de laatste stap 'desktop' kwam van plasmashell. Zonder die stap bleef het BugOS-
+# opstartscherm tot systemd het na 40 s stopte. Nu zegt de taakbalk het bij zijn eerste beeld, één keer.
+klopt(schil.klaar == 1, f"opstartscherm: de taakbalk zegt één keer dat hij er staat (bureaubladKlaar: {schil.klaar}x)")
+klopt('"setStage"' in schil_cpp.replace("QStringLiteral(", "") and "org.kde.KSplash" in schil_cpp
+      and "desktop" in schil_cpp, "opstartscherm: de schil stuurt KSplash setStage('desktop'), zoals plasmashell deed")
+
+# ------------------------------------------------------------------------------------------- Win+P: de schermkeuze
+def uitgang(id_, naam, soort, aan, x, breed, hoog, schaal=1.0, prio=1, kopie=0, stand_id="1"):
+    """Eén scherm zoals 'kscreen-doctor -j' het geeft (libkscreen 6.8 ConfigSerializer::serializeOutput)."""
+    return {"id": id_, "name": naam, "type": soort, "connected": True, "enabled": aan, "priority": prio,
+            "pos": {"x": x, "y": 0}, "scale": schaal, "rotation": 1, "currentModeId": stand_id,
+            "preferredModes": [stand_id], "replicationSource": kopie, "size": {"width": breed, "height": hoog},
+            "modes": [{"id": stand_id, "name": f"{breed}x{hoog}@60", "refreshRate": 60.0,
+                       "size": {"width": breed, "height": hoog}}]}
+
+
+def kscreen(*uitgangen):
+    return json.dumps({"outputs": list(uitgangen)})
+
+
+LAPTOP = uitgang(1, "eDP-1", 7, True, 0, 1920, 1200, 1.25, 1)
+TV = uitgang(2, "HDMI-A-1", 6, True, 1536, 1920, 1080, 1.0, 2, stand_id="13")
+TV_KOPIE = dict(TV, pos={"x": 0, "y": 0}, replicationSource=1)
+TV_UIT = dict(TV, enabled=False)
+skv = venster("schermKeuze")
+
+
+def toets(sleutel):
+    """Een toets op de schermkeuze (rechtstreeks naar het onderdeel dat de toetsen afhandelt)."""
+    from PySide6.QtCore import QEvent
+    doel = skv.findChild(QObject, "schermKeuzeToetsen")
+    app.sendEvent(doel, QKeyEvent(QEvent.Type.KeyPress, sleutel, Qt.KeyboardModifier.NoModifier))
+    wacht(50)
+
+
+def zet_stappen():
+    return [a[1:] for a, k in opdracht.uitgevoerd if k == "schermkeuze-zet"]
+
+
+def item_met_naam(start, naam):
+    """Een onderdeel op objectName in de boom van zichtbare onderdelen (childItems). findChild vindt wat een Repeater
+    maakt niet: die onderdelen hangen in Qt niet als 'kind' onder hun ouder."""
+    for kind_ in start.childItems():
+        if kind_.objectName() == naam:
+            return kind_
+        gevonden = item_met_naam(kind_, naam)
+        if gevonden is not None:
+            return gevonden
+    return None
+
+
+def tegel(sleutel):
+    return item_met_naam(skv.contentItem(), "schermTegel-" + sleutel)
+
+
+opdracht.schermen_json = kscreen(LAPTOP, TV)
+opdracht.uitgevoerd.clear()
+schermkeuze.tonen.emit()
+wacht(200)
+klopt(skv is not None and skv.isVisible() and (["kscreen-doctor", "-j"], "schermkeuze-lees") in opdracht.uitgevoerd,
+      "Win+P: de schermkeuze gaat open en leest de schermen (kscreen-doctor -j)")
+klopt(skv.property("huidig") == "uitbreiden" and skv.property("gekozen") == 2 and skv.property("kan"),
+      f"Win+P: 'uitbreiden' is nu de stand, de focus staat daar ({skv.property('huidig')}, {skv.property('gekozen')})")
+klopt(("rechts", 8) in schil.lagen and venster("vangnet").isVisible(),
+      "Win+P: rechtsonder boven de taakbalk (zoals Windows 11), en een klik ernaast sluit hem")
+def tegel_tekst(sleutel, veld):
+    t = tegel(sleutel).property("t")
+    return (t.toVariant() if hasattr(t, "toVariant") else t)[veld]
+
+
+teksten = [tegel_tekst(s, "kop") for s in ("eerste", "kopie", "uitbreiden", "tweede")]
+klopt(teksten in (["Alleen scherm 1", "Hetzelfde beeld", "Uitbreiden", "Alleen scherm 2"],
+                  ["Only screen 1", "Duplicate", "Extend", "Only screen 2"]),
+      f"Win+P: vier BugOS-tegels, geen KDE-woorden ({teksten})")
+klopt(tegel("uitbreiden").property("nu") and not tegel("kopie").property("nu"),
+      "Win+P: de tegel van de stand van nu heeft een vinkje")
+uitleg_eerste = tegel_tekst("eerste", "uitleg")
+klopt(uitleg_eerste in ("Ingebouwd scherm", "Built-in screen"), f"Win+P: scherm 1 is het ingebouwde scherm ({uitleg_eerste})")
+if FOTO:
+    skv.grabWindow().save(f"{FOTO}/schermkeuze.png")
+# Nog een keer Win+P terwijl hij open is: de volgende tegel (zoals in Windows); pijltjes doen hetzelfde.
+schermkeuze.tonen.emit()
+wacht(50)
+klopt(skv.isVisible() and skv.property("gekozen") == 3, f"Win+P nog een keer: de volgende tegel ({skv.property('gekozen')})")
+toets(Qt.Key.Key_Left)
+klopt(skv.property("gekozen") == 2, "Win+P: pijltje links gaat terug")
+# 1: alleen scherm 1 (blind te doen als de tv uit staat).
+opdracht.uitgevoerd.clear()
+toets(Qt.Key.Key_1)
+klopt(not skv.isVisible() and zet_stappen() == [["output.eDP-1.enable", "output.eDP-1.mirror.none",
+                                                  "output.eDP-1.position.0,0", "output.HDMI-A-1.disable",
+                                                  "output.eDP-1.primary"]],
+      f"Win+P, 1: alleen scherm 1 aan, de tv uit (zoals Instellingen) ({zet_stappen()})")
+# Hetzelfde beeld, met Enter op de tegel.
+opdracht.uitgevoerd.clear()
+schermkeuze.tonen.emit()
+wacht(100)
+toets(Qt.Key.Key_Left)   # van 'uitbreiden' (2) naar 'hetzelfde beeld' (1)
+toets(Qt.Key.Key_Return)
+klopt(zet_stappen() == [["output.eDP-1.enable", "output.eDP-1.mirror.none", "output.HDMI-A-1.enable",
+                         "output.HDMI-A-1.mirror.eDP-1"]],
+      f"Win+P: hetzelfde beeld (de tv doet het ingebouwde scherm na) ({zet_stappen()})")
+# Wat nu al geldt, nog een keer kiezen: niets doen.
+opdracht.uitgevoerd.clear()
+schermkeuze.tonen.emit()
+wacht(100)
+toets(Qt.Key.Key_3)
+klopt(zet_stappen() == [] and not skv.isVisible(), "Win+P: kies je wat al zo staat, dan gebeurt er niets (en hij gaat dicht)")
+# Mislukt (kscreen-doctor geeft altijd code 0, maar zegt 'failed'): een BugOS-melding.
+opdracht.schermen_json = kscreen(LAPTOP, TV_KOPIE)
+opdracht.zet_uitvoer = "applying config failed! Something went wrong\n"
+meldingen.eigen.clear()
+schermkeuze.tonen.emit()
+wacht(100)
+klopt(skv.property("huidig") == "kopie", "Win+P: hetzelfde beeld wordt herkend (replicationSource)")
+roep(skv, "kies", 2)
+wacht(100)
+klopt(len(zet_stappen()) == 1 and "output.HDMI-A-1.mirror.none" in zet_stappen()[0]
+      and any(k in ("Het scherm veranderen lukte niet", "Changing the display did not work") for k, _t, _i in meldingen.eigen),
+      f"Win+P: lukt het niet, dan zegt een BugOS-melding dat ({meldingen.eigen})")
+opdracht.zet_uitvoer = "Enabling output 1\n"
+# Eén scherm: niets te kiezen, en dat staat er in gewone woorden.
+opdracht.uitgevoerd.clear()
+opdracht.schermen_json = kscreen(LAPTOP)
+schermkeuze.tonen.emit()
+wacht(100)
+uitleg = skv.findChild(QObject, "schermKeuzeUitleg").property("text")
+klopt(not skv.property("kan") and ("één scherm" in uitleg or "one screen" in uitleg), f"Win+P met één scherm: zeggen wat er is ({uitleg})")
+if FOTO:
+    skv.grabWindow().save(f"{FOTO}/schermkeuze-een-scherm.png")
+toets(Qt.Key.Key_4)
+klopt(zet_stappen() == [], "Win+P met één scherm: een tegel kiezen doet niets")
+# kscreen-doctor is er niet (of geeft niets): geen tegels, wel uitleg.
+opdracht.schermen_json, opdracht.schermen_code = "", 127
+schermkeuze.tonen.emit()
+wacht(100)
+uitleg = skv.findChild(QObject, "schermKeuzeUitleg").property("text")
+klopt("lukte niet" in uitleg or "Could not" in uitleg, f"Win+P: schermen lezen lukt niet: dat staat er ({uitleg})")
+QMetaObject.invokeMethod(root, "sluitAlles")
+opdracht.schermen_code = 0
+# Blind: Win+P en meteen 1, nog voordat kscreen-doctor geantwoord heeft (de tv staat uit en je ziet niets).
+opdracht.schermen_json = kscreen(dict(LAPTOP, enabled=False), dict(TV, pos={"x": 0, "y": 0}, priority=1))
+opdracht.schermen_wacht = True
+opdracht.uitgevoerd.clear()
+schermkeuze.tonen.emit()
+wacht(50)
+toets(Qt.Key.Key_1)
+klopt(not skv.isVisible() and zet_stappen() == [], "Win+P, 1 vóór de schermen gelezen zijn: dicht, en het wacht")
+opdracht.geef_schermen()
+wacht(100)
+klopt(zet_stappen() == [["output.eDP-1.enable", "output.eDP-1.mode.1", "output.eDP-1.mirror.none",
+                         "output.eDP-1.position.0,0", "output.HDMI-A-1.disable", "output.eDP-1.primary"]],
+      f"Win+P, 1 blind: zodra de schermen gelezen zijn, gaat het ingebouwde scherm weer aan ({zet_stappen()})")
+opdracht.schermen_wacht = False
+# 'Meer instellingen' gaat naar Instellingen > Scherm (niet naar KDE Systeeminstellingen).
+opdracht.schermen_json = kscreen(LAPTOP, TV)
+opdracht.uitgevoerd.clear()
+schermkeuze.tonen.emit()
+wacht(100)
+skv.findChild(QObject, "schermKeuzeMeer").geklikt.emit()
+wacht(50)
+klopt((["bugos-start-data", "--start", "instelling:scherm"], "") in opdracht.uitgevoerd and not skv.isVisible(),
+      "Win+P: 'Meer instellingen' opent Instellingen > Scherm")
+schermkeuze.tonen.emit()
+wacht(100)
+schermkeuze.verbergen.emit()
+wacht(50)
+klopt(not skv.isVisible(), "Win+P: hideOsd (KDE) sluit de schermkeuze")
+
+# De rekenregels van Win+P (schermkeuze.js) en van Instellingen > Scherm (bugos_config_scherm.py) geven dezelfde
+# stappen: zo doen Win+P en Instellingen precies hetzelfde.
+from PySide6.QtQml import QJSEngine  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "system_files" / "usr" / "lib" / "bugos" / "python"))
+try:
+    import bugos_config as bi  # noqa: E402
+except Exception as e:  # noqa: BLE001  (zonder de Python-modules: dan alleen de JS-kant)
+    bi = None
+    print(f"(bugos_config laadt niet hier: {e})")
+js = QJSEngine()
+js.evaluate((SHELL / "schermkeuze.js").read_text().replace(".pragma library", ""), "schermkeuze.js")
+SK = js.globalObject()
+
+
+def jsroep(naam, *args):
+    """Een functie uit schermkeuze.js; een Python-waarde gaat eerst naar JS (een JS-waarde blijft wat hij is)."""
+    from PySide6.QtQml import QJSValue
+    return SK.property(naam).call([a if isinstance(a, QJSValue) else js.toScriptValue(a) for a in args])
+
+
+DRIE = uitgang(3, "DP-1", 14, True, 3456, 2560, 1440, 1.0, 3, stand_id="21")
+gevallen = {
+    "naast elkaar": kscreen(LAPTOP, TV),
+    "tv uit": kscreen(LAPTOP, TV_UIT),
+    "hetzelfde beeld": kscreen(LAPTOP, TV_KOPIE),
+    "over elkaar": kscreen(LAPTOP, dict(TV, pos={"x": 0, "y": 0})),
+    "laptop uit": kscreen(dict(LAPTOP, enabled=False), dict(TV, pos={"x": 0, "y": 0}, priority=1)),
+    "drie": kscreen(LAPTOP, TV, DRIE),
+    "half beeldpunt": kscreen(uitgang(1, "eDP-1", 7, True, 0, 1365, 768, 2.0, 1), dict(TV, enabled=False)),
+}
+verschil = []
+for naam, tekst in gevallen.items():
+    lijst_js = jsroep("leesSchermen", tekst)
+    if bi is not None:
+        lijst_py = bi.lees_beeldschermen(tekst)
+        paren = [("uitbreiden", bi.stappen_uitbreiden(lijst_py), jsroep("stappenUitbreiden", lijst_js)),
+                 ("kopie", bi.stappen_kopie(lijst_py), jsroep("stappenKopie", lijst_js)),
+                 ("stand", bi.schermstand(lijst_py), jsroep("stand", lijst_js))]
+        for s in lijst_py:
+            paren.append((f"alleen {s.naam}", bi.stappen_alleen(lijst_py, s.naam),
+                          jsroep("stappenAlleen", lijst_js, s.naam)))
+        for wat, py, j in paren:
+            j = j.toVariant()
+            if py != j:
+                verschil.append(f"{naam}/{wat}: Python {py} JS {j}")
+    # Elke tegel geeft stappen die door de controle komen (kscreen-doctor krijgt niets anders).
+    if lijst_js.property("length").toInt() >= 2:
+        for t_ in ("eerste", "kopie", "uitbreiden", "tweede"):
+            stappen = jsroep("stappenVoor", t_, lijst_js)
+            if not jsroep("geldigeStappen", stappen).toBool():
+                verschil.append(f"{naam}/{t_}: ongeldige stappen {stappen.toVariant()}")
+klopt(not verschil, f"Win+P en Instellingen > Scherm maken dezelfde stappen ({len(gevallen)} gevallen) {verschil[:2]}")
+# Scherm 2 is (zoals in Instellingen: het ingebouwde eerst, dan op aansluiting) DP-1, en wordt het nieuwe hoofdscherm.
+drie = jsroep("stappenVoor", "tweede", jsroep("leesSchermen", gevallen["drie"])).toVariant()
+klopt(drie[-2:] == ["output.eDP-1.disable", "output.DP-1.primary"]
+      and "output.DP-1.position.0,0" in drie and "output.HDMI-A-1.position.2560,0" in drie,
+      f"Win+P bij drie schermen: 'alleen de andere' zet scherm 1 uit en de rest naast elkaar vanaf 0,0 ({drie})")
+klopt(not jsroep("geldigeStappen", ["output.eDP-1.enable", "--help"]).toBool()
+      and not jsroep("geldigeStappen", ["output.a.b.enable"]).toBool()
+      and not jsroep("geldigeStappen", []).toBool(),
+      "Win+P: kscreen-doctor krijgt nooit een optie of een vreemde naam (de stappen worden nagekeken)")
+klopt(jsroep("misgegaan", 0, "applying config failed! x").toBool() and jsroep("misgegaan", 0, "Output with name X not found.").toBool()
+      and not jsroep("misgegaan", 0, "Enabling output 1").toBool() and jsroep("misgegaan", 127, "").toBool(),
+      "Win+P: 'failed' of 'not found' van kscreen-doctor telt als mislukt (het geeft altijd code 0)")
+
+# ---------------------------------------------------------------------------------- meldingen: even stil, portaal
+# Een app deelt je scherm (xdg-desktop-portal-kde vraagt Inhibit): het meldingencentrum zegt dat in gewone woorden.
+centrum = venster("meldingenCentrum")
+meldingen.zet_stil(True, "Firefox")
+meldingen.zet_geschiedenis([
+    {"id": 31, "app": "Firefox", "icoon": "melding:1", "kop": "Download klaar", "tekst": "rapport.pdf is gedownload.",
+     "knoppen": [{"sleutel": "knop0", "tekst": "Openen"}], "standaard": True, "dringend": False, "tijd": "10:02",
+     "bron": "portaal"}], 1)
+QMetaObject.invokeMethod(root, "toon", Q_ARG("QVariant", "meldingen"), Q_ARG("QVariant", None))
+wacht(200)
+regel = centrum.findChild(QObject, "stilRegel")
+klopt(regel is not None and regel.property("visible") and "Firefox" in regel.findChildren(QObject)[0].property("text"),
+      "meldingencentrum: 'meldingen staan even stil, op vraag van Firefox'")
+if FOTO:
+    centrum.grabWindow().save(f"{FOTO}/meldingencentrum-stil.png")
+meldingen.zet_stil(False)
+wacht(50)
+klopt(not regel.property("visible"), "meldingencentrum: weer gewoon, dan is die regel weg")
+QMetaObject.invokeMethod(root, "sluitAlles")
+# Een kaartje van een Flatpak-app via het portaal (Firefox): het pictogram is een beeld uit het geheugen (melding:<n>).
+meldingen.zet([{"id": 32, "app": "Firefox", "icoon": "melding:2", "kop": "Nieuw bericht van Sanne",
+                "tekst": "Hoe laat zie je de tandarts morgen?", "knoppen": [{"sleutel": "knop0", "tekst": "Beantwoorden"},
+                                                                          {"sleutel": "knop1", "tekst": "Later"}],
+                "standaard": True, "dringend": False, "bron": "portaal"}])
+wacht(200)
+klopt(meld_v.isVisible(), "een melding van een Flatpak-app (via het portaal) is een gewoon BugOS-kaartje")
+if FOTO:
+    meld_v.grabWindow().save(f"{FOTO}/melding-portaal.png")
+meldingen.acties.clear()
+meld_v.contentItem().childItems()[0].childItems()[0].actie.emit("knop0")
+wacht(50)
+klopt(meldingen.acties == [(32, "knop0")], "een knop op een portaal-kaartje gaat naar de meldingendienst (die geeft hem door)")
 
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")

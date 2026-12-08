@@ -38,7 +38,7 @@ from PySide6.QtCore import (QDateTime, QEasingCurve, QEvent, QLocale, QObject, Q
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QCursor, QFont, QFontMetricsF, QIcon, QImage,  # noqa: E402
                            QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap)
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer, QVideoSink  # noqa: E402
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QFrame,  # noqa: E402
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFrame,  # noqa: E402
                                QGraphicsOpacityEffect, QHBoxLayout, QLineEdit, QListView, QListWidget,
                                QListWidgetItem, QMenu, QPushButton, QSizePolicy, QStackedWidget, QStyle,
                                QStyledItemDelegate, QVBoxLayout, QWidget)
@@ -1401,8 +1401,8 @@ class Videos(QWidget):
 
     def map_toevoegen(self, map_: str | None = None) -> None:
         if map_ is None:
-            map_ = QFileDialog.getExistingDirectory(self, t("Map met video's kiezen", "Choose a folder with videos"),
-                                                    str(Path.home()))
+            import bugos_kiezer as kiezer   # the BugOS file chooser (in the style of Files), not KDE's
+            map_ = kiezer.kies_map(self, t("Map met video's kiezen", "Choose a folder with videos"), str(Path.home()))
         if not map_:
             return
         map_ = os.path.abspath(map_)
@@ -1446,7 +1446,8 @@ class Videos(QWidget):
 
     def kies_bestand(self) -> None:
         begin = os.path.dirname(self.huidig) if self.huidig else str(videomap())
-        pad, _f = QFileDialog.getOpenFileName(self, t("Een video openen", "Open a video"), begin, video_filter())
+        import bugos_kiezer as kiezer   # the BugOS file chooser (in the style of Files), not KDE's
+        pad = kiezer.kies_bestand(self, t("Een video openen", "Open a video"), begin, video_filter())
         if pad:
             self.open_video(pad)
 
@@ -1769,9 +1770,10 @@ class Videos(QWidget):
 
     def ondertitel_kiezen(self) -> None:
         begin = os.path.dirname(self.huidig) if self.huidig else str(Path.home())
-        pad, _f = QFileDialog.getOpenFileName(self, t("Ondertitels kiezen", "Choose subtitles"), begin,
-                                              t("Ondertitels (*.srt *.vtt);;Alle bestanden (*)",
-                                                "Subtitles (*.srt *.vtt);;All files (*)"))
+        import bugos_kiezer as kiezer   # the BugOS file chooser (in the style of Files), not KDE's
+        pad = kiezer.kies_bestand(self, t("Ondertitels kiezen", "Choose subtitles"), begin,
+                                  t("Ondertitels (*.srt *.vtt);;Alle bestanden (*)",
+                                    "Subtitles (*.srt *.vtt);;All files (*)"))
         if pad:
             if all(p != pad for p, _n in self.ondertitels):
                 self.ondertitels.append((pad, os.path.basename(pad)))

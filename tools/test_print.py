@@ -326,7 +326,7 @@ import gi; gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib
 conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 what, title = sys.argv[1], sys.argv[2]
-NAME, PATH, IFACE = "org.freedesktop.impl.portal.desktop.bugos", "/org/freedesktop/portal/desktop", "org.freedesktop.impl.portal.Print"
+NAME, PATH, IFACE = "org.freedesktop.impl.portal.desktop.bugosprint", "/org/freedesktop/portal/desktop", "org.freedesktop.impl.portal.Print"
 handle = "/org/freedesktop/portal/desktop/request/1_1/t" + str(os.getpid())
 if what == "prepare":
     v = conn.call_sync(NAME, PATH, IFACE, "PreparePrint", GLib.Variant("(osssa{sv}a{sv}a{sv})", (handle, "org.app", "", title,
@@ -413,11 +413,13 @@ else:
 
 print("== 5. in the image")
 SF = ROOT / "system_files"
-portal = (SF / "usr/share/xdg-desktop-portal/portals/bugos.portal").read_text()
-klopt("org.freedesktop.impl.portal.Print" in portal and "org.freedesktop.impl.portal.FileChooser" in portal,
-      "bugos.portal: FileChooser and Print")
-style = (ROOT / "build_files/style.sh").read_text()
-klopt("org.freedesktop.impl.portal.Print=bugos;kde" in style, "style.sh: Print first bugos, then kde")
+portal = (SF / "usr/share/xdg-desktop-portal/portals/bugosprint.portal").read_text()
+service = (SF / "usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.bugosprint.service").read_text()
+klopt("DBusName=org.freedesktop.impl.portal.desktop.bugosprint" in portal
+      and "Interfaces=org.freedesktop.impl.portal.Print;" in portal and "Exec=/usr/libexec/bugos-portal" in service,
+      "bugosprint.portal: only Print, served by bugos-portal")
+conf = (SF / "etc/xdg-desktop-portal/kde-portals.conf").read_text()
+klopt("org.freedesktop.impl.portal.Print=bugosprint;kde;" in conf.splitlines(), "kde-portals.conf: Print first bugosprint, then kde")
 klopt(os.access(SF / "usr/bin/bugos-print", os.X_OK)
       and "NoDisplay=true" in (SF / "usr/share/applications/bugos-print.desktop").read_text(),
       "bugos-print is executable and not in the start menu")

@@ -36,7 +36,7 @@ from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, Q
 from PySide6.QtPdf import QPdfBookmarkModel, QPdfDocument, QPdfLinkModel, QPdfSearchModel  # noqa: E402
 from PySide6.QtPdfWidgets import QPdfView  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog,  # noqa: E402
-                               QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QListWidget,
+                               QFrame, QGridLayout, QHBoxLayout, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QSplitter,
                                QStackedWidget, QTabBar, QTreeView, QVBoxLayout, QWidget)
 
@@ -1937,9 +1937,10 @@ class PdfLezer(QWidget):
     def openen(self) -> None:
         b = self.blad()
         begin = str(b.pad.parent) if b else str(documenten())
-        paden, _f = QFileDialog.getOpenFileNames(self, t("PDF openen", "Open PDF"), begin,
-                                                 f"{t('PDF-bestanden', 'PDF files')} (*.pdf *.PDF);;"
-                                                 f"{t('Alle bestanden', 'All files')} (*)")
+        import bugos_kiezer as kiezer   # the BugOS file chooser (in the style of Files), not KDE's
+        paden = kiezer.kies_bestanden(self, t("PDF openen", "Open PDF"), begin,
+                                      f"{t('PDF-bestanden', 'PDF files')} (*.pdf *.PDF);;"
+                                      f"{t('Alle bestanden', 'All files')} (*)")
         for pad in paden:
             self.open_pad(pad)
 
@@ -2483,8 +2484,9 @@ class PdfLezer(QWidget):
                 return False
             plat = d.plat()
         voorstel = b.pad.parent / pe.edited_name(b.pad, getekend)
-        pad, _f = QFileDialog.getSaveFileName(self, t("Opslaan als", "Save as"), str(voorstel),
-                                              f"{t('PDF-bestanden', 'PDF files')} (*.pdf *.PDF)")
+        import bugos_kiezer as kiezer   # the BugOS file chooser, not KDE's
+        pad = kiezer.bewaar_als(self, t("Opslaan als", "Save as"), str(voorstel),
+                                f"{t('PDF-bestanden', 'PDF files')} (*.pdf *.PDF)")
         if not pad:
             return False
         doel = Path(pad)

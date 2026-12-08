@@ -23,7 +23,7 @@ from bugos_ui import K, Knop, StreepKnop, kleur, lijn_icoon, maak_app, start, t 
 from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer, QUrl  # noqa: E402
 from PySide6.QtGui import (QColor, QDesktopServices, QGuiApplication, QIcon, QImage, QKeySequence, QPainter,  # noqa: E402
                            QPainterPath, QPen, QShortcut)
-from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,  # noqa: E402
                                QLabel, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
 DIM = QColor(10, 10, 14, 120)          # het donkere waas over wat je niet kiest
@@ -674,8 +674,11 @@ class Bewerker(QWidget):
         if self.doek.beeld.isNull():
             return
         begin = str(self.pad) if self.pad else str(kn.map_schermafbeeldingen())
-        pad, _ = QFileDialog.getSaveFileName(self, t("Opslaan als", "Save as"), begin,
-                                             t("Afbeelding (*.png *.jpg)", "Image (*.png *.jpg)"))
+        # De BugOS-bestandskiezer (pas hier geladen: knippen moet snel starten). Hij vraagt zelf 'Vervangen?' en zet
+        # .png achter een naam zonder soort; .jpeg telt ook als foto (anders werd 'foto.jpeg' 'foto.jpeg.png').
+        import bugos_kiezer as kiezer
+        pad = kiezer.bewaar_als(self, t("Opslaan als", "Save as"), begin,
+                                t("Afbeelding (*.png *.jpg *.jpeg)", "Image (*.png *.jpg *.jpeg)"))
         if not pad:
             return
         if not pad.lower().endswith((".png", ".jpg", ".jpeg")):
@@ -734,16 +737,44 @@ def ikoonknop(icoon: str, uitleg: str, doe) -> QPushButton:
 ACTIEF: dict[str, object] = {}   # het bevroren scherm dat nu open is (één tegelijk)
 
 
+def geen_foto(bewerker: Bewerker | None) -> None:
+    """De foto van het scherm lukte niet (Spectacle, de stille motor, gaf een fout, deed er te lang over, of gaf een leeg
+    bestand). Vroeger opende dan KDE's eigen schermafbeelding (spectacle --region): een KDE-venster met Engelse
+    knoppen, dat meestal om dezelfde reden ook niet werkte. Nu een gewone BugOS-vraag, zodat Print Screen nooit
+    'niets' doet: nog een keer proberen, of sluiten.
+
+    - Kwam je via 'Nieuw' in de bewerker (er is al een knipsel), dan komt die bewerker eerst terug: het vorige knipsel
+      blijft (zoals bij stoppen na 'Nieuw', zie klaar() in knippen), en de vraag staat erbovenop. Opnieuw proberen gaat
+      dan net als de knop 'Nieuw'.
+    - Anders start 'Opnieuw proberen' een nieuw Knipprogramma, en stopt dit programma. Niet hier opnieuw beginnen: als
+      de vraag dichtgaat, is er geen venster meer open, en dan stopt dit programma (klembord_vasthouden: Qt meldt
+      'laatste venster dicht' ook bij een dialoog, nagekeken met Qt 6.12)."""
+    vorig = bewerker if bewerker is not None and bewerker.pad is not None else None
+    if vorig is not None:
+        vorig.show()
+    opnieuw = bugos_ui.vraag_ja(
+        vorig, t("Schermafbeelding lukte niet", "Screenshot did not work"),
+        t("Het Knipprogramma kon geen foto van je scherm maken. Probeer het nog een keer. Lukt het steeds niet? Start "
+          "je computer dan opnieuw op.",
+          "The Snipping Tool could not take a picture of your screen. Try again. Does it keep failing? Then restart "
+          "your computer."),
+        t("Opnieuw proberen", "Try again"), t("Sluiten", "Close"))
+    if opnieuw and vorig is not None:
+        vorig.nieuw_knipsel(0)
+    elif opnieuw:
+        start("bugos-knip")
+    if vorig is None:
+        QApplication.instance().quit()
+
+
 def knippen(bewerker: Bewerker | None) -> None:
     """Foto maken, het scherm bevriezen, en het knipsel naar de bewerker (een nieuwe, of de bestaande)."""
     app = QApplication.instance()
     werk = kn.werkmap()
     foto_pad = werk / "scherm.png"
     if not kn.vang_alles(foto_pad):
-        # Zonder foto: KDE's eigen schermafbeelding, zodat Print Screen nooit 'niets' doet.
-        start("spectacle", "--region")
-        if bewerker is None or not bewerker.isVisible():
-            app.quit()
+        # Zonder foto: een BugOS-vraag (opnieuw proberen of sluiten), niet KDE's eigen schermafbeelding.
+        geen_foto(bewerker)
         return
     foto = QImage(str(foto_pad))
     try:
@@ -752,8 +783,8 @@ def knippen(bewerker: Bewerker | None) -> None:
     except OSError:
         pass
     if foto.isNull():
-        start("spectacle", "--region")
-        app.quit()
+        # Een bestand dat geen plaatje is (leeg of half geschreven): net zo.
+        geen_foto(bewerker)
         return
 
     def klaar(beeld: QImage | None) -> None:

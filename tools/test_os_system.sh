@@ -33,7 +33,11 @@ draai() {
 }
 # shellcheck disable=SC2034  # code wordt gelezen in de controles (via eval)
 code=0
-for p in notify-send kdialog pkexec systemctl; do nep "$p" 'exit 0'; done
+# Het BugOS-vraagvenster (bugos-vraag; vraag, fout en info in lib.sh) is een nep-versie: lib.sh neemt BUGOS_VRAAG.
+# Zo opent een test nooit een echt venster (dat zou op een klik blijven wachten). Waar een controle wil zien wat er
+# gezegd werd, schrijft de nep zijn soort en tekst op ("fout <tekst>").
+export BUGOS_VRAAG="$TMP/bin/bugos-vraag"
+for p in notify-send bugos-vraag pkexec systemctl; do nep "$p" 'exit 0'; done
 nep id 'echo 0'   # doe alsof we beheerder zijn, dan vraagt bugos-updates geen wachtwoord
 
 # U005: "Nu updaten" mag niet "klaar" zeggen als de systeem-update mislukt.
@@ -261,11 +265,18 @@ klopt '[ "$code" -eq 0 ]' "U192: met internet maar kijken lukt niet: morgen weer
 nep skopeo 'echo sha256:bb'
 nep notify-send 'echo nu'
 nep pkexec 'exit 126'
-nep kdialog 'echo "$*" >>"'"$TMP"'/kdialog-log"'
-: >"$TMP/kdialog-log"
+nep bugos-vraag 'echo "$*" >>"'"$TMP"'/vensters-log"'
+: >"$TMP/vensters-log"
 draai bugos-updatecheck
-klopt '! grep -q "niet gelukt\|did not work" "$TMP/kdialog-log"' "U194: Annuleren bij het wachtwoord: geen 'De update is niet gelukt'"
-for p in notify-send kdialog pkexec; do nep "$p" 'exit 0'; done
+klopt '! grep -q "niet gelukt\|did not work" "$TMP/vensters-log"' "U194: Annuleren bij het wachtwoord: geen 'De update is niet gelukt'"
+# Mislukt de update echt (pkexec en bugos-updates geven 1), dan wel: een fout-venster van BugOS (rood uitroepteken,
+# knop Sluiten), en de updatecheck eindigt gewoon (geen nieuwe poging van systemd een half uur later).
+nep pkexec 'exit 1'
+: >"$TMP/vensters-log"
+draai bugos-updatecheck
+klopt 'grep -q "^fout The update did not work" "$TMP/vensters-log" && [ "$code" -eq 0 ]' \
+    "BugOS-vraagvenster: een mislukte update is een fout-venster ('The update did not work') ($code)"
+for p in notify-send bugos-vraag pkexec; do nep "$p" 'exit 0'; done
 rm -f "$TMP/bin/nmcli"
 nep skopeo 'exit 1'
 
@@ -299,12 +310,14 @@ kopie bugos-developer
 LOGBOEK_DEV="$TMP/thuis/.local/state/bugos/ontwikkelaar.log"
 nep flatpak 'exit 1'
 nep distrobox 'case "$1" in list) exit 0;; *) exit 1;; esac'
-nep kdialog 'echo "$*" >>"'"$TMP"'/vensters"'
+nep bugos-vraag 'echo "$*" >>"'"$TMP"'/vensters"'
 nep nmcli 'echo none'
 draai bugos-developer aan
 klopt '[ $code -ne 0 ] && [ "$(HOME="$TMP/thuis" XDG_CONFIG_HOME="$TMP/thuis/.config" bash "$TMP/bugos-developer" status)" = uit ]' \
     "ontwikkelaar: alles mislukt -> afsluitcode niet 0 en status uit"
 klopt 'grep -qi "not online" "$TMP/vensters" 2>/dev/null' "ontwikkelaar: mislukt en NetworkManager zegt 'none' -> 'You are not online'"
+klopt 'grep -q "^fout Setting up developer mode did not work" "$TMP/vensters" 2>/dev/null' \
+    "BugOS-vraagvenster: 'ontwikkelaarsmodus lukte niet' is een fout-venster (rood uitroepteken, knop Sluiten)"
 # Online (NetworkManager: full), maar VS Code lukt niet: dat zeggen, nooit 'Are you online?', en het logboek blijft.
 nep flatpak 'echo "error: Unable to load summary from remote flathub: Server returned status 503" >&2; exit 1'
 nep nmcli 'echo full'
@@ -381,7 +394,7 @@ create) { [ -e "'"$TMP"'/doos-er" ] || [ -e "'"$TMP"'/doos-bezig" ]; } && exit 1
     touch "'"$TMP"'/doos-bezig"; /usr/bin/sleep 2; touch "'"$TMP"'/doos-er"; rm -f "'"$TMP"'/doos-bezig";;
 esac; exit 0'
 : >"$TMP/vensters"
-nep kdialog 'echo "$*" >>"'"$TMP"'/vensters"'
+nep bugos-vraag 'echo "$*" >>"'"$TMP"'/vensters"'
 draai bugos-developer aan &
 /usr/bin/sleep 0.5
 draai bugos-developer aan
@@ -397,7 +410,7 @@ _uit=$?
 klopt '[ "$_uit" -eq 0 ] && [ $(( $(date +%s) - _t0 )) -lt 5 ]' "U270: 'uit' wacht niet op het draaiende doosje (het slot gaat niet mee)"
 pkill -f "/usr/bin/sleep 20" 2>/dev/null || true
 klopt '! grep -q "fedora-toolbox:latest" "$BIN/bugos-developer"' "U263: het dev-doosje gebruikt een vaste Fedora-versie, niet 'latest'"
-nep kdialog 'exit 0'
+nep bugos-vraag 'exit 0'
 
 # U018: qdbus6 bestaat niet op Fedora 44. Herstarten (Hulp) en KWin herladen (lichte stand) gaan via gdbus.
 nep gdbus 'echo "$*" >>"'"$TMP"'/dbus"'

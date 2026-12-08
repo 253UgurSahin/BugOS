@@ -237,7 +237,8 @@ klopt(os.access(ROOT / "system_files/usr/bin/bugos-tekens", os.X_OK), "bugos-tek
 STIJL = (ROOT / "build_files/style.sh").read_text(encoding="utf-8")
 klopt("verberg org.kde.kcharselect.desktop" in STIJL and "hernoem org.kde.kcharselect" not in STIJL,
       "KCharSelect blijft als reserve, verborgen")
-klopt("bugos-terminal bugos-tekens; do" in STIJL and "org.kde.plasma.emojier.desktop /usr/share/kglobalaccel" in STIJL,
+klopt("bugos-terminal bugos-tekens; do" in STIJL and "org.kde.plasma.emojier.desktop" in STIJL
+      and "kde_sneltoetsen_uit /usr/share/applications /usr/share/kglobalaccel" in STIJL,
       "Windows+punt: die van KDE's emojikiezer eraf, die van BugOS erop")
 klopt((ROOT / "system_files/usr/share/icons/BugOS/apps/scalable/bugos-tekens.svg").exists(), "een eigen pictogram")
 

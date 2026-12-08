@@ -33,7 +33,7 @@ from PySide6.QtCore import (QDateTime, QEvent, QFileInfo, QFileSystemWatcher, QL
                             QSize, Qt, QTimer, Signal)
 from PySide6.QtGui import (QAction, QColor, QFont, QFontDatabase, QKeySequence, QPainter, QTextCharFormat,  # noqa: E402
                            QTextCursor, QTextDocument, QTextOption)
-from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QFrame,  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFrame,  # noqa: E402
                                QGraphicsDropShadowEffect, QHBoxLayout, QLineEdit, QMenu, QMenuBar, QPlainTextEdit,
                                QProxyStyle, QPushButton, QSplitter, QStackedWidget, QStyle, QTabBar, QTextEdit,
                                QVBoxLayout,
@@ -1400,7 +1400,8 @@ class Teksteditor(QWidget):
     def openen(self) -> None:
         huidig = self.stapel.currentWidget()
         begin = str(huidig.pad.parent) if isinstance(huidig, Blad) and huidig.pad else str(documenten())
-        paden, _f = QFileDialog.getOpenFileNames(
+        import bugos_kiezer as kiezer   # the BugOS file chooser (in the style of Files), not KDE's
+        paden = kiezer.kies_bestanden(
             self, t("Openen", "Open"), begin,
             f"{t('Tekstbestanden', 'Text files')} ({TEKSTSOORTEN});;{t('Alle bestanden', 'All files')} (*)")
         self.open_paden(paden, melden=True)
@@ -1423,14 +1424,13 @@ class Teksteditor(QWidget):
             voorstel = str(blad.pad)
         else:
             voorstel = str(documenten() / te.standaard_naam(blad.tekst()))
-        d = QFileDialog(self, t("Opslaan als", "Save as"), voorstel,
-                        f"{t('Tekstbestanden', 'Text files')} (*.txt);;{t('Alle bestanden', 'All files')} (*)")
-        d.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
-        d.setDefaultSuffix("txt")
-        d.selectFile(voorstel)
-        if d.exec() != QDialog.DialogCode.Accepted or not d.selectedFiles():
+        # The chooser asks itself before replacing a file, and adds .txt when the Text files filter is chosen.
+        import bugos_kiezer as kiezer
+        gekozen = kiezer.bewaar_als(self, t("Opslaan als", "Save as"), voorstel,
+                                    f"{t('Tekstbestanden', 'Text files')} (*.txt);;{t('Alle bestanden', 'All files')} (*)")
+        if not gekozen:
             return False
-        return self._schrijf(blad, Path(d.selectedFiles()[0]))
+        return self._schrijf(blad, Path(gekozen))
 
     def alles_opslaan(self) -> None:
         for b in self.bladen():
@@ -1835,7 +1835,8 @@ class Teksteditor(QWidget):
     def map_openen(self) -> None:
         pad = self.blad().pad
         start_map = self.inst["map"] or (str(pad.parent) if pad else str(documenten()))
-        gekozen = QFileDialog.getExistingDirectory(self, t("Map openen", "Open folder"), start_map)
+        import bugos_kiezer as kiezer   # the BugOS file chooser, not KDE's
+        gekozen = kiezer.kies_map(self, t("Map openen", "Open folder"), start_map)
         if gekozen:
             self.zet_map(Path(gekozen))
 

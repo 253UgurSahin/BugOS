@@ -36,7 +36,7 @@ from PySide6.QtCore import (QItemSelectionModel, QMimeData, QRectF, QSize, QStan
                             QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QDrag, QFont, QIcon, QKeySequence, QPainter,  # noqa: E402
                            QPainterPath, QPen, QPixmap)
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QDialog, QFileDialog,  # noqa: E402
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QDialog,  # noqa: E402
                                QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu,
                                QProgressBar, QPushButton, QStackedWidget, QStyle,
                                QStyledItemDelegate, QStyleOptionViewItem, QTreeWidget, QTreeWidgetItem,
@@ -773,9 +773,10 @@ class Uitpakken(QWidget):
         if not os.path.isdir(begin):
             begin = str(Path.home())
         soorten = " ".join(f"*{e}" for e in up.DUBBEL + up.ENKEL)
-        pad, _f = QFileDialog.getOpenFileName(self, t("Archief openen", "Open archive"), begin,
-                                              f"{t('Archieven', 'Archives')} ({soorten});;"
-                                              f"{t('Alle bestanden', 'All files')} (*)")
+        import bugos_kiezer as kiezer   # the BugOS file chooser (in the style of Files), not KDE's
+        pad = kiezer.kies_bestand(self, t("Archief openen", "Open archive"), begin,
+                                  f"{t('Archieven', 'Archives')} ({soorten});;"
+                                  f"{t('Alle bestanden', 'All files')} (*)")
         if pad:
             self.open_pad(pad)
 
@@ -922,9 +923,9 @@ class Uitpakken(QWidget):
     def uitpakken_naar(self) -> None:
         if not self._kan_uitpakken():
             return
-        map_ = QFileDialog.getExistingDirectory(self, t("Waar moet de nieuwe map komen?",
-                                                        "Where should the new folder go?"),
-                                                str(self.archief.parent))
+        import bugos_kiezer as kiezer   # the BugOS file chooser (in the style of Files), not KDE's
+        map_ = kiezer.kies_map(self, t("Waar moet de nieuwe map komen?", "Where should the new folder go?"),
+                               str(self.archief.parent))
         if map_:
             self.alles_uitpakken(Path(map_))
 
@@ -932,7 +933,8 @@ class Uitpakken(QWidget):
         namen = self.gekozen_namen()
         if not namen or not self._kan_uitpakken():
             return
-        map_ = QFileDialog.getExistingDirectory(self, t("Uitpakken naar", "Extract to"), str(self.archief.parent))
+        import bugos_kiezer as kiezer   # the BugOS file chooser (in the style of Files), not KDE's
+        map_ = kiezer.kies_map(self, t("Uitpakken naar", "Extract to"), str(self.archief.parent))
         if not map_:
             return
         doel = Path(map_)
@@ -1139,7 +1141,8 @@ class Uitpakken(QWidget):
     # --------------------------------------------------------------------------------------------- inpakken
     def kies_om_in_te_pakken(self) -> None:
         begin = str(self.archief.parent) if self.archief else str(Path.home())
-        paden, _f = QFileDialog.getOpenFileNames(self, t("Wat moet erin?", "What goes in?"), begin)
+        import bugos_kiezer as kiezer   # the BugOS file chooser (in the style of Files), not KDE's
+        paden = kiezer.kies_bestanden(self, t("Wat moet erin?", "What goes in?"), begin)
         if paden:
             self.inpakken_als([Path(p) for p in paden])
 

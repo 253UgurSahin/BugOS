@@ -2,7 +2,9 @@
 # shellcheck disable=SC2016  # het blok voor dbus-run-session staat bewust tussen enkele aanhalingstekens
 # Test van bugos-shell (het echte C++-programma) op een eigen, tijdelijke D-Bus (dbus-run-session):
 #  - de meldingendienst (org.freedesktop.Notifications): servergegevens, een melding, sluiten, en 'niet storen';
-#  - de Meta-toets: KWin roept org.kde.plasmashell /PlasmaShell activateLauncherMenu aan, en dat lukt.
+#  - de Meta-toets: KWin roept org.kde.plasmashell /PlasmaShell activateLauncherMenu aan, en dat lukt;
+#  - het meldingenportaal van Flatpak-apps (de naam plasmanotify), jouw keuze per app, even stil (Inhibit);
+#  - Win+P (org.kde.kscreen.osdService, zoals de sneltoets van kscreen het vraagt), setWallpaper, en KSplash 'desktop'.
 # Er verandert niets aan je computer: een eigen sessiebus, een eigen tijdelijke configuratiemap.
 #
 #  - het systeemvak (fase 2): systeemvak-test naast bugos-shell (cmake -DBUGOS_TESTS=ON) speelt twee apps met een
@@ -16,13 +18,38 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 export ROOT BIN TMP
 
+# Nep-programma's die opschrijven wat de schil ze vraagt: kscreen-doctor (Win+P leest de schermen) en kwriteconfig6
+# (Instellingen leert een app kennen die een melding gaf). En een nep-app met een .desktop-bestand (het portaal zoekt
+# daar de naam van de app). Hier, buiten het blok tussen enkele aanhalingstekens: dan blijven de aanhalingstekens leesbaar.
+mkdir -p "$TMP/bin" "$TMP/share/applications"
+cat >"$TMP/bin/kscreen-doctor" <<EOF
+#!/usr/bin/bash
+echo "\$*" >> "$TMP/kscreen.log"
+echo '{"outputs": []}'
+EOF
+cat >"$TMP/bin/kwriteconfig6" <<EOF
+#!/usr/bin/bash
+echo "\$*" >> "$TMP/kw.log"
+EOF
+chmod +x "$TMP/bin/kscreen-doctor" "$TMP/bin/kwriteconfig6"
+printf '[Desktop Entry]\nType=Application\nName=Voorbeeld\nIcon=org.example.App\nExec=x\n' \
+    >"$TMP/share/applications/org.example.App.desktop"
+# Een klein beeld (het BugOS-pictogram, 32 px) als bytes in GVariant-tekst, voor een pictogram 'bytes' via het portaal.
+BYTES="[byte $(od -An -v -tx1 "$ROOT/branding/png/bugos-icon-32.png" | tr -s ' \n' ' ' | sed 's/^ //; s/ $//; s/ /, 0x/g; s/^/0x/')]"
+export BYTES
+
 dbus-run-session -- bash -c '
 fouten=0
 klopt() { if eval "$1"; then echo "OK    $2"; else echo "FOUT  $2"; fouten=$((fouten + 1)); fi; }
-mkdir -p "$TMP/config"
-export XDG_CONFIG_HOME="$TMP/config" QT_QPA_PLATFORM=offscreen
+mkdir -p "$TMP/config" "$TMP/data"
+export XDG_CONFIG_HOME="$TMP/config" XDG_DATA_HOME="$TMP/data" XDG_DATA_DIRS="$TMP/share" QT_QPA_PLATFORM=offscreen
 export BUGOS_ACHTERGROND_PAKKET="$ROOT/system_files/usr/share/wallpapers/bugos"
-"$BIN" --qml "$ROOT/system_files/usr/share/bugos/shell/Shell.qml" --stop-na 8000 >"$TMP/uit" 2>"$TMP/fout" &
+export PATH="$TMP/bin:$PATH"   # de nep-programma s (zie boven het blok)
+# Het opstartscherm (KSplash): kijk mee of de schil setStage desktop stuurt (er is hier geen KSplash: de aanroep
+# mislukt, maar dbus-monitor ziet hem wel).
+dbus-monitor --session "type=method_call,interface=org.kde.KSplash" >"$TMP/ksplash" 2>&1 &
+ksplashmon=$!
+"$BIN" --qml "$ROOT/system_files/usr/share/bugos/shell/Shell.qml" --stop-na 15000 >"$TMP/uit" 2>"$TMP/fout" &
 pid=$!
 for _ in $(seq 100); do
     gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
@@ -40,6 +67,37 @@ klopt "[ \"\$id\" -ge 1 ]" "meldingen: Notify geeft een nummer ($id)"
 id2="$($N --method org.freedesktop.Notifications.Notify test "$id" "" Kop2 Tekst "[]" "{}" 5000 | sed -n "s/.*uint32 \([0-9]*\).*/\1/p")"
 klopt "[ \"\$id2\" = \"\$id\" ]" "meldingen: replaces_id vervangt dezelfde melding"
 $N --method org.freedesktop.Notifications.CloseNotification "$id" >/dev/null
+
+# --- Meldingen van Flatpak-apps (Firefox) via het meldingenportaal. kde-portals.conf stuurt ze naar plasmanotify; zonder
+# plasmashell had niemand die naam en gingen ze stil verloren. De schil neemt hem (alleen als hij het bureaublad is).
+heeft() { gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+    --method org.freedesktop.DBus.NameHasOwner "$1" 2>/dev/null | grep -q true; }
+for _ in $(seq 40); do heeft org.freedesktop.impl.portal.desktop.plasmanotify && break; sleep 0.05; done
+klopt "heeft org.freedesktop.impl.portal.desktop.plasmanotify" "portaal: de naam plasmanotify (van plasmashell) is van de schil"
+P="gdbus call --session --dest org.freedesktop.impl.portal.desktop.plasmanotify --object-path /org/freedesktop/portal/desktop"
+versie="$($P --method org.freedesktop.DBus.Properties.Get org.freedesktop.impl.portal.Notification version 2>&1)"
+klopt "echo \"\$versie\" | grep -q \"uint32 2\"" "portaal: version 2, zoals xdg-desktop-portal 1.22 hem beschrijft ($versie)"
+uit1="$($P --method org.freedesktop.impl.portal.Notification.AddNotification org.example.App n1 "{\"title\": <\"Download klaar\">, \"body\": <\"rapport.pdf <is> klaar\">, \"icon\": <(\"themed\", <[\"document-save\"]>)>, \"buttons\": <[{\"label\": <\"Openen\">, \"action\": <\"open\">}]>}" 2>&1)"
+klopt "[ \"\$uit1\" = \"()\" ]" "portaal: AddNotification (tekst, pictogram uit het thema, een knop) lukt ($uit1)"
+uit2="$($P --method org.freedesktop.impl.portal.Notification.AddNotification org.example.App n2 "{\"title\": <\"Plaatje\">, \"icon\": <(\"bytes\", <$BYTES>)>}" 2>&1)"
+klopt "[ \"\$uit2\" = \"()\" ]" "portaal: een pictogram als bytes (versie 1) lukt ook ($uit2)"
+klopt "$P --method org.freedesktop.impl.portal.Notification.RemoveNotification org.example.App n2 >/dev/null" "portaal: RemoveNotification lukt"
+for _ in $(seq 40); do grep -q org.example.App "$TMP/kw.log" 2>/dev/null && break; sleep 0.05; done
+klopt "grep -q \"^--file plasmanotifyrc --group Applications --group org.example.App --key Seen true\$\" \"\$TMP/kw.log\"" \
+    "portaal: het kaartje is er (en de app komt in Instellingen > Meldingen, via kwriteconfig6)"
+# Jouw keuze in Instellingen > Meldingen (ShowPopups=false voor een app) geldt nu ook in de schil.
+printf "[Applications][org.example.Stil]\nShowPopups=false\n" >"$XDG_CONFIG_HOME/plasmanotifyrc"
+id4="$($N --method org.freedesktop.Notifications.Notify Stil 0 "" Psst Tekst "[]" "{\"desktop-entry\": <\"org.example.Stil\">}" 0 | sed -n "s/.*uint32 \([0-9]*\).*/\1/p")"
+# KDE vraagt elk jaar om te doneren (donationmessage): die komt er niet door.
+id5="$($N --method org.freedesktop.Notifications.Notify "Request for Donation" 0 kde-symbolic Doneer Tekst "[]" "{\"x-kde-appname\": <\"donationmessage\">}" 0 | sed -n "s/.*uint32 \([0-9]*\).*/\1/p")"
+# Even stil (Inhibit, zoals xdg-desktop-portal-kde bij scherm delen). gdbus stopt meteen na de aanroep: dan houdt het
+# stil zijn vanzelf op, en komt het volgende kaartje gewoon (het wordt dus NIET meteen "vervallen").
+koekje="$($N --method org.freedesktop.Notifications.Inhibit org.example.App "Scherm delen" "{}" | sed -n "s/.*uint32 \([0-9]*\).*/\1/p")"
+klopt "[ \"\${koekje:-0}\" -ge 1 ]" "even stil: Inhibit geeft een nummer ($koekje)"
+klopt "$N --method org.freedesktop.Notifications.UnInhibit 9999 >/dev/null" "even stil: UnInhibit met een onbekend nummer geeft geen fout"
+sleep 0.3
+rm -f "$XDG_CONFIG_HOME/plasmanotifyrc"
+id6="$($N --method org.freedesktop.Notifications.Notify test 0 "" "Na het delen" Tekst "[]" "{}" 0 | sed -n "s/.*uint32 \([0-9]*\).*/\1/p")"
 # Niet storen (snelmenu): geen kaartje, de app hoort meteen dat de melding vervallen is.
 printf "[DoNotDisturb]\nUntil=2999,12,31,0,0,0\n" >"$XDG_CONFIG_HOME/plasmanotifyrc"
 id3="$($N --method org.freedesktop.Notifications.Notify test 0 "" Stil Tekst "[]" "{}" 5000 | sed -n "s/.*uint32 \([0-9]*\).*/\1/p")"
@@ -47,6 +105,10 @@ sleep 0.5
 kill "$mon" 2>/dev/null
 klopt "grep -q \"NotificationClosed (uint32 \$id, uint32 3)\" \"\$TMP/monitor\"" "meldingen: CloseNotification sluit hem (reden 3)"
 klopt "grep -q \"NotificationClosed (uint32 \$id3, uint32 1)\" \"\$TMP/monitor\"" "meldingen: niet storen: geen kaartje, meteen vervallen"
+klopt "grep -q \"NotificationClosed (uint32 \$id4, uint32 1)\" \"\$TMP/monitor\"" "meldingen: deze app staat uit in Instellingen: geen kaartje"
+klopt "grep -q \"NotificationClosed (uint32 \$id5, uint32 1)\" \"\$TMP/monitor\"" "meldingen: de vraag van KDE om te doneren komt er niet door"
+klopt "[ -n \"\$id6\" ] && ! grep -q \"NotificationClosed (uint32 \$id6, uint32 1)\" \"\$TMP/monitor\"" \
+    "even stil: stopt wie het vroeg (gdbus), dan komen kaartjes weer gewoon"
 klopt "gdbus call --session --dest org.kde.plasmashell --object-path /PlasmaShell --method org.kde.PlasmaShell.activateLauncherMenu >/dev/null" \
     "de Meta-toets: activateLauncherMenu werkt"
 # Fase 3: de schermmelding bij de volumetoets, zoals het geluid van KDE hem vraagt (org.kde.osdService).
@@ -60,6 +122,35 @@ klopt "gdbus call --session --dest org.kde.plasmashell --object-path /org/kde/os
 sleep 0.3
 kill "$osdmon" 2>/dev/null
 klopt "grep -q \"osdProgress (.audio-volume-medium., 40, 100\" \"\$TMP/osd-monitor\"" "OSD: het sein osdProgress (het vergrendelscherm van KDE luistert ernaar)"
+
+# --- Win+P: precies wat de sneltoets van kscreen doet (/usr/share/kglobalaccel/org.kde.kscreen.desktop, Exec=dbus-send ...).
+klopt "heeft org.kde.kscreen.osdService" "Win+P: de naam org.kde.kscreen.osdService is van de schil"
+klopt "dbus-send --session --type=method_call --print-reply --dest=org.kde.kscreen.osdService /org/kde/kscreen/osdService org.kde.kscreen.osdService.showActionSelector >/dev/null" \
+    "Win+P: showActionSelector (zoals de sneltoets het vraagt) werkt"
+for _ in $(seq 40); do grep -q -- "-j" "$TMP/kscreen.log" 2>/dev/null && break; sleep 0.05; done
+klopt "grep -qx -- \"-j\" \"\$TMP/kscreen.log\"" "Win+P: de BugOS-schermkeuze leest de schermen (kscreen-doctor -j)"
+klopt "gdbus call --session --dest org.kde.kscreen.osdService --object-path /org/kde/kscreen/osdService --method org.kde.kscreen.osdService.hideOsd >/dev/null" \
+    "Win+P: hideOsd werkt"
+
+# --- Achtergrond instellen vanuit een app (het achtergrondportaal van KDE roept na "Toestaan" setWallpaper aan).
+cp "$ROOT/system_files/usr/share/wallpapers/bugos/contents/images/3840x2160.jpg" "$TMP/Vakantie foto.jpg"
+klopt "gdbus call --session --dest org.kde.plasmashell --object-path /PlasmaShell --method org.kde.PlasmaShell.setWallpaper org.kde.image \"{\\\"Image\\\": <\\\"file://\$TMP/Vakantie%20foto.jpg\\\">}\" 0 >/dev/null" \
+    "achtergrond: setWallpaper(org.kde.image, {Image: file://...}) werkt"
+gekozen="$(head -1 "$XDG_CONFIG_HOME/bugos/achtergrond" 2>/dev/null)"
+klopt "case \"\$gekozen\" in \"\$XDG_DATA_HOME/wallpapers/bugos-eigen/Vakantie_foto-\"*.jpg) [ -s \"\$gekozen\" ];; *) false;; esac" \
+    "achtergrond: een kopie in wallpapers/bugos-eigen, en die staat in ~/.config/bugos/achtergrond ($gekozen)"
+echo geen-beeld >"$TMP/nep.jpg"
+klopt "! gdbus call --session --dest org.kde.plasmashell --object-path /PlasmaShell --method org.kde.PlasmaShell.setWallpaper org.kde.image \"{\\\"Image\\\": <\\\"file://\$TMP/nep.jpg\\\">}\" 0 >/dev/null 2>&1 && [ \"\$(head -1 \"\$XDG_CONFIG_HOME/bugos/achtergrond\")\" = \"\$gekozen\" ]" \
+    "achtergrond: iets dat geen beeld is, wordt het niet (een fout, de oude blijft)"
+klopt "! gdbus call --session --dest org.kde.plasmashell --object-path /PlasmaShell --method org.kde.PlasmaShell.setWallpaper org.kde.image \"{\\\"Image\\\": <\\\"https://example.org/x.jpg\\\">}\" 0 >/dev/null 2>&1" \
+    "achtergrond: nooit iets van internet"
+
+# --- Het opstartscherm: zodra de taakbalk er staat, krijgt KSplash de laatste stap (anders bleef het 40 s staan).
+for _ in $(seq 100); do grep -q "string \"desktop\"" "$TMP/ksplash" 2>/dev/null && break; sleep 0.1; done
+kill "$ksplashmon" 2>/dev/null
+klopt "grep -q \"member=setStage\" \"\$TMP/ksplash\" && grep -q \"string \\\"desktop\\\"\" \"\$TMP/ksplash\"" \
+    "opstartscherm: de schil stuurt org.kde.KSplash setStage(desktop) als de taakbalk er staat"
+klopt "[ \"\$(grep -c \"member=setStage\" \"\$TMP/ksplash\")\" -eq 1 ]" "opstartscherm: maar één keer"
 wait "$pid"
 code=$?
 klopt "[ $code -eq 0 ] && grep -q \"bugos-shell: OK\" \"\$TMP/uit\"" "bugos-shell liep en stopte netjes (code $code)"
@@ -114,4 +205,15 @@ if [ -x "$VAK" ]; then
     [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
 else
     echo "(geen systeemvak-test naast bugos-shell: bouw met cmake -DBUGOS_TESTS=ON)"
+fi
+
+# De meldingen van dichtbij (shell/test/meldingen_test.cpp): knoppen van portaal-kaartjes (ActionInvoked, of
+# rechtstreeks naar de app), pictogrammen als bytes en als open bestand, jouw keuze per app, even stil, KDE-namen.
+MT="$(dirname "$BIN")/meldingen-test"
+if [ -x "$MT" ]; then
+    echo "--- de meldingen (meldingen-test)"
+    dbus-run-session -- "$MT" 2>&1 | grep -v "fd limit\|XDG_RUNTIME_DIR"
+    [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
+else
+    echo "(geen meldingen-test naast bugos-shell: bouw met cmake -DBUGOS_TESTS=ON)"
 fi

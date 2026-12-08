@@ -286,13 +286,10 @@ rk.start = lambda *cmd: gestart.append(cmd) or True
 gekozen_map: list[str] = []
 
 
-class NepDialoog:
-    @staticmethod
-    def getExistingDirectory(*_a, **_k):  # noqa: N802
-        return gekozen_map.pop(0) if gekozen_map else ""
+# The app asks the BugOS file chooser (bugos_kiezer); here it answers itself.
+import bugos_kiezer  # noqa: E402
 
-
-rk.QFileDialog = NepDialoog
+bugos_kiezer.kies_map = lambda *_a, **_k: gekozen_map.pop(0) if gekozen_map else ""
 app = rk.maak_app("bugos-muziek", "bugos-muziek.desktop", ["test"])
 SPEELT = QMediaPlayer.PlaybackState.PlayingState
 
@@ -464,18 +461,12 @@ klopt(v.lists.load("Wachtrij van vandaag") == [v.wachtrij.items[i] for i in v.wa
 doel_export = TMP / "export"
 
 
-class NepDialoog2(NepDialoog):
-    @staticmethod
-    def getSaveFileName(*_a, **_k):  # noqa: N802
-        return str(doel_export), ""
-
-
-rk.QFileDialog = NepDialoog2
+bugos_kiezer.bewaar_als = lambda *_a, **_k: str(doel_export)
 v.open_playlist("Avondlijst")
 v.export_playlist()
 klopt([x.location for x in ml.read_playlist(TMP / "export.m3u8")] == v.lists.load("Avondlijst"),
       "save the playlist as a file elsewhere ('.m3u8' added)")
-rk.QFileDialog = NepDialoog
+bugos_kiezer.bewaar_als = lambda *_a, **_k: ""
 ja_nee[:] = [False]
 v.delete_playlist()
 klopt("Avondlijst" in v.lists.names(), "delete: 'Cancel' keeps it")

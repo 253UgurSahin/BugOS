@@ -1,0 +1,30 @@
+# BugOS: geen springend app-pictogram naast de muisaanwijzer als je een programma start.
+#
+# Wat het was: bij elke start van een programma (uit het startmenu, de taakbalk, het bureaublad of Bestanden) sprong
+# het pictogram van dat programma naast de aanwijzer op en neer, tot het venster er was. Dat is KDE's eigen
+# 'opstartfeedback' (KWin-effect startupfeedback, ingebouwd in kwin_wayland), dagelijks te zien en typisch KDE.
+#
+# Wat KWin leest (nagekeken in de broncode van KWin Plasma/6.8, startupfeedback.cpp, en in de VM: kwin_wayland bevat
+# klaunchrc, FeedbackStyle, BusyCursorSettings, BusyCursor, Bouncing en Blinking; de standaarden staan in
+# /usr/share/config.kcfg/launchfeedbacksettings.kcfg):
+#   [FeedbackStyle] BusyCursor=false        -> helemaal geen feedback van KWin;
+#   anders [BusyCursorSettings] Bouncing    -> springend pictogram (KDE's standaard: true);
+#   anders Blinking                         -> knipperend pictogram;
+#   anders                                  -> een stilstaand pictogram naast de aanwijzer.
+# KWin verandert in geen van die standen de vorm van de aanwijzer zelf: een 'bezig'-aanwijzer zoals in Windows kan
+# KDE hier dus niet geven. Alleen Bouncing=false laat een stilstaand KDE-pictogram aan de aanwijzer hangen; ook dat is
+# KDE's eigen gedrag, dus BugOS zet de feedback van KWin helemaal uit (BusyCursor=false). Het startmenu sluit bij een
+# klik al, dus je ziet wél dat er iets gebeurt.
+#
+# Bouncing=false en Blinking=false staan er ook: zet iemand de feedback zelf weer aan (KDE Instellingen > Cursors >
+# Opstartfeedback, dat schrijft in ~/.config/klaunchrc en gaat dan voor), dan krijgt hij het rustige stilstaande
+# pictogram, geen springend.
+#
+# [FeedbackStyle] TaskbarButton blijft zoals KDE het heeft: dat is het 'bezig'-knopje op de KLASSIEKE taakbalk van
+# Plasma, niet iets van KWin. Het BugOS-bureaublad heeft een eigen taakbalk.
+[FeedbackStyle]
+BusyCursor=false
+
+[BusyCursorSettings]
+Bouncing=false
+Blinking=false

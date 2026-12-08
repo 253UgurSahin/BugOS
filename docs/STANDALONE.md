@@ -11,8 +11,13 @@
 | B. Eigen motor erbij | Daarna ook een eigen compositor (op wlroots of Smithay, zoals COSMIC). | Een jaar of meer |
 | C. Alles vanaf nul | Ook alles eronder zelf. | Niet realistisch |
 
-Voor de gebruiker is weg A al "helemaal BugOS": niets van KDE is nog te zien. Bijna elk eigen bureaublad gebruikt een
-bestaande motor. Weg B blijft later mogelijk, omdat de schil met gewone Wayland-protocollen praat.
+Het doel van weg A (wens van de eigenaar): de gebruiker ziet en hoort zo min mogelijk van KDE. Elk scherm is van
+BugOS, ziet eruit als BugOS en zegt het in gewone BugOS-woorden. Kan iets van KDE (nog) niet weg, dan verbergen we het
+of zetten we het stil, zonder dat er iets stukgaat. Dat is nog niet af: wat er nog van KDE te zien is, en waarom, staat
+in [Wat nog KDE is](#wat-nog-kde-is). Helemaal nul wordt het niet zolang KWin de motor is (het venstermenu, het
+vergrootglas, de vragen bij bediening op afstand en het noodscherm van het vergrendelscherm horen bij KWin).
+Bijna elk eigen bureaublad gebruikt een bestaande motor. Weg B blijft later mogelijk, omdat de schil met gewone
+Wayland-protocollen praat.
 
 ## Hoe de schil in elkaar zit
 
@@ -49,10 +54,16 @@ bestaande motor. Weg B blijft later mogelijk, omdat de schil met gewone Wayland-
 | Vergrendelscherm (wat je ziet) | Eigen scherm in het shell-pakket `org.bugos.schil`; het wachtwoord controleert kscreenlocker (PAM) | 3 |
 | Schermmelding bij volume- en helderheidstoetsen (OSD, in plasmashell) | `org.kde.osdService` in `bugos-shell` | 3 |
 | Meldingengeschiedenis (in plasmashell) | Meldingencentrum achter de bel op de taakbalk | 3 |
+| Meldingen van Flatpak-apps (het meldingenportaal 'plasmanotify', in plasmashell) | `org.freedesktop.impl.portal.desktop.plasmanotify` in `bugos-shell`: BugOS-kaartjes | 5 |
+| Meldingen per app uit/aan, 'niet storen' tijdens scherm delen (Inhibit), KDE-dienstnamen | `bugos-shell` leest plasmanotifyrc zoals Plasma; KDE-diensten heten 'Apparaten', 'Internet', ... | 5 |
+| Win+P: schermkeuze van kscreen (`org.kde.kscreen.osdService`) | BugOS-schermkeuze (`SchermKeuze.qml`), toepassen met kscreen-doctor zoals Instellingen > Scherm | 5 |
+| Achtergrond instellen vanuit een app (`setWallpaper` op /PlasmaShell) | `bugos-shell` kopieert de foto en schrijft `~/.config/bugos/achtergrond` | 5 |
+| Laatste stap van het opstartscherm (KSplash 'desktop', van plasmashell) | `bugos-shell` zodra de taakbalk er staat | 5 |
 | Afmelden, opnieuw opstarten, uitzetten (wat je ziet) | Het BugOS-uitzetscherm (`Logout.qml`, was er al) | (al klaar) |
+| 'Toon in map' uit andere apps (Dolphin, via `org.freedesktop.FileManager1`; Flatpak-apps via het portaal) | BugOS Bestanden: `bugos-files --dbus` (`bugos_files_dbus.py`) toont de map met het bestand gekozen, in een open venster met die map of een nieuw; Dolphin's D-Bus-bestand gaat eruit (build.sh 5b), en mappen nooit naar Dolphin (`/etc/xdg/mimeapps.list`) | (los van de schil) |
 | Inlogscherm | Het BugOS-inlogscherm: SDDM met het thema `/usr/share/sddm/themes/bugos` (de standaard sinds 2026-12-07); Plasma Login blijft als reserve | 3 |
 | Window title bars (KWin's Breeze decoration) | BugOS's own title bars: the Aurorae themes `BugOS` and `BugOSDark` (made by `tools/aurorae/make.py`); Breeze stays as the fallback | 3 |
-| Alt+Tab window switcher (KWin's default layout) | BugOS's own switcher: `/usr/share/kwin-wayland/tabbox/bugos` | 3 |
+| Alt+Tab window switcher (KWin's default layout) | BugOS's own switcher: `/usr/share/kwin/tabbox/bugos` | 3 |
 | Overview (KWin's Overview effect: Meta+W, four fingers up) | BugOS's own overview: the QML KWin effect `/usr/share/kwin-wayland/effects/bugos_overview`; KDE's Overview is off | 3 |
 | KDE System Settings (`systemsettings`) | BugOS Settings > Updates and system > Advanced: every KDE module in plain groups, with search; `/usr/bin/systemsettings` opens BugOS (`/usr/libexec/bugos-systemsettings`) | 3 |
 | Sessie (startplasma, ksmserver) | Blijft voorlopig: onzichtbaar loodgieterswerk; pas nodig als plasma-workspace uit het image gaat | 4 |
@@ -87,7 +98,7 @@ bestaande motor. Weg B blijft later mogelijk, omdat de schil met gewone Wayland-
 4. **De nieuwe schil is de standaard** (gebouwd 2026-11-24).
    - De gewone sessie (op het inlogscherm 'BugOS') geeft het nieuwe bureaublad: `/etc/xdg/plasma-workspace/env/bugos-schil.sh`
      vraagt `bugos-schil kies` en zet dan `BUGOS_SCHIL=1` en `PLASMA_DEFAULT_SHELL=org.bugos.schil`.
-   - Terugweg: de sessie **'BugOS klassiek (Plasma)'** op het inlogscherm, de schakelaar **Instellingen > Uiterlijk >
+   - Terugweg: de sessie **'BugOS klassiek'** op het inlogscherm, de schakelaar **Instellingen > Uiterlijk >
      Het nieuwe BugOS-bureaublad**, of `bugos-schil klassiek`. Een beheerder kan het voor de hele computer kiezen:
      `echo klassiek | sudo tee /etc/bugos/schil`.
    - Vangnet: start de nieuwe schil binnen anderhalve minuut drie keer (hij loopt steeds vast), dan krijg je voor de rest
@@ -102,7 +113,39 @@ bestaande motor. Weg B blijft later mogelijk, omdat de schil met gewone Wayland-
      een tijd goed werkt op echte computers, kan een volgende stap (een eigen sessie zonder startplasma, een eigen
      takenlijst-client) de klassieke sessie overbodig maken.
 
-Elke fase eindigt met een werkende computer. Sinds fase 4 is 'BugOS klassiek (Plasma)' de terugweg.
+5. **Wat plasmashell nog stilletjes deed** (gebouwd 2026-11-30). Zonder plasmashell had een paar KDE-namen op de bus
+   niemand meer, of liet de schil KDE-woorden zien. `bugos-shell` neemt die namen alleen als hij zelf
+   `org.kde.plasmashell` heeft (dus het bureaublad van de sessie is); in 'BugOS klassiek' blijft alles van Plasma.
+   - **Meldingen van Flatpak-apps** (Firefox: downloads, Gmail, WhatsApp Web, Teams) gingen stil verloren: Firefox mag
+     `org.freedesktop.Notifications` niet zelf gebruiken en gaat via xdg-desktop-portal, dat ze (volgens
+     `kde-portals.conf`) naar `org.freedesktop.impl.portal.desktop.plasmanotify` stuurt. Dat was plasmashell.
+     `bugos-shell` is nu die achterkant (versie 2 van `org.freedesktop.impl.portal.Notification`, `shell/src/portaal.cpp`):
+     de melding wordt een gewoon BugOS-kaartje met de naam en het pictogram van de app; een knop gaat terug via het
+     portaal (`ActionInvoked`) of, bij een actie `app.*`, rechtstreeks naar de app (`ActivateAction`). Nagekeken met de
+     echte xdg-desktop-portal 1.22.1 in de test-VM. Aan de portaalinstellingen hoeft niets te veranderen.
+   - **Meldingen netjes**: jouw keuze in Instellingen > Meldingen (`[Applications][<app>] ShowPopups`) en de standaarden
+     in `/etc/xdg/plasmanotifyrc` gelden nu ook in de schil; een app die een melding geeft, komt in die lijst
+     (`Seen=true`, via kwriteconfig6). KDE-diensten heten 'Apparaten', 'Internet', 'Batterij en energie', ... met een
+     BugOS-pictogram; KDE's jaarlijkse vraag om te doneren komt er niet door. `Inhibit`/`UnInhibit` (scherm delen):
+     dan geen kaartjes, wel in het meldingencentrum, en daarna één kaartje 'er kwamen N meldingen binnen'. Geen
+     plaatjes van internet in de tekst van een melding.
+   - **Win+P**: de sneltoets van kscreen (`/usr/share/kglobalaccel/org.kde.kscreen.desktop`) en KWin (bij een nieuw
+     scherm aan een laptop) vragen `org.kde.kscreen.osdService showActionSelector`. De schil toont dan vier BugOS-tegels
+     rechtsonder (alleen scherm 1, hetzelfde beeld, uitbreiden, alleen scherm 2) en zet ze om met kscreen-doctor, met
+     dezelfde regels als Instellingen > Scherm (`schermkeuze.js` = `bugos_config_scherm.py`). Blind terug naar je
+     eigen scherm: Win+P en dan 1. Gaat kscreen ooit uit het image, dan moet de schil Win+P zelf bij kglobalaccel
+     aanmelden (tools/test_image.sh waarschuwt).
+   - **Achtergrond vanuit een app**: na 'Toestaan' in het achtergrondportaal roept KDE `setWallpaper` aan op
+     `/PlasmaShell`; de schil kopieert de foto (zoals Instellingen) en schrijft `~/.config/bugos/achtergrond`.
+   - **Opstartscherm**: KSplash wacht op de stap 'desktop', die van plasmashell kwam. Zonder bleef het BugOS-
+     opstartscherm tot systemd het na 40 seconden stopte. Nu stuurt de schil die stap zodra de taakbalk er staat.
+   - Testen: `tools/test_shell_dbus.sh` (het echte programma op een eigen D-Bus, met `meldingen-test` voor de
+     meldingen van dichtbij) en `tools/test_shell.py` (de QML, met schermafbeeldingen via `BUGOS_SHELL_FOTO`).
+
+Elke fase eindigt met een werkende computer. Sinds fase 4 is 'BugOS klassiek' de terugweg. Op het inlogscherm staat
+'BugOS' bovenaan en is die voor een nieuwe gebruiker al gekozen: Plasma Login zet sessiebestanden die met `plasma`
+beginnen altijd eerst (`plasma.desktop` heet in BugOS 'BugOS'), en kiest de eerste als je nog nooit een sessie koos
+(broncode plasma-login-manager Plasma/6.8, `sessionmodel.cpp` en `GreeterState.qml`).
 
 ## Het inlogscherm (SDDM met het BugOS-thema)
 
@@ -114,7 +157,7 @@ eigen BugOS-thema. Eerst als proef, sinds 2026-12-07 de standaard, met vangnette
   foto (of je eerste letter) met een gloed, je naam, en een wachtwoordveld met een oog (tonen/verbergen), een
   Caps Lock-pijltje en een pijl om in te loggen. Een melding bij een fout wachtwoord. Meer mensen op de computer: hun
   ronde foto's eronder (klik, of pijltje omhoog/omlaag). Linksonder een knop met een beeldscherm voor het bureaublad
-  ('BugOS' of 'BugOS klassiek (Plasma)', een lijst met vinkje); rechtsonder ronde knoppen voor slaapstand, opnieuw
+  ('BugOS' of 'BugOS klassiek', een lijst met vinkje); rechtsonder ronde knoppen voor slaapstand, opnieuw
   opstarten en uitzetten. De naam van een knop verschijnt als je de muis erop houdt. Zonder gebruikerslijst typ je je
   inlognaam. Op een tweede scherm alleen de achtergrond. De pictogrammen zijn de lijnen uit het BugOS-pictogrammen-
   thema, getekend met QtQuick.Shapes; vervagen en ronde foto's met QtQuick.Effects (allebei uit Qt Quick zelf). Kan de
@@ -138,6 +181,9 @@ eigen BugOS-thema. Eerst als proef, sinds 2026-12-07 de standaard, met vangnette
 - **Automatisch inloggen** (`bugos-login`) staat in de instellingen van allebei. Was het aangezet toen SDDM nog niet in
   BugOS zat, dan kopieert `controle` het vóór de eerste start van SDDM, zodat het na de update blijft werken.
 - Veilig bekijken zonder iets te veranderen: `sddm-greeter-qt6 --test-mode --theme /usr/share/sddm/themes/bugos`.
+- Still to check now that SDDM is the default: SDDM 0.21 sorts the sessions by file name and, without an earlier
+  sign-in, picks the first one (`lastIndex` 0, SDDM source `SessionModel.cpp`). That is `bugos-klassiek.desktop`, before
+  `plasma.desktop`; the BugOS theme should then pick 'BugOS' itself (`userModel.lastUser` is empty then).
 - **Nog niet op een echte computer getest**: SDDM op Wayland met KWin als motor (`50-bugos.conf`), en of SELinux
   `pam_exec` in de sessie van SDDM laat werken. Lukt dat laatste niet, dan telt alleen `state.conf`; in het ergste
   geval springt vangnet 3 onterecht in en zie je het oude inlogscherm (je kunt dan gewoon inloggen).
@@ -152,21 +198,19 @@ KWin's public formats (an Aurorae theme and a window switcher package); everythi
   shadow with a hairline edge, the title on the left, and the BugOS line icons as buttons (minimize, maximize/restore,
   close); a rounded patch shows on hover, red behind close. The text colour of an Aurorae theme is fixed, hence two
   themes: `bugos-theme licht|donker` (and every login) switches between them and tells KWin to redraw, but only while a
-  BugOS title bar is in use; a title bar you picked yourself in the KDE settings stays. `style.sh` makes it the default
-  only when the Aurorae plugin (package `aurorae`) and the theme files are there; otherwise Breeze with the BugOS
-  settings stays (KWin would show a broken fallback for a missing plugin). Made from the BugOS colours and icons by
+  BugOS title bar is in use; a title bar you picked yourself in the KDE settings stays. `/etc/xdg/kwinrc` makes it the default;
+  the Aurorae plugin comes from the package `aurorae`, and `style.sh` stops the build if it or the theme files are
+  missing (KWin would show a broken fallback). Made from the BugOS colours and icons by
   `python3 tools/aurorae/make.py`; `tools/aurorae/preview.py` draws them the way Aurorae puts the parts together.
   Test: `tools/test_aurorae.py` (parts and sizes, colours, the round corner, the shadow, the red close button,
   readable titles), and the light/dark switch in `tools/test_os_system.sh`.
-- **Alt+Tab**: a window switcher package in `/usr/share/kwin-wayland/tabbox/bugos` (`kwinrc [TabBox] LayoutName=bugos`,
-  set by `style.sh` when the package is there). A card per window with a live preview, the app icon and the title; the
-  window Alt+Tab is on has a red frame. Arrow keys move too, a click brings a window to the front, the round button on
-  a card closes that window, minimized windows look dimmer. Many windows wrap into rows that fit the screen. It only
-  uses modules every KWin has, because KWin has no switcher at all when the file does not load.
-  Test: `tools/test_tabbox.py`, with stand-ins for KWin's types (same names and shape as KWin Plasma/6.5).
+- **Alt+Tab**: a window switcher package (`KWin/WindowSwitcher`) in `/usr/share/kwin/tabbox/bugos`
+  (`kwinrc [TabBox] LayoutName=bugos`): in the middle of the screen a panel with a card per window (icon, title,
+  preview), a red ring around the chosen window, the close cross under the mouse, arrow keys and Delete like Windows 11.
+  Light and dark through Kirigami.Theme, large text grows with it. Only QtQuick, Kirigami and KWin. Checked in a nested
+  KWin 6.8.3 (Fedora 44) with real windows; test: `tools/test_kwin_bugos.py`.
 - **Overview**: a KWin effect written in QML (`/usr/share/kwin-wayland/effects/bugos_overview`, `X-Plasma-API`
-  `declarativescript`), on by default; `style.sh` switches KDE's Overview off (`kwinrc [Plugins]`) when the package is
-  there. It opens with KDE's own "Overview" shortcut (the action has the same name, so Meta+W or a key someone set
+  `declarativescript`), on by default; `/etc/xdg/kwinrc` switches KDE's Overview off and this one on (`[Plugins]`). It opens with KDE's own "Overview" shortcut (the action has the same name, so Meta+W or a key someone set
   keeps working), with Meta+Tab (like Task View in Windows) and with four fingers up on the touchpad (four down
   closes it). Per screen: the wallpaper, dimmed; a search field that takes what you type; the windows of that screen
   and desktop as big previews in centred rows (never bigger than the window itself), each with its icon and title.
@@ -222,10 +266,10 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
 | **Video's** (zoals Films & tv in Windows) | `bugos-videos`, logica in `bugos_videos.py`, speler-onderdelen in `bugos_speler.py` | Haruna (not in the Store either) | `tools/test_videos.py` |
 | **Terminal** (zoals Windows Terminal) | `bugos-terminal`, het scherm, de stuurcodes, toetsen en het proces in `bugos_terminal.py` | Konsole (blijft, verborgen) | `tools/test_terminal.py` |
 | **Speciale tekens** (zoals Tekenoverzicht en het emojivenster) | `bugos-tekens`, groepen, namen en zoeken in `bugos_tekens.py` | KCharSelect en KDE's emojikiezer (blijven, verborgen) | `tools/test_tekens.py` |
-| **Openen en Opslaan als** (in elke app, zoals in Windows) | `bugos-kiezen` (het venster), `/usr/libexec/bugos-portal` (de portal-dienst), regels in `bugos_kiezen.py` | Het bestandsvenster van KDE (blijft de reserve) | `tools/test_kiezen.py` |
-| **Wachtwoord voor beheerderstaken** (zoals Gebruikersaccountbeheer) | `bugos-wachtwoord` (het venster), `/usr/libexec/bugos-polkit-agent` (de polkit-agent), regels in `bugos_polkit.py` | Het wachtwoordvenster van KDE (polkit-kde-agent, blijft de reserve) | `tools/test_wachtwoord.py` |
+| **Open and Save as** (in BugOS apps and Store apps, like in Windows) | `bugos_kiezer.py` (the window, also called directly by the BugOS apps), `/usr/libexec/bugos-kiezer-portal` (the portal service, `bugos_kiezer_portal.py`) | KDE's file window (stays as the fallback) | `tools/test_kiezer.py` |
+| **Password for admin tasks** (like User Account Control) | `/usr/libexec/bugos-wachtwoord` (the polkit agent), logic in `bugos_wachtwoord.py`, D-Bus in `bugos_wachtwoord_agent.py`, window in `bugos_wachtwoord_venster.py` | KDE's password window (polkit-kde-agent, stays as the fallback) | `tools/test_wachtwoord.py` |
 | **App stopped working** (like "X has stopped working" in Windows) | `bugos-app-stopped` (the window), `/usr/libexec/bugos-crash-launcher` (receives the crash), logic in `bugos_crash.py` | DrKonqi (stays as the safety net) | `tools/test_crash.py` |
-| **Print** (the print window, like in Windows) | `bugos-print` (the window), `/usr/libexec/bugos-portal` (the portal's Print), logic in `bugos_print.py`, window in `bugos_print_dialog.py` | KDE's print window (stays as the safety net) | `tools/test_print.py` |
+| **Print** (the print window, like in Windows) | `bugos-print` (the window), `/usr/libexec/bugos-portal` (the portal `bugosprint`, Print only), logic in `bugos_print.py`, window in `bugos_print_dialog.py` | KDE's print window (stays as the safety net) | `tools/test_print.py` |
 
 Overal in BugOS: lijsten met kolommen (Muziek, Uitpakken, Back-up) hebben een rustige, platte kop in plaats van
 het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._stijlblad`).
@@ -334,37 +378,23 @@ het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._
   je kiest; programma's kleuren met de BugOS-kleuren van het Konsole-profiel (fel wit is wel echt wit). Ctrl+Alt+T
   opent hem, net als Terminal in Win+X; KDE ('Terminal hier openen', apps met Terminal=true) en installatiescripts
   van AppImages gebruiken hem ook. Konsole blijft als reserve, verborgen en zonder Ctrl+Alt+T.
-- Openen en Opslaan als: elke app vraagt het venster aan xdg-desktop-portal (Flatpak-apps altijd; Qt- en KDE-apps
-  door `PLASMA_INTEGRATION_USE_PORTAL=1`, GTK-apps door `GTK_USE_PORTAL=1`, allebei in
-  `/etc/xdg/plasma-workspace/env/bugos-kiezen.sh`). De portal vraagt het aan BugOS:
-  `/etc/xdg/xdg-desktop-portal/kde-portals.conf` (gemaakt door style.sh uit die van KDE) zegt
-  `org.freedesktop.impl.portal.FileChooser=bugos;kde`; al het andere (schermdelen, afdrukken...) blijft bij KDE.
-  `bugos-portal` (alleen Gio, D-Bus-naam `org.freedesktop.impl.portal.desktop.bugos`, gestart door D-Bus via
-  `bugos-portal.service`) start per vraag het venster `bugos-kiezen` en geeft het de vraag als één regel JSON.
-  Het venster lijkt op Bestanden: links je plekken, schijven en Computer, bovenin terug/omhoog, het pad, zoeken,
-  Nieuwe map en het oogje voor verborgen bestanden (Ctrl+H), in het midden de tegels met voorbeeldjes. Onderin bij
-  opslaan de naam (alleen het stuk voor de soort is gekozen), het soort bestand (een andere soort past de naam aan;
-  typ je 'Vakantie' bij PNG, dan wordt het 'Vakantie.png'), en de keuzes van de app (vinkjes en lijstjes). Bestaat
-  het bestand al, dan vraagt hij of het vervangen mag. Een pad typen mag ook ('~/Afbeeldingen/x.png', de naam van
-  een map gaat die map in). Openen: dubbelklik, of meer tegelijk als de app dat vraagt; een map kiezen toont alleen
-  mappen. Hij onthoudt per app waar je de vorige keer koos (`~/.config/bugos/kiezen.json`), net als Windows.
-  Vangnet: start het venster niet of loopt het vast zonder antwoord, dan stelt `bugos-portal` dezelfde vraag aan
-  de portal van KDE; na twee keer gaat de rest van de sessie meteen naar KDE. Altijd het venster van KDE: maak
-  `~/.config/bugos/kiezen-kde` aan. KWin geeft het venster meteen de focus (`/etc/xdg/kwinrulesrc`).
-- Wachtwoord voor beheerderstaken: `plasma-polkit-agent.service` start nu `bugos-wachtwoord-of-kde` (drop-in
-  `50-bugos-wachtwoord.conf`). Dat start `bugos-polkit-agent`: die meldt zich bij polkit voor je sessie en start
-  per vraag het venster `bugos-wachtwoord`. Het venster toont de zin van de app (uit zijn .policy-bestand, in je
-  eigen taal), jouw naam (of een keuzelijst als er meer beheerders zijn), het wachtwoordveld met een oogje, en
-  'Meer weten' (de actie, en bij pkexec de opdracht). Het controleren doet polkit zelf met PAM
-  (`PolkitAgent.Session`, `polkit-agent-helper-1`): het venster hoort alleen 'gelukt' of 'mislukt'. Fout
-  wachtwoord: een rode zin en nog eens. Het wachtwoord gaat alleen via een pijp van het venster naar de agent;
-  nooit op een opdrachtregel of in een log. De agent neemt alleen vragen aan van polkit zelf (anders kon elk
-  programma een nep-venster laten zien). Vangnet: kan de agent niet starten (een onderdeel ontbreekt, polkit wil hem
-  niet) of komt het venster niet op het scherm, dan zet hij de noodstand aan en wordt hij het venster van KDE
-  (`/usr/libexec/bugos-kde-polkit-agent`, de link die style.sh legt); start hij binnen twee minuten drie keer, dan
-  ook. Bij de volgende keer inloggen probeert BugOS het weer met het eigen venster. In de container nagekeken
-  tegen de echte polkitd en PAM: goed wachtwoord, eerst fout en dan goed, en annuleren
-  (`BUGOS_POLKIT_ECHT=1 tools/test_wachtwoord.py`, als root).
+- Open and Save as: the BugOS apps call the window directly (`bugos_kiezer.kies_bestand` and friends, in their own
+  process, really modal); no BugOS app uses Qt's or KDE's file dialog any more (`tools/test_kiezer.py` checks that).
+  Apps from the Store (Flatpak) ask xdg-desktop-portal, and `/etc/xdg-desktop-portal/kde-portals.conf` sends
+  `org.freedesktop.impl.portal.FileChooser=bugos;kde;` to `bugos.portal`: D-Bus starts `/usr/libexec/bugos-kiezer-portal`
+  (`bugos_kiezer_portal.py`, D-Bus name `org.freedesktop.impl.portal.desktop.bugos`), which shows the same window and
+  stops by itself after ten minutes without requests. The window looks like Files (the path is built by the same
+  code, `bugos_files_navigeren.kruimel_delen`). Without `bugos.portal`, xdg-desktop-portal falls back to KDE; your own
+  `~/.config/xdg-desktop-portal/kde-portals.conf` with `org.freedesktop.impl.portal.FileChooser=kde` brings KDE's window
+  back.
+- Password for admin tasks: `plasma-polkit-agent.service` now starts `bugos-wachtwoord-of-kde` (drop-in
+  `50-bugos-wachtwoord.conf`), which starts BugOS's own polkit agent `/usr/libexec/bugos-wachtwoord`. It speaks the small
+  agent protocol of polkitd itself over D-Bus (`bugos_wachtwoord_agent.py`; a Python subclass of
+  `PolkitAgent.Listener` crashes in PyGObject 3.56) and runs the PAM conversation with `PolkitAgent.Session`. The window
+  (`bugos_wachtwoord_venster.py`) says in plain words what is asked and by whom, for pkexec exactly which program
+  starts, who gives permission, and has the password field with an eye, Details, Cancel and Allow. The password is never
+  stored, shown or logged. Safety net: if the agent starts three times within two minutes, or `~/.config/bugos/wachtwoordvenster`
+  (or `/etc/bugos/wachtwoordvenster`) says `kde`, KDE's agent takes over for that session.
 - App stopped working: a crash goes from systemd-coredump to DrKonqi's processor, which sends the journal entry
   over the socket `drkonqi-coredump-launcher.socket` (a SEQPACKET socket, one connection per crash). The drop-in
   `drkonqi-coredump-launcher@.service.d/50-bugos.conf` swaps only the program on the receiving end for
@@ -377,7 +407,9 @@ het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._
   an entry we cannot read, or a window that does not start, goes to KDE's own launcher with exactly the same
   packets on a fresh socket of the same kind as fd 3 (with `LISTEN_FDS`/`LISTEN_PID` like systemd sets them). Want
   DrKonqi back: create `~/.config/bugos/drkonqi` (or set `BUGOS_CRASH=kde`).
-- Print: apps that print through xdg-desktop-portal (Flatpaks, GTK and Chromium-based apps) get BugOS's window.
+- Print: apps that print through xdg-desktop-portal (Flatpaks, GTK and Chromium-based apps) get BugOS's window
+  (`kde-portals.conf`: `org.freedesktop.impl.portal.Print=bugosprint;kde;`; `bugosprint.portal`, D-Bus name
+  `org.freedesktop.impl.portal.desktop.bugosprint`, served by `/usr/libexec/bugos-portal`).
   The portal's `PreparePrint` shows `bugos-print`: the printer (the default first, with its state in plain words:
   ready, not reachable, paused), Save as PDF, copies, pages ('1-3, 5'; a wrong range says why and turns Print off),
   paper and orientation, colour and two-sided (only when the printer can). The app gets GTK's settings and page
@@ -392,6 +424,45 @@ het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._
   print window; the KWallet password prompt, the screen-share picker and the KDE
   modules under Settings > Advanced also stay KDE's, because KDE offers no way to put another window in their place.
 - Nog niet op een echte computer getest; wel volledig zonder scherm (offscreen) en op plaatjes nagekeken.
+
+## Wat nog KDE is
+
+Het doel (zie boven): zo min mogelijk KDE zien en horen. Wat al weg of stil is, en wat (nog) blijft:
+
+**Weg of stil** (KDE-minder, 2026-11-30; getest door `tools/test_kde_minder.py`, in het beeld door `tools/test_image.sh`):
+
+| Wat je van KDE zag of hoorde | Wat BugOS doet | Waar |
+|---|---|---|
+| Elk jaar vanaf 1 december 'Doneer aan KDE' | De kded-module `donationmessage` start niet, en de melding staat ook zelf uit | `/etc/xdg/kded5rc`, `donationmessage.notifyrc` |
+| 'USB-apparaat gevonden', 'Beeldscherm gevonden', met plopgeluid | Module `devicenotifications` uit, de gebeurtenissen ook | `kded5rc`, `plasma_workspace.notifyrc` |
+| Aanmeld- en afmeldgeluid (Fedora zet dat aan) | Stil; `/etc/xdg` gaat vóór Fedora's kde-profile in `XDG_CONFIG_DIRS` | `plasma_workspace.notifyrc` |
+| Geluid als het wachtwoordvenster opent | Stil (het venster zelf blijft tot BugOS een eigen venster heeft) | `polkit-kde-authentication-agent-1.notifyrc` |
+| 'Niet meer verbonden', 'Beperkte verbinding' | Stil; 'Captive portal' (met Inloggen) en echte fouten blijven | `networkmanagement.notifyrc` |
+| Springend app-pictogram naast de aanwijzer bij elke start | KWin's opstartfeedback uit | `/etc/xdg/klaunchrc` |
+| 'Handboek' (F1), 'Wat is dit?', 'Over <programma>', 'Sneltoetsen/Werkbalken/Meldingen instellen' in KDE-programma's | Kiosk-regels `action/...=false`; geldt voor de KDE-programma's in BugOS zelf (KWrite, Konsole, Ark), niet voor Flatpaks uit de Winkel | `style.sh` (kdeglobals) |
+| KRunner (Alt+F2, Alt+spatie) | Stopt meteen: kiosk-sleutel `run_command=false` (zonder `action/`) | `style.sh` (kdeglobals) |
+| 'Nieuw bericht' van wall/write, de inotify-vraag, 'Get Plasma Browser Integration' | Modules uit (`kwrited`, `inotify`, `browserintegrationreminder`) | `kded5rc` |
+| KDE Connect (tel:/sms:-links), Kate, KCharSelect, KHelpCenter, colord-kde, KFind, KDebugSettings, KJournald, KInfoCenter, KWalletManager, KRDP, Krfb, Plasma Vault, audio-cd's, KDE-accounts, het tabblad Delen, KDE's achtergronden, Plasma Browser Integration, kde-inotify-survey | Pakketten uit het beeld (`rpm -e`, zonder `--nodeps`) | `build.sh` (KDE_EXTRA) |
+
+Kate en KCharSelect staan in de Winkel (Flathub) voor wie ze mist; het startmenu geeft ze dan dezelfde BugOS-naam.
+BugOS has its own Special characters app with emoji on Win+. (`bugos-tekens`, like in Windows 11).
+
+**Blijft, met reden:**
+
+- **kamera**: een fotocamera (PTP) openen in Bestanden gaat via `camera:/` en kio-fuse (U225).
+- **plasma-drkonqi**: its crash socket brings a crash to BugOS's own 'X stopped working' window
+  (`bugos-crash-launcher`); DrKonqi's own window no longer shows.
+- **flatpak-kcm**: de enige plek om toestemmingen van apps terug te draaien (Geavanceerde instellingen).
+- **De systeembel en de geluiden bij meldingen in KDE-programma's**: nuttige terugkoppeling (ook Windows piept daar).
+  **Batterij bijna leeg** blijft hoorbaar.
+- **De muisaanwijzer (Breeze) en de geluiden (Ocean)**: nog van KDE, tot er een BugOS-aanwijzer en een
+  BugOS-geluidsthema zijn. De geluiden die alleen 'KDE' zeggen (aanmelden, afmelden, insteken, wachtwoordvenster)
+  zijn al stil.
+- **Het inlogscherm (Plasma Login)**: alleen de achtergrond is van BugOS; indeling en teksten zijn van KDE. Het
+  BugOS-inlogscherm is de proef met SDDM hierboven.
+- **KDE Instellingen** ('Geavanceerde instellingen'): de ene bewuste deur voor gevorderden.
+- **Wat bij KWin hoort** (het venstermenu, het vergrootglas, vragen bij bediening op afstand, het noodscherm van het
+  vergrendelscherm) en de pakketten die plasma-workspace nodig heeft (`rpm -e --test` weigert): zie fase 4.
 
 ## Android-apps (gebouwd 2026-11-24)
 

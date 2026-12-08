@@ -100,13 +100,25 @@ jobs:
           QT_QPA_PLATFORM=offscreen python3 tools/test_lockscreen.py
           QT_QPA_PLATFORM=offscreen python3 tools/test_sddm_thema.py
           QT_QPA_PLATFORM=offscreen python3 tools/test_aurorae.py
-          QT_QPA_PLATFORM=offscreen python3 tools/test_tabbox.py
           QT_QPA_PLATFORM=offscreen python3 tools/test_overview.py
 
       - name: Bestanden testen (veilig weggooien, terugzetten, kopiëren)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_files.py
+      # De BugOS-bestandskiezer en zijn portal voor apps uit de Winkel, op een eigen D-Bus (dbus-run-session). Met de
+      # Python van het systeem (/usr/bin/python3): daar hoort python3-gi (Gio) bij, net als bij de GTK-stap hierboven.
+      - name: Bestandskiezer testen (BugOS-kiezer en zijn portal, op een eigen D-Bus)
+        run: |
+          sudo apt-get install -y -qq dbus python3-gi >/dev/null
+          QT_QPA_PLATFORM=offscreen /usr/bin/python3 tools/test_kiezer.py
       - name: Taakbeheer testen (meten, groeperen, opstarten; met een nep-/proc)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_task_manager.py
+      # 'Toon in map' (Firefox, Chrome, VS Code, KDE-apps, het portaal): BugOS Bestanden als org.freedesktop.FileManager1.
+      # De test start een eigen D-Bus (dbus-run-session) en praat er met busctl tegen; dbus staat er al voor de schil,
+      # maar zo werkt deze stap ook als de volgorde ooit verandert.
+      - name: "'Toon in map' testen (Bestanden als org.freedesktop.FileManager1 in plaats van Dolphin; op een eigen D-Bus)"
+        run: |
+          sudo apt-get install -y -qq dbus >/dev/null
+          QT_QPA_PLATFORM=offscreen python3 tools/test_filemanager1.py
       - name: Instellingen testen (wifi, bluetooth, geluid, scherm lezen; elke pagina opent)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_settings.py
       - name: Instellingen testen (toetsenbord, opstart-apps, privacy en firewall)
@@ -115,22 +127,34 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_settings_advanced.py
       - name: Startmenu-gegevens testen (apps, instellingen zoeken, snelmenu-status; met nep-programma's)
         run: python3 tools/test_start_data.py
+      - name: Winkel-catalogus testen (store.json, de pagina AI en websites als app; past op 1280x800 van 75 tot 150 procent)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_catalogus.py
       - name: Pakket installeren testen (rare bestandsnamen voeren niets uit; met nep-programma's)
         run: bash tools/test_package.sh
+      - name: BugOS-vraagvenster testen (vraag, fout en info zonder kdialog; Enter, Escape, lange teksten, past van 75 tot 150 procent)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_vraag.py
       - name: Game-modus testen (twee keer aan, dan uit zet alles terug; met nep-programma's)
         run: bash tools/test_game_mode.sh
       - name: Lichte stand testen (uit zet je eigen instellingen terug; met nep-programma's)
         run: bash tools/test_light_mode.sh
       - name: Licht/donker testen (snel zichtbaar, laatste keuze wint; met nep-programma's)
         run: bash tools/test_theme.sh
+      - name: KWin testen (Alt+Tab-wisselaar van BugOS, vastklikken, rustige effecten; QML met nep-onderdelen van KWin)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_kwin_bugos.py
       - name: Taakbalk instellen testen (lukt het niet, dan volgende keer opnieuw; met nep-programma's)
         run: bash tools/test_panel.sh
+      - name: Sneltoetsen zoals in Windows testen (geen toets meer naar een KDE-programma; met een nagemaakte kglobalaccel)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_sneltoetsen.py
+      - name: Opstartscherm testen (Plymouth-thema bugos; wachtwoordveld op elk scherm in beeld, maker klopt)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_plymouth.py
       - name: Windows-programma openen testen (rare namen, mislukte Wine-start; met nep-programma's)
         run: bash tools/test_exe.sh
       - name: Windows-overstap testen (het startbestand opent een script dat bestaat)
         run: bash tools/test_windows_start.sh
       - name: Randgevallen testen (rare namen, pictogrammen, alles laadt, bouwregels)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_edges.py
+      - name: Minder KDE testen (modules uit, geen KDE-geluiden, kiosk-regels, KDE-extra's uit het beeld)
+        run: python3 tools/test_kde_minder.py
       - name: OS-systeem testen (updates, ontwikkelaar, taal, lichte stand, game-modus, diensten; met nep-programma's)
         run: bash tools/test_os_system.sh
       - name: OS-instellingen testen (scherm, inloggen, wifi, printers, updates, wachtwoord, menu's; met nep-programma's)
@@ -157,10 +181,18 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_switch_stick.py
       - name: Quarantaine testen (een app proberen zonder dat hij bij je bestanden kan; met nep-bwrap en, als die werkt, een echte)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_quarantaine.py
+      # Het eigen wachtwoordvenster (polkit-agent). PyGObject, de polkit-typelib en dbus-daemon: voor de proef met de
+      # echte D-Bus-code op een eigen, lege bus; desktop-file-utils voor de starter. Geen polkitd en geen wachtwoord.
+      - name: Wachtwoordvenster testen (de eigen polkit-agent van BugOS; met nep-PAM, nep-polkitd en een eigen D-Bus)
+        run: |
+          sudo apt-get install -y -qq gir1.2-polkit-1.0 python3-gi dbus desktop-file-utils >/dev/null
+          QT_QPA_PLATFORM=offscreen python3 tools/test_wachtwoord.py
       - name: Android-apps testen (klaarzetten, een .apk installeren, F-Droid, verwijderen; met een nep-Waydroid)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_android.py
       - name: Programma's van buiten de Winkel testen (AppImage, Windows-programma's, onderdelen van Microsoft, Microsoft 365)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_programmas.py
+      - name: Winkel Windows-programma's testen (apps voor wie van Windows komt, echte Windows-programma's ophalen en controleren; met nep-internet)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_windows.py
       - name: Muis en touchpad testen (een nieuw touchpad scrollt zoals in Windows, één keer; je eigen keuze blijft)
         run: python3 tools/test_invoer.py
       - name: Knipprogramma testen (knippen op 200 %, tekenen, ongedaan maken, gum, bewaren en klembord)
@@ -173,10 +205,6 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_terminal.py
       - name: Speciale tekens testen (groepen, Nederlandse namen, zoeken op woord en code, Recent, kopiëren, emoji)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_tekens.py
-      - name: Openen en Opslaan als testen (filters, namen, vervangen, de map van de vorige keer, de portal over D-Bus, vangnet naar KDE)
-        run: QT_QPA_PLATFORM=offscreen python3 tools/test_kiezen.py
-      - name: Wachtwoordvenster testen (wie mag, fout wachtwoord, andere beheerder, annuleren, vangnet naar KDE)
-        run: QT_QPA_PLATFORM=offscreen python3 tools/test_wachtwoord.py
       - name: Test 'app stopped working' (reading a crash, finding the app, staying quiet, safety net to DrKonqi, the window)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_crash.py
       - name: Test the Print window (page ranges, settings for the app, lp, save as PDF, the portal over D-Bus, safety net to KDE)
@@ -219,6 +247,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_native_shell.py
       - name: Native Winkel testen (heel Flathub, app-pagina, Mijn apps, .flatpakref; zonder KDE Discover)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_native_store.py
+      - name: Winkel Microsoft 365 testen (elke app los installeren, openen en verwijderen; Outlook en de adressen; past van 75 tot 150 procent)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_m365.py
       - name: Native gereedschap testen (grootste mappen, schijf wissen, Taakbeheer Details; heeft GNU du nodig)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_native_tools.py
       - name: Uitzetscherm testen (laadt het, en kloppen de knoppen per situatie)

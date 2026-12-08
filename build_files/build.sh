@@ -91,6 +91,95 @@ fi
 if [ -f /usr/lib/systemd/system/waydroid-container.service ]; then
     systemctl disable waydroid-container.service >/dev/null 2>&1 || true
 fi
+# Waydroid's eigen startmenu-item 'Waydroid' opent zonder klaargezet Android een Engels venster dat om 'System OTA' en
+# 'Vendor OTA' vraagt en daarna om je wachtwoord (polkit id.waydro.Initializer.Init), en anders het hele Android-scherm
+# in één venster. In BugOS gaan Android-apps via de Winkel en het venster Android-apps: één keer je wachtwoord, elke app
+# een eigen venster. Daarom een verborgen BugOS-versie van die starter die bugos-android opent (uitleg in het bestand
+# zelf). Stap 1 legde hem al neer, maar het pakket (stap 2) schreef zijn eigen versie eroverheen: hier terugzetten.
+cp --remove-destination /ctx/system_files/usr/share/applications/Waydroid.desktop /usr/share/applications/Waydroid.desktop
+chmod 0644 /usr/share/applications/Waydroid.desktop
+# De pictogrammen van de Android-apps in de Winkel meeleveren (zoals de Winkel-pictogrammen van Flathub hierboven), via
+# dezelfde nagekeken weg als de Winkel zelf (bugos_fdroid: de handtekening van F-Droid en de sha256 van elk pictogram).
+# Dan staan ze er ook vóór het klaarzetten en zonder internet. Lukt het niet (geen internet tijdens het bouwen), dan
+# haalt de Winkel ze later zelf, en gaat de bouw gewoon door.
+PYTHONPATH=/usr/lib/bugos/python timeout 300 python3 -c 'from pathlib import Path; import bugos_fdroid as f
+print(f.bouw_iconen(Path("/usr/share/bugos/android/iconen")), "Android-pictogrammen")' || true
+chmod 0644 /usr/share/bugos/android/iconen/* 2>/dev/null || true
+
+# >>> kde-minder: KDE-extra's eruit (getest door tools/test_kde_minder.py en tools/test_image.sh)
+# Geen KDE-onderdelen die BugOS niet gebruikt (wens van de eigenaar: zo min mogelijk KDE te zien; docs/STANDALONE.md,
+# 'Wat nog KDE is'). De basis (Kinoite) brengt ze mee. Het startmenu verborg de meeste al (style.sh), maar ze kwamen
+# toch nog tevoorschijn: een tel:- of sms:-link in de browser opende KDE Connect, F1 in een KDE-programma KHelpCenter,
+# een .icc-bestand de kleurprofiel-installer van KDE, een crash KDE's 'Hulp bij crashes' (DrKonqi), en in KDE
+# Instellingen (Geavanceerde instellingen) stonden pagina's voor dingen die BugOS niet doet.
+# Voor ELK pakket nagekeken (2026-11-30): niets in BugOS gebruikt het (grep in de hele repo; wat er nog naar wijst,
+# verbergt of hernoemt alleen en slaat een ontbrekend bestand over), en 'rpm -e --test' slaagt in BugOS (test-VM,
+# Fedora 44, Plasma 6.8.3), per groep én alles samen. tools/test_kde_minder.py houdt dat zo: wijst een nieuw stuk
+# BugOS naar een pakket uit deze lijst, dan faalt die test.
+# Bewust NIET in deze lijst (ze kunnen technisch wel weg):
+#  - kamera: telefoon en camera openen in Bestanden (U225, packages.txt): een fotocamera (PTP) gaat via camera:/ van
+#    kamera ('Foto's bekijken met bestandsbeheer', /usr/share/solid/actions/solid_camera.desktop) en kio-fuse;
+#  - flatpak-kcm: de enige plek om toestemmingen van apps te zien en terug te draaien (bijv. 'Niet toestaan' bij
+#    'Op de achtergrond draaien'), in Geavanceerde instellingen; BugOS heeft daar nog geen eigen pagina voor.
+#  - plasma-drkonqi: its crash socket (drkonqi-coredump-launcher) is how a crash reaches BugOS's own 'X stopped
+#    working' window (bugos-crash-launcher, docs/STANDALONE.md). KDE's DrKonqi window itself no longer shows.
+# Zelfde aanpak als Discover hieronder: alleen wat er is, en ZONDER --nodeps. Heeft iets in een nieuwere basis zo'n
+# pakket toch nodig, dan stopt de bouw luid, in plaats van dat iets stilletjes stukgaat; haal het dan hier weg.
+# Waarom hier, vóór D-09: D-09 test of de teksteditor start ('kwrite --version' én 'kate --version', als ze er zijn)
+# en stopt de bouw als dat niet lukt. Kate gaat toch weg, dus mag een kapotte Kate de bouw niet tegenhouden. Na deze
+# stap test D-09 alleen KWrite, de editor die BugOS houdt. En ná packages.txt: dat kan dan niets terugbrengen.
+KDE_EXTRA=(
+    # KDE Connect (je telefoon koppelen): opende tel:- en sms:-links (x-scheme-handler/tel en sms) en had een
+    # D-Bus-dienst die vanzelf kon starten. Het starten bij het aanmelden stond al uit (style.sh).
+    kde-connect kde-connect-libs kdeconnectd
+    # Kate, de editor voor programmeurs ('Kate (voor programmeurs)' in het startmenu, A-14). Als pakket in het beeld
+    # kun je hem niet verwijderen; als Flatpak uit de Winkel (Flathub: org.kde.kate) wel, en het startmenu geeft hem
+    # dan dezelfde naam (bugos-start-data). KWrite (de Teksteditor) en kate-libs blijven: KWrite heeft kate-libs nodig.
+    kate kate-plugins kate-krunner-plugin
+    # KCharSelect ('Speciale tekens'). Wie hem mist, haalt hem uit de Winkel (Flathub: org.kde.kcharselect; ook dan
+    # 'Speciale tekens' in het startmenu). Een eigen BugOS-tekenkiezer (Win+.) staat op de lijst (docs/STANDALONE.md).
+    kcharselect
+    # colord-kde: KDE's installer voor kleurprofielen (opende elk .icc-bestand) en een KDE-instellingenpagina uit de
+    # X11-tijd. Een kleurprofiel per scherm kiest Plasma 6 bij het scherm zelf (de schermpagina kcm_kscreen, met
+    # IccSelector.qml; nagekeken in de VM), niet via colord-kde.
+    colord-kde
+    # KHelpCenter: KDE's handleidingen (F1 en help:-links). BugOS heeft zijn eigen Hulp; style.sh haalt 'Handboek'
+    # uit de menu's van KDE-programma's.
+    khelpcenter
+    # Verborgen KDE-hulpjes voor gevorderden: zoeken (KFind; Bestanden zoekt zelf), debugmeldingen (KDebugSettings),
+    # het systeemlogboek (KJournald), het Info-centrum (KInfoCenter, ook 'Over dit systeem' in KDE Instellingen;
+    # BugOS heeft 'Over deze computer') en KWalletManager (de KDE-portemonnee zelf, kwalletd, blijft).
+    kfind kdebugsettings kjournald kjournald-libs kinfocenter kwalletmanager5
+    # Bureaublad op afstand (KRDP) en scherm delen via VNC (Krfb): servers om je computer van buitenaf te bedienen,
+    # alleen in te stellen in KDE Instellingen. Voor hulp op afstand wijst BugOS naar TeamViewer (overstap-apps.json).
+    krdp krdp-libs krfb krfb-libs
+    # Plasma Vault (KDE's kluis; het menu ervoor stond al uit in style.sh en het systeemvak verbergt hem).
+    plasma-vault
+    # Audio-cd's als map (audiocd:/) en de KDE-instellingenpagina daarvoor.
+    audiocd-kio audiocd-kio-doc
+    # Online-accounts van KDE (Google Drive als netwerkmap, met het aanmeldvenster van signon-ui). BugOS gebruikt
+    # geen KDE-accounts. kaccounts-integration-qt6 blijft: plasma-desktop en kf6-purpose hebben zijn bibliotheek
+    # (libkaccounts6) nodig (rpm -e --test in de VM).
+    kaccounts-providers kio-gdrive signon-ui
+    # Het tabblad 'Delen' (Samba) in KDE's venster Eigenschappen. Dat venster zie je in BugOS alleen nog via de
+    # verborgen Dolphin: Bestanden heeft een eigen venster Eigenschappen (bugos_files_bewerken.py). Samba zelf blijft
+    # staan (samba, samba-usershares): wat iemand al deelde, blijft gedeeld; alleen KDE's tabblad gaat weg.
+    kdenetwork-filesharing
+    # KDE's eigen achtergronden (Altai, Cascade ...): BugOS kiest uit zijn eigen achtergronden. 'Next', de
+    # standaard van KDE, zit in plasma-breeze-common en blijft.
+    plasma-workspace-wallpapers
+    # 'Get Plasma Browser Integration' in het systeemvak (kded-module browserintegrationreminder). De browsers in
+    # BugOS zijn Flatpaks. fedora-chromium-config-kde heeft plasma-browser-integration nodig: samen weg.
+    plasma-browser-integration fedora-chromium-config-kde
+    # 'Je programma's willen te veel bestanden in de gaten houden' met 'Limiet verhogen' (KDE's wachtwoordvenster).
+    kde-inotify-survey
+)
+mapfile -t KDE_WEG < <(rpm -q --qf '%{NAME}\n' "${KDE_EXTRA[@]}" 2>/dev/null | grep -v 'not installed' || true)
+if [ "${#KDE_WEG[@]}" -gt 0 ]; then
+    rpm -e "${KDE_WEG[@]}"
+    echo "kde-minder: ${#KDE_WEG[@]} KDE-pakketten weg: ${KDE_WEG[*]}"
+fi
+# <<< kde-minder
 
 # D-09: de teksteditor moet echt starten. De basis van Universal Blue (kinoite-main:44 van 2026-11-16) zet zelf Kate
 # erbij en haalt daarvoor kate, kate-libs en KWrite 26.08.3 uit 'updates', gebouwd tegen KDE Frameworks 6.32; de
@@ -256,6 +345,13 @@ for regel in "${WINKEL_PAKKETTEN[@]}"; do
     fi
 done
 
+# Het BugOS-wachtwoordvenster (de polkit-agent, /usr/libexec/bugos-wachtwoord) moet in dit beeld kunnen draaien:
+# PyGObject, de typelibs Polkit-1.0 en PolkitAgent-1.0 (polkit-libs) en Qt met de GLib-lus. Kan dat niet, dan ziet
+# iedereen stilletjes weer het venster van KDE (het vangnet in bugos-wachtwoord-of-kde): liever luid stoppen bij het
+# bouwen. Hier, na stap 2: PySide6 komt pas met de pakketten. Geen scherm nodig (QCoreApplication); HOME=/tmp en geen
+# .pyc schrijven: de zelftest laat niets achter in het beeld. Uitvoerbaar is hij al: chmod 0755 /usr/libexec/bugos-*.
+QT_QPA_PLATFORM=offscreen HOME=/tmp PYTHONDONTWRITEBYTECODE=1 /usr/libexec/bugos-wachtwoord --zelftest
+
 # 3. BugOS is een eigen systeem, net als Bazzite (naam, logo, ondertekende updates): zie system.sh.
 # shellcheck source=build_files/system.sh
 . /ctx/system.sh
@@ -266,6 +362,16 @@ done
 
 # 5. Bestandstypes koppelen: .exe -> bugos-exe, .rpm/.deb -> bugos-package.
 update-desktop-database /usr/share/applications || true
+
+# 5b. 'Toon in map' (Firefox, Chrome, VS Code, de KDE-apps, en Flatpak-apps via het portaal) opent BugOS Bestanden,
+#     nooit Dolphin. Die apps vragen het aan org.freedesktop.FileManager1 op D-Bus, en Dolphin was de enige die die
+#     naam aanbood: met een D-Bus-bestand en een eigen systemd-dienst (plasma-dolphin.service, met dezelfde
+#     BusName). Nu biedt BugOS Bestanden hem aan (/usr/share/dbus-1/services/org.bugos.files.FileManager1.service,
+#     bugos_files_dbus.py). Twee aanbieders voor één naam is onvoorspelbaar (D-Bus kiest er stil één), dus die van
+#     Dolphin gaan weg. Dolphin zelf blijft werken; open je hem met de hand, dan vraagt hij de naam nog wel, maar
+#     zolang Bestanden hem heeft, wacht Dolphin in de rij (en houdt Bestanden hem vast). rm -f: geen fout als Dolphin
+#     ooit niet meer in het beeld zit. tools/test_image.sh controleert dit.
+rm -f /usr/share/dbus-1/services/org.kde.dolphin.FileManager1.service /usr/lib/systemd/user/plasma-dolphin.service
 
 # 6. Diensten aanzetten.
 systemctl enable bugos-first-boot.service

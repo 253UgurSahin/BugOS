@@ -1,0 +1,53 @@
+// MeldingRegels: wat de schil met een melding doet vóór hij een kaartje wordt.
+//
+//  - Beleid: wat jij per app koos in Instellingen > Meldingen (plasmanotifyrc, [Applications][<app>] ShowPopups=false),
+//    en wat BugOS of KDE als standaard meegeeft (/etc/xdg/plasmanotifyrc: bijvoorbeeld 'energie mag ook bij niet
+//    storen'). Dezelfde sleutels als Plasma, zodat de keuze in de klassieke sessie ook geldt.
+//  - BugOS-namen: meldingen van KDE-diensten (KNotification) kwamen binnen als 'Device Notifier', 'Network
+//    Management', 'Power Management' met het KDE-logo. Die krijgen hier een gewone BugOS-naam en -pictogram.
+//  - Veilige opmaak: een melding mag een beetje opmaak hebben (vet, schuin, een link), maar geen plaatjes van
+//    internet (<img src="https://...">): die zou de schil anders zelf ophalen, en dan weet een website wanneer jij
+//    een melding kreeg.
+#pragma once
+
+#include "kdebestand.h"
+
+#include <QString>
+
+namespace MeldingRegels
+{
+struct Beleid {
+    bool kaartje = true;            // ShowPopups: een kaartje rechtsonder
+    bool bewaren = true;            // ShowInHistory: in het meldingencentrum (de bel)
+    bool ookBijNietStoren = false;  // ShowPopupsInDndMode: ook als 'niet storen' aan staat
+    bool weg = false;               // helemaal niet tonen en niet bewaren (zie beleid())
+};
+
+// Het beleid voor een melding van deze app (desktop-entry, zonder .desktop) en/of KDE-dienst (x-kde-appname). lagen:
+// plasmanotifyrc zoals KdeBestand::lagen het geeft (jouw keuzes eerst). Staat het kaartje bij de app óf bij de dienst
+// uit, dan komt er geen kaartje (zo doet Plasma het ook).
+Beleid beleid(const QList<KdeBestand::Inhoud> &lagen, const QString &app, const QString &dienst);
+
+// KConfig schrijft true/false, maar leest ook 1/0, yes/no en on/off. Iets anders: de standaard.
+bool alsWaar(const QString &waarde, bool standaard);
+
+struct Herkomst {
+    QString naam;    // boven het kaartje (Firefox, Apparaten, BugOS, ...)
+    QString icoon;   // naam uit het thema of pad
+};
+// De naam en het pictogram die je ziet. dienst: x-kde-appname van een KDE-dienst (of leeg); appNaam en icoon: wat de
+// melding zelf zei. Een bekende KDE-dienst krijgt een BugOS-naam; een algemeen KDE-pictogram een BugOS-pictogram.
+Herkomst herkomst(const QString &dienst, const QString &appNaam, const QString &icoon, bool nederlands);
+// Alleen het pictogram: het KDE-logo en andere KDE-pictogrammen voor diensten worden die van BugOS.
+QString bugosIcoon(const QString &icoon);
+
+// Opmaak die een kaartje mag tonen (QML StyledText): <b>, <i>, <u>, <br> en <a href="http(s)/mailto">. Al het andere
+// gaat eruit, de tekst ertussen blijft. Hoogstens MAX_TEKST tekens.
+QString veiligeOpmaak(const QString &tekst);
+// Gewone tekst (zonder opmaak) zo dat hij als opmaak precies zo te zien is: '<' en '&' blijven tekens, een nieuwe
+// regel wordt <br>.
+QString alsOpmaak(const QString &tekst);
+
+constexpr int MAX_KOP = 300;     // een kop is één regel; meer dan dit is nooit nodig
+constexpr int MAX_TEKST = 4000;  // het kaartje toont vijf regels; het meldingencentrum ook
+}

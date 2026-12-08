@@ -34,6 +34,10 @@ LaagVenster {
         paneel.r.uitlegBij(aan ? knop.uitleg : "", plekVan(knop, knop.width / 2), paneel.screen, knop)
     }
 
+    // Het eerste beeld van de taakbalk op het hoofdscherm staat op het scherm: dan mag het opstartscherm (KSplash) weg
+    // (Shell.qml bureaubladKlaar, één keer). Daarna kost dit per beeld alleen een vergelijking.
+    onFrameSwapped: if (hoofd && !r.klaarGemeld) r.bureaubladKlaar()
+
     Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: paneel.r.o.rand }
 
     // Rechtermuisknop op een lege plek van de taakbalk.

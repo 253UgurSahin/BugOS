@@ -214,18 +214,22 @@ rk.start = lambda *cmd: gestart.append(cmd) or True
 
 
 class NepDialoog:
+    """Stands in for the BugOS file chooser (bugos_kiezer.kies_bestand and kies_map)."""
     antwoord = ""
 
     @staticmethod
-    def getOpenFileName(*_a, **_k):  # noqa: N802
-        return NepDialoog.antwoord, ""
+    def kies_bestand(*_a, **_k):
+        return NepDialoog.antwoord
 
     @staticmethod
-    def getExistingDirectory(*_a, **_k):  # noqa: N802
+    def kies_map(*_a, **_k):
         return NepDialoog.antwoord
 
 
-rk.QFileDialog = NepDialoog
+import bugos_kiezer  # noqa: E402
+
+bugos_kiezer.kies_bestand = NepDialoog.kies_bestand
+bugos_kiezer.kies_map = NepDialoog.kies_map
 
 
 def wacht(voorwaarde, sec: float = 8.0) -> bool:
