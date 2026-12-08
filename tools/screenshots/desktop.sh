@@ -61,6 +61,12 @@ in_kwin() {  # scene
     fi
     sleep 10
     kill -0 "$plasma_pid" 2>/dev/null || stap "Let op: plasmashell is gestopt (zie de regels hierboven)"
+    # BUGOS_PHOTO_APP: a program that is open on the desktop in the photo (for example bugos-store).
+    if [ -n "${BUGOS_PHOTO_APP:-}" ]; then
+        stap "Opening $BUGOS_PHOTO_APP for the photo"
+        $BUGOS_PHOTO_APP &
+        sleep "${BUGOS_PHOTO_APP_WAIT:-15}"
+    fi
     pgrep -x kwin_wayland >/dev/null 2>&1 || stap "Let op: KWin draait niet meer (zie de regels hierboven)"
     case "$scene" in
         taakbalk)
@@ -139,9 +145,11 @@ bureaublad_tonen() {  # scene
         # grafische kaart: KWIN_DRM_DEVICES wijst naar iets dat geen kaart is, en dan neemt KWin zijn
         # software-tekenaar (llvmpipe) — zo draaien KDE's eigen tests ook.
         # KWIN_WAYLAND_NO_PERMISSION_CHECKS: zodat ook ons eigen fotoscriptje een schermfoto mag vragen.
-        stap "KWin starten met een virtueel scherm van 2560x1600 op schaal 2 (tekenen met de processor)"
+        # BUGOS_PHOTO_SIZE (for example 2880x1800, the website's hero) picks another screen size.
+        local size="${BUGOS_PHOTO_SIZE:-2560x1600}"
+        stap "KWin starten met een virtueel scherm van $size op schaal 2 (tekenen met de processor)"
         export LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software KWIN_DRM_DEVICES=/dev/null KWIN_WAYLAND_NO_PERMISSION_CHECKS=1
-        kwin_wayland --virtual --width 2560 --height 1600 --scale 2 \
+        kwin_wayland --virtual --width "${size%x*}" --height "${size#*x}" --scale 2 \
             --no-lockscreen --no-global-shortcuts --socket wayland-foto &
         kwin_pid=$!
         # Pas als KWin zich op D-Bus meldt (org.kde.KWin) is hij echt klaar; het socket-bestand is er eerder.
