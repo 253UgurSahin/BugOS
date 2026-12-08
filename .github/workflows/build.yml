@@ -79,8 +79,8 @@ jobs:
 
       - name: Menu's (QML) laden zonder Plasma
         run: |
-          # libva: QtMultimedia (Music, Videos) links against libva-drm.so.2; without it they do not even load.
-          sudo apt-get install -y -qq libegl1 libgl1 libxkbcommon0 libfontconfig1 libva2 libva-drm2 >/dev/null
+          # libva and libpulse: QtMultimedia (Music, Videos) links against them; without them they do not even load.
+          sudo apt-get install -y -qq libegl1 libgl1 libxkbcommon0 libfontconfig1 libva2 libva-drm2 libpulse0 >/dev/null
           # Systeembreed (sudo), net als op BugOS zelf: in ~/.local vond een Python-proces met -I (de index van de
           # Winkel, maak_index_apart) PySide6 niet, en een test met een nep-thuismap ook niet (2026-11-17).
           # Addons erbij: QtPdf (de PDF-lezer) en QtMultimedia (Muziek, Video's) zitten daarin. Op BugOS zelf
