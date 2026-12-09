@@ -19,6 +19,8 @@ PlasmoidItem {
     id: root
 
     property date nu: new Date()
+    // What the clock shows (contents/config/main.xml): "tijd-datum", "tijd" or "seconden".
+    readonly property string stand: Plasmoid.configuration.klok || "tijd-datum"
     readonly property bool nederlands: Qt.locale().name.indexOf("nl") === 0
     function tr(nl, en) { return nederlands ? nl : en }
 
@@ -87,12 +89,15 @@ PlasmoidItem {
             QQC2.Label {
                 id: tijd
                 Layout.alignment: Qt.AlignRight
-                text: Qt.formatTime(root.nu, Qt.locale().timeFormat(Locale.ShortFormat))
+                text: Qt.formatTime(root.nu, Qt.locale().timeFormat(root.stand === "seconden" ? Locale.LongFormat
+                                                                                            : Locale.ShortFormat)
+                                                 .replace(/\s*t+$/, ""))   // the long format ends in a time zone
                 color: Kirigami.Theme.textColor
                 font.pixelSize: 12
             }
             QQC2.Label {
                 id: datum
+                visible: root.stand !== "tijd"
                 Layout.alignment: Qt.AlignRight
                 text: Qt.formatDate(root.nu, Qt.locale().dateFormat(Locale.ShortFormat))
                 color: Kirigami.Theme.textColor

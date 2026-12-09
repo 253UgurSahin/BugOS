@@ -167,7 +167,9 @@ class Zijbalk(QListWidget):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
     def voeg_toe(self, icoon_naam: str, tekst: str, sleutel: str) -> QListWidgetItem:
-        it = QListWidgetItem(icoon(icoon_naam), tekst)
+        # Step 7: a calm sidebar. The chosen row is bold on a soft tile; its line icon turns the text colour, not red.
+        ic = lijn_icoon(icoon_naam[5:], gekozen="tekst") if icoon_naam.startswith("lijn:") else icoon(icoon_naam)
+        it = QListWidgetItem(ic, tekst)
         it.setData(Qt.ItemDataRole.UserRole, sleutel)
         it.setSizeHint(QSize(0, bugos_ui.px(ZIJBALK_REGEL)))   # groeit mee met grote letters
         self.addItem(it)
