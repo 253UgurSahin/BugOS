@@ -7,14 +7,15 @@ from __future__ import annotations
 import json
 import os
 import platform
+import re
 import socket
 import subprocess
 import threading
 from pathlib import Path
 
 import bugos_config as bi
-from bugos_ui import Kaart, Knop, Rij, bestaat, draai, label, start, t, vraag_ja
-from bugos_settings_onderdelen import Blad, Doorloop, Sein, op_achtergrond, schuifje, tegelijk
+from bugos_ui import K, Kaart, Knop, Rij, bestaat, draai, label, lijn, start, t, vraag_ja
+from bugos_settings_onderdelen import Blad, Sein, op_achtergrond, schuifje, tegelijk
 from PySide6.QtCore import QProcess, Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
@@ -56,6 +57,36 @@ def versie() -> str:
         return json.loads(Path("/usr/share/bugos/image-info.json").read_text())["versie"]
     except (OSError, ValueError, KeyError):
         return os.environ.get("BUGOS_VERSIE", "")
+
+
+def mooie_versie(v: str) -> str:
+    """'44.20261209' or '44.20261209.0' -> '2026.12.9', the way BugOS names its versions. Anything else stays."""
+    m = re.match(r"^(?:\d+\.)?(20\d\d)(\d\d)(\d\d)", v or "")
+    return f"{m.group(1)}.{int(m.group(2))}.{int(m.group(3))}" if m else (v or "")
+
+
+VOORBEELD_NIEUW, VOORBEELD_VORIGE = "44.20261209", "44.20261124"
+
+
+def versies() -> tuple[str | None, str | None]:
+    """(new, previous): a newer BugOS that waits for a restart, and the older one you can go back to.
+    From 'rpm-ostree status' (no password needed); None where there is none or we cannot tell."""
+    if bi.VOORBEELD:
+        return VOORBEELD_NIEUW, VOORBEELD_VORIGE
+    if not bestaat("rpm-ostree"):
+        return None, None
+    code, uit = draai("rpm-ostree", "status", "--json", timeout=15)
+    try:
+        deploys = json.loads(uit).get("deployments", []) if code == 0 else []
+    except ValueError:
+        deploys = []
+    nu = next((d for d in deploys if d.get("booted")), None)
+    if nu is None:
+        return None, None
+    tijd = nu.get("timestamp") or 0
+    nieuw = next((d.get("version") for d in deploys if not d.get("booted") and (d.get("timestamp") or 0) > tijd), None)
+    vorige = next((d.get("version") for d in deploys if not d.get("booted") and (d.get("timestamp") or 0) < tijd), None)
+    return nieuw, vorige
 
 
 def systeem_info() -> list[tuple[str, str]]:
@@ -238,42 +269,131 @@ class UpdatesPagina(Schakelaars, Blad):
     bezig = False   # loopt "Nu updaten" of "Terug" nog?
 
     def bouw(self) -> None:
-        g = self.kaart(t("Updates", "Updates"))
         if op_live_stick():
+            g = self.kaart(t("Updates", "Updates"))
             g.voeg(Rij("verversen", t("Updates", "Updates"),
                        t("Op de USB-stick om te proberen kun je niet updaten. Na het installeren gaat het vanzelf.",
                          "You cannot update on the try-out USB stick. Once installed, it happens automatically.")))
             self.auto = self.nu = self.terug = None
             self.bouw_rest()
             return
+        # Step 11 design: the version big and thin, one sentence, one button. Below it a quiet list.
+        held = QWidget()
+        hl = QVBoxLayout(held)
+        hl.setContentsMargins(0, 4, 0, 18)
+        hl.setSpacing(4)
+        self.held_klein = label(t("Je gebruikt", "You are using"), "sub")
+        self.held_versie = label(f"BugOS {mooie_versie(versie()) or '?'}", "groot")
+        self.held_zin = label("", "sub")
+        hl.addWidget(self.held_klein)
+        hl.addWidget(self.held_versie)
+        hl.addWidget(self.held_zin)
+        hl.addSpacing(10)
+        kr = QHBoxLayout()
+        kr.setSpacing(8)
+        self.herstart_knop = Knop(t("Nu herstarten", "Restart now"), "hoofd")
+        self.herstart_knop.clicked.connect(lambda _c=False: None if bi.VOORBEELD else herstart())
+        self.herstart_knop.hide()
+        self.nu = Knop(t("Nu updaten", "Update now"), "gewoon", "lijn:verversen")
+        self.nu.clicked.connect(lambda _c=False: None if bi.VOORBEELD else self.updates("nu"))
+        kr.addWidget(self.herstart_knop)
+        kr.addWidget(self.nu)
+        kr.addStretch(1)
+        hl.addLayout(kr)
+        self.lay.addWidget(held)
+
         # Hoe 'Updates vanzelf' staat, leest ververs() op de achtergrond (eerst gebeurde dat hier, tijdens het bouwen
         # van het venster). Tot dan op slot. (Voorbeeldstand: meteen.)
         self.auto_onbekend = not bi.VOORBEELD
         auto = (status_van("bugos-updates") or not bestaat("bugos-updates")) if bi.VOORBEELD else False
         self.auto = schuifje(auto, lambda aan: None if bi.VOORBEELD else self.updates("auto" if aan else "hand"))
         self.auto.setEnabled(not self.auto_onbekend)
-        g.voeg(Rij("verversen", t("Updates vanzelf", "Automatic updates"),
-                   t("Aan: BugOS houdt zichzelf stil bij. Uit: jij kiest wanneer.",
-                     "On: BugOS quietly keeps itself up to date. Off: you choose when."), self.auto))
-        knoppen = QWidget()
-        # Een Doorloop: op een half scherm (640 px) komt 'Terug naar de vorige versie' onder 'Nu updaten', en springt
-        # de rij minder in, in plaats van dat de pagina opzij schuift (B-02). 52 px: onder de tekst van de regel.
-        kr = Doorloop(8, smal_links=14)
-        knoppen.setLayout(kr)
-        kr.setContentsMargins(52, 4, 14, 12)
-        self.nu = Knop(t("Nu updaten", "Update now"), "gewoon", "lijn:verversen")
-        self.nu.clicked.connect(lambda _c=False: None if bi.VOORBEELD else self.updates("nu"))
-        self.terug = Knop(t("Terug naar de vorige versie", "Back to the previous version"), "stil", "lijn:terug")
+        self.auto.toggled.connect(lambda _a: self.zet_held())
+        self.terug = Knop(t("Teruggaan", "Go back"), "stil")
+        self.terug.setObjectName("rodetekst")
+        self.terug.setToolTip(t("Terug naar de vorige versie", "Back to the previous version"))
+        self.terug.setAccessibleName(t("Terug naar de vorige versie", "Back to the previous version"))
         self.terug.clicked.connect(lambda _c=False: None if bi.VOORBEELD else self.vraag_terug())
-        kr.addWidget(self.nu)
-        kr.addWidget(self.terug)
-        g.lay.addWidget(knoppen)
+        self.nu_regel = label(f"BugOS {mooie_versie(versie()) or '?'}", "klein")
+        self.vorige_regel = label(t("Terug kan altijd", "You can always go back"), "klein")
+        lijst = QWidget()
+        ll = QVBoxLayout(lijst)
+        ll.setContentsMargins(0, 0, 0, 0)
+        ll.setSpacing(0)
+        for kop, onder, rechts in ((t("Updates gaan vanzelf", "Updates happen by themselves"),
+                                    label(t("Stil op de achtergrond", "Quietly in the background"), "klein"), self.auto),
+                                   (t("Nu in gebruik", "In use now"), self.nu_regel, None),
+                                   (t("Vorige versie bewaard", "Previous version kept"), self.vorige_regel, self.terug)):
+            ll.addWidget(lijn())
+            rij = QHBoxLayout()
+            rij.setContentsMargins(0, 10, 0, 10)
+            tekst = QVBoxLayout()
+            tekst.setSpacing(1)
+            tekst.addWidget(label(kop, "rij"))
+            tekst.addWidget(onder)
+            rij.addLayout(tekst, 1)
+            if rechts is not None:
+                rij.addWidget(rechts)
+            ll.addLayout(rij)
+        ll.addWidget(lijn())
+        self.lay.addWidget(lijst)
+        self._kleur_terug()
+        if bi.VOORBEELD:   # pictures and tests: at once (for real, ververs() asks rpm-ostree in the background)
+            self.nieuw, self.vorige = versies()
+        self.zet_held()
         self.bouw_rest()
+
+    nieuw: str | None = None      # a newer BugOS that is downloaded and waits for a restart
+    vorige: str | None = None     # the version you can go back to
+
+    def zet_held(self) -> None:
+        """The big block at the top: a new version waiting, or the version you use now."""
+        if getattr(self, "held_versie", None) is None:
+            return
+        if self.nieuw:
+            self.held_klein.setText(t("Nieuwe versie", "New version"))
+            self.held_versie.setText(f"BugOS {mooie_versie(self.nieuw)}")
+            self.held_zin.setText(t("Al gedownload. Start de computer opnieuw op om hem te gebruiken.",
+                                    "Already downloaded. Restart the computer to use it."))
+        else:
+            self.held_klein.setText(t("Je gebruikt", "You are using"))
+            self.held_versie.setText(f"BugOS {mooie_versie(versie()) or '?'}")
+            self.held_zin.setText(t("Updates gaan vanzelf. Je hoeft niets te doen.",
+                                    "Updates happen by themselves. You don't have to do anything.")
+                                  if self.auto is not None and self.auto.isChecked() else
+                                  t("Jij kiest wanneer. Met 'Nu updaten' kijkt BugOS of er iets nieuws is.",
+                                    "You choose when. 'Update now' checks whether there is something new."))
+        self.herstart_knop.setVisible(bool(self.nieuw))
+        self.nu.setVisible(not self.nieuw)
+        if self.vorige:
+            self.vorige_regel.setText(t(f"BugOS {mooie_versie(self.vorige)} · terug kan altijd",
+                                        f"BugOS {mooie_versie(self.vorige)} · you can always go back"))
+
+    def lees_versies(self) -> None:
+        """Ask rpm-ostree (in the background) whether a new version waits and which one you can go back to."""
+        if getattr(self, "held_versie", None) is None:
+            return
+
+        def klaar(v) -> None:
+            self.nieuw, self.vorige = v
+            self.zet_held()
+        op_achtergrond(self, versies, klaar)
+
+    def thema_veranderd(self) -> None:
+        self._kleur_terug()
+
+    def _kleur_terug(self) -> None:
+        """'Go back' is red text, not a red button (step 11 design: one red button per screen)."""
+        if getattr(self, "terug", None) is not None:
+            self.terug.setStyleSheet(f"QPushButton#rodetekst {{ color: {K['accent']}; background: transparent; }}"
+                                     f" QPushButton#rodetekst:hover {{ background: {K['knop']}; }}")
 
     auto_onbekend = False   # 'Updates vanzelf' nog niet gelezen
 
     def ververs(self) -> None:
         super().ververs()
+        if self.auto is not None:
+            self.lees_versies()
         if self.auto is None or not self.auto_onbekend:
             return
 
@@ -431,6 +551,8 @@ class UpdatesPagina(Schakelaars, Blad):
             return
         self.nu.setEnabled(True)
         self.terug.setEnabled(True)
+        if code == 0:
+            self.lees_versies()   # a new version may now be waiting (or the old one is next): the top block follows
         if code in (126, 127):
             # pkexec: 126 = je klikte Annuleren, 127 = geen toestemming.
             self.melding.toon(t("Niets gedaan: er was geen toestemming.", "Nothing done: permission was not given."))
