@@ -29,6 +29,12 @@ The USB stick stays usable in Windows: it is called BUGOS, and you can
 put your own files on it (leave the LiveOS folder alone). Done with it?
 "Empty the stick" makes it a normal, empty stick again.
 
+Starting from the stick: restart the computer and press F12, F11, F9 or Esc
+(differs per computer). Is the stick in the boot menu twice? Choose
+BUGOS START (or "Partition 1"). The stick has a small hidden start part
+next to BUGOS: a computer only starts from FAT32, and BugOS is too big
+for FAT32.
+
 Questions or problems? https://github.com/253UgurSahin/BugOS/issues
 
 ----- Nederlands -----
@@ -65,5 +71,11 @@ Dat is normaal.
 De USB-stick blijft bruikbaar in Windows: hij heet BUGOS, en je kunt er
 gewoon je eigen bestanden op zetten (laat de map LiveOS staan). Klaar?
 "Stick leeg maken" maakt er weer een gewone, lege stick van.
+
+Opstarten van de stick: start de computer opnieuw en druk op F12, F11, F9
+of Esc (verschilt per computer). Staat de stick twee keer in het
+opstartmenu? Kies dan BUGOS START (of "Partition 1"). De stick heeft naast
+BUGOS een klein, verborgen startdeel: een computer start alleen van FAT32,
+en BugOS is te groot voor FAT32.
 
 Vragen of problemen? https://github.com/253UgurSahin/BugOS/issues

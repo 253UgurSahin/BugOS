@@ -1373,10 +1373,13 @@ function Get-BugOSStickVolume([switch] $Test) {
 # ------------------------------------------------- 4b. een stick die in Windows bruikbaar blijft --
 # Vroeger schreven we de ISO 'rauw' op de stick. Dan zag Windows drie rare stukken (een ISO-deel, een opstartdeel en
 # een leeg deel) en was de rest van de stick niet meer te gebruiken. Nu doen we het zoals Ventoy:
-#   - deel 1: een gewone exFAT-schijf met de naam BUGOS. Windows ziet hem gewoon, met de rest van de ruimte vrij voor
-#     je eigen bestanden. Hierop staat BugOS zelf (LiveOS\squashfs.img, groter dan 4 GB: daarom exFAT, geen FAT32).
-#   - deel 2: een klein opstartdeel (FAT32, type EF). Daar start de computer van (shim, grub, kernel, initrd). Windows
-#     laat een deel van type EF niet zien, dus je merkt er niets van.
+#   - partition 1: a small boot part (FAT32, type EF, active) called BUGOS START. The computer starts from it (shim,
+#     grub, kernel, initrd). Windows does not show a part of type EF. It comes first and has its own name because
+#     the computer's boot menu lists the parts of a stick: 'BUGOS START' (or 'Partition 1') is the one to pick, not
+#     BUGOS (2026-12: a user picked BUGOS in the boot menu and nothing started).
+#   - partition 2: an ordinary exFAT drive called BUGOS. Windows shows it, with the rest of the space free for your
+#     own files and the backup. BugOS itself is on it (LiveOS\squashfs.img, bigger than 4 GB: hence exFAT, not
+#     FAT32; and a computer only starts from FAT32, hence the two parts: like Ventoy and Rufus).
 # grub start BugOS met root=live:LABEL=BUGOS. Dat kan alleen als de ISO exFAT kan lezen: zo'n ISO heeft het merkteken
 # bugos.stick=2 in grub.cfg (iso_live/src/build.sh). Een oudere ISO zonder merkteken gaat op de oude manier.
 #
@@ -1384,7 +1387,7 @@ function Get-BugOSStickVolume([switch] $Test) {
 # een bestand van meer dan 4 GB in stukken ('multi-extent'). Windows laat zo'n ISO niet altijd goed zien.
 
 $script:StickLabel = 'BUGOS'
-$script:EfiLabel = 'BUGOS-EFI'
+$script:EfiLabel = 'BUGOS START'   # at most 11 characters (FAT32)
 $script:StickMerk = 'bugos.stick=2'
 
 function Get-IsoNaam([byte[]] $data, [int] $i, [int] $len, [int] $naamLen) {
@@ -1515,7 +1518,7 @@ function Copy-UitIso($kaart, [string] $naam, [string] $doel, [hashtable] $teller
 
 function ConvertTo-StickGrub([string] $tekst) {
     # De grub.cfg van de ISO, maar voor de stick: BugOS zelf op de exFAT-schijf BUGOS, en grub zoekt de kernel op het
-    # opstartdeel BUGOS-EFI (niet op de ISO, die er niet is).
+    # opstartdeel BUGOS START (niet op de ISO, die er niet is).
     $t = $tekst -replace 'root=live:CDLABEL=\S+', "root=live:LABEL=$($script:StickLabel)"
     $t = [regex]::Replace($t, "(search\b[^\r\n]*?\s(?:-l|--label)\s+)(['""]?)[^'""\s]+\2", "`$1'$($script:EfiLabel)'")
     return $t
@@ -1626,11 +1629,11 @@ function Write-BugOSStick([string] $iso, [int] $nummer, [scriptblock] $Voortgang
     & $Voortgang -1 (T 'USB-stick leegmaken...' 'Erasing USB stick...')
     Clear-Stick $nummer
     $schijf = Get-Disk -Number $nummer
-    $dataBytes = [int64]$schijf.Size - $efiMB * 1MB - 8MB
-    $dataBytes -= $dataBytes % 1MB
-    # Eerst het grote deel (ouder Windows liet op een stick alleen het eerste deel zien), dan het opstartdeel.
-    $data = New-Partition -DiskNumber $nummer -Size $dataBytes
-    $efi = New-Partition -DiskNumber $nummer -UseMaximumSize -MbrType FAT32
+    # The boot part first (active): in the computer's boot menu it is then the first (and 'Partition 1'). Then the
+    # big part BUGOS. (Windows before 10 version 1703 showed only the first part of a stick; the Switch needs
+    # Windows 10 or 11, which show both.)
+    $efi = New-Partition -DiskNumber $nummer -Size ($efiMB * 1MB) -MbrType FAT32 -IsActive
+    $data = New-Partition -DiskNumber $nummer -UseMaximumSize
     & $Voortgang -1 (T 'USB-stick klaarmaken...' 'Preparing the USB stick...')
     Format-Volume -Partition $data -FileSystem exFAT -NewFileSystemLabel $script:StickLabel -Confirm:$false | Out-Null
     Format-Volume -Partition $efi -FileSystem FAT32 -NewFileSystemLabel $script:EfiLabel -Confirm:$false | Out-Null
@@ -1641,14 +1644,14 @@ function Write-BugOSStick([string] $iso, [int] $nummer, [scriptblock] $Voortgang
     foreach ($n in $opEfi) {
         Copy-UitIso $kaart $n (Join-Path $efiLetter ($n -replace '/', '\')) $teller $Voortgang
     }
-    # grub.cfg: voor de stick (BugOS op BUGOS, de kernel op BUGOS-EFI). Zonder BOM: dat leest grub niet.
+    # grub.cfg: voor de stick (BugOS op BUGOS, de kernel op BUGOS START). Zonder BOM: dat leest grub niet.
     $zonderBom = New-Object System.Text.UTF8Encoding($false)
     foreach ($g in $info.Grub) {
         $tekst = ConvertTo-StickGrub ([System.Text.Encoding]::UTF8.GetString((Read-IsoBytes $kaart $g)))
         [System.IO.File]::WriteAllText((Join-Path $efiLetter ($g -replace '/', '\')), $tekst, $zonderBom)
     }
     Copy-UitIso $kaart 'LiveOS/squashfs.img' (Join-Path $dataLetter 'LiveOS\squashfs.img') $teller $Voortgang
-    $uitleg = (T "Dit is je BugOS-stick.`r`n`r`nStart je computer van deze stick om BugOS te proberen of te installeren.`r`nJe kunt er gewoon ook je eigen bestanden op zetten. Laat alleen de map LiveOS staan.`r`n`r`nWil je de stick weer helemaal leeg? Gebruik 'Stick leeg maken' in BugOS Switch.`r`n" "This is your BugOS stick.`r`n`r`nStart your computer from this stick to try or install BugOS.`r`nYou can also put your own files on it. Just leave the LiveOS folder alone.`r`n`r`nWant the stick completely empty again? Use 'Empty the stick' in BugOS Switch.`r`n")
+    $uitleg = (T "Dit is je BugOS-stick.`r`n`r`nStart je computer van deze stick om BugOS te proberen of te installeren. Zie je in het opstartmenu twee keuzes voor de stick? Kies dan BUGOS START (of 'Partition 1').`r`nJe kunt er gewoon ook je eigen bestanden op zetten. Laat alleen de map LiveOS staan.`r`n`r`nWil je de stick weer helemaal leeg? Gebruik 'Stick leeg maken' in BugOS Switch.`r`n" "This is your BugOS stick.`r`n`r`nStart your computer from this stick to try or install BugOS. Do you see two choices for the stick in the boot menu? Then choose BUGOS START (or 'Partition 1').`r`nYou can also put your own files on it. Just leave the LiveOS folder alone.`r`n`r`nWant the stick completely empty again? Use 'Empty the stick' in BugOS Switch.`r`n")
     [System.IO.File]::WriteAllText((Join-Path $dataLetter (T 'Over deze BugOS-stick.txt' 'About this BugOS stick.txt')), $uitleg, [System.Text.Encoding]::UTF8)
     # (Hier kwam vroeger BugOS-keuze.json: de keuze uit de oude stap 'Waar komt BugOS?'. Niets in BugOS las die; de keuze
     # maak je nu in het installatieprogramma zelf.)
@@ -3445,7 +3448,7 @@ $Paginas += {
     if (-not $script:BestandenMee) {
         $y += (Nieuw-Rij 'let_op' (T 'Je bestanden zijn nog niet meegenomen' 'Your files have not been taken along yet') (T "Kies je straks 'De hele schijf gebruiken', dan gaan ze weg. Wil je ze bewaren? Ga terug naar stap $(Get-StapNr 'bestanden')." "If you choose 'Use the whole disk' later, they go away. Want to keep them? Go back to step $(Get-StapNr 'bestanden').") $y) + 12
     }
-    $y += (Nieuw-Rij 'nummer' (T 'Start op vanaf de BugOS-stick' 'Start from the BugOS stick') (T 'Laat de stick erin en start de computer opnieuw. Druk tijdens het aanzetten op F12, F11, F9 of Esc (verschilt per computer) en kies de USB-stick.' 'Leave the stick in and restart the computer. While it starts, press F12, F11, F9 or Esc (differs per computer) and choose the USB stick.') $y '1') + 10
+    $y += (Nieuw-Rij 'nummer' (T 'Start op vanaf de BugOS-stick' 'Start from the BugOS stick') (T "Laat de stick erin en start de computer opnieuw. Druk tijdens het aanzetten op F12, F11, F9 of Esc (verschilt per computer) en kies de USB-stick. Staat hij er twee keer? Kies dan BUGOS START (of 'Partition 1')." "Leave the stick in and restart the computer. While it starts, press F12, F11, F9 or Esc (differs per computer) and choose the USB stick. Is it there twice? Then choose BUGOS START (or 'Partition 1').") $y '1') + 10
     # Waar BugOS komt: de drie keuzes van de oude stap 2, nu met de woorden die je in het installatieprogramma ziet.
     $y += (Nieuw-Rij 'nummer' (T 'Kies waar BugOS komt' 'Choose where BugOS goes') (T "Naast Windows: 'De schijf delen met Windows of een ander systeem' (te weinig plek? Dan maak je Windows daar kleiner). In plaats van Windows: 'De hele schijf gebruiken'. Op een andere schijf: 'Een andere schijf kiezen'." "Next to Windows: 'Share the disk with Windows or another system' (not enough room? Then you make Windows smaller there). Instead of Windows: 'Use the whole disk'. On another disk: 'Choose another disk'.") $y '2') + 10
     [void](Nieuw-Rij 'nummer' (T 'Zet je bestanden terug' 'Put your files back') (T "Open in BugOS 'Haal alles van je oude pc', met de stick erin." "In BugOS, open 'Bring everything from your old PC', with the stick plugged in.") $y '3')
@@ -4530,7 +4533,7 @@ if ($Taak -eq 'Zelftest') {
         Klopt ($info.Kaart.Bestanden.ContainsKey('liveos/SQUASHFS.IMG')) 'namen: hoofdletters tellen niet'
         $grub = [System.Text.Encoding]::UTF8.GetString((Read-IsoBytes $info.Kaart 'EFI/BOOT/grub.cfg'))
         $om = ConvertTo-StickGrub $grub
-        Klopt ($om -match 'root=live:LABEL=BUGOS ' -and $om -match "-l 'BUGOS-EFI'" -and $om -notmatch 'CDLABEL') 'grub.cfg voor de stick: BugOS op BUGOS, de kernel op BUGOS-EFI'
+        Klopt ($om -match 'root=live:LABEL=BUGOS ' -and $om -match "-l 'BUGOS START'" -and $om -notmatch 'CDLABEL') 'grub.cfg voor de stick: BugOS op BUGOS, de kernel op BUGOS START'
         $oud = Join-Path $env:TEMP 'bugos-zelftest-oud.iso'
         $b = [System.IO.File]::ReadAllBytes($IsoPad)
         $tekst = [System.Text.Encoding]::ASCII.GetString($b)
@@ -4566,9 +4569,10 @@ if ($Taak -eq 'Zelftest') {
         $letter = Write-BugOSStick $IsoPad $SchijfNummer { param($p, $t) $teksten.Add("$p $t") } '' -Test -Bewaar $bewaar
         $delen = @(Get-Partition -DiskNumber $SchijfNummer | Sort-Object PartitionNumber)
         Klopt ($delen.Count -eq 2) "twee delen op de stick ($($delen.Count))"
-        $vol1 = $delen[0] | Get-Volume
-        Klopt ($vol1.FileSystem -eq 'exFAT' -and $vol1.FileSystemLabel -eq 'BUGOS') "deel 1: exFAT met de naam BUGOS ($($vol1.FileSystem) $($vol1.FileSystemLabel))"
-        Klopt ([int]$delen[1].MbrType -eq 0xEF -and -not ("$($delen[1].DriveLetter)" -match '[A-Z]')) "deel 2: opstartdeel van type EF, zonder letter ($($delen[1].MbrType))"
+        Klopt ([int]$delen[0].MbrType -eq 0xEF -and $delen[0].IsActive -and -not ("$($delen[0].DriveLetter)" -match '[A-Z]')) "deel 1: opstartdeel van type EF, actief, zonder letter ($($delen[0].MbrType) $($delen[0].IsActive))"
+        $vol2 = $delen[1] | Get-Volume
+        Klopt ($vol2.FileSystem -eq 'exFAT' -and $vol2.FileSystemLabel -eq 'BUGOS') "deel 2: exFAT met de naam BUGOS ($($vol2.FileSystem) $($vol2.FileSystemLabel))"
+        Klopt (@(Get-Volume | Where-Object { $_.FileSystemLabel -like 'BUGOS*' -and "$($_.DriveLetter)" -match '[A-Z]' -and (Get-Partition -DriveLetter $_.DriveLetter -ErrorAction SilentlyContinue).DiskNumber -eq $SchijfNummer }).Count -eq 1) 'Windows ziet maar één schijf van de stick: BUGOS'
         $squash = Join-Path $letter 'LiveOS\squashfs.img'
         Klopt ((Test-Path -LiteralPath $squash) -and (Get-Item -LiteralPath $squash).Length -eq 3000000) 'LiveOS\squashfs.img staat op BUGOS, heel'
         Klopt (Test-Path -LiteralPath (Join-Path $letter 'Over deze BugOS-stick.txt')) 'een uitleg op de stick'
@@ -4580,15 +4584,15 @@ if ($Taak -eq 'Zelftest') {
         Klopt ($gevonden -and $gevonden.Letter -eq $letter.TrimEnd('\')) "Get-BugOSStickVolume vindt de nieuwe BugOS-stick ($(if ($gevonden) { $gevonden.Letter } else { 'niets' }))"
         Klopt (@($teksten | Where-Object { $_ -match '^\d+ BugOS op de stick' }).Count -ge 1) 'voortgang in procenten tijdens het kopiëren'
         # Het opstartdeel even zichtbaar maken om na te kijken.
-        Set-Partition -DiskNumber $SchijfNummer -PartitionNumber 2 -MbrType 0x0C
-        Add-PartitionAccessPath -DiskNumber $SchijfNummer -PartitionNumber 2 -AssignDriveLetter
+        Set-Partition -DiskNumber $SchijfNummer -PartitionNumber 1 -MbrType 0x0C
+        Add-PartitionAccessPath -DiskNumber $SchijfNummer -PartitionNumber 1 -AssignDriveLetter
         Start-Sleep -Seconds 1
-        $efi = "$((Get-Partition -DiskNumber $SchijfNummer -PartitionNumber 2).DriveLetter):\"
+        $efi = "$((Get-Partition -DiskNumber $SchijfNummer -PartitionNumber 1).DriveLetter):\"
         $cfg = [System.IO.File]::ReadAllText((Join-Path $efi 'EFI\BOOT\grub.cfg'))
         Klopt ((Test-Path (Join-Path $efi 'EFI\BOOT\BOOTX64.EFI')) -and (Test-Path (Join-Path $efi 'images\pxeboot\vmlinuz')) -and (Test-Path (Join-Path $efi 'images\pxeboot\initrd.img'))) 'opstartdeel: shim, kernel en initrd'
-        Klopt ($cfg -match 'root=live:LABEL=BUGOS ' -and $cfg -match "'BUGOS-EFI'" -and [int][char]$cfg[0] -ne 0xFEFF) 'opstartdeel: grub.cfg voor de stick, zonder BOM'
-        Klopt ((Get-Volume -DriveLetter $efi.Substring(0, 1)).FileSystemLabel -eq 'BUGOS-EFI') 'opstartdeel heet BUGOS-EFI'
-        Remove-PartitionAccessPath -DiskNumber $SchijfNummer -PartitionNumber 2 -AccessPath $efi
+        Klopt ($cfg -match 'root=live:LABEL=BUGOS ' -and $cfg -match "'BUGOS START'" -and [int][char]$cfg[0] -ne 0xFEFF) 'opstartdeel: grub.cfg voor de stick, zonder BOM'
+        Klopt ((Get-Volume -DriveLetter $efi.Substring(0, 1)).FileSystemLabel -eq 'BUGOS START') 'opstartdeel heet BUGOS START'
+        Remove-PartitionAccessPath -DiskNumber $SchijfNummer -PartitionNumber 1 -AccessPath $efi
         Stap 'weer gewoon maken (beheerder-taak)'
         # Weer gewoon maken, als beheerder-taak zoals in het venster (voortgang via het bestand, het venster blijft bewegen).
         $disk = Get-Disk -Number $SchijfNummer
