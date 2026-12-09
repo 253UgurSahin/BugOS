@@ -25,6 +25,8 @@ jq
 skopeo
 rsync
 xdg-user-dirs
+# Quarantine's activity log (bugos-quarantaine): strace shows what an app tries and what the box blocked.
+strace
 python3-pyside6
 libnotify
 # Voorbeeldjes van PDF's en video's in Bestanden (U172)

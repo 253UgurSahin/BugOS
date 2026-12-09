@@ -181,7 +181,10 @@ jobs:
       - name: Overstap-stick testen (openen, opnieuw proberen, alleen-lezen, coderingen; met nep-udisksctl)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_switch_stick.py
       - name: Quarantaine testen (een app proberen zonder dat hij bij je bestanden kan; met nep-bwrap en, als die werkt, een echte)
-        run: QT_QPA_PLATFORM=offscreen python3 tools/test_quarantaine.py
+        run: |
+          # strace for the activity log (what the app tries, and what was blocked), as on BugOS.
+          sudo apt-get install -y -qq strace >/dev/null
+          QT_QPA_PLATFORM=offscreen python3 tools/test_quarantaine.py
       # Het eigen wachtwoordvenster (polkit-agent). PyGObject, de polkit-typelib en dbus-daemon: voor de proef met de
       # echte D-Bus-code op een eigen, lege bus; desktop-file-utils voor de starter. Geen polkitd en geen wachtwoord.
       - name: Wachtwoordvenster testen (de eigen polkit-agent van BugOS; met nep-PAM, nep-polkitd en een eigen D-Bus)

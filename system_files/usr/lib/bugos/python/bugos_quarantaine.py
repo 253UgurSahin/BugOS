@@ -17,6 +17,9 @@ machine. Dezelfde kernel, en via X11 kan een programma andere X11-vensters zien.
 een virtuele machine.
 
 Alles hier is gewone Python zonder Qt, zodat tools/test_quarantaine.py het kan nagaan.
+
+Activity log (Spoorlezer): the app runs under strace, outside the box, and every attempt becomes one line:
+blocked, allowed or failed. See docs/PROGRAMMAS.md.
 """
 
 from __future__ import annotations
@@ -345,3 +348,526 @@ def bewaarde(naam_begin: str = "") -> list[Path]:
     if naam_begin:
         mappen = [p for p in mappen if p.name == naam_begin or p.name.startswith(naam_begin + "-")]
     return sorted(mappen, key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
+
+
+# ============================================================================================ activity log ===
+# What the app does and tries, and whether the quarantine let it. The app runs under strace, started OUTSIDE the box
+# (strace -> bwrap -> app), so the app cannot write into or fake its own log. strace only watches the calls that
+# matter here (files, network, programs, system actions), with seccomp-bpf so the app stays fast enough.
+# Each attempt becomes one line: blocked (the quarantine stopped it), allowed, or failed (not because of the
+# quarantine, for example a website that did not answer).
+
+GEBLOKKEERD, TOEGESTAAN, MISLUKT = "geblokkeerd", "toegestaan", "mislukt"
+
+SPOOR_AANROEPEN = (
+    "open,openat,openat2,creat,mkdir,mkdirat,unlink,unlinkat,rmdir,rename,renameat,renameat2,"
+    "connect,bind,execve,execveat,clone,clone3,fork,vfork,chdir,fchdir,"
+    "mount,umount2,pivot_root,chroot,ptrace,unshare,setns,init_module,finit_module,delete_module,"
+    "kexec_load,reboot,bpf,keyctl,add_key,request_key,setuid,setgid")
+
+# Programs that build the box: what they do is not the app (bwrap mounts, flatpak reads your flatpak folder).
+HELPERS = {"bwrap", "flatpak", "flatpak-bwrap", "xdg-dbus-proxy", "strace", "flatpak-session-helper"}
+
+SYSTEEM_ACTIES = {"mount", "umount2", "pivot_root", "chroot", "ptrace", "unshare", "setns", "init_module",
+                  "finit_module", "delete_module", "kexec_load", "reboot", "bpf", "keyctl", "add_key",
+                  "request_key", "setuid", "setgid"}
+
+# Category: (Dutch, English) as shown in the log.
+SOORTEN = {
+    "bestanden": ("Bestanden", "Files"),
+    "lezen": ("Lezen", "Reading"),
+    "internet": ("Internet", "Internet"),
+    "scherm": ("Scherm", "Screen"),
+    "geluid": ("Geluid", "Sound"),
+    "dbus": ("D-Bus", "D-Bus"),
+    "geheimen": ("Wachtwoorden", "Passwords"),
+    "programma": ("Programma", "Program"),
+    "systeem": ("Systeem", "System"),
+}
+
+MAX_GEBEURTENISSEN = 20000   # unique lines; after this only what is not plain reading is still added
+
+
+def strace_pad() -> str:
+    return shutil.which("strace") or ""
+
+
+_KILL_ON_EXIT: bool | None = None
+
+
+def _kan_kill_on_exit() -> bool:
+    """strace 6.6 and newer: --kill-on-exit (the app stops when strace is stopped)."""
+    global _KILL_ON_EXIT
+    if _KILL_ON_EXIT is None:
+        import subprocess
+        try:
+            uit = subprocess.run([strace_pad(), "--help"], capture_output=True, text=True, timeout=5).stdout
+        except (OSError, subprocess.SubprocessError):
+            uit = ""
+        _KILL_ON_EXIT = "--kill-on-exit" in uit
+    return _KILL_ON_EXIT
+
+
+def met_spoor(cmd: list[str], spoorbestand: Path) -> list[str]:
+    """cmd under strace, which writes what the app tries into spoorbestand. Without strace: cmd unchanged."""
+    strace = strace_pad()
+    if not strace:
+        return list(cmd)
+    a = [strace, "-f", "-qq", "-tt", "-y", "-s", "512", "--seccomp-bpf", "-e", f"trace={SPOOR_AANROEPEN}",
+         "-e", "signal=none", "-o", str(spoorbestand)]
+    if _kan_kill_on_exit():
+        a.append("--kill-on-exit")
+    return a + ["--"] + list(cmd)
+
+
+def regels(internet: bool) -> list[tuple[str, str, str]]:
+    """The rules of the box, before the app even starts: [(status, Dutch, English)]."""
+    r = [
+        (TOEGESTAAN, "Het scherm (Wayland en X11), het geluid (PipeWire) en de videokaart",
+         "The screen (Wayland and X11), sound (PipeWire) and the graphics card"),
+        (TOEGESTAAN, "Het systeem lezen (/usr, /etc), niet veranderen", "Reading the system (/usr, /etc), not changing it"),
+        (TOEGESTAAN, "Schrijven in zijn eigen, lege thuismap", "Writing in its own, empty home folder"),
+    ]
+    if internet:
+        r.append((TOEGESTAAN, "Internet", "Internet"))
+    else:
+        r.append((GEBLOKKEERD, "Internet (alleen 'localhost', binnen de doos)", "Internet (only 'localhost', inside the box)"))
+    r += [
+        (GEBLOKKEERD, "Jouw thuismap en je bestanden", "Your home folder and your files"),
+        (GEBLOKKEERD, "D-Bus: andere programma's aansturen, meldingen sturen",
+         "D-Bus: controlling other programs, sending notifications"),
+        (GEBLOKKEERD, "Je wachtwoorden (KWallet) en SSH-sleutels", "Your passwords (KWallet) and SSH keys"),
+        (GEBLOKKEERD, "Andere programma's zien of stoppen (een eigen procesruimte)",
+         "Seeing or stopping other programs (its own process space)"),
+        (GEBLOKKEERD, "/tmp, /var en /run van de computer (de doos heeft lege)",
+         "The computer's /tmp, /var and /run (the box has empty ones)"),
+    ]
+    return r
+
+
+@dataclass
+class Gebeurtenis:
+    """One thing the app tried. tekst_nl/tekst_en: a plain sentence; aantal: how often (the same line counts once)."""
+    tijd: str
+    status: str
+    soort: str
+    tekst_nl: str
+    tekst_en: str
+    aantal: int = 1
+
+
+_STRING = re.compile(r'"((?:[^"\\]|\\.)*)"(\.\.\.)?')
+_REGEL = re.compile(r"^(\d+)\s+(\d\d:\d\d:\d\d)(?:\.\d+)?\s+(.*)$")
+_HERVAT = re.compile(r"^<\.\.\. (\w+) resumed>\s?(.*)$")
+_FD_PAD = re.compile(r"^-?\d+<(.*)>$")
+_SCHRIJF_VLAGGEN = ("O_WRONLY", "O_RDWR", "O_CREAT", "O_TRUNC", "O_APPEND")
+
+
+def _ontsnap(s: str) -> str:
+    """A strace string back to text (strace writes \\303\\253 for UTF-8 bytes, \\n, \\", \\\\)."""
+    try:
+        return s.encode("latin-1", "backslashreplace").decode("unicode_escape").encode("latin-1").decode("utf-8", "replace")
+    except (UnicodeError, ValueError):
+        return s
+
+
+def _strings(args: str) -> list[str]:
+    return [_ontsnap(m.group(1)) for m in _STRING.finditer(args)]
+
+
+def _splits_args(args: str) -> list[str]:
+    """The top-level arguments (commas inside quotes, braces and brackets do not split)."""
+    delen, diepte, in_str, huidig, i = [], 0, False, [], 0
+    while i < len(args):
+        c = args[i]
+        if in_str:
+            huidig.append(c)
+            if c == "\\" and i + 1 < len(args):
+                huidig.append(args[i + 1])
+                i += 1
+            elif c == '"':
+                in_str = False
+        elif c == '"':
+            in_str = True
+            huidig.append(c)
+        elif c in "{[(":
+            diepte += 1
+            huidig.append(c)
+        elif c in "}])":
+            diepte -= 1
+            huidig.append(c)
+        elif c == "," and diepte == 0:
+            delen.append("".join(huidig).strip())
+            huidig = []
+        else:
+            huidig.append(c)
+        i += 1
+    if huidig:
+        delen.append("".join(huidig).strip())
+    return delen
+
+
+class Spoorlezer:
+    """Reads strace's output (piece by piece, while the app runs) and makes Gebeurtenissen of it.
+
+    thuis_doel: where the quarantine home is inside the box (the path of your real home).
+    internet: whether internet was allowed (a refused connection is then 'failed', not 'blocked').
+    bestaat_buiten: does a path exist outside the box? (A path the app could not find but that exists outside, is
+    one the quarantine hid. Replaceable for the test.)"""
+
+    def __init__(self, thuis_doel: str, internet: bool, bestaat_buiten=os.path.lexists, uid: int | None = None):
+        self.thuis = thuis_doel.rstrip("/") or "/"
+        self.internet = internet
+        self.bestaat_buiten = bestaat_buiten
+        self.uid = os.getuid() if uid is None else uid
+        self.rest = ""                       # an unfinished last line
+        self.wacht: dict[str, str] = {}      # pid -> start of an '<unfinished ...>' call
+        self.prog: dict[str, str] = {}       # pid -> program (basename) it runs
+        self.cwd: dict[str, str] = {}
+        self.gestart = False                 # the app itself has started (after bwrap/flatpak)
+        self.gezien: dict[tuple, Gebeurtenis] = {}
+        self.lijst: list[Gebeurtenis] = []
+
+    # ------------------------------------------------------------------ input
+    def voer(self, tekst: str) -> list[Gebeurtenis]:
+        """New text from the trace file; returns the NEW lines (a repeat only raises .aantal)."""
+        tekst = self.rest + tekst
+        regels_, _, self.rest = tekst.rpartition("\n")
+        nieuw: list[Gebeurtenis] = []
+        for r in regels_.split("\n") if regels_ else []:
+            g = self._regel(r)
+            if g is not None:
+                nieuw.append(g)
+        return nieuw
+
+    def klaar(self) -> list[Gebeurtenis]:
+        """The end of the file: the last line too, also without a newline."""
+        rest, self.rest = self.rest, ""
+        return self.voer(rest + "\n") if rest.strip() else []
+
+    # ------------------------------------------------------------------ one line
+    def _regel(self, r: str) -> Gebeurtenis | None:
+        m = _REGEL.match(r.strip())
+        if not m:
+            return None
+        pid, tijd, rest = m.groups()
+        if rest.endswith("<unfinished ...>"):
+            self.wacht[pid] = rest[:-len("<unfinished ...>")].rstrip()
+            return None
+        h = _HERVAT.match(rest)
+        if h:
+            begin = self.wacht.pop(pid, None)
+            if begin is None:
+                return None
+            vervolg = h.group(2)
+            rest = begin + ("" if vervolg.startswith((")", ",")) or begin.endswith("(") else " ") + vervolg
+        if rest.startswith(("+++", "---")):
+            return None
+        i = rest.rfind(") = ")
+        if i < 0 or "(" not in rest:
+            return None
+        naam, args = rest[:i].split("(", 1)
+        uitkomst = rest[i + 4:].strip()
+        waarde = uitkomst.split(" ", 1)[0]
+        fout = ""
+        if waarde == "-1":
+            fout = (uitkomst.split(" ", 2) + ["", ""])[1]
+        return self._aanroep(pid, tijd, naam.strip(), args, waarde, fout)
+
+    def _is_app(self, pid: str) -> bool:
+        prog = self.prog.get(pid)
+        if prog is None:
+            return self.gestart
+        return prog not in HELPERS
+
+    def _pad(self, pid: str, dirfd: str, pad: str) -> str:
+        if pad.startswith("/"):
+            return os.path.normpath(pad)
+        basis = ""
+        m = _FD_PAD.match(dirfd.strip()) if dirfd else None
+        if m:
+            basis = m.group(1)
+        elif dirfd.strip() in ("", "AT_FDCWD"):
+            basis = self.cwd.get(pid, self.thuis)
+        return os.path.normpath(os.path.join(basis or self.thuis, pad))
+
+    def _toon(self, pad: str) -> str:
+        if pad == self.thuis:
+            return "~"
+        if pad.startswith(self.thuis + "/"):
+            return "~" + pad[len(self.thuis):]
+        return pad
+
+    # ------------------------------------------------------------------ what a call means
+    def _aanroep(self, pid: str, tijd: str, naam: str, args: str, waarde: str, fout: str) -> Gebeurtenis | None:
+        delen = _splits_args(args)
+        # Processes: who is the app, and where it is.
+        if naam in ("clone", "clone3", "fork", "vfork"):
+            if waarde.isdigit():
+                kind = waarde
+                if pid in self.prog:
+                    self.prog[kind] = self.prog[pid]
+                if pid in self.cwd:
+                    self.cwd[kind] = self.cwd[pid]
+            return None
+        if naam in ("execve", "execveat"):
+            s = _strings(args)
+            if not s or waarde != "0":
+                if fout in ("EACCES", "EPERM") and self._is_app(pid) and s:
+                    return self._nieuw(tijd, GEBLOKKEERD, "programma",
+                                       f"Wilde {s[0]} starten: geblokkeerd ({fout})",
+                                       f"Tried to start {s[0]}: blocked ({fout})")
+                return None
+            prog = os.path.basename(s[0])
+            self.prog[pid] = prog
+            if prog in HELPERS:
+                return None
+            if not self.gestart:
+                self.gestart = True
+                self.cwd.setdefault(pid, self.thuis)
+            argv = " ".join(s[2:] if len(s) > 1 and s[1] == prog else s[1:]).replace(self.thuis + "/", "~/")
+            argv = (argv[:117] + "...") if len(argv) > 120 else argv
+            return self._nieuw(tijd, TOEGESTAAN, "programma", f"Startte {self._toon(s[0])} {argv}".rstrip(),
+                               f"Started {self._toon(s[0])} {argv}".rstrip())
+        if not self._is_app(pid):
+            return None
+        if naam in ("chdir", "fchdir"):
+            if waarde == "0":
+                if naam == "chdir":
+                    s = _strings(args)
+                    if s:
+                        self.cwd[pid] = self._pad(pid, "", s[0])
+                else:
+                    m = _FD_PAD.match(delen[0]) if delen else None
+                    if m:
+                        self.cwd[pid] = m.group(1)
+            return None
+        if naam in ("open", "openat", "openat2", "creat"):
+            return self._open(pid, tijd, naam, delen, waarde, fout)
+        if naam in ("mkdir", "mkdirat", "unlink", "unlinkat", "rmdir", "rename", "renameat", "renameat2"):
+            return self._wijzig(pid, tijd, naam, delen, waarde, fout)
+        if naam in ("connect", "bind"):
+            return self._verbind(tijd, naam, args, waarde, fout)
+        if naam in SYSTEEM_ACTIES:
+            if waarde == "-1" and fout in ("EPERM", "EACCES", "ENOSYS", "EINVAL"):
+                return self._nieuw(tijd, GEBLOKKEERD, "systeem",
+                                   f"Probeerde een systeemactie ({naam}): geblokkeerd ({fout})",
+                                   f"Tried a system action ({naam}): blocked ({fout})")
+            if waarde != "-1":
+                return self._nieuw(tijd, TOEGESTAAN, "systeem", f"Systeemactie {naam}: mag, alleen binnen de doos",
+                                   f"System action {naam}: allowed, only inside the box")
+        return None
+
+    def _open(self, pid, tijd, naam, delen, waarde, fout):
+        if naam == "creat":
+            pad_arg, dirfd, vlaggen = (delen[0] if delen else ""), "", "O_CREAT|O_WRONLY"
+        elif naam == "open":
+            pad_arg, dirfd, vlaggen = (delen[0] if delen else ""), "", (delen[1] if len(delen) > 1 else "")
+        else:
+            pad_arg = delen[1] if len(delen) > 1 else ""
+            dirfd = delen[0] if delen else ""
+            vlaggen = delen[2] if len(delen) > 2 else ""
+        s = _strings(pad_arg)
+        if not s or "O_PATH" in vlaggen:
+            return None
+        pad = self._pad(pid, dirfd, s[0])
+        schrijft = any(v in vlaggen for v in _SCHRIJF_VLAGGEN)
+        if waarde == "-1":
+            return self._weigering(tijd, pad, fout, schrijft)
+        if pad.startswith(("/proc/", "/dev/", "/sys/")) or pad in ("/proc", "/dev", "/sys"):
+            return None
+        if schrijft:
+            return self._geschreven(tijd, pad, f"Schreef {self._toon(pad)}", f"Wrote {self._toon(pad)}")
+        if "O_DIRECTORY" in vlaggen:
+            return None
+        return self._nieuw(tijd, TOEGESTAAN, "lezen", f"Las {self._toon(pad)}", f"Read {self._toon(pad)}")
+
+    def _wijzig(self, pid, tijd, naam, delen, waarde, fout):
+        if naam in ("mkdir", "unlink", "rmdir", "rename"):
+            s = _strings(delen[0]) if delen else []
+            pad = self._pad(pid, "", s[0]) if s else ""
+            if naam == "rename" and len(delen) > 1:
+                s2 = _strings(delen[1])
+                pad = self._pad(pid, "", s2[0]) if s2 else pad
+        else:
+            i = 3 if naam in ("renameat", "renameat2") else 1
+            s = _strings(delen[i]) if len(delen) > i else []
+            pad = self._pad(pid, delen[i - 1], s[0]) if s else ""
+        if not pad:
+            return None
+        if waarde == "-1":
+            if fout in ("EEXIST", "ENOTEMPTY", "EISDIR", "ENOTDIR"):
+                return None
+            return self._weigering(tijd, pad, fout, True)
+        werk = {"mkdir": ("Maakte map", "Made folder"), "mkdirat": ("Maakte map", "Made folder"),
+                "unlink": ("Gooide weg", "Deleted"), "unlinkat": ("Gooide weg", "Deleted"),
+                "rmdir": ("Gooide map weg", "Deleted folder")}.get(naam, ("Hernoemde naar", "Renamed to"))
+        return self._geschreven(tijd, pad, f"{werk[0]} {self._toon(pad)}", f"{werk[1]} {self._toon(pad)}")
+
+    def _geschreven(self, tijd, pad, nl, en):
+        if pad.startswith(("/proc/", "/dev/", "/sys/")):
+            return None
+        if pad == self.thuis or pad.startswith(self.thuis + "/"):
+            return self._nieuw(tijd, TOEGESTAAN, "bestanden", f"{nl} (in de quarantainemap)",
+                               f"{en} (in the quarantine folder)")
+        if pad.startswith(("/tmp/", "/var/", "/run/")):
+            return self._nieuw(tijd, TOEGESTAAN, "bestanden", f"{nl} (tijdelijk, binnen de doos)",
+                               f"{en} (temporary, inside the box)")
+        return self._nieuw(tijd, TOEGESTAAN, "bestanden", nl, en)
+
+    def _geheim(self, pad: str) -> str:
+        """A path that holds passwords or keys: its name, else ''."""
+        naam = os.path.basename(pad)
+        if "/keyring" in pad or "kwallet" in pad.lower() or naam.startswith("S.gpg-agent") or "/gnupg" in pad \
+                or naam in ("ssh-agent.socket", "openssh_agent") or "/ssh-" in pad or pad == os.environ.get("SSH_AUTH_SOCK"):
+            return naam
+        return ""
+
+    def _is_dbus(self, pad: str) -> bool:
+        return pad in (f"/run/user/{self.uid}/bus", "/run/dbus/system_bus_socket", "/var/run/dbus/system_bus_socket") \
+            or "dbus" in pad.lower()
+
+    def _weigering(self, tijd, pad, fout, schrijft):
+        """An open/write that failed: blocked by the quarantine, or just not there?"""
+        if self._is_dbus(pad) and fout in ("ENOENT", "EACCES", "EPERM", "ECONNREFUSED"):
+            return self._nieuw(tijd, GEBLOKKEERD, "dbus",
+                               "Wilde D-Bus gebruiken (andere programma's aansturen, meldingen): geblokkeerd",
+                               "Tried to use D-Bus (control other programs, notifications): blocked")
+        geheim = self._geheim(pad)
+        if geheim and fout in ("ENOENT", "EACCES", "EPERM", "ECONNREFUSED"):
+            return self._nieuw(tijd, GEBLOKKEERD, "geheimen",
+                               f"Wilde bij je wachtwoorden of sleutels ({geheim}): geblokkeerd",
+                               f"Tried to reach your passwords or keys ({geheim}): blocked")
+        if fout == "EROFS":
+            return self._nieuw(tijd, GEBLOKKEERD, "bestanden",
+                               f"Wilde schrijven in {self._toon(pad)}: geblokkeerd, het systeem is alleen-lezen",
+                               f"Tried to write {self._toon(pad)}: blocked, the system is read-only")
+        if fout in ("EACCES", "EPERM"):
+            nl, en = ("schrijven in", "write") if schrijft else ("lezen:", "read")
+            return self._nieuw(tijd, GEBLOKKEERD, "bestanden", f"Wilde {nl} {self._toon(pad)}: geblokkeerd (geen toegang)",
+                               f"Tried to {en} {self._toon(pad)}: blocked (no access)")
+        if fout == "ENOENT":
+            if pad != self.thuis and pad.startswith(self.thuis + "/") and self.bestaat_buiten(pad):
+                return self._nieuw(tijd, GEBLOKKEERD, "bestanden",
+                                   f"Wilde bij jouw {self._toon(pad)}: geblokkeerd, jouw bestanden zijn onzichtbaar "
+                                   "in quarantaine",
+                                   f"Tried to reach your {self._toon(pad)}: blocked, your files are invisible in "
+                                   "quarantine")
+            if pad.startswith(("/run/", "/var/", "/tmp/", "/media/", "/mnt/", "/srv/", "/root/")) \
+                    and self.bestaat_buiten(pad):
+                return self._nieuw(tijd, GEBLOKKEERD, "bestanden",
+                                   f"Wilde bij {pad}: geblokkeerd, dat zit niet in de doos",
+                                   f"Tried to reach {pad}: blocked, that is not inside the box")
+        return None
+
+    def _verbind(self, tijd, naam, args, waarde, fout):
+        gelukt = waarde != "-1" or fout == "EINPROGRESS"
+        if "AF_UNIX" in args:
+            m = re.search(r'sun_path=(@?)"((?:[^"\\]|\\.)*)"', args)
+            if not m:
+                return None
+            abstract, pad = m.group(1) == "@", _ontsnap(m.group(2))
+            if naam == "bind":
+                return None
+            if gelukt:
+                if "wayland" in pad:
+                    return self._nieuw(tijd, TOEGESTAAN, "scherm", "Gebruikt het scherm (Wayland)",
+                                       "Uses the screen (Wayland)")
+                if ".X11-unix" in pad:
+                    return self._nieuw(tijd, TOEGESTAAN, "scherm", "Gebruikt het scherm (X11)", "Uses the screen (X11)")
+                if "pipewire" in pad or "pulse" in pad:
+                    return self._nieuw(tijd, TOEGESTAAN, "geluid", "Gebruikt het geluid", "Uses sound")
+                return self._nieuw(tijd, TOEGESTAAN, "programma", f"Verbond met {('@' if abstract else '') + pad}",
+                                   f"Connected to {('@' if abstract else '') + pad}")
+            if abstract and not self._is_dbus(pad):
+                return None   # abstract sockets belong to another network space; X11 then tries the file
+            return self._weigering(tijd, pad, "ENOENT" if fout in ("ENOENT", "ECONNREFUSED") else fout, False)
+        if "AF_INET" not in args:
+            return None
+        poort_m = re.search(r"sin6?_port=htons\((\d+)\)", args)
+        adres_m = re.search(r'inet_addr\("([^"]+)"\)', args) or re.search(r'inet_pton\(AF_INET6, "([^"]+)"', args)
+        if not poort_m or not adres_m:
+            return None
+        poort, adres = int(poort_m.group(1)), adres_m.group(1)
+        lokaal = adres.startswith("127.") or adres in ("::1", "0.0.0.0", "::")
+        doel = f"[{adres}]:{poort}" if ":" in adres else f"{adres}:{poort}"
+        wat_nl, wat_en = {53: ("een naam opzoeken (DNS)", "look up a name (DNS)"), 443: (f"{doel} (https)", f"{doel} (https)"),
+                          80: (f"{doel} (http)", f"{doel} (http)")}.get(poort, (doel, doel))
+        if naam == "bind":
+            if not gelukt:
+                return None
+            if self.internet:
+                return self._nieuw(tijd, TOEGESTAAN, "internet", f"Luistert op poort {poort}", f"Listens on port {poort}")
+            return self._nieuw(tijd, TOEGESTAAN, "internet", f"Luistert op poort {poort} (alleen binnen de doos)",
+                               f"Listens on port {poort} (only inside the box)")
+        if gelukt:
+            if lokaal and not self.internet:
+                return self._nieuw(tijd, TOEGESTAAN, "internet", f"Verbond met {doel} (localhost, binnen de doos)",
+                                   f"Connected to {doel} (localhost, inside the box)")
+            return self._nieuw(tijd, TOEGESTAAN, "internet", f"Maakte verbinding: {wat_nl}", f"Connected: {wat_en}")
+        if not self.internet and (not lokaal or poort == 53):
+            return self._nieuw(tijd, GEBLOKKEERD, "internet", f"Wilde internet op: {wat_nl}: geblokkeerd, internet staat uit",
+                               f"Tried to go online: {wat_en}: blocked, internet is off")
+        if lokaal:
+            return None
+        return self._nieuw(tijd, MISLUKT, "internet", f"Probeerde {wat_nl}: lukte niet ({fout})",
+                           f"Tried {wat_en}: did not work ({fout})")
+
+    # ------------------------------------------------------------------ bookkeeping
+    def _nieuw(self, tijd, status, soort, nl, en) -> Gebeurtenis | None:
+        sleutel = (status, soort, nl)
+        g = self.gezien.get(sleutel)
+        if g is not None:
+            g.aantal += 1
+            return None
+        if len(self.lijst) >= MAX_GEBEURTENISSEN and soort == "lezen":
+            return None
+        g = Gebeurtenis(tijd, status, soort, nl, en)
+        self.gezien[sleutel] = g
+        self.lijst.append(g)
+        return g
+
+    def tellen(self) -> dict[str, int]:
+        """How many different attempts per status."""
+        n = {GEBLOKKEERD: 0, TOEGESTAAN: 0, MISLUKT: 0}
+        for g in self.lijst:
+            n[g.status] += 1
+        return n
+
+
+def status_tekst(status: str) -> tuple[str, str]:
+    return {GEBLOKKEERD: ("GEBLOKKEERD", "BLOCKED"), TOEGESTAAN: ("toegestaan", "allowed"),
+            MISLUKT: ("mislukt", "failed")}[status]
+
+
+def regel_tekst(g: Gebeurtenis, en: bool = False) -> str:
+    """One line for the log: time, status, kind, what (and how often)."""
+    st = status_tekst(g.status)[1 if en else 0]
+    soort = SOORTEN.get(g.soort, (g.soort, g.soort))[1 if en else 0]
+    keer = f"  (x{g.aantal})" if g.aantal > 1 else ""
+    return f"{g.tijd}  {st:<11}  {soort:<12}  {g.tekst_en if en else g.tekst_nl}{keer}"
+
+
+def logboek_tekst(naam: str, internet: bool, lezer: Spoorlezer | None, en: bool = False, code: int | None = None,
+                  uitleg_zonder: str = "") -> str:
+    """The whole activity log as text (activiteit.log): the rules, every attempt, and a count at the end."""
+    k = 1 if en else 0
+    uit = [f"{'Quarantine' if en else 'Quarantaine'}: {naam}  ({time.strftime('%Y-%m-%d %H:%M:%S')})",
+           ("Internet: on" if internet else "Internet: off") if en else ("Internet: aan" if internet else "Internet: uit"),
+           "", "Rules of the box:" if en else "Regels van de doos:"]
+    for status, nl, eng in regels(internet):
+        uit.append(f"  {status_tekst(status)[k]:<11}  {eng if en else nl}")
+    uit.append("")
+    if lezer is None:
+        uit.append(uitleg_zonder or ("(No activity log: strace is missing.)" if en else "(Geen logboek: strace ontbreekt.)"))
+    else:
+        uit.append("What the app tried:" if en else "Wat de app probeerde:")
+        uit += [regel_tekst(g, en) for g in lezer.lijst]
+        n = lezer.tellen()
+        uit += ["", (f"{n[GEBLOKKEERD]} blocked, {n[TOEGESTAAN]} allowed, {n[MISLUKT]} failed (each different "
+                     "attempt counts once)") if en else
+                (f"{n[GEBLOKKEERD]} geblokkeerd, {n[TOEGESTAAN]} toegestaan, {n[MISLUKT]} mislukt (elke andere "
+                 "poging telt één keer)")]
+    if code is not None:
+        uit.append(f"Exit code: {code}" if en else f"Stopcode: {code}")
+    return "\n".join(uit) + "\n"

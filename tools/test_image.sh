@@ -248,6 +248,8 @@ klopt '[ -x /usr/bin/bugos-muziek ] && grep -q "^audio/mpeg=bugos-muziek.desktop
     "Muziek: een mp3 opent in die van BugOS, QtMultimedia is er (afspelen via GStreamer/FFmpeg), Elisa komt niet meer vanzelf"
 klopt '[ -x /usr/bin/bugos-videos ] && grep -q "^video/mp4=bugos-videos.desktop" /etc/xdg/kde-mimeapps.list && ! rpm -q dragon >/dev/null 2>&1 && python3 -c "from PySide6.QtMultimediaWidgets import QVideoWidget"' \
     "Video's: een mp4 opent in die van BugOS, QVideoWidget is er, en geen tweede videospeler (Dragon) in de basis"
+klopt 'command -v strace >/dev/null && command -v bwrap >/dev/null' \
+    "Quarantine: bwrap for the box and strace for the activity log (what the app tries, what was blocked)"
 
 # 5c. Geen KDE Discover en geen KDE Partition Manager (build.sh, stap 2): de BugOS Winkel doet alle apps van Flathub
 #     zelf, ook een .flatpakref uit Firefox (de knop 'Install' op flathub.org) en een flatpak+https://- of

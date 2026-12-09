@@ -134,3 +134,26 @@ Eerlijk over de grenzen:
 - Win+. (emoji) doet niets tot BugOS er iets eigens voor heeft. Win+PrtSc opent het Knipprogramma (kies 'Alles');
   in Windows maakt hij meteen een foto van het hele scherm.
 - Win+P opent nog het schermkeuzevenster van KDE.
+
+## Quarantine: the activity log
+
+When you open an app in quarantine (`bugos-quarantaine`), BugOS keeps a log of everything the app tries and whether
+the quarantine let it:
+
+- **Blocked**: writing in the system (`/usr`, `/etc`: read-only), your own files (invisible in quarantine), internet
+  when it is off (also DNS), D-Bus (controlling other programs, notifications), your passwords and keys (KWallet,
+  keyring, SSH, GnuPG), things of the computer that are not in the box (`/run/media`, ...), and system actions such
+  as `mount`.
+- **Allowed**: writing in its own quarantine home, starting programs, the screen, sound, internet when it is on, and
+  (under the filter "Everything") every file it reads.
+- **Failed**: an attempt the quarantine did not stop, but that did not work (a website that did not answer).
+
+How: the app runs under `strace`, started outside the box (strace → bwrap → app), so the app cannot write into or
+fake its own log. What bwrap and flatpak do to build the box does not count. The same attempt counts once (x3 when
+it tried three times).
+
+- In the window: a live log with counters and a filter (Blocked / Everything but reading / Everything), and
+  afterwards **Save log…**. The switch "Log what the app tries" turns it off (some apps run slower under strace).
+- In the terminal: the rules first, then afterwards what was blocked; `--alles` shows everything,
+  `--zonder-logboek` turns it off.
+- In the quarantine folder: `activiteit.log` (the readable log) and `spoor.log` (strace's raw output).

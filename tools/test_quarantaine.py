@@ -10,6 +10,8 @@ Wat we nagaan:
   - met een echte bwrap (als die hier werkt): wat de app schrijft, komt in quarantaine; je echte bestanden ziet hij niet;
   - de terminal (--terminal, --bewaar, --lijst, --weg) en het venster (starten, klaar, bewaren, weggooien, dicht);
   - Bestanden en het startmenu: 'Openen in quarantaine' alleen bij programma's.
+  - the activity log: strace's output becomes 'blocked', 'allowed' or 'failed' lines (bwrap's own work does not
+    count), in the terminal, in the window (live, with a filter) and in activiteit.log.
 
 Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_quarantaine.py
 """
@@ -167,6 +169,128 @@ if bwrap_werkt():
 else:
     print("(geen werkende bwrap hier: de echte doos-test is overgeslagen)")
 
+# ------------------------------------------------------------------------------------------- activity log
+# What the app tries, read from strace's output: blocked, allowed or failed, in plain words.
+_echt = os.path.realpath(str(THUIS))
+_buiten = {f"{_echt}/Documenten/geheim.txt", "/run/media/usb"}
+lz = q.Spoorlezer(_echt, internet=False, bestaat_buiten=lambda p: p in _buiten, uid=1000)
+_spoor = f"""100 10:00:00.000001 execve("/usr/bin/bwrap", ["bwrap", "--"], 0x0 /* 3 vars */) = 0
+100 10:00:00.000002 clone3({{flags=CLONE_VM}}, 88) = 101
+101 10:00:00.000003 mount("/oldroot/usr", "/newroot/usr", NULL, MS_BIND, NULL) = 0
+101 10:00:00.000004 execve("/usr/local/bin/app", ["app"], 0x0 /* 3 vars */) = -1 ENOENT (No such file or directory)
+101 10:00:00.000005 execve("/usr/bin/app", ["app", "--x"], 0x0 /* 3 vars */) = 0
+101 10:00:01.000000 openat(AT_FDCWD, "{_echt}/.config/app.conf", O_WRONLY|O_CREAT|O_TRUNC, 0666) = 3</{_echt}/.config/app.conf>
+101 10:00:01.000001 openat(AT_FDCWD, "notities.txt", O_RDWR|O_CREAT, 0644) = 4
+101 10:00:01.000002 openat(AT_FDCWD, "/usr/lib/app/cache", O_WRONLY|O_CREAT, 0644) = -1 EROFS (Read-only file system)
+101 10:00:01.000003 openat(AT_FDCWD, "{_echt}/Documenten/geheim.txt", O_RDONLY) = -1 ENOENT (No such file or directory)
+101 10:00:01.000004 openat(AT_FDCWD, "{_echt}/.bestaat-nergens", O_RDONLY) = -1 ENOENT (No such file or directory)
+101 10:00:01.000005 connect(5<socket:[1]>, {{sa_family=AF_UNIX, sun_path="/run/user/1000/bus"}}, 21 <unfinished ...>
+102 10:00:01.000006 openat(AT_FDCWD, "/usr/share/fonts/a.ttf", O_RDONLY|O_CLOEXEC) = 6
+101 10:00:01.000007 <... connect resumed>) = -1 ENOENT (No such file or directory)
+101 10:00:01.000008 connect(6, {{sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("140.82.121.4")}}, 16) = -1 ENETUNREACH (Network is unreachable)
+101 10:00:01.000009 connect(6, {{sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("127.0.0.53")}}, 16) = -1 ECONNREFUSED (Connection refused)
+101 10:00:01.000010 connect(7, {{sa_family=AF_UNIX, sun_path="/run/user/1000/wayland-0"}}, 27) = 0
+101 10:00:01.000011 connect(8, {{sa_family=AF_UNIX, sun_path="/run/user/1000/keyring/control"}}, 33) = -1 ENOENT (No such file or directory)
+101 10:00:01.000012 openat(AT_FDCWD, "/run/media/usb", O_RDONLY|O_DIRECTORY) = -1 ENOENT (No such file or directory)
+101 10:00:01.000013 mount("none", "/mnt", "tmpfs", 0, NULL) = -1 EPERM (Operation not permitted)
+101 10:00:01.000014 openat(AT_FDCWD, "/usr/share/fonts/a.ttf", O_RDONLY|O_CLOEXEC) = 6
+101 10:00:01.000015 openat(AT_FDCWD, "/usr/share/fonts/a.ttf", O_RDONLY|O_CLOEXEC) = 6
+101 10:00:01.000016 mkdir("{_echt}/Downloads", 0755) = 0
+101 10:00:01.000017 unlinkat(AT_FDCWD, "/etc/hosts", 0) = -1 EROFS (Read-only file system)
+101 10:00:01.000018 openat(AT_FDCWD, "/proc/self/maps", O_RDONLY) = 9
+101 10:00:01.000019 openat(AT_FDCWD, "{_echt}/n\303\253t.txt", O_WRONLY|O_CREAT, 0644) = 9
+101 10:00:01.000020 openat(AT_FDCWD, "/tmp/half", O_WRONLY|O_CR"""
+_nieuw = lz.voer(_spoor[:400]) + lz.voer(_spoor[400:])
+_tekst = {g.tekst_nl: g for g in lz.lijst}
+_regels = "\n".join(f"{g.status} {g.soort} {g.tekst_nl}" for g in lz.lijst)
+klopt(len(_nieuw) == len(lz.lijst) and not any("mount" in g.tekst_nl and g.status == q.TOEGESTAAN for g in lz.lijst)
+      and not any("/newroot" in g.tekst_nl for g in lz.lijst),
+      "logboek: wat bwrap doet om de doos te bouwen telt niet (alleen de app)")
+klopt(not any("/usr/local/bin/app" in g.tekst_nl for g in lz.lijst) and "Startte /usr/bin/app --x" in _tekst,
+      "logboek: een programma dat start; het zoeken langs PATH (ENOENT) telt niet")
+klopt(_tekst.get("Schreef ~/.config/app.conf (in de quarantainemap)", q.Gebeurtenis("", "", "", "", "")).status
+      == q.TOEGESTAAN and "Schreef ~/notities.txt (in de quarantainemap)" in _tekst,
+      "logboek: schrijven in de eigen thuismap mag (ook een pad zonder / ervoor)")
+klopt(_tekst["Wilde schrijven in /usr/lib/app/cache: geblokkeerd, het systeem is alleen-lezen"].status == q.GEBLOKKEERD
+      and "Wilde schrijven in /etc/hosts: geblokkeerd, het systeem is alleen-lezen" in _tekst,
+      "logboek: schrijven in het systeem: geblokkeerd, alleen-lezen")
+klopt(any(g.status == q.GEBLOKKEERD and "~/Documenten/geheim.txt" in g.tekst_nl for g in lz.lijst)
+      and not any(".bestaat-nergens" in g.tekst_nl for g in lz.lijst),
+      "logboek: jouw echte bestand: geblokkeerd; een bestand dat ook buiten niet bestaat: geen regel")
+klopt(any(g.soort == "dbus" and g.status == q.GEBLOKKEERD for g in lz.lijst),
+      f"logboek: D-Bus (ook over een onderbroken en hervatte regel): geblokkeerd ({_regels[:0]})")
+klopt([g.status for g in lz.lijst if g.soort == "internet"] == [q.GEBLOKKEERD, q.GEBLOKKEERD]
+      and any("140.82.121.4:443 (https)" in g.tekst_nl for g in lz.lijst)
+      and any("DNS" in g.tekst_nl for g in lz.lijst), "logboek: internet en DNS met internet uit: geblokkeerd")
+klopt(_tekst["Gebruikt het scherm (Wayland)"].status == q.TOEGESTAAN, "logboek: het scherm: toegestaan")
+klopt(any(g.soort == "geheimen" and g.status == q.GEBLOKKEERD for g in lz.lijst), "logboek: de sleutelbos: geblokkeerd")
+klopt(any("/run/media/usb" in g.tekst_nl and g.status == q.GEBLOKKEERD for g in lz.lijst),
+      "logboek: iets van de computer dat niet in de doos zit (/run/media): geblokkeerd")
+klopt(any(g.soort == "systeem" and "mount" in g.tekst_nl and g.status == q.GEBLOKKEERD for g in lz.lijst),
+      "logboek: een systeemactie (mount): geblokkeerd")
+klopt(_tekst["Las /usr/share/fonts/a.ttf"].aantal == 3 and _tekst["Las /usr/share/fonts/a.ttf"].soort == "lezen",
+      "logboek: dezelfde poging drie keer: één regel (x3), ook van een tweede proces van de app")
+klopt("Maakte map ~/Downloads (in de quarantainemap)" in _tekst and not any("/proc/" in g.tekst_nl for g in lz.lijst),
+      "logboek: een map maken mag; /proc telt niet")
+klopt("Schreef ~/nët.txt (in de quarantainemap)" in _tekst, "logboek: namen met ë (zoals strace ze schrijft)")
+klopt(not any("/tmp/half" in g.tekst_nl for g in lz.lijst), "logboek: een halve laatste regel wacht")
+lz.voer('EAT, 0644) = 10\n')
+klopt(any("/tmp/half" in g.tekst_nl and "binnen de doos" in g.tekst_nl for g in lz.lijst),
+      "logboek: ... en telt zodra hij heel is (tijdelijk, binnen de doos)")
+_n = lz.tellen()
+klopt(_n[q.GEBLOKKEERD] == 9 and _n[q.MISLUKT] == 0, f"logboek: tellen per soort ({_n})")
+lz2 = q.Spoorlezer(_echt, internet=True, bestaat_buiten=lambda p: False)
+lz2.voer('5 10:00:00.1 execve("/usr/bin/app", ["app"], 0x0) = 0\n'
+         '5 10:00:00.2 connect(6, {sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("1.2.3.4")}, 16) = '
+         '-1 EINPROGRESS (Operation now in progress)\n'
+         '5 10:00:00.3 connect(6, {sa_family=AF_INET6, sin6_port=htons(80), sin6_flowinfo=htonl(0), '
+         'inet_pton(AF_INET6, "2001:db8::1", &sin6_addr), sin6_scope_id=0}, 28) = -1 ETIMEDOUT (Connection timed out)\n')
+klopt([(g.status, g.tekst_nl) for g in lz2.lijst[1:]] == [(q.TOEGESTAAN, "Maakte verbinding: 1.2.3.4:443 (https)"),
+                                                         (q.MISLUKT, "Probeerde [2001:db8::1]:80 (http): lukte niet (ETIMEDOUT)")],
+      f"logboek: met internet aan: verbinding toegestaan; geen antwoord is 'mislukt', niet geblokkeerd ({lz2.lijst[1:]})")
+_log = q.logboek_tekst("Proef", False, lz, en=False, code=3)
+klopt("Regels van de doos:" in _log and "GEBLOKKEERD  Internet (alleen" in _log and "Stopcode: 3" in _log
+      and "(x3)" in _log and "9 geblokkeerd" in _log, "logboek: activiteit.log met de regels, elke poging en een telling")
+klopt("Rules of the box:" in q.logboek_tekst("Proef", True, None, en=True) and "strace is missing" in
+      q.logboek_tekst("Proef", True, None, en=True), "logboek: ook in het Engels, en zonder strace een uitleg")
+_cmd = q.met_spoor(["sh"], TMP / "s.log")
+klopt(_cmd == ["sh"] if not q.strace_pad() else (_cmd[-2:] == ["--", "sh"] and "-f" in _cmd and str(TMP / "s.log") in _cmd
+                                                and "--seccomp-bpf" in _cmd),
+      "logboek: strace volgt de app en zijn kinderen, buiten de doos (zonder strace: gewoon de opdracht)")
+
+if q.strace_pad() and subprocess.run([q.strace_pad(), "-f", "-qq", "-o", "/dev/null", "true"],
+                                     capture_output=True).returncode == 0:
+    # A real strace (no box needed): what sh writes in the home folder and its attempt at D-Bus.
+    _sp = TMP / "echt-spoor.log"
+    _bus = f"/run/dbus-proef-{os.getpid()}/system_bus_socket"   # a D-Bus path that is not there
+    subprocess.run(q.met_spoor(["sh", "-c", f'cd "$HOME" && echo x > logboek-proef.txt; cat {_bus} 2>/dev/null; true'],
+                               _sp), capture_output=True, timeout=60)
+    lz3 = q.Spoorlezer(_echt, internet=False)
+    lz3.voer(_sp.read_text(errors="replace"))
+    lz3.klaar()
+    _t3 = [g.tekst_nl for g in lz3.lijst]
+    klopt("Schreef ~/logboek-proef.txt (in de quarantainemap)" in _t3 and any(t_.startswith("Startte ") for t_ in _t3)
+          and any(g.soort == "dbus" and g.status == q.GEBLOKKEERD for g in lz3.lijst),
+          f"logboek met een echte strace: schrijven, starten en D-Bus ({_t3[:6]})")
+    (THUIS / "logboek-proef.txt").unlink(missing_ok=True)
+    if bwrap_werkt():
+        d = q.bepaal_doel("sh", ["-c", "cat ~/Documenten/geheim.txt; echo y > /usr/proef.txt; echo z > ~/eigen.txt"])
+        m = q.nieuwe_map(d)
+        cmd, env = q.opdracht(d, m / "home", internet=False, terminal=True)
+        subprocess.run(q.met_spoor(cmd, m / "spoor.log"), capture_output=True, env={**os.environ, **env}, timeout=60)
+        lz4 = q.Spoorlezer(_echt, internet=False)
+        lz4.voer((m / "spoor.log").read_text(errors="replace"))
+        lz4.klaar()
+        _t4 = [(g.status, g.tekst_nl) for g in lz4.lijst if g.soort != "lezen"]
+        klopt(any(s_ == q.GEBLOKKEERD and "~/Documenten/geheim.txt" in t_ for s_, t_ in _t4)
+              and any(s_ == q.GEBLOKKEERD and "/usr/proef.txt" in t_ for s_, t_ in _t4)
+              and (q.TOEGESTAAN, "Schreef ~/eigen.txt (in de quarantainemap)") in _t4
+              and not any("/newroot" in t_ or "/oldroot" in t_ for _s, t_ in _t4),
+              f"echt, in de doos: jouw bestand en het systeem geblokkeerd, de eigen map mag ({_t4[:6]})")
+        q.weggooien(m)
+else:
+    print("(geen werkende strace hier: de echte logboek-test is overgeslagen)")
+
 # ------------------------------------------------------------------------------------------- terminal
 bq = TMP / "bugos-quarantaine"
 bq.write_text((BIN / "bugos-quarantaine").read_text().replace("/usr/lib/bugos/python", str(PY)))
@@ -193,6 +317,18 @@ klopt("mijn-test" in r.stdout, f"--lijst toont de bewaarde ({r.stdout.strip()[:6
 r = roep("--weg", "mijn-test")
 klopt(r.returncode == 0 and not (q.bewaar_map() / "mijn-test").exists(), "--weg gooit hem weg")
 klopt(roep("--weg", "../..").returncode == 1 and THUIS.exists(), "--weg met ../.. doet niets")
+r = roep("--terminal", "sh", "-c", "true")
+klopt(("Regels" in r.stderr or "✗" in r.stderr) and ("Logboek:" in r.stderr or "Activity log:" in r.stderr
+                                                       or not q.strace_pad()),
+      f"terminal: eerst de regels (wat mag en wat niet), na afloop het logboek ({r.stderr[-160:]!r})")
+r = roep("--terminal", "--alles", "--bewaar", "Log Proef", "sh", "-c", "true")
+klopt(r.returncode == 4 and (not q.strace_pad() or ((q.bewaar_map() / "log-proef" / "activiteit.log").exists()
+                                                     and ("toegestaan" in r.stderr or "allowed" in r.stderr))),
+      "terminal: --alles toont ook wat mocht; activiteit.log staat in de bewaarde map")
+roep("--weg", "log-proef")
+r = roep("--terminal", "--zonder-logboek", "sh", "-c", "true")
+klopt(r.returncode == 4 and "Logboek:" not in r.stderr and "Activity log:" not in r.stderr,
+      "terminal: --zonder-logboek: geen strace, geen logboek")
 klopt(roep("--terminal", "bestaat-echt-niet-xyz").returncode == 2 and roep("--onzin", "sh").returncode == 2,
       "iets onbekends of een onbekende optie: code 2")
 
@@ -260,6 +396,33 @@ uitkomst["stap"] = stap_weg
 venster_mod.venster_app({"internet": False, "bewaar": "", "modus": "venster"},
                         q.Doel("programma", "Venster app", opdracht=["sh"]))
 
+
+def stap_logboek(w):
+    klopt(w.volgen.schuif.isChecked() == bool(q.strace_pad()) and w.log_kaart.isHidden(),
+          "venster: 'Bijhouden wat de app probeert' staat aan (als strace er is); het logboek nog dicht")
+    if not q.strace_pad():
+        w.close()
+        return
+    w.hoofd.click()
+    klopt(w.log_kaart.isVisible() and ("Regel" in w.log.toPlainText() or "Rule" in w.log.toPlainText()),
+          "venster: tijdens het draaien het logboek, met eerst de regels van de doos")
+    wacht(lambda: w.stand == "klaar")
+    tekst = w.log.toPlainText()
+    klopt(("Startte" in tekst or "Started" in tekst) and ("toegestaan" in w.tellers.text() or "allowed" in w.tellers.text()),
+          f"venster: het logboek laat zien wat de app deed, met tellers ({w.tellers.text()})")
+    klopt((w.map / "activiteit.log").exists() and (w.map / "spoor.log").exists() and w.log_opslaan.isVisible(),
+          "venster: na afloop activiteit.log in de map en 'Logboek opslaan…'")
+    w.filter.setCurrentIndex(0)
+    klopt(not any(r.strip() and ("toegestaan" in r or "allowed" in r) and not r.startswith(("Regel", "Rule"))
+                  for r in w.log.toPlainText().splitlines()), "venster: het filter 'Geblokkeerd' laat alleen dat zien")
+    w.filter.setCurrentIndex(2)
+    w.close()
+
+
+uitkomst["stap"] = stap_logboek
+venster_mod.venster_app({"internet": False, "bewaar": "", "modus": "venster"},
+                        q.Doel("programma", "Venster app", opdracht=["sh"]))
+
 # ------------------------------------------------------------------------------------------- vanuit het startmenu
 # Quarantaine staat nu als gewone app in het startmenu: zonder iets erbij eerst kiezen welke app (2026-11: de
 # gebruiker wist niet hoe je een app in quarantaine opent; het zat alleen achter de rechtermuisknop).
@@ -321,4 +484,7 @@ klopt('los_starten("bugos-quarantaine", "--venster", args[1])' in sd_bron and 'a
 shutil.rmtree(TMP, ignore_errors=True)
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")
-sys.exit(1 if fouten else 0)
+# Skip Qt's teardown: tearing down the widgets at interpreter exit can segfault (exit code 139)
+# after every check has passed.
+sys.stdout.flush()
+os._exit(1 if fouten else 0)

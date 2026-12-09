@@ -13,6 +13,13 @@ Opties:
     --bewaar <naam>   een bewaarde quarantaine gebruiken (of maken) en na afloop bewaren
     --terminal        zonder venster, in deze terminal (standaard als je het in een terminal typt)
     --venster         met het BugOS-venster (standaard vanuit het startmenu en Bestanden)
+    --alles           in de terminal: na afloop het hele logboek (ook alles wat de app las), niet alleen
+                      wat geblokkeerd werd
+    --zonder-logboek  niet bijhouden wat de app probeert (sneller, maar je ziet niet wat geblokkeerd werd)
+
+Logboek: de app draait onder strace (van buiten de doos, dus de app kan het niet vervalsen). Elke poging
+(bestanden, internet, D-Bus, wachtwoorden, programma's, systeemacties) wordt een regel: geblokkeerd,
+toegestaan of mislukt. Het staat in activiteit.log in de quarantainemap (het ruwe spoor in spoor.log).
 
 Zonder --bewaar gooit de terminal de quarantaine na afloop weg; het venster vraagt het je.
 Hoe de doos in elkaar zit: zie /usr/lib/bugos/python/bugos_quarantaine.py.
@@ -21,6 +28,7 @@ Hoe de doos in elkaar zit: zie /usr/lib/bugos/python/bugos_quarantaine.py.
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, "/usr/lib/bugos/python")
@@ -45,7 +53,7 @@ def tt(nl: str, en: str) -> str:
 
 
 def lees_args(args: list[str]) -> tuple[dict, str, list[str]] | None:
-    opties = {"internet": False, "bewaar": "", "modus": ""}
+    opties = {"internet": False, "bewaar": "", "modus": "", "logboek": True, "alles": False}
     i = 0
     while i < len(args):
         a = args[i]
@@ -56,6 +64,10 @@ def lees_args(args: list[str]) -> tuple[dict, str, list[str]] | None:
             i += 1
         elif a in ("--terminal", "--venster"):
             opties["modus"] = a[2:]
+        elif a == "--zonder-logboek":
+            opties["logboek"] = False
+        elif a == "--alles":
+            opties["alles"] = True
         elif a == "--":
             i += 1
             break
@@ -75,9 +87,19 @@ def in_terminal(opties: dict, doel: q.Doel) -> int:
     """Voor ontwikkelaars: de app draait in deze terminal (je ziet zijn uitvoer), en daarna een samenvatting."""
     map_ = q.nieuwe_map(doel, opties["bewaar"])
     cmd, env = q.opdracht(doel, map_ / "home", opties["internet"], terminal=True)
+    en = tt("nl", "en") == "en"
+    spoor = map_ / "spoor.log"
+    logboek = opties.get("logboek", True) and bool(q.strace_pad())
+    if logboek:
+        spoor.unlink(missing_ok=True)
+        cmd = q.met_spoor(cmd, spoor)
     print(tt(f"🔒 {doel.naam} in quarantaine (internet {'aan' if opties['internet'] else 'uit'}). Thuismap: {map_ / 'home'}",
              f"🔒 {doel.naam} in quarantine (internet {'on' if opties['internet'] else 'off'}). Home: {map_ / 'home'}"),
           file=sys.stderr)
+    for status, nl, eng in q.regels(opties["internet"]):
+        print(f"   {'✓' if status == q.TOEGESTAAN else '✗'} {eng if en else nl}", file=sys.stderr)
+    if opties.get("logboek", True) and not logboek:
+        print(tt("   (Geen logboek: strace ontbreekt.)", "   (No activity log: strace is missing.)"), file=sys.stderr)
     try:
         code = subprocess.call(cmd, env={**os.environ, **env})
     except FileNotFoundError:
@@ -88,6 +110,20 @@ def in_terminal(opties: dict, doel: q.Doel) -> int:
     n, grootte = q.omvang(map_ / "home")
     print(tt(f"🔒 Klaar (code {code}). De app schreef {n} bestanden ({q.maat_tekst(grootte)}).",
              f"🔒 Done (code {code}). The app wrote {n} files ({q.maat_tekst(grootte)})."), file=sys.stderr)
+    if logboek:
+        lezer = lees_spoor(spoor, opties["internet"])
+        (map_ / "activiteit.log").write_text(q.logboek_tekst(doel.naam, opties["internet"], lezer, en, code),
+                                             encoding="utf-8")
+        toon = [g for g in lezer.lijst if opties.get("alles", False) or g.status != q.TOEGESTAAN]
+        tel = lezer.tellen()
+        print(tt(f"🔒 Logboek: {tel[q.GEBLOKKEERD]} geblokkeerd, {tel[q.TOEGESTAAN]} toegestaan, "
+                 f"{tel[q.MISLUKT]} mislukt.", f"🔒 Activity log: {tel[q.GEBLOKKEERD]} blocked, "
+                 f"{tel[q.TOEGESTAAN]} allowed, {tel[q.MISLUKT]} failed."), file=sys.stderr)
+        for g in toon:
+            print("   " + q.regel_tekst(g, en), file=sys.stderr)
+        if not opties.get("alles", False) and tel[q.TOEGESTAAN]:
+            print(tt("   (Alles zien, ook wat mocht? Gebruik --alles.)", "   (See everything, also what was allowed? "
+                     "Use --alles.)"), file=sys.stderr)
     if opties["bewaar"]:
         print(tt(f"   Bewaard in {map_}", f"   Kept in {map_}"), file=sys.stderr)
     else:
@@ -97,24 +133,45 @@ def in_terminal(opties: dict, doel: q.Doel) -> int:
     return code
 
 
+def lees_spoor(spoor: Path, internet: bool) -> q.Spoorlezer:
+    """The whole trace file at once (after the app stopped)."""
+    lezer = q.Spoorlezer(os.path.realpath(os.environ.get("HOME") or str(Path.home())), internet)
+    try:
+        with open(spoor, encoding="utf-8", errors="replace") as f:
+            for blok in iter(lambda: f.read(1 << 20), ""):
+                lezer.voer(blok)
+    except OSError:
+        pass
+    lezer.klaar()
+    return lezer
+
+
 # ================================================================================================ venster ===
 
 def venster_app(opties: dict, doel: q.Doel) -> int:
     from bugos_ui import (Banner, Chip, Kaart, Knop, SchakelRij, label, maak_app, start, t, uitvoeren)
+    from bugos_ui import K
     from PySide6.QtCore import QProcess, QProcessEnvironment, Qt, QTimer
-    from PySide6.QtWidgets import QApplication, QComboBox, QHBoxLayout, QVBoxLayout, QWidget
+    from PySide6.QtGui import QFontDatabase
+    from PySide6.QtWidgets import QApplication, QComboBox, QHBoxLayout, QPlainTextEdit, QVBoxLayout, QWidget
+    import html
 
     class Quarantaine(QWidget):
         """Drie standen in één venster: kiezen (internet, nieuw of bewaard), draaien (Stoppen, Map bekijken) en
-        klaar (Weggooien, Bewaren, Bekijken)."""
+        klaar (Weggooien, Bewaren, Bekijken). With the activity log on, a log card shows live what the app tries
+        and whether the quarantine blocked it."""
 
         def __init__(self):
             super().__init__()
             self.setWindowTitle(t(f"Quarantaine: {doel.naam}", f"Quarantine: {doel.naam}"))
-            self.resize(620, 460)
+            self.resize(620, 520)
             self.map: Path | None = None
             self.proces: QProcess | None = None
             self.gestopt_door_jou = False
+            self.lezer: q.Spoorlezer | None = None
+            self.spoor_pos = 0
+            self.internet_aan = opties["internet"]
+            self.en = t("nl", "en") == "en"
             lay = QVBoxLayout(self)
             lay.setContentsMargins(32, 28, 32, 24)
             lay.setSpacing(14)
@@ -138,6 +195,17 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
                                          "Off: the app cannot go anywhere (safer for an unknown program)."),
                                        opties["internet"], "lijn:wereld")
             self.keuze.lay.addWidget(self.internet)
+            heeft_strace = bool(q.strace_pad())
+            self.volgen = SchakelRij(t("Bijhouden wat de app probeert", "Log what the app tries"),
+                                     t("Een logboek van elke poging (bestanden, internet, wachtwoorden, programma's) en "
+                                       "of die geblokkeerd werd. Maakt sommige apps wat trager."
+                                       if heeft_strace else "Kan niet: strace ontbreekt op deze computer.",
+                                       "A log of every attempt (files, internet, passwords, programs) and whether it "
+                                       "was blocked. Makes some apps a bit slower."
+                                       if heeft_strace else "Not possible: strace is missing on this computer."),
+                                     opties.get("logboek", True) and heeft_strace, "lijn:oog")
+            self.volgen.schuif.setEnabled(heeft_strace)
+            self.keuze.lay.addWidget(self.volgen)
             self.welke = QComboBox()
             self.welke.addItem(t("Nieuwe, lege quarantaine", "New, empty quarantine"), "")
             for p in q.bewaarde(q.slug(doel.naam)):
@@ -156,7 +224,35 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
             self.melding = Banner("", "info")
             self.melding.hide()
             lay.addWidget(self.melding)
+
+            # --- the activity log: what the app tries, live
+            self.log_kaart = Kaart(marge=14, ruimte=8)
+            log_kop = QHBoxLayout()
+            log_kop.addWidget(label(t("Logboek", "Activity log"), "kop3"))
+            self.tellers = label("", "klein", wrap=False)
+            log_kop.addWidget(self.tellers, 1)
+            self.filter = QComboBox()
+            self.filter.addItem(t("Geblokkeerd", "Blocked"), "geblokkeerd")
+            self.filter.addItem(t("Alles behalve lezen", "Everything but reading"), "belangrijk")
+            self.filter.addItem(t("Alles", "Everything"), "alles")
+            self.filter.setCurrentIndex(1)
+            self.filter.currentIndexChanged.connect(lambda _i: self.log_opnieuw())
+            log_kop.addWidget(self.filter)
+            self.log_kaart.lay.addLayout(log_kop)
+            self.log = QPlainTextEdit()
+            self.log.setReadOnly(True)
+            self.log.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+            self.log.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+            self.log.setMinimumHeight(220)
+            self.log.setAccessibleName(t("Logboek", "Activity log"))
+            self.log_kaart.lay.addWidget(self.log, 1)
+            self.log_kaart.hide()
+            lay.addWidget(self.log_kaart, 1)
             lay.addStretch(1)
+            self.lay, self.rek = lay, lay.count() - 1   # the stretch gives way to the log when it shows
+            self.tik = QTimer(self)
+            self.tik.setInterval(400)
+            self.tik.timeout.connect(self.lees_spoor)
 
             rij = QHBoxLayout()
             rij.setSpacing(10)
@@ -168,12 +264,16 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
             self.tweede = Knop(t("Bewaren", "Keep"), "rand")
             self.tweede.clicked.connect(self.bewaar)
             self.tweede.hide()
+            self.log_opslaan = Knop(t("Logboek opslaan…", "Save log…"), "rand", "lijn:opslaan")
+            self.log_opslaan.clicked.connect(self.logboek_opslaan)
+            self.log_opslaan.hide()
             self.hoofd = Knop(t("Starten", "Start"), "hoofd", groot=True)
             self.hoofd.setMinimumWidth(160)
             self.hoofd.clicked.connect(self.hoofd_klik)
             self.hoofd.setDefault(True)
             rij.addWidget(self.links)
             rij.addStretch(1)
+            rij.addWidget(self.log_opslaan)
             rij.addWidget(self.bekijk)
             rij.addWidget(self.tweede)
             rij.addWidget(self.hoofd)
@@ -204,7 +304,20 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
                 return
             self.bewaard = bool(bewaard)
             internet = self.internet.schuif.isChecked()
+            self.internet_aan = internet
             cmd, env = q.opdracht(doel, self.map / "home", internet)
+            if self.volgen.schuif.isChecked() and q.strace_pad():
+                spoor = self.map / "spoor.log"
+                spoor.unlink(missing_ok=True)
+                spoor.touch()
+                cmd = q.met_spoor(cmd, spoor)
+                self.lezer = q.Spoorlezer(os.path.realpath(os.environ.get("HOME") or str(Path.home())), internet)
+                self.spoor_pos = 0
+                self.log_kaart.show()
+                self.lay.setStretch(self.rek, 0)
+                self.resize(max(self.width(), 780), max(self.height(), 640))
+                self.log_opnieuw()
+                self.tik.start()
             omgeving = QProcessEnvironment.systemEnvironment()
             for k, v in env.items():
                 omgeving.insert(k, v)
@@ -243,10 +356,109 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
         def klaar(self, code: int, _status) -> None:
             self.naar_klaar(code)
 
+        # ------------------------------------------------------------------ the activity log
+        def lees_spoor(self) -> None:
+            """New lines from spoor.log (strace writes it while the app runs)."""
+            if self.lezer is None or self.map is None:
+                return
+            try:
+                with open(self.map / "spoor.log", "rb") as f:
+                    f.seek(self.spoor_pos)
+                    stuk = f.read(4 << 20)
+            except OSError:
+                return
+            if not stuk:
+                return
+            # Only whole lines: a cut-off UTF-8 character waits for the next time.
+            eind = stuk.rfind(b"\n") + 1
+            if eind == 0:
+                return
+            self.spoor_pos += eind
+            nieuw = self.lezer.voer(stuk[:eind].decode("utf-8", "replace"))
+            for g in nieuw:
+                if self.past(g):
+                    self.log.appendHtml(self.regel_html(g))
+            self.zet_tellers()
+
+        def past(self, g: q.Gebeurtenis) -> bool:
+            f = self.filter.currentData()
+            if f == "geblokkeerd":
+                return g.status == q.GEBLOKKEERD
+            if f == "belangrijk":
+                return g.soort != "lezen"
+            return True
+
+        def regel_html(self, g: q.Gebeurtenis) -> str:
+            kleur = {q.GEBLOKKEERD: K["fout"], q.MISLUKT: K["let_op"]}.get(g.status, K["goed"])
+            return self.html_regel(kleur, q.regel_tekst(g, self.en))
+
+        @staticmethod
+        def html_regel(kleur: str, tekst: str) -> str:
+            # Non-breaking spaces: appendHtml would fold the spaces that line up the columns.
+            return f'<span style="color:{kleur}">{html.escape(tekst).replace(" ", "&nbsp;")}</span>'
+
+        def log_opnieuw(self) -> None:
+            """The whole log again (after choosing another filter), the rules first."""
+            self.log.clear()
+            for status, nl, eng in q.regels(self.internet_aan):
+                kleur = K["fout"] if status == q.GEBLOKKEERD else K["goed"]
+                st = q.status_tekst(status)[1 if self.en else 0]
+                self.log.appendHtml(self.html_regel(kleur, f"{t('Regel', 'Rule') + ':':<8}  {st:<11}  "
+                                                           f"{eng if self.en else nl}"))
+            if self.lezer is not None:
+                for g in self.lezer.lijst:
+                    if self.past(g):
+                        self.log.appendHtml(self.regel_html(g))
+            self.zet_tellers()
+
+        def zet_tellers(self) -> None:
+            if self.lezer is None:
+                self.tellers.setText("")
+                return
+            n = self.lezer.tellen()
+            self.tellers.setText(t(f"{n[q.GEBLOKKEERD]} geblokkeerd · {n[q.TOEGESTAAN]} toegestaan · {n[q.MISLUKT]} mislukt",
+                                   f"{n[q.GEBLOKKEERD]} blocked · {n[q.TOEGESTAAN]} allowed · {n[q.MISLUKT]} failed"))
+
+        def logboek_tekst(self, code: int | None = None) -> str:
+            return q.logboek_tekst(doel.naam, self.internet_aan, self.lezer, self.en, code)
+
+        def logboek_opslaan(self) -> None:
+            import bugos_kiezer
+            begin = str(Path.home() / f"{t('Quarantaine', 'Quarantine')} {q.slug(doel.naam)} {time.strftime('%Y-%m-%d %H%M')}.log")
+            pad = bugos_kiezer.bewaar_als(self, t("Logboek opslaan", "Save log"), begin,
+                                          t("Logboeken (*.log *.txt)", "Logs (*.log *.txt)"))
+            if not pad:
+                return
+            try:
+                Path(pad).write_text(self.logboek_tekst(getattr(self, "code", None)), encoding="utf-8")
+            except OSError as e:
+                self.toon_fout(t(f"Opslaan lukte niet ({e}).", f"Saving did not work ({e})."))
+                return
+            self.melding.zet(t(f"Logboek opgeslagen: {pad}", f"Log saved: {pad}"), "goed")
+            self.melding.show()
+
         def naar_klaar(self, code: int) -> None:
             if self.stand == "klaar":
                 return
             self.stand = "klaar"
+            self.code = code
+            if self.lezer is not None:
+                self.tik.stop()
+                while True:   # the rest of the file, also when it is bigger than one read
+                    voor = self.spoor_pos
+                    self.lees_spoor()
+                    if self.spoor_pos == voor:
+                        break
+                for g in self.lezer.klaar():
+                    if self.past(g):
+                        self.log.appendHtml(self.regel_html(g))
+                self.zet_tellers()
+                if self.map is not None:
+                    try:
+                        (self.map / "activiteit.log").write_text(self.logboek_tekst(code), encoding="utf-8")
+                    except OSError:
+                        pass
+                self.log_opslaan.show()
             n, grootte = q.omvang(self.map / "home") if self.map else (0, 0)
             self.kop.setText(t(f"{doel.naam} is gestopt", f"{doel.naam} has stopped"))
             tekst = t(f"De app schreef {n} bestanden ({q.maat_tekst(grootte)}) in zijn quarantainemap.",
@@ -254,6 +466,11 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
             if code not in (0, -1) and not self.gestopt_door_jou:
                 tekst += " " + t(f"Hij stopte met code {code}; wat hij zei, staat in uitvoer.log in de map.",
                                  f"It stopped with code {code}; what it said is in uitvoer.log in the folder.")
+            if self.lezer is not None:
+                n_weg = self.lezer.tellen()[q.GEBLOKKEERD]
+                tekst += " " + (t(f"De quarantaine blokkeerde {n_weg} pogingen; zie het logboek.",
+                                  f"The quarantine blocked {n_weg} attempts; see the log.") if n_weg else
+                                t("De quarantaine hoefde niets te blokkeren.", "The quarantine did not have to block anything."))
             self.uitleg.setText(tekst)
             self.chip.setText(t("Gestopt", "Stopped"))
             self.chip.soort = "grijs"
