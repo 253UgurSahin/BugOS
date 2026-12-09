@@ -125,7 +125,7 @@ def margins_highlight() -> Blad:
 # Zonder voorvoegsel = taakbalk onderaan. north-/west-/east- = boven, links, rechts.
 #
 # Vorm: een zachte tegel (12 px hoeken, 2 px van de rand) en een kort streepje aan de
-# kant van de schermrand: rood bij de actieve taak, grijs bij een open taak.
+# kant van de schermrand: rood bij de actieve taak (op een zacht grijs vlakje), grijs bij een open taak.
 
 GAT = 2      # ruimte tussen tegel en rand van de taakknop
 STREEP = 2   # dikte van het streepje
@@ -136,13 +136,14 @@ TAAKSTANDEN = {
     # naam: (tint, tint-alfa, streep-kleur, streep-alfa, streep-lengte)
     "normal": (None, 0, "Text", A_STREEP, "kort"),
     "hover": (ZWEEF, A_ZWEEF, None, 0, None),
-    "focus": (ROOD, A_ROOD, ROOD, 1.0, "lang"),
+    # Step 6: the app you work in gets a soft neutral tile and a short red line (not a red tile).
+    "focus": (ZWEEF, A_ZWEEF, ROOD, 1.0, "kort"),
     "attention": ("NeutralText", A_ROOD, "NeutralText", 1.0, "lang"),
     "minimized": (None, 0, "Text", A_STREEP_MIN, "kort"),
     "progress": ("voortgang", 0.16, None, 0, None),
     # extra standen (niet in Breeze): aanwijzen houdt het streepje
     "normal-hover": (ZWEEF, A_ZWEEF, "Text", A_STREEP, "kort"),
-    "focus-hover": (ROOD, A_ROOD_ZWEEF, ROOD, 1.0, "lang"),
+    "focus-hover": (ZWEEF, A_ZWEEF, ROOD, 1.0, "kort"),
     "attention-hover": ("NeutralText", A_ROOD_ZWEEF, "NeutralText", 1.0, "lang"),
     "minimized-hover": (ZWEEF, A_ZWEEF, "Text", A_STREEP_MIN, "kort"),
     "launcher-hover": (ZWEEF, A_ZWEEF, None, 0, None),

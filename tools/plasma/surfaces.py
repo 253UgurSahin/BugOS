@@ -35,7 +35,7 @@ HIER = Path(__file__).resolve().parent
 sys.path.insert(0, str(HIER.parent / "design"))
 from tokens import SYSTEM  # noqa: E402
 from surfaces_items import frame, listitem, margins_highlight, tasks, viewitem  # noqa: E402
-from surfaces_shapes import A_DOORZICHTIG, NEGEN, Blad  # noqa: E402
+from surfaces_shapes import A_BALK_GLAS, A_DOORZICHTIG, NEGEN, Blad  # noqa: E402
 from surfaces_windows import (BALK, KAART_VENSTER, POPUP, TIP, plasmoidheading, translucentbackground,  # noqa: E402
                               vensterachtergrond, widgets_background)
 
@@ -55,8 +55,9 @@ def bestanden() -> dict[str, Blad]:
                                                           schaduw=False, inset=False, basis=True)
     # taakbalk
     uit["widgets/panel-background"] = vensterachtergrond("taakbalk", BALK, alfa=1.0, dik=True)
+    # Step 6: the floating taskbar is glass; KWin blurs the wallpaper behind it, so it may show through more.
     uit["translucent/widgets/panel-background"] = vensterachtergrond("taakbalk (met vervaging)", BALK,
-                                                                     alfa=A_DOORZICHTIG, dik=True)
+                                                                     alfa=A_BALK_GLAS, dik=True)
     uit["solid/widgets/panel-background"] = vensterachtergrond("taakbalk (dicht)", BALK, alfa=1.0, dik=True)
     uit["opaque/widgets/panel-background"] = vensterachtergrond("taakbalk (zonder compositing)", BALK, alfa=1.0,
                                                                 dik=True, schaduw=False, inset=False, basis=True)

@@ -42,6 +42,7 @@ A_ZWEEF = 1.0
 A_ROOD = 0.13       # zacht rood: gekozen regel, actieve taak (op ViewBackground: #FDE9E9-achtig)
 A_ROOD_ZWEEF = 0.16  # in een ListView is een gekozen regel altijd ook 'hover': niet veel feller
 A_DOORZICHTIG = 0.95  # translucent/: KWin vervaagt erachter, net een tikje doorschijnend
+A_BALK_GLAS = 0.84    # translucent/ taskbar: glass over the wallpaper (step 6)
 A_STREEP = 0.45     # streepje onder een open (niet actieve) taak
 A_STREEP_MIN = 0.22  # ... en onder een geminimaliseerde taak
 NUL = 9.9999999e-09  # zo zegt Breeze "inspringing 0"
