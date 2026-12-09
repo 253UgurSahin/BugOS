@@ -39,6 +39,9 @@ jobs:
       # Geen scherm op de bouwcomputer: Qt moet altijd 'offscreen' tekenen. Niet elke stap zette dit zelf (2026-11-17:
       # test_backup.py crashte op GitHub met 'could not load the Qt platform plugin xcb'). De lokale CI deed het al.
       QT_QPA_PLATFORM: offscreen
+      # The BugOS letters from the repository (Inter, as on BugOS itself): Ubuntu has no Inter, and with its wider
+      # DejaVu the apps measured differently than on BugOS (2026-12-09: the path in Files, U272, failed only here).
+      BUGOS_LETTERS: ${{ github.workspace }}/system_files/usr/share/fonts/bugos
     steps:
       - uses: actions/checkout@v4
       - name: Shell-scripts nakijken (shellcheck)
