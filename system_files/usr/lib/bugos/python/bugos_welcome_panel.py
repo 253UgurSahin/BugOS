@@ -1,101 +1,151 @@
-"""Het zijpaneel van BugOS Welkom: links de donkere achtergrond, het logo en de stappen.
+"""The look of BugOS Welcome around the pages: the step dashes on top and the soft, blurred background.
 
-Hoort bij /usr/bin/bugos-welcome.
+Belongs to /usr/bin/bugos-welcome. (Since the 2026-12 redesign, step 10: one question per screen, big and
+friendly, on a blurred version of your wallpaper; dashes on top show how far you are.)
 """
 
 from __future__ import annotations
 
-from bugos_ui import DISPLAY, K, achtergrond_pad, px, t
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import QWidget
+import bugos_ui
+from bugos_ui import K, achtergrond_pad, px, t
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QPainter, QPixmap
+from PySide6.QtWidgets import QSizePolicy, QWidget
 
 
-# ============================================================ zijpaneel ===
-
-class Zijpaneel(QWidget):
-    """Links: de BugOS-achtergrond, het logo en de stappen."""
+class Stappenbalk(QWidget):
+    """The dashes on top: done steps small and dark, the step you are on a red dash, the rest light grey."""
 
     def __init__(self, stappen: list[str]):
         super().__init__()
         self.stappen = stappen
         self.huidig = 0
-        self.beeld = QPixmap(achtergrond_pad(donker=True))
-        # De zijbalk is altijd donker: het logo met de lichte kop.
-        self.logo = QIcon("/usr/share/bugos/logo-dark.svg")
-        self.setFixedWidth(330)
+        self.setFixedHeight(px(28))
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._naam()
 
     def zet(self, i: int) -> None:
         self.huidig = i
+        self._naam()
         self.update()
 
-    def paintEvent(self, _e):  # noqa: N802
+    def _naam(self) -> None:
+        # For screen readers (and a tooltip): which step this is, in words.
+        n = len(self.stappen)
+        tekst = t(f"Stap {self.huidig + 1} van {n}: {self.stappen[self.huidig]}",
+                  f"Step {self.huidig + 1} of {n}: {self.stappen[self.huidig]}") if n else ""
+        self.setAccessibleName(tekst)
+        self.setToolTip(tekst)
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        r = QRectF(self.rect())
-        p.fillRect(r, QColor("#0E0F13"))
-        if not self.beeld.isNull():
-            bw, bh = self.beeld.width(), self.beeld.height()
-            schaal = r.height() / bh * 1.15
-            dw, dh = bw * schaal, bh * schaal
-            p.drawPixmap(QRectF(r.right() - dw * 0.62, r.bottom() - dh, dw, dh), self.beeld, QRectF(0, 0, bw, bh))
-            donker = QLinearGradient(0, 0, 0, r.height())
-            donker.setColorAt(0, QColor(14, 15, 19, 235))
-            donker.setColorAt(0.55, QColor(14, 15, 19, 150))
-            donker.setColorAt(1, QColor(14, 15, 19, 40))
-            p.fillRect(r, donker)
-
-        # logo + woord
-        self.logo.paint(p, 32, 34, 34, 34)
-        f = p.font()
-        f.setFamily(DISPLAY)
-        f.setPixelSize(px(26))
-        f.setWeight(f.Weight.DemiBold)
-        p.setFont(f)
-        p.setPen(QColor("#FFFFFF"))
-        p.drawText(QRectF(76, 32, 220, 40), Qt.AlignmentFlag.AlignVCenter, "BugOS")
-
-        # stappen
-        y = 128
-        for i, naam in enumerate(self.stappen):
-            klaar, nu = i < self.huidig, i == self.huidig
-            cx, cy = 44, y + 14
-            if klaar:
+        p.setPen(Qt.PenStyle.NoPen)
+        stip, streep, ruimte = px(6), px(28), px(6)
+        breed = streep + (len(self.stappen) - 1) * stip + (len(self.stappen) - 1) * ruimte
+        x = (self.width() - breed) / 2
+        y = (self.height() - stip) / 2
+        for i in range(len(self.stappen)):
+            if i == self.huidig:
                 p.setBrush(QColor(K["accent"]))
-                p.setPen(Qt.PenStyle.NoPen)
-                p.drawEllipse(QRectF(cx - 11, cy - 11, 22, 22))
-                vink = QPen(QColor("#FFFFFF"), 2.2)
-                vink.setCapStyle(Qt.PenCapStyle.RoundCap)
-                vink.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-                p.setPen(vink)
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                p.drawPolyline([QPointF(cx - 5, cy + 0.5), QPointF(cx - 1.5, cy + 4), QPointF(cx + 5, cy - 3.5)])
-            elif nu:
-                p.setBrush(QColor("#FFFFFF"))
-                p.setPen(Qt.PenStyle.NoPen)
-                p.drawEllipse(QRectF(cx - 11, cy - 11, 22, 22))
-                p.setBrush(QColor(K["accent"]))
-                p.drawEllipse(QRectF(cx - 5, cy - 5, 10, 10))
-            else:
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                p.setPen(QPen(QColor(255, 255, 255, 90), 1.6))
-                p.drawEllipse(QRectF(cx - 10, cy - 10, 20, 20))
-            if i < len(self.stappen) - 1:
-                p.setPen(QPen(QColor(255, 255, 255, 140 if klaar else 50), 1.6))
-                p.drawLine(QPointF(cx, cy + 14), QPointF(cx, cy + 34))
-            f = QFont(self.font())
-            f.setPixelSize(px(15))
-            f.setWeight(f.Weight.DemiBold if nu else f.Weight.Normal)
-            p.setFont(f)
-            p.setPen(QColor(255, 255, 255, 255 if nu else (200 if klaar else 130)))
-            p.drawText(QRectF(70, y, 240, 28), Qt.AlignmentFlag.AlignVCenter, naam)
-            y += 48
+                p.drawRoundedRect(QRectF(x, y, streep, stip), stip / 2, stip / 2)
+                x += streep + ruimte
+                continue
+            p.setBrush(QColor(K["tekst"] if i < self.huidig else K["rand_sterk"]))
+            p.drawEllipse(QRectF(x, y, stip, stip))
+            x += stip + ruimte
 
-        f = p.font()
-        f.setPixelSize(px(13))
-        f.setWeight(f.Weight.Normal)
+
+_WAZIG: dict[tuple[bool, int, int], QPixmap] = {}
+
+
+def wazige_achtergrond(donker: bool, maat: QSize) -> QPixmap:
+    """The wallpaper, blurred and faded (light: almost white, dark: almost black), to sit behind the questions.
+
+    Blurring by shrinking to a few dozen pixels and scaling back up smoothly: cheap and soft enough."""
+    sleutel = (donker, maat.width(), maat.height())
+    if sleutel in _WAZIG:
+        return _WAZIG[sleutel]
+    uit = QPixmap(maat)
+    uit.fill(QColor(K["achter"]))
+    beeld = QPixmap(achtergrond_pad(donker=donker))
+    if not beeld.isNull() and maat.width() > 0 and maat.height() > 0:
+        klein = beeld.scaled(QSize(32, 20), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                             Qt.TransformationMode.SmoothTransformation)
+        groot = klein.scaled(maat, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                             Qt.TransformationMode.SmoothTransformation)
+        p = QPainter(uit)
+        p.drawPixmap(0, 0, groot)
+        waas = QColor(K["achter"])
+        waas.setAlphaF(0.86 if not donker else 0.82)
+        p.fillRect(uit.rect(), waas)
+        p.end()
+    if len(_WAZIG) > 8:
+        _WAZIG.clear()
+    _WAZIG[sleutel] = uit
+    return uit
+
+
+class WazigVlak(QWidget):
+    """A widget that paints the blurred wallpaper behind everything in it (the Welcome window)."""
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.drawPixmap(0, 0, wazige_achtergrond(bugos_ui.DONKER, self.size()))
+
+
+class Keuzerondje(QWidget):
+    """The caption under a choice card: a round mark (red with a white tick when chosen) and the name.
+
+    Clicking it clicks the card, so the whole column works as one choice."""
+
+    def __init__(self, tekst: str, kaart):
+        super().__init__()
+        self.tekst = tekst
+        self.kaart = kaart
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedHeight(px(28))
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        kaart.toggled.connect(lambda _=False: self.update())
+
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.kaart.click()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        f = self.font()
+        f.setPixelSize(px(15))
+        f.setWeight(f.Weight.DemiBold if self.kaart.isChecked() else f.Weight.Normal)
         p.setFont(f)
-        p.setPen(QColor(255, 255, 255, 150))
-        p.drawText(QRectF(32, r.bottom() - 52, 260, 24), Qt.AlignmentFlag.AlignVCenter,
-                   t(f"Stap {self.huidig + 1} van {len(self.stappen)}", f"Step {self.huidig + 1} of {len(self.stappen)}"))
+        r = px(9)
+        breed = 2 * r + px(10) + p.fontMetrics().horizontalAdvance(self.tekst)
+        x = (self.width() - breed) / 2
+        midden = self.height() / 2
+        rondje = QRectF(x, midden - r, 2 * r, 2 * r)
+        if self.kaart.isChecked():
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(K["accent"]))
+            p.drawEllipse(rondje)
+            pen = p.pen()
+            pen.setStyle(Qt.PenStyle.SolidLine)
+            pen.setColor(QColor("#FFFFFF"))
+            pen.setWidthF(px(2))
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.setPen(pen)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            cx, cy = rondje.center().x(), rondje.center().y()
+            p.drawPolyline([QPointF(cx - r * 0.42, cy + r * 0.02), QPointF(cx - r * 0.1, cy + r * 0.34),
+                            QPointF(cx + r * 0.45, cy - r * 0.3)])
+        else:
+            pen = p.pen()
+            pen.setColor(QColor(K["rand_sterk"]))
+            pen.setWidthF(px(1.5))
+            p.setPen(pen)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(rondje.adjusted(0.75, 0.75, -0.75, -0.75))
+        p.setPen(QColor(K["tekst"]))
+        p.drawText(QRectF(x + 2 * r + px(10), 0, self.width(), self.height()),
+                   int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft), self.tekst)
