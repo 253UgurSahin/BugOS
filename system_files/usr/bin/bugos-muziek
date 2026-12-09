@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 import sys
+import zlib
 from pathlib import Path
 
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
@@ -27,21 +28,28 @@ import bugos_muziek as mz  # noqa: E402
 import bugos_speler as sp  # noqa: E402
 import bugos_ui  # noqa: E402
 import bugos_music_lists as ml  # noqa: E402
-from bugos_ui import (CONFIG, K, Banner, Knop, label, lijn_icoon, maak_app, ronde_knop, sectie, start, t,  # noqa: E402
-                      uitvoeren, vraag_ja, vraag_tekst)
-from PySide6.QtCore import (QAbstractTableModel, QLocale, QModelIndex, QPoint, QSize, QStandardPaths, Qt,  # noqa: E402
-                            QThread, QTimer, QUrl, Signal)
+from bugos_ui import (CONFIG, K, Banner, Knop, Segment, label, lijn_icoon, maak_app, menu_knop, ronde_knop,  # noqa: E402
+                      sectie, start, t, uitvoeren, vraag_ja, vraag_tekst)
+from PySide6.QtCore import (QAbstractTableModel, QEvent, QLocale, QModelIndex, QPoint, QRect, QSize,  # noqa: E402
+                            QStandardPaths, Qt, QThread, QTimer, QUrl, Signal)
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPixmap  # noqa: E402
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer  # noqa: E402
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QHeaderView,  # noqa: E402
-                               QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QPushButton,
+                               QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QPushButton,
+                               QStyle, QStyledItemDelegate, QStyleOptionViewItem,
                                QSizePolicy, QStackedWidget, QTreeView, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
                                QWidget)
 
 INSTELLINGEN = CONFIG / "muziek.json"
 PLAYLISTS = CONFIG / "playlists"     # one .m3u8 per playlist (bugos_music_lists.Playlists)
-HOES = 150          # de plaatjes van de albums
+HOES = 152          # the album covers (step 8 design)
 DATA = Qt.ItemDataRole.UserRole
+
+
+def aantal(n: int, een: tuple[str, str], meer: tuple[str, str]) -> str:
+    """'1 song' or '48 songs', in the language of the user."""
+    nl, en = een if n == 1 else meer
+    return t(f"{n} {nl}", f"{n} {en}")
 
 
 def appnaam() -> str:
@@ -93,6 +101,91 @@ def rond_hoesje(data: bytes | None, maat: int) -> QPixmap | None:
     p.drawPixmap((maat - bron.width()) // 2, (maat - bron.height()) // 2, bron)
     p.end()
     return pm
+
+
+# Colours for the little squares in front of the playlists in the sidebar (step 8 design).
+LIJST_KLEUREN = ("#5E9C95", "#E8843A", "#D84A5B", "#7E6BD6", "#3F8FD2", "#C9A227")
+
+
+def lijst_kleur(naam: str) -> QPixmap:
+    """A small rounded square in a colour that belongs to this playlist name (always the same one)."""
+    kleur = QColor(LIJST_KLEUREN[zlib.crc32(naam.encode()) % len(LIJST_KLEUREN)])
+    pm = QPixmap(36, 36)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(kleur.lighter(115))
+    p.drawRoundedRect(0, 0, 36, 36, 8, 8)
+    p.setBrush(kleur)
+    p.drawRoundedRect(0, 14, 36, 22, 8, 8)
+    p.end()
+    return pm
+
+
+class AlbumTekenaar(QStyledItemDelegate):
+    """An album as a big cover with the name and artist under it; with the mouse on it, a red play button
+    shows in the corner of the cover (click it to play the album at once)."""
+
+    speel = Signal(int)
+
+    def sizeHint(self, _opt, _index) -> QSize:  # noqa: N802 (Qt name)
+        return QSize(HOES + 18, HOES + 62)
+
+    def _hoes_vak(self, rect: QRect) -> QRect:
+        return QRect(rect.x() + (rect.width() - HOES) // 2, rect.y() + 4, HOES, HOES)
+
+    def _knop_vak(self, rect: QRect) -> QRect:
+        h = self._hoes_vak(rect)
+        d = 34
+        return QRect(h.right() - d - 8, h.bottom() - d - 8, d, d)
+
+    def paint(self, p: QPainter, opt: QStyleOptionViewItem, index) -> None:
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        hoes = self._hoes_vak(opt.rect)
+        ic = index.data(Qt.ItemDataRole.DecorationRole)
+        if isinstance(ic, QIcon):
+            p.drawPixmap(hoes, ic.pixmap(HOES, HOES))
+        onder = bool(opt.state & QStyle.StateFlag.State_MouseOver)
+        gekozen = bool(opt.state & QStyle.StateFlag.State_Selected)
+        if gekozen or opt.state & QStyle.StateFlag.State_HasFocus and gekozen:
+            p.setPen(QColor(K["accent"]))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(hoes.adjusted(-2, -2, 2, 2), 10, 10)
+        if onder:
+            k = self._knop_vak(opt.rect)
+            p.setPen(Qt.PenStyle.NoPen)
+            schaduw = QColor(0, 0, 0, 60)
+            p.setBrush(schaduw)
+            p.drawEllipse(k.adjusted(-1, 0, 1, 2))
+            p.setBrush(QColor(K["knop_hoofd"]))
+            p.drawEllipse(k)
+            pijl = lijn_icoon("afspelen", "#FFFFFF", 16, gekozen=None).pixmap(16, 16)
+            p.drawPixmap(k.x() + (k.width() - 16) // 2 + 1, k.y() + (k.height() - 16) // 2, pijl)
+        naam, _, artiest = (index.data(Qt.ItemDataRole.DisplayRole) or "").partition("\n")
+        f = QFont(opt.font)
+        f.setPixelSize(bugos_ui.px(13))
+        f.setWeight(QFont.Weight.DemiBold)
+        p.setFont(f)
+        p.setPen(QColor(K["tekst"]))
+        tekst = QRect(hoes.x(), hoes.bottom() + 8, HOES, bugos_ui.px(18))
+        p.drawText(tekst, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                   p.fontMetrics().elidedText(naam, Qt.TextElideMode.ElideRight, HOES))
+        f.setWeight(QFont.Weight.Normal)
+        f.setPixelSize(bugos_ui.px(12))
+        p.setFont(f)
+        p.setPen(QColor(K["tekst3"]))
+        tekst.translate(0, bugos_ui.px(17))
+        p.drawText(tekst, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                   p.fontMetrics().elidedText(artiest, Qt.TextElideMode.ElideRight, HOES))
+        p.restore()
+
+    def editorEvent(self, e, _model, opt, index) -> bool:  # noqa: N802 (Qt name)
+        if e.type() == QEvent.Type.MouseButtonRelease and self._knop_vak(opt.rect).contains(e.position().toPoint()):
+            self.speel.emit(index.data(DATA))
+            return True
+        return False
 
 
 # ===================================================================================================== lijsten
@@ -258,6 +351,8 @@ class Muziek(QWidget):
         self.search_stations = ml.search_stations   # (the tests put a fake one here: no internet)
         self.resolve_stream = ml.resolve_stream
         self.detail_sleutel = None
+        self.kop_sub: dict[str, QLabel] = {}     # the small count next to a page title
+        self.album_volgorde = 1                  # 0 recent, 1 A–Z, 2 artist
         self.hoezen: dict[str, QPixmap | None] = {}   # pad van het eerste nummer -> plaatje (None: geen)
         self._hoes_rij: list[tuple[str, int]] = []
         self._hoes_klok = QTimer(self, interval=0, timeout=self._maak_hoes)
@@ -276,9 +371,14 @@ class Muziek(QWidget):
         self.speler.durationChanged.connect(self._duur_bekend)
         self.speler.metaDataChanged.connect(self._radio_meta)
 
-        lay = QHBoxLayout(self)
+        buiten = QVBoxLayout(self)
+        buiten.setContentsMargins(0, 0, 0, 0)
+        buiten.setSpacing(0)
+        buiten.addWidget(self._maak_bovenbalk())
+        lay = QHBoxLayout()
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
+        buiten.addLayout(lay, 1)
         lay.addWidget(self._maak_zijbalk())
         rechts = QVBoxLayout()
         rechts.setContentsMargins(0, 0, 0, 0)
@@ -303,10 +403,11 @@ class Muziek(QWidget):
                   self.p_lijsten, self.p_radio):
             self.stapel.addWidget(p)
         rechts.addWidget(self.stapel, 1)
-        rechts.addWidget(self._maak_spelerbalk())
         lay.addLayout(rechts, 1)
+        buiten.addWidget(self._maak_spelerbalk())
 
         self._maak_acties()
+        self.vul_zij_lijsten()
         self.volume.zet(self.inst["volume"])
         sp.zet_volume(self.audio, self.inst["volume"])
         self.thema_veranderd()
@@ -321,51 +422,142 @@ class Muziek(QWidget):
             else:
                 self._toon_nu(None)
             self.toon("nummers")
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setFocus()             # space plays and pauses; the menu button does not start with a focus ring
         self.zoek_muziek()
 
     # --------------------------------------------------------------------------------------------- opbouw
+    def _maak_bovenbalk(self) -> QFrame:
+        """Top: the menu (same place in every BugOS app), the name, and one search field in the middle."""
+        b = QFrame()
+        b.setObjectName("bovenbalk")
+        lay = QHBoxLayout(b)
+        lay.setContentsMargins(8, 6, 12, 6)
+        lay.setSpacing(6)
+        self.menu = QMenu(self)
+        self.menu.aboutToShow.connect(self._vul_menu)
+        self.k_menu = menu_knop(self.menu)
+        lay.addWidget(self.k_menu)
+        naam = label(appnaam(), "", wrap=False)
+        naam.setObjectName("appnaam_klein")
+        lay.addWidget(naam)
+        lay.addStretch(1)
+        self.zoekveld = QLineEdit()
+        self.zoekveld.setPlaceholderText(t("Muziek zoeken…", "Search music…"))
+        self.zoekveld.setToolTip(t("Zoeken (Ctrl+F)", "Search (Ctrl+F)"))
+        self.zoekveld.setClearButtonEnabled(True)
+        self.zoekveld.setFixedWidth(bugos_ui.px(340))
+        self.zoekveld.addAction(lijn_icoon("zoek", "tekst3", 16, gekozen=None), QLineEdit.ActionPosition.LeadingPosition)
+        self.zoekveld.textChanged.connect(lambda _t: self.vul_nummers())
+        # Typing in the search field shows the songs that match, from whatever page you were on.
+        self.zoekveld.textEdited.connect(lambda tekst: tekst.strip() and self.stapel.currentWidget() is not self.p_nummers
+                                         and self.toon("nummers"))
+        lay.addWidget(self.zoekveld)
+        lay.addStretch(1)
+        lay.addSpacing(self.k_menu.sizeHint().width() + naam.sizeHint().width())
+        return b
+
+    def _vul_menu(self) -> None:
+        """The ≡ menu: the queue, a new playlist, where your music is, and looking for new music."""
+        m = self.menu
+        m.clear()
+        m.addAction(lijn_icoon("lijst", "tekst", 18, gekozen=None), t("Wachtrij", "Play queue"),
+                    lambda: self.toon("wachtrij"))
+        m.addAction(lijn_icoon("plus", "tekst", 18, gekozen=None), t("Nieuwe afspeellijst", "New playlist"),
+                    lambda: self.new_playlist())
+        m.addSeparator()
+        m.addAction(lijn_icoon("map", "tekst", 18, gekozen=None), t("Mappen…", "Folders…"), self._mappen_menu)
+        m.addAction(lijn_icoon("verversen", "tekst", 18, gekozen=None), t("Opnieuw naar muziek zoeken",
+                                                                          "Look for music again"),
+                    self.zoek_muziek_opnieuw)
+
     def _maak_zijbalk(self) -> QFrame:
         z = QFrame()
         z.setObjectName("zijbalk")
         z.setFixedWidth(bugos_ui.px(210))
         lay = QVBoxLayout(z)
-        lay.setContentsMargins(10, 14, 10, 10)
+        lay.setContentsMargins(8, 12, 8, 10)
         lay.setSpacing(2)
-        kop = label(appnaam(), "kop3", wrap=False)
-        kop.setContentsMargins(10, 0, 0, 8)
-        lay.addWidget(kop)
         self.nav: dict[str, QPushButton] = {}
-        for sleutel, ic, tekst in (("nummers", "muziek", t("Nummers", "Songs")), ("albums", "cd", t("Albums", "Albums")),
-                                   ("artiesten", "persoon", t("Artiesten", "Artists")),
-                                   ("lijsten", "afspeellijst", t("Afspeellijsten", "Playlists")),
-                                   ("radio", "radio", t("Radio", "Radio")),
-                                   ("wachtrij", "lijst", t("Wachtrij", "Play queue"))):
+
+        def nav_knop(ic: str, tekst: str) -> QPushButton:
             k = QPushButton(tekst)
             k.setObjectName("nav")
-            k.setCheckable(True)
             k.setIcon(lijn_icoon(ic, "tekst2", 18, gekozen=None))
             k.setIconSize(QSize(18, 18))
             k.setCursor(Qt.CursorShape.PointingHandCursor)
-            k.clicked.connect(lambda _c=False, s=sleutel: self.toon(s))
             lay.addWidget(k)
+            return k
+
+        for sleutel, ic, tekst in (("nummers", "muziek", t("Nummers", "Songs")), ("albums", "cd", t("Albums", "Albums")),
+                                   ("artiesten", "persoon", t("Artiesten", "Artists"))):
+            k = nav_knop(ic, tekst)
+            k.setCheckable(True)
+            k.clicked.connect(lambda _c=False, s=sleutel: self.toon(s))
             self.nav[sleutel] = k
-        lay.addStretch(1)
+        # Folders is not a page: it opens the little menu with the folders BugOS looks in.
+        self.k_mappen = nav_knop("map", t("Mappen", "Folders"))
+        self.k_mappen.setToolTip(t("Waar je muziek staat", "Where your music is"))
+        self.k_mappen.clicked.connect(self._mappen_menu)
+        k = nav_knop("radio", t("Radio", "Radio"))
+        k.setCheckable(True)
+        k.clicked.connect(lambda _c=False: self.toon("radio"))
+        self.nav["radio"] = k
+        # Playlists: a small heading (click it for the overview), a +, and the lists themselves.
+        lay.addSpacing(14)
+        kop = QHBoxLayout()
+        kop.setContentsMargins(0, 0, 0, 0)
+        kl = QPushButton(t("Afspeellijsten", "Playlists").upper())
+        kl.setObjectName("navsectie")
+        kl.setCheckable(True)
+        kl.setCursor(Qt.CursorShape.PointingHandCursor)
+        kl.setToolTip(t("Alle afspeellijsten", "All playlists"))
+        kl.clicked.connect(lambda _c=False: self.toon("lijsten"))
+        self.nav["lijsten"] = kl
+        kop.addWidget(kl, 1)
+        plus = QPushButton()
+        plus.setObjectName("navplus")
+        plus.setIcon(lijn_icoon("plus", "tekst3", 14, gekozen=None))
+        plus.setIconSize(QSize(14, 14))
+        plus.setToolTip(t("Nieuwe afspeellijst", "New playlist"))
+        plus.setAccessibleName(plus.toolTip())
+        plus.setCursor(Qt.CursorShape.PointingHandCursor)
+        plus.clicked.connect(lambda: self.new_playlist())
+        kop.addWidget(plus)
+        lay.addLayout(kop)
+        self.zij_lijsten = QListWidget()
+        self.zij_lijsten.setObjectName("zijlijsten")
+        self.zij_lijsten.setIconSize(QSize(18, 18))
+        self.zij_lijsten.setFrameShape(QFrame.Shape.NoFrame)
+        self.zij_lijsten.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.zij_lijsten.itemClicked.connect(lambda it: self.open_playlist(it.data(DATA)))
+        self.zij_lijsten.itemActivated.connect(lambda it: self.open_playlist(it.data(DATA)))
+        lay.addWidget(self.zij_lijsten, 1)
         self.zoek_tekst = label("", "klein")
         self.zoek_tekst.setContentsMargins(10, 0, 0, 4)
         lay.addWidget(self.zoek_tekst)
-        self.k_mappen = QPushButton(t("Mappen", "Folders"))
-        self.k_mappen.setObjectName("nav")
-        self.k_mappen.setIcon(lijn_icoon("map", "tekst2", 18, gekozen=None))
-        self.k_mappen.setIconSize(QSize(18, 18))
-        self.k_mappen.setToolTip(t("Waar je muziek staat", "Where your music is"))
-        self.k_mappen.clicked.connect(self._mappen_menu)
-        lay.addWidget(self.k_mappen)
         return z
 
-    def _kop(self, tekst: str) -> QHBoxLayout:
+    def vul_zij_lijsten(self) -> None:
+        """The playlists in the sidebar, each with its own coloured square."""
+        self.zij_lijsten.clear()
+        for name in self.lists.names():
+            it = QListWidgetItem(QIcon(lijst_kleur(name)), name)
+            it.setData(DATA, name)
+            self.zij_lijsten.addItem(it)
+        hoogte = self.zij_lijsten.sizeHintForRow(0) if self.zij_lijsten.count() else 0
+        self.zij_lijsten.setMaximumHeight(max(0, hoogte * self.zij_lijsten.count() + 4) or 4)
+
+    def _kop(self, tekst: str, sleutel: str = "") -> QHBoxLayout:
+        """A page heading as in the design: the title, a small grey count next to it, buttons on the right."""
         rij = QHBoxLayout()
-        rij.setContentsMargins(20, 16, 20, 8)
-        rij.addWidget(label(tekst, "kop2", wrap=False))
+        rij.setContentsMargins(24, 18, 24, 12)
+        rij.setSpacing(10)
+        rij.addWidget(label(tekst, "titel", wrap=False), 0, Qt.AlignmentFlag.AlignBaseline)
+        if sleutel:
+            sub = label("", "klein", wrap=False)
+            self.kop_sub[sleutel] = sub
+            rij.addWidget(sub, 0, Qt.AlignmentFlag.AlignBaseline)
         rij.addStretch(1)
         return rij
 
@@ -373,18 +565,10 @@ class Muziek(QWidget):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
-        kop = self._kop(t("Nummers", "Songs"))
-        self.zoekveld = QLineEdit()
-        self.zoekveld.setPlaceholderText(t("Zoeken (Ctrl+F)", "Search (Ctrl+F)"))
-        self.zoekveld.setClearButtonEnabled(True)
-        self.zoekveld.setFixedWidth(bugos_ui.px(260))
-        self.zoekveld.addAction(lijn_icoon("zoek", "tekst3", 16, gekozen=None), QLineEdit.ActionPosition.LeadingPosition)
-        self.zoekveld.textChanged.connect(lambda _t: self.vul_nummers())
+        kop = self._kop(t("Nummers", "Songs"), "nummers")
         self.k_shuffle_alles = Knop(t("Alles door elkaar", "Shuffle all"), "gewoon", "lijn:shuffle")
         self.k_shuffle_alles.clicked.connect(self.alles_door_elkaar)
         kop.addWidget(self.k_shuffle_alles)
-        kop.addSpacing(8)
-        kop.addWidget(self.zoekveld)
         lay.addLayout(kop)
         self.m_nummers = NummerModel()
         self.v_nummers = maak_tabel(self.m_nummers)
@@ -401,17 +585,31 @@ class Muziek(QWidget):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addLayout(self._kop(t("Albums", "Albums")))
+        kop = self._kop(t("Albums", "Albums"), "albums")
+        k = Knop(t("Alles door elkaar", "Shuffle all"), "gewoon", "lijn:shuffle")
+        k.clicked.connect(self.alles_door_elkaar)
+        kop.addWidget(k)
+        self.k_album_volgorde = Segment([t("Recent", "Recent"), "A–Z", t("Artiest", "Artist")], self.album_volgorde,
+                                        t("Volgorde van de albums", "Order of the albums"))
+        self.k_album_volgorde.gekozen.connect(self.zet_album_volgorde)
+        kop.addWidget(self.k_album_volgorde)
+        lay.addLayout(kop)
         self.v_albums = QListWidget()
         self.v_albums.setObjectName("albums")
         self.v_albums.setViewMode(QListView.ViewMode.IconMode)
         self.v_albums.setResizeMode(QListView.ResizeMode.Adjust)
         self.v_albums.setMovement(QListView.Movement.Static)
         self.v_albums.setIconSize(QSize(HOES, HOES))
-        self.v_albums.setGridSize(QSize(HOES + 34, HOES + 64))
+        self.v_albums.setGridSize(QSize(HOES + 18, HOES + 62))
         self.v_albums.setWordWrap(True)
         self.v_albums.setUniformItemSizes(True)
-        self.v_albums.setSpacing(4)
+        self.v_albums.setSpacing(0)
+        self.v_albums.setMouseTracking(True)
+        self.v_albums.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        self.v_albums.setViewportMargins(14, 0, 0, 0)
+        self.album_tekenaar = AlbumTekenaar(self.v_albums)
+        self.album_tekenaar.speel.connect(self.speel_album)
+        self.v_albums.setItemDelegate(self.album_tekenaar)
         self.v_albums.itemActivated.connect(lambda it: self.open_album(it.data(DATA)))
         self.v_albums.itemClicked.connect(lambda it: self.open_album(it.data(DATA)))
         lay.addWidget(self.v_albums, 1)
@@ -421,7 +619,7 @@ class Muziek(QWidget):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addLayout(self._kop(t("Artiesten", "Artists")))
+        lay.addLayout(self._kop(t("Artiesten", "Artists"), "artiesten"))
         self.v_artiesten = QListWidget()
         self.v_artiesten.setObjectName("artiesten")
         self.v_artiesten.setIconSize(QSize(20, 20))
@@ -482,7 +680,7 @@ class Muziek(QWidget):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
-        kop = self._kop(t("Wachtrij", "Play queue"))
+        kop = self._kop(t("Wachtrij", "Play queue"), "wachtrij")
         self.k_wis = Knop(t("Wissen", "Clear"), "stil", "lijn:prullenbak")
         self.k_wis.clicked.connect(self.wis_wachtrij)
         self.k_queue_save = Knop(t("Opslaan als afspeellijst", "Save as playlist"), "stil", "lijn:afspeellijst")
@@ -535,11 +733,11 @@ class Muziek(QWidget):
         b = QFrame()
         b.setObjectName("spelerbalk")
         lay = QHBoxLayout(b)
-        lay.setContentsMargins(14, 10, 14, 10)
+        lay.setContentsMargins(16, 10, 16, 10)
         lay.setSpacing(12)
         # Links: wat er speelt.
         self.n_hoes = label("", wrap=False)
-        self.n_hoes.setFixedSize(56, 56)
+        self.n_hoes.setFixedSize(48, 48)
         self.n_hoes.setCursor(Qt.CursorShape.PointingHandCursor)
         self.n_hoes.setToolTip(t("Naar de wachtrij", "Go to the queue"))
         self.n_hoes.mousePressEvent = lambda _e: self.toon("radio" if self.radio else "wachtrij")
@@ -573,8 +771,8 @@ class Muziek(QWidget):
         self.k_vorige.clicked.connect(self.vorige)
         self.k_speel = QPushButton()
         self.k_speel.setObjectName("speelknop")
-        self.k_speel.setFixedSize(QSize(bugos_ui.px(44), bugos_ui.px(44)))
-        self.k_speel.setIconSize(QSize(22, 22))
+        self.k_speel.setFixedSize(QSize(bugos_ui.px(36), bugos_ui.px(36)))
+        self.k_speel.setIconSize(QSize(18, 18))
         self.k_speel.setCursor(Qt.CursorShape.PointingHandCursor)
         self.k_speel.clicked.connect(self.speel_pauze)
         self.k_volgende = ronde_knop("volgende_nummer", t("Volgende (Ctrl+→)", "Next (Ctrl+→)"), klein=True)
@@ -591,13 +789,19 @@ class Muziek(QWidget):
         self.tijdbalk.setMinimumWidth(bugos_ui.px(220))
         midden.addWidget(self.tijdbalk)
         lay.addLayout(midden, 2)
-        # Rechts: het volume.
-        self.volume = sp.Volume(self.inst["volume"])
+        # Right: the queue and the volume.
+        self.volume = sp.Volume(self.inst["volume"], breedte=bugos_ui.px(96))
         self.volume.veranderd.connect(self._volume)
         vw = QWidget()
         vl = QHBoxLayout(vw)
         vl.setContentsMargins(0, 0, 0, 0)
+        vl.setSpacing(2)
         vl.addStretch(1)
+        k = ronde_knop("afspeellijst", t("Wachtrij", "Play queue"), klein=True)
+        k.setCheckable(True)
+        k.clicked.connect(lambda _c=False: self.toon("wachtrij"))
+        self.nav["wachtrij"] = k
+        vl.addWidget(k)
         vl.addWidget(self.volume)
         vw.setMaximumWidth(bugos_ui.px(260) + 56 + 12)
         lay.addWidget(vw, 1)
@@ -640,32 +844,52 @@ class Muziek(QWidget):
 
     def thema_veranderd(self) -> None:
         self.setStyleSheet(f"""
-            QWidget#muziek {{ background: {K['achter']}; }}
-            QFrame#zijbalk {{ background: {K['zijbalk']}; border-right: 1px solid {K['rand']}; }}
-            QPushButton#nav {{ text-align: left; padding: 8px 10px; border: none; border-radius: 8px;
-                background: transparent; color: {K['tekst']}; }}
+            QWidget#muziek {{ background: {K['vlak']}; }}
+            QFrame#bovenbalk {{ background: {K['vlak']}; border-bottom: 1px solid {K['rand']}; }}
+            QLabel#appnaam_klein {{ font-weight: 600; }}
+            QFrame#zijbalk {{ background: {K['achter']}; border-right: 1px solid {K['rand']}; }}
+            QPushButton#nav {{ text-align: left; padding: 7px 10px; border: none; border-radius: 8px;
+                background: transparent; color: {K['tekst']}; font-weight: 400; }}
             QPushButton#nav:hover {{ background: {K['knop']}; }}
-            QPushButton#nav:checked {{ background: {K['accent_zacht']}; color: {K['tekst']}; font-weight: 600; }}
+            QPushButton#nav:checked {{ background: {K['knop_hover']}; color: {K['tekst']}; font-weight: 600; }}
+            QPushButton#navsectie {{ text-align: left; padding: 4px 10px; border: none; border-radius: 6px;
+                background: transparent; color: {K['tekst3']}; font-size: {bugos_ui.px(11)}px; font-weight: 600;
+                letter-spacing: 0.6px; }}
+            QPushButton#navsectie:hover, QPushButton#navsectie:checked {{ color: {K['tekst']}; }}
+            QPushButton#navplus {{ border: none; background: transparent; border-radius: 6px; min-width: 22px;
+                max-width: 22px; min-height: 22px; max-height: 22px; }}
+            QPushButton#navplus:hover {{ background: {K['knop']}; }}
+            QListWidget#zijlijsten {{ background: transparent; border: none; }}
+            QListWidget#zijlijsten::item {{ padding: 5px 6px; border-radius: 8px; color: {K['tekst']}; }}
+            QListWidget#zijlijsten::item:hover {{ background: {K['knop']}; }}
+            QListWidget#zijlijsten::item:selected {{ background: {K['knop_hover']}; color: {K['tekst']}; }}
             QFrame#spelerbalk {{ background: {K['vlak']}; border-top: 1px solid {K['rand']}; }}
-            QPushButton#speelknop {{ background: {K['knop_hoofd']}; border: none; border-radius: {bugos_ui.px(22)}px; }}
-            QPushButton#speelknop:hover {{ background: {K['knop_hoofd_hover']}; }}
+            QPushButton#speelknop {{ background: {K['tekst']}; border: none; border-radius: {bugos_ui.px(18)}px; }}
+            QPushButton#speelknop:hover {{ background: {K['tekst2']}; }}
+            QPushButton#speelknop:focus {{ border: 2px solid {K['accent']}; }}
             QTreeView#nummers, QListWidget#albums, QListWidget#artiesten, QListWidget#wachtrij, QListWidget#lijsten,
             QTreeWidget#zenders {{
-                background: {K['vlak']}; border: none; border-top: 1px solid {K['rand']}; }}
+                background: {K['vlak']}; border: none; }}
             QTreeView#nummers::item {{ padding: 5px 4px; }}
             QTreeView#nummers::item:selected, QListWidget#wachtrij::item:selected,
-            QListWidget#artiesten::item:selected {{ background: {K['accent_zacht']}; color: {K['tekst']}; }}
+            QListWidget#artiesten::item:selected {{ background: {K['knop_hover']}; color: {K['tekst']}; }}
             QListWidget#artiesten::item, QListWidget#wachtrij::item, QListWidget#lijsten::item {{ padding: 7px 12px; }}
             QListWidget#lijsten::item:selected, QTreeWidget#zenders::item:selected {{
-                background: {K['accent_zacht']}; color: {K['tekst']}; }}
+                background: {K['knop_hover']}; color: {K['tekst']}; }}
             QTreeWidget#zenders::item {{ padding: 6px 4px; }}
             QLabel#radio_note {{ color: {K['tekst3']}; }}
-            QListWidget#albums::item {{ border-radius: 10px; padding: 6px; color: {K['tekst']}; }}
-            QListWidget#albums::item:hover {{ background: {K['knop']}; }}
-            QListWidget#albums::item:selected {{ background: {K['accent_zacht']}; color: {K['tekst']}; }}
             QLabel#ntitel {{ font-weight: 600; }}
-        """ + sp.schuif_stijl())
+        """ + sp.schuif_stijl() + f"""
+            QSlider#tijdschuif::sub-page:horizontal, QSlider#volumeschuif::sub-page:horizontal {{
+                background: {K['tekst']}; }}
+            QSlider#tijdschuif::handle:horizontal, QSlider#volumeschuif::handle:horizontal {{
+                background: {K['tekst']}; border: none; width: 10px; height: 10px; margin: -3px 0; border-radius: 5px; }}
+        """)
         self.banner.thema_veranderd()
+        if hasattr(self, "zij_lijsten"):
+            self.vul_zij_lijsten()
+        if hasattr(self, "_nu_pad"):
+            self._toon_nu(self._nu_pad)       # the empty cover is drawn in the colours of the theme
         self._knoppen_bij()
 
     # --------------------------------------------------------------------------------------------- vullen
@@ -676,7 +900,7 @@ class Muziek(QWidget):
         return n
 
     def vul_alles(self) -> None:
-        self.albums = self.bib.albums()
+        self.albums = self._gesorteerde_albums()
         self.artiesten = self.bib.artiesten()
         self.vul_nummers()
         self.vul_albums()
@@ -695,6 +919,7 @@ class Muziek(QWidget):
         self.geen_treffers.setText(t(f"Niets gevonden voor '{self.zoekveld.text().strip()}'.",
                                      f"Nothing found for '{self.zoekveld.text().strip()}'."))
         self.k_shuffle_alles.setEnabled(bool(alle))
+        self.kop_sub["nummers"].setText(aantal(len(rijen), ("nummer", "song"), ("nummers", "songs")))
 
     def vul_albums(self) -> None:
         self.v_albums.clear()
@@ -713,6 +938,8 @@ class Muziek(QWidget):
             self.v_albums.addItem(it)
         if self._hoes_rij:
             self._hoes_klok.start()
+        self.kop_sub["albums"].setText(aantal(len(self.albums), ("album", "album"), ("albums", "albums")) + " · " +
+                                       aantal(len(self.bib.nummers), ("nummer", "song"), ("nummers", "songs")))
 
     def _maak_hoes(self) -> None:
         """Eén plaatje per keer (zo blijft het venster vlot), voor de albums in de lijst."""
@@ -744,6 +971,7 @@ class Muziek(QWidget):
                                                           else t(f"{n} nummers", f"{n} songs")))
             it.setData(DATA, i)
             self.v_artiesten.addItem(it)
+        self.kop_sub["artiesten"].setText(aantal(len(self.artiesten), ("artiest", "artist"), ("artiesten", "artists")))
 
     def vul_wachtrij(self) -> None:
         self.v_wachtrij.clear()
@@ -764,6 +992,8 @@ class Muziek(QWidget):
                     it.setForeground(QColor(K["tekst3"]))     # al gespeeld
             self.v_wachtrij.addItem(it)
         heeft = len(self.wachtrij) > 0
+        self.kop_sub["wachtrij"].setText(aantal(len(self.wachtrij), ("nummer", "song"), ("nummers", "songs"))
+                                         if heeft else "")
         self.wachtrij_leeg.setVisible(not heeft)
         self.k_wis.setEnabled(heeft)
         self.k_queue_save.setEnabled(heeft)
@@ -807,6 +1037,25 @@ class Muziek(QWidget):
         self.detail_soort, self.detail_sleutel = "album", self.albums[i].sleutel
         self._vul_detail()
         self.stapel.setCurrentWidget(self.p_detail)
+
+    def speel_album(self, i: int) -> None:
+        """The red play button on a cover: play the whole album from the start."""
+        if i is not None and 0 <= i < len(self.albums):
+            self.speel_lijst(self.albums[i].nummers, 0, shuffle=False)
+
+    def zet_album_volgorde(self, i: int) -> None:
+        """Recent (newest files first), A–Z (by name) or by artist."""
+        self.album_volgorde = i
+        self.albums = self._gesorteerde_albums()
+        self.vul_albums()
+
+    def _gesorteerde_albums(self) -> list[mz.Album]:
+        albums = self.bib.albums()
+        if self.album_volgorde == 0:
+            albums.sort(key=lambda a: max((n.mtime for n in a.nummers), default=0), reverse=True)
+        elif self.album_volgorde == 2:
+            albums.sort(key=lambda a: (a.toon_artiest.casefold(), a.toon_naam.casefold()))
+        return albums
 
     def open_artiest(self, i: int) -> None:
         if i is None or not 0 <= i < len(self.artiesten):
@@ -996,6 +1245,7 @@ class Muziek(QWidget):
         self._bewaar_later()
 
     def _toon_nu(self, pad: str | None) -> None:
+        self._nu_pad = pad
         for m in (self.m_nummers, self.m_detail):
             m.zet_huidig(None if self.radio else pad)
         if self.radio is not None:
@@ -1004,7 +1254,7 @@ class Muziek(QWidget):
                                                                                      if st.country else ""))
             self._kort_nu()
             self.n_titel.setToolTip(st.name)
-            self.n_hoes.setPixmap(leeg_hoesje(56, "radio"))
+            self.n_hoes.setPixmap(leeg_hoesje(48, "radio"))
             self.setWindowTitle(f"{st.name} – {appnaam()}")
         elif pad is None:
             # Er speelt niets: geen lege plek, maar een hoesje met een noot en wat je kunt doen.
@@ -1012,15 +1262,15 @@ class Muziek(QWidget):
                                 t("Dubbelklik op een nummer", "Double-click a song"))
             self._kort_nu()
             self.n_titel.setToolTip("")
-            self.n_hoes.setPixmap(leeg_hoesje(56))
+            self.n_hoes.setPixmap(leeg_hoesje(48))
             self.setWindowTitle(appnaam())
             self.tijdbalk.leeg()
         else:
             n = self.nummer(pad)
-            self._nu_teksten = (n.toon_titel, f"{n.toon_artiest} — {n.toon_album}" if n.album else n.toon_artiest)
+            self._nu_teksten = (n.toon_titel, f"{n.toon_artiest} · {n.toon_album}" if n.album else n.toon_artiest)
             self._kort_nu()
             self.n_titel.setToolTip(n.toon_titel)
-            self.n_hoes.setPixmap(self.hoes_van(pad, 56))
+            self.n_hoes.setPixmap(self.hoes_van(pad, 48))
             self.setWindowTitle(f"{n.toon_titel} – {appnaam()}")
         if self.stapel.currentWidget() is self.p_wachtrij:
             self.vul_wachtrij()
@@ -1101,7 +1351,7 @@ class Muziek(QWidget):
 
     def _knoppen_bij(self) -> None:
         speelt = self.speler.playbackState() == QMediaPlayer.PlaybackState.PlayingState
-        self.k_speel.setIcon(lijn_icoon("pauze" if speelt else "afspelen", "accent_tekst", 22, gekozen=None))
+        self.k_speel.setIcon(lijn_icoon("pauze" if speelt else "afspelen", K["achter"], 18, gekozen=None))
         self.k_speel.setToolTip(t("Pauze (spatie)", "Pause (space)") if speelt else t("Afspelen (spatie)",
                                                                                    "Play (space)"))
         self.k_speel.setAccessibleName(self.k_speel.toolTip())
@@ -1248,7 +1498,7 @@ class Muziek(QWidget):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
-        kop = self._kop(t("Afspeellijsten", "Playlists"))
+        kop = self._kop(t("Afspeellijsten", "Playlists"), "lijsten")
         self.k_new_list = Knop(t("Nieuwe afspeellijst", "New playlist"), "gewoon", "lijn:plus")
         self.k_new_list.clicked.connect(lambda: self.new_playlist())
         kop.addWidget(self.k_new_list)
@@ -1278,6 +1528,9 @@ class Muziek(QWidget):
             it.setData(DATA, name)
             self.v_lijsten.addItem(it)
         self.lists_empty.setVisible(not names)
+        self.kop_sub["lijsten"].setText(aantal(len(names), ("afspeellijst", "playlist"), ("afspeellijsten", "playlists"))
+                                        if names else "")
+        self.vul_zij_lijsten()
 
     def open_playlist(self, name: str) -> None:
         if not name or not self.lists.exists(name):

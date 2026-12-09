@@ -260,6 +260,11 @@ klopt(sorted(namen) == sorted(["Film.mp4", "Lang.mp4", "Aflevering 1.mkv", "Afle
       f"het overzicht: alle video's uit de map Video's, niet die in een verborgen map ({namen})")
 klopt(v.stapel.currentWidget() is v.p_overzicht and v.o_stapel.currentWidget() is v.o_inhoud, "begint bij het overzicht")
 klopt("6 video's" in v.o_aantal.text() and not v.plank.isVisibleTo(v), "bovenaan hoeveel video's; nog niets om verder te kijken")
+klopt(v.k_menu.objectName() == "appmenu" and v.zoekveld.parent().objectName() == "bovenbalk",
+      "top bar: the ≡ menu on the left and the search field in the middle")
+v._vul_menu()
+klopt([a.text() for a in v.menu.actions() if a.text()][:3] == ["Een video openen…", "Map Video's openen", "Mappen"],
+      "≡ menu: open a video, open the Videos folder, folders")
 klopt(wacht(lambda: not v.maker.bezig and not v.maker.rij and all(v.lijst.item(i).data(rk.DATA + 1)
                                                                     for i in range(v.lijst.count())), 30),
       "voor elke video een plaatje geprobeerd")
@@ -307,6 +312,15 @@ klopt(v.ondertitel is not None and v.ondertitel.pad == str(O / "oud.srt") and an
                                                                                   for p, _n in v.ondertitels),
       "een ander ondertitelbestand kiezen")
 v.kies_ondertitel(("bestand", str(VIDEOS / "Film.nl.srt")))
+klopt(v.k_ondertitel.text() == "CC" and v.k_ondertitel.property("aan") is True, "CC lights up while subtitles are on")
+gevangen = []
+v._open_menu = lambda m, _k: gevangen.append(m)
+v._ondertitel_menu()
+del v._open_menu
+koppen = [a.defaultWidget().text() for a in gevangen[0].actions() if hasattr(a, "defaultWidget") and a.defaultWidget()]
+gekozen = [a.text() for a in gevangen[0].actions() if a.isChecked()]
+klopt(koppen == ["ONDERTITELS", "GELUID (TAAL)"] and gekozen == ["Nederlands", "Origineel"],
+      f"CC: one small menu with subtitles and audio ({koppen}, {gekozen})")
 
 v.speler.pause()
 wacht(lambda: v.speler.playbackState() == P.PausedState, 2)
@@ -332,7 +346,7 @@ for _ in range(9):
     v.zet_snelheid_stap(1)
 klopt(v.inst["snelheid"] == 2.0, "niet sneller dan 2×")
 v.zet_snelheid(1.0)
-klopt(not v.k_snelheid.isVisibleTo(v.s_onder), "gewone snelheid: geen knopje")
+klopt(v.k_snelheid.isVisibleTo(v.s_onder) and v.k_snelheid.text() == "1×", "normal speed: the button says 1×")
 oud_vol = v.volume.waarde
 toets(v, Qt.Key.Key_Down)
 klopt(v.volume.waarde == oud_vol - 5 and v.osd.text() == f"Volume {oud_vol - 5}%", "↓: zachter, en dat staat op het beeld")
@@ -454,7 +468,7 @@ v.show()
 a1, a2, a10 = (str(VIDEOS / "Serie" / n) for n in ("Aflevering 1.mkv", "Aflevering 2.mkv", "Aflevering 10.mkv"))
 klopt(v.huidig == a1 and v.speelt_pagina(), "een map openen: de eerste aflevering speelt")
 klopt(v.s_map.text() == "Serie" and v.s_map.isVisibleTo(v.s_boven), "bovenin onder de naam: de map van de serie")
-klopt(v.k_volgende.isEnabled() and not v.k_vorige.isEnabled(), "de eerste: wel 'volgende', geen 'vorige'")
+klopt(v.a_volgende.isEnabled() and not v.a_vorige.isEnabled(), "de eerste: wel 'volgende', geen 'vorige'")
 klopt(wacht(lambda: v.speler.duration() > 0, 5), "geladen")
 v.speler.setPosition(v.speler.duration() - 200)
 klopt(wacht(lambda: v.speler.mediaStatus() == S.EndOfMedia, 6) and v.k_hierna.isVisibleTo(v.s_boven)
@@ -462,7 +476,7 @@ klopt(wacht(lambda: v.speler.mediaStatus() == S.EndOfMedia, 6) and v.k_hierna.is
 v.k_hierna.click()
 klopt(v.huidig == a2 and not v.k_hierna.isVisibleTo(v.s_boven), "de knop speelt aflevering 2")
 toets(v, Qt.Key.Key_N, tekst="n")
-klopt(v.huidig == a10 and not v.k_volgende.isEnabled(), "N: aflevering 10, de laatste (dus geen 'volgende')")
+klopt(v.huidig == a10 and not v.a_volgende.isEnabled(), "N: aflevering 10, de laatste (dus geen 'volgende')")
 toets(v, Qt.Key.Key_N, Qt.KeyboardModifier.ShiftModifier, "N")
 klopt(v.huidig == a2, "Shift+N: terug naar aflevering 2")
 v.tweede_start([str(VIDEOS / "Film.mp4")])
@@ -482,18 +496,22 @@ v.move_in_queue(a1, -1)
 klopt(v.queue == [a1, film, a10], "move a video up")
 klopt(json.loads(rk.INSTELLINGEN.read_text())["afspeellijst"] == [a1, film, a10], "the playlist is saved")
 v.k_q_speel.click()
-klopt(v.huidig == a1 and v.k_lijst.isVisibleTo(v.s_onder) and "afspeellijst" in v.k_volgende.toolTip(),
-      "'Play': the first, the next button follows the playlist")
+klopt(v.huidig == a1 and v.k_lijst.isVisibleTo(v.s_onder) and "afspeellijst" in v.a_volgende.text(),
+      "'Play': the first, 'next' in the menu follows the playlist")
 toets(v, Qt.Key.Key_N, tekst="n")
 klopt(v.huidig == film, "N: the next in the playlist (not the next in the folder)")
 toets(v, Qt.Key.Key_P, tekst="p")
 klopt(v.paneel.isVisibleTo(v) and v.p_lijst.count() == 3 and v.p_lijst.item(1).font().weight() == QFont.Weight.DemiBold,
       "P: the playlist on the right, what plays in bold")
+klopt(v.paneel.parent() is not v.doek and v.paneel.geometry().left() >= v.doek.geometry().right(),
+      "the panel sits next to the video, not over it")
+klopt(v.p_aantal.text() == "3 video's" and v.paneel_regel(film) == "Speelt nu" and v.paneel_regel(a10) == "Hierna"
+      and v.paneel_regel(a1) == "Video's › Serie", "panel: '3 video's', 'Speelt nu', 'Hierna', and the folder")
 klopt(wacht(lambda: v.speler.duration() > 0, 5), "loaded")
 v.speler.setPosition(v.speler.duration() - 200)
 klopt(wacht(lambda: v.huidig == a10, 8) and not v.k_hierna.isVisibleTo(v.s_boven),
       "at the end: the next one in the playlist plays by itself")
-klopt(not v.k_volgende.isEnabled(), "the last one: no 'next'")
+klopt(not v.a_volgende.isEnabled(), "the last one: no 'next'")
 v.p_lijst.itemDoubleClicked.emit(v.p_lijst.item(0))
 klopt(v.huidig == a1, "double-click in the panel: that video")
 toets(v, Qt.Key.Key_P, tekst="p")
