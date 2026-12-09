@@ -291,7 +291,7 @@ QPushButton#rond_klein:focus {{ border: 2px solid {k['accent']}; }}
 QPushButton#appmenu {{ min-width: 32px; max-width: 32px; min-height: 28px; max-height: 28px; border-radius: 6px;
   background: transparent; border: none; padding: 0; }}
 QPushButton#appmenu:hover, QPushButton#appmenu:checked {{ background: {k['knop']}; }}
-QPushButton#appmenu:focus {{ border: 2px solid {k['accent']}; }}
+QPushButton#appmenu[toets="true"]:focus {{ border: 2px solid {k['accent']}; }}
 QPushButton#appmenu::menu-indicator {{ image: none; width: 0; }}
 QFrame#segment {{ background: {k['knop']}; border-radius: 8px; border: none; }}
 QFrame#segment QPushButton {{ background: transparent; border: none; border-radius: 6px; padding: 0 10px;

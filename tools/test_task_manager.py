@@ -394,15 +394,15 @@ try:
           "venster: het bureaublad en het netwerk kun je niet kiezen (horen bij BugOS)")
     # Bij 50 % zegt Taakbeheer niet meer 'Alles loopt soepel.' (C-15), maar dat hij flink bezig is.
     klopt(venster.statussen[0].tekst.text().startswith("Je computer is flink bezig")
-          and venster.kort["processor"].text() == "50%",
+          and venster.held.procent.text() == "50",
           f"venster: bovenaan hoe het gaat, en de processor ({venster.statussen[0].tekst.text()!r})")
     firefox_sleutel = next(s for s, r in venster.rijen.items() if r.taak.naam == "Firefox webbrowser")
     venster.kies(firefox_sleutel)
-    klopt(not venster.balk.isHidden() and venster.balk.aantal.text() == "Firefox webbrowser"
-          and venster.rijen[firefox_sleutel].property("gekozen") == "true",
-          "kiezen: Firefox licht op en onderin staat de knoppenbalk met zijn naam")
+    _ff = venster.rijen[firefox_sleutel]
+    klopt(not _ff.open_deel.isHidden() and _ff.property("gekozen") == "true" and _ff.k_sluiten.text() == "Sluiten",
+          "choosing: Firefox's row opens up, with Details, Force close and Close right under it")
     venster.kies(None)
-    klopt(venster.balk.isHidden(), "kiezen: niets gekozen, balk weg")
+    klopt(_ff.open_deel.isHidden() and venster.gekozen is None, "choosing nothing: the row closes again")
     venster.nieuwe_meting(m)
     klopt(len(venster.rijen) == 3, "venster: een nieuwe meting werkt de regels bij (geen dubbele)")
     venster.ga_naar("opstarten")

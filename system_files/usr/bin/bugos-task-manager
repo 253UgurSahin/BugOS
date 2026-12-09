@@ -27,17 +27,17 @@ sys.path.insert(0, "/usr/lib/bugos/python")
 
 import bugos_tasks as bt  # noqa: E402
 from bugos_tasks_ui import (  # noqa: E402
-    GESCHIEDENIS, KOLOM_GEHEUGEN, KOLOM_PROCESSOR, REGEL_ROL, Klusdraad, Meetdraad, MeetKaart, OpstartRij, Plooi,
-    ProcesFilter, ProcesModel, ProcesTabel, Status, TaakRij, stijl,
+    GESCHIEDENIS, REGEL_ROL, Klusdraad, Meetdraad, MeetKaart, OpstartRij, Plooi,
+    HeldKaart, ProcesFilter, ProcesModel, ProcesTabel, RingKaart, Status, TOTAAL, TaakRij, stijl,
 )
 from bugos_ui import (  # noqa: E402
-    ActieBalk, Kaart, Knop, Pagina, Schuif, Venster, Zoekveld, label, lijn, lijn_icoon, maak_app, px, sectie, t,
+    ActieBalk, Knop, Pagina, Schuif, Venster, Zoekveld, label, lijn, maak_app, px, sectie, t,
     uitvoeren, vraag_ja,
 )
 from PySide6.QtCore import QEvent, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QFontMetrics, QKeySequence, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
+    QApplication, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
 )
 
 
@@ -45,7 +45,7 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 class Taakbeheer(Venster):
     def __init__(self):
-        super().__init__(t("Taakbeheer", "Task Manager"), maat=(1080, 720), minimum=(900, 560))
+        super().__init__(t("Taakbeheer", "Task Manager"), maat=(1120, 760), minimum=(900, 560), tabs=True)
         self.setStyleSheet(stijl())
         self.processor_geschiedenis: list[float] = []
         self.rijen: dict[str, TaakRij] = {}
@@ -55,19 +55,18 @@ class Taakbeheer(Venster):
         self.draden: list[Klusdraad] = []  # lopende klusjes (vasthouden, anders ruimt Python ze te vroeg op)
         self.statussen: list[Status] = []
 
-        self.voeg_pagina("programmas", "apps", t("Programma's", "Programs"), self.maak_programmas())
+        self.voeg_pagina("programmas", "apps", t("Overzicht", "Overview"), self.maak_programmas())
         self.voeg_pagina("prestaties", "grafiek", t("Prestaties", "Performance"), self.maak_prestaties())
         self.voeg_pagina("opstarten", "aan", t("Opstarten", "Startup"), self.maak_opstarten())
         # Details: elk proces los, zoals in Windows. Daarmee is Systeemmonitor van KDE niet meer nodig.
         self.voeg_pagina("details", "document", t("Details", "Details"), self.maak_details())
 
-        # zweeft onderin zodra je een programma kiest
-        self.balk = ActieBalk(self)
-        self.balk.knop("sluiten", "kruis", t("Sluiten", "Close"), self.sluit_gekozen)
-        self.balk.knop("forceren", "uitroep", t("Geforceerd sluiten", "Force close"), self.forceer_gekozen)
-        self.balk.klaar()
-        self.balk.gesloten.connect(lambda: self.kies(None))
+        # Choosing a program opens its row, with the buttons right there (step 9 design).
         self.pagina_gekozen.connect(lambda _s: self.kies(None))
+        self.app_menu.addAction(t("Achtergrond tonen of verbergen", "Show or hide background"), self.wissel_achtergrond)
+        self.app_menu.addAction(t("Alle processen (Details)", "All processes (Details)"), lambda: self.ga_naar("details"))
+        self.app_menu.addSeparator()
+        self.app_menu.addAction(t("Sluiten", "Close"), self.close)
         # Details: een eigen balk (de knoppen werken op één proces, niet op een programma).
         self.details_balk = ActieBalk(self)
         self.details_balk.knop("beeindigen", "kruis", t("Beëindigen", "End"), self.beeindig_gekozen)
@@ -116,71 +115,65 @@ class Taakbeheer(Venster):
         pagina.lay.insertWidget(1, s)
 
     def maak_programmas(self) -> Pagina:
-        p = Pagina(t("Programma's", "Programs"))
-        self.status_regel(p)
+        """The overview: one sentence on how it is going with the processor line under it, four rings, and the
+        open programs with bars (step 9 design)."""
+        p = Pagina(breedte=1400)
+        p.lay.setContentsMargins(28, 12, 28, 24)
         self.programmas = p
-        # De samenvatting: vier getallen op een rij; past dat niet (150 %, grote letters), dan twee rijen van twee,
-        # en op het smalst één per rij (R13). Nooit drie plus één: dat ziet eruit alsof er een getal mist.
-        samen = Kaart(marge=20, ruimte=0, richting="h")
-        self.kort: dict[str, QLabel] = {}
-        blokken = []
-        for sleutel, naam in (("processor", t("Processor", "Processor")), ("geheugen", t("Geheugen", "Memory")),
-                              ("schijf", t("Schijf", "Disk")), ("internet", t("Internet", "Internet"))):
-            blok = QWidget()
-            rij = QHBoxLayout(blok)
-            rij.setContentsMargins(0, 0, 0, 0)
-            rij.setSpacing(0)
-            streep = QFrame()
-            streep.setObjectName("streep")
-            rij.addWidget(streep)
-            tekst = QVBoxLayout()
-            tekst.setSpacing(2)
-            tekst.addWidget(label(naam, "klein", wrap=False))
-            self.kort[sleutel] = label("–", "kop2", wrap=False)
-            tekst.addWidget(self.kort[sleutel])
-            rij.addLayout(tekst, 1)
-            blok.streep, blok.tekst = streep, tekst
-            blokken.append(blok)
-
-        def bij_kolom(blok: QWidget, kolom: int) -> None:
-            blok.streep.setVisible(kolom > 0)   # een streep alleen tussen twee getallen, niet aan het begin
-            blok.tekst.setContentsMargins(14 if kolom else 4, 0, 4, 0)
-
-        self.samen_plooi = Plooi(blokken, 4, ruimte=0, bij_kolom=bij_kolom, keuzes=(4, 2, 1))
-        self.samen_plooi.rooster.setVerticalSpacing(12)
-        samen.lay.addWidget(self.samen_plooi)
-        p.lay.addWidget(samen)
+        boven = QHBoxLayout()
+        boven.setSpacing(16)
+        self.held = HeldKaart()
+        self.statussen.append(self.held.status)
+        boven.addWidget(self.held, 5)
+        ringen = QGridLayout()
+        ringen.setSpacing(16)
+        self.ringen = {
+            "geheugen": RingKaart("geheugen", t("Geheugen", "Memory")),
+            "opslag": RingKaart("opslag", t("Opslag", "Storage")),
+            "internet": RingKaart("internet", t("Internet", "Internet")),
+            "videokaart": RingKaart("schijf", t("Schijf", "Disk")),
+        }
+        for i, kaart in enumerate(self.ringen.values()):
+            ringen.addWidget(kaart, i // 2, i % 2)
+        boven.addLayout(ringen, 4)
+        p.lay.addLayout(boven)
+        # Short names for the four numbers (older code and tests still read 'kort').
+        self.kort = {"processor": self.held.procent, "geheugen": self.ringen["geheugen"].waarde,
+                     "schijf": self.ringen["videokaart"].waarde, "internet": self.ringen["internet"].waarde}
         kop = QHBoxLayout()
-        kop.setContentsMargins(4 + 14, 6, 4 + 12, 0)  # dezelfde marges als de regels in de kaart
-        kop.setSpacing(14)
-        uitleg = sectie(t("Open programma's. Klik om te kiezen.", "Open programs. Click to choose."))
-        uitleg.setWordWrap(True)          # met grote letters liever twee regels dan een pagina die opzij schuift (R13)
-        uitleg.setMinimumWidth(px(120))
-        kop.addWidget(uitleg, 1, Qt.AlignmentFlag.AlignBottom)
-        for tekst, breedte in ((t("Processor", "Processor"), KOLOM_PROCESSOR),
-                               (t("Geheugen", "Memory"), KOLOM_GEHEUGEN)):
-            k = sectie(tekst)
-            k.setFixedWidth(px(breedte))
-            k.setAlignment(Qt.AlignmentFlag.AlignRight)
-            kop.addWidget(k)
+        kop.setContentsMargins(2, 10, 2, 0)
+        kop.setSpacing(10)
+        kop.addWidget(label(t("Open programma's", "Open programs"), "kop3", wrap=False))
+        self.aantal_apps = label("", "klein", wrap=False)
+        kop.addWidget(self.aantal_apps)
+        kop.addStretch(1)
+        self.achter_knop = Knop(t("Achtergrond tonen", "Show background"), "stil")
+        self.achter_knop.clicked.connect(self.wissel_achtergrond)
+        kop.addWidget(self.achter_knop)
         p.lay.addLayout(kop)
-        self.apps_kaart = p.kaart()
-        self.apps_lay = self.apps_kaart.lay
+        self.apps_vak = QWidget()
+        self.apps_lay = QVBoxLayout(self.apps_vak)
+        self.apps_lay.setContentsMargins(0, 0, 0, 0)
+        self.apps_lay.setSpacing(2)
         self.geen_apps = label(t("Er staan geen programma's open.", "No programs are open."), "sub")
         self.geen_apps.setContentsMargins(14, 10, 14, 10)
         self.apps_lay.addWidget(self.geen_apps)
-        self.achter_knop = Knop(t("Achtergrond tonen (voor gevorderden)", "Show background (advanced)"), "stil",
-                                "lijn:rechts")
-        self.achter_knop.clicked.connect(self.wissel_achtergrond)
-        p.lay.addWidget(self.achter_knop, 0, Qt.AlignmentFlag.AlignLeft)
-        self.achter_kaart = p.kaart()
-        self.achter_lay = self.achter_kaart.lay
+        p.lay.addWidget(self.apps_vak)
+        self.achter_kop = sectie(t("Achtergrond (voor gevorderden)", "Background (advanced)"))
+        self.achter_kop.hide()
+        p.lay.addWidget(self.achter_kop)
+        self.achter_kaart = QWidget()
+        self.achter_lay = QVBoxLayout(self.achter_kaart)
+        self.achter_lay.setContentsMargins(0, 0, 0, 0)
+        self.achter_lay.setSpacing(2)
         self.achter_kaart.hide()
+        p.lay.addWidget(self.achter_kaart)
         p.klaar()
         return p
 
     def maak_prestaties(self) -> Pagina:
-        p = Pagina(t("Prestaties", "Performance"), breedte=1100)
+        p = Pagina(breedte=1400)
+        p.lay.setContentsMargins(28, 12, 28, 24)
         self.status_regel(p)
         self.kaart_processor = MeetKaart(t("Processor", "Processor"))
         self.kaart_geheugen = MeetKaart(t("Geheugen", "Memory"))
@@ -196,11 +189,12 @@ class Taakbeheer(Venster):
         return p
 
     def maak_opstarten(self) -> Pagina:
-        p = Pagina(t("Opstarten", "Startup"),
+        p = Pagina("",
                    t("Deze programma's starten vanzelf als je inlogt. Zet uit wat je niet elke dag nodig hebt: "
                      "dan is je computer sneller klaar.",
                      "These programs start by themselves when you log in. Turn off what you do not need every day: "
-                     "then your computer is ready sooner."))
+                     "then your computer is ready sooner."), breedte=900)
+        p.lay.setContentsMargins(28, 16, 28, 24)
         self.opstart_pagina = p
         self.opstart_kaart = p.kaart()
         p.klaar()
@@ -208,10 +202,11 @@ class Taakbeheer(Venster):
         return p
 
     def maak_details(self) -> Pagina:
-        p = Pagina(t("Details", "Details"),
+        p = Pagina("",
                    t("Alles wat er nu draait, ook de onderdelen van BugOS zelf. Je kunt alleen beëindigen wat van jou is.",
                      "Everything that is running now, including the parts of BugOS itself. You can only end what is "
-                     "yours."), breedte=1100)
+                     "yours."), breedte=1400)
+        p.lay.setContentsMargins(28, 16, 28, 24)
         self.details = p
         rij = QHBoxLayout()
         rij.setSpacing(12)
@@ -219,8 +214,6 @@ class Taakbeheer(Venster):
         self.details_zoek = Zoekveld(t("Zoeken", "Search"))
         self.details_zoek.setToolTip(t("Zoek op naam of nummer", "Search by name or number"))
         self.details_zoek.setAccessibleName(t("Zoek op naam of nummer", "Search by name or number"))
-        self.details_zoek.setMinimumHeight(40)
-        self.details_zoek.setMaximumHeight(40)
         self.details_zoek.setMaximumWidth(px(320))
         rij.addWidget(self.details_zoek, 1)
         rij.addStretch(0)
@@ -400,40 +393,41 @@ class Taakbeheer(Venster):
         return True
 
     def wissel_achtergrond(self) -> None:
-        zichtbaar = not self.achter_kaart.isVisible()
+        zichtbaar = self.achter_kaart.isHidden()
+        if self.huidige() != "programmas":
+            self.ga_naar("programmas")
         self.achter_kaart.setVisible(zichtbaar)
-        self.achter_knop.setIcon(lijn_icoon("onder" if zichtbaar else "rechts", "tekst", 18, gekozen=None))
+        self.achter_kop.setVisible(zichtbaar)
         self.achter_knop.setText(t("Achtergrond verbergen", "Hide background") if zichtbaar
-                                 else t("Achtergrond tonen (voor gevorderden)", "Show background (advanced)"))
+                                 else t("Achtergrond tonen", "Show background"))
 
     # -------------------------------------------------------------- kiezen
     def kies(self, sleutel: str | None) -> None:
-        """Eén programma kiezen: de regel licht op en onderin verschijnt de knoppenbalk."""
+        """Choose one program: its row opens up, with Details, Force close and Close right under it."""
         for rijen in (self.rijen, self.achter_rijen):
             for s, rij in rijen.items():
                 rij.kies(s == sleutel)
-        self.gekozen = sleutel
+        self.gekozen = sleutel if self.taak_van(sleutel) else None
+
+    def toon_details(self, sleutel: str) -> None:
+        """Details for one program: the process table, searched on its name."""
         taak = self.taak_van(sleutel)
-        self.balk.toon(1 if taak else 0)
-        if taak:
-            self.balk.aantal.setText(taak.naam)
-            self.balk.knoppen["sluiten"].setText(t("Sluiten", "Close") if taak.soort == "app"
-                                                 else t("Beëindigen", "End"))
-        self.plaats_balk()
+        self.ga_naar("details")
+        if taak is not None and getattr(self, "details_zoek", None) is not None:
+            self.details_zoek.setText(taak.naam)
 
     def taak_van(self, sleutel: str | None) -> bt.Taak | None:
         rij = self.rijen.get(sleutel) or self.achter_rijen.get(sleutel)
         return rij.taak if rij else None
 
     def plaats_balk(self) -> None:
-        self.balk.plaats(self.inhoud.geometry())
         if hasattr(self, "details_balk"):
             self.details_balk.plaats(self.inhoud.geometry())
             self._beschermd_tip()
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
-        if hasattr(self, "balk"):
+        if hasattr(self, "details_balk"):
             self.plaats_balk()
 
     def escape(self) -> None:
@@ -468,13 +462,36 @@ class Taakbeheer(Venster):
         for s in self.statussen:
             s.zet(soort, zin)
         gebruikt, totaal = m["geheugen_gebruikt"], m["geheugen_totaal"]
-        self.kort["processor"].setText(f"{m['processor']:.0f}%")
-        self.kort["geheugen"].setText(t(f"{bt.maat(gebruikt)} van {bt.maat(totaal)}", f"{bt.maat(gebruikt)} of "
-                                        f"{bt.maat(totaal)}"))
-        self.kort["schijf"].setText(bt.snelheid(m["schijf"]))
-        self.kort["internet"].setText(bt.snelheid(m["binnen"] + m["buiten"]))
-        # prestaties
+        TOTAAL["geheugen"] = totaal
         temp = m.get("temperatuur")
+        zwaarste = max((x for x in taken if x.soort == "app"), key=lambda x: x.processor, default=None)
+        extra = []
+        if soort == "goed" and zwaarste is not None and zwaarste.processor >= 1:
+            extra.append(t(f"{zwaarste.naam} vraagt nu het meest.", f"{zwaarste.naam} is asking the most right now."))
+        if temp:
+            extra.append(t(f"Je computer is {temp:.0f} °C, dat is prima.", f"Your computer is {temp:.0f} °C, that is fine.")
+                         if temp < 80 else t(f"Je computer is {temp:.0f} °C: warm.", f"Your computer is {temp:.0f} °C: warm."))
+        self.held.status.zet(soort, zin, " ".join(extra))
+        self.held.zet(m["processor"])
+        self.ringen["geheugen"].zet(t(f"{bt.maat(gebruikt)} van {bt.maat(totaal)}", f"{bt.maat(gebruikt)} of "
+                                      f"{bt.maat(totaal)}"), gebruikt / totaal if totaal else 0)
+        try:
+            schijf = shutil.disk_usage(Path.home())
+            self.ringen["opslag"].zet(t(f"{bt.maat(schijf.free)} vrij", f"{bt.maat(schijf.free)} free"),
+                                      schijf.used / schijf.total if schijf.total else 0)
+        except OSError:
+            self.ringen["opslag"].zet("–", 0)
+        internet = m["binnen"] + m["buiten"]
+        self._internet_top = max(getattr(self, "_internet_top", 1 << 20), internet)
+        self.ringen["internet"].zet(f"↓ {bt.snelheid(m['binnen'])}", internet / self._internet_top)
+        if m.get("videokaart") is not None:
+            self.ringen["videokaart"].ring.soort = "videokaart"
+            self.ringen["videokaart"].zet(f"{m['videokaart']:.0f}%", m["videokaart"] / 100,
+                                          t("Videokaart", "Graphics card"))
+        else:
+            self.ringen["videokaart"].zet(bt.snelheid(m["schijf"]), m["schijf_bezig"] / 100)
+        self.kort["schijf"] = self.ringen["videokaart"].waarde
+        # prestaties
         kernen = bt.aantal_kernen()
         self.kaart_processor.zet(f"{m['processor']:.0f}%",
                                  (f"{temp:.0f} °C · " if temp else "") + t(f"{kernen} kernen", f"{kernen} cores"),
@@ -493,7 +510,6 @@ class Taakbeheer(Venster):
                 self.kaart_video.show()
                 self.meet_plooi.herschik()
             self.kaart_video.zet(f"{m['videokaart']:.0f}%", t("bezig", "busy"), m["videokaart"])
-        self.samen_plooi.bijwerken()
         self.meet_plooi.bijwerken()
         # programma's
         self.werk_lijst_bij(self.apps_lay, self.rijen, [x for x in taken if x.soort == "app"], self.geen_apps)
@@ -501,9 +517,11 @@ class Taakbeheer(Venster):
                         key=lambda x: (x.soort == "systeem", -x.processor, -x.geheugen))[:60]
         self.werk_lijst_bij(self.achter_lay, self.achter_rijen, achter, None)
         n = len([x for x in taken if x.soort != "app"])
-        if not self.achter_kaart.isVisible():
-            self.achter_knop.setText(t(f"Achtergrond tonen ({n}, voor gevorderden)",
-                                       f"Show background ({n}, advanced)"))
+        if self.achter_kaart.isHidden():
+            self.achter_knop.setText(t(f"Achtergrond tonen ({n})", f"Show background ({n})"))
+        apps = len(self.rijen)
+        self.aantal_apps.setText(t(f"{apps} programma's", f"{apps} programs") if apps != 1
+                                 else t("1 programma", "1 program"))
         if self.gekozen and self.taak_van(self.gekozen) is None:
             self.kies(None)  # het gekozen programma is weg
         # Wat niet meer draait, hoeft Taakbeheer niet meer te onthouden. (Een nieuw proces met hetzelfde nummer heeft
@@ -535,10 +553,11 @@ class Taakbeheer(Venster):
             if rij is None:
                 rij = TaakRij(x)
                 rij.geklikt.connect(lambda s=x.sleutel: self.kies(None if self.gekozen == s else s))
+                rij.sluiten.connect(lambda s=x.sleutel: (self.kies(s), self.sluit_gekozen()))
+                rij.forceren.connect(lambda s=x.sleutel: (self.kies(s), self.forceer_gekozen()))
+                rij.details.connect(lambda s=x.sleutel: self.toon_details(s))
             else:
                 rij.zet(x)
-            if rijen:
-                lay.addWidget(lijn())
             lay.addWidget(rij)
             rijen[x.sleutel] = rij
         for rij in oud.values():

@@ -150,19 +150,26 @@ class Segment(QFrame):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(2, 2, 2, 2)
         lay.setSpacing(0)
+        self.uitleg = uitleg
         self.knoppen: list[QPushButton] = []
-        for i, tekst in enumerate(teksten):
-            k = QPushButton(tekst)
-            k.setCheckable(True)
-            k.setAutoExclusive(True)
-            k.setCursor(Qt.CursorShape.PointingHandCursor)
-            k.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-            k.setAccessibleName(f"{uitleg}: {tekst}" if uitleg else tekst)
-            k.clicked.connect(lambda _c=False, n=i: self._klik(n))
-            lay.addWidget(k)
-            self.knoppen.append(k)
+        for tekst in teksten:
+            self.voeg_toe(tekst)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.zet(gekozen_nr)
+
+    def voeg_toe(self, tekst: str) -> QPushButton:
+        """One more part at the end (for a window that adds its pages one by one)."""
+        n = len(self.knoppen)
+        k = QPushButton(tekst)
+        k.setCheckable(True)
+        k.setAutoExclusive(True)
+        k.setCursor(Qt.CursorShape.PointingHandCursor)
+        k.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        k.setAccessibleName(f"{self.uitleg}: {tekst}" if self.uitleg else tekst)
+        k.clicked.connect(lambda _c=False: self._klik(n))
+        self.layout().addWidget(k)
+        self.knoppen.append(k)
+        return k
 
     def nummer(self) -> int:
         return next((i for i, k in enumerate(self.knoppen) if k.isChecked()), 0)

@@ -8,14 +8,14 @@ from __future__ import annotations
 from PySide6.QtCore import QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAccessible, QColor, QIcon
 from PySide6.QtWidgets import (
-    QAbstractButton, QAbstractSlider, QAccessibleWidget, QDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,
-    QLabel, QLayout, QLineEdit, QMenu, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
+    QAbstractButton, QAbstractSlider, QAccessibleWidget, QDialog, QFrame, QGraphicsDropShadowEffect, QGridLayout,
+    QHBoxLayout, QLabel, QLayout, QLineEdit, QMenu, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app start
 from bugos_pages import Zijbalk, Zoekveld, logo_icoon, sectie
 from bugos_ui import LIJN, lijn_icoon, schermmaat, t
-from bugos_widgets import Groep, Knop, label
+from bugos_widgets import Groep, Knop, Segment, label
 
 
 # ================================================================== schil ===
@@ -54,11 +54,23 @@ def ronde_knop(icoon_naam: str, tip: str, klein: bool = False) -> QPushButton:
     return k
 
 
+class _MenuKnop(QPushButton):
+    """The ≡ button. It shows its focus ring only when you reach it with the keyboard (Tab), not when the window
+    opens and Qt hands it the focus because it is the first thing in the window."""
+
+    def focusInEvent(self, e) -> None:  # noqa: N802
+        self.setProperty("toets", "true" if e.reason() in (Qt.FocusReason.TabFocusReason,
+                                                           Qt.FocusReason.BacktabFocusReason) else "false")
+        self.style().unpolish(self)
+        self.style().polish(self)
+        super().focusInEvent(e)
+
+
 def menu_knop(menu: QMenu, tip: str = "") -> QPushButton:
     """The menu button with three lines: top left in every own BugOS app, the same place each time (step 3).
 
     Everything an app does that has no button of its own lives in this menu, with its shortcut."""
-    k = QPushButton()
+    k = _MenuKnop()
     k.setObjectName("appmenu")
     k.setIcon(lijn_icoon("menu", "tekst", 18, gekozen=None))
     k.setIconSize(QSize(18, 18))
@@ -479,8 +491,10 @@ class Venster(QWidget):
     pagina_gekozen = Signal(str)
 
     def __init__(self, naam: str, titel_tekst: str = "", zoeken: str = "", inhoud: QWidget | None = None,
-                 maat: tuple[int, int] = (1120, 760), minimum: tuple[int, int] = (920, 600)):
+                 maat: tuple[int, int] = (1120, 760), minimum: tuple[int, int] = (920, 600), tabs: bool = False):
         super().__init__()
+        self.tabs: Segment | None = None
+        self.app_menu: QMenu | None = None   # the ≡ menu (tabs mode); not 'menu': some apps have a method by that name
         self.setObjectName("venster")
         self.setWindowTitle(titel_tekst or naam)
         # Nooit groter dan het scherm (bijv. 1920x1080 op 200 %, of 1280x800 op 150 %), met de taakbalk en de
@@ -507,11 +521,47 @@ class Venster(QWidget):
         self.onder = QVBoxLayout()
         self.onder.setSpacing(4)
         self.zij_lay.addLayout(self.onder)
-        hoofd.addWidget(self.zij)
         self.stapel = QStackedWidget() if inhoud is None else None
         self.inhoud = self.stapel if inhoud is None else inhoud
-        hoofd.addWidget(self.inhoud, 1)
         self.paginas: dict[str, QWidget] = {}
+        self._tab_sleutels: list[str] = []
+        if tabs:
+            # Top tabs (step 3 / 9 design): ≡ menu and the app name on the left, the pages as a segmented choice
+            # in the middle, room for a search button on the right. The sidebar stays (hidden) so that nav,
+            # ga_naar and huidige keep working the same way for every app.
+            self.zij.hide()
+            kolom = QVBoxLayout()
+            kolom.setContentsMargins(0, 0, 0, 0)
+            kolom.setSpacing(0)
+            balk = QWidget()
+            balk.setObjectName("tabbalk")
+            rooster = QGridLayout(balk)
+            rooster.setContentsMargins(8, 6, 10, 6)
+            rooster.setHorizontalSpacing(8)
+            links = QHBoxLayout()
+            links.setSpacing(8)
+            self.app_menu = QMenu(self)
+            self.k_menu = menu_knop(self.app_menu)
+            links.addWidget(self.k_menu)
+            self.naam_label = label(naam, "kop3", wrap=False)
+            links.addWidget(self.naam_label)
+            links.addStretch(1)
+            rooster.addLayout(links, 0, 0)
+            self.tabs = Segment([], 0, t("Onderdeel", "Section"))
+            self.tabs.gekozen.connect(lambda i: self.ga_naar(self._tab_sleutels[i]))
+            rooster.addWidget(self.tabs, 0, 1, Qt.AlignmentFlag.AlignCenter)
+            self.rechts = QHBoxLayout()
+            self.rechts.setSpacing(4)
+            self.rechts.addStretch(1)
+            rooster.addLayout(self.rechts, 0, 2)
+            rooster.setColumnStretch(0, 1)
+            rooster.setColumnStretch(2, 1)
+            kolom.addWidget(balk)
+            kolom.addWidget(self.inhoud, 1)
+            hoofd.addLayout(kolom, 1)
+        else:
+            hoofd.addWidget(self.zij)
+            hoofd.addWidget(self.inhoud, 1)
         self.nav.currentRowChanged.connect(self._kies)
 
     def voeg_pagina(self, sleutel: str, icoon_naam: str, naam: str, pagina: QWidget) -> QWidget:
@@ -520,6 +570,9 @@ class Venster(QWidget):
         if self.stapel is not None:
             self.stapel.addWidget(pagina)
         self.paginas[sleutel] = pagina
+        if self.tabs is not None:
+            self.tabs.voeg_toe(naam)
+            self._tab_sleutels.append(sleutel)
         return pagina
 
     def onder_knop(self, tekst: str, icoon_naam: str, actie, tip: str = "") -> Knop:
@@ -547,6 +600,8 @@ class Venster(QWidget):
             return
         if self.stapel is not None:
             self.stapel.setCurrentWidget(pagina)
+        if self.tabs is not None and sleutel in self._tab_sleutels:
+            self.tabs.zet(self._tab_sleutels.index(sleutel))
         ververs = getattr(pagina, "ververs", None)
         if callable(ververs):
             ververs()

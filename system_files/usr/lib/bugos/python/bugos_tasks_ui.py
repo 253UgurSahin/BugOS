@@ -12,7 +12,8 @@ import threading
 from pathlib import Path
 
 import bugos_tasks as bt
-from bugos_ui import TAAL, K, Kaart, Rij, Schuif, label, lijn_icoon, px, schaal_css, t
+import bugos_ui  # DONKER via the module: maak_app sets it when the app starts
+from bugos_ui import TAAL, K, Kaart, Knop, Rij, Schuif, label, lijn_icoon, px, schaal_css, t
 
 # De breedte van de kolommen Processor en Geheugen (kop en regels gelijk), bij gewone letters.
 KOLOM_PROCESSOR, KOLOM_GEHEUGEN = 90, 96
@@ -23,9 +24,11 @@ from PySide6.QtCore import (  # noqa: E402
 )
 from PySide6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QAbstractItemView, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLayout, QTreeView, QWidget,
+    QAbstractItemView, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLayout, QSizePolicy, QTreeView,
+    QVBoxLayout, QWidget,
 )
 
+TOTAAL = {"geheugen": 0}   # the memory of the whole computer (set by every measurement; for the memory bars)
 GESCHIEDENIS = 60      # hoeveel metingen de grafiekjes laten zien (2 minuten)
 TUSSENPOOS_MS = 2000   # elke 2 seconden meten
 
@@ -167,6 +170,19 @@ def voorbeeld_processen(taken: list[bt.Taak]) -> list[bt.ProcesRegel]:
 def stijl() -> str:
     return schaal_css(f"""
 QFrame#rij[gekozen="true"], QFrame#rij[gekozen="true"]:hover {{ background: {K['knop_hover']}; }}
+QFrame#taakrij {{ background: transparent; border: 1px solid transparent; border-radius: 12px; }}
+QFrame#taakrij[klikbaar="true"]:hover {{ background: {K['knop']}; }}
+QFrame#taakrij:focus {{ border: 2px solid {K['accent']}; }}
+QFrame#taakrij[gekozen="true"], QFrame#taakrij[gekozen="true"]:hover {{ background: {K['vlak']};
+  border: 1px solid {K['rand']}; }}
+QLabel#taakicoon {{ background: {"#F1EEEE" if not bugos_ui.DONKER else "#E9E7E6"}; border-radius: 7px; }}
+QLabel#taaknaam {{ font-size: 13px; font-weight: 600; }}
+QLabel#taakgetal {{ font-size: 13px; }}
+QFrame#held, QFrame#ringkaart {{ background: {K['vlak']}; border: 1px solid {K['rand']}; border-radius: 16px; }}
+QLabel#statusgroot {{ font-size: 20px; font-weight: 600; letter-spacing: -0.2px; color: {K['tekst']}; }}
+QLabel#heldgetal {{ font-size: 32px; font-weight: 300; letter-spacing: -1px; }}
+QLabel#heldteken {{ font-size: 15px; color: {K['tekst2']}; padding-bottom: 5px; }}
+QLabel#ringwaarde {{ font-size: 15px; font-weight: 600; }}
 QLabel#stip {{ border-radius: 6px; min-width: 12px; max-width: 12px; min-height: 12px; max-height: 12px; }}
 QLabel#stip[soort="goed"] {{ background: {K['goed']}; }}
 QLabel#stip[soort="let_op"] {{ background: {K['let_op']}; }}
@@ -197,9 +213,11 @@ def app_icoon(naam: str, soort: str) -> QIcon:
 class Grafiek(QWidget):
     """Een rustig lijntje met een zachte tint eronder: hoe het de laatste twee minuten ging."""
 
-    def __init__(self, maximum: float | None = 100.0):
+    def __init__(self, maximum: float | None = 100.0, kleur: str = "tekst2", rooster: bool = True):
         super().__init__()
         self.maximum = maximum  # None = past zich aan (voor schijf en internet)
+        self.kleur, self.rooster = kleur, rooster   # kleur: a name in K, or a fixed colour
+        self.hoek = 0   # > 0: the bottom corners are round (the line runs along the bottom of a card)
         self.waarden: collections.deque[float] = collections.deque(maxlen=GESCHIEDENIS)
         self.setMinimumHeight(84)
 
@@ -210,11 +228,16 @@ class Grafiek(QWidget):
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(self.rect()).adjusted(1, 4, -1, -2)
-        p.setPen(QPen(QColor(K["rand"]), 1))
-        for i in range(1, 4):  # drie dunne hulplijntjes
-            y = r.top() + r.height() * i / 4
-            p.drawLine(r.left(), y, r.right(), y)
+        if self.hoek:
+            vorm = QPainterPath()
+            vorm.addRoundedRect(QRectF(self.rect()).adjusted(1, -self.hoek, -1, -1), self.hoek, self.hoek)
+            p.setClipPath(vorm)
+        r = QRectF(self.rect()).adjusted(1, 4, -1, -2) if self.rooster else QRectF(self.rect()).adjusted(0, 8, 0, 0)
+        if self.rooster:
+            p.setPen(QPen(QColor(K["rand"]), 1))
+            for i in range(1, 4):  # drie dunne hulplijntjes
+                y = r.top() + r.height() * i / 4
+                p.drawLine(r.left(), y, r.right(), y)
         if len(self.waarden) < 2:
             return
         hoogste = self.maximum or max(max(self.waarden) * 1.25, 1.0)
@@ -231,10 +254,10 @@ class Grafiek(QWidget):
         vlak.lineTo(punten[-1][0], r.bottom())
         vlak.lineTo(punten[0][0], r.bottom())
         vlak.closeSubpath()
-        kleur_ = QColor(K["tekst2"])
+        kleur_ = QColor(K.get(self.kleur, self.kleur))
         verloop = QLinearGradient(0, r.top(), 0, r.bottom())
         boven = QColor(kleur_)
-        boven.setAlphaF(0.16)
+        boven.setAlphaF(0.16 if self.rooster else 0.30)
         onder = QColor(kleur_)
         onder.setAlphaF(0.0)
         verloop.setColorAt(0, boven)
@@ -262,6 +285,139 @@ class MeetKaart(Kaart):
         self.waarde.setText(waarde)
         self.uitleg.setText(uitleg)
         self.grafiek.voeg_toe(punt)
+
+
+def meter_kleur(naam: str) -> QColor:
+    """The colour of a meter (step 9 design): processor red, memory purple, storage blue, internet green,
+    graphics card amber. A little deeper on light, so the thin rings and bars stay visible."""
+    donker = bugos_ui.DONKER
+    kleuren = {"processor": K["accent_gekozen"] if donker else K["accent"],
+               "geheugen": "#8E86F0" if donker else "#6E63E6",
+               "opslag": "#57B6E0" if donker else "#2C8FC4",
+               "internet": "#3FD17F" if donker else "#14995A",
+               "videokaart": "#F2B544" if donker else "#C98A12",
+               "schijf": "#57B6E0" if donker else "#2C8FC4"}
+    return QColor(kleuren.get(naam, K["tekst2"]))
+
+
+class Ring(QWidget):
+    """A thin ring that fills up: how full the memory is, how busy the internet."""
+
+    def __init__(self, soort: str, maat: int = 40):
+        super().__init__()
+        self.soort, self.deel = soort, 0.0
+        self.setFixedSize(px(maat), px(maat))
+
+    def zet(self, deel: float) -> None:
+        deel = min(max(deel, 0.0), 1.0)
+        if abs(deel - self.deel) > 0.001:
+            self.deel = deel
+            self.update()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        dik = px(4)
+        r = QRectF(self.rect()).adjusted(dik / 2 + 1, dik / 2 + 1, -dik / 2 - 1, -dik / 2 - 1)
+        p.setPen(QPen(QColor(K["rand"]), dik, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawEllipse(r)
+        if self.deel > 0.005:
+            p.setPen(QPen(meter_kleur(self.soort), dik, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawArc(r, 90 * 16, -round(self.deel * 360 * 16))
+
+
+class RingKaart(Kaart):
+    """A small card on the overview: a ring, a name and one number in plain words ('6.1 of 16 GB')."""
+
+    def __init__(self, soort: str, naam: str):
+        super().__init__(marge=16, ruimte=12, richting="h")
+        self.setObjectName("ringkaart")
+        self.ring = Ring(soort)
+        self.lay.addWidget(self.ring, 0, Qt.AlignmentFlag.AlignVCenter)
+        tekst = QVBoxLayout()
+        tekst.setSpacing(1)
+        self.naam = label(naam, "klein", wrap=False)
+        self.waarde = label("–", "", wrap=False)
+        self.waarde.setObjectName("ringwaarde")
+        tekst.addWidget(self.naam)
+        tekst.addWidget(self.waarde)
+        self.lay.addLayout(tekst, 1)
+
+    def zet(self, waarde: str, deel: float, naam: str | None = None) -> None:
+        self.waarde.setText(waarde)
+        self.ring.zet(deel)
+        if naam is not None:
+            self.naam.setText(naam)
+
+
+class HeldKaart(Kaart):
+    """The big card on top of the overview: one sentence (is it going well or not?), the processor as a big thin
+    number, and a smooth line of the last two minutes along the bottom (step 9 design)."""
+
+    def __init__(self):
+        super().__init__(marge=0, ruimte=0)
+        self.setObjectName("held")
+        boven = QHBoxLayout()
+        boven.setContentsMargins(20, 18, 20, 0)
+        boven.setSpacing(14)
+        self.status = Status(groot=True)
+        boven.addWidget(self.status, 1, Qt.AlignmentFlag.AlignTop)
+        getal = QVBoxLayout()
+        getal.setSpacing(0)
+        cijfers = QHBoxLayout()
+        cijfers.setSpacing(0)
+        cijfers.addStretch(1)
+        self.procent = label("–", "", wrap=False)
+        self.procent.setObjectName("heldgetal")
+        teken = label("%", "", wrap=False)
+        teken.setObjectName("heldteken")
+        cijfers.addWidget(self.procent, 0, Qt.AlignmentFlag.AlignBottom)
+        cijfers.addWidget(teken, 0, Qt.AlignmentFlag.AlignBottom)
+        onder = label(t("processor", "processor"), "klein", wrap=False)
+        onder.setAlignment(Qt.AlignmentFlag.AlignRight)
+        getal.addLayout(cijfers)
+        getal.addWidget(onder)
+        boven.addLayout(getal)
+        self.lay.addLayout(boven)
+        self.grafiek = Grafiek(100.0, meter_kleur("processor").name(), rooster=False)
+        self.grafiek.setMinimumHeight(px(96))
+        self.grafiek.hoek = 15
+        self.lay.addWidget(self.grafiek, 1)
+
+    def zet(self, procent: float) -> None:
+        self.procent.setText(f"{procent:.0f}")
+        self.grafiek.kleur = meter_kleur("processor").name()
+        self.grafiek.voeg_toe(procent)
+
+
+class Balkje(QWidget):
+    """A thin bar instead of a bare number: how much of the computer a program uses."""
+
+    def __init__(self, soort: str):
+        super().__init__()
+        self.soort, self.deel = soort, 0.0
+        self.setFixedHeight(px(6))
+        self.setMinimumWidth(px(60))
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def zet(self, deel: float) -> None:
+        deel = min(max(deel, 0.0), 1.0)
+        if abs(deel - self.deel) > 0.001:
+            self.deel = deel
+            self.update()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect())
+        hoek = r.height() / 2
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(K["knop"]))
+        p.drawRoundedRect(r, hoek, hoek)
+        if self.deel > 0:
+            vol = QRectF(r.left(), r.top(), max(r.height(), r.width() * self.deel), r.height())
+            p.setBrush(meter_kleur(self.soort))
+            p.drawRoundedRect(vol, hoek, hoek)
 
 
 class Plooi(QWidget):
@@ -337,48 +493,144 @@ class Plooi(QWidget):
 
 
 class Getallen(QWidget):
-    """Rechts in een regel: kracht en geheugen, netjes onder hun kopje."""
+    """Processor and memory of one program: a small word, a bar and the number, the same columns in every row."""
 
     def __init__(self):
         super().__init__()
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(14)
-        self.processor = label("", "klein", wrap=False)
-        self.processor.setFixedWidth(px(KOLOM_PROCESSOR))
-        self.processor.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.geheugen = label("", "klein", wrap=False)
-        self.geheugen.setFixedWidth(px(KOLOM_GEHEUGEN))
-        self.geheugen.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        lay.addWidget(self.processor)
-        lay.addWidget(self.geheugen)
+        lay.setSpacing(10)
+        self.balk_processor = Balkje("processor")
+        self.balk_geheugen = Balkje("geheugen")
+        self.processor = label("", "", wrap=False)
+        self.geheugen = label("", "", wrap=False)
+        for woord, balk, getal, breedte in ((t("Processor", "Processor"), self.balk_processor, self.processor,
+                                             KOLOM_PROCESSOR),
+                                            (t("Geheugen", "Memory"), self.balk_geheugen, self.geheugen, KOLOM_GEHEUGEN)):
+            w = label(woord, "klein", wrap=False)
+            lay.addWidget(w)
+            lay.addWidget(balk, 1)
+            getal.setObjectName("taakgetal")
+            getal.setFixedWidth(px(breedte) // 2 + px(24))
+            getal.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            lay.addWidget(getal)
+            if balk is self.balk_processor:
+                lay.addSpacing(px(24))
+
+    def zet(self, processor: float, geheugen: int) -> None:
+        self.processor.setText(f"{processor:.0f}%" if processor >= 0.5 else "0%")
+        drukte = processor >= 20
+        self.processor.setStyleSheet(f"color: {K['let_op']}; font-weight: 600;" if drukte else "")
+        self.balk_processor.zet(processor / 100)
+        self.geheugen.setText(bt.maat(geheugen))
+        totaal = TOTAAL["geheugen"]
+        self.balk_geheugen.zet(geheugen / totaal if totaal else min(geheugen / (4 << 30), 1.0))
 
 
-class TaakRij(Rij):
-    """Eén programma (of achtergrondtaak): icoon, naam, kracht en geheugen. Klik om te kiezen."""
+class TaakRij(QFrame):
+    """One program (or background task): icon, name, and a bar each for processor and memory instead of bare
+    numbers (step 9 design). Click it and it opens up: a line about what it is, with the buttons right there."""
+
+    geklikt = Signal()
+    sluiten = Signal()       # the red button
+    forceren = Signal()
+    details = Signal()
 
     def __init__(self, taak: bt.Taak):
-        self.getallen = Getallen()
+        super().__init__()
+        self.setObjectName("taakrij")
         kiesbaar = not taak.beschermd and taak.eigen
-        super().__init__(app_icoon(taak.icoon, taak.soort), taak.naam,
-                         "" if kiesbaar else t("Hoort bij BugOS", "Part of BugOS"), self.getallen,
-                         klikbaar=kiesbaar, pijl=False, hoogte=52)
+        self.setProperty("klikbaar", "true" if kiesbaar else "false")
+        self.setProperty("gekozen", "false")
+        if kiesbaar:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.sleutel = taak.sleutel
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(14, 8, 14, 8)
+        lay.setSpacing(8)
+        rij = QHBoxLayout()
+        rij.setSpacing(12)
+        self.icoon = QLabel()
+        self.icoon.setObjectName("taakicoon")
+        self.icoon.setFixedSize(px(28), px(28))
+        self.icoon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.icoon.setPixmap(app_icoon(taak.icoon, taak.soort).pixmap(px(18), px(18)))
+        rij.addWidget(self.icoon, 0, Qt.AlignmentFlag.AlignVCenter)
+        naam = QVBoxLayout()
+        naam.setContentsMargins(0, 0, 0, 0)
+        naam.setSpacing(0)
+        naam.addStretch(1)
+        self.titel = label(taak.naam, "", wrap=False)
+        self.titel.setObjectName("taaknaam")
+        self.uitleg = label("", "klein", wrap=False)
+        naam.addWidget(self.titel)
+        naam.addWidget(self.uitleg)
+        naam.addStretch(1)
+        naam_vak = QWidget()
+        naam_vak.setLayout(naam)
+        naam_vak.setFixedWidth(px(190))
+        naam_vak.setFixedHeight(px(36))   # every row the same height, with or without a second line
+        rij.addWidget(naam_vak)
+        self.getallen = Getallen()
+        rij.addWidget(self.getallen, 1)
+        lay.addLayout(rij)
+        # Opened up: what it is, and the buttons (no bar floating somewhere else on the screen).
+        self.open_deel = QWidget()
+        ol = QHBoxLayout(self.open_deel)
+        ol.setContentsMargins(px(28) + 12, 0, 0, 2)
+        ol.setSpacing(8)
+        self.info = label("", "klein", wrap=False)
+        ol.addWidget(self.info, 1)
+        self.k_details = Knop(t("Details", "Details"), "rand")
+        self.k_details.clicked.connect(lambda _c=False: self.details.emit())
+        self.k_forceren = Knop(t("Geforceerd sluiten", "Force close"), "rand")
+        self.k_forceren.clicked.connect(lambda _c=False: self.forceren.emit())
+        self.k_sluiten = Knop(t("Sluiten", "Close"), "hoofd")
+        self.k_sluiten.clicked.connect(lambda _c=False: self.sluiten.emit())
+        for k in (self.k_details, self.k_forceren, self.k_sluiten):
+            ol.addWidget(k)
+        self.open_deel.hide()
+        lay.addWidget(self.open_deel)
         self.zet(taak)
 
     def zet(self, taak: bt.Taak) -> None:
         self.taak = taak
         self.titel.setText(taak.naam)
-        procent = taak.processor
-        self.getallen.processor.setText(f"{procent:.0f}%" if procent >= 0.5 else "0%")
-        kleur_ = K["let_op"] if procent >= 20 else K["tekst2"]
-        self.getallen.processor.setStyleSheet(f"color: {kleur_};" + (" font-weight: 600;" if procent >= 20 else ""))
-        self.getallen.geheugen.setText(bt.maat(taak.geheugen))
+        n = len(taak.pids)
+        if taak.beschermd or not taak.eigen:
+            sub = t("Hoort bij BugOS", "Part of BugOS")
+        elif n > 1:
+            sub = t(f"{n} processen", f"{n} processes")
+        else:
+            sub = ""
+        self.uitleg.setText(sub)
+        self.uitleg.setVisible(bool(sub))
+        self.getallen.zet(taak.processor, taak.geheugen)
+        self.info.setText(" · ".join(x for x in (
+            t(f"{n} processen", f"{n} processes") if n != 1 else t("1 proces", "1 process"),
+            t(f"{bt.maat(taak.geheugen)} geheugen", f"{bt.maat(taak.geheugen)} memory")) if x))
+        self.k_sluiten.setText(t("Sluiten", "Close") if taak.soort == "app" else t("Beëindigen", "End"))
 
     def kies(self, aan: bool) -> None:
         self.setProperty("gekozen", "true" if aan else "false")
+        self.open_deel.setVisible(aan)
         self.style().unpolish(self)
         self.style().polish(self)
+
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton and self.property("klikbaar") == "true":
+            # A click on a button in the opened part is for that button, not for the row.
+            if not self.open_deel.isVisible() or e.position().y() < self.open_deel.y():
+                self.geklikt.emit()
+                return
+        super().mousePressEvent(e)
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space) and self.property("klikbaar") == "true":
+            self.geklikt.emit()
+            return
+        super().keyPressEvent(e)
 
 
 class OpstartRij(Rij):
@@ -410,23 +662,51 @@ class OpstartRij(Rij):
 
 
 class Status(QWidget):
-    """Het stipje met de zin 'Alles loopt soepel.' bovenaan een pagina."""
+    """Het stipje met de zin 'Alles loopt soepel.' bovenaan een pagina.
 
-    def __init__(self):
+    groot=True (the overview card): the first sentence as a heading, the rest as a line under it."""
+
+    def __init__(self, groot: bool = False):
         super().__init__()
+        self.groot = groot
         lay = QHBoxLayout(self)
         lay.setContentsMargins(2, 0, 0, 0)
         lay.setSpacing(10)
         self.stip = QLabel()
         self.stip.setObjectName("stip")
         self.stip.setProperty("soort", "goed")
-        lay.addWidget(self.stip, 0, Qt.AlignmentFlag.AlignVCenter)
+        if groot:
+            stip_kolom = QVBoxLayout()
+            stip_kolom.setContentsMargins(0, px(8), 0, 0)
+            stip_kolom.addWidget(self.stip)
+            stip_kolom.addStretch(1)
+            lay.addLayout(stip_kolom)
+        else:
+            lay.addWidget(self.stip, 0, Qt.AlignmentFlag.AlignVCenter)
         # Afbreken mag: de zin zegt nu ook wat er druk is (C-15), en mag de pagina dan niet breder maken.
         self.tekst = label(t("Even kijken…", "Taking a look…"), "sub")
-        lay.addWidget(self.tekst, 1)
+        self.extra = label("", "sub")
+        if groot:
+            self.tekst.setObjectName("statusgroot")
+            self.stip.setContentsMargins(0, 0, 0, 0)
+            kolom = QVBoxLayout()
+            kolom.setSpacing(2)
+            kolom.addWidget(self.tekst)
+            kolom.addWidget(self.extra)
+            lay.addLayout(kolom, 1)
+        else:
+            self.extra.hide()
+            lay.addWidget(self.tekst, 1)
 
-    def zet(self, soort: str, zin: str) -> None:
-        self.tekst.setText(zin)
+    def zet(self, soort: str, zin: str, extra: str = "") -> None:
+        if self.groot:
+            # "Alles loopt soepel. Firefox gebruikt het meeste." -> heading + the rest under it.
+            kop, _, rest = zin.partition(". ")
+            self.tekst.setText(kop.rstrip("."))
+            self.extra.setText(" ".join(x for x in (rest, extra) if x).strip())
+            self.extra.setVisible(bool(self.extra.text()))
+        else:
+            self.tekst.setText(zin)
         if self.stip.property("soort") != soort:
             self.stip.setProperty("soort", soort)
             self.stip.style().unpolish(self.stip)

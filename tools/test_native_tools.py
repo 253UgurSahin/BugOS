@@ -1462,36 +1462,25 @@ klopt(tv.details_balk.isHidden() and tv.gekozen_regel() is None, "Details: naar 
 tv.ga_naar("details")
 verwerk(20)
 # Smal venster: 'Hoort bij' gaat weg, breed weer terug (review 14: het venster is echt in beeld).
+# Since the redesign the tabs sit on top (no sidebar), so even the narrowest window is wide enough; the table
+# itself still drops the column when it gets narrow (150 %, big letters).
 tv.resize(900, 600)
 verwerk(60)
+_bij_minimum = not tv.tabel.isColumnHidden(3)
+tv.tabel.resize(bugos_ui.px(600), tv.tabel.height())
 _smal = tv.tabel.isColumnHidden(3)
 tv.resize(1400, 800)
 verwerk(60)
-klopt(_smal and not tv.tabel.isColumnHidden(3) and not tv.tabel.isColumnHidden(2),
-      f"Details: smal venster: 'Hoort bij' verborgen; breed: alles te zien (viewport {tv.tabel.viewport().width()})")
+klopt(_bij_minimum and _smal and not tv.tabel.isColumnHidden(3) and not tv.tabel.isColumnHidden(2),
+      f"Details: 'Part of' fits at the smallest window; a narrow table hides it, wide shows all "
+      f"(viewport {tv.tabel.viewport().width()})")
 # R13: past het niet (150 %, grote letters), dan gaan de kaarten en getallen naar een volgende rij in plaats van dat de
 # pagina opzij schuift. Eerst de plooi zelf, met een breedte die net niet past; daarna echt op 1280x800 (hieronder).
 tv.ga_naar("programmas")
 verwerk(80)
-_sp, _mp = tv.samen_plooi, tv.meet_plooi
-
-
-def _getallen() -> tuple[int, list[bool]]:
-    return _sp.kolommen, [b.streep.isVisible() for b in _sp.delen]
-
-
-_hoog = _sp.height()
-_breed = _getallen()
-_sp.resize(_sp.nodig(4) - 10, _hoog)
-_twee = _getallen()
-_sp.resize(_sp.nodig(2) - 10, _hoog)
-_een = _getallen()
-_sp.resize(_sp.nodig(4) + 40, _hoog)
-_weer = _getallen()
-klopt(_breed == (4, [False, True, True, True]) and _twee == (2, [False, True, False, True])
-      and _een == (1, [False, False, False, False]) and _weer == _breed,
-      f"R13: vier getallen op een rij, anders twee rijen van twee (nooit 3 + 1), anders één per rij; een streep alleen "
-      f"tussen twee getallen op één rij, ook meteen na het openen ({_breed} -> {_twee} -> {_een} -> {_weer})")
+_mp = tv.meet_plooi
+klopt(len(tv.ringen) == 4 and len({(r.x() < tv.held.x() + tv.held.width()) for r in tv.ringen.values()}) == 1,
+      "overview: four rings in a block of two by two next to the big status card")
 tv.ga_naar("prestaties")
 verwerk(80)
 _mhoog = _mp.height()
