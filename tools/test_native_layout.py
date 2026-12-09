@@ -777,32 +777,27 @@ w.show()
 verwerk()
 klopt(w.height() <= _vrij.height() - bugos_ui.TITELBALK, f"R09: Instellingen laat ruimte voor zijn titelbalk ({w.height()})")
 _tabs = [k for g in w.groepen.values() for k in g.tabs.values()]
-_ts = inst.tab_stijl()
-klopt(K["accent_zacht"] in _ts and K["accent_gekozen"] in _ts and "border-bottom" not in _ts
-      and "background: transparent" in _ts and all(isinstance(k, bugos_ui.StreepKnop) for k in _tabs),
-      "D12: stille tabjes: gekozen = zacht rood met rode letters en een korte streep eronder (StreepKnop)")
-_mid, _vrij = _streep(next(k for k in _tabs if k.isChecked()))
-klopt(_mid and _vrij, "D12: de streep onder het gekozen tabje is kort en recht, in het midden")
-K.clear()
-K.update(KLEUREN["donker"])
-_ts_donker = inst.tab_stijl()
-K.clear()
-K.update(KLEUREN["licht"])
-klopt("#DE2F3E" not in _ts_donker and KLEUREN["donker"]["accent_gekozen"] in _ts_donker,
-      "D12: in het donker de kleuren van het donkere thema (geen vaste #DE2F3E meer)")
-klopt(all(k.minimumHeight() == px(32) and k.objectName() == "tab" and k.isCheckable() for k in _tabs),
-      "D12/P09: elk tabje is 32 px hoog")
-klopt(contrast(K["accent"], K["achter"]) >= 3.0, "D12: de streep onder het gekozen tabje haalt 3:1 tegen de achtergrond")
-_dl = w.groepen["apparaten"].layout().itemAt(0).layout()
-_breed, _smal = _dl.heightForWidth(2000), _dl.heightForWidth(px(300))
-_dl.setGeometry(QRect(0, 0, px(300), _smal))
-_ab = list(w.groepen["apparaten"].tabs.values())
-klopt(isinstance(_dl, inst.Doorloop) and _smal > _breed
-      and all(k.width() >= k.sizeHint().width() and k.geometry().right() < px(300) for k in _ab),
-      f"R07: passen de tabjes niet naast elkaar (grote letters, 150 %), dan gaan ze naar een tweede regel, heel "
-      f"({_breed} -> {_smal} px hoog)")
-_dl.setGeometry(QRect(0, 0, 2000, _breed))
-klopt(len({k.y() for k in _ab}) == 1, "R07: met ruimte staan alle tabjes op één regel")
+klopt(all(isinstance(g.segment, bugos_ui.Segment) and list(g.tabs.values()) == g.segment.knoppen
+          for g in w.groepen.values()),
+      "step 7: a group with several pages has a segmented choice (no tabs)")
+klopt(list(w.groepen["beeld"].tabs) == ["scherm", "uiterlijk"],
+      "step 7: Taskbar is a page under Appearance, not a part of the choice")
+# The choice sits at the top right, next to the group title; on a narrow window it goes under the title.
+_gp = w.groepen["account"]
+w.ga_naar("inloggen")
+verwerk()
+_gb = w.groepen["beeld"]
+w.ga_naar("scherm")
+verwerk()
+klopt(abs(_gb.segment.geometry().center().y() - _gb.titel.geometry().center().y()) < 8
+      and _gb.segment.x() > _gb.titel.x() + _gb.titel.sizeHint().width(),
+      "step 7: the segmented choice is on the same line as the group title, on the right")
+_gp.resize(px(420), _gp.height())
+verwerk()
+klopt(_gp.segment.geometry().top() > _gp.titel.geometry().bottom() and _gp.segment.x() == _gp.titel.x(),
+      "step 7: on a narrow window the choice goes under the title, left")
+_gp.resize(w.stapel.size())
+verwerk()
 # B-13: zoek 'printer' en klik het resultaat: alleen het gekozen tabje ('Printers') ziet er gekozen uit. Eerst kreeg
 # het eerste tabje ('Bluetooth') de focus (en een rode rand), omdat het aangeklikte resultaat verdween.
 w.ga_naar("start")
@@ -855,13 +850,19 @@ _sch.melding.toon("Done. Some programs only change after you open them again.", 
 verwerk()
 _tijdens = _k100.mapTo(w, QPoint(0, 0))
 _mg = _sch.melding.geometry()
-_eerste_kaart = min(g.mapTo(_sch, QPoint(0, 0)).y() for g in _sch.findChildren(Groep) if g.isVisible())
+# Step 7: the page is in a group (Display | Appearance) whose header has the title: the message lies over that title
+# row, left of the segmented choice (nothing to click there), above the first card.
+_gp15 = w.groepen["beeld"]
+_mg = QRect(_sch.melding.mapTo(_gp15, QPoint(0, 0)), _sch.melding.size())
+_eerste_kaart = min(g.mapTo(_gp15, QPoint(0, 0)).y() for g in _sch.findChildren(Groep) if g.isVisible())
+_seg15 = _gp15.segment.mapTo(_gp15, QPoint(0, 0))
 klopt(_sch.melding.isVisible() and _voor == _tijdens,
       f"B-15: de melding verschijnt en de knop '100%' blijft op zijn plek ({_voor.y()} -> {_tijdens.y()})")
-klopt(_sch.melding.parentWidget() is _sch and _mg.top() >= 0 and _mg.bottom() < _eerste_kaart
-      and _mg.left() == _sch.titel.mapTo(_sch, QPoint(0, 0)).x() and _mg.width() > 300,
-      f"B-15: de melding ligt bovenaan over de titel, op één lijn met de pagina, boven de eerste kaart ({_mg.getRect()}, "
-      f"kaart op y={_eerste_kaart})")
+klopt(_sch.melding.parentWidget() is _gp15.meldlaag and _mg.top() >= 0 and _mg.bottom() < _eerste_kaart
+      and _mg.left() == _gp15.titel.mapTo(_gp15, QPoint(0, 0)).x() and _mg.width() > 300
+      and (_mg.right() < _seg15.x() or _mg.top() > _seg15.y() + _gp15.segment.height()),
+      f"B-15: the message lies over the group title, in line with the page, above the first card and not over the "
+      f"choice ({_mg.getRect()}, card at y={_eerste_kaart})")
 _sch.melding.hide()
 verwerk()
 klopt(_k100.mapTo(w, QPoint(0, 0)) == _voor, "B-15: de melding verdwijnt en de knop '100%' blijft op zijn plek")
@@ -961,12 +962,16 @@ verwerk()
 _ui = w.paginas["uiterlijk"]
 # getattr: is de opbouw ooit anders, dan een gewone FOUT (en loopt de rest van de test door) in plaats van een crash.
 _plaatjes, _eigen = getattr(_ui, "plaatjes", None), getattr(_ui, "eigen", None)
-_pl = [_plaatjes.itemAt(_i).widget() for _i in range(_plaatjes.count())] if _plaatjes is not None else []
-klopt(isinstance(_plaatjes, inst.Doorloop) and len(_pl) == 3 and all(k.iconSize() == QSize(144, 81) for k in _pl),
-      f"D05: Uiterlijk: {len(_pl)} plaatjes van 144 x 81, in een Doorloop (ze gaan door naar een volgende regel)")
-klopt(bool(_pl) and _eigen is not None and _eigen.geometry().top() > max(k.geometry().bottom() for k in _pl)
-      and _eigen.x() == _pl[0].x() and _eigen.width() >= _eigen.sizeHint().width(),
-      "D05: 'Eigen foto kiezen' staat onder de plaatjes, links, met zijn hele breedte")
+_alles = [_plaatjes.itemAt(_i).widget() for _i in range(_plaatjes.count())] if _plaatjes is not None else []
+_pl = [k for k in _alles if k.objectName() == "plaatje"]
+_plus = getattr(_ui, "plus", None)
+klopt(isinstance(_plaatjes, inst.Doorloop) and len(_pl) == 3 and all(k.iconSize() == QSize(144, 81) for k in _pl)
+      and _alles[-1:] == [_plus],
+      f"D05: Appearance: {len(_pl)} pictures of 144 x 81 and the dashed '+' tile last, in a Doorloop")
+klopt(bool(_pl) and _eigen is not None and _eigen.objectName() == "tekstlink"
+      and _eigen.mapTo(_ui, QPoint(0, 0)).y() < _pl[0].mapTo(_ui, QPoint(0, 0)).y()
+      and _eigen.width() >= _eigen.sizeHint().width(),
+      "D05 / step 7: 'Choose your own photo' is a red text link above the pictures, with its whole width")
 if isinstance(_plaatjes, inst.Doorloop) and _pl:
     # De Doorloop zelf, op een vaste breedte (hoe breed de pagina hier is, hangt af van het scherm van de test).
     _plek = _plaatjes.geometry()     # waar de plaatjes nu echt liggen: straks weer terug
@@ -975,9 +980,10 @@ if isinstance(_plaatjes, inst.Doorloop) and _pl:
         klopt(len({k.y() for k in _pl}) == _regels and all(k.geometry().right() < _plek.x() + _breed for k in _pl),
               f"D05: {_breed} px breed: de plaatjes staan op {_regels} regel(s) en niets steekt rechts uit")
     _plaatjes.setGeometry(_plek)
-# De kaarten Licht en Donker: hoogstens 264 px; bij weinig ruimte delen ze de regel (hun minimum won het nooit).
-klopt(all(k.maximumWidth() == 264 for k in _ui.thema.values()),
-      "D05: de kaarten Licht en Donker worden niet breder dan 264 px (zoals altijd bij 100 %)")
+# The theme pictures: at most 264 px; with little room they share the line (their minimum never won).
+klopt(all(k.maximumWidth() == px(264) for k in _ui.thema.values()) and _ui.thema_auto.maximumWidth() == px(264)
+      and not _ui.thema_auto.isEnabled(),
+      "D05: the theme pictures are not wider than 264 px; Automatic is shown but not a choice yet")
 
 # T-ALIGN: op elke pagina beginnen de kaarten (en keuzekaarten) links op dezelfde lijn als de titel. Kaarten naast
 # elkaar (Energie: drie profielen) tellen per regel: de linkse moet op de lijn staan (D06: 9 px ingesprongen).
@@ -993,7 +999,10 @@ for _klasse in inst.PAGINAS:
     _binnen = _blad.widget()
     if _blad.titel is None:
         continue
-    _x0 = _blad.titel.mapTo(_binnen, QPoint(0, 0)).x()
+    # (In a group the page title is hidden: the group header has it, with the same margin. Then the explanation line,
+    # or on Start (no title at all) the left margin of the page.)
+    _ref = next((x for x in (_blad.titel, _blad.sub) if x is not None and x.isVisible()), None)
+    _x0 = _ref.mapTo(_binnen, QPoint(0, 0)).x() if _ref is not None else _blad.lay.contentsMargins().left()
     _regels: dict[int, int] = {}
     for _k in _binnen.findChildren(QWidget):
         if not _k.isVisible() or not (_k.property("kaart") or isinstance(_k, _KK)):

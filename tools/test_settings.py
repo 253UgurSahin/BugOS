@@ -398,17 +398,15 @@ klopt(bugos_ui.DONKER and app.palette().window().color().name().lower() == bugos
       "A-03: donker ergens anders aangezet: het open venster krijgt meteen de donkere kleuren")
 klopt(bugos_ui.KLEUREN["donker"]["vlak"] in venster.styleSheet() and bugos_ui.KLEUREN["licht"]["vlak"] not in venster.styleSheet(),
       "A-03: het eigen stijlblad van Instellingen is opnieuw gemaakt in donker")
-klopt(_start.snel["donker"].isChecked() and _start.snel_uitleg["donker"].text() == "Aan",
-      "A-03: de tegel 'Donker' op Start zegt meteen 'Aan' (niet pas na opnieuw openen)")
 klopt(not hasattr(_uiterlijk, "thema") or _uiterlijk.thema[True].isChecked(),
       "A-03: op Uiterlijk is meteen 'Donker' gekozen")
 klopt(_licht_icoon < 80 and _donkerste_lijn(_icoon) > 180,
       f"A-03: een lijnicoon kleurt mee (licht: {_licht_icoon}, donker: {_donkerste_lijn(_icoon)})")
-# En terug, via de eigen tegel 'Donker' (B-10): zonder te wachten op kdeglobals wordt het venster licht.
-_start.zet_snel("donker", False)
+# And back, with the Light picture on Appearance (B-10): without waiting for kdeglobals the window turns light.
+_uiterlijk.zet_thema(False)
 _wacht(800)
 klopt(not bugos_ui.DONKER and bugos_ui.KLEUREN["licht"]["vlak"] in venster.styleSheet(),
-      "B-10: de eigen tegel 'Donker' uit: Instellingen zelf wordt meteen licht")
+      "B-10: Appearance > Light: Settings itself turns light at once")
 _kdeglobals("BugOSLight")
 _wacht(600)
 from PySide6.QtCore import QSize, Qt  # noqa: E402
@@ -417,27 +415,45 @@ from PySide6.QtTest import QTest  # noqa: E402
 
 from bugos_ui import px  # noqa: E402
 
-# Mooier (2026-12): bovenaan Start een kaart met je naam, en elk onderdeel een gekleurd tegeltje.
+# Step 7: Start shows your account (name, picture, 'BugOS <version>'), four status cards and "For you".
 _start.ververs()
 _wacht(800)
-klopt(_start.ik_naam.text().startswith("Hallo, ") and len(_start.ik_naam.text()) > len("Hallo, "),
-      f"Start: de kaart bovenaan zegt 'Hallo' met je naam ({_start.ik_naam.text()!r})")
-klopt(_start.ik_foto.pixmap() is not None and not _start.ik_foto.pixmap().isNull(), "Start: een foto of je eerste letter")
-_kleur_rij = _start.rijen["wifi"].icoon.pixmap().toImage()
-_midden = _kleur_rij.pixelColor(_kleur_rij.width() // 2, _kleur_rij.height() // 8)
-klopt(_midden.name().lower() == bugos_ui.K["accent_zacht"].lower(),
-      f"Start: 'Wifi en internet' heeft een tegeltje in de accentkleur, geen eigen kleur ({_midden.name()})")
-_tegels = set()
-for _rij in _start.rijen.values():
-    _b = _rij.icoon.pixmap().toImage()
-    _tegels.add(_b.pixelColor(_b.width() // 2, _b.height() // 8).name())
-klopt(len(_tegels) == 1, f"Start: alle tegeltjes dezelfde kleur (alleen accent, geen regenboog: {_tegels})")
-_aan_uit = []
-for _aan in (True, False):
-    _start.zet_snel_icoon("bt", _aan)
-    _beeld = _start.snel_icoon["bt"][0].pixmap().toImage()
-    _aan_uit.append(_beeld.pixelColor(_beeld.width() // 2, _beeld.height() // 8).saturation())
-klopt(_aan_uit[0] > 120 and _aan_uit[1] < 40, f"Start: een snelle tegel is rood als hij aan staat, grijs als uit ({_aan_uit})")
+klopt(_start.ik_naam.text() not in ("", "Hallo!", "Hello!") and "BugOS " in _start.ik_uitleg.text(),
+      f"Start: the account card shows your name and the BugOS version ({_start.ik_naam.text()!r}, "
+      f"{_start.ik_uitleg.text()!r})")
+klopt(_start.ik_foto.pixmap() is not None and not _start.ik_foto.pixmap().isNull(), "Start: a photo or your first letter")
+klopt(list(_start.stats) == ["wifi", "batterij", "opslag", "updates"]
+      and all(not k.isHidden() and k.waarde.text() not in ("", "…") for k in _start.stats.values()),
+      f"Start: four status cards, all filled in ({[k.waarde.text() for k in _start.stats.values()]})")
+klopt(_start.stats["updates"].waarde.text() == "1 klaar" and _start.stats["opslag"].waarde.text() == "212 GB vrij",
+      "Start: Updates says '1 klaar', Storage the free space")
+_voor = [r.titel.text() for r in _start.voor_jou.findChildren(mod.Rij)]
+_knoppen = [k.text() for k in _start.voor_jou.findChildren(mod.Knop)]
+klopt(_voor == ["Update klaar", "Nog geen back-up deze week"] and _knoppen == ["Herstarten", "Nu maken"],
+      f"Start: For you: an update ready (Restart) and no backup this week (Make one now) ({_voor}, {_knoppen})")
+klopt(_start.voor_jou.findChildren(mod.Knop)[0].property("soort") == "hoofd", "Start: 'Herstarten' is the red button")
+_start.toon({"accu": None, "accu_tijd": (0, 0)})
+klopt(_start.stats["batterij"].isHidden(), "Start: a pc without a battery has no Battery card")
+_start.toon({"wifi": False, "netwerken": [], "heeft_wifi": False, "kabel": ("los", "enp0s3")})
+klopt(_start.stats["wifi"].isHidden(), "Start: a pc without Wi-Fi and without a cable has no Wi-Fi card")
+_start.toon({"wifi": False, "netwerken": [], "heeft_wifi": False, "kabel": ("verbonden", "enp0s3")})
+klopt(not _start.stats["wifi"].isHidden() and _start.stats["wifi"].waarde.text() == "Kabel",
+      "Start: on a cable without Wi-Fi the card says Internet: Kabel")
+_start.zet_voor_jou(False, 2)
+_wacht(50)   # (the old rows go with deleteLater)
+klopt([r.titel.text() for r in _start.voor_jou.findChildren(mod.Rij)] == ["Alles in orde"],
+      "Start: nothing to do: For you says all is well")
+_start.zet_voor_jou(False, None)
+_wacht(50)   # (the old rows go with deleteLater)
+klopt([r.titel.text() for r in _start.voor_jou.findChildren(mod.Rij)] == ["Nog geen back-up deze week"],
+      "Start: never made a backup: For you asks for one")
+_start.ververs()
+_wacht(800)
+_start.stats["updates"].geklikt.emit()
+_wacht(100)
+klopt(venster.huidige() == "updates", f"Start: a click on the Updates card opens Updates ({venster.huidige()})")
+venster.ga_naar("start")
+_wacht(100)
 # (Of het op een half scherm echt past, ziet T-FIT in test_native_layout; hier de regel zelf.)
 _start.eventFilter(_start.ik_kaart, QResizeEvent(QSize(px(400), 90), QSize()))
 klopt(_start.ik_knop.isHidden(), "Start: op een smal venster geen knop 'Je account' (de hele kaart is de knop)")
@@ -524,9 +540,6 @@ klopt(not _wp.kabel_klok.isActive(), "B-07: weg van de pagina: niet meer kijken"
 # B-20: de regels op Start volgen wat je verandert.
 _st = venster.paginas["start"]
 _klaar_werk()
-_st.zet_volume(73)
-klopt(_st.rijen["geluid"].uitleg.text().startswith("73%"),
-      f"B-20: volume op Start verschoven: de regel 'Geluid en meldingen' zegt meteen 73% ({_st.rijen['geluid'].uitleg.text()!r})")
 klopt(_st.netwerk_uitleg(None, {"kabel": ("verbonden", "enp0s3"), "heeft_wifi": False}) == "Verbonden met een netwerkkabel"
       and "Geen wifi" in _st.netwerk_uitleg(None, {"kabel": ("los", "enp0s3"), "heeft_wifi": False}),
       "B-20: op een pc aan een kabel zegt de regel 'Wifi en internet' dat, niet 'Klik op een netwerk'")
@@ -589,8 +602,8 @@ try:
     klopt(not _gui01, f"P01: bij het openen draait er geen programma terwijl je wacht ({_gui01}, {_duur01:.2f} s)")
     klopt(_v01.paginas["start"].gebouwd and len(_ongebouwd) == len(mod.PAGINAS) - 1,
           f"P01: alleen Start is gebouwd; de rest pas als je hem opent ({len(_ongebouwd)} van {len(mod.PAGINAS)} nog niet)")
-    _v01.ga_naar("uiterlijk")
-    _ui01 = _v01.paginas["uiterlijk"]
+    _v01.ga_naar("taakbalk")
+    _ui01 = _v01.paginas["taakbalk"]
     _schakels01 = list(_ui01.schakels.values())
     _op_slot01 = all(not s.isEnabled() for s in _schakels01)
     for _ in range(50):
@@ -598,9 +611,9 @@ try:
         if all(s.isEnabled() for s in _schakels01):
             break
         _tijd.sleep(0.05)
-    klopt(_ui01.gebouwd and not _gui01 and _op_slot01 and all(s.isEnabled() and s.isChecked() for s in _schakels01),
-          f"P01: Uiterlijk gebouwd bij het openen; de taakbalk-schakelaars op slot tot het antwoord er is, dan 'aan' "
-          f"({_gui01})")
+    klopt(len(_schakels01) == 2 and _ui01.gebouwd and not _gui01 and _op_slot01 and all(s.isEnabled() and s.isChecked() for s in _schakels01),
+          f"P01: Taskbar built when opened; its switches locked until the answer is there, then 'on' "
+          f"({_gui01}, {len(_schakels01)} switches)")
     _v01.ga_naar("updates")
     _upd01 = _v01.paginas["updates"]
     for _ in range(50):
@@ -621,19 +634,25 @@ finally:
     shutil.rmtree(_nep01, ignore_errors=True)
 # 2026-11: de taakbalk van het nieuwe bureaublad: grootte en plek van de knoppen (Uiterlijk > Taakbalk).
 os.environ["BUGOS_SCHIL"] = "1"
+_vb_tb, bi.VOORBEELD = bi.VOORBEELD, False   # (the example mode shows every choice)
 try:
-    _vtb = mod.Instellingen("uiterlijk")
-    _ui_tb = _vtb.paginas["uiterlijk"]
+    _vtb = mod.Instellingen("taakbalk")
+    _ui_tb = _vtb.paginas["taakbalk"]
     _ui_tb.zorg_gebouwd()
     _tbpad = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos" / "taakbalkstijl"
     _tbpad.unlink(missing_ok=True)
-    _g = getattr(_ui_tb, "tb_grootte", None)
-    _m = getattr(_ui_tb, "tb_plek", None)
-    klopt(_g is not None and _m is not None and _g.knoppen["normaal"].isChecked() and _m.knoppen["links"].isChecked(),
-          "taakbalk: Uiterlijk heeft Grootte en 'Start en je apps', standaard Normaal en Links")
+    _ui_tb.toon_stand(bi.taakbalkstijl())
+    _g = _ui_tb.kaarten.get("grootte")
+    _m = _ui_tb.kaarten.get("uitlijning")
+    klopt(_g is not None and _m is not None and _g.segment.knoppen[0].isChecked() and _m.segment.knoppen[1].isChecked()
+          and sorted(_ui_tb.kaarten) == ["grootte", "uitlijning", "vastzetten"] and _ui_tb.stijl_kaart.isHidden()
+          and not getattr(_ui_tb, "schakels", {}),
+          f"taskbar (new desktop): only Size, 'Start and your apps' and Pin apps; Normal and Left ({sorted(_ui_tb.kaarten)})")
     if _g is not None and _m is not None:
-        _g.knoppen["groot"].click()
-        _m.knoppen["midden"].click()
+        _g.segment.knoppen[2].click()
+        _klaar_werk()
+        _m.segment.knoppen[0].click()
+        _klaar_werk()
         _tb = json.loads(_tbpad.read_text(encoding="utf-8")) if _tbpad.exists() else {}
         klopt(_tb == {"grootte": "groot", "uitlijning": "midden"} and bi.taakbalkstijl() == _tb,
               f"taakbalk: Groot en In het midden worden bewaard voor de schil ({_tb})")
@@ -644,6 +663,7 @@ try:
     _vtb.close()
 finally:
     os.environ.pop("BUGOS_SCHIL", None)
+    bi.VOORBEELD = _vb_tb
 
 from bugos_settings_onderdelen import tegelijk as _tegelijk  # noqa: E402
 
