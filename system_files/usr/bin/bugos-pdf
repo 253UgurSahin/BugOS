@@ -6,10 +6,11 @@
 Jip-en-Janneke:
   - Dubbelklik op een PDF: hij opent hier, op de pagina waar je de vorige keer was. Elke PDF krijgt een tabblad.
   - Links de inhoud van het boek (hoofdstukken) of kleine plaatjes van alle pagina's: klik om erheen te gaan.
-  - Bovenin het paginanummer (typ een ander nummer + Enter), zoomen (of Ctrl + muiswiel), zoeken (Ctrl+F) en
-    afdrukken (Ctrl+P).
+  - At the bottom, over the pages, a dark pill with the page number (type another number + Enter) and the zoom
+    (or Ctrl + mouse wheel). At the top find (Ctrl+F) and print (Ctrl+P); the rest is in the ≡ menu.
   - Tekst kopiëren: sleep met de muis over de tekst en druk Ctrl+C. Een link klik je gewoon aan.
-  - Fill in a form, sign, add text, notes, highlights and ticks (the pencil button): you save it as a new PDF.
+  - Fill in a form, sign, add text, notes, highlights and ticks (the pencil button): the panel on the right shows
+    what is still to do, and you save it as a new PDF.
 """
 from __future__ import annotations
 
@@ -26,9 +27,9 @@ import bugos_pdf as pd  # noqa: E402
 import bugos_pdf_edit as pe  # noqa: E402
 import bugos_print_dialog  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_shell import als_dialoog  # noqa: E402
+from bugos_shell import als_dialoog, menu_knop  # noqa: E402
 from bugos_ui import (CONFIG, K, Banner, KeuzeKaart, Knop, label, lijn_icoon, maak_app,  # noqa: E402
-                      ronde_knop, sectie, start, t, uitvoeren, vraag_ja, vraag_tekst)
+                      ronde_knop, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from PySide6.QtCore import (QEvent, QFileSystemWatcher, QLocale, QMargins, QModelIndex, QPoint, QPointF, QRect,  # noqa: E402
                             QRectF, QSize, QSizeF, QStandardPaths, Qt, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence,  # noqa: E402
@@ -36,14 +37,16 @@ from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, Q
 from PySide6.QtPdf import QPdfBookmarkModel, QPdfDocument, QPdfLinkModel, QPdfSearchModel  # noqa: E402
 from PySide6.QtPdfWidgets import QPdfView  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog,  # noqa: E402
-                               QFrame, QGridLayout, QHBoxLayout, QLineEdit, QListWidget,
+                               QFrame, QGraphicsDropShadowEffect, QGridLayout, QHBoxLayout, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QSplitter,
                                QStackedWidget, QTabBar, QTreeView, QVBoxLayout, QWidget)
 
 INSTELLINGEN = CONFIG / "pdf-lezer.json"
 PLEKKEN = CONFIG / "pdf-plekken.json"
 STANDAARD = {"zijbalk": True}
-DUIM = 120          # breedte van de plaatjes van de pagina's in de zijbalk
+DUIM = 110          # breedte van de plaatjes van de pagina's in de zijbalk
+DUIM_RAND = 7       # room around a page in its picture, for the red line (chosen) and the red dot (still open)
+PIL_TEKST = "#EDEEF1"  # text and icons on the dark floating pill (page and zoom), in both themes
 HANDTEKENING = CONFIG / "pdf-handtekening.json"   # your drawn signature (mode 600), if you chose to keep it
 
 
@@ -94,7 +97,8 @@ class Beeld(QPdfView):
         self.setDocument(doc)
         self.setPageMode(QPdfView.PageMode.MultiPage)
         self.setZoomMode(QPdfView.ZoomMode.FitToWidth)
-        self.setDocumentMargins(QMargins(self.MARGE, self.MARGE, self.MARGE, self.MARGE))
+        # Extra room at the bottom: the page and zoom controls float there (PdfLezer.balk).
+        self.setDocumentMargins(QMargins(self.MARGE, self.MARGE, self.MARGE, self.MARGE + 48))
         self.setPageSpacing(self.TUSSENRUIMTE)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -225,6 +229,8 @@ class Beeld(QPdfView):
         if plek is not None and self.pageMode() == QPdfView.PageMode.MultiPage:
             self._zet_plek(plek)
             QTimer.singleShot(0, lambda: self._zet_plek(plek) if self._plek == plek else None)
+        if self.blad is not None:
+            self.blad.lezer.plaats_balk()
 
     def echte_zoom(self) -> float:
         """De zoom zoals je hem ziet (ook bij 'passende breedte'): 1.0 = even groot als op papier."""
@@ -714,6 +720,170 @@ class OpslaanDialoog(QDialog):
         return self.kaarten[True].isChecked()
 
 
+class Stip(QWidget):
+    """A small ring in front of a field: red while it still has to be done, dark with a tick once it is."""
+
+    def __init__(self):
+        super().__init__()
+        self.klaar = False
+        self.setFixedSize(bugos_ui.px(18), bugos_ui.px(18))
+
+    def zet(self, klaar: bool) -> None:
+        if klaar != self.klaar:
+            self.klaar = klaar
+            self.update()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        if self.klaar:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(K["tekst"]))
+            p.drawEllipse(r)
+            pen = QPen(QColor(K["vlak"]), r.width() * 0.13)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.setPen(pen)
+            w = r.width()
+            p.drawPolyline([QPointF(r.left() + w * 0.28, r.top() + w * 0.52), QPointF(r.left() + w * 0.44, r.top() + w * 0.68),
+                            QPointF(r.left() + w * 0.73, r.top() + w * 0.36)])
+        else:
+            p.setPen(QPen(QColor(K["accent"]), 1.5))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(r.adjusted(0.5, 0.5, -0.5, -0.5))
+        p.end()
+
+
+class Voortgang(QWidget):
+    """A thin bar that fills up as you fill in the form."""
+
+    def __init__(self):
+        super().__init__()
+        self.deel = 0.0
+        self.setFixedHeight(4)
+
+    def zet(self, deel: float) -> None:
+        self.deel = max(0.0, min(1.0, deel))
+        self.update()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        r = QRectF(self.rect())
+        p.setBrush(QColor(K["knop"]))
+        p.drawRoundedRect(r, 2, 2)
+        if self.deel > 0:
+            p.setBrush(QColor(K["accent"]))
+            p.drawRoundedRect(QRectF(r.left(), r.top(), r.width() * self.deel, r.height()), 2, 2)
+        p.end()
+
+
+class HandtekeningVak(QPushButton):
+    """Your saved signature, ready to place: click it, then click on the page. Without one: draw it first."""
+
+    def __init__(self, lezer: PdfLezer):
+        super().__init__()
+        self.lezer = lezer
+        self.setObjectName("handtekeningvak")
+        self.setCheckable(True)
+        self.setFixedHeight(bugos_ui.px(58))
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(t("Klik hier, en dan op de pagina waar je handtekening moet komen.",
+                          "Click here, then on the page where your signature should go."))
+        self.setAccessibleName(t("Je handtekening plaatsen", "Place your signature"))
+        self.clicked.connect(lambda aan: self.lezer.kies_gereedschap("signature", aan=aan) if aan
+                             else self.lezer.kies_gereedschap(None))
+
+    def paintEvent(self, e) -> None:  # noqa: N802
+        super().paintEvent(e)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        h = self.lezer.handtekening
+        vak = QRectF(self.rect()).adjusted(14, 8, -14, -8)
+        if h is None:
+            p.setPen(QColor(K["tekst2"]))
+            p.drawText(vak, Qt.AlignmentFlag.AlignCenter, t("Teken je handtekening", "Draw your signature"))
+        else:
+            strokes, ratio = h
+            m = pe.signature_mark(0, 0, 0, strokes, ratio, height=40.0)
+            s = min(vak.width() / m.w, vak.height() / m.h)
+            p.translate(vak.center().x() - m.w * s / 2 - m.x * s, vak.center().y() - m.h * s / 2 - m.y * s)
+            p.scale(s, s)
+            pe.paint_mark(p, m)
+        p.end()
+
+
+class FormKant(QFrame):
+    """The panel on the right while you fill in and sign (step 9 design): what is still to do, a bar that fills
+    up, every field, your signature ready to place, and saving as a new PDF."""
+
+    def __init__(self, blad: Blad):
+        super().__init__()
+        self.blad = blad
+        self.setObjectName("formkant")
+        self.setMinimumWidth(bugos_ui.px(260))
+        self.setMaximumWidth(bugos_ui.px(380))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 18, 16, 16)
+        lay.setSpacing(10)
+        lay.addWidget(label(t("Invullen en ondertekenen", "Fill in and sign"), "kop2", wrap=False))
+        self.uitleg = label("", "klein")
+        lay.addWidget(self.uitleg)
+        self.voortgang = Voortgang()
+        lay.addWidget(self.voortgang)
+        lay.addSpacing(2)
+        lay.addWidget(blad.paneel, 1)
+        self.geen_velden = label(t("Deze PDF heeft geen vakken om in te vullen. Kies bovenin wat je wilt toevoegen, "
+                                   "en klik dan op de pagina.", "This PDF has no boxes to fill in. Choose what you "
+                                   "want to add at the top, then click on the page."), "klein")
+        lay.addWidget(self.geen_velden)
+        self.geen_rek = lay.count()
+        lay.addStretch(0)
+        self.hand_kop = label(t("Je handtekening", "Your signature"), "sectie", wrap=False)
+        lay.addWidget(self.hand_kop)
+        self.hand = HandtekeningVak(blad.lezer)
+        lay.addWidget(self.hand)
+        lay.addSpacing(4)
+        self.k_opslaan = Knop(t("Opslaan als nieuwe PDF", "Save as a new PDF"), "hoofd")
+        self.k_opslaan.setToolTip(t("Opslaan als een nieuwe PDF (Ctrl+S)", "Save as a new PDF (Ctrl+S)"))
+        self.k_opslaan.clicked.connect(lambda: self.blad.lezer.bewaar_bewerkingen(self.blad))
+        lay.addWidget(self.k_opslaan)
+
+    def bij(self) -> None:
+        b = self.blad
+        heeft = bool(b.velden)
+        b.paneel.setVisible(heeft)
+        self.geen_velden.setVisible(not heeft)
+        self.layout().setStretch(self.geen_rek, 0 if heeft else 1)
+        if heeft:
+            telbaar = [f for f in b.velden if f.kind != "check" and not f.readonly]
+            open_ = b.open_velden()
+            n = len(open_)
+            if not telbaar:
+                self.uitleg.setText(t("Klik op een vak om het in te vullen.", "Click a box to fill it in."))
+            elif n == 0:
+                self.uitleg.setText(t("Alles is ingevuld. Sla het op als een nieuwe PDF.",
+                                      "Everything is filled in. Save it as a new PDF."))
+            elif n == 1:
+                self.uitleg.setText(t("Nog 1 ding te doen. Klik op een vak om het in te vullen.",
+                                      "1 thing left to do. Click a box to fill it in."))
+            else:
+                self.uitleg.setText(t(f"Nog {n} dingen te doen. Klik op een vak om het in te vullen.",
+                                      f"{n} things left to do. Click a box to fill it in."))
+            self.voortgang.setVisible(bool(telbaar))
+            self.voortgang.zet(1 - n / len(telbaar) if telbaar else 1)
+            b.paneel.stand_bij()
+        else:
+            self.uitleg.setText("")
+            self.voortgang.hide()
+        self.uitleg.setVisible(bool(self.uitleg.text()))
+        self.hand.setChecked(b.gereedschap == "signature")
+        self.hand.update()
+        self.k_opslaan.setEnabled(b.veranderd)
+
+
 class FormPaneel(QScrollArea):
     """The form in the side bar: each field with its name and a place to type or choose. What you type shows on the
     page at once; clicking a field on the page brings you here."""
@@ -730,38 +900,55 @@ class FormPaneel(QScrollArea):
         self.bouw()
 
     def bouw(self) -> None:
+        """One row per field (step 9 design): a small ring that fills in when it is done, the name and the page,
+        and under it the place to type or choose."""
         self.editors = {}
+        self.stippen: dict[str, Stip] = {}
         binnen = QWidget()
         binnen.setObjectName("formbinnen")
         lay = QVBoxLayout(binnen)
-        lay.setContentsMargins(4, 4, 8, 8)
-        lay.setSpacing(4)
-        pagina = -1
+        lay.setContentsMargins(0, 0, 4, 8)
+        lay.setSpacing(0)
+        meer_paginas = self.blad.doc.pageCount() > 1
         for f in self.blad.velden:
-            if f.page != pagina and self.blad.doc.pageCount() > 1:
-                pagina = f.page
-                lay.addWidget(sectie(t(f"Pagina {pagina + 1}", f"Page {pagina + 1}")))
             ed = self._editor(f)
+            rij = QFrame()
+            rij.setObjectName("veldrij")
+            rl = QVBoxLayout(rij)
+            rl.setContentsMargins(0, 8, 0, 8)
+            rl.setSpacing(6)
+            kop = QHBoxLayout()
+            kop.setSpacing(10)
             if f.kind == "check":
-                # The text next to the box wraps (a long one would make the side bar too wide); clicking it ticks.
-                rij = QHBoxLayout()
-                rij.setSpacing(6)
-                rij.addWidget(ed, 0, Qt.AlignmentFlag.AlignTop)
-                tekst = label(f.label, wrap=True)
-                tekst.setProperty("vink_voor", f.name)
-                tekst.installEventFilter(self)
-                rij.addWidget(tekst, 1)
-                lay.addLayout(rij)
+                # The text next to the box wraps (a long one would make the panel too wide); clicking it ticks.
+                kop.addWidget(ed, 0, Qt.AlignmentFlag.AlignTop)
+                naam = label(f.label, wrap=True)
+                naam.setProperty("vink_voor", f.name)
+                naam.installEventFilter(self)
             else:
-                naam = label(f.label, "klein")
+                stip = Stip()
+                self.stippen[f.name] = stip
+                kop.addWidget(stip, 0, Qt.AlignmentFlag.AlignVCenter)
+                naam = label(f.label, "veldnaam", wrap=True)
                 naam.setBuddy(ed)
-                lay.addWidget(naam)
-                lay.addWidget(ed)
-            lay.addSpacing(6)
+            kop.addWidget(naam, 1)
+            if meer_paginas:
+                kop.addWidget(label(t(f"p. {f.page + 1}", f"p. {f.page + 1}"), "klein", wrap=False), 0,
+                              Qt.AlignmentFlag.AlignVCenter)
+            rl.addLayout(kop)
+            if f.kind != "check":
+                rl.addWidget(ed)
+            lay.addWidget(rij)
             self.editors[f.name] = ed
         lay.addStretch(1)
         self.setWidget(binnen)
         self.vul()
+
+    def stand_bij(self) -> None:
+        """Fill in the rings of the fields that are done."""
+        open_ = {f.name for f in self.blad.open_velden()}
+        for naam, stip in self.stippen.items():
+            stip.zet(naam not in open_)
 
     def _editor(self, f: pe.Field) -> QWidget:
         if f.kind == "check":
@@ -876,11 +1063,7 @@ class Bewerkbalk(QFrame):
         lay.addWidget(self.k_ander)
         self.k_stop = Knop(t("Stoppen", "Stop"), "stil")
         self.k_stop.clicked.connect(lambda: self.lezer.stop_bewerken(self.lezer.blad()))
-        self.k_opslaan = Knop(t("Opslaan…", "Save…"), "hoofd", "lijn:opslaan")
-        self.k_opslaan.setToolTip(t("Opslaan als een nieuwe PDF (Ctrl+S)", "Save as a new PDF (Ctrl+S)"))
-        self.k_opslaan.clicked.connect(lambda: self.lezer.bewaar_bewerkingen(self.lezer.blad()))
-        lay.addWidget(self.k_stop)
-        lay.addWidget(self.k_opslaan)
+        lay.addWidget(self.k_stop)   # saving is in the panel on the right (FormKant)
 
     def bij(self, blad: Blad | None) -> None:
         if blad is None:
@@ -902,7 +1085,6 @@ class Bewerkbalk(QFrame):
         else:
             self.hint.setText(t("Kies wat je wilt toevoegen, en klik dan op de pagina.",
                                 "Choose what you want to add, then click on the page."))
-        self.k_opslaan.setEnabled(blad.veranderd)
 
 
 # ===================================================================================================== één PDF
@@ -940,6 +1122,8 @@ class Blad(QWidget):
         self.inhoud_model = QPdfBookmarkModel(self)
         self.inhoud_model.setDocument(self.doc)
         self._duimen: set[int] = set()
+        self._duim_basis: dict[int, tuple[QPixmap, QRectF]] = {}   # each page's picture and where the page is in it
+        self._open_paginas: set[int] = set()
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -966,8 +1150,11 @@ class Blad(QWidget):
         self.zijbalk = self._maak_zijbalk()
         self.splitser.addWidget(self.zijbalk)
         self.splitser.addWidget(self.beeld)
+        self.formkant = FormKant(self)
+        self.formkant.hide()
+        self.splitser.addWidget(self.formkant)
         self.splitser.setStretchFactor(1, 1)
-        self.splitser.setSizes([bugos_ui.px(230), 800])
+        self.splitser.setSizes([bugos_ui.px(200), 800, bugos_ui.px(300)])
         lay.addWidget(self.splitser, 1)
 
         self.beeld.pageNavigator().currentPageChanged.connect(lambda _p: self._pagina_bij())
@@ -987,9 +1174,7 @@ class Blad(QWidget):
         keuze.setSpacing(4)
         self.k_inhoud = QPushButton(t("Inhoud", "Contents"))
         self.k_paginas = QPushButton(t("Pagina's", "Pages"))
-        self.k_form = QPushButton(t("Formulier", "Form"))
-        self.k_form.hide()
-        for k in (self.k_inhoud, self.k_paginas, self.k_form):
+        for k in (self.k_inhoud, self.k_paginas):
             k.setObjectName("zijkeuze")
             k.setCheckable(True)
             k.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -997,7 +1182,6 @@ class Blad(QWidget):
         keuze.addStretch(1)
         self.k_inhoud.clicked.connect(lambda: self.toon_zijbalk_deel("inhoud"))
         self.k_paginas.clicked.connect(lambda: self.toon_zijbalk_deel("paginas"))
-        self.k_form.clicked.connect(lambda: self.toon_zijbalk_deel("formulier"))
         lay.addLayout(keuze)
         self.zij_stapel = QStackedWidget()
         self.inhoud = QTreeView()
@@ -1021,10 +1205,9 @@ class Blad(QWidget):
         self.paginas.setAccessibleName(t("Alle pagina's", "All pages"))
         self.paginas.currentRowChanged.connect(self._duim_gekozen)
         self.paginas.verticalScrollBar().valueChanged.connect(lambda _w: self.vraag_duimen())
-        self.paneel = FormPaneel(self)
+        self.paneel = FormPaneel(self)   # lives in the panel on the right (FormKant)
         self.zij_stapel.addWidget(self.inhoud)
         self.zij_stapel.addWidget(self.paginas)
-        self.zij_stapel.addWidget(self.paneel)
         lay.addWidget(self.zij_stapel, 1)
         return f
 
@@ -1032,18 +1215,45 @@ class Blad(QWidget):
         return self.inhoud_model.rowCount(QModelIndex()) > 0
 
     def toon_zijbalk_deel(self, deel: str) -> None:
-        if deel == "formulier" and not self.velden:
-            deel = "inhoud"
+        if deel == "formulier":
+            # The form is on the right; on the left the pages, so you see where something is still open.
+            self.formkant.show()
+            self.form_bij()
+            deel = "paginas"
         if deel == "inhoud" and not self.heeft_inhoud():
             deel = "paginas"
         self.k_inhoud.setVisible(self.heeft_inhoud())
-        self.k_form.setVisible(bool(self.velden))
         self.k_inhoud.setChecked(deel == "inhoud")
         self.k_paginas.setChecked(deel == "paginas")
-        self.k_form.setChecked(deel == "formulier")
-        self.zij_stapel.setCurrentWidget({"inhoud": self.inhoud, "formulier": self.paneel}.get(deel, self.paginas))
+        self.zij_stapel.setCurrentWidget(self.inhoud if deel == "inhoud" else self.paginas)
         if deel == "paginas":
             QTimer.singleShot(0, self.vraag_duimen)
+
+    def open_velden(self) -> list[pe.Field]:
+        """The fields that still have to be filled in: empty text and choices, and signature fields without a
+        signature on them. Tick boxes do not count: leaving one empty is often the answer."""
+        uit: list[pe.Field] = []
+        for f in self.velden:
+            if f.readonly or f.kind == "check":
+                continue
+            if f.kind == "signature":
+                if not any(m.kind == "signature" and m.page == w.page
+                           and QRectF(m.x, m.y, m.w, m.h).intersects(QRectF(*w.rect))
+                           for m in self.marks for w in f.widgets):
+                    uit.append(f)
+            elif not str(self.waarde(f) or "").strip():
+                uit.append(f)
+        return uit
+
+    def form_bij(self) -> None:
+        """After every change: the panel on the right, and the red dots on the pages with something still open."""
+        self.formkant.bij()
+        open_ = {f.page for f in self.open_velden()}
+        if open_ != self._open_paginas:
+            oud, self._open_paginas = self._open_paginas, open_
+            for r in oud ^ open_:
+                self._zet_duim(r)
+        self.lezer.tab_bij(self)
 
     def _inhoud_gekozen(self, i: QModelIndex) -> None:
         pagina = self.inhoud_model.data(i, QPdfBookmarkModel.Role.Page.value)
@@ -1055,17 +1265,56 @@ class Blad(QWidget):
     def _vul_paginas(self) -> None:
         self.paginas.clear()
         self._duimen.clear()
-        leeg = QPixmap(self.paginas.iconSize())
-        leeg.fill(Qt.GlobalColor.transparent)
-        p = QPainter(leeg)
-        p.fillRect(leeg.rect().adjusted(8, 0, -8, 0), QColor("white"))
-        p.setPen(QColor(0, 0, 0, 40))
-        p.drawRect(leeg.rect().adjusted(8, 0, -9, -1))
-        p.end()
+        self._duim_basis.clear()
+        self._open_paginas = {f.page for f in self.open_velden()}
         for p in range(self.doc.pageCount()):
-            it = QListWidgetItem(self._duim_icoon(leeg), self.doc.pageLabel(p) or str(p + 1))
+            it = QListWidgetItem(self.doc.pageLabel(p) or str(p + 1))
             it.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
             self.paginas.addItem(it)
+            self._zet_duim(p)
+
+    def _duim_vak(self, pt: QSizeF) -> QRectF:
+        """Where a page goes in its little picture: room around it for the red line and the red dot."""
+        ruim = QSizeF(self.paginas.iconSize()) - QSizeF(2 * DUIM_RAND, 2 * DUIM_RAND)
+        maat = QSizeF(pt).scaled(ruim, Qt.AspectRatioMode.KeepAspectRatio) if pt.width() > 0 else ruim
+        return QRectF(DUIM_RAND + (ruim.width() - maat.width()) / 2, DUIM_RAND, maat.width(), maat.height())
+
+    def _zet_duim(self, r: int) -> None:
+        """The little picture of page r: chosen with a red line around it, a red dot if something is still open."""
+        it = self.paginas.item(r)
+        if it is None:
+            return
+        basis = self._duim_basis.get(r)
+        dpr = self.devicePixelRatioF()
+
+        def maak(gekozen: bool) -> QPixmap:
+            pm = QPixmap(self.paginas.iconSize() * dpr)
+            pm.setDevicePixelRatio(dpr)
+            pm.fill(Qt.GlobalColor.transparent)
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            if basis is None:
+                vak = self._duim_vak(self.doc.pagePointSize(r))
+                p.fillRect(vak, QColor("white"))
+            else:
+                vak = basis[1]
+                p.drawPixmap(QPointF(0, 0), basis[0])
+            p.setPen(QColor(0, 0, 0, 50))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRect(vak.adjusted(0.5, 0.5, -0.5, -0.5))
+            if gekozen:
+                p.setPen(QPen(QColor(K["accent"]), 2))
+                p.drawRoundedRect(vak.adjusted(-3, -3, 3, 3), 3, 3)
+            if r in self._open_paginas:
+                p.setPen(QPen(QColor(K["zijbalk"]), 2))
+                p.setBrush(QColor(K["accent"]))
+                p.drawEllipse(QPointF(vak.right(), vak.top()), 6, 6)
+            p.end()
+            return pm
+
+        ic = QIcon(maak(False))
+        ic.addPixmap(maak(True), QIcon.Mode.Selected)   # not Qt's own pink tint for the chosen page
+        it.setIcon(ic)
 
     def vraag_duimen(self) -> None:
         if self.zijbalk.isVisible() and self.zij_stapel.currentWidget() is self.paginas:
@@ -1091,34 +1340,21 @@ class Blad(QWidget):
         pt = self.doc.pagePointSize(r)
         if pt.width() <= 0:
             return
-        maat = QSizeF(pt).scaled(QSizeF(self.paginas.iconSize()) * self.devicePixelRatioF(),
-                                 Qt.AspectRatioMode.KeepAspectRatio).toSize()
-        img = self.doc.render(r, maat)
+        dpr = self.devicePixelRatioF()
+        vak = self._duim_vak(pt)
+        img = self.doc.render(r, (vak.size() * dpr).toSize())
         if img.isNull():
             return
-        img.setDevicePixelRatio(self.devicePixelRatioF())
-        vol = QPixmap(self.paginas.iconSize() * self.devicePixelRatioF())
-        vol.setDevicePixelRatio(self.devicePixelRatioF())
+        img.setDevicePixelRatio(dpr)
+        vol = QPixmap(self.paginas.iconSize() * dpr)
+        vol.setDevicePixelRatio(dpr)
         vol.fill(Qt.GlobalColor.transparent)
         p = QPainter(vol)
-        b = img.width() / self.devicePixelRatioF()
-        h = img.height() / self.devicePixelRatioF()
-        x = (self.paginas.iconSize().width() - b) / 2
-        p.fillRect(QRectF(x, 0, b, h), QColor("white"))
-        p.drawImage(QPointF(x, 0), img)
-        p.setPen(QColor(0, 0, 0, 60))
-        p.drawRect(QRectF(x, 0, b - 1, h - 1))
+        p.fillRect(vak, QColor("white"))
+        p.drawImage(vak.topLeft(), img)
         p.end()
-        it = self.paginas.item(r)
-        if it is not None:
-            it.setIcon(self._duim_icoon(vol))
-
-    @staticmethod
-    def _duim_icoon(pm: QPixmap) -> QIcon:
-        # Ook als 'gekozen' hetzelfde plaatje: anders kleurt Qt de gekozen pagina roze.
-        ic = QIcon(pm)
-        ic.addPixmap(pm, QIcon.Mode.Selected)
-        return ic
+        self._duim_basis[r] = (vol, vak)
+        self._zet_duim(r)
 
     def _duim_gekozen(self, rij: int) -> None:
         if rij >= 0 and rij != self.beeld.pageNavigator().currentPage():
@@ -1165,6 +1401,7 @@ class Blad(QWidget):
         self._vul_paginas()
         self.inhoud.expandToDepth(0)
         self.toon_zijbalk_deel("inhoud" if self.heeft_inhoud() else "paginas")
+        self.formkant.bij()
         return True
 
     def foutuitleg(self, fout) -> str:
@@ -1564,12 +1801,18 @@ class PdfLezer(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
 
-        # Bovenin: de tabbladen.
+        # One row at the top (step 9 design): the ≡ menu, the open PDFs as tabs, and on the right only what you
+        # use often. Page and zoom float over the pages, at the bottom (self.balk).
         self.boven = QWidget()
         self.boven.setObjectName("boven")
         bl = QHBoxLayout(self.boven)
-        bl.setContentsMargins(8, 6, 8, 0)
+        bl.setContentsMargins(8, 5, 8, 5)
         bl.setSpacing(4)
+        self.app_menu = QMenu(self)
+        self.app_menu.aboutToShow.connect(self._vul_app_menu)
+        self.k_menu = menu_knop(self.app_menu)
+        bl.addWidget(self.k_menu)
+        bl.addSpacing(6)
         self.tabs = QTabBar()
         self.tabs.setObjectName("tabs")
         self.tabs.setMovable(True)
@@ -1578,56 +1821,23 @@ class PdfLezer(QWidget):
         self.tabs.setElideMode(Qt.TextElideMode.ElideMiddle)
         self.tabs.setUsesScrollButtons(True)
         self.tabs.setDrawBase(False)
+        self.tabs.setIconSize(QSize(8, 8))
         self.tabs.currentChanged.connect(self._tab_gekozen)
         self.tabs.tabMoved.connect(self._tab_verschoven)
-        bl.addWidget(self.tabs, 0, Qt.AlignmentFlag.AlignBottom)
+        bl.addWidget(self.tabs, 0, Qt.AlignmentFlag.AlignVCenter)
         self.plus = ronde_knop("plus", t("Een PDF openen (Ctrl+O)", "Open a PDF (Ctrl+O)"), klein=True)
+        self.plus.setObjectName("tabplus")
+        self.plus.setIconSize(QSize(16, 16))
         self.plus.clicked.connect(self.openen)
         bl.addWidget(self.plus, 0, Qt.AlignmentFlag.AlignVCenter)
         bl.addStretch(1)
-        lay.addWidget(self.boven)
-
-        # De knoppenbalk.
-        self.balk = QFrame()
-        self.balk.setObjectName("balk")
-        kl = QHBoxLayout(self.balk)
-        kl.setContentsMargins(10, 6, 10, 6)
-        kl.setSpacing(4)
+        self.rechts_groep = QWidget()
+        rg = QHBoxLayout(self.rechts_groep)
+        rg.setContentsMargins(0, 0, 0, 0)
+        rg.setSpacing(2)
         self.k_zijbalk = ronde_knop("zijbalk", t("Inhoud en pagina's", "Contents and pages"), klein=True)
         self.k_zijbalk.setCheckable(True)
         self.k_zijbalk.clicked.connect(lambda aan: self.zet_zijbalk(aan))
-        kl.addWidget(self.k_zijbalk)
-        kl.addSpacing(8)
-        self.k_vorige = ronde_knop("boven", t("Vorige pagina", "Previous page"), klein=True)
-        self.k_vorige.clicked.connect(lambda: self.blad() and self.blad().beeld.stap(-1))
-        self.k_volgende = ronde_knop("onder", t("Volgende pagina", "Next page"), klein=True)
-        self.k_volgende.clicked.connect(lambda: self.blad() and self.blad().beeld.stap(1))
-        self.pagina_veld = QLineEdit()
-        self.pagina_veld.setObjectName("paginaveld")
-        self.pagina_veld.setFixedWidth(bugos_ui.px(56))
-        self.pagina_veld.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.pagina_veld.setAccessibleName(t("Pagina", "Page"))
-        self.pagina_veld.setToolTip(t("Typ een paginanummer en druk op Enter (Ctrl+G)",
-                                      "Type a page number and press Enter (Ctrl+G)"))
-        self.pagina_veld.returnPressed.connect(self._pagina_getypt)
-        self.pagina_veld.editingFinished.connect(self._balk_bij)
-        self.aantal = label("", "klein", wrap=False)
-        for w in (self.k_vorige, self.pagina_veld, self.aantal, self.k_volgende):
-            kl.addWidget(w)
-        kl.addSpacing(12)
-        self.k_uit = ronde_knop("uitzoomen", t("Uitzoomen (Ctrl+-)", "Zoom out (Ctrl+-)"), klein=True)
-        self.k_uit.clicked.connect(lambda: self.zoom_stap(False))
-        self.k_zoom = QPushButton()
-        self.k_zoom.setObjectName("zoomknop")
-        self.k_zoom.setToolTip(t("Zoom kiezen", "Choose zoom"))
-        self.k_zoom.setAccessibleName(t("Zoom", "Zoom"))
-        self.k_zoom.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.k_zoom.clicked.connect(self._zoom_menu)
-        self.k_in = ronde_knop("inzoomen", t("Inzoomen (Ctrl++)", "Zoom in (Ctrl++)"), klein=True)
-        self.k_in.clicked.connect(lambda: self.zoom_stap(True))
-        for w in (self.k_uit, self.k_zoom, self.k_in):
-            kl.addWidget(w)
-        kl.addStretch(1)
         self.k_bewerk = ronde_knop("potlood", t("Invullen en ondertekenen", "Fill in and sign"), klein=True)
         self.k_bewerk.setCheckable(True)
         self.k_bewerk.clicked.connect(lambda _c=False: self.wissel_bewerken())
@@ -1635,16 +1845,75 @@ class PdfLezer(QWidget):
         self.k_zoek.clicked.connect(self.zoek_open)
         self.k_print = ronde_knop("afdrukken", t("Afdrukken (Ctrl+P)", "Print (Ctrl+P)"), klein=True)
         self.k_print.clicked.connect(self.afdrukken)
-        self.k_meer = ronde_knop("meer", t("Meer", "More"), klein=True)
-        self.k_meer.clicked.connect(self._meer_menu)
-        for w in (self.k_bewerk, self.k_zoek, self.k_print, self.k_meer):
+        for w in (self.k_zijbalk, self.k_bewerk, self.k_zoek, self.k_print):
+            w.setIconSize(QSize(18, 18))
+            rg.addWidget(w)
+        bl.addWidget(self.rechts_groep)
+        lay.addWidget(self.boven)
+
+        # Page and zoom: a dark pill floating over the pages, at the bottom in the middle.
+        self.balk = QFrame(self)
+        self.balk.setObjectName("balk")
+        kl = QHBoxLayout(self.balk)
+        kl.setContentsMargins(6, 4, 6, 4)
+        kl.setSpacing(2)
+
+        def pilknop(icoon: str, tip: str) -> QPushButton:
+            k = QPushButton()
+            k.setObjectName("pilknop")
+            k.setIcon(lijn_icoon(icoon, QColor(PIL_TEKST), 16, gekozen=None))
+            k.setIconSize(QSize(16, 16))
+            k.setFixedSize(bugos_ui.px(28), bugos_ui.px(28))
+            k.setToolTip(tip)
+            k.setAccessibleName(tip)
+            k.setCursor(Qt.CursorShape.PointingHandCursor)
+            return k
+
+        self.k_vorige = pilknop("links", t("Vorige pagina", "Previous page"))
+        self.k_vorige.clicked.connect(lambda: self.blad() and self.blad().beeld.stap(-1))
+        self.k_volgende = pilknop("rechts", t("Volgende pagina", "Next page"))
+        self.k_volgende.clicked.connect(lambda: self.blad() and self.blad().beeld.stap(1))
+        self.pagina_veld = QLineEdit()
+        self.pagina_veld.setObjectName("paginaveld")
+        self.pagina_veld.setFixedWidth(bugos_ui.px(40))
+        self.pagina_veld.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.pagina_veld.setAccessibleName(t("Pagina", "Page"))
+        self.pagina_veld.setToolTip(t("Typ een paginanummer en druk op Enter (Ctrl+G)",
+                                      "Type a page number and press Enter (Ctrl+G)"))
+        self.pagina_veld.returnPressed.connect(self._pagina_getypt)
+        self.pagina_veld.editingFinished.connect(self._balk_bij)
+        self.aantal = label("", "pil", wrap=False)
+        for w in (self.k_vorige, self.pagina_veld, self.aantal, self.k_volgende):
             kl.addWidget(w)
+        streep = QFrame()
+        streep.setObjectName("pilstreep")
+        streep.setFixedSize(1, 16)
+        kl.addSpacing(4)
+        kl.addWidget(streep)
+        kl.addSpacing(4)
+        self.k_uit = pilknop("min", t("Uitzoomen (Ctrl+-)", "Zoom out (Ctrl+-)"))
+        self.k_uit.clicked.connect(lambda: self.zoom_stap(False))
+        self.k_zoom = QPushButton()
+        self.k_zoom.setObjectName("zoomknop")
+        self.k_zoom.setToolTip(t("Zoom kiezen", "Choose zoom"))
+        self.k_zoom.setAccessibleName(t("Zoom", "Zoom"))
+        self.k_zoom.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.k_zoom.clicked.connect(self._zoom_menu)
+        self.k_in = pilknop("plus", t("Inzoomen (Ctrl++)", "Zoom in (Ctrl++)"))
+        self.k_in.clicked.connect(lambda: self.zoom_stap(True))
+        for w in (self.k_uit, self.k_zoom, self.k_in):
+            kl.addWidget(w)
+        schaduw = QGraphicsDropShadowEffect(self.balk)
+        schaduw.setBlurRadius(24)
+        schaduw.setOffset(0, 8)
+        schaduw.setColor(QColor(0, 0, 0, 64))
+        self.balk.setGraphicsEffect(schaduw)
+        self.balk.hide()
         self.pdf_knoppen = [self.k_zijbalk, self.k_vorige, self.pagina_veld, self.aantal, self.k_volgende,
                             self.k_uit, self.k_zoom, self.k_in, self.k_bewerk, self.k_zoek, self.k_print]
-        for w in self.pdf_knoppen + [self.k_meer, self.plus]:
+        for w in self.pdf_knoppen + [self.plus]:
             if isinstance(w, QPushButton):
                 w.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        lay.addWidget(self.balk)
 
         self.bewerkbalk = Bewerkbalk(self)
         self.bewerkbalk.hide()
@@ -1758,33 +2027,57 @@ class PdfLezer(QWidget):
         self._actie(("Ctrl+S",), self._met_blad(lambda b: self.bewaar_bewerkingen(b) if b.bewerken else None))
 
     def thema_veranderd(self) -> None:
+        # The pill is dark in both themes; in the dark theme a little lighter, with an edge, so it stays apart.
+        pil = "rgba(43,46,54,0.96)" if bugos_ui.DONKER else "rgba(22,23,28,0.88)"
+        pil_rand = f"1px solid {K['rand_sterk']}" if bugos_ui.DONKER else "none"
         self.setStyleSheet(f"""
-            QWidget#pdflezer, QWidget#boven {{ background: {K['achter']}; }}
-            QTabBar#tabs::tab {{ background: transparent; color: {K['tekst2']}; border: 1px solid transparent;
-                border-bottom: none; border-top-left-radius: 10px; border-top-right-radius: 10px;
-                padding: 8px 10px 8px 14px; margin-right: 2px; min-width: {bugos_ui.px(90)}px;
-                max-width: {bugos_ui.px(240)}px; }}
-            QTabBar#tabs::tab:selected {{ background: {K['vlak']}; color: {K['tekst']}; border-color: {K['rand']}; }}
-            QTabBar#tabs::tab:hover:!selected {{ background: {K['knop']}; color: {K['tekst']}; }}
-            QFrame#balk {{ background: {K['vlak']}; border-top: 1px solid {K['rand']};
-                border-bottom: 1px solid {K['rand']}; }}
-            QFrame#zijbalk {{ background: {K['vlak']}; border: none; border-right: 1px solid {K['rand']}; }}
+            QWidget#pdflezer {{ background: {K['achter']}; }}
+            QWidget#boven {{ background: {K['vlak']}; border-bottom: 1px solid {K['rand']}; }}
+            QTabBar#tabs::tab {{ background: transparent; color: {K['tekst2']}; border: none; border-radius: 7px;
+                height: {bugos_ui.px(28)}px; padding: 0 6px 0 10px; margin-right: 2px; font-size: 13px;
+                min-width: {bugos_ui.px(60)}px; max-width: {bugos_ui.px(240)}px; }}
+            QTabBar#tabs::tab:selected {{ background: {K['knop']}; color: {K['tekst']}; font-weight: 500; }}
+            QTabBar#tabs::tab:hover:!selected {{ background: {K['vlak_hover']}; color: {K['tekst']}; }}
+            QPushButton#tabsluit {{ background: transparent; border: none; border-radius: 9px; padding: 0; }}
+            QPushButton#tabsluit:hover {{ background: {K['knop_hover']}; }}
+            QPushButton#tabplus {{ background: transparent; border: none; padding: 0;
+                min-width: {bugos_ui.px(26)}px; max-width: {bugos_ui.px(26)}px;
+                min-height: {bugos_ui.px(28)}px; max-height: {bugos_ui.px(28)}px; border-radius: 7px; }}
+            QPushButton#tabplus:hover {{ background: {K['knop']}; }}
+            QFrame#balk {{ background: {pil}; border: {pil_rand}; border-radius: {bugos_ui.px(18)}px; }}
+            QPushButton#pilknop {{ background: transparent; border: none; border-radius: {bugos_ui.px(14)}px; }}
+            QPushButton#pilknop:hover {{ background: rgba(255,255,255,0.12); }}
+            QPushButton#pilknop:disabled {{ background: transparent; }}
+            QFrame#pilstreep {{ background: rgba(255,255,255,0.18); border: none; }}
+            QLabel[rol="pil"] {{ color: {PIL_TEKST}; font-size: 12px; padding-right: 4px; }}
+            QLineEdit#paginaveld {{ background: transparent; border: 1px solid transparent; border-radius: 6px;
+                color: {PIL_TEKST}; font-size: 12px; padding: 1px 2px; min-height: 0;
+                selection-background-color: {K['accent']}; }}
+            QLineEdit#paginaveld:hover {{ border-color: rgba(255,255,255,0.18); }}
+            QLineEdit#paginaveld:focus {{ background: rgba(255,255,255,0.10); border-color: {K['accent']}; }}
+            QPushButton#zoomknop {{ background: transparent; border: none; border-radius: {bugos_ui.px(14)}px;
+                padding: 4px 6px; color: {PIL_TEKST}; font-size: 12px; min-width: {bugos_ui.px(48)}px; }}
+            QPushButton#zoomknop:hover {{ background: rgba(255,255,255,0.12); }}
+            QFrame#formkant {{ background: {K['vlak']}; border: none; border-left: 1px solid {K['rand']}; }}
+            QFrame#veldrij {{ background: transparent; border: none; border-bottom: 1px solid {K['rand']}; }}
+            QLabel[rol="veldnaam"] {{ font-size: 13px; }}
+            QPushButton#handtekeningvak {{ background: {K['achter']}; border: 1px solid {K['rand']};
+                border-radius: 10px; }}
+            QPushButton#handtekeningvak:hover {{ border-color: {K['rand_sterk']}; }}
+            QPushButton#handtekeningvak:checked {{ background: {K['accent_zacht']}; border: 1px solid {K['accent']}; }}
+            QFrame#zijbalk {{ background: {K['zijbalk']}; border: none; border-right: 1px solid {K['rand']}; }}
             QTreeView#inhoud, QListWidget#paginas {{ background: transparent; border: none; }}
             QTreeView#inhoud::item {{ padding: 5px 2px; border-radius: 6px; }}
             QTreeView#inhoud::item:hover {{ background: {K['knop']}; }}
             QTreeView#inhoud::item:selected {{ background: {K['accent_zacht']}; color: {K['tekst']}; }}
-            QListWidget#paginas::item {{ border-radius: 8px; padding: 4px; color: {K['tekst2']}; }}
-            QListWidget#paginas::item:selected {{ background: {K['accent_zacht']}; border: 2px solid {K['accent']};
-                color: {K['tekst']}; }}
+            QListWidget#paginas::item {{ border: none; padding: 2px; color: {K['tekst3']}; font-size: 11px; }}
+            QListWidget#paginas::item:selected {{ background: transparent; color: {K['tekst']}; }}
+            QListWidget#paginas::item:hover:!selected {{ background: transparent; color: {K['tekst']}; }}
             QPushButton#zijkeuze {{ background: transparent; border: 1px solid transparent; border-radius: 8px;
                 padding: 5px 12px; color: {K['tekst2']}; }}
             QPushButton#zijkeuze:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
             QPushButton#zijkeuze:checked {{ background: {K['knop']}; border-color: {K['rand']}; color: {K['tekst']};
                 font-weight: 600; }}
-            QPushButton#zoomknop {{ background: transparent; border: none; border-radius: 8px; padding: 4px 8px;
-                color: {K['tekst2']}; min-width: {bugos_ui.px(64)}px; }}
-            QPushButton#zoomknop:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
-            QLineEdit#paginaveld {{ padding: 3px 4px; }}
             QFrame#bewerkbalk {{ background: {K['vlak']}; border-bottom: 1px solid {K['rand']}; }}
             QPushButton[gereedschap="true"]:checked {{ background: {K['accent_zacht']}; color: {K['tekst']};
                 border: 1px solid {K['accent']}; }}
@@ -1795,8 +2088,11 @@ class PdfLezer(QWidget):
         for b in self.bladen():
             b.beeld.kleuren()
             b.melding.thema_veranderd()
-        for i in range(self.tabs.count()):
-            self._tab_knop(i)
+            for r in range(b.paginas.count()):
+                b._zet_duim(r)
+            self.tab_bij(b)
+        if self.tabs.currentIndex() >= 0:
+            self._tab_knop(self.tabs.currentIndex())
 
     # --------------------------------------------------------------------------------------------- tabbladen
     def blad(self) -> Blad | None:
@@ -1811,17 +2107,28 @@ class PdfLezer(QWidget):
         k = self.tabs.tabButton(i, QTabBar.ButtonPosition.RightSide)
         if not isinstance(k, QPushButton):
             k = ronde_knop("kruis", t("Tabblad sluiten", "Close tab"), klein=True)
-            k.setFixedSize(QSize(bugos_ui.px(22), bugos_ui.px(22)))
-            k.setIconSize(QSize(14, 14))
+            k.setObjectName("tabsluit")
+            k.setFixedSize(QSize(bugos_ui.px(18), bugos_ui.px(18)))
+            k.setIconSize(QSize(12, 12))
             k.clicked.connect(lambda _c=False, b=blad: self.sluit_blad(b))
             self.tabs.setTabButton(i, QTabBar.ButtonPosition.RightSide, k)
-        k.setIcon(lijn_icoon("kruis", "tekst2", 14, gekozen=None))
+        k.setIcon(lijn_icoon("kruis", "tekst3", 12, gekozen=None))
 
     def _tab_gekozen(self, i: int) -> None:
+        for j in range(self.tabs.count()):
+            # The × only on the tab you are on (step 9 design): less clutter with many PDFs open. A hidden button
+            # still takes room in a QTabBar, so the others have none at all.
+            k = self.tabs.tabButton(j, QTabBar.ButtonPosition.RightSide)
+            if j == i:
+                self._tab_knop(j)
+            elif k is not None:
+                self.tabs.setTabButton(j, QTabBar.ButtonPosition.RightSide, None)
+                k.deleteLater()
+        self.tabs.updateGeometry()   # the tabs got wider or narrower: let the top row know
         blad = self.tabs.tabData(i) if i >= 0 else None
         if isinstance(blad, Blad):
             self.stapel.setCurrentWidget(blad)
-            blad.zijbalk.setVisible(self.inst["zijbalk"])
+            blad.zijbalk.setVisible(self.inst["zijbalk"] and not self.isFullScreen())
             if self.zoekbalk.isVisible():
                 self.zoek_bijwerken()
         self._balk_bij()
@@ -1859,7 +2166,6 @@ class PdfLezer(QWidget):
         i = self.tabs.addTab(blad.naam())
         self.tabs.setTabData(i, blad)
         self.tabs.setTabToolTip(i, str(pad))
-        self._tab_knop(i)
         self.tabs.setCurrentIndex(i)
         self._tab_gekozen(i)
         self.wachter.addPath(str(pad))
@@ -1948,9 +2254,10 @@ class PdfLezer(QWidget):
     def _balk_bij(self) -> None:
         b = self.blad()
         heeft = b is not None
-        # Zonder PDF geen halflege werkbalk en geen lege tabbladenrij: alleen de uitleg met 'PDF openen'.
+        # Without a PDF no half-empty buttons: only the ≡ menu, + and the explanation with 'Open PDF'.
         self.balk.setVisible(heeft and not self.isFullScreen())
-        self.boven.setVisible(heeft and not self.isFullScreen())
+        self.boven.setVisible(not self.isFullScreen())
+        self.rechts_groep.setVisible(heeft)
         self.bewerkbalk.setVisible(heeft and b.bewerken and not self.isFullScreen())
         for w in self.pdf_knoppen:
             w.setEnabled(heeft)
@@ -1967,13 +2274,51 @@ class PdfLezer(QWidget):
         p = b.pagina()
         if not self.pagina_veld.hasFocus():
             self.pagina_veld.setText(pd.pagina_tekst(p, n, b.doc.pageLabel(p)))
-        self.aantal.setText(t(f"van {n}", f"of {n}"))
+        self.aantal.setText(f"/ {n}")
         self.k_vorige.setEnabled(p > 0)
         self.k_volgende.setEnabled(p < n - 1)
         self.k_zoom.setText(pd.zoom_tekst(b.beeld.echte_zoom()))
         titel = b.doc.metaData(QPdfDocument.MetaDataField.Title)
         self.setWindowTitle(f"{b.naam()} – {appnaam()}")
         self.tabs.setTabToolTip(self.tabs.currentIndex(), f"{titel}\n{b.pad}" if titel else str(b.pad))
+        self.plaats_balk()
+
+    def plaats_balk(self) -> None:
+        """Keep the floating page-and-zoom pill at the bottom in the middle of the pages."""
+        b = self.blad()
+        if b is None or not self.balk.isVisible():
+            return
+        self.balk.adjustSize()
+        vp = b.beeld.viewport()
+        links = vp.mapTo(self, QPoint(0, 0))
+        x = links.x() + max(0, (vp.width() - self.balk.width()) // 2)
+        y = links.y() + vp.height() - self.balk.height() - bugos_ui.px(16)
+        self.balk.move(x, max(0, y))
+        self.balk.raise_()
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self.plaats_balk()
+
+    def tab_bij(self, b: Blad) -> None:
+        """A red dot on the tab of a PDF with changes that are not saved yet."""
+        i = next((j for j in range(self.tabs.count()) if self.tabs.tabData(j) is b), -1)
+        if i >= 0:
+            self.tabs.setTabIcon(i, self._stip_icoon() if b.veranderd else QIcon())
+            self.tabs.updateGeometry()
+
+    def _stip_icoon(self) -> QIcon:
+        dpr = self.devicePixelRatioF()
+        pm = QPixmap(QSize(8, 8) * dpr)
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(K["accent"]))
+        p.drawEllipse(QRectF(1, 1, 6, 6))
+        p.end()
+        return QIcon(pm)
 
     def _pagina_getypt(self) -> None:
         b = self.blad()
@@ -2189,8 +2534,10 @@ class PdfLezer(QWidget):
         QApplication.clipboard().setText(tekst)
         self.melding(t("De tekst van deze pagina is gekopieerd.", "The text of this page was copied."), "goed")
 
-    def _meer_menu(self) -> None:
-        menu = QMenu(self)
+    def _vul_app_menu(self) -> None:
+        """The ≡ menu: everything without a button of its own, with its shortcut."""
+        menu = self.app_menu
+        menu.clear()
         b = self.blad()
         heeft = b is not None
 
@@ -2209,8 +2556,12 @@ class PdfLezer(QWidget):
         actie("potlood", t("Invullen en ondertekenen", "Fill in and sign"), self.start_bewerken,
               heeft and not b.bewerken)
         menu.addSeparator()
+        actie("zijbalk", t("Inhoud en pagina's", "Contents and pages"),
+              lambda: self.zet_zijbalk(not self.inst["zijbalk"]), heeft, vink=self.inst["zijbalk"])
         actie("vol_scherm", t("Volledig scherm (F11)", "Full screen (F11)"), self.wissel_vol_scherm, heeft)
-        menu.exec(self.k_meer.mapToGlobal(self.k_meer.rect().bottomLeft()))
+        menu.addSeparator()
+        actie("kruis", t("Tabblad sluiten (Ctrl+W)", "Close tab (Ctrl+W)"), lambda: self.sluit_blad(self.blad()),
+              heeft)
 
     def toon_in_bestanden(self) -> None:
         b = self.blad()
@@ -2405,15 +2756,18 @@ class PdfLezer(QWidget):
             b.bewerken = True
             b.gereedschap = None
             b.zet_melding("")
-            if b.velden:
-                self.toon_formulier(b)
+            self.toon_formulier(b)
         self._balk_bij()
         return True
 
     def toon_formulier(self, b: Blad) -> None:
+        """The panel on the right; with a form also the pages on the left, with a red dot where something is open."""
+        b.formkant.show()
+        b.form_bij()
         if b.velden:
-            b.zijbalk.setVisible(True)
+            b.zijbalk.setVisible(not self.isFullScreen())
             b.toon_zijbalk_deel("formulier")
+        QTimer.singleShot(0, self.plaats_balk)
 
     def stop_bewerken(self, b: Blad | None) -> bool:
         """Stop filling in. With unsaved changes you are asked first. False: you chose to go back."""
@@ -2427,8 +2781,11 @@ class PdfLezer(QWidget):
             return False
         b.bewerken = False
         b.wis_bewerkingen()
+        b.formkant.hide()
+        b.form_bij()
         b.zijbalk.setVisible(self.inst["zijbalk"] and not self.isFullScreen())
         self._balk_bij()
+        QTimer.singleShot(0, self.plaats_balk)
         return True
 
     def kies_gereedschap(self, key: str | None, aan: bool = False) -> None:
@@ -2450,6 +2807,7 @@ class PdfLezer(QWidget):
     def bewerk_bij(self, b: Blad) -> None:
         if b is self.blad():
             self.bewerkbalk.bij(b)
+        b.form_bij()
         b.beeld.viewport().update()
 
     def teken_handtekening(self) -> bool:

@@ -179,7 +179,7 @@ klopt(w.stapel.currentWidget() is w.leeg and w.windowTitle() == "PDF-lezer" and 
 klopt(w.open_pad(str(A)) and w.tabs.count() == 1 and w.windowTitle() == "boek.pdf – PDF-lezer", "een PDF openen")
 b = w.blad()
 QTest.qWait(150)
-klopt(w.aantal.text() == "van 5" and w.pagina_veld.text() == "1" and not w.k_vorige.isEnabled() and w.k_volgende.isEnabled(),
+klopt(w.aantal.text() == "/ 5" and w.pagina_veld.text() == "1" and not w.k_vorige.isEnabled() and w.k_volgende.isEnabled(),
       f"bovenin: pagina 1 van 5 ({w.pagina_veld.text()} {w.aantal.text()})")
 klopt(b.zijbalk.isVisible() and b.zij_stapel.currentWidget() is b.inhoud and b.inhoud_model.rowCount(QModelIndex()) == 3,
       "links de inhoud van het boek (3 hoofdstukken)")
@@ -489,10 +489,17 @@ klopt(not w.bewerkbalk.isVisible() and not w.k_bewerk.isChecked(), "not filling 
 
 bv.melding_knop.click()
 klopt(bv.bewerken and w.bewerkbalk.isVisible() and w.k_bewerk.isChecked() and not bv.melding_rand.isVisible()
-      and bv.zijbalk.isVisible() and bv.k_form.isChecked() and bv.zij_stapel.currentWidget() is bv.paneel,
-      "'Fill in': the bar for filling in, the form in the side bar")
-klopt("Klik op een vak" in w.bewerkbalk.hint.text() and not w.bewerkbalk.k_opslaan.isEnabled(),
+      and bv.zijbalk.isVisible() and bv.zij_stapel.currentWidget() is bv.paginas and bv.formkant.isVisible()
+      and bv.paneel.isVisible(),
+      "'Fill in': the bar for filling in, the form in the panel on the right, the pages on the left")
+klopt("Klik op een vak" in w.bewerkbalk.hint.text() and not bv.formkant.k_opslaan.isEnabled(),
       "the bar says what to do; nothing to save yet")
+_open = {f.name for f in bv.open_velden()}
+klopt(_open == {"name", "notes", "size", "sig", "code"} and "Nog 5 dingen" in bv.formkant.uitleg.text()
+      and abs(bv.formkant.voortgang.deel - 2 / 7) < 0.01 and not bv.paneel.stippen["name"].klaar
+      and bv.paneel.stippen["address.street"].klaar,
+      f"the panel says what is still to do ({sorted(_open)}, {bv.formkant.uitleg.text()!r})")
+klopt(bv._open_paginas == {f.page for f in bv.velden if f.name in _open}, "the pages with something open are known")
 eds = bv.paneel.editors
 klopt(isinstance(eds["name"], rk.QLineEdit) and isinstance(eds["notes"], rk.QPlainTextEdit)
       and isinstance(eds["agree"], rk.QCheckBox) and isinstance(eds["country"], rk.QComboBox)
@@ -504,7 +511,9 @@ klik(bv, 0, 300, 132)
 klopt(wacht(lambda: eds["name"].hasFocus()) and bv.veld_focus == "name",
       "click the name field on the page: the cursor goes to it in the side bar")
 QTest.keyClicks(eds["name"], "Ada Lovelace")
-klopt(bv.waarden.get("name") == "Ada Lovelace" and w.bewerkbalk.k_opslaan.isEnabled(), "type: it is filled in")
+klopt(bv.waarden.get("name") == "Ada Lovelace" and bv.formkant.k_opslaan.isEnabled() and bv.paneel.stippen["name"].klaar
+      and "Nog 4 dingen" in bv.formkant.uitleg.text() and not w.tabs.tabIcon(w.tabs.currentIndex()).isNull(),
+      "type: it is filled in, one thing less to do, a red dot on the tab")
 QTest.keyClicks(eds["code"], "123456")
 klopt(bv.waarden.get("code") == "1234", "a field for 4 characters takes no more")
 eds["notes"].setPlainText("Line one\nLine two")
@@ -670,7 +679,7 @@ import bugos_kiezer  # noqa: E402
 bugos_kiezer.bewaar_als = NepBewaarDialoog.bewaar_als
 bugos_kiezer.kies_bestanden = NepBewaarDialoog.kies_bestanden
 n_tabs = w.tabs.count()
-w.bewerkbalk.k_opslaan.click()
+bv.formkant.k_opslaan.click()
 UIT = D / "aanvraag (ondertekend).pdf"
 klopt(gevraagd == ["vast=True"] and bewaar_als == [str(UIT)],
       f"save: keep it fillable or flatten (flatten chosen, it is signed); the name says 'signed' ({bewaar_als})")
@@ -836,7 +845,7 @@ wacht(lambda: b.pagina() == 2)
 maak_pdf(A, TEKST + TEKST[:2], titel="Proefboek 2", hoofdstukken=[("Begin", 0)])
 klopt(wacht(lambda: b.doc.pageCount() == 7, 5000) and "opnieuw geladen" in w.banner.tekst.text(),
       f"van buiten veranderd: opnieuw geladen ({b.doc.pageCount()})")
-klopt(wacht(lambda: b.pagina() == 2) and w.aantal.text() == "van 7", f"op dezelfde pagina ({b.pagina()}, {w.aantal.text()})")
+klopt(wacht(lambda: b.pagina() == 2) and w.aantal.text() == "/ 7", f"op dezelfde pagina ({b.pagina()}, {w.aantal.text()})")
 
 # Verder lezen waar je was.
 w.zet_zoom(1.25)
