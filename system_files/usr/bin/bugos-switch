@@ -393,8 +393,8 @@ def venster() -> int:
             lay.setContentsMargins(px(48), px(22), px(48), px(16))
             lay.setSpacing(px(10))
             self.inhoud = lay
-            self.vlak = schuifbaar(w)   # het schuifvlak: om na afloop naar de samenvatting te schuiven
-            buiten.addWidget(self.vlak, 1)
+            buiten.addWidget(schuifbaar(w))
+            self.vlak = buiten.itemAt(1).widget()   # het schuifvlak: om na afloop naar de samenvatting te schuiven
             # On top: a small line, a big thin title and one sentence. They follow the state (see kop_bij).
             self.bovenregel = rustig.bovenregel(t("Van je oude pc", "From your old PC"))
             self.titel = rustig.grote_titel()
