@@ -9,7 +9,7 @@ Add stijl() to the style sheet of the window (in thema_veranderd), so the colour
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
 
 import bugos_ui  # DONKER through the module: maak_app sets it only when the app starts
@@ -48,7 +48,7 @@ def stijl() -> str:
         QPushButton#tekstknop:focus {{ border: none; text-decoration: underline; color: {K['tekst']}; }}
         QFrame#toast {{ background: #16171C; border-radius: {px(18)}px; }}
         QLabel#toasttekst {{ color: #FFFFFF; font-size: {px(12)}px; background: transparent; }}
-    """
+    """ + TekstTabs.stijl()
 
 
 def kopbalk(naam: str = "", menu: QMenu | None = None) -> tuple[QWidget, QHBoxLayout]:
@@ -189,3 +189,50 @@ class Toast(QFrame):
         ouder = self.parentWidget()
         if ouder is not None:
             self.move(QPoint((ouder.width() - self.width()) // 2, ouder.height() - self.height() - px(16)))
+
+
+class TekstTabs(QWidget):
+    """Tabs as plain text ('Recent | Special characters | Emoji'): the chosen one bold with a red line under it.
+
+    gekozen(int) fires when the user clicks another tab; zet(i) chooses without firing (zet(-1): none)."""
+
+    gekozen = Signal(int)
+
+    def __init__(self, teksten: list[str]):
+        super().__init__()
+        self.setObjectName("teksttabs")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(px(18))
+        self.knoppen: list[QPushButton] = []
+        for i, tekst in enumerate(teksten):
+            k = QPushButton(tekst)
+            k.setObjectName("teksttab")
+            k.setCheckable(True)
+            k.setCursor(Qt.CursorShape.PointingHandCursor)
+            k.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            k.clicked.connect(lambda _c=False, n=i: self._klik(n))
+            lay.addWidget(k)
+            self.knoppen.append(k)
+        self.nr = -1
+
+    def _klik(self, n: int) -> None:
+        self.zet(n)
+        self.gekozen.emit(n)
+
+    def zet(self, n: int) -> None:
+        self.nr = n
+        for i, k in enumerate(self.knoppen):
+            k.setChecked(i == n)
+
+    @staticmethod
+    def stijl() -> str:
+        return f"""
+            QPushButton#teksttab {{ background: transparent; border: none; border-bottom: 2px solid transparent;
+                border-radius: 0; padding: {px(9)}px 0 {px(8)}px 0; min-height: 0; font-size: {px(13)}px;
+                font-weight: 400; color: {K['tekst3']}; }}
+            QPushButton#teksttab:hover {{ color: {K['tekst']}; }}
+            QPushButton#teksttab:checked {{ color: {K['tekst']}; font-weight: 600;
+                border-bottom: 2px solid {K['accent_gekozen']}; }}
+            QPushButton#teksttab:focus {{ text-decoration: underline; }}
+        """
