@@ -28,6 +28,7 @@ import bugos_muziek as mz  # noqa: E402
 import bugos_speler as sp  # noqa: E402
 import bugos_ui  # noqa: E402
 import bugos_music_lists as ml  # noqa: E402
+import bugos_mpris  # noqa: E402
 from bugos_ui import (CONFIG, K, Banner, Knop, Segment, label, lijn_icoon, maak_app, menu_knop, ronde_knop,  # noqa: E402
                       sectie, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from PySide6.QtCore import (QAbstractTableModel, QEvent, QLocale, QModelIndex, QPoint, QRect, QSize,  # noqa: E402
@@ -370,6 +371,13 @@ class Muziek(QWidget):
         self.speler.errorOccurred.connect(self._fout)
         self.speler.durationChanged.connect(self._duur_bekend)
         self.speler.metaDataChanged.connect(self._radio_meta)
+        # What plays, for the desktop (the quick menu's media card, and Plasma's own media controls): MPRIS on the
+        # session bus. Without a bus (tests) it does nothing.
+        self.mpris = bugos_mpris.Mpris(
+            "bugos_muziek", appnaam(), "bugos-muziek",
+            {"PlayPause": self.speel_pauze, "Play": self._mpris_speel, "Pause": self.speler.pause, "Stop": self.stop,
+             "Next": self.volgende, "Previous": self.vorige, "Raise": self._naar_voren},
+            positie=self.speler.position, ouder=self)
 
         buiten = QVBoxLayout(self)
         buiten.setContentsMargins(0, 0, 0, 0)
@@ -1369,6 +1377,66 @@ class Muziek(QWidget):
         self.k_volgende.setEnabled(heeft)
         self.k_shuffle.setEnabled(self.radio is None)
         self.k_herhaal.setEnabled(self.radio is None)
+        self._mpris_bij()
+
+    def _mpris_bij(self) -> None:
+        """Tell the desktop (MPRIS) what plays now: the song or the station, and whether it plays."""
+        staat = self.speler.playbackState()
+        S = QMediaPlayer.PlaybackState
+        status = "Playing" if staat == S.PlayingState else "Paused" if staat == S.PausedState else "Stopped"
+        pad = getattr(self, "_nu_pad", None)
+        if self.radio is not None:
+            titel, artiest, album, kunst = self.radio.name, self.radio_title, "", ""
+        elif pad:
+            n = self.nummer(pad)
+            titel, artiest, album, kunst = n.toon_titel, n.toon_artiest, n.album or "", self._mpris_hoes(pad)
+        else:
+            titel = artiest = album = kunst = ""
+        heeft = len(self.wachtrij) > 0 and self.radio is None
+        self.mpris.zet(status=status, titel=titel, artiest=artiest, album=album, kunst=kunst,
+                       volgende=heeft, vorige=heeft)
+
+    def _mpris_hoes(self, pad: str) -> str:
+        """The album picture as a file, for MPRIS (a cover.jpg next to it, or the one inside the song, saved once)."""
+        if not self.mpris.actief:
+            return ""
+        vorig = getattr(self, "_mpris_hoes_van", None)
+        if vorig and vorig[0] == pad:   # play/pause of the same song: do not read the file again
+            return vorig[1]
+        self._mpris_hoes_van = (pad, self._mpris_hoes_maak(pad))
+        return self._mpris_hoes_van[1]
+
+    def _mpris_hoes_maak(self, pad: str) -> str:
+        map_ = index_pad().parent / "muziek-hoes"
+        naast = mz.hoes_naast(pad)
+        data = None if naast is not None else mz.hoes(pad)
+        doel = map_ / f"{zlib.crc32(pad.encode()):08x}.img" if data else None
+        try:
+            # Only the picture of the song that plays now (a new name for each song: players keep a picture under
+            # its address).
+            for oud in map_.glob("*.img"):
+                if oud != doel:
+                    oud.unlink(missing_ok=True)
+            if naast is not None:
+                return str(naast)
+            if doel is None:
+                return ""
+            map_.mkdir(parents=True, exist_ok=True)
+            if not doel.exists():
+                doel.write_bytes(data)
+        except OSError:
+            return ""
+        return str(doel)
+
+    def _mpris_speel(self) -> None:
+        if self.speler.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
+            self.speel_pauze()
+
+    def _naar_voren(self) -> None:
+        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
 
     def _status(self, status) -> None:
         S = QMediaPlayer.MediaStatus
@@ -2003,6 +2071,7 @@ class Muziek(QWidget):
         for job in self.findChildren(Background):   # also a job whose answer came but whose thread still ends
             job.wait(3000)
         self.speler.stop()
+        self.mpris.stop()
         e.accept()
 
 

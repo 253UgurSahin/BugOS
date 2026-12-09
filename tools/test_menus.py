@@ -430,5 +430,63 @@ klopt(_sb.get("system-lock-screen", "").endswith("?kleur=edeef1") and _sb.get("e
       and "?" not in _sb.get("bugos-files", "?"),
       f"dark mode: start menu line icons are drawn light, app icons keep their colours ({_sb})")
 
+# The media card (step 6): only when something plays; the three buttons send the action with the player's bus name;
+# play/pause shows the new state at once; a click on the cover or title brings the player forward and closes the menu.
+_mv = QQuickView()
+_mv.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
+_mv.setSource(QUrl.fromLocalFile(str(QML)))
+_mv.resize(420, 640)
+_mv.show()
+_mq = _mv.rootObject()
+_basis = {"wifi": True, "bluetooth": False, "spel": False, "donker": False, "volume": 40, "stil": False,
+          "niet_storen": False, "media": None}
+_mq.setProperty("status", _basis)
+_mzet: list = []
+_klaar: list = []
+_mq.zet.connect(lambda wat, waarde, g=_mzet: g.append((wat, waarde)))
+_mq.klaar.connect(lambda g=_klaar: g.append(True))
+wacht(150)
+_kaart = _mq.findChild(QQuickItem, "mediaKaart")
+klopt(_kaart is not None and not _kaart.isVisible(), "media: no card when nothing plays")
+_lied = {"naam": "org.mpris.MediaPlayer2.spotify", "app": "Spotify", "icoon": "", "titel": "Liedje",
+         "artiest": "A, B", "kunst": "", "speelt": True, "kan": True, "volgende": True, "vorige": False,
+         "naar_voren": True}
+_mq.setProperty("status", dict(_basis, media=_lied))
+wacht(150)
+_titel = _mq.findChild(QQuickItem, "mediaTitel")
+_sub = _mq.findChild(QQuickItem, "mediaArtiest")
+_speel = _mq.findChild(QQuickItem, "mediaSpeel")
+klopt(_kaart.isVisible() and _titel.property("text") == "Liedje" and _sub.property("text") == "A, B · Spotify"
+      and _speel.property("naam") in ("Pauze", "Pause"),
+      f"media: the card shows the title, artist and player, and 'Pause' while it plays ({_sub.property('text')})")
+klopt(not _mq.findChild(QQuickItem, "mediaVorige").isEnabled() and _mq.findChild(QQuickItem, "mediaVolgende").isEnabled(),
+      "media: 'previous' is grey when the player cannot go back")
+klik(_mv, _speel)
+klopt(_mzet[-1:] == [("media", "PlayPause:org.mpris.MediaPlayer2.spotify")]
+      and _speel.property("naam") in ("Afspelen", "Play"),
+      f"media: play/pause goes to Spotify and shows 'Play' at once ({_mzet[-1:]})")
+_mq.setProperty("status", dict(_basis, media=dict(_lied, speelt=False)))
+wacht(80)
+klopt(_mq.property("speeltNu") is None and _speel.property("naam") in ("Afspelen", "Play"),
+      "media: once the status says 'paused' the card follows the status again")
+klik(_mv, _mq.findChild(QQuickItem, "mediaVolgende"))
+klopt(_mzet[-1:] == [("media", "Next:org.mpris.MediaPlayer2.spotify")], "media: next goes to Spotify")
+klik(_mv, _mq.findChild(QQuickItem, "mediaVorige"))
+klopt(_mzet[-1:] == [("media", "Next:org.mpris.MediaPlayer2.spotify")], "media: a grey 'previous' does nothing")
+klik(_mv, _titel)
+klopt(_mzet[-1:] == [("media", "Raise:org.mpris.MediaPlayer2.spotify")] and _klaar == [True],
+      "media: a click on the title brings the player forward and closes the menu")
+_mq.setProperty("status", dict(_basis, media=dict(_lied, kan=False)))
+wacht(80)
+klopt(not _speel.isVisible() and _kaart.isVisible(), "media: a player that cannot be controlled: no buttons")
+_mq.setProperty("bewerken", True)
+wacht(50)
+klopt(not _kaart.isVisible(), "media: not while choosing the buttons (pencil)")
+_mv.close()
+_qmain = (QML.parent / "main.qml").read_text(encoding="utf-8")
+_shell = (ROOT / "system_files/usr/share/bugos/shell/Shell.qml").read_text(encoding="utf-8")
+klopt("onKlaar: root.expanded = false" in _qmain and "onKlaar: root.sluitAlles()" in _shell,
+      "media: Plasma and the shell both close the menu after 'bring forward'")
+
 print(f"{fouten} fout(en).")
 sys.exit(1 if fouten else 0)

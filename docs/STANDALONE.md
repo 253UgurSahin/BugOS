@@ -325,8 +325,10 @@ het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._
   achteraan toevoegen, weghalen), door elkaar, herhalen (alles of één), en onderin een balk met hoesje, knoppen,
   tijd en volume (dat klinkt zoals je oor het hoort). Onthoudt de wachtrij en waar je was. Afspelen met
   QtMultimedia; een bestand dat niet speelt wordt overgeslagen met een melding. Mediatoetsen werken als het venster
-  actief is (nog niet systeembreed: geen MPRIS). With playlists and radio, so Elisa is no longer installed or in the
-  Store.
+  actief is. With playlists and radio, so Elisa is no longer installed or in the Store. Music is an MPRIS player on
+  the session bus (`bugos_mpris.py`): the song, its cover and play/pause/next reach the media card in the quick menu
+  (`bugos-start-data --snel` reads every MPRIS player with busctl, also Firefox and Spotify). Test:
+  `tools/test_mpris.py`.
 - Video's: een overzicht van je map Video's met plaatjes (uit de video zelf, in `~/.cache/bugos/video-plaatjes`),
   de duur, een rood streepje tot waar je keek en eronder de map of hoeveel er nog over is; bovenaan een plank
   **Verder kijken**; zoeken en meer mappen. De speler is altijd donker en het beeld vult het venster: de knoppen

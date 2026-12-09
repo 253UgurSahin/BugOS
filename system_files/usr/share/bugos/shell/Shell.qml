@@ -455,6 +455,7 @@ Houder {
             radius: 12
             border.color: root.o.rand
             onZet: (wat, waarde) => root.startData(["--zet", wat, waarde], "snel")
+            onKlaar: root.sluitAlles()
             onOpen: wat => {
                 root.instelling(wat === "instellingen" ? "start" : wat)
                 root.sluitAlles()

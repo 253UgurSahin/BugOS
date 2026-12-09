@@ -582,6 +582,69 @@ klopt(not uit.get("nieuw") and len(uit.get("fouten", [])) == 2,
 uit = json.loads(draai("--naar-map", "wis", str(_bb), str(_bb / "foto.jpg"), env_extra=_py) or "{}")
 klopt("nieuw" not in uit and (_bb / "foto.jpg").exists(), "bureaublad: alleen kopieer of verplaats")
 
+# The media card of the quick menu: what plays, read from the MPRIS players on the session bus (busctl, JSON).
+# Firefox is paused, KDE's browser plug-in shows the same video again, Spotify plays, and one player has no title.
+(NEP / "busctl").write_text(f"""#!{sys.executable}
+import json, sys
+args = sys.argv[1:]
+open({str(LOG)!r}, "a").write("busctl " + " ".join(args) + "\\n")
+def v(t, d):
+    return {{"type": t, "data": d}}
+spelers = {{
+    "org.mpris.MediaPlayer2.firefox.instance_1": ("Paused", {{"xesam:title": v("s", "Een video")}}, "firefox", False),
+    "org.mpris.MediaPlayer2.plasma-browser-integration": ("Paused", {{"xesam:title": v("s", "Een video")}}, "", False),
+    "org.mpris.MediaPlayer2.spotify": ("Playing", {{"xesam:title": v("s", "Liedje"), "xesam:artist": v("as", ["A", "B"]),
+        "mpris:artUrl": v("s", "https://i.scdn.co/image/ab"), "mpris:length": v("x", 200000000)}}, "spotify", True),
+    "org.mpris.MediaPlayer2.leeg": ("Playing", {{}}, "", False),
+}}
+if "ListNames" in args:
+    print(json.dumps(v("as", [["org.freedesktop.DBus", ":1.7", "org.kde.KWin"] + list(spelers)])))
+elif "GetAll" in args:
+    naam, interface = args[args.index("call") + 1], args[-1]
+    status, meta, desktop, volgende = spelers[naam]
+    if interface.endswith(".Player"):
+        props = {{"PlaybackStatus": v("s", status), "Metadata": v("a{{sv}}", meta), "CanControl": v("b", True),
+                  "CanGoNext": v("b", volgende), "CanGoPrevious": v("b", False)}}
+    else:
+        props = {{"Identity": v("s", naam.split(".")[3].title()), "DesktopEntry": v("s", desktop), "CanRaise": v("b", True)}}
+    print(json.dumps(v("a{{sv}}", [props])))
+""")
+(NEP / "busctl").chmod(0o755)
+(apps / "spotify.desktop").write_text("[Desktop Entry]\nType=Application\nName=Spotify\nIcon=spotify-client\n"
+                                       "Exec=spotify\n")
+s = json.loads(draai("--snel"))
+m = s.get("media") or {}
+klopt(m.get("naam") == "org.mpris.MediaPlayer2.spotify" and m.get("titel") == "Liedje" and m.get("artiest") == "A, B"
+      and m.get("speelt") is True and m.get("app") == "Spotify" and m.get("icoon") == "spotify-client"
+      and m.get("kunst") == "https://i.scdn.co/image/ab" and m.get("volgende") is True and m.get("vorige") is False
+      and m.get("naar_voren") is True,
+      f"media: the player that plays wins over a paused one; artists, cover, app name and icon from its .desktop ({m})")
+LOG.write_text("")
+s = json.loads(draai("--zet", "media", "PlayPause:org.mpris.MediaPlayer2.spotify"))
+klopt("busctl --user --timeout=2 call org.mpris.MediaPlayer2.spotify /org/mpris/MediaPlayer2 "
+      "org.mpris.MediaPlayer2.Player PlayPause" in logboek(), "media: play/pause goes to that player")
+LOG.write_text("")
+draai("--zet", "media", "Raise:org.mpris.MediaPlayer2.spotify")
+klopt("org.mpris.MediaPlayer2.spotify /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2 Raise" in logboek(),
+      "media: 'bring forward' goes to the player itself (org.mpris.MediaPlayer2.Raise)")
+LOG.write_text("")
+draai("--zet", "media", "Quit:org.mpris.MediaPlayer2.spotify")
+draai("--zet", "media", "PlayPause:org.kde.KWin")
+draai("--zet", "media", "PlayPause:org.mpris.MediaPlayer2.x;rm -rf ~")
+klopt(not any(r.endswith((" Quit", " PlayPause")) for r in logboek().splitlines()),
+      "media: only play/pause, next, previous and raise, and only to an MPRIS player")
+# Only Firefox (paused) and its double: one card, for Firefox.
+(NEP / "busctl").write_text((NEP / "busctl").read_text().replace('"org.mpris.MediaPlayer2.spotify": ("Playing"',
+                                                                 '"org.mpris.MediaPlayer2.spotify": ("Stopped"'))
+m = json.loads(draai("--snel")).get("media") or {}
+klopt(m.get("naam") == "org.mpris.MediaPlayer2.firefox.instance_1" and m.get("speelt") is False
+      and m.get("artiest") == "" and m.get("app") == "Firefox",
+      f"media: nothing plays: the paused player, not its double from the browser plug-in ({m})")
+(NEP / "busctl").write_text("#!/usr/bin/bash\nexit 1\n")
+klopt(json.loads(draai("--snel")).get("media") is None, "media: no session bus: no card")
+s = json.loads(draai("--snel", env_extra={"BUGOS_SNEL_VOORBEELD": "1"}))
+klopt((s.get("media") or {}).get("titel") == "Zomeravond", "media: the example status has a song (for pictures)")
+
 shutil.rmtree(TMP, ignore_errors=True)
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")

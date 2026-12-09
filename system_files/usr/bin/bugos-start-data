@@ -10,6 +10,7 @@ Het startmenu op de taakbalk (QML) roept dit aan en krijgt JSON terug.
   bugos-start-data --snel          -> status voor het snelmenu
   bugos-start-data --tray          -> korte status voor een taakbalk-icoontje (internet, volume, batterij)
   bugos-start-data --zet <wat> <waarde>  -> snelmenu-knop omzetten
+                                   (media: '<PlayPause|Next|Previous|Raise>:<MPRIS bus name>')
   bugos-start-data --actie <pad> <actie>   -> een eigen actie van een app starten (Firefox: new-private-window)
   bugos-start-data --vastzetten <id>       -> app vastmaken aan Start (en daarna de gegevens, zoals zonder opties)
   bugos-start-data --losmaken <id>         -> app losmaken van Start (idem)
@@ -838,12 +839,131 @@ def wifi_netwerk() -> str:
     return ""
 
 
+# ---------------------------------------------------------------- media (MPRIS) ----
+# What plays now, for the media card in the quick menu: every player on the session bus that speaks MPRIS
+# (org.mpris.MediaPlayer2.*): Firefox, Spotify, VLC, Chrome and our own Music. Read with busctl (systemd), which
+# gives JSON; one short timeout per call, so a player that hangs does not hold up the menu.
+MPRIS = "org.mpris.MediaPlayer2."
+MPRIS_NAAM = re.compile(r"^org\.mpris\.MediaPlayer2\.[A-Za-z0-9_.\-]+$")
+MEDIA_ACTIES = ("PlayPause", "Next", "Previous", "Raise")
+
+
+def _bus(*args: str) -> list:
+    """busctl --user --json=short <args>: the values of the answer (one JSON object per line)."""
+    uit = []
+    for regel in draai("busctl", "--user", "--json=short", "--timeout=1", *args).splitlines():
+        try:
+            uit.append(json.loads(regel))
+        except ValueError:
+            continue
+    return uit
+
+
+def _uitpakken(waarde):
+    """busctl writes every value as {"type": ..., "data": ...}; a dict of variants (a{sv}) also inside."""
+    if isinstance(waarde, dict) and set(waarde) == {"type", "data"}:
+        return _uitpakken(waarde["data"])
+    if isinstance(waarde, dict):
+        return {k: _uitpakken(v) for k, v in waarde.items()}
+    return waarde
+
+
+def _alle_eigenschappen(naam: str, interface: str) -> dict:
+    antwoord = _bus("call", naam, "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "GetAll", "s",
+                    interface)
+    try:
+        props = antwoord[0]["data"][0]
+    except (IndexError, KeyError, TypeError):
+        return {}
+    return _uitpakken(props) if isinstance(props, dict) else {}
+
+
+def _app_van(desktop: str) -> tuple[str, str]:
+    """(name, icon) of a player's .desktop file ('firefox', 'spotify'), or ('', '') when it is not there."""
+    if not desktop or "/" in desktop:
+        return "", ""
+    for m in app_mappen():
+        pad = m / f"{desktop}.desktop"
+        if pad.is_file():
+            cp = configparser.RawConfigParser(strict=False, interpolation=None)
+            cp.optionxform = str
+            try:
+                cp.read(pad, encoding="utf-8")
+                d = cp["Desktop Entry"]
+            except (configparser.Error, UnicodeDecodeError, OSError, KeyError):
+                return "", ""
+            return d.get(f"Name[{TAAL}]") or d.get("Name", ""), d.get("Icon", "")
+    return "", ""
+
+
+def media_status() -> dict | None:
+    """The player for the media card: one that plays, else one that is paused; None when nothing has a song."""
+    if not shutil.which("busctl"):
+        return None
+    try:
+        namen = _bus("call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                     "ListNames")[0]["data"][0]
+    except (IndexError, KeyError, TypeError):
+        return None
+    beste: tuple[int, dict] | None = None
+    gezien = set()
+    for naam in sorted(n for n in namen if isinstance(n, str) and MPRIS_NAAM.match(n)):
+        p = _alle_eigenschappen(naam, MPRIS + "Player")
+        status = p.get("PlaybackStatus")
+        meta = p.get("Metadata") if isinstance(p.get("Metadata"), dict) else {}
+        titel = str(meta.get("xesam:title") or "").strip()
+        if status not in ("Playing", "Paused") or not titel:
+            continue
+        artiest = meta.get("xesam:artist")
+        artiest = ", ".join(a for a in artiest if isinstance(a, str)) if isinstance(artiest, list) else str(artiest or "")
+        # The browser plug-in of KDE shows the same song a second time: once is enough.
+        if (titel, artiest) in gezien:
+            continue
+        gezien.add((titel, artiest))
+        rang = 0 if status == "Playing" else 1
+        if beste is not None and beste[0] <= rang:
+            continue
+        root = _alle_eigenschappen(naam, MPRIS[:-1])
+        app_naam, icoon = _app_van(str(root.get("DesktopEntry") or ""))
+        kunst = str(meta.get("mpris:artUrl") or "")
+        beste = (rang, {
+            "naam": naam,
+            "app": app_naam or str(root.get("Identity") or ""),
+            "icoon": icoon,
+            "titel": titel,
+            "artiest": artiest.strip(),
+            # Only a picture on this computer or over https (Spotify's covers); nothing else for the menu to fetch.
+            "kunst": kunst if kunst.startswith(("file:///", "https://")) else "",
+            "speelt": status == "Playing",
+            "kan": p.get("CanControl", True) is not False,
+            "volgende": p.get("CanGoNext") is True,
+            "vorige": p.get("CanGoPrevious") is True,
+            "naar_voren": root.get("CanRaise") is True,
+        })
+    return beste[1] if beste else None
+
+
+def media_zet(waarde: str) -> None:
+    """'PlayPause:org.mpris.MediaPlayer2.x' and the like: send it to that player, then wait a moment so that the
+    status we print afterwards already shows the change."""
+    actie, _, naam = waarde.partition(":")
+    if actie not in MEDIA_ACTIES or not MPRIS_NAAM.match(naam):
+        return
+    interface = MPRIS[:-1] if actie == "Raise" else MPRIS + "Player"
+    draai("busctl", "--user", "--timeout=2", "call", naam, "/org/mpris/MediaPlayer2", interface, actie)
+    if actie != "Raise":
+        time.sleep(0.3)
+
+
 def snel_status() -> dict:
     if os.environ.get("BUGOS_SNEL_VOORBEELD"):  # voor foto's en tests: niets aan de computer vragen
         return {"wifi": True, "bluetooth": False, "spel": False,
                 "wifi_naam": "Thuis", "donker": is_donker(), "nachtlicht": False, "internet": "wifi",
                 "volume": 60, "stil": False, "niet_storen": False,
-                "helderheid": 70, "batterij": 76, "laadt": False, "verborgen": snel_verborgen()}
+                "helderheid": 70, "batterij": 76, "laadt": False, "verborgen": snel_verborgen(),
+                "media": {"naam": "org.mpris.MediaPlayer2.bugos_muziek", "app": t("Muziek", "Music"),
+                          "icoon": "bugos-muziek", "titel": "Zomeravond", "artiest": "De Speeltuin", "kunst": "",
+                          "speelt": True, "kan": True, "volgende": True, "vorige": True, "naar_voren": True}}
     s: dict = {}
     # Geen wifi in deze computer (een pc aan een kabel)? Dan geen tegel, ook al zegt nmcli 'enabled' (U111).
     # Lukt nmcli (nog) niet, net na het inloggen: dan zoals Instellingen gewoon aannemen dat er wifi is (U123).
@@ -885,6 +1005,7 @@ def snel_status() -> dict:
     s["helderheid"] = helderheid()
     s["batterij"], s["laadt"] = batterij()
     s["verborgen"] = snel_verborgen()
+    s["media"] = media_status()
     return s
 
 
@@ -1011,6 +1132,8 @@ def snel_zet(wat: str, waarde: str) -> None:
               "org.kde.KWin.reconfigure")
     elif wat == "verborgen":
         snel_verbergen(waarde)
+    elif wat == "media":
+        media_zet(waarde)
     elif wat == "niet_storen":
         if aan:
             draai("kwriteconfig6", "--file", "plasmanotifyrc", "--group", "DoNotDisturb", "--key", "Until", "--notify",

@@ -230,6 +230,11 @@ jobs:
       - name: Muziek testen (gegevens uit mp3/flac/opus/m4a/wav, bibliotheek, albums, wachtrij, door elkaar, herhalen, afspelen)
         # Zonder PipeWire-daemon loopt QAudioOutput vast; de PulseAudio-weg speelt stil af zonder geluidskaart.
         run: QT_QPA_PLATFORM=offscreen QT_AUDIO_BACKEND=pulseaudio python3 tools/test_muziek.py
+      # MPRIS on its own D-Bus (dbus-run-session, read with busctl): what plays for the quick menu's media card.
+      - name: Test MPRIS (Music on the session bus, the quick menu's media card reads and controls it)
+        run: |
+          sudo apt-get install -y -qq dbus >/dev/null
+          QT_QPA_PLATFORM=offscreen QT_AUDIO_BACKEND=pulseaudio python3 tools/test_mpris.py
       - name: Video's testen (overzicht met plaatjes, afspelen, ondertitels srt/vtt, verder kijken, volgende aflevering, volledig scherm)
         run: |
           # ffmpeg maakt de echte (kleine) testvideo's; afspelen doet de FFmpeg die in PySide6 zit.

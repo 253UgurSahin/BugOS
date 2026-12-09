@@ -5,6 +5,8 @@
 // Dark, Night light, Game mode) with the name below, then a card with the volume and (on a laptop) brightness
 // sliders, and at the bottom the battery, the pencil (choose which buttons you see) and the gear (Settings).
 // Right-click (or press and hold) a round button to open its settings page; clicking the speaker mutes or unmutes.
+// When something plays (any MPRIS player: Music, Firefox, Spotify, ...) a media card sits above the sliders: the cover,
+// the title and artist, and previous / play-pause / next. Clicking the cover or the title brings the player forward.
 // Only plain QtQuick, so it can be tested outside Plasma. The shell (Shell.qml) and Plasma (main.qml) both use
 // this file.
 
@@ -27,16 +29,19 @@ Rectangle {
     property Component icoonTekenaar: Image {
         property string naam: ""
         property bool wit: false
+        property bool eigen: false   // an app's own (coloured) icon: keep its colours
         // '?wit': de schil (bugos-shell, Pictogram in main.cpp) kleurt het pictogram dan wit, zonder shader.
         // '?kleur=': the lines in the menu's text colour (light on dark). The colour in the URL also makes a switch
         // between light and dark load the icon again (a QML Image keeps a picture under its URL).
-        source: naam === "" ? "" : "image://icon/" + naam + (wit ? "?wit" : "?kleur=" + String(snel.tekst).slice(-6))
+        source: naam === "" ? "" : "image://icon/" + naam
+            + (wit ? "?wit" : eigen ? "" : "?kleur=" + String(snel.tekst).slice(-6))
         sourceSize.width: width * 2
         sourceSize.height: height * 2
     }
 
     signal zet(string wat, string waarde)
     signal open(string wat)   // "instellingen" of een pagina: wifi, bluetooth, geluid, meldingen, scherm, energie
+    signal klaar()            // close the menu (after bringing a player forward)
 
     // Nog geen status binnen? Dan zeggen we dat, in plaats van grijze knoppen.
     readonly property bool leeg: Object.keys(status).length === 0
@@ -58,6 +63,21 @@ Rectangle {
         verborgenNu = lijst
         zet("verborgen", lijst.join(","))
     }
+    // The player of the media card (bugos-start-data: media), or null. Play/pause shows at once (speeltNu) until the
+    // status says the same.
+    readonly property var media: status.media && typeof status.media === "object" && status.media.titel
+                                 ? status.media : null
+    property var speeltNu: null
+    readonly property bool speelt: speeltNu !== null ? speeltNu : (media !== null && media.speelt === true)
+    onMediaChanged: if (media === null || media.speelt === speeltNu) speeltNu = null
+    function mediaDoe(actie) {
+        if (media === null)
+            return
+        if (actie === "PlayPause")
+            speeltNu = !speelt
+        zet("media", actie + ":" + media.naam)
+    }
+
     // Dicht en weer open: niet meer in de aanpasstand.
     onVisibleChanged: if (!visible) bewerken = false
 
@@ -151,6 +171,148 @@ Rectangle {
                 wrapMode: Text.WordWrap
                 color: snel.tekst2
                 font.pixelSize: Math.round(snel.o.letterKlein * snel.schaal)
+            }
+
+            // What plays now (step 6): the cover, the title and artist, and the three buttons.
+            Rectangle {
+                id: mediaKaart
+                objectName: "mediaKaart"
+                Layout.fillWidth: true
+                visible: snel.media !== null && !snel.bewerken
+                implicitHeight: 64
+                radius: snel.o.rKaart
+                color: snel.o.knop
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 10
+                    spacing: 6
+
+                    // The cover and the names: a click brings the player forward (when it can).
+                    AbstractButton {
+                        id: naarSpeler
+                        objectName: "mediaNaarVoren"
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.topMargin: 8
+                        Layout.bottomMargin: 8
+                        enabled: snel.media !== null && snel.media.naar_voren === true
+                        hoverEnabled: true
+                        readonly property string speler: snel.media ? (snel.media.app || snel.media.titel) : ""
+                        Accessible.name: snel.tr(speler + " openen", "Open " + speler)
+                        Accessible.description: snel.media ? snel.media.titel + (snel.media.artiest ? ", " + snel.media.artiest : "") : ""
+                        onClicked: { snel.mediaDoe("Raise"); snel.klaar() }
+                        Keys.onReturnPressed: clicked()
+                        Keys.onEnterPressed: clicked()
+                        background: Rectangle {
+                            radius: 8
+                            color: naarSpeler.enabled && (naarSpeler.hovered || naarSpeler.visualFocus) ? snel.o.knopHover : "transparent"
+                            border.width: naarSpeler.visualFocus ? 2 : 0   // only from the keyboard, not after a click
+                            border.color: snel.rood
+                        }
+                        contentItem: RowLayout {
+                            spacing: 10
+                            // The cover; without one (or until it loads) the player's own icon on a tile.
+                            Rectangle {
+                                Layout.preferredWidth: 48
+                                Layout.preferredHeight: 48
+                                Layout.leftMargin: 0
+                                radius: snel.o.rKnop
+                                color: snel.o.vlak
+                                Image {
+                                    id: hoes
+                                    objectName: "mediaHoes"
+                                    anchors.fill: parent
+                                    source: snel.media ? snel.media.kunst : ""
+                                    sourceSize.width: 96
+                                    sourceSize.height: 96
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    visible: status === Image.Ready
+                                }
+                                // Round corners for the cover: the four corners painted over in the colour behind it.
+                                // (A Canvas works with every renderer, also without a graphics card; a mask effect
+                                // does not.)
+                                Canvas {
+                                    id: hoeken
+                                    anchors.fill: parent
+                                    visible: hoes.visible
+                                    readonly property color achter: naarSpeler.enabled && (naarSpeler.hovered || naarSpeler.visualFocus)
+                                                                    ? snel.o.knopHover : snel.o.knop
+                                    readonly property real r: parent.radius
+                                    onAchterChanged: requestPaint()
+                                    onRChanged: requestPaint()
+                                    onPaint: {
+                                        const c = getContext("2d")
+                                        c.reset()
+                                        c.fillStyle = achter
+                                        c.fillRule = Qt.OddEvenFill   // the rectangle minus the rounded one
+                                        c.beginPath()
+                                        c.rect(0, 0, width, height)
+                                        c.roundedRect(0, 0, width, height, r, r)
+                                        c.fill()
+                                    }
+                                }
+                                Loader {
+                                    anchors.centerIn: parent
+                                    width: 26; height: 26
+                                    visible: hoes.status !== Image.Ready
+                                    sourceComponent: snel.icoonTekenaar
+                                    onLoaded: {
+                                        if (item.hasOwnProperty("eigen")) item.eigen = Qt.binding(() => !!(snel.media && snel.media.icoon))
+                                        item.naam = Qt.binding(() => snel.media && snel.media.icoon ? snel.media.icoon : "audio-x-generic")
+                                    }
+                                }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 1
+                                Label {
+                                    objectName: "mediaTitel"
+                                    Layout.fillWidth: true
+                                    text: snel.media ? snel.media.titel : ""
+                                    elide: Text.ElideRight
+                                    font.pixelSize: Math.round(13 * snel.schaal)
+                                    font.weight: Font.DemiBold
+                                    color: snel.tekst
+                                }
+                                Label {
+                                    objectName: "mediaArtiest"
+                                    Layout.fillWidth: true
+                                    // The artist, and the player when it is not obvious (Firefox, Spotify).
+                                    text: !snel.media ? "" : [snel.media.artiest, snel.media.app].filter(x => !!x).join(" · ")
+                                    visible: text !== ""
+                                    elide: Text.ElideRight
+                                    font.pixelSize: Math.round(12 * snel.schaal)
+                                    color: snel.tekst2
+                                }
+                            }
+                        }
+                    }
+
+                    MediaKnop {
+                        objectName: "mediaVorige"
+                        actie: "Previous"; icoon: "media-skip-backward"
+                        naam: snel.tr("Vorige", "Previous")
+                        visible: snel.media !== null && snel.media.kan !== false
+                        enabled: snel.media !== null && snel.media.vorige === true
+                    }
+                    MediaKnop {
+                        objectName: "mediaSpeel"
+                        actie: "PlayPause"; groot: true
+                        icoon: snel.speelt ? "media-playback-pause" : "media-playback-start"
+                        naam: snel.speelt ? snel.tr("Pauze", "Pause") : snel.tr("Afspelen", "Play")
+                        visible: snel.media !== null && snel.media.kan !== false
+                    }
+                    MediaKnop {
+                        objectName: "mediaVolgende"
+                        actie: "Next"; icoon: "media-skip-forward"
+                        naam: snel.tr("Volgende", "Next")
+                        visible: snel.media !== null && snel.media.kan !== false
+                        enabled: snel.media !== null && snel.media.volgende === true
+                    }
+                }
             }
 
             // Volume en (op een laptop) de helderheid van het scherm, samen op een kaart (step 6)
@@ -275,7 +437,7 @@ Rectangle {
                     color: snel.bewerken ? snel.rood
                          : (potlood.hovered || potlood.activeFocus ? snel.o.knopHover : "transparent")
                     border.width: potlood.activeFocus ? 2 : 0
-                    border.color: snel.bewerken ? snel.tekst : snel.rood
+                    border.color: snel.bewerken ? "white" : snel.rood   // white on the red 'Done', like a red tile
                 }
                 contentItem: Item {
                     Loader {
@@ -426,6 +588,56 @@ Rectangle {
                 border.width: schuif.activeFocus ? 2 : 0
                 border.color: snel.rood
                 Behavior on width { NumberAnimation { duration: 90 } }
+            }
+        }
+    }
+
+    // A button of the media card: previous and next are quiet, play/pause is a red circle with a white icon.
+    component MediaKnop: AbstractButton {
+        id: mk
+        property string actie
+        property string icoon
+        property string naam
+        property bool groot: false
+        implicitWidth: groot ? 38 : 32
+        implicitHeight: implicitWidth
+        Layout.alignment: Qt.AlignVCenter
+        hoverEnabled: true
+        Accessible.name: naam
+        ToolTip.visible: hovered
+        ToolTip.text: naam
+        ToolTip.delay: 500
+        onClicked: snel.mediaDoe(actie)
+        Keys.onReturnPressed: clicked()
+        Keys.onEnterPressed: clicked()
+        scale: pressed ? 0.94 : 1.0
+        Behavior on scale { NumberAnimation { duration: 90 } }
+        background: Rectangle {
+            radius: width / 2
+            color: mk.groot ? (mk.hovered ? snel.o.accentHover : snel.rood)
+                 : (mk.hovered || mk.visualFocus ? snel.o.knopHover : "transparent")
+            // A red ring around the button that has the keyboard focus (not after a click); around the red one with a
+            // gap, so that it stays visible (the same as the main buttons in the apps).
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: mk.groot ? -3 : 0
+                radius: width / 2
+                color: "transparent"
+                visible: mk.visualFocus
+                border.width: 2
+                border.color: snel.rood
+            }
+        }
+        contentItem: Item {
+            opacity: mk.enabled ? 1 : 0.4
+            Loader {
+                anchors.centerIn: parent
+                width: mk.groot ? 18 : 16; height: width
+                sourceComponent: snel.icoonTekenaar
+                onLoaded: {
+                    if (item.hasOwnProperty("wit")) item.wit = mk.groot   // first: then the icon loads only once
+                    item.naam = Qt.binding(() => mk.icoon)
+                }
             }
         }
     }

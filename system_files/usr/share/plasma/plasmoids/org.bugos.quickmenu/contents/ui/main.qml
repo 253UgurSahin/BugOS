@@ -107,12 +107,14 @@ PlasmoidItem {
         icoonTekenaar: Kirigami.Icon {
             property string naam: ""
             property bool wit: false
+            property bool eigen: false   // an app's own icon (media card): Kirigami keeps its colours anyway
             source: naam
             isMask: wit
             // Wit op een rode (aan) tegel, anders gewoon de tekstkleur (zoals overal).
             color: wit ? "white" : Kirigami.Theme.textColor
         }
         onZet: (wat, waarde) => root.voerUit("bugos-start-data --zet " + root.aanhalen(wat) + " " + root.aanhalen(waarde))
+        onKlaar: root.expanded = false
         onOpen: wat => {
             // "instellingen" = de startpagina van BugOS Instellingen, anders één pagina (wifi, geluid, ...).
             // Via bugos-start-data (zoals het startmenu): dat start Instellingen los van Plasma, zodat het
