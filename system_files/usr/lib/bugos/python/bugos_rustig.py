@@ -46,7 +46,7 @@ def stijl() -> str:
         QPushButton#tekstknop:disabled {{ color: {K['tekst3']}; }}
         QPushButton#tekstknop[rood="true"] {{ color: {K['accent_gekozen']}; }}
         QPushButton#tekstknop:focus {{ border: none; text-decoration: underline; color: {K['tekst']}; }}
-        QFrame#toast {{ background: #16171C; border-radius: {px(18)}px; }}
+        QFrame#toast {{ background: #16171C; border-radius: {px(17)}px; }}
         QLabel#toasttekst {{ color: #FFFFFF; font-size: {px(12)}px; background: transparent; }}
     """ + TekstTabs.stijl()
 
@@ -162,8 +162,9 @@ class Toast(QFrame):
     def __init__(self, ouder: QWidget):
         super().__init__(ouder)
         self.setObjectName("toast")
+        self.setFixedHeight(px(36))   # the radius is half of it: a pill
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(px(14), px(9), px(16), px(9))
+        lay.setContentsMargins(px(14), 0, px(16), 0)
         lay.setSpacing(px(8))
         self.vink = QLabel()
         self.vink.setPixmap(lijn_icoon("vink", "#3FD17F", 14, gekozen=None).pixmap(px(14), px(14)))
