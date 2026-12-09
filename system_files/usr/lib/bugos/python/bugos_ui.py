@@ -24,10 +24,10 @@ import re
 from collections.abc import Sequence
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QRect, QSize, Qt
-from PySide6.QtGui import (QColor, QFont, QFontDatabase, QGuiApplication, QIcon, QIconEngine, QPainter, QPalette,
+from PySide6.QtCore import QByteArray, QEvent, QObject, QRect, QRectF, QSize, Qt
+from PySide6.QtGui import (QColor, QFont, QFontDatabase, QGuiApplication, QIcon, QIconEngine, QPainter, QPalette, QPen,
                            QPixmap)
-from PySide6.QtWidgets import QApplication, QLabel, QStyleOption, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QStyleOption, QWidget
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "bugos"
 
@@ -232,7 +232,7 @@ QPushButton:focus {{ border: 2px solid {k['accent']}; padding: 5px 15px; }}
 QPushButton:disabled {{ color: {k['tekst3']}; }}
 QPushButton[soort="hoofd"] {{ background: {k['knop_hoofd']}; color: {k['accent_tekst']}; }}
 QPushButton[soort="hoofd"]:hover {{ background: {k['knop_hoofd_hover']}; }}
-QPushButton[soort="hoofd"]:focus {{ border: 2px solid {k['tekst']}; }}
+QPushButton[soort="hoofd"]:focus {{ border: 2px solid transparent; }}
 QPushButton[soort="hoofd"]:disabled {{ background: {k['knop']}; color: {k['tekst3']}; }}
 QPushButton[soort="stil"] {{ background: transparent; color: {k['tekst2']}; }}
 QPushButton[soort="stil"]:hover {{ background: {k['knop']}; color: {k['tekst']}; }}
@@ -495,6 +495,98 @@ def luister(naam: str, venster: QWidget) -> None:
     venster._een_server = server
 
 
+# ============================================================ focus ring ===
+# The red main button (soort='hoofd') with the keyboard focus gets a red ring around it, with a small gap, like the
+# round buttons in the menus. A border on the button itself was a dark line right on the red (light theme), and Qt
+# showed it after every mouse click too. The ring only comes with the keyboard (Tab, Shift+Tab, a shortcut), as
+# :focus-visible on the web; the style sheet keeps the button itself as it is (hoofd:focus has a transparent border).
+# The ring is a see-through layer next to the button (in its parent), not a QGraphicsEffect: painting after
+# drawSource() in a Python effect crashes PySide when the window is grabbed.
+_TOETSENBORD = (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason, Qt.FocusReason.ShortcutFocusReason)
+_TERUG = (Qt.FocusReason.ActiveWindowFocusReason, Qt.FocusReason.PopupFocusReason)
+_RING_RUIMTE = 5   # the layer is this much larger than the button on every side: 2 px gap, 2 px ring, 1 px air
+
+
+class FocusRing(QWidget):
+    """A 2 px ring in the accent colour 2 px outside a button (round like the button). Clicks go through it."""
+
+    def __init__(self, knop: QWidget):
+        super().__init__(knop.parentWidget())
+        self.knop = knop
+        self.setObjectName("bugos_focus_ring")
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.volg()
+        self.show()
+
+    def volg(self) -> None:
+        r = _RING_RUIMTE
+        self.setGeometry(self.knop.geometry().adjusted(-r, -r, r, r))
+        self.setVisible(self.knop.isVisible())
+        self.raise_()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802 (Qt name)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(K.get("accent", "#DE2F3E")), 2))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        r = QRectF(self.rect()).adjusted(2, 2, -2, -2)   # the middle of the 2 px line, 3 px outside the button
+        straal = min(r.height() / 2, 23.0)               # the buttons are pills (16 px, a large one 20 px) + the gap
+        p.drawRoundedRect(r, straal, straal)
+        p.end()
+
+
+class _FocusRingWacht(QObject):
+    """App-wide: puts the ring on a main button that gets the focus from the keyboard, and takes it off again."""
+
+    _VOLGEN = (QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.Hide)
+
+    def __init__(self, ouder: QObject):
+        super().__init__(ouder)
+        self.ring: FocusRing | None = None
+
+    def _weg(self) -> None:
+        import shiboken6
+        if self.ring is not None and shiboken6.isValid(self.ring):   # gone with a window that closed: nothing to do
+            self.ring.hide()
+            self.ring.deleteLater()
+        self.ring = None
+
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802 (Qt name)
+        soort = e.type()
+        if soort in self._VOLGEN:
+            if self.ring is not None and obj is self.ring.knop:
+                import shiboken6
+                if shiboken6.isValid(self.ring):
+                    self.ring.volg()
+            return False
+        if soort not in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
+            return False
+        if not isinstance(obj, QPushButton) or obj.property("soort") != "hoofd":
+            return False
+        if soort == QEvent.Type.FocusIn:
+            # Back in the window (or a menu closed): the ring again if the keyboard had put it there.
+            wil = e.reason() in _TOETSENBORD or (e.reason() in _TERUG and obj.property("bugos_ring") is True)
+            obj.setProperty("bugos_ring", wil)
+            self._weg()
+            if wil and obj.parentWidget() is not None:
+                self.ring = FocusRing(obj)
+        else:
+            if e.reason() not in _TERUG:
+                obj.setProperty("bugos_ring", False)
+            if self.ring is not None and self.ring.knop is obj:
+                self._weg()
+        return False
+
+
+def focus_ring_aan(app: QApplication) -> None:
+    """The keyboard focus ring for main buttons in this app (maak_app does this)."""
+    if app.property("bugos_focus_ring") is None:
+        wacht = _FocusRingWacht(app)
+        app.installEventFilter(wacht)
+        app.setProperty("bugos_focus_ring", True)
+
+
 def maak_app(naam: str, bureaublad_bestand: str, args: Sequence[str], een_keer: bool = False) -> QApplication:
     """Maak de QApplication met de BugOS-stijl (licht of donker, vanzelf).
     een_keer: is het programma al open, dan komt dat venster naar voren en stopt deze start (U208)."""
@@ -532,6 +624,7 @@ def maak_app(naam: str, bureaublad_bestand: str, args: Sequence[str], een_keer: 
     f.setPixelSize(px(14))
     app.setFont(f)
     app.setStyleSheet(_stijlblad(K))
+    focus_ring_aan(app)
     # De teksten van BugOS zijn Nederlands of Engels, dus van links naar rechts. Zonder dit draait Qt het hele
     # venster om zodra KDE een Arabische vertaling laadt: pijlen en schuifjes de verkeerde kant op (U275).
     app.setLayoutDirection(Qt.LayoutDirection.LeftToRight)

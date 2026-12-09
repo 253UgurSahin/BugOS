@@ -2565,7 +2565,7 @@ class Winkel(Venster):
         self.setStyleSheet(f"""
             QFrame#appkaart QPushButton[soort="hoofd"] {{ background: {K['tekst']}; color: {K['achter']}; }}
             QFrame#appkaart QPushButton[soort="hoofd"]:hover {{ background: {K['tekst2']}; }}
-            QFrame#appkaart QPushButton[soort="hoofd"]:focus {{ border: 2px solid {K['accent']}; }}
+            QFrame#appkaart QPushButton[soort="hoofd"]:focus {{ border: 2px solid transparent; }}
             QFrame#appkaart QPushButton[soort="rand"] {{ background: {K['knop']}; border: none; color: {K['tekst']}; }}
             QFrame#appkaart QPushButton[soort="rand"]:hover {{ background: {K['knop_hover']}; }}
             QFrame#appkaart QPushButton[soort="rand"]:focus {{ border: 2px solid {K['accent']}; }}

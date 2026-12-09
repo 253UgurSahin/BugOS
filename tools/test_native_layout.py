@@ -1107,5 +1107,54 @@ klopt(not _d08, "D08: wifi, bluetooth, printers en programma's tonen hun voorbee
 klopt(any(x[2].startswith("Logitech mouse") for x in _talen["en"]),
       "D08: de voorbeeldmuis heet 'Logitech mouse' op het Engelse scherm")
 
+# The focus ring of the red main button (2026-12): a red ring with a gap around it when you Tab to it, nothing after a
+# mouse click (a border right on the red was a dark line in the light theme, and it also stayed after every click).
+from PySide6.QtWidgets import QHBoxLayout, QPushButton  # noqa: E402
+
+_fw = QWidget()
+_fl = QHBoxLayout(_fw)
+_fl.setContentsMargins(20, 20, 20, 20)
+_fveld = QLineEdit()
+_fl.addWidget(_fveld)
+_fknop = QPushButton("Installeren")
+_fknop.setProperty("soort", "hoofd")
+_fknop.setMinimumHeight(32)
+_fl.addWidget(_fknop)
+_fw.show()
+_fveld.setFocus()
+verwerk()
+QTest.keyClick(_fveld, Qt.Key.Key_Tab)
+verwerk()
+
+
+def _ring():
+    return next((r for r in _fw.findChildren(bugos_ui.FocusRing) if r.isVisible()), None)
+
+
+_r = _ring()
+_beeld = _fw.grab().toImage()
+_g = _fknop.geometry()
+_rand = _beeld.pixelColor(_g.center().x(), _g.top() - 3)     # on the ring: 3 px above the button
+_gat = _beeld.pixelColor(_g.center().x(), _g.top() - 1)      # the gap between ring and button
+klopt(QApplication.focusWidget() is _fknop and _r is not None and _r.geometry() == _g.adjusted(-5, -5, 5, 5)
+      and abs(_rand.red() - QColor(K["accent"]).red()) < 40 and _rand.green() < 120
+      and _gat.name() != _rand.name(),
+      f"focus ring: Tab to the red button: a red ring 2 px outside it, with a gap ({_rand.name()}, {_gat.name()})")
+QTest.keyClick(_fknop, Qt.Key.Key_Backtab)
+verwerk()
+klopt(_ring() is None, "focus ring: gone when the focus leaves the button")
+QTest.mouseClick(_fknop, Qt.MouseButton.LeftButton)
+verwerk()
+klopt(QApplication.focusWidget() is _fknop and _ring() is None, "focus ring: not after a mouse click")
+QTest.keyClick(_fknop, Qt.Key.Key_Backtab)
+QTest.keyClick(_fveld, Qt.Key.Key_Tab)
+verwerk()
+_fknop.deleteLater()   # the button goes while it has the ring: no crash afterwards
+verwerk()
+QTest.keyClick(_fveld, Qt.Key.Key_A)
+verwerk()
+klopt(_fveld.text() == "a", "focus ring: a button that is removed with its ring does not break the app")
+_fw.close()
+
 print(f"\n{fouten} fout(en).")
 sys.exit(1 if fouten else 0)
