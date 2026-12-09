@@ -319,6 +319,17 @@ v.zoekveld.clear()
 # Albums en artiesten.
 v.toon("albums")
 klopt(v.v_albums.count() == 3 and v.v_albums.item(0).text() == "Album A\nArtiest A", "albums")
+klopt(v.kop_sub["albums"].text().startswith("3 albums · ") and v.k_album_volgorde.nummer() == 1,
+      "albums: the count next to the title, A–Z chosen")
+v.k_album_volgorde.knoppen[2].click()
+klopt([v.v_albums.item(i).text().split("\n")[1] for i in range(3)]
+      == sorted(v.v_albums.item(i).text().split("\n")[1] for i in range(3)), "albums by artist")
+v.k_album_volgorde.knoppen[1].click()
+klopt(v.v_albums.item(0).text() == "Album A\nArtiest A", "back to A–Z")
+_eerst = v.albums[0].nummers[0].pad
+v.album_tekenaar.speel.emit(0)
+klopt(v.wachtrij.huidig == _eerst, "the play button on a cover plays that album")
+v.speler.stop()
 klopt(wacht(lambda: not v._hoes_klok.isActive()), "hoesjes geladen")
 v.open_album(0)
 klopt(v.stapel.currentWidget() is v.p_detail and [n.toon_titel for n in v.m_detail.rijen] == ["Drie", "Twee", "Een"]
@@ -408,7 +419,11 @@ QTest.keyClick(v.v_nummers, Qt.Key.Key_Space)
 klopt(wacht(lambda: v.speler.playbackState() != SPEELT), "spatie: pauze")
 
 # Playlists in the window.
-klopt(list(v.nav) == ["nummers", "albums", "artiesten", "lijsten", "radio", "wachtrij"], "the sidebar: playlists, radio")
+klopt(list(v.nav) == ["nummers", "albums", "artiesten", "radio", "lijsten", "wachtrij"]
+      and v.nav["wachtrij"].parent() is not v.nav["nummers"].parent(),
+      "the sidebar: songs, albums, artists, radio and the playlists; the queue is a button in the player bar")
+klopt(v.k_menu.objectName() == "appmenu" and v.zoekveld.parent().objectName() == "bovenbalk",
+      "the menu top left and the search field in the bar at the top (step 8 design)")
 v.toon("lijsten")
 klopt(v.stapel.currentWidget() is v.p_lijsten and v.lists_empty.isVisibleTo(v) and v.v_lijsten.count() == 0,
       "no playlists: an explanation")
@@ -421,6 +436,8 @@ paden = [n.pad for n in album.nummers]
 antwoorden[:] = ["Mijn lijst"]
 klopt(v.new_playlist(paden[:2]) == "Mijn lijst" and v.v_lijsten.count() == 1 and "Mijn lijst" in
       v.v_lijsten.item(0).text() and "2 nummers" in v.v_lijsten.item(0).text(), "a new playlist with two songs")
+klopt(v.zij_lijsten.count() == 1 and v.zij_lijsten.item(0).text() == "Mijn lijst"
+      and v.kop_sub["lijsten"].text() == "1 afspeellijst", "the new playlist also shows in the sidebar")
 pl_bestand = THUIS / ".config/bugos/playlists/Mijn lijst.m3u8"
 klopt(pl_bestand.is_file() and "#EXTINF:" in pl_bestand.read_text() and "Artiest A - Drie" in pl_bestand.read_text(),
       "an ordinary .m3u8 file, with 'Artist - Title'")
