@@ -1280,8 +1280,8 @@ klopt(_v2.stapel.currentWidget().sleutel == "spelen" and ("Ontwikkelaarsmodus" i
 _upd_teksten = " ".join(w.text() for w in _v2.paginas["updates"].findChildren(_QL))
 klopt("Ontwikkelaarsmodus" not in _upd_teksten and "Developer mode" not in _upd_teksten,
       "Updates gaat alleen over updates (geen ontwikkelaarsmodus meer)")
-_ui_teksten = " ".join(w.text() for w in _v2.paginas["uiterlijk"].findChildren(_QL))
-klopt("startmenu" in _ui_teksten.lower() or "start menu" in _ui_teksten.lower(), "de taakbalk-schakelaars staan bij Uiterlijk")
+_ui_teksten = " ".join(w.text() for w in _v2.paginas["taakbalk"].findChildren(_QL))
+klopt("startmenu" in _ui_teksten.lower() or "start menu" in _ui_teksten.lower(), "the taskbar switches are on the Taskbar page (Appearance > Taskbar)")
 _kde_knoppen = [k.text() for pg in _v2.paginas.values() for k in pg.findChildren(_QPB)
                 if "Meer instellingen" in k.text() or "More settings" in k.text()]
 klopt(not _kde_knoppen, f"geen 'Meer instellingen'-knop naar KDE op de pagina's ({_kde_knoppen})")

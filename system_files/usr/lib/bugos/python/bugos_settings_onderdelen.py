@@ -90,6 +90,18 @@ QPushButton#plaatje {{ background: transparent; border: 2px solid transparent; b
 QPushButton#plaatje:hover {{ border: 2px solid {K['rand_sterk']}; }}
 QPushButton#plaatje:checked {{ border: 2px solid {K['accent']}; }}
 QPushButton#plaatje:focus {{ border: 2px dashed {K['accent']}; }}
+QPushButton#plaatjeplus {{ background: transparent; border: 1px dashed {K['rand_sterk']}; border-radius: 10px;
+    color: {K['tekst3']}; font-size: 22px; font-weight: 300; }}
+QPushButton#plaatjeplus:hover {{ border-color: {K['tekst3']}; color: {K['tekst2']}; }}
+QPushButton#plaatjeplus:focus {{ border: 2px dashed {K['accent']}; }}
+QPushButton#themaplaatje, QPushButton#stijlplaatje {{ background: transparent; border: none; }}
+QPushButton#tekstlink {{ background: transparent; border: none; padding: 2px 0; color: {K['accent_gekozen']};
+    font-size: 13px; }}
+QPushButton#tekstlink:hover {{ text-decoration: underline; }}
+QPushButton#tekstlink:focus {{ border-bottom: 2px solid {K['accent']}; }}
+QFrame#stat {{ background: {K['vlak']}; border: 1px solid {K['rand']}; border-radius: 12px; }}
+QFrame#stat:hover {{ border-color: {K['rand_sterk']}; }}
+QFrame#stat QLabel {{ background: transparent; border: none; }}
 QListWidget#keuzelijst {{ background: {K['vlak']}; border: 1px solid {K['rand']}; border-radius: 12px; padding: 6px;
     outline: 0; font-size: 14px; }}
 QListWidget#keuzelijst::item {{ padding: 6px 12px; border-radius: 10px; color: {K['tekst']}; }}

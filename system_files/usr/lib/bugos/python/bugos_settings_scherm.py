@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
-import os
 import time
 from pathlib import Path
 
 import bugos_config as bi
 import bugos_ui
-from bugos_ui import (Chip, Groep, KeuzeKaart, Knop, Rij, Voortgang, label, leeg_groep, lijn_icoon, schermmaat, sectie,
-                      t)
+from bugos_ui import (Chip, Groep, Kaart, KeuzeKaart, Knop, Rij, Voortgang, label, leeg_groep, lijn_icoon, px,
+                      schermmaat, sectie, t)
 from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, KiesDialoog, Kolommen, Regelaar, dichtstbij,
                                        op_achtergrond, schuifje, tegelijk)
 from bugos_settings_systeem import Schakelaars
-from PySide6.QtCore import QProcess, QSize, Qt, QTimer
-from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import (QButtonGroup, QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout,
+from bugos_settings_taakbalk import VOORBEELD_STAND, samenvatting, taakbalk_stand
+from PySide6.QtCore import QProcess, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import (QButtonGroup, QDialog, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout,
                                QWidget)
 import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
 
@@ -1026,8 +1026,86 @@ class EnergiePagina(Blad):
 PLAATJE = QSize(144, 81)
 # Het plaatje zelf wordt groter gemaakt (en dan door Qt verkleind getekend): scherp op een scherm met 2x scherpte.
 PLAATJE_BRON = QSize(320, 180)
-# De kaarten Licht en Donker worden niet breder dan dit (zo breed als ze bij 100 % altijd waren).
+# The theme pictures are not wider than this (as wide as the Light and Dark cards always were at 100 %).
 THEMA_KAART_MAX = 264
+
+
+class ThemaPlaatje(QPushButton):
+    """A small picture of a theme (step 7): a window with a red bar on the desktop, in light, in dark, or both
+    (automatic: split along the diagonal). Chosen: a red outline."""
+
+    def __init__(self, soort: str, naam: str):
+        super().__init__()
+        self.soort = soort
+        self.setObjectName("themaplaatje")
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAccessibleName(naam)
+        self.setToolTip(naam)
+        self.setMinimumSize(px(96), px(80))
+        self.setMaximumWidth(px(THEMA_KAART_MAX))
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(px(172), px(102))
+
+    @staticmethod
+    def _scherm(p: QPainter, r: QRectF, kleuren: dict) -> None:
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(kleuren["achter"]))
+        p.drawRoundedRect(r, 8, 8)
+        venster = QRectF(r.left() + r.width() * 0.17, r.top() + r.height() * 0.15, r.width() * 0.66,
+                         r.height() * 0.7)
+        p.setBrush(QColor(kleuren["vlak"]))
+        p.setPen(QPen(QColor(kleuren["rand"]), 1))
+        p.drawRoundedRect(venster, 4, 4)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(kleuren["accent"]))
+        p.drawRoundedRect(QRectF(venster.left() + 10, venster.top() + 12, venster.width() * 0.36, 6), 3, 3)
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(4, 4, -4, -4)
+        licht, donker = bugos_ui.KLEUREN["licht"], bugos_ui.KLEUREN["donker"]
+        if self.soort == "automatisch":
+            self._scherm(p, r, licht)
+            schuin = QPainterPath()
+            schuin.moveTo(r.right(), r.top())
+            schuin.lineTo(r.right(), r.bottom())
+            schuin.lineTo(r.left() + r.width() * 0.25, r.bottom())
+            schuin.closeSubpath()
+            p.save()
+            p.setClipPath(schuin)
+            self._scherm(p, r, donker)
+            p.restore()
+        else:
+            self._scherm(p, r, donker if self.soort == "donker" else licht)
+        if not self.isEnabled():   # (automatic: not a choice yet) faded, so it does not look clickable
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(bugos_ui.K["vlak"]))
+            p.setOpacity(0.45)
+            p.drawRoundedRect(r, 8, 8)
+            p.setOpacity(1)
+        if self.isChecked() or (self.isEnabled() and (self.underMouse() or self.hasFocus())):
+            pen = QPen(QColor(bugos_ui.K["accent"] if self.isChecked() else bugos_ui.K["rand_sterk"]), 2)
+            if self.hasFocus() and not self.isChecked():
+                pen.setStyle(Qt.PenStyle.DashLine)
+            p.setPen(pen)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 11, 11)
+        p.end()
+
+
+def kaart_met_kop(titel: str, rechts: QWidget | None = None) -> Kaart:
+    """A card with its title inside, and optionally something right of the title (a text link)."""
+    kaart = Kaart(marge=18, ruimte=12)
+    kop = QHBoxLayout()
+    kop.addWidget(label(titel, "kop3", wrap=False), 1)
+    if rechts is not None:
+        kop.addWidget(rechts)
+    kaart.lay.addLayout(kop)
+    return kaart
 
 
 class UiterlijkPagina(Schakelaars, Blad):
@@ -1041,31 +1119,45 @@ class UiterlijkPagina(Schakelaars, Blad):
     kde = "kcm_colors"
 
     def bouw(self) -> None:
-        self.lay.addWidget(sectie(t("Licht of donker", "Light or dark"), wrap=True))
+        # Theme (step 7): three pictures, the chosen one with a red outline. Automatic (dark after sunset) has nothing
+        # behind it yet: shown, but faded and not clickable.
+        thema_kaart = kaart_met_kop(t("Thema", "Theme"))
         rij = QHBoxLayout()
-        rij.setSpacing(12)
+        rij.setSpacing(14)
         groep = QButtonGroup(self)
-        self.thema: dict[bool, KeuzeKaart] = {}
-        for donker, (nl, en), (unl, uen) in ((False, ("Licht", "Light"), ("Fris en helder", "Fresh and bright")),
-                                             (True, ("Donker", "Dark"), ("Rustig voor je ogen", "Calm for your eyes"))):
-            kaart = keuze_kaart("maan" if donker else "zon", t(nl, en), t(unl, uen))
-            # Hoogstens THEMA_KAART_MAX breed: met ruimte genoeg (75-125 %) zijn ze zo breed als altijd en blijft de
-            # rest van de regel leeg. Is er weinig ruimte (150 %, grote letters), dan delen de twee kaarten samen de
-            # hele regel. Eerst stond hier setMinimumWidth(220), maar die won het nooit van de indeling van KeuzeKaart
-            # (SetMinimumSize): toen de plaatjes de pagina niet meer breed hielden, werden de kaarten bij 150 % 168 px
-            # smal terwijl de lege ruimte ernaast een derde van de regel hield (D05).
-            kaart.setMaximumWidth(THEMA_KAART_MAX)
-            kaart.clicked.connect(lambda _c=False, d=donker: self.zet_thema(d))
-            groep.addButton(kaart)
-            self.thema[donker] = kaart
-            rij.addWidget(kaart, 1)
-        # Rekfactor 0: de lege ruimte rechts krijgt pas iets als beide kaarten op hun breedst zijn.
+        self.thema: dict[bool, ThemaPlaatje] = {}
+        for soort, naam, uitleg in (("licht", t("Licht", "Light"), ""), ("donker", t("Donker", "Dark"), ""),
+                                    ("automatisch", t("Automatisch", "Automatic"),
+                                     t("donker na zonsondergang, komt later", "dark after sunset, coming later"))):
+            kolom = QVBoxLayout()
+            kolom.setSpacing(8)
+            plaatje = ThemaPlaatje(soort, naam)
+            kolom.addWidget(plaatje)
+            onder = label(naam, "klein", wrap=False)
+            if uitleg:
+                onder = label(f"{naam} · {uitleg}", "klein")
+            kolom.addWidget(onder)
+            rij.addLayout(kolom, 1)
+            if soort == "automatisch":
+                plaatje.setEnabled(False)
+                plaatje.setCursor(Qt.CursorShape.ArrowCursor)
+                self.thema_auto = plaatje
+                continue
+            donker = soort == "donker"
+            plaatje.clicked.connect(lambda _c=False, d=donker: self.zet_thema(d))
+            groep.addButton(plaatje)
+            self.thema[donker] = plaatje
         rij.addStretch(0)
-        self.lay.addLayout(rij)
-        self.lay.addWidget(sectie(t("Achtergrond", "Background"), wrap=True))
-        # De plaatjes naast elkaar in een Doorloop: passen ze niet meer naast elkaar (150 % met grote letters, of
-        # een smaller gemaakt venster), dan gaat een plaatje naar de volgende regel in plaats van dat de hele pagina
-        # opzij schuift (D05). (self.plaatjes: de test kijkt hoe ze liggen.)
+        thema_kaart.lay.addLayout(rij)
+        self.lay.addWidget(thema_kaart)
+        # Background: the pictures, a dashed '+' tile for your own photo, and the same as a red text link.
+        self.eigen = QPushButton(t("Eigen foto kiezen…", "Choose your own photo…"))
+        self.eigen.setObjectName("tekstlink")
+        self.eigen.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.eigen.clicked.connect(lambda _c=False: self.kies_foto())
+        achter_kaart = kaart_met_kop(t("Achtergrond", "Background"), self.eigen)
+        # In a Doorloop: when they do not fit next to each other (150 % with big text, or a narrow window), a picture
+        # goes to the next line instead of the whole page scrolling sideways (D05). (self.plaatjes: the test checks.)
         self.plaatjes = Doorloop(12)
         groep2 = QButtonGroup(self)
         for naam, pad in bi.bugos_achtergronden():
@@ -1084,59 +1176,38 @@ class UiterlijkPagina(Schakelaars, Blad):
             k.clicked.connect(lambda _c=False, p=pad: self.zet_achtergrond(p))
             groep2.addButton(k)
             self.plaatjes.addWidget(k)
-        self.lay.addLayout(self.plaatjes)
-        # 'Eigen foto kiezen…' op een eigen regel onder de plaatjes, links (zoals de rest van de pagina). Naast de
-        # plaatjes was hij het eerste wat opzij viel en kreeg hij te weinig ruimte (194 van de 227 px, met grote
-        # letters 194 van de 312): nu krijgt hij altijd zijn hele breedte (D05).
-        self.eigen = Knop(t("Eigen foto kiezen…", "Choose your own photo…"), "gewoon", "lijn:foto")
-        self.eigen.clicked.connect(self.kies_foto)
-        self.lay.addWidget(self.eigen, 0, Qt.AlignmentFlag.AlignLeft)
+        self.plus = QPushButton("+")
+        self.plus.setObjectName("plaatjeplus")
+        self.plus.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.plus.setToolTip(self.eigen.text())
+        self.plus.setAccessibleName(self.eigen.text())
+        self.plus.setFixedSize(PLAATJE.width() + 10, PLAATJE.height() + 10)   # as big as a picture with its edge
+        self.plus.clicked.connect(lambda _c=False: self.kies_foto())
+        self.plaatjes.addWidget(self.plus)
+        achter_kaart.lay.addLayout(self.plaatjes)
+        self.lay.addWidget(achter_kaart)
+        # Rows: the taskbar (a page of its own), and the new desktop.
+        g = Groep()
+        g.lay.setContentsMargins(4, 4, 4, 4)
+        self.taakbalk_rij = Rij("", t("Taakbalk", "Taskbar"), samenvatting({**VOORBEELD_STAND, **bi.taakbalkstijl()}),
+                                klikbaar=True)
+        self.taakbalk_rij.icoon.hide()
+        self.taakbalk_rij.geklikt.connect(lambda: self.venster.ga_naar("taakbalk"))
+        g.voeg(self.taakbalk_rij)
         # Fase 4 (docs/STANDALONE.md): het nieuwe BugOS-bureaublad is de standaard; uit = het klassieke (Plasma). Werkt
         # bij de volgende keer inloggen (bugos-schil). Op het inlogscherm staat ook altijd 'BugOS klassiek'.
         if bugos_ui.bestaat("bugos-schil") or bi.VOORBEELD:
-            b = self.kaart(t("Bureaublad", "Desktop"))
-            b.voeg(Rij("huis", t("Het nieuwe BugOS-bureaublad", "The new BugOS desktop"),
-                       t("Uit: het klassieke bureaublad (Plasma). Werkt na opnieuw inloggen.",
-                         "Off: the classic desktop (Plasma). Takes effect after signing in again."),
-                       self.schakel("bugos-schil", "bureaublad")))
-        # De taakbalk van het nieuwe bureaublad: grootte en waar de knoppen staan (Shell.qml ziet het meteen).
-        # Het klassieke bureaublad heeft daarvoor de taakbalk van Plasma (rechtermuisknop > Bewerken).
-        if os.environ.get("BUGOS_SCHIL") == "1" or bi.VOORBEELD:
-            alleen_schil = os.environ.get("BUGOS_SCHIL") == "1" and not bi.VOORBEELD
-            tb = self.kaart(t("Taakbalk", "Taskbar") if alleen_schil
-                            else t("Taakbalk van het nieuwe bureaublad", "Taskbar of the new desktop"))
-            self.tb_grootte = Keuzes([("klein", t("Klein", "Small")), ("normaal", t("Normaal", "Normal")),
-                                      ("groot", t("Groot", "Large"))])
-            self.tb_grootte.setObjectName("taakbalkGrootte")
-            self.tb_grootte.gekozen.connect(lambda w: self.zet_taakbalk(grootte=w))
-            tb.voeg(Rij("laptop", t("Grootte", "Size"),
-                        t("Klein past meer op je scherm; groot is makkelijker te raken.",
-                          "Small leaves more room; large is easier to hit."), self.tb_grootte))
-            self.tb_plek = Keuzes([("links", t("Links", "Left")), ("midden", t("In het midden", "Centred"))])
-            self.tb_plek.setObjectName("taakbalkPlek")
-            self.tb_plek.gekozen.connect(lambda w: self.zet_taakbalk(uitlijning=w))
-            tb.voeg(Rij("apps", t("Start en je apps", "Start and your apps"),
-                        t("Links zoals Windows 10, in het midden zoals Windows 11.",
-                          "Left like Windows 10, centred like Windows 11."), self.tb_plek))
-            stijl = bi.taakbalkstijl()
-            self.tb_grootte.zet(stijl["grootte"])
-            self.tb_plek.zet(stijl["uitlijning"])
-        # De taakbalk van het klassieke bureaublad (bugos-panel stelt Plasma in). Het nieuwe bureaublad heeft die
-        # altijd: daar zou 'BugOS-startmenu: uit' alleen verwarren.
-        if os.environ.get("BUGOS_SCHIL") == "1" and not bi.VOORBEELD:
-            return
-        g = self.kaart(t("Taakbalk", "Taskbar"))
-        for onderdeel, ic, (nl, en), (unl, uen) in (
-                ("startmenu", "apps", ("BugOS-startmenu", "BugOS start menu"),
-                 ("De Windows-toets of Alt+F1 opent het. Uit: het eenvoudige menu van KDE.",
-                  "The Windows key or Alt+F1 opens it. Off: KDE's plain menu.")),
-                ("snelmenu", "schakelaar", ("Snelmenu op de taakbalk", "Quick menu on the taskbar"),
-                 ("Knoppen voor wifi, bluetooth, niet storen, nachtlampje, donker en game-modus, en het volume.",
-                  "Buttons for Wi-Fi, Bluetooth, do not disturb, night light, dark and game mode, and the volume."))):   # (U476)
-            g.voeg(Rij(ic, t(nl, en), t(unl, uen), self.schakel("bugos-panel", onderdeel)))
+            rij_b = Rij("", t("Het nieuwe BugOS-bureaublad", "The new BugOS desktop"),
+                        t("Uit: het klassieke bureaublad (Plasma). Werkt na opnieuw inloggen.",
+                          "Off: the classic desktop (Plasma). Takes effect after signing in again."),
+                        self.schakel("bugos-schil", "bureaublad"))
+            rij_b.icoon.hide()
+            g.voeg(rij_b)
+        self.lay.addWidget(g)
 
     def ververs(self) -> None:
         op_achtergrond(self, bi.donker, lambda d: self.thema[bool(d)].setChecked(True))
+        op_achtergrond(self, taakbalk_stand, lambda stand: self.taakbalk_rij.zet_uitleg(samenvatting(stand or {})))
         self.ververs_schakels()
 
     def thema_veranderd(self) -> None:
@@ -1156,13 +1227,6 @@ class UiterlijkPagina(Schakelaars, Blad):
                 self.melding.toon(t("Dat lukte niet. Probeer het nog eens.", "That did not work. Try again."), "fout")
                 self.ververs()
         op_achtergrond(self, lambda: bi.zet_donker(donker), klaar)
-
-    def zet_taakbalk(self, **wat: str) -> None:
-        if not bi.zet_taakbalkstijl(**wat):
-            self.melding.toon(t("Dat lukte niet.", "That did not work."), "fout")
-            stijl = bi.taakbalkstijl()
-            self.tb_grootte.zet(stijl["grootte"])
-            self.tb_plek.zet(stijl["uitlijning"])
 
     def zet_achtergrond(self, pad: str) -> None:
         op_achtergrond(self, lambda: bi.zet_achtergrond(pad), lambda ok: self.melding.toon(

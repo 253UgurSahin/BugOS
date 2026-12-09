@@ -86,7 +86,43 @@ if command -v node >/dev/null 2>&1; then
         node "$ROOT/tools/panel-sim.js" "$TMP/paneel.js" "org.kde.plasma.icontasks" 'taakbalkApp("tr.desktop", false);')"
     klopt '[ "$(tail -1 <<<"$UIT")" = "applications:bugos-files.desktop,applications:steam.desktop" ]' \
         "taakbalk: losmaken haalt de app weg, ook als file:// ($(tail -1 <<<"$UIT"))"
+    # Step 6b (Settings > Taskbar): read the settings, then change them on the simulated panel.
+    LIJST="org.bugos.startmenu,org.kde.plasma.icontasks,org.bugos.quickmenu,org.kde.plasma.systemtray,org.bugos.clock"
+    UIT="$(PRINT=1 node "$ROOT/tools/panel-sim.js" "$TMP/paneel.js" "$LIJST" 'taakbalkStand();')"
+    klopt '[ "$(head -1 <<<"$UIT")" = "print:stijl=zwevend plek=bottom verbergen=none achtergrond=adaptive grootte=normaal namen=icoon groeperen=samen zoeken=vak klok=tijd-datum" ]' \
+        "taskbar: the settings as key=value words ($(head -1 <<<"$UIT"))"
+    UIT="$(PANEEL=1 node "$ROOT/tools/panel-sim.js" "$TMP/paneel.js" "$LIJST" 'taakbalkZet("stijl", "vast"); verhouding(false);')"
+    klopt 'grep -q "^floating=true location=bottom hiding=none lengthMode=fill" <<<"$UIT"' \
+        "taskbar: the Windows 11 step makes the bar floating by default ($(grep floating <<<"$UIT"))"
+    UIT="$(PANEEL=1 node "$ROOT/tools/panel-sim.js" "$TMP/paneel.js" "$LIJST" 'taakbalkZet("stijl", "vast"); verhouding(true);')"
+    klopt 'grep -q "^floating=false " <<<"$UIT"' "taskbar: a style you chose yourself stays ($(grep floating <<<"$UIT"))"
+    UIT="$(PRINT=1 node "$ROOT/tools/panel-sim.js" "$TMP/paneel.js" "org.kde.plasma.icontasks,org.kde.plasma.systemtray" 'taakbalkStand();')"
+    klopt '[ "$(head -1 <<<"$UIT")" = "print:geen" ]' "taskbar: a panel without a start menu or quick menu is not the taskbar"
+    UIT="$(PANEEL=1 PRINT=1 node "$ROOT/tools/panel-sim.js" "$TMP/paneel.js" "$LIJST" \
+        'taakbalkZet("stijl", "dock"); taakbalkZet("plek", "top"); taakbalkZet("grootte", "groot"); taakbalkZet("verbergen", "autohide"); taakbalkZet("achtergrond", "opaque");')"
+    klopt 'grep -qx "floating=true location=top hiding=autohide lengthMode=fit opacity=opaque height=58" <<<"$UIT" && [ "$(grep -c "^print:1$" <<<"$UIT")" = 5 ]' \
+        "taskbar: style dock, top, large, auto-hide and solid reach the panel ($(grep floating <<<"$UIT"))"
+    UIT="$(PANEEL=1 node "$ROOT/tools/panel-sim.js" "$TMP/paneel.js" "$LIJST" \
+        'taakbalkZet("zoeken", "knop"); taakbalkZet("klok", "seconden"); taakbalkZet("groeperen", "los");')"
+    klopt 'grep -q "org.bugos.startmenu {\"zoeken\":\"knop\"}" <<<"$UIT" && grep -q "org.bugos.clock {\"klok\":\"seconden\"}" <<<"$UIT" && grep -q "org.kde.plasma.icontasks {\"groupingStrategy\":0}" <<<"$UIT"' \
+        "taskbar: search, clock and grouping go into the config of the start menu, the clock and the task list"
+    UIT="$(LAUNCHERS="applications:bugos-files.desktop" PANEEL=1 node "$ROOT/tools/panel-sim.js" "$TMP/paneel.js" "$LIJST" \
+        'taakbalkZet("groeperen", "los"); taakbalkZet("namen", "met");')"
+    klopt '[ "$(head -1 <<<"$UIT")" = "org.bugos.startmenu,org.kde.plasma.taskmanager,org.bugos.quickmenu,org.kde.plasma.systemtray,org.bugos.clock" ] && grep -q "org.kde.plasma.taskmanager {\"launchers\":\[\"applications:bugos-files.desktop\"\],\"groupingStrategy\":0,\"fill\":false}" <<<"$UIT"' \
+        "taskbar: names on swaps the task list in the same place and keeps the pinned apps and grouping"
 fi
+# Step 6b: only a known key and value go into the JavaScript.
+nep qdbus6 'echo "$*" >>"'"$TMP"'/plasma"; echo 1'
+: >"$TMP/plasma"
+HOME="$TMP/thuis" XDG_CONFIG_HOME="$TMP/thuis/.config" PATH="$TMP/bin:$PATH" bash "$TMP/paneel" taakbalk zet plek 'top");weg("x' >/dev/null 2>&1
+code=$?
+klopt '[ $code -eq 2 ] && [ ! -s "$TMP/plasma" ]' "taskbar: an unknown value never reaches Plasma (code $code)"
+HOME="$TMP/thuis" XDG_CONFIG_HOME="$TMP/thuis/.config" PATH="$TMP/bin:$PATH" bash "$TMP/paneel" taakbalk zet klok seconden >/dev/null 2>&1
+code=$?
+klopt '[ $code -eq 0 ] && grep -q "taakbalkZet(\"klok\", \"seconden\")" "$TMP/plasma" && [ ! -e "$MERK/taakbalk-stijl-gekozen" ]' \
+    "taskbar: a known setting asks Plasma for taakbalkZet (code $code)"
+HOME="$TMP/thuis" XDG_CONFIG_HOME="$TMP/thuis/.config" PATH="$TMP/bin:$PATH" bash "$TMP/paneel" taakbalk zet stijl vast >/dev/null 2>&1
+klopt '[ -e "$MERK/taakbalk-stijl-gekozen" ]' "taskbar: choosing a style yourself is remembered (standaard then leaves it alone)"
 # De shell laat alleen een gewone naam door naar het JavaScript van Plasma (geen ' " ; of spaties).
 nep qdbus6 'echo "$*" >>"'"$TMP"'/plasma"; echo ok:'
 : >"$TMP/plasma"

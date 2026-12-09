@@ -10,6 +10,8 @@
 #   bugos-panel bewerken aan|uit|status   (voor gevorderden: het slot eraf voor KDE's eigen taakbalkbewerking)
 #   bugos-panel taakbalk vastmaken|losmaken <naam>.desktop   (een app op de taakbalk zetten of eraf halen; print
 #                                          'ok:' met de nieuwe lijst, of 'geen' zonder takenlijst)
+#   bugos-panel taakbalk stand             (the taskbar settings as words 'key=value', or 'geen')
+#   bugos-panel taakbalk zet <key> <value> (change one taskbar setting; Settings > Appearance > Taskbar)
 #
 # Jip-en-Janneke: de startknop linksonder (het lieveheersbeestje) is het
 # BugOS-menu. "uit" zet het gewone KDE-menu terug, precies zoals BugOS het
@@ -615,17 +617,21 @@ function taakbalkruimte() {
     vervang("", "org.bugos.taskbar", "org.bugos.quickmenu");
     vervang("", "org.bugos.taskbar", "org.kde.plasma.systemtray");
 }
-// Verhouding zoals Windows 11: een strakke taakbalk (niet zwevend, ~48 px), de BugOS-klok (klein, tijd en
-// datum even groot onder elkaar) in plaats van die van KDE, en geen groot "bureaublad tonen"-icoon
-// (Windows+D werkt gewoon).
-function verhouding() {
+// Verhouding zoals Windows 11: een taakbalk van ~48 px, de BugOS-klok (klein, tijd en datum even groot onder
+// elkaar) in plaats van die van KDE, en geen groot "bureaublad tonen"-icoon (Windows+D werkt gewoon).
+// Style (step 6): floating is the default. gekozen = true when you chose a style yourself in Settings > Taskbar
+// (bugos-panel taakbalk zet stijl ...): then the style stays as you set it.
+function verhouding(gekozen) {
     vervang("org.kde.plasma.digitalclock", "org.bugos.clock", "");
     var ps = panels();
     for (var i = 0; i < ps.length; i++) {
         var p = ps[i], ws = p.widgets(), taakbalk = false;
         for (var j = 0; j < ws.length; j++) if (ws[j].type == "org.bugos.startmenu" || ws[j].type == "org.bugos.quickmenu") taakbalk = true;
         if (!taakbalk) continue;
-        p.floating = false;
+        if (!gekozen) {
+            p.floating = true;
+            p.lengthMode = "fill";
+        }
         p.height = 2 * Math.floor(gridUnit * 2.7 / 2);
         for (var k = 0; k < ws.length; k++) {
             if (ws[k].type == "org.bugos.startmenu") {
@@ -656,11 +662,122 @@ function bureaubladmenu() {
 function heeft(soort) {
     print(staat(soort) ? "aan" : "uit");
 }
+// Settings > Appearance > Taskbar (step 6b). A taskbar is a panel that holds the BugOS start menu, the quick menu
+// or the KDE start button. taakbalkStand() prints its settings as words "key=value"; taakbalkZet(key, value) changes
+// one setting on every taskbar and prints how many it changed. The shell below checks key and value against a fixed
+// list first. Keys of the BugOS applets (group General): org.bugos.startmenu "zoeken" (vak, knop, uit) and
+// org.bugos.clock "klok" (tijd-datum, tijd, seconden).
+var TAKEN = ["org.kde.plasma.icontasks", "org.kde.plasma.taskmanager"];
+var GROOTTE = {"klein": 2.2, "normaal": 2.7, "groot": 3.3};
+function taakbalken() {
+    var ps = panels(), uit = [];
+    for (var i = 0; i < ps.length; i++) {
+        var ws = ps[i].widgets();
+        for (var j = 0; j < ws.length; j++) {
+            var s = ws[j].type;
+            if (s == "org.bugos.startmenu" || s == "org.bugos.quickmenu" || s == "org.kde.plasma.kickoff") {
+                uit.push(ps[i]);
+                break;
+            }
+        }
+    }
+    return uit;
+}
+function widgetsVan(p, soorten) {
+    var ws = p.widgets(), uit = [];
+    for (var j = 0; j < ws.length; j++) if (soorten.indexOf(ws[j].type) >= 0) uit.push(ws[j]);
+    return uit;
+}
+function leesGewoon(w, sleutel, standaard) {
+    w.currentConfigGroup = ["General"];
+    var v = w.readConfig(sleutel, standaard);
+    return (v === undefined || v === null || v === "") ? standaard : String(v);
+}
+function schrijfGewoon(ws, sleutel, waarde) {
+    for (var j = 0; j < ws.length; j++) {
+        ws[j].currentConfigGroup = ["General"];
+        ws[j].writeConfig(sleutel, waarde);
+        ws[j].reloadConfig();
+    }
+}
+function taakbalkStand() {
+    var ps = taakbalken();
+    if (!ps.length) { print("geen"); return; }
+    var p = ps[0], s = [];
+    s.push("stijl=" + (!p.floating ? "vast" : (p.lengthMode == "fit" ? "dock" : "zwevend")));
+    s.push("plek=" + p.location);
+    s.push("verbergen=" + p.hiding);
+    if (typeof p.opacity == "string") s.push("achtergrond=" + p.opacity);
+    var maat = p.height / gridUnit;
+    s.push("grootte=" + (maat < 2.45 ? "klein" : (maat > 3.0 ? "groot" : "normaal")));
+    var taken = widgetsVan(p, TAKEN);
+    if (taken.length) {
+        s.push("namen=" + (taken[0].type == "org.kde.plasma.taskmanager" ? "met" : "icoon"));
+        s.push("groeperen=" + (leesGewoon(taken[0], "groupingStrategy", "1") == "0" ? "los" : "samen"));
+    }
+    var menu = widgetsVan(p, ["org.bugos.startmenu"]);
+    if (menu.length) s.push("zoeken=" + leesGewoon(menu[0], "zoeken", "vak"));
+    var klok = widgetsVan(p, ["org.bugos.clock"]);
+    if (klok.length) s.push("klok=" + leesGewoon(klok[0], "klok", "tijd-datum"));
+    print(s.join(" "));
+}
+// Icons only (icontasks) or icons with the window name (taskmanager): the other kind in the same place, with the
+// same pinned apps and grouping.
+function zetTaken(p, nieuw) {
+    var ws = widgetsVan(p, TAKEN);
+    for (var j = 0; j < ws.length; j++) {
+        var oud = ws[j];
+        if (oud.type == nieuw) continue;
+        oud.currentConfigGroup = ["General"];
+        var apps = oud.readConfig("launchers", []), groep = oud.readConfig("groupingStrategy", 1), plek = oud.index;
+        var w = p.addWidget(nieuw);
+        if (!w) continue;
+        w.currentConfigGroup = ["General"];
+        w.writeConfig("launchers", apps);
+        w.writeConfig("groupingStrategy", groep);
+        w.writeConfig("fill", false);
+        oud.remove();
+        if (typeof plek == "number" && plek >= 0) w.index = plek;
+        w.reloadConfig();
+    }
+}
+function taakbalkZet(sleutel, waarde) {
+    var ps = taakbalken(), n = 0;
+    for (var i = 0; i < ps.length; i++) {
+        var p = ps[i];
+        if (sleutel == "stijl") {
+            p.floating = waarde != "vast";
+            p.lengthMode = waarde == "dock" ? "fit" : "fill";
+        } else if (sleutel == "plek") {
+            p.location = waarde;
+        } else if (sleutel == "grootte") {
+            p.height = 2 * Math.floor(gridUnit * GROOTTE[waarde] / 2);
+        } else if (sleutel == "verbergen") {
+            p.hiding = waarde;
+        } else if (sleutel == "achtergrond") {
+            p.opacity = waarde;
+        } else if (sleutel == "namen") {
+            zetTaken(p, waarde == "met" ? "org.kde.plasma.taskmanager" : "org.kde.plasma.icontasks");
+        } else if (sleutel == "groeperen") {
+            schrijfGewoon(widgetsVan(p, TAKEN), "groupingStrategy", waarde == "los" ? 0 : 1);
+        } else if (sleutel == "zoeken") {
+            schrijfGewoon(widgetsVan(p, ["org.bugos.startmenu"]), "zoeken", waarde);
+        } else if (sleutel == "klok") {
+            schrijfGewoon(widgetsVan(p, ["org.bugos.clock"]), "klok", waarde);
+        } else {
+            continue;
+        }
+        n++;
+    }
+    print(n);
+}
 '
 
 # Na een verandering gaat het slot er weer op, behalve als je zelf 'bugos-panel bewerken aan' deed.
 BEWERKEN="$BUGOS_CONFIG/paneel-bewerken"
 slot_na() { if [ -f "$BEWERKEN" ]; then echo false; else echo true; fi; }
+# Settings > Taskbar wrote a style: from then on 'standaard' leaves the style alone (see verhouding).
+STIJL_GEKOZEN="$BUGOS_CONFIG/taakbalk-stijl-gekozen"
 # Een verandering: slot eraf, veranderen, slot erop. Alles in één script (anders voegt Plasma niets toe), en met
 # finally: gaat de verandering mis, dan gaat het slot er toch weer op.
 plasma_wijzig() { plasma_script "$JS slot(false); try { $1 } finally { slot($(slot_na)); }"; }
@@ -776,7 +893,9 @@ standaard:*)
             [ "$(status_van org.bugos.taskbar)" = aan ] && touch "$MARKER3"
     fi
     if [ ! -f "$MARKER4" ]; then
-        plasma_wijzig "verhouding();" >/dev/null && touch "$MARKER4"
+        gekozen=false
+        [ -f "$STIJL_GEKOZEN" ] && gekozen=true
+        plasma_wijzig "verhouding($gekozen);" >/dev/null && touch "$MARKER4"
     fi
     if [ ! -f "$MARKER5" ]; then
         # 14 = alle KDE-regels zijn uitgezet; anders de volgende keer opnieuw.
@@ -854,8 +973,34 @@ taakbalk:vastmaken | taakbalk:losmaken)
 bewerken:status)
     if [ -f "$BEWERKEN" ]; then echo aan; else echo uit; fi
     ;;
+# Settings > Appearance > Taskbar: read the taskbar settings ("key=value" words, or "geen" without a taskbar).
+taakbalk:stand)
+    bureaublad_er || { echo geen; exit 0; }
+    plasma_script "$JS taakbalkStand();" || echo geen
+    ;;
+# Change one taskbar setting. Key and value go into the JavaScript, so only this fixed list is allowed.
+taakbalk:zet)
+    SLEUTEL="${3:-}"
+    WAARDE="${4:-}"
+    case "$SLEUTEL:$WAARDE" in
+    stijl:zwevend | stijl:vast | stijl:dock | plek:bottom | plek:top | plek:left | \
+        grootte:klein | grootte:normaal | grootte:groot | verbergen:none | verbergen:dodgewindows | \
+        verbergen:autohide | achtergrond:translucent | achtergrond:opaque | achtergrond:adaptive | \
+        namen:icoon | namen:met | groeperen:samen | groeperen:los | zoeken:vak | zoeken:knop | zoeken:uit | \
+        klok:tijd-datum | klok:tijd | klok:seconden) ;;
+    *)
+        echo "Usage: bugos-panel taakbalk zet <key> <value> (see the list in bugos-panel)" >&2
+        exit 2
+        ;;
+    esac
+    bureaublad_er || niet_bereikbaar
+    uit="$(plasma_wijzig "taakbalkZet(\"$SLEUTEL\", \"$WAARDE\");")" || niet_bereikbaar
+    if [ "$SLEUTEL" = stijl ]; then mkdir -p "$BUGOS_CONFIG" && touch "$STIJL_GEKOZEN"; fi
+    # 0: no taskbar with a start menu or quick menu to change.
+    if [ "$uit" = 0 ]; then exit 4; fi
+    ;;
 *)
-    echo "Gebruik: bugos-panel startmenu|snelmenu aan|uit|status, bugos-panel systeemvak rustig|alles, bugos-panel bewerken aan|uit|status, bugos-panel taakbalk vastmaken|losmaken <naam>.desktop, of bugos-panel standaard" >&2
+    echo "Gebruik: bugos-panel startmenu|snelmenu aan|uit|status, bugos-panel systeemvak rustig|alles, bugos-panel bewerken aan|uit|status, bugos-panel taakbalk vastmaken|losmaken <naam>.desktop, bugos-panel taakbalk stand|zet <sleutel> <waarde>, of bugos-panel standaard" >&2
     exit 2
     ;;
 esac

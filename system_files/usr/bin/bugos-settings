@@ -8,25 +8,32 @@ netwerk om te verbinden, op een luidspreker om die te gebruiken. Wie meer wil, v
 onderdeel 'Meer instellingen (voor gevorderden)'.
 
 Gebruik:  bugos-settings [pagina]
-          pagina = start | wifi | bluetooth | printers | geluid | scherm | energie | uiterlijk | meldingen
+          pagina = start | wifi | bluetooth | printers | geluid | scherm | energie | uiterlijk | taakbalk | meldingen
                    | muis | zien | tijd | inloggen | mijnapps | programmas | spelen | updates | over
 
 Hier staan de startpagina en het venster; de andere pagina's staan in /usr/lib/bugos/python/bugos_settings_*.py.
+
+Step 7 design: one top row (≡, back, the name, the search field in the middle), a calm sidebar with line icons, a
+segmented choice at the top right of a group with several pages, and a Start page with your account, four small
+status cards and a short "For you" list.
 """
 
 from __future__ import annotations
 
-import socket
+import datetime
+import json
+import shutil
+import subprocess
 import sys
+from pathlib import Path
 
 sys.path.insert(0, "/usr/lib/bugos/python")
 
 import bugos_config as bi  # noqa: E402
 from bugos_ui import (  # noqa: E402
-    K, Groep, Knop, Rij, Schuif, StreepKnop, Venster, label, leeg_groep, lijn_pixmap, maak_app, px,
-    schaal_css, sectie, start, t, uitvoeren, zet_label_icoon, zoeksleutel,
+    CONFIG, LEESBREEDTE, K, Groep, Knop, Rij, Segment, Venster, Zoekveld, bestaat, label, leeg_groep,
+    lijn_icoon, maak_app, px, ronde_knop, sectie, start, t, uitvoeren, zet_label_icoon, zoeksleutel,
 )
-import bugos_ui  # noqa: E402  (DONKER en zet_thema via de module: ze veranderen terwijl de app open is)
 from bugos_settings_account import InloggenPagina, TijdPagina, _foto_icoon  # noqa: E402
 from bugos_kde_modules import module_argument, open_module, page_for  # noqa: E402
 from bugos_settings_advanced import AdvancedPage  # noqa: E402
@@ -35,66 +42,21 @@ from bugos_settings_apps import AppsPagina  # noqa: E402
 from bugos_settings_meldingen import MeldingenPagina, PrintersPagina, ProgrammasPagina  # noqa: E402
 from bugos_settings_meer import OpstartenPagina, PrivacyPagina, ToetsenbordPagina  # noqa: E402
 from bugos_settings_netwerk import BluetoothPagina, WifiPagina  # noqa: E402
-# Doorloop (tabjes die naar een tweede regel gaan) staat in bugos_settings_onderdelen, zodat de pagina's hem ook
-# kunnen gebruiken (Uiterlijk, D05); hier blijft hij onder dezelfde naam te vinden (de test kijkt naar inst.Doorloop).
+# Doorloop staat in bugos_settings_onderdelen, zodat de pagina's hem ook kunnen gebruiken (Uiterlijk, D05); hier
+# blijft hij onder dezelfde naam te vinden (de test kijkt naar inst.Doorloop).
 from bugos_settings_onderdelen import (  # noqa: E402,F401  (KiesDialoog en WachtwoordDialoog: voor de test)
-    Blad, Doorloop, KiesDialoog, Kolommen, Regelaar, WachtwoordDialoog, op_achtergrond, pagina_marge, stijl, tegelijk,
+    PAGINA_MARGE, Blad, Doorloop, KiesDialoog, Kolommen, Regelaar, WachtwoordDialoog, op_achtergrond, pagina_marge,
+    stijl, tegelijk,
 )
 from bugos_settings_scherm import EnergiePagina, GeluidPagina, SchermPagina, UiterlijkPagina  # noqa: E402
-from bugos_settings_systeem import OverPagina, SpelenPagina, UpdatesPagina  # noqa: E402
+from bugos_settings_systeem import OverPagina, SpelenPagina, UpdatesPagina, herstart, versie  # noqa: E402
+from bugos_settings_taakbalk import TaakbalkPagina  # noqa: E402
 from bugos_settings_zien import MuisPagina, ZienPagina  # noqa: E402
-from PySide6.QtCore import QEvent, QRectF, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPixmap  # noqa: E402
+from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, Signal  # noqa: E402
+from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QLinearGradient, QPainter, QPixmap, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QStackedWidget, QVBoxLayout, QWidget,
+    QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget,
 )
-
-
-# ================================================================= tegeltjes ===
-# Een icoon op een tegeltje, in de accentkleur van BugOS (geen regenboog: één kleur, zoals de rest van BugOS).
-#   zacht: zacht rood vlak met een rood icoon (de regels van Alle instellingen, zoeken, volume)
-#   aan:   rood vlak met een wit icoon (een snelle tegel die aan staat)
-#   uit:   grijs vlak met een grijs icoon (een snelle tegel die uit staat)
-
-def tegel_icoon(naam: str, stand: str = "zacht", maat: int = 34):
-    """Een functie die het tegeltje geeft. Een functie, zodat zet_label_icoon het bij een wissel van licht en
-    donker opnieuw tekent (de accentkleuren verschillen per thema)."""
-    def maak() -> QIcon:
-        icoon = QIcon()
-        for dpr in (1.0, 2.0):
-            pm = QPixmap(int(maat * dpr), int(maat * dpr))
-            pm.setDevicePixelRatio(dpr)
-            pm.fill(Qt.GlobalColor.transparent)
-            p = QPainter(pm)
-            p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            p.setPen(Qt.PenStyle.NoPen)
-            if stand == "aan":
-                verloop = QLinearGradient(0, 0, 0, maat)
-                verloop.setColorAt(0, QColor(K["accent"]).lighter(110))
-                verloop.setColorAt(1, QColor(K["accent"]))
-                p.setBrush(verloop)
-                lijn = QColor("#FFFFFF")
-            elif stand == "uit":
-                p.setBrush(QColor(K["knop"]))
-                lijn = QColor(K["tekst2"])
-            else:
-                p.setBrush(QColor(K["accent_zacht"]))
-                lijn = QColor(K["accent"])
-            p.drawRoundedRect(QRectF(0, 0, maat, maat), maat * 0.28, maat * 0.28)
-            m = maat * 0.56
-            beeld = lijn_pixmap(naam, lijn, int(m * dpr), 2.0)
-            p.drawPixmap(QRectF((maat - m) / 2, (maat - m) / 2, m, m), beeld, QRectF(beeld.rect()))
-            p.end()
-            icoon.addPixmap(pm)
-        return icoon
-    return maak
-
-
-def tegel_rij(rij: Rij, naam: str, maat: int = 34) -> None:
-    """Geef een regel een tegeltje (zacht rood) in plaats van een los grijs icoontje."""
-    rij.icoon.setFixedSize(maat, maat)
-    zet_label_icoon(rij.icoon, tegel_icoon(naam, "zacht", maat), maat)
 
 
 def foto_icoon(naam: str, foto: str, maat: int):
@@ -129,7 +91,93 @@ def foto_icoon(naam: str, foto: str, maat: int):
     return maak
 
 
+# ======================================================== what Start reads ===
+
+def update_klaar() -> bool | None:
+    """Is a new version ready for the next restart? None: this computer has no rpm-ostree (no Updates card)."""
+    if bi.VOORBEELD:
+        return True
+    if not shutil.which("rpm-ostree"):
+        return None
+    try:
+        uit = subprocess.run(["rpm-ostree", "status", "--json"], capture_output=True, text=True, timeout=10).stdout
+        versies = json.loads(uit).get("deployments") or []
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+        return None
+    # The first deployment is the one the next start uses: is it not the one running now, a new version waits.
+    return bool(versies) and versies[0].get("booted") is False
+
+
+def dagen_sinds_backup() -> int | None:
+    """Calendar days since the last backup (bugos-backup writes ~/.config/bugos/backup.json); None: never."""
+    if bi.VOORBEELD:
+        return 12
+    try:
+        tijd = int(json.loads((CONFIG / "backup.json").read_text())["tijd"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return max((datetime.date.today() - datetime.date.fromtimestamp(tijd)).days, 0)
+
+
+def opslag_vrij() -> int | None:
+    """Free bytes where your files are."""
+    if bi.VOORBEELD:
+        return 212 * 10**9
+    try:
+        return shutil.disk_usage(Path.home()).free
+    except OSError:
+        return None
+
+
+def gb(bytes_: int) -> str:
+    """'212 GB' (whole gigabytes; under 1 GB: '0 GB' is still honest enough for a status card)."""
+    return f"{bytes_ / 10**9:.0f} GB"
+
+
 # ================================================================= start ===
+
+class StatKaart(QFrame):
+    """A small status card on Start (Wi-Fi, Battery, Storage, Updates): a line icon, a grey name and the value.
+    The whole card is a button to its page (mouse, Enter or space)."""
+
+    geklikt = Signal()
+
+    def __init__(self, icoon: str, naam: str):
+        super().__init__()
+        self.setObjectName("stat")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(2)
+        self.icoon = QLabel()
+        self.icoon.setFixedSize(20, 20)
+        zet_label_icoon(self.icoon, lijn_icoon(icoon, "tekst2", 20, gekozen=None), 20)
+        lay.addWidget(self.icoon)
+        lay.addSpacing(8)
+        self.naam = label(naam, "klein", wrap=False)
+        lay.addWidget(self.naam)
+        self.waarde = label("…", "kop3", wrap=False)
+        lay.addWidget(self.waarde)
+        self.setAccessibleName(naam)
+
+    def zet(self, waarde: str, naam: str | None = None) -> None:
+        if naam is not None:
+            self.naam.setText(naam)
+        self.waarde.setText(waarde)
+        self.setAccessibleName(f"{self.naam.text()}: {waarde}")
+
+    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.geklikt.emit()
+        super().mouseReleaseEvent(e)
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self.geklikt.emit()
+            return
+        super().keyPressEvent(e)
+
 
 class StartPagina(Blad):
     sleutel, icoon = "start", "huis"
@@ -138,7 +186,12 @@ class StartPagina(Blad):
     uitleg_en = "Everything in one place, in plain words."
 
     def bouw(self) -> None:
-        # Bovenaan: wie je bent, op welke computer (zoals de kaart bovenaan Start in Windows 11).
+        # Step 7: no big title; first who you are, then how the computer is doing, then what needs you.
+        for w in (self.titel, self.sub):
+            if w is not None:
+                w.hide()
+        self.gewoon: list[QWidget] = []   # what the search results replace
+        # Your account (like the card at the top of Start in Windows 11).
         self.ik_kaart = QFrame()
         self.ik_kaart.setObjectName("ik")
         il = QHBoxLayout(self.ik_kaart)
@@ -150,64 +203,43 @@ class StartPagina(Blad):
         il.addWidget(self.ik_foto)
         tekst = QVBoxLayout()
         tekst.setSpacing(2)
-        self.ik_naam = label(t("Hallo!", "Hello!"), "kop2")
-        self.ik_uitleg = label(socket.gethostname().split(".")[0], "sub")
+        self.ik_naam = label(t("Hallo!", "Hello!"), "kop2", wrap=False)
+        self.ik_uitleg = label(self.account_uitleg(None), "klein")
         tekst.addWidget(self.ik_naam)
         tekst.addWidget(self.ik_uitleg)
         il.addLayout(tekst, 1)
-        self.ik_knop = Knop(t("Je account", "Your account"), "rand", "lijn:persoon")
+        self.ik_knop = Knop(t("Account", "Account"), "rand")
         self.ik_knop.clicked.connect(lambda _c=False: self.venster.ga_naar("inloggen"))
         il.addWidget(self.ik_knop, 0, Qt.AlignmentFlag.AlignVCenter)
-        # De hele kaart is ook een knop naar je account; op een smal venster (half scherm) alleen dat, zonder de
-        # knop rechts (anders schoof de pagina opzij, B-02).
+        # The whole card is also a button to your account; on a narrow window (half the screen) only that, without
+        # the button on the right (otherwise the page scrolled sideways, B-02).
         self.ik_kaart.setCursor(Qt.CursorShape.PointingHandCursor)
         self.ik_kaart.setToolTip(t("Je naam, foto en wachtwoord", "Your name, picture and password"))
         self.ik_kaart.installEventFilter(self)
         self.lay.addWidget(self.ik_kaart)
         self._ik_stijl()
-
-        # snel: de schuifjes die je het vaakst nodig hebt. In Kolommen: vier naast elkaar, en op een half scherm
-        # (640 px) twee en twee in plaats van dat de pagina opzij schuift (B-02).
-        self.snel_rij = Kolommen(12)
-        self.snel: dict[str, Schuif] = {}
-        self.snel_uitleg: dict[str, QLabel] = {}
-        self.snel_icoon: dict[str, tuple[QLabel, str]] = {}
-        for sleutel, ic, naam in (("wifi", "wifi", t("Wifi", "Wi-Fi")),
-                                                 ("bt", "bluetooth", "Bluetooth"),
-                                                 ("nacht", "maan", t("Nachtlicht", "Night light")),
-                                  ("donker", "palet", t("Donker", "Dark"))):
-            vak = QFrame()
-            vak.setObjectName("snel")
-            vl = QVBoxLayout(vak)
-            vl.setContentsMargins(18, 16, 16, 14)
-            vl.setSpacing(10)
-            boven = QHBoxLayout()
-            ik = QLabel()
-            ik.setFixedSize(px(34), px(34))
-            # Een tegeltje: rood als het aan staat, grijs als het uit staat (zie zet_snel_icoon).
-            zet_label_icoon(ik, tegel_icoon(ic, "uit", px(34)), px(34))
-            self.snel_icoon[sleutel] = (ik, ic)
-            boven.addWidget(ik)
-            boven.addStretch(1)
-            schuif = Schuif(False)
-            schuif.toggled.connect(lambda aan, s=sleutel: self.zet_snel(s, aan))
-            boven.addWidget(schuif)
-            vl.addLayout(boven)
-            vl.addWidget(label(naam, "kop3", wrap=False))
-            uitleg = label("…", "klein", wrap=False)
-            vl.addWidget(uitleg)
-            self.snel[sleutel] = schuif
-            self.snel_uitleg[sleutel] = uitleg
-            self.snel_rij.voeg(vak)
-        self.lay.addWidget(self.snel_rij)
-        g = self.kaart()
-        self.volume = Regelaar(50)
-        self.volume.veranderd.connect(self.zet_volume)
-        self.luidspreker = ""   # de naam van de luidspreker die nu gebruikt wordt (voor de regel 'Geluid en meldingen')
-        volume_rij = Rij("geluid", t("Volume", "Volume"), "", self.volume)
-        tegel_rij(volume_rij, "geluid")
-        g.voeg(volume_rij)
-        # zoeken
+        # Four small cards: how the computer is doing. In Kolommen: four next to each other, two and two on a
+        # narrow window. A card that does not apply (no battery, no Wi-Fi) is hidden.
+        self.stat_rij = Kolommen(12)
+        self.stats: dict[str, StatKaart] = {}
+        for sleutel, ic, naam, doel in (("wifi", "wifi", t("Wifi", "Wi-Fi"), "wifi"),
+                                        ("batterij", "batterij", t("Batterij", "Battery"), "energie"),
+                                        ("opslag", "opslag", t("Opslag", "Storage"), "over"),
+                                        ("updates", "verversen", t("Updates", "Updates"), "updates")):
+            kaart = StatKaart(ic, naam)
+            kaart.geklikt.connect(lambda d=doel: self.venster.ga_naar(d))
+            self.stats[sleutel] = kaart
+            self.stat_rij.voeg(kaart)
+        self.lay.addWidget(self.stat_rij)
+        # For you: what needs your attention, each with one button.
+        self.voor_kop = sectie(t("Voor jou", "For you"), wrap=True)
+        self.lay.addWidget(self.voor_kop)
+        self.voor_jou = Groep()
+        self.voor_jou.lay.setContentsMargins(4, 4, 4, 4)
+        self.lay.addWidget(self.voor_jou)
+        self.gewoon = [self.ik_kaart, self.stat_rij, self.voor_kop, self.voor_jou]
+        self.zet_voor_jou(None, None)
+        # Search results (the search field is in the top row of the window).
         self.zoek_kop = sectie(t("Gevonden", "Found"), wrap=True)
         self.zoek_kop.hide()
         self.lay.addWidget(self.zoek_kop)
@@ -215,82 +247,97 @@ class StartPagina(Blad):
         self.zoek_kaart.lay.setContentsMargins(4, 4, 4, 4)
         self.zoek_kaart.hide()
         self.lay.addWidget(self.zoek_kaart)
-        # alle onderdelen, met hoe ze nu staan
-        self.alles = self.kaart(t("Alle instellingen", "All settings"))
-        self.rijen: dict[str, Rij] = {}
-        for g in GROEPEN[1:]:
-            rij = Rij(g.icoon, g.naam(), g.uitleg(), klikbaar=True)
-            tegel_rij(rij, g.icoon)
-            eerste = g.paginas[0].sleutel
-            rij.geklikt.connect(lambda s=eerste: self.venster.ga_naar(s))
-            self.alles.voeg(rij)
-            # Op de sleutel van elke pagina in de groep: toon() zet bijv. de wifi-naam en het volume erbij.
-            for klasse in g.paginas:
-                self.rijen.setdefault(klasse.sleutel, rij)
+
+    @staticmethod
+    def account_uitleg(ik) -> str:
+        soort = t("Beheerder van deze computer", "Administrator of this computer") if ik is not None and ik.beheerder \
+            else t("Eigen account op deze computer", "Your own account on this computer")
+        v = versie()
+        return f"{soort} · BugOS {v}" if v else soort
 
     def ververs(self) -> None:
-        # Twee klusjes, en in elk klusje alles tegelijk: de tegels en regels zijn er zodra hun eigen antwoord er is.
-        # Eerst stond alles na elkaar in één klusje (tien programma's), en vroeg 'netwerken' nmcli om opnieuw naar
-        # wifi te zoeken (enkele seconden): zo lang stond er '…' bij Bluetooth, Nachtlicht, Donker en het volume.
-        # Voor 'Verbonden met ...' is opnieuw zoeken niet nodig: het netwerk waarmee je verbonden bent, kent
-        # NetworkManager altijd (de pagina Wifi zoekt wel opnieuw).
-        def snel():
-            bt, nacht, donker, geluid, heeft_bt = tegelijk(bi.bt_aan, bi.nachtlicht, bi.donker, bi.geluid,
-                                                           lambda: bi.VOORBEELD or bi.bt_hardware())
-            try:
-                ik = bi.gebruiker()
-            except Exception:   # noqa: BLE001  (geen naam: dan gewoon 'Hallo!')
-                ik = None
-            return {"bt": bt, "nacht": nacht, "donker": donker, "geluid": geluid, "heeft_bt": heeft_bt, "ik": ik}
+        # Two jobs, each asking everything at once: a card fills in as soon as its own answer is there. 'netwerken'
+        # does not scan again (that takes seconds): the network you are connected to, NetworkManager always knows.
+        def info():
+            ik, accu, accu_tijd, vrij, klaar, backup = tegelijk(
+                bi.gebruiker, bi.batterij, bi.batterij_tijd, opslag_vrij, update_klaar, dagen_sinds_backup)
+            return {"ik": ik, "accu": accu, "accu_tijd": accu_tijd, "vrij": vrij, "klaar": klaar, "backup": backup}
 
         def netwerk():
             wifi, netwerken, heeft_wifi, kabel = tegelijk(bi.wifi_aan, lambda: bi.netwerken(zoeken=False),
                                                           bi.heeft_wifi, bi.kabel)
-            return {"wifi": wifi, "netwerken": netwerken, "heeft_wifi": heeft_wifi, "kabel": kabel}
-        op_achtergrond(self, snel, self.toon)
+            return {"wifi": wifi, "netwerken": netwerken or [], "heeft_wifi": heeft_wifi, "kabel": kabel}
+        op_achtergrond(self, info, self.toon)
         op_achtergrond(self, netwerk, self.toon)
 
     def toon(self, s) -> None:
-        """s: wat ververs() las; alles samen, of een deel ervan (de tegels en regels die erbij horen)."""
+        """s: what ververs() read; one of its two parts."""
         if not s:
             return
-        tegels = []
         if "wifi" in s:
             nu = next((n for n in s["netwerken"] if n.verbonden), None)
-            tegels.append(("wifi", s["wifi"], (nu.naam if nu else t("Niet verbonden", "Not connected")) if s["wifi"]
-                           else t("Uit", "Off")))
-        if "bt" in s:
-            tegels.append(("bt", s["bt"], t("Aan", "On") if s["bt"] else t("Uit", "Off")))
-        if "nacht" in s:
-            tegels.append(("nacht", s["nacht"],
-                           t("'s Avonds warmer", "Warmer at night") if s["nacht"] else t("Uit", "Off")))
-        if "donker" in s:
-            tegels.append(("donker", s["donker"], t("Aan", "On") if s["donker"] else t("Uit", "Off")))
-        for sleutel, aan, uitleg in tegels:
-            self.snel[sleutel].zet_stil(bool(aan))
-            self.snel_uitleg[sleutel].setText(uitleg)
-            self.zet_snel_icoon(sleutel, bool(aan))
+            kabel = s.get("kabel")
+            via_kabel = isinstance(kabel, tuple) and kabel[0] == "verbonden"
+            kaart = self.stats["wifi"]
+            if s.get("heeft_wifi", True) is not False:
+                kaart.zet((nu.naam if nu else t("Niet verbonden", "Not connected")) if s["wifi"] else t("Uit", "Off"),
+                          t("Wifi", "Wi-Fi"))
+                kaart.show()
+            elif via_kabel:   # a pc without Wi-Fi on a cable: say that, not 'Wi-Fi off' (U111)
+                kaart.zet(t("Kabel", "Cable"), t("Internet", "Internet"))
+                kaart.show()
+            else:
+                kaart.hide()
+        if "accu" in s:
+            accu = s["accu"]
+            kaart = self.stats["batterij"]
+            kaart.setVisible(accu is not None)   # a pc without a battery: no Battery card
+            if accu is not None:
+                waarde = f"{accu.procent}%"
+                leeg = (s.get("accu_tijd") or (0, 0))[0]
+                if accu.laadt:
+                    waarde += " · " + t("laadt", "charging")
+                elif leeg:
+                    waarde += " · " + bi.duur_tekst(leeg)
+                kaart.zet(waarde)
+        if "vrij" in s:
+            self.stats["opslag"].setVisible(s["vrij"] is not None)
+            if s["vrij"] is not None:
+                self.stats["opslag"].zet(t(f"{gb(s['vrij'])} vrij", f"{gb(s['vrij'])} free"))
+        if "klaar" in s:
+            self.stats["updates"].setVisible(s["klaar"] is not None)
+            self.stats["updates"].zet(t("1 klaar", "1 ready") if s["klaar"] else t("Niets te doen", "Nothing to do"))
+            self.zet_voor_jou(s["klaar"], s.get("backup"))
         if s.get("ik") is not None:
             ik = s["ik"]
             naam = ik.volledige_naam or ik.naam
-            self.ik_naam.setText(t(f"Hallo, {naam}", f"Hello, {naam}"))
-            soort = t("Beheerder", "Administrator") if ik.beheerder else t("Gewoon account", "Standard account")
-            self.ik_uitleg.setText(f"{socket.gethostname().split('.')[0]}  ·  {soort}")
+            self.ik_naam.setText(naam)
+            self.ik_uitleg.setText(self.account_uitleg(ik))
             zet_label_icoon(self.ik_foto, foto_icoon(naam, getattr(ik, "foto", ""), px(56)), px(56))
-        if "wifi" in s:
-            # Een pc zonder wifi (aan een kabel): geen wifi-tegel die niets doet (U111).
-            self.snel["wifi"].parentWidget().setVisible(s.get("heeft_wifi", True))
-            self.rijen["wifi"].zet_uitleg(self.netwerk_uitleg(nu, s))
-        if "bt" in s:
-            # Ook geen Bluetooth-tegel zonder Bluetooth (U157).
-            self.snel["bt"].parentWidget().setVisible(s.get("heeft_bt", True))
-        if "geluid" in s:
-            volume, _stil, uitgangen = s["geluid"]
-            self.volume.zet(volume)
-            gebruikt = next((u for u in uitgangen if u.standaard), None)
-            self.luidspreker = gebruikt.omschrijving if gebruikt else ""
-            if gebruikt:
-                self.rijen["geluid"].zet_uitleg(f"{volume}% · {gebruikt.omschrijving}")
+
+    def zet_voor_jou(self, update: bool | None, backup: int | None) -> None:
+        """For you: an update that waits for a restart (red 'Restart'), no backup this week ('Make one now')."""
+        leeg_groep(self.voor_jou)
+        rijen = 0
+        if update:
+            knop = Knop(t("Herstarten", "Restart"), "hoofd")
+            knop.clicked.connect(lambda _c=False: None if bi.VOORBEELD else herstart())
+            self.voor_jou.voeg(Rij(lijn_icoon("vink", "goed", 22, gekozen=None), t("Update klaar", "Update ready"),
+                                   t("Herstart om de nieuwe versie te gebruiken. Je vorige versie blijft bewaard.",
+                                     "Restart to use the new version. Your previous version is kept."), knop))
+            rijen += 1
+        if (bestaat("bugos-backup") or bi.VOORBEELD) and (backup is None or backup >= 7) and update is not None:
+            knop = Knop(t("Nu maken", "Make one now"), "rand")
+            knop.clicked.connect(lambda _c=False: None if bi.VOORBEELD else start("bugos-backup"))
+            uitleg = t(f"Je laatste back-up is van {backup} dagen geleden.",
+                       f"Your last backup was {backup} days ago.") if backup is not None else \
+                t("Je hebt nog geen back-up gemaakt.", "You have not made a backup yet.")
+            self.voor_jou.voeg(Rij(lijn_icoon("uitroep", "let_op", 22, gekozen=None),
+                                   t("Nog geen back-up deze week", "No backup this week"), uitleg, knop))
+            rijen += 1
+        if not rijen:
+            self.voor_jou.voeg(Rij(lijn_icoon("vink", "goed", 22, gekozen=None), t("Alles in orde", "All good"),
+                                   t("Er is niets wat je aandacht nodig heeft.", "Nothing needs your attention.")))
 
     def eventFilter(self, obj, e) -> bool:  # noqa: N802
         if obj is getattr(self, "ik_kaart", None):
@@ -301,19 +348,13 @@ class StartPagina(Blad):
                 return True
         return super().eventFilter(obj, e)
 
-    def zet_snel_icoon(self, sleutel: str, aan: bool) -> None:
-        ik, ic = self.snel_icoon[sleutel]
-        zet_label_icoon(ik, tegel_icoon(ic, "aan" if aan else "uit", px(34)), px(34))
-
     def _ik_stijl(self) -> None:
-        self.ik_kaart.setStyleSheet(
-            f"QFrame#ik {{ border: 1px solid {K['rand']}; border-radius: 12px; background: qlineargradient("
-            f"x1:0, y1:0, x2:1, y2:0, stop:0 {K['accent_zacht']}, stop:0.55 {K['vlak']}, stop:1 {K['vlak']}); }}")
+        self.ik_kaart.setStyleSheet(f"QFrame#ik {{ border: 1px solid {K['rand']}; border-radius: 12px; "
+                                    f"background: {K['vlak']}; }} QFrame#ik QLabel {{ background: transparent; }}")
 
     @staticmethod
     def netwerk_uitleg(nu, s: dict) -> str:
-        """Wat de regel 'Wifi en internet' zegt. Eerst stond er op een pc aan een kabel (zonder wifi) 'Klik op een
-        netwerk om te verbinden.' (B-20)."""
+        """What the Wi-Fi line says. On a pc on a cable (without Wi-Fi) it said 'Click a network to connect.' (B-20)."""
         if nu:
             return t(f"Verbonden met {nu.naam}", f"Connected to {nu.naam}")
         kabel = s.get("kabel")
@@ -325,33 +366,9 @@ class StartPagina(Blad):
                      "No Wi-Fi in this computer · use a network cable")
         return GROEPEN[1].uitleg()
 
-    def zet_volume(self, waarde: int) -> None:
-        """Het volume veranderen, en de regel 'Geluid en meldingen' meteen mee (eerst bleef daar het oude getal staan
-        tot je de pagina opnieuw opende, B-20)."""
-        op_achtergrond(self, lambda: bi.zet_volume(waarde), lambda _u: None)
-        if self.luidspreker:
-            self.rijen["geluid"].zet_uitleg(f"{waarde}% · {self.luidspreker}")
-
-    def zet_snel(self, sleutel: str, aan: bool) -> None:
-        werk = {"wifi": lambda: bi.zet_wifi(aan), "bt": lambda: bi.zet_bt(aan),
-                "nacht": lambda: bi.zet_nachtlicht(aan), "donker": lambda: bi.zet_donker(aan)}[sleutel]
-
-        def klaar(uitkomst) -> None:
-            # Donker gelukt: Instellingen zelf kleurt meteen mee (B-10), niet pas na opnieuw openen.
-            if sleutel == "donker" and uitkomst:
-                bugos_ui.zet_thema(aan)
-            QTimer.singleShot(1200, self.ververs)
-        op_achtergrond(self, werk, klaar)
-
     def thema_veranderd(self) -> None:
-        # Ergens anders omgezet (snelmenu, Welkom): de tegel 'Donker' zegt meteen wat er echt aan staat (A-03).
-        # bugos_ui.DONKER is net door zet_thema gezet uit kdeglobals, dezelfde bron als bi.donker().
         if hasattr(self, "ik_kaart"):
             self._ik_stijl()
-        if "donker" in getattr(self, "snel", {}):   # (nog niet gebouwd: dan zet ververs() het later)
-            self.snel["donker"].zet_stil(bugos_ui.DONKER)
-            self.zet_snel_icoon("donker", bugos_ui.DONKER)
-            self.snel_uitleg["donker"].setText(t("Aan", "On") if bugos_ui.DONKER else t("Uit", "Off"))
 
     def zoek(self, tekst: str) -> None:
         woorden = zoeksleutel(tekst).split()   # (U268)
@@ -363,28 +380,30 @@ class StartPagina(Blad):
                                    f"{klasse.zoekwoorden}")
                 if all(w in bron for w in woorden):
                     rij = Rij(klasse.icoon, klasse.naam(), t(klasse.uitleg_nl, klasse.uitleg_en), klikbaar=True)
-                    tegel_rij(rij, klasse.icoon)
                     rij.geklikt.connect(lambda s=klasse.sleutel: self.venster.ga_naar(s))
                     self.zoek_kaart.voeg(rij)
                     gevonden += 1
             if not gevonden:
                 self.zoek_kaart.voeg(Rij("kruis", t("Niks gevonden", "Nothing found"),
                                          t("Probeer een ander woord.", "Try another word.")))
+        for w in self.gewoon:
+            w.setVisible(not woorden)
         self.zoek_kop.setVisible(bool(woorden))
         self.zoek_kaart.setVisible(bool(woorden))
 
 
 PAGINAS: list[type[Blad]] = [StartPagina, WifiPagina, BluetoothPagina, PrintersPagina, GeluidPagina, SchermPagina,
-                             EnergiePagina, UiterlijkPagina, MeldingenPagina, MuisPagina, ToetsenbordPagina, ZienPagina,
-                             TijdPagina, InloggenPagina, PrivacyPagina, AppsPagina, ProgrammasPagina, SpelenPagina,
-                             UpdatesPagina, OpstartenPagina, OverPagina, AdvancedPage]
+                             EnergiePagina, UiterlijkPagina, TaakbalkPagina, MeldingenPagina, MuisPagina,
+                             ToetsenbordPagina, ZienPagina, TijdPagina, InloggenPagina, PrivacyPagina, AppsPagina,
+                             ProgrammasPagina, SpelenPagina, UpdatesPagina, OpstartenPagina, OverPagina, AdvancedPage]
 OUDE_NAMEN = {"schakelaars": "updates"}
 
 
 # ================================================================ groepen ===
 # Zoals Windows 11: niet 17 losse onderdelen in de zijbalk (dat paste niet eens op een laptopscherm), maar 10
-# groepen. Een groep met meer pagina's krijgt bovenaan tabjes. Elke pagina houdt zijn eigen sleutel, dus
-# 'bugos-settings bluetooth', het zoeken in het startmenu en de links vanuit andere apps werken gewoon.
+# groepen. Een groep met meer pagina's krijgt rechtsboven een keuzebalk (step 7: 'Scherm | Uiterlijk'). Elke pagina
+# houdt zijn eigen sleutel, dus 'bugos-settings bluetooth', het zoeken in het startmenu en de links vanuit andere apps
+# werken gewoon. A page with 'onder' set (Taskbar) belongs to that page: it is not in the segmented choice.
 
 class Indeling:
     def __init__(self, sleutel: str, icoon: str, nl: str, en: str, unl: str, uen: str, paginas: list[type[Blad]]):
@@ -409,7 +428,7 @@ GROEPEN: list[Indeling] = [
              "Volume, luidsprekers, niet storen.", "Volume, speakers, do not disturb.", [GeluidPagina, MeldingenPagina]),
     Indeling("beeld", SchermPagina.icoon, "Scherm en uiterlijk", "Display and appearance",
              "Helderheid, grootte, licht of donker, achtergrond en taakbalk.",
-             "Brightness, size, light or dark, background and taskbar.", [SchermPagina, UiterlijkPagina]),
+             "Brightness, size, light or dark, background and taskbar.", [SchermPagina, UiterlijkPagina, TaakbalkPagina]),
     Indeling("energie", EnergiePagina.icoon, "Energie", "Power",
              "Zuinig of snel, batterij en slaapstand.", "Saving or fast, battery and sleep.", [EnergiePagina]),
     Indeling("account", InloggenPagina.icoon, "Account en privacy", "Account and privacy",
@@ -423,9 +442,7 @@ GROEPEN: list[Indeling] = [
              "Je apps verwijderen, standaardprogramma's, game-modus en ontwikkelaarsmodus.",
              "Remove your apps, default programs, game mode and developer mode.",
              [AppsPagina, ProgrammasPagina, SpelenPagina]),
-    # Opstart-apps hier en niet bij Apps: daar passen vier tabjes niet naast elkaar (op 800 px breed).
-    # Advanced (all KDE settings) is the fourth tab here: its name is short, and on a narrow window the tabs wrap
-    # onto a second line (Doorloop).
+    # Opstart-apps hier en niet bij Apps. Advanced (all KDE settings) is the fourth part here.
     Indeling("systeem", UpdatesPagina.icoon, "Updates en systeem", "Updates and system",
              "Updates, terug naar de vorige versie, opstart-apps, over deze computer, geavanceerd.",
              "Updates, back to the previous version, startup apps, about this computer, advanced.",
@@ -433,9 +450,16 @@ GROEPEN: list[Indeling] = [
 ]
 GROEP_VAN = {k.sleutel: g for g in GROEPEN for k in g.paginas}
 
+KOP_BOVEN = 28          # the group header: room above the title
+BLAD_ONDER_KOP = 6      # the top margin of a page under the group header (a page on its own: 32)
+
 
 class GroepPagina(QWidget):
-    """Meer pagina's onder één onderdeel van de zijbalk, met tabjes bovenaan (zoals Windows)."""
+    """Several pages under one item of the sidebar (step 7): the group name as the title, a segmented choice at the
+    top right ('Display | Appearance'), the page under it. When the title and the choice do not fit next to each
+    other (big text, 150 %), the choice goes under the title."""
+
+    getoond = Signal(str)   # another page of the group is shown (the window keeps its history for 'Back')
 
     def __init__(self, groep: Indeling, bladen: list[Blad]):
         super().__init__()
@@ -444,39 +468,99 @@ class GroepPagina(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        # Naast elkaar; passen ze niet (grote letters, 150 %), dan gaat een tabje naar een tweede regel.
-        rij = Doorloop(4)
-        rij.setContentsMargins(*TABS_MARGE)
-        self.tab_rij = rij
-        self.tabs: dict[str, QPushButton] = {}
-        knoppen = QButtonGroup(self)
-        for b in bladen:
-            # Stille tabjes zoals in Windows 11: geen tweede rode knop naast de rode hoofdknop van de pagina.
-            k = StreepKnop(b.naam(), "tab")
-            k.setMinimumHeight(px(TAB_HOOGTE))
-            # Alleen met Tab krijgt een tabje de focus (en de rode focusrand), niet met de muis: anders stond er na
-            # een klik een rode rand om het ene en het zachtrode vlak op het andere tabje (B-13).
-            k.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-            k.clicked.connect(lambda _c=False, s=b.sleutel: self.toon(s))
-            knoppen.addButton(k)
-            rij.addWidget(k)
-            self.tabs[b.sleutel] = k
+        # The header is as wide as the content of a page (LEESBREEDTE) and left aligned, like the page under it.
+        rij = QHBoxLayout()
+        rij.setContentsMargins(0, 0, 0, 0)
+        self.kop = QWidget()
+        self.kop.setMaximumWidth(LEESBREEDTE)
+        self.kop_lay = QGridLayout(self.kop)
+        self.kop_lay.setContentsMargins(PAGINA_MARGE, KOP_BOVEN, PAGINA_MARGE, 0)
+        self.kop_lay.setHorizontalSpacing(16)
+        self.kop_lay.setVerticalSpacing(10)
+        self.titel = label(groep.naam(), "titel", wrap=False)
+        keuzes = [b for b in bladen if not getattr(type(b), "onder", "")]
+        self._sleutels = [b.sleutel for b in keuzes]
+        self.segment = Segment([b.naam() for b in keuzes], 0, groep.naam())
+        self.segment.gekozen.connect(lambda i: self.toon(self._sleutels[i]))
+        # (tabs: the parts of the choice by page key, for the tests and focus_op_gekozen)
+        self.tabs = dict(zip(self._sleutels, self.segment.knoppen))
+        self.kop_lay.addWidget(self.titel, 0, 0)
+        self._onder = False
+        self.kop_lay.addWidget(self.segment, 0, 1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.kop_lay.setColumnStretch(0, 1)
+        rij.addWidget(self.kop, 1)
+        rij.addStretch(0)
         lay.addLayout(rij)
         self.stapel = QStackedWidget()
         for b in bladen:
-            # Onder de tabjes begint de pagina hoger: de titel staat bijna even hoog als op een pagina zonder tabjes.
+            # The group header has the title: the page itself starts with its explanation.
+            if b.titel is not None:
+                b.titel.hide()
             m = b.lay.contentsMargins()
-            b.lay.setContentsMargins(m.left(), BLAD_ONDER_TABS, m.right(), m.bottom())
+            b.lay.setContentsMargins(m.left(), BLAD_ONDER_KOP, m.right(), m.bottom())
             self.stapel.addWidget(b)
         lay.addWidget(self.stapel, 1)
+        # The floating message ('Done.', B-15) lies over the group title (nothing to click there), not over the first
+        # card of the page: the page has no title of its own any more. It lives in a layer without a layout of its
+        # own, as big as the message: a message that appears or goes away never makes the group lay itself out
+        # again (then the window grew back to its minimum and the page moved under your mouse).
+        self.meldlaag = QWidget(self)
+        self.meldlaag.setGeometry(0, 0, 0, 0)
+        for b in bladen:
+            b.melding.setParent(self.meldlaag)
+            b.melding.hide()
+            b.melding.installEventFilter(self)
         self.toon(bladen[0].sleutel, ververs=False)
 
+    def plaats_melding(self, m: QWidget) -> None:
+        """Put a page's message over the title row of the header, left of the segmented choice."""
+        if m.isHidden():
+            return
+        links = self.kop.x() + self.kop_lay.contentsMargins().left()
+        rechts = self.kop.x() + self.kop.width() - self.kop_lay.contentsMargins().right()
+        if not self._onder:
+            rechts = self.kop.x() + self.segment.x() - 16
+        breed = max(px(200), rechts - links)
+        hoog = m.heightForWidth(breed) if m.hasHeightForWidth() else m.sizeHint().height()
+        hoog = max(hoog, m.minimumSizeHint().height())
+        midden = self.kop.y() + self.titel.geometry().center().y()
+        doel = QRect(links, max(4, midden - hoog // 2), breed, hoog)
+        if self.meldlaag.geometry() != doel:
+            self.meldlaag.setGeometry(doel)
+        m.setGeometry(0, 0, breed, hoog)
+        self.meldlaag.raise_()
+
+    def melding_weg(self) -> None:
+        """No message left: the layer takes no room (it would catch the clicks on the title row)."""
+        if not any(b.melding.isVisible() for b in self.bladen.values()):
+            self.meldlaag.setGeometry(0, 0, 0, 0)
+
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802
+        if any(b.melding is obj for b in self.bladen.values()):
+            if e.type() in (QEvent.Type.Show, QEvent.Type.LayoutRequest):
+                self.plaats_melding(obj)
+            elif e.type() == QEvent.Type.Hide:
+                self.melding_weg()
+        return super().eventFilter(obj, e)
+
     def resizeEvent(self, e) -> None:  # noqa: N802
-        """De tabjes springen even ver in als de pagina eronder: smal (half scherm) minder (B-02)."""
+        """The header indents as far as the page under it (less on a narrow window, B-02), and the choice goes under
+        the title when they do not fit next to each other."""
         super().resizeEvent(e)
         zijkant = pagina_marge(self.width())
-        if self.tab_rij.contentsMargins().left() != zijkant:
-            self.tab_rij.setContentsMargins(zijkant, TABS_MARGE[1], zijkant, TABS_MARGE[3])
+        if self.kop_lay.contentsMargins().left() != zijkant:
+            self.kop_lay.setContentsMargins(zijkant, KOP_BOVEN, zijkant, 0)
+        ruimte = min(self.width(), LEESBREEDTE) - 2 * zijkant
+        onder = self.titel.sizeHint().width() + 16 + self.segment.sizeHint().width() > ruimte
+        if onder != self._onder:
+            self._onder = onder
+            self.kop_lay.removeWidget(self.segment)
+            if onder:
+                self.kop_lay.addWidget(self.segment, 1, 0, Qt.AlignmentFlag.AlignLeft)
+            else:
+                self.kop_lay.addWidget(self.segment, 0, 1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        for b in self.bladen.values():
+            self.plaats_melding(b.melding)
 
     @property
     def sleutel(self) -> str:   # wat er nu echt open is (voor Instellingen.huidige en de tests)
@@ -487,18 +571,24 @@ class GroepPagina(QWidget):
         if ververs:
             blad.zorg_gebouwd()   # eerst bouwen, dan tonen: geen half lege pagina in beeld (zie Blad: uitgesteld)
         self.stapel.setCurrentWidget(blad)
-        self.tabs[sleutel].setChecked(True)
+        for ander in self.bladen.values():   # a message of a page you left does not stay over the header
+            if ander is not blad:
+                ander.melding.hide()
+        keus = getattr(type(blad), "onder", "") or sleutel
+        if keus in self._sleutels:
+            self.segment.zet(self._sleutels.index(keus))
+        # A sub page (Taskbar) has its own name as the title; the choice stays on its page (Appearance).
+        self.titel.setText(blad.naam() if getattr(type(blad), "onder", "") else self.groep.naam())
         self.focus_op_gekozen()
         if ververs:
             blad.ververs()
+        self.getoond.emit(sleutel)
 
     def focus_op_gekozen(self) -> None:
-        """Staat de focus op een ander tabje dan het gekozen, dan naar het gekozen tabje.
+        """Has another part of the choice than the chosen one the focus? Then the chosen one gets it.
 
-        Waarom: open je een pagina via het zoeken ('printer', 'achtergrond'), dan verdwijnt het resultaat waar je op
-        klikte, en geeft Qt de focus aan het volgende in de rij: het eerste tabje. Dat kreeg dan een rode rand, naast
-        het zachtrode gekozen tabje: twee tabjes leken gekozen (B-13). Wie met Tab door de tabjes loopt, merkt hier
-        niets van: dan is het tabje met de focus niet het gekozen, maar dat verandert alleen bij een keuze."""
+        Why: open a page from the search ('printer'), and the result you clicked disappears; Qt gives the focus to
+        the next widget in line: the first part. That one then had a red edge next to the chosen part (B-13)."""
         focus = QApplication.focusWidget()
         gekozen = next((k for k in self.tabs.values() if k.isChecked()), None)
         if gekozen is not None and focus in self.tabs.values() and focus is not gekozen:
@@ -510,31 +600,35 @@ class GroepPagina(QWidget):
 
 # ================================================================ venster ===
 
-TAB_HOOGTE = 32
-TABS_MARGE = (40, 16, 40, 0)    # de rij tabjes boven een pagina (links, boven, rechts, onder)
-BLAD_ONDER_TABS = 14            # de bovenmarge van een pagina onder de tabjes (een gewone pagina: 32)
-
-
-def tab_stijl() -> str:
-    """Tabjes zoals in Windows 11: stil (geen rand, geen rood vlak). Het gekozen tabje heeft rode letters op een
-    zacht rood vlak (zoals in de zijbalk) en een korte rode streep eronder (StreepKnop tekent die), die je ook
-    zonder kleur goed ziet (3:1)."""
-    return schaal_css(f"""
-QPushButton#tab {{ border: none; border-radius: 7px; padding: 5px 14px; background: transparent;
-                  color: {K['tekst2']}; font-size: 14px; font-weight: 600; }}
-QPushButton#tab:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
-QPushButton#tab:checked {{ background: {K['accent_zacht']}; color: {K['accent_gekozen']}; }}
-QPushButton#tab:focus {{ border: 2px solid {K['accent']}; padding: 3px 12px; }}
-""")
-
-
 class Instellingen(Venster):
     def __init__(self, begin: str = "start"):
-        super().__init__(t("Instellingen", "Settings"), zoeken=t("Zoek een instelling", "Search settings"),
-                         maat=(1120, 820))
+        super().__init__(t("Instellingen", "Settings"), maat=(1120, 820), kopbalk=True)
         # Het stijlblad één keer, vóór de pagina's: een tweede setStyleSheet() na het bouwen liet Qt elk onderdeel
         # van elke pagina opnieuw opmaken (een flink deel van de tijd voor het venster er was).
-        self.setStyleSheet(stijl() + tab_stijl())
+        self.setStyleSheet(stijl())
+        # The top row (step 7): ≡, Back and the name on the left, the search field in the middle.
+        self.terug_lijst: list[str] = []
+        self._nu = ""
+        self._terug_bezig = False
+        self.terug_knop = ronde_knop("links", t("Terug", "Back"), klein=True)
+        self.terug_knop.setFixedSize(px(30), px(30))
+        self.terug_knop.setIconSize(QSize(18, 18))
+        self.terug_knop.clicked.connect(self.terug)
+        self.terug_knop.setEnabled(False)
+        self.kop_links.addWidget(self.terug_knop)
+        self.kop_links.addSpacing(6)
+        self.naam_label = label(t("Instellingen", "Settings"), "kop3", wrap=False)
+        self.kop_links.addWidget(self.naam_label)
+        self.kop_links.addStretch(1)
+        self.zoekveld = Zoekveld(t("Zoek een instelling", "Search settings"))
+        self.zoekveld.setFixedWidth(px(340))
+        self.zoekveld.setMinimumHeight(32)
+        self.zoekveld.setMaximumHeight(32)
+        self.kop_midden.addWidget(self.zoekveld)
+        self.app_menu.aboutToShow.connect(self.vul_app_menu)
+        self.statusregel.hide()   # Settings has nothing to say at the bottom
+        QShortcut(QKeySequence.StandardKey.Find, self, activated=self.zoekveld.setFocus)
+        QShortcut(QKeySequence("Alt+Left"), self, activated=self.terug)
         self.groepen: dict[str, GroepPagina] = {}
         for g in GROEPEN:
             # Uitgesteld: een pagina wordt pas gebouwd als je hem opent (zie Blad). Zo is het venster er meteen.
@@ -543,24 +637,64 @@ class Instellingen(Venster):
                 self.voeg_pagina(bladen[0].sleutel, g.icoon, g.naam(), bladen[0])
                 continue
             groep = GroepPagina(g, bladen)
+            groep.getoond.connect(lambda _s: self._bezocht())
             self.voeg_pagina(g.sleutel, g.icoon, g.naam(), groep)
             self.groepen[g.sleutel] = groep
             for b in bladen:
                 self.paginas[b.sleutel] = b   # elke pagina blijft op zijn eigen sleutel te vinden
         self.zoekveld.textChanged.connect(self.zoeken)
+        self.pagina_gekozen.connect(lambda _s: self._bezocht())
         # Klik je op het onderdeel dat al open is, dan kijkt de pagina opnieuw (B-07).
         self.nav.opnieuw_gekozen.connect(lambda _rij: self.ga_naar(self.huidige()))
         begin = OUDE_NAMEN.get(begin, begin)
         self.ga_naar(begin if begin in self.paginas else "start")
         self.nav.setFocus()  # niet meteen in het zoekveld
 
+    def vul_app_menu(self) -> None:
+        """The ≡ menu: search, the pages people look for most, and help."""
+        m = self.app_menu
+        m.clear()
+        zoek = m.addAction(t("Zoeken", "Search"))
+        zoek.setShortcut(QKeySequence.StandardKey.Find)
+        zoek.triggered.connect(lambda _c=False: self.zoekveld.setFocus())
+        m.addSeparator()
+        for sleutel in ("over", "geavanceerd"):
+            pagina = self.paginas.get(sleutel)
+            if pagina is not None:
+                m.addAction(pagina.naam()).triggered.connect(lambda _c=False, s=sleutel: self.ga_naar(s))
+        if bestaat("bugos-help"):
+            m.addSeparator()
+            m.addAction(t("Er werkt iets niet", "Something is not working")).triggered.connect(
+                lambda _c=False: start("bugos-help"))
+
+    def _bezocht(self) -> None:
+        """Another page is open: remember the one before it for 'Back'."""
+        nu = self.huidige()
+        if nu == self._nu:
+            return
+        if self._nu and not self._terug_bezig:
+            self.terug_lijst.append(self._nu)
+            del self.terug_lijst[:-30]
+        self._nu = nu
+        self.terug_knop.setEnabled(bool(self.terug_lijst))
+
+    def terug(self) -> None:
+        if not self.terug_lijst:
+            return
+        self._terug_bezig = True
+        try:
+            self.ga_naar(self.terug_lijst.pop())
+        finally:
+            self._terug_bezig = False
+        self.terug_knop.setEnabled(bool(self.terug_lijst))
+
     def thema_veranderd(self) -> None:
         # Het eigen stijlblad van dit venster heeft de kleuren van toen het gemaakt werd: opnieuw maken bij een
         # wissel van licht/donker (A-03, B-10; bugos_ui.zet_thema roept dit aan).
-        self.setStyleSheet(stijl() + tab_stijl())
+        self.setStyleSheet(stijl())
 
     def _kies(self, rij: int) -> None:
-        """Een onderdeel van de zijbalk opent: eerst de pagina bouwen (in een groep: die van het gekozen tabje), dan
+        """Een onderdeel van de zijbalk opent: eerst de pagina bouwen (in een groep: die van het gekozen deel), dan
         pas in beeld."""
         w = self.paginas.get(self.nav.sleutel(rij))
         blad = w.stapel.currentWidget() if isinstance(w, GroepPagina) else w
@@ -569,12 +703,12 @@ class Instellingen(Venster):
         super()._kies(rij)
 
     def open_blad(self):
-        """De pagina die je nu ziet (in een groep: die van het gekozen tabje)."""
+        """De pagina die je nu ziet (in een groep: die van het gekozen deel)."""
         w = self.stapel.currentWidget()
         return w.stapel.currentWidget() if isinstance(w, GroepPagina) else w
 
     def huidige(self) -> str:
-        """De pagina die open is (in een groep: het gekozen tabje)."""
+        """De pagina die open is (in een groep: het gekozen deel)."""
         rij = super().huidige()
         groep = self.groepen.get(rij) if hasattr(self, "groepen") else None
         return groep.sleutel if groep is not None else rij
@@ -590,9 +724,9 @@ class Instellingen(Venster):
             groep.toon(sleutel)
         else:
             groep.toon(sleutel, ververs=False)
-            super().ga_naar(g.sleutel)   # opent de groep (en ververst het gekozen tabje)
-            # Pas nu staat de groep in beeld: kwam de focus (van een verdwenen zoekresultaat) op een ander tabje, dan
-            # naar het gekozen tabje (B-13).
+            super().ga_naar(g.sleutel)   # opent de groep (en ververst het gekozen deel)
+            # Pas nu staat de groep in beeld: kwam de focus (van een verdwenen zoekresultaat) op een ander deel, dan
+            # naar het gekozen deel (B-13).
             groep.focus_op_gekozen()
 
     def tweede_start(self, args: list[str]) -> None:
