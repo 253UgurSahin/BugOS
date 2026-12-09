@@ -307,7 +307,7 @@ class StartPagina(Blad):
 
     def _ik_stijl(self) -> None:
         self.ik_kaart.setStyleSheet(
-            f"QFrame#ik {{ border: 1px solid {K['rand']}; border-radius: 16px; background: qlineargradient("
+            f"QFrame#ik {{ border: 1px solid {K['rand']}; border-radius: 12px; background: qlineargradient("
             f"x1:0, y1:0, x2:1, y2:0, stop:0 {K['accent_zacht']}, stop:0.55 {K['vlak']}, stop:1 {K['vlak']}); }}")
 
     @staticmethod
@@ -520,7 +520,7 @@ def tab_stijl() -> str:
     zacht rood vlak (zoals in de zijbalk) en een korte rode streep eronder (StreepKnop tekent die), die je ook
     zonder kleur goed ziet (3:1)."""
     return schaal_css(f"""
-QPushButton#tab {{ border: none; border-radius: 12px; padding: 5px 14px; background: transparent;
+QPushButton#tab {{ border: none; border-radius: 7px; padding: 5px 14px; background: transparent;
                   color: {K['tekst2']}; font-size: 14px; font-weight: 600; }}
 QPushButton#tab:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
 QPushButton#tab:checked {{ background: {K['accent_zacht']}; color: {K['accent_gekozen']}; }}

@@ -126,7 +126,7 @@ class ZakelijkDialoog(QDialog):
             e = QLineEdit(tekst)
             e.setPlaceholderText(hint)
             e.setAccessibleName(kopje)
-            e.setMinimumHeight(36)
+            e.setMinimumHeight(32)  # VELD_HOOGTE in bugos_pages.py
             lay_.addWidget(e)
             lay_.addSpacing(4)
             return e
@@ -329,6 +329,14 @@ class ZakelijkDialoog(QDialog):
         self.vlak.setMinimumHeight(min(binnen, maxh))
         self.vlak.setMaximumHeight(maxh)
         self.resize(breed, rest + min(binnen, maxh))
+        # The estimate of 'rest' can be a pixel or two off (wrapped text rounds differently per font size);
+        # if the window still came out taller than the screen, take the difference off the scrolling middle.
+        lay.activate()
+        over = max(self.height(), self.minimumSizeHint().height()) - vrije_hoogte(self)
+        if over > 0 and self.vlak.maximumHeight() - over >= 140:
+            self.vlak.setMinimumHeight(max(0, self.vlak.minimumHeight() - over))
+            self.vlak.setMaximumHeight(self.vlak.maximumHeight() - over)
+            self.resize(breed, self.height() - over)
 
     # ---------------------------------------------------------------- verbinden
     def profiel(self) -> bi.ZakelijkProfiel:
@@ -1364,7 +1372,7 @@ class KoppelDialoog(QDialog):
         self.code_onder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         kl.addWidget(self.code_onder)
         self.invoer = QLineEdit()
-        self.invoer.setMinimumHeight(36)
+        self.invoer.setMinimumHeight(32)  # VELD_HOOGTE in bugos_pages.py
         self.invoer.textChanged.connect(lambda _t: self.werk_knoppen_bij())
         kl.addWidget(self.invoer)
         self.invoer_uitleg = label("", "klein")

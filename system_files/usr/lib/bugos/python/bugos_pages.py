@@ -139,8 +139,8 @@ def kop_met_icoon(icoon: str, tint: str, titel_tekst: str, sub: str) -> QWidget:
     return w
 
 
-VELD_HOOGTE = 36        # een zoek- of invoerveld (Windows 11: 32-36)
-ZIJBALK_REGEL = 40      # een regel in de zijbalk (Windows 11: 36-40)
+VELD_HOOGTE = 32        # a search or input field (redesign 2026-12)
+ZIJBALK_REGEL = 34      # a row in the sidebar (redesign 2026-12)
 
 
 class Zoekveld(QLineEdit):
@@ -163,7 +163,7 @@ class Zijbalk(QListWidget):
         super().__init__()
         self.setObjectName("zijbalk")
         self._was_gekozen = -1
-        self.setIconSize(QSize(20, 20))
+        self.setIconSize(QSize(18, 18))
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
     def voeg_toe(self, icoon_naam: str, tekst: str, sleutel: str) -> QListWidgetItem:

@@ -150,7 +150,7 @@ def laad_letters() -> None:
         for p in sorted(LETTERS.glob("*.ttf")):
             QFontDatabase.addApplicationFont(str(p))
     families = set(QFontDatabase.families())
-    klopt({"Funnel Display", "Inter"} <= families, "lettertypes Funnel Display en Inter geladen (voor een echt plaatje)")
+    klopt("Inter" in families, "Inter font loaded (for a real picture)")
 
 
 def laad(naam: str, sdtype: str, uit: Path | None, **kw) -> Geval | None:

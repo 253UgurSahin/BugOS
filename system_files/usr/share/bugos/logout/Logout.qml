@@ -126,7 +126,7 @@ Item {
                 : root.uitzetten ? root.tr("Computer uitzetten?", "Shut down the computer?")
                 : root.herstarten ? root.tr("Opnieuw opstarten?", "Restart?")
                 : root.tr("Afmelden?", "Log out?")
-            font.family: "Funnel Display"
+            font.family: "Inter"
             font.pixelSize: Math.round(36 * root.schaal)
             font.weight: Font.DemiBold
             color: "white"

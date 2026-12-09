@@ -112,7 +112,7 @@ class KlokDialoog(QDialog):
         self.tijd.setDisplayFormat(loc.timeFormat(QLocale.FormatType.ShortFormat))
         self.tijd.setAccessibleName(t("Tijd", "Time"))
         for veld in (self.datum, self.tijd):
-            veld.setMinimumHeight(36)
+            veld.setMinimumHeight(32)  # VELD_HOOGTE in bugos_pages.py
         rooster.addWidget(label(t("Datum", "Date"), "klein"), 0, 0)
         rooster.addWidget(label(t("Tijd", "Time"), "klein"), 0, 1)
         rooster.addWidget(self.datum, 1, 0)

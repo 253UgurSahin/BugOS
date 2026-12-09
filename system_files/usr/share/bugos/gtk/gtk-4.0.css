@@ -24,9 +24,9 @@
   --accent-color: @theme_button_decoration_focus_breeze;
 }
 
-/* Hoeken: knoppen en velden 12 px. Ronde (.circular) en pil-knoppen (.pill) blijven rond. */
+/* Hoeken: knoppen en velden 8 px. Ronde (.circular) en pil-knoppen (.pill) blijven rond. */
 button:not(.circular):not(.pill):not(.osd), entry, spinbutton, dropdown > button, combobox button {
-  border-radius: 12px;
+  border-radius: 8px;
 }
 .linked:not(.vertical) > button:not(:first-child):not(:last-child),
 .linked:not(.vertical) > entry:not(:first-child):not(:last-child) {
@@ -41,8 +41,8 @@ button:not(.circular):not(.pill):not(.osd), entry, spinbutton, dropdown > button
   border-top-left-radius: 0; border-bottom-left-radius: 0;
 }
 
-/* Pop-ups en menu's: 12 px */
-popover > contents, popover.menu > contents, tooltip { border-radius: 12px; }
+/* Pop-ups en menu's: 8 px */
+popover > contents, popover.menu > contents, tooltip { border-radius: 8px; }
 popover.menu modelbutton { border-radius: 8px; }
 
 /* Schakelaar aan = BugOS-rood */

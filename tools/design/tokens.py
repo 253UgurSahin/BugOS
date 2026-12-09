@@ -51,7 +51,7 @@ ROOD_VERLOOP_DONKER = ("#FF5C50", "#EA3B4B")
 #: Maten uit docs/BRAND.md ("Shapes"), in pixels bij schaal 1.
 MATEN: dict = _C["MATEN"]
 
-LETTERS = {"tekst": "Inter", "kop": "Funnel Display", "code": "JetBrains Mono"}
+LETTERS = {"tekst": "Inter", "kop": "Inter", "code": "JetBrains Mono"}  # one typeface since the 2026-12 redesign
 
 
 def rgb(hexkleur: str) -> tuple[int, int, int]:

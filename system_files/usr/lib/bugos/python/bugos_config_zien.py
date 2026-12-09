@@ -80,7 +80,7 @@ def zet_grote_tekst(aan: bool) -> None:
         for sleutel in ("font", "menuFont", "toolBarFont"):
             _c.kde_schrijf("kdeglobals", "General", sleutel, letter(familie, punten))
         _c.kde_schrijf("kdeglobals", "General", "smallestReadableFont", letter(familie, punten - 2))
-        _c.kde_schrijf("kdeglobals", "WM", "activeFont", letter(familie, punten, 600))
+        _c.kde_schrijf("kdeglobals", "WM", "activeFont", letter(familie, punten, 500))
     _c.draai("gdbus", "emit", "--session", "--object-path", "/KDEPlatformTheme", "--signal",
           "org.kde.KDEPlatformTheme.refreshFonts", timeout=5)
     _c.kwin_herlees()

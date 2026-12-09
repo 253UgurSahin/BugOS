@@ -120,8 +120,8 @@ for name, scheme in (("BugOS", "licht"), ("BugOSDark", "donker")):
     edge_right = theme.num("TitleEdgeRight")
     close_x = 60 + 400 - edge_right - theme.num("ButtonWidth") // 2
     close_y = int(bar.top()) + theme.num("ButtonMarginTop") + 4
-    red = img.pixelColor(close_x - 12, close_y)
-    check(red.rgb() == QColor(colours["accent"]).rgb(), f"{name}: close turns red on hover ({red.name()})")
+    red = img.pixelColor(close_x - 10, close_y)
+    check(red.rgb() == QColor(colours["knop_hoofd"]).rgb(), f"{name}: close turns red on hover ({red.name()})")
     check(contrast(theme.colour("ActiveTextColor"), bg) >= 4.5,
           f"{name}: the title is readable ({contrast(theme.colour('ActiveTextColor'), bg):.1f})")
     check(contrast(theme.colour("InactiveTextColor"), bg) >= 3.0,

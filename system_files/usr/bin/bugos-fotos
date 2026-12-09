@@ -639,7 +639,7 @@ class Fotos(QWidget):
             QPushButton#zoomknop {{ background: transparent; border: none; border-radius: 8px; padding: 4px 8px;
                 color: {K['tekst2']}; min-width: {bugos_ui.px(54)}px; }}
             QPushButton#zoomknop:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
-            QPushButton#vorm {{ background: transparent; border: 1px solid {K['rand']}; border-radius: 12px;
+            QPushButton#vorm {{ background: transparent; border: 1px solid {K['rand']}; border-radius: 8px;
                 padding: 4px 12px; color: {K['tekst2']}; font-weight: 600; }}
             QPushButton#vorm:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
             QPushButton#vorm:checked {{ background: {K['accent_zacht']}; color: {K['accent_gekozen']};

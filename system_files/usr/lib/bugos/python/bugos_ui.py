@@ -75,13 +75,14 @@ KLEUREN = {
 # Maten: één schaal voor het hele systeem (eigen apps, menu's, KDE-stijl, Plasma, vensterbalk).
 # tools/design/tokens.py leest deze, dus de KDE- en Plasma-stijl gebruiken precies dezelfde getallen.
 MATEN = {
-    "knop": 12,          # hoeken van knoppen, invoervelden, lijstregels, menu's, tooltips
-    "kaart": 16,         # hoeken van kaarten, tegels, groepen
-    "groot": 22,         # hoeken van pop-ups, panelen en dialogen
+    "knop": 8,           # corners of input fields, list rows, menu items, tooltips
+    "pil": 16,           # buttons are pills: the radius is half of their height (32 px)
+    "kaart": 12,         # corners of cards, tiles, groups and windows' inner panels
+    "groot": 16,         # corners of pop-ups, panels and dialogs
     "stappen": (4, 8, 12, 16, 24, 32, 48),
     "lijn": 2,           # lijndikte van de pictogrammen op het 24-raster
-    "schuif_spoor": 8,   # hoogte van het spoor van een schuif
-    "schuif_knop": 22,   # doorsnede van het bolletje van een schuif
+    "schuif_spoor": 6,   # height of a slider's track
+    "schuif_knop": 18,   # diameter of a slider's knob
 }
 
 # Kleuren voor de pictogramtegeltjes (zoals bij een telefoon).
@@ -90,7 +91,8 @@ TINTEN = {
     "paars": "#8B5CF6", "roze": "#E2457A", "turkoois": "#0EA5A4", "grijs": "#6B7280",
 }
 
-DISPLAY = "Funnel Display"
+# One typeface for everything (redesign 2026-12): big numbers and titles are thin Inter, headings semibold Inter.
+DISPLAY = "Inter"
 K: dict[str, str] = dict(KLEUREN["licht"])  # actieve kleuren (wordt gezet door maak_app)
 DONKER = False
 # Hoeveel groter de letters zijn dan gewoon (KDE: 10 punten gewoon, 12 bij 'Grote letters'). maak_app zet hem,
@@ -202,26 +204,27 @@ def _laad_lettertypes() -> None:
 def _stijlblad(k: dict[str, str]) -> str:
     return schaal_css(f"""
 * {{ outline: 0; }}
-QWidget {{ color: {k['tekst']}; font-size: 14px; }}
+QWidget {{ color: {k['tekst']}; font-size: 13px; }}
 QWidget#venster, QWidget#pagina, QScrollArea, QScrollArea > QWidget > QWidget#pagina {{ background: {k['achter']}; }}
 QScrollArea {{ border: none; }}
 QLabel {{ background: transparent; }}
-QLabel[rol="titel"] {{ font-family: "{DISPLAY}"; font-size: 28px; font-weight: 600; letter-spacing: -0.5px; }}
-QLabel[rol="groot"] {{ font-family: "{DISPLAY}"; font-size: 40px; font-weight: 600; letter-spacing: -0.8px; }}
-QLabel[rol="kop2"] {{ font-family: "{DISPLAY}"; font-size: 19px; font-weight: 600; }}
-QLabel[rol="kop3"] {{ font-size: 15px; font-weight: 600; }}
-QLabel[rol="rij"] {{ font-size: 15px; font-weight: 500; }}
-QLabel[rol="sub"] {{ color: {k['tekst2']}; font-size: 14px; }}
-QLabel[rol="klein"] {{ color: {k['tekst2']}; font-size: 13px; }}
-QLabel[rol="sectie"] {{ color: {k['tekst2']}; font-size: 13px; font-weight: 600; }}
-QLabel[rol="appnaam"] {{ font-family: "{DISPLAY}"; font-size: 20px; font-weight: 600; letter-spacing: -0.3px; }}
+/* Type scale (redesign 2026-12): one typeface. Big numbers and names are thin, headings semibold. */
+QLabel[rol="titel"] {{ font-family: "{DISPLAY}"; font-size: 22px; font-weight: 600; letter-spacing: -0.3px; }}
+QLabel[rol="groot"] {{ font-family: "{DISPLAY}"; font-size: 32px; font-weight: 300; letter-spacing: -1px; }}
+QLabel[rol="kop2"] {{ font-family: "{DISPLAY}"; font-size: 16px; font-weight: 600; }}
+QLabel[rol="kop3"] {{ font-size: 14px; font-weight: 600; }}
+QLabel[rol="rij"] {{ font-size: 14px; font-weight: 500; }}
+QLabel[rol="sub"] {{ color: {k['tekst2']}; font-size: 13px; }}
+QLabel[rol="klein"] {{ color: {k['tekst2']}; font-size: 12px; }}
+QLabel[rol="sectie"] {{ color: {k['tekst2']}; font-size: 12px; font-weight: 600; }}
+QLabel[rol="appnaam"] {{ font-family: "{DISPLAY}"; font-size: 16px; font-weight: 600; letter-spacing: -0.2px; }}
 
-QFrame[kaart="true"] {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 16px; }}
-QFrame[kaart="accent"] {{ background: {k['accent_zacht']}; border: 1px solid {k['accent_lijn']}; border-radius: 16px; }}
+QFrame[kaart="true"] {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 12px; }}
+QFrame[kaart="accent"] {{ background: {k['accent_zacht']}; border: 1px solid {k['accent_lijn']}; border-radius: 12px; }}
 QFrame#lijn {{ background: {k['rand']}; max-height: 1px; min-height: 1px; border: none; }}
 
-QPushButton {{ background: {k['knop']}; color: {k['tekst']}; border: 1px solid transparent; border-radius: 12px;
-  padding: 6px 16px; font-size: 14px; font-weight: 600; }}
+QPushButton {{ background: {k['knop']}; color: {k['tekst']}; border: 1px solid transparent; border-radius: 16px;
+  padding: 6px 16px; font-size: 13px; font-weight: 600; }}
 QPushButton:hover {{ background: {k['knop_hover']}; }}
 QPushButton:focus {{ border: 2px solid {k['accent']}; padding: 5px 15px; }}
 QPushButton:disabled {{ color: {k['tekst3']}; }}
@@ -234,43 +237,44 @@ QPushButton[soort="stil"]:hover {{ background: {k['knop']}; color: {k['tekst']};
 QPushButton[soort="rand"] {{ background: transparent; border: 1px solid {k['rand_sterk']}; }}
 QPushButton[soort="rand"]:hover {{ background: {k['knop']}; }}
 QPushButton[soort="rand"]:focus {{ border: 2px solid {k['accent']}; padding: 5px 15px; }}
-QPushButton[groot="true"] {{ padding: 10px 22px; font-size: 15px; border-radius: 12px; }}
+QPushButton[groot="true"] {{ padding: 10px 22px; font-size: 14px; border-radius: 20px; }}
 QPushButton[groot="true"]:focus {{ padding: 9px 21px; }}
 QPushButton[klein="true"] {{ padding: 4px 8px; }}
 QPushButton[klein="true"]:focus {{ padding: 3px 7px; }}
 
-QPushButton#tegel {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 16px; padding: 0; text-align: left; }}
+QPushButton#tegel {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 12px; padding: 0; text-align: left; }}
 QPushButton#tegel:hover {{ background: {k['vlak_hover']}; border: 1px solid {k['rand_sterk']}; }}
 QPushButton#tegel:focus {{ border: 2px solid {k['accent']}; }}
-QPushButton#keuze {{ background: {k['vlak']}; border: 2px solid {k['rand']}; border-radius: 16px; padding: 0; text-align: left; }}
+QPushButton#keuze {{ background: {k['vlak']}; border: 2px solid {k['rand']}; border-radius: 12px; padding: 0; text-align: left; }}
 QPushButton#keuze:hover {{ border: 2px solid {k['rand_sterk']}; }}
 QPushButton#keuze:focus {{ border: 2px dashed {k['accent']}; }}
 QPushButton#keuze:checked {{ border: 2px solid {k['accent']}; background: {k['vlak']}; }}
 
-QLineEdit {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 12px; padding: 7px 12px;
-  font-size: 14px; selection-background-color: {k['accent']}; }}
-QLineEdit:focus {{ border: 2px solid {k['accent']}; padding: 6px 11px; }}
+QLineEdit {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 8px; padding: 6px 10px;
+  font-size: 13px; selection-background-color: {k['accent']}; }}
+QLineEdit:focus {{ border: 2px solid {k['accent']}; padding: 5px 9px; }}
 
-QComboBox {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 12px; padding: 6px 12px; font-size: 14px; }}
-QComboBox:focus {{ border: 2px solid {k['accent']}; padding: 5px 11px; }}
+QComboBox {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 8px; padding: 6px 10px; font-size: 13px; }}
+QComboBox:focus {{ border: 2px solid {k['accent']}; padding: 5px 9px; }}
 QComboBox::drop-down {{ border: none; width: 28px; }}
-QComboBox QAbstractItemView {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 12px;
+QComboBox QAbstractItemView {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 10px;
   selection-background-color: {k['accent_zacht']}; selection-color: {k['tekst']}; padding: 4px; }}
 
-QListWidget#zijbalk {{ background: transparent; border: none; outline: 0; font-size: 14px; }}
-QListWidget#zijbalk::item {{ padding: 8px 12px; border-radius: 12px; margin: 1px 0; color: {k['tekst']}; }}
-QListWidget#zijbalk::item:hover {{ background: {k['knop']}; }}
-QListWidget#zijbalk::item:selected {{ background: {k['accent_zacht']}; color: {k['accent_gekozen']}; font-weight: 600; }}
+/* Sidebar: calm and neutral. The chosen item is bold on a soft surface, not red (redesign 2026-12). */
+QListWidget#zijbalk {{ background: transparent; border: none; outline: 0; font-size: 13px; }}
+QListWidget#zijbalk::item {{ padding: 7px 10px; border-radius: 8px; margin: 1px 0; color: {k['tekst2']}; }}
+QListWidget#zijbalk::item:hover {{ background: {k['knop']}; color: {k['tekst']}; }}
+QListWidget#zijbalk::item:selected {{ background: {k['knop']}; color: {k['tekst']}; font-weight: 600; }}
 QWidget#zijkant {{ background: {k['zijbalk']}; border: none; }}
 
-QProgressBar {{ background: {k['knop']}; border: none; border-radius: 6px; min-height: 12px; max-height: 12px;
+QProgressBar {{ background: {k['knop']}; border: none; border-radius: 3px; min-height: 6px; max-height: 6px;
   color: transparent; text-align: center; }}
-QProgressBar::chunk {{ border-radius: 6px; background: {k['accent']}; }}
+QProgressBar::chunk {{ border-radius: 3px; background: {k['accent']}; }}
 QProgressBar#dun {{ border-radius: 3px; min-height: 6px; max-height: 6px; }}
 QProgressBar#dun::chunk {{ background: {k['tekst3']}; border-radius: 3px; }}
 QProgressBar#dun[vol="true"]::chunk {{ background: {k['let_op']}; }}
 
-QFrame#rij {{ background: transparent; border-radius: 12px; }}
+QFrame#rij {{ background: transparent; border-radius: 8px; }}
 QFrame#rij[klikbaar="true"]:hover {{ background: {k['knop']}; }}
 QFrame#rij[klikbaar="true"]:focus {{ background: {k['knop']}; border: 2px solid {k['accent']}; }}
 QPushButton#rond {{ min-width: 36px; max-width: 36px; min-height: 36px; max-height: 36px; border-radius: 18px;
@@ -282,13 +286,13 @@ QPushButton#rond_klein {{ min-width: 32px; max-width: 32px; min-height: 32px; ma
   background: transparent; border: none; padding: 0; }}
 QPushButton#rond_klein:hover {{ background: {k['knop_hover']}; }}
 QPushButton#rond_klein:focus {{ border: 2px solid {k['accent']}; }}
-QFrame#melding {{ background: {k['knop']}; border-radius: 12px; }}
+QFrame#melding {{ background: {k['knop']}; border-radius: 10px; }}
 QFrame#melding[soort="goed"] {{ background: {k['goed_zacht']}; }}
 QFrame#melding[soort="fout"] {{ background: {k['fout_zacht']}; }}
 QFrame#melding[soort="let_op"] {{ background: {k['let_op_zacht']}; }}
-QFrame#actiebalk {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 22px; }}
-QPushButton#balkknop {{ background: transparent; border: none; border-radius: 12px; padding: 9px 14px;
-  font-size: 14px; font-weight: 600; color: {k['tekst']}; }}
+QFrame#actiebalk {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 16px; }}
+QPushButton#balkknop {{ background: transparent; border: none; border-radius: 8px; padding: 8px 12px;
+  font-size: 13px; font-weight: 600; color: {k['tekst']}; }}
 QPushButton#balkknop:hover {{ background: {k['knop']}; }}
 QPushButton#balkknop:focus {{ background: {k['knop']}; border: 2px solid {k['accent']}; padding: 7px 12px; }}
 QFrame#streep {{ background: {k['rand']}; min-width: 1px; max-width: 1px; border: none; }}
@@ -314,21 +318,21 @@ QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px 4px;
 QScrollBar::handle:horizontal {{ background: {k['rand_sterk']}; border-radius: 3px; min-width: 40px; }}
 QScrollBar::handle:horizontal:hover {{ background: {k['tekst3']}; }}
 
-QMenu {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 12px; padding: 6px; }}
-QMenu::item {{ padding: 9px 22px 9px 12px; border-radius: 8px; color: {k['tekst']}; }}
+QMenu {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 10px; padding: 5px; }}
+QMenu::item {{ padding: 7px 22px 7px 10px; border-radius: 6px; color: {k['tekst']}; }}
 QMenu::item:selected {{ background: {k['knop']}; }}
 QMenu::item:disabled {{ color: {k['tekst3']}; }}
 QMenu::icon {{ padding-left: 8px; }}
 QMenu::separator {{ height: 1px; background: {k['rand']}; margin: 6px 8px; }}
 /* D-16: de tooltip volgt het thema (donker vlak in donker, licht in licht), met een rand zodat hij loskomt van wat
    eronder ligt. Eerst was hij omgekeerd (de tekstkleur als achtergrond): een fel licht vlak in het donkere thema. */
-QToolTip {{ background: {k['vlak']}; color: {k['tekst']}; border: 1px solid {k['rand_sterk']}; border-radius: 8px; padding: 6px 10px; }}
-QCheckBox, QRadioButton {{ spacing: 10px; font-size: 15px; }}
+QToolTip {{ background: {k['vlak']}; color: {k['tekst']}; border: 1px solid {k['rand_sterk']}; border-radius: 6px; padding: 5px 9px; }}
+QCheckBox, QRadioButton {{ spacing: 10px; font-size: 13px; }}
 QSlider {{ min-height: 28px; }}
-QSlider::groove:horizontal {{ height: 8px; border-radius: 4px; background: {k['schuif_uit']}; }}
-QSlider::sub-page:horizontal {{ height: 8px; border-radius: 4px;
+QSlider::groove:horizontal {{ height: 6px; border-radius: 3px; background: {k['schuif_uit']}; }}
+QSlider::sub-page:horizontal {{ height: 6px; border-radius: 3px;
   background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #FF5C50, stop:1 {k['accent']}); }}
-QSlider::handle:horizontal {{ width: 22px; height: 22px; margin: -7px 0; border-radius: 11px; background: #FFFFFF;
+QSlider::handle:horizontal {{ width: 18px; height: 18px; margin: -6px 0; border-radius: 9px; background: #FFFFFF;
   border: 1px solid {k['rand_sterk']}; }}
 QSlider::groove:horizontal:disabled, QSlider::sub-page:horizontal:disabled {{ background: {k['knop']}; }}
 QSlider::handle:horizontal:focus {{ border: 3px solid {k['accent']}; }}

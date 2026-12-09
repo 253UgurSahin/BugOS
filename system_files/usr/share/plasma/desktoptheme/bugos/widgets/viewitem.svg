@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- BugOS Plasma-stijl: markering in lijsten en menu's. Gemaakt door tools/plasma/surfaces.py; niet met de hand bewerken. -->
-<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="226" height="58" viewBox="0 0 226 58">
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="194" height="50" viewBox="0 0 194 50">
   <defs>
     <style type="text/css" id="current-color-scheme">
         .ColorScheme-Text { color:#16171C; }
@@ -15,57 +15,57 @@
   </defs>
   <rect id="hint-tile-center" x="0" y="0" width="5" height="5" fill="#ff6600"/>
   <g id="base">
-  <g id="normal-topleft"><rect x="2" y="8" width="12" height="12" fill="none"/></g>
-  <g id="normal-top"><rect x="14" y="8" width="24" height="12" fill="none"/></g>
-  <g id="normal-topright"><rect x="38" y="8" width="12" height="12" fill="none"/></g>
-  <g id="normal-left"><rect x="2" y="20" width="12" height="24" fill="none"/></g>
-  <g id="normal-center"><rect x="14" y="20" width="24" height="24" fill="none"/></g>
-  <g id="normal-right"><rect x="38" y="20" width="12" height="24" fill="none"/></g>
-  <g id="normal-bottomleft"><rect x="2" y="44" width="12" height="12" fill="none"/></g>
-  <g id="normal-bottom"><rect x="14" y="44" width="24" height="12" fill="none"/></g>
-  <g id="normal-bottomright"><rect x="38" y="44" width="12" height="12" fill="none"/></g>
-  <g id="hover-topleft"><rect x="60" y="8" width="12" height="12" fill="none"/><path d="M72,8L72,8L72,20L60,20L60,20C60,13.3726 65.3726,8 72,8Z" class="ColorScheme-ButtonBackground" fill="currentColor"/></g>
-  <g id="hover-top"><rect x="72" y="8" width="24" height="12" fill="none"/><path d="M72,8L96,8L96,20L72,20L72,8Z" class="ColorScheme-ButtonBackground" fill="currentColor"/></g>
-  <g id="hover-topright"><rect x="96" y="8" width="12" height="12" fill="none"/><path d="M96,8L96,8C102.6274,8 108,13.3726 108,20L108,20L96,20L96,8Z" class="ColorScheme-ButtonBackground" fill="currentColor"/></g>
-  <g id="hover-left"><rect x="60" y="20" width="12" height="24" fill="none"/><path d="M60,20L72,20L72,44L60,44L60,20Z" class="ColorScheme-ButtonBackground" fill="currentColor"/></g>
-  <g id="hover-center"><rect x="72" y="20" width="24" height="24" fill="none"/><path d="M72,20L96,20L96,44L72,44L72,20Z" class="ColorScheme-ButtonBackground" fill="currentColor"/></g>
-  <g id="hover-right"><rect x="96" y="20" width="12" height="24" fill="none"/><path d="M96,20L108,20L108,44L96,44L96,20Z" class="ColorScheme-ButtonBackground" fill="currentColor"/></g>
-  <g id="hover-bottomleft"><rect x="60" y="44" width="12" height="12" fill="none"/><path d="M60,44L72,44L72,56L72,56C65.3726,56 60,50.6274 60,44L60,44Z" class="ColorScheme-ButtonBackground" fill="currentColor"/></g>
-  <g id="hover-bottom"><rect x="72" y="44" width="24" height="12" fill="none"/><path d="M72,44L96,44L96,56L72,56L72,44Z" class="ColorScheme-ButtonBackground" fill="currentColor"/></g>
-  <g id="hover-bottomright"><rect x="96" y="44" width="12" height="12" fill="none"/><path d="M96,44L108,44L108,44C108,50.6274 102.6274,56 96,56L96,56L96,44Z" class="ColorScheme-ButtonBackground" fill="currentColor"/></g>
-  <g id="selected-topleft"><rect x="118" y="8" width="12" height="12" fill="none"/><path d="M130,8L130,8L130,20L118,20L118,20C118,13.3726 123.3726,8 130,8Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M130,8L130,8L130,20L118,20L118,20C118,13.3726 123.3726,8 130,8Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.13"/></g>
-  <g id="selected-top"><rect x="130" y="8" width="24" height="12" fill="none"/><path d="M130,8L154,8L154,20L130,20L130,8Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M130,8L154,8L154,20L130,20L130,8Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.13"/></g>
-  <g id="selected-topright"><rect x="154" y="8" width="12" height="12" fill="none"/><path d="M154,8L154,8C160.6274,8 166,13.3726 166,20L166,20L154,20L154,8Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M154,8L154,8C160.6274,8 166,13.3726 166,20L166,20L154,20L154,8Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.13"/></g>
-  <g id="selected-left"><rect x="118" y="20" width="12" height="24" fill="none"/><path d="M118,20L130,20L130,44L118,44L118,20Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M118,20L130,20L130,44L118,44L118,20Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.13"/></g>
-  <g id="selected-center"><rect x="130" y="20" width="24" height="24" fill="none"/><path d="M130,20L154,20L154,44L130,44L130,20Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M130,20L154,20L154,44L130,44L130,20Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.13"/></g>
-  <g id="selected-right"><rect x="154" y="20" width="12" height="24" fill="none"/><path d="M154,20L166,20L166,44L154,44L154,20Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M154,20L166,20L166,44L154,44L154,20Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.13"/></g>
-  <g id="selected-bottomleft"><rect x="118" y="44" width="12" height="12" fill="none"/><path d="M118,44L130,44L130,56L130,56C123.3726,56 118,50.6274 118,44L118,44Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M118,44L130,44L130,56L130,56C123.3726,56 118,50.6274 118,44L118,44Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.13"/></g>
-  <g id="selected-bottom"><rect x="130" y="44" width="24" height="12" fill="none"/><path d="M130,44L154,44L154,56L130,56L130,44Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M130,44L154,44L154,56L130,56L130,44Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.13"/></g>
-  <g id="selected-bottomright"><rect x="154" y="44" width="12" height="12" fill="none"/><path d="M154,44L166,44L166,44C166,50.6274 160.6274,56 154,56L154,56L154,44Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M154,44L166,44L166,44C166,50.6274 160.6274,56 154,56L154,56L154,44Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.13"/></g>
-  <g id="selected+hover-topleft"><rect x="176" y="8" width="12" height="12" fill="none"/><path d="M188,8L188,8L188,20L176,20L176,20C176,13.3726 181.3726,8 188,8Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M188,8L188,8L188,20L176,20L176,20C176,13.3726 181.3726,8 188,8Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.16"/></g>
-  <g id="selected+hover-top"><rect x="188" y="8" width="24" height="12" fill="none"/><path d="M188,8L212,8L212,20L188,20L188,8Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M188,8L212,8L212,20L188,20L188,8Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.16"/></g>
-  <g id="selected+hover-topright"><rect x="212" y="8" width="12" height="12" fill="none"/><path d="M212,8L212,8C218.6274,8 224,13.3726 224,20L224,20L212,20L212,8Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M212,8L212,8C218.6274,8 224,13.3726 224,20L224,20L212,20L212,8Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.16"/></g>
-  <g id="selected+hover-left"><rect x="176" y="20" width="12" height="24" fill="none"/><path d="M176,20L188,20L188,44L176,44L176,20Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M176,20L188,20L188,44L176,44L176,20Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.16"/></g>
-  <g id="selected+hover-center"><rect x="188" y="20" width="24" height="24" fill="none"/><path d="M188,20L212,20L212,44L188,44L188,20Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M188,20L212,20L212,44L188,44L188,20Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.16"/></g>
-  <g id="selected+hover-right"><rect x="212" y="20" width="12" height="24" fill="none"/><path d="M212,20L224,20L224,44L212,44L212,20Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M212,20L224,20L224,44L212,44L212,20Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.16"/></g>
-  <g id="selected+hover-bottomleft"><rect x="176" y="44" width="12" height="12" fill="none"/><path d="M176,44L188,44L188,56L188,56C181.3726,56 176,50.6274 176,44L176,44Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M176,44L188,44L188,56L188,56C181.3726,56 176,50.6274 176,44L176,44Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.16"/></g>
-  <g id="selected+hover-bottom"><rect x="188" y="44" width="24" height="12" fill="none"/><path d="M188,44L212,44L212,56L188,56L188,44Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M188,44L212,44L212,56L188,56L188,44Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.16"/></g>
-  <g id="selected+hover-bottomright"><rect x="212" y="44" width="12" height="12" fill="none"/><path d="M212,44L224,44L224,44C224,50.6274 218.6274,56 212,56L212,56L212,44Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M212,44L224,44L224,44C224,50.6274 218.6274,56 212,56L212,56L212,44Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.16"/></g>
+  <g id="normal-topleft"><rect x="2" y="8" width="8" height="8" fill="none"/></g>
+  <g id="normal-top"><rect x="10" y="8" width="24" height="8" fill="none"/></g>
+  <g id="normal-topright"><rect x="34" y="8" width="8" height="8" fill="none"/></g>
+  <g id="normal-left"><rect x="2" y="16" width="8" height="24" fill="none"/></g>
+  <g id="normal-center"><rect x="10" y="16" width="24" height="24" fill="none"/></g>
+  <g id="normal-right"><rect x="34" y="16" width="8" height="24" fill="none"/></g>
+  <g id="normal-bottomleft"><rect x="2" y="40" width="8" height="8" fill="none"/></g>
+  <g id="normal-bottom"><rect x="10" y="40" width="24" height="8" fill="none"/></g>
+  <g id="normal-bottomright"><rect x="34" y="40" width="8" height="8" fill="none"/></g>
+  <g id="hover-topleft"><rect x="52" y="8" width="8" height="8" fill="none"/><path d="M60,8L60,8L60,16L52,16L52,16C52,11.5817 55.5817,8 60,8Z" class="ColorScheme-ButtonBackground" fill="currentColor"/></g>
+  <g id="hover-top"><rect x="60" y="8" width="24" height="8" fill="none"/><path d="M60,8L84,8L84,16L60,16L60,8Z" class="ColorScheme-ButtonBackground" fill="currentColor"/></g>
+  <g id="hover-topright"><rect x="84" y="8" width="8" height="8" fill="none"/><path d="M84,8L84,8C88.4183,8 92,11.5817 92,16L92,16L84,16L84,8Z" class="ColorScheme-ButtonBackground" fill="currentColor"/></g>
+  <g id="hover-left"><rect x="52" y="16" width="8" height="24" fill="none"/><path d="M52,16L60,16L60,40L52,40L52,16Z" class="ColorScheme-ButtonBackground" fill="currentColor"/></g>
+  <g id="hover-center"><rect x="60" y="16" width="24" height="24" fill="none"/><path d="M60,16L84,16L84,40L60,40L60,16Z" class="ColorScheme-ButtonBackground" fill="currentColor"/></g>
+  <g id="hover-right"><rect x="84" y="16" width="8" height="24" fill="none"/><path d="M84,16L92,16L92,40L84,40L84,16Z" class="ColorScheme-ButtonBackground" fill="currentColor"/></g>
+  <g id="hover-bottomleft"><rect x="52" y="40" width="8" height="8" fill="none"/><path d="M52,40L60,40L60,48L60,48C55.5817,48 52,44.4183 52,40L52,40Z" class="ColorScheme-ButtonBackground" fill="currentColor"/></g>
+  <g id="hover-bottom"><rect x="60" y="40" width="24" height="8" fill="none"/><path d="M60,40L84,40L84,48L60,48L60,40Z" class="ColorScheme-ButtonBackground" fill="currentColor"/></g>
+  <g id="hover-bottomright"><rect x="84" y="40" width="8" height="8" fill="none"/><path d="M84,40L92,40L92,40C92,44.4183 88.4183,48 84,48L84,48L84,40Z" class="ColorScheme-ButtonBackground" fill="currentColor"/></g>
+  <g id="selected-topleft"><rect x="102" y="8" width="8" height="8" fill="none"/><path d="M110,8L110,8L110,16L102,16L102,16C102,11.5817 105.5817,8 110,8Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M110,8L110,8L110,16L102,16L102,16C102,11.5817 105.5817,8 110,8Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.13"/></g>
+  <g id="selected-top"><rect x="110" y="8" width="24" height="8" fill="none"/><path d="M110,8L134,8L134,16L110,16L110,8Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M110,8L134,8L134,16L110,16L110,8Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.13"/></g>
+  <g id="selected-topright"><rect x="134" y="8" width="8" height="8" fill="none"/><path d="M134,8L134,8C138.4183,8 142,11.5817 142,16L142,16L134,16L134,8Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M134,8L134,8C138.4183,8 142,11.5817 142,16L142,16L134,16L134,8Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.13"/></g>
+  <g id="selected-left"><rect x="102" y="16" width="8" height="24" fill="none"/><path d="M102,16L110,16L110,40L102,40L102,16Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M102,16L110,16L110,40L102,40L102,16Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.13"/></g>
+  <g id="selected-center"><rect x="110" y="16" width="24" height="24" fill="none"/><path d="M110,16L134,16L134,40L110,40L110,16Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M110,16L134,16L134,40L110,40L110,16Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.13"/></g>
+  <g id="selected-right"><rect x="134" y="16" width="8" height="24" fill="none"/><path d="M134,16L142,16L142,40L134,40L134,16Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M134,16L142,16L142,40L134,40L134,16Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.13"/></g>
+  <g id="selected-bottomleft"><rect x="102" y="40" width="8" height="8" fill="none"/><path d="M102,40L110,40L110,48L110,48C105.5817,48 102,44.4183 102,40L102,40Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M102,40L110,40L110,48L110,48C105.5817,48 102,44.4183 102,40L102,40Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.13"/></g>
+  <g id="selected-bottom"><rect x="110" y="40" width="24" height="8" fill="none"/><path d="M110,40L134,40L134,48L110,48L110,40Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M110,40L134,40L134,48L110,48L110,40Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.13"/></g>
+  <g id="selected-bottomright"><rect x="134" y="40" width="8" height="8" fill="none"/><path d="M134,40L142,40L142,40C142,44.4183 138.4183,48 134,48L134,48L134,40Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M134,40L142,40L142,40C142,44.4183 138.4183,48 134,48L134,48L134,40Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.13"/></g>
+  <g id="selected+hover-topleft"><rect x="152" y="8" width="8" height="8" fill="none"/><path d="M160,8L160,8L160,16L152,16L152,16C152,11.5817 155.5817,8 160,8Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M160,8L160,8L160,16L152,16L152,16C152,11.5817 155.5817,8 160,8Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.16"/></g>
+  <g id="selected+hover-top"><rect x="160" y="8" width="24" height="8" fill="none"/><path d="M160,8L184,8L184,16L160,16L160,8Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M160,8L184,8L184,16L160,16L160,8Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.16"/></g>
+  <g id="selected+hover-topright"><rect x="184" y="8" width="8" height="8" fill="none"/><path d="M184,8L184,8C188.4183,8 192,11.5817 192,16L192,16L184,16L184,8Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M184,8L184,8C188.4183,8 192,11.5817 192,16L192,16L184,16L184,8Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.16"/></g>
+  <g id="selected+hover-left"><rect x="152" y="16" width="8" height="24" fill="none"/><path d="M152,16L160,16L160,40L152,40L152,16Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M152,16L160,16L160,40L152,40L152,16Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.16"/></g>
+  <g id="selected+hover-center"><rect x="160" y="16" width="24" height="24" fill="none"/><path d="M160,16L184,16L184,40L160,40L160,16Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M160,16L184,16L184,40L160,40L160,16Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.16"/></g>
+  <g id="selected+hover-right"><rect x="184" y="16" width="8" height="24" fill="none"/><path d="M184,16L192,16L192,40L184,40L184,16Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M184,16L192,16L192,40L184,40L184,16Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.16"/></g>
+  <g id="selected+hover-bottomleft"><rect x="152" y="40" width="8" height="8" fill="none"/><path d="M152,40L160,40L160,48L160,48C155.5817,48 152,44.4183 152,40L152,40Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M152,40L160,40L160,48L160,48C155.5817,48 152,44.4183 152,40L152,40Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.16"/></g>
+  <g id="selected+hover-bottom"><rect x="160" y="40" width="24" height="8" fill="none"/><path d="M160,40L184,40L184,48L160,48L160,40Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M160,40L184,40L184,48L160,48L160,40Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.16"/></g>
+  <g id="selected+hover-bottomright"><rect x="184" y="40" width="8" height="8" fill="none"/><path d="M184,40L192,40L192,40C192,44.4183 188.4183,48 184,48L184,48L184,40Z" class="ColorScheme-ViewBackground" fill="currentColor"/><path d="M184,40L192,40L192,40C192,44.4183 188.4183,48 184,48L184,48L184,40Z" class="ColorScheme-ButtonFocus" fill="currentColor" opacity="0.16"/></g>
   </g>
-  <rect id="normal-hint-top-margin" x="25" y="8" width="2" height="8" fill="#ff00ff"/>
-  <rect id="normal-hint-bottom-margin" x="25" y="48" width="2" height="8" fill="#ff00ff"/>
-  <rect id="normal-hint-left-margin" x="2" y="31" width="8" height="2" fill="#ff00ff"/>
-  <rect id="normal-hint-right-margin" x="42" y="31" width="8" height="2" fill="#ff00ff"/>
-  <rect id="hover-hint-top-margin" x="83" y="8" width="2" height="8" fill="#ff00ff"/>
-  <rect id="hover-hint-bottom-margin" x="83" y="48" width="2" height="8" fill="#ff00ff"/>
-  <rect id="hover-hint-left-margin" x="60" y="31" width="8" height="2" fill="#ff00ff"/>
-  <rect id="hover-hint-right-margin" x="100" y="31" width="8" height="2" fill="#ff00ff"/>
-  <rect id="selected-hint-top-margin" x="141" y="8" width="2" height="8" fill="#ff00ff"/>
-  <rect id="selected-hint-bottom-margin" x="141" y="48" width="2" height="8" fill="#ff00ff"/>
-  <rect id="selected-hint-left-margin" x="118" y="31" width="8" height="2" fill="#ff00ff"/>
-  <rect id="selected-hint-right-margin" x="158" y="31" width="8" height="2" fill="#ff00ff"/>
-  <rect id="selected+hover-hint-top-margin" x="199" y="8" width="2" height="8" fill="#ff00ff"/>
-  <rect id="selected+hover-hint-bottom-margin" x="199" y="48" width="2" height="8" fill="#ff00ff"/>
-  <rect id="selected+hover-hint-left-margin" x="176" y="31" width="8" height="2" fill="#ff00ff"/>
-  <rect id="selected+hover-hint-right-margin" x="216" y="31" width="8" height="2" fill="#ff00ff"/>
+  <rect id="normal-hint-top-margin" x="21" y="8" width="2" height="8" fill="#ff00ff"/>
+  <rect id="normal-hint-bottom-margin" x="21" y="40" width="2" height="8" fill="#ff00ff"/>
+  <rect id="normal-hint-left-margin" x="2" y="27" width="8" height="2" fill="#ff00ff"/>
+  <rect id="normal-hint-right-margin" x="34" y="27" width="8" height="2" fill="#ff00ff"/>
+  <rect id="hover-hint-top-margin" x="71" y="8" width="2" height="8" fill="#ff00ff"/>
+  <rect id="hover-hint-bottom-margin" x="71" y="40" width="2" height="8" fill="#ff00ff"/>
+  <rect id="hover-hint-left-margin" x="52" y="27" width="8" height="2" fill="#ff00ff"/>
+  <rect id="hover-hint-right-margin" x="84" y="27" width="8" height="2" fill="#ff00ff"/>
+  <rect id="selected-hint-top-margin" x="121" y="8" width="2" height="8" fill="#ff00ff"/>
+  <rect id="selected-hint-bottom-margin" x="121" y="40" width="2" height="8" fill="#ff00ff"/>
+  <rect id="selected-hint-left-margin" x="102" y="27" width="8" height="2" fill="#ff00ff"/>
+  <rect id="selected-hint-right-margin" x="134" y="27" width="8" height="2" fill="#ff00ff"/>
+  <rect id="selected+hover-hint-top-margin" x="171" y="8" width="2" height="8" fill="#ff00ff"/>
+  <rect id="selected+hover-hint-bottom-margin" x="171" y="40" width="2" height="8" fill="#ff00ff"/>
+  <rect id="selected+hover-hint-left-margin" x="152" y="27" width="8" height="2" fill="#ff00ff"/>
+  <rect id="selected+hover-hint-right-margin" x="184" y="27" width="8" height="2" fill="#ff00ff"/>
 </svg>

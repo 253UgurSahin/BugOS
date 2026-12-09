@@ -171,7 +171,7 @@ QLabel#stip {{ border-radius: 6px; min-width: 12px; max-width: 12px; min-height:
 QLabel#stip[soort="goed"] {{ background: {K['goed']}; }}
 QLabel#stip[soort="let_op"] {{ background: {K['let_op']}; }}
 QLabel#stip[soort="druk"] {{ background: {K['let_op']}; }}
-QTreeView#processen {{ background: {K['vlak']}; border: 1px solid {K['rand']}; border-radius: 16px; padding: 4px;
+QTreeView#processen {{ background: {K['vlak']}; border: 1px solid {K['rand']}; border-radius: 12px; padding: 4px;
   font-size: 14px; selection-background-color: {K['knop_hover']}; selection-color: {K['tekst']}; outline: 0; }}
 QTreeView#processen:focus {{ border: 1px solid {K['accent']}; }}
 QTreeView#processen::item {{ height: 34px; padding: 0 8px; border: none; }}

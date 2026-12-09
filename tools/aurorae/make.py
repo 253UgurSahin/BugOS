@@ -49,12 +49,12 @@ PAD_SIDE = SPREAD
 PAD_TOP = SPREAD - DROP
 PAD_BOTTOM = SPREAD + DROP
 TITLE_HEIGHT = 38
-BUTTON_W = 40
-BUTTON_H = 30
+BUTTON_W = 32           # redesign 2026-12: compact buttons, 32 x 26 like the approved title bar
+BUTTON_H = 26
 BUTTON_TOP = (TITLE_HEIGHT - BUTTON_H) // 2
-BUTTON_RADIUS = 8
-ICON = 16              # the 24-grid line icon drawn at this size
-ICON_LINE = 2.2        # line width in the 24-grid (about 1.5 px at 16 px)
+BUTTON_RADIUS = 6
+ICON = 12              # the 24-grid line icon drawn at this size
+ICON_LINE = 3.2        # line width in the 24-grid (1.6 px at 12 px)
 EDGE = 8               # length of the stretchable edge parts
 
 # Corner part sizes: they must hold the round shadow around the rounded title bar corner.
@@ -198,11 +198,11 @@ def button(sign: str, colours: dict, close: bool) -> str:
     svg = Svg()
     scale = ICON / 24
     states = {
-        "active": (None, colours["tekst"], 1.0),
+        "active": (None, colours["tekst2"], 1.0),
         "inactive": (None, colours["tekst3"], 1.0),
-        "hover": (colours["accent"] if close else colours["knop_hover"],
+        "hover": (colours["knop_hoofd"] if close else colours["knop_hover"],
                   colours["accent_tekst"] if close else colours["tekst"], 1.0),
-        "pressed": (colours["accent_hover"] if close else colours["rand_sterk"],
+        "pressed": (colours["knop_hoofd_hover"] if close else colours["rand_sterk"],
                     colours["accent_tekst"] if close else colours["tekst"], 1.0),
         "deactivated": (None, colours["tekst3"], 0.4),
     }
@@ -210,7 +210,7 @@ def button(sign: str, colours: dict, close: bool) -> str:
         def body(x, y, patch=patch, ink=ink, opacity=opacity):
             out = ""
             if patch:
-                out += (f'<rect x="{x + 2}" y="{y + 1}" width="{BUTTON_W - 4}" height="{BUTTON_H - 2}" '
+                out += (f'<rect x="{x}" y="{y}" width="{BUTTON_W}" height="{BUTTON_H}" '
                         f'rx="{BUTTON_RADIUS}" fill="{patch}"/>')
             ix, iy = x + (BUTTON_W - ICON) / 2, y + (BUTTON_H - ICON) / 2
             out += (f'<g transform="translate({ix} {iy}) scale({scale:.4f})" fill="none" stroke="{ink}" '
@@ -255,7 +255,7 @@ TitleBorderRight=12
 TitleHeight={TITLE_HEIGHT}
 ButtonWidth={BUTTON_W}
 ButtonHeight={BUTTON_H}
-ButtonSpacing=2
+ButtonSpacing=0
 ButtonMarginTop={BUTTON_TOP}
 ButtonMarginTopMaximized={BUTTON_TOP}
 ExplicitButtonSpacer=8

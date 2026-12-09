@@ -379,41 +379,44 @@ from bugos_settings_onderdelen import Keuzes, stijl  # noqa: E402
 css = app.styleSheet()
 
 # ------------------------------------------------------------------------------------------- de maten ---
-# De keuze van de eigenaar: "Compact, de ronde hoeken blijven". P01-P10 wel, T01-T04 niet.
-klopt(Knop("x").minimumHeight() == px(36), f"P01: een gewone knop is 36 px hoog ({Knop('x').minimumHeight()})")
-klopt(Knop("x", groot=True).minimumHeight() == px(44), "P02: de grote hoofdknop is 44 px hoog")
-klopt("padding: 6px 16px; font-size: 14px" in css and "padding: 5px 15px" in css,
-      "P01: knoppen hebben 6 px 16 px binnenruimte (5 px 15 px met de rode focusrand), dus de maat springt niet")
-klopt('QPushButton[groot="true"] { padding: 10px 22px;' in css, "P02: de grote knop heeft 10 px 22 px binnenruimte")
-klopt(Zoekveld("zoek").minimumHeight() == px(36) and "padding: 7px 12px;\n  font-size: 14px" in css,
-      "P03: een zoek- of invoerveld is 36 px hoog, met 14 px letters")
-klopt("QComboBox {" in css and "padding: 6px 12px; font-size: 14px" in css, "P04: een keuzelijstje is compact (6 px 12 px)")
+# The redesign of 2026-12 (direction C, "Scherp"): compact, buttons are pills, one typeface (Inter).
+klopt(Knop("x").minimumHeight() == px(32), f"P01: a plain button is 32 px high ({Knop('x').minimumHeight()})")
+klopt(Knop("x", groot=True).minimumHeight() == px(40), "P02: the big main button is 40 px high")
+klopt("padding: 6px 16px; font-size: 13px" in css and "padding: 5px 15px" in css,
+      "P01: buttons have 6 px 16 px inner space (5 px 15 px with the red focus ring), so the size does not jump")
+klopt('QPushButton[groot="true"] { padding: 10px 22px;' in css, "P02: the big button has 10 px 22 px inner space")
+klopt(Zoekveld("zoek").minimumHeight() == px(32) and "padding: 6px 10px;\n  font-size: 13px" in css,
+      "P03: a search or input field is 32 px high, with 13 px letters")
+klopt("QComboBox {" in css and "padding: 6px 10px; font-size: 13px" in css, "P04: a drop-down list is compact (6 px 10 px)")
 _zb = Zijbalk()
 _it = _zb.voeg_toe("lijn:huis", "Home", "start")
-klopt(_it.sizeHint().height() == px(40) and "QListWidget#zijbalk::item { padding: 8px 12px;" in css,
-      "P05: een regel in de zijbalk is 40 px hoog")
-klopt('QLabel[rol="titel"] { font-family: "Funnel Display"; font-size: 28px;' in css
-      and "QLabel[rol=\"sub\"] { color: " in css and "font-size: 14px; }" in css.split('QLabel[rol="sub"]')[1].split("\n")[0],
-      "P06: paginatitel 28 px, de regel eronder 14 px")
-klopt(Schuif().sizeHint() == QSize(44, 24) and Schuif().size() == QSize(44, 24), "P07: het aan/uit-schuifje is 44 x 24")
+klopt(_it.sizeHint().height() == px(34) and "QListWidget#zijbalk::item { padding: 7px 10px;" in css,
+      "P05: a row in the sidebar is 34 px high")
+klopt("QListWidget#zijbalk::item:selected { background: " + K["knop"] in css,
+      "P05: the chosen sidebar row is neutral (a soft surface, not red)")
+klopt('QLabel[rol="titel"] { font-family: "Inter"; font-size: 22px; font-weight: 600;' in css
+      and 'QLabel[rol="groot"] { font-family: "Inter"; font-size: 32px; font-weight: 300;' in css
+      and "font-size: 13px; }" in css.split('QLabel[rol="sub"]')[1].split("\n")[0],
+      "P06: page title 22 px semibold, big numbers 32 px thin, the line below 13 px")
+klopt("Funnel" not in css, "P06: one typeface: no Funnel Display in the apps any more")
+klopt(Schuif().sizeHint() == QSize(36, 20) and Schuif().size() == QSize(36, 20), "P07: the on/off switch is 36 x 20")
 klopt("QPushButton#rond { min-width: 36px; max-width: 36px; min-height: 36px; max-height: 36px; border-radius: 18px;" in css
       and "QPushButton#rond_klein { min-width: 32px; max-width: 32px; min-height: 32px; max-height: 32px; border-radius: 16px;" in css,
-      "P08: ronde knopjes 36 en 32 px")
+      "P08: round buttons 36 and 32 px")
 _m = bugos_shell.Melding()
-klopt(_m.knop.minimumHeight() == px(32), "P10: de knop in een melding is 32 px")
-# T01-T02 blijven zoals ze waren (de eigenaar koos ervoor).
-klopt(MATEN["knop"] == 12 and MATEN["kaart"] == 16 and MATEN["groot"] == 22,
-      "T01: de ronde hoeken blijven 12/16/22 (en daarmee alles wat de makers eruit bouwen)")
-klopt("border-radius: 12px;\n  padding: 6px 16px" in css and 'QFrame[kaart="true"] { background:' in css
-      and "border-radius: 16px; }" in css, "T01: knoppen 12 px rond, kaarten 16 px")
-klopt('QLabel[rol="rij"] { font-size: 15px; font-weight: 500; }' in css
-      and "QLabel[rol=\"klein\"] { color: " in css and "font-size: 13px; }" in css.split('QLabel[rol="klein"]')[1].split("\n")[0],
-      "T02: de titel van een regel blijft 15 px, de uitleg 13 px")
+klopt(_m.knop.minimumHeight() == px(32), "P10: the button in a notification is 32 px")
+klopt(MATEN["knop"] == 8 and MATEN["pil"] == 16 and MATEN["kaart"] == 12 and MATEN["groot"] == 16,
+      "T01: corners 8 (fields, rows), 16 (buttons: pills), 12 (cards), 16 (pop-ups)")
+klopt("border-radius: 16px;\n  padding: 6px 16px" in css and 'QFrame[kaart="true"] { background:' in css
+      and "border-radius: 12px; }" in css, "T01: buttons are pills, cards 12 px")
+klopt('QLabel[rol="rij"] { font-size: 14px; font-weight: 500; }' in css
+      and "font-size: 12px; }" in css.split('QLabel[rol="klein"]')[1].split("\n")[0],
+      "T02: the title of a row is 14 px, the explanation 12 px")
 
 # Grote letters: de knoppen groeien mee (anders zat een letter van 21 px klem in 36 px).
 bugos_ui.SCHAAL = 1.5
-klopt(Knop("x").minimumHeight() == 54 and Zoekveld("z").minimumHeight() == 54,
-      "P01/P03: met 'Grote letters' (1,5x) groeien knop en zoekveld mee (54 px)")
+klopt(Knop("x").minimumHeight() == 48 and Zoekveld("z").minimumHeight() == 48,
+      "P01/P03: with 'Large letters' (1.5x) the button and the search field grow along (48 px)")
 _sk = sectie_met_knop("Your devices", Knop("Pair a new device", "stil"))
 _knop = _sk.findChildren(Knop)[0]
 klopt(_sk.height() == 48 and _knop.minimumHeight() == 48, "R06: het kopje met knop groeit mee met grote letters (48 px)")

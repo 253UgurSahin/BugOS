@@ -19,9 +19,9 @@ from bugos_ui import K, TINTEN, lijn_icoon, lijn_pixmap, zoeksleutel
 
 # ============================================================= bouwstenen ===
 
-KNOP_HOOGTE = 36      # een gewone knop (Windows 11: 32)
-KNOP_GROOT = 44       # de grote hoofdknop van Welkom, Back-up en Overstap
-SCHUIF_MAAT = (44, 24)  # het aan/uit-schuifje (Windows 11: 40 x 20)
+KNOP_HOOGTE = 32      # a plain button, a pill (redesign 2026-12)
+KNOP_GROOT = 40       # de grote hoofdknop van Welkom, Back-up en Overstap
+SCHUIF_MAAT = (36, 20)  # the on/off switch (redesign 2026-12; Windows 11: 40 x 20)
 
 def lettertype(punten: int, vet: bool = False) -> QFont:
     f = QFont()
@@ -395,12 +395,12 @@ class Schuif(GeenDubbel, QAbstractButton):
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), h / 2, h / 2)
             p.setPen(Qt.PenStyle.NoPen)
-        d = h - 8
-        x = 4 + (w - 8 - d) * s
+        d = h - 6
+        x = 3 + (w - 6 - d) * s
         p.setBrush(QColor(0, 0, 0, 40))
-        p.drawEllipse(QRectF(x, 5, d, d))
+        p.drawEllipse(QRectF(x, 3.6, d, d))
         p.setBrush(QColor("#FFFFFF"))
-        p.drawEllipse(QRectF(x, 4, d, d))
+        p.drawEllipse(QRectF(x, 3, d, d))
 
 
 class SchakelRij(QFrame):

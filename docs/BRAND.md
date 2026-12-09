@@ -98,8 +98,8 @@ The colors are also in the code: [`bugos_ui.py`](../system_files/usr/lib/bugos/p
 
 | Font | What for |
 |---|---|
-| **Funnel Display** | Headings and the word BugOS. Round and friendly, with character. |
-| **Inter** | All text in BugOS itself: menus, buttons and apps. |
+| **Inter** | All text in BugOS itself: menus, buttons, apps and their headings. Big numbers and names are thin (300), headings semibold (600). |
+| **Funnel Display** | Only the word BugOS: the logo, the boot screen and the website. Not in the apps (since the redesign of December 2026). |
 | **Atkinson Hyperlegible Next** | Body text on the website. Made especially to be extra easy to read, also for people with poor eyesight. |
 | **JetBrains Mono** | Code and the terminal. |
 | Segoe UI | Only in BugOS Overstap on Windows (there it belongs to Windows itself). |
@@ -128,8 +128,8 @@ node tools/wallpaper/make.js achtergronden
 
 ## Shapes
 
-- **Round, but not too round.** Buttons 12 pixels, cards 16, large areas 22 to 28.
-  On the website the buttons are fully round.
+- **Round, but not too round.** Buttons are pills (fully round), fields and list rows 8 pixels, cards 12,
+  pop-ups and dialogs 16, windows 10.
 - **Spacing:** we use steps of 4: 4, 8, 12, 16, 24, 32, 48.
 - **Icons:** our own **BugOS line icons**: 24 × 24, line width 2, round ends. The same set
   is in the apps (`LIJN` in [`bugos_ui.py`](../system_files/usr/lib/bugos/python/bugos_ui.py), used
@@ -219,14 +219,16 @@ GNOME apps), an app from the Store (Flatpak), the terminal or a Windows program.
   (`achter`). Content sits on white cards (`vlak`) with a hairline (`rand`). No separator lines between the title
   bar and the window, and no differently colored sidebar.
 - **Pop-ups are small windows.** Tray pop-ups, the start menu and the quick menu have the window color with white
-  tiles and cards inside, 22 px corners and the same soft shadow.
-- **One size scale.** Controls (buttons, fields, list rows, menus, tooltips) 12 px corners, cards and tiles 16,
-  pop-ups and panels 22. Round buttons with only an icon are circles. Sliders: track 8 px with a coral-to-red fill,
-  a white knob of 22 px.
-- **One set of letters.** Inter for everything (14 px text, 13 px small, 15 px row names), Funnel Display only for
-  titles (pop-up title 20 px, page title 30 px). The window title uses Inter semibold.
-- **One way to point and choose.** Pointing at something gives a calm gray (`knop`); the chosen item is soft red
-  with red text (`accent_zacht`); keyboard focus is a 2 px red ring.
+  tiles and cards inside, 16 px corners and the same soft shadow.
+- **One size scale.** Buttons are pills (32 px high, 40 for the big main button). Fields, list rows, menus and
+  tooltips have 8 px corners, cards and tiles 12, pop-ups and panels 16. Round buttons with only an icon are
+  circles. Sliders: track 6 px with a coral-to-red fill, a white knob of 18 px. The on/off switch is 36 x 20.
+- **One set of letters: Inter.** Text 13 px, small 12 px, row names 14 px, section headings 12 px semibold, page
+  titles 22 px semibold, big numbers and names (a version, a percentage, a file name) 32 px thin (300). Code is
+  JetBrains Mono. The window title uses Inter medium.
+- **One way to point and choose.** Pointing at something gives a calm gray (`knop`); the chosen item in a sidebar
+  is bold on that same calm gray; keyboard focus is a 2 px red ring. Red is only for the one button that matters
+  and for "something still needs you" (a small red dot).
 - **Dress, don't repaint.** Programs that are not ours keep their own layout. BugOS only gives them its colors,
   corners, sliders, switches and red accent, through the route the program itself reads (the color scheme, a
   GTK layer, the terminal profile, Wine's system colors). We never patch one program at a time, and what

@@ -1852,8 +1852,8 @@ import bugos_files_onderdelen as _fo  # noqa: E402
 import bugos_settings_onderdelen as _so  # noqa: E402
 import bugos_tasks_ui as _tu  # noqa: E402
 
-klopt('QLabel[rol="rij"] { font-size: 18px;' in _blad and "font-size: 14px" not in _blad
-      and all("font-size: 14px" not in m.stijl() for m in (_fo, _so, _tu)) and bugos_ui.px(13) == 16,
+klopt('QLabel[rol="rij"] { font-size: 17px;' in _blad and "font-size: 13px" not in _blad
+      and all("font-size: 13px" not in m.stijl() for m in (_fo, _so, _tu)) and bugos_ui.px(13) == 16,
       "U067: met grote letters worden de pixelmaten in de stijlbladen 1,2 keer zo groot")
 # U085: vaste vakjes groeien mee: '100%' naast een schuif, de kolom Processor, de bestandstegel.
 from PySide6.QtGui import QFontMetrics  # noqa: E402
@@ -1875,7 +1875,7 @@ _groot2 = QFont("Inter")
 _groot2.setPointSizeF(20)
 klopt(bugos_ui.letter_schaal(_groot2) == 1.5, "U085: heel grote KDE-letters: BugOS groeit tot 1,5 keer (daarboven past het niet)")
 bugos_ui.SCHAAL = _oud_schaal
-klopt('QLabel[rol="rij"] { font-size: 15px;' in bugos_ui._stijlblad(bugos_ui.K), "U067: gewone letters: niets verandert")
+klopt('QLabel[rol="rij"] { font-size: 14px;' in bugos_ui._stijlblad(bugos_ui.K), "U067: gewone letters: niets verandert")
 _qml = [ROOT / "system_files/usr/share/plasma/plasmoids/org.bugos.startmenu/contents/ui/StartMenu.qml",
         ROOT / "system_files/usr/share/plasma/plasmoids/org.bugos.quickmenu/contents/ui/QuickMenu.qml",
         ROOT / "system_files/usr/share/bugos/logout/Logout.qml"]

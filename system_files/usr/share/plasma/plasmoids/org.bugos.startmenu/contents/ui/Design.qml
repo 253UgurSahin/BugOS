@@ -37,21 +37,22 @@ QtObject {
     readonly property color verloopBegin: donker ? "#FF5C50" : "#FF5C50"
     readonly property color verloopEind: donker ? "#EA3B4B" : "#DE2F3E"
 
-    readonly property int rKnop: 12     // knoppen, velden, regels
-    readonly property int rKaart: 16    // kaarten en tegels
-    readonly property int rGroot: 22    // pop-ups en panelen
-    readonly property int schuifSpoor: 8
-    readonly property int schuifKnop: 22
-    readonly property int knopHoogte: 40
-    readonly property int veldHoogte: 44
-    readonly property int regelHoogte: 48
-    readonly property int rondeKnop: 36
+    readonly property int rKnop: 8     // knoppen, velden, regels
+    readonly property int rPil: 16      // buttons (pills)
+    readonly property int rKaart: 12    // kaarten en tegels
+    readonly property int rGroot: 16    // pop-ups en panelen
+    readonly property int schuifSpoor: 6
+    readonly property int schuifKnop: 18
+    readonly property int knopHoogte: 32
+    readonly property int veldHoogte: 36
+    readonly property int regelHoogte: 44
+    readonly property int rondeKnop: 32
 
-    readonly property int letterKlein: 13
-    readonly property int letterTekst: 14
-    readonly property int letterRij: 15
-    readonly property int letterKop: 20
-    readonly property int letterHeld: 26
+    readonly property int letterKlein: 12
+    readonly property int letterTekst: 13
+    readonly property int letterRij: 14
+    readonly property int letterKop: 16
+    readonly property int letterHeld: 22
     readonly property string letter: "Inter"
-    readonly property string kopLetter: "Funnel Display"
+    readonly property string kopLetter: "Inter"
 }

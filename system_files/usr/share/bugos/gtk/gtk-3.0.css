@@ -12,21 +12,21 @@
 @define-color borders_breeze #D5D0D0;
 @define-color bugos_koraal #FF5C50;
 
-/* Hoeken: knoppen en velden 12 px (zoals overal in BugOS) */
+/* Hoeken: knoppen en velden 8 px (zoals overal in BugOS) */
 button, entry, combobox button, spinbutton:not(.vertical), .linked > entry:only-child {
-  border-radius: 12px;
+  border-radius: 8px;
 }
 /* Rij van knoppen aan elkaar (zoals "Vet | Schuin"): alleen de buitenste hoeken rond */
 .linked:not(.vertical) > button:first-child, .linked:not(.vertical) > entry:first-child,
 .linked:not(.vertical) > combobox:first-child > box > button.combo {
-  border-radius: 12px 0 0 12px;
+  border-radius: 8px 0 0 8px;
 }
 .linked:not(.vertical) > button:last-child, .linked:not(.vertical) > entry:last-child,
 .linked:not(.vertical) > combobox:last-child > box > button.combo {
-  border-radius: 0 12px 12px 0;
+  border-radius: 0 8px 8px 0;
 }
 .linked:not(.vertical) > button:only-child, .linked:not(.vertical) > entry:only-child {
-  border-radius: 12px;
+  border-radius: 8px;
 }
 .linked:not(.vertical) > button:not(:first-child):not(:last-child),
 .linked:not(.vertical) > entry:not(:first-child):not(:last-child) {
@@ -34,9 +34,9 @@ button, entry, combobox button, spinbutton:not(.vertical), .linked > entry:only-
 }
 button.circular, button.osd.circular { border-radius: 9999px; }
 
-/* Menu's, pop-ups en tooltips: 12 px, net als in KDE (Kvantum) */
+/* Menu's, pop-ups en tooltips: 8 px, net als in KDE (Kvantum) */
 menu, .menu, .context-menu, popover, popover.background, tooltip, tooltip.background {
-  border-radius: 12px;
+  border-radius: 8px;
 }
 menu menuitem { border-radius: 8px; }
 
@@ -50,23 +50,23 @@ switch:checked {
 switch:checked:disabled { opacity: 0.5; }
 switch slider { background-image: none; background-color: #FFFFFF; }
 
-/* Schuif: spoor 8 px, gevuld deel koraal -> rood, wit bolletje van 22 px */
+/* Schuif: spoor 6 px, gevuld deel koraal -> rood, wit bolletje van 18 px */
 scale trough {
-  min-width: 8px;
-  min-height: 8px;
-  border-radius: 4px;
+  min-width: 6px;
+  min-height: 6px;
+  border-radius: 3px;
   border-color: transparent;
 }
 scale highlight {
-  border-radius: 4px;
+  border-radius: 3px;
   border-color: transparent;
   background-image: linear-gradient(to right, @bugos_koraal, @theme_button_decoration_focus_breeze);
 }
 scale highlight:disabled { background-image: none; }
 scale slider {
-  min-width: 22px;
-  min-height: 22px;
-  margin: -8px;
+  min-width: 18px;
+  min-height: 18px;
+  margin: -7px;
   background-image: none;
   background-color: #FFFFFF;
   border-color: alpha(@theme_button_foreground_normal_breeze, 0.15);

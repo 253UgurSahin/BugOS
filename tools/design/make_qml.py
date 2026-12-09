@@ -22,19 +22,19 @@ DOELEN = [SYSTEM / "usr/share/plasma/plasmoids" / p / "contents/ui/Design.qml"
 
 # Lettermaten in px, dezelfde als het stijlblad van bugos_ui.py.
 LETTERMATEN = {
-    "klein": 13,   # uitleg onder een regel, sectiekopjes
-    "tekst": 14,   # gewone tekst en knoppen
-    "rij": 15,     # de naam in een regel of tegel
-    "kop": 20,     # kop van een pop-up of menu (zoals de app-naam in de zijbalk)
-    "held": 26,    # de begroeting bovenin het startmenu
+    "klein": 12,   # explanation under a row, section headings
+    "tekst": 13,   # plain text and buttons
+    "rij": 14,     # the name in a row or tile
+    "kop": 16,     # heading of a pop-up or menu (like the app name in the sidebar)
+    "held": 22,    # the greeting at the top of the start menu
 }
 
 # Hoogtes in px, dezelfde als in de eigen apps.
 HOOGTES = {
-    "knopHoogte": 40,    # gewone knop (14 px tekst + 10 px boven en onder + rand)
-    "veldHoogte": 44,    # zoek- en invoerveld
-    "regelHoogte": 48,   # regel in een lijst
-    "rondeKnop": 36,     # rond knopje met alleen een icoon
+    "knopHoogte": 32,    # a plain button (a pill: radius rPil)
+    "veldHoogte": 36,    # search and input field
+    "regelHoogte": 44,   # a row in a list
+    "rondeKnop": 32,     # a round button with only an icon
 }
 
 
@@ -60,6 +60,7 @@ def maak() -> str:
     r.append(f'    readonly property color verloopEind: donker ? "{ROOD_VERLOOP_DONKER[1]}" : "{ROOD_VERLOOP[1]}"')
     r.append("")
     r.append(f"    readonly property int rKnop: {MATEN['knop']}     // knoppen, velden, regels")
+    r.append(f"    readonly property int rPil: {MATEN['pil']}      // buttons (pills)")
     r.append(f"    readonly property int rKaart: {MATEN['kaart']}    // kaarten en tegels")
     r.append(f"    readonly property int rGroot: {MATEN['groot']}    // pop-ups en panelen")
     r.append(f"    readonly property int schuifSpoor: {MATEN['schuif_spoor']}")

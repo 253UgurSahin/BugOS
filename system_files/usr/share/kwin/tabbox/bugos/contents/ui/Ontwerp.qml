@@ -32,8 +32,8 @@ QtObject {
     // voor een zwevend paneel boven andere vensters is die lichte schaduw te zwak, dus hier wat sterker, in dezelfde tint.
     readonly property color schaduw: donker ? Qt.rgba(0, 0, 0, 0.55) : Qt.rgba(22 / 255, 23 / 255, 28 / 255, 0.22)
 
-    // Hoeken (MATEN in bugos_ui.py): knoppen en regels 12, kaarten 16, pop-ups en panelen 22.
-    readonly property int rKnop: 12
-    readonly property int rKaart: 16
-    readonly property int rGroot: 22
+    // Corners (MATEN in bugos_ui.py): buttons and rows 8, cards 12, pop-ups and panels 16.
+    readonly property int rKnop: 8
+    readonly property int rKaart: 12
+    readonly property int rGroot: 16
 }
