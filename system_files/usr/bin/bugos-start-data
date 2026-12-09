@@ -23,6 +23,7 @@ Het startmenu op de taakbalk (QML) roept dit aan en krijgt JSON terug.
 import configparser
 import getpass
 import json
+import mimetypes
 import os
 import pwd
 import re
@@ -619,6 +620,17 @@ def recent_onthouden() -> bool:
     return True
 
 
+def bestand_icoon(pad: Path) -> str:
+    """The icon name for a recent file: 'folder' for a folder, else its MIME type ('image/jpeg' -> 'image-jpeg').
+
+    The start menu falls back to 'text-x-generic' when the icon theme has no icon by that name.
+    """
+    if pad.is_dir():
+        return "folder"
+    soort, _ = mimetypes.guess_type(pad.name)
+    return soort.replace("/", "-") if soort else "text-x-generic"
+
+
 def recente_bestanden(max_aantal: int = 8) -> list[dict]:
     if not recent_onthouden():
         return []
@@ -645,7 +657,7 @@ def recente_bestanden(max_aantal: int = 8) -> list[dict]:
         if pad in gezien:
             continue
         gezien.add(pad)
-        uit.append({"naam": pad.name, "pad": str(pad), "map": map_naam(pad.parent)})
+        uit.append({"naam": pad.name, "pad": str(pad), "map": map_naam(pad.parent), "icoon": bestand_icoon(pad)})
         if len(uit) >= max_aantal:
             break
     return uit

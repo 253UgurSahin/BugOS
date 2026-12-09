@@ -1,8 +1,9 @@
 // BugOS startmenu - het menu zelf.
 //
-// Jip-en-Janneke: bovenaan een begroeting en een grote zoekbalk, daaronder je
-// vastgezette apps en je laatst geopende bestanden. "Alle apps" laat alles
-// zien, op onderwerp. Onderaan: jij, Instellingen en de aan/uit-knoppen.
+// Step 6 of the redesign: a search field on top, then your pinned apps and
+// "Recommended" (recently opened files) in two columns. "All apps" shows
+// everything by topic. At the bottom: you, Lock, and one power button with
+// a small menu (Log out, Restart, Shut down).
 //
 // Dit bestand gebruikt alleen gewone QtQuick, zodat het ook buiten Plasma
 // getest kan worden. main.qml koppelt het aan de taakbalk.
@@ -212,6 +213,16 @@ Rectangle {
         }
     }
 
+    // The power menu (step 6): opens above the power button, right-aligned with it.
+    // viaToetsenbord: the first line is marked at once (as with appMenu), so Enter picks it.
+    function toonAanUitMenu(viaToetsenbord) {
+        const p = aanUitKnop.mapToItem(menu, aanUitKnop.width, 0)
+        aanUitMenu.viaToetsenbord = !!viaToetsenbord
+        aanUitMenu.x = Math.max(8, p.x - aanUitMenu.width)
+        aanUitMenu.y = Math.max(8, p.y - aanUitMenu.height - 6)
+        aanUitMenu.open()
+    }
+
     function bewaarPlek() {
         plekTerug = { begin: begin.contentY, alle: alleLijst.contentY, alleIndex: alleLijst.currentIndex,
                       zoek: zoekLijst.contentY }
@@ -231,6 +242,7 @@ Rectangle {
 
     function terugNaarBegin() {
         appMenu.close()
+        aanUitMenu.close()
         zoekveld.text = ""
         stapel.currentIndex = 0
         datumTekst = datum()
@@ -253,8 +265,8 @@ Rectangle {
     readonly property int vasteHoogte: 640
     implicitHeight: Math.min(maxHoogte, Math.max(vasteHoogte, gewensteHoogte))
     // Wat de beginpagina helemaal nodig heeft (vastgezet + recent), om te kunnen groeien bij grote letters.
-    readonly property int gewensteHoogte: 22 * 2 + kopRij.implicitHeight + zoekveld.implicitHeight
-        + beginKolom.implicitHeight + 1 + onderRij.implicitHeight + 16 * 4
+    readonly property int gewensteHoogte: 20 * 2 + zoekveld.implicitHeight
+        + beginKolom.implicitHeight + 1 + onderRij.implicitHeight + 14 * 3
     color: palette.window
     SystemPalette { id: palette; colorGroup: SystemPalette.Active }
 
@@ -264,29 +276,8 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 22
-        spacing: 16
-
-        // --------------------------------------------------- begroeting ---
-        RowLayout {
-            id: kopRij
-            Layout.fillWidth: true
-            spacing: 12
-            Label {
-                text: menu.groet() + (menu.voornaam() ? ", " + menu.voornaam() : "")
-                font.family: menu.display
-                font.pixelSize: Math.round(o.letterKop * menu.schaal)   // compact, zoals Windows 11
-                font.weight: Font.DemiBold
-                color: menu.tekst
-                Layout.fillWidth: true
-                elide: Text.ElideRight
-            }
-            Label {
-                text: menu.datumTekst
-                color: menu.tekst2
-                font.pixelSize: Math.round(12 * menu.schaal)
-            }
-        }
+        anchors.margins: 20
+        spacing: 14
 
         // ----------------------------------------------------- zoekbalk ---
         TextField {
@@ -294,8 +285,8 @@ Rectangle {
             objectName: "zoekveld"
             Layout.fillWidth: true
             Layout.preferredHeight: Math.round(40 * menu.schaal)
-            font.pixelSize: Math.round(14 * menu.schaal)
-            leftPadding: 42
+            font.pixelSize: Math.round(13 * menu.schaal)
+            leftPadding: 40
             color: menu.tekst
             placeholderText: menu.tr("Zoek een app of instelling…", "Search for an app or setting…")
             placeholderTextColor: menu.tekst2
@@ -318,19 +309,20 @@ Rectangle {
                 }
             }
             background: Rectangle {
-                radius: menu.o.rKnop
+                radius: menu.o.rKnop + 2
                 color: menu.o.vlak
-                border.width: zoekveld.activeFocus ? 2 : 1
-                border.color: zoekveld.activeFocus ? menu.rood : menu.lijnkleur
+                // Quiet when the menu opens (the cursor is already in it); red once you type.
+                border.width: 1
+                border.color: zoekveld.activeFocus && zoekveld.text !== "" ? menu.rood : menu.o.randSterk
             }
             Loader {
                 x: 14
                 anchors.verticalCenter: parent.verticalCenter
-                width: 18
-                height: 18
+                width: 16
+                height: 16
                 sourceComponent: menu.icoonTekenaar
                 onLoaded: item.naam = "edit-find"
-                opacity: 0.6
+                opacity: 0.55
             }
         }
 
@@ -405,7 +397,7 @@ Rectangle {
                     GridLayout {
                         Layout.fillWidth: true
                         columns: 6   // zoals Windows 11: meer apps per rij, kleinere tegels
-                        rowSpacing: 4
+                        rowSpacing: 2
                         columnSpacing: 4
                         Repeater {
                             model: menu.gegevens.favorieten
@@ -417,16 +409,17 @@ Rectangle {
                             }
                         }
                     }
+                    // Recently opened files, as "Recommended" (step 6): two columns, each with a file-type icon.
                     Kopje {
-                        text: menu.tr("Recent geopend", "Recently opened")
-                        Layout.topMargin: 10
+                        text: menu.tr("Aanbevolen", "Recommended")
+                        Layout.topMargin: 8
                         visible: menu.gegevens.recent.length > 0
                     }
                     GridLayout {
                         Layout.fillWidth: true
                         columns: 2
                         rowSpacing: 2
-                        columnSpacing: 8
+                        columnSpacing: 6
                         Repeater {
                             model: menu.gegevens.recent.slice(0, 6)
                             delegate: BestandRegel {
@@ -505,8 +498,11 @@ Rectangle {
             AbstractButton {
                 id: ikKnop
                 objectName: "ikKnop"
-                Layout.fillWidth: true
                 implicitHeight: 40
+                // Only as wide as avatar and name: the space next to it is not a button.
+                Layout.fillWidth: false
+                Layout.maximumWidth: onderRij.width - 2 * 36 - 3 * onderRij.spacing
+                implicitWidth: ikRij.implicitWidth + 16
                 hoverEnabled: true
                 Accessible.name: menu.tr("Account-instellingen", "Account settings")
                 ToolTip.visible: hovered
@@ -521,15 +517,14 @@ Rectangle {
                     border.color: menu.rood
                 }
                 contentItem: RowLayout {
-                    spacing: 8
+                    id: ikRij
+                    spacing: 10
                     Rectangle {
                         id: avatar
-                        width: 32; height: 32; radius: 16
+                        Layout.leftMargin: 4
+                        width: 28; height: 28; radius: 14
+                        color: menu.rood   // solid accent with your initial (step 6)
                         readonly property string foto: (menu.gegevens.gebruiker && menu.gegevens.gebruiker.foto) ? menu.gegevens.gebruiker.foto : ""
-                        gradient: Gradient {
-                            GradientStop { position: 0.0; color: menu.o.verloopBegin }
-                            GradientStop { position: 1.0; color: menu.o.verloopEind }
-                        }
                         Label {
                             anchors.centerIn: parent
                             visible: fotoBeeld.status !== Image.Ready
@@ -537,7 +532,7 @@ Rectangle {
                             color: "white"
                             font.family: menu.display
                             font.weight: Font.DemiBold
-                            font.pixelSize: Math.round(14 * menu.schaal)
+                            font.pixelSize: Math.round(12 * menu.schaal)
                         }
                         // Eigen foto (als die er is): in een rond venstertje
                         Item {
@@ -551,28 +546,35 @@ Rectangle {
                                 source: avatar.foto === "" ? "" : "file://" + avatar.foto + "?" + (menu.gegevens.gebruiker.foto_tijd || 0)
                                 cache: false
                                 fillMode: Image.PreserveAspectCrop
-                                sourceSize.width: 76
-                                sourceSize.height: 76
+                                sourceSize.width: 64
+                                sourceSize.height: 64
                                 asynchronous: true
                             }
                         }
-                        Rectangle { anchors.fill: parent; radius: 19; color: "transparent"; border.width: 1; border.color: menu.lijnkleur }
+                        Rectangle { anchors.fill: parent; radius: 14; color: "transparent"; border.width: 1; border.color: menu.lijnkleur; visible: fotoBeeld.status === Image.Ready }
                     }
                     Label {
                         text: (menu.gegevens.gebruiker && menu.gegevens.gebruiker.naam) || ""
                         color: menu.tekst
-                        font.pixelSize: Math.round(14 * menu.schaal)
+                        font.pixelSize: Math.round(13 * menu.schaal)
                         font.weight: Font.Medium
                         Layout.fillWidth: true
+                        Layout.rightMargin: 4
                         elide: Text.ElideRight
                     }
                 }
             }
-            OnderKnop { icoon: "configure"; tekst: menu.tr("Instellingen", "Settings"); onGeklikt: { menu.start("/usr/share/applications/bugos-settings.desktop"); menu.sluiten() } }
+            Item { Layout.fillWidth: true }
             OnderKnop { icoon: "system-lock-screen"; tekst: menu.tr("Vergrendelen", "Lock"); onGeklikt: { menu.aanUit("slot"); menu.sluiten() } }
-            OnderKnop { icoon: "system-log-out"; tekst: menu.tr("Afmelden", "Log out"); onGeklikt: { menu.aanUit("uitloggen"); menu.sluiten() } }
-            OnderKnop { icoon: "system-reboot"; tekst: menu.tr("Opnieuw opstarten", "Restart"); onGeklikt: { menu.aanUit("herstarten"); menu.sluiten() } }
-            OnderKnop { icoon: "system-shutdown"; tekst: menu.tr("Uitzetten", "Shut down"); rood: true; onGeklikt: { menu.aanUit("uitzetten"); menu.sluiten() } }
+            // One power button (step 6): a small menu with Log out, Restart and Shut down (aanUitMenu, below).
+            OnderKnop {
+                id: aanUitKnop
+                objectName: "aanUitKnop"
+                icoon: "system-shutdown"
+                tekst: menu.tr("Aan/uit", "Power")
+                vlakErachter: true
+                onGeklikt: menu.toonAanUitMenu(doorToets)
+            }
         }
     }
 
@@ -580,7 +582,7 @@ Rectangle {
 
     component Kopje: Label {
         color: menu.tekst
-        font.pixelSize: Math.round(15 * menu.schaal)
+        font.pixelSize: Math.round(14 * menu.schaal)
         font.weight: Font.DemiBold
     }
 
@@ -590,8 +592,8 @@ Rectangle {
         property string pijl: "›"
         property bool pijlVoor: false
         signal geklikt()
-        implicitHeight: 32
-        implicitWidth: rij.implicitWidth + 24
+        implicitHeight: 26
+        implicitWidth: rij.implicitWidth + 20
         hoverEnabled: true
         onClicked: geklikt()
         Keys.onReturnPressed: clicked()
@@ -605,18 +607,18 @@ Rectangle {
         }
         contentItem: Row {
             id: rij
-            spacing: 6
-            leftPadding: 12
-            Label { visible: pil.pijlVoor; text: pil.pijl; color: menu.tekst; font.pixelSize: Math.round(15 * menu.schaal); anchors.verticalCenter: parent.verticalCenter }
-            Label { text: pil.tekst; color: menu.tekst; font.pixelSize: Math.round(13 * menu.schaal); font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
-            Label { visible: !pil.pijlVoor; text: pil.pijl; color: menu.tekst; font.pixelSize: Math.round(15 * menu.schaal); anchors.verticalCenter: parent.verticalCenter }
+            spacing: 5
+            leftPadding: 10
+            Label { visible: pil.pijlVoor; text: pil.pijl; color: menu.tekst2; font.pixelSize: Math.round(14 * menu.schaal); anchors.verticalCenter: parent.verticalCenter }
+            Label { text: pil.tekst; color: menu.tekst; font.pixelSize: Math.round(12 * menu.schaal); font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
+            Label { visible: !pil.pijlVoor; text: pil.pijl; color: menu.tekst2; font.pixelSize: Math.round(14 * menu.schaal); anchors.verticalCenter: parent.verticalCenter }
         }
     }
 
     component AppTegel: AbstractButton {
         id: tegel
         property var app
-        implicitHeight: Math.round(82 * menu.schaal)
+        implicitHeight: Math.round(84 * menu.schaal)
         hoverEnabled: true
         Accessible.name: app.naam
         onClicked: { menu.start(app.pad); menu.sluiten() }
@@ -638,18 +640,18 @@ Rectangle {
             onClicked: mouse => menu.toonAppMenu(tegel.app, tegel, mouse.x, mouse.y, false)
         }
         background: Rectangle {
-            radius: menu.o.rKnop
+            radius: menu.o.rKaart
             color: tegel.hovered || tegel.activeFocus || (appMenu.visible && menu.appMenuApp === tegel.app) ? menu.zweef : "transparent"
             border.width: tegel.activeFocus ? 2 : 0   // ook met het toetsenbord goed te zien (U135)
             border.color: menu.rood
         }
         contentItem: ColumnLayout {
-            spacing: 6
+            spacing: 7
             Loader {
                 Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: 8
-                Layout.preferredWidth: Math.round(34 * menu.schaal)
-                Layout.preferredHeight: Math.round(34 * menu.schaal)
+                Layout.topMargin: 7
+                Layout.preferredWidth: Math.round(40 * menu.schaal)
+                Layout.preferredHeight: Math.round(40 * menu.schaal)
                 sourceComponent: menu.icoonTekenaar
                 onLoaded: item.naam = Qt.binding(() => tegel.app.icoon)
                 scale: tegel.pressed ? 0.92 : 1.0
@@ -730,35 +732,36 @@ Rectangle {
     component BestandRegel: AbstractButton {
         id: bregel
         property var bestand
-        implicitHeight: 50
+        implicitHeight: Math.round(48 * menu.schaal)
         hoverEnabled: true
         Accessible.name: bestand.naam
         onClicked: { menu.openBestand(bestand.pad); menu.sluiten() }
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
         background: Rectangle {
-            radius: menu.o.rKnop
+            radius: menu.o.rKaart
             color: bregel.hovered || bregel.activeFocus ? menu.zweef : "transparent"   // ook zichtbaar met het toetsenbord
             border.width: bregel.activeFocus ? 2 : 0   // ook met het toetsenbord goed te zien (U135)
             border.color: menu.rood
         }
         contentItem: RowLayout {
             spacing: 10
+            // The file type in a rounded square (step 6); bugos-start-data gives the icon name (folder, image-jpeg, ...).
             Rectangle {
                 Layout.leftMargin: 8
-                width: 34; height: 34; radius: 10
+                width: 32; height: 32; radius: menu.o.rKnop
                 color: menu.vlak
                 Loader {
                     anchors.centerIn: parent
-                    width: 22; height: 22
+                    width: 20; height: 20
                     sourceComponent: menu.icoonTekenaar
-                    onLoaded: item.naam = "text-x-generic"
+                    onLoaded: item.naam = Qt.binding(() => bregel.bestand.icoon || "text-x-generic")
                 }
             }
             ColumnLayout {
                 spacing: 0
                 Layout.fillWidth: true
-                Label { text: bregel.bestand.naam; color: menu.tekst; font.pixelSize: Math.round(13 * menu.schaal); elide: Text.ElideMiddle; Layout.fillWidth: true }
+                Label { text: bregel.bestand.naam; color: menu.tekst; font.pixelSize: Math.round(13 * menu.schaal); font.weight: Font.Medium; elide: Text.ElideMiddle; Layout.fillWidth: true }
                 Label { text: bregel.bestand.map; color: menu.tekst2; font.pixelSize: Math.round(12 * menu.schaal); elide: Text.ElideMiddle; Layout.fillWidth: true }
             }
         }
@@ -768,27 +771,28 @@ Rectangle {
         id: knop
         property string icoon
         property string tekst
-        property bool rood: false
+        property bool vlakErachter: false   // a filled square behind the icon (the power button), else only on hover
+        property bool doorToets: false      // true while Enter/Return clicks it: a menu it opens then marks its first line
         signal geklikt()
-        implicitWidth: 40
-        implicitHeight: 40
+        implicitWidth: 36
+        implicitHeight: 36
         hoverEnabled: true
         Accessible.name: tekst
         ToolTip.visible: hovered
         ToolTip.text: tekst
         onClicked: geklikt()
-        Keys.onReturnPressed: clicked()
-        Keys.onEnterPressed: clicked()
+        Keys.onReturnPressed: { doorToets = true; clicked(); doorToets = false }
+        Keys.onEnterPressed: { doorToets = true; clicked(); doorToets = false }
         background: Rectangle {
-            radius: 20
-            color: knop.hovered || knop.activeFocus ? (knop.rood ? menu.rood : menu.zweef) : menu.vlak
+            radius: menu.o.rKnop
+            color: knop.hovered || knop.activeFocus || knop.down ? menu.zweef : knop.vlakErachter ? menu.vlak : "transparent"
             border.width: knop.activeFocus ? 2 : 0   // ook met het toetsenbord goed te zien (U135)
             border.color: menu.rood
         }
         contentItem: Item {
             Loader {
                 anchors.centerIn: parent
-                width: 20; height: 20
+                width: 18; height: 18
                 sourceComponent: menu.icoonTekenaar
                 onLoaded: item.naam = knop.icoon
             }
@@ -923,6 +927,94 @@ Rectangle {
                             color: keuze.modelData.soort === "verwijder" ? menu.o.fout : menu.tekst
                             font.pixelSize: Math.round(14 * menu.schaal)
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------ the power menu ---
+    // Same look and keys as appMenu: arrows, Enter or Space picks, Esc closes, the focus goes back to the button.
+    Popup {
+        id: aanUitMenu
+        objectName: "aanUitMenu"
+        parent: menu
+        modal: true
+        dim: false
+        focus: true
+        margins: 8
+        padding: 6
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        width: Math.round(210 * menu.schaal)
+        height: padding * 2 + aanUitRegels.length * appMenu.regelHoogte
+        property bool viaToetsenbord: false
+        readonly property var aanUitRegels: [
+            { actie: "uitloggen", tekst: menu.tr("Afmelden", "Log out"), icoon: "system-log-out" },
+            { actie: "herstarten", tekst: menu.tr("Opnieuw opstarten", "Restart"), icoon: "system-reboot" },
+            { actie: "uitzetten", tekst: menu.tr("Uitzetten", "Shut down"), icoon: "system-shutdown" }
+        ]
+        function kies(index) {
+            const r = aanUitRegels[index]
+            if (!r)
+                return
+            close()
+            menu.aanUit(r.actie)
+            menu.sluiten()
+        }
+        onOpened: {
+            aanUitLijst.currentIndex = viaToetsenbord ? 0 : -1
+            aanUitLijst.forceActiveFocus()
+        }
+        onClosed: aanUitKnop.forceActiveFocus()
+        background: Rectangle {
+            radius: menu.o.rKnop + 2
+            color: menu.o.vlak
+            border.width: 1
+            border.color: menu.o.randSterk
+        }
+        contentItem: ListView {
+            id: aanUitLijst
+            objectName: "aanUitLijst"
+            model: aanUitMenu.aanUitRegels
+            interactive: false
+            keyNavigationEnabled: true
+            keyNavigationWraps: true
+            Accessible.role: Accessible.PopupMenu
+            Accessible.name: menu.tr("Aan/uit", "Power")
+            Keys.onReturnPressed: if (currentIndex >= 0) aanUitMenu.kies(currentIndex)
+            Keys.onEnterPressed: if (currentIndex >= 0) aanUitMenu.kies(currentIndex)
+            Keys.onSpacePressed: if (currentIndex >= 0) aanUitMenu.kies(currentIndex)
+            delegate: AbstractButton {
+                id: aanUitKeuze
+                required property var modelData
+                required property int index
+                width: aanUitLijst.width
+                height: appMenu.regelHoogte
+                padding: 0
+                hoverEnabled: true
+                Accessible.role: Accessible.MenuItem
+                Accessible.name: modelData.tekst
+                onHoveredChanged: if (hovered) aanUitLijst.currentIndex = index
+                onClicked: aanUitMenu.kies(index)
+                background: Rectangle {
+                    radius: menu.o.rKnop - 2
+                    color: aanUitKeuze.ListView.isCurrentItem || aanUitKeuze.pressed ? menu.zweef : "transparent"
+                }
+                contentItem: RowLayout {
+                    spacing: 10
+                    Loader {
+                        Layout.leftMargin: 10
+                        Layout.preferredWidth: 18
+                        Layout.preferredHeight: 18
+                        sourceComponent: menu.icoonTekenaar
+                        onLoaded: item.naam = aanUitKeuze.modelData.icoon
+                    }
+                    Label {
+                        text: aanUitKeuze.modelData.tekst
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        color: menu.tekst
+                        font.pixelSize: Math.round(14 * menu.schaal)
                     }
                 }
             }
