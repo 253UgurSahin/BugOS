@@ -1450,6 +1450,19 @@ class Sessie:
         except OSError:
             return None
 
+    def voorgrond_opdracht(self) -> list[str]:
+        """The whole command line of the program in front (for ssh: which computer), or [] if none."""
+        if self.fd < 0 or self.klaar() is not None:
+            return []
+        try:
+            groep = os.tcgetpgrp(self.fd)
+            if groep <= 0 or groep == self.pid:
+                return []
+            with open(f"/proc/{groep}/cmdline", "rb") as f:
+                return [a.decode("utf-8", "replace") for a in f.read().split(b"\0") if a]
+        except OSError:
+            return []
+
     def map(self) -> str | None:
         """De map waar de shell nu staat (voor een nieuw tabblad op dezelfde plek)."""
         try:
@@ -1472,8 +1485,40 @@ class Sessie:
             self.fd = -1
 
 
-def tab_naam(map_: str | None, thuis: str, programma: str | None, namen: dict[str, str] | None = None) -> str:
-    """De naam op een tabblad: het programma dat draait (htop), anders de map (Thuis, Downloads, src)."""
+SSH_MET_WAARDE = set("BbcDEeFIiJLlmOoPpQRSWw")   # ssh options that take a value (ssh -p 22 host)
+
+
+def ssh_computer(opdracht: list[str]) -> str | None:
+    """The computer an ssh command goes to: 'ssh -p 2222 bug@laptop.local' -> 'laptop.local'."""
+    if not opdracht or os.path.basename(opdracht[0]) not in ("ssh", "mosh"):
+        return None
+    i = 1
+    while i < len(opdracht):
+        a = opdracht[i]
+        if a == "--":
+            i += 1
+            break
+        if a.startswith("-") and len(a) > 1:
+            if a[-1] in SSH_MET_WAARDE and len(a) == 2:
+                i += 1          # the value is the next word
+            i += 1
+            continue
+        break
+    if i >= len(opdracht):
+        return None
+    doel = opdracht[i]
+    if doel.startswith("ssh://"):
+        doel = doel[6:].split("/", 1)[0].rsplit(":", 1)[0]
+    return doel.rsplit("@", 1)[-1] or None
+
+
+def tab_naam(map_: str | None, thuis: str, programma: str | None, namen: dict[str, str] | None = None,
+             computer: str | None = None) -> str:
+    """De naam op een tabblad: de computer (over ssh), het programma dat draait (htop), anders de map (Thuis,
+    Downloads, ~/Projecten). Inside your home folder up to two folders deep with '~/' in front, as in the step 3
+    design; deeper only the last folder, so a tab stays short."""
+    if computer:
+        return computer
     if programma:
         return programma
     if not map_:
@@ -1482,6 +1527,10 @@ def tab_naam(map_: str | None, thuis: str, programma: str | None, namen: dict[st
         return namen[map_]
     if map_ == thuis:
         return "~"
+    if map_.startswith(thuis.rstrip("/") + "/"):
+        deel = map_[len(thuis.rstrip("/")) + 1:].rstrip("/")
+        if deel.count("/") <= 1:
+            return f"~/{deel}"
     return os.path.basename(map_.rstrip("/")) or "/"
 
 
@@ -1492,4 +1541,4 @@ def citeer_paden(paden: list[str]) -> str:
 
 __all__ = ["Scherm", "Sessie", "Stijl", "Regel", "GEWOON", "PALETTEN", "WARE_KLEUR", "kleur256", "kleur_hex",
            "breedte", "toets", "plak", "plakken_is_riskant", "muis", "links_in", "kader_lijnen", "blok_vlakken",
-           "standaard_shell", "omgeving", "lees_args", "tab_naam", "citeer_paden"]
+           "standaard_shell", "omgeving", "lees_args", "tab_naam", "ssh_computer", "citeer_paden"]

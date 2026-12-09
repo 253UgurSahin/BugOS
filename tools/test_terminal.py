@@ -360,6 +360,12 @@ klopt(bt.lees_args(["-e", "ls -l /tmp"])["opdracht"][1:] == ["-c", "ls -l /tmp"]
 klopt(bt.tab_naam(str(THUIS), str(THUIS), None, {str(THUIS): "Thuis"}) == "Thuis"
       and bt.tab_naam("/usr/lib", str(THUIS), None) == "lib" and bt.tab_naam("/", "/x", None) == "/"
       and bt.tab_naam("/x", "/y", "htop") == "htop", "de naam op een tabblad: map of programma")
+klopt(bt.tab_naam("/h/Projecten", "/h", None) == "~/Projecten" and bt.tab_naam("/h/a/b", "/h", None) == "~/a/b"
+      and bt.tab_naam("/h/a/b/c", "/h", None) == "c" and bt.tab_naam("/h", "/h", "ssh", None, "laptop") == "laptop",
+      "tab name: '~/Projecten' inside your home folder (step 3 design), the computer over ssh")
+klopt(bt.ssh_computer(["ssh", "bug@laptop"]) == "laptop" and bt.ssh_computer(["ssh", "-p", "2222", "-v", "srv"]) == "srv"
+      and bt.ssh_computer(["/usr/bin/ssh", "ssh://me@host.lan:22"]) == "host.lan" and bt.ssh_computer(["ssh"]) is None
+      and bt.ssh_computer(["vim", "x"]) is None, "the computer of an ssh command")
 klopt(bt.citeer_paden(["/a b/c'd", "/e"]) == "'/a b/c'\"'\"'d' /e ", "gesleepte bestanden: met aanhalingstekens")
 env = bt.omgeving({"PATH": "/bin", "KONSOLE_VERSION": "1", "COLUMNS": "80", "TERM": "dumb"})
 klopt(env["TERM"] == "xterm-256color" and env["COLORTERM"] == "truecolor" and "KONSOLE_VERSION" not in env
@@ -505,9 +511,17 @@ w.show()
 v = w.veld()
 klopt(wacht_op(lambda: "$" in v.scherm.alles()), "venster: de shell start in een tabblad")
 klopt(v.scherm.kolommen > 60 and v.scherm.rijen > 15 and v.sessie is not None, "het scherm vult het venster")
-klopt(wacht_op(lambda: w.tabs.tabText(0) == "Projecten"), f"het tabblad heet naar de map ({w.tabs.tabText(0)})")
-klopt(not w.tabs.tabButton(0, app_mod.QTabBar.ButtonPosition.RightSide).isVisibleTo(w),
+klopt(wacht_op(lambda: w.tabs.tabText(0) == "~/Projecten"), f"het tabblad heet naar de map ({w.tabs.tabText(0)})")
+klopt(w.tabs.tabButton(0, app_mod.QTabBar.ButtonPosition.RightSide) is None,
       "met één tabblad geen kruisje op het tabblad (het venster sluit je met het kruisje van het venster)")
+klopt(w.k_menu.objectName() == "appmenu" and w.k_menu.menu_ is w.menu and not hasattr(w, "meer"),
+      "one top row: the ≡ menu on the left, no 'more' button on the right (step 3 design)")
+_teksten = [a.text() for a in w.menu.actions() if a.text()]
+klopt(_teksten[:3] == ["Nieuw tabblad", "Naast elkaar splitsen", "Zoeken…"] or
+      _teksten[:3] == ["New tab", "Split side by side", "Find…"], f"the ≡ menu starts with tab, split, find ({_teksten[:3]})")
+klopt(any(isinstance(a, app_mod.QWidgetAction) for a in w.menu.actions())
+      and any(a.menu() is not None for a in w.menu.actions()), "letters bigger/smaller as one row, settings as a submenu")
+klopt(app_mod.STANDAARD["kleuren"] == "donker" and w.donker(), "the terminal is dark, also with BugOS in light")
 v.setFocus()
 QTest.keyClicks(v, "echo hallo-$((6*7))")
 QTest.keyClick(v, Qt.Key.Key_Return)
@@ -661,9 +675,12 @@ v2 = w.nieuw()
 klopt(w.tabs.count() == 2 and w.veld() is v2 and wacht_op(lambda: v2.sessie is not None and re.search(r"[$#]", v2.scherm.alles())),
       "een nieuw tabblad (Ctrl+Shift+T)")
 klopt(wacht_op(lambda: v2.map() == v.map()), "in dezelfde map als het tabblad waar je was")
-klopt(w.tabs.tabButton(0, app_mod.QTabBar.ButtonPosition.RightSide).isVisibleTo(w), "nu wel kruisjes op de tabbladen")
+klopt(w.tabs.tabButton(1, app_mod.QTabBar.ButtonPosition.RightSide) is not None
+      and w.tabs.tabButton(0, app_mod.QTabBar.ButtonPosition.RightSide) is None,
+      "now a × on the tab you are on, and only there")
 w.tabs.setCurrentIndex(0)
-klopt(w.veld() is v and v.hasFocus(), "terug naar het eerste tabblad")
+klopt(w.veld() is v and v.hasFocus() and w.tabs.tabButton(0, app_mod.QTabBar.ButtonPosition.RightSide) is not None
+      and w.tabs.tabButton(1, app_mod.QTabBar.ButtonPosition.RightSide) is None, "terug naar het eerste tabblad")
 w.a_volgende.trigger()
 klopt(w.veld() is v2, "Ctrl+Tab: het volgende tabblad")
 v2.stuur(b"sleep 30\r")
@@ -684,7 +701,7 @@ klopt(wacht_op(lambda: w.tabs.count() == 1), "exit in een tabblad: het tabblad g
 v4 = w.nieuw(opdracht=["/bin/bash", "-c", "exit 4"])
 klopt(wacht_op(lambda: v4.code == 4) and "code 4" in v4.scherm.alles() and w.tabs.count() == 2,
       "een programma dat met een fout stopt: het tabblad blijft en zegt het")
-klopt(wacht_op(lambda: w.tabs.tabText(w.velden().index(v4)) == "Klaar"), "het tabblad heet 'Klaar'")
+klopt(wacht_op(lambda: w.tabs.tabText(w.tab_van(v4)) == "Klaar"), "het tabblad heet 'Klaar'")
 v4.opdracht = SHELL
 QTest.keyClick(v4, Qt.Key.Key_Return)
 klopt(wacht_op(lambda: v4.sessie is not None and v4.code is None), "Enter: opnieuw starten")
@@ -695,6 +712,35 @@ klopt(wacht_op(lambda: v5.code == 0) and "Klaar." in v5.scherm.alles() and w.tab
       "--hold: ook als het goed ging, blijft het tabblad open (voor installatiescripts)")
 QTest.keyClick(v5, Qt.Key.Key_Escape)
 klopt(wacht_op(lambda: w.tabs.count() == 1), "Esc sluit dat tabblad")
+
+# Side by side (Ctrl+Shift+D): two terminals in one tab.
+w.a_splits.trigger()
+vs = w.veld()
+klopt(w.tabs.count() == 1 and vs is not v and w.vak_van(vs) is w.vak_van(v) and len(w.vak_van(v).velden()) == 2
+      and vs.hasFocus(), "split: a second terminal next to the first, in the same tab, and you type in it")
+klopt(wacht_op(lambda: vs.sessie is not None and vs.map() == v.map()), "in the same folder")
+klopt(wacht_op(lambda: abs(v.width() - vs.width()) <= 8 and v.width() > 200),
+      f"both get half of the width ({v.width()}, {vs.width()})")
+QTest.mouseClick(v, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(20, 20))
+klopt(w.veld() is v and v.hasFocus(), "click the other one: now you type there")
+vs.stuur(b"sleep 30\r")
+klopt(wacht_op(lambda: vs.bezig() == "sleep") and wacht_op(lambda: "sleep" not in w.tabs.tabText(0)),
+      "the tab is named after the terminal you type in")
+vs.setFocus()
+klopt(wacht_op(lambda: w.tabs.tabText(0) == "sleep"), "focus the other: the tab follows")
+vragen.clear()
+antwoord["ja"] = False
+klopt(not w.sluit_vak() and len(w.vak_van(v).velden()) == 2 and vragen == ["Dit deel sluiten?"],
+      "closing a pane with something running: ask first")
+antwoord["ja"] = True
+klopt(w.sluit_vak() and w.tabs.count() == 1 and w.vak_van(v).velden() == [v] and w.veld() is v,
+      "'yes': only that pane closes, the tab stays with the other")
+w.splits()
+vs2 = w.veld()
+wacht_op(lambda: vs2.sessie is not None and re.search(r"[$#]", vs2.scherm.alles()))
+vs2.stuur(b"exit\r")
+klopt(wacht_op(lambda: w.vak_van(v).velden() == [v]) and w.tabs.count() == 1 and w.veld() is v,
+      "exit in a pane: that pane goes, the tab stays")
 
 # Slepen van een bestand, map openen, nieuw venster.
 verstuurd.clear()

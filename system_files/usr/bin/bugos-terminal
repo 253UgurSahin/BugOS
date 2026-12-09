@@ -12,6 +12,8 @@ Jip-en-Janneke:
   - Zoeken (Ctrl+Shift+F) in alles wat er voorbij kwam, terugscrollen met het muiswiel of Shift+Page Up.
   - Ctrl+klik op een adres opent het. Sleep een bestand erin: dan staat het pad er (met aanhalingstekens).
   - Groter en kleiner met Ctrl+= en Ctrl+- (of Ctrl + muiswiel).
+  - Two terminals side by side in one tab (Ctrl+Shift+D); click one to type in it. Everything else is in the
+    ≡ menu at the top left, as in every BugOS app.
 De logica (het scherm, de stuurcodes, toetsen, het proces) staat in bugos_terminal.py.
 """
 from __future__ import annotations
@@ -25,17 +27,18 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_terminal as bt  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_shell import vraag_ja, vraag_tekst  # noqa: E402
+from bugos_shell import menu_knop, vraag_ja, vraag_tekst  # noqa: E402
 from bugos_ui import CONFIG, K, label, lijn_icoon, maak_app, ronde_knop, start, t, uitvoeren  # noqa: E402
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, QSocketNotifier, Qt, QTimer, QUrl, Signal  # noqa: E402
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QFontMetricsF,  # noqa: E402
                            QGuiApplication, QKeySequence, QPainter, QPainterPath, QPen)
 from PySide6.QtWidgets import (QApplication, QCheckBox, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,  # noqa: E402
-                               QLineEdit, QMenu, QPushButton, QScrollBar, QStackedWidget, QTabBar, QVBoxLayout,
-                               QWidget)
+                               QLineEdit, QMenu, QPushButton, QScrollBar, QSplitter, QStackedWidget, QTabBar,
+                               QVBoxLayout, QWidget, QWidgetAction)
 
 INSTELLINGEN = CONFIG / "terminal.json"
-STANDAARD = {"grootte": 14, "cursor": "streep", "knipperen": True, "kleuren": "systeem"}
+# The terminal itself is dark in both themes (step 3 design); 'Like BugOS' and 'Always light' stay in Settings.
+STANDAARD = {"grootte": 14, "cursor": "streep", "knipperen": True, "kleuren": "donker"}
 CURSORS = ("streep", "blok", "lijn")
 KLEUREN = ("systeem", "licht", "donker")
 
@@ -456,6 +459,7 @@ class Veld(QWidget):
 
     def focusInEvent(self, e) -> None:  # noqa: N802
         super().focusInEvent(e)
+        self.venster.veld_actief(self)
         if self.scherm.focus_melden:
             self.stuur(b"\x1b[I", naar_onder=False)
         self._herstart_knipper()
@@ -1083,9 +1087,30 @@ class TabKnop(QPushButton):
         self.setToolTip(tip)
         self.setAccessibleName(tip)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedSize(QSize(bugos_ui.px(22), bugos_ui.px(22)))
-        self.setIconSize(QSize(14, 14))
-        self.setIcon(lijn_icoon("kruis", kleur, 14, gekozen=None))
+        self.setFixedSize(QSize(bugos_ui.px(18), bugos_ui.px(18)))
+        self.setIconSize(QSize(12, 12))
+        self.setIcon(lijn_icoon("kruis", kleur, 12, gekozen=None))
+
+
+class Vak(QSplitter):
+    """What one tab shows: one terminal, or more side by side (Ctrl+Shift+D). 'actief' is the one you type in."""
+
+    def __init__(self, eerste: Veld):
+        super().__init__(Qt.Orientation.Horizontal)
+        self.setObjectName("vak")
+        self.setChildrenCollapsible(False)
+        self.setHandleWidth(bugos_ui.px(4))
+        self.actief = eerste
+        self.addWidget(eerste)
+
+    def velden(self) -> list[Veld]:
+        return [self.widget(i) for i in range(self.count()) if isinstance(self.widget(i), Veld)]
+
+    def gelijk(self) -> None:
+        """Give every terminal the same width."""
+        n = self.count()
+        if n:
+            self.setSizes([max(1, self.width() // n)] * n)
 
 
 # ===================================================================================================== het venster
@@ -1104,18 +1129,24 @@ class Terminal(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
+        # One row at the top (step 3 design): the ≡ menu, the tabs as pills named after the folder (or the
+        # computer, over ssh), and + for a new tab. No menu bar, no tool bar: the room goes to the terminal.
         boven = QWidget()
         boven.setObjectName("boven")
         bl = QHBoxLayout(boven)
-        bl.setContentsMargins(bugos_ui.px(10), bugos_ui.px(8), bugos_ui.px(8), 0)
+        bl.setContentsMargins(bugos_ui.px(8), bugos_ui.px(5), bugos_ui.px(8), bugos_ui.px(5))
         bl.setSpacing(4)
+        self.menu = QMenu(self)
+        self.k_menu = menu_knop(self.menu)
+        bl.addWidget(self.k_menu)
+        bl.addSpacing(bugos_ui.px(4))
         self.tabs = QTabBar()
         self.tabs.setObjectName("tabs")
         self.tabs.setMovable(True)
         self.tabs.setExpanding(False)
         self.tabs.setDocumentMode(True)
         self.tabs.setElideMode(Qt.TextElideMode.ElideMiddle)
-        self.tabs.setIconSize(QSize(16, 16))
+        self.tabs.setIconSize(QSize(14, 14))
         self.tabs.setUsesScrollButtons(True)
         self.tabs.setDrawBase(False)
         self.tabs.currentChanged.connect(self._tab_gekozen)
@@ -1123,16 +1154,13 @@ class Terminal(QWidget):
         self.tabs.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tabs.customContextMenuRequested.connect(self._tab_menu)
         self.tabs.tabBarDoubleClicked.connect(lambda i: self.nieuw() if i < 0 else self.geef_naam(i))
-        bl.addWidget(self.tabs, 0, Qt.AlignmentFlag.AlignBottom)
+        bl.addWidget(self.tabs, 0, Qt.AlignmentFlag.AlignVCenter)
         self.plus = ronde_knop("plus", t("Nieuw tabblad (Ctrl+Shift+T)", "New tab (Ctrl+Shift+T)"), klein=True)
         self.plus.setObjectName("balkknop")
+        self.plus.setIconSize(QSize(16, 16))
         self.plus.clicked.connect(lambda: self.nieuw())
         bl.addWidget(self.plus, 0, Qt.AlignmentFlag.AlignVCenter)
         bl.addStretch(1)
-        self.meer = ronde_knop("meer", t("Meer", "More"), klein=True)
-        self.meer.setObjectName("balkknop")
-        self.meer.clicked.connect(lambda: self.menu.exec(self.meer.mapToGlobal(self.meer.rect().bottomLeft())))
-        bl.addWidget(self.meer, 0, Qt.AlignmentFlag.AlignVCenter)
         lay.addWidget(boven)
 
         self.midden = QWidget()
@@ -1201,7 +1229,7 @@ class Terminal(QWidget):
         self.a_venster = self._actie(t("Nieuw venster", "New window"), ["Ctrl+Shift+N"], self.nieuw_venster,
                                      "terminal")
         self.a_sluit = self._actie(t("Tabblad sluiten", "Close tab"), ["Ctrl+Shift+W"],
-                                   lambda: self.sluit_tab(self.tabs.currentIndex()), "kruis")
+                                   lambda: self.sluit_vak(), "kruis")
         self.a_kopieer = self._actie(t("Kopiëren", "Copy"), ["Ctrl+Shift+C"], lambda: self.veld().kopieer(),
                                      "kopieer")
         self.a_plak = self._actie(t("Plakken", "Paste"), ["Ctrl+Shift+V"], lambda: self.veld().plak(), "plak")
@@ -1220,44 +1248,70 @@ class Terminal(QWidget):
         self.a_scherm = self._actie(t("Volledig scherm", "Full screen"), ["F11"], self._volledig, "vol_scherm")
         self.a_map = self._actie(t("Deze map openen in Bestanden", "Open this folder in Files"), [],
                                  self.open_in_bestanden, "map")
+        self.a_splits = self._actie(t("Naast elkaar splitsen", "Split side by side"), ["Ctrl+Shift+D"],
+                                    lambda: self.splits(), "vergelijken")
+        self.a_sluit_vak = self._actie(t("Dit deel sluiten", "Close this pane"), [], lambda: self.sluit_vak())
 
-        self.menu = QMenu(self)
-        for a in (self.a_nieuw, self.a_venster):
-            self.menu.addAction(a)
-        self.menu.addSeparator()
-        for a in (self.a_kopieer, self.a_plak, self.a_alles, self.a_zoek, self.a_wis):
-            self.menu.addAction(a)
-        self.menu.addSeparator()
-        for a in (self.a_groter, self.a_kleiner, self.a_gewoon):
-            self.menu.addAction(a)
-        cursor_menu = self.menu.addMenu(t("Cursor", "Cursor"))
+        # The ≡ menu (step 3 design): new tab, split, find, letter size and settings first; the rest below.
+        m = self.menu
+        for a in (self.a_nieuw, self.a_splits, self.a_zoek):
+            m.addAction(a)
+        m.addSeparator()
+        m.addAction(self._letter_rij())
+        m.addSeparator()
+        for a in (self.a_kopieer, self.a_plak, self.a_alles, self.a_wis):
+            m.addAction(a)
+        m.addSeparator()
+        for a in (self.a_venster, self.a_sluit_vak, self.a_map, self.a_scherm):
+            m.addAction(a)
+        m.addSeparator()
+        inst = m.addMenu(lijn_icoon("schakelaar", "tekst2", 18), t("Instellingen", "Settings"))
         self.cursor_acties = {}
         for sleutel, naam in (("streep", t("Streepje", "Bar")), ("blok", t("Blokje", "Block")),
                               ("lijn", t("Lijntje eronder", "Underline"))):
-            a = cursor_menu.addAction(naam)
+            a = inst.addAction(naam)
             a.setCheckable(True)
             a.triggered.connect(lambda _c=False, s=sleutel: self.zet("cursor", s))
             self.cursor_acties[sleutel] = a
-        cursor_menu.addSeparator()
-        self.a_knipper = cursor_menu.addAction(t("Knipperen", "Blink"))
+        self.a_knipper = inst.addAction(t("Knipperen", "Blink"))
         self.a_knipper.setCheckable(True)
         self.a_knipper.triggered.connect(lambda aan: self.zet("knipperen", bool(aan)))
-        kleur_menu = self.menu.addMenu(t("Kleuren", "Colours"))
+        inst.addSeparator()
         self.kleur_acties = {}
-        for sleutel, naam in (("systeem", t("Zoals BugOS (licht of donker)", "Like BugOS (light or dark)")),
-                              ("licht", t("Altijd licht", "Always light")),
-                              ("donker", t("Altijd donker", "Always dark"))):
-            a = kleur_menu.addAction(naam)
+        for sleutel, naam in (("donker", t("Altijd donker", "Always dark")),
+                              ("systeem", t("Zoals BugOS (licht of donker)", "Like BugOS (light or dark)")),
+                              ("licht", t("Altijd licht", "Always light"))):
+            a = inst.addAction(naam)
             a.setCheckable(True)
             a.triggered.connect(lambda _c=False, s=sleutel: self.zet("kleuren", s))
             self.kleur_acties[sleutel] = a
-        self.menu.addSeparator()
-        self.menu.addAction(self.a_map)
-        self.menu.addAction(self.a_scherm)
+        inst.addSeparator()
+        inst.addAction(self.a_gewoon)
         self.menu.aboutToShow.connect(self._menu_bij)
         self.menu.aboutToHide.connect(self._acties_aan)
         self._menu_bij()
         self._acties_aan()
+
+    def _letter_rij(self) -> QWidgetAction:
+        """'Letters groter / kleiner' as one row in the menu, with − and + next to it (the menu stays open)."""
+        rij = QWidget()
+        rij.setObjectName("letterrij")
+        lay = QHBoxLayout(rij)
+        # The text lines up with that of the items with an icon above and below it.
+        lay.setContentsMargins(bugos_ui.px(30), bugos_ui.px(2), bugos_ui.px(8), bugos_ui.px(2))
+        lay.setSpacing(2)
+        lay.addWidget(label(t("Letters groter / kleiner", "Letters bigger / smaller"), wrap=False), 1)
+        self.k_kleiner = ronde_knop("min", t("Kleiner (Ctrl+-)", "Smaller (Ctrl+-)"), klein=True)
+        self.k_groter = ronde_knop("plus", t("Groter (Ctrl+=)", "Bigger (Ctrl+=)"), klein=True)
+        for k, stap in ((self.k_kleiner, -1), (self.k_groter, 1)):
+            k.setObjectName("letterknop")
+            k.setIconSize(QSize(14, 14))
+            k.setFixedSize(bugos_ui.px(28), bugos_ui.px(26))
+            k.clicked.connect(lambda _c=False, stap=stap: self.zoom(stap))
+            lay.addWidget(k)
+        a = QWidgetAction(self.menu)
+        a.setDefaultWidget(rij)
+        return a
 
     def _menu_bij(self) -> None:
         for sleutel, a in self.cursor_acties.items():
@@ -1268,6 +1322,7 @@ class Terminal(QWidget):
         v = self.veld() if self.tabs.count() else None
         self.a_kopieer.setEnabled(bool(v and v.heeft_selectie()))
         self.a_map.setEnabled(bool(v and v.map()))
+        self.a_sluit_vak.setVisible(bool(v and len(self.vak_van(v).velden()) > 1))
 
     def _acties_aan(self) -> None:
         """Na een menu: Kopiëren en 'Map openen' weer aan, anders deden hun sneltoetsen niets meer (een uitgezette
@@ -1322,60 +1377,126 @@ class Terminal(QWidget):
             m.addAction(a)
         m.addSeparator()
         m.addAction(self.a_nieuw)
+        m.addAction(self.a_splits)
+        m.addAction(self.a_sluit_vak)
         m.addAction(self.a_map)
         m.exec(plek)
         self._acties_aan()
 
     # ------------------------------------------------------------------------------------------- tabbladen
-    def velden(self) -> list[Veld]:
+    def vakken(self) -> list[Vak]:
+        """What each tab shows, in the order of the tabs."""
         return [self.tabs.tabData(i) for i in range(self.tabs.count())]
 
-    def veld(self) -> Veld:
-        return self.stapel.currentWidget()
+    def velden(self) -> list[Veld]:
+        """Every terminal in the window, tab by tab (side by side ones after each other)."""
+        return [v for vak in self.vakken() for v in vak.velden()]
 
-    def nieuw(self, map_: str | None = None, opdracht: list[str] | None = None, hold: bool = False) -> Veld:
-        if map_ is None and self.tabs.count():
-            map_ = self.veld().map()
+    def veld(self) -> Veld:
+        """The terminal you type in: the active one in the tab you are on."""
+        return self.stapel.currentWidget().actief
+
+    def vak_van(self, v: Veld) -> Vak | None:
+        return next((vak for vak in self.vakken() if v in vak.velden()), None)
+
+    def tab_van(self, v: Veld) -> int:
+        vak = self.vak_van(v)
+        return self.vakken().index(vak) if vak is not None else -1
+
+    def veld_actief(self, v: Veld) -> None:
+        """You clicked in (or moved to) a terminal: that is the one the menu, find and the tab name are about."""
+        vak = self.vak_van(v)
+        if vak is not None and vak.actief is not v:
+            vak.actief = v
+            if self.zoekbalk.isVisible():
+                self.zoekbalk.zoek()
+            self._namen_bij()
+
+    def _maak_veld(self, map_: str | None, opdracht: list[str] | None = None, hold: bool = False) -> Veld:
         v = Veld(self, opdracht, map_ or self._begin_map(), hold)
         v.titel_veranderd.connect(self._namen_bij)
         v.gestopt.connect(lambda v=v: self._veld_weg(v))
         v.belletje.connect(lambda v=v: self._bel(v))
         v.zoom_vraag.connect(self.zoom)
         v.menu_vraag.connect(self.veld_menu)
-        self.stapel.addWidget(v)
+        return v
+
+    def nieuw(self, map_: str | None = None, opdracht: list[str] | None = None, hold: bool = False) -> Veld:
+        if map_ is None and self.tabs.count():
+            map_ = self.veld().map()
+        v = self._maak_veld(map_, opdracht, hold)
+        vak = Vak(v)
+        self.stapel.addWidget(vak)
         i = self.tabs.addTab(t("Terminal", "Terminal"))
-        self.tabs.setTabData(i, v)
-        k = TabKnop(t("Tabblad sluiten", "Close tab"), self.balk_kleuren()["tekst2"])
-        k.clicked.connect(lambda _c=False, v=v: self.sluit_tab(self.velden().index(v)))
-        self.tabs.setTabButton(i, QTabBar.ButtonPosition.RightSide, k)
+        self.tabs.setTabData(i, vak)
         self.tabs.setCurrentIndex(i)
         self._tab_gekozen(i)
-        self._tabs_zichtbaar()
         v.setFocus()
         self._namen_bij()
         return v
 
-    def _tabs_zichtbaar(self) -> None:
+    def splits(self) -> Veld:
+        """A second terminal next to the one you are in, in the same folder (Ctrl+Shift+D)."""
+        oud = self.veld()
+        vak = self.vak_van(oud)
+        v = self._maak_veld(oud.map())
+        vak.insertWidget(vak.indexOf(oud) + 1, v)
+        vak.gelijk()
+        vak.actief = v
+        v.setFocus()
+        self._namen_bij()
+        return v
+
+    def sluit_vak(self, vragen: bool = True) -> bool:
+        """Close the terminal you are in; with only one in the tab, that is closing the tab."""
+        v = self.veld()
+        vak = self.vak_van(v)
+        if vak is None or len(vak.velden()) < 2:
+            return self.sluit_tab(self.tabs.currentIndex(), vragen)
+        bezig = v.bezig()
+        if vragen and bezig and not vraag_ja(
+                self, t("Dit deel sluiten?", "Close this pane?"),
+                t(f"Hier draait nog '{bezig}'. Sluit je het, dan stopt dat ook.",
+                  f"'{bezig}' is still running here. If you close it, that stops too."),
+                t("Sluiten", "Close"), enter_is_nee=True):
+            return False
+        self._veld_weg(v)
+        return True
+
+    def _tab_knoppen(self) -> None:
+        """The × only on the tab you are on, and only when there is more than one (the window has its own ×). A
+        hidden button still takes room in a QTabBar, so the other tabs have none at all."""
+        nu = self.tabs.currentIndex()
         for i in range(self.tabs.count()):
-            knop = self.tabs.tabButton(i, QTabBar.ButtonPosition.RightSide)
-            if knop is not None:
-                knop.setVisible(self.tabs.count() > 1)
+            k = self.tabs.tabButton(i, QTabBar.ButtonPosition.RightSide)
+            if i == nu and self.tabs.count() > 1:
+                if k is None:
+                    vak = self.tabs.tabData(i)
+                    k = TabKnop(t("Tabblad sluiten", "Close tab"), "tekst3")
+                    k.clicked.connect(lambda _c=False, vak=vak: self.sluit_tab(self.vakken().index(vak)))
+                    self.tabs.setTabButton(i, QTabBar.ButtonPosition.RightSide, k)
+            elif k is not None:
+                self.tabs.setTabButton(i, QTabBar.ButtonPosition.RightSide, None)
+                k.deleteLater()
+        self.tabs.updateGeometry()
 
     def _tab_gekozen(self, i: int) -> None:
         if i < 0:
             return
-        v = self.tabs.tabData(i)
-        if not isinstance(v, Veld):
+        vak = self.tabs.tabData(i)
+        if not isinstance(vak, Vak):
             return
-        self.stapel.setCurrentWidget(v)
-        v.bel_gehoord = False
-        v.setFocus()
+        self._tab_knoppen()
+        self.stapel.setCurrentWidget(vak)
+        for v in vak.velden():
+            v.bel_gehoord = False
+        vak.actief.setFocus()
         if self.zoekbalk.isVisible():
             self.zoekbalk.zoek()
         self._namen_bij()
 
     def _tab_verschoven(self, _van: int, _naar: int) -> None:
-        pass     # tabData gaat vanzelf mee; de stapel kijkt naar het veld, niet naar het nummer
+        pass     # tabData gaat vanzelf mee; de stapel kijkt naar het vak, niet naar het nummer
 
     def _wissel(self, stap: int) -> None:
         n = self.tabs.count()
@@ -1385,30 +1506,49 @@ class Terminal(QWidget):
     def sluit_tab(self, i: int, vragen: bool = True) -> bool:
         if not 0 <= i < self.tabs.count():
             return False
-        v = self.tabs.tabData(i)
-        bezig = v.bezig()
+        vak = self.tabs.tabData(i)
+        bezig = next((b for b in (v.bezig() for v in vak.velden()) if b), None)
         if vragen and bezig and not vraag_ja(
                 self, t("Tabblad sluiten?", "Close tab?"),
                 t(f"In dit tabblad draait nog '{bezig}'. Sluit je het, dan stopt dat ook.",
                   f"'{bezig}' is still running in this tab. If you close it, that stops too."),
                 t("Sluiten", "Close"), enter_is_nee=True):
             return False
-        self._veld_weg(v)
+        self._vak_weg(vak)
         return True
 
-    def _veld_weg(self, v: Veld) -> None:
-        if v not in self.velden():
+    def _vak_weg(self, vak: Vak) -> None:
+        if vak not in self.vakken():
             return
-        i = self.velden().index(v)
-        v.stop()
-        self.tabs.removeTab(i)
-        self.stapel.removeWidget(v)
-        v.deleteLater()
+        for v in vak.velden():
+            v.stop()
+        self.tabs.removeTab(self.vakken().index(vak))
+        self.stapel.removeWidget(vak)
+        vak.deleteLater()
         if self.tabs.count() == 0:
             self.close()
             return
-        self._tabs_zichtbaar()
         self._tab_gekozen(self.tabs.currentIndex())
+
+    def _veld_weg(self, v: Veld) -> None:
+        """A terminal stopped (exit) or you closed it: with others next to it only that one goes, else the tab."""
+        vak = self.vak_van(v)
+        if vak is None:
+            return
+        if len(vak.velden()) < 2:
+            self._vak_weg(vak)
+            return
+        plek = vak.indexOf(v)
+        v.stop()
+        v.hide()
+        v.setParent(None)
+        v.deleteLater()
+        over = vak.velden()
+        vak.actief = over[min(plek, len(over) - 1)]
+        vak.gelijk()
+        if vak is self.stapel.currentWidget():
+            vak.actief.setFocus()
+        self._namen_bij()
 
     def _bel(self, v: Veld) -> None:
         if v is not self.veld() or not self.isActiveWindow():
@@ -1416,7 +1556,7 @@ class Terminal(QWidget):
         self._namen_bij()
 
     def geef_naam(self, i: int) -> None:
-        v = self.tabs.tabData(i)
+        v = self.tabs.tabData(i).actief
         naam = vraag_tekst(self, t("Naam van dit tabblad", "Name of this tab"),
                            t("Leeg laten: de naam volgt weer de map of het programma.",
                              "Leave empty: the name follows the folder or the program again."),
@@ -1429,6 +1569,7 @@ class Terminal(QWidget):
         i = self.tabs.tabAt(plek)
         m = QMenu(self)
         m.addAction(self.a_nieuw)
+        m.addAction(self.a_splits)
         if i >= 0:
             m.addAction(t("Naam geven…", "Rename…"), lambda: self.geef_naam(i))
             m.addSeparator()
@@ -1440,31 +1581,38 @@ class Terminal(QWidget):
 
     def _sluit_andere(self, i: int) -> None:
         houd = self.tabs.tabData(i)
-        for v in [v for v in self.velden() if v is not houd]:
-            self.sluit_tab(self.velden().index(v))
+        for vak in [vak for vak in self.vakken() if vak is not houd]:
+            self.sluit_tab(self.vakken().index(vak))
 
     def _namen_bij(self) -> None:
+        """Each tab is named after its folder (or the computer over ssh, or the program that runs), from the
+        terminal you type in there."""
         thuis = os.path.expanduser("~")
-        for i, v in enumerate(self.velden()):
+        for v in self.velden():
             bezig = v.bezig()
             if v.eigen_naam:
                 naam = v.eigen_naam
             elif v.code is not None and v.sessie is None:
                 naam = t("Klaar", "Done")
             else:
-                naam = bt.tab_naam(v.map(), thuis, bezig, self.namen)
+                computer = bt.ssh_computer(v.sessie.voorgrond_opdracht()) if bezig in ("ssh", "mosh") else None
+                naam = bt.tab_naam(v.map(), thuis, bezig, self.namen, computer)
             v.naam = naam
-            if self.tabs.tabText(i) != naam:
-                self.tabs.setTabText(i, naam)
+        nu = self.stapel.currentWidget()
+        for i, vak in enumerate(self.vakken()):
+            v = vak.actief
+            if self.tabs.tabText(i) != v.naam:
+                self.tabs.setTabText(i, v.naam)
             tip = v.map() or ""
             if v.scherm.titel:
                 tip = f"{v.scherm.titel}\n{tip}" if tip else v.scherm.titel
             self.tabs.setTabToolTip(i, tip)
-            sleutel = ("bel" if v.bel_gehoord and v is not self.veld() else "bezig" if bezig else "rust")
-            if getattr(v, "_icoon_sleutel", None) != sleutel:
-                v._icoon_sleutel = sleutel
-                kleur = "accent" if sleutel != "rust" else self.balk_kleuren()["tekst2"]
-                self.tabs.setTabIcon(i, lijn_icoon("bel" if sleutel == "bel" else "terminal", kleur, 16,
+            bel = vak is not nu and any(x.bel_gehoord for x in vak.velden())
+            sleutel = "bel" if bel else "bezig" if any(x.bezig() for x in vak.velden()) else "rust"
+            if getattr(vak, "_icoon_sleutel", None) != sleutel:
+                vak._icoon_sleutel = sleutel
+                kleur = "accent" if sleutel != "rust" else "tekst3"
+                self.tabs.setTabIcon(i, lijn_icoon("bel" if sleutel == "bel" else "terminal", kleur, 14,
                                                    gekozen=None))
         if self.tabs.count():
             self.setWindowTitle(t(f"{self.veld().naam} – Terminal", f"{self.veld().naam} – Terminal"))
@@ -1496,39 +1644,38 @@ class Terminal(QWidget):
 
     # ------------------------------------------------------------------------------------------- stijl
     def thema_veranderd(self) -> None:
-        r = bugos_ui.px(10)
         kl = self.balk_kleuren()
         self.setStyleSheet(f"""
-            QWidget#terminal, QWidget#boven {{ background: {kl['balk']}; }}
-            QWidget#midden {{ background: {kl['vlak']}; }}
-            QTabBar#tabs::tab {{ background: transparent; color: {kl['tekst2']}; border: none;
-                border-top-left-radius: {r}px; border-top-right-radius: {r}px;
-                padding: 10px 8px 10px 14px; margin: 4px 2px 0 0; min-width: {bugos_ui.px(110)}px;
-                max-width: {bugos_ui.px(220)}px; }}
-            QTabBar#tabs::tab:selected {{ background: {kl['vlak']}; color: {kl['tekst']}; margin-top: 0; }}
-            QTabBar#tabs::tab:hover:!selected {{ background: {kl['wijs']}; color: {kl['tekst']};
-                border-radius: {r}px; margin-bottom: 4px; }}
-            QPushButton#tabknop, QPushButton#balkknop {{ background: transparent; border: none; border-radius: 6px; }}
-            QPushButton#tabknop:hover {{ background: {kl['wijs2']}; }}
-            QPushButton#balkknop {{ border-radius: {bugos_ui.px(8)}px; }}
-            QPushButton#balkknop:hover {{ background: {kl['wijs']}; }}
+            QWidget#terminal {{ background: {kl['vlak']}; }}
+            QWidget#boven {{ background: {K['vlak']}; border-bottom: 1px solid {K['rand']}; }}
+            QWidget#midden, QSplitter#vak {{ background: {kl['vlak']}; }}
+            QSplitter#vak::handle {{ background: {kl['wijs2']}; margin: 0 {bugos_ui.px(1)}px; }}
+            QTabBar#tabs::tab {{ background: transparent; color: {K['tekst2']}; border: none; border-radius: 7px;
+                height: {bugos_ui.px(28)}px; padding: 0 6px 0 10px; margin-right: 2px; font-size: 13px;
+                min-width: {bugos_ui.px(60)}px; max-width: {bugos_ui.px(220)}px; }}
+            QTabBar#tabs::tab:selected {{ background: {K['knop']}; color: {K['tekst']}; font-weight: 500; }}
+            QTabBar#tabs::tab:hover:!selected {{ background: {K['vlak_hover']}; color: {K['tekst']}; }}
+            QPushButton#tabknop {{ background: transparent; border: none; border-radius: {bugos_ui.px(9)}px;
+                padding: 0; }}
+            QPushButton#tabknop:hover {{ background: {K['knop_hover']}; }}
+            QPushButton#balkknop {{ background: transparent; border: none; border-radius: 7px; padding: 0;
+                min-width: {bugos_ui.px(26)}px; max-width: {bugos_ui.px(26)}px;
+                min-height: {bugos_ui.px(28)}px; max-height: {bugos_ui.px(28)}px; }}
+            QPushButton#balkknop:hover {{ background: {K['knop']}; }}
+            QPushButton#letterknop {{ background: transparent; border: none; border-radius: 6px; padding: 0; }}
+            QPushButton#letterknop:hover {{ background: {K['knop_hover']}; }}
             QScrollBar#terminalbalk {{ background: transparent; width: {bugos_ui.px(10)}px; margin: 0; }}
-            QScrollBar#terminalbalk::handle {{ background: {K['rand_sterk']}; border-radius: {bugos_ui.px(4)}px;
+            QScrollBar#terminalbalk::handle {{ background: {kl['wijs2']}; border-radius: {bugos_ui.px(4)}px;
                 min-height: {bugos_ui.px(28)}px; margin: 2px; }}
-            QScrollBar#terminalbalk::handle:hover {{ background: {K['tekst3']}; }}
+            QScrollBar#terminalbalk::handle:hover {{ background: {kl['tekst2']}; }}
             QScrollBar#terminalbalk::add-line, QScrollBar#terminalbalk::sub-line {{ height: 0; }}
             QScrollBar#terminalbalk::add-page, QScrollBar#terminalbalk::sub-page {{ background: transparent; }}
         """)
         self.zoekbalk.thema_veranderd()
-        for knop, icoon in ((self.plus, "plus"), (self.meer, "meer")):
-            knop.setIcon(lijn_icoon(icoon, kl["tekst2"], 20, gekozen=None))
-        for i in range(self.tabs.count()):
-            knop = self.tabs.tabButton(i, QTabBar.ButtonPosition.RightSide)
-            if knop is not None:
-                knop.setIcon(lijn_icoon("kruis", kl["tekst2"], 14, gekozen=None))
+        for vak in self.vakken():
+            vak._icoon_sleutel = None
         for v in self.velden():
             v.thema_veranderd()
-            v._icoon_sleutel = None
         if self.tabs.count():
             self._namen_bij()
 
