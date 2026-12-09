@@ -63,7 +63,7 @@ spec = importlib.util.spec_from_loader("knip", lader)
 knip = importlib.util.module_from_spec(spec)
 lader.exec_module(knip)
 
-from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -174,7 +174,7 @@ QTest.keyClick(bw, Qt.Key.Key_Y, Qt.KeyboardModifier.ControlModifier)
 wacht(50)
 klopt(len(doek.lijnen) == 1, "Ctrl+Y zet hem terug")
 bw.kies_gereedschap("markeer")
-klopt(bw.gereedschap["markeer"].isChecked() and any(k.isChecked() and k.property("kleur") == knip.PEN_KLEUREN[4]
+klopt(bw.gereedschap["markeer"].isChecked() and any(k.isChecked() and k.property("kleur") == knip.PEN_KLEUREN[3]
                                                      for k in bw.kleur_knoppen),
       "markeerstift: geel, en die kleur is gekozen")
 QTest.mousePress(doek, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, punt(30, 60))
@@ -187,6 +187,23 @@ bw.kies_gereedschap("gum")
 QTest.mouseClick(doek, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, punt(150, 250))
 klopt(len(doek.lijnen) == 1 and doek.lijnen[0]["soort"] == "markeer", "de gum haalt de lijn weg waar je op klikt")
 klopt(all(not k.isEnabled() for k in bw.kleur_knoppen), "met de gum zijn de kleuren uit")
+bw.kies_gereedschap("rechthoek")
+klopt(bw.gereedschap["rechthoek"].isChecked() and all(k.isEnabled() for k in bw.kleur_knoppen),
+      "rectangle: a tool of its own, with the colours")
+QTest.mousePress(doek, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, punt(40, 120))
+for x, y in ((80, 150), (120, 170), (160, 200)):
+    QTest.mouseMove(doek, punt(x, y))
+QTest.mouseRelease(doek, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, punt(160, 200))
+_rh = doek.samengevoegd()
+klopt(len(doek.lijnen) == 2 and doek.lijnen[1]["soort"] == "rechthoek" and len(doek.lijnen[1]["punten"]) == 2
+      and QColor(_rh.pixel(40, 160)).name() == knip.PEN_KLEUREN[0].lower()
+      and QColor(_rh.pixel(100, 160)).name() != knip.PEN_KLEUREN[0].lower(),
+      "rectangle: dragging draws an open red rectangle from corner to corner")
+bw.kies_gereedschap("gum")
+QTest.mouseClick(doek, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, punt(100, 160))
+klopt(len(doek.lijnen) == 2, "the eraser inside a rectangle does nothing")
+QTest.mouseClick(doek, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, punt(160, 160))
+klopt(len(doek.lijnen) == 1 and doek.lijnen[0]["soort"] == "markeer", "the eraser on its side removes the rectangle")
 
 # ------------------------------------------------------------------------------------------------ vastleggen
 desk = (ROOT / "system_files/usr/share/applications/bugos-knip.desktop").read_text()

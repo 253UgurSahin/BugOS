@@ -164,24 +164,30 @@ QTest.keyClick(ro, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
 klopt(QApplication.clipboard().text() == "£", "Ctrl+C kopieert het gekozen teken")
 
 # Groepen.
-w.zijbalk.kies("pijlen")
+w.groepen.kies("pijlen")
 klopt(w.groep == "pijlen" and ro.tekens == bt.GROEP["pijlen"].tekens and "Pijlen" in w.titel.text(),
-      "een groep links kiezen: zijn tekens")
-w.zijbalk.kies("smileys")
+      "choosing a group: its characters")
+w.groepen.kies("smileys")
 klopt(ro.emoji and ro.vak() > bugos_ui.px(48), "emoji krijgen grotere vakjes")
-w.zijbalk.kies("recent")
+w.tabs.knoppen[1].click()
+klopt(w.groep == "pijlen" and w.tabs.nr == 1, "the Special characters tab opens at the last group of that tab")
+w.tabs.knoppen[2].click()
+klopt(w.groep == "smileys" and w.tabs.nr == 2 and "Smileys" in w.titel.text(), "the Emoji tab: the emoji")
+klopt(all(app_mod.tab_van(g.sleutel) == (2 if g.emoji else 1) for g in bt.GROEPEN),
+      "every emoji group sits under the Emoji tab, the other groups under Special characters")
+w.groepen.kies("recent")
 klopt(ro.tekens == w.recent and w.aantal.text() == "2 tekens", "Recent: wat je kopieerde")
 
 # Zoeken.
 QTest.keyClicks(w.zoekveld, "hartje")
 w.zoekklok.timeout.emit()
-klopt("♥" in ro.tekens and w.titel.text().startswith("Zoeken") and w.zijbalk.currentRow() == -1,
-      "zoeken: tekens uit alle groepen, links niets gekozen")
+klopt("♥" in ro.tekens and w.titel.text().startswith("Zoeken") and w.groepen.currentRow() == -1,
+      "search: characters from every group, no tab chosen")
 QTest.keyClick(w.zoekveld, Qt.Key.Key_Down)
 klopt(ro.hasFocus(), "pijltje omlaag in het zoekveld: naar de tekens")
 w.zoekveld.setFocus()
 QTest.keyClick(w.zoekveld, Qt.Key.Key_Escape)
-klopt(w.zoekveld.text() == "" and w.groep == "recent" and w.zijbalk.sleutel(w.zijbalk.currentRow()) == "recent"
+klopt(w.zoekveld.text() == "" and w.groep == "recent" and w.groepen.sleutel(w.groepen.currentRow()) == "recent"
       and ro.tekens == w.recent, "Esc: zoeken weg, terug naar de groep van daarnet")
 w.zoekveld.setText("zzqqxx")
 w.zoekklok.timeout.emit()
@@ -192,15 +198,15 @@ w.zoekklok.timeout.emit()
 klopt(ro.tekens == ["€"], "een geplakt teken zoeken")
 w.zoekveld.clear()
 w.zoekklok.timeout.emit()
-w.zijbalk.kies("pijlen")
+w.groepen.kies("pijlen")
 w.zoekveld.setText("pi")
 w.zoekklok.timeout.emit()
-w.zijbalk.kies("valuta")   # een groep kiezen stopt het zoeken
+w.groepen.kies("valuta")   # een groep kiezen stopt het zoeken
 klopt(w.zoekveld.text() == "" and ro.tekens == bt.GROEP["valuta"].tekens and w.groep == "valuta",
       "een groep kiezen tijdens zoeken: zoeken weg")
 
 # Meer tekens tegelijk.
-w.zijbalk.kies("veel")
+w.groepen.kies("veel")
 w.erbij("€")
 w.erbij("→")
 w.erbij("🇳🇱")

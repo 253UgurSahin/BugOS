@@ -6,10 +6,12 @@ Windows (Windows-toets + punt).
     bugos-tekens --emoji    opent bij de emoji (Windows-toets + punt)
 
 Jip-en-Janneke:
-  - Links de groepen: letters met accenten, geld, wiskunde, pijlen, en de emoji.
+  - Bovenin zoeken en drie tabbladen: Recent, Speciale tekens en Emoji. Rechts daarvan de groep (letters met
+    accenten, geld, wiskunde, pijlen, smileys…), met een menu om een andere te kiezen.
   - Zoeken mag in het Nederlands: 'euro', 'pijl omhoog', 'e met accent', 'hartje'. Of met de code (U+20AC).
   - Eén klik op een teken = gekopieerd. Plakken doe je daarna zelf, met Ctrl+V.
-  - Meer tekens tegelijk? 'Erbij zetten' zet ze onderin op een rij; 'Alles kopiëren' kopieert die rij.
+  - Meer tekens tegelijk? 'Erbij zetten' zet ze onderin op een rij ('Erbij: € é →'); 'Alles kopiëren' kopieert
+    die rij.
   - Wat je kopieerde, staat bij Recent.
 De logica staat in bugos_tekens.py.
 """
@@ -21,12 +23,13 @@ import sys
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_tekens as bt  # noqa: E402
+import bugos_rustig as rustig  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_ui import K, Knop, Melding, Zijbalk, Zoekveld, label, maak_app, t, uitvoeren  # noqa: E402
-from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QTimer, Signal  # noqa: E402
+from bugos_ui import K, Knop, Zoekveld, label, lijn_icoon, maak_app, t, uitvoeren  # noqa: E402
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPainterPath, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (QAbstractScrollArea, QApplication, QFrame, QHBoxLayout, QLabel,  # noqa: E402
-                               QLineEdit, QToolTip, QVBoxLayout, QWidget)
+                               QLineEdit, QMenu, QPushButton, QToolTip, QVBoxLayout, QWidget)
 
 EMOJI_LETTER = "Noto Color Emoji"
 ENGLISH = t("nl", "en") == "en"   # an English screen shows the English (Unicode) name of a character
@@ -65,7 +68,7 @@ class Rooster(QAbstractScrollArea):
 
     # ------------------------------------------------------------------ maten
     def vak(self) -> int:
-        return bugos_ui.px(52 if self.emoji else 48)
+        return bugos_ui.px(56 if self.emoji else 50)
 
     def kolommen(self) -> int:
         return max(1, (self.viewport().width() - bugos_ui.px(8)) // self.vak())
@@ -147,14 +150,13 @@ class Rooster(QAbstractScrollArea):
             if i == self.huidig:
                 pad = QPainterPath()
                 pad.addRoundedRect(r, straal, straal)
-                p.fillPath(pad, QColor(K["accent_zacht"]))
-                if self.hasFocus():
-                    p.setPen(QColor(K["accent"]))
-                    p.drawRoundedRect(r.adjusted(0, 0, -1, -1), straal, straal)
+                p.fillPath(pad, QColor(K["knop_hover"] if bugos_ui.DONKER else K["knop"]))
             elif i == self.wijs:
                 pad = QPainterPath()
                 pad.addRoundedRect(r, straal, straal)
-                p.fillPath(pad, QColor(K["knop"]))
+                zacht = QColor(K["knop"])
+                zacht.setAlpha(150)
+                p.fillPath(pad, zacht)
             emoji = bt.is_emoji(c)
             if emoji not in letters:
                 letters[emoji] = letter_voor(c, maat)
@@ -224,6 +226,45 @@ class Rooster(QAbstractScrollArea):
 
 # ================================================================= venster ===
 
+class GroepKeuze(QObject):
+    """Which group is chosen: Recent and every group of bugos_tekens, in order. The tabs and the group menu above
+    the grid show it; currentRow() is -1 while searching (then nothing is chosen)."""
+
+    currentRowChanged = Signal(int)
+
+    def __init__(self, ouder: QObject):
+        super().__init__(ouder)
+        self.sleutels = ["recent"] + [g.sleutel for g in bt.GROEPEN]
+        self._rij = -1
+
+    def count(self) -> int:
+        return len(self.sleutels)
+
+    def currentRow(self) -> int:  # noqa: N802
+        return self._rij
+
+    def setCurrentRow(self, rij: int) -> None:  # noqa: N802
+        if rij != self._rij:
+            self._rij = rij
+            self.currentRowChanged.emit(rij)
+
+    def sleutel(self, rij: int) -> str:
+        return self.sleutels[rij] if 0 <= rij < len(self.sleutels) else ""
+
+    def kies(self, sleutel: str) -> None:
+        if sleutel in self.sleutels:
+            self.setCurrentRow(self.sleutels.index(sleutel))
+
+
+TAB_RECENT, TAB_TEKENS, TAB_EMOJI = 0, 1, 2
+
+
+def tab_van(sleutel: str) -> int:
+    if sleutel == "recent":
+        return TAB_RECENT
+    return TAB_EMOJI if bt.GROEP[sleutel].emoji else TAB_TEKENS
+
+
 class Tekens(QWidget):
     def __init__(self, emoji: bool = False):
         super().__init__()
@@ -232,37 +273,18 @@ class Tekens(QWidget):
         self.recent = bt.lees_recent()
         self.groep = ""
         self.teken = ""
-        self.resize(*bugos_ui.schermmaat((bugos_ui.px(920), bugos_ui.px(620)))[0])
-        self.setMinimumSize(bugos_ui.px(560), bugos_ui.px(420))
+        self.laatste = {TAB_TEKENS: "veel", TAB_EMOJI: "smileys"}   # the group a tab opens at
+        self.resize(*bugos_ui.schermmaat((bugos_ui.px(640), bugos_ui.px(560)))[0])
+        self.setMinimumSize(bugos_ui.px(480), bugos_ui.px(420))
 
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(bugos_ui.px(16), bugos_ui.px(12), bugos_ui.px(16), 0)
         lay.setSpacing(0)
 
-        # Links: de groepen.
-        links = QWidget()
-        links.setObjectName("links")
-        ll = QVBoxLayout(links)
-        ll.setContentsMargins(bugos_ui.px(10), bugos_ui.px(14), bugos_ui.px(6), bugos_ui.px(10))
-        self.zijbalk = Zijbalk()
-        self.zijbalk.setFixedWidth(bugos_ui.px(232))
-        self.zijbalk.voeg_toe("lijn:klok", t("Recent", "Recent"), "recent")
-        self.zijbalk.voeg_kop(t("TEKENS", "CHARACTERS"))
-        for g in bt.GROEPEN:
-            if g.emoji and g is next(x for x in bt.GROEPEN if x.emoji):
-                self.zijbalk.voeg_kop(t("EMOJI", "EMOJI"))
-            self.zijbalk.voeg_toe("lijn:" + g.icoon, t(g.nl, g.en), g.sleutel)
-        self.zijbalk.currentRowChanged.connect(self._groep_gekozen)
-        ll.addWidget(self.zijbalk, 1)
-        lay.addWidget(links)
-
-        # Rechts: zoeken, de tekens en onderin wat je gekozen hebt.
-        rechts = QWidget()
-        rl = QVBoxLayout(rechts)
-        rl.setContentsMargins(bugos_ui.px(14), bugos_ui.px(14), bugos_ui.px(18), bugos_ui.px(14))
-        rl.setSpacing(bugos_ui.px(10))
+        # On top: search, as a pill.
         self.zoekveld = Zoekveld(t("Zoek een teken: euro, pijl, hartje, e met accent…",
                                    "Search for a character: euro, arrow, heart, e with acute…"))
+        self.zoekveld.setObjectName("zoekpil")
         self.zoekklok = QTimer(self)
         self.zoekklok.setSingleShot(True)
         self.zoekklok.setInterval(160)
@@ -270,71 +292,99 @@ class Tekens(QWidget):
         self.zoekveld.textChanged.connect(lambda _t: self.zoekklok.start())
         self.zoekveld.returnPressed.connect(self._zoek_enter)
         self.zoekveld.installEventFilter(self)
-        rl.addWidget(self.zoekveld)
-        kop = QHBoxLayout()
-        self.titel = label("", "kop2", wrap=False)
+        lay.addWidget(self.zoekveld)
+        lay.addSpacing(bugos_ui.px(6))
+
+        # Three tabs as text; on the right the group within the tab (a menu) and how many characters.
+        self.groepen = GroepKeuze(self)
+        self.groepen.currentRowChanged.connect(self._groep_gekozen)
+        tabrij = QFrame()
+        tabrij.setObjectName("tabrij")
+        tl = QHBoxLayout(tabrij)
+        tl.setContentsMargins(bugos_ui.px(2), 0, 0, 0)
+        tl.setSpacing(bugos_ui.px(8))
+        self.tabs = rustig.TekstTabs([t("Recent", "Recent"), t("Speciale tekens", "Special characters"),
+                                      t("Emoji", "Emoji")])
+        self.tabs.gekozen.connect(self._tab_gekozen)
+        tl.addWidget(self.tabs)
+        tl.addStretch(1)
+        self.titel = QPushButton()
+        self.titel.setObjectName("groepknop")
+        self.titel.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.titel.setToolTip(t("Kies een groep", "Choose a group"))
+        self.groepmenu = QMenu(self.titel)
+        self.titel.setMenu(self.groepmenu)
+        tl.addWidget(self.titel)
         self.aantal = label("", "klein", wrap=False)
-        kop.addWidget(self.titel)
-        kop.addSpacing(bugos_ui.px(8))
-        kop.addWidget(self.aantal, 0, Qt.AlignmentFlag.AlignBottom)
-        kop.addStretch(1)
-        rl.addLayout(kop)
-        self.melding = Melding()
-        rl.addWidget(self.melding)
+        self.aantal.setObjectName("aantal")
+        tl.addWidget(self.aantal)
+        lay.addWidget(tabrij)
+
         self.rooster = Rooster()
         self.rooster.gekozen.connect(self._toon_teken)
         self.rooster.gekopieerd.connect(self.kopieer)
-        rl.addWidget(self.rooster, 1)
+        lay.addSpacing(bugos_ui.px(8))
+        lay.addWidget(self.rooster, 1)
 
-        # Onderin: het gekozen teken, groot, met zijn naam en code.
+        # At the bottom: the chosen character with its name and code, 'Add to row' and the red 'Copy'.
         self.info = QFrame()
         self.info.setObjectName("info")
+        self.info.setMinimumHeight(bugos_ui.px(58))
         il = QHBoxLayout(self.info)
-        il.setContentsMargins(bugos_ui.px(14), bugos_ui.px(10), bugos_ui.px(12), bugos_ui.px(10))
-        il.setSpacing(bugos_ui.px(14))
+        il.setContentsMargins(bugos_ui.px(2), bugos_ui.px(10), 0, bugos_ui.px(10))
+        il.setSpacing(bugos_ui.px(12))
         self.groot = QLabel()
         self.groot.setObjectName("groot")
-        self.groot.setFixedSize(bugos_ui.px(72), bugos_ui.px(72))
+        self.groot.setFixedSize(bugos_ui.px(36), bugos_ui.px(36))
         self.groot.setAlignment(Qt.AlignmentFlag.AlignCenter)
         il.addWidget(self.groot)
         tekst = QVBoxLayout()
-        tekst.setSpacing(2)
-        self.naam = label("", "kop3")
+        tekst.setSpacing(1)
+        self.naam = label("", wrap=False)
+        self.naam.setObjectName("tekennaam")
         self.naam.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.code = label("", "klein", wrap=False)
+        self.code = label("", wrap=False)
+        self.code.setObjectName("tekencode")
         self.code.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         tekst.addStretch(1)
         tekst.addWidget(self.naam)
         tekst.addWidget(self.code)
-        tekst.addStretch(1)
-        il.addLayout(tekst, 1)
-        self.k_erbij = Knop(t("Erbij zetten", "Add to row"), "gewoon", "lijn:plus")
-        self.k_erbij.setToolTip(t("Zet het teken onderin op een rij, om meer tekens tegelijk te kopiëren",
-                                  "Put the character in the row below, to copy several characters at once"))
-        self.k_erbij.clicked.connect(lambda: self.erbij(self.teken))
-        il.addWidget(self.k_erbij)
-        self.k_kopieer = Knop(t("Kopiëren", "Copy"), "hoofd", "lijn:kopieer")
-        self.k_kopieer.clicked.connect(lambda: self.kopieer(self.teken))
-        il.addWidget(self.k_kopieer)
-        rl.addWidget(self.info)
-
-        # Meer tekens tegelijk.
-        rij = QHBoxLayout()
-        rij.setSpacing(bugos_ui.px(8))
+        # More characters at once: 'Added: € é →', shown as soon as there is something in the row.
+        self.erbijrij = QWidget()
+        el = QHBoxLayout(self.erbijrij)
+        el.setContentsMargins(0, 0, 0, 0)
+        el.setSpacing(bugos_ui.px(4))
+        erbij_lab = label(t("Erbij:", "Added:"), wrap=False)
+        erbij_lab.setObjectName("tekencode")
+        el.addWidget(erbij_lab)
         self.verzamel = QLineEdit()
         self.verzamel.setObjectName("verzamel")
         self.verzamel.setPlaceholderText(t("Meer tekens tegelijk? Zet ze hier met 'Erbij zetten'",
                                            "Several characters at once? Put them here with 'Add to row'"))
         self.verzamel.setClearButtonEnabled(True)
-        self.verzamel.setMinimumHeight(bugos_ui.px(38))
-        self.verzamel.textChanged.connect(lambda tx: self.k_alles.setEnabled(bool(tx)))
-        rij.addWidget(self.verzamel, 1)
-        self.k_alles = Knop(t("Alles kopiëren", "Copy all"), "gewoon", "lijn:kopieer")
+        self.verzamel.textChanged.connect(self._verzamel_bij)
+        el.addWidget(self.verzamel, 1)
+        self.k_alles = rustig.tekst_knop(t("Alles kopiëren", "Copy all"),
+                                         t("Kopieer de hele rij tekens", "Copy the whole row of characters"))
         self.k_alles.setEnabled(False)
         self.k_alles.clicked.connect(self.kopieer_alles)
-        rij.addWidget(self.k_alles)
-        rl.addLayout(rij)
-        lay.addWidget(rechts, 1)
+        el.addWidget(self.k_alles)
+        self.erbijrij.hide()
+        tekst.addWidget(self.erbijrij)
+        tekst.addStretch(1)
+        il.addLayout(tekst, 1)
+        self.k_erbij = rustig.tekst_knop(t("Erbij zetten", "Add to row"),
+                                         t("Zet het teken onderin op een rij, om meer tekens tegelijk te kopiëren",
+                                           "Put the character in the row below, to copy several characters at once"))
+        self.k_erbij.clicked.connect(lambda: self.erbij(self.teken))
+        il.addWidget(self.k_erbij)
+        self.k_kopieer = Knop(t("Kopiëren", "Copy"), "hoofd")
+        self.k_kopieer.clicked.connect(lambda: self.kopieer(self.teken))
+        il.addWidget(self.k_kopieer)
+        lay.addWidget(self.info)
+
+        # 'Copied' as the small black label at the bottom, above the grid.
+        self.melding = rustig.Toast(self)
 
         QShortcut(QKeySequence.StandardKey.Find, self, activated=self._naar_zoeken)
         QShortcut(QKeySequence("Ctrl+L"), self, activated=self._naar_zoeken)
@@ -347,20 +397,45 @@ class Tekens(QWidget):
                       ("recent" if self.recent else "veel"))
         self.rooster.setFocus()
 
-    # ------------------------------------------------------------------ groepen en zoeken
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        if self.melding.isVisible():
+            self.melding.plaats()
+
+    # ------------------------------------------------------------------ groups and search
     def open_bij(self, sleutel: str) -> None:
         self.zoekveld.blockSignals(True)
         self.zoekveld.clear()
         self.zoekveld.blockSignals(False)
-        self.zijbalk.kies(sleutel)
+        self.groepen.kies(sleutel)
         if self.groep != sleutel:
-            self._groep_gekozen(self.zijbalk.currentRow())
+            self._groep_gekozen(self.groepen.currentRow())
+
+    def _tab_gekozen(self, tab: int) -> None:
+        self.open_bij("recent" if tab == TAB_RECENT else self.laatste[tab])
+
+    def _groep_menu(self, tab: int) -> None:
+        """The menu behind the group name: the groups of this tab."""
+        self.groepmenu.clear()
+        for g in bt.GROEPEN:
+            if tab_van(g.sleutel) != tab:
+                continue
+            a = self.groepmenu.addAction(lijn_icoon(g.icoon, "tekst2", 16, gekozen=None), t(g.nl, g.en))
+            a.setCheckable(True)
+            a.setChecked(g.sleutel == self.groep)
+            a.triggered.connect(lambda _c=False, s=g.sleutel: self.open_bij(s))
 
     def _groep_gekozen(self, rij: int) -> None:
-        sleutel = self.zijbalk.sleutel(rij)
+        sleutel = self.groepen.sleutel(rij)
         if not sleutel:
             return
         self.groep = sleutel
+        tab = tab_van(sleutel)
+        if tab != TAB_RECENT:
+            self.laatste[tab] = sleutel
+        self.tabs.zet(tab)
+        self._groep_menu(tab)
+        self.titel.setVisible(tab != TAB_RECENT)
         if self.zoekveld.text():
             self.zoekveld.blockSignals(True)
             self.zoekveld.clear()
@@ -382,16 +457,19 @@ class Tekens(QWidget):
 
     def _zoek(self) -> None:
         term = self.zoekveld.text().strip()
-        self.zijbalk.blockSignals(True)
-        if not term:   # terug naar de groep van daarnet
-            self.zijbalk.kies(self.groep)
-            self.zijbalk.blockSignals(False)
-            self._groep_gekozen(self.zijbalk.currentRow())
+        self.groepen.blockSignals(True)
+        if not term:   # back to the group of before
+            self.groepen.kies(self.groep)
+            self.groepen.blockSignals(False)
+            self._groep_gekozen(self.groepen.currentRow())
             return
-        # Tijdens het zoeken is links niets gekozen: je ziet tekens uit alle groepen. Klik je een groep, dan
-        # stopt het zoeken.
-        self.zijbalk.setCurrentRow(-1)
-        self.zijbalk.blockSignals(False)
+        # While searching no tab is chosen: you see characters from every group. Pick a tab or group and the
+        # search stops.
+        self.groepen.setCurrentRow(-1)
+        self.groepen.blockSignals(False)
+        self.tabs.zet(-1)
+        self.titel.setVisible(True)
+        self.groepmenu.clear()
         treffers = bt.zoek(term)
         self._laat_zien(t(f"Zoeken: ‘{term}’", f"Search: ‘{term}’"), treffers,
                         t(f"Niets gevonden voor ‘{term}’. Probeer een ander woord (ook in het Engels), of een code "
@@ -431,7 +509,7 @@ class Tekens(QWidget):
         if "--emoji" in args:
             self.open_bij("smileys")
 
-    # ------------------------------------------------------------------ kopiëren
+    # ------------------------------------------------------------------ copying
     def _toon_teken(self, c: str) -> None:
         self.teken = c
         for k in (self.k_kopieer, self.k_erbij):
@@ -443,10 +521,15 @@ class Tekens(QWidget):
             return
         # Via het stijlblad: het stijlblad van BugOS zou een gewone setFont overschrijven.
         families = ", ".join(f'"{f}"' for f in ([EMOJI_LETTER] if bt.is_emoji(c) else TEKEN_LETTERS))
-        self.groot.setStyleSheet(f"font-family: {families}; font-size: {bugos_ui.px(40)}px; font-weight: 400;")
+        self.groot.setStyleSheet(f"font-family: {families}; font-size: {bugos_ui.px(24)}px; font-weight: 400;")
         self.groot.setText(c)
         self.naam.setText(bt.naam(c, ENGLISH))
         self.code.setText(f"{bt.code(c)}   ·   HTML {bt.html_code(c)}")
+
+    def _verzamel_bij(self, tekst: str) -> None:
+        self.k_alles.setEnabled(bool(tekst))
+        self.erbijrij.setVisible(bool(tekst))
+        self.code.setVisible(not tekst)
 
     def kopieer(self, c: str) -> None:
         if not c:
@@ -455,7 +538,7 @@ class Tekens(QWidget):
         self.recent = bt.voeg_recent(self.recent, c)
         bt.bewaar_recent(self.recent)
         self.melding.toon(t(f"{c}  gekopieerd. Plak het met Ctrl+V waar je wilt.",
-                            f"{c}  copied. Paste it with Ctrl+V wherever you like."), "goed", seconden=4)
+                            f"{c}  copied. Paste it with Ctrl+V wherever you like."), seconden=4)
 
     def erbij(self, c: str) -> None:
         if c:
@@ -470,24 +553,36 @@ class Tekens(QWidget):
             self.recent = bt.voeg_recent(self.recent, c)
         bt.bewaar_recent(self.recent)
         self.melding.toon(t(f"{tekst}  gekopieerd. Plak het met Ctrl+V waar je wilt.",
-                            f"{tekst}  copied. Paste it with Ctrl+V wherever you like."), "goed", seconden=4)
+                            f"{tekst}  copied. Paste it with Ctrl+V wherever you like."), seconden=4)
 
     @staticmethod
     def verzamel_tekens(tekst: str) -> list[str]:
         """De rij als losse tekens, met emoji als één geheel (een vlag, ❤️ of 🏳️‍🌈)."""
         return bt.splits(tekst)
 
-    # ------------------------------------------------------------------ stijl
+    # ------------------------------------------------------------------ style
     def thema_veranderd(self) -> None:
-        r = bugos_ui.px(14)
-        self.setStyleSheet(f"""
-            QWidget#tekens {{ background: {K['achter']}; }}
-            QWidget#links {{ background: {K['achter']}; }}
-            QAbstractScrollArea#rooster {{ background: {K['vlak']}; border: 1px solid {K['rand']};
-                border-radius: {r}px; }}
+        lijn = rustig.lijn_kleur()
+        veld = K["vlak"] if bugos_ui.DONKER else K["knop"]
+        pil = bugos_ui.px(15)
+        self.setStyleSheet(rustig.stijl() + f"""
+            QWidget#tekens {{ background: {rustig.achter()}; }}
+            QLineEdit#zoekpil {{ background: {veld}; border: none; border-radius: {pil}px;
+                min-height: {2 * pil}px; padding: 0 {bugos_ui.px(8)}px; font-size: {bugos_ui.px(13)}px; }}
+            QFrame#tabrij {{ background: transparent; border: none; border-bottom: 1px solid {lijn}; }}
+            QPushButton#groepknop {{ background: transparent; border: none; padding: 2px 4px; min-height: 0;
+                font-size: {bugos_ui.px(12.5)}px; font-weight: 500; color: {K['tekst2']}; }}
+            QPushButton#groepknop:hover {{ color: {K['tekst']}; }}
+            QPushButton#groepknop::menu-indicator {{ subcontrol-position: right center; }}
+            QLabel#aantal {{ font-size: {bugos_ui.px(12)}px; color: {K['tekst3']}; }}
+            QAbstractScrollArea#rooster {{ background: transparent; border: none; }}
             QAbstractScrollArea#rooster > QWidget {{ background: transparent; }}
-            QFrame#info {{ background: {K['vlak']}; border: 1px solid {K['rand']}; border-radius: {r}px; }}
-            QLabel#groot {{ background: {K['knop']}; border-radius: {bugos_ui.px(12)}px; color: {K['tekst']}; }}
+            QFrame#info {{ background: transparent; border: none; border-top: 1px solid {lijn}; }}
+            QLabel#groot {{ background: transparent; color: {K['tekst']}; }}
+            QLabel#tekennaam {{ font-size: {bugos_ui.px(13)}px; font-weight: 500; color: {K['tekst']}; }}
+            QLabel#tekencode {{ font-size: {bugos_ui.px(11.5)}px; color: {K['tekst3']}; }}
+            QLineEdit#verzamel {{ background: transparent; border: none; padding: 0; min-height: 0;
+                font-size: {bugos_ui.px(12)}px; color: {K['tekst2']}; }}
         """)
         self.rooster.viewport().update()
 

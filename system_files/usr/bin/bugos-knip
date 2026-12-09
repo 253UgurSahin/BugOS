@@ -7,6 +7,9 @@
 Print Screen en Windows+Shift+S starten het (bugos-knip.desktop, X-KDE-Shortcuts). Het knipsel staat meteen op het
 klembord en in Afbeeldingen > Schermafbeeldingen; daarna kun je erop tekenen (pen, markeerstift, gum) en het
 bijgewerkte knipsel staat vanzelf weer op het klembord en in die map. De logica staat in bugos_knip.py.
+
+The editor follows the quiet pattern of step 12: one bar with the red 'New' (now, or with a delay), pen, highlighter,
+rectangle, eraser and four colours, undo/redo and 'Save as…' as text; 'Copied' is a small black label at the bottom.
 """
 from __future__ import annotations
 
@@ -18,8 +21,9 @@ from pathlib import Path
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_knip as kn  # noqa: E402
+import bugos_rustig as rustig  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_ui import K, Knop, StreepKnop, kleur, lijn_icoon, maak_app, start, t  # noqa: E402
+from bugos_ui import K, StreepKnop, kleur, lijn_icoon, maak_app, px, start, t  # noqa: E402
 from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer, QUrl  # noqa: E402
 from PySide6.QtGui import (QColor, QDesktopServices, QGuiApplication, QIcon, QImage, QKeySequence, QPainter,  # noqa: E402
                            QPainterPath, QPen, QShortcut)
@@ -27,7 +31,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsDropShadowEffect, 
                                QLabel, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
 DIM = QColor(10, 10, 14, 120)          # het donkere waas over wat je niet kiest
-PEN_KLEUREN = ["#DE2F3E", "#16171C", "#1F6FEB", "#0E9F6E", "#F5B400"]
+PEN_KLEUREN = ["#DE2F3E", "#16171C", "#3D7BE0", "#F2C200"]   # red, black, blue, yellow (step 12)
 
 
 def keus_stijl() -> str:
@@ -40,6 +44,30 @@ QPushButton#keus:checked {{ background: {K['accent_zacht']}; color: {K['accent_g
 QPushButton#keus:focus {{ border: 2px solid {K['accent']}; padding: 5px 10px; }}
 QPushButton#rond {{ border: none; border-radius: 10px; background: transparent; }}
 QPushButton#rond:hover {{ background: {K['knop_hover']}; }}
+"""
+
+
+def bewerker_stijl() -> str:
+    """The editor bar (step 12): quiet tool buttons, the chosen one on a light grey; the red 'New' pill."""
+    lijn = rustig.lijn_kleur()
+    return rustig.stijl() + f"""
+QWidget#bewerker {{ background: {rustig.achter()}; }}
+QFrame#werkbalk {{ background: {rustig.achter()}; border: none; border-bottom: 1px solid {lijn}; }}
+QPushButton#keus, QPushButton#rond {{ background: transparent; border: none; border-radius: {px(8)}px;
+    padding: 0; min-height: 0; }}
+QPushButton#keus:hover, QPushButton#rond:hover {{ background: {K['knop']}; }}
+QPushButton#keus:checked {{ background: {K['knop_hover'] if bugos_ui.DONKER else K['knop']}; }}
+QPushButton#keus:focus, QPushButton#rond:focus {{ border: 2px solid {K['accent']}; }}
+QFrame#nieuwpil {{ background: {K['knop_hoofd']}; border: none; border-radius: {px(15)}px; }}
+QFrame#nieuwpil:hover {{ background: {K['knop_hoofd_hover']}; }}
+QFrame#nieuwpil QPushButton {{ background: transparent; border: none; min-height: 0; min-width: 0; padding: 0 2px;
+    color: #FFFFFF;
+    font-size: {px(13)}px; font-weight: 600; }}
+QFrame#nieuwpil QPushButton:focus {{ border-bottom: 1px solid #FFFFFF; }}
+QFrame#nieuwpil QPushButton::menu-indicator {{ image: none; width: 0; }}
+QFrame#streep {{ background: {lijn}; border: none; }}
+QPushButton#toastknop {{ background: transparent; border: none; min-height: 0; padding: 0 2px; color: #FFFFFF;
+    font-size: {px(12)}px; font-weight: 600; text-decoration: underline; }}
 """
 
 
@@ -341,7 +369,7 @@ class Doek(QWidget):
         self.vooruit: list[tuple[str, dict]] = []
         self.bezig: dict | None = None
         self.gereedschap = "pen"
-        self.kleuren = {"pen": PEN_KLEUREN[0], "markeer": PEN_KLEUREN[4]}
+        self.kleuren = {"pen": PEN_KLEUREN[0], "markeer": PEN_KLEUREN[3], "rechthoek": PEN_KLEUREN[0]}
         self.beeld_dpr = 1.0
         self.setMouseTracking(True)
         self.setMinimumSize(320, 220)
@@ -391,6 +419,11 @@ class Doek(QWidget):
                    Qt.PenJoinStyle.RoundJoin)
         p.setPen(pen)
         p.setBrush(Qt.BrushStyle.NoBrush)
+        if lijn["soort"] == "rechthoek":   # two points: where you began dragging and where you are now
+            pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+            p.setPen(pen)
+            p.drawRect(QRectF(punten[0], punten[-1]).normalized())
+            return
         if len(punten) == 1:
             p.drawPoint(punten[0])
             return
@@ -453,7 +486,10 @@ class Doek(QWidget):
         if self.gereedschap == "gum":
             self.gum(pt)
         elif self.bezig is not None:
-            self.bezig["punten"].append(pt)
+            if self.bezig["soort"] == "rechthoek":
+                self.bezig["punten"] = [self.bezig["punten"][0], pt]
+            else:
+                self.bezig["punten"].append(pt)
             self.update()
 
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802
@@ -470,7 +506,7 @@ class Doek(QWidget):
         """De gum haalt een hele lijn weg (zoals in het Knipprogramma van Windows)."""
         for lijn in reversed(self.lijnen):
             marge = lijn["dikte"] / 2 + max(6.0, self.beeld.width() / 150)
-            if afstand_tot_lijn(pt, lijn["punten"]) <= marge:
+            if afstand_tot_lijn(pt, omtrek(lijn)) <= marge:
                 self.lijnen.remove(lijn)
                 self.terug.append(("weg", lijn))
                 self.vooruit.clear()
@@ -503,6 +539,15 @@ class Doek(QWidget):
         self.bewerker.veranderd()
 
 
+def omtrek(lijn: dict) -> list[QPointF]:
+    """The points the eraser looks at: a rectangle as its four sides, a line as itself."""
+    punten = lijn["punten"]
+    if lijn["soort"] != "rechthoek" or len(punten) < 2:
+        return punten
+    a, b = punten[0], punten[-1]
+    return [a, QPointF(b.x(), a.y()), b, QPointF(a.x(), b.y()), a]
+
+
 def afstand_tot_lijn(p: QPointF, punten: list[QPointF]) -> float:
     if not punten:
         return math.inf
@@ -525,7 +570,7 @@ class Bewerker(QWidget):
         self.setWindowTitle(t("Knipprogramma", "Snipping Tool"))
         self.setWindowIcon(QIcon.fromTheme("bugos-knip"))
         self.setObjectName("bewerker")
-        self.setStyleSheet(keus_stijl())
+        self.setStyleSheet(bewerker_stijl())
         self.pad: Path | None = None
         self.doek = Doek(self)
         lay = QVBoxLayout(self)
@@ -534,81 +579,114 @@ class Bewerker(QWidget):
 
         werk = QFrame()
         werk.setObjectName("werkbalk")
-        werk.setStyleSheet(f"QFrame#werkbalk {{ background: {K['vlak']}; border-bottom: 1px solid {K['rand']}; }}")
+        werk.setFixedHeight(px(44))
         wl = QHBoxLayout(werk)
-        wl.setContentsMargins(12, 8, 12, 8)
-        wl.setSpacing(6)
-        self.nieuw = Knop(t("Nieuw", "New"), "hoofd", "lijn:schaar")
+        wl.setContentsMargins(px(10), 0, px(12), 0)
+        wl.setSpacing(px(4))
+        # The red 'New': now, or (▾) with a delay, to open a menu or a tooltip first (like Windows).
+        pil = QFrame()
+        pil.setObjectName("nieuwpil")
+        pil.setFixedHeight(px(30))
+        pl = QHBoxLayout(pil)
+        pl.setContentsMargins(px(10), 0, px(6), 0)
+        pl.setSpacing(0)
+        self.nieuw = QPushButton(t("Nieuw", "New"))
+        self.nieuw.setIcon(lijn_icoon("plus", "#FFFFFF", 14, gekozen=None))
+        self.nieuw.setIconSize(QSize(px(14), px(14)))
+        self.nieuw.setCursor(Qt.CursorShape.PointingHandCursor)
         self.nieuw.setProperty("rol", "nieuw")
+        self.nieuw.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.nieuw.setToolTip(t("Een nieuw knipsel (Ctrl+N)", "A new snip (Ctrl+N)"))
         self.nieuw.clicked.connect(lambda _c=False: self.nieuw_knipsel(0))
-        wl.addWidget(self.nieuw)
-        # Met vertraging: eerst een menu of een tooltip open zetten, dan knippen (zoals Windows).
-        self.later = ikoonknop("klok", t("Knippen met vertraging", "Snip with a delay"), lambda: None)
+        pl.addWidget(self.nieuw)
+        self.later = QPushButton()
+        self.later.setIcon(lijn_icoon("onder", "#FFFFFF", 12, gekozen=None))
+        self.later.setIconSize(QSize(px(12), px(12)))
+        self.later.setFixedWidth(px(20))
+        self.later.setCursor(Qt.CursorShape.PointingHandCursor)
         self.later.setProperty("rol", "later")
+        self.later.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.later.setToolTip(t("Knippen met vertraging", "Snip with a delay"))
+        self.later.setAccessibleName(t("Knippen met vertraging", "Snip with a delay"))
         menu = QMenu(self.later)
+        menu.addAction(t("Nu knippen", "Snip now"), lambda: self.nieuw_knipsel(0))
         menu.addAction(t("Over 3 seconden", "In 3 seconds"), lambda: self.nieuw_knipsel(3))
         menu.addAction(t("Over 10 seconden", "In 10 seconds"), lambda: self.nieuw_knipsel(10))
-        self.later.clicked.disconnect()
-        self.later.clicked.connect(lambda _c=False: menu.exec(self.later.mapToGlobal(self.later.rect().bottomLeft())))
-        wl.addWidget(self.later)
-        wl.addWidget(streepje())
+        self.later.clicked.connect(lambda _c=False: menu.exec(pil.mapToGlobal(pil.rect().bottomLeft())))
+        pl.addWidget(self.later)
+        pil.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        wl.addWidget(pil)
+        wl.addStretch(1)
+        # In the middle: the tools, the colours, undo and redo.
         self.gereedschap: dict[str, QPushButton] = {}
         for naam, icoon, tekst in (("pen", "potlood", t("Pen", "Pen")),
                                    ("markeer", "markeer", t("Markeerstift", "Highlighter")),
+                                   ("rechthoek", "rechthoek", t("Rechthoek", "Rectangle")),
                                    ("gum", "gum", t("Gum", "Eraser"))):
-            k = StreepKnop(tekst, "keus")
+            k = QPushButton()
+            k.setObjectName("keus")
+            k.setCheckable(True)
+            k.setFixedSize(px(34), px(30))
+            k.setCursor(Qt.CursorShape.PointingHandCursor)
             k.setProperty("gereedschap", naam)
-            k.setIcon(lijn_icoon(icoon, "tekst", 18))
-            k.setIconSize(QSize(18, 18))
+            k.setToolTip(tekst)
+            k.setAccessibleName(tekst)
+            k.setIcon(lijn_icoon(icoon, "tekst", 16, gekozen=None))
+            k.setIconSize(QSize(px(16), px(16)))
             k.clicked.connect(lambda _c=False, n=naam: self.kies_gereedschap(n))
             self.gereedschap[naam] = k
             wl.addWidget(k)
+        wl.addSpacing(px(6))
+        wl.addWidget(streepje())
+        wl.addSpacing(px(6))
         self.kleur_knoppen: list[QPushButton] = []
         for kl in PEN_KLEUREN:
             k = QPushButton()
             k.setObjectName("kleur")
             k.setCheckable(True)
-            k.setFixedSize(26, 26)
+            k.setFixedSize(px(24), px(24))
             k.setCursor(Qt.CursorShape.PointingHandCursor)
             k.setAccessibleName(t("Kleur", "Colour") + " " + kl)
             k.setProperty("kleur", kl)
-            k.setStyleSheet(f"QPushButton {{ background: {kl}; border: 2px solid {K['vlak']}; border-radius: 13px; }}"
-                            f"QPushButton:checked {{ border: 2px solid {K['tekst']}; }}")
+            # A 16 px dot; the chosen one gets a ring in its own colour, with a little white in between.
+            # On dark, the black dot gets a thin grey outline, or it would vanish into the bar.
+            omlijn = (f"1px solid {K['tekst3']}" if bugos_ui.DONKER and QColor(kl).lightness() < 60 else "none")
+            k.setStyleSheet(
+                f"QPushButton {{ background: {kl}; border: {omlijn}; margin: {px(4)}px; "
+                f"border-radius: {px(8)}px; min-height: 0; min-width: 0; padding: 0; }}"
+                f"QPushButton:checked {{ margin: 0; border: {px(2)}px solid {kl}; border-radius: {px(12)}px; "
+                f"background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, stop:0 {kl}, "
+                f"stop:0.74 {kl}, stop:0.78 {rustig.achter()}, stop:1 {rustig.achter()}); }}"
+                f"QPushButton:disabled {{ background: {K['knop_hover']}; }}")
             k.clicked.connect(lambda _c=False, c=kl: self.kies_kleur(c))
             self.kleur_knoppen.append(k)
             wl.addWidget(k)
+        wl.addSpacing(px(6))
         wl.addWidget(streepje())
+        wl.addSpacing(px(6))
         self.knop_ongedaan = ikoonknop("ongedaan", t("Ongedaan maken (Ctrl+Z)", "Undo (Ctrl+Z)"), self.doek.ongedaan)
         self.knop_opnieuw = ikoonknop("opnieuw", t("Opnieuw (Ctrl+Y)", "Redo (Ctrl+Y)"), self.doek.opnieuw)
         wl.addWidget(self.knop_ongedaan)
         wl.addWidget(self.knop_opnieuw)
         wl.addStretch(1)
-        kopie = Knop(t("Kopiëren", "Copy"), "gewoon", "lijn:kopieer")
-        kopie.setProperty("rol", "kopieer")
-        kopie.clicked.connect(self.kopieer)
-        opslaan = Knop(t("Opslaan als…", "Save as…"), "gewoon", "lijn:opslaan")
+        # On the right, as text: 'Save as…' (copying happens by itself; Ctrl+C copies again).
+        opslaan = rustig.tekst_knop(t("Opslaan als…", "Save as…"), t("Ergens anders bewaren (Ctrl+S)",
+                                                                    "Save somewhere else (Ctrl+S)"))
         opslaan.setProperty("rol", "opslaanals")
         opslaan.clicked.connect(self.opslaan_als)
-        wl.addWidget(kopie)
         wl.addWidget(opslaan)
         lay.addWidget(werk)
         lay.addWidget(self.doek, 1)
 
-        onder = QFrame()
-        onder.setObjectName("onderbalk")
-        onder.setStyleSheet(f"QFrame#onderbalk {{ background: {K['vlak']}; border-top: 1px solid {K['rand']}; }}")
-        ol = QHBoxLayout(onder)
-        ol.setContentsMargins(16, 8, 12, 8)
-        self.melding = QLabel("")
-        self.melding.setObjectName("melding")
-        self.melding.setStyleSheet(f"color: {K['tekst2']}; font-size: 13px; background: transparent;")
-        ol.addWidget(self.melding, 1)
-        self.map_knop = Knop(t("Map openen", "Open folder"), "stil", "lijn:openen")
+        # 'Copied' as the small black label at the bottom of the snip, with 'Open folder' in it.
+        self.toast = rustig.Toast(self)
+        self.melding = self.toast.tekst
+        self.map_knop = QPushButton(t("Map openen", "Open folder"))
+        self.map_knop.setObjectName("toastknop")
+        self.map_knop.setCursor(Qt.CursorShape.PointingHandCursor)
         self.map_knop.setProperty("rol", "mapopenen")
         self.map_knop.clicked.connect(self.open_map)
-        ol.addWidget(self.map_knop)
-        lay.addWidget(onder)
+        self.toast.layout().addWidget(self.map_knop)
 
         self.bewaar_klok = QTimer(self)
         self.bewaar_klok.setSingleShot(True)
@@ -623,6 +701,21 @@ class Bewerker(QWidget):
             QShortcut(QKeySequence("Ctrl+Y"), self, self.doek.opnieuw)
         self.kies_gereedschap("pen")
         self.knoppen_bijwerken()
+        self.doek.setFocus()   # drawing first; Tab reaches the bar
+
+    def meld(self, tekst: str, toon: bool = True, vink: bool = True) -> None:
+        """The black label: shown after snipping and after Copy or Save as; after drawing only kept up to date."""
+        self.melding.setText(tekst)
+        if toon:
+            self.toast.toon(tekst, seconden=5, vink=vink)
+        elif self.toast.isVisible():
+            self.toast.adjustSize()
+            self.toast.plaats()
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        if self.toast.isVisible():
+            self.toast.plaats()
 
     # ---------------------------------------------------------------- het knipsel
     def zet_knipsel(self, beeld: QImage, dpr: float) -> None:
@@ -649,6 +742,7 @@ class Bewerker(QWidget):
         beeld = self.doek.samengevoegd()
         QApplication.clipboard().setImage(beeld)
         map_ = kn.map_schermafbeeldingen()
+        eerste = self.pad is None
         try:
             map_.mkdir(parents=True, exist_ok=True)
             if self.pad is None:
@@ -657,18 +751,19 @@ class Bewerker(QWidget):
         except OSError:
             gelukt = False
         if gelukt:
-            self.melding.setText(t("✓  Gekopieerd en bewaard in {m}", "✓  Copied and saved in {m}").format(
-                m=f"{map_.parent.name} › {map_.name}"))
-            self.melding.setToolTip(str(self.pad))
+            self.meld(t("Gekopieerd en bewaard in {m}. Plak het waar je wilt.",
+                        "Copied and saved in {m}. Paste it wherever you like.").format(
+                m=f"{map_.parent.name} › {map_.name}"), toon=eerste)
+            self.toast.setToolTip(str(self.pad))
         else:
-            self.melding.setText(t("✓  Gekopieerd (bewaren lukte niet; kies Opslaan als…)",
-                                   "✓  Copied (saving did not work; choose Save as…)"))
-        self.map_knop.setEnabled(gelukt)
+            self.meld(t("Gekopieerd (bewaren lukte niet; kies Opslaan als…)",
+                        "Copied (saving did not work; choose Save as…)"), toon=eerste)
+        self.map_knop.setVisible(gelukt)
 
     def kopieer(self) -> None:
         if not self.doek.beeld.isNull():
             QApplication.clipboard().setImage(self.doek.samengevoegd())
-            self.melding.setText(t("✓  Gekopieerd. Plak het waar je wilt (Ctrl+V).", "✓  Copied. Paste it anywhere (Ctrl+V)."))
+            self.meld(t("Gekopieerd. Plak het waar je wilt (Ctrl+V).", "Copied. Paste it anywhere (Ctrl+V)."))
 
     def opslaan_als(self) -> None:
         if self.doek.beeld.isNull():
@@ -684,9 +779,9 @@ class Bewerker(QWidget):
         if not pad.lower().endswith((".png", ".jpg", ".jpeg")):
             pad += ".png"
         if self.doek.samengevoegd().save(pad):
-            self.melding.setText(t("✓  Opgeslagen: {n}", "✓  Saved: {n}").format(n=Path(pad).name))
+            self.meld(t("Opgeslagen: {n}", "Saved: {n}").format(n=Path(pad).name))
         else:
-            self.melding.setText(t("Opslaan lukte niet.", "Saving did not work."))
+            self.meld(t("Opslaan lukte niet.", "Saving did not work."), vink=False)
 
     def open_map(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.pad.parent if self.pad else kn.map_schermafbeeldingen())))
@@ -714,17 +809,17 @@ class Bewerker(QWidget):
 
 def streepje() -> QFrame:
     s = QFrame()
-    s.setFixedSize(1, 24)
-    s.setStyleSheet(f"background: {K['rand']};")
+    s.setObjectName("streep")
+    s.setFixedSize(1, px(18))
     return s
 
 
 def ikoonknop(icoon: str, uitleg: str, doe) -> QPushButton:
     k = QPushButton()
     k.setObjectName("rond")
-    k.setIcon(lijn_icoon(icoon, "tekst", 18))
-    k.setIconSize(QSize(18, 18))
-    k.setFixedSize(36, 36)
+    k.setIcon(lijn_icoon(icoon, "tekst", 16, gekozen=None))
+    k.setIconSize(QSize(px(16), px(16)))
+    k.setFixedSize(px(30), px(30))
     k.setToolTip(uitleg)
     k.setAccessibleName(uitleg)
     k.setCursor(Qt.CursorShape.PointingHandCursor)

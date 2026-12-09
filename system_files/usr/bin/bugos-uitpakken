@@ -27,7 +27,8 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_ui  # noqa: E402
 import bugos_uitpakken as up  # noqa: E402
-from bugos_ui import (K, Banner, KeuzeKaart, Knop, SchakelRij, label, lijn_icoon, maak_app, ronde_knop,  # noqa: E402
+import bugos_rustig as rustig  # noqa: E402
+from bugos_ui import (K, Banner, KeuzeKaart, Knop, SchakelRij, label, lijn_icoon, maak_app,  # noqa: E402
                       sectie, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from bugos_shell import als_dialoog  # noqa: E402
 from bugos_files_plekken import AFBEELDING, SOORTEN  # noqa: E402
@@ -38,7 +39,7 @@ from PySide6.QtGui import (QAction, QColor, QDesktopServices, QDrag, QFont, QIco
                            QPainterPath, QPen, QPixmap)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QDialog,  # noqa: E402
                                QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu,
-                               QProgressBar, QPushButton, QStackedWidget, QStyle,
+                               QProgressBar, QStackedWidget, QStyle,
                                QStyledItemDelegate, QStyleOptionViewItem, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
@@ -165,45 +166,34 @@ def soort_tekst(naam: str) -> str:
 
 
 class Regel(QStyledItemDelegate):
-    """De naam-kolom: een groot icoontje, de naam, en daaronder in grijs wat het is."""
+    """The name column: a small line icon and the name, on a quiet row with a hairline (step 12 design)."""
 
     def sizeHint(self, opt, idx) -> QSize:  # noqa: N802
-        return QSize(bugos_ui.px(240), bugos_ui.px(48))
+        return QSize(bugos_ui.px(240), bugos_ui.px(42))
 
     def paint(self, p: QPainter, opt, idx) -> None:
         o = QStyleOptionViewItem(opt)
         self.initStyleOption(o, idx)
-        ic = QIcon(idx.data(Qt.ItemDataRole.DecorationRole) or QIcon())
         o.text = ""
         o.icon = QIcon()
         stijl = o.widget.style() if o.widget else QApplication.style()
         stijl.drawControl(QStyle.ControlElement.CE_ItemViewItem, o, p, o.widget)
         r = o.rect
-        m = bugos_ui.px(32)
-        x = r.left() + bugos_ui.px(4)
-        ic.paint(p, x, r.center().y() - m // 2, m, m)
+        m = bugos_ui.px(16)
+        x = r.left() + bugos_ui.px(2)
+        is_map = bool(idx.siblingAtColumn(1).data(NAAM))
+        bugos_ui.lijn_icoon("map" if is_map else "document", "tekst3", 16, gekozen=None).paint(
+            p, x, r.center().y() - m // 2, m, m)
         x += m + bugos_ui.px(12)
         breed = max(10, r.right() - x - bugos_ui.px(8))
         naam = idx.data(Qt.ItemDataRole.DisplayRole) or ""
-        soort = idx.data(SOORT) or ""
         f = QFont(o.font)
-        f.setPixelSize(bugos_ui.px(14))
-        f.setWeight(QFont.Weight.Medium)
+        f.setPixelSize(bugos_ui.px(13))
         p.save()
         p.setFont(f)
-        p.setPen(QColor(K["tekst"]))
-        hoog = bugos_ui.px(19)
-        boven = r.center().y() - hoog + (0 if soort else hoog // 2)
-        p.drawText(QRectF(x, boven, breed, hoog), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+        p.setPen(QColor("#C9CCD4" if bugos_ui.DONKER else K["tekst"]))
+        p.drawText(QRectF(x, r.top(), breed, r.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    p.fontMetrics().elidedText(naam, Qt.TextElideMode.ElideMiddle, breed))
-        if soort:
-            f.setPixelSize(bugos_ui.px(12))
-            f.setWeight(QFont.Weight.Normal)
-            p.setFont(f)
-            p.setPen(QColor(K["tekst3"]))
-            p.drawText(QRectF(x, r.center().y() + 1, breed, bugos_ui.px(17)),
-                       Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                       p.fontMetrics().elidedText(soort, Qt.TextElideMode.ElideRight, breed))
         p.restore()
 
 
@@ -318,8 +308,8 @@ class Lijst(QTreeWidget):
         self.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
         self.setUniformRowHeights(True)
         self.setAlternatingRowColors(False)
-        self.setIconSize(QSize(bugos_ui.px(32), bugos_ui.px(32)))
-        self.setIndentation(bugos_ui.px(26))
+        self.setIconSize(QSize(bugos_ui.px(16), bugos_ui.px(16)))
+        self.setIndentation(bugos_ui.px(22))
         self.setItemDelegateForColumn(0, Regel(self))
         self.setHeaderHidden(True)
         self.setAnimated(True)
@@ -330,6 +320,9 @@ class Lijst(QTreeWidget):
         kop.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         kop.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         kop.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.setColumnHidden(2, True)   # the date: in the tooltip, not as a column (a quiet list)
+        self.setToolTip(t("Dubbelklik om te openen · sleep naar een map om uit te pakken",
+                          "Double-click to open · drag to a folder to extract"))
 
     def startDrag(self, _acties) -> None:  # noqa: N802
         paden = self.venster.pak_uit_voor_slepen()
@@ -366,53 +359,23 @@ class Uitpakken(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
 
-        # De kop: een groot plaatje van het archief, de naam, wat erin zit en waar het heen gaat, en de knoppen.
+        # Top: the menu (same place in every BugOS app) and the name of the app.
+        self.menu = QMenu(self)
+        self.menu.aboutToShow.connect(self._menu_bij)
+        self.kop, _kl = rustig.kopbalk(appnaam(), self.menu)
+        self.k_meer = self.kop.menu_knop
+        lay.addWidget(self.kop)
+
+        # The header (step 12 design): a small line with what is in it, and the name big and thin.
         self.balk = QFrame()
         self.balk.setObjectName("balk")
-        kl = QHBoxLayout(self.balk)
-        kl.setContentsMargins(bugos_ui.px(20), bugos_ui.px(16), bugos_ui.px(16), bugos_ui.px(16))
-        kl.setSpacing(bugos_ui.px(14))
-        self.plaatje = label("", wrap=False)
-        self.plaatje.setFixedSize(bugos_ui.px(56), bugos_ui.px(56))
-        kl.addWidget(self.plaatje, 0, Qt.AlignmentFlag.AlignVCenter)
-        tekst = QVBoxLayout()
-        tekst.setSpacing(2)
-        self.titel = label("", "kop2", wrap=False)
-        self.info = label("", "klein", wrap=False)
-        doel_rij = QHBoxLayout()
-        doel_rij.setSpacing(4)
-        self.doel_tekst = label("", "klein", wrap=False)
-        self.doel_tekst.setObjectName("doel")
-        self.k_doel = QPushButton(t("Andere plek…", "Somewhere else…"))
-        self.k_doel.setObjectName("link")
-        self.k_doel.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.k_doel.setToolTip(t("Alles uitpakken in een map die je zelf kiest",
-                                 "Extract everything to a folder you choose"))
-        self.k_doel.clicked.connect(self.uitpakken_naar)
-        doel_rij.addWidget(self.doel_tekst)
-        doel_rij.addWidget(self.k_doel)
-        doel_rij.addStretch(1)
-        tekst.addStretch(1)
-        tekst.addWidget(self.titel)
-        tekst.addWidget(self.info)
-        tekst.addSpacing(2)
-        tekst.addLayout(doel_rij)
-        tekst.addStretch(1)
-        kl.addLayout(tekst, 1)
-        self.k_open = ronde_knop("map_open", t("Een ander archief openen (Ctrl+O)", "Open another archive (Ctrl+O)"),
-                                 klein=True)
-        self.k_open.clicked.connect(self.openen)
-        self.k_kies = Knop(t("Uitpakken", "Extract"), "gewoon", "lijn:download")
-        self.k_kies.setToolTip(t("Wat je gekozen hebt uitpakken naar een map", "Extract what you selected to a folder"))
-        self.k_kies.clicked.connect(self.gekozen_uitpakken)
-        self.k_alles = Knop(t("Alles uitpakken", "Extract all"), "hoofd", "lijn:map_open", groot=True)
-        self.k_alles.setToolTip(t("Alles in een nieuwe map naast het archief zetten (Ctrl+E)",
-                                  "Put everything in a new folder next to the archive (Ctrl+E)"))
-        self.k_alles.clicked.connect(lambda: self.alles_uitpakken())
-        self.k_meer = ronde_knop("meer", t("Meer", "More"), klein=True)
-        self.k_meer.clicked.connect(self._meer_menu)
-        for w in (self.k_open, self.k_kies, self.k_alles, self.k_meer):
-            kl.addWidget(w, 0, Qt.AlignmentFlag.AlignVCenter)
+        kl = QVBoxLayout(self.balk)
+        kl.setContentsMargins(bugos_ui.px(48), bugos_ui.px(26), bugos_ui.px(48), bugos_ui.px(6))
+        kl.setSpacing(bugos_ui.px(2))
+        self.info = rustig.bovenregel()
+        self.titel = rustig.grote_titel()
+        kl.addWidget(self.info)
+        kl.addWidget(self.titel)
         lay.addWidget(self.balk)
 
         self.banner = Banner("", "info")
@@ -433,30 +396,47 @@ class Uitpakken(QWidget):
         self.lijst.customContextMenuRequested.connect(self._lijst_menu)
         self.bezig = self._maak_bezig()
         self.lijst_kaart = QFrame()
-        self.lijst_kaart.setObjectName("lijstkaart")
+        self.lijst_kaart.setObjectName("lijnlijst")
         kaart_lay = QVBoxLayout(self.lijst_kaart)
-        kaart_lay.setContentsMargins(bugos_ui.px(6), bugos_ui.px(6), bugos_ui.px(6), bugos_ui.px(6))
+        kaart_lay.setContentsMargins(0, 0, 0, 0)
         kaart_lay.addWidget(self.lijst)
         self.lijst_rand = QWidget()
         rand_lay = QVBoxLayout(self.lijst_rand)
-        rand_lay.setContentsMargins(bugos_ui.px(16), bugos_ui.px(14), bugos_ui.px(16), bugos_ui.px(10))
+        rand_lay.setContentsMargins(bugos_ui.px(48), bugos_ui.px(18), bugos_ui.px(48), bugos_ui.px(8))
         rand_lay.addWidget(self.lijst_kaart)
         for w in (self.leeg, self.lijst_rand, self.bezig):
             self.stapel.addWidget(w)
         lay.addWidget(self.stapel, 1)
 
-        # Onderin: wat je gekozen hebt, en een tip.
+        # The foot: where it goes and what you chose on the left; 'Somewhere else…' as text, one red button.
         self.voet = QFrame()
         self.voet.setObjectName("voet")
         vl = QHBoxLayout(self.voet)
-        vl.setContentsMargins(bugos_ui.px(16), bugos_ui.px(6), bugos_ui.px(16), bugos_ui.px(6))
-        self.keus_tekst = label("", "klein", wrap=False)
-        self.tip = label(t("Dubbelklik om te openen · sleep naar een map om uit te pakken",
-                           "Double-click to open · drag to a folder to extract"), "klein", wrap=False)
-        self.tip.setObjectName("tip")
-        vl.addWidget(self.keus_tekst)
-        vl.addStretch(1)
-        vl.addWidget(self.tip)
+        vl.setContentsMargins(bugos_ui.px(48), bugos_ui.px(10), bugos_ui.px(48), bugos_ui.px(28))
+        vl.setSpacing(bugos_ui.px(18))
+        links = QVBoxLayout()
+        links.setSpacing(1)
+        self.doel_tekst = label("", wrap=False)
+        self.doel_tekst.setObjectName("voettekst")
+        self.keus_tekst = label("", wrap=False)
+        self.keus_tekst.setObjectName("voettekst")
+        links.addWidget(self.doel_tekst)
+        links.addWidget(self.keus_tekst)
+        vl.addLayout(links, 1)
+        self.k_doel = rustig.tekst_knop(t("Andere plek…", "Somewhere else…"),
+                                        t("Alles uitpakken in een map die je zelf kiest",
+                                          "Extract everything to a folder you choose"))
+        self.k_doel.clicked.connect(self.uitpakken_naar)
+        self.k_kies = rustig.tekst_knop(t("Gekozen uitpakken…", "Extract selected…"),
+                                        t("Wat je gekozen hebt uitpakken naar een map",
+                                          "Extract what you selected to a folder"))
+        self.k_kies.clicked.connect(self.gekozen_uitpakken)
+        self.k_alles = Knop(t("Alles uitpakken", "Extract all"), "hoofd", groot=True)
+        self.k_alles.setToolTip(t("Alles in een nieuwe map naast het archief zetten (Ctrl+E)",
+                                  "Put everything in a new folder next to the archive (Ctrl+E)"))
+        self.k_alles.clicked.connect(lambda: self.alles_uitpakken())
+        for w in (self.k_kies, self.k_doel, self.k_alles):
+            vl.addWidget(w, 0, Qt.AlignmentFlag.AlignVCenter)
         lay.addWidget(self.voet)
         self.sleepvlak = Sleepvlak(self)
 
@@ -481,6 +461,7 @@ class Uitpakken(QWidget):
         else:
             self._toon_leeg()
         if self.modus != "kijken":
+            self.kop.hide()
             self.balk.hide()
             self.voet.hide()
             self.resize(bugos_ui.px(480), bugos_ui.px(260))
@@ -595,18 +576,14 @@ class Uitpakken(QWidget):
                     else None)
 
     def thema_veranderd(self) -> None:
-        r = bugos_ui.px(20)
+        r = bugos_ui.px(16)
         dicht, open_ = pijl_plaatjes()
-        self.setStyleSheet(f"""
-            QWidget#uitpakken {{ background: {K['achter']}; }}
-            QFrame#balk {{ background: {K['vlak']}; border-bottom: 1px solid {K['rand']}; }}
-            QLabel#doel {{ color: {K['tekst2']}; }}
-            QPushButton#link {{ background: transparent; border: none; color: {K['accent']}; padding: 0 2px;
-                font-size: {bugos_ui.px(13)}px; font-weight: 600; }}
-            QPushButton#link:hover {{ text-decoration: underline; }}
-            QFrame#lijstkaart {{ background: {K['vlak']}; border: 1px solid {K['rand']}; border-radius: {r}px; }}
+        lijn = rustig.lijn_kleur()
+        self.setStyleSheet(rustig.stijl() + f"""
+            QWidget#uitpakken {{ background: {rustig.achter()}; }}
+            QFrame#balk {{ background: transparent; border: none; }}
             QTreeWidget#lijst {{ background: transparent; border: none; outline: none; }}
-            QTreeWidget#lijst::item {{ padding: 0 10px; border: none; }}
+            QTreeWidget#lijst::item {{ padding: 0 4px; border: none; border-bottom: 1px solid {lijn}; }}
             QTreeWidget#lijst::item:hover, QTreeWidget#lijst::branch:hover {{ background: {K['knop']}; }}
             QTreeWidget#lijst::item:selected, QTreeWidget#lijst::branch:selected {{
                 background: {K['accent_zacht']}; color: {K['tekst']}; }}
@@ -615,10 +592,10 @@ class Uitpakken(QWidget):
             QTreeWidget#lijst::branch:has-children:open {{ image: url("{open_}"); }}
             QFrame#voet {{ background: transparent; border: none; }}
             QLabel#tip {{ color: {K['tekst3']}; }}
-            QFrame#leegvlak {{ background: {K['vlak']}; border: 2px dashed {K['rand_sterk']}; border-radius: {r}px; }}
+            QFrame#leegvlak {{ background: transparent; border: 2px dashed {K['rand_sterk']}; border-radius: {r}px; }}
             QLabel#leegrond {{ background: {K['accent_zacht']}; border-radius: {bugos_ui.px(48)}px; }}
             QLabel#soorten {{ color: {K['tekst3']}; letter-spacing: 1px; }}
-            QFrame#bezigkaart {{ background: {K['vlak']}; border: 1px solid {K['rand']}; border-radius: {r}px; }}
+            QFrame#bezigkaart {{ background: transparent; border: none; }}
             QProgressBar#voortgang {{ min-height: 8px; max-height: 8px; border-radius: 4px; }}
             QProgressBar#voortgang::chunk {{ border-radius: 4px; }}
         """)
@@ -631,7 +608,6 @@ class Uitpakken(QWidget):
 
     def _plaatjes_bij(self) -> None:
         naam = self.archief.name if self.archief else "a.zip"
-        self.plaatje.setPixmap(archief_plaatje(naam, bugos_ui.px(56)))
         self.bezig_plaatje.setPixmap(archief_plaatje(naam, bugos_ui.px(44)))
 
     # --------------------------------------------------------------------------------------------- staat
@@ -649,7 +625,7 @@ class Uitpakken(QWidget):
         heeft = self._kan_uitpakken()
         self.k_alles.setEnabled(heeft)
         self.k_kies.setEnabled(heeft and bool(self.lijst.selectedItems()))
-        self.k_kies.setVisible(self.archief is not None)
+        self.k_kies.setVisible(self.archief is not None and bool(self.lijst.selectedItems()))
         self.k_alles.setVisible(self.archief is not None)
         self._keus_bij()
         self.balk.setVisible(self.archief is not None and self.modus == "kijken")
@@ -1072,21 +1048,34 @@ class Uitpakken(QWidget):
         a.triggered.connect(lambda: self.alles_uitpakken())
         m.exec(self.lijst.viewport().mapToGlobal(punt))
 
-    def _meer_menu(self) -> None:
-        m = QMenu(self)
+    def _menu_bij(self) -> None:
+        """The ≡ menu, filled each time it opens (what can, depends on the moment)."""
+        m = self.menu
+        m.clear()
         heeft = self._kan_uitpakken()
+        a = m.addAction(lijn_icoon("map_open", "tekst", 18, gekozen=None), t("Archief openen…", "Open archive…"))
+        a.setShortcut(QKeySequence("Ctrl+O"))
+        a.triggered.connect(self.openen)
+        a = m.addAction(lijn_icoon("doos", "tekst", 18, gekozen=None), t("Inpakken…", "Compress…"))
+        a.triggered.connect(self.kies_om_in_te_pakken)
+        a.setEnabled(self.klus is None)
+        m.addSeparator()
+        a = m.addAction(lijn_icoon("download", "tekst", 18, gekozen=None), t("Alles uitpakken", "Extract all"))
+        a.setShortcut(QKeySequence("Ctrl+E"))
+        a.triggered.connect(lambda: self.alles_uitpakken())
+        a.setEnabled(heeft)
         a = m.addAction(lijn_icoon("map", "tekst", 18, gekozen=None), t("Alles uitpakken naar…", "Extract all to…"))
         a.triggered.connect(self.uitpakken_naar)
         a.setEnabled(heeft)
+        a = m.addAction(t("Gekozen uitpakken…", "Extract selected…"))
+        a.triggered.connect(self.gekozen_uitpakken)
+        a.setEnabled(heeft and bool(self.lijst.selectedItems()))
         a = m.addAction(lijn_icoon("map_open", "tekst", 18, gekozen=None),
                         t("Laten zien in Bestanden", "Show in Files"))
         a.triggered.connect(lambda: start("bugos-files", str(self.archief)))
         a.setEnabled(self.archief is not None)
-        m.addSeparator()
-        a = m.addAction(lijn_icoon("doos", "tekst", 18, gekozen=None), t("Inpakken…", "Compress…"))
-        a.triggered.connect(self.kies_om_in_te_pakken)
-        a.setEnabled(self.klus is None)
-        m.exec(self.k_meer.mapToGlobal(self.k_meer.rect().bottomLeft()))
+        for a in m.actions():
+            a.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)   # the window shortcuts do the work
 
     # --------------------------------------------------------------------------------------------- vanuit Bestanden
     def _volgende_uit_rij(self) -> None:
