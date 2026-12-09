@@ -321,29 +321,31 @@ def zonder_venster(bron: Path) -> int:
 # ------------------------------------------------------------------ venster ----
 
 def venster() -> int:
-    from bugos_ui import (
-        Banner, Groep, IcoonChip, Knop, SchijfKiezer, Schuif, Voortgang, kop_met_icoon, label, leeg_groep, maak_app,
-        pagina, schuifbaar, sectie, start, uitvoeren,
-    )
-    from PySide6.QtCore import QProcess, QThread, QTimer, Signal
+    import bugos_rustig as rustig
+    from bugos_ui import Banner, Knop, SchijfKiezer, Schuif, Voortgang, maak_app, px, schuifbaar, start, uitvoeren
+    from PySide6.QtCore import QProcess, Qt, QThread, QTimer, Signal
     from PySide6.QtWidgets import QHBoxLayout, QMessageBox, QVBoxLayout, QWidget
 
     def rij(icoon: str, kop_t: str, sub_t: str, rechts: QWidget | None = None, tint: str = "neutraal",
             vol: bool = False) -> QWidget:
-        """Een regel in een kaart: tegeltje, kop, uitleg en rechts eventueel een schuifje of knop."""
-        w = QWidget()
-        r = QHBoxLayout(w)
-        r.setContentsMargins(18, 12, 18, 12)
-        r.setSpacing(14)
-        r.addWidget(IcoonChip(icoon, tint, 36, vol=vol))
-        b = QVBoxLayout()
-        b.setSpacing(1)
-        b.addWidget(label(kop_t, "kop3"))
-        b.addWidget(label(sub_t, "klein"))
-        r.addLayout(b, 1)
-        if rechts is not None:
-            r.addWidget(rechts)
-        return w
+        """One row in a hairline list (step 12): a small line icon, the name, a line under it and on the right a
+        switch or a red text button. tint colours the icon: green for done, orange for 'do this yourself'."""
+        del vol   # the old filled tiles; the quiet pattern has line icons only
+        kleur = {"groen": "goed", "oranje": "let_op", "grijs": "tekst3"}.get(tint, "tekst2")
+        return rustig.lijn_rij(icoon.removeprefix("lijn:"), kop_t, sub_t, rechts, hoogte=56, icoon_kleur=kleur)
+
+    def kopje(tekst: str) -> QWidget:
+        """A small grey line above a list ('Choose the drive'), instead of a section heading."""
+        lab = rustig.bovenregel(tekst)
+        lab.setWordWrap(True)
+        return lab
+
+    def actie(tekst: str, toegankelijk: str = "") -> QWidget:
+        """The action on the right of a row ('In the Store', 'See 5'): red text, not a button."""
+        k = rustig.tekst_knop(tekst, rood=True)
+        if toegankelijk:
+            k.setAccessibleName(toegankelijk)
+        return k
 
     class Werk(QThread):
         """Alles na het kopiëren (instellingen, wifi, printers, Firefox), zonder dat het venster vastloopt."""
@@ -378,21 +380,36 @@ def venster() -> int:
             super().__init__()
             self.setObjectName("venster")
             self.setWindowTitle(t("Haal alles van je oude pc", "Bring everything from your old PC"))
-            self.resize(780, 700)
-            w, lay = pagina()
-            self.inhoud = lay
+            self.resize(px(680), px(640))
             buiten = QVBoxLayout(self)
             buiten.setContentsMargins(0, 0, 0, 0)
-            buiten.addWidget(schuifbaar(w))
-            self.vlak = buiten.itemAt(0).widget()   # het schuifvlak: om na afloop naar de samenvatting te schuiven
-            lay.addWidget(kop_met_icoon("lijn:download", "neutraal",
-                                        t("Haal alles van je oude pc", "Bring everything from your old PC"),
-                                        t("Heb je met \"BugOS Switch\" je spullen van Windows op een USB-schijf gezet? "
-                                          "Steek die schijf in: je ziet wat er mee kan.",
-                                          "Did you put your things from Windows on a USB drive with \"BugOS Switch\"? "
-                                          "Plug in that drive: you'll see what can come along.")))
-            # Zonder schijf: wat er mee kan, in het algemeen. Met een schijf staat daar het echte overzicht.
-            self.wat = Groep()
+            buiten.setSpacing(0)
+            self.kop, kl = rustig.kopbalk(t("Overstap", "Switch"))
+            kl.setContentsMargins(px(16), px(10), px(16), 0)
+            buiten.addWidget(self.kop)
+            w = QWidget()
+            w.setObjectName("inhoud")
+            lay = QVBoxLayout(w)
+            lay.setContentsMargins(px(48), px(22), px(48), px(16))
+            lay.setSpacing(px(10))
+            self.inhoud = lay
+            self.vlak = schuifbaar(w)   # het schuifvlak: om na afloop naar de samenvatting te schuiven
+            buiten.addWidget(self.vlak, 1)
+            # On top: a small line, a big thin title and one sentence. They follow the state (see kop_bij).
+            self.bovenregel = rustig.bovenregel(t("Van je oude pc", "From your old PC"))
+            self.titel = rustig.grote_titel()
+            self.uitleg = rustig.onderregel()
+            lay.addWidget(self.bovenregel)
+            lay.addWidget(self.titel)
+            lay.addWidget(self.uitleg)
+            lay.addSpacing(px(6))
+            self.melding = Banner()
+            lay.addWidget(self.melding)
+            self.balk = Voortgang()
+            self.balk.hide()
+            lay.addWidget(self.balk)
+            # Without a drive: what can come along, in general. With a drive the real overview is there.
+            self.wat = rustig.LijnLijst()
             for icoon, kop_t, sub_t in (
                 ("lijn:download", t("Documenten, foto's, muziek en video's", "Documents, photos, music and videos"),
                  t("Komen op de goede plek. Wat al op BugOS staat, wordt nooit overschreven.",
@@ -409,66 +426,67 @@ def venster() -> int:
             ):
                 self.wat.voeg(rij(icoon, kop_t, sub_t))
             lay.addWidget(self.wat)
-            lay.addWidget(sectie(t("Kies de schijf", "Choose the drive")))
+            lay.addSpacing(px(8))
+            self.kiezer_kop = kopje(t("Kies de schijf", "Choose the drive"))
+            lay.addWidget(self.kiezer_kop)
             self.kiezer = SchijfKiezer(t("Steek de USB-schijf met je Windows-spullen in…",
                                          "Plug in the USB drive with your Windows things…"))
             lay.addWidget(self.kiezer)
-            # Het overzicht: per onderdeel een schuifje, alles staat aan.
-            self.overzicht_kop = sectie(t("Wat gaat er mee? Zet uit wat je niet wilt.",
-                                          "What comes along? Switch off what you don't want."), wrap=True)
-            self.overzicht = Groep()
+            # The overview: a switch per part, everything on.
+            self.overzicht_kop = kopje(t("Wat gaat er mee? Zet uit wat je niet wilt.",
+                                         "What comes along? Switch off what you don't want."))
+            self.overzicht = rustig.LijnLijst()
             lay.addWidget(self.overzicht_kop)
             lay.addWidget(self.overzicht)
-            self.melding = Banner()
-            lay.addWidget(self.melding)
-            self.balk = Voortgang()
-            self.balk.hide()
-            lay.addWidget(self.balk)
-            # Na afloop: per onderdeel gelukt / kan niet / zelf doen.
-            self.klaar_kop = sectie(t("Zo ging het", "How it went"))
-            self.samenvatting = Groep()
+            # Afterwards: per part done / not possible / do it yourself.
+            self.klaar_kop = kopje(t("Zo ging het", "How it went"))
+            self.samenvatting = rustig.LijnLijst()
             lay.addWidget(self.klaar_kop)
             lay.addWidget(self.samenvatting)
-            # Terugdraaien (F): zolang er een logboek is, kun je alles wat BugOS van je oude pc neerzette weer
-            # weghalen. Ook als je het venster later weer opent (dan zonder stick).
-            self.terug_kop = sectie(t("Toch niet? Alles terugdraaien", "Changed your mind? Undo everything"), wrap=True)
-            self.terug = Groep()
-            self.terug_knop = Knop(t("Alles terugdraaien", "Undo everything"), "stil", "lijn:terug")
-            self.terug_knop.clicked.connect(self.vraag_terugdraaien)
-            self.terug_tekst = label("", "klein")
-            self.terug_tekst.setWordWrap(True)
-            terug_rij = QWidget()
-            tr = QHBoxLayout(terug_rij)
-            tr.setContentsMargins(18, 12, 18, 12)
-            tr.setSpacing(14)
-            tb = QVBoxLayout()
-            tb.setSpacing(1)
-            tb.addWidget(label(t("Bestanden naar de prullenbak, instellingen weer zoals ze waren",
-                                 "Files to the trash, settings back to how they were"), "kop3"))
-            tb.addWidget(self.terug_tekst)
-            tr.addLayout(tb, 1)
-            tr.addWidget(self.terug_knop)
-            self.terug.voeg(terug_rij)
-            lay.addWidget(self.terug_kop)
-            lay.addWidget(self.terug)
-            self.terug_werk: QThread | None = None
-            # De programma's: alleen voorstellen (de eigenaar: BugOS installeert nooit zelf).
-            self.prog_kop = sectie(t("Je programma's van Windows: dit is er op BugOS",
-                                     "Your programs from Windows: this is on BugOS"), wrap=True)
-            self.prog_uitleg = label(t("BugOS installeert niets zelf. Klik op 'In de Winkel' om te kijken en te "
-                                       "installeren wat je wilt.", "BugOS does not install anything by itself. Click "
-                                       "'In the Store' to look and install what you want."), "klein")
-            self.programmas = Groep()
-            for x in (self.prog_kop, self.prog_uitleg, self.programmas):
+            # The programs: only suggestions (BugOS never installs by itself).
+            self.prog_kop = kopje(t("Je programma's van Windows: dit is er op BugOS. BugOS installeert niets zelf.",
+                                    "Your programs from Windows: this is on BugOS. BugOS does not install anything "
+                                    "by itself."))
+            self.prog_uitleg = self.prog_kop   # (one line now; the name stays for the code below)
+            self.programmas = rustig.LijnLijst()
+            for x in (self.prog_kop, self.programmas):
                 lay.addWidget(x)
             lay.addStretch(1)
-            rij_ = QHBoxLayout()
-            rij_.addStretch(1)
-            self.knop = Knop(t("Overzetten", "Transfer"), "hoofd", "lijn:download", groot=True)
-            rij_.addWidget(self.knop)
-            # Onder het schuifvlak, niet erin: de knop blijft altijd in beeld, ook bij 150 % (R03).
-            rij_.setContentsMargins(40, 12, 40, 20)
-            buiten.addLayout(rij_)
+
+            # The footer, below the scroll area (the button always stays in view, also at 150 %, R03): on the left
+            # 'Changed your mind? Undo everything' as text (F), on the right the one red button.
+            voet = QWidget()
+            voet.setObjectName("voet")
+            vl = QHBoxLayout(voet)
+            vl.setContentsMargins(px(48), px(12), px(48), px(22))
+            vl.setSpacing(px(16))
+            self.terug = QWidget()
+            tl = QVBoxLayout(self.terug)
+            tl.setContentsMargins(0, 0, 0, 0)
+            tl.setSpacing(0)
+            terug_rij = QHBoxLayout()
+            terug_rij.setSpacing(px(4))
+            self.terug_vraag = rustig.bovenregel(t("Toch niet?", "Changed your mind?"))
+            terug_rij.addWidget(self.terug_vraag)
+            self.terug_knop = rustig.tekst_knop(t("Alles terugdraaien", "Undo everything"),
+                                                t("Bestanden naar de prullenbak, instellingen weer zoals ze waren",
+                                                  "Files to the trash, settings back to how they were"))
+            self.terug_knop.clicked.connect(self.vraag_terugdraaien)
+            terug_rij.addWidget(self.terug_knop)
+            terug_rij.addStretch(1)
+            tl.addLayout(terug_rij)
+            self.terug_tekst = rustig.bovenregel()
+            self.terug_tekst.setObjectName("voettekst")
+            self.terug_tekst.setWordWrap(True)
+            tl.addWidget(self.terug_tekst)
+            self.terug_kop = self.terug   # (one block now; the name stays for the code below)
+            vl.addWidget(self.terug, 1)
+            self.terug_werk: QThread | None = None
+            self.knop = Knop(t("Overzetten", "Transfer"), "hoofd", groot=True)
+            vl.addWidget(self.knop, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            buiten.addWidget(voet)
+            self.af = False   # done: the red button says 'Done' and closes the window
+            self.thema_veranderd()
 
             self.proces = QProcess(self)
             self.proces.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
@@ -484,17 +502,59 @@ def venster() -> int:
             self.keuze: set[str] = set()
             self.sluit_na = False  # het venster ging dicht tijdens het terugzetten: sluiten zodra het klaar is
             self.gestopt = False   # de gebruiker koos 'Nu stoppen'
-            self.knop.clicked.connect(self.begin)
+            self.knop.clicked.connect(self.knop_klik)
             self.kiezer.gewijzigd.connect(self.gekozen_veranderd)
             for x in (self.overzicht_kop, self.overzicht, self.klaar_kop, self.samenvatting, self.prog_kop,
-                      self.prog_uitleg, self.programmas):
+                      self.programmas):
                 x.hide()
+            self.kop_bij()
             self.toon_terug()
             self.timer = QTimer(self)
             self.timer.timeout.connect(self.ververs)
             self.timer.start(3000)
             self.ververs()
             self.kiezer.setFocus()
+
+        # ---------------------------------------------------------------- top and style ---
+
+        def kop_bij(self, staat: str = "begin", zin: str = "") -> None:
+            """The big title for where we are: begin, busy, done, done with things to do yourself, undone."""
+            titels = {
+                "begin": (t("Haal alles van je oude pc", "Bring everything from your old PC"),
+                          t("Heb je met \"BugOS Switch\" je spullen van Windows op een USB-schijf gezet? Steek die "
+                            "schijf in: je ziet wat er mee kan.", "Did you put your things from Windows on a USB drive "
+                            "with \"BugOS Switch\"? Plug in that drive: you'll see what can come along.")),
+                "bezig": (t("Bezig met overzetten…", "Transferring…"),
+                          t("Je kunt gewoon verder werken. Het venster mag openblijven.",
+                            "You can carry on working. Leave this window open.")),
+                "klaar": (t("Alles staat op BugOS", "Everything is on BugOS"),
+                          t("Hieronder zie je wat er is overgezet.", "Below you see what came along.")),
+                "zelf": (t("Bijna alles staat op BugOS", "Almost everything is on BugOS"),
+                         t("Kijk hieronder wat er is gebeurd, en wat je nog zelf doet.",
+                           "See below what happened, and what is left for you to do.")),
+                "terug": (t("Teruggedraaid", "Undone"),
+                          t("Alles staat weer zoals voor het overzetten.",
+                            "Everything is back to how it was before the transfer.")),
+            }
+            titel, uitleg = titels.get(staat, titels["begin"])
+            self.titel.setText(titel)
+            self.uitleg.setText(zin or uitleg)
+
+        def thema_veranderd(self) -> None:
+            self.setStyleSheet(rustig.stijl() + f"""
+                QWidget#venster, QWidget#inhoud, QWidget#voet {{ background: {rustig.achter()}; }}
+                QScrollArea {{ background: {rustig.achter()}; border: none; }}
+            """)
+
+        def knop_klik(self) -> None:
+            if self.af:
+                self.close()
+            else:
+                self.begin()
+
+        def zet_af(self, af: bool) -> None:
+            self.af = af
+            self.knop.setText(t("Klaar", "Done") if af else t("Overzetten", "Transfer"))
 
         # ---------------------------------------------------------------- de schijf ---
 
@@ -512,7 +572,6 @@ def venster() -> int:
             if heeft:
                 self.terug_tekst.setText(boek.samenvatting() + " " + t(
                     "Wat je daarna zelf veranderde, blijft staan.", "What you changed yourself afterwards stays."))
-            self.terug_kop.setVisible(heeft)
             self.terug.setVisible(heeft)
             self.terug_knop.setEnabled(heeft and not self.bezig())
 
@@ -559,6 +618,8 @@ def venster() -> int:
                              t("Teruggedraaid: alles staat weer zoals voor het overzetten.",
                                "Undone: everything is back to how it was before the transfer."),
                              "let_op" if mis else "goed")
+            self.kop_bij("zelf" if mis else "terug", t("Kijk hieronder wat je nog zelf moet doen.",
+                                                       "See below what you still need to do yourself.") if mis else "")
             self.toon_samenvatting(uitslagen)
             self.vrij()
 
@@ -606,12 +667,14 @@ def venster() -> int:
                     sleutel = (gekozen, 0)
             if sleutel != self._overzicht_van:
                 self._overzicht_van = sleutel
+                self.zet_af(False)
+                self.kop_bij()
                 self.toon_overzicht(Path(gekozen) if gekozen else None)
 
         def toon_overzicht(self, bron: Path | None) -> None:
             """Het overzicht van deze schijf: een schuifje per onderdeel (alles aan), en de programma's."""
-            leeg_groep(self.overzicht)
-            leeg_groep(self.programmas)
+            self.overzicht.leeg()
+            self.programmas.leeg()
             self.schakelaars = {}
             for x in (self.klaar_kop, self.samenvatting):
                 x.hide()
@@ -626,6 +689,8 @@ def venster() -> int:
             self.overzicht_kop.setVisible(heeft)
             self.overzicht.setVisible(heeft)
             self.wat.setVisible(bron is None)
+            self.kiezer_kop.setVisible(True)
+            self.kiezer.setVisible(True)
             self.toon_programmas(info(bron).get("programmas") if bron is not None else None)
 
         def toon_programmas(self, programmas) -> None:
@@ -640,13 +705,12 @@ def venster() -> int:
                 knop = None
                 if s.id and s.soort == "al":
                     # Staat er al: meteen openen (flatpak run), niet nog eens naar de Winkel.
-                    knop = Knop(t("Openen", "Open"), "stil")
-                    knop.setAccessibleName(t("{n} openen", "Open {n}").format(n=s.naam))
+                    knop = actie(t("Openen", "Open"), t("{n} openen", "Open {n}").format(n=s.naam))
                     knop.clicked.connect(lambda _=False, i=s.id: start("flatpak", "run", i))
                 elif s.id:
-                    knop = Knop(t("In de Winkel", "In the Store") if s.soort == "winkel" else
-                                t("Bekijk {n}", "See {n}").format(n=s.naam), "stil")
-                    knop.setAccessibleName(t("{n} in de Winkel", "{n} in the Store").format(n=s.naam))
+                    knop = actie(t("In de Winkel", "In the Store") if s.soort == "winkel" else
+                                 t("Bekijk {n}", "See {n}").format(n=s.naam),
+                                 t("{n} in de Winkel", "{n} in the Store").format(n=s.naam))
                     knop.clicked.connect(lambda _=False, i=s.id: start(*ot.winkel_opdracht(i)))
                 voor = ot._kort(s.windows, 2)
                 if s.soort == "niet":
@@ -667,7 +731,7 @@ def venster() -> int:
                 tint = {"uitroep": "grijs", "vink": "groen"}.get(icoon, "neutraal")
                 self.programmas.voeg(rij(icoon, kop_t, sub_t, knop, tint, vol=icoon in ("uitroep", "vink")))
             if rest:
-                knop = Knop(t("Winkel openen", "Open the Store"), "stil")
+                knop = actie(t("Winkel openen", "Open the Store"))
                 knop.clicked.connect(lambda: start("bugos-store"))
                 self.programmas.voeg(rij("lijn:zoek", t("Nog {n} andere programma's", "{n} other programs").format(
                     n=len(rest)), ot._kort(rest, 4) + ". " + t("Zoek ze in de Winkel. Staat er een niet in, dan doet een "
@@ -675,12 +739,12 @@ def venster() -> int:
                                                               "Store. If one is not there, another program often does "
                                                               "the same."), knop))
             heeft = bool(lijst or rest)
-            for x in (self.prog_kop, self.prog_uitleg, self.programmas):
+            for x in (self.prog_kop, self.programmas):
                 x.setVisible(heeft)
 
         def toon_samenvatting(self, uitslagen: list) -> None:
             """Per ding: gelukt, kan niet (waarom) of doe dit zelf (hoe)."""
-            leeg_groep(self.samenvatting)
+            self.samenvatting.leeg()
             for u in uitslagen:
                 if u.soort == ot.GOED:
                     icoon, tint, voor = "vink", "groen", ""
@@ -693,7 +757,7 @@ def venster() -> int:
             self.klaar_kop.setVisible(heeft)
             self.samenvatting.setVisible(heeft)
             if heeft:
-                QTimer.singleShot(50, lambda: self.vlak.ensureWidgetVisible(self.klaar_kop, 0, 40))
+                QTimer.singleShot(50, lambda: self.vlak.ensureWidgetVisible(self.titel, 0, 40))
 
         # -------------------------------------------------------------- overzetten ---
 
@@ -744,7 +808,18 @@ def venster() -> int:
                    t("Klaar! Kijk hieronder wat er is gebeurd.", "Done! See below what happened.") if mis else
                    t("Klaar! Alles staat op BugOS.", "Done! Everything is on BugOS."))
             self.melding.zet(kop, "let_op" if self.deels else "goed")
+            if not self.deels and not mis:
+                self.melding.hide()
+            self.kop_bij("zelf" if self.deels or mis else "klaar", deels_uitleg(self.deels) if self.deels else "")
+            self.balk.hide()
+            self.wat.hide()
+            self.kiezer_kop.hide()
+            self.kiezer.hide()
+            self.overzicht_kop.hide()
+            self.overzicht.hide()
             self.toon_samenvatting(alles)
+            self.klaar_kop.hide()   # the big title already says how it went
+            self.zet_af(True)
             if self.deels or mis:
                 self.sluit_na = False  # dat moet je kunnen lezen, ook na 'Eerst afmaken'
             self.vrij()
@@ -864,6 +939,7 @@ def venster() -> int:
             self.terug_knop.setEnabled(False)
             for x in (self.klaar_kop, self.samenvatting):
                 x.hide()
+            self.kop_bij("bezig")
             self.balk.show()
             self.volgende()
 
