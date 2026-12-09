@@ -1,22 +1,12 @@
-"""App-pictogrammen voor het BugOS-thema: een lijnicoon op een rustig grijs tegeltje.
+"""App icons for the BugOS theme: a line icon on one fixed light tile.
 
-docs/BRAND.md ("Shapes"): "a line icon on a calm gray tile". Eén tegel voor de
-hele familie (tegel()), daarop een glyph op het 24-raster: lijn 2, ronde uiteinden,
-in inkt. BugOS' eigen apps krijgen hooguit één klein rood accent (zoals de stip van
-het lieveheersbeestje); KDE-programma's en hulpjes blijven helemaal inkt.
+Redesign of December 2026 (step 4 of the design round, "go"): every app icon is the same light tile (a soft white
+gradient with a hairline), in the light *and* the dark theme, with a dark line drawing on the 24 grid and at most one
+red accent (like the dot of the ladybug). The tile does not follow the colour scheme any more: the owner chose the
+light tile in the dark theme too, because it stays easy to see there.
 
-De tegel kleurt mee met licht en donker, net als de neutrale IcoonChip in bugos_ui en
-de twee merktegels (branding/logo/bugos-icon-light.svg en bugos-icon.svg). KDE vult
-ColorScheme-Background (vensterkleur) en ColorScheme-Text (tekstkleur) in: licht geeft
-een lichtgrijze tegel met inkt, donker een donkere tegel met een lichte lijn. Daarover
-liggen een vaste zachte tint en een vaste glans en schaduw. Die geven in beide thema's
-een rustig verloop. De haarlijn is de tekstkleur op 10 % (het merk: inkt 8 %, wit 9 %).
-In een gekozen rij maakt KDE er vanzelf de zachte rode tint met een rode lijn van.
-Programma's die het stijlblad niet invullen (GTK) krijgen de lichte tegel.
-Rood is vast: ColorScheme-Highlight en -Accent zijn in BugOS de lichtroze selectietint.
-
-Plaatshouders in een glyph: {i} lijnkleur (vlak), {r} rood (lijn), {rv} rood verloop (vlak);
-gum() zet {t0} {t1} {t2} neer voor een gat in de tegelkleur.
+Placeholders in a glyph: {i} ink (fill), {r} red (line), {rv} red gradient (fill); gum() puts {t0} {t1} {t2} down for
+a hole in the tile colour.
 """
 
 from __future__ import annotations
@@ -24,24 +14,23 @@ from __future__ import annotations
 import math
 
 import base as basis
-from base import KLEUREN, LIJN, ROOD_VERLOOP, STIJLBLAD
+from base import KLEUREN, LIJN, ROOD_VERLOOP
 
 MAP = "apps/scalable"
 
 _L = KLEUREN["licht"]
 INKT = _L["tekst"]                      # #16171C (alleen de schaduw onder de tegel)
 ACCENT = _L["accent"]                   # #DE2F3E: vast, ook op de donkere tegel goed te zien
-TINT = _L["accent_zacht"]               # #FDE9E9: maakt de tegel warm (licht) en tilt hem op (donker)
-TINT_DEKKING = 0.08
-GLANS, SCHADUW = 0.035, 0.06            # wit bovenaan, zwart onderaan (vast, voor licht en donker)
-RAND_DEKKING = 0.14                     # haarlijn in de tekstkleur (0.1 viel weg op de grijze taakbalk en het startmenu)
+# Redesign 2026-12 (step 4, "go"): one fixed light tile in both themes, with a dark line and one red accent.
+# The tile no longer follows the colour scheme: in the dark theme the same light tile reads best (the owner chose it).
+TEGEL_BOVEN, TEGEL_ONDER = "#FFFFFF", "#EFEDEC"   # soft vertical gradient
+TEGEL_RAND = "#D6D2D1"                            # hairline around the tile
+GLYPH_INKT = INKT                                 # the line: always ink, also in the dark theme
 
-# De tegel op het 48-doek: 44 x 44 op (2, 2), hoek ~23 % (net als branding/logo/bugos-icon.svg).
-T_XY, T_W, T_R = 2, 44, 10
-SCHAAL = 1.5           # 24-raster -> 36 px: de glyph beslaat ruim 60 % van de tegel.
-                       # Was 1.25 (de helft): naast volle pictogrammen als Firefox en Steam
-                       # leken de BugOS-apps daardoor klein en leeg, in het startmenu en op de taakbalk.
-DIKTE = 2.25           # lijndikte in px op het 48-doek (ruim 1 px bij 22 px)
+# The tile on the 48 canvas: 44 x 44 at (2, 2), corner 25 % (like the approved design: 16 on 64).
+T_XY, T_W, T_R = 2, 44, 11
+SCHAAL = 1.1           # 24 grid -> 26.4 px: the glyph covers about 60 % of the tile (the design: 36 on 64).
+DIKTE = 1.65           # line width in px on the 48 canvas (the design: 1.5 on the 24 grid at 36 px)
 
 
 def _n(x: float) -> str:
@@ -56,13 +45,8 @@ def _d(x: float) -> str:
 
 def _verloop(id_: str, y1: float, y2: float) -> str:
     return (f'<linearGradient id="{id_}" x1="0" y1="{_n(y1)}" x2="0" y2="{_n(y2)}" gradientUnits="userSpaceOnUse">'
-            f'<stop offset="0" stop-color="#FFFFFF" stop-opacity="{_d(GLANS)}"/>'
-            f'<stop offset="1" stop-color="#000000" stop-opacity="{_d(SCHADUW)}"/></linearGradient>')
-
-
-# De drie lagen van de tegelkleur: vensterkleur, warme tint, glans en schaduw.
-_LAAG_BASIS = 'class="ColorScheme-Background" fill="currentColor"'
-_LAAG_TINT = f'fill="{TINT}" fill-opacity="{_d(TINT_DEKKING)}"'
+            f'<stop offset="0" stop-color="{TEGEL_BOVEN}"/>'
+            f'<stop offset="1" stop-color="{TEGEL_ONDER}"/></linearGradient>')
 
 
 def tegel(glyph: str, *, schaal: float = 1.0, dx: float = 0, dy: float = 0) -> str:
@@ -74,26 +58,27 @@ def tegel(glyph: str, *, schaal: float = 1.0, dx: float = 0, dy: float = 0) -> s
     w = DIKTE / s
     x, b, r = T_XY, T_W, T_R
     gat = "{t0}" in glyph
-    binnen = glyph.format(i="currentColor", r=ACCENT, rv="url(#bugos-rood)",
-                          t0=_LAAG_BASIS + ' stroke="none"', t1=_LAAG_TINT + ' stroke="none"',
-                          t2='fill="url(#bugos-tegel-g)" stroke="none"')
+    leeg = 'fill="none" stroke="none"'
+    binnen = glyph.format(i=GLYPH_INKT, r=ACCENT, rv="url(#bugos-rood)",
+                          t0='fill="url(#bugos-tegel-g)" stroke="none"', t1=leeg, t2=leeg)
     vorm = f'<rect x="{x}" y="{x}" width="{b}" height="{b}" rx="{r}" '
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">'
-        f"{STIJLBLAD}<defs>"
+        "<defs>"
         + _verloop("bugos-tegel", x, x + b)
-        # hetzelfde verloop in de maten van de glyph, voor een gat (gum)
+        # the same gradient in the glyph's units, for a hole (gum)
         + (_verloop("bugos-tegel-g", (x - 24 - dy) / s + 12, (x + b - 24 - dy) / s + 12) if gat else "")
         + '<linearGradient id="bugos-rood" x1="0" y1="0" x2="0.4" y2="1">'
         f'<stop offset="0" stop-color="{ROOD_VERLOOP[0]}"/><stop offset="1" stop-color="{ROOD_VERLOOP[1]}"/></linearGradient>'
         "</defs>"
-        # smalle schaduw onder de tegel (op licht zichtbaar, op donker valt hij weg)
-        f'<rect x="{x}" y="{x + 1}" width="{b}" height="{b}" rx="{r}" fill="{INKT}" fill-opacity=".12"/>'
-        f"{vorm}{_LAAG_BASIS}/>{vorm}{_LAAG_TINT}/>{vorm}fill=\"url(#bugos-tegel)\"/>"
-        f'<rect x="{x + .5}" y="{x + .5}" width="{b - 1}" height="{b - 1}" rx="{r - .5}" class="ColorScheme-Text" '
-        f'fill="none" stroke="currentColor" stroke-opacity="{_d(RAND_DEKKING)}"/>'
-        f'<g class="ColorScheme-Text" transform="translate({_n(24 + dx)} {_n(24 + dy)}) scale({_n(s)}) translate(-12 -12)" '
-        f'fill="none" stroke="currentColor" stroke-width="{_n(w)}" stroke-linecap="round" stroke-linejoin="round">'
+        # a narrow shadow under the tile (it lifts the light tile off a dark taskbar too)
+        f'<rect x="{x}" y="{x + 1}" width="{b}" height="{b}" rx="{r}" fill="{INKT}" fill-opacity=".16"/>'
+        f'{vorm}fill="url(#bugos-tegel)"/>'
+        f'<rect x="{x + .5}" y="{x + .5}" width="{b - 1}" height="{b - 1}" rx="{r - .5}" '
+        f'fill="none" stroke="{TEGEL_RAND}"/>'
+        f'<path d="M{x + r} {x + 1.2}h{b - 2 * r}" stroke="#FFFFFF" stroke-opacity=".9" stroke-linecap="round"/>'
+        f'<g transform="translate({_n(24 + dx)} {_n(24 + dy)}) scale({_n(s)}) translate(-12 -12)" '
+        f'fill="none" stroke="{GLYPH_INKT}" stroke-width="{_n(w)}" stroke-linecap="round" stroke-linejoin="round">'
         f"{binnen}</g></svg>"
     )
 
@@ -489,6 +474,50 @@ WEB = {
     # Duck.ai van DuckDuckGo: oranjerood, D.
     "bugos-web-duckai": web_tegel("#EE6A42", "#C8461F", "D"),
 }
+# ------------------------------------------------ the approved glyphs (redesign 2026-12) ---
+# Step 4 of the design round: a main line in ink and one accent line in red per app. These replace the older glyphs
+# of BugOS' own apps; KDE programs and helpers keep theirs (in ink only), on the same light tile.
+def _ontwerp(hoofd: str, accent: str) -> str:
+    return f'<path d="{hoofd}"/><path d="{accent}" stroke="{{r}}"/>'
+
+
+ONTWERP = {
+    "bugos-files": ("M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z",
+                    "M8 14.5h5"),
+    "bugos-settings": ("M18.49 9.38L21.03 10.24L21.03 13.76L18.49 14.62L18.44 14.74L19.63 17.14L17.14 19.63L14.74 18.44"
+                       "L14.62 18.49L13.76 21.03L10.24 21.03L9.38 18.49L9.26 18.44L6.86 19.63L4.37 17.14L5.56 14.74"
+                       "L5.51 14.62L2.97 13.76L2.97 10.24L5.51 9.38L5.56 9.26L4.37 6.86L6.86 4.37L9.26 5.56L9.38 5.51"
+                       "L10.24 2.97L13.76 2.97L14.62 5.51L14.74 5.56L17.14 4.37L19.63 6.86L18.44 9.26Z",
+                       "M9.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0"),
+    "bugos-teksteditor": ("M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 8h6M9 12h6", "M9 16h3"),
+    "bugos-terminal": ("M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM7 10l3 2-3 2", "M13 15h4"),
+    "bugos-muziek": ("M9 17V6l10-2v11M5 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0", "M15 15a2 2 0 1 0 4 0a2 2 0 1 0-4 0"),
+    "bugos-fotos": ("M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM21 16l-5-5-9 8",
+                    "M7.5 10a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0"),
+    "bugos-videos": ("M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z", "M10 9.5v5l4.5-2.5z"),
+    "bugos-store": ("M6 8h12l-1 12H7zM9 8V6.5a3 3 0 0 1 6 0V8", "M11 13a1 1 0 1 0 2 0a1 1 0 1 0-2 0"),
+    "bugos-rekenmachine": ("M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 6.5h8v3H8z"
+                           "M8.5 13.5h1M11.5 13.5h1M8.5 17h1M11.5 17h1", "M14.5 13.5h1.5M14.5 17h1.5"),
+    "bugos-pdf": ("M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM14 3v5h5", "M8.5 13h7v4h-7z"),
+    "bugos-help": ("M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M6.3 6.3l3.6 3.6M14.1 14.1l3.6 3.6M17.7 6.3l-3.6 3.6M9.9 14.1l-3.6 3.6",
+                   "M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0"),
+    "bugos-task-manager": ("M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM6 13h2.5l1.5-4 3 7 1.5-3",
+                           "M16.5 13h1.5"),
+    "bugos-backup": ("M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4", "M12 8v4l3 2"),
+    "bugos-knip": ("M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2",
+                   "M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0"),
+    "bugos-uitpakken": ("M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8", "M8 6l8 4"),
+    "bugos-tekens": ("M3 19l5-14 5 14M5.2 14h5.6", "M15.5 15.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M20.5 13v5.5"),
+    "bugos-quarantaine": ("M12 3l7 3v6c0 4-3 7.5-7 9-4-1.5-7-5-7-9V6z", "M9.5 12l2 2 3.5-4"),
+    "bugos-switch": ("M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20", "M9 11h6M13 9l2 2-2 2"),
+    "bugos-game-mode": ("M7 8h10a4 4 0 0 1 4 4v1.5a3 3 0 0 1-5.4 1.8L14 13h-4l-1.6 2.3A3 3 0 0 1 3 13.5V12a4 4 0 0 1 4-4z"
+                        "M8 10.5v4M6 12.5h4", "M14.5 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0"),
+    "bugos-exe": ("M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4z", "M13 13h7v7h-7z"),
+}
+for _naam, (_hoofd, _accent) in ONTWERP.items():
+    APPS[_naam] = (_ontwerp(_hoofd, _accent), {})
+
+
 # Bij de andere eigen tegels: maak() hierboven schrijft alles uit EIGEN. (Hier toegevoegd in plaats van in EIGEN
 # zelf, zodat dit stuk los blijft van de Microsoft 365-tegels.)
 EIGEN.update(WEB)
