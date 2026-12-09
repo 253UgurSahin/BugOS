@@ -22,7 +22,7 @@ from bugos_files_navigeren import Navigeren
 from bugos_files_bewerken import Bewerken, eigen_opener, laat_klembord_los
 from bugos_files_computer import Computer
 from bugos_files_schijven import Schijven
-from PySide6.QtCore import QDir, QEvent, QPoint, QRect, QRectF, Qt, QThreadPool, QTimer, QUrl
+from PySide6.QtCore import QDir, QEvent, QPoint, QRect, QRectF, QSize, Qt, QThreadPool, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QKeySequence, QPainter, QPixmap, QShortcut, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QFileSystemModel, QFrame, QHBoxLayout, QLabel, QListView, QScrollArea, QSizePolicy,
@@ -59,7 +59,7 @@ def leeg_plaatje(icoon: str, map_: bool, dpr: float = 1.0) -> QPixmap:
 class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
     def __init__(self, start: Path | None = None, kies: Path | None = None):
         rechts_w = QWidget()
-        super().__init__(t("Bestanden", "Files"), inhoud=rechts_w, maat=(1120, 740), minimum=(940, 560))
+        super().__init__(t("Bestanden", "Files"), inhoud=rechts_w, maat=(1120, 740), minimum=(940, 560), kopbalk=True)
         self.setStyleSheet(stijl())
         self.terug_lijst: list[Path] = []
         self.vooruit_lijst: list[Path] = []
@@ -98,74 +98,73 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         self.zijbalk.itemClicked.connect(self._geklikt)
         self.onder.addWidget(self.bak_lijst)
 
-        # --- rechts: één compacte balk bovenin, een korte regel info, de tegels.
-        # Zoals de Verkenner van Windows 11: waar je bent staat in het pad (kruimels),
-        # niet nog een keer als grote titel eronder. Dat scheelt ruim 60 px hoogte.
-        HOOGTE = 40   # knophoogte uit het ontwerp (MATEN in tools/design: knopHoogte = 40)
+        # --- One top row over the whole window (step 3 design): ≡, back, forward and the path on the left, the
+        # search field in the middle, the buttons that matter here on the right. Under it the sidebar and the
+        # tiles; at the bottom a thin status line ("6 items · 1 selected", the free space).
+        HOOGTE = 32   # the controls in the top row
         rechts = QVBoxLayout(rechts_w)
-        rechts.setContentsMargins(22, 14, 22, 12)
+        rechts.setContentsMargins(20, 12, 20, 8)
         rechts.setSpacing(8)
-        balk = QHBoxLayout()
-        balk.setSpacing(8)
-        # Kleine ronde knopjes (36 px, zonder vlak tot je erover gaat): rustiger naast het pad.
+        # Small round buttons without a surface until you point at them: calm next to the path.
         self.terug_knop = ronde_knop("links", t("Terug", "Back"), klein=True)
         self.vooruit_knop = ronde_knop("rechts", t("Vooruit", "Forward"), klein=True)
         self.terug_knop.clicked.connect(self.terug)
         self.vooruit_knop.clicked.connect(self.vooruit)
-        balk.addWidget(self.terug_knop)
-        balk.addWidget(self.vooruit_knop)
+        for k in (self.terug_knop, self.vooruit_knop):
+            k.setFixedSize(px(30), px(30))
+            k.setIconSize(QSize(18, 18))
+            self.kop_links.addWidget(k)
+        self.kop_links.addSpacing(6)
         self.pad_vak = QFrame()
         self.pad_vak.setObjectName("pad")
         self.pad_vak.setFixedHeight(HOOGTE)
-        # De balk krijgt de ruimte die over is (niet wat het pad zou willen): bouw_pad maakt het pad passend (U272).
+        # The path gets the room that is left (not what it would like): bouw_pad makes it fit (U272).
         self.pad_vak.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        self.pad_vak.setMinimumWidth(px(220))   # genoeg voor 'Thuis › … › map'
-        self.pad_vak.installEventFilter(self)   # andere breedte: het pad opnieuw passend maken (U272)
+        self.pad_vak.setMinimumWidth(px(220))   # enough for 'Thuis › … › map'
+        self.pad_vak.installEventFilter(self)   # another width: make the path fit again (U272)
         self.pad_lay = QHBoxLayout(self.pad_vak)
-        self.pad_lay.setContentsMargins(8, 0, 8, 0)
+        self.pad_lay.setContentsMargins(0, 0, 0, 0)
         self.pad_lay.setSpacing(0)
         self.titel = label("", "kop3", wrap=False)
-        balk.addWidget(self.pad_vak, 1)
-        balk.addWidget(self.titel, 1)
+        self.kop_links.addWidget(self.pad_vak, 1)
+        self.kop_links.addWidget(self.titel, 1)
         self.zoek = Zoekbalk(t("Zoek in deze map", "Search this folder"))
-        self.zoek.setMinimumWidth(px(120))
-        self.zoek.setMaximumWidth(240)
+        self.zoek.setFixedWidth(px(300))
         self.zoek.setMinimumHeight(HOOGTE)
         self.zoek.setMaximumHeight(HOOGTE)
         self.zoek.textChanged.connect(self.zoeken)
-        balk.addWidget(self.zoek)
-        self.plak_knop = Knop(t("Plakken", "Paste"), "gewoon", "lijn:plak")
+        self.kop_midden.addWidget(self.zoek)
+        self.plak_knop = Knop(t("Plakken", "Paste"), "stil", "lijn:plak")
         self.plak_knop.setToolTip(t("Zet hier neer wat je hebt gekopieerd of geknipt", "Put what you copied or cut here"))
         self.plak_knop.clicked.connect(self.plak)
-        self.nieuw_knop = Knop(t("Nieuwe map", "New folder"), "gewoon", "lijn:map-plus")
+        self.nieuw_knop = Knop(t("Nieuwe map", "New folder"), "stil", "lijn:map-plus")
         self.nieuw_knop.clicked.connect(self.nieuwe_map)
-        # Naast 'Nieuwe map': een leeg tekstbestand maken, zoals Nieuw > Tekstdocument in Windows (C-02).
-        self.tekst_knop = Knop(t("Nieuw tekstbestand", "New text file"), "gewoon", "lijn:document")
+        # Next to 'New folder': an empty text file, like New > Text document in Windows (C-02).
+        self.tekst_knop = Knop(t("Nieuw tekstbestand", "New text file"), "stil", "lijn:document")
         self.tekst_knop.clicked.connect(self.nieuw_tekstbestand)
-        self.uitwerp_knop = Knop(t("Veilig verwijderen", "Safely remove"), "gewoon", "lijn:uitwerpen")
+        self.uitwerp_knop = Knop(t("Veilig verwijderen", "Safely remove"), "stil", "lijn:uitwerpen")
         self.uitwerp_knop.clicked.connect(self.uitwerpen_hier)
-        self.leeg_knop = Knop(t("Prullenbak leegmaken", "Empty trash"), "gewoon", "lijn:prullenbak")
+        self.leeg_knop = Knop(t("Prullenbak leegmaken", "Empty trash"), "stil", "lijn:prullenbak")
         self.leeg_knop.clicked.connect(self.leegmaken)
-        # De knoppen bovenin, in de volgorde waarin ze hun woord houden als de ruimte krap wordt (C-03): 'Plakken'
-        # en 'Prullenbak leegmaken' zeggen met alleen een pictogram te weinig, dus die het langst. Zie pas_knoppen.
+        # The buttons at the top, in the order in which they keep their word when room gets short (C-03): 'Paste'
+        # and 'Empty trash' say too little with only an icon, so they keep it longest. See pas_knoppen.
         self.balk_knoppen = (self.leeg_knop, self.plak_knop, self.nieuw_knop, self.uitwerp_knop, self.tekst_knop)
         for k in (self.plak_knop, self.nieuw_knop, self.tekst_knop, self.uitwerp_knop, self.leeg_knop):
             k.setMinimumHeight(HOOGTE)
             k.setMaximumHeight(HOOGTE)
             k.setProperty("volle_tekst", k.text())
-            k.setAccessibleName(k.text())   # ook zonder tekst (smal venster) een naam voor de schermlezer
+            k.setAccessibleName(k.text())   # also without its word (narrow window) a name for the screen reader
             k.setToolTip(k.toolTip() or k.text())
-            balk.addWidget(k)
+            self.rechts.addWidget(k)
         self.plak_knop.hide()
-        self.balk_lay = balk   # voor pas_knoppen: hoeveel ruimte de balk heeft
-        rechts.addLayout(balk)
+        # Everything else is in the ≡ menu, with its shortcut.
+        self.app_menu.aboutToShow.connect(self.vul_app_menu)
 
-        # Eén korte regel onder de balk: "8 items · 1 gekozen · 11 GB vrij".
-        # Vroeger stond hier eerst nog de naam van de map als grote titel; die stond
-        # al in het pad (of, bij Prullenbak en Deze computer, in self.titel in de balk).
-        self.status = label("", "sub", wrap=False)
-        self.status.setContentsMargins(6, 0, 0, 0)
-        rechts.addWidget(self.status)
+        # The status line at the bottom: "8 items · 1 selected" on the left, the free space on the right.
+        self.status = label("", "", wrap=False)
+        self.status_lay.addWidget(self.status, 1)
+        self.vrij = label("", "", wrap=False)
+        self.status_lay.addWidget(self.vrij)
 
         self.melding = Melding()
         rechts.addWidget(self.melding)
@@ -306,6 +305,7 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
                                   f"{n} USB-sticks of schijven aangesloten",
                                   f"{n} USB stick or drive connected" if n == 1 else
                                   f"{n} USB sticks or drives connected") if n else "")
+            self.vrij.setText("")
             self.stapel.setCurrentWidget(self.computer)
             self.keuzebalk.toon(0)
             self.plaats_keuzebalk()
@@ -339,11 +339,12 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         delen = [f"{aantal} {woord}"]
         if gekozen:
             delen.append(t(f"{gekozen} gekozen", f"{gekozen} selected"))
+        self.vrij.setText("")
         if not self.in_prullenbak:
             hier = schijf_van(self.huidig, self.lijst_schijven)
             vrij = mooie_maat(hier.vrij) if hier and hier.vrij is not None else vrije_ruimte(self.huidig)
             if vrij:
-                delen.append(t(f"{vrij} vrij", f"{vrij} free"))
+                self.vrij.setText(t(f"Nog {vrij} vrij", f"{vrij} free"))
         self.status.setText("  ·  ".join(delen))
         self.leeg_knop.setEnabled(aantal > 0)
         if self.in_prullenbak:
@@ -395,44 +396,60 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
             self.plaats_keuzebalk()
 
     def pas_knoppen(self) -> None:
-        """Welke knoppen bovenin hun woord houden (C-03). Vroeger verloren ze allemaal tegelijk hun woord onder de
-        1260 px, dus ook in een gewoon venster van 1120 px: dan stonden 'Plakken' en 'Prullenbak leegmaken' er als
-        raadseltje bij. Nu rekenen we: wat over is naast het pad (minstens 'Thuis › … › map') en de zoekbalk, gaat
-        naar de woorden, in de volgorde van self.balk_knoppen. Past een woord niet, dan alleen het pictogram, met de
-        naam als tip en voor de schermlezer (zoals vroeger in een smal venster, U398)."""
+        """Which buttons at the top keep their word (C-03). The top row has three parts (step 3 design): path on
+        the left, search in the middle, buttons on the right; the left and right part each get half of what the
+        search leaves. 'New folder' and 'New text file' are in the ≡ menu and the right-click menu too. 'Paste', 'Safely remove' and 'Empty trash' say too little with only an icon: they
+        keep their word as long as it fits in the right half. What does not fit: only the icon, with the name as a
+        tip and for the screen reader (U398). In a wide window (U398) 'New folder' and 'New text file' get their
+        word too, but only with plenty of room to spare, so the top row stays calm in a normal window."""
         zichtbaar = [k for k in self.balk_knoppen if not k.isHidden()]
-        # Hoeveel breedte de balk heeft: de rechterkant van het venster min de marges (22 + 22).
-        rechts = self.width() - self.zij.width() - 44
-        vast = self.terug_knop.sizeHint().width() + self.vooruit_knop.sizeHint().width()
-        if not self.pad_vak.isHidden():
-            vast += px(240)                       # het pad mag niet onder 'Thuis › … › map' komen
-        else:
-            vast += self.titel.sizeHint().width()  # Prullenbak, Deze computer: de naam in de balk
-        if not self.zoek.isHidden():
-            vast += 180                           # de zoekbalk mag wat smaller dan zijn gewone 240
-        ruimte = rechts - vast - 8 * (len(zichtbaar) + 3)
-        # Eerst iedereen een pictogram (dat moet altijd passen), dan per knop het woord erbij zolang het past.
+        midden = self.zoek.width() if not self.zoek.isHidden() else self.titel.sizeHint().width()
+        ruimte = (self.width() - midden - 24 - 18) // 2 - 4 * len(zichtbaar)
         for k in zichtbaar:
             k.setText("")
         ruimte -= sum(k.sizeHint().width() for k in zichtbaar)
-        # 'Plakken' en 'Prullenbak leegmaken' krijgen hun woord als het past. De andere (Nieuwe map, Nieuw
-        # tekstbestand, Veilig verwijderen) alleen als het pad daarna nog ruim de tijd heeft (EXTRA): anders werd
-        # een diep pad onleesbaar kort (U272), voor knoppen die met hun pictogram en tip al duidelijk zijn.
-        extra = 0 if self.pad_vak.isHidden() else px(180)
+        extra = px(260)
         for k in zichtbaar:
             volle = k.property("volle_tekst") or ""
             leeg = k.sizeHint().width()
             k.setText(volle)
             erbij = k.sizeHint().width() - leeg
-            if erbij + (0 if k in (self.plak_knop, self.leeg_knop) else extra) <= ruimte:
+            if erbij + (extra if k in (self.nieuw_knop, self.tekst_knop) else 0) <= ruimte:
                 ruimte -= erbij
             else:
                 k.setText("")
-        # Verborgen knoppen krijgen hun woord terug (anders verschijnt bijvoorbeeld 'Plakken' straks zonder woord
-        # terwijl er ruimte genoeg is: pas_knoppen loopt opnieuw zodra de knoppen veranderen, zie bouw_pad).
+        # Hidden buttons get their word back (otherwise 'Paste' would appear without its word while there is room
+        # enough: pas_knoppen runs again as soon as the buttons change, see bouw_pad).
         for k in self.balk_knoppen:
             if k.isHidden():
                 k.setText(k.property("volle_tekst") or "")
+
+    def vul_app_menu(self) -> None:
+        """The ≡ menu: what has no button of its own, with its shortcut."""
+        m = self.app_menu
+        m.clear()
+        in_map = not self.in_prullenbak and not self.in_computer
+        schrijfbaar = in_map and os.access(self.huidig, os.W_OK)
+
+        def actie(tekst: str, doe, toets: str = "", aan: bool = True, vink: bool | None = None) -> None:
+            a = m.addAction(tekst)
+            if toets:
+                a.setShortcut(QKeySequence(toets))
+            a.setEnabled(aan)
+            if vink is not None:
+                a.setCheckable(True)
+                a.setChecked(vink)
+            a.triggered.connect(lambda _c=False: doe())
+
+        actie(t("Nieuwe map", "New folder"), self.nieuwe_map, "Ctrl+Shift+N", schrijfbaar)
+        actie(t("Nieuw tekstbestand", "New text file"), self.nieuw_tekstbestand, "", schrijfbaar)
+        actie(t("Plakken", "Paste"), self.plak, "Ctrl+V", schrijfbaar and not self.plak_knop.isHidden())
+        m.addSeparator()
+        actie(t("Verborgen bestanden tonen", "Show hidden files"), self.wissel_verborgen, "Ctrl+H", True, self.verborgen)
+        actie(t("Vernieuwen", "Refresh"), self.ververs, "F5")
+        m.addSeparator()
+        actie(t("Deze computer", "This computer"), self.open_computer)
+        actie(t("Prullenbak", "Trash"), self.open_prullenbak)
 
     def event(self, e) -> bool:
         if e.type() == QEvent.Type.WindowActivate:

@@ -491,7 +491,11 @@ class Venster(QWidget):
     pagina_gekozen = Signal(str)
 
     def __init__(self, naam: str, titel_tekst: str = "", zoeken: str = "", inhoud: QWidget | None = None,
-                 maat: tuple[int, int] = (1120, 760), minimum: tuple[int, int] = (920, 600), tabs: bool = False):
+                 maat: tuple[int, int] = (1120, 760), minimum: tuple[int, int] = (920, 600), tabs: bool = False,
+                 kopbalk: bool = False):
+        """tabs=True: the pages as tabs in a top row, no sidebar. kopbalk=True (step 3, Files): one top row over
+        the whole width (≡, then kop_links, kop_midden in the middle, rechts), the sidebar under it without the app
+        name, and a thin status line at the bottom (status_lay)."""
         super().__init__()
         self.tabs: Segment | None = None
         self.app_menu: QMenu | None = None   # the ≡ menu (tabs mode); not 'menu': some apps have a method by that name
@@ -509,9 +513,12 @@ class Venster(QWidget):
         self.zij.setObjectName("zijkant")
         self.zij.setFixedWidth(bugos_ui.px(ZIJBALK_BREEDTE))   # groeit mee met grote letters (U136)
         self.zij_lay = QVBoxLayout(self.zij)
-        self.zij_lay.setContentsMargins(14, 22, 14, 14)
         self.zij_lay.setSpacing(10)
-        self.zij_lay.addWidget(app_kop(naam))
+        if kopbalk:
+            self.zij_lay.setContentsMargins(10, 12, 10, 10)
+        else:
+            self.zij_lay.setContentsMargins(14, 22, 14, 14)
+            self.zij_lay.addWidget(app_kop(naam))
         self.zoekveld = None
         if zoeken:
             self.zoekveld = Zoekveld(zoeken)   # 36 px, zoals elk invoerveld (groeit mee met grote letters)
@@ -558,6 +565,43 @@ class Venster(QWidget):
             rooster.setColumnStretch(2, 1)
             kolom.addWidget(balk)
             kolom.addWidget(self.inhoud, 1)
+            hoofd.addLayout(kolom, 1)
+        elif kopbalk:
+            kolom = QVBoxLayout()
+            kolom.setContentsMargins(0, 0, 0, 0)
+            kolom.setSpacing(0)
+            balk = QWidget()
+            balk.setObjectName("vensterkop")
+            rooster = QGridLayout(balk)
+            rooster.setContentsMargins(8, 5, 10, 5)
+            rooster.setHorizontalSpacing(12)
+            self.kop_links = QHBoxLayout()
+            self.kop_links.setSpacing(2)
+            self.app_menu = QMenu(self)
+            self.k_menu = menu_knop(self.app_menu)
+            self.kop_links.addWidget(self.k_menu)
+            self.kop_links.addSpacing(6)
+            rooster.addLayout(self.kop_links, 0, 0)
+            self.kop_midden = QHBoxLayout()
+            rooster.addLayout(self.kop_midden, 0, 1, Qt.AlignmentFlag.AlignCenter)
+            self.rechts = QHBoxLayout()
+            self.rechts.setSpacing(4)
+            self.rechts.addStretch(1)
+            rooster.addLayout(self.rechts, 0, 2)
+            rooster.setColumnStretch(0, 1)
+            rooster.setColumnStretch(2, 1)
+            kolom.addWidget(balk)
+            midden = QHBoxLayout()
+            midden.setSpacing(0)
+            midden.addWidget(self.zij)
+            midden.addWidget(self.inhoud, 1)
+            kolom.addLayout(midden, 1)
+            self.statusregel = QWidget()
+            self.statusregel.setObjectName("statusregel")
+            self.status_lay = QHBoxLayout(self.statusregel)
+            self.status_lay.setContentsMargins(14, 4, 14, 4)
+            self.status_lay.setSpacing(16)
+            kolom.addWidget(self.statusregel)
             hoofd.addLayout(kolom, 1)
         else:
             hoofd.addWidget(self.zij)

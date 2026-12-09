@@ -58,12 +58,12 @@ class RechtsKlik(QObject):
 
 def stijl() -> str:
     return schaal_css(f"""
-QFrame#pad {{ background: {K['vlak']}; border: 1px solid {K['rand']}; border-radius: 8px; }}
-QPushButton#kruimel {{ background: transparent; border: none; border-radius: 8px; padding: 6px 8px;
-    font-size: 14px; color: {K['tekst2']}; }}
+QFrame#pad {{ background: transparent; border: none; }}
+QPushButton#kruimel {{ background: transparent; border: none; border-radius: 8px; padding: 4px 6px;
+    font-size: 13px; color: {K['tekst2']}; }}
 QPushButton#kruimel:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
 QPushButton#kruimel[laatste="true"] {{ color: {K['tekst']}; font-weight: 600; }}
-QPushButton#kruimel:focus {{ border: 2px solid {K['accent']}; padding: 4px 6px; }}
+QPushButton#kruimel:focus {{ border: 2px solid {K['accent']}; padding: 2px 4px; }}
 QListView#tegels {{ background: transparent; border: none; outline: 0; }}
 QWidget#computer_binnen {{ background: transparent; }}
 QFrame#kaart {{ background: {K['vlak']}; border: 1px solid {K['rand']}; border-radius: 12px; }}

@@ -213,7 +213,7 @@ class Voorbeelden(QObject):
 # ================================================================ tekenen ===
 
 def teken_map(p: QPainter, r: QRectF, teken: str = "") -> None:
-    """Een zachte BugOS-map in een rustige tint (met eventueel een tekentje erop, zoals bij Documenten).
+    """Een BugOS-map in twee lagen grijs (step 3 design), met eventueel een tekentje erop, zoals bij Documenten.
 
     In lagen, van achter naar voor: een zachte schaduw, de achterkant met het lipje, een vel papier dat er net
     uitsteekt, en de voorkant met een verloop en een lichte rand bovenaan."""
@@ -361,13 +361,11 @@ class TegelTekenaar(QStyledItemDelegate):
         gekozen = bool(optie.state & QStyle.StateFlag.State_Selected)
         boven = bool(optie.state & QStyle.StateFlag.State_MouseOver)
         if gekozen or boven:
-            # Gekozen: zacht rood met een rood randje, net als de gekozen plek in de zijbalk. Eronder: grijs.
+            # Chosen: a calm grey surface, like the chosen place in the sidebar (step 3 design). Under the mouse:
+            # a lighter grey.
             vak = QPainterPath()
-            vak.addRoundedRect(r, 14, 14)
-            p.fillPath(vak, QColor(K["accent_zacht"] if gekozen else K["knop"]))
-            if gekozen:
-                p.setPen(QPen(QColor(K["accent_lijn"]), 1.2))
-                p.drawPath(vak)
+            vak.addRoundedRect(r, 10, 10)
+            p.fillPath(vak, QColor(K["knop_hover"] if gekozen else K["knop"]))
         pad = index.data(PAD_ROL) or ""
         is_map = os.path.isdir(pad)
         plek = QRectF(r.left() + 14, r.top() + 10, r.width() - 28, 92)

@@ -54,7 +54,7 @@ KLEUREN = {
         "accent_zacht": "#FDE9E9", "accent_lijn": "#F3B7BB", "goed": "#0E7A48", "goed_zacht": "#E3F5EC",
         "let_op": "#8F5600", "let_op_zacht": "#FFF3DC", "fout": "#C8213A", "fout_zacht": "#FDE8EA",
         "schaduw": "rgba(22,23,28,0.06)", "knop": "#F1EEEE", "knop_hover": "#E8E4E4", "schuif_uit": "#8E8888",
-        "map_voor": "#EFC3C7", "map_achter": "#DDA2A8", "map_teken": "#8C3A43",
+        "map_voor": "#D6D2D4", "map_achter": "#BDB8BB", "map_teken": "#5D6270",
         # Hoofdknoppen: wit op rood haalt 4,5:1; gekozen tekst op accent_zacht ook (U273).
         "knop_hoofd": "#DE2F3E", "knop_hoofd_hover": "#C82434", "accent_gekozen": "#C82434",
     },
@@ -65,7 +65,7 @@ KLEUREN = {
         "accent_zacht": "#3A1C22", "accent_lijn": "#6A2A33", "goed": "#3FD17F", "goed_zacht": "#13291D",
         "let_op": "#F2B544", "let_op_zacht": "#2F2612", "fout": "#FF6B70", "fout_zacht": "#36181C",
         "schaduw": "rgba(0,0,0,0.35)", "knop": "#262930", "knop_hover": "#2F333B", "schuif_uit": "#70757F",
-        "map_voor": "#67404A", "map_achter": "#7C4F59", "map_teken": "#F5DCE0",
+        "map_voor": "#525763", "map_achter": "#41454F", "map_teken": "#D5D8DF",
         # In het donker is het accent lichter (voor rode tekst); de hoofdknop is donkerder, zodat wit erop 4,5:1
         # haalt, en wordt bij aanwijzen nog donkerder (U273).
         "knop_hoofd": "#D02C3C", "knop_hoofd_hover": "#BC2434", "accent_gekozen": "#F5606E",
@@ -268,6 +268,10 @@ QListWidget#zijbalk::item {{ padding: 7px 10px; border-radius: 8px; margin: 1px 
 QListWidget#zijbalk::item:hover {{ background: {k['knop']}; color: {k['tekst']}; }}
 QListWidget#zijbalk::item:selected {{ background: {k['knop']}; color: {k['tekst']}; font-weight: 600; }}
 QWidget#zijkant {{ background: {k['zijbalk']}; border: none; }}
+/* Venster(kopbalk=True), step 3: one top row over the whole width and a thin status line at the bottom. */
+QWidget#vensterkop {{ background: {k['vlak']}; border: none; border-bottom: 1px solid {k['rand']}; }}
+QWidget#statusregel {{ background: {k['vlak']}; border: none; border-top: 1px solid {k['rand']}; }}
+QWidget#statusregel QLabel {{ color: {k['tekst3']}; font-size: 12px; }}
 
 QProgressBar {{ background: {k['knop']}; border: none; border-radius: 3px; min-height: 6px; max-height: 6px;
   color: transparent; text-align: center; }}
