@@ -27,18 +27,23 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_fotos as fo  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_ui import (CONFIG, K, Banner, Knop, label, lijn_icoon, maak_app, ronde_knop, start, t,  # noqa: E402
-                      uitvoeren, vraag_ja)
+from bugos_ui import (CONFIG, K, Banner, Knop, label, lijn_icoon, maak_app, menu_knop, ronde_knop, start,  # noqa: E402
+                      t, uitvoeren, vraag_ja)
 from PySide6.QtCore import (QBuffer, QDateTime, QEvent, QFile, QFileSystemWatcher, QIODevice, QLocale,  # noqa: E402
                             QMimeData, QPointF, QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QIcon, QImage, QImageReader, QImageWriter, QKeySequence, QMovie,  # noqa: E402
                            QPainter, QPen, QPixmap, QTransform)
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout,  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGraphicsOpacityEffect, QHBoxLayout,  # noqa: E402
                                QListWidget, QListWidgetItem, QMenu, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 INSTELLINGEN = CONFIG / "fotos.json"
 STANDAARD = {"strook": True, "info": False}
 DUIM = 64   # de plaatjes in de strook onderin
+
+
+def podium_kleur() -> QColor:
+    """The photo gets the whole space on a dark background (step 8 design), in light mode too."""
+    return QColor("#0C0D10" if bugos_ui.DONKER else "#17181C")
 
 
 def appnaam() -> str:
@@ -125,8 +130,9 @@ class Beeld(QWidget):
         self._grip: tuple | None = None  # dragging the crop: (handle, start position, crop at the start)
         self.pijl_links = ronde_knop("links", t("Vorige foto (pijl links)", "Previous photo (left arrow)"))
         self.pijl_rechts = ronde_knop("rechts", t("Volgende foto (pijl rechts)", "Next photo (right arrow)"))
-        for k, sig in ((self.pijl_links, self.vorige), (self.pijl_rechts, self.volgende)):
+        for k, sig, ic in ((self.pijl_links, self.vorige, "links"), (self.pijl_rechts, self.volgende, "rechts")):
             k.setParent(self)
+            k.setIcon(lijn_icoon(ic, "#EDEEF1", 20, gekozen=None))   # light on the dark round button
             k.setObjectName("pijl")
             k.setFixedSize(bugos_ui.px(44), bugos_ui.px(44))
             k.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -217,10 +223,10 @@ class Beeld(QWidget):
     # ----------------------------------------------------------------------------------------------- tekenen
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor("#000000") if self.donker else QColor(K["achter"]))
+        p.fillRect(self.rect(), QColor("#000000") if self.donker else podium_kleur())
         if self.pix is None:
             if self.melding:
-                p.setPen(QColor("#FFFFFF") if self.donker else QColor(K["tekst2"]))
+                p.setPen(QColor("#E8E9EC"))
                 f = p.font()
                 f.setPixelSize(bugos_ui.px(15))
                 p.setFont(f)
@@ -417,13 +423,22 @@ class Fotos(QWidget):
         self.boven = QFrame()
         self.boven.setObjectName("boven")
         bl = QHBoxLayout(self.boven)
-        bl.setContentsMargins(16, 6, 10, 6)
+        bl.setContentsMargins(8, 6, 10, 6)
         bl.setSpacing(4)
-        self.naam = label("", "kop3", wrap=False)
+        self.menu = QMenu(self)
+        self.menu.aboutToShow.connect(lambda: self._vul_menu(self.menu))
+        self.k_meer = menu_knop(self.menu)
+        bl.addWidget(self.k_meer)
+        appnaam_label = label(appnaam(), "", wrap=False)
+        appnaam_label.setObjectName("appnaam_klein")
+        bl.addWidget(appnaam_label)
+        bl.addStretch(1)
+        self.naam = label("", "", wrap=False)
         self.naam.setObjectName("naam")
+        self.punt = label("·", "klein", wrap=False)
         self.teller = label("", "klein", wrap=False)
         bl.addWidget(self.naam, 0)
-        bl.addSpacing(10)
+        bl.addWidget(self.punt, 0)
         bl.addWidget(self.teller, 0)
         bl.addStretch(1)
         self.k_uit = ronde_knop("uitzoomen", t("Uitzoomen (-)", "Zoom out (-)"), klein=True)
@@ -452,23 +467,40 @@ class Fotos(QWidget):
         self.k_info = ronde_knop("info", t("Gegevens van de foto (i)", "Photo details (i)"), klein=True)
         self.k_info.setCheckable(True)
         self.k_info.clicked.connect(lambda aan: self.zet("info", aan))
-        self.k_meer = ronde_knop("meer", t("Meer", "More"), klein=True)
-        self.k_meer.clicked.connect(self._meer_menu)
-        # De knoppen voor een foto (zonder foto open: weg, alleen 'Meer' blijft).
-        self.fotoknoppen = QWidget()
+        self.k_vol = ronde_knop("vol_scherm", t("Volledig scherm (F11)", "Full screen (F11)"), klein=True)
+        self.k_vol.clicked.connect(self.wissel_vol_scherm)
+        self.k_weg.setIcon(lijn_icoon("prullenbak", "accent", 20, gekozen=None))
+        bl.addWidget(self.k_info)
+        # The buttons for a photo float in one small bar over the photo, and fade when the mouse stands still.
+        self.fotoknoppen = QFrame()
+        self.fotoknoppen.setObjectName("zweefbalk")
         fl = QHBoxLayout(self.fotoknoppen)
-        fl.setContentsMargins(0, 0, 0, 0)
-        fl.setSpacing(4)
+        fl.setContentsMargins(6, 4, 6, 4)
+        fl.setSpacing(2)
+
+        def streep() -> None:
+            lijn_ = QFrame()
+            lijn_.setObjectName("zweefstreep")
+            lijn_.setFixedSize(1, bugos_ui.px(20))
+            fl.addSpacing(4)
+            fl.addWidget(lijn_)
+            fl.addSpacing(4)
+
         for w in (self.k_uit, self.k_zoom, self.k_in):
             fl.addWidget(w)
-        fl.addSpacing(10)
-        for w in (self.k_links, self.k_rechts, self.k_crop, self.k_compare, self.k_weg, self.k_info):
+        streep()
+        for w in (self.k_links, self.k_rechts, self.k_crop, self.k_compare):
             fl.addWidget(w)
-        bl.addWidget(self.fotoknoppen)
-        bl.addWidget(self.k_meer)
+        streep()
+        for w in (self.k_vol, self.k_weg):
+            fl.addWidget(w)
         for w in (self.k_uit, self.k_zoom, self.k_in, self.k_links, self.k_rechts, self.k_crop, self.k_compare, self.k_weg,
-                  self.k_info, self.k_meer):
+                  self.k_info, self.k_meer, self.k_vol):
             w.setFocusPolicy(Qt.FocusPolicy.TabFocus)   # klikken geeft ze geen focus: de pijltoetsen blijven bij de foto
+        self.zweef_effect = QGraphicsOpacityEffect(self.fotoknoppen)
+        self.zweef_effect.setOpacity(1.0)
+        self.fotoknoppen.setGraphicsEffect(self.zweef_effect)
+        self._zweef_klok = QTimer(self, singleShot=True, interval=2500, timeout=self._zweef_weg)
         lay.addWidget(self.boven)
         self.cropbar = self._make_crop_bar()
         lay.addWidget(self.cropbar)
@@ -508,6 +540,10 @@ class Fotos(QWidget):
         bv.setSpacing(2)
         bv.addWidget(self.beeld, 1)
         bv.addWidget(self.beeld2, 1)
+        self.fotoknoppen.setParent(self.beeldvak)
+        self.beeldvak.installEventFilter(self)
+        for b in (self.beeld, self.beeld2):
+            b.installEventFilter(self)
         self.stapel.addWidget(self.leeg)
         self.stapel.addWidget(self.beeldvak)
         midden.addWidget(self.stapel, 1)
@@ -569,29 +605,29 @@ class Fotos(QWidget):
         f.setObjectName("info")
         f.setFixedWidth(bugos_ui.px(290))
         lay = QVBoxLayout(f)
-        lay.setContentsMargins(18, 16, 18, 16)
-        lay.setSpacing(4)
+        lay.setContentsMargins(18, 18, 18, 18)
+        lay.setSpacing(2)
         lay.addWidget(label(t("Gegevens", "Details"), "kop3", wrap=False))
-        lay.addSpacing(8)
-        self.info_velden: dict[str, object] = {}
-        rooster = QGridLayout()
-        rooster.setVerticalSpacing(10)
-        rooster.setHorizontalSpacing(10)
-        for i, (sleutel, naam) in enumerate((("naam", t("Naam", "Name")), ("datum", t("Gemaakt op", "Taken on")),
-                                            ("camera", t("Camera", "Camera")), ("maat", t("Afmetingen", "Dimensions")),
-                                            ("grootte", t("Grootte", "Size")), ("map", t("Map", "Folder")))):
-            kop = label(naam, "klein", wrap=False)
-            waarde = label("", wrap=True, kopieerbaar=True)
-            rooster.addWidget(kop, i, 0, Qt.AlignmentFlag.AlignTop)
-            rooster.addWidget(waarde, i, 1)
-            self.info_velden[sleutel] = (kop, waarde)
-        rooster.setColumnStretch(1, 1)
-        lay.addLayout(rooster)
         lay.addSpacing(10)
-        toon = Knop(t("Tonen in Bestanden", "Show in Files"), "rand", "lijn:map")
-        toon.clicked.connect(self.toon_in_bestanden)
-        lay.addWidget(toon, 0, Qt.AlignmentFlag.AlignLeft)
+        self.info_velden: dict[str, object] = {}
+        for sleutel, naam in (("naam", t("Naam", "Name")), ("datum", t("Gemaakt op", "Taken on")),
+                              ("maat", t("Afmetingen", "Dimensions")), ("grootte", t("Grootte", "Size")),
+                              ("camera", t("Camera", "Camera")), ("map", t("Map", "Folder"))):
+            kop = label(naam, "klein", wrap=False)
+            kop.setObjectName("infokop")
+            waarde = label("", wrap=True, kopieerbaar=True)
+            lay.addWidget(kop)
+            lay.addWidget(waarde)
+            lay.addSpacing(8)
+            self.info_velden[sleutel] = (kop, waarde)
         lay.addStretch(1)
+        achter = Knop(t("Als achtergrond instellen", "Set as background"), "rand")
+        achter.clicked.connect(self.als_achtergrond)
+        toon = Knop(t("Tonen in Bestanden", "Show in Files"), "rand")
+        toon.clicked.connect(self.toon_in_bestanden)
+        for k in (achter, toon):
+            lay.addSpacing(6)
+            lay.addWidget(k)
         return f
 
     def _actie(self, toetsen, doe) -> QAction:
@@ -631,11 +667,16 @@ class Fotos(QWidget):
         self.setStyleSheet(f"""
             QWidget#fotos {{ background: {K['achter']}; }}
             QFrame#boven {{ background: {K['vlak']}; border-bottom: 1px solid {K['rand']}; }}
+            QLabel#appnaam_klein, QLabel#naam {{ font-weight: 600; }}
             QFrame#info {{ background: {K['vlak']}; border-left: 1px solid {K['rand']}; }}
-            QListWidget#strook {{ background: {K['vlak']}; border: none; border-top: 1px solid {K['rand']};
-                padding: 4px 8px; }}
-            QListWidget#strook::item {{ border-radius: 8px; padding: 2px; }}
-            QListWidget#strook::item:selected {{ background: {K['accent_zacht']}; border: 2px solid {K['accent']}; }}
+            QLabel#infokop {{ color: {K['tekst3']}; }}
+            QListWidget#strook {{ background: {podium_kleur().name()}; border: none;
+                border-top: 1px solid {'#23252B' if bugos_ui.DONKER else '#26282E'}; padding: 6px 8px; }}
+            QListWidget#strook::item {{ border-radius: 8px; padding: 2px; border: 2px solid transparent; }}
+            QListWidget#strook::item:hover {{ border-color: #4A4E58; }}
+            QListWidget#strook::item:selected {{ background: transparent; border: 2px solid {K['accent']}; }}
+            QFrame#zweefbalk {{ background: {K['vlak']}; border: 1px solid {K['rand']}; border-radius: 12px; }}
+            QFrame#zweefstreep {{ background: {K['rand']}; }}
             QPushButton#zoomknop {{ background: transparent; border: none; border-radius: 8px; padding: 4px 8px;
                 color: {K['tekst2']}; min-width: {bugos_ui.px(54)}px; }}
             QPushButton#zoomknop:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
@@ -644,9 +685,9 @@ class Fotos(QWidget):
             QPushButton#vorm:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
             QPushButton#vorm:checked {{ background: {K['accent_zacht']}; color: {K['accent_gekozen']};
                 border-color: {K['accent_lijn']}; }}
-            QPushButton#pijl {{ background: {K['vlak']}; border: 1px solid {K['rand']};
+            QPushButton#pijl {{ background: rgba(28, 30, 36, 0.72); border: 1px solid rgba(255, 255, 255, 0.10);
                 border-radius: {bugos_ui.px(22)}px; }}
-            QPushButton#pijl:hover {{ background: {K['knop']}; }}
+            QPushButton#pijl:hover {{ background: rgba(48, 51, 60, 0.9); }}
         """)
         self.banner.thema_veranderd()
         self.beeld.update()
@@ -806,7 +847,10 @@ class Fotos(QWidget):
         self.k_compare.setEnabled(heeft and len(self.lijst) > 1)
         self.k_compare.setChecked(self.pad2 is not None)
         self.k_weg.setEnabled(heeft)
-        self.fotoknoppen.setVisible(heeft)
+        self.k_vol.setEnabled(heeft)
+        self.fotoknoppen.setVisible(heeft and self.beeld.crop is None)
+        self.k_info.setVisible(heeft)
+        self.punt.setVisible(heeft and bool(self.teller.text()))
         self.k_info.setChecked(self.inst["info"])
         cropping = self.beeld.crop is not None
         self.a_crop_save.setEnabled(cropping)
@@ -823,11 +867,38 @@ class Fotos(QWidget):
             self.beeld2.pijl_links.setVisible(j > 0)
             self.beeld2.pijl_rechts.setVisible(0 <= j < len(self.lijst) - 1)
 
+    def _zweef_plaats(self) -> None:
+        """The floating bar: in the middle, a little above the bottom of the photo."""
+        b = self.fotoknoppen
+        b.adjustSize()
+        vak = self.beeldvak.rect()
+        b.move(vak.x() + (vak.width() - b.width()) // 2, vak.bottom() - b.height() - bugos_ui.px(16))
+        b.raise_()
+
+    def _zweef_toon(self) -> None:
+        self.zweef_effect.setOpacity(1.0)
+        self._zweef_klok.start()
+
+    def _zweef_weg(self) -> None:
+        """The mouse stood still for a moment: the bar fades, so you see only the photo."""
+        if self.fotoknoppen.underMouse() or self.menu.isVisible():
+            self._zweef_klok.start()
+            return
+        self.zweef_effect.setOpacity(0.0)
+
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802 (Qt name)
+        if obj is self.beeldvak and e.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+            self._zweef_plaats()
+        elif e.type() in (QEvent.Type.MouseMove, QEvent.Type.Enter, QEvent.Type.Wheel):
+            self._zweef_toon()
+        return False
+
     def _zoom_bij(self) -> None:
         if self.beeld.pix is None:
             self.k_zoom.setText("")
             return
         self.k_zoom.setText(f"{round(self.beeld.zoom() * 100)} %")
+        self._zweef_plaats()
 
     # --------------------------------------------------------------------------------------------- de map
     def herlees_map(self) -> None:
@@ -1350,6 +1421,12 @@ class Fotos(QWidget):
 
     def _meer_menu(self) -> None:
         menu = QMenu(self)
+        self._vul_menu(menu)
+        menu.exec(self.k_meer.mapToGlobal(self.k_meer.rect().bottomLeft()))
+
+    def _vul_menu(self, menu: QMenu) -> None:
+        """The ≡ menu: open, show, copy, print, background, crop, compare, full screen, the filmstrip."""
+        menu.clear()
 
         def actie(icoon: str | None, tekst: str, doe, aan: bool = True, vink: bool | None = None) -> None:
             a = menu.addAction(lijn_icoon(icoon, "tekst", 18) if icoon else QIcon(), tekst)
@@ -1373,7 +1450,8 @@ class Fotos(QWidget):
         actie("vol_scherm", t("Volledig scherm (F11)", "Full screen (F11)"), self.wissel_vol_scherm, heeft)
         actie(None, t("Strook met foto's", "Filmstrip"), lambda: self.zet("strook", not self.inst["strook"]),
               vink=self.inst["strook"])
-        menu.exec(self.k_meer.mapToGlobal(self.k_meer.rect().bottomLeft()))
+        actie(None, t("Gegevens (i)", "Details (i)"), lambda: self.zet("info", not self.inst["info"]),
+              vink=self.inst["info"])
 
     def toon_in_bestanden(self) -> None:
         start("bugos-files", str(self.pad) if self.pad else str(afbeeldingen()))
