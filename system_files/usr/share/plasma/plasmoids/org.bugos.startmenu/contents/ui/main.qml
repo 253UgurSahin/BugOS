@@ -82,33 +82,104 @@ PlasmoidItem {
         }
     ]
 
-    compactRepresentation: MouseArea {
-        id: knop
-        hoverEnabled: true
-        activeFocusOnTab: true
-        Accessible.name: "Start"
-        Accessible.role: Accessible.Button
-        // Bij het indrukken sluit Plasma een open menu al (de focus gaat weg): onthoud hoe het was, anders gaat het bij
-        // het loslaten meteen weer open en kun je het met de knop nooit sluiten (U203).
-        property bool wasOpen: false
-        onPressed: wasOpen = root.expanded
-        onClicked: root.expanded = !wasOpen
-        Keys.onReturnPressed: root.expanded = !root.expanded
-        Keys.onEnterPressed: root.expanded = !root.expanded
-        Keys.onSpacePressed: root.expanded = !root.expanded
-        Layout.minimumWidth: Kirigami.Units.iconSizes.medium
+    // Search next to Start (step 6): "vak" a search field, "knop" a round search button, "uit" none
+    // (Settings > Appearance > Taskbar, through bugos-panel; contents/config/main.xml). On a vertical taskbar there is
+    // no room: only Start. Both open the menu, whose search field has the cursor (StartMenu.terugNaarBegin), so
+    // typing searches at once.
+    readonly property bool liggend: Plasmoid.formFactor !== PlasmaCore.Types.Vertical
+    readonly property string zoeken: liggend ? (Plasmoid.configuration.zoeken || "vak") : "uit"
+
+    compactRepresentation: RowLayout {
+        id: compact
+        spacing: Kirigami.Units.smallSpacing
+        Layout.minimumWidth: implicitWidth
         Layout.minimumHeight: Kirigami.Units.iconSizes.medium
-        // Even groot als de app-tegels ernaast (die tekent de takenlijst op ~32 px).
-        // Zonder roundToIconSize: false rondt Kirigami de ~28 px ruimte af naar 22,
-        // en dan wordt het lieveheersbeestje maar 16 x 20 px: veel kleiner dan de tegels.
-        Kirigami.Icon {
-            anchors.centerIn: parent
-            readonly property int maat: Math.min(Kirigami.Units.iconSizes.medium, parent.width, parent.height)
-            width: maat
-            height: maat
-            roundToIconSize: false
-            source: "bugos-logo"
-            active: knop.containsMouse || root.expanded || knop.activeFocus
+
+        MouseArea {
+            id: knop
+            Layout.fillHeight: true
+            Layout.preferredWidth: root.liggend ? height : Kirigami.Units.iconSizes.medium
+            Layout.fillWidth: !root.liggend
+            Layout.minimumWidth: Kirigami.Units.iconSizes.medium
+            hoverEnabled: true
+            activeFocusOnTab: true
+            Accessible.name: "Start"
+            Accessible.role: Accessible.Button
+            // Bij het indrukken sluit Plasma een open menu al (de focus gaat weg): onthoud hoe het was, anders gaat het bij
+            // het loslaten meteen weer open en kun je het met de knop nooit sluiten (U203).
+            property bool wasOpen: false
+            onPressed: wasOpen = root.expanded
+            onClicked: root.expanded = !wasOpen
+            Keys.onReturnPressed: root.expanded = !root.expanded
+            Keys.onEnterPressed: root.expanded = !root.expanded
+            Keys.onSpacePressed: root.expanded = !root.expanded
+            // Zonder roundToIconSize: false rondt Kirigami de ~28 px ruimte af naar 22,
+            // en dan wordt het lieveheersbeestje maar 16 x 20 px: veel kleiner dan de tegels.
+            Kirigami.Icon {
+                anchors.centerIn: parent
+                readonly property int maat: Math.min(Kirigami.Units.iconSizes.medium, parent.width, parent.height)
+                width: maat
+                height: maat
+                roundToIconSize: false
+                source: "bugos-logo"
+                active: knop.containsMouse || root.expanded || knop.activeFocus
+            }
+        }
+
+        // The search field or round search button. A MouseArea like Start itself (same open/close rule, U203).
+        MouseArea {
+            id: zoekKnop
+            objectName: "zoekKnop"
+            visible: root.zoeken === "vak" || root.zoeken === "knop"
+            readonly property bool vak: root.zoeken === "vak"
+            Layout.alignment: Qt.AlignVCenter
+            Layout.preferredHeight: Math.round(compact.height * 0.72)
+            Layout.preferredWidth: vak ? Kirigami.Units.gridUnit * 10 : Layout.preferredHeight
+            hoverEnabled: true
+            activeFocusOnTab: true
+            Accessible.name: root.tr("Zoeken", "Search")
+            Accessible.role: Accessible.Button
+            property bool wasOpen: false
+            onPressed: wasOpen = root.expanded
+            onClicked: root.expanded = !wasOpen
+            Keys.onReturnPressed: root.expanded = !root.expanded
+            Keys.onEnterPressed: root.expanded = !root.expanded
+            Keys.onSpacePressed: root.expanded = !root.expanded
+            Rectangle {
+                anchors.fill: parent
+                radius: height / 2
+                color: Kirigami.Theme.textColor
+                opacity: zoekKnop.containsMouse || root.expanded ? 0.14 : 0.08
+                Behavior on opacity { NumberAnimation { duration: 120 } }
+            }
+            Rectangle {
+                anchors.fill: parent
+                radius: height / 2
+                color: "transparent"
+                border.width: zoekKnop.activeFocus ? 2 : 0
+                border.color: Kirigami.Theme.highlightColor
+            }
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: zoekKnop.vak ? Math.round(parent.height * 0.4) : 0
+                spacing: Kirigami.Units.smallSpacing * 2
+                Kirigami.Icon {
+                    Layout.alignment: zoekKnop.vak ? Qt.AlignVCenter : Qt.AlignCenter
+                    Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                    Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                    source: "edit-find"
+                    opacity: 0.75
+                }
+                Text {
+                    visible: zoekKnop.vak
+                    color: Kirigami.Theme.textColor
+                    font: Kirigami.Theme.defaultFont
+                    Layout.fillWidth: true
+                    text: root.tr("Zoeken", "Search")
+                    opacity: 0.75
+                    elide: Text.ElideRight
+                }
+            }
         }
     }
 

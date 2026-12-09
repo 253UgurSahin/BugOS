@@ -4,10 +4,10 @@
 
 var panel = new Panel;
 panel.location = "bottom";
-// Zoals Windows 11: een strakke balk over de hele breedte (niet zwevend), ~48 px hoog.
+// Step 6 of the redesign: the bar floats above the wallpaper, clear of the screen edge; ~48 px high.
 panel.height = 2 * Math.floor(gridUnit * 2.7 / 2);
 panel.hiding = "none";
-panel.floating = false;
+panel.floating = true;
 
 // Startknop: het BugOS-startmenu (het lieveheersbeestje). Alt+F1 opent het ook;
 // de Windows-toets werkt via Plasma zelf (het menu meldt zich als startmenu).

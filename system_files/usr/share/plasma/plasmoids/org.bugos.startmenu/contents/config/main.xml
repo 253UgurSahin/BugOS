@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Settings of the BugOS start button. Settings > Appearance > Taskbar changes them through bugos-panel. -->
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="General">
+    <!-- Search next to Start: "vak" (a search field), "knop" (a round search button) or "uit" (none). -->
+    <entry name="zoeken" type="String">
+      <default>vak</default>
+    </entry>
+  </group>
+</kcfg>
