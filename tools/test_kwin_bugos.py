@@ -154,6 +154,12 @@ def test_kwinrc() -> dict[str, dict[str, str]]:
                    "ButtonsOnRight": "IAX", "BorderSize": "None", "BorderSizeAuto": "false"}
           and (SYSTEM / "usr/share/aurorae/themes/BugOS/BugOSrc").is_file(),
           f"kwinrc: the BugOS title bar (Aurorae theme BugOS, buttons on the right IAX, no border) {deco}")
+    # Plasma writes the look-and-feel defaults into ~/.config/kdedefaults at every login, and that folder comes BEFORE
+    # /etc/xdg. So the look-and-feel package must say the same, or Breeze wins (2026-12: the installed 2026.12.08
+    # still had KDE's title bar).
+    lnf, _problemen = lees_kconfig(LNF)
+    klopt(lnf.get("kwinrc][org.kde.kdecoration2") == deco,
+          f"look-and-feel: [kwinrc][org.kde.kdecoration2] is the same as kwinrc ({lnf.get('kwinrc][org.kde.kdecoration2')})")
     return g
 
 

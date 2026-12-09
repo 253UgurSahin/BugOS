@@ -15,9 +15,12 @@ name=bugos
 LayoutName=bugos
 
 [kwinrc][org.kde.kdecoration2]
-library=org.kde.breeze
+library=org.kde.kwin.aurorae
+theme=__aurorae__svg__BugOS
 ButtonsOnLeft=
 ButtonsOnRight=IAX
+BorderSize=None
+BorderSizeAuto=false
 
 [Wallpaper]
 Image=bugos
