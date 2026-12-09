@@ -334,6 +334,21 @@ class NepOsd(QObject):
         self.getoond.emit()
 
 
+def kleur_lijnen(pm: QPixmap, kleur: str) -> QPixmap:
+    """Like kleurLijnen in shell/src/main.cpp: pixels in the light theme's line colour (#16171C, Breeze #232629) get
+    the given colour, with their own transparency."""
+    from PySide6.QtGui import QImage
+    doel = QColor("#" + kleur)
+    beeld = pm.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    for y in range(beeld.height()):
+        for x in range(beeld.width()):
+            p = beeld.pixelColor(x, y)
+            if p.alpha() and any(abs(p.red() - r) <= 10 and abs(p.green() - g) <= 10 and abs(p.blue() - bl) <= 10
+                                 for r, g, bl in ((0x16, 0x17, 0x1C), (0x23, 0x26, 0x29))):
+                beeld.setPixelColor(x, y, QColor(doel.red(), doel.green(), doel.blue(), p.alpha()))
+    return QPixmap.fromImage(beeld)
+
+
 class NepPictogram(QQuickImageProvider):
     """image://icon/<naam>: uit het BugOS-pictogramthema van de repo als het daar staat (mooiere schermafbeeldingen),
     anders een rood vlakje. melding:<n> (een beeld dat een melding als bytes meestuurde, shell/src/plaatjes.h): een
@@ -358,11 +373,13 @@ class NepPictogram(QQuickImageProvider):
             verf.drawEllipse(1, 1, b - 2, h - 2)
             verf.end()
             return pm
-        icoon = QIcon.fromTheme(id_.removesuffix("?wit"))
+        # The same options as Pictogram in shell/src/main.cpp: '?wit' and '?kleur=RRGGBB' (line icons light on dark).
+        naam, _, optie = id_.rpartition("?") if "?" in id_ else (id_, "", "")
+        icoon = QIcon.fromTheme(naam)
         if not icoon.isNull():
             pm = icoon.pixmap(b, h)
             if not pm.isNull():
-                return pm
+                return kleur_lijnen(pm, optie[6:]) if optie.startswith("kleur=") else pm
         pm = QPixmap(b, h)
         pm.fill(QColor("#DE2F3E"))
         return pm

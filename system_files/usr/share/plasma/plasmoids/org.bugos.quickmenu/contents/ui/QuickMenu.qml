@@ -28,7 +28,9 @@ Rectangle {
         property string naam: ""
         property bool wit: false
         // '?wit': de schil (bugos-shell, Pictogram in main.cpp) kleurt het pictogram dan wit, zonder shader.
-        source: naam === "" ? "" : "image://icon/" + naam + (wit ? "?wit" : "")
+        // '?kleur=': the lines in the menu's text colour (light on dark). The colour in the URL also makes a switch
+        // between light and dark load the icon again (a QML Image keeps a picture under its URL).
+        source: naam === "" ? "" : "image://icon/" + naam + (wit ? "?wit" : "?kleur=" + String(snel.tekst).slice(-6))
         sourceSize.width: width * 2
         sourceSize.height: height * 2
     }

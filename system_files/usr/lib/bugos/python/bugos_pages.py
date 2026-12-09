@@ -37,7 +37,8 @@ class SchijfKiezer(QWidget):
         self.groep = QButtonGroup(self)
         self.groep.buttonClicked.connect(lambda _: (setattr(self, "_kwijt", False), self.gewijzigd.emit()))
         self.leeg = Kaart(marge=22, ruimte=16, richting="h")
-        self.leeg.lay.addWidget(IcoonChip("drive-removable-media-usb", "grijs", 48))
+        # The same line icon as the drive cards below: it follows the text colour, so it also reads in dark mode.
+        self.leeg.lay.addWidget(IcoonChip("lijn:usb", "neutraal", 48, vol=False))
         blok = QVBoxLayout()
         blok.setSpacing(2)
         blok.addWidget(label(leeg_tekst, "kop3"))

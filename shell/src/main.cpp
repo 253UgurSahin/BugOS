@@ -55,6 +55,34 @@ static QIcon bestandIcoon(const QString &pad)
                                                                QIcon::fromTheme(QStringLiteral("text-x-generic"))));
 }
 
+// Line icons (BugOS and Breeze) draw their strokes in the light theme's text colour; KDE's icon loader recolours them
+// only when the KDE platform theme is loaded, and a QML Image keeps a loaded picture under its URL, so after switching
+// to dark the icons stayed black. 'naam?kleur=RRGGBB' paints exactly those pixels in the colour the menu asks for
+// (its own text colour), and the colour in the URL makes a theme switch load the icon again. Other colours (a red
+// accent, the light tile of an app icon) stay as they are.
+static bool isLijnkleur(QRgb p)
+{
+    static const QRgb lijnkleuren[] = {qRgb(0x16, 0x17, 0x1C), qRgb(0x23, 0x26, 0x29)};   // BugOS, Breeze
+    for (const QRgb k : lijnkleuren) {
+        if (qAbs(qRed(p) - qRed(k)) <= 10 && qAbs(qGreen(p) - qGreen(k)) <= 10 && qAbs(qBlue(p) - qBlue(k)) <= 10)
+            return true;
+    }
+    return false;
+}
+
+static void kleurLijnen(QPixmap &pm, const QColor &doel)
+{
+    QImage beeld = pm.toImage().convertToFormat(QImage::Format_ARGB32);
+    for (int y = 0; y < beeld.height(); ++y) {
+        auto *rij = reinterpret_cast<QRgb *>(beeld.scanLine(y));
+        for (int x = 0; x < beeld.width(); ++x) {
+            if (qAlpha(rij[x]) > 0 && isLijnkleur(rij[x]))
+                rij[x] = qRgba(doel.red(), doel.green(), doel.blue(), qAlpha(rij[x]));
+        }
+    }
+    pm = QPixmap::fromImage(beeld);
+}
+
 class Pictogram : public QQuickImageProvider
 {
 public:
@@ -69,10 +97,21 @@ public:
         const int h = gevraagd.height() > 0 ? gevraagd.height() : b;
         // 'naam?wit': hetzelfde pictogram in wit (op een rode knop die aan staat, in het snelmenu). Met QPainter en
         // niet met een shader-effect: dat tekent niets als Qt Quick zonder GPU draait.
+        // 'naam?kleur=RRGGBB': the line colour of a line icon (kleurLijnen, above).
         QString id = idMetOpties;
-        const bool wit = id.endsWith(QLatin1String("?wit"));
-        if (wit)
-            id.chop(4);
+        bool wit = false;
+        QColor lijn;
+        const int vraag = id.lastIndexOf(QLatin1Char('?'));
+        if (vraag >= 0) {
+            const QString optie = id.mid(vraag + 1);
+            if (optie == QLatin1String("wit")) {
+                wit = true;
+                id.truncate(vraag);
+            } else if (optie.startsWith(QLatin1String("kleur=")) && optie.size() == 12) {
+                lijn = QColor(QLatin1Char('#') + optie.mid(6));
+                id.truncate(vraag);
+            }
+        }
         // melding:<n>: een beeld dat een melding als bytes meestuurde (het meldingenportaal), uit het geheugen.
         if (Plaatjes::isPlaatje(id)) {
             const QImage beeld = Plaatjes::haal(id);
@@ -94,6 +133,8 @@ public:
             QPainter verf(&pm);
             verf.setCompositionMode(QPainter::CompositionMode_SourceIn);
             verf.fillRect(pm.rect(), Qt::white);
+        } else if (lijn.isValid() && !pm.isNull()) {
+            kleurLijnen(pm, lijn);
         }
         if (maat)
             *maat = pm.size();

@@ -247,7 +247,8 @@ LaagVenster {
                         required property string modelData
                         width: 16; height: 16
                         sourceSize.width: 32; sourceSize.height: 32
-                        source: "image://icon/" + modelData
+                        // Line icons in the taskbar's text colour (light on dark; Pictogram in main.cpp).
+                        source: "image://icon/" + modelData + "?kleur=" + String(paneel.r.o.tekst).slice(-6)
                     }
                 }
             }

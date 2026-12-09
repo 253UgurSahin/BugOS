@@ -733,7 +733,8 @@ Houder {
                     Layout.preferredWidth: 22; Layout.preferredHeight: 22
                     sourceSize.width: 44; sourceSize.height: 44
                     visible: osd.icoon !== ""
-                    source: visible ? "image://icon/" + osd.icoon : ""
+                    // A line icon (volume, brightness) in the text colour (Pictogram in main.cpp).
+                    source: visible ? "image://icon/" + osd.icoon + "?kleur=" + String(root.o.tekst).slice(-6) : ""
                 }
                 Text {
                     visible: osd.waarde < 0

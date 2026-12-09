@@ -382,5 +382,53 @@ klopt('wat === "instellingen" ? "start" : wat' in _qmain and "instelling:start" 
       and '"bugos-start-data --start instelling:")' not in _qmain,
       "B-23: het snelmenu opent Instellingen op de startpagina ('instelling:start')")
 
+# Dark mode (2026-12, user: "icons black in dark mode is not logical"): in bugos-shell the line icons ask for the
+# menu's text colour ('?kleur=', Pictogram in shell/src/main.cpp recolours them), so they are light on dark. The colour
+# is in the URL, so switching between light and dark loads them again. App and file icons keep their own colours.
+from PySide6.QtGui import QColor, QGuiApplication, QPalette  # noqa: E402
+
+_oud_palet = QGuiApplication.palette()
+_donker = QPalette(_oud_palet)
+for _rol, _kl in ((QPalette.ColorRole.Window, "#1C1E24"), (QPalette.ColorRole.WindowText, "#EDEEF1"),
+                  (QPalette.ColorRole.Base, "#1C1E24"), (QPalette.ColorRole.Text, "#EDEEF1")):
+    _donker.setColor(_rol, QColor(_kl))
+
+
+def _bronnen(pad: Path, eig: str, waarde) -> dict:
+    v = QQuickView()
+    v.setResizeMode(QQuickView.ResizeMode.SizeViewToRootObject)
+    v.setSource(QUrl.fromLocalFile(str(pad)))
+    v.rootObject().setProperty(eig, waarde)
+    v.show()
+    wacht(150)
+    uit = {}
+    alle, stapel_ = [], [v.rootObject()]
+    while stapel_:   # visual children too: Repeater and Loader items are not QObject children
+        it = stapel_.pop()
+        alle.append(it)
+        stapel_ += it.childItems()
+    for it in alle:
+        bron = it.property("source")
+        if it.metaObject().className().startswith("QQuickImage") and bron and "image://icon/" in bron.toString():
+            naam = bron.toString().split("image://icon/")[1]
+            uit[naam.split("?")[0]] = naam
+    v.close()
+    return uit
+
+
+QGuiApplication.setPalette(_donker)
+wacht(50)
+_qb = _bronnen(QML, "status", {"wifi": True, "bluetooth": False, "donker": True, "niet_storen": False,
+                               "nachtlicht": False, "spel": False, "volume": 50, "stil": False, "batterij": 70})
+_sb = _bronnen(_smpad, "gegevens", {"apps": [], "favorieten": [dict(_app("a.desktop", "A", "a"), icoon="bugos-files")],
+                                    "recent": [], "gebruiker": {"naam": "T"}})
+QGuiApplication.setPalette(_oud_palet)
+klopt(_qb.get("network-bluetooth", "").endswith("?kleur=edeef1") and _qb.get("network-wireless", "").endswith("?wit")
+      and _qb.get("configure", "").endswith("?kleur=edeef1"),
+      f"dark mode: quick menu line icons are drawn light, the icon on a red tile white ({_qb})")
+klopt(_sb.get("system-lock-screen", "").endswith("?kleur=edeef1") and _sb.get("edit-find", "").endswith("?kleur=edeef1")
+      and "?" not in _sb.get("bugos-files", "?"),
+      f"dark mode: start menu line icons are drawn light, app icons keep their colours ({_sb})")
+
 print(f"{fouten} fout(en).")
 sys.exit(1 if fouten else 0)

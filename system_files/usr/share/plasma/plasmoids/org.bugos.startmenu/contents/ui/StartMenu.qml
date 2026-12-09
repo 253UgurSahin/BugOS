@@ -25,7 +25,11 @@ Rectangle {
     // Hoe een pictogram getekend wordt (in Plasma: Kirigami.Icon).
     property Component icoonTekenaar: Image {
         property string naam: ""
-        source: naam === "" ? "" : (naam.indexOf("/") === 0 ? "file://" + naam : "image://icon/" + naam)
+        // A line icon (search, lock, power, pin...): its lines in the menu's text colour, so light on dark (bugos-shell,
+        // Pictogram in main.cpp). Not for app and file icons: their own colours stay.
+        property bool lijn: false
+        source: naam === "" ? "" : (naam.indexOf("/") === 0 ? "file://" + naam
+            : "image://icon/" + naam + (lijn ? "?kleur=" + String(menu.tekst).slice(-6) : ""))
         sourceSize.width: width
         sourceSize.height: height
         fillMode: Image.PreserveAspectFit
@@ -59,6 +63,9 @@ Rectangle {
     property string datumTekst: datum()
 
     function tr(nl, en) { return nederlands ? nl : en }
+    // Mark an icon from icoonTekenaar as a line icon (only the Image of bugos-shell has 'lijn'; Kirigami.Icon in
+    // Plasma recolours line icons itself).
+    function lijnIcoon(item) { if (item && item.hasOwnProperty("lijn")) item.lijn = true }
     // Kleine letters zonder accenten: 'izleyici' vindt 'İzleyici', 'cafe' vindt 'café' (zoals bugos-start-data) (U268)
     // Precies dezelfde regel als bugos-start-data (U280): NFKD, kleine letters, accenten weg, ß wordt ss, ς wordt σ
     function zoeksleutel(t) {
@@ -321,7 +328,7 @@ Rectangle {
                 width: 16
                 height: 16
                 sourceComponent: menu.icoonTekenaar
-                onLoaded: item.naam = "edit-find"
+                onLoaded: { item.naam = "edit-find"; menu.lijnIcoon(item) }
                 opacity: 0.55
             }
         }
@@ -794,7 +801,7 @@ Rectangle {
                 anchors.centerIn: parent
                 width: 18; height: 18
                 sourceComponent: menu.icoonTekenaar
-                onLoaded: item.naam = knop.icoon
+                onLoaded: { item.naam = knop.icoon; menu.lijnIcoon(item) }
             }
         }
     }
@@ -917,7 +924,13 @@ Rectangle {
                             Layout.preferredWidth: 18
                             Layout.preferredHeight: 18
                             sourceComponent: menu.icoonTekenaar
-                            onLoaded: item.naam = Qt.binding(() => keuze.modelData.icoon || "")
+                            onLoaded: {
+                                item.naam = Qt.binding(() => keuze.modelData.icoon || "")
+                                // Pin, unpin, uninstall and quarantine are line icons; open and the app's own actions
+                                // show the app icon.
+                                if (["start", "taakbalk", "verwijder", "quarantaine"].indexOf(keuze.modelData.soort) >= 0)
+                                    menu.lijnIcoon(item)
+                            }
                         }
                         Label {
                             text: keuze.modelData.tekst
@@ -1007,7 +1020,7 @@ Rectangle {
                         Layout.preferredWidth: 18
                         Layout.preferredHeight: 18
                         sourceComponent: menu.icoonTekenaar
-                        onLoaded: item.naam = aanUitKeuze.modelData.icoon
+                        onLoaded: { item.naam = aanUitKeuze.modelData.icoon; menu.lijnIcoon(item) }
                     }
                     Label {
                         text: aanUitKeuze.modelData.tekst
