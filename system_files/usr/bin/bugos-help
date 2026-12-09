@@ -286,11 +286,11 @@ TINT = {OK: "groen", LET_OP: "oranje", PROBLEEM: "rood", ONBEKEND: "grijs"}
 
 
 def venster() -> int:
-    from bugos_ui import (
-        K, Chip, Groep, IcoonChip, Kaart, Knop, label, maak_app, pagina, sectie, uitvoeren,
-    )
-    from PySide6.QtCore import QThread, QTimer, Signal
-    from PySide6.QtWidgets import QApplication, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
+    from bugos_ui import K, Knop, label, lijn_icoon, lijn_pixmap, maak_app, menu_knop, pagina, px, uitvoeren
+    from PySide6.QtCore import QRectF, QSize, Qt, QThread, QTimer, Signal
+    from PySide6.QtGui import QColor, QFont, QPainter, QPen
+    from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea,
+                                   QVBoxLayout, QWidget)
 
     class Klusje(QThread):
         """Iets traags (alles nakijken, een reparatie) op de achtergrond, zodat het venster niet vastloopt."""
@@ -308,51 +308,213 @@ def venster() -> int:
                 uitkomst = e
             self.klaar.emit(uitkomst)
 
+    class Ring(QWidget):
+        """The score at the top (step 10 design): a ring, green for what is fine, with '5/7' inside.
+
+        neutraal=True while checking: a quiet grey ring without a number."""
+
+        def __init__(self, goed: int = 0, totaal: int = 0, ernstig: bool = False, neutraal: bool = False):
+            super().__init__()
+            self.goed, self.totaal, self.ernstig, self.neutraal = goed, totaal, ernstig, neutraal
+            self.setFixedSize(px(72), px(72))
+            self.setAccessibleName(t("Bezig met nakijken", "Checking") if neutraal else f"{goed}/{totaal}")
+
+        def paintEvent(self, _e) -> None:  # noqa: N802
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            dik = px(6)
+            vak = QRectF(self.rect()).adjusted(dik / 2 + 1, dik / 2 + 1, -dik / 2 - 1, -dik / 2 - 1)
+            pen = QPen(QColor(K["rand"]), dik, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+            p.setPen(pen)
+            p.drawEllipse(vak)
+            if self.neutraal or not self.totaal:
+                return
+            deel = self.goed / self.totaal
+            rest = 1 - deel
+            if deel > 0:
+                pen.setColor(QColor(K["goed"]))
+                p.setPen(pen)
+                p.drawArc(vak, 90 * 16, -round(deel * 360 * 16))
+            if rest > 0:
+                # The part that is not fine, in amber (or red when something is really wrong), after a small gap.
+                pen.setColor(QColor(K["fout" if self.ernstig else "let_op"]))
+                p.setPen(pen)
+                gat = 14 * 16 if deel > 0 else 0
+                p.drawArc(vak, 90 * 16 - round(deel * 360 * 16) - gat, -max(16, round(rest * 360 * 16) - 2 * gat))
+            f = QFont(self.font())
+            f.setPixelSize(px(18))
+            f.setWeight(QFont.Weight.DemiBold)
+            p.setFont(f)
+            p.setPen(QColor(K["tekst"]))
+            p.drawText(QRectF(self.rect()), Qt.AlignmentFlag.AlignCenter, f"{self.goed}/{self.totaal}")
+
+    class Teken(QWidget):
+        """A line icon on a soft round spot in the colour of how it is going (amber, red, green)."""
+
+        def __init__(self, icoon: str, stand: str, maat: int = 36):
+            super().__init__()
+            self.icoon, self.stand = icoon, stand
+            self.setFixedSize(px(maat), px(maat))
+
+        def paintEvent(self, _e) -> None:  # noqa: N802
+            kleur = {PROBLEEM: "fout", LET_OP: "let_op", OK: "goed"}.get(self.stand, "tekst2")
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(K.get(kleur + "_zacht", K["knop"])))
+            p.drawEllipse(QRectF(self.rect()))
+            m = round(self.width() * 0.5)
+            x = (self.width() - m) / 2
+            dpr = self.devicePixelRatioF()
+            p.drawPixmap(QRectF(x, x, m, m), lijn_pixmap(self.icoon, K[kleur], int(m * dpr)), QRectF())
+
+    class Chipje(QLabel):
+        """A small grey pill with the name of something that was checked."""
+
+        def __init__(self, tekst: str, onbekend: bool):
+            super().__init__(tekst)
+            self.onbekend = onbekend
+            self.setContentsMargins(px(12), px(4), px(12), px(4))
+            self.thema_veranderd()
+
+        def thema_veranderd(self) -> None:
+            self.setStyleSheet(f"font-size: {px(12)}px; color: {K['tekst3' if self.onbekend else 'tekst2']};")
+
+        def paintEvent(self, e) -> None:  # noqa: N802
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(K["knop"]))
+            r = QRectF(self.rect())
+            p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+            p.end()
+            super().paintEvent(e)
+
+    class InOrde(QFrame):
+        """Everything that is fine, folded into one card: a tick, 'n things are fine' and small chips.
+        Click the top line to unfold it and read what was checked."""
+
+        def __init__(self, goed: list[Uitslag], onbekend: list[Uitslag]):
+            super().__init__()
+            self.setObjectName("inorde")
+            lay = QVBoxLayout(self)
+            lay.setContentsMargins(px(18), px(14), px(18), px(16))
+            lay.setSpacing(px(12))
+            self.kop = QPushButton()
+            self.kop.setObjectName("inordekop")
+            self.kop.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.kop.setCheckable(True)
+            kl = QHBoxLayout(self.kop)
+            kl.setContentsMargins(0, 0, 0, 0)
+            kl.setSpacing(px(10))
+            kl.addWidget(Teken("vink", OK, 22))
+            n = len(goed)
+            self.titel = label(t(f"{n} {'ding is' if n == 1 else 'dingen zijn'} in orde",
+                                 f"{n} {'thing is' if n == 1 else 'things are'} fine"), "kop3", wrap=False)
+            kl.addWidget(self.titel, 1)
+            self.pijl = QLabel()
+            kl.addWidget(self.pijl)
+            self.kop.setMinimumHeight(px(24))
+            self.kop.setAccessibleName(self.titel.text())
+            self.kop.toggled.connect(self.klap)
+            lay.addWidget(self.kop)
+            self.chips = QWidget()
+            cl = QHBoxLayout(self.chips)
+            cl.setContentsMargins(px(32), 0, 0, 0)
+            cl.setSpacing(px(6))
+            for u in goed + onbekend:
+                c = Chipje(u.naam, u.stand == ONBEKEND)
+                c.setToolTip(u.tekst)
+                cl.addWidget(c)
+            cl.addStretch(1)
+            lay.addWidget(self.chips)
+            self.details = QWidget()
+            dl = QVBoxLayout(self.details)
+            dl.setContentsMargins(px(32), 0, 0, 0)
+            dl.setSpacing(px(8))
+            for u in goed + onbekend:
+                r = QVBoxLayout()
+                r.setSpacing(0)
+                r.addWidget(label(u.naam, "rij"))
+                r.addWidget(label(u.tekst, "klein"))
+                dl.addLayout(r)
+            lay.addWidget(self.details)
+            self.klap(False)
+
+        def klap(self, open_: bool) -> None:
+            self.details.setVisible(open_)
+            self.chips.setVisible(not open_)
+            self.pijl.setPixmap(lijn_icoon("boven" if open_ else "onder", "tekst2", 16, gekozen=None).pixmap(QSize(16, 16)))
+
     class Hulp(QScrollArea):
         def __init__(self):
             super().__init__()
             self.setObjectName("venster")
             self.setWindowTitle(t("Er werkt iets niet", "Something is not working"))
-            self.resize(880, 760)
+            self.resize(px(640), px(680))
             self.setWidgetResizable(True)
-            w, lay = pagina()
+            w, lay = pagina((px(28), px(8), px(28), px(22)), px(12))
             self.setWidget(w)
             self.laatste: list[Uitslag] = []
 
-            # Samenvatting bovenaan
-            self.kaart = Kaart(marge=24, ruimte=18, richting="h")
+            # Top: the menu, in the same place as in every BugOS app.
+            self.menu = QMenu(self)
+            self.menu.addAction(t("Uitslag kopiëren", "Copy results"), self.kopieer)
+            self.menu.addAction(t("Opnieuw controleren", "Check again"), self.vul)
+            boven = QHBoxLayout()
+            boven.setContentsMargins(-px(20), 0, 0, 0)
+            boven.addWidget(menu_knop(self.menu))
+            boven.addStretch(1)
+            lay.addLayout(boven)
+
+            # One sentence with a ring: is it going well or not?
+            kop_rij = QHBoxLayout()
+            kop_rij.setSpacing(px(20))
+            kop_rij.setContentsMargins(0, px(4), 0, px(10))
             self.chip_plek = QHBoxLayout()
-            self.kaart.lay.addLayout(self.chip_plek)
+            kop_rij.addLayout(self.chip_plek)
             blok = QVBoxLayout()
-            blok.setSpacing(4)
+            blok.setSpacing(px(4))
+            blok.addStretch(1)
             self.kop = label(t("Even kijken…", "Let me check…"), "titel")
             self.sub = label(t("BugOS loopt alles na. Dit duurt maar een paar seconden.",
                                "BugOS is checking everything. This only takes a few seconds."), "sub")
             blok.addWidget(self.kop)
             blok.addWidget(self.sub)
-            self.kaart.lay.addLayout(blok, 1)
-            opnieuw = Knop(t("Opnieuw controleren", "Check again"), "rand", "lijn:verversen")
-            opnieuw.clicked.connect(self.vul)
-            self.kaart.lay.addWidget(opnieuw)
-            lay.addWidget(self.kaart)
+            blok.addStretch(1)
+            kop_rij.addLayout(blok, 1)
+            lay.addLayout(kop_rij)
 
-            lay.addWidget(sectie(t("Wat ik heb nagekeken", "What I checked")))
+            # What is wrong (big, one button each), then what is fine (folded into one card).
             self.groep_plek = QVBoxLayout()
-            self.groep_plek.setSpacing(0)
+            self.groep_plek.setSpacing(px(10))
             lay.addLayout(self.groep_plek)
+            lay.addStretch(1)
 
             onder = QHBoxLayout()
-            self.kopieer_knop = Knop(t("Uitslag kopiëren", "Copy results"), "stil", "lijn:kopieer")
+            onder.setSpacing(px(8))
+            onder.addWidget(label(t("Iemand helpt je? Stuur de uitslag mee.",
+                                    "Someone helping you? Send them the results."), "klein"), 1)
+            self.kopieer_knop = Knop(t("Uitslag kopiëren", "Copy results"), "rand")
             self.kopieer_knop.clicked.connect(self.kopieer)
             onder.addWidget(self.kopieer_knop)
-            onder.addWidget(label(t("Handig om naar iemand te sturen die je helpt.",
-                                    "Handy to send to someone who is helping you."), "klein"), 1)
+            opnieuw = Knop(t("Opnieuw controleren", "Check again"), "rand")
+            opnieuw.clicked.connect(self.vul)
+            onder.addWidget(opnieuw)
             lay.addLayout(onder)
-            lay.addStretch(1)
-            self.groep = None
+            self.blokken: list[QWidget] = []
             self.klusjes: list[Klusje] = []
             self.bezig = False
+            self.thema_veranderd()
+            self.setFocus()   # not on the menu button: no focus ring there when the window opens
             QTimer.singleShot(60, self.vul)
+
+        def thema_veranderd(self) -> None:
+            self.setStyleSheet(f"""
+                QFrame#probleem, QFrame#inorde {{ background: {K['vlak']}; border: 1px solid {K['rand']};
+                    border-radius: 12px; }}
+                QPushButton#inordekop {{ background: transparent; border: none; text-align: left; padding: 0; }}
+            """)
 
         def op_achtergrond(self, werk, klaar) -> None:
             k = Klusje(werk)
@@ -360,18 +522,20 @@ def venster() -> int:
             k.klaar.connect(lambda uit: (self.klusjes.remove(k), klaar(uit)))
             k.start()
 
-        def vul(self) -> None:
-            if self.bezig:
-                return
-            self.bezig = True
-            # D-13: een rustige 'bezig'-stand. Eerst bleef het rode uitroepteken van de vorige keer staan, met de oude
-            # zin eronder ('Druk op de knop ernaast…'), terwijl de kop al 'Even kijken…' zei. Nu: een grijs
-            # verversen-tegeltje en de zin dat BugOS alles nakijkt; de uitslag zet straks het goede tegeltje.
+        def _zet_ring(self, ring: Ring) -> None:
             while self.chip_plek.count():
                 oud = self.chip_plek.takeAt(0).widget()
                 if oud:
                     oud.deleteLater()
-            self.chip_plek.addWidget(IcoonChip("lijn:verversen", "neutraal", 64, vol=False))
+            self.chip_plek.addWidget(ring)
+
+        def vul(self) -> None:
+            if self.bezig:
+                return
+            self.bezig = True
+            # D-13: a quiet 'busy' state: a grey ring and the sentence that BugOS is checking, not the result of
+            # last time with its old sentence under a new heading.
+            self._zet_ring(Ring(neutraal=True))
             self.kop.setText(t("Even kijken…", "Let me check…"))
             self.sub.setText(t("BugOS loopt alles na. Dit duurt maar een paar seconden.",
                                "BugOS is checking everything. This only takes a few seconds."))
@@ -397,6 +561,26 @@ def venster() -> int:
                 return
             super().closeEvent(e)
 
+        def probleem_kaart(self, u: Uitslag) -> QFrame:
+            """One thing that is not right: what it is in one line, the rest small below, and the one button."""
+            kaart = QFrame()
+            kaart.setObjectName("probleem")
+            r = QHBoxLayout(kaart)
+            r.setContentsMargins(px(18), px(14), px(18), px(14))
+            r.setSpacing(px(14))
+            r.addWidget(Teken((u.icoon or "lijn:uitroep").removeprefix("lijn:"), u.stand))
+            b = QVBoxLayout()
+            b.setSpacing(px(2))
+            eerste, _, rest = u.tekst.partition(". ")
+            b.addWidget(label(eerste.rstrip(".") if rest else u.naam, "kop3"))
+            b.addWidget(label(rest or u.tekst, "klein"))
+            r.addLayout(b, 1)
+            if u.repareer:
+                knop = Knop(u.repareer_tekst or t("Repareer", "Fix"), "hoofd")
+                knop.clicked.connect(lambda _=False, k=knop, f=u.repareer: self.repareer(k, f))
+                r.addWidget(knop)
+            return kaart
+
         def toon(self, uitslagen) -> None:
             self.bezig = False
             if isinstance(uitslagen, Exception):
@@ -406,54 +590,35 @@ def venster() -> int:
                 return
             self.laatste = uitslagen
             problemen = [u for u in self.laatste if u.stand in (PROBLEEM, LET_OP)]
-            n = len(problemen)
-            while self.chip_plek.count():
-                oud = self.chip_plek.takeAt(0).widget()
-                if oud:
-                    oud.deleteLater()
+            goed = [u for u in self.laatste if u.stand == OK]
+            onbekend = [u for u in self.laatste if u.stand == ONBEKEND]
+            n, totaal = len(problemen), len(self.laatste)
+            self._zet_ring(Ring(len(goed), totaal, any(u.stand == PROBLEEM for u in problemen)))
+            te_maken = sum(1 for u in problemen if u.repareer)
             if not problemen:
-                self.chip_plek.addWidget(IcoonChip("vink", "groen", 64))
                 self.kop.setText(t("Alles ziet er goed uit", "Everything looks good"))
                 self.sub.setText(t("Werkt er toch iets niet? Start de computer opnieuw op; dat lost veel op.",
                                    "Still something wrong? Restart the computer; that fixes a lot."))
             else:
-                ernstig = any(u.stand == PROBLEEM for u in problemen)
-                self.chip_plek.addWidget(IcoonChip("uitroep", "rood" if ernstig else "oranje", 64))
                 self.kop.setText(t(f"{n} {'ding' if n == 1 else 'dingen'} om naar te kijken",
                                    f"{n} {'thing' if n == 1 else 'things'} to look at"))
-                self.sub.setText(t("Druk op de knop ernaast, dan probeert BugOS het voor je op te lossen.",
-                                   "Press the button next to it and BugOS will try to fix it for you."))
-
-            if self.groep is not None:
-                self.groep_plek.removeWidget(self.groep)
-                self.groep.deleteLater()
-            self.groep = Groep()
-            volgorde = {PROBLEEM: 0, LET_OP: 1, ONBEKEND: 2, OK: 3}
-            for u in sorted(self.laatste, key=lambda x: volgorde[x.stand]):
-                rij = QWidget()
-                r = QHBoxLayout(rij)
-                r.setContentsMargins(18, 14, 18, 14)
-                r.setSpacing(14)
-                # Rustig: alleen wat aandacht nodig heeft krijgt kleur.
-                r.addWidget(IcoonChip(u.icoon or "lijn:vink", "neutraal", 40, vol=False))
-                b = QVBoxLayout()
-                b.setSpacing(2)
-                b.addWidget(label(u.naam, "kop3"))
-                b.addWidget(label(u.tekst, "klein"))
-                r.addLayout(b, 1)
-                if u.repareer:
-                    knop = Knop(u.repareer_tekst or t("Repareer", "Fix"), "gewoon")
-                    knop.clicked.connect(lambda _=False, k=knop, f=u.repareer: self.repareer(k, f))
-                    r.addWidget(knop)
-                elif u.stand == OK:
-                    goed = label(f'<span style="color:{K["goed"]}">\u25CF</span>&nbsp; ' + t("In orde", "OK"), "klein", wrap=False, rijk=True)
-                    r.addWidget(goed)
+                if te_maken:
+                    self.sub.setText(t(f"Ik heb {totaal} dingen nagekeken. {te_maken} kan ik voor je oplossen, "
+                                       "met één klik.",
+                                       f"I checked {totaal} things. I can fix {te_maken} for you, with one click."))
                 else:
-                    r.addWidget(Chip({OK: t("In orde", "OK"), LET_OP: t("Let op", "Note"),
-                                      PROBLEEM: t("Probleem", "Problem"), ONBEKEND: t("Onbekend", "Unknown")}[u.stand],
-                                     {OK: "goed", LET_OP: "let_op", PROBLEEM: "fout", ONBEKEND: "grijs"}[u.stand]))
-                self.groep.voeg(rij)
-            self.groep_plek.addWidget(self.groep)
+                    self.sub.setText(t(f"Ik heb {totaal} dingen nagekeken. Hieronder staat wat je kunt doen.",
+                                       f"I checked {totaal} things. Below is what you can do."))
+            for oud in self.blokken:
+                self.groep_plek.removeWidget(oud)
+                oud.deleteLater()
+            self.blokken = []
+            for u in sorted(problemen, key=lambda x: {PROBLEEM: 0, LET_OP: 1}[x.stand]):
+                self.blokken.append(self.probleem_kaart(u))
+            if goed or onbekend:
+                self.blokken.append(InOrde(goed, onbekend))
+            for b in self.blokken:
+                self.groep_plek.addWidget(b)
 
         def kopieer(self) -> None:
             QApplication.clipboard().setText(als_tekst(self.laatste))
