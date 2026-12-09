@@ -744,13 +744,17 @@ def kies_in_backup(ouder, bron: Path) -> Path | None:
 
 def venster() -> int:
     from bugos_ui import (
-        Banner, Chip, IcoonChip, Knop, SchijfKiezer, Voortgang, kop_met_icoon, label, maak_app, pagina,
-        raster, schijf_info, schuifbaar, sectie, uitvoeren,
+        K, Banner, Chip, IcoonChip, Knop, SchijfKiezer, Voortgang, label, lijn, maak_app, menu_knop,
+        pagina, raster, schijf_info, schuifbaar, sectie, uitvoeren,
     )
+    import re
     import threading
+    import time
 
-    from PySide6.QtCore import QProcess, QThread, QTimer, Signal
-    from PySide6.QtWidgets import QFrame, QHBoxLayout, QInputDialog, QMessageBox, QVBoxLayout, QWidget
+    from PySide6.QtCore import QProcess, Qt, QThread, QTimer, Signal
+    from PySide6.QtWidgets import (
+        QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QStackedWidget, QVBoxLayout, QWidget,
+    )
 
     class Teller(QThread):
         """Tel op de achtergrond of alles op de schijf past: bij duizenden foto's duurt dat even,
@@ -792,6 +796,134 @@ def venster() -> int:
             g.setColumnStretch(k, 1)
         return w
 
+    def gb_tekst(n: float) -> str:
+        """Bytes as '3,2 GB' or '450 MB' (with a decimal comma in Dutch)."""
+        if n >= 1024 ** 3:
+            tekst_ = f"{n / 1024 ** 3:.1f} GB"
+        else:
+            tekst_ = f"{max(1, round(n / 1024 ** 2))} MB"
+        return tekst_.replace(".", ",") if t("nl", "en") == "nl" else tekst_
+
+    VOORTGANG_RE = re.compile(r"([\d.,]+)\s+(\d{1,3})%")
+
+    class MapRegel(QWidget):
+        """One folder in the busy view: its name, and on the right one word (Done, how far, or Coming up)."""
+
+        def __init__(self, naam: str):
+            super().__init__()
+            lay = QVBoxLayout(self)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.setSpacing(0)
+            lay.addWidget(lijn())
+            rij = QHBoxLayout()
+            rij.setContentsMargins(0, 11, 0, 11)
+            self.naam = label(naam, "gewoon", wrap=False)
+            rij.addWidget(self.naam, 1)
+            self.stand = label("", "klein", wrap=False)
+            self.stand.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            rij.addWidget(self.stand)
+            lay.addLayout(rij)
+            self.zet("wacht")
+
+        def zet(self, stand: str, tekst_: str = "") -> None:
+            """stand: 'wacht' (Coming up, grey), 'nu' (how far, in the text colour, the name bold) or 'klaar'."""
+            woorden = {"wacht": t("Komt zo", "Coming up"), "klaar": t("Klaar", "Done")}
+            self.stand.setText(tekst_ or woorden.get(stand, ""))
+            kleur = {"wacht": K["tekst3"], "klaar": K["goed"]}.get(stand, K["tekst"])
+            self.stand.setStyleSheet(f"color: {kleur};")
+            self.naam.setStyleSheet("font-weight: 600;" if stand == "nu" else "")
+
+    class BezigVlak(QWidget):
+        """What you see while a backup or restore runs (step 11 design): where it goes, a big thin percentage with
+        about how long it still takes, one thin red bar, one sentence, and per folder only its name and one word.
+        Below: when the previous backup was, and 'Stop' as plain text."""
+
+        def __init__(self, balk: QWidget):
+            super().__init__()
+            lay = QVBoxLayout(self)
+            lay.setContentsMargins(48, 34, 48, 20)
+            lay.setSpacing(6)
+            self.waar = label("", "sub", wrap=False)
+            lay.addWidget(self.waar)
+            getal = QHBoxLayout()
+            getal.setSpacing(10)
+            self.procent = QLabel("0%")
+            self.procent.setObjectName("bezigprocent")
+            getal.addWidget(self.procent, 0, Qt.AlignmentFlag.AlignBottom)
+            self.nog = label("", "sub", wrap=False)
+            self.nog.setContentsMargins(0, 0, 0, 9)   # on the baseline of the big number
+            getal.addWidget(self.nog, 0, Qt.AlignmentFlag.AlignBottom)
+            getal.addStretch(1)
+            lay.addLayout(getal)
+            lay.addSpacing(8)
+            self.balk = balk
+            balk.setObjectName("dunnebalk")
+            balk.setFixedHeight(4)
+            lay.addWidget(balk)
+            lay.addSpacing(10)
+            self.zin = label("", "klein")
+            lay.addWidget(self.zin)
+            lay.addStretch(1)
+            self.mappen_lay = QVBoxLayout()
+            self.mappen_lay.setSpacing(0)
+            lay.addLayout(self.mappen_lay)
+            lay.addWidget(lijn())
+            onder = QHBoxLayout()
+            onder.setContentsMargins(0, 10, 0, 0)
+            self.vorige = label("", "klein", wrap=False)
+            onder.addWidget(self.vorige, 1)
+            self.stoppen = Knop(t("Stoppen", "Stop"), "stil")
+            self.stoppen.setObjectName("platteknop")
+            onder.addWidget(self.stoppen)
+            lay.addLayout(onder)
+            self.regels: list[MapRegel] = []
+            self.begin = 0.0
+            self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)   # takes the focus from the hidden drive list
+            self.thema_veranderd()
+
+        def thema_veranderd(self) -> None:
+            self.setStyleSheet(f"""
+                QLabel#bezigprocent {{ font-size: 46px; font-weight: 300; letter-spacing: -1px; }}
+                QProgressBar#dunnebalk {{ background: {K['rand']}; border: none; border-radius: 2px; }}
+                QProgressBar#dunnebalk::chunk {{ background: {K['accent']}; border-radius: 2px; }}
+                QPushButton#platteknop {{ background: transparent; color: {K['tekst']}; font-weight: 600; }}
+                QPushButton#platteknop:hover {{ color: {K['accent']}; }}
+            """)
+
+        def begin_met(self, waar: str, vorige: str) -> None:
+            self.waar.setText(waar)
+            self.vorige.setText(vorige)
+            self.procent.setText("0%")
+            self.nog.setText("")
+            self.begin = 0.0
+            self.zet_mappen([])
+
+        def zet_mappen(self, namen: list[str]) -> None:
+            for r in self.regels:
+                self.mappen_lay.removeWidget(r)
+                r.deleteLater()
+            self.regels = [MapRegel(n) for n in namen]
+            for r in self.regels:
+                self.mappen_lay.addWidget(r)
+
+        def stap(self, nr: int, tekst_: str = "") -> None:
+            """Folder nr (1, 2, ...) is busy now: the ones before it are done."""
+            if not self.begin:
+                self.begin = time.monotonic()
+            for i, r in enumerate(self.regels, 1):
+                r.zet("klaar" if i < nr else "nu" if i == nr else "wacht", tekst_ if i == nr else "")
+
+        def zet_procent(self, procent: int) -> None:
+            self.procent.setText(f"{procent}%")
+            if self.begin and 2 <= procent < 100:
+                over = (time.monotonic() - self.begin) * (100 - procent) / procent
+                minuten = round(over / 60)
+                self.nog.setText("· " + (t("nog minder dan een minuut", "less than a minute left") if minuten < 1 else
+                                         t("nog ongeveer 1 minuut", "about 1 minute left") if minuten == 1 else
+                                         t("nog ongeveer {n} minuten", "about {n} minutes left").format(n=minuten)))
+            elif procent >= 100:
+                self.nog.setText("")
+
     class Backup(QWidget):
         def __init__(self):
             super().__init__()
@@ -801,12 +933,26 @@ def venster() -> int:
             w, lay = pagina()
             buiten = QVBoxLayout(self)
             buiten.setContentsMargins(0, 0, 0, 0)
-            buiten.addWidget(schuifbaar(w))
-            lay.addWidget(kop_met_icoon("lijn:opslag", "neutraal", t("Back-up", "Backup"),
-                                        t("Zet je documenten, foto's, muziek, video's, bureaublad en downloads veilig "
+            buiten.setSpacing(0)
+            # Top left, as in every own BugOS app: the menu button and the name (step 3). The menu has the restore
+            # actions and erasing the stick, with the same rules as their buttons.
+            self.menu = QMenu(self)
+            self.menu.aboutToShow.connect(self.zet_menu)
+            kop = QHBoxLayout()
+            kop.setContentsMargins(14, 12, 14, 0)
+            kop.setSpacing(6)
+            kop.addWidget(menu_knop(self.menu))
+            kop.addWidget(label(t("Back-up", "Backup"), "appnaam", wrap=False), 1)
+            buiten.addLayout(kop)
+            # Two views: choosing a drive, and (while copying) the busy view of the step 11 design.
+            self.views = QStackedWidget()
+            self.views.addWidget(schuifbaar(w))
+            buiten.addWidget(self.views, 1)
+            # The name is top left now (with the menu); here only what Back-up does.
+            lay.addWidget(label(t("Zet je documenten, foto's, muziek, video's, bureaublad en downloads veilig "
                                           "op een USB-schijf. Er wordt nooit iets weggegooid.",
                                           "Keep your documents, photos, music, videos, desktop and downloads safe on a "
-                                          "USB drive. Nothing is ever deleted.")))
+                                          "USB drive. Nothing is ever deleted."), "sub"))
             self.wanneer = Chip(laatste_backup(), "grijs")
             lay.addWidget(self.wanneer)
             lay.addWidget(sectie(t("Dit gaat mee", "This is included")))
@@ -843,7 +989,20 @@ def venster() -> int:
             lay.addWidget(self.melding)
             self.balk = Voortgang()
             self.balk.hide()
-            lay.addWidget(self.balk)
+            self.bezig_vlak = BezigVlak(self.balk)
+            self.bezig_vlak.stoppen.clicked.connect(lambda _c=False: self.stop_nu())
+            self.balk.valueChanged.connect(self.bezig_vlak.zet_procent)
+            self.views.addWidget(self.bezig_vlak)
+            # What the window says while it works ('Copying… Do not unplug the drive.') is also the sentence under
+            # the bar in the busy view.
+            _zet_melding = self.melding.zet
+
+            def zet_melding(tekst_: str, soort: str = "info") -> None:
+                _zet_melding(tekst_, soort)
+                if soort == "bezig":
+                    self.bezig_vlak.zin.setText(tekst_)
+
+            self.melding.zet = zet_melding
             lay.addStretch(1)
             rij = QHBoxLayout()
             self.terugzetten = Knop(t("Terugzetten", "Restore"), "rand", "lijn:terug", groot=True)
@@ -857,7 +1016,9 @@ def venster() -> int:
             rij.addWidget(self.maak)
             # Onder het schuifvlak, niet erin: de knoppen blijven altijd in beeld, ook bij 150 % met een melding (R03).
             rij.setContentsMargins(40, 12, 40, 20)
-            buiten.addLayout(rij)
+            self.knoppen_rij = QWidget()
+            self.knoppen_rij.setLayout(rij)
+            buiten.addWidget(self.knoppen_rij)
 
             self.wachtrij: list[list[str]] = []
             self.nu: list[str] = []     # de opdracht die nu loopt
@@ -1112,8 +1273,10 @@ def venster() -> int:
             if not getattr(self, "stap_nr", 0):
                 # Alleen de rsync-stappen tellen: het wegschrijven (sync) aan het eind heeft geen procenten (U167).
                 self.stappen_totaal = max(sum(1 for c in self.wachtrij if c and c[0] != "sync"), 1)
+                self.bezig_vlak.zet_mappen([self.map_naam(c) for c in self.wachtrij if c and c[0] != "sync"])
             self.stap_nr = getattr(self, "stap_nr", 0) + 1
             cmd = self.nu = self.wachtrij.pop(0)
+            self.bezig_vlak.stap(self.stap_nr if cmd[0] != "sync" else len(self.bezig_vlak.regels) + 1)
             self.uitvoer = ""
             if cmd[0] == "sync":
                 self.balk.setValue(100)   # alles is gekopieerd; nu alleen nog wegschrijven
@@ -1129,6 +1292,19 @@ def venster() -> int:
                     totaal = max(getattr(self, "stappen_totaal", 1), 1)
                     gedaan = max(getattr(self, "stap_nr", 1) - 1, 0)
                     self.balk.setValue(int((gedaan + int(stuk[:-1]) / 100) / totaal * 100))
+            # rsync --info=progress2: how many bytes of this folder are copied, and which percentage that is. From
+            # those two: '3,2 van 7,9 GB' next to the folder that is busy.
+            gezien = VOORTGANG_RE.findall(tekst.replace("\r", "\n"))
+            if gezien:
+                gedaan_b, pct = gezien[-1]
+                try:
+                    klaar_b = int(gedaan_b.replace(",", "").replace(".", ""))
+                except ValueError:
+                    klaar_b = 0
+                if int(pct) >= 1 and klaar_b:
+                    totaal_b = klaar_b * 100 / int(pct)
+                    self.bezig_vlak.stap(getattr(self, "stap_nr", 1),
+                                         t("{a} van {b}", "{a} of {b}").format(a=gb_tekst(klaar_b), b=gb_tekst(totaal_b)))
 
         def klaar_met_een(self, code: int, _status) -> None:
             if self.gestopt:
@@ -1197,6 +1373,9 @@ def venster() -> int:
         def stop(self, gelukt: bool) -> None:
             self.stap_nr = 0
             self.balk.setValue(100 if gelukt else self.balk.value())
+            # Back to choosing a drive, where the outcome ('Done! …' or what went wrong) is said.
+            self.views.setCurrentIndex(0)
+            self.knoppen_rij.show()
             self.kiezer.setEnabled(True)
             self.knoppen()
             if self.sluit_na:
@@ -1259,9 +1438,46 @@ def venster() -> int:
                 self.melding.zet(t("Even wachten: het venster gaat vanzelf dicht als het klaar is.",
                                    "One moment: the window closes by itself when it is done."), "bezig")
 
+        def map_naam(self, cmd: list[str]) -> str:
+            """The folder (or file) a copy command is about, as the busy view shows it: 'Documents'."""
+            return Path(cmd[-2].rstrip("/")).name or "~" if len(cmd) >= 2 else ""
+
+        def stop_nu(self) -> None:
+            """'Stop' in the busy view: what was already copied stays (as 'Stop now' when you close the window)."""
+            if self.teller is not None and self.teller.isRunning():
+                self.teller.stop.set()   # still counting: geteld() then says 'Stopped. Nothing was copied.'
+                return
+            if self.proces.state() == QProcess.ProcessState.NotRunning:
+                return
+            self.gestopt = True
+            self.wachtrij.clear()
+            self.melding.zet(t("Bezig met stoppen…", "Stopping…"), "bezig")
+            self.proces.terminate()  # rsync ruimt zijn halve bestand zelf op
+
+        def zet_menu(self) -> None:
+            """The ≡ menu: the same actions as the buttons, enabled when the buttons are."""
+            self.menu.clear()
+            for tekst_, knop, doe in ((t("Terugzetten", "Restore"), self.terugzetten, self.zet_terug),
+                                      (t("Eén bestand of map terugzetten", "Restore one file or folder"),
+                                       self.een_terug, self.zet_een_terug)):
+                actie = self.menu.addAction(tekst_, doe)
+                actie.setEnabled(knop.isEnabled() and not self.druk())
+            if self.wis_gekozen.isVisible():
+                self.menu.addSeparator()
+                actie = self.menu.addAction(t("Deze stick leegmaken…", "Erase this stick…"), self.wis_gekozen_stick)
+                actie.setEnabled(self.wis_gekozen.isEnabled() and not self.druk())
+
         def bezig(self, tekst: str) -> None:
             self.gestopt = False
             self.deels = []
+            maak = self.stand.get("klus") not in ("terug", "een")
+            self.bezig_vlak.begin_met(t("Naar je USB-schijf", "To your USB drive") if maak else
+                                      t("Terug naar je computer", "Back to your computer"),
+                                      laatste_backup().replace(t("Laatste back-up", "Last backup"),
+                                                               t("Vorige back-up", "Previous backup")))
+            self.views.setCurrentIndex(1)
+            self.bezig_vlak.setFocus()
+            self.knoppen_rij.hide()
             self.melding.zet(tekst, "bezig")
             self.balk.setValue(0)
             self.balk.show()
@@ -1277,6 +1493,7 @@ def venster() -> int:
             if self.druk():
                 return
             mappen = bron_mappen()
+            self.stand["klus"] = "maak"   # (the busy view says 'To your USB drive' while it counts)
             self.bezig(t("Even kijken of alles op de schijf past…", "Checking whether everything fits on the drive…"))
             self.teller = Teller(schijf, mappen, backup_doel(schijf))
             self.teller.klaar.connect(lambda past, nodig, vrij: self.geteld(schijf, mappen, past, nodig, vrij))

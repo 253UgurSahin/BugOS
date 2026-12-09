@@ -1,5 +1,7 @@
 // BugOS inlogscherm (een thema voor SDDM, fase 3 van docs/STANDALONE.md).
 //
+// Step 11 design (2026-12): a big thin clock in the middle, you and one input field; no buttons in boxes: the
+// keyboard layout and sleep, restart and shut down are small icons at the bottom; a warning is a line of grey text.
 // Dezelfde stijl als het BugOS-vergrendelscherm, met pictogrammen in plaats van tekstknoppen. SDDM controleert het
 // wachtwoord zelf (PAM); dit scherm toont alleen en geeft door. SDDM geeft mee (nagekeken in de broncode van SDDM,
 // src/greeter/GreeterApp.cpp en GreeterProxy.h):
@@ -50,6 +52,15 @@ Rectangle {
     property string melding: ""
     property bool bezig: false
     property date nu: new Date()
+    // The keyboard layout as two letters ('NL', 'US') bottom left; empty when SDDM does not say.
+    readonly property string toetsenbord: {
+        if (typeof keyboard === "undefined" || !keyboard || !keyboard.layouts)
+            return ""
+        const i = keyboard.currentLayout
+        if (i === undefined || i < 0 || i >= keyboard.layouts.length || !keyboard.layouts[i])
+            return ""
+        return String(keyboard.layouts[i].shortName || "").toUpperCase()
+    }
 
     // Gegevens van de gekozen gebruiker en sessie (uit de modellen, via een onzichtbare Repeater).
     property string gebruikerNaam: ""
@@ -251,12 +262,12 @@ Rectangle {
         property string uitleg
         readonly property bool zweeft: muis.containsMouse
         signal geklikt()
-        width: 48
-        height: 48
-        radius: 24
-        color: muis.pressed ? Qt.rgba(1, 1, 1, 0.32) : (zweeft || activeFocus ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(1, 1, 1, 0.10))
-        border.width: activeFocus ? 2 : 1
-        border.color: activeFocus ? "white" : Qt.rgba(1, 1, 1, 0.16)
+        width: 40
+        height: 40
+        radius: 20
+        color: muis.pressed ? Qt.rgba(1, 1, 1, 0.24) : (zweeft || activeFocus ? Qt.rgba(1, 1, 1, 0.14) : "transparent")
+        border.width: activeFocus ? 2 : 0
+        border.color: "white"
         activeFocusOnTab: true
         Accessible.role: Accessible.Button
         Accessible.name: uitleg
@@ -265,7 +276,7 @@ Rectangle {
         Keys.onEnterPressed: geklikt()
         Keys.onSpacePressed: geklikt()
         Behavior on color { ColorAnimation { duration: 120 } }
-        Icoon { anchors.centerIn: parent; width: 22; height: 22; naam: knop.icoon }
+        Icoon { anchors.centerIn: parent; width: 20; height: 20; naam: knop.icoon; kleur: knop.zweeft || knop.activeFocus ? "white" : Qt.rgba(1, 1, 1, 0.75) }
         MouseArea {
             id: muis
             anchors.fill: parent
@@ -311,20 +322,24 @@ Rectangle {
 
     // ------------------------------------------------------------------------------------- de klok
     Column {
+        objectName: "klok"
         visible: root.hoofd
-        anchors.left: parent.left
+        anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
-        anchors.margins: 48
+        anchors.topMargin: Math.round(root.height * 0.11)
+        spacing: -4
         Text {
+            anchors.horizontalCenter: parent.horizontalCenter
             text: Qt.formatTime(root.nu, "HH:mm")
             color: "white"
-            font.pixelSize: 72
-            font.weight: Font.Light
+            font.pixelSize: Math.min(128, Math.round(root.height * 0.15))
+            font.weight: Font.ExtraLight
         }
         Text {
+            anchors.horizontalCenter: parent.horizontalCenter
             text: root.nu.toLocaleDateString(Qt.locale(), "dddd d MMMM")
             color: Qt.rgba(1, 1, 1, 0.85)
-            font.pixelSize: 20
+            font.pixelSize: 19
         }
     }
 
@@ -333,44 +348,28 @@ Rectangle {
         id: blok
         objectName: "inlogBlok"
         visible: root.hoofd
-        anchors.centerIn: parent
-        anchors.verticalCenterOffset: -20
-        width: Math.min(parent.width - 48, 380)
-        spacing: 16
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: Math.round(root.height * 0.13)
+        width: Math.min(parent.width - 48, 300)
+        spacing: 12
 
-        // Je foto, met een zachte gloed in de kleur van BugOS.
-        Item {
+        // Je foto, of de eerste letter van je naam in een rode cirkel. Geen gloed of ringen eromheen.
+        Foto {
             Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: 152
-            Layout.preferredHeight: 152
-            Rectangle {
-                anchors.centerIn: parent
-                width: 152; height: 152; radius: 76
-                color: "transparent"
-                border.width: 10
-                border.color: Qt.rgba(0.87, 0.18, 0.24, 0.22)
-            }
-            Rectangle {
-                anchors.centerIn: parent
-                width: 134; height: 134; radius: 67
-                color: "transparent"
-                border.width: 3
-                border.color: Qt.rgba(1, 1, 1, 0.85)
-            }
-            Foto {
-                anchors.centerIn: parent
-                width: 124; height: 124
-                bron: root.fotoUrl(root.gebruikerFoto)
-                letter: root.letter(root.gebruikerEchteNaam, root.gebruikerNaam)
-            }
+            Layout.preferredWidth: 80
+            Layout.preferredHeight: 80
+            bron: root.fotoUrl(root.gebruikerFoto)
+            letter: root.letter(root.gebruikerEchteNaam, root.gebruikerNaam)
         }
         Text {
             objectName: "naam"
             visible: userModel.count > 0
             Layout.alignment: Qt.AlignHCenter
+            Layout.bottomMargin: 6
             text: root.gebruikerEchteNaam || root.gebruikerNaam
             color: "white"
-            font.pixelSize: 28
+            font.pixelSize: 20
             font.weight: Font.DemiBold
             textFormat: Text.PlainText
         }
@@ -379,25 +378,26 @@ Rectangle {
         Rectangle {
             visible: userModel.count === 0
             Layout.fillWidth: true
-            Layout.preferredHeight: 52
-            radius: 26
-            color: Qt.rgba(1, 1, 1, 0.92)
-            border.width: naamVeld.activeFocus ? 2 : 0
-            border.color: root.accent
+            Layout.preferredHeight: 44
+            radius: 22
+            color: Qt.rgba(1, 1, 1, naamVeld.activeFocus ? 0.26 : 0.2)
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1, naamVeld.activeFocus ? 0.45 : 0.18)
             TextInput {
                 id: naamVeld
                 objectName: "naamVeld"
                 anchors.fill: parent
-                anchors.leftMargin: 22
-                anchors.rightMargin: 22
+                anchors.leftMargin: 18
+                anchors.rightMargin: 18
                 verticalAlignment: TextInput.AlignVCenter
-                color: "#16171C"
-                font.pixelSize: 17
+                color: "white"
+                selectionColor: root.accent
+                font.pixelSize: 15
                 activeFocusOnTab: true
                 Accessible.name: root.tr("Inlognaam", "User name")
                 KeyNavigation.tab: wachtwoord
                 Keys.onReturnPressed: wachtwoord.forceActiveFocus()
-                Text { anchors.verticalCenter: parent.verticalCenter; visible: naamVeld.text === ""; text: root.tr("Inlognaam", "User name"); color: "#6B7080"; font.pixelSize: 17 }
+                Text { anchors.verticalCenter: parent.verticalCenter; visible: naamVeld.text === ""; text: root.tr("Inlognaam", "User name"); color: Qt.rgba(1, 1, 1, 0.6); font.pixelSize: 15 }
             }
         }
 
@@ -405,24 +405,25 @@ Rectangle {
         Rectangle {
             id: veldVlak
             Layout.fillWidth: true
-            Layout.preferredHeight: 52
-            radius: 26
-            color: Qt.rgba(1, 1, 1, 0.92)
-            border.width: wachtwoord.activeFocus ? 2 : 0
-            border.color: root.accent
+            Layout.preferredHeight: 44
+            radius: 22
+            color: Qt.rgba(1, 1, 1, wachtwoord.activeFocus ? 0.26 : 0.2)
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1, wachtwoord.activeFocus ? 0.45 : 0.18)
             transform: Translate { id: schuif }
             TextInput {
                 id: wachtwoord
                 objectName: "wachtwoord"
                 anchors.left: parent.left
-                anchors.right: hoofdletters.visible ? hoofdletters.left : kijk.left
+                anchors.right: kijk.left
                 anchors.verticalCenter: parent.verticalCenter
-                anchors.leftMargin: 22
+                anchors.leftMargin: 18
                 anchors.rightMargin: 6
                 echoMode: kijk.aan ? TextInput.Normal : TextInput.Password
                 passwordCharacter: "●"
-                color: "#16171C"
-                font.pixelSize: 17
+                color: "white"
+                selectionColor: root.accent
+                font.pixelSize: 15
                 clip: true
                 focus: true
                 activeFocusOnTab: true
@@ -440,22 +441,11 @@ Rectangle {
                     text: root.bezig ? root.tr("Even wachten…", "Please wait…")
                                      : (root.wachtwoordNodig ? root.tr("Wachtwoord", "Password")
                                                              : root.tr("Druk op Enter", "Press Enter"))
-                    color: "#6B7080"
-                    font.pixelSize: 17
+                    color: Qt.rgba(1, 1, 1, 0.6)
+                    font.pixelSize: 15
                 }
             }
-            // Caps Lock staat aan: een pijltje omhoog in de kleur van BugOS.
-            Icoon {
-                id: hoofdletters
-                objectName: "hoofdlettersIcoon"
-                visible: typeof keyboard !== "undefined" && keyboard && keyboard.capsLock
-                anchors.right: kijk.left
-                anchors.rightMargin: 2
-                anchors.verticalCenter: parent.verticalCenter
-                width: 20; height: 20
-                naam: "hoofdletters"
-                kleur: root.accent
-            }
+            // (Caps Lock is no longer an icon in the field: the grey line under the field says it, step 11.)
             // Het wachtwoord even laten zien (en weer verbergen), zoals op het vergrendelscherm.
             Rectangle {
                 id: kijk
@@ -464,13 +454,13 @@ Rectangle {
                 readonly property bool zweeft: kijkMuis.containsMouse
                 anchors.right: gaan.left
                 anchors.verticalCenter: parent.verticalCenter
-                anchors.rightMargin: 4
-                width: 38; height: 38; radius: 19
-                color: kijkMuis.containsMouse ? "#EAE6E6" : "transparent"
+                anchors.rightMargin: 2
+                width: 32; height: 32; radius: 16
+                color: kijkMuis.containsMouse ? Qt.rgba(1, 1, 1, 0.16) : "transparent"
                 Accessible.role: Accessible.CheckBox
                 Accessible.name: root.tr("Wachtwoord tonen", "Show password")
                 Accessible.checked: aan
-                Icoon { anchors.centerIn: parent; width: 20; height: 20; naam: kijk.aan ? "oogDicht" : "oog"; kleur: "#5D6270" }
+                Icoon { anchors.centerIn: parent; width: 18; height: 18; naam: kijk.aan ? "oogDicht" : "oog"; kleur: Qt.rgba(1, 1, 1, 0.7) }
                 MouseArea {
                     id: kijkMuis
                     anchors.fill: parent
@@ -486,13 +476,13 @@ Rectangle {
                 readonly property bool klaar: wachtwoord.text !== "" || !root.wachtwoordNodig
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                anchors.rightMargin: 7
-                width: 38; height: 38; radius: 19
-                color: klaar ? (gaanMuis.containsMouse ? "#C8213A" : root.accent) : "#D5D0D0"
+                anchors.rightMargin: 6
+                width: 32; height: 32; radius: 16
+                color: klaar ? (gaanMuis.containsMouse ? "#C8213A" : root.accent) : Qt.rgba(1, 1, 1, 0.24)
                 Behavior on color { ColorAnimation { duration: 150 } }
                 Accessible.role: Accessible.Button
                 Accessible.name: root.tr("Inloggen", "Sign in")
-                Icoon { anchors.centerIn: parent; width: 20; height: 20; naam: "volgende"; dikte: 2.4 }
+                Icoon { anchors.centerIn: parent; width: 16; height: 16; naam: "volgende"; dikte: 2.4 }
                 MouseArea { id: gaanMuis; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.inloggen() }
             }
             SequentialAnimation {
@@ -518,8 +508,8 @@ Rectangle {
                     delen.push(root.tr("Hoofdletters staan aan (Caps Lock).", "Caps Lock is on."))
                 return delen.join("\n")
             }
-            color: "white"
-            font.pixelSize: 15
+            color: Qt.rgba(1, 1, 1, 0.7)
+            font.pixelSize: 13
             textFormat: Text.PlainText
             Accessible.role: Accessible.AlertMessage
         }
@@ -584,10 +574,22 @@ Rectangle {
         visible: root.hoofd && sessionModel.count > 1
         anchors.left: parent.left
         anchors.bottom: parent.bottom
-        anchors.margins: 32
+        anchors.margins: 28
         icoon: "bureaublad"
         uitleg: sessieLijst.visible ? "" : root.tr("Bureaublad: ", "Desktop: ") + root.sessieNaam
         onGeklikt: sessieLijst.visible = !sessieLijst.visible
+    }
+    Text {
+        objectName: "toetsenbord"
+        visible: root.hoofd && root.toetsenbord !== ""
+        anchors.left: sessieKnop.visible ? sessieKnop.right : parent.left
+        anchors.leftMargin: sessieKnop.visible ? 12 : 40
+        anchors.verticalCenter: sessieKnop.verticalCenter
+        text: root.toetsenbord
+        color: Qt.rgba(1, 1, 1, 0.75)
+        font.pixelSize: 13
+        font.weight: Font.DemiBold
+        Accessible.name: root.tr("Toetsenbord: ", "Keyboard: ") + root.toetsenbord
     }
     // Klik ernaast: de lijst gaat dicht.
     MouseArea {
@@ -676,8 +678,8 @@ Rectangle {
         visible: root.hoofd
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.margins: 32
-        spacing: 12
+        anchors.margins: 28
+        spacing: 4
         Repeater {
             model: [
                 { naam: "slaap", icoon: "slaap", tekst: root.tr("Slaapstand", "Sleep"), kan: sddm.canSuspend },

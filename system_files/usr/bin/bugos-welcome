@@ -41,7 +41,7 @@ from bugos_ui import (  # noqa: E402
     CONFIG, Banner, Chip, Groep, IcoonChip, Kaart, KeuzeKaart, Knop, SchakelRij, Tegel, achtergrond_pad, bestaat, draai,
     label, maak_app, ronde_pixmap, schuifbaar, start, t, uitvoeren,
 )
-from bugos_welcome_panel import Zijpaneel  # noqa: E402
+from bugos_welcome_panel import Keuzerondje, Stappenbalk, WazigVlak  # noqa: E402
 from PySide6.QtCore import QLocale, QProcess, QRectF, QSize, Qt, QThread, QTimer, Signal  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut  # noqa: E402
@@ -138,15 +138,30 @@ def netwerk_soort() -> tuple[bool, bool]:
 # ============================================================== pagina's ===
 
 class Pagina(QWidget):
+    """One question per screen (step 10 design): the logo, a big friendly heading and one line of explanation,
+    centred, with what you choose below it."""
+
     def __init__(self, kop_tekst: str, sub: str):
         super().__init__()
-        self.setObjectName("pagina")
+        self.setObjectName("welkompagina")
         self.lay = QVBoxLayout(self)
-        self.lay.setContentsMargins(48, 46, 48, 12)
-        self.lay.setSpacing(18)
-        self.lay.addWidget(label(kop_tekst, "titel"))
-        self.lay.addWidget(label(sub, "sub"))
-        self.lay.addSpacing(6)
+        self.lay.setContentsMargins(40, 18, 40, 12)
+        self.lay.setSpacing(16)
+        logo = QLabel()
+        logo.setObjectName("welkomlogo")
+        logo.setPixmap(QIcon("/usr/share/bugos/logo-dark.svg" if bugos_ui.DONKER else "/usr/share/bugos/logo.svg")
+                       .pixmap(QSize(bugos_ui.px(40), bugos_ui.px(40))))
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo.setAccessibleName("BugOS")
+        self.lay.addWidget(logo)
+        kop = label(kop_tekst, "titel")
+        kop.setObjectName("welkomkop")
+        kop.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lay.addWidget(kop)
+        onder = label(sub, "sub")
+        onder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lay.addWidget(onder)
+        self.lay.addSpacing(8)
 
     def klaar_met_vullen(self) -> None:
         self.lay.addStretch(1)
@@ -473,14 +488,12 @@ class Uiterlijk(Pagina):
                          t("Kies wat jij fijn vindt om naar te kijken.", "Choose what you like to look at."))
         rij = QHBoxLayout()
         rij.setSpacing(18)
+        rij.addStretch(1)
         self.groep = QButtonGroup(self)
         self.knoppen = {}
         for donker, naam in ((False, t("Licht", "Light")), (True, t("Donker", "Dark"))):
-            binnen = QWidget()
-            b = QVBoxLayout(binnen)
-            b.setContentsMargins(0, 0, 0, 0)
-            b.setSpacing(12)
             plaat = QLabel()
+            plaat.setAccessibleName(naam)
             # Zo groot dat Licht en Donker naast elkaar passen, ook op een laptop van 1280 x 800 (anders viel
             # Donker rechts buiten het venster, met een schuifbalk eronder).
             # Op een smal scherm (1280 x 800 bij 150 %: 853 px) verkleind, anders schoof de stap opzij (D13).
@@ -490,17 +503,25 @@ class Uiterlijk(Pagina):
                 pm = pm.scaledToWidth(round(168 * dpr), Qt.TransformationMode.SmoothTransformation)
                 pm.setDevicePixelRatio(dpr)
             plaat.setPixmap(pm)
-            b.addWidget(plaat)
-            b.addWidget(label(naam, "kop3"))
-            k = KeuzeKaart(binnen)
+            # Step 10 design: the card is only the preview (a red ring when chosen); the name with a round mark
+            # sits under it.
+            k = KeuzeKaart(plaat)
+            k.layout().setContentsMargins(6, 6, 6, 6)
+            k.setAccessibleName(naam)
             k.clicked.connect(lambda _=False, d=donker: self.kies(d))
             self.groep.addButton(k)
             self.knoppen[donker] = k
-            rij.addWidget(k)
+            kolom = QVBoxLayout()
+            kolom.setSpacing(10)
+            kolom.addWidget(k)
+            kolom.addWidget(Keuzerondje(naam, k))
+            rij.addLayout(kolom)
         rij.addStretch(1)
         self.lay.addLayout(rij)
-        self.lay.addWidget(label(t("Tip: je kunt dit later veranderen bij Instellingen → Uiterlijk.",
-                                   "Tip: you can change this later in Settings → Appearance."), "klein"))
+        tip = label(t("Tip: je kunt dit later veranderen bij Instellingen → Uiterlijk.",
+                      "Tip: you can change this later in Settings → Appearance."), "klein")
+        tip.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lay.addWidget(tip)
         self.klaar_met_vullen()
         self.knoppen[bugos_ui.DONKER].setChecked(True)
 
@@ -816,7 +837,7 @@ class Klaar(Pagina):
 
 # ================================================================ venster ===
 
-class Welkom(QWidget):
+class Welkom(WazigVlak):
     def closeEvent(self, e) -> None:  # noqa: N802
         # Staat de wachtwoordvraag voor de updatekeuze nog open? Dan eerst afwachten: sluiten zou hem afbreken (U212).
         if any(getattr(p, "bezig", False) for p in getattr(self, "paginas", [])):
@@ -830,30 +851,43 @@ class Welkom(QWidget):
         super().__init__()
         self.setObjectName("venster")
         self.setWindowTitle(t("BugOS Welkom", "BugOS Welcome"))
-        self.resize(1000, 680)
+        self.resize(820, 680)
         self.paginas = [Hallo(), Internet(), Browser(), Uiterlijk(), Updates(), Jij(), Klaar()]
         namen = [t("Welkom", "Welcome"), t("Internet", "Internet"), t("Browser", "Browser"), t("Uiterlijk", "Appearance"),
                  t("Updates", "Updates"), t("Jouw computer", "Your computer"), t("Klaar", "Done")]
-        self.zij = Zijpaneel(namen)
+        # On top: dashes that show how far you are (step 10 design), no sidebar any more.
+        self.zij = Stappenbalk(namen)
 
-        hoofd = QHBoxLayout(self)
-        hoofd.setContentsMargins(0, 0, 0, 0)
-        hoofd.setSpacing(0)
-        hoofd.addWidget(self.zij)
-
-        rechts = QVBoxLayout()
-        rechts.setContentsMargins(0, 0, 0, 0)
+        rechts = QVBoxLayout(self)
+        rechts.setContentsMargins(0, 14, 0, 0)
         rechts.setSpacing(0)
+        rechts.addWidget(self.zij)
         self.stapels = QStackedWidget()
         for p in self.paginas:
-            self.stapels.addWidget(schuifbaar(p))
+            # Centred and not too wide: one question per screen reads best in a narrow column.
+            p.setMaximumWidth(bugos_ui.px(660))
+            houder = QWidget()
+            houder.setObjectName("welkomhouder")
+            hl = QHBoxLayout(houder)
+            hl.setContentsMargins(0, 0, 0, 0)
+            hl.addStretch(1)
+            hl.addWidget(p, 100)
+            hl.addStretch(1)
+            self.stapels.addWidget(schuifbaar(houder))
         rechts.addWidget(self.stapels, 1)
 
         onder = QHBoxLayout()
-        onder.setContentsMargins(48, 12, 48, 34)
+        onder.setContentsMargins(48, 12, 48, 30)
         self.terug = Knop(t("Terug", "Back"), "stil", groot=True)
         self.volgende = Knop(t("Volgende", "Next"), "hoofd", groot=True)
+        self.volgende.setIcon(bugos_ui.lijn_icoon("rechts", "#FFFFFF", 18, gekozen=None))
+        self.volgende.setLayoutDirection(Qt.LayoutDirection.RightToLeft)   # the arrow after the word
         self.volgende.setMinimumWidth(150)
+        self.setStyleSheet("""
+            QScrollArea, QScrollArea > QWidget > QWidget, QWidget#welkomhouder, QWidget#welkompagina {
+                background: transparent; }
+            QLabel#welkomkop { font-size: 28px; font-weight: 600; letter-spacing: -0.5px; }
+        """)
         self.volgende.setDefault(True)
         self.terug.clicked.connect(lambda: self.ga(-1))
         self.volgende.clicked.connect(lambda: self.ga(+1))
@@ -861,7 +895,6 @@ class Welkom(QWidget):
         onder.addStretch(1)
         onder.addWidget(self.volgende)
         rechts.addLayout(onder)
-        hoofd.addLayout(rechts, 1)
         self.ververs()
         # Enter = Volgende, ook als de focus op een keuze staat (setDefault werkt alleen in een dialoog); een knop
         # met de focus doet bij Enter gewoon zichzelf (U481).

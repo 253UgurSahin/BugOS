@@ -471,8 +471,11 @@ w.show()
 w.activateWindow()
 QTest.qWaitForWindowActive(w, 2000)
 _rijen = {w.lijst.sleutel(i): i for i in range(w.lijst.count())}
-klopt(w.lijst.sleutel(1) == "ai" and w.lijst.item(1).text() == "AI",
-      "Winkel: AI staat in de zijbalk meteen onder Aanbevolen")
+# Step 10 design: the sidebar is Explore, Games, Windows programs, Android apps, AI apps, Microsoft 365, My apps.
+klopt([w.lijst.sleutel(i) for i in range(w.lijst.count()) if not w.lijst.item(i).isHidden()]
+      == ["aanbevolen", "gamen", "_windows", "_android", "ai", "_m365", "_mijn"]
+      and w.lijst.item(_rijen["ai"]).text() == "AI-apps",
+      "Store: the sidebar follows the step 10 design, with 'AI-apps'")
 
 
 def web_rijen() -> list:
@@ -493,7 +496,7 @@ _plek_houder = w.raster.getItemPosition(w.raster.indexOf(_houder)) if _houder is
 _eerste = w.raster.getItemPosition(w.raster.indexOf(w.kaarten[0])) if w.kaarten else None
 _koppen = [lab.text() for lab in (_houder.findChildren(QLabel) if _houder is not None else [])
            if lab.property("rol") == "kop3"]
-klopt(w.kop.text() == "AI" and [r.titel.text() for r in web_rijen()] == [a["naam"] for a in WEB_AI]
+klopt(w.kop.text() == "AI-apps" and [r.titel.text() for r in web_rijen()] == [a["naam"] for a in WEB_AI]
       and all([b.text() for b in r.acties] == ["Installeren"] for r in web_rijen())
       and _koppen == ["AI op het web", "AI-apps voor op je computer"],
       f"pagina AI: bovenaan 'AI op het web', elke website als regel met Installeren ({_koppen})")

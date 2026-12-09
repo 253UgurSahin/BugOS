@@ -583,7 +583,8 @@ ww = winkel.Winkel(cat)
 for zoek, app_id in (("Firefox", "org.mozilla.firefox"), ("Steam", "com.valvesoftware.Steam")):
     ww.zoek.setText(zoek)
     kaart = next((k for k in ww.kaarten if k.app["id"] == app_id), None)
-    klopt(kaart is not None and kaart.knop.text() == "Openen" and not kaart.chip.isHidden(),
+    # (Since the step 10 redesign the grey 'Open' pill says it is installed; the 'Installed' chip is gone.)
+    klopt(kaart is not None and kaart.knop.text() == "Openen" and kaart.knop.property("soort") == "rand",
           f"U013: {zoek} (systeemprogramma) heet 'Geïnstalleerd' met 'Openen', niet 'Installeren'")
     gestart.clear()
     if kaart:
@@ -1575,7 +1576,9 @@ _hoog401 = _wk401.minimumSizeHint().height()
 _alle401 = all(isinstance(_wk401.stapels.widget(i), _QSA) for i in range(_wk401.stapels.count()))
 _wk401.deleteLater()
 _bron401 = [(ROOT / "system_files/usr/bin" / n).read_text() for n in ("bugos-backup", "bugos-switch")]
-klopt(_alle401 and _hoog401 <= 500 and all("buiten.addWidget(schuifbaar(w))" in b for b in _bron401),
+# (Back-up puts the scrolling page in a stack with its busy view since the step 11 redesign.)
+klopt(_alle401 and _hoog401 <= 500
+      and all("buiten.addWidget(schuifbaar(w))" in b or "self.views.addWidget(schuifbaar(w))" in b for b in _bron401),
       f"U401: Welkom, Back-up en Overstap schuiven op een laag scherm (Welkom minimaal {_hoog401} hoog)")
 
 # ========================== U208: een tweede start brengt het open venster naar voren (geen tweede venster) ===
