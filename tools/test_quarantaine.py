@@ -413,8 +413,8 @@ def stap_logboek(w):
     klopt((w.map / "activiteit.log").exists() and (w.map / "spoor.log").exists() and w.log_opslaan.isVisible(),
           "venster: na afloop activiteit.log in de map en 'Logboek opslaan…'")
     w.filter.setCurrentIndex(0)
-    klopt(not any(r.strip() and ("toegestaan" in r or "allowed" in r) and not r.startswith(("Regel", "Rule"))
-                  for r in w.log.toPlainText().splitlines()), "venster: het filter 'Geblokkeerd' laat alleen dat zien")
+    klopt(all(u in ("Tegengehouden", "Blocked") for u in w.log.uitslagen()),
+          f"window: the 'Blocked' filter shows only that ({w.log.uitslagen()[:3]})")
     w.filter.setCurrentIndex(2)
     w.close()
 
