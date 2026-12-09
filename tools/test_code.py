@@ -92,7 +92,7 @@ ed = importlib.util.module_from_spec(spec)
 lader.exec_module(ed)
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtGui import QFontInfo, QTextCursor  # noqa: E402
+from PySide6.QtGui import QFontMetricsF, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -116,7 +116,10 @@ w.show()
 QTest.qWait(80)
 b = w.blad()
 klopt(b.taal is py and b.kleurder is not None, "een .py-bestand: Python, met kleurtjes")
-klopt(QFontInfo(b.font()).fixedPitch(), "code staat in letters met vaste breedte")
+# Measure the letters themselves: Qt's fixedPitch() flag is False for the variable JetBrains Mono that BugOS ships
+# (loaded as an application font), although every letter is equally wide.
+_fm = QFontMetricsF(b.font())
+klopt(len({round(_fm.horizontalAdvance(c), 2) for c in "iWm.0_"}) == 1, "code staat in letters met vaste breedte")
 klopt(w.taal_knop.text() == py.naam, f"de statusbalk zegt de taal ({w.taal_knop.text()})")
 klopt(b.kaart_aan() and b.minikaart.isVisible(), "de minikaart staat rechts")
 klopt(b.document().isModified() is False, "na openen: niets veranderd")
