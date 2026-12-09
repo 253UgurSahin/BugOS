@@ -9,7 +9,7 @@ from PySide6.QtCore import QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAccessible, QColor, QIcon
 from PySide6.QtWidgets import (
     QAbstractButton, QAbstractSlider, QAccessibleWidget, QDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,
-    QLabel, QLayout, QLineEdit, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
+    QLabel, QLayout, QLineEdit, QMenu, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app start
@@ -51,6 +51,28 @@ def ronde_knop(icoon_naam: str, tip: str, klein: bool = False) -> QPushButton:
     k.setToolTip(tip)
     k.setAccessibleName(tip)
     k.setCursor(Qt.CursorShape.PointingHandCursor)
+    return k
+
+
+def menu_knop(menu: QMenu, tip: str = "") -> QPushButton:
+    """The menu button with three lines: top left in every own BugOS app, the same place each time (step 3).
+
+    Everything an app does that has no button of its own lives in this menu, with its shortcut."""
+    k = QPushButton()
+    k.setObjectName("appmenu")
+    k.setIcon(lijn_icoon("menu", "tekst", 18, gekozen=None))
+    k.setIconSize(QSize(18, 18))
+    tip = tip or t("Menu", "Menu")
+    k.setToolTip(tip)
+    k.setAccessibleName(tip)
+    k.setCursor(Qt.CursorShape.PointingHandCursor)
+    k.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+    k.menu_ = menu
+
+    def open_menu() -> None:
+        menu.popup(k.mapToGlobal(k.rect().bottomLeft()))
+
+    k.clicked.connect(open_menu)
     return k
 
 

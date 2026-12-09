@@ -138,7 +138,7 @@ spec = importlib.util.spec_from_loader("rekenmachine", lader)
 rk = importlib.util.module_from_spec(spec)
 lader.exec_module(rk)
 
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -146,8 +146,10 @@ app = rk.maak_app("bugos-rekenmachine", "bugos-rekenmachine.desktop", ["test"])
 w = rk.Rekenmachine()
 w.show()
 QTest.qWait(50)
-klopt(w.groot.text() == "0" and w.windowTitle() == "Rekenmachine" and not w.wet.isVisible() and not w.hist.isVisible(),
-      "begint op 0, standaard, zonder geschiedenis")
+klopt(w.groot.text() == "0" and w.windowTitle() == "Rekenmachine" and not w.wet.isVisible() and w.strook.isVisible(),
+      "starts at 0, standard, with the adding-machine strip")
+klopt(w.k_menu.objectName() == "appmenu" and w.soort.nummer() == 0 and w.hasFocus(),
+      "the menu button top left, 'Standard' chosen, and the keyboard goes to the sum (not to the menu button)")
 
 
 def toetsen(tekst: str) -> None:
@@ -159,99 +161,118 @@ def enter() -> None:
 
 
 toetsen("1234,5+3*4")
-klopt(w.groot.text() == "1.234,5 + 3 × 4" and w.voorproef.text() == "= 1.246,5",
-      f"typen: de hele som, met alvast de uitkomst ({w.groot.text()} {w.voorproef.text()})")
+klopt(w.boven_regel.text() == "1.234,5 + 3 × 4" and w.groot.text() == "1.246,5" and w.groot._is
+      and w.groot._kleur == "tekst2",
+      f"typing: the whole sum above, the answer already below it, lighter ({w.boven_regel.text()} {w.groot.text()})")
 enter()
-klopt(w.groot.text() == "1.246,5" and w.boven_regel.text() == "1.234,5 + 3 × 4 =" and len(w.geschiedenis) == 1,
-      "Enter: de uitkomst, de som erboven, in de geschiedenis")
+klopt(w.groot.text() == "1.246,5" and w.groot._kleur == "tekst" and w.boven_regel.text() == ""
+      and w.geschiedenis == [("1.234,5 + 3 × 4", Decimal("1246.5"))],
+      "Enter: the answer stands firm, the sum goes into the strip")
 toetsen("+1")
 enter()
-klopt(w.groot.text() == "1.247,5", "na =: een teken rekent verder met de uitkomst")
+klopt(w.groot.text() == "1.247,5", "after =: an operator goes on with the answer")
 toetsen("7")
-klopt(w.groot.text() == "7" and w.boven_regel.text() == "", "na =: een cijfer begint een nieuwe som")
+klopt(w.groot.text() == "7" and w.boven_regel.text() == "" and not w.groot._is, "after =: a digit starts a new sum")
 QTest.keyClick(w, Qt.Key.Key_Escape)
-klopt(w.groot.text() == "0", "Esc: alles weg")
+klopt(w.groot.text() == "0", "Esc: all gone")
 
 for k in ("9", "sqrt"):
     w.druk(k)
-klopt(w.groot.text() == "√(9)" and w.voorproef.text() == "= 3", "knop √: op het getal")
+klopt(w.boven_regel.text() == "√(9)" and w.groot.text() == "3", "√ key: on the number")
 w.druk("=")
 w.druk("sqr")
-klopt(w.groot.text() == "sqr(3)" and w.voorproef.text() == "= 9", "na =: x² op de uitkomst")
+klopt(w.boven_regel.text() == "sqr(3)" and w.groot.text() == "9", "after =: x² on the answer")
 w.druk("C")
 toetsen("8/0")
 enter()
-klopt(w.groot.text() == "Kan niet delen door nul" and not w.knoppen["+"].isEnabled(),
-      "delen door nul: een duidelijke melding, en de tekens even niet")
+klopt(w.groot.text() == "Kan niet delen door nul" and not w.knoppen["+"].isEnabled() and not w.acties["M+"].isEnabled(),
+      "divide by zero: a clear message, and the operators are off for a moment")
 toetsen("5")
-klopt(w.groot.text() == "5" and w.knoppen["+"].isEnabled(), "na een fout: een cijfer begint opnieuw")
+klopt(w.groot.text() == "5" and w.knoppen["+"].isEnabled(), "after an error: a digit starts again")
 QTest.keyClick(w, Qt.Key.Key_F9)
-klopt(w.groot.text() == "−5", "F9: plus of min")
+klopt(w.groot.text() == "−5", "F9: plus or minus")
 QTest.keyClick(w, Qt.Key.Key_Backspace)
 QTest.keyClick(w, Qt.Key.Key_Backspace)
-klopt(w.groot.text() == "0", "Backspace: teken voor teken weg")
+klopt(w.groot.text() == "0", "Backspace: one character at a time")
 toetsen("12+345")
 QTest.keyClick(w, Qt.Key.Key_Delete)
-klopt(w.groot.text() == "12 + ", "Delete (CE): alleen het laatste getal weg")
+klopt(w.boven_regel.text() == "12 + ", f"Delete (CE): only the last number goes ({w.boven_regel.text()!r})")
 w.druk("C")
 
-# Geheugen.
+# Memory: in the menu, with a small 'M' next to the number while something is in it.
 toetsen("40")
 w.druk("MS")
-klopt(w.knoppen["MR"].isEnabled() and w.geheugen == 40, "MS: in het geheugen (MR en MC gaan aan)")
+klopt(w.acties["MR"].isEnabled() and w.geheugen == 40 and not w.geheugen_label.isHidden()
+      and w.geheugen_label.text() == "M  40", "MS: into memory (MR and MC turn on, 'M 40' shows)")
 w.druk("C")
 toetsen("2")
 w.druk("M+")
 toetsen("+")
 w.druk("MR")
-klopt(w.groot.text() == "2 + 42", f"M+ en MR ({w.groot.text()})")
+klopt(w.boven_regel.text() == "2 + 42", f"M+ and MR ({w.boven_regel.text()})")
 QTest.keyClick(w, Qt.Key.Key_L, Qt.KeyboardModifier.ControlModifier)
-klopt(w.geheugen is None and not w.knoppen["MR"].isEnabled(), "Ctrl+L (MC): geheugen leeg")
+klopt(w.geheugen is None and not w.acties["MR"].isEnabled() and w.geheugen_label.isHidden(), "Ctrl+L (MC): memory empty")
 w.druk("C")
+_menu = [a.text() for a in w.menu.actions()]
+klopt(any("geheugen" in x for x in _menu) and any("Rekenstrook" in x for x in _menu) and any("Kopi" in x for x in _menu),
+      f"the menu has memory, the strip and copy ({_menu})")
 
-# Kopiëren en plakken.
+# Copy and paste.
 toetsen("6*7")
 enter()
 QTest.keyClick(w, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
-klopt(QApplication.clipboard().text() == "42", "Ctrl+C: de uitkomst")
+klopt(QApplication.clipboard().text() == "42", "Ctrl+C: the answer")
 QApplication.clipboard().setText("1.000,5")
 QTest.keyClick(w, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
-klopt(w.groot.text() == "1.000,5", "Ctrl+V: een Nederlands getal")
+klopt(w.groot.text() == "1.000,5", "Ctrl+V: a Dutch number")
 w.druk("C")
 
-# Geschiedenis.
-QTest.keyClick(w, Qt.Key.Key_H, Qt.KeyboardModifier.ControlModifier)
-klopt(w.hist.isVisible() and w.hist_lijst.count() == len(w.geschiedenis) == 4 and rk.lees_instellingen()["geschiedenis"],
-      f"Ctrl+H: de geschiedenis (nieuwste bovenaan), onthouden ({w.hist_lijst.count()})")
-klopt(w.hist_lijst.item(0).text() == "6 × 7 =\n42", f"zo staat een som erin ({w.hist_lijst.item(0).text()!r})")
-w.hist_lijst.itemClicked.emit(w.hist_lijst.item(3))
-klopt(w.groot.text() == "1.246,5" and w.klaar, "klik op een oude som: met die uitkomst verder")
+# The strip.
+klopt([s for s, _ in w.geschiedenis] == ["6 × 7", "√(9)", "1.246,5 + 1", "1.234,5 + 3 × 4"],
+      f"the strip: newest first ({[s for s, _ in w.geschiedenis]})")
+QTest.mouseClick(w.strook, Qt.MouseButton.LeftButton, pos=w.strook.rect().bottomLeft() + QPoint(10, -5))
+klopt(w.groot.text() == "42" and w.klaar, "click the bottom line of the strip: go on with that answer")
+w.strook.gekozen.emit(3)
+klopt(w.groot.text() == "1.246,5" and w.klaar, "an older sum: go on with its answer")
 toetsen("*2")
 enter()
-klopt(w.groot.text() == "2.493", "en verder rekenen")
+klopt(w.groot.text() == "2.493", "and keep going")
+QTest.keyClick(w, Qt.Key.Key_H, Qt.KeyboardModifier.ControlModifier)
+klopt(not w.strook.isVisible() and not rk.lees_instellingen()["strook"] and not w.a_strook.isChecked(),
+      "Ctrl+H: strip hidden, remembered")
+w.druk("C")
+toetsen("2+2")
+enter()
+klopt(w.boven_regel.text() == "2 + 2", "without the strip the sum stays above the answer")
+QTest.keyClick(w, Qt.Key.Key_H, Qt.KeyboardModifier.ControlModifier)
+klopt(w.strook.isVisible() and rk.lees_instellingen()["strook"], "Ctrl+H again: strip back")
 w.wis_geschiedenis()
-klopt(w.hist_lijst.count() == 0 and w.hist_leeg.isVisible(), "geschiedenis wissen")
+klopt(not w.geschiedenis and not w.a_wis_strook.isEnabled(), "clear the strip")
 
-# Wetenschappelijk.
-w.zet_wetenschappelijk(True)
-klopt(w.wet.isVisible() and w.k_graden.text() == "DEG" and rk.lees_instellingen()["wetenschappelijk"],
-      "wetenschappelijk: extra knoppen, graden, onthouden")
+# Scientific.
+w.soort.knoppen[1].click()
+klopt(w.wet.isVisible() and w.graden.isVisible() and w.graden.nummer() == 0 and rk.lees_instellingen()["wetenschappelijk"],
+      "scientific: extra keys, degrees, remembered")
 w.druk("C")
 for k in ("sin", "3", "0", ")", "+", "pi"):
     w.druk(k)
-klopt(w.groot.text() == "sin(30) + π" and w.voorproef.text() == "= 3,641592653589793",
-      f"sin( typen, dan het getal ({w.groot.text()} {w.voorproef.text()})")
-w.zet_graden(False)
-klopt(w.k_graden.text() == "RAD" and w.voorproef.text().startswith("= 2,1"), "radialen: meteen een andere uitkomst")
-w.zet_graden(True)
+klopt(w.boven_regel.text() == "sin(30) + π" and w.groot.text() == "3,641592653589793",
+      f"type sin(, then the number ({w.boven_regel.text()} {w.groot.text()})")
+w.graden.knoppen[1].click()
+klopt(not rk.lees_instellingen()["graden"] and w.groot.text().startswith("2,1"), "radians: a different answer at once")
+w.graden.knoppen[0].click()
 w.druk("C")
 toetsen("2^8")
 enter()
-klopt(w.groot.text() == "256", "^ met het toetsenbord")
-w.zet_wetenschappelijk(False)
+klopt(w.groot.text() == "256", "^ from the keyboard")
+w.druk("exp")
+w.druk("2")
+klopt(w.groot.text().startswith("7,389"), f"eˣ: e to the power of what you type ({w.groot.text()})")
+w.soort.knoppen[0].click()
+klopt(not w.wet.isVisible() and not rk.lees_instellingen()["wetenschappelijk"], "back to standard")
 QTest.keyClick(w, Qt.Key.Key_Escape)
 toetsen("s")
-klopt(w.groot.text() == "0", "standaard: 's' doet niets (geen sin)")
+klopt(w.groot.text() == "0", "standard: 's' does nothing (no sin)")
 w.close()
 
 print()

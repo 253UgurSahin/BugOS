@@ -137,6 +137,44 @@ def gewone_knop(tekst: str) -> Knop:
     return Knop(tekst, "gewoon")
 
 
+class Segment(QFrame):
+    """A small segmented choice ('Standard | Scientific', 'DEG | RAD'): one of a few, the chosen one lifted.
+
+    gekozen(int) fires when the user picks another part; zet(i) chooses without firing."""
+
+    gekozen = Signal(int)
+
+    def __init__(self, teksten: list[str], gekozen_nr: int = 0, uitleg: str = ""):
+        super().__init__()
+        self.setObjectName("segment")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(2, 2, 2, 2)
+        lay.setSpacing(0)
+        self.knoppen: list[QPushButton] = []
+        for i, tekst in enumerate(teksten):
+            k = QPushButton(tekst)
+            k.setCheckable(True)
+            k.setAutoExclusive(True)
+            k.setCursor(Qt.CursorShape.PointingHandCursor)
+            k.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            k.setAccessibleName(f"{uitleg}: {tekst}" if uitleg else tekst)
+            k.clicked.connect(lambda _c=False, n=i: self._klik(n))
+            lay.addWidget(k)
+            self.knoppen.append(k)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.zet(gekozen_nr)
+
+    def nummer(self) -> int:
+        return next((i for i, k in enumerate(self.knoppen) if k.isChecked()), 0)
+
+    def zet(self, i: int) -> None:
+        if 0 <= i < len(self.knoppen):
+            self.knoppen[i].setChecked(True)
+
+    def _klik(self, i: int) -> None:
+        self.gekozen.emit(i)
+
+
 def lijn() -> QFrame:
     f = QFrame()
     f.setObjectName("lijn")

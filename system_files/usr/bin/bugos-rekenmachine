@@ -7,12 +7,14 @@ Jip-en-Janneke:
   - Je ziet de hele som terwijl je typt (12 + 3 × 4), en eronder alvast de uitkomst in het grijs.
   - Keer en delen gaan voor plus en min, zoals je op school leerde. Procent zoals in Windows: 200 + 10% = 220.
   - Typen mag gewoon met het toetsenbord (ook de komma). Esc wist alles, Backspace het laatste teken.
-  - Geschiedenis (Ctrl+H): je vorige sommen; klik erop om met die uitkomst verder te rekenen.
-  - Wetenschappelijk: sin, cos, tan, ln, log, machten, haakjes, π en n!.
+  - The adding-machine strip (Ctrl+H) shows earlier sums like a receipt; click one to go on with its answer.
+  - Scientific: sin, cos, tan, ln, log, eˣ, powers, brackets, π and n!. Memory and the rarer functions
+    live in the menu (≡, top left, the same place as in every BugOS app).
 De logica staat in bugos_rekenmachine.py.
 """
 from __future__ import annotations
 
+import html
 import json
 import os
 import sys
@@ -22,14 +24,14 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_rekenmachine as rm  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_ui import CONFIG, K, label, lijn_icoon, maak_app, ronde_knop, t, uitvoeren  # noqa: E402
-from PySide6.QtCore import QLocale, QSize, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QFont, QFontMetrics, QKeySequence  # noqa: E402
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel,  # noqa: E402
-                               QListWidget, QListWidgetItem, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
+from bugos_ui import CONFIG, K, Segment, label, maak_app, menu_knop, t, uitvoeren  # noqa: E402
+from PySide6.QtCore import QLocale, QPointF, QRectF, QSize, Qt, QTimer, Signal  # noqa: E402
+from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QKeySequence, QLinearGradient, QPainter, QPen  # noqa: E402
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel,  # noqa: E402
+                               QMenu, QSizePolicy, QVBoxLayout, QWidget)
 
 INSTELLINGEN = CONFIG / "rekenmachine.json"
-STANDAARD = {"wetenschappelijk": False, "graden": True, "geschiedenis": False}
+STANDAARD = {"wetenschappelijk": False, "graden": True, "strook": True}
 MAX_GESCHIEDENIS = 100
 
 
@@ -54,21 +56,28 @@ def bewaar_instellingen(inst: dict) -> None:
 
 
 class PassendLabel(QLabel):
-    """Grote cijfers die kleiner worden als de som lang wordt (en dan het eind laten zien)."""
+    """The big, thin number that shrinks when it gets long (and then shows the end).
+
+    With is_teken=True a red '=' stands right in front of it, on the same baseline (step 9 design)."""
 
     def __init__(self, groot: int, klein: int):
         super().__init__()
         self.groot, self.klein = groot, klein
         self._tekst = ""
-        self._maat = 0
-        self.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self._kleur = "tekst"
+        self._is = False
+        self.setTextFormat(Qt.TextFormat.RichText)
+        self.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        self.setMinimumHeight(round(groot * 1.35))
+        self.setMinimumHeight(round(groot * 1.25))
         self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
-    def zet(self, tekst: str) -> None:
-        self._tekst = tekst
-        self.setAccessibleName(tekst)
+    def text(self) -> str:  # noqa: D102 (the plain number, for copy, tests and screen readers)
+        return self._tekst
+
+    def zet(self, tekst: str, kleur: str = "tekst", is_teken: bool = False) -> None:
+        self._tekst, self._kleur, self._is = tekst, kleur, is_teken
+        self.setAccessibleName(("= " if is_teken else "") + tekst)
         self._pas()
 
     def resizeEvent(self, e) -> None:  # noqa: N802
@@ -77,8 +86,10 @@ class PassendLabel(QLabel):
 
     def _pas(self) -> None:
         f = QFont(self.font())
-        f.setWeight(QFont.Weight.DemiBold)
-        ruimte = max(20, self.width() - 4)
+        f.setWeight(QFont.Weight.Light)
+        f.setFeature(QFont.Tag("tnum"), 1)
+        voor = round(self.groot / 2) + bugos_ui.px(14) if self._is else 0   # room for the '='
+        ruimte = max(20, self.width() - 4 - voor)
         maat = self.groot
         while maat > self.klein:
             f.setPixelSize(maat)
@@ -86,11 +97,194 @@ class PassendLabel(QLabel):
                 break
             maat -= 2
         f.setPixelSize(maat)
-        # Via het stijlblad: het stijlblad van BugOS zou een gewone setFont overschrijven.
-        if self._maat != maat:
-            self._maat = maat
-            self.setStyleSheet(f"font-size: {maat}px; font-weight: 600; color: {K['tekst']};")
-        self.setText(QFontMetrics(f).elidedText(self._tekst, Qt.TextElideMode.ElideLeft, ruimte))
+        getal = html.escape(QFontMetrics(f).elidedText(self._tekst, Qt.TextElideMode.ElideLeft, ruimte))
+        rood = K["accent_gekozen"] if bugos_ui.DONKER else K["accent"]
+        teken = (f'<span style="font-size: {round(self.groot / 2)}px; color: {rood};">=</span>'
+                 f'<span style="font-size: {round(self.groot / 2)}px;">&nbsp;</span>') if self._is else ""
+        super().setText(f'<span style="font-size: {maat}px; font-weight: 300; color: {K[self._kleur]};'
+                        f' letter-spacing: {-round(maat * 0.035)}px;">{teken}{getal}</span>')
+
+
+def _meng(a: str | QColor, b: str | QColor, deel: float) -> QColor:
+    """Colour a with a bit (deel, 0..1) of colour b: for hover and pressed."""
+    a, b = QColor(a), QColor(b)
+    return QColor.fromRgbF(a.redF() + (b.redF() - a.redF()) * deel, a.greenF() + (b.greenF() - a.greenF()) * deel,
+                           a.blueF() + (b.blueF() - a.blueF()) * deel, a.alphaF())
+
+
+class Toets(QAbstractButton):
+    """One key, painted: round like on a good desk calculator (step 9 design), the scientific ones as soft squares.
+
+    soort: 'cijfer' (light), 'bewerking' (dark: ÷ × − +), 'is' (the red =), 'functie' (a ring: ± % ⌫),
+    'wis' (C, red letters in a ring) or 'wetenschap' (sin, cos ...)."""
+
+    def __init__(self, tekst: str, soort: str):
+        super().__init__()
+        self.setText(tekst)
+        self.soort = soort
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setMinimumSize(bugos_ui.px(40), bugos_ui.px(40))
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt name)
+        return QSize(bugos_ui.px(64), bugos_ui.px(64))
+
+    def kleuren(self) -> tuple[QColor | None, QColor, QColor | None, int, QFont.Weight]:
+        """(background, letters, ring, letter size, weight) for this key in the colours of now."""
+        donker = bugos_ui.DONKER
+        s = self.soort
+        if s == "cijfer":
+            return QColor(K["knop"] if donker else K["vlak"]), QColor(K["tekst"]), None, 24, QFont.Weight.Normal
+        if s == "bewerking":
+            return (QColor("#E9E7E6" if donker else "#23252B"), QColor("#16171C" if donker else "#FFFFFF"), None, 26,
+                    QFont.Weight.Normal)
+        if s == "is":
+            return QColor(K["knop_hoofd"]), QColor("#FFFFFF"), None, 28, QFont.Weight.Normal
+        if s == "wis":
+            return None, QColor(K["accent_gekozen"] if donker else K["accent"]), QColor(K["rand"]), 18, QFont.Weight.DemiBold
+        if s == "wetenschap":
+            return (QColor(K["vlak"] if donker else K["knop"]), QColor("#C9CCD4" if donker else K["tekst2"]), None, 14,
+                    QFont.Weight.Medium)
+        return None, QColor(K["tekst2"]), QColor(K["rand"]), 18, QFont.Weight.Medium
+
+    def vorm(self) -> QRectF:
+        """Where the key is drawn: a circle (or a soft square) in the middle of the space it gets."""
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -3)
+        if self.soort == "wetenschap":
+            w, h = min(r.width(), bugos_ui.px(64)), min(r.height(), bugos_ui.px(64))
+        else:
+            w = h = min(r.width(), r.height(), bugos_ui.px(76))
+        return QRectF(r.center().x() - w / 2, r.center().y() - h / 2, w, h)
+
+    def paintEvent(self, _e) -> None:  # noqa: N802 (Qt name)
+        achter, inkt, ring, maat, gewicht = self.kleuren()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        vak = self.vorm()
+        hoek = bugos_ui.px(12) if self.soort == "wetenschap" else vak.width() / 2
+        if not self.isEnabled():
+            p.setOpacity(0.4)
+        richting = "#FFFFFF" if bugos_ui.DONKER else "#000000"
+        if achter is not None:
+            # A soft shadow under the light keys and a red glow under =, as in the design.
+            if self.soort in ("cijfer", "is") and not bugos_ui.DONKER or self.soort == "is":
+                gloed = QColor(208, 44, 60) if self.soort == "is" else QColor(40, 30, 30)
+                for groei, dekking in ((3.0, 0.05), (1.5, 0.07), (0.5, 0.09)):
+                    gloed.setAlphaF(dekking * (2.4 if self.soort == "is" else 1.0))
+                    p.setPen(Qt.PenStyle.NoPen)
+                    p.setBrush(gloed)
+                    p.drawRoundedRect(vak.adjusted(-groei, -groei + 2, groei, groei + 2), hoek + groei, hoek + groei)
+            if self.isDown():
+                achter = _meng(achter, richting, 0.16)
+            elif self.underMouse():
+                achter = _meng(achter, richting, 0.07)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(achter)
+            p.drawRoundedRect(vak, hoek, hoek)
+        else:
+            if self.isDown() or self.underMouse():
+                vul = QColor(K["knop_hover" if self.isDown() else "knop"])
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(vul)
+                p.drawRoundedRect(vak, hoek, hoek)
+            if ring is not None:
+                p.setPen(QPen(ring, 1))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRoundedRect(vak.adjusted(0.5, 0.5, -0.5, -0.5), hoek, hoek)
+        if self.hasFocus():
+            p.setPen(QPen(QColor(K["accent"]), 2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(vak.adjusted(1, 1, -1, -1), hoek, hoek)
+        f = QFont(self.font())
+        f.setPixelSize(bugos_ui.px(maat))
+        f.setWeight(gewicht)
+        p.setFont(f)
+        p.setPen(inkt)
+        p.drawText(vak, Qt.AlignmentFlag.AlignCenter, self.text())
+
+
+class Strook(QWidget):
+    """The adding-machine strip: earlier sums run like a receipt above the number (step 9 design).
+
+    The newest sits at the bottom, older ones fade out at the top. Click one to go on with its result."""
+
+    gekozen = Signal(int)   # index into the history (0 = newest)
+    REGEL = 28
+
+    def __init__(self, geschiedenis: list[tuple[str, Decimal]], getal):
+        super().__init__()
+        self.geschiedenis = geschiedenis
+        self.getal = getal
+        self._onder = -1
+        self.setMouseTracking(True)
+        self.setFixedHeight(bugos_ui.px(4 * self.REGEL + 4))
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setToolTip(t("Klik op een som om verder te rekenen met de uitkomst", "Click a sum to go on with its result"))
+        self.setAccessibleName(t("Rekenstrook", "Adding-machine strip"))
+
+    def _regel_bij(self, y: float) -> int:
+        """Which history entry is at height y (-1: none)."""
+        h = bugos_ui.px(self.REGEL)
+        i = int((self.height() - y) // h)
+        return i if 0 <= i < len(self.geschiedenis) and y >= 0 else -1
+
+    def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        i = self._regel_bij(e.position().y())
+        if i != self._onder:
+            self._onder = i
+            self.setCursor(Qt.CursorShape.PointingHandCursor if i >= 0 else Qt.CursorShape.ArrowCursor)
+            self.update()
+
+    def leaveEvent(self, _e) -> None:  # noqa: N802
+        self._onder = -1
+        self.update()
+
+    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        i = self._regel_bij(e.position().y())
+        if i >= 0 and e.button() == Qt.MouseButton.LeftButton:
+            self.gekozen.emit(i)
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        h = bugos_ui.px(self.REGEL)
+        f = QFont(self.font())
+        f.setPixelSize(bugos_ui.px(13))
+        f.setFeature(QFont.Tag("tnum"), 1)   # figures of equal width, so the results line up
+        streep = QPen(QColor(K["rand_sterk" if not bugos_ui.DONKER else "rand"]), 1, Qt.PenStyle.DashLine)
+        streep.setDashPattern([3, 3])
+        if not self.geschiedenis:
+            p.setFont(f)
+            p.setPen(QColor(K["tekst3"]))
+            p.drawText(QRectF(0, self.height() - h, self.width(), h), Qt.AlignmentFlag.AlignVCenter,
+                       t("Je sommen komen hier te staan.", "Your sums will show up here."))
+        for i, (som, uitkomst) in enumerate(self.geschiedenis):
+            onder = self.height() - i * h
+            if onder <= 0:
+                break
+            vak = QRectF(0, onder - h, self.width(), h)
+            p.setPen(streep)
+            p.drawLine(vak.bottomLeft() + QPointF(0, -0.5), vak.bottomRight() + QPointF(0, -0.5))
+            fel = i == self._onder
+            f.setWeight(QFont.Weight.Normal)
+            p.setFont(f)
+            p.setPen(QColor(K["tekst"] if fel else K["tekst3"]))
+            uit = self.getal(uitkomst)
+            fm = QFontMetrics(f)
+            ruimte = max(20, int(self.width() - fm.horizontalAdvance(uit) - bugos_ui.px(24)))
+            p.drawText(vak, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                       fm.elidedText(som.removesuffix(" ="), Qt.TextElideMode.ElideLeft, ruimte))
+            f.setWeight(QFont.Weight.Medium)
+            p.setFont(f)
+            p.setPen(QColor(K["tekst"] if fel else K["tekst2"]))
+            p.drawText(vak, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, uit)
+        # Older sums fade out at the top, like a receipt running out of the machine.
+        verloop = QLinearGradient(0, 0, 0, self.height() * 0.55)
+        achter = QColor(K["achter"])
+        verloop.setColorAt(0, achter)
+        achter.setAlpha(0)
+        verloop.setColorAt(1, achter)
+        p.fillRect(QRectF(0, 0, self.width(), self.height() * 0.55), verloop)
 
 
 class Rekenmachine(QWidget):
@@ -104,246 +298,226 @@ class Rekenmachine(QWidget):
         if self.punt == self.komma:
             self.punt = ""
         self.som = ""
-        self.klaar = False                   # net op = gedrukt
+        self.klaar = False                   # just pressed =
         self.uitkomst: Decimal | None = None
-        self.vorige_som = ""                 # wat er boven staat na =
+        self.vorige_som = ""                 # the sum that gave the result after =
         self.fout = ""
         self.geheugen: Decimal | None = None
         self.geschiedenis: list[tuple[str, Decimal]] = []
-        self.knoppen: dict[str, QPushButton] = {}
+        self.knoppen: dict[str, QAbstractButton] = {}
+        self.acties: dict[str, QAction] = {}
 
-        self.setMinimumSize(300, 460)
-        lay = QHBoxLayout(self)
+        self.setMinimumSize(bugos_ui.px(300), bugos_ui.px(500))
+        lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        links = QWidget()
-        ll = QVBoxLayout(links)
-        ll.setContentsMargins(10, 8, 10, 10)
-        ll.setSpacing(6)
-        lay.addWidget(links, 1)
 
-        # Bovenin: standaard of wetenschappelijk, graden of radialen, en de geschiedenis.
+        # Top: the menu (same place in every BugOS app) and Standard or Scientific in the middle.
         boven = QHBoxLayout()
-        boven.setSpacing(4)
-        self.k_standaard = self._keuzeknop(t("Standaard", "Standard"))
-        self.k_wet = self._keuzeknop(t("Wetenschappelijk", "Scientific"))
-        groep = QButtonGroup(self)
-        groep.addButton(self.k_standaard)
-        groep.addButton(self.k_wet)
-        self.k_standaard.clicked.connect(lambda: self.zet_wetenschappelijk(False))
-        self.k_wet.clicked.connect(lambda: self.zet_wetenschappelijk(True))
-        boven.addWidget(self.k_standaard)
-        boven.addWidget(self.k_wet)
+        boven.setContentsMargins(8, 6, 8, 0)
+        self.menu = self._maak_menu()
+        self.k_menu = menu_knop(self.menu)
+        boven.addWidget(self.k_menu)
         boven.addStretch(1)
-        self.k_graden = QPushButton()
-        self.k_graden.setObjectName("graden")
-        self.k_graden.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.k_graden.setToolTip(t("Graden of radialen (voor sin, cos en tan)", "Degrees or radians (for sin, cos and tan)"))
-        self.k_graden.clicked.connect(lambda: self.zet_graden(not self.inst["graden"]))
-        boven.addWidget(self.k_graden)
-        self.k_hist = ronde_knop("klok", t("Geschiedenis (Ctrl+H)", "History (Ctrl+H)"), klein=True)
-        self.k_hist.setCheckable(True)
-        self.k_hist.clicked.connect(lambda aan: self.zet_geschiedenis(aan))
-        boven.addWidget(self.k_hist)
-        ll.addLayout(boven)
+        self.soort = Segment([t("Standaard", "Standard"), t("Wetenschap", "Scientific")],
+                             1 if self.inst["wetenschappelijk"] else 0, t("Soort rekenmachine", "Calculator mode"))
+        self.soort.gekozen.connect(lambda i: self.zet_wetenschappelijk(i == 1))
+        boven.addWidget(self.soort)
+        boven.addStretch(1)
+        boven.addSpacing(self.k_menu.sizeHint().width())
+        lay.addLayout(boven)
 
-        # Het scherm: de som (groot), erboven de vorige som, eronder alvast de uitkomst.
-        self.boven_regel = label("", "klein", wrap=False)
+        # The strip with earlier sums.
+        self.strook = Strook(self.geschiedenis, self.getal)
+        self.strook.gekozen.connect(self._hist_gekozen)
+        sl = QHBoxLayout()
+        sl.setContentsMargins(26, 4, 26, 0)
+        sl.addWidget(self.strook)
+        lay.addLayout(sl)
+
+        # The display: the sum (small), under it '=' in red and the big, thin number.
+        scherm = QHBoxLayout()
+        scherm.setContentsMargins(26, 10, 26, 14)
+        scherm.setSpacing(10)
+        links = QVBoxLayout()
+        links.setSpacing(6)
+        links.addStretch(1)
+        self.geheugen_label = label("", "klein", wrap=False)
+        self.geheugen_label.setObjectName("geheugenlabel")
+        links.addWidget(self.geheugen_label)
+        self.graden = Segment(["DEG", "RAD"], 0 if self.inst["graden"] else 1,
+                              t("Graden of radialen (voor sin, cos en tan)", "Degrees or radians (for sin, cos and tan)"))
+        self.graden.setObjectName("segment")
+        self.graden.setProperty("klein", "true")
+        self.graden.gekozen.connect(lambda i: self.zet_graden(i == 0))
+        links.addWidget(self.graden)
+        scherm.addLayout(links)
+        rechts = QVBoxLayout()
+        rechts.setSpacing(2)
+        self.boven_regel = label("", "", wrap=False)
         self.boven_regel.setAlignment(Qt.AlignmentFlag.AlignRight)
-        self.boven_regel.setObjectName("bovenregel")
-        self.groot = PassendLabel(bugos_ui.px(46), bugos_ui.px(18))
+        self.boven_regel.setObjectName("somregel")
+        self.boven_regel.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        rechts.addWidget(self.boven_regel)
+        self.groot = PassendLabel(bugos_ui.px(60), bugos_ui.px(22))
         self.groot.setObjectName("groot")
-        self.voorproef = label("", "klein", wrap=False)
-        self.voorproef.setAlignment(Qt.AlignmentFlag.AlignRight)
-        self.voorproef.setObjectName("voorproef")
-        ll.addSpacing(8)
-        ll.addWidget(self.boven_regel)
-        ll.addWidget(self.groot)
-        ll.addWidget(self.voorproef)
+        rechts.addWidget(self.groot)
+        scherm.addLayout(rechts, 1)
+        lay.addLayout(scherm)
+        lay.addStretch(1)
 
-        # Geheugen.
-        geh = QHBoxLayout()
-        geh.setSpacing(2)
-        for code, tekst, uitleg in (("MC", "MC", t("Geheugen wissen", "Memory clear")),
-                                    ("MR", "MR", t("Uit het geheugen halen", "Memory recall")),
-                                    ("M+", "M+", t("Bij het geheugen optellen", "Memory add")),
-                                    ("M-", "M−", t("Van het geheugen aftrekken", "Memory subtract")),
-                                    ("MS", "MS", t("In het geheugen zetten", "Memory store"))):
-            k = self._knop(code, tekst, "geheugen", uitleg)
-            geh.addWidget(k)
-        ll.addLayout(geh)
-
-        # Wetenschappelijk: extra knoppen.
+        # The keys: on the left the scientific ones (soft squares), on the right the round ones.
+        toetsen = QHBoxLayout()
+        toetsen.setContentsMargins(22, 6, 22, 22)
+        toetsen.setSpacing(18)
         self.wet = QWidget()
         wg = QGridLayout(self.wet)
         wg.setContentsMargins(0, 0, 0, 0)
-        wg.setSpacing(bugos_ui.px(5))
+        wg.setSpacing(bugos_ui.px(10))
         wet_knoppen = [
-            [("sin", "sin", "Sinus"), ("cos", "cos", "Cosinus"), ("tan", "tan", "Tangens"), ("pi", "π", "Pi"),
-             ("e", "e", t("Het getal e", "The number e"))],
-            [("asin", "sin⁻¹", "Arcsinus"), ("acos", "cos⁻¹", "Arccosinus"), ("atan", "tan⁻¹", "Arctangens"),
-             ("(", "(", t("Haakje openen", "Open bracket")), (")", ")", t("Haakje sluiten", "Close bracket"))],
-            [("ln", "ln", t("Natuurlijke logaritme", "Natural logarithm")),
-             ("log", "log", t("Logaritme (grondtal 10)", "Logarithm (base 10)")),
-             ("^", "xʸ", t("Macht (^)", "Power (^)")), ("!", "n!", t("Faculteit (!)", "Factorial (!)")),
-             ("abs", "|x|", t("Absolute waarde", "Absolute value"))],
+            ("sin", "sin", t("Sinus", "Sine")), ("cos", "cos", t("Cosinus", "Cosine")),
+            ("tan", "tan", t("Tangens", "Tangent")),
+            ("ln", "ln", t("Natuurlijke logaritme", "Natural logarithm")),
+            ("log", "log", t("Logaritme (grondtal 10)", "Logarithm (base 10)")),
+            ("exp", "eˣ", t("e tot de macht", "e to the power")),
+            ("sqr", "x²", t("Kwadraat (Q)", "Square (Q)")), ("^", "xʸ", t("Macht (^)", "Power (^)")),
+            ("sqrt", "√x", t("Wortel (@)", "Square root (@)")),
+            ("pi", "π", "Pi"), ("e", "e", t("Het getal e", "The number e")), ("!", "n!", t("Faculteit (!)", "Factorial (!)")),
+            ("(", "(", t("Haakje openen", "Open bracket")), (")", ")", t("Haakje sluiten", "Close bracket")),
+            ("inv", "¹⁄ₓ", t("Eén gedeeld door (R)", "Reciprocal (R)")),
         ]
-        for r, rij in enumerate(wet_knoppen):
-            for c, (code, tekst, uitleg) in enumerate(rij):
-                wg.addWidget(self._knop(code, tekst, "teken", uitleg), r, c)
-        ll.addWidget(self.wet)
-
-        # De gewone knoppen.
+        for i, (code, tekst, uitleg) in enumerate(wet_knoppen):
+            wg.addWidget(self._knop(code, tekst, "wetenschap", uitleg), i // 3, i % 3)
+        toetsen.addWidget(self.wet, 3)
+        self.wet_lijn = QFrame()
+        self.wet_lijn.setObjectName("wetlijn")
+        self.wet_lijn.setFixedWidth(1)
+        toetsen.addWidget(self.wet_lijn)
         rooster = QGridLayout()
-        rooster.setSpacing(bugos_ui.px(5))
+        rooster.setHorizontalSpacing(bugos_ui.px(8))
+        rooster.setVerticalSpacing(bugos_ui.px(10))
         rijen = [
-            [("%", "%", "teken", t("Procent", "Percent")), ("CE", "CE", "teken", t("Invoer wissen (Delete)", "Clear entry (Delete)")),
-             ("C", "C", "teken", t("Alles wissen (Esc)", "Clear all (Esc)")), ("weg", "⌫", "teken", t("Laatste teken weg (Backspace)", "Backspace"))],
-            [("inv", "¹⁄ₓ", "teken", t("Eén gedeeld door (R)", "Reciprocal (R)")), ("sqr", "x²", "teken", t("Kwadraat (Q)", "Square (Q)")),
-             ("sqrt", "²√x", "teken", t("Wortel (@)", "Square root (@)")), ("/", "÷", "teken", t("Delen (/)", "Divide (/)"))],
+            [("C", "C", "wis", t("Alles wissen (Esc)", "Clear all (Esc)")),
+             ("±", "±", "functie", t("Plus of min (F9)", "Positive or negative (F9)")),
+             ("%", "%", "functie", t("Procent", "Percent")), ("/", "÷", "bewerking", t("Delen (/)", "Divide (/)"))],
             [("7", "7", "cijfer", "7"), ("8", "8", "cijfer", "8"), ("9", "9", "cijfer", "9"),
-             ("*", "×", "teken", t("Keer (*)", "Multiply (*)"))],
+             ("*", "×", "bewerking", t("Keer (*)", "Multiply (*)"))],
             [("4", "4", "cijfer", "4"), ("5", "5", "cijfer", "5"), ("6", "6", "cijfer", "6"),
-             ("-", "−", "teken", t("Min (-)", "Minus (-)"))],
+             ("-", "−", "bewerking", t("Min (-)", "Minus (-)"))],
             [("1", "1", "cijfer", "1"), ("2", "2", "cijfer", "2"), ("3", "3", "cijfer", "3"),
-             ("+", "+", "teken", t("Plus (+)", "Plus (+)"))],
-            [("±", "+/−", "cijfer", t("Plus of min (F9)", "Positive or negative (F9)")), ("0", "0", "cijfer", "0"),
+             ("+", "+", "bewerking", t("Plus (+)", "Plus (+)"))],
+            [("weg", "⌫", "functie", t("Laatste teken weg (Backspace)", "Backspace")), ("0", "0", "cijfer", "0"),
              (".", self.komma, "cijfer", t("Komma", "Decimal point")), ("=", "=", "is", t("Is (Enter)", "Equals (Enter)"))],
         ]
         for r, rij in enumerate(rijen):
             for c, (code, tekst, soort, uitleg) in enumerate(rij):
                 rooster.addWidget(self._knop(code, tekst, soort, uitleg), r, c)
-        ll.addLayout(rooster, 1)
-
-        # Rechts: de geschiedenis.
-        self.hist = QFrame()
-        self.hist.setObjectName("hist")
-        self.hist.setFixedWidth(bugos_ui.px(250))
-        hl = QVBoxLayout(self.hist)
-        hl.setContentsMargins(12, 12, 12, 12)
-        kop = QHBoxLayout()
-        kop.addWidget(label(t("Geschiedenis", "History"), "kop3", wrap=False))
-        kop.addStretch(1)
-        self.k_wis_hist = ronde_knop("prullenbak", t("Geschiedenis wissen", "Clear history"), klein=True)
-        self.k_wis_hist.clicked.connect(self.wis_geschiedenis)
-        kop.addWidget(self.k_wis_hist)
-        hl.addLayout(kop)
-        self.hist_leeg = label(t("Nog geen geschiedenis.", "No history yet."), "klein")
-        hl.addWidget(self.hist_leeg)
-        self.hist_lijst = QListWidget()
-        self.hist_lijst.setObjectName("histlijst")
-        self.hist_lijst.setWordWrap(True)
-        self.hist_lijst.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.hist_lijst.itemClicked.connect(self._hist_gekozen)
-        hl.addWidget(self.hist_lijst, 1)
-        lay.addWidget(self.hist)
+        toetsen.addLayout(rooster, 4)
+        lay.addLayout(toetsen, 5)
 
         self.thema_veranderd()
         self.zet_wetenschappelijk(self.inst["wetenschappelijk"], bewaar=False)
         self.zet_graden(self.inst["graden"], bewaar=False)
-        self.zet_geschiedenis(self.inst["geschiedenis"], bewaar=False)
-        self.resize(bugos_ui.px(340 if not self.inst["wetenschappelijk"] else 420), bugos_ui.px(560))
+        self.zet_geschiedenis(self.inst["strook"], bewaar=False)
+        self.resize(bugos_ui.px(580 if self.inst["wetenschappelijk"] else 360), bugos_ui.px(620))
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setFocus()                      # the keyboard belongs to the sum, not to the menu button
         self.bij()
 
     # --------------------------------------------------------------------------------------------- opbouw
-    def _keuzeknop(self, tekst: str) -> QPushButton:
-        k = QPushButton(tekst)
-        k.setObjectName("keuze")
-        k.setCheckable(True)
-        k.setCursor(Qt.CursorShape.PointingHandCursor)
-        k.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        return k
+    def _maak_menu(self) -> QMenu:
+        """Everything without a key of its own: memory, the extra functions, the strip, copy and paste."""
+        m = QMenu(self)
 
-    def _knop(self, code: str, tekst: str, soort: str, uitleg: str) -> QPushButton:
-        k = QPushButton(tekst)
-        # De vier bewerkingen krijgen een eigen kleur, zodat je ze in één oogopslag vindt.
-        k.setObjectName("bewerking" if soort == "teken" and code in ("/", "*", "-", "+") else soort)
+        def actie(menu: QMenu, tekst: str, sneltoets: str, doe, code: str = "") -> QAction:
+            a = menu.addAction(tekst)
+            if sneltoets:
+                a.setShortcut(QKeySequence(sneltoets))
+                a.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)   # the keys themselves go via keyPressEvent
+            a.triggered.connect(lambda _c=False: doe())
+            if code:
+                self.acties[code] = a
+            return a
+
+        m.addSection(t("Geheugen", "Memory"))
+        for code, tekst, toets in (("MS", t("In het geheugen zetten", "Memory store"), "Ctrl+M"),
+                                   ("MR", t("Uit het geheugen halen", "Memory recall"), "Ctrl+R"),
+                                   ("M+", t("Bij het geheugen optellen", "Memory add"), "Ctrl+P"),
+                                   ("M-", t("Van het geheugen aftrekken", "Memory subtract"), "Ctrl+Q"),
+                                   ("MC", t("Geheugen wissen", "Memory clear"), "Ctrl+L")):
+            actie(m, tekst, toets, lambda c=code: self.druk(c), code)
+        meer = m.addMenu(t("Meer functies", "More functions"))
+        for code, tekst, toets in (("inv", t("Eén gedeeld door (¹⁄ₓ)", "Reciprocal (¹⁄ₓ)"), "R"),
+                                   ("sqr", t("Kwadraat (x²)", "Square (x²)"), "Q"),
+                                   ("sqrt", t("Wortel (√x)", "Square root (√x)"), "@"),
+                                   ("CE", t("Invoer wissen (CE)", "Clear entry (CE)"), "Del"),
+                                   ("asin", "sin⁻¹", ""), ("acos", "cos⁻¹", ""), ("atan", "tan⁻¹", ""),
+                                   ("abs", t("Absolute waarde |x|", "Absolute value |x|"), "")):
+            actie(meer, tekst, toets, lambda c=code: self.druk(c))
+        m.addSeparator()
+        self.a_strook = actie(m, t("Rekenstrook tonen", "Show the strip"), "Ctrl+H",
+                              lambda: self.zet_geschiedenis(not self.inst["strook"]))
+        self.a_strook.setCheckable(True)
+        self.a_wis_strook = actie(m, t("Rekenstrook wissen", "Clear the strip"), "", self.wis_geschiedenis)
+        m.addSeparator()
+        actie(m, t("Kopiëren", "Copy"), "Ctrl+C", self.kopieer)
+        actie(m, t("Plakken", "Paste"), "Ctrl+V", self.plak)
+        return m
+
+    def _knop(self, code: str, tekst: str, soort: str, uitleg: str) -> Toets:
+        k = Toets(tekst, soort)
+        k.setObjectName(soort)
         k.setToolTip(uitleg)
         k.setAccessibleName(uitleg)
-        k.setFocusPolicy(Qt.FocusPolicy.NoFocus)    # het toetsenbord blijft bij de som
+        k.setFocusPolicy(Qt.FocusPolicy.NoFocus)    # the keyboard stays with the sum
         k.setCursor(Qt.CursorShape.PointingHandCursor)
-        k.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        k.setMinimumSize(QSize(bugos_ui.px(44), bugos_ui.px(28 if soort == "geheugen" else 40)))
-        if soort == "geheugen":
-            k.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         k.clicked.connect(lambda _c=False, c=code: self.druk(c))
         self.knoppen[code] = k
         return k
 
     def thema_veranderd(self) -> None:
-        r = bugos_ui.px(12)
-        rand = "transparent" if bugos_ui.DONKER else K['rand']
         self.setStyleSheet(f"""
             QWidget#rekenmachine {{ background: {K['achter']}; }}
-            QPushButton#cijfer, QPushButton#teken, QPushButton#bewerking, QPushButton#is {{ border-radius: {r}px;
-                border: 1px solid {rand}; font-size: {bugos_ui.px(19)}px; padding: 0; }}
-            QPushButton#cijfer {{ background: {K['vlak']}; color: {K['tekst']}; font-size: {bugos_ui.px(21)}px;
-                font-weight: 500; }}
-            QPushButton#cijfer:hover {{ background: {K['vlak_hover']}; border-color: {K['rand_sterk']}; }}
-            QPushButton#teken {{ background: {K['knop']}; color: {K['tekst2']}; font-weight: 600; }}
-            QPushButton#teken:hover {{ background: {K['knop_hover']}; color: {K['tekst']}; }}
-            QPushButton#bewerking {{ background: {K['accent_zacht']}; color: {K['accent_gekozen']}; border-color: transparent;
-                font-size: {bugos_ui.px(24)}px; font-weight: 500; }}
-            QPushButton#bewerking:hover {{ background: {K['accent_lijn']}; }}
-            QPushButton#is {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #FF5C50, stop:1 {K['accent']});
-                color: #FFFFFF; border: none; font-size: {bugos_ui.px(26)}px; font-weight: 500; }}
-            QPushButton#is:hover {{ background: {K['knop_hoofd_hover']}; }}
-            QPushButton#is:pressed {{ background: {K['accent']}; }}
-            QPushButton#cijfer:pressed, QPushButton#teken:pressed, QPushButton#bewerking:pressed {{
-                background: {K['rand_sterk']}; }}
-            QPushButton#geheugen {{ background: transparent; border: none; border-radius: 6px; color: {K['tekst']};
-                font-size: {bugos_ui.px(13)}px; font-weight: 600; }}
-            QPushButton#geheugen:hover {{ background: {K['knop']}; }}
-            QPushButton#geheugen:disabled {{ color: {K['tekst2']}; }}
-            QPushButton#keuze {{ background: transparent; border: none; border-radius: 8px; padding: 6px 12px;
-                color: {K['tekst2']}; font-weight: 600; }}
-            QPushButton#keuze:checked {{ background: {K['vlak']}; color: {K['tekst']}; border: 1px solid {K['rand']}; }}
-            QPushButton#keuze:hover:!checked {{ background: {K['knop']}; }}
-            QPushButton#graden {{ background: transparent; border: 1px solid {K['rand']}; border-radius: 8px;
-                padding: 4px 10px; color: {K['tekst']}; font-weight: 600; }}
-            QPushButton#graden:hover {{ background: {K['knop']}; }}
-            QLabel#bovenregel, QLabel#voorproef {{ color: {K['tekst2']}; font-size: {bugos_ui.px(15)}px; }}
-            QFrame#hist {{ background: {K['vlak']}; border-left: 1px solid {K['rand']}; }}
-            QListWidget#histlijst {{ background: transparent; border: none; }}
-            QListWidget#histlijst::item {{ border-radius: 8px; padding: 8px 6px; }}
-            QListWidget#histlijst::item:hover {{ background: {K['knop']}; }}
+            QLabel#somregel {{ color: {K['tekst2']}; font-size: {bugos_ui.px(18)}px; }}
+            QLabel#geheugenlabel {{ color: {K['tekst3']}; font-weight: 600; }}
+            QFrame#segment[klein="true"] QPushButton {{ min-height: 20px; max-height: 20px; padding: 0 8px; font-size: 11px;
+                letter-spacing: 0.4px; }}
+            QFrame#wetlijn {{ background: {K['rand']}; margin: 8px 0; }}
         """)
-        self.k_hist.setIcon(lijn_icoon("klok", "tekst2", 20, gekozen=None))
+        for k in self.knoppen.values():
+            k.update()
         if hasattr(self, "groot"):
-            self.groot._maat = 0
             self.groot._pas()
 
     # --------------------------------------------------------------------------------------------- standen
     def zet_wetenschappelijk(self, aan: bool, bewaar: bool = True) -> None:
         self.inst["wetenschappelijk"] = bool(aan)
         self.wet.setVisible(bool(aan))
-        self.k_graden.setVisible(bool(aan))
-        self.k_wet.setChecked(bool(aan))
-        self.k_standaard.setChecked(not aan)
+        self.wet_lijn.setVisible(bool(aan))
+        self.graden.setVisible(bool(aan))
+        self.soort.zet(1 if aan else 0)
         self.setWindowTitle(t("Rekenmachine", "Calculator"))
         if bewaar:
             bewaar_instellingen(self.inst)
-            if aan and self.width() < bugos_ui.px(400):
-                self.resize(bugos_ui.px(420), max(self.height(), bugos_ui.px(620)))
+            if aan and self.width() < bugos_ui.px(520):
+                self.resize(bugos_ui.px(580), max(self.height(), bugos_ui.px(620)))
+            elif not aan and self.width() > bugos_ui.px(440):
+                self.resize(bugos_ui.px(360), self.height())
 
     def zet_graden(self, aan: bool, bewaar: bool = True) -> None:
         self.inst["graden"] = bool(aan)
-        self.k_graden.setText("DEG" if aan else "RAD")
-        self.k_graden.setAccessibleName(t("Graden", "Degrees") if aan else t("Radialen", "Radians"))
+        self.graden.zet(0 if aan else 1)
         if bewaar:
             bewaar_instellingen(self.inst)
         self.bij()
 
     def zet_geschiedenis(self, aan: bool, bewaar: bool = True) -> None:
-        self.inst["geschiedenis"] = bool(aan)
-        self.hist.setVisible(bool(aan))
-        self.k_hist.setChecked(bool(aan))
+        self.inst["strook"] = bool(aan)
+        self.strook.setVisible(bool(aan))
+        self.a_strook.setChecked(bool(aan))
         if bewaar:
             bewaar_instellingen(self.inst)
-            if aan:
-                self.resize(self.width() + self.hist.width(), self.height())
-            else:
-                self.resize(max(self.minimumWidth(), self.width() - self.hist.width()), self.height())
+        self.bij()
 
     # --------------------------------------------------------------------------------------------- rekenen
     def mooi(self, som: str) -> str:
@@ -398,6 +572,10 @@ class Rekenmachine(QWidget):
         elif code in ("pi", "e"):
             self._nieuw_begin()
             self.som = rm.constante(self.som, code)
+        elif code == "exp":
+            # eˣ: e to the power of what you type next.
+            self._nieuw_begin()
+            self.som = rm.tik(rm.constante(self.som, "e"), "^")
         elif code in ("sin", "cos", "tan", "asin", "acos", "atan", "ln", "log", "abs"):
             if self.fout:
                 return
@@ -456,11 +634,11 @@ class Rekenmachine(QWidget):
             self.vorige_som = self.mooi(som) + " ="
             self.bij()
             return
-        self.vorige_som = self.mooi(som) + " ="
+        self.vorige_som = self.mooi(som)
         self.uitkomst = uitkomst
         self.klaar = True
         if not rm.re.fullmatch(r"-?(\d+\.?\d*|\.\d+)", som):     # een los getal hoort niet in de geschiedenis
-            self.geschiedenis.insert(0, (self.vorige_som, uitkomst))
+            self.geschiedenis.insert(0, (self.mooi(som), uitkomst))
             del self.geschiedenis[MAX_GESCHIEDENIS:]
             self._hist_bij()
         self.bij()
@@ -495,49 +673,44 @@ class Rekenmachine(QWidget):
 
     # --------------------------------------------------------------------------------------------- tonen
     def bij(self) -> None:
+        """Show the state. While typing: the sum on the small line and the answer already in grey below it.
+        After =: the sum has gone into the strip and the answer stands firm, with a red = in front."""
+        strook = self.inst["strook"]
         if self.fout:
             self.boven_regel.setText(self.vorige_som)
             self.groot.zet(self.fout)
-            self.voorproef.setText("")
         elif self.klaar and self.uitkomst is not None:
-            self.boven_regel.setText(self.vorige_som)
-            self.groot.zet(self.getal(self.uitkomst))
-            self.voorproef.setText("")
+            self.boven_regel.setText("" if strook else self.vorige_som)
+            self.groot.zet(self.getal(self.uitkomst), is_teken=True)
+        elif self.som and not rm.re.fullmatch(r"-?(\d+\.?\d*|\.\d+)", self.som):
+            # Something to work out: the sum above, the answer already below it (lighter until you press =).
+            self.boven_regel.setText(self.mooi(self.som))
+            w = rm.probeer(rm.sluit_haakjes(self.som.rstrip("+-*/^(")), self.inst["graden"])
+            if w is not None:
+                self.groot.zet(self.getal(w), "tekst2", is_teken=True)
+            else:
+                self.groot.zet(self.mooi(rm._laatste_getal(self.som)) or "", "tekst2")
         else:
-            self.boven_regel.setText(self.vorige_som)
+            self.boven_regel.setText("")
             self.groot.zet(self.mooi(self.som) if self.som else "0")
-            voorproef = ""
-            # Alvast de uitkomst (grijs), als er iets te rekenen valt (niet bij een los getal).
-            if self.som and not rm.re.fullmatch(r"-?(\d+\.?\d*|\.\d+)", self.som):
-                w = rm.probeer(rm.sluit_haakjes(self.som.rstrip("+-*/^(")), self.inst["graden"])
-                if w is not None:
-                    voorproef = "= " + self.getal(w)
-            self.voorproef.setText(voorproef)
         heeft = self.geheugen is not None
-        self.knoppen["MC"].setEnabled(heeft)
-        self.knoppen["MR"].setEnabled(heeft)
-        self.knoppen["MR"].setToolTip(t("Uit het geheugen halen", "Memory recall")
-                                      + (f": {self.getal(self.geheugen)}" if heeft else ""))
+        self.acties["MC"].setEnabled(heeft)
+        self.acties["MR"].setEnabled(heeft)
+        self.geheugen_label.setText(f"M  {self.getal(self.geheugen)}" if heeft else "")
+        self.geheugen_label.setToolTip(t("In het geheugen", "In memory") if heeft else "")
+        self.geheugen_label.setVisible(heeft)
         geblokkeerd = bool(self.fout)
-        for code in ("+", "-", "*", "/", "%", "sqrt", "sqr", "inv", "±", "MS", "M+", "M-", "^", "!", ")"):
+        for code in ("+", "-", "*", "/", "%", "sqrt", "sqr", "inv", "±", "^", "!", ")", "exp"):
             if code in self.knoppen:
                 self.knoppen[code].setEnabled(not geblokkeerd)
+        for code in ("MS", "M+", "M-"):
+            self.acties[code].setEnabled(not geblokkeerd)
 
     def _hist_bij(self) -> None:
-        self.hist_lijst.clear()
-        for som, uitkomst in self.geschiedenis:
-            item = QListWidgetItem(f"{som}\n{self.getal(uitkomst)}")
-            item.setTextAlignment(Qt.AlignmentFlag.AlignRight)
-            item.setData(Qt.ItemDataRole.UserRole, str(uitkomst))
-            f = item.font()
-            f.setPixelSize(bugos_ui.px(15))
-            item.setFont(f)
-            self.hist_lijst.addItem(item)
-        self.hist_leeg.setVisible(not self.geschiedenis)
-        self.k_wis_hist.setEnabled(bool(self.geschiedenis))
+        self.a_wis_strook.setEnabled(bool(self.geschiedenis))
+        self.strook.update()
 
-    def _hist_gekozen(self, item: QListWidgetItem) -> None:
-        i = self.hist_lijst.row(item)
+    def _hist_gekozen(self, i: int) -> None:
         if 0 <= i < len(self.geschiedenis):
             som, uitkomst = self.geschiedenis[i]
             self.vorige_som, self.uitkomst, self.klaar, self.fout, self.som = som, uitkomst, True, "", ""
@@ -576,7 +749,7 @@ class Rekenmachine(QWidget):
             code = {Qt.Key.Key_H: "hist", Qt.Key.Key_M: "MS", Qt.Key.Key_P: "M+", Qt.Key.Key_Q: "M-",
                     Qt.Key.Key_R: "MR", Qt.Key.Key_L: "MC"}.get(sleutel)
             if code == "hist":
-                self.zet_geschiedenis(not self.inst["geschiedenis"])
+                self.zet_geschiedenis(not self.inst["strook"])
             elif code:
                 self._druk_zichtbaar(code)
             else:

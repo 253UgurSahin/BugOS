@@ -202,6 +202,8 @@ def _laad_lettertypes() -> None:
 
 
 def _stijlblad(k: dict[str, str]) -> str:
+    # The chosen part of a segmented choice: white on light, a lifted grey on dark (step 3 and 9 designs).
+    k = {**k, "segment_gekozen": k["vlak"] if k["achter"] == KLEUREN["licht"]["achter"] else k["knop_hover"]}
     return schaal_css(f"""
 * {{ outline: 0; }}
 QWidget {{ color: {k['tekst']}; font-size: 13px; }}
@@ -286,6 +288,17 @@ QPushButton#rond_klein {{ min-width: 32px; max-width: 32px; min-height: 32px; ma
   background: transparent; border: none; padding: 0; }}
 QPushButton#rond_klein:hover {{ background: {k['knop_hover']}; }}
 QPushButton#rond_klein:focus {{ border: 2px solid {k['accent']}; }}
+QPushButton#appmenu {{ min-width: 32px; max-width: 32px; min-height: 28px; max-height: 28px; border-radius: 6px;
+  background: transparent; border: none; padding: 0; }}
+QPushButton#appmenu:hover, QPushButton#appmenu:checked {{ background: {k['knop']}; }}
+QPushButton#appmenu:focus {{ border: 2px solid {k['accent']}; }}
+QPushButton#appmenu::menu-indicator {{ image: none; width: 0; }}
+QFrame#segment {{ background: {k['knop']}; border-radius: 8px; border: none; }}
+QFrame#segment QPushButton {{ background: transparent; border: none; border-radius: 6px; padding: 0 10px;
+  min-height: 24px; max-height: 24px; font-size: 12px; font-weight: 500; color: {k['tekst2']}; }}
+QFrame#segment QPushButton:hover:!checked {{ color: {k['tekst']}; }}
+QFrame#segment QPushButton:checked {{ background: {k['segment_gekozen']}; color: {k['tekst']}; font-weight: 600; }}
+QFrame#segment QPushButton:focus {{ border: 2px solid {k['accent']}; }}
 QFrame#melding {{ background: {k['knop']}; border-radius: 10px; }}
 QFrame#melding[soort="goed"] {{ background: {k['goed_zacht']}; }}
 QFrame#melding[soort="fout"] {{ background: {k['fout_zacht']}; }}
@@ -874,6 +887,7 @@ LIJN = {
     "herhaal_een": '<path d="M17 4.5 19.5 7 17 9.5M4.5 11.5V10a3 3 0 0 1 3-3h12M7 19.5 4.5 17 7 14.5'
                    'M19.5 12.5V14a3 3 0 0 1-3 3h-12M11 10.8l1.5-.8v4"/>',
     "geluid_uit": '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="m15.5 9.5 5 5M20.5 9.5l-5 5"/>',
+    "menu": '<path d="M4.5 7h15M4.5 12h15M4.5 17h15"/>',
     "lijst": '<path d="M9 7h10.5M9 12h10.5M9 17h10.5M4.5 7h.01M4.5 12h.01M4.5 17h.01"/>',
     # Video's: ondertitels, 10 seconden terug/vooruit, en terug uit volledig scherm.
     "ondertitel": ('<rect x="3.5" y="5" width="17" height="14" rx="2.5"/>'
@@ -987,7 +1001,7 @@ def icoon(naam: str) -> QIcon:
 # Pas hier, onderaan: deze bestanden gebruiken zelf de kleuren en iconen hierboven.
 
 from bugos_widgets import (  # noqa: E402, F401  (doorgeven: apps halen dit uit bugos_ui)
-    Banner, Chip, Groep, IcoonChip, Kaart, KeuzeKaart, Knop, SchakelRij, Schakelaar, Schuif, StreepKnop, Tegel,
+    Banner, Chip, Groep, IcoonChip, Kaart, KeuzeKaart, Knop, SchakelRij, Schakelaar, Schuif, Segment, StreepKnop, Tegel,
     gewone_knop, hoofdknop, label, lettertype, lijn, titel, uitleg, wit_icoon,
 )
 from bugos_pages import (  # noqa: E402, F401
@@ -995,6 +1009,7 @@ from bugos_pages import (  # noqa: E402, F401
     merk_label, pagina, raster, ronde_pixmap, schijf_info, schuifbaar, sectie, sectie_met_knop,
 )
 from bugos_shell import (  # noqa: E402, F401
-    LEESBREEDTE, ZIJBALK_BREEDTE, ActieBalk, Melding, Pagina, Rij, Venster, app_kop, leeg_groep, ronde_knop, vraag_ja,
+    LEESBREEDTE, ZIJBALK_BREEDTE, ActieBalk, Melding, Pagina, Rij, Venster, app_kop, leeg_groep, menu_knop, ronde_knop,
+    vraag_ja,
     vraag_tekst,
 )
