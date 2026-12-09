@@ -794,7 +794,9 @@ w.zoek.setText("muziek")
 even(50)
 _rij_aanb = 0
 w.lijst.itemClicked.emit(w.lijst.item(w.lijst.currentRow()))   # hetzelfde onderwerp nog eens
-klopt(w.zoek.text() == "" and not zichtbaar(w.meer_blok) and w.kop.text() == w.lijst.item(w.lijst.currentRow()).text(),
+# (Explore, row 0, has its own heading under the warm block since the step 10 redesign: 'Populair op BugOS'.)
+klopt(w.zoek.text() == "" and not zichtbaar(w.meer_blok)
+      and w.kop.text() == (w.lijst.item(w.lijst.currentRow()).text() if w.lijst.currentRow() else "Populair op BugOS"),
       f"C-10: klik op het gekozen onderwerp tijdens het zoeken: het onderwerp, niet de zoekresultaten ({w.kop.text()!r})")
 w.zoek.setText("muziek")
 even(50)
@@ -890,7 +892,7 @@ w.terug()
 # C-13: een kaart van de BugOS-selectie opent een eigen pagina (met de feiten uit Flathub's lijst als die er zijn).
 w.lijst.setCurrentRow(0)
 _vlc = next(k for k in w.kaarten if k.app["id"] == "org.videolan.VLC")
-QTest.mouseClick(_vlc, Qt.MouseButton.LeftButton, pos=QPoint(20, 100))
+QTest.mouseClick(_vlc, Qt.MouseButton.LeftButton, pos=QPoint(20, _vlc.height() // 2))   # on the icon, not a button
 klopt(w.stapel.currentIndex() == 1 and w.pagina.soort == "bugos" and w.pagina.naam.text() == "VLC"
       and "uitgekozen" in w.pagina.veilig.tekst.text(),
       f"C-13: een klik op een BugOS-kaart (VLC) opent zijn pagina ({w.stapel.currentIndex()}, {w.pagina_id})")

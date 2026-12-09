@@ -27,16 +27,21 @@ from pathlib import Path
 sys.path.insert(0, "/usr/lib/bugos/python")
 
 from bugos_ui import (  # noqa: E402
-    TAAL, ZIJBALK_BREEDTE, Banner, Chip, Groep, IcoonChip, Kaart, Knop, Rij, Venster, Zoekveld, bestaat, draai,
+    TAAL, Banner, Chip, Groep, IcoonChip, Kaart, Knop, Rij, Venster, Zoekveld, bestaat, draai,
     label, lijn_icoon, maak_app, raster, start, t, uitvoeren, vraag_ja, zoeksleutel,
 )
+import bugos_ui  # noqa: E402
+from bugos_ui import K, lijn_pixmap, menu_knop  # noqa: E402
 from bugos_settings_onderdelen import Doorloop, op_achtergrond  # noqa: E402
 import bugos_alle_apps as alle  # noqa: E402
 from bugos_ui import px  # noqa: E402
-from PySide6.QtCore import QEvent, QProcess, QProcessEnvironment, QSize, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QIcon, QKeySequence, QPixmap, QShortcut  # noqa: E402
+from PySide6.QtCore import QEvent, QPointF, QProcess, QProcessEnvironment, QRectF, QSize, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import (  # noqa: E402
+    QColor, QFont, QIcon, QKeySequence, QLinearGradient, QPainter, QPen, QPixmap, QShortcut,
+)
 from PySide6.QtWidgets import (  # noqa: E402
-    QFrame, QHBoxLayout, QLabel, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
+    QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QSizePolicy, QStackedWidget,
+    QVBoxLayout, QWidget,
 )
 
 # De catalogus, de pictogrammen, het app-id en de lijst met Flatpak-apps staan in bugos_apps: Instellingen > Apps
@@ -675,6 +680,210 @@ VOORBEELD_FLATHUB = [
 ]
 
 
+# ------------------------------------------------------------------ the look of step 10 (2026-12 redesign)
+# Small painted parts for the Store: the blue tick of a verified maker, the ring while installing, one line of text
+# that ends in '…', the warm block on top of Explore and the tiles under 'What are you in the mood for?'.
+
+ECHT_BLAUW = "#2F7BF5"   # the blue of 'verified maker' (the only blue in the Store: it means one thing)
+
+
+def echt_pixmap(maat: int = 14) -> QPixmap:
+    """The blue tick of a verified maker: a blue circle with a white tick."""
+    dpr = 2.0
+    pm = QPixmap(round(maat * dpr), round(maat * dpr))
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(ECHT_BLAUW))
+    p.drawEllipse(QRectF(0.5, 0.5, maat - 1, maat - 1))
+    pen = QPen(QColor("#FFFFFF"), max(1.4, maat / 9))
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+    m = maat / 2
+    p.drawPolyline([QPointF(m - maat * 0.22, m + maat * 0.01), QPointF(m - maat * 0.05, m + maat * 0.18),
+                    QPointF(m + maat * 0.24, m - maat * 0.16)])
+    p.end()
+    return pm
+
+
+def ring_icoon(procent: int | None, maat: int = 16) -> QIcon:
+    """A small ring that fills up while an app is installed (red on a light red track); None: a quarter that
+    shows that something is happening."""
+    dpr = 2.0
+    pm = QPixmap(round(maat * dpr), round(maat * dpr))
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    dik = 2.0
+    r = QRectF(dik / 2 + 0.5, dik / 2 + 0.5, maat - dik - 1, maat - dik - 1)
+    spoor = QColor(K["accent"])
+    spoor.setAlphaF(0.22)
+    pen = QPen(spoor, dik)
+    p.setPen(pen)
+    p.drawEllipse(r)
+    pen = QPen(QColor(K["accent"]), dik)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    p.setPen(pen)
+    deel = 0.25 if procent is None else max(0.04, min(1.0, procent / 100))
+    p.drawArc(r, 90 * 16, -round(360 * 16 * deel))
+    p.end()
+    return QIcon(pm)
+
+
+class EenRegel(QLabel):
+    """One line of explanation under a name: too long ends in '…' instead of making the card wider or taller.
+    The whole text stays in the tooltip and for the screen reader."""
+
+    def __init__(self, tekst_: str, rol: str = "klein"):
+        super().__init__()
+        self.volle = tekst_
+        self.setTextFormat(Qt.TextFormat.PlainText)   # text from outside never becomes markup (U210)
+        self.setProperty("rol", rol)
+        self.setAccessibleName(tekst_)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setMinimumWidth(40)
+        self._kort()
+
+    def _kort(self) -> None:
+        kort = self.fontMetrics().elidedText(self.volle, Qt.TextElideMode.ElideRight, max(10, self.width()))
+        if kort != self.text():
+            self.setText(kort)
+        self.setToolTip(self.volle if kort != self.volle else "")
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self.fontMetrics().horizontalAdvance(self.volle), self.fontMetrics().height())
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._kort()
+
+    def changeEvent(self, e) -> None:  # noqa: N802
+        super().changeEvent(e)
+        if e.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange):
+            self._kort()
+
+
+class TegelStapel(QWidget):
+    """The stacked app tiles in the warm block on top of Explore: a few icons on soft, slightly turned tiles."""
+
+    PLEKKEN = ((0.10, 0.30, 88, -5), (0.44, 0.03, 70, 8), (0.73, 0.33, 62, -7), (0.34, 0.60, 66, 6),
+               (0.66, 0.65, 60, -4))
+
+    def __init__(self, iconen: list[QIcon]):
+        super().__init__()
+        self.iconen = iconen[:len(self.PLEKKEN)]
+        self.setFixedSize(270, 200)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        for (fx, fy, maat, hoek), ic in zip(self.PLEKKEN, self.iconen):
+            p.save()
+            p.translate(fx * self.width() + maat / 2, fy * self.height() + maat / 2)
+            p.rotate(hoek)
+            vak = QRectF(-maat / 2, -maat / 2, maat, maat)
+            schaduw = QColor(0, 0, 0, 34 if not bugos_ui.DONKER else 90)
+            for i, a in ((6, 0.35), (3, 0.6)):
+                s = QColor(schaduw)
+                s.setAlphaF(schaduw.alphaF() * a)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(s)
+                p.drawRoundedRect(vak.translated(0, i), maat * 0.24, maat * 0.24)
+            p.setBrush(QColor(K["vlak"]))
+            p.drawRoundedRect(vak, maat * 0.24, maat * 0.24)
+            binnen = round(maat * 0.62)
+            p.drawPixmap(QRectF(-binnen / 2, -binnen / 2, binnen, binnen).toRect(),
+                         ic.pixmap(QSize(binnen * 2, binnen * 2)))
+            p.restore()
+
+
+class HeldKaart(QFrame):
+    """The warm block on top of Explore: a soft red wash, a short title, one sentence and one clear red button."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("winkelheld")
+        self.setMinimumHeight(px(200))
+        self.lay = QHBoxLayout(self)
+        self.lay.setContentsMargins(34, 26, 26, 26)
+        self.lay.setSpacing(16)
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        verloop = QLinearGradient(0, 0, self.width(), self.height())
+        warm = QColor(K["accent_zacht"])
+        verloop.setColorAt(0.0, warm)
+        eind = QColor(K["accent"])
+        eind.setAlphaF(0.10 if not bugos_ui.DONKER else 0.16)
+        verloop.setColorAt(1.0, eind)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(K["vlak"]))
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        p.drawRoundedRect(r, 18, 18)
+        p.setBrush(verloop)
+        p.drawRoundedRect(r, 18, 18)
+
+
+class SoortTegel(QPushButton):
+    """A tile under 'What are you in the mood for?': a tinted circle with a line icon and the name below it."""
+
+    TINTEN = ("#3B82F6", "#F97316", "#8B5CF6", "#16A34A", "#E11D48", "#64748B", "#0EA5E9", "#D946EF", "#CA8A04")
+
+    def __init__(self, icoon_naam: str, naam: str, tint: str):
+        super().__init__()
+        self.icoon_naam = icoon_naam[5:] if icoon_naam.startswith("lijn:") else icoon_naam
+        self.naam = naam
+        self.tint = tint
+        self.setObjectName("soorttegel")
+        self.setAccessibleName(naam)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setMinimumSize(px(118), px(88))
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(px(140), px(88))
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        p.setPen(QPen(QColor(K["accent"]), 2) if self.hasFocus() else Qt.PenStyle.NoPen)
+        p.setBrush(QColor(K["vlak_hover"] if self.underMouse() or self.isDown() else K["vlak"]))
+        p.drawRoundedRect(r, 14, 14)
+        cirkel = px(36)
+        x = (self.width() - cirkel) / 2
+        y = px(14)
+        zacht = QColor(self.tint)
+        zacht.setAlphaF(0.14 if not bugos_ui.DONKER else 0.24)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(zacht)
+        p.drawEllipse(QRectF(x, y, cirkel, cirkel))
+        ic = lijn_pixmap(self.icoon_naam, self.tint, 18)
+        p.drawPixmap(round(x + (cirkel - 18) / 2), round(y + (cirkel - 18) / 2), ic)
+        f = self.font()
+        f.setPixelSize(px(14))
+        f.setWeight(QFont.Weight.DemiBold)
+        p.setFont(f)
+        p.setPen(QColor(K["tekst"]))
+        p.drawText(QRectF(4, y + cirkel + px(8), self.width() - 8, px(22)),
+                   int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter), self.naam)
+
+    def enterEvent(self, e) -> None:  # noqa: N802
+        super().enterEvent(e)
+        self.update()
+
+    def leaveEvent(self, e) -> None:  # noqa: N802
+        super().leaveEvent(e)
+        self.update()
+
+
 class NaamLabel(QLabel):
     """Een naam met iets direct erachter: de chip 'Geïnstalleerd' op een Flathub-kaart, 'Geverifieerde maker' op de
     pagina van een app.
@@ -715,40 +924,56 @@ class NaamLabel(QLabel):
 
 
 class AppKaart(Kaart):
+    """An app from the BugOS selection as a compact card (step 10 design): the icon, the name with a blue tick for a
+    verified maker, one line of what it does, and one pill button on the right: Install (black), Open (grey), or a
+    ring with how far it is while installing. Remove is a small bin next to it, for apps you got from the Store."""
+
     def __init__(self, app: dict, winkel: "Winkel"):
-        super().__init__(marge=18, ruimte=14, richting="h")
+        super().__init__(marge=14, ruimte=12, richting="h")
+        self.setObjectName("appkaart")
         self.app = app
         self.winkel = winkel
-        self.setMinimumHeight(112)
-        plaatje = QLabel()
-        plaatje.setPixmap(icoon_voor(app["id"]).pixmap(QSize(56, 56)))
-        plaatje.setFixedSize(60, 60)
-        self.lay.addWidget(plaatje, 0, Qt.AlignmentFlag.AlignTop)
+        self.setMinimumHeight(76)
+        pm = icoon_voor(app["id"]).pixmap(QSize(48, 48))
+        if pm.isNull():   # no icon anywhere: a calm tile, never an empty square (like plaatje_voor)
+            plaatje = IcoonChip("lijn:apps", "neutraal", maat=48, vol=False)
+        else:
+            plaatje = QLabel()
+            plaatje.setPixmap(pm)
+            plaatje.setFixedSize(48, 48)
+        self.lay.addWidget(plaatje, 0, Qt.AlignmentFlag.AlignVCenter)
         blok = QVBoxLayout()
-        blok.setSpacing(4)
+        blok.setSpacing(2)
         kop_rij = QHBoxLayout()
-        kop_rij.setSpacing(8)
+        kop_rij.setSpacing(6)
         kop_rij.addWidget(label(app_naam(app), "kop3", wrap=False))   # (U175)
+        self.vink = QLabel()
+        self.vink.setPixmap(echt_pixmap(14))
+        self.vink.setToolTip(t("Flathub heeft gecontroleerd dat deze app echt van de maker komt.",
+                               "Flathub checked that this app really comes from its maker."))
+        self.vink.setAccessibleName(t("Geverifieerde maker", "Verified maker"))
+        self.vink.setVisible(bool(winkel.entry_van(app["id"]).get("echt")))
+        kop_rij.addWidget(self.vink)
+        # 'Installed' is said by the button now ('Open'); the chip stays for the code that asks for it.
         self.chip = Chip(t("Geïnstalleerd", "Installed"), "goed")
         kop_rij.addWidget(self.chip)
         kop_rij.addStretch(1)
-        blok.addLayout(kop_rij)
-        blok.addWidget(label(tekst(app), "klein"))
         blok.addStretch(1)
-        rij = QHBoxLayout()
-        rij.addStretch(1)
+        blok.addLayout(kop_rij)
+        blok.addWidget(EenRegel(tekst(app)))
+        blok.addStretch(1)
+        self.lay.addLayout(blok, 1)
         # Een app die je uit de Winkel haalde, kun je hier ook weer weghalen (U464). Niet voor wat in BugOS zelf zit.
-        self.weg = Knop(t("Verwijderen", "Remove"), "stil")
+        self.weg = Knop("", "stil", "lijn:prullenbak")
+        self.weg.setToolTip(t("Verwijderen", "Remove"))
+        self.weg.setAccessibleName(t("Verwijderen", "Remove"))
         self.weg.clicked.connect(lambda: self.winkel.vraag_verwijderen(self.app))
         self.weg.setAccessibleDescription(app_naam(app))   # 'Verwijderen' van welke app? (U482)
-        rij.addWidget(self.weg)
+        self.lay.addWidget(self.weg, 0, Qt.AlignmentFlag.AlignVCenter)
         self.knop = Knop("", "hoofd")
-        self.knop.setMinimumWidth(124)
         self.knop.clicked.connect(self.klik)
         self.knop.setAccessibleDescription(app_naam(app))   # (U482)
-        rij.addWidget(self.knop)
-        blok.addLayout(rij)
-        self.lay.addLayout(blok, 1)
+        self.lay.addWidget(self.knop, 0, Qt.AlignmentFlag.AlignVCenter)
         # Een klik op de kaart zelf (niet op een knop) opent de pagina van de app, net als bij een app van Flathub
         # (C-13): met de beschrijving, de schermafbeeldingen en wie hem maakt.
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -771,17 +996,23 @@ class AppKaart(Kaart):
     def ververs(self) -> None:
         bezig = self.winkel.bezig_met == self.app["id"]
         er_al = self.app["id"] in self.winkel.installed
-        self.chip.setVisible(er_al and not bezig)
+        self.chip.setVisible(False)
+        self.vink.setVisible(bool(self.winkel.entry_van(self.app["id"]).get("echt")))   # the index can come later
         self.weg.setVisible(self.app["id"] in self.winkel.flatpaks and not bezig)
         self.weg.setEnabled(self.winkel.bezig_met is None)
+        self.knop.setProperty("bezig", "true" if bezig else "false")
         if bezig:
             self.knop.setText(self.winkel.bezig_knop_tekst())   # met hoe ver het is (C-11)
+            v = self.winkel.voortgang
+            self.knop.setIcon(ring_icoon(v[0] if v else None))
             self.knop.setEnabled(False)
         elif er_al:
+            self.knop.setIcon(QIcon())
             self.knop.setText(t("Openen", "Open"))
             self.knop.setProperty("soort", "rand")
             self.knop.setEnabled(True)
         else:
+            self.knop.setIcon(QIcon())
             self.knop.setText(t("Installeren", "Install"))
             self.knop.setProperty("soort", "hoofd")
             self.knop.setEnabled(self.winkel.bezig_met is None)
@@ -807,6 +1038,7 @@ class FlathubKaart(AppKaart):
 
     def __init__(self, entry: dict, winkel: "Winkel"):
         Kaart.__init__(self, marge=18, ruimte=14, richting="h")
+        self.setObjectName("appkaart")   # the same pill buttons as the BugOS apps (step 10)
         self.entry = entry
         self.app = entry_naar_app(entry)
         self.winkel = winkel
@@ -907,6 +1139,7 @@ class LokaleKaart(Kaart):
 
     def __init__(self, app: dict, winkel: "Winkel"):
         super().__init__(marge=16, ruimte=12, richting="h")
+        self.setObjectName("appkaart")   # the same pill buttons as the other cards (step 10)
         self.app = app
         self.winkel = winkel
         self.setMinimumHeight(88)
@@ -2085,17 +2318,35 @@ class Winkel(Venster):
         # in die anderhalve seconde zegt hij nog niet 'de lijst is er nog niet', want hij komt er misschien zo aan.
         self._lijst_straks = False
 
-        # Links: de onderwerpen (de zijbalk komt van de schil)
+        # Links: de onderwerpen (de zijbalk komt van de schil). Step 10 design: a short list in this order
+        # (Explore, Games, Windows programs, Android apps, AI apps, Microsoft 365, My apps). The other subjects stay
+        # in the list but hidden: you reach them through the tiles under 'What are you in the mood for?' on Explore
+        # (and through search), so the code that works with the list keeps working.
         self.lijst = self.nav
-        for c in self.cat["categorieen"]:
-            self.lijst.voeg_toe(c["icoon"], c["nl" if TAAL == "nl" else "en"], c["id"])
+        soorten = {c["id"]: c for c in self.cat["categorieen"]}
+
+        def onderwerp(cat_id: str, naam: str | None = None) -> None:
+            c = soorten.get(cat_id)
+            if c is not None:
+                self.lijst.voeg_toe(c["icoon"], naam or c["nl" if TAAL == "nl" else "en"], cat_id)
+
+        onderwerp("aanbevolen", t("Ontdekken", "Explore"))
+        onderwerp("gamen", t("Spellen", "Games"))
+        # Eigen onderwerpen voor wat geen gewone app uit de Winkel is.
+        self.lijst.voeg_toe("lijn:computer", t("Windows-programma's", "Windows programs"), "_windows")
+        self.lijst.voeg_toe("lijn:telefoon", t("Android-apps", "Android apps"), "_android")
+        onderwerp("ai", t("AI-apps", "AI apps"))
+        self.lijst.voeg_toe("lijn:document", "Microsoft 365", "_m365")
         # 'Mijn apps' altijd: alle apps op de computer (2026-11, wens van de eigenaar): de Flatpaks, wat je verder
         # installeerde (AppImage, Windows, Android, Microsoft 365) en wat bij BugOS hoort (zonder Verwijderen).
         self.mijn_apps_erbij()
-        # Eigen onderwerpen voor wat geen gewone app uit de Winkel is.
-        self.lijst.voeg_toe("lijn:document", "Microsoft 365", "_m365")
-        self.lijst.voeg_toe("lijn:computer", t("Windows-programma's", "Windows programs"), "_windows")
-        self.lijst.voeg_toe("lijn:telefoon", t("Android-apps", "Android apps"), "_android")
+        # The tiles: first the six of the design, then the rest in the order of the catalogue.
+        voorop = ["kantoor", "foto", "muziek", "leren", "gamen", "programmeren"]
+        self.tegel_soorten = sorted((c for c in self.cat["categorieen"] if c["id"] not in ("aanbevolen", "ai")),
+                                    key=lambda c: voorop.index(c["id"]) if c["id"] in voorop else len(voorop))
+        for c in self.tegel_soorten:
+            if c["id"] != "gamen":
+                self.lijst.voeg_toe(c["icoon"], c["nl" if TAAL == "nl" else "en"], c["id"]).setHidden(True)
         # De apps die geen Flatpak zijn (bugos_alle_apps). Eerst zonder de Windows-programma's (snel), daarna op de
         # achtergrond met (wine uninstaller --list duurt een paar seconden).
         self.lokaal: list[dict] = alle.lokale_apps(met_windows=False)
@@ -2106,8 +2357,28 @@ class Winkel(Venster):
         self._toon_zoek = ""       # de zoektekst bij de vorige toon()
         self.lijst.currentRowChanged.connect(lambda _: self.onderwerp_gekozen())
         self.lijst.itemClicked.connect(self.zijbalk_klik)   # ook hetzelfde onderwerp nog eens (C-10)
-        self.onder_knop(t("Alle apps doorzoeken", "Search all apps"), "zoek", self.meer_apps,
-                        tip=t("Zoek in alle apps van Flathub", "Search all apps from Flathub"))
+        # Top left, as in every own BugOS app: the menu button and the name (step 3). The menu holds what has no
+        # button of its own; 'Search all apps' moved here from the bottom of the sidebar.
+        self.menu = QMenu(self)
+        zoek_actie = self.menu.addAction(lijn_icoon("zoek", "tekst", 18, gekozen=None),
+                                         t("Alle apps doorzoeken", "Search all apps"), self.meer_apps)
+        zoek_actie.setShortcut(QKeySequence(QKeySequence.StandardKey.Find))
+        zoek_actie.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        self.addAction(zoek_actie)   # Ctrl+F works with the menu closed too
+        self.menu.addAction(lijn_icoon("vink", "tekst", 18, gekozen=None), t("Mijn apps", "My apps"),
+                            lambda: self.lijst.kies("_mijn"))
+        self.menu.addSeparator()
+        self.menu.addAction(lijn_icoon("verversen", "tekst", 18, gekozen=None),
+                            t("Lijst van Flathub verversen", "Refresh the list from Flathub"), self.haal_lijst)
+        oude_kop = self.zij_lay.itemAt(0).widget()
+        if oude_kop is not None:
+            oude_kop.hide()
+        app_rij = QHBoxLayout()
+        app_rij.setContentsMargins(2, 0, 0, 8)
+        app_rij.setSpacing(6)
+        app_rij.addWidget(menu_knop(self.menu))
+        app_rij.addWidget(label(t("Winkel", "Store"), "appnaam", wrap=False), 1)
+        self.zij_lay.insertLayout(0, app_rij)
 
         # Rechts: zoeken en de apps
         scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -2131,16 +2402,58 @@ class Winkel(Venster):
         self.zoek.textChanged.connect(lambda _: self.meer_timer.start())
         # Wat een opdracht van buiten zei (een link of bestand dat de Winkel niet opent): weg zodra je zelf typt.
         self.zoek.textEdited.connect(lambda _: self.opdracht_melding.zet(""))
-        rechts.addWidget(self.zoek)
+        # The search field in the middle on top, not too wide (step 10).
+        self.zoek.setMaximumWidth(px(560))
+        zoek_rij = QHBoxLayout()
+        zoek_rij.addStretch(1)
+        zoek_rij.addWidget(self.zoek, 8)
+        zoek_rij.addStretch(1)
+        rechts.addLayout(zoek_rij)
 
-        self.held = QWidget()
-        hb = QVBoxLayout(self.held)
-        hb.setContentsMargins(0, 6, 0, 0)
-        hb.setSpacing(6)
-        hb.addWidget(label(t("Apps voor alles wat je doet", "Apps for everything you do"), "titel"))
+        # Explore opens with a warm block: what the Store is, one red button, and a few apps stacked on the right.
+        self.held = HeldKaart()
+        hb = QVBoxLayout()
+        hb.setSpacing(8)
+        oog = QHBoxLayout()
+        oog.setSpacing(8)
+        stip = QLabel()
+        stip.setFixedSize(7, 7)
+        stip.setObjectName("heldstip")
+        oog.addWidget(stip, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.held_oog = label(t("BEGIN HIER", "START HERE"), "klein", wrap=False)
+        self.held_oog.setObjectName("heldoog")
+        oog.addWidget(self.held_oog)
+        oog.addStretch(1)
+        hb.addLayout(oog)
+        held_kop = label(t("Apps voor alles wat je doet", "Apps for everything you do"), "titel")
+        held_kop.setObjectName("heldkop")
+        hb.addWidget(held_kop)
         # 'updates gaan vanzelf' klopte niet bij 'Ik kies zelf wanneer' (U361)
         hb.addWidget(label(t("Bekende, veilige apps. Installeren met één klik, en ze worden bijgewerkt met de rest.",
                              "Well-known, safe apps. Install with one click, and they are updated with everything else."), "sub"))
+        hb.addSpacing(8)
+        held_knoppen = QHBoxLayout()
+        held_knoppen.setSpacing(12)
+        self.held_zoek = Knop(t("Alle apps doorzoeken", "Search all apps"), "hoofd", "lijn:zoek", groot=True)
+        self.held_zoek.clicked.connect(lambda _c=False: self.meer_apps())
+        held_knoppen.addWidget(self.held_zoek)
+        self.held_mijn = Knop(t("Mijn apps", "My apps"), "stil", groot=True)
+        self.held_mijn.setIcon(lijn_icoon("rechts", "tekst", 18, gekozen=None))
+        self.held_mijn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)   # the arrow after the words
+        self.held_mijn.clicked.connect(lambda _c=False: self.lijst.kies("_mijn"))
+        held_knoppen.addWidget(self.held_mijn)
+        held_knoppen.addStretch(1)
+        hb.addLayout(held_knoppen)
+        self.held.lay.addLayout(hb, 1)
+        stapel_ids = [a["id"] for a in self.cat["apps"] if "aanbevolen" in a["cat"]][:5]
+        stapel_iconen = [icoon_voor(i) for i in stapel_ids]
+        # Without real icons (a fresh system without the list from Flathub yet): line icons of the subjects.
+        reserve = iter(("lijn:document", "lijn:muziek", "lijn:mail", "lijn:foto", "lijn:spel"))
+        stapel_iconen = [ic if not ic.pixmap(QSize(32, 32)).isNull() else lijn_icoon(next(reserve)[5:], "tekst2", 32,
+                                                                                      gekozen=None)
+                         for ic in stapel_iconen]
+        self.held_stapel = TegelStapel(stapel_iconen)
+        self.held.lay.addWidget(self.held_stapel, 0, Qt.AlignmentFlag.AlignVCenter)
         rechts.addWidget(self.held)
 
         self.kop = label("", "kop2")
@@ -2177,6 +2490,25 @@ class Winkel(Venster):
         mb.addWidget(self.meer_toon_meer, 0, Qt.AlignmentFlag.AlignHCenter)
         self.meer_blok.hide()
         rechts.addWidget(self.meer_blok)
+
+        # On Explore, under the apps: tiles for the other subjects (step 10: 'What are you in the mood for?').
+        self.soorten_blok = QWidget()
+        sb = QVBoxLayout(self.soorten_blok)
+        sb.setContentsMargins(0, 8, 0, 0)
+        sb.setSpacing(12)
+        sb.addWidget(label(t("Waar heb je zin in?", "What are you in the mood for?"), "kop2"))
+        self.soort_tegels: list[SoortTegel] = []
+        tegels_w = QWidget()
+        self.soorten_raster = QGridLayout(tegels_w)
+        self.soorten_raster.setContentsMargins(0, 0, 0, 0)
+        self.soorten_raster.setSpacing(12)
+        for i, c in enumerate(self.tegel_soorten):
+            tegel = SoortTegel(c["icoon"], c["nl" if TAAL == "nl" else "en"], SoortTegel.TINTEN[i % len(SoortTegel.TINTEN)])
+            tegel.clicked.connect(lambda _c=False, s=c["id"]: self.lijst.kies(s))
+            self.soort_tegels.append(tegel)
+        self.zet_soort_tegels()
+        sb.addWidget(tegels_w)
+        rechts.addWidget(self.soorten_blok)
 
         self.onder = onder = Kaart("true", marge=20, ruimte=14, richting="h")
         onder.lay.addWidget(label(t("Niet gevonden wat je zoekt? Typ de naam hierboven: de Winkel zoekt dan ook in "
@@ -2223,8 +2555,44 @@ class Winkel(Venster):
 
         self.lijst.setCurrentRow(0)
         self.lijst.setFocus()
+        self._winkel_stijl()
         if opdracht:
             self.open_opdracht(opdracht)
+
+    def _winkel_stijl(self) -> None:
+        """The step 10 look on top of the app style: pill buttons on the cards (Install black, Open grey, a light red
+        pill with a ring while installing) and the red dot in the warm block."""
+        self.setStyleSheet(f"""
+            QFrame#appkaart QPushButton[soort="hoofd"] {{ background: {K['tekst']}; color: {K['achter']}; }}
+            QFrame#appkaart QPushButton[soort="hoofd"]:hover {{ background: {K['tekst2']}; }}
+            QFrame#appkaart QPushButton[soort="hoofd"]:focus {{ border: 2px solid {K['accent']}; }}
+            QFrame#appkaart QPushButton[soort="rand"] {{ background: {K['knop']}; border: none; color: {K['tekst']}; }}
+            QFrame#appkaart QPushButton[soort="rand"]:hover {{ background: {K['knop_hover']}; }}
+            QFrame#appkaart QPushButton[soort="rand"]:focus {{ border: 2px solid {K['accent']}; }}
+            QFrame#appkaart QPushButton[bezig="true"]:disabled {{ background: {K['accent_zacht']}; color: {K['accent']};
+                                                                 border: none; }}
+            QLabel#heldstip {{ background: {K['accent']}; border-radius: 3px; }}
+            QLabel#heldoog {{ color: {K['accent']}; font-weight: 600; letter-spacing: 0.6px; }}
+            QLabel#heldkop {{ font-size: 30px; font-weight: 700; letter-spacing: -0.6px; }}
+        """)
+
+    def thema_veranderd(self) -> None:
+        self._winkel_stijl()
+        for tegel in getattr(self, "soort_tegels", []):
+            tegel.update()
+
+    def zet_soort_tegels(self) -> None:
+        """The subject tiles in even rows: as many next to each other as fit (6 on a wide window, as in the design)."""
+        for tegel in self.soort_tegels:
+            self.soorten_raster.removeWidget(tegel)
+        n = len(self.soort_tegels)
+        per_rij = max(1, min(6, self.ruimte_rechts() // (px(118) + 12)))
+        rijen = max(1, -(-n // per_rij))
+        per_rij = -(-n // rijen)   # evenly: 9 tiles in 2 rows are 5 and 4, not 6 and 3
+        for i, tegel in enumerate(self.soort_tegels):
+            self.soorten_raster.addWidget(tegel, i // per_rij, i % per_rij)
+        for k in range(7):
+            self.soorten_raster.setColumnStretch(k, 1 if k < per_rij else 0)
 
     def tweede_start(self, args: list[str]) -> None:
         """De Winkel was al open en wordt opnieuw gestart, bijv. 'Uit de Winkel halen?' na een .exe (U222)."""
@@ -2821,6 +3189,7 @@ class Winkel(Venster):
             self.lijst.item(rij).setSelected(True)
         self.lijst.blockSignals(False)
         self.held.setVisible(not zoek and cat_id == "aanbevolen")
+        self.soorten_blok.setVisible(not zoek and cat_id == "aanbevolen")
         if zoek:
             apps = [a for a in self.cat["apps"] if past(a, zoek)]
             self.kop.setText(t(f"Zoeken: {zoek}", f"Search: {zoek}"))
@@ -2853,7 +3222,9 @@ class Winkel(Venster):
         else:
             apps = [a for a in self.cat["apps"] if cat_id in a["cat"]]
             item = self.lijst.item(rij)
-            self.kop.setText(item.text() if item else "")
+            # Explore: under the warm block the apps get their own heading (the subject is already in the block).
+            self.kop.setText(t("Populair op BugOS", "Popular on BugOS") if cat_id == "aanbevolen" else
+                             item.text() if item else "")
         for i, app in enumerate(apps):
             # Een app uit Flathub's lijst (in 'Mijn apps') heeft de velden van de index, geen 'cat'.
             kaart = FlathubKaart(app, self) if "cat" not in app else AppKaart(app, self)
@@ -2900,18 +3271,34 @@ class Winkel(Venster):
             # wordt (na installeren), maar niet meer na een nieuwe zoekopdracht of een ander onderwerp (C-12).
             self.melding.zet("")
         self.melding_weg = False
+        if self.kaarten and self.passende_kolommen() < self.kolommen:
+            # A card in this subject is wider than the ones before (a long name): fewer columns, nothing sticks out.
+            self.kolommen = self.passende_kolommen()
+            self.toon()
 
     def resizeEvent(self, e):  # noqa: N802
         super().resizeEvent(e)
-        # Zo breed als een kaart echt is (met 'Verwijderen' en 'Openen', grote letters), niet een vaste 330 (U482).
-        breed = max([330] + [k.minimumSizeHint().width() + 16 for k in self.kaarten[:3]])
-        nieuw = max(1, min(3, (self.width() - ZIJBALK_BREEDTE - 72) // breed))
+        nieuw = self.passende_kolommen()
+        if hasattr(self, "soort_tegels"):
+            self.zet_soort_tegels()
+            # The stacked tiles only when there is room for them next to the words.
+            self.held_stapel.setVisible(self.ruimte_rechts() >= bugos_ui.px(720))
         if nieuw != self.kolommen:
             self.kolommen = nieuw
             if self.kaarten:
                 self.toon()
             if self.meer_kaarten:
                 self.zoek_meer()
+
+    def ruimte_rechts(self) -> int:
+        """How wide the list on the right can be (the window minus the sidebar, which grows with 'Large text')."""
+        return self.width() - self.zij.width() - 72
+
+    def passende_kolommen(self) -> int:
+        """How many cards fit next to each other: as wide as the widest card really is (with 'Remove' and 'Open',
+        large text), not a fixed 330 (U482). All cards count: one long name can make a card wider."""
+        breed = max([280] + [k.minimumSizeHint().width() + 16 for k in self.kaarten])
+        return max(1, min(3, self.ruimte_rechts() // breed))
 
     def closeEvent(self, e) -> None:  # noqa: N802
         # Nooit midden in het installeren stoppen (dan breekt flatpak af): wachten, en daarna vanzelf dicht.
