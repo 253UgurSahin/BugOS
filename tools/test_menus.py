@@ -257,10 +257,14 @@ for stijl in ("Basic", "Fusion"):
     _q.zet.connect(lambda wat, waarde, g=_zet: g.append((wat, waarde)))
     _q.open.connect(lambda wat, g=_geopend: g.append(wat))
     wacht(200)
-    # A-02: het pijltje van 'Niet storen' opent Instellingen > Meldingen en zet niet storen NIET aan.
-    klik(_qv, _q.findChild(QQuickItem, "pijl-niet_storen"))
+    # A-02 (step 6: round buttons have no arrow): right-clicking 'Do not disturb' opens Settings > Notifications
+    # and does NOT switch it on.
+    _nst = _q.findChild(QQuickItem, "knop-niet_storen")
+    _p = _nst.mapToScene(QPointF(_nst.width() / 2, _nst.height() / 2)).toPoint()
+    QTest.mouseClick(_qv, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, _p)
+    wacht(80)
     klopt(_geopend == ["meldingen"] and not _zet,
-          f"[{stijl}] A-02: het pijltje van 'Niet storen' opent Meldingen (open {_geopend}, zet {_zet})")
+          f"[{stijl}] A-02: right-clicking 'Do not disturb' opens Notifications (open {_geopend}, zet {_zet})")
     # A-02: de pijltjes van een grijze wifi- en bluetooth-tegel werken toch.
     _geopend.clear()
     klik(_qv, _q.findChild(QQuickItem, "pijl-wifi"))

@@ -829,10 +829,19 @@ def batterij() -> tuple[int | None, bool]:
     return procent, any(g[1] == "Charging" for g in gevonden)
 
 
+def wifi_netwerk() -> str:
+    """The name of the active Wi-Fi connection (usually the network name), or '' when there is none."""
+    for regel in draai("nmcli", "-t", "-f", "NAME,TYPE", "connection", "show", "--active").splitlines():
+        naam, _, soort = regel.rpartition(":")
+        if soort == "802-11-wireless" and naam:
+            return naam.replace("\\:", ":")
+    return ""
+
+
 def snel_status() -> dict:
     if os.environ.get("BUGOS_SNEL_VOORBEELD"):  # voor foto's en tests: niets aan de computer vragen
         return {"wifi": True, "bluetooth": False, "spel": False,
-                "donker": is_donker(), "nachtlicht": False, "internet": "wifi",
+                "wifi_naam": "Thuis", "donker": is_donker(), "nachtlicht": False, "internet": "wifi",
                 "volume": 60, "stil": False, "niet_storen": False,
                 "helderheid": 70, "batterij": 76, "laadt": False, "verborgen": snel_verborgen()}
     s: dict = {}
@@ -846,6 +855,8 @@ def snel_status() -> dict:
     verbonden = {r.split(":")[0] for r in regels if r.partition(":")[2].startswith("connected")}
     heeft_wifi = bool(shutil.which("nmcli")) and (not apparaten or "wifi" in apparaten)
     s["wifi"] = draai("nmcli", "-t", "-f", "WIFI", "radio").strip() == "enabled" if heeft_wifi else None
+    # The Wi-Fi network you are on, for the quick menu's Wi-Fi tile (the active connection's name, no scan).
+    s["wifi_naam"] = wifi_netwerk() if "wifi" in verbonden else ""
     # None: (nog) onbekend, dan toont de taakbalk geen 'geen internet'.
     s["internet"] = ("kabel" if "ethernet" in verbonden else "wifi" if "wifi" in verbonden
                      else "geen" if apparaten else None)

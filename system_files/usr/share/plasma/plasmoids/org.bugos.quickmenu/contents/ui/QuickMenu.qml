@@ -1,12 +1,12 @@
 // BugOS snelmenu - de belangrijkste knoppen in één paneel (rechtsonder op de taakbalk).
 //
-// Zoals de snelle instellingen van Windows 11: bovenaan knoppen (wifi, bluetooth, niet storen, nachtlampje, donker,
-// game-modus) met de naam eronder, daaronder schuiven voor het volume en (op een laptop) de helderheid, en onderaan
-// een balk met de batterij, het potlood (kies welke knoppen je ziet) en het tandwiel (Instellingen).
-// Het pijltje (›) rechts in een knop opent de bijbehorende pagina van BugOS Instellingen (bijv. een wifi-netwerk
-// kiezen); op het luidsprekertje klikken zet het geluid uit of aan.
-// Alleen gewone QtQuick, zodat het buiten Plasma getest kan worden. De schil (Shell.qml) en Plasma (main.qml) gebruiken
-// allebei dit bestand.
+// Step 6 of the redesign, like the control centre of a phone: on top two large tiles (Wi-Fi and Bluetooth, with the
+// network name or on/off under the name and an arrow to their settings page), then round buttons (Do not disturb,
+// Dark, Night light, Game mode) with the name below, then a card with the volume and (on a laptop) brightness
+// sliders, and at the bottom the battery, the pencil (choose which buttons you see) and the gear (Settings).
+// Right-click (or press and hold) a round button to open its settings page; clicking the speaker mutes or unmutes.
+// Only plain QtQuick, so it can be tested outside Plasma. The shell (Shell.qml) and Plasma (main.qml) both use
+// this file.
 
 import QtQuick
 import QtQuick.Controls
@@ -69,7 +69,8 @@ Rectangle {
     function tr(nl, en) { return nederlands ? nl : en }
 
     readonly property int binnen: 16          // de rand binnenin
-    readonly property int knopHoogte: 44      // de knoppen bovenaan (Windows 11: ook zo'n 44-48)
+    readonly property int knopHoogte: 52      // the large Wi-Fi and Bluetooth tiles
+    readonly property int rondMaat: 46        // the round buttons
     implicitWidth: Math.round(360 + 60 * (schaal - 1))
     implicitHeight: kolom.implicitHeight
     color: palette.window
@@ -83,7 +84,7 @@ Rectangle {
         ColumnLayout {
             Layout.fillWidth: true
             Layout.margins: snel.binnen
-            Layout.bottomMargin: 12
+            Layout.bottomMargin: 8
             spacing: 14
 
             // Alleen tijdens het aanpassen: wat je nu kunt doen.
@@ -98,28 +99,43 @@ Rectangle {
                 font.pixelSize: Math.round(snel.o.letterKlein * snel.schaal)
             }
 
+            // Wi-Fi and Bluetooth: large tiles with what they are connected to (step 6).
             GridLayout {
                 id: tegels
                 Layout.fillWidth: true
-                columns: 3
-                rowSpacing: 12
+                visible: groteTegel1.visible || groteTegel2.visible
+                columns: 2
                 columnSpacing: 8
                 // kortWaarom/waarom: wat een grijze knop zegt (A-02). bugos-start-data --snel geeft null als de computer
                 // het niet heeft: geen wifi-kaart, geen bluetooth.
                 SnelKnop {
+                    id: groteTegel1
+                    groot: true
                     wat: "wifi"; icoon: "network-wireless"; tekst: snel.tr("Wifi", "Wi-Fi"); extra: "wifi"
+                    // The network you are on (bugos-start-data: wifi_naam), else on or off.
+                    onderTekst: aan && snel.status.wifi_naam ? snel.status.wifi_naam : aanUit
                     kortWaarom: snel.tr("Geen wifi", "No Wi-Fi")
                     waarom: snel.tr("Deze computer heeft geen wifi. Met een kabel werkt internet gewoon.",
                                     "This computer has no Wi-Fi. Internet over a cable still works.")
                 }
                 SnelKnop {
+                    id: groteTegel2
+                    groot: true
                     wat: "bluetooth"; icoon: "network-bluetooth"; tekst: "Bluetooth"; extra: "bluetooth"
+                    onderTekst: aanUit
                     kortWaarom: snel.tr("Geen bluetooth", "No Bluetooth")
                     waarom: snel.tr("Deze computer heeft geen bluetooth.", "This computer has no Bluetooth.")
                 }
+            }
+            // The round buttons. Right-click or press and hold opens their settings page (extra).
+            GridLayout {
+                id: rondjes
+                Layout.fillWidth: true
+                columns: 4
+                columnSpacing: 4
                 SnelKnop { wat: "niet_storen"; icoon: "notifications-disabled"; tekst: snel.tr("Niet storen", "Do not disturb"); extra: "meldingen" }
-                SnelKnop { wat: "nachtlicht"; icoon: "night-light"; tekst: snel.tr("Nachtlampje", "Night light"); extra: "scherm" }
                 SnelKnop { wat: "donker"; icoon: "contrast"; tekst: snel.tr("Donker", "Dark") }
+                SnelKnop { wat: "nachtlicht"; icoon: "night-light"; tekst: snel.tr("Nachtlampje", "Night light"); extra: "scherm" }
                 SnelKnop { wat: "spel"; icoon: "input-gamepad"; tekst: snel.tr("Game-modus", "Game mode") }
             }
 
@@ -135,11 +151,19 @@ Rectangle {
                 font.pixelSize: Math.round(snel.o.letterKlein * snel.schaal)
             }
 
-            // Volume en (op een laptop) de helderheid van het scherm
-            ColumnLayout {
+            // Volume en (op een laptop) de helderheid van het scherm, samen op een kaart (step 6)
+            Rectangle {
                 Layout.fillWidth: true
-                spacing: 4
                 visible: !snel.bewerken
+                implicitHeight: schuiven.implicitHeight + 12
+                radius: snel.o.rKaart
+                color: snel.o.knop
+                ColumnLayout {
+                    id: schuiven
+                    anchors.fill: parent
+                    anchors.margins: 6
+                    anchors.rightMargin: 14
+                    spacing: 0
                 SchuifRij {
                     wat: "volume"
                     icoon: snel.status.stil ? "audio-volume-muted"
@@ -160,22 +184,17 @@ Rectangle {
                     meerNaam: snel.tr("Meer over het scherm", "More about the display")
                     minimum: 5
                 }
+                }
             }
         }
 
         // De balk onderaan: batterij links, potlood en tandwiel rechts.
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: 1
-            color: snel.o.rand
-        }
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            Layout.topMargin: 6
-            Layout.bottomMargin: 6
-            spacing: 4
+            Layout.leftMargin: snel.binnen - 8
+            Layout.rightMargin: snel.binnen
+            Layout.bottomMargin: 12
+            spacing: 6
 
             Label {
                 objectName: "evenKijken"
@@ -192,8 +211,8 @@ Rectangle {
                 objectName: "batterij"
                 visible: typeof snel.status.batterij === "number"
                 hoverEnabled: true
-                implicitHeight: 36
-                implicitWidth: batterijRij.implicitWidth + 20
+                implicitHeight: 32
+                implicitWidth: batterijRij.implicitWidth + 16
                 readonly property int procent: snel.status.batterij || 0
                 Accessible.name: snel.status.laadt
                       ? snel.tr("Batterij " + procent + "%, wordt opgeladen", "Battery " + procent + "%, charging")
@@ -224,7 +243,7 @@ Rectangle {
                         Label {
                             text: snel.status.laadt ? snel.tr(batterij.procent + "% · wordt opgeladen", batterij.procent + "% · charging")
                                                     : batterij.procent + "%"
-                            color: snel.tekst
+                            color: snel.tekst2
                             font.pixelSize: Math.round(snel.o.letterKlein * snel.schaal)
                         }
                     }
@@ -239,8 +258,8 @@ Rectangle {
                 objectName: "aanpassen"
                 visible: !snel.leeg
                 hoverEnabled: true
-                implicitHeight: 36
-                implicitWidth: snel.bewerken ? klaarTekst.implicitWidth + 28 : 36
+                implicitHeight: 32
+                implicitWidth: snel.bewerken ? klaarTekst.implicitWidth + 28 : 32
                 Accessible.name: snel.bewerken ? snel.tr("Klaar met aanpassen", "Done editing")
                                                : snel.tr("Snelmenu aanpassen", "Edit quick menu")
                 ToolTip.visible: hovered && !snel.bewerken
@@ -279,7 +298,7 @@ Rectangle {
             AbstractButton {
                 id: tandwiel
                 objectName: "tandwiel"
-                implicitWidth: 36; implicitHeight: 36
+                implicitWidth: 32; implicitHeight: 32
                 hoverEnabled: true
                 // 'Alle instellingen' heet in het startmenu de KDE-app; dit is BugOS Instellingen (U324)
                 Accessible.name: snel.tr("Instellingen", "Settings")
@@ -290,8 +309,8 @@ Rectangle {
                 Keys.onReturnPressed: clicked()   // ook met Enter, zoals de andere knoppen (U135)
                 Keys.onEnterPressed: clicked()
                 background: Rectangle {
-                    radius: 8
-                    color: tandwiel.hovered || tandwiel.activeFocus ? snel.o.knopHover : "transparent"
+                    radius: snel.o.rKnop
+                    color: tandwiel.hovered || tandwiel.activeFocus ? snel.o.knopHover : snel.o.knop
                     border.width: tandwiel.activeFocus ? 2 : 0
                     border.color: snel.rood
                 }
@@ -327,7 +346,7 @@ Rectangle {
 
         AbstractButton {
             id: icoonKnop
-            implicitWidth: 36; implicitHeight: 36
+            implicitWidth: 32; implicitHeight: 32
             enabled: rij.knopNaam !== ""
             hoverEnabled: true
             Accessible.name: rij.knopNaam !== "" ? rij.knopNaam : rij.naam
@@ -337,6 +356,12 @@ Rectangle {
             onClicked: rij.icoonGeklikt()
             Keys.onReturnPressed: clicked()
             Keys.onEnterPressed: clicked()
+            // Right-click: the settings page (sound, display), like the round buttons.
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.RightButton
+                onClicked: snel.open(rij.naar)
+            }
             background: Rectangle {
                 radius: 8
                 color: icoonKnop.enabled && (icoonKnop.hovered || icoonKnop.activeFocus) ? snel.o.knopHover : "transparent"
@@ -346,7 +371,7 @@ Rectangle {
             contentItem: Item {
                 Loader {
                     anchors.centerIn: parent
-                    width: 20; height: 20
+                    width: 18; height: 18
                     sourceComponent: snel.icoonTekenaar
                     onLoaded: item.naam = Qt.binding(() => rij.icoon)
                 }
@@ -361,6 +386,10 @@ Rectangle {
             wheelEnabled: true   // ook met het scrollwieltje, zoals het volume van KDE (U348)
             implicitHeight: 32   // anders 0 hoog in sommige stijlen, en dan kun je er niet op klikken
             Accessible.name: rij.naam
+            // The value while you drag or point at it (the card has no room for a fixed percentage).
+            ToolTip.visible: pressed || hovered
+            ToolTip.text: Math.round(value) + "%"
+            ToolTip.delay: pressed ? 0 : 600
             // Wat je koos, onthouden: bij loslaten zet de status-koppeling de oude waarde even terug,
             // dus daar mogen we niet uit lezen. En de status pas weer overnemen als hij is bijgewerkt.
             property real teSturen: 0
@@ -374,41 +403,29 @@ Rectangle {
                 x: schuif.leftPadding
                 y: schuif.topPadding + schuif.availableHeight / 2 - height / 2
                 width: schuif.availableWidth
-                height: 4
-                radius: 2
-                color: snel.donker ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(0, 0, 0, 0.18)
+                // A thicker track, filled in the text colour (step 6).
+                height: 6
+                radius: 3
+                color: snel.donker ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0, 0, 0, 0.12)
                 Rectangle {
                     width: schuif.handle.x - schuif.leftPadding + schuif.handle.width / 2
                     height: parent.height
-                    radius: 2
-                    color: snel.rood
+                    radius: 3
+                    color: snel.tekst
                 }
             }
+            // The handle is a round end of the filled part; it grows when you point at it, grab it or focus it.
             handle: Rectangle {
+                readonly property int maat: schuif.pressed || schuif.hovered || schuif.activeFocus ? 16 : 12
                 x: schuif.leftPadding + schuif.visualPosition * (schuif.availableWidth - width)
                 y: schuif.topPadding + schuif.availableHeight / 2 - height / 2
-                width: 18; height: 18; radius: 9
-                color: snel.donker ? "#3A3E48" : "#FFFFFF"
-                border.width: 1
-                border.color: snel.o.randSterk
-                // De stip in het midden wordt groter als je de schuif vastpakt of aanwijst (zoals Windows 11).
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: schuif.pressed ? 12 : (schuif.hovered || schuif.activeFocus ? 10 : 8)
-                    height: width; radius: width / 2
-                    color: snel.rood
-                    Behavior on width { NumberAnimation { duration: 90 } }
-                }
+                width: maat; height: maat; radius: maat / 2
+                color: snel.tekst
+                border.width: schuif.activeFocus ? 2 : 0
+                border.color: snel.rood
+                Behavior on width { NumberAnimation { duration: 90 } }
             }
         }
-        Label {
-            text: Math.round(schuif.value) + "%"
-            color: snel.tekst2
-            font.pixelSize: Math.round(snel.o.letterKlein * snel.schaal)
-            Layout.preferredWidth: Math.round(36 * snel.schaal)
-            horizontalAlignment: Text.AlignRight
-        }
-        Pijltje { naar: rij.naar; Accessible.name: rij.meerNaam; kleur: snel.tekst2 }
     }
 
     // Klein pijltje (›): opent de bijbehorende pagina van Instellingen.
@@ -441,20 +458,24 @@ Rectangle {
         }
     }
 
-    // Een knop van het snelmenu (wifi, bluetooth, game-modus, ...): klik = aan/uit; de naam staat eronder.
+    // Een knop van het snelmenu: klik = aan/uit. Two shapes (step 6):
+    //  - groot (Wi-Fi, Bluetooth): a wide tile with the icon, the name and a second line (network name, on/off or why
+    //    it is grey), and an arrow (›) to its settings page;
+    //  - round (the rest): a circle with the name below; right-click or press and hold opens its settings page.
     //
     // A-02 (VM-test): het pijltje (›) zat vroeger in de 'background' van de knop. Dat ligt ONDER de knop, dus de klik
-    // ging naar de knop zelf: het pijltje van 'Niet storen' zette niet storen aan in plaats van Instellingen te
-    // openen. En stond de knop uit (geen wifi-kaart: status null), dan erfde het pijltje 'enabled: false' en deed
-    // het niets. Daarom zijn de knop (links) en het pijltje (rechts) twee broertjes naast elkaar, zoals de gedeelde
-    // knoppen van Windows 11. Het pijltje werkt ook als de knop grijs is: Instellingen > Wifi legt dan uit wat er is.
-    // Een grijze knop zegt ook waarom: eronder 'Geen wifi' in plaats van de naam, en een uitleg bij het aanwijzen.
+    // ging naar de knop zelf. Daarom zijn de knop (links) en het pijltje (rechts) twee broertjes naast elkaar. Het
+    // pijltje werkt ook als de knop grijs is: Instellingen > Wifi legt dan uit wat er is.
+    // Een grijze knop zegt ook waarom ('Geen wifi'), en een uitleg bij het aanwijzen.
     component SnelKnop: Item {
         id: vak
         property string wat
         property string icoon
         property string tekst
         property string extra: ""
+        property bool groot: false
+        property string onderTekst: ""   // the second line of a large tile
+        readonly property string aanUit: aan ? snel.tr("Aan", "On") : snel.tr("Uit", "Off")
         // Waarom de knop grijs is: kort eronder en een hele zin bij het aanwijzen.
         property string kortWaarom: snel.tr("Niet beschikbaar", "Not available")
         property string waarom: snel.tr("Dit kan op deze computer niet.", "This is not available on this computer.")
@@ -469,7 +490,7 @@ Rectangle {
         visible: snel.bewerken || !verborgen
         Layout.fillWidth: true
         Layout.preferredWidth: 1
-        implicitHeight: snel.knopHoogte + 6 + naamTekst.implicitHeight
+        implicitHeight: groot ? snel.knopHoogte : snel.rondMaat + 6 + naamTekst.implicitHeight
 
         // Aanwijzen werkt ook op een uitgeschakelde knop niet; een HoverHandler op het Item zelf wel.
         HoverHandler { id: zweven }
@@ -477,79 +498,106 @@ Rectangle {
         ToolTip.text: vak.waarom
         ToolTip.delay: 300
 
-        // De knop zelf: een afgerond vlak; rood als hij aan staat.
+        // The button itself: a rounded tile or a circle; red when it is on.
         Rectangle {
             id: vlak
-            width: parent.width
-            height: snel.knopHoogte
-            radius: 10
+            width: vak.groot ? parent.width : snel.rondMaat
+            height: vak.groot ? snel.knopHoogte : snel.rondMaat
+            x: vak.groot ? 0 : (parent.width - width) / 2
+            radius: vak.groot ? snel.o.rKaart : width / 2
             opacity: snel.bewerken ? (vak.verborgen ? 0.45 : 1) : (vak.beschikbaar || snel.leeg ? 1 : 0.5)
             color: vak.aan ? (knop.hovered || pijl.hovered ? snel.o.accentHover : snel.rood)
-                 : (knop.hovered ? snel.o.knopHover : snel.o.knop)
-            border.width: vak.aan ? 0 : 1
-            border.color: snel.donker ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.06)
+                 : (knop.hovered || pijl.hovered ? snel.o.knopHover : snel.o.knop)
             Behavior on color { ColorAnimation { duration: 120 } }
-
-            // Het streepje tussen de knop en het pijltje
-            Rectangle {
-                visible: pijl.visible
-                x: knop.width
-                anchors.verticalCenter: parent.verticalCenter
-                width: 1
-                height: parent.height - 16
-                color: vak.aan ? Qt.rgba(1, 1, 1, 0.35) : (snel.donker ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.12))
-            }
         }
 
         AbstractButton {
             id: knop
             objectName: "knop-" + vak.wat
+            x: vlak.x
             width: pijl.visible ? vlak.width - pijl.width : vlak.width
             height: vlak.height
             enabled: vak.beschikbaar || snel.bewerken
             hoverEnabled: true
             Accessible.name: snel.bewerken ? (vak.verborgen ? snel.tr("Tonen: ", "Show: ") : snel.tr("Verbergen: ", "Hide: ")) + vak.tekst
                                            : vak.tekst
-            Accessible.description: vak.zonder ? vak.waarom : ""
+            Accessible.description: vak.zonder ? vak.waarom : (vak.groot ? vak.onderTekst : "")
             Accessible.checkable: !snel.bewerken
             Accessible.checked: vak.aan
             onClicked: snel.bewerken ? snel.wisselVerborgen(vak.wat) : snel.zet(vak.wat, vak.aan ? "uit" : "aan")
             Keys.onReturnPressed: clicked()
             Keys.onEnterPressed: clicked()
+            // A round button has no arrow: press and hold (touch) opens its settings page instead.
+            onPressAndHold: if (!vak.groot && vak.extra !== "" && !snel.bewerken) snel.open(vak.extra)
             scale: pressed ? 0.96 : 1.0
             Behavior on scale { NumberAnimation { duration: 90 } }
             background: Rectangle {
-                radius: 10
+                radius: vlak.radius
                 color: "transparent"
                 border.width: knop.activeFocus ? 2 : 0
                 border.color: vak.aan ? "white" : snel.rood
             }
             contentItem: Item {
-                Loader {
-                    anchors.centerIn: parent
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: vak.groot ? 14 : 0
+                    spacing: 10
                     opacity: vlak.opacity
-                    width: 20; height: 20
-                    sourceComponent: snel.icoonTekenaar
-                    onLoaded: {
-                        item.naam = vak.icoon
-                        // Wit op een rode (aan) knop
-                        if (item.hasOwnProperty("wit")) item.wit = Qt.binding(() => vak.aan)
+                    Loader {
+                        Layout.alignment: vak.groot ? Qt.AlignVCenter : Qt.AlignCenter
+                        Layout.preferredWidth: 20
+                        Layout.preferredHeight: 20
+                        sourceComponent: snel.icoonTekenaar
+                        onLoaded: {
+                            item.naam = vak.icoon
+                            // Wit op een rode (aan) knop
+                            if (item.hasOwnProperty("wit")) item.wit = Qt.binding(() => vak.aan)
+                        }
+                    }
+                    ColumnLayout {
+                        visible: vak.groot
+                        Layout.fillWidth: true
+                        spacing: 0
+                        Label {
+                            text: vak.tekst
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                            font.pixelSize: Math.round(13 * snel.schaal)
+                            font.weight: Font.DemiBold
+                            color: vak.aan ? "white" : snel.tekst
+                        }
+                        Label {
+                            objectName: vak.groot ? "waarom-" + vak.wat : ""
+                            text: vak.zonder && !snel.bewerken ? vak.kortWaarom : vak.onderTekst
+                            visible: text !== ""
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                            font.pixelSize: Math.round(12 * snel.schaal)
+                            color: vak.aan ? Qt.rgba(1, 1, 1, 0.85) : snel.tekst2
+                        }
                     }
                 }
             }
+            // Right-click: the settings page (also on a round button, which has no arrow).
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.RightButton
+                enabled: vak.extra !== "" && !snel.bewerken
+                onClicked: snel.open(vak.extra)
+            }
         }
 
-        // Pijltje naar de bijbehorende pagina van Instellingen (bijv. een netwerk kiezen). Naast de knop, dus de klik
-        // komt hier en niet bij de knop. Niet grijs met de knop mee (A-02).
+        // Pijltje naar de bijbehorende pagina van Instellingen (bijv. een netwerk kiezen): only on a large tile.
+        // Naast de knop, dus de klik komt hier en niet bij de knop. Niet grijs met de knop mee (A-02).
         Pijltje {
             id: pijl
             objectName: "pijl-" + vak.wat
-            visible: vak.extra !== "" && !snel.bewerken
+            visible: vak.groot && vak.extra !== "" && !snel.bewerken
             enabled: !snel.leeg
             naar: vak.extra
-            x: vlak.width - width - 2
+            x: vlak.width - width - 4
             y: (vlak.height - height) / 2
-            height: vlak.height - 4
+            height: vlak.height - 8
             width: 30
             kleur: vak.aan ? "white" : snel.tekst2
             zweef: vak.aan ? Qt.rgba(1, 1, 1, 0.18) : snel.o.knopHover
@@ -560,7 +608,7 @@ Rectangle {
         Rectangle {
             visible: snel.bewerken
             width: 20; height: 20; radius: 10
-            x: vlak.width - width / 2 - 4
+            x: vlak.x + vlak.width - width / 2 - (vak.groot ? 4 : 2)
             y: -6
             color: vak.verborgen ? snel.rood : snel.o.vlak
             border.width: 1
@@ -575,11 +623,11 @@ Rectangle {
             }
         }
 
-        // De naam onder de knop; bij een grijze knop de reden ('Geen wifi').
+        // The name under a round button; for a grey one the reason ('Geen wifi').
         Label {
             id: naamTekst
-            visible: !vak.zonder || snel.bewerken
-            y: snel.knopHoogte + 6
+            visible: !vak.groot && (!vak.zonder || snel.bewerken)
+            y: snel.rondMaat + 6
             width: parent.width
             text: vak.tekst
             horizontalAlignment: Text.AlignHCenter
@@ -588,9 +636,9 @@ Rectangle {
             color: snel.bewerken && vak.verborgen ? snel.tekst2 : snel.tekst
         }
         Label {
-            objectName: "waarom-" + vak.wat
-            visible: vak.zonder && !snel.bewerken
-            y: snel.knopHoogte + 6
+            objectName: vak.groot ? "" : "waarom-" + vak.wat
+            visible: !vak.groot && vak.zonder && !snel.bewerken
+            y: snel.rondMaat + 6
             width: parent.width
             text: vak.kortWaarom
             horizontalAlignment: Text.AlignHCenter
