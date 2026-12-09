@@ -1779,13 +1779,15 @@ class Muziek(QWidget):
         search = self.search_stations
         job = Background(lambda: search(text, "" if text else land_code), self)
         job.done.connect(lambda result, error, text=text, job=job: self._found(text, result, error, job))
+        # Delete the job only once its thread has really finished: 'done' arrives while run() is still returning,
+        # and deleting a running QThread aborts the whole app (seen in test_muziek).
+        job.finished.connect(job.deleteLater)
         self.jobs.append(job)
         job.start()
 
     def _found(self, text: str, result, error, job: Background) -> None:
         if job in self.jobs:
             self.jobs.remove(job)
-        job.deleteLater()
         if text != self.found_for:
             return    # you typed on: a newer search is coming
         if error is not None:
@@ -1822,16 +1824,15 @@ class Muziek(QWidget):
         if st.url.lower().split("?")[0].endswith((".pls", ".m3u")):
             job = Background(lambda: resolve(st.url), self)
             job.done.connect(lambda url, _e, st=st, job=job: self._start_stream(st, url or st.url, job))
+            job.finished.connect(job.deleteLater)   # only once the thread has finished (see search above)
             self.jobs.append(job)
             job.start()
         else:
             self._start_stream(st, st.url)
 
     def _start_stream(self, st: ml.Station, url: str, job: Background | None = None) -> None:
-        if job is not None:
-            if job in self.jobs:
-                self.jobs.remove(job)
-            job.deleteLater()
+        if job is not None and job in self.jobs:
+            self.jobs.remove(job)
         if self.radio is not st:
             return    # you chose something else in the meantime
         self.speler.setSource(QUrl(url))
@@ -1999,7 +2000,7 @@ class Muziek(QWidget):
         if self.zoeker is not None:
             self.zoeker.gestopt = True
             self.zoeker.wait(3000)
-        for job in list(self.jobs):
+        for job in self.findChildren(Background):   # also a job whose answer came but whose thread still ends
             job.wait(3000)
         self.speler.stop()
         e.accept()
