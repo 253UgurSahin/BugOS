@@ -17,8 +17,8 @@ import bugos_code as bc
 import bugos_ui
 from bugos_ui import K, label, lijn_icoon, t
 from PySide6.QtCore import QDir, QFileInfo, QModelIndex, QPersistentModelIndex, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import (QAbstractFileIconProvider, QColor, QFont, QImage, QPainter, QSyntaxHighlighter,
-                           QTextCharFormat)
+from PySide6.QtGui import (QAbstractFileIconProvider, QColor, QFont, QIcon, QImage, QPainter, QPixmap,
+                           QSyntaxHighlighter, QTextCharFormat)
 from PySide6.QtWidgets import (QFileSystemModel, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLineEdit,
                                QListWidget, QListWidgetItem, QPushButton, QStackedWidget, QTreeView, QVBoxLayout,
                                QWidget)
@@ -191,8 +191,11 @@ class Minikaart(QWidget):
 # ===================================================================================================== verkenner
 
 class Icoontjes(QAbstractFileIconProvider):
-    """Mappen en bestanden in de verkenner: lijntekeningen in de BugOS-stijl (een codebestand krijgt </>). Mappen
-    en code in de accentkleur, de rest grijs."""
+    """Files in the explorer (step 3b): a small rounded square in a colour per kind (Python blue, web purple,
+    script yellow, the rest grey). Folders get no icon: the arrow before them is enough."""
+
+    SOORTEN = {"python": "blauw", "html": "paars", "css": "paars", "scss": "paars", "js": "geel", "ts": "geel",
+               "json": "geel", "sh": "groen", "rust": "oranje", "go": "turkoois", "c": "blauw", "cpp": "blauw"}
 
     def __init__(self):
         super().__init__()
@@ -200,17 +203,33 @@ class Icoontjes(QAbstractFileIconProvider):
 
     def icon(self, info) -> object:  # noqa: D401
         if not isinstance(info, QFileInfo):
-            return lijn_icoon("map", "tekst2", 16, gekozen=None)
+            return QIcon()
         if info.isDir():
-            sleutel, naam, kleur = "map", "map", K["accent"]     # (geen eigen kleurtjes: alleen het accent)
-        else:
-            taal = bc.taal_van(info.fileName())
-            sleutel = "code" if taal.is_code else "doc"
-            naam, kleur = ("code", K["accent"]) if taal.is_code else ("document", K["tekst3"])
-        sleutel += "-" + str(bugos_ui.DONKER)
+            return QIcon()
+        taal = bc.taal_van(info.fileName())
+        tint = self.SOORTEN.get(taal.sleutel, "blauw" if taal.is_code else "grijs")
+        sleutel = f"{tint}-{bugos_ui.DONKER}"
         if sleutel not in self._cache:
-            self._cache[sleutel] = lijn_icoon(naam, kleur, 16, gekozen=None)
+            self._cache[sleutel] = vierkantje(QColor(bugos_ui.TINTEN[tint]))
         return self._cache[sleutel]
+
+
+def vierkantje(kleur: QColor) -> QIcon:
+    """A 16 px icon with a 7 px rounded square in the middle."""
+    icoon = QIcon()
+    for schaal in (1, 2):
+        pm = QPixmap(16 * schaal, 16 * schaal)
+        pm.setDevicePixelRatio(schaal)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(kleur)
+        p.drawRoundedRect(QRectF(4.5, 4.5, 7, 7), 2, 2)
+        p.end()
+        icoon.addPixmap(pm, QIcon.Mode.Normal)
+        icoon.addPixmap(pm, QIcon.Mode.Selected)   # (Qt would tint it on the chosen row otherwise)
+    return icoon
 
 
 class Boom(QTreeView):
@@ -236,7 +255,9 @@ class Boom(QTreeView):
 
     def drawRow(self, p: QPainter, opt, idx) -> None:  # noqa: N802
         gekozen = self.selectionModel() is not None and self.selectionModel().isSelected(idx)
-        kleur = K["accent_zacht"] if gekozen else K["knop"] if idx == self.onder_muis else None
+        kleur = QColor(K["knop"]) if gekozen or idx == self.onder_muis else None
+        if kleur is not None and not gekozen:
+            kleur.setAlpha(120)            # hover: half as strong as the chosen row
         if kleur is not None:
             r = QRectF(opt.rect).adjusted(0, 1, 0, -1)
             r.setLeft(self.viewport().rect().left() + bugos_ui.px(6))
@@ -244,7 +265,7 @@ class Boom(QTreeView):
             p.save()
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(kleur))
+            p.setBrush(kleur)
             p.drawRoundedRect(r, bugos_ui.px(6), bugos_ui.px(6))
             p.restore()
         super().drawRow(p, opt, idx)
@@ -276,10 +297,10 @@ class Verkenner(QFrame):
         kop.addWidget(self.k_map)
         kop.addWidget(self.k_dicht)
         lay.addLayout(kop)
+        # (The folder's name now stands in the header, in capitals; this label stays for its tooltip only.)
         self.naam = label("", "kop3", wrap=False)
         self.naam.setObjectName("verkennernaam")
-        self.naam.setContentsMargins(bugos_ui.px(14), 0, bugos_ui.px(10), bugos_ui.px(4))
-        lay.addWidget(self.naam)
+        self.naam.hide()
 
         self.stapel = QStackedWidget()
         # Zonder map: een knop.
@@ -336,12 +357,13 @@ class Verkenner(QFrame):
         self.map = pad if pad is not None and pad.is_dir() else None
         if self.map is None:
             self.naam.setText("")
-            self.naam.hide()
+            self.kop.setText(t("VERKENNER", "EXPLORER"))
+            self.kop.setToolTip("")
             self.stapel.setCurrentIndex(0)
             return
         self.naam.setText(self.map.name or str(self.map))
-        self.naam.setToolTip(str(self.map))
-        self.naam.show()
+        self.kop.setText((self.map.name or str(self.map)).upper())
+        self.kop.setToolTip(str(self.map))
         wortel = self.model.setRootPath(str(self.map))
         self.boom.setRootIndex(wortel)
         self.stapel.setCurrentIndex(1)

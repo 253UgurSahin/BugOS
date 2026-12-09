@@ -12,8 +12,11 @@ Jip-en-Janneke:
 
 from __future__ import annotations
 
+import bisect
+import difflib
 import errno
 import os
+import re
 import stat
 import tempfile
 from dataclasses import dataclass
@@ -291,3 +294,135 @@ def standaard_naam(tekst: str) -> str:
     eerste = next((r.strip() for r in tekst.splitlines() if r.strip()), "")
     eerste = "".join(c for c in eerste if c not in '/\\:*?"<>|' and ord(c) >= 32)[:40].strip(" .")
     return (eerste or t("Naamloos", "Untitled")) + ".txt"
+
+
+# ===================================================================================================== find, with options
+# Step 3b: find with Aa (match case), ab (whole word) and .* (a pattern), replace with the groups of a pattern, and
+# replace in every file of a folder. One engine (Python's re) for all of it, so the editor and the folder agree.
+
+def zoek_patroon(wat: str, hoofdletters: bool = False, heel_woord: bool = False,
+                 patroon: bool = False) -> re.Pattern | None:
+    """The pattern to search with, or None for an empty search. Raises re.error for a pattern that is not valid."""
+    if not wat:
+        return None
+    kern = wat if patroon else re.escape(wat)
+    if heel_woord:
+        kern = rf"(?<!\w)(?:{kern})(?!\w)"
+    return re.compile(kern, re.MULTILINE | (0 if hoofdletters else re.IGNORECASE))
+
+
+def treffers(pat: re.Pattern | None, tekst: str, max_aantal: int = 20000) -> list[tuple[int, int]]:
+    """Every match as (start, end) in the text. Empty matches (a pattern like 'a*') do not count."""
+    uit: list[tuple[int, int]] = []
+    if pat is None:
+        return uit
+    for m in pat.finditer(tekst):
+        if m.end() > m.start():
+            uit.append(m.span())
+            if len(uit) >= max_aantal:
+                break
+    return uit
+
+
+def vervanging(pat: re.Pattern, tekst: str, plek: tuple[int, int], door: str, patroon: bool) -> str:
+    """What one match is replaced by: with a pattern its groups count (\\1, \\g<name>), otherwise literally.
+    Raises re.error for a replacement that refers to a group that is not there."""
+    if not patroon:
+        return door
+    m = pat.search(tekst, plek[0])
+    return m.expand(door) if m is not None and m.span() == plek else door
+
+
+def vervang_in_tekst(pat: re.Pattern, tekst: str, door: str, patroon: bool) -> tuple[str, int]:
+    """Replace every match. Gives the new text and how many."""
+    n = 0
+
+    def een(m: re.Match) -> str:
+        nonlocal n
+        if m.end() == m.start():
+            return m.group(0)
+        n += 1
+        return m.expand(door) if patroon else door
+
+    nieuw = pat.sub(een, tekst)
+    return nieuw, n
+
+
+def utf16_plek(tekst: str):
+    """A function from a position in the Python text to the position Qt uses (UTF-16: an emoji counts twice)."""
+    lang = [m.start() for m in re.finditer("[\U00010000-\U0010FFFF]", tekst)]
+    if not lang:
+        return lambda i: i
+    return lambda i: i + bisect.bisect_left(lang, i)
+
+
+def map_voorbeeld(paden: list[Path], pat: re.Pattern) -> list[tuple[Path, int]]:
+    """Replace in a folder, step one: which files have matches, and how many. Files that are not text (a photo),
+    too big or unreadable are skipped."""
+    uit: list[tuple[Path, int]] = []
+    for pad in paden:
+        try:
+            gelezen = lees(pad)
+        except (OSError, ValueError):
+            continue
+        n = len(treffers(pat, gelezen.tekst))
+        if n:
+            uit.append((pad, n))
+    return uit
+
+
+def vervang_in_bestand(pad: Path, pat: re.Pattern, door: str, patroon: bool) -> int:
+    """Replace in one file on disk, kept in its own encoding and line endings (and saved safely). How many."""
+    gelezen = lees(pad)
+    nieuw, n = vervang_in_tekst(pat, gelezen.tekst, door, patroon)
+    if n:
+        bewaar(pad, nieuw, gelezen.codering, gelezen.regeleinde)
+    return n
+
+
+# ===================================================================================================== compare
+@dataclass
+class Verschil:
+    """One change between two texts, by lines: [start, end) on the left and on the right."""
+    soort: str                 # 'replace' (changed), 'delete' (only left) or 'insert' (only right)
+    links: tuple[int, int]
+    rechts: tuple[int, int]
+
+
+def verschillen(links: list[str], rechts: list[str]) -> list[Verschil]:
+    sm = difflib.SequenceMatcher(None, links, rechts, autojunk=False)
+    return [Verschil(soort, (a1, a2), (b1, b2)) for soort, a1, a2, b1, b2 in sm.get_opcodes() if soort != "equal"]
+
+
+_WOORD = re.compile(r"\w+|\s+|[^\w\s]")
+
+
+def woord_verschillen(a: str, b: str) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
+    """Inside a changed line: the parts that differ, by word, as (start, end) in a and in b."""
+    ta = [(m.start(), m.end()) for m in _WOORD.finditer(a)]
+    tb = [(m.start(), m.end()) for m in _WOORD.finditer(b)]
+    sm = difflib.SequenceMatcher(None, [a[x:y] for x, y in ta], [b[x:y] for x, y in tb], autojunk=False)
+    uit_a: list[tuple[int, int]] = []
+    uit_b: list[tuple[int, int]] = []
+    for soort, a1, a2, b1, b2 in sm.get_opcodes():
+        if soort == "equal":
+            continue
+        if a2 > a1:
+            uit_a.append(_zonder_wit(a, ta[a1][0], ta[a2 - 1][1]))
+        if b2 > b1:
+            uit_b.append(_zonder_wit(b, tb[b1][0], tb[b2 - 1][1]))
+    return [x for x in uit_a if x[1] > x[0]], [x for x in uit_b if x[1] > x[0]]
+
+
+def _zonder_wit(tekst: str, a: int, b: int) -> tuple[int, int]:
+    """A part without the spaces around it (only the words light up)."""
+    while a < b and tekst[a].isspace():
+        a += 1
+    while b > a and tekst[b - 1].isspace():
+        b -= 1
+    return a, b
+
+
+def neem_over(links: list[str], rechts: list[str], v: Verschil) -> list[str]:
+    """The right text with this change taken over from the left (the arrow in the middle)."""
+    return rechts[:v.rechts[0]] + links[v.links[0]:v.links[1]] + rechts[v.rechts[1]:]

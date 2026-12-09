@@ -134,6 +134,44 @@ klopt(te.vervang_alles("a-a-a", "a", "bb") == ("bb-bb-bb", 3) and te.vervang_all
 klopt(te.standaard_naam("\n  Boodschappen: melk/eieren?\nrest") == "Boodschappen melkeieren.txt"
       and te.standaard_naam("") == "Naamloos.txt", "standaard_naam: de eerste woorden, zonder rare tekens")
 
+# Step 3b: the search engine (Aa, ab, .*), replacing with groups, and compare.
+pat = te.zoek_patroon("kat")
+klopt(te.treffers(pat, "Kat kat kater") == [(0, 3), (4, 7), (8, 11)], "find: case-insensitive by default")
+klopt(te.treffers(te.zoek_patroon("kat", hoofdletters=True), "Kat kat") == [(4, 7)], "find: Aa matches case")
+klopt(te.treffers(te.zoek_patroon("kat", heel_woord=True), "kat kater de kat. akat") == [(0, 3), (13, 16)],
+      "find: ab matches whole words only")
+klopt(te.treffers(te.zoek_patroon("a.c"), "abc a.c") == [(4, 7)], "find: without .* a dot is just a dot")
+klopt(te.treffers(te.zoek_patroon(r"\d+", patroon=True), "a 12 b 345") == [(2, 4), (7, 10)], "find: .* is a pattern")
+klopt(te.treffers(te.zoek_patroon("x*", patroon=True), "abc") == [], "find: empty matches do not count")
+klopt(te.zoek_patroon("") is None and te.treffers(None, "abc") == [], "find: nothing to find")
+try:
+    te.zoek_patroon("(", patroon=True)
+    klopt(False, "find: an invalid pattern raises re.error")
+except te.re.error:
+    klopt(True, "find: an invalid pattern raises re.error")
+klopt(te.zoek_patroon("(", patroon=False) is not None, "find: '(' without .* is fine")
+pat = te.zoek_patroon(r"(\w+)@(\w+)", patroon=True)
+klopt(te.vervang_in_tekst(pat, "jan@huis piet@werk", r"\2:\1", True) == ("huis:jan werk:piet", 2),
+      "replace: groups of a pattern")
+klopt(te.vervang_in_tekst(te.zoek_patroon("a.b"), "a.b axb", r"\1", False) == (r"\1 axb", 1),
+      "replace: without .* the replacement is literal")
+klopt(te.vervanging(pat, "x jan@huis", (2, 10), r"\2", True) == "huis", "replace one: the groups of that match")
+naar_qt = te.utf16_plek("😀 kat")
+klopt(naar_qt(0) == 0 and naar_qt(1) == 2 and naar_qt(2) == 3, "utf16_plek: an emoji counts twice for Qt")
+oud = ["Vergadering dinsdag", "Nieuwe titelbalk laten zien.", "Tabbladen kleiner maken.", "Iconen: later."]
+nieuw_ = ["Vergadering dinsdag", "Nieuwe titelbalk laten zien en testen.", "Tabbladen kleiner maken.",
+          "Iconen opnieuw tekenen.", "Bestanden: zoekbalk."]
+vv = te.verschillen(oud, nieuw_)
+klopt([(v.soort, v.links, v.rechts) for v in vv] == [("replace", (1, 2), (1, 2)), ("replace", (3, 4), (3, 5))],
+      f"compare: two changes by line ({vv})")
+links_w, rechts_w = te.woord_verschillen("Nieuwe titelbalk laten zien.", "Nieuwe titelbalk laten zien en testen.")
+klopt(["Nieuwe titelbalk laten zien en testen."[a:b] for a, b in rechts_w] == ["en testen"],
+      f"compare: the changed words, without the spaces around them ({links_w}, {rechts_w})")
+klopt(te.neem_over(oud, nieuw_, vv[0])[1] == "Nieuwe titelbalk laten zien."
+      and len(te.neem_over(oud, nieuw_, vv[1])) == 4, "compare: taking a change over from the left")
+klopt(te.verschillen(["a"], ["a"]) == [] and te.verschillen([], ["a"])[0].soort == "insert",
+      "compare: the same text has no changes; only on the right is an insert")
+
 # ------------------------------------------------------------------------------------------------ het programma
 lader = importlib.machinery.SourceFileLoader("teksteditor", str(ROOT / "system_files/usr/bin/bugos-teksteditor"))
 spec = importlib.util.spec_from_loader("teksteditor", lader)
@@ -142,7 +180,7 @@ lader.exec_module(ed)
 
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QDialog, QTabBar  # noqa: E402
+from PySide6.QtWidgets import QDialog, QMenuBar, QTabBar  # noqa: E402
 
 app = ed.maak_app("bugos-teksteditor", "bugos-teksteditor.desktop", ["test"])
 meldingen: list[str] = []
@@ -163,7 +201,7 @@ klopt(w.tabs.count() == 2 and [b.naam() for b in w.bladen()] == ["windows.txt", 
 klopt(w.windowTitle() == "lijst.txt - Teksteditor", f"de venstertitel ({w.windowTitle()})")
 w.tabs.setCurrentIndex(0)
 b1 = w.blad()
-klopt(b1.regeleinde == "\r\n" and w.einde_knop.text() == "Windows (CRLF)" and w.codering_knop.text() == "UTF-8",
+klopt(b1.regeleinde == "\r\n" and w.einde_knop.text() == "CRLF" and w.codering_knop.text() == "UTF-8",
       "onderin: Windows-regeleinden en UTF-8")
 klopt(w.plek.text() == "Regel 1, kolom 1" and w.tekens.text() == "21 tekens", f"onderin: {w.plek.text()}, {w.tekens.text()}")
 
@@ -178,17 +216,26 @@ c.movePosition(c.MoveOperation.End)
 b1.setTextCursor(c)
 QTest.keyClicks(b1, "drie harde spatie")
 klopt(b1.document().isModified() and w.windowTitle().startswith("• windows.txt")
-      and w.tabs.tabButton(0, QTabBar.ButtonPosition.RightSide).gewijzigd,
+      and w.tab_heeft_stip(0),
       "na typen: een stip in de titel en op het tabblad")
 QTest.keyClick(w, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
 klopt((docs / "windows.txt").read_bytes() == "regel een\r\nregel twee\r\ndrie harde spatie".encode(),
       "Ctrl+S: bewaard met Windows-regeleinden, en de harde spatie bleef een harde spatie")
 klopt(not b1.document().isModified() and not w.windowTitle().startswith("•")
-      and not w.tabs.tabButton(0, QTabBar.ButtonPosition.RightSide).gewijzigd and w.bewaard.isVisible()
+      and not w.tab_heeft_stip(0) and w.bewaard.isVisible()
       and "Opgeslagen" in w.bewaard.text(), "na bewaren: geen stip meer, en even 'Opgeslagen'")
-klopt(w.k_ongedaan.isEnabled() and not w.k_opnieuw.isEnabled(), "na typen: 'Ongedaan maken' kan, 'Opnieuw' nog niet")
-w._woorden_bij()
-klopt(w.woorden.text() == "7 woorden", f"onderin ook de woorden ({w.woorden.text()})")
+klopt(w.a_ongedaan.isEnabled() and not w.a_opnieuw.isEnabled(), "na typen: 'Ongedaan maken' kan, 'Opnieuw' nog niet")
+klopt(w.tabs.tabButton(0, QTabBar.ButtonPosition.RightSide) is not None
+      and w.tabs.tabButton(1, QTabBar.ButtonPosition.RightSide) is None, "the × only on the current tab")
+klopt(not w.findChildren(QMenuBar) and w.k_menu.isVisible(), "no menu bar: one ≡ button")
+klopt(w.inst["modus"] == "auto" and not w.uitgebreid(b1) and b1.eenvoudig and not b1.kantlijn.isVisible()
+      and b1.viewportMargins().left() == 0 and not w.verkenner.isVisible() and not w.k_vergelijk.isVisible()
+      and not w.taal_knop.isVisible() and not w.einde_knop.isVisible() and w.zoom_knop.isVisible(),
+      "simple mode for a .txt: no line numbers, no explorer, no compare button, a short status line")
+w.zet_modus("uitgebreid")
+klopt(w.uitgebreid(b1) and not b1.eenvoudig and w.k_vergelijk.isVisible() and w.taal_knop.isVisible()
+      and w.stap_knop.text() == "Spaties: 4" and ed.lees_instellingen()["modus"] == "uitgebreid"
+      and w.a_modus["uitgebreid"].isChecked(), "≡ > View > Extended: the code helpers too, and it is remembered")
 klopt(b1.kantlijn.isVisible() and b1.kantlijn_breedte() > 0 and b1.viewportMargins().left() == b1.kantlijn_breedte(),
       "regelnummers links")
 w.a_nummers.setChecked(False)
@@ -196,6 +243,9 @@ klopt(not b1.kantlijn.isVisible() and b1.viewportMargins().left() == 0 and not w
       "Beeld > Regelnummers uit")
 w.a_nummers.setChecked(True)
 klopt(b1.kantlijn.isVisible() and not b1.document().isModified(), "en weer aan (het blad blijft 'opgeslagen')")
+w.zet_modus("eenvoudig")
+klopt(not b1.kantlijn.isVisible() and b1.eenvoudig and not w.k_vergelijk.isVisible(), "≡ > View > Simple")
+w.zet_modus("auto")
 
 # Zoeken en vervangen.
 w.tabs.setCurrentIndex(1)
@@ -230,8 +280,38 @@ w.zoek()
 w.vervang_een()
 klopt(b2.tekst().startswith("pruim\npeer\nAppel") and b2.textCursor().selectedText() == "Appel",
       "vervangen: deze ene, en dan door naar de volgende")
+w.zoekbalk.veld.setText("appel")
+klopt(w.zoekbalk.teller.text().endswith("van 2"), f"before whole words: 2 ({w.zoekbalk.teller.text()})")
+b2.setPlainText("kat kater\nde kat")
+w.zoekbalk.veld.setText("kat")
+klopt(w.zoekbalk.teller.text().endswith("van 3"), f"find kat: 3 ({w.zoekbalk.teller.text()})")
+w.zoekbalk.heel_woord.setChecked(True)
+klopt(w.zoekbalk.teller.text().endswith("van 2"), f"ab: whole words only, 2 ({w.zoekbalk.teller.text()})")
+w.zoekbalk.heel_woord.setChecked(False)
+w.zoekbalk.patroon.setChecked(True)
+w.zoekbalk.veld.setText("k(at")
+klopt(w.zoekbalk.teller.text() == "Ongeldig patroon" and bool(w.zoekbalk.teller.toolTip()),
+      "an invalid pattern: said so, with the reason as tooltip")
+w.zoekbalk.veld.setText(r"k(\w)t")
+w.zoekbalk.door.setText(r"h\1nd")
+klopt(w.vervang_alles() == 3 and b2.tekst() == "hand hander\nde hand", f"replace all with groups ({b2.tekst()!r})")
+w.zoekbalk.patroon.setChecked(False)
+b2.setPlainText("😀 kat 😀 kat")
+w.zoekbalk.veld.setText("kat")
+w.zoek(vanaf=0)
+klopt(b2.textCursor().selectedText() == "kat" and w.zoekbalk.teller.text() == "1 van 2",
+      f"find after an emoji: the right place, UTF-16 ({w.zoekbalk.teller.text()})")
+w.zoek()
+klopt(b2.textCursor().selectedText() == "kat" and w.zoekbalk.teller.text() == "2 van 2", "and the next one")
+klopt(not w.zoekbalk.in_map.isVisible(), "'In folder…' only with a folder open")
+b2.setPlainText("appel\npeer\nAppel\nkers appel\n")
 QTest.keyClick(w, Qt.Key.Key_Escape)
-klopt(not w.zoekbalk.isVisible() and not b2.extraSelections(), "Esc: de zoekbalk weg, het oplichten ook")
+klopt(not w.zoekbalk.isVisible() and not b2.extraSelections() and not w.k_zoek.isChecked(),
+      "Esc: de zoekbalk weg, het oplichten ook")
+w.k_zoek.click()
+klopt(w.zoekbalk.isVisible() and w.k_zoek.isChecked(), "the magnifier opens the find panel")
+w.k_zoek.click()
+klopt(not w.zoekbalk.isVisible(), "and closes it again")
 
 # Zoom en de instellingen.
 w.zet_zoom(900)
@@ -244,8 +324,9 @@ klopt(b2.lineWrapMode() == b2.LineWrapMode.NoWrap and ed.lees_instellingen()["te
       "lange regels afbreken uit: geldt meteen en wordt onthouden")
 w.a_terugloop.setChecked(True)
 ed.INSTELLINGEN.write_text('{"zoom": true, "terugloop": "ja", "statusbalk": false}')
-klopt(ed.lees_instellingen() == {"terugloop": True, "vaste_breedte": True, "zoom": 100, "statusbalk": False,
-                                 "regelnummers": True, "minikaart": True, "zijbalk": True, "map": ""},
+klopt(ed.lees_instellingen() == {"terugloop": True, "vaste_breedte": False, "zoom": 100, "statusbalk": False,
+                                 "regelnummers": True, "minikaart": True, "zijbalk": True, "map": "",
+                                 "modus": "auto"},
       "rare instellingen: de gewone waarden")
 ed.INSTELLINGEN.write_text('{"zoom": 9000}')
 klopt(ed.lees_instellingen()["zoom"] == 500, "een te grote zoom in het bestand: 500 %")
@@ -319,7 +400,7 @@ w.close()
 klopt(w.isVisible(), "het venster sluiten met wijzigingen, en Annuleren: het blijft open")
 antwoord[0] = QDialog.DialogCode.Accepted
 w.close()
-klopt(not w.isVisible() and (docs / "lijst.txt").read_text() == "xpruim\npeer\nAppel\nkers appel\n",
+klopt(not w.isVisible() and (docs / "lijst.txt").read_text() == "xappel\npeer\nAppel\nkers appel\n",
       f"het venster sluiten en Opslaan: bewaard en dicht ({(docs / 'lijst.txt').read_text()!r})")
 
 # Print: the BugOS Print window (here a stand-in that picks Save as PDF), then the text as a PDF.
@@ -355,6 +436,66 @@ klopt(asked and asked[-1]["page_count"] >= 2 and printed.pageCount() == 1
 w3.zet_zoom(100)
 w3.blad().document().setModified(False)
 w3.close()
+
+# Replace in a folder: first the preview, then the writes (open tabs are changed in the tab).
+proj = TMP / "project"
+(proj / "sub").mkdir(parents=True)
+(proj / "a.txt").write_text("kat en kat\n")
+(proj / "sub" / "b.py").write_bytes(b"kat = 1\r\n")
+(proj / "c.txt").write_text("hond\n")
+(proj / "open.txt").write_text("een kat\n")
+w4 = ed.Teksteditor([str(proj / "open.txt")])
+w4.show()
+w4.zet_map(proj)
+klopt(w4.verkenner.isVisible() and w4.uitgebreid() and w4.verkenner.kop.text() == "PROJECT",
+      f"a folder open: extended, the explorer with the folder's name on top ({w4.verkenner.kop.text()})")
+w4.zoek_open(True)
+klopt(w4.zoekbalk.in_map.isVisible(), "with a folder open: 'In folder…'")
+w4.zoekbalk.veld.setText("kat")
+w4.zoekbalk.door.setText("poes")
+vragen.clear()
+weiger = [True]
+ed.vraag_ja = lambda _o, kop, tekst, *_r: vragen.append((kop, tekst)) or not weiger[0]
+klopt(w4.vervang_in_map() == 0 and (proj / "a.txt").read_text() == "kat en kat\n" and vragen
+      and "4" in vragen[-1][0] and "a.txt  (2)" in vragen[-1][1] and "sub/b.py  (1)" in vragen[-1][1]
+      and "c.txt" not in vragen[-1][1], f"in folder: first a preview of files and counts, 'no' changes nothing {vragen}")
+weiger[0] = False
+klopt(w4.vervang_in_map() == 4 and (proj / "a.txt").read_text() == "poes en poes\n"
+      and (proj / "sub" / "b.py").read_bytes() == b"poes = 1\r\n" and (proj / "c.txt").read_text() == "hond\n"
+      and w4.blad().tekst() == "een poes\n" and (proj / "open.txt").read_text() == "een kat\n",
+      "in folder: replaced on disk (line endings kept) and in the open tab (not saved yet)")
+klopt("4" in w4.zoekbalk.teller.text() and "3" in w4.zoekbalk.teller.text(), f"in folder: {w4.zoekbalk.teller.text()}")
+w4.blad().undo()
+klopt(w4.blad().tekst() == "een kat\n", "in folder: Ctrl+Z works in the open tab")
+w4.zoek_dicht()
+
+# Compare two files side by side.
+(proj / "nieuw.txt").write_text("Vergadering dinsdag\nNieuwe titelbalk laten zien en testen.\n"
+                                "Tabbladen kleiner maken.\nIconen opnieuw tekenen.\nBestanden: zoekbalk.\n")
+(proj / "oud.txt").write_text("Vergadering dinsdag\nNieuwe titelbalk laten zien.\nTabbladen kleiner maken.\n"
+                              "Iconen: later.\n")
+w4.open_paden([str(proj / "nieuw.txt")])
+klopt(w4.vergelijk(proj / "oud.txt") and w4.inhoud.currentWidget() is w4.vergelijker and not w4.tabs.isVisible()
+      and w4.verschil_label.text() == "2 verschillen" and "oud.txt" in w4.vergelijk_naam.text()
+      and w4.k_klaar.isVisible() and not w4.k_zoek.isVisible(),
+      f"compare: the two files side by side, '{w4.verschil_label.text()}'")
+w4.vergelijker.volgende()
+klopt(w4.vergelijker.huidig == 0, "compare: down goes to the first change")
+w4.vergelijker.neem_over(0)
+klopt(w4.blad().tekst().split("\n")[1] == "Nieuwe titelbalk laten zien." and w4.verschil_label.text() == "1 verschil"
+      and w4.blad().document().isModified(), "compare: the arrow takes the change over into the tab")
+w4.blad().undo()
+klopt(w4.verschil_label.text() == "2 verschillen", "compare: Ctrl+Z in the tab shows the change again")
+w4.activateWindow()
+QTest.qWaitForWindowActive(w4)
+QTest.keyClick(w4, Qt.Key.Key_Escape)
+klopt(w4.inhoud.currentWidget() is w4.splitser and w4.tabs.isVisible() and not w4.k_klaar.isVisible(),
+      "compare: Esc goes back to the file")
+klopt(not w4.vergelijk(proj / "bestaat-niet.txt") and w4.inhoud.currentWidget() is w4.splitser,
+      "compare with a file that is not there: a message, nothing changes")
+for b in w4.bladen():
+    b.document().setModified(False)
+w4.close()
 
 # Het laatste tabblad sluiten sluit het venster (zoals Kladblok).
 w2 = ed.Teksteditor([])

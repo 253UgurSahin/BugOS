@@ -1,0 +1,393 @@
+"""Compare two files side by side in the BugOS Teksteditor (step 3b design).
+
+Jip-en-Janneke:
+  - Left the other file (an older version, say), right the file you are working on.
+  - What is only on the left is light red, what is new on the right light green; inside a changed line the words
+    that differ are a little darker.
+  - The arrow in the middle takes that change over from the left, with one click (Ctrl+Z puts it back).
+  - '3 differences' at the top, with up and down to jump from one to the next.
+The comparing itself (which lines, which words) is in bugos_teksteditor.py, without a window.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import bugos_teksteditor as te
+import bugos_ui
+from bugos_ui import K, label, lijn_icoon, t
+from PySide6.QtCore import QDateTime, QLocale, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import (QColor, QFont, QPainter, QTextBlockFormat, QTextCharFormat, QTextCursor)
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QTextEdit, QVBoxLayout, QWidget
+
+
+def tijd_tekst(pad: Path | None) -> str:
+    """'today 10:41', 'yesterday 16:02' or a date: when a file was last saved."""
+    if pad is None:
+        return ""
+    try:
+        mtime = pad.stat().st_mtime
+    except OSError:
+        return ""
+    moment = QDateTime.fromSecsSinceEpoch(int(mtime))
+    dagen = moment.date().daysTo(QDateTime.currentDateTime().date())
+    uur = QLocale().toString(moment.time(), QLocale.FormatType.ShortFormat)
+    if dagen == 0:
+        return t(f"vandaag {uur}", f"today {uur}")
+    if dagen == 1:
+        return t(f"gisteren {uur}", f"yesterday {uur}")
+    return QLocale().toString(moment.date(), QLocale.FormatType.ShortFormat)
+
+
+def _tint(sleutel: str, alfa: int) -> QColor:
+    c = QColor(K[sleutel])
+    c.setAlpha(alfa)
+    return c
+
+
+class Vak(QTextEdit):
+    """One side: read-only, with line numbers and the changed lines tinted. (A QTextEdit, not a QPlainTextEdit: only
+    this one keeps the roomy line height of the design.)"""
+
+    def __init__(self, kant: str):
+        super().__init__()
+        self.kant = kant                       # "links" or "rechts"
+        self.setObjectName("vergelijkvak")
+        self.setReadOnly(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setLineWrapMode(QTextEdit.LineWrapMode.NoWrap)
+        self.setAcceptRichText(False)
+        self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse
+                                     | Qt.TextInteractionFlag.TextSelectableByKeyboard)
+        self.veranderd: set[int] = set()       # line numbers that differ (tinted, with a coloured number)
+        self.nummers = QWidget(self)
+        self.nummers.paintEvent = self._teken_nummers
+        self.verticalScrollBar().valueChanged.connect(lambda _w: self.nummers.update())
+
+    def blockCount(self) -> int:  # noqa: N802
+        return self.document().blockCount()
+
+    def _blok_vak(self, blok) -> QRectF:
+        """Where a line is, in the viewport."""
+        r = self.document().documentLayout().blockBoundingRect(blok)
+        return r.translated(-self.horizontalScrollBar().value(), -self.verticalScrollBar().value())
+
+    def nummer_breedte(self) -> int:
+        cijfers = max(2, len(str(max(1, self.blockCount()))))
+        return bugos_ui.px(16) + self.fontMetrics().horizontalAdvance("9") * cijfers + bugos_ui.px(10)
+
+    def zet(self, regels: list[str], veranderd: set[int], woorden: dict[int, list[tuple[int, int]]]) -> None:
+        self.veranderd = veranderd
+        self.setPlainText("\n".join(regels))
+        c = QTextCursor(self.document())
+        c.select(QTextCursor.SelectionType.Document)
+        ruim = QTextBlockFormat()
+        ruim.setLineHeight(160, 1)             # 1 = QTextBlockFormat.LineHeightTypes.ProportionalHeight
+        c.mergeBlockFormat(ruim)
+        self.setViewportMargins(self.nummer_breedte(), 0, 0, 0)
+        groen = self.kant == "rechts"
+        kaders = []                            # (the line tints themselves are painted in paintEvent: whole rows)
+        for nr, stukken in woorden.items():
+            blok = self.document().findBlockByNumber(nr)
+            if not blok.isValid():
+                continue
+            for a, b in stukken:
+                w = QTextEdit.ExtraSelection()
+                f = QTextCharFormat()
+                f.setBackground(_tint("goed" if groen else "fout", 70 if bugos_ui.DONKER else 50))
+                w.format = f
+                cur = QTextCursor(blok)
+                cur.setPosition(blok.position() + a)
+                cur.setPosition(blok.position() + b, QTextCursor.MoveMode.KeepAnchor)
+                w.cursor = cur
+                kaders.append(w)
+        self.setExtraSelections(kaders)
+        self.nummers.update()
+
+    def regel_tint(self) -> QColor:
+        return _tint("goed" if self.kant == "rechts" else "fout", 30 if bugos_ui.DONKER else 22)
+
+    def paintEvent(self, e) -> None:  # noqa: N802
+        """A changed line is tinted over its full height and width (the selections of Qt leave gaps between
+        roomy lines)."""
+        if self.veranderd:
+            p = QPainter(self.viewport())
+            tint = self.regel_tint()
+            for nr in self.veranderd:
+                blok = self.document().findBlockByNumber(nr)
+                if blok.isValid():
+                    vak = self._blok_vak(blok)
+                    p.fillRect(QRectF(0, vak.top(), self.viewport().width(), vak.height()), tint)
+            p.end()
+        super().paintEvent(e)
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        r = self.contentsRect()
+        self.nummers.setGeometry(QRect(r.left(), r.top(), self.nummer_breedte(), r.height()))
+
+    def regel_y(self, nr: int) -> float | None:
+        """Where line nr is on screen (its middle), in this widget's viewport; None if it is not there."""
+        blok = self.document().findBlockByNumber(nr)
+        if not blok.isValid():
+            return None
+        return self._blok_vak(blok).center().y()
+
+    def onder_y(self) -> float:
+        """Just under the last line (for a change that only exists on the other side, at the end)."""
+        blok = self.document().lastBlock()
+        return self._blok_vak(blok).bottom()
+
+    def _teken_nummers(self, e) -> None:
+        p = QPainter(self.nummers)
+        p.fillRect(e.rect(), QColor(K["vlak"]))
+        p.setFont(QFont(self.font()))
+        blok = self.document().findBlock(self.cursorForPosition(QPoint(0, 0)).position())
+        rechts = self.nummers.width() - bugos_ui.px(10)
+        kleur = K["goed"] if self.kant == "rechts" else K["fout"]
+        while blok.isValid():
+            vak = self._blok_vak(blok)
+            if vak.top() > e.rect().bottom():
+                break
+            nr = blok.blockNumber()
+            if nr in self.veranderd:
+                p.fillRect(QRectF(0, vak.top(), self.nummers.width(), vak.height()), self.regel_tint())
+            p.setPen(QColor(kleur if nr in self.veranderd else K["tekst3"]))
+            p.drawText(QRectF(0, vak.top(), rechts, vak.height()),
+                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, str(nr + 1))
+            blok = blok.next()
+        p.end()
+
+
+class Pijlen(QWidget):
+    """The strip in the middle: an arrow at each change, to take it over from the left."""
+
+    overnemen = Signal(int)
+
+    def __init__(self, vergelijker: "Vergelijker"):
+        super().__init__()
+        self.v = vergelijker
+        self.setObjectName("pijlen")
+        self.setFixedWidth(bugos_ui.px(44))
+        self.setMouseTracking(True)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.vakken: list[tuple[QRectF, int]] = []
+        self.onder_muis = -1
+        self.setToolTip(t("Deze versie van links overnemen", "Take this version over from the left"))
+
+    def plekken(self) -> list[tuple[QRectF, int]]:
+        uit = []
+        links = self.v.links
+        # (the left pane is a sibling, not a parent: go through the screen)
+        dy = links.viewport().mapToGlobal(QPoint(0, 0)).y() - self.mapToGlobal(QPoint(0, 0)).y()
+        maat = bugos_ui.px(24)
+        for i, ver in enumerate(self.v.lijst):
+            y = links.regel_y(ver.links[0]) if ver.links[1] > ver.links[0] else None
+            if y is None:
+                y = links.regel_y(ver.links[0]) if ver.links[0] < links.blockCount() else None
+                y = (y - links.fontMetrics().height()) if y is not None else links.onder_y()
+            y += dy
+            uit.append((QRectF((self.width() - maat) / 2, y - maat / 2, maat, maat), i))
+        return uit
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        self.vakken = self.plekken()
+        for vak, i in self.vakken:
+            if not self.rect().intersects(vak.toAlignedRect()):
+                continue
+            if i == self.onder_muis or i == self.v.huidig:
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(K["knop_hover"] if i == self.onder_muis else K["knop"]))
+                p.drawRoundedRect(vak, 6, 6)
+            icoon = lijn_icoon("rechts", "accent" if i == self.v.huidig else "tekst2", 16, gekozen=None)
+            icoon.paint(p, vak.adjusted(4, 4, -4, -4).toAlignedRect())
+        p.end()
+
+    def _bij(self, pos: QPointF) -> int:
+        return next((i for vak, i in self.vakken if vak.contains(pos)), -1)
+
+    def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        i = self._bij(e.position())
+        if i != self.onder_muis:
+            self.onder_muis = i
+            self.setCursor(Qt.CursorShape.PointingHandCursor if i >= 0 else Qt.CursorShape.ArrowCursor)
+            self.update()
+
+    def leaveEvent(self, _e) -> None:  # noqa: N802
+        self.onder_muis = -1
+        self.update()
+
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        i = self._bij(e.position())
+        if i >= 0:
+            self.overnemen.emit(i)
+
+
+class Vergelijker(QWidget):
+    """Two files next to each other. The right one is the open file (a Blad): taking a change over edits it."""
+
+    aantal_veranderd = Signal(int)
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("vergelijker")
+        self.blad = None
+        self.links_pad: Path | None = None
+        self.links_regels: list[str] = []
+        self.lijst: list[te.Verschil] = []
+        self.huidig = -1
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        self.links = Vak("links")
+        self.rechts = Vak("rechts")
+        self.kop_links = label("", "klein", wrap=False)
+        self.kop_rechts = label("", "klein", wrap=False)
+        for kop, vak in ((self.kop_links, self.links), (self.kop_rechts, self.rechts)):
+            kant = QWidget()
+            kl = QVBoxLayout(kant)
+            kl.setContentsMargins(0, 0, 0, 0)
+            kl.setSpacing(0)
+            kop.setObjectName("vergelijkkop")
+            kl.addWidget(kop)
+            kl.addWidget(vak, 1)
+            lay.addWidget(kant, 1)
+            if vak is self.links:
+                self.pijlen = Pijlen(self)
+                self.pijlen.overnemen.connect(self.neem_over)
+                lay.addWidget(self.pijlen)
+        # Scrolling one side scrolls the other one too.
+        for a, b in ((self.links, self.rechts), (self.rechts, self.links)):
+            a.verticalScrollBar().valueChanged.connect(lambda w, b=b: self._mee(b, w))
+        self.links.verticalScrollBar().valueChanged.connect(lambda _w: self.pijlen.update())
+        self._bezig = False
+
+    def _mee(self, ander: Vak, waarde: int) -> None:
+        if not self._bezig:
+            self._bezig = True
+            ander.verticalScrollBar().setValue(waarde)
+            self._bezig = False
+
+    def zet(self, links_pad: Path, links_tekst: str, blad) -> None:
+        """Compare the text of links_pad with the open file blad."""
+        if self.blad is not None and self.blad is not blad:
+            try:
+                self.blad.textChanged.disconnect(self.bij)
+            except (RuntimeError, TypeError):
+                pass
+        if self.blad is not blad:
+            blad.textChanged.connect(self.bij)
+        self.blad = blad
+        self.links_pad = links_pad
+        self.links_regels = links_tekst.split("\n")
+        if self.links_regels and self.links_regels[-1] == "" and len(self.links_regels) > 1:
+            self.links_regels.pop()
+        self.huidig = -1
+        self.bij()
+
+    def stop(self) -> None:
+        if self.blad is not None:
+            try:
+                self.blad.textChanged.disconnect(self.bij)
+            except (RuntimeError, TypeError):
+                pass
+        self.blad = None
+
+    def rechts_regels(self) -> list[str]:
+        regels = self.blad.toPlainText().split("\n") if self.blad is not None else []
+        if regels and regels[-1] == "" and len(regels) > 1:
+            regels.pop()
+        return regels
+
+    def bij(self) -> None:
+        """Compare again (after taking a change over, or after Ctrl+Z)."""
+        if self.blad is None:
+            return
+        links, rechts = self.links_regels, self.rechts_regels()
+        self.lijst = te.verschillen(links, rechts)
+        rood: set[int] = set()
+        groen: set[int] = set()
+        woorden_l: dict[int, list] = {}
+        woorden_r: dict[int, list] = {}
+        for v in self.lijst:
+            rood.update(range(*v.links))
+            groen.update(range(*v.rechts))
+            if v.soort == "replace":
+                for k in range(min(v.links[1] - v.links[0], v.rechts[1] - v.rechts[0])):
+                    a, b = te.woord_verschillen(links[v.links[0] + k], rechts[v.rechts[0] + k])
+                    woorden_l[v.links[0] + k] = a
+                    woorden_r[v.rechts[0] + k] = b
+        schuif = self.links.verticalScrollBar().value()
+        self.links.zet(links, rood, woorden_l)
+        self.rechts.zet(rechts, groen, woorden_r)
+        self.links.verticalScrollBar().setValue(schuif)
+        self.rechts.verticalScrollBar().setValue(schuif)
+        self.huidig = min(self.huidig, len(self.lijst) - 1)
+        naam_l = self.links_pad.name if self.links_pad else ""
+        naam_r = self.blad.naam()
+        tijd_l = tijd_tekst(self.links_pad)
+        tijd_r = (t("niet opgeslagen", "not saved") if self.blad.document().isModified()
+                  else tijd_tekst(self.blad.pad))
+        self.kop_links.setText(f"{naam_l} · {tijd_l}" if tijd_l else naam_l)
+        self.kop_rechts.setText(f"{naam_r} · {tijd_r}" if tijd_r else naam_r)
+        self.pijlen.update()
+        self.aantal_veranderd.emit(len(self.lijst))
+
+    def neem_over(self, i: int) -> None:
+        """Take change i over from the left into the open file, as one step (one Ctrl+Z puts it back)."""
+        if not 0 <= i < len(self.lijst) or self.blad is None or self.blad.isReadOnly():
+            return
+        v = self.lijst[i]
+        doc = self.blad.document()
+        nieuw = self.links_regels[v.links[0]:v.links[1]]
+        c = QTextCursor(doc)
+        c.beginEditBlock()
+        if v.rechts[1] > v.rechts[0]:
+            # Replace lines rechts[0] .. rechts[1]-1.
+            begin = doc.findBlockByNumber(v.rechts[0])
+            eind = doc.findBlockByNumber(v.rechts[1] - 1)
+            c.setPosition(begin.position())
+            c.setPosition(eind.position() + eind.length() - 1, QTextCursor.MoveMode.KeepAnchor)
+            if nieuw:
+                c.insertText("\n".join(nieuw))
+            else:
+                # Only on the right: the lines go, with their line break.
+                if eind.next().isValid():
+                    c.setPosition(eind.next().position(), QTextCursor.MoveMode.KeepAnchor)
+                elif begin.previous().isValid():
+                    c.setPosition(begin.previous().position() + begin.previous().length() - 1)
+                    c.setPosition(eind.position() + eind.length() - 1, QTextCursor.MoveMode.KeepAnchor)
+                c.removeSelectedText()
+        else:
+            # Only on the left: put the lines in before line rechts[0].
+            blok = doc.findBlockByNumber(v.rechts[0])
+            if blok.isValid() and v.rechts[0] < len(self.rechts_regels()):
+                c.setPosition(blok.position())
+                c.insertText("\n".join(nieuw) + "\n")
+            else:
+                c.movePosition(QTextCursor.MoveOperation.End)
+                tekst = doc.toPlainText()
+                c.insertText(("" if tekst.endswith("\n") or not tekst else "\n") + "\n".join(nieuw))
+        c.endEditBlock()
+        self.bij()
+
+    def ga_naar(self, i: int) -> None:
+        if not self.lijst:
+            return
+        self.huidig = i % len(self.lijst)
+        v = self.lijst[self.huidig]
+        blok = self.links.document().findBlockByNumber(max(0, min(v.links[0], self.links.blockCount() - 1)))
+        self.links.setTextCursor(QTextCursor(blok))
+        midden = self.links.document().documentLayout().blockBoundingRect(blok).center().y()
+        self.links.verticalScrollBar().setValue(round(midden - self.links.viewport().height() / 2))
+        self.pijlen.update()
+
+    def volgende(self) -> None:
+        self.ga_naar(self.huidig + 1)
+
+    def vorige(self) -> None:
+        self.ga_naar(self.huidig - 1 if self.huidig >= 0 else len(self.lijst) - 1)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(bugos_ui.px(900), bugos_ui.px(500))
