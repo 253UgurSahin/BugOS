@@ -257,7 +257,7 @@ Na de schil zelf: ook de eenvoudige apps die je elke dag ziet, zijn van BugOS. D
 
 | Wat je ziet | Nu | Was | Test |
 |---|---|---|---|
-| **Teksteditor** (zoals Kladblok, en een codeerprogramma) | `bugos-teksteditor`, logica in `bugos_teksteditor.py`, code-logica in `bugos_code.py`, codeer-onderdelen in `bugos_teksteditor_code.py` | KWrite en Kate (blijven, verborgen; code opent ook in de Teksteditor) | `tools/test_teksteditor.py`, `tools/test_code.py` |
+| **Teksteditor** (zoals Kladblok, en een codeerprogramma) | `bugos-teksteditor`, logica in `bugos_teksteditor.py`, code-logica in `bugos_code.py`, codeer-onderdelen in `bugos_teksteditor_code.py`, compare view in `bugos_teksteditor_vergelijk.py` | KWrite en Kate (blijven, verborgen; code opent ook in de Teksteditor) | `tools/test_teksteditor.py`, `tools/test_code.py` |
 | **Foto's** (zoals Foto's van Windows) | `bugos-fotos`, logica in `bugos_fotos.py` | Gwenview (not in the Store either) | `tools/test_fotos.py` |
 | **Rekenmachine** (zoals die van Windows) | `bugos-rekenmachine`, logica in `bugos_rekenmachine.py` | KCalc (not in the Store either) | `tools/test_rekenmachine.py` |
 | **PDF-lezer** (zoals die in Edge) | `bugos-pdf`, logica in `bugos_pdf.py` | Okular (not in the Store either) | `tools/test_pdf.py` |
