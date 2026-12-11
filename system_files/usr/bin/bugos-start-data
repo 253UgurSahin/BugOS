@@ -323,19 +323,89 @@ def zoeksleutel(tekst: str) -> str:
     return t.replace("ß", "ss").replace("ς", "σ")
 
 
+# Reading every .desktop file costs a few ms each (Flatpaks carry a hundred translations), and the start menu asks
+# for its data every time it opens. So we keep what we read, per file, and read a file again only when it changed.
+# The cache is thrown away as a whole when anything else the result depends on changes: the language, the desktop,
+# whether quarantine is possible, or this program itself (after a BugOS update).
+APPS_CACHE_VERSIE = 1
+
+
+def apps_cache_pad() -> Path:
+    return Path(os.environ.get("XDG_CACHE_HOME", HOME / ".cache")) / "bugos" / "startmenu-apps.json"
+
+
+def _apps_cache_sleutel() -> str:
+    try:
+        eigen = os.stat(__file__).st_mtime_ns
+    except OSError:
+        eigen = 0
+    return json.dumps([APPS_CACHE_VERSIE, TAAL, os.environ.get("XDG_CURRENT_DESKTOP", "KDE"), quarantaine_kan(), eigen])
+
+
+def _apps_cache_lezen(sleutel: str) -> dict:
+    try:
+        cache = json.loads(apps_cache_pad().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(cache, dict) or cache.get("sleutel") != sleutel or not isinstance(cache.get("bestanden"), dict):
+        return {}
+    return cache["bestanden"]
+
+
+def _bestand_kenmerk(pad: Path) -> list | None:
+    """What tells us a file changed: a Flatpak update points the link at a new file (another inode). None for a file
+    changed in the last two seconds: the clock of the file system is coarse, so a second change in the same tick with
+    the same size would look the same (git calls this 'racy'). Such a file is simply read again."""
+    try:
+        st = pad.stat()
+    except OSError:
+        return None
+    if time.time_ns() - st.st_mtime_ns < 2_000_000_000:
+        return None
+    return [st.st_mtime_ns, st.st_size, st.st_ino, st.st_dev]
+
+
+def _apps_cache_schrijven(waarde: dict) -> None:
+    """Like schrijf_json, but quietly (the cache is only a help) and with a temporary file of our own: the start
+    menu and the taskbar can ask at the same moment."""
+    pad = apps_cache_pad()
+    tijdelijk = pad.with_name(f"{pad.name}.{os.getpid()}")
+    try:
+        pad.parent.mkdir(parents=True, exist_ok=True)
+        tijdelijk.write_text(json.dumps(waarde, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        os.replace(tijdelijk, pad)
+    except OSError:
+        try:
+            tijdelijk.unlink()
+        except OSError:
+            pass
+
+
 def alle_apps() -> list[dict]:
     apps: dict[str, dict] = {}
+    sleutel = _apps_cache_sleutel()
+    oud = _apps_cache_lezen(sleutel)
+    nieuw: dict[str, list] = {}
     for map_ in app_mappen():
         for pad in sorted(map_.rglob("*.desktop")):
             app_id = str(pad.relative_to(map_)).replace("/", "-")
             if app_id in apps:
                 continue  # eerste map wint (gebruiker > systeem)
-            info = lees_desktop(pad)
+            kenmerk = _bestand_kenmerk(pad)
+            bewaard = oud.get(str(pad))
+            if kenmerk is not None and isinstance(bewaard, list) and len(bewaard) == 2 and bewaard[0] == kenmerk:
+                info = bewaard[1]
+            else:
+                info = lees_desktop(pad)
+            if kenmerk is not None:
+                nieuw[str(pad)] = [kenmerk, info]
             if info:
                 info["id"] = app_id
                 apps[app_id] = info
             else:
                 apps[app_id] = {}  # verborgen: ook niet uit een latere map halen
+    if nieuw != oud:
+        _apps_cache_schrijven({"sleutel": sleutel, "bestanden": nieuw})
     return sorted((a for a in apps.values() if a), key=lambda a: a["naam"].lower())
 
 
@@ -964,6 +1034,31 @@ def snel_status() -> dict:
                 "media": {"naam": "org.mpris.MediaPlayer2.bugos_muziek", "app": t("Muziek", "Music"),
                           "icoon": "bugos-muziek", "titel": "Zomeravond", "artiest": "De Speeltuin", "kunst": "",
                           "speelt": True, "kan": True, "volgende": True, "vorige": True, "naar_voren": True}}
+    # Each part asks another program (nmcli, bluetoothctl, wpctl, kreadconfig6, busctl). One after the other that
+    # added up to half a second or more on an older laptop before the menu showed anything; they do not depend on
+    # each other, so they run at the same time and the menu waits only for the slowest.
+    from concurrent.futures import ThreadPoolExecutor
+    delen = {"net": _snel_netwerk, "bluetooth": _snel_bluetooth, "spel": _snel_spel, "donker": is_donker,
+             "nachtlicht": _snel_nachtlicht, "volume": volume_status, "niet_storen": _snel_niet_storen,
+             "media": media_status}
+    with ThreadPoolExecutor(max_workers=len(delen)) as pool:
+        bezig = {naam: pool.submit(doe) for naam, doe in delen.items()}
+        klaar = {naam: f.result() for naam, f in bezig.items()}
+    s: dict = dict(klaar["net"])
+    s["bluetooth"] = klaar["bluetooth"]
+    s["spel"] = klaar["spel"]
+    s["donker"] = klaar["donker"]
+    s["nachtlicht"] = klaar["nachtlicht"]
+    s["volume"], s["stil"] = klaar["volume"]
+    s["niet_storen"] = klaar["niet_storen"]
+    s["helderheid"] = helderheid()
+    s["batterij"], s["laadt"] = batterij()
+    s["verborgen"] = snel_verborgen()
+    s["media"] = klaar["media"]
+    return s
+
+
+def _snel_netwerk() -> dict:
     s: dict = {}
     # Geen wifi in deze computer (een pc aan een kabel)? Dan geen tegel, ook al zegt nmcli 'enabled' (U111).
     # Lukt nmcli (nog) niet, net na het inloggen: dan zoals Instellingen gewoon aannemen dat er wifi is (U123).
@@ -980,6 +1075,11 @@ def snel_status() -> dict:
     # None: (nog) onbekend, dan toont de taakbalk geen 'geen internet'.
     s["internet"] = ("kabel" if "ethernet" in verbonden else "wifi" if "wifi" in verbonden
                      else "geen" if apparaten else None)
+    return s
+
+
+def _snel_bluetooth() -> bool | None:
+    s: dict = {}
     # Zonder bluetooth-hardware wacht 'bluetoothctl' tot zijn tijd op is: dan niet vragen (geen tegel).
     bt_map = Path(os.environ.get("BUGOS_SYS", "/sys")) / "class" / "bluetooth"
     heeft_bt = bt_map.is_dir() and any(bt_map.iterdir())
@@ -996,17 +1096,20 @@ def snel_status() -> dict:
                 s["bluetooth"] = False
         except OSError:
             pass
-    s["spel"] = draai("bugos-game-mode", "status").strip() == "aan" if shutil.which("bugos-game-mode") else None
-    s["donker"] = is_donker()
+    return s["bluetooth"]
+
+
+def _snel_spel() -> bool | None:
+    return draai("bugos-game-mode", "status").strip() == "aan" if shutil.which("bugos-game-mode") else None
+
+
+def _snel_nachtlicht() -> bool | None:
     # Nachtlampje (warmer licht 's avonds): KWin, net als Instellingen > Scherm.
-    s["nachtlicht"] = kde_lees("kwinrc", "NightColor", "Active") == "true" if shutil.which("kreadconfig6") else None
-    s["volume"], s["stil"] = volume_status()
-    s["niet_storen"] = niet_storen_tot_in_toekomst(kde_lees("plasmanotifyrc", "DoNotDisturb", "Until"))
-    s["helderheid"] = helderheid()
-    s["batterij"], s["laadt"] = batterij()
-    s["verborgen"] = snel_verborgen()
-    s["media"] = media_status()
-    return s
+    return kde_lees("kwinrc", "NightColor", "Active") == "true" if shutil.which("kreadconfig6") else None
+
+
+def _snel_niet_storen() -> bool:
+    return niet_storen_tot_in_toekomst(kde_lees("plasmanotifyrc", "DoNotDisturb", "Until"))
 
 
 # De tegels van het snelmenu die je kunt verbergen (potloodje in het snelmenu). Dezelfde namen als in QuickMenu.qml.
@@ -1041,16 +1144,22 @@ def snel_verbergen(waarde: str) -> None:
 
 def tray_status() -> dict:
     """Korte status voor een icoontje op de taakbalk: internet, volume, batterij."""
+    from concurrent.futures import ThreadPoolExecutor
     s: dict = {"internet": "geen", "wifi": None, "volume": None, "stil": False, "batterij": None, "laadt": False}
-    if shutil.which("nmcli"):
-        s["wifi"] = draai("nmcli", "-t", "-f", "WIFI", "radio").strip() == "enabled"
-        soorten = set()
-        for regel in draai("nmcli", "-t", "-f", "TYPE,STATE", "device").splitlines():
-            delen = regel.split(":")
-            if len(delen) >= 2 and delen[1].startswith("connected"):
-                soorten.add(delen[0])
-        s["internet"] = "kabel" if "ethernet" in soorten else "wifi" if "wifi" in soorten else "geen"
-    s["volume"], s["stil"] = volume_status()
+    with ThreadPoolExecutor(max_workers=3) as pool:   # (at the same time, like snel_status)
+        nm = shutil.which("nmcli")
+        radio = pool.submit(draai, "nmcli", "-t", "-f", "WIFI", "radio") if nm else None
+        apparaten = pool.submit(draai, "nmcli", "-t", "-f", "TYPE,STATE", "device") if nm else None
+        volume = pool.submit(volume_status)
+        if nm:
+            s["wifi"] = radio.result().strip() == "enabled"
+            soorten = set()
+            for regel in apparaten.result().splitlines():
+                delen = regel.split(":")
+                if len(delen) >= 2 and delen[1].startswith("connected"):
+                    soorten.add(delen[0])
+            s["internet"] = "kabel" if "ethernet" in soorten else "wifi" if "wifi" in soorten else "geen"
+        s["volume"], s["stil"] = volume.result()
     s["batterij"], s["laadt"] = batterij()
     return s
 

@@ -645,6 +645,59 @@ klopt(json.loads(draai("--snel")).get("media") is None, "media: no session bus: 
 s = json.loads(draai("--snel", env_extra={"BUGOS_SNEL_VOORBEELD": "1"}))
 klopt((s.get("media") or {}).get("titel") == "Zomeravond", "media: the example status has a song (for pictures)")
 
+# The start menu keeps what it read from the .desktop files (~/.cache/bugos/startmenu-apps.json) and reads a file
+# again only when it changed.
+cache_apps = TMP / "cache-apps" / "applications"
+cache_apps.mkdir(parents=True)
+cache_env = {"XDG_DATA_HOME": str(TMP / "cache-apps"), "XDG_CACHE_HOME": str(TMP / "cache-c")}
+cache_bestand = TMP / "cache-c" / "bugos" / "startmenu-apps.json"
+
+
+def cache_app(naam: str, oud: float = 60) -> Path:
+    pad = cache_apps / "cachetest.desktop"
+    pad.write_text(f"[Desktop Entry]\nType=Application\nName={naam}\nCategories=Utility;\n")
+    t = __import__("time").time() - oud
+    os.utime(pad, (t, t))
+    return pad
+
+
+def cache_naam(env_extra: dict | None = None) -> str | None:
+    apps_nu = json.loads(draai(env_extra={**cache_env, **(env_extra or {})}))["apps"]
+    return next((a["naam"] for a in apps_nu if a["id"] == "cachetest.desktop"), None)
+
+
+cache_pad = cache_app("Eerste")
+zonder_cache = json.loads(draai(env_extra=cache_env))
+klopt(cache_bestand.is_file() and str(cache_pad) in cache_bestand.read_text(),
+      "app cache: written after the first run, with the .desktop file in it")
+klopt(json.loads(draai(env_extra=cache_env)) == zonder_cache, "app cache: the second run gives exactly the same data")
+# Change the cached name by hand: if the menu shows it, the cache is really used.
+_c = json.loads(cache_bestand.read_text())
+_c["bestanden"][str(cache_pad)][1]["naam"] = "Uit de cache"
+cache_bestand.write_text(json.dumps(_c))
+klopt(cache_naam() == "Uit de cache", "app cache: an unchanged file is not read again")
+klopt(cache_naam({"LC_ALL": "en_US.UTF-8"}) == "Eerste", "app cache: another language reads every file again")
+cache_app("Tweede", oud=30)
+klopt(cache_naam() == "Tweede", "app cache: a changed file is read again")
+cache_app("Derde", oud=0)
+klopt(cache_naam() == "Derde", "app cache: a file changed just now (same second) is read again")
+cache_pad.unlink()
+klopt(cache_naam() is None and str(cache_pad) not in cache_bestand.read_text(),
+      "app cache: a removed app leaves the menu and the cache")
+cache_bestand.write_text("{kapot")
+cache_app("Vierde")
+klopt(cache_naam() == "Vierde", "app cache: a broken cache file is ignored and rewritten")
+
+# The quick menu asks its programs at the same time: with each taking 0.4 s, the whole is far below the sum.
+for _naam in ("nmcli", "wpctl", "kreadconfig6", "bluetoothctl", "busctl"):
+    (NEP / _naam).write_text("#!/usr/bin/bash\nsleep 0.4\n")
+    (NEP / _naam).chmod(0o755)
+(TMP / "sys" / "class" / "bluetooth" / "hci0").mkdir(parents=True, exist_ok=True)
+_begin = __import__("time").monotonic()
+draai("--snel")
+_duur = __import__("time").monotonic() - _begin
+klopt(_duur < 1.6, f"quick menu: its programs run at the same time ({_duur:.2f} s; one after the other it was over 3 s)")
+
 shutil.rmtree(TMP, ignore_errors=True)
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")
