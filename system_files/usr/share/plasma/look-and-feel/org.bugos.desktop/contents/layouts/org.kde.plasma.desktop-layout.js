@@ -38,7 +38,7 @@ var vakje = panel.addWidget("org.kde.plasma.systemtray");
 // Het snelmenu doet geluid, wifi, bluetooth, helderheid en batterij al. De KDE-
 // pictogrammen daarvoor (en een paar die je bijna nooit nodig hebt) verbergen we;
 // ze blijven op de achtergrond werken (volumetoetsen, melding bij lege batterij).
-// Dezelfde lijst staat in bugos-panel (RUSTIG, voor wie al een taakbalk had). De toetsenbordindeling staat er niet
+// Dezelfde lijst staat in bugos-panel (RUSTIG plus RUSTIG_ERBIJ, voor wie al een taakbalk had). De toetsenbordindeling staat er niet
 // in: met twee of meer indelingen zie je hem naast de klok, zoals in Windows 11.
 // Plasma 6: de lijst hoort bij het systeemvak zelf ([General] hiddenItems).
 vakje.currentConfigGroup = ["General"];
@@ -46,7 +46,7 @@ vakje.writeConfig("hiddenItems", ["org.kde.plasma.volume", "org.kde.plasma.netwo
     "org.kde.plasma.bluetooth", "org.kde.plasma.battery", "org.kde.plasma.brightness", "org.kde.kscreen",
     "org.kde.plasma.clipboard", "org.kde.plasma.keyboardindicator",
     "org.kde.plasma.manage-inputmethod", "org.kde.plasma.printmanager", "org.kde.kdeconnect",
-    "org.kde.plasma.weather"]);
+    "org.kde.plasma.weather", "org.kde.plasma.devicenotifier"]);
 // De KDE-onderdelen die het snelmenu vervangt staan uit (niet alleen verborgen): hun tandwiel opende KDE. Dezelfde
 // lijst staat in bugos-panel (UIT); dat onthoudt ze in bugosOff, zodat ze terugkomen als je het snelmenu uitzet.
 // Heeft Plasma de lijst (extraItems) hier nog niet ingevuld, dan doet bugos-panel het bij het eerste inloggen.

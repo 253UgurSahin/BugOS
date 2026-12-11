@@ -21,7 +21,7 @@ from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QPushButton, QSizePolic
 
 # What the example mode (screenshots and tests) shows; also what the design calls the defaults.
 VOORBEELD_STAND = {"stijl": "zwevend", "plek": "bottom", "grootte": "normaal", "verbergen": "none", "namen": "icoon",
-                   "zoeken": "vak", "achtergrond": "translucent", "klok": "tijd-datum", "groeperen": "samen"}
+                   "zoeken": "uit", "achtergrond": "translucent", "klok": "tijd-datum", "groeperen": "samen"}
 
 # Every choice: key, (title nl, en), (explanation nl, en), [(value, nl, en)]. The first value is the default.
 OPTIES = [
@@ -48,9 +48,9 @@ OPTIES = [
       "Only the icon, or the icon with the name of the window."),
      [("icoon", "Alleen icoon", "Icon only"), ("met", "Met naam", "With name")]),
     ("zoeken", ("Zoeken", "Search"),
-     ("Een zoekvak, alleen een knop, of helemaal niet (Start zoekt ook).",
-      "A search box, just a button, or none at all (Start searches too)."),
-     [("vak", "Zoekvak", "Search box"), ("knop", "Knop", "Button"), ("uit", "Uit", "Off")]),
+     ("Geen (Start zoekt zodra je typt), een zoekvak of alleen een knop.",
+      "None (Start searches as soon as you type), a search box or just a button."),
+     [("uit", "Uit", "Off"), ("vak", "Zoekvak", "Search box"), ("knop", "Knop", "Button")]),
     ("achtergrond", ("Achtergrond van de balk", "Background of the bar"),
      ("Glas laat je achtergrond doorschemeren; effen is rustiger en sneller op oude computers.",
       "Glass lets your background shine through; solid is calmer and faster on old computers."),

@@ -89,7 +89,7 @@ if command -v node >/dev/null 2>&1; then
     # Step 6b (Settings > Taskbar): read the settings, then change them on the simulated panel.
     LIJST="org.bugos.startmenu,org.kde.plasma.icontasks,org.bugos.quickmenu,org.kde.plasma.systemtray,org.bugos.clock"
     UIT="$(PRINT=1 node "$ROOT/tools/panel-sim.js" "$TMP/paneel.js" "$LIJST" 'taakbalkStand();')"
-    klopt '[ "$(head -1 <<<"$UIT")" = "print:stijl=zwevend plek=bottom verbergen=none achtergrond=adaptive grootte=normaal namen=icoon groeperen=samen zoeken=vak klok=tijd-datum" ]' \
+    klopt '[ "$(head -1 <<<"$UIT")" = "print:stijl=zwevend plek=bottom verbergen=none achtergrond=adaptive grootte=normaal namen=icoon groeperen=samen zoeken=uit klok=tijd-datum" ]' \
         "taskbar: the settings as key=value words ($(head -1 <<<"$UIT"))"
     UIT="$(PANEEL=1 node "$ROOT/tools/panel-sim.js" "$TMP/paneel.js" "$LIJST" 'taakbalkZet("stijl", "vast"); verhouding(false);')"
     klopt 'grep -q "^floating=true location=bottom hiding=none lengthMode=fill" <<<"$UIT"' \

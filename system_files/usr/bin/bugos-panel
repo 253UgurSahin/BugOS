@@ -417,6 +417,11 @@ var RUSTIG = ["org.kde.plasma.volume", "org.kde.plasma.networkmanagement", "org.
     "org.kde.plasma.battery", "org.kde.plasma.brightness", "org.kde.kscreen", "org.kde.plasma.clipboard",
     "org.kde.plasma.keyboardindicator", "org.kde.plasma.manage-inputmethod",
     "org.kde.plasma.printmanager", "org.kde.kdeconnect", "org.kde.plasma.weather"];
+// Hidden by the desktop layout for new users only (behind the arrow), on top of RUSTIG: the "Disks & Devices" icon.
+// It showed next to the quick menu whenever a disc or stick was in (the live disc, always); step 6 has only the quick
+// menu and the clock there. Safely removing a stick still works from the arrow and Files. Not part of RUSTIG, which
+// also recognises what an older BugOS hid.
+var RUSTIG_ERBIJ = ["org.kde.plasma.devicenotifier"];
 // De lijst van een oudere BugOS (met de toetsenbordindeling), om te herkennen wat BugOS toen verborg.
 var RUSTIG_VROEGER = RUSTIG.concat(["org.kde.plasma.keyboardlayout"]);
 // Uit (niet alleen verborgen) zolang het snelmenu aan staat: het snelmenu of Instellingen doet dit al, of niemand
@@ -716,7 +721,7 @@ function taakbalkStand() {
         s.push("groeperen=" + (leesGewoon(taken[0], "groupingStrategy", "1") == "0" ? "los" : "samen"));
     }
     var menu = widgetsVan(p, ["org.bugos.startmenu"]);
-    if (menu.length) s.push("zoeken=" + leesGewoon(menu[0], "zoeken", "vak"));
+    if (menu.length) s.push("zoeken=" + leesGewoon(menu[0], "zoeken", "uit"));
     var klok = widgetsVan(p, ["org.bugos.clock"]);
     if (klok.length) s.push("klok=" + leesGewoon(klok[0], "klok", "tijd-datum"));
     print(s.join(" "));

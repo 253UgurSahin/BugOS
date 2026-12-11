@@ -82,12 +82,12 @@ PlasmoidItem {
         }
     ]
 
-    // Search next to Start (step 6): "vak" a search field, "knop" a round search button, "uit" none
+    // Search next to Start (step 6): "vak" a search field, "knop" a round search button, "uit" none (the default)
     // (Settings > Appearance > Taskbar, through bugos-panel; contents/config/main.xml). On a vertical taskbar there is
     // no room: only Start. Both open the menu, whose search field has the cursor (StartMenu.terugNaarBegin), so
     // typing searches at once.
     readonly property bool liggend: Plasmoid.formFactor !== PlasmaCore.Types.Vertical
-    readonly property string zoeken: liggend ? (Plasmoid.configuration.zoeken || "vak") : "uit"
+    readonly property string zoeken: liggend ? (Plasmoid.configuration.zoeken || "uit") : "uit"
 
     compactRepresentation: RowLayout {
         id: compact

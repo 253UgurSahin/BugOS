@@ -5,9 +5,9 @@
       xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
   <kcfgfile name=""/>
   <group name="General">
-    <!-- Search next to Start: "vak" (a search field), "knop" (a round search button) or "uit" (none). -->
+    <!-- Search next to Start (off by default: Start searches as you type): "vak" (a search field), "knop" (a round search button) or "uit" (none). -->
     <entry name="zoeken" type="String">
-      <default>vak</default>
+      <default>uit</default>
     </entry>
   </group>
 </kcfg>

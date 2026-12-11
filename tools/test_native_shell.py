@@ -973,8 +973,8 @@ klopt(sorted(_v.get("extraItems", [])) == sorted(x for x in VM_EXTRA if x not in
       f"F: nieuwe gebruiker: de KDE-onderdelen die het snelmenu vervangt staan meteen uit, en zijn onthouden ({_v})")
 _e = QJSEngine()
 _e.evaluate(JS)
-_paneel_lijsten = json.loads(_e.evaluate("JSON.stringify([RUSTIG, UIT])").toString())
-klopt(_v.get("hiddenItems") == _paneel_lijsten[0], "F: de indeling verbergt dezelfde lijst als bugos-panel (RUSTIG)")
+_paneel_lijsten = json.loads(_e.evaluate("JSON.stringify([RUSTIG.concat(RUSTIG_ERBIJ), UIT])").toString())
+klopt(_v.get("hiddenItems") == _paneel_lijsten[0], "F: the layout hides the same list as bugos-panel (RUSTIG plus RUSTIG_ERBIJ)")
 klopt(sorted(_v.get("bugosOff", [])) == sorted(_paneel_lijsten[1]), "F: de indeling zet dezelfde lijst uit als bugos-panel (UIT)")
 klopt("org.kde.plasma.keyboardlayout" not in _v.get("hiddenItems", ["org.kde.plasma.keyboardlayout"]),
       "F: de toetsenbordindeling is niet verborgen (met twee of meer indelingen naast de klok)")

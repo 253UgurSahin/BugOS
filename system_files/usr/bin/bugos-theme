@@ -184,15 +184,27 @@ set_title_bar() {
     [ -f "$themes/${wanted#__aurorae__svg__}/decoration.svg" ] || return 0
     library="$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key library 2>/dev/null)"
     theme="$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme 2>/dev/null)"
-    [ "$library" = org.kde.kwin.aurorae ] || return 0
+    # What was decided goes to the journal (journalctl --user -t bugos-theme), so a title bar that does not follow
+    # light or dark can be traced on a real computer.
+    if [ "$library" != org.kde.kwin.aurorae ]; then
+        logger -t bugos-theme "title bar: left alone (decoration '$library')" 2>/dev/null || true
+        return 0
+    fi
     case "$theme" in
     __aurorae__svg__BugOS | __aurorae__svg__BugOSDark) ;;
-    *) return 0 ;;
+    *)
+        logger -t bugos-theme "title bar: left alone (theme '$theme')" 2>/dev/null || true
+        return 0
+        ;;
     esac
     [ "$theme" = "$wanted" ] && return 0
     kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme "$wanted" || return 0
+    logger -t bugos-theme "title bar: $theme -> $wanted" 2>/dev/null || true
+    # Both ways KWin is told to read its settings again: the method, and the signal KDE's own settings send after
+    # another title bar (that one also reaches a KWin that is still starting up when you log in).
     timeout 5 gdbus call --session --dest org.kde.KWin --object-path /KWin \
         --method org.kde.KWin.reconfigure >/dev/null 2>&1 || true
+    gdbus emit --session --object-path /KWin --signal org.kde.KWin.reloadConfig >/dev/null 2>&1 || true
 }
 
 # Windows-programma's (Wine) krijgen de nieuwe kleuren ook, niet pas als je een .exe via BugOS opent (U132).
