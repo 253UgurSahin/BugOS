@@ -40,28 +40,31 @@ printf bugos >"$K/plasmarc.Theme.name"   # al de BugOS-Plasma-stijl: plasma-appl
 printf kvantum >"$K/kdeglobals.KDE.widgetStyle"
 printf BugOSLight >"$K/kdeglobals.General.ColorScheme"
 
+# Every bugos-theme run holds a shared lock on this file. Its background parts (Terminal, Wine and the fake programs)
+# inherit the file descriptor, so the lock stays held until the last of them has exited.
+BEZIG="$TMP/bezig"
+: >"$BEZIG"
+
 # Zoals Instellingen het doet (subprocess.run met capture_output): de uitvoer via een pijp, en wachten tot die dicht is.
 # Geeft de afsluitcode in $code en de duur in $duur (seconden).
 draai() {
     local begin=$EPOCHREALTIME
     HOME="$TMP/thuis" XDG_CONFIG_HOME="$TMP/thuis/.config" PATH="$TMP/bin:$PATH" LC_ALL=C.UTF-8 \
-        bash "$TMP/bugos-theme" "$@" 2>&1 | cat >"$TMP/uit"
+        flock -s "$BEZIG" bash "$TMP/bugos-theme" "$@" 2>&1 | cat >"$TMP/uit"
     code=${PIPESTATUS[0]}
     duur=$(awk -v a="$begin" -v b="$EPOCHREALTIME" 'BEGIN { printf "%.2f", b - a }')
 }
 # Los starten (zoals Welkom en het snelmenu): niet wachten.
 los() {
     HOME="$TMP/thuis" XDG_CONFIG_HOME="$TMP/thuis/.config" PATH="$TMP/bin:$PATH" LC_ALL=C.UTF-8 \
-        bash "$TMP/bugos-theme" "$1" >"$TMP/uit-$2" 2>&1 &
+        flock -s "$BEZIG" bash "$TMP/bugos-theme" "$1" >"$TMP/uit-$2" 2>&1 &
     eval "pid_$2=$!"
 }
-# Wacht tot er niets meer van bugos-theme loopt (ook niet op de achtergrond), hooguit 10 s.
+# Wait until nothing of bugos-theme is running any more (background parts included), at most 20 s.
+# An exclusive lock only succeeds once every run and all its children have let go of the shared one. (Polling with
+# pgrep missed the moment a background part starts its successor and exits, which made this test flaky.)
 rustig() {
-    local i
-    for ((i = 0; i < 100; i++)); do
-        pgrep -f "$TMP/bugos-theme" >/dev/null 2>&1 || pgrep -f "$TMP/bin/wine" >/dev/null 2>&1 || return 0
-        sleep 0.1
-    done
+    flock -x -w 20 "$BEZIG" true || echo "WARN  rustig: bugos-theme was still running after 20 s"
 }
 tijd() { grep " $1" "$LOG" | head -1 | cut -d" " -f1; }
 na() { awk -v a="$(tijd "$1")" -v b="$(tijd "$2")" 'BEGIN { exit !(a != "" && b != "" && b + 0 >= a + 0) }'; }
