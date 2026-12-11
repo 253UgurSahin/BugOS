@@ -44,6 +44,7 @@ public:
     // Een venster van de schil op zijn plek zetten met layer-shell, vóór het getoond wordt. soort:
     //   paneel      onderaan, over de hele breedte, met gereserveerde ruimte (hoogte = exclusieve zone)
     //   links/rechts een menu boven de taakbalk, links of rechts (marge = afstand tot de rand en de taakbalk)
+    //   midden      the start menu above a centred taskbar, in the middle (marge = distance to the taskbar)
     //   melding     rechtsonder, boven alles, zonder toetsenbord
     //   osd         onderaan in het midden, boven alles (volume, helderheid), zonder toetsenbord
     //   achtergrond de onderste laag, over het hele scherm

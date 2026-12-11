@@ -250,6 +250,13 @@ bool Schil::laag(QWindow *venster, const QString &soort, int marge)
         l->setExclusiveZone(0);
         // Het startmenu moet je kunnen intypen (zoeken), ook als het met de Meta-toets openging.
         l->setKeyboardInteractivity(W::KeyboardInteractivityExclusive);
+    } else if (soort == QLatin1String("midden")) {
+        // The start menu above a centred taskbar: in the middle, like the Start button it belongs to.
+        l->setLayer(W::LayerTop);
+        l->setAnchors(W::Anchors(W::AnchorBottom));
+        l->setMargins(QMargins(0, 0, 0, marge));
+        l->setExclusiveZone(0);
+        l->setKeyboardInteractivity(W::KeyboardInteractivityExclusive);
     } else if (soort == QLatin1String("melding")) {
         l->setLayer(W::LayerOverlay);
         l->setAnchors(W::Anchors(W::AnchorBottom | W::AnchorRight));

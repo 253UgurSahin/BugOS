@@ -424,7 +424,8 @@ Houder {
     // ------------------------------------------------------------------------------------- startmenu
     property LaagVenster startVenster: LaagVenster {
         objectName: "startVenster"
-        soort: "links"
+        // Above the Start button: in the middle with a centred taskbar (the default), on the left otherwise.
+        soort: root.taakbalkStijl.uitlijning === "links" ? "links" : "midden"
         marge: 8
         screen: root.menuScherm
         width: startMenu.implicitWidth

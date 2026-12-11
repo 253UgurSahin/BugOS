@@ -472,7 +472,7 @@ start_v, snel_v, kal_v, meld_v = (venster(n) for n in ("startVenster", "snelVens
 klopt(paneel is not None and paneel.isVisible() and not start_v.isVisible() and not snel_v.isVisible()
       and not meld_v.isVisible(), "de taakbalk staat er meteen; de menu's en meldingen nog niet "
       f"({[w.isVisible() for w in (paneel, start_v, snel_v, kal_v, meld_v)]})")
-klopt(("paneel", 0) in schil.lagen and ("links", 8) in schil.lagen and ("melding", 12) in schil.lagen
+klopt(("paneel", 0) in schil.lagen and ("midden", 8) in schil.lagen and ("melding", 12) in schil.lagen
       and ("achtergrond", 0) in schil.lagen and ("vangnet", 0) in schil.lagen,
       f"elk venster vraagt zijn plek met layer-shell ({sorted(set(s for s, _ in schil.lagen))})")
 klopt(paneel.height() == 48, f"de taakbalk is 48 px hoog, zoals Windows 11 ({paneel.height()})")
@@ -971,11 +971,14 @@ stijl.write_text(json.dumps({"grootte": "groot", "uitlijning": "links"}))
 instellingen.veranderd.emit("taakbalkstijl")
 wacht(400)
 klopt(paneel.height() == 56 and links.property("x") == 8, f"taakbalk: groot (56 px) en weer links ({paneel.height()})")
+klopt(start_v.property("soort") == "links" and ("links", 8) in schil.lagen,
+      f"start menu: on the left above a left-aligned taskbar ({start_v.property('soort')})")
 stijl.write_text("kapot{")
 instellingen.veranderd.emit("taakbalkstijl")
 wacht(400)
 klopt(paneel.height() == 48 and abs(links.property("x") - (paneel.width() - links.property("width")) / 2) <= 1,
       "taskbar: a broken setting = the default (48 px, centred)")
+klopt(start_v.property("soort") == "midden", "start menu: in the middle above the centred taskbar (the default)")
 klopt("setExclusiveZone(h)" in (ROOT / "shell/src/schil.cpp").read_text(),
       "taakbalk: een andere grootte laat vensters ook meteen zoveel ruimte vrij (layer-shell)")
 
