@@ -267,6 +267,7 @@ class Kolommen(QColumnView):
     def __init__(self, voorbeelden: Voorbeelden | None = None) -> None:
         super().__init__()
         self.setObjectName("kolommen")
+        self._wortel_bezig = False
         self.tekenaar = RijTekenaar(voorbeelden or Voorbeelden())
         self.tekenaar.voorbeelden.bijgewerkt.connect(self._ververs_kolommen)
         self.setStyleSheet(stijl())
@@ -279,6 +280,13 @@ class Kolommen(QColumnView):
         self.voorbeeld = Voorbeeld()
         self.setPreviewWidget(self.voorbeeld)
         self.updatePreviewWidget.connect(self._voorbeeld)
+
+    def setRootIndex(self, index: QModelIndex) -> None:  # noqa: N802
+        self._wortel_bezig = True
+        try:
+            super().setRootIndex(index)
+        finally:
+            self._wortel_bezig = False
 
     def setSelectionModel(self, model) -> None:  # noqa: N802
         super().setSelectionModel(model)
@@ -293,9 +301,10 @@ class Kolommen(QColumnView):
         kolom.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         kolom.customContextMenuRequested.connect(
             lambda punt, k=kolom: self.menu_gevraagd.emit(k.viewport().mapTo(self.viewport(), punt)))
-        if self.selectionModel() is not None and kolom.selectionModel() is not self.selectionModel():
+        if not self._wortel_bezig and self.selectionModel() is not None:
             # Every column shares the view's selection: what you choose in a deeper column is what the window acts
-            # on (and is drawn as chosen); Qt only does this for the first column.
+            # on (and is drawn as chosen). Qt only does this for the first column, in setRootIndex, where it first
+            # deletes the column's own selection model: not here then, or Qt would delete the shared one.
             kolom.setSelectionModel(self.selectionModel())
         kolom.setItemDelegate(self.tekenaar)
         kolom.setUniformItemSizes(True)

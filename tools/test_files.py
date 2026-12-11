@@ -1182,6 +1182,14 @@ _kfile = TMP / "thuis" / ".config" / "bugos" / "bestanden-weergave"
 klopt(venster.stapel.currentWidget() is venster.kolommen and _kfile.read_text().strip() == "kolommen",
       "view: the columns button shows the columns and keeps the choice")
 klopt(venster.kolommen.rootIndex().data(PAD_ROL) == str(docs), "columns: the first column is the open folder")
+# A real event loop (with deferred deletes): Qt deletes the first column's own selection model there, never the
+# shared one of the window.
+from PySide6.QtCore import QEventLoop, QTimer  # noqa: E402
+_lus = QEventLoop()
+QTimer.singleShot(150, _lus.quit)
+_lus.exec()
+venster.ga_naar(docs)
+klopt(venster.kolommen.selectionModel() is not None, "columns: the window's selection survives going to a folder")
 venster.selecteer(docs / "map")
 for _ in range(80):
     app.processEvents()
