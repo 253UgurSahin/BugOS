@@ -80,6 +80,8 @@ jobs:
       # bootc install from the old image itself, onto a disk file. --target-imgref: the disk holds the old version,
       # but updates come from ':latest' without a signature check, exactly like after the USB installer (its
       # kickstart runs 'bootc switch --mutate-in-place --transport registry ...:latest').
+      # enforcing=0 (only in this test VM): SELinux confines the QEMU guest agent, so with SELinux enforcing the
+      # test could not run rpm-ostree or systemctl through it. The update path itself does not depend on it.
       - name: Install the old version on a virtual disk
         env:
           OLD: ${{ steps.names.outputs.old }}
@@ -89,7 +91,7 @@ jobs:
           truncate -s 40G "$RUNNER_TEMP/vm/disk.raw"
           sudo podman run --rm --privileged --pid=host --security-opt label=type:unconfined_t \
             -v /var/lib/containers:/var/lib/containers -v /dev:/dev -v "$RUNNER_TEMP/vm":/output \
-            "$OLD" bootc install to-disk --via-loopback --generic-image --filesystem btrfs \
+            "$OLD" bootc install to-disk --via-loopback --generic-image --filesystem btrfs --karg enforcing=0 \
               --target-transport registry --target-imgref "$REPO:latest" /output/disk.raw
           sudo chown "$(id -u):$(id -g)" "$RUNNER_TEMP/vm/disk.raw"
           sudo podman rmi "$OLD" || true
@@ -127,6 +129,7 @@ jobs:
             python3 tools/vm_agent.py "$SOCK" --ping --timeout 900 || { fail "the VM does not answer"; tail -50 "$LOGS/serial.log"; exit 1; }
             # Until the start is complete (Type=exec services such as bugos-ondertekend have been started).
             vm --timeout 900 systemctl is-system-running --wait || true
+            vm rpm-ostree --version >/dev/null || { fail "the guest agent cannot run rpm-ostree in the VM"; exit 1; }
           }
           status() { vm rpm-ostree status --json; }
           booted() { status | jq -r ".deployments[] | select(.booted) | .\"$1\" // empty"; }
