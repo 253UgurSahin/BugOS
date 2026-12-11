@@ -1,4 +1,5 @@
 #include "instellingen.h"
+#include "kdebestand.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -150,6 +151,17 @@ bool Instellingen::achtergrondVanBuiten(const QString &pad, QString *fout)
             QFile::remove(oud.absoluteFilePath());
     }
     return true;
+}
+
+bool Instellingen::appBestaat(const QString &launcher) const
+{
+    QString id = launcher;
+    if (id.startsWith(QLatin1String("applications:")))
+        id = id.mid(13);
+    if (!id.endsWith(QLatin1String(".desktop")))
+        return true;   // something else (a file URL): let the task list decide
+    id.chop(8);
+    return KdeBestand::app(id).gevonden;
 }
 
 QString Instellingen::achtergrondBeeld(bool donker) const

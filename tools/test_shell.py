@@ -253,6 +253,13 @@ class NepInstellingen(QObject):
         QTimer.singleShot(0, lambda: self.veranderd.emit(naam))
         return True
 
+    # Like the real one: is the app of a pinned launcher installed? Every app counts, except the ids in 'ontbreekt'.
+    ontbreekt: set[str] = set()
+
+    @Slot(str, result=bool)
+    def appBestaat(self, launcher):  # noqa: N802
+        return launcher not in self.ontbreekt
+
     @Slot(bool, result=str)
     def achtergrondBeeld(self, donker):  # noqa: N802
         gekozen = self.lees("achtergrond").strip()
@@ -462,6 +469,17 @@ klopt(("paneel", 0) in schil.lagen and ("links", 8) in schil.lagen and ("melding
 klopt(paneel.height() == 48, f"de taakbalk is 48 px hoog, zoals Windows 11 ({paneel.height()})")
 klopt(waarde("launchers")[1] == "applications:com.google.Chrome.desktop",
       f"de takenlijst heeft de browser die je in Welkom koos ({waarde('launchers')})")
+# A pinned app that is not installed (the browser, still being installed or never) is not on the taskbar; it comes
+# when it is there (here: when the start menu data comes in), and the pinned list itself stays the same.
+instellingen.ontbreekt = {"applications:com.google.Chrome.desktop"}
+root.setProperty("appsTel", root.property("appsTel") + 1)
+klopt("applications:com.google.Chrome.desktop" not in waarde("zichtbareLaunchers")
+      and len(waarde("zichtbareLaunchers")) == 3 and len(waarde("launchers")) == 4,
+      f"a pinned browser that is not installed stays off the taskbar ({waarde('zichtbareLaunchers')})")
+instellingen.ontbreekt = set()
+opdracht.klaar.emit("gegevens", 0, '{"apps": [], "favorieten": [], "recent": [], "gebruiker": {"naam": ""}}')
+klopt(waarde("zichtbareLaunchers") == waarde("launchers"),
+      f"once installed, the browser is on the taskbar again ({waarde('zichtbareLaunchers')})")
 klopt(opdracht.uitgevoerd and opdracht.uitgevoerd[0] == (["bugos-start-data"], "gegevens"),
       "bij het starten: de gegevens van het startmenu ophalen")
 

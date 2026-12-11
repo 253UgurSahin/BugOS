@@ -81,6 +81,17 @@ Houder {
         lijst.push("applications:bugos-store.desktop", "applications:bugos-settings.desktop")
         return lijst
     }
+    // What the taskbar shows: the pinned apps that are installed. A pinned app that is not (the browser you picked,
+    // while it is still being installed, or if it never is) would be a blank grey icon. Checked again when the start
+    // menu data comes in and, while one is missing, every 20 seconds (a Flatpak install adds no file we watch).
+    property int appsTel: 0
+    readonly property var zichtbareLaunchers: launchers.filter(l => appsTel >= 0 && instellingen.appBestaat(l))
+    Timer {
+        interval: 20000
+        repeat: true
+        running: root.zichtbareLaunchers.length < root.launchers.length
+        onTriggered: root.appsTel++
+    }
     readonly property var appIdVorm: /^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)+$/
 
     function leesInstellingen() {
@@ -158,8 +169,10 @@ Houder {
             if (code !== 0 || uitvoer === "")
                 return
             try {
-                if (sleutel === "gegevens")
+                if (sleutel === "gegevens") {
                     root.gegevens = root.metTaakbalk(JSON.parse(uitvoer))
+                    root.appsTel++
+                }
                 else if (sleutel === "snel") {
                     root.snelStatus = JSON.parse(uitvoer)
                     // Wat het snelmenu weet, weten de icoontjes op de taakbalk dan ook meteen.

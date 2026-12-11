@@ -1116,6 +1116,18 @@ klopt 'grep -qx "install --user -y flathub com.brave.Browser" "$TMP/flatpak-log"
 draai bugos-browser later
 klopt '! grep -q "^install" "$TMP/flatpak-log"' "Browser: daarna doet inloggen niets meer"
 klopt 'grep -qx "Exec=/usr/bin/bugos-browser later" "$ROOT/system_files/etc/xdg/autostart/bugos-browser.desktop"' "Browser: draait bij het inloggen"
+# A Firefox pin from an older layout that was never installed: unpinned once at sign-in, not again after that.
+klopt '[ "$(grep -c "bugos-panel taakbalk losmaken org.mozilla.firefox.desktop" "$TMP/xdg-log")" -ge 2 ] && [ -e "$TMP/thuis/.config/bugos/browser-pin-1" ]' \
+    "Browser: an old Firefox pin that was never installed is unpinned at sign-in"
+: >"$TMP/xdg-log"
+draai bugos-browser later
+klopt '! grep -q "losmaken" "$TMP/xdg-log"' "Browser: unpinning the old Firefox pin happens only once"
+# Firefox picked: pinned once it is installed (the default layout pins no browser).
+draai bugos-browser kies org.mozilla.firefox
+klopt '[ "$code" -eq 0 ] && grep -q "bugos-panel taakbalk vastmaken org.mozilla.firefox.desktop" "$TMP/xdg-log" && ! grep -q "losmaken" "$TMP/xdg-log"' \
+    "Browser: Firefox picked: pinned when installed, not unpinned"
+klopt '! grep -q "org.mozilla.firefox" "$ROOT/system_files/usr/share/plasma/look-and-feel/org.bugos.desktop/contents/layouts/org.kde.plasma.desktop-layout.js"' \
+    "Browser: the default taskbar pins no browser before one is installed"
 if command -v shellcheck >/dev/null 2>&1; then
     klopt 'shellcheck -x "$BIN/bugos-browser"' "Browser: shellcheck vindt niets in bugos-browser"
 fi

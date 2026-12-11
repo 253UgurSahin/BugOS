@@ -16,11 +16,12 @@ start.currentConfigGroup = ["Shortcuts"];
 start.writeConfig("global", "Alt+F1");
 
 // Vastgezette programma's en open vensters.
+// No browser here: the one you pick in Welcome is pinned once it is installed (bugos-browser), so a browser that is
+// still coming, or never comes, is not a blank grey icon.
 var taken = panel.addWidget("org.kde.plasma.icontasks");
 taken.currentConfigGroup = ["General"];
 taken.writeConfig("launchers", [
     "applications:bugos-files.desktop",
-    "applications:org.mozilla.firefox.desktop",
     "applications:bugos-store.desktop",
     "applications:bugos-settings.desktop"
 ]);

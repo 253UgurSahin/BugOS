@@ -24,6 +24,9 @@ public:
     // of een achtergrondpakket (een map met contents/images en contents/images_dark, zoals de BugOS-achtergrond).
     // Een pakket geeft de lichte of donkere versie, de grootste die er is. Niets gekozen: het BugOS-pakket.
     Q_INVOKABLE QString achtergrondBeeld(bool donker) const;
+    // Is the app of a pinned launcher ("applications:<id>.desktop") installed? A pinned app that is not (the browser
+    // you picked while it is still being installed, or never) stays off the taskbar instead of a blank icon.
+    Q_INVOKABLE bool appBestaat(const QString &launcher) const;
     // Een achtergrond die van buiten de schil komt (setWallpaper: een app vroeg het via het achtergrondportaal en jij
     // zei 'Toestaan'). Precies zoals Instellingen > Uiterlijk (bugos_config_scherm.zet_achtergrond): eerst een kopie in
     // ~/.local/share/wallpapers/bugos-eigen (een foto in Downloads of op een USB-stick kan weg), dan het pad in

@@ -91,7 +91,7 @@ LaagVenster {
             source: "Takenlijst.qml"
             onLoaded: {
                 item.knopMaat = Qt.binding(() => paneel.knopMaat)
-                item.launchers = Qt.binding(() => paneel.r.launchers)
+                item.launchers = Qt.binding(() => paneel.r.zichtbareLaunchers)
                 item.zweefKleur = Qt.binding(() => paneel.zweefKleur)
                 item.actiefVlak = Qt.binding(() => paneel.actiefVlak)
                 item.actiefKleur = Qt.binding(() => paneel.r.o.accent)

@@ -50,14 +50,30 @@ standaard() {
     if command -v kwriteconfig6 >/dev/null 2>&1; then
         kwriteconfig6 --file kdeglobals --group General --key BrowserApplication "$bureau" >/dev/null 2>&1 || true
     fi
-    # De taakbalk: de standaardindeling heeft Firefox vastgezet. Een andere browser gekozen? Die erop, Firefox eraf
-    # (staat Firefox er niet, dan verandert losmaken niets). Het startmenu doet het zelf (bugos-start-data).
-    if [ "$1" != org.mozilla.firefox ] && command -v bugos-panel >/dev/null 2>&1; then
+    # The taskbar: the browser goes on it once it is installed (the default layout pins no browser, so there is never
+    # a blank icon for one that is still coming, or never comes). An older layout pinned Firefox: off it goes when
+    # another browser was picked and Firefox is not installed. Pinning what is pinned changes nothing. The start menu
+    # does this itself (bugos-start-data).
+    if command -v bugos-panel >/dev/null 2>&1; then
         bugos-panel taakbalk vastmaken "$bureau" >/dev/null 2>&1 || true
-        if ! geinstalleerd org.mozilla.firefox; then
+        if [ "$1" != org.mozilla.firefox ] && ! geinstalleerd org.mozilla.firefox; then
             bugos-panel taakbalk losmaken org.mozilla.firefox.desktop >/dev/null 2>&1 || true
         fi
     fi
+}
+
+# Once, at sign-in on the classic desktop: an older default layout pinned Firefox even when it was never installed,
+# which showed as a blank grey icon. Unpin it then (the new desktop hides such a pin by itself). A browser you pick
+# later is pinned when it is installed (standaard).
+oude_pin_weg() {
+    local klaar="$BUGOS_CONFIG/browser-pin-1"
+    [ -e "$klaar" ] && return 0
+    [ "${BUGOS_SCHIL:-}" = 1 ] && return 0
+    command -v bugos-panel >/dev/null 2>&1 || return 0
+    if ! geinstalleerd org.mozilla.firefox; then
+        bugos-panel taakbalk losmaken org.mozilla.firefox.desktop >/dev/null 2>&1 || return 0
+    fi
+    mkdir -p "$BUGOS_CONFIG" && touch "$klaar"
 }
 
 # installeer ID [stil]: 0 = gelukt (of stond er al), 1 = mislukt. Zonder --noninteractive: dan mag KDE om het
@@ -136,6 +152,7 @@ kies() {
 # Bij het inloggen: een keuze die nog niet lukte. Eerst even op internet wachten (hooguit twee minuten), en nooit
 # twee keer tegelijk.
 later() {
+    oude_pin_weg
     [ -f "$WENS.open" ] || exit 0
     local id
     id="$(head -n 1 "$WENS" 2>/dev/null)"
