@@ -30,6 +30,12 @@ Houder {
 
     readonly property bool nederlands: Qt.locale().name.indexOf("nl") === 0
     function tr(nl, en) { return nederlands ? nl : en }
+    // Clear several notifications from the centre (the X next to an app). Here and not in the list item: the list
+    // rebuilds after the first, which would end a loop that runs in the item.
+    function wisMeldingen(ids) {
+        for (const id of ids)
+            meldingen.uitGeschiedenis(id)
+    }
     // Licht of donker volgt het palet van het systeem (bugos-theme zet dat; Qt werkt het meteen bij).
     readonly property SystemPalette systeemPalet: SystemPalette {}
     readonly property bool donker: systeemPalet.window.hslLightness < 0.5
@@ -561,50 +567,69 @@ Houder {
         visible: root.open === "meldingen"
         onVisibleChanged: if (visible) requestActivate()
 
+        // The notification centre (docs/BRAND.md, December 2026, design "A"): the notifications grouped per app, newest
+        // app first, each on a soft tile; Do not disturb as a switch; Clear all at the bottom.
+        readonly property var centrumItems: {
+            const groepen = [], plek = {}
+            for (const m of meldingen.geschiedenis) {
+                const k = m.app || ""
+                if (!(k in plek)) {
+                    plek[k] = groepen.length
+                    groepen.push([])
+                }
+                groepen[plek[k]].push(m)
+            }
+            const uit = []
+            for (const g of groepen)
+                g.forEach((m, i) => uit.push({ m: m, kop: i === 0, ids: i === 0 ? g.map(x => x.id) : [] }))
+            return uit
+        }
+
         Rectangle {
             anchors.fill: parent
-            radius: 12
+            radius: root.o.rGroot
             color: root.o.vlak
             border.color: root.o.rand
             ColumnLayout {
                 id: centrumKolom
                 anchors.fill: parent
                 anchors.margins: 16
+                anchors.bottomMargin: 8
                 spacing: 12
                 RowLayout {
+                    spacing: 8
                     Text {
                         Layout.fillWidth: true
                         text: root.tr("Meldingen", "Notifications")
                         color: root.o.tekst
-                        font.pixelSize: 18
+                        font.pixelSize: 17
                         font.bold: true
                     }
-                    PaneelKnop {
-                        objectName: "nietStorenKnop"
-                        naam: root.tr("Niet storen", "Do not disturb")
-                        actief: root.snelStatus.niet_storen === true
-                        o: root.o
-                        maat: 32
-                        breedte: nietStorenTekst.implicitWidth + 20
-                        onGeklikt: root.startData(["--zet", "niet_storen", root.snelStatus.niet_storen === true ? "uit" : "aan"], "snel")
-                        Text {
-                            id: nietStorenTekst
-                            anchors.centerIn: parent
-                            text: root.snelStatus.niet_storen === true ? root.tr("Niet storen: aan", "Do not disturb: on")
-                                                                      : root.tr("Niet storen", "Do not disturb")
-                            color: root.snelStatus.niet_storen === true ? root.o.accent : root.o.tekst2
-                            font.pixelSize: 13
-                        }
+                    Text {
+                        text: root.tr("Niet storen", "Do not disturb")
+                        color: root.o.tekst2
+                        font.pixelSize: 12
                     }
-                    PaneelKnop {
-                        objectName: "allesWissen"
-                        visible: meldingen.geschiedenis.length > 0
-                        naam: root.tr("Alles wissen", "Clear all")
-                        o: root.o
-                        maat: 32
-                        breedte: wisTekst.implicitWidth + 20
-                        onGeklikt: meldingen.wisGeschiedenis()
-                        Text { id: wisTekst; anchors.centerIn: parent; text: root.tr("Alles wissen", "Clear all"); color: root.o.tekst2; font.pixelSize: 13 }
+                    // A switch, like in Settings: red and to the right when on.
+                    Rectangle {
+                        id: nietStoren
+                        objectName: "nietStorenKnop"
+                        readonly property bool aan: root.snelStatus.niet_storen === true
+                        signal geklikt()
+                        implicitWidth: 34; implicitHeight: 20; radius: 10
+                        color: aan ? root.o.accent : root.o.schuifUit
+                        Accessible.role: Accessible.CheckBox
+                        Accessible.name: root.tr("Niet storen", "Do not disturb")
+                        Accessible.checked: aan
+                        Rectangle {
+                            x: nietStoren.aan ? parent.width - width - 3 : 3
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 14; height: 14; radius: 7
+                            color: "white"
+                            Behavior on x { NumberAnimation { duration: 120 } }
+                        }
+                        MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: nietStoren.geklikt() }
+                        onGeklikt: root.startData(["--zet", "niet_storen", aan ? "uit" : "aan"], "snel")
                     }
                 }
                 // Even stil (een app deelt je scherm, xdg-desktop-portal-kde vroeg Inhibit): zeg dat, anders lijkt het
@@ -634,15 +659,26 @@ Houder {
                                         "Notifications are paused, as asked by an app. They still arrive below.")
                     }
                 }
-                Text {
+                // Nothing: the bell and a calm sentence.
+                ColumnLayout {
                     visible: meldingen.geschiedenis.length === 0
                     Layout.fillWidth: true
-                    Layout.topMargin: 24
-                    Layout.bottomMargin: 24
-                    horizontalAlignment: Text.AlignHCenter
-                    text: root.tr("Geen meldingen. Alles is rustig.", "No notifications. All quiet.")
-                    color: root.o.tekst2
-                    font.pixelSize: 14
+                    Layout.topMargin: 20
+                    Layout.bottomMargin: 28
+                    spacing: 10
+                    Image {
+                        Layout.alignment: Qt.AlignHCenter
+                        width: 32; height: 32
+                        sourceSize.width: 32; sourceSize.height: 32
+                        source: "image://icon/notifications?kleur=" + String(root.o.tekst3).slice(-6)
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        text: root.tr("Geen meldingen. Alles is rustig.", "No notifications. All quiet.")
+                        color: root.o.tekst2
+                        font.pixelSize: 14
+                    }
                 }
                 ListView {
                     id: centrumLijst
@@ -652,17 +688,45 @@ Houder {
                     Layout.fillHeight: true
                     Layout.preferredHeight: contentHeight
                     clip: true
-                    spacing: 8
-                    model: meldingen.geschiedenis
+                    spacing: 6
+                    model: meldingenCentrum.centrumItems
                     delegate: Melding {
                         required property var modelData
+                        required property int index
                         width: centrumLijst.width
-                        melding: modelData
+                        melding: modelData.m
+                        compact: true
+                        groepKop: modelData.kop
                         toonTijd: true
                         o: root.o
-                        onDicht: meldingen.uitGeschiedenis(modelData.id)
-                        onActie: sleutel => meldingen.actieUitGeschiedenis(modelData.id, sleutel)
+                        tr: root.tr
+                        onDicht: meldingen.uitGeschiedenis(modelData.m.id)
+                        onActie: sleutel => meldingen.actieUitGeschiedenis(modelData.m.id, sleutel)
+                        onGroepDicht: root.wisMeldingen(modelData.ids.slice())
                     }
+                }
+                // Clear all: a line, then the words in red on the right.
+                Rectangle {
+                    visible: meldingen.geschiedenis.length > 0
+                    Layout.fillWidth: true
+                    implicitHeight: 1
+                    color: root.o.rand
+                }
+                Text {
+                    id: allesWissen
+                    objectName: "allesWissen"
+                    signal geklikt()
+                    visible: meldingen.geschiedenis.length > 0
+                    Layout.alignment: Qt.AlignRight
+                    Layout.bottomMargin: 4
+                    text: root.tr("Alles wissen", "Clear all")
+                    color: wisMuis.containsMouse ? root.o.accentHover : root.o.accent
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                    Accessible.role: Accessible.Button
+                    Accessible.name: text
+                    MouseArea { id: wisMuis; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; onClicked: allesWissen.geklikt() }
+                    onGeklikt: meldingen.wisGeschiedenis()
                 }
             }
         }
@@ -807,6 +871,7 @@ Houder {
                     width: kaartjes.width
                     melding: modelData
                     o: root.o
+                    tr: root.tr
                     onDicht: meldingen.sluit(modelData.id)
                     onActie: sleutel => meldingen.actie(modelData.id, sleutel)
                 }

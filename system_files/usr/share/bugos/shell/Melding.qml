@@ -1,5 +1,10 @@
-// Eén melding als kaartje rechtsonder: pictogram, kop, tekst, de knoppen van de app, en een kruisje.
-// Klikken op het kaartje zelf is de 'standaard'-actie van de app (als hij die heeft), anders sluit het.
+// One notification (docs/BRAND.md, December 2026, design "A").
+//
+// As a pop-up (bottom right): a card with a header line (app · time, and a close button), the app's icon on a soft red
+// tile, the title and the text, and the app's buttons as a bar along the bottom, equally wide.
+// In the notification centre (compact): a soft tile with the title, the time on the right, the text and small buttons;
+// the first notification of an app also shows the app's name above it (groepKop), with a button that clears that app.
+// Clicking the card itself is the app's 'default' action (when it has one), otherwise it closes.
 import QtQuick
 import QtQuick.Layouts
 
@@ -7,60 +12,239 @@ Rectangle {
     id: kaart
     property var melding: ({})
     property var o
-    property bool toonTijd: false   // in het meldingencentrum: hoe laat de melding kwam
+    property bool toonTijd: false   // in the notification centre: when it came
+    property bool compact: false    // in the notification centre
+    property bool groepKop: false   // compact: the first of its app, with the app's name above it
+    property var tr: (nl, en) => en
     signal dicht()
     signal actie(string sleutel)
+    signal groepDicht()             // compact: the X next to the app's name
 
-    implicitHeight: inhoud.implicitHeight + 28
-    radius: 12
-    color: o.vlak
+    readonly property var knoppen: melding.knoppen || []
+    readonly property string icoon: melding.icoon || ""
+    readonly property string kleur: String(o.tekst).slice(-6)
+    readonly property string kleur2: String(o.tekst2).slice(-6)
+
+    implicitHeight: compact ? (groepKop ? kopRij.height + 6 : 0) + tegel.height : kaartKolom.implicitHeight
+    radius: compact ? 0 : o.rGroot - 2
+    color: compact ? "transparent" : o.vlak
+    border.width: compact ? 0 : 1
     border.color: melding.dringend ? o.accent : o.rand
+    clip: !compact
     Accessible.role: Accessible.AlertMessage
     Accessible.name: (melding.kop || "") + ". " + (melding.tekst || "")
 
+    // A close button: a small round button with a cross.
+    component Kruisje: Rectangle {
+        id: kruis
+        property string uitleg: kaart.tr("Sluiten", "Close")
+        signal geklikt()
+        width: 24; height: 24; radius: 12
+        color: kruisMuis.containsMouse ? kaart.o.knopHover : "transparent"
+        Accessible.role: Accessible.Button
+        Accessible.name: uitleg
+        Text { anchors.centerIn: parent; text: "✕"; color: kaart.o.tekst2; font.pixelSize: 11 }
+        MouseArea { id: kruisMuis; anchors.fill: parent; hoverEnabled: true; onClicked: kruis.geklikt() }
+    }
+
+    // ------------------------------------------------------------------------------------------------- pop-up
     MouseArea {
         anchors.fill: parent
+        enabled: !kaart.compact
         onClicked: kaart.melding.standaard ? kaart.actie("default") : kaart.dicht()
     }
 
-    RowLayout {
-        id: inhoud
+    ColumnLayout {
+        id: kaartKolom
+        visible: !kaart.compact
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.margins: 14
-        spacing: 12
+        spacing: 0
 
-        Image {
-            Layout.alignment: Qt.AlignTop
-            Layout.preferredWidth: 32
-            Layout.preferredHeight: 32
-            visible: (kaart.melding.icoon || "") !== ""
-            // The app's icon; a BugOS line icon in the card's text colour (light on a dark card), see Pictogram.
-            source: visible ? "image://icon/" + kaart.melding.icoon + "?kleur=" + String(kaart.o.tekst).slice(-6) : ""
-            sourceSize.width: 64
-            sourceSize.height: 64
-        }
-        ColumnLayout {
+        // Header: the app and when, and the close button.
+        RowLayout {
             Layout.fillWidth: true
-            spacing: 4
+            Layout.leftMargin: 14
+            Layout.rightMargin: 8
+            Layout.topMargin: 8
+            spacing: 6
             Text {
                 Layout.fillWidth: true
-                text: [kaart.melding.app || "", kaart.toonTijd ? (kaart.melding.tijd || "") : ""].filter(x => x !== "").join(" · ")
-                visible: text !== ""
+                text: [kaart.melding.app || "", kaart.toonTijd ? (kaart.melding.tijd || "") : kaart.tr("nu", "now")]
+                      .filter(x => x !== "").join(" · ")
                 color: kaart.o.tekst2
-                font.pixelSize: 11
+                font.pixelSize: 12
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
             }
-            Text {
+            Kruisje { onGeklikt: kaart.dicht() }
+        }
+
+        // The icon on a soft red tile, the title and the text.
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 14
+            Layout.rightMargin: 14
+            Layout.topMargin: 6
+            Layout.bottomMargin: 14
+            spacing: 12
+            Rectangle {
+                Layout.alignment: Qt.AlignTop
+                visible: kaart.icoon !== ""
+                implicitWidth: 40; implicitHeight: 40
+                radius: 10
+                color: kaart.o.accentZacht
+                Image {
+                    anchors.centerIn: parent
+                    // An image the app sent (melding:<n>) fills the tile; an icon sits in it, a line icon in red.
+                    readonly property bool plaatje: kaart.icoon.startsWith("melding:")
+                    width: plaatje ? 40 : 26; height: width
+                    sourceSize.width: width * 2; sourceSize.height: height * 2
+                    fillMode: Image.PreserveAspectCrop
+                    source: kaart.icoon === "" ? ""
+                            : "image://icon/" + kaart.icoon + (plaatje ? "" : "?kleur=" + String(kaart.o.accent).slice(-6))
+                }
+            }
+            ColumnLayout {
                 Layout.fillWidth: true
-                text: kaart.melding.kop || ""
-                color: kaart.o.tekst
-                font.pixelSize: 14
-                font.bold: true
-                wrapMode: Text.Wrap
-                textFormat: Text.PlainText
+                spacing: 2
+                Text {
+                    Layout.fillWidth: true
+                    text: kaart.melding.kop || ""
+                    color: kaart.o.tekst
+                    font.pixelSize: 14
+                    font.weight: Font.DemiBold
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: kaart.melding.tekst || ""
+                    visible: text !== ""
+                    color: kaart.o.tekst2
+                    font.pixelSize: 13
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 5
+                    elide: Text.ElideRight
+                    // The specification allows a little markup (<b>, <i>, <a>); StyledText shows only that kind, no
+                    // images from the internet or other HTML.
+                    textFormat: Text.StyledText
+                }
+            }
+        }
+
+        // The app's buttons: a bar along the bottom, equally wide, with thin lines between them.
+        Rectangle {
+            Layout.fillWidth: true
+            visible: kaart.knoppen.length > 0
+            implicitHeight: 1
+            color: kaart.o.rand
+        }
+        Row {
+            id: knoppenBalk
+            Layout.fillWidth: true
+            visible: kaart.knoppen.length > 0
+            height: 40
+            Repeater {
+                model: kaart.knoppen
+                Rectangle {
+                    required property var modelData
+                    required property int index
+                    width: knoppenBalk.width / Math.max(1, kaart.knoppen.length)
+                    height: 40
+                    color: balkMuis.containsMouse ? kaart.o.vlakHover : "transparent"
+                    Accessible.role: Accessible.Button
+                    Accessible.name: modelData.tekst
+                    Rectangle { visible: index > 0; width: 1; height: parent.height; color: kaart.o.rand }
+                    Text {
+                        anchors.centerIn: parent
+                        width: parent.width - 16
+                        horizontalAlignment: Text.AlignHCenter
+                        text: modelData.tekst
+                        color: index === 0 ? kaart.o.tekst : kaart.o.tekst2
+                        font.pixelSize: 13
+                        font.weight: index === 0 ? Font.DemiBold : Font.Normal
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                    }
+                    MouseArea { id: balkMuis; anchors.fill: parent; hoverEnabled: true; onClicked: kaart.actie(modelData.sleutel) }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------- notification centre
+    RowLayout {
+        id: kopRij
+        visible: kaart.compact && kaart.groepKop
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: 24
+        spacing: 7
+        Image {
+            Layout.leftMargin: 2
+            visible: kaart.icoon !== "" && !kaart.icoon.startsWith("melding:")
+            Layout.preferredWidth: 16; Layout.preferredHeight: 16
+            sourceSize.width: 16; sourceSize.height: 16
+            source: visible ? "image://icon/" + kaart.icoon + "?kleur=" + kaart.kleur2 : ""
+        }
+        Text {
+            Layout.fillWidth: true
+            text: kaart.melding.app || kaart.tr("Overig", "Other")
+            color: kaart.o.tekst2
+            font.pixelSize: 12
+            font.weight: Font.DemiBold
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+        }
+        Kruisje { uitleg: kaart.tr("Meldingen van deze app wissen", "Clear this app's notifications"); onGeklikt: kaart.groepDicht() }
+    }
+
+    Rectangle {
+        id: tegel
+        visible: kaart.compact
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: tegelKolom.implicitHeight + 20
+        radius: 10
+        color: tegelMuis.containsMouse ? kaart.o.knopHover : kaart.o.knop
+        border.width: kaart.melding.dringend ? 1 : 0
+        border.color: kaart.o.accent
+        MouseArea {
+            id: tegelMuis
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: kaart.melding.standaard ? kaart.actie("default") : kaart.dicht()
+        }
+        ColumnLayout {
+            id: tegelKolom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 10
+            anchors.leftMargin: 12
+            spacing: 2
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Text {
+                    Layout.fillWidth: true
+                    text: kaart.melding.kop || ""
+                    color: kaart.o.tekst
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                }
+                Text {
+                    text: kaart.melding.tijd || ""
+                    visible: text !== ""
+                    color: kaart.o.tekst2
+                    font.pixelSize: 12
+                    textFormat: Text.PlainText
+                }
+                Kruisje { onGeklikt: kaart.dicht() }
             }
             Text {
                 Layout.fillWidth: true
@@ -69,37 +253,31 @@ Rectangle {
                 color: kaart.o.tekst2
                 font.pixelSize: 13
                 wrapMode: Text.Wrap
-                maximumLineCount: 5
+                maximumLineCount: 3
                 elide: Text.ElideRight
-                // De specificatie staat een beetje opmaak toe (<b>, <i>, <a>); StyledText toont alleen dat soort, geen
-                // plaatjes van internet of andere HTML.
                 textFormat: Text.StyledText
             }
             Flow {
                 Layout.fillWidth: true
-                spacing: 8
-                visible: (kaart.melding.knoppen || []).length > 0
+                Layout.topMargin: 6
+                spacing: 6
+                visible: kaart.compact && kaart.knoppen.length > 0
                 Repeater {
-                    model: kaart.melding.knoppen || []
+                    model: kaart.compact ? kaart.knoppen : []
                     Rectangle {
-                        width: knopTekst.implicitWidth + 24
-                        height: 30
-                        radius: 8
-                        color: knopMuis.containsMouse ? kaart.o.knopHover : kaart.o.knop
-                        Text { id: knopTekst; anchors.centerIn: parent; text: modelData.tekst; color: kaart.o.tekst; font.pixelSize: 13 }
-                        MouseArea { id: knopMuis; anchors.fill: parent; hoverEnabled: true; onClicked: kaart.actie(modelData.sleutel) }
+                        required property var modelData
+                        width: pilTekst.implicitWidth + 24
+                        height: 28
+                        radius: 14
+                        color: pilMuis.containsMouse ? kaart.o.vlakHover : kaart.o.vlak
+                        border.color: kaart.o.rand
+                        Accessible.role: Accessible.Button
+                        Accessible.name: modelData.tekst
+                        Text { id: pilTekst; anchors.centerIn: parent; text: modelData.tekst; color: kaart.o.tekst; font.pixelSize: 12; font.weight: Font.DemiBold; textFormat: Text.PlainText }
+                        MouseArea { id: pilMuis; anchors.fill: parent; hoverEnabled: true; onClicked: kaart.actie(modelData.sleutel) }
                     }
                 }
             }
-        }
-        Text {
-            Layout.alignment: Qt.AlignTop
-            text: "✕"
-            color: kaart.o.tekst2
-            font.pixelSize: 14
-            Accessible.role: Accessible.Button
-            Accessible.name: "Sluiten"
-            MouseArea { anchors.fill: parent; anchors.margins: -8; onClicked: kaart.dicht() }
         }
     }
 }

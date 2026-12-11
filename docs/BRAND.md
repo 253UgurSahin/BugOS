@@ -137,6 +137,10 @@ node tools/wallpaper/make.js achtergronden
   On the taskbar (16 to 31 px) apps use their own small drawing (`apps/24`): the same glyph with thin, crisp lines of
   1.25 px, never the 48 px drawing scaled down. Tray icons are the theme's 16 px drawings (1 px lines); internet over a
   cable is a globe (`bugos-internet`), and the bell is the theme's `notifications` icon.
+- **Notifications** (December 2026, design A): a card with a header line (app · time, close button), the app's icon
+  in red on a soft red tile, the title and text, and the app's buttons as a bar along the bottom, equally wide. The
+  notification centre groups them per app (newest app first) on soft tiles, with Do not disturb as a switch and
+  Clear all in red at the bottom.
 - **Only what needs attention gets color.** If everything is fine, it stays calm gray with a
   small green dot. A problem turns orange or red, with a button that fixes it.
 - **No emoji** in apps and on the website. Real icons are fine.

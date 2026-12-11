@@ -885,6 +885,25 @@ klopt((["bugos-start-data", "--zet", "niet_storen", "aan"], "snel") in opdracht.
 centrum.findChild(QObject, "allesWissen").geklikt.emit()
 wacht()
 klopt(len(meldingen.property("geschiedenis")) == 0, "Alles wissen")
+# Grouped per app: the first of each app carries the app's name, and its X clears that app only.
+meldingen.zet_geschiedenis([
+    {"id": 31, "app": "Store", "icoon": "bugos-store", "kop": "Firefox is ready", "tekst": "", "knoppen": [],
+     "standaard": False, "dringend": False, "tijd": "09:10"},
+    {"id": 30, "app": "Files", "icoon": "bugos-files", "kop": "Copy finished", "tekst": "", "knoppen": [],
+     "standaard": False, "dringend": False, "tijd": "08:15"},
+    {"id": 29, "app": "Store", "icoon": "bugos-store", "kop": "2 updates installed", "tekst": "", "knoppen": [],
+     "standaard": False, "dringend": False, "tijd": "08:41"}], 0)
+wacht(100)
+_items = [i for i in lijst.property("contentItem").childItems() if i.property("melding") is not None]
+_items.sort(key=lambda i: i.property("y"))
+_volgorde = [(i.property("melding").toVariant()["id"] if hasattr(i.property("melding"), "toVariant") else i.property("melding")["id"],
+              i.property("groepKop")) for i in _items]
+klopt(_volgorde == [(31, True), (29, False), (30, True)],
+      f"notification centre: grouped per app, newest app first, the app's name above its first ({_volgorde})")
+_items[0].groepDicht.emit()
+wacht()
+klopt([m["id"] for m in meldingen.property("geschiedenis")] == [30],
+      f"notification centre: the X next to an app clears that app only ({meldingen.property('geschiedenis')})")
 QMetaObject.invokeMethod(root, "sluitAlles")
 
 # De schermmelding bij de volumetoetsen (OSD)
