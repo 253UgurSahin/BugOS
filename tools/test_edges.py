@@ -296,6 +296,8 @@ for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
         if re.search(r"\$\{\{\s*(inputs\.|github\.(ref_name|head_ref|event\.))", r):
             _geplakt.append(f"{wf.name}:{nr}")
 klopt(not _geplakt, "workflows: invoer gaat via env, niet rechtstreeks in een opdracht" + (f"; los: {_geplakt}" if _geplakt else ""))
+klopt('--annotation org.opencontainers.image.created=' in bouw,
+      "build.yml: every BugOS image gets its own build time (not the base's): 'go back' compares versions by it")
 klopt(re.search(r"^permissions:\n  contents: read$", bouw, re.M) is not None,
       "build.yml: standaard alleen leesrechten voor elke job")
 

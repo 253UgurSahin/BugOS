@@ -315,8 +315,11 @@ jobs:
           echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
 
       - name: Bouwen
+        # created: the base image's build time is inherited otherwise, and rpm-ostree uses it as the age of a version.
+        # Then every BugOS looked as old as its base, and 'go back to the previous version' found no older version.
         run: |
           sudo podman build \
+            --annotation org.opencontainers.image.created="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --build-arg BASE_IMAGE=${{ matrix.base }} \
             --build-arg BUGOS_VARIANT=${{ matrix.variant }} \
             --build-arg BUGOS_VERSION=${{ steps.meta.outputs.versie }} \
