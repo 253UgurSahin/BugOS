@@ -1067,7 +1067,8 @@ v2.resize(1080, 720)
 v2.show()
 v2.open_computer()
 verwerk(30)
-_schijfrijen = len(v2.computer.widget().findChildren(bfc.SchijfRij))
+# (The BugOS system drive at the top of the Drives list is a drive row too; it is not counted here.)
+_schijfrijen = len([r for r in v2.computer.widget().findChildren(bfc.SchijfRij) if r.property("systeem") != "true"])
 _zichtbaar = [r for r in v2.ruimte_rijen if r.isVisibleTo(v2)]
 klopt(len(_zichtbaar) == 5 and _zichtbaar[0].gebruik.naam == "Steam" and v2.meer_knop.isVisibleTo(v2)
       and v2.meer_knop.text() == "Meer tonen (7)",
