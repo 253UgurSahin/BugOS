@@ -155,6 +155,12 @@ App app(const QString &id)
     const QString pad = QStandardPaths::locate(QStandardPaths::ApplicationsLocation, id + QStringLiteral(".desktop"));
     if (pad.isEmpty())
         return uit;
+    return appUitBestand(pad);
+}
+
+App appUitBestand(const QString &pad)
+{
+    App uit;
     const auto e = lees(pad).value(QStringLiteral("Desktop Entry"));
     if (e.isEmpty())
         return uit;

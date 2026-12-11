@@ -42,6 +42,8 @@ struct App {
 };
 // id: de naam van het bestand zonder .desktop (org.mozilla.firefox). Een id die niet geldig is: niet gevonden.
 App app(const QString &id);
+// The same for a .desktop file at a given path (for example a launcher on the desktop).
+App appUitBestand(const QString &pad);
 
 // Een id van een app of een KDE-dienst die we in een pad, een groepsnaam of een opdracht gebruiken: alleen letters,
 // cijfers, punt, liggend streepje en streepje, niet beginnend met een punt of streepje, hoogstens 255 tekens.

@@ -260,6 +260,15 @@ class NepInstellingen(QObject):
     def appBestaat(self, launcher):  # noqa: N802
         return launcher not in self.ontbreekt
 
+    # Like the real one: the Name= of a .desktop file (no translations needed here).
+    @Slot(str, result=str)
+    def desktopNaam(self, pad):  # noqa: N802
+        try:
+            regels = Path(pad).read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return ""
+        return next((r[5:] for r in regels if r.startswith("Name=")), "")
+
     @Slot(bool, result=str)
     def achtergrondBeeld(self, donker):  # noqa: N802
         gekozen = self.lees("achtergrond").strip()
@@ -825,6 +834,20 @@ roep(los, "kies", i_sorteer)
 wacht(100)
 klopt(plekken_bestand() == {} and indeling().get("Setup.exe") == [0, 2],
       f"... dan staat alles weer op naam, van linksboven ({indeling()})")
+
+# A launcher on the desktop shows its own name, not its file name (the live installer: "liveinst.desktop").
+(BUREAUBLAD / "liveinst.desktop").write_text("[Desktop Entry]\nType=Application\nName=Install BugOS\nExec=bugos-install\n")
+_eind = _t.monotonic() + 3
+while pictogrammen.property("count") < 4 and _t.monotonic() < _eind:
+    wacht(50)
+# Repeater delegates are child items, not QObject children: look among the visual children.
+_lanceer = next((i for i in pictogrammen.childItems() if i.objectName() == "pictogram:liveinst.desktop"), None)
+klopt(_lanceer is not None and _lanceer.property("naam") == "Install BugOS",
+      f"desktop: a launcher shows its name ({_lanceer.property('naam') if _lanceer is not None else None})")
+(BUREAUBLAD / "liveinst.desktop").unlink()
+_eind = _t.monotonic() + 3
+while pictogrammen.property("count") > 3 and _t.monotonic() < _eind:
+    wacht(50)
 
 roep(root, "bureaubladWissel")
 klopt(schil.bureaublad_getoond == [True], "Bureaublad tonen (het strookje rechts)")

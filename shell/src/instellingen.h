@@ -27,6 +27,9 @@ public:
     // Is the app of a pinned launcher ("applications:<id>.desktop") installed? A pinned app that is not (the browser
     // you picked while it is still being installed, or never) stays off the taskbar instead of a blank icon.
     Q_INVOKABLE bool appBestaat(const QString &launcher) const;
+    // The name of a .desktop file on the desktop, in your language ("Install BugOS", not "liveinst"). Empty when the
+    // file has none: then the desktop shows the file name.
+    Q_INVOKABLE QString desktopNaam(const QString &pad) const;
     // Een achtergrond die van buiten de schil komt (setWallpaper: een app vroeg het via het achtergrondportaal en jij
     // zei 'Toestaan'). Precies zoals Instellingen > Uiterlijk (bugos_config_scherm.zet_achtergrond): eerst een kopie in
     // ~/.local/share/wallpapers/bugos-eigen (een foto in Downloads of op een USB-stick kan weg), dan het pad in

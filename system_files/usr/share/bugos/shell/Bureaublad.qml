@@ -337,7 +337,9 @@ LaagVenster {
                 height: 100
                 opacity: pictogrammen.sleept === fileName ? 0.4 : 1
                 readonly property bool gekozen: pictogrammen.gekozen === fileName
-                readonly property string naam: fileName.endsWith(".desktop") ? fileName.slice(0, -8) : fileName
+                // A launcher (.desktop) shows its own name, like KDE's desktop does; without one, the file name.
+                readonly property string naam: fileName.endsWith(".desktop")
+                                               ? (instellingen.desktopNaam(filePath) || fileName.slice(0, -8)) : fileName
                 Accessible.role: Accessible.ListItem
                 Accessible.name: naam
 

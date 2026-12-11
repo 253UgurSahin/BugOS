@@ -164,6 +164,13 @@ bool Instellingen::appBestaat(const QString &launcher) const
     return KdeBestand::app(id).gevonden;
 }
 
+QString Instellingen::desktopNaam(const QString &pad) const
+{
+    if (!pad.endsWith(QLatin1String(".desktop")))
+        return QString();
+    return KdeBestand::appUitBestand(pad).naam;
+}
+
 QString Instellingen::achtergrondBeeld(bool donker) const
 {
     const QString standaard = qEnvironmentVariable("BUGOS_ACHTERGROND_PAKKET", QStringLiteral("/usr/share/wallpapers/bugos"));
