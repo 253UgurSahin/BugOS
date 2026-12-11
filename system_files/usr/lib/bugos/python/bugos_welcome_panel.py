@@ -7,7 +7,7 @@ friendly, on a blurred version of your wallpaper; dashes on top show how far you
 from __future__ import annotations
 
 import bugos_ui
-from bugos_ui import K, achtergrond_pad, px, t
+from bugos_ui import K, achtergrond_beeld, px, t
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtWidgets import QSizePolicy, QWidget
@@ -68,10 +68,10 @@ def wazige_achtergrond(donker: bool, maat: QSize) -> QPixmap:
         return _WAZIG[sleutel]
     uit = QPixmap(maat)
     uit.fill(QColor(K["achter"]))
-    beeld = QPixmap(achtergrond_pad(donker=donker))
+    beeld = achtergrond_beeld(donker)   # (decoded once, not again for every new window size)
     if not beeld.isNull() and maat.width() > 0 and maat.height() > 0:
-        klein = beeld.scaled(QSize(32, 20), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                             Qt.TransformationMode.SmoothTransformation)
+        klein = QPixmap.fromImage(beeld.scaled(QSize(32, 20), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                               Qt.TransformationMode.SmoothTransformation))
         groot = klein.scaled(maat, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                              Qt.TransformationMode.SmoothTransformation)
         p = QPainter(uit)

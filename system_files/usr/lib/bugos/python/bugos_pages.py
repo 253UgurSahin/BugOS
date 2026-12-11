@@ -10,7 +10,9 @@ import shutil
 from pathlib import Path
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import (
+    QColor, QFont, QIcon, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
+)
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QProgressBar, QPushButton,
     QScrollArea, QVBoxLayout, QWidget,
@@ -250,6 +252,26 @@ def achtergrond_pad(donker: bool | None = None) -> str:
     if eigen:
         return eigen.replace("{thema}", "images_dark" if d else "images")
     return f"/usr/share/wallpapers/bugos/contents/{'images_dark' if d else 'images'}/3840x2160.jpg"
+
+
+_ACHTERGROND: dict[tuple[str, int], QImage] = {}
+
+
+def achtergrond_beeld(donker: bool | None = None, breedte: int = 960) -> QImage:
+    """The wallpaper at most `breedte` pixels wide, for previews and the blurred background of Welcome.
+
+    The wallpaper is 3840 x 2160: decoding it takes some 140 ms on a fast computer. Kept per wallpaper and width, so
+    the light and dark preview and a window that is being resized do not decode it again and again. A null image when
+    the wallpaper is not there."""
+    pad = achtergrond_pad(donker)
+    sleutel = (pad, breedte)
+    if sleutel not in _ACHTERGROND:
+        lezer = QImageReader(pad)
+        maat = lezer.size()
+        if maat.isValid() and maat.width() > breedte:
+            lezer.setScaledSize(QSize(breedte, max(1, round(maat.height() * breedte / maat.width()))))
+        _ACHTERGROND[sleutel] = lezer.read()
+    return _ACHTERGROND[sleutel]
 
 
 class Held(QFrame):

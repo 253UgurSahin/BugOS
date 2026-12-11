@@ -719,6 +719,20 @@ for pagina in (welkom.Uiterlijk(), welkom.Updates()):
     namen = [lezer(k)[1] for k in kaarten]
     klopt(kaarten and all(namen), f"U016: Welkom ({type(pagina).__name__}): elke keuze heeft een naam: {namen}")
 
+# Welcome decodes the 4K wallpaper once, small, and draws the light/dark previews only once it is on screen.
+_b1 = bugos_ui.achtergrond_beeld(False)
+klopt(_b1.isNull() or (_b1.width() <= 960 and bugos_ui.achtergrond_beeld(False) is _b1),
+      f"wallpaper: decoded at most 960 px wide, and only once ({_b1.width()} px)")
+_uit = welkom.Uiterlijk()
+_leeg = all(p.pixmap().isNull() for p in _uit.platen.values())
+_maat = [p.size().toTuple() for p in _uit.platen.values()]
+_uit.show()
+app.processEvents()
+klopt(_leeg and all(not p.pixmap().isNull() for p in _uit.platen.values())
+      and [p.size().toTuple() for p in _uit.platen.values()] == _maat,
+      f"Welcome: the light/dark previews come when the step is shown, in labels that already had their size ({_maat})")
+_uit.close()
+
 # A-09: Welkom > Internet op een pc met alleen een kabel (geen wifi-kaart): geen rode 'Wifi kiezen' meer en geen
 # wifi-teken, maar 'Verbonden via de kabel'. Mét wifi blijft de knop er gewoon.
 _oud_draai = welkom.draai

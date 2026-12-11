@@ -38,8 +38,8 @@ if __name__ == "__main__" and "--eerste-keer" in sys.argv and _al_klaar():
 
 import bugos_ui  # noqa: E402
 from bugos_ui import (  # noqa: E402
-    CONFIG, Banner, Chip, Groep, IcoonChip, Kaart, KeuzeKaart, Knop, SchakelRij, Tegel, achtergrond_pad, bestaat, draai,
-    label, maak_app, ronde_pixmap, schuifbaar, start, t, uitvoeren,
+    CONFIG, Banner, Chip, Groep, IcoonChip, Kaart, KeuzeKaart, Knop, SchakelRij, Tegel, achtergrond_beeld, bestaat,
+    draai, label, maak_app, ronde_pixmap, schuifbaar, start, t, uitvoeren,
 )
 from bugos_welcome_panel import Keuzerondje, Stappenbalk, WazigVlak  # noqa: E402
 from PySide6.QtCore import QLocale, QProcess, QRectF, QSize, Qt, QThread, QTimer, Signal  # noqa: E402
@@ -451,7 +451,7 @@ def voorbeeld(donker: bool, b: int = 300, h: int = 176) -> QPixmap:
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-    beeld = QPixmap(achtergrond_pad(donker=donker))
+    beeld = QPixmap.fromImage(achtergrond_beeld(donker))   # (decoded once, at preview size)
     if not beeld.isNull():
         p.drawPixmap(QRectF(0, 0, b, h), beeld, QRectF(0, 0, beeld.width(), beeld.height()))
     vlak = QColor("#1C1E24" if donker else "#FFFFFF")
@@ -491,18 +491,18 @@ class Uiterlijk(Pagina):
         rij.addStretch(1)
         self.groep = QButtonGroup(self)
         self.knoppen = {}
+        self.platen: dict[bool, QLabel] = {}
+        self.smal = bugos_ui.schermmaat((9999, 0))[0][0] < 1000
         for donker, naam in ((False, t("Licht", "Light")), (True, t("Donker", "Dark"))):
             plaat = QLabel()
             plaat.setAccessibleName(naam)
             # Zo groot dat Licht en Donker naast elkaar passen, ook op een laptop van 1280 x 800 (anders viel
             # Donker rechts buiten het venster, met een schuifbalk eronder).
             # Op een smal scherm (1280 x 800 bij 150 %: 853 px) verkleind, anders schoof de stap opzij (D13).
-            pm = voorbeeld(donker, 248, 146)
-            if bugos_ui.schermmaat((9999, 0))[0][0] < 1000:
-                dpr = pm.devicePixelRatio()
-                pm = pm.scaledToWidth(round(168 * dpr), Qt.TransformationMode.SmoothTransformation)
-                pm.setDevicePixelRatio(dpr)
-            plaat.setPixmap(pm)
+            # The picture itself comes once the window is on screen (see _vul_voorbeelden); the label already has
+            # its final size, so nothing moves when it arrives.
+            plaat.setFixedSize(*((168, round(146 * 168 / 248)) if self.smal else (248, 146)))
+            self.platen[donker] = plaat
             # Step 10 design: the card is only the preview (a red ring when chosen); the name with a round mark
             # sits under it.
             k = KeuzeKaart(plaat)
@@ -524,6 +524,24 @@ class Uiterlijk(Pagina):
         self.lay.addWidget(tip)
         self.klaar_met_vullen()
         self.knoppen[bugos_ui.DONKER].setChecked(True)
+        # Drawing the two previews means decoding the 4K wallpaper twice (some 180 ms): not before Welcome is on
+        # screen. A moment after it starts, or at once when this step is shown before that.
+        QTimer.singleShot(600, self._vul_voorbeelden)
+
+    def _vul_voorbeelden(self) -> None:
+        for donker, plaat in self.platen.items():
+            if plaat.pixmap() is not None and not plaat.pixmap().isNull():
+                continue
+            pm = voorbeeld(donker, 248, 146)
+            if self.smal:
+                dpr = pm.devicePixelRatio()
+                pm = pm.scaledToWidth(round(168 * dpr), Qt.TransformationMode.SmoothTransformation)
+                pm.setDevicePixelRatio(dpr)
+            plaat.setPixmap(pm)
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        self._vul_voorbeelden()
+        super().showEvent(e)
 
     def kies(self, donker: bool) -> None:
         # Eén plek voor licht/donker: kleuren, KDE-programma's en de Plasma-stijl.
