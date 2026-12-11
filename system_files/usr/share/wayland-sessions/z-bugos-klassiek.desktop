@@ -1,3 +1,5 @@
+# The "z-" prefix makes SDDM, which sorts sessions by file name, list this after plasma.desktop (BugOS)
+# and so not pick it for someone who signs in for the first time.
 # BugOS: de terugweg naar het klassieke bureaublad, als keuze op het inlogscherm (docs/STANDALONE.md, fase 4).
 #
 # De naam is 'BugOS klassiek', zonder '(Plasma)': op het inlogscherm hoort niemand te lezen welk KDE-onderdeel eronder

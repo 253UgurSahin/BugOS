@@ -182,7 +182,7 @@ eigen BugOS-thema. Eerst als proef, sinds 2026-12-07 de standaard, met vangnette
   BugOS zat, dan kopieert `controle` het vóór de eerste start van SDDM, zodat het na de update blijft werken.
 - Veilig bekijken zonder iets te veranderen: `sddm-greeter-qt6 --test-mode --theme /usr/share/sddm/themes/bugos`.
 - Still to check now that SDDM is the default: SDDM 0.21 sorts the sessions by file name and, without an earlier
-  sign-in, picks the first one (`lastIndex` 0, SDDM source `SessionModel.cpp`). That is `bugos-klassiek.desktop`, before
+  sign-in, picks the first one (`lastIndex` 0, SDDM source `SessionModel.cpp`). That is `z-bugos-klassiek.desktop`, before
   `plasma.desktop`; the BugOS theme should then pick 'BugOS' itself (`userModel.lastUser` is empty then).
 - **Nog niet op een echte computer getest**: SDDM op Wayland met KWin als motor (`50-bugos.conf`), en of SELinux
   `pam_exec` in de sessie van SDDM laat werken. Lukt dat laatste niet, dan telt alleen `state.conf`; in het ergste

@@ -48,6 +48,10 @@ Rectangle {
 
     // Wie er inlogt: de laatste gebruiker (of de eerste), en met welke sessie.
     property int gebruiker: userModel.lastIndex >= 0 && userModel.lastIndex < userModel.count ? userModel.lastIndex : 0
+    // The session: the one you used last time. Nobody signed in here before (no last user, e.g. a new install or the
+    // live stick)? Then SDDM gives index 0, the first file by name: z-bugos-klassiek.desktop, the classic desktop. Then
+    // pick 'BugOS' (plasma.desktop, the new desktop) ourselves; the Repeater below finds its index.
+    readonly property bool eersteKeer: !userModel.lastUser
     property int sessie: sessionModel.lastIndex >= 0 && sessionModel.lastIndex < sessionModel.count ? sessionModel.lastIndex : 0
     property string melding: ""
     property bool bezig: false
@@ -93,7 +97,13 @@ Rectangle {
         delegate: Item {
             required property int index
             required property string name
-            Component.onCompleted: if (index === root.sessie) root.sessieNaam = name
+            required property string file
+            Component.onCompleted: {
+                if (root.eersteKeer && String(file).replace(/^.*\//, "") === "plasma.desktop")
+                    root.sessie = index
+                if (index === root.sessie)
+                    root.sessieNaam = name
+            }
             Connections { target: root; function onSessieChanged() { if (index === root.sessie) root.sessieNaam = name } }
         }
     }

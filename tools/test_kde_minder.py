@@ -412,7 +412,7 @@ klopt(not re.search(r"=.*(org\.kde\.kate|kcharselect|khelpcenter|kdeconnect|colo
 # 5. De klassieke sessie en het inlogscherm
 # ==================================================================================================================
 
-sessie = lees_kconfig(ROOT / "system_files/usr/share/wayland-sessions/bugos-klassiek.desktop")
+sessie = lees_kconfig(ROOT / "system_files/usr/share/wayland-sessions/z-bugos-klassiek.desktop")
 klopt(waarde(sessie, "Desktop Entry", "Name") == "BugOS classic"
       and waarde(sessie, "Desktop Entry", "Name[nl]") == "BugOS klassiek",
       "inlogscherm: de klassieke sessie heet 'BugOS klassiek' / 'BugOS classic', zonder '(Plasma)'")
@@ -424,10 +424,15 @@ klopt(waarde(sessie, "Desktop Entry", "Exec") == "/usr/bin/bugos-sessie klassiek
 # eerst, dan op naam; GreeterState.qml kiest de eerste als je nog nooit een sessie koos. Hier nagedaan met de namen
 # zoals ze in BugOS zijn: plasma.desktop heet 'BugOS' (style.sh).
 klopt("s/^Name=.*/Name=BugOS/" in stijl, "inlogscherm: style.sh noemt de gewone sessie (plasma.desktop) 'BugOS'")
-volgorde = sorted([("bugos-klassiek.desktop", "BugOS klassiek"), ("plasma.desktop", "BugOS")],
+volgorde = sorted([("z-bugos-klassiek.desktop", "BugOS klassiek"), ("plasma.desktop", "BugOS")],
                   key=lambda s: (not s[0].startswith("plasma"), s[1].casefold()))
-klopt(volgorde[0][0] == "plasma.desktop" and not "bugos-klassiek.desktop".startswith("plasma"),
+klopt(volgorde[0][0] == "plasma.desktop" and not "z-bugos-klassiek.desktop".startswith("plasma"),
       "inlogscherm: Plasma Login zet 'BugOS' voorop en kiest die voor een nieuwe gebruiker")
+# SDDM sorts session files by name only and picks index 0 the first time; the 'z-' prefix keeps the classic session
+# after plasma.desktop there.
+sessies = sorted(p.name for p in (ROOT / "system_files/usr/share/wayland-sessions").glob("*.desktop"))
+klopt(sorted(sessies + ["plasma.desktop"])[0] == "plasma.desktop",
+      "sign-in: SDDM lists the BugOS session (plasma.desktop) before every BugOS session file")
 
 
 # ==================================================================================================================

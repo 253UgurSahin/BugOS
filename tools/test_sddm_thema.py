@@ -46,8 +46,9 @@ def klopt(voorwaarde: bool, wat: str) -> None:
 
 
 class Lijst(QAbstractListModel):
-    def __init__(self, rollen: list[str], rijen: list[dict], laatste: int):
+    def __init__(self, rollen: list[str], rijen: list[dict], laatste: int, laatste_gebruiker: str = "jan"):
         super().__init__()
+        self._laatste_gebruiker = laatste_gebruiker
         self.rollen = {Qt.ItemDataRole.UserRole + 1 + i: r.encode() for i, r in enumerate(rollen)}
         self.rijen = rijen
         self._laatste = laatste
@@ -63,6 +64,7 @@ class Lijst(QAbstractListModel):
         return self.rollen
 
     lastIndex = Property(int, lambda self: self._laatste, constant=True)
+    lastUser = Property(str, lambda self: self._laatste_gebruiker, constant=True)
     count = Property(int, lambda self: len(self.rijen), constant=True)
 
 
@@ -123,14 +125,15 @@ app = QGuiApplication(sys.argv)
 GEBRUIKERS = [{"name": "bugie", "realName": "Bugie Lieveheer", "icon": "", "needsPassword": True, "homeDir": "/home/bugie"},
               {"name": "jan", "realName": "Jan", "icon": "", "needsPassword": True, "homeDir": "/home/jan"}]
 SESSIES = [{"name": "BugOS", "file": "plasma.desktop", "comment": "The BugOS desktop"},
-           {"name": "BugOS klassiek (Plasma)", "file": "bugos-klassiek.desktop", "comment": ""}]
+           {"name": "BugOS klassiek (Plasma)", "file": "z-bugos-klassiek.desktop", "comment": ""}]
 
 
-def laad(gebruikers, sessies, primair=True, kan=True):
+def laad(gebruikers, sessies, primair=True, kan=True, laatste_gebruiker="jan", laatste_sessie=0):
     view = QQuickView()
     sddm, toets, conf = NepSddm(kan), NepToetsenbord(), NepConfig()
-    users = Lijst(["name", "realName", "homeDir", "icon", "needsPassword"], gebruikers, 1 if len(gebruikers) > 1 else 0)
-    sess = Lijst(["file", "type", "name", "exec", "comment"], sessies, 0)
+    users = Lijst(["name", "realName", "homeDir", "icon", "needsPassword"], gebruikers, 1 if len(gebruikers) > 1 else 0,
+                  laatste_gebruiker)
+    sess = Lijst(["file", "type", "name", "exec", "comment"], sessies, laatste_sessie)
     ctx = view.rootContext()
     for naam, obj in (("sddm", sddm), ("userModel", users), ("sessionModel", sess), ("keyboard", toets),
                       ("config", conf), ("primaryScreen", primair)):
@@ -307,6 +310,16 @@ klopt(sddm3.pogingen == [("piet", "pw", 0)], f"met een getypte naam inloggen ({s
 view3.close()
 
 # Tweede scherm: alleen de achtergrond
+# First sign-in on this computer (no last user): SDDM gives index 0, the first session file by name, which is the
+# classic desktop (z-bugos-klassiek.desktop sorts before plasma.desktop). The theme picks BugOS itself then.
+_klassiek_eerst = [SESSIES[1], SESSIES[0]]
+view5, sddm5, _ = laad(GEBRUIKERS, _klassiek_eerst, laatste_gebruiker="", laatste_sessie=0)
+klopt(view5.rootObject().property("sessie") == 1,
+      f"first sign-in: the BugOS session, not the classic one SDDM puts first ({view5.rootObject().property('sessie')})")
+# Signed in before with the classic desktop on purpose: that stays.
+view6, _, _ = laad(GEBRUIKERS, _klassiek_eerst, laatste_gebruiker="jan", laatste_sessie=0)
+klopt(view6.rootObject().property("sessie") == 0, "signed in before: the session you used last time stays")
+
 view4, _, _ = laad(GEBRUIKERS, SESSIES, primair=False)
 wacht(200)
 klopt(not view4.rootObject().findChild(QObject, "inlogBlok").property("visible"), "op een tweede scherm alleen de achtergrond")

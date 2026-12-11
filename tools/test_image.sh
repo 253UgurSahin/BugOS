@@ -165,7 +165,7 @@ klopt 'command -v kcmshell6 >/dev/null' \
     "settings: kcmshell6 is there to open one KDE module on its own"
 # Fase 4: de gewone sessie heet 'BugOS' (het nieuwe bureaublad), met 'BugOS klassiek (Plasma)' ernaast.
 if [ -f /usr/share/wayland-sessions/plasma.desktop ]; then
-    klopt 'grep -qx "Name=BugOS" /usr/share/wayland-sessions/plasma.desktop && [ -f /usr/share/wayland-sessions/bugos-klassiek.desktop ]' \
+    klopt 'grep -qx "Name=BugOS" /usr/share/wayland-sessions/plasma.desktop && [ -f /usr/share/wayland-sessions/z-bugos-klassiek.desktop ]' \
         "inlogscherm: de sessies 'BugOS' en 'BugOS klassiek (Plasma)'"
 fi
 klopt '[ -x /usr/bin/bugos-shell ] && [ "$(/usr/bin/bugos-schil kies)" = nieuw ]' "het nieuwe bureaublad is de standaard (bugos-shell is gebouwd)"
@@ -446,7 +446,7 @@ else
     echo "LET OP KDE-minder: krunner of dbus-run-session ontbreekt; KRunner niet getest"
 fi
 # 8f. Het inlogscherm: 'BugOS klassiek', zonder '(Plasma)'.
-klopt 'grep -qx "Name=BugOS classic" /usr/share/wayland-sessions/bugos-klassiek.desktop && grep -qx "Name\[nl\]=BugOS klassiek" /usr/share/wayland-sessions/bugos-klassiek.desktop' \
+klopt 'grep -qx "Name=BugOS classic" /usr/share/wayland-sessions/z-bugos-klassiek.desktop && grep -qx "Name\[nl\]=BugOS klassiek" /usr/share/wayland-sessions/z-bugos-klassiek.desktop' \
     "KDE-minder: de klassieke sessie heet 'BugOS klassiek' (zonder '(Plasma)')"
 # <<< kde-minder
 # >>> sneltoetsen (style.sh kde_sneltoetsen_uit, bugos-panel stap 8; docs/PROGRAMMAS.md "Sneltoetsen zoals in Windows")

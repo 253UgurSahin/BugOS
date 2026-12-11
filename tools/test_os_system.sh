@@ -1286,7 +1286,7 @@ rm -f "$SCH/rt/"*
 printf '%s\n' 1 2 3 >"$SCH/rt/bugos-schil-starts"
 klopt '[ "$(start_schil)" = bugos-shell ]' "vangnet: oude starts (lang geleden) tellen niet"
 klopt '[ "$(start_schil 0)" = "plasmashell --no-respawn" ]' "klassiek: plasmashell, zoals altijd"
-klopt 'grep -qx "Exec=/usr/bin/bugos-sessie klassiek" "$ROOT/system_files/usr/share/wayland-sessions/bugos-klassiek.desktop" && grep -q "Name=BugOS" "$ROOT/build_files/style.sh"' \
+klopt 'grep -qx "Exec=/usr/bin/bugos-sessie klassiek" "$ROOT/system_files/usr/share/wayland-sessions/z-bugos-klassiek.desktop" && grep -q "Name=BugOS" "$ROOT/build_files/style.sh"' \
     "inlogscherm: 'BugOS' (het nieuwe) en 'BugOS klassiek (Plasma)'"
 if command -v shellcheck >/dev/null 2>&1; then
     klopt 'shellcheck "$BIN/bugos-schil" "$BIN/bugos-sessie" "$WRAP"' "schil: shellcheck vindt niets"
