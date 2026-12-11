@@ -590,6 +590,9 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
     def selecteer(self, pad: Path) -> None:
         if self.in_prullenbak or self.in_computer:
             return
+        # A delayed choice (after New folder / New text file) must not land in a folder you went to meanwhile.
+        if not zit_in(pad, self.huidig) or pad == self.huidig:
+            return
         idx = self.sorteer.mapFromSource(self.model.index(str(pad)))
         if idx.isValid():
             self.weergave().setCurrentIndex(idx)

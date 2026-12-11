@@ -1030,6 +1030,17 @@ klopt((_c / "Boodschappen.txt").read_text() == "" and (_c / "Boodschappen (2).tx
       and _vragen[0] == ("Nieuw tekstbestand.txt", len("Nieuw tekstbestand")),
       f"C-02: Nieuw tekstbestand: leeg, .txt erbij, naam vooraf gekozen, en geen overschrijven ({_vragen[:1]})")
 klopt(not venster.tekst_knop.isHidden(), "C-02: een knop 'Nieuw tekstbestand' naast 'Nieuwe map'")
+# The new file is chosen a moment later; if you went to another folder meanwhile, nothing is chosen there.
+from PySide6.QtCore import QEventLoop as _Lus, QTimer as _Klok  # noqa: E402
+_terug_naar = venster.huidig
+venster.ga_naar(docs)
+_l = _Lus()
+_Klok.singleShot(600, _l.quit)
+_l.exec()
+klopt(venster.gekozen() == [], f"a late choice of a new file does not land in another folder ({venster.gekozen()})")
+venster.ga_naar(_terug_naar)
+for _ in range(40):
+    app.processEvents()
 # C-03: in een gewoon venster (1120 px) houden Plakken en Prullenbak leegmaken hun woord.
 venster.resize(1120, 740)
 for _ in range(20):
