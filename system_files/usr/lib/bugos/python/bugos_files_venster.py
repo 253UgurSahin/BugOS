@@ -564,6 +564,13 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         # Alleen de eerste kolom, en elk pad één keer: Ctrl+A kiest ook naam/grootte/soort/datum, en dan kwam elk
         # bestand er vier keer in (vier kopieën, 'niet gelukt' na weggooien) (U506).
         paden = [i.data(PAD_ROL) for i in sel.selectedIndexes() if i.column() == 0 and i.data(PAD_ROL)]
+        if self.weergave() is self.kolommen:
+            # Qt keeps the folders on the way chosen too (they are the path to the last column): only what is chosen
+            # in the column of the current row counts, like the Finder. Otherwise Delete would take the folders along.
+            huidig = self.kolommen.currentIndex().data(PAD_ROL)
+            if huidig:
+                kolom = os.path.dirname(huidig)
+                paden = [p for p in paden if os.path.dirname(p) == kolom]
         return [Path(p) for p in dict.fromkeys(paden)]
 
     def selecteer(self, pad: Path) -> None:

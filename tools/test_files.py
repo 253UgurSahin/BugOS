@@ -1206,9 +1206,43 @@ for _ in range(80):
 _kol = [k.rootIndex().data(PAD_ROL) for k in venster.kolommen.findChildren(QListView)]
 klopt(venster.gekozen() == [docs / "map"] and str(docs / "map") in _kol,
       f"columns: choosing a folder opens it in the next column ({_kol[-3:]}, {venster.gekozen()})")
-klopt(all(k.selectionModel() is venster.kolommen.selectionModel() for k in venster.kolommen.findChildren(QListView)
-          if k.model() is not None),
-      "columns: every column shares the window's selection")
+# Real clicks through the columns, with real time in between (Qt makes a column active after a short animation and
+# then hands the selection over; giving columns the view's selection ourselves made a click in the third column
+# choose nothing, seen in the VM).
+from PySide6.QtCore import Qt as _Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+
+(docs / "map" / "diep").mkdir(exist_ok=True)
+(docs / "map" / "diep" / "onder.txt").write_text("x")
+venster.show()
+
+
+def _klik_kolom(ouder: Path, naam: str) -> bool:
+    for k in venster.kolommen.findChildren(QListView):
+        if k.isVisible() and k.rootIndex().data(PAD_ROL) == str(ouder):
+            _eind = _tijd.monotonic() + 5
+            while _tijd.monotonic() < _eind:
+                for r in range(venster.sorteer.rowCount(k.rootIndex())):
+                    idx = venster.sorteer.index(r, 0, k.rootIndex())
+                    if idx.data(PAD_ROL) == str(ouder / naam):
+                        QTest.mouseClick(k.viewport(), _Qt.MouseButton.LeftButton, _Qt.KeyboardModifier.NoModifier,
+                                         k.visualRect(idx).center())
+                        QTest.qWait(700)
+                        return True
+                app.processEvents()
+    return False
+
+
+venster.ga_naar(docs)
+QTest.qWait(300)
+_stappen = [(docs, "map"), (docs / "map", "diep"), (docs / "map" / "diep", "onder.txt")]
+_uitkomst = [(_klik_kolom(o, n), venster.gekozen()) for o, n in _stappen]
+klopt([g for _, g in _uitkomst] == [[docs / "map"], [docs / "map" / "diep"], [docs / "map" / "diep" / "onder.txt"]]
+      and all(k for k, _ in _uitkomst),
+      f"columns: clicking through three columns opens each folder and chooses only the last thing ({_uitkomst})")
+venster.hide()
+import shutil as _sh  # noqa: E402
+_sh.rmtree(docs / "map" / "diep")
 (docs / "leeg_map").mkdir()
 for _ in range(50):
     app.processEvents()

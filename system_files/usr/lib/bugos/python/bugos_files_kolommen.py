@@ -260,14 +260,18 @@ class RijTekenaar(QStyledItemDelegate):
 
 class Kolommen(QColumnView):
     """The columns. menu_gevraagd: the right mouse button (or the Menu key) somewhere in a column, in the coordinates
-    of this view's viewport, like customContextMenuRequested of the tiles."""
+    of this view's viewport, like customContextMenuRequested of the tiles.
+
+    Selection: Qt gives only the active column (where you last clicked) the view's selection model and the earlier
+    columns a copy of their own, and deletes the active column's model when another column becomes active. Never
+    give a column the view's model yourself: Qt would then delete the view's own selection (seen in the VM: a click
+    in the third column chose nothing). The folders on the way are drawn grey by RijTekenaar (pad_nu)."""
 
     menu_gevraagd = Signal(QPoint)
 
     def __init__(self, voorbeelden: Voorbeelden | None = None) -> None:
         super().__init__()
         self.setObjectName("kolommen")
-        self._wortel_bezig = False
         self.tekenaar = RijTekenaar(voorbeelden or Voorbeelden())
         self.tekenaar.voorbeelden.bijgewerkt.connect(self._ververs_kolommen)
         self.setStyleSheet(stijl())
@@ -280,13 +284,6 @@ class Kolommen(QColumnView):
         self.voorbeeld = Voorbeeld()
         self.setPreviewWidget(self.voorbeeld)
         self.updatePreviewWidget.connect(self._voorbeeld)
-
-    def setRootIndex(self, index: QModelIndex) -> None:  # noqa: N802
-        self._wortel_bezig = True
-        try:
-            super().setRootIndex(index)
-        finally:
-            self._wortel_bezig = False
 
     def setSelectionModel(self, model) -> None:  # noqa: N802
         super().setSelectionModel(model)
@@ -301,11 +298,6 @@ class Kolommen(QColumnView):
         kolom.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         kolom.customContextMenuRequested.connect(
             lambda punt, k=kolom: self.menu_gevraagd.emit(k.viewport().mapTo(self.viewport(), punt)))
-        if not self._wortel_bezig and self.selectionModel() is not None:
-            # Every column shares the view's selection: what you choose in a deeper column is what the window acts
-            # on (and is drawn as chosen). Qt only does this for the first column, in setRootIndex, where it first
-            # deletes the column's own selection model: not here then, or Qt would delete the shared one.
-            kolom.setSelectionModel(self.selectionModel())
         kolom.setItemDelegate(self.tekenaar)
         kolom.setUniformItemSizes(True)
         kolom.setMouseTracking(True)
