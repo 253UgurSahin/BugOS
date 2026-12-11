@@ -73,6 +73,8 @@ def bekend(regel: str, ronde: str = "") -> str:
 # Teksten die in het Nederlands en het Engels hetzelfde zijn, en dat ook moeten zijn (namen, merken).
 ZELFDE_MAG = {
     "Bugie's HP LaserJet", "Canon PIXMA", "Intel Core i5-1235U", "LibreOffice Writer",
+    # The sample computer of Task manager > Performance (bugos_hardware): model and parts are names.
+    "Lenovo ThinkPad T14", "Iris Xe Graphics", "Samsung SSD 980",
     # Namen die het systeem zelf geeft (PipeWire, BlueZ): die vertaalt BugOS niet, ook niet in de voorbeeldstand.
     "Bugie's headphones", "Built-in speakers", "TV (HDMI)",
     # Toetscombinaties (Instellingen > Toetsenbord): die heten in elke taal hetzelfde.

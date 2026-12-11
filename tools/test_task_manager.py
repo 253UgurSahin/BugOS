@@ -383,6 +383,21 @@ try:
     app.processEvents()
     venster.nieuwe_meting(m)
     app.processEvents()
+    # Performance: what is in this computer, like Windows (bugos_hardware), and the facts under the graphs.
+    venster.ga_naar("prestaties")
+    venster.nieuwe_meting(m)
+    app.processEvents()
+    _feiten = list(venster.kaart_processor._regels)
+    klopt("Kernen" in _feiten and "Logische processors" in _feiten and "Actief sinds" in _feiten
+          and venster.over_kaart is not None and any(n == "Processor" for n, _w in venster.specs()),
+          f"Performance: 'About this computer' and the processor facts (cores, threads, up time) ({_feiten})")
+    _plak: list = []
+    _oud_klembord = tb.QApplication.clipboard
+    tb.QApplication.clipboard = staticmethod(lambda: type("K", (), {"setText": lambda _s, x: _plak.append(x)})())
+    venster.kopieer_specs()
+    tb.QApplication.clipboard = _oud_klembord
+    klopt(bool(_plak) and "Geheugen:" in _plak[0], f"Performance: Copy puts the details on the clipboard ({_plak})")
+    venster.ga_naar("programmas")
     namen = sorted(r.taak.naam for r in venster.rijen.values())
     klopt(namen == ["Discord", "Firefox webbrowser", "Notities"],
           "venster: de open programma's staan in de lijst (ook Discord, dat vanzelf meestartte)")

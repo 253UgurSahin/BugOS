@@ -5,7 +5,8 @@ Zoals Taakbeheer in Windows (Ctrl+Shift+Esc), maar simpeler:
 - Programma's: wat er openstaat, hoeveel kracht en geheugen het gebruikt. Klik op een
   programma, dan verschijnt onderin 'Sluiten' (netjes, net als op het kruisje klikken) en
   'Geforceerd sluiten' (als het niet reageert).
-- Prestaties: processor, geheugen, schijf, internet (en de videokaart) met grafiekjes.
+- Prestaties: processor, geheugen, schijf, internet (en de videokaart) met grafiekjes, en wat er in je computer zit
+  (zoals in Windows: naam van de processor, kernen, snelheid, geheugen, schijf, videokaart).
 - Opstarten: programma's die vanzelf meestarten aan- of uitzetten.
 - Details: alles wat draait, ook losse processen (voor wie helpt). Zoeken, sorteren, en beëindigen wat van jou is.
 Bovenaan staat in gewone woorden hoe het gaat, met een tip als het druk is.
@@ -25,13 +26,14 @@ from pathlib import Path
 
 sys.path.insert(0, "/usr/lib/bugos/python")
 
+import bugos_hardware as bh  # noqa: E402
 import bugos_tasks as bt  # noqa: E402
 from bugos_tasks_ui import (  # noqa: E402
     GESCHIEDENIS, REGEL_ROL, Klusdraad, Meetdraad, MeetKaart, OpstartRij, Plooi,
     HeldKaart, ProcesFilter, ProcesModel, ProcesTabel, RingKaart, Status, TOTAAL, TaakRij, stijl,
 )
 from bugos_ui import (  # noqa: E402
-    ActieBalk, Knop, Pagina, Schuif, Venster, Zoekveld, label, lijn, maak_app, px, sectie, t,
+    ActieBalk, Kaart, Knop, Pagina, Schuif, Venster, Zoekveld, label, lijn, maak_app, px, sectie, t,
     uitvoeren, vraag_ja,
 )
 from PySide6.QtCore import QEvent, Qt, QTimer  # noqa: E402
@@ -181,12 +183,119 @@ class Taakbeheer(Venster):
         self.kaart_internet = MeetKaart(t("Internet", "Internet"), None)
         self.kaart_video = MeetKaart(t("Videokaart", "Graphics card"))
         self.kaart_video.hide()
+        # What is in this computer: read once (it does not change while the computer runs), see bugos_hardware.
+        self.hw = bh.hardware()
+        p.lay.addWidget(self.maak_over())
+        p.lay.addSpacing(6)
+        self.kaart_processor.zet_apparaat(self.hw.cpu.name)
+        schijf = self.hw.disk
+        self.kaart_schijf.zet_apparaat(schijf.model)
+        if self.hw.gpus:
+            self.kaart_video.zet_apparaat(self.hw.gpus[0].full_name)
         # Drie kaarten op een rij; past dat niet (150 %, grote letters), dan twee (R13).
         self.meet_plooi = Plooi([self.kaart_processor, self.kaart_geheugen, self.kaart_schijf, self.kaart_internet,
                                  self.kaart_video], 3)
         p.lay.addWidget(self.meet_plooi)
         p.klaar()
         return p
+
+    def specs(self) -> list[tuple[str, str]]:
+        """The short list of what is in this computer (the card at the top of Performance, and Copy)."""
+        hw = self.hw
+        cpu = hw.cpu
+        kernen = t(f"{cpu.cores} kernen, {cpu.threads} threads", f"{cpu.cores} cores, {cpu.threads} threads")
+        schijf = hw.disk
+        soort = {"nvme": "SSD (NVMe)", "ssd": "SSD", "hdd": t("harde schijf", "hard disk"), "usb": "USB",
+                 "mmc": "eMMC"}.get(schijf.kind, "")
+        opslag = " · ".join(x for x in (bt.maat(schijf.size) if schijf.size else "", soort, schijf.model) if x)
+        return [
+            (t("Processor", "Processor"), " · ".join(x for x in (cpu.name, kernen) if x)),
+            (t("Geheugen", "Memory"), bt.maat(hw.memory_total) if hw.memory_total else ""),
+            (t("Videokaart", "Graphics card"), ", ".join(g.full_name for g in hw.gpus)),
+            (t("Opslag", "Storage"), opslag),
+            (t("Systeem", "System"), hw.version),
+        ]
+
+    def maak_over(self) -> Kaart:
+        """'About this computer': the model and the parts in one card, with Copy (handy when someone helps you)."""
+        kaart = Kaart(marge=22, ruimte=8)
+        kop = QHBoxLayout()
+        kop.addWidget(label(self.hw.model or t("Deze computer", "This computer"), "kop3"), 1)
+        kopieer = Knop(t("Kopiëren", "Copy"), "rand")
+        kopieer.setToolTip(t("De gegevens van deze computer kopiëren, om te plakken als iemand je helpt",
+                             "Copy the details of this computer, to paste when someone helps you"))
+        kopieer.clicked.connect(self.kopieer_specs)
+        kop.addWidget(kopieer, 0, Qt.AlignmentFlag.AlignTop)
+        kaart.lay.addLayout(kop)
+        rooster = QGridLayout()
+        rooster.setHorizontalSpacing(20)
+        rooster.setVerticalSpacing(4)
+        rooster.setColumnStretch(1, 1)
+        for i, (naam, waarde) in enumerate((n, w) for n, w in self.specs() if w):
+            rooster.addWidget(label(naam, "klein", wrap=False), i, 0, Qt.AlignmentFlag.AlignTop)
+            rechts = label(waarde, "klein")
+            rechts.setProperty("sterk", True)
+            rechts.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            rooster.addWidget(rechts, i, 1)
+        kaart.lay.addLayout(rooster)
+        self.over_kaart = kaart
+        return kaart
+
+    def kopieer_specs(self) -> None:
+        regels = [self.hw.model] if self.hw.model else []
+        regels += [f"{naam}: {waarde}" for naam, waarde in self.specs() if waarde]
+        QApplication.clipboard().setText("\n".join(regels))
+
+    def vul_gegevens(self, m: dict) -> None:
+        """The facts under the graphs, like Windows. Speed, up time and free memory change, so on every measurement."""
+        cpu = self.hw.cpu
+        speed = bh.cpu_speed_mhz()
+        self.kaart_processor.zet_gegevens([
+            (t("Snelheid", "Speed"), bh.ghz(speed) if speed else ""),
+            (t("Basissnelheid", "Base speed"), bh.ghz(cpu.base_mhz) if cpu.base_mhz else ""),
+            (t("Hoogste snelheid", "Maximum speed"), bh.ghz(cpu.max_mhz) if cpu.max_mhz else ""),
+            (t("Kernen", "Cores"), str(cpu.cores)),
+            (t("Logische processors", "Logical processors"), str(cpu.threads)),
+            (t("Processorvoeten", "Sockets"), str(cpu.sockets) if cpu.sockets > 1 else ""),
+            (t("L3-cache", "L3 cache"), bt.maat(cpu.cache_l3) if cpu.cache_l3 else ""),
+            (t("Virtualisatie", "Virtualization"), t("Aan", "On") if cpu.virtualization else t("Uit", "Off")),
+            (t("Processen", "Processes"), str(len(m.get("processen", []))) if m.get("processen") else ""),
+            (t("Actief sinds", "Up time"), bh.uptime_text(bh.uptime_seconds())),
+        ])
+        mem = bh.memory_info()
+        self.kaart_geheugen.zet_gegevens([
+            (t("Beschikbaar", "Available"), bt.maat(mem["available"])),
+            (t("In cache", "Cached"), bt.maat(mem["cached"])),
+            (t("Wisselgeheugen", "Swap"), t(f"{bt.maat(mem['swap_total'] - mem['swap_free'])} van {bt.maat(mem['swap_total'])}",
+                                            f"{bt.maat(mem['swap_total'] - mem['swap_free'])} of {bt.maat(mem['swap_total'])}")
+             if mem["swap_total"] else ""),
+            (t("Totaal", "Total"), bt.maat(mem["total"])),
+        ])
+        schijf = self.hw.disk
+        try:
+            vrij = shutil.disk_usage(Path.home()).free
+        except OSError:
+            vrij = 0
+        self.kaart_schijf.zet_gegevens([
+            (t("Soort", "Type"), {"nvme": "SSD (NVMe)", "ssd": "SSD", "hdd": t("Harde schijf", "Hard disk"),
+                                  "usb": "USB", "mmc": "eMMC"}.get(schijf.kind, "")),
+            (t("Capaciteit", "Capacity"), bt.maat(schijf.size) if schijf.size else ""),
+            (t("Vrij", "Free"), bt.maat(vrij) if vrij else ""),
+        ])
+        net = bh.network_info()
+        self.kaart_internet.zet_apparaat(t("Wifi", "Wi-Fi") if net.wireless else ("Ethernet" if net.adapter else ""))
+        self.kaart_internet.zet_gegevens([
+            (t("Adapter", "Adapter"), net.adapter),
+            (t("IPv4-adres", "IPv4 address"), net.ipv4),
+        ])
+        if self.hw.gpus and not self.kaart_video.isHidden():
+            g = self.hw.gpus[0]
+            import bugos_drivers   # noqa: PLC0415
+            versie = bugos_drivers.nvidia_version() if g.driver == "nvidia" else ""
+            self.kaart_video.zet_gegevens([
+                (t("Stuurprogramma", "Driver"), " ".join(x for x in (g.driver, versie) if x)),
+                (t("Videogeheugen", "Video memory"), bt.maat(g.memory) if g.memory else ""),
+            ])
 
     def maak_opstarten(self) -> Pagina:
         p = Pagina("",
@@ -519,6 +628,8 @@ class Taakbeheer(Venster):
                 self.kaart_video.show()
                 self.meet_plooi.herschik()
             self.kaart_video.zet(f"{m['videokaart']:.0f}%", t("bezig", "busy"), m["videokaart"])
+        if self.huidige() == "prestaties":
+            self.vul_gegevens(m)
         self.meet_plooi.bijwerken()
         # programma's
         self.werk_lijst_bij(self.apps_lay, self.rijen, [x for x in taken if x.soort == "app"], self.geen_apps)

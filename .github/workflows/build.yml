@@ -116,6 +116,8 @@ jobs:
           QT_QPA_PLATFORM=offscreen /usr/bin/python3 tools/test_kiezer.py
       - name: Taakbeheer testen (meten, groeperen, opstarten; met een nep-/proc)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_task_manager.py
+      - name: Test hardware facts (Task manager > Performance)
+        run: python3 tools/test_hardware.py
       # 'Toon in map' (Firefox, Chrome, VS Code, KDE-apps, het portaal): BugOS Bestanden als org.freedesktop.FileManager1.
       # De test start een eigen D-Bus (dbus-run-session) en praat er met busctl tegen; dbus staat er al voor de schil,
       # maar zo werkt deze stap ook als de volgorde ooit verandert.

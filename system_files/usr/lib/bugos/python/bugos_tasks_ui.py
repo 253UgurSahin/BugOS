@@ -198,6 +198,7 @@ QTreeView#processen QHeaderView::section {{ background: {K['vlak']}; color: {K['
   border-bottom: 1px solid {K['rand']}; padding: 8px 8px; font-size: 13px; font-weight: 600; }}
 QTreeView#processen QHeaderView::section:hover {{ color: {K['tekst']}; }}
 QPushButton#balkknop:disabled {{ color: {K['tekst3']}; }}
+QLabel[sterk="true"] {{ color: {K['tekst']}; }}
 """)
 
 
@@ -268,11 +269,15 @@ class Grafiek(QWidget):
 
 
 class MeetKaart(Kaart):
-    """Een kaart op 'Prestaties': naam, groot getal, uitleg en een grafiekje."""
+    """Een kaart op 'Prestaties': naam, groot getal, uitleg en een grafiekje. Daaronder, zoals in Windows, wat er in
+    de computer zit: het onderdeel (apparaat, bv. 'AMD Ryzen 7 5800X') en een paar gegevens (zet_gegevens)."""
 
     def __init__(self, naam: str, maximum: float | None = 100.0):
         super().__init__(marge=22, ruimte=4)
         self.lay.addWidget(label(naam, "kop3", wrap=False))
+        self.apparaat = label("", "klein")   # the name of the part; wraps, a long processor name never widens the card
+        self.apparaat.hide()
+        self.lay.addWidget(self.apparaat)
         self.waarde = label("–", "kop2", wrap=False)
         self.uitleg = label("", "klein", wrap=False)
         self.lay.addWidget(self.waarde)
@@ -280,11 +285,44 @@ class MeetKaart(Kaart):
         self.lay.addSpacing(8)
         self.grafiek = Grafiek(maximum)
         self.lay.addWidget(self.grafiek)
+        self.gegevens = QGridLayout()
+        self.gegevens.setContentsMargins(0, 10, 0, 0)
+        self.gegevens.setHorizontalSpacing(16)
+        self.gegevens.setVerticalSpacing(4)
+        self.gegevens.setColumnStretch(1, 1)
+        self.lay.addLayout(self.gegevens)
+        self.lay.addStretch(1)   # cards in one row are equally tall: everything stays at the top
+        self._regels: dict[str, QLabel] = {}
 
     def zet(self, waarde: str, uitleg: str, punt: float) -> None:
         self.waarde.setText(waarde)
         self.uitleg.setText(uitleg)
         self.grafiek.voeg_toe(punt)
+
+    def zet_apparaat(self, naam: str) -> None:
+        self.apparaat.setText(naam)
+        self.apparaat.setVisible(bool(naam))
+
+    def zet_gegevens(self, regels: list[tuple[str, str]]) -> None:
+        """Name and value per line, like the facts under a graph in Windows ('Cores 8', 'Speed 3.80 GHz'). Lines
+        without a value are left out. Existing lines only change their text (this runs every second)."""
+        regels = [(n, w) for n, w in regels if w]
+        if list(self._regels) != [n for n, _ in regels]:
+            while self.gegevens.count():
+                w = self.gegevens.takeAt(0).widget()
+                if w is not None:
+                    w.deleteLater()
+            self._regels = {}
+            for i, (naam, _w) in enumerate(regels):
+                links = label(naam, "klein", wrap=False)
+                rechts = label("", "klein")
+                rechts.setProperty("sterk", True)
+                self.gegevens.addWidget(links, i, 0, Qt.AlignmentFlag.AlignTop)
+                self.gegevens.addWidget(rechts, i, 1)
+                self._regels[naam] = rechts
+        for naam, waarde in regels:
+            if self._regels[naam].text() != waarde:
+                self._regels[naam].setText(waarde)
 
 
 def meter_kleur(naam: str) -> QColor:
