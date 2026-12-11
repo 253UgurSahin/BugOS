@@ -141,6 +141,10 @@ node tools/wallpaper/make.js achtergronden
   in red on a soft red tile, the title and text, and the app's buttons as a bar along the bottom, equally wide. The
   notification centre groups them per app (newest app first) on soft tiles, with Do not disturb as a switch and
   Clear all in red at the bottom.
+- **Files: columns** (December 2026, an option next to the tiles, which stay the default): every folder is a column
+  and the folder you choose opens in the next column, so the whole path stands side by side; at the end, a preview
+  of the chosen file. Rows are 30 px with a small folder or paper, the folders on the way are the same calm grey as
+  a chosen tile, and a thin line separates the columns. The choice is kept per account.
 - **Only what needs attention gets color.** If everything is fine, it stays calm gray with a
   small green dot. A problem turns orange or red, with a button that fixes it.
 - **No emoji** in apps and on the website. Real icons are fine.

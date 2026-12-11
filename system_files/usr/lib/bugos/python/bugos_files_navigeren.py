@@ -247,6 +247,9 @@ class Navigeren:
         bron = self.model.setRootPath(str(pad))
         self.lijst.setRootIndex(self.sorteer.mapFromSource(bron))
         self.lijst.scrollToTop()
+        # The columns start at this folder too (a click in a column opens the next one beside it).
+        self.kolommen.selectionModel().clear()
+        self.kolommen.setRootIndex(self.sorteer.mapFromSource(bron))
         self.voorbeelden.vergeet()
         self.bouw_pad()
         self.markeer_zijbalk()

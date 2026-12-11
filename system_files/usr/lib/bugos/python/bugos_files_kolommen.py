@@ -1,0 +1,321 @@
+"""The column view of Files, like the Finder on a Mac: every folder is a column, the folder you click opens in the
+next column to the right of it, so the whole path stands side by side instead of in tabs. At the end, a preview of
+the chosen file.
+
+An option next to the tiles (the two buttons at the top right of the window); the tiles stay the default. The choice
+is kept in ~/.config/bugos/bestanden-weergave ("tegels" or "kolommen").
+
+The columns show the same model as the tiles (the Sorteerder over a QFileSystemModel): sorting and searching work the
+same, and every action (open, copy, rename, delete, the right-click menu) goes through the window's own code via
+gekozen() and weergave() in bugos_files_venster."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from bugos_drives import mooie_maat
+from bugos_files_plekken import AFBEELDING, PAD_ROL, SOORTEN, plek_namen, toon_naam
+from bugos_files_tegels import Voorbeelden, teken_map, teken_papier
+from bugos_ui import K, label, lijn_pixmap, px, schaal_css, t
+from PySide6.QtCore import (
+    QLocale,
+    QMimeDatabase,
+    QModelIndex,
+    QPoint,
+    QPointF,
+    QRectF,
+    QSize,
+    Qt,
+    Signal,
+)
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetrics,
+    QImageReader,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+)
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QColumnView,
+    QLabel,
+    QSizePolicy,
+    QStyle,
+    QStyledItemDelegate,
+    QVBoxLayout,
+    QWidget,
+)
+
+WEERGAVEN = ("tegels", "kolommen")
+BEELDEN = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".svg", ".heic", ".avif", ".tif", ".tiff"}
+
+
+def _weergave_pad() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos" / "bestanden-weergave"
+
+
+def lees_weergave() -> str:
+    """'tegels' (the default) or 'kolommen'."""
+    try:
+        w = _weergave_pad().read_text(encoding="utf-8").strip()
+    except OSError:
+        return "tegels"
+    return w if w in WEERGAVEN else "tegels"
+
+
+def bewaar_weergave(weergave: str) -> None:
+    if weergave not in WEERGAVEN:
+        return
+    pad = _weergave_pad()
+    try:
+        pad.parent.mkdir(parents=True, exist_ok=True)
+        tijdelijk = pad.with_name(pad.name + ".nieuw")
+        tijdelijk.write_text(weergave + "\n", encoding="utf-8")
+        tijdelijk.replace(pad)
+    except OSError:
+        pass   # not kept: the next window starts with the tiles, nothing worse
+
+
+class Voorbeeld(QWidget):
+    """The last column: a picture of the chosen file (the photo itself, or its icon), its name, kind, size and date."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setObjectName("kolom_voorbeeld")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(px(16), px(20), px(16), px(16))
+        lay.setSpacing(px(6))
+        self.beeld = QLabel()
+        self.beeld.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.beeld.setFixedSize(px(200), px(150))
+        self.naam = label("", "kop3")
+        self.naam.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.naam.setWordWrap(True)
+        self.info = label("", "sub")
+        self.info.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.info.setWordWrap(True)
+        lay.addWidget(self.beeld, 0, Qt.AlignmentFlag.AlignHCenter)
+        lay.addWidget(self.naam)
+        lay.addWidget(self.info)
+        lay.addStretch(1)
+        self.setMinimumWidth(px(240))
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self._mime = QMimeDatabase()
+
+    def toon(self, pad: Path) -> None:
+        pm = QPixmap()
+        if pad.suffix.lower() in BEELDEN:
+            lezer = QImageReader(str(pad))
+            lezer.setAutoTransform(True)
+            maat = lezer.size()
+            if maat.isValid() and maat.width() > 0 and maat.height() > 0:
+                lezer.setScaledSize(maat.scaled(self.beeld.size() * 2, Qt.AspectRatioMode.KeepAspectRatio))
+            beeld = lezer.read()
+            if not beeld.isNull():
+                pm = QPixmap.fromImage(beeld)
+                pm.setDevicePixelRatio(2)
+        if pm.isNull():
+            pm = plaatje(str(pad), px(120))
+        self.beeld.setPixmap(pm)
+        self.naam.setText(pad.name)
+        try:
+            st = pad.stat()
+        except OSError:
+            self.info.setText("")
+            return
+        soort = self._mime.mimeTypeForFile(str(pad)).comment()
+        datum = QLocale().toString(_datum(st.st_mtime), QLocale.FormatType.LongFormat)
+        self.info.setText(f"{soort} · {mooie_maat(st.st_size)}\n{datum}")
+
+
+def _datum(tijd: float):
+    from PySide6.QtCore import QDateTime
+    return QDateTime.fromSecsSinceEpoch(int(tijd)).date()
+
+
+def stijl() -> str:
+    """The columns: one calm surface, a thin line between the columns, no frame."""
+    return schaal_css(f"""
+QColumnView#kolommen {{ background: transparent; border: none; outline: 0; }}
+QColumnView#kolommen QListView {{ background: transparent; border: none; border-right: 1px solid {K['rand']};
+    outline: 0; padding: 4px 4px; }}
+QWidget#kolom_voorbeeld {{ background: transparent; }}
+""")
+
+
+def teken_blaadje(p: QPainter, r: QRectF, ext: str) -> None:
+    """A small paper for a row (14 x 18): a thin outline with a folded corner and a coloured strip for the kind.
+    The big paper of the tiles has lines and a label that turn to mush at this size."""
+    kleur = SOORTEN.get(ext, ("#8A8F9A", "tekst"))[0]
+    hoek = r.width() * 0.36
+    blad = QPainterPath()
+    blad.moveTo(r.left() + 2, r.top())
+    blad.lineTo(r.right() - hoek, r.top())
+    blad.lineTo(r.right(), r.top() + hoek)
+    blad.lineTo(r.right(), r.bottom() - 2)
+    blad.quadTo(r.right(), r.bottom(), r.right() - 2, r.bottom())
+    blad.lineTo(r.left() + 2, r.bottom())
+    blad.quadTo(r.left(), r.bottom(), r.left(), r.bottom() - 2)
+    blad.lineTo(r.left(), r.top() + 2)
+    blad.quadTo(r.left(), r.top(), r.left() + 2, r.top())
+    p.save()
+    p.fillPath(blad, QColor(K["vlak"]))
+    p.setPen(QPen(QColor(K["tekst3"]), 1.0))
+    p.drawPath(blad)
+    p.drawPolyline([QPointF(r.right() - hoek, r.top()), QPointF(r.right() - hoek, r.top() + hoek),
+                    QPointF(r.right(), r.top() + hoek)])
+    strook = QPainterPath()
+    strook.addRoundedRect(QRectF(r.left() + 3, r.bottom() - 6, r.width() - 6, 3), 1.2, 1.2)
+    p.fillPath(strook, QColor(kleur))
+    p.restore()
+
+
+def plaatje(pad: str, maat: int) -> QPixmap:
+    """A folder or paper drawn at maat x maat, for the preview of something that is not a photo."""
+    dpr = 2
+    pm = QPixmap(maat * dpr, maat * dpr)
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    if os.path.isdir(pad):
+        teken_map(p, QRectF(maat * 0.1, maat * 0.18, maat * 0.8, maat * 0.63))
+    else:
+        teken_papier(p, QRectF(maat * 0.22, maat * 0.08, maat * 0.56, maat * 0.74), Path(pad).suffix.lower().lstrip("."))
+    p.end()
+    return pm
+
+
+class RijTekenaar(QStyledItemDelegate):
+    """One row in a column: a small folder or paper (or the photo itself), the name, and an arrow after a folder.
+
+    The chosen row is the same calm grey as a chosen tile; the rows that make up the path to the last column keep
+    that grey, so you can always see where you came from."""
+
+    HOOGTE = 30
+
+    def __init__(self, voorbeelden: Voorbeelden) -> None:
+        super().__init__()
+        self.voorbeelden = voorbeelden
+        self.namen = plek_namen()
+        self.pad_nu = ""   # the path of the current row: the folders on the way to it stay grey
+
+    def sizeHint(self, _optie, _index) -> QSize:  # noqa: N802
+        return QSize(px(200), px(self.HOOGTE))
+
+    def paint(self, p: QPainter, optie, index) -> None:
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        r = QRectF(optie.rect).adjusted(2, 1, -2, -1)
+        pad = index.data(PAD_ROL) or ""
+        is_map = os.path.isdir(pad)
+        op_pad = is_map and bool(self.pad_nu) and (self.pad_nu + "/").startswith(pad.rstrip("/") + "/")
+        gekozen = bool(optie.state & QStyle.StateFlag.State_Selected) or op_pad
+        boven = bool(optie.state & QStyle.StateFlag.State_MouseOver)
+        if gekozen or boven:
+            vak = QPainterPath()
+            vak.addRoundedRect(r, 8, 8)
+            p.fillPath(vak, QColor(K["knop_hover"] if gekozen else K["knop"]))
+        icoon = QRectF(r.left() + 8, r.center().y() - 9, 20, 18)
+        if is_map:
+            teken_map(p, QRectF(icoon.left(), icoon.top() + 1.5, 20, 15.5))
+        else:
+            voorbeeld = self.voorbeelden.pixmap(pad) if Path(pad).suffix.lower() in AFBEELDING else None
+            if voorbeeld is not None and not voorbeeld.isNull():
+                maat = voorbeeld.size().scaled(QSize(20, 18), Qt.AspectRatioMode.KeepAspectRatio)
+                doel = QRectF(0, 0, maat.width(), maat.height())
+                doel.moveCenter(icoon.center())
+                rond = QPainterPath()
+                rond.addRoundedRect(doel, 3, 3)
+                p.setClipPath(rond)
+                p.drawPixmap(doel, voorbeeld, QRectF(voorbeeld.rect()))
+                p.setClipping(False)
+            else:
+                papier = QRectF(0, 0, 14, 18)
+                papier.moveCenter(icoon.center())
+                teken_blaadje(p, papier, Path(pad).suffix.lower().lstrip("."))
+        naam = self.namen.get(pad) if is_map else None
+        naam = naam or toon_naam(index.data(Qt.ItemDataRole.DisplayRole) or Path(pad).name, is_map)
+        f = QFont(optie.font)
+        f.setPixelSize(px(13))
+        if gekozen:
+            f.setWeight(QFont.Weight.DemiBold)
+        p.setFont(f)
+        rechts = r.right() - (24 if is_map else 8)
+        tekst_r = QRectF(icoon.right() + 10, r.top(), rechts - icoon.right() - 10, r.height())
+        p.setPen(QColor(K["tekst"]))
+        p.drawText(tekst_r, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                   QFontMetrics(f).elidedText(naam, Qt.TextElideMode.ElideMiddle, int(tekst_r.width())))
+        if is_map:
+            dpr = p.device().devicePixelRatioF() if p.device() else 1.0
+            pm = lijn_pixmap("rechts", QColor(K["tekst3"]), int(14 * dpr), 1.5)
+            p.drawPixmap(QRectF(r.right() - 20, r.center().y() - 7, 14, 14), pm, QRectF(pm.rect()))
+        p.restore()
+
+
+class Kolommen(QColumnView):
+    """The columns. menu_gevraagd: the right mouse button (or the Menu key) somewhere in a column, in the coordinates
+    of this view's viewport, like customContextMenuRequested of the tiles."""
+
+    menu_gevraagd = Signal(QPoint)
+
+    def __init__(self, voorbeelden: Voorbeelden | None = None) -> None:
+        super().__init__()
+        self.setObjectName("kolommen")
+        self.tekenaar = RijTekenaar(voorbeelden or Voorbeelden())
+        self.tekenaar.voorbeelden.bijgewerkt.connect(self._ververs_kolommen)
+        self.setStyleSheet(stijl())
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.setResizeGripsVisible(False)
+        self.setColumnWidths([px(210)] * 32)
+        self.setDragEnabled(True)
+        self.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
+        self.voorbeeld = Voorbeeld()
+        self.setPreviewWidget(self.voorbeeld)
+        self.updatePreviewWidget.connect(self._voorbeeld)
+
+    def setSelectionModel(self, model) -> None:  # noqa: N802
+        super().setSelectionModel(model)
+        model.currentChanged.connect(self._huidig)
+
+    def _huidig(self, index: QModelIndex, _vorige: QModelIndex | None = None) -> None:
+        self.tekenaar.pad_nu = index.data(PAD_ROL) or ""
+        self._ververs_kolommen()
+
+    def createColumn(self, index: QModelIndex):  # noqa: N802
+        kolom = super().createColumn(index)
+        kolom.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        kolom.customContextMenuRequested.connect(
+            lambda punt, k=kolom: self.menu_gevraagd.emit(k.viewport().mapTo(self.viewport(), punt)))
+        if self.selectionModel() is not None and kolom.selectionModel() is not self.selectionModel():
+            # Every column shares the view's selection: what you choose in a deeper column is what the window acts
+            # on (and is drawn as chosen); Qt only does this for the first column.
+            kolom.setSelectionModel(self.selectionModel())
+        kolom.setItemDelegate(self.tekenaar)
+        kolom.setUniformItemSizes(True)
+        kolom.setMouseTracking(True)
+        kolom.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        kolom.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        kolom.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        return kolom
+
+    def _ververs_kolommen(self) -> None:
+        """A photo's thumbnail is ready: draw the columns again."""
+        for kolom in self.findChildren(QAbstractItemView):
+            kolom.viewport().update()
+
+    def _voorbeeld(self, index: QModelIndex) -> None:
+        pad = index.data(PAD_ROL)
+        if pad:
+            self.voorbeeld.toon(Path(pad))
+
+
+def kolom_uitleg() -> tuple[str, str]:
+    """The tooltips of the two buttons."""
+    return t("Tegels", "Tiles"), t("Kolommen: elke map naast de vorige", "Columns: every folder next to the last")

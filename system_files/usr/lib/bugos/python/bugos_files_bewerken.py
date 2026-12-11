@@ -145,12 +145,13 @@ class Bewerken:
             a.setEnabled(aan)
             return a
 
-        index = self.lijst.indexAt(punt) if punt is not None and self.stapel.currentWidget() is self.lijst \
+        weergave = self.weergave()   # the tiles or the columns
+        index = weergave.indexAt(punt) if punt is not None and self.stapel.currentWidget() is weergave \
             else QModelIndex()
-        sel = self.lijst.selectionModel()
+        sel = weergave.selectionModel()
         if index.isValid() and sel is not None and not sel.isSelected(index):
             # Rechts op een tegel die niet gekozen was: alleen die (zoals Windows), niet ook de vorige keuze.
-            self.lijst.setCurrentIndex(index)
+            weergave.setCurrentIndex(index)
         if index.isValid() or (toetsenbord and punt is not None):
             gekozen = self.gekozen()
         else:
@@ -221,7 +222,7 @@ class Bewerken:
             return
         m = self.maak_menu(punt, toetsenbord)
         if globaal is None:
-            globaal = self.lijst.viewport().mapToGlobal(punt if punt is not None else QPoint(0, 0))
+            globaal = self.weergave().viewport().mapToGlobal(punt if punt is not None else QPoint(0, 0))
         m.exec(globaal)
         self.focus_terug()
 

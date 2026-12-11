@@ -446,6 +446,18 @@ class Sorteerder(QSortFilterProxyModel):
             self.zoek = zoeksleutel(tekst.strip())
             self.invalidateFilter()
 
+    def hasChildren(self, ouder: QModelIndex | None = None) -> bool:  # noqa: N802
+        """A folder always counts as having children, even when it is empty or still loading: the column view
+        then gives it its own (empty) column instead of showing the folder as a preview, like the Finder does."""
+        if ouder is None:
+            ouder = QModelIndex()
+        if ouder.isValid():
+            bron = self.sourceModel()
+            bron_idx = self.mapToSource(ouder)
+            if bron is not None and bron_idx.isValid() and bron.isDir(bron_idx):
+                return True
+        return super().hasChildren(ouder)
+
     def filterAcceptsRow(self, rij: int, ouder: QModelIndex) -> bool:  # noqa: N802
         if not self.zoek:
             return True

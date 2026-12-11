@@ -1163,6 +1163,58 @@ _gevonden = [Path(venster.sorteer.index(i, 0, venster.lijst.rootIndex()).data(b.
              for i in range(venster.sorteer.rowCount(venster.lijst.rootIndex()))]
 klopt(_gevonden == ["Pictures"], f"zoeken op 'afbeel' vindt Pictures ({_gevonden})")
 venster.zoek.clear()
+# Column view (like the Finder on a Mac): an option next to the tiles, kept for the next window.
+from PySide6.QtCore import QPoint  # noqa: E402
+from PySide6.QtWidgets import QListView  # noqa: E402
+
+from bugos_files_plekken import PAD_ROL  # noqa: E402
+
+(docs / "map" / "binnen.txt").write_text("hallo")
+venster.ga_naar(docs)
+for _ in range(50):
+    app.processEvents()
+klopt(venster.stapel.currentWidget() is venster.lijst and venster.weergave_keuze.nummer() == 0,
+      "view: tiles by default")
+venster.weergave_keuze.knoppen[1].click()
+for _ in range(50):
+    app.processEvents()
+_kfile = TMP / "thuis" / ".config" / "bugos" / "bestanden-weergave"
+klopt(venster.stapel.currentWidget() is venster.kolommen and _kfile.read_text().strip() == "kolommen",
+      "view: the columns button shows the columns and keeps the choice")
+klopt(venster.kolommen.rootIndex().data(PAD_ROL) == str(docs), "columns: the first column is the open folder")
+venster.selecteer(docs / "map")
+for _ in range(80):
+    app.processEvents()
+_kol = [k.rootIndex().data(PAD_ROL) for k in venster.kolommen.findChildren(QListView)]
+klopt(venster.gekozen() == [docs / "map"] and str(docs / "map") in _kol,
+      f"columns: choosing a folder opens it in the next column ({_kol[-3:]}, {venster.gekozen()})")
+klopt(all(k.selectionModel() is venster.kolommen.selectionModel() for k in venster.kolommen.findChildren(QListView)
+          if k.model() is not None),
+      "columns: every column shares the window's selection")
+(docs / "leeg_map").mkdir()
+for _ in range(50):
+    app.processEvents()
+_leeg_idx = venster.sorteer.mapFromSource(venster.model.index(str(docs / "leeg_map")))
+klopt(_leeg_idx.isValid() and venster.sorteer.hasChildren(_leeg_idx), "columns: an empty folder still gets its own column")
+(docs / "leeg_map").rmdir()
+_menu = venster.maak_menu(QPoint(5, 5), toetsenbord=True)
+klopt(len(_menu.actions()) > 3, f"columns: the right-click menu works the same ({len(_menu.actions())} items)")
+if os.environ.get("BUGOS_FILES_FOTO"):
+    venster.resize(1100, 640)
+    for _ in range(30):
+        app.processEvents()
+    venster.grab().save(os.environ["BUGOS_FILES_FOTO"])
+_tweede = b.Bestanden(docs)
+for _ in range(30):
+    app.processEvents()
+klopt(_tweede.stapel.currentWidget() is _tweede.kolommen, "view: a new window opens with the columns again")
+_tweede.close()
+venster.weergave_keuze.knoppen[0].click()
+for _ in range(30):
+    app.processEvents()
+klopt(venster.stapel.currentWidget() is venster.lijst and _kfile.read_text().strip() == "tegels",
+      "view: back to the tiles")
+
 _leeg = thuis / "Agenda"
 venster.ga_naar(_leeg)
 for _ in range(80):

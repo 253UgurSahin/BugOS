@@ -21,6 +21,7 @@ from bugos_files_onderdelen import RechtsKlik, Zoekbalk, stijl
 from bugos_files_navigeren import Navigeren
 from bugos_files_bewerken import Bewerken, eigen_opener, laat_klembord_los
 from bugos_files_computer import Computer
+from bugos_files_kolommen import Kolommen, bewaar_weergave, kolom_uitleg, lees_weergave
 from bugos_files_schijven import Schijven
 from PySide6.QtCore import QDir, QEvent, QPoint, QRect, QRectF, QSize, Qt, QThreadPool, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QKeySequence, QPainter, QPixmap, QShortcut, QStandardItemModel
@@ -157,6 +158,20 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
             k.setToolTip(k.toolTip() or k.text())
             self.rechts.addWidget(k)
         self.plak_knop.hide()
+        # Tiles or columns (like the Finder on a Mac), at the far right. Tiles are the default.
+        from bugos_ui import lijn_icoon
+        from bugos_widgets import Segment
+        self.kolom_modus = lees_weergave() == "kolommen"
+        self.weergave_keuze = Segment(["", ""], 1 if self.kolom_modus else 0, t("Weergave", "View"))
+        self.weergave_keuze.setObjectName("segment")
+        for k, ic, tip in zip(self.weergave_keuze.knoppen, ("apps", "kolommen"), kolom_uitleg()):
+            k.setIcon(lijn_icoon(ic, "tekst2", 18, gekozen="tekst"))
+            k.setIconSize(QSize(18, 18))
+            k.setToolTip(tip)
+            k.setAccessibleName(tip)
+            k.setFixedSize(px(34), HOOGTE - 4)
+        self.weergave_keuze.gekozen.connect(lambda i: self.zet_weergave("kolommen" if i == 1 else "tegels"))
+        self.rechts.addWidget(self.weergave_keuze)
         # Everything else is in the ≡ menu, with its shortcut.
         self.app_menu.aboutToShow.connect(self.vul_app_menu)
 
@@ -207,6 +222,15 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         self.lijst.pressed.connect(self._muis_gedrukt)
         self.lijst.clicked.connect(self._muis_gedrukt)   # ook bij loslaten: een trage Ctrl+klik (U528)
         self.voorbeelden.bijgewerkt.connect(self.lijst.viewport().update)
+
+        # The columns: the same model, and every action through the same code (weergave(), gekozen()).
+        self.kolommen = Kolommen(self.voorbeelden)
+        self.kolommen.setModel(self.sorteer)
+        self.kolommen.selectionModel().selectionChanged.connect(lambda *_: self.ververs_staat())
+        self.kolommen.activated.connect(self.geactiveerd)
+        self.kolommen.pressed.connect(self._muis_gedrukt)
+        self.kolommen.clicked.connect(self._muis_gedrukt)
+        self.kolommen.menu_gevraagd.connect(lambda punt: self.menu(punt))
         self.model.directoryLoaded.connect(lambda _p: self.ververs_staat())
         self.sorteer.rowsInserted.connect(lambda *_: self.ververs_staat())
         self.sorteer.rowsRemoved.connect(lambda *_: self.ververs_staat())
@@ -250,6 +274,7 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         self.computer.setWidget(binnen)
         self.stapel = QStackedWidget()
         self.stapel.addWidget(self.lijst)
+        self.stapel.addWidget(self.kolommen)
         self.stapel.addWidget(self.leeg)
         self.stapel.addWidget(self.computer)
         rechts.addWidget(self.stapel, 1)
@@ -263,7 +288,7 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         self.keuzebalk.knop("weg", "prullenbak", t("Weggooien", "Delete"), self.weggooien)
         self.keuzebalk.knop("terugzetten", "terug", t("Zet terug", "Restore"), self.zet_terug)
         self.keuzebalk.klaar()
-        self.keuzebalk.gesloten.connect(self.lijst.clearSelection)
+        self.keuzebalk.gesloten.connect(lambda: self.weergave().clearSelection())
         QApplication.clipboard().dataChanged.connect(self.ververs_plak)
 
         # sneltoetsen, net als in Windows
@@ -296,6 +321,8 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
 
     # ----------------------------------------------------------- inhoud
     def ververs_staat(self) -> None:
+        # Tiles or columns: only in a folder (the trash and This computer have their own view).
+        self.weergave_keuze.setVisible(not self.in_prullenbak and not self.in_computer)
         if self.in_computer:
             # Vroeger stond hier 'Niets aangesloten' direct onder de titel: dat las als 'deze computer heeft niets'
             # (C-09a). Of er een USB-stick in zit, zegt nu alleen het kopje 'USB-sticks en schijven' onderaan; hier
@@ -334,7 +361,7 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
             self.leeg_sub.setText(sub)
             self.stapel.setCurrentWidget(self.leeg)
         else:
-            self.stapel.setCurrentWidget(self.lijst)
+            self.stapel.setCurrentWidget(self.weergave())
         woord = t("ding" if aantal == 1 else "dingen", "item" if aantal == 1 else "items")
         delen = [f"{aantal} {woord}"]
         if gekozen:
@@ -479,7 +506,7 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         if self.zoek.text():
             self.zoek.clear()
         else:
-            self.lijst.clearSelection()
+            self.weergave().clearSelection()
 
     def zoeken(self, tekst: str) -> None:
         self.sorteer.zet_zoek(tekst)
@@ -513,8 +540,25 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         vorige = getattr(self, "_klik", (None, 0.0))
         return vorige[0] == id(item) and _tijd.monotonic() - vorige[1] < 0.5
 
+    def weergave(self):
+        """The view that shows the folder now: the columns (when chosen, in a folder) or the tiles (also always in
+        the trash)."""
+        if getattr(self, "kolom_modus", False) and not self.in_prullenbak and not self.in_computer:
+            return self.kolommen
+        return self.lijst
+
+    def zet_weergave(self, weergave: str) -> None:
+        """Tiles or columns (the two buttons at the top right); kept for the next window."""
+        self.kolom_modus = weergave == "kolommen"
+        bewaar_weergave(weergave)
+        self.weergave_keuze.zet(1 if self.kolom_modus else 0)
+        self.lijst.clearSelection()
+        self.kolommen.clearSelection()
+        self.ververs_staat()
+        self.weergave().setFocus()
+
     def gekozen(self) -> list[Path]:
-        sel = self.lijst.selectionModel()
+        sel = self.weergave().selectionModel()
         if sel is None or self.in_computer:
             return []
         # Alleen de eerste kolom, en elk pad één keer: Ctrl+A kiest ook naam/grootte/soort/datum, en dan kwam elk
@@ -527,8 +571,8 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
             return
         idx = self.sorteer.mapFromSource(self.model.index(str(pad)))
         if idx.isValid():
-            self.lijst.setCurrentIndex(idx)
-            self.lijst.scrollTo(idx)
+            self.weergave().setCurrentIndex(idx)
+            self.weergave().scrollTo(idx)
 
     def geactiveerd(self, index) -> None:
         """Dubbelklik, Enter, of (met KDE's 'enkele klik') één klik."""
@@ -536,7 +580,7 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
                 and self._van_muis():
             return   # Ctrl/Shift+klik is kiezen, niet openen (zoals Dolphin) (U520)
         # Enter met meer dingen gekozen: alles openen, zoals de knop Openen (U523).
-        sel = self.lijst.selectionModel()
+        sel = self.weergave().selectionModel()
         if sel is not None and sel.isSelected(index) and len(self.gekozen()) > 1:
             self.openen()
         else:
