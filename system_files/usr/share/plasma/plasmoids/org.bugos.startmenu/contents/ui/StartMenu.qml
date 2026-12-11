@@ -25,8 +25,9 @@ Rectangle {
     // Hoe een pictogram getekend wordt (in Plasma: Kirigami.Icon).
     property Component icoonTekenaar: Image {
         property string naam: ""
-        // A line icon (search, lock, power, pin...): its lines in the menu's text colour, so light on dark (bugos-shell,
-        // Pictogram in main.cpp). Not for app and file icons: their own colours stay.
+        // A line icon (search, lock, power, pin...) and an app icon (BugOS app icons are line drawings without a tile):
+        // its lines in the menu's text colour, so light on dark (bugos-shell, Pictogram in main.cpp). Only pixels in
+        // the ink colour change; a red accent and other apps' own colours stay. Not for file icons (lines on paper).
         property bool lijn: false
         source: naam === "" ? "" : (naam.indexOf("/") === 0 ? "file://" + naam
             : "image://icon/" + naam + (lijn ? "?kleur=" + String(menu.tekst).slice(-6) : ""))
@@ -660,7 +661,7 @@ Rectangle {
                 Layout.preferredWidth: Math.round(40 * menu.schaal)
                 Layout.preferredHeight: Math.round(40 * menu.schaal)
                 sourceComponent: menu.icoonTekenaar
-                onLoaded: item.naam = Qt.binding(() => tegel.app.icoon)
+                onLoaded: { item.naam = Qt.binding(() => tegel.app.icoon); menu.lijnIcoon(item) }
                 scale: tegel.pressed ? 0.92 : 1.0
                 Behavior on scale { NumberAnimation { duration: 90 } }
             }
@@ -718,7 +719,7 @@ Rectangle {
                 Layout.preferredWidth: 32
                 Layout.preferredHeight: 32
                 sourceComponent: menu.icoonTekenaar
-                onLoaded: item.naam = Qt.binding(() => regel.app.icoon)
+                onLoaded: { item.naam = Qt.binding(() => regel.app.icoon); menu.lijnIcoon(item) }
             }
             ColumnLayout {
                 spacing: 0

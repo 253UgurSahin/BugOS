@@ -133,7 +133,7 @@ node tools/wallpaper/make.js achtergronden
 - **Spacing:** we use steps of 4: 4, 8, 12, 16, 24, 32, 48.
 - **Icons:** our own **BugOS line icons**: 24 × 24, line width 2, round ends. The same set
   is in the apps (`LIJN` in [`bugos_ui.py`](../system_files/usr/lib/bugos/python/bugos_ui.py), used
-  as `lijn:naam`) and on the website. The same everywhere: a line icon on a calm gray tile. We no longer use colored tiles; only real app logos (Firefox, Spotify) keep their own color.
+  as `lijn:naam`) and on the website. App icons are only the line drawing, without a tile (December 2026): the line takes the text colour, so it is dark in light mode and light in dark mode, with at most one red accent. Only real app logos (Firefox, Spotify) keep their own colour.
 - **Only what needs attention gets color.** If everything is fine, it stays calm gray with a
   small green dot. A problem turns orange or red, with a button that fixes it.
 - **No emoji** in apps and on the website. Real icons are fine.
@@ -188,7 +188,7 @@ All BugOS apps (Files, Settings, Task Manager, Store) sit in the same shell, fro
 
 ## The desktop
 
-- **Taskbar** at the bottom, floating and always visible. On the left the ladybug as the start button, then the pinned apps, on the right the quick menu (two switches), the system tray and the clock.
+- **Taskbar** at the bottom, floating and always visible. Start (the ladybug) and the pinned apps in the middle, no search box (Start searches as you type); on the right one button for Wi-Fi, sound and battery (the quick menu) and the clock. A pinned app that is not installed is not shown.
 - **Start menu**: a greeting with your first name, one big search bar that finds apps and settings, pinned apps as tiles, recent files, and at the bottom your name with the power buttons. Only "Shut down" turns red when you point at it.
 - **Quick menu**: six big tiles (on = red gradient, off = calm flat tile) and a volume slider. A small arrow next to a tile opens the matching page in Settings.
 - **Shutdown screen**: dark over the whole screen, one question in plain words ("Shut down the computer?"), big tiles and one red tile. "Never mind" or Esc goes back.

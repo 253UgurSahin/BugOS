@@ -1,17 +1,19 @@
-"""App icons for the BugOS theme: a line icon on one fixed light tile.
+"""App icons for the BugOS theme: only the line icon, no tile.
 
-Redesign of December 2026 (step 4 of the design round, "go"): every app icon is the same light tile (a soft white
-gradient with a hairline), in the light *and* the dark theme, with a dark line drawing on the 24 grid and at most one
-red accent (like the dot of the ladybug). The tile does not follow the colour scheme any more: the owner chose the
-light tile in the dark theme too, because it stays easy to see there.
+Redesign of December 2026, round 2 (the owner's choice "A, with thinner lines"): an app icon is just its line drawing
+on the 24 grid, with at most one red accent (like the dot of the ladybug). The line is the text colour of the colour
+scheme (class ColorScheme-Text with currentColor): KDE recolours it, so it is dark on a light background and light on
+a dark one. The accent stays red in both. (Round 1 had a fixed light tile behind every icon; the owner found the
+block ugly on the taskbar.)
 
-Placeholders in a glyph: {i} ink (fill), {r} red (line), {rv} red gradient (fill); gum() puts {t0} {t1} {t2} down for
-a hole in the tile colour.
+Placeholders in a glyph: {i} ink (fill), {r} red (line), {rv} red gradient (fill). gum() cuts a round hole in what was
+drawn before it, so a shape in front stands free.
 """
 
 from __future__ import annotations
 
 import math
+import re
 
 import base as basis
 from base import KLEUREN, LIJN, ROOD_VERLOOP
@@ -19,18 +21,14 @@ from base import KLEUREN, LIJN, ROOD_VERLOOP
 MAP = "apps/scalable"
 
 _L = KLEUREN["licht"]
-INKT = _L["tekst"]                      # #16171C (alleen de schaduw onder de tegel)
-ACCENT = _L["accent"]                   # #DE2F3E: vast, ook op de donkere tegel goed te zien
-# Redesign 2026-12 (step 4, "go"): one fixed light tile in both themes, with a dark line and one red accent.
-# The tile no longer follows the colour scheme: in the dark theme the same light tile reads best (the owner chose it).
-TEGEL_BOVEN, TEGEL_ONDER = "#FFFFFF", "#EFEDEC"   # soft vertical gradient
-TEGEL_RAND = "#D6D2D1"                            # hairline around the tile
-GLYPH_INKT = INKT                                 # the line: always ink, also in the dark theme
+INKT = _L["tekst"]                      # #16171C: the line where nothing recolours it (KDE does)
+ACCENT = _L["accent"]                   # #DE2F3E: fixed, readable on light and dark
 
-# The tile on the 48 canvas: 44 x 44 at (2, 2), corner 25 % (like the approved design: 16 on 64).
-T_XY, T_W, T_R = 2, 44, 11
-SCHAAL = 1.1           # 24 grid -> 26.4 px: the glyph covers about 60 % of the tile (the design: 36 on 64).
-DIKTE = 1.65           # line width in px on the 48 canvas (the design: 1.5 on the 24 grid at 36 px)
+SCHAAL = 1.75          # 24 grid -> 42 px on the 48 canvas: the drawing itself is the icon now
+DIKTE = 2.1            # line width in px on the 48 canvas: about 1 px at 24 px (the taskbar), thin and calm
+
+# A hole (gum): a marker in the glyph; tegel() masks everything drawn before it.
+_GUM = re.compile(r"<!--gum ([0-9.]+) ([0-9.]+) ([0-9.]+)-->")
 
 
 def _n(x: float) -> str:
@@ -43,43 +41,32 @@ def _d(x: float) -> str:
     return f"{x:.3f}".rstrip("0").rstrip(".")
 
 
-def _verloop(id_: str, y1: float, y2: float) -> str:
-    return (f'<linearGradient id="{id_}" x1="0" y1="{_n(y1)}" x2="0" y2="{_n(y2)}" gradientUnits="userSpaceOnUse">'
-            f'<stop offset="0" stop-color="{TEGEL_BOVEN}"/>'
-            f'<stop offset="1" stop-color="{TEGEL_ONDER}"/></linearGradient>')
-
-
 def tegel(glyph: str, *, schaal: float = 1.0, dx: float = 0, dy: float = 0) -> str:
-    """Het app-pictogram: de BugOS-tegel met een glyph (24-raster) in het midden.
+    """The app icon: the glyph (24 grid) in the middle of the 48 canvas, in the text colour, with a red accent.
 
-    schaal: optische correctie per glyph (1 = standaard); de lijn blijft even dik.
-    dx, dy: optisch verschuiven, in px op het 48-doek."""
+    (Still called tegel, "tile", for the callers; there is no tile any more.)
+    schaal: optical correction per glyph (1 = standard); the line keeps the same width.
+    dx, dy: optical shift, in px on the 48 canvas."""
     s = SCHAAL * schaal
     w = DIKTE / s
-    x, b, r = T_XY, T_W, T_R
-    gat = "{t0}" in glyph
-    leeg = 'fill="none" stroke="none"'
-    binnen = glyph.format(i=GLYPH_INKT, r=ACCENT, rv="url(#bugos-rood)",
-                          t0='fill="url(#bugos-tegel-g)" stroke="none"', t1=leeg, t2=leeg)
-    vorm = f'<rect x="{x}" y="{x}" width="{b}" height="{b}" rx="{r}" '
+    binnen = glyph.format(i="currentColor", r=ACCENT, rv="url(#bugos-rood)")
+    defs = ('<linearGradient id="bugos-rood" x1="0" y1="0" x2="0.4" y2="1">'
+            f'<stop offset="0" stop-color="{ROOD_VERLOOP[0]}"/><stop offset="1" stop-color="{ROOD_VERLOOP[1]}"/>'
+            "</linearGradient>")
+    gum_ = _GUM.search(binnen)
+    if gum_:
+        # Everything before the hole is masked by it; what comes after (the shape in front) is not.
+        cx, cy, r = (float(x) for x in gum_.groups())
+        defs += ('<mask id="bugos-gum" maskUnits="userSpaceOnUse" x="-4" y="-4" width="32" height="32">'
+                 '<rect x="-4" y="-4" width="32" height="32" fill="#fff"/>'
+                 f'<circle cx="{_n(cx)}" cy="{_n(cy)}" r="{_n(r)}" fill="#000"/></mask>')
+        binnen = (f'<g mask="url(#bugos-gum)">{binnen[:gum_.start()]}</g>' + binnen[gum_.end():])
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">'
-        "<defs>"
-        + _verloop("bugos-tegel", x, x + b)
-        # the same gradient in the glyph's units, for a hole (gum)
-        + (_verloop("bugos-tegel-g", (x - 24 - dy) / s + 12, (x + b - 24 - dy) / s + 12) if gat else "")
-        + '<linearGradient id="bugos-rood" x1="0" y1="0" x2="0.4" y2="1">'
-        f'<stop offset="0" stop-color="{ROOD_VERLOOP[0]}"/><stop offset="1" stop-color="{ROOD_VERLOOP[1]}"/></linearGradient>'
-        "</defs>"
-        # a narrow shadow under the tile (it lifts the light tile off a dark taskbar too)
-        f'<rect x="{x}" y="{x + 1}" width="{b}" height="{b}" rx="{r}" fill="{INKT}" fill-opacity=".16"/>'
-        f'{vorm}fill="url(#bugos-tegel)"/>'
-        f'<rect x="{x + .5}" y="{x + .5}" width="{b - 1}" height="{b - 1}" rx="{r - .5}" '
-        f'fill="none" stroke="{TEGEL_RAND}"/>'
-        f'<path d="M{x + r} {x + 1.2}h{b - 2 * r}" stroke="#FFFFFF" stroke-opacity=".9" stroke-linecap="round"/>'
-        f'<g transform="translate({_n(24 + dx)} {_n(24 + dy)}) scale({_n(s)}) translate(-12 -12)" '
-        f'fill="none" stroke="{GLYPH_INKT}" stroke-width="{_n(w)}" stroke-linecap="round" stroke-linejoin="round">'
-        f"{binnen}</g></svg>"
+        f"{basis.STIJLBLAD}<defs>{defs}</defs>"
+        f'<g class="ColorScheme-Text" transform="translate({_n(24 + dx)} {_n(24 + dy)}) scale({_n(s)}) '
+        f'translate(-12 -12)" fill="none" stroke="currentColor" stroke-width="{_n(w)}" stroke-linecap="round" '
+        f'stroke-linejoin="round">{binnen}</g></svg>'
     )
 
 
@@ -88,8 +75,7 @@ def symbool(glyph: str, *, schaal: float = 1.0, dx: float = 0, dy: float = 0) ->
 
     dx, dy: dezelfde optische verschuiving als op de tegel (omgerekend naar het 24-raster);
     schaal doet hier niet mee, zodat de lijn overal 2 blijft."""
-    leeg = 'fill="none" stroke="none"'
-    binnen = glyph.format(i="currentColor", r="currentColor", rv="currentColor", t0=leeg, t1=leeg, t2=leeg)
+    binnen = _GUM.sub("", glyph.format(i="currentColor", r="currentColor", rv="currentColor"))
     if dx or dy:
         binnen = f'<g transform="translate({_n(dx / SCHAAL)} {_n(dy / SCHAAL)})">{binnen}</g>'
     return basis.symbolisch(binnen)
@@ -117,11 +103,8 @@ def tandwiel(cx: float, cy: float, ro: float, ri: float, tanden: int = 8, tip: f
 
 
 def gum(cx: float, cy: float, r: float) -> str:
-    """Een rond gat in de tegelkleur (dezelfde drie lagen als de tegel), zodat een voorgrondvorm vrij staat.
-
-    Alleen vlakken, geen lijn: dan valt een doorzichtige laag nergens dubbel."""
-    c = f'<circle cx="{_n(cx)}" cy="{_n(cy)}" r="{_n(r)}" '
-    return c + "{t0}/>" + c + "{t1}/>" + c + "{t2}/>"
+    """A round hole in what was drawn before (see tegel), so that a shape in front stands free."""
+    return f"<!--gum {_n(cx)} {_n(cy)} {_n(r)}-->"
 
 
 def stip(cx: float, cy: float, r: float = 1.6, kleur: str = "{rv}") -> str:

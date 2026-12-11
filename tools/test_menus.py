@@ -427,8 +427,8 @@ klopt(_qb.get("network-bluetooth", "").endswith("?kleur=edeef1") and _qb.get("ne
       and _qb.get("configure", "").endswith("?kleur=edeef1"),
       f"dark mode: quick menu line icons are drawn light, the icon on a red tile white ({_qb})")
 klopt(_sb.get("system-lock-screen", "").endswith("?kleur=edeef1") and _sb.get("edit-find", "").endswith("?kleur=edeef1")
-      and "?" not in _sb.get("bugos-files", "?"),
-      f"dark mode: start menu line icons are drawn light, app icons keep their colours ({_sb})")
+      and _sb.get("bugos-files", "").endswith("?kleur=edeef1"),
+      f"dark mode: start menu line icons and app icons (line drawings without a tile) are drawn light ({_sb})")
 
 # The media card (step 6): only when something plays; the three buttons send the action with the player's bus name;
 # play/pause shows the new state at once; a click on the cover or title brings the player forward and closes the menu.

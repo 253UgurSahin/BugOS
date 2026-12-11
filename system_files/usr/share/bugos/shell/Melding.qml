@@ -36,7 +36,8 @@ Rectangle {
             Layout.preferredWidth: 32
             Layout.preferredHeight: 32
             visible: (kaart.melding.icoon || "") !== ""
-            source: visible ? "image://icon/" + kaart.melding.icoon : ""
+            // The app's icon; a BugOS line icon in the card's text colour (light on a dark card), see Pictogram.
+            source: visible ? "image://icon/" + kaart.melding.icoon + "?kleur=" + String(kaart.o.tekst).slice(-6) : ""
             sourceSize.width: 64
             sourceSize.height: 64
         }
