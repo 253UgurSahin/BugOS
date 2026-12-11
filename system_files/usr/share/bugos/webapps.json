@@ -11,7 +11,7 @@
          "nl": "De AI-assistent van Google.", "en": "Google's AI assistant.",
          "woorden": ["ai", "chat", "google", "bard"]},
         {"sleutel": "claude", "naam": "Claude", "adres": "https://claude.ai/", "icoon": "bugos-web-claude", "groep": "ai",
-         "nl": "De AI-assistent van Anthropic.", "en": "Anthropic's AI assistant.",
+         "nl": "De AI-assistent van Anthropic. Claude voor Windows werkt niet op BugOS.", "en": "Anthropic's AI assistant. Claude for Windows does not work on BugOS.",
          "woorden": ["ai", "chat", "anthropic"]},
         {"sleutel": "perplexity", "naam": "Perplexity", "adres": "https://www.perplexity.ai/", "icoon": "bugos-web-perplexity", "groep": "ai",
          "nl": "Zoeken met AI: antwoorden met de bronnen erbij.", "en": "Search with AI: answers with their sources.",

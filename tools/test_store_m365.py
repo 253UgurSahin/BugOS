@@ -452,7 +452,7 @@ _r = regels()
 klopt(venster.kop.text() == "Microsoft 365" and [r.titel.text() for r in _r] == [w.office_naam(a) for a in w.OFFICE]
       and "Outlook-agenda" in [r.titel.text() for r in _r] and "Teams (werk of school)" in [r.titel.text() for r in _r],
       f"de pagina: elke app van de lijst als regel, met de naam in jouw taal ({[r.titel.text() for r in _r]})")
-klopt([r.uitleg.text() for r in _r] == [a.uitleg_nl for a in w.OFFICE] and all(r.uitleg.isVisibleTo(venster) for r in _r),
+klopt([r.uitleg.text() for r in _r] == ["Web-app (website in een eigen venster) · " + a.uitleg_nl for a in w.OFFICE] and all(r.uitleg.isVisibleTo(venster) for r in _r),
       f"elke regel: één regel uitleg over wat je met de app doet "
       f"({[(r.uitleg.text(), r.uitleg.isVisibleTo(venster)) for r in _r][:3]})")
 klopt(all(knoppen(r) == ["Installeren"] for r in _r)

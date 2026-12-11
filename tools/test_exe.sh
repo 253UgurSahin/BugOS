@@ -218,5 +218,51 @@ for n in OfficeSetup.exe Setup.X64.nl-nl_O365ProPlusRetail.exe "Microsoft 365 se
 done
 klopt '[ -n "$OFFICE_RE" ] && [ "$verschil" = 0 ]' "Office-herkenning in bugos-exe en bugos_windows.py is hetzelfde"
 
+# Claude and ChatGPT for Windows only fetch an MSIX package, which Wine cannot install ("MSIX signature is not
+# valid"): offer the web app instead. Yes: a starter in the start menu and the website opens; No: try anyway.
+sed -e "s|/usr/share/bugos|$ROOT/system_files/usr/share/bugos|g" -e "s|/usr/lib/bugos/python|$ROOT/system_files/usr/lib/bugos/python|g" \
+    "$ROOT/system_files/usr/bin/bugos-exe" >"$TMP/exe-web"
+nep bugos-webapp 'echo "$*" >"'"$TMP"'/webapp"'
+nep wine 'echo gestart >"'"$TMP"'/wine-gestart"; exit 0'
+touch "$TMP/Claude Setup.exe" "$TMP/ChatGPTSetup.exe" "$TMP/claude-app.msix"
+rm -f "$TMP/nee" "$TMP/webapp" "$TMP/wine-gestart"
+: >"$TMP/dialogen"
+code="$(XDG_DATA_HOME="$TMP/web-data" BUGOS_WEBAPPS="$ROOT/system_files/usr/share/bugos/webapps.json" HOME="$TMP/thuis" \
+    PATH="$TMP/bin:$PATH" LANG=nl_NL.UTF-8 bash "$TMP/exe-web" "$TMP/Claude Setup.exe" >/dev/null 2>&1; echo $?)"
+klopt '[ "$code" = 0 ] && grep -q "Claude voor Windows werkt niet op BugOS" "$TMP/dialogen" && grep -q "MSIX" "$TMP/dialogen" && [ "$(cat "$TMP/webapp" 2>/dev/null)" = "https://claude.ai/" ] && [ -f "$TMP/web-data/applications/bugos-web-claude.desktop" ] && [ ! -e "$TMP/wine-gestart" ]' \
+    "Claude Setup.exe: says honestly that MSIX does not work, and puts the Claude web app in the start menu ($code)"
+touch "$TMP/nee"
+rm -f "$TMP/webapp" "$TMP/wine-gestart"
+XDG_DATA_HOME="$TMP/web-data2" HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" bash "$TMP/exe-web" "$TMP/ChatGPTSetup.exe" >/dev/null 2>&1
+klopt '[ -e "$TMP/wine-gestart" ] && [ ! -e "$TMP/webapp" ]' "ChatGPTSetup.exe, No: the installer is tried anyway"
+rm -f "$TMP/nee" "$TMP/wine-gestart"
+: >"$TMP/dialogen"
+code="$(draai "$TMP/claude-app.msix")"
+klopt '[ "$code" = 1 ] && grep -qx "fout" "$TMP/dialogen" && grep -q "Microsoft Store (MSIX)" "$TMP/dialogen" && [ ! -e "$TMP/wine-gestart" ]' \
+    ".msix: an honest error (only Windows installs it), Wine is not started ($code)"
+
+# After a Wine update the Windows folder needs an update: BugOS does it without a screen (no Wine window), behind
+# its own busy window, before the program starts.
+INF="$TMP/wine.inf"
+touch "$INF"
+export BUGOS_WINE_INF="$INF"
+if true; then
+    W="$TMP/thuis/.local/share/bugos/windows"
+    mkdir -p "$W/drive_c/windows/system32" "$W/drive_c/windows/syswow64"
+    touch "$W/drive_c/windows/system32/kernel32.dll" "$W/drive_c/windows/syswow64/kernel32.dll" "$W/system.reg"
+    echo 12345 >"$W/.update-timestamp"
+    nep wineboot 'echo "$* DISPLAY=${DISPLAY-weg}" >>"'"$TMP"'/wineboot-u"'
+    rm -f "$TMP/wineboot-u"
+    : >"$TMP/dialogen"
+    DISPLAY=:0 draai "$TMP/spel.exe" >/dev/null
+    klopt 'grep -qx -- "-u DISPLAY=weg" "$TMP/wineboot-u" 2>/dev/null && grep -qx "bezig" "$TMP/dialogen"' \
+        "Wine update: the Windows folder is updated without a screen, behind the BugOS busy window"
+    stat -c %Y "$INF" >"$W/.update-timestamp"
+    rm -f "$TMP/wineboot-u"
+    DISPLAY=:0 draai "$TMP/spel.exe" >/dev/null
+    klopt '[ ! -e "$TMP/wineboot-u" ]' "Wine up to date: no update step"
+fi
+unset BUGOS_WINE_INF
+
 echo "$fouten fout(en)."
 [ "$fouten" -eq 0 ]

@@ -326,6 +326,19 @@ def venster(soort: str, tekst: str):
     return w
 
 
+_b = venster("bezig", "BugOS zet Windows-programma's klaar\nDit duurt een paar minuten.")
+from PySide6.QtWidgets import QProgressBar  # noqa: E402
+
+_balken = _b.findChildren(QProgressBar)
+klopt(_b.bericht.kop == "BugOS zet Windows-programma's klaar" and len(_balken) == 1 and _balken[0].maximum() == 0
+      and [k.text() for k in _b.findChildren(QPushButton) if k.isVisible()] == ["Verbergen"],
+      "busy: the first line as the heading, a moving bar, and only 'Hide'")
+_b._klok.invalidate()
+_b._klok.start()
+_b.duur.setText("")
+_b._toon_duur()
+klopt(_b.duur.text() == "", "busy: no 'minutes so far' in the first minute")
+_b.close()
 w = venster("vraag", TEKSTEN["bat"][1])
 knoppen = [k for k in w.findChildren(QPushButton) if k.isVisible()]
 klopt([k.text() for k in knoppen] == ["Nee", "Ja"] and knoppen[1].property("soort") == "hoofd"

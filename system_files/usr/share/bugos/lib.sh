@@ -82,6 +82,25 @@ info() {
     _bugos_venster info "$1" || echo "$1"
 }
 
+# A BugOS window that says BugOS is busy (a moving bar, how long it has taken, and a Hide button), in the background.
+# bezig_uit closes it again. bezig_verborgen: did the user hide it (or could it not open)? Then say "ready" with a
+# notification instead.
+BEZIG_PID=""
+bezig_aan() {
+    "$BUGOS_VRAAG" bezig "$(printf '%b' "$1")" >/dev/null 2>&1 &
+    BEZIG_PID=$!
+}
+bezig_verborgen() {
+    [ -z "$BEZIG_PID" ] || ! kill -0 "$BEZIG_PID" 2>/dev/null
+}
+bezig_uit() {
+    if [ -n "$BEZIG_PID" ]; then
+        kill "$BEZIG_PID" 2>/dev/null
+        wait "$BEZIG_PID" 2>/dev/null
+    fi
+    BEZIG_PID=""
+}
+
 # Stroomprofiel (power-saver, balanced, performance). Fedora 44 heeft tuned-ppd: dezelfde dienst
 # op D-Bus (net.hadess.PowerProfiles), maar zonder het programma powerprofilesctl. Dus: dat als het
 # er is, anders rechtstreeks via D-Bus. Mag zonder wachtwoord voor wie achter de computer zit.

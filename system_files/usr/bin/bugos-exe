@@ -61,6 +61,49 @@ geinstalleerde_app() {
     return 1
 }
 
+# A Windows app package (.msix, .appx): only Windows' own App Installer can install it, and Wine has none. Say so
+# honestly instead of letting Wine fail.
+case "${NAAM,,}" in
+*.msix | *.msixbundle | *.appx | *.appxbundle)
+    fout "$(t \
+        "\"$TOON\" is een app-pakket voor de Microsoft Store (MSIX). Dat kan alleen Windows zelf installeren, ook Wine niet.\n\nKijk in de BugOS Winkel of er een versie voor BugOS is, of gebruik de website van de app." \
+        "\"$TOON\" is an app package for the Microsoft Store (MSIX). Only Windows itself can install it, Wine cannot either.\n\nCheck the BugOS Store for a BugOS version, or use the app's website.")"
+    exit 1
+    ;;
+esac
+
+# Desktop apps whose Windows installer only fetches an MSIX package (Claude, ChatGPT): that never works in Wine ("MSIX
+# signature is not valid"). Those services are also a website: offer that, as an app in the start menu (webapps.json).
+# "pattern|key in webapps.json|name"
+WEB_ALTERNATIEVEN=("^claude|claude|Claude" "^chatgpt|chatgpt|ChatGPT" "^perplexity|perplexity|Perplexity")
+web_alternatief() {
+    local klein regel woord
+    klein="${NAAM,,}"
+    for regel in "${WEB_ALTERNATIEVEN[@]}"; do
+        woord="${regel%%|*}"
+        [[ "$klein" == "${woord#^}"* ]] && { echo "${regel#*|}"; return 0; }
+    done
+    return 1
+}
+if WEB="$(web_alternatief)"; then
+    IFS='|' read -r SLEUTEL APP <<<"$WEB"
+    if vraag "$(t \
+        "$APP voor Windows werkt niet op BugOS. Het installatieprogramma haalt een app-pakket van de Microsoft Store (MSIX), en dat kan Wine niet installeren.\n\nWil je $APP als web-app in je startmenu? Dezelfde $APP met je eigen account en gesprekken, in een eigen venster.\n(Kies Nee om het installatieprogramma toch te proberen.)" \
+        "$APP for Windows does not work on BugOS. Its installer fetches an app package from the Microsoft Store (MSIX), and Wine cannot install that.\n\nDo you want $APP as a web app in your start menu? The same $APP with your own account and chats, in its own window.\n(Choose No to try the installer anyway.)")"; then
+        ADRES="$(python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/bugos/python"); import bugos_webapps as w
+app = w.zoek(sys.argv[1])
+if app is None or w.aan(sys.argv[1]) is None: sys.exit(1)
+print(app["adres"])' "$SLEUTEL" 2>/dev/null)" || ADRES=""
+        if [ -n "$ADRES" ]; then
+            melding "$(t "$APP staat in je startmenu" "$APP is in your start menu")" \
+                "$(t "Een web-app: $APP in een eigen venster." "A web app: $APP in its own window.")"
+            exec bugos-webapp "$ADRES"
+        fi
+        fout "$(t "$APP in je startmenu zetten lukte niet." "Adding $APP to your start menu did not work.")"
+        exit 1
+    fi
+fi
+
 # Microsoft Office (365, 2019 en nieuwer) werkt niet goed met Wine: installeren, activeren en inloggen lopen vast.
 # Dan de echte Office van Microsoft aanbieden, in de browser, als apps in het startmenu (bugos-windows). Zelfde
 # herkenning als bugos_windows.is_office_installatie.
@@ -145,6 +188,27 @@ wine_compleet() {
         [ -f "$WINEPREFIX/drive_c/windows/syswow64/kernel32.dll" ] &&
         [ -f "$WINEPREFIX/system.reg" ]
 }
+# After an update of Wine itself (a BugOS update), Wine wants to update the Windows folder the next time a program
+# starts, and shows its own window for that ("The Wine configuration ... is being updated"). BugOS does that step
+# itself, without a screen, behind its own window. Wine notes the date of its wine.inf in .update-timestamp; another
+# date means: update needed ("disable" means never).
+wine_inf() {
+    local f
+    # BUGOS_WINE_INF: only for tools/test_exe.sh.
+    for f in ${BUGOS_WINE_INF:+"$BUGOS_WINE_INF"} /usr/share/wine/wine.inf /usr/share/wine/wine/wine.inf \
+        /usr/local/share/wine/wine.inf; do
+        [ -f "$f" ] && { echo "$f"; return 0; }
+    done
+    return 1
+}
+wine_bijwerken_nodig() {
+    local inf stempel
+    inf="$(wine_inf)" || return 1
+    [ -f "$WINEPREFIX/.update-timestamp" ] || return 1
+    stempel="$(head -c 40 "$WINEPREFIX/.update-timestamp" 2>/dev/null)"
+    [ "$stempel" != disable ] && [ "$stempel" != "$(stat -c %Y -- "$inf" 2>/dev/null)" ]
+}
+
 if [ -d "$WINEPREFIX" ] && ! wine_compleet; then
     mv -- "$WINEPREFIX" "$WINEPREFIX-onaf-$(date +%Y%m%d-%H%M%S)" 2>/dev/null || rm -rf -- "$WINEPREFIX"
 fi
@@ -180,7 +244,12 @@ if [ ! -d "$WINEPREFIX" ]; then
     WACHT_TITEL="$(t "Even geduld..." "Please wait...")"
     WACHT_TEKST="$(t "De eerste keer zet BugOS alles klaar voor Windows-programma's. Dit duurt een paar minuten; je kunt intussen gewoon doorwerken." \
         "The first time, BugOS prepares everything for Windows programs. This takes a few minutes; you can keep working.")"
-    voortgang "$WACHT_TITEL" "$WACHT_TEKST"
+    # A BugOS window with a moving bar (bezig_aan, lib.sh). Without a screen: the notification, as before.
+    if [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
+        bezig_aan "$(t "BugOS zet Windows-programma's klaar" "BugOS is preparing Windows programs")\n$WACHT_TEKST"
+    else
+        voortgang "$WACHT_TITEL" "$WACHT_TEKST"
+    fi
     # Wine maakt alleen de laatste map zelf: ~/.local/share/bugos bestaat op een nieuwe computer nog niet, en dan
     # mislukte het klaarzetten altijd ("chdir ... No such file or directory") (D-02). Dus de map erboven eerst maken.
     mkdir -p -- "$(dirname "$WINEPREFIX")" 2>/dev/null
@@ -192,14 +261,22 @@ if [ ! -d "$WINEPREFIX" ]; then
     VOLGENDE=60
     while kill -0 "$KLAAR_PID" 2>/dev/null; do
         sleep 1
-        if [ $((SECONDS - BEGIN)) -ge "$VOLGENDE" ]; then
+        if [ -z "$BEZIG_PID" ] && [ $((SECONDS - BEGIN)) -ge "$VOLGENDE" ]; then
             voortgang "$WACHT_TITEL" "$WACHT_TEKST $(t "(al $((VOLGENDE / 60)) min. bezig)" "($((VOLGENDE / 60)) min. so far)")"
             VOLGENDE=$((VOLGENDE + 60))
         fi
     done
     KLAAR_CODE=0
     wait "$KLAAR_PID" || KLAAR_CODE=$?
-    if [ "$KLAAR_CODE" = 0 ]; then
+    if [ -n "$BEZIG_PID" ]; then
+        # Hidden by the user: then a short notification that it is ready (or not).
+        if bezig_verborgen; then
+            if [ "$KLAAR_CODE" = 0 ]; then
+                melding "$(t "Klaar" "Ready")" "$(t "\"$TOON\" start nu." "\"$TOON\" is starting now.")"
+            fi
+        fi
+        bezig_uit
+    elif [ "$KLAAR_CODE" = 0 ]; then
         voortgang_klaar "$(t "Klaar" "Ready")" "$(t "\"$TOON\" start nu." "\"$TOON\" is starting now.")"
     else
         voortgang_klaar "$(t "Niet gelukt" "Did not work")" ""
@@ -216,6 +293,18 @@ if [ ! -d "$WINEPREFIX" ]; then
         fi
         exit 1
     fi
+fi
+
+if wine_bijwerken_nodig; then
+    if [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
+        bezig_aan "$(t "BugOS werkt Windows-programma's bij" "BugOS is updating Windows programs")\n$(t \
+            "Na een update van BugOS hoort dit één keer. Daarna start \"$TOON\" vanzelf." \
+            "This happens once after a BugOS update. Then \"$TOON\" starts by itself.")"
+    fi
+    # Without a screen, like the first time; if it does not work, Wine does it itself when the program starts.
+    env -u DISPLAY -u WAYLAND_DISPLAY WINEDEBUG=-all timeout 600 wineboot -u >/dev/null 2>&1
+    timeout 60 wineserver -w >/dev/null 2>&1 || wineserver -k >/dev/null 2>&1
+    bezig_uit
 fi
 
 # BugOS-kleuren in Windows-programma's (licht of donker, zoals de rest). Alleen als

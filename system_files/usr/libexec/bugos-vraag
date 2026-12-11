@@ -8,6 +8,8 @@ dezelfde kleuren, letters en knoppen als de rest van BugOS, licht of donker, en 
     bugos-vraag vraag "Tekst"     een vraag met Ja en Nee
     bugos-vraag fout "Tekst"      iets lukte niet (met een rood uitroepteken), knop Sluiten
     bugos-vraag info "Tekst"      een gewone mededeling, knop Sluiten
+    bugos-vraag bezig "Tekst"     BugOS is busy (a moving bar and how long it has taken), button Hide. The script
+                                  stops it (kill) when the work is done.
 
 De scripts roepen dit niet zelf aan, maar via vraag, fout en info in /usr/share/bugos/lib.sh.
 
@@ -44,15 +46,17 @@ from bugos_ui import IcoonChip, Knop, maak_app, px, schermmaat, t, vrije_ruimte 
 # maak_app en zet_thema (licht/donker) zetten ze daar, en dan tekent het venster meteen met de goede.
 import bugos_ui  # noqa: E402
 from bugos_shell import als_dialoog  # noqa: E402
-from PySide6.QtCore import QSize, Qt  # noqa: E402
+from PySide6.QtCore import QElapsedTimer, QSize, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import (  # noqa: E402
     QFont, QGuiApplication, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextOption,
 )
-from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QMenu, QSizePolicy, QTextEdit, QVBoxLayout  # noqa: E402
+from PySide6.QtWidgets import (  # noqa: E402
+    QDialog, QFrame, QHBoxLayout, QLabel, QMenu, QProgressBar, QSizePolicy, QTextEdit, QVBoxLayout,
+)
 
 # De afsluitcodes (zie boven). JA en NEE zijn die van kdialog --yesno.
 JA, NEE, VERKEERD, GEEN_SCHERM = 0, 1, 2, 3
-SOORTEN = ("vraag", "fout", "info")
+SOORTEN = ("vraag", "fout", "info", "bezig")
 
 # Hoe lang de eerste zin mag zijn om kop te worden. Langer: geen kop, alles is uitleg. Een kop van vier regels in
 # de grote letter leest niet meer als kop, en duwt de echte uitleg naar onderen.
@@ -305,6 +309,23 @@ class VraagVenster(QDialog):
         self.bericht = Bericht(kop, uitleg, tekst.strip())
         boven.addWidget(self.bericht, 1)
         lay.addLayout(boven)
+        self.duur: QLabel | None = None
+        if soort == "bezig":
+            # Busy: a bar that keeps moving (no percentage: Wine does not say how far it is) and, after a minute,
+            # how long it has taken. A step of minutes without a sign of life looks stuck.
+            balk = QProgressBar()
+            balk.setObjectName("dun")
+            balk.setRange(0, 0)
+            balk.setTextVisible(False)
+            lay.addWidget(balk)
+            self.duur = QLabel("")
+            self.duur.setObjectName("klein")
+            lay.addWidget(self.duur)
+            self._klok = QElapsedTimer()
+            self._klok.start()
+            self._tik = QTimer(self)
+            self._tik.timeout.connect(self._toon_duur)
+            self._tik.start(5000)
 
         knoppen = QHBoxLayout()
         knoppen.setSpacing(8)
@@ -315,6 +336,9 @@ class VraagVenster(QDialog):
             self.nee.clicked.connect(self.reject)
             knoppen.addWidget(self.nee)
             self.ja = Knop(t("Ja", "Yes"), "hoofd")
+        elif soort == "bezig":
+            # Hide: the work goes on; BugOS says so in a notification when it is done (or when it went wrong).
+            self.ja = Knop(t("Verbergen", "Hide"), "stil")
         else:
             self.ja = Knop(t("Sluiten", "Close"), "hoofd")
         self.ja.clicked.connect(self.accept)
@@ -324,6 +348,11 @@ class VraagVenster(QDialog):
         self.ja.setDefault(True)
         self.ja.setFocus()
         self._pas_tekst()
+
+    def _toon_duur(self) -> None:
+        minuten = self._klok.elapsed() // 60000
+        if minuten >= 1:
+            self.duur.setText(t(f"Al {minuten} min. bezig", f"{minuten} min. so far"))
 
     def _pas_tekst(self) -> None:
         """Hoe hoog mag de tekst worden? Wat er op het scherm vrij is, min de titelbalk, de marges en de knoppen."""

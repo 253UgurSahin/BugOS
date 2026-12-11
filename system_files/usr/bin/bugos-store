@@ -1198,6 +1198,12 @@ def app_qicon(icoon_) -> QIcon:
     return QIcon.fromTheme(icoon_, QIcon.fromTheme("application-x-executable"))
 
 
+def web_uitleg(uitleg_: str) -> str:
+    """Honest about what it is: a website in its own window, not a program on your computer (the owner, 2026-12:
+    'label web apps honestly'). In front of the line of a web app (AI on the web, Microsoft 365)."""
+    return t("Web-app (website in een eigen venster) · ", "Web app (website in its own window) · ") + uitleg_
+
+
 class AppRij(Rij):
     """Eén app als regel in een lijst: pictogram, naam, één regel uitleg en rechts de knoppen (Installeren, of
     Verwijderen en Openen). Voor de lijsten op de pagina's Microsoft 365, Windows-programma's en Android-apps.
@@ -3496,7 +3502,7 @@ class Winkel(Venster):
                 erbij = Knop(t("Installeren", "Install"), "hoofd")
                 erbij.clicked.connect(lambda _c=False, s=app.sleutel: self.m365_wissel(s, True))
                 knoppen_ = [erbij]
-            rij = AppRij(app.icoon, bugos_windows.office_naam(app), bugos_windows.office_uitleg(app), knoppen_)
+            rij = AppRij(app.icoon, bugos_windows.office_naam(app), web_uitleg(bugos_windows.office_uitleg(app)), knoppen_)
             # Welke app deze regel is: na Installeren of Verwijderen staat de focus weer op deze regel (m365_focus).
             rij.sleutel = app.sleutel
             rijen.append(rij)
@@ -3782,7 +3788,7 @@ class Winkel(Venster):
             erbij = Knop(t("Installeren", "Install"), "hoofd")
             erbij.clicked.connect(lambda _c=False, s=sleutel, n=naam: self.web_wissel(s, n, True))
             knoppen = [erbij]
-        return AppRij(app["icoon"], naam, tekst(app), knoppen)
+        return AppRij(app["icoon"], naam, web_uitleg(tekst(app)), knoppen)
 
     def web_wissel(self, sleutel: str, naam: str, aan: bool) -> None:
         """Eén website in of uit je startmenu, en de pagina opnieuw (met de knoppen die nu kloppen). Een starter

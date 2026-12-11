@@ -58,6 +58,8 @@ def in_quarantaine_kan(pad: Path) -> bool:
 
 
 EIGEN_OPENER = {".exe": "bugos-exe", ".msi": "bugos-exe", ".bat": "bugos-exe", ".cmd": "bugos-exe", ".lnk": "bugos-exe",
+                # Microsoft Store packages: bugos-exe says honestly that only Windows installs them.
+                ".msix": "bugos-exe", ".msixbundle": "bugos-exe", ".appx": "bugos-exe", ".appxbundle": "bugos-exe",
                 ".deb": "bugos-package", ".rpm": "bugos-package",
                 # Linux-programma's van een website: AppImage in je startmenu, een .run-installatieprogramma in een
                 # terminal (bugos-appimage vraagt eerst).
