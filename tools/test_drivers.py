@@ -178,6 +178,7 @@ teksten = [x.text() for h in w.lokaal_kaarten for x in h.findChildren(QLabel) if
 klopt(w.kop.text() == "Stuurprogramma's" and "NVIDIA GeForce RTX 3070" in teksten
       and any("BugOS voor Nvidia" in x for x in teksten) and any("gewone BugOS" in x for x in teksten),
       f"Store: the Drivers page names the card and what to do ({teksten})")
+klopt(not w.onder.isVisibleTo(w), "Store: no 'search thousands of apps on Flathub' under the drivers")
 knoppen = [k for h in w.lokaal_kaarten for k in h.findChildren(QPushButton) if k.text() == "Overstappen"]
 klopt(len(knoppen) == 1, "Store: one 'Switch' button for the Nvidia card")
 

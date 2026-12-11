@@ -3264,7 +3264,7 @@ class Winkel(Venster):
                 rij_nu += 1
         for k in range(3):
             self.raster.setColumnStretch(k, 1 if k < self.kolommen else 0)
-        self.onder.setVisible(not zoek)
+        self.onder.setVisible(not zoek and cat_id != "_drivers")   # drivers are not apps: no "search Flathub" there
         if not zoek:
             self.meer_timer.stop()
             self.meer_blok.hide()

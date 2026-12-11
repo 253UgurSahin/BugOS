@@ -276,6 +276,8 @@ class Taakbeheer(Venster):
             vrij = shutil.disk_usage(Path.home()).free
         except OSError:
             vrij = 0
+        if bh._sample():   # the sample computer: free space that fits its own disk
+            vrij = schijf.size * 41 // 100
         self.kaart_schijf.zet_gegevens([
             (t("Soort", "Type"), {"nvme": "SSD (NVMe)", "ssd": "SSD", "hdd": t("Harde schijf", "Hard disk"),
                                   "usb": "USB", "mmc": "eMMC"}.get(schijf.kind, "")),
@@ -610,9 +612,11 @@ class Taakbeheer(Venster):
             self.ringen["videokaart"].zet(bt.snelheid(m["schijf"]), m["schijf_bezig"] / 100)
         self.kort["schijf"] = self.ringen["videokaart"].waarde
         # prestaties
-        kernen = bt.aantal_kernen()
+        # Under the percentage the speed it runs at now, like Windows (the cores are in the facts below).
+        nu_mhz = bh.cpu_speed_mhz()
         self.kaart_processor.zet(f"{m['processor']:.0f}%",
-                                 (f"{temp:.0f} °C · " if temp else "") + t(f"{kernen} kernen", f"{kernen} cores"),
+                                 " · ".join(x for x in ((f"{temp:.0f} °C" if temp else ""),
+                                                         (bh.ghz(nu_mhz) if nu_mhz else "")) if x),
                                  m["processor"])
         self.kaart_geheugen.zet(bt.maat(gebruikt), t(f"in gebruik, van de {bt.maat(totaal)}",
                                                      f"in use, of {bt.maat(totaal)}"),
