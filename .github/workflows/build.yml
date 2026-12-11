@@ -133,6 +133,8 @@ jobs:
         run: python3 tools/test_start_data.py
       - name: Winkel-catalogus testen (store.json, de pagina AI en websites als app; past op 1280x800 van 75 tot 150 procent)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_catalogus.py
+      - name: Test drivers (graphics card and the Store page)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_drivers.py
       - name: Pakket installeren testen (rare bestandsnamen voeren niets uit; met nep-programma's)
         run: bash tools/test_package.sh
       - name: BugOS-vraagvenster testen (vraag, fout en info zonder kdialog; Enter, Escape, lange teksten, past van 75 tot 150 procent)

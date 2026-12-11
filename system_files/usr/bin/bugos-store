@@ -2343,6 +2343,7 @@ class Winkel(Venster):
         self.lijst.voeg_toe("lijn:telefoon", t("Android-apps", "Android apps"), "_android")
         onderwerp("ai", t("AI-apps", "AI apps"))
         self.lijst.voeg_toe("lijn:document", "Microsoft 365", "_m365")
+        self.lijst.voeg_toe("lijn:videokaart", t("Stuurprogramma's", "Drivers"), "_drivers")
         # 'Mijn apps' altijd: alle apps op de computer (2026-11, wens van de eigenaar): de Flatpaks, wat je verder
         # installeerde (AppImage, Windows, Android, Microsoft 365) en wat bij BugOS hoort (zonder Verwijderen).
         self.mijn_apps_erbij()
@@ -3211,10 +3212,11 @@ class Winkel(Venster):
                                 sleutel=lambda i: zoeksleutel(naam_in_taal(self.entry_van(i))))
             apps = [picks[i] if i in picks else self.entry_van(i) for i in ids]
             lokaal = self.lokaal
-        elif cat_id in ("_m365", "_windows", "_android"):
+        elif cat_id in ("_m365", "_windows", "_android", "_drivers"):
             apps = []
             self.kop.setText({"_m365": "Microsoft 365", "_windows": t("Windows-programma's", "Windows programs"),
-                              "_android": t("Android-apps", "Android apps")}[cat_id])
+                              "_android": t("Android-apps", "Android apps"),
+                              "_drivers": t("Stuurprogramma's", "Drivers")}[cat_id])
             # De pagina zet zijn apps zelf neer, als lijst (AppRij, LokaleRij): geen losse kaarten eronder.
             self.extra_pagina(cat_id)
         elif cat_id == "ai":
@@ -3428,7 +3430,8 @@ class Winkel(Venster):
         lay = QVBoxLayout(houder)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(14)
-        maker = {"_m365": self.pagina_m365, "_windows": self.pagina_windows, "_android": self.pagina_android}[cat_id]
+        maker = {"_m365": self.pagina_m365, "_windows": self.pagina_windows, "_android": self.pagina_android,
+                 "_drivers": self.pagina_drivers}[cat_id]
         maker(lay)
         self.lokaal_kaarten.append(houder)
         self.raster.addWidget(houder, 0, 0, 1, max(1, self.kolommen))
@@ -3580,6 +3583,100 @@ class Winkel(Venster):
             "Programs for Windows (.exe or .msi) work on BugOS through Wine. Not everything works equally well: first "
             "check whether the Store has an app for it."), [installeer, meer]))
         self.windows_lijsten(lay)
+
+    def pagina_drivers(self, lay: QVBoxLayout) -> None:
+        """Drivers, for the graphics card that is in this computer (the owner, 2026-12: 'drivers in the Store, based on
+        the graphics card'). On BugOS the drivers come with the system and its updates, so this page says which card
+        there is and which driver runs. Has an Nvidia card no Nvidia driver, then it offers BugOS for Nvidia (and the
+        other way round): 'Switch' moves this computer to that BugOS, active after a restart (bugos_drivers)."""
+        import bugos_drivers as dr
+        variant = dr.image_variant()
+        lay.addWidget(self.uitleg_kaart(t(
+            "Op BugOS zitten de stuurprogramma's in het systeem zelf, en ze worden bijgewerkt met de updates van BugOS. "
+            "Je hoeft ze niet los te zoeken en te installeren, zoals op Windows.",
+            "On BugOS the drivers are part of the system, and they are updated with the BugOS updates. You do not "
+            "have to find and install them yourself, like on Windows."), [],
+            klein=t("Deze computer gebruikt BugOS voor Nvidia." if variant == "nvidia" else
+                    "Deze computer gebruikt de gewone BugOS (voor AMD en Intel).",
+                    "This computer uses BugOS for Nvidia." if variant == "nvidia" else
+                    "This computer uses the normal BugOS (for AMD and Intel).")))
+        rijen = []
+        bezig = getattr(self, "_driver_proces", None) is not None
+        for a in dr.advice(variant=variant):
+            c = a.card
+            knoppen = []
+            if a.state == "ok" and c.vendor == "nvidia":
+                versie = dr.nvidia_version()
+                uitleg_ = t(f"Het stuurprogramma van Nvidia {versie} werkt.".replace("  ", " "),
+                            f"The Nvidia driver {versie} is working.".replace("  ", " "))
+            elif a.state == "ok":
+                uitleg_ = t(f"Het stuurprogramma zit in BugOS ({c.driver}, open source) en werkt.",
+                            f"The driver is part of BugOS ({c.driver}, open source) and is working.")
+            elif a.state == "switch" and a.target == "nvidia":
+                uitleg_ = t("Beter met BugOS voor Nvidia: daarin zit het stuurprogramma van Nvidia zelf, sneller in "
+                            "games. Nu werkt de kaart met het open stuurprogramma.",
+                            "Better with BugOS for Nvidia: it has Nvidia's own driver, faster in games. Now the card "
+                            "works with the open driver.")
+            elif a.state == "switch":
+                uitleg_ = t("Er zit geen Nvidia-kaart in deze computer: de gewone BugOS past beter.",
+                            "There is no Nvidia card in this computer: the normal BugOS fits better.")
+            elif a.state == "old":
+                uitleg_ = t("Een oudere Nvidia-kaart: het stuurprogramma van Nvidia werkt alleen met kaarten van "
+                            "ongeveer 2018 en nieuwer. Deze werkt met het open stuurprogramma (nouveau).",
+                            "An older Nvidia card: the Nvidia driver only works with cards from about 2018 and newer. "
+                            "This one works with the open driver (nouveau).")
+            else:
+                uitleg_ = t("Er draait geen stuurprogramma voor deze kaart.", "No driver is running for this card.")
+            if a.state == "switch":
+                knop = Knop(t("Bezig…", "Working…") if bezig else t("Overstappen", "Switch"),
+                            "hoofd" if a.target == "nvidia" else "rand")
+                knop.setEnabled(not bezig)
+                knop.clicked.connect(lambda _c=False, doel=a.target: self.driver_overstappen(doel))
+                knoppen.append(knop)
+            rijen.append(AppRij("lijn:videokaart", c.full_name, uitleg_, knoppen))
+        if not rijen:
+            rijen.append(AppRij("lijn:videokaart", t("Geen videokaart gevonden", "No graphics card found"),
+                                t("BugOS kan hier niet zien welke videokaart er is.",
+                                  "BugOS cannot see which graphics card there is."), []))
+        self.lijst_groep(lay, t("Videokaart", "Graphics card"), rijen)
+
+    def driver_overstappen(self, doel: str) -> None:
+        """Move this computer to BugOS for Nvidia (doel 'nvidia') or the normal BugOS ('main'). Asks first; rpm-ostree
+        asks for the password itself. The download is the whole BugOS (a few GB), on the background; the new BugOS is
+        active after a restart, and the previous one stays in the start screen to go back."""
+        import bugos_drivers as dr
+        from bugos_shell import vraag_ja
+        naam = t("BugOS voor Nvidia", "BugOS for Nvidia") if doel == "nvidia" else t("de gewone BugOS", "the normal BugOS")
+        opdracht = dr.switch_command(doel)
+        if not opdracht:
+            self.meld(t("Overstappen kan hier niet: deze computer haalt zijn updates niet bij BugOS.",
+                        "Switching is not possible here: this computer does not get its updates from BugOS."), "fout")
+            return
+        if not vraag_ja(self, t(f"Overstappen naar {naam}?", f"Switch to {naam}?"), t(
+                f"BugOS haalt {naam} op (een paar GB) en zet hem klaar. Na het opnieuw opstarten gebruik je hem. Je "
+                "bestanden en apps blijven. Terug kan altijd: kies bij het opstarten de vorige versie.",
+                f"BugOS downloads {naam} (a few GB) and prepares it. After a restart you use it. Your files and apps "
+                "stay. You can always go back: choose the previous version when the computer starts."),
+                t("Overstappen", "Switch")):
+            return
+        proces = QProcess(self)
+        self._driver_proces = proces
+
+        def klaar(code: int, _status=None) -> None:
+            self._driver_proces = None
+            if code == 0:
+                self.meld(t(f"{naam} staat klaar. Start je computer opnieuw op om hem te gebruiken.",
+                            f"{naam} is ready. Restart your computer to use it."), "goed")
+            else:
+                self.meld(t("Overstappen lukte niet. Is er internet? Probeer het straks nog eens.",
+                            "Switching did not work. Is there internet? Try again later."), "fout")
+            self.toon()
+
+        proces.finished.connect(klaar)
+        self.meld(t(f"{naam} wordt opgehaald… Dit kan even duren; je kunt gewoon doorwerken.",
+                    f"Downloading {naam}… This can take a while; you can keep working."), "bezig")
+        proces.start(opdracht[0], opdracht[1:])
+        self.toon()
 
     def pagina_android(self, lay: QVBoxLayout) -> None:
         """Android-apps (Waydroid): Android klaarzetten met één knop en de voortgang hier op de pagina (één keer je

@@ -918,6 +918,9 @@ LIJN = {
     "geluid": '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.3 6.4a8 8 0 0 1 0 11.2"/>',
     "printer": '<path d="M7 8.5V3.5h10v5"/><rect x="3.5" y="8.5" width="17" height="8" rx="2"/><path d="M7 13.5h10v7H7z"/>',
     "opslag": '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 13.5h17M7.5 16.3h.01M10.5 16.3h.01"/>',
+    # A graphics card: the board with a fan, and the connector pins below (the Store's Drivers page, Task manager).
+    "videokaart": '<rect x="2.5" y="6" width="19" height="10" rx="2"/><circle cx="9" cy="11" r="2.5"/>'
+                  '<path d="M15 9.5h3.5M15 12.5h3.5M6 16v2.5M10 16v2.5M14 16v2.5"/>',
     "verversen": '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15"/>',
     "schijf": '<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M9.5 6.5h5M12 17.5h.01"/>',
     "klok": '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',

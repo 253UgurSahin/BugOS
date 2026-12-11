@@ -472,8 +472,9 @@ w.activateWindow()
 QTest.qWaitForWindowActive(w, 2000)
 _rijen = {w.lijst.sleutel(i): i for i in range(w.lijst.count())}
 # Step 10 design: the sidebar is Explore, Games, Windows programs, Android apps, AI apps, Microsoft 365, My apps.
+# Drivers (2026-12) comes after Microsoft 365.
 klopt([w.lijst.sleutel(i) for i in range(w.lijst.count()) if not w.lijst.item(i).isHidden()]
-      == ["aanbevolen", "gamen", "_windows", "_android", "ai", "_m365", "_mijn"]
+      == ["aanbevolen", "gamen", "_windows", "_android", "ai", "_m365", "_drivers", "_mijn"]
       and w.lijst.item(_rijen["ai"]).text() == "AI-apps",
       "Store: the sidebar follows the step 10 design, with 'AI-apps'")
 
