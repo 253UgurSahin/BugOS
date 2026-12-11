@@ -644,20 +644,20 @@ try:
     _ui_tb.toon_stand(bi.taakbalkstijl())
     _g = _ui_tb.kaarten.get("grootte")
     _m = _ui_tb.kaarten.get("uitlijning")
-    klopt(_g is not None and _m is not None and _g.segment.knoppen[0].isChecked() and _m.segment.knoppen[1].isChecked()
+    klopt(_g is not None and _m is not None and _g.segment.knoppen[0].isChecked() and _m.segment.knoppen[0].isChecked()
           and sorted(_ui_tb.kaarten) == ["grootte", "uitlijning", "vastzetten"] and _ui_tb.stijl_kaart.isHidden()
           and not getattr(_ui_tb, "schakels", {}),
-          f"taskbar (new desktop): only Size, 'Start and your apps' and Pin apps; Normal and Left ({sorted(_ui_tb.kaarten)})")
+          f"taskbar (new desktop): only Size, 'Start and your apps' and Pin apps; Normal and Centred ({sorted(_ui_tb.kaarten)})")
     if _g is not None and _m is not None:
         _g.segment.knoppen[2].click()
         _klaar_werk()
-        _m.segment.knoppen[0].click()
+        _m.segment.knoppen[1].click()
         _klaar_werk()
         _tb = json.loads(_tbpad.read_text(encoding="utf-8")) if _tbpad.exists() else {}
-        klopt(_tb == {"grootte": "groot", "uitlijning": "midden"} and bi.taakbalkstijl() == _tb,
-              f"taakbalk: Groot en In het midden worden bewaard voor de schil ({_tb})")
+        klopt(_tb == {"grootte": "groot", "uitlijning": "links"} and bi.taakbalkstijl() == _tb,
+              f"taakbalk: Groot en Links worden bewaard voor de schil ({_tb})")
     _tbpad.write_text('{"grootte": "reus", "uitlijning": 5}')
-    klopt(bi.taakbalkstijl() == {"grootte": "normaal", "uitlijning": "links"} and not bi.zet_taakbalkstijl(grootte="reus"),
+    klopt(bi.taakbalkstijl() == {"grootte": "normaal", "uitlijning": "midden"} and not bi.zet_taakbalkstijl(grootte="reus"),
           "taakbalk: een onzinwaarde telt als de standaard, en wordt niet bewaard")
     _tbpad.unlink(missing_ok=True)
     _vtb.close()

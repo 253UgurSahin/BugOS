@@ -38,7 +38,7 @@ Houder {
         ? Math.min(1.5, Math.max(1, Qt.application.font.pointSize / 10)) : 1
     // De taakbalk: klein, normaal (48, zoals Windows 11) of groot; de knoppen links of in het midden.
     // Instellingen > Uiterlijk > Taakbalk bewaart dat in ~/.config/bugos/taakbalkstijl (JSON).
-    property var taakbalkStijl: ({ grootte: "normaal", uitlijning: "links" })
+    property var taakbalkStijl: ({ grootte: "normaal", uitlijning: "midden" })
     readonly property int paneelHoogte: Math.round(({ klein: 40, normaal: 48, groot: 56 }[taakbalkStijl.grootte] || 48) * schaal)
     // Het hoofdscherm van KDE (schil.hoofdSchermNaam, uit QGuiApplication::primaryScreen): daar opent de Windows-toets
     // het startmenu, en daar staan het systeemvak en de bel. Het eerste scherm in de lijst was soms een ander scherm,
@@ -120,7 +120,8 @@ Houder {
         }
         taakbalkStijl = {
             grootte: ["klein", "normaal", "groot"].indexOf(stijl && stijl.grootte) >= 0 ? stijl.grootte : "normaal",
-            uitlijning: stijl && stijl.uitlijning === "midden" ? "midden" : "links"
+            // Centred unless you chose left (docs/BRAND.md: Start and your apps in the middle).
+            uitlijning: stijl && stijl.uitlijning === "links" ? "links" : "midden"
         }
     }
     Connections {

@@ -1284,7 +1284,7 @@ def _taakbalkstijl_pad() -> Path:
 
 
 def taakbalkstijl() -> dict[str, str]:
-    """{'grootte': klein|normaal|groot, 'uitlijning': links|midden}; wat ontbreekt of niet klopt: de standaard."""
+    """{'grootte': klein|normaal|groot, 'uitlijning': links|midden}; wat ontbreekt of niet klopt: de standaard (normaal, midden)."""
     try:
         import json
         gegevens = json.loads(_taakbalkstijl_pad().read_text(encoding="utf-8"))
@@ -1293,7 +1293,7 @@ def taakbalkstijl() -> dict[str, str]:
     if not isinstance(gegevens, dict):
         gegevens = {}
     return {"grootte": gegevens.get("grootte") if gegevens.get("grootte") in TAAKBALK_GROOTTES else "normaal",
-            "uitlijning": gegevens.get("uitlijning") if gegevens.get("uitlijning") in TAAKBALK_UITLIJNINGEN else "links"}
+            "uitlijning": gegevens.get("uitlijning") if gegevens.get("uitlijning") in TAAKBALK_UITLIJNINGEN else "midden"}
 
 
 def zet_taakbalkstijl(**wat: str) -> bool:

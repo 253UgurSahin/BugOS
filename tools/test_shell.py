@@ -923,7 +923,8 @@ klopt(paneel.height() == 56 and links.property("x") == 8, f"taakbalk: groot (56 
 stijl.write_text("kapot{")
 instellingen.veranderd.emit("taakbalkstijl")
 wacht(400)
-klopt(paneel.height() == 48 and links.property("x") == 8, "taakbalk: een kapotte instelling = gewoon (48 px, links)")
+klopt(paneel.height() == 48 and abs(links.property("x") - (paneel.width() - links.property("width")) / 2) <= 1,
+      "taskbar: a broken setting = the default (48 px, centred)")
 klopt("setExclusiveZone(h)" in (ROOT / "shell/src/schil.cpp").read_text(),
       "taakbalk: een andere grootte laat vensters ook meteen zoveel ruimte vrij (layer-shell)")
 

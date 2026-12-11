@@ -186,7 +186,9 @@ set_title_bar() {
     theme="$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme 2>/dev/null)"
     # What was decided goes to the journal (journalctl --user -t bugos-theme), so a title bar that does not follow
     # light or dark can be traced on a real computer.
-    if [ "$library" != org.kde.kwin.aurorae ]; then
+    # Plasma 6.3 and later draw SVG Aurorae themes with "org.kde.kwin.aurorae.v2" and rewrite the user's kwinrc to it
+    # (seen in the VM, 2026-12-11): the same BugOS themes, so both names count.
+    if [ "$library" != org.kde.kwin.aurorae ] && [ "$library" != org.kde.kwin.aurorae.v2 ]; then
         logger -t bugos-theme "title bar: left alone (decoration '$library')" 2>/dev/null || true
         return 0
     fi

@@ -724,6 +724,11 @@ echo org.kde.breeze >"$TMP/deco-lib"
 echo Breeze >"$TMP/deco-theme"
 draai bugos-theme licht
 klopt '[ "$(cat "$TMP/deco-theme")" = Breeze ]' "title bar: Breeze (the fallback) stays Breeze"
+echo org.kde.kwin.aurorae.v2 >"$TMP/deco-lib"
+echo __aurorae__svg__BugOS >"$TMP/deco-theme"
+draai bugos-theme donker
+klopt '[ "$(cat "$TMP/deco-theme")" = __aurorae__svg__BugOSDark ]' \
+    "title bar: also with Plasma's newer Aurorae (org.kde.kwin.aurorae.v2) dark gives the dark title bar"
 echo org.kde.kwin.aurorae >"$TMP/deco-lib"
 echo __aurorae__svg__BugOS >"$TMP/deco-theme"
 echo BugOSDark >"$TMP/schema"
