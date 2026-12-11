@@ -278,6 +278,23 @@ for stijl in ("Basic", "Fusion"):
     klopt(_w is not None and _w.isVisible() and _w.property("text") == "Geen wifi" and _b.isVisible()
           and not _d.isVisible() and "geen wifi" in _q.findChild(QQuickItem, "tegel-wifi").property("waarom"),
           f"[{stijl}] A-02: grijze tegels zeggen waarom ('Geen wifi', 'Deze computer heeft geen wifi')")
+    # No Wi-Fi but internet over a cable (the VM, 2026-12-11): the tile says Ethernet, connected, and a click opens
+    # the network settings instead of switching anything.
+    _q.setProperty("status", {"wifi": None, "bluetooth": None, "spel": False, "donker": False, "volume": 40,
+                              "stil": False, "niet_storen": False, "internet": "kabel"})
+    wacht(100)
+    _tw = _q.findChild(QQuickItem, "tegel-wifi")
+    _geopend.clear()
+    _zet.clear()
+    klik(_qv, _q.findChild(QQuickItem, "knop-wifi"))
+    klopt(_tw.property("tekst") == "Ethernet" and _tw.property("aan") is True
+          and "internet" in _tw.property("onderTekst").lower() and _geopend == ["wifi"] and not _zet
+          and _q.findChild(QQuickItem, "waarom-wifi").property("text") == _tw.property("onderTekst"),
+          f"[{stijl}] cable: the tile says Ethernet, connected, and opens the network settings "
+          f"({_tw.property('tekst')}, {_tw.property('onderTekst')}, open {_geopend}, zet {_zet})")
+    _q.setProperty("status", {"wifi": None, "bluetooth": None, "spel": False, "donker": False, "volume": 40,
+                              "stil": False, "niet_storen": False})
+    wacht(100)
     # De tegel zelf werkt nog gewoon (klikken = aan/uit), naast het pijltje.
     _zet.clear()
     klik(_qv, _q.findChild(QQuickItem, "knop-niet_storen"))

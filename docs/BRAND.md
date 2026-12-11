@@ -136,7 +136,7 @@ node tools/wallpaper/make.js achtergronden
   as `lijn:naam`) and on the website. App icons are only the line drawing, without a tile (December 2026): the line takes the text colour, so it is dark in light mode and light in dark mode, with at most one red accent. Only real app logos (Firefox, Spotify) keep their own colour.
   On the taskbar (16 to 31 px) apps use their own small drawing (`apps/24`): the same glyph with thin, crisp lines of
   1.25 px, never the 48 px drawing scaled down. Tray icons are the theme's 16 px drawings (1 px lines); internet over a
-  cable is a globe (`bugos-internet`), and the bell is the theme's `notifications` icon.
+  cable is a screen with a cable (`bugos-internet`, like Windows 11; the quick menu then shows an Ethernet tile), and the bell is the theme's `notifications` icon.
 - **Notifications** (December 2026, design A): a card with a header line (app · time, close button), the app's icon
   in red on a soft red tile, the title and text, and the app's buttons as a bar along the bottom, equally wide. The
   notification centre groups them per app (newest app first) on soft tiles, with Do not disturb as a switch and

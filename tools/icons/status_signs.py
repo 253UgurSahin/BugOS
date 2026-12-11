@@ -81,6 +81,12 @@ def wereld(r: R) -> Stuk:
                 + _p("M12 3.5C14.6 5.9 15.8 8.7 15.8 12S14.6 18.1 12 20.5C9.4 18.1 8.2 15.3 8.2 12S9.4 5.9 12 3.5Z"))
 
 
+def ethernet(r: R) -> Stuk:
+    """Connected by cable, like Windows 11: a screen with a cable going out at the bottom. The globe of wereld() did
+    not read as "cable" (a user, VM test 2026-12-11), the RJ45 socket of kabel() was an unclear box at 16 px."""
+    return Stuk('<rect x="4" y="4" width="16" height="11" rx="2"/>' + _p("M12 15V18.5H5.5") + _p("M3.5 18.5H5.5"))
+
+
 def mobiel(r: R, vol: int = 4) -> Stuk:
     """Vier streepjes die hoger worden (mobiel netwerk); vol = hoeveel er vol zijn."""
     if r.eigen16:

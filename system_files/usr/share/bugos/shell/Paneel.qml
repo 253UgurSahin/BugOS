@@ -209,7 +209,7 @@ LaagVenster {
             }
             readonly property string internetIcoon: {
                 const s = paneel.status
-                // A cable connection: a globe (internet), not KDE's RJ45 socket, which is an unclear box this small.
+                // A cable connection: a screen with a cable, like Windows 11 (bugos-internet), not KDE's RJ45 socket, which is an unclear box this small.
                 if (s.internet === "kabel") return "bugos-internet"
                 if (s.internet === "wifi") return "network-wireless"
                 if (s.internet === "geen") return s.wifi === true ? "network-wireless-disconnected" : "network-offline"

@@ -954,7 +954,7 @@ root.setProperty("trayStatus", {"internet": "kabel", "wifi": False, "volume": 30
 wacht(50)
 _thema = ROOT / "system_files/usr/share/icons/BugOS/status/scalable"
 klopt(snelk.property("internetIcoon") == "bugos-internet" and (_thema / "bugos-internet.svg").exists(),
-      f"tray: internet over a cable is the globe of the BugOS icon theme ({snelk.property('internetIcoon')})")
+      f"tray: internet over a cable is the screen-with-cable icon of the BugOS icon theme ({snelk.property('internetIcoon')})")
 _bel = paneel.findChild(QObject, "belIcoon")
 klopt(_bel is not None and "image://icon/notifications?kleur=" in _bel.property("source").toString()
       and (_thema / "notifications.svg").exists() and (_thema / "notifications-disabled.svg").exists(),

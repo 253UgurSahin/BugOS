@@ -41,7 +41,7 @@ from status_buttons import knop, l, tandwiel
 from status_draw import (GROOT, KLEIN16, KLEIN24, NIVEAUS, R, Stuk, _gat_lijn, _gat_rond, _p, _stip, _vol, lijn,
                          met_klok, met_kruis, met_let_op, met_punt, met_slot, svg, uit)
 from status_signs import (_info, _niveau, _vraag, batterij, bel, blad, bluetooth, camera, cijfers, cirkel,
-                          door_elkaar, gekleurd, geluid, wereld, herhaal, hoofdletters, hotspot, kabel, media, meter,
+                          door_elkaar, ethernet, gekleurd, geluid, herhaal, hoofdletters, hotspot, kabel, media, meter,
                           microfoon, mobiel, ring, schakel, schild, sleutel, sneeuw, thermometer, toetsenbordlicht,
                           twee_personen, ups, vliegtuig, wifi, zon_zacht)
 
@@ -120,7 +120,7 @@ def _netwerk(b: basis.Bouwer) -> None:
     _maak_beide(b, S, "network-wireless-acquiring", lambda r: met_klok(wifi(r, 0), r))
     _maak_beide(b, S, "network-wireless-hotspot", hotspot)
     # internet (the taskbar of the new desktop, for a cable connection)
-    _maak_beide(b, S, "bugos-internet", wereld)
+    _maak_beide(b, S, "bugos-internet", ethernet)
     # kabel
     _maak_beide(b, S, ["network-wired", "network-wired-available"], lambda r: kabel(r))
     _maak_beide(b, S, "network-wired-activated", lambda r: kabel(r, True))

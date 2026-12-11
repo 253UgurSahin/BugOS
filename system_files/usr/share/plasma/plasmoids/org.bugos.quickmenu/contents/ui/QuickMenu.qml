@@ -132,10 +132,20 @@ Rectangle {
                 // het niet heeft: geen wifi-kaart, geen bluetooth.
                 SnelKnop {
                     id: groteTegel1
+                    // No Wi-Fi in this computer but internet over a cable: the tile says that (it said "No Wi-Fi" in
+                    // grey while the internet worked, VM test 2026-12-11). A click opens the network settings.
+                    readonly property bool viaKabel: (snel.status.wifi === null || snel.status.wifi === undefined)
+                                                     && snel.status.internet === "kabel"
                     groot: true
-                    wat: "wifi"; icoon: "network-wireless"; tekst: snel.tr("Wifi", "Wi-Fi"); extra: "wifi"
+                    wat: "wifi"
+                    stand: viaKabel ? true : snel.status.wifi
+                    alleenOpenen: viaKabel
+                    icoon: viaKabel ? "bugos-internet" : "network-wireless"
+                    tekst: viaKabel ? "Ethernet" : snel.tr("Wifi", "Wi-Fi")
+                    extra: "wifi"
                     // The network you are on (bugos-start-data: wifi_naam), else on or off.
-                    onderTekst: aan && snel.status.wifi_naam ? snel.status.wifi_naam : aanUit
+                    onderTekst: viaKabel ? snel.tr("Verbonden met internet", "Connected to the internet")
+                              : aan && snel.status.wifi_naam ? snel.status.wifi_naam : aanUit
                     kortWaarom: snel.tr("Geen wifi", "No Wi-Fi")
                     waarom: snel.tr("Deze computer heeft geen wifi. Met een kabel werkt internet gewoon.",
                                     "This computer has no Wi-Fi. Internet over a cable still works.")
@@ -693,7 +703,9 @@ Rectangle {
         // Waarom de knop grijs is: kort eronder en een hele zin bij het aanwijzen.
         property string kortWaarom: snel.tr("Niet beschikbaar", "Not available")
         property string waarom: snel.tr("Dit kan op deze computer niet.", "This is not available on this computer.")
-        readonly property var stand: snel.status[wat]
+        property var stand: snel.status[wat]
+        // Only opens its settings page (the cable tile: there is nothing to switch on or off).
+        property bool alleenOpenen: false
         readonly property bool aan: stand === true && !snel.bewerken
         // null of ontbrekend = deze computer heeft het niet (bijv. geen wifi-kaart)
         readonly property bool beschikbaar: stand !== null && stand !== undefined
@@ -738,7 +750,8 @@ Rectangle {
             Accessible.description: vak.zonder ? vak.waarom : (vak.groot ? vak.onderTekst : "")
             Accessible.checkable: !snel.bewerken
             Accessible.checked: vak.aan
-            onClicked: snel.bewerken ? snel.wisselVerborgen(vak.wat) : snel.zet(vak.wat, vak.aan ? "uit" : "aan")
+            onClicked: snel.bewerken ? snel.wisselVerborgen(vak.wat)
+                     : vak.alleenOpenen ? snel.open(vak.extra) : snel.zet(vak.wat, vak.aan ? "uit" : "aan")
             Keys.onReturnPressed: clicked()
             Keys.onEnterPressed: clicked()
             // A round button has no arrow: press and hold (touch) opens its settings page instead.
