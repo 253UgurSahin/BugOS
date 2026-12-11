@@ -134,6 +134,9 @@ node tools/wallpaper/make.js achtergronden
 - **Icons:** our own **BugOS line icons**: 24 × 24, line width 2, round ends. The same set
   is in the apps (`LIJN` in [`bugos_ui.py`](../system_files/usr/lib/bugos/python/bugos_ui.py), used
   as `lijn:naam`) and on the website. App icons are only the line drawing, without a tile (December 2026): the line takes the text colour, so it is dark in light mode and light in dark mode, with at most one red accent. Only real app logos (Firefox, Spotify) keep their own colour.
+  On the taskbar (16 to 31 px) apps use their own small drawing (`apps/24`): the same glyph with thin, crisp lines of
+  1.25 px, never the 48 px drawing scaled down. Tray icons are the theme's 16 px drawings (1 px lines); internet over a
+  cable is a globe (`bugos-internet`), and the bell is the theme's `notifications` icon.
 - **Only what needs attention gets color.** If everything is fine, it stays calm gray with a
   small green dot. A problem turns orange or red, with a button that fixes it.
 - **No emoji** in apps and on the website. Real icons are fine.

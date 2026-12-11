@@ -1233,6 +1233,8 @@ status/16/brightness-high-symbolic.svg
 status/16/brightness-high.svg
 status/16/brightness-low-symbolic.svg
 status/16/brightness-low.svg
+status/16/bugos-internet-symbolic.svg
+status/16/bugos-internet.svg
 status/16/camera-disabled-symbolic.svg
 status/16/camera-disabled.svg
 status/16/camera-off-symbolic.svg
@@ -1784,6 +1786,8 @@ status/22/brightness-high-symbolic.svg
 status/22/brightness-high.svg
 status/22/brightness-low-symbolic.svg
 status/22/brightness-low.svg
+status/22/bugos-internet-symbolic.svg
+status/22/bugos-internet.svg
 status/22/camera-disabled-symbolic.svg
 status/22/camera-disabled.svg
 status/22/camera-off-symbolic.svg
@@ -2335,6 +2339,8 @@ status/scalable/brightness-high-symbolic.svg
 status/scalable/brightness-high.svg
 status/scalable/brightness-low-symbolic.svg
 status/scalable/brightness-low.svg
+status/scalable/bugos-internet-symbolic.svg
+status/scalable/bugos-internet.svg
 status/scalable/camera-disabled-symbolic.svg
 status/scalable/camera-disabled.svg
 status/scalable/camera-off-symbolic.svg

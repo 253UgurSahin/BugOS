@@ -209,10 +209,11 @@ LaagVenster {
             }
             readonly property string internetIcoon: {
                 const s = paneel.status
-                if (s.internet === "kabel") return "network-wired-activated"
+                // A cable connection: a globe (internet), not KDE's RJ45 socket, which is an unclear box this small.
+                if (s.internet === "kabel") return "bugos-internet"
                 if (s.internet === "wifi") return "network-wireless"
                 if (s.internet === "geen") return s.wifi === true ? "network-wireless-disconnected" : "network-offline"
-                return s.wifi === true ? "network-wireless" : "network-wired"
+                return s.wifi === true ? "network-wireless" : "bugos-internet"
             }
             readonly property string geluidIcoon: {
                 const v = paneel.status.volume
@@ -245,8 +246,10 @@ LaagVenster {
                     model: [snelKnop.internetIcoon, snelKnop.geluidIcoon, snelKnop.batterijIcoon].filter(n => n !== "")
                     Image {
                         required property string modelData
+                        // 16 px, asked at exactly that size: the icon theme's 16 px drawings, with crisp 1 px lines
+                        // (Qt Quick multiplies sourceSize by the screen's scale, so at 200 % it asks 32).
                         width: 16; height: 16
-                        sourceSize.width: 32; sourceSize.height: 32
+                        sourceSize.width: 16; sourceSize.height: 16
                         // Line icons in the taskbar's text colour (light on dark; Pictogram in main.cpp).
                         source: "image://icon/" + modelData + "?kleur=" + String(paneel.r.o.tekst).slice(-6)
                     }
@@ -297,19 +300,15 @@ LaagVenster {
             uitleg: naam
             onAanwijzen: aan => paneel.wijsAan(belKnop, aan)
             onGeklikt: paneel.r.toon("meldingen", paneel.screen)
-            // Een belletje van een paar vormen (geen pictogramthema nodig). Niet storen aan: doorgestreept.
-            Item {
+            // The bell of the icon theme, in the text colour, like the other tray icons. Do not disturb: struck through.
+            Image {
+                id: belIcoon
+                objectName: "belIcoon"
                 anchors.centerIn: parent
-                width: 16; height: 17
-                Rectangle { x: 2.5; y: 1.5; width: 11; height: 11; radius: 5.5; color: "transparent"; border.width: 1.5; border.color: paneel.r.o.tekst }
-                Rectangle { x: 1; y: 10; width: 14; height: 1.5; radius: 0.75; color: paneel.r.o.tekst }
-                Rectangle { x: 6; y: 13.5; width: 4; height: 2.5; radius: 1.25; color: paneel.r.o.tekst }
-                Rectangle {
-                    visible: paneel.r.snelStatus.niet_storen === true
-                    anchors.centerIn: parent
-                    width: 20; height: 1.5; radius: 0.75; rotation: 45
-                    color: paneel.r.o.tekst
-                }
+                width: 16; height: 16
+                sourceSize.width: 16; sourceSize.height: 16
+                source: "image://icon/" + (paneel.r.snelStatus.niet_storen === true ? "notifications-disabled" : "notifications")
+                        + "?kleur=" + String(paneel.r.o.tekst).slice(-6)
             }
             Rectangle {
                 visible: meldingen.ongelezen > 0

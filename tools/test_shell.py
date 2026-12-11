@@ -931,6 +931,15 @@ root.setProperty("trayStatus", {"internet": "geen", "wifi": False, "volume": 30,
 wacht(50)
 klopt(snelk.property("internetIcoon") == "network-offline" and snelk.property("geluidIcoon") == "audio-volume-muted"
       and snelk.property("batterijIcoon") == "", "snelmenu-knop: geen internet, geluid uit, geen batterij (een pc)")
+root.setProperty("trayStatus", {"internet": "kabel", "wifi": False, "volume": 30, "stil": False, "batterij": None})
+wacht(50)
+_thema = ROOT / "system_files/usr/share/icons/BugOS/status/scalable"
+klopt(snelk.property("internetIcoon") == "bugos-internet" and (_thema / "bugos-internet.svg").exists(),
+      f"tray: internet over a cable is the globe of the BugOS icon theme ({snelk.property('internetIcoon')})")
+_bel = paneel.findChild(QObject, "belIcoon")
+klopt(_bel is not None and "image://icon/notifications?kleur=" in _bel.property("source").toString()
+      and (_thema / "notifications.svg").exists() and (_thema / "notifications-disabled.svg").exists(),
+      f"tray: the bell is the line icon of the theme, in the text colour ({_bel.property('source') if _bel else None})")
 stijl = TMP / "config" / "bugos" / "taakbalkstijl"
 stijl.write_text(json.dumps({"grootte": "klein", "uitlijning": "midden"}))
 instellingen.veranderd.emit("taakbalkstijl")

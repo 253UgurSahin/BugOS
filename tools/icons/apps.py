@@ -70,6 +70,29 @@ def tegel(glyph: str, *, schaal: float = 1.0, dx: float = 0, dy: float = 0) -> s
     )
 
 
+# The taskbar size: Start and the apps on the taskbar are 24 px. The 48 drawing scaled down to 24 gives lines of about
+# 1 px (0.9 px at 20 px): soft and grey. This version is drawn for 24 px itself, with thin crisp lines of 1.25 px, used from
+# 16 to 31 px (also at 200 %, in apps/24@2x). From 32 px on, the 48 drawing (apps/scalable).
+KLEIN = "apps/24"
+KLEIN_2X = "apps/24@2x"
+KLEIN_SCHAAL = 0.9
+KLEIN_DIKTE = 1.25
+basis.map_erbij(KLEIN, Size=24, Context="Applications", Type="Scalable", MinSize=16, MaxSize=31)
+basis.map_erbij(KLEIN_2X, Size=24, Scale=2, Context="Applications", Type="Scalable", MinSize=16, MaxSize=31)
+
+
+def klein(glyph: str, *, schaal: float = 1.0, dx: float = 0, dy: float = 0) -> str:
+    """The app icon for the taskbar (24 px): the same glyph and accent as tegel(), with lines of KLEIN_DIKTE px."""
+    groot = tegel(glyph, schaal=schaal, dx=dx, dy=dy)
+    s = KLEIN_SCHAAL * schaal
+    kop, rest = groot.split('<g class="ColorScheme-Text"', 1)
+    rest = rest.split(">", 1)[1]
+    kop = kop.replace('width="48" height="48" viewBox="0 0 48 48"', 'width="24" height="24" viewBox="0 0 24 24"')
+    return (f'{kop}<g class="ColorScheme-Text" transform="translate({_n(12 + dx / 2)} {_n(12 + dy / 2)}) scale({_n(s)}) '
+            f'translate(-12 -12)" fill="none" stroke="currentColor" stroke-width="{_n(KLEIN_DIKTE / s)}" '
+            f'stroke-linecap="round" stroke-linejoin="round">{rest}')
+
+
 def symbool(glyph: str, *, schaal: float = 1.0, dx: float = 0, dy: float = 0) -> str:
     """Eenkleurige versie (naam-symbolic): alleen de glyph, kleurt mee met het kleurenschema.
 
@@ -396,10 +419,14 @@ EIGEN = {
 
 
 def maak(b: basis.Bouwer) -> None:
+    basis.MAPPEN[MAP]["MinSize"] = 32   # below that: apps/24
     for naam, (glyph, opties) in APPS.items():
         b.schrijf(MAP, naam, tegel(glyph, **opties))
+        for map_ in (KLEIN, KLEIN_2X):
+            b.schrijf(map_, naam, klein(glyph, **opties))
     for naam, anderen in ALIASSEN.items():
-        b.alias(MAP, naam, *anderen)
+        for map_ in (MAP, KLEIN, KLEIN_2X):
+            b.alias(map_, naam, *anderen)
     for naam in SYMBOLISCH:
         glyph, opties = APPS[naam]
         b.schrijf(MAP, naam + "-symbolic", symbool(glyph, **opties))

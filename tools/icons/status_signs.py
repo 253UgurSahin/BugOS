@@ -74,6 +74,13 @@ def kabel(r: R, verbonden: bool = False) -> Stuk:
     return Stuk('<rect x="3.5" y="5" width="17" height="14" rx="2.5"/>' + poort)
 
 
+def wereld(r: R) -> Stuk:
+    """A globe: "connected to the internet" (the BugOS taskbar shows it for a cable connection, which reads as
+    internet at a glance; the RJ45 socket of kabel() was an unclear box at 16 px)."""
+    return Stuk('<circle cx="12" cy="12" r="8.5"/>' + _p("M3.5 12H20.5")
+                + _p("M12 3.5C14.6 5.9 15.8 8.7 15.8 12S14.6 18.1 12 20.5C9.4 18.1 8.2 15.3 8.2 12S9.4 5.9 12 3.5Z"))
+
+
 def mobiel(r: R, vol: int = 4) -> Stuk:
     """Vier streepjes die hoger worden (mobiel netwerk); vol = hoeveel er vol zijn."""
     if r.eigen16:
