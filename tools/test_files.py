@@ -1190,7 +1190,17 @@ QTimer.singleShot(150, _lus.quit)
 _lus.exec()
 venster.ga_naar(docs)
 klopt(venster.kolommen.selectionModel() is not None, "columns: the window's selection survives going to a folder")
+# Wait until the folder is loaded (slow on CI), then choose: the row of 'map' must exist before it can be chosen.
+import time as _tijd  # noqa: E402
+_eind = _tijd.monotonic() + 10
+while _tijd.monotonic() < _eind and venster.sorteer.rowCount(venster.kolommen.rootIndex()) < 3:
+    app.processEvents()
+for _ in range(20):
+    app.processEvents()
 venster.selecteer(docs / "map")
+_eind = _tijd.monotonic() + 5
+while _tijd.monotonic() < _eind and venster.gekozen() != [docs / "map"]:
+    app.processEvents()
 for _ in range(80):
     app.processEvents()
 _kol = [k.rootIndex().data(PAD_ROL) for k in venster.kolommen.findChildren(QListView)]
