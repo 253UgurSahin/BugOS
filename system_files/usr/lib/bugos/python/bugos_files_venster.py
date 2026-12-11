@@ -14,7 +14,7 @@ from pathlib import Path
 from bugos_ui import (ActieBalk, K, Knop, Melding, Venster, Zijbalk, label, lijn_pixmap, px, ronde_knop,
                       start, t)
 from bugos_drives import Schijf, mooie_maat
-from bugos_files_plekken import PAD_ROL, bijzondere_mappen, schijf_van, thuis, vrije_ruimte
+from bugos_files_plekken import PAD_ROL, bijzondere_mappen, schijf_van, thuis, vrije_ruimte, zit_in
 from bugos_files_acties import Klus
 from bugos_files_tegels import Sorteerder, TegelTekenaar, Voorbeelden, teken_map
 from bugos_files_onderdelen import RechtsKlik, Zoekbalk, stijl
@@ -231,6 +231,7 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         self.kolommen.pressed.connect(self._muis_gedrukt)
         self.kolommen.clicked.connect(self._muis_gedrukt)
         self.kolommen.menu_gevraagd.connect(lambda punt: self.menu(punt))
+        self.kolommen.map_gekozen.connect(self.kolom_map)
         self.model.directoryLoaded.connect(lambda _p: self.ververs_staat())
         self.sorteer.rowsInserted.connect(lambda *_: self.ververs_staat())
         self.sorteer.rowsRemoved.connect(lambda *_: self.ververs_staat())
@@ -554,8 +555,21 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         self.weergave_keuze.zet(1 if self.kolom_modus else 0)
         self.lijst.clearSelection()
         self.kolommen.clearSelection()
+        self._kolom_pad = None
+        self.bouw_pad()
         self.ververs_staat()
         self.weergave().setFocus()
+
+    def kolom_map(self, map_: str) -> None:
+        """In the columns the path at the top follows the folder you clicked into, like the Finder. A click on a
+        piece of that path opens it (and the columns start there)."""
+        pad = Path(map_)
+        if self.weergave() is not self.kolommen or not zit_in(pad, self.huidig):
+            return
+        nieuw = None if pad == self.huidig else pad
+        if nieuw != getattr(self, "_kolom_pad", None):
+            self._kolom_pad = nieuw
+            self.bouw_pad()
 
     def gekozen(self) -> list[Path]:
         sel = self.weergave().selectionModel()

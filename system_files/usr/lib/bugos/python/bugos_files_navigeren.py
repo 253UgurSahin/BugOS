@@ -251,6 +251,7 @@ class Navigeren:
         self.kolommen.selectionModel().clear()
         self.kolommen.setRootIndex(self.sorteer.mapFromSource(bron))
         self.voorbeelden.vergeet()
+        self._kolom_pad = None
         self.bouw_pad()
         self.markeer_zijbalk()
         self.ververs_staat()
@@ -371,7 +372,10 @@ class Navigeren:
         self.tekst_knop.setVisible(in_map)
         self.ververs_plak()
         self.leeg_knop.setVisible(self.in_prullenbak)
-        hier = schijf_van(self.huidig, self.lijst_schijven) if in_map else None
+        # In the columns: the folder you clicked into (kolom_map), otherwise the folder that is open.
+        toon = getattr(self, "_kolom_pad", None) if in_map and self.weergave() is self.kolommen else None
+        toon = toon or self.huidig
+        hier = schijf_van(toon, self.lijst_schijven) if in_map else None
         self.uitwerp_knop.setVisible(bool(hier and hier.los))
         self.terug_knop.setEnabled(bool(self.terug_lijst))
         self.vooruit_knop.setEnabled(bool(self.vooruit_lijst))
@@ -390,4 +394,4 @@ class Navigeren:
         # precies hetzelfde pad bouwt. De breedte onthouden we hier: pad_passend bouwt het pad alleen opnieuw als die
         # verandert.
         self._pad_breedte = self.pad_vak.width()
-        vul_kruimels(self.pad_vak, self.pad_lay, kruimel_delen(self.huidig, hier), self.ga_naar)
+        vul_kruimels(self.pad_vak, self.pad_lay, kruimel_delen(toon, hier), self.ga_naar)

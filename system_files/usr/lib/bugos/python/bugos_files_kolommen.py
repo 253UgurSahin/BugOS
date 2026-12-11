@@ -268,6 +268,7 @@ class Kolommen(QColumnView):
     in the third column chose nothing). The folders on the way are drawn grey by RijTekenaar (pad_nu)."""
 
     menu_gevraagd = Signal(QPoint)
+    map_gekozen = Signal(str)   # the folder of the current row: the path at the top follows it
 
     def __init__(self, voorbeelden: Voorbeelden | None = None) -> None:
         super().__init__()
@@ -290,8 +291,11 @@ class Kolommen(QColumnView):
         model.currentChanged.connect(self._huidig)
 
     def _huidig(self, index: QModelIndex, _vorige: QModelIndex | None = None) -> None:
-        self.tekenaar.pad_nu = index.data(PAD_ROL) or ""
+        pad = index.data(PAD_ROL) or ""
+        self.tekenaar.pad_nu = pad
         self._ververs_kolommen()
+        if pad:
+            self.map_gekozen.emit(pad if os.path.isdir(pad) else os.path.dirname(pad))
 
     def createColumn(self, index: QModelIndex):  # noqa: N802
         kolom = super().createColumn(index)

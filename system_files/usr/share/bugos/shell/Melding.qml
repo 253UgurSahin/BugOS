@@ -43,7 +43,18 @@ Rectangle {
         color: kruisMuis.containsMouse ? kaart.o.knopHover : "transparent"
         Accessible.role: Accessible.Button
         Accessible.name: uitleg
-        Text { anchors.centerIn: parent; text: "✕"; color: kaart.o.tekst2; font.pixelSize: 11 }
+        // Two thin drawn lines, not the "✕" glyph: in Inter that looked like the letter x.
+        Repeater {
+            model: [45, -45]
+            Rectangle {
+                required property int modelData
+                anchors.centerIn: parent
+                width: 10; height: 1.5; radius: 0.75
+                antialiasing: true
+                rotation: modelData
+                color: kruisMuis.containsMouse ? kaart.o.tekst : kaart.o.tekst2
+            }
+        }
         MouseArea { id: kruisMuis; anchors.fill: parent; hoverEnabled: true; onClicked: kruis.geklikt() }
     }
 

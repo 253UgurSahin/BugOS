@@ -1250,6 +1250,12 @@ _uitkomst = [(_klik_kolom(o, n), venster.gekozen()) for o, n in _stappen]
 klopt([g for _, g in _uitkomst] == [[docs / "map"], [docs / "map" / "diep"], [docs / "map" / "diep" / "onder.txt"]]
       and all(k for k, _ in _uitkomst),
       f"columns: clicking through three columns opens each folder and chooses only the last thing ({_uitkomst})")
+klopt(venster.plek_naam() == "diep" and venster.huidig == docs,
+      f"columns: the path at the top follows the folder you clicked into ({venster.plek_naam()!r})")
+venster.zet_weergave("tegels")
+klopt(venster.plek_naam() == docs.name or venster.plek_naam() == "Documenten" or venster.plek_naam() == "Documents",
+      f"tiles again: the path shows the open folder ({venster.plek_naam()!r})")
+venster.zet_weergave("kolommen")
 venster.hide()
 import shutil as _sh  # noqa: E402
 _sh.rmtree(docs / "map" / "diep")
