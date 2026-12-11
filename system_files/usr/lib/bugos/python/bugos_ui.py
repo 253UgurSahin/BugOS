@@ -537,7 +537,10 @@ class FocusRing(QWidget):
 
 
 class _FocusRingWacht(QObject):
-    """App-wide: puts the ring on a main button that gets the focus from the keyboard, and takes it off again."""
+    """Puts the ring on a main button that gets the focus from the keyboard, and takes it off again.
+
+    It watches the buttons themselves (focus_ring_volgen), not the whole app: a Python filter on the QApplication
+    ran for every event of every widget (painting, moving, layouts), which cost Task Manager some 30 ms a second."""
 
     _VOLGEN = (QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.Hide)
 
@@ -579,12 +582,39 @@ class _FocusRingWacht(QObject):
         return False
 
 
+_RING_WACHT: list[_FocusRingWacht] = []
+
+
+def _ring_wacht() -> _FocusRingWacht | None:
+    import shiboken6
+    app = QApplication.instance()
+    if app is None:
+        return None
+    if not _RING_WACHT or not shiboken6.isValid(_RING_WACHT[0]):
+        _RING_WACHT[:] = [_FocusRingWacht(app)]
+        # A main button made some other way (a plain QPushButton that got soort=hoofd later): from its first focus
+        # on, it is watched too. (That first time, without the reason of the focus, it gets no ring.)
+        app.focusChanged.connect(_focus_veranderd)
+    return _RING_WACHT[0]
+
+
+def _focus_veranderd(_oud, nieuw) -> None:
+    if isinstance(nieuw, QPushButton) and nieuw.property("soort") == "hoofd":
+        focus_ring_volgen(nieuw)
+
+
+def focus_ring_volgen(knop: QPushButton) -> None:
+    """Watch this button for the keyboard focus ring (every Knop does this itself; it only acts while the button's
+    soort is 'hoofd', so a button that becomes a main button later works too)."""
+    wacht = _ring_wacht()
+    if wacht is not None and knop.property("bugos_ring_volgt") is None:
+        knop.installEventFilter(wacht)
+        knop.setProperty("bugos_ring_volgt", True)
+
+
 def focus_ring_aan(app: QApplication) -> None:
     """The keyboard focus ring for main buttons in this app (maak_app does this)."""
-    if app.property("bugos_focus_ring") is None:
-        wacht = _FocusRingWacht(app)
-        app.installEventFilter(wacht)
-        app.setProperty("bugos_focus_ring", True)
+    _ring_wacht()
 
 
 def maak_app(naam: str, bureaublad_bestand: str, args: Sequence[str], een_keer: bool = False) -> QApplication:

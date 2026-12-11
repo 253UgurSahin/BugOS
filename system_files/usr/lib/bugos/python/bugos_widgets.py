@@ -99,6 +99,7 @@ class Knop(GeenDubbel, QPushButton):
         # Rustig en compact zoals Windows 11, maar ruim boven de 24 px die je minstens moet kunnen raken. Met
         # 'Grote letters' groeit de knop mee (px), anders zat de grote letter klem.
         self.setMinimumHeight(bugos_ui.px(KNOP_GROOT if groot else KNOP_HOOGTE))
+        bugos_ui.focus_ring_volgen(self)   # (the keyboard focus ring, once this is a main button)
 
 
 class StreepKnop(QPushButton):

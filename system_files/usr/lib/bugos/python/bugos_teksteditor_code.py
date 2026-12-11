@@ -311,6 +311,7 @@ class Verkenner(QFrame):
                          "Open a folder to see all your files here, like in a code editor."), "klein")
         self.k_leeg = QPushButton(t("Map openen…", "Open folder…"))
         self.k_leeg.setProperty("soort", "hoofd")
+        bugos_ui.focus_ring_volgen(self.k_leeg)
         self.k_leeg.setCursor(Qt.CursorShape.PointingHandCursor)
         self.k_leeg.clicked.connect(self.open_map.emit)
         ll.addWidget(uitleg)

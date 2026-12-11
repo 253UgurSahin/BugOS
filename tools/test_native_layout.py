@@ -336,7 +336,7 @@ import importlib.machinery  # noqa: E402
 import importlib.util  # noqa: E402
 
 import bugos_ui  # noqa: E402
-from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer  # noqa: E402
+from PySide6.QtCore import QObject, QPoint, QRect, QSize, Qt, QTimer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtGui import QColor, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog, QLabel, QLineEdit, QVBoxLayout, QWidget  # noqa: E402
@@ -1119,6 +1119,7 @@ _fl.addWidget(_fveld)
 _fknop = QPushButton("Installeren")
 _fknop.setProperty("soort", "hoofd")
 _fknop.setMinimumHeight(32)
+bugos_ui.focus_ring_volgen(_fknop)   # (a Knop does this itself)
 _fl.addWidget(_fknop)
 _fw.show()
 _fveld.setFocus()
@@ -1154,6 +1155,33 @@ verwerk()
 QTest.keyClick(_fveld, Qt.Key.Key_A)
 verwerk()
 klopt(_fveld.text() == "a", "focus ring: a button that is removed with its ring does not break the app")
+# The ring watches the buttons themselves, not every event of the app (that cost Task Manager 30 ms a second).
+import shiboken6  # noqa: E402
+if shiboken6.isValid(_fknop):
+    _fknop.hide()   # (deleteLater above may not have run yet)
+_fk2 = bugos_ui.Knop("Later rood", "rand")
+_fl.addWidget(_fk2)
+_fk2.setProperty("soort", "hoofd")   # (the Store turns 'Open' into 'Install' like this)
+_los = QPushButton("Los")
+_los.setProperty("soort", "hoofd")
+_fl.addWidget(_los)
+verwerk()
+_fveld.setFocus()
+verwerk()
+QTest.keyClick(_fveld, Qt.Key.Key_Tab)
+verwerk()
+klopt(QApplication.focusWidget() is _fk2 and _ring() is not None,
+      "focus ring: a Knop that becomes a main button later gets the ring too")
+QTest.keyClick(_fk2, Qt.Key.Key_Tab)
+verwerk()
+klopt(QApplication.focusWidget() is _los and _los.property("bugos_ring_volgt") is True,
+      "focus ring: a plain main button is watched from its first focus on")
+QTest.keyClick(_los, Qt.Key.Key_Backtab)
+QTest.keyClick(_fk2, Qt.Key.Key_Tab)
+verwerk()
+klopt(QApplication.focusWidget() is _los and _ring() is not None, "focus ring: ... and has the ring the next time")
+_filters = [f for f in QApplication.instance().findChildren(QObject) if type(f).__name__ == "_FocusRingWacht"]
+klopt(len(_filters) == 1, f"focus ring: one watcher for the whole app ({len(_filters)})")
 _fw.close()
 
 print(f"\n{fouten} fout(en).")
