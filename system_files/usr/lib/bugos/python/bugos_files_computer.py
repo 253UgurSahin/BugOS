@@ -1,8 +1,8 @@
 """BugOS Bestanden: de pagina 'Deze computer'.
 
-Jip-en-Janneke: hoeveel ruimte je computer nog heeft, wat die ruimte inneemt
-(Afbeeldingen, Video's, ...), een knop 'Ruimte maken', en de lijst 'Wat de meeste
-ruimte inneemt' in gewone woorden (zonder Filelight van KDE). Dit is een stukje van het
+Like 'This PC' in Windows: first every drive (BugOS itself, other drives in the computer, USB sticks) with how
+much is free. Below that, what fills the space on BugOS (Pictures, Videos, ...), a 'Free up space' button, and the
+list 'What takes up the most space' in plain words (without KDE's Filelight). Dit is een stukje van het
 venster (Bestanden in bugos_files_venster.py erft het).
 
   bugos-files computer:/          -> Deze computer
@@ -629,8 +629,8 @@ class Computer:
         self.ververs_staat()
 
     def vul_computer(self) -> None:
-        """Bovenaan: hoeveel ruimte je computer nog heeft. Dan wat de meeste ruimte inneemt. Daaronder: USB-sticks
-        en andere schijven."""
+        """Like 'This PC' in Windows: first every drive (BugOS itself, then other drives in the computer and USB
+        sticks), each with how much is free. Below that, how the space on BugOS is used and what takes up the most."""
         lay = self.computer_lay
         while lay.count():
             item = lay.takeAt(0)
@@ -642,13 +642,47 @@ class Computer:
                     if w:
                         w.deleteLater()
 
-        # --- de computer zelf: groot getal, balk, en wat de ruimte inneemt
         totaal, vrij = eigen_ruimte()
         nep = voorbeeld_ruimte()
         if nep and getattr(self, "grootste", None) is None:
             rijen, ruimte, apps = voorbeeld_grootste(nep)
             self.grootste, self.grootste_tijd = (rijen, apps), time.monotonic()
             self.ruimte, self.ruimte_tijd = ruimte, time.monotonic()
+
+        # --- the drives: BugOS first (the C: of Windows), then the others (D:, the old Windows drive, USB sticks)
+        lay.addWidget(sectie(t("Schijven", "Drives")))
+        lijst_kaart = QFrame()
+        lijst_kaart.setObjectName("kaart")
+        rijen = QVBoxLayout(lijst_kaart)
+        rijen.setContentsMargins(6, 6, 6, 6)
+        rijen.setSpacing(2)
+        rijen.addWidget(self.systeem_rij(totaal, vrij))
+        for x in sorted(self.lijst_schijven, key=lambda s: s.los):   # inside the computer first, like Windows
+            streep = lijn()
+            streep.setContentsMargins(50, 0, 10, 0)
+            rijen.addWidget(streep)
+            rijen.addWidget(self.schijf_rij(x))
+        if not any(x.los for x in self.lijst_schijven):
+            streep = lijn()
+            streep.setContentsMargins(50, 0, 10, 0)
+            rijen.addWidget(streep)
+            tip = t("Steek een USB-stick in, dan staat hij hier.", "Plug in a USB stick and it shows up here.")
+            # Precies zeggen wat er niet is (C-09a): 'Niets aangesloten' las als 'de computer heeft niets'.
+            leeg = SchijfRij("usb", t("Geen USB-stick aangesloten", "No USB stick plugged in"), tip, leeg=True)
+            for uitleg in leeg.findChildren(QLabel):
+                if uitleg.text() == tip:   # met grote letters liever twee regels dan een pagina die opzij schuift
+                    uitleg.setWordWrap(True)
+                    uitleg.setMinimumWidth(px(160))
+                    uitleg.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            rijen.addWidget(leeg)
+        lay.addWidget(lijst_kaart)
+
+        # --- the space on BugOS: big number, bar, and what fills it
+        lay.addSpacing(10)
+        ruimte_knop = Knop(t("Ruimte maken", "Free up space"), "stil")
+        ruimte_knop.clicked.connect(lambda _c=False, k=ruimte_knop: self.ruimte_menu().exec(
+            k.mapToGlobal(k.rect().bottomLeft())))
+        lay.addWidget(sectie_met_knop(t("Ruimte op BugOS", "Space on BugOS"), ruimte_knop))
         kaart = QFrame()
         kaart.setObjectName("kaart")
         binnen = QVBoxLayout(kaart)
@@ -662,11 +696,6 @@ class Computer:
         van.setContentsMargins(0, 0, 0, 9)
         regel.addWidget(van, 0, Qt.AlignmentFlag.AlignBottom)
         regel.addStretch(1)
-        ruimte_knop = Knop(t("Ruimte maken", "Free up space"), "gewoon")
-        ruimte_knop.setMinimumHeight(38)
-        ruimte_knop.clicked.connect(lambda _c=False, k=ruimte_knop: self.ruimte_menu().exec(
-            k.mapToGlobal(k.rect().bottomLeft())))
-        regel.addWidget(ruimte_knop, 0, Qt.AlignmentFlag.AlignTop)
         binnen.addLayout(regel)
         binnen.addSpacing(14)
         self.ruimte_balk = RuimteBalk()
@@ -705,33 +734,18 @@ class Computer:
         self.vul_grootste()
         if link:
             QTimer.singleShot(0, self.naar_grootste)
-
-        # --- USB-sticks en schijven: een gewone lijst
-        lay.addSpacing(10)
-        lay.addWidget(sectie(t("USB-sticks en schijven", "USB sticks and drives")))
-        lijst_kaart = QFrame()
-        lijst_kaart.setObjectName("kaart")
-        rijen = QVBoxLayout(lijst_kaart)
-        rijen.setContentsMargins(6, 6, 6, 6)
-        rijen.setSpacing(2)
-        for i, x in enumerate(self.lijst_schijven):
-            if i:
-                streep = lijn()
-                streep.setContentsMargins(50, 0, 10, 0)
-                rijen.addWidget(streep)
-            rijen.addWidget(self.schijf_rij(x))
-        if not self.lijst_schijven:
-            tip = t("Steek een USB-stick in, dan staat hij hier.", "Plug in a USB stick and it shows up here.")
-            # Precies zeggen wat er niet is (C-09a): 'Niets aangesloten' las als 'de computer heeft niets'.
-            leeg = SchijfRij("usb", t("Geen USB-stick aangesloten", "No USB stick plugged in"), tip, leeg=True)
-            for uitleg in leeg.findChildren(QLabel):
-                if uitleg.text() == tip:   # met grote letters liever twee regels dan een pagina die opzij schuift
-                    uitleg.setWordWrap(True)
-                    uitleg.setMinimumWidth(px(160))
-                    uitleg.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            rijen.addWidget(leeg)
-        lay.addWidget(lijst_kaart)
         lay.addStretch(1)
+
+    def systeem_rij(self, totaal: int, vrij: int) -> SchijfRij:
+        """The drive BugOS itself is on (what Windows calls C:). A click opens the whole computer, from the top."""
+        uitleg = t(f"{mooie_maat(vrij)} vrij van {mooie_maat(totaal)}", f"{mooie_maat(vrij)} free of {mooie_maat(totaal)}")
+        gebruikt = 1 - vrij / totaal if totaal else None
+        rij = SchijfRij("opslag", t("BugOS (systeemschijf)", "BugOS (system drive)"), uitleg, gebruikt, meer=False)
+        rij.setProperty("systeem", "true")
+        rij.setToolTip(t("De schijf waar BugOS, je apps en je eigen bestanden op staan",
+                         "The drive with BugOS, your apps and your own files"))
+        rij.geklikt.connect(lambda: self.ga_naar(Path("/")))
+        return rij
 
     # ------------------------------------------------- wat de meeste ruimte inneemt
     def tel_grootste(self, opnieuw: bool = False) -> None:

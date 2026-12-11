@@ -724,7 +724,7 @@ klopt([x.naam for x in venster.lijst_schijven] == ["Stick van Bugie"], "venster:
 venster.open_computer()
 klopt(venster.in_computer and venster.stapel.currentWidget() is venster.computer
       and venster.plek_naam() == "Deze computer", "Deze computer: de pagina opent")
-tegels = venster.computer.widget().findChildren(b.SchijfRij)
+tegels = [x for x in venster.computer.widget().findChildren(b.SchijfRij) if x.property("systeem") != "true"]
 klopt(len(tegels) == 1 and tegels[0].uitwerp_knop is not None and tegels[0].meer is not None,
       "Deze computer: de stick, met 'Veilig verwijderen' en een knop voor meer")
 menu = venster.schijf_menu(venster.lijst_schijven[0])
@@ -775,6 +775,7 @@ klopt(_klaar == [], f"U369: 'In gebruik nemen' wist geen andere stick die intuss
 # U058: exFAT kent hoogstens 11 tekens; "Stick van Bugie" (15) zou het wissen laten mislukken, dus een kortere naam.
 klopt(_stappen and "Stick van Bugie" not in _stappen[0] and "USB-stick" in _stappen[0],
       "U058: leegmaken van een stick met een lange naam (15 tekens) gebruikt een naam die exFAT kent")
+_sys = [x for x in venster.computer.widget().findChildren(b.SchijfRij) if x.property("systeem") == "true"]
 klopt(venster.ruimte_balk is not None and venster.status.text() == "1 USB-stick of schijf aangesloten",
       "Deze computer: ruimte bovenaan, en 1 aangesloten (C-09a: zegt wat er aangesloten is)")
 from PySide6.QtCore import QEvent, Qt  # noqa: E402
@@ -787,7 +788,7 @@ tegels[0].geklikt.connect(lambda: _geopend.append(1))
 tegels[0].keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier))
 klopt(_geopend == [1] and venster.huidig == stick, "toetsenbord: Enter op de stick-rij opent hem")
 venster.open_computer()
-tegels = venster.computer.widget().findChildren(b.SchijfRij)
+tegels = [x for x in venster.computer.widget().findChildren(b.SchijfRij) if x.property("systeem") != "true"]
 tegels[0].geklikt.emit()
 klopt(venster.huidig == stick and not venster.in_computer and not venster.uitwerp_knop.isHidden()
       and venster.plek_naam() == "Stick van Bugie", "stick openen: naam bovenin en 'Veilig verwijderen'")
@@ -1091,6 +1092,15 @@ _vd.close()
 venster.open_computer()
 for _ in range(20):
     app.processEvents()
+from PySide6.QtCore import QEvent as _QE  # noqa: E402
+
+app.sendPostedEvents(None, _QE.Type.DeferredDelete.value)   # the rows of earlier visits are still waiting to go
+_sys = [x for x in venster.computer.widget().findChildren(b.SchijfRij) if x.property("systeem") == "true"]
+klopt(len(_sys) == 1 and _sys[0].meer is None and _sys[0].balk is not None,
+      "This computer: BugOS itself is the first drive (like C: in Windows), with a usage bar")
+_sys[0].geklikt.emit()
+klopt(venster.huidig == Path("/") and not venster.in_computer, "This computer: clicking the system drive opens /")
+venster.open_computer()
 from PySide6.QtWidgets import QLabel  # noqa: E402
 
 klopt(venster.status.text() == "" and any(lb.text() == "Geen USB-stick aangesloten"

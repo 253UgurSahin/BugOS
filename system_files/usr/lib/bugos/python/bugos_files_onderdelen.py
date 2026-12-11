@@ -124,7 +124,8 @@ class SchijfRij(QFrame):
     geklikt = Signal()
 
     def __init__(self, icoon_naam: str, naam: str, uitleg: str, gebruikt: float | None = None,
-                 knop: str = "", uitwerpen: bool = False, leeg: bool = False, soort_knop: str = "gewoon"):
+                 knop: str = "", uitwerpen: bool = False, leeg: bool = False, soort_knop: str = "gewoon",
+                 meer: bool = True):
         super().__init__()
         self.setObjectName("schijfrij")
         if leeg:
@@ -166,7 +167,7 @@ class SchijfRij(QFrame):
             self.knop.setProperty("uitwerpen", True)
             lay.addWidget(self.knop)
         self.meer = None
-        if not leeg:
+        if not leeg and meer:
             self.meer = ronde_knop("meer", t("Meer: naam wijzigen, repareren, leegmaken…", "More: rename, repair, erase…"),
                                    klein=True)
             lay.addWidget(self.meer)
