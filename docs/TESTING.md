@@ -28,6 +28,18 @@ A virtual PC is a "computer inside your computer". Your real computer stays exac
 - **Windows:** use [VirtualBox](https://www.virtualbox.org/). Make a new machine, choose the ISO, give it 4 GB of memory and a 40 GB disk, and turn on EFI.
 - **Linux:** use GNOME Boxes or virt-manager, or `tools/vm-qemu.sh` (see below).
 
+## Step 4: Test the updater (before you publish)
+
+**Actions > BugOS update test > Run workflow** installs an older BugOS (`from_tag`, for example `2026.12.09`) in a
+virtual PC on GitHub, set up exactly like the USB installer leaves it. Then it checks, with restarts in between:
+
+1. the first start switches to signed updates by itself (`bugos-ondertekend`) and gets the newest version;
+2. after a restart the newest version runs, signed; the update check finds nothing new;
+3. "Go back to the previous version" works, and BugOS does not undo it on its own;
+4. the update check then offers the new version, and "Update now" brings it back.
+
+It takes about an hour. A green check mark means an installed PC really updates itself. The logs are under **Artifacts**.
+
 ## Building and testing on your own computer (without GitHub)
 
 `tools/iso-local.sh` builds BugOS and the USB stick locally. It does what `build.yml` and `iso.yml` do, but faster:

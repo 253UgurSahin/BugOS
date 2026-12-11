@@ -1,0 +1,240 @@
+---
+# BugOS update test: does an installed BugOS really update itself?
+# On GitHub: "Actions" -> "BugOS update test" -> "Run workflow".
+#
+# What it does, in a virtual PC (QEMU with KVM on the GitHub runner):
+#   1. Install an OLDER BugOS (from_tag) on a virtual disk, set up exactly like the USB installer leaves it:
+#      the old version on disk, updates coming from ':latest' without a signature check yet.
+#   2. First boot: bugos-ondertekend switches to signed updates by itself (and pulls the newest version).
+#   3. Restart: the newest version runs, signed. The update check finds nothing new; "Update now" says up to date.
+#   4. "Go back to the previous version" (bugos-updates terug), restart: the old version runs again, and
+#      bugos-ondertekend does not undo that. The update check now finds the new version.
+#   5. "Update now" (bugos-updates nu), restart: the newest version runs again.
+# The VM is driven through the QEMU guest agent (tools/vm_agent.py): no SSH, no user account needed.
+name: BugOS update test
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: "Which image?"
+        required: true
+        default: bugos
+        type: choice
+        options: [bugos, bugos-nvidia]
+      from_tag:
+        description: "Older build to start from (a date tag such as 2026.12.09)"
+        required: true
+        default: "2026.12.09"
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make room on the runner
+        uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
+        with:
+          remove-codeql: true
+
+      - name: Names
+        id: names
+        env:
+          VARIANT: ${{ inputs.variant }}
+          FROM_TAG: ${{ inputs.from_tag }}
+        run: |
+          [[ "$FROM_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || { echo "::error::Not a valid tag: $FROM_TAG"; exit 1; }
+          [ "$FROM_TAG" != latest ] || { echo "::error::Start from an older build, not latest"; exit 1; }
+          REPO="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${VARIANT}"
+          OLD_DIGEST="$(skopeo inspect --format '{{.Digest}}' "docker://${REPO}:${FROM_TAG}")"
+          NEW_DIGEST="$(skopeo inspect --format '{{.Digest}}' "docker://${REPO}:latest")"
+          echo "old ${REPO}:${FROM_TAG} = ${OLD_DIGEST}"
+          echo "new ${REPO}:latest = ${NEW_DIGEST}"
+          [ "$OLD_DIGEST" != "$NEW_DIGEST" ] || { echo "::error::${FROM_TAG} is the same as latest: pick an older build"; exit 1; }
+          {
+            echo "repo=${REPO}"
+            echo "old=${REPO}:${FROM_TAG}"
+            echo "old_digest=${OLD_DIGEST}"
+            echo "new_digest=${NEW_DIGEST}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: KVM and QEMU
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils jq >/dev/null
+          ls -l /dev/kvm
+
+      - name: Pull the old version
+        env:
+          OLD: ${{ steps.names.outputs.old }}
+        run: sudo podman pull "$OLD"
+
+      # bootc install from the old image itself, onto a disk file. --target-imgref: the disk holds the old version,
+      # but updates come from ':latest' without a signature check, exactly like after the USB installer (its
+      # kickstart runs 'bootc switch --mutate-in-place --transport registry ...:latest').
+      - name: Install the old version on a virtual disk
+        env:
+          OLD: ${{ steps.names.outputs.old }}
+          REPO: ${{ steps.names.outputs.repo }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/vm"
+          truncate -s 40G "$RUNNER_TEMP/vm/disk.raw"
+          sudo podman run --rm --privileged --pid=host --security-opt label=type:unconfined_t \
+            -v /var/lib/containers:/var/lib/containers -v /dev:/dev -v "$RUNNER_TEMP/vm":/output \
+            "$OLD" bootc install to-disk --via-loopback --generic-image --filesystem btrfs \
+              --target-transport registry --target-imgref "$REPO:latest" /output/disk.raw
+          sudo chown "$(id -u):$(id -g)" "$RUNNER_TEMP/vm/disk.raw"
+          sudo podman rmi "$OLD" || true
+          df -h /
+
+      - name: Update, restart, go back, update again
+        env:
+          REPO: ${{ steps.names.outputs.repo }}
+          OLD_DIGEST: ${{ steps.names.outputs.old_digest }}
+          NEW_DIGEST: ${{ steps.names.outputs.new_digest }}
+        run: |
+          set -uo pipefail
+          DISK="$RUNNER_TEMP/vm/disk.raw"
+          LOGS="$RUNNER_TEMP/logs"; mkdir -p "$LOGS"
+          SOCK="$RUNNER_TEMP/qga.sock"
+          qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 4 -m 8192 \
+            -drive "file=$DISK,if=virtio,format=raw" \
+            -nic user,model=virtio-net-pci \
+            -chardev "socket,path=$SOCK,server=on,wait=off,id=qga0" \
+            -device virtio-serial -device virtserialport,chardev=qga0,name=org.qemu.guest_agent.0 \
+            -display none -serial "file:$LOGS/serial.log" \
+            -daemonize -pidfile "$RUNNER_TEMP/qemu.pid"
+
+          FAILS=0
+          ok()   { echo "OK   $*"; }
+          fail() { echo "FAIL $*"; echo "::error::$*"; FAILS=$((FAILS + 1)); }
+          check() { local what="$1"; shift; if "$@"; then ok "$what"; else fail "$what"; fi; }
+          # vm [--timeout N] COMMAND: run COMMAND as root in the VM.
+          vm() {
+            local t=600
+            if [ "$1" = --timeout ]; then t="$2"; shift 2; fi
+            python3 tools/vm_agent.py "$SOCK" --timeout "$t" -- "$@"
+          }
+          wait_agent() {
+            python3 tools/vm_agent.py "$SOCK" --ping --timeout 900 || { fail "the VM does not answer"; tail -50 "$LOGS/serial.log"; exit 1; }
+            # Until the start is complete (Type=exec services such as bugos-ondertekend have been started).
+            vm --timeout 900 systemctl is-system-running --wait || true
+          }
+          status() { vm rpm-ostree status --json; }
+          booted() { status | jq -r ".deployments[] | select(.booted) | .\"$1\" // empty"; }
+          restart_vm() {
+            local before now
+            before="$(vm cat /proc/sys/kernel/random/boot_id)"
+            vm systemd-run --on-active=3 systemctl reboot >/dev/null
+            sleep 30
+            for _ in $(seq 90); do
+              now="$(python3 tools/vm_agent.py "$SOCK" --timeout 20 -- cat /proc/sys/kernel/random/boot_id 2>/dev/null)"
+              if [ -n "$now" ] && [ "$now" != "$before" ]; then return 0; fi
+              sleep 10
+            done
+            fail "the VM did not come back after a restart"; tail -80 "$LOGS/serial.log"; exit 1
+          }
+          # bugos-ondertekend runs at every boot; wait until it is done (it waits up to 2 minutes for internet).
+          wait_signed_service() {
+            for _ in $(seq 360); do
+              state="$(vm systemctl show -p ActiveState --value bugos-ondertekend.service)"
+              case "$state" in inactive|failed) return 0 ;; esac
+              sleep 10
+            done
+            fail "bugos-ondertekend is still busy after an hour"
+          }
+          # The update check, as it runs for someone who does updates by hand. notify-send is replaced by a stub
+          # that writes down what would be shown and answers "later".
+          run_update_check() {
+            vm 'mkdir -p /run/bugos-test && rm -f /run/bugos-test/notify.log
+                printf "#!/bin/bash\nprintf \"%%s\\\\n\" \"\$*\" >> /run/bugos-test/notify.log\necho later\n" > /run/bugos-test/notify-send
+                chmod +x /run/bugos-test/notify-send
+                PATH=/run/bugos-test:$PATH timeout 600 bugos-updatecheck; echo "updatecheck exit $?"
+                cat /run/bugos-test/notify.log 2>/dev/null; true'
+          }
+          save_logs() {
+            vm 'rpm-ostree status -v; journalctl -b -u bugos-ondertekend -u rpm-ostreed --no-pager | tail -200' > "$LOGS/vm-$1.log" 2>&1 || true
+          }
+
+          echo "== 1. First boot: the old version, updates from :latest"
+          wait_agent
+          vm rpm-ostree status
+          check "first boot runs the old version" [ "$(booted container-image-reference-digest)" = "$OLD_DIGEST" ]
+          check "updates come from :latest, not yet signed" \
+            [ "$(booted container-image-reference)" = "ostree-unverified-registry:$REPO:latest" ]
+          # Updates by hand during the test: the nightly automatic update must not get in the way.
+          vm bugos-updates hand
+
+          echo "== 2. bugos-ondertekend switches to signed updates by itself"
+          wait_signed_service
+          vm journalctl -b -u bugos-ondertekend --no-pager | tail -20
+          NEXT="$(status | jq -r '.deployments[0] | select(.booted | not) | ."container-image-reference" // empty')"
+          check "the switch to signed updates is ready for the next start ($NEXT)" \
+            [ "$NEXT" = "ostree-image-signed:docker://$REPO:latest" ]
+          save_logs 1
+
+          echo "== 3. Restart: the newest version, signed"
+          restart_vm
+          wait_agent
+          vm rpm-ostree status
+          check "after the restart the newest version runs" [ "$(booted container-image-reference-digest)" = "$NEW_DIGEST" ]
+          check "and it is checked against the BugOS signature" \
+            [ "$(booted container-image-reference)" = "ostree-image-signed:docker://$REPO:latest" ]
+          check "bugos-ondertekend marked itself done" vm test -f /var/lib/bugos/ondertekend
+          wait_signed_service
+          CHECK="$(run_update_check)"; echo "$CHECK"
+          check "the update check sees nothing new" bash -c '! grep -Eq "(A new|Er is een nieuwe) BugOS" <<<"$1"' _ "$CHECK"
+          NOW="$(vm --timeout 3600 bugos-updates nu 2>&1)"; RC=$?; echo "$NOW" | tail -15
+          check "'Update now' works when there is nothing new" [ "$RC" = 0 ]
+          check "and stages nothing" [ "$(status | jq -r '.deployments[0].booted')" = true ]
+          save_logs 3
+
+          echo "== 4. Go back to the previous version"
+          check "there is a version to go back to" vm bugos-updates kan-terug
+          vm bugos-updates terug
+          check "going back is ready for the next start" [ "$(status | jq -r '.deployments[0].booted')" = false ]
+          restart_vm
+          wait_agent
+          vm rpm-ostree status
+          check "after going back the old version runs" [ "$(booted container-image-reference-digest)" = "$OLD_DIGEST" ]
+          wait_signed_service
+          check "bugos-ondertekend does not undo going back" [ "$(status | jq -r '.deployments[0].booted')" = true ]
+          CHECK="$(run_update_check)"; echo "$CHECK"
+          check "the update check offers the new version" bash -c 'grep -Eq "(A new|Er is een nieuwe) BugOS" <<<"$1"' _ "$CHECK"
+          save_logs 4
+
+          echo "== 5. Update now, restart: the newest version again"
+          NOW="$(vm --timeout 3600 bugos-updates nu 2>&1)"; RC=$?; echo "$NOW" | tail -15
+          check "'Update now' works" [ "$RC" = 0 ]
+          STAGED="$(status | jq -r '.deployments[0] | select(.booted | not) | ."container-image-reference-digest" // empty')"
+          check "the newest version is ready for the next start" [ "$STAGED" = "$NEW_DIGEST" ]
+          restart_vm
+          wait_agent
+          vm rpm-ostree status
+          check "after the restart the newest version runs again" [ "$(booted container-image-reference-digest)" = "$NEW_DIGEST" ]
+          save_logs 5
+
+          kill "$(cat "$RUNNER_TEMP/qemu.pid")" 2>/dev/null || true
+          echo "Failures: $FAILS"
+          {
+            echo "### BugOS update test"
+            echo "From \`${OLD_DIGEST:7:12}\` to \`${NEW_DIGEST:7:12}\`: $([ "$FAILS" = 0 ] && echo 'all checks passed' || echo "$FAILS failed")"
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$FAILS" = 0 ]
+
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: update-test-logs
+          path: ${{ runner.temp }}/logs
+          if-no-files-found: ignore
+          retention-days: 7
