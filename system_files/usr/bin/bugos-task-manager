@@ -400,6 +400,15 @@ class Taakbeheer(Venster):
         self.achter_kop.setVisible(zichtbaar)
         self.achter_knop.setText(t("Achtergrond verbergen", "Hide background") if zichtbaar
                                  else t("Achtergrond tonen", "Show background"))
+        # The list is only kept up to date while it is shown (see nieuwe_meting): fill it now, or empty it.
+        if zichtbaar:
+            if self.laatste is not None:
+                self.werk_lijst_bij(self.achter_lay, self.achter_rijen, self.achter_taken(self.laatste["taken"]),
+                                    None)
+        else:
+            if self.gekozen in self.achter_rijen:
+                self.kies(None)
+            self.werk_lijst_bij(self.achter_lay, self.achter_rijen, [], None)
 
     # -------------------------------------------------------------- kiezen
     def kies(self, sleutel: str | None) -> None:
@@ -513,9 +522,9 @@ class Taakbeheer(Venster):
         self.meet_plooi.bijwerken()
         # programma's
         self.werk_lijst_bij(self.apps_lay, self.rijen, [x for x in taken if x.soort == "app"], self.geen_apps)
-        achter = sorted([x for x in taken if x.soort != "app"],
-                        key=lambda x: (x.soort == "systeem", -x.processor, -x.geheugen))[:60]
-        self.werk_lijst_bij(self.achter_lay, self.achter_rijen, achter, None)
+        # The background list only while you look at it: 60 rows that change order every second cost the most.
+        if not self.achter_kaart.isHidden():
+            self.werk_lijst_bij(self.achter_lay, self.achter_rijen, self.achter_taken(taken), None)
         n = len([x for x in taken if x.soort != "app"])
         if self.achter_kaart.isHidden():
             self.achter_knop.setText(t(f"Achtergrond tonen ({n})", f"Show background ({n})"))
@@ -530,9 +539,16 @@ class Taakbeheer(Venster):
         if self.huidige() == "details":
             self._bewaak(lambda: self.proces_model.zet(m.get("processen", [])))
 
+    @staticmethod
+    def achter_taken(taken: list[bt.Taak]) -> list[bt.Taak]:
+        return sorted([x for x in taken if x.soort != "app"],
+                      key=lambda x: (x.soort == "systeem", -x.processor, -x.geheugen))[:60]
+
     def werk_lijst_bij(self, lay: QVBoxLayout, rijen: dict[str, TaakRij], taken: list[bt.Taak],
                        leeg: QLabel | None) -> None:
-        """Bestaande regels bijwerken; alleen als er iets bij komt of weggaat, de lijst opnieuw opbouwen."""
+        """Bestaande regels bijwerken; wat weggaat eruit, wat bijkomt erin, en alleen de regels die van plek
+        veranderen verplaatsen. (Eerst ging elke regel elke seconde uit het venster en er weer in: met 60 regels
+        bijna een kwart seconde per seconde.)"""
         sleutels = [x.sleutel for x in taken]
         if sleutels == list(rijen):
             for x in taken:
@@ -540,14 +556,6 @@ class Taakbeheer(Venster):
             return
         oud = dict(rijen)
         rijen.clear()
-        while lay.count():
-            item = lay.takeAt(0)
-            w = item.widget()
-            if w is not None and w is not leeg:
-                if isinstance(w, TaakRij):
-                    w.setParent(None)
-                else:
-                    w.deleteLater()
         for x in taken:
             rij = oud.pop(x.sleutel, None)
             if rij is None:
@@ -558,12 +566,28 @@ class Taakbeheer(Venster):
                 rij.details.connect(lambda s=x.sleutel: self.toon_details(s))
             else:
                 rij.zet(x)
-            lay.addWidget(rij)
             rijen[x.sleutel] = rij
         for rij in oud.values():
+            lay.removeWidget(rij)
             rij.deleteLater()
+        # Put each row at its place (a row that is already there stays put: no leaving and re-entering the window).
+        for plek, x in enumerate(taken):
+            rij = rijen[x.sleutel]
+            nu = lay.indexOf(rij)
+            if nu != plek:
+                if nu >= 0:
+                    lay.removeWidget(rij)
+                lay.insertWidget(plek, rij)
+        # Anything else left in the layout (the 'nothing open' label, or something from before) goes after the rows.
+        for i in range(lay.count() - 1, len(taken) - 1, -1):
+            w = lay.itemAt(i).widget()
+            if w is not None and w is not leeg and not isinstance(w, TaakRij):
+                lay.removeWidget(w)
+                w.deleteLater()
         if leeg is not None:
-            lay.addWidget(leeg)
+            if lay.indexOf(leeg) != lay.count() - 1 or lay.indexOf(leeg) < 0:
+                lay.removeWidget(leeg)
+                lay.addWidget(leeg)
             leeg.setVisible(not taken)
 
     # ------------------------------------------------------------- sluiten

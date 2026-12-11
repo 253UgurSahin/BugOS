@@ -388,10 +388,26 @@ try:
           "venster: de open programma's staan in de lijst (ook Discord, dat vanzelf meestartte)")
     klopt(all(r.property("klikbaar") == "true" for r in venster.rijen.values()),
           "venster: elk programma is aan te klikken (dan komt 'Sluiten' onderin)")
+    klopt(not venster.achter_rijen, "the background list is not built while it is hidden (it cost the most)")
+    venster.wissel_achtergrond()
     achter = {r.taak.naam: r for r in venster.achter_rijen.values()}
-    klopt(achter["Bureaublad (Plasma)"].property("klikbaar") == "false"
+    klopt("Bureaublad (Plasma)" in achter and achter["Bureaublad (Plasma)"].property("klikbaar") == "false"
           and achter["Netwerk"].property("klikbaar") == "false",
           "venster: het bureaublad en het netwerk kun je niet kiezen (horen bij BugOS)")
+    _volgorde = [venster.achter_lay.itemAt(i).widget() for i in range(venster.achter_lay.count())]
+    klopt([r.taak.sleutel for r in _volgorde] == [x.sleutel for x in venster.achter_taken(m["taken"])],
+          "the background rows are shown in the order of the list (busiest first)")
+    # A new order: the rows move, nothing is built again.
+    _m2 = dict(m)
+    _m2["taken"] = [bt.Taak(**{**x.__dict__, "processor": 50.0}) if x.naam == "Netwerk" else x for x in m["taken"]]
+    _zelfde = dict(venster.achter_rijen)
+    venster.nieuwe_meting(_m2)
+    _volgorde = [venster.achter_lay.itemAt(i).widget() for i in range(venster.achter_lay.count())]
+    klopt([r.taak.sleutel for r in _volgorde] == [x.sleutel for x in venster.achter_taken(_m2["taken"])]
+          and all(venster.achter_rijen[k] is r for k, r in _zelfde.items()),
+          "a new order moves the same rows (no row is made again)")
+    venster.wissel_achtergrond()
+    klopt(not venster.achter_rijen and venster.achter_lay.count() == 0, "hiding the background empties the list")
     # Bij 50 % zegt Taakbeheer niet meer 'Alles loopt soepel.' (C-15), maar dat hij flink bezig is.
     klopt(venster.statussen[0].tekst.text().startswith("Je computer is flink bezig")
           and venster.held.procent.text() == "50",
