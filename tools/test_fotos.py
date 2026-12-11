@@ -38,7 +38,7 @@ def klopt(voorwaarde: bool, wat: str) -> None:
 
 
 import bugos_fotos as fo  # noqa: E402
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QImage, QImageReader, QPainter, QTransform  # noqa: E402
 
 # ------------------------------------------------------------------------------------------------ de map
@@ -64,17 +64,20 @@ def jpeg(b: int = 60, h: int = 40, kwaliteit: int = 92) -> bytes:
     p.fillRect(0, 0, b // 3, h // 3, QColor("#ff0000"))
     p.fillRect(b - b // 3, h - h // 3, b // 3, h // 3, QColor("#0000ff"))
     p.end()
-    buf = QBuffer()
-    buf.open(QIODevice.OpenModeFlag.WriteOnly)
-    img.save(buf, "JPEG", kwaliteit)
-    return bytes(buf.data())
+    # (Through a file, not a QBuffer made in Python: see zoals_getoond.)
+    tijdelijk = TMP / "jpeg-maken.jpg"
+    img.save(str(tijdelijk), "JPEG", kwaliteit)
+    data = tijdelijk.read_bytes()
+    tijdelijk.unlink()
+    return data
 
 
 def zoals_getoond(data: bytes) -> QImage:
-    buf = QBuffer()
-    buf.setData(QByteArray(data))
-    buf.open(QIODevice.OpenModeFlag.ReadOnly)
-    r = QImageReader(buf)
+    # Through a file, not a QBuffer made in Python: the app decodes photos in threads, and Qt reading through a
+    # Python QBuffer at the same moment can deadlock on the GIL (see Fotos._draden_stil).
+    tijdelijk = TMP / "zoals-getoond.bin"
+    tijdelijk.write_bytes(data)
+    r = QImageReader(str(tijdelijk))
     r.setAutoTransform(True)
     return r.read().convertToFormat(QImage.Format.Format_RGB32)
 
@@ -237,8 +240,17 @@ klopt(w.windowTitle() == "IMG_0002.jpg - Foto's" and w.teller.text() == "2 van 4
 klopt(w.beeld.pix is not None and w.beeld.pas and w.k_zoom.text() == "100 %",
       f"een kleine foto: passend, niet opgeblazen ({w.k_zoom.text()})")
 klopt(w.beeld.pijl_links.isVisible() and w.beeld.pijl_rechts.isVisible(), "pijlen links en rechts")
+# The next photo is decoded ahead in a thread, and the arrow key uses that (unless the file changed since).
+for _ in range(60):
+    QTest.qWait(50)
+    if str(MAP / "IMG_0010.jpg") in w._vooraf:
+        break
+_vooruit = w._vooraf.get(str(MAP / "IMG_0010.jpg"))
+klopt(_vooruit is not None and not _vooruit[1].isNull(), "the next photo is decoded ahead while you look at this one")
 QTest.keyClick(w, Qt.Key.Key_Right)
 klopt(w.pad.name == "IMG_0010.jpg" and w.strook.currentRow() == 2, "pijl rechts: de volgende (ook in de strook)")
+klopt((_vooruit is not None and w.beeld_img is _vooruit[1]),
+      "the arrow key shows the photo decoded ahead (no decoding at that moment)")
 QTest.keyClick(w, Qt.Key.Key_End)
 klopt(w.pad.name == "schets.png" and not w.beeld.pijl_rechts.isVisible(), "End: de laatste, en geen pijl meer naar rechts")
 QTest.keyClick(w, Qt.Key.Key_Right)
@@ -247,7 +259,10 @@ QTest.keyClick(w, Qt.Key.Key_Home)
 klopt(w.pad.name == "IMG_0001.jpg" and not w.beeld.pijl_links.isVisible(), "Home: de eerste")
 w.strook.setCurrentRow(1)
 klopt(w.pad.name == "IMG_0002.jpg", "klik in de strook: die foto")
-QTest.qWait(50)
+for _ in range(60):   # (the thumbnails are decoded in a thread of their own)
+    QTest.qWait(50)
+    if all(w.strook.item(i).data(Qt.ItemDataRole.UserRole) == "klaar" for i in range(w.strook.count())):
+        break
 klopt(all(w.strook.item(i).data(Qt.ItemDataRole.UserRole) == "klaar" for i in range(w.strook.count())),
       "de plaatjes in de strook zijn geladen")
 
