@@ -186,6 +186,11 @@ for pad in programmas:
         print("      ", type(e).__name__, e)
     klopt(gelukt, f"programma's: {pad.name} laadt")
 
+# The live stick signs in by itself with SDDM too (livesys-kde only writes Plasma Login's config when that is there).
+_live = (ROOT / "iso_live" / "src" / "build.sh").read_text(encoding="utf-8")
+klopt("/etc/sddm.conf.d/zz-bugos-live.conf" in _live and "User=liveuser" in _live and "Session=plasma.desktop" in _live,
+      "live stick: autologin for SDDM as well, so 'Try first' does not stop at the sign-in screen")
+
 # F15-N1 (A035): de ISO-bouw weigert een bouwnaam die een opdracht zou kunnen zijn
 iso = (ROOT / ".github" / "workflows" / "iso.yml").read_text(encoding="utf-8")
 patronen = re.findall(r'\[\[ "\$TAG" =~ (\S+) \]\]', iso)

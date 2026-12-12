@@ -144,6 +144,11 @@ echo "exFAT in het opstartbestand: $BUGOS_STICK_EXFAT"
 dnf install -y livesys-scripts
 sed -i "s/^livesys_session=.*/livesys_session=kde/" /etc/sysconfig/livesys
 systemctl enable livesys.service livesys-late.service
+# BugOS signs in with SDDM (build_files/build.sh), but livesys-kde writes the live autologin only into Plasma Login's
+# config when that package is installed (it is, as a fallback). Then the stick stopped at the sign-in screen. The
+# same autologin for SDDM; the session 'plasma.desktop' is the BugOS desktop (build_files/style.sh).
+mkdir -p /etc/sddm.conf.d
+printf '[Autologin]\nUser=liveuser\nSession=plasma.desktop\n' >/etc/sddm.conf.d/zz-bugos-live.conf
 
 # ---------------------------------------------------------------------------
 # 3. Het installatieprogramma (Anaconda, de nieuwe web-versie).
