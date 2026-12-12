@@ -618,6 +618,41 @@ klopt(gezien.get("eruit", (None, ""))[0] == THUIS and "eruit gehaald" in gezien[
       f"USB-stick eruit terwijl je erin stond: terug naar Thuis, met een melding ({gezien.get('eruit')})")
 
 
+# g2. Quick access: a folder pinned in Files (GTK bookmarks file) is in the picker's sidebar too, and a click opens it.
+bk.schijven = lambda: []
+SNEL = TMP / "Projecten" / "Mijn plan"
+SNEL.mkdir(parents=True)
+(SNEL / "plan.txt").write_text("x")
+import bugos_files_plekken as _pl_snel  # noqa: E402
+
+klopt(_pl_snel.zet_vast(SNEL), "quick access: pinning a folder works")
+
+
+def snel(v) -> None:
+    rijen = [v.zijbalk.item(i).text() for i in range(v.zijbalk.count())]
+    gezien["snel_zijbalk"] = rijen
+    item = next((v.zijbalk.item(i) for i in range(v.zijbalk.count())
+                 if v.zijbalk.item(i).data(Qt.ItemDataRole.UserRole) == f"vast:{SNEL}"), None)
+    if item is not None:
+        v.zijbalk_klik(item)
+    gezien["snel_open"] = (v.huidig, wacht_tot(lambda: "plan.txt" in namen_in_beeld(v)),
+                           [v.zijbalk.item(i).data(Qt.ItemDataRole.UserRole) for i in range(v.zijbalk.count())
+                            if v.zijbalk.item(i).isSelected()])
+    v.reject()
+
+
+tijdens(snel)
+bk.kies_bestand(None, "Snel", str(DOCS))
+_rijen = gezien.get("snel_zijbalk", [])
+klopt("Snelle toegang" in _rijen and "Mijn plan" in _rijen
+      and _rijen.index("Downloads") < _rijen.index("Snelle toegang") < _rijen.index("Mijn plan"),
+      f"quick access: the picker's sidebar shows the pinned folder under 'Snelle toegang' ({_rijen})")
+klopt(gezien.get("snel_open", (None,))[0] == SNEL and gezien["snel_open"][1]
+      and gezien["snel_open"][2] == [f"vast:{SNEL}"],
+      f"quick access: a click in the picker opens the pinned folder and lights it up ({gezien.get('snel_open')})")
+_pl_snel.zet_vast(SNEL, False)
+
+
 # h. De compacte lijst: vanzelf in een laag venster, de knop wisselt en BugOS onthoudt het; tekenen gaat goed.
 def lijst(v) -> None:
     wacht_tot(lambda: "a.txt" in namen_in_beeld(v))

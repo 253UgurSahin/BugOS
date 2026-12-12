@@ -927,6 +927,8 @@ LIJN = {
     "terug": '<path d="M9 7 4.5 11.5 9 16"/><path d="M5 11.5h9.5a5 5 0 0 1 0 10H12"/>',
     "film": '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="m10 9.5 4.5 2.5-4.5 2.5z"/>',
     "download": '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>',
+    # A pin (Quick access in Files): the head, the body and the needle.
+    "punaise": '<path d="M9 3.5h6M10 3.5v5l-3 4h10l-3-4v-5M12 12.5v8"/>',
     "map": '<path d="M3.5 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
     # Een doos (deksel en bak): een programma (.exe, .deb ...) of een archief (.zip) in Bestanden, zoals in het
     # pictogramthema (tools/icons/places_folders.py, EIGEN["doos"]). Eerst tekende Bestanden daar een map (D-15).

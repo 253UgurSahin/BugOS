@@ -15,7 +15,8 @@ from pathlib import Path
 
 from bugos_ui import lijn_icoon, platte_tip, px, t
 from bugos_drives import Schijf, schijven
-from bugos_files_plekken import HERKOMST_ROL, INFO_ROL, PAD_ROL, plek_namen, plekken, schijf_van, thuis, zit_in
+from bugos_files_plekken import (HERKOMST_ROL, INFO_ROL, PAD_ROL, plek_namen, plekken, schijf_van, thuis, vastgezet,
+                                 zet_vast, zit_in)
 from bugos_files_acties import prullenbak_inhoud
 from PySide6.QtCore import QModelIndex, Qt
 from PySide6.QtGui import QFontMetrics, QStandardItem
@@ -130,10 +131,12 @@ class Navigeren:
 
     # ------------------------------------------------------------ zijbalk
     def vul_zijbalk(self) -> None:
-        """Vaste plekken, en daaronder 'Schijven': Deze computer, USB-sticks en andere schijven."""
+        """Vaste plekken, then 'Quick access' (folders you pinned), and 'Schijven': Deze computer, USB-sticks en andere
+        schijven."""
         oud, lijst = self.lijst_schijven, schijven()
         self.lijst_schijven = lijst
-        sleutels = ([f"plek:{p[0]}:{p[1]}" for p in plekken()]
+        vast = vastgezet()
+        sleutels = ([f"plek:{p[0]}:{p[1]}" for p in plekken()] + [f"vast:{p}" for p in vast]
                     + [f"{x.apparaat}|{x.naam}|{x.wortel}|{x.op_slot}" for x in lijst])
         if getattr(self, "_zijbalk_sleutels", None) == sleutels:
             return
@@ -148,6 +151,11 @@ class Navigeren:
         self.zijbalk.clear()
         for sleutel, naam, ic, _pad in plekken():
             self.zijbalk.voeg_toe(f"lijn:{ic}", naam, f"plek:{sleutel}")
+        if vast:
+            self.zijbalk.voeg_kop(t("Snelle toegang", "Quick access"))
+            for pad in vast:
+                item = self.zijbalk.voeg_toe("lijn:map", pad.name or str(pad), f"vast:{pad}")
+                item.setToolTip(str(pad))
         self.zijbalk.voeg_kop(t("Schijven", "Drives"))
         self.zijbalk.voeg_toe("lijn:laptop", t("Deze computer", "This computer"), "computer")
         for x in lijst:
@@ -174,7 +182,10 @@ class Navigeren:
                 beste, lengte = f"plek:{sleutel}", len(str(pad))
         hier = schijf_van(self.huidig, self.lijst_schijven)
         if hier and len(hier.wortel) > lengte:
-            beste = f"schijf:{hier.apparaat}"
+            beste, lengte = f"schijf:{hier.apparaat}", len(hier.wortel)
+        for pad in vastgezet():   # a pinned folder (or a folder in it): that one lights up, like in Windows
+            if (self.huidig == pad or zit_in(self.huidig, pad)) and len(str(pad)) > lengte:
+                beste, lengte = f"vast:{pad}", len(str(pad))
         if beste:
             self.zijbalk.kies(beste)
 
@@ -188,6 +199,8 @@ class Navigeren:
                 if f"plek:{s}" == sleutel:
                     pad.mkdir(parents=True, exist_ok=True)
                     self.ga_naar(pad)
+        elif sleutel.startswith("vast:"):
+            self.ga_naar(Path(sleutel[5:]))
         elif sleutel == "computer":
             self.open_computer()
         elif sleutel.startswith("schijf:"):
@@ -198,10 +211,39 @@ class Navigeren:
     def zijbalk_menu(self, punt) -> None:
         item = self.zijbalk.itemAt(punt)
         sleutel = (item.data(Qt.ItemDataRole.UserRole) or "") if item else ""
+        if sleutel.startswith("vast:"):
+            self.vast_menu(Path(sleutel[5:])).exec(self.zijbalk.mapToGlobal(punt))
+            return
         gevonden = self.schijf(sleutel[7:]) if sleutel.startswith("schijf:") else None
         if gevonden is None:
             return
         self.schijf_menu(gevonden).exec(self.zijbalk.mapToGlobal(punt))
+
+    def vast_menu(self, pad: Path):
+        """Right-click on a pinned folder in the sidebar: open it, or unpin it."""
+        from PySide6.QtWidgets import QMenu
+        m = QMenu(self)
+        a = m.addAction(lijn_icoon("map_open", "tekst", 18, gekozen=None), t("Openen", "Open"))
+        a.triggered.connect(lambda _c=False, p=pad: self.ga_naar(p))
+        a = m.addAction(lijn_icoon("punaise", "tekst", 18, gekozen=None),
+                        t("Losmaken uit Snelle toegang", "Unpin from Quick access"))
+        a.triggered.connect(lambda _c=False, p=pad: self.zet_snel(p, False))
+        return m
+
+    def zet_snel(self, pad: Path, vast: bool = True) -> None:
+        """Pin or unpin a folder (Quick access), and show it in the sidebar straight away."""
+        if not zet_vast(pad, vast):
+            self.melding.toon(t("Dat lukte niet: de lijst kon niet bewaard worden (is je computer vol?).",
+                                "That did not work: the list could not be saved (is your computer full?)."), "fout")
+            return
+        self._zijbalk_sleutels = None
+        self.vul_zijbalk()
+        self.markeer_zijbalk()
+        naam = pad.name or str(pad)
+        self.melding.toon(t(f"'{naam}' staat nu in Snelle toegang, links in de zijbalk.",
+                            f"'{naam}' is now in Quick access, in the sidebar on the left.") if vast else
+                          t(f"'{naam}' is uit Snelle toegang gehaald. De map zelf blijft gewoon staan.",
+                            f"'{naam}' was removed from Quick access. The folder itself stays."))
 
     # -------------------------------------------------------- navigeren
     def ga_naar(self, pad: Path, geschiedenis: bool = True) -> None:

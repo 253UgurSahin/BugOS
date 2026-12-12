@@ -913,8 +913,10 @@ for _ in range(40):
 QApplication.clipboard().clear()
 _leeg_punt = QPoint(venster.lijst.viewport().width() - 5, venster.lijst.viewport().height() - 5)
 _m = venster.maak_menu(_leeg_punt)
-klopt(_teksten(_m) == ["Nieuwe map", "Nieuw tekstbestand", "Sorteren op"] and venster.gekozen() == [],
-      f"C-01: rechts op het lege vlak: Nieuwe map, Nieuw tekstbestand, Sorteren (zonder Plakken) ({_teksten(_m)})")
+klopt(_teksten(_m) == ["Nieuwe map", "Nieuw tekstbestand", "Vastmaken aan Snelle toegang", "Sorteren op"]
+      and venster.gekozen() == [],
+      f"C-01: rechts op het lege vlak: Nieuwe map, Nieuw tekstbestand, Vastmaken, Sorteren (zonder Plakken) "
+      f"({_teksten(_m)})")
 venster.lijst.setCurrentIndex(_idx("Map A"))
 venster.kopieer()
 app.processEvents()
@@ -1306,6 +1308,92 @@ for _ in range(50):
     app.processEvents()
 if venster.stapel.currentWidget() is venster.leeg:
     klopt(venster.leeg_nieuw.isHidden(), "lege prullenbak: geen knop 'Nieuwe map'")
+
+# Quick access: pin a folder to the sidebar (like Windows), click it, unpin it. Stored in the GTK bookmarks file.
+_snel = thuis / "Projecten" / "Mijn plan"
+_snel.mkdir(parents=True, exist_ok=True)
+venster.ga_naar(_snel.parent)
+for _ in range(60):
+    app.processEvents()
+
+
+def _zijbalk_sleutels() -> list[str]:
+    return [venster.zijbalk.item(i).data(Qt.ItemDataRole.UserRole) or "" for i in range(venster.zijbalk.count())]
+
+
+def _zijbalk_teksten() -> list[str]:
+    return [venster.zijbalk.item(i).text() for i in range(venster.zijbalk.count())]
+
+
+klopt(not any(k.startswith("vast:") for k in _zijbalk_sleutels()) and "Snelle toegang" not in _zijbalk_teksten(),
+      "quick access: nothing pinned, no 'Snelle toegang' heading")
+for _ in range(100):
+    app.processEvents()
+    if venster.sorteer.mapFromSource(venster.model.index(str(_snel))).isValid():
+        break
+_ri = venster.sorteer.mapFromSource(venster.model.index(str(_snel)))
+_m = venster.maak_menu(venster.lijst.visualRect(_ri).center())
+_acties = {a.text(): a for a in _m.actions()}
+klopt("Vastmaken aan Snelle toegang" in _acties, f"quick access: right-click on a folder offers pinning ({list(_acties)})")
+if "Vastmaken aan Snelle toegang" in _acties:
+    _acties["Vastmaken aan Snelle toegang"].trigger()
+for _ in range(20):
+    app.processEvents()
+_bw = thuis / ".config" / "gtk-3.0" / "bookmarks"
+klopt(_bw.is_file() and _snel.as_uri() in _bw.read_text(),
+      "quick access: the pin is stored in ~/.config/gtk-3.0/bookmarks (as file:// with %20 for spaces)")
+klopt(f"vast:{_snel}" in _zijbalk_sleutels() and "Snelle toegang" in _zijbalk_teksten()
+      and "Mijn plan" in _zijbalk_teksten(), f"quick access: the sidebar shows the folder under 'Snelle toegang' "
+      f"({_zijbalk_teksten()})")
+klopt(_zijbalk_teksten().index("Snelle toegang") < _zijbalk_teksten().index("Schijven"),
+      "quick access: the section sits above 'Schijven', like in Windows")
+_m = venster.maak_menu(venster.lijst.visualRect(_ri).center())
+klopt("Losmaken uit Snelle toegang" in _teksten(_m) and "Vastmaken aan Snelle toegang" not in _teksten(_m),
+      "quick access: a pinned folder offers 'Losmaken' instead")
+# A second pin of the same folder does not make a double entry; other lines in the file are kept.
+_bw.write_text(_bw.read_text() + "sftp://server/home Server\n")
+venster.zet_snel(_snel)
+klopt(_bw.read_text().count(_snel.as_uri()) == 1 and "sftp://server/home Server" in _bw.read_text(),
+      "quick access: no double pin, and other bookmarks (sftp) stay in the file")
+# Home places like Documenten are already in the sidebar: no pin offered there.
+import bugos_files_plekken as _pl_snel  # noqa: E402
+klopt(not venster.kan_vast(_pl_snel.thuis()) and venster.kan_vast(_snel) and not venster.kan_vast(_c / "brief.txt"),
+      "quick access: no pin for Thuis (already there) or for a file")
+# Click: go there, and the item lights up (also inside a subfolder of the pin).
+venster.ga_naar(_pl_snel.thuis())
+for _ in range(30):
+    app.processEvents()
+_it = next(venster.zijbalk.item(i) for i in range(venster.zijbalk.count())
+           if venster.zijbalk.item(i).data(Qt.ItemDataRole.UserRole) == f"vast:{_snel}")
+venster.zijbalk_klik(_it)
+for _ in range(30):
+    app.processEvents()
+klopt(venster.huidig == _snel, f"quick access: a click opens the pinned folder ({venster.huidig})")
+(_snel / "binnen").mkdir(exist_ok=True)
+venster.ga_naar(_snel / "binnen")
+for _ in range(30):
+    app.processEvents()
+_kies = [venster.zijbalk.item(i).data(Qt.ItemDataRole.UserRole) for i in range(venster.zijbalk.count())
+         if venster.zijbalk.item(i).isSelected()]
+klopt(_kies == [f"vast:{_snel}"], f"quick access: inside a pinned folder its item is selected ({_kies})")
+# The sidebar menu on the pin: Open and Unpin.
+klopt(_teksten(venster.vast_menu(_snel)) == ["Openen", "Losmaken uit Snelle toegang"],
+      "quick access: right-click on the pin in the sidebar: Open, Unpin")
+# A pinned folder that is gone (deleted elsewhere) does not show up.
+_weg = thuis / "Weg"
+_weg.mkdir(exist_ok=True)
+venster.zet_snel(_weg)
+_weg.rmdir()
+venster._zijbalk_sleutels = None
+venster.vul_zijbalk()
+klopt(f"vast:{_weg}" not in _zijbalk_sleutels(), "quick access: a pinned folder that no longer exists is not shown")
+_unpin = {a.text(): a for a in venster.vast_menu(_snel).actions()}
+_unpin["Losmaken uit Snelle toegang"].trigger()
+for _ in range(20):
+    app.processEvents()
+klopt(f"vast:{_snel}" not in _zijbalk_sleutels() and "Snelle toegang" not in _zijbalk_teksten()
+      and _snel.is_dir() and _snel.as_uri() not in _bw.read_text() and "sftp://server/home Server" in _bw.read_text(),
+      "quick access: unpin removes it from the sidebar and the file; the folder itself stays")
 
 venster.close()
 import shutil  # noqa: E402

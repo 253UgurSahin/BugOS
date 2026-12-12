@@ -103,6 +103,69 @@ def plekken() -> list[tuple[str, str, str, Path]]:
     return lijst
 
 
+# ================================================================ snelle toegang ===
+# Folders you pin yourself (right-click > Pin to Quick access), like Quick access in Windows. Kept in GTK's bookmarks
+# file, so file dialogs of other apps (Firefox, GTK apps) show them too. Lines we do not know (other URLs, labels)
+# stay as they are.
+
+def _bladwijzers() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "gtk-3.0" / "bookmarks"
+
+
+def _pad_van(regel: str) -> Path | None:
+    from urllib.parse import unquote, urlparse
+    url = regel.strip().split(" ", 1)[0]
+    if not url.startswith("file://"):
+        return None
+    return Path(unquote(urlparse(url).path))
+
+
+def vastgezet() -> list[Path]:
+    """Pinned folders, in the order you pinned them. Only folders that are there now (a USB stick that is out: not
+    shown), and not the places that are always in the sidebar (Home, Documents, ...)."""
+    try:
+        regels = _bladwijzers().read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return []
+    vast = {p for _s, _n, _i, p in plekken()}
+    uit: list[Path] = []
+    for regel in regels:
+        pad = _pad_van(regel)
+        try:
+            if pad and pad not in vast and pad not in uit and pad.is_dir():
+                uit.append(pad)
+        except OSError:
+            continue
+    return uit
+
+
+def zet_vast(pad: Path, vast: bool = True) -> bool:
+    """Pin (vast=True) or unpin a folder. False if the bookmarks file could not be written."""
+    bestand = _bladwijzers()
+    try:
+        regels = bestand.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        regels = []
+    except (OSError, UnicodeDecodeError):
+        return False
+    pad = Path(pad)
+    regels = [r for r in regels if r.strip() and _pad_van(r) != pad]
+    if vast:
+        regels.append(pad.as_uri())
+    try:
+        bestand.parent.mkdir(parents=True, exist_ok=True)
+        nieuw = bestand.with_name(bestand.name + ".nieuw")
+        nieuw.write_text("".join(r + "\n" for r in regels), encoding="utf-8")
+        os.replace(nieuw, bestand)   # in one go: a full disk never leaves half a file
+    except OSError:
+        return False
+    return True
+
+
+def is_vast(pad: Path) -> bool:
+    return Path(pad) in vastgezet()
+
+
 def plek_namen() -> dict[str, str]:
     """Pad -> naam uit de zijbalk ('Pictures' heet 'Afbeeldingen'), zoals Windows dat ook laat zien. Alleen
     wat je ziet: de map zelf houdt zijn echte naam (en zo heet hij ook als je hem een andere naam geeft)."""

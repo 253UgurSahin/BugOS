@@ -35,7 +35,7 @@ from bugos_drives import Schijf, openen_stappen, schijven
 from bugos_files_acties import vrije_naam
 from bugos_files_navigeren import kruimel_delen, vul_kruimels
 from bugos_files_onderdelen import Zoekbalk, stijl
-from bugos_files_plekken import PAD_ROL, bijzondere_mappen, plekken, schijf_van, thuis, zit_in
+from bugos_files_plekken import PAD_ROL, bijzondere_mappen, plekken, schijf_van, thuis, vastgezet, zit_in
 from bugos_files_tegels import TegelTekenaar, Voorbeelden
 from bugos_kiezer_onderdelen import (  # noqa: F401  (ook hier te halen: apps en de portal gebruiken bugos_kiezer)
     GLOB, MIME, Filter, Keuze, Keuzelijst, KiesSorteerder, Opdracht, RijTekenaar, Uitkomst, begin_map, ezelsbrug,
@@ -371,7 +371,8 @@ class KiesVenster(QDialog):
         """De vaste plekken, en onder 'Schijven' je USB-sticks en andere schijven. Zonder 'Deze computer' en de
         prullenbak (daar kies je geen bestand uit), en zonder lege nieuwe schijven (inrichten hoort in Bestanden)."""
         lijst = [x for x in schijven() if not x.nieuw]
-        sleutels = [f"plek:{p[0]}:{p[1]}" for p in plekken()] + \
+        vast = vastgezet()   # Quick access from Files (pinned folders)
+        sleutels = [f"plek:{p[0]}:{p[1]}" for p in plekken()] + [f"vast:{p}" for p in vast] + \
             [f"{x.apparaat}|{x.naam}|{x.wortel}|{x.op_slot}" for x in lijst]
         if sleutels == self._zijbalk_sleutels:
             return
@@ -381,6 +382,10 @@ class KiesVenster(QDialog):
         self.zijbalk.clear()
         for sleutel, naam, ic, _pad in plekken():
             self.zijbalk.voeg_toe(f"lijn:{ic}", naam, f"plek:{sleutel}")
+        if vast:
+            self.zijbalk.voeg_kop(t("Snelle toegang", "Quick access"))
+            for pad in vast:
+                self.zijbalk.voeg_toe("lijn:map", pad.name or str(pad), f"vast:{pad}").setToolTip(str(pad))
         if lijst:
             self.zijbalk.voeg_kop(t("Schijven", "Drives"))
             for x in lijst:
@@ -401,7 +406,10 @@ class KiesVenster(QDialog):
                 beste, lengte = f"plek:{sleutel}", len(str(pad))
         hier = schijf_van(self.huidig, self.lijst_schijven)
         if hier and len(hier.wortel) > lengte:
-            beste = f"schijf:{hier.apparaat}"
+            beste, lengte = f"schijf:{hier.apparaat}", len(hier.wortel)
+        for pad in vastgezet():
+            if (self.huidig == pad or zit_in(self.huidig, pad)) and len(str(pad)) > lengte:
+                beste, lengte = f"vast:{pad}", len(str(pad))
         self.zijbalk.blockSignals(True)
         self.zijbalk.clearSelection()
         if beste:
@@ -422,6 +430,8 @@ class KiesVenster(QDialog):
                     except OSError:
                         pass
                     self.ga_naar(pad)
+        elif sleutel.startswith("vast:"):
+            self.ga_naar(Path(sleutel[5:]))
         elif sleutel.startswith("schijf:"):
             x = next((s for s in self.lijst_schijven if s.apparaat == sleutel[7:]), None)
             if x is not None:

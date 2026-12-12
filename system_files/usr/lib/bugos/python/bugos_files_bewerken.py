@@ -17,7 +17,7 @@ from bugos_ui import vraag_ja as _vraag_ja, vraag_tekst as _vraag_tekst
 from bugos_shell import VraagDialoog
 from bugos_desktop import app_mappen, lees_bureaublad, vertaald
 from bugos_drives import mooie_maat
-from bugos_files_plekken import INFO_ROL, PAD_ROL, VERBERG_EXT, thuis, toon_naam
+from bugos_files_plekken import INFO_ROL, PAD_ROL, VERBERG_EXT, is_vast, plekken, thuis, toon_naam
 from bugos_uitpakken import is_archief
 from bugos_files_acties import (  # noqa: I001
     NAAM_FOUTEN, RECHTEN_FOUTEN, Klus, Weggooien, achter_uitleg, naar_prullenbak, op_losse_schijf, prullenbak_legen, terugzetten, vrije_naam,
@@ -197,6 +197,8 @@ class Bewerken:
             actie("schaar", t("Knippen", "Cut"), self.knip)
             actie("kopieer", t("Kopiëren", "Copy"), self.kopieer)
             actie("potlood", t("Naam wijzigen", "Rename"), self.hernoem, len(gekozen) == 1)
+            if len(gekozen) == 1 and self.kan_vast(gekozen[0]):
+                self.snel_actie(actie, gekozen[0])
             m.addSeparator()
             # Hetzelfde woord als de knop in de balk onderin (D-15). 'Weggooien' klopt ook op een USB-stick, waar
             # het niet naar de prullenbak gaat (dan vraagt BugOS het eerst).
@@ -209,6 +211,9 @@ class Bewerken:
             if self.klembord_heeft_bestanden():   # alleen als er iets te plakken is (zoals de knop bovenin)
                 m.addSeparator()
                 actie("plak", t("Plakken", "Paste"), self.plak)
+            if self.kan_vast(self.huidig):   # right-click on the empty area: pin the folder you are in
+                m.addSeparator()
+                self.snel_actie(actie, self.huidig)
             m.addSeparator()
             sub = m.addMenu(lijn_icoon("onder", "tekst", 18, gekozen=None), t("Sorteren op", "Sort by"))
             for sleutel, tekst_ in (("naam", t("Naam", "Name")), ("datum", t("Gewijzigd", "Date modified")),
@@ -218,6 +223,20 @@ class Bewerken:
                 a.setChecked(self.sorteer.sleutel == sleutel)
                 a.triggered.connect(lambda _c=False, s=sleutel: self.sorteer_op(s))
         return m
+
+    def kan_vast(self, pad: Path) -> bool:
+        """A folder that can go in Quick access: not Home and the other places that are always in the sidebar."""
+        try:
+            return pad.is_dir() and pad not in {p for _s, _n, _i, p in plekken()}
+        except OSError:
+            return False
+
+    def snel_actie(self, actie, pad: Path) -> None:
+        if is_vast(pad):
+            actie("punaise", t("Losmaken uit Snelle toegang", "Unpin from Quick access"),
+                  lambda p=pad: self.zet_snel(p, False))
+        else:
+            actie("punaise", t("Vastmaken aan Snelle toegang", "Pin to Quick access"), lambda p=pad: self.zet_snel(p))
 
     def menu(self, punt, toetsenbord: bool = False, globaal: QPoint | None = None) -> None:
         if self.in_computer:
