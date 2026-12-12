@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Cloud backup (beta)
+Name[nl]=Cloud-back-up (bèta)
+Comment=Your folders safe in OneDrive or Google Drive
+Comment[nl]=Je mappen veilig in OneDrive of Google Drive
+Exec=bugos-cloud-backup
+Icon=bugos-backup
+Categories=Utility;Archiving;
+Keywords=backup;back-up;cloud;onedrive;google drive;drive;reservekopie;restore;terugzetten;
+Terminal=false

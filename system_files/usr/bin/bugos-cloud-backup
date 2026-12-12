@@ -1,0 +1,576 @@
+#!/usr/bin/python3
+"""BugOS Cloud backup (beta): your folders safe in OneDrive or Google Drive.
+
+  1. Choose OneDrive or Google Drive, and sign in in your browser (once).
+  2. Choose the folders that go along (Documents, Pictures and Desktop to start with).
+  3. 'Back up now', and if you like 'Every day by itself'.
+Nothing is ever deleted in the cloud, and a restore never overwrites a file that is on your computer.
+The work is done by rclone; see bugos_cloud.py.
+
+  bugos-cloud-backup          -> the window
+  bugos-cloud-backup --run    -> the daily backup without a window (the systemd user timer bugos-cloud-backup.timer)
+"""
+
+import sys
+
+sys.path.insert(0, "/usr/lib/bugos/python")
+
+import bugos_cloud as bc  # noqa: E402
+from bugos_base import t  # noqa: E402
+
+AANMELD_STAPPEN = 12   # rclone asks a handful of questions at most; more means something is wrong
+
+
+def venster() -> int:
+    from bugos_ui import maak_app, uitvoeren
+    app = maak_app("bugos-cloud-backup", "bugos-cloud-backup", sys.argv, een_keer=True)
+    cloud = maak_venster()
+    if bc.provider() is not None:
+        cloud.vraag_ruimte()
+    return uitvoeren(app, cloud)
+
+
+def maak_venster():
+    """The window (a QApplication must exist; the test makes its own)."""
+    from bugos_drives import mooie_maat
+    from bugos_ui import (
+        Banner, Chip, Groep, Kaart, Knop, Rij, SchakelRij, Voortgang, label, menu_knop, pagina, schuifbaar,
+        sectie, start,
+    )
+    from PySide6.QtCore import QProcess, Qt, QUrl
+    from PySide6.QtGui import QDesktopServices
+    from PySide6.QtWidgets import (
+        QCheckBox, QGridLayout, QHBoxLayout, QInputDialog, QMenu, QMessageBox, QVBoxLayout, QWidget,
+    )
+
+    class Cloud(QWidget):
+        def __init__(self) -> None:
+            super().__init__()
+            self.setObjectName("venster")
+            self.setWindowTitle(t("Cloud-back-up (bèta)", "Cloud backup (beta)"))
+            self.resize(760, 700)
+            self.proces: QProcess | None = None   # the rclone that runs now (signing in, a backup, a restore)
+            self.wachtrij: list[tuple[str, list[str]]] = []
+            self.klus = ""                         # "aanmelden", "maak", "terug", "info"
+            self.aantal = 0                        # how many folders this backup or restore has
+            self.fouten: list[str] = []
+            self.stappen = 0
+            self.aanmeld: bc.Provider | None = None
+            self.gestopt = False
+            self.slot: bc.Lock | None = None
+
+            buiten = QVBoxLayout(self)
+            buiten.setContentsMargins(0, 0, 0, 0)
+            buiten.setSpacing(0)
+            self.menu = QMenu(self)
+            self.menu.aboutToShow.connect(self.vul_menu)
+            kop = QHBoxLayout()
+            kop.setContentsMargins(14, 12, 14, 0)
+            kop.setSpacing(8)
+            kop.addWidget(menu_knop(self.menu))
+            kop.addWidget(label(t("Cloud-back-up", "Cloud backup"), "appnaam", wrap=False))
+            kop.addWidget(Chip(t("Bèta", "Beta"), "let_op"))
+            kop.addStretch(1)
+            buiten.addLayout(kop)
+            w, lay = pagina()
+            buiten.addWidget(schuifbaar(w), 1)
+            lay.addWidget(label(t("Een kopie van je mappen in OneDrive of Google Drive. In de cloud wordt nooit iets "
+                                  "weggegooid, en terugzetten overschrijft nooit iets op je computer.",
+                                  "A copy of your folders in OneDrive or Google Drive. Nothing is ever deleted in the "
+                                  "cloud, and a restore never overwrites anything on your computer."), "sub"))
+            self.melding = Banner()
+            self.melding.hide()
+            lay.addWidget(self.melding)
+
+            # --- not signed in: choose a cloud
+            self.kies_vlak = QWidget()
+            kv = QVBoxLayout(self.kies_vlak)
+            kv.setContentsMargins(0, 0, 0, 0)
+            kv.setSpacing(12)
+            kv.addWidget(sectie(t("Kies je cloud", "Choose your cloud")))
+            groep = Groep()
+            for p in bc.PROVIDERS.values():
+                uitleg = t("Van Microsoft. Gratis 5 GB; met Microsoft 365 1 TB.",
+                           "From Microsoft. 5 GB free; 1 TB with Microsoft 365.") if p.key == "onedrive" else \
+                    t("Van Google. Gratis 15 GB, gedeeld met Gmail. BugOS ziet alleen wat het zelf neerzet.",
+                      "From Google. 15 GB free, shared with Gmail. BugOS only sees what it puts there itself.")
+                rij = Rij("opslag", p.name, uitleg, klikbaar=True, pijl=True)
+                rij.geklikt.connect(lambda p=p: self.meld_aan(p))
+                groep.voeg(rij)
+            kv.addWidget(groep)
+            kv.addWidget(label(t("Je meldt je aan in je browser, bij Microsoft of Google zelf. BugOS ziet je "
+                                 "wachtwoord nooit. Het werk doet rclone, een bekend open-source programma.",
+                                 "You sign in in your browser, at Microsoft or Google itself. BugOS never sees your "
+                                 "password. The work is done by rclone, a well-known open-source program."), "klein"))
+            lay.addWidget(self.kies_vlak)
+
+            # --- signing in: what happens, and a way out
+            self.aanmeld_vlak = Kaart()
+            self.aanmeld_tekst = label("", "kop3")
+            self.aanmeld_uitleg = label(t("Er gaat een browservenster open. Meld je daar aan en geef toestemming. "
+                                          "Kom daarna terug naar dit venster.",
+                                          "A browser window opens. Sign in there and give permission. Then come back "
+                                          "to this window."), "sub")
+            self.aanmeld_vlak.lay.addWidget(self.aanmeld_tekst)
+            self.aanmeld_vlak.lay.addWidget(self.aanmeld_uitleg)
+            knoppen = QHBoxLayout()
+            self.link_knop = Knop(t("Aanmeldpagina opnieuw openen", "Open the sign-in page again"), "rand",
+                                  "lijn:openen")
+            self.link_knop.clicked.connect(self.open_link)
+            self.link_knop.hide()
+            self.aanmeld_stop = Knop(t("Stoppen", "Stop"), "stil")
+            self.aanmeld_stop.clicked.connect(self.stop)
+            knoppen.addWidget(self.link_knop)
+            knoppen.addStretch(1)
+            knoppen.addWidget(self.aanmeld_stop)
+            self.aanmeld_vlak.lay.addLayout(knoppen)
+            self.aanmeld_vlak.hide()
+            self.link = ""
+            lay.addWidget(self.aanmeld_vlak)
+
+            # --- signed in
+            self.klaar_vlak = QWidget()
+            kl = QVBoxLayout(self.klaar_vlak)
+            kl.setContentsMargins(0, 0, 0, 0)
+            kl.setSpacing(12)
+            kaart = Kaart(richting="h")
+            blok = QVBoxLayout()
+            blok.setSpacing(2)
+            self.cloud_naam = label("", "kop3")
+            self.cloud_ruimte = label("", "klein")
+            blok.addWidget(self.cloud_naam)
+            blok.addWidget(self.cloud_ruimte)
+            kaart.lay.addLayout(blok, 1)
+            self.afmeld = Knop(t("Afmelden", "Sign out"), "stil")
+            self.afmeld.clicked.connect(self.meld_af)
+            kaart.lay.addWidget(self.afmeld, 0, Qt.AlignmentFlag.AlignVCenter)
+            kl.addWidget(kaart)
+            self.wanneer = Chip("", "grijs")
+            kl.addWidget(self.wanneer)
+            kl.addWidget(sectie(t("Dit gaat mee", "This is included")))
+            mappen = Kaart()
+            rooster = QGridLayout()
+            rooster.setHorizontalSpacing(18)
+            rooster.setVerticalSpacing(10)
+            self.vinkjes: dict[str, QCheckBox] = {}
+            for i, (xdg, _std) in enumerate(bc.FOLDERS):
+                v = QCheckBox(bc.folder_label(xdg))
+                v.toggled.connect(lambda _a=False: self.bewaar_mappen())
+                self.vinkjes[xdg] = v
+                rooster.addWidget(v, i // 3, i % 3)
+            mappen.lay.addLayout(rooster)
+            mappen.lay.addWidget(label(t("Video's en muziek zijn vaak groot: een gratis cloud is daar snel vol mee.",
+                                         "Videos and music are often big: a free cloud fills up quickly with them."),
+                                       "klein"))
+            kl.addWidget(mappen)
+            self.dagelijks = SchakelRij(t("Elke dag vanzelf", "Every day by itself"),
+                                        t("Eén keer per dag, op de achtergrond. Was de computer uit, dan zodra hij weer "
+                                          "aan staat.", "Once a day, in the background. Was the computer off? Then as "
+                                          "soon as it is on again."), bc.daily_on())
+            self.dagelijks.setProperty("kaart", "true")
+            self.dagelijks.omgezet.connect(self.zet_dagelijks)
+            kl.addWidget(self.dagelijks)
+            self.balk = Voortgang()
+            self.balk.hide()
+            kl.addWidget(self.balk)
+            rij = QHBoxLayout()
+            self.maak_knop = Knop(t("Nu back-up maken", "Back up now"), "hoofd", "lijn:opslaan", groot=True)
+            self.maak_knop.clicked.connect(self.maak)
+            self.terug_knop = Knop(t("Terugzetten…", "Restore…"), "rand", "lijn:terug")
+            self.terug_knop.clicked.connect(self.terugzetten)
+            self.stop_knop = Knop(t("Stoppen", "Stop"), "rand")
+            self.stop_knop.clicked.connect(self.stop)
+            self.stop_knop.hide()
+            rij.addWidget(self.maak_knop)
+            rij.addWidget(self.terug_knop)
+            rij.addStretch(1)
+            rij.addWidget(self.stop_knop)
+            kl.addLayout(rij)
+            lay.addWidget(self.klaar_vlak)
+            lay.addStretch(1)
+            self.toon()
+
+        # ------------------------------------------------------------ what you see
+        def toon(self) -> None:
+            p = bc.provider()
+            bezig = self.proces is not None
+            self.kies_vlak.setVisible(p is None and self.klus != "aanmelden")
+            self.aanmeld_vlak.setVisible(self.klus == "aanmelden")
+            self.klaar_vlak.setVisible(p is not None and self.klus != "aanmelden")
+            if not bc.has_rclone():
+                self.zeg(t("rclone ontbreekt op deze computer, en dat heeft Cloud-back-up nodig. Werk BugOS bij.",
+                           "rclone is missing on this computer, and Cloud backup needs it. Update BugOS."), "fout")
+                self.kies_vlak.setEnabled(False)
+            if p is None:
+                return
+            self.cloud_naam.setText(t(f"Verbonden met {p.name}", f"Connected to {p.name}"))
+            data = bc.read_settings()
+            gekozen = bc.chosen_folders(data)
+            for xdg, v in self.vinkjes.items():
+                v.blockSignals(True)
+                v.setChecked(xdg in gekozen)
+                v.setEnabled(not bezig)
+                v.blockSignals(False)
+            self.wanneer.setText(bc.last_text(data))
+            self.maak_knop.setVisible(not bezig)
+            self.terug_knop.setVisible(not bezig)
+            self.afmeld.setEnabled(not bezig)
+            self.stop_knop.setVisible(bezig and self.klus in ("maak", "terug"))
+            self.balk.setVisible(bezig and self.klus in ("maak", "terug"))
+            self.maak_knop.setEnabled(bool(gekozen))
+
+        def zeg(self, tekst: str, soort: str = "info") -> None:
+            self.melding.zet(tekst, soort)
+            self.melding.setVisible(bool(tekst))
+
+        def vul_menu(self) -> None:
+            self.menu.clear()
+            p = bc.provider()
+            self.menu.addAction(t("Back-up op een USB-schijf", "Backup to a USB drive"), lambda: start("bugos-backup"))
+            if p is not None:
+                self.menu.addSeparator()
+                self.menu.addAction(t(f"Openen in {p.name} (website)", f"Open in {p.name} (website)"),
+                                        lambda: QDesktopServices.openUrl(QUrl(
+                                            "https://onedrive.live.com/" if p.key == "onedrive"
+                                            else "https://drive.google.com/")))
+
+        # ------------------------------------------------------------ signing in
+        def meld_aan(self, p: bc.Provider) -> None:
+            if self.proces is not None:
+                return
+            self.aanmeld = p
+            self.klus = "aanmelden"
+            self.stappen = 0
+            self.gestopt = False
+            self.link = ""
+            self.link_knop.hide()
+            self.aanmeld_tekst.setText(t(f"Aanmelden bij {p.name}…", f"Signing in to {p.name}…"))
+            self.zeg("")
+            bc.forget(p)   # a half sign-in of before: start clean
+            self.draai(bc.sign_in_start(p))
+            self.toon()
+
+        def aanmeld_stap(self, code: int, uit: str, fout: str) -> None:
+            p = self.aanmeld
+            vraag = bc.read_question(uit)
+            if self.gestopt or p is None:
+                self.aanmelden_mislukt("")
+                return
+            if vraag is None:
+                self.aanmelden_mislukt(bc.explain(fout or uit, p) if code else
+                                       t("rclone gaf geen antwoord dat BugOS begrijpt.",
+                                         "rclone gave no answer BugOS understands."))
+                return
+            if vraag.get("Error"):
+                self.aanmelden_mislukt(bc.explain(str(vraag["Error"]), p))
+                return
+            state = vraag.get("State") or ""
+            if not state:
+                # Ready: see if BugOS can reach it (this also gives the free space).
+                data = bc.read_settings()
+                data["provider"] = p.key
+                data.setdefault("folders", list(bc.DEFAULT_FOLDERS))
+                bc.write_settings(data)
+                self.klus = ""
+                self.aanmeld = None
+                self.zeg(t(f"Gelukt: je bent aangemeld bij {p.name}. Kies wat er mee gaat, en maak je eerste "
+                           "back-up.", f"Done: you are signed in to {p.name}. Choose what goes along, and make your "
+                           "first backup."), "goed")
+                self.toon()
+                self.vraag_ruimte()
+                return
+            self.stappen += 1
+            antwoord = bc.answer_for(vraag.get("Option") or {})
+            if antwoord is None or self.stappen > AANMELD_STAPPEN:
+                self.aanmelden_mislukt(t("Aanmelden liep vast op een vraag die BugOS niet kent.",
+                                         "Signing in got stuck on a question BugOS does not know."))
+                return
+            if (vraag.get("Option") or {}).get("Name") == "config_is_local":
+                self.aanmeld_tekst.setText(t(f"Meld je aan bij {p.name} in je browser…",
+                                             f"Sign in to {p.name} in your browser…"))
+            self.draai(bc.sign_in_next(p, state, antwoord))
+
+        def aanmelden_mislukt(self, tekst: str) -> None:
+            if self.aanmeld is not None:
+                bc.forget(self.aanmeld)
+            self.aanmeld = None
+            self.klus = ""
+            self.zeg(tekst or t("Aanmelden is gestopt.", "Signing in was stopped."), "fout" if tekst else "info")
+            self.toon()
+
+        def open_link(self) -> None:
+            if self.link:
+                QDesktopServices.openUrl(QUrl(self.link))
+
+        def meld_af(self) -> None:
+            p = bc.provider()
+            if p is None:
+                return
+            ja = QMessageBox.question(self, t("Afmelden?", "Sign out?"),
+                                      t(f"BugOS stopt met de back-up naar {p.name}. Wat al in {p.name} staat, blijft "
+                                        "daar gewoon staan.", f"BugOS stops backing up to {p.name}. What is already "
+                                        f"in {p.name} stays there."),
+                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                                      QMessageBox.StandardButton.Cancel)
+            if ja != QMessageBox.StandardButton.Yes:
+                return
+            bc.forget(p)
+            bc.set_daily(False)
+            data = bc.read_settings()
+            data.pop("provider", None)
+            bc.write_settings(data)
+            self.dagelijks.schuif.zet_stil(False)
+            self.zeg(t(f"Afgemeld bij {p.name}.", f"Signed out of {p.name}."), "goed")
+            self.toon()
+
+        # ------------------------------------------------------------ settings
+        def bewaar_mappen(self) -> None:
+            data = bc.read_settings()
+            data["folders"] = [x for x, v in self.vinkjes.items() if v.isChecked()]
+            bc.write_settings(data)
+            self.maak_knop.setEnabled(bool(data["folders"]))
+
+        def zet_dagelijks(self, aan: bool) -> None:
+            if not bc.set_daily(aan):
+                self.zeg(t("Dat kon niet bewaard worden (is je computer vol?).",
+                           "That could not be saved (is your computer full?)."), "fout")
+
+        def vraag_ruimte(self) -> None:
+            p = bc.provider()
+            if p is None or self.proces is not None:
+                return
+            self.cloud_ruimte.setText(t("Bezig met kijken hoeveel ruimte er is…", "Checking how much space there is…"))
+            self.klus = "info"
+            self.draai(bc.about_command(p))
+
+        def ruimte_klaar(self, code: int, uit: str, fout: str) -> None:
+            self.klus = ""
+            vrij, totaal = bc.read_about(uit) if code == 0 else (None, None)
+            if vrij is not None and totaal:
+                self.cloud_ruimte.setText(t(f"{mooie_maat(vrij)} vrij van {mooie_maat(totaal)}",
+                                            f"{mooie_maat(vrij)} free of {mooie_maat(totaal)}"))
+            elif code:
+                self.cloud_ruimte.setText(bc.explain(fout, bc.provider()))
+            else:
+                self.cloud_ruimte.setText("")
+            self.toon()
+
+        # ------------------------------------------------------------ backing up and restoring
+        def neem_slot(self) -> bool:
+            self.slot = bc.Lock()
+            try:
+                self.slot.__enter__()
+            except bc.Busy:
+                self.slot = None
+                self.zeg(t("Er loopt al een cloud-back-up (de dagelijkse). Probeer het straks nog eens.",
+                           "A cloud backup is already running (the daily one). Try again in a while."), "let_op")
+                return False
+            return True
+
+        def laat_slot_los(self) -> None:
+            if self.slot is not None:
+                self.slot.__exit__()
+                self.slot = None
+
+        def maak(self) -> None:
+            p = bc.provider()
+            if p is None or self.proces is not None:
+                return
+            opdrachten = bc.backup_commands(p)
+            if not opdrachten:
+                self.zeg(t("Kies eerst een map die op deze computer staat.", "First choose a folder that is on this "
+                           "computer."), "let_op")
+                return
+            if not self.neem_slot():
+                return
+            self.begin("maak", opdrachten)
+
+        def terugzetten(self) -> None:
+            p = bc.provider()
+            if p is None or self.proces is not None:
+                return
+            self.klus = "lijst"
+            self.zeg(t("Bezig met kijken welke back-ups er in de cloud staan…",
+                       "Checking which backups are in the cloud…"))
+            self.draai(bc.list_computers_command(p))
+            self.toon()
+
+        def lijst_klaar(self, code: int, uit: str, fout: str) -> None:
+            self.klus = ""
+            p = bc.provider()
+            computers = bc.read_computers(uit) if code == 0 else []
+            if p is None:
+                return
+            if not computers:
+                self.zeg(bc.explain(fout, p) if code and "directory not found" not in fout.lower() else
+                         t("Er staat nog geen back-up in de cloud.", "There is no backup in the cloud yet."),
+                         "let_op")
+                self.toon()
+                return
+            hier = bc.computer_name()
+            keuze = hier if computers == [hier] else None
+            if keuze is None:
+                begin = computers.index(hier) if hier in computers else 0
+                keuze, ok = QInputDialog.getItem(self, t("Welke back-up?", "Which backup?"),
+                                                 t("Van welke computer zet je de back-up terug?",
+                                                   "From which computer do you restore the backup?"),
+                                                 computers, begin, False)
+                if not ok:
+                    self.zeg("")
+                    self.toon()
+                    return
+            ja = QMessageBox.question(self, t("Terugzetten?", "Restore?"),
+                                      t(f"De back-up van '{keuze}' komt terug in je mappen (Documenten, Afbeeldingen, "
+                                        "…). Wat al op je computer staat, blijft precies zoals het is.",
+                                        f"The backup of '{keuze}' comes back into your folders (Documents, Pictures, "
+                                        "…). What is already on your computer stays exactly as it is."),
+                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                                      QMessageBox.StandardButton.Cancel)
+            if ja != QMessageBox.StandardButton.Yes:
+                self.zeg("")
+                self.toon()
+                return
+            if not self.neem_slot():
+                self.toon()
+                return
+            self.begin("terug", bc.restore_commands(p, keuze, [x for x, _s in bc.FOLDERS]))
+
+        def begin(self, klus: str, opdrachten: list) -> None:
+            self.klus = klus
+            self.wachtrij = list(opdrachten)
+            self.aantal = len(opdrachten)
+            self.fouten = []
+            self.gestopt = False
+            self.balk.setValue(0)
+            self.volgende()
+
+        def volgende(self) -> None:
+            if self.gestopt or not self.wachtrij:
+                self.klaar()
+                return
+            xdg, cmd = self.wachtrij.pop(0)
+            self.nu = xdg
+            gedaan = self.aantal - len(self.wachtrij) - 1
+            self.balk.setValue(int(100 * gedaan / max(self.aantal, 1)))
+            naam = bc.folder_label(xdg)
+            self.zeg(t(f"Bezig met {naam} ({gedaan + 1} van {self.aantal})…",
+                       f"Busy with {naam} ({gedaan + 1} of {self.aantal})…"))
+            self.draai(cmd)
+            self.toon()
+
+        def map_klaar(self, code: int, _uit: str, fout: str) -> None:
+            if code != 0 and not self.gestopt:
+                fouten = bc.error_lines(fout) or fout
+                if not (self.klus == "terug" and "directory not found" in fouten.lower()):
+                    self.fouten.append(fouten)   # (a restore: a folder that is not in the backup is no error)
+            self.volgende()
+
+        def klaar(self) -> None:
+            klus = self.klus
+            self.klus = ""
+            self.laat_slot_los()
+            p = bc.provider()
+            if self.gestopt:
+                self.zeg(t("Gestopt. Wat al gekopieerd was, blijft staan.", "Stopped. What was already copied, "
+                           "stays."), "let_op")
+            elif self.fouten:
+                tekst = bc.explain("\n".join(self.fouten), p)
+                if klus == "maak":
+                    bc.save_result(False, tekst)
+                self.zeg(tekst, "fout")
+            else:
+                if klus == "maak":
+                    bc.save_result(True, "")
+                    self.zeg(t(f"Klaar! Je mappen staan veilig in {p.name if p else 'de cloud'}.",
+                               f"Done! Your folders are safe in {p.name if p else 'the cloud'}."), "goed")
+                else:
+                    self.zeg(t("Klaar! De back-up staat weer op je computer.",
+                               "Done! The backup is back on your computer."), "goed")
+            self.balk.setValue(100)
+            self.toon()
+            if klus == "maak" and not self.gestopt:
+                self.vraag_ruimte()
+
+        def stop(self) -> None:
+            self.gestopt = True
+            self.wachtrij.clear()
+            if self.proces is not None:
+                self.proces.kill()
+
+        # ------------------------------------------------------------ running rclone
+        def draai(self, cmd: list[str]) -> None:
+            proces = QProcess(self)
+            self.proces = proces
+            uit: list[str] = []
+            fout: list[str] = []
+
+            def lees_uit() -> None:
+                uit.append(bytes(proces.readAllStandardOutput()).decode(errors="replace"))
+
+            def lees_fout() -> None:
+                stuk = bytes(proces.readAllStandardError()).decode(errors="replace")
+                fout.append(stuk)
+                if self.klus == "aanmelden":
+                    link = bc.browser_link("".join(fout))
+                    if link and link != self.link:
+                        self.link = link
+                        self.link_knop.show()
+                elif self.klus in ("maak", "terug"):
+                    for regel in stuk.splitlines():
+                        stand = bc.read_progress(regel)
+                        if stand and stand[1] > 0:
+                            gedaan = self.aantal - len(self.wachtrij) - 1
+                            deel = min(stand[0] / stand[1], 1.0)
+                            self.balk.setValue(int(100 * (gedaan + deel) / max(self.aantal, 1)))
+
+            def klaar(code: int, _status=None) -> None:
+                lees_uit()
+                lees_fout()
+                self.proces = None
+                proces.deleteLater()
+                tekst_uit, tekst_fout = "".join(uit), "".join(fout)
+                if self.klus == "aanmelden":
+                    self.aanmeld_stap(code, tekst_uit, tekst_fout)
+                elif self.klus == "info":
+                    self.ruimte_klaar(code, tekst_uit, tekst_fout)
+                elif self.klus == "lijst":
+                    self.lijst_klaar(code, tekst_uit, tekst_fout)
+                elif self.klus in ("maak", "terug"):
+                    self.map_klaar(code, tekst_uit, tekst_fout)
+
+            def niet_gestart(fout_: QProcess.ProcessError) -> None:
+                if fout_ == QProcess.ProcessError.FailedToStart:
+                    klaar(127)
+
+            proces.readyReadStandardOutput.connect(lees_uit)
+            proces.readyReadStandardError.connect(lees_fout)
+            proces.finished.connect(klaar)
+            proces.errorOccurred.connect(niet_gestart)
+            proces.start(cmd[0], cmd[1:])
+
+        def closeEvent(self, e) -> None:  # noqa: N802
+            if self.proces is not None and self.klus in ("maak", "terug"):
+                ja = QMessageBox.question(self, t("Stoppen?", "Stop?"),
+                                          t("Er loopt nog een back-up. Stoppen en sluiten? Wat al gekopieerd is, blijft "
+                                            "staan.", "A backup is still running. Stop and close? What was already "
+                                            "copied, stays."),
+                                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                                          QMessageBox.StandardButton.Cancel)
+                if ja != QMessageBox.StandardButton.Yes:
+                    e.ignore()
+                    return
+            if self.proces is not None:
+                self.stop()
+                self.proces.waitForFinished(3000)
+            if self.klus == "aanmelden" and self.aanmeld is not None:
+                bc.forget(self.aanmeld)
+            self.laat_slot_los()
+            super().closeEvent(e)
+
+    return Cloud()
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--run"]:
+        sys.exit(bc.run_without_window())
+    sys.exit(venster())

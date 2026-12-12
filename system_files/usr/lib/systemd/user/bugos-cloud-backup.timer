@@ -1,0 +1,12 @@
+[Unit]
+Description=BugOS: cloud backup every day (when you turned it on in Cloud backup)
+
+[Timer]
+# Every day on the clock; missed (computer off or asleep)? Then as soon as you are back (Persistent).
+# Not enabled for everyone: 'Every day by itself' in Cloud backup turns it on for your account only.
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

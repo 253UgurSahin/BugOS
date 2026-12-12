@@ -24,6 +24,8 @@ git
 jq
 skopeo
 rsync
+# Cloud backup (beta, bugos-cloud-backup): copies your folders to OneDrive or Google Drive.
+rclone
 xdg-user-dirs
 # Quarantine's activity log (bugos-quarantaine): strace shows what an app tries and what the box blocked.
 strace

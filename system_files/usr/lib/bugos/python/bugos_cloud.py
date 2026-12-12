@@ -1,0 +1,460 @@
+"""BugOS Cloud backup (beta): a copy of your own folders in OneDrive or Google Drive.
+
+What it does, in plain words:
+  - You sign in once, in your browser. BugOS uses rclone for that (the well-known open-source program for cloud
+    storage); its settings are kept in a file of its own, ~/.config/bugos/cloud/rclone.conf, apart from any rclone
+    setup of your own.
+  - 'Back up now' (and, if you want, every day by itself) copies the folders you chose to the folder
+    BugOS-backup/<name of this computer>/ in your cloud. Nothing is ever deleted there: a file you throw away on your
+    computer stays in the cloud, like the USB backup.
+  - 'Restore' copies the backup back. A file that is already on your computer is never overwritten.
+  - Google Drive: BugOS only asks for access to the files it makes itself (scope drive.file). It cannot see the rest
+    of your Drive.
+
+This module has no Qt: the window (bugos-cloud-backup) and the daily run without a window both use it, and the test
+(tools/test_cloud_backup.py) runs it with a fake rclone.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from bugos_base import t
+
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos"
+MAP = CONFIG / "cloud"
+RCLONE_CONF = MAP / "rclone.conf"
+SETTINGS = CONFIG / "cloud-backup.json"
+LOCK = MAP / "bezig.lock"
+TOP = "BugOS-backup"   # the folder in the cloud
+HOSTNAME = Path("/etc/hostname")
+TIMER = "bugos-cloud-backup.timer"
+
+
+@dataclass(frozen=True)
+class Provider:
+    key: str
+    name: str
+    remote: str               # the name of the rclone remote in BugOS' own rclone.conf
+    kind: str                 # the rclone backend
+    options: tuple = ()       # extra key=value for 'rclone config create'
+    icon: str = "opslag"
+
+
+PROVIDERS = {
+    "onedrive": Provider("onedrive", "OneDrive", "bugos-onedrive", "onedrive"),
+    # drive.file: only what BugOS itself puts there, never the rest of your Drive.
+    "gdrive": Provider("gdrive", "Google Drive", "bugos-gdrive", "drive", ("scope=drive.file",)),
+}
+
+# The folders that can go along (the same ones as the USB backup), by their XDG name. In the cloud each one gets its
+# English name, so 'Afbeeldingen' on a Dutch computer and 'Pictures' on an English one land in the same place, and a
+# restore puts it in the right folder whatever the language of the new computer.
+FOLDERS = [
+    ("DOCUMENTS", "Documents"), ("PICTURES", "Pictures"), ("DESKTOP", "Desktop"),
+    ("MUSIC", "Music"), ("VIDEOS", "Videos"), ("DOWNLOAD", "Downloads"),
+]
+DEFAULT_FOLDERS = ["DOCUMENTS", "PICTURES", "DESKTOP"]   # videos and music fill a free cloud quickly
+
+# Never worth sending: half-downloaded files and the lock files of office programs.
+EXCLUDE = ["*.part", "*.crdownload", "*.tmp", ".~lock.*#", "~$*", ".Trash-*/**"]
+
+
+def folder_label(xdg: str) -> str:
+    return {
+        "DOCUMENTS": t("Documenten", "Documents"), "PICTURES": t("Afbeeldingen", "Pictures"),
+        "DESKTOP": t("Bureaublad", "Desktop"), "MUSIC": t("Muziek", "Music"), "VIDEOS": t("Video's", "Videos"),
+        "DOWNLOAD": t("Downloads", "Downloads"),
+    }.get(xdg, xdg)
+
+
+def local_folder(xdg: str, standard: str) -> Path:
+    """Where for example 'Pictures' is on this computer (xdg-user-dir; the name depends on the language)."""
+    if xdg not in dict(FOLDERS):
+        return Path.home() / standard
+    try:
+        uit = subprocess.run(["xdg-user-dir", xdg], capture_output=True, text=True, timeout=5).stdout.strip()
+        if uit and Path(uit) != Path.home():
+            return Path(uit)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return Path.home() / standard
+
+
+def computer_name() -> str:
+    """The fixed name of this computer (not the one the network gives: that changes, and then every backup would
+    start again in a new folder). Only letters, digits, - and _ in the cloud."""
+    try:
+        naam = HOSTNAME.read_text(encoding="utf-8").strip()
+    except OSError:
+        naam = ""
+    naam = re.sub(r"[^A-Za-z0-9_.-]+", "-", naam).strip("-.") or "bugos"
+    return naam[:60]
+
+
+# ------------------------------------------------------------------ settings
+
+def read_settings() -> dict:
+    try:
+        data = json.loads(SETTINGS.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_settings(data: dict) -> bool:
+    try:
+        SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+        nieuw = SETTINGS.with_name(SETTINGS.name + ".nieuw")
+        nieuw.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        nieuw.replace(SETTINGS)
+        return True
+    except OSError:
+        return False
+
+
+def provider() -> Provider | None:
+    """The cloud you are signed in to (None: not set up)."""
+    return PROVIDERS.get(read_settings().get("provider", ""))
+
+
+def chosen_folders(data: dict | None = None) -> list[str]:
+    data = read_settings() if data is None else data
+    gekozen = [x for x in data.get("folders", DEFAULT_FOLDERS) if x in dict(FOLDERS)]
+    return gekozen
+
+
+def has_rclone() -> bool:
+    return bool(shutil.which(rclone_program()))
+
+
+def rclone_program() -> str:
+    return os.environ.get("BUGOS_RCLONE") or "rclone"   # (a fake one in the test)
+
+
+def rclone(*args: str) -> list[str]:
+    """An rclone command with BugOS' own settings file."""
+    return [rclone_program(), "--config", str(RCLONE_CONF), *args]
+
+
+# ------------------------------------------------------------------ signing in
+# rclone asks its questions as JSON when it runs with --non-interactive: {"State": ..., "Option": {...}, "Error": ...}.
+# BugOS answers them itself (the browser sign-in, OneDrive's 'which drive', Google's 'shared drive?'), one step at a
+# time, until State is empty: then the remote is ready. The step that answers 'use a web browser' opens the browser
+# and waits until you have signed in.
+
+def sign_in_start(p: Provider) -> list[str]:
+    return rclone("config", "create", p.remote, p.kind, *p.options, "--non-interactive")
+
+
+def sign_in_next(p: Provider, state: str, answer: str) -> list[str]:
+    return rclone("config", "update", p.remote, "--continue", "--state", state, "--result", answer,
+                  "--non-interactive")
+
+
+def read_question(uitvoer: str) -> dict | None:
+    """The JSON question in rclone's output (it can have log lines around it). None: no question in it."""
+    begin = uitvoer.find("{")
+    eind = uitvoer.rfind("}")
+    if begin < 0 or eind <= begin:
+        return None
+    try:
+        vraag = json.loads(uitvoer[begin:eind + 1])
+    except ValueError:
+        return None
+    return vraag if isinstance(vraag, dict) and "State" in vraag else None
+
+
+def answer_for(option: dict) -> str | None:
+    """What BugOS answers to one of rclone's questions; None when it cannot answer it by itself (then signing in
+    stops with an explanation, instead of guessing)."""
+    naam = option.get("Name", "")
+    if naam == "config_is_local":
+        return "true"            # yes: this computer has a browser
+    if naam == "config_change_team_drive":
+        return "false"           # your own Drive, not a shared one
+    standaard = option.get("DefaultStr")
+    if standaard is None:
+        d = option.get("Default")
+        standaard = "" if d is None else (str(d).lower() if isinstance(d, bool) else str(d))
+    if standaard != "":
+        return standaard         # OneDrive: 'OneDrive Personal or Business', the first drive, 'is that okay: yes'
+    voorbeelden = option.get("Examples") or []
+    if voorbeelden and isinstance(voorbeelden[0], dict) and voorbeelden[0].get("Value") is not None:
+        return str(voorbeelden[0]["Value"])
+    if option.get("Type") == "bool":
+        return "false"
+    if not option.get("Required"):
+        return ""
+    return None
+
+
+BROWSER_URL = re.compile(r"http://127\.0\.0\.1:\d+/auth\?state=[^\s\"']+")
+
+
+def browser_link(uitvoer: str) -> str:
+    """The sign-in page rclone opens ('If your browser doesn't open automatically go to ...'): a button can open it
+    again when the browser did not come up."""
+    m = BROWSER_URL.search(uitvoer)
+    return m.group(0) if m else ""
+
+
+def forget(p: Provider) -> None:
+    """Sign out on this computer: the remote out of BugOS' rclone.conf (the files in the cloud stay)."""
+    try:
+        subprocess.run(rclone("config", "delete", p.remote), capture_output=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+# ------------------------------------------------------------------ backing up
+
+def target(p: Provider, standard: str, computer: str | None = None) -> str:
+    return f"{p.remote}:{TOP}/{computer or computer_name()}/{standard}"
+
+
+def copy_command(p: Provider, bron: Path, doel: str) -> list[str]:
+    """rclone copy: new and changed files go up, nothing is deleted in the cloud. JSON logs with a progress line
+    every second (see read_progress)."""
+    cmd = rclone("copy", str(bron), doel, "--use-json-log", "--stats", "1s", "--stats-log-level", "NOTICE",
+                 "--transfers", "4", "--checkers", "8", "--retries", "3", "--low-level-retries", "10",
+                 "--skip-links")
+    for patroon in EXCLUDE:
+        cmd += ["--exclude", patroon]
+    return cmd
+
+
+def backup_commands(p: Provider, folders: list[str] | None = None) -> list[tuple[str, list[str]]]:
+    """(xdg, command) per chosen folder that exists on this computer."""
+    uit = []
+    for xdg, standaard in FOLDERS:
+        if xdg not in (chosen_folders() if folders is None else folders):
+            continue
+        bron = local_folder(xdg, standaard)
+        if bron.is_dir():
+            uit.append((xdg, copy_command(p, bron, target(p, standaard))))
+    return uit
+
+
+def restore_commands(p: Provider, computer: str, folders: list[str]) -> list[tuple[str, list[str]]]:
+    """Back from the cloud: into the matching folder of this computer. --ignore-existing: what is on your computer
+    already stays exactly as it is."""
+    uit = []
+    for xdg, standaard in FOLDERS:
+        if xdg not in folders:
+            continue
+        doel = local_folder(xdg, standaard)
+        cmd = rclone("copy", target(p, standaard, computer), str(doel), "--ignore-existing", "--use-json-log",
+                     "--stats", "1s", "--stats-log-level", "NOTICE", "--transfers", "4", "--retries", "3")
+        uit.append((xdg, cmd))
+    return uit
+
+
+def list_computers_command(p: Provider) -> list[str]:
+    return rclone("lsjson", f"{p.remote}:{TOP}", "--dirs-only")
+
+
+def read_computers(uitvoer: str) -> list[str]:
+    try:
+        return sorted(str(x["Name"]) for x in json.loads(uitvoer) if x.get("IsDir") and x.get("Name"))
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return []
+
+
+def about_command(p: Provider) -> list[str]:
+    return rclone("about", f"{p.remote}:", "--json")
+
+
+def read_about(uitvoer: str) -> tuple[int | None, int | None]:
+    """(free, total) in bytes from 'rclone about --json' (None when the cloud does not say)."""
+    try:
+        data = json.loads(uitvoer)
+    except ValueError:
+        return None, None
+    vrij, totaal = data.get("free"), data.get("total")
+    return (int(vrij) if isinstance(vrij, (int, float)) else None,
+            int(totaal) if isinstance(totaal, (int, float)) else None)
+
+
+def read_progress(regel: str) -> tuple[int, int] | None:
+    """(bytes done, bytes in total) from one JSON log line with stats; None for other lines."""
+    try:
+        data = json.loads(regel)
+    except ValueError:
+        return None
+    stats = data.get("stats") if isinstance(data, dict) else None
+    if not isinstance(stats, dict):
+        return None
+    try:
+        return int(stats.get("bytes") or 0), int(stats.get("totalBytes") or 0)
+    except (TypeError, ValueError):
+        return None
+
+
+def error_lines(uitvoer: str) -> str:
+    """The error messages in rclone's output (JSON log lines of level error, or plain lines)."""
+    fouten = []
+    for regel in uitvoer.splitlines():
+        try:
+            data = json.loads(regel)
+        except ValueError:
+            if "ERROR" in regel or "CRITICAL" in regel or "Failed" in regel:
+                fouten.append(regel)
+            continue
+        if isinstance(data, dict) and data.get("level") in ("error", "critical", "fatal"):
+            fouten.append(str(data.get("msg", "")))
+    return "\n".join(fouten)
+
+
+NETWORK = ("no such host", "dial tcp", "network is unreachable", "connection refused", "i/o timeout",
+           "TLS handshake timeout", "temporary failure in name resolution", "connection reset")
+
+
+def is_network_error(uitvoer: str) -> bool:
+    laag = uitvoer.lower()
+    return any(w.lower() in laag for w in NETWORK)
+
+
+def explain(uitvoer: str, p: Provider | None = None) -> str:
+    """rclone's error in plain words."""
+    laag = uitvoer.lower()
+    naam = p.name if p else t("de cloud", "the cloud")
+    if is_network_error(uitvoer):
+        return t("Geen verbinding met internet. Probeer het opnieuw als je weer online bent.",
+                 "No connection to the internet. Try again when you are online.")
+    if "quota" in laag or "storage limit" in laag or "insufficient storage" in laag or "storagequotaexceeded" in laag:
+        return t(f"Je {naam} is vol. Maak ruimte in {naam}, of kies minder mappen.",
+                 f"Your {naam} is full. Make room in {naam}, or choose fewer folders.")
+    if "invalid_grant" in laag or "token expired" in laag or "unauthenticated" in laag \
+            or re.search(r"\b(401|unauthorized)\b", laag) or "couldn't fetch token" in laag or "empty token" in laag:
+        return t(f"BugOS mag niet meer bij je {naam}. Meld je opnieuw aan (Afmelden, daarna opnieuw kiezen).",
+                 f"BugOS may no longer use your {naam}. Sign in again (Sign out, then choose it again).")
+    if "directory not found" in laag:
+        return t("Er staat (nog) geen back-up in de cloud.", "There is no backup in the cloud (yet).")
+    return t("Dat lukte niet.", "That did not work.") + (f" ({uitvoer.strip().splitlines()[-1][:200]})"
+                                                         if uitvoer.strip() else "")
+
+
+def save_result(ok: bool, bericht: str) -> None:
+    data = read_settings()
+    data["last"] = {"time": int(time.time()), "ok": ok, "message": bericht}
+    write_settings(data)
+
+
+def last_text(data: dict | None = None) -> str:
+    """'Last backup: today at 14:05' (or that there was none yet, or that the last one did not work)."""
+    data = read_settings() if data is None else data
+    laatst = data.get("last") or {}
+    tijd = laatst.get("time")
+    if not isinstance(tijd, (int, float)):
+        return t("Nog geen back-up in de cloud", "No backup in the cloud yet")
+    lt = time.localtime(tijd)
+    nu = time.localtime()
+    klok = time.strftime("%H:%M", lt)
+    if lt.tm_yday == nu.tm_yday and lt.tm_year == nu.tm_year:
+        wanneer = t(f"vandaag om {klok}", f"today at {klok}")
+    else:
+        datum = time.strftime("%d-%m-%Y", lt)
+        wanneer = t(f"{datum} om {klok}", f"{datum} at {klok}")
+    if laatst.get("ok"):
+        return t(f"Laatste back-up: {wanneer}", f"Last backup: {wanneer}")
+    return t(f"De laatste poging ({wanneer}) lukte niet", f"The last try ({wanneer}) did not work")
+
+
+# ------------------------------------------------------------------ one at a time
+
+class Busy(Exception):
+    """Another backup (the window or the daily one) is running."""
+
+
+class Lock:
+    """Only one cloud backup at a time on this computer (the window and the daily run share this)."""
+
+    def __init__(self) -> None:
+        self.f = None
+
+    def __enter__(self) -> "Lock":
+        MAP.mkdir(parents=True, exist_ok=True)
+        self.f = open(LOCK, "w")   # noqa: SIM115  (kept open while the backup runs)
+        try:
+            fcntl.flock(self.f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            self.f.close()
+            self.f = None
+            raise Busy from None
+        return self
+
+    def __exit__(self, *_a) -> None:
+        if self.f is not None:
+            fcntl.flock(self.f, fcntl.LOCK_UN)
+            self.f.close()
+            self.f = None
+
+
+# ------------------------------------------------------------------ every day
+
+def daily_on() -> bool:
+    return bool(read_settings().get("daily"))
+
+
+def set_daily(aan: bool) -> bool:
+    """Every day by itself: the setting, and the systemd user timer that runs 'bugos-cloud-backup --run'."""
+    data = read_settings()
+    data["daily"] = bool(aan)
+    if not write_settings(data):
+        return False
+    try:
+        subprocess.run(["systemctl", "--user", "enable" if aan else "disable", "--now", TIMER],
+                       capture_output=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        pass   # no systemd (a test): the setting itself still counts, --run checks it
+    return True
+
+
+def run_without_window() -> int:
+    """The daily run (systemd timer): back up if you set it up and turned 'every day' on. Exit code 1 only for a
+    network problem, so systemd tries again in half an hour; other problems are a notification instead."""
+    p = provider()
+    if p is None or not daily_on() or not has_rclone():
+        return 0
+    try:
+        with Lock():
+            fouten, net = [], False
+            for _xdg, cmd in backup_commands(p):
+                try:
+                    proces = subprocess.run(cmd, capture_output=True, text=True, timeout=6 * 3600)
+                except (OSError, subprocess.SubprocessError) as e:
+                    fouten.append(str(e))
+                    continue
+                if proces.returncode != 0:
+                    uitvoer = error_lines(proces.stderr) or proces.stderr
+                    net = net or is_network_error(uitvoer)
+                    fouten.append(uitvoer)
+            if not fouten:
+                save_result(True, "")
+                return 0
+            if net:
+                return 1   # no internet yet: systemd tries again later, no notification for that
+            tekst = explain("\n".join(fouten), p)
+            save_result(False, tekst)
+            notify(t("Cloud-back-up lukte niet", "Cloud backup did not work"), tekst)
+            return 0
+    except Busy:
+        return 0
+
+
+def notify(titel: str, tekst: str) -> None:
+    if shutil.which("notify-send"):
+        try:
+            subprocess.run(["notify-send", "-a", t("Cloud-back-up", "Cloud backup"), "-i", "bugos-backup", titel, tekst],
+                           capture_output=True, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            pass

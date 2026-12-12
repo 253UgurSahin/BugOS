@@ -11,6 +11,11 @@ name: BugOS bouwen
 # Bij elke verandering bouwen? Haal de # weg bij push en pull_request.
 on:
   workflow_dispatch:
+    inputs:
+      versie:
+        description: "Version number (empty = today's date, e.g. 2026.12.12; a second build on one day: 2026.12.121)"
+        required: false
+        default: ""
   schedule:
     - cron: "17 3 * * 1" # elke maandagnacht
 #  push:
@@ -177,6 +182,8 @@ jobs:
         run: bash tools/test_signed.sh
       - name: Back-up testen (ruimte, maken en terugzetten; met tijdelijke mappen)
         run: python3 tools/test_backup.py
+      - name: Cloud backup testen (OneDrive / Google Drive, with a fake rclone)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_cloud_backup.py
       - name: Opmaak testen (Windows 11-maten, elk venster past op 1280x800 van 75 tot 150 procent)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_native_layout.py
       # Tussen aanhalingstekens: een ': ' in een naam zonder aanhalingstekens maakt het hele bestand ongeldig (dan
@@ -302,9 +309,19 @@ jobs:
 
       - name: Namen en labels bepalen
         id: meta
+        env:
+          HANDVERSIE: ${{ inputs.versie }}
         run: |
           REGISTRY="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
           VERSIE="$(date -u +%Y.%m.%d)"
+          # A version typed in by hand (Run workflow) wins, e.g. a second build on the same day.
+          if [ -n "${HANDVERSIE}" ]; then
+            if ! printf '%s' "${HANDVERSIE}" | grep -Eq '^[0-9]{4}\.[0-9]{2}\.[0-9]{2,4}$'; then
+              echo "::error::Version must look like 2026.12.12 or 2026.12.121, not '${HANDVERSIE}'"
+              exit 1
+            fi
+            VERSIE="${HANDVERSIE}"
+          fi
           if [ "${GITHUB_REF_NAME}" = "main" ]; then
             TAGS="latest ${VERSIE}"
           else

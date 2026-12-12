@@ -1,0 +1,14 @@
+[Unit]
+Description=BugOS: cloud backup to OneDrive or Google Drive
+After=graphical-session.target network-online.target
+ConditionKernelCommandLine=!rd.live.image
+
+[Service]
+Type=oneshot
+# Gentle: the rest of the computer should not notice it.
+Nice=10
+IOSchedulingClass=idle
+ExecStart=/usr/bin/bugos-cloud-backup --run
+# Exit code 1 means no internet yet: try again in half an hour, not only tomorrow.
+Restart=on-failure
+RestartSec=30min

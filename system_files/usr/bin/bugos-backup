@@ -745,7 +745,7 @@ def kies_in_backup(ouder, bron: Path) -> Path | None:
 def venster() -> int:
     from bugos_ui import (
         K, Banner, Chip, IcoonChip, Knop, SchijfKiezer, Voortgang, label, lijn, maak_app, menu_knop,
-        pagina, raster, schijf_info, schuifbaar, sectie, uitvoeren,
+        pagina, raster, schijf_info, schuifbaar, sectie, start, uitvoeren,
     )
     import re
     import threading
@@ -955,6 +955,11 @@ def venster() -> int:
                                           "USB drive. Nothing is ever deleted."), "sub"))
             self.wanneer = Chip(laatste_backup(), "grijs")
             lay.addWidget(self.wanneer)
+            # No USB drive at hand? The same folders can go to OneDrive or Google Drive (bugos-cloud-backup, beta).
+            cloud = Knop(t("Liever in OneDrive of Google Drive? Cloud-back-up (bèta)",
+                           "Rather in OneDrive or Google Drive? Cloud backup (beta)"), "stil", "lijn:wereld")
+            cloud.clicked.connect(lambda _c=False: start("bugos-cloud-backup"))
+            lay.addWidget(cloud, 0, Qt.AlignmentFlag.AlignLeft)
             lay.addWidget(sectie(t("Dit gaat mee", "This is included")))
             lay.addWidget(wat_mee_gaat())
             lay.addWidget(sectie(t("Kies een schijf", "Choose a drive")))
@@ -1466,6 +1471,8 @@ def venster() -> int:
                 self.menu.addSeparator()
                 actie = self.menu.addAction(t("Deze stick leegmaken…", "Erase this stick…"), self.wis_gekozen_stick)
                 actie.setEnabled(self.wis_gekozen.isEnabled() and not self.druk())
+            self.menu.addSeparator()
+            self.menu.addAction(t("Cloud-back-up (bèta)…", "Cloud backup (beta)…"), lambda: start("bugos-cloud-backup"))
 
         def bezig(self, tekst: str) -> None:
             self.gestopt = False
