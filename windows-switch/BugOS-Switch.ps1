@@ -1991,15 +1991,23 @@ $RoodTekst = Kleur '#C1222F'
 $Koraal = Kleur '#FF5C50'
 $Inkt = Kleur '#16171C'
 $Grijs = Kleur '#5D6270'
-$Grijs3 = Kleur '#8A8F9A'
+$Grijs3 = Kleur '#6B7080'
 $Lijn = Kleur '#E6E2E2'
+$RandSterk = Kleur '#D5D0D0'
 $KnopVlak = Kleur '#F1EEEE'
 $KnopBoven = Kleur '#E8E4E4'
-$KaartVlak = Kleur '#F7F4F4'
-$Goed = Kleur '#14965A'
-$LetOp = Kleur '#B86E00'
-$Fout = Kleur '#D3263A'
 $Wit = [System.Drawing.Color]::White
+# The December 2026 look (docs/BRAND.md, 'One system, one look'): the page has the window colour, content sits on
+# white cards with a hairline, and only what needs attention gets colour, on a soft tile.
+$Achter = Kleur '#F6F5F5'
+$KaartVlak = $Wit
+$KaartBoven = Kleur '#FBF9F9'
+$Goed = Kleur '#0E7A48'
+$GoedZacht = Kleur '#E3F5EC'
+$LetOp = Kleur '#8F5600'
+$LetOpZacht = Kleur '#FFF3DC'
+$Fout = Kleur '#C8213A'
+$FoutZacht = Kleur '#FDE8EA'
 
 # Letters in beeldpunten, zelf geschaald (zie boven).
 function Letter([double] $pt, [switch] $Vet) {
@@ -2049,6 +2057,18 @@ function Nieuwe-Pen($kleur, [double] $dikte) {
     $pen
 }
 
+function Teken-KaartVorm($g, [double] $b, [double] $h, [double] $straal = 12, $vul = $null, $rand = $null) {
+    # A white card with a hairline (BRAND.md: cards 12, fields and rows 8), in device pixels.
+    if (-not $vul) { $vul = $KaartVlak }
+    if (-not $rand) { $rand = $Lijn }
+    $vorm = Rond-Pad 0.5 0.5 ($b - 1) ($h - 1) (Fx $straal)
+    $kwast = New-Object System.Drawing.SolidBrush($vul)
+    $g.FillPath($kwast, $vorm)
+    $pen = New-Object System.Drawing.Pen($rand, [single][math]::Max(1.0, $script:Schaal))
+    $g.DrawPath($pen, $vorm)
+    $kwast.Dispose(); $pen.Dispose(); $vorm.Dispose()
+}
+
 function Toont-Focus($c) {
     # Alleen een focusrand als iemand met het toetsenbord werkt (net als Windows zelf).
     try { [bool]$c.GetType().GetProperty('ShowFocusCues', [System.Reflection.BindingFlags]'NonPublic, Instance').GetValue($c, $null) } catch { $false }
@@ -2078,27 +2098,44 @@ function Teken-Knop($k, $e) {
     $g = $e.Graphics
     $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
     $g.Clear($k.Parent.BackColor)
-    $hoofd = $k.Tag.Soort -eq 'hoofd'
+    # Pills (BRAND.md). 'hoofd': the one red button. 'gewoon': white with a border. 'stil': only text (Back), a calm
+    # grey when you point at it.
+    $soort = $k.Tag.Soort
+    $hoofd = $soort -eq 'hoofd'
+    $stil = $soort -eq 'stil'
+    $rand = $null
     if (-not $k.Enabled) {
-        $vul = if ($hoofd) { $RoodUit } else { $KnopVlak }
-        $tekstKleur = if ($hoofd) { $Wit } else { $Grijs3 }
+        $vul = if ($hoofd) { $RoodUit } elseif ($stil) { $null } else { $KnopVlak }
+        $tekstKleur = if ($hoofd) { $Wit } else { Kleur '#A3A7B1' }
     } elseif ($k.Tag.Druk) {
-        $vul = if ($hoofd) { $RoodDruk } else { $Lijn }
+        $vul = if ($hoofd) { $RoodDruk } else { $KnopBoven }
         $tekstKleur = if ($hoofd) { $Wit } else { $Inkt }
     } elseif ($k.Tag.Boven) {
-        $vul = if ($hoofd) { $RoodBoven } else { $KnopBoven }
+        $vul = if ($hoofd) { $RoodBoven } else { $KnopVlak }
         $tekstKleur = if ($hoofd) { $Wit } else { $Inkt }
+        if (-not $hoofd -and -not $stil) { $rand = $RandSterk }
     } else {
-        $vul = if ($hoofd) { $Rood } else { $KnopVlak }
+        $vul = if ($hoofd) { $Rood } elseif ($stil) { $null } else { $Wit }
         $tekstKleur = if ($hoofd) { $Wit } else { $Inkt }
+        if (-not $hoofd -and -not $stil) { $rand = $RandSterk }
     }
-    $pad = Rond-Pad 0.5 0.5 ($k.Width - 1) ($k.Height - 1) (Fx 12)
-    $kwast = New-Object System.Drawing.SolidBrush($vul)
-    $g.FillPath($kwast, $pad)
-    $kwast.Dispose(); $pad.Dispose()
+    $hoog = $k.Height - 1
+    $pad = Rond-Pad 0.5 0.5 ($k.Width - 1) $hoog ($hoog / 2)
+    if ($vul) {
+        $kwast = New-Object System.Drawing.SolidBrush($vul)
+        $g.FillPath($kwast, $pad)
+        $kwast.Dispose()
+    }
+    if ($rand) {
+        $pen = New-Object System.Drawing.Pen($rand, [single][math]::Max(1.0, $script:Schaal))
+        $g.DrawPath($pen, $pad)
+        $pen.Dispose()
+    }
+    $pad.Dispose()
     if ($k.Focused -and (Toont-Focus $k)) {
-        $pen = New-Object System.Drawing.Pen($Inkt, (Fx 2))
-        $ring = Rond-Pad (Fx 1) (Fx 1) ($k.Width - (Fx 2) - 1) ($k.Height - (Fx 2) - 1) (Fx 11)
+        # Keyboard focus: a 2 px red ring (BRAND.md).
+        $pen = New-Object System.Drawing.Pen($Rood, (Fx 2))
+        $ring = Rond-Pad (Fx 1) (Fx 1) ($k.Width - (Fx 2) - 1) ($k.Height - (Fx 2) - 1) (($k.Height - (Fx 2)) / 2)
         $g.DrawPath($pen, $ring)
         $pen.Dispose(); $ring.Dispose()
     }
@@ -2130,7 +2167,7 @@ function Teken-Balk($balk, $e) {
     $g.Clear($balk.Parent.BackColor)
     $b = $balk.Width - 1; $h = $balk.Height - 1
     $spoor = Rond-Pad 0 0 $b $h ($h / 2)
-    $kwast = New-Object System.Drawing.SolidBrush($KnopVlak)
+    $kwast = New-Object System.Drawing.SolidBrush($Lijn)
     $g.FillPath($kwast, $spoor)
     $kwast.Dispose(); $spoor.Dispose()
     if ($balk.Tag.Bezig) {
@@ -2507,7 +2544,7 @@ $form.ClientSize = New-Object System.Drawing.Size((Px 880), (Px 560))
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedSingle'
 $form.MaximizeBox = $false
-$form.BackColor = $Wit
+$form.BackColor = $Achter
 $form.ForeColor = $Inkt
 try { $form.Icon = [System.Drawing.Icon]::FromHandle(([System.Drawing.Bitmap]$script:IcoonBeeld).GetHicon()) } catch { Write-Verbose 'Geen icoon.' }
 # Uitleg als je met de muis op een vinkje blijft staan (de hele plek van een map, wat er precies meegaat).
@@ -2520,10 +2557,11 @@ Zet-Dubbel $zij
 $zij.Add_Paint({ param($s, $e) Teken-Zijbalk $s $e })
 $form.Controls.Add($zij)
 
+# Above the title, small and calm: 'Step 2 of 4' (sentence case, like the welcome app of BugOS).
 $stapLabel = New-Object System.Windows.Forms.Label
-Plaats $stapLabel 280 36 560 20
-$stapLabel.ForeColor = $Rood
-$stapLabel.Font = $script:LetterOog
+Plaats $stapLabel 280 34 560 20
+$stapLabel.ForeColor = $Grijs
+$stapLabel.Font = $script:LetterKlein
 $form.Controls.Add($stapLabel)
 
 $kop = New-Object System.Windows.Forms.Label
@@ -2537,12 +2575,8 @@ Plaats $vlak 280 116 568 352
 $vlak.AutoScroll = $true
 $form.Controls.Add($vlak)
 
-$streep = New-Object System.Windows.Forms.Panel
-Plaats $streep 240 484 640 1
-$streep.BackColor = $Lijn
-$form.Controls.Add($streep)
-
-$terug = Nieuw-Knop (T 'Terug' 'Back') 280 501 130 'gewoon' $form
+# (No line above the buttons: one surface per window, BRAND.md.)
+$terug = Nieuw-Knop (T 'Terug' 'Back') 268 501 110 'stil' $form
 $verder = Nieuw-Knop (T 'Volgende' 'Next') 710 501 130 'hoofd' $form
 $form.AcceptButton = $verder
 
@@ -2943,20 +2977,23 @@ function Teken-Rijicoon($rij, $e) {
     $g = $e.Graphics
     $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
     $soort = $rij.Tag.Soort
-    $kleur = switch ($soort) { 'goed' { $Goed } 'let_op' { $LetOp } 'fout' { $Fout } default { $RoodZacht } }
-    $kwast = New-Object System.Drawing.SolidBrush($kleur)
-    $g.FillEllipse($kwast, (Fx 2), (Fx 2), (Fx 36), (Fx 36))
-    $kwast.Dispose()
-    $pen = Nieuwe-Pen $Wit 2.6
+    # A soft tile with the sign in the strong colour (BRAND.md: only what needs attention gets colour).
+    $zacht = switch ($soort) { 'goed' { $GoedZacht } 'let_op' { $LetOpZacht } 'fout' { $FoutZacht } default { $RoodZacht } }
+    $sterk = switch ($soort) { 'goed' { $Goed } 'let_op' { $LetOp } 'fout' { $Fout } default { $RoodTekst } }
+    $tegel = Rond-Pad (Fx 2) (Fx 2) (Fx 36) (Fx 36) (Fx 10)
+    $kwast = New-Object System.Drawing.SolidBrush($zacht)
+    $g.FillPath($kwast, $tegel)
+    $kwast.Dispose(); $tegel.Dispose()
+    $pen = Nieuwe-Pen $sterk 2.4
     switch ($soort) {
-        'goed' { $g.DrawLines($pen, [System.Drawing.PointF[]]@((Punt 12.5 20.5), (Punt 18 26), (Punt 28 15))) }
+        'goed' { $g.DrawLines($pen, [System.Drawing.PointF[]]@((Punt 13 20.5), (Punt 18 25.5), (Punt 27.5 15))) }
         'let_op' {
-            $g.DrawLine($pen, (Punt 20 11.5), (Punt 20 22))
-            $stip = New-Object System.Drawing.SolidBrush($Wit)
+            $g.DrawLine($pen, (Punt 20 12), (Punt 20 21.5))
+            $stip = New-Object System.Drawing.SolidBrush($sterk)
             $g.FillEllipse($stip, (Fx 18.2), (Fx 25.4), (Fx 3.6), (Fx 3.6))
             $stip.Dispose()
         }
-        'fout' { $g.DrawLine($pen, (Punt 14 14), (Punt 26 26)); $g.DrawLine($pen, (Punt 26 14), (Punt 14 26)) }
+        'fout' { $g.DrawLine($pen, (Punt 15 15), (Punt 25 25)); $g.DrawLine($pen, (Punt 25 15), (Punt 15 25)) }
         default {
             $vak = New-Object System.Drawing.Rectangle((Px 2), (Px 2), (Px 36), (Px 36))
             [System.Windows.Forms.TextRenderer]::DrawText($g, $rij.Tag.Nummer, $script:LetterVet, $vak, $RoodTekst, [System.Windows.Forms.TextFormatFlags]'HorizontalCenter, VerticalCenter, SingleLine, NoPadding')
@@ -3047,10 +3084,7 @@ function Teken-Vinkje($c, $e) {
     $g = $e.Graphics
     $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
     $g.Clear($c.Parent.BackColor)
-    $kaart = Rond-Pad 0.5 0.5 ($c.Width - 1) ($c.Height - 1) (Fx 10)
-    $kwast = New-Object System.Drawing.SolidBrush($(if ($c.Tag.Boven) { $KnopVlak } else { $KaartVlak }))
-    $g.FillPath($kwast, $kaart)
-    $kwast.Dispose(); $kaart.Dispose()
+    Teken-KaartVorm $g $c.Width $c.Height 10 $(if ($c.Tag.Boven) { $KaartBoven } else { $KaartVlak }) $(if ($c.Tag.Boven) { $RandSterk } else { $Lijn })
     $bx = Fx 12; $by = ($c.Height - (Fx 20)) / 2
     $hok = Rond-Pad $bx $by (Fx 20) (Fx 20) (Fx 6)
     if ($c.Checked) {
@@ -3067,13 +3101,13 @@ function Teken-Vinkje($c, $e) {
         $kwast = New-Object System.Drawing.SolidBrush($Wit)
         $g.FillPath($kwast, $hok)
         $kwast.Dispose()
-        $pen = New-Object System.Drawing.Pen($(if ($c.Tag.Boven) { $Grijs } else { $Grijs3 }), (Fx 1.6))
+        $pen = New-Object System.Drawing.Pen($(if ($c.Tag.Boven) { $Grijs } else { $RandSterk }), (Fx 1.6))
         $g.DrawPath($pen, $hok)
         $pen.Dispose()
     }
     $hok.Dispose()
     if ($c.Focused -and (Toont-Focus $c)) {
-        $pen = New-Object System.Drawing.Pen($Inkt, (Fx 1.5))
+        $pen = New-Object System.Drawing.Pen($Rood, (Fx 2))
         $ring = Rond-Pad (Fx 1) (Fx 1) ($c.Width - (Fx 2) - 1) ($c.Height - (Fx 2) - 1) (Fx 9)
         $g.DrawPath($pen, $ring)
         $pen.Dispose(); $ring.Dispose()
@@ -3126,25 +3160,25 @@ function Teken-Tab($k, $e) {
     $g.Clear($k.Parent.BackColor)
     $t = $k.Tag
     # De hele balk, verschoven naar waar deze knop zit.
-    $balk = Rond-Pad (0.5 - (Fx $t.Links)) 0.5 ((Fx $t.Totaal) - 1) ($k.Height - 1) (Fx 12)
-    $kwast = New-Object System.Drawing.SolidBrush($KnopVlak)
+    $balk = Rond-Pad (0.5 - (Fx $t.Links)) 0.5 ((Fx $t.Totaal) - 1) ($k.Height - 1) (($k.Height - 1) / 2)
+    $kwast = New-Object System.Drawing.SolidBrush($Lijn)
     $g.FillPath($kwast, $balk)
     $kwast.Dispose(); $balk.Dispose()
     if ($t.Actief -or $t.Boven) {
         if ($t.Actief) {
-            $schaduw = Rond-Pad (Fx 4) (Fx 5) ($k.Width - (Fx 8)) ($k.Height - (Fx 9)) (Fx 9)
-            $kwast = New-Object System.Drawing.SolidBrush((Kleur '#DDD6D6'))
+            $schaduw = Rond-Pad (Fx 4) (Fx 5) ($k.Width - (Fx 8)) ($k.Height - (Fx 9)) (($k.Height - (Fx 9)) / 2)
+            $kwast = New-Object System.Drawing.SolidBrush($RandSterk)
             $g.FillPath($kwast, $schaduw)
             $kwast.Dispose(); $schaduw.Dispose()
         }
-        $pil = Rond-Pad (Fx 4) (Fx 4) ($k.Width - (Fx 8)) ($k.Height - (Fx 9)) (Fx 9)
+        $pil = Rond-Pad (Fx 4) (Fx 4) ($k.Width - (Fx 8)) ($k.Height - (Fx 9)) (($k.Height - (Fx 9)) / 2)
         $kwast = New-Object System.Drawing.SolidBrush($(if ($t.Actief) { $Wit } else { $KnopBoven }))
         $g.FillPath($kwast, $pil)
         $kwast.Dispose(); $pil.Dispose()
     }
     if ($k.Focused -and (Toont-Focus $k)) {
-        $pen = New-Object System.Drawing.Pen($Inkt, (Fx 1.5))
-        $ring = Rond-Pad (Fx 2) (Fx 2) ($k.Width - (Fx 4)) ($k.Height - (Fx 5)) (Fx 10)
+        $pen = New-Object System.Drawing.Pen($Rood, (Fx 2))
+        $ring = Rond-Pad (Fx 2) (Fx 2) ($k.Width - (Fx 4)) ($k.Height - (Fx 5)) (($k.Height - (Fx 5)) / 2)
         $g.DrawPath($pen, $ring)
         $pen.Dispose(); $ring.Dispose()
     }
@@ -3169,7 +3203,6 @@ function Teken-Tab($k, $e) {
 function Nieuw-Kaart([double] $y) {
     $k = New-Object System.Windows.Forms.Panel
     Plaats $k 0 $y $script:Breedte 76
-    $k.BackColor = $KaartVlak
     $k.Tag = @{ Groot = ''; Advies = ''; Stick = ''; Bezig = $true }
     Zet-Dubbel $k
     $k.Add_Paint({ param($s, $e) Teken-Kaart $s $e })
@@ -3180,35 +3213,34 @@ function Nieuw-Kaart([double] $y) {
 function Teken-Kaart($k, $e) {
     $g = $e.Graphics
     $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-    $g.Clear($Wit)
-    $pad = Rond-Pad 0.5 0.5 ($k.Width - 1) ($k.Height - 1) (Fx 14)
-    $kwast = New-Object System.Drawing.SolidBrush($KaartVlak)
-    $g.FillPath($kwast, $pad)
-    $kwast.Dispose(); $pad.Dispose()
+    $g.Clear($k.Parent.BackColor)
+    Teken-KaartVorm $g $k.Width $k.Height 12
     $t = $k.Tag
     $vlag = [System.Windows.Forms.TextFormatFlags]'Left, Top, SingleLine, EndEllipsis, NoPadding'
-    [System.Windows.Forms.TextRenderer]::DrawText($g, (T 'WAT GAAT ER MEE' 'WHAT GOES ALONG'), $script:LetterOog, (New-Object System.Drawing.Rectangle((Px 18), (Px 12), (Px 220), (Px 16))), $Grijs, $vlag)
+    [System.Windows.Forms.TextRenderer]::DrawText($g, (T 'Wat gaat er mee' 'What goes along'), $script:LetterOog, (New-Object System.Drawing.Rectangle((Px 18), (Px 12), (Px 220), (Px 16))), $Grijs, $vlag)
     if ($t.Bezig) {
         [System.Windows.Forms.TextRenderer]::DrawText($g, (T 'Even rekenen…' 'Working it out…'), $script:LetterTitel, (New-Object System.Drawing.Rectangle((Px 18), (Px 30), (Px 220), (Px 26))), $Grijs, $vlag)
     } else {
         [System.Windows.Forms.TextRenderer]::DrawText($g, $t.Groot, $script:LetterKop, (New-Object System.Drawing.Rectangle((Px 18), (Px 27), (Px 226), (Px 38))), $Inkt, $vlag)
     }
-    $pen = New-Object System.Drawing.Pen($Lijn, (Fx 1))
+    $pen = New-Object System.Drawing.Pen($Lijn, [single][math]::Max(1.0, $script:Schaal))
     $g.DrawLine($pen, (Punt 252 14), (Punt 252 62))
     $pen.Dispose()
-    # Een USB-stick: een rood lijf met een stekkertje erboven.
-    $lijf = Rond-Pad (Fx 270) (Fx 31) (Fx 18) (Fx 30) (Fx 4)
-    $kwast = New-Object System.Drawing.SolidBrush($Rood)
-    $g.FillPath($kwast, $lijf)
-    $kwast.Dispose(); $lijf.Dispose()
-    $pen = New-Object System.Drawing.Pen($Grijs3, (Fx 1.5))
-    $g.DrawRectangle($pen, (Fx 274), (Fx 22), (Fx 10), (Fx 9))
-    $pen.Dispose()
-    [System.Windows.Forms.TextRenderer]::DrawText($g, (T 'USB-STICK NODIG' 'USB STICK NEEDED'),$script:LetterOog, (New-Object System.Drawing.Rectangle((Px 302), (Px 12), (Px 232), (Px 16))), $Grijs, $vlag)
+    # A USB stick on a soft red tile: a body with a small plug on top, in line style.
+    $tegel = Rond-Pad (Fx 266) (Fx 18) (Fx 36) (Fx 40) (Fx 10)
+    $kwast = New-Object System.Drawing.SolidBrush($RoodZacht)
+    $g.FillPath($kwast, $tegel)
+    $kwast.Dispose(); $tegel.Dispose()
+    $pen = Nieuwe-Pen $RoodTekst 2
+    $lijf = Rond-Pad (Fx 277) (Fx 32) (Fx 14) (Fx 19) (Fx 3)
+    $g.DrawPath($pen, $lijf)
+    $g.DrawRectangle($pen, (Fx 280), (Fx 25), (Fx 8), (Fx 7))
+    $pen.Dispose(); $lijf.Dispose()
+    [System.Windows.Forms.TextRenderer]::DrawText($g, (T 'USB-stick nodig' 'USB stick needed'), $script:LetterOog, (New-Object System.Drawing.Rectangle((Px 316), (Px 12), (Px 220), (Px 16))), $Grijs, $vlag)
     $advies = if ($t.Bezig) { '…' } else { $t.Advies }
-    [System.Windows.Forms.TextRenderer]::DrawText($g, $advies, $script:LetterTitel, (New-Object System.Drawing.Rectangle((Px 302), (Px 29), (Px 232), (Px 26))), $RoodTekst, $vlag)
+    [System.Windows.Forms.TextRenderer]::DrawText($g, $advies, $script:LetterTitel, (New-Object System.Drawing.Rectangle((Px 316), (Px 29), (Px 220), (Px 26))), $Inkt, $vlag)
     if (-not $t.Bezig -and $t.Stick) {
-        [System.Windows.Forms.TextRenderer]::DrawText($g, $t.Stick, $script:LetterNoot, (New-Object System.Drawing.Rectangle((Px 302), (Px 55), (Px 236), (Px 16))), $Grijs, $vlag)
+        [System.Windows.Forms.TextRenderer]::DrawText($g, $t.Stick, $script:LetterNoot, (New-Object System.Drawing.Rectangle((Px 316), (Px 55), (Px 222), (Px 16))), $Grijs, $vlag)
     }
 }
 
@@ -3235,7 +3267,7 @@ function Nieuw-InfoVenster {
     $v.StartPosition = 'CenterParent'
     $v.FormBorderStyle = 'FixedDialog'
     $v.MaximizeBox = $false; $v.MinimizeBox = $false; $v.ShowInTaskbar = $false
-    $v.BackColor = $Wit; $v.ForeColor = $Inkt
+    $v.BackColor = $Achter; $v.ForeColor = $Inkt
     try { $v.Icon = $form.Icon } catch { Write-Verbose 'Geen icoon.' }
     [void](Nieuw-Etiket $v (T 'Wat gaat er niet mee?' 'What does not go along?') 32 24 576 32 $script:LetterTitel $Inkt)
     [void](Nieuw-Etiket $v (T 'Wat jij uitsloot, wat je uitvinkte en wat BugOS Switch nooit meeneemt. Op deze computer blijft alles gewoon staan.' 'What you excluded, what you unticked and what BugOS Switch never takes. Everything stays on this computer.') 32 58 576 0 $script:LetterKlein $Grijs)
@@ -3419,16 +3451,21 @@ $Paginas += {
         try { $squash = [int64](Get-Item -LiteralPath "$($stick.Letter)\LiveOS\squashfs.img").Length } catch { $squash = 0L }
         $script:W.doel = [pscustomobject]@{ Letter = $stick.Letter; Vrij = $stick.Vrij; Max = [int64]($stick.Grootte - $squash)
                                             Al = (Test-Path -LiteralPath "$($stick.Letter)\BugOS-Switch\bugos-switch.json") }
-        $script:W.doelLabel = Nieuw-Label (T "Je BugOS-stick ($($stick.Letter)), in de map BugOS-Switch. $(Tekst-Grootte $stick.Vrij) vrij." "Your BugOS stick ($($stick.Letter)), in the folder BugOS-Switch. $(Tekst-Grootte $stick.Vrij) free.") ($y + 6) 24 $Inkt
+        $script:W.doelLabel = Nieuw-Label (T "Je BugOS-stick ($($stick.Letter)), in de map BugOS-Switch. $(Tekst-Grootte $stick.Vrij) vrij." "Your BugOS stick ($($stick.Letter)), in the folder BugOS-Switch. $(Tekst-Grootte $stick.Vrij) free.") ($y + 6) 0 $Inkt
+        $onder = $y + 6 + [math]::Ceiling($script:W.doelLabel.Height / $script:Schaal)
     } else {
         # Geen BugOS-stick: zeg waar hij vandaan komt (de stap ervoor), op de plek waar je kijkt.
-        $script:W.doelLabel = Nieuw-Label (T "Geen BugOS-stick gevonden. Steek hem erin, of maak hem in stap $(Get-StapNr 'stick'). Klik daarna op Opnieuw kijken." "No BugOS stick found. Plug it in, or make it in step $(Get-StapNr 'stick'). Then click Look again.") ($y + 6) 40 $LetOp
-        $script:W.doelLabel.Width = Px ($script:Breedte - 172)
+        # Its height follows the text at its real width (next to the button): a fixed height cut the last line off.
+        $geen = T "Geen BugOS-stick gevonden. Steek hem erin, of maak hem in stap $(Get-StapNr 'stick'). Klik daarna op Opnieuw kijken." "No BugOS stick found. Plug it in, or make it in step $(Get-StapNr 'stick'). Then click Look again."
+        $hoog = [math]::Max(44, (Meet-Hoogte $geen $script:LetterGewoon ($script:Breedte - 176)) + 8)
+        $script:W.doelLabel = Nieuw-Label $geen ($y + 6) $hoog $LetOp
+        $script:W.doelLabel.Width = Px ($script:Breedte - 176)
         [void](Nieuw-OpnieuwKnop ($script:Breedte - 160) ($y + 4))
+        $onder = $y + 6 + $hoog
     }
     # Past het op de stick? (Een hint; vlak voor het kopiëren rekenen we het nog precies na.)
-    $script:W.past = Nieuw-Label '' ($y + 38) 36 $Grijs -Klein
-    $y = Nieuw-Stap '2' (T 'Kopiëren' 'Copy') ($y + 78)
+    $script:W.past = Nieuw-Label '' ($onder + 8) 36 $Grijs -Klein
+    $y = Nieuw-Stap '2' (T 'Kopiëren' 'Copy') ($onder + 48)
     $script:W.knop = Nieuw-Knop (T 'Bestanden kopiëren' 'Copy files') 0 $y 220 'hoofd'
     $script:W.kopieStop = Nieuw-StopKnop 232 $y
     $script:W.totaal = $null
@@ -3759,13 +3796,15 @@ $Paginas += {
     # One stick: chosen already. Several (a stick and an external disk, say): you choose, so the wrong one is never
     # picked for you (2026-12 review).
     if ($lijst.Items.Count -eq 1) { $lijst.SelectedIndex = 0 } elseif ($lijst.Items.Count -gt 1) {
-        $noot.Text = (T 'Kies je stick. Alles wat er nu op staat, wordt gewist.' 'Choose your stick. Everything on it now gets erased.')
+        $noot.Text = (T 'Kies eerst je stick.' 'Choose your stick first.')
+        $noot.ForeColor = $LetOp
     } else {
         # Geen stick: de uitleg naast het lege lijstje (in het lijstje zelf viel hij er half af).
         $lijst.Visible = $false
         $noot.Text = (T 'Geen USB-stick gevonden. Steek er een in en klik op Opnieuw kijken.' 'No USB stick found. Plug one in and click Look again.')
         $noot.ForeColor = $LetOp
-        $noot.Left = 0; $noot.Width = Px ($script:Breedte - 172); $noot.Top = Px ($y + 4); $noot.Height = Px 40
+        $noot.Left = 0; $noot.Width = Px ($script:Breedte - 176); $noot.Top = Px ($y + 4)
+        $noot.Height = Px ([math]::Max(44, (Meet-Hoogte $noot.Text $noot.Font ($script:Breedte - 176)) + 8))
         [void](Nieuw-OpnieuwKnop ($script:Breedte - 160) ($y + 2))
     }
     $y = Nieuw-Stap '3' (T 'Zet BugOS op de stick' 'Put BugOS on the stick') ($y + 92)
@@ -4130,7 +4169,7 @@ function Toon-KiesTab([string] $tab) {
 function Vul-Mappen($p) {
     # Bovenaan een kopje met rechts '+ Map toevoegen…' (zo staat die altijd in beeld), dan de vaste zes in twee kolommen
     # en daaronder je extra mappen (met 'weghalen').
-    [void](Nieuw-Etiket $p (T 'JE MAPPEN' 'YOUR FOLDERS') 2 0 300 18 $script:LetterOog $Grijs)
+    [void](Nieuw-Etiket $p (T 'Je mappen' 'Your folders') 2 0 300 18 $script:LetterOog $Grijs)
     $toe = New-Object System.Windows.Forms.LinkLabel
     $toe.Font = $script:LetterKnop; $toe.LinkColor = $RoodTekst; $toe.ActiveLinkColor = $RoodDruk
     $toe.LinkBehavior = 'HoverUnderline'; $toe.TextAlign = 'MiddleRight'
@@ -4190,9 +4229,9 @@ function Vul-Meer($p) {
     }
     $y = 0
     foreach ($groep in @(
-            @('bladwijzers', (T 'BLADWIJZERS' 'BOOKMARKS'), (T 'Geen bladwijzers gevonden.' 'No bookmarks found.')),
-            @('meer', (T 'E-MAIL, FIREFOX EN MEER' 'E-MAIL, FIREFOX AND MORE'), (T 'Geen e-mail, Firefox, eigen lettertypen of achtergrond gevonden.' 'No e-mail, Firefox, own fonts or wallpaper found.')),
-            @('instellingen', (T 'INSTELLINGEN' 'SETTINGS'), ''))) {
+            @('bladwijzers', (T 'Bladwijzers' 'Bookmarks'), (T 'Geen bladwijzers gevonden.' 'No bookmarks found.')),
+            @('meer', (T 'E-mail, Firefox en meer' 'E-mail, Firefox and more'), (T 'Geen e-mail, Firefox, eigen lettertypen of achtergrond gevonden.' 'No e-mail, Firefox, own fonts or wallpaper found.')),
+            @('instellingen', (T 'Instellingen' 'Settings'), ''))) {
         $dingen = @($script:Overzicht | Where-Object { $_ -and $_.Groep -eq $groep[0] })
         [void](Nieuw-Etiket $p $groep[1] 2 $y 524 18 $script:LetterOog $Grijs)
         $y += 22
@@ -4285,15 +4324,12 @@ function Vul-Uit($p) {
         $rij.Add_Paint({
             param($s, $e)
             $e.Graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-            $e.Graphics.Clear($Wit)
-            $vorm = Rond-Pad 0.5 0.5 ($s.Width - 1) ($s.Height - 1) (Fx 10)
-            $kwast = New-Object System.Drawing.SolidBrush($KaartVlak)
-            $e.Graphics.FillPath($kwast, $vorm)
-            $kwast.Dispose(); $vorm.Dispose()
+            $e.Graphics.Clear($Achter)
+            Teken-KaartVorm $e.Graphics $s.Width $s.Height 8
         })
         $p.Controls.Add($rij)
         $soort = New-Object System.Windows.Forms.Label
-        $soort.Font = $script:LetterNoot; $soort.ForeColor = $Grijs; $soort.BackColor = $Wit
+        $soort.Font = $script:LetterNoot; $soort.ForeColor = $Grijs; $soort.BackColor = $KnopVlak
         $soort.TextAlign = 'MiddleCenter'
         $soort.Text = if ($isPlek) { T 'plek' 'place' } else { T 'naam' 'name' }
         Plaats $soort 10 7 50 22
@@ -4391,9 +4427,9 @@ function Toon-Pagina {
     $blad = $volgorde[$script:Pagina]
     $stappen = $volgorde.Count - 2
     $stapLabel.Text = switch ($blad) {
-        'welkom' { T 'WELKOM' 'WELCOME' }
-        'einde' { T 'KLAAR' 'DONE' }
-        default { T "STAP $($script:Pagina) VAN $stappen" "STEP $($script:Pagina) OF $stappen" }
+        'welkom' { T 'Welkom' 'Welcome' }
+        'einde' { T 'Klaar' 'Done' }
+        default { T "Stap $($script:Pagina) van $stappen" "Step $($script:Pagina) of $stappen" }
     }
     & $script:Bladen[$blad]
     $vlak.ResumeLayout()
@@ -4420,10 +4456,11 @@ function Toon-Klaar([string] $titel, [string] $tekst, [string] $verderTekst = ''
         param($s, $e)
         $g = $e.Graphics
         $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-        $kwast = New-Object System.Drawing.SolidBrush($(if ($s.Tag) { $Fout } else { $Goed }))
-        $g.FillEllipse($kwast, (Fx 2), (Fx 2), (Fx 58), (Fx 58))
-        $kwast.Dispose()
-        $pen = Nieuwe-Pen $Wit 4.2
+        $tegel = Rond-Pad (Fx 2) (Fx 2) (Fx 58) (Fx 58) (Fx 16)
+        $kwast = New-Object System.Drawing.SolidBrush($(if ($s.Tag) { $FoutZacht } else { $GoedZacht }))
+        $g.FillPath($kwast, $tegel)
+        $kwast.Dispose(); $tegel.Dispose()
+        $pen = Nieuwe-Pen $(if ($s.Tag) { $Fout } else { $Goed }) 3.6
         if ($s.Tag) {
             $g.DrawLine($pen, (Punt 21 21), (Punt 41 41)); $g.DrawLine($pen, (Punt 41 21), (Punt 21 41))
         } else {
@@ -4514,7 +4551,7 @@ if ($Taak -eq 'Foto') {
         $form.ActiveControl = $null
         [System.Windows.Forms.Application]::DoEvents()
         $bmp = New-Object System.Drawing.Bitmap((Px 880), (Px 560))
-        $gr = [System.Drawing.Graphics]::FromImage($bmp); $gr.Clear($Wit); $gr.Dispose()
+        $gr = [System.Drawing.Graphics]::FromImage($bmp); $gr.Clear($Achter); $gr.Dispose()
         for ($c = $form.Controls.Count - 1; $c -ge 0; $c--) {
             $ctl = $form.Controls[$c]
             if ($ctl.Visible) { $ctl.DrawToBitmap($bmp, $ctl.Bounds) }
@@ -4824,9 +4861,9 @@ if ($Taak -eq 'Zelftest') {
         $bestaat = Join-Path $env:TEMP ('bugos-zelftest-bestaat-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Force -Path $bestaat | Out-Null
         [System.IO.File]::WriteAllText((Join-Path $bestaat 'heel.txt'), 'the full copy')
-        $fout = ''
-        try { [void](Write-BugOSStick $IsoPad $SchijfNummer { param($p, $t) } '' -Test -Bewaar $bestaat) } catch { $fout = $_.Exception.Message }
-        Klopt ($fout -ne '' -and (Test-Path -LiteralPath (Join-Path $letter 'eigen.txt')) -and (Test-Path -LiteralPath (Join-Path $bestaat 'heel.txt'))) "an existing keep folder: safety stop, the stick and the folder stay as they were ($fout)"
+        $stop = ''
+        try { [void](Write-BugOSStick $IsoPad $SchijfNummer { param($p, $t) } '' -Test -Bewaar $bestaat) } catch { $stop = $_.Exception.Message }
+        Klopt ($stop -ne '' -and (Test-Path -LiteralPath (Join-Path $letter 'eigen.txt')) -and (Test-Path -LiteralPath (Join-Path $bestaat 'heel.txt'))) "an existing keep folder: safety stop, the stick and the folder stay as they were ($stop)"
         Remove-Item -LiteralPath $bestaat -Recurse -Force -ErrorAction SilentlyContinue
         # A backup kept on this computer at an earlier attempt goes onto the new stick, and only then away here.
         Remove-Item -LiteralPath (Join-Path $letter 'BugOS-Switch') -Recurse -Force
@@ -4835,8 +4872,9 @@ if ($Taak -eq 'Zelftest') {
         [System.IO.File]::WriteAllText((Join-Path $eerder 'bugos-switch.json'), '{"versie":2}')
         [System.IO.File]::WriteAllBytes((Join-Path $eerder 'Documents\eerder.bin'), (New-Object byte[] 4321))
         $letter = Write-BugOSStick $IsoPad $SchijfNummer { param($p, $t) } '' -Test -Bewaar $eerder
-        $terug = Join-Path $letter 'BugOS-Switch\Documents\eerder.bin'
-        Klopt ((Test-Path -LiteralPath $terug) -and (Get-Item -LiteralPath $terug).Length -eq 4321 -and -not (Test-Path -LiteralPath $eerder)) 'a backup kept at an earlier attempt is on the new stick, and only then gone from the computer'
+        # (Not $terug: that is the Back button.)
+        $terugPad = Join-Path $letter 'BugOS-Switch\Documents\eerder.bin'
+        Klopt ((Test-Path -LiteralPath $terugPad) -and (Get-Item -LiteralPath $terugPad).Length -eq 4321 -and -not (Test-Path -LiteralPath $eerder)) 'a backup kept at an earlier attempt is on the new stick, and only then gone from the computer'
         Stap 'weer gewoon maken (beheerder-taak)'
         # Weer gewoon maken, als beheerder-taak zoals in het venster (voortgang via het bestand, het venster blijft bewegen).
         $disk = Get-Disk -Number $SchijfNummer
