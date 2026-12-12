@@ -292,6 +292,10 @@ for stijl in ("Basic", "Fusion"):
           and _q.findChild(QQuickItem, "waarom-wifi").property("text") == _tw.property("onderTekst"),
           f"[{stijl}] cable: the tile says Ethernet, connected, and opens the network settings "
           f"({_tw.property('tekst')}, {_tw.property('onderTekst')}, open {_geopend}, zet {_zet})")
+    # The icon follows too (it was set once while loading, and stayed the Wi-Fi fan: VM test 2026-12-12).
+    _namen = [i.property("naam") for i in _tw.findChildren(QQuickItem) if i.property("naam")]
+    klopt("bugos-internet" in _namen and "network-wireless" not in _namen,
+          f"[{stijl}] cable: the tile shows the cable icon, not Wi-Fi ({_namen})")
     _q.setProperty("status", {"wifi": None, "bluetooth": None, "spel": False, "donker": False, "volume": 40,
                               "stil": False, "niet_storen": False})
     wacht(100)

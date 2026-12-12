@@ -776,7 +776,8 @@ Rectangle {
                         Layout.preferredHeight: 20
                         sourceComponent: snel.icoonTekenaar
                         onLoaded: {
-                            item.naam = vak.icoon
+                            // A binding: the tile can change its icon later (Wi-Fi -> Ethernet once the status is in).
+                            item.naam = Qt.binding(() => vak.icoon)
                             // Wit op een rode (aan) knop
                             if (item.hasOwnProperty("wit")) item.wit = Qt.binding(() => vak.aan)
                         }

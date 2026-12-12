@@ -149,6 +149,10 @@ systemctl enable livesys.service livesys-late.service
 # same autologin for SDDM; the session 'plasma.desktop' is the BugOS desktop (build_files/style.sh).
 mkdir -p /etc/sddm.conf.d
 printf '[Autologin]\nUser=liveuser\nSession=plasma.desktop\n' >/etc/sddm.conf.d/zz-bugos-live.conf
+# No lock screen on the stick: after five idle minutes it locked, and someone trying BugOS does not know the live
+# user's (empty) password. Only the stick: the installed BugOS still locks as usual.
+mkdir -p /etc/xdg
+printf '\n[Daemon]\nAutolock=false\nLockOnResume=false\n' >>/etc/xdg/kscreenlockerrc
 
 # ---------------------------------------------------------------------------
 # 3. Het installatieprogramma (Anaconda, de nieuwe web-versie).
