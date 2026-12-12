@@ -321,6 +321,8 @@ touch "$TMP/setup_starfall_1.2.exe"
 : >"$TMP/umu"
 rm -f "$TMP/files"
 code="$(draai_game "$TMP/setup_starfall_1.2.exe")"
+# bugos-exe opens Files in the background and exits: give the fake a moment (slower in the image).
+for _ in $(seq 50); do [ -s "$TMP/files" ] && break; sleep 0.1; done
 klopt '[ "$code" = 0 ] && [ -d "$G/setup_starfall_1.2/drive_c" ] && grep -q "$G/setup_starfall_1.2/drive_c" "$TMP/files" 2>/dev/null && ! grep -q "setup_starfall" "$TMP/thuis/.local/share/bugos/games.list"' \
     "A game installer: its game folder opens in Files, the installer is not remembered ($code)"
 mkdir -p "$G/setup_starfall_1.2/drive_c/GOG Games/Starfall"
