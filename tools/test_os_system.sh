@@ -1297,5 +1297,53 @@ if command -v shellcheck >/dev/null 2>&1; then
     klopt 'shellcheck "$BIN/bugos-schil" "$BIN/bugos-sessie" "$WRAP"' "schil: shellcheck vindt niets"
 fi
 
+# 'Check for updates' (Settings): bugos-updates zoek asks rpm-ostree and the update server, without a password.
+# VM test 2026-12-12: a new version was out and the Updates page did not say so; the update service did not even start.
+kopie_updates
+nep id 'echo 1000'
+nep pkexec 'echo "$*" >>"'"$TMP"'/pkexec"; exit 0'
+rm -f "$TMP/pkexec"
+_ref='"container-image-reference":"ostree-image-signed:docker://ghcr.io/253ugursahin/bugos:latest","container-image-reference-digest":"sha256:oud"'
+nep rpm-ostree 'case "$1" in status) cat "'"$TMP"'/status.json";; esac'
+nep nmcli 'echo full'
+nep skopeo 'echo "$*" >"'"$TMP"'/skopeo-args"; cat "'"$TMP"'/skopeo-uit"'
+printf '{"deployments":[{"booted":true,"timestamp":2000,%s}]}' "$_ref" >"$TMP/status.json"
+echo "sha256:nieuw 2026.12.121" >"$TMP/skopeo-uit"
+draai bugos-updates zoek
+klopt '[ $code -eq 0 ] && [ "$(tail -1 "$TMP/uit")" = "nieuw 2026.12.121" ] && [ ! -f "$TMP/pkexec" ] && grep -q "docker://ghcr.io/253ugursahin/bugos:latest" "$TMP/skopeo-args"' \
+    "zoek: a newer image on the update server -> 'nieuw <version>', no password"
+echo "sha256:oud 2026.12.12" >"$TMP/skopeo-uit"
+draai bugos-updates zoek
+klopt '[ $code -eq 0 ] && [ "$(tail -1 "$TMP/uit")" = bij ]' "zoek: the same image -> 'bij' (up to date)"
+echo "sha256:nieuw " >"$TMP/skopeo-uit"
+draai bugos-updates zoek
+klopt '[ "$(tail -1 "$TMP/uit")" = "nieuw" ]' "zoek: an image without a version label -> 'nieuw' without a version"
+printf '{"deployments":[{"booted":false,"timestamp":3000,"version":"2026.12.121"},{"booted":true,"timestamp":2000,%s}]}' "$_ref" >"$TMP/status.json"
+draai bugos-updates zoek
+klopt '[ "$(tail -1 "$TMP/uit")" = "klaar 2026.12.121" ]' "zoek: a newer version already downloaded -> 'klaar <version>'"
+printf '{"deployments":[{"booted":false,"timestamp":1000},{"booted":true,"timestamp":2000,%s}]}' "$_ref" >"$TMP/status.json"
+echo "sha256:oud 2026.12.12" >"$TMP/skopeo-uit"
+draai bugos-updates zoek
+klopt '[ "$(tail -1 "$TMP/uit")" = bij ]' "zoek: an older version on top (you chose 'go back') is not 'klaar'"
+nep rpm-ostree 'echo "error: Loading sysroot: exit status 1" >&2; exit 1'
+draai bugos-updates zoek
+klopt '[ $code -eq 4 ] && grep -q "^dienst" "$TMP/uit" && grep -q "Loading sysroot" "$TMP/uit"' \
+    "zoek: rpm-ostree does not answer (its service does not start) -> 'dienst' with what it said (code 4)"
+nep rpm-ostree 'case "$1" in status) cat "'"$TMP"'/status.json";; esac'
+printf '{"deployments":[{"booted":true,"timestamp":2000,%s}]}' "$_ref" >"$TMP/status.json"
+nep skopeo 'echo "unauthorized: authentication required" >&2; exit 1'
+draai bugos-updates zoek
+klopt '[ $code -eq 6 ] && grep -q "^server" "$TMP/uit" && grep -q unauthorized "$TMP/uit"' "zoek: online, but the server refuses -> 'server' (code 6)"
+nep nmcli 'echo none'
+draai bugos-updates zoek
+klopt '[ $code -eq 5 ] && [ "$(tail -1 "$TMP/uit")" = offline ]' "zoek: not online -> 'offline' (code 5)"
+printf '{"deployments":[{"booted":true,"timestamp":2000}]}' >"$TMP/status.json"
+draai bugos-updates zoek
+klopt '[ $code -eq 0 ] && [ "$(tail -1 "$TMP/uit")" = bij ]' "zoek: not installed from an image -> 'bij', nothing to compare"
+nep id 'echo 0'
+nep pkexec 'exit 0'
+klopt 'grep -q "org.opencontainers.image.version=" "$ROOT/.github/workflows/build.yml"' \
+    "build.yml: the image carries its BugOS version as a label (zoek names the new version with it)"
+
 echo "$fouten fout(en)."
 [ "$fouten" -eq 0 ]

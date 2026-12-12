@@ -89,6 +89,45 @@ def versies() -> tuple[str | None, str | None]:
     return nieuw, vorige
 
 
+VOORBEELD_ZOEK = ("bij", "")
+
+
+def zoek_update() -> tuple[str, str]:
+    """Is there a newer BugOS? ('bugos-updates zoek', no password needed.) Gives (word, extra):
+    ('klaar', version) downloaded and waiting for a restart; ('nieuw', version) on the update server; ('bij', '');
+    ('dienst', details) the update service does not start; ('offline', ''); ('server', details); ('onbekend', '')."""
+    if bi.VOORBEELD:
+        return VOORBEELD_ZOEK
+    if not bestaat("bugos-updates"):
+        return "onbekend", ""
+    try:
+        r = subprocess.run(["bugos-updates", "zoek"], capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError):
+        return "onbekend", ""
+    woorden = (r.stdout.strip().splitlines() or [""])[-1].split(maxsplit=1)
+    woord = woorden[0] if woorden else ""
+    if woord in ("klaar", "nieuw"):
+        return woord, woorden[1].strip() if len(woorden) > 1 else ""
+    if woord in ("bij", "offline"):
+        return woord, ""
+    if woord in ("dienst", "server"):
+        return woord, r.stderr.strip()
+    return "onbekend", r.stderr.strip()
+
+
+# What rpm-ostree says when its own service (rpm-ostreed) does not start. Then it is not the internet, and not the
+# update server: 'error: Loading sysroot: exit status 1', 'Job for rpm-ostreed.service failed' (VM test 2026-12-12).
+DIENST_STUK = ("loading sysroot", "rpm-ostreed.service", "org.projectatomic.rpmostree1", "failed to activate service",
+               "error: connecting to daemon", "could not connect to the daemon")
+
+
+def dienst_tekst() -> str:
+    return t("Dat lukte niet: de updatedienst van BugOS start niet. Start de computer opnieuw op en probeer het nog eens. "
+             "Blijft het zo? Kies dan Details en stuur wat daar staat mee als je om hulp vraagt.",
+             "That did not work: the update service of BugOS does not start. Restart the computer and try again. "
+             "Does it keep happening? Choose Details and include what it says when you ask for help.")
+
+
 def systeem_info() -> list[tuple[str, str]]:
     """Gegevens voor 'Over deze computer', in gewone taal."""
     info: list[tuple[str, str]] = [(t("BugOS-versie", "BugOS version"), versie() or "?")]
@@ -163,6 +202,8 @@ def update_fout(uit: str, internet: bool | None = None) -> str:
     gewoon online was maar de updateserver deze versie van BugOS niet kende: dan zocht je naar een internetprobleem
     dat er niet was (B-01). internet: wat online() zei (None = niet gevraagd of niet te weten)."""
     klein = uit.lower()
+    if any(w in klein for w in DIENST_STUK):
+        return dienst_tekst()
     # Een netwerkfout in de uitvoer, of NetworkManager zegt 'niet online': dan is het echt het internet.
     if internet is False or (internet is not True and any(w in klein for w in GEEN_INTERNET)):
         return t("Dat lukte niet: je computer is niet online. Maak verbinding met internet en probeer het nog eens.",
@@ -173,10 +214,35 @@ def update_fout(uit: str, internet: bool | None = None) -> str:
                  "That did not work: the update server does not know this version of BugOS. Your internet works; "
                  "there is nothing you can do about this on your side.")
     if internet is True:
-        return t("Dat lukte niet, terwijl je internet wel werkt. Probeer het later nog eens.",
-                 "That did not work, although your internet works. Try again later.")
+        return t("Dat lukte niet, terwijl je internet wel werkt. Probeer het later nog eens; onder Details staat wat "
+                 "er misging.",
+                 "That did not work, although your internet works. Try again later; Details shows what went wrong.")
     return t("Dat lukte niet. Ben je online? Probeer het later nog eens.",
              "That did not work. Are you online? Try again later.")
+
+
+def toon_details(ouder: QWidget, uit: str) -> None:
+    """What the update program said, to read or copy (for help on the forum, or for the developers)."""
+    from PySide6.QtWidgets import QDialog, QPlainTextEdit
+    regels = [r for r in uit.splitlines() if r.strip() and not r.startswith("bugos-")]
+    venster = QDialog(ouder)
+    venster.setWindowTitle(t("Details", "Details"))
+    venster.resize(640, 360)
+    lay = QVBoxLayout(venster)
+    lay.addWidget(label(t("Wat het updateprogramma zei:", "What the update program said:"), "sub"))
+    vak = QPlainTextEdit("\n".join(regels[-60:]) or t("(niets)", "(nothing)"))
+    vak.setReadOnly(True)
+    lay.addWidget(vak, 1)
+    rij = QHBoxLayout()
+    kopieer = Knop(t("Kopiëren", "Copy"), "rand")
+    kopieer.clicked.connect(lambda _c=False: QApplication.clipboard().setText(vak.toPlainText()))
+    dicht = Knop(t("Sluiten", "Close"), "hoofd")
+    dicht.clicked.connect(venster.accept)
+    rij.addStretch(1)
+    rij.addWidget(kopieer)
+    rij.addWidget(dicht)
+    lay.addLayout(rij)
+    venster.open()
 
 
 def herstart() -> None:
@@ -296,10 +362,19 @@ class UpdatesPagina(Schakelaars, Blad):
         self.herstart_knop.hide()
         self.nu = Knop(t("Nu updaten", "Update now"), "gewoon", "lijn:verversen")
         self.nu.clicked.connect(lambda _c=False: None if bi.VOORBEELD else self.updates("nu"))
+        # Check for updates (like Windows): ask the update server now, without downloading. BugOS also does this by
+        # itself when you open this page (VM test 2026-12-12: a new version was out, and nothing on the page said so).
+        self.zoek_knop = Knop(t("Zoeken naar updates", "Check for updates"), "rand", "lijn:zoek")
+        self.zoek_knop.clicked.connect(lambda _c=False: self.zoek(handmatig=True))
         kr.addWidget(self.herstart_knop)
         kr.addWidget(self.nu)
+        kr.addWidget(self.zoek_knop)
         kr.addStretch(1)
         hl.addLayout(kr)
+        self.zoek_regel = label("", "klein")
+        self.zoek_regel.hide()
+        hl.addSpacing(2)
+        hl.addWidget(self.zoek_regel)
         self.lay.addWidget(held)
 
         # Hoe 'Updates vanzelf' staat, leest ververs() op de achtergrond (eerst gebeurde dat hier, tijdens het bouwen
@@ -345,6 +420,9 @@ class UpdatesPagina(Schakelaars, Blad):
 
     nieuw: str | None = None      # a newer BugOS that is downloaded and waits for a restart
     vorige: str | None = None     # the version you can go back to
+    gevonden: str | None = None   # the update server has a newer BugOS (its version, or '' if it has none)
+    gezocht = 0.0                 # when we last asked the update server (time.monotonic)
+    zoekt = False
 
     def zet_held(self) -> None:
         """The big block at the top: a new version waiting, or the version you use now."""
@@ -355,6 +433,14 @@ class UpdatesPagina(Schakelaars, Blad):
             self.held_versie.setText(f"BugOS {mooie_versie(self.nieuw)}")
             self.held_zin.setText(t("Al gedownload. Start de computer opnieuw op om hem te gebruiken.",
                                     "Already downloaded. Restart the computer to use it."))
+        elif self.gevonden is not None:
+            self.held_klein.setText(t("Er is een update", "An update is available"))
+            self.held_versie.setText(f"BugOS {mooie_versie(self.gevonden)}" if self.gevonden else
+                                     t("Een nieuwe BugOS", "A new BugOS"))
+            self.held_zin.setText(t("Kies 'Nu updaten' om hem te downloaden. Je kunt gewoon doorwerken; hij wordt "
+                                    "gebruikt na opnieuw opstarten.",
+                                    "Choose 'Update now' to download it. You can keep working; it is used after a "
+                                    "restart."))
         else:
             self.held_klein.setText(t("Je gebruikt", "You are using"))
             self.held_versie.setText(f"BugOS {mooie_versie(versie()) or '?'}")
@@ -365,9 +451,60 @@ class UpdatesPagina(Schakelaars, Blad):
                                     "You choose when. 'Update now' checks whether there is something new."))
         self.herstart_knop.setVisible(bool(self.nieuw))
         self.nu.setVisible(not self.nieuw)
+        self.zoek_knop.setVisible(not self.nieuw)
         if self.vorige:
             self.vorige_regel.setText(t(f"BugOS {mooie_versie(self.vorige)} · terug kan altijd",
                                         f"BugOS {mooie_versie(self.vorige)} · you can always go back"))
+
+    def zoek(self, handmatig: bool = False) -> None:
+        """Ask the update server (in the background) whether there is a newer BugOS. By itself when the page opens (at
+        most every 15 minutes), or with 'Check for updates'."""
+        import time
+        if getattr(self, "zoek_knop", None) is None or self.zoekt or self.bezig:
+            return
+        if not handmatig and self.gezocht and time.monotonic() - self.gezocht < 15 * 60:
+            return
+        self.zoekt = True
+        self.handmatig = handmatig
+        self.zoek_knop.setEnabled(False)
+        self.zoek_regel.setText(t("Zoeken naar updates…", "Checking for updates…"))
+        self.zoek_regel.show()
+        op_achtergrond(self, zoek_update, self.na_zoek)
+
+    def na_zoek(self, uitkomst) -> None:
+        import time
+        self.zoekt = False
+        self.gezocht = time.monotonic()
+        self.zoek_knop.setEnabled(True)
+        woord, extra = uitkomst if isinstance(uitkomst, tuple) else ("onbekend", "")
+        nu = time.strftime("%H:%M")
+        regel = ""
+        if woord == "klaar":
+            self.gevonden = None
+            self.lees_versies()   # the top block shows the downloaded version and 'Restart now'
+        elif woord == "nieuw":
+            self.gevonden = extra
+        elif woord == "bij":
+            self.gevonden = None
+            regel = t(f"BugOS is helemaal bij (gekeken om {nu}).", f"BugOS is up to date (checked at {nu}).")
+        elif woord == "offline":
+            regel = t("Zoeken naar updates lukte niet: je computer is niet online.",
+                      "Could not check for updates: your computer is not online.")
+        elif woord == "server":
+            regel = t("Zoeken naar updates lukte niet: de updateserver gaf geen antwoord. Probeer het later nog eens.",
+                      "Could not check for updates: the update server did not answer. Try again later.")
+        elif woord == "dienst":
+            regel = t("Zoeken naar updates lukte niet: de updatedienst van BugOS start niet.",
+                      "Could not check for updates: the update service of BugOS does not start.")
+            if getattr(self, "handmatig", False):
+                self.melding.toon(dienst_tekst(), "fout", t("Details", "Details"),
+                                  lambda: toon_details(self, extra), seconden=0)
+        elif getattr(self, "handmatig", False):
+            regel = t("Zoeken naar updates lukte niet. Probeer het later nog eens.",
+                      "Could not check for updates. Try again later.")
+        self.zoek_regel.setText(regel)
+        self.zoek_regel.setVisible(bool(regel))
+        self.zet_held()
 
     def lees_versies(self) -> None:
         """Ask rpm-ostree (in the background) whether a new version waits and which one you can go back to."""
@@ -394,6 +531,8 @@ class UpdatesPagina(Schakelaars, Blad):
         super().ververs()
         if self.auto is not None:
             self.lees_versies()
+            if not bi.VOORBEELD:   # (pictures and tests: no question to a real update server)
+                self.zoek()
         if self.auto is None or not self.auto_onbekend:
             return
 
@@ -459,6 +598,7 @@ class UpdatesPagina(Schakelaars, Blad):
         if wat in ("nu", "terug"):
             self.nu.setEnabled(False)
             self.terug.setEnabled(False)
+            self.zoek_knop.setEnabled(False)
             bezig = (t("Bezig met updaten… Dit kan even duren. Laat Instellingen open tot het klaar is.",
                        "Updating… This can take a while. Keep Settings open until it is done.") if wat == "nu" else
                      t("Bezig met teruggaan naar de vorige versie…", "Going back to the previous version…"))
@@ -551,7 +691,9 @@ class UpdatesPagina(Schakelaars, Blad):
             return
         self.nu.setEnabled(True)
         self.terug.setEnabled(True)
+        self.zoek_knop.setEnabled(not self.zoekt)
         if code == 0:
+            self.gevonden = None  # downloaded now (or nothing newer): no longer 'an update is available'
             self.lees_versies()   # a new version may now be waiting (or the old one is next): the top block follows
         if code in (126, 127):
             # pkexec: 126 = je klikte Annuleren, 127 = geen toestemming.
@@ -574,14 +716,17 @@ class UpdatesPagina(Schakelaars, Blad):
         elif code != 0:
             # Meteen wat de uitvoer zegt; daarna nog even vragen of het internet werkt, en dan precies zeggen wat er
             # mis is (B-01): 'niet online' of 'de updateserver kent deze versie niet', niet altijd 'Ben je online?'.
+            # Details: what rpm-ostree said, to read or copy. 'That did not work' alone gave nothing to go on (VM test
+            # 2026-12-12: the update service itself did not start).
+            details = (t("Details", "Details"), lambda: toon_details(self, uit))
             eerst = update_fout(uit)
-            self.melding.toon(eerst, "fout", seconden=0)
+            self.melding.toon(eerst, "fout", *details, seconden=0)
 
             def precies(internet) -> None:
                 beter = update_fout(uit, internet)
                 try:
                     if self.melding.tekst.text() == eerst and beter != eerst:   # (niet over een nieuwere melding heen)
-                        self.melding.toon(beter, "fout", seconden=0)
+                        self.melding.toon(beter, "fout", *details, seconden=0)
                 except RuntimeError:
                     pass   # Instellingen is al dicht
             op_achtergrond(self, online, precies)

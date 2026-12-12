@@ -1055,6 +1055,74 @@ klopt("internet wel werkt" in _up.melding.tekst.text(),
       f"B-01: daarna gevraagd: het internet werkt, dus geen 'Ben je online?' ({_up.melding.tekst.text()!r})")
 _sys.online = _oud_online
 
+# VM test 2026-12-12: rpm-ostree's own service did not start ('error: Loading sysroot: exit status 1'). Settings said
+# 'That did not work, although your internet works', with nothing to go on. Now: what is wrong, and Details.
+_sysroot = ("Job for rpm-ostreed.service failed because the control process exited with error code.\n"
+            "error: Loading sysroot: exit status 1\n")
+klopt("updatedienst" in _uf(_sysroot) and "updatedienst" in _uf(_sysroot, True) and "online" not in _uf(_sysroot, True),
+      f"update service: rpm-ostreed does not start -> 'the update service of BugOS does not start' ({_uf(_sysroot, True)!r})")
+_up.klaar_met("nu", 1, _sysroot)
+QThreadPool.globalInstance().waitForDone(5000)
+for _ in range(5):
+    app.processEvents()
+klopt("updatedienst" in _up.melding.tekst.text() and not _up.melding.knop.isHidden() and _up.melding.knop.text() == "Details",
+      f"update service: the message has a Details button ({_up.melding.tekst.text()!r}, {_up.melding.knop.text()!r})")
+from PySide6.QtWidgets import QDialog as _QDialogD, QPlainTextEdit as _QPTE  # noqa: E402
+_up.melding.knop.click()
+for _ in range(3):
+    app.processEvents()
+_dlg = [d for d in _up.findChildren(_QDialogD) if d.isVisible()]
+_vak = _dlg[-1].findChild(_QPTE) if _dlg else None
+klopt(_vak is not None and "Loading sysroot" in _vak.toPlainText(), "update service: Details shows what rpm-ostree said, to copy")
+for _d in _dlg:
+    _d.close()
+
+# Check for updates: the page asks the update server itself, and has a button for it (VM test 2026-12-12: a new
+# version was out, and the Updates page did not say so).
+_oud_zoek = _sys.zoek_update
+
+
+def _zoek(uitkomst, handmatig=True):
+    _sys.zoek_update = lambda: uitkomst
+    _up.melding.hide()
+    _up.zoek(handmatig=handmatig)
+    QThreadPool.globalInstance().waitForDone(5000)
+    for _ in range(5):
+        app.processEvents()
+
+
+klopt(_up.zoek_knop.isHidden(), "check for updates: no button while a downloaded version waits for a restart")
+_up.nieuw = None
+_up.zet_held()
+klopt(not _up.zoek_knop.isHidden() and _up.zoek_knop.text() == "Zoeken naar updates", "check for updates: the button is there")
+_zoek(("nieuw", "2026.12.121"))
+klopt(_up.held_klein.text() == "Er is een update" and _up.held_versie.text() == "BugOS 2026.12.121" and not _up.nu.isHidden(),
+      f"check for updates: a new version is named at the top, with 'Update now' ({_up.held_versie.text()!r})")
+_zoek(("nieuw", "44.20261212"))
+klopt(_up.held_versie.text() == "BugOS 2026.12.12", f"check for updates: an old-style version reads as BugOS's ({_up.held_versie.text()!r})")
+_zoek(("bij", ""))
+klopt(_up.held_klein.text() == "Je gebruikt" and "helemaal bij" in _up.zoek_regel.text() and not _up.zoek_regel.isHidden(),
+      f"check for updates: up to date is said under the buttons ({_up.zoek_regel.text()!r})")
+_zoek(("offline", ""))
+klopt("niet online" in _up.zoek_regel.text(), f"check for updates: not online ({_up.zoek_regel.text()!r})")
+_zoek(("dienst", "error: Loading sysroot: exit status 1"))
+klopt("updatedienst" in _up.zoek_regel.text() and "updatedienst" in _up.melding.tekst.text() and _up.melding.knop.text() == "Details",
+      f"check for updates: the update service does not start -> said, with Details ({_up.melding.tekst.text()!r})")
+_zoek(("dienst", "x"), handmatig=False)
+klopt(not _up.zoekt and not _up.melding.isVisible(), "check for updates: by itself again within 15 minutes: no new question")
+_up.gezocht = 0.0
+_zoek(("dienst", "x"), handmatig=False)
+klopt("updatedienst" in _up.zoek_regel.text() and not _up.melding.isVisible(),
+      "check for updates: by itself (on opening the page) only a quiet line, no red message")
+_up.updates = lambda wat: None
+_up.gevonden = "2026.12.121"
+_up.klaar_met("nu", 0, "")
+klopt(_up.gevonden is None, "check for updates: after a finished update, 'an update is available' is gone")
+_up.updates = _oud_up
+_sys.zoek_update = _oud_zoek
+_up.zoek_regel.hide()
+_up.zet_held()
+
 # B-24: 'Terug naar de vorige versie' op een computer met maar één versie: meteen zeggen dat er geen oudere is, zonder
 # eerst de ernstige waarschuwing (wachtwoord, gebruikers en wifi gaan terug).
 from bugos_shell import VraagDialoog as _QDialog24  # noqa: E402  (de vraag van BugOS zelf)

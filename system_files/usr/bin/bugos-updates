@@ -215,6 +215,58 @@ kan-terug)
     t "Er is geen oudere versie om naar terug te gaan." "There is no older version to go back to."
     exit 3
     ;;
+zoek)
+    # Is there a newer BugOS? For 'Check for updates' in Settings. No password needed: reading rpm-ostree status and
+    # asking the registry is allowed for everyone. One line for programs, the reason on stderr:
+    #   klaar <version>  a newer version is already downloaded and waits for a restart
+    #   nieuw <version>  the update server has a newer BugOS ('Update now' gets it)
+    #   bij              up to date
+    #   dienst           rpm-ostree does not answer: the update service of BugOS does not start (code 4)
+    #   offline          not online, so we could not look (code 5)
+    #   server           online, but the update server did not answer about this version (code 6)
+    # <version> is the image's version label; it can be empty (images from before 2026.12.121 had the base's date).
+    FOUTEN="$(mktemp)"
+    trap 'rm -f "$FOUTEN"' EXIT
+    STATUS="$(timeout 120 rpm-ostree status --json 2>"$FOUTEN")"
+    if ! echo "$STATUS" | jq -e '.deployments | length > 0' >/dev/null 2>&1; then
+        echo dienst
+        tail -n 20 "$FOUTEN" >&2
+        exit 4
+    fi
+    KLAAR="$(echo "$STATUS" | jq -r '(.deployments[] | select(.booted) | .timestamp) as $nu
+        | .deployments[0] | select(.booted == false and (.timestamp // 0) > ($nu // 0)) | .version // ""')"
+    if echo "$STATUS" | jq -e '(.deployments[] | select(.booted) | .timestamp) as $nu
+        | .deployments[0] | (.booted == false and (.timestamp // 0) > ($nu // 0))' >/dev/null 2>&1; then
+        echo "klaar $KLAAR"
+        exit 0
+    fi
+    REF="$(echo "$STATUS" | jq -r '.deployments[] | select(.booted) | ."container-image-reference" // empty')"
+    NU="$(echo "$STATUS" | jq -r '.deployments[] | select(.booted) | ."container-image-reference-digest" // empty')"
+    if [ -z "$REF" ] || [ -z "$NU" ]; then
+        # Not installed from an image (a test machine): nothing to compare with.
+        echo bij
+        exit 0
+    fi
+    # "ostree-image-signed:docker://ghcr.io/x/y:latest" -> "docker://ghcr.io/x/y:latest" (as bugos-updatecheck)
+    BRON="docker://${REF##*docker://}"
+    [[ "$REF" == *docker://* ]] || BRON="docker://${REF#*:}"
+    if ! NIEUW="$(timeout 120 skopeo inspect --no-tags \
+        --format '{{.Digest}} {{index .Labels "org.opencontainers.image.version"}}' "$BRON" 2>"$FOUTEN")"; then
+        if [ "$(LC_ALL=C nmcli -t networking connectivity check 2>/dev/null)" = full ]; then
+            echo server
+            tail -n 20 "$FOUTEN" >&2
+            exit 6
+        fi
+        echo offline
+        exit 5
+    fi
+    read -r DIGEST LABEL <<<"$NIEUW"
+    if [ -n "$DIGEST" ] && [ "$DIGEST" != "$NU" ]; then
+        echo "nieuw${LABEL:+ $LABEL}"
+    else
+        echo bij
+    fi
+    ;;
 status)
     # A-15: in de terminal stond hier alleen 'hand', een intern woord. Een mens krijgt nu een gewone zin met
     # dezelfde woorden als Instellingen; programma's houden het ene woord.

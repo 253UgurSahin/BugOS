@@ -334,6 +334,8 @@ jobs:
       - name: Bouwen
         # created: the base image's build time is inherited otherwise, and rpm-ostree uses it as the age of a version.
         # Then every BugOS looked as old as its base, and 'go back to the previous version' found no older version.
+        # version: inherited from the base too (44.20261204); rpm-ostree shows it as the version, and 'Check for
+        # updates' in Settings names the new version with it.
         run: |
           sudo podman build \
             --annotation org.opencontainers.image.created="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
@@ -341,6 +343,7 @@ jobs:
             --build-arg BUGOS_VARIANT=${{ matrix.variant }} \
             --build-arg BUGOS_VERSION=${{ steps.meta.outputs.versie }} \
             --label org.opencontainers.image.title="BugOS" \
+            --label org.opencontainers.image.version=${{ steps.meta.outputs.versie }} \
             --label org.opencontainers.image.description="BugOS: Linux as easy as Windows" \
             --label org.opencontainers.image.source="https://github.com/${GITHUB_REPOSITORY}" \
             --label org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0" \
