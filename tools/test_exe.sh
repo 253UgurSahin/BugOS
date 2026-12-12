@@ -28,6 +28,9 @@ nep wineserver 'exit 0'                             # de Wine-achtergronddienst:
 # 'Windows-programma's' (bugos-exe biedt dat aan als een programma meteen stopt): nep, anders opent in het image het
 # echte venster en wacht de test tot de tijd om is.
 nep bugos-windows 'echo "$*" >>"'"$TMP"'/bugos-windows"'
+# umu-run (games with Proton) is a fake too, and absent until a test makes one: in the image the real umu-run is
+# installed, and then every program that stops right away would first get the Proton question.
+export BUGOS_UMU_RUN="$TMP/bin/umu-run"
 draai() { HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" LANG=nl_NL.UTF-8 bash "$TMP/exe" "$1" >/dev/null 2>&1; echo $?; }
 
 RAAR="$TMP/spel\\nieuw.exe"   # een echte backslash in de naam

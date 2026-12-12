@@ -91,6 +91,8 @@ schijf_vol() {
 GAMES_DIR="${BUGOS_GAMES_DIR:-$HOME/Games}"
 GAMES_LIST="${XDG_DATA_HOME:-$HOME/.local/share}/bugos/games.list"
 UMU_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/umu"
+# BUGOS_UMU_RUN: only for tools/test_exe.sh (a fake umu-run, also in the image, where the real one is installed).
+UMU_RUN="${BUGOS_UMU_RUN:-umu-run}"
 
 # The game folder a remembered .exe belongs to, or nothing. games.list: "<full path of the .exe><TAB><game folder>".
 remembered_game() {
@@ -152,7 +154,7 @@ start_game() {
         exit 1
         ;;
     esac
-    if ! command -v umu-run >/dev/null 2>&1; then
+    if ! command -v "$UMU_RUN" >/dev/null 2>&1; then
         fout "$(t "Games met Proton starten is nog niet klaar op deze computer." \
             "Starting games with Proton is not set up on this computer yet.")"
         exit 1
@@ -179,7 +181,7 @@ start_game() {
         else
             melding "$(t "Even geduld..." "Please wait...")" "$eerste"
         fi
-        (cd -- "$folder" && GAMEID=umu-default WINEPREFIX="$folder" timeout 3600 umu-run createprefix) >"$log" 2>&1
+        (cd -- "$folder" && GAMEID=umu-default WINEPREFIX="$folder" timeout 3600 "$UMU_RUN" createprefix) >"$log" 2>&1
         code=$?
         bezig_uit
         if [ "$code" != 0 ] || [ ! -d "$folder/drive_c" ]; then
@@ -205,7 +207,7 @@ start_game() {
         "$(t "Games starten soms even zonder beeld. Een moment geduld." "Games sometimes start without a picture for a moment. Please wait.")"
     begin=$SECONDS
     # From the game's own folder: many games look for their files next to the .exe.
-    (cd -- "$(dirname -- "$echt")" && GAMEID=umu-default WINEPREFIX="$folder" umu-run "$echt") >"$log" 2>&1
+    (cd -- "$(dirname -- "$echt")" && GAMEID=umu-default WINEPREFIX="$folder" "$UMU_RUN" "$echt") >"$log" 2>&1
     code=$?
     duur=$((SECONDS - begin))
     rm -f -- "$log"
@@ -531,7 +533,7 @@ fi
 # (Visual C++, .NET, een .dll): dat kun je toevoegen in Windows-programma's (bugos-windows), en dan opnieuw proberen.
 if [ "$CODE" -ne 0 ] && [ "$DUUR" -lt 10 ]; then
     # A game often does start with Proton (the game layer of Steam): offer that first, for an .exe that is no installer.
-    if [ "$installatie" = 0 ] && [[ "${NAAM,,}" == *.exe ]] && command -v umu-run >/dev/null 2>&1; then
+    if [ "$installatie" = 0 ] && [[ "${NAAM,,}" == *.exe ]] && command -v "$UMU_RUN" >/dev/null 2>&1; then
         if vraag "$(t \
             "\"$TOON\" startte niet.\n\nIs het een game? Dan kan BugOS het proberen met Proton, de game-laag van Steam. De eerste keer haalt BugOS die op (ongeveer 1 GB).\n\nProberen met Proton?" \
             "\"$TOON\" did not start.\n\nIs it a game? Then BugOS can try it with Proton, the game layer of Steam. The first time, BugOS downloads it (about 1 GB).\n\nTry with Proton?")"; then
