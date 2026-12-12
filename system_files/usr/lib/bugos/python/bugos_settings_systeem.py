@@ -493,6 +493,9 @@ class UpdatesPagina(Schakelaars, Blad):
         elif woord == "server":
             regel = t("Zoeken naar updates lukte niet: de updateserver gaf geen antwoord. Probeer het later nog eens.",
                       "Could not check for updates: the update server did not answer. Try again later.")
+            if getattr(self, "handmatig", False) and extra:
+                # You asked: what the update server said, to read or pass on (by itself: only the quiet line).
+                self.melding.toon(regel, "let_op", t("Details", "Details"), lambda: toon_details(self, extra), seconden=0)
         elif woord == "dienst":
             regel = t("Zoeken naar updates lukte niet: de updatedienst van BugOS start niet.",
                       "Could not check for updates: the update service of BugOS does not start.")

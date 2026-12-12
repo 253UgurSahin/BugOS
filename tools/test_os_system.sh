@@ -1300,6 +1300,7 @@ fi
 # 'Check for updates' (Settings): bugos-updates zoek asks rpm-ostree and the update server, without a password.
 # VM test 2026-12-12: a new version was out and the Updates page did not say so; the update service did not even start.
 kopie_updates
+export BUGOS_ZOEK_WACHT=0   # (the wait before the second try)
 nep id 'echo 1000'
 nep pkexec 'echo "$*" >>"'"$TMP"'/pkexec"; exit 0'
 rm -f "$TMP/pkexec"
@@ -1331,6 +1332,11 @@ klopt '[ $code -eq 4 ] && grep -q "^dienst" "$TMP/uit" && grep -q "Loading sysro
     "zoek: rpm-ostree does not answer (its service does not start) -> 'dienst' with what it said (code 4)"
 nep rpm-ostree 'case "$1" in status) cat "'"$TMP"'/status.json";; esac'
 printf '{"deployments":[{"booted":true,"timestamp":2000,%s}]}' "$_ref" >"$TMP/status.json"
+# The first question fails (the network not quite ready just after starting up), the second works: no error.
+nep skopeo 'if [ -f "'"$TMP"'/skopeo-eerste" ]; then echo "sha256:oud 2026.12.12"; else touch "'"$TMP"'/skopeo-eerste"; echo "lookup ghcr.io: i/o timeout" >&2; exit 1; fi'
+rm -f "$TMP/skopeo-eerste"
+draai bugos-updates zoek
+klopt '[ $code -eq 0 ] && [ "$(tail -1 "$TMP/uit")" = bij ]' "zoek: the first try fails, the second works -> 'bij', no error"
 nep skopeo 'echo "unauthorized: authentication required" >&2; exit 1'
 draai bugos-updates zoek
 klopt '[ $code -eq 6 ] && grep -q "^server" "$TMP/uit" && grep -q unauthorized "$TMP/uit"' "zoek: online, but the server refuses -> 'server' (code 6)"

@@ -1103,6 +1103,9 @@ klopt(_up.held_versie.text() == "BugOS 2026.12.12", f"check for updates: an old-
 _zoek(("bij", ""))
 klopt(_up.held_klein.text() == "Je gebruikt" and "helemaal bij" in _up.zoek_regel.text() and not _up.zoek_regel.isHidden(),
       f"check for updates: up to date is said under the buttons ({_up.zoek_regel.text()!r})")
+_zoek(("server", "unauthorized: authentication required"))
+klopt("geen antwoord" in _up.zoek_regel.text() and _up.melding.knop.text() == "Details" and not _up.melding.isHidden(),
+      f"check for updates: the server does not answer -> said, with Details when you asked ({_up.melding.tekst.text()!r})")
 _zoek(("offline", ""))
 klopt("niet online" in _up.zoek_regel.text(), f"check for updates: not online ({_up.zoek_regel.text()!r})")
 _zoek(("dienst", "error: Loading sysroot: exit status 1"))

@@ -250,8 +250,19 @@ zoek)
     # "ostree-image-signed:docker://ghcr.io/x/y:latest" -> "docker://ghcr.io/x/y:latest" (as bugos-updatecheck)
     BRON="docker://${REF##*docker://}"
     [[ "$REF" == *docker://* ]] || BRON="docker://${REF#*:}"
-    if ! NIEUW="$(timeout 120 skopeo inspect --no-tags \
-        --format '{{.Digest}} {{index .Labels "org.opencontainers.image.version"}}' "$BRON" 2>"$FOUTEN")"; then
+    # Twice, with a short wait in between: just after starting up (Settings checks by itself when you open it) the
+    # first question failed once while the network was not quite ready, and Settings said the update server did not
+    # answer (VM test 2026-12-12). A second try a moment later worked.
+    gelukt=0
+    for poging in 1 2; do
+        if NIEUW="$(timeout 120 skopeo inspect --no-tags \
+            --format '{{.Digest}} {{index .Labels "org.opencontainers.image.version"}}' "$BRON" 2>"$FOUTEN")"; then
+            gelukt=1
+            break
+        fi
+        [ "$poging" = 1 ] && sleep "${BUGOS_ZOEK_WACHT:-10}"
+    done
+    if [ "$gelukt" = 0 ]; then
         if [ "$(LC_ALL=C nmcli -t networking connectivity check 2>/dev/null)" = full ]; then
             echo server
             tail -n 20 "$FOUTEN" >&2
