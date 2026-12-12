@@ -20,6 +20,7 @@ BugOS-Switch/
     Lettertypen/              fonts the user installed (per user, never the fonts of Windows itself)
     Thunderbird/<profile>/    the Thunderbird profile WITHOUT passwords, cookies and ImapMail (only when Windows had it)
     Outlook/                  Outlook mail files (.pst) that were not already in Documents
+    copy-log.txt              only when something could not be copied: what, and which files (UTF-8, plain text)
 ```
 
 ## bugos-switch.json
@@ -76,6 +77,21 @@ Rules:
 - `outlook.pst`: Outlook data files. BugOS cannot open them by itself; it says where they are and what to do.
 - `cloud`: files that were only in OneDrive (Files On-Demand). `meegenomen: true` means Windows downloaded them and
   they are on the drive; `false` means they stayed in OneDrive and BugOS says so (with a few example names).
+- `deels`: the parts (a folder name such as `Documents`, an extra folder's `naam`, or `Thunderbird`, `Firefox`,
+  `Outlook`, `Lettertypen`) where some files could not be copied. A chosen folder that was not found counts too: it is
+  never skipped silently. BugOS lists these parts in its summary.
+- `log` (2026-12-12): `"copy-log.txt"` when that file is on the drive. BugOS points the user to it.
+
+### Checks (2026-12-12)
+
+- `bugos-switch.json` is removed when copying starts and written again at the very end, so a copy that stopped halfway
+  never looks complete.
+- After robocopy, every folder is compared with what should go along (same files, same sizes). A file robocopy left out
+  is copied once more by itself; what still fails is named in `copy-log.txt` and its folder goes in `deels`.
+- Making the stick keeps a backup that is on it in a new folder on the PC (`%LOCALAPPDATA%\BugOS Switch\Backup bewaard
+  <date time>`), checks that copy, and puts it back afterwards. An existing folder is never written over. If putting it
+  back fails, the half copy is removed from the stick and the full one stays on the PC; the next time, the Switch offers
+  to put that one on the new stick.
 
 ## Choosing what goes along (2026-11-27)
 

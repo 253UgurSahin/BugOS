@@ -312,6 +312,8 @@ def zonder_venster(bron: Path) -> int:
             return 1
     for regel in afronden(bron):
         print(regel)
+    for u in ob.windows_deels_uitslag(i):
+        print(u.tekst, file=sys.stderr)
     if deels:
         print(deels_uitleg(deels), file=sys.stderr)
         return 2
@@ -792,6 +794,7 @@ def venster() -> int:
                                         deels_uitleg(self.deels) if self.deels else
                                         t("Je bestanden staan op hun plek.", "Your files are in place.")))
                 # Bestanden die alleen in OneDrive stonden (en niet mee wilden): zeg welke en waar ze zijn (E).
+                alles += ob.windows_deels_uitslag(info(self.bron))
                 alles += ob.cloud_uitslag(info(self.bron))
             extra = ob.extra_mappen(self.bron, info(self.bron)) if "extra" in self.keuze else []
             if extra:

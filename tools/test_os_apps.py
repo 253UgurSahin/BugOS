@@ -1233,8 +1233,9 @@ else:
 
 # U094-U096: het Windows-deel van Overstap (statisch: hier is geen PowerShell; de CI op Windows leest het script ook).
 _ps = (ROOT / "windows-switch" / "BugOS-Switch.ps1").read_text(encoding="utf-8-sig")
-klopt("$LASTEXITCODE -ge 16) { throw" in _ps and "$LASTEXITCODE -ge 8) { $script:Deels += $m.Naam }" in _ps
-      and "deels      = @($script:Deels)" in _ps,
+# Since 2026-12-12 robocopy 8 is not trusted either way: Test-Kopie checks every folder and puts it in Deels.
+klopt("$LASTEXITCODE -ge 16) { throw" in _ps and "(Test-Kopie $bron (Join-Path $doel $m.Naam) $m.Naam) -gt 0" in _ps
+      and "deels      = @($script:Deels | Select-Object -Unique)" in _ps,
       "U094: robocopy 8 (een paar bestanden niet) stopt het meenemen niet; bugos-switch.json wordt toch geschreven")
 _maak = _ps[_ps.index("$maak.Add_Click"):]
 _gewoon = _ps[_ps.index("$gewoon.Add_Click"):]
@@ -1242,7 +1243,7 @@ _gewoon = _ps[_ps.index("$gewoon.Add_Click"):]
 # backup niet meer: hij zoekt die backup eerst (Get-SwitchBackup, op de achtergrond), bewaart hem zolang op deze
 # computer (-BewaarMap) en zet hem daarna terug. Het blijft 'eerst kijken, dan pas vragen': de vraag die het wissen
 # noemt (Vraag ($wis ...)) komt pas ná het kijken. 'Stick weer gewoon maken' kijkt ook eerst en noemt de backup.
-klopt(_maak.index("Get-SwitchBackup $Mee.Nummer") < _maak.index("Vraag ($wis") and "'-BewaarMap'" in _maak
+klopt(_maak.index("Get-StickOverzicht $Mee.Nummer") < _maak.index("Vraag ($wis") and "'-BewaarMap'" in _maak
       and _gewoon.index("Test-SwitchBestanden $stick.Number") < _gewoon.index("Vraag ("),
       "U095: een backup op de stick wordt eerst gezocht en bewaard (of genoemd bij leeg maken); pas daarna de vraag")
 klopt("/XF desktop.ini Thumbs.db" in _ps, "U096: desktop.ini en Thumbs.db gaan niet mee naar BugOS")

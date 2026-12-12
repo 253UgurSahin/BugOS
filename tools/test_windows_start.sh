@@ -108,8 +108,10 @@ BEWAAR="$(python3 - "$ROOT/windows-switch/BugOS-Switch.ps1" <<'PY'
 import sys
 s = open(sys.argv[1], encoding="utf-8-sig").read()
 f = s[s.index("function Write-BugOSStick"):s.index("function Reset-Stick")]
-weg, wis, terug, af = f.index("Copy-Backup $backup $Bewaar"), f.index("Clear-Stick $nummer"), f.index("Copy-Backup $Bewaar"), f.index("-MbrType 0xEF")
-print("ok" if weg < wis < af < terug else f"volgorde: bewaren {weg}, wissen {wis}, afronden {af}, terug {terug}")
+weg, wis, terug, af = f.index("Copy-Backup $opStick $Bewaar"), f.index("Clear-Stick $nummer"), f.index("Copy-Backup $Bewaar $opStick"), f.index("-MbrType 0xEF")
+# An existing keep folder is never emptied: it can hold the only full copy (2026-12 review).
+leeg = "Remove-Item -LiteralPath $Bewaar -Recurse -Force\n" in f[:wis]
+print("ok" if weg < wis < af < terug and not leeg else f"order: keep {weg}, wipe {wis}, finish {af}, back {terug}, emptied {leeg}")
 PY
 )"
 controle '[ "$BEWAAR" = ok ] && grep -q "\$usbArgs += @(.-BewaarMap., " <<<"$PS"' \

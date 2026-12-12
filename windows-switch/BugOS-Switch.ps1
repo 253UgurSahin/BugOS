@@ -642,6 +642,11 @@ function Copy-ThunderbirdProfiel([string] $bron, [string] $doel) {
     $argumenten = @($bron, $doel, '/E', '/R:1', '/W:1', '/XJ', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/XF') + $xf + @('/XD') + $script:ThunderbirdNietMee
     $null = & robocopy @argumenten
     if ($LASTEXITCODE -ge 16) { throw (T 'Thunderbird kopiëren lukte niet.' 'Copying Thunderbird failed.') }
+    # 8-15: some files did not come along (usually: Thunderbird is open). What did come along stays; you hear it.
+    if ($LASTEXITCODE -ge 8) {
+        $script:Deels += 'Thunderbird'
+        Add-CopyLog (T "Thunderbird - een paar bestanden konden niet mee (robocopy $LASTEXITCODE). Sluit Thunderbird en kopieer opnieuw." "Thunderbird - a few files could not be copied (robocopy $LASTEXITCODE). Close Thunderbird and copy again.")
+    }
 }
 
 function Get-OutlookBestanden {
@@ -1075,7 +1080,50 @@ function Copy-FirefoxProfiel([string] $bron, [string] $doel) {
     $argumenten = @($bron, $doel, '/E', '/R:1', '/W:1', '/XJ', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/XF') + $xf + @('/XD') + $xd.ToArray()
     $null = & robocopy @argumenten
     if ($LASTEXITCODE -ge 16) { throw (T 'Het Firefox-profiel kopiëren lukte niet.' 'Copying the Firefox profile failed.') }
+    if ($LASTEXITCODE -ge 8) {
+        $script:Deels += 'Firefox'
+        Add-CopyLog (T "Firefox - een paar bestanden konden niet mee (robocopy $LASTEXITCODE). Sluit Firefox en kopieer opnieuw." "Firefox - a few files could not be copied (robocopy $LASTEXITCODE). Close Firefox and copy again.")
+    }
     return $grootTeVeel.ToArray()
+}
+
+function Add-CopyLog([string[]] $regels) {
+    # A line in copy-log.txt on the stick (in BugOS-Switch): what could not come along, so you can look it up.
+    # BugOS points to it when the field 'log' is in bugos-switch.json (FORMAT.md).
+    if (-not $script:CopyLog) { return }
+    try { [System.IO.File]::AppendAllText($script:CopyLog, (($regels -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($false))) }
+    catch { Write-Verbose 'Could not write copy-log.txt.' }
+}
+
+function Test-Kopie([string] $bron, [string] $kopie, [string] $naam) {
+    # After robocopy: is every file that should go along really in the copy, with the same size? robocopy can skip
+    # files without saying so in its exit code (a file that is open, a OneDrive folder it sees as a link with /XJ).
+    # Whatever is missing, we copy once more one by one. What still fails goes in copy-log.txt, and the folder in
+    # Deels, so you hear it on Windows AND in BugOS. Returns how many files are still missing.
+    $bron = [System.IO.Path]::GetFullPath($bron).TrimEnd('')
+    $kopie = [System.IO.Path]::GetFullPath($kopie).TrimEnd('')
+    $daar = New-Object 'System.Collections.Generic.Dictionary[string,int64]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($f in (Get-Bestanden $kopie -ZonderRegels)) { $daar[$f.FullName.Substring($kopie.Length + 1)] = $f.Length }
+    $mist = New-Object System.Collections.Generic.List[string]
+    foreach ($f in (Get-Bestanden $bron)) {
+        if (-not $script:CloudMee -and (Test-AlleenInCloud $f)) { continue }
+        $rel = $f.FullName.Substring($bron.Length + 1)
+        $lengte = [int64]0
+        if ($daar.TryGetValue($rel, [ref]$lengte) -and $lengte -eq $f.Length) { continue }
+        $naar = Join-Path $kopie $rel
+        try {
+            [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($naar))
+            Copy-Item -LiteralPath $f.FullName -Destination $naar -Force -ErrorAction Stop
+            $f.Refresh()
+            if ((Get-Item -LiteralPath $naar -Force -ErrorAction Stop).Length -ne $f.Length) { throw 'size differs' }
+        } catch {
+            $mist.Add($f.FullName)
+        }
+    }
+    if ($mist.Count -gt 0) {
+        Add-CopyLog (@((T "$naam - deze bestanden konden niet mee ($($mist.Count)):" "$naam - these files could not be copied ($($mist.Count)):")) + @($mist | ForEach-Object { "  $_" }))
+    }
+    return $mist.Count
 }
 
 function Invoke-Meenemen([string] $doelSchijf, [scriptblock] $Voortgang) {
@@ -1083,6 +1131,11 @@ function Invoke-Meenemen([string] $doelSchijf, [scriptblock] $Voortgang) {
     # $script:UitRegels; in het werk naast het venster gezet door Start-Werk).
     $doel = Join-Path $doelSchijf 'BugOS-Switch'
     New-Item -ItemType Directory -Force -Path $doel | Out-Null
+    # A bugos-switch.json from an earlier time goes first: stops this copy halfway (you pressed Stop, the stick was
+    # pulled out), then there is no summary that says everything is there. It is written again at the very end.
+    Remove-Item -LiteralPath (Join-Path $doel 'bugos-switch.json') -Force -ErrorAction SilentlyContinue
+    $script:CopyLog = Join-Path $doel 'copy-log.txt'
+    Remove-Item -LiteralPath $script:CopyLog -Force -ErrorAction SilentlyContinue
     $stap = 0
     # Eerst opruimen wat er van een eerdere keer staat en nu niet meer mee moet (het venster vroeg dat al), dan de
     # mappen, en daarna: extra mappen, lettertypen, e-mail, bladwijzers, het Firefox-profiel, de achtergrond, en
@@ -1114,7 +1167,13 @@ function Invoke-Meenemen([string] $doelSchijf, [scriptblock] $Voortgang) {
         if (-not @($mee | Where-Object { $_.Naam -eq $m.Naam })) { continue }
         $bron = Get-BekendeMap $m.Sleutel
         & $Voortgang ([int](100 * $stap / $aantal)) (T "Kopiëren: $(Get-MapNaam $m.Naam)..." "Copying: $(Get-MapNaam $m.Naam)...")
-        if ($bron -and (Test-Path $bron)) {
+        if (-not $bron -or -not (Test-Path -LiteralPath $bron)) {
+            # The folder had a tick but is gone now (Windows cannot find it): say so, never skip it silently.
+            $script:Deels += $m.Naam
+            Add-CopyLog (T "$($m.Naam) - de map is niet gevonden ($bron)." "$($m.Naam) - the folder was not found ($bron).")
+            continue
+        }
+        if ($bron) {
             # Voluit (geen korte naam als RUNNER~1): robocopy vergelijkt een plek bij /XD met het pad zoals het hier staat.
             $bron = [System.IO.Path]::GetFullPath($bron).TrimEnd('\')
             $mappenMee.Add($m.Naam)
@@ -1124,7 +1183,8 @@ function Invoke-Meenemen([string] $doelSchijf, [scriptblock] $Voortgang) {
             $null = robocopy $bron (Join-Path $doel $m.Naam) /E /R:1 /W:1 /XJ /NFL /NDL /NJH /NJS /NP @cloudArg /XF desktop.ini Thumbs.db @uitArg
             # robocopy: 8 = een paar bestanden niet, 16 = helemaal mislukt (bijv. de schijf is weg).
             if ($LASTEXITCODE -ge 16) { throw (T "Kopiëren van $($m.Naam) lukte niet." "Copying $($m.Naam) failed.") }
-            if ($LASTEXITCODE -ge 8) { $script:Deels += $m.Naam }
+            & $Voortgang ([int](100 * $stap / $aantal)) (T "Nakijken: $(Get-MapNaam $m.Naam)..." "Checking: $(Get-MapNaam $m.Naam)...")
+            if ((Test-Kopie $bron (Join-Path $doel $m.Naam) $m.Naam) -gt 0 -and $script:Deels -notcontains $m.Naam) { $script:Deels += $m.Naam }
         }
     }
 
@@ -1137,10 +1197,17 @@ function Invoke-Meenemen([string] $doelSchijf, [scriptblock] $Voortgang) {
     $gebruikt = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     foreach ($e in $script:ExtraMappen) {
         $naam = Get-ExtraNaam $e $gebruikt
-        if (-not (Test-Path -LiteralPath $e) -or -not @($mee | Where-Object { $_.Extra -and $_.Pad -eq $e })) { continue }
-        $null = robocopy ([System.IO.Path]::GetFullPath($e).TrimEnd('\')) (Join-Path (Join-Path $doel 'Extra') $naam) /E /R:1 /W:1 /XJ /NFL /NDL /NJH /NJS /NP @cloudArg /XF desktop.ini Thumbs.db @uitArg
+        if (-not @($mee | Where-Object { $_.Extra -and $_.Pad -eq $e })) { continue }
+        if (-not (Test-Path -LiteralPath $e)) {
+            # A folder on a disk or network place that is not connected now: say so, never skip it silently.
+            $script:Deels += $naam
+            Add-CopyLog (T "$naam - de map is niet gevonden ($e). Zit de schijf erin?" "$naam - the folder was not found ($e). Is the drive connected?")
+            continue
+        }
+        $extraDoel = Join-Path (Join-Path $doel 'Extra') $naam
+        $null = robocopy ([System.IO.Path]::GetFullPath($e).TrimEnd('\')) $extraDoel /E /R:1 /W:1 /XJ /NFL /NDL /NJH /NJS /NP @cloudArg /XF desktop.ini Thumbs.db @uitArg
         if ($LASTEXITCODE -ge 16) { throw (T "Kopiëren van $naam lukte niet." "Copying $naam failed.") }
-        if ($LASTEXITCODE -ge 8) { $script:Deels += $naam }
+        if ((Test-Kopie $e $extraDoel $naam) -gt 0) { $script:Deels += $naam }
         $extra.Add([ordered]@{ naam = $naam; map = "Extra/$naam"; van = $e })
     }
 
@@ -1152,7 +1219,15 @@ function Invoke-Meenemen([string] $doelSchijf, [scriptblock] $Voortgang) {
     if ($letters.Count -gt 0) {
         $lmap = Join-Path $doel 'Lettertypen'
         New-Item -ItemType Directory -Force -Path $lmap | Out-Null
-        foreach ($f in $letters) { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $lmap $f.Name) -Force -ErrorAction SilentlyContinue }
+        $nietMee = @()
+        foreach ($f in $letters) {
+            try { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $lmap $f.Name) -Force -ErrorAction Stop }
+            catch { $nietMee += $f.FullName }
+        }
+        if ($nietMee.Count -gt 0) {
+            $script:Deels += 'Lettertypen'
+            Add-CopyLog (@((T 'Lettertypen - niet gekopieerd:' 'Fonts - not copied:')) + @($nietMee | ForEach-Object { "  $_" }))
+        }
     }
 
     # E-mail: je Thunderbird (zonder wachtwoorden), en Outlook-mailbestanden (.pst) die niet al in Documenten staan.
@@ -1167,7 +1242,10 @@ function Invoke-Meenemen([string] $doelSchijf, [scriptblock] $Voortgang) {
         try {
             Copy-ThunderbirdProfiel $tb.Pad (Join-Path (Join-Path $doel 'Thunderbird') $tb.Profiel)
             $tbProfiel = "Thunderbird/$($tb.Profiel)"
-        } catch { Write-Verbose 'Thunderbird niet gekopieerd.' }
+        } catch {
+            $script:Deels += 'Thunderbird'
+            Add-CopyLog "Thunderbird - $($_.Exception.Message)"
+        }
     }
     $pst = New-Object System.Collections.Generic.List[string]
     if ($outlook.Count -gt 0) {
@@ -1176,7 +1254,7 @@ function Invoke-Meenemen([string] $doelSchijf, [scriptblock] $Voortgang) {
         foreach ($p in $outlook) {
             # Een .pst die open is in Outlook, kan niet gekopieerd worden: dan staat hij niet in de lijst.
             try { Copy-Item -LiteralPath $p.FullName -Destination (Join-Path $omap $p.Name) -Force; $pst.Add("Outlook/$($p.Name)") }
-            catch { $script:Deels += 'Outlook' }
+            catch { $script:Deels += 'Outlook'; Add-CopyLog "Outlook - $($p.FullName): $($_.Exception.Message)" }
         }
     }
     # De .pst-bestanden die al met Documenten meegingen, ook noemen: BugOS legt dan uit hoe je ze opent. (Alleen als
@@ -1230,7 +1308,10 @@ function Invoke-Meenemen([string] $doelSchijf, [scriptblock] $Voortgang) {
         try {
             $script:FirefoxOverslagen = @(Copy-FirefoxProfiel $standaard.Pad (Join-Path (Join-Path $doel 'Firefox') $standaard.Profiel))
             $firefoxProfiel = "Firefox/$($standaard.Profiel)"
-        } catch { Write-Verbose 'Firefox-profiel niet gekopieerd.' }
+        } catch {
+            $script:Deels += 'Firefox'
+            Add-CopyLog "Firefox - $($_.Exception.Message)"
+        }
     }
 
     # De bureaubladachtergrond, zodat BugOS meteen vertrouwd voelt.
@@ -1257,8 +1338,9 @@ function Invoke-Meenemen([string] $doelSchijf, [scriptblock] $Voortgang) {
         computer   = $env:COMPUTERNAME
         taal       = (Get-Culture).Name
         mappen     = @($mappenMee.ToArray())
-        deels      = @($script:Deels)
+        deels      = @($script:Deels | Select-Object -Unique)
     }
+    if (Test-Path -LiteralPath $script:CopyLog) { $info.log = 'copy-log.txt' }
     # De nieuwe velden alleen als ze gelezen konden worden: een ontbrekend veld betekent voor BugOS "sla over en zeg
     # het". @() om de lijsten, zodat één wifi-netwerk toch een lijst blijft (en geen los object) in de JSON.
     if ($instellingen -and $instellingen.Count -gt 0) { $info.instellingen = $instellingen }
@@ -1312,6 +1394,40 @@ function Test-UsbLetter([object] $logisch) {
 
 function Get-UsbSchijven {
     Get-Disk | Where-Object { $_.BusType -eq 'USB' -and $_.Size -gt 7GB -and -not $_.IsBoot -and -not $_.IsSystem }
+}
+
+function Get-SchijfVanPad([string] $pad) {
+    # The disk number a file or folder is on (a drive letter), or -1 (a network place, or not known).
+    try {
+        $vol = [System.IO.Path]::GetFullPath($pad)
+        if ($vol -notmatch '^([A-Za-z]):') { return -1 }
+        return [int](Get-Partition -DriveLetter $Matches[1] -ErrorAction Stop | Select-Object -First 1).DiskNumber
+    } catch { return -1 }
+}
+
+function Get-StickOverzicht([int] $nummer, [string[]] $nodigHier) {
+    # Before a disk is wiped: what would be lost. The backup (BugOS-Switch) and from which computer it came; every
+    # other file outside LiveOS and our own text (you may keep your own files on a BugOS stick); and which of the
+    # places in $nodigHier (the ISO, your extra folders, the Switch itself) are on this very disk.
+    $map = Get-SwitchBackup $nummer
+    $inhoud = if ($map) { Get-Inhoud $map } else { [pscustomobject]@{ Aantal = 0; Bytes = 0L } }
+    $computer = ''
+    if ($map) {
+        try { $computer = "$(([System.IO.File]::ReadAllText((Join-Path $map 'bugos-switch.json'), [System.Text.Encoding]::UTF8) | ConvertFrom-Json).computer)" } catch { $computer = '' }
+    }
+    $andere = 0; $andereBytes = 0L
+    foreach ($p in @(Get-Partition -DiskNumber $nummer -ErrorAction SilentlyContinue)) {
+        if ("$($p.DriveLetter)" -notmatch '^[A-Za-z]$') { continue }
+        $wortel = "$($p.DriveLetter):\"
+        foreach ($i in @(Get-ChildItem -LiteralPath $wortel -Force -ErrorAction SilentlyContinue)) {
+            if ($i.Name -in @('BugOS-Switch', 'LiveOS', 'System Volume Information', '$RECYCLE.BIN', 'Over deze BugOS-stick.txt', 'About this BugOS stick.txt')) { continue }
+            if ($i -is [System.IO.DirectoryInfo]) {
+                $x = Get-Inhoud $i.FullName; $andere += $x.Aantal; $andereBytes += $x.Bytes
+            } else { $andere++; $andereBytes += $i.Length }
+        }
+    }
+    $botst = @($nodigHier | Where-Object { $_ -and (Get-SchijfVanPad $_) -eq $nummer })
+    return [pscustomobject]@{ Map = $map; Grootte = [int64]$inhoud.Bytes; Computer = $computer; Andere = $andere; AndereBytes = $andereBytes; Botst = $botst }
 }
 
 function Get-SwitchBackup([int] $nummer) {
@@ -1551,9 +1667,11 @@ function Test-StickSchijf($schijf, [string] $id = '', [switch] $Test) {
     }
 }
 
-function Clear-Stick([int] $nummer) {
+function Clear-Stick([int] $nummer, [string] $id = '', [switch] $Test) {
     # Alles van de stick af en een nieuwe, lege indeling (MBR: oudere Windows en elke computer kunnen dat lezen).
+    # The safety check right here, just before the wipe, so no caller can skip it.
     $schijf = Get-Disk -Number $nummer
+    Test-StickSchijf $schijf $id -Test:$Test
     if ($schijf.IsOffline) { Set-Disk -Number $nummer -IsOffline $false }
     if ($schijf.IsReadOnly) { Set-Disk -Number $nummer -IsReadOnly $false }
     if ("$($schijf.PartitionStyle)" -ne 'RAW') { Clear-Disk -Number $nummer -RemoveData -RemoveOEM -Confirm:$false }
@@ -1593,6 +1711,38 @@ function Copy-Backup([string] $van, [string] $naar) {
     # als het gelukt is (8 en hoger: er ging iets mis).
     $null = & robocopy.exe $van $naar /E /COPY:DAT /DCOPY:T /R:1 /W:1 /NFL /NDL /NJH /NJS /NP
     if ($LASTEXITCODE -ge 8) { throw (T "Je backup kopiëren lukte niet (van $van naar $naar)." "Copying your backup failed (from $van to $naar).") }
+    # And check it: the same number of files with the same total size. Only then does the copy count.
+    $a = Get-Inhoud $van; $b = Get-Inhoud $naar
+    if ($a.Aantal -ne $b.Aantal -or $a.Bytes -ne $b.Bytes) {
+        throw (T "Je backup kopiëren lukte niet helemaal (van $van naar ${naar}: $($b.Aantal) van de $($a.Aantal) bestanden)." "Copying your backup did not fully work (from $van to ${naar}: $($b.Aantal) of $($a.Aantal) files).")
+    }
+}
+
+function Get-Inhoud([string] $map) {
+    # How many files a folder holds (all subfolders) and how big they are together.
+    $aantal = 0; $bytes = 0L
+    if (Test-Path -LiteralPath $map) {
+        foreach ($f in @(Get-ChildItem -LiteralPath $map -Recurse -File -Force -ErrorAction SilentlyContinue)) { $aantal++; $bytes += $f.Length }
+    }
+    return [pscustomobject]@{ Aantal = $aantal; Bytes = $bytes }
+}
+
+# Where a backup from the stick is kept on this computer while the stick is made. Each time a NEW folder (with the
+# date and time), and never one that is already there: an earlier one can be the only full copy (2026-12 review: a
+# retry after a failed restore replaced the full copy with the half one from the stick).
+$script:BewaarBasis = Join-Path $env:LOCALAPPDATA 'BugOS Switch'
+
+function Get-NieuweBewaarMap {
+    return (Join-Path $script:BewaarBasis ('Backup bewaard ' + (Get-Date).ToString('yyyy-MM-dd HH.mm.ss')))
+}
+
+function Get-BewaardeBackups {
+    # Backups that are still kept on this computer from an earlier time (the stick making went wrong after the
+    # wipe, or the backup did not fit back): newest first.
+    if (-not (Test-Path -LiteralPath $script:BewaarBasis)) { return @() }
+    return @(Get-ChildItem -LiteralPath $script:BewaarBasis -Directory -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like 'Backup bewaard*' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'bugos-switch.json')) } |
+        Sort-Object LastWriteTime -Descending)
 }
 
 function Write-BugOSStick([string] $iso, [int] $nummer, [scriptblock] $Voortgang, [string] $id = '', [switch] $Test, [string] $Bewaar = '') {
@@ -1616,18 +1766,25 @@ function Write-BugOSStick([string] $iso, [int] $nummer, [scriptblock] $Voortgang
 
     # De backup eerst veilig op de computer, VOOR er iets gewist wordt. Lukt dat niet, dan stopt alles hier en staat de
     # stick er nog precies zo bij als eerst.
+    # -Bewaar is either a NEW folder (the stick holds a backup: keep it there meanwhile) or a folder that is already
+    # there with a backup in it (kept at an earlier attempt: put that one on the new stick). An existing folder is
+    # never written over or emptied.
     $backup = $null
     if ($Bewaar) {
-        $backup = Get-SwitchBackup $nummer
-        if ($backup) {
+        $opStick = Get-SwitchBackup $nummer
+        if ($opStick) {
+            if (Test-Path -LiteralPath $Bewaar) { throw (T "Veiligheidsstop: de map $Bewaar bestaat al. Er is niets gewist." "Safety stop: the folder $Bewaar already exists. Nothing was erased.") }
             & $Voortgang -1 (T 'Je backup even op deze computer bewaren...' 'Keeping your backup on this computer for a moment...')
-            if (Test-Path -LiteralPath $Bewaar) { Remove-Item -LiteralPath $Bewaar -Recurse -Force }
-            Copy-Backup $backup $Bewaar
+            try { Copy-Backup $opStick $Bewaar }
+            catch { throw ((T 'Er is niets gewist. ' 'Nothing was erased. ') + $_.Exception.Message) }
+            $backup = $Bewaar
+        } elseif (Test-Path -LiteralPath (Join-Path $Bewaar 'bugos-switch.json')) {
+            $backup = $Bewaar
         }
     }
 
     & $Voortgang -1 (T 'USB-stick leegmaken...' 'Erasing USB stick...')
-    Clear-Stick $nummer
+    Clear-Stick $nummer $id -Test:$Test
     $schijf = Get-Disk -Number $nummer
     # The boot part first (active): in the computer's boot menu it is then the first (and 'Partition 1'). Then the
     # big part BUGOS. (Windows before 10 version 1703 showed only the first part of a stick; the Switch needs
@@ -1675,9 +1832,13 @@ function Write-BugOSStick([string] $iso, [int] $nummer, [scriptblock] $Voortgang
     # zeggen we waar: weggooien doen we hem dan nooit.
     if ($backup) {
         & $Voortgang -1 (T 'Je backup terugzetten op de stick...' 'Putting your backup back on the stick...')
+        $opStick = Join-Path $dataLetter 'BugOS-Switch'
         try {
-            Copy-Backup $Bewaar (Join-Path $dataLetter 'BugOS-Switch')
+            Copy-Backup $Bewaar $opStick
         } catch {
+            # A half backup must not stay on the stick: the next time it would look like a real one. The full one is on
+            # this computer (checked when it was copied there).
+            Remove-Item -LiteralPath $opStick -Recurse -Force -ErrorAction SilentlyContinue
             throw (T "BugOS staat op de stick, maar je backup paste er niet meer bij. Hij staat veilig op deze computer, in $Bewaar. Zet je bestanden opnieuw op de stick in de stap 'Bestanden meenemen' (zet eventueel iets uit), daarna mag die map weg." "BugOS is on the stick, but your backup no longer fit. It is safe on this computer, in $Bewaar. Put your files on the stick again in the step 'Take your files' (untick something if needed); after that, that folder may go.")
         }
         Remove-Item -LiteralPath $Bewaar -Recurse -Force -ErrorAction SilentlyContinue
@@ -1692,7 +1853,7 @@ function Reset-Stick([int] $nummer, [scriptblock] $Voortgang, [string] $id = '',
     $schijf = Get-Disk -Number $nummer
     Test-StickSchijf $schijf $id -Test:$Test
     & $Voortgang -1 (T 'USB-stick leegmaken...' 'Erasing USB stick...')
-    Clear-Stick $nummer
+    Clear-Stick $nummer $id -Test:$Test
     $deel = New-Partition -DiskNumber $nummer -UseMaximumSize
     $soort = if ($schijf.Size -le 32GB) { 'FAT32' } else { 'exFAT' }
     & $Voortgang -1 (T 'USB-stick klaarmaken...' 'Preparing the USB stick...')
@@ -3417,8 +3578,8 @@ $Paginas += {
                     $status.ForeColor = $Fout
                 } elseif ($deels.Count -gt 0) {
                     $welke = $deels -join ', '
-                    $status.Text = (T "Klaar, maar een paar bestanden uit $welke konden niet mee (bijv. open in een programma, groter dan 4 GB, of alleen in OneDrive). Sluit je programma's en klik nog een keer: wat er al staat, gaat sneller." "Done, but a few files from $welke could not be copied (e.g. open in a program, larger than 4 GB, or only in OneDrive). Close your programs and click again: what is already there goes faster.")
-                    $status.ForeColor = $Grijs
+                    $status.Text = (T "Klaar, maar een paar bestanden uit $welke konden niet mee (bijv. open in een programma, groter dan 4 GB, of alleen in OneDrive). Sluit je programma's en klik nog een keer: wat er al staat, gaat sneller." "Done, but a few files from $welke could not be copied (e.g. open in a program, larger than 4 GB, or only in OneDrive). Close your programs and click again: what is already there goes faster.") + ' ' + (T 'Welke bestanden het zijn, staat op de stick in BugOS-Switch\copy-log.txt.' 'Which files they are is on the stick, in BugOS-Switch\copy-log.txt.')
+                    $status.ForeColor = $LetOp
                 }
                 if ($ffTekst) { $status.Text += ' ' + $ffTekst }
             }
@@ -3595,7 +3756,11 @@ $Paginas += {
         if (@($namen | Where-Object { $_ -eq $tekst }).Count -gt 1) { $tekst += T "  (schijf $($sticks[$i].Number))" "  (disk $($sticks[$i].Number))" }
         [void]$lijst.Items.Add($tekst)
     }
-    if ($lijst.Items.Count -gt 0) { $lijst.SelectedIndex = 0 } else {
+    # One stick: chosen already. Several (a stick and an external disk, say): you choose, so the wrong one is never
+    # picked for you (2026-12 review).
+    if ($lijst.Items.Count -eq 1) { $lijst.SelectedIndex = 0 } elseif ($lijst.Items.Count -gt 1) {
+        $noot.Text = (T 'Kies je stick. Alles wat er nu op staat, wordt gewist.' 'Choose your stick. Everything on it now gets erased.')
+    } else {
         # Geen stick: de uitleg naast het lege lijstje (in het lijstje zelf viel hij er half af).
         $lijst.Visible = $false
         $noot.Text = (T 'Geen USB-stick gevonden. Steek er een in en klik op Opnieuw kijken.' 'No USB stick found. Plug one in and click Look again.')
@@ -3646,7 +3811,9 @@ $Paginas += {
         # De stick uit het lijstje. (Een backup die erop staat, blokkeert niet meer: die bewaren we, zie $maak.)
         $sticks = $script:W.sticks
         if ($sticks.Count -eq 0) { Toon (T 'Steek eerst een USB-stick in en klik op Opnieuw kijken.' 'Plug in a USB stick first, then click Look again.'); return $null }
-        return $sticks[$script:W.stick.SelectedIndex]
+        $i = $script:W.stick.SelectedIndex
+        if ($i -lt 0 -or $i -ge $sticks.Count) { Toon (T 'Kies eerst je USB-stick in het lijstje.' 'Choose your USB stick in the list first.'); return $null }
+        return $sticks[$i]
     }
 
     $maak.Add_Click({
@@ -3663,11 +3830,14 @@ $Paginas += {
         # naast het venster, want bij een grote backup duurt tellen even.
         $script:W.stickStatus.ForeColor = $Grijs
         Toon-Onderaan $script:W.stickStatus
-        Start-Werk -Blokkeer -Balk $script:W.stickBalk -Label $script:W.stickStatus -Tekst (T 'Even kijken wat er op de stick staat…' 'Checking what is on the stick…') -Mee @{ Nummer = $stick.Number } -Werk {
-            $map = Get-SwitchBackup $Mee.Nummer
-            $groot = 0L
-            if ($map) { $groot = [int64](Get-ChildItem -LiteralPath $map -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum }
-            [pscustomobject]@{ Map = $map; Grootte = $groot; VrijC = [int64](Get-PSDrive C).Free }
+        $nodigHier = @($script:IsoGekozen, $PSCommandPath) + @($script:ExtraMappen)
+        Start-Werk -Blokkeer -Balk $script:W.stickBalk -Label $script:W.stickStatus -Tekst (T 'Even kijken wat er op de stick staat…' 'Checking what is on the stick…') -Mee @{ Nummer = $stick.Number; NodigHier = $nodigHier } -Werk {
+            $o = Get-StickOverzicht $Mee.Nummer $Mee.NodigHier
+            $oud = @(Get-BewaardeBackups | Select-Object -First 1)
+            $oudInfo = $null
+            if ($oud.Count -gt 0) { $x = Get-Inhoud $oud[0].FullName; $oudInfo = [pscustomobject]@{ Pad = $oud[0].FullName; Grootte = [int64]$x.Bytes; Datum = $oud[0].LastWriteTime } }
+            [pscustomobject]@{ Map = $o.Map; Grootte = $o.Grootte; Computer = $o.Computer; Andere = $o.Andere; AndereBytes = $o.AndereBytes; Botst = @($o.Botst)
+                               Oud = $oudInfo; VrijC = [int64](Get-PSDrive C).Free }
         } -Klaar {
             param($staat)
             $script:W.stickBalk.Visible = $false
@@ -3677,7 +3847,17 @@ $Paginas += {
             $stick = Get-GekozenStick
             if (-not $stick) { return }
             $n = Get-StickNodig
+            # Never wipe the disk that holds something we still need: the BugOS file, a folder you take along, or the
+            # Switch itself.
+            $botst = @($u.Botst | Where-Object { $_ })
+            if ($botst.Count -gt 0) {
+                Toon (T "Deze schijf wis ik niet: er staat iets op dat nog nodig is ($($botst -join ', ')). Kies een andere USB-stick, of zet dat eerst op deze computer." "I will not erase this drive: it holds something that is still needed ($($botst -join ', ')). Choose another USB stick, or put that on this computer first.") 'Warning'
+                return
+            }
             $wis = T "ALLES op '$($stick.FriendlyName)' ($([math]::Round($stick.Size / 1GB)) GB) wordt gewist." "EVERYTHING on '$($stick.FriendlyName)' ($([math]::Round($stick.Size / 1GB)) GB) will be erased."
+            # A big disk is often an external hard disk, not a stick: ask the user to look twice.
+            if ($stick.Size -gt 300GB) { $wis += ' ' + (T 'Let op: dit is een grote schijf. Weet je zeker dat het je USB-stick is, en geen externe harde schijf?' 'Note: this is a big drive. Are you sure it is your USB stick, and not an external hard disk?') }
+            if ($u.Andere -gt 0) { $wis += ' ' + (T "Er staan ook $($u.Andere) andere bestanden op ($(Tekst-Grootte $u.AndereBytes)). Die gaan weg en worden NIET bewaard." "It also holds $($u.Andere) other files ($(Tekst-Grootte $u.AndereBytes)). They go away and are NOT kept.") }
             $bewaar = ''
             if ($u.Map) {
                 # Een backup: bewaren als hij op deze computer past (met 2 GB over voor Windows) en straks ook weer naast
@@ -3685,11 +3865,24 @@ $Paginas += {
                 $opC = $u.VrijC -ge ($u.Grootte + 2GB)
                 $terug = Test-PastOpStick ([int64]$stick.Size) $u.Grootte $n.BugOS
                 if ($opC -and $terug) {
-                    $bewaar = Join-Path $env:LOCALAPPDATA 'BugOS Switch\Backup bewaard'
+                    $bewaar = Get-NieuweBewaarMap
                     $wis += ' ' + (T "Je backup die erop staat (de map BugOS-Switch, $(Tekst-Grootte $u.Grootte)) bewaar ik zolang op deze computer en zet ik daarna terug." "The backup on it (the BugOS-Switch folder, $(Tekst-Grootte $u.Grootte)) I keep on this computer meanwhile and put back afterwards.")
                 } else {
                     $waarom = if (-not $opC) { T 'past niet op deze computer om even te bewaren' 'does not fit on this computer to keep it meanwhile' } else { T 'past straks niet meer naast BugOS op deze stick' 'will no longer fit next to BugOS on this stick' }
-                    $wis += ' ' + (T "Je backup die erop staat ($(Tekst-Grootte $u.Grootte)) $waarom, dus die gaat weg. Je bestanden staan nog gewoon op deze computer: in stap $(Get-StapNr 'bestanden') zet je ze er opnieuw op." "The backup on it ($(Tekst-Grootte $u.Grootte)) $waarom, so it goes away. Your files are still on this computer: in step $(Get-StapNr 'bestanden') you put them on again.")
+                    if ($u.Computer -and $u.Computer -ne $env:COMPUTERNAME) {
+                        # From ANOTHER computer: then these files are not here. Say it plainly.
+                        $wis += ' ' + (T "Je backup die erop staat ($(Tekst-Grootte $u.Grootte)) komt van een andere computer ($($u.Computer)) en $waarom. Die bestanden staan NIET op deze computer: als je doorgaat, ben je ze kwijt. Zet ze eerst ergens anders neer." "The backup on it ($(Tekst-Grootte $u.Grootte)) comes from another computer ($($u.Computer)) and $waarom. Those files are NOT on this computer: if you continue, you lose them. Put them somewhere else first.")
+                    } else {
+                        $wis += ' ' + (T "Je backup die erop staat ($(Tekst-Grootte $u.Grootte)) $waarom, dus die gaat weg. Je bestanden staan nog gewoon op deze computer: in stap $(Get-StapNr 'bestanden') zet je ze er opnieuw op." "The backup on it ($(Tekst-Grootte $u.Grootte)) $waarom, so it goes away. Your files are still on this computer: in step $(Get-StapNr 'bestanden') you put them on again.")
+                    }
+                }
+                if ($u.Oud) { $wis += ' ' + (T "Een oudere backup op deze computer ($($u.Oud.Pad)) laat ik staan." "An older backup on this computer ($($u.Oud.Pad)) I leave alone.") }
+            } elseif ($u.Oud) {
+                # No backup on the stick, but one was kept on this computer at an earlier attempt: offer to put it on.
+                $wanneer = $u.Oud.Datum.ToString('g')
+                if ((Test-PastOpStick ([int64]$stick.Size) $u.Oud.Grootte $n.BugOS) -and (Vraag (T "Op deze computer staat nog een backup van een eerdere poging ($wanneer, $(Tekst-Grootte $u.Oud.Grootte)), in $($u.Oud.Pad).`n`nZal ik die straks weer op de stick zetten? (Kies je Nee, dan blijft hij gewoon op deze computer staan.)" "This computer still holds a backup from an earlier attempt ($wanneer, $(Tekst-Grootte $u.Oud.Grootte)), in $($u.Oud.Pad).`n`nShall I put it back on the stick afterwards? (If you choose No, it simply stays on this computer.)"))) {
+                    $bewaar = $u.Oud.Pad
+                    $wis += ' ' + (T 'Je backup van de eerdere poging zet ik daarna op de stick.' 'Afterwards I put your backup from the earlier attempt on the stick.')
                 }
             }
             if (-not (Vraag ($wis + "`n`n" + (T 'Daarna is het een BugOS-stick die je in Windows gewoon kunt blijven gebruiken. Doorgaan?' 'After that it is a BugOS stick you can keep using in Windows. Continue?')))) { return }
@@ -4498,6 +4691,34 @@ if ($Taak -eq 'Zelftest') {
     Klopt (($velden -notcontains 'wifi') -and ($velden -notcontains 'printers') -and (@($json.uitgesloten) -contains '*node*') -and (@($json.niet_mee) -contains 'wifi') -and @($json.mappen).Count -eq 0 -and @($json.extra).Count -eq 1) "bugos-switch.json: zonder wifi en printers, met uitgesloten en niet_mee, geen vaste mappen, 1 extra map ($($velden -join ','))"
     Remove-Item -LiteralPath $doel2 -Recurse -Force -ErrorAction SilentlyContinue
 
+    Stap 'checking the copy afterwards'
+    # Test-Kopie: a file robocopy left out is copied once more; a file that cannot be read is reported, with its name
+    # in copy-log.txt (2026-12 review: files must never stay behind silently).
+    $kb = Join-Path $map 'Controle\bron'; $kk = Join-Path $map 'Controle\kopie'
+    New-Item -ItemType Directory -Force -Path (Join-Path $kb 'sub'), $kk | Out-Null
+    foreach ($n in @('a.bin', 'sub\b.bin', 'slot.bin')) { [System.IO.File]::WriteAllBytes((Join-Path $kb $n), (New-Object byte[] 1000)) }
+    Copy-Item -LiteralPath (Join-Path $kb 'a.bin') -Destination $kk
+    $script:CopyLog = Join-Path $map 'Controle\copy-log.txt'
+    $script:CloudMee = $true
+    $slot = [System.IO.File]::Open((Join-Path $kb 'slot.bin'), 'Open', 'Read', 'None')
+    try { $mist = Test-Kopie $kb $kk 'Controle' } finally { $slot.Dispose() }
+    $logTekst = if (Test-Path -LiteralPath $script:CopyLog) { [System.IO.File]::ReadAllText($script:CopyLog) } else { '' }
+    Klopt ($mist -eq 1 -and (Test-Path -LiteralPath (Join-Path $kk 'sub\b.bin')) -and $logTekst -match 'slot\.bin') "Test-Kopie: a missed file is copied after all, a locked one is reported in copy-log.txt ($mist)"
+    Klopt ((Test-Kopie $kb $kk 'Controle') -eq 0) 'Test-Kopie: once everything is there, nothing is missing'
+    $script:CopyLog = $null
+    # A chosen folder that is gone (a USB disk that is not connected) is reported, never skipped silently.
+    $weg = Join-Path $map 'NietAangesloten'
+    $doel3 = Join-Path $env:TEMP ('bugos-zelftest-doel3-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force -Path $doel3 | Out-Null
+    Start-Werk -TerugVars @('Deels') -Mee @{ ExtraMappen = @($proj, $weg); CloudMee = $true; Doel = "$doel3\"; NietMee = ($zesUit + @('wifi', 'printers', 'programmas')); Uitsluiten = @() } -Werk {
+        $null = Invoke-Meenemen $Mee.Doel $Voortgang
+        'klaar'
+    } -Klaar { param($staat) $script:Zt.Deels3 = @($staat.Terug['Deels']); $script:Zt.Fout8 = $staat.Fout }
+    Wacht-Werk 300000
+    $json3 = [System.IO.File]::ReadAllText((Join-Path $doel3 'BugOS-Switch\bugos-switch.json'), [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+    Klopt ((@($script:Zt.Deels3) -contains 'NietAangesloten') -and (@($json3.deels) -contains 'NietAangesloten') -and $json3.log -eq 'copy-log.txt' -and -not $script:Zt.Fout8) "a missing extra folder: in Deels and in bugos-switch.json, with copy-log.txt ($(@($script:Zt.Deels3) -join ',') $($script:Zt.Fout8))"
+    Remove-Item -LiteralPath $doel3 -Recurse -Force -ErrorAction SilentlyContinue
+
     Stap 'de pagina Kies wat meegaat'
     # De pagina zelf: hij opent, rekent (naast het venster) en de kaart zegt daarna een maat. Een vinkje uit telt meteen.
     Set-NietMee @(); Set-Uitsluiten @()
@@ -4558,7 +4779,7 @@ if ($Taak -eq 'Zelftest') {
         $teksten = New-Object 'System.Collections.Generic.List[string]'
         # Eerst een 'backup van een eerdere keer' op de nep-stick (zoals na 'Bestanden meenemen'), zodat we zien dat die
         # het maken van de stick overleeft (-Bewaar: zolang op de computer, daarna terug).
-        Clear-Stick $SchijfNummer
+        Clear-Stick $SchijfNummer -Test
         $oudDeel = New-Partition -DiskNumber $SchijfNummer -UseMaximumSize
         Format-Volume -Partition $oudDeel -FileSystem exFAT -NewFileSystemLabel 'USB-STICK' -Confirm:$false | Out-Null
         $oudLetter = Get-Letter $SchijfNummer $oudDeel.PartitionNumber
@@ -4593,6 +4814,29 @@ if ($Taak -eq 'Zelftest') {
         Klopt ($cfg -match 'root=live:LABEL=BUGOS ' -and $cfg -match "'BUGOS START'" -and [int][char]$cfg[0] -ne 0xFEFF) 'opstartdeel: grub.cfg voor de stick, zonder BOM'
         Klopt ((Get-Volume -DriveLetter $efi.Substring(0, 1)).FileSystemLabel -eq 'BUGOS START') 'opstartdeel heet BUGOS START'
         Remove-PartitionAccessPath -DiskNumber $SchijfNummer -PartitionNumber 1 -AccessPath $efi
+
+        Stap 'the backup is never lost'
+        # What would be lost is listed before the wipe: your own files, and what is still needed on that disk.
+        [System.IO.File]::WriteAllText((Join-Path $letter 'eigen.txt'), 'mine')
+        $o = Get-StickOverzicht $SchijfNummer @((Join-Path $letter 'eigen.txt'), 'C:\Windows')
+        Klopt ($o.Map -and $o.Andere -eq 1 -and @($o.Botst).Count -eq 1) "Get-StickOverzicht: the backup, 1 other file, and 1 needed place on the stick ($($o.Andere) $(@($o.Botst) -join ','))"
+        # An existing keep folder is never written over: safety stop, and nothing is erased.
+        $bestaat = Join-Path $env:TEMP ('bugos-zelftest-bestaat-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Force -Path $bestaat | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $bestaat 'heel.txt'), 'the full copy')
+        $fout = ''
+        try { [void](Write-BugOSStick $IsoPad $SchijfNummer { param($p, $t) } '' -Test -Bewaar $bestaat) } catch { $fout = $_.Exception.Message }
+        Klopt ($fout -ne '' -and (Test-Path -LiteralPath (Join-Path $letter 'eigen.txt')) -and (Test-Path -LiteralPath (Join-Path $bestaat 'heel.txt'))) "an existing keep folder: safety stop, the stick and the folder stay as they were ($fout)"
+        Remove-Item -LiteralPath $bestaat -Recurse -Force -ErrorAction SilentlyContinue
+        # A backup kept on this computer at an earlier attempt goes onto the new stick, and only then away here.
+        Remove-Item -LiteralPath (Join-Path $letter 'BugOS-Switch') -Recurse -Force
+        $eerder = Join-Path $env:TEMP ('bugos-zelftest-eerder-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Force -Path (Join-Path $eerder 'Documents') | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $eerder 'bugos-switch.json'), '{"versie":2}')
+        [System.IO.File]::WriteAllBytes((Join-Path $eerder 'Documents\eerder.bin'), (New-Object byte[] 4321))
+        $letter = Write-BugOSStick $IsoPad $SchijfNummer { param($p, $t) } '' -Test -Bewaar $eerder
+        $terug = Join-Path $letter 'BugOS-Switch\Documents\eerder.bin'
+        Klopt ((Test-Path -LiteralPath $terug) -and (Get-Item -LiteralPath $terug).Length -eq 4321 -and -not (Test-Path -LiteralPath $eerder)) 'a backup kept at an earlier attempt is on the new stick, and only then gone from the computer'
         Stap 'weer gewoon maken (beheerder-taak)'
         # Weer gewoon maken, als beheerder-taak zoals in het venster (voortgang via het bestand, het venster blijft bewegen).
         $disk = Get-Disk -Number $SchijfNummer

@@ -271,6 +271,11 @@ u = ob.cloud_uitslag(I)
 klopt(u and "3 bestanden" in u[0].tekst and "foto.jpg" in u[0].tekst and "onedrive.live.com" in u[0].tekst,
       "OneDrive: zegt hoeveel er niet meekwamen, welke, en waar ze zijn")
 klopt(ob.cloud_uitslag({"cloud": {"aantal": 3, "meegenomen": True}}) == [], "OneDrive: meegenomen = niets te zeggen")
+u = ob.windows_deels_uitslag({"deels": ["Pictures", "Thunderbird"], "log": "copy-log.txt"})
+klopt(len(u) == 1 and u[0].soort == ot.ZELF and "Thunderbird" in u[0].tekst and "copy-log.txt" in u[0].tekst,
+      f"Windows 'deels': BugOS says which parts did not fully reach the stick, and where the file list is ({u})")
+klopt(ob.windows_deels_uitslag({"deels": []}) == [] and ob.windows_deels_uitslag({}) == []
+      and ob.windows_deels_uitslag({"deels": "x"}) == [], "Windows 'deels': nothing (or junk) means nothing to say")
 
 # Firefox als Flatpak: het profiel staat in ~/.var/app/org.mozilla.firefox/.mozilla/firefox.
 FXF = THUIS / ".var" / "app" / "org.mozilla.firefox" / ".mozilla" / "firefox"

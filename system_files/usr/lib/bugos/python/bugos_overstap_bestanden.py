@@ -292,6 +292,22 @@ def zet_outlook(bron: Path, i: dict, documenten: Path) -> list[ot.Uitslag]:
         "Thunderbird on Windows: do that there, then bring your Thunderbird along.").format(b=ot._kort(namen, 3)))]
 
 
+# ======================================================= missed on Windows ===
+
+def windows_deels_uitslag(i: dict) -> list[ot.Uitslag]:
+    """What BugOS Switch could not put on the stick on Windows (the field `deels`): say which parts, and where the list
+    of files is. Without this, BugOS would report a full restore of a partial copy."""
+    namen = [ot.mapnaam(n) for n in (ot._tekst(v, 80) for v in ot._lijst(i.get("deels"))) if n]
+    if not namen:
+        return []
+    log = t(" De namen van die bestanden staan op de stick, in BugOS-Switch/copy-log.txt.",
+            " The names of those files are on the stick, in BugOS-Switch/copy-log.txt.") if i.get("log") else ""
+    return [ot.Uitslag("bestanden", ZELF, t(
+        "Op Windows konden een paar bestanden uit {m} niet op de stick. Die staan nog op je oude computer.{l}",
+        "On Windows, a few files from {m} could not go on the stick. They are still on your old computer.{l}").format(
+            m=ot._kort(namen, 4), l=log))]
+
+
 # ================================================================= OneDrive ===
 
 def cloud_uitslag(i: dict) -> list[ot.Uitslag]:
