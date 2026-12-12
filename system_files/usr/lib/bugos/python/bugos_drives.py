@@ -296,6 +296,29 @@ def _voeg_sleutels_toe(waarde: str, uit: set[str]) -> None:
             uit.add(f"{m.group(1).upper()}={_ontsnap_udev(m.group(2)).lower()}")
 
 
+def fstab_systeem_sleutels() -> set[str]:
+    """The keys (as fstab_sleutels) of the /etc/fstab lines whose mount point is BugOS itself: /, /var, /home, /boot.
+
+    Opening a drive goes through udisks, and udisks mounts a filesystem that fstab names at fstab's mount point. A
+    second disk with the same UUID as the system (a copied or cloned disk) was mounted read-only on top of / at
+    login (VM test 2026-12-12; Anaconda writes 'UUID=... / btrfs subvol=root,ro'). Programs kept running, but every
+    sandboxed service (rpm-ostreed, and the step that writes a prepared update at shutdown) then started in that
+    disk instead of BugOS and failed: updating was impossible. Such a filesystem is never 'a drive' to open."""
+    etc = Path(os.environ.get("BUGOS_ETC", "/etc"))
+    uit: set[str] = set()
+    try:
+        regels = (etc / "fstab").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return uit
+    for regel in regels:
+        d = regel.split("#", 1)[0].split()
+        if len(d) < 2 or not systeem_plek(_ontsnap(d[1])):
+            continue
+        for waarde in {d[0], _ontsnap(d[0])}:
+            _voeg_sleutels_toe(waarde, uit)
+    return uit
+
+
 def _ontsnap_udev(tekst: str) -> str:
     """udev schrijft een spatie in /dev/disk/by-label als \\x20: maak er weer gewone tekens van."""
     return re.sub(r"\\x([0-9a-fA-F]{2})", lambda m: chr(int(m.group(1), 16)), tekst)
@@ -356,6 +379,11 @@ def schijven(apparaten: list[dict] | None = None) -> list[Schijf]:
     """Alle schijven die je in Bestanden ziet (dus niet de schijf van BugOS zelf)."""
     apparaten = lees_lsblk() if apparaten is None else apparaten
     lijst: list[Schijf] = []
+    # Filesystems of BugOS itself: named in fstab with a system mount point, or with the UUID of something mounted
+    # there. A copy of the system disk has the same UUID; udisks would open it on top of / (fstab_systeem_sleutels).
+    fstab_systeem = fstab_systeem_sleutels()
+    systeem_uuids = {str(a.get("uuid")).lower() for station in apparaten for a in _alle(station)
+                     if a.get("uuid") and any(systeem_plek(m) for m in _plekken_van(a))}
     for station in apparaten:
         if station.get("type") not in ("disk", "rom"):
             continue  # geen loop-apparaten en dergelijke
@@ -406,6 +434,9 @@ def schijven(apparaten: list[dict] | None = None) -> list[Schijf]:
             plekken_ = _plekken_van(fs_deel)
             if any(systeem_plek(m) for m in plekken_):
                 continue  # hier staat BugOS zelf op
+            if not plekken_ and (fstab_noemt(fs_deel, fstab_systeem) or
+                                 str(fs_deel.get("uuid") or "").lower() in systeem_uuids):
+                continue  # a copy of the system disk, or a system filesystem from fstab: never open (see above)
             if soort == "intern" and not plekken_ and grootte < 10**9:
                 continue  # kleine verborgen stukjes van de fabrikant
             label = (fs_deel.get("label") or deel.get("label") or "").strip()

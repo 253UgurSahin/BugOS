@@ -444,6 +444,43 @@ proef = [sch.Schijf("/dev/sdx1", "Data", "intern", "/dev/sdx", "/dev/sdx1", fs="
          sch.Schijf("/dev/sdv", "Nieuw", "intern", "/dev/sdv", nieuw=True)]
 klopt(sch.auto_open_stappen(proef) == [["udisksctl", "mount", "-b", "/dev/sdx1", "--no-user-interaction"]],
       "bij het opstarten: alleen dichte schijven in de computer gaan vanzelf open (geen sticks, slot of nieuw)")
+# VM test 2026-12-12: a second disk with the same UUID as the system (a copied disk) was opened at login, and
+# udisks mounted it on top of / (fstab: 'UUID=... / btrfs subvol=root,ro'). Then no sandboxed service could start,
+# and updating was impossible. A filesystem of BugOS itself is never a drive to open, also not when fstab names it.
+import tempfile as _tf  # noqa: E402
+_etc = Path(_tf.mkdtemp())
+(_etc / "fstab").write_text("UUID=ED89A195-0000 / btrfs subvol=root,compress=zstd:1,ro 0 0\n"
+                            "UUID=ed89a195-0000 /var btrfs subvol=var 0 0\n"
+                            "LABEL=Spullen /var/mnt/spullen ext4 defaults 0 0\n"
+                            "UUID=abcd-1234 /boot ext4 defaults 1 2\n", encoding="utf-8")
+_oud_etc = os.environ.get("BUGOS_ETC")
+os.environ["BUGOS_ETC"] = str(_etc)
+_kloon = [
+    {"name": "vda", "path": "/dev/vda", "type": "disk", "size": 80 * 10**9, "rm": False, "hotplug": False,
+     "tran": None, "mountpoints": [None], "children": [
+         {"name": "vda3", "path": "/dev/vda3", "type": "part", "size": 79 * 10**9, "fstype": "btrfs",
+          "uuid": "ed89a195-0000", "mountpoints": ["/sysroot", "/var", "/var/home"]}]},
+    {"name": "vdb", "path": "/dev/vdb", "type": "disk", "size": 80 * 10**9, "rm": False, "hotplug": False,
+     "tran": None, "mountpoints": [None], "children": [
+         {"name": "vdb2", "path": "/dev/vdb2", "type": "part", "size": 10**9, "fstype": "ext4",
+          "uuid": "abcd-1234", "mountpoints": [None]},
+         {"name": "vdb3", "path": "/dev/vdb3", "type": "part", "size": 79 * 10**9, "fstype": "btrfs",
+          "uuid": "ed89a195-0000", "mountpoints": [None]}]},
+    {"name": "vdc", "path": "/dev/vdc", "type": "disk", "size": 500 * 10**9, "rm": False, "hotplug": False,
+     "tran": None, "mountpoints": [None], "children": [
+         {"name": "vdc1", "path": "/dev/vdc1", "type": "part", "size": 500 * 10**9, "fstype": "ext4",
+          "uuid": "1111-2222", "label": "Spullen", "mountpoints": [None]}]},
+]
+_kl = sch.schijven(_kloon)
+_kl_per = {x.apparaat: x for x in _kl}
+klopt("/dev/vdb3" not in _kl_per and "/dev/vdb2" not in _kl_per,
+      f"copied system disk: a filesystem with the system's UUID, or that fstab mounts on /boot, is not a drive ({sorted(_kl_per)})")
+klopt("/dev/vdc1" in _kl_per and sch.auto_open_stappen(_kl) == [["udisksctl", "mount", "-b", "/dev/vdc1", "--no-user-interaction"]],
+      "copied system disk: a normal second disk (also one fstab mounts under /var/mnt) still opens at login, the copy never")
+if _oud_etc is None:
+    os.environ.pop("BUGOS_ETC", None)
+else:
+    os.environ["BUGOS_ETC"] = _oud_etc
 klopt(per["/dev/sda1"].naam == "Data" and per["/dev/sda1"].soort == "intern" and per["/dev/sda1"].vrij == 612000000000,
       "schijven: tweede schijf in de computer, open, met vrije ruimte")
 klopt(per["/dev/sdb1"].soort == "stick" and per["/dev/sdb1"].wortel == "/run/media/bugie/BUGIE" and per["/dev/sdb1"].los,

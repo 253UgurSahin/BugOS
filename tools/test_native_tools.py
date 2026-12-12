@@ -451,6 +451,9 @@ _stations = {x.station for x in venster.lijst_schijven}
 klopt(not _stations & {"/dev/nvme1n1", "/dev/sdc", "/dev/sdh", "/dev/sdd"} and "/dev/sdb" in _stations,
       f"wissen: de schijf van BugOS, de live-stick (ook als schijf) en /sysroot staan niet eens in Bestanden "
       f"({sorted(_stations)})")
+# The second disk of the system btrfs has the system's UUID: opening it would make udisks mount the system on top of
+# / (VM test 2026-12-12, a copied disk). So it is not in Files at all, like the system disk itself.
+klopt("/dev/sde" not in _stations, f"the second disk of the system btrfs (the same UUID) is not in Files ({sorted(_stations)})")
 _per_station = {}
 for _x in venster.lijst_schijven:
     _per_station.setdefault(_x.station, _x)
@@ -458,8 +461,10 @@ _d = next((x for x in venster.lijst_schijven if x.naam == "Data"), None)
 _w = next((x for x in venster.lijst_schijven if x.naam == "Windows"), None)
 klopt(_d is not None and _w is not None and bfs.wisbare_interne_schijf(_d) and not bfs.wisbare_interne_schijf(_w),
       "review 8: de dataschijf (D:) mag gewist worden, de schijf waar Windows van opstart niet")
-_waarom = {s: bfs.wis_bezwaar(_per_station[f"/dev/{s}"]) for s in ("sdb", "sdn", "nvme0n1", "sde", "sdi", "sdj", "sdk",
+_waarom = {s: bfs.wis_bezwaar(_per_station[f"/dev/{s}"]) for s in ("sdb", "sdn", "nvme0n1", "sdi", "sdj", "sdk",
                                                                      "sdq", "sdl", "sdm", "sdo")}
+# (sde is not in Files any more, see above; asked anyway, it is still 'in use by the system')
+_waarom["sde"] = bfs.wis_bezwaar(bd.Schijf("/dev/sde1", "fedora", "intern", "/dev/sde", "/dev/sde1"))
 klopt(_waarom["sdb"] == "" and _waarom["sdn"] == "", f"wissen: de oude D: en een open versleutelde schijf mogen ({_waarom})")
 klopt("opstart" in _waarom["nvme0n1"] and "gebruik door het systeem" in _waarom["sde"]
       and "opstart-vlag" in _waarom["sdi"] and "gebruik door het systeem" in _waarom["sdj"]
@@ -479,7 +484,7 @@ klopt(bfs.los_in_gebruik(_stick)
       "wissen: de stick waar BugOS van draait, kun je ook als stick niet leegmaken")
 klopt("Leegmaken (alles wissen)…" in [a.text() for a in venster.schijf_menu(_d).actions()]
       and not any("Leegmaken (alles wissen)…" in [a.text() for a in venster.schijf_menu(_per_station[f"/dev/{s}"]).actions()]
-                  for s in ("nvme0n1", "sde", "sdi", "sdj", "sdk", "sdl", "sdm", "sdo")),
+                  for s in ("nvme0n1", "sdi", "sdj", "sdk", "sdl", "sdm", "sdo")),
       "review 8: alleen een schijf die mag, heeft 'Leegmaken (alles wissen)…' in zijn menu")
 _gezien.clear()
 _beheerd: list = []
@@ -492,8 +497,9 @@ klopt(not _beheerd and _gezien and "500 GB" in _gezien[-1].uitleg.text() and "'D
       "review 8: wissen vraagt eerst, met de naam en de grootte; Enter = Annuleren; Annuleren wist niets")
 _gezien.clear()
 bugos_shell.VraagDialoog.exec = lambda self: (_gezien.append(self), QDialog.DialogCode.Accepted)[1]
-for _s in ("nvme0n1", "sde", "sdi", "sdj", "sdk", "sdl", "sdm", "sdo"):
-    venster.wis_interne_schijf(_per_station[f"/dev/{_s}"])
+for _x in [_per_station[f"/dev/{_s}"] for _s in ("nvme0n1", "sdi", "sdj", "sdk", "sdl", "sdm", "sdo")] + [
+        bd.Schijf("/dev/sde1", "fedora", "intern", "/dev/sde", "/dev/sde1")]:
+    venster.wis_interne_schijf(_x)
 klopt(not _beheerd and not _gezien, "wissen: een schijf die niet mag, krijgt niet eens de vraag (en er gebeurt niets)")
 venster.wis_interne_schijf(_d)
 venster.wis_interne_schijf(_per_station["/dev/sdn"])
