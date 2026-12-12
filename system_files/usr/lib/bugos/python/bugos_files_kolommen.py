@@ -2,8 +2,8 @@
 next column to the right of it, so the whole path stands side by side instead of in tabs. At the end, a preview of
 the chosen file.
 
-An option next to the tiles (the two buttons at the top right of the window); the tiles stay the default. The choice
-is kept in ~/.config/bugos/bestanden-weergave ("tegels" or "kolommen").
+An option next to the tiles and the list (the buttons at the top right of the window); the tiles stay the default.
+The choice is kept in ~/.config/bugos/bestanden-weergave ("tegels", "details" or "kolommen").
 
 The columns show the same model as the tiles (the Sorteerder over a QFileSystemModel): sorting and searching work the
 same, and every action (open, copy, rename, delete, the right-click menu) goes through the window's own code via
@@ -50,7 +50,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-WEERGAVEN = ("tegels", "kolommen")
+WEERGAVEN = ("tegels", "details", "kolommen")   # details: the list view (bugos_files_details)
 BEELDEN = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".svg", ".heic", ".avif", ".tif", ".tiff"}
 
 
@@ -59,7 +59,7 @@ def _weergave_pad() -> Path:
 
 
 def lees_weergave() -> str:
-    """'tegels' (the default) or 'kolommen'."""
+    """'tegels' (the default), 'details' (the list) or 'kolommen'."""
     try:
         w = _weergave_pad().read_text(encoding="utf-8").strip()
     except OSError:

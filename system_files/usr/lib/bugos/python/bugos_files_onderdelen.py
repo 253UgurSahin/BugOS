@@ -6,10 +6,50 @@ USB-stick of schijf, en de gekleurde stipjes bij de ruimtebalk.
 
 from __future__ import annotations
 
-from bugos_ui import K, Knop, Zoekveld, label, lijn_icoon, ronde_knop, schaal_css, t
+from bugos_ui import K, Knop, Zoekveld, label, lijn_icoon, px, ronde_knop, schaal_css, t
 from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QWidget
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QStyledItemDelegate, QWidget
+
+# A second, small text at the right of a sidebar row: the size of a drive ('83 GB'), so two drives with almost the
+# same name can be told apart at a glance.
+EXTRA_ROL = int(Qt.ItemDataRole.UserRole) + 20
+
+
+class ZijbalkTekenaar(QStyledItemDelegate):
+    """Draws a sidebar row the normal way (the style of the sidebar), plus its EXTRA_ROL text in grey at the right.
+    A long name is shortened first, so it never runs into that text."""
+
+    def _extra_font(self, basis: QFont) -> QFont:
+        f = QFont(basis)
+        f.setPixelSize(px(12))
+        f.setWeight(QFont.Weight.Normal)
+        return f
+
+    def initStyleOption(self, optie, index) -> None:  # noqa: N802
+        super().initStyleOption(optie, index)
+        extra = index.data(EXTRA_ROL)
+        if not extra:
+            return
+        ruimte_extra = QFontMetrics(self._extra_font(optie.font)).horizontalAdvance(extra) + px(14)
+        # the row's padding (10 px on both sides), the icon (18) and the gap after it
+        beschikbaar = optie.rect.width() - 20 - 18 - 8 - ruimte_extra
+        if beschikbaar > 20:
+            f = QFont(optie.font)
+            f.setWeight(QFont.Weight.DemiBold)   # measured bold: the chosen row is drawn bold
+            optie.text = QFontMetrics(f).elidedText(optie.text, Qt.TextElideMode.ElideRight, beschikbaar)
+
+    def paint(self, p: QPainter, optie, index) -> None:
+        super().paint(p, optie, index)
+        extra = index.data(EXTRA_ROL)
+        if not extra:
+            return
+        p.save()
+        p.setFont(self._extra_font(optie.font))
+        p.setPen(QColor(K["tekst3"]))
+        p.drawText(QRectF(optie.rect).adjusted(0, 0, -12, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
+                   extra)
+        p.restore()
 
 
 class RechtsKlik(QObject):

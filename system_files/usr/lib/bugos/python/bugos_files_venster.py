@@ -17,11 +17,12 @@ from bugos_drives import Schijf, mooie_maat
 from bugos_files_plekken import PAD_ROL, bijzondere_mappen, schijf_van, thuis, vrije_ruimte, zit_in
 from bugos_files_acties import Klus
 from bugos_files_tegels import Sorteerder, TegelTekenaar, Voorbeelden, teken_map
-from bugos_files_onderdelen import RechtsKlik, Zoekbalk, stijl
+from bugos_files_onderdelen import RechtsKlik, ZijbalkTekenaar, Zoekbalk, stijl
 from bugos_files_navigeren import Navigeren
 from bugos_files_bewerken import Bewerken, eigen_opener, laat_klembord_los
 from bugos_files_computer import Computer
 from bugos_files_kolommen import Kolommen, bewaar_weergave, kolom_uitleg, lees_weergave
+from bugos_files_details import Details, details_uitleg
 from bugos_files_schijven import Schijven
 from PySide6.QtCore import QDir, QEvent, QPoint, QRect, QRectF, QSize, Qt, QThreadPool, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QKeySequence, QPainter, QPixmap, QShortcut, QStandardItemModel
@@ -32,6 +33,10 @@ from PySide6.QtWidgets import (
 
 
 # ================================================================ venster ===
+
+# The view buttons at the top right, in their order on screen: tiles, list, columns.
+WEERGAVE_KNOPPEN = ("tegels", "details", "kolommen")
+
 
 def leeg_plaatje(icoon: str, map_: bool, dpr: float = 1.0) -> QPixmap:
     """Het plaatje boven 'Deze map is leeg': een zachte cirkel met een grote map (of een prullenbak, een vergrootglas)."""
@@ -85,16 +90,22 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
 
         # --- links: plekken, USB-sticks en de prullenbak (de zijbalk komt van de schil)
         self.zijbalk = self.nav
+        self.zijbalk.setItemDelegate(ZijbalkTekenaar(self.zijbalk))   # the size of each drive at the right
         self.zijbalk.itemClicked.connect(self.zijbalk_klik)
         # Ook met Enter (toetsenbord) (U511). KDE's 'enkele klik opent' geeft bij een klik óók itemActivated: dan maar één keer.
         self.zijbalk.itemActivated.connect(lambda it: None if self._net_geklikt(it) else self.zijbalk_klik(it))
         self.zijbalk.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.zijbalk.customContextMenuRequested.connect(self.zijbalk_menu)
+        # At the bottom: Storage (your drives, how the space is used and what takes up the most: the page that was
+        # called 'This computer') and the trash.
         self.bak_lijst = Zijbalk()
+        self.bak_lijst.voeg_toe("lijn:taart", t("Opslag", "Storage"), "computer").setToolTip(
+            t("Je schijven, hoeveel ruimte er vrij is en wat de meeste ruimte inneemt",
+              "Your drives, how much space is free and what takes up the most space"))
         self.bak_lijst.voeg_toe("lijn:prullenbak", t("Prullenbak", "Trash"), "prullenbak")
-        self.bak_lijst.setFixedHeight(48)
-        self.bak_lijst.itemClicked.connect(lambda _it: self.open_prullenbak())
-        self.bak_lijst.itemActivated.connect(lambda it: None if self._net_geklikt(it) else self.open_prullenbak())   # (U511)
+        self.bak_lijst.setFixedHeight(2 * (px(34) + 2) + 14)
+        self.bak_lijst.itemClicked.connect(self.onder_klik)
+        self.bak_lijst.itemActivated.connect(lambda it: None if self._net_geklikt(it) else self.onder_klik(it))   # (U511)
         self.bak_lijst.itemClicked.connect(self._geklikt)
         self.zijbalk.itemClicked.connect(self._geklikt)
         self.onder.addWidget(self.bak_lijst)
@@ -158,19 +169,22 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
             k.setToolTip(k.toolTip() or k.text())
             self.rechts.addWidget(k)
         self.plak_knop.hide()
-        # Tiles or columns (like the Finder on a Mac), at the far right. Tiles are the default.
+        # Tiles, a list (like the details view of Windows) or columns (like the Finder on a Mac), at the far right.
+        # Tiles are the default.
         from bugos_ui import lijn_icoon
         from bugos_widgets import Segment
-        self.kolom_modus = lees_weergave() == "kolommen"
-        self.weergave_keuze = Segment(["", ""], 1 if self.kolom_modus else 0, t("Weergave", "View"))
+        self.modus = lees_weergave()
+        self.weergave_keuze = Segment(["", "", ""], WEERGAVE_KNOPPEN.index(self.modus), t("Weergave", "View"))
         self.weergave_keuze.setObjectName("segment")
-        for k, ic, tip in zip(self.weergave_keuze.knoppen, ("apps", "kolommen"), kolom_uitleg()):
+        tegels_tip, kolommen_tip = kolom_uitleg()
+        for k, ic, tip in zip(self.weergave_keuze.knoppen, ("apps", "lijst", "kolommen"),
+                              (tegels_tip, details_uitleg(), kolommen_tip)):
             k.setIcon(lijn_icoon(ic, "tekst2", 18, gekozen="tekst"))
             k.setIconSize(QSize(18, 18))
             k.setToolTip(tip)
             k.setAccessibleName(tip)
             k.setFixedSize(px(34), HOOGTE - 4)
-        self.weergave_keuze.gekozen.connect(lambda i: self.zet_weergave("kolommen" if i == 1 else "tegels"))
+        self.weergave_keuze.gekozen.connect(lambda i: self.zet_weergave(WEERGAVE_KNOPPEN[i]))
         self.rechts.addWidget(self.weergave_keuze)
         # Everything else is in the ≡ menu, with its shortcut.
         self.app_menu.aboutToShow.connect(self.vul_app_menu)
@@ -232,6 +246,18 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         self.kolommen.clicked.connect(self._muis_gedrukt)
         self.kolommen.menu_gevraagd.connect(lambda punt: self.menu(punt))
         self.kolommen.map_gekozen.connect(self.kolom_map)
+
+        # The list (details): the same model, and every action through the same code, like the columns.
+        self.details = Details(self.voorbeelden)
+        self.details.setModel(self.sorteer)
+        self.details.selectionModel().selectionChanged.connect(lambda *_: self.ververs_staat())
+        self.details.activated.connect(self.geactiveerd)
+        self.details.pressed.connect(self._muis_gedrukt)
+        self.details.clicked.connect(self._muis_gedrukt)
+        self.details.customContextMenuRequested.connect(lambda punt: self.menu(punt, toetsenbord=True))
+        self.details.sorteer_gevraagd.connect(self.sorteer_kolom)
+        self.rechts_klik.volg(self.details.viewport())
+        self.details.viewport().installEventFilter(self)   # dropping files on it (see eventFilter)
         self.model.directoryLoaded.connect(lambda _p: self.ververs_staat())
         self.sorteer.rowsInserted.connect(lambda *_: self.ververs_staat())
         self.sorteer.rowsRemoved.connect(lambda *_: self.ververs_staat())
@@ -276,6 +302,7 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         self.stapel = QStackedWidget()
         self.stapel.addWidget(self.lijst)
         self.stapel.addWidget(self.kolommen)
+        self.stapel.addWidget(self.details)
         self.stapel.addWidget(self.leeg)
         self.stapel.addWidget(self.computer)
         rechts.addWidget(self.stapel, 1)
@@ -388,6 +415,7 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         onder = balk.sizeHint().height() + 28 if not balk.isHidden() else 0
         if self.lijst.viewportMargins().bottom() != onder:
             self.lijst.setViewportMargins(0, 0, 0, onder)
+        self.details.zet_onder(onder)
         balk.plaats(QRect(self.stapel.mapTo(self, QPoint(0, 0)), self.stapel.size()))
 
     def closeEvent(self, e) -> None:  # noqa: N802
@@ -476,7 +504,7 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         actie(t("Verborgen bestanden tonen", "Show hidden files"), self.wissel_verborgen, "Ctrl+H", True, self.verborgen)
         actie(t("Vernieuwen", "Refresh"), self.ververs, "F5")
         m.addSeparator()
-        actie(t("Deze computer", "This computer"), self.open_computer)
+        actie(t("Opslag", "Storage"), self.open_computer)
         actie(t("Prullenbak", "Trash"), self.open_prullenbak)
 
     def event(self, e) -> bool:
@@ -489,7 +517,7 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
             QTimer.singleShot(0, self.pad_passend)
             return False
         if e.type() in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop) and \
-                ding in (self.lijst.viewport(), self.leeg):
+                ding in (self.lijst.viewport(), self.details.viewport(), self.leeg):
             if self.slepen(e, ding):
                 return True
             if e.type() != QEvent.Type.DragMove:
@@ -527,6 +555,13 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
             filter_ |= QDir.Filter.Hidden
         self.model.setFilter(filter_)
 
+    def onder_klik(self, item) -> None:
+        """Storage or Trash, at the bottom of the sidebar."""
+        if (item.data(Qt.ItemDataRole.UserRole) or "") == "computer":
+            self.open_computer()
+        else:
+            self.open_prullenbak()
+
     def _muis_gedrukt(self, _index) -> None:
         import time as _tijd
         self._laatste_muis = _tijd.monotonic()
@@ -542,19 +577,26 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         return vorige[0] == id(item) and _tijd.monotonic() - vorige[1] < 0.5
 
     def weergave(self):
-        """The view that shows the folder now: the columns (when chosen, in a folder) or the tiles (also always in
-        the trash)."""
-        if getattr(self, "kolom_modus", False) and not self.in_prullenbak and not self.in_computer:
-            return self.kolommen
+        """The view that shows the folder now: the list or the columns (when chosen, in a folder) or the tiles (also
+        always in the trash)."""
+        if not self.in_prullenbak and not self.in_computer:
+            modus = getattr(self, "modus", "tegels")
+            if modus == "kolommen":
+                return self.kolommen
+            if modus == "details":
+                return self.details
         return self.lijst
 
     def zet_weergave(self, weergave: str) -> None:
-        """Tiles or columns (the two buttons at the top right); kept for the next window."""
-        self.kolom_modus = weergave == "kolommen"
+        """Tiles, list or columns (the three buttons at the top right); kept for the next window."""
+        if weergave not in WEERGAVE_KNOPPEN:
+            return
+        self.modus = weergave
         bewaar_weergave(weergave)
-        self.weergave_keuze.zet(1 if self.kolom_modus else 0)
+        self.weergave_keuze.zet(WEERGAVE_KNOPPEN.index(weergave))
         self.lijst.clearSelection()
         self.kolommen.clearSelection()
+        self.details.clearSelection()
         self._kolom_pad = None
         self.bouw_pad()
         self.ververs_staat()

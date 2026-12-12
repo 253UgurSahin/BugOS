@@ -1,4 +1,5 @@
-"""BugOS Bestanden: de pagina 'Deze computer'.
+"""BugOS Bestanden: the page 'Storage' (it was called 'This computer' and sat among the drives in the sidebar; now it
+is at the bottom of the sidebar next to the trash, and the sidebar itself lists every drive with its size).
 
 Like 'This PC' in Windows: first every drive (BugOS itself, other drives in the computer, USB sticks) with how
 much is free. Below that, what fills the space on BugOS (Pictures, Videos, ...), a 'Free up space' button, and the

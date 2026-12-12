@@ -721,9 +721,35 @@ nep_bestand.write_text(json.dumps({"blockdevices": [
 os.environ["BUGOS_LSBLK"] = str(nep_bestand)
 venster.vul_zijbalk()
 klopt([x.naam for x in venster.lijst_schijven] == ["Stick van Bugie"], "venster: de stick staat in de zijbalk")
+# The sidebar shows each drive with its size at the right, starting with the system drive; 'Deze computer' is no
+# longer one of the drives: it is 'Opslag' at the bottom, next to the trash.
+from bugos_files_onderdelen import EXTRA_ROL  # noqa: E402
+
+_z = {venster.zijbalk.item(i).data(Qt.ItemDataRole.UserRole): venster.zijbalk.item(i)
+      for i in range(venster.zijbalk.count())}
+_stick_item = _z.get("schijf:/dev/sdx1")
+klopt("systeem" in _z and _z["systeem"].text() == "Systeemschijf" and bool(_z["systeem"].data(EXTRA_ROL))
+      and _stick_item is not None and _stick_item.data(EXTRA_ROL) == "16 GB" and "computer" not in _z,
+      f"zijbalk: Systeemschijf and the stick, each with its size ({_stick_item.data(EXTRA_ROL) if _stick_item else None}); "
+      "no 'Deze computer' among the drives")
+klopt([venster.bak_lijst.item(i).text() for i in range(venster.bak_lijst.count())] == ["Opslag", "Prullenbak"],
+      "zijbalk: Opslag and Prullenbak at the bottom")
+venster.zijbalk_klik(_z["systeem"])
+klopt(venster.huidig == Path("/") and [it.data(Qt.ItemDataRole.UserRole) for it in venster.zijbalk.selectedItems()]
+      == ["systeem"], "zijbalk: the system drive opens the top of the computer, and lights up there")
+venster.onder_klik(venster.bak_lijst.item(0))
+klopt(venster.in_computer and [it.text() for it in venster.bak_lijst.selectedItems()] == ["Opslag"],
+      "zijbalk: Opslag at the bottom opens the storage page and lights up")
+venster.onder_klik(venster.bak_lijst.item(1))
+klopt(venster.in_prullenbak and [it.text() for it in venster.bak_lijst.selectedItems()] == ["Prullenbak"],
+      "zijbalk: Prullenbak at the bottom still opens the trash")
+from PySide6.QtCore import QEventLoop as _QEL, QTimer as _QT  # noqa: E402
 venster.open_computer()
+_lus0 = _QEL()   # a real event loop: the storage page made above is really deleted (deleteLater) by now
+_QT.singleShot(100, _lus0.quit)
+_lus0.exec()
 klopt(venster.in_computer and venster.stapel.currentWidget() is venster.computer
-      and venster.plek_naam() == "Deze computer", "Deze computer: de pagina opent")
+      and venster.plek_naam() == "Opslag", "Opslag (was Deze computer): de pagina opent")
 tegels = [x for x in venster.computer.widget().findChildren(b.SchijfRij) if x.property("systeem") != "true"]
 klopt(len(tegels) == 1 and tegels[0].uitwerp_knop is not None and tegels[0].meer is not None,
       "Deze computer: de stick, met 'Veilig verwijderen' en een knop voor meer")
@@ -1076,7 +1102,7 @@ venster.open_computer()
 _t_pc = venster.windowTitle()
 venster.ga_naar(_c)
 klopt((_t_thuis, _t_bak, _t_pc, venster.windowTitle()) ==
-      ("Thuis - Bestanden", "Prullenbak - Bestanden", "Deze computer - Bestanden", "c-test - Bestanden"),
+      ("Thuis - Bestanden", "Prullenbak - Bestanden", "Opslag - Bestanden", "c-test - Bestanden"),
       f"C-06: vensternamen ({_t_thuis!r}, {_t_bak!r}, {_t_pc!r}, {venster.windowTitle()!r})")
 # C-08: na een vraag staat de focus weer op de tegels (niet op 'Thuis' in het pad).
 import bugos_shell  # noqa: E402
@@ -1198,10 +1224,74 @@ for _ in range(50):
     app.processEvents()
 klopt(venster.stapel.currentWidget() is venster.lijst and venster.weergave_keuze.nummer() == 0,
       "view: tiles by default")
+# List view (like the details view of the Windows Explorer): the second button. Name, Date modified, Type, Size.
+_kfile = TMP / "thuis" / ".config" / "bugos" / "bestanden-weergave"
+(docs / "groot.bin").write_bytes(b"x" * 300_000)
+(docs / "klein.txt").write_text("x")
 venster.weergave_keuze.knoppen[1].click()
+_eind_d = __import__("time").monotonic() + 10
+while __import__("time").monotonic() < _eind_d and venster.sorteer.rowCount(venster.details.rootIndex()) < 4:
+    app.processEvents()
+for _ in range(30):
+    app.processEvents()
+klopt(venster.stapel.currentWidget() is venster.details and venster.weergave() is venster.details
+      and _kfile.read_text().strip() == "details", "list view: the second button shows the list and keeps the choice")
+_kop = venster.details.header()
+klopt([venster.sorteer.headerData(_kop.logicalIndex(i), Qt.Orientation.Horizontal) for i in range(_kop.count())]
+      == ["Naam", "Gewijzigd", "Soort", "Grootte"], "list view: the columns are Naam, Gewijzigd, Soort, Grootte")
+
+
+def _details_rijen() -> list[str]:
+    _w = venster.details.rootIndex()
+    return [Path(venster.sorteer.index(i, 0, _w).data(PAD_ROL) or "").name for i in range(venster.sorteer.rowCount(_w))]
+
+
+def _cel(naam: str, kolom: int) -> str:
+    _w = venster.details.rootIndex()
+    for i in range(venster.sorteer.rowCount(_w)):
+        if Path(venster.sorteer.index(i, 0, _w).data(PAD_ROL) or "").name == naam:
+            return venster.sorteer.index(i, kolom, _w).data() or ""
+    return "?"
+
+
+from bugos_files_plekken import PAD_ROL  # noqa: E402
+
+klopt(_cel("groot.bin", 1) == "300 kB" and _cel("map", 1) == "" and _cel("map", 2) == "Bestandsmap"
+      and _cel("klein.txt", 3) != "", f"list view: size in BugOS units, no size for a folder, folders are "
+      f"'Bestandsmap' ({_cel('groot.bin', 1)!r}, {_cel('map', 2)!r}, {_cel('klein.txt', 3)!r})")
+_kop.sectionClicked.emit(1)   # Size
+for _ in range(20):
+    app.processEvents()
+_r = _details_rijen()
+klopt(venster.sorteer.sleutel == "grootte" and _r[0] == "map" and _r.index("groot.bin") < _r.index("klein.txt")
+      and _kop.sortIndicatorSection() == 1, f"list view: a click on Grootte sorts the biggest first, folders stay in "
+      f"front ({_r})")
+_kop.sectionClicked.emit(1)   # Size again: the other way round
+for _ in range(20):
+    app.processEvents()
+_r = _details_rijen()
+klopt(venster.sorteer.omgekeerd and _r[0] == "map" and _r.index("klein.txt") < _r.index("groot.bin"),
+      f"list view: a second click turns the order around, folders still in front ({_r})")
+_kop.sectionClicked.emit(0)   # back to the name, A to Z
+for _ in range(20):
+    app.processEvents()
+klopt(venster.sorteer.sleutel == "naam" and not venster.sorteer.omgekeerd and _kop.sortIndicatorSection() == 0,
+      "list view: a click on Naam sorts on the name again, A to Z")
+venster.selecteer(docs / "groot.bin")
+for _ in range(20):
+    app.processEvents()
+_gr_idx = venster.details.currentIndex()
+_gr_rect = venster.details.visualRect(venster.sorteer.index(_gr_idx.row(), 3, _gr_idx.parent()))
+klopt(venster.gekozen() == [docs / "groot.bin"], f"list view: choosing a file chooses it once ({venster.gekozen()})")
+_m_d = venster.maak_menu(_gr_rect.center())   # right-click in the Date column of that row
+klopt("Naam wijzigen" in _teksten(_m_d) and venster.gekozen() == [docs / "groot.bin"],
+      f"list view: right-click anywhere on a row gives the menu of that file ({_teksten(_m_d)})")
+venster.sorteer_op("datum")
+klopt(_kop.sortIndicatorSection() == 3, "list view: 'Sorteren op > Gewijzigd' moves the arrow to that column")
+venster.sorteer_op("naam")
+venster.weergave_keuze.knoppen[2].click()
 for _ in range(50):
     app.processEvents()
-_kfile = TMP / "thuis" / ".config" / "bugos" / "bestanden-weergave"
 klopt(venster.stapel.currentWidget() is venster.kolommen and _kfile.read_text().strip() == "kolommen",
       "view: the columns button shows the columns and keeps the choice")
 klopt(venster.kolommen.rootIndex().data(PAD_ROL) == str(docs), "columns: the first column is the open folder")

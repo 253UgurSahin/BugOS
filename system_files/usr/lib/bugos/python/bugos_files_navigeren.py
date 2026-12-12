@@ -14,9 +14,10 @@ import os
 from pathlib import Path
 
 from bugos_ui import lijn_icoon, platte_tip, px, t
-from bugos_drives import Schijf, schijven
-from bugos_files_plekken import (HERKOMST_ROL, INFO_ROL, PAD_ROL, plek_namen, plekken, schijf_van, thuis, vastgezet,
-                                 zet_vast, zit_in)
+from bugos_drives import Schijf, mooie_maat, schijven
+from bugos_files_onderdelen import EXTRA_ROL
+from bugos_files_plekken import (HERKOMST_ROL, INFO_ROL, PAD_ROL, eigen_ruimte, plek_namen, plekken, schijf_van, thuis,
+                                 vastgezet, zet_vast, zit_in)
 from bugos_files_acties import prullenbak_inhoud
 from PySide6.QtCore import QModelIndex, Qt
 from PySide6.QtGui import QFontMetrics, QStandardItem
@@ -131,13 +132,14 @@ class Navigeren:
 
     # ------------------------------------------------------------ zijbalk
     def vul_zijbalk(self) -> None:
-        """Vaste plekken, then 'Quick access' (folders you pinned), and 'Schijven': Deze computer, USB-sticks en andere
-        schijven."""
+        """Vaste plekken, then 'Quick access' (folders you pinned), and 'Drives': the system drive, then USB sticks and
+        other drives, each with its size at the right (so two drives with almost the same name can be told apart)."""
         oud, lijst = self.lijst_schijven, schijven()
         self.lijst_schijven = lijst
         vast = vastgezet()
-        sleutels = ([f"plek:{p[0]}:{p[1]}" for p in plekken()] + [f"vast:{p}" for p in vast]
-                    + [f"{x.apparaat}|{x.naam}|{x.wortel}|{x.op_slot}" for x in lijst])
+        totaal, vrij = eigen_ruimte()
+        sleutels = ([f"plek:{p[0]}:{p[1]}" for p in plekken()] + [f"vast:{p}" for p in vast] + [f"systeem|{totaal}"]
+                    + [f"{x.apparaat}|{x.naam}|{x.wortel}|{x.op_slot}|{x.grootte}" for x in lijst])
         if getattr(self, "_zijbalk_sleutels", None) == sleutels:
             return
         self._zijbalk_sleutels = sleutels
@@ -157,10 +159,20 @@ class Navigeren:
                 item = self.zijbalk.voeg_toe("lijn:map", pad.name or str(pad), f"vast:{pad}")
                 item.setToolTip(str(pad))
         self.zijbalk.voeg_kop(t("Schijven", "Drives"))
-        self.zijbalk.voeg_toe("lijn:laptop", t("Deze computer", "This computer"), "computer")
+        # The drive BugOS itself is on (C: in Windows). 'This computer' (how the space is used) is now 'Storage', at
+        # the bottom of the sidebar next to the trash: here are only the drives themselves.
+        item = self.zijbalk.voeg_toe("lijn:opslag", t("Systeemschijf", "System drive"), "systeem")
+        if totaal:
+            item.setData(EXTRA_ROL, mooie_maat(totaal))
+            item.setToolTip(platte_tip(t(f"BugOS, je apps en je eigen bestanden. {mooie_maat(vrij)} vrij van "
+                                         f"{mooie_maat(totaal)}.", f"BugOS, your apps and your own files. "
+                                         f"{mooie_maat(vrij)} free of {mooie_maat(totaal)}.")))
         for x in lijst:
             item = self.zijbalk.voeg_toe(f"lijn:{'slot' if x.op_slot else x.icoon}", x.naam, f"schijf:{x.apparaat}")
             item.setToolTip(platte_tip(self.schijf_uitleg(x)))
+            maat = mooie_maat(x.grootte) if x.grootte else ""
+            if maat and maat not in x.naam:   # 'USB stick (16 GB)' already says it
+                item.setData(EXTRA_ROL, maat)
         self.markeer_zijbalk()
         if self.in_computer:
             self.vul_computer()
@@ -171,10 +183,10 @@ class Navigeren:
         self.zijbalk.clearSelection()
         self.bak_lijst.clearSelection()
         if self.in_prullenbak:
-            self.bak_lijst.setCurrentRow(0)
+            self.bak_lijst.kies("prullenbak")
             return
         if self.in_computer:
-            self.zijbalk.kies("computer")
+            self.bak_lijst.kies("computer")
             return
         beste, lengte = "", -1
         for sleutel, _n, _i, pad in plekken():
@@ -186,6 +198,8 @@ class Navigeren:
         for pad in vastgezet():   # a pinned folder (or a folder in it): that one lights up, like in Windows
             if (self.huidig == pad or zit_in(self.huidig, pad)) and len(str(pad)) > lengte:
                 beste, lengte = f"vast:{pad}", len(str(pad))
+        if not beste:
+            beste = "systeem"   # somewhere else on the system drive (/usr, /etc, the top)
         if beste:
             self.zijbalk.kies(beste)
 
@@ -203,6 +217,8 @@ class Navigeren:
             self.ga_naar(Path(sleutel[5:]))
         elif sleutel == "computer":
             self.open_computer()
+        elif sleutel == "systeem":
+            self.ga_naar(Path("/"))   # the whole system drive, from the top (like C: in Windows)
         elif sleutel.startswith("schijf:"):
             gevonden = self.schijf(sleutel[7:])
             if gevonden:
@@ -292,6 +308,9 @@ class Navigeren:
         # The columns start at this folder too (a click in a column opens the next one beside it).
         self.kolommen.selectionModel().clear()
         self.kolommen.setRootIndex(self.sorteer.mapFromSource(bron))
+        self.details.selectionModel().clear()
+        self.details.setRootIndex(self.sorteer.mapFromSource(bron))
+        self.details.scrollToTop()
         self.voorbeelden.vergeet()
         self._kolom_pad = None
         self.bouw_pad()
@@ -379,7 +398,7 @@ class Navigeren:
         if self.in_prullenbak:
             return f"{t('Prullenbak', 'Trash')} - {app}"
         if self.in_computer:
-            return f"{t('Deze computer', 'This computer')} - {app}"
+            return f"{t('Opslag', 'Storage')} - {app}"
         naam = next((n for _s, n, _i, pad in plekken() if pad == self.huidig), None)
         if naam is None:
             hier = schijf_van(self.huidig, self.lijst_schijven)
@@ -424,7 +443,7 @@ class Navigeren:
         if not in_map:
             # Geen pad hier (Prullenbak, Deze computer): de naam staat dan in de balk zelf,
             # op de plek van het pad, zodat je altijd bovenin ziet waar je bent.
-            titel = t("Prullenbak", "Trash") if self.in_prullenbak else t("Deze computer", "This computer")
+            titel = t("Prullenbak", "Trash") if self.in_prullenbak else t("Opslag", "Storage")
             self.titel.setText(titel)
             self.setWindowTitle(self.venster_titel())
             self.pas_knoppen()   # andere knoppen bovenin: opnieuw kijken welke woorden passen (C-03)

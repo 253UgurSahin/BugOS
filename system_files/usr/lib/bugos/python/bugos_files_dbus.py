@@ -403,13 +403,17 @@ def kies_in_venster(venster, paden: list[str], eigenschappen: bool = False) -> N
         if klaar < len(namen) and over > 0:
             QTimer.singleShot(100, lambda: probeer(over - 1))
             return
-        sel = venster.lijst.selectionModel()
+        view = venster.weergave()   # the tiles, the list or the columns, whichever is chosen
+        sel = view.selectionModel()
         if gevonden and sel is not None:
-            venster.lijst.setCurrentIndex(gevonden[0])   # kiest alleen deze (de vorige keuze gaat eraf)
+            view.setCurrentIndex(gevonden[0])   # kiest alleen deze (de vorige keuze gaat eraf)
+            vlag = QItemSelectionModel.SelectionFlag.Select
+            if view is getattr(venster, "details", None):
+                vlag |= QItemSelectionModel.SelectionFlag.Rows   # the whole row, like a click
             for idx in gevonden[1:]:
-                sel.select(idx, QItemSelectionModel.SelectionFlag.Select)
-            venster.lijst.scrollTo(gevonden[0], QAbstractItemView.ScrollHint.PositionAtCenter)
-            venster.lijst.setFocus(Qt.FocusReason.OtherFocusReason)   # de keuze in de echte kleur, niet grijs
+                sel.select(idx, vlag)
+            view.scrollTo(gevonden[0], QAbstractItemView.ScrollHint.PositionAtCenter)
+            view.setFocus(Qt.FocusReason.OtherFocusReason)   # de keuze in de echte kleur, niet grijs
         elif sel is not None:
             # Niets van wat de app vroeg, staat er (nog): dan ook niets gekozen laten. Anders leek het vorige
             # gekozen bestand in dit venster het bestand waar je naar vroeg.

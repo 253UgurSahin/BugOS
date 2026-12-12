@@ -693,6 +693,14 @@ class OverPagina(Blad):
             w.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             r.addWidget(w, 1)
             g.voeg(rij)
+        # How the space is used (your drives, and what takes up the most) is a page of Files: 'Storage', at the bottom
+        # of its sidebar. It was 'This computer' among the drives there.
+        opslag = Rij("taart", t("Opslag bekijken", "View storage"),
+                     t("Je schijven, hoeveel ruimte er vrij is en wat de meeste ruimte inneemt (in Bestanden)",
+                       "Your drives, how much space is free and what takes up the most space (in Files)"),
+                     klikbaar=True)
+        opslag.geklikt.connect(lambda: start("bugos-files", "computer:/"))
+        g.voeg(opslag)
         kopieer = Knop(t("Gegevens kopiëren", "Copy details"), "gewoon", "lijn:kopieer")
         kopieer.clicked.connect(self.kopieer)
         self.lay.addWidget(kopieer, 0, Qt.AlignmentFlag.AlignLeft)

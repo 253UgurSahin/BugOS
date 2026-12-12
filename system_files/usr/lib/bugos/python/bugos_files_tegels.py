@@ -13,10 +13,11 @@ import zipfile
 from pathlib import Path
 
 import bugos_ui
-from bugos_ui import K, lijn_pixmap, px, zoeksleutel
+from bugos_drives import mooie_maat
+from bugos_ui import K, lijn_pixmap, px, t, zoeksleutel
 from bugos_files_plekken import AFBEELDING, ODF, PAD_ROL, SOORTEN, plek_namen, thuis, toon_naam
 from PySide6.QtCore import (
-    QCollator, QModelIndex, QObject, QPointF, QRectF, QRunnable, QSize, QSortFilterProxyModel, Qt, QThreadPool, QTimer, QUrl,
+    QCollator, QLocale, QModelIndex, QObject, QPointF, QRectF, QRunnable, QSize, QSortFilterProxyModel, Qt, QThreadPool, QTimer, QUrl,
     Signal,
 )
 from PySide6.QtGui import (
@@ -426,16 +427,48 @@ class Sorteerder(QSortFilterProxyModel):
         # Waarop gesorteerd wordt (menu 'Sorteren op', C-01): naam, datum (nieuwste eerst), grootte (grootste
         # eerst) of soort (op extensie). Mappen staan altijd vooraan, zoals in Windows.
         self.sleutel = "naam"
+        # The list view (bugos_files_details) can turn the order around with a second click on a column heading.
+        # Folders stay in front either way, like in Windows.
+        self.omgekeerd = False
         self.collator = QCollator()
         self.collator.setNumericMode(True)
         self.collator.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         self.namen = plek_namen()   # 'Pictures' staat als 'Afbeeldingen' bij de A (zo heet hij in beeld)
 
-    def zet_sleutel(self, sleutel: str) -> None:
-        if sleutel not in ("naam", "datum", "grootte", "soort") or sleutel == self.sleutel:
+    def zet_sleutel(self, sleutel: str, omgekeerd: bool = False) -> None:
+        if sleutel not in ("naam", "datum", "grootte", "soort") or (sleutel, omgekeerd) == (self.sleutel, self.omgekeerd):
             return
-        self.sleutel = sleutel
+        self.sleutel, self.omgekeerd = sleutel, omgekeerd
         self.invalidate()   # opnieuw sorteren (sort(0) blijft gewoon aan staan)
+
+    # The columns of the list view: QFileSystemModel has Name (0), Size (1), Type (2) and Date modified (3). The tiles
+    # and the columns only show column 0; the list view shows all four, in the words and units of the rest of BugOS.
+    def headerData(self, sectie: int, richting, rol=Qt.ItemDataRole.DisplayRole):  # noqa: N802
+        if richting == Qt.Orientation.Horizontal and rol == Qt.ItemDataRole.DisplayRole:
+            return {0: t("Naam", "Name"), 1: t("Grootte", "Size"), 2: t("Soort", "Type"),
+                    3: t("Gewijzigd", "Date modified")}.get(sectie)
+        return super().headerData(sectie, richting, rol)
+
+    def data(self, index: QModelIndex, rol=Qt.ItemDataRole.DisplayRole):
+        kolom = index.column()
+        if kolom and rol == Qt.ItemDataRole.DisplayRole:
+            bron = self.sourceModel()
+            idx = self.mapToSource(index)
+            if kolom == 1:
+                return "" if bron.isDir(idx) else mooie_maat(bron.size(idx))
+            if kolom == 2:
+                return t("Bestandsmap", "File folder") if bron.isDir(idx) else bron.type(idx)
+            if kolom == 3:
+                tijd = bron.lastModified(idx)
+                if not tijd.isValid():
+                    return ""
+                taal = QLocale()
+                if taal.language() == QLocale.Language.C:   # no language set: day-month-year, like Windows here
+                    return tijd.toString("dd-MM-yyyy HH:mm")
+                return taal.toString(tijd, QLocale.FormatType.ShortFormat)
+        if kolom == 1 and rol == Qt.ItemDataRole.TextAlignmentRole:
+            return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        return super().data(index, rol)
 
     def zet_zoek(self, tekst: str) -> None:
         if hasattr(self, "beginFilterChange"):  # Qt 6.10 en nieuwer
@@ -475,6 +508,8 @@ class Sorteerder(QSortFilterProxyModel):
         map_a, map_b = bron.isDir(a), bron.isDir(b)
         if map_a != map_b:
             return map_a
+        if self.omgekeerd:
+            a, b = b, a
         if self.sleutel == "datum":
             da, db = bron.lastModified(a), bron.lastModified(b)
             if da != db:

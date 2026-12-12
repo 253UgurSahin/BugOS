@@ -8,12 +8,14 @@ Jip-en-Janneke:
     Dubbelklik om iets te openen.
   - Weggooien gaat altijd eerst naar de prullenbak. Daar zet je het terug.
   - Meer knoppen nodig? Rechtermuisknop.
-  - Deze computer: hoeveel ruimte er is, en wat de meeste ruimte inneemt.
+  - Storage (bottom of the sidebar, was 'This computer'): your drives, how much space is free and what takes up the
+    most. The drives themselves are in the sidebar, each with its size.
+  - Three views: tiles, a list (name, date modified, type, size, like Windows) and columns.
   - 'Toon in map' in Firefox, Chrome en andere apps opent ook Bestanden (niet de bestandsbeheerder van KDE): de
     map, met het bestand al gekozen. Zie bugos_files_dbus.py.
 
 Gebruik:  bugos-files [map of bestand]
-          bugos-files computer:/          (Deze computer)
+          bugos-files computer:/          (Storage, was 'This computer')
           bugos-files computer:/ruimte    (meteen naar 'Wat de meeste ruimte inneemt')
           bugos-files --kies <pad>...     (de map van het eerste pad, met deze dingen gekozen: 'Toon in map')
           bugos-files --eigenschappen <pad>  (hetzelfde, en meteen Eigenschappen)

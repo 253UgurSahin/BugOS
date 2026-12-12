@@ -250,6 +250,13 @@ class Bewerken:
     def sorteer_op(self, sleutel: str) -> None:
         """Sorteren op naam, datum, grootte of soort (mappen blijven altijd vooraan, zoals in Windows)."""
         self.sorteer.zet_sleutel(sleutel)
+        self.details.toon_sortering(self.sorteer.sleutel, self.sorteer.omgekeerd)
+
+    def sorteer_kolom(self, sleutel: str) -> None:
+        """A click on a column heading of the list: sort on that column; a second click turns the order around."""
+        omgekeerd = not self.sorteer.omgekeerd if sleutel == self.sorteer.sleutel else False
+        self.sorteer.zet_sleutel(sleutel, omgekeerd)
+        self.details.toon_sortering(self.sorteer.sleutel, self.sorteer.omgekeerd)
 
     def open_met(self, bureaublad: str, pad: Path) -> None:
         """Open dit bestand met een andere app (uit 'Openen met'). gio start het .desktop-bestand met het bestand
@@ -305,7 +312,7 @@ class Bewerken:
         if self.in_computer:
             return
         doel = self.stapel.currentWidget()
-        if doel is self.lijst or doel is self.leeg:
+        if doel in (self.lijst, self.details, self.kolommen, self.leeg):
             # Een lege map heeft geen tegels: dan het lege vlak zelf (dat kan de focus hebben, zie venster).
             doel.setFocus(Qt.FocusReason.OtherFocusReason)
 
@@ -399,8 +406,9 @@ class Bewerken:
             return True
         bezig = bool(self.klus and self.klus.isRunning())
         doelmap = self.huidig
-        if waar is self.lijst.viewport():
-            index = self.lijst.indexAt(e.position().toPoint())
+        view = next((v for v in (self.lijst, self.details) if waar is v.viewport()), None)
+        if view is not None:
+            index = view.indexAt(e.position().toPoint())
             pad = Path(index.data(PAD_ROL)) if index.isValid() and index.data(PAD_ROL) else None
             if pad and pad.is_dir() and pad not in bronnen:
                 doelmap = pad
