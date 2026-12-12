@@ -264,5 +264,106 @@ if true; then
 fi
 unset BUGOS_WINE_INF
 
+# Games with Proton (umu-launcher). A fake umu-run notes its command, WINEPREFIX, GAMEID, PROTON_USE_WINED3D and
+# working folder; "createprefix" makes drive_c like the real one. Each game gets its own folder in BUGOS_GAMES_DIR,
+# and a game that started is remembered: a double-click then goes to Proton by itself.
+G="$TMP/games"
+export BUGOS_GAMES_DIR="$G"
+nep umu-run 'echo "$* | $WINEPREFIX | $GAMEID | ${PROTON_USE_WINED3D-} | $PWD" >>"'"$TMP"'/umu"
+if [ "$1" = createprefix ]; then mkdir -p "$WINEPREFIX/drive_c"; mkdir -p "$HOME/.local/share/umu"; exit 0; fi
+[ -f "'"$TMP"'/umu-faalt" ] && exit 1; exit 0'
+nep vulkaninfo 'echo "deviceType = PHYSICAL_DEVICE_TYPE_DISCRETE_GPU"'
+nep bugos-files 'echo "$*" >"'"$TMP"'/files"'
+nep wine 'echo gestart >"'"$TMP"'/wine-gestart"; exit 1'
+rm -rf "$TMP/thuis/.local/share/umu" "$G" "$TMP/umu" "$TMP/nee"
+mkdir -p "$TMP/spellen/Hollow Quest"
+touch "$TMP/spellen/Hollow Quest/HollowQuest.exe" "$TMP/spellen/Hollow Quest/launcher.exe"
+: >"$TMP/dialogen"
+rm -f "$TMP/wine-gestart"
+code="$(DISPLAY=:0 HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" LANG=en_US.UTF-8 bash "$TMP/exe" --game "$TMP/spellen/Hollow Quest/HollowQuest.exe" >/dev/null 2>&1; echo $?)"
+klopt '[ "$code" = 0 ] && [ -d "$G/HollowQuest/drive_c" ] && grep -q "^createprefix | $G/HollowQuest | umu-default" "$TMP/umu" && grep -q "HollowQuest.exe | $G/HollowQuest | umu-default |  | $TMP/spellen/Hollow Quest$" "$TMP/umu" && [ ! -e "$TMP/wine-gestart" ]' \
+    "--game: its own game folder, prepared with umu-run createprefix, then started with Proton from the game's folder ($code)"
+klopt 'grep -q "about 1 GB" "$TMP/dialogen" && grep -qx "bezig" "$TMP/dialogen"' \
+    "--game the very first time: a BugOS window says Proton is downloaded (about 1 GB)"
+klopt 'grep -qF "$TMP/spellen/Hollow Quest/HollowQuest.exe	$G/HollowQuest" "$TMP/thuis/.local/share/bugos/games.list"' \
+    "--game: BugOS remembers the game and its folder (games.list)"
+: >"$TMP/umu"
+: >"$TMP/dialogen"
+DISPLAY=:0 draai "$TMP/spellen/Hollow Quest/HollowQuest.exe" >/dev/null
+klopt '[ "$(wc -l <"$TMP/umu")" = 1 ] && grep -q "HollowQuest.exe | $G/HollowQuest" "$TMP/umu" && [ ! -e "$TMP/wine-gestart" ] && ! grep -q "about 1 GB\|ongeveer 1 GB" "$TMP/dialogen"' \
+    "A remembered game: a double-click starts it with Proton again, without preparing it again"
+# A general name (launcher.exe): the folder name instead.
+: >"$TMP/umu"
+draai_game() { HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" LANG=en_US.UTF-8 bash "$TMP/exe" --game "$1" >/dev/null 2>&1; echo $?; }
+draai_game "$TMP/spellen/Hollow Quest/launcher.exe" >/dev/null
+klopt '[ -d "$G/Hollow Quest/drive_c" ] && grep -q "launcher.exe | $G/Hollow Quest |" "$TMP/umu"' \
+    "launcher.exe: the game folder is named after its folder (Hollow Quest), not 'launcher'"
+# No Vulkan on a graphics card (a VM): DirectX via OpenGL (PROTON_USE_WINED3D).
+nep vulkaninfo 'echo "deviceType = PHYSICAL_DEVICE_TYPE_CPU"'
+: >"$TMP/umu"
+draai "$TMP/spellen/Hollow Quest/HollowQuest.exe" >/dev/null
+klopt 'grep -q "HollowQuest.exe | $G/HollowQuest | umu-default | 1 |" "$TMP/umu"' \
+    "Only software Vulkan (a VM): Proton gets PROTON_USE_WINED3D=1"
+nep vulkaninfo 'echo "deviceType = PHYSICAL_DEVICE_TYPE_DISCRETE_GPU"'
+# --wine: the normal way again, and the game is forgotten.
+: >"$TMP/umu"
+rm -f "$TMP/wine-gestart"
+nep wine 'echo gestart >"'"$TMP"'/wine-gestart"; exit 0'
+HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" bash "$TMP/exe" --wine "$TMP/spellen/Hollow Quest/HollowQuest.exe" >/dev/null 2>&1
+klopt '[ -e "$TMP/wine-gestart" ] && [ ! -s "$TMP/umu" ] && ! grep -q "HollowQuest.exe" "$TMP/thuis/.local/share/bugos/games.list"' \
+    "--wine: starts with Wine and forgets the game"
+# An installer: the game lands in its game folder; Files shows it, the installer itself is not remembered. An .exe
+# inside a game folder then goes to Proton by itself, with that folder.
+touch "$TMP/setup_starfall_1.2.exe"
+: >"$TMP/umu"
+rm -f "$TMP/files"
+code="$(draai_game "$TMP/setup_starfall_1.2.exe")"
+klopt '[ "$code" = 0 ] && [ -d "$G/setup_starfall_1.2/drive_c" ] && grep -q "$G/setup_starfall_1.2/drive_c" "$TMP/files" 2>/dev/null && ! grep -q "setup_starfall" "$TMP/thuis/.local/share/bugos/games.list"' \
+    "A game installer: its game folder opens in Files, the installer is not remembered ($code)"
+mkdir -p "$G/setup_starfall_1.2/drive_c/GOG Games/Starfall"
+touch "$G/setup_starfall_1.2/drive_c/GOG Games/Starfall/Starfall.exe"
+: >"$TMP/umu"
+draai "$G/setup_starfall_1.2/drive_c/GOG Games/Starfall/Starfall.exe" >/dev/null
+klopt 'grep -q "Starfall.exe | $G/setup_starfall_1.2 |" "$TMP/umu" && [ "$(wc -l <"$TMP/umu")" = 1 ]' \
+    "An .exe in a game folder: a double-click starts it with Proton, in that folder"
+nep wine 'echo gestart >"'"$TMP"'/wine-gestart"; exit 1'
+# The game stops right away with an error: an honest message (anti-cheat), not "remembered".
+touch "$TMP/umu-faalt" "$TMP/spellen/Kapot.exe" "$TMP/spellen/Offline.exe"
+: >"$TMP/dialogen"
+code="$(draai_game "$TMP/spellen/Kapot.exe")"
+klopt '[ "$code" = 1 ] && grep -q "did not start with Proton either" "$TMP/dialogen" && grep -q "anti-cheat" "$TMP/dialogen" && ! grep -q "Kapot.exe" "$TMP/thuis/.local/share/bugos/games.list"' \
+    "A game that does not start with Proton: says so honestly (anti-cheat), and is not remembered ($code)"
+rm -f "$TMP/umu-faalt"
+# Preparing fails without internet (umu-run could not download Proton): says that internet is needed; no half folder.
+rm -rf "$TMP/thuis/.local/share/umu"
+nep umu-run 'echo "urlopen error [Errno -3] Temporary failure in name resolution" >&2; exit 1'
+: >"$TMP/dialogen"
+code="$(draai_game "$TMP/spellen/Offline.exe")"
+klopt '[ "$code" = 1 ] && grep -q "Is there internet" "$TMP/dialogen" && [ ! -e "$G/Offline" ]' \
+    "Preparing without internet: 'Is there internet?', and no half game folder left behind ($code)"
+# Wine fails right away on an .exe that is no installer: BugOS first offers Proton. Yes: started with Proton.
+nep umu-run 'echo "$* | $WINEPREFIX" >>"'"$TMP"'/umu"; [ "$1" = createprefix ] && mkdir -p "$WINEPREFIX/drive_c" "$HOME/.local/share/umu"; exit 0'
+nep bugos-vraag 'printf "%s\n" "$@" >>"'"$TMP"'/dialogen"; [ -f "'"$TMP"'/nee" ] && exit 1; exit 0'
+touch "$TMP/spellen/Retro.exe"
+: >"$TMP/dialogen"
+: >"$TMP/umu"
+draai "$TMP/spellen/Retro.exe" >/dev/null
+klopt 'grep -q "Is het een game" "$TMP/dialogen" && grep -q "Retro.exe | $G/Retro" "$TMP/umu"' \
+    "Wine fails right away: BugOS offers Proton, and Yes starts the game with Proton"
+touch "$TMP/nee"
+: >"$TMP/umu"
+rm -f "$TMP/bugos-windows"
+draai "$TMP/spellen/Kapot.exe" >/dev/null
+klopt '[ ! -s "$TMP/umu" ] && [ ! -e "$TMP/bugos-windows" ]' "Wine fails, No to Proton (and No to the Microsoft component): nothing is started"
+rm -f "$TMP/nee"
+# Without umu-run (an older BugOS): no Proton question, and --game says it is not set up.
+rm -f "$TMP/bin/umu-run"
+: >"$TMP/dialogen"
+draai "$TMP/spellen/Kapot.exe" >/dev/null
+klopt '! grep -q "Is het een game" "$TMP/dialogen"' "Without umu-run: no Proton question"
+code="$(draai_game "$TMP/spellen/Kapot.exe")"
+klopt '[ "$code" = 1 ] && grep -q "not set up on this computer yet" "$TMP/dialogen"' "Without umu-run: --game says it is not set up ($code)"
+unset BUGOS_GAMES_DIR
+
 echo "$fouten fout(en)."
 [ "$fouten" -eq 0 ]

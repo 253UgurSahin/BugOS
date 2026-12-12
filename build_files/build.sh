@@ -277,6 +277,22 @@ REGELS
     done
 fi
 
+# Games with Proton outside Steam (bugos-exe --game, "Start as game (Proton)" in Files): umu-launcher, from the
+# makers of GE-Proton. It runs Proton the way Steam does, in Valve's Steam Linux Runtime; Bazzite ships it too. It is
+# not in Fedora, so the official release: one zipapp (umu-run, with its few Python modules inside), pinned to a
+# version and checked with sha256. umu-run downloads Proton and the runtime itself, per user, on first use.
+# Stops the build loudly when the download or the check fails: then "Start as game" would silently be missing.
+UMU_VERSION=1.4.4
+UMU_SHA256=eb590691841f7fad3fc3ad8fd5db4ccb87849fe7948e62b28ece7a4ee48cc851
+UMU_TMP="$(mktemp -d)"
+curl -fsSL --retry 3 --retry-delay 5 -o "$UMU_TMP/umu.tar" \
+    "https://github.com/Open-Wine-Components/umu-launcher/releases/download/$UMU_VERSION/umu-launcher-$UMU_VERSION-zipapp.tar"
+echo "$UMU_SHA256  $UMU_TMP/umu.tar" | sha256sum -c -
+tar -xf "$UMU_TMP/umu.tar" -C "$UMU_TMP" umu/umu-run
+install -m 0755 "$UMU_TMP/umu/umu-run" /usr/bin/umu-run
+rm -rf "$UMU_TMP"
+umu-run --version
+
 # Apps als Flatpak, niet als pakket in BugOS zelf (wens van de eigenaar, 2026-11-16): alles wat je in de Winkel
 # onder 'Mijn apps' ziet, moet je kunnen verwijderen, daar en in Instellingen > Apps. Een pakket in het beeld van BugOS
 # kun je niet los verwijderen (het systeem is 'onbreekbaar glas'), een Flatpak wel, en later weer installeren.

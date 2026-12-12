@@ -68,6 +68,32 @@ EIGEN_OPENER = {".exe": "bugos-exe", ".msi": "bugos-exe", ".bat": "bugos-exe", "
 EIGEN_APPS = {"bugos-exe.desktop", "bugos-package.desktop", "bugos-appimage.desktop"}
 
 
+def proton_game(pad: Path) -> bool | None:
+    """For a Windows program (.exe) when BugOS can start games with Proton (umu-run, see bugos-exe): True when a
+    double-click starts it with Proton (a remembered game in games.list, or an .exe inside a game folder in ~/Games),
+    False when it starts with Wine. None for other files, or without umu-run: then there is no choice to offer."""
+    import shutil
+    if pad.suffix.lower() != ".exe" or shutil.which("umu-run") is None:
+        return None
+    try:
+        echt = pad.resolve()
+    except OSError:
+        return None
+    lijst = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "bugos/games.list"
+    try:
+        for regel in lijst.read_text(encoding="utf-8", errors="replace").splitlines():
+            if regel.split("\t", 1)[0] == str(echt):
+                return True
+    except OSError:
+        pass
+    games = Path(os.environ.get("BUGOS_GAMES_DIR") or Path.home() / "Games")
+    try:
+        deel = echt.relative_to(games).parts
+    except ValueError:
+        return False
+    return len(deel) > 1 and (games / deel[0] / "drive_c").is_dir()
+
+
 def eigen_opener(pad: Path) -> str | None:
     """Het BugOS-programma dat dit bestand zelf opent (bugos-exe, bugos-package of bugos-appimage), of None: dan de
     gewone weg."""
@@ -179,6 +205,15 @@ class Bewerken:
                     geen.setEnabled(False)
                 # Een programma (Windows-programma, AppImage, starter of uitvoerbaar bestand) eerst veilig proberen:
                 # in quarantaine kan het niet bij je bestanden (bugos-quarantaine).
+                # A Windows game: start it with Proton, the game layer of Steam (bugos-exe --game). A remembered
+                # game can go back to the normal way (Wine).
+                game = proton_game(gekozen[0])
+                if game is False:
+                    actie("spel", t("Starten als game (Proton)", "Start as game (Proton)"),
+                          lambda p=gekozen[0]: start("bugos-exe", "--game", str(p)))
+                elif game is True:
+                    actie("apps", t("Starten als programma (Wine)", "Start as program (Wine)"),
+                          lambda p=gekozen[0]: start("bugos-exe", "--wine", str(p)))
                 if in_quarantaine_kan(gekozen[0]):
                     actie("slot", t("Openen in quarantaine", "Open in quarantine"),
                           lambda p=gekozen[0]: start("bugos-quarantaine", "--venster", str(p)))

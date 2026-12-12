@@ -194,6 +194,10 @@ NTDLL=/usr/lib64/wine-wow64/wine/i386-windows/ntdll.dll
 klopt '[ ! -e "$NTDLL" ] || matchpathcon "$NTDLL" | grep -q textrel_shlib_t' "Windows-programma's: 32-bits ntdll.dll heeft textrel_shlib_t (D-03)"
 klopt 'v="$(rpm -q --qf "%{VERSION}" wine-mono)" && [ -d "/usr/share/wine/mono/wine-mono-$v" ] && strings -el /usr/lib64/wine-wow64/wine/x86_64-windows/appwiz.cpl | grep -q "wine-mono-$v"' \
     "Windows-programma's: wine-mono hoort bij deze Wine (geen Mono-download bij de eerste keer) (D-05)"
+# Games with Proton outside Steam (bugos-exe --game): umu-run from the pinned release, and vulkaninfo for the check
+# whether DXVK can run on a real graphics card.
+klopt 'umu-run --version 2>&1 | grep -q "umu-launcher version" && command -v vulkaninfo >/dev/null' \
+    "Games with Proton: umu-run starts, vulkaninfo is there"
 klopt '[ -f /usr/share/plasma/shells/org.kde.plasma.desktop/contents/logout/bugos-aftellen.js ] && [ -f /usr/share/plasma/look-and-feel/org.bugos.desktop/contents/logout/bugos-aftellen.js ]' "uitzetscherm: bugos-aftellen.js staat naast Logout.qml (U088)"
 klopt 'fc-list | grep -q "Inter" && fc-list | grep -q "JetBrains Mono"' "letters: Inter en JetBrains Mono geïnstalleerd"
 # Taakbalk en bureaublad zonder KDE-bewerkregels (pakket shell).

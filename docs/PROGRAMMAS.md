@@ -53,13 +53,43 @@ niet meer in kdialog van KDE (gebouwd 2026-11-30).
   winetricks altijd met `-q` (zonder venster), dus kdialog komt nooit in beeld.
 - Getest in `tools/test_vraag.py` (en de scripts met een nep-venster in `tools/test_exe.sh` en `tools/test_package.sh`).
 
+## Windows games with Proton (built 2026-12-12)
+
+Wine is fine for programs; games mostly need Proton, the game layer of Steam (Wine plus DXVK/VKD3D for DirectX on
+Vulkan, and fixes for thousands of games). Steam, Heroic and Lutris bring Proton themselves. For a loose game `.exe`
+(itch.io, a GOG installer, an old game) BugOS uses **umu-launcher** (`umu-run`): Proton outside Steam, inside Valve's
+Steam Linux Runtime, the way Steam runs it. Bazzite ships the same launcher.
+
+- **In the image:** `build.sh` installs the official umu-launcher zipapp (version and sha256 pinned) as
+  `/usr/bin/umu-run`. It is not in Fedora. `vulkan-tools` (packages.txt) gives `vulkaninfo`.
+- **Starting a game:** right-click an `.exe` in Files, "Start as game (Proton)" (`bugos-exe --game`); the same action
+  is in `bugos-exe.desktop`. When Wine fails right away on an `.exe` that is no installer, BugOS asks "Is it a game?"
+  and offers Proton.
+- **First time:** umu-run downloads Proton and the runtime into `~/.local/share/umu` (about 1 GB), behind a BugOS busy
+  window. After that it also starts offline. Without internet BugOS says that internet is needed.
+- **Own folder per game:** `~/Games/<name>` (a Proton prefix, made with `umu-run createprefix`), so one game cannot
+  break another. A general name such as `setup.exe` or `launcher.exe` takes the name of its folder.
+- **Remembered:** a game that started is written to `~/.local/share/bugos/games.list` (`path<TAB>game folder`); a
+  double-click then starts it with Proton again. An `.exe` inside a game folder (put there by a game's installer)
+  goes to Proton by itself. "Start as program (Wine)" (`bugos-exe --wine`) goes back to Wine and forgets the game.
+- **Installers:** after a game installer finishes, Files opens its game folder; double-click the game's `.exe` there.
+- **No Vulkan on a graphics card** (a VM without 3D, or only software Vulkan): BugOS sets `PROTON_USE_WINED3D=1`, so
+  DirectX goes via OpenGL: slower, but the game starts.
+- **Not in the image on purpose: `wine-dxvk`.** Its install script picks DXVK or Wine's own DirectX with `vulkaninfo`
+  at install time, which for an image means in the build container without a graphics card, and then for every
+  computer. On a computer without Vulkan (such as a VM) that would break DirectX 11 programs that work today. Games
+  get DXVK through Proton instead.
+- Tested in `tools/test_exe.sh` (fake umu-run) and `tools/test_files.py` (the menu); `tools/test_image.sh` checks that
+  `umu-run --version` works in the image.
+
 ## Android-apps
 
 Zie `docs/STANDALONE.md`, "Android-apps": `.apk` met dubbelklik, F-Droid, elke app een eigen venster.
 
 ## Eerlijk over de grenzen
 
-- Niet elk Windows-programma werkt met Wine. Spellen gaan meestal beter via Steam (Proton).
+- Not every Windows program works with Wine. Games usually do better with Proton: "Start as game (Proton)", or Steam,
+  Heroic and Lutris. Games with kernel anti-cheat (such as Valorant) do not work with Proton either.
 - Programma's met anti-cheat, stuurprogramma's (drivers) of diepe Windows-koppelingen werken niet.
 - Een AppImage of `.run` van een website krijgt geen updates via BugOS: dat doet het programma zelf (of niet).
 - Getest met nagemaakte programma's (`tools/test_programmas.py`, `tools/test_exe.sh`), nog niet op een echte computer.

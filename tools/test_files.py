@@ -973,6 +973,45 @@ klopt(_zip_gestart == [("bugos-uitpakken", "--uitpakken", str(_c / "pakket.zip")
 (_c / "pakket.zip").unlink()
 for _ in range(40):
     app.processEvents()
+
+# Games with Proton: on an .exe, "Start as game (Proton)" (bugos-exe --game) when umu-run is there; a remembered game
+# (games.list) gets "Start as program (Wine)" (bugos-exe --wine) instead. Without umu-run: neither.
+import shutil as _shutil_game  # noqa: E402
+(_c / "Spel.exe").write_bytes(b"MZ")
+for _ in range(40):
+    app.processEvents()
+_which_oud = _shutil_game.which
+_shutil_game.which = lambda naam, *a, **k: "/usr/bin/umu-run" if naam == "umu-run" else _which_oud(naam, *a, **k)
+_m = venster.maak_menu(venster.lijst.visualRect(_idx("Spel.exe")).center())
+_acties = {a.text(): a for a in _m.actions()}
+_game_gestart: list = []
+_bew_zip.start = lambda *cmd: _game_gestart.append(cmd) or True
+if "Starten als game (Proton)" in _acties:
+    _acties["Starten als game (Proton)"].trigger()
+klopt(_game_gestart == [("bugos-exe", "--game", str((_c / "Spel.exe").resolve()))]
+      and "Starten als programma (Wine)" not in _acties,
+      f"an .exe: 'Starten als game (Proton)' starts bugos-exe --game ({_teksten(_m)}, {_game_gestart})")
+_lijst_game = Path(os.environ["XDG_DATA_HOME"]) / "bugos" / "games.list"
+_lijst_game.parent.mkdir(parents=True, exist_ok=True)
+_lijst_game.write_text(f"{(_c / 'Spel.exe').resolve()}\t{TMP / 'Games' / 'Spel'}\n")
+_m = venster.maak_menu(venster.lijst.visualRect(_idx("Spel.exe")).center())
+_acties = {a.text(): a for a in _m.actions()}
+_game_gestart.clear()
+if "Starten als programma (Wine)" in _acties:
+    _acties["Starten als programma (Wine)"].trigger()
+klopt(_game_gestart == [("bugos-exe", "--wine", str((_c / "Spel.exe").resolve()))]
+      and "Starten als game (Proton)" not in _acties,
+      f"a remembered game: 'Starten als programma (Wine)' starts bugos-exe --wine ({_teksten(_m)})")
+_shutil_game.which = lambda naam, *a, **k: None if naam == "umu-run" else _which_oud(naam, *a, **k)
+_m = venster.maak_menu(venster.lijst.visualRect(_idx("Spel.exe")).center())
+klopt(not any("Proton" in x or "(Wine)" in x for x in _teksten(_m)),
+      f"without umu-run: no game choice in the menu ({_teksten(_m)})")
+_shutil_game.which = _which_oud
+_bew_zip.start = _zip_oud
+_lijst_game.unlink()
+(_c / "Spel.exe").unlink()
+for _ in range(40):
+    app.processEvents()
 QApplication.clipboard().clear()
 _leeg_punt = QPoint(venster.lijst.viewport().width() - 5, venster.lijst.viewport().height() - 5)
 _m = venster.maak_menu(_leeg_punt)

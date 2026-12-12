@@ -9,3 +9,9 @@ Icon=bugos-exe
 MimeType=application/x-ms-dos-executable;application/x-msdownload;application/x-msi;application/x-ms-shortcut;application/vnd.microsoft.portable-executable;
 NoDisplay=true
 Terminal=false
+Actions=game;
+
+[Desktop Action game]
+Name=Start as game (Proton)
+Name[nl]=Starten als game (Proton)
+Exec=bugos-exe --game %f

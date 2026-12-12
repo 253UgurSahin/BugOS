@@ -10,6 +10,8 @@ winetricks
 kdialog
 
 # --- Gamers ---
+# vulkaninfo: bugos-exe checks whether Vulkan runs on a real graphics card before it starts a game with Proton.
+vulkan-tools
 gamemode
 mangohud
 steam-devices

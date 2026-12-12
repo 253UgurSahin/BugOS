@@ -10,6 +10,14 @@
 # shellcheck source=system_files/usr/share/bugos/lib.sh
 . /usr/share/bugos/lib.sh
 
+# Games: "bugos-exe --game spel.exe" starts a Windows game with Proton, the game layer of Steam, without Steam (see
+# start_game below). "bugos-exe --wine spel.exe" starts it the normal way again and forgets that it was a game.
+GAME=0
+WINE_ONLY=0
+case "${1:-}" in
+--game) GAME=1; shift ;;
+--wine) WINE_ONLY=1; shift ;;
+esac
 BESTAND="${1:-}"
 if [ -z "$BESTAND" ] || [ ! -f "$BESTAND" ]; then
     fout "$(t "Ik kan dit bestand niet vinden." "I cannot find this file.")"
@@ -61,6 +69,183 @@ geinstalleerde_app() {
     return 1
 }
 
+# Is de schijf (bijna) vol waar de Windows-map komt? Een nieuwe Windows-map is zo'n 500 MB; met minder dan 1 GB vrij
+# noemen we de computer "vol". Alleen dan zeggen we dat ook: een andere fout is geen volle schijf (D-02).
+# df -Pk: altijd één regel per schijf in KB (ook met een lange naam); we kijken bij de dichtstbijzijnde map die al
+# bestaat, want de Windows-map zelf bestaat nog niet.
+schijf_vol() {
+    local map="$1" vrij
+    while [ ! -d "$map" ] && [ "$map" != / ] && [ -n "$map" ]; do map="$(dirname "$map")"; done
+    vrij="$(df -Pk -- "$map" 2>/dev/null | awk 'NR==2 {print $4}')"
+    [[ "$vrij" =~ ^[0-9]+$ ]] && [ "$vrij" -lt 1048576 ]
+}
+
+# --- Games with Proton (umu-launcher) ---
+# Proton is the game layer of Steam: Wine with DXVK/VKD3D (DirectX on Vulkan) and fixes for thousands of games.
+# umu-launcher (umu-run, in the image via build.sh) runs it without Steam, in Valve's own Steam Linux Runtime, the way
+# Steam itself does. Bazzite uses the same umu-launcher for this. The first time, umu-run downloads Proton and the
+# runtime (about 1 GB) into ~/.local/share/umu; after that it starts offline too.
+# Every game gets its own folder in ~/Games (like Heroic and Lutris), so one game cannot break another. BugOS remembers
+# which .exe is a game (games.list): a double-click then starts it with Proton again by itself.
+# BUGOS_GAMES_DIR: only for tools/test_exe.sh.
+GAMES_DIR="${BUGOS_GAMES_DIR:-$HOME/Games}"
+GAMES_LIST="${XDG_DATA_HOME:-$HOME/.local/share}/bugos/games.list"
+UMU_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/umu"
+
+# The game folder a remembered .exe belongs to, or nothing. games.list: "<full path of the .exe><TAB><game folder>".
+remembered_game() {
+    [ -f "$GAMES_LIST" ] || return 1
+    awk -F'\t' -v p="$1" '$1 == p { print $2; found = 1; exit } END { exit !found }' "$GAMES_LIST"
+}
+remember_game() {
+    # A name with a tab or a new line cannot go in the list; it then starts with Wine on a double-click, as before.
+    case "$1$2" in *$'\t'* | *$'\n'*) return 0 ;; esac
+    remembered_game "$1" >/dev/null && return 0
+    mkdir -p -- "$(dirname "$GAMES_LIST")" && printf '%s\t%s\n' "$1" "$2" >>"$GAMES_LIST"
+}
+forget_game() {
+    [ -f "$GAMES_LIST" ] || return 0
+    awk -F'\t' -v p="$1" '$1 != p' "$GAMES_LIST" >"$GAMES_LIST.new" && mv -f -- "$GAMES_LIST.new" "$GAMES_LIST"
+}
+
+# An .exe inside a game folder (installed there by a game's installer): the folder it is in, or nothing.
+game_folder_of() {
+    local rest="${1#"$GAMES_DIR"/}" folder
+    [ "$rest" != "$1" ] || return 1
+    folder="$GAMES_DIR/${rest%%/*}"
+    [ -d "$folder/drive_c" ] || return 1
+    echo "$folder"
+}
+
+# A readable folder name for a new game: the name of the .exe, or of its folder when the .exe has a general name
+# (setup.exe, game.exe, launcher.exe). Only letters, digits, spaces, dots, dashes and underscores.
+new_game_folder() {
+    local stem naam folder n=2
+    stem="${NAAM%.*}"
+    case "${stem,,}" in
+    setup | install | installer | game | start | launcher | play | run | main)
+        stem="$(basename -- "$(dirname -- "$1")")" ;;
+    esac
+    naam="$(printf '%s' "$stem" | tr -c 'A-Za-z0-9 ._-' ' ' | sed 's/  */ /g; s/^[ .]*//; s/ *$//' | cut -c1-60)"
+    [ -n "$naam" ] || naam=Game
+    folder="$GAMES_DIR/$naam"
+    # Another game already has this folder: a number behind it.
+    while [ -e "$folder" ]; do folder="$GAMES_DIR/$naam $n"; n=$((n + 1)); done
+    echo "$folder"
+}
+
+# Vulkan on a real graphics card? DXVK (DirectX on Vulkan) needs it. Without it (a virtual machine without 3D, or only
+# Mesa's software Vulkan on the processor) Proton gets PROTON_USE_WINED3D: DirectX on OpenGL, slower but it starts.
+# Without vulkaninfo BugOS cannot tell, and leaves the choice to Proton.
+gpu_vulkan() {
+    command -v vulkaninfo >/dev/null 2>&1 || return 0
+    timeout 20 vulkaninfo --summary 2>/dev/null |
+        grep -qE 'deviceType *= *PHYSICAL_DEVICE_TYPE_(DISCRETE|INTEGRATED|VIRTUAL)_GPU'
+}
+
+start_game() {
+    local echt folder nieuw=0 log code begin duur installer=0 eerste
+    case "${NAAM,,}" in
+    *.exe) ;;
+    *)
+        fout "$(t "Alleen een programma (.exe) kan als game starten." "Only a program (.exe) can start as a game.")"
+        exit 1
+        ;;
+    esac
+    if ! command -v umu-run >/dev/null 2>&1; then
+        fout "$(t "Games met Proton starten is nog niet klaar op deze computer." \
+            "Starting games with Proton is not set up on this computer yet.")"
+        exit 1
+    fi
+    echt="$(realpath -- "$BESTAND")"
+    case "${NAAM,,}" in *setup* | *install*) installer=1 ;; esac
+    folder="$(remembered_game "$echt")" || folder="$(game_folder_of "$echt")" || folder="$(new_game_folder "$echt")"
+    log="$(mktemp)"
+
+    # The first time for this game: make its folder (a Windows folder with Proton). The very first time on this
+    # computer umu-run also downloads Proton and the runtime: say so, with the size, and keep a BugOS window up.
+    if [ ! -d "$folder/drive_c" ]; then
+        [ -d "$folder" ] || nieuw=1
+        mkdir -p -- "$folder"
+        if [ -d "$UMU_DIR" ]; then
+            eerste="$(t "BugOS maakt een eigen map voor deze game. Dit duurt even." \
+                "BugOS is making a folder for this game. This takes a moment.")"
+        else
+            eerste="$(t "De eerste keer haalt BugOS Proton op, de game-laag van Steam (ongeveer 1 GB). Dit duurt een paar minuten; je kunt intussen gewoon doorwerken." \
+                "The first time, BugOS downloads Proton, the game layer of Steam (about 1 GB). This takes a few minutes; you can keep working.")"
+        fi
+        if [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
+            bezig_aan "$(t "BugOS zet \"$TOON\" klaar" "BugOS is preparing \"$TOON\"")\n$eerste"
+        else
+            melding "$(t "Even geduld..." "Please wait...")" "$eerste"
+        fi
+        (cd -- "$folder" && GAMEID=umu-default WINEPREFIX="$folder" timeout 3600 umu-run createprefix) >"$log" 2>&1
+        code=$?
+        bezig_uit
+        if [ "$code" != 0 ] || [ ! -d "$folder/drive_c" ]; then
+            # Half a game folder never works: away with it (only one BugOS made just now), then next time again.
+            [ "$nieuw" = 1 ] && rm -rf -- "$folder"
+            if schijf_vol "$GAMES_DIR"; then
+                fout "$(t "Klaarzetten voor games lukte niet: je computer is vol. Maak eerst ruimte (bijv. de prullenbak leegmaken in Bestanden) en probeer het dan nog eens." \
+                    "Preparing for games did not work: your computer is full. Make room first (for example empty the trash in Files) and then try again.")"
+            elif [ ! -d "$UMU_DIR" ] || grep -qiE 'urlopen|resolution|name or service|timed out|connection|HTTPError' "$log"; then
+                fout "$(t "Proton ophalen lukte niet. Is er internet? Probeer het daarna nog eens; de eerste keer is internet nodig." \
+                    "Downloading Proton did not work. Is there internet? Then try again; the first time needs internet.")"
+            else
+                fout "$(t "Klaarzetten voor games lukte niet. Probeer het straks nog eens, of herstart de computer eerst." \
+                    "Preparing for games did not work. Try again later, or restart the computer first.")"
+            fi
+            rm -f -- "$log"
+            exit 1
+        fi
+    fi
+
+    gpu_vulkan || export PROTON_USE_WINED3D=1
+    melding "$(t "\"$TOON\" start met Proton" "\"$TOON\" is starting with Proton")" \
+        "$(t "Games starten soms even zonder beeld. Een moment geduld." "Games sometimes start without a picture for a moment. Please wait.")"
+    begin=$SECONDS
+    # From the game's own folder: many games look for their files next to the .exe.
+    (cd -- "$(dirname -- "$echt")" && GAMEID=umu-default WINEPREFIX="$folder" umu-run "$echt") >"$log" 2>&1
+    code=$?
+    duur=$((SECONDS - begin))
+    rm -f -- "$log"
+
+    if [ "$code" -ne 0 ] && [ "$duur" -lt 10 ] && [ "$installer" = 1 ]; then
+        fout "$(t \
+            "\"$TOON\" stopte meteen.\n\nKlikte je op Annuleren? Dan is er niets aan de hand." \
+            "\"$TOON\" stopped right away.\n\nDid you click Cancel? Then nothing is wrong.")"
+        exit 1
+    fi
+    if [ "$code" -ne 0 ] && [ "$duur" -lt 10 ]; then
+        fout "$(t \
+            "\"$TOON\" startte ook met Proton niet.\n\nSommige games werken alleen op Windows, bijvoorbeeld games met anti-cheat (zoals Valorant). Kijk ook of de game in Steam, Heroic of Lutris staat (in de BugOS Winkel): die kennen vaak de juiste instellingen." \
+            "\"$TOON\" did not start with Proton either.\n\nSome games only work on Windows, for example games with anti-cheat (like Valorant). Also check whether the game is in Steam, Heroic or Lutris (in the BugOS Store): they often know the right settings.")"
+        exit 1
+    fi
+    if [ "$installer" = 1 ]; then
+        # An installer put the game in its game folder (drive_c). Show it: a double-click on the game's .exe there
+        # starts it with Proton by itself (game_folder_of).
+        melding "$(t "Geïnstalleerd in Games" "Installed in Games")" \
+            "$(t "Dubbelklik op de .exe van de game in $(basename -- "$folder"): BugOS start hem met Proton." \
+                "Double-click the game's .exe in $(basename -- "$folder"): BugOS starts it with Proton.")"
+        command -v bugos-files >/dev/null 2>&1 && bugos-files "$folder/drive_c" >/dev/null 2>&1 &
+        exit 0
+    fi
+    remember_game "$echt" "$folder"
+    exit 0
+}
+
+if [ "$WINE_ONLY" = 1 ]; then
+    forget_game "$(realpath -- "$BESTAND")"
+elif [ "$GAME" = 1 ]; then
+    start_game
+elif [[ "${NAAM,,}" == *.exe ]]; then
+    ECHT="$(realpath -- "$BESTAND")"
+    # Started as a game before, or inside a game folder: Proton again, without asking.
+    if remembered_game "$ECHT" >/dev/null || game_folder_of "$ECHT" >/dev/null; then
+        start_game
+    fi
+fi
 # A Windows app package (.msix, .appx): only Windows' own App Installer can install it, and Wine has none. Say so
 # honestly instead of letting Wine fail.
 case "${NAAM,,}" in
@@ -148,17 +333,6 @@ fi
 
 # Elke gebruiker krijgt één eigen "Windows-map" voor zijn programma's.
 export WINEPREFIX="${WINEPREFIX:-$HOME/.local/share/bugos/windows}"
-
-# Is de schijf (bijna) vol waar de Windows-map komt? Een nieuwe Windows-map is zo'n 500 MB; met minder dan 1 GB vrij
-# noemen we de computer "vol". Alleen dan zeggen we dat ook: een andere fout is geen volle schijf (D-02).
-# df -Pk: altijd één regel per schijf in KB (ook met een lange naam); we kijken bij de dichtstbijzijnde map die al
-# bestaat, want de Windows-map zelf bestaat nog niet.
-schijf_vol() {
-    local map="$1" vrij
-    while [ ! -d "$map" ] && [ "$map" != / ] && [ -n "$map" ]; do map="$(dirname "$map")"; done
-    vrij="$(df -Pk -- "$map" 2>/dev/null | awk 'NR==2 {print $4}')"
-    [[ "$vrij" =~ ^[0-9]+$ ]] && [ "$vrij" -lt 1048576 ]
-}
 
 # Windows klaarzetten zonder dat Wine zijn eigen vensters laat zien ("De Wine-configuratie wordt bijgewerkt", en
 # vroeger de vraag om Mono te downloaden) (D-05). BugOS laat zelf al "Even geduld..." zien. Zonder DISPLAY en
@@ -356,6 +530,14 @@ fi
 # Stopte het programma meteen met een fout? Dan vriendelijk uitleggen. Vaak ontbreekt een onderdeel van Microsoft
 # (Visual C++, .NET, een .dll): dat kun je toevoegen in Windows-programma's (bugos-windows), en dan opnieuw proberen.
 if [ "$CODE" -ne 0 ] && [ "$DUUR" -lt 10 ]; then
+    # A game often does start with Proton (the game layer of Steam): offer that first, for an .exe that is no installer.
+    if [ "$installatie" = 0 ] && [[ "${NAAM,,}" == *.exe ]] && command -v umu-run >/dev/null 2>&1; then
+        if vraag "$(t \
+            "\"$TOON\" startte niet.\n\nIs het een game? Dan kan BugOS het proberen met Proton, de game-laag van Steam. De eerste keer haalt BugOS die op (ongeveer 1 GB).\n\nProberen met Proton?" \
+            "\"$TOON\" did not start.\n\nIs it a game? Then BugOS can try it with Proton, the game layer of Steam. The first time, BugOS downloads it (about 1 GB).\n\nTry with Proton?")"; then
+            start_game
+        fi
+    fi
     if vraag "$(t \
         "Helaas, \"$TOON\" werkt niet op BugOS (nog niet).\n\nVaak mist er een onderdeel van Microsoft, zoals Visual C++ of .NET. Wil je dat toevoegen in Windows-programma's en het daarna opnieuw proberen?\n\nTip: kijk ook in de BugOS Winkel of er een versie voor BugOS is. Je computer is niet kapot, er is niks veranderd." \
         "Sorry, \"$TOON\" does not work on BugOS (yet).\n\nOften a component from Microsoft is missing, like Visual C++ or .NET. Do you want to add it in Windows programs and then try again?\n\nTip: also check the BugOS Store for a BugOS version. Your computer is fine, nothing has changed.")"; then
