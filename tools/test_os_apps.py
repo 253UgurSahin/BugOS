@@ -1144,10 +1144,12 @@ klopt("(2)" in vb.melding.tekst.text() and app.clipboard().text() == "https://vo
       f"U106/U107: melding over (2)-namen ({vb.melding.tekst.text()[:60]}), het klembord van een ander blijft staan")
 
 
-def laat_los(waar, pad: Path, shift: bool = False) -> bool:
+def laat_los(waar, pad: Path, shift: bool = False, ctrl: bool = False) -> bool:
     data = QMimeData()
     data.setUrls([QUrl.fromLocalFile(str(pad))])
     mods = Qt.KeyboardModifier.ShiftModifier if shift else Qt.KeyboardModifier.NoModifier
+    if ctrl:
+        mods = Qt.KeyboardModifier.ControlModifier
     acties_ = Qt.DropAction.CopyAction | Qt.DropAction.MoveAction
     with warnings.catch_warnings():  # Qt 6 heeft voor DragEnter alleen nog de oude maker met een QPoint
         warnings.simplefilter("ignore", DeprecationWarning)
@@ -1160,9 +1162,10 @@ def laat_los(waar, pad: Path, shift: bool = False) -> bool:
     return los.isAccepted()
 
 
-klopt(laat_los(vb.leeg, THUIS / "Ergens" / "lied.mp3"), "U028: de lege map neemt iets aan dat je erop loslaat")
+# On the same drive a plain drop moves now (like Windows); Ctrl copies, and that is what this check is about.
+klopt(laat_los(vb.leeg, THUIS / "Ergens" / "lied.mp3", ctrl=True), "U028: de lege map neemt iets aan dat je erop loslaat")
 klopt(wacht(lambda: (leeg_map / "lied.mp3").exists() and not (vb.klus and vb.klus.isRunning()), 5000)
-      and (THUIS / "Ergens" / "lied.mp3").exists(), "U028: loslaten kopieert het (het origineel blijft staan)")
+      and (THUIS / "Ergens" / "lied.mp3").exists(), "U028: dropping with Ctrl copies it (the original stays)")
 wacht(lambda: vb.stapel.currentWidget() is vb.lijst, 3000)
 klopt(laat_los(vb.lijst.viewport(), THUIS / "Ergens" / "verhuis.txt", shift=True)
       and wacht(lambda: (leeg_map / "verhuis.txt").exists() and not (THUIS / "Ergens" / "verhuis.txt").exists(), 5000),

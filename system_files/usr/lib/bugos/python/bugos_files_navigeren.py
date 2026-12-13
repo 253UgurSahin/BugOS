@@ -117,6 +117,7 @@ def vul_kruimels(vak: QFrame, lay: QHBoxLayout, delen: list[tuple[str, Path]], g
             k.setToolTip(platte_tip(str(doel)))
         k.setObjectName("kruimel")
         k.setProperty("laatste", "true" if i == len(delen) - 1 else "false")
+        k.setProperty("pad", str(doel))   # the folder it opens: Files also drops dragged files there
         k.setCursor(Qt.CursorShape.PointingHandCursor)
         k.clicked.connect(lambda _=False, d=doel: ga_naar(d))
         lay.addWidget(k)        # (de layout hangt de knop meteen in het vak: dan geldt de stijl van #kruimel)
@@ -514,3 +515,4 @@ class Navigeren:
         # verandert.
         self._pad_breedte = self.pad_vak.width()
         vul_kruimels(self.pad_vak, self.pad_lay, kruimel_delen(toon, hier), self.ga_naar)
+        self.crumbs_as_targets()   # drop files on a piece of the path, like Windows (bugos_files_move)

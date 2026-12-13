@@ -14,7 +14,7 @@ from pathlib import Path
 
 from bugos_files_plekken import AFBEELDING, PAD_ROL, plek_namen, toon_naam
 from bugos_files_kolommen import teken_blaadje
-from bugos_files_tegels import Voorbeelden, teken_map
+from bugos_files_tegels import Voorbeelden, is_drop_target, paint_drop_target, teken_map
 from bugos_ui import K, px, schaal_css, t
 from PySide6.QtCore import QModelIndex, QRectF, QSize, QSizeF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath
@@ -72,12 +72,16 @@ class DetailTekenaar(QStyledItemDelegate):
         eerste, laatste = plek == min(zichtbaar, default=0), plek == max(zichtbaar, default=0)
         gekozen = bool(optie.state & QStyle.StateFlag.State_Selected)
         boven = bool(optie.state & QStyle.StateFlag.State_MouseOver)
-        if gekozen or boven:
+        drop = is_drop_target(optie, index.siblingAtColumn(0).data(PAD_ROL) or "")   # the folder that receives a drag
+        if gekozen or boven or drop:
             r = cel.adjusted(2 if eerste else -12, 1, -2 if laatste else 12, -1)
-            vak = QPainterPath()
-            vak.addRoundedRect(r, 8, 8)
             p.setClipRect(cel)
-            p.fillPath(vak, QColor(K["knop_hover"] if gekozen else K["knop"]))
+            if drop:
+                paint_drop_target(p, r, 8)
+            else:
+                vak = QPainterPath()
+                vak.addRoundedRect(r, 8, 8)
+                p.fillPath(vak, QColor(K["knop_hover"] if gekozen else K["knop"]))
             p.setClipping(False)
         f = QFont(optie.font)
         f.setPixelSize(px(13))

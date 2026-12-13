@@ -21,9 +21,10 @@ from bugos_files_plekken import INFO_ROL, PAD_ROL, VERBERG_EXT, is_vast, plekken
 from bugos_uitpakken import is_archief
 from bugos_files_pin import display_name, is_pinned, on_taskbar, pin_id, pin_to_start, taskbar_app_id, taskbar_command
 from bugos_files_acties import (  # noqa: I001
-    NAAM_FOUTEN, RECHTEN_FOUTEN, Klus, Weggooien, achter_uitleg, naar_prullenbak, op_losse_schijf, prullenbak_legen, terugzetten, vrije_naam,
-    zelfde_schijf,
+    NAAM_FOUTEN, RECHTEN_FOUTEN, SKIP, JobRecord, Klus, Weggooien, achter_uitleg, naar_prullenbak, op_losse_schijf, prullenbak_legen,
+    terugzetten, vrije_naam, zelfde_schijf,
 )
+from bugos_files_move import progress_text
 from PySide6.QtCore import QEvent, QMimeData, QMimeDatabase, QModelIndex, QPoint, Qt, QTimer, QUrl
 from PySide6.QtWidgets import QApplication, QMenu
 
@@ -162,11 +163,9 @@ class Bewerken:
         knoppenbalk onderin en de knoppen bovenin: niets dat alleen hier kan.
 
           op een tegel:  Openen, Openen met ▸, (Alles uitpakken), Inpakken als zip, Inpakken als…, Knippen, Kopiëren,
-                         Pad kopiëren,
-                         Naam wijzigen, Weggooien, Eigenschappen
+                         Pad kopiëren, Verplaatsen naar ▸, Kopiëren naar ▸, Naam wijzigen, Weggooien, Eigenschappen
           op leeg vlak:  Nieuwe map, Nieuw tekstbestand, Plakken (als er iets gekopieerd is), Open in Terminal,
-                         Pad kopiëren,
-                         Sorteren op ▸
+                         Pad kopiëren, Sorteren op ▸
           prullenbak:    Zet terug, Prullenbak leegmaken
 
         punt: in de coördinaten van de tegels (viewport), of None (een lege map). toetsenbord: geopend met de
@@ -240,6 +239,7 @@ class Bewerken:
             actie("schaar", t("Knippen", "Cut"), self.knip)
             actie("kopieer", t("Kopiëren", "Copy"), self.kopieer)
             actie("kopieer", t("Pad kopiëren", "Copy as path"), lambda g=list(gekozen): self.kopieer_pad(g))
+            self.move_copy_menus(m, gekozen)   # Move to ▸ / Copy to ▸, like Windows (bugos_files_move)
             actie("potlood", t("Naam wijzigen", "Rename"), self.hernoem, len(gekozen) == 1)
             if len(gekozen) == 1 and self.kan_vast(gekozen[0]):
                 self.snel_actie(actie, gekozen[0])
@@ -468,8 +468,22 @@ class Bewerken:
         self._start_klus(bronnen, self.huidig, knip)
 
     def _start_klus(self, bronnen: list[Path], doelmap: Path, knip: bool, klembord: bool = True) -> None:
-        """Kopiëren of verplaatsen op de achtergrond, met een melding per stap (klembord: het kwam van Plakken)."""
-        self.klus = Klus(bronnen, doelmap, knip)
+        """Kopiëren of verplaatsen op de achtergrond, met een melding per stap (klembord: het kwam van Plakken).
+
+        First, here in the window, the question about names that are already there (Replace, Skip, Keep both):
+        the job runs in its own thread and only carries out the answers (bugos_files_move.ask_clashes)."""
+        choices = self.ask_clashes(bronnen, doelmap, knip)
+        if choices is None:
+            return   # the user closed the question: nothing happens
+        if self.klus and self.klus.isRunning():
+            # Another job started while the question was open (another drop, another paste).
+            self.melding.toon(t("Even wachten: er loopt nog iets (kopiëren of weggooien).",
+                                "One moment: something is still busy (copying or deleting)."), "let_op")
+            return
+        if bronnen and all(choices.get(b) == SKIP for b in bronnen):
+            self.melding.toon(t("Niets gedaan: je hebt alles overgeslagen.", "Nothing done: you skipped everything."))
+            return
+        self.klus = Klus(bronnen, doelmap, knip, choices)
         klus = self.klus
         # Met een knop 'Stoppen': wat al klaar is blijft, wat half was wordt weggehaald (U104).
         # Alleen over 'de stick' praten als er een stick bij is (U121): tussen twee interne schijven gewoon 'opslaan'.
@@ -481,9 +495,16 @@ class Bewerken:
                 self.melding.toon(t("Stoppen… Haal de stick er nog niet uit.", "Stopping… Do not unplug the stick yet.")
                                   if met_stick else t("Stoppen…", "Stopping…"), seconden=0)   # (U145)
 
-        self.klus.voortgang.connect(lambda i, n: None if klus.gestopt else self.melding.toon(
-            t(f"Bezig met {'verplaatsen' if knip else 'kopiëren'}: {i + 1} van {n}…", f"{'Moving' if knip else 'Copying'}: {i + 1} of {n}…"),
-            knop=t("Stoppen", "Stop"), actie=stoppen, seconden=0))
+        def show_progress(*_a) -> None:
+            # Which item, and for a real copy also the bytes and the time left (bugos_files_move.progress_text).
+            if klus.gestopt:
+                return   # after Stop a late message must not bring the button back (U116)
+            i, n = klus.step
+            self.melding.toon(progress_text(knip, i, n, klus.bytes_done, klus.bytes_total, klus.seconds_busy()),
+                              knop=t("Stoppen", "Stop"), actie=stoppen, seconden=0)
+
+        self.klus.voortgang.connect(show_progress)
+        self.klus.bytes_progress.connect(show_progress)
         self.klus.wegschrijven.connect(lambda: self.melding.toon(
             t("Bezig met wegschrijven… Haal de stick er nog niet uit.", "Writing to the stick… Do not unplug it yet.")
             if met_stick else t("Bezig met opslaan…", "Saving…"), seconden=0))
@@ -492,67 +513,51 @@ class Bewerken:
 
     # ---------------------------------------------- slepen en loslaten
     def slepen(self, e, waar) -> bool:
-        """Iets uit een ander venster (of uit deze map) hierheen gesleept: kopiëren, met Shift verplaatsen.
-        Laat je het op een map los, dan gaat het in die map. Geeft True als wij het afhandelen.
+        """Iets uit een ander venster (of uit deze map) hierheen gesleept. Like Windows: on the same drive it moves,
+        to another drive it copies; Shift always moves, Ctrl always copies (bugos_files_move.drop_moves). While you
+        drag, the cursor says which, and a folder tile under the mouse lights up: dropped there, it goes in that
+        folder. Geeft True als wij het afhandelen.
         Bij binnenkomen altijd aannemen (ook boven het bestand dat je sleept): Qt stuurt anders de rest van het slepen
         niet meer, en kon je een bestand nooit op een map in hetzelfde venster loslaten. Per beweging zeggen of het
         hier kan (U519)."""
-        data = e.mimeData()
-        if not data or not data.hasUrls() or self.in_prullenbak or self.in_computer:
+        if self.in_prullenbak or self.in_computer:
             return False
-        bronnen = [Path(u.toLocalFile()) for u in data.urls() if u.isLocalFile()]
-        bronnen = [b for b in bronnen if b.exists() or b.is_symlink()]
-        van_internet = not bronnen and any(not u.isLocalFile() for u in data.urls())
-        if not bronnen and not van_internet:
+        info = self.dragged_sources(e)
+        if info is None:
             return False
+        bronnen, van_internet = info
         if e.type() == QEvent.Type.DragEnter:
             e.setDropAction(Qt.DropAction.CopyAction)
             e.accept()
             return True
-        bezig = bool(self.klus and self.klus.isRunning())
-        doelmap = self.huidig
+        doelmap, tile = self.huidig, None
         view = next((v for v in (self.lijst, self.details) if waar is v.viewport()), None)
         if view is not None:
             index = view.indexAt(e.position().toPoint())
             pad = Path(index.data(PAD_ROL)) if index.isValid() and index.data(PAD_ROL) else None
             if pad and pad.is_dir() and pad not in bronnen:
-                doelmap = pad
-        kan = not van_internet and not bezig and not all(b.parent == doelmap for b in bronnen)
-        if e.type() == QEvent.Type.DragMove:
-            if kan or van_internet or bezig:   # internet en 'bezig': loslaten mag, dan zeggen we waarom het niet kan
-                e.setDropAction(Qt.DropAction.CopyAction)
-                e.accept()
-            else:
-                e.ignore()   # staat er al: niets te doen
-            return True
-        # Loslaten
-        if van_internet:
-            # Een plaatje uit Firefox of een bijlage uit Thunderbird is (nog) geen bestand (U522).
-            self.melding.toon(t("Dit komt van internet of uit een mail. Bewaar het eerst daar (rechtermuisknop > "
-                                "Opslaan als), dan staat het in Downloads.",
-                                "This comes from the internet or an e-mail. Save it there first (right-click > Save "
-                                "as), then it is in Downloads."), "let_op")
-            e.ignore()
-            return True
-        if bezig:
-            self.melding.toon(t("Even wachten: er loopt nog iets (kopiëren of weggooien).",
-                                "One moment: something is still busy (copying or deleting)."), "let_op")   # (U521)
-            e.ignore()
-            return True
-        if not kan:
-            e.ignore()
-            return True
-        knip = bool(e.modifiers() & Qt.KeyboardModifier.ShiftModifier)
-        self._start_klus(bronnen, doelmap, knip, klembord=False)
-        # Altijd 'kopiëren' terugzeggen: verplaatsen doen we zelf, het andere programma hoeft niets weg te gooien.
-        e.setDropAction(Qt.DropAction.CopyAction)
-        e.accept()
-        return True
+                doelmap = tile = pad
+
+        def highlight(on: bool) -> None:
+            if view is not None:
+                self.highlight_tile(view, tile if on else None)
+
+        # Same rules for a tile, the sidebar and the path at the top (bugos_files_move.drop_on). That is also where
+        # the drop is always answered with 'copy', even when we move (we move it ourselves).
+        return self.drop_on(e, bronnen, van_internet, doelmap, highlight)
 
     def _klus_klaar(self, gelukt: int, fout: str, knip: bool, achter: list | None = None,
                     klembord: bool = True, klus=None) -> None:
         gestopt = bool(klus and klus.gestopt)
         hernoemd = klus.hernoemd if klus else 0
+        skipped = getattr(klus, "skipped", 0)
+        placed = list(getattr(klus, "placed", []) or [])
+        trashed = list(getattr(klus, "trashed", []) or [])
+        if placed or trashed:
+            # Undo (Ctrl+Z, or the button below) takes this job back: always the last thing you did, so an earlier
+            # delete can no longer be undone from here (Windows does the same).
+            self.last_job = JobRecord(knip, placed, trashed)
+            self.laatst_weg = []
         if gestopt:
             self.melding.toon(t(f"Gestopt. {gelukt} {'ding' if gelukt == 1 else 'dingen'} {'verplaatst' if knip else 'gekopieerd'}; "
                                 "wat half was, is weggehaald.",
@@ -568,9 +573,14 @@ class Bewerken:
             extra = t(f" {hernoemd} {'bestond' if hernoemd == 1 else 'bestonden'} hier al en {'kreeg' if hernoemd == 1 else 'kregen'} "
                       "(2) achter de naam.",
                       f" {hernoemd} already existed here and got (2) after the name.") if hernoemd else ""   # U106
+            if skipped:
+                extra += t(f" {skipped} overgeslagen.", f" {skipped} skipped.")
+            can_undo = bool(placed or trashed)   # something to undo: with a button, like after deleting
             self.melding.toon(t(f"Klaar: {gelukt} {'ding' if gelukt == 1 else 'dingen'} {'verplaatst' if knip else 'gekopieerd'}.",
                                 f"Done: {gelukt} {'item' if gelukt == 1 else 'items'} {'moved' if knip else 'copied'}.") + extra,
-                              "let_op" if hernoemd else "goed", seconden=12 if hernoemd else 4)
+                              "let_op" if hernoemd else "goed", knop=t("Ongedaan maken", "Undo") if can_undo else "",
+                              actie=self.ongedaan if can_undo else None,
+                              seconden=12 if hernoemd else 10 if can_undo else 4)
         if knip and klembord and not gestopt:
             # Alleen ons eigen knippen wissen: kopieerde je intussen iets anders, dan blijft dat staan (U107).
             kb = QApplication.clipboard()
@@ -732,6 +742,7 @@ class Bewerken:
             except OSError as e:
                 fout = e.strerror or str(e)
         self.laatst_weg = weg
+        self.last_job = None   # Undo is about the last thing you did: this delete, not an earlier move
         if ver:
             self.klus = Weggooien(ver)
             self.melding.toon(t("Bezig met weggooien…", "Deleting…"), seconden=0)
@@ -762,6 +773,14 @@ class Bewerken:
                 QTimer.singleShot(0, self.close)
 
     def ongedaan(self) -> None:
+        """Undo (Ctrl+Z, or the button in the message): the last delete back from the trash, or the last move or
+        copy taken back (bugos_files_move.undo_job)."""
+        if not self.laatst_weg:
+            if self.last_job is not None:
+                self.undo_job()
+            else:
+                self.melding.toon(t("Er is niets om ongedaan te maken.", "There is nothing to undo."))
+            return
         mislukt = 0
         for bestand, info in self.laatst_weg:
             try:

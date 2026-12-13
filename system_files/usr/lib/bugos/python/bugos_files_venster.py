@@ -20,6 +20,7 @@ from bugos_files_tegels import Sorteerder, TegelTekenaar, Voorbeelden, teken_map
 from bugos_files_onderdelen import RechtsKlik, ZijbalkTekenaar, Zoekbalk, stijl
 from bugos_files_navigeren import Navigeren
 from bugos_files_bewerken import Bewerken, eigen_opener, laat_klembord_los
+from bugos_files_move import MoveCopy
 from bugos_files_computer import Computer
 from bugos_files_kolommen import Kolommen, bewaar_weergave, kolom_uitleg, lees_weergave
 from bugos_files_details import Details, details_uitleg
@@ -64,7 +65,7 @@ def leeg_plaatje(icoon: str, map_: bool, dpr: float = 1.0) -> QPixmap:
     return pm
 
 
-class Bestanden(Navigeren, Bewerken, Computer, Schijven, Zoom, Venster):
+class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster):
     def __init__(self, start: Path | None = None, kies: Path | None = None):
         rechts_w = QWidget()
         super().__init__(t("Bestanden", "Files"), inhoud=rechts_w, maat=(1120, 740), minimum=(940, 560), kopbalk=True)
@@ -76,6 +77,7 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Zoom, Venster):
         self.klus: Klus | None = None
         self.sluit_na_klus = False
         self.laatst_weg: list[tuple[Path, Path]] = []
+        self.last_job = None   # the last move or copy, for Undo (bugos_files_move)
         self.in_computer = False                 # de pagina 'Deze computer' staat open
         self.lijst_schijven: list[Schijf] = []   # USB-sticks en andere schijven
         self.bezig: set[str] = set()             # schijven die nu open of dicht gaan
@@ -98,6 +100,10 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Zoom, Venster):
         self.zijbalk.itemActivated.connect(lambda it: None if self._net_geklikt(it) else self.zijbalk_klik(it))
         self.zijbalk.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.zijbalk.customContextMenuRequested.connect(self.zijbalk_menu)
+        # Drop files on a place in the sidebar (Home, Documents, a pinned folder, a drive), like Windows. Only on the
+        # viewport, with our own filter: the list itself must never move its rows around (bugos_files_move).
+        self.zijbalk.viewport().setAcceptDrops(True)
+        self.zijbalk.viewport().installEventFilter(self)
         # At the bottom: Storage (your drives, how the space is used and what takes up the most: the page that was
         # called 'This computer') and the trash.
         self.bak_lijst = Zijbalk()
@@ -348,6 +354,8 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Zoom, Venster):
             (QKeySequence("Ctrl+L"), self.start_path_edit), (QKeySequence("Alt+D"), self.start_path_edit),
             (QKeySequence("Alt+Return"), self.eigenschappen), (QKeySequence("Alt+Enter"), self.eigenschappen),
             (QKeySequence("Ctrl+N"), self.nieuw_venster),
+            # Undo the last delete, move or copy (Ctrl+Z), like Windows. In a text field Ctrl+Z stays its own.
+            (QKeySequence.StandardKey.Undo, self.ongedaan),
         ):
             sc = QShortcut(QKeySequence(toets), self)
             sc.activated.connect(lambda f=actie: f())
@@ -533,6 +541,7 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Zoom, Venster):
         actie(t("Plakken", "Paste"), self.plak, "Ctrl+V", schrijfbaar and not self.plak_knop.isHidden())
         actie(t("Openen in Terminal", "Open in Terminal"),
               lambda: start("bugos-terminal", "--map", str(self.huidig)), "", in_map and self.huidig.is_dir())
+        actie(t("Ongedaan maken", "Undo"), self.ongedaan, "Ctrl+Z", bool(self.laatst_weg or self.last_job))
         m.addSeparator()
         actie(t("Verborgen bestanden tonen", "Show hidden files"), self.wissel_verborgen, "Ctrl+H", True, self.verborgen)
         actie(t("Vernieuwen", "Refresh"), self.ververs, "F5")
@@ -570,6 +579,15 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Zoom, Venster):
                 and e.key() == Qt.Key.Key_Escape:
             self.cancel_path_edit()
             return True
+        drag = e.type() in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.DragLeave, QEvent.Type.Drop)
+        sidebar = getattr(self, "zijbalk", None)
+        if drag and sidebar is not None and ding is sidebar.viewport():
+            return self.drag_over_sidebar(e)   # a place in the sidebar as a drop target (bugos_files_move)
+        if drag and ding.objectName() == "kruimel" and ding.parent() is getattr(self, "pad_vak", None):
+            return self.drag_over_crumb(e, ding)   # a piece of the path at the top as a drop target
+        if e.type() == QEvent.Type.DragLeave and ding in (self.lijst.viewport(), self.details.viewport()):
+            self.highlight_tile(self.lijst if ding is self.lijst.viewport() else self.details, None)
+            return False
         if e.type() in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop) and \
                 ding in (self.lijst.viewport(), self.details.viewport(), self.leeg):
             if self.slepen(e, ding):
