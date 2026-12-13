@@ -16,7 +16,7 @@ from bugos_files_plekken import AFBEELDING, PAD_ROL, plek_namen, toon_naam
 from bugos_files_kolommen import teken_blaadje
 from bugos_files_tegels import Voorbeelden, teken_map
 from bugos_ui import K, px, schaal_css, t
-from PySide6.QtCore import QModelIndex, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QModelIndex, QRectF, QSize, QSizeF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyle, QStyledItemDelegate, QTreeView
 
@@ -52,9 +52,14 @@ class DetailTekenaar(QStyledItemDelegate):
         self.view = view
         self.voorbeelden = voorbeelden
         self.namen = plek_namen()   # 'Pictures' is called 'Afbeeldingen' here too, like in the sidebar
+        self.zoom = 1.0   # bugos_files_zoom: taller rows with a bigger icon (the text keeps its size)
 
     def sizeHint(self, _optie, _index) -> QSize:  # noqa: N802
-        return QSize(px(80), px(self.HOOGTE))
+        return QSize(px(80), px(self.HOOGTE * self.zoom))
+
+    def icoon_maat(self) -> QSizeF:
+        """The icon in front of the name: 20 x 18 at the normal size, growing with the zoom."""
+        return QSizeF(20 * self.zoom, 18 * self.zoom)
 
     def paint(self, p: QPainter, optie, index: QModelIndex) -> None:
         p.save()
@@ -81,24 +86,29 @@ class DetailTekenaar(QStyledItemDelegate):
         pad = index.data(PAD_ROL) or ""
         if index.column() == NAAM:
             is_map = os.path.isdir(pad)
-            icoon = QRectF(cel.left() + 12, cel.center().y() - 9, 20, 18)
+            z = self.zoom
+            im = self.icoon_maat()
+            icoon = QRectF(cel.left() + 12, cel.center().y() - im.height() / 2, im.width(), im.height())
             if is_map:
-                teken_map(p, QRectF(icoon.left(), icoon.top() + 1.5, 20, 15.5))
+                teken_map(p, QRectF(icoon.left(), icoon.top() + 1.5 * z, im.width(), 15.5 * z))
             else:
-                voorbeeld = self.voorbeelden.pixmap(pad) if Path(pad).suffix.lower() in AFBEELDING else None
+                # Photos always; zoomed in, also the first page of a PDF or a frame of a video, like Windows.
+                ext = Path(pad).suffix.lower()
+                voorbeeld = self.voorbeelden.pixmap(pad) if ext in AFBEELDING or \
+                    (z >= 1.5 and self.voorbeelden.heeft_voorbeeld(pad)) else None
                 if voorbeeld is not None and not voorbeeld.isNull():
-                    maat = voorbeeld.size().scaled(QSize(20, 18), Qt.AspectRatioMode.KeepAspectRatio)
+                    maat = QSizeF(voorbeeld.size()).scaled(im, Qt.AspectRatioMode.KeepAspectRatio)
                     doel = QRectF(0, 0, maat.width(), maat.height())
                     doel.moveCenter(icoon.center())
                     rond = QPainterPath()
-                    rond.addRoundedRect(doel, 3, 3)
+                    rond.addRoundedRect(doel, 3 * min(z, 2), 3 * min(z, 2))
                     p.setClipPath(rond)
                     p.drawPixmap(doel, voorbeeld, QRectF(voorbeeld.rect()))
                     p.setClipping(False)
                 else:
-                    papier = QRectF(0, 0, 14, 18)
+                    papier = QRectF(0, 0, 14 * z, 18 * z)
                     papier.moveCenter(icoon.center())
-                    teken_blaadje(p, papier, Path(pad).suffix.lower().lstrip("."))
+                    teken_blaadje(p, papier, ext.lstrip("."))
             naam = self.namen.get(pad) if is_map else None
             naam = naam or toon_naam(index.data(Qt.ItemDataRole.DisplayRole) or Path(pad).name, is_map)
             tekst_r = QRectF(icoon.right() + 10, cel.top(), cel.right() - icoon.right() - 18, cel.height())
@@ -171,6 +181,21 @@ class Details(QTreeView):
             kop.resizeSection(kolom, px(breed))
         kop.setMinimumSectionSize(px(60))
         self.toon_sortering("naam", False)
+
+    def zet_zoom(self, zoom: float) -> None:
+        """Taller or lower rows (bugos_files_zoom). The rows all have one height (uniformRowHeights): Qt measures it
+        again when the items are laid out again."""
+        tekenaar = self.itemDelegate()
+        if tekenaar.zoom == zoom:
+            return
+        tekenaar.zoom = zoom
+        self.doItemsLayout()
+        self.viewport().update()
+
+    def icon_size(self) -> float:
+        """The longest side of the biggest picture this view draws now, in points (for the size of thumbnails)."""
+        maat = self.itemDelegate().icoon_maat()
+        return max(maat.width(), maat.height())
 
     def _kop_geklikt(self, kolom: int) -> None:
         sleutel = SLEUTELS.get(kolom)

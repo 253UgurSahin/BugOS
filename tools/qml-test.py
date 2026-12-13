@@ -27,7 +27,13 @@ APP = {"id": "a.desktop", "pad": "/a.desktop", "naam": "Firefox", "uitleg": "Web
 INSTELLING = {"id": "instelling-wifi", "pad": "instelling:wifi", "naam": "Wifi en internet", "uitleg": "Instellingen",
               "icoon": "network-wireless", "groep": "Instellingen", "zoek": "wifi en internet wlan netwerk",
               "soort": "instelling"}
-GEGEVENS = {"apps": [APP, INSTELLING], "favorieten": [APP] * 6,
+# A folder and a file pinned to Start from Files (bugos-start-data path_pin).
+MAP_PIN = {"id": "/home/x/Werk", "pad": "/home/x/Werk", "naam": "Werk", "uitleg": "Map", "icoon": "folder",
+           "groep": "", "zoek": "werk", "soort": "map", "acties": [], "verwijder": "", "quarantaine": False,
+           "vastgezet": True, "op_taakbalk": False}
+BESTAND_PIN = dict(MAP_PIN, id="/home/x/plan.pdf", pad="/home/x/plan.pdf", naam="plan.pdf", icoon="application-pdf",
+                   soort="bestand")
+GEGEVENS = {"apps":[APP, INSTELLING], "favorieten": [APP] * 6,
             "recent": [{"naam": f"brief {i}.odt", "pad": f"/tmp/brief{i}.odt", "map": "~/Documenten"} for i in range(8)],
             "gebruiker": {"naam": "Bugie", "foto": ""}, "taakbalk_kan": True}
 STATUS = {"wifi": True, "bluetooth": False, "spel": False, "donker": False, "volume": 40, "stil": False,
@@ -157,6 +163,42 @@ def test_app_menu(app: QGuiApplication, start: QQuickView) -> None:
     app.processEvents()
     klopt(vast == [("a.desktop", True)] and not dicht,
           f"app-menu: 'Vastmaken aan Start' zet de app vast en het startmenu blijft open ({vast})")
+    # A folder or a file pinned in Files (bugos-start-data path_pin): Open and Unpin only; it opens as a file.
+    geopend = []
+    wortel.openBestand.connect(lambda p: geopend.append(p))
+    for pin in (MAP_PIN, BESTAND_PIN):
+        klopt(teksten(roep(wortel, "appMenuVoor", pin)) == ["Openen", "Losmaken van Start"],
+              f"pinned {pin['soort']}: the menu has only Open and Unpin from Start")
+    gestart.clear()
+    roep(wortel, "toonAppMenu", MAP_PIN, None, 0, 0, False)
+    app.processEvents()
+    QMetaObject.invokeMethod(wortel, "kiesAppMenu", Q_ARG("QVariant", 0))
+    app.processEvents()
+    klopt(geopend == ["/home/x/Werk"] and not gestart,
+          f"pinned folder: Open opens it as a folder (--open), not as an app ({geopend}, {gestart})")
+    vast.clear()
+    roep(wortel, "toonAppMenu", BESTAND_PIN, None, 0, 0, False)
+    app.processEvents()
+    QMetaObject.invokeMethod(wortel, "kiesAppMenu", Q_ARG("QVariant", 1))
+    app.processEvents()
+    klopt(vast == [("/home/x/plan.pdf", False)], f"pinned file: Unpin from Start passes its path ({vast})")
+    wortel.setProperty("gegevens", dict(GEGEVENS, favorieten=[MAP_PIN, APP]))
+    app.processEvents()
+    from PySide6.QtCore import QCoreApplication, QEvent
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)   # the old tiles really gone
+    QTest.qWait(50)   # and the new ones laid out (until then they all sit at 0,0, the last one on top)
+    geopend.clear()
+    gestart.clear()
+    pin_tegel = item_met_naam(wortel, "tegel0")
+    if pin_tegel is not None:
+        QTest.mouseClick(start, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                         pin_tegel.mapToScene(QPointF(pin_tegel.property("width") / 2,
+                                                      pin_tegel.property("height") / 2)).toPoint())
+        app.processEvents()
+    klopt(pin_tegel is not None and geopend == ["/home/x/Werk"] and not gestart,
+          f"pinned folder: a click on its tile opens the folder ({geopend}, {gestart})")
+    wortel.setProperty("gegevens", GEGEVENS)
+    app.processEvents()
     # Met het toetsenbord: Menu-toets op de gemarkeerde app in 'Alle apps', dan Esc.
     QMetaObject.invokeMethod(wortel, "terugNaarBegin")
     kind(start, "stapel").setProperty("currentIndex", 1)

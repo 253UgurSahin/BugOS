@@ -14,6 +14,7 @@ Het startmenu op de taakbalk (QML) roept dit aan en krijgt JSON terug.
   bugos-start-data --actie <pad> <actie>   -> een eigen actie van een app starten (Firefox: new-private-window)
   bugos-start-data --vastzetten <id>       -> app vastmaken aan Start (en daarna de gegevens, zoals zonder opties)
   bugos-start-data --losmaken <id>         -> app losmaken van Start (idem)
+                                   (<id> can also be the absolute path of a folder or a file: Files pins those too)
   bugos-start-data --taakbalk vastmaken|losmaken <id>  -> app op de taakbalk zetten of eraf halen (idem)
   bugos-start-data --verwijder <flatpak-id>  -> de Winkel openen op die app, om hem te verwijderen
   bugos-start-data --quarantaine <pad>   -> de app (.desktop) openen in quarantaine (bugos-quarantaine)
@@ -458,6 +459,24 @@ def favoriet_ids() -> list[str]:
     return ids
 
 
+def desktop_id(pad: Path) -> str:
+    """The desktop id of an installed app's .desktop file (as alle_apps() names it: the path inside an app folder,
+    with '-' for '/'), or '' when the file is not in one of the app folders (a starter on the desktop)."""
+    if pad.suffix != ".desktop":
+        return ""
+    for kandidaat in dict.fromkeys((pad, Path(os.path.realpath(pad)))):
+        for map_ in app_mappen():
+            for basis in dict.fromkeys((map_, Path(os.path.realpath(map_)))):
+                try:
+                    rest = kandidaat.relative_to(basis)
+                except ValueError:
+                    continue
+                app_id = str(rest).replace("/", "-")
+                if DESKTOP_ID_VORM.match(app_id):
+                    return app_id
+    return ""
+
+
 def gekozen_browser() -> str:
     """De desktop-id van de browser die je in Welkom koos (~/.config/bugos/browser, van bugos-browser), of ''."""
     try:
@@ -467,11 +486,58 @@ def gekozen_browser() -> str:
     return f"{app_id}.desktop" if APP_ID_VORM.match(app_id) else ""
 
 
+def is_pin_path(waarde: str) -> bool:
+    """A pinned folder or file (Files: right-click > Pin to Start) is stored by its absolute path, next to the desktop
+    ids of the pinned apps. Only a clean absolute path: no '..', no double or trailing '/', no line break."""
+    if not isinstance(waarde, str) or not waarde.startswith("/") or "\n" in waarde or "\0" in waarde:
+        return False
+    return os.path.normpath(waarde) == waarde and not waarde.startswith("//")
+
+
+def path_pin(pad: str) -> dict | None:
+    """The start menu tile of a pinned folder or file, in the same shape as an app (lees_desktop), or None while it is
+    not there (a USB stick that is out): then it stays in the list and comes back with the stick, like an app that
+    is not installed right now.
+
+    soort 'map' (a folder) or 'bestand' (a file): the start menu opens those with --open (xdg-open), not as an app.
+    A .desktop file outside the app folders (a starter on the desktop) is an app: same tile as in All apps."""
+    p = Path(pad)
+    try:
+        if not p.exists():
+            return None
+        is_map = p.is_dir()
+    except OSError:
+        return None
+    if not is_map and p.suffix == ".desktop":
+        info = lees_desktop(p)
+        if info:
+            info.update(id=pad, pad=pad, vastgezet=True, op_taakbalk=False, verwijder="")
+            return info
+    if is_map:
+        thuis = os.path.realpath(p) in (os.path.realpath(HOME), str(HOME))
+        naam = t("Thuismap", "Home folder") if thuis else (p.name or pad)
+        icoon, uitleg = ("user-home" if thuis else "folder"), t("Map", "Folder")
+    else:
+        naam, icoon = p.name, bestand_icoon(p)
+        uitleg = map_naam(p.parent)
+    return {
+        "id": pad, "pad": pad, "naam": naam, "uitleg": uitleg, "icoon": icoon, "groep": "",
+        "zoek": zoeksleutel(naam), "soort": "map" if is_map else "bestand", "acties": [], "verwijder": "",
+        "quarantaine": False, "vastgezet": True, "op_taakbalk": False,
+    }
+
+
 def favorieten(apps: list[dict]) -> list[dict]:
     ids = favoriet_ids()
     per_id = {a["id"]: a for a in apps}
     uit, gezien = [], set()
     for i in ids:
+        if is_pin_path(i):
+            pin = path_pin(i)
+            if pin is not None and i not in gezien:
+                gezien.add(i)
+                uit.append(pin)
+            continue
         for kandidaat in [i] + ZELFDE_APP.get(i, []):
             if kandidaat in per_id and kandidaat not in gezien:
                 gezien.add(kandidaat)
@@ -505,7 +571,18 @@ def favoriet_zet(app_id: str, aan: bool) -> bool:
     Vastmaken zet de app achteraan (staat hij er al, ook onder zijn andere naam, dan verandert er niets).
     Losmaken haalt hem weg, onder elke naam. De lijst komt in ~/.config/bugos/favorieten.json, het bestand dat
     favorieten() al las: was er nog geen eigen lijst, dan begint die met de standaardlijst (je verliest dus niet
-    de andere vastgezette apps als je er één losmaakt)."""
+    de andere vastgezette apps als je er één losmaakt).
+
+    A folder or a file (pinned in Files) is stored by its absolute path; it can only be pinned while it exists."""
+    if is_pin_path(app_id):
+        ids = favoriet_ids()
+        if aan:
+            if app_id in ids:
+                return True
+            if not os.path.exists(app_id):
+                return False
+            return schrijf_json(favorieten_bestand(), ids + [app_id])
+        return schrijf_json(favorieten_bestand(), [i for i in ids if i != app_id])
     if not DESKTOP_ID_VORM.match(app_id):
         return False
     ids = favoriet_ids()

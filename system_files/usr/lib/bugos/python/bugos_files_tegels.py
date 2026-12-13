@@ -34,30 +34,45 @@ def _thumb_plek(pad: str) -> tuple[str, str, Path]:
     return uri, naam, Path(os.environ.get("XDG_CACHE_HOME", thuis() / ".cache")) / "thumbnails"
 
 
-def freedesktop_voorbeeld(pad: str) -> QImage:
+# The freedesktop thumbnail folders and the size of their pictures (the longest side, in pixels).
+THUMB_MAPPEN = (("xx-large", 1024), ("x-large", 512), ("large", 256), ("normal", 128))
+
+
+def freedesktop_voorbeeld(pad: str, minimaal: int = 0) -> QImage:
     """Heeft KDE of een ander programma al een voorbeeldje gemaakt? Gebruik dat (als het bij deze versie
-    van het bestand hoort: Thumb::MTime)."""
+    van het bestand hoort: Thumb::MTime).
+
+    minimaal: the size the tile needs (in real pixels). A thumbnail that is clearly smaller (Dolphin's 'normal' one
+    of 128 px, for a tile of 220 px on a HiDPI screen) is only used when there is nothing better: blown up it looks
+    blurry. An empty QImage when there is none at all."""
     _uri, naam, cache = _thumb_plek(pad)
     try:
         mtime = str(int(os.stat(pad).st_mtime))
     except OSError:
         mtime = ""
-    for maat in ("xx-large", "x-large", "large", "normal"):
+    reserve = QImage()
+    for maat, _px in THUMB_MAPPEN:
         p = cache / maat / naam
         if p.exists():
             beeld = QImage(str(p))
             oud = beeld.text("Thumb::MTime")
-            if not oud or not mtime or oud == mtime:
+            if beeld.isNull() or (oud and mtime and oud != mtime):
+                continue
+            if max(beeld.width(), beeld.height()) * 1.25 >= minimaal:
                 return beeld
-    return QImage()
+            if reserve.isNull():
+                reserve = beeld
+    return reserve
 
 
 def bewaar_voorbeeld(pad: str, beeld: QImage) -> None:
     """Het gemaakte voorbeeldje bewaren zoals freedesktop dat doet, zodat het de volgende keer niet opnieuw
-    hoeft (ook Dolphin gebruikt het dan) (U197)."""
+    hoeft (ook Dolphin gebruikt het dan) (U197). In the folder that fits its size (large, x-large, xx-large)."""
     uri, naam, cache = _thumb_plek(pad)
+    langste = max(beeld.width(), beeld.height())
+    soort = next((m for m, maat in reversed(THUMB_MAPPEN) if langste <= maat and maat >= 256), "xx-large")
     try:
-        map_ = cache / "large"
+        map_ = cache / soort
         map_.mkdir(parents=True, exist_ok=True, mode=0o700)   # alleen voor jou, zoals freedesktop wil (U201)
         beeld.setText("Thumb::URI", uri)
         beeld.setText("Thumb::MTime", str(int(os.stat(pad).st_mtime)))
@@ -74,9 +89,16 @@ def bewaar_voorbeeld(pad: str, beeld: QImage) -> None:
 
 
 # Een tegel tekent een voorbeeldje van zo'n 120 px breed: 256 px is ruim genoeg (ook op 200%), en een map met
-# duizenden foto's past zo in het geheugen (U170).
+# duizenden foto's past zo in het geheugen (U170). Zoomed in (bugos_files_zoom) the tiles ask for 512 or 1024 px.
 VOORBEELD_MAAT = 256
 CACHE_MAX = 400   # zoveel voorbeeldjes onthouden we, de oudste gaan eruit (U170)
+
+
+def cache_max(maat: int) -> int:
+    """How many thumbnails to keep at this size: about the same memory as 400 of 256 px (big tiles: fewer fit on the
+    screen anyway)."""
+    return max(40, int(CACHE_MAX * (VOORBEELD_MAAT / max(maat, VOORBEELD_MAAT)) ** 2 * 1.2)) if maat > VOORBEELD_MAAT \
+        else CACHE_MAX
 
 
 def _met_programma(cmd: list[str], uit: Path) -> QImage:
@@ -94,28 +116,30 @@ def _met_programma(cmd: list[str], uit: Path) -> QImage:
     return beeld
 
 
-def pdf_of_video_voorbeeld(pad: str) -> QImage:
+def pdf_of_video_voorbeeld(pad: str, maat: int = VOORBEELD_MAAT) -> QImage:
     """PDF's en video's: zelf een voorbeeld maken (Bestanden vulde ~/.cache/thumbnails niet zelf) (U172)."""
     import tempfile
     ext = Path(pad).suffix.lower()
     with tempfile.TemporaryDirectory(prefix="bugos-voorbeeld-") as map_:
         if ext == ".pdf":
             return _met_programma(["pdftoppm", "-png", "-singlefile", "-f", "1", "-l", "1", "-scale-to",
-                                   str(VOORBEELD_MAAT), pad, str(Path(map_) / "v")], Path(map_) / "v.png")
+                                   str(maat), pad, str(Path(map_) / "v")], Path(map_) / "v.png")
         if ext in (".mp4", ".mkv", ".webm", ".mov", ".avi"):
             return _met_programma(["ffmpegthumbnailer", "-i", pad, "-o", str(Path(map_) / "v.png"), "-s",
-                                   str(VOORBEELD_MAAT)], Path(map_) / "v.png")
+                                   str(maat)], Path(map_) / "v.png")
     return QImage()
 
 
-def maak_voorbeeld(pad: str) -> QImage:
+def maak_voorbeeld(pad: str, maat_px: int = VOORBEELD_MAAT) -> QImage:
+    """A thumbnail of at most maat_px pixels on its longest side (256 normally; 512 or 1024 for big tiles on a HiDPI
+    screen, see bugos_files_zoom)."""
     ext = Path(pad).suffix.lower()
     if ext in AFBEELDING:
         lezer = QImageReader(pad)
         lezer.setAutoTransform(True)
         maat = lezer.size()
-        if maat.isValid() and (maat.width() > VOORBEELD_MAAT or maat.height() > VOORBEELD_MAAT):
-            lezer.setScaledSize(maat.scaled(QSize(VOORBEELD_MAAT, VOORBEELD_MAAT), Qt.AspectRatioMode.KeepAspectRatio))
+        if maat.isValid() and (maat.width() > maat_px or maat.height() > maat_px):
+            lezer.setScaledSize(maat.scaled(QSize(maat_px, maat_px), Qt.AspectRatioMode.KeepAspectRatio))
         beeld = lezer.read()
         if not beeld.isNull():
             return beeld
@@ -125,33 +149,35 @@ def maak_voorbeeld(pad: str) -> QImage:
                 return QImage.fromData(z.read("Thumbnails/thumbnail.png"))
         except (OSError, KeyError, zipfile.BadZipFile):
             pass
-    beeld = freedesktop_voorbeeld(pad)
-    if beeld.isNull():
-        beeld = pdf_of_video_voorbeeld(pad)
-        if not beeld.isNull():
-            bewaar_voorbeeld(pad, beeld)
-    if not beeld.isNull() and (beeld.width() > VOORBEELD_MAAT or beeld.height() > VOORBEELD_MAAT):
-        beeld = beeld.scaled(VOORBEELD_MAAT, VOORBEELD_MAAT, Qt.AspectRatioMode.KeepAspectRatio,
+    beeld = freedesktop_voorbeeld(pad, maat_px)
+    if beeld.isNull() or max(beeld.width(), beeld.height()) * 1.25 < maat_px:
+        # None, or only a small one (blurry when blown up): make one of the right size, if we can.
+        nieuw = pdf_of_video_voorbeeld(pad, maat_px)
+        if not nieuw.isNull():
+            bewaar_voorbeeld(pad, nieuw)
+            beeld = nieuw
+    if not beeld.isNull() and (beeld.width() > maat_px or beeld.height() > maat_px):
+        beeld = beeld.scaled(maat_px, maat_px, Qt.AspectRatioMode.KeepAspectRatio,
                              Qt.TransformationMode.SmoothTransformation)
     return beeld
 
 
 class Seinen(QObject):
-    klaar = Signal(str, QImage, int)
+    klaar = Signal(str, QImage, int, int)   # path, thumbnail, generation, the size it was made for
 
 
 class VoorbeeldTaak(QRunnable):
-    def __init__(self, pad: str, seinen: Seinen, generatie: int = 0):
+    def __init__(self, pad: str, seinen: Seinen, generatie: int = 0, maat: int = VOORBEELD_MAAT):
         super().__init__()
-        self.pad, self.seinen, self.generatie = pad, seinen, generatie
+        self.pad, self.seinen, self.generatie, self.maat = pad, seinen, generatie, maat
 
     def run(self) -> None:
         try:
-            beeld = maak_voorbeeld(self.pad)
+            beeld = maak_voorbeeld(self.pad, self.maat)
         except Exception:  # een kapot bestand mag nooit de app laten vallen
             beeld = QImage()
         try:
-            self.seinen.klaar.emit(self.pad, beeld, self.generatie)
+            self.seinen.klaar.emit(self.pad, beeld, self.generatie, self.maat)
         except RuntimeError:  # het venster is al dicht
             pass
 
@@ -164,6 +190,10 @@ class Voorbeelden(QObject):
     def __init__(self):
         super().__init__()
         self.cache: OrderedDict[str, QPixmap | None] = OrderedDict()
+        # The size (in real pixels) thumbnails are made at now (zet_maat), and the size each one in the cache was
+        # made at: a smaller one stays on screen until the bigger one is ready, so zooming in never flickers.
+        self.maat = VOORBEELD_MAAT
+        self.cache_maat: dict[str, int] = {}
         self.generatie = 0   # na een andere map tellen de oude, nog lopende voorbeeldjes niet meer (U171)
         self.bezig: set[str] = set()
         self.pool = QThreadPool()
@@ -182,26 +212,53 @@ class Voorbeelden(QObject):
     def pixmap(self, pad: str) -> QPixmap | None:
         if pad in self.cache:
             self.cache.move_to_end(pad)
+            if self.cache_maat.get(pad, VOORBEELD_MAAT) < self.maat and self.cache[pad] is not None:
+                self._vraag(pad)   # zoomed in: a sharper one is on its way, this one stays until then
             return self.cache[pad]
+        self._vraag(pad)
+        return None
+
+    def _vraag(self, pad: str) -> None:
         if pad not in self.bezig and self.heeft_voorbeeld(pad):
             self.bezig.add(pad)
             # Nieuwste vraag eerst: wat je nu ziet (na snel schuiven) wacht niet achter alles wat je voorbij schoof (U512).
             self.volgnummer = getattr(self, "volgnummer", 0) + 1
-            self.pool.start(VoorbeeldTaak(pad, self.seinen, self.generatie), self.volgnummer)
-        return None
+            self.pool.start(VoorbeeldTaak(pad, self.seinen, self.generatie, self.maat), self.volgnummer)
 
-    def _klaar(self, pad: str, beeld: QImage, generatie: int = 0) -> None:
+    def zet_maat(self, maat: int) -> None:
+        """The size thumbnails are made at from now on (bugos_files_zoom: thumbnail_bucket). Bigger: the ones on
+        screen are made again, sharper (the old ones stay until then). Smaller: the ones there are good enough."""
+        if maat == self.maat:
+            return
+        groter = maat > self.maat
+        self.maat = maat
+        while len(self.cache) > cache_max(self.maat):
+            oud, _pm = self.cache.popitem(last=False)
+            self.cache_maat.pop(oud, None)
+        if groter:
+            self.tik.start()   # draw again: the tiles ask for the sharper ones
+
+    def _klaar(self, pad: str, beeld: QImage, generatie: int = 0, maat: int = VOORBEELD_MAAT) -> None:
         self.bezig.discard(pad)
         if generatie != self.generatie:
             return   # van een map waar je al weg bent
+        if beeld.isNull() and self.cache.get(pad) is not None:
+            self.cache_maat[pad] = max(maat, self.maat)   # a sharper one did not work out: keep this one, ask no more
+            return
         self.cache[pad] = QPixmap.fromImage(beeld) if not beeld.isNull() else None
-        while len(self.cache) > CACHE_MAX:
-            self.cache.popitem(last=False)
+        self.cache.move_to_end(pad)
+        # A thumbnail smaller than asked for (a small photo, or a PDF without pdftoppm) is as good as it gets.
+        self.cache_maat[pad] = maat if beeld.isNull() or max(beeld.width(), beeld.height()) * 1.25 >= maat \
+            else max(maat, self.maat)
+        while len(self.cache) > cache_max(self.maat):
+            oud, _pm = self.cache.popitem(last=False)
+            self.cache_maat.pop(oud, None)
         self.tik.start()
 
     def vergeet(self) -> None:
         """Naar een andere map: de wachtrij van de oude map weg, zodat de nieuwe meteen voorbeeldjes krijgt (U171)."""
         self.cache.clear()
+        self.cache_maat.clear()
         self.pool.clear()
         self.bezig.clear()
         self.generatie += 1
@@ -306,10 +363,15 @@ def teken_papier(p: QPainter, r: QRectF, ext: str) -> None:
         f = QFont(p.font())
         f.setPixelSize(max(9, int(w * 0.17)))
         f.setWeight(QFont.Weight.Bold)
-        p.setFont(f)
         tekst = ext.upper()[:4]
         fm = QFontMetrics(f)
         bw = fm.horizontalAdvance(tekst) + 10
+        # Small tiles (zoomed out): a smaller label, so it stays on the paper.
+        while bw > w * 0.84 and f.pixelSize() > 6:
+            f.setPixelSize(f.pixelSize() - 1)
+            fm = QFontMetrics(f)
+            bw = fm.horizontalAdvance(tekst) + 8
+        p.setFont(f)
         label_r = QRectF(r.left() + w * 0.12, r.bottom() - h * 0.3, bw, h * 0.18)
         lab = QPainterPath()
         lab.addRoundedRect(label_r, 4, 4)
@@ -338,23 +400,43 @@ def twee_regels(fm: QFontMetrics, tekst: str, breedte: int) -> list[str]:
 
 
 class TegelTekenaar(QStyledItemDelegate):
-    """Tekent elk bestand als een tegel: voorbeeldje boven, naam eronder."""
+    """Tekent elk bestand als een tegel: voorbeeldje boven, naam eronder.
+
+    zoom: the size of the tiles (bugos_files_zoom; 1.0 is normal). The picture grows with it, the name under it keeps
+    its letter size, like in the Windows Explorer."""
+
+    # The picture area of a normal tile (zoom 1.0), in points: the folder, the paper and the thumbnail fit in it.
+    BEELD_HOOGTE = 92
 
     @staticmethod
-    def maat() -> QSize:
-        """De tegel groeit mee met 'Grote letters' (de naam eronder past dan nog) (U085)."""
-        return QSize(px(148), px(164))
+    def maat(zoom: float = 1.0) -> QSize:
+        """De tegel groeit mee met 'Grote letters' (de naam eronder past dan nog) (U085), and with the zoom (the
+        picture). Never narrower than a short name needs."""
+        return QSize(max(px(100), px(148 * zoom)), px(72) + px(TegelTekenaar.BEELD_HOOGTE * zoom))
+
+    @staticmethod
+    def preview_size(zoom: float = 1.0) -> QSize:
+        """The biggest picture a tile draws at this zoom, in points (for the size of the thumbnails)."""
+        tegel = TegelTekenaar.maat(zoom)
+        return QSize(tegel.width() - 10 - 2 * TegelTekenaar._rand(zoom), round(TegelTekenaar.BEELD_HOOGTE * zoom))
+
+    @staticmethod
+    def _rand(zoom: float) -> float:
+        """The room left and right of the picture: 14 points, less on small tiles (the picture would get too small)."""
+        return 14 if zoom >= 1 else max(6.0, 14 * zoom)
 
     def __init__(self, voorbeelden: Voorbeelden, bijzonder: dict[str, str], namen: dict[str, str] | None = None):
         super().__init__()
         self.voorbeelden = voorbeelden
         self.bijzonder = bijzonder
         self.namen = plek_namen() if namen is None else namen
+        self.zoom = 1.0
 
     def sizeHint(self, _optie, _index) -> QSize:  # noqa: N802
-        return self.maat()
+        return self.maat(self.zoom)
 
     def paint(self, p: QPainter, optie, index) -> None:
+        z = self.zoom
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
@@ -369,9 +451,10 @@ class TegelTekenaar(QStyledItemDelegate):
             p.fillPath(vak, QColor(K["knop_hover"] if gekozen else K["knop"]))
         pad = index.data(PAD_ROL) or ""
         is_map = os.path.isdir(pad)
-        plek = QRectF(r.left() + 14, r.top() + 10, r.width() - 28, 92)
+        rand = self._rand(z)
+        plek = QRectF(r.left() + rand, r.top() + 10, r.width() - 2 * rand, self.BEELD_HOOGTE * z)
         if is_map:
-            m = QRectF(0, 0, 84, 66)
+            m = QRectF(0, 0, 84 * z, 66 * z)
             m.moveCenter(plek.center())
             teken_map(p, m, self.bijzonder.get(pad, ""))
         else:
@@ -380,11 +463,12 @@ class TegelTekenaar(QStyledItemDelegate):
                 maat = voorbeeld.size().scaled(plek.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio)
                 doel = QRectF(0, 0, maat.width(), maat.height())
                 doel.moveCenter(plek.center())
+                hoek = 7 if z >= 0.75 else 5
                 schaduw = QPainterPath()
-                schaduw.addRoundedRect(doel.translated(0, 2), 7, 7)
+                schaduw.addRoundedRect(doel.translated(0, 2), hoek, hoek)
                 p.fillPath(schaduw, QColor(0, 0, 0, 40))
                 rond = QPainterPath()
-                rond.addRoundedRect(doel, 7, 7)
+                rond.addRoundedRect(doel, hoek, hoek)
                 p.setClipPath(rond)
                 p.drawPixmap(doel, voorbeeld, QRectF(voorbeeld.rect()))
                 p.setClipping(False)
@@ -392,10 +476,11 @@ class TegelTekenaar(QStyledItemDelegate):
                 p.drawPath(rond)
             elif Path(pad).suffix.lower() in AFBEELDING and pad in self.voorbeelden.bezig:
                 wacht = QPainterPath()
-                wacht.addRoundedRect(QRectF(plek.center().x() - 50, plek.center().y() - 36, 100, 72), 7, 7)
+                wacht.addRoundedRect(QRectF(plek.center().x() - 50 * z, plek.center().y() - 36 * z, 100 * z, 72 * z),
+                                     7, 7)
                 p.fillPath(wacht, QColor(K["knop"]))
             else:
-                papier = QRectF(0, 0, 62, 80)
+                papier = QRectF(0, 0, 62 * z, 80 * z)
                 papier.moveCenter(plek.center())
                 teken_papier(p, papier, Path(pad).suffix.lower().lstrip("."))
         naam = self.namen.get(pad) if is_map else None

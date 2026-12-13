@@ -19,7 +19,7 @@ from bugos_files_onderdelen import EXTRA_ROL
 from bugos_files_plekken import (HERKOMST_ROL, INFO_ROL, PAD_ROL, eigen_ruimte, plek_namen, plekken, schijf_van, thuis,
                                  vastgezet, zet_vast, zit_in)
 from bugos_files_acties import prullenbak_inhoud
-from PySide6.QtCore import QModelIndex, Qt
+from PySide6.QtCore import QModelIndex, Qt, QTimer, QUrl
 from PySide6.QtGui import QFontMetrics, QStandardItem
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
 
@@ -415,6 +415,60 @@ class Navigeren:
         self.melding.klok.stop()
         self.melding.hide()
 
+    # ------------------------------------------------------ typing a path
+    def start_path_edit(self) -> None:
+        """Ctrl+L, Alt+D or a click next to the folder names: the path becomes a text field with the whole path,
+        selected, like the address bar of the Windows Explorer. Not in the trash or Storage (they have no path)."""
+        if self.in_prullenbak or self.in_computer:
+            return
+        self.pad_invoer.setText(str(self.huidig))
+        self.pad_vak.hide()
+        self.pad_invoer.show()
+        self.pad_invoer.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        self.pad_invoer.selectAll()
+
+    def cancel_path_edit(self) -> None:
+        """Esc, or clicking elsewhere: the folder names come back."""
+        if self.pad_invoer.isHidden():
+            return
+        had_focus = self.pad_invoer.hasFocus()
+        self.pad_invoer.hide()
+        self.pad_vak.setVisible(not self.in_prullenbak and not self.in_computer)
+        self.bouw_pad()
+        if had_focus:
+            self.weergave().setFocus()
+
+    def finish_path_edit(self) -> None:
+        """Enter in the path field: go to that folder (~ is your home folder). A file: its folder, with the file
+        chosen. Something that does not exist: say so, and leave the text so you can fix it."""
+        tekst = self.pad_invoer.text().strip()
+        if not tekst:
+            self.cancel_path_edit()
+            return
+        if tekst.startswith("file://"):
+            tekst = QUrl(tekst).toLocalFile() or tekst
+        pad = Path(os.path.expanduser(tekst))
+        if not pad.is_absolute():
+            pad = self.huidig / pad
+        try:
+            is_map, is_bestand = pad.is_dir(), pad.exists()
+        except OSError:
+            is_map = is_bestand = False
+        if not is_bestand:
+            self.melding.toon(t(f"'{tekst}' bestaat niet. Kijk of het goed getypt is.",
+                                f"'{tekst}' does not exist. Check how it is typed."), "fout")
+            self.pad_invoer.setFocus()
+            return
+        self.pad_invoer.hide()
+        pad = Path(os.path.normpath(pad))
+        if is_map:
+            self.ga_naar(pad)
+        else:
+            self.ga_naar(pad.parent)
+            QTimer.singleShot(300, lambda: self.selecteer(pad))
+        self.bouw_pad()
+        self.weergave().setFocus()
+
     def pad_passend(self) -> None:
         """Na een andere breedte: het pad opnieuw passend maken (U272)."""
         if self.pad_vak.isVisible() and self.pad_vak.width() != getattr(self, "_pad_breedte", -1):
@@ -426,7 +480,10 @@ class Navigeren:
             if w:
                 w.deleteLater()
         in_map = not self.in_prullenbak and not self.in_computer
-        self.pad_vak.setVisible(in_map)
+        bewerken = in_map and not self.pad_invoer.isHidden()   # typing a path: the folder names stay away
+        if not in_map:
+            self.pad_invoer.hide()
+        self.pad_vak.setVisible(in_map and not bewerken)
         self.titel.setVisible(not in_map)
         self.zoek.setVisible(in_map)
         self.nieuw_knop.setVisible(in_map)

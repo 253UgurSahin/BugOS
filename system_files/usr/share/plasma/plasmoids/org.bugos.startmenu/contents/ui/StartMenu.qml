@@ -148,9 +148,22 @@ Rectangle {
         return e.key === Qt.Key_Menu || (e.key === Qt.Key_F10 && (e.modifiers & Qt.ShiftModifier))
     }
 
+    // A pinned folder or file (pinned in Files, bugos-start-data path_pin): soort "map" or "bestand". It opens like
+    // a recent file (--open, the default app or Files), not as an app.
+    function isPadPin(app) { return !!app && (app.soort === "map" || app.soort === "bestand") }
+    function openApp(app) {
+        if (isPadPin(app)) openBestand(app.pad)
+        else start(app.pad)
+    }
+
     // Wat er in het menu staat, voor deze app. Apart van toonAppMenu, zodat de test het kan nagaan.
     function appMenuVoor(app) {
         const regels = [{ soort: "open", tekst: tr("Openen", "Open"), icoon: app.icoon || "" }]
+        // A pinned folder or file: open it or unpin it; it has no actions, taskbar or uninstall.
+        if (isPadPin(app)) {
+            regels.push({ soort: "start", tekst: tr("Losmaken van Start", "Unpin from Start"), icoon: "window-unpin", lijn: true })
+            return regels
+        }
         // Een pagina van Instellingen (in de zoekresultaten) kun je alleen openen: hij staat niet in 'Alle apps'
         // en kan niet op Start of de taakbalk.
         if (app.soort === "instelling")
@@ -206,7 +219,7 @@ Rectangle {
             return
         appMenu.close()
         if (r.soort === "open") {
-            start(app.pad); sluiten()
+            openApp(app); sluiten()
         } else if (r.soort === "quarantaine") {
             quarantaine(app.pad); sluiten()
         } else if (r.soort === "actie") {
@@ -629,7 +642,7 @@ Rectangle {
         implicitHeight: Math.round(84 * menu.schaal)
         hoverEnabled: true
         Accessible.name: app.naam
-        onClicked: { menu.start(app.pad); menu.sluiten() }
+        onClicked: { menu.openApp(app); menu.sluiten() }
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
         // Het menu van deze app: Menu-toets / Shift+F10 (met het toetsenbord op de tegel), of lang ingedrukt houden
@@ -687,7 +700,7 @@ Rectangle {
         implicitHeight: Math.round(48 * menu.schaal)
         hoverEnabled: true
         Accessible.name: app.naam
-        onClicked: { menu.start(app.pad); menu.sluiten() }
+        onClicked: { menu.openApp(app); menu.sluiten() }
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
         // Het menu van deze app, net als bij AppTegel: Menu-toets / Shift+F10, lang indrukken, rechtermuisknop.

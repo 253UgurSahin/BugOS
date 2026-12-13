@@ -366,6 +366,22 @@ finally:
 klopt("org.mozilla.firefox.desktop" in _zonder and _met[0] == "com.google.Chrome.desktop"
       and "org.mozilla.firefox.desktop" not in _met and _kapot == _zonder,
       f"Browser: Chrome gekozen staat in het startmenu op de plek van Firefox ({_met[:2]})")
+# Files pins an installed app by its desktop id (the same tile as from the start menu), a starter elsewhere by path.
+_oud_mappen = sd.app_mappen
+sd.app_mappen = lambda: [apps]
+(apps / "kde").mkdir(exist_ok=True)
+(apps / "kde" / "x.desktop").write_text("[Desktop Entry]\nType=Application\nName=X\nExec=true\n")
+try:
+    _ids = (sd.desktop_id(apps / "steam.desktop"), sd.desktop_id(apps / "kde" / "x.desktop"),
+            sd.desktop_id(TMP / "thuis" / "steam.desktop"), sd.desktop_id(apps / "steam.txt"))
+finally:
+    sd.app_mappen = _oud_mappen
+    (apps / "kde" / "x.desktop").unlink()
+klopt(_ids == ("steam.desktop", "kde-x.desktop", "", ""),
+      f"desktop_id: an installed app's id (subfolders with '-'), nothing for a starter elsewhere ({_ids})")
+klopt(sd.is_pin_path("/home/x/Werk") and sd.is_pin_path("/") and not sd.is_pin_path("home/x")
+      and not sd.is_pin_path("/home/x/../y") and not sd.is_pin_path("/home/x/") and not sd.is_pin_path("firefox.desktop")
+      and not sd.is_pin_path("/a\nb"), "is_pin_path: only a clean absolute path counts as a pinned folder or file")
 # A-07 (VM-test): op Kinoite is /home een koppeling naar /var/home. HOME zegt '/home/test', recently-used.xbel
 # '/var/home/test/Documenten/...'. Het startmenu moet dan gewoon 'Documenten' tonen, niet het technische pad.
 _echt = TMP / "a07" / "var" / "home" / "test"
@@ -505,6 +521,48 @@ draai("--losmaken", "tr desktop")
 klopt(_favb.read_text() == _voor, "vastmaken aan Start: een vreemde naam (met / of een spatie) verandert niets")
 _v = json.loads(draai("--losmaken", "tr.desktop"))
 klopt("tr.desktop" not in [a["id"] for a in _v["favorieten"]], "losmaken van Start: de tegel is weg")
+
+# Pin to Start from Files: a folder, a file and a starter (.desktop) outside the app folders, by their path.
+_pins = TMP / "thuis" / "Pins"
+(_pins / "Werk map").mkdir(parents=True)
+(_pins / "plan.pdf").write_text("%PDF")
+(_pins / "tool.desktop").write_text("[Desktop Entry]\nType=Application\nName=Tool\nExec=true\nIcon=tool\n")
+for _p in ("Werk map", "plan.pdf", "tool.desktop"):
+    _v = json.loads(draai("--vastzetten", str(_pins / _p)))
+_pf = {a["id"]: a for a in _v["favorieten"]}
+_opgeslagen = json.loads(_favb.read_text())
+klopt([str(_pins / p) for p in ("Werk map", "plan.pdf", "tool.desktop")] == _opgeslagen[-3:]
+      and "bugos-store.desktop" in _opgeslagen,
+      f"pin to Start (path): stored at the end of favorieten.json next to the apps ({_opgeslagen[-3:]})")
+_m, _b, _s = (_pf.get(str(_pins / p), {}) for p in ("Werk map", "plan.pdf", "tool.desktop"))
+klopt(_m.get("soort") == "map" and _m.get("naam") == "Werk map" and _m.get("icoon") == "folder" and _m.get("vastgezet"),
+      f"pin to Start (path): a folder is a tile with its name and a folder icon ({_m})")
+klopt(_b.get("soort") == "bestand" and _b.get("naam") == "plan.pdf" and _b.get("icoon") == "application-pdf"
+      and _b.get("uitleg") == "Pins",
+      f"pin to Start (path): a file is a tile with its file-type icon and its folder ({_b})")
+klopt(_s.get("soort") == "app" and _s.get("naam") == "Tool" and _s.get("pad") == str(_pins / "tool.desktop"),
+      f"pin to Start (path): a starter on the desktop is an app tile that starts it ({_s})")
+klopt(not any(a["id"].startswith("/") for a in _v["apps"]),
+      "pin to Start (path): a pinned folder or file does not show up in All apps")
+draai("--vastzetten", str(_pins / "plan.pdf"))
+klopt(json.loads(_favb.read_text()).count(str(_pins / "plan.pdf")) == 1, "pin to Start (path): pinning twice: one tile")
+_voor = _favb.read_text()
+for _slecht in (str(_pins / "bestaat-niet"), str(_pins) + "/../Pins/plan.pdf", "Pins/plan.pdf", str(_pins) + "//plan.pdf"):
+    draai("--vastzetten", _slecht)
+klopt(_favb.read_text() == _voor, "pin to Start (path): a missing, relative or unclean path is not pinned")
+(_pins / "plan.pdf").rename(_pins / "plan-weg.pdf")
+_v = json.loads(draai())
+klopt(str(_pins / "plan.pdf") not in [a["id"] for a in _v["favorieten"]]
+      and str(_pins / "plan.pdf") in json.loads(_favb.read_text()),
+      "pin to Start (path): a pinned file that is gone has no tile, but stays in the list (a USB stick that is out)")
+(_pins / "plan-weg.pdf").rename(_pins / "plan.pdf")
+_v = json.loads(draai("--losmaken", str(_pins / "Werk map")))
+klopt(str(_pins / "Werk map") not in [a["id"] for a in _v["favorieten"]]
+      and str(_pins / "Werk map") not in json.loads(_favb.read_text()) and (_pins / "Werk map").is_dir(),
+      "pin to Start (path): unpin removes the tile; the folder itself stays")
+for _p in ("plan.pdf", "tool.desktop"):
+    draai("--losmaken", str(_pins / _p))
+klopt(not any(i.startswith("/") for i in json.loads(_favb.read_text())), "pin to Start (path): all unpinned again")
 
 # Vastmaken aan de taakbalk: de lijst van KDE's takenlijst uit het bestand van Plasma; veranderen via bugos-panel.
 _cfg = TMP / "cfg"

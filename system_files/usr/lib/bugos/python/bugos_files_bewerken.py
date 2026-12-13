@@ -19,6 +19,7 @@ from bugos_desktop import app_mappen, lees_bureaublad, vertaald
 from bugos_drives import mooie_maat
 from bugos_files_plekken import INFO_ROL, PAD_ROL, VERBERG_EXT, is_vast, plekken, thuis, toon_naam
 from bugos_uitpakken import is_archief
+from bugos_files_pin import display_name, is_pinned, on_taskbar, pin_id, pin_to_start, taskbar_app_id, taskbar_command
 from bugos_files_acties import (  # noqa: I001
     NAAM_FOUTEN, RECHTEN_FOUTEN, Klus, Weggooien, achter_uitleg, naar_prullenbak, op_losse_schijf, prullenbak_legen, terugzetten, vrije_naam,
     zelfde_schijf,
@@ -234,6 +235,8 @@ class Bewerken:
             actie("potlood", t("Naam wijzigen", "Rename"), self.hernoem, len(gekozen) == 1)
             if len(gekozen) == 1 and self.kan_vast(gekozen[0]):
                 self.snel_actie(actie, gekozen[0])
+            if len(gekozen) == 1:
+                self.start_pin_actions(actie, gekozen[0])
             m.addSeparator()
             # Hetzelfde woord als de knop in de balk onderin (D-15). 'Weggooien' klopt ook op een USB-stick, waar
             # het niet naar de prullenbak gaat (dan vraagt BugOS het eerst).
@@ -272,6 +275,47 @@ class Bewerken:
                   lambda p=pad: self.zet_snel(p, False))
         else:
             actie("punaise", t("Vastmaken aan Snelle toegang", "Pin to Quick access"), lambda p=pad: self.zet_snel(p))
+
+    def start_pin_actions(self, actie, pad: Path) -> None:
+        """'Pin to Start' (or 'Unpin from Start') for a folder, a file or an app, and 'Pin to taskbar' for an installed
+        app: the same lists as the start menu's own right-click menu (bugos_files_pin)."""
+        if not pin_id(pad):
+            return
+        if is_pinned(pad):
+            actie("punaise", t("Losmaken van Start", "Unpin from Start"), lambda p=pad: self.pin_start(p, False))
+        else:
+            actie("punaise", t("Vastmaken aan Start", "Pin to Start"), lambda p=pad: self.pin_start(p, True))
+        app_id = taskbar_app_id(pad)
+        if app_id:
+            if on_taskbar(app_id):
+                actie("punaise", t("Losmaken van taakbalk", "Unpin from taskbar"),
+                      lambda p=pad, i=app_id: self.pin_taskbar(p, i, False))
+            else:
+                actie("punaise", t("Vastmaken aan taakbalk", "Pin to taskbar"),
+                      lambda p=pad, i=app_id: self.pin_taskbar(p, i, True))
+
+    def pin_start(self, pad: Path, on: bool = True) -> None:
+        """Pin it to Start or unpin it; the tile is there the next time you open Start."""
+        naam = display_name(pad)
+        if not pin_to_start(pad, on):
+            self.melding.toon(t("Dat lukte niet: het startmenu kon het niet bewaren.",
+                                "That did not work: the start menu could not save it."), "fout")
+            return
+        self.melding.toon(t(f"'{naam}' staat nu in het startmenu, bij de vastgemaakte apps.",
+                            f"'{naam}' is now pinned to Start.") if on else
+                          t(f"'{naam}' is losgemaakt van Start. "
+                            + ("De map zelf blijft gewoon staan." if pad.is_dir() else "Het bestand zelf blijft gewoon staan."),
+                            f"'{naam}' was unpinned from Start. "
+                            + ("The folder itself stays." if pad.is_dir() else "The file itself stays.")))
+
+    def pin_taskbar(self, pad: Path, app_id: str, on: bool = True) -> None:
+        """Pin an app to the taskbar or unpin it, in the background (bugos-panel can take a few seconds)."""
+        naam = display_name(pad)
+        if not start(*taskbar_command(app_id, on)):
+            self.melding.toon(t("Dat lukte niet.", "That did not work."), "fout")
+            return
+        self.melding.toon(t(f"'{naam}' staat zo op de taakbalk.", f"'{naam}' is being pinned to the taskbar.") if on
+                          else t(f"'{naam}' gaat van de taakbalk af.", f"'{naam}' is being unpinned from the taskbar."))
 
     def menu(self, punt, toetsenbord: bool = False, globaal: QPoint | None = None) -> None:
         if self.in_computer:

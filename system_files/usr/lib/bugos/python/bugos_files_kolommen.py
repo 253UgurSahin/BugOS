@@ -26,6 +26,7 @@ from PySide6.QtCore import (
     QPointF,
     QRectF,
     QSize,
+    QSizeF,
     Qt,
     Signal,
 )
@@ -108,18 +109,20 @@ class Voorbeeld(QWidget):
 
     def toon(self, pad: Path) -> None:
         pm = QPixmap()
+        # Read at the screen's own pixel ratio (at least 2, as before): sharp on a HiDPI screen, also at 250 or 300%.
+        dpr = max(2.0, self.devicePixelRatioF())
         if pad.suffix.lower() in BEELDEN:
             lezer = QImageReader(str(pad))
             lezer.setAutoTransform(True)
             maat = lezer.size()
             if maat.isValid() and maat.width() > 0 and maat.height() > 0:
-                lezer.setScaledSize(maat.scaled(self.beeld.size() * 2, Qt.AspectRatioMode.KeepAspectRatio))
+                lezer.setScaledSize(maat.scaled(self.beeld.size() * dpr, Qt.AspectRatioMode.KeepAspectRatio))
             beeld = lezer.read()
             if not beeld.isNull():
                 pm = QPixmap.fromImage(beeld)
-                pm.setDevicePixelRatio(2)
+                pm.setDevicePixelRatio(dpr)
         if pm.isNull():
-            pm = plaatje(str(pad), px(120))
+            pm = plaatje(str(pad), px(120), dpr)
         self.beeld.setPixmap(pm)
         self.naam.setText(pad.name)
         try:
@@ -174,10 +177,10 @@ def teken_blaadje(p: QPainter, r: QRectF, ext: str) -> None:
     p.restore()
 
 
-def plaatje(pad: str, maat: int) -> QPixmap:
-    """A folder or paper drawn at maat x maat, for the preview of something that is not a photo."""
-    dpr = 2
-    pm = QPixmap(maat * dpr, maat * dpr)
+def plaatje(pad: str, maat: int, dpr: float = 2.0) -> QPixmap:
+    """A folder or paper drawn at maat x maat, for the preview of something that is not a photo. dpr: the screen's
+    pixel ratio, so it is drawn sharp there."""
+    pm = QPixmap(round(maat * dpr), round(maat * dpr))
     pm.setDevicePixelRatio(dpr)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
@@ -203,9 +206,10 @@ class RijTekenaar(QStyledItemDelegate):
         self.voorbeelden = voorbeelden
         self.namen = plek_namen()
         self.pad_nu = ""   # the path of the current row: the folders on the way to it stay grey
+        self.zoom = 1.0    # bugos_files_zoom: taller rows with a bigger icon
 
     def sizeHint(self, _optie, _index) -> QSize:  # noqa: N802
-        return QSize(px(200), px(self.HOOGTE))
+        return QSize(px(200), px(self.HOOGTE * self.zoom))
 
     def paint(self, p: QPainter, optie, index) -> None:
         p.save()
@@ -221,13 +225,14 @@ class RijTekenaar(QStyledItemDelegate):
             vak = QPainterPath()
             vak.addRoundedRect(r, 8, 8)
             p.fillPath(vak, QColor(K["knop_hover"] if gekozen else K["knop"]))
-        icoon = QRectF(r.left() + 8, r.center().y() - 9, 20, 18)
+        z = self.zoom
+        icoon = QRectF(r.left() + 8, r.center().y() - 9 * z, 20 * z, 18 * z)
         if is_map:
-            teken_map(p, QRectF(icoon.left(), icoon.top() + 1.5, 20, 15.5))
+            teken_map(p, QRectF(icoon.left(), icoon.top() + 1.5 * z, 20 * z, 15.5 * z))
         else:
             voorbeeld = self.voorbeelden.pixmap(pad) if Path(pad).suffix.lower() in AFBEELDING else None
             if voorbeeld is not None and not voorbeeld.isNull():
-                maat = voorbeeld.size().scaled(QSize(20, 18), Qt.AspectRatioMode.KeepAspectRatio)
+                maat = QSizeF(voorbeeld.size()).scaled(icoon.size(), Qt.AspectRatioMode.KeepAspectRatio)
                 doel = QRectF(0, 0, maat.width(), maat.height())
                 doel.moveCenter(icoon.center())
                 rond = QPainterPath()
@@ -236,7 +241,7 @@ class RijTekenaar(QStyledItemDelegate):
                 p.drawPixmap(doel, voorbeeld, QRectF(voorbeeld.rect()))
                 p.setClipping(False)
             else:
-                papier = QRectF(0, 0, 14, 18)
+                papier = QRectF(0, 0, 14 * z, 18 * z)
                 papier.moveCenter(icoon.center())
                 teken_blaadje(p, papier, Path(pad).suffix.lower().lstrip("."))
         naam = self.namen.get(pad) if is_map else None
@@ -280,6 +285,7 @@ class Kolommen(QColumnView):
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setResizeGripsVisible(False)
         self.setColumnWidths([px(210)] * 32)
+        self.wiel_filter = None   # Ctrl + mouse wheel (bugos_files_zoom): also on every column made later
         self.setDragEnabled(True)
         self.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
         self.voorbeeld = Voorbeeld()
@@ -308,7 +314,28 @@ class Kolommen(QColumnView):
         kolom.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         kolom.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         kolom.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        if self.wiel_filter is not None:
+            kolom.viewport().installEventFilter(self.wiel_filter)
         return kolom
+
+    def kolom_lijsten(self) -> list[QAbstractItemView]:
+        """The columns there are now (Qt makes them as you click into folders)."""
+        return [k for k in self.findChildren(QAbstractItemView) if k is not self]
+
+    def zet_zoom(self, zoom: float) -> None:
+        """Taller rows and wider columns (bugos_files_zoom); the columns that are open now follow at once."""
+        if self.tekenaar.zoom == zoom:
+            return
+        self.tekenaar.zoom = zoom
+        breed = px(210 * (1 + (zoom - 1) * 0.6))
+        self.setColumnWidths([breed] * 32)
+        for kolom in self.kolom_lijsten():
+            kolom.doItemsLayout()
+            kolom.viewport().update()
+
+    def icon_size(self) -> float:
+        """The longest side of the biggest picture a row draws now, in points (for the size of thumbnails)."""
+        return 20 * self.tekenaar.zoom
 
     def _ververs_kolommen(self) -> None:
         """A photo's thumbnail is ready: draw the columns again."""

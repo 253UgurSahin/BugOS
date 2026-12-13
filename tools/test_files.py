@@ -944,9 +944,10 @@ def _idx(naam):
 _punt = venster.lijst.visualRect(_idx("brief.txt")).center()
 _m = venster.maak_menu(_punt)
 klopt(_teksten(_m) == ["Openen", "Openen met", "Inpakken als zip", "Inpakken als…", "Knippen", "Kopiëren",
-                       "Naam wijzigen", "Weggooien", "Eigenschappen"] and venster.gekozen() == [_c / "brief.txt"],
+                       "Naam wijzigen", "Vastmaken aan Start", "Weggooien", "Eigenschappen"]
+      and venster.gekozen() == [_c / "brief.txt"],
       f"C-01: rechts op een bestand: Openen, Openen met, Inpakken als zip, Inpakken als…, Knippen, Kopiëren, "
-      f"Naam wijzigen, "
+      f"Naam wijzigen, Vastmaken aan Start, "
       f"Prullenbak, Eigenschappen ({_teksten(_m)})")
 # Een zip: ook 'Alles uitpakken' (zoals Windows). Beide gaan naar bugos-uitpakken.
 import zipfile as _zipfile  # noqa: E402
@@ -1560,6 +1561,293 @@ for _ in range(20):
 klopt(f"vast:{_snel}" not in _zijbalk_sleutels() and "Snelle toegang" not in _zijbalk_teksten()
       and _snel.is_dir() and _snel.as_uri() not in _bw.read_text() and "sftp://server/home Server" in _bw.read_text(),
       "quick access: unpin removes it from the sidebar and the file; the folder itself stays")
+
+# ===== Zoom like the Windows Explorer (Ctrl + mouse wheel, Ctrl+Plus/Minus/0, the slider at the bottom right) =====
+import json as _json_z  # noqa: E402
+import bugos_files_zoom as _zm  # noqa: E402
+from PySide6.QtCore import QPoint as _QPz, QPointF as _QPFz  # noqa: E402
+from PySide6.QtGui import QImage as _QIz, QWheelEvent as _QWz  # noqa: E402
+
+klopt(_zm.step_zoom("tegels", 1.0, 1) == 1.125 and _zm.step_zoom("tegels", 1.0, -1) == 0.875
+      and _zm.step_zoom("tegels", 3.0, 4) == 3.0 and _zm.step_zoom("tegels", 0.5, -9) == 0.5
+      and _zm.step_zoom("details", 1.0, 99) == max(_zm.ZOOM_STEPS["details"]),
+      "zoom: one step bigger or smaller, never past the smallest or biggest size")
+klopt(_zm.nearest_step("tegels", 1.1) == _zm.ZOOM_STEPS["tegels"].index(1.125)
+      and _zm.nearest_step("tegels", float("nan")) == _zm.ZOOM_STEPS["tegels"].index(1.0)
+      and _zm.nearest_step("tegels", "x") == _zm.ZOOM_STEPS["tegels"].index(1.0),
+      "zoom: an odd value lands on the nearest step (nonsense: the normal size)")
+_zpad = _zm.zoom_path()
+_zpad.parent.mkdir(parents=True, exist_ok=True)
+_zpad.write_text("{kapot")
+_z_kapot = _zm.read_zoom()
+_zpad.write_text(_json_z.dumps({"tegels": 7, "details": "groot", "kolommen": True}))
+_z_raar = _zm.read_zoom()
+_zpad.unlink()
+klopt(_z_kapot == {"tegels": 1.0, "details": 1.0, "kolommen": 1.0}
+      and _z_raar == {"tegels": 3.0, "details": 1.0, "kolommen": 1.0},
+      f"zoom: a broken or hand-edited file gives normal sizes, too big is the biggest ({_z_kapot}, {_z_raar})")
+venster.zet_weergave("tegels")
+venster.set_zoom(1.0, "tegels")
+venster.set_zoom(1.0, "details")
+venster.set_zoom(1.0, "kolommen")
+venster.ga_naar(_c)
+for _ in range(30):
+    app.processEvents()
+_g1 = venster.lijst.gridSize()
+venster.zoom_step(1)
+_g2 = venster.lijst.gridSize()
+klopt(_g2.width() > _g1.width() and _g2.height() > _g1.height() and venster.zoom_levels["tegels"] == 1.125,
+      f"zoom: Ctrl+Plus makes the tiles bigger ({_g1.width()}x{_g1.height()} -> {_g2.width()}x{_g2.height()})")
+klopt(_json_z.loads(_zpad.read_text()).get("tegels") == 1.125, "zoom: the size is kept in ~/.config/bugos/bestanden-zoom")
+klopt(venster.zoom_balk.isVisibleTo(venster) and venster.zoom_balk.value() == 1.125
+      and venster.zoom_balk.schuif.maximum() == len(_zm.ZOOM_STEPS["tegels"]) - 1,
+      "zoom: the slider at the bottom right shows the size of the tiles")
+
+
+def _wiel(dy: int, ctrl: bool = True) -> None:
+    _vp = venster.lijst.viewport()
+    _e = _QWz(_QPFz(20, 20), _QPFz(_vp.mapToGlobal(_QPz(20, 20))), _QPz(0, 0), _QPz(0, dy), Qt.MouseButton.NoButton,
+              Qt.KeyboardModifier.ControlModifier if ctrl else Qt.KeyboardModifier.NoModifier,
+              Qt.ScrollPhase.NoScrollPhase, False)
+    app.sendEvent(_vp, _e)
+
+
+_wiel(120)
+_na_wiel = venster.zoom_levels["tegels"]
+_wiel(120, ctrl=False)
+_zonder_ctrl = venster.zoom_levels["tegels"]
+_wiel(-120)
+_wiel(-120)
+klopt((_na_wiel, _zonder_ctrl, venster.zoom_levels["tegels"]) == (1.25, 1.25, 1.0),
+      f"zoom: Ctrl + mouse wheel up is bigger, down smaller; without Ctrl it scrolls ({_na_wiel}, {_zonder_ctrl}, "
+      f"{venster.zoom_levels['tegels']})")
+for _ in range(2):
+    _wiel(40)   # a touchpad: small bits that add up
+_tussen = venster.zoom_levels["tegels"]
+_wiel(40)
+klopt(_tussen == 1.0 and venster.zoom_levels["tegels"] == 1.125,
+      f"zoom: a touchpad's small bits add up to one step ({_tussen}, {venster.zoom_levels['tegels']})")
+for _ in range(30):
+    venster.zoom_step(-1)
+_klein = venster.lijst.gridSize()
+klopt(venster.zoom_levels["tegels"] == 0.5 and not venster.zoom_balk.kleiner.isEnabled() and _klein.width() >= _zm.px(100),
+      f"zoom: the smallest tiles stop at 50 % ('Smaller' greyed out), still wide enough for a name ({_klein.width()})")
+venster.zoom_balk.groter.click()
+klopt(venster.zoom_levels["tegels"] == 0.625, "zoom: the + button next to the slider makes it one step bigger")
+venster.zoom_balk.schuif.setValue(venster.zoom_balk.schuif.maximum())
+klopt(venster.zoom_levels["tegels"] == 3.0 and not venster.zoom_balk.groter.isEnabled(),
+      "zoom: the slider all the way right: extra large tiles")
+_sc = {tuple(k.toString() for k in sc.keys()): sc for sc in venster.zoom_toetsen}
+_alle = [k for ks in _sc for k in ks]
+klopt("Ctrl++" in _alle and "Ctrl+=" in _alle and "Ctrl+-" in _alle and "Ctrl+0" in _alle,
+      f"zoom: the keys are Ctrl+Plus (also Ctrl+=), Ctrl+Minus and Ctrl+0 ({_alle})")
+next(sc for ks, sc in _sc.items() if "Ctrl+0" in ks).activated.emit()
+klopt(venster.zoom_levels["tegels"] == 1.0 and venster.lijst.gridSize() == _g1,
+      "zoom: Ctrl+0 brings the tiles back to the normal size")
+# Each view keeps its own size: the list can be big while the tiles stay normal.
+venster.zet_weergave("details")
+for _ in range(30):
+    app.processEvents()
+_r1 = venster.details.visualRect(venster.sorteer.mapFromSource(venster.model.index(str(_c / "brief.txt")))).height()
+venster.zoom_step(2)
+for _ in range(10):
+    app.processEvents()
+_r2 = venster.details.visualRect(venster.sorteer.mapFromSource(venster.model.index(str(_c / "brief.txt")))).height()
+klopt(_r2 > _r1 and venster.zoom_levels["details"] == 1.5 and venster.zoom_levels["tegels"] == 1.0
+      and venster.zoom_balk.value() == 1.5,
+      f"zoom: in the list it makes the rows taller ({_r1} -> {_r2}); the tiles keep their own size")
+venster.zet_weergave("kolommen")
+for _ in range(20):
+    app.processEvents()
+klopt(venster.zoom_balk.value() == 1.0 and venster.zoom_view() == "kolommen", "zoom: the columns have their own size too")
+venster.zoom_step(1)
+klopt(venster.kolommen.tekenaar.zoom == 1.25 and venster.kolommen.columnWidths()[0] > _zm.px(210),
+      "zoom: bigger columns: taller rows and wider columns")
+venster.zoom_step(-1)
+venster.open_computer()
+klopt(venster.zoom_balk.isHidden(), "zoom: no slider on Storage (nothing to zoom there)")
+venster.zet_weergave("tegels")
+venster.ga_naar(_c)
+klopt(not venster.zoom_balk.isHidden() and venster.zoom_balk.value() == 1.0, "zoom: back in a folder, the slider is back")
+# Kept for the next window, per view.
+venster.set_zoom(2.0, "tegels")
+_w2 = b.Bestanden(_c)
+klopt(_w2.zoom_levels == {"tegels": 2.0, "details": 1.5, "kolommen": 1.0}
+      and _w2.lijst.gridSize() == b.TegelTekenaar.maat(2.0) and _w2.details.itemDelegate().zoom == 1.5,
+      f"zoom: a new window opens with the sizes of the last one ({_w2.zoom_levels})")
+_w2.close()
+_w2.deleteLater()
+# HiDPI: thumbnails are asked for at the size they are drawn, times the screen's pixel ratio.
+klopt([_zm.thumbnail_bucket(x) for x in (100, 256, 257, 600, 5000)] == [256, 256, 512, 1024, 1024],
+      "HiDPI: thumbnails come in the freedesktop sizes 256, 512 and 1024")
+venster.devicePixelRatioF = lambda: 2.0   # a 5K2K screen at 200 %
+_maten = []
+for _zz in (1.0, 1.5, 3.0):
+    venster.set_zoom(_zz, "tegels")
+    _maten.append(venster.voorbeelden.maat)
+del venster.devicePixelRatioF
+venster.set_zoom(1.0, "tegels")
+klopt(_maten == [256, 512, 1024] and venster.voorbeelden.maat == 256,
+      f"HiDPI: at 200 % a normal tile asks for 256 px thumbnails, bigger tiles for 512 and 1024 ({_maten})")
+_foto = _c / "groot.png"
+_qi = _QIz(2000, 1000, _QIz.Format.Format_RGB32)
+_qi.fill(0x3366AA)
+_qi.save(str(_foto))
+_v512 = b.maak_voorbeeld(str(_foto), 512)
+klopt((_v512.width(), _v512.height()) == (512, 256) and (b.maak_voorbeeld(str(_foto)).width()) == 256,
+      f"HiDPI: a photo's thumbnail is read at the size asked for ({_v512.width()}x{_v512.height()})")
+# A small cached thumbnail (Dolphin's 'normal', 128 px) is not used when a bigger one is there or can be made.
+_pdf = _c / "boek.pdf"
+_pdf.write_text("%PDF")
+import bugos_files_tegels as _tgz  # noqa: E402
+_uz, _nz, _cz = _tgz._thumb_plek(str(_pdf))
+for _soort, _px in (("normal", 128), ("large", 256)):
+    (_cz / _soort).mkdir(parents=True, exist_ok=True)
+    _ti = _QIz(_px, _px, _QIz.Format.Format_RGB32)
+    _ti.fill(0x22AA22)
+    _ti.save(str(_cz / _soort / _nz))
+_fd = b.freedesktop_voorbeeld(str(_pdf), 256)
+(_cz / "large" / _nz).unlink()
+_fd_klein = b.freedesktop_voorbeeld(str(_pdf), 256)
+klopt(_fd.width() == 256 and _fd_klein.width() == 128,
+      f"HiDPI: the cached thumbnail that is big enough wins; a small one only when there is nothing else "
+      f"({_fd.width()}, {_fd_klein.width()})")
+(_cz / "normal" / _nz).unlink()
+# Zooming in: the thumbnail on screen stays until the sharper one is ready (no flicker), then it is replaced.
+_vz = b.Voorbeelden()
+_vz._klaar(str(_foto), b.maak_voorbeeld(str(_foto)), _vz.generatie, 256)
+_oud_pm = _vz.pixmap(str(_foto))
+_vz.zet_maat(512)
+_nog = _vz.pixmap(str(_foto))
+klopt(_nog is _oud_pm and str(_foto) in _vz.bezig, "HiDPI: zoomed in, the old thumbnail stays while a sharper one is made")
+import time as _tijd_z  # noqa: E402
+for _ in range(300):
+    app.processEvents()
+    if str(_foto) not in _vz.bezig:
+        break
+    _tijd_z.sleep(0.01)
+klopt(_vz.pixmap(str(_foto)) is not None and _vz.pixmap(str(_foto)).width() == 512 and _vz.cache_maat[str(_foto)] == 512,
+      "HiDPI: ... and then the 512 px one is used")
+_vz.stop()
+_foto.unlink()
+_pdf.unlink()
+
+# ===== Pin to Start / Pin to taskbar (right-click), the same lists as the start menu =====
+import bugos_files_pin as _pin  # noqa: E402
+_favz = thuis / ".config" / "bugos" / "favorieten.json"
+klopt(_pin.start_data() is not None, "pin: Files uses bugos-start-data itself (the start menu's own code)")
+venster.ga_naar(_c)
+for _ in range(30):
+    app.processEvents()
+_mz = venster.maak_menu(venster.lijst.visualRect(_idx("Map A")).center())
+_az = {a.text(): a for a in _mz.actions()}
+klopt("Vastmaken aan Start" in _az and "Losmaken van Start" not in _az,
+      f"pin: right-click on a folder offers 'Pin to Start' ({list(_az)})")
+_az["Vastmaken aan Start"].trigger()
+klopt(_favz.is_file() and str(_c / "Map A") in _json_z.loads(_favz.read_text())
+      and "bugos-files.desktop" in _json_z.loads(_favz.read_text()),
+      "pin: the folder goes in the start menu's favorieten.json (by its path), the pinned apps stay")
+klopt("startmenu" in venster.melding.tekst.text() or "Start" in venster.melding.tekst.text(),
+      f"pin: a short message says it is pinned ({venster.melding.tekst.text()!r})")
+_mz = venster.maak_menu(venster.lijst.visualRect(_idx("Map A")).center())
+_az = {a.text(): a for a in _mz.actions()}
+klopt("Losmaken van Start" in _az and "Vastmaken aan Start" not in _az, "pin: a pinned folder offers 'Unpin from Start'")
+_az["Losmaken van Start"].trigger()
+klopt(str(_c / "Map A") not in _json_z.loads(_favz.read_text()) and (_c / "Map A").is_dir(),
+      "pin: unpin takes it out of the start menu; the folder itself stays")
+_mz = venster.maak_menu(venster.lijst.visualRect(_idx("brief.txt")).center())
+_az = {a.text(): a for a in _mz.actions()}
+_az["Vastmaken aan Start"].trigger()
+klopt(str(_c / "brief.txt") in _json_z.loads(_favz.read_text()), "pin: a file can be pinned to Start too")
+klopt(_pin.is_pinned(_c / "brief.txt") and not _pin.is_pinned(_c / "Map A"), "pin: is_pinned follows the list")
+_pin.pin_to_start(_c / "brief.txt", False)
+# An installed app (.desktop in an app folder): pinned by its desktop id, the same tile as from the start menu.
+_appmap = thuis / ".local" / "share" / "applications"
+_appmap.mkdir(parents=True, exist_ok=True)
+(_appmap / "test-tekenen.desktop").write_text("[Desktop Entry]\nType=Application\nName=Tekenen\nExec=true\n")
+klopt(_pin.pin_id(_appmap / "test-tekenen.desktop") == "test-tekenen.desktop"
+      and _pin.pin_id(_c / "Map A") == str(_c / "Map A") and _pin.display_name(_appmap / "test-tekenen.desktop") == "Tekenen",
+      "pin: an installed app by its desktop id (and its own name), a folder by its path")
+# Pin to taskbar: only for an installed app, when there is a task list on the taskbar and bugos-panel.
+_nepbin = TMP / "nep-bin"
+_nepbin.mkdir(exist_ok=True)
+(_nepbin / "bugos-panel").write_text("#!/bin/sh\necho ok:\n")
+(_nepbin / "bugos-panel").chmod(0o755)
+(thuis / ".config" / "plasma-org.kde.plasma.desktop-appletsrc").write_text(
+    "[Containments][2][Applets][5]\nplugin=org.kde.plasma.icontasks\n\n"
+    "[Containments][2][Applets][5][Configuration][General]\nlaunchers=applications:bugos-files.desktop\n")
+_oud_path = os.environ["PATH"]
+os.environ["PATH"] = f"{_nepbin}:{_oud_path}"
+_gestart_pin: list = []
+_bw_mod = sys.modules["bugos_files_bewerken"]
+_oud_start_pin = _bw_mod.start
+_bw_mod.start = lambda *cmd: _gestart_pin.append(cmd) or True
+try:
+    venster.ga_naar(_appmap)
+    for _ in range(60):
+        app.processEvents()
+        if venster.sorteer.mapFromSource(venster.model.index(str(_appmap / "test-tekenen.desktop"))).isValid():
+            break
+    _ri = venster.sorteer.mapFromSource(venster.model.index(str(_appmap / "test-tekenen.desktop")))
+    _mz = venster.maak_menu(venster.lijst.visualRect(_ri).center())
+    _az = {a.text(): a for a in _mz.actions()}
+    klopt("Vastmaken aan Start" in _az and "Vastmaken aan taakbalk" in _az,
+          f"pin: right-click on an app offers 'Pin to Start' and 'Pin to taskbar' ({list(_az)})")
+    if "Vastmaken aan Start" in _az:
+        _az["Vastmaken aan Start"].trigger()
+    if "Vastmaken aan taakbalk" in _az:
+        _az["Vastmaken aan taakbalk"].trigger()
+    klopt("test-tekenen.desktop" in _json_z.loads(_favz.read_text())
+          and str(_appmap / "test-tekenen.desktop") not in _json_z.loads(_favz.read_text()),
+          "pin: an app is pinned to Start by its desktop id")
+    klopt(len(_gestart_pin) == 1 and list(_gestart_pin[0][1:]) == ["--taakbalk", "vastmaken", "test-tekenen.desktop"]
+          and _gestart_pin[0][0].endswith("bugos-start-data"),
+          f"pin: 'Pin to taskbar' goes through bugos-start-data --taakbalk, in the background ({_gestart_pin})")
+    venster.ga_naar(_c)
+    for _ in range(30):
+        app.processEvents()
+    _mz = venster.maak_menu(venster.lijst.visualRect(_idx("brief.txt")).center())
+    klopt("Vastmaken aan taakbalk" not in _teksten(_mz), "pin: no 'Pin to taskbar' for a file that is not an app")
+finally:
+    _bw_mod.start = _oud_start_pin
+    os.environ["PATH"] = _oud_path
+    _pin.pin_to_start(_appmap / "test-tekenen.desktop", False)
+
+# ===== Keys Windows users expect: Ctrl+L / Alt+D (type a path), Alt+Enter (Properties), Ctrl+N, F5, Alt+Up =====
+from PySide6.QtGui import QShortcut as _QSz  # noqa: E402
+_toetsen = {k.toString() for sc in venster.findChildren(_QSz) for k in sc.keys()}
+klopt({"Ctrl+L", "Alt+D", "Alt+Return", "Ctrl+N", "Alt+Up", "F2", "Ctrl+H"} <= _toetsen
+      and any(k in _toetsen for k in ("F5", "Ctrl+R")),
+      f"keys: Ctrl+L, Alt+D, Alt+Enter, Ctrl+N, F5, Alt+Up, F2 and Ctrl+H are there ({sorted(_toetsen)})")
+venster.ga_naar(_c)
+venster.start_path_edit()
+klopt(not venster.pad_invoer.isHidden() and venster.pad_vak.isHidden() and venster.pad_invoer.text() == str(_c)
+      and venster.pad_invoer.selectedText() == str(_c),
+      "path: Ctrl+L turns the path into a text field with the whole path, selected")
+venster.pad_invoer.setText(str(_c / "Map A"))
+venster.finish_path_edit()
+klopt(venster.huidig == _c / "Map A" and venster.pad_invoer.isHidden() and not venster.pad_vak.isHidden(),
+      f"path: Enter goes to the typed folder and the folder names come back ({venster.huidig})")
+venster.start_path_edit()
+venster.pad_invoer.setText(str(_c / "bestaat-niet"))
+venster.finish_path_edit()
+klopt(venster.huidig == _c / "Map A" and not venster.pad_invoer.isHidden()
+      and ("bestaat niet" in venster.melding.tekst.text() or "does not exist" in venster.melding.tekst.text()),
+      "path: a folder that does not exist: a message, and the text stays to fix it")
+venster.escape()
+klopt(venster.pad_invoer.isHidden() and not venster.pad_vak.isHidden(), "path: Esc puts the folder names back")
+venster.start_path_edit()
+venster.pad_invoer.setText("~")
+venster.finish_path_edit()
+klopt(venster.huidig == thuis, f"path: ~ is your home folder ({venster.huidig})")
+venster.start_path_edit()
+venster.pad_invoer.setText(str(_c / "brief.txt"))
+venster.finish_path_edit()
+klopt(venster.huidig == _c, "path: a file: its folder opens (with the file chosen)")
+venster.open_prullenbak()
+venster.start_path_edit()
+klopt(venster.pad_invoer.isHidden(), "path: no path to type in the trash")
+venster.ga_naar(_c)
 
 venster.close()
 import shutil  # noqa: E402
