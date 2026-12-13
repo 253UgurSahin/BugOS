@@ -337,6 +337,27 @@ terug = (ROOT / "system_files/usr/lib/systemd/system/bugos-inlogscherm-terug.ser
 klopt("OnFailure=bugos-inlogscherm-terug.service" in vangnet and "bugos-inlogscherm plasma --nu" in terug,
       "het vangnet: start SDDM niet, dan vanzelf terug naar Plasma Login")
 
+
+def jpeg_progressive(pad: Path) -> bool:
+    """Is this JPEG progressive (an SOF2 frame) rather than baseline? Walks the markers up to the first frame."""
+    data = pad.read_bytes()
+    i = 2
+    while i + 4 <= len(data) and data[i] == 0xFF:
+        marker = data[i + 1]
+        if marker in (0xC2, 0xC6, 0xCA, 0xCE):
+            return True
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            return False
+        i += 2 + int.from_bytes(data[i + 2:i + 4], "big")
+    return False
+
+
+# The wallpapers are baseline JPEGs: a progressive 3840x2160 took twice as long to decode at full size and four times
+# as long scaled down, on the login screen, the desktop, the lock screen and in Welcome (tools/wallpaper/make.js).
+_achtergronden = sorted((ROOT / "system_files/usr/share/wallpapers/bugos/contents").glob("images*/*.jpg"))
+klopt(len(_achtergronden) == 4 and not any(jpeg_progressive(p) for p in _achtergronden),
+      "the wallpapers are baseline JPEGs (fast to decode), not progressive")
+
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")
 sys.stdout.flush()

@@ -1,5 +1,9 @@
 // Maak de BugOS-achtergrond "Stip" (licht en donker) op volle grootte.
 // Gebruik: node tools/wallpaper/make.js <uitvoermap>
+// The PNGs become the JPEGs in system_files/usr/share/wallpapers/bugos/contents. Save those as baseline JPEG, not
+// progressive: a baseline 3840x2160 decodes about twice as fast at full size and four times as fast scaled down
+// (desktop, login screen, lock screen, Welcome). To turn a progressive one into baseline without changing a pixel:
+//   jpegtran -copy all -optimize in.jpg > out.jpg
 const { chromium } = require('playwright');
 const path = require('path');
 const fs = require('fs');

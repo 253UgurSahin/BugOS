@@ -15,12 +15,16 @@ Elke app: {'id', 'naam', 'soort', 'icoon', 'uitleg', 'verwijderbaar', 'pad' (de 
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 
+import bugos_desktop
 import bugos_webapps
 from bugos_base import t
 from bugos_desktop import lees_bureaublad, vertaald
@@ -63,9 +67,88 @@ def _zichtbaar(pad: Path) -> tuple[str, str] | None:
     return vertaald(s, "Name") or pad.stem, s.get("Icon", "")
 
 
+# ---- what _zichtbaar() said about each starter, kept between runs ----
+# A computer has a few hundred starters in /usr/share/applications (KDE's are 10-25 KB each, with every
+# translation), and reading them all with configparser took some 150-300 ms. The Store does that while it opens,
+# before its window shows, and then once more in the background. So the answer per starter is kept in
+# ~/.cache/bugos/store-starters.json, under a hash of the file's bytes: a starter that changed (an update, your own
+# copy) is read again; only the bytes are read for the rest. Not the file's time: in BugOS /usr every file has the
+# same time. The key also holds your language (the name is translated) and the code that reads the starters (a
+# BugOS update that changes how they are read throws the old answers away).
+_STARTERS_LOCK = threading.Lock()
+
+
+def _starters_cache_pad() -> Path:
+    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "bugos" / "store-starters.json"
+
+
+def _starters_cache_sleutel() -> str:
+    code = hashlib.blake2b(digest_size=16)
+    for bron in (__file__, bugos_desktop.__file__):
+        try:
+            code.update(Path(bron).read_bytes())
+        except OSError:
+            pass
+    taal = [os.environ.get(k, "") for k in ("LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE")]
+    return json.dumps([taal, code.hexdigest()])
+
+
+def _starters_cache_lezen(sleutel: str) -> dict:
+    try:
+        cache = json.loads(_starters_cache_pad().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(cache, dict) or cache.get("sleutel") != sleutel or not isinstance(cache.get("starters"), dict):
+        return {}
+    return cache["starters"]
+
+
+def _starters_cache_schrijven(sleutel: str, starters: dict) -> None:
+    """Quietly (the cache is only a help), through a file of our own: two Store windows may write at once."""
+    pad = _starters_cache_pad()
+    tijdelijk = pad.with_name(f"{pad.name}.{os.getpid()}.{threading.get_ident()}")
+    try:
+        pad.parent.mkdir(parents=True, exist_ok=True)
+        tijdelijk.write_text(json.dumps({"sleutel": sleutel, "starters": starters}, ensure_ascii=False,
+                                        separators=(",", ":")), encoding="utf-8")
+        os.replace(tijdelijk, pad)
+    except OSError:
+        try:
+            tijdelijk.unlink()
+        except OSError:
+            pass
+
+
+def _zichtbaar_bewaard(pad: Path, oud: dict, nieuw: dict) -> tuple[str, str] | None:
+    """_zichtbaar(pad), from the cache when the file has the same bytes as last time."""
+    try:
+        kenmerk = hashlib.blake2b(pad.read_bytes(), digest_size=16).hexdigest()
+    except OSError:
+        return _zichtbaar(pad)
+    bewaard = oud.get(str(pad))
+    if (isinstance(bewaard, list) and len(bewaard) == 2 and bewaard[0] == kenmerk
+            and (bewaard[1] is None or (isinstance(bewaard[1], list) and len(bewaard[1]) == 2))):
+        info = tuple(bewaard[1]) if bewaard[1] is not None else None
+    else:
+        info = _zichtbaar(pad)
+    nieuw[str(pad)] = [kenmerk, list(info) if info is not None else None]
+    return info
+
+
 def systeem_apps() -> list[dict]:
     """De apps die bij BugOS horen (in het startmenu). Een starter die je zelf verborg (een eigen kopie met
     NoDisplay in ~/.local/share/applications), telt niet mee."""
+    with _STARTERS_LOCK:
+        sleutel = _starters_cache_sleutel()
+        oud = _starters_cache_lezen(sleutel)
+        nieuw: dict[str, list] = {}
+        apps = _systeem_apps(oud, nieuw)
+        if nieuw != oud:
+            _starters_cache_schrijven(sleutel, nieuw)
+    return apps
+
+
+def _systeem_apps(oud: dict, nieuw: dict) -> list[dict]:
     eigen = data_map() / "applications"
     uit: dict[str, dict] = {}
     for map_ in systeem_mappen():
@@ -77,7 +160,7 @@ def systeem_apps() -> list[dict]:
             if pad.name in uit or pad.name.startswith((M365_VOORVOEGSEL, WEB_VOORVOEGSEL, "waydroid.")):
                 continue
             eigen_kopie = eigen / pad.name
-            info = _zichtbaar(eigen_kopie if eigen_kopie.is_file() else pad)
+            info = _zichtbaar_bewaard(eigen_kopie if eigen_kopie.is_file() else pad, oud, nieuw)
             if info is None:
                 uit[pad.name] = {}
                 continue

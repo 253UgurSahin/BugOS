@@ -82,15 +82,6 @@ def app_naam(app: dict) -> str:
     return app.get("naam_en", app["naam"]) if TAAL != "nl" else app["naam"]
 
 
-def geinstalleerd() -> set[str]:
-    if os.environ.get("BUGOS_GEINSTALLEERD") is not None:  # voor screenshots
-        return set(filter(None, os.environ["BUGOS_GEINSTALLEERD"].split(",")))
-    if not bestaat("flatpak"):
-        return set()
-    _, uit = draai("flatpak", "list", "--app", "--columns=application", timeout=20)
-    return {regel.strip() for regel in uit.splitlines() if regel.strip()}
-
-
 # Waar gewone programma's (geen Flatpak) hun .desktop-bestand hebben. Een app uit de catalogus die zo op de computer
 # staat (bijvoorbeeld Firefox die iemand zelf als pakket erbij zette met rpm-ostree), is er al, ook al staat hij niet
 # in 'flatpak list': dan biedt de Winkel hem niet nog eens aan. (Firefox en Steam zaten vroeger zo in BugOS zelf;
@@ -2589,7 +2580,10 @@ class Winkel(Venster):
         self._terug_naar: tuple[int, QWidget | None] = (0, None)
         self.cat = catalogus
         self.systeem = systeem_apps(self.cat["apps"])
-        self.flatpaks = geinstalleerd()
+        # One 'flatpak list' for both: which apps are installed, and their names and where they came from. This used
+        # to be two flatpak calls in a row (the ids, then names and origins), both before the window could show.
+        self.flatpak_info: dict[str, dict] = flatpak_lijst()
+        self.flatpaks = set(self.flatpak_info)
         # Apps straight from their maker (bugos_store_direct) and Java (built in): by id. direct_installed: the
         # direct apps that are on this computer; direct_status: id -> 'update' (a newer version) or 'unresolved'
         # (the download cannot be found: the card offers the vendor's download page instead).
@@ -2626,7 +2620,6 @@ class Winkel(Venster):
         self._ref_van: dict[str, str] = {}
         self._groottes_bezig = False
         self._groottes_om = 0.0   # wanneer (time.monotonic) het laatste antwoord over de groottes kwam
-        self.flatpak_info: dict[str, dict] = flatpak_lijst() if self.flatpaks else {}
         self._wachtend: list[str] | None = None   # installeren/verwijderen dat wacht op het verversen van de lijst
         self._meer_sleutel: tuple | None = None
         self._meer_zoek = ""
@@ -3446,8 +3439,8 @@ class Winkel(Venster):
                 "maker": "", "icoon": "", "echt": False, "echt_site": "", "oars": None, "woorden": "", "site": ""}
 
     def ververs_geinstalleerd(self) -> None:
-        self.flatpaks = geinstalleerd()
-        self.flatpak_info = flatpak_lijst() if self.flatpaks else {}
+        self.flatpak_info = flatpak_lijst()   # (one flatpak call, as in __init__)
+        self.flatpaks = set(self.flatpak_info)
 
     def zet_pagina(self, pagina: AppPagina, app_id: str) -> None:
         oud = self.pagina_scroll.takeWidget()

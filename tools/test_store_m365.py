@@ -410,6 +410,30 @@ klopt(len(w.office_aan(alles=True)) == len(w.OFFICE) and m365_starters() == sort
       "office_aan(alles=True): elke app van de lijst")
 w.office_uit()
 
+# The apps of BugOS itself (alle.systeem_apps) come from a cache of what each starter says, kept under a hash of its
+# bytes: the same answer as reading every starter, and a starter that changed is read again.
+_sys = Path(tempfile.mkdtemp(prefix="bugos-m365-starters-"))
+(_sys / "applications").mkdir()
+(_sys / "applications" / "org.example.Notes.desktop").write_text(
+    "[Desktop Entry]\nType=Application\nName=Notes\nName[nl]=Notities\nExec=notes\nIcon=notes\n", encoding="utf-8")
+(_sys / "applications" / "org.example.Hidden.desktop").write_text(
+    "[Desktop Entry]\nType=Application\nName=Hidden\nExec=hidden\nNoDisplay=true\n", encoding="utf-8")
+(_sys / "applications" / "broken.desktop").write_text("no section header\n", encoding="utf-8")
+_oud_dirs = os.environ["XDG_DATA_DIRS"]
+os.environ["XDG_DATA_DIRS"] = str(_sys)
+_cache = alle._starters_cache_pad()
+_cache.unlink(missing_ok=True)
+_eerste = alle.systeem_apps()
+_tweede = alle.systeem_apps()
+klopt(_eerste == _tweede and [a["naam"] for a in _eerste] == ["Notities"] and _cache.is_file()
+      and len(json.loads(_cache.read_text(encoding="utf-8"))["starters"]) == 3,
+      f"system apps: read once, then the same answer from the cache, hidden and broken starters left out ({[a['naam'] for a in _eerste]})")
+(_sys / "applications" / "org.example.Notes.desktop").write_text(
+    "[Desktop Entry]\nType=Application\nName=Notes\nName[nl]=Notitieblok\nExec=notes\nIcon=notes\n", encoding="utf-8")
+klopt([a["naam"] for a in alle.systeem_apps()] == ["Notitieblok"],
+      "system apps: a starter that changed is read again (not the old name from the cache)")
+os.environ["XDG_DATA_DIRS"] = _oud_dirs
+
 # ============================================================================================ de pagina in de Winkel ===
 winkel = laad_winkel("bugos_winkel_m365_test")
 import bugos_ui  # noqa: E402
