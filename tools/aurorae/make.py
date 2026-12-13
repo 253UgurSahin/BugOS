@@ -17,6 +17,12 @@ How Aurorae uses these files (the format is KDE's; everything drawn here is our 
     deactivated-center, each the size of one button.
   - the colour of the title text is fixed in the rc, so light and dark are two themes. bugos-theme licht|donker
     switches between them (only when the BugOS title bar is in use).
+  - the app icon on the left (like Windows 11) is the menu button 'M' (kwinrc ButtonsOnLeft=M). There is no menu.svg
+    on purpose: without one, Aurorae draws the window's own icon (v2: FallbackMenuDecorationButton paints
+    window()->icon() in the button's rectangle; v1: MenuButton.qml with a Kirigami.Icon). The icon is a square of
+    min(ButtonWidthMenu, ButtonHeight), centred in the button, so ButtonWidthMenu sets its size. A click opens the
+    window menu; kwinrc keeps CloseOnDoubleClickOnMenu=false, because with it on, KDecoration only opens the menu on
+    press-and-hold (a single click would do nothing).
 
 One source: tools/design/tokens.py (so bugos_ui.py) for colours; the button signs are the BugOS line icons
 (the same shapes as window-close, window-minimize, window-maximize and window-restore in tools/icons/status_buttons.py).
@@ -58,6 +64,9 @@ BUTTON_TOP = (TITLE_HEIGHT - BUTTON_H) // 2
 BUTTON_RADIUS = 6
 ICON = 12              # the 24-grid line icon drawn at this size
 ICON_LINE = 3.2        # line width in the 24-grid (1.6 px at 12 px)
+APP_ICON = 18          # the app icon on the left (menu button): 16 px in a 32 px bar on Windows 11, so 18 in 38
+EDGE_LEFT = 12         # from the left edge of the window to the app icon
+ICON_GAP = 8           # between the app icon and the title
 EDGE = 8               # length of the stretchable edge parts
 
 # Corner part sizes: they must hold the round shadow around the rounded title bar corner.
@@ -247,16 +256,17 @@ BorderRight=0
 BorderBottom=0
 TitleEdgeTop=0
 TitleEdgeBottom=0
-TitleEdgeLeft=14
+TitleEdgeLeft={EDGE_LEFT}
 TitleEdgeRight=4
 TitleEdgeTopMaximized=0
 TitleEdgeBottomMaximized=0
-TitleEdgeLeftMaximized=14
+TitleEdgeLeftMaximized={EDGE_LEFT}
 TitleEdgeRightMaximized=4
-TitleBorderLeft=4
+TitleBorderLeft={ICON_GAP}
 TitleBorderRight=12
 TitleHeight={TITLE_HEIGHT}
 ButtonWidth={BUTTON_W}
+ButtonWidthMenu={APP_ICON}
 ButtonHeight={BUTTON_H}
 ButtonSpacing=0
 ButtonMarginTop={BUTTON_TOP}

@@ -391,22 +391,20 @@ class Navigeren:
         return self.titel.text()
 
     def venster_titel(self) -> str:
-        """De titel van het venster (in de taakbalk en Alt+Tab), altijd '<plek> - Bestanden' (C-06).
-
-        Vroeger heette je thuismap naar je loginnaam ('test - Bestanden') en de Prullenbak en Deze computer zonder
-        '- Bestanden'. Nu: een vaste plek met de naam uit de zijbalk ('Thuis', 'Documenten'), een USB-stick met
-        zijn eigen naam, en anders de naam van de map."""
-        app = t("Bestanden", "Files")
+        """The window title (title bar, Alt+Tab, the taskbar preview): the place alone, like File Explorer in
+        Windows 11 (C-06). A fixed place has its name from the sidebar ('Home', 'Documents'), a USB stick its own
+        name, anything else the name of the folder. The app's name does not follow it: the app icon on the left of
+        the title bar says it is Files (and the taskbar shows the app's name from bugos-files.desktop)."""
         if self.in_prullenbak:
-            return f"{t('Prullenbak', 'Trash')} - {app}"
+            return t("Prullenbak", "Trash")
         if self.in_computer:
-            return f"{t('Opslag', 'Storage')} - {app}"
+            return t("Opslag", "Storage")
         naam = next((n for _s, n, _i, pad in plekken() if pad == self.huidig), None)
         if naam is None:
             hier = schijf_van(self.huidig, self.lijst_schijven)
             if hier is not None and Path(hier.wortel) == self.huidig:
                 naam = hier.naam
-        return f"{naam or self.huidig.name or '/'} - {app}"
+        return naam or self.huidig.name or "/"
 
     def wis_melding(self) -> None:
         """Naar een andere plek: de melding van de vorige plek weg ('2 dingen gekopieerd' hoort niet bij een andere

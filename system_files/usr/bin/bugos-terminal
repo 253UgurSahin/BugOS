@@ -1615,7 +1615,9 @@ class Terminal(QWidget):
                 self.tabs.setTabIcon(i, lijn_icoon("bel" if sleutel == "bel" else "terminal", kleur, 14,
                                                    gekozen=None))
         if self.tabs.count():
-            self.setWindowTitle(t(f"{self.veld().naam} – Terminal", f"{self.veld().naam} – Terminal"))
+            # The tab alone (its folder or program, or "Terminal"): the app icon in the title bar says it is the
+            # Terminal, so never "Terminal – Terminal".
+            self.setWindowTitle(self.veld().naam or "Terminal")
 
     # ------------------------------------------------------------------------------------------- zoeken
     def zoek_open(self) -> None:

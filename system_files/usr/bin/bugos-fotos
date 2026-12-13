@@ -879,7 +879,7 @@ class Fotos(QWidget):
                 self.beeld_img = img
                 pix = QPixmap.fromImage(img)
         self.beeld.zet_beeld(pix, melding)
-        self.setWindowTitle(f"{pad.name} - {appnaam()}")
+        self.setWindowTitle(pad.name)   # the photo alone: the app icon in the title bar says it is Photos
         self.naam.setText(pad.name)
         i = fo.plek_in(self.lijst, pad)
         self.teller.setText(t(f"{i + 1} van {len(self.lijst)}", f"{i + 1} of {len(self.lijst)}") if i >= 0 else "")

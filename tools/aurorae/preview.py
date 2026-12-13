@@ -2,9 +2,10 @@
 """Draw the BugOS title bars the way KWin's Aurorae puts them together, without KWin.
 
 It reads the files in system_files/usr/share/aurorae/themes/<theme>/ and lays the nine frame parts out like KSvg's
-FrameSvg (corners at their own size, edges and centre stretched), then puts the title text and the buttons where
-Aurorae puts them (rc keys TitleEdge*, TitleBorder*, Button*, Padding*). Used by tools/test_aurorae.py and to make
-screenshots.
+FrameSvg (corners at their own size, edges and centre stretched), then puts the app icon (the menu button 'M' on the
+left, kwinrc ButtonsOnLeft=M), the title text and the buttons where Aurorae puts them (rc keys TitleEdge*,
+TitleBorder*, Button*, Padding*). The app icon is painted like Aurorae v2 does without a menu.svg: QIcon.paint in the
+button's rectangle (ButtonWidthMenu x ButtonHeight), centred. Used by tools/test_aurorae.py and to make screenshots.
 
 Usage:  QT_QPA_PLATFORM=offscreen python3 tools/aurorae/preview.py out.png
 """
@@ -12,16 +13,40 @@ Usage:  QT_QPA_PLATFORM=offscreen python3 tools/aurorae/preview.py out.png
 from __future__ import annotations
 
 import configparser
+import re
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter
+from PySide6.QtCore import QByteArray, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
 REPO = Path(__file__).resolve().parents[2]
 THEMES = REPO / "system_files" / "usr" / "share" / "aurorae" / "themes"
 PARTS = ("topleft", "top", "topright", "left", "center", "right", "bottomleft", "bottom", "bottomright")
+APP_ICONS = REPO / "system_files" / "usr" / "share" / "icons" / "BugOS" / "apps"
+
+
+def app_icon(name: str, ink: QColor | None = None) -> QIcon:
+    """A BugOS app icon from the repository (the small 24 design, as the icon theme has it for small sizes).
+    ink: the text colour of the theme. The icons follow the colour scheme (ColorScheme-Text), which KDE fills in for
+    KWin; here we do it ourselves, so the lines are light on a dark title bar."""
+    path = APP_ICONS / "24" / f"{name}.svg"
+    if not path.is_file():
+        return QIcon()
+    data = path.read_text(encoding="utf-8")
+    if ink is not None:
+        data = re.sub(r"(\.ColorScheme-Text\{color:)#[0-9A-Fa-f]{6}", rf"\g<1>{ink.name()}", data)
+    renderer = QSvgRenderer(QByteArray(data.encode("utf-8")))
+    icon = QIcon()
+    for size in (18, 36, 72):
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        renderer.render(painter)
+        painter.end()
+        icon.addPixmap(pixmap)
+    return icon
 
 
 class Theme:
@@ -70,9 +95,9 @@ def frame(p: QPainter, theme: Theme, prefix: str, outer: QRectF) -> None:
 
 def window(p: QPainter, theme: Theme, x: float, y: float, w: float, h: float, *, title: str,
            active: bool = True, maximized: bool = False, states: dict | None = None,
-           content: QColor | None = None) -> QRectF:
+           content: QColor | None = None, icon: QIcon | None = None) -> QRectF:
     """One window whose client area is w x h at (x, y) (below the title bar). Returns the title bar rect.
-    states maps a button name to 'hover' or 'pressed'."""
+    states maps a button name to 'hover' or 'pressed'; icon is the app icon on the left (None: no menu button)."""
     states = states or {}
     title_h = max(theme.num("TitleHeight"), theme.num("ButtonHeight") + theme.num("ButtonMarginTop"))
     pl, pr, pt, pb = (theme.num(k) for k in ("PaddingLeft", "PaddingRight", "PaddingTop", "PaddingBottom"))
@@ -97,8 +122,13 @@ def window(p: QPainter, theme: Theme, x: float, y: float, w: float, h: float, *,
         state = states.get(name, "active" if active else "inactive")
         theme.buttons[name].render(p, f"{state}-center", QRectF(bx, by, bw, bh))
         bx += bw + spacing
-    # Title text, left aligned, vertically centred in the title height.
-    left = x + theme.num("TitleEdgeLeftMaximized" if maximized else "TitleEdgeLeft") + theme.num("TitleBorderLeft")
+    # The app icon on the left (the menu button), then the title text, left aligned, vertically centred.
+    left = x + theme.num("TitleEdgeLeftMaximized" if maximized else "TitleEdgeLeft")
+    if icon is not None:
+        menu = QRectF(left, by, theme.num("ButtonWidthMenu"), bh)
+        icon.paint(p, menu.toRect(), Qt.AlignmentFlag.AlignCenter)
+        left = menu.right()
+    left += theme.num("TitleBorderLeft")
     right = x + w - edge_right - len(names) * (bw + spacing) - theme.num("TitleBorderRight")
     p.setPen(theme.colour("ActiveTextColor" if active else "InactiveTextColor"))
     font = QFont("Inter")
@@ -123,12 +153,16 @@ def sheet(path: str, scale: float = 2.0) -> None:
         t = Theme(name)
         ox = col * w / 2
         p.fillRect(QRectF(ox, 0, w / 2, h), QColor(desk))
-        window(p, t, ox + 50, 300, 300, 120, title="Files", active=False, content=QColor(body))
-        window(p, t, ox + 190, 110, 360, 150, title="Settings", content=QColor(body), states={"close": "hover"})
-        window(p, t, ox + 60, 530, 470, 60, title="Terminal", content=QColor(body), states={"maximize": "hover"})
-        window(p, t, ox + 300, 345, 230, 70, title="Text editor", content=QColor(body),
-               states={"minimize": "pressed"})
-        window(p, t, ox + 20, 660, 540, 40, title="Maximized window", maximized=True, content=QColor(body))
+        window(p, t, ox + 50, 300, 300, 120, title="Documents", active=False, content=QColor(body),
+               icon=app_icon("bugos-files", t.colour("ActiveTextColor")))
+        window(p, t, ox + 190, 110, 360, 150, title="Settings", content=QColor(body), states={"close": "hover"},
+               icon=app_icon("bugos-settings", t.colour("ActiveTextColor")))
+        window(p, t, ox + 60, 530, 470, 60, title="Terminal", content=QColor(body), states={"maximize": "hover"},
+               icon=app_icon("bugos-terminal", t.colour("ActiveTextColor")))
+        window(p, t, ox + 300, 345, 230, 70, title="notes.txt", content=QColor(body),
+               states={"minimize": "pressed"}, icon=app_icon("bugos-teksteditor", t.colour("ActiveTextColor")))
+        window(p, t, ox + 20, 660, 540, 40, title="holiday.jpg", maximized=True, content=QColor(body),
+               icon=app_icon("bugos-fotos", t.colour("ActiveTextColor")))
     p.end()
     img.save(path)
 

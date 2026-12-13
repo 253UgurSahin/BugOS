@@ -21,14 +21,22 @@
 # BugOS (light) and BugOSDark (dark), only while a BugOS title bar is in use. The plugin comes from the package
 # 'aurorae' (packages.txt); build_files/style.sh stops the build if the plugin or the theme is missing, because KWin
 # would then show a broken fallback.
-#  - buttons on the right, in the order of Windows: minimize (I), maximize (A) and close (X); none on the left;
+#  - buttons on the right, in the order of Windows: minimize (I), maximize (A) and close (X);
+#  - on the left the app's icon (M, KWin's "menu" button), like Windows 11: it says which app the window belongs to,
+#    so BugOS's own apps do not repeat their name in the title. KWin takes the icon from the .desktop file whose name
+#    is the window's app id (maak_app in bugos_ui.py sets it for every BugOS app; tools/test_window_identity.py checks
+#    them). A click on the icon opens the window menu (move, size, keep above, close);
+#  - CloseOnDoubleClickOnMenu=false (KDE's default, written here as a decision): Windows closes a window when you
+#    double-click its icon, but in KWin that setting makes a single click do nothing (the menu then only opens when
+#    you keep the button pressed). A menu that opens on a click matters more; Alt+F4 and the cross still close;
 #  - no thick border around the window (BorderSize=None): you resize at the invisible edge, like Windows 11.
 # Breeze (picked in the KDE settings) keeps the BugOS look as well: see breezerc in build_files/style.sh.
 [org.kde.kdecoration2]
 library=org.kde.kwin.aurorae
 theme=__aurorae__svg__BugOS
-ButtonsOnLeft=
+ButtonsOnLeft=M
 ButtonsOnRight=IAX
+CloseOnDoubleClickOnMenu=false
 BorderSize=None
 BorderSizeAuto=false
 

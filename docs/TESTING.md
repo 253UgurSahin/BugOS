@@ -179,6 +179,17 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
       Turned on while in light: nothing changes until you pick Dark
 - [ ] Text has no red or blue edges (zoom in on a photo of the screen), also on an OLED monitor
 - [ ] Opening and closing a window fades and grows a little (not a jump), switching pages in Settings fades softly
+- [ ] **The app icon in the title bar**: every window has its app's icon on the left, then the title, like Windows 11.
+      Files says `Documents` (not `Documents - Files`), Photos the photo's name, PDF reader the file's name, Terminal
+      the tab's name (never `Terminal – Terminal`), Settings, Store and Task Manager their name once. The icon is the
+      same as in the start menu (Windows programs: the Windows icon, Cloud backup: the backup icon), vertically centred,
+      sharp at 100 %, 150 % and 200 %, in light, dark and true black. Also on a dialog (Save as, a question from BugOS,
+      the password window) and on Firefox, a KDE app and a Windows program
+- [ ] Click the title bar icon: KWin's window menu opens (Move, Resize, Keep above, Close …); a double-click does not
+      close the window (a decision, see STANDALONE.md). Right-click a taskbar button of an app with one document open:
+      the menu starts with the app's name, not the file name; hover it: the preview card shows the icon and the title.
+      A window with a generic (Wayland) icon: the KWin debug console (`qdbus6 org.kde.KWin /KWin
+      org.kde.KWin.showDebugConsole`) shows its desktop file name, which must match a file in /usr/share/applications
 
 ### On real hardware (a virtual PC can't do this)
 

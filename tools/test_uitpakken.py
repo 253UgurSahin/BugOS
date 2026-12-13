@@ -519,7 +519,7 @@ w.open_pad(str(W / "boek.zip"))
 klopt(wacht(lambda: w.stapel.currentWidget() is w.lijst_rand), "zip open: de lijst")
 klopt(namen_in_lijst(w) == ["boek", "  hoofdstuk", "    b.txt", "  a.txt", "  groot.bin", "  script.sh"],
       f"mappen eerst, op naam, de ene map al open ({namen_in_lijst(w)})")
-klopt(w.windowTitle() == "boek.zip – Uitpakken" and "4 bestanden" in w.info.text() and "uitgepakt" in w.info.text(),
+klopt(w.windowTitle() == "boek.zip" and "4 bestanden" in w.info.text() and "uitgepakt" in w.info.text(),
       f"titel en '{w.info.text()}'")
 klopt(w.k_alles.isEnabled() and not w.k_kies.isEnabled(), "'Alles uitpakken' kan, 'Uitpakken' pas als je iets kiest")
 klopt(w.doel_tekst.text() == "Komt in: venster › boek" and w.k_doel.isVisible() and w.balk.isVisible(),

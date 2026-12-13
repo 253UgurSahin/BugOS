@@ -46,6 +46,14 @@ Row {
     // Shared timing for the small taskbar animations: fast and soft, like Windows 11.
     readonly property int animDuration: 150
 
+    // The app's name (AppName: Name= of its .desktop file, found by the window's app id), not the window title. A
+    // single window is a row of its own whose display is its title ('notes.txt'); BugOS's own apps no longer put
+    // their name in the title (the title bar shows the app icon instead), so the button, its menu and the preview
+    // header say which app it is. Without an AppName (a window KWin cannot match to a .desktop file): the title.
+    function appName(m) {
+        return (m && (m.AppName || m.display)) || ""
+    }
+
     // 'file:///usr/share/applications/x.desktop' of 'applications:x.desktop' -> 'applications:x.desktop'
     function launcherNaam(url) {
         const s = String(url || "")
@@ -177,7 +185,7 @@ Row {
             hoverEnabled: true
             preventStealing: true
             acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-            Accessible.name: model.display || ""
+            Accessible.name: lijst.appName(model)
             Accessible.role: Accessible.Button
             onContainsMouseChanged: lijst.hoverChanged(knop, containsMouse)
             // Pressing a button puts its preview or tooltip away (as in Windows); it comes back after leaving and
@@ -308,7 +316,7 @@ Row {
             return
         const preview = previewFor(button)
         if (preview === null) {
-            tooltipRequest(button.model.display || "", x, button)
+            tooltipRequest(appName(button.model), x, button)
             return
         }
         previewButton = button
@@ -336,7 +344,7 @@ Row {
         } else {
             windows.push(windowEntry(button.model, row, -1))
         }
-        return windows.length > 0 ? { appName: button.model.display || "", icon: button.model.decoration, windows: windows }
+        return windows.length > 0 ? { appName: appName(button.model), icon: button.model.decoration, windows: windows }
                                   : null
     }
     function windowEntry(m, row, child) {
@@ -398,7 +406,7 @@ Row {
         const vast = lijst.launchers.indexOf(url) >= 0
         const desktopId = url.indexOf("applications:") === 0 ? url.substring(13) : ""
         const onStart = desktopId !== "" && lijst.startIds.indexOf(desktopId) >= 0
-        const regels = [{ tekst: knop.model.display || "", kinderen: [] }]
+        const regels = [{ tekst: appName(knop.model), kinderen: [] }]
         regels[0].aan = false
         const acties = []
         acties.push({ tekst: lijst.tr("Nieuw venster", "New window"), icoon: "window-new", doe: "nieuw" })

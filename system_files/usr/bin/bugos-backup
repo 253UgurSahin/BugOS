@@ -928,7 +928,7 @@ def venster() -> int:
         def __init__(self):
             super().__init__()
             self.setObjectName("venster")
-            self.setWindowTitle(t("BugOS Back-up", "BugOS Backup"))
+            self.setWindowTitle(t("Back-up", "Backup"))   # the name in the start menu (bugos-backup.desktop)
             self.resize(780, 720)
             w, lay = pagina()
             buiten = QVBoxLayout(self)
