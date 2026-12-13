@@ -98,6 +98,9 @@ LaagVenster {
                 item.menuVraag.connect((regels, x, terug) => paneel.r.toonMenu(paneel.screen, paneel.plekVan(item, x),
                                                                                  -1, regels, terug))
                 item.vastzetten.connect((url, aan) => paneel.r.zetVast(url, aan))
+                item.startIds = Qt.binding(() => paneel.r.startIds)
+                item.pinToStart.connect((id, pin) => paneel.r.pinToStart(id, pin))
+                item.reordered.connect(order => paneel.r.saveTaskbarOrder(order))
             }
             onStatusChanged: if (status === Loader.Error)
                 console.warn("BugOS-schil: geen takenlijst (org.kde.taskmanager ontbreekt)")

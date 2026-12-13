@@ -15,7 +15,7 @@ Item {
     property string uitleg: ""
     signal geklikt()
     signal aanwijzen(bool aan)      // de muis komt op de knop (true) of gaat eraf / drukt (false)
-    default property alias inhoud: vlak.data
+    default property alias inhoud: contentArea.data
 
     implicitWidth: breedte
     implicitHeight: maat
@@ -37,6 +37,13 @@ Item {
         border.width: knop.activeFocus ? 2 : 0
         border.color: knop.o ? knop.o.accent : "red"
         Behavior on color { ColorAnimation { duration: 90 } }
+        // What the button shows (an icon, the clock): pressing shrinks it a little, as in Windows 11.
+        Item {
+            id: contentArea
+            anchors.fill: parent
+            scale: muis.pressed ? 0.92 : 1
+            Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+        }
     }
     MouseArea {
         id: muis

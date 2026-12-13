@@ -22,6 +22,22 @@ Window {
     property bool _geplaatst: false
     onSoortChanged: if (_geplaatst) schil.laag(venster, soort, marge)
 
+    // Menus and pop-ups fade in and grow a little from the edge they open on (opacity and scale, 160 ms, OutCubic),
+    // like Windows 11. The window itself appears at once; only what is drawn in it moves, so it never lags behind.
+    property bool openAnimation: false
+    property int openOrigin: Item.Bottom
+    onVisibleChanged: {
+        if (visible && openAnimation) {
+            contentItem.transformOrigin = openOrigin
+            openAnim.restart()
+        }
+    }
+    ParallelAnimation {
+        id: openAnim
+        NumberAnimation { target: venster.contentItem; property: "opacity"; from: 0; to: 1; duration: 160; easing.type: Easing.OutCubic }
+        NumberAnimation { target: venster.contentItem; property: "scale"; from: 0.96; to: 1; duration: 160; easing.type: Easing.OutCubic }
+    }
+
     Component.onCompleted: {
         schil.laag(venster, soort, marge)
         _geplaatst = true

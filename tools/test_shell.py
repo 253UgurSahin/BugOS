@@ -612,6 +612,44 @@ instellingen.veranderd.emit("taakbalk")
 wacht()
 klopt(len(waarde("launchers")) == 4, "een kapot bestand: de standaardlijst (Bestanden, browser, Winkel, Instellingen)")
 
+# Drag to reorder on the taskbar (Takenlijst.qml, tested in tools/test_taskbar.py) hands the shell the new order of the
+# pinned apps it shows; the shell saves it. A pinned app the taskbar does not show (not installed yet) keeps its place.
+_taakbalk = TMP / "config" / "bugos" / "taakbalk"
+_vier = [f"applications:{n}.desktop" for n in ("a", "b", "c", "d")]
+_taakbalk.write_text(json.dumps(_vier))
+instellingen.veranderd.emit("taakbalk")
+instellingen.ontbreekt = {"applications:b.desktop"}
+root.setProperty("appsTel", root.property("appsTel") + 1)
+wacht()
+roep(root, "saveTaskbarOrder", ["applications:d.desktop", "applications:a.desktop", "applications:c.desktop"])
+wacht()
+klopt(json.loads(_taakbalk.read_text()) == ["applications:d.desktop", "applications:b.desktop", "applications:a.desktop",
+                                             "applications:c.desktop"]
+      and waarde("launchers")[0] == "applications:d.desktop",
+      f"a new taskbar order is saved; a hidden pinned app keeps its place ({_taakbalk.read_text().strip()})")
+roep(root, "saveTaskbarOrder", ["applications:c.desktop", "applications:x.desktop", "applications:a.desktop"])
+wacht()
+klopt(json.loads(_taakbalk.read_text())[0] == "applications:d.desktop",
+      "an order that no longer matches the pinned apps (changed elsewhere meanwhile) is not saved")
+instellingen.ontbreekt = set()
+_taakbalk.write_text("geen json")
+instellingen.veranderd.emit("taakbalk")
+wacht()
+
+# Pin to Start from the taskbar or the desktop: the start menu's own favourites, through bugos-start-data.
+opdracht.uitgevoerd.clear()
+roep(root, "pinToStart", "org.mozilla.firefox.desktop", False)
+roep(root, "pinToStart", "steam.desktop", True)
+roep(root, "pinToStart", "../../etc/passwd", True)
+wacht()
+klopt(opdracht.uitgevoerd[:2] == [(["bugos-start-data", "--losmaken", "org.mozilla.firefox.desktop"], "gegevens"),
+                                  (["bugos-start-data", "--vastzetten", "steam.desktop"], "gegevens")]
+      and not any("passwd" in " ".join(a) for a, _ in opdracht.uitgevoerd),
+      f"Pin to / Unpin from Start go to bugos-start-data; a strange id does not ({opdracht.uitgevoerd})")
+opdracht.klaar.emit("gegevens", 0, json.dumps(GEGEVENS))
+wacht()
+klopt(waarde("startIds") == ["org.mozilla.firefox.desktop"], f"the shell knows what is pinned to Start ({waarde('startIds')})")
+
 # Je eigen achtergrond (Instellingen > Uiterlijk schrijft ~/.config/bugos/achtergrond)
 foto = TMP / "vakantie.jpg"
 foto.write_bytes((ROOT / "system_files/usr/share/wallpapers/bugos/contents/images/3840x2160.jpg").read_bytes())
@@ -737,6 +775,26 @@ wacht()
 klopt((["bugos-start-data", "--start", "/home/x/Bureaublad/Steam.desktop"], "") in opdracht.uitgevoerd
       and (["bugos-start-data", "--open", "/home/x/Bureaublad/brief.odt"], "") in opdracht.uitgevoerd,
       "dubbelklik: een starter start de app, een bestand opent")
+
+# A shortcut to an installed app on the desktop: Pin to / Unpin from Start and the taskbar, like Windows.
+opdracht.klaar.emit("gegevens", 0, json.dumps(GEGEVENS))
+wacht()
+roep(root, "bureaubladMenu", None, 300, 200, str(BUREAUBLAD / "org.mozilla.firefox.desktop"))
+wacht()
+teksten = [r.get("tekst", "") for r in los.property("platteRegels").toVariant()]
+_los_start = next((i for i, t in enumerate(teksten) if t in ("Losmaken van Start", "Unpin from Start")), -1)
+klopt(_los_start >= 0 and any(t in ("Vastmaken aan taakbalk", "Pin to taskbar") for t in teksten),
+      f"right click on an app shortcut on the desktop: Unpin from Start (it is on Start) and Pin to taskbar ({teksten})")
+opdracht.uitgevoerd.clear()
+roep(los, "kies", _los_start)
+wacht()
+klopt((["bugos-start-data", "--losmaken", "org.mozilla.firefox.desktop"], "gegevens") in opdracht.uitgevoerd,
+      f"Unpin from Start from the desktop ({opdracht.uitgevoerd})")
+roep(root, "bureaubladMenu", None, 300, 200, str(BUREAUBLAD / "Steam.desktop"))
+wacht()
+teksten = [r.get("tekst", "") for r in los.property("platteRegels").toVariant()]
+klopt(not any("Start" in t for t in teksten), f"a shortcut to an app that is not installed: no Pin to Start ({teksten})")
+roep(los, "sluit")
 
 # Slepen op het bureaublad: een plek kiezen (die BugOS onthoudt), in een map zetten, iets van buiten neerzetten.
 def indeling() -> dict:

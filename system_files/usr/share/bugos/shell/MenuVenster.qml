@@ -11,6 +11,8 @@ import QtQuick.Window
 LaagVenster {
     id: menu
     soort: "menu"
+    openAnimation: true
+    openOrigin: Item.Center
     property var o
     property real onderRand: 56          // de ruimte die de taakbalk onderaan inneemt (plus wat lucht)
     property var platteRegels: []
