@@ -53,10 +53,14 @@ if [ "${#uuids[@]}" -gt 0 ]; then
     } >"$REGELS.nieuw" && mv -f "$REGELS.nieuw" "$REGELS"
     # udev de nieuwe regel laten lezen en precies deze volumes opnieuw laten bekijken; udisks neemt het dan over.
     udevadm control --reload 2>/dev/null || true
+    # --settle: wait only until udev has handled these change events, not for the whole udev queue ('udevadm settle').
+    # This runs before the login screen, and early in boot the queue can still hold other devices (USB, graphics,
+    # firmware), so a full settle could hold back the login screen for seconds. The time limit keeps a stuck udev
+    # from holding it back for long.
     for uuid in "${uuids[@]}"; do
-        udevadm trigger --action=change --subsystem-match=block --property-match=ID_FS_UUID="$uuid" 2>/dev/null || true
+        timeout 5 udevadm trigger --action=change --subsystem-match=block --property-match=ID_FS_UUID="$uuid" \
+            --settle 2>/dev/null || true
     done
-    udevadm settle --timeout=10 2>/dev/null || true
 fi
 
 # --- 2. de composefs-wortel ---
