@@ -13,7 +13,10 @@ import os
 import re
 import shutil
 import stat
+import threading
+import time
 import urllib.parse
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -291,6 +294,19 @@ def leesbare_fout(nummer: int | None, wat: str) -> str:
     return t(f"'{wat}' lukte niet: {uitleg}.", f"'{wat}' did not work: {uitleg}.")
 
 
+# How many bytes a job has copied, for the progress in the window ("1.2 GB of 4.8 GB"). Per thread: the job (Klus)
+# sets its own counter in its own thread, so the copy functions below keep their arguments (tests and other code call
+# them directly) and two windows that copy at the same time never count each other's bytes.
+_COUNTER = threading.local()
+
+
+def _count_bytes(n: int) -> None:
+    """Report n more bytes copied to the job that runs in this thread (if any)."""
+    on_bytes = getattr(_COUNTER, "on_bytes", None)
+    if on_bytes is not None and n > 0:
+        on_bytes(n)
+
+
 def _kopieer_bestand(bron: Path, doel: Path, stop=None) -> None:
     """Eén bestand kopiëren met inhoud en datum. Kan de schijf de rechten niet bewaren, dan is dat goed zo.
     stop: dan in stukken, zodat 'Stoppen' ook midden in een grote film werkt (U115)."""
@@ -298,6 +314,8 @@ def _kopieer_bestand(bron: Path, doel: Path, stop=None) -> None:
     # nette fout (U144).
     if stop is None or bron.is_symlink() or not stat.S_ISREG(os.lstat(bron).st_mode):
         shutil.copyfile(bron, doel, follow_symlinks=False)
+        if not bron.is_symlink() and stat.S_ISREG(os.lstat(bron).st_mode):
+            _count_bytes(os.lstat(bron).st_size)
     else:
         with open(bron, "rb") as van, open(doel, "wb") as naar:
             # Snel in de kernel (copy_file_range: op dezelfde btrfs-schijf zonder extra ruimte), in stukken,
@@ -316,11 +334,13 @@ def _kopieer_bestand(bron: Path, doel: Path, stop=None) -> None:
                         continue
                     if n == 0:
                         break
+                    _count_bytes(n)
                     continue
                 blok = van.read(8 * 1024 * 1024)
                 if not blok:
                     break
                 naar.write(blok)
+                _count_bytes(len(blok))
     try:
         shutil.copystat(bron, doel, follow_symlinks=False)
     except OSError as e:
@@ -447,17 +467,19 @@ def ruim_oude_halve_op(doelmap: Path, uren: int = 24) -> None:
 
 
 def kopieer_een(bron: Path, doelmap: Path, verplaats: bool, achter: list | None = None,
-                bij_wegschrijven=None, stop=None) -> Path | None:
+                bij_wegschrijven=None, stop=None, name: str | None = None) -> Path | None:
     """Kopieer of verplaats één ding naar 'doelmap'. Nooit overschrijven; nooit een map in zichzelf.
 
     Kan de schijf een paar bestanden niet bewaren (een naam met ':' op een stick), dan komt de rest wel
-    over en staan die bestanden in 'achter' als (pad, naam, reden). Bij verplaatsen blijven ze op de oude plek."""
+    over en staan die bestanden in 'achter' als (pad, naam, reden). Bij verplaatsen blijven ze op de oude plek.
+    name: the name it gets in 'doelmap' (default its own name), for Undo (back under its old name) and Replace."""
     achter = [] if achter is None else achter
+    name = name or bron.name
     if bron.is_dir() and zit_in(doelmap, bron):
         raise ValueError(t(f"'{bron.name}' kan niet in zichzelf.", f"'{bron.name}' cannot go inside itself."))
-    if verplaats and bron.parent.resolve() == doelmap.resolve():
+    if verplaats and bron.parent.resolve() == doelmap.resolve() and name == bron.name:
         return bron  # staat er al
-    doel = vrije_naam(doelmap / bron.name)
+    doel = vrije_naam(doelmap / name)
     if verplaats:
         try:
             return hernoem_veilig(bron, doel)  # op dezelfde schijf: in één keer, niets half, nooit overschrijven
@@ -551,6 +573,167 @@ def ruim_op(pad: Path) -> None:
         pass
 
 
+# ======================================================== name clashes ===
+# Something with the same name is already in the target folder. The window asks what to do before the job starts
+# (bugos_files_move.ClashDialog, in the GUI thread); the job only carries out the answer. Like Windows: Replace (a
+# folder onto a folder is merged), Skip, or Keep both ('Name (2).jpg', what BugOS always did). Something that shows up
+# while the job runs, after the question, is kept both: never anything overwritten that nobody was asked about.
+REPLACE, SKIP, KEEP_BOTH = "replace", "skip", "keep_both"
+
+
+def is_real_dir(p: Path) -> bool:
+    """A folder itself, not a shortcut (symlink) to one."""
+    return p.is_dir() and not p.is_symlink()
+
+
+def same_kind(a: Path, b: Path) -> bool:
+    """Both folders, or both not folders: only then can one replace the other (a folder onto a folder is merged)."""
+    return is_real_dir(a) == is_real_dir(b)
+
+
+def same_item(a: Path, b: Path) -> bool:
+    """Are a and b the very same file or folder (the same inode on the same drive)? Copying something into its own
+    folder is no clash: then it just gets '(2)', like always."""
+    try:
+        x, y = os.lstat(a), os.lstat(b)
+    except OSError:
+        return False
+    return (x.st_dev, x.st_ino) == (y.st_dev, y.st_ino)
+
+
+def find_clashes(sources: list[Path], folder: Path, move: bool) -> list[tuple[Path, Path]]:
+    """(source, what is already there) for every source whose name is taken in 'folder'. Not: moving something to
+    the folder it is already in (nothing happens), and not something onto itself."""
+    clashes = []
+    for source in sources:
+        there = folder / source.name
+        try:
+            if move and source.parent.resolve() == folder.resolve():
+                continue
+        except OSError:
+            pass
+        if os.path.lexists(there) and not same_item(source, there):
+            clashes.append((source, there))
+    return clashes
+
+
+def tree_size(path: Path, stop=None) -> int:
+    """How many bytes the files in 'path' (a file or a whole folder) take: the total for the progress. Shortcuts count
+    as nothing (they are not followed)."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return 0
+    if not stat.S_ISDIR(st.st_mode):
+        return st.st_size if stat.S_ISREG(st.st_mode) else 0
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        if stop and stop():
+            break
+        for name in files:
+            try:
+                st = os.lstat(os.path.join(root, name))
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode):
+                total += st.st_size
+    return total
+
+
+def _delete_for_good(path: Path) -> None:
+    if is_real_dir(path):
+        shutil.rmtree(path)
+    else:
+        path.unlink()
+
+
+def merge_folder(source: Path, target: Path, move: bool, left_behind: list, on_flush=None, stop=None,
+                 placed: list | None = None) -> None:
+    """Put everything in folder 'source' into the folder 'target' that is already there (Merge, like Windows). A
+    subfolder that is there too is merged as well; a file with the same name is kept both ('Name (2).txt'): merging
+    never overwrites anything. Every item that went is added to 'placed' as (where it was, where it is now), for
+    Undo. When moving, an emptied 'source' goes away; what could not go along stays there, with its folder."""
+    placed = [] if placed is None else placed
+    if zit_in(target, source):
+        raise ValueError(t(f"'{source.name}' kan niet in zichzelf.", f"'{source.name}' cannot go inside itself."))
+    for name in sorted(os.listdir(source)):
+        if stop and stop():
+            raise Gestopt()
+        item, there = source / name, target / name
+        if is_real_dir(item) and is_real_dir(there):
+            merge_folder(item, there, move, left_behind, on_flush, stop, placed)
+            continue
+        new = kopieer_een(item, target, move, left_behind, on_flush, stop)
+        if new is not None:
+            placed.append((item, new))
+    if move:
+        try:
+            source.rmdir()   # only when it is empty now
+        except OSError:
+            pass
+
+
+def replace_one(source: Path, folder: Path, move: bool, left_behind: list, on_flush=None, stop=None,
+                placed: list | None = None, trashed: list | None = None) -> Path | None:
+    """The user chose Replace for 'source'. A folder onto a folder: merge (merge_folder). A file: first the new one
+    completely into the folder under a hidden name; only then the old one goes to the trash (or, on a drive without
+    our trash, a USB stick: away for good, which the question said), and the new one gets its name. If the old one
+    cannot go away, the new one is kept beside it ('Name (2)'): nothing is lost.
+
+    placed: (where it was, where it is now) for Undo; trashed: (file in the trash, .trashinfo) of what was replaced,
+    so Undo can put it back."""
+    placed = [] if placed is None else placed
+    trashed = [] if trashed is None else trashed
+    old = folder / source.name
+    if not os.path.lexists(old) or not same_kind(source, old) or same_item(source, old):
+        # Nothing (left) to replace, or a file against a folder (one cannot replace the other): keep both.
+        new = kopieer_een(source, folder, move, left_behind, on_flush, stop)
+        if new is not None and new != source:
+            placed.append((source, new))
+        return new
+    if is_real_dir(source):
+        merge_folder(source, old, move, left_behind, on_flush, stop, placed)
+        return old
+    new = kopieer_een(source, folder, move, left_behind, on_flush, stop, name=f".{source.name}.bugos-nieuw")
+    if new is None:
+        return None   # could not go along (the reason is in 'left_behind'); the old one stays
+    try:
+        try:
+            trashed.append(naar_prullenbak(old))
+        except OSError as e:
+            if e.errno != errno.EXDEV:
+                raise
+            # Another drive (a USB stick): our trash is not there. Aside first, the new one in its place, then away.
+            aside = vrije_naam(folder / f".{source.name}.bugos-oud")
+            os.rename(old, aside)
+            try:
+                final = hernoem_veilig(new, old)
+            except OSError:
+                os.rename(aside, old)   # back as it was; the new one becomes 'Name (2)' below
+                raise
+            try:
+                _delete_for_good(aside)
+            except OSError:
+                pass
+            placed.append((source, final))
+            return final
+    except OSError:
+        final = hernoem_veilig(new, vrije_naam(old))   # the old one could not go: keep both
+        placed.append((source, final))
+        return final
+    final = hernoem_veilig(new, old)
+    placed.append((source, final))
+    return final
+
+
+@dataclass
+class JobRecord:
+    """What a finished move or copy did, so Undo (Ctrl+Z, or the button in the message) can take it back."""
+    move: bool
+    placed: list[tuple[Path, Path]] = field(default_factory=list)    # (where it was, where it is now)
+    trashed: list[tuple[Path, Path]] = field(default_factory=list)   # what Replace put in the trash: (file, info)
+
+
 def houd_vast(paden: list[Path]) -> list[int]:
     """Houd de schijven van deze paden 'bezig' zolang een klus loopt: per schijf (st_dev) één O_PATH-ingang op het
     eerste pad dat erop staat. Zo'n ingang leest en schrijft niets (hij wijst alleen naar die plek), maar zolang hij
@@ -591,44 +774,91 @@ class Klus(QThread):
     """Kopiëren of verplaatsen op de achtergrond, zodat het venster niet vastloopt."""
 
     voortgang = Signal(int, int)
+    bytes_progress = Signal(object, object)   # (bytes done, bytes in all): object, as a big job is over 2 GB
     wegschrijven = Signal()  # bezig met echt wegschrijven naar de stick: nog niet eruit halen
     klaar = Signal(int, str)
 
-    def __init__(self, bronnen: list[Path], doelmap: Path, verplaats: bool):
+    def __init__(self, bronnen: list[Path], doelmap: Path, verplaats: bool, choices: dict | None = None):
         super().__init__()
         self.bronnen, self.doelmap, self.verplaats = bronnen, doelmap, verplaats
+        self.choices = dict(choices or {})   # per source with a name clash: REPLACE, SKIP or KEEP_BOTH (the default)
         self.achter: list[tuple[Path, str, str]] = []  # wat de schijf niet kon bewaren: (pad, naam, reden)
         self.gestopt = False   # de gebruiker koos 'Stoppen' (U104)
         self.hernoemd = 0      # zoveel kregen een andere naam, omdat die naam er al was ("Foto (2).jpg") (U106)
+        self.skipped = 0       # skipped after a name clash (the user chose Skip)
+        self.placed: list[tuple[Path, Path]] = []    # for Undo: (where it was, where it is now)
+        self.trashed: list[tuple[Path, Path]] = []   # for Undo: what Replace put in the trash (file, info)
+        # Progress in bytes: only what is really copied (a move on the same drive is a rename, it takes no time).
+        self.step = (0, max(1, len(bronnen)))   # (index, count) of the item being done now
+        self.bytes_done = 0
+        self.bytes_total = 0
+        self.started: float | None = None   # when the copying itself started (time.monotonic), for 'time left'
+        self._last_report = 0.0
 
     def stop(self) -> None:
         if self.isRunning():   # al klaar? dan is er niets meer te stoppen (U122)
             self.gestopt = True
 
+    def seconds_busy(self) -> float:
+        return time.monotonic() - self.started if self.started is not None else 0.0
+
+    def _on_bytes(self, n: int) -> None:
+        """Called by the copy functions in this thread: count, and tell the window a few times a second."""
+        self.bytes_done += n
+        now = time.monotonic()
+        if now - self._last_report >= 0.25:
+            self._last_report = now
+            self.bytes_progress.emit(self.bytes_done, self.bytes_total)
+
+    def _count_total(self) -> None:
+        """How many bytes will really be copied: not what is skipped, and not a move on the same drive (a rename)."""
+        total = 0
+        for source in self.bronnen:
+            if self.gestopt:
+                break
+            if self.choices.get(source) == SKIP or (self.verplaats and zelfde_schijf(source, self.doelmap)):
+                continue
+            total += tree_size(source, stop=lambda: self.gestopt)
+        self.bytes_total = total
+        self.started = time.monotonic()
+
     def run(self) -> None:
         # Zolang het kopiëren duurt, kan geen enkel venster of programma de bron- of doelschijf dichtzetten (zie
         # houd_vast): anders kon dat tussen twee bestanden, en dan was wat nog niet over was weg (wissen) of half.
         vast = houd_vast([*self.bronnen, self.doelmap])
+        _COUNTER.on_bytes = self._on_bytes
         try:
             self._kopieer_alles()
         finally:
+            _COUNTER.on_bytes = None
             laat_los(vast)
+
+    def _do_one(self, source: Path, stop) -> Path | None:
+        """One source, the way the user chose for a name clash."""
+        if self.choices.get(source) == REPLACE:
+            return replace_one(source, self.doelmap, self.verplaats, self.achter, self.wegschrijven.emit, stop,
+                               self.placed, self.trashed)
+        target = kopieer_een(source, self.doelmap, self.verplaats, self.achter, self.wegschrijven.emit, stop=stop)
+        if target is not None and target != source:
+            self.placed.append((source, target))
+        return target
 
     def _kopieer_alles(self) -> None:
         gelukt, fout, mislukt = 0, "", 0
         n = len(self.bronnen)
         ruim_oude_halve_op(self.doelmap)
+        self._count_total()
         for i, bron in enumerate(self.bronnen):
             if self.gestopt:
                 break
+            self.step = (i, n)
             self.voortgang.emit(i, n)
+            if self.choices.get(bron) == SKIP:
+                self.skipped += 1
+                continue
             try:
-                doel = kopieer_een(bron, self.doelmap, self.verplaats, self.achter, self.wegschrijven.emit,
-                                   stop=lambda: self.gestopt)
-                if doel is not None:
+                if self._do_one(bron, lambda: self.gestopt) is not None:
                     gelukt += 1
-                    if doel.name != bron.name:
-                        self.hernoemd += 1
             except Gestopt:
                 break
             except ValueError as e:
@@ -639,10 +869,14 @@ class Klus(QThread):
                     leesbare_fout(e.errno if isinstance(e, OSError) else None, bron.name)
                 if isinstance(e, OSError) and e.errno == errno.ENOSPC:
                     break   # vol: de rest past ook niet, niet alles nog proberen (U103)
-        if fout and n > 1:
+        # Got another name because that name was taken ("Foto (2).jpg"), also inside a merged folder (U106).
+        self.hernoemd = sum(1 for was, now in self.placed if was.name != now.name)
+        n_done = n - self.skipped   # what the user wanted done (not what was skipped)
+        if fout and n_done > 1:
             # Niet alleen de laatste fout: hoeveel er wel en niet mee zijn, zodat je weet wat er mist (U103).
             klaar = t("verplaatst", "moved") if self.verplaats else t("gekopieerd", "copied")
-            fout = t(f"{gelukt} van {n} {klaar}, {n - gelukt} niet. {fout}", f"{gelukt} of {n} {klaar}, {n - gelukt} not. {fout}")
+            fout = t(f"{gelukt} van {n_done} {klaar}, {n_done - gelukt} niet. {fout}",
+                     f"{gelukt} of {n_done} {klaar}, {n_done - gelukt} not. {fout}")
         # Alleen naar een stick of andere losse schijf: pas 'Klaar' als het er echt op staat (U105).
         if gelukt and not self.verplaats and op_losse_schijf(self.doelmap) and \
                 not all(zelfde_schijf(x, self.doelmap) for x in self.bronnen):
@@ -653,6 +887,82 @@ class Klus(QThread):
             except OSError as e:
                 fout = e.strerror or leesbare_fout(e.errno, self.doelmap.name)
         self.klaar.emit(gelukt, fout)
+
+
+def existing_parent(path: Path) -> Path:
+    """The nearest folder above 'path' that is there (a merged folder that was moved can be gone)."""
+    p = path.parent
+    while not p.exists() and p != p.parent:
+        p = p.parent
+    return p
+
+
+class UndoJob(Klus):
+    """Undo a move or a copy, on the background like the job itself (moving back from a USB stick takes as long as
+    moving there). A move: everything goes back to where it was, under its old name. A copy: the copies go to the
+    trash (so you can still get them back); copies on a drive without our trash only go away for good when the
+    window asked first (delete_for_good). What Replace put in the trash comes back last, in its old place."""
+
+    def __init__(self, record: JobRecord, delete_for_good: bool = False):
+        now = [p for _was, p in record.placed]
+        super().__init__(now, existing_parent(now[0]) if now else thuis(), record.move)
+        self.record = record
+        self.delete_for_good = delete_for_good
+        self.failed = 0
+
+    def run(self) -> None:
+        # Hold the drives of both sides, like the job itself (houd_vast).
+        vast = houd_vast([*self.bronnen, *(existing_parent(was) for was, _now in self.record.placed)])
+        _COUNTER.on_bytes = self._on_bytes
+        try:
+            self._kopieer_alles()
+        finally:
+            _COUNTER.on_bytes = None
+            laat_los(vast)
+
+    def _undo_one(self, was: Path, now: Path) -> None:
+        if not os.path.lexists(now):
+            raise OSError(errno.ENOENT, os.strerror(errno.ENOENT), str(now))
+        if self.verplaats:
+            was.parent.mkdir(parents=True, exist_ok=True)
+            kopieer_een(now, was.parent, True, self.achter, self.wegschrijven.emit, stop=lambda: self.gestopt,
+                        name=was.name)
+        elif zelfde_schijf(now, thuis()):
+            naar_prullenbak(now)
+        elif self.delete_for_good:
+            _delete_for_good(now)
+        else:
+            raise OSError(errno.EXDEV, os.strerror(errno.EXDEV), str(now))
+
+    def _kopieer_alles(self) -> None:
+        steps = list(reversed(self.record.placed))   # the last one first, like the job in reverse
+        n = len(steps)
+        if self.verplaats:
+            self.bytes_total = sum(tree_size(now) for was, now in steps if not zelfde_schijf(now, existing_parent(was)))
+        self.started = time.monotonic()
+        done, error = 0, ""
+        for i, (was, now) in enumerate(steps):
+            if self.gestopt:
+                break
+            self.step = (i, n)
+            self.voortgang.emit(i, n)
+            try:
+                self._undo_one(was, now)
+                done += 1
+            except Gestopt:
+                break
+            except (OSError, ValueError, shutil.Error) as e:
+                self.failed += 1
+                error = str(e) if isinstance(e, ValueError) else e.strerror if isinstance(e, KopieFout) else \
+                    leesbare_fout(e.errno if isinstance(e, OSError) else None, now.name)
+        if not self.gestopt:
+            for item, info in self.record.trashed:   # what was replaced: back in its old place
+                try:
+                    terugzetten(item, info)
+                except OSError as e:
+                    self.failed += 1
+                    error = leesbare_fout(e.errno, item.name)
+        self.klaar.emit(done, error)
 
 
 class Weggooien(QThread):

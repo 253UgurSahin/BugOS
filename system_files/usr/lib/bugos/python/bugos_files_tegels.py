@@ -399,6 +399,25 @@ def twee_regels(fm: QFontMetrics, tekst: str, breedte: int) -> list[str]:
     return [eerste, fm.elidedText(rest, Qt.TextElideMode.ElideMiddle, breedte)] if rest else [eerste]
 
 
+def is_drop_target(optie, pad: str) -> bool:
+    """Is this the folder that receives what is being dragged? The window puts that folder on the view as the property
+    'drop_target' while you drag (bugos_files_move.MoveCopy.highlight_tile)."""
+    view = getattr(optie, "widget", None)
+    return bool(pad) and view is not None and (view.property("drop_target") or "") == pad
+
+
+def paint_drop_target(p: QPainter, r: QRectF, radius: float) -> None:
+    """The folder that will receive a drop: a soft accent surface with an accent edge, like Windows lights it up."""
+    vak = QPainterPath()
+    vak.addRoundedRect(r, radius, radius)
+    p.fillPath(vak, QColor(K["accent_zacht"]))
+    pen = QPen(QColor(K["accent"]))
+    pen.setWidthF(2.0)
+    p.setPen(pen)
+    p.drawPath(vak)
+    p.setPen(Qt.PenStyle.NoPen)
+
+
 class TegelTekenaar(QStyledItemDelegate):
     """Tekent elk bestand als een tegel: voorbeeldje boven, naam eronder.
 
@@ -443,13 +462,15 @@ class TegelTekenaar(QStyledItemDelegate):
         r = QRectF(optie.rect).adjusted(5, 5, -5, -5)
         gekozen = bool(optie.state & QStyle.StateFlag.State_Selected)
         boven = bool(optie.state & QStyle.StateFlag.State_MouseOver)
-        if gekozen or boven:
+        pad = index.data(PAD_ROL) or ""
+        if is_drop_target(optie, pad):
+            paint_drop_target(p, r, 10)   # the folder that receives what you drag
+        elif gekozen or boven:
             # Chosen: a calm grey surface, like the chosen place in the sidebar (step 3 design). Under the mouse:
             # a lighter grey.
             vak = QPainterPath()
             vak.addRoundedRect(r, 10, 10)
             p.fillPath(vak, QColor(K["knop_hover"] if gekozen else K["knop"]))
-        pad = index.data(PAD_ROL) or ""
         is_map = os.path.isdir(pad)
         rand = self._rand(z)
         plek = QRectF(r.left() + rand, r.top() + 10, r.width() - 2 * rand, self.BEELD_HOOGTE * z)

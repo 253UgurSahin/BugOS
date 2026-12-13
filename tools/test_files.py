@@ -530,6 +530,12 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or b.maak_app("bugos-files", "bugos-files", ["test"])
 venster = b.Bestanden(docs)
+# A name clash asks a question (bugos_files_move.ClashDialog). A test must never wait for a dialog nobody answers: by
+# default the answer is 'Keep both' (what BugOS always did), and every question is noted so a test can check it.
+import bugos_files_acties as _ac_clash  # noqa: E402
+_clash_questions: list = []
+venster.ask_clash = lambda source, there, rest: (_clash_questions.append((source, there, rest)),
+                                                 (_ac_clash.KEEP_BOTH, False))[1]
 for _ in range(50):
     app.processEvents()
 klopt(venster.huidig == docs, "venster: opent in Documenten")
@@ -947,10 +953,11 @@ def _idx(naam):
 _punt = venster.lijst.visualRect(_idx("brief.txt")).center()
 _m = venster.maak_menu(_punt)
 klopt(_teksten(_m) == ["Openen", "Openen met", "Inpakken als zip", "Inpakken als…", "Knippen", "Kopiëren",
+                       "Verplaatsen naar", "Kopiëren naar",
                        "Naam wijzigen", "Vastmaken aan Start", "Weggooien", "Eigenschappen"]
       and venster.gekozen() == [_c / "brief.txt"],
       f"C-01: rechts op een bestand: Openen, Openen met, Inpakken als zip, Inpakken als…, Knippen, Kopiëren, "
-      f"Naam wijzigen, Vastmaken aan Start, "
+      f"Verplaatsen naar, Kopiëren naar, Naam wijzigen, Vastmaken aan Start, "
       f"Prullenbak, Eigenschappen ({_teksten(_m)})")
 # Een zip: ook 'Alles uitpakken' (zoals Windows). Beide gaan naar bugos-uitpakken.
 import zipfile as _zipfile  # noqa: E402
@@ -1851,6 +1858,421 @@ venster.open_prullenbak()
 venster.start_path_edit()
 klopt(venster.pad_invoer.isHidden(), "path: no path to type in the trash")
 venster.ga_naar(_c)
+
+# ===== Moving and copying like the Windows Explorer (bugos_files_move): drag and drop, name clashes, Undo, =====
+# ===== Move to / Copy to, and progress in bytes.                                                             =====
+import time as _time_mv  # noqa: E402
+import warnings as _warn_mv  # noqa: E402
+
+import bugos_base as _base_mv  # noqa: E402
+import bugos_drives as _drives_mv  # noqa: E402
+import bugos_files_bewerken as _bew_mv  # noqa: E402
+import bugos_files_move as _mv  # noqa: E402
+from bugos_files_onderdelen import DROP_ROL  # noqa: E402
+from PySide6.QtCore import QMimeData as _QMDmv, QPoint as _QPmv, QPointF as _QPFmv, QUrl as _QUmv  # noqa: E402
+from PySide6.QtGui import QDragEnterEvent as _QDEmv, QDragMoveEvent as _QDMmv, QDropEvent as _QDRmv  # noqa: E402
+from PySide6.QtWidgets import QPushButton as _QPBmv  # noqa: E402
+
+_KEEP, _REPL, _SKIP = _ac_clash.KEEP_BOTH, _ac_clash.REPLACE, _ac_clash.SKIP
+_NO = Qt.KeyboardModifier.NoModifier
+_CTRL, _SHIFT = Qt.KeyboardModifier.ControlModifier, Qt.KeyboardModifier.ShiftModifier
+_BOTH = Qt.DropAction.CopyAction | Qt.DropAction.MoveAction
+_w = Path(tempfile.mkdtemp(prefix="bugos-move-", dir=thuis))   # on the same drive as the trash (the home folder)
+
+
+def _settle(n: int = 40) -> None:
+    for _ in range(n):
+        app.processEvents()
+
+
+def _wait_job(timeout: float = 15.0) -> None:
+    """Wait until the job of the window (started now or by a deferred drop) is done and its message is shown."""
+    end = _time_mv.monotonic() + timeout
+    _settle(5)
+    while _time_mv.monotonic() < end:
+        app.processEvents()
+        if not (venster.klus and venster.klus.isRunning()):
+            break
+        _time_mv.sleep(0.01)
+    _settle(20)
+
+
+def _mime(*paths: Path) -> _QMDmv:
+    md = _QMDmv()
+    md.setUrls([_QUmv.fromLocalFile(str(p)) for p in paths])
+    return md
+
+
+def _drag(target, point: _QPmv, md, mods=_NO, actions=_BOTH):
+    """Enter, move and drop on 'target' (a viewport or a button). Returns (move event, drop event)."""
+    with _warn_mv.catch_warnings():   # Qt 6 only has the old constructors with a QPoint for these two
+        _warn_mv.simplefilter("ignore", DeprecationWarning)
+        app.sendEvent(target, _QDEmv(point, actions, md, Qt.MouseButton.LeftButton, mods))
+        mv = _QDMmv(point, actions, md, Qt.MouseButton.LeftButton, mods)
+    app.sendEvent(target, mv)
+    dr = _QDRmv(_QPFmv(point), actions, md, Qt.MouseButton.LeftButton, mods)
+    app.sendEvent(target, dr)
+    return mv, dr
+
+
+def _drag_move(target, point: _QPmv, md, mods=_NO, actions=_BOTH):
+    with _warn_mv.catch_warnings():
+        _warn_mv.simplefilter("ignore", DeprecationWarning)
+        app.sendEvent(target, _QDEmv(point, actions, md, Qt.MouseButton.LeftButton, mods))
+        mv = _QDMmv(point, actions, md, Qt.MouseButton.LeftButton, mods)
+    app.sendEvent(target, mv)
+    return mv
+
+
+# 1. The Windows rule: same drive moves, another drive copies; Ctrl copies, Shift moves.
+(_w / "a.txt").write_text("a")
+(_w / "Dest").mkdir()
+_real_same = _mv.zelfde_schijf
+klopt(_mv.drop_moves([_w / "a.txt"], _w / "Dest", _NO) and not _mv.drop_moves([_w / "a.txt"], _w / "Dest", _CTRL)
+      and _mv.drop_moves([_w / "a.txt"], _w / "Dest", _SHIFT),
+      "drag: on the same drive a drop moves; Ctrl copies, Shift moves")
+_mv.zelfde_schijf = lambda a, b_: False
+klopt(not _mv.drop_moves([_w / "a.txt"], _w / "Dest", _NO) and _mv.drop_moves([_w / "a.txt"], _w / "Dest", _SHIFT),
+      "drag: to another drive (a USB stick) a drop copies; Shift still moves")
+_mv.zelfde_schijf = _real_same
+_trash_file, _trash_info = b.naar_prullenbak(_w / "a.txt")
+klopt(not _mv.drop_moves([_trash_file], _w / "Dest", _NO), "drag: something dragged out of the trash is copied, not moved")
+b.terugzetten(_trash_file, _trash_info)
+klopt(not _mv.can_drop_in([_w / "Dest"], _w / "Dest") and not _mv.can_drop_in([_w / "a.txt"], _w)
+      and _mv.can_drop_in([_w / "a.txt"], _w / "Dest"),
+      "drag: not a folder into itself, not where it already is; a folder next to it is fine")
+
+# 1b. Dragging over the tiles: the cursor says Move or Copy, the folder tile under the mouse lights up, the drop moves
+# (same drive) and is still reported to the other program as Copy.
+venster.show()
+venster.ga_naar(_w)
+_settle(80)
+
+
+def _tile(name: str) -> _QPmv:
+    idx = venster.sorteer.mapFromSource(venster.model.index(str(_w / name)))
+    return venster.lijst.visualRect(idx).center()
+
+
+_vp = venster.lijst.viewport()
+_mv1 = _drag_move(_vp, _tile("Dest"), _mime(_w / "a.txt"))
+_lit = venster.lijst.property("drop_target")
+_mv2 = _drag_move(_vp, _tile("Dest"), _mime(_w / "a.txt"), _CTRL)
+_mv3 = _drag_move(_vp, _tile("a.txt"), _mime(_w / "a.txt"))   # over the file itself: the open folder, nothing to do
+klopt(_mv1.isAccepted() and _mv1.dropAction() == Qt.DropAction.MoveAction and _mv2.dropAction() == Qt.DropAction.CopyAction,
+      f"drag: while dragging the cursor shows Move (same drive) or Copy (Ctrl) ({_mv1.dropAction()}, {_mv2.dropAction()})")
+klopt(_lit == str(_w / "Dest") and not venster.lijst.property("drop_target") and not _mv3.isAccepted(),
+      f"drag: the folder tile under the mouse lights up, and goes dark elsewhere ({_lit!r})")
+_ino = (_w / "a.txt").stat().st_ino
+_m, _d = _drag(_vp, _tile("Dest"), _mime(_w / "a.txt"))
+_wait_job()
+klopt(_d.isAccepted() and _d.dropAction() == Qt.DropAction.CopyAction and (_w / "Dest" / "a.txt").exists()
+      and not (_w / "a.txt").exists() and (_w / "Dest" / "a.txt").stat().st_ino == _ino,
+      "drag: a drop on the same drive moves it (a rename: the same file), reported to the other program as Copy")
+klopt(not venster.lijst.property("drop_target"), "drag: after the drop no tile stays lit")
+# Another drive: a drop copies (the original stays).
+(_w / "b.txt").write_text("b")
+_settle(40)
+_mv.zelfde_schijf = lambda a, b_: False
+_m, _d = _drag(_vp, _tile("Dest"), _mime(_w / "b.txt"))
+_mv.zelfde_schijf = _real_same
+_wait_job()
+klopt(_m.dropAction() == Qt.DropAction.CopyAction and (_w / "Dest" / "b.txt").exists() and (_w / "b.txt").exists(),
+      "drag: a drop on another drive copies it (the original stays)")
+# Ctrl on the same drive copies; Shift moves.
+_m, _d = _drag(_vp, _tile("Dest"), _mime(_w / "b.txt"), _CTRL)
+_wait_job()
+klopt((_w / "b.txt").exists() and (_w / "Dest" / "b (2).txt").exists(), "drag: Ctrl+drop on the same drive copies")
+(_w / "Dest" / "b (2).txt").unlink()
+# A program that only offers Copy: never a move.
+_m = _drag_move(_vp, _tile("Dest"), _mime(_w / "b.txt"), _NO, Qt.DropAction.CopyAction)
+klopt(_m.dropAction() == Qt.DropAction.CopyAction, "drag: when the other program only offers Copy, it is a copy")
+
+# 2. Drop targets in the sidebar (Home, pinned folders, drives) and in the path at the top.
+_settle(20)
+_home_item = next(venster.zijbalk.item(i) for i in range(venster.zijbalk.count())
+                  if venster.zijbalk.item(i).data(Qt.ItemDataRole.UserRole) == "plek:thuis")
+_sb = venster.zijbalk.viewport()
+_pt = venster.zijbalk.visualItemRect(_home_item).center()
+_m = _drag_move(_sb, _pt, _mime(_w / "b.txt"))
+_lit_sb = bool(_home_item.data(DROP_ROL))
+_m, _d = _drag(_sb, _pt, _mime(_w / "b.txt"))
+_wait_job()
+klopt(_lit_sb and _m.dropAction() == Qt.DropAction.MoveAction and (thuis / "b.txt").exists() and not (_w / "b.txt").exists()
+      and not _home_item.data(DROP_ROL),
+      "sidebar: a file dropped on Home moves there; Home lights up while you drag over it")
+(thuis / "b.txt").rename(_w / "b.txt")
+(_w / "Pinned").mkdir()
+venster.zet_snel(_w / "Pinned")
+_settle(20)
+_pin_item = next(venster.zijbalk.item(i) for i in range(venster.zijbalk.count())
+                 if venster.zijbalk.item(i).data(Qt.ItemDataRole.UserRole) == f"vast:{_w / 'Pinned'}")
+_m, _d = _drag(_sb, venster.zijbalk.visualItemRect(_pin_item).center(), _mime(_w / "b.txt"), _CTRL)
+_wait_job()
+klopt((_w / "Pinned" / "b.txt").exists() and (_w / "b.txt").exists(),
+      "sidebar: a pinned folder in Quick access is a drop target (Ctrl: a copy)")
+venster.zet_snel(_w / "Pinned", False)
+_fake_drive = sch.Schijf("/dev/sdz1", "Stick", "stick", "/dev/sdz", "/dev/sdz1", wortel=str(_w / "Dest"))
+_old_schijf = venster.schijf
+venster.schijf = lambda app_: _fake_drive if app_ == "/dev/sdz1" else None
+from PySide6.QtWidgets import QListWidgetItem as _QLWImv  # noqa: E402
+_drive_item, _locked_item = _QLWImv("Stick"), _QLWImv("Kluis")
+_drive_item.setData(Qt.ItemDataRole.UserRole, "schijf:/dev/sdz1")
+_locked_item.setData(Qt.ItemDataRole.UserRole, "schijf:/dev/sdq1")
+klopt(venster.sidebar_folder(_drive_item) == _w / "Dest" and venster.sidebar_folder(_locked_item) is None
+      and venster.sidebar_folder(None) is None,
+      "sidebar: an open drive is a drop target (its folder); a closed one is not")
+venster.schijf = _old_schijf
+# The path at the top: 'Thuis › bugos-move-… › Dest › Sub': drop on 'Dest'.
+(_w / "Dest" / "Sub").mkdir()
+venster.ga_naar(_w / "Dest" / "Sub")
+_settle(40)
+_crumb = next((w for w in venster.pad_vak.findChildren(_QPBmv) if w.property("pad") == str(_w / "Dest")
+               and venster.pad_lay.indexOf(w) >= 0), None)
+_m = _drag_move(_crumb, _QPmv(3, 3), _mime(_w / "b.txt")) if _crumb else None
+_lit_crumb = _crumb is not None and _crumb.property("drop") == "true"
+_dark_after = False
+if _crumb is not None:
+    _m, _d = _drag(_crumb, _QPmv(3, 3), _mime(_w / "b.txt"))
+    _dark_after = _crumb.property("drop") != "true"
+_wait_job()
+klopt(_crumb is not None and _lit_crumb and _dark_after and not (_w / "b.txt").exists()
+      and (_w / "Dest" / "b (2).txt").read_text() == "b",
+      "path: a file dropped on a piece of the path ('Dest') moves into that folder; the piece lights up while dragging")
+klopt(bool(_clash_questions) and _clash_questions[-1][1] == _w / "Dest" / "b.txt",
+      "path: the drop on 'Dest' asked about the name that was already there (b.txt)")
+venster.ga_naar(_w)
+_settle(40)
+
+# 3. Name clashes: Replace, Skip, Keep both, 'the same for the next', and Merge for a folder.
+for _p in list((_w / "Dest").iterdir()):
+    _ac_clash.ruim_op(_p)
+(_w / "x.txt").write_text("new x")
+(_w / "y.txt").write_text("new y")
+(_w / "Dest" / "x.txt").write_text("old x")
+(_w / "Dest" / "y.txt").write_text("old y")
+klopt(_ac_clash.find_clashes([_w / "x.txt", _w / "y.txt", _w / "Pinned"], _w / "Dest", True)
+      == [(_w / "x.txt", _w / "Dest" / "x.txt"), (_w / "y.txt", _w / "Dest" / "y.txt")]
+      and _ac_clash.find_clashes([_w / "x.txt"], _w, False) == [],
+      "clash: finds the names that are taken (not something copied onto itself)")
+_dlg = _mv.ClashDialog(venster, _w / "x.txt", _w / "Dest" / "x.txt", 2)
+klopt(_dlg.ja.text() == "Vervangen" and _dlg.nee.text() == "Overslaan" and _dlg.both.text() == "Allebei houden"
+      and not _dlg.for_all.isHidden() and _dlg.both.isDefault() and "prullenbak" in _dlg.uitleg.text(),
+      "clash: the question has Replace, Skip and Keep both (Enter keeps both), 'the same for the next 2', and says "
+      "the old file goes to the trash")
+_dlg.both.click()
+klopt(_dlg.choice == _KEEP, "clash: a button gives its choice")
+_dlg = _mv.ClashDialog(venster, _w / "x.txt", _w / "Dest" / "x.txt", 0)
+_dlg.reject()
+klopt(_dlg.choice is None and _dlg.for_all.isHidden(), "clash: closing the question cancels; no check box for one clash")
+_dlg = _mv.ClashDialog(venster, _w / "Pinned", _w / "Dest" / "x.txt", 0)
+klopt(_dlg.ja.isHidden(), "clash: a folder cannot replace a file: no Replace button")
+(_w / "Dest" / "Pinned").mkdir()
+_dlg = _mv.ClashDialog(venster, _w / "Pinned", _w / "Dest" / "Pinned", 0)
+klopt(_dlg.ja.text() == "Samenvoegen" and not _dlg.ja.isHidden(), "clash: a folder onto a folder offers Merge")
+(_w / "Dest" / "Pinned").rmdir()
+_answers: list = []
+_old_ask = venster.ask_clash
+
+
+def _answer(*choice):
+    def ask(source, there, rest):
+        _answers.append((source.name, rest))
+        return choice
+    return ask
+
+
+# Cancel: nothing happens.
+venster.ask_clash = _answer(None, False)
+venster.send_to([_w / "x.txt"], _w / "Dest", True)
+_wait_job()
+klopt((_w / "x.txt").exists() and (_w / "Dest" / "x.txt").read_text() == "old x", "clash: Cancel does nothing at all")
+# Skip with 'the same for the next': asked once for two clashes, nothing moved.
+_answers.clear()
+venster.ask_clash = _answer(_SKIP, True)
+venster.send_to([_w / "x.txt", _w / "y.txt"], _w / "Dest", True)
+_wait_job()
+klopt(_answers == [("x.txt", 1)] and (_w / "x.txt").exists() and (_w / "y.txt").exists()
+      and (_w / "Dest" / "x.txt").read_text() == "old x",
+      f"clash: Skip for all: asked once, nothing moved ({_answers})")
+klopt("overgeslagen" in venster.melding.tekst.text(), f"clash: says everything was skipped ({venster.melding.tekst.text()!r})")
+# Replace: the old one goes to the trash (it can come back), the new one takes its place.
+venster.ask_clash = _answer(_REPL, True)
+venster.send_to([_w / "x.txt"], _w / "Dest", True)
+_wait_job()
+_in_trash = [(f, h) for f, _i, h in b.prullenbak_inhoud() if h == _w / "Dest" / "x.txt"]
+klopt((_w / "Dest" / "x.txt").read_text() == "new x" and not (_w / "x.txt").exists() and _in_trash
+      and _in_trash[0][0].read_text() == "old x" and not list((_w / "Dest").glob(".*bugos*")),
+      "clash: Replace puts the new file in place and the old one in the trash (never just deleted)")
+# Undo of that Replace: the new one goes back, the old one comes back out of the trash.
+venster.ongedaan()
+_wait_job()
+klopt((_w / "x.txt").read_text() == "new x" and (_w / "Dest" / "x.txt").read_text() == "old x"
+      and not [1 for _f, _i, h in b.prullenbak_inhoud() if h == _w / "Dest" / "x.txt"],
+      "undo: after Replace, the moved file goes back and the replaced one comes back from the trash")
+# Keep both: 'x (2).txt', as always.
+venster.ask_clash = _answer(_KEEP, False)
+venster.send_to([_w / "x.txt"], _w / "Dest", False)
+_wait_job()
+klopt((_w / "Dest" / "x (2).txt").read_text() == "new x" and (_w / "Dest" / "x.txt").read_text() == "old x"
+      and (_w / "x.txt").exists(), "clash: Keep both copies it as 'x (2).txt'")
+# Replace a file on a drive without our trash (a USB stick): the new one in place, the old one gone (the question said so).
+_real_ptb = _ac_clash.naar_prullenbak
+
+
+def _no_trash_here(p):
+    raise OSError(_errno508.EXDEV, "cross-device", str(p))
+
+
+_ac_clash.naar_prullenbak = _no_trash_here
+venster.ask_clash = _answer(_REPL, False)
+venster.send_to([_w / "y.txt"], _w / "Dest", False)
+_wait_job()
+_ac_clash.naar_prullenbak = _real_ptb
+klopt((_w / "Dest" / "y.txt").read_text() == "new y" and (_w / "y.txt").exists()
+      and not list((_w / "Dest").glob(".*bugos*")),
+      "clash: Replace on a drive without a trash: the new one in place, nothing hidden left behind")
+# Merge a folder: what is not there goes in, a file with the same name is kept both, the source folder is gone.
+(_w / "Fotos" / "Diep").mkdir(parents=True)
+(_w / "Fotos" / "a.jpg").write_text("new a")
+(_w / "Fotos" / "b.jpg").write_text("b")
+(_w / "Fotos" / "Diep" / "d.jpg").write_text("d")
+(_w / "Dest" / "Fotos" / "Diep").mkdir(parents=True)
+(_w / "Dest" / "Fotos" / "a.jpg").write_text("old a")
+(_w / "Dest" / "Fotos" / "c.jpg").write_text("c")
+venster.ask_clash = _answer(_REPL, False)
+venster.send_to([_w / "Fotos"], _w / "Dest", True)
+_wait_job()
+_merged = sorted(str(p.relative_to(_w / "Dest" / "Fotos")) for p in (_w / "Dest" / "Fotos").rglob("*"))
+klopt(_merged == ["Diep", "Diep/d.jpg", "a (2).jpg", "a.jpg", "b.jpg", "c.jpg"] and not (_w / "Fotos").exists()
+      and (_w / "Dest" / "Fotos" / "a.jpg").read_text() == "old a",
+      f"clash: Merge puts everything in the folder that is there, keeps both of the same name, overwrites nothing ({_merged})")
+klopt("(2)" in venster.melding.tekst.text(), f"clash: the message after a merge names the (2) file ({venster.melding.tekst.text()!r})")
+# Undo of a merge: everything goes back into the old folder.
+venster.ongedaan()
+_wait_job()
+_back = sorted(str(p.relative_to(_w / "Fotos")) for p in (_w / "Fotos").rglob("*")) if (_w / "Fotos").exists() else []
+klopt(_back == ["Diep", "Diep/d.jpg", "a.jpg", "b.jpg"] and (_w / "Fotos" / "a.jpg").read_text() == "new a"
+      and sorted(p.name for p in (_w / "Dest" / "Fotos").iterdir()) == ["Diep", "a.jpg", "c.jpg"],
+      f"undo: a merged folder comes back as it was, the folder that was there keeps its own files ({_back})")
+venster.ask_clash = _old_ask
+
+# 4. Undo (Ctrl+Z and the button in the message) for a move and a copy.
+from PySide6.QtGui import QShortcut as _QSmv  # noqa: E402
+klopt(any(k.toString() == "Ctrl+Z" for sc in venster.findChildren(_QSmv) for k in sc.keys()), "undo: Ctrl+Z is a shortcut")
+(_w / "move-me.txt").write_text("m")
+venster.send_to([_w / "move-me.txt"], _w / "Dest", True)
+_wait_job()
+klopt((_w / "Dest" / "move-me.txt").exists() and venster.melding.knop.text() == "Ongedaan maken"
+      and not venster.melding.knop.isHidden(), "undo: the message after a move has an Undo button")
+venster.melding.knop.click()
+_wait_job()
+klopt((_w / "move-me.txt").exists() and not (_w / "Dest" / "move-me.txt").exists()
+      and "Ongedaan gemaakt" in venster.melding.tekst.text(), "undo: the button moves it back to where it was")
+venster.send_to([_w / "move-me.txt"], _w / "Dest", False)
+_wait_job()
+_copy = _w / "Dest" / "move-me.txt"
+venster.ongedaan()
+_wait_job()
+klopt((_w / "move-me.txt").exists() and not _copy.exists()
+      and [1 for _f, _i, h in b.prullenbak_inhoud() if h == _copy],
+      "undo: after a copy, the copy goes to the trash (the original stays)")
+venster.ongedaan()
+klopt("niets" in venster.melding.tekst.text(), f"undo: nothing left to undo says so ({venster.melding.tekst.text()!r})")
+# Undo of a copy on a drive without a trash asks first; 'no' keeps the copy (and Undo stays possible).
+venster.send_to([_w / "move-me.txt"], _w / "Dest", False)
+_wait_job()
+_asked: list = []
+_old_ja_mv = venster.vraag_ja
+venster.vraag_ja = lambda *a, **k: (_asked.append(a[0]), False)[1]
+_mv.zelfde_schijf = lambda a, b_: False
+venster.ongedaan()
+_mv.zelfde_schijf = _real_same
+venster.vraag_ja = _old_ja_mv
+_wait_job()
+klopt(_asked and _copy.exists() and venster.last_job is not None,
+      "undo: copies on a drive without a trash are only deleted after asking ('no' keeps them)")
+# A delete after the move: Ctrl+Z is about the delete (the last thing you did).
+venster.ga_naar(_w)
+_settle(40)
+venster.selecteer(_w / "move-me.txt")
+_settle(10)
+venster.weggooien()
+klopt(venster.last_job is None and venster.laatst_weg, "undo: after a delete, Undo is about the delete")
+venster.ongedaan()
+klopt((_w / "move-me.txt").exists(), "undo: ... and puts the deleted file back")
+
+# 5. Right-click > Move to / Copy to: recent and common places, and 'Choose a folder…' (the BugOS folder chooser).
+_settle(40)
+venster.selecteer(_w / "move-me.txt")
+_settle(10)
+_menu = venster.maak_menu(venster.lijst.visualRect(venster.lijst.currentIndex()).center())
+_subs = {a.text(): a.menu() for a in _menu.actions() if a.menu() is not None}
+_move_menu = _subs.get("Verplaatsen naar")
+_move_items = [a.text() for a in _move_menu.actions() if a.text()] if _move_menu else []
+klopt(_move_menu is not None and "Kopiëren naar" in _subs and "Thuis" in _move_items
+      and _move_items[-1] == "Kies een map…" and _move_items[0] == "Dest",
+      f"move to: a submenu with the recent folder first, Home, and 'Choose a folder…' ({_move_items})")
+klopt(_mv.recent_folders()[0] == _w / "Dest", "move to: the folder you sent something to is remembered")
+(_w / "Elders").mkdir()
+_old_choose = venster.choose_target
+venster.choose_target = lambda move: _w / "Elders"
+next(a for a in _move_menu.actions() if a.text() == "Kies een map…").trigger()
+_wait_job()
+venster.choose_target = _old_choose
+klopt((_w / "Elders" / "move-me.txt").exists() and not (_w / "move-me.txt").exists(),
+      "move to: 'Choose a folder…' moves it to the chosen folder")
+_settle(40)
+venster.selecteer(_w / "Dest")
+_settle(10)
+_menu = venster.maak_menu(venster.lijst.visualRect(venster.lijst.currentIndex()).center())
+_subs = {a.text(): a.menu() for a in _menu.actions() if a.menu() is not None}
+_dest_action = next((a for a in _subs["Verplaatsen naar"].actions() if a.toolTip() == str(_w / "Dest")), None)
+klopt(_dest_action is not None and not _dest_action.isEnabled(), "move to: a folder into itself is not offered")
+venster.send_to([_w / "Dest"], _w / "Dest" / "Sub", True)
+klopt((_w / "Dest").exists() and "zichzelf" in venster.melding.tekst.text(), "move to: a folder into itself is refused")
+
+# 6. Progress: bytes done of all bytes, and the time left; a move on the same drive is an instant rename.
+klopt(_mv.progress_text(True, 2, 120, 1_200_000_000, 4_800_000_000, 10)
+      == "Bezig met verplaatsen: 3 van 120 · 1,2 GB van 4,8 GB · nog ongeveer 30 seconden",
+      f"progress: '{_mv.progress_text(True, 2, 120, 1_200_000_000, 4_800_000_000, 10)}'")
+_base_mv.TAAL = _drives_mv.TAAL = "en"
+_en = _mv.progress_text(True, 2, 120, 1_200_000_000, 4_800_000_000, 40)
+_en_early = _mv.progress_text(False, 0, 3, 1_000_000, 4_800_000_000, 1)
+_en_rename = _mv.progress_text(True, 0, 3)
+_base_mv.TAAL = _drives_mv.TAAL = "nl"
+klopt(_en == "Moving 3 of 120 · 1.2 GB of 4.8 GB · about 2 minutes left" and _en_early == "Copying 1 of 3 · 1.0 MB of 4.8 GB"
+      and _en_rename == "Moving 1 of 3…",
+      f"progress (English): with the time left after a few seconds, without bytes for a rename ({_en!r}, {_en_early!r})")
+klopt(_mv.time_left(12) == "nog ongeveer 10 seconden" and _mv.time_left(130) == "nog ongeveer 2 minuten"
+      and _mv.time_left(7200) == "nog ongeveer 2 uur", "progress: the time left in plain words")
+(_w / "big.bin").write_bytes(b"z" * (3 * 1024 * 1024 + 5))
+(_w / "Copies").mkdir()
+_k = b.Klus([_w / "big.bin"], _w / "Copies", False)
+_k.run()   # here, without a thread
+klopt(_k.bytes_total == 3 * 1024 * 1024 + 5 and _k.bytes_done == _k.bytes_total,
+      f"progress: a copy counts its bytes ({_k.bytes_done} of {_k.bytes_total})")
+_ino = (_w / "big.bin").stat().st_ino
+_k = b.Klus([_w / "big.bin"], _w / "Elders", True)
+_k.run()
+klopt(_k.bytes_total == 0 and (_w / "Elders" / "big.bin").stat().st_ino == _ino,
+      "progress: a move on the same drive is a rename (instant, nothing to count)")
+# The message during a job shows the bytes (the job is not started here: its numbers are set by hand).
+_real_start = b.Klus.start
+b.Klus.start = lambda self: None
+venster.send_to([_w / "Copies" / "big.bin"], _w / "Dest", False)
+b.Klus.start = _real_start
+_k = venster.klus
+_k.step, _k.bytes_done, _k.bytes_total, _k.started = (0, 1), 1_000_000, 4_000_000, _time_mv.monotonic() - 10
+_k.bytes_progress.emit(1_000_000, 4_000_000)
+_settle(5)
+klopt("1,0 MB van 4,0 MB" in venster.melding.tekst.text() and "nog ongeveer 30 seconden" in venster.melding.tekst.text()
+      and venster.melding.knop.text() == "Stoppen",
+      f"progress: the message shows the bytes and the time left, with Stop ({venster.melding.tekst.text()!r})")
+venster.klus = None
+venster.melding.hide()
+venster.hide()
+_sh.rmtree(_w, ignore_errors=True)
 
 venster.close()
 import shutil  # noqa: E402

@@ -14,6 +14,8 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QStyled
 # A second, small text at the right of a sidebar row: the size of a drive ('83 GB'), so two drives with almost the
 # same name can be told apart at a glance.
 EXTRA_ROL = int(Qt.ItemDataRole.UserRole) + 20
+# True on the place in the sidebar that will receive what is being dragged (bugos_files_move): it lights up.
+DROP_ROL = int(Qt.ItemDataRole.UserRole) + 21
 
 
 class ZijbalkTekenaar(QStyledItemDelegate):
@@ -40,6 +42,18 @@ class ZijbalkTekenaar(QStyledItemDelegate):
             optie.text = QFontMetrics(f).elidedText(optie.text, Qt.TextElideMode.ElideRight, beschikbaar)
 
     def paint(self, p: QPainter, optie, index) -> None:
+        if index.data(DROP_ROL):
+            # The place that receives what you drag: a soft accent surface under the row, an accent edge around it.
+            p.save()
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            vak = QPainterPath()
+            vak.addRoundedRect(QRectF(optie.rect).adjusted(2, 1, -2, -1), 8, 8)
+            p.fillPath(vak, QColor(K["accent_zacht"]))
+            pen = QPen(QColor(K["accent"]))
+            pen.setWidthF(2.0)
+            p.setPen(pen)
+            p.drawPath(vak)
+            p.restore()
         super().paint(p, optie, index)
         extra = index.data(EXTRA_ROL)
         if not extra:
@@ -103,6 +117,7 @@ QPushButton#kruimel {{ background: transparent; border: none; border-radius: 8px
     font-size: 13px; color: {K['tekst2']}; }}
 QPushButton#kruimel:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
 QPushButton#kruimel[laatste="true"] {{ color: {K['tekst']}; font-weight: 600; }}
+QPushButton#kruimel[drop="true"] {{ background: {K['accent_zacht']}; color: {K['tekst']}; }}
 QPushButton#kruimel:focus {{ border: 2px solid {K['accent']}; padding: 2px 4px; }}
 QListView#tegels {{ background: transparent; border: none; outline: 0; }}
 QWidget#computer_binnen {{ background: transparent; }}
