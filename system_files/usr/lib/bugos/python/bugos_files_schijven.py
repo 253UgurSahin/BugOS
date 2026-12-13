@@ -18,7 +18,7 @@ from bugos_drives import (
     Schijf, _alle, _is_boot_deel, _plekken_van, dicht_stappen, efi_computer, fstab_noemt, fstab_sleutels,
     hernoem_stappen, klaarmaak_stappen, leegmaak_stappen, lees_lsblk, linux_teken, mooie_maat, op_media_plek,
     openen_stappen, opstart_partuuids, oude_thuismappen, repareer_stappen, schijven, stations_in_gebruik, systeem_plek,
-    uitwerp_stappen, windows_teken,
+    udisks_reden, uitwerp_stappen, windows_teken,
 )
 from bugos_files_plekken import schijf_van, thuis, zit_in
 from bugos_files_onderdelen import SchijfRij
@@ -603,7 +603,9 @@ class Schijven:
                                     f"'{x.naam}' could not be opened. Unplug it and plug it in again.")
                                   if x.los else
                                   t(f"'{x.naam}' kon niet open. Probeer het nog eens, of kijk in Schijven.",
-                                    f"'{x.naam}' could not be opened. Try again, or have a look in Disks."), "fout")
+                                    f"'{x.naam}' could not be opened. Try again, or have a look in Disks.")
+                                  + ("\n" + t(f"Reden: {udisks_reden(uitvoer)}", f"Reason: {udisks_reden(uitvoer)}")
+                                     if udisks_reden(uitvoer) else ""), "fout")
 
         self.draai([opdracht], klaar)
 

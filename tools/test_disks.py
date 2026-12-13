@@ -678,6 +678,14 @@ files.wis_interne_schijf(bd.Schijf("/dev/nvme0n1p3", "BugOS", "intern", "/dev/nv
 klopt(not _beheerd, "Files: the system drive is never erased, also when asked directly")
 files.close()
 
+
+# A failed open shows udisks' own reason, not only 'did not work' (the owner's disk 2, 2026-12-13).
+_r = bd.udisks_reden("Error mounting /dev/sda3: GDBus.Error:org.freedesktop.UDisks2.Error.Failed: Error mounting "
+                     "/dev/sda3 at /run/media/ugur/bugos: wrong fs type, bad option, bad superblock on /dev/sda3")
+klopt(_r == "wrong fs type, bad option, bad superblock on /dev/sda3" and bd.udisks_reden("Mounted /dev/sdb1 at /x") == ""
+      and bd.udisks_reden("") == "" and len(bd.udisks_reden("Error: " + "x" * 500)) <= 200,
+      f"udisks_reden: only the reason itself, nothing when it worked, never endless ({_r!r})")
+
 shutil.rmtree(TMP, ignore_errors=True)
 print()
 print(f"{fouten} failure(s).")

@@ -13,7 +13,7 @@ import shutil
 import threading
 
 import bugos_disks as bd
-from bugos_drives import LINUX_FS, MAX_NAAM, Schijf, mooie_maat, niet_automatisch, zet_automatisch
+from bugos_drives import LINUX_FS, MAX_NAAM, Schijf, mooie_maat, niet_automatisch, udisks_reden, zet_automatisch
 from bugos_files_schijven import EIGEN_HULP, kan_eigen_maken
 from bugos_ui import (
     K, TINTEN, Chip, Kaart, Knop, Melding, label, lijn_icoon, menu_knop, pagina, px, ronde_knop, schuifbaar, start, t,
@@ -571,7 +571,11 @@ class Schijven(QWidget):
                           "Nothing was changed: this needs the administrator password.")
             else:
                 tekst = gelukt if ok else mislukt
-            self.melding.toon(tekst, "goed" if ok else "fout", seconden=12)
+                reden = "" if ok else udisks_reden(uitvoer)
+                if reden:
+                    # The real reason as well (in udisks' own words): 'did not work' alone helps nobody.
+                    tekst += "\n" + t(f"Reden: {reden}", f"Reason: {reden}")
+            self.melding.toon(tekst, "goed" if ok else "fout", seconden=20 if not ok else 12)
             QTimer.singleShot(300, self.vul)
             if na is not None:
                 na(ok)

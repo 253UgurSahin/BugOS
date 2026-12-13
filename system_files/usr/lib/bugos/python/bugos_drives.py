@@ -28,6 +28,21 @@ def mooie_maat(n: int | float) -> str:
     return ""
 
 
+def udisks_reden(uitvoer: str) -> str:
+    """The reason udisks gave for a failed step, short enough for a message; '' when there is none.
+
+    udisksctl says for example: 'Error mounting /dev/sda3: GDBus.Error:org.freedesktop.UDisks2.Error.Failed: Error
+    mounting /dev/sda3 at /run/media/bugie/bugos: wrong fs type, bad option, bad superblock on /dev/sda3, ...'. Only
+    the last part (after the D-Bus error name and the repeated 'Error mounting ... at ...:') says what went wrong."""
+    regels = [r.strip() for r in (uitvoer or "").splitlines() if r.strip()]
+    fout = next((r for r in reversed(regels) if "Error" in r or "error" in r or "fout" in r.lower()), "")
+    if not fout:
+        return ""
+    fout = re.sub(r"^.*GDBus\.Error:[\w.]+:\s*", "", fout)
+    fout = re.sub(r"^Error \w+ \S+( at \S+)?:\s*", "", fout)
+    fout = fout.strip().rstrip(".")
+    return fout[:197] + "…" if len(fout) > 200 else fout
+
 # ================================================================ schijven ===
 # Alles wat je kunt insteken of wat er extra in de computer zit: USB-sticks, externe
 # schijven, een tweede schijf, de oude Windows-schijf, een SD-kaartje of een cd.
