@@ -9,13 +9,15 @@ venster (Bestanden in bugos_files_venster.py erft het).
 from __future__ import annotations
 
 import os
+import pwd
 import shutil
 from pathlib import Path
 
+import bugos_games_drive as gd
 from bugos_ui import lijn_icoon, platte_tip, start, t
 from bugos_drives import (
     ESP_TYPES, LINUX_BOOT_TYPES, LINUX_FS, LINUX_SYSTEM_TYPES, MAX_NAAM, VERBORGEN_FS, VERBORGEN_TYPES, WINDOWS_TYPES,
-    Schijf, _alle, _is_boot_deel, _plekken_van, dicht_stappen, efi_computer, fstab_noemt, fstab_sleutels,
+    Schijf, _alle, _is_boot_deel, _plekken_van, dicht_stappen, efi_computer, fstab_noemt, fstab_sleutels, games_mounts,
     hernoem_stappen, klaarmaak_stappen, leegmaak_stappen, lees_lsblk, linux_teken, mooie_maat, op_media_plek,
     openen_stappen, opstart_partuuids, oude_thuismappen, repareer_stappen, schijven, stations_in_gebruik, systeem_plek,
     uitwerp_stappen, windows_teken,
@@ -47,12 +49,13 @@ class Schijven:
         if x.op_slot:
             return maat + t("Op slot. Klik erop, dan vraagt BugOS om het wachtwoord.",
                             "Locked. Click it and BugOS asks for the password.")
+        games = gd.state_text() + " · " if x.games else ""   # 'Ready for games (opens at startup)'
         if not x.wortel:
-            return maat + t("Nog dicht. Klik om te openen.", "Closed. Click to open.")
+            return maat + games + t("Nog dicht. Klik om te openen.", "Closed. Click to open.")
         if x.vrij is not None and x.grootte:
-            return t(f"{mooie_maat(x.vrij)} vrij van {mooie_maat(x.grootte)}",
-                     f"{mooie_maat(x.vrij)} free of {mooie_maat(x.grootte)}")
-        return t("Open", "Open")
+            return games + t(f"{mooie_maat(x.vrij)} vrij van {mooie_maat(x.grootte)}",
+                             f"{mooie_maat(x.vrij)} free of {mooie_maat(x.grootte)}")
+        return games + t("Open", "Open")
 
     def schijf_rij(self, x: Schijf) -> SchijfRij:
         """Eén regel: open = hoeveel vrij + 'Veilig verwijderen'; dicht of op slot = 'Openen'."""
@@ -114,12 +117,16 @@ class Schijven:
         actie("openen", t("Openen", "Open"), lambda: self.open_schijf(x), vrij_spel)
         if x.soort != "cd":
             m.addSeparator()
+            # A games drive is open at /var/mnt for the system: renaming and repairing close it first, which only the
+            # administrator may do (and Steam may be using it). 'Stop using for games' first.
             actie("potlood", t("Naam wijzigen…", "Rename…"), lambda: self.hernoem_schijf(x),
-                  vrij_spel and not x.op_slot and x.fs in MAX_NAAM)
+                  vrij_spel and not x.op_slot and x.fs in MAX_NAAM and not x.games)
             actie("vink", t("Controleren en repareren", "Check and repair"), lambda: self.repareer_schijf(x),
-                  vrij_spel and not x.op_slot)
+                  vrij_spel and not x.op_slot and not x.games)
             if kan_eigen_maken(x):
                 actie("persoon", t("Van mij maken", "Make it mine"), lambda: self.maak_eigen(x), vrij_spel)
+            if x.soort == "intern" and x.fs:
+                self._games_actie(x, actie, vrij_spel)
             # Een stick of externe schijf: leegmaken (exFAT, werkt overal), behalve als het systeem hem zelf gebruikt
             # (BugOS draait ervan). Een tweede schijf in de computer alleen als hij nergens van opstart (geen
             # Windows, geen BugOS, geen ander systeem): dan helemaal wissen en opnieuw in gebruik nemen, zoals
@@ -140,6 +147,75 @@ class Schijven:
                   vrij_spel and not self._station_bezig(x.station))
         self._schijven_actie(m, actie)
         return m
+
+    def _games_actie(self, x: Schijf, actie, vrij_spel: bool) -> None:
+        """'Use for games…' for a drive inside the computer that may become one (or that is NTFS/exFAT/FAT: then it
+        explains and offers Disks to format it), 'Stop using for games' for a games drive."""
+        if x.games or (x.uuid and x.uuid in games_mounts()):
+            actie("spel", t("Niet meer gebruiken voor games", "Stop using for games"), lambda: self.stop_games(x),
+                  vrij_spel)
+        elif x.inhoud != "windows" and games_reden(x) in ("", gd.NOT_LINUX):
+            actie("spel", t("Gebruiken voor games…", "Use for games…"), lambda: self.gebruik_voor_games(x),
+                  vrij_spel)
+
+    def gebruik_voor_games(self, x: Schijf) -> None:
+        """'Use for games' (bugos_games_drive): the drive opens at startup at /var/mnt/<name> and its top folder
+        becomes yours (pkexec bugos-drive-games, administrator password), then Steam, Heroic and Lutris may use it."""
+        if self._bezig_met(x):
+            return
+        reden = games_reden(x)
+        if reden == gd.NOT_LINUX:
+            if self.vraag_ja(t("Eerst wissen als Linux-schijf?", "Erase it as a Linux drive first?"),
+                             gd.not_linux_text() + "\n\n" + t(
+                                 "Dat doe je in Schijven: kies daar 'Formatteren…' bij deze schijf, en daarna nog een "
+                                 "keer 'Gebruiken voor games'.",
+                                 "You do that in Disks: choose 'Format…' for this drive there, and afterwards 'Use "
+                                 "for games' again."), t("Schijven openen", "Open Disks")):
+                start("bugos-disks")
+            return
+        if reden:
+            self.melding.toon(gd.refusal_text(reden), "fout", seconden=15)
+            return
+        if not shutil.which("pkexec") or not os.path.exists(gd.HELPER):
+            self.melding.toon(t("Dat kan hier niet.", "That is not possible here."), "fout")
+            return
+        if not self.vraag_ja(*gd.use_question(x.naam)):
+            return
+
+        def na(ok: bool, uitvoer: str) -> str:
+            if not ok:
+                return gd.failed_text(uitvoer)
+            regel = games_mounts().get(x.uuid)
+            plek = gd.helper_mountpoint(uitvoer) or (regel.mountpoint if regel else "")
+            return gd.done_text(plek, gd.grant(plek), gd.steam_running())
+
+        self.beheer(x, [["pkexec", gd.HELPER, "on", x.fs_apparaat or x.apparaat, pwd.getpwuid(os.getuid()).pw_name]],
+                    t("Klaarzetten voor games…", "Getting it ready for games…"), "", "", na=na)
+
+    def stop_games(self, x: Schijf) -> None:
+        """'Stop using for games': no longer opened at startup, the launchers lose the folder, the games stay on it;
+        afterwards it opens for you again like any other drive."""
+        regel = games_mounts().get(x.uuid) if x.uuid else None
+        if self._bezig_met(x) or regel is None:
+            return
+        if not regel.removable:
+            self.melding.toon(gd.refusal_text(gd.NOT_OURS), "let_op", seconden=20)
+            return
+        if not shutil.which("pkexec") or not os.path.exists(gd.HELPER):
+            self.melding.toon(t("Dat kan hier niet.", "That is not possible here."), "fout")
+            return
+        if not self.vraag_ja(*gd.stop_question()):
+            return
+
+        def na(ok: bool, uitvoer: str) -> str:
+            if not ok:
+                return gd.failed_text(uitvoer)
+            gd.grant(regel.mountpoint, aan=False)
+            return gd.stopped_text()
+
+        self.beheer(x, [["pkexec", gd.HELPER, "off", regel.mountpoint]],
+                    t("Stoppen met games op deze schijf…", "Stopping games on this drive…"), "", "",
+                    laatste=["udisksctl", "mount", "-b", x.fs_apparaat or x.apparaat, "--no-user-interaction"], na=na)
 
     def _schijven_actie(self, m: QMenu, actie) -> None:
         """At the bottom of a drive's menu: the Disks app, for everything else (partitions, health, formats)."""
@@ -193,7 +269,7 @@ class Schijven:
 
     def beheer(self, x: Schijf, stappen: list, bezig: str, gelukt: str, mislukt: str,
                weer_open: bool = False, ook_bezig: tuple | list = (), laatste: list[str] | None = None,
-               bij_fout=None) -> None:
+               bij_fout=None, na=None) -> None:
         """Voer een beheer-klus uit op de achtergrond, met een melding voor en na. Een stap is een opdracht
         (['udisksctl', ...]) of een controle (een functie die True of False geeft, zie draai).
 
@@ -201,7 +277,9 @@ class Schijven:
         venster er intussen niets anders aan begint. laatste: een slotstap die mag mislukken (zie draai).
         bij_fout: wat er gebeurt als het mislukt, een functie(uitvoer) die (opdrachten, melding) geeft: die opdrachten
         draaien eerst (elk mag mislukken, zie draai_elk; bijvoorbeeld weer openzetten wat dicht ging), daarna komt die
-        melding in plaats van 'mislukt'."""
+        melding in plaats van 'mislukt'.
+        na: a function(ok, output) that gives the message afterwards instead of gelukt/mislukt (it needs the output,
+        for instance the mount point that 'Use for games' printed)."""
         sleutels = {x.apparaat, *ook_bezig}
         if self._bezig_met(x) or sleutels & self.bezig:
             return
@@ -216,14 +294,21 @@ class Schijven:
         self.bezig.update(sleutels)
         self.melding.toon(bezig, seconden=0)
 
-        def af(ok: bool, tekst: str) -> None:
+        def af(ok: bool, tekst: str, seconden: int = 10) -> None:
             self.bezig.difference_update(sleutels)
             self._zijbalk_sleutels = None
             QTimer.singleShot(0, lambda ok=ok: self._na_schijfklus(ok))
             self.vul_zijbalk()
-            self.melding.toon(tekst, "goed" if ok else "fout", seconden=10)
+            self.melding.toon(tekst, "goed" if ok else "fout", seconden=seconden)
 
         def klaar(ok: bool, uitvoer: str) -> None:
+            if na is not None:
+                try:
+                    tekst = na(ok, uitvoer)
+                except Exception:  # noqa: BLE001  working out the message must never leave the drive 'busy'
+                    tekst = gelukt if ok else mislukt
+                af(ok, tekst or (gelukt if ok else mislukt), 25)
+                return
             if ok or bij_fout is None:
                 af(ok, gelukt if ok else mislukt)
                 return
@@ -931,6 +1016,9 @@ def oud_systeem_bezwaar(x: Schijf) -> str:
 def bezwaar_uitleg(reden: str) -> str:
     """A reason from _bezwaar in plain words for the person at the computer."""
     for sleutel, tekst in (
+            # Before 'gebruik': 'gebruikt voor games' has that word in it too.
+            ("games", t("Deze schijf wordt gebruikt voor games. Kies eerst 'Niet meer gebruiken voor games'.",
+                        "This drive is used for games. Choose 'Stop using for games' first.")),
             ("start van deze schijf", t("De computer start van deze schijf. Dan kan BugOS hem niet wissen.",
                                         "The computer starts from this drive, so BugOS cannot erase it.")),
             ("oude manier", t("Deze computer start op de oude manier (BIOS). Dan kan BugOS niet zien of hij van deze "
@@ -982,6 +1070,14 @@ def kan_eigen_maken(x: Schijf, wortel: str = "") -> bool:
         return os.stat(wortel).st_uid != os.getuid() and not os.access(wortel, os.W_OK)
     except OSError:
         return False
+
+
+def games_reden(x: Schijf) -> str:
+    """Why this drive may not become a games drive (bugos_games_drive.games_refusal, from what lsblk says now); ''
+    if it may."""
+    st = _station_lsblk(x.station) if x.station else None
+    a = gd.find([st], x.fs_apparaat or x.apparaat)[1] if st is not None else None
+    return gd.UNSUPPORTED if st is None or a is None else gd.games_refusal(st, a)
 
 
 def los_in_gebruik(x: Schijf) -> bool:

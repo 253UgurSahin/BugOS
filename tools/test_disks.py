@@ -514,13 +514,194 @@ def _pad(a) -> str:
                  if x.getAttribute("key") == "org.freedesktop.policykit.exec.path"), "")
 
 
+SPEL = ROOT / "system_files" / "usr" / "libexec" / "bugos-drive-games"
 klopt(_pad(_acties["org.bugos.drive-own"]) == "/usr/libexec/bugos-drive-own"
       and _pad(_acties["org.bugos.disk-health"]) == "/usr/libexec/bugos-disk-health"
+      and _pad(_acties["org.bugos.drive-games"]) == "/usr/libexec/bugos-drive-games"
       and all(a.getElementsByTagName("allow_active")[0].firstChild.data.startswith("auth_admin")
               for a in _acties.values()),
-      "polkit: both helpers need the administrator password, each for its own program")
-klopt(all(os.access(p, os.X_OK) for p in (HULP, GEZ, ROOT / "system_files" / "usr" / "bin" / "bugos-disks")),
+      "polkit: every helper needs the administrator password, each for its own program (also 'Use for games')")
+klopt(all(os.access(p, os.X_OK) for p in (HULP, GEZ, SPEL, ROOT / "system_files" / "usr" / "bin" / "bugos-disks")),
       "the helpers and bugos-disks are executable")
+
+# ============================================================== 5b. 'Use for games' (bugos-drive-games) ===
+# The owner's case: a second internal 2 TB ext4 drive 'Games' that udisks opened at /run/media/<name>/Games. A fake
+# root: its own /etc/fstab, /var/mnt, mountinfo and lsblk, and fake systemctl, mount and umount that write down what
+# they were asked (mount adds the line to the fake mountinfo, umount takes it away; a 'busy' file makes umount fail).
+print("== Use for games (bugos-drive-games)")
+GAMES_UUID = "1d55242b-8c69-404d-ad55-2eb5ed689ed1"
+G = TMP / "games"
+G_ETC, G_VARMNT, G_PROC, G_MEDIA, G_BIN = G / "etc", G / "var-mnt", G / "proc", G / "media", G / "bin"
+for _d in (G_ETC, G_VARMNT, G_PROC / "self", G_MEDIA / _wie.pw_name, G_BIN):
+    _d.mkdir(parents=True, exist_ok=True)
+G_LOG = G / "log"
+G_GEBRUIKER = G_MEDIA / _wie.pw_name
+for _st, _p, _n in (("sdd", "sdd1", "8:49"), ("sde", "sde1", "8:65"), ("sdf", "sdf1", "8:81"), ("sdg", "sdg1", "8:97")):
+    sys_deel(_st, _p, _n)
+schrijf(G / "devices", f"{GAMES_UUID} /dev/sdc1\n2222aaaa-0000-4000-8000-000000000002 /dev/sdf1\n")
+schrijf(G_BIN / "systemctl", '#!/bin/sh\necho "systemctl $*" >> "$G_LOG"\nexit 0\n')
+schrijf(G_BIN / "mount", '#!/bin/sh\necho "mount $*" >> "$G_LOG"\n'
+        '[ -f "$G_DIR/mount-fails" ] && exit 32\n'
+        'uuid=$(awk -v t="$1" \'$2==t && $1 ~ /^UUID=/ {sub(/^UUID=/,"",$1); print tolower($1); exit}\' "$BUGOS_ETC/fstab")\n'
+        'dev=$(awk -v u="$uuid" \'$1==u {print $2}\' "$G_DIR/devices")\n'
+        '[ -n "$dev" ] || exit 1\n'
+        'echo "90 30 0:77 / $1 rw - ext4 $dev rw" >> "$BUGOS_PROC/self/mountinfo"\n'
+        'mkdir -p "$1/lost+found"\nexit 0\n')
+schrijf(G_BIN / "umount", '#!/bin/sh\necho "umount $*" >> "$G_LOG"\n'
+        '[ -f "$G_DIR/busy" ] && { echo "umount: $1: target is busy." >&2; exit 32; }\n'
+        'grep -v " $1 " "$BUGOS_PROC/self/mountinfo" > "$BUGOS_PROC/self/mountinfo.new"\n'
+        'mv "$BUGOS_PROC/self/mountinfo.new" "$BUGOS_PROC/self/mountinfo"\n'
+        'rmdir "$1/lost+found" 2>/dev/null\nexit 0\n')
+for _p in ("systemctl", "mount", "umount"):
+    (G_BIN / _p).chmod(0o755)
+G_FSTAB_BASIS = ("UUID=uuid-system / btrfs subvol=root,ro 0 0\nUUID=uuid-nvme0n1p2 /boot ext4 defaults 1 2\n"
+                 "UUID=uuid-nvme0n1p1 /boot/efi vfat umask=0077 0 2\n")
+
+
+def g_drives(games_plek=None, stuff_plek=None) -> list:
+    """The drives for the helper: BugOS on the NVMe; 'Games' (ext4), NTFS, exFAT, 'My Stuff!' (btrfs), a drive /etc/fstab
+    names for something else (ext4), all inside the computer; and a USB stick with ext4."""
+    return [
+        schijf("nvme0n1", [deel("nvme0n1p3", "btrfs", ["/sysroot", "/var"], 997 * 10**9, uuid="uuid-system")],
+               10**12, tran="nvme"),
+        schijf("sdc", [deel("sdc1", "ext4", games_plek, 2 * 10**12, label="Games", uuid=GAMES_UUID)], 2 * 10**12,
+               rota=True),
+        schijf("sdd", [deel("sdd1", "ntfs", None, 10**12, BASIC, label="Films", uuid="5555")], 10**12, rota=True),
+        schijf("sde", [deel("sde1", "exfat", None, 10**12, BASIC, label="Exfat", uuid="6666-7777")], 10**12),
+        schijf("sdf", [deel("sdf1", "btrfs", stuff_plek, 10**12, label="My Stuff!",
+                            uuid="2222aaaa-0000-4000-8000-000000000002")], 10**12),
+        schijf("sdg", [deel("sdg1", "ext4", None, 10**12, label="Backup", uuid="3333bbbb-0000-4000-8000-000000000003")],
+               10**12),
+        schijf("sdb", [deel("sdb1", "ext4", None, 64 * 10**9, label="STICKY", uuid="4444cccc-0000-4000-8000-00000000000"
+                            "4")], 64 * 10**9, tran="usb", los=True),
+    ]
+
+
+def g_zet(games_plek=None, stuff_plek=None, fstab: str | None = None) -> None:
+    """Set the fake computer: what lsblk says, what is mounted (mountinfo) and /etc/fstab."""
+    (G / "lsblk.json").write_text(json.dumps({"blockdevices": g_drives(games_plek, stuff_plek)}))
+    regels = ["31 30 259:3 / /sysroot rw - btrfs /dev/nvme0n1p3 rw", "32 30 259:3 / /var rw - btrfs /dev/nvme0n1p3 rw"]
+    if games_plek:
+        regels.append(f"50 30 8:33 / {games_plek} rw - ext4 /dev/sdc1 rw")
+    if stuff_plek:
+        regels.append(f"51 30 8:81 / {stuff_plek} rw - btrfs /dev/sdf1 rw")
+    schrijf(G_PROC / "self" / "mountinfo", "\n".join(regels) + "\n")
+    schrijf(G_PROC / "swaps", "Filename\n")
+    if fstab is not None:
+        schrijf(G_ETC / "fstab", fstab)
+    G_LOG.write_text("")
+
+
+def spel(*args: str, uid: str | None = str(_wie.pw_uid)) -> tuple[int, str]:
+    env = {**os.environ, "BUGOS_PYTHON": str(LIB), "BUGOS_MEDIA": str(G_MEDIA), "BUGOS_PROC": str(G_PROC),
+           "BUGOS_ETC": str(G_ETC), "BUGOS_LSBLK": str(G / "lsblk.json"), "BUGOS_VARMNT": str(G_VARMNT),
+           "BUGOS_SYSTEMCTL": str(G_BIN / "systemctl"), "BUGOS_MOUNT": str(G_BIN / "mount"),
+           "BUGOS_UMOUNT": str(G_BIN / "umount"), "G_LOG": str(G_LOG), "G_DIR": str(G)}
+    env.pop("PKEXEC_UID", None)
+    if uid is not None:
+        env["PKEXEC_UID"] = uid
+    p = subprocess.run([sys.executable, "-I", str(SPEL), *args], capture_output=True, text=True, env=env, timeout=30)
+    return p.returncode, p.stdout + p.stderr
+
+
+def g_log() -> list[str]:
+    return G_LOG.read_text().splitlines()
+
+
+G_DOEL = f"{G_VARMNT}/Games"
+G_REGEL = f"UUID={GAMES_UUID} {G_DOEL} ext4 defaults,nofail,x-systemd.device-timeout=10s 0 2"
+# 1. on: the owner's drive, open in Files at /run/media/<name>/Games.
+g_zet(games_plek=str(G_GEBRUIKER / "Games"), fstab=G_FSTAB_BASIS)
+(G_GEBRUIKER / "Games").mkdir(exist_ok=True)
+_aan = spel("on", "/dev/sdc1", _wie.pw_name)
+_fstab = (G_ETC / "fstab").read_text()
+_regels = _fstab.splitlines()
+klopt(_aan[0] == 0 and f"OK {G_DOEL}" in _aan[1], f"'Use for games' on the ext4 drive works and says where ({_aan})")
+klopt(_fstab.startswith(G_FSTAB_BASIS) and _regels[3].startswith("# bugos-games") and _regels[4] == G_REGEL
+      and len(_regels) == 5 and sum(GAMES_UUID in r for r in _regels) == 1,
+      f"fstab: the old lines untouched, then the marker on its own line, then exactly one line by UUID with nofail, "
+      f"the device timeout, ext4 and pass 2 ({_regels[3:]})")
+klopt((G_ETC / "fstab.bugos-backup").read_text() == G_FSTAB_BASIS
+      and not any(p.name.startswith(".fstab") for p in G_ETC.iterdir()),
+      "fstab: the previous version is kept in fstab.bugos-backup, no temporary file left")
+klopt(g_log() == [f"umount {G_GEBRUIKER / 'Games'}", "systemctl daemon-reload", f"mount {G_DOEL}"],
+      f"closed where udisks opened it, daemon-reload, then opened at /var/mnt/Games ({g_log()})")
+_g_st = os.stat(G_DOEL)
+klopt(_g_st.st_uid == _wie.pw_uid and _g_st.st_gid == _wie.pw_gid and _g_st.st_mode & 0o700 == 0o700
+      and (os.getuid() != 0 or os.stat(f"{G_DOEL}/lost+found").st_uid == 0),
+      "only the top folder is given to the user; lost+found stays the administrator's")
+# 2. Again: nothing changes (now lsblk sees it at /var/mnt/Games, as after a restart).
+g_zet(games_plek=G_DOEL)
+_nog = spel("on", "/dev/sdc1", _wie.pw_name)
+klopt(_nog[0] == 0 and (G_ETC / "fstab").read_text() == _fstab and "mount" not in " ".join(g_log())
+      and "umount" not in " ".join(g_log()),
+      f"running it again changes nothing: no second line, nothing closed or opened ({_nog}, {g_log()})")
+# 3. The owner did it by hand first: that line (without the marker) is used, never a second one.
+shutil.rmtree(G_DOEL)
+_hand = G_FSTAB_BASIS + G_REGEL + "\n"
+g_zet(fstab=_hand)
+_h = spel("on", "/dev/sdc1", _wie.pw_name)
+klopt(_h[0] == 0 and (G_ETC / "fstab").read_text() == _hand and f"mount {G_DOEL}" in g_log(),
+      f"a line written by hand for this drive under /var/mnt is reused as it is, and the drive opened ({_h}, {g_log()})")
+# 4. By its folder in /run/media, btrfs, and the name from the label ('My Stuff!' -> My-Stuff), taken -> My-Stuff-2.
+(G_VARMNT / "My-Stuff").mkdir(exist_ok=True)
+schrijf(G_VARMNT / "My-Stuff" / "something", "x")
+(G_GEBRUIKER / "MyStuff").mkdir(exist_ok=True)
+g_zet(stuff_plek=str(G_GEBRUIKER / "MyStuff"), fstab=G_FSTAB_BASIS)
+_b = spel("on", str(G_GEBRUIKER / "MyStuff"), _wie.pw_name)
+_b_regels = (G_ETC / "fstab").read_text().splitlines()
+klopt(_b[0] == 0 and _b_regels[-1] == f"UUID=2222aaaa-0000-4000-8000-000000000002 {G_VARMNT}/My-Stuff-2 btrfs "
+      "defaults,nofail,x-systemd.device-timeout=10s 0 0" and f"umount {G_GEBRUIKER / 'MyStuff'}" in g_log(),
+      f"btrfs, by its folder: a safe name from the label, a free one when it is taken, pass 0 ({_b}, {_b_regels[-1:]})")
+# 5. What it refuses (and then fstab stays as it was, nothing is closed or opened).
+g_zet(fstab=G_FSTAB_BASIS + "UUID=3333bbbb-0000-4000-8000-000000000003 /data ext4 defaults 0 2\n")
+_voor_fstab = (G_ETC / "fstab").read_text()
+_nee = {"system drive": spel("on", "/dev/nvme0n1p3", _wie.pw_name), "/": spel("on", "/", _wie.pw_name),
+        "USB stick": spel("on", "/dev/sdb1", _wie.pw_name), "NTFS": spel("on", "/dev/sdd1", _wie.pw_name),
+        "exFAT": spel("on", "/dev/sde1", _wie.pw_name), "in fstab": spel("on", "/dev/sdg1", _wie.pw_name),
+        "not through pkexec": spel("on", "/dev/sdc1", _wie.pw_name, uid=None),
+        "as root": spel("on", "/dev/sdc1", "root", uid="0"), "another user": spel("on", "/dev/sdc1", "root"),
+        "no such drive": spel("on", "/dev/sdz9", _wie.pw_name), "wrong use": spel("on", "/dev/sdc1"),
+        "relative": spel("off", "sdc1")}
+klopt(all(code != 0 for code, _ in _nee.values()) and (G_ETC / "fstab").read_text() == _voor_fstab
+      and not any(r.startswith(("mount", "umount")) for r in g_log()),
+      f"refused, and nothing changed: {({k: v[0] for k, v in _nee.items()})}")
+klopt(_nee["system drive"][0] == 1 and "[system]" in _nee["system drive"][1] and _nee["/"][0] == 1
+      and "[removable]" in _nee["USB stick"][1] and "bad idea" in _nee["USB stick"][1]
+      and "[fstab]" in _nee["in fstab"][1] and _nee["wrong use"][0] == 2 and _nee["relative"][0] == 2,
+      f"each refusal says why: the system drive, a USB stick (not always there), fstab for something else "
+      f"({_nee['system drive'][1].strip()!r}, {_nee['USB stick'][1].strip()!r})")
+klopt(_nee["NTFS"][0] == 3 and _nee["exFAT"][0] == 3 and "[not-linux]" in _nee["NTFS"][1]
+      and "Linux drive format" in _nee["exFAT"][1],
+      f"NTFS and exFAT: their own exit code (3), so the window offers to erase it as a Linux drive ({_nee['NTFS']})")
+# 6. off: only our own line (and its marker) goes; busy: nothing changes.
+_ander = "UUID=3333bbbb-0000-4000-8000-000000000003 /data ext4 defaults 0 2\n"
+_met = G_FSTAB_BASIS + _fstab[len(G_FSTAB_BASIS):] + _ander
+g_zet(games_plek=G_DOEL, fstab=_met)
+schrijf(G / "busy", "")
+_bezet = spel("off", "/dev/sdc1")
+(G / "busy").unlink()
+klopt(_bezet[0] == 4 and "close Steam first" in _bezet[1] and (G_ETC / "fstab").read_text() == _met,
+      f"off while Steam still uses it: 'close Steam first' (exit 4) and fstab unchanged ({_bezet})")
+Path(G_DOEL).mkdir(exist_ok=True)
+G_LOG.write_text("")
+_uit = spel("off", "/dev/sdc1")
+klopt(_uit[0] == 0 and (G_ETC / "fstab").read_text() == G_FSTAB_BASIS + _ander
+      and g_log() == [f"umount {G_DOEL}", "systemctl daemon-reload"] and not os.path.exists(G_DOEL),
+      f"off: closed, only our line and its marker removed (every other line stays), daemon-reload, the empty folder "
+      f"gone ({_uit}, {g_log()})")
+_weer = spel("off", "/dev/sdc1")
+klopt(_weer[0] == 0 and (G_ETC / "fstab").read_text() == G_FSTAB_BASIS + _ander,
+      "off again: nothing to undo, nothing changes")
+g_zet(fstab=_hand + _ander)
+_h_uit = spel("off", G_DOEL)
+klopt(_h_uit[0] == 0 and (G_ETC / "fstab").read_text() == G_FSTAB_BASIS + _ander,
+      f"off also removes the owner's hand-written line of exactly BugOS's shape (UUID, /var/mnt, nofail) ({_h_uit})")
+_eigen = G_FSTAB_BASIS + f"UUID={GAMES_UUID} {G_DOEL} ext4 defaults 0 2\n"
+g_zet(fstab=_eigen)
+_niet = spel("off", "/dev/sdc1")
+klopt(_niet[0] == 5 and "[not-ours]" in _niet[1] and (G_ETC / "fstab").read_text() == _eigen,
+      f"a hand-written line of another shape (no nofail) is left as it is, with the reason (exit 5) ({_niet})")
 _desk = (ROOT / "system_files" / "usr" / "share" / "applications" / "bugos-disks.desktop").read_text()
 klopt("Exec=bugos-disks" in _desk and "Name=Disks" in _desk and "Icon=bugos-disks" in _desk
       and (ROOT / "system_files" / "usr" / "share" / "icons" / "BugOS" / "apps" / "scalable" / "bugos-disks.svg").exists(),
@@ -676,6 +857,213 @@ files.wis_oud_systeem(bd.Schijf("/dev/nvme0n1p3", "BugOS", "intern", "/dev/nvme0
 files.wis_interne_schijf(bd.Schijf("/dev/nvme0n1p3", "BugOS", "intern", "/dev/nvme0n1", "/dev/nvme0n1p3"),
                          oud_systeem=True)
 klopt(not _beheerd, "Files: the system drive is never erased, also when asked directly")
+files.close()
+
+# ============================================================ 7. 'Use for games' in Disks and Files ===
+# The owner's drive after he did it by hand: 'Games' (sdc1) open at /var/mnt/Games from his own fstab line. Next to it
+# 'Spare' (ext4, open for you in /run/media) and 'Films' (NTFS, closed), both inside the computer. Fake pkexec and
+# flatpak write down what they were asked; flatpak says Steam and Lutris are installed (Heroic is not).
+print("== Use for games: Disks and Files")
+import bugos_games_drive as gd  # noqa: E402
+
+gd.HELPER = str(SPEL)   # 'that is not possible here' checks that the helper is installed
+FP_LOG, PK_LOG, STEAM_LOOPT = TMP / "flatpak.log", TMP / "pkexec.log", TMP / "steam-runs"
+schrijf(BIN / "flatpak", '#!/bin/sh\necho "flatpak $*" >> "$NEP_FLATPAK_LOG"\ncase "$1" in\n'
+        '  list) printf "org.mozilla.firefox\\ncom.valvesoftware.Steam\\nnet.lutris.Lutris\\n" ;;\n'
+        '  ps) [ -f "$NEP_STEAM" ] && echo com.valvesoftware.Steam ;;\nesac\nexit 0\n')
+schrijf(BIN / "pkexec", '#!/bin/sh\necho "pkexec $*" >> "$NEP_PKEXEC_LOG"\n'
+        'if [ -f "$NEP_PKEXEC_BUSY" ]; then echo "bugos-drive-games: [busy] close Steam first" >&2; exit 4; fi\n'
+        'if [ "$2" = on ]; then echo "OK /var/mnt/Spare"; else echo "OK $3"; fi\nexit 0\n')
+for _p in ("flatpak", "pkexec"):
+    (BIN / _p).chmod(0o755)
+os.environ.update(NEP_FLATPAK_LOG=str(FP_LOG), NEP_PKEXEC_LOG=str(PK_LOG), NEP_STEAM=str(STEAM_LOOPT),
+                  NEP_PKEXEC_BUSY=str(TMP / "pkexec-busy"))
+(MEDIA / "Spare").mkdir(exist_ok=True)
+_games_lijst = eigenaar(extra=[
+    schijf("sdc", [deel("sdc1", "ext4", "/var/mnt/Games", 2 * 10**12, label="Games", uuid=GAMES_UUID)], 2 * 10**12,
+           rota=True),
+    schijf("sdd", [deel("sdd1", "ntfs", None, 10**12, BASIC, label="Films", uuid="5555")], 10**12, rota=True),
+    schijf("sde", [deel("sde1", "ext4", MEDIA / "Spare", 10**12, label="Spare", uuid="6666aaaa-0000-4000-8000-"
+                        "000000000006")], 10**12, rota=False),
+])
+zet_lsblk(_games_lijst)
+_mi_oud = (PROC / "self" / "mountinfo").read_text()
+schrijf(PROC / "self" / "mountinfo", _mi_oud + "60 30 8:33 / /var/mnt/Games rw - ext4 /dev/sdc1 rw\n"
+        f"61 30 8:65 / {MEDIA}/Spare rw - ext4 /dev/sde1 rw\n")
+_fstab_oud = (ETC / "fstab").read_text()
+OWNER_LINE = f"UUID={GAMES_UUID} /var/mnt/Games ext4 defaults,nofail,x-systemd.device-timeout=10s 0 2\n"
+schrijf(ETC / "fstab", _fstab_oud + OWNER_LINE)
+
+# The launchers, as you.
+FP_LOG.write_text("")
+_gegeven = gd.grant("/var/mnt/Games")
+_fp = FP_LOG.read_text().splitlines()
+klopt(_gegeven == ["Steam", "Lutris"]
+      and "flatpak override --user --filesystem=/var/mnt/Games com.valvesoftware.Steam" in _fp
+      and "flatpak override --user --filesystem=/var/mnt/Games net.lutris.Lutris" in _fp
+      and not any("heroic" in r for r in _fp),
+      f"the folder is given to the installed launchers only (Steam, Lutris; Heroic is not installed) ({_fp})")
+FP_LOG.write_text("")
+gd.grant("/var/mnt/Games", aan=False)
+_fp = FP_LOG.read_text().splitlines()
+klopt([r for r in _fp if "override" in r] == [
+    "flatpak override --user --nofilesystem=/var/mnt/Games com.valvesoftware.Steam",
+    "flatpak override --user --nofilesystem=/var/mnt/Games net.lutris.Lutris"],
+      f"'Stop using for games' takes it back from the same launchers ({_fp})")
+klopt(not gd.steam_running() and (schrijf(STEAM_LOOPT, ""), gd.steam_running())[1]
+      and "Steam > Exit" in gd.done_text("/var/mnt/Games", ["Steam"], True)
+      and "Settings > Storage > Add drive > choose Games" in gd.done_text("/var/mnt/Games", ["Steam"], False),
+      "a running Steam is seen (flatpak ps): then 'quit Steam fully (Steam > Exit)'; and always the next step")
+STEAM_LOOPT.unlink()
+
+# The model: the games drive is shown as what it is, with its state, and stays protected.
+_gs = {st.pad: st for st in dk.stations()}
+_games_st = _gs.get("/dev/sdc")
+_games_d = _games_st.delen[0] if _games_st else None
+klopt(_games_st is not None and not _games_st.systeem and _games_st.naam not in ("System drive",)
+      and _games_d.naam == "Games" and _games_d.games is not None
+      and _games_d.games.mountpoint == "/var/mnt/Games" and not _games_d.games.marked and _games_d.games.removable,
+      f"Disks: the games drive is not 'the system drive'; its part is 'Games' with its fstab line (the owner's own, "
+      f"unmarked, of BugOS's shape) ({_games_st and _games_st.naam}, {_games_d})")
+_gr = {"format": dk.deel_bezwaar(_games_st.ruw, _games_d.ruw), "erase": dk.wis_station_bezwaar(_games_st.ruw)[0],
+       "rename/close": dk.beheer_bezwaar(_games_st.ruw, _games_d.ruw),
+       "Files erase": bfs.wis_bezwaar(bd.Schijf("/dev/sdc1", "Games", "intern", "/dev/sdc", "/dev/sdc1"))}
+klopt(all(_gr.values()) and all("games" in _gr[k] for k in ("format", "erase", "rename/close"))
+      and "Stop using for games" in bfs.bezwaar_uitleg(_gr["format"]),
+      f"the games drive is never formatted, erased, renamed or closed; Disks says 'Stop using for games' first ({_gr})")
+klopt(dk.games_bezwaar(_gs["/dev/sde"].ruw, _gs["/dev/sde"].delen[0].ruw) == ""
+      and dk.games_bezwaar(_gs["/dev/sdd"].ruw, _gs["/dev/sdd"].delen[0].ruw) == "not-linux"
+      and dk.games_bezwaar(_gs["/dev/sdb"].ruw, _gs["/dev/sdb"].delen[0].ruw) == "removable"
+      and dk.games_bezwaar(_gs["/dev/nvme0n1"].ruw, _gs["/dev/nvme0n1"].delen[2].ruw) == "system",
+      "may it become a games drive: 'Spare' yes, NTFS not-linux, the stick removable, BugOS's own part system")
+
+# The Disks window.
+venster = dv.maak_venster()
+venster.show()
+app.processEvents()
+_gm = teksten(venster.deel_menu(_games_st, _games_d))
+klopt(_gm.get("Stop using for games") is True and _gm.get("Ready for games (opens at startup)") is False
+      and _gm.get("Format…") is False and _gm.get("Rename…") is False and _gm.get("Close") is False
+      and "Use for games…" not in _gm and "Open at sign-in" not in _gm,
+      f"Disks: the games drive's menu: its state, 'Stop using for games'; format, rename and close are off ({_gm})")
+klopt(teksten(venster.station_menu(_games_st)).get("Erase the whole drive…") is False,
+      "Disks: erasing the whole games drive is off")
+_rij = venster.findChild(dv.QFrame, "deel:/dev/sdc1")
+klopt(_rij is not None and "Ready for games (opens at startup)" in _rij.accessibleName(),
+      f"Disks: the row says 'Ready for games (opens at startup)' ({_rij and _rij.accessibleName()!r})")
+_spare_st, _films_st = _gs["/dev/sde"], _gs["/dev/sdd"]
+klopt(teksten(venster.deel_menu(_spare_st, _spare_st.delen[0])).get("Use for games…") is True
+      and teksten(venster.deel_menu(_films_st, _films_st.delen[0])).get("Use for games…") is True
+      and teksten(venster.deel_menu(_stick_st, _stick_st.delen[0])).get("Use for games…") is not True,
+      "Disks: 'Use for games…' for an ext4 drive and an NTFS drive inside the computer, not for a USB stick")
+# NTFS: explain, and offer the format question (never the helper).
+_geformatteerd: list = []
+_vragen_d: list = []
+dv.vraag_ja = lambda _o, titel, tekst, ja, *a, **k: (_vragen_d.append((titel, tekst, ja)), True)[1]
+venster.formatteer = lambda st, dl, *a: _geformatteerd.append(dl.pad)
+PK_LOG.write_text("")
+venster.gebruik_voor_games(_films_st, _films_st.delen[0])
+klopt(_geformatteerd == ["/dev/sdd1"] and "Linux drive format" in _vragen_d[0][1] and "deletes everything"
+      in _vragen_d[0][1] and PK_LOG.read_text() == "",
+      f"Disks: NTFS: 'Steam games need a Linux drive format…', then the format question; the helper is not asked "
+      f"({_vragen_d[:1]})")
+# Use for games on 'Spare': the helper through pkexec, then the launchers, then the next step.
+FP_LOG.write_text("")
+schrijf(STEAM_LOOPT, "")
+venster.gebruik_voor_games(_spare_st, _spare_st.delen[0])
+klopt(wacht_tot(lambda: not venster.bezig, 15), "Disks: 'Use for games' finishes")
+STEAM_LOOPT.unlink()
+_pk = PK_LOG.read_text().splitlines()
+_fp = FP_LOG.read_text()
+_md = venster.melding.tekst.text()
+klopt(_pk == [f"pkexec {SPEL} on /dev/sde1 {pwd.getpwuid(os.getuid()).pw_name}"]
+      and "--filesystem=/var/mnt/Spare com.valvesoftware.Steam" in _fp
+      and "--filesystem=/var/mnt/Spare net.lutris.Lutris" in _fp,
+      f"Disks: the helper with the drive and you, then Steam and Lutris get /var/mnt/Spare ({_pk}, {_fp!r})")
+klopt("Steam > Exit" in _md and "In Steam: Settings > Storage > Add drive > choose Spare." in _md,
+      f"Disks: then the next step in plain words, and to restart Steam because it is running ({_md!r})")
+# Stop using for games: busy first (Steam still open), then for real.
+PK_LOG.write_text("")
+FP_LOG.write_text("")
+LOG.write_text("")
+schrijf(TMP / "pkexec-busy", "")
+venster.stop_games(_games_st, _games_d)
+wacht_tot(lambda: not venster.bezig, 15)
+(TMP / "pkexec-busy").unlink()
+klopt("Close Steam first" in venster.melding.tekst.text() and "override" not in FP_LOG.read_text(),
+      f"Disks: stop while Steam uses it: 'Close Steam first', and the launchers keep the folder "
+      f"({venster.melding.tekst.text()!r})")
+PK_LOG.write_text("")
+venster.stop_games(_games_st, _games_d)
+wacht_tot(lambda: not venster.bezig, 15)
+klopt(PK_LOG.read_text().splitlines() == [f"pkexec {SPEL} off /var/mnt/Games"]
+      and "--nofilesystem=/var/mnt/Games com.valvesoftware.Steam" in FP_LOG.read_text()
+      and "udisksctl mount -b /dev/sdc1 --no-user-interaction" in LOG.read_text()
+      and "no longer a games drive" in venster.melding.tekst.text(),
+      f"Disks: stop: the helper with the folder, the launchers lose it, the drive opens for you again "
+      f"({PK_LOG.read_text()!r}, {venster.melding.tekst.text()!r})")
+# A hand-written line of another shape: explained, never sent to the helper.
+schrijf(ETC / "fstab", _fstab_oud + f"UUID={GAMES_UUID} /var/mnt/Games ext4 defaults 0 2\n")
+_vreemd = dk.vind(dk.stations(), "/dev/sdc1")
+PK_LOG.write_text("")
+venster.stop_games(*_vreemd)
+klopt(_vreemd[1].games is not None and not _vreemd[1].games.removable and PK_LOG.read_text() == ""
+      and "by hand" in venster.melding.tekst.text(),
+      f"Disks: a games line BugOS did not write and of another shape: left as it is, and said why "
+      f"({venster.melding.tekst.text()!r})")
+schrijf(ETC / "fstab", _fstab_oud + OWNER_LINE)
+venster.close()
+
+# Files: the games drive in the sidebar, its menu, and the same flow.
+zet_lsblk(_games_lijst)
+files = bf.Bestanden()
+files.show()
+files.vul_zijbalk()
+_fg = files.schijf("/dev/sdc1")
+_fs = files.schijf("/dev/sde1")
+klopt(_fg is not None and _fg.naam == "Games" and _fg.icoon == "spel" and _fg.games == "/var/mnt/Games"
+      and _fg.wortel == "/var/mnt/Games" and "Ready for games (opens at startup)" in files.schijf_uitleg(_fg),
+      f"Files: the games drive is 'Games' with the game controller icon and 'Ready for games' "
+      f"({_fg and (_fg.naam, _fg.icoon, files.schijf_uitleg(_fg))})")
+_fgm = teksten(files.schijf_menu(_fg)) if _fg else {}
+klopt(_fgm.get("Stop using for games") is True and "Erase (delete everything)…" not in _fgm
+      and _fgm.get("Rename…") is False and _fgm.get("Check and repair") is False
+      and "Make it mine" not in _fgm and "Use for games…" not in _fgm and not bfs.kan_eigen_maken(_fg),
+      f"Files: the games drive's menu has 'Stop using for games'; no erase, no 'Make it mine', rename and repair off "
+      f"({_fgm})")
+klopt(_fs is not None and teksten(files.schijf_menu(_fs)).get("Use for games…") is True
+      and "Use for games…" not in teksten(files.schijf_menu(files.schijf("/dev/sdb1"))),
+      "Files: 'Use for games…' on an internal ext4 drive, not on a USB stick")
+klopt(bd.auto_open_stappen([_fg, _fs]) == [] and bd.auto_open_stappen(
+    [bd.Schijf("/dev/sdc1", "Games", "intern", "/dev/sdc", "/dev/sdc1", fs="ext4", games="/var/mnt/Games")]) == [],
+      "Files: a games drive is never opened at sign-in by udisks (the system opens it at startup)")
+files.vraag_ja = lambda titel, uitleg, ja, *a, **k: True
+PK_LOG.write_text("")
+FP_LOG.write_text("")
+files.gebruik_voor_games(_fs)
+klopt(wacht_tot(lambda: not files.bezig, 15), "Files: 'Use for games' finishes")
+_mf = files.melding.tekst.text()
+klopt(PK_LOG.read_text().splitlines() == [f"pkexec {SPEL} on /dev/sde1 {pwd.getpwuid(os.getuid()).pw_name}"]
+      and "--filesystem=/var/mnt/Spare com.valvesoftware.Steam" in FP_LOG.read_text()
+      and "choose Spare" in _mf and "Steam > Exit" not in _mf,
+      f"Files: the helper, the launchers, and the next step (Steam is not running: no restart needed) ({_mf!r})")
+PK_LOG.write_text("")
+FP_LOG.write_text("")
+LOG.write_text("")
+files.stop_games(files.schijf("/dev/sdc1"))
+wacht_tot(lambda: not files.bezig, 15)
+klopt(PK_LOG.read_text().splitlines() == [f"pkexec {SPEL} off /var/mnt/Games"]
+      and "--nofilesystem=/var/mnt/Games" in FP_LOG.read_text()
+      and "udisksctl mount -b /dev/sdc1 --no-user-interaction" in LOG.read_text()
+      and "no longer a games drive" in files.melding.tekst.text(),
+      f"Files: 'Stop using for games' ({PK_LOG.read_text()!r}, {files.melding.tekst.text()!r})")
+_files_ntfs = files.schijf("/dev/sdd1")
+_gestart: list = []
+bfs.start = lambda *a: _gestart.append(a)
+PK_LOG.write_text("")
+files.gebruik_voor_games(_files_ntfs)
+klopt(_gestart == [("bugos-disks",)] and PK_LOG.read_text() == "",
+      f"Files: NTFS: explains and opens Disks to format it; the helper is not asked ({_gestart})")
 files.close()
 
 shutil.rmtree(TMP, ignore_errors=True)

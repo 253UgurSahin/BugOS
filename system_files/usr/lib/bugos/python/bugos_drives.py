@@ -53,6 +53,7 @@ class Schijf:
     inhoud: str = ""         # what is on the whole drive: "oud_systeem" (an old Linux/BugOS), "windows", "data", ""
     systeem_naam: str = ""   # with inhoud "oud_systeem": which system it was ("BugOS", "Fedora", "Linux")
     uuid: str = ""           # the filesystem's UUID (for 'open automatically at login')
+    games: str = ""          # 'Use for games': where /etc/fstab opens it at startup (/var/mnt/Games); '' = not
 
     @property
     def los(self) -> bool:
@@ -67,6 +68,8 @@ class Schijf:
     @property
     def icoon(self) -> str:
         """A line icon per kind of drive (bugos_ui.LIJN), so you can see at a glance what is what."""
+        if self.games:
+            return "spel"   # used for games: the game controller, so you find your games library at a glance
         if self.soort == "intern":
             return {"hdd": "hdd", "ssd": "ssd", "nvme": "ssd"}.get(self.media, "opslag")
         return {"stick": "usb", "kaart": "kaart", "cd": "cd", "extern": "schijf_extern", "wolk": "wolk",
@@ -230,15 +233,18 @@ def _van_bron(bron: str) -> set[str]:
     return _hele_schijven(naam)
 
 
-def stations_in_gebruik() -> set[str]:
+def stations_in_gebruik(behalve: set[str] | frozenset[str] = frozenset()) -> set[str]:
     """Namen van de hele schijven (sdb, nvme0n1) die het draaiende systeem nu gebruikt: alles wat gekoppeld is
     behalve wat udisks voor jou opende (MEDIA_WORTELS), de leden van een btrfs die zo gekoppeld is (ook de tweede
     schijf van een RAID), actieve swap, en wat daar via versleuteling, LVM, RAID of een loop-bestand onder zit.
-    Zo valt ook de schijf waar BugOS van draait (ook de live-stick) er altijd onder."""
+    Zo valt ook de schijf waar BugOS van draait (ook de live-stick) er altijd onder.
+
+    behalve: mount points that do not count (exact paths, e.g. the /var/mnt/Games of a games drive). Only for showing
+    a drive and for 'Use for games' itself; the checks before erasing never pass it."""
     uit: set[str] = set()
     btrfs_bronnen: set[str] = set()
     for k in koppelingen():
-        if op_media_plek(k.plek):
+        if op_media_plek(k.plek) or k.plek in behalve:
             continue                         # door jou geopend: mag dicht (en wordt dat ook, vóór het wissen)
         uit |= _van_nummer(k.nummer) | _van_bron(k.bron)
         if k.soort == "btrfs" and k.bron.startswith("/dev/"):
@@ -268,14 +274,17 @@ def stations_in_gebruik() -> set[str]:
     return uit
 
 
-def fstab_sleutels() -> set[str]:
+def fstab_sleutels(skip: set[int] | frozenset[int] = frozenset()) -> set[str]:
     """Wat /etc/fstab en /etc/crypttab noemen: 'UUID=...', 'PARTUUID=...', 'LABEL=...', 'PARTLABEL=...' en
     apparaten ('/dev/sdb1'). Een schijf die daarin staat, start het systeem zelf op (of probeert dat): wissen
     zou het opstarten laten mislukken. In een test: BUGOS_ETC in plaats van /etc.
 
     fstab schrijft een spatie als \\040 (fstab(5); mount leest 'LABEL=Mijn\\040Data' als het label 'Mijn Data'),
     net als mountinfo. Daarom telt elke waarde twee keer: zoals hij er staat, en met die tekens weer gewoon
-    (_ontsnap). Een sleutel te veel kan alleen een 'nee' te veel geven, nooit een schijf te veel gewist."""
+    (_ontsnap). Een sleutel te veel kan alleen een 'nee' te veel geven, nooit een schijf te veel gewist.
+
+    skip: line numbers of /etc/fstab (0-based, as splitlines counts) to leave out: the games line of the drive that
+    'Use for games' looks at (games_lines), so that line alone does not count as 'in fstab for something else'."""
     etc = Path(os.environ.get("BUGOS_ETC", "/etc"))
     uit: set[str] = set()
     for naam, kolom in (("fstab", 0), ("crypttab", 1)):
@@ -283,7 +292,9 @@ def fstab_sleutels() -> set[str]:
             regels = (etc / naam).read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
             continue
-        for regel in regels:
+        for nummer, regel in enumerate(regels):
+            if naam == "fstab" and nummer in skip:
+                continue
             d = regel.split("#", 1)[0].split()
             if len(d) <= kolom:
                 continue
@@ -330,6 +341,74 @@ def fstab_systeem_sleutels() -> set[str]:
             continue
         for waarde in {d[0], _ontsnap(d[0])}:
             _voeg_sleutels_toe(waarde, uit)
+    return uit
+
+
+# ===================================================================== games drives ===
+# 'Use for games' (Disks and Files, /usr/libexec/bugos-drive-games): a second drive inside the computer opens at
+# startup at /var/mnt/<name>, from one /etc/fstab line by UUID, so Steam (Flatpak) can keep its library on it. BugOS
+# writes the marker comment on its own line right above that line, so 'Stop using for games' finds its own line again.
+# A line the owner wrote by hand before BugOS could do this (UUID=... /var/mnt/Games ext4 defaults,nofail,... 0 2)
+# counts as a games drive too.
+
+GAMES_MARKER = "# bugos-games"
+GAMES_FS = ("ext4", "btrfs", "xfs")   # what Steam on Linux handles well (no NTFS, exFAT or FAT: see bugos-drive-games)
+
+
+@dataclass
+class GamesLine:
+    """One /etc/fstab line that opens a filesystem at /var/mnt/<name> by its UUID."""
+    index: int             # the line number in /etc/fstab (0-based, as splitlines counts)
+    uuid: str              # lowercase
+    mountpoint: str        # /var/mnt/Games
+    fstype: str
+    options: str
+    marked: bool           # BugOS wrote it: the GAMES_MARKER line is right above it
+
+    @property
+    def removable(self) -> bool:
+        """May 'Stop using for games' remove this line? BugOS's own line, or a hand-written one of exactly the shape
+        BugOS writes (by UUID, under /var/mnt, with nofail). Anything else stays: someone made it on purpose."""
+        return self.marked or "nofail" in self.options.split(",")
+
+
+def varmnt_root() -> str:
+    """Where games drives open: /var/mnt (BUGOS_VARMNT in a test)."""
+    return os.environ.get("BUGOS_VARMNT", "/var/mnt").rstrip("/") or "/var/mnt"
+
+
+def games_lines(tekst: str | None = None) -> list[GamesLine]:
+    """The lines of /etc/fstab (or of 'tekst') that open a filesystem by UUID directly under /var/mnt."""
+    if tekst is None:
+        try:
+            tekst = (Path(os.environ.get("BUGOS_ETC", "/etc")) / "fstab").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return []
+    wortel = varmnt_root()
+    regels = tekst.splitlines()
+    uit: list[GamesLine] = []
+    for i, regel in enumerate(regels):
+        d = regel.split("#", 1)[0].split()
+        if len(d) < 3:
+            continue
+        m = re.fullmatch(r"UUID=([\"']?)([0-9A-Fa-f-]+)\1", d[0])
+        plek = _ontsnap(d[1])
+        if not m or not plek.startswith(wortel + "/"):
+            continue
+        naam = plek[len(wortel) + 1:]
+        if not naam or "/" in naam or naam in (".", ".."):
+            continue
+        uit.append(GamesLine(index=i, uuid=m.group(2).lower(), mountpoint=plek, fstype=d[2],
+                             options=d[3] if len(d) > 3 else "defaults",
+                             marked=i > 0 and regels[i - 1].strip().startswith(GAMES_MARKER)))
+    return uit
+
+
+def games_mounts(tekst: str | None = None) -> dict[str, GamesLine]:
+    """Games drives by filesystem UUID (lowercase). Two lines for one UUID: the first counts (as for mount)."""
+    uit: dict[str, GamesLine] = {}
+    for regel in games_lines(tekst):
+        uit.setdefault(regel.uuid, regel)
     return uit
 
 
@@ -548,6 +627,7 @@ def schijven(apparaten: list[dict] | None = None) -> list[Schijf]:
     systeem_uuids = {str(a.get("uuid")).lower() for station in apparaten for a in _alle(station)
                      if a.get("uuid") and any(systeem_plek(m) for m in _plekken_van(a))}
     rang = 0   # how many drives inside the computer we named so far (the system drive is the first, not counted)
+    games = games_mounts()
     for station in apparaten:
         if station.get("type") not in ("disk", "rom"):
             continue  # geen loop-apparaten en dergelijke
@@ -638,7 +718,9 @@ def schijven(apparaten: list[dict] | None = None) -> list[Schijf]:
                 udisks_deel=udisks_pad(deel.get("kname") or deel.get("name") or ""),
                 udisks_fs=udisks_pad(fs_deel.get("kname") or fs_deel.get("name") or ""),
                 media=media, inhoud="oud_systeem" if deel is hoofd else ("data" if inhoud == "oud_systeem" else inhoud),
-                systeem_naam=systeem_naam if deel is hoofd else "", uuid=str(fs_deel.get("uuid") or "").lower()))
+                systeem_naam=systeem_naam if deel is hoofd else "", uuid=str(fs_deel.get("uuid") or "").lower(),
+                games=games[str(fs_deel.get("uuid") or "").lower()].mountpoint
+                if soort == "intern" and str(fs_deel.get("uuid") or "").lower() in games else ""))
         if soort == "intern" and len(lijst) > voor:
             rang += 1
     gezien: dict[str, int] = {}
@@ -957,8 +1039,9 @@ def losse_openen_op_achtergrond() -> None:
 
 def auto_open_stappen(lijst: list[Schijf]) -> list[list[str]]:
     """Welke schijven gaan vanzelf open na het inloggen? Alle schijven die in de computer zitten
-    (zoals D: in Windows), behalve schijven op slot of nieuwe, lege schijven, and drives you switched off in Disks."""
+    (zoals D: in Windows), behalve schijven op slot of nieuwe, lege schijven, and drives you switched off in Disks.
+    Not a games drive either: the system itself opens that one at startup (/etc/fstab), at /var/mnt."""
     uit = niet_automatisch()   # switched off in Disks ('Open at login')
     return [["udisksctl", "mount", "-b", s.fs_apparaat or s.apparaat, "--no-user-interaction"]
             for s in lijst if s.soort == "intern" and not s.wortel and not s.op_slot and not s.nieuw and s.fs
-            and not (s.uuid and s.uuid in uit)]
+            and not (s.uuid and s.uuid in uit) and not s.games]
