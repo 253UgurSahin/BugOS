@@ -128,7 +128,10 @@ public:
             ic = QIcon(id);
         else
             ic = QIcon::fromTheme(id, QIcon::fromTheme(QStringLiteral("application-x-executable")));
-        QPixmap pm = ic.pixmap(QSize(b, h));
+        // Qt Quick already asks for device pixels (sourceSize times the screen's scale: 20 for 16 at 125 %). QIcon's
+        // pixmap(size) would multiply by the scale once more (25 px), and Qt Quick then shrinks that back to 20: soft
+        // icons at 125 % and 150 %. Ratio 1.0: exactly the pixels asked for, rendered sharp from the SVG.
+        QPixmap pm = ic.pixmap(QSize(b, h), 1.0);
         if (wit && !pm.isNull()) {
             QPainter verf(&pm);
             verf.setCompositionMode(QPainter::CompositionMode_SourceIn);

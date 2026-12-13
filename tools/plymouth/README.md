@@ -58,8 +58,18 @@ A broken boot theme can hide the password field of an encrypted disk, and then t
 - **Keyboard layout.** `keymap-render.png` (the names "us", "nl"...) is Fedora's own image: Plymouth cuts the name
   out at positions compiled into Plymouth itself, so only the image of exactly that Plymouth version fits.
   `style.sh` copies it from the spinner theme at every build; the repo does not contain it.
-- **HiDPI.** two-step has no `@2x` images. On a screen above 192 dpi Plymouth uses scale 2 and enlarges the images
-  itself (slightly soft); its own text stays sharp. Sizes are in logical pixels.
+- **HiDPI.** two-step has no `@2x` images (checked in Plymouth 24.004.60: it only loads `<name>.png`). On a screen
+  above 192 dpi (and at least 1200 pixels high) Plymouth uses scale 2 and enlarges the images itself (slightly soft);
+  its own text stays sharp. Sizes are in logical pixels. Below 192 dpi, which includes big desktop monitors such as a
+  45" 5120x2160 (about 125 dpi), the scale is 1 and every image is drawn pixel for pixel. No fixed `DeviceScale` in
+  `plymouthd.conf`: it would count for every screen, also a small laptop's.
+- **The screen's own resolution.** Fedora's `plymouthd.defaults` has `UseSimpledrmNoLuks=1`: without an encrypted disk
+  Plymouth starts drawing at once on the firmware's framebuffer (simpledrm), in whatever mode the firmware chose. On a
+  big screen that is often lower than the screen itself (1920x1080 on a 5K2K monitor), which the monitor stretches: a
+  blurry boot screen, then a jump when the graphics driver takes over. `style.sh` writes `UseSimpledrmNoLuks=0` (and
+  Fedora's `ShowDelay=0`, `DeviceTimeout=8`) to `/etc/plymouth/plymouthd.conf`: Plymouth waits for the real driver (at
+  most 8 seconds; the firmware's logo stays meanwhile) and draws at the screen's resolution. With an encrypted disk
+  Plymouth already ignored simpledrm, so the password field works as before. Plymouth never holds up the boot itself.
 - **Fonts.** In the initramfs Plymouth always uses the system's default font (Noto Sans) and only reads the size from
   `Font=`. `Sans 11` keeps an extra font out of the initramfs. Our own texts are part of the images (Funnel Display
   and Inter from `system_files/usr/share/fonts/bugos`).

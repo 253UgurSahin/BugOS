@@ -115,6 +115,13 @@ for u in flatpak-system-update.timer uupd.timer rpm-ostree-countme.timer; do
     klopt '[ "$(systemctl is-enabled "$u" 2>/dev/null)" = masked ]' "dienst: $u van de basis staat uit (masked)"
 done
 klopt '[ "$(systemctl --global is-enabled bugos-updatecheck.timer 2>/dev/null)" = enabled ]' "dienst: bugos-updatecheck.timer staat aan voor elke gebruiker"
+# The start-up menu (GRUB) is hidden (bugos-boot-menu), and a start is marked good two minutes after signing in
+# (grub-boot-success.timer): without that mark, Fedora's menu_auto_hide shows the menu at every start.
+klopt '[ "$(systemctl is-enabled bugos-boot-menu.service 2>/dev/null)" = enabled ] && [ -x /usr/libexec/bugos-boot-menu ]' \
+    "service: bugos-boot-menu.service (hidden start-up menu) is enabled"
+klopt '[ ! -e /usr/lib/systemd/user/grub-boot-success.timer ] || [ "$(systemctl --global is-enabled grub-boot-success.timer 2>/dev/null)" = enabled ]' \
+    "service: grub-boot-success.timer is enabled for every user"
+klopt 'command -v grub2-editenv >/dev/null' "start-up menu: grub2-editenv is in the image"
 # Het inlogscherm: het BugOS-inlogscherm (SDDM met het thema 'bugos') is de standaard, Plasma Login de reserve
 # (bugos-inlogscherm, docs/STANDALONE.md).
 if [ -x /usr/bin/sddm ]; then
@@ -623,6 +630,10 @@ if [ -d /usr/share/plymouth/themes ]; then
     klopt '[ -z "$ontbreekt" ]' "opstartscherm: thema bugos, two-step en het tekstscherm (reserve) staan in de initramfs${ontbreekt:+ (ontbreekt:$ontbreekt)}"
     ply_conf="$(lsinitrd -f etc/plymouth/plymouthd.conf "$PLY_IMG" 2>/dev/null || true)"
     klopt 'grep -qx "Theme=bugos" <<<"$ply_conf"' "opstartscherm: de initramfs start met Theme=bugos"
+    # Sharp at the screen's own resolution: the splash waits for the real graphics driver instead of drawing on the
+    # firmware's framebuffer (often a lower resolution that the monitor stretches), and shows without delay.
+    klopt 'grep -qx "UseSimpledrmNoLuks=0" <<<"$ply_conf" && grep -qx "ShowDelay=0" <<<"$ply_conf"' \
+        "boot screen: the initramfs has UseSimpledrmNoLuks=0 and ShowDelay=0"
 fi
 # 8. (verkenner) 'Toon in map': Firefox, Chrome, VS Code, de KDE-apps en, via het portaal OpenURI.OpenDirectory,
 #    Flatpak-apps vragen het aan org.freedesktop.FileManager1 op D-Bus. Dat is BugOS Bestanden (bugos-files --dbus,

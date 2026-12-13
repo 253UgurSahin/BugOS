@@ -344,6 +344,21 @@ if [ -f "$PLYMOUTH_THEMAS/bugos/bugos.plymouth" ] && command -v plymouth-set-def
     if ! plymouth-set-default-theme bugos; then
         echo "LET OP: Plymouth-thema bugos kon niet de standaard worden; het opstartscherm blijft Fedora's bgrt."
     fi
+    # Sharp and without delay (a 5120x2160 screen, 2026-12):
+    #  - UseSimpledrmNoLuks=0: Fedora's plymouthd.defaults says 1, so without an encrypted disk Plymouth drew the boot
+    #    screen at once on the firmware's framebuffer (simpledrm). The firmware often runs a big screen at a lower
+    #    resolution (1920x1080 on a 5K2K monitor), which the monitor stretches: a blurry logo, then a jump when the
+    #    graphics driver takes over. With 0 Plymouth waits for the real driver (at most DeviceTimeout seconds; the
+    #    firmware's logo stays meanwhile) and draws at the screen's own resolution. With an encrypted disk Plymouth
+    #    already did this (it ignores simpledrm then), so the password field is not affected. Starting is not slower:
+    #    Plymouth never holds up the boot, only when its picture appears.
+    #  - ShowDelay=0 and DeviceTimeout=8: Fedora's values, written here too, so they hold whichever of the two files
+    #    Plymouth reads them from (no waiting before the boot screen shows).
+    PLYMOUTH_CONF=/etc/plymouth/plymouthd.conf
+    if grep -q '^\[Daemon\]' "$PLYMOUTH_CONF" 2>/dev/null; then
+        sed -i -e '/^ShowDelay=/d' -e '/^DeviceTimeout=/d' -e '/^UseSimpledrmNoLuks=/d' "$PLYMOUTH_CONF"
+        sed -i '/^\[Daemon\]/a ShowDelay=0\nDeviceTimeout=8\nUseSimpledrmNoLuks=0' "$PLYMOUTH_CONF"
+    fi
 fi
 if [ -d "$PLYMOUTH_THEMAS/spinner" ]; then
     # Reserve: Fedora's bgrt (de standaard van Fedora, die Plymouth probeert als 'bugos' niet laadt) toont onderaan

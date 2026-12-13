@@ -256,6 +256,13 @@ def test_style() -> None:
     klopt(not re.search(r"^[^#\n]*(sed|>|install|cp|rm)[^#\n]*plymouthd\.defaults", tekst, re.M),
           "style.sh: laat Fedora's plymouthd.defaults (bgrt) staan als reserve")
     klopt("spinner/watermark.png" in tekst, "style.sh: de reserve (bgrt) toont nog steeds het BugOS-logo")
+    # Sharp on big screens: the splash waits for the real graphics driver (never the firmware's lower resolution,
+    # stretched by the monitor), and shows without a delay. Written to plymouthd.conf before the initramfs is made.
+    instelling = tekst.find("UseSimpledrmNoLuks=0")
+    klopt(0 < zet < instelling < dracut and "ShowDelay=0" in tekst[zet:dracut],
+          "style.sh: UseSimpledrmNoLuks=0 and ShowDelay=0 in plymouthd.conf, before the initramfs is made")
+    klopt(not re.search(r"^[^#\n]*DeviceScale", tekst, re.M),
+          "style.sh: no fixed DeviceScale (Plymouth picks 1 or 2 per screen itself)")
 
 
 def main() -> int:
