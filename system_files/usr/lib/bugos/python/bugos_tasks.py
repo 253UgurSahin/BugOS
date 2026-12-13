@@ -950,7 +950,8 @@ def descendants(pid: int, regels: list[ProcesRegel]) -> list[ProcesRegel]:
             kinderen.setdefault(r.ppid, []).append(r)
     gevonden, rij, gezien = [], [pid], {pid}
     while rij:
-        for kind in kinderen.get(rij.pop(0), []):
+        # Brothers and sisters by process number: the order of /proc differs per file system, the result may not.
+        for kind in sorted(kinderen.get(rij.pop(0), []), key=lambda r: r.pid):
             if kind.pid not in gezien:
                 gezien.add(kind.pid)
                 gevonden.append(kind)
