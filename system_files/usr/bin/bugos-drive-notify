@@ -1,0 +1,110 @@
+#!/usr/bin/python3
+"""bugos-drive-notify: a notification when you plug in a USB stick, an external drive or an SD card.
+
+Started once at login (/etc/xdg/autostart/bugos-drive-notify.desktop) in the BugOS desktop (BUGOS_SCHIL=1; the
+classic Plasma session has KDE's own device popup). Watches udisks on the system bus (InterfacesAdded/-Removed of
+org.freedesktop.UDisks2), waits a moment for all partitions of a stick, then lets bugos_drive_notify decide what is
+new. The notification is a normal org.freedesktop.Notifications card with an "Open" button (the BugOS shell draws it).
+
+    bugos-drive-notify            the service (one per session: it owns org.bugos.DriveNotify on the session bus)
+    bugos-drive-notify --always   also outside the BugOS desktop (testing)
+
+Uses python3-dbus and GLib (both in the image), no Qt: it runs at every sign-in (U310).
+"""
+
+import os
+import sys
+import threading
+
+sys.path.insert(0, "/usr/lib/bugos/python")
+
+UDISKS = "org.freedesktop.UDisks2"
+NOTIFICATIONS = "org.freedesktop.Notifications"
+OWN_NAME = "org.bugos.DriveNotify"
+
+
+def main(argv: list[str]) -> int:
+    if os.environ.get("BUGOS_SCHIL") != "1" and "--always" not in argv:
+        return 0
+    from bugos_base import t
+    from bugos_drive_notify import DEBOUNCE_MS, DriveWatcher, Notifier, open_device
+    try:
+        import dbus
+        import dbus.bus
+        import dbus.mainloop.glib
+        from gi.repository import GLib
+    except ImportError as e:
+        print(f"bugos-drive-notify: no D-Bus for Python ({e})", file=sys.stderr)
+        return 1
+
+    dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+    try:
+        session_bus = dbus.SessionBus()
+        system_bus = dbus.SystemBus()
+    except dbus.DBusException as e:
+        print(f"bugos-drive-notify: {e}", file=sys.stderr)
+        return 1
+    # One per session: a second start (signing in twice quickly, by hand) stops at once.
+    reply = session_bus.request_name(OWN_NAME, dbus.bus.NAME_FLAG_DO_NOT_QUEUE)
+    if reply not in (dbus.bus.REQUEST_NAME_REPLY_PRIMARY_OWNER, dbus.bus.REQUEST_NAME_REPLY_ALREADY_OWNER):
+        return 0
+
+    class DbusNotifier(Notifier):
+        def _service(self):
+            service = session_bus.get_object(NOTIFICATIONS, "/org/freedesktop/Notifications")
+            return dbus.Interface(service, NOTIFICATIONS)
+
+        def notify(self, title, body, icon, actions):
+            # desktop-entry: the card belongs to Files (its name and its place in Settings > Notifications).
+            hints = {"desktop-entry": dbus.String("bugos-files"), "category": dbus.String("device.added")}
+            try:
+                return int(self._service().Notify(t("Bestanden", "Files"), dbus.UInt32(0), icon, title, body,
+                                                  dbus.Array(actions, signature="s"),
+                                                  dbus.Dictionary(hints, signature="sv"), dbus.Int32(-1)))
+            except dbus.DBusException as e:
+                print(f"bugos-drive-notify: no notification ({e})", file=sys.stderr)
+                return 0
+
+        def close(self, note_id):
+            try:
+                self._service().CloseNotification(dbus.UInt32(note_id))
+            except dbus.DBusException:
+                pass
+
+    watcher = DriveWatcher(DbusNotifier())
+    pending = {"source": None}
+
+    def scan() -> bool:
+        pending["source"] = None
+        try:
+            watcher.scan()
+        except Exception as e:  # noqa: BLE001  one odd drive must not stop the service
+            print(f"bugos-drive-notify: {e}", file=sys.stderr)
+        return False
+
+    def changed(object_path, *_args) -> None:
+        if not str(object_path).startswith("/org/freedesktop/UDisks2/block_devices/"):
+            return
+        if pending["source"] is not None:
+            GLib.source_remove(pending["source"])
+        pending["source"] = GLib.timeout_add(DEBOUNCE_MS, scan)
+
+    def action(note_id, key) -> None:
+        device = watcher.action(int(note_id), str(key))
+        if device is not None:
+            # Mounting can take a while (a password for an encrypted drive): not on the main loop.
+            threading.Thread(target=open_device, args=(device,), daemon=True).start()
+
+    for signal in ("InterfacesAdded", "InterfacesRemoved"):
+        system_bus.add_signal_receiver(changed, signal_name=signal, dbus_interface="org.freedesktop.DBus.ObjectManager",
+                                       bus_name=UDISKS, path="/org/freedesktop/UDisks2")
+    session_bus.add_signal_receiver(action, signal_name="ActionInvoked", dbus_interface=NOTIFICATIONS)
+    session_bus.add_signal_receiver(lambda note_id, _reason: watcher.closed(int(note_id)),
+                                    signal_name="NotificationClosed", dbus_interface=NOTIFICATIONS)
+    scan()   # what is plugged in now: no notification for that
+    GLib.MainLoop().run()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
