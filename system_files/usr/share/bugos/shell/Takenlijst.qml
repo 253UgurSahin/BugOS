@@ -11,8 +11,14 @@
 // SortManual mode) and the new order of the pinned apps goes to the shell (reordered), which saves it in
 // ~/.config/bugos/taakbalk. A running app that is not pinned keeps its new place for the session, as in Windows.
 // Only the left button drags; a click, right click or middle click without moving works as before.
+//
+// Hover (like Windows 11): an app with windows asks the shell for a window preview (previewRequest: one card per window
+// with its title and a live thumbnail; WindowPreview.qml shows it). The preview follows the model while it is open
+// (previewUpdate: a window that closes or opens, a new title). A pinned app without windows gets its name as a
+// tooltip (tooltipRequest). The cards call back with windowAction() to activate or close one window.
 import QtQuick
 import QtQuick.Layouts
+import QtQml.Models
 import org.kde.taskmanager as TaskManager
 import org.kde.kirigami as Kirigami
 
@@ -30,6 +36,11 @@ Row {
     signal vastzetten(string url, bool aan)
     signal pinToStart(string desktopId, bool pin)
     signal reordered(var launchers)          // the pinned apps in their new order, after a drag
+    // Hover. x: the middle of the button, in this list's coordinates; source: the button.
+    signal previewRequest(var preview, real x, var source)   // preview: { appName, icon, windows }; null: mouse left
+    signal previewUpdate(var preview, real x)                // the shown preview changed (null: its app is gone)
+    signal previewHide()                                     // now, without waiting (a press, a drag)
+    signal tooltipRequest(string text, real x, var source)   // "" : mouse left
     spacing: 4
 
     // Shared timing for the small taskbar animations: fast and soft, like Windows 11.
@@ -77,6 +88,7 @@ Row {
         return 0
     }
     function startDrag(i) {
+        previewHide()
         dragIndex = i
         dropIndex = i
         wasDragged = true
@@ -157,6 +169,15 @@ Row {
             acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
             Accessible.name: model.display || ""
             Accessible.role: Accessible.Button
+            onContainsMouseChanged: lijst.hoverChanged(knop, containsMouse)
+            // Pressing a button puts its preview or tooltip away (as in Windows); it comes back after leaving and
+            // coming back.
+            onPressedChanged: {
+                if (pressed) {
+                    lijst.previewHide()
+                    lijst.tooltipRequest("", 0, knop)
+                }
+            }
             transform: Translate {
                 x: knop.dragging ? lijst.dragOffset : knop.gap + knop.landing
                 Behavior on x {
@@ -256,6 +277,106 @@ Row {
                 Behavior on color { ColorAnimation { duration: 120 } }
             }
         }
+    }
+
+    // ------------------------------------------------------------------------------------- hover: preview or tooltip
+    property Item previewButton: null   // the button whose windows the preview shows (null: none, or it is gone)
+    property bool previewActive: false  // a preview of this list may be on screen: keep it up to date
+
+    function hoverChanged(button, inside) {
+        const x = button.x + button.width / 2
+        if (!inside) {
+            tooltipRequest("", x, button)
+            previewRequest(null, x, button)
+            return
+        }
+        if (dragIndex >= 0 || button.pressed)
+            return
+        const preview = previewFor(button)
+        if (preview === null) {
+            tooltipRequest(button.model.display || "", x, button)
+            return
+        }
+        previewButton = button
+        previewActive = true
+        previewRequest(preview, x, button)
+    }
+    // The shell put the preview away (WindowPreview.qml): no need to follow the model any more.
+    function previewClosed() {
+        previewActive = false
+        previewButton = null
+    }
+
+    // What the preview shows for a button: the app and one entry per window, or null for a pinned app without windows.
+    // A grouped task (an app with more windows) has the windows as its children (TasksModel.makeModelIndex(row, i)).
+    function previewFor(button) {
+        if (!button || button.model.IsLauncher)
+            return null
+        const row = button.index
+        const parent = taken.makeModelIndex(row)
+        const windows = []
+        if (taken.rowCount(parent) > 0) {
+            groupWindows.rootIndex = parent
+            for (let i = 0; i < groupWindows.items.count; i++)
+                windows.push(windowEntry(groupWindows.items.get(i).model, row, i))
+        } else {
+            windows.push(windowEntry(button.model, row, -1))
+        }
+        return windows.length > 0 ? { appName: button.model.display || "", icon: button.model.decoration, windows: windows }
+                                  : null
+    }
+    function windowEntry(m, row, child) {
+        const ids = m.WinIdList || []
+        // On Wayland the window id is KWin's uuid of the window: what ScreencastingRequest asks for (LiveThumbnail.qml).
+        const uuid = ids.length > 0 ? String(ids[0]) : ""
+        return { key: uuid !== "" ? uuid : row + ":" + child, uuid: uuid, title: m.display || "", row: row, child: child,
+                 minimized: m.IsMinimized === true, active: m.IsActive === true,
+                 // Windows that ask not to be captured (a password manager): never a live picture of them.
+                 excluded: m.IsExcludedFromCapture === true }
+    }
+    // The children of one grouped task (rootIndex is set by previewFor); only read, never shown itself.
+    DelegateModel {
+        id: groupWindows
+        model: taken
+        delegate: Item {}
+    }
+
+    // Activate or close one window from the preview (WindowPreview.qml).
+    function windowAction(action, row, child) {
+        if (row < 0 || row >= knoppen.count)
+            return
+        const index = child >= 0 ? taken.makeModelIndex(row, child) : taken.makeModelIndex(row)
+        if (action === "activate")
+            taken.requestActivate(index)
+        else if (action === "close")
+            taken.requestClose(index)
+    }
+
+    // Keep an open preview up to date: windows open and close, titles change. Once per event loop turn, after the
+    // model has settled.
+    property bool refreshQueued: false
+    function refreshPreviewLater() {
+        if (!previewActive || refreshQueued)
+            return
+        refreshQueued = true
+        Qt.callLater(refreshPreview)
+    }
+    function refreshPreview() {
+        refreshQueued = false
+        if (!previewActive)
+            return
+        const button = previewButton
+        const preview = previewFor(button)
+        previewUpdate(preview, button ? button.x + button.width / 2 : 0)
+    }
+    Connections {
+        target: taken
+        function onDataChanged() { lijst.refreshPreviewLater() }
+        function onRowsInserted() { lijst.refreshPreviewLater() }
+        function onRowsRemoved() { lijst.refreshPreviewLater() }
+        function onRowsMoved() { lijst.refreshPreviewLater() }
+        function onModelReset() { lijst.refreshPreviewLater() }
+        function onLayoutChanged() { lijst.refreshPreviewLater() }
     }
 
     function openMenu(knop, index) {

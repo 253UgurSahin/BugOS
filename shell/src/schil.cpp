@@ -288,6 +288,15 @@ bool Schil::laag(QWindow *venster, const QString &soort, int marge)
         l->setMargins(QMargins(marge, marge, 0, 0));
         l->setExclusiveZone(0);
         l->setKeyboardInteractivity(W::KeyboardInteractivityNone);
+    } else if (soort == QLatin1String("preview")) {
+        // Window previews above a taskbar button (WindowPreview.qml, like Windows 11): above everything, at the place
+        // plaats() sets. Unlike the tooltip it takes the mouse (click a thumbnail, its close button), but never the
+        // keyboard: the window you were typing in keeps the focus.
+        l->setLayer(W::LayerOverlay);
+        l->setAnchors(W::Anchors(W::AnchorTop | W::AnchorLeft));
+        l->setMargins(QMargins(marge, marge, 0, 0));
+        l->setExclusiveZone(0);
+        l->setKeyboardInteractivity(W::KeyboardInteractivityNone);
     } else if (soort == QLatin1String("vangnet")) {
         l->setLayer(W::LayerTop);
         l->setAnchors(W::Anchors(W::AnchorTop | W::AnchorBottom | W::AnchorLeft | W::AnchorRight));

@@ -44,6 +44,7 @@ Wayland-protocollen praat.
 | Meldingen (in plasmashell) | Eigen meldingendienst `org.freedesktop.Notifications` in `bugos-shell` | 1 |
 | Meta-toets opent het startmenu | `org.kde.plasmashell /PlasmaShell activateLauncherMenu`, door `bugos-shell` zelf | 1 |
 | Systeemvak (StatusNotifierItem: Steam, Discord ...) | Eigen systeemvak: host, en zelf de watcher als kded er niet is; menu's via dbusmenu | 2 |
+| Window previews when you hover an app on the taskbar (Plasma's task manager tooltips) | `bugos-shell`: `WindowPreview.qml`, a card per window with a live picture (`LiveThumbnail.qml`: KWin's screencast protocol and kpipewire) | 5 |
 | Pictogrammen op het bureaublad | Eigen bureaublad: je bureaubladmap als pictogrammen, met een menu | 2 |
 | Meerdere schermen | Taakbalk en bureaublad per scherm; menu's op het scherm waar je klikte | 2 |
 | Rechtermuisknopmenu's van de taakbalk | Start (Win+X), an app (New window, Pin to / Unpin from taskbar, Pin to / Unpin from Start, Close), an empty spot, the desktop (an app shortcut: Pin to Start, Pin to taskbar) | 2 |
@@ -156,6 +157,23 @@ Wayland-protocollen praat.
        Test: `tools/test_drive_notify.py` (fake lsblk, stand-ins for python3-dbus and GLib).
      - Motion: menus and pop-ups fade in and grow from their edge (160 ms; `LaagVenster.openAnimation`), new
        notification cards slide in from the right (200 ms), taskbar buttons shrink a little while pressed (120 ms).
+     - Window previews ("ik krijg ook geen preview als ik erover hover"): hover an app with windows for 400 ms and a
+       card appears above its button (`WindowPreview.qml`, a layer window of the kind `preview`: above everything,
+       takes the mouse, never the keyboard). One card per window, side by side (five at full size, more get smaller):
+       the app icon, the window title and a live picture of the window; the close button appears on hover. Click a
+       picture: that window comes to the front; the close button or a middle click: that window closes, and the card
+       follows (it reads the task's windows from libtaskmanager: a grouped app has them as children). From one
+       button to the next while a card is open: the next one at once. Leaving the button and the card for 300 ms
+       closes it; pressing the button or opening a menu puts it away. A pinned app without windows gets its name as
+       a tooltip instead. The live picture is KDE's own way, as in Plasma's task manager: `ScreencastingRequest`
+       (libtaskmanager) asks KWin to stream the window over PipeWire (`zkde_screencast_unstable_v1`, which KWin only
+       offers to programs that list it in `X-KDE-Wayland-Interfaces`, see `bugos-shell.desktop`), and
+       `PipeWireSourceItem` (kpipewire, `packages.txt`) shows it at the window's own pixels. That part is a file of its
+       own behind a Loader (`LiveThumbnail.qml`), like the app icon (`AppIcon.qml`, Kirigami): if a module is
+       missing, only that file fails and the card shows the app icon large; the shell always loads. A minimized
+       window shows the icon until KWin has a picture of it; windows that ask not to be captured
+       (`IsExcludedFromCapture`) never get a live picture. Test: `tools/test_taskbar.py` (also with stand-ins for
+       kpipewire and ScreencastingRequest) and `tools/test_shell.py`.
    - Testen: `tools/test_shell_dbus.sh` (het echte programma op een eigen D-Bus, met `meldingen-test` voor de
      meldingen van dichtbij) en `tools/test_shell.py` (de QML, met schermafbeeldingen via `BUGOS_SHELL_FOTO`).
 

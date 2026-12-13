@@ -198,6 +198,10 @@ All heavy work runs next to the window (a runspace, or a hidden administrator ta
 - [x] Desktop photos from the real screen: the website's hero, start menu, quick menu, Settings and Store images are screenshots of a real BugOS install in a VM (2880x1800 at 200%). `tools/website/og.py` makes og.png and the README banner from the site itself.
 - [ ] Try BugOS Switch on a real Windows PC (steps 3 and 4 on a spare PC first)
 - [ ] **Start-up menu hidden on a real PC** (2026-12-13, after the owner saw the GRUB menu at every start): no menu; Shift or Esc while starting shows it, with an older BugOS and Windows on a second disk in it; after pulling the plug before signing in, the next start shows the menu by itself; Settings > Updates > "Show the start-up menu" on and off. See TESTING.md
+- [ ] **Window previews on the taskbar** (2026-12-13, "ik krijg ook geen preview als ik erover hover"): hover an open
+  app: a card per window with a live picture, click to switch, close button and middle click to close (KWin streams
+  the window over PipeWire; without kpipewire the card shows the app icon). Built and tested outside KWin
+  (`tools/test_taskbar.py`, `tools/test_shell.py`); check on a real PC, see TESTING.md
 - [ ] **Sharp and quick on a 5120x2160 screen** (same day): boot screen at the screen's own resolution (no blurry logo that jumps), sign-in screen, lock screen and the taskbar's icons sharp at 125 % and 150 %. See TESTING.md
 
 ## Things to watch out for

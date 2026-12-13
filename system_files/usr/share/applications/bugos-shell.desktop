@@ -10,4 +10,6 @@ NoDisplay=true
 OnlyShowIn=KDE;
 # KWin geeft deze Wayland-onderdelen alleen aan een programma dat erom vraagt in zijn eigen .desktop-bestand: de
 # vensterlijst (takenlijst), de toetsenbordstand en de startfeedback. Zie docs/STANDALONE.md.
-X-KDE-Wayland-Interfaces=org_kde_plasma_window_management,org_kde_kwin_keystate,org_kde_plasma_activation_feedback
+# zkde_screencast_unstable_v1: live window thumbnails in the taskbar's window previews (KWin streams a window over
+# PipeWire; LiveThumbnail.qml), as Plasma's own task manager does.
+X-KDE-Wayland-Interfaces=org_kde_plasma_window_management,org_kde_kwin_keystate,org_kde_plasma_activation_feedback,zkde_screencast_unstable_v1
