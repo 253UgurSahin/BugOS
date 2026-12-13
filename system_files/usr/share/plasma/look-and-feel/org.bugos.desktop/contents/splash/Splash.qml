@@ -6,7 +6,11 @@ import QtQuick
 
 Rectangle {
     id: root
-    color: "#0E0F13"
+    // True black (OLED, Settings > Appearance): the colour scheme BugOSBlack makes the window colour pure black. Then
+    // the splash uses the true-black Dot and pure black, so it goes over into the black desktop without a grey step.
+    SystemPalette { id: palet }
+    readonly property bool zwart: palet.window.hslLightness < 0.02
+    color: zwart ? "#000000" : "#0E0F13"
 
     // KSplash zet 'stage' van 1 tot 6 terwijl Plasma opstart.
     property int stage
@@ -20,7 +24,7 @@ Rectangle {
     // overgaat in het bureaublad.
     Image {
         anchors.fill: parent
-        source: "file:///usr/share/wallpapers/bugos/contents/images_dark/3840x2160.jpg"
+        source: "file:///usr/share/wallpapers/bugos/contents/" + (root.zwart ? "images_black" : "images_dark") + "/3840x2160.jpg"
         fillMode: Image.PreserveAspectCrop
         asynchronous: false
         smooth: true
@@ -29,9 +33,9 @@ Rectangle {
         anchors.fill: parent
         gradient: Gradient {
             orientation: Gradient.Horizontal
-            GradientStop { position: 0.0; color: "#F00E0F13" }
-            GradientStop { position: 0.55; color: "#C80E0F13" }
-            GradientStop { position: 1.0; color: "#600E0F13" }
+            GradientStop { position: 0.0; color: root.zwart ? "#F0000000" : "#F00E0F13" }
+            GradientStop { position: 0.55; color: root.zwart ? "#C8000000" : "#C80E0F13" }
+            GradientStop { position: 1.0; color: root.zwart ? "#60000000" : "#600E0F13" }
         }
     }
 

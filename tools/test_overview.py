@@ -46,8 +46,11 @@ from PySide6.QtCore import (  # noqa: E402
     Signal,
     Slot,
 )
-from PySide6.QtGui import QGuiApplication  # noqa: E402
+from PySide6.QtGui import QColor, QGuiApplication  # noqa: E402
 from PySide6.QtQml import (  # noqa: E402
+    QmlAttached,
+    QmlNamedElement,
+    QmlUncreatable,
     QQmlComponent,
     QQmlEngine,
     QQmlExpression,
@@ -438,6 +441,33 @@ def wait(condition, seconds: float = 3.0) -> bool:
     return condition()
 
 
+# Kirigami.Theme (attached): only what the overview reads, the window colour of the colour scheme. THEME["black"]
+# plays the colour scheme BugOSBlack (true black, Settings > Appearance), whose window colour is pure black.
+THEME = {"black": False}
+
+
+class ThemeAttached(QObject):
+    changed = Signal()
+
+    def _background(self) -> QColor:
+        return QColor("#000000" if THEME["black"] else "#0B0B0D")
+
+    backgroundColor = Property(QColor, _background, notify=changed)  # noqa: N815 (Kirigami's name)
+
+
+QML_IMPORT_NAME = "org.kde.kirigami"
+QML_IMPORT_MAJOR_VERSION = 2
+
+
+@QmlNamedElement("Theme")
+@QmlUncreatable("Theme is only an attached property")
+@QmlAttached(ThemeAttached)
+class Theme(QObject):
+    @staticmethod
+    def qmlAttachedProperties(self, o):  # noqa: N805
+        return ThemeAttached(o)
+
+
 app = QGuiApplication(sys.argv)
 LOG = Log()
 qmlRegisterType(TestWindowModel, "BugOSTest", 1, 0, "TestWindowModel")
@@ -634,6 +664,19 @@ one, many = json.loads(value)
 check(abs(one[0]["w"] - 800) < 1 and abs(one[0]["h"] - 600) < 1, f"one small window is shown at its own size {one[0]}")
 check(len({r["row"] for r in many}) >= 3 and all(r["x"] >= 0 and r["x"] + r["w"] <= 1200.5 for r in many),
       f"12 big windows: in rows across the screen ({len({r['row'] for r in many})} rows)")
+
+# 6. True black (OLED): the wallpaper is dimmed with pure black, so a black wallpaper stays #000000. Otherwise the
+#    usual tint, exactly as before. (Kirigami.Theme is read when the overview opens.)
+for black, expected in ((False, "#0b0c10"), (True, "#000000")):
+    THEME["black"] = black
+    win = open_overview()
+    dim = find("overviewDim")
+    colour = dim.property("color").name() if dim is not None else None
+    check(colour == expected and dim.property("opacity") == 0.55,
+          f"{'true black' if black else 'dark'}: the wallpaper is dimmed with {expected} ({colour})")
+    QTest.keyClick(win, Qt.Key.Key_Escape)
+    closed()
+THEME["black"] = False
 
 if PHOTO:
     shot.save(PHOTO)

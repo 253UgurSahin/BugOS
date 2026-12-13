@@ -92,7 +92,7 @@ LaagVenster {
     Rectangle {
         anchors.fill: parent
         radius: 10
-        color: menu.o.vlak
+        color: menu.o.surface
         border.color: menu.o.rand
         clip: true
 

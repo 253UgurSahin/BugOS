@@ -221,6 +221,24 @@ if FOTO:
     view.grabWindow().scaled(960, 600).save(f"{FOTO}/vergrendeld-zonder.png")
 QTest.mouseMove(view, QPoint(5, 5))
 
+# True black (OLED, Settings > Appearance): the colour scheme BugOSBlack makes the window colour pure black. Then the
+# lock screen shows the true-black Dot on #000000; light and plain dark keep the dark Dot, exactly as before.
+from PySide6.QtGui import QColor, QPalette  # noqa: E402
+
+for naam, venster_kleur, map_, achter in (("light", "#F6F5F5", "images_dark", "#0e0f13"),
+                                          ("dark", "#0B0B0D", "images_dark", "#0e0f13"),
+                                          ("true black", "#000000", "images_black", "#000000")):
+    pal = QPalette()
+    pal.setColor(QPalette.ColorRole.Window, QColor(venster_kleur))
+    app.setPalette(pal)
+    wacht(100)
+    bron = kind("wallpaper").property("source").toString()
+    kleur = kind("achtergrond").property("color").name()
+    bestand = ROOT / "system_files" / bron.removeprefix("file:///")
+    klopt(bron == f"file:///usr/share/wallpapers/bugos/contents/{map_}/3840x2160.jpg" and bestand.is_file()
+          and kleur == achter, f"{naam}: the lock screen shows {map_} on {achter} ({bron}, {kleur})")
+app.setPalette(QPalette())
+
 # Het pakket
 meta = json.loads((PAKKET / "metadata.json").read_text())
 klopt(meta.get("KPackageStructure") == "Plasma/Shell" and meta.get("X-Plasma-APIVersion") == "2"

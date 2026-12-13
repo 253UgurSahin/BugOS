@@ -171,7 +171,7 @@ QString Instellingen::desktopNaam(const QString &pad) const
     return KdeBestand::appUitBestand(pad).naam;
 }
 
-QString Instellingen::achtergrondBeeld(bool donker) const
+QString Instellingen::achtergrondBeeld(bool donker, bool zwart) const
 {
     const QString standaard = qEnvironmentVariable("BUGOS_ACHTERGROND_PAKKET", QStringLiteral("/usr/share/wallpapers/bugos"));
     QString pad = lees(QStringLiteral("achtergrond")).section(QLatin1Char('\n'), 0, 0).trimmed();
@@ -180,11 +180,24 @@ QString Instellingen::achtergrondBeeld(bool donker) const
     if (pad.isEmpty() || !QFileInfo::exists(pad))
         pad = standaard;
     const QFileInfo info(pad);
-    if (info.isFile())
+    // True black only for BugOS's own package (compared without symlinks: /home and /var/home are the same place).
+    const QString standaardEcht = QFileInfo(standaard).canonicalFilePath();
+    const bool zwartBeeld = donker && zwart && !standaardEcht.isEmpty();
+    if (info.isFile()) {
+        // "Dot (dark)" picked in Settings: the picture of the same size from the true-black set, when there is one.
+        if (zwartBeeld && info.dir().dirName() == QLatin1String("images_dark")
+            && QFileInfo(info.dir().absoluteFilePath(QStringLiteral("../.."))).canonicalFilePath() == standaardEcht) {
+            const QFileInfo zwartBestand(standaardEcht + QStringLiteral("/contents/images_black/") + info.fileName());
+            if (zwartBestand.isFile())
+                return zwartBestand.absoluteFilePath();
+        }
         return info.absoluteFilePath();
+    }
     if (!info.isDir())
         return QString();
     QStringList mappen;
+    if (zwartBeeld && info.canonicalFilePath() == standaardEcht)
+        mappen << pad + QStringLiteral("/contents/images_black");
     if (donker)
         mappen << pad + QStringLiteral("/contents/images_dark");
     mappen << pad + QStringLiteral("/contents/images");

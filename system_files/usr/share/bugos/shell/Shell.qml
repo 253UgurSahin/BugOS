@@ -10,7 +10,7 @@
 //   meldingen     lijst (de kaartjes), sluit(id), actie(id, sleutel): de meldingendienst org.freedesktop.Notifications
 //                 (ook de meldingen van Flatpak-apps via het meldingenportaal); stil en stilDoor (even stil: een app
 //                 deelt je scherm), eigenMelding(kop, tekst, icoon)
-//   instellingen  lees(naam), bewaar(naam, tekst), veranderd(naam), achtergrondBeeld(donker), bureaubladMap
+//   instellingen  lees(naam), bewaar(naam, tekst), veranderd(naam), achtergrondBeeld(donker, zwart), bureaubladMap
 //   systeemvak    een lijst (titel, icoon, status, uitleg, heeftMenu) met activeer/menu/menuKlik/contextMenu/...
 //   osd           icoon, tekst, waarde (-1: alleen tekst), maximum en het sein getoond(): volume, helderheid, ...
 //   schermkeuze   de seinen tonen() en verbergen(): Win+P (SchermKeuze.qml)
@@ -39,7 +39,11 @@ Houder {
     // Licht of donker volgt het palet van het systeem (bugos-theme zet dat; Qt werkt het meteen bij).
     readonly property SystemPalette systeemPalet: SystemPalette {}
     readonly property bool donker: systeemPalet.window.hslLightness < 0.5
-    readonly property SM.Design o: SM.Design { donker: root.donker; zwart: root.donker && systeemPalet.window.hslLightness < 0.02 }
+    // True black (OLED, Settings > Appearance): bugos-theme then applies the colour scheme BugOSBlack, whose window
+    // colour is pure black. That colour is the one source of truth for the whole shell: o.zwart gives every surface
+    // (taskbar, menus, notifications, previews, OSD) a #000000 background, and the desktop gets the black Dot.
+    readonly property bool zwart: donker && systeemPalet.window.hslLightness < 0.02
+    readonly property SM.Design o: SM.Design { donker: root.donker; zwart: root.zwart }
     readonly property real schaal: Qt.application.font.pointSize > 0
         ? Math.min(1.5, Math.max(1, Qt.application.font.pointSize / 10)) : 1
     // De taakbalk: klein, normaal (48, zoals Windows 11) of groot; de knoppen links of in het midden.
@@ -75,8 +79,12 @@ Houder {
     // ------------------------------------------------------------------------------------- instellingen
     property string browser: ""
     property var vastgezet: null         // de vastgezette apps (~/.config/bugos/taakbalk), null: de standaard
-    property string achtergrondBeeld: instellingen.achtergrondBeeld(donker)
-    onDonkerChanged: achtergrondBeeld = instellingen.achtergrondBeeld(donker)
+    property string achtergrondBeeld: instellingen.achtergrondBeeld(donker, zwart)
+    // Light, dark or true black changed: the wallpaper that goes with it. Once, after both have changed (from light
+    // straight to true black, donker and zwart change together: the dark picture is not decoded in between).
+    function kiesAchtergrond() { achtergrondBeeld = instellingen.achtergrondBeeld(donker, zwart) }
+    onDonkerChanged: Qt.callLater(kiesAchtergrond)
+    onZwartChanged: Qt.callLater(kiesAchtergrond)
 
     readonly property var launchers: {
         if (vastgezet !== null)
@@ -113,7 +121,7 @@ Houder {
             console.warn("BugOS-schil: taakbalk-instelling onleesbaar", e)
         }
         vastgezet = lijst
-        achtergrondBeeld = instellingen.achtergrondBeeld(donker)
+        achtergrondBeeld = instellingen.achtergrondBeeld(donker, zwart)
         leesTaakbalkStijl()
     }
     function leesTaakbalkStijl() {
@@ -548,7 +556,7 @@ Houder {
         Rectangle {
             anchors.fill: parent
             radius: 12
-            color: root.o.vlak
+            color: root.o.surface
             border.color: root.o.rand
             ColumnLayout {
                 id: kalender
@@ -640,7 +648,7 @@ Houder {
         Rectangle {
             anchors.fill: parent
             radius: root.o.rGroot
-            color: root.o.vlak
+            color: root.o.surface
             border.color: root.o.rand
             ColumnLayout {
                 id: centrumKolom
@@ -814,7 +822,7 @@ Houder {
         Rectangle {
             anchors.fill: parent
             radius: 8
-            color: root.o.vlak
+            color: root.o.surface
             border.color: root.o.rand
             Text {
                 id: uitlegTekst
@@ -858,7 +866,7 @@ Houder {
         Rectangle {
             anchors.fill: parent
             radius: 28
-            color: root.o.vlak
+            color: root.o.surface
             border.color: root.o.rand
             RowLayout {
                 anchors.fill: parent

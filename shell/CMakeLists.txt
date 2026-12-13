@@ -52,4 +52,7 @@ if(BUGOS_TESTS)
     add_executable(meldingen-test test/meldingen_test.cpp src/meldingen.cpp src/meldingregels.cpp src/kdebestand.cpp
         src/plaatjes.cpp src/portaal.cpp)
     target_link_libraries(meldingen-test PRIVATE Qt6::Core Qt6::Gui Qt6::DBus)
+    # The wallpaper choice: light, dark and true black (the black Dot only for BugOS's own wallpaper).
+    add_executable(instellingen-test test/instellingen_test.cpp src/instellingen.cpp src/kdebestand.cpp)
+    target_link_libraries(instellingen-test PRIVATE Qt6::Core Qt6::Gui)
 endif()

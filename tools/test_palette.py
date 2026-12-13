@@ -131,6 +131,9 @@ for plasmoid in ("org.bugos.startmenu", "org.bugos.quickmenu"):
     d = (SYSTEM / f"usr/share/plasma/plasmoids/{plasmoid}/contents/ui/Design.qml").read_text(encoding="utf-8")
     check("property bool zwart" in d and 'achter: donker ? (zwart ? "#000000"' in d,
           f"{plasmoid}: Design.qml knows true black")
+    # The surface of what bugos-shell draws straight on the desktop: pure black with true black, a card otherwise.
+    check(f'surface: donker ? (zwart ? "#000000" : "{kleuren_voor("donker")["vlak"]}") : "{kleuren_voor("licht")["vlak"]}"' in d,
+          f"{plasmoid}: Design.qml has a surface colour: #000000 with true black, the card colour (vlak) otherwise")
 for qml, naam in ((SYSTEM / "usr/share/bugos/shell/Shell.qml", "the desktop shell"),
                   (SYSTEM / "usr/share/plasma/plasmoids/org.bugos.startmenu/contents/ui/StartMenu.qml", "start menu"),
                   (SYSTEM / "usr/share/plasma/plasmoids/org.bugos.quickmenu/contents/ui/QuickMenu.qml", "quick menu")):
@@ -145,9 +148,19 @@ check(bugos_ui.DONKER and bugos_ui.ZWART_AAN and bugos_ui.K["achter"] == "#00000
       "BUGOS_THEMA=zwart: a BugOS app is dark with pure black")
 check(app.palette().window().color().name() == "#000000", "the Qt palette follows (window #000000)")
 os.environ.pop("BUGOS_THEMA")
+# The wallpaper in the apps (Welcome, the hero cards): the true-black Dot with true black, unless a preview asks for
+# light or dark itself.
+_dot = "/usr/share/wallpapers/bugos/contents/{thema}/3840x2160.jpg"
+os.environ["BUGOS_ACHTERGROND"] = str(SYSTEM) + _dot
+check(bugos_ui.achtergrond_pad() == str(SYSTEM) + _dot.format(thema="images_black")
+      and bugos_ui.achtergrond_pad(True) == str(SYSTEM) + _dot.format(thema="images_dark"),
+      f"true black: the apps show the true-black Dot; a dark preview stays dark ({bugos_ui.achtergrond_pad()})")
 bugos_ui.zet_thema(True, app, zwart=False)
 check(bugos_ui.K["achter"] == kleuren_voor("donker")["achter"] and not bugos_ui.ZWART_AAN,
       "zet_thema(zwart=False): back to dark while open")
+check(bugos_ui.achtergrond_pad() == str(SYSTEM) + _dot.format(thema="images_dark"),
+      f"plain dark: the apps show the dark Dot, as before ({bugos_ui.achtergrond_pad()})")
+os.environ.pop("BUGOS_ACHTERGROND")
 bugos_ui.zet_thema(True, app, zwart=True)
 check(bugos_ui.K["achter"] == "#000000", "zet_thema(zwart=True): true black while open")
 bugos_ui.zet_thema(False, app)

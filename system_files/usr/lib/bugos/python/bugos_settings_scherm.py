@@ -1155,8 +1155,10 @@ class UiterlijkPagina(Schakelaars, Blad):
         # in light the choice is kept for the next time you pick dark.
         self.zwart = schuifje(False, self.zet_zwart)
         self.zwart_rij = Rij("maan", t("Echt zwart (OLED)", "True black (OLED)"),
-                             t("In donker: een helemaal zwarte achtergrond. Mooist op een OLED-scherm, en zuiniger.",
-                               "In dark: a fully black background. Looks best on an OLED screen, and saves power there."),
+                             t("In donker: alles helemaal zwart, ook de taakbalk, de menu's en de BugOS-achtergrond "
+                               "(je eigen foto blijft). Mooist op een OLED-scherm, en zuiniger.",
+                               "In dark: everything fully black, also the taskbar, the menus and the BugOS wallpaper "
+                               "(your own photo stays). Looks best on an OLED screen, and saves power there."),
                              self.zwart)
         thema_kaart.lay.addWidget(self.zwart_rij)
         self.lay.addWidget(thema_kaart)

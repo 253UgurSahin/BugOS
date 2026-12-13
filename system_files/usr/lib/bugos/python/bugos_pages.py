@@ -246,12 +246,18 @@ def merk_label(maat: int = 28, met_tekst: bool = True) -> QWidget:
 
 
 def achtergrond_pad(donker: bool | None = None) -> str:
-    """Pad naar de BugOS-achtergrond 'Stip' (licht of donker)."""
+    """Pad naar de BugOS-achtergrond 'Stip' (licht of donker).
+
+    Without `donker` (the theme that is on now) and with true black on: the true-black Dot (images_black), when it is
+    there. A light or dark preview (donker given) keeps the light or dark one."""
     d = bugos_ui.DONKER if donker is None else donker
+    mappen = ["images_dark" if d else "images"]
+    if donker is None and d and bugos_ui.ZWART_AAN:
+        mappen.insert(0, "images_black")
     eigen = os.environ.get("BUGOS_ACHTERGROND")
-    if eigen:
-        return eigen.replace("{thema}", "images_dark" if d else "images")
-    return f"/usr/share/wallpapers/bugos/contents/{'images_dark' if d else 'images'}/3840x2160.jpg"
+    paden = [eigen.replace("{thema}", m) if eigen else f"/usr/share/wallpapers/bugos/contents/{m}/3840x2160.jpg"
+             for m in mappen]
+    return next((p for p in paden[:-1] if os.path.isfile(p)), paden[-1])
 
 
 _ACHTERGROND: dict[tuple[str, int], QImage] = {}

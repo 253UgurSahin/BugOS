@@ -212,7 +212,10 @@ KWin.SceneEffect {
         }
         Rectangle {
             anchors.fill: parent
-            color: "#0B0C10"
+            objectName: "overviewDim"
+            // True black (OLED, Settings > Appearance): the colour scheme BugOSBlack makes Kirigami's window colour
+            // pure black. Then dim with pure black too, so the black wallpaper stays #000000 (this tint would lift it).
+            color: Kirigami.Theme.backgroundColor.hslLightness < 0.02 ? "#000000" : "#0B0C10"
             opacity: 0.55
         }
         // A click next to the windows closes the overview.
