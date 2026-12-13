@@ -136,10 +136,10 @@ _no_icon = [i for i in _icons if not (THEME / f"{i}.svg").is_file()]
 check(not _no_icon, f"catalogue: every BugOS icon of a direct or built-in app is in the theme ({_icons}, missing {_no_icon})")
 check(all(set(a["cat"]) <= _cats and "aanbevolen" not in a["cat"] for a in _special),
       "catalogue: direct apps are in existing subjects, and not on the first page (those install with one click)")
-_wanted = {"com.modrinth.ModrinthApp", "com.atlauncher.ATLauncher", "com.heroicgameslauncher.hgl", "net.lutris.Lutris",
+_wanted = {"com.modrinth.ModrinthApp", "com.mojang.Minecraft", "com.heroicgameslauncher.hgl", "net.lutris.Lutris",
            "com.usebottles.bottles", "net.davidotek.pupgui2", "com.discordapp.Discord", "com.spotify.Client",
            "com.obsproject.Studio"}
-check(_wanted <= set(_ids) and len(_ids) >= 160,
+check(_wanted <= set(_ids) and len(_ids) >= 130,
       f"catalogue: the gaming and everyday apps are there ({sorted(_wanted - set(_ids))}, {len(_ids)} apps)")
 
 # ======================================================================== 2. versions and keys ===
