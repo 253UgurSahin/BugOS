@@ -198,10 +198,10 @@ w.show()
 QTest.qWait(50)
 klopt(w.tabs.count() == 2 and [b.naam() for b in w.bladen()] == ["windows.txt", "lijst.txt"],
       "twee bestanden bij het starten: twee tabbladen (geen leeg 'Naamloos' erbij)")
-klopt(w.windowTitle() == "lijst.txt - Teksteditor", f"de venstertitel ({w.windowTitle()})")
+klopt(w.windowTitle() == "lijst.txt", f"the window title is the document name, without the app name ({w.windowTitle()})")
 w.tabs.setCurrentIndex(0)
 b1 = w.blad()
-klopt(b1.regeleinde == "\r\n" and w.einde_knop.text() == "CRLF" and w.codering_knop.text() == "UTF-8",
+klopt(b1.regeleinde == "\r\n" and w.einde_knop.text() == "Windows (CRLF)" and w.codering_knop.text() == "UTF-8",
       "onderin: Windows-regeleinden en UTF-8")
 klopt(w.plek.text() == "Regel 1, kolom 1" and w.tekens.text() == "21 tekens", f"onderin: {w.plek.text()}, {w.tekens.text()}")
 
@@ -225,13 +225,16 @@ klopt(not b1.document().isModified() and not w.windowTitle().startswith("•")
       and not w.tab_heeft_stip(0) and w.bewaard.isVisible()
       and "Opgeslagen" in w.bewaard.text(), "na bewaren: geen stip meer, en even 'Opgeslagen'")
 klopt(w.a_ongedaan.isEnabled() and not w.a_opnieuw.isEnabled(), "na typen: 'Ongedaan maken' kan, 'Opnieuw' nog niet")
-klopt(w.tabs.tabButton(0, QTabBar.ButtonPosition.RightSide) is not None
-      and w.tabs.tabButton(1, QTabBar.ButtonPosition.RightSide) is None, "the × only on the current tab")
-klopt(not w.findChildren(QMenuBar) and w.k_menu.isVisible(), "no menu bar: one ≡ button")
+_k0, _k1 = (w.tabs.tabButton(i, QTabBar.ButtonPosition.RightSide) for i in (0, 1))
+klopt(isinstance(_k0, ed.TabKnop) and isinstance(_k1, ed.TabKnop) and _k0.kruis and not _k1.kruis and not _k1.stip,
+      "every tab has its × button; it shows on the current tab, the others stay quiet")
+klopt(w.findChildren(QMenuBar) == [w.menubalk] and not w.menubalk.isNativeMenuBar()
+      and [m.title().replace("&", "") for m in (w.m_bestand, w.m_bewerken, w.m_beeld)] == ["Bestand", "Bewerken", "Beeld"]
+      and w.menubalk.isVisible(), "a classic menu bar like Notepad: File, Edit, View")
 klopt(w.inst["modus"] == "auto" and not w.uitgebreid(b1) and b1.eenvoudig and not b1.kantlijn.isVisible()
       and b1.viewportMargins().left() == 0 and not w.verkenner.isVisible() and not w.k_vergelijk.isVisible()
-      and not w.taal_knop.isVisible() and not w.einde_knop.isVisible() and w.zoom_knop.isVisible(),
-      "simple mode for a .txt: no line numbers, no explorer, no compare button, a short status line")
+      and not w.taal_knop.isVisible() and w.einde_knop.isVisible() and w.zoom_knop.isVisible(),
+      "simple mode for a .txt: no line numbers, no explorer, no compare button; line endings in the status bar")
 w.zet_modus("uitgebreid")
 klopt(w.uitgebreid(b1) and not b1.eenvoudig and w.k_vergelijk.isVisible() and w.taal_knop.isVisible()
       and w.stap_knop.text() == "Spaties: 4" and ed.lees_instellingen()["modus"] == "uitgebreid"
@@ -326,7 +329,8 @@ w.a_terugloop.setChecked(True)
 ed.INSTELLINGEN.write_text('{"zoom": true, "terugloop": "ja", "statusbalk": false}')
 klopt(ed.lees_instellingen() == {"terugloop": True, "vaste_breedte": False, "zoom": 100, "statusbalk": False,
                                  "regelnummers": True, "minikaart": True, "zijbalk": True, "map": "",
-                                 "modus": "auto"},
+                                 "modus": "auto", "open_in": "tab", "on_start": "continue", "font_family": "",
+                                 "font_style": "", "font_size": 0, "recent": []},
       "rare instellingen: de gewone waarden")
 ed.INSTELLINGEN.write_text('{"zoom": 9000}')
 klopt(ed.lees_instellingen()["zoom"] == 500, "een te grote zoom in het bestand: 500 %")
@@ -395,13 +399,16 @@ QTest.keyClick(w, Qt.Key.Key_W, Qt.KeyboardModifier.ControlModifier)
 klopt(w.tabs.count() == aantal - 1, "'Niet opslaan': het tabblad gaat dicht")
 b2.moveCursor(b2.textCursor().MoveOperation.Start)
 b2.insertPlainText("x")
-antwoord[0] = QDialog.DialogCode.Rejected
+gevraagd: list[str] = []
+ed.BewaarVraag.exec = lambda self: gevraagd.append("vraag") or QDialog.DialogCode.Rejected
 w.close()
-klopt(w.isVisible(), "het venster sluiten met wijzigingen, en Annuleren: het blijft open")
-antwoord[0] = QDialog.DialogCode.Accepted
-w.close()
-klopt(not w.isVisible() and (docs / "lijst.txt").read_text() == "xappel\npeer\nAppel\nkers appel\n",
-      f"het venster sluiten en Opslaan: bewaard en dicht ({(docs / 'lijst.txt').read_text()!r})")
+klopt(not w.isVisible() and not gevraagd and (docs / "lijst.txt").read_text() == "appel\npeer\nAppel\nkers appel\n",
+      f"closing the window with changes: no question, and the file itself is not touched ({gevraagd})")
+_sessie = ed.ts.read_session(ed.keeper().folder)
+_lijst = [tab for tab in _sessie[0]["tabs"] if tab["path"] == str(docs / "lijst.txt")] if _sessie else []
+klopt(len(_sessie) == 1 and _lijst and _lijst[0]["modified"] and _lijst[0]["buffer"]
+      and ed.ts.read_buffer(ed.keeper().folder, _lijst[0]["id"]) == "xappel\npeer\nAppel\nkers appel\n",
+      "the unsaved change is kept in the session instead")
 
 # Print: the BugOS Print window (here a stand-in that picks Save as PDF), then the text as a PDF.
 import bugos_print as bp  # noqa: E402
@@ -503,6 +510,348 @@ w2.show()
 klopt(w2.tabs.count() == 1, "zonder bestand: één leeg blad")
 w2.sluit_tab(0)
 klopt(not w2.isVisible(), "het laatste tabblad sluiten: het venster gaat dicht")
+
+# ------------------------------------------------------------------------------------------------ like Notepad
+# The layout and the menus of Notepad on Windows 11 (December 2026): tabs, the menu bar File / Edit / View, the
+# status bar, and the session: type without saving, everything comes back.
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+ts = ed.ts
+# A session folder of its own for these checks (the windows above wrote theirs in the test home).
+os.environ["XDG_DATA_HOME"] = str(TMP / "data")
+ed.keeper().folder = ts.session_dir()
+klopt(ed.keeper().folder == TMP / "data" / "bugos" / "teksteditor" / "session",
+      "the session lives in ~/.local/share/bugos/teksteditor/session (XDG_DATA_HOME)")
+gevraagd.clear()
+ed.BewaarVraag.exec = lambda self: gevraagd.append(self.windowTitle()) or ed.BewaarVraag.NIET
+
+n1 = ed.Teksteditor([])
+n1.resize(900, 600)
+n1.show()
+QTest.qWait(30)
+klopt(QApplication.desktopFileName().startswith("bugos-teksteditor"),
+      f"the app's desktop file name is set, so the title bar and taskbar show its icon ({QApplication.desktopFileName()})")
+klopt(n1.windowTitle() == "Naamloos" and " - " not in n1.windowTitle(),
+      f"an empty Untitled tab: the title is just the name ({n1.windowTitle()})")
+
+# Menus and shortcuts.
+_alles = {}
+for _menu, _a in n1._acties:
+    for _k in _a.shortcuts():
+        _alles[_k.toString()] = _a.text()
+_nodig = ["Ctrl+N", "Ctrl+Shift+N", "Ctrl+O", "Ctrl+S", "Ctrl+Shift+S", "Ctrl+Alt+S", "Ctrl+P", "Ctrl+W",
+          "Ctrl+Shift+W", "Ctrl+Z", "Ctrl+Y", "Ctrl+X", "Ctrl+C", "Ctrl+V", "Del", "Ctrl+F", "F3", "Shift+F3", "Ctrl+H",
+          "Ctrl+G", "Ctrl+A", "F5", "Ctrl++", "Ctrl+-", "Ctrl+0", "Ctrl+,"]
+klopt(all(k in _alles for k in _nodig), f"every Notepad shortcut is there ({[k for k in _nodig if k not in _alles]})")
+
+
+def _teksten(menu) -> list[str]:
+    return [a.text().replace("&", "") for a in menu.actions() if not a.isSeparator()]
+
+
+klopt(all(x in _teksten(n1.m_bestand) for x in ("Nieuw tabblad", "Nieuw venster", "Openen…", "Recente bestanden",
+                                                  "Opslaan", "Opslaan als…", "Alles opslaan", "Afdrukken…",
+                                                  "Tabblad sluiten", "Venster sluiten", "Afsluiten")),
+      f"File: new tab and window, open, recent, save, save as, save all, print, close tab/window, exit "
+      f"({_teksten(n1.m_bestand)})")
+klopt(all(x in _teksten(n1.m_bewerken) for x in ("Ongedaan maken", "Opnieuw", "Knippen", "Kopiëren", "Plakken",
+                                                    "Verwijderen", "Zoeken…", "Volgende zoeken", "Vorige zoeken",
+                                                    "Vervangen…", "Ga naar regel…", "Alles selecteren",
+                                                    "Tijd en datum", "Lettertype…")),
+      f"Edit: undo/redo, cut/copy/paste/delete, find (next, previous), replace, go to, select all, time/date, font "
+      f"({_teksten(n1.m_bewerken)})")
+_beeld = _teksten(n1.m_beeld)
+klopt(all(x in _beeld for x in ("Zoomen", "Statusbalk", "Lange regels afbreken", "Vergelijken met…",
+                                 "Instellingen…")) and n1.k_instellingen.isVisible(),
+      f"View: zoom, status bar, word wrap, and the code extras; the gear for Settings ({_beeld})")
+
+# The status bar: line and column, the selection, the line endings and the encoding.
+b = n1.blad()
+QTest.keyClicks(b, "abc")
+QTest.keyClick(b, Qt.Key.Key_Return)
+QTest.keyClicks(b, "defg")
+klopt(n1.plek.text() == "Regel 2, kolom 5" and n1.tekens.text() == "8 tekens",
+      f"the status bar: line 2, column 5, 8 characters ({n1.plek.text()}, {n1.tekens.text()})")
+QTest.keyClick(b, Qt.Key.Key_Left, Qt.KeyboardModifier.ShiftModifier)
+QTest.keyClick(b, Qt.Key.Key_Left, Qt.KeyboardModifier.ShiftModifier)
+klopt(n1.tekens.text() == "2 van 8 tekens" and n1.plek.text() == "Regel 2, kolom 3",
+      f"with a selection: '2 of 8 characters' ({n1.tekens.text()})")
+klopt(n1.einde_knop.text() == "Unix (LF)" and n1.einde_knop.isVisible() and n1.codering_knop.text() == "UTF-8",
+      f"a new tab: Unix (LF) and UTF-8 ({n1.einde_knop.text()}, {n1.codering_knop.text()})")
+next(a for a in n1.einde_menu.actions() if a.data() == "\r\n").trigger()
+klopt(n1.einde_knop.text() == "Windows (CRLF)" and b.regeleinde == "\r\n", "line endings: switch to Windows (CRLF)")
+next(a for a in n1.codering_menu.actions() if a.data() == "utf-16-le").trigger()
+klopt(n1.codering_knop.text() == "UTF-16 LE", f"encoding: switch to UTF-16 LE ({n1.codering_knop.text()})")
+klopt(n1._schrijf(b, docs / "eol.txt") and (docs / "eol.txt").read_bytes() == b"\xff\xfe" + "abc\r\ndefg".encode("utf-16-le"),
+      "saved with the chosen line endings and encoding")
+next(a for a in n1.einde_menu.actions() if a.data() == "\n").trigger()
+next(a for a in n1.codering_menu.actions() if a.data() == "utf-8").trigger()
+klopt(n1.einde_knop.text() == "Unix (LF)" and b.document().isModified(), "and back to Unix (LF): a change to save")
+n1.opslaan(b)
+klopt((docs / "eol.txt").read_bytes() == b"abc\ndefg", "saved again as UTF-8 with Unix line endings")
+klopt(n1.inst["recent"][:1] == [str(docs / "eol.txt")] and ed.lees_instellingen()["recent"][:1] == [str(docs / "eol.txt")],
+      "File > Recent files: the file you saved is at the top, and remembered")
+n1._recent_bij()
+klopt(n1.recent_menu.actions()[0].text().startswith("eol.txt"), "the recent files menu shows it")
+
+# Delete (Del): once, not twice (the action and the text both).
+c = b.textCursor()
+c.setPosition(0)
+b.setTextCursor(c)
+QTest.keyClick(b, Qt.Key.Key_Delete)
+klopt(b.tekst() == "bc\ndefg", f"Del removes one letter ({b.tekst()!r})")
+n1.verwijder()
+klopt(b.tekst() == "c\ndefg", "Edit > Delete removes the letter after the cursor")
+b.undo()
+b.undo()
+
+# Go to line.
+b.setPlainText("een\ntwee\ndrie\nvier\n")
+ed.vraag_tekst = lambda *_a, **_k: "3"
+n1.ga_naar()
+klopt(b.textCursor().blockNumber() == 2 and n1.plek.text() == "Regel 3, kolom 1", "Go to line (Ctrl+G): line 3")
+ed.vraag_tekst = lambda *_a, **_k: "999"
+n1.ga_naar()
+klopt(b.textCursor().blockNumber() == 4, "Go to line past the end: the last line")
+
+# Find with wrap around off, and replace with match case and whole word.
+b.setPlainText("kat Kat kater kat")
+n1.zoek_open(True)
+n1.zoekbalk.teruglopen.setChecked(False)
+n1.zoekbalk.veld.setText("kat")
+n1.zoek(vanaf=0)
+n1.zoek()
+n1.zoek()
+n1.zoek()
+_verder = n1.zoek()
+klopt(not _verder and n1.zoekbalk.teller.text() == "Einde bereikt" and b.textCursor().selectionStart() == 14,
+      f"wrap around off: at the end it stops and says so ({n1.zoekbalk.teller.text()})")
+n1.zoekbalk.teruglopen.setChecked(True)
+klopt(n1.zoek() and b.textCursor().selectionStart() == 0, "wrap around on: from the beginning again")
+n1.zoekbalk.hoofdletters.setChecked(True)
+n1.zoekbalk.heel_woord.setChecked(True)
+n1.zoekbalk.door.setText("hond")
+klopt(n1.vervang_alles() == 2 and b.tekst() == "hond Kat kater hond", f"replace all, match case and whole word ({b.tekst()!r})")
+n1.zoekbalk.hoofdletters.setChecked(False)
+n1.zoekbalk.heel_woord.setChecked(False)
+n1.zoek_dicht()
+
+# Zoom: Ctrl+plus, Ctrl+wheel, Ctrl+0.
+n1.activateWindow()
+QTest.qWaitForWindowActive(n1)
+QTest.keyClick(b, Qt.Key.Key_Equal, Qt.KeyboardModifier.ControlModifier)
+klopt(n1.inst["zoom"] == 110 and n1.zoom_knop.text() == "110 %", f"Ctrl+= zooms in ({n1.zoom_knop.text()})")
+b.zoom_vraag.emit(10)
+klopt(n1.inst["zoom"] == 120, "Ctrl+wheel zooms in too")
+_px = b.font().pixelSize()
+QTest.keyClick(b, Qt.Key.Key_0, Qt.KeyboardModifier.ControlModifier)
+klopt(n1.inst["zoom"] == 100 and b.font().pixelSize() < _px, "Ctrl+0: back to 100 %")
+
+# Word wrap, remembered.
+n1.a_terugloop.setChecked(False)
+klopt(b.lineWrapMode() == b.LineWrapMode.NoWrap and ed.lees_instellingen()["terugloop"] is False,
+      "View > Word wrap off: right away, and remembered")
+n1.a_terugloop.setChecked(True)
+
+# Font: family, style and size, for every tab, remembered.
+n1.zet_lettertype("", "", 20)
+klopt(b.font().pixelSize() == round(ed.bugos_ui.px(20 * 4 / 3)) and ed.lees_instellingen()["font_size"] == 20,
+      f"Edit > Font: 20 pt, remembered ({b.font().pixelSize()} px)")
+_mono = "JetBrains Mono" if "JetBrains Mono" in ed.QFontDatabase.families() else ed.mono_letter().family()
+n1.zet_lettertype(_mono, "", 12)
+klopt(b.font().family() == _mono and ed.lees_instellingen()["font_family"] == _mono,
+      f"another family: {b.font().family()}")
+n1.zet_lettertype("", "", 11)
+klopt(ed.lees_instellingen()["font_size"] == 0 and ed.lees_instellingen()["font_family"] == "",
+      "Default: back to the BugOS letter (nothing special kept)")
+import bugos_teksteditor_dialogs as td  # noqa: E402
+_fd = td.FontDialog(n1, "", "", 0, "Inter")
+_fd.show()
+_fd.size.setCurrentText("14")
+klopt(_fd.chosen() == ("", "", 14) and _fd.sample.font().pixelSize() == round(ed.bugos_ui.px(14 * 4 / 3)),
+      "the Font window: the example follows the size you pick")
+_fd.close()
+
+# Settings: opening files in a new window, what happens at start.
+_sd = n1.instellingen_dialoog()
+_sd.open_in.gekozen.emit(1)
+klopt(ed.lees_instellingen()["open_in"] == "window" and n1.inst["open_in"] == "window",
+      "Settings > Opening files: a new window (remembered)")
+_voor = len(ed.keeper().windows)
+(docs / "van-bestanden.txt").write_text("hoi\n")
+n1.tweede_start([str(docs / "van-bestanden.txt")])
+_n2 = ed.keeper().windows[-1]
+klopt(len(ed.keeper().windows) == _voor + 1 and _n2 is not n1 and _n2.blad().naam() == "van-bestanden.txt"
+      and n1.tabs.count() == 1, "a file opened from Files then gets its own window")
+_n2.close()
+klopt(not _n2.isVisible() and _n2 not in ed.keeper().windows, "closing that window (no changes): it leaves the session")
+_sd.open_in.gekozen.emit(0)
+klopt(ed.lees_instellingen()["open_in"] == "tab", "and back to a new tab")
+_sd.wrap.setChecked(False)
+klopt(not n1.inst["terugloop"] and not n1.a_terugloop.isChecked(), "Settings > Word wrap is the same switch as View")
+_sd.wrap.setChecked(True)
+
+# ------------------------------------------------------------------------------------------------ the session
+u = n1.nieuw()
+b.document().setModified(False)
+n1.sluit_blad(b)
+u.insertPlainText("Boodschappen\n- melk")       # an Untitled tab you never saved
+(docs / "notities.txt").write_text("regel een\nregel twee\n")
+bn = n1.open_bestand(docs / "notities.txt")
+c = bn.textCursor()
+c.movePosition(c.MoveOperation.End)
+bn.setTextCursor(c)
+bn.insertPlainText("regel drie (niet bewaard)\n")
+c = bn.textCursor()
+c.setPosition(4)
+c.setPosition(9, c.MoveMode.KeepAnchor)
+bn.setTextCursor(c)
+QTest.qWait(ed.SESSION_DELAY + 400)              # (typing stopped: within a second or two it is on disk)
+_s = ts.read_session(ed.keeper().folder)
+klopt(len(_s) == 1 and len(_s[0]["tabs"]) == 2 and all(tab["buffer"] for tab in _s[0]["tabs"])
+      and ts.read_buffer(ed.keeper().folder, _s[0]["tabs"][0]["id"]) == "Boodschappen\n- melk",
+      f"a second after typing stops, the session is on disk (a crash loses nothing) ({_s})")
+klopt(stat.S_IMODE(os.stat(ed.keeper().folder).st_mode) == 0o700
+      and not [p for p in ed.keeper().folder.iterdir() if p.name.endswith(".tmp")],
+      "the session folder is only yours, and no half-written files are left")
+klopt((docs / "notities.txt").read_text() == "regel een\nregel twee\n", "the real file is not touched")
+
+gevraagd.clear()
+n1.close()
+klopt(not n1.isVisible() and not gevraagd, f"closing the window: no question at all ({gevraagd})")
+r = ed.open_windows([])
+r1 = r[0]
+r1.show()
+QTest.qWait(30)
+rb = r1.bladen()
+klopt(len(r) == 1 and [x.naam() for x in rb] == ["Naamloos", "notities.txt"] and r1.blad() is rb[1],
+      f"reopening: both tabs are back, in order, with the same tab active ({[x.naam() for x in rb]})")
+klopt(rb[0].tekst() == "Boodschappen\n- melk" and rb[0].document().isModified() and r1.tab_heeft_stip(0),
+      "the unsaved Untitled tab is back, still unsaved (the dot)")
+klopt(rb[1].tekst() == "regel een\nregel twee\nregel drie (niet bewaard)\n" and rb[1].document().isModified()
+      and rb[1].pad == docs / "notities.txt" and (docs / "notities.txt").read_text() == "regel een\nregel twee\n",
+      "the unsaved change to a saved file is back, and the file on disk is still the old one")
+_c = rb[1].textCursor()
+klopt((_c.anchor(), _c.position()) == (4, 9) and r1.windowTitle() == "• notities.txt",
+      f"the cursor and selection are back too; the title shows the dot ({_c.anchor()}, {_c.position()}, "
+      f"{r1.windowTitle()})")
+klopt(rb[0].regeleinde == "\n" and rb[0].codering == "utf-8" and not r1.banner_rand.isVisible(),
+      "line endings and encoding come back; nothing changed on disk, so no bar")
+
+# Closing a tab with changes still asks (like Notepad); closing the window does not.
+r1.tabs.setCurrentIndex(0)
+gevraagd.clear()
+ed.BewaarVraag.exec = lambda self: gevraagd.append(self.windowTitle()) or QDialog.DialogCode.Rejected
+r1.sluit_tab(0)
+klopt(gevraagd and r1.tabs.count() == 2, f"closing a tab with changes asks (Cancel keeps it) ({gevraagd})")
+ed.BewaarVraag.exec = lambda self: gevraagd.append(self.windowTitle()) or ed.BewaarVraag.NIET
+
+# Changed on disk since: reload or keep mine.
+r1.close()
+(docs / "notities.txt").write_text("door een ander programma\n")
+r1 = ed.open_windows([])[0]
+r1.show()
+QTest.qWait(30)
+rb = r1.bladen()
+klopt(r1.blad() is rb[0] and not r1.banner_rand.isVisible(), "the tab that was active comes back active")
+r1.tabs.setCurrentIndex(1)
+klopt(rb[1].buiten_veranderd and r1.banner_rand.isVisible()
+      and "regel drie" in rb[1].tekst() and "ander programma" in r1.banner.tekst.text(),
+      "the file changed on disk since: your text stays, with a bar: reload or keep yours")
+r1.negeer_buiten()
+klopt(not r1.banner_rand.isVisible() and rb[1].document().isModified(), "Keep my version")
+
+# Removed from disk since (and while open).
+r1.close()
+(docs / "notities.txt").unlink()
+r1 = ed.open_windows([])[0]
+r1.show()
+QTest.qWait(30)
+rb = r1.bladen()
+r1.tabs.setCurrentIndex(1)
+klopt(rb[1].buiten_weg and r1.banner_rand.isVisible() and r1.herlaad.text() == "Opslaan"
+      and "regel drie" in rb[1].tekst(), "the file is gone: your text stays, and the bar offers Save")
+(docs / "weg.txt").write_text("even hier\n")
+bw = r1.open_bestand(docs / "weg.txt")
+(docs / "weg.txt").unlink()
+r1._bekijk_buiten(str(docs / "weg.txt"))
+klopt(bw.buiten_weg and bw.document().isModified() and r1.banner_rand.isVisible() and bw.tekst() == "even hier\n",
+      "removed while open: kept as an unsaved change, with the bar")
+r1.herlaad_buiten()
+klopt((docs / "weg.txt").read_text() == "even hier\n" and not bw.buiten_weg and not r1.banner_rand.isVisible(),
+      "Save in the bar writes it back")
+
+# Opening a file that is already open switches to its tab.
+r1.tabs.setCurrentIndex(0)
+_aantal = r1.tabs.count()
+r1.open_paden([str(docs / "weg.txt")])
+klopt(r1.tabs.count() == _aantal and r1.blad() is bw, "opening a file that is already in a tab: to that tab")
+
+# Two windows: closing one that is not the last asks (its tabs would be lost); File > Exit keeps both.
+r2 = r1.nieuw_venster()
+r2.blad().insertPlainText("tweede venster")
+gevraagd.clear()
+ed.BewaarVraag.exec = lambda self: gevraagd.append(self.windowTitle()) or QDialog.DialogCode.Rejected
+r2.close()
+klopt(r2.isVisible() and gevraagd, "another window stays open: closing this one asks, Cancel keeps it")
+ed.BewaarVraag.exec = lambda self: gevraagd.append(self.windowTitle()) or ed.BewaarVraag.NIET
+gevraagd.clear()
+ed.keeper().quit_all()
+klopt(not r1.isVisible() and not r2.isVisible() and not gevraagd, "File > Exit: every window closes, no questions")
+_rr = ed.open_windows([])
+for _w in _rr:
+    _w.show()
+klopt(len(_rr) == 2 and _rr[1].blad().tekst() == "tweede venster" and _rr[0].tabs.count() == r1.tabs.count(),
+      f"and both windows come back ({len(_rr)})")
+for _w in _rr[1:]:
+    for _b in _w.bladen():
+        _b.document().setModified(False)
+    _w.close()
+
+# A file on the command line opens as an extra tab in the restored window.
+r1 = _rr[0]
+r1.close()
+(docs / "erbij.txt").write_text("erbij\n")
+r1 = ed.open_windows([str(docs / "erbij.txt")])[0]
+r1.show()
+klopt(r1.blad().naam() == "erbij.txt" and r1.tabs.count() == 4, "a file you open at start joins the restored tabs")
+
+# Closing the last tab closes the window, and that tab does not come back.
+for _b in r1.bladen()[:-1]:
+    r1.sluit_blad(_b)
+klopt(r1.tabs.count() == 1 and len(gevraagd) >= 2, "closing tabs with changes asks for each ('Don't save')")
+r1.sluit_tab(0)
+klopt(not r1.isVisible() and ts.read_session(ed.keeper().folder)[0]["tabs"] == [],
+      "the last tab closed: the window closes with nothing left in the session")
+r1 = ed.open_windows([])[0]
+klopt(r1.tabs.count() == 1 and r1.blad().pad is None and r1.blad().document().isEmpty(),
+      "and the next start is one empty tab")
+
+# 'Start new' in Settings: closing asks like before, and nothing comes back.
+r1._instelling_veranderd("on_start", "new")
+r1.show()
+r1.blad().insertPlainText("weg ermee")
+gevraagd.clear()
+r1.close()
+klopt(not r1.isVisible() and gevraagd and not ts.read_session(ed.keeper().folder),
+      "Start new: closing asks (Don't save), and the session is cleared")
+r1 = ed.open_windows([])[0]
+klopt(r1.tabs.count() == 1 and r1.blad().document().isEmpty(), "Start new: the next start is empty")
+r1._instelling_veranderd("on_start", "continue")
+r1.close()
+
+# A broken session file never stops the Text editor.
+(ed.keeper().folder / "session.json").write_text('{"windows": [{"tabs": [{"id": "../../etc/passwd", "buffer": true}, '
+                                                 '{"id": "abcdef0123456789", "path": 5, "buffer": true}]}]}')
+klopt(ts.read_session(ed.keeper().folder) == [{"tabs": [{"id": "abcdef0123456789", "path": None, "encoding": "utf-8",
+                                                          "eol": "\n", "modified": False, "buffer": True, "cursor": 0,
+                                                          "anchor": 0, "scroll": 0, "hscroll": 0, "stamp": None,
+                                                          "language": None, "indent": None}],
+                                                "active": 0, "size": None, "maximized": False}],
+      "a tampered session: an id with a path in it is skipped, wrong types get safe values")
+(ed.keeper().folder / "session.json").write_text("{kapot")
+klopt(ts.read_session(ed.keeper().folder) == [] and ed.open_windows([])[0].tabs.count() == 1,
+      "an unreadable session: just one empty tab")
 
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")
