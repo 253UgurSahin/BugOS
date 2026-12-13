@@ -137,12 +137,17 @@ check(bugos_ui.app_identity("bugos-windows")[1] == "bugos-exe"
 check(bugos_ui.app_identity("bugos-does-not-exist") == ("bugos-does-not-exist", "bugos-does-not-exist", ""),
       "no .desktop file: the id is the icon name (maak_app then falls back to the BugOS logo), no name")
 
+# The BugOS icon theme from the repo (CI has no BugOS installed, so no icon theme and no /usr/share/bugos/logo.svg).
+from PySide6.QtGui import QIcon  # noqa: E402
+QIcon.setThemeSearchPaths([str(THEME.parent)] + QIcon.themeSearchPaths())
+QIcon.setThemeName("BugOS")
 app = bugos_ui.maak_app("bugos-fotos", "bugos-fotos.desktop", ["bugos-fotos"])
 check(app.desktopFileName() == "bugos-fotos",
       f"maak_app: Qt gets the desktop id without '.desktop' (the Wayland app id) ({app.desktopFileName()!r})")
 check(app.property("bugos_app_name") == "Foto's", f"maak_app: the app's name from its .desktop file "
                                                   f"({app.property('bugos_app_name')!r})")
-check(not app.windowIcon().isNull(), "maak_app: the app has a window icon")
+check(not app.windowIcon().isNull() and app.windowIcon().name() == "bugos-fotos",
+      f"maak_app: the app has its own window icon ({app.windowIcon().name()!r})")
 seen: list[str] = []
 window = QWidget()
 
