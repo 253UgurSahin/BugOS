@@ -8,6 +8,11 @@
 #   bugos-updates terug    -> terug naar de vorige versie (bij problemen)
 #   bugos-updates kan-terug -> is er een versie om naar terug te gaan? (0 = ja, 3 = nee; zonder wachtwoord)
 #   bugos-updates help     -> korte uitleg voor mensen
+#   bugos-updates startup-menu aan|uit|status
+#                          -> show the start-up menu (GRUB) at every start, or keep it hidden (the default: hold Shift
+#                             or press Esc to see it). 'status' gives one word for scripts ('aan' = shown, 'uit' =
+#                             hidden; the words of Settings' switches), a sentence in a terminal. bugos-boot-menu does
+#                             the work.
 #
 # Voor scripts (Instellingen, Welkom, Hulp, bugos-updatecheck):
 #   bugos-updates status --kort  -> altijd precies één woord: 'auto' of 'hand'
@@ -301,6 +306,43 @@ status)
         echo "$MODUS"
     fi
     ;;
+startup-menu)
+    # The start-up menu (GRUB): hidden by default (bugos-boot-menu.service). 'aan' (or 'show') shows it at every start,
+    # for people who choose Windows or an older version there; 'uit' (or 'hide') hides it again.
+    MENU_HULP="${BUGOS_BOOT_MENU:-/usr/libexec/bugos-boot-menu}"
+    case "${2:-status}" in
+    aan | on | show)
+        als_beheerder "$@"
+        "$MENU_HULP" show || exit 1
+        t "Het opstartmenu staat nu bij elke start in beeld." "The start-up menu now shows at every start."
+        ;;
+    uit | off | hide)
+        als_beheerder "$@"
+        "$MENU_HULP" hide || exit 1
+        t "Het opstartmenu is nu verborgen. Houd Shift ingedrukt of druk op Esc tijdens het opstarten om het te zien." \
+            "The start-up menu is now hidden. Hold Shift or press Esc while the computer starts to see it."
+        ;;
+    status)
+        MENU="$("$MENU_HULP" status 2>/dev/null)"
+        if [ "${3:-}" = --zin ] || { [ -z "${3:-}" ] && [ -t 1 ]; }; then
+            if [ "$MENU" = shown ]; then
+                t "Het opstartmenu staat bij elke start in beeld." "The start-up menu shows at every start."
+            else
+                t "Het opstartmenu is verborgen: houd Shift ingedrukt of druk op Esc tijdens het opstarten om het te zien." \
+                    "The start-up menu is hidden: hold Shift or press Esc while the computer starts to see it."
+            fi
+        elif [ "$MENU" = shown ]; then
+            echo aan
+        else
+            echo uit
+        fi
+        ;;
+    *)
+        echo "Usage: bugos-updates startup-menu aan|uit|status" >&2
+        exit 2
+        ;;
+    esac
+    ;;
 help | -h | --help)
     # Uitleg voor mensen, in hun taal. 'mag-vanzelf' (alleen voor de update-diensten) noemen we hier niet: dat is
     # geen keuze voor de gebruiker (A-15).
@@ -311,6 +353,7 @@ help | -h | --help)
     printf '  hand     '; t "je kiest zelf wanneer; BugOS meldt een nieuwe versie" "you choose when; BugOS tells you about a new version"
     printf '  nu       '; t "nu meteen updaten" "update right now"
     printf '  terug    '; t "terug naar de vorige versie (bij problemen)" "go back to the previous version (if there are problems)"
+    printf '  startup-menu aan|uit   '; t "het opstartmenu bij elke start tonen, of verbergen (Shift of Esc toont het)" "show the start-up menu at every start, or hide it (Shift or Esc shows it)"
     t "Hetzelfde kan ook in Instellingen > Updates." "You can do the same in Settings > Updates."
     ;;
 mag-vanzelf)

@@ -1,0 +1,22 @@
+# BugOS: hide the start-up menu (GRUB) at every start; hold Shift or press Esc to see it. See
+# /usr/libexec/bugos-boot-menu. Runs at every start, but only changes something once per BugOS version (or after a
+# change in Settings > Updates, which starts it with 'bugos-updates startup-menu'): otherwise it reads a marker in
+# /var/lib/bugos and stops at once.
+[Unit]
+Description=BugOS: hide the start-up menu (hold Shift or press Esc to see it)
+Documentation=https://github.com/253UgurSahin/BugOS/blob/main/docs/PLAN.md
+ConditionKernelCommandLine=!rd.live.image
+RequiresMountsFor=/boot /var/lib
+# Never at the same time as bootupd writing to /boot.
+After=bootloader-update.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/bugos-boot-menu apply
+# Its own mount namespace: when /boot is mounted read-only, the script makes it writable only here.
+PrivateMounts=yes
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

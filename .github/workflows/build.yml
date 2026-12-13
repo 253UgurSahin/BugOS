@@ -174,6 +174,10 @@ jobs:
         run: python3 tools/test_kde_minder.py
       - name: OS-systeem testen (updates, ontwikkelaar, taal, lichte stand, game-modus, diensten; met nep-programma's)
         run: bash tools/test_os_system.sh
+      - name: Hidden start-up menu (GRUB; fake root, fake grub2-editenv/grub2-mkconfig, GRUB syntax with grub-script-check)
+        run: |
+          sudo apt-get install -y -qq grub-common >/dev/null
+          bash tools/test_boot_menu.sh
       - name: OS-instellingen testen (scherm, inloggen, wifi, printers, updates, wachtwoord, menu's; met nep-programma's)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_os_settings.py
       - name: OS-apps testen (kopiëren naar USB, wegschrijven, back-up, winkel, schermlezer, slepen; met tijdelijke mappen)
