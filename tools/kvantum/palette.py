@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from tokens import KLEUREN, MATEN, ROOD_VERLOOP, ROOD_VERLOOP_DONKER
+from tokens import MATEN, ROOD_VERLOOP, ROOD_VERLOOP_DONKER, is_donker, kleuren_voor
 
 
 #: thema -> (Kvantum-naam, kleurenschema)
-THEMAS = {"licht": ("BugOS", "BugOSLight"), "donker": ("BugOSDark", "BugOSDark")}
+THEMAS = {"licht": ("BugOS", "BugOSLight"), "donker": ("BugOSDark", "BugOSDark"),
+          # dark with true black for OLED screens (Settings > Appearance)
+          "zwart": ("BugOSBlack", "BugOSBlack")}
 
 STATEN = ("normal", "focused", "pressed", "toggled", "disabled")
 KNOP = MATEN["knop"]      # 12: knoppen, velden, menu's, tooltips
@@ -54,8 +56,10 @@ def leesbaar(kleur: str, achter: list[str], naar: str, minimum: float = 4.6) -> 
 
 def palet(thema: str) -> dict:
     """De tokens plus de paar afgeleide kleuren die Kvantum nodig heeft."""
-    k = dict(KLEUREN[thema])
-    donker = thema == "donker"
+    k = kleuren_voor(thema)
+    donker = is_donker(thema)
+    k["donker"] = donker
+    k["zwart"] = thema == "zwart"
     k["verloop"] = ROOD_VERLOOP_DONKER if donker else ROOD_VERLOOP
     k["knop_druk"] = meng(k["knop_hover"], k["tekst"], 0.10 if donker else 0.07)
     # Zachte selectie (zoals in BugOS Instellingen): rode tint, rode tekst die AA haalt.
@@ -64,10 +68,12 @@ def palet(thema: str) -> dict:
     k["selectie_tekst"] = leesbaar(k["accent"], [k["selectie"], k["selectie_alt"], k["vlak"], k["achter"]],
                                    "#FFFFFF" if donker else "#000000")
     k["link"] = leesbaar(k["accent"], [k["vlak"], k["achter"]], "#FFFFFF" if donker else "#000000")
-    # Tooltip zoals het kleurenschema: licht thema inkt met lichte tekst, donker thema omgekeerd.
-    k["tip"] = "#16171C" if not donker else "#EDEEF1"
-    k["tip_tekst"] = "#F6F5F5" if not donker else "#16171C"
-    k["tip_rand"] = k["tip"]
+    # Tooltip: light theme ink with light text. Dark: a lifted dark surface with light text and a thin edge, like
+    # the tooltips of the BugOS apps (D-16). It used to be inverted (a bright light-grey block), which flashes on an
+    # OLED screen at night.
+    k["tip"] = "#16171C" if not donker else k["knop"]
+    k["tip_tekst"] = "#F6F5F5" if not donker else k["tekst"]
+    k["tip_rand"] = k["tip"] if not donker else k["rand_sterk"]
     # Schuifbalkje: warm grijs, iets donkerder als je erop wijst (zoals QScrollBar in bugos_ui).
     k["balk"] = k["rand_sterk"]
     k["balk_hover"] = k["tekst3"]

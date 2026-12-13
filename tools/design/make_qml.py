@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from tokens import KLEUREN, LETTERS, MATEN, ROOD_VERLOOP, ROOD_VERLOOP_DONKER, SYSTEM  # noqa: E402
+from tokens import KLEUREN, LETTERS, MATEN, ROOD_VERLOOP, ROOD_VERLOOP_DONKER, SYSTEM, ZWART  # noqa: E402
 
 DOELEN = [SYSTEM / "usr/share/plasma/plasmoids" / p / "contents/ui/Design.qml"
           for p in ("org.bugos.startmenu", "org.bugos.quickmenu")]
@@ -48,14 +48,19 @@ def maak() -> str:
     r = ["// Gemaakt door tools/design/make_qml.py uit bugos_ui.py (KLEUREN, MATEN).",
          "// Niet met de hand aanpassen: verander bugos_ui.py en draai de maker opnieuw.",
          "import QtQuick", "", "QtObject {",
-         "    property bool donker: false", ""]
+         "    property bool donker: false",
+         "    // Dark with true black (OLED, Settings > Appearance): the window colour of the scheme is pure black.",
+         "    property bool zwart: false", ""]
     for k in licht:
         if k not in donker:
             continue
         a, b = licht[k], donker[k]
         if a.startswith("rgba") or b.startswith("rgba"):
             continue  # schaduwen: QML tekent die zelf niet
-        r.append(f'    readonly property color {qml_naam(k)}: donker ? "{b}" : "{a}"')
+        if k in ZWART and not ZWART[k].startswith("rgba"):
+            r.append(f'    readonly property color {qml_naam(k)}: donker ? (zwart ? "{ZWART[k]}" : "{b}") : "{a}"')
+        else:
+            r.append(f'    readonly property color {qml_naam(k)}: donker ? "{b}" : "{a}"')
     r.append(f'    readonly property color verloopBegin: donker ? "{ROOD_VERLOOP_DONKER[0]}" : "{ROOD_VERLOOP[0]}"')
     r.append(f'    readonly property color verloopEind: donker ? "{ROOD_VERLOOP_DONKER[1]}" : "{ROOD_VERLOOP[1]}"')
     r.append("")

@@ -163,6 +163,18 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
 - [ ] Does the text look neat everywhere (the Inter font)? Are there no strange or too-small letters?
 - [ ] Lock the screen (Windows key + L): do you see the Stip background?
 - [ ] BugOS Switch on Windows: is the window sharp, also when Windows is set to 125% or 150%?
+- [ ] The mouse pointer is the BugOS one (ink with a white outline) everywhere: on the desktop, in Firefox, in a
+      GTK app, in a Windows program, on the sign-in screen and on the lock screen. Hover a link (hand), a text field
+      (I-beam) and a window edge (resize arrows); start an app and watch the red busy ring turn smoothly
+- [ ] Shake the mouse quickly: the pointer grows for a moment and stays sharp. Settings > Easier to see > Bigger
+      pointer: it gets bigger everywhere, and smaller again when you turn it off
+- [ ] Dark mode: the background is deep black with cards clearly lighter, text easy to read, no blue or purple tint,
+      tooltips dark (not a bright block)
+- [ ] Settings > Display and appearance > Appearance > **True black (OLED)** in dark: the desktop, the BugOS apps, KDE
+      apps (after reopening them), the title bars and the Terminal turn pure black; turn it off and it goes back.
+      Turned on while in light: nothing changes until you pick Dark
+- [ ] Text has no red or blue edges (zoom in on a photo of the screen), also on an OLED monitor
+- [ ] Opening and closing a window fades and grows a little (not a jump), switching pages in Settings fades softly
 
 ### On real hardware (a virtual PC can't do this)
 
@@ -177,6 +189,8 @@ Write down what you see; a photo of the screen helps when something is wrong.
 - [ ] A PC with a Windows drive that uses **BitLocker**: BugOS warns you before installing, and Enter means "Stop"
 
 **Screens**
+- [ ] An OLED monitor (for example 5120x2160): in dark with True black, black areas are really off (no grey glow in a
+      dark room), and there is no colour fringe around text; the pointer is sharp at 150% and 200% scaling
 - [ ] Laptop with a TV or monitor on HDMI: Settings > Display and appearance > Display: **Extend**, **Duplicate**, **Only screen 1**, **Only screen 2**
 - [ ] Choose something that gives a black screen (for example the TV on the wrong input) and touch nothing: after 15 seconds everything goes back by itself
 - [ ] Choose the **main screen**: the taskbar moves along; "where is this screen" (left/right/above/below) matches where the mouse goes across

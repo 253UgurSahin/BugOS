@@ -7,14 +7,17 @@ same look from these parts:
 | Part | Where | Made by |
 |---|---|---|
 | Icon theme "BugOS" | `system_files/usr/share/icons/BugOS` | `python3 tools/icons/make.py` (one module per group: `apps.py`, `status.py`, `places.py`, `settings.py`) |
-| Application style (Kvantum) "BugOS" / "BugOSDark" | `system_files/usr/share/Kvantum` | see `tools/kvantum/` |
+| Colour schemes "BugOSLight" / "BugOSDark" / "BugOSBlack" | `system_files/usr/share/color-schemes` | `python3 tools/kvantum/make.py` (the keys that belong to the style) |
+| Application style (Kvantum) "BugOS" / "BugOSDark" / "BugOSBlack" | `system_files/usr/share/Kvantum` | see `tools/kvantum/` |
 | Plasma style "bugos" (taskbar, pop-ups, tooltips) | `system_files/usr/share/plasma/desktoptheme/bugos` | SVG files |
-| Window title bars "BugOS" / "BugOSDark" (Aurorae) | `system_files/usr/share/aurorae/themes` | `python3 tools/aurorae/make.py`; test: `tools/test_aurorae.py` (set in `system_files/etc/xdg/kwinrc`) |
+| Window title bars "BugOS" / "BugOSDark" / "BugOSBlack" (Aurorae) | `system_files/usr/share/aurorae/themes` | `python3 tools/aurorae/make.py`; test: `tools/test_aurorae.py` (set in `system_files/etc/xdg/kwinrc`) |
 | Alt+Tab window switcher | `system_files/usr/share/kwin/tabbox/bugos` | hand-written QML; test: `tools/test_kwin_bugos.py` |
 | Overview (all windows, Meta+W / Meta+Tab) | `system_files/usr/share/kwin-wayland/effects/bugos_overview` | hand-written QML (a KWin effect); test: `tools/test_overview.py` |
 | GTK layer `bugos.css` (GTK 3 and 4, also libadwaita) | `system_files/usr/share/bugos/gtk` | `python3 tools/gtk/make.py`; test: `xvfb-run -a python3 tools/gtk/preview.py` |
-| Terminal (Konsole) "BugOS" / "BugOSDark" | `system_files/usr/share/konsole` | `python3 tools/konsole/make.py` |
-| Windows programs (Wine system colors) | `system_files/usr/share/bugos/wine` | `python3 tools/wine/make.py` |
+| Terminal (Konsole) "BugOS" / "BugOSDark" / "BugOSBlack" | `system_files/usr/share/konsole` | `python3 tools/konsole/make.py` |
+| Windows programs (Wine system colors) | `system_files/usr/share/bugos/wine` (`licht`, `donker`, `zwart`) | `python3 tools/wine/make.py` |
+| QML menus and the desktop shell (`Design.qml`) | `system_files/usr/share/plasma/plasmoids/org.bugos.*/contents/ui` | `python3 tools/design/make_qml.py` (`--check` in CI) |
+| Mouse pointer "BugOS-cursors" (SVG for KWin, Xcursor 24 to 96 for the rest) | `system_files/usr/share/icons/BugOS-cursors` | `python3 tools/cursors/make.py` (`--check`); test: `tools/test_cursors.py`; sheet: `tools/cursors/preview.py out.png` |
 
 ### How it reaches programs that are not KDE
 
@@ -34,7 +37,34 @@ same look from these parts:
   after an update changes the colors.
 
 All of them take their colours, sizes and line icons from one place: [`tokens.py`](tokens.py), which reads
-`KLEUREN` and `LIJN` straight from `bugos_ui.py`. Change a colour there, and everything follows.
+`KLEUREN`, `ZWART` and `LIJN` straight from `bugos_ui.py`. Change a colour there, and everything follows.
+
+### Three themes: light, dark and true black
+
+`KLEUREN` has light (`licht`) and dark (`donker`); `ZWART` lists only what changes for **true black** (OLED): pure
+`#000000` behind everything and the surfaces a step lower. `tokens.kleuren_voor("licht" | "donker" | "zwart")` gives
+the full set, and every generator that makes one file per theme also makes the third one, named **BugOSBlack**
+(`zwart` for Wine). `bugos-theme donker` uses BugOSBlack when `~/.config/bugos/zwart` exists (Settings > Display and
+appearance > Appearance > True black, which runs `bugos-theme zwart aan|uit`); `bugos-theme status` still says
+`donker`, `bugos-theme variant` says `zwart`. The BugOS apps see the colour scheme BugOSBlack (`systeem_zwart()`), the
+QML menus get `zwart: true` when the window colour of the scheme is pure black. Colour contrast and the three
+variants are checked by `tools/test_palette.py`.
+
+After changing a colour, run all the makers (as CI does): `tools/icons/make.py`, `tools/kvantum/make.py`,
+`tools/design/make_qml.py`, `tools/plasma/surfaces.py`, `tools/plasma/buttons.py`, `tools/gtk/make.py`,
+`tools/konsole/make.py`, `tools/wine/make.py`, `tools/aurorae/make.py`, and `tools/plymouth/make.py` for the boot
+screen (it uses the dark text colours and `rand`).
+
+### The mouse pointer and font smoothing
+
+The pointer theme is drawn in code (`tools/cursors/make.py`): every pointer is a few parts (paths, rounded rectangles,
+lines), drawn as a soft shadow, a white outline and an ink fill, so touching parts merge into one silhouette. It
+writes SVG cursors with a `metadata.json` each (KWin, Plasma 6.2 and later, draws them sharp at any size) and Xcursor
+files (written in Python, no `xcursorgen` needed) for XWayland, GTK 3 and SDDM, plus links for all the other names.
+It is the default in `/etc/xdg/kcminputrc`, the GTK settings, `/usr/share/icons/default` and SDDM.
+Font smoothing (grey, slight hinting, no RGB subpixels, for OLED panels) is in
+`system_files/etc/fonts/conf.d/12-bugos-antialias.conf`, in `/etc/xdg/kdeglobals` and in the GTK settings
+(`build_files/style.sh`).
 
 ## The test bench: see it without building a USB stick
 

@@ -112,6 +112,8 @@ jobs:
           QT_QPA_PLATFORM=offscreen python3 tools/test_sddm_thema.py
           QT_QPA_PLATFORM=offscreen python3 tools/test_aurorae.py
           QT_QPA_PLATFORM=offscreen python3 tools/test_overview.py
+          QT_QPA_PLATFORM=offscreen python3 tools/test_cursors.py
+          QT_QPA_PLATFORM=offscreen python3 tools/test_palette.py
 
       - name: Bestanden testen (veilig weggooien, terugzetten, kopiëren)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_files.py

@@ -485,8 +485,10 @@ fi
 
 # BugOS-kleuren in Windows-programma's (licht of donker, zoals de rest). Alleen als
 # er iets veranderd is: een andere stand, of nieuwe kleuren na een BugOS-update.
-THEMA="$(bugos-theme status 2>/dev/null)"
-[ "$THEMA" = donker ] || THEMA=licht
+# (zwart: dark with true black for OLED screens, Settings > Appearance.)
+THEMA="$(bugos-theme variant 2>/dev/null)"
+case "$THEMA" in donker | zwart) ;; *) THEMA=licht ;; esac
+[ -f "/usr/share/bugos/wine/$THEMA.reg" ] || [ "$THEMA" != zwart ] || THEMA=donker
 KLEUREN="/usr/share/bugos/wine/$THEMA.reg"
 if [ -f "$KLEUREN" ]; then
     STEMPEL="$THEMA $(cksum <"$KLEUREN")"

@@ -16,7 +16,7 @@ def _drie(h: str) -> str:
 
 def schema_kleuren(thema: str, k: dict) -> dict[str, dict[str, str]]:
     """De sleutels in het kleurenschema die bij deze stijl horen (de rest blijft zoals hij is)."""
-    donker = thema == "donker"
+    donker = thema != "licht"
     sel = {
         # Zachte selectie: rode tint met rode tekst die AA haalt (nooit een volle rode balk).
         "BackgroundNormal": _drie(k["selectie"]),
@@ -39,6 +39,11 @@ def schema_kleuren(thema: str, k: dict) -> dict[str, dict[str, str]]:
         uit["Colors:View"] = {"BackgroundNormal": _drie(k["vlak"]), "BackgroundAlternate": _drie(k["vlak_hover"])}
         uit["Colors:Button"] = {"BackgroundNormal": _drie(k["knop"]), "BackgroundAlternate": _drie(k["knop_hover"])}
         uit["ColorEffects:Disabled"] = {"Color": _drie(k["achter"])}
+        # Tooltips: a dark lifted surface (see palette.py), not the inverted light block.
+        uit["Colors:Tooltip"] = {"BackgroundNormal": _drie(k["tip"]), "BackgroundAlternate": _drie(k["knop_hover"]),
+                                 "ForegroundNormal": _drie(k["tip_tekst"]), "ForegroundInactive": _drie(k["tekst2"]),
+                                 "ForegroundActive": _drie(k["tekst3"])}
+        uit["Colors:Complementary"] = {"BackgroundNormal": _drie(k["achter"]), "BackgroundAlternate": _drie(k["vlak"])}
         uit["ColorEffects:Inactive"] = {"Color": _drie(k["achter"])}
     else:
         uit["Colors:Window"] = {"BackgroundNormal": _drie(k["achter"]), "BackgroundAlternate": _drie(k["zijbalk"])}

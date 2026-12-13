@@ -21,7 +21,7 @@ LaagVenster {
     meteen: true
     width: screen ? screen.width : 1280
     height: screen ? screen.height : 800
-    color: r.donker ? "#111216" : "#F6F5F5"
+    color: r.o ? r.o.achter : (r.donker ? "#0B0B0D" : "#F6F5F5")
 
     // ------------------------------------------------------------------------------------- het raster
     readonly property int rand: 12

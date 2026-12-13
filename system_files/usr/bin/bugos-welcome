@@ -454,8 +454,8 @@ def voorbeeld(donker: bool, b: int = 300, h: int = 176) -> QPixmap:
     beeld = QPixmap.fromImage(achtergrond_beeld(donker))   # (decoded once, at preview size)
     if not beeld.isNull():
         p.drawPixmap(QRectF(0, 0, b, h), beeld, QRectF(0, 0, beeld.width(), beeld.height()))
-    vlak = QColor("#1C1E24" if donker else "#FFFFFF")
-    lijn = QColor("#3A3E48" if donker else "#E6E2E2")
+    vlak = QColor("#16171A" if donker else "#FFFFFF")
+    lijn = QColor("#3A3B42" if donker else "#E6E2E2")
     tekst = QColor("#EDEEF1" if donker else "#16171C")
     # venstertje
     p.setPen(Qt.PenStyle.NoPen)

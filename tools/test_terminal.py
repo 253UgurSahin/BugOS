@@ -205,7 +205,7 @@ klopt(bytes(s.antwoord) == b"\x1b[3;7R\x1b[0n\x1b[?62;22c\x1b[>1;115;0c",
       "antwoorden: waar is de cursor, gaat het goed, wat voor terminal ben je")
 s.antwoord.clear()
 s.voer(b"\x1b]11;?\x07\x1b]10;?\x1b\\")
-klopt(bytes(s.antwoord) == b"\x1b]11;rgb:1111/1212/1616\x07\x1b]10;rgb:eded/eeee/f1f1\x1b\\",
+klopt(bytes(s.antwoord) == b"\x1b]11;rgb:0b0b/0b0b/0d0d\x07\x1b]10;rgb:eded/eeee/f1f1\x1b\\",
       "de kleuren vragen (vim wil weten of het donker is)")
 s.antwoord.clear()
 s.voer(b"\x1b]52;c;aGFsbG8=\x07")

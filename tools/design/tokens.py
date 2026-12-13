@@ -5,7 +5,7 @@ system_files/usr/lib/bugos/python/bugos_ui.py (KLEUREN en LIJN), zodat de
 eigen apps en de rest van het systeem nooit uit elkaar lopen. Dit bestand
 leest ze zonder Qt te laden (met ast), en voegt de maten uit docs/BRAND.md toe.
 
-Gebruik:  from tokens import KLEUREN, LIJN, MATEN, ROOD_VERLOOP
+Gebruik:  from tokens import KLEUREN, LIJN, MATEN, ROOD_VERLOOP, kleuren_voor
 """
 
 from __future__ import annotations
@@ -35,10 +35,26 @@ def _lees_constanten(pad: Path, namen: set[str]) -> dict:
     return uit
 
 
-_C = _lees_constanten(BUGOS_UI, {"KLEUREN", "LIJN", "ROOD", "TINTEN", "MATEN"})
+_C = _lees_constanten(BUGOS_UI, {"KLEUREN", "ZWART", "LIJN", "ROOD", "TINTEN", "MATEN"})
 
 #: {"licht": {...}, "donker": {...}}: achter, zijbalk, vlak, rand, tekst, tekst2, accent, ...
 KLEUREN: dict[str, dict[str, str]] = _C["KLEUREN"]
+#: "True black (OLED)": only the colours that differ from KLEUREN["donker"].
+ZWART: dict[str, str] = _C["ZWART"]
+#: The three themes the generators make: light, dark, and dark with true black (BugOSBlack).
+THEMA_NAMEN = ("licht", "donker", "zwart")
+
+
+def kleuren_voor(thema: str) -> dict[str, str]:
+    """The full set of colours for "licht", "donker" or "zwart" (dark with true black)."""
+    if thema == "zwart":
+        return {**KLEUREN["donker"], **ZWART}
+    return dict(KLEUREN[thema])
+
+
+def is_donker(thema: str) -> bool:
+    return thema != "licht"
+
 #: BugOS-lijniconen: naam -> SVG-binnenkant op een raster van 24 x 24 (lijn 2, ronde uiteinden).
 LIJN: dict[str, str] = _C["LIJN"]
 ROOD: str = _C["ROOD"]
@@ -61,5 +77,6 @@ def rgb(hexkleur: str) -> tuple[int, int, int]:
 
 if __name__ == "__main__":
     print(len(LIJN), "lijn-iconen:", ", ".join(sorted(LIJN)))
-    for thema, k in KLEUREN.items():
+    for thema in THEMA_NAMEN:
+        k = kleuren_voor(thema)
         print(thema, {n: k[n] for n in ("achter", "vlak", "rand", "tekst", "tekst2", "accent", "accent_zacht")})

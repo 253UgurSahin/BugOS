@@ -94,6 +94,36 @@ The colors are also in the code: [`bugos_ui.py`](../system_files/usr/lib/bugos/p
 [`BugOSLight.colors`](../system_files/usr/share/color-schemes/BugOSLight.colors) and
 [`BugOSDark.colors`](../system_files/usr/share/color-schemes/BugOSDark.colors) (desktop).
 
+### Dark, and true black for OLED (December 2026)
+
+Dark is made for deep-black screens (OLED, mini-LED) as much as for ordinary ones:
+
+- **A near-black base** (`#0B0B0D`), not a grey one. Grey "blacks" look washed out on an OLED and light up the whole
+  panel.
+- **Clear steps up**, each one a little lighter: the page (`#0B0B0D`), a card or list (`#16171A`), a card under the
+  mouse (`#1D1E22`); a button (`#222327`), under the mouse (`#2C2D32`) and pressed (`#36373D`). Every button has the
+  same three states in every app: rest, hover, pressed.
+- **Neutral greys.** The old dark greys had a blue cast that looked purple on an OLED; the surfaces are now neutral.
+- **Text always readable:** normal and secondary text reach WCAG AA (4.5:1) on every surface; the soft red of what you
+  chose is a little richer (`#3B141B`), with red text on it that still reaches 4.5:1.
+- **Tooltips stay dark** in dark (a lifted surface with a thin edge), never a bright block that flashes at night.
+- **True black (OLED)** is a switch under Settings > Display and appearance > Appearance. In dark, the page and the
+  sidebar become pure `#000000` (an OLED pixel is then simply off) and the cards, buttons and lines move down a step so
+  they still stand out. The colours are `ZWART` in `bugos_ui.py`; everything outside the apps has a variant called
+  **BugOSBlack** (colour scheme, Kvantum style, title bar, terminal, Windows programs), made by the same generators.
+
+### Text on the screen
+
+Text is smoothed in grey with slight hinting, never with coloured (RGB) subpixels: OLED panels do not have the R-G-B
+stripe that subpixel smoothing expects and would show red and blue edges around letters. This is set for every
+program (fontconfig, KDE and GTK); what you choose yourself in KDE's font settings still wins.
+
+### Movement
+
+Calm and quick, never in the way. Windows fade in while they grow from 90 % (about 170 ms), menus and pop-ups fade, a
+page in a BugOS app fades in when you switch to it, switches glide. KDE's animation speed is 0.85; the light mode
+for slow computers turns all of it off.
+
 ## Fonts
 
 | Font | What for |
@@ -125,6 +155,19 @@ To make it again (in 3840 × 2160 and 3840 × 2400):
 ```bash
 node tools/wallpaper/make.js achtergronden
 ```
+
+## The mouse pointer
+
+<img src="images/cursors.png" width="760" alt="The BugOS mouse pointers on white, dark grey and black">
+
+BugOS has its own pointer, **BugOS-cursors**: BugOS ink with a crisp white outline, so it is just as clear on a white
+page, a dark window and OLED black; round corners and a soft shadow. The only colour is in the **busy ring**: a red
+arc that turns smoothly around an ink ring (wait, and small next to the arrow for "starting"). Help, copy, link and
+menu add a small ink badge with a white sign. Not allowed is a red ring with a line.
+
+The pointers are drawn in code by [`tools/cursors/make.py`](../tools/cursors/make.py), as SVG (KDE draws them
+sharp at any size and display scale, also when you shake the mouse to find it) and as classic files from 24 to 96
+pixels for older programs. Settings > Easier to see > Bigger pointer keeps working with it.
 
 ## Shapes
 

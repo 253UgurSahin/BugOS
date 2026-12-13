@@ -112,14 +112,18 @@ sheetEnabled=false
 #
 # Wat BugOS zelf regelt, staat hier NIET (anders zou een /etc/xdg-waarde die keuzes in de war sturen):
 #   blur, contrast, slidingpopups  bugos-light-mode zet ze uit op een oude of trage computer
-#   zoom, shakecursor              Instellingen > Makkelijker zien (vergrootglas, muis schudden)
+#   zoom, shakecursor              Instellingen > Makkelijker zien (vergrootglas, muis schudden). Shake to find the
+#                                  pointer is on by default in KWin itself (it grows the BugOS pointer, drawn sharp
+#                                  from SVG); Settings reads it with 'true' as the default.
 #   startupfeedback                het opstart-teken bij de muis (klaunchrc)
 
-# Openen en sluiten van vensters (het effect 'scale'): KDE laat een nieuw venster groeien vanaf 80% van zijn maat, in
-# 200 ms. BugOS: vanaf 92% en iets sneller (160 ms), dat is rustiger en lijkt op Windows 11. KWin rekent de tijd nog
-# om met de algemene animatiesnelheid (kdeglobals AnimationDurationFactor; de lichte stand zet die op 0 = geen
-# animaties).
+# Opening and closing windows (the effect 'scale'): a window fades in while it grows from 90% of its size, and fades
+# out while it shrinks to 94% (a smaller step on closing, so it never looks like it falls away), like Windows 11 and
+# macOS. 200 ms, which KWin multiplies by the general animation speed (kdeglobals AnimationDurationFactor: 0.85 in
+# BugOS, set in build_files/style.sh, so about 170 ms; the light mode for slow computers sets it to 0 = no animations).
+# (Was 160 ms from 92%: on a large, fast screen (5120x2160, 120 Hz and up) that was over before the eye saw it, so
+# windows seemed to pop instead of open.)
 [Effect-scale]
-Duration=160
-InScale=0.92
-OutScale=0.92
+Duration=200
+InScale=0.9
+OutScale=0.94

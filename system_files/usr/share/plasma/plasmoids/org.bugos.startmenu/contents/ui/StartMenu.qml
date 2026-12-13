@@ -50,7 +50,7 @@ Rectangle {
 
     // Huisstijl
     readonly property bool donker: palette.window.hslLightness < 0.5
-    readonly property Design o: Design { donker: menu.donker }   // zelfde kleuren en maten als de BugOS-apps
+    readonly property Design o: Design { donker: menu.donker; zwart: menu.donker && palette.window.hslLightness < 0.02 }   // zelfde kleuren en maten als de BugOS-apps
     readonly property color rood: o.accent
     readonly property color tekst: palette.windowText
     readonly property color tekst2: o.tekst2

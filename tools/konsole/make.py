@@ -26,11 +26,12 @@ from pathlib import Path
 HIER = Path(__file__).resolve().parent
 sys.path.insert(0, str(HIER.parent / "design"))
 
-from tokens import KLEUREN, LETTERS, REPO, TINTEN, rgb  # noqa: E402
+from tokens import LETTERS, REPO, TINTEN, kleuren_voor, rgb  # noqa: E402
 
 UIT = REPO / "system_files" / "usr" / "share" / "konsole"
 #: thema -> (naam van het kleurenschema en profiel, beschrijving)
-THEMAS = {"licht": ("BugOS", "BugOS Light"), "donker": ("BugOSDark", "BugOS Dark")}
+THEMAS = {"licht": ("BugOS", "BugOS Light"), "donker": ("BugOSDark", "BugOS Dark"),
+          "zwart": ("BugOSBlack", "BugOS Black (OLED)")}
 
 
 def hexk(c) -> str:
@@ -65,8 +66,8 @@ def leesbaar(kleur: str, achter: str, naar: str, doel: float = 4.5) -> str:
 
 
 def palet(thema: str) -> dict[str, str]:
-    k = KLEUREN[thema]
-    donker = thema == "donker"
+    k = kleuren_voor(thema)
+    donker = thema != "licht"
     achter = k["achter"] if donker else k["vlak"]
     tekst = k["tekst"]
     naar = "#FFFFFF" if donker else "#000000"
@@ -86,7 +87,7 @@ VOLGORDE = ("zwart", "rood", "groen", "geel", "blauw", "paars", "cyaan", "wit")
 def kleurenschema(thema: str) -> str:
     naam, beschrijving = THEMAS[thema]
     p = palet(thema)
-    donker = thema == "donker"
+    donker = thema != "licht"
     fel = "#FFFFFF" if donker else "#000000"
 
     def regel(groep: str, kleur: str) -> str:
@@ -99,8 +100,8 @@ def kleurenschema(thema: str) -> str:
     for i, n in enumerate(VOLGORDE):
         uit.append(regel(f"Color{i}", p[n]))
         # Fel: iets sterker (dichter bij zwart/wit); zwak: halverwege naar de achtergrond.
-        fel_kleur = KLEUREN[thema]["tekst3"] if n == "zwart" else (
-            KLEUREN[thema]["tekst"] if n == "wit" else meng(p[n], fel, 0.2))
+        fel_kleur = kleuren_voor(thema)["tekst3"] if n == "zwart" else (
+            kleuren_voor(thema)["tekst"] if n == "wit" else meng(p[n], fel, 0.2))
         uit.append(regel(f"Color{i}Intense", fel_kleur))
         uit.append(regel(f"Color{i}Faint", meng(p[n], p["achter"], 0.4)))
     uit.append(regel("Foreground", p["tekst"]))

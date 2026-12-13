@@ -3,6 +3,8 @@
 #
 #   bugos-theme licht|donker   kleuren, KDE-programma's (Kvantum) en de Plasma-stijl omzetten
 #   bugos-theme status         print licht of donker
+#   bugos-theme zwart aan|uit  true black for dark (OLED screens): remembered, and applied right away when dark is on
+#   bugos-theme variant        print licht, donker or zwart (dark with true black)
 #   bugos-theme inloggen       (bij elk inloggen) de BugOS-laag voor GTK- en Flatpak-apps en de
 #                              Terminal bijwerken, en de eerste keer ook "eerste-keer"
 #   bugos-theme eerste-keer    (één keer) de BugOS-ontwerptaal aanzetten voor wie nog de oude
@@ -18,6 +20,8 @@
 #   - Flatpak-apps: dezelfde bestanden, alleen lezen (en bugos-flatpak-style zet de stijl erbij)
 #   - de Terminal: het profiel "BugOS" of "BugOSDark"
 #   - the window title bars: the Aurorae theme "BugOS" or "BugOSDark" (set_title_bar)
+#   - true black (OLED): the same parts in the variant BugOSBlack (colour scheme, Kvantum, title bar, Terminal,
+#     Windows programs), used instead of BugOSDark when ~/.config/bugos/zwart exists (Settings > Appearance)
 # Wat iemand zelf anders koos, laten we staan.
 # Snelmenu, BugOS Welkom en Instellingen gebruiken allemaal dit script.
 
@@ -26,6 +30,8 @@
 
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
 KVANTUM="$CONFIG/Kvantum/kvantum.kvconfig"
+# True black (OLED): this file exists when someone chose it in Settings > Appearance. Only used in dark.
+ZWART="$BUGOS_CONFIG/zwart"
 
 kvantum_zet() {
     mkdir -p "$CONFIG/Kvantum"
@@ -75,7 +81,7 @@ huidig() {
     local schema achter r g b
     schema="$(kreadconfig6 --file kdeglobals --group General --key ColorScheme 2>/dev/null)"
     case "$schema" in
-    BugOSDark) echo donker; return ;;
+    BugOSDark | BugOSBlack) echo donker; return ;;
     BugOSLight | "") echo licht; return ;;
     esac
     # Een ander kleurenschema (bijv. Breeze Dark in de KDE-instellingen): donker als de vensters donker zijn (U325).
@@ -85,6 +91,18 @@ huidig() {
         echo donker
     else
         echo licht
+    fi
+}
+
+# licht, donker, or zwart: dark with the true-black colour scheme (BugOSBlack) in use.
+variant() {
+    local nu
+    nu="$(huidig)"
+    if [ "$nu" = donker ] &&
+        [ "$(kreadconfig6 --file kdeglobals --group General --key ColorScheme 2>/dev/null)" = BugOSBlack ]; then
+        echo zwart
+    else
+        echo "$nu"
     fi
 }
 
@@ -147,7 +165,7 @@ gtk_laag() {
 # (Kvantum kijkt daar eerst) en geef apps leestoegang tot de stijlbestanden.
 flatpak_toegang() {
     local t
-    for t in BugOS BugOSDark; do
+    for t in BugOS BugOSDark BugOSBlack; do
         [ -d "/usr/share/Kvantum/$t" ] || continue
         if ! diff -rq "/usr/share/Kvantum/$t" "$CONFIG/Kvantum/$t" >/dev/null 2>&1; then
             mkdir -p "$CONFIG/Kvantum" && rm -rf "$CONFIG/Kvantum/$t" &&
@@ -167,10 +185,12 @@ flatpak_toegang() {
 terminal_zet() {
     local nu profiel=BugOS.profile
     [ "$1" = donker ] && profiel=BugOSDark.profile
+    [ "$1" = zwart ] && profiel=BugOSBlack.profile
+    [ -f "/usr/share/konsole/$profiel" ] || profiel=BugOSDark.profile
     [ -f "/usr/share/konsole/$profiel" ] || return 0
     nu="$(kreadconfig6 --file konsolerc --group "Desktop Entry" --key DefaultProfile 2>/dev/null)"
     case "$nu" in
-    "" | BugOS.profile | BugOSDark.profile)
+    "" | BugOS.profile | BugOSDark.profile | BugOSBlack.profile)
         kwriteconfig6 --file konsolerc --group "Desktop Entry" --key DefaultProfile "$profiel" ;;
     esac
 }
@@ -181,6 +201,8 @@ terminal_zet() {
 set_title_bar() {
     local library theme wanted=__aurorae__svg__BugOS themes="${BUGOS_AURORAE_THEMES:-/usr/share/aurorae/themes}"
     [ "$1" = donker ] && wanted=__aurorae__svg__BugOSDark
+    [ "$1" = zwart ] && wanted=__aurorae__svg__BugOSBlack
+    [ -f "$themes/${wanted#__aurorae__svg__}/decoration.svg" ] || wanted=__aurorae__svg__BugOSDark
     [ -f "$themes/${wanted#__aurorae__svg__}/decoration.svg" ] || return 0
     library="$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key library 2>/dev/null)"
     theme="$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme 2>/dev/null)"
@@ -193,7 +215,7 @@ set_title_bar() {
         return 0
     fi
     case "$theme" in
-    __aurorae__svg__BugOS | __aurorae__svg__BugOSDark) ;;
+    __aurorae__svg__BugOS | __aurorae__svg__BugOSDark | __aurorae__svg__BugOSBlack) ;;
     *)
         logger -t bugos-theme "title bar: left alone (theme '$theme')" 2>/dev/null || true
         return 0
@@ -213,6 +235,7 @@ set_title_bar() {
 # Op de achtergrond: Wine opstarten duurt even. Zelfde stempel als bugos-exe, dan doet die het niet nog eens.
 windows_kleuren() {
     local prefix="${WINEPREFIX:-$HOME/.local/share/bugos/windows}" kleuren="/usr/share/bugos/wine/$1.reg"
+    [ -f "$kleuren" ] || kleuren="/usr/share/bugos/wine/donker.reg"
     [ -d "$prefix" ] && [ -f "$kleuren" ] && command -v wine >/dev/null 2>&1 || return 0
     # Nieuwe Wine-versie (na een BugOS-update)? Dan zou Wine eerst een venster 'bijwerken' tonen: dat laten we aan
     # het openen van een Windows-programma over (bugos-exe zet de kleuren dan ook) (U148).
@@ -229,7 +252,7 @@ windows_kleuren() {
         exec 8>"$prefix/.bugos-kleuren.slot"
         flock -w 120 8 2>/dev/null || exit 0
         # Intussen weer omgezet (snel licht-donker-licht)? Dan is deze niet meer de goede: niets doen (U169).
-        [ "$(huidig)" = "$1" ] || exit 0
+        [ "$(variant)" = "$1" ] || exit 0
         export WINEPREFIX="$prefix" WINEDEBUG=-all
         wine regedit /S "$(winepath -w "$kleuren")" >/dev/null 2>&1 &&
             echo "$1 $(cksum <"$kleuren")" >"$prefix/.bugos-kleuren"
@@ -305,6 +328,19 @@ achteraf() {
     disown 2>/dev/null || true
 }
 
+# The BugOS pointer (BugOS-cursors, /etc/xdg/kcminputrc) once for people who had Breeze's pointer written into their own
+# kcminputrc (KDE writes it there after a visit to its cursor settings; before December 2026 it was BugOS's default
+# too). Only that exact old default, and only once: a pointer someone picks later stays.
+aanwijzer_eerste_keer() {
+    local marker="$BUGOS_CONFIG/aanwijzer-1"
+    [ -f "$marker" ] && return 0
+    [ -d /usr/share/icons/BugOS-cursors ] || return 0
+    if [ "$(kreadconfig6 --file kcminputrc --group Mouse --key cursorTheme 2>/dev/null)" = breeze_cursors ]; then
+        kwriteconfig6 --file kcminputrc --group Mouse --key cursorTheme --delete 2>/dev/null
+    fi
+    mkdir -p "$BUGOS_CONFIG" && touch "$marker"
+}
+
 eerste_keer() {
     local gelukt stijl nieuw_stijl iconen plasma
     MARKER="$BUGOS_CONFIG/thema-1"
@@ -313,7 +349,11 @@ eerste_keer() {
     geen_accent
     # Kvantum: zonder eigen instelling kiest hij zijn eigen standaard (niet BugOS).
     if [ ! -f "$KVANTUM" ] || ! grep -q '^theme=' "$KVANTUM"; then
-        if [ "$(huidig)" = donker ]; then kvantum_zet BugOSDark; else kvantum_zet BugOS; fi
+        case "$(variant)" in
+        zwart) kvantum_zet BugOSBlack ;;
+        donker) kvantum_zet BugOSDark ;;
+        *) kvantum_zet BugOS ;;
+        esac
     fi
     # Alleen wat BugOS zelf vroeger instelde, zetten we om. Wie zelf iets anders
     # koos (bijv. Oxygen of Papirus), houdt dat.
@@ -345,9 +385,13 @@ licht | donker)
     slot_pakken || exit 0
     nog_de_nieuwste || exit 0
     if [ "$1" = donker ]; then
-        schema=BugOSDark kv=BugOSDark
+        schema=BugOSDark kv=BugOSDark soort=donker
+        # True black (OLED), when chosen and installed: the same dark, with pure black behind everything.
+        if [ -f "$ZWART" ] && [ -f /usr/share/color-schemes/BugOSBlack.colors ]; then
+            schema=BugOSBlack kv=BugOSBlack soort=zwart
+        fi
     else
-        schema=BugOSLight kv=BugOS
+        schema=BugOSLight kv=BugOS soort=licht
     fi
     # Wat je ziet eerst, en niets anders ertussen (9>&-: wat we starten, houdt het slot niet vast).
     # 1. Het kleurenschema. Hierop wisselen de taakbalk en het startmenu, alle open KDE-programma's, de BugOS-apps
@@ -360,7 +404,7 @@ licht | donker)
     #    klok-instellingen): zie stijl_zet.
     stijl_zet "$1" melden 9>&-
     #    The window title bars (see set_title_bar).
-    set_title_bar "$1" 9>&-
+    set_title_bar "$soort" 9>&-
     # 3. De Plasma-stijl "bugos" volgt het kleurenschema; zet hem alleen terug als er
     #    nog een Breeze-stijl van vroeger stond (BugOS zette toen default/breeze-dark).
     stijl="$(kreadconfig6 --file plasmarc --group Theme --key name 2>/dev/null)"
@@ -370,10 +414,24 @@ licht | donker)
     # Zeg eerlijk of het lukte: Instellingen toont dan 'Dat lukte niet' in plaats van 'Klaar' (U342).
     [ "$(huidig)" = "$1" ] || exit 1
     # Daarna, los: de Terminal en de Windows-programma's (zie achteraf).
-    achteraf "$1"
+    achteraf "$soort"
     ;;
 status)
     huidig
+    ;;
+variant)
+    variant
+    ;;
+zwart)
+    # True black on or off: remember it, and when dark is on now, switch over right away (via 'donker', so the
+    # newest choice still wins and all parts follow). In light nothing changes until you pick dark.
+    case "${2:-}" in
+    aan) mkdir -p "$BUGOS_CONFIG" && touch "$ZWART" || exit 1 ;;
+    uit) rm -f "$ZWART" ;;
+    *) echo "Usage: bugos-theme zwart aan|uit" >&2; exit 2 ;;
+    esac
+    [ "$(huidig)" = donker ] || exit 0
+    exec bash "$0" donker
     ;;
 inloggen)
     # Eerst wat traag kan zijn en kdeglobals niet raakt (bestanden kopiëren, flatpak), buiten het slot: een keuze in
@@ -384,20 +442,21 @@ inloggen)
     # gemaakt werd, terugzetten (oude stijl bij nieuwe kleuren).
     slot_pakken
     oude_namen
-    terminal_zet "$(huidig)"
+    terminal_zet "$(variant)"
     # The title bar that goes with light or dark (also after an update that brought the BugOS title bar).
-    set_title_bar "$(huidig)"
+    set_title_bar "$(variant)"
     # Wie al donker had met de oude naam "kvantum": nu "kvantum-dark", anders verandert de naam bij de volgende
     # wissel naar licht niet en blijven open programma's donker (A-01). Zelf gekozen stijlen blijven staan.
     stijl_zet "$(huidig)"
     eerste_keer
+    aanwijzer_eerste_keer
     ;;
 eerste-keer)
     slot_pakken
     eerste_keer
     ;;
 *)
-    echo "Gebruik: bugos-theme licht|donker|status|inloggen|eerste-keer" >&2
+    echo "Gebruik: bugos-theme licht|donker|status|variant|zwart aan|uit|inloggen|eerste-keer" >&2
     exit 2
     ;;
 esac

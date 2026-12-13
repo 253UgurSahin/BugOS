@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from palette import KAART, KNOP, PALETTEN, meng
+from palette import KAART, KNOP, meng
 from svg_parts import Svg, f, icoon, kader_set, lijn_pad, negenvlak, schaduw, spoor, vul
 
 
@@ -10,7 +10,7 @@ from svg_parts import Svg, f, icoon, kader_set, lijn_pad, negenvlak, schaduw, sp
 
 def maak_svg(k: dict) -> str:
     svg = Svg()
-    donker = k is PALETTEN["donker"]
+    donker = k["donker"]
     rood = svg.verloop(k["verloop"])                    # links -> rechts
     rood_v = svg.verloop(k["verloop"], 0, 1)            # boven -> onder
 
@@ -77,8 +77,8 @@ def maak_svg(k: dict) -> str:
         svg.element(f"menuitem-tearoff-{st}", 20, 8,
                     lambda x, y, kl=kl: f'<rect x="{f(x + 4)}" y="{f(y + 3.5)}" width="12" height="1" {vul(kl)}/>')
 
-    # Tooltip: inkt met lichte tekst (donker: omgekeerd), 12 px.
-    tip = {"normal": (k["tip"], None, 0)}
+    # Tooltip: ink with light text; dark: a lifted dark surface with a thin edge so it stands off what is below.
+    tip = {"normal": (k["tip"], k["tip_rand"], 1) if donker else (k["tip"], None, 0)}
     kader_set(svg, "tooltip", "rtooltip", tip, 4, KNOP, KNOP)
     schaduw(svg, "tooltip", 6, k["schaduw_alpha"])
 

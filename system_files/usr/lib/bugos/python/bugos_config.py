@@ -61,7 +61,7 @@ def heeft(programma: str) -> bool:
 
 
 _VB = {"wifi": True, "verbonden": "Home", "bt": True, "volume": 45, "stil": False, "uitgang": "speakers",
-       "helderheid": 70, "nachtlicht": False, "schaal": 1.25, "profiel": "balanced", "donker": False,
+       "helderheid": 70, "nachtlicht": False, "schaal": 1.25, "profiel": "balanced", "donker": False, "zwart": False,
        "bt_verbonden": {"AA:BB:CC:DD:EE:01"},
        "grote_tekst": False, "grote_aanwijzer": False, "schud": True, "plaktoetsen": False, "langzame_toetsen": False,
        "schermlezer": False, "dubbelklik": True, "aanwijzers": None, "tijd_auto": True, "zone": "Europe/Amsterdam",
