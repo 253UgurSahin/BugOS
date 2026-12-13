@@ -1,0 +1,286 @@
+#!/usr/bin/python3 -I
+"""bugos-drive-games - 'Use for games' in Disks and Files: a second drive inside the computer for your games library.
+
+The owner's case (2026-12-13): a 2 TB ext4 drive 'Games' was only open after he opened it in Files (udisks, at
+/run/media/<name>/Games), so it was not there at startup, and Steam (Flatpak) refused it as a library folder. This
+helper does the administrator part; the window then lets the game launchers use the folder (flatpak override, as you)
+and says the next step. See bugos_games_drive.py.
+
+    pkexec /usr/libexec/bugos-drive-games on  <device-or-mountpoint> <user>
+    pkexec /usr/libexec/bugos-drive-games off <device-or-mountpoint>
+
+on:  only a drive inside the computer with ext4, btrfs or xfs that BugOS itself does not use (not the drive BugOS runs
+     from, not /, /boot, /var or /sysroot, not swap, not a drive /etc/fstab already names for something else, no
+     system on it) and that is not a USB stick, external drive or SD card. Then: one /etc/fstab line by UUID with
+     'defaults,nofail,x-systemd.device-timeout=10s' (nofail: the computer still starts when the drive is gone), the
+     marker comment '# bugos-games' on its own line right above it, written atomically (a backup stays in
+     /etc/fstab.bugos-backup); closed where udisks opened it; 'systemctl daemon-reload'; opened at /var/mnt/<name>
+     (from the label, else 'Games'; a free name); and only its top folder is given to <user> (not what is in it, and
+     lost+found stays the administrator's). A line for this UUID under /var/mnt that is already there (also one
+     written by hand) is used as it is, never a second one. Running it again changes nothing.
+off: closes the drive at /var/mnt (in use: 'close Steam first', and nothing changes), removes BugOS's own line and its
+     marker (or a hand-written line of exactly that shape: by UUID, under /var/mnt, with nofail; any other line stays),
+     'systemctl daemon-reload', and removes the empty folder. Never another line of /etc/fstab.
+
+Only through pkexec (polkit: org.bugos.drive-games, administrator password). Every path can be changed for the tests
+(BUGOS_ETC, BUGOS_VARMNT, BUGOS_MEDIA, BUGOS_LSBLK, BUGOS_PROC, BUGOS_SYS, BUGOS_SYSTEMCTL, BUGOS_MOUNT, BUGOS_UMOUNT);
+pkexec starts this with a clean environment, so on a real computer they are always the real ones.
+
+On success it prints 'OK <mount point>'. On a refusal it prints the reason with a [word] the window understands.
+Exit codes: 0 done, 1 refused, 2 wrong use, 3 not a Linux filesystem (NTFS, exFAT, FAT: erase it as a Linux drive
+first), 4 busy (close Steam first), 5 the fstab line is not BugOS's and not of its shape (left as it is).
+"""
+
+import os
+import pwd
+import shutil
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_drives  # noqa: E402
+import bugos_games_drive as gd  # noqa: E402
+from bugos_drives import (  # noqa: E402
+    GAMES_MARKER, NIETSZEGGEND, _ontsnap, games_lines, games_mounts, koppelingen, lees_lsblk, op_media_plek,
+    varmnt_root,
+)
+
+MEDIA = os.environ.get("BUGOS_MEDIA", "/run/media").rstrip("/")
+bugos_drives.MEDIA_WORTELS = (MEDIA + "/",)   # what udisks opened for someone, not what the system uses
+ETC = Path(os.environ.get("BUGOS_ETC", "/etc"))
+FSTAB = ETC / "fstab"
+BACKUP = ETC / "fstab.bugos-backup"
+SYSTEMCTL = os.environ.get("BUGOS_SYSTEMCTL", "/usr/bin/systemctl")
+MOUNT = os.environ.get("BUGOS_MOUNT", "/usr/bin/mount")
+UMOUNT = os.environ.get("BUGOS_UMOUNT", "/usr/bin/umount")
+VARMNT = varmnt_root()
+OPTIONS = "defaults,nofail,x-systemd.device-timeout=10s"
+CODES = {gd.NOT_LINUX: 3, gd.BUSY: 4, gd.NOT_OURS: 5}
+REASONS = {
+    gd.SYSTEM: "BugOS uses this drive itself (the drive it runs from, swap, or something the system has open)",
+    gd.REMOVABLE: "a USB stick, external drive or SD card is not always there: a games library on it is a bad idea",
+    gd.NOT_LINUX: "Steam games need a Linux drive format (ext4, btrfs or xfs); erase it as a Linux drive first "
+                  "(this deletes everything)",
+    gd.UNSUPPORTED: "not a filesystem for games (ext4, btrfs or xfs)",
+    gd.ENCRYPTED: "an encrypted drive cannot become a games drive here",
+    gd.FSTAB: "this drive is already in /etc/fstab for something else",
+    gd.OS: "a system is on this drive",
+    gd.BUSY: "the drive is still in use: close Steam first (Steam > Exit) and try again",
+    gd.NOT_OURS: "the /etc/fstab line for this drive was not written by BugOS and is not of its shape (by UUID, "
+                 "under /var/mnt, with nofail): it stays as it is",
+}
+
+
+def weiger(reden: str, tekst: str = "") -> int:
+    print(f"bugos-drive-games: [{reden}] {tekst or REASONS.get(reden, reden)}", file=sys.stderr)
+    return CODES.get(reden, 1)
+
+
+def fout(tekst: str) -> int:
+    print(f"bugos-drive-games: {tekst}", file=sys.stderr)
+    return 1
+
+
+def caller() -> pwd.struct_passwd | None:
+    """The account that asked through pkexec (never root itself)."""
+    wie = os.environ.get("PKEXEC_UID", "")
+    if not wie.isdigit() or int(wie) == 0:
+        return None
+    try:
+        return pwd.getpwuid(int(wie))
+    except KeyError:
+        return None
+
+
+def run(*opdracht: str) -> bool:
+    try:
+        p = subprocess.run(list(opdracht), capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"bugos-drive-games: {opdracht[0]}: {e}", file=sys.stderr)
+        return False
+    if p.returncode != 0:
+        print(f"bugos-drive-games: {' '.join(opdracht)}: {(p.stderr or p.stdout).strip()}", file=sys.stderr)
+    return p.returncode == 0
+
+
+def read_fstab() -> str:
+    try:
+        return FSTAB.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ""
+
+
+def write_fstab(tekst: str) -> None:
+    """Atomically: a new file next to it (same owner and mode), synced, then renamed over it. The previous version
+    stays in fstab.bugos-backup. Half an fstab is never there, also not after a power cut."""
+    try:
+        oud = os.stat(FSTAB)
+        modus, uid, gid = stat.S_IMODE(oud.st_mode), oud.st_uid, oud.st_gid
+        shutil.copy2(FSTAB, BACKUP)
+    except FileNotFoundError:
+        modus, uid, gid = 0o644, 0, 0
+    nieuw = FSTAB.with_name(".fstab.bugos-new")
+    try:
+        nieuw.unlink()
+    except FileNotFoundError:
+        pass
+    fd = os.open(nieuw, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, modus)
+    try:
+        os.write(fd, tekst.encode("utf-8"))
+        if os.geteuid() == 0:
+            os.fchown(fd, uid, gid)
+        os.fchmod(fd, modus)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(nieuw, FSTAB)
+    map_ = os.open(ETC, os.O_RDONLY)
+    try:
+        os.fsync(map_)
+    finally:
+        os.close(map_)
+
+
+def choose_mountpoint(label: str, tekst: str) -> str:
+    """/var/mnt/<name from the label, else Games>, with -2, -3, ... when that name is taken (in fstab, open, or a
+    folder that is not empty)."""
+    basis = gd.safe_name(label) if label and not NIETSZEGGEND.match(label.strip()) else "Games"
+    in_fstab = set()
+    for regel in tekst.splitlines():
+        d = regel.split("#", 1)[0].split()
+        if len(d) > 1:
+            in_fstab.add(_ontsnap(d[1]).rstrip("/"))
+    open_ = {k.plek for k in koppelingen()}
+    for i in range(1, 100):
+        pad = f"{VARMNT}/{basis}" if i == 1 else f"{VARMNT}/{basis}-{i}"
+        if pad in in_fstab or pad in open_:
+            continue
+        if os.path.lexists(pad):
+            try:
+                if os.path.islink(pad) or not os.path.isdir(pad) or os.listdir(pad):
+                    continue
+            except OSError:
+                continue
+        return pad
+    return ""
+
+
+def give_top_folder(pad: str, gebruiker: pwd.struct_passwd) -> None:
+    """Only this one folder, never what is in it (lost+found stays the administrator's)."""
+    st = os.lstat(pad)
+    if not stat.S_ISDIR(st.st_mode):
+        raise OSError(f"{pad} is not a folder")
+    os.chown(pad, gebruiker.pw_uid, gebruiker.pw_gid, follow_symlinks=False)
+    os.chmod(pad, stat.S_IMODE(st.st_mode) | stat.S_IRWXU)
+
+
+def on(waar: str, wie: str) -> int:
+    gebruiker = caller()
+    if gebruiker is None:
+        return fout("only through pkexec, for a normal account")
+    if wie != gebruiker.pw_name:
+        return fout(f"the top folder can only be given to the account that asked ({gebruiker.pw_name})")
+    st, a = gd.find(lees_lsblk(), waar)
+    if st is None or a is None:
+        return fout(f"no drive found for {waar}")
+    tekst = read_fstab()
+    uuid = str(a.get("uuid") or "").lower()
+    regel = games_mounts(tekst).get(uuid) if uuid else None
+    reden = gd.games_refusal(st, a, regel)
+    if reden:
+        return weiger(reden)
+    doel = regel.mountpoint if regel is not None else choose_mountpoint(str(a.get("label") or ""), tekst)
+    if not doel:
+        return fout(f"no free folder name in {VARMNT}")
+    # Close it where udisks opened it (one drive is open in one place: /var/mnt from now on).
+    for plek in gd.mounted_at(a):
+        if op_media_plek(plek) and not run(UMOUNT, plek):
+            return weiger(gd.BUSY, f"{plek} is still in use: close what is open on it (Steam > Exit) and try again")
+    toegevoegd = False
+    if regel is None:
+        nieuw = tekst + ("" if not tekst or tekst.endswith("\n") else "\n")
+        nieuw += (f"{GAMES_MARKER}: added by BugOS ('Use for games' in Disks or Files); 'Stop using for games' "
+                  "removes it\n")
+        nieuw += f"UUID={uuid} {doel} {a.get('fstype')} {OPTIONS} 0 {2 if a.get('fstype') == 'ext4' else 0}\n"
+        write_fstab(nieuw)
+        toegevoegd = True
+    if not run(SYSTEMCTL, "daemon-reload"):
+        print("bugos-drive-games: daemon-reload did not work; mount reads /etc/fstab itself", file=sys.stderr)
+    try:
+        if os.path.islink(doel):
+            raise OSError(f"{doel} is a link")
+        os.makedirs(doel, mode=0o755, exist_ok=True)
+    except OSError as e:
+        if toegevoegd:
+            write_fstab(tekst)
+            run(SYSTEMCTL, "daemon-reload")
+        return fout(str(e))
+    if doel not in gd.mounted_at(a):
+        if not run(MOUNT, doel) or doel not in gd.mounted_at(a):
+            if toegevoegd:   # nothing half: no line for a drive that does not open
+                write_fstab(tekst)
+                run(SYSTEMCTL, "daemon-reload")
+                try:
+                    os.rmdir(doel)
+                except OSError:
+                    pass
+            return fout(f"the drive did not open at {doel}")
+    try:
+        give_top_folder(doel, gebruiker)
+    except OSError as e:
+        return fout(str(e))
+    print(f"OK {doel}")
+    return 0
+
+
+def off(waar: str) -> int:
+    if caller() is None:
+        return fout("only through pkexec, for a normal account")
+    tekst = read_fstab()
+    regels = games_lines(tekst)
+    waar = waar.rstrip("/") or waar
+    if waar.startswith(VARMNT + "/"):
+        regel = next((r for r in regels if r.mountpoint == waar), None)
+    elif waar.startswith("/dev/"):
+        _st, a = gd.find(lees_lsblk(), waar)
+        if a is None:
+            return fout(f"no drive found for {waar}")
+        uuid = str(a.get("uuid") or "").lower()
+        regel = games_mounts(tekst).get(uuid) if uuid else None
+    else:
+        return fout(f"not a device or a folder in {VARMNT}: {waar}")
+    if regel is None:
+        print("OK")   # not a games drive (any more): nothing to undo
+        return 0
+    if not regel.removable:
+        return weiger(gd.NOT_OURS)
+    if regel.mountpoint in {k.plek for k in koppelingen()} and not run(UMOUNT, regel.mountpoint):
+        return weiger(gd.BUSY)
+    weg = {regel.index} | ({regel.index - 1} if regel.marked else set())
+    nieuw = "".join(r for i, r in enumerate(tekst.splitlines(keepends=True)) if i not in weg)
+    write_fstab(nieuw)
+    if not run(SYSTEMCTL, "daemon-reload"):
+        print("bugos-drive-games: daemon-reload did not work", file=sys.stderr)
+    try:
+        os.rmdir(regel.mountpoint)   # only when empty
+    except OSError:
+        pass
+    print(f"OK {regel.mountpoint}")
+    return 0
+
+
+def main(args: list[str]) -> int:
+    if len(args) == 3 and args[0] == "on" and args[1].startswith("/") and args[2]:
+        return on(args[1], args[2])
+    if len(args) == 2 and args[0] == "off" and args[1].startswith("/"):
+        return off(args[1])
+    print("Usage: bugos-drive-games on <device-or-mountpoint> <user>\n"
+          "       bugos-drive-games off <device-or-mountpoint>", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
