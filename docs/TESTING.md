@@ -238,7 +238,7 @@ Write down what you see; a photo of the screen helps when something is wrong.
 
 **Task Manager and help**
 - [ ] With a browser and a game open: Task Manager > Details stays calm (Task Manager itself uses little) and **End task** works
-- [ ] Task Manager opens in the simple view; the **Advanced** switch (top right) shows the sidebar, and Task Manager remembers it after closing
+- [ ] Task Manager opens in the advanced view (sidebar with every page); switching **Advanced** (top right) off shows the simple tabs, and Task Manager remembers it after closing
 - [ ] Advanced > **Processes**: Apps, Background processes and BugOS parts as groups; sorting on Processor keeps the groups in place; the Disk column moves while you copy a big file; busy cells are darker
 - [ ] Right-click a program: **End process tree** asks first and ends it with its children; on a BugOS part (Desktop, Windows) End task and End process tree are greyed out
 - [ ] **Set priority** > Low on your own program works without a password; > High asks for the administrator password

@@ -481,7 +481,7 @@ class Balkje(QWidget):
         super().__init__()
         self.soort, self.deel = soort, 0.0
         self.setFixedHeight(px(6))
-        self.setMinimumWidth(px(60))
+        self.setMinimumWidth(px(40))   # narrow enough for the advanced view with large letters
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     def zet(self, deel: float) -> None:

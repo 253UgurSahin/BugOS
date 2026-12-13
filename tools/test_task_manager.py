@@ -829,10 +829,14 @@ try:
             _tijd.sleep(0.02)
         app.processEvents()
 
+    klopt(venster.is_geavanceerd() and not venster.zij.isHidden() and venster.tabs.isHidden()
+          and not tb.settings_path().exists(),
+          "advanced: on by default (the sidebar with every page), nothing saved yet")
+    venster.geavanceerd.setChecked(False)
     _tabs_te_zien = [k for i, k in enumerate(venster._tab_sleutels) if not venster.tabs.knoppen[i].isHidden()]
     klopt(not venster.is_geavanceerd() and venster.zij.isHidden() and not venster.tabs.isHidden()
-          and _tabs_te_zien == list(tb.SIMPLE_TABS) and not tb.settings_path().exists(),
-          f"advanced: off by default, the simple tabs only ({_tabs_te_zien})")
+          and _tabs_te_zien == list(tb.SIMPLE_TABS),
+          f"advanced off: the simple tabs only ({_tabs_te_zien})")
     venster.geavanceerd.setChecked(True)   # the switch top right
     app.processEvents()
     klopt(venster.is_geavanceerd() and not venster.zij.isHidden() and venster.tabs.isHidden()

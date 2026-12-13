@@ -11,9 +11,9 @@ Zoals Taakbeheer in Windows (Ctrl+Shift+Esc), maar simpeler:
 - Details: alles wat draait, ook losse processen (voor wie helpt). Zoeken, sorteren, en beëindigen wat van jou is.
 Bovenaan staat in gewone woorden hoe het gaat, met een tip als het druk is.
 
-The 'Advanced' switch (top right, remembered per person) turns the window into the Windows 11 layout: a sidebar with
+The 'Advanced' switch (top right, on by default, remembered per person) gives the Windows 11 layout: a sidebar with
 Overview, Processes (grouped, with heat-map shading and a right-click menu), Performance (a large graph per part),
-App history, Startup, Users, Details (more columns) and Services. Without it you see the simple view above. See
+App history, Startup, Users, Details (more columns) and Services. Switched off you see the simple view above. See
 bugos_tasks_views.py and bugos_tasks_perf.py.
 
   bugos-task-manager [--prestaties | --opstarten | --details | --processes | --performance | --services | --users]
@@ -47,7 +47,7 @@ from bugos_ui import (  # noqa: E402
 from PySide6.QtCore import QEvent, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QFontMetrics, QKeySequence, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
+    QApplication, QBoxLayout, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
 )
 
 # Pages that only exist in the advanced view (going there switches it on).
@@ -122,7 +122,8 @@ class Taakbeheer(AdvancedPages, Venster):
         self.details_balk.gesloten.connect(self.tabel.clearSelection)
         self.pagina_gekozen.connect(self._pagina_weg)
         self.pagina_gekozen.connect(self._pagina_gekozen)
-        self.zet_geavanceerd(bool(self.instellingen.get("advanced")), bewaar=False)
+        # The advanced view is the default; someone who switches it off keeps the simple view (remembered).
+        self.zet_geavanceerd(bool(self.instellingen.get("advanced", True)), bewaar=False)
 
         sluit = QShortcut(QKeySequence("Escape"), self)
         sluit.activated.connect(self.escape)
@@ -158,7 +159,7 @@ class Taakbeheer(AdvancedPages, Venster):
 
     # ------------------------------------------------------------ advanced view
     def maak_geavanceerd_schakelaar(self) -> None:
-        """'Advanced' with a switch, top right. Off (the default): the simple tabs. On: a sidebar with every page."""
+        """'Advanced' with a switch, top right. On (the default): a sidebar with every page. Off: the simple tabs."""
         self.rechts.addWidget(label(t("Geavanceerd", "Advanced"), "klein", wrap=False))
         self.geavanceerd = Schuif(False)
         self.geavanceerd.setAccessibleName(t("Geavanceerde weergave", "Advanced view"))
@@ -204,6 +205,7 @@ class Taakbeheer(AdvancedPages, Venster):
             self.menu_geavanceerd.blockSignals(False)
         self.tabs.setVisible(not aan)
         self.zij.setVisible(aan)
+        self.zij_passend()
         for rij in range(self.nav.count()):
             # Advanced: Performance is the large view; the cards stay reachable from the overview in the simple view.
             self.nav.setRowHidden(rij, aan and self.nav.sleutel(rij) == "prestaties")
@@ -229,6 +231,7 @@ class Taakbeheer(AdvancedPages, Venster):
         write_settings(self.instellingen)
 
     def _pagina_gekozen(self, sleutel: str) -> None:
+        self.boven_passend()
         if sleutel in ADVANCED_ONLY and not self._geavanceerd:
             self.zet_geavanceerd(True)
         if hasattr(self, "draad"):
@@ -313,6 +316,7 @@ class Taakbeheer(AdvancedPages, Venster):
             ringen.addWidget(kaart, i // 2, i % 2)
         boven.addLayout(ringen, 4)
         p.lay.addLayout(boven)
+        self._boven, self._ringen_rooster = boven, ringen
         # Short names for the four numbers (older code and tests still read 'kort').
         self.kort = {"processor": self.held.procent, "geheugen": self.ringen["geheugen"].waarde,
                      "schijf": self.ringen["videokaart"].waarde, "internet": self.ringen["internet"].waarde}
@@ -721,8 +725,54 @@ class Taakbeheer(AdvancedPages, Venster):
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
+        self.zij_passend()
+        self.boven_passend()
         if hasattr(self, "details_balk"):
             self.plaats_balk()
+
+    def boven_passend(self) -> None:
+        """The overview's top row (the sentence card and the four rings) side by side when there is room; in a narrow
+        window (large letters, the sidebar next to it) the rings go under the card instead of sliding sideways.
+        Measured, not guessed: side by side the page needs a width; when the page has less, stack, and go back to side
+        by side once the page has that width again."""
+        if not hasattr(self, "_boven"):
+            return
+        ruimte = self.programmas.viewport().width()
+        naast = QBoxLayout.Direction.LeftToRight
+        if self._boven.direction() == naast:
+            nodig = self.programmas.widget().minimumSizeHint().width()
+            if nodig > ruimte:
+                self._boven_breed = nodig
+                self._boven.setDirection(QBoxLayout.Direction.TopToBottom)
+        elif ruimte >= getattr(self, "_boven_breed", 0):
+            self._boven.setDirection(naast)
+
+    def zij_passend(self) -> None:
+        """Advanced view in a narrow window: the sidebar folds to its icons (names as tooltips), like Task Manager in
+        Windows, so the page keeps its room. Wide enough again: the names come back."""
+        if not hasattr(self, "zij") or not hasattr(self, "_geavanceerd"):
+            return
+        breed = px(204)
+        pagina = self.inhoud.currentWidget().minimumSizeHint().width() if hasattr(self.inhoud, "currentWidget") \
+            else 0
+        smal = self._geavanceerd and self.width() - breed < max(pagina, px(760))
+        if smal == getattr(self, "_zij_smal", False):
+            self.boven_passend()
+            return
+        self._zij_smal = smal
+        for rij in range(self.nav.count()):
+            it = self.nav.item(rij)
+            if smal:
+                it.setData(Qt.ItemDataRole.UserRole + 50, it.text())
+                it.setToolTip(it.text())
+                it.setText("")
+            else:
+                naam = it.data(Qt.ItemDataRole.UserRole + 50)
+                if naam is not None:
+                    it.setText(naam)
+                    it.setToolTip("")
+        self.zij.setFixedWidth(px(64) if smal else breed)
+        self.boven_passend()
 
     def escape(self) -> None:
         if self.huidige() == "details" and self.gekozen_regel() is not None:
@@ -747,6 +797,8 @@ class Taakbeheer(AdvancedPages, Venster):
     # ------------------------------------------------------------ metingen
     def nieuwe_meting(self, m: dict) -> None:
         self.laatste = m
+        # New numbers can make the cards wider (a long speed, a big size): check the overview still fits.
+        QTimer.singleShot(0, self.boven_passend)
         self.processor_geschiedenis = (self.processor_geschiedenis + [m["processor"]])[-GESCHIEDENIS:]
         taken = m["taken"]
         # De vorige uitslag gaat mee: 'druk' blijft staan tot het echt rustiger is (hysterese, C-15).
