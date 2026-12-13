@@ -28,6 +28,10 @@ skopeo
 rsync
 # Cloud backup (beta, bugos-cloud-backup): copies your folders to OneDrive or Google Drive.
 rclone
+# The USB stick notification (bugos-drive-notify) and the Wi-Fi agent listen on D-Bus with python3-dbus and GLib.
+# Kinoite usually has both already; named here so a slimmer base can never drop them.
+python3-dbus
+python3-gobject-base
 xdg-user-dirs
 # Quarantine's activity log (bugos-quarantaine): strace shows what an app tries and what the box blocked.
 strace
