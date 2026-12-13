@@ -119,8 +119,9 @@ check(titles == {"SD card connected": "'CAMERA' (16 GB)", "External drive connec
 now = [SYSTEM, LIVE, OLD, PHOTOS, INTERNAL, CARD, EXTERNAL, NONAME, LOCKED, EMPTY]
 watcher.scan()
 bodies = [s[2] for s in fake.shown[3:]]
-check(bodies[0] == "'USB stick (16 GB)'", f"a stick without a name: its size once, not twice ({bodies[0]!r})")
-check("password" in bodies[1], f"an encrypted stick: you need its password ({bodies[1]!r})")
+check(bodies[0] == "16 GB", f"a stick without a name: only its size, the title already says 'USB stick' ({bodies[0]!r})")
+check("password" in bodies[1] and "'USB stick" not in bodies[1],
+      f"an encrypted stick: you need its password, and no 'USB stick (2)' ({bodies[1]!r})")
 check(bodies[2].startswith("Still empty"), f"an empty stick: open it in Files to set it up ({bodies[2]!r})")
 
 before = len(fake.shown)

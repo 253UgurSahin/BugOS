@@ -37,6 +37,8 @@ NOTIFY_KINDS = ("stick", "extern", "kaart")
 # partitions a moment later, and each of them is a separate udisks event.
 DEBOUNCE_MS = 1500
 HAS_SIZE = re.compile(r"\([\d.,]+ (bytes|kB|MB|GB|TB)\)$")
+# The names bugos_drives gives a drive without a label of its own (in both languages), maybe numbered: "USB stick (2)".
+GENERIC = re.compile(r"^(USB-stick|USB stick|Externe schijf|External drive|SD-kaart|SD card|Cd of dvd|CD/DVD|Cd/dvd)( \(\d+\))?$")
 ICONS = {"stick": "drive-removable-media-usb", "extern": "drive-harddisk-usb", "kaart": "media-flash-sd-mmc"}
 
 
@@ -64,14 +66,16 @@ class Device:
         if all(s.nieuw for s in self.drives):
             return t("Nog leeg. Open hem in Bestanden om hem in gebruik te nemen.",
                      "Still empty. Open it in Files to set it up.")
-        names = [s.naam for s in self.drives if not s.nieuw]
+        # A drive without a label of its own is called by its kind ("USB stick", "USB stick (2)"); the title says that
+        # already, so then the body only gives the size.
+        names = [s.naam for s in self.drives if not s.nieuw and not GENERIC.match(s.naam)]
         text = ", ".join(f"'{n}'" for n in names[:3])
         if len(names) > 3:
             text += t(f" en nog {len(names) - 3}", f" and {len(names) - 3} more")
         size = mooie_maat(self.size) if self.size > 0 else ""
-        # A stick without a name is already called "USB stick (16 GB)": then not the size twice.
+        # An older name with the size in it ("USB stick (16 GB)"): then not the size twice.
         if size and not (len(names) == 1 and HAS_SIZE.search(names[0])):
-            text += f" ({size})"
+            text = f"{text} ({size})" if text else size
         if any(s.op_slot for s in self.drives):
             text += "\n" + t("Versleuteld: je wachtwoord is nodig om hem te openen.",
                               "Encrypted: you need its password to open it.")
