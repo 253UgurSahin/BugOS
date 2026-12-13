@@ -208,7 +208,7 @@ def test_pakket(kwinrc: dict[str, dict[str, str]]) -> None:
 def test_kleuren() -> None:
     """De kleuren in de QML moeten gelijk zijn aan KLEUREN in bugos_ui.py (de ene bron van de ontwerptaal)."""
     sys.path.insert(0, str(ROOT / "tools" / "design"))
-    from tokens import KLEUREN, MATEN  # noqa: PLC0415
+    from tokens import KLEUREN, MATEN, ZWART  # noqa: PLC0415
 
     def snake(naam: str) -> str:
         return re.sub(r"([A-Z])", lambda m: "_" + m.group(1).lower(), naam)
@@ -222,7 +222,17 @@ def test_kleuren() -> None:
             if KLEUREN["licht"].get(sleutel, "").upper() != licht.upper() or \
                     KLEUREN["donker"].get(sleutel, "").upper() != donker.upper():
                 mis.append(naam)
-        klopt(len(paren) >= 2 and not mis, f"{f.name}: {len(paren)} kleuren gelijk aan bugos_ui.py (anders: {mis})")
+        # With a true-black (OLED) variant: donker ? (zwart ? "<ZWART>" : "<dark>") : "<light>".
+        drietal = re.findall(r'property color (\w+): donker \? \(zwart \? "(#[0-9A-Fa-f]{6})" : "(#[0-9A-Fa-f]{6})"\) '
+                             r': "(#[0-9A-Fa-f]{6})"', f.read_text(encoding="utf-8"))
+        for naam, zwart, donker, licht in drietal:
+            sleutel = vertaal.get(naam, snake(naam))
+            if KLEUREN["licht"].get(sleutel, "").upper() != licht.upper() or \
+                    KLEUREN["donker"].get(sleutel, "").upper() != donker.upper() or \
+                    ZWART.get(sleutel, "").upper() != zwart.upper():
+                mis.append(naam)
+        klopt(len(paren) >= 2 and not mis, f"{f.name}: {len(paren) + len(drietal)} colours equal to bugos_ui.py "
+              f"({len(drietal)} with true black) (otherwise: {mis})")
     tekst = (PAKKET / "contents/ui/Ontwerp.qml").read_text(encoding="utf-8")
     maten = {k: int(v) for k, v in re.findall(r"property int (r\w+): (\d+)", tekst)}
     klopt(maten == {"rKnop": MATEN["knop"], "rKaart": MATEN["kaart"], "rGroot": MATEN["groot"]},
@@ -306,7 +316,8 @@ def registreer(map_: Path) -> None:
         veranderd = Signal()
 
         def _achter(self):
-            return QColor("#0B0B0D" if NEP["donker"] else "#F6F5F5")
+            # True black (BugOSBlack): the window colour is pure black.
+            return QColor(("#000000" if NEP.get("zwart") else "#0B0B0D") if NEP["donker"] else "#F6F5F5")
 
         def _tekst(self):
             return QColor("#EDEEF1" if NEP["donker"] else "#16171C")
@@ -583,15 +594,22 @@ def test_maten(p: Proef) -> None:
 
 
 def test_donker(p: Proef) -> None:
-    for donker, verwacht in ((False, "#f6f5f5"), (True, "#0b0b0d")):
-        NEP["donker"] = donker
+    # (light, dark, true black): the panel, and the card of a window that is not chosen (its own colour, not black).
+    for donker, zwart, verwacht, kaart_verwacht in ((False, False, "#f6f5f5", "#ffffff"), (True, False, "#0b0b0d", "#16171a"),
+                                                   (True, True, "#000000", "#0e0e10")):
+        NEP["donker"], NEP["zwart"] = donker, zwart
         obj, venster, _m, _f = p.open(vensters(3))
-        achter = None
+        achter = kaart = None
         if venster is not None:
             achter = item(venster.contentItem(), "achtergrond").property("color").name()
-        klopt(achter == verwacht, f"wisselaar: {'donker' if donker else 'licht'} volgt Kirigami.Theme ({achter})")
+            k = item(venster.contentItem(), "kaart0")
+            vlak = item(k, "kaartVlak") if k is not None else None
+            kaart = vlak.property("color").name() if vlak is not None else None
+        naam = "true black" if zwart else "dark" if donker else "light"
+        klopt(achter == verwacht and kaart == kaart_verwacht,
+              f"switcher: {naam} follows Kirigami.Theme (panel {achter}, card {kaart})")
         p.sluit(obj)
-    NEP["donker"] = False
+    NEP["donker"], NEP["zwart"] = False, False
 
 
 def maak_rand(p: Proef):

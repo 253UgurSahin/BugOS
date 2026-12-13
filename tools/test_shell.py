@@ -269,13 +269,19 @@ class NepInstellingen(QObject):
             return ""
         return next((r[5:] for r in regels if r.startswith("Name=")), "")
 
+    # Like the real one (shell/test/instellingen_test.cpp tests that one): your own photo stays; otherwise the Dot in
+    # light, dark, or with true black (zwart, only in dark) its true-black version. Remembers how it was asked.
+    gevraagd: list[tuple[bool, bool]] = []
+
     @Slot(bool, result=str)
-    def achtergrondBeeld(self, donker):  # noqa: N802
+    @Slot(bool, bool, result=str)
+    def achtergrondBeeld(self, donker, zwart=False):  # noqa: N802
+        self.gevraagd.append((donker, zwart))
         gekozen = self.lees("achtergrond").strip()
         if gekozen and Path(gekozen).is_file():
             return gekozen
         pakket = ROOT / "system_files/usr/share/wallpapers/bugos/contents"
-        return str(pakket / ("images_dark" if donker else "images") / "3840x2160.jpg")
+        return str(pakket / ("images_black" if donker and zwart else "images_dark" if donker else "images") / "3840x2160.jpg")
 
 
 class NepSysteemvak(QAbstractListModel):
@@ -1397,6 +1403,112 @@ meldingen.acties.clear()
 meld_v.contentItem().childItems()[0].childItems()[0].actie.emit("knop0")
 wacht(50)
 klopt(meldingen.acties == [(32, "knop0")], "een knop op een portaal-kaartje gaat naar de meldingendienst (die geeft hem door)")
+
+# ------------------------------------------------------------------------------------- true black (OLED)
+# Settings > Appearance > True black: bugos-theme applies the colour scheme BugOSBlack, whose window colour is pure
+# black. The shell follows the system palette: the taskbar, every pop-up and the desktop are then #000000, and the
+# desktop shows the true-black Dot. Light and plain dark stay exactly as they were.
+from PySide6.QtGui import QPalette  # noqa: E402
+
+
+def palet(venster_kleur: str, tekst: str) -> QPalette:
+    pal = QPalette()
+    for rol, kleur in ((QPalette.ColorRole.Window, venster_kleur), (QPalette.ColorRole.WindowText, tekst),
+                       (QPalette.ColorRole.Base, venster_kleur), (QPalette.ColorRole.Text, tekst),
+                       (QPalette.ColorRole.Button, venster_kleur), (QPalette.ColorRole.ButtonText, tekst)):
+        pal.setColor(rol, QColor(kleur))
+    return pal
+
+
+def kleur(c) -> str:
+    return QColor(c).name(QColor.NameFormat.HexArgb)
+
+
+def vlak_van(naam: str) -> str:
+    """The background of a pop-up window: the rectangle that fills it."""
+    w = venster(naam)
+    return kleur(w.contentItem().childItems()[0].property("color")) if w is not None else "?"
+
+
+def kleuren_nu() -> dict[str, str]:
+    preview = venster("windowPreview").findChild(QObject, "previewCard")
+    melding = meld_v.contentItem().childItems()[0].childItems()
+    return {
+        "taskbar": kleur(paneel.color()),
+        "desktop": kleur(venster("bureaublad").color()),
+        **{n: vlak_van(n) for n in ("losMenu", "kalenderVenster", "meldingenCentrum", "uitlegVenster", "osdVenster",
+                                    "schermKeuze")},
+        "startmenu": kleur(start_v.contentItem().childItems()[0].property("color")),
+        "quickmenu": kleur(snel_v.contentItem().childItems()[0].property("color")),
+        "preview": kleur(preview.property("color")) if preview is not None else "?",
+        "notification": kleur(melding[0].property("color")) if melding else "?",
+    }
+
+
+# A notification card stays (for its colour), the chosen wallpaper goes (nothing chosen: the Dot).
+meldingen.zet([{"id": 40, "app": "Test", "icoon": "", "kop": "Hallo", "tekst": "", "knoppen": [], "standaard": False,
+                "dringend": False}])
+(TMP / "config" / "bugos" / "achtergrond").unlink()
+instellingen.veranderd.emit("achtergrond")
+wacht(150)
+dot = ROOT / "system_files/usr/share/wallpapers/bugos/contents"
+zwart_wit = "#ff000000"
+oud = {"licht": "#ffffff", "donker": "#16171a"}   # the pop-ups as they always were (o.vlak)
+for naam, venster_kleur, tekst in (("licht", "#F6F5F5", "#16171C"), ("donker", "#0B0B0D", "#EDEEF1"),
+                                   ("zwart", "#000000", "#EDEEF1")):
+    instellingen.gevraagd.clear()
+    app.setPalette(palet(venster_kleur, tekst))
+    wacht(150)
+    nu = kleuren_nu()
+    label = {"licht": "light", "donker": "dark", "zwart": "true black"}[naam]
+    klopt(root.property("donker") == (naam != "licht") and root.property("zwart") == (naam == "zwart"),
+          f"the shell knows it is {label} from the system palette (window {venster_kleur})")
+    if naam == "zwart":
+        klopt(all(v == zwart_wit for v in nu.values()),
+              f"true black: taskbar, desktop, start and quick menu, menus, calendar, notification centre, tooltip, "
+              f"OSD, Win+P, window preview and notification are all #000000 ({[k for k, v in nu.items() if v != zwart_wit]})")
+        from PySide6.QtQml import QQmlExpression  # noqa: PLC0415
+        rand, hover = (kleur(QQmlExpression(engine.rootContext(), root, f"o.{k}").evaluate()[0])
+                       for k in ("rand", "knopHover"))
+        klopt(zwart_wit not in (rand, hover), f"true black: borders and hover stay visible on the black ({rand}, {hover})")
+        klopt(root.property("achtergrondBeeld") == str(dot / "images_black/3840x2160.jpg")
+              and (True, True) in instellingen.gevraagd,
+              f"true black: the desktop shows the true-black Dot at once ({root.property('achtergrondBeeld')})")
+    else:
+        verwacht_paneel = kleur(QColor.fromRgbF(0.965, 0.961, 0.961, 0.96) if naam == "licht"
+                                else QColor.fromRgbF(0.086, 0.094, 0.114, 0.96))
+        verwacht = {"taskbar": verwacht_paneel, "desktop": kleur(venster_kleur), "startmenu": kleur(venster_kleur),
+                    "quickmenu": kleur(venster_kleur)}
+        verwacht.update({k: kleur(oud[naam]) for k in nu if k not in verwacht})
+        klopt(nu == verwacht, f"{label}: the taskbar, desktop and every pop-up look exactly as before "
+              f"({ {k: v for k, v in nu.items() if v != verwacht[k]} })")
+        klopt(root.property("achtergrondBeeld") == str(dot / ("images_dark" if naam == "donker" else "images") / "3840x2160.jpg"),
+              f"{label}: the desktop shows the {label} Dot ({root.property('achtergrondBeeld')})")
+# From light straight to true black (both change at once): the black Dot, chosen once (no dark picture in between).
+app.setPalette(palet("#F6F5F5", "#16171C"))
+wacht(150)
+instellingen.gevraagd.clear()
+app.setPalette(palet("#000000", "#EDEEF1"))
+wacht(150)
+klopt(instellingen.gevraagd == [(True, True)] and root.property("achtergrondBeeld") == str(dot / "images_black/3840x2160.jpg"),
+      f"light straight to true black: the black Dot, asked for once ({instellingen.gevraagd})")
+# Your own photo stays your own photo with true black.
+app.setPalette(palet("#000000", "#EDEEF1"))
+(TMP / "config" / "bugos" / "achtergrond").write_text(str(foto) + "\n")
+instellingen.veranderd.emit("achtergrond")
+wacht(150)
+klopt(root.property("achtergrondBeeld") == str(foto) and instellingen.gevraagd[-1] == (True, True),
+      "true black: your own photo stays (the shell asks with true black, and gets your photo)")
+# And back to dark: true black off in Settings (bugos-theme zwart uit) brings the dark Dot back at once.
+(TMP / "config" / "bugos" / "achtergrond").unlink()
+instellingen.veranderd.emit("achtergrond")
+wacht(50)
+app.setPalette(palet("#0B0B0D", "#EDEEF1"))
+wacht(150)
+klopt(not root.property("zwart") and root.property("achtergrondBeeld") == str(dot / "images_dark/3840x2160.jpg")
+      and kleur(paneel.color()) != zwart_wit,
+      f"true black off: the dark Dot and the usual taskbar come back at once ({root.property('achtergrondBeeld')})")
+meldingen.zet([])
 
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")

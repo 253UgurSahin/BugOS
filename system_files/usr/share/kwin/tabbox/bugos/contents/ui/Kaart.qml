@@ -54,6 +54,7 @@ Item {
     // De kaart zelf.
     Rectangle {
         id: vlak
+        objectName: "kaartVlak"
         anchors.fill: parent
         radius: kaart.o.rKaart
         color: kaart.onderMuis ? kaart.o.vlakHover : kaart.o.vlak

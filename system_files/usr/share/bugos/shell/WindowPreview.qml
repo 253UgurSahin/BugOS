@@ -201,7 +201,7 @@ LaagVenster {
         objectName: "previewCard"
         anchors.fill: parent
         radius: r ? r.o.rKnop : 8
-        color: r ? r.o.vlak : "white"
+        color: r ? r.o.surface : "white"
         border.color: r ? r.o.rand : "#E6E2E2"
         HoverHandler { id: cardHover }
 

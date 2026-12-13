@@ -27,7 +27,7 @@ Rectangle {
 
     implicitHeight: compact ? (groepKop ? kopRij.height + 6 : 0) + tegel.height : kaartKolom.implicitHeight
     radius: compact ? 0 : o.rGroot - 2
-    color: compact ? "transparent" : o.vlak
+    color: compact ? "transparent" : o.surface
     border.width: compact ? 0 : 1
     border.color: melding.dringend ? o.accent : o.rand
     clip: !compact

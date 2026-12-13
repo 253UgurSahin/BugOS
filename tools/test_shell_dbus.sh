@@ -217,3 +217,13 @@ if [ -x "$MT" ]; then
 else
     echo "(geen meldingen-test naast bugos-shell: bouw met cmake -DBUGOS_TESTS=ON)"
 fi
+
+# The wallpaper choice (shell/test/instellingen_test.cpp): with true black (OLED) the black Dot, but only for BugOS's
+# own wallpaper; your own photo, the light Dot and other packages stay as they are. No D-Bus needed.
+IT="$(dirname "$BIN")/instellingen-test"
+if [ -x "$IT" ]; then
+    echo "--- the wallpaper choice (instellingen-test)"
+    QT_QPA_PLATFORM=offscreen "$IT" "$ROOT/system_files/usr/share/wallpapers/bugos" || exit 1
+else
+    echo "(no instellingen-test next to bugos-shell: build with cmake -DBUGOS_TESTS=ON)"
+fi

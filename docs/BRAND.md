@@ -111,6 +111,13 @@ Dark is made for deep-black screens (OLED, mini-LED) as much as for ordinary one
   sidebar become pure `#000000` (an OLED pixel is then simply off) and the cards, buttons and lines move down a step so
   they still stand out. The colours are `ZWART` in `bugos_ui.py`; everything outside the apps has a variant called
   **BugOSBlack** (colour scheme, Kvantum style, title bar, terminal, Windows programs), made by the same generators.
+  The BugOS shell follows the window colour of that colour scheme (pure black means true black): the taskbar, start
+  and quick menu, menus, calendar, notifications, tooltips, window previews and the OSD get a `#000000` surface
+  (`surface` in `Design.qml`, made by `tools/design/make_qml.py`) with their thin edges kept, and Alt+Tab, the
+  overview, the logout screen, the lock screen and the splash go black as well. BugOS's own wallpaper (the Dot, when
+  nothing else is chosen or "Dot (dark)" is) becomes its true-black version in `contents/images_black` (made by
+  `tools/wallpaper/make.js`); a photo of your own is never changed. The login screen keeps the dark Dot: it is the
+  same for everyone on the computer, and true black is a choice per person.
 
 ### Text on the screen
 

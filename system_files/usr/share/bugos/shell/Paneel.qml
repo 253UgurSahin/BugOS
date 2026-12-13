@@ -16,7 +16,9 @@ LaagVenster {
     meteen: true
     width: screen ? screen.width : 1280
     height: r.paneelHoogte
-    color: r.donker ? Qt.rgba(0.086, 0.094, 0.114, 0.96) : Qt.rgba(0.965, 0.961, 0.961, 0.96)
+    // True black (OLED): opaque #000000 (root.o.surface), nothing of the wallpaper shining through; the line on top
+    // (o.rand) keeps its edge visible.
+    color: r.zwart ? r.o.surface : (r.donker ? Qt.rgba(0.086, 0.094, 0.114, 0.96) : Qt.rgba(0.965, 0.961, 0.961, 0.96))
 
     // Maten die met de grootte van de taakbalk meegaan.
     readonly property int knopMaat: height - 8

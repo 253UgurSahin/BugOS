@@ -23,7 +23,10 @@ public:
     // De achtergrond als één beeldbestand. In ~/.config/bugos/achtergrond staat wat je in Instellingen koos: een foto,
     // of een achtergrondpakket (een map met contents/images en contents/images_dark, zoals de BugOS-achtergrond).
     // Een pakket geeft de lichte of donkere versie, de grootste die er is. Niets gekozen: het BugOS-pakket.
-    Q_INVOKABLE QString achtergrondBeeld(bool donker) const;
+    // zwart (dark with true black, Settings > Appearance): BugOS's own Dot comes in a true-black version as well
+    // (contents/images_black: the same circles and dot on #000000). Used for the default package and for its dark
+    // picture ("Dot (dark)" in Settings); a photo or another package you chose yourself stays exactly as it is.
+    Q_INVOKABLE QString achtergrondBeeld(bool donker, bool zwart = false) const;
     // Is the app of a pinned launcher ("applications:<id>.desktop") installed? A pinned app that is not (the browser
     // you picked while it is still being installed, or never) stays off the taskbar instead of a blank icon.
     Q_INVOKABLE bool appBestaat(const QString &launcher) const;

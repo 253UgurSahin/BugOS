@@ -169,7 +169,7 @@ LaagVenster {
     Rectangle {
         anchors.fill: parent
         radius: 12
-        color: keuze.o.vlak
+        color: keuze.o.surface
         border.color: keuze.o.rand
 
         // De toetsen: pijltjes en Tab gaan langs de tegels, Enter of spatie kiest, 1 tot 4 kiest meteen, Esc sluit.
@@ -335,7 +335,7 @@ LaagVenster {
                         width: Math.round(8 * keuze.r.schaal)
                         height: width
                         radius: width / 2
-                        color: keuze.o.vlak
+                        color: keuze.o.surface
                     }
                     // Een voetje onder elk scherm.
                     Rectangle {
@@ -360,7 +360,7 @@ LaagVenster {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: Math.max(2, Math.round(2 * keuze.r.schaal))
                     height: parent.height
-                    color: keuze.o.vlak
+                    color: keuze.o.surface
                 }
                 Repeater {
                     model: 2

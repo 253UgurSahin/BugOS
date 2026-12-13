@@ -61,6 +61,10 @@ def maak() -> str:
             r.append(f'    readonly property color {qml_naam(k)}: donker ? (zwart ? "{ZWART[k]}" : "{b}") : "{a}"')
         else:
             r.append(f'    readonly property color {qml_naam(k)}: donker ? "{b}" : "{a}"')
+    # The background of a surface drawn straight on the desktop (taskbar, menus, notifications, tooltips, the OSD in
+    # bugos-shell): a card (vlak) in light and dark, and with true black the page colour itself, so an OLED screen is
+    # off behind it. Its border (rand) and the rows on it (knop, vlakHover) keep it readable.
+    r.append(f'    readonly property color surface: donker ? (zwart ? "{ZWART["achter"]}" : "{donker["vlak"]}") : "{licht["vlak"]}"')
     r.append(f'    readonly property color verloopBegin: donker ? "{ROOD_VERLOOP_DONKER[0]}" : "{ROOD_VERLOOP[0]}"')
     r.append(f'    readonly property color verloopEind: donker ? "{ROOD_VERLOOP_DONKER[1]}" : "{ROOD_VERLOOP[1]}"')
     r.append("")

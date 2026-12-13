@@ -38,6 +38,7 @@ QtObject {
     readonly property color accentGekozen: donker ? "#F5606E" : "#C82434"
     readonly property color knopDruk: donker ? (zwart ? "#2F3036" : "#36373D") : "#DDD8D8"
     readonly property color knopHoofdDruk: donker ? "#A81F2E" : "#B21F2E"
+    readonly property color surface: donker ? (zwart ? "#000000" : "#16171A") : "#FFFFFF"
     readonly property color verloopBegin: donker ? "#FF5C50" : "#FF5C50"
     readonly property color verloopEind: donker ? "#EA3B4B" : "#DE2F3E"
 

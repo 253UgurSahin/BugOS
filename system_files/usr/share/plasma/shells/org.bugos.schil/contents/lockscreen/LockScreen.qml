@@ -37,6 +37,10 @@ Item {
     implicitHeight: 600
 
     readonly property color accent: "#DE2F3E"
+    // True black (OLED, Settings > Appearance): the colour scheme BugOSBlack makes the window colour pure black. Then
+    // the lock screen shows the true-black Dot (contents/images_black) on #000000, and the tooltips are black too.
+    SystemPalette { id: palet }
+    readonly property bool zwart: palet.window.hslLightness < 0.02
     readonly property bool nederlands: Qt.locale().name.indexOf("nl") === 0
     function tr(nl, en) { return nederlands ? nl : en }
     readonly property real schaal: Qt.application.font.pointSize > 0
@@ -154,7 +158,7 @@ Item {
         width: tipText.implicitWidth + 22
         height: tipText.implicitHeight + 12
         radius: 8
-        color: "#1E2027"
+        color: root.zwart ? "#000000" : "#1E2027"
         border.width: 1
         border.color: Qt.rgba(1, 1, 1, 0.12)
         z: 10
@@ -208,11 +212,12 @@ Item {
     }
 
     // ------------------------------------------------------------------------------------- background
-    Rectangle { anchors.fill: parent; color: "#0E0F13" }
+    Rectangle { objectName: "achtergrond"; anchors.fill: parent; color: root.zwart ? "#000000" : "#0E0F13" }
     Image {
         id: wallpaper
+        objectName: "wallpaper"
         anchors.fill: parent
-        source: "file:///usr/share/wallpapers/bugos/contents/images_dark/3840x2160.jpg"
+        source: "file:///usr/share/wallpapers/bugos/contents/" + (root.zwart ? "images_black" : "images_dark") + "/3840x2160.jpg"
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         sourceSize.width: root.width

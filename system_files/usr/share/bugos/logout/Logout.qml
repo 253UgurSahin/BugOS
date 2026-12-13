@@ -105,7 +105,16 @@ Item {
     // Escape, of een klik naast de knoppen: toch niet.
     Shortcut { sequence: "Escape"; onActivated: root.cancelRequested() }
     Keys.onEscapePressed: root.cancelRequested()
-    Rectangle { anchors.fill: parent; color: "#0E0F13"; opacity: 0.86 }
+    // True black (OLED, Settings > Appearance): the colour scheme BugOSBlack makes the window colour pure black. Then
+    // the screen behind the tiles is pure black as well (opaque: no dimmed windows lighting up an OLED screen).
+    SystemPalette { id: palet }
+    readonly property bool zwart: palet.window.hslLightness < 0.02
+    Rectangle {
+        objectName: "achtergrond"
+        anchors.fill: parent
+        color: root.zwart ? "#000000" : "#0E0F13"
+        opacity: root.zwart ? 1 : 0.86
+    }
     MouseArea { anchors.fill: parent; onClicked: root.cancelRequested() }
 
     ColumnLayout {

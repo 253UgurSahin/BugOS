@@ -47,7 +47,11 @@ KWin.TabBoxSwitcher {
             // bugos-theme rechtstreeks). NIET SystemPalette zoals in de schil: binnen KWin blijft dat palet licht,
             // ook als je donker kiest (nagekeken in een geneste KWin 6.8: palet #f6f5f5, Kirigami #111216). Kirigami
             // geeft hier de kleuren van een gewoon venster ('Window', de standaard als niemand iets anders zet).
-            readonly property Ontwerp o: Ontwerp { donker: toetsen.Kirigami.Theme.backgroundColor.hslLightness < 0.5 }
+            // True black (BugOSBlack): that same colour is pure black.
+            readonly property Ontwerp o: Ontwerp {
+                donker: toetsen.Kirigami.Theme.backgroundColor.hslLightness < 0.5
+                zwart: toetsen.Kirigami.Theme.backgroundColor.hslLightness < 0.02
+            }
             // 'Grote letters' in BugOS zet het lettertype van KDE op 12 punten in plaats van 10: alles groeit mee,
             // tot hooguit anderhalf keer (dezelfde regel als de schil en het startmenu).
             readonly property real schaal: Qt.application.font.pointSize > 0

@@ -355,8 +355,33 @@ def jpeg_progressive(pad: Path) -> bool:
 # The wallpapers are baseline JPEGs: a progressive 3840x2160 took twice as long to decode at full size and four times
 # as long scaled down, on the login screen, the desktop, the lock screen and in Welcome (tools/wallpaper/make.js).
 _achtergronden = sorted((ROOT / "system_files/usr/share/wallpapers/bugos/contents").glob("images*/*.jpg"))
-klopt(len(_achtergronden) == 4 and not any(jpeg_progressive(p) for p in _achtergronden),
-      "the wallpapers are baseline JPEGs (fast to decode), not progressive")
+klopt(len(_achtergronden) == 6 and not any(jpeg_progressive(p) for p in _achtergronden),
+      f"the wallpapers (light, dark, true black) are baseline JPEGs (fast to decode), not progressive ({len(_achtergronden)})")
+
+# The true-black Dot (images_black, for true black on OLED screens): the same sizes as the dark one, and pure black
+# (#000000, every pixel off) outside the circles and the dot. The login screen itself keeps the dark Dot (theme.conf):
+# it is the same for everyone on the computer, and true black is a choice per person.
+from PySide6.QtGui import QImage, QImageReader  # noqa: E402
+
+_dot = ROOT / "system_files/usr/share/wallpapers/bugos/contents"
+_zwart = sorted(p.name for p in (_dot / "images_black").glob("*.jpg"))
+klopt(_zwart == sorted(p.name for p in (_dot / "images_dark").glob("*.jpg")),
+      f"true black: the same picture sizes as the dark Dot ({_zwart})")
+for _naam in _zwart:
+    _lezer = QImageReader(str(_dot / "images_black" / _naam))
+    _lezer.setScaledSize(_lezer.size() / 8)   # (enough to see the black; fast)
+    _b = _lezer.read().convertToFormat(QImage.Format.Format_RGB32)
+    _w, _h = _b.width(), _b.height()
+    # The left half and the top-left area are background only; the dot stays dark grey, the circles red.
+    _plekken = [(x, y) for x in range(0, _w // 2, 8) for y in range(0, _h // 2, 8)] + [(0, _h - 1), (_w // 3, _h - 1)]
+    _niet_zwart = [(x, y) for x, y in _plekken if _b.pixel(x, y) & 0xFFFFFF]
+    _stip = _b.pixelColor(int(_w * 0.775), int(_h * 0.70))
+    _ring = _b.pixelColor(_w - 2, _h - 2)
+    klopt(not _niet_zwart and _stip.red() < 70 and _ring.red() > 150,
+          f"true black {_naam}: pure #000000 behind, the dot and the red circles as in the dark Dot "
+          f"({len(_niet_zwart)} non-black spots, dot {_stip.name()}, circle {_ring.name()})")
+klopt("images_dark" in (ROOT / "system_files/usr/share/sddm/themes/bugos/theme.conf").read_text(encoding="utf-8"),
+      "the login screen (one for the whole computer) keeps the dark Dot")
 
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")
