@@ -57,7 +57,7 @@ The most important idea: **BugOS can't break.**
 2. GitHub bakes a new BugOS when we start it by hand, and by itself once a week (Monday night), so security updates from Fedora come along.
 3. The user's computer fetches it in the background.
 4. The next time the computer starts, the new version runs.
-5. Problems? Then you pick the previous version in Settings, or in the startup menu (hold Shift or press Esc while starting; it is hidden otherwise), and everything is back to how it was yesterday.
+5. Problems? Then you pick the previous version in Settings, or in the start-up menu, and everything is back to how it was yesterday. The start-up menu (GRUB) is hidden: hold Shift or press Esc while the computer starts to see it. After a start that did not finish (nobody got to sign in), it shows by itself the next time. `bugos-boot-menu` sets this up once per BugOS version; Settings > Updates > "Show the start-up menu" shows it at every start instead (for people who also start Windows).
 
 ## What is already in it (version 0.5)
 
@@ -90,6 +90,7 @@ The most important idea: **BugOS can't break.**
 | Windows programs | `bugos-exe` | Double-click an `.exe` and it starts through Wine. If there is a better version in the Store, that is offered first. |
 | Downloads from websites | `bugos-package` | Double-click an `.rpm` or `.deb`: it first looks in the Store, otherwise it installs it safely in a little box. |
 | Updates | `bugos-updates` | Automatic or by yourself; update now or go back to the previous version. |
+| Start-up menu | `bugos-boot-menu` | Hides the GRUB menu (Fedora's `menu_auto_hide=2` in grubenv, plus a block in `/boot/grub2/custom.cfg` for bootupd's static config, which has no auto-hide code of its own). Shift or Esc shows it; after a failed start it shows by itself (`grub-boot-success.timer` marks a start as good two minutes after signing in). Runs once per BugOS version (`bugos-boot-menu.service`, marker in `/var/lib/bugos`). `bugos-updates startup-menu aan|uit` (the switch in Settings > Updates) shows it at every start, or hides it again. |
 | Update notification | `bugos-updatecheck` | With "update myself" you get a notification once a day with an "Update now" button. |
 | Developer mode | `bugos-developer` | VS Code, containers and a dev box with programming languages. |
 | Light mode | `bugos-light-mode` | Turns off the heavy effects on old PCs by itself. |
@@ -194,6 +195,8 @@ All heavy work runs next to the window (a runspace, or a hidden administrator ta
 - [ ] Check the start menu, quick menu and shutdown screen on a real PC (Windows key, picking Wi-Fi, shutting down) — see TESTING.md
 - [x] Desktop photos from the real screen: the website's hero, start menu, quick menu, Settings and Store images are screenshots of a real BugOS install in a VM (2880x1800 at 200%). `tools/website/og.py` makes og.png and the README banner from the site itself.
 - [ ] Try BugOS Switch on a real Windows PC (steps 3 and 4 on a spare PC first)
+- [ ] **Start-up menu hidden on a real PC** (2026-12-13, after the owner saw the GRUB menu at every start): no menu; Shift or Esc while starting shows it, with an older BugOS and Windows on a second disk in it; after pulling the plug before signing in, the next start shows the menu by itself; Settings > Updates > "Show the start-up menu" on and off. See TESTING.md
+- [ ] **Sharp and quick on a 5120x2160 screen** (same day): boot screen at the screen's own resolution (no blurry logo that jumps), sign-in screen, lock screen and the taskbar's icons sharp at 125 % and 150 %. See TESTING.md
 
 ## Things to watch out for
 

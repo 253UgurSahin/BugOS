@@ -26,7 +26,8 @@ from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QW
 def status_van(script: str, *voor: str) -> bool:
     """Vraag een bugos-script of iets aan staat."""
     if bi.VOORBEELD:
-        return script in ("bugos-updates", "bugos-panel", "bugos-schil")
+        # (The start-up menu is hidden by default: its switch is off in pictures and tests.)
+        return script in ("bugos-updates", "bugos-panel", "bugos-schil") and voor != ("startup-menu",)
     if not bestaat(script):
         return False
     # draai() vangt de uitvoer op (geen terminal): bugos-updates geeft dan het ene woord, geen zin voor mensen (A-15).
@@ -329,8 +330,9 @@ class UpdatesPagina(Schakelaars, Blad):
     titel_nl, titel_en = "Updates", "Updates"
     uitleg_nl = "BugOS houdt zichzelf bij. Ging er iets mis? Dan ga je met één knop terug."
     uitleg_en = "BugOS keeps itself up to date. Did something go wrong? One button takes you back."
-    zoekwoorden = ("update bijwerken versie terug vorige versie taakbeheer back-up hulp "
-                   "updates update upgrade version roll back rollback previous version task manager backup help")
+    zoekwoorden = ("update bijwerken versie terug vorige versie taakbeheer back-up hulp opstartmenu opstarten "
+                   "updates update upgrade version roll back rollback previous version task manager backup help "
+                   "start-up menu startup menu boot menu grub dual boot windows")
 
     bezig = False   # loopt "Nu updaten" of "Terug" nog?
 
@@ -398,7 +400,15 @@ class UpdatesPagina(Schakelaars, Blad):
         for kop, onder, rechts in ((t("Updates gaan vanzelf", "Updates happen by themselves"),
                                     label(t("Stil op de achtergrond", "Quietly in the background"), "klein"), self.auto),
                                    (t("Nu in gebruik", "In use now"), self.nu_regel, None),
-                                   (t("Vorige versie bewaard", "Previous version kept"), self.vorige_regel, self.terug)):
+                                   (t("Vorige versie bewaard", "Previous version kept"), self.vorige_regel, self.terug),
+                                   # Hidden by default (bugos-boot-menu); on for people who pick Windows or an older
+                                   # version there at every start. Changing it asks for the password (GRUB is shared).
+                                   (t("Opstartmenu tonen", "Show the start-up menu"),
+                                    label(t("Bij elke start een ander systeem of een vorige versie kiezen. Uit: houd "
+                                            "Shift ingedrukt of druk op Esc tijdens het opstarten.",
+                                            "Choose another system or a previous version at every start. Off: hold "
+                                            "Shift or press Esc while the computer starts."), "klein"),
+                                    self.schakel("bugos-updates", "startup-menu"))):
             ll.addWidget(lijn())
             rij = QHBoxLayout()
             rij.setContentsMargins(0, 10, 0, 10)

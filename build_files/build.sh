@@ -399,6 +399,14 @@ systemctl enable bugos-user-check.service
 systemctl enable bugos-hide-system-drives.service
 # Engels als standaard, maar internationaal (dag/maand, 24 uur, A4) als de computer niet in de VS staat.
 systemctl enable bugos-taal-standaard.service
+# The start-up menu (GRUB) hidden; Shift or Esc shows it (/usr/libexec/bugos-boot-menu). Fedora's menu_auto_hide only
+# hides it after a start that was marked good: grub-boot-success.timer (a user timer of grub2-tools-minimal) does that
+# two minutes after signing in. Fedora enables it through a preset; enabled here explicitly, so the menu cannot come
+# back at every start when a preset is missing.
+systemctl enable bugos-boot-menu.service
+if [ -f /usr/lib/systemd/user/grub-boot-success.timer ]; then
+    systemctl --global enable grub-boot-success.timer
+fi
 # Updates: BugOS regelt dit zelf (geen uupd van Universal Blue).
 #  - het systeem: rpm-ostree haalt de nieuwe BugOS op de achtergrond op en zet
 #    hem klaar ("stage"); hij wordt actief bij de volgende keer opstarten.

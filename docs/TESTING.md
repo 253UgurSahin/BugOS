@@ -186,6 +186,15 @@ Write down what you see; a photo of the screen helps when something is wrong.
 - [ ] Laptop: the keys for brightness and volume show the small on-screen indicator; a nearly empty battery gives a warning
 - [ ] Laptop: closing the lid and the power button do what Settings > Power says
 
+**Starting up and sharpness** (a 4K or 5120x2160 screen helps; write down the screen and the graphics card)
+- [ ] Start the computer: **no start-up menu** (GRUB), only the BugOS boot screen. Hold **Shift** (or press **Esc**) right after the computer's own logo: the menu appears, with the previous BugOS version (and Windows or an older BugOS on another disk, if there is one)
+- [ ] Switch the computer off at the sign-in screen (before signing in), and start it again: the menu shows by itself this once; after signing in and waiting two minutes, the next start hides it again
+- [ ] Settings > Updates > **Show the start-up menu** on (asks for your password): the menu shows at every start for 5 seconds; off: hidden again. `bugos-updates startup-menu status --zin` says the same
+- [ ] The **boot screen** (ladybug with three dots) is sharp and appears at the screen's own resolution, with no blurry version first and no jump in size halfway; it does not wait before it shows
+- [ ] The **sign-in screen** and the **lock screen** are sharp, with sensible sizes (Plasma picks 125-150 % for a big 5K2K screen by itself; check what Settings > Display shows)
+- [ ] At 125 % and 150 % (Settings > Display): the icons on the taskbar, in the start menu and in the system tray are sharp, not slightly blurred; BugOS's own apps (Settings, Files, Store) have sharp text and icons
+- [ ] Time from switching on to the sign-in screen, and from signing in to a usable desktop (a phone's stopwatch is fine); `systemd-analyze blame | head -20` and `systemd-analyze critical-chain graphical.target` in a terminal, for the report
+
 **Task Manager and help**
 - [ ] With a browser and a game open: Task Manager > Details stays calm (Task Manager itself uses little) and **End task** works
 - [ ] "Something is not working" on a nearly full disk: the storage check says so, and **What takes up the most space** shows your biggest folders
