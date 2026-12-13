@@ -3,7 +3,7 @@
 
 Wat we nagaan:
   - store.json: elke app een echt app-id (één keer), een naam en een Nederlandse en Engelse uitleg; elk onderwerp
-    bestaat, en heeft een lijnicoon dat er echt is; het onderwerp 'ai' met minstens 10 apps; Aanbevolen met 8 tot 12;
+    bestaat, en heeft een lijnicoon dat er echt is; het onderwerp 'ai' met minstens 6 apps; Aanbevolen met 8 tot 12;
     geen app die op Flathub 'end-of-life' is (ook niet in alternatives.txt en overstap-apps.json); en de apps waar
     andere tests op rekenen (Firefox, VLC bij Aanbevolen en Muziek, Steam bij Gamen, ...);
   - webapps.json: elke regel komt door de controle van bugos_webapps, elk adres werkt met het echte bugos-webapp (met
@@ -252,7 +252,7 @@ klopt(not _app_fout, f"store.json: elke app een korte naam, een Nederlandse en E
                      f"onderwerpen ({_app_fout[:5]})")
 _per = {c: [a["id"] for a in APPS if c in a["cat"]] for c in _cat_ids}
 klopt(all(_per[c] for c in _cat_ids), f"store.json: geen leeg onderwerp ({[c for c in _cat_ids if not _per[c]]})")
-klopt(len(_per["ai"]) >= 10, f"store.json: het onderwerp AI heeft minstens 10 apps ({len(_per['ai'])})")
+klopt(len(_per["ai"]) >= 6, f"store.json: the subject AI has at least 6 apps (only well-known ones; the web apps are on that page too) ({len(_per['ai'])})")
 klopt(8 <= len(_per["aanbevolen"]) <= 12,
       f"store.json: Aanbevolen heeft 8 tot 12 apps (de eerste pagina; niet te kort, niet eindeloos) "
       f"({len(_per['aanbevolen'])})")

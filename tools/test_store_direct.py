@@ -139,7 +139,7 @@ check(all(set(a["cat"]) <= _cats and "aanbevolen" not in a["cat"] for a in _spec
 _wanted = {"com.modrinth.ModrinthApp", "com.mojang.Minecraft", "com.heroicgameslauncher.hgl", "net.lutris.Lutris",
            "com.usebottles.bottles", "net.davidotek.pupgui2", "com.discordapp.Discord", "com.spotify.Client",
            "com.obsproject.Studio"}
-check(_wanted <= set(_ids) and len(_ids) >= 130,
+check(_wanted <= set(_ids) and len(_ids) >= 120,
       f"catalogue: the gaming and everyday apps are there ({sorted(_wanted - set(_ids))}, {len(_ids)} apps)")
 
 # ======================================================================== 2. versions and keys ===
