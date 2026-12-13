@@ -171,7 +171,6 @@ class UpdateDetailsPage(Blad):
     zoekwoorden = ("updatedetails versies pakketten rpm flatpak laatst gezocht laatst bijgewerkt image digest "
                    "update details versions deployments packages rpm flatpak last check last update image digest "
                    "layered overrides rpm-ostree bootc advanced")
-    onder = "updates"   # a sub page: the group header keeps 'Updates' chosen
 
     info: dict | None = None
 

@@ -1042,7 +1042,8 @@ class ThemaPlaatje(QPushButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(naam)
         self.setToolTip(naam)
-        self.setMinimumSize(px(96), px(80))
+        # 88 px: three side by side still fit on a window half the screen wide (640 px, B-02).
+        self.setMinimumSize(px(88), px(80))
         self.setMaximumWidth(px(THEMA_KAART_MAX))
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 

@@ -164,8 +164,9 @@ app.processEvents()
 page = window.paginas["geavanceerd"]
 check(window.huidige() == "geavanceerd" and window.open_blad() is page,
       "page: 'bugos-settings geavanceerd' opens Updates and system > Advanced")
-check(list(window.groepen["systeem"].tabs) == ["updates", "opstarten", "over", "geavanceerd"],
-      "page: Advanced is the fourth tab of Updates and system")
+check(window.nav.delen("systeem") == ["updates", "updatedetails", "opstarten", "over", "geavanceerd"]
+      and window.nav.sleutel(window.nav.currentRow()) == "geavanceerd",
+      "page: Advanced is the last sub-page of Updates and system in the sidebar")
 names = page.visible_names()
 check(len(names) == len(km.SAMPLE), f"page: every module has a row ({len(names)} of {len(km.SAMPLE)})")
 check(list(page.groups) == [k for k in km.GROUP_KEYS if any(x.group == k for x in page.modules)],

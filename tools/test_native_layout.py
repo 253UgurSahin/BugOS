@@ -780,30 +780,43 @@ w = inst.Instellingen()
 w.show()
 verwerk()
 klopt(w.height() <= _vrij.height() - bugos_ui.TITELBALK, f"R09: Instellingen laat ruimte voor zijn titelbalk ({w.height()})")
-_tabs = [k for g in w.groepen.values() for k in g.tabs.values()]
-klopt(all(isinstance(g.segment, bugos_ui.Segment) and list(g.tabs.values()) == g.segment.knoppen
-          for g in w.groepen.values()),
-      "step 7: a group with several pages has a segmented choice (no tabs)")
-klopt(list(w.groepen["beeld"].tabs) == ["scherm", "uiterlijk"],
-      "step 7: Taskbar is a page under Appearance, not a part of the choice")
-# The choice sits at the top right, next to the group title; on a narrow window it goes under the title.
-_gp = w.groepen["account"]
-w.ga_naar("inloggen")
-verwerk()
-_gb = w.groepen["beeld"]
+# 2026-12: the pages of a section are sub-pages in the sidebar, not tabs at the top of the page. Every page is a page
+# of the window itself, with its own title, and nothing in the window is a segmented choice between pages.
+klopt(not hasattr(inst, "GroepPagina") and all(isinstance(w.stapel.widget(i), inst.Blad) for i in range(w.stapel.count())),
+      "sub-pages: every page is a page of the window itself (no group page with tabs at the top)")
 w.ga_naar("scherm")
 verwerk()
-klopt(abs(_gb.segment.geometry().center().y() - _gb.titel.geometry().center().y()) < 8
-      and _gb.segment.x() > _gb.titel.x() + _gb.titel.sizeHint().width(),
-      "step 7: the segmented choice is on the same line as the group title, on the right")
-_gp.resize(px(420), _gp.height())
-verwerk()
-klopt(_gp.segment.geometry().top() > _gp.titel.geometry().bottom() and _gp.segment.x() == _gp.titel.x(),
-      "step 7: on a narrow window the choice goes under the title, left")
-_gp.resize(w.stapel.size())
-verwerk()
-# B-13: zoek 'printer' en klik het resultaat: alleen het gekozen tabje ('Printers') ziet er gekozen uit. Eerst kreeg
-# het eerste tabje ('Bluetooth') de focus (en een rode rand), omdat het aangeklikte resultaat verdween.
+_sch = w.paginas["scherm"]
+klopt(_sch.titel is not None and _sch.titel.isVisible() and _sch.titel.text() == _sch.naam(),
+      f"sub-pages: a sub-page shows its own title ({_sch.titel.text() if _sch.titel is not None else None!r})")
+# The rows: a sub-page row is a little lower than a section row, and its text starts where the text of its section
+# starts (indented under the icon of the section).
+_nav = w.nav
+_rij_sectie = next(_r for _r in range(_nav.count()) if _nav.sleutel(_r) == "beeld")
+_rij_deel = next(_r for _r in range(_nav.count()) if _nav.sleutel(_r) == "uiterlijk")
+_vr_s, _vr_d = _nav.visualItemRect(_nav.item(_rij_sectie)), _nav.visualItemRect(_nav.item(_rij_deel))
+klopt(_vr_d.height() < _vr_s.height() and _vr_d.top() > _vr_s.bottom() and _vr_d.left() == _vr_s.left(),
+      f"sub-pages: a sub-page row is lower than its section ({_vr_d.height()} < {_vr_s.height()}) and right under it")
+_beeld = w.grab().toImage()
+
+
+def _tekst_begin(vr: QRect) -> int:
+    """The x of the first dark (light, in dark) pixel of a sidebar row: where its icon or text starts."""
+    _y0 = _nav.viewport().mapTo(w, vr.topLeft()).y()
+    _x0 = _nav.viewport().mapTo(w, vr.topLeft()).x()
+    _achter = QColor(K["achter"]).lightness()
+    for _x in range(_x0, _x0 + vr.width()):
+        if any(abs(_beeld.pixelColor(_x, _y).lightness() - _achter) > 60 for _y in range(_y0 + 4, _y0 + vr.height() - 4)):
+            return _x
+    return -1
+
+
+_ic = _nav.iconSize().width()
+klopt(_tekst_begin(_vr_d) > _tekst_begin(_vr_s) + _ic,
+      f"sub-pages: the text of a sub-page is indented past the icon of its section "
+      f"({_tekst_begin(_vr_d)} > {_tekst_begin(_vr_s)} + {_ic})")
+# B-13: zoek 'printer' en klik het resultaat: dan is Printers open (vroeger: alleen het gekozen tabje zag er gekozen
+# uit; nu de rij in de zijbalk).
 w.ga_naar("start")
 w.activateWindow()
 verwerk()
@@ -823,15 +836,9 @@ if _resultaat is not None:
     verwerk()
     _resultaat.geklikt.emit()
     verwerk()
-    _focus = QApplication.focusWidget()
-    _tabs_app = list(w.groepen["apparaten"].tabs.values())
-    klopt(w.huidige() == "printers" and not (_focus in _tabs_app and not _focus.isChecked()),
-          f"B-13: na het zoekresultaat heeft geen ander tabje dan 'Printers' de focus ({type(_focus).__name__}"
-          f" {getattr(_focus, 'text', lambda: '')()!r})")
-# (Qt haalt zelf 'Tab' weg bij de tabjes die niet gekozen zijn: in een groep komt alleen het gekozen tabje in de
-# Tab-volgorde, zoals keuzerondjes. Daarom hier alleen: klikken geeft nooit de focus.)
-klopt(all(not (k.focusPolicy().value & Qt.FocusPolicy.ClickFocus.value) for k in _tabs),
-      "B-13: een tabje krijgt alleen met Tab de focus (de rode focusrand), niet met de muis")
+    klopt(w.huidige() == "printers" and _nav.sleutel(_nav.currentRow()) == "printers"
+          and _nav.zichtbare_delen() == ["bluetooth", "printers", "muis"],
+          f"B-13: the search result opens Devices > Printers in the sidebar ({w.huidige()}, {_nav.zichtbare_delen()})")
 w.zoekveld.setText("")
 verwerk()
 # B-15: de groene melding ('Klaar…') zweeft bovenaan over de pagina: de knoppen eronder blijven op hun plek als hij
@@ -853,20 +860,13 @@ _voor = _k100.mapTo(w, QPoint(0, 0))
 _sch.melding.toon("Done. Some programs only change after you open them again.", "goed")
 verwerk()
 _tijdens = _k100.mapTo(w, QPoint(0, 0))
-_mg = _sch.melding.geometry()
-# Step 7: the page is in a group (Display | Appearance) whose header has the title: the message lies over that title
-# row, left of the segmented choice (nothing to click there), above the first card.
-_gp15 = w.groepen["beeld"]
-_mg = QRect(_sch.melding.mapTo(_gp15, QPoint(0, 0)), _sch.melding.size())
-_eerste_kaart = min(g.mapTo(_gp15, QPoint(0, 0)).y() for g in _sch.findChildren(Groep) if g.isVisible())
-_seg15 = _gp15.segment.mapTo(_gp15, QPoint(0, 0))
+# The page is a page of its own (a sub-page in the sidebar): the message floats over its title, above the first card.
+_mg = QRect(_sch.melding.mapTo(_sch, QPoint(0, 0)), _sch.melding.size())
+_eerste_kaart = min(g.mapTo(_sch, QPoint(0, 0)).y() for g in _sch.findChildren(Groep) if g.isVisible())
 klopt(_sch.melding.isVisible() and _voor == _tijdens,
       f"B-15: de melding verschijnt en de knop '100%' blijft op zijn plek ({_voor.y()} -> {_tijdens.y()})")
-klopt(_sch.melding.parentWidget() is _gp15.meldlaag and _mg.top() >= 0 and _mg.bottom() < _eerste_kaart
-      and _mg.left() == _gp15.titel.mapTo(_gp15, QPoint(0, 0)).x() and _mg.width() > 300
-      and (_mg.right() < _seg15.x() or _mg.top() > _seg15.y() + _gp15.segment.height()),
-      f"B-15: the message lies over the group title, in line with the page, above the first card and not over the "
-      f"choice ({_mg.getRect()}, card at y={_eerste_kaart})")
+klopt(_sch.melding.parentWidget() is _sch and _mg.top() >= 0 and _mg.bottom() < _eerste_kaart and _mg.width() > 300,
+      f"B-15: the message lies over the page title, above the first card ({_mg.getRect()}, card at y={_eerste_kaart})")
 _sch.melding.hide()
 verwerk()
 klopt(_k100.mapTo(w, QPoint(0, 0)) == _voor, "B-15: de melding verdwijnt en de knop '100%' blijft op zijn plek")
@@ -919,7 +919,7 @@ _enkel = w.paginas["wifi"].titel.mapTo(w, QPoint(0, 0)).y()
 w.ga_naar("bluetooth")
 verwerk()
 _groep = w.paginas["bluetooth"].titel.mapTo(w, QPoint(0, 0)).y()
-klopt(0 < _groep - _enkel <= 40, f"D12: de titel onder de tabjes staat bijna even hoog als zonder tabjes ({_enkel} -> {_groep})")
+klopt(_groep == _enkel, f"D12: a sub-page has its title just as high as a page on its own ({_enkel} -> {_groep})")
 # D01 in het echt: wifi heeft een verborgen regel 'Kabel'
 w.ga_naar("wifi")
 verwerk()
