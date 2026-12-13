@@ -1852,6 +1852,38 @@ venster.start_path_edit()
 klopt(venster.pad_invoer.isHidden(), "path: no path to type in the trash")
 venster.ga_naar(_c)
 
+
+# lost+found at the top of a drive is hidden like Windows' own system folders; Ctrl+H shows it (2026-12-13).
+import os.path as _op  # noqa: E402
+_schijf = TMP / "schijf-lf"
+(_schijf / "lost+found").mkdir(parents=True, exist_ok=True)
+(_schijf / "Games").mkdir(exist_ok=True)
+(_schijf / "Games" / "lost+found").mkdir(exist_ok=True)
+_echt_ismount = _op.ismount
+_op.ismount = lambda p, _e=_echt_ismount: str(p) == str(_schijf) or _e(p)
+try:
+    klopt(_pl15.systeem_map(str(_schijf / "lost+found")) and not _pl15.systeem_map(str(_schijf / "Games" / "lost+found"))
+          and not _pl15.systeem_map(str(_schijf / "Games")),
+          "lost+found: a system folder only straight at the top of a drive")
+    venster.ga_naar(_schijf)
+    _lus_lf = _QEL()
+    _QT.singleShot(600, _lus_lf.quit)
+    _lus_lf.exec()
+
+    def _namen_lf() -> list[str]:
+        bron = venster.model
+        ouder = bron.index(str(_schijf))
+        return sorted(bron.fileName(bron.index(i, 0, ouder)) for i in range(bron.rowCount(ouder))
+                      if venster.sorteer.filterAcceptsRow(i, ouder))
+    _zonder = _namen_lf()
+    venster.wissel_verborgen()
+    _met = _namen_lf()
+    venster.wissel_verborgen()
+    klopt(_zonder == ["Games"] and _met == ["Games", "lost+found"],
+          f"lost+found: hidden at the top of a drive, shown with Ctrl+H ({_zonder}, {_met})")
+finally:
+    _op.ismount = _echt_ismount
+
 venster.close()
 import shutil  # noqa: E402
 

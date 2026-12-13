@@ -559,7 +559,9 @@ class KiesVenster(QDialog):
     def wissel_verborgen(self) -> None:
         """Ctrl+H: verborgen bestanden (die met een punt ervoor) laten zien of weer verbergen, zoals in Bestanden."""
         self.verborgen = not self.verborgen
+        self.sorteer.verborgen = self.verborgen
         self._zet_modelfilter()
+        self.sorteer.invalidate()
 
     def typ_plek(self) -> None:
         """Ctrl+L: het naamveld met de map waar je bent, om een plek te typen (zoals de adresbalk van Verkenner)."""

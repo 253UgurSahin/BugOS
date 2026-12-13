@@ -607,7 +607,9 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Zoom, Venster):
         filter_ = QDir.Filter.AllEntries | QDir.Filter.NoDotAndDotDot
         if self.verborgen:
             filter_ |= QDir.Filter.Hidden
+        self.sorteer.verborgen = self.verborgen
         self.model.setFilter(filter_)
+        self.sorteer.invalidate()
 
     def onder_klik(self, item) -> None:
         """Storage or Trash, at the bottom of the sidebar."""

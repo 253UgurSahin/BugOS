@@ -15,7 +15,7 @@ from pathlib import Path
 import bugos_ui
 from bugos_drives import mooie_maat
 from bugos_ui import K, lijn_pixmap, px, t, zoeksleutel
-from bugos_files_plekken import AFBEELDING, ODF, PAD_ROL, SOORTEN, plek_namen, thuis, toon_naam
+from bugos_files_plekken import AFBEELDING, ODF, PAD_ROL, SOORTEN, plek_namen, systeem_map, thuis, toon_naam
 from PySide6.QtCore import (
     QCollator, QLocale, QModelIndex, QObject, QPointF, QRectF, QRunnable, QSize, QSortFilterProxyModel, Qt, QThreadPool, QTimer, QUrl,
     Signal,
@@ -509,6 +509,8 @@ class Sorteerder(QSortFilterProxyModel):
         super().__init__()
         self.zoek = ""
         self.wortel = ""
+        # 'Show hidden files' (Ctrl+H): also shows lost+found at the top of a drive.
+        self.verborgen = False
         # Waarop gesorteerd wordt (menu 'Sorteren op', C-01): naam, datum (nieuwste eerst), grootte (grootste
         # eerst) of soort (op extensie). Mappen staan altijd vooraan, zoals in Windows.
         self.sleutel = "naam"
@@ -577,9 +579,12 @@ class Sorteerder(QSortFilterProxyModel):
         return super().hasChildren(ouder)
 
     def filterAcceptsRow(self, rij: int, ouder: QModelIndex) -> bool:  # noqa: N802
+        bron = self.sourceModel()
+        if not self.verborgen and bron.filePath(ouder) == self.wortel \
+                and systeem_map(bron.filePath(bron.index(rij, 0, ouder))):
+            return False   # lost+found at the top of a drive (see bugos_files_plekken.systeem_map)
         if not self.zoek:
             return True
-        bron = self.sourceModel()
         if bron.filePath(ouder) != self.wortel:
             return True
         idx = bron.index(rij, 0, ouder)

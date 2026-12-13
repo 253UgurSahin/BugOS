@@ -69,6 +69,17 @@ def toon_naam(naam: str, is_map: bool) -> str:
 
 # ================================================================ plekken ===
 
+# Folders a filesystem makes for itself at the top of a drive, like Windows' 'System Volume Information': hidden in
+# Files and the file picker unless 'Show hidden files' is on (Ctrl+H). lost+found is where a disk check (fsck) puts
+# pieces of files it found; it belongs to the administrator, so you could not open it anyway.
+SYSTEEM_MAPNAMEN = frozenset({"lost+found"})
+
+
+def systeem_map(pad: str) -> bool:
+    """Is this such a folder: one of SYSTEEM_MAPNAMEN, straight at the top of a drive (its parent is a mount point)?"""
+    return os.path.basename(pad) in SYSTEEM_MAPNAMEN and os.path.ismount(os.path.dirname(pad) or "/")
+
+
 def thuis() -> Path:
     return Path.home()
 
