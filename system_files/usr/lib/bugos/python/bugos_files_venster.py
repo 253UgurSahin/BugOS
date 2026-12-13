@@ -24,10 +24,12 @@ from bugos_files_computer import Computer
 from bugos_files_kolommen import Kolommen, bewaar_weergave, kolom_uitleg, lees_weergave
 from bugos_files_details import Details, details_uitleg
 from bugos_files_schijven import Schijven
+from bugos_files_zoom import Zoom, ZoomControl
 from PySide6.QtCore import QDir, QEvent, QPoint, QRect, QRectF, QSize, Qt, QThreadPool, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QKeySequence, QPainter, QPixmap, QShortcut, QStandardItemModel
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QFileSystemModel, QFrame, QHBoxLayout, QLabel, QListView, QScrollArea, QSizePolicy,
+    QAbstractItemView, QApplication, QFileSystemModel, QFrame, QHBoxLayout, QLabel, QLineEdit, QListView, QScrollArea,
+    QSizePolicy,
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -62,7 +64,7 @@ def leeg_plaatje(icoon: str, map_: bool, dpr: float = 1.0) -> QPixmap:
     return pm
 
 
-class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
+class Bestanden(Navigeren, Bewerken, Computer, Schijven, Zoom, Venster):
     def __init__(self, start: Path | None = None, kies: Path | None = None):
         rechts_w = QWidget()
         super().__init__(t("Bestanden", "Files"), inhoud=rechts_w, maat=(1120, 740), minimum=(940, 560), kopbalk=True)
@@ -139,6 +141,18 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         self.pad_lay.setSpacing(0)
         self.titel = label("", "kop3", wrap=False)
         self.kop_links.addWidget(self.pad_vak, 1)
+        # Typing a path, like the address bar of the Windows Explorer: Ctrl+L, Alt+D or a click on the empty part of
+        # the path. Enter goes there, Esc (or clicking elsewhere) puts the path back (Navigeren.start_path_edit).
+        self.pad_invoer = QLineEdit()
+        self.pad_invoer.setObjectName("pad_invoer")
+        self.pad_invoer.setFixedHeight(HOOGTE)
+        self.pad_invoer.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.pad_invoer.setAccessibleName(t("Adres", "Address"))
+        self.pad_invoer.setPlaceholderText(t("Typ een map, bijvoorbeeld ~/Documenten", "Type a folder, for example ~/Documents"))
+        self.pad_invoer.returnPressed.connect(self.finish_path_edit)
+        self.pad_invoer.installEventFilter(self)
+        self.pad_invoer.hide()
+        self.kop_links.addWidget(self.pad_invoer, 1)
         self.kop_links.addWidget(self.titel, 1)
         self.zoek = Zoekbalk(t("Zoek in deze map", "Search this folder"))
         self.zoek.setFixedWidth(px(300))
@@ -258,6 +272,8 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         self.details.sorteer_gevraagd.connect(self.sorteer_kolom)
         self.rechts_klik.volg(self.details.viewport())
         self.details.viewport().installEventFilter(self)   # dropping files on it (see eventFilter)
+        # Zoom (Ctrl + mouse wheel, Ctrl+Plus/Minus/0 and the slider at the bottom right): bugos_files_zoom.
+        self.zoom_setup()
         self.model.directoryLoaded.connect(lambda _p: self.ververs_staat())
         self.sorteer.rowsInserted.connect(lambda *_: self.ververs_staat())
         self.sorteer.rowsRemoved.connect(lambda *_: self.ververs_staat())
@@ -328,6 +344,10 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
             (QKeySequence("Alt+Left"), self.terug), (QKeySequence("Alt+Right"), self.vooruit),
             (QKeySequence("Alt+Up"), self.omhoog), (QKeySequence("Ctrl+Shift+N"), self.nieuwe_map),
             (QKeySequence("Ctrl+H"), self.wissel_verborgen),
+            # Like the Windows Explorer: type a path (Ctrl+L, Alt+D), Properties (Alt+Enter), a new window (Ctrl+N).
+            (QKeySequence("Ctrl+L"), self.start_path_edit), (QKeySequence("Alt+D"), self.start_path_edit),
+            (QKeySequence("Alt+Return"), self.eigenschappen), (QKeySequence("Alt+Enter"), self.eigenschappen),
+            (QKeySequence("Ctrl+N"), self.nieuw_venster),
         ):
             sc = QShortcut(QKeySequence(toets), self)
             sc.activated.connect(lambda f=actie: f())
@@ -346,11 +366,22 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         # Het eigen stijlblad opnieuw maken bij een wissel van licht/donker (A-03; bugos_ui.zet_thema). De tegels
         # tekenen zichzelf met K, die volgen vanzelf.
         self.setStyleSheet(stijl())
+        self.zoom_balk.schuif.setStyleSheet(ZoomControl.stijl())
+
+    def nieuw_venster(self) -> None:
+        """Ctrl+N: another Files window on the same folder, like Windows."""
+        if not start("bugos-files", str(self.huidig if not self.in_prullenbak and not self.in_computer else thuis())):
+            self.melding.toon(t("Een nieuw venster openen lukte niet.", "Could not open a new window."), "fout")
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        self.zoom_thumbnails()   # now the screen (and its pixel ratio) is known
 
     # ----------------------------------------------------------- inhoud
     def ververs_staat(self) -> None:
         # Tiles or columns: only in a folder (the trash and This computer have their own view).
         self.weergave_keuze.setVisible(not self.in_prullenbak and not self.in_computer)
+        self.zoom_follow_view()
         if self.in_computer:
             # Vroeger stond hier 'Niets aangesloten' direct onder de titel: dat las als 'deze computer heeft niets'
             # (C-09a). Of er een USB-stick in zit, zegt nu alleen het kopje 'USB-sticks en schijven' onderaan; hier
@@ -504,18 +535,39 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         actie(t("Verborgen bestanden tonen", "Show hidden files"), self.wissel_verborgen, "Ctrl+H", True, self.verborgen)
         actie(t("Vernieuwen", "Refresh"), self.ververs, "F5")
         m.addSeparator()
+        # Zoom, with its keys (Ctrl + mouse wheel works too): the size of the view you see now.
+        zoomen = not self.in_computer
+        actie(t("Groter", "Zoom in"), lambda: self.zoom_step(1), "Ctrl++", zoomen)
+        actie(t("Kleiner", "Zoom out"), lambda: self.zoom_step(-1), "Ctrl+-", zoomen)
+        actie(t("Normale grootte", "Normal size"), self.zoom_reset, "Ctrl+0", zoomen)
+        m.addSeparator()
+        actie(t("Nieuw venster", "New window"), self.nieuw_venster, "Ctrl+N")
+        m.addSeparator()
         actie(t("Opslag", "Storage"), self.open_computer)
         actie(t("Prullenbak", "Trash"), self.open_prullenbak)
 
     def event(self, e) -> bool:
         if e.type() == QEvent.Type.WindowActivate:
             self.ververs_plak()  # er kan in een ander programma iets gekopieerd zijn
+        elif e.type() == getattr(QEvent.Type, "DevicePixelRatioChange", None) and hasattr(self, "zoom_balk"):
+            self.zoom_thumbnails()   # moved to a screen with another scale (HiDPI): thumbnails of the right size
         return super().event(e)
 
     def eventFilter(self, ding, e) -> bool:  # noqa: N802
         if ding is getattr(self, "pad_vak", None) and e.type() == QEvent.Type.Resize and hasattr(self, "huidig"):
             QTimer.singleShot(0, self.pad_passend)
             return False
+        if ding is getattr(self, "pad_vak", None) and e.type() == QEvent.Type.MouseButtonPress \
+                and e.button() == Qt.MouseButton.LeftButton:
+            self.start_path_edit()   # a click next to the folder names: type a path, like Windows
+            return True
+        if ding is getattr(self, "pad_invoer", None) and e.type() == QEvent.Type.FocusOut:
+            QTimer.singleShot(0, self.cancel_path_edit)
+            return False
+        if ding is getattr(self, "pad_invoer", None) and e.type() == QEvent.Type.KeyPress \
+                and e.key() == Qt.Key.Key_Escape:
+            self.cancel_path_edit()
+            return True
         if e.type() in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop) and \
                 ding in (self.lijst.viewport(), self.details.viewport(), self.leeg):
             if self.slepen(e, ding):
@@ -532,7 +584,9 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
             self.pas_knoppen()   # een knop erbij of eraf: opnieuw kijken welke woorden passen (C-03)
 
     def escape(self) -> None:
-        if self.zoek.text():
+        if not self.pad_invoer.isHidden():
+            self.cancel_path_edit()
+        elif self.zoek.text():
             self.zoek.clear()
         else:
             self.weergave().clearSelection()
@@ -594,6 +648,7 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Venster):
         self.modus = weergave
         bewaar_weergave(weergave)
         self.weergave_keuze.zet(WEERGAVE_KNOPPEN.index(weergave))
+        self.zoom_follow_view()   # the slider shows this view's own size
         self.lijst.clearSelection()
         self.kolommen.clearSelection()
         self.details.clearSelection()
