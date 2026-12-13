@@ -211,6 +211,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_programmas.py
       - name: Winkel Windows-programma's testen (apps voor wie van Windows komt, echte Windows-programma's ophalen en controleren; met nep-internet)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_windows.py
+      - name: Test the Store install queue (order, one flatpak at a time, cancel, a failure does not stop the rest; with a fake flatpak)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_queue.py
       - name: Muis en touchpad testen (een nieuw touchpad scrollt zoals in Windows, één keer; je eigen keuze blijft)
         run: python3 tools/test_invoer.py
       - name: Knipprogramma testen (knippen op 200 %, tekenen, ongedaan maken, gum, bewaren en klembord)

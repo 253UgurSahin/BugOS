@@ -970,6 +970,13 @@ class AppKaart(Kaart):
         self.weg.clicked.connect(lambda: self.winkel.vraag_verwijderen(self.app))
         self.weg.setAccessibleDescription(app_naam(app))   # 'Verwijderen' van welke app? (U482)
         self.lay.addWidget(self.weg, 0, Qt.AlignmentFlag.AlignVCenter)
+        # While the app is in the install queue: a small cross to cancel it (see Winkel.queue_can_cancel).
+        self.stop = Knop("", "stil", "lijn:kruis")
+        self.stop.setToolTip(t("Annuleren", "Cancel"))
+        self.stop.setAccessibleName(t("Annuleren", "Cancel"))
+        self.stop.setAccessibleDescription(app_naam(app))
+        self.stop.clicked.connect(lambda _c=False: self.winkel.cancel_app(self.app["id"]))
+        self.lay.addWidget(self.stop, 0, Qt.AlignmentFlag.AlignVCenter)
         self.knop = Knop("", "hoofd")
         self.knop.clicked.connect(self.klik)
         self.knop.setAccessibleDescription(app_naam(app))   # (U482)
@@ -994,18 +1001,29 @@ class AppKaart(Kaart):
         super().mouseReleaseEvent(e)
 
     def ververs(self) -> None:
-        bezig = self.winkel.bezig_met == self.app["id"]
-        er_al = self.app["id"] in self.winkel.installed
-        self.chip.setVisible(False)
-        self.vink.setVisible(bool(self.winkel.entry_van(self.app["id"]).get("echt")))   # the index can come later
-        self.weg.setVisible(self.app["id"] in self.winkel.flatpaks and not bezig)
-        self.weg.setEnabled(self.winkel.bezig_met is None)
+        w = self.winkel
+        stand = w.app_state(self.app["id"])   # running, queued, failed or '' (the install queue)
+        bezig = stand in ("running", "queued")
+        er_al = self.app["id"] in w.installed
+        mislukt = stand == "failed" and not er_al
+        # The chip only says 'Failed' now ('Installed' is said by the button: 'Open').
+        zet_chip(self.chip, t("Mislukt", "Failed"), "fout")
+        self.chip.setVisible(mislukt)
+        self.vink.setVisible(bool(w.entry_van(self.app["id"]).get("echt")))   # the index can come later
+        self.weg.setVisible(self.app["id"] in w.flatpaks and not bezig)
+        self.weg.setEnabled(True)   # removing goes into the queue too
+        self.stop.setVisible(w.queue_can_cancel(self.app["id"]))
         self.knop.setProperty("bezig", "true" if bezig else "false")
         if bezig:
-            self.knop.setText(self.winkel.bezig_knop_tekst())   # met hoe ver het is (C-11)
-            v = self.winkel.voortgang
+            self.knop.setText(w.queue_button_text(self.app["id"]))   # met hoe ver het is (C-11)
+            v = w.voortgang if stand == "running" else None
             self.knop.setIcon(ring_icoon(v[0] if v else None))
             self.knop.setEnabled(False)
+        elif mislukt:
+            self.knop.setIcon(QIcon())
+            self.knop.setText(t("Opnieuw proberen", "Try again"))
+            self.knop.setProperty("soort", "hoofd")
+            self.knop.setEnabled(True)
         elif er_al:
             self.knop.setIcon(QIcon())
             self.knop.setText(t("Openen", "Open"))
@@ -1015,7 +1033,7 @@ class AppKaart(Kaart):
             self.knop.setIcon(QIcon())
             self.knop.setText(t("Installeren", "Install"))
             self.knop.setProperty("soort", "hoofd")
-            self.knop.setEnabled(self.winkel.bezig_met is None)
+            self.knop.setEnabled(True)   # another app installing: this one joins the queue
         self.knop.style().unpolish(self.knop)
         self.knop.style().polish(self.knop)
 
@@ -1090,6 +1108,10 @@ class FlathubKaart(AppKaart):
         self.weg.clicked.connect(lambda _c=False: self.winkel.vraag_verwijderen(self.app))
         self.weg.setAccessibleDescription(naam)   # (U482)
         rij.addWidget(self.weg)
+        self.stop = Knop(t("Annuleren", "Cancel"), "stil")   # while in the install queue
+        self.stop.clicked.connect(lambda _c=False: self.winkel.cancel_app(self.app["id"]))
+        self.stop.setAccessibleDescription(naam)
+        rij.addWidget(self.stop)
         self.knop = Knop("", "rand")
         self.knop.setMinimumWidth(124)
         self.knop.clicked.connect(lambda _c=False: self.klik())
@@ -1100,14 +1122,25 @@ class FlathubKaart(AppKaart):
         self.ververs()
 
     def ververs(self) -> None:
-        bezig = self.winkel.bezig_met == self.app["id"]
-        er_al = self.app["id"] in self.winkel.flatpaks
-        self.chip.setVisible(er_al and not bezig)
+        w = self.winkel
+        stand = w.app_state(self.app["id"])   # the install queue
+        bezig = stand in ("running", "queued")
+        er_al = self.app["id"] in w.flatpaks
+        mislukt = stand == "failed" and not er_al
+        if mislukt:
+            zet_chip(self.chip, t("Mislukt", "Failed"), "fout")
+        else:
+            zet_chip(self.chip, t("Geïnstalleerd", "Installed"), "goed")
+        self.chip.setVisible((er_al and not bezig) or mislukt)
         self.weg.setVisible(er_al and not bezig)
-        self.weg.setEnabled(self.winkel.bezig_met is None)
+        self.weg.setEnabled(True)   # removing goes into the queue too
+        self.stop.setVisible(w.queue_can_cancel(self.app["id"]))
         if bezig:
-            self.knop.setText(self.winkel.bezig_knop_tekst())   # (C-11)
+            self.knop.setText(w.queue_button_text(self.app["id"]))   # (C-11)
             self.knop.setEnabled(False)
+        elif mislukt:
+            self.knop.setText(t("Opnieuw proberen", "Try again"))   # you already chose it on its page
+            self.knop.setEnabled(True)
         else:
             self.knop.setText(t("Openen", "Open") if er_al else t("Bekijken", "View"))
             self.knop.setEnabled(True)
@@ -1115,6 +1148,8 @@ class FlathubKaart(AppKaart):
     def klik(self) -> None:
         if self.app["id"] in self.winkel.flatpaks:
             start("flatpak", "run", self.app["id"])
+        elif self.winkel.app_state(self.app["id"]) == "failed":
+            self.winkel.installeer(self.app)
         else:
             self.winkel.toon_app(self.app["id"], terug_focus=self.knop)
 
@@ -1966,7 +2001,11 @@ class AppPagina(QWidget):
         self.weg_knop = Knop(t("Verwijderen", "Remove"), "stil")
         self.weg_knop.setMinimumWidth(140)
         self.weg_knop.clicked.connect(lambda _c=False: winkel.vraag_verwijderen(self.app))
-        for k in (self.installeer_knop, self.open_knop, self.weg_knop):
+        # While this app is in the install queue: take it out again (or stop the install that runs).
+        self.stop_knop = Knop(t("Annuleren", "Cancel"), "stil")
+        self.stop_knop.setMinimumWidth(140)
+        self.stop_knop.clicked.connect(lambda _c=False: winkel.cancel_app(self.app_id))
+        for k in (self.installeer_knop, self.open_knop, self.weg_knop, self.stop_knop):
             k.setAccessibleDescription(self.app["naam"])   # (U482)
             self.knoppen.addWidget(k)
         self.knoppen.addStretch(1)
@@ -2136,24 +2175,29 @@ class AppPagina(QWidget):
     def ververs(self) -> None:
         """Na installeren of verwijderen: de juiste knoppen."""
         w = self.winkel
-        bezig = w.bezig_met == self.app_id
+        stand = w.app_state(self.app_id)   # the install queue: running, queued, failed or ''
+        bezig = stand in ("running", "queued")
         er_al = self.app_id in w.flatpaks
         if self.soort == "bugos":
             # Een BugOS-app: 'er al' telt ook als hij in BugOS zelf zit (Firefox), net als op de kaart.
             er_al = self.app_id in w.installed
         if self.soort in ("flathub", "bugos"):
             self.installeer_knop.setVisible(not er_al or bezig)
-            self.installeer_knop.setText(w.bezig_knop_tekst() if bezig else t("Installeren", "Install"))
-            self.installeer_knop.setEnabled(w.bezig_met is None)
+            self.installeer_knop.setText(w.queue_button_text(self.app_id) or t("Installeren", "Install"))
+            self.installeer_knop.setEnabled(not bezig)   # another app installing: this one joins the queue
+            item = w.queue_item(self.app_id)
+            if stand == "failed" and item is not None and item.message and not self.melding.tekst.text():
+                self.melding.zet(item.message, "fout")   # opened later: still say why it failed
         else:
             self.installeer_knop.hide()
+        self.stop_knop.setVisible(w.queue_can_cancel(self.app_id))
         open_kan = (er_al and self.soort in ("flathub", "elders", "bugos")) or \
             (self.soort == "systeem" and self.kan_openen)
         self.open_knop.setVisible(open_kan and not bezig)
         # Verwijderen alleen wat als Flatpak is geïnstalleerd (niet wat in BugOS zelf zit), zoals op de kaart.
         self.weg_knop.setVisible(self.app_id in w.flatpaks and not bezig
                                  and self.soort in ("flathub", "elders", "bugos"))
-        self.weg_knop.setEnabled(w.bezig_met is None)
+        self.weg_knop.setEnabled(True)   # removing goes into the queue too
 
 
 # ============================================================ de pagina Windows-programma's: de regels ===
@@ -2174,10 +2218,12 @@ class AlternatiefRij(AppRij):
 
     def __init__(self, app: dict, icoon_, uitleg_: str, winkel: "Winkel"):
         weg = Knop(t("Verwijderen", "Remove"), "stil")
+        stop = Knop(t("Annuleren", "Cancel"), "stil")   # while in the install queue
         knop = Knop(t("Installeren", "Install"), "hoofd")
-        super().__init__(icoon_, app_naam(app), uitleg_, [weg, knop])
-        self.app, self.winkel, self.weg, self.knop = app, winkel, weg, knop
+        super().__init__(icoon_, app_naam(app), uitleg_, [weg, stop, knop])
+        self.app, self.winkel, self.weg, self.stop, self.knop = app, winkel, weg, stop, knop
         weg.clicked.connect(lambda _c=False: self.winkel.windows_verwijder(self.app))
+        stop.clicked.connect(lambda _c=False: self.winkel.cancel_app(self.app["id"]))
         knop.clicked.connect(lambda _c=False: self.klik())
         self.ververs()
 
@@ -2188,18 +2234,25 @@ class AlternatiefRij(AppRij):
         return self.winkel.systeem_ids.get(self.app["id"].lower())
 
     def ververs(self) -> None:
-        """De knoppen bij wat er nu is: aan het installeren of verwijderen, geïnstalleerd (als Flatpak, of in BugOS
-        zelf), of nog niet. Eén ding tegelijk: flatpak kan niet twee dingen tegelijk (net als op de kaarten)."""
+        """The buttons for what is true now: in the install queue (queued, installing, removing), installed (as a
+        Flatpak, or in BugOS itself), failed (Try again), or not yet. Like on the cards, Install stays available
+        while another app installs: it joins the queue (Winkel.enqueue)."""
         w = self.winkel
-        bezig = w.bezig_met == self.app["id"]
+        stand = w.app_state(self.app["id"])   # the install queue
+        bezig = stand in ("running", "queued")
         flatpak = self.app["id"] in w.flatpaks
         er_al = flatpak or self.systeem_pad() is not None
         # Verwijderen alleen voor een Flatpak: wat in BugOS zelf zit, kun je niet los weghalen.
         self.weg.setVisible(flatpak and not bezig)
-        self.weg.setEnabled(w.bezig_met is None)
+        self.weg.setEnabled(True)   # removing goes into the queue too
+        self.stop.setVisible(w.queue_can_cancel(self.app["id"]))
         if bezig:
-            self.knop.setText(w.bezig_knop_tekst())   # 'Bezig… 45%', zoals op de kaart (C-11)
+            self.knop.setText(w.queue_button_text(self.app["id"]))   # 'Installing… 45%', as on the card (C-11)
             self.knop.setEnabled(False)
+        elif stand == "failed" and not er_al:
+            self.knop.setText(t("Opnieuw proberen", "Try again"))
+            self.knop.setProperty("soort", "hoofd")
+            self.knop.setEnabled(True)
         elif er_al:
             self.knop.setText(t("Openen", "Open"))
             self.knop.setProperty("soort", "rand")
@@ -2207,7 +2260,7 @@ class AlternatiefRij(AppRij):
         else:
             self.knop.setText(t("Installeren", "Install"))
             self.knop.setProperty("soort", "hoofd")
-            self.knop.setEnabled(w.bezig_met is None)
+            self.knop.setEnabled(True)   # another app installing: this one joins the queue
         # Een andere soort knop (rood of met een rand) zie je pas na opnieuw opmaken.
         self.knop.style().unpolish(self.knop)
         self.knop.style().polish(self.knop)
@@ -2268,6 +2321,90 @@ class WineRij(AppRij):
         self.knop.setEnabled(aan)
 
 
+# ================================================================================== the install queue ===
+# The owner (2026-12): 'apps installeren queue'. Before this, the Store did one flatpak operation and greyed out every
+# other Install and Remove button until it was done: you had to wait, and come back for the next app. Now every
+# Install or Remove goes into one queue (Winkel.queue). Exactly one flatpak runs at a time (flatpak takes a lock on
+# the system installation, and two at once fight over it or fail), in the order you clicked. Each app's button says
+# where it is (Queued, Installing… 45%, Removing…, Try again), on its card, its page, the rows of 'Did you use this
+# on Windows?' and in My apps. The sidebar shows 'Installing 2 apps', which opens the Downloads list
+# (Winkel.pagina_wachtrij). A failed item never stops the rest: the next one starts right after it.
+#
+# The running item keeps the old attributes the rest of the Store (and the tests) know: bezig_met (its app id), klus
+# ('installeer' or 'verwijder'), voortgang (how far flatpak is) and proces (the one QProcess for flatpak).
+
+class QueueItem:
+    """One install or remove in the queue. state: 'queued', 'running', 'done', 'failed' or 'cancelled'.
+    message: what happened, in words (shown in the Downloads list; for a failure, the reason)."""
+
+    def __init__(self, app: dict, kind: str, args: list[str], name: str):
+        self.app = app
+        self.app_id: str = app["id"]
+        self.kind = kind          # 'install' or 'remove'
+        self.args = list(args)    # the arguments for flatpak
+        self.name = name
+        self.state = "queued"
+        self.progress: tuple[int, int, int] | None = None
+        self.message = ""
+
+    @property
+    def finished(self) -> bool:
+        return self.state in ("done", "failed", "cancelled")
+
+
+class QueueRij(AppRij):
+    """One item of the queue as a row in the Downloads list: the icon and name of the app, what is happening now
+    ('Queued', 'Installing… 45%', 'Installed', 'Failed: …') and the buttons that fit: Cancel, Try again or Open.
+    ververs() reads the item again; the Store calls it on every bit of progress (Winkel.ververs_alles)."""
+
+    def __init__(self, item: QueueItem, winkel: "Winkel"):
+        self.balk = QProgressBar()
+        self.balk.setRange(0, 100)
+        self.balk.setTextVisible(False)
+        self.balk.setFixedWidth(px(120))
+        self.balk.setMaximumHeight(8)
+        stop = Knop(t("Annuleren", "Cancel"), "stil")
+        opnieuw = Knop(t("Opnieuw proberen", "Try again"), "rand")
+        open_ = Knop(t("Openen", "Open"), "rand")
+        ic = icoon_voor(item.app_id)
+        if ic.pixmap(QSize(24, 24)).isNull():
+            ic = "lijn:apps"   # no icon anywhere: a calm line icon, never an empty square
+        super().__init__(ic, item.name, "", [self.balk, stop, opnieuw, open_])
+        self.balk.setAccessibleName(t("Voortgang", "Progress"))
+        self.item, self.winkel, self.stop, self.opnieuw, self.open_ = item, winkel, stop, opnieuw, open_
+        stop.clicked.connect(lambda _c=False: self.winkel.cancel_queue_item(self.item))
+        opnieuw.clicked.connect(lambda _c=False: self.winkel.retry_queue_item(self.item))
+        open_.clicked.connect(lambda _c=False: self.winkel.open_app(self.item.app_id))
+        self.ververs()
+
+    def ververs(self) -> None:
+        w, item = self.winkel, self.item
+        tekst_ = w.queue_status_text(item)
+        if self.uitleg.text() != tekst_:
+            self.uitleg.setText(tekst_)
+            self.uitleg.setVisible(bool(tekst_))
+        bezig = item.state == "running"
+        self.balk.setVisible(bezig and item.kind == "install")
+        if bezig:
+            if item.progress is None:
+                self.balk.setRange(0, 0)   # flatpak has not said how far it is yet: a moving bar
+            else:
+                self.balk.setRange(0, 100)
+                self.balk.setValue(item.progress[0])
+        self.stop.setVisible(w.queue_can_cancel(item))
+        self.opnieuw.setVisible(item.state == "failed" and item.app_id not in w.flatpaks)
+        self.open_.setVisible(item.state == "done" and item.kind == "install" and item.app_id in w.flatpaks)
+
+
+def zet_chip(chip: Chip, tekst_: str, soort: str) -> None:
+    """Change the words and colour of a Chip (the cards use one chip for 'Installed' and for 'Failed')."""
+    if chip.text() != tekst_:
+        chip.setText(tekst_)
+    if chip.soort != soort:
+        chip.soort = soort
+        chip.thema_veranderd()
+
+
 class Winkel(Venster):
     def __init__(self, catalogus: dict, opdracht: list[str] | None = None):
         """opdracht: de argumenten waarmee de Winkel gestart werd ('--zoek <tekst>', 'appstream://<id>', een
@@ -2291,6 +2428,11 @@ class Winkel(Venster):
         self.flatpaks = geinstalleerd()
         self.installed = self.flatpaks | set(self.systeem)
         self.bezig_met: str | None = None
+        # The install queue (see QueueItem): every install and remove, in the order you asked for them, finished
+        # ones included until you clear them. current: the item flatpak works on now.
+        self.queue: list[QueueItem] = []
+        self.current: QueueItem | None = None
+        self._cancel_running = False   # Cancel was pressed on the running install: its end is 'cancelled'
         # Hoe ver installeren is (C-11): (procent, stap, stappen) uit wat flatpak schrijft, None zolang onbekend.
         self.voortgang: tuple[int, int, int] | None = None
         self._uitvoer = ""   # alles wat flatpak tot nu toe schreef (voor de foutmeldingen in klaar())
@@ -2354,6 +2496,9 @@ class Winkel(Venster):
         for c in self.tegel_soorten:
             if c["id"] != "gamen":
                 self.lijst.voeg_toe(c["icoon"], c["nl" if TAAL == "nl" else "en"], c["id"]).setHidden(True)
+        # The Downloads list of the install queue: hidden in the list, reached through the button at the bottom of
+        # the sidebar ('Installing 2 apps'), like the subject tiles reach their hidden rows.
+        self.lijst.voeg_toe("lijn:download", t("Downloads", "Downloads"), "_wachtrij").setHidden(True)
         # De apps die geen Flatpak zijn (bugos_alle_apps). Eerst zonder de Windows-programma's (snel), daarna op de
         # achtergrond met (wine uninstaller --list duurt een paar seconden).
         self.lokaal: list[dict] = alle.lokale_apps(met_windows=False)
@@ -2386,6 +2531,14 @@ class Winkel(Venster):
         app_rij.addWidget(menu_knop(self.menu))
         app_rij.addWidget(label(t("Winkel", "Store"), "appnaam", wrap=False), 1)
         self.zij_lay.insertLayout(0, app_rij)
+        # At the bottom of the sidebar while the queue has something: 'Installing 2 apps' with a ring that fills up.
+        # A click opens the Downloads list (queued, running and finished, with Cancel and Try again).
+        self.queue_knop = Knop("", "stil")
+        self.queue_knop.setIconSize(QSize(18, 18))
+        self.queue_knop.setToolTip(t("Downloads en wachtrij", "Downloads and queue"))
+        self.queue_knop.clicked.connect(lambda _c=False: self.show_queue())
+        self.queue_knop.hide()
+        self.zij_lay.addWidget(self.queue_knop)
 
         # Rechts: zoeken en de apps
         scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -3073,6 +3226,16 @@ class Winkel(Venster):
                 self.pagina.ververs()
             except RuntimeError:
                 pass
+        # With the queue any app can change state while you look at another one: also the rows of 'Did you use
+        # this on Windows?', the Downloads list and the button at the bottom of the sidebar.
+        if getattr(self, "_windows_verbonden", False):
+            self.windows_ververs()
+        for r in getattr(self, "_queue_rows", []):
+            try:
+                r.ververs()
+            except RuntimeError:   # al weg
+                pass
+        self.zet_queue_knop()
 
     def meld(self, tekst_: str, soort: str, app_id: str | None = None) -> None:
         """Een melding in de lijst, en op de pagina als die van deze app open is."""
@@ -3212,11 +3375,12 @@ class Winkel(Venster):
                                 sleutel=lambda i: zoeksleutel(naam_in_taal(self.entry_van(i))))
             apps = [picks[i] if i in picks else self.entry_van(i) for i in ids]
             lokaal = self.lokaal
-        elif cat_id in ("_m365", "_windows", "_android", "_drivers"):
+        elif cat_id in ("_m365", "_windows", "_android", "_drivers", "_wachtrij"):
             apps = []
             self.kop.setText({"_m365": "Microsoft 365", "_windows": t("Windows-programma's", "Windows programs"),
                               "_android": t("Android-apps", "Android apps"),
-                              "_drivers": t("Stuurprogramma's", "Drivers")}[cat_id])
+                              "_drivers": t("Stuurprogramma's", "Drivers"),
+                              "_wachtrij": t("Downloads", "Downloads")}[cat_id])
             # De pagina zet zijn apps zelf neer, als lijst (AppRij, LokaleRij): geen losse kaarten eronder.
             self.extra_pagina(cat_id)
         elif cat_id == "ai":
@@ -3264,7 +3428,8 @@ class Winkel(Venster):
                 rij_nu += 1
         for k in range(3):
             self.raster.setColumnStretch(k, 1 if k < self.kolommen else 0)
-        self.onder.setVisible(not zoek and cat_id != "_drivers")   # drivers are not apps: no "search Flathub" there
+        # Drivers are not apps, and the Downloads list is not a place to look for apps: no "search Flathub" there.
+        self.onder.setVisible(not zoek and cat_id not in ("_drivers", "_wachtrij"))
         if not zoek:
             self.meer_timer.stop()
             self.meer_blok.hide()
@@ -3312,15 +3477,26 @@ class Winkel(Venster):
         # Nooit midden in het installeren stoppen (dan breekt flatpak af): wachten, en daarna vanzelf dicht.
         # (Ook niet als het installeren nog wacht tot de lijst van Flathub binnen is.) Het verversen van die lijst
         # wacht niet: Flatpak zet een nieuwe lijst pas neer als hij helemaal binnen is.
-        if self.proces.state() != QProcess.ProcessState.NotRunning or self._wachtend is not None:
+        # With the queue: the Store keeps working through everything you queued (you asked for those apps), shows
+        # the Downloads list when more than one is left (there you can cancel what has not started), and closes by
+        # itself when the queue is empty. Something failed: it stays open, so you see what (U472).
+        if self.queue_busy():
             self.sluit_na = True
             naam = self.naam_van(self.bezig_met)
-            self.meld(t(f"Even wachten: {naam} wordt nog verwijderd. Daarna gaat de Winkel vanzelf dicht.",
-                        f"One moment: {naam} is still being removed. The Store closes by itself afterwards.")
-                      if getattr(self, "klus", "") == "verwijder" else
-                      t(f"Even wachten: {naam} wordt nog geïnstalleerd. Daarna gaat de Winkel vanzelf dicht.",
-                        f"One moment: {naam} is still being installed. The Store closes by itself afterwards."),
-                      "bezig", self.bezig_met)
+            wachtend = len(self.queue_waiting())
+            if wachtend:
+                self.show_queue()
+                tekst_ = t(f"Even wachten: de Winkel maakt eerst de wachtrij af ({naam} en nog {wachtend}). Daarna "
+                           "gaat hij vanzelf dicht. Wat nog niet begonnen is, kun je hieronder annuleren.",
+                           f"One moment: the Store first finishes the queue ({naam} and {wachtend} more). It closes "
+                           "by itself afterwards. You can cancel what has not started yet below.")
+            elif getattr(self, "klus", "") == "verwijder":
+                tekst_ = t(f"Even wachten: {naam} wordt nog verwijderd. Daarna gaat de Winkel vanzelf dicht.",
+                           f"One moment: {naam} is still being removed. The Store closes by itself afterwards.")
+            else:
+                tekst_ = t(f"Even wachten: {naam} wordt nog geïnstalleerd. Daarna gaat de Winkel vanzelf dicht.",
+                           f"One moment: {naam} is still being installed. The Store closes by itself afterwards.")
+            self.meld(tekst_, "bezig", self.bezig_met)
             e.ignore()
             return
         super().closeEvent(e)
@@ -3347,14 +3523,11 @@ class Winkel(Venster):
             self.verwijder(app, met_gegevens)
 
     def verwijder(self, app: dict, met_gegevens: bool) -> None:
+        """Removing goes into the same queue as installing: flatpak does one thing at a time."""
         opdracht = verwijder_opdracht(app["id"], met_gegevens)
         if not opdracht:   # geen echt app-id: nooit iets naar flatpak
             return
-        self.bezig_met = app["id"]
-        self.klus = "verwijder"
-        self.meld(t(f"{app_naam(app)} wordt verwijderd…", f"Removing {app_naam(app)}…"), "bezig", app["id"])
-        self.ververs_alles()
-        self.start_flatpak(opdracht)
+        self.enqueue(app, "remove", opdracht)
 
     def start_flatpak(self, args: list[str]) -> None:
         """Installeren of verwijderen. Wordt de lijst van Flathub net ververst (dezelfde map op de computer), dan
@@ -3380,14 +3553,21 @@ class Winkel(Venster):
         if nieuw is None or nieuw == self.voortgang or self.bezig_met is None:
             return
         self.voortgang = nieuw
-        self.meld(self.bezig_tekst(self.naam_van(self.bezig_met)), "bezig", self.bezig_met)
+        if self.current is not None:
+            self.current.progress = nieuw   # for the Downloads list
+        if not getattr(self, "sluit_na", False):   # keep 'One moment: … closes by itself' in view
+            self.meld(self.bezig_tekst(self.naam_van(self.bezig_met)), "bezig", self.bezig_met)
         self.ververs_alles()   # de knop 'Bezig… 45%' op de kaart en de pagina
 
     def bezig_knop_tekst(self) -> str:
-        """Op de knop tijdens installeren: 'Bezig… 45%' als flatpak zegt hoe ver het is, anders 'Bezig…'."""
+        """On the button of the app flatpak works on now: 'Installing… 45%' when flatpak says how far it is,
+        'Installing…' before that, and 'Removing…' (with the queue, 'Working…' no longer said which of the
+        two)."""
+        if getattr(self, "klus", "") == "verwijder":
+            return t("Verwijderen…", "Removing…")
         if self.voortgang is None:
-            return t("Bezig…", "Working…")
-        return t("Bezig… {}%", "Working… {}%").format(self.voortgang[0])
+            return t("Installeren…", "Installing…")
+        return t("Installeren… {}%", "Installing… {}%").format(self.voortgang[0])
 
     def klaar_verwijderen(self, code: int, uit: str, app_id: str, naam: str) -> None:
         self.ververs_geinstalleerd()
@@ -3404,18 +3584,300 @@ class Winkel(Venster):
         self.ververs_alles()
 
     def installeer(self, app: dict) -> None:
+        """Install an app: it goes into the queue, and starts at once when nothing else runs."""
         if not APP_ID.match(app["id"]):   # alleen een echt app-id gaat naar flatpak
             return
-        self.klus = "installeer"
-        self.bezig_met = app["id"]
-        self.meld(t(f"{app_naam(app)} wordt geïnstalleerd. Dit kan een paar minuten duren…",
-                    f"Installing {app_naam(app)}. This can take a few minutes…"), "bezig", app["id"])
-        self.ververs_alles()
+        naam = app_naam(app)
         # Zonder --noninteractive: dan mag KDE om een wachtwoord vragen (een gezinslid dat geen beheerder is,
         # krijgt anders nooit de vraag en het installeren mislukt stil). -y beantwoordt de rest.
         # --system: zoals bugos-first-boot. Staat flathub ook bij de gebruiker (ontwikkelaarsmodus zet die neer voor wie
         # geen beheerder is), dan vroeg flatpak anders 'welke installatie?', en dat kan zonder terminal niemand zeggen.
-        self.start_flatpak(["install", "--system", "-y", "flathub", app["id"]])
+        self.enqueue(app, "install", ["install", "--system", "-y", "flathub", app["id"]], naam)
+
+    # ---------------------------------------------------------------- the install queue (see QueueItem)
+    def queue_waiting(self) -> list[QueueItem]:
+        """The items that wait for their turn, in order."""
+        return [i for i in self.queue if i.state == "queued"]
+
+    def queue_active(self) -> list[QueueItem]:
+        """What is still to do: the running item and the waiting ones."""
+        return [i for i in self.queue if i.state in ("queued", "running")]
+
+    def queue_busy(self) -> bool:
+        """Is flatpak working for the Store, or is something waiting for its turn?"""
+        return (self.proces.state() != QProcess.ProcessState.NotRunning or self._wachtend is not None
+                or self.current is not None or bool(self.queue_waiting()))
+
+    def queue_item(self, app_id: str | None) -> QueueItem | None:
+        """The newest item of this app that its buttons should show (queued, running or failed), else None."""
+        if not app_id:
+            return None
+        sleutel = app_id.lower()
+        for item in reversed(self.queue):
+            if item.app_id.lower() == sleutel:
+                return item if item.state in ("queued", "running", "failed") else None
+        return None
+
+    def app_state(self, app_id: str | None) -> str:
+        """What the buttons of this app show: 'running' (flatpak works on it now), 'queued', 'failed' (an install
+        that did not work: 'Try again') or '' (nothing to do with the queue)."""
+        if app_id and self.bezig_met is not None and self.bezig_met.lower() == app_id.lower():
+            return "running"
+        item = self.queue_item(app_id)
+        if item is None or item.state == "running" or (item.state == "failed" and item.kind != "install"):
+            return ""
+        return item.state
+
+    def queue_button_text(self, app_id: str | None) -> str:
+        """The words on the main button of an app in the queue ('' when it is not in the queue)."""
+        st = self.app_state(app_id)
+        if st == "running":
+            return self.bezig_knop_tekst()
+        if st == "queued":
+            return t("In de wachtrij", "Queued")
+        if st == "failed":
+            return t("Opnieuw proberen", "Try again")
+        return ""
+
+    def queue_can_cancel(self, item: QueueItem | str | None) -> bool:
+        """Can this item still be cancelled? A waiting one always. A running install too: flatpak is stopped, and
+        what it already put down is either the whole app or nothing (see cancel_queue_item). Removing is quick and
+        is never stopped halfway."""
+        if isinstance(item, str) or item is None:
+            item = self.queue_item(item)
+        if item is None:
+            return False
+        if item.state == "queued":
+            return True
+        return (item.state == "running" and item.kind == "install" and item is self.current
+                and not self._cancel_running)
+
+    def queue_status_text(self, item: QueueItem) -> str:
+        """One line about an item for the Downloads list."""
+        if item.state == "queued":
+            return t("In de wachtrij", "Queued") if item.kind == "install" else \
+                t("In de wachtrij om te verwijderen", "Queued for removal")
+        if item.state == "running":
+            if item.kind == "remove":
+                return t("Wordt verwijderd…", "Removing…")
+            if self._cancel_running:
+                return t("Wordt gestopt…", "Stopping…")
+            if item.progress is None:
+                return t("Wordt geïnstalleerd…", "Installing…")
+            p, stap, stappen = item.progress
+            if stappen > 1:
+                return t(f"Wordt geïnstalleerd… stap {stap} van {stappen}, {p}%",
+                         f"Installing… step {stap} of {stappen}, {p}%")
+            return t(f"Wordt geïnstalleerd… {p}%", f"Installing… {p}%")
+        if item.state == "done":
+            return t("Geïnstalleerd", "Installed") if item.kind == "install" else t("Verwijderd", "Removed")
+        if item.state == "cancelled":
+            return t("Geannuleerd", "Cancelled")
+        return item.message or t("Mislukt", "Failed")
+
+    def enqueue(self, app: dict, kind: str, args: list[str], naam: str | None = None) -> QueueItem | None:
+        """Put an install or remove at the back of the queue, and start it when nothing else runs. An app that is
+        already queued or running is not added twice (a double click, or the same app from its card and its page)."""
+        sleutel = app["id"].lower()
+        if any(i.app_id.lower() == sleutel and i.state in ("queued", "running") for i in self.queue):
+            return None
+        # An earlier attempt of this app (failed, cancelled, done) makes room for the new one.
+        self.queue = [i for i in self.queue if not (i.app_id.lower() == sleutel and i.finished)]
+        item = QueueItem(app, kind, args, naam or app_naam(app))
+        self.queue.append(item)
+        if self.current is None and self.proces.state() == QProcess.ProcessState.NotRunning \
+                and self._wachtend is None:
+            self._start_next()
+        else:
+            self.meld(t(f"{item.name} staat in de wachtrij en komt vanzelf aan de beurt.",
+                        f"{item.name} is queued and starts by itself when it is its turn.") if kind == "install" else
+                      t(f"{item.name} staat in de wachtrij en wordt verwijderd als het zijn beurt is.",
+                        f"{item.name} is queued and will be removed when it is its turn."), "info", item.app_id)
+            self.queue_changed(rebuild=True)
+        return item
+
+    def _start_next(self) -> None:
+        """Start the next waiting item, if flatpak is free. Nothing left: the queue is idle (and a Store that you
+        closed while it worked, closes now)."""
+        if self.current is not None or self.proces.state() != QProcess.ProcessState.NotRunning \
+                or self._wachtend is not None:
+            return
+        item = next(iter(self.queue_waiting()), None)
+        if item is None:
+            self.queue_changed(rebuild=True)
+            if getattr(self, "sluit_na", False):
+                QTimer.singleShot(0, self.close)   # you wanted to close, and everything is done
+            return
+        item.state, item.progress, item.message = "running", None, ""
+        self.current = item
+        self.bezig_met = item.app_id
+        self.klus = "installeer" if item.kind == "install" else "verwijder"
+        self.voortgang = None
+        if getattr(self, "sluit_na", False):
+            pass   # keep 'One moment: … closes by itself' in view; the buttons and Downloads show the progress
+        elif item.kind == "install":
+            self.meld(t(f"{item.name} wordt geïnstalleerd. Dit kan een paar minuten duren…",
+                        f"Installing {item.name}. This can take a few minutes…"), "bezig", item.app_id)
+        else:
+            self.meld(t(f"{item.name} wordt verwijderd…", f"Removing {item.name}…"), "bezig", item.app_id)
+        self.queue_changed(rebuild=True)
+        self.start_flatpak(item.args)
+
+    def cancel_queue_item(self, item: QueueItem) -> None:
+        """Cancel: a waiting item leaves the queue. A running install: flatpak gets SIGTERM. That is safe: flatpak
+        downloads into a temporary place and only then moves the app in as a whole, so an app is either there or
+        not; klaar() looks which of the two it is and says so. (A shared part that was already in, a runtime, stays:
+        the next app that needs it does not have to download it again.)"""
+        if not self.queue_can_cancel(item):
+            return
+        if item.state == "queued":
+            item.state = "cancelled"
+            self.meld(t(f"{item.name} is uit de wachtrij gehaald.", f"{item.name} was taken out of the queue."),
+                      "info", item.app_id)
+            self.queue_changed()
+            self._start_next()   # when nothing runs, this is where a closing Store finds the queue empty
+            return
+        if self._wachtend is not None:
+            # flatpak did not start yet (it waits for Flathub's list): nothing to stop.
+            self._wachtend = None
+            item.state = "cancelled"
+            self.current, self.bezig_met, self.klus, self.voortgang = None, None, "", None
+            self.meld(t(f"Het installeren van {item.name} is geannuleerd.", f"Installing {item.name} was cancelled."),
+                      "info", item.app_id)
+            self.queue_changed(rebuild=True)
+            self._start_next()
+            return
+        self._cancel_running = True
+        self.meld(t(f"Het installeren van {item.name} wordt gestopt…", f"Stopping the install of {item.name}…"),
+                  "bezig", item.app_id)
+        self.queue_changed()
+        self.proces.terminate()
+        # Still there after 15 seconds (a password window from polkit, for instance): then for real.
+        proces = self.proces
+        QTimer.singleShot(15_000, lambda: proces.kill() if self._cancel_running and self.current is item
+                          and proces.state() != QProcess.ProcessState.NotRunning else None)
+
+    def cancel_app(self, app_id: str) -> None:
+        """The Cancel button of an app (card, page, row): cancel its item in the queue."""
+        item = self.queue_item(app_id)
+        if item is not None:
+            self.cancel_queue_item(item)
+
+    def retry_queue_item(self, item: QueueItem) -> None:
+        """'Try again' in the Downloads list: the same install or remove once more, at the back of the queue."""
+        if item.kind == "install":
+            self.installeer(item.app)
+        else:
+            self.enqueue(item.app, "remove", item.args, item.name)
+
+    def clear_finished_queue(self) -> None:
+        """'Clear finished' in the Downloads list: only what is waiting or running stays."""
+        self.queue = [i for i in self.queue if not i.finished]
+        self.queue_changed(rebuild=True)
+
+    def show_queue(self) -> None:
+        """Open the Downloads list (the button at the bottom of the sidebar)."""
+        rij = next((i for i in range(self.lijst.count()) if self.lijst.sleutel(i) == "_wachtrij"), -1)
+        if rij < 0:
+            return
+        if self.lijst.currentRow() == rij:
+            self.onderwerp_gekozen()   # the same 'subject' again: still show it (a search or app page may be open)
+        else:
+            self.lijst.setCurrentRow(rij)
+
+    def queue_shown(self) -> bool:
+        """Is the Downloads list on screen now?"""
+        return (self.stapel.currentIndex() == 0 and not self.zoek.text().strip()
+                and self.lijst.sleutel(self.lijst.currentRow()) == "_wachtrij"
+                and getattr(self, "_queue_lay", None) is not None)
+
+    def queue_changed(self, rebuild: bool = False) -> None:
+        """Something in the queue changed: the sidebar button, every button of the apps, and the Downloads list
+        (rebuild: an item came, went or moved to another place in the list)."""
+        if rebuild and self.queue_shown():
+            try:
+                self.fill_queue_view()
+            except RuntimeError:   # the page was just rebuilt (its old layout is gone): it shows the queue itself
+                pass
+        self.ververs_alles()
+
+    def zet_queue_knop(self) -> None:
+        """The button at the bottom of the sidebar: hidden with an empty queue; 'Installing 2 apps' with a ring
+        while it works; 'Downloads: 1 failed' or 'Downloads' when everything is done."""
+        knop = getattr(self, "queue_knop", None)
+        if knop is None:
+            return
+        if not self.queue:
+            knop.hide()
+            return
+        actief = self.queue_active()
+        mislukt = sum(1 for i in self.queue if i.state == "failed")
+        n = len(actief)
+        if n:
+            if all(i.kind == "install" for i in actief):
+                tekst_ = t("1 app wordt geïnstalleerd", "Installing 1 app") if n == 1 else \
+                    t(f"{n} apps worden geïnstalleerd", f"Installing {n} apps")
+            else:
+                tekst_ = t("Bezig met 1 app", "Working on 1 app") if n == 1 else \
+                    t(f"Bezig met {n} apps", f"Working on {n} apps")
+            draait = self.current is not None and self.current.kind == "install" and self.voortgang is not None
+            knop.setIcon(ring_icoon(self.voortgang[0] if draait else None, 18))
+        elif mislukt:
+            tekst_ = t(f"Downloads: {mislukt} mislukt", f"Downloads: {mislukt} failed")
+            knop.setIcon(lijn_icoon("download", "fout", 18, gekozen=None))
+        else:
+            tekst_ = t("Downloads", "Downloads")
+            knop.setIcon(lijn_icoon("download", "tekst", 18, gekozen=None))
+        if knop.text() != tekst_:
+            knop.setText(tekst_)
+            knop.setAccessibleName(tekst_)
+        knop.show()
+
+    def pagina_wachtrij(self, lay: QVBoxLayout) -> None:
+        """The Downloads list: what is running, what waits for its turn, and what is done (newest first)."""
+        lay.addWidget(label(t("Wat je installeert of verwijdert, komt hier één voor één aan de beurt, in de "
+                              "volgorde waarin je het koos. Je kunt intussen gewoon verder kijken en meer apps kiezen.",
+                              "What you install or remove takes its turn here, one by one, in the order you chose "
+                              "it. You can keep browsing and choose more apps in the meantime."), "sub"))
+        rij = QHBoxLayout()
+        rij.addStretch(1)
+        self.queue_wis = Knop(t("Afgeronde weghalen", "Clear finished"), "rand")
+        self.queue_wis.clicked.connect(lambda _c=False: self.clear_finished_queue())
+        rij.addWidget(self.queue_wis)
+        lay.addLayout(rij)
+        houder = QWidget()
+        self._queue_lay = QVBoxLayout(houder)
+        self._queue_lay.setContentsMargins(0, 0, 0, 0)
+        self._queue_lay.setSpacing(10)
+        lay.addWidget(houder)
+        self.fill_queue_view()
+
+    def fill_queue_view(self) -> None:
+        """(Re)build the rows of the Downloads list, without rebuilding the page (that would clear the message)."""
+        lay = self._queue_lay
+        while lay.count():
+            w_ = lay.takeAt(0).widget()
+            if w_ is not None:
+                w_.hide()
+                w_.deleteLater()
+        self._queue_rows: list[QueueRij] = []
+        running = [i for i in self.queue if i.state == "running"]
+        klaar_ = [i for i in reversed(self.queue) if i.finished]
+        volgorde = running + self.queue_waiting() + klaar_
+        if not volgorde:
+            lay.addWidget(label(t("Er staat niets in de wachtrij. Kies Installeren bij een app; bij meer apps na "
+                                  "elkaar komen ze hier vanzelf één voor één aan de beurt.",
+                                  "Nothing in the queue. Choose Install on an app; choose several one after another "
+                                  "and they take their turn here by themselves."), "sub"))
+        else:
+            groep = Groep()
+            groep.lay.setContentsMargins(4, 4, 4, 4)   # like the lists of Microsoft 365 and Windows programs
+            for item in volgorde:
+                r = QueueRij(item, self)
+                self._queue_rows.append(r)
+                groep.voeg(r)
+            lay.addWidget(groep)
+        self.queue_wis.setVisible(bool(klaar_))
 
     # ---------------------------------------------------------------- Microsoft 365, Windows, Android
     def extra_pagina(self, cat_id: str) -> None:
@@ -3431,7 +3893,7 @@ class Winkel(Venster):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(14)
         maker = {"_m365": self.pagina_m365, "_windows": self.pagina_windows, "_android": self.pagina_android,
-                 "_drivers": self.pagina_drivers}[cat_id]
+                 "_drivers": self.pagina_drivers, "_wachtrij": self.pagina_wachtrij}[cat_id]
         maker(lay)
         self.lokaal_kaarten.append(houder)
         self.raster.addWidget(houder, 0, 0, 1, max(1, self.kolommen))
@@ -3757,29 +4219,49 @@ class Winkel(Venster):
             self.lijst.voeg_toe("lijn:vink", t("Mijn apps", "My apps"), "_mijn")
 
     def klaar(self, code: int, _status) -> None:
+        """flatpak is done with the running item of the queue: say how it went, and start the next one. A failure
+        never stops the queue; it only keeps a Store that you closed open, so you see what went wrong."""
         # Alles wat flatpak schreef: wat flatpak_schrijft al las, plus het laatste stukje.
         uit = self._uitvoer + bytes(self.proces.readAll()).decode(errors="ignore")
         self._uitvoer = ""
         self.voortgang = None
         app_id = self.bezig_met
-        naam = self.naam_van(app_id)
         self.bezig_met = None
+        item = self.current if self.current is not None and app_id is not None \
+            and self.current.app_id.lower() == app_id.lower() else None
+        self.current = None
+        gestopt, self._cancel_running = self._cancel_running, False
+        if app_id is None:   # nothing of the queue ran (the process was used for something else)
+            self.klus = ""
+            self.ververs_alles()
+            self._start_next()
+            return
+        naam = item.name if item is not None else self.naam_van(app_id)
         if getattr(self, "klus", "") == "verwijder":
             self.klus = ""
             self.klaar_verwijderen(code, uit, app_id, naam)
-            if getattr(self, "sluit_na", False):
-                if code == 0:
-                    QTimer.singleShot(0, self.close)
-                else:
-                    self.sluit_na = False   # mislukt: open laten, zodat je de melding ziet (U472)
+            if item is not None:
+                item.state = "done" if code == 0 else "failed"
+                item.message = "" if code == 0 else self.melding.tekst.text()
+            if code != 0 and getattr(self, "sluit_na", False):
+                self.sluit_na = False   # mislukt: open laten, zodat je de melding ziet (U472)
+            self.queue_changed(rebuild=True)
+            self._start_next()
             return
+        self.klus = ""
         self.ververs_geinstalleerd()
         self.flatpaks |= {app_id} if code == 0 and app_id else set()
         self.installed = self.flatpaks | set(self.systeem)
-        if code == 0:
+        gelukt = code == 0 or (gestopt and app_id in self.flatpaks)   # stopped too late: it is in, and works
+        if gelukt:
             self.mijn_apps_erbij()
             self.meld(t(f"{naam} is geïnstalleerd. Je vindt het in het startmenu.",
                         f"{naam} is installed. You can find it in the start menu."), "goed", app_id)
+        elif gestopt:
+            # Cancelled: flatpak only moves an app in when it is complete, and it is not there, so nothing of it
+            # is left half (a shared runtime that was already done may stay; flatpak cleans unused ones up).
+            self.meld(t(f"Het installeren van {naam} is geannuleerd.", f"Installing {naam} was cancelled."),
+                      "info", app_id)
         elif any(w in uit.lower() for w in ("not authorized", "not allowed", "authentication", "authoriz")):
             self.meld(t(f"{naam} installeren mag alleen met het wachtwoord van een beheerder. "
                         "Vraag het aan wie de computer beheert.",
@@ -3798,12 +4280,13 @@ class Winkel(Venster):
         else:
             self.meld(t(f"{naam} installeren lukte niet. Heb je internet? Probeer het nog eens.",
                         f"Installing {naam} failed. Are you online? Please try again."), "fout", app_id)
-        self.ververs_alles()
-        if getattr(self, "sluit_na", False):
-            if code == 0:
-                QTimer.singleShot(0, self.close)   # je wilde al sluiten, en het is gelukt
-            else:
-                self.sluit_na = False   # mislukt: open laten, zodat je de melding ziet
+        if item is not None:
+            item.state = "done" if gelukt else "cancelled" if gestopt else "failed"
+            item.message = "" if gelukt or gestopt else self.melding.tekst.text()
+        if not gelukt and not gestopt and getattr(self, "sluit_na", False):
+            self.sluit_na = False   # mislukt: open laten, zodat je de melding ziet
+        self.queue_changed(rebuild=True)
+        self._start_next()
 
     def meer_apps(self) -> None:
         """'Alle apps doorzoeken': het zoekveld van de Winkel zelf doorzoekt ook alle apps van Flathub."""

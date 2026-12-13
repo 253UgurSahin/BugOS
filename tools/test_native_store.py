@@ -571,7 +571,8 @@ w.zoek.clear()
 w.toon_app("org.voorbeeld.Radio")
 LOG.write_text("")
 w.pagina.installeer_knop.click()
-klopt(w.pagina.installeer_knop.text() == "Bezig…", "F4: tijdens het installeren: 'Bezig…'")
+# Since the install queue the button says what happens ('Installeren…', not 'Bezig…'): see tools/test_store_queue.py.
+klopt(w.pagina.installeer_knop.text() == "Installeren…", "F4: while installing: 'Installeren…'")
 wacht(lambda: w.bezig_met is None and w.proces.state() == w.proces.ProcessState.NotRunning)
 _log = LOG.read_text()
 klopt("install --system -y flathub org.voorbeeld.Radio" in _log and "--noninteractive" not in _log,

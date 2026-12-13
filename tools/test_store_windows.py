@@ -20,7 +20,7 @@ Wat we nagaan:
        soort, onleesbaar; een adres van buiten het project; alleen HTTPS; te veel of te weinig bytes; een
        verbinding die wegvalt; stoppen; de cache opnieuw gebruiken en oude versies opruimen;
      - herkennen op naam (wine uninstaller --list), de starter om te openen, en een nieuwe starter zien;
-  B. de pagina in de Winkel: de kopjes, elke regel met de juiste knoppen per toestand (Installeren, Bezig…,
+  B. de pagina in de Winkel: de kopjes, elke regel met de juiste knoppen per toestand (Installeren, Installeren…,
      Openen, Verwijderen; een app die in BugOS zelf zit; een echt Windows-programma dat er al is), installeren en
      verwijderen met flatpak, en een echt Windows-programma ophalen tot en met bugos-exe en daarna 'Openen'.
      Een fout (vingerafdruk klopt niet of ontbreekt, te vaak gevraagd, geen internet, geen Wine) geeft een
@@ -895,24 +895,26 @@ _kate.knop.click()
 klopt(gestart == [("flatpak", "run", "org.gimp.GIMP"), ("kioclient", "exec", str(APPS / "org.kde.kate.desktop"))],
       f"Openen: een Flatpak met flatpak run, een programma van BugOS zelf zoals het startmenu ({gestart})")
 
-# Installeren met flatpak, zoals elke app in de Winkel: meteen 'Bezig…', één tegelijk, daarna Openen.
+# Installeren met flatpak, zoals elke app in de Winkel: meteen 'Installeren…', daarna Openen. Since the install queue
+# the other rows stay available while this one installs: what you click there joins the queue (test_store_queue.py).
 gestart.clear()
 LOG.write_text("")
 _lo.knop.click()
-_bezig = (_lo.knop.text().startswith("Bezig") and not _lo.knop.isEnabled() and w.bezig_met == _lo.app["id"]
-          and not alt("KolourPaint").knop.isEnabled() and not _gimp.weg.isEnabled())
+_bezig = (_lo.knop.text().startswith("Installeren") and not _lo.knop.isEnabled() and w.bezig_met == _lo.app["id"]
+          and alt("KolourPaint").knop.isEnabled() and _gimp.weg.isEnabled())
 wacht(lambda: w.bezig_met is None and w.proces.state() == w.proces.ProcessState.NotRunning)
 even(100)
 _lo = alt("LibreOffice")
 klopt(_bezig and _lo.knop.text() == "Openen" and zichtbaar(_lo.weg)
       and "install --system -y flathub org.libreoffice.LibreOffice" in LOG.read_text()
       and melding()[1] == "goed" and "LibreOffice" in melding()[0],
-      f"Installeren: met flatpak (de Winkel), 'Bezig…' en de rest wacht; daarna Openen en Verwijderen ({melding()})")
+      f"Install: with flatpak (the Store), 'Installeren…', the other rows stay available (queue); then Open and "
+      f"Remove ({melding()})")
 _echt_exec = bugos_shell.VraagDialoog.exec
 bugos_shell.VraagDialoog.exec = lambda self: bugos_shell.QDialog.DialogCode.Accepted
 LOG.write_text("")
 alt("GIMP").weg.click()
-_bezig = alt("GIMP").knop.text().startswith("Bezig") and not zichtbaar(alt("GIMP").weg)
+_bezig = alt("GIMP").knop.text().startswith("Verwijderen") and not zichtbaar(alt("GIMP").weg)
 wacht(lambda: w.bezig_met is None and w.proces.state() == w.proces.ProcessState.NotRunning)
 even(100)
 bugos_shell.VraagDialoog.exec = _echt_exec
