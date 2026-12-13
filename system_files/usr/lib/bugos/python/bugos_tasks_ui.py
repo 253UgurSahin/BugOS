@@ -18,14 +18,18 @@ from bugos_ui import TAAL, K, Kaart, Knop, Rij, Schuif, label, lijn_icoon, px, s
 # De breedte van de kolommen Processor en Geheugen (kop en regels gelijk), bij gewone letters.
 KOLOM_PROCESSOR, KOLOM_GEHEUGEN = 90, 96
 # Details: de breedte van de kolommen Nummer, Van, Hoort bij, Processor en Geheugen (Naam krijgt de rest).
-KOLOM_DETAILS = (None, 70, 96, 160, 84, 90)
+# Advanced view, columns 6-12: status, threads, priority, resident memory, private memory, disk, command line.
+KOLOM_DETAILS = (None, 70, 96, 160, 84, 90, 120, 74, 130, 90, 90, 90, 360)
+DETAILS_BASIS = (0, 1, 2, 3, 4, 5)                        # the simple view: always these six
+DETAILS_ADVANCED = (0, 1, 2, 4, 5, 6, 7, 11, 12)          # the advanced view, until you choose yourself
+KOLOM_COMMAND = 12
 from PySide6.QtCore import (  # noqa: E402
     QAbstractTableModel, QModelIndex, QRectF, QSize, QSortFilterProxyModel, Qt, QThread, Signal,
 )
 from PySide6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QAbstractItemView, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLayout, QSizePolicy, QTreeView,
-    QVBoxLayout, QWidget,
+    QAbstractItemView, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLayout, QMenu, QSizePolicy,
+    QStyledItemDelegate, QTreeView, QVBoxLayout, QWidget,
 )
 
 TOTAAL = {"geheugen": 0}   # the memory of the whole computer (set by every measurement; for the memory bars)
@@ -64,7 +68,14 @@ class Meetdraad(QThread):
         self.voorbeeld = bool(os.environ.get("BUGOS_TAKEN_VOORBEELD"))
         self.stap = 0
         self.zichtbaar = True
+        self.tussenpoos_ms = TUSSENPOOS_MS
         self._wek = threading.Event()
+
+    def zet_tempo(self, ms: int) -> None:
+        """Measure more often while the Performance details are in view (1 s, like Windows), otherwise every 2 s."""
+        if ms != self.tussenpoos_ms:
+            self.tussenpoos_ms = ms
+            self._wek.set()
 
     def stop(self) -> None:
         self.stoppen = True
@@ -91,7 +102,7 @@ class Meetdraad(QThread):
             self.stap += 1
             if data is not None and not self.stoppen:
                 self.meting.emit(data)
-            self._wek.wait(TUSSENPOOS_MS / 1000)
+            self._wek.wait(self.tussenpoos_ms / 1000)
             self._wek.clear()
 
 
@@ -129,12 +140,33 @@ def voorbeeld_meting(stap: int) -> dict:
         bt.Taak("systeem:NetworkManager.service", t("Netwerk", "Network"), "", "systeem", "NetworkManager.service",
                 [701], 0.1, int(0.02 * gb), False, True),
     ]
+    processor = sum(x.processor for x in taken) + golf(3, 2, 0.9)
+    gebruikt = int(golf(5.4, 0.15, 0.2) * gb)
+    for i, taak in enumerate(taken):
+        taak.disk = golf(0.4e6, 0.3e6, 0.5 + i / 10) if taak.soort == "app" else 0.0
+        taak.threads = 12 * len(taak.pids)
+        taak.cpu_time = 60.0 * (len(taken) - i) + stap
+        taak.disk_total = int(80e6 * (len(taken) - i))
+    videokaart = golf(8, 6, 0.4)
     return {
-        "processor": sum(x.processor for x in taken) + golf(3, 2, 0.9), "geheugen_totaal": 16 * gb,
-        "geheugen_gebruikt": int(golf(5.4, 0.15, 0.2) * gb), "schijf": golf(2.2e6, 2.0e6, 0.8),
+        "processor": processor, "geheugen_totaal": 16 * gb,
+        "geheugen_gebruikt": gebruikt, "schijf": golf(2.2e6, 2.0e6, 0.8),
         "schijf_bezig": golf(4, 3, 0.8), "binnen": golf(1.4e6, 1.2e6, 0.6), "buiten": golf(1.2e5, 0.8e5, 0.7),
-        "temperatuur": golf(52, 3, 0.25), "videokaart": golf(8, 6, 0.4), "taken": taken,
+        "temperatuur": golf(52, 3, 0.25), "videokaart": videokaart, "taken": taken,
         "processen": voorbeeld_processen(taken),
+        # The advanced views (sample computer: 12 logical processors, one NVMe disk, Wi-Fi, an Intel/AMD card).
+        "cores": [min(golf(processor, 6, 0.3 + k / 7), 100.0) for k in range(12)],
+        "disks": {"nvme0n1": {"read": golf(1.6e6, 1.4e6, 0.8), "write": golf(0.6e6, 0.5e6, 0.6),
+                              "active": golf(4, 3, 0.8)}},
+        "nets": {"wlp2s0": {"rx": golf(1.4e6, 1.2e6, 0.6), "tx": golf(1.2e5, 0.8e5, 0.7)}},
+        "gpus": [bt.GpuStat("card0", "amd", videokaart, int(golf(1.1, 0.1, 0.2) * gb), 4 * gb, "", "0000:00:02.0")],
+        "memory": {"total": 16 * gb, "in_use": gebruikt - int(0.3 * gb), "modified": int(0.3 * gb),
+                   "standby": int(5.1 * gb), "free": 16 * gb - gebruikt - int(5.1 * gb), "available": 16 * gb - gebruikt,
+                   "cached": int(5.4 * gb), "committed": int(9.2 * gb), "commit_limit": int(24 * gb),
+                   "swap_total": 8 * gb, "swap_used": int(0.2 * gb), "shared": int(0.6 * gb)},
+        "threads": 1460,
+        "history": [bt.HistoryRow(x.sleutel, x.naam, x.icoon, x.cpu_time, x.disk_total, True)
+                    for x in taken if x.soort == "app"],
     }
 
 
@@ -153,7 +185,10 @@ def voorbeeld_processen(taken: list[bt.Taak]) -> list[bt.ProcesRegel]:
             regels.append(bt.ProcesRegel(pid, namen.get(pid, taak.naam), 1000 if eigen else 0, jij if eigen else systeem,
                                          taak.naam, taak.processor / n, taak.geheugen // n, eigen,
                                          taak.beschermd or not eigen, 1000 + pid,
-                                         taak.soort == "app" and pid == taak.pids[0]))
+                                         taak.soort == "app" and pid == taak.pids[0], "S",
+                                         taak.pids[0] if pid != taak.pids[0] else 1, 8, 0, taak.geheugen // n * 2,
+                                         taak.geheugen // n if eigen else -1, taak.disk / n if eigen else -1.0,
+                                         f"/usr/bin/{namen.get(pid, taak.naam)}", "", taak.sleutel))
     mb = 10**6
     for pid, naam, uid, eigenaar, hoort_bij, procent, geheugen_ in (
             (1, "systemd", 0, systeem, "", 0.0, 17 * mb),
@@ -270,10 +305,15 @@ class Grafiek(QWidget):
 
 class MeetKaart(Kaart):
     """Een kaart op 'Prestaties': naam, groot getal, uitleg en een grafiekje. Daaronder, zoals in Windows, wat er in
-    de computer zit: het onderdeel (apparaat, bv. 'AMD Ryzen 7 5800X') en een paar gegevens (zet_gegevens)."""
+    de computer zit: het onderdeel (apparaat, bv. 'AMD Ryzen 7 5800X') en een paar gegevens (zet_gegevens).
+    A click on the card opens the large view of that part (the Performance details)."""
+
+    geklikt = Signal()
 
     def __init__(self, naam: str, maximum: float | None = 100.0):
         super().__init__(marge=22, ruimte=4)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(t("Klik voor een grote grafiek en meer gegevens", "Click for a large graph and more details"))
         self.lay.addWidget(label(naam, "kop3", wrap=False))
         self.apparaat = label("", "klein")   # the name of the part; wraps, a long processor name never widens the card
         self.apparaat.hide()
@@ -298,6 +338,12 @@ class MeetKaart(Kaart):
         self.waarde.setText(waarde)
         self.uitleg.setText(uitleg)
         self.grafiek.voeg_toe(punt)
+
+    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.geklikt.emit()
+            return
+        super().mouseReleaseEvent(e)
 
     def zet_apparaat(self, naam: str) -> None:
         self.apparaat.setText(naam)
@@ -757,6 +803,10 @@ class Status(QWidget):
 
 REGEL_ROL = int(Qt.ItemDataRole.UserRole) + 1     # de bt.ProcesRegel zelf
 SORTEER_ROL = int(Qt.ItemDataRole.UserRole) + 2   # waarop een kolom sorteert
+HEAT_ROLE = int(Qt.ItemDataRole.UserRole) + 3     # 0..1: how busy this cell is (the heat-map shading)
+
+# When a cell is fully shaded: a fifth of the processor, a tenth of the memory, 20 MB per second on the disk.
+HEAT_CPU, HEAT_MEMORY, HEAT_DISK = 20.0, 0.10, 20e6
 
 
 def procent_tekst(p: float) -> str:
@@ -767,33 +817,80 @@ def procent_tekst(p: float) -> str:
     return tekst.replace(".", ",") if TAAL == "nl" else tekst
 
 
+def rate_text(n: float) -> str:
+    """Disk use per second like Windows: '0 MB/s', '0,3 MB/s', '12 MB/s'; '–' when it cannot be seen (-1)."""
+    if n < 0:
+        return "–"
+    mb = n / 1e6
+    if mb < 0.05:
+        return "0 MB/s"
+    tekst = f"{mb:.1f} MB/s" if mb < 10 else f"{mb:.0f} MB/s"
+    return tekst.replace(".", ",") if TAAL == "nl" else tekst
+
+
+def heat(kolom_soort: str, waarde: float) -> float:
+    """How busy a cell is, 0..1 (see HEAT_*)."""
+    if kolom_soort == "cpu":
+        deel = waarde / HEAT_CPU
+    elif kolom_soort == "memory":
+        totaal = TOTAAL["geheugen"] or (16 << 30)
+        deel = waarde / (totaal * HEAT_MEMORY)
+    elif kolom_soort == "disk":
+        deel = waarde / HEAT_DISK
+    else:
+        deel = 0.0
+    return min(max(deel, 0.0), 1.0)
+
+
+class HeatDelegate(QStyledItemDelegate):
+    """Shades busy cells like the heat map in Windows Task Manager: the busier, the deeper the tint (amber, the colour
+    BugOS uses for 'busy'). A cell without HEAT_ROLE is drawn as usual."""
+
+    def paint(self, painter, option, index) -> None:  # noqa: D102
+        deel = index.data(HEAT_ROLE)
+        if isinstance(deel, (int, float)) and deel >= 0.02:
+            kleur = QColor(K["let_op"])
+            kleur.setAlphaF(0.07 + 0.38 * float(deel))
+            painter.save()
+            painter.fillRect(option.rect, kleur)
+            painter.restore()
+        super().paint(painter, option, index)
+
+
 class ProcesModel(QAbstractTableModel):
-    """Alle processen (bt.ProcesRegel), zes kolommen."""
+    """Alle processen (bt.ProcesRegel). De eerste zes kolommen zijn de gewone weergave; 6-12 zijn er voor de
+    geavanceerde weergave (status, threads, prioriteit, geheugen, schijf, opdrachtregel)."""
+
+    KOLOMMEN = 13
+    RECHTS = (1, 4, 5, 7, 9, 10, 11)
 
     @staticmethod
     def koppen() -> tuple[str, ...]:
         """De kolomkoppen. Elk als eigen t("..", "..") met twee vaste teksten: alleen zo vindt
         tools/collect-translations.py ze voor de vertalingen (t(*een_lijst) ziet hij niet)."""
         return (t("Naam", "Name"), t("Nummer", "Number"), t("Van", "Owner"), t("Hoort bij", "Part of"),
-                t("Processor", "Processor"), t("Geheugen", "Memory"))
+                t("Processor", "Processor"), t("Geheugen", "Memory"), t("Status", "Status"), t("Threads", "Threads"),
+                t("Prioriteit", "Priority"), t("Geheugen (RSS)", "Memory (RSS)"), t("Eigen geheugen", "Private memory"),
+                t("Schijf", "Disk"), t("Opdrachtregel", "Command line"))
 
     def __init__(self):
         super().__init__()
         self.regels: list[bt.ProcesRegel] = []
+        self.heat = False   # shade busy cells (the advanced view)
 
     def rowCount(self, ouder=QModelIndex()) -> int:  # noqa: N802
         return 0 if ouder.isValid() else len(self.regels)
 
     def columnCount(self, ouder=QModelIndex()) -> int:  # noqa: N802
-        return 0 if ouder.isValid() else 6
+        return 0 if ouder.isValid() else self.KOLOMMEN
 
     def headerData(self, kolom, richting, rol=Qt.ItemDataRole.DisplayRole):  # noqa: N802
-        if richting != Qt.Orientation.Horizontal or not 0 <= kolom < 6:
+        if richting != Qt.Orientation.Horizontal or not 0 <= kolom < self.KOLOMMEN:
             return None
         if rol == Qt.ItemDataRole.DisplayRole:
             return self.koppen()[kolom]
         if rol == Qt.ItemDataRole.TextAlignmentRole:
-            rechts = kolom in (1, 4, 5)
+            rechts = kolom in self.RECHTS
             return int((Qt.AlignmentFlag.AlignRight if rechts else Qt.AlignmentFlag.AlignLeft)
                        | Qt.AlignmentFlag.AlignVCenter)
         if rol == Qt.ItemDataRole.ToolTipRole:
@@ -802,19 +899,68 @@ class ProcesModel(QAbstractTableModel):
             if kolom == 5:
                 return t("Bij je eigen processen: wat ze echt gebruiken. Bij andere: inclusief gedeeld geheugen.",
                          "For your own processes: what they really use. For others: including shared memory.")
+            if kolom == 9:
+                return t("Alles wat in het geheugen staat, ook wat gedeeld wordt met andere processen.",
+                         "Everything in memory, including what is shared with other processes.")
+            if kolom == 10:
+                return t("Geheugen dat alleen dit proces gebruikt (alleen te zien bij je eigen processen).",
+                         "Memory only this process uses (only visible for your own processes).")
+            if kolom == 11:
+                return t("Lezen en schrijven per seconde (alleen te zien bij je eigen processen).",
+                         "Reading and writing per second (only visible for your own processes).")
         return None
+
+    def tekst(self, r: bt.ProcesRegel, kolom: int) -> str:
+        if kolom == 0:
+            return r.naam
+        if kolom == 1:
+            return str(r.pid)
+        if kolom == 2:
+            return r.eigenaar
+        if kolom == 3:
+            return r.hoort_bij
+        if kolom == 4:
+            return procent_tekst(r.processor)
+        if kolom == 5:
+            return bt.maat(r.geheugen)
+        if kolom == 6:
+            return bt.state_text(r.staat)
+        if kolom == 7:
+            return str(r.threads) if r.threads else ""
+        if kolom == 8:
+            return bt.priority_text(bt.priority_level(r.nice))
+        if kolom == 9:
+            return bt.maat(r.rss) if r.rss else ""
+        if kolom == 10:
+            return bt.maat(r.private) if r.private >= 0 else "–"
+        if kolom == 11:
+            return rate_text(r.disk)
+        return r.cmdline
+
+    @staticmethod
+    def sorteer(r: bt.ProcesRegel, kolom: int):
+        return (r.naam.lower(), r.pid, r.eigenaar.lower(), r.hoort_bij.lower(), r.processor, r.geheugen,
+                bt.state_text(r.staat).lower(), r.threads, r.nice, r.rss, r.private, r.disk, r.cmdline.lower())[kolom]
 
     def data(self, index, rol=Qt.ItemDataRole.DisplayRole):
         if not index.isValid() or not 0 <= index.row() < len(self.regels):
             return None
         r, kolom = self.regels[index.row()], index.column()
         if rol == Qt.ItemDataRole.DisplayRole:
-            return (r.naam, str(r.pid), r.eigenaar, r.hoort_bij, procent_tekst(r.processor), bt.maat(r.geheugen))[kolom]
+            return self.tekst(r, kolom)
         if rol == SORTEER_ROL:
-            return (r.naam.lower(), r.pid, r.eigenaar.lower(), r.hoort_bij.lower(), r.processor, r.geheugen)[kolom]
+            return self.sorteer(r, kolom)
         if rol == REGEL_ROL:
             return r
-        if rol == Qt.ItemDataRole.TextAlignmentRole and kolom in (1, 4, 5):
+        if rol == HEAT_ROLE and self.heat:
+            if kolom == 4:
+                return heat("cpu", r.processor)
+            if kolom == 5:
+                return heat("memory", r.geheugen)
+            if kolom == 11:
+                return heat("disk", r.disk)
+            return None
+        if rol == Qt.ItemDataRole.TextAlignmentRole and kolom in self.RECHTS:
             return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         if rol == Qt.ItemDataRole.ForegroundRole:
             if kolom == 4 and r.processor >= 20:
@@ -826,6 +972,8 @@ class ProcesModel(QAbstractTableModel):
             f.setWeight(QFont.Weight.DemiBold)
             return f
         if rol == Qt.ItemDataRole.ToolTipRole:
+            if kolom == KOLOM_COMMAND and r.cmdline:
+                return r.cmdline
             # Op elke kolom (niet alleen de naam): waarom deze regel grijs is (C-17).
             extra = ""
             if r.beschermd:
@@ -856,7 +1004,7 @@ class ProcesModel(QAbstractTableModel):
             self.regels[j] = nieuw[sleutel]
             gezien.add(sleutel)
         if self.regels:
-            self.dataChanged.emit(self.index(0, 0), self.index(len(self.regels) - 1, 5))
+            self.dataChanged.emit(self.index(0, 0), self.index(len(self.regels) - 1, self.KOLOMMEN - 1))
         erbij = [r for sleutel, r in nieuw.items() if sleutel not in gezien]
         if erbij:
             self.beginInsertRows(QModelIndex(), len(self.regels), len(self.regels) + len(erbij) - 1)
@@ -871,6 +1019,7 @@ class ProcesFilter(QSortFilterProxyModel):
         super().__init__()
         self.zoek = ""
         self.alleen_eigen = False
+        self.in_command = False   # advanced view: also search the command line
         self.setSortRole(SORTEER_ROL)
         self.setSortCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         self.setDynamicSortFilter(True)
@@ -891,12 +1040,14 @@ class ProcesFilter(QSortFilterProxyModel):
         if self.alleen_eigen and not r.eigen:
             return False
         z = self.zoek
-        return not z or z in r.naam.lower() or z in r.hoort_bij.lower() or str(r.pid).startswith(z)
+        return (not z or z in r.naam.lower() or z in r.hoort_bij.lower() or str(r.pid).startswith(z)
+                or (self.in_command and len(z) >= 3 and z in r.cmdline.lower()))
 
 
 class ProcesTabel(QTreeView):
     """De tabel van Details. Smal venster (of 150 %): eerst 'Hoort bij' weg, dan ook 'Van', zodat Processor en
-    Geheugen altijd te zien zijn."""
+    Geheugen altijd te zien zijn. In the advanced view more columns can be chosen (right-click the header) and busy
+    cells are shaded."""
 
     def __init__(self, model: QSortFilterProxyModel):
         super().__init__()
@@ -910,6 +1061,7 @@ class ProcesTabel(QTreeView):
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.setItemDelegate(HeatDelegate(self))
         # D-16: een lange naam in het midden inkorten ('polkit-kde-…tion-agent-1'), niet aan het eind: het eind zegt
         # vaak juist welk ding het is ('-agent-1', '-helper'). De hele naam staat in de tooltip.
         self.setTextElideMode(Qt.TextElideMode.ElideMiddle)
@@ -922,12 +1074,58 @@ class ProcesTabel(QTreeView):
             if breedte:
                 kop.setSectionResizeMode(kolom, QHeaderView.ResizeMode.Fixed)
                 kop.resizeSection(kolom, px(breedte))
+        kop.setSectionResizeMode(KOLOM_COMMAND, QHeaderView.ResizeMode.Interactive)
+        kop.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        kop.customContextMenuRequested.connect(self.kolom_menu)
+        self.kolommen: tuple[int, ...] = DETAILS_BASIS   # which columns are switched on
+        self.kiesbaar = False                            # the advanced view: columns can be chosen
+        self.kolommen_gekozen = None                     # called with the new tuple after a choice (to remember it)
         self.setMinimumHeight(px(150))   # 1280x800 bij 150 %: dan past de pagina nog zonder te schuiven
+        self.verberg_kolommen()
+
+    def zet_kolommen(self, kolommen, kiesbaar: bool) -> None:
+        """Which columns show (always with Name), and whether you can choose them (the advanced view)."""
+        self.kolommen = tuple(sorted({0, *kolommen}))
+        self.kiesbaar = kiesbaar
+        kop = self.header()
+        # The command line is long: when it shows, it gets the rest of the width, and Name a fixed width.
+        if KOLOM_COMMAND in self.kolommen:
+            kop.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
+            kop.resizeSection(0, px(220))
+            kop.setStretchLastSection(True)
+        else:
+            kop.setStretchLastSection(False)
+            kop.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.verberg_kolommen()
+
+    def kolom_menu(self, plek) -> None:
+        """Right-click on the header (advanced view): switch columns on or off, like Windows."""
+        if not self.kiesbaar:
+            return
+        menu = QMenu(self)
+        koppen = ProcesModel.koppen()
+        for kolom in range(1, ProcesModel.KOLOMMEN):
+            actie = menu.addAction(koppen[kolom])
+            actie.setCheckable(True)
+            actie.setChecked(kolom in self.kolommen)
+            actie.toggled.connect(lambda aan, k=kolom: self.wissel_kolom(k, aan))
+        menu.popup(self.header().mapToGlobal(plek))
+
+    def wissel_kolom(self, kolom: int, aan: bool) -> None:
+        nieuw = set(self.kolommen) | {kolom} if aan else set(self.kolommen) - {kolom}
+        self.zet_kolommen(nieuw, self.kiesbaar)
+        if self.kolommen_gekozen is not None:
+            self.kolommen_gekozen(self.kolommen)
 
     def verberg_kolommen(self) -> None:
         breed = self.viewport().width()
-        self.setColumnHidden(3, breed < px(650))
-        self.setColumnHidden(2, breed < px(490))
+        for kolom in range(ProcesModel.KOLOMMEN):
+            weg = kolom not in self.kolommen
+            if kolom == 3 and not self.kiesbaar:
+                weg = weg or breed < px(650)
+            if kolom == 2 and not self.kiesbaar:
+                weg = weg or breed < px(490)
+            self.setColumnHidden(kolom, weg)
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)

@@ -224,6 +224,14 @@ Write down what you see; a photo of the screen helps when something is wrong.
 
 **Task Manager and help**
 - [ ] With a browser and a game open: Task Manager > Details stays calm (Task Manager itself uses little) and **End task** works
+- [ ] Task Manager opens in the simple view; the **Advanced** switch (top right) shows the sidebar, and Task Manager remembers it after closing
+- [ ] Advanced > **Processes**: Apps, Background processes and BugOS parts as groups; sorting on Processor keeps the groups in place; the Disk column moves while you copy a big file; busy cells are darker
+- [ ] Right-click a program: **End process tree** asks first and ends it with its children; on a BugOS part (Desktop, Windows) End task and End process tree are greyed out
+- [ ] **Set priority** > Low on your own program works without a password; > High asks for the administrator password
+- [ ] **Open file location** opens Files with the program chosen (a Store app explains that it runs in its own box); **Go to details** and **Properties** show the same process
+- [ ] Advanced > **Performance**: CPU (per-core toggle, base speed, cores, up time), Memory (composition bar), every disk with its model and SSD/HDD/NVMe, Wi-Fi/Ethernet send and receive, and the graphics card (AMD: load and video memory; Nvidia: through nvidia-smi). Graphs move smoothly and stay sharp at 125 %, 150 % and 200 %
+- [ ] Advanced > **Services**: Stop and Start a harmless service of the computer (for example `cups`): the password window appears and the state changes; a BugOS or system service (sddm, pipewire, systemd-*) cannot be touched
+- [ ] Advanced > **Details**: right-click the column header to add Command line or Threads; it is remembered
 - [ ] "Something is not working" on a nearly full disk: the storage check says so, and **What takes up the most space** shows your biggest folders
 
 ## Downloading BugOS Switch (for Windows)

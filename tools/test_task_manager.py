@@ -369,6 +369,352 @@ klopt(_cmd[:3] == ["systemd-run", "--user", "--scope"] and _cmd[-2:] == ["bugos-
       f"U125: Instellingen starten in een eigen scope, die Taakbeheer als 'Instellingen' ziet ({_eenheid})")
 klopt(_raar == ["rare naam+x"], "U146: een naam die systemd niet toestaat (spatie, +): gewoon starten, niet via systemd-run")
 
+# 7b. Advanced views (data): every number comes from a second fake /proc and /sys, nothing is stopped or changed on
+# this computer (signals and renice are replaced by recorders).
+import dataclasses as _dc  # noqa: E402
+import signal as _signal  # noqa: E402
+import types as _types  # noqa: E402
+
+PROC2, SYS2 = TMP / "proc2", TMP / "sys2"
+FF2 = f"{GEBRUIKER}/app.slice/app-flatpak-org.mozilla.firefox-999.scope"
+
+
+def proc2(pid: int, naam: str, groep: str, ppid: int = 1, tijd: int = 10, nice: int = 0, threads: int = 1,
+          start: int = 100, io: tuple[int, int] | None = (0, 0), uid: int | None = None, cmd: str = "",
+          staat: str = "S") -> None:
+    velden = [staat, str(ppid), "0", "0", "0", "-1", str(0x00400100), "0", "0", "0", "0", str(tijd), "0", "0", "0",
+              str(20 + nice), str(nice), str(threads), "0", str(start), "1000000", "2500"] + ["0"] * 10
+    schrijf(PROC2 / str(pid) / "stat", f"{pid} ({naam}) " + " ".join(velden) + "\n")
+    schrijf(PROC2 / str(pid) / "cgroup", f"0::{groep}\n")
+    schrijf(PROC2 / str(pid) / "smaps_rollup", "Rss: 10000 kB\nPss: 6000 kB\nPrivate_Clean: 1000 kB\n"
+                                                "Private_Dirty: 3000 kB\n")
+    schrijf(PROC2 / str(pid) / "cmdline", cmd.replace(" ", "\0") + "\0" if cmd else "")
+    if uid is not None:
+        schrijf(PROC2 / str(pid) / "status", f"Name:\t{naam}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
+    if io is not None:
+        schrijf(PROC2 / str(pid) / "io", f"rchar: 1\nwchar: 2\nread_bytes: {io[0]}\nwrite_bytes: {io[1]}\n")
+
+
+def stat2(cpu0: tuple[int, int], cpu1: tuple[int, int]) -> None:
+    bezig, rust = cpu0[0] + cpu1[0], cpu0[1] + cpu1[1]
+    schrijf(PROC2 / "stat", f"cpu  {bezig} 0 0 {rust} 0 0 0 0 0 0\ncpu0 {cpu0[0]} 0 0 {cpu0[1]} 0 0 0 0 0 0\n"
+                            f"cpu1 {cpu1[0]} 0 0 {cpu1[1]} 0 0 0 0 0 0\n")
+
+
+def schijven2(gelezen: int, geschreven: int, ms: int) -> None:
+    schrijf(PROC2 / "diskstats", f" 259 0 nvme0n1 10 0 {gelezen} 0 10 0 {geschreven} 0 0 {ms} 0 0 0\n"
+                                 " 259 1 nvme0n1p1 10 0 99999 0 10 0 99999 0 0 99999 0 0 0\n")
+
+
+def netwerk2(binnen: int, buiten: int) -> None:
+    schrijf(PROC2 / "net" / "dev", "Inter-|   Receive\n face |bytes\n"
+                                   "    lo: 999 1 0 0 0 0 0 0 999 1 0 0 0 0 0 0\n"
+                                   f"wlp2s0: {binnen} 10 0 0 0 0 0 0 {buiten} 8 0 0 0 0 0 0\n"
+                                   "  eth0: 5000 10 0 0 0 0 0 0 3000 8 0 0 0 0 0 0\n")
+
+
+stat2((1000, 9000), (1000, 9000))
+schijven2(1000, 2000, 500)
+netwerk2(10_000, 4_000)
+schrijf(PROC2 / "meminfo", "MemTotal: 16000000 kB\nMemFree: 2000000 kB\nMemAvailable: 9000000 kB\nBuffers: 500000 kB\n"
+                           "Cached: 6000000 kB\nSReclaimable: 500000 kB\nDirty: 100000 kB\nWriteback: 0 kB\n"
+                           "SwapTotal: 8000000 kB\nSwapFree: 7000000 kB\nShmem: 300000 kB\nCommitted_AS: 12000000 kB\n"
+                           "CommitLimit: 16000000 kB\nHugePages_Total: 0\n")
+schrijf(SYS2 / "class" / "net" / "wlp2s0" / "operstate", "up\n")
+(SYS2 / "class" / "net" / "wlp2s0" / "wireless").mkdir(parents=True)
+schrijf(SYS2 / "class" / "net" / "eth0" / "operstate", "down\n")   # a cable that is not plugged in
+proc2(10, "firefox", FF2, tijd=300, threads=40, io=(1_000_000, 0), cmd="/app/lib/firefox/firefox --new-window")
+proc2(11, "Isolated Web Co", FF2, ppid=10, tijd=100, threads=20, nice=5, io=(0, 0))
+proc2(12, "Web Content", FF2, ppid=11, tijd=50, threads=10, io=(0, 0))
+proc2(13, "Socket Process", FF2, ppid=10, tijd=5, threads=4, io=(0, 0))
+proc2(20, "plasmashell", f"{GEBRUIKER}/session.slice/plasma-plasmashell.service", tijd=40, threads=30)
+proc2(30, "NetworkManager", "/system.slice/NetworkManager.service", tijd=7, io=None, uid=4321)
+
+_oud_omgeving = {k: os.environ.get(k) for k in ("BUGOS_PROC", "BUGOS_SYS")}
+os.environ.update(BUGOS_PROC=str(PROC2), BUGOS_SYS=str(SYS2))
+_klok = [1000.0]
+_echte_tijd = bt.time
+bt.time = _types.SimpleNamespace(**{n: getattr(_echte_tijd, n) for n in dir(_echte_tijd) if not n.startswith("_")})
+bt.time.monotonic = lambda: _klok[0]
+try:
+    _p2 = {p.pid: p for p in bt.processen()}
+    klopt(_p2[10].threads == 40 and _p2[11].nice == 5 and _p2[10].rss == 2500 * bt.PAGINA
+          and _p2[10].private == 4000 * 1024 and _p2[10].io_read == 1_000_000 and _p2[30].io_read == -1,
+          "advanced: threads, priority (nice), RSS, private memory and disk counters per process from /proc")
+    _meter2 = bt.Meter()
+    _m2a = _meter2.meet()
+    # Two seconds later: cpu0 busy all the time, cpu1 idle; Firefox read 2 MB; the disk and Wi-Fi moved too.
+    _klok[0] += 2.0
+    stat2((3000, 9000), (1000, 11000))
+    schijven2(1000 + 4000, 2000 + 2000, 500 + 1000)
+    netwerk2(10_000 + 200_000, 4_000 + 20_000)
+    proc2(10, "firefox", FF2, tijd=500, threads=40, io=(3_000_000, 0), cmd="/app/lib/firefox/firefox --new-window")
+    _m2 = _meter2.meet()
+    klopt([round(x) for x in _m2["cores"]] == [100, 0],
+          f"advanced: processor use per core from the cpuN lines ({_m2['cores']})")
+    _nvme = _m2["disks"].get("nvme0n1", {})
+    klopt(list(_m2["disks"]) == ["nvme0n1"] and _nvme.get("read") == 4000 * 512 / 2 and _nvme.get("write") == 2000 * 512 / 2
+          and round(_nvme.get("active", 0)) == 50,
+          f"advanced: read, write and active time per whole disk, not per partition ({_m2['disks']})")
+    klopt(list(_m2["nets"]) == ["wlp2s0"] and _m2["nets"]["wlp2s0"] == {"rx": 100_000.0, "tx": 10_000.0}
+          and bt.net_wireless("wlp2s0") and not bt.net_wireless("eth0"),
+          f"advanced: per adapter receive and send, without lo and an unplugged cable; Wi-Fi recognised ({_m2['nets']})")
+    _r2 = {r.pid: r for r in _m2["processen"]}
+    _ff2 = next((x for x in _m2["taken"] if x.pids and 10 in x.pids), None)
+    klopt(_r2[10].disk == 1_000_000.0 and _r2[11].disk == 0.0 and _r2[30].disk == -1.0
+          and _ff2 is not None and _ff2.disk == 1_000_000.0 and _ff2.threads == 74,
+          "advanced: disk use per second per process (-1 when /proc/<pid>/io cannot be read), added up per program")
+    klopt(_r2[10].cmdline == "/app/lib/firefox/firefox --new-window" and _r2[10].threads == 40 and _r2[11].nice == 5
+          and _r2[11].ppid == 10 and _r2[10].private == 4000 * 1024 and _r2[10].staat == "S"
+          and bt.state_text("S") in ("Wacht", "Sleeping") and _m2["threads"] == 40 + 20 + 10 + 4 + 30 + 1,
+          "advanced: Details rows have command line, threads, priority, parent, private memory and state")
+    _mem = _m2["memory"]
+    klopt(_mem["in_use"] + _mem["modified"] + _mem["standby"] + _mem["free"] == _mem["total"]
+          and _mem["modified"] == 100_000 * 1024 and _mem["swap_used"] == 1_000_000 * 1024
+          and _mem["committed"] == 12_000_000 * 1024 and bt.meminfo()["HugePages_Total"] == 0,
+          f"advanced: memory composition (in use, modified, standby, free) adds up to the total ({_mem})")
+    _h = {h.naam: h for h in _m2["history"]}
+    _hff = _h.get(_ff2.naam) if _ff2 else None
+    klopt(_hff is not None and _hff.running and abs(_hff.cpu_time - (500 + 100 + 50 + 5) / bt.CLK_TCK) < 1e-9
+          and _hff.disk_total == 3_000_000,
+          "App history: processor time and disk use per program")
+    # Firefox is closed: it stays in App history (closed), like Windows.
+    for _pid in (10, 11, 12, 13):
+        shutil.rmtree(PROC2 / str(_pid))
+    _klok[0] += 2.0
+    stat2((5000, 9000), (1000, 13000))
+    _h = {h.naam: h for h in _meter2.meet()["history"]}
+    klopt(_hff is not None and _hff.naam in _h and not _h[_hff.naam].running
+          and _h[_hff.naam].cpu_time == _hff.cpu_time,
+          "App history: a program that closed stays in the list, with what it used")
+    proc2(10, "firefox", FF2, tijd=500, threads=40, io=(3_000_000, 0), cmd="/app/lib/firefox/firefox --new-window")
+    proc2(11, "Isolated Web Co", FF2, ppid=10, tijd=100, threads=20, nice=5, io=(0, 0))
+    proc2(12, "Web Content", FF2, ppid=11, tijd=50, threads=10, io=(0, 0))
+    proc2(13, "Socket Process", FF2, ppid=10, tijd=5, threads=4, io=(0, 0))
+
+    # Graphics cards: amdgpu tells load and video memory; Intel tells nothing (left out, not 0 %); a connector is
+    # not a card.
+    _drm = SYS2 / "class" / "drm"
+    schrijf(_drm / "card0" / "device" / "vendor", "0x1002\n")
+    schrijf(_drm / "card0" / "device" / "gpu_busy_percent", "37\n")
+    schrijf(_drm / "card0" / "device" / "mem_info_vram_used", f"{512 * 1024 * 1024}\n")
+    schrijf(_drm / "card0" / "device" / "mem_info_vram_total", f"{8 * 1024 ** 3}\n")
+    schrijf(_drm / "card1" / "device" / "vendor", "0x8086\n")
+    (_drm / "card0-HDMI-A-1").mkdir(parents=True)
+    _g = bt.gpu_stats()
+    klopt(len(_g) == 1 and _g[0].card == "card0" and _g[0].vendor == "amd" and _g[0].busy == 37.0
+          and _g[0].vram_used == 512 * 1024 * 1024 and _g[0].vram_total == 8 * 1024 ** 3,
+          f"GPU: amdgpu load and video memory; Intel and connectors left out ({_g})")
+    _n = bt.nvidia_stats("0, 45, 1024, 8192, NVIDIA GeForce RTX 3060, 00000000:01:00.0\n1, [N/A], 0, 0, x, y\n")
+    klopt(len(_n) == 1 and _n[0].busy == 45.0 and _n[0].vram_used == 1024 * 1024 * 1024
+          and _n[0].name == "NVIDIA GeForce RTX 3060" and _n[0].slot == "0000:01:00.0",
+          f"GPU: nvidia-smi output read (load, memory, name, PCI slot); a card without numbers is skipped ({_n})")
+
+    # Disks: what kind and which model (from /sys/block).
+    schrijf(SYS2 / "block" / "nvme9n1" / "device" / "model", "Samsung SSD 980 PRO 1TB   \n")
+    schrijf(SYS2 / "block" / "nvme9n1" / "size", "1953525168\n")
+    schrijf(SYS2 / "block" / "sdx" / "queue" / "rotational", "1\n")
+    schrijf(SYS2 / "block" / "sdy" / "queue" / "rotational", "0\n")
+    schrijf(SYS2 / "block" / "sdz" / "removable", "1\n")
+    _d = {n: bt.disk_device(n) for n in ("nvme9n1", "sdx", "sdy", "sdz")}
+    klopt(_d["nvme9n1"].kind == "nvme" and _d["nvme9n1"].model == "Samsung SSD 980 PRO 1TB"
+          and _d["nvme9n1"].size == 1953525168 * 512 and _d["sdx"].kind == "hdd" and _d["sdy"].kind == "ssd"
+          and _d["sdz"].kind == "usb",
+          f"disks: NVMe, hard disk, SSD and USB recognised, with model and size ({[x.kind for x in _d.values()]})")
+
+    # Details: sorting on the new columns (threads, disk) with the same model and filter as the page.
+    import bugos_tasks_ui as _tu2  # noqa: E402
+    from PySide6.QtCore import Qt as _Qt2  # noqa: E402
+    _klok[0] += 2.0
+    stat2((7000, 9000), (1000, 15000))
+    _regels2 = list(_meter2.meet()["processen"])
+    _pm = _tu2.ProcesModel()
+    _pf = _tu2.ProcesFilter()
+    _pf.setSourceModel(_pm)
+    _pm.zet(_regels2)
+
+    def _volgorde(kolom: int, orde) -> list[int]:
+        _pf.sort(kolom, orde)
+        return [_pf.index(i, 0).data(_tu2.REGEL_ROL).pid for i in range(_pf.rowCount())]
+
+    klopt(_volgorde(7, _Qt2.SortOrder.DescendingOrder) == [10, 20, 11, 12, 13, 30],
+          f"Details: sorting on threads ({_volgorde(7, _Qt2.SortOrder.DescendingOrder)})")
+    klopt(_volgorde(1, _Qt2.SortOrder.AscendingOrder) == [10, 11, 12, 13, 20, 30]
+          and _volgorde(11, _Qt2.SortOrder.AscendingOrder)[0] == 30,
+          "Details: sorting on number, and on disk (unreadable disk use sorts lowest)")
+    _pf.in_command = True
+    _pf.zet_zoek("new-window")
+    _gevonden = [_pf.index(i, 0).data(_tu2.REGEL_ROL).pid for i in range(_pf.rowCount())]
+    _pf.in_command = False
+    _pf.zet_zoek("new-window")
+    klopt(_gevonden == [10] and _pf.rowCount() == 0,
+          f"Details: the advanced search also looks in the command line, the simple one does not ({_gevonden})")
+    _pf.zet_zoek("")
+
+    # End process tree: the deepest first, the process itself last; what is protected is skipped; a protected root
+    # sends nothing at all.
+    _gestuurd: list = []
+    _echt_signaal = bt._signaal
+    bt._signaal = lambda pid, start, sig: _gestuurd.append((pid, sig))
+    try:
+        _rs = {r.pid: r for r in _regels2}
+        klopt([r.pid for r in bt.descendants(10, _regels2)] == [11, 13, 12], "process tree: children and grandchildren")
+        _uit = bt.end_tree(_rs[10], _regels2)
+        klopt([p for p, _s in _gestuurd] == [12, 13, 11, 10] and all(s == _signal.SIGTERM for _p, s in _gestuurd)
+              and _uit == {"klaar": 4},
+              f"End process tree: deepest first, the process itself last ({_gestuurd})")
+        _gestuurd.clear()
+        _regels3 = [_dc.replace(r, beschermd=True) if r.pid == 11 else r for r in _regels2]
+        _uit = bt.end_tree(next(r for r in _regels3 if r.pid == 10), _regels3, hard=True)
+        klopt(11 not in [p for p, _s in _gestuurd] and 12 in [p for p, _s in _gestuurd]
+              and all(s == _signal.SIGKILL for _p, s in _gestuurd) and _uit.get("beschermd") == 1,
+              f"End process tree: a protected process in the tree is skipped ({_gestuurd}, {_uit})")
+        _gestuurd.clear()
+        klopt(bt.end_tree(_rs[20], _regels2) == {"beschermd": 1} and not _gestuurd,
+              "End process tree: on a part of BugOS (plasmashell) nothing is sent at all")
+        _weg = _dc.replace(_rs[12], start=555)
+        klopt(bt.end_tree(_weg, _regels2) == {"weg": 1} and not _gestuurd,
+              "End process tree: a number that is now another process (other start time) is left alone")
+    finally:
+        bt._signaal = _echt_signaal
+
+    # Set priority: your own process lower is fine; higher asks for the administrator; BugOS parts never.
+    _renice: list = []
+
+    def _nep_renice(pid: int, nice: int) -> None:
+        if nice < _rs[pid].nice:
+            raise PermissionError(pid)
+        _renice.append((pid, nice))
+
+    _echt_renice = bt.renice
+    bt.renice = _nep_renice
+    try:
+        klopt(bt.set_priority(_rs[10], 5) == "klaar" and _renice == [(10, 5)], "priority: lower for your own process")
+        klopt(bt.set_priority(_rs[11], -10) == "admin"
+              and bt.renice_admin_command(_rs[11], -10) == ["pkexec", "renice", "-n", "-10", "-p", "11"],
+              "priority: higher asks for the administrator (pkexec renice)")
+        klopt(bt.set_priority(_rs[20], 5) == "beschermd" and bt.set_priority(_rs[30], 5) == "beschermd"
+              and bt.set_priority(_rs[10], 40) == "fout" and bt.set_priority(_dc.replace(_rs[10], start=1), 5) == "weg"
+              and _renice == [(10, 5)],
+              "priority: never for BugOS parts or other people's processes, not out of range, not a reused number")
+    finally:
+        bt.renice = _echt_renice
+    klopt([bt.priority_level(n) for n in (-20, -5, 0, 3, 19)] == ["high", "above_normal", "normal", "below_normal",
+                                                                    "low"],
+          "priority: nice values shown as Windows levels")
+
+    # Users: per account from 1000 up, yours first.
+    _echt_uid = bt.mijn_uid
+    bt.mijn_uid = lambda: 1001
+    try:
+        _ur = [bt.ProcesRegel(1, "a", 1000, "", "", 10.0, 100, False, False, 1, disk=50.0),
+               bt.ProcesRegel(2, "b", 1001, "", "", 5.0, 200, True, False, 1, disk=-1.0),
+               bt.ProcesRegel(3, "c", 1001, "", "", 1.0, 300, True, False, 1, disk=10.0),
+               bt.ProcesRegel(4, "d", 0, "", "", 50.0, 900, False, True, 1)]
+        _u = bt.users(_ur)
+    finally:
+        bt.mijn_uid = _echt_uid
+    klopt([u.uid for u in _u] == [1001, 1000] and _u[0].jij and _u[0].processen == 2 and _u[0].processor == 6.0
+          and _u[0].geheugen == 500 and _u[0].disk == 10.0,
+          f"Users: per person (not root), yours first, processes, processor, memory and disk added up ({_u})")
+finally:
+    bt.time = _echte_tijd
+    for _k, _v in _oud_omgeving.items():
+        os.environ[_k] = _v
+
+# Services through a fake systemctl: JSON first, the plain table when JSON does not work, the unit files for the
+# startup type; protected services are never started or stopped.
+_nep = TMP / "nep-systemctl"
+_log = TMP / "systemctl.log"
+schrijf(_nep, f"""#!{sys.executable}
+import json, os, sys
+a = sys.argv[1:]
+open({str(_log)!r}, "a").write(" ".join(a) + "\\n")
+user = "--user" in a
+if os.environ.get("NEP_PLAIN") and "--output=json" in a:
+    sys.exit(1)
+if a and a[-2:-1] == ["--"]:
+    sys.exit(3 if a[-1] == "broken.service" else 0)
+units = ([{{"unit": "pipewire.service", "load": "loaded", "active": "active", "sub": "running", "description": "Sound"}},
+          {{"unit": "syncthing.service", "load": "loaded", "active": "inactive", "sub": "dead",
+           "description": "Syncthing"}}] if user else
+         [{{"unit": "NetworkManager.service", "load": "loaded", "active": "active", "sub": "running",
+           "description": "Network Manager"}},
+          {{"unit": "systemd-journald.service", "load": "loaded", "active": "active", "sub": "running",
+           "description": "Journal"}},
+          {{"unit": "getty@tty1.service", "load": "loaded", "active": "active", "sub": "running", "description": "TTY"}},
+          {{"unit": "broken.service", "load": "loaded", "active": "failed", "sub": "failed", "description": "Broken"}}])
+files = ([{{"unit_file": "syncthing.service", "state": "enabled"}}] if user else
+         [{{"unit_file": "NetworkManager.service", "state": "enabled"}}, {{"unit_file": "sshd.service", "state": "disabled"}},
+          {{"unit_file": "getty@.service", "state": "static"}}, {{"unit_file": "hidden.service", "state": "masked"}}])
+if "list-units" in a:
+    rows = units
+elif "list-unit-files" in a:
+    rows = files
+else:
+    sys.exit(1)
+if "--output=json" in a:
+    print(json.dumps(rows))
+elif "list-units" in a:
+    for r in rows:
+        print(("\\u25cf " if r["active"] == "failed" else "  ") + " ".join([r["unit"], r["load"], r["active"], r["sub"],
+                                                                          r["description"]]))
+else:
+    for r in rows:
+        print(r["unit_file"], r["state"], r["state"])
+""")
+_nep.chmod(0o755)
+os.environ["BUGOS_SYSTEMCTL"] = str(_nep)
+_s_json = {d.name: d for d in bt.services(False) + bt.services(True)}
+os.environ["NEP_PLAIN"] = "1"
+_s_plain = {d.name: d for d in bt.services(False) + bt.services(True)}
+os.environ.pop("NEP_PLAIN")
+
+
+def _diensten_samen(s: dict) -> tuple:
+    return tuple(sorted((d.name, d.active, d.sub, d.user, d.enabled, d.protected, d.description) for d in s.values()))
+
+
+klopt(sorted(_s_json) == ["NetworkManager.service", "broken.service", "getty@tty1.service", "pipewire.service",
+                          "sshd.service", "syncthing.service", "systemd-journald.service"],
+      f"Services: system and user services, installed but not started ones too; no templates, no masked ({sorted(_s_json)})")
+klopt(_diensten_samen(_s_json) == _diensten_samen(_s_plain),
+      "Services: the plain table (older systemd without JSON) gives the same list")
+klopt(_s_json["systemd-journald.service"].protected and _s_json["getty@tty1.service"].protected
+      and _s_json["pipewire.service"].protected and not _s_json["NetworkManager.service"].protected
+      and not _s_json["syncthing.service"].protected,
+      "Services: parts of the system (journal, login prompt, sound) are protected")
+klopt(_s_json["sshd.service"].active == "inactive" and _s_json["sshd.service"].enabled == "disabled"
+      and _s_json["NetworkManager.service"].enabled == "enabled" and _s_json["syncthing.service"].user
+      and bt.service_state_text(_s_json["broken.service"]) in ("Mislukt", "Failed")
+      and bt.service_state_text(_s_json["NetworkManager.service"]) in ("Draait", "Running")
+      and bt.service_startup_text(_s_json["sshd.service"]) in ("Handmatig", "Manual"),
+      "Services: state and startup type in plain words")
+klopt(bt.service_command(_s_json["syncthing.service"], "restart") == [str(_nep), "--user", "restart", "--",
+                                                                      "syncthing.service"]
+      and bt.service_command(_s_json["NetworkManager.service"], "stop") == [str(_nep), "stop", "--",
+                                                                             "NetworkManager.service"],
+      "Services: your own through systemctl --user, the computer's through systemctl (polkit asks the password)")
+_fouten_cmd = []
+for _dienst, _actie in ((_s_json["systemd-journald.service"], "stop"), (_s_json["pipewire.service"], "restart"),
+                        (bt.Service("evil.service", "", protected=False), "kill"),
+                        (bt.Service("x.service; rm -rf", "", protected=False), "stop"),
+                        (bt.Service("systemd-logind.service", "", protected=False), "stop")):
+    try:
+        bt.service_command(_dienst, _actie)
+    except (ValueError, PermissionError) as _e:
+        _fouten_cmd.append(type(_e).__name__)
+klopt(_fouten_cmd == ["PermissionError", "PermissionError", "ValueError", "ValueError", "PermissionError"],
+      f"Services: protected services, odd actions and odd names are refused ({_fouten_cmd})")
+_log.write_text("")
+_ok1 = bt.service_action(_s_json["NetworkManager.service"], "restart")
+_ok2 = bt.service_action(_s_json["broken.service"], "start")
+_ok3 = bt.service_action(_s_json["systemd-journald.service"], "stop")
+klopt(_ok1[0] and not _ok2[0] and not _ok3[0]
+      and _log.read_text().splitlines() == ["restart -- NetworkManager.service", "start -- broken.service"],
+      f"Services: Start/Stop/Restart runs systemctl and reports failure; a protected one is not even tried "
+      f"({_log.read_text().splitlines()})")
+
 # 8. het venster (zonder scherm)
 lader = importlib.machinery.SourceFileLoader("taakbeheer", str(ROOT / "system_files" / "usr" / "bin" /
                                                                "bugos-task-manager"))
@@ -472,6 +818,216 @@ try:
         _tijd.sleep(0.02)
     klopt(_gestopt == [([100, 101], True)], "geforceerd sluiten: precies de processen die er nu bij Firefox horen")
     tb.bt.stop = _oud_stop
+    # Advanced view (Windows 11 style): off by default, so Bugie sees the simple tabs first.
+    import bugos_tasks_views as _tv  # noqa: E402
+    from PySide6.QtCore import Qt as _QtA  # noqa: E402
+
+    def _wacht(tot: float = 10.0) -> None:
+        _eind = _tijd.monotonic() + tot
+        while venster.draden and _tijd.monotonic() < _eind:
+            app.processEvents()
+            _tijd.sleep(0.02)
+        app.processEvents()
+
+    _tabs_te_zien = [k for i, k in enumerate(venster._tab_sleutels) if not venster.tabs.knoppen[i].isHidden()]
+    klopt(not venster.is_geavanceerd() and venster.zij.isHidden() and not venster.tabs.isHidden()
+          and _tabs_te_zien == list(tb.SIMPLE_TABS) and not tb.settings_path().exists(),
+          f"advanced: off by default, the simple tabs only ({_tabs_te_zien})")
+    venster.geavanceerd.setChecked(True)   # the switch top right
+    app.processEvents()
+    klopt(venster.is_geavanceerd() and not venster.zij.isHidden() and venster.tabs.isHidden()
+          and venster.menu_geavanceerd.isChecked() and tb.read_settings().get("advanced") is True,
+          "advanced: the switch shows the sidebar with every page, and it is remembered for next time")
+    klopt(not venster.tabel.isColumnHidden(7) and not venster.tabel.isColumnHidden(12) and venster.tabel.isColumnHidden(3)
+          and venster.proces_model.heat and venster.proces_filter.in_command,
+          "advanced: Details gets threads and the command line, heat shading and search in the command line")
+
+    # Processes: grouped, sorted inside the groups, the groups never move.
+    venster.ga_naar("processes")
+    venster.nieuwe_meting(m)
+    app.processEvents()
+    _bf = venster.boom_filter
+
+    def _groepen() -> list:
+        return [_bf.index(i, 0).data(_tv.KEY_ROLE) for i in range(_bf.rowCount())]
+
+    def _rijen(groep: int) -> list:
+        g = _bf.index(groep, 0)
+        return [_bf.index(j, 0, g).data(_tv.KEY_ROLE) for j in range(_bf.rowCount(g))]
+
+    _cpu = {x.sleutel: x.processor for x in m["taken"]}
+    _ff_taak = next(x for x in m["taken"] if x.naam == "Firefox webbrowser")
+    _plasma = next(x for x in m["taken"] if x.naam == "Bureaublad (Plasma)")
+    _ff_index = next(_bf.index(j, 0, _bf.index(0, 0)) for j in range(_bf.rowCount(_bf.index(0, 0)))
+                     if _bf.index(j, 0, _bf.index(0, 0)).data(_tv.KEY_ROLE) == _ff_taak.sleutel)
+    klopt(_groepen() == ["app", "background", "system"] and len(_rijen(0)) == 3 and _bf.rowCount(_ff_index) == 2,
+          f"Processes: apps, background and BugOS/system groups; Firefox shows its 2 processes ({_groepen()})")
+    _bf.sort(2, _QtA.SortOrder.AscendingOrder)
+    _op = _rijen(0)
+    _groep_op = _groepen()
+    _bf.sort(2, _QtA.SortOrder.DescendingOrder)
+    _af = _rijen(0)
+    klopt(_groep_op == _groepen() == ["app", "background", "system"]
+          and [_cpu[s] for s in _op] == sorted(_cpu[s] for s in _op)
+          and [_cpu[s] for s in _af] == sorted((_cpu[s] for s in _af), reverse=True),
+          "Processes: sorting on processor works inside each group, the groups stay in their order")
+    venster.processen_zoek.setText("fire")
+    _na_zoek = (_bf.rowCount(), _rijen(0))
+    venster.processen_zoek.setText("101")
+    _na_nummer = (_bf.rowCount(), _rijen(0))
+    venster.processen_zoek.setText("")
+    klopt(_na_zoek == (1, [_ff_taak.sleutel]) and _na_nummer == (1, [_ff_taak.sleutel]) and _bf.rowCount() == 3,
+          f"Processes: search by name, and by process number (finds the program it belongs to) ({_na_zoek}, {_na_nummer})")
+    venster.nieuwe_meting(m)
+    klopt(_bf.rowCount(_ff_index) == 2 and len(_rijen(0)) == 3, "Processes: a new measurement updates in place")
+
+    # Right-click menu: End task, End process tree, Set priority, Open file location, Go to details, Properties.
+    def _aan(menu) -> list:
+        return [a.isEnabled() for a in menu.actions() if not a.isSeparator()]
+
+    _regels_m = {r.pid: r for r in m["processen"]}
+    _menu_ff = venster.maak_proces_menu(_ff_taak, None)
+    _menu_plasma = venster.maak_proces_menu(_plasma, None)
+    _menu_een = venster.maak_proces_menu(None, _regels_m[150])
+    _prio = next(a.menu() for a in _menu_een.actions() if a.menu() is not None)
+    klopt(_aan(_menu_ff) == [True, True, False, True, True, True]
+          and _aan(_menu_plasma)[:3] == [False, False, False]
+          and _aan(_menu_een) == [True, True, True, True, True, True]
+          and len(_prio.actions()) == 5 and [a.isChecked() for a in _prio.actions()] == [False, False, True, False, False],
+          "right-click: six actions; BugOS parts cannot be ended; priority per process, with the current one ticked")
+
+    # End process tree from the window: asks first, then the deepest first (signals are recorded, not sent).
+    _gestuurd_w: list = []
+    _echt_signaal_w, _echt_vraag = bt._signaal, _tv.vraag_ja
+    _vragen: list = []
+    bt._signaal = lambda pid, start, sig: _gestuurd_w.append((pid, sig))
+    _tv.vraag_ja = lambda *a, **k: _vragen.append(a[1]) or True
+    try:
+        venster.beeindig_boom(_ff_taak, venster.hoofdproces(_ff_taak))
+        _wacht()
+        klopt(len(_vragen) == 1 and _gestuurd_w == [(101, _signal.SIGTERM), (100, _signal.SIGTERM)],
+              f"End process tree (window): asks first, then ends the tabs before Firefox itself ({_gestuurd_w})")
+        _gestuurd_w.clear()
+        venster.beeindig_boom(_plasma, venster.hoofdproces(_plasma))
+        _wacht()
+        klopt(not _gestuurd_w and len(_vragen) == 1, "End process tree (window): never on a part of BugOS")
+    finally:
+        bt._signaal, _tv.vraag_ja = _echt_signaal_w, _echt_vraag
+
+    # Set priority, Open file location, Go to details, Properties.
+    _renice_w: list = []
+    _echt_renice_w = bt.renice
+    bt.renice = lambda pid, nice: _renice_w.append((pid, nice))
+    try:
+        venster.zet_prioriteit(_regels_m[150], 19)
+    finally:
+        bt.renice = _echt_renice_w
+    klopt(_renice_w == [(150, 19)], f"Set priority (window): renice of that one process ({_renice_w})")
+    _gestart: list = []
+    _echt_start, _echt_plek = _tv.start, bt.file_location
+    _tv.start = lambda *a: _gestart.append(a)
+    bt.file_location = lambda pid: Path("/usr/bin/notities") if pid == 150 else None
+    try:
+        venster.open_locatie(_regels_m[150])
+        venster.open_locatie(_regels_m[100])
+    finally:
+        _tv.start, bt.file_location = _echt_start, _echt_plek
+    klopt(_gestart == [("bugos-files", "--kies", "/usr/bin/notities")],
+          f"Open file location: Files opens the folder with the program chosen; nothing when it cannot be seen ({_gestart})")
+    venster.naar_details(_regels_m[101])
+    klopt(venster.huidige() == "details" and venster.gekozen_regel() is not None and venster.gekozen_regel().pid == 101,
+          "Go to details: the Details page with that process chosen")
+    _eig = _tv.ProcessProperties(venster, _dc.replace(_regels_m[101], cmdline="firefox -contentproc", threads=7))
+    _eig_tekst = dict(_eig.regels)
+    _eig.deleteLater()
+    klopt("101" in _eig_tekst.values() and "firefox -contentproc" in _eig_tekst.values() and "7" in _eig_tekst.values(),
+          "Properties: number, threads and command line of the process")
+
+    # Performance details: a tile per part, one large graph; the large graphs move every second.
+    venster.ga_naar("performance")
+    klopt(venster.draad.tussenpoos_ms == 1000, "Performance (advanced): measured every second while it is shown")
+    venster.perf.bijwerken(_tu2.voorbeeld_meting(3), {})
+    _tegels = venster.perf.volgorde()
+    _zonder_gpu = dict(_tu2.voorbeeld_meting(4), gpus=[])
+    venster.perf.kies("gpu:card0")
+    venster.perf.bijwerken(_zonder_gpu, {})
+    klopt(_tegels == ["cpu", "memory", "disk:nvme0n1", "net:wlp2s0", "gpu:card0"]
+          and "gpu:card0" not in venster.perf.volgorde() and venster.perf.gekozen == "cpu",
+          f"Performance: tiles for processor, memory, each disk, adapter and graphics card; a part that is gone goes ({_tegels})")
+    venster.ga_naar("details")
+    klopt(venster.draad.tussenpoos_ms == tb.TUSSENPOOS_MS, "and back to the normal pace on the other pages")
+    venster.open_perf("disk:")
+    klopt(venster.huidige() == "performance" and venster.perf.gekozen.startswith("disk:"),
+          "Performance: a card on the overview opens its large view")
+
+    # App history and Users.
+    venster.ga_naar("history")
+    venster.nieuwe_meting(m)
+    klopt(venster.geschiedenis_model.rowCount() == len(m["history"]) > 0, "App history: a row per program")
+    venster.ga_naar("users")
+    venster.nieuwe_meting(m)
+    klopt(venster.gebruikers_model.rowCount() == len(bt.users(m["processen"])), "Users: a row per person")
+
+    # Services: read through the fake systemctl, buttons follow the choice, a protected one cannot be touched.
+    venster.ga_naar("services")
+    _wacht()
+    _df = venster.diensten_filter
+
+    def _kies_dienst(naam: str) -> None:
+        for i in range(_df.rowCount()):
+            if _df.index(i, 0).data(_tu2.REGEL_ROL).name == naam:
+                venster.diensten.setCurrentIndex(_df.index(i, 0))
+                return
+
+    _kies_dienst("NetworkManager.service")
+    _knoppen_nm = [venster.dienst_knoppen[a].isEnabled() for a in ("start", "stop", "restart")]
+    _kies_dienst("systemd-journald.service")
+    _knoppen_j = [venster.dienst_knoppen[a].isEnabled() for a in ("start", "stop", "restart")]
+    _kies_dienst("sshd.service")
+    _knoppen_s = [venster.dienst_knoppen[a].isEnabled() for a in ("start", "stop", "restart")]
+    klopt(venster.diensten_model.rowCount() == 7 and _knoppen_nm == [False, True, True]
+          and _knoppen_j == [False, False, False] and _knoppen_s == [True, False, False],
+          f"Services page: every service; Stop/Restart for a running one, Start for a stopped one, nothing for a "
+          f"protected one ({_knoppen_nm}, {_knoppen_j}, {_knoppen_s})")
+    venster.diensten_soort.gekozen.emit(2)
+    _eigen_d = _df.rowCount()
+    venster.diensten_soort.gekozen.emit(0)
+    klopt(_eigen_d == 2 and _df.rowCount() == 7, "Services page: 'Yours' shows only the services of your session")
+    _log.write_text("")
+    _tv.vraag_ja = lambda *a, **k: False
+    _kies_dienst("NetworkManager.service")
+    venster.dienst_actie("stop")
+    _wacht()
+    _na_nee = _log.read_text()
+    _tv.vraag_ja = lambda *a, **k: True
+    try:
+        venster.dienst_actie("restart")
+        _wacht()
+        _kies_dienst("systemd-journald.service")
+        venster.dienst_actie("stop")
+        _wacht()
+    finally:
+        _tv.vraag_ja = _echt_vraag
+    _eind = _tijd.monotonic() + 3
+    while _tijd.monotonic() < _eind and "list-units" not in _log.read_text():
+        app.processEvents()
+        _tijd.sleep(0.02)
+    _wacht()
+    klopt(_na_nee == "" and "restart -- NetworkManager.service" in _log.read_text()
+          and "systemd-journald" not in _log.read_text() and "list-units" in _log.read_text(),
+          "Services page: asks first (No does nothing), then restarts and reloads; never a protected one")
+
+    # Back to the simple view: the advanced pages go away, and that is remembered too.
+    venster.geavanceerd.setChecked(False)
+    app.processEvents()
+    klopt(not venster.is_geavanceerd() and venster.huidige() == "programmas" and venster.zij.isHidden()
+          and venster.tabel.isColumnHidden(7) and not venster.proces_model.heat
+          and tb.read_settings().get("advanced") is False,
+          "advanced off: back to the simple tabs and the simple Details columns, and remembered")
+    venster.tweede_start(["--services"])
+    klopt(venster.is_geavanceerd() and venster.huidige() == "services",
+          "bugos-task-manager --services opens the Services page (in the advanced view)")
+    venster.zet_geavanceerd(False)
 finally:
     venster.close()  # stopt ook het meten op de achtergrond
 

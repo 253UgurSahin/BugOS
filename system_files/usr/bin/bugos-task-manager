@@ -11,11 +11,17 @@ Zoals Taakbeheer in Windows (Ctrl+Shift+Esc), maar simpeler:
 - Details: alles wat draait, ook losse processen (voor wie helpt). Zoeken, sorteren, en beëindigen wat van jou is.
 Bovenaan staat in gewone woorden hoe het gaat, met een tip als het druk is.
 
-  bugos-task-manager [--prestaties | --opstarten | --details]
+The 'Advanced' switch (top right, remembered per person) turns the window into the Windows 11 layout: a sidebar with
+Overview, Processes (grouped, with heat-map shading and a right-click menu), Performance (a large graph per part),
+App history, Startup, Users, Details (more columns) and Services. Without it you see the simple view above. See
+bugos_tasks_views.py and bugos_tasks_perf.py.
+
+  bugos-task-manager [--prestaties | --opstarten | --details | --processes | --performance | --services | --users]
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -29,9 +35,11 @@ sys.path.insert(0, "/usr/lib/bugos/python")
 import bugos_hardware as bh  # noqa: E402
 import bugos_tasks as bt  # noqa: E402
 from bugos_tasks_ui import (  # noqa: E402
-    GESCHIEDENIS, REGEL_ROL, Klusdraad, Meetdraad, MeetKaart, OpstartRij, Plooi,
-    HeldKaart, ProcesFilter, ProcesModel, ProcesTabel, RingKaart, Status, TOTAAL, TaakRij, stijl,
+    DETAILS_ADVANCED, DETAILS_BASIS, GESCHIEDENIS, REGEL_ROL, TUSSENPOOS_MS, Klusdraad, Meetdraad, MeetKaart,
+    OpstartRij, Plooi, HeldKaart, ProcesFilter, ProcesModel, ProcesTabel, RingKaart, Status, TOTAAL, TaakRij, stijl,
 )
+from bugos_tasks_perf import PerformanceView  # noqa: E402
+from bugos_tasks_views import AdvancedPages  # noqa: E402
 from bugos_ui import (  # noqa: E402
     ActieBalk, Kaart, Knop, Pagina, Schuif, Venster, Zoekveld, label, lijn, maak_app, px, sectie, t,
     uitvoeren, vraag_ja,
@@ -42,10 +50,36 @@ from PySide6.QtWidgets import (  # noqa: E402
     QApplication, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
 )
 
+# Pages that only exist in the advanced view (going there switches it on).
+ADVANCED_ONLY = {"processes", "history", "users", "services"}
+# The tabs of the simple view (the advanced view has a sidebar with every page).
+SIMPLE_TABS = ("programmas", "prestaties", "opstarten", "details")
+
+
+def settings_path() -> Path:
+    """Where Task Manager remembers the advanced view and the chosen Details columns (per person)."""
+    return bt.config_thuis() / "bugos" / "task-manager.json"
+
+
+def read_settings() -> dict:
+    try:
+        data = json.loads(settings_path().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_settings(data: dict) -> None:
+    try:
+        settings_path().parent.mkdir(parents=True, exist_ok=True)
+        bt.schrijf_veilig(settings_path(), json.dumps(data, indent=1))
+    except OSError:
+        pass   # not remembering it is no reason to stop
+
 
 # ================================================================= venster ===
 
-class Taakbeheer(Venster):
+class Taakbeheer(AdvancedPages, Venster):
     def __init__(self):
         super().__init__(t("Taakbeheer", "Task Manager"), maat=(1120, 760), minimum=(900, 560), tabs=True)
         self.setStyleSheet(stijl())
@@ -57,16 +91,26 @@ class Taakbeheer(Venster):
         self.draden: list[Klusdraad] = []  # lopende klusjes (vasthouden, anders ruimt Python ze te vroeg op)
         self.statussen: list[Status] = []
 
+        self.instellingen = read_settings()
         self.voeg_pagina("programmas", "apps", t("Overzicht", "Overview"), self.maak_programmas())
+        self.voeg_pagina("processes", "lijst", t("Processen", "Processes"), self.maak_processen())
         self.voeg_pagina("prestaties", "grafiek", t("Prestaties", "Performance"), self.maak_prestaties())
+        self.voeg_pagina("performance", "grafiek", t("Prestaties", "Performance"), self.maak_perf_details())
+        self.voeg_pagina("history", "klok", t("Appgeschiedenis", "App history"), self.maak_geschiedenis())
         self.voeg_pagina("opstarten", "aan", t("Opstarten", "Startup"), self.maak_opstarten())
+        self.voeg_pagina("users", "persoon", t("Gebruikers", "Users"), self.maak_gebruikers())
         # Details: elk proces los, zoals in Windows. Daarmee is Systeemmonitor van KDE niet meer nodig.
         self.voeg_pagina("details", "document", t("Details", "Details"), self.maak_details())
+        self.voeg_pagina("services", "schakelaar", t("Diensten", "Services"), self.maak_diensten())
+        self.maak_geavanceerd_schakelaar()
 
         # Choosing a program opens its row, with the buttons right there (step 9 design).
         self.pagina_gekozen.connect(lambda _s: self.kies(None))
         self.app_menu.addAction(t("Achtergrond tonen of verbergen", "Show or hide background"), self.wissel_achtergrond)
         self.app_menu.addAction(t("Alle processen (Details)", "All processes (Details)"), lambda: self.ga_naar("details"))
+        self.menu_geavanceerd = self.app_menu.addAction(t("Geavanceerde weergave", "Advanced view"))
+        self.menu_geavanceerd.setCheckable(True)
+        self.menu_geavanceerd.toggled.connect(lambda aan: self.zet_geavanceerd(aan))
         self.app_menu.addSeparator()
         self.app_menu.addAction(t("Sluiten", "Close"), self.close)
         # Details: een eigen balk (de knoppen werken op één proces, niet op een programma).
@@ -77,6 +121,8 @@ class Taakbeheer(Venster):
         self.details_balk.klaar()
         self.details_balk.gesloten.connect(self.tabel.clearSelection)
         self.pagina_gekozen.connect(self._pagina_weg)
+        self.pagina_gekozen.connect(self._pagina_gekozen)
+        self.zet_geavanceerd(bool(self.instellingen.get("advanced")), bewaar=False)
 
         sluit = QShortcut(QKeySequence("Escape"), self)
         sluit.activated.connect(self.escape)
@@ -109,6 +155,134 @@ class Taakbeheer(Venster):
         super().showEvent(e)
         if hasattr(self, "draad"):
             self.draad.zet_zichtbaar(not self.isMinimized())
+
+    # ------------------------------------------------------------ advanced view
+    def maak_geavanceerd_schakelaar(self) -> None:
+        """'Advanced' with a switch, top right. Off (the default): the simple tabs. On: a sidebar with every page."""
+        self.rechts.addWidget(label(t("Geavanceerd", "Advanced"), "klein", wrap=False))
+        self.geavanceerd = Schuif(False)
+        self.geavanceerd.setAccessibleName(t("Geavanceerde weergave", "Advanced view"))
+        self.geavanceerd.setToolTip(t("Meer weergaven en kolommen, zoals Taakbeheer in Windows: processen per groep, "
+                                      "grote grafieken, gebruikers en diensten",
+                                      "More views and columns, like Task Manager in Windows: grouped processes, large "
+                                      "graphs, users and services"))
+        self.geavanceerd.toggled.connect(lambda aan: self.zet_geavanceerd(aan))
+        self.rechts.addWidget(self.geavanceerd)
+        self.zij.setFixedWidth(px(204))
+        # In the tabs layout the sidebar is not in the window: put it under the top bar, left of the pages.
+        kolom = self.layout().itemAt(0).layout()
+        kolom.removeWidget(self.inhoud)
+        midden = QHBoxLayout()
+        midden.setContentsMargins(0, 0, 0, 0)
+        midden.setSpacing(0)
+        midden.addWidget(self.zij)
+        midden.addWidget(self.inhoud, 1)
+        kolom.addLayout(midden, 1)
+        self.zij.hide()
+        # The app name sits in the top bar already: not again at the top of the sidebar.
+        kop = self.zij_lay.itemAt(0).widget() if self.zij_lay.count() else None
+        if kop is not None and kop is not self.nav:
+            kop.hide()
+        for i, sleutel in enumerate(self._tab_sleutels):
+            self.tabs.knoppen[i].setVisible(sleutel in SIMPLE_TABS)
+        self._geavanceerd = False
+        self.tabel.kolommen_gekozen = self._kolommen_gekozen
+        self.tabel.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tabel.customContextMenuRequested.connect(self._details_menu)
+
+    def is_geavanceerd(self) -> bool:
+        return self._geavanceerd
+
+    def zet_geavanceerd(self, aan: bool, bewaar: bool = True) -> None:
+        """Switch between the simple view (tabs) and the advanced view (sidebar, more pages and columns)."""
+        self._geavanceerd = aan
+        if self.geavanceerd.isChecked() != aan:
+            self.geavanceerd.zet_stil(aan)
+        if self.menu_geavanceerd.isChecked() != aan:
+            self.menu_geavanceerd.blockSignals(True)
+            self.menu_geavanceerd.setChecked(aan)
+            self.menu_geavanceerd.blockSignals(False)
+        self.tabs.setVisible(not aan)
+        self.zij.setVisible(aan)
+        for rij in range(self.nav.count()):
+            # Advanced: Performance is the large view; the cards stay reachable from the overview in the simple view.
+            self.nav.setRowHidden(rij, aan and self.nav.sleutel(rij) == "prestaties")
+        self.proces_model.heat = aan
+        self.proces_filter.in_command = aan
+        kolommen = self.instellingen.get("details_columns")
+        if not (isinstance(kolommen, list) and all(isinstance(k, int) and 0 <= k < ProcesModel.KOLOMMEN
+                                                  for k in kolommen)):
+            kolommen = list(DETAILS_ADVANCED)
+        self.tabel.zet_kolommen(kolommen if aan else DETAILS_BASIS, aan)
+        self.perf.terug.setVisible(not aan)
+        nu = self.huidige()
+        if aan and nu == "prestaties":
+            self.ga_naar("performance")
+        elif not aan and nu in ADVANCED_ONLY:
+            self.ga_naar("programmas")
+        if bewaar:
+            self.instellingen["advanced"] = aan
+            write_settings(self.instellingen)
+
+    def _kolommen_gekozen(self, kolommen) -> None:
+        self.instellingen["details_columns"] = list(kolommen)
+        write_settings(self.instellingen)
+
+    def _pagina_gekozen(self, sleutel: str) -> None:
+        if sleutel in ADVANCED_ONLY and not self._geavanceerd:
+            self.zet_geavanceerd(True)
+        if hasattr(self, "draad"):
+            # The large graphs move every second, like Windows; everything else every two seconds.
+            self.draad.zet_tempo(1000 if sleutel == "performance" else TUSSENPOOS_MS)
+
+    def _details_menu(self, plek) -> None:
+        """Right-click on a process on Details (advanced view): the same menu as on Processes."""
+        if not self._geavanceerd:
+            return
+        index = self.tabel.indexAt(plek)
+        if not index.isValid():
+            return
+        self.tabel.setCurrentIndex(index)
+        regel = index.data(REGEL_ROL)
+        if regel is not None:
+            menu = self.maak_proces_menu(None, regel)
+            menu.popup(self.tabel.viewport().mapToGlobal(plek))
+            self._open_menu = menu
+
+    def maak_perf_details(self) -> QWidget:
+        """Performance details (Windows 11 style): a tile per part on the left, one large on the right."""
+        self.perf = PerformanceView()
+        self._perf_extra: dict = {}
+        self._standaard_adapter = ""
+        self.perf.hw = self.hw
+        self.perf.systeem_schijf = self.hw.disk.device
+        self.perf.terug.clicked.connect(lambda _c=False: self.ga_naar("prestaties"))
+        for kaart, sleutel in ((self.kaart_processor, "cpu"), (self.kaart_geheugen, "memory"),
+                               (self.kaart_schijf, "disk:"), (self.kaart_internet, "net:"),
+                               (self.kaart_video, "gpu:")):
+            kaart.geklikt.connect(lambda s=sleutel: self.open_perf(s))
+        return self.perf
+
+    def open_perf(self, sleutel: str) -> None:
+        """A card on Performance was clicked: the large view of that part (the system disk first, the adapter you
+        reach the internet with first)."""
+        self.ga_naar("performance")
+        if sleutel.endswith(":"):
+            voorkeur = {"disk:": f"disk:{self.hw.disk.device}", "net:": f"net:{self._standaard_adapter}"}.get(sleutel)
+            kandidaten = [s for s in self.perf.volgorde() if s.startswith(sleutel)]
+            sleutel = voorkeur if voorkeur in kandidaten else (kandidaten[0] if kandidaten else "cpu")
+        self.perf.kies(sleutel)
+
+    def perf_extra(self) -> dict:
+        """What the Performance details need besides the measurement (speeds, up time, IP address)."""
+        cpu = self.hw.cpu
+        speed = bh.cpu_speed_mhz()
+        net = bh.network_info()
+        self._standaard_adapter = net.adapter
+        return {"speed": bh.ghz(speed) if speed else "", "uptime": bh.uptime_text(bh.uptime_seconds()),
+                "base_speed": bh.ghz(cpu.base_mhz) if cpu.base_mhz else "",
+                "max_speed": bh.ghz(cpu.max_mhz) if cpu.max_mhz else "",
+                "ipv4_adapter": net.adapter, "ipv4": net.ipv4, "wifi_adapter": net.adapter if net.wireless else ""}
 
     # ------------------------------------------------------------ pagina's
     def status_regel(self, pagina: Pagina) -> None:
@@ -653,6 +827,17 @@ class Taakbeheer(Venster):
         self._al_beeindigd &= {(r.pid, r.start) for r in m.get("processen", [])}
         if self.huidige() == "details":
             self._bewaak(lambda: self.proces_model.zet(m.get("processen", [])))
+        # The advanced views: only the one you look at is filled (the graphs of Performance always: their history).
+        nu = self.huidige()
+        if nu == "performance" or not self._perf_extra:
+            self._perf_extra = self.perf_extra()
+        self.perf.bijwerken(m, self._perf_extra)
+        if nu == "processes":
+            self.vul_processen()
+        elif nu == "history":
+            self.vul_geschiedenis()
+        elif nu == "users":
+            self.vul_gebruikers()
 
     @staticmethod
     def achter_taken(taken: list[bt.Taak]) -> list[bt.Taak]:
@@ -803,10 +988,11 @@ class Taakbeheer(Venster):
             return
         self.beeindig_regel(regel, hard)
 
-    def beeindig_regel(self, regel, hard: bool = False) -> None:
+    def beeindig_regel(self, regel, hard: bool = False, melding=None) -> None:
         """Stuur het verzoek (op de achtergrond) en zeg in gewone woorden hoe het ging. Ook hier nog eens de regels:
-        nooit iets dat bij BugOS hoort of niet van jou is (ook niet via KWin), en geforceerd pas na Beëindigen."""
-        naam, melding = regel.naam, self.details.melding
+        nooit iets dat bij BugOS hoort of niet van jou is (ook niet via KWin), en geforceerd pas na Beëindigen.
+        melding: where to tell how it went (the Processes page has its own; Details by default)."""
+        naam, melding = regel.naam, melding or self.details.melding
         if regel.beschermd:
             melding.toon(t("{naam} hoort bij BugOS of is niet van jou: dat kun je hier niet beëindigen.",
                            "{naam} is part of BugOS or not yours: you cannot end it here.").replace("{naam}", naam),
@@ -838,7 +1024,7 @@ class Taakbeheer(Venster):
                 melding.toon(t("{naam} is geforceerd beëindigd.", "{naam} was forced to end.").replace("{naam}", naam),
                              "goed", seconden=5)
             elif uitkomst in ("klaar", "venster"):
-                QTimer.singleShot(3000, lambda: self.nog_bezig(regel, uitkomst == "venster"))
+                QTimer.singleShot(3000, lambda: self.nog_bezig(regel, uitkomst == "venster", melding))
             elif uitkomst == "weg":
                 melding.toon(t("{naam} draait al niet meer.", "{naam} is no longer running.").replace("{naam}", naam),
                              "goed", seconden=5)
@@ -851,8 +1037,8 @@ class Taakbeheer(Venster):
         melding.toon(t("{naam} wordt beëindigd…", "Ending {naam}…").replace("{naam}", naam), seconden=6)
         self.op_achtergrond(werk, klaar)
 
-    def nog_bezig(self, regel, venster: bool) -> None:
-        naam, melding = regel.naam, self.details.melding
+    def nog_bezig(self, regel, venster: bool, melding=None) -> None:
+        naam, melding = regel.naam, melding or self.details.melding
         if not bt.zelfde_proces(regel.pid, regel.start):
             melding.toon(t("{naam} is beëindigd.", "{naam} has ended.").replace("{naam}", naam), "goed", seconden=5)
             return
@@ -866,7 +1052,7 @@ class Taakbeheer(Venster):
                       "{naam} is still running. Not responding? Then force it to end.")
         # De knop kijkt bij het klikken opnieuw of het nog precies hetzelfde proces is (bt.beeindig doet dat).
         melding.toon(tekst.replace("{naam}", naam), "let_op", knop=t("Geforceerd beëindigen", "Force end"),
-                     actie=lambda: self.beeindig_regel(regel, hard=True), seconden=60)
+                     actie=lambda: self.beeindig_regel(regel, hard=True, melding=melding), seconden=60)
 
     @staticmethod
     def sluit_vensters(pids: list[int]) -> bool:
@@ -906,6 +1092,11 @@ class Taakbeheer(Venster):
             self.ga_naar("opstarten")
         elif "--details" in args:
             self.ga_naar("details")
+        else:
+            for pagina in ("processes", "performance", "services", "users", "history"):
+                if f"--{pagina}" in args:
+                    self.ga_naar(pagina)
+                    break
 
     def closeEvent(self, e) -> None:  # noqa: N802
         self.stop_meten()
