@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Choose a file
+Name[nl]=Bestand kiezen
+Comment=The BugOS window for opening and saving files in apps from the Store
+Comment[nl]=Het BugOS-venster om bestanden te openen en op te slaan in apps uit de Winkel
+Exec=/usr/libexec/bugos-kiezer-portal
+Icon=bugos-files
+NoDisplay=true
+OnlyShowIn=KDE;
+# Not in the start menu (NoDisplay): this file is only here so KWin, the taskbar and Task Manager recognise the window
+# (app id bugos-kiezer, see maak_app) and give it a BugOS name and icon in the title bar. The window title says which
+# app asked ('Save as – LibreOffice Writer'). D-Bus starts the program itself (org.freedesktop.impl.portal.desktop.bugos).

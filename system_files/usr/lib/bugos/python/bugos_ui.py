@@ -767,6 +767,42 @@ def overgangen_aan(app: QApplication) -> None:
     app.setProperty("bugos_overgangen", True)
 
 
+# Where the .desktop files of the BugOS apps are: /usr/share/applications next to /usr/lib/bugos/python (in the
+# repository: system_files/usr/share/applications, so the tests read the same files).
+APPLICATIONS = Path(__file__).resolve().parents[3] / "share" / "applications"
+
+
+def desktop_entry(desktop_id: str) -> dict[str, str]:
+    """The keys of the [Desktop Entry] group of a BugOS app's .desktop file; empty when there is no such file."""
+    try:
+        text = (APPLICATIONS / f"{desktop_id}.desktop").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return {}
+    entry: dict[str, str] = {}
+    group = ""
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("[") and line.endswith("]"):
+            group = line[1:-1]
+        elif group == "Desktop Entry" and "=" in line and not line.startswith("#"):
+            key, value = line.split("=", 1)
+            entry.setdefault(key.strip(), value.strip())
+    return entry
+
+
+def app_identity(desktop_file: str) -> tuple[str, str, str]:
+    """(desktop id, icon name, app name) of a BugOS app, from its .desktop file.
+
+    The desktop id is the file name without '.desktop': Qt makes it the window's app id on Wayland, and KWin finds
+    the .desktop file by it, for the icon in the title bar, the taskbar and Alt+Tab and the app's name. So the icon
+    the app gives its own windows is the Icon= of that same file, never a guess from the name. The name (Name, or
+    Name[nl] in Dutch) is the title of a window that has no title of its own."""
+    desktop_id = desktop_file.removesuffix(".desktop")
+    entry = desktop_entry(desktop_id)
+    name = entry.get("Name", "")
+    return desktop_id, entry.get("Icon", desktop_id), t(entry.get("Name[nl]", name), name) if name else ""
+
+
 def maak_app(naam: str, bureaublad_bestand: str, args: Sequence[str], een_keer: bool = False) -> QApplication:
     """Maak de QApplication met de BugOS-stijl (licht of donker, vanzelf).
     een_keer: is het programma al open, dan komt dat venster naar voren en stopt deze start (U208)."""
@@ -784,11 +820,13 @@ def maak_app(naam: str, bureaublad_bestand: str, args: Sequence[str], een_keer: 
             if vroeg is not None:
                 _VROEG[naam] = vroeg
     app.setApplicationName(naam)
-    app.setDesktopFileName(bureaublad_bestand)
-    # Het eigen pictogram van de app (zelfde naam als het .desktop-bestand), zodat Alt+Tab en de taakbalk
-    # hetzelfde tegeltje tonen als het startmenu.
-    app.setWindowIcon(QIcon.fromTheme(bureaublad_bestand.removesuffix(".desktop"),
-                                      QIcon.fromTheme("bugos-logo", QIcon("/usr/share/bugos/logo.svg"))))
+    # The app's own icon, from its .desktop file: the title bar (the icon on the left), the taskbar and Alt+Tab show
+    # the same tile as the start menu. Never setApplicationDisplayName: Qt would then add " — <name>" to every window
+    # title, and the icon already says which app it is.
+    desktop_id, icon_name, app_name = app_identity(bureaublad_bestand)
+    app.setDesktopFileName(desktop_id)
+    app.setWindowIcon(QIcon.fromTheme(icon_name, QIcon.fromTheme("bugos-logo", QIcon("/usr/share/bugos/logo.svg"))))
+    app.setProperty("bugos_app_name", app_name)
     _laad_lettertypes()
     global ZWART_AAN
     DONKER = _kies_thema(app)
@@ -1001,6 +1039,9 @@ def uitvoeren(app: QApplication, venster: QWidget) -> int:
     het afsluiten. Geef daarom het venster direct mee: uitvoeren(app, Venster())."""
     if app.property("bugos_een_keer"):
         luister(str(app.property("bugos_een_keer")), venster)
+    if not venster.windowTitle():
+        # Without a title, Qt would show the program name ('bugos-settings'): use the app's name instead.
+        venster.setWindowTitle(str(app.property("bugos_app_name") or ""))
     pas_in_scherm(venster)   # elk venster past op het scherm, met zijn titelbalk erbij (U133)
     venster.show()
     code = app.exec()

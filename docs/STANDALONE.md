@@ -230,15 +230,32 @@ KWin's public formats (an Aurorae theme and a window switcher package); everythi
 
 - **Title bars**: an Aurorae SVG theme in two versions, `BugOS` (light) and `BugOSDark` (dark), in
   `/usr/share/aurorae/themes`. The bar has the colour of the window with no line under it, rounded top corners, a soft
-  shadow with a hairline edge, the title on the left, and the BugOS line icons as buttons (minimize, maximize/restore,
-  close); a rounded patch shows on hover, red behind close. The text colour of an Aurorae theme is fixed, hence two
-  themes: `bugos-theme licht|donker` (and every login) switches between them and tells KWin to redraw, but only while a
-  BugOS title bar is in use; a title bar you picked yourself in the KDE settings stays. `/etc/xdg/kwinrc` makes it the default;
+  shadow with a hairline edge, the app's icon on the left with the title after it (like Windows 11), and the BugOS
+  line icons as buttons (minimize, maximize/restore, close); a rounded patch shows on hover, red behind close. The
+  text colour of an Aurorae theme is fixed, hence two themes: `bugos-theme licht|donker` (and every login) switches
+  between them and tells KWin to redraw, but only while a BugOS title bar is in use; a title bar you picked yourself in the KDE settings stays. `/etc/xdg/kwinrc` makes it the default;
   the Aurorae plugin comes from the package `aurorae`, and `style.sh` stops the build if it or the theme files are
   missing (KWin would show a broken fallback). Made from the BugOS colours and icons by
   `python3 tools/aurorae/make.py`; `tools/aurorae/preview.py` draws them the way Aurorae puts the parts together.
   Test: `tools/test_aurorae.py` (parts and sizes, colours, the round corner, the shadow, the red close button,
-  readable titles), and the light/dark switch in `tools/test_os_system.sh`.
+  readable titles, the app icon), and the light/dark switch in `tools/test_os_system.sh`.
+- **The app icon in the title bar** (built 2026-12-13): `kwinrc` `ButtonsOnLeft=M`. The "menu" button of KWin draws
+  the window's own icon when the theme has no `menu.svg` (Aurorae v2: `FallbackMenuDecorationButton`, the icon painted
+  in its rectangle; v1: `MenuButton.qml`), so the theme has none on purpose. `ButtonWidthMenu=18` makes it an 18 px
+  icon (Windows 11: 16 in a 32 px bar; ours is 38), vertically centred, 12 px from the edge and 8 px before the title.
+  A click opens KWin's window menu. `CloseOnDoubleClickOnMenu=false` is a decision: in KDecoration that option makes a
+  single click do nothing (the menu then only opens on press-and-hold), so a double-click does not close the window as
+  it does in Windows; Alt+F4 and the cross do. On Wayland KWin finds the icon (and the name the taskbar shows) through
+  the window's app id: `maak_app` in `bugos_ui.py` gives Qt the desktop id without `.desktop` and uses the `Icon=` of
+  that same `.desktop` file as the window icon; the file chooser (`bugos-kiezer`), the question window
+  (`bugos-vraag`) and the live stick's welcome window have a hidden `.desktop` file for this. Because the icon says
+  which app it is, BugOS's apps no longer put their own name in the title: Files shows `Documents`, Photos
+  `holiday.jpg`, Terminal the tab's name, a window without a document the app's name once (`Settings`); a window
+  without any title gets the name from its `.desktop` file instead of the program name. The taskbar's menu, preview and
+  screen-reader name use the app's name (libtaskmanager's `AppName`), not the window title. Test:
+  `tools/test_window_identity.py` (every app: a `.desktop` file, its icon in the BugOS theme, the id and icon
+  `maak_app` gives Qt; no title ends with the app's own name), `tools/test_aurorae.py`, `tools/test_kwin_bugos.py`
+  (`kwinrc` and the look-and-feel defaults) and `tools/test_taskbar.py`.
 - **Alt+Tab**: a window switcher package (`KWin/WindowSwitcher`) in `/usr/share/kwin/tabbox/bugos`
   (`kwinrc [TabBox] LayoutName=bugos`): in the middle of the screen a panel with a card per window (icon, title,
   preview), a red ring around the chosen window, the close cross under the mouse, arrow keys and Delete like Windows 11.

@@ -1200,7 +1200,8 @@ venster.ga_naar(_c)
 # C-05: JPEG XL heet net als andere foto's zonder extensie, en krijgt (als Qt hem kan lezen) een voorbeeldje.
 klopt(b.toon_naam("vakantie.jxl", False) == "vakantie" and ".jxl" in b.AFBEELDING,
       "C-05: een .jxl-foto toont zijn naam zonder extensie, net als een .jpg")
-# C-06: vensternamen: altijd '<plek> - Bestanden', met de naam uit de zijbalk.
+# C-06: window titles: the place alone, with the name from the sidebar (the app icon in the title bar says it is
+# Files, so no ' - Bestanden').
 venster.ga_naar(thuis)
 _t_thuis = venster.windowTitle()
 venster.open_prullenbak()
@@ -1209,8 +1210,8 @@ venster.open_computer()
 _t_pc = venster.windowTitle()
 venster.ga_naar(_c)
 klopt((_t_thuis, _t_bak, _t_pc, venster.windowTitle()) ==
-      ("Thuis - Bestanden", "Prullenbak - Bestanden", "Opslag - Bestanden", "c-test - Bestanden"),
-      f"C-06: vensternamen ({_t_thuis!r}, {_t_bak!r}, {_t_pc!r}, {venster.windowTitle()!r})")
+      ("Thuis", "Prullenbak", "Opslag", "c-test"),
+      f"C-06: window titles, the place alone ({_t_thuis!r}, {_t_bak!r}, {_t_pc!r}, {venster.windowTitle()!r})")
 # C-08: na een vraag staat de focus weer op de tegels (niet op 'Thuis' in het pad).
 import bugos_shell  # noqa: E402
 

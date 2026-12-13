@@ -337,7 +337,7 @@ klopt(v.stapel.currentWidget() is v.p_detail and [n.toon_titel for n in v.m_deta
 v.d_speel.click()
 klopt(wacht(lambda: v.speler.playbackState() == SPEELT) and v.wachtrij.huidig.endswith("Album A/3.wav"),
       "'Afspelen': het eerste nummer van het album speelt")
-klopt(v.n_titel.toolTip() == "Drie" and v.windowTitle() == "Drie – Muziek" and v.m_detail.huidig == v.wachtrij.huidig,
+klopt(v.n_titel.toolTip() == "Drie" and v.windowTitle() == "Drie" and v.m_detail.huidig == v.wachtrij.huidig,
       "onderin en in de titel: wat er speelt")
 klopt(wacht(lambda: v.speler.position() > 100), f"de tijd loopt ({v.speler.position()} ms)")
 # Vanzelf door naar het volgende nummer.
@@ -539,7 +539,7 @@ klopt(v.v_found.topLevelItem(0).text(1) == "Netherlands · pop · 128 kbit/s", "
 v.play_station(v.v_found.topLevelItem(0).data(0, rk.DATA))
 klopt(wacht(lambda: v.speler.playbackState() == SPEELT and v.speler.position() > 300, 8000)
       and v.radio.name == "Test FM", "a station plays")
-klopt(v.n_titel.toolTip() == "Test FM" and v.windowTitle() == "Test FM – Muziek" and v.tijdbalk.totaal.text() == "Live"
+klopt(v.n_titel.toolTip() == "Test FM" and v.windowTitle() == "Test FM" and v.tijdbalk.totaal.text() == "Live"
       and not v.k_volgende.isEnabled() and not v.k_shuffle.isEnabled(), "underneath: the station, 'Live', no next")
 # What is on now comes in the stream (ICY); a file over http does not carry it, so hand it over here.
 from PySide6.QtMultimedia import QMediaMetaData  # noqa: E402

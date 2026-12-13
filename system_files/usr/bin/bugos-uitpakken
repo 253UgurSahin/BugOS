@@ -649,7 +649,7 @@ class Uitpakken(QWidget):
         else:
             self.doel_tekst.setText("")
             self.k_doel.hide()
-        self.setWindowTitle(f"{self.archief.name} – {appnaam()}")
+        self.setWindowTitle(self.archief.name)   # the archive alone: the app icon in the title bar says the app
         if self.items:
             n = up.aantal_bestanden(self.items)
             delen = [t(f"{n} bestand", f"{n} file") if n == 1 else t(f"{n} bestanden", f"{n} files")]

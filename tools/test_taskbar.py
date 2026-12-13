@@ -77,7 +77,7 @@ class TasksModel(QAbstractItemModel):
              Qt.ItemDataRole.UserRole + 1: b"IsLauncher", Qt.ItemDataRole.UserRole + 2: b"IsActive",
              Qt.ItemDataRole.UserRole + 3: b"LauncherUrlWithoutIcon", Qt.ItemDataRole.UserRole + 4: b"ChildCount",
              Qt.ItemDataRole.UserRole + 5: b"WinIdList", Qt.ItemDataRole.UserRole + 6: b"IsMinimized",
-             Qt.ItemDataRole.UserRole + 7: b"IsGroupParent"}
+             Qt.ItemDataRole.UserRole + 7: b"IsGroupParent", Qt.ItemDataRole.UserRole + 8: b"AppName"}
     launcherListChanged = Signal()
     last = None   # the model the QML made (for the test)
 
@@ -123,17 +123,18 @@ class TasksModel(QAbstractItemModel):
     def _row(name, url, launcher=False, active=False):
         return {"display": name, "decoration": "app", "IsLauncher": launcher, "IsActive": active,
                 "LauncherUrlWithoutIcon": url, "ChildCount": 0, "WinIdList": [], "IsMinimized": False,
-                "IsGroupParent": False, "children": []}
+                "IsGroupParent": False, "AppName": name, "children": []}
 
-    def _window(self, title, url, active=False, minimized=False):
+    def _window(self, title, url, active=False, minimized=False, app=""):
+        """One window: display is its title, AppName the app's name (libtaskmanager: Name= of its .desktop file)."""
         self._uuids += 1
         return {"display": title, "decoration": "app", "IsLauncher": False, "IsActive": active,
                 "LauncherUrlWithoutIcon": url, "ChildCount": 0, "WinIdList": [f"uuid-{self._uuids}"],
-                "IsMinimized": minimized, "IsGroupParent": False, "children": []}
+                "IsMinimized": minimized, "IsGroupParent": False, "AppName": app or title, "children": []}
 
     def add_window(self, name, url, active=False, title=None, minimized=False):
         """A window opens: in place of its pinned app (launchInPlace), in the group of its app, or at the end."""
-        window = self._window(title or name, url, active, minimized)
+        window = self._window(title or name, url, active, minimized, app=name)
         for i, r in enumerate(self.rows):
             if r["LauncherUrlWithoutIcon"] != url:
                 continue
@@ -806,6 +807,11 @@ check(preview.isVisible() and item is not None and item.property("ready") is Tru
 check(source is not None and source.property("nodeId") > 0 and not named(preview, "previewBigIcon"),
       "the picture plays the stream KWin gives for it (nodeId), the icon steps aside")
 check(not [w for w in warnings2 if "image://" not in w], f"no QML warnings with live pictures ({warnings2[:3]})")
+_shown = prop(preview, "shown") or {}
+_app = (_shown.get("preview") or {}).get("appName") if isinstance(_shown, dict) else None
+check(_app == "browser" and titles() == ["Inbox - Browser"],
+      f"one window with a document title: the preview knows the app by its name (AppName), the card shows the title "
+      f"({_app!r}, {titles()})")
 if os.environ.get("BUGOS_SHELL_FOTO"):
     preview.grabWindow().save(os.path.join(os.environ["BUGOS_SHELL_FOTO"], "window-preview-live.png"))
 leave(win)
@@ -813,6 +819,12 @@ wait(400)
 cards_view = next(i for i in walk(preview.contentItem()) if i.objectName() == "previewCards")
 check(not preview.isVisible() and cards_view.property("count") == 0,
       "the preview closed: the live pictures (and their streams) are gone")
+# The right-click menu of that window's button starts with the app's name, not the window title (BugOS's apps put only
+# the document in the title: the title bar shows the app icon).
+click(row_of("Inbox - Browser"), Qt.MouseButton.RightButton)
+_menus = prop(win, "menus")
+_head = [r.get("tekst", "") for r in _menus[-1]["rows"]][:1] if _menus else []
+check(_head == ["browser"], f"the menu of a window with a document title starts with the app's name ({_head})")
 
 # Close the scenes before Python tears down the stand-ins they use (else: warnings about a missing 'schil').
 for e in (engine2, engine):

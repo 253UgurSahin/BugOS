@@ -1596,7 +1596,8 @@ class Videos(QWidget):
     def toon(self, wat: str) -> None:
         if wat == "speler":
             self.stapel.setCurrentWidget(self.p_speler)
-            self.setWindowTitle(f"{vd.toon_naam(self.huidig)} – {appnaam()}" if self.huidig else appnaam())
+            # The video alone: the app icon in the title bar says it is Videos.
+            self.setWindowTitle(vd.toon_naam(self.huidig) if self.huidig else appnaam())
         else:
             if self.isFullScreen():
                 self.wissel_vol_scherm()

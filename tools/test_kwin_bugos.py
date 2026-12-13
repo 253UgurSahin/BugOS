@@ -150,10 +150,12 @@ def test_kwinrc() -> dict[str, dict[str, str]]:
     klopt(ok, f"kwinrc: [Effect-scale] kort en zacht (Duration {schaal.get('Duration')}, InScale {schaal.get('InScale')})")
     klopt(g.get("Effect-overview", {}).get("BorderActivate") == "9", "kwinrc: geen hete hoek linksboven (BorderActivate=9)")
     deco = g.get("org.kde.kdecoration2", {})
-    klopt(deco == {"library": "org.kde.kwin.aurorae", "theme": "__aurorae__svg__BugOS", "ButtonsOnLeft": "",
-                   "ButtonsOnRight": "IAX", "BorderSize": "None", "BorderSizeAuto": "false"}
+    klopt(deco == {"library": "org.kde.kwin.aurorae", "theme": "__aurorae__svg__BugOS", "ButtonsOnLeft": "M",
+                   "ButtonsOnRight": "IAX", "CloseOnDoubleClickOnMenu": "false", "BorderSize": "None",
+                   "BorderSizeAuto": "false"}
           and (SYSTEM / "usr/share/aurorae/themes/BugOS/BugOSrc").is_file(),
-          f"kwinrc: the BugOS title bar (Aurorae theme BugOS, buttons on the right IAX, no border) {deco}")
+          f"kwinrc: the BugOS title bar (Aurorae theme BugOS, the app icon on the left (M), buttons on the right IAX, "
+          f"a click on the icon opens the window menu, no border) {deco}")
     # Plasma writes the look-and-feel defaults into ~/.config/kdedefaults at every login, and that folder comes BEFORE
     # /etc/xdg. So the look-and-feel package must say the same, or Breeze wins (2026-12: the installed 2026.12.08
     # still had KDE's title bar).
@@ -349,11 +351,11 @@ def registreer(map_: Path) -> None:
 
 NEP = {"donker": False}
 ICONEN = SYSTEM / "usr/share/icons/BugOS/apps/scalable"
-VOORBEELD = [("Documenten - Bestanden", "bugos-files"), ("Instellingen", "bugos-settings"),
+VOORBEELD = [("Documenten", "bugos-files"), ("Instellingen", "bugos-settings"),
              ("Winkel", "bugos-store"), ("Brief aan de gemeente over de nieuwe stoep.odt - Tekstverwerker", "kwrite"),
              ("test@bugos: ~ - Terminal", "org.kde.konsole"), ("Taakbeheer", "bugos-task-manager"),
              ("Knipprogramma", "bugos-knip"), ("Welkom bij BugOS", "bugos-welcome"),
-             ("Downloads - Bestanden", "bugos-files"), ("Microsoft 365", "bugos-m365"),
+             ("Downloads", "bugos-files"), ("Microsoft 365", "bugos-m365"),
              ("Programma's van Windows", "bugos-exe"), ("Back-up", "bugos-backup")]
 
 
@@ -517,7 +519,7 @@ def test_wisselaar(p: Proef) -> None:
     knop = item(k0, "sluitKnop")
     QTest.mouseClick(venster, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, midden(knop))
     p.wacht(120)
-    klopt(model.gesloten == ["Documenten - Bestanden"] and item(wortel, "kaart2") is None and venster.isVisible(),
+    klopt(model.gesloten == ["Documenten"] and item(wortel, "kaart2") is None and venster.isVisible(),
           f"wisselaar: het kruisje sluit dat venster, de wisselaar blijft open ({model.gesloten})")
     # Delete sluit het gekozen venster (zoals Windows 11), maar niet een venster dat niet dicht mag.
     obj.setProperty("currentIndex", 1)   # nu 'Winkel', die mag niet dicht (closeable false)
@@ -528,7 +530,7 @@ def test_wisselaar(p: Proef) -> None:
     p.wacht(30)
     QTest.keyClick(venster, Qt.Key.Key_Delete)
     p.wacht(120)
-    klopt(model.gesloten == ["Documenten - Bestanden", "Instellingen"],
+    klopt(model.gesloten == ["Documenten", "Instellingen"],
           f"wisselaar: Delete sluit het gekozen venster, niet een venster dat niet dicht mag ({model.gesloten})")
     k = item(item(wortel, "kaart0"), "sluitKnop")
     QTest.mouseMove(venster, midden(item(wortel, "kaart0")))

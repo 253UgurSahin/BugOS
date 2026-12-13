@@ -407,6 +407,9 @@ fi
 # ---------------------------------------------------------------------------
 # Welkomstscherm met "Proberen" of "Installeren".
 install -Dm0644 "$SRC/bugos-live.desktop" /etc/xdg/autostart/bugos-live.desktop
+# The same file in /usr/share/applications (NoDisplay): KWin finds a window's icon by its app id (bugos-live)
+# there, for the BugOS icon on the left of the title bar.
+install -Dm0644 "$SRC/bugos-live.desktop" /usr/share/applications/bugos-live.desktop
 install -Dm0755 "$SRC/bugos-live" /usr/bin/bugos-live
 # bugos-live gebruikt onderdelen van BugOS zelf (bugos_ui.vraag_ja, op_achtergrond, ...). Is BASE_IMAGE een oudere
 # BugOS zonder die onderdelen, dan zou het welkomstscherm op de stick zonder melding niet opengaan. Dan liever hier

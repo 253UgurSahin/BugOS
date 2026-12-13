@@ -1263,7 +1263,7 @@ class Muziek(QWidget):
             self._kort_nu()
             self.n_titel.setToolTip(st.name)
             self.n_hoes.setPixmap(leeg_hoesje(48, "radio"))
-            self.setWindowTitle(f"{st.name} – {appnaam()}")
+            self.setWindowTitle(st.name)   # the station alone: the app icon in the title bar says it is Music
         elif pad is None:
             # Er speelt niets: geen lege plek, maar een hoesje met een noot en wat je kunt doen.
             self._nu_teksten = (t("Niets aan het afspelen", "Nothing playing"),
@@ -1279,7 +1279,7 @@ class Muziek(QWidget):
             self._kort_nu()
             self.n_titel.setToolTip(n.toon_titel)
             self.n_hoes.setPixmap(self.hoes_van(pad, 48))
-            self.setWindowTitle(f"{n.toon_titel} – {appnaam()}")
+            self.setWindowTitle(n.toon_titel)   # the song alone: the app icon in the title bar says it is Music
         if self.stapel.currentWidget() is self.p_wachtrij:
             self.vul_wachtrij()
         self._knoppen_bij()

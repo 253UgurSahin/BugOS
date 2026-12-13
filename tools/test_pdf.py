@@ -176,7 +176,7 @@ klopt(w.stapel.currentWidget() is w.leeg and w.windowTitle() == "PDF-lezer" and 
       and w.recent_kop.isHidden(), "zonder PDF: 'PDF openen', de knoppen uit, nog niets onlangs geopend")
 
 # Openen.
-klopt(w.open_pad(str(A)) and w.tabs.count() == 1 and w.windowTitle() == "boek.pdf – PDF-lezer", "een PDF openen")
+klopt(w.open_pad(str(A)) and w.tabs.count() == 1 and w.windowTitle() == "boek.pdf", "een PDF openen")
 b = w.blad()
 QTest.qWait(150)
 klopt(w.aantal.text() == "/ 5" and w.pagina_veld.text() == "1" and not w.k_vorige.isEnabled() and w.k_volgende.isEnabled(),

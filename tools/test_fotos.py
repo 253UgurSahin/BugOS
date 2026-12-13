@@ -235,7 +235,7 @@ w = ft.Fotos([str(MAP / "IMG_0002.jpg")])
 w.resize(900, 700)
 w.show()
 QTest.qWait(80)
-klopt(w.windowTitle() == "IMG_0002.jpg - Foto's" and w.teller.text() == "2 van 4" and w.strook.count() == 4
+klopt(w.windowTitle() == "IMG_0002.jpg" and w.teller.text() == "2 van 4" and w.strook.count() == 4
       and w.fotoknoppen.isVisible(), f"een foto openen: de map erbij ({w.teller.text()}, strook {w.strook.count()})")
 klopt(w.beeld.pix is not None and w.beeld.pas and w.k_zoom.text() == "100 %",
       f"een kleine foto: passend, niet opgeblazen ({w.k_zoom.text()})")
