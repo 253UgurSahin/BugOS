@@ -1,6 +1,7 @@
 apps/24/accessories-character-map.svg
 apps/24/ark.svg
 apps/24/bugos-backup.svg
+apps/24/bugos-disks.svg
 apps/24/bugos-exe.svg
 apps/24/bugos-files.svg
 apps/24/bugos-fotos.svg
@@ -58,6 +59,7 @@ apps/24/winetricks.svg
 apps/24@2x/accessories-character-map.svg
 apps/24@2x/ark.svg
 apps/24@2x/bugos-backup.svg
+apps/24@2x/bugos-disks.svg
 apps/24@2x/bugos-exe.svg
 apps/24@2x/bugos-files.svg
 apps/24@2x/bugos-fotos.svg
@@ -115,6 +117,7 @@ apps/24@2x/winetricks.svg
 apps/scalable/accessories-character-map.svg
 apps/scalable/ark.svg
 apps/scalable/bugos-backup.svg
+apps/scalable/bugos-disks.svg
 apps/scalable/bugos-exe.svg
 apps/scalable/bugos-files.svg
 apps/scalable/bugos-fotos.svg

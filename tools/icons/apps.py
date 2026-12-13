@@ -189,6 +189,9 @@ APPS: dict[str, tuple[str, dict]] = {
                        '<path d="M2 13.5h9M8 10.5l3 3-3 3" stroke="{r}"/>', {"dx": .6}),
     # Taakbeheer: hartslaglijn met een rode stip aan het eind (nu).
     "bugos-task-manager": ('<path d="M3 12.5h3.5l2.5-6 4 11.5 2.8-7.5 1.7 2h.6"/>' + stip(20, 12.5, 1.6), {}),
+    # Schijven (Disks): two drives on top of each other, the lower one with a red light.
+    "bugos-disks": ('<rect x="3.5" y="3.5" width="17" height="7.5" rx="2"/><rect x="3.5" y="13" width="17" height="7.5" '
+                    'rx="2"/><path d="M7.5 7.25h.01M7.5 16.75h.01"/>' + stip(16.5, 16.75, 1.6), {}),
     # Spelmodus: een spelcontroller met één rode knop.
     "bugos-game-mode": ('<path d="M7 8.5h10a4.5 4.5 0 0 1 4.5 4.5v1a2.5 2.5 0 0 1-4.4 1.6L15.5 14h-7l-1.6 1.6'
                         'A2.5 2.5 0 0 1 2.5 14v-1A4.5 4.5 0 0 1 7 8.5z"/><path d="M7.5 10.5v3M6 12h3M15.5 11.5h.01"/>'
@@ -523,6 +526,8 @@ ONTWERP = {
     "bugos-game-mode": ("M7 8h10a4 4 0 0 1 4 4v1.5a3 3 0 0 1-5.4 1.8L14 13h-4l-1.6 2.3A3 3 0 0 1 3 13.5V12a4 4 0 0 1 4-4z"
                         "M8 10.5v4M6 12.5h4", "M14.5 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0"),
     "bugos-exe": ("M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4z", "M13 13h7v7h-7z"),
+    "bugos-disks": ("M5 4h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM5 13h14a2 2 0 0 1 2 2v3"
+                    "a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zM7 7.5h1M7 16.5h1", "M15.5 16.5h2"),
 }
 for _naam, (_hoofd, _accent) in ONTWERP.items():
     APPS[_naam] = (_ontwerp(_hoofd, _accent), {})

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>BugOS</vendor>
+  <!-- 'Make it mine' in Files and Disks: the top folder of a drive inside the computer belongs to the administrator, so
+       you can look at it but not put anything on it. /usr/libexec/bugos-drive-own gives that one folder to you, and
+       only for a drive that is open for you in /run/media and that BugOS itself does not use. -->
+  <action id="org.bugos.drive-own">
+    <description>Make a drive yours, so you can put files on it</description>
+    <description xml:lang="nl">Een schijf van jou maken, zodat je er bestanden op kunt zetten</description>
+    <message>Enter your password to make this drive yours. Only its top folder changes owner; the files on it stay as they are.</message>
+    <message xml:lang="nl">Typ je wachtwoord om deze schijf van jou te maken. Alleen de bovenste map krijgt een andere eigenaar; de bestanden erop blijven zoals ze zijn.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-drive-own</annotate>
+  </action>
+  <!-- Disks: the health of a drive (SMART) in full, through smartctl. udisks already gives the main numbers without a
+       password; this is the 'Full report' button. /usr/libexec/bugos-disk-health only reads, never changes anything. -->
+  <action id="org.bugos.disk-health">
+    <description>Read the health report of a drive</description>
+    <description xml:lang="nl">Het gezondheidsrapport van een schijf lezen</description>
+    <message>Enter your password to read the full health report of this drive. Nothing on the drive changes.</message>
+    <message xml:lang="nl">Typ je wachtwoord om het volledige gezondheidsrapport van deze schijf te lezen. Er verandert niets op de schijf.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-disk-health</annotate>
+  </action>
+</policyconfig>

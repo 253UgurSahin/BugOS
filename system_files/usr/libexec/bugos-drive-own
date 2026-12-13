@@ -1,0 +1,81 @@
+#!/usr/bin/python3 -I
+"""bugos-drive-own - 'Make it mine' in Files and Disks: make the top folder of an open drive yours.
+
+A drive inside the computer with a Linux filesystem (ext4, btrfs, xfs) keeps the owner of its top folder. When the
+drive was set up by another system or by the administrator, that is root, and then you can look at the drive but not
+put anything on it. This helper gives that one folder to you (chown, not recursive: the files already on the drive stay
+as they are).
+
+Only through pkexec (polkit: org.bugos.drive-own, administrator password). It only works on:
+  - a folder that is the mount point of a drive udisks opened for you: /run/media/<your name>/<drive>;
+  - with a Linux filesystem on a real device (/dev/...);
+  - on a drive that BugOS itself does not use (bugos_drives.stations_in_gebruik: not the drive BugOS runs from, not a
+    drive in /etc/fstab, not swap).
+
+    pkexec /usr/libexec/bugos-drive-own /run/media/bugie/Data
+
+Exit codes: 0 done, 1 refused (the reason on stderr), 2 wrong use.
+"""
+
+import os
+import pwd
+import re
+import stat
+import sys
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_drives  # noqa: E402
+from bugos_drives import (  # noqa: E402
+    LINUX_FS, _van_bron, fstab_sleutels, koppelingen, stations_in_gebruik,
+)
+
+# pkexec starts this with a clean environment, so the BUGOS_* overrides only work in the tests.
+MEDIA = os.environ.get("BUGOS_MEDIA", "/run/media").rstrip("/")
+bugos_drives.MEDIA_WORTELS = (MEDIA + "/",)   # what udisks opened for someone, not what the system uses
+
+
+def weiger(reden: str) -> int:
+    print(f"bugos-drive-own: {reden}", file=sys.stderr)
+    return 1
+
+
+def main(args: list[str]) -> int:
+    if len(args) != 1 or not args[0].startswith("/"):
+        print("Usage: bugos-drive-own /run/media/<name>/<drive>", file=sys.stderr)
+        return 2
+    wie = os.environ.get("PKEXEC_UID", "")
+    if not wie.isdigit() or int(wie) == 0:
+        return weiger("only through pkexec, for a normal account")
+    try:
+        gebruiker = pwd.getpwuid(int(wie))
+    except KeyError:
+        return weiger("unknown account")
+    plek = args[0].rstrip("/")
+    if os.path.realpath(plek) != plek or not re.fullmatch(re.escape(f"{MEDIA}/{gebruiker.pw_name}") + r"/[^/]+", plek):
+        return weiger(f"not a drive opened for {gebruiker.pw_name} in {MEDIA}")
+    koppeling = next((k for k in reversed(koppelingen()) if k.plek == plek), None)
+    if koppeling is None:
+        return weiger("no drive is open there")
+    if koppeling.soort not in LINUX_FS or not koppeling.bron.startswith("/dev/"):
+        return weiger(f"not a Linux filesystem on a drive ({koppeling.soort})")
+    schijven = _van_bron(koppeling.bron)
+    if not schijven or schijven & stations_in_gebruik():
+        return weiger("BugOS uses this drive itself")
+    if koppeling.bron in fstab_sleutels() or os.path.realpath(koppeling.bron) in fstab_sleutels():
+        return weiger("this drive is in /etc/fstab")
+    try:
+        st = os.lstat(plek)
+    except OSError as fout:
+        return weiger(str(fout))
+    if not stat.S_ISDIR(st.st_mode):
+        return weiger("not a folder")
+    # Only this one folder, never what is in it. The mode keeps its other bits; the owner may read, write and enter.
+    os.chown(plek, gebruiker.pw_uid, gebruiker.pw_gid, follow_symlinks=False)
+    os.chmod(plek, stat.S_IMODE(st.st_mode) | stat.S_IRWXU)
+    print("OK")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

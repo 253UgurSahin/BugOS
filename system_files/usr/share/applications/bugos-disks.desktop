@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Disks
+Name[nl]=Schijven
+GenericName=Manage your drives
+GenericName[nl]=Je schijven beheren
+Comment=See every drive with its partitions and health; format, erase or split up a drive
+Comment[nl]=Elke schijf met zijn indeling en gezondheid; een schijf formatteren, wissen of indelen
+Exec=bugos-disks
+Icon=bugos-disks
+Categories=System;Utility;Qt;
+Keywords=disks;disk management;drives;partition;format;erase;health;smart;usb;ssd;hard disk;
+Keywords[nl]=schijven;schijfbeheer;disk management;indelen;partitie;formatteren;wissen;gezondheid;usb;ssd;harde schijf;
+StartupWMClass=bugos-disks
+Terminal=false

@@ -1071,6 +1071,26 @@ LIJN = {
     "geluid": '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.3 6.4a8 8 0 0 1 0 11.2"/>',
     "printer": '<path d="M7 8.5V3.5h10v5"/><rect x="3.5" y="8.5" width="17" height="8" rx="2"/><path d="M7 13.5h10v7H7z"/>',
     "opslag": '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 13.5h17M7.5 16.3h.01M10.5 16.3h.01"/>',
+    # Drives, one look per kind (Files sidebar, Storage, Disks; the icon theme takes them too, tools/icons/places).
+    # The drive BugOS runs from: the drive with a small ladybug (body and the line between the wings) on top.
+    "systeemschijf": '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 13.5h17M7.5 16.3h.01M10.5 16.3h.01"/>'
+                     '<circle cx="12" cy="9.2" r="2.2"/><path d="M12 7v4.4"/>',
+    # A solid-state drive (SATA SSD or NVMe): a flat stick with two memory chips.
+    "ssd": '<rect x="2.5" y="7" width="19" height="10" rx="2"/><rect x="5.5" y="10" width="4.5" height="4" rx=".8"/>'
+           '<rect x="12" y="10" width="4.5" height="4" rx=".8"/><path d="M19 10.5v3"/>',
+    # A hard disk with a spinning platter: the case, the platter and its middle, and the arm.
+    "hdd": '<rect x="4" y="3" width="16" height="18" rx="2.5"/><circle cx="12" cy="10.5" r="4.5"/>'
+           '<path d="M12 10.5h.01M8 17.5h.01M15.5 13l1.5 4"/>',
+    # An external drive: a portable drive with its cable.
+    "schijf_extern": '<rect x="3.5" y="3" width="11" height="15" rx="2.5"/><path d="M7 14.5h4"/>'
+                     '<path d="M9 18v1a2 2 0 0 0 2 2h6.5a2 2 0 0 0 2-2V9.5M18 6.5h3v3h-3z"/>',
+    # A network drive: a drive with the network line under it.
+    "netwerkschijf": '<rect x="3.5" y="3" width="17" height="10" rx="2.5"/><path d="M7.5 8h.01M10.5 8h.01"/>'
+                     '<path d="M12 13v4.5M3.5 20h6M14.5 20h6"/><circle cx="12" cy="20" r="2"/>',
+    "wolk": '<path d="M17.5 19H8.5a5.5 5.5 0 1 1 5.3-7h1.2l1.3-.5a4 4 0 0 1 1.2 7.5z"/>',
+    # Disks (bugos-disks): two drives on top of each other, like tools/icons/places_svg.py EIGEN["schijven"].
+    "schijven": '<rect x="3.5" y="3.5" width="17" height="7.5" rx="2"/><rect x="3.5" y="13" width="17" height="7.5" rx="2"/>'
+                '<path d="M7.5 7.25h.01M10.5 7.25h.01M7.5 16.75h.01M10.5 16.75h.01"/>',
     # A graphics card: the board with a fan, and the connector pins below (the Store's Drivers page, Task manager).
     "videokaart": '<rect x="2.5" y="6" width="19" height="10" rx="2"/><circle cx="9" cy="11" r="2.5"/>'
                   '<path d="M15 9.5h3.5M15 12.5h3.5M6 16v2.5M10 16v2.5M14 16v2.5"/>',

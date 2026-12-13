@@ -12,11 +12,13 @@ import os
 import shutil
 from pathlib import Path
 
-from bugos_ui import lijn_icoon, platte_tip, t
+from bugos_ui import lijn_icoon, platte_tip, start, t
 from bugos_drives import (
-    MAX_NAAM, VERBORGEN_FS, VERBORGEN_TYPES, Schijf, _alle, _plekken_van, dicht_stappen, fstab_noemt, fstab_sleutels,
-    hernoem_stappen, klaarmaak_stappen, leegmaak_stappen, lees_lsblk, mooie_maat, op_media_plek, openen_stappen,
-    repareer_stappen, schijven, stations_in_gebruik, systeem_plek, uitwerp_stappen,
+    ESP_TYPES, LINUX_BOOT_TYPES, LINUX_FS, LINUX_SYSTEM_TYPES, MAX_NAAM, VERBORGEN_FS, VERBORGEN_TYPES, WINDOWS_TYPES,
+    Schijf, _alle, _is_boot_deel, _plekken_van, dicht_stappen, efi_computer, fstab_noemt, fstab_sleutels,
+    hernoem_stappen, klaarmaak_stappen, leegmaak_stappen, lees_lsblk, linux_teken, mooie_maat, op_media_plek,
+    openen_stappen, opstart_partuuids, oude_thuismappen, repareer_stappen, schijven, stations_in_gebruik, systeem_plek,
+    uitwerp_stappen, windows_teken,
 )
 from bugos_files_plekken import schijf_van, thuis, zit_in
 from bugos_files_onderdelen import SchijfRij
@@ -33,7 +35,15 @@ class Schijven:
         if x.nieuw:
             return t("Nog niet in gebruik. Klik op 'In gebruik nemen' om hem klaar te maken.",
                      "Not in use yet. Click 'Set up' to get it ready.")
+        if x.soort in ("wolk", "netwerk"):
+            return t(f"Open in {x.wortel}", f"Open in {x.wortel}")
         maat = f"{mooie_maat(x.grootte)} · " if x.grootte else ""
+        if x.oud_systeem:
+            wat = x.systeem_naam or "Linux"
+            return maat + t(f"Hierop staat een oud systeem ({wat}). Klik om je oude bestanden te openen; via '…' kun "
+                            "je de schijf ook wissen en als extra opslag gebruiken.",
+                            f"An old system ({wat}) is on this drive. Click to open your old files; with '…' you can "
+                            "also erase the drive and use it as extra storage.")
         if x.op_slot:
             return maat + t("Op slot. Klik erop, dan vraagt BugOS om het wachtwoord.",
                             "Locked. Click it and BugOS asks for the password.")
@@ -80,6 +90,20 @@ class Schijven:
             a.setEnabled(aan)
 
         vrij_spel = x.apparaat not in self.bezig and x.station not in self.bezig
+        if x.soort in ("wolk", "netwerk"):
+            actie("openen", t("Openen", "Open"), lambda: self.open_schijf(x))
+            return m
+        if x.oud_systeem:
+            # One drive with an old system on it (the owner's disk 2): get your old files, or make it extra storage.
+            actie("map_open", t("Je oude bestanden openen", "Open your old files"), lambda: self.open_schijf(x),
+                  vrij_spel)
+            actie("openen", t("De hele schijf openen", "Open the whole drive"),
+                  lambda: self.open_schijf(x, hele=True), vrij_spel)
+            m.addSeparator()
+            actie("prullenbak", t("Wissen en als extra opslag gebruiken…", "Erase and use as extra storage…"),
+                  lambda: self.wis_oud_systeem(x), vrij_spel and not self._station_bezig(x.station), "fout")
+            self._schijven_actie(m, actie)
+            return m
         if x.nieuw:
             actie("vink", t("In gebruik nemen…", "Set up…"), lambda: self.neem_in_gebruik(x), vrij_spel)
             if x.los:
@@ -94,6 +118,8 @@ class Schijven:
                   vrij_spel and not x.op_slot and x.fs in MAX_NAAM)
             actie("vink", t("Controleren en repareren", "Check and repair"), lambda: self.repareer_schijf(x),
                   vrij_spel and not x.op_slot)
+            if kan_eigen_maken(x):
+                actie("persoon", t("Van mij maken", "Make it mine"), lambda: self.maak_eigen(x), vrij_spel)
             # Een stick of externe schijf: leegmaken (exFAT, werkt overal), behalve als het systeem hem zelf gebruikt
             # (BugOS draait ervan). Een tweede schijf in de computer alleen als hij nergens van opstart (geen
             # Windows, geen BugOS, geen ander systeem): dan helemaal wissen en opnieuw in gebruik nemen, zoals
@@ -112,7 +138,14 @@ class Schijven:
             # Grijs zolang er op een stuk van deze stick iets bezig is (uitwerpen weigert dat ook, zie uitwerpen).
             actie("uitwerpen", t("Veilig verwijderen", "Safely remove"), lambda: self.uitwerpen(x.station),
                   vrij_spel and not self._station_bezig(x.station))
+        self._schijven_actie(m, actie)
         return m
+
+    def _schijven_actie(self, m: QMenu, actie) -> None:
+        """At the bottom of a drive's menu: the Disks app, for everything else (partitions, health, formats)."""
+        if shutil.which("bugos-disks"):
+            m.addSeparator()
+            actie("schijven", t("Schijven (meer mogelijkheden)…", "Disks (more options)…"), lambda: start("bugos-disks"))
 
     def _na_schijfklus(self, ok: bool) -> None:
         """Wilde je het venster al sluiten tijdens een schijfklus? Dan nu (als alles klaar is en lukte) (U207)."""
@@ -281,7 +314,7 @@ class Schijven:
                     t("Leegmaken lukte niet. Haal de stick eruit, steek hem er opnieuw in en probeer het nog eens.",
                       "Erasing did not work. Unplug the stick, plug it in again and try again."))
 
-    def wis_interne_schijf(self, x: Schijf) -> None:
+    def wis_interne_schijf(self, x: Schijf, oud_systeem: bool = False) -> None:
         """Een tweede schijf in de computer (bijvoorbeeld de oude D: van Windows) helemaal wissen en opnieuw in
         gebruik nemen. Eerst een duidelijke vraag met de naam en de grootte; Enter uit gewoonte doet niets.
 
@@ -302,39 +335,62 @@ class Schijven:
             return
         if self._station_bezig(x.station):
             return   # er is al iets bezig op deze schijf (een stuk gaat open, of wordt hernoemd of gerepareerd)
+        bezwaar = oud_systeem_bezwaar if oud_systeem else wis_bezwaar
         st = _station_lsblk(x.station) if x.station else None
-        if st is None or wis_bezwaar(x):
+        if st is None or bezwaar(x):
             self.melding.toon(t("Deze schijf kun je hier niet wissen.", "You cannot erase this drive here."), "fout")
             return
         voor = _identiteit(st)
         delen = [s for s in self.lijst_schijven if s.station == x.station]
         namen = ", ".join(f"'{s.naam}'" for s in delen) or f"'{x.naam}'"
         maat = mooie_maat(int(st.get("size") or 0) or x.grootte)
-        if not self.vraag_ja(t("Deze schijf helemaal wissen?", "Erase this whole drive?"),
-                             t("Alles op deze schijf in je computer ({maat}) wordt gewist: {namen}, met alle bestanden "
-                               "erop. Dit kan niet ongedaan worden.\n\nZet eerst over wat je wilt houden. Daarna is "
-                               "de schijf leeg en klaar voor gebruik in deze computer. BugOS vraagt het "
-                               "beheerderswachtwoord.",
-                               "Everything on this drive in your computer ({maat}) will be erased: {namen}, with all "
-                               "the files on it. This cannot be undone.\n\nCopy what you want to keep first. "
-                               "Afterwards the drive is empty and ready to use in this computer. BugOS asks for the "
-                               "administrator password.").replace("{maat}", maat).replace("{namen}", namen),
-                             t("Alles wissen", "Erase everything")):
+        if oud_systeem:
+            vraag = (t("Het oude systeem wissen?", "Erase the old system?"),
+                     t("Op deze schijf ({maat}) staat een oud systeem ({wat}). Alles erop wordt gewist, ook je oude "
+                       "thuismap met de bestanden erin. Dit kan niet ongedaan worden.\n\nZet eerst over wat je wilt "
+                       "houden ('Je oude bestanden openen'). Daarna is het één lege schijf, 'Data', voor je eigen "
+                       "bestanden, en hij gaat vanzelf open als je inlogt. BugOS vraagt het beheerderswachtwoord.",
+                       "An old system ({wat}) is on this drive ({maat}). Everything on it will be erased, also your old "
+                       "home folder with the files in it. This cannot be undone.\n\nCopy what you want to keep first "
+                       "('Open your old files'). Afterwards it is one empty drive, 'Data', for your own files, and it "
+                       "opens by itself when you sign in. BugOS asks for the administrator password.").replace(
+                           "{maat}", maat).replace("{wat}", x.systeem_naam or "Linux"))
+        else:
+            vraag = (t("Deze schijf helemaal wissen?", "Erase this whole drive?"),
+                     t("Alles op deze schijf in je computer ({maat}) wordt gewist: {namen}, met alle bestanden "
+                       "erop. Dit kan niet ongedaan worden.\n\nZet eerst over wat je wilt houden. Daarna is "
+                       "de schijf leeg en klaar voor gebruik in deze computer. BugOS vraagt het "
+                       "beheerderswachtwoord.",
+                       "Everything on this drive in your computer ({maat}) will be erased: {namen}, with all "
+                       "the files on it. This cannot be undone.\n\nCopy what you want to keep first. "
+                       "Afterwards the drive is empty and ready to use in this computer. BugOS asks for the "
+                       "administrator password.").replace("{maat}", maat).replace("{namen}", namen))
+        if not self.vraag_ja(vraag[0], vraag[1], t("Alles wissen", "Erase everything")):
             return
         # Zit precies dezelfde schijf er nog (zelfde grootte, zelfde indeling, zelfde stukken), en mag het nog steeds?
         # (Terwijl de vraag openstond, kan er van alles veranderd zijn.) Anders niets doen.
         nu = _station_lsblk(x.station)
-        if nu is None or _identiteit(nu) != voor or wis_bezwaar(x):
+        if nu is None or _identiteit(nu) != voor or bezwaar(x):
             self.melding.toon(t("De schijf is veranderd. Er is niets gewist.",
                                 "The drive has changed. Nothing was erased."), "fout")
             self._zijbalk_sleutels = None
             self.vul_zijbalk()
             return
-        naam = x.naam if len(x.naam) <= MAX_NAAM["ext4"] and "(" not in x.naam else t("Opslag", "Storage")
+        if oud_systeem:
+            naam = "Data"   # the same word in Dutch and English, like D: in Windows
+        else:
+            naam = x.naam if len(x.naam) <= MAX_NAAM["ext4"] and "(" not in x.naam else t("Opslag", "Storage")
         # Alles op deze schijf dicht (en een geopend slot weer op slot), uit wat lsblk nú zegt: niet uit de lijst in
         # de zijbalk, die kan een paar seconden oud zijn.
         dicht = [s for s in schijven([nu]) if s.station == x.station]
         stappen: list = [stap for s in dicht for stap in dicht_stappen(s)]
+        # Parts that Files does not list (the /boot of an old system) can be open too, for instance from Disks: close
+        # those as well, or the last check below finds them open and nothing is erased.
+        bekend = {s.fs_apparaat or s.apparaat for s in dicht} | {s.apparaat for s in dicht}
+        verborgen_open = [a.get("path") or f"/dev/{a.get('name')}" for a in _alle(nu)
+                          if a is not nu and _plekken_van(a) and (a.get("path") or f"/dev/{a.get('name')}") not in bekend
+                          and a.get("type") == "part"]
+        stappen += [["udisksctl", "unmount", "-b", pad] for pad in verborgen_open]
         # Hoe ver het kwam, voor de melding en het weer openzetten als het misgaat: 'begonnen' = de laatste controle
         # zei ja, dus udisks kreeg de opdracht om te wissen; 'gewist' = de nieuwe indeling staat erop, de oude is weg.
         voortgang: set[str] = set()
@@ -343,7 +399,7 @@ class Schijven:
             """Vlak vóór het wissen nog één keer: loopt er intussen toch een kopie in dit venster, staat er nog iets
             open, of is het een andere schijf? Dan stopt de rij hier en wordt er niets gewist (draai behandelt een
             'nee' als een opdracht die mislukt)."""
-            if self._klus_loopt() or not wis_controle(x.station, voor):
+            if self._klus_loopt() or not wis_controle(x.station, voor, oud_systeem):
                 return False
             voortgang.add("begonnen")
             return True
@@ -368,7 +424,8 @@ class Schijven:
         # weer een. Een versleuteld stuk dat al op slot ging, blijft op slot (dat vraagt zijn eigen wachtwoord): het
         # pad /dev/mapper/luks-... bestaat dan niet meer, en die stap mislukt gewoon.
         weer_open = [["udisksctl", "mount", "-b", s.fs_apparaat or s.apparaat, "--no-user-interaction"]
-                     for s in dicht if s.wortel]
+                     for s in dicht if s.wortel] + [["udisksctl", "mount", "-b", pad, "--no-user-interaction"]
+                                                    for pad in verborgen_open]
         mislukt = t("Wissen lukte niet. Er kan nog iets open zijn op de schijf: sluit dat en probeer het opnieuw.",
                     "Erasing did not work. Something may still be open on the drive: close it and try again.")
 
@@ -503,7 +560,9 @@ class Schijven:
 
         volgende()
 
-    def open_schijf(self, x: Schijf) -> None:
+    def open_schijf(self, x: Schijf, hele: bool = False) -> None:
+        """Open a drive and go into it. A drive with an old system: straight to your old home folder on it (hele: the
+        whole drive, from the top)."""
         # Is dit stuk, of de hele schijf eronder, bezig (wissen, veilig verwijderen, naam wijzigen, ...)? Dan niets:
         # ook niet openen of erin gaan staan. Anders kon een klik in de zijbalk een ander stuk van een schijf weer
         # openzetten terwijl BugOS die schijf wist (terwijl udisks om het beheerderswachtwoord vroeg).
@@ -513,7 +572,7 @@ class Schijven:
             self.neem_in_gebruik(x)
             return
         if x.wortel:
-            self.ga_naar(Path(x.wortel))
+            self._ga_schijf_in(x, x.wortel, hele)
             return
         opdracht = openen_stappen(x)
         if not shutil.which(opdracht[0]):
@@ -532,18 +591,98 @@ class Schijven:
             nu = self.schijf(x.apparaat)
             if nu and nu.wortel:
                 self.melding.hide()
-                self.ga_naar(Path(nu.wortel))
+                self._ga_schijf_in(nu, nu.wortel, hele)
             elif ok and " at " in uitvoer:
                 self.melding.hide()
-                self.ga_naar(Path(uitvoer.rsplit(" at ", 1)[1].strip().rstrip(".")))
+                self._ga_schijf_in(x, uitvoer.rsplit(" at ", 1)[1].strip().rstrip("."), hele)
             elif x.op_slot:
                 self.melding.toon(t("Openen lukte niet. Klopte het wachtwoord?",
                                     "Opening did not work. Was the password right?"), "fout")
             else:
                 self.melding.toon(t(f"'{x.naam}' kon niet open. Haal hem eruit en steek hem er opnieuw in.",
-                                    f"'{x.naam}' could not be opened. Unplug it and plug it in again."), "fout")
+                                    f"'{x.naam}' could not be opened. Unplug it and plug it in again.")
+                                  if x.los else
+                                  t(f"'{x.naam}' kon niet open. Probeer het nog eens, of kijk in Schijven.",
+                                    f"'{x.naam}' could not be opened. Try again, or have a look in Disks."), "fout")
 
         self.draai([opdracht], klaar)
+
+    def _ga_schijf_in(self, x: Schijf, wortel: str, hele: bool = False) -> None:
+        """Go into an open drive. An old system: to your old home folder on it. A drive you may only look at (its top
+        folder belongs to the administrator): say so, with 'Make it mine'."""
+        if x.oud_systeem and not hele:
+            mappen = oude_thuismappen(wortel)
+            eigen = [m for m in mappen if os.access(m, os.R_OK | os.X_OK)]
+            doel = eigen[0] if len(eigen) == 1 else (eigen[0].parent if eigen else None)
+            if doel is not None:
+                self.ga_naar(doel)
+                self.melding.toon(
+                    t("Dit is je oude thuismap van het oude systeem. Kopieer wat je wilt houden naar je eigen mappen.",
+                      "This is your old home folder from the old system. Copy what you want to keep to your own "
+                      "folders."), "info", t("Hele schijf", "Whole drive"),
+                    lambda w=wortel: self.ga_naar(Path(w)), seconden=12)
+                return
+            self.ga_naar(Path(wortel))
+            if mappen:
+                self.melding.toon(t("De oude thuismap hoort bij een ander account van het oude systeem. Je ziet hier "
+                                    "de hele schijf.", "The old home folder belongs to another account of the old "
+                                    "system. You see the whole drive here."), "let_op", seconden=10)
+            return
+        self.ga_naar(Path(wortel))
+        if kan_eigen_maken(x, wortel):
+            self.melding.toon(t(f"Je kunt op '{x.naam}' kijken, maar er nog niets op zetten: de schijf is van de "
+                                "beheerder.", f"You can look at '{x.naam}', but not put anything on it yet: the "
+                                "drive belongs to the administrator."), "let_op", t("Van mij maken", "Make it mine"),
+                              lambda g=x: self.maak_eigen(g), seconden=15)
+
+    def maak_eigen(self, x: Schijf) -> None:
+        """'Make it mine': the top folder of a drive inside the computer belongs to root (an old system, a drive set up
+        elsewhere), so you cannot put anything on it. pkexec bugos-drive-own makes that one folder yours (polkit
+        org.bugos.drive-own asks the administrator password); the files already on it stay as they are."""
+        if self._bezig_met(x) or not x.wortel:
+            return
+        if not shutil.which("pkexec") or not os.path.exists(EIGEN_HULP):
+            self.melding.toon(t("Dat kan hier niet.", "That is not possible here."), "fout")
+            return
+        if not self.vraag_ja(t("Deze schijf van jou maken?", "Make this drive yours?"),
+                             t(f"Dan kun je bestanden op '{x.naam}' zetten. Alleen de bovenste map wordt van jou; wat er "
+                               "al op staat, blijft zoals het is. BugOS vraagt het beheerderswachtwoord.",
+                               f"Then you can put files on '{x.naam}'. Only the top folder becomes yours; what is "
+                               "already on it stays as it is. BugOS asks for the administrator password."),
+                             t("Van mij maken", "Make it mine")):
+            return
+        self.beheer(x, [["pkexec", EIGEN_HULP, x.wortel]], t(f"'{x.naam}' van jou maken…", f"Making '{x.naam}' yours…"),
+                    t(f"Klaar: '{x.naam}' is van jou. Je kunt er nu bestanden op zetten.",
+                      f"Done: '{x.naam}' is yours. You can put files on it now."),
+                    t("Dat lukte niet: er is niets veranderd.", "That did not work: nothing was changed."))
+
+    def wis_oud_systeem(self, x: Schijf, opnieuw: bool = False) -> None:
+        """'Erase and use as extra storage' for a drive with an old system on it. Is a part of it still closed? Then
+        BugOS opens it first (it must see the old system before it erases anything), and asks again."""
+        if self._klus_loopt():
+            self._wacht_op_klus()
+            return
+        if self._station_bezig(x.station):
+            return
+        reden = oud_systeem_bezwaar(x)
+        if "nog dicht" in reden and not opnieuw:
+            dicht = [["udisksctl", "mount", "-b", s.fs_apparaat or s.apparaat] for s in self.lijst_schijven
+                     if s.station == x.station and not s.wortel and not s.op_slot and not s.nieuw]
+            if dicht:
+                self.bezig.add(x.apparaat)
+
+                def open_klaar(_ok: bool, _uitvoer: str) -> None:
+                    self.bezig.discard(x.apparaat)
+                    self._zijbalk_sleutels = None
+                    self.vul_zijbalk()
+                    self.wis_oud_systeem(self.schijf(x.apparaat) or x, opnieuw=True)
+
+                self.draai(dicht, open_klaar)
+                return
+        if reden:
+            self.melding.toon(bezwaar_uitleg(reden), "fout", seconden=12)
+            return
+        self.wis_interne_schijf(x, oud_systeem=True)
 
     def uitwerpen_hier(self) -> None:
         hier = schijf_van(self.huidig, self.lijst_schijven)
@@ -664,11 +803,51 @@ def _te_bekijken(a: dict) -> bool:
     return (a.get("fstype") or "") == "crypto_LUKS" and bool(kinderen) and all(_te_bekijken(k) for k in kinderen)
 
 
-def _bezwaar(st: dict, na_dicht: bool = False) -> str:
+# The old-system rules (the owner's second disk, 2026-12-13): a drive with an older Linux or BugOS on it may be erased
+# for extra storage, with its own question. Everything above still holds (never the drive BugOS runs from or uses, never
+# fstab, never Windows, nothing that is still open elsewhere), plus: BugOS must recognise the old Linux on an open part,
+# the parts it cannot look into may only be its EFI part, its /boot, its swap and the BIOS-boot part, and the computer
+# must not have started from this drive (UEFI's BootCurrent; with the old BIOS way BugOS cannot tell, so: no).
+OUD_SYSTEEM_TYPES = ESP_TYPES | LINUX_BOOT_TYPES | LINUX_SYSTEM_TYPES | {
+    "0657fd6d-a4ab-43c4-84e5-0933c84b4f4f",   # Linux swap
+    "0x83", "0x82",                          # Linux and Linux swap on the old (MBR) table
+}
+
+
+def _mag_dicht_blijven(a: dict) -> bool:
+    """With an old system: may this part stay closed (unseen)? Its EFI part, /boot, swap or BIOS-boot part."""
+    soort, fs = str(a.get("parttype") or "").lower(), a.get("fstype") or ""
+    if soort in ESP_TYPES and fs in ("vfat", ""):
+        return True
+    if fs == "swap" or (soort in LINUX_BOOT_TYPES and fs in LINUX_FS | {"vfat", ""}):
+        return True
+    return _is_boot_deel(a)
+
+
+def _start_bezwaar(st: dict) -> str:
+    """Did the computer start from this drive this time (or can BugOS not tell)? '' if it surely did not."""
+    if not efi_computer():
+        return "de computer start op de oude manier (BIOS): niet te zien of hij van deze schijf start"
+    eigen = {str(a.get("partuuid") or "").lower() for a in _alle(st) if a.get("partuuid")}
+    gestart = opstart_partuuids()
+    if gestart is not None:
+        return "de computer start van deze schijf" if gestart & eigen else ""
+    # The firmware does not say which partition it started from. Then only when the drive BugOS runs from has its own
+    # EFI part: then BugOS does not need the one on this drive.
+    in_gebruik = stations_in_gebruik()
+    for ander in lees_lsblk():
+        if (ander.get("kname") or ander.get("name") or "") in in_gebruik and any(
+                str(a.get("parttype") or "").lower() in ESP_TYPES for a in _alle(ander)):
+            return ""
+    return "niet te zien van welke schijf de computer start"
+
+
+def _bezwaar(st: dict, na_dicht: bool = False, oud_systeem: bool = False) -> str:
     """Waarom deze hele schijf (een lsblk-regel) niet gewist mag worden, in een paar woorden; '' als het mag.
 
     na_dicht: de laatste controle vlak vóór het wissen, nadat BugOS alles heeft dichtgezet. Dan mag er niets meer
-    open staan en niets meer 'boven' een stuk hangen (een geopend slot, LVM)."""
+    open staan en niets meer 'boven' een stuk hangen (een geopend slot, LVM).
+    oud_systeem: the drive has an old Linux/BugOS on it and you chose 'Erase and use as extra storage' (see above)."""
     if st.get("type") != "disk":
         return "geen hele schijf"
     if st.get("rm") or st.get("hotplug") or st.get("tran") == "usb":
@@ -682,13 +861,22 @@ def _bezwaar(st: dict, na_dicht: bool = False) -> str:
     stukken = [k for k in st.get("children") or [] if k.get("type") == "part"] or ([st] if st.get("fstype") else [])
     if not stukken:
         return "er staat niets op"   # een lege schijf neem je in gebruik, die hoeft niet gewist
+    if oud_systeem:
+        # A copy of the system disk (the same UUID as something BugOS has open) is never 'an old system'.
+        systeem_uuids = {str(a.get("uuid")).lower() for ander in lees_lsblk() for a in _alle(ander)
+                         if a.get("uuid") and any(systeem_plek(m) for m in _plekken_van(a))}
+        if any(str(a.get("uuid") or "").lower() in systeem_uuids for a in _alle(st) if a.get("uuid")):
+            return "een kopie van de systeemschijf"
+    linux_gezien = False
     for a in _alle(st):
         soort, fs = str(a.get("parttype") or "").lower(), a.get("fstype") or ""
-        if soort in OPSTART_TYPES:
+        if oud_systeem and (soort in WINDOWS_TYPES or fs in ("ntfs", "BitLocker")):
+            return "er staat Windows op"
+        if soort in OPSTART_TYPES and not (oud_systeem and soort in OUD_SYSTEEM_TYPES):
             return "een opstart- of systeemdeel"
-        if _opstart_vlag(a, tabel):
+        if _opstart_vlag(a, tabel) and not oud_systeem:
             return "de opstart-vlag staat aan"
-        if fs in VERBORGEN_FS or fs in OPSTART_FS or fs == "BitLocker":
+        if (fs in VERBORGEN_FS or fs in OPSTART_FS or fs == "BitLocker") and not (oud_systeem and fs == "swap"):
             return "een systeemdeel (swap, LVM, RAID, BitLocker of een opstartmedium)"
         if fstab_noemt(a, sleutels):
             return "staat in /etc/fstab of /etc/crypttab"
@@ -699,10 +887,26 @@ def _bezwaar(st: dict, na_dicht: bool = False) -> str:
                 return "in gebruik door het systeem"
             if na_dicht:
                 return "staat nog open"
-            if _os_teken(m):
+            if windows_teken(m):
+                return "er staat Windows op" if oud_systeem else "er staat een besturingssysteem op"
+            if linux_teken(m):
+                linux_gezien = True
+                if not oud_systeem:
+                    return "er staat een besturingssysteem op"
+            elif _os_teken(m) and not oud_systeem:
                 return "er staat een besturingssysteem op"
         if na_dicht and a is not st and a.get("type") != "part":
             return "nog in gebruik (een geopend slot of LVM)"
+    if oud_systeem:
+        reden = _start_bezwaar(st)
+        if reden:
+            return reden
+        if not na_dicht:
+            if not all(_te_bekijken(a) or _mag_dicht_blijven(a) for a in stukken):
+                return "nog dicht: BugOS kan niet zien wat erop staat"
+            if not linux_gezien:
+                return "geen oud systeem herkend"
+        return ""
     if not na_dicht and not all(_te_bekijken(a) for a in stukken):
         return "nog dicht: BugOS kan niet zien wat erop staat"
     return ""
@@ -716,16 +920,68 @@ def wis_bezwaar(x: Schijf) -> str:
     return "niet (meer) gevonden" if st is None else _bezwaar(st)
 
 
+def oud_systeem_bezwaar(x: Schijf) -> str:
+    """Why the drive under this entry (an old system) may not be erased for extra storage; '' if it may."""
+    if x.soort != "intern" or x.nieuw or not x.station:
+        return "geen interne schijf"
+    st = _station_lsblk(x.station)
+    return "niet (meer) gevonden" if st is None else _bezwaar(st, oud_systeem=True)
+
+
+def bezwaar_uitleg(reden: str) -> str:
+    """A reason from _bezwaar in plain words for the person at the computer."""
+    for sleutel, tekst in (
+            ("start van deze schijf", t("De computer start van deze schijf. Dan kan BugOS hem niet wissen.",
+                                        "The computer starts from this drive, so BugOS cannot erase it.")),
+            ("oude manier", t("Deze computer start op de oude manier (BIOS). Dan kan BugOS niet zien of hij van deze "
+                              "schijf start, dus wist het hem niet.",
+                              "This computer starts the old way (BIOS). BugOS cannot see whether it starts from this "
+                              "drive, so it does not erase it.")),
+            ("van welke schijf", t("BugOS kan niet zien van welke schijf de computer start, dus wist het deze niet.",
+                                   "BugOS cannot see which drive the computer starts from, so it does not erase this "
+                                   "one.")),
+            ("Windows", t("Er staat Windows op deze schijf. BugOS wist hem niet.",
+                          "Windows is on this drive. BugOS does not erase it.")),
+            ("dicht", t("Open de schijf eerst, zodat BugOS kan zien wat erop staat.",
+                        "Open the drive first, so BugOS can see what is on it.")),
+            ("gebruik", t("BugOS gebruikt deze schijf zelf. Die kun je niet wissen.",
+                          "BugOS uses this drive itself. You cannot erase it.")),
+            ("fstab", t("BugOS opent deze schijf zelf bij het opstarten (/etc/fstab). Die wist het niet.",
+                        "BugOS opens this drive itself when it starts (/etc/fstab). It does not erase it.")),
+            ("kopie", t("Dit is een kopie van de schijf van BugOS. Die wist het niet.",
+                        "This is a copy of BugOS's own drive. It does not erase it.")),
+            ("herkend", t("BugOS herkent hier geen oud systeem.", "BugOS does not recognise an old system here."))):
+        if sleutel in reden:
+            return tekst
+    return t("Deze schijf kun je hier niet wissen.", "You cannot erase this drive here.")
+
+
 def wisbare_interne_schijf(x: Schijf) -> bool:
     """Mag de interne schijf onder dit stuk helemaal gewist worden? (zie wis_bezwaar)"""
     return not wis_bezwaar(x)
 
 
-def wis_controle(station: str, voor: tuple) -> bool:
+def wis_controle(station: str, voor: tuple, oud_systeem: bool = False) -> bool:
     """De laatste controle, vlak vóór het wissen (nadat alles is dichtgezet): is het nog precies dezelfde schijf,
     staat er niets meer open, en zegt elke regel nog steeds dat het mag? Nee: dan wordt er niets gewist."""
     nu = _station_lsblk(station)
-    return nu is not None and _identiteit(nu) == voor and not _bezwaar(nu, na_dicht=True)
+    return nu is not None and _identiteit(nu) == voor and not _bezwaar(nu, na_dicht=True, oud_systeem=oud_systeem)
+
+
+# 'Make it mine' (see Schijven.maak_eigen and /usr/libexec/bugos-drive-own).
+EIGEN_HULP = "/usr/libexec/bugos-drive-own"
+
+
+def kan_eigen_maken(x: Schijf, wortel: str = "") -> bool:
+    """Is this an open drive with a Linux filesystem whose top folder you may not write to (it belongs to the
+    administrator)? Then 'Make it mine' helps. Not for FAT/exFAT/NTFS: there the owner is set when it opens."""
+    wortel = wortel or x.wortel
+    if not wortel or x.soort in ("wolk", "netwerk", "cd") or x.fs not in LINUX_FS:
+        return False
+    try:
+        return os.stat(wortel).st_uid != os.getuid() and not os.access(wortel, os.W_OK)
+    except OSError:
+        return False
 
 
 def los_in_gebruik(x: Schijf) -> bool:

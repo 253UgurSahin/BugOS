@@ -284,6 +284,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_m365.py
       - name: Native gereedschap testen (grootste mappen, schijf wissen, Taakbeheer Details; heeft GNU du nodig)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_native_tools.py
+      - name: Test drives and Disks (names, the old system on a second drive, never the system drive)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_disks.py
       - name: Uitzetscherm testen (laadt het, en kloppen de knoppen per situatie)
         run: |
           if [ -f tools/test_logout.py ]; then
