@@ -63,6 +63,11 @@ Row {
     property int dropIndex: -1       // where it would land now
     property real dragOffset: 0      // how far the mouse moved since the press
     property bool wasDragged: false  // the press became a drag: the release is not a click
+    // The button whose window was active last. Clicking the taskbar gives it keyboard focus (layer-shell 'on demand'),
+    // so KWin makes the window inactive before the click arrives: IsActive alone is then always false, and a click on
+    // the active app activated it again instead of minimizing it, as Windows does (2026-12-13). This stays on the last
+    // window that really was active; a closed window's button is gone, so this becomes null by itself.
+    property Item lastActive: null
     property bool animateGaps: true
     signal landed(int index, real from)
 
@@ -149,6 +154,11 @@ Row {
             readonly property real gap: lijst.gapFor(index)
             property real landing: 0
             property real pressX: 0
+            // Was this window the active one when the mouse went down? (see lastActive)
+            property bool activeOnPress: false
+            readonly property bool isActive: !!model.IsActive
+            onIsActiveChanged: if (isActive) lijst.lastActive = knop
+            Component.onCompleted: if (isActive) lijst.lastActive = knop
             width: lijst.knopMaat
             height: lijst.knopMaat
             z: dragging || landAnim.running ? 2 : 0
@@ -184,6 +194,8 @@ Row {
             }
 
             onPressed: mouse => {
+                knop.activeOnPress = !!knop.model.IsActive
+                    || (lijst.lastActive === knop && !knop.model.IsMinimized && !knop.model.IsLauncher)
                 lijst.wasDragged = false
                 lijst.dragCandidate = mouse.button === Qt.LeftButton ? knop.index : -1
                 knop.pressX = knop.mapToItem(lijst, mouse.x, 0).x
@@ -217,7 +229,9 @@ Row {
                     lijst.openMenu(knop, index)
                 } else if (mouse.button === Qt.MiddleButton || knop.model.IsLauncher) {
                     taken.requestNewInstance(index)
-                } else if (knop.model.IsActive) {
+                } else if (knop.activeOnPress) {
+                    // The app you were working in: minimize it, like Windows (a second click brings it back).
+                    lijst.lastActive = null
                     taken.requestToggleMinimized(index)
                 } else {
                     taken.requestActivate(index)

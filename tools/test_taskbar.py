@@ -119,6 +119,13 @@ class TasksModel(QAbstractListModel):
         self.rows.append(self._row(name, url, active=active))
         self.endInsertRows()
 
+    def set_active(self, name, active):
+        """A window becomes (in)active, as KWin reports it."""
+        for i, r in enumerate(self.rows):
+            if r["display"] == name:
+                r["IsActive"] = active
+                self.dataChanged.emit(self.index(i), self.index(i))
+
     def rowCount(self, parent=QModelIndex()):  # noqa: N802
         return 0 if parent.isValid() else len(self.rows)
 
@@ -295,6 +302,32 @@ click(2, Qt.MouseButton.MiddleButton)
 check(model.calls == ["new:files", "minimize:browser", "activate:terminal", "new:store"],
       "click: start a pinned app, minimize the active window, activate another; middle click: new window "
       f"({model.calls})")
+
+# Clicking the taskbar gives it keyboard focus, so KWin makes the window inactive before the click arrives. The
+# button of the window that was active last still minimizes it; the next click brings it back (2026-12-13).
+model.calls.clear()
+model.set_active("browser", False)   # (the click above minimized it)
+wait(20)
+model.set_active("browser", True)
+wait(20)
+model.set_active("browser", False)   # the taskbar took the focus
+wait(20)
+click(1)
+model.set_active("terminal", True)
+wait(20)
+model.set_active("terminal", False)
+wait(20)
+click(1)
+click(4)
+click(4)
+check(model.calls == ["minimize:browser", "activate:browser", "minimize:terminal", "activate:terminal"],
+      "click on the app you were working in: minimized, even though the taskbar took the focus; click again: back; "
+      f"another app's button activates it ({model.calls})")
+model.set_active("browser", True)
+model.set_active("browser", False)
+model.set_active("terminal", True)
+model.set_active("terminal", False)
+wait(20)
 
 # A tiny move while clicking is still a click (the drag threshold).
 model.calls.clear()
