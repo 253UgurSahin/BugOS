@@ -217,7 +217,7 @@ def wacht() -> None:
 
 
 wacht()
-klopt(venster.huidige() == "toetsenbord" and venster.nav.sleutel(venster.nav.currentRow()) == "account",
+klopt(venster.huidige() == "toetsenbord" and venster.huidige_groep() == "account",
       "'bugos-settings toetsenbord': Account en privacy > Toetsenbord (naast Tijd en taal, zoals Typen in Windows)")
 tp = venster.paginas["toetsenbord"]
 tp.wachten.knoppen["lang"].click()
@@ -232,7 +232,7 @@ klopt(len([r for r in tp.findChildren(mod.Rij) if r.findChild(sm_.Chip)]) == len
 venster.ga_naar("opstarten")
 wacht()
 op = venster.paginas["opstarten"]
-klopt(venster.nav.sleutel(venster.nav.currentRow()) == "systeem"
+klopt(venster.huidige_groep() == "systeem"
       and [r.titel.text() for r in op.lijst.findChildren(mod.Rij)] == ["Steam", "Discord", "Nextcloud"],
       "opstart-apps: Updates en systeem > Opstart-apps, met de apps")
 discord = next(a for a in bi.opstart_apps() if a.naam == "Discord")
@@ -251,7 +251,7 @@ sm_.KiesDialoog.exec = _kies
 venster.ga_naar("privacy")
 wacht()
 pp = venster.paginas["privacy"]
-klopt(venster.nav.sleutel(venster.nav.currentRow()) == "account" and pp.fw_kaart.isVisible() and pp.fw.isEnabled(),
+klopt(venster.huidige_groep() == "account" and pp.fw_kaart.isVisible() and pp.fw.isEnabled(),
       "privacy: Account en privacy > Privacy, met de firewall")
 pp.recent.click()
 wacht()
@@ -279,9 +279,15 @@ venster.zoekveld.setText("firewall")
 app.processEvents()
 gevonden = [r.titel.text() for r in venster.paginas["start"].zoek_kaart.findChildren(mod.Rij)]
 klopt("Privacy" in gevonden, "zoeken: 'firewall' vindt Privacy")
-_breed = {g: sum(k.sizeHint().width() for k in venster.groepen[g].tabs.values()) for g in venster.groepen}
-klopt(all(b <= 560 for b in _breed.values()), f"de tabjes van elke groep passen naast elkaar op 800 px ({_breed})")
-klopt(venster.nav.count() <= 10, "de zijbalk houdt hooguit 10 onderdelen")
+# The names of the sub-pages fit in the sidebar (they would otherwise end in '...').
+_nav = venster.nav
+_fm = _nav.fontMetrics()
+_ruimte = _nav.viewport().width() - 2 * 10 - _nav.iconSize().width() - 8
+_te_lang = [_nav.item(r).text() for r in range(_nav.count())
+            if _nav.ouder(_nav.sleutel(r)) and _fm.horizontalAdvance(_nav.item(r).text()) * 1.08 > _ruimte]
+klopt(not _te_lang, f"the names of the sub-pages fit in the sidebar ({_te_lang})")
+klopt(len([r for r in range(_nav.count()) if not _nav.ouder(_nav.sleutel(r))]) <= 10,
+      "de zijbalk houdt hooguit 10 onderdelen")
 venster.close()
 
 # ------------------------------------------------------------------ 5. Kate en de geavanceerde weg

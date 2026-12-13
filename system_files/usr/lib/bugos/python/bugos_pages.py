@@ -9,13 +9,14 @@ import os
 import shutil
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor, QFont, QIcon, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
 )
 from PySide6.QtWidgets import (
-    QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QProgressBar, QPushButton,
-    QScrollArea, QVBoxLayout, QWidget,
+    QAbstractItemView, QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QListWidgetItem, QProgressBar, QPushButton, QScrollArea, QStyle, QStyledItemDelegate, QStyleOptionViewItem,
+    QVBoxLayout, QWidget,
 )
 
 import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app start
@@ -144,6 +145,52 @@ def kop_met_icoon(icoon: str, tint: str, titel_tekst: str, sub: str) -> QWidget:
 
 VELD_HOOGTE = 32        # a search or input field (redesign 2026-12)
 ZIJBALK_REGEL = 34      # a row in the sidebar (redesign 2026-12)
+ZIJBALK_DEEL = 30       # a sub-page row under its section in the sidebar (Settings, 2026-12)
+ZIJBALK_PIJL = 14       # the small chevron on the right of a section that has sub-pages
+
+# Data on the rows of a sidebar with sub-pages (UserRole itself holds the key of the row).
+_OUDER = Qt.ItemDataRole.UserRole + 1        # a sub-page row: the key of its section
+_DELEN = Qt.ItemDataRole.UserRole + 2        # a section row: the keys of its sub-pages
+_OPEN_ICOON = Qt.ItemDataRole.UserRole + 3   # a section row: its icon in the text colour, for when it is open
+
+
+def _leeg_icoon(maat: int) -> QIcon:
+    """A transparent icon: a sub-page row has no icon of its own, but its text lines up with the text of its
+    section above it."""
+    pm = QPixmap(maat, maat)
+    pm.fill(Qt.GlobalColor.transparent)
+    return QIcon(pm)
+
+
+class _ZijbalkTekenaar(QStyledItemDelegate):
+    """Draws the rows of a sidebar with sub-pages. The colours come from the style sheet (bugos_ui: hover and the
+    chosen row on the calm grey 'knop'); this adds what a style sheet cannot do: the chosen row is bold (Qt ignores
+    font-weight on an ::item), the section of the open sub-page is marked (bold, ':checked' in the style sheet: the
+    full text colour, without the grey tile), and a section with sub-pages has a small chevron on the right (down when
+    open)."""
+
+    def paint(self, painter, option, index) -> None:
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        lijst = self.parent()
+        delen = index.data(_DELEN)
+        open_ = bool(delen) and index.data(Qt.ItemDataRole.UserRole) == getattr(lijst, "open_groep", "")
+        if open_:
+            opt.state |= QStyle.StateFlag.State_On
+            ic = index.data(_OPEN_ICOON)
+            if isinstance(ic, QIcon):
+                opt.icon = ic
+        if open_ or opt.state & QStyle.StateFlag.State_Selected:
+            vet = QFont(opt.font)
+            vet.setWeight(QFont.Weight.DemiBold)
+            opt.font = vet
+        stijl = opt.widget.style() if opt.widget is not None else QApplication.style()
+        stijl.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
+        if delen:
+            maat = bugos_ui.px(ZIJBALK_PIJL)
+            r = opt.rect
+            plek = QRect(r.right() - maat - 10, r.top() + (r.height() - maat) // 2, maat, maat)
+            lijn_icoon("onder" if open_ else "rechts", "tekst3", maat, gekozen=None).paint(painter, plek)
 
 
 class Zoekveld(QLineEdit):
@@ -156,7 +203,11 @@ class Zoekveld(QLineEdit):
 
 
 class Zijbalk(QListWidget):
-    """Navigatie aan de linkerkant (zoals bij Instellingen in Windows)."""
+    """Navigatie aan de linkerkant (zoals bij Instellingen in Windows).
+
+    Sub-pages (Settings, 2026-12): voeg_deel() puts a page under a section. Only the sub-pages of the open section
+    show, indented under it (zet_open); a click on a section opens its first sub-page, and the arrow keys walk over
+    the sub-pages (moveCursor). Without sub-pages the sidebar works as it always did."""
 
     # Je klikt op het onderdeel dat al gekozen is. (currentRowChanged komt dan niet: er verandert niets.) Instellingen
     # kijkt dan opnieuw hoe het ervoor staat, zoals je zou verwachten (B-07: de kabel bleef 'Verbonden' zeggen).
@@ -166,6 +217,8 @@ class Zijbalk(QListWidget):
         super().__init__()
         self.setObjectName("zijbalk")
         self._was_gekozen = -1
+        self.open_groep = ""   # the section whose sub-pages show
+        self._delen: dict[str, list[str]] = {}   # section key -> keys of its sub-pages, in order
         self.setIconSize(QSize(18, 18))
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
@@ -175,8 +228,84 @@ class Zijbalk(QListWidget):
         it = QListWidgetItem(ic, tekst)
         it.setData(Qt.ItemDataRole.UserRole, sleutel)
         it.setSizeHint(QSize(0, bugos_ui.px(ZIJBALK_REGEL)))   # groeit mee met grote letters
+        if icoon_naam.startswith("lijn:"):
+            it.setData(_OPEN_ICOON, lijn_icoon(icoon_naam[5:], "tekst", gekozen="tekst"))
         self.addItem(it)
         return it
+
+    # ------------------------------------------------------------------------------------- sub-pages ---
+    def voeg_deel(self, tekst: str, sleutel: str, ouder: str) -> QListWidgetItem:
+        """A sub-page under the section 'ouder' (add it right after that section and its earlier sub-pages)."""
+        if not self._delen:
+            self.setItemDelegate(_ZijbalkTekenaar(self))
+        self._delen.setdefault(ouder, []).append(sleutel)
+        sectie_ = self._item(ouder)
+        if sectie_ is not None:
+            sectie_.setData(_DELEN, list(self._delen[ouder]))
+        it = QListWidgetItem(_leeg_icoon(self.iconSize().width()), tekst)
+        it.setData(Qt.ItemDataRole.UserRole, sleutel)
+        it.setData(_OUDER, ouder)
+        it.setSizeHint(QSize(0, bugos_ui.px(ZIJBALK_DEEL)))
+        self.addItem(it)
+        it.setHidden(ouder != self.open_groep)
+        return it
+
+    def delen(self, sleutel: str) -> list[str]:
+        """The sub-pages of this section (empty: a page of its own, or a sub-page)."""
+        return list(self._delen.get(sleutel, []))
+
+    def ouder(self, sleutel: str) -> str:
+        """The section of this sub-page ('' for a row that is not a sub-page)."""
+        it = self._item(sleutel)
+        return (it.data(_OUDER) or "") if it is not None else ""
+
+    def zichtbare_delen(self) -> list[str]:
+        """The sub-pages that show now, top to bottom."""
+        return [self.sleutel(r) for r in range(self.count())
+                if self.item(r).data(_OUDER) and not self.item(r).isHidden()]
+
+    def zet_open(self, groep: str) -> None:
+        """Show the sub-pages of this section under it, and fold away those of every other section."""
+        if not self._delen:
+            return
+        self.open_groep = groep
+        for r in range(self.count()):
+            it = self.item(r)
+            ouder = it.data(_OUDER)
+            if ouder:
+                it.setHidden(ouder != groep)
+        self.viewport().update()
+
+    def _item(self, sleutel: str) -> QListWidgetItem | None:
+        for r in range(self.count()):
+            if self.sleutel(r) == sleutel:
+                return self.item(r)
+        return None
+
+    def _doel(self, rij: int, laatste: bool = False) -> int:
+        """The row a click or an arrow key on this row really opens: a section with sub-pages opens its first one
+        (or its last one, coming from below)."""
+        delen = self._delen.get(self.sleutel(rij))
+        if not delen:
+            return rij
+        it = self._item(delen[-1] if laatste else delen[0])
+        return self.row(it) if it is not None else rij
+
+    def moveCursor(self, actie, mods):  # noqa: N802
+        """Up and down walk over the pages: a section with sub-pages is never a stop of its own. Down onto a section
+        goes to its first sub-page; up onto one to its last; up from a first sub-page passes its own section."""
+        doel = super().moveCursor(actie, mods)
+        if not self._delen or not doel.isValid():
+            return doel
+        knop = QAbstractItemView.CursorAction
+        omhoog = actie in (knop.MoveUp, knop.MovePrevious, knop.MovePageUp, knop.MoveEnd)
+        rij, nu = doel.row(), self.currentRow()
+        if omhoog and nu >= 0 and self.sleutel(rij) == self.ouder(self.sleutel(nu)):
+            boven = next((r for r in range(rij - 1, -1, -1) if not self.item(r).isHidden()), -1)
+            if boven < 0:
+                return self.currentIndex()
+            rij = boven
+        return self.model().index(self._doel(rij, laatste=omhoog), 0)
 
     def voeg_kop(self, tekst: str) -> QListWidgetItem:
         """Een klein kopje (niet aan te klikken), bijvoorbeeld 'USB-STICKS'."""
@@ -202,7 +331,20 @@ class Zijbalk(QListWidget):
         # Vóór de klik: was dit onderdeel al gekozen? (Na de klik is hij dat altijd.)
         rij = self.indexAt(e.position().toPoint()).row()
         self._was_gekozen = rij if rij >= 0 and rij == self.currentRow() else -1
+        if self._delen and e.button() == Qt.MouseButton.LeftButton:
+            # With sub-pages the rows move when a section opens or folds: choose exactly the row that was clicked
+            # (a section: its first sub-page), not what Qt's drag selection finds under the mouse afterwards.
+            if rij >= 0:
+                self.setCurrentRow(self._doel(rij))
+            e.accept()
+            return
         super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        if self._delen and e.buttons() != Qt.MouseButton.NoButton:
+            e.accept()   # no drag selection: the row under a held button may have moved there just now
+            return
+        super().mouseMoveEvent(e)
 
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802
         super().mouseReleaseEvent(e)
@@ -218,7 +360,7 @@ class Zijbalk(QListWidget):
     def kies(self, sleutel: str) -> None:
         for rij in range(self.count()):
             if self.sleutel(rij) == sleutel:
-                self.setCurrentRow(rij)
+                self.setCurrentRow(self._doel(rij))   # a section with sub-pages: its first sub-page
                 return
 
 

@@ -326,6 +326,9 @@ QComboBox QAbstractItemView {{ background: {k['vlak']}; border: 1px solid {k['ra
 /* Sidebar: calm and neutral. The chosen item is bold on a soft surface, not red (redesign 2026-12). */
 QListWidget#zijbalk {{ background: transparent; border: none; outline: 0; font-size: 13px; }}
 QListWidget#zijbalk::item {{ padding: 7px 10px; border-radius: 8px; margin: 1px 0; color: {k['tekst2']}; }}
+/* A section whose sub-page is open (Settings): the text colour, without the tile. (Qt ignores font-weight on an
+   ::item: the sidebar's painter in bugos_pages makes it and the chosen row bold.) */
+QListWidget#zijbalk::item:checked {{ color: {k['tekst']}; }}
 QListWidget#zijbalk::item:hover {{ background: {k['knop']}; color: {k['tekst']}; }}
 QListWidget#zijbalk::item:selected {{ background: {k['knop']}; color: {k['tekst']}; font-weight: 600; }}
 QWidget#zijkant {{ background: {k['zijbalk']}; border: none; }}

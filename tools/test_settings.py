@@ -217,11 +217,137 @@ gevonden = [r.titel.text() for r in venster.paginas["start"].zoek_kaart.findChil
 klopt(venster.stapel.currentWidget() is venster.paginas["start"] and "Bluetooth" in gevonden and "Geluid" in gevonden,
       "zoeken: 'koptelefoon' vindt Bluetooth en Geluid")
 klopt(mod.Instellingen("schakelaars").stapel.currentWidget().sleutel == "updates", "oude naam 'schakelaars' werkt nog")
-klopt(venster.nav.count() <= 10, f"zijbalk: hooguit 10 onderdelen (nu {venster.nav.count()}), zoals Windows 11")
+_secties = [venster.nav.sleutel(r) for r in range(venster.nav.count()) if not venster.nav.ouder(venster.nav.sleutel(r))]
+klopt(len(_secties) <= 10, f"zijbalk: hooguit 10 onderdelen (nu {len(_secties)}), zoals Windows 11")
 venster.ga_naar("bluetooth")
 app.processEvents()
-klopt(venster.huidige() == "bluetooth" and venster.nav.sleutel(venster.nav.currentRow()) == "apparaten",
-      "groepen: 'bluetooth' opent de groep Apparaten met het tabje Bluetooth")
+klopt(venster.huidige() == "bluetooth" and venster.huidige_groep() == "apparaten"
+      and venster.nav.sleutel(venster.nav.currentRow()) == "bluetooth",
+      "groepen: 'bluetooth' opens Devices > Bluetooth (its row under Devices in the sidebar)")
+
+# 7b. Sub-pages in the sidebar (2026-12): the pages of a section are not tabs at the top of the page any more, but
+# rows under the section in the sidebar, shown only while that section is open.
+from PySide6.QtCore import Qt as _Qt  # noqa: E402
+from PySide6.QtTest import QTest as _QTest  # noqa: E402
+
+_nav = venster.nav
+
+
+def _rijen() -> list[str]:
+    """The rows of the sidebar you see, top to bottom (a sub-page with '  ' in front)."""
+    return [("  " if _nav.ouder(_nav.sleutel(r)) else "") + _nav.sleutel(r) for r in range(_nav.count())
+            if not _nav.item(r).isHidden()]
+
+
+klopt(not hasattr(mod, "GroepPagina") and all(isinstance(venster.stapel.widget(i), mod.Blad)
+                                              for i in range(venster.stapel.count())),
+      "sub-pages: no page with tabs at the top any more; every page is a page of the window")
+_segmenten = [x for x in venster.findChildren(sys.modules["bugos_widgets"].Segment)
+              if not isinstance(x.parentWidget(), sys.modules["bugos_settings_taakbalk"].OptieKaart)]
+klopt(not _segmenten, f"sub-pages: no segmented choice between pages anywhere in Settings ({len(_segmenten)})")
+klopt([(g.sleutel, _nav.delen(g.sleutel)) for g in mod.GROEPEN if len(g.paginas) > 1]
+      == [("apparaten", ["bluetooth", "printers", "muis"]), ("geluid-groep", ["geluid", "meldingen"]),
+          ("beeld", ["scherm", "uiterlijk", "taakbalk"]), ("account", ["inloggen", "tijd", "toetsenbord", "privacy"]),
+          ("apps", ["mijnapps", "programmas", "spelen"]),
+          ("systeem", ["updates", "updatedetails", "opstarten", "over", "geavanceerd"])],
+      "sub-pages: every section with several pages has them as sub-pages (Taskbar and Update details too)")
+venster.ga_naar("printers")
+app.processEvents()
+_r = _rijen()
+klopt(_r[_r.index("apparaten") + 1:_r.index("apparaten") + 4] == ["  bluetooth", "  printers", "  muis"]
+      and sum(x.startswith("  ") for x in _r) == 3 and _nav.open_groep == "apparaten",
+      f"sub-pages: only the sub-pages of the open section show, right under it ({_r})")
+klopt(_nav.sleutel(_nav.currentRow()) == "printers" and _nav.currentItem().isSelected(),
+      "sub-pages: the open sub-page is the chosen row of the sidebar")
+venster.ga_naar("wifi")
+app.processEvents()
+klopt(not any(x.startswith("  ") for x in _rijen()) and _nav.open_groep == "",
+      f"sub-pages: another page folds the sub-pages away ({_rijen()})")
+venster.ga_naar("beeld")
+app.processEvents()
+klopt(venster.huidige() == "scherm" and _nav.zichtbare_delen() == ["scherm", "uiterlijk", "taakbalk"],
+      f"sub-pages: the key of a section opens its first sub-page ({venster.huidige()})")
+# A click on a section opens its first sub-page (also when another sub-page of it is open).
+venster.show()
+venster.ga_naar("toetsenbord")
+app.processEvents()
+
+
+def _klik_rij(sleutel: str) -> None:
+    rij = next(r for r in range(_nav.count()) if _nav.sleutel(r) == sleutel)
+    _nav.scrollToItem(_nav.item(rij))
+    _QTest.mouseClick(_nav.viewport(), _Qt.MouseButton.LeftButton, pos=_nav.visualItemRect(_nav.item(rij)).center())
+    app.processEvents()
+
+
+_klik_rij("account")
+klopt(venster.huidige() == "inloggen", f"sub-pages: a click on the section opens its first sub-page ({venster.huidige()})")
+_klik_rij("systeem")
+klopt(venster.huidige() == "updates" and _nav.zichtbare_delen()[:2] == ["updates", "updatedetails"],
+      f"sub-pages: a click on another section opens it, with its sub-pages ({venster.huidige()})")
+_klik_rij("over")
+klopt(venster.huidige() == "over", f"sub-pages: a click on a sub-page opens it ({venster.huidige()})")
+# The arrow keys walk over the pages: a section is never a stop of its own.
+venster.ga_naar("wifi")
+app.processEvents()
+_nav.setFocus()
+_stappen = []
+for _toets in [_Qt.Key.Key_Down] * 5 + [_Qt.Key.Key_Up] * 2:
+    _QTest.keyClick(_nav, _toets)
+    app.processEvents()
+    _stappen.append(venster.huidige())
+klopt(_stappen == ["bluetooth", "printers", "muis", "geluid", "meldingen", "geluid", "muis"],
+      f"sub-pages: down and up walk over the sub-pages; up from a first sub-page goes to the last one above ({_stappen})")
+_QTest.keyClick(_nav, _Qt.Key.Key_Up)
+_QTest.keyClick(_nav, _Qt.Key.Key_Up)
+_QTest.keyClick(_nav, _Qt.Key.Key_Up)
+app.processEvents()
+klopt(venster.huidige() == "wifi" and _nav.zichtbare_delen() == [], f"sub-pages: up from Bluetooth goes to Wi-Fi ({venster.huidige()})")
+# Back goes to the sub-page you came from.
+venster.ga_naar("tijd")
+app.processEvents()
+venster.ga_naar("over")
+app.processEvents()
+venster.terug()
+app.processEvents()
+klopt(venster.huidige() == "tijd" and _nav.sleutel(_nav.currentRow()) == "tijd" and _nav.open_groep == "account",
+      f"sub-pages: Back opens the sub-page you came from, under its section ({venster.huidige()})")
+# Deep links: 'bugos-settings <page>', a second start, a KDE module and the old names land on the right sub-page.
+for _arg, _doel in (("taakbalk", "taakbalk"), ("updatedetails", "updatedetails"), ("privacy", "privacy"),
+                    ("meldingen", "meldingen"), ("apparaten", "bluetooth"), ("schakelaars", "updates")):
+    _v = mod.Instellingen(mod.begin_pagina(["-qwindowgeometry", "1180x740+0+0", _arg]))
+    klopt(_v.huidige() == _doel and _v.nav.sleutel(_v.nav.currentRow()) == _doel
+          and _v.nav.open_groep == mod.GROEP_VAN[_doel].sleutel and _v.open_blad() is _v.paginas[_doel],
+          f"deep link: 'bugos-settings {_arg}' opens {mod.GROEP_VAN[_doel].en} > {_v.paginas[_doel].naam()} "
+          f"({_v.huidige()}, open: {_v.nav.open_groep})")
+    _v.close()
+    _v.deleteLater()
+venster.tweede_start(["updatedetails"])
+app.processEvents()
+klopt(venster.huidige() == "updatedetails" and _nav.zichtbare_delen()[1] == "updatedetails",
+      f"deep link: a second start with 'updatedetails' opens Updates and system > Update details ({venster.huidige()})")
+klopt(mod.kde_module_args(["--kde-module", "kcm_kscreen"]) == ["scherm"],
+      "deep link: the KDE display module becomes the page 'scherm'")
+venster.paginas["updates"].zorg_gebouwd()
+venster.ga_naar("updates")
+app.processEvents()
+venster.ga_naar("updatedetails")   # what the row 'Update details' on Updates does
+app.processEvents()
+klopt(venster.huidige() == "updatedetails" and _nav.sleutel(_nav.currentRow()) == "updatedetails",
+      "Update details: the row on Updates opens it as the sub-page under Updates")
+# Search: a word that is only on a sub-page finds that sub-page, and the result opens it in the sidebar.
+venster.zoekveld.setText("pakketten")
+app.processEvents()
+_res = [r for r in venster.paginas["start"].zoek_kaart.findChildren(mod.Rij) if r.isVisibleTo(venster)]
+_upd = next((r for r in _res if r.titel.text() == venster.paginas["updatedetails"].naam()), None)
+klopt(_upd is not None, f"search: 'pakketten' finds Update details ({[r.titel.text() for r in _res]})")
+if _upd is not None:
+    _upd.geklikt.emit()
+    app.processEvents()
+    klopt(venster.huidige() == "updatedetails" and _nav.open_groep == "systeem",
+          f"search: the result opens Updates and system > Update details ({venster.huidige()})")
+venster.zoekveld.setText("")
+app.processEvents()
 klopt(mod.begin_pagina(["-qwindowgeometry", "1180x740+0+0", "wifi"]) == "wifi" and mod.begin_pagina([]) == "start",
       "startpagina: het woord 'wifi' wordt gevonden, ook na Qt-opties")
 # B-23 (VM-test): Instellingen staat open op Geluid, je klikt op het tandwiel van het snelmenu. Dat stuurt nu
@@ -260,7 +386,8 @@ klopt(_namen[:3] == ["Firefox", "LibreOffice", "VLC"] and "Spotify" in _namen
       and set(apps_p.knoppen) == set(bugos_settings_apps.VOORBEELD_APPS)
       and all(k.text() == "Verwijderen" for k in apps_p.knoppen.values()),
       f"apps-pagina: de apps in de volgorde van de Winkel, elk met Verwijderen ({_namen})")
-klopt(venster.nav.sleutel(venster.nav.currentRow()) == "apps", "apps-pagina: staat onder Apps en gamen")
+klopt(venster.huidige_groep() == "apps" and venster.nav.ouder("mijnapps") == "apps",
+      "apps-pagina: staat onder Apps en gamen")
 _echt_exec = bugos_shell.VraagDialoog.exec
 _vragen: list = []
 bugos_shell.VraagDialoog.exec = lambda self: (_vragen.append((self.kop.text(), self.standaard)),

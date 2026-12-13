@@ -154,7 +154,7 @@ class StijlPlaatje(QPushButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(naam)
         self.setToolTip(naam)
-        self.setMinimumSize(px(96), px(84))
+        self.setMinimumSize(px(88), px(84))   # three side by side fit on half a 1280 px screen (B-02)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     def sizeHint(self) -> QSize:  # noqa: N802
@@ -219,7 +219,6 @@ class TaakbalkPagina(Schakelaars, Blad):
     uitleg_en = "How the bar at the bottom of your screen looks, and what is on it."
     zoekwoorden = ("taakbalk balk zwevend vast dock verbergen klok seconden zoeken startmenu snelmenu vastzetten "
                    "taskbar bar floating fixed dock auto hide clock seconds search start menu quick menu pin panel")
-    onder = "uiterlijk"   # a sub page: the group header keeps 'Appearance' chosen
 
     def bouw(self) -> None:
         self.kaarten: dict[str, OptieKaart] = {}
