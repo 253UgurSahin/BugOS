@@ -1,0 +1,1013 @@
+"""BugOS Task Manager: the advanced views, like Windows 11 Task Manager.
+
+- Processes: everything that runs, grouped (Apps, Background processes, BugOS and system), each program with its own
+  processes under it; sortable columns Processor, Memory and Disk, busy cells shaded (heat map), a search box and a
+  right-click menu: End task, End process tree, Open file location, Properties, Set priority, Go to details.
+- App history: processor time and disk use per program.
+- Users: per person signed in, how much they use.
+- Services: the systemd services of the computer and of your own session, with Start, Stop and Restart.
+
+Network and graphics card use per process are not shown: Linux does not keep those per process without extra tools,
+and BugOS does not guess them. Disk use per process is only visible for your own processes (/proc/<pid>/io).
+
+The same rules as the simple view: what is part of BugOS (or of the computer itself) or not yours cannot be ended
+here, and every action that can lose work asks first. The window (bugos-task-manager) mixes AdvancedPages in.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+import bugos_tasks as bt
+from bugos_tasks_ui import (
+    HEAT_ROLE, REGEL_ROL, SORTEER_ROL, TOTAAL, HeatDelegate, app_icoon, heat, procent_tekst, rate_text,
+)
+from bugos_shell import als_dialoog
+from bugos_ui import K, Knop, Pagina, Segment, Zoekveld, label, px, start, t, vraag_ja
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyModel, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QKeySequence, QShortcut, QStandardItem, QStandardItemModel
+from PySide6.QtWidgets import (
+    QAbstractItemView, QApplication, QDialog, QGridLayout, QHBoxLayout, QHeaderView, QMenu, QTreeView, QVBoxLayout,
+    QWidget,
+)
+
+TAAK_ROLE = int(Qt.ItemDataRole.UserRole) + 4      # the bt.Taak of a program row
+GROUP_ROLE = int(Qt.ItemDataRole.UserRole) + 5     # the order of a group row (0, 1, 2); None for other rows
+KEY_ROLE = int(Qt.ItemDataRole.UserRole) + 6       # what identifies a row (program key or (pid, start))
+
+# The three groups on the Processes page, in this order.
+GROUPS = ("app", "background", "system")
+
+
+def group_of(taak: bt.Taak) -> str:
+    """Apps (programs you opened), background processes (yours, without a window) or BugOS and system parts."""
+    if taak.soort == "app":
+        return "app"
+    return "system" if taak.beschermd or taak.soort == "systeem" or not taak.eigen else "background"
+
+
+def group_name(groep: str, n: int) -> str:
+    if groep == "app":
+        return t(f"Apps ({n})", f"Apps ({n})")
+    if groep == "background":
+        return t(f"Achtergrondprocessen ({n})", f"Background processes ({n})")
+    return t(f"BugOS en systeem ({n})", f"BugOS and system processes ({n})")
+
+
+def duration_text(seconden: float) -> str:
+    """0:04:12 (hours:minutes:seconds), like App history in Windows."""
+    s = int(seconden)
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
+
+
+def protected_reason(eigen: bool) -> str:
+    return (t("Dit hoort bij BugOS of bij de computer zelf. Dat kun je hier niet beëindigen.",
+              "This is part of BugOS or of the computer itself. You cannot end it here.") if eigen
+            else t("Dit is niet van jou. Dat kun je hier niet beëindigen.", "This is not yours. You cannot end it here."))
+
+
+# ================================================================ Processes ===
+
+def _status_text(beschermd: bool, eigen: bool, staat: str) -> str:
+    if beschermd and eigen:
+        return t("Hoort bij BugOS", "Part of BugOS")
+    if not eigen:
+        return t("Niet van jou", "Not yours")
+    if staat in ("T", "t"):
+        return t("Gepauzeerd", "Paused")
+    return ""
+
+
+class ProcessTreeModel(QStandardItemModel):
+    """The Processes tree: group rows, program rows, and the processes of a program under it. Updated in place on
+    every measurement (keyed by program and by process number plus start time), so the choice and what you opened
+    stay where they are."""
+
+    COLUMNS = 5   # Name, Status, Processor, Memory, Disk
+
+    def __init__(self):
+        super().__init__()
+        self.setHorizontalHeaderLabels([t("Naam", "Name"), t("Status", "Status"), t("Processor", "Processor"),
+                                        t("Geheugen", "Memory"), t("Schijf", "Disk")])
+        self.groepen: dict[str, QStandardItem] = {}
+        self.taken: dict[str, list[QStandardItem]] = {}             # program key -> its row
+        self.groep_van: dict[str, str] = {}                          # program key -> group
+        self.processen: dict[str, dict[tuple[int, int], list[QStandardItem]]] = {}
+        for i, groep in enumerate(GROUPS):
+            rij = self._rij()
+            rij[0].setData(i, GROUP_ROLE)
+            rij[0].setData(i, SORTEER_ROL)
+            rij[0].setData(groep, KEY_ROLE)
+            f = rij[0].font()
+            f.setBold(True)
+            rij[0].setFont(f)
+            self.appendRow(rij)
+            self.groepen[groep] = rij[0]
+
+    def _rij(self) -> list[QStandardItem]:
+        rij = [QStandardItem() for _ in range(self.COLUMNS)]
+        for i, item in enumerate(rij):
+            item.setEditable(False)
+            if i >= 2:
+                item.setData(int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
+                             Qt.ItemDataRole.TextAlignmentRole)
+        return rij
+
+    @staticmethod
+    def _zet(item: QStandardItem, waarde, rol) -> None:
+        if item.data(rol) != waarde:
+            item.setData(waarde, rol)
+
+    def _vul(self, rij: list[QStandardItem], naam: str, status: str, cpu: float, geheugen: int, disk: float,
+             grijs: bool, tip: str) -> None:
+        teksten = (naam, status, procent_tekst(cpu), bt.maat(geheugen), rate_text(disk))
+        sorteer = (naam.lower(), status.lower(), cpu, geheugen, disk)
+        warmte = (None, None, heat("cpu", cpu), heat("memory", geheugen), heat("disk", disk))
+        voorgrond = QColor(K["tekst2"]) if grijs else None
+        for item, tekst, s, w in zip(rij, teksten, sorteer, warmte):
+            self._zet(item, tekst, Qt.ItemDataRole.DisplayRole)
+            self._zet(item, s, SORTEER_ROL)
+            self._zet(item, w, HEAT_ROLE)
+            self._zet(item, tip, Qt.ItemDataRole.ToolTipRole)
+            if voorgrond is None:
+                if item.data(Qt.ItemDataRole.ForegroundRole) is not None:
+                    item.setData(None, Qt.ItemDataRole.ForegroundRole)
+            elif item.data(Qt.ItemDataRole.ForegroundRole) != voorgrond:
+                item.setData(voorgrond, Qt.ItemDataRole.ForegroundRole)
+
+    @staticmethod
+    def _weg(item: QStandardItem) -> None:
+        ouder = item.parent()
+        if ouder is None:
+            ouder = item.model().invisibleRootItem()
+        ouder.removeRow(item.row())
+
+    def update(self, taken: list[bt.Taak], regels: list[bt.ProcesRegel]) -> None:
+        regel_van = {r.pid: r for r in regels}
+        nu = {x.sleutel: x for x in taken}
+        # Programs that are gone, or moved to another group.
+        for sleutel in list(self.taken):
+            if sleutel not in nu or group_of(nu[sleutel]) != self.groep_van.get(sleutel):
+                self._weg(self.taken.pop(sleutel)[0])
+                self.processen.pop(sleutel, None)
+                self.groep_van.pop(sleutel, None)
+        tellers = dict.fromkeys(GROUPS, 0)
+        for taak in taken:
+            groep = group_of(taak)
+            tellers[groep] += 1
+            rij = self.taken.get(taak.sleutel)
+            if rij is None:
+                rij = self._rij()
+                rij[0].setIcon(app_icoon(taak.icoon, taak.soort))
+                rij[0].setData(taak.sleutel, KEY_ROLE)
+                self.groepen[groep].appendRow(rij)
+                self.taken[taak.sleutel] = rij
+                self.groep_van[taak.sleutel] = groep
+                self.processen[taak.sleutel] = {}
+            eigen_regels = [regel_van[p] for p in taak.pids if p in regel_van]
+            meer = len(taak.pids) > 1
+            naam = f"{taak.naam} ({len(taak.pids)})" if meer else taak.naam
+            tip = naam if not taak.beschermd else f"{naam} · {protected_reason(taak.eigen)}"
+            self._vul(rij, naam, _status_text(taak.beschermd, taak.eigen, taak.staat), taak.processor,
+                      taak.geheugen, taak.disk, taak.beschermd or not taak.eigen, tip)
+            rij[0].setData(taak, TAAK_ROLE)
+            rij[0].setData(eigen_regels[0] if len(eigen_regels) == 1 else None, REGEL_ROL)
+            # The processes under a program (only when there is more than one: one process is the program itself).
+            kinderen = self.processen[taak.sleutel]
+            gewenst = {(r.pid, r.start): r for r in eigen_regels} if meer else {}
+            for sleutel in [k for k in kinderen if k not in gewenst]:
+                self._weg(kinderen.pop(sleutel)[0])
+            for sleutel, r in gewenst.items():
+                kind = kinderen.get(sleutel)
+                if kind is None:
+                    kind = kinderen[sleutel] = self._rij()
+                    kind[0].setData(sleutel, KEY_ROLE)
+                    rij[0].appendRow(kind)
+                tip = f"{r.naam} · {r.pid}" + (f" · {protected_reason(r.eigen)}" if r.beschermd else "")
+                self._vul(kind, r.naam, _status_text(r.beschermd, r.eigen, r.staat), r.processor, r.geheugen,
+                          r.disk, r.beschermd, tip)
+                kind[0].setData(r, REGEL_ROL)
+                kind[0].setData(None, TAAK_ROLE)
+        for groep, item in self.groepen.items():
+            self._zet(item, group_name(groep, tellers[groep]), Qt.ItemDataRole.DisplayRole)
+
+
+class ProcessTreeFilter(QSortFilterProxyModel):
+    """Search (name, or the start of a process number) and sorting; the three groups always stay in their order."""
+
+    def __init__(self):
+        super().__init__()
+        self.zoek = ""
+        self.setSortRole(SORTEER_ROL)
+        self.setRecursiveFilteringEnabled(True)   # a program shows when one of its processes matches
+        self.setAutoAcceptChildRows(True)         # and a matching program shows all its processes
+        self.setDynamicSortFilter(False)          # sorted once after every update (not 1500 times)
+
+    def zet_zoek(self, tekst: str) -> None:
+        self.zoek = tekst.strip().lower()
+        self.invalidateFilter()
+
+    def filterAcceptsRow(self, rij: int, ouder) -> bool:  # noqa: N802
+        index = self.sourceModel().index(rij, 0, ouder)
+        if index.data(GROUP_ROLE) is not None:
+            return not self.zoek   # a group shows by itself only without a search (otherwise through its rows)
+        if not self.zoek:
+            return True
+        naam = (index.data(Qt.ItemDataRole.DisplayRole) or "").lower()
+        regel = index.data(REGEL_ROL)
+        return self.zoek in naam or (regel is not None and str(regel.pid).startswith(self.zoek))
+
+    def lessThan(self, links, rechts) -> bool:  # noqa: N802
+        a, b = links.data(GROUP_ROLE), rechts.data(GROUP_ROLE)
+        if a is not None and b is not None:
+            # Groups never move: whichever way the column sorts, Apps stays on top.
+            return a < b if self.sortOrder() == Qt.SortOrder.AscendingOrder else a > b
+        return super().lessThan(links, rechts)
+
+
+class ProcessTreeView(QTreeView):
+    """The tree on the Processes page."""
+
+    menu_gevraagd = Signal(object)   # the global position of a right-click (or the Menu key)
+
+    def __init__(self, model: QSortFilterProxyModel):
+        super().__init__()
+        self.setObjectName("processen")
+        self.setModel(model)
+        self.setUniformRowHeights(True)
+        self.setSortingEnabled(True)
+        self.sortByColumn(2, Qt.SortOrder.DescendingOrder)   # the busiest first, like Windows
+        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.setItemDelegate(HeatDelegate(self))
+        self.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.setAccessibleName(t("Processen", "Processes"))
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(lambda plek: self.menu_gevraagd.emit(self.viewport().mapToGlobal(plek)))
+        kop = self.header()
+        kop.setStretchLastSection(False)
+        kop.setSectionsMovable(False)
+        kop.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for kolom, breedte in ((1, 130), (2, 104), (3, 100), (4, 96)):
+            kop.setSectionResizeMode(kolom, QHeaderView.ResizeMode.Fixed)
+            kop.resizeSection(kolom, px(breedte))
+        self.setMinimumHeight(px(150))
+
+    def verberg_kolommen(self) -> None:
+        self.setColumnHidden(1, self.viewport().width() < px(560))
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self.verberg_kolommen()
+
+
+# ================================================================ simple tables (users, history, services) ===
+
+@dataclass
+class Column:
+    """One column of a RowsModel."""
+    titel: str
+    tekst: Callable
+    sorteer: Callable
+    rechts: bool = False
+    heat: Callable | None = None
+
+
+class RowsModel(QAbstractTableModel):
+    """A table of objects, updated in place (keyed by sleutel(object)), like ProcesModel."""
+
+    def __init__(self, kolommen: list[Column], sleutel: Callable, grijs: Callable | None = None,
+                 tip: Callable | None = None):
+        super().__init__()
+        self.kolommen, self.sleutel, self.grijs, self.tip = kolommen, sleutel, grijs, tip
+        self.rijen: list = []
+        self.icoon: Callable | None = None   # an icon for column 0
+
+    def rowCount(self, ouder=QModelIndex()) -> int:  # noqa: N802
+        return 0 if ouder.isValid() else len(self.rijen)
+
+    def columnCount(self, ouder=QModelIndex()) -> int:  # noqa: N802
+        return 0 if ouder.isValid() else len(self.kolommen)
+
+    def headerData(self, kolom, richting, rol=Qt.ItemDataRole.DisplayRole):  # noqa: N802
+        if richting != Qt.Orientation.Horizontal or not 0 <= kolom < len(self.kolommen):
+            return None
+        if rol == Qt.ItemDataRole.DisplayRole:
+            return self.kolommen[kolom].titel
+        if rol == Qt.ItemDataRole.TextAlignmentRole:
+            return int((Qt.AlignmentFlag.AlignRight if self.kolommen[kolom].rechts else Qt.AlignmentFlag.AlignLeft)
+                       | Qt.AlignmentFlag.AlignVCenter)
+        return None
+
+    def data(self, index, rol=Qt.ItemDataRole.DisplayRole):
+        if not index.isValid() or not 0 <= index.row() < len(self.rijen):
+            return None
+        rij, kolom = self.rijen[index.row()], self.kolommen[index.column()]
+        if rol == Qt.ItemDataRole.DisplayRole:
+            return kolom.tekst(rij)
+        if rol == SORTEER_ROL:
+            return kolom.sorteer(rij)
+        if rol == REGEL_ROL:
+            return rij
+        if rol == HEAT_ROLE and kolom.heat is not None:
+            return kolom.heat(rij)
+        if rol == Qt.ItemDataRole.TextAlignmentRole and kolom.rechts:
+            return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        if rol == Qt.ItemDataRole.ForegroundRole and self.grijs is not None and self.grijs(rij):
+            return QColor(K["tekst2"])
+        if rol == Qt.ItemDataRole.ToolTipRole and self.tip is not None:
+            return self.tip(rij)
+        if rol == Qt.ItemDataRole.DecorationRole and index.column() == 0 and self.icoon is not None:
+            return self.icoon(rij)
+        return None
+
+    def zet(self, rijen: list) -> None:
+        nieuw = {self.sleutel(r): r for r in rijen}
+        i = len(self.rijen) - 1
+        while i >= 0:
+            if self.sleutel(self.rijen[i]) in nieuw:
+                i -= 1
+                continue
+            eind = i
+            while i >= 0 and self.sleutel(self.rijen[i]) not in nieuw:
+                i -= 1
+            self.beginRemoveRows(QModelIndex(), i + 1, eind)
+            del self.rijen[i + 1:eind + 1]
+            self.endRemoveRows()
+        gezien = set()
+        for j, r in enumerate(self.rijen):
+            s = self.sleutel(r)
+            self.rijen[j] = nieuw[s]
+            gezien.add(s)
+        if self.rijen:
+            self.dataChanged.emit(self.index(0, 0), self.index(len(self.rijen) - 1, len(self.kolommen) - 1))
+        erbij = [r for s, r in nieuw.items() if s not in gezien]
+        if erbij:
+            self.beginInsertRows(QModelIndex(), len(self.rijen), len(self.rijen) + len(erbij) - 1)
+            self.rijen.extend(erbij)
+            self.endInsertRows()
+
+
+class RowsFilter(QSortFilterProxyModel):
+    """Search in the text of the chosen columns, and an extra test (which kind of service)."""
+
+    def __init__(self, kolommen: tuple[int, ...] = (0,)):
+        super().__init__()
+        self.zoek = ""
+        self.kolommen = kolommen
+        self.extra: Callable | None = None
+        self.setSortRole(SORTEER_ROL)
+        self.setSortCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self.setDynamicSortFilter(True)
+
+    def zet_zoek(self, tekst: str) -> None:
+        self.zoek = tekst.strip().lower()
+        self.invalidateFilter()
+
+    def filterAcceptsRow(self, rij: int, ouder) -> bool:  # noqa: N802
+        bron = self.sourceModel()
+        obj = bron.index(rij, 0, ouder).data(REGEL_ROL)
+        if self.extra is not None and obj is not None and not self.extra(obj):
+            return False
+        if not self.zoek:
+            return True
+        return any(self.zoek in str(bron.index(rij, k, ouder).data() or "").lower() for k in self.kolommen)
+
+
+class Table(QTreeView):
+    """A flat, sortable table in the Task Manager look."""
+
+    menu_gevraagd = Signal(object)
+
+    def __init__(self, model, breedtes: dict[int, int], naam: str, sorteer: tuple[int, Qt.SortOrder]):
+        super().__init__()
+        self.setObjectName("processen")
+        self.setModel(model)
+        self.setRootIsDecorated(False)
+        self.setUniformRowHeights(True)
+        self.setSortingEnabled(True)
+        self.sortByColumn(*sorteer)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.setItemDelegate(HeatDelegate(self))
+        self.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.setAccessibleName(naam)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(lambda plek: self.menu_gevraagd.emit(self.viewport().mapToGlobal(plek)))
+        kop = self.header()
+        kop.setStretchLastSection(False)
+        kop.setSectionsMovable(False)
+        for kolom in range(model.columnCount()):
+            if kolom in breedtes:
+                kop.setSectionResizeMode(kolom, QHeaderView.ResizeMode.Fixed)
+                kop.resizeSection(kolom, px(breedtes[kolom]))
+            else:
+                kop.setSectionResizeMode(kolom, QHeaderView.ResizeMode.Stretch)
+        self.setMinimumHeight(px(150))
+
+    def gekozen(self):
+        sel = self.selectionModel()
+        rijen = sel.selectedRows() if sel is not None else []
+        return rijen[0].data(REGEL_ROL) if rijen else None
+
+
+def users_model() -> RowsModel:
+    return RowsModel([
+        Column(t("Gebruiker", "User"), lambda u: f"{u.naam}" + (f" ({u.volle_naam})" if u.volle_naam else "")
+               + (t(" · jij", " · you") if u.jij else ""), lambda u: u.naam.lower()),
+        Column(t("Processen", "Processes"), lambda u: str(u.processen), lambda u: u.processen, True),
+        Column(t("Processor", "Processor"), lambda u: procent_tekst(u.processor), lambda u: u.processor, True,
+               lambda u: heat("cpu", u.processor)),
+        Column(t("Geheugen", "Memory"), lambda u: bt.maat(u.geheugen), lambda u: u.geheugen, True,
+               lambda u: heat("memory", u.geheugen)),
+        Column(t("Schijf", "Disk"), lambda u: rate_text(u.disk) if u.jij else "–", lambda u: u.disk, True,
+               lambda u: heat("disk", u.disk)),
+    ], lambda u: u.uid)
+
+
+def history_model() -> RowsModel:
+    model = RowsModel([
+        Column(t("Naam", "Name"), lambda h: h.naam, lambda h: h.naam.lower()),
+        Column(t("Processortijd", "CPU time"), lambda h: duration_text(h.cpu_time), lambda h: h.cpu_time, True,
+               lambda h: min(h.cpu_time / 3600, 1.0)),
+        Column(t("Schijf (gelezen en geschreven)", "Disk (read and written)"), lambda h: bt.maat(h.disk_total),
+               lambda h: h.disk_total, True, lambda h: min(h.disk_total / 5e9, 1.0)),
+        Column(t("Nu", "Now"), lambda h: t("Draait", "Running") if h.running else t("Gesloten", "Closed"),
+               lambda h: h.running),
+    ], lambda h: h.sleutel, grijs=lambda h: not h.running)
+    model.icoon = lambda h: app_icoon(h.icoon, "app")
+    return model
+
+
+def services_model() -> RowsModel:
+    return RowsModel([
+        Column(t("Naam", "Name"), lambda d: d.name.removesuffix(".service"), lambda d: d.name.lower()),
+        Column(t("Beschrijving", "Description"), lambda d: d.description, lambda d: d.description.lower()),
+        Column(t("Status", "Status"), bt.service_state_text, lambda d: (not bt.service_running(d), d.active)),
+        Column(t("Opstarten", "Startup type"), bt.service_startup_text, lambda d: d.enabled),
+        Column(t("Soort", "Type"), lambda d: t("Gebruiker", "User") if d.user else t("Systeem", "System"),
+               lambda d: d.user),
+    ], lambda d: (d.user, d.name), grijs=lambda d: d.protected,
+        tip=lambda d: d.name + (" · " + t("Hoort bij BugOS of de computer zelf: hier niet te starten of te stoppen.",
+                                          "Part of BugOS or the computer itself: cannot be started or stopped here.")
+                                if d.protected else ""))
+
+
+def sample_services() -> list[bt.Service]:
+    """A few services for the sample mode (screenshots): nothing is asked of systemctl."""
+    return [bt.Service("NetworkManager.service", "Network Manager", "loaded", "active", "running", False, "enabled"),
+            bt.Service("cups.service", "CUPS Scheduler", "loaded", "active", "running", False, "enabled"),
+            bt.Service("bluetooth.service", "Bluetooth service", "loaded", "active", "running", False, "enabled"),
+            bt.Service("sshd.service", "OpenSSH server daemon", "loaded", "inactive", "dead", False, "disabled"),
+            bt.Service("systemd-journald.service", "Journal Service", "loaded", "active", "running", False, "static",
+                       True),
+            bt.Service("syncthing.service", "Syncthing", "loaded", "active", "running", True, "enabled"),
+            bt.Service("pipewire.service", "PipeWire Multimedia Service", "loaded", "active", "running", True,
+                       "enabled", True)]
+
+
+# ================================================================ the window's part ===
+
+class AdvancedPages:
+    """The pages and actions of the advanced view, mixed into the Task Manager window (Taakbeheer). Uses from the
+    window: laatste (the last measurement), draad.voorbeeld, op_achtergrond, ga_naar, sluiten, beeindig_regel,
+    sluit_vensters, tabel/proces_filter/details_zoek (the Details page)."""
+
+    # ------------------------------------------------------------ Processes
+    def maak_processen(self) -> Pagina:
+        p = Pagina("", t("Alles wat er draait, per programma. Rechtsklik op een regel voor meer. Hoe drukker, hoe "
+                         "donkerder het vakje.", "Everything that is running, per program. Right-click a row for more. "
+                         "The busier, the darker the cell."), breedte=1600)
+        p.lay.setContentsMargins(28, 16, 28, 24)
+        self.processen_pagina = p
+        rij = QHBoxLayout()
+        rij.setSpacing(12)
+        self.processen_zoek = Zoekveld(t("Zoeken", "Search"))
+        self.processen_zoek.setToolTip(t("Zoek op naam of nummer", "Search by name or number"))
+        self.processen_zoek.setAccessibleName(t("Zoek een proces op naam of nummer",
+                                                "Search a process by name or number"))
+        self.processen_zoek.setMaximumWidth(px(320))
+        rij.addWidget(self.processen_zoek, 1)
+        rij.addStretch(0)
+        self.k_taak_beeindigen = Knop(t("Taak beëindigen", "End task"), "rand", "lijn:kruis")
+        self.k_taak_beeindigen.setEnabled(False)
+        self.k_taak_beeindigen.clicked.connect(lambda _c=False: self.beeindig_keuze())
+        rij.addWidget(self.k_taak_beeindigen)
+        p.lay.addLayout(rij)
+        self.boom_model = ProcessTreeModel()
+        self.boom_filter = ProcessTreeFilter()
+        self.boom_filter.setSourceModel(self.boom_model)
+        self.boom = ProcessTreeView(self.boom_filter)
+        for i in range(self.boom_filter.rowCount()):
+            self.boom.expand(self.boom_filter.index(i, 0))
+        p.lay.addWidget(self.boom, 1)
+        self.processen_zoek.textChanged.connect(self._zoek_processen)
+        self.boom.menu_gevraagd.connect(self.processen_menu)
+        self.boom.selectionModel().selectionChanged.connect(lambda *_: self._keuze_processen())
+        weg = QShortcut(QKeySequence(QKeySequence.StandardKey.Delete), self.boom)
+        weg.setContext(Qt.ShortcutContext.WidgetShortcut)
+        weg.activated.connect(self.beeindig_keuze)
+        menu = QShortcut(QKeySequence("Shift+F10"), self.boom)
+        menu.setContext(Qt.ShortcutContext.WidgetShortcut)
+        menu.activated.connect(self._menu_toets)
+        p.ververs = self.vul_processen
+        return p
+
+    def _zoek_processen(self, tekst: str) -> None:
+        self.boom_filter.zet_zoek(tekst)
+        if tekst.strip():
+            self.boom.expandAll()
+        else:
+            for i in range(self.boom_filter.rowCount()):
+                self.boom.expand(self.boom_filter.index(i, 0))
+
+    def vul_processen(self) -> None:
+        if self.laatste is None:
+            return
+        self.boom_model.update(self.laatste.get("taken", []), self.laatste.get("processen", []))
+        kolom = self.boom.header().sortIndicatorSection()
+        self.boom_filter.sort(kolom, self.boom.header().sortIndicatorOrder())
+        for i in range(self.boom_filter.rowCount()):
+            groep = self.boom_filter.index(i, 0)
+            if groep.data(KEY_ROLE) not in getattr(self, "_dicht", set()):
+                self.boom.expand(groep)
+        self._keuze_processen()
+
+    def keuze_processen(self) -> tuple[bt.Taak | None, bt.ProcesRegel | None]:
+        """What is chosen on the Processes page: (program, process). A program with one process gives both."""
+        sel = self.boom.selectionModel()
+        rijen = sel.selectedRows() if sel is not None else []
+        if not rijen:
+            return None, None
+        return rijen[0].data(TAAK_ROLE), rijen[0].data(REGEL_ROL)
+
+    def _keuze_processen(self) -> None:
+        taak, regel = self.keuze_processen()
+        mag = (taak is not None and not taak.beschermd and taak.eigen) or (
+            taak is None and regel is not None and not regel.beschermd)
+        self.k_taak_beeindigen.setEnabled(mag)
+        if taak is not None and (taak.beschermd or not taak.eigen):
+            self.k_taak_beeindigen.setToolTip(protected_reason(taak.eigen))
+        elif regel is not None and regel.beschermd:
+            self.k_taak_beeindigen.setToolTip(protected_reason(regel.eigen))
+        else:
+            self.k_taak_beeindigen.setToolTip("")
+
+    def _menu_toets(self) -> None:
+        rect = self.boom.visualRect(self.boom.currentIndex())
+        self.processen_menu(self.boom.viewport().mapToGlobal(rect.center()))
+
+    def processen_menu(self, plek) -> None:
+        index = self.boom.indexAt(self.boom.viewport().mapFromGlobal(plek))
+        if index.isValid():
+            self.boom.setCurrentIndex(index)
+        taak, regel = self.keuze_processen()
+        if taak is None and regel is None:
+            return
+        menu = self.maak_proces_menu(taak, regel)
+        menu.popup(plek)
+        self._open_menu = menu   # keep it (the tests look at it)
+
+    def maak_proces_menu(self, taak: bt.Taak | None, regel: bt.ProcesRegel | None) -> QMenu:
+        """The right-click menu of a row on the Processes page (or of a process on Details)."""
+        menu = QMenu(self)
+        beschermd = taak.beschermd or not taak.eigen if taak is not None else regel.beschermd
+        hoofd = regel if regel is not None else self.hoofdproces(taak)
+        if taak is not None:
+            a = menu.addAction(t("Taak beëindigen", "End task"), lambda: self.beeindig_taak(taak))
+        else:
+            a = menu.addAction(t("Taak beëindigen", "End task"), lambda: self.beeindig_proces(regel))
+        a.setEnabled(not beschermd)
+        boom = menu.addAction(t("Procesboom beëindigen", "End process tree"),
+                              lambda: self.beeindig_boom(taak, hoofd))
+        boom.setEnabled(not beschermd and hoofd is not None)
+        menu.addSeparator()
+        prioriteit = menu.addMenu(t("Prioriteit instellen", "Set priority"))
+        if regel is None or regel.beschermd or not regel.eigen:
+            prioriteit.setEnabled(False)
+            if taak is not None and len(taak.pids) > 1 and regel is None:
+                prioriteit.setToolTip(t("Kies eerst één proces van dit programma.", "Choose one process of this program first."))
+        else:
+            huidig = bt.priority_level(regel.nice)
+            for niveau, nice in bt.PRIORITIES:
+                actie = prioriteit.addAction(bt.priority_text(niveau),
+                                             lambda n=nice, r=regel: self.zet_prioriteit(r, n))
+                actie.setCheckable(True)
+                actie.setChecked(niveau == huidig)
+        menu.addSeparator()
+        plek = menu.addAction(t("Bestandslocatie openen", "Open file location"),
+                              lambda: self.open_locatie(hoofd))
+        plek.setEnabled(hoofd is not None)
+        details = menu.addAction(t("Naar details", "Go to details"), lambda: self.naar_details(hoofd))
+        details.setEnabled(hoofd is not None)
+        eigenschappen = menu.addAction(t("Eigenschappen", "Properties"), lambda: self.eigenschappen(hoofd))
+        eigenschappen.setEnabled(hoofd is not None)
+        return menu
+
+    def hoofdproces(self, taak: bt.Taak | None) -> bt.ProcesRegel | None:
+        """The main process of a program: the one whose parent is not part of the same program."""
+        if taak is None or self.laatste is None:
+            return None
+        regels = {r.pid: r for r in self.laatste.get("processen", []) if r.pid in taak.pids}
+        return next((r for r in regels.values() if r.ppid not in regels), next(iter(regels.values()), None))
+
+    def melding_hier(self):
+        """The message bar of the page you are looking at."""
+        pagina = self.paginas.get(self.huidige())
+        return getattr(pagina, "melding", None) or self.details.melding
+
+    # ------------------------------------------------------------ actions
+    def beeindig_keuze(self) -> None:
+        """'End task' (button, Delete key): a program closes politely like on Overview; one process asks first."""
+        taak, regel = self.keuze_processen()
+        if taak is not None:
+            self.beeindig_taak(taak)
+        elif regel is not None:
+            self.beeindig_proces(regel)
+
+    def beeindig_taak(self, taak: bt.Taak) -> None:
+        if taak.beschermd or not taak.eigen:
+            return
+        if taak.soort != "app" and not vraag_ja(
+                self, t("{naam} beëindigen?", "End {naam}?").replace("{naam}", taak.naam),
+                t("Werk dat niet is opgeslagen, kan verloren gaan.", "Work that is not saved may be lost."),
+                t("Beëindigen", "End"), enter_is_nee=True):
+            return
+        self.sluiten(taak)
+        melding = self.melding_hier()
+        if melding is not self.programmas.melding:
+            melding.toon(t(f"{taak.naam} wordt gesloten…", f"Closing {taak.naam}…"), seconden=6)
+
+    def beeindig_proces(self, regel: bt.ProcesRegel) -> None:
+        if regel.beschermd:
+            return
+        if not vraag_ja(self, t("{naam} beëindigen?", "End {naam}?").replace("{naam}", regel.naam),
+                        t("Werk dat niet is opgeslagen, kan verloren gaan.", "Work that is not saved may be lost."),
+                        t("Beëindigen", "End"), enter_is_nee=True):
+            return
+        self.beeindig_regel(regel, melding=self.melding_hier())
+
+    def beeindig_boom(self, taak: bt.Taak | None, hoofd: bt.ProcesRegel | None) -> None:
+        """End a process and everything it started (for a program: all its processes and what they started)."""
+        if hoofd is None or self.laatste is None:
+            return
+        regels = self.laatste.get("processen", [])
+        if taak is not None:
+            pids = set(taak.pids)
+            wortels = [r for r in regels if r.pid in pids and r.ppid not in pids]
+            naam = taak.naam
+        else:
+            wortels, naam = [hoofd], hoofd.naam
+        if any(w.beschermd for w in wortels):
+            return
+        onder = {r.pid for w in wortels for r in bt.descendants(w.pid, regels)} | {w.pid for w in wortels}
+        if not vraag_ja(self, t("{naam} en alles wat het startte beëindigen?",
+                                "End {naam} and everything it started?").replace("{naam}", naam),
+                        t(f"Dit stopt {len(onder)} processen. Werk dat niet is opgeslagen, kan verloren gaan. "
+                          "Onderdelen van BugOS en processen die niet van jou zijn, blijven draaien.",
+                          f"This stops {len(onder)} processes. Work that is not saved may be lost. Parts of BugOS "
+                          "and processes that are not yours keep running."),
+                        t("Procesboom beëindigen", "End process tree"), enter_is_nee=True):
+            return
+        melding = self.melding_hier()
+        if self.draad.voorbeeld:   # (X1) the sample mode never sends a signal
+            melding.toon(t(f"{naam} is beëindigd.", f"{naam} has ended."), "goed", seconden=5)
+            return
+
+        def werk() -> dict[str, int]:
+            totaal: dict[str, int] = {}
+            for w in wortels:
+                for uitkomst, n in bt.end_tree(w, regels).items():
+                    totaal[uitkomst] = totaal.get(uitkomst, 0) + n
+            return totaal
+
+        def klaar(uitslag) -> None:
+            if not isinstance(uitslag, dict):
+                melding.toon(t("Beëindigen lukte niet. Probeer het opnieuw.", "Ending did not work. Try again."), "fout")
+                return
+            gestopt = uitslag.get("klaar", 0)
+            overgeslagen = uitslag.get("beschermd", 0) + uitslag.get("mag_niet", 0)
+            tekst = t(f"{naam}: {gestopt} processen gestopt.", f"{naam}: {gestopt} processes stopped.")
+            if overgeslagen:
+                tekst += " " + t(f"{overgeslagen} overgeslagen (hoort bij BugOS of is niet van jou).",
+                                 f"{overgeslagen} skipped (part of BugOS or not yours).")
+            melding.toon(tekst, "goed" if gestopt else "let_op", seconden=7)
+
+        melding.toon(t("{naam} wordt beëindigd…", "Ending {naam}…").replace("{naam}", naam), seconden=6)
+        self.op_achtergrond(werk, klaar)
+
+    def zet_prioriteit(self, regel: bt.ProcesRegel, nice: int) -> None:
+        """Set priority (renice). Lower is allowed for your own processes; higher asks for the administrator."""
+        melding = self.melding_hier()
+        niveau = bt.priority_text(bt.priority_level(nice))
+        if self.draad.voorbeeld:
+            melding.toon(t(f"{regel.naam}: prioriteit {niveau}.", f"{regel.naam}: priority {niveau}."), "goed",
+                         seconden=5)
+            return
+        uitkomst = bt.set_priority(regel, nice)
+        if uitkomst == "klaar":
+            melding.toon(t(f"{regel.naam}: prioriteit {niveau}.", f"{regel.naam}: priority {niveau}."), "goed",
+                         seconden=5)
+        elif uitkomst == "admin":
+            if not vraag_ja(self, t("Hogere prioriteit geven?", "Give a higher priority?"),
+                            t("Een hogere prioriteit mag alleen een beheerder geven. BugOS vraagt zo om het "
+                              "beheerderswachtwoord. Een programma met een hoge prioriteit kan de rest van de "
+                              "computer trager maken.",
+                              "Only an administrator may give a higher priority. BugOS will ask for the administrator "
+                              "password. A program with a high priority can slow down the rest of the computer."),
+                            t("Doorgaan", "Continue"), enter_is_nee=True):
+                return
+            opdracht = bt.renice_admin_command(regel, nice)
+
+            def werk() -> bool:
+                import subprocess   # noqa: PLC0415
+                try:
+                    return subprocess.run(opdracht, capture_output=True, timeout=120).returncode == 0
+                except (OSError, subprocess.SubprocessError):
+                    return False
+
+            self.op_achtergrond(werk, lambda ok: melding.toon(
+                t(f"{regel.naam}: prioriteit {niveau}.", f"{regel.naam}: priority {niveau}.") if ok is True
+                else t("De prioriteit is niet veranderd.", "The priority was not changed."),
+                "goed" if ok is True else "fout", seconden=6))
+        elif uitkomst == "weg":
+            melding.toon(t(f"{regel.naam} draait al niet meer.", f"{regel.naam} is no longer running."), "goed",
+                         seconden=5)
+        elif uitkomst == "beschermd":
+            melding.toon(t("Dit hoort bij BugOS of is niet van jou: de prioriteit kun je hier niet veranderen.",
+                           "This is part of BugOS or not yours: its priority cannot be changed here."), "fout")
+        else:
+            melding.toon(t("De prioriteit is niet veranderd.", "The priority was not changed."), "fout")
+
+    def open_locatie(self, regel: bt.ProcesRegel | None) -> None:
+        """Open file location: Files opens the folder of the program file, with the file chosen."""
+        if regel is None:
+            return
+        pad = None if self.draad.voorbeeld else bt.file_location(regel.pid)
+        if pad is None:
+            self.melding_hier().toon(
+                t("Het bestand van dit programma is hier niet te zien: het is niet van jou, of het draait in een eigen "
+                  "doos (een app uit de Winkel).",
+                  "The file of this program cannot be shown here: it is not yours, or it runs in its own box (an app "
+                  "from the Store)."), "let_op", seconden=7)
+            return
+        start("bugos-files", "--kies", str(pad))
+
+    def naar_details(self, regel: bt.ProcesRegel | None) -> None:
+        """Go to details: the Details page with this process chosen."""
+        if regel is None:
+            return
+        self.ga_naar("details")
+        self.details_zoek.setText("")
+        self.alleen_eigen.setChecked(False)
+        f = self.proces_filter
+        for i in range(f.rowCount()):
+            r = f.index(i, 0).data(REGEL_ROL)
+            if r is not None and r.pid == regel.pid and r.start == regel.start:
+                self.tabel.setCurrentIndex(f.index(i, 0))
+                self.tabel.scrollTo(f.index(i, 0))
+                break
+
+    def eigenschappen(self, regel: bt.ProcesRegel | None) -> None:
+        if regel is not None:
+            self._eigenschappen = ProcessProperties(self, regel)
+            self._eigenschappen.show()
+
+    # ------------------------------------------------------------ App history
+    def maak_geschiedenis(self) -> Pagina:
+        p = Pagina("", t("Hoeveel processortijd en schijf elk programma gebruikte sinds het startte. Een programma dat "
+                         "je sloot terwijl Taakbeheer openstond, blijft in de lijst.",
+                         "How much processor time and disk each program used since it started. A program you closed "
+                         "while Task Manager was open stays in the list."), breedte=1200)
+        p.lay.setContentsMargins(28, 16, 28, 24)
+        self.geschiedenis_model = history_model()
+        self.geschiedenis_filter = RowsFilter((0,))
+        self.geschiedenis_filter.setSourceModel(self.geschiedenis_model)
+        self.geschiedenis = Table(self.geschiedenis_filter, {1: 150, 2: 210, 3: 110}, t("Appgeschiedenis", "App history"),
+                                  (1, Qt.SortOrder.DescendingOrder))
+        p.lay.addWidget(self.geschiedenis, 1)
+        p.ververs = self.vul_geschiedenis
+        return p
+
+    def vul_geschiedenis(self) -> None:
+        if self.laatste is not None:
+            self.geschiedenis_model.zet(self.laatste.get("history", []))
+
+    # ------------------------------------------------------------ Users
+    def maak_gebruikers(self) -> Pagina:
+        p = Pagina("", t("Wie er op deze computer is ingelogd, en hoeveel ieder gebruikt. Wat van een ander is, kun je "
+                         "niet beëindigen.", "Who is signed in on this computer, and how much each uses. What is "
+                         "someone else's cannot be ended."), breedte=1200)
+        p.lay.setContentsMargins(28, 16, 28, 24)
+        self.gebruikers_model = users_model()
+        self.gebruikers_filter = RowsFilter((0,))
+        self.gebruikers_filter.setSourceModel(self.gebruikers_model)
+        self.gebruikers = Table(self.gebruikers_filter, {1: 110, 2: 104, 3: 100, 4: 96}, t("Gebruikers", "Users"),
+                                (0, Qt.SortOrder.AscendingOrder))
+        p.lay.addWidget(self.gebruikers, 1)
+        p.ververs = self.vul_gebruikers
+        return p
+
+    def vul_gebruikers(self) -> None:
+        if self.laatste is not None:
+            if self.draad.voorbeeld:
+                regels = [bt.UserUsage(1000, "bugie", "Bugie", 43, 14.0, int(4.1e9), 0.4e6, True)]
+            else:
+                regels = bt.users(self.laatste.get("processen", []))
+            self.gebruikers_model.zet(regels)
+
+    # ------------------------------------------------------------ Services
+    def maak_diensten(self) -> Pagina:
+        p = Pagina("", t("Onderdelen die op de achtergrond draaien (systemd). Een dienst van de computer starten of "
+                         "stoppen vraagt om het beheerderswachtwoord. Onderdelen van BugOS zelf staan grijs: die kun "
+                         "je hier niet stoppen.",
+                         "Parts that run in the background (systemd). Starting or stopping a service of the computer "
+                         "asks for the administrator password. Parts of BugOS itself are grey: you cannot stop those "
+                         "here."), breedte=1600)
+        p.lay.setContentsMargins(28, 16, 28, 24)
+        self.diensten_pagina = p
+        rij = QHBoxLayout()
+        rij.setSpacing(10)
+        self.diensten_zoek = Zoekveld(t("Zoeken", "Search"))
+        self.diensten_zoek.setAccessibleName(t("Zoek een dienst", "Search a service"))
+        self.diensten_zoek.setMaximumWidth(px(280))
+        rij.addWidget(self.diensten_zoek, 1)
+        self.diensten_soort = Segment([t("Alle", "All"), t("Computer", "Computer"), t("Van jou", "Yours")], 0,
+                                      t("Welke diensten", "Which services"))
+        rij.addWidget(self.diensten_soort)
+        rij.addStretch(0)
+        self.dienst_knoppen = {}
+        for actie, tekst, icoon in (("start", t("Starten", "Start"), "afspelen"), ("stop", t("Stoppen", "Stop"), "pauze"),
+                                    ("restart", t("Opnieuw starten", "Restart"), "verversen")):
+            k = Knop(tekst, "rand", f"lijn:{icoon}")
+            k.setEnabled(False)
+            k.clicked.connect(lambda _c=False, a=actie: self.dienst_actie(a))
+            rij.addWidget(k)
+            self.dienst_knoppen[actie] = k
+        vernieuw = Knop(t("Vernieuwen", "Refresh"), "stil")
+        vernieuw.clicked.connect(lambda _c=False: self.laad_diensten())
+        rij.addWidget(vernieuw)
+        p.lay.addLayout(rij)
+        self.diensten_model = services_model()
+        self.diensten_filter = RowsFilter((0, 1))
+        self.diensten_filter.setSourceModel(self.diensten_model)
+        self.diensten = Table(self.diensten_filter, {0: 240, 2: 120, 3: 140, 4: 100}, t("Diensten", "Services"),
+                              (0, Qt.SortOrder.AscendingOrder))
+        p.lay.addWidget(self.diensten, 1)
+        self.diensten_leeg = label(t("Even kijken…", "Taking a look…"), "sub")
+        p.lay.addWidget(self.diensten_leeg)
+        self.diensten_zoek.textChanged.connect(self.diensten_filter.zet_zoek)
+        self.diensten_soort.gekozen.connect(self._soort_diensten)
+        self.diensten.selectionModel().selectionChanged.connect(lambda *_: self._keuze_dienst())
+        self.diensten.menu_gevraagd.connect(self.diensten_menu)
+        self._diensten_bezig = False
+        p.ververs = self.laad_diensten
+        return p
+
+    def _soort_diensten(self, i: int) -> None:
+        self.diensten_filter.extra = None if i == 0 else (lambda d, u=(i == 2): d.user == u)
+        self.diensten_filter.invalidateFilter()
+
+    def laad_diensten(self) -> None:
+        """Read the services on the background (systemctl can take a moment)."""
+        if self.draad.voorbeeld:
+            self._diensten_klaar(sample_services())
+            return
+        if self._diensten_bezig:
+            return
+        self._diensten_bezig = True
+        self.op_achtergrond(lambda: bt.services(False) + bt.services(True), self._diensten_klaar)
+
+    def _diensten_klaar(self, lijst) -> None:
+        self._diensten_bezig = False
+        if not isinstance(lijst, list):
+            lijst = []
+        self.diensten_model.zet(lijst)
+        self.diensten_leeg.setText(t("Geen diensten gevonden (systemctl gaf niets terug).",
+                                     "No services found (systemctl returned nothing)."))
+        self.diensten_leeg.setVisible(not lijst)
+        self._keuze_dienst()
+
+    def _keuze_dienst(self) -> None:
+        d = self.diensten.gekozen()
+        loopt = d is not None and bt.service_running(d)
+        mag = d is not None and not d.protected
+        self.dienst_knoppen["start"].setEnabled(mag and not loopt)
+        self.dienst_knoppen["stop"].setEnabled(mag and loopt)
+        self.dienst_knoppen["restart"].setEnabled(mag and loopt)
+        tip = (t("Dit hoort bij BugOS of bij de computer zelf: hier niet te starten of te stoppen.",
+                 "This is part of BugOS or of the computer itself: it cannot be started or stopped here.")
+               if d is not None and d.protected else "")
+        for k in self.dienst_knoppen.values():
+            k.setToolTip(tip)
+
+    def diensten_menu(self, plek) -> None:
+        index = self.diensten.indexAt(self.diensten.viewport().mapFromGlobal(plek))
+        if index.isValid():
+            self.diensten.setCurrentIndex(index)
+        d = self.diensten.gekozen()
+        if d is None:
+            return
+        menu = QMenu(self)
+        for actie, tekst in (("start", t("Starten", "Start")), ("stop", t("Stoppen", "Stop")),
+                             ("restart", t("Opnieuw starten", "Restart"))):
+            a = menu.addAction(tekst, lambda x=actie: self.dienst_actie(x))
+            a.setEnabled(self.dienst_knoppen[actie].isEnabled())
+        menu.addSeparator()
+        menu.addAction(t("Naam kopiëren", "Copy name"), lambda: QApplication.clipboard().setText(d.name))
+        menu.popup(plek)
+        self._open_menu = menu
+
+    def dienst_actie(self, actie: str) -> None:
+        """Start, Stop or Restart, after a question. Never for a protected service."""
+        d = self.diensten.gekozen()
+        if d is None or d.protected:
+            return
+        naam = d.name.removesuffix(".service")
+        vraag = {"start": t("{naam} starten?", "Start {naam}?"), "stop": t("{naam} stoppen?", "Stop {naam}?"),
+                 "restart": t("{naam} opnieuw starten?", "Restart {naam}?")}[actie].replace("{naam}", naam)
+        uitleg = (t("Programma's die deze dienst nodig hebben, kunnen even niet werken.",
+                    "Programs that need this service may not work for a moment.") if actie != "start"
+                  else t("De dienst start nu (niet vanzelf bij het opstarten).",
+                         "The service starts now (not by itself at startup)."))
+        if not d.user:
+            uitleg += " " + t("BugOS vraagt om het beheerderswachtwoord.", "BugOS will ask for the administrator password.")
+        knop = {"start": t("Starten", "Start"), "stop": t("Stoppen", "Stop"),
+                "restart": t("Opnieuw starten", "Restart")}[actie]
+        if not vraag_ja(self, vraag, uitleg, knop, enter_is_nee=True):
+            return
+        melding = self.diensten_pagina.melding
+        if self.draad.voorbeeld:
+            melding.toon(t(f"{naam}: klaar.", f"{naam}: done."), "goed", seconden=5)
+            return
+        melding.toon(t(f"{naam}: even geduld…", f"{naam}: one moment…"), seconden=0)
+
+        def klaar(uitkomst) -> None:
+            ok, fout = uitkomst if isinstance(uitkomst, tuple) else (False, str(uitkomst))
+            if ok:
+                melding.toon(t(f"{naam}: klaar.", f"{naam}: done."), "goed", seconden=5)
+            else:
+                melding.toon(t(f"Dat lukte niet: {fout}", f"That did not work: {fout}") if fout
+                             else t("Dat lukte niet.", "That did not work."), "fout", seconden=12)
+            QTimer.singleShot(300, self.laad_diensten)
+
+        self.op_achtergrond(lambda: bt.service_action(d, actie), klaar)
+
+
+class ProcessProperties(QDialog):
+    """Properties of one process: everything Task Manager knows about it, selectable, with Copy."""
+
+    def __init__(self, ouder: QWidget, regel: bt.ProcesRegel):
+        super().__init__(ouder)
+        als_dialoog(self)   # only a close button in the title bar (C-07)
+        self.setWindowTitle(t(f"Eigenschappen van {regel.naam}", f"Properties of {regel.naam}"))
+        self.setMinimumWidth(px(520))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 22, 24, 20)
+        lay.setSpacing(12)
+        lay.addWidget(label(regel.naam, "kop2"))
+        pad = bt.file_location(regel.pid)
+        totaal = TOTAAL["geheugen"]
+        self.regels = [
+            (t("Procesnummer (PID)", "Process number (PID)"), str(regel.pid)),
+            (t("Gestart door (PID)", "Parent (PID)"), str(regel.ppid) if regel.ppid else ""),
+            (t("Van", "Owner"), regel.eigenaar),
+            (t("Hoort bij", "Part of"), regel.hoort_bij),
+            (t("Status", "Status"), bt.state_text(regel.staat)),
+            (t("Prioriteit", "Priority"), f"{bt.priority_text(bt.priority_level(regel.nice))} (nice {regel.nice})"),
+            (t("Threads", "Threads"), str(regel.threads) if regel.threads else ""),
+            (t("Processor", "Processor"), procent_tekst(regel.processor)),
+            (t("Geheugen", "Memory"), bt.maat(regel.geheugen) + (f" ({regel.geheugen / totaal * 100:.1f}%)"
+                                                                 if totaal else "")),
+            (t("Geheugen (RSS)", "Memory (RSS)"), bt.maat(regel.rss) if regel.rss else ""),
+            (t("Eigen geheugen", "Private memory"), bt.maat(regel.private) if regel.private >= 0 else ""),
+            (t("Schijf", "Disk"), rate_text(regel.disk) if regel.disk >= 0 else ""),
+            (t("Programmabestand", "Program file"), str(pad) if pad else ""),
+            (t("Opdrachtregel", "Command line"), regel.cmdline),
+            (t("Draait in", "Runs in"), regel.groep.rsplit("/", 1)[-1] if regel.groep else ""),
+            (t("Kan hier beëindigd worden", "Can be ended here"), t("Nee", "No") if regel.beschermd else t("Ja", "Yes")),
+        ]
+        rooster = QGridLayout()
+        rooster.setHorizontalSpacing(px(18))
+        rooster.setVerticalSpacing(px(4))
+        rooster.setColumnStretch(1, 1)
+        for i, (naam, waarde) in enumerate((n, w) for n, w in self.regels if w):
+            rooster.addWidget(label(naam, "klein", wrap=False), i, 0, Qt.AlignmentFlag.AlignTop)
+            w = label(waarde, "klein", kopieerbaar=True)
+            w.setProperty("sterk", True)
+            rooster.addWidget(w, i, 1)
+        lay.addLayout(rooster)
+        knoppen = QHBoxLayout()
+        knoppen.addStretch(1)
+        kopieer = Knop(t("Kopiëren", "Copy"), "stil")
+        kopieer.clicked.connect(lambda _c=False: QApplication.clipboard().setText(
+            "\n".join(f"{n}: {w}" for n, w in self.regels if w)))
+        sluit = Knop(t("Sluiten", "Close"), "hoofd")
+        sluit.clicked.connect(self.accept)
+        sluit.setDefault(True)
+        knoppen.addWidget(kopieer)
+        knoppen.addWidget(sluit)
+        lay.addLayout(knoppen)
