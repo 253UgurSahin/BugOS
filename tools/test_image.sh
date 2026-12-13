@@ -261,6 +261,8 @@ klopt '[ -x /usr/bin/bugos-videos ] && grep -q "^video/mp4=bugos-videos.desktop"
     "Video's: een mp4 opent in die van BugOS, QVideoWidget is er, en geen tweede videospeler (Dragon) in de basis"
 klopt 'command -v strace >/dev/null && command -v bwrap >/dev/null' \
     "Quarantine: bwrap for the box and strace for the activity log (what the app tries, what was blocked)"
+klopt 'command -v fwupdmgr >/dev/null && [ -s /usr/share/hwdata/pci.ids ] && [ -s /usr/share/hwdata/usb.ids ] && [ -s /usr/share/hwdata/pnp.ids ] && python3 -c "import sys; sys.path.insert(0, \"/usr/lib/bugos/python\"); import bugos_devices as d; d.devices(); assert d.pci_ids(\"0x8086\", \"0x0000\")[0].startswith(\"Intel\")"' \
+    "Drivers page: fwupdmgr (firmware updates) and the hwdata id files are in the image, and the device list reads them"
 
 # 5c. Geen KDE Discover en geen KDE Partition Manager (build.sh, stap 2): de BugOS Winkel doet alle apps van Flathub
 #     zelf, ook een .flatpakref uit Firefox (de knop 'Install' op flathub.org) en een flatpak+https://- of

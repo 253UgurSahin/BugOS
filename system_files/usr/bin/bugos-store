@@ -11,6 +11,7 @@ Alles gebeurt in de Winkel zelf; er gaat geen ander programma open.
   bugos-store appstream://<id>      -> meteen naar die app
   bugos-store --zoek <tekst>        -> meteen zoeken
   bugos-store --mijn-apps           -> meteen 'Mijn apps' (de apps die je hebt, om te verwijderen)
+  bugos-store --drivers             -> the Drivers page at once (every device, its driver, firmware updates)
   bugos-store <x>.flatpakref        -> de app van dat bestand (de knop 'Install' op flathub.org), alleen van Flathub
   bugos-store flatpak+https://...   -> idem, als link
   bugos-store <x>.flatpakrepo       -> uitleg: de Winkel voegt geen andere appwinkel toe
@@ -2941,6 +2942,15 @@ class Winkel(Venster):
     def open_opdracht(self, args: list[str]) -> None:
         """Wat de Winkel bij het openen moet laten zien: zoeken, een app, of uitleg waarom hij iets niet opent.
         Alles in de Winkel zelf; er start nooit een ander programma."""
+        if args and args[0] == "--drivers":
+            # The Drivers page at once (for a link from elsewhere, e.g. Settings > About this computer).
+            rij = next(i for i in range(self.lijst.count()) if self.lijst.sleutel(i) == "_drivers")
+            if self.lijst.currentRow() == rij:
+                self.onderwerp_gekozen()
+            else:
+                self.lijst.setCurrentRow(rij)
+            self.lijst.setFocus()
+            return
         if args and args[0] == "--mijn-apps":
             # Vanuit Bestanden > Deze computer ('Apps verwijderen die je niet gebruikt'): meteen 'Mijn apps', waar je
             # apps verwijdert (C-09e). Ook als er nog niets geïnstalleerd is (dan zegt de lijst dat).
@@ -4380,60 +4390,14 @@ class Winkel(Venster):
         self.windows_lijsten(lay)
 
     def pagina_drivers(self, lay: QVBoxLayout) -> None:
-        """Drivers, for the graphics card that is in this computer (the owner, 2026-12: 'drivers in the Store, based on
-        the graphics card'). On BugOS the drivers come with the system and its updates, so this page says which card
-        there is and which driver runs. Has an Nvidia card no Nvidia driver, then it offers BugOS for Nvidia (and the
-        other way round): 'Switch' moves this computer to that BugOS, active after a restart (bugos_drivers)."""
-        import bugos_drivers as dr
-        variant = dr.image_variant()
-        lay.addWidget(self.uitleg_kaart(t(
-            "Op BugOS zitten de stuurprogramma's in het systeem zelf, en ze worden bijgewerkt met de updates van BugOS. "
-            "Je hoeft ze niet los te zoeken en te installeren, zoals op Windows.",
-            "On BugOS the drivers are part of the system, and they are updated with the BugOS updates. You do not "
-            "have to find and install them yourself, like on Windows."), [],
-            klein=t("Deze computer gebruikt BugOS voor Nvidia." if variant == "nvidia" else
-                    "Deze computer gebruikt de gewone BugOS (voor AMD en Intel).",
-                    "This computer uses BugOS for Nvidia." if variant == "nvidia" else
-                    "This computer uses the normal BugOS (for AMD and Intel).")))
-        rijen = []
-        bezig = getattr(self, "_driver_proces", None) is not None
-        for a in dr.advice(variant=variant):
-            c = a.card
-            knoppen = []
-            if a.state == "ok" and c.vendor == "nvidia":
-                versie = dr.nvidia_version()
-                uitleg_ = t(f"Het stuurprogramma van Nvidia {versie} werkt.".replace("  ", " "),
-                            f"The Nvidia driver {versie} is working.".replace("  ", " "))
-            elif a.state == "ok":
-                uitleg_ = t(f"Het stuurprogramma zit in BugOS ({c.driver}, open source) en werkt.",
-                            f"The driver is part of BugOS ({c.driver}, open source) and is working.")
-            elif a.state == "switch" and a.target == "nvidia":
-                uitleg_ = t("Beter met BugOS voor Nvidia: daarin zit het stuurprogramma van Nvidia zelf, sneller in "
-                            "games. Nu werkt de kaart met het open stuurprogramma.",
-                            "Better with BugOS for Nvidia: it has Nvidia's own driver, faster in games. Now the card "
-                            "works with the open driver.")
-            elif a.state == "switch":
-                uitleg_ = t("Er zit geen Nvidia-kaart in deze computer: de gewone BugOS past beter.",
-                            "There is no Nvidia card in this computer: the normal BugOS fits better.")
-            elif a.state == "old":
-                uitleg_ = t("Een oudere Nvidia-kaart: het stuurprogramma van Nvidia werkt alleen met kaarten van "
-                            "ongeveer 2018 en nieuwer. Deze werkt met het open stuurprogramma (nouveau).",
-                            "An older Nvidia card: the Nvidia driver only works with cards from about 2018 and newer. "
-                            "This one works with the open driver (nouveau).")
-            else:
-                uitleg_ = t("Er draait geen stuurprogramma voor deze kaart.", "No driver is running for this card.")
-            if a.state == "switch":
-                knop = Knop(t("Bezig…", "Working…") if bezig else t("Overstappen", "Switch"),
-                            "hoofd" if a.target == "nvidia" else "rand")
-                knop.setEnabled(not bezig)
-                knop.clicked.connect(lambda _c=False, doel=a.target: self.driver_overstappen(doel))
-                knoppen.append(knop)
-            rijen.append(AppRij("lijn:videokaart", c.full_name, uitleg_, knoppen))
-        if not rijen:
-            rijen.append(AppRij("lijn:videokaart", t("Geen videokaart gevonden", "No graphics card found"),
-                                t("BugOS kan hier niet zien welke videokaart er is.",
-                                  "BugOS cannot see which graphics card there is."), []))
-        self.lijst_groep(lay, t("Videokaart", "Graphics card"), rijen)
+        """Drivers: every device in this computer and its driver, grouped like Device Manager on Windows, the firmware
+        (fwupd) with 'Update', and whether BugOS (which brings the drivers) has an update. The owner, 2026-12: 'drivers
+        in the Store, based on the graphics card', then 'a better view of all drivers and whether they need updating'.
+        The graphics card keeps its advice: has an Nvidia card no Nvidia driver, then 'Switch' moves this computer to
+        BugOS for Nvidia (and the other way round), active after a restart (driver_overstappen). The page itself is
+        in bugos_store_drivers; what it reads is in bugos_devices, bugos_firmware and bugos_drivers."""
+        import bugos_store_drivers
+        bugos_store_drivers.bouw(self, lay)
 
     def driver_overstappen(self, doel: str) -> None:
         """Move this computer to BugOS for Nvidia (doel 'nvidia') or the normal BugOS ('main'). Asks first; rpm-ostree

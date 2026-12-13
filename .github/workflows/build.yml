@@ -146,6 +146,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_catalogus.py
       - name: Test drivers (graphics card and the Store page)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_drivers.py
+      - name: Test devices and firmware (every driver, fwupd, the Store's Drivers page; fake /sys and fwupdmgr)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_devices.py
       - name: Pakket installeren testen (rare bestandsnamen voeren niets uit; met nep-programma's)
         run: bash tools/test_package.sh
       - name: BugOS-vraagvenster testen (vraag, fout en info zonder kdialog; Enter, Escape, lange teksten, past van 75 tot 150 procent)
