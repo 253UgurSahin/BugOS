@@ -731,6 +731,70 @@ roep(los, "sluit")
 QTest.mouseMove(paneel, QPoint(5, 5))
 wacht(300)
 
+
+# Window previews (WindowPreview.qml; the task list drives them, see tools/test_taskbar.py). The shell loads with them
+# although the PipeWire QML module and Kirigami are missing here: a preview shows its cards, without live pictures.
+class FakeTaskList(QObject):
+    def __init__(self):
+        super().__init__()
+        self.actions: list[tuple[str, int, int]] = []
+        self.closed = 0
+
+    @Slot(str, int, int)
+    def windowAction(self, action, row, child):  # noqa: N802
+        self.actions.append((action, row, child))
+
+    @Slot()
+    def previewClosed(self):  # noqa: N802
+        self.closed += 1
+
+
+def items_named(window, name):
+    def walk(item):
+        yield item
+        for c in item.childItems():
+            yield from walk(c)
+    found = [i for i in walk(window.contentItem()) if i.objectName() == name]
+    return sorted(found, key=lambda i: i.mapToScene(QPointF(0, 0)).x())
+
+
+preview_v = venster("windowPreview")
+klopt(preview_v is not None and not preview_v.isVisible() and ("preview", 0) in schil.lagen,
+      f"window previews: a layer window of their own kind, hidden until needed ({schil.lagen[-3:]})")
+owner = FakeTaskList()
+fout_voor = len(fout_meldingen)
+roep(preview_v, "request", {"appName": "Files", "icon": "folder", "windows": [
+    {"key": "a", "uuid": "a", "title": "Documents", "row": 3, "child": 0},
+    {"key": "b", "uuid": "b", "title": "Pictures", "row": 3, "child": 1}]}, 400, None, owner, owner)
+wacht(150)
+klopt(not preview_v.isVisible(), "window preview: not at once")
+wacht(450)
+titels = [t.property("text") for t in items_named(preview_v, "previewTitle")]
+klopt(preview_v.isVisible() and titels == ["Documents", "Pictures"],
+      f"window preview: after a moment a card per window with its title ({titels})")
+klopt(schil.plekken and schil.plekken[-1][1] + preview_v.height() <= hoogte - 48
+      and abs(schil.plekken[-1][0] + preview_v.width() / 2 - 400) <= 2,
+      f"the preview sits above the taskbar, centred on the button ({schil.plekken[-1:]}, {preview_v.width()} px)")
+if FOTO:
+    preview_v.grabWindow().save(f"{FOTO}/window-preview.png")
+kaart = items_named(preview_v, "previewWindowArea")[1]
+QTest.mouseClick(preview_v, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                 kaart.mapToScene(QPointF(kaart.width() / 2, kaart.height() / 2)).toPoint())
+wacht()
+klopt(owner.actions == [("activate", 3, 1)] and not preview_v.isVisible() and owner.closed == 1,
+      f"a click on a card: the task list activates that window, the preview closes ({owner.actions})")
+roep(preview_v, "request", {"appName": "Files", "icon": "folder", "windows": [
+    {"key": "a", "uuid": "a", "title": "Documents", "row": 3, "child": -1}]}, 400, None, owner, owner)
+wacht(550)
+roep(root, "toon", "kalender", None)
+wacht()
+klopt(not preview_v.isVisible() and root.property("open") == "kalender", "a menu opens: the preview goes away")
+roep(root, "sluitAlles")
+nieuw = [w for w in fout_meldingen[fout_voor:] if not any(n in w for n in ("LiveThumbnail.qml", "AppIcon.qml"))]
+klopt(not nieuw and preview_v.property("liveThumbnails") is False,
+      f"without kpipewire and Kirigami only the live picture and the icon are missing, nothing else ({nieuw[:2]})")
+wacht(300)
+
 # Rechtermuisknop op Start: de snelle lijst (Win+X)
 roep(root, "startKnopMenu", None, 8)
 wacht()

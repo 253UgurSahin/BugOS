@@ -573,6 +573,12 @@ klopt 'command -v kscreen-doctor >/dev/null && command -v kwriteconfig6 >/dev/nu
 klopt 'grep -q "^Exec=.*plasma_waitforname org.kde.KSplash" /usr/share/dbus-1/services/org.kde.KSplash.service && grep -q "Theme=org.bugos.desktop" /etc/xdg/ksplashrc' \
     "schil: het BugOS-opstartscherm krijgt 'desktop' van bugos-shell (org.kde.KSplash via plasma_waitforname)"
 klopt '[ -f /usr/share/bugos/shell/SchermKeuze.qml ] && [ -f /usr/share/bugos/shell/schermkeuze.js ]' "schil: de schermkeuze (Win+P) staat erin"
+# Window previews on the taskbar (WindowPreview.qml, LiveThumbnail.qml): KWin only streams a window to bugos-shell when
+# its .desktop file lists the screencast protocol; the live picture needs kpipewire's QML module and libtaskmanager's
+# ScreencastingRequest. Without them the previews still work, with the app icon in place of the live picture.
+klopt 'grep -q "^X-KDE-Wayland-Interfaces=.*zkde_screencast_unstable_v1" /usr/share/applications/bugos-shell.desktop && [ -f /usr/lib64/qt6/qml/org/kde/pipewire/qmldir ] && grep -rqa ScreencastingRequest /usr/lib64/qt6/qml/org/kde/taskmanager/' \
+    "schil: live window thumbnails: KWin's screencast protocol for bugos-shell, org.kde.pipewire (kpipewire) and ScreencastingRequest are there"
+klopt '[ -f /usr/share/bugos/shell/WindowPreview.qml ] && [ -f /usr/share/bugos/shell/LiveThumbnail.qml ] && [ -f /usr/share/bugos/shell/AppIcon.qml ]' "schil: the window previews are there"
 # --- [schil] einde ----------------------------------------------------------------------------------------------------
 # 8. KWin (de vensterbeheerder): de BugOS-vensterwisselaar (Alt+Tab), het voorbeeld bij vastklikken en de rustige
 #    effecten uit /etc/xdg/kwinrc. tools/test_kwin_bugos.py controleert dit al zonder KWin; hier met de KWin van het

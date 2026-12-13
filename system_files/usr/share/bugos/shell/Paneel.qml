@@ -101,6 +101,14 @@ LaagVenster {
                 item.startIds = Qt.binding(() => paneel.r.startIds)
                 item.pinToStart.connect((id, pin) => paneel.r.pinToStart(id, pin))
                 item.reordered.connect(order => paneel.r.saveTaskbarOrder(order))
+                // Hover: a window preview for an app with windows, the app's name for a pinned app without.
+                item.previewRequest.connect((preview, x, source) =>
+                    paneel.r.windowPreview.request(preview, paneel.plekVan(item, x), paneel.screen, source, item))
+                item.previewUpdate.connect((preview, x) =>
+                    paneel.r.windowPreview.update(item, preview, paneel.plekVan(item, x)))
+                item.previewHide.connect(() => paneel.r.windowPreview.hide())
+                item.tooltipRequest.connect((text, x, source) =>
+                    paneel.r.uitlegBij(text, paneel.plekVan(item, x), paneel.screen, source))
             }
             onStatusChanged: if (status === Loader.Error)
                 console.warn("BugOS-schil: geen takenlijst (org.kde.taskmanager ontbreekt)")

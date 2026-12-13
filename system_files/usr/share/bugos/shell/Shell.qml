@@ -253,6 +253,7 @@ Houder {
     }
     function sluitAlles() {
         uitlegBij("", 0, null, null)
+        windowPreview.hide()
         open = ""
         losMenu.sluit()
     }
@@ -831,6 +832,11 @@ Houder {
             }
         }
     }
+
+    // ------------------------------------------------------------------------------------- window previews
+    // Hover an app with windows on the taskbar: a card with a live picture of each window (WindowPreview.qml; the
+    // task list asks for it, Paneel.qml passes it on).
+    property WindowPreview windowPreview: WindowPreview { r: root }
 
     // ------------------------------------------------------------------------------------- Win+P: de schermkeuze
     property SchermKeuze schermKeuzeVenster: SchermKeuze { r: root }

@@ -12,9 +12,18 @@ real mouse events. What it checks:
   - an open app that is not pinned can be dragged between pinned ones: it keeps that place, the pinned order stays;
   - dragging past the ends stops at the first or last place; dragging back to where it was changes nothing;
   - the right-click menu: Pin to / Unpin from taskbar and Pin to / Unpin from Start
-    ("pin to start moet een optie zijn").
+    ("pin to start moet een optie zijn");
+  - window previews (WindowPreview.qml, "ik krijg ook geen preview als ik erover hover"): hovering an app with windows
+    shows, after the delay, one card per window with its title (a grouped app: all its windows, in order); moving to the
+    next button while it is open shows the next one at once; leaving the button closes it after a moment, unless the
+    mouse goes onto the card; a click on a card activates that window, the close button and a middle click close it,
+    and the card follows when a window goes away; a pinned app without windows gets a text tooltip, no preview;
+    pressing a button puts the preview away;
+  - live thumbnails: without the PipeWire QML module (as here) the card shows the app icon and the task list still
+    works; with a stand-in org.kde.pipewire and ScreencastingRequest the live picture asks KWin for the window's uuid.
 
 Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_taskbar.py
+        (with BUGOS_SHELL_FOTO=<folder>: also pictures of the window preview)
 """
 
 from __future__ import annotations
@@ -29,7 +38,8 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import (  # noqa: E402
-    Q_ARG, Property, QAbstractListModel, QEnum, QEvent, QMetaObject, QModelIndex, QPointF, Qt, QUrl, Signal, Slot,
+    Q_ARG, Property, QAbstractItemModel, QEnum, QEvent, QMetaObject, QModelIndex, QObject, QPointF, Qt, QUrl, Signal,
+    Slot,
 )
 from PySide6.QtGui import QGuiApplication, QMouseEvent  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterType  # noqa: E402
@@ -46,8 +56,11 @@ def check(condition: bool, what: str) -> None:
         failures += 1
 
 
-class TasksModel(QAbstractListModel):
-    """Stand-in for libtaskmanager's TasksModel: pinned apps (launchers) and windows, one row per app."""
+class TasksModel(QAbstractItemModel):
+    """Stand-in for libtaskmanager's TasksModel: pinned apps (launchers) and windows, one row per app.
+
+    Like libtaskmanager with GroupApplications, an app with more than one window is a group: its windows are the
+    children of its row (makeModelIndex(row, child)), and the row's WinIdList holds all of them."""
 
     @QEnum
     class GroupMode(IntEnum):
@@ -62,7 +75,9 @@ class TasksModel(QAbstractListModel):
 
     ROLES = {Qt.ItemDataRole.DisplayRole: b"display", Qt.ItemDataRole.DecorationRole: b"decoration",
              Qt.ItemDataRole.UserRole + 1: b"IsLauncher", Qt.ItemDataRole.UserRole + 2: b"IsActive",
-             Qt.ItemDataRole.UserRole + 3: b"LauncherUrlWithoutIcon", Qt.ItemDataRole.UserRole + 4: b"ChildCount"}
+             Qt.ItemDataRole.UserRole + 3: b"LauncherUrlWithoutIcon", Qt.ItemDataRole.UserRole + 4: b"ChildCount",
+             Qt.ItemDataRole.UserRole + 5: b"WinIdList", Qt.ItemDataRole.UserRole + 6: b"IsMinimized",
+             Qt.ItemDataRole.UserRole + 7: b"IsGroupParent"}
     launcherListChanged = Signal()
     last = None   # the model the QML made (for the test)
 
@@ -73,6 +88,7 @@ class TasksModel(QAbstractListModel):
         self.calls: list[str] = []
         self._group = self._sort = 0
         self._sep = self._in_place = self._filter = False
+        self._uuids = 0
         TasksModel.last = self
 
     # Properties the task list sets.
@@ -106,18 +122,83 @@ class TasksModel(QAbstractListModel):
     @staticmethod
     def _row(name, url, launcher=False, active=False):
         return {"display": name, "decoration": "app", "IsLauncher": launcher, "IsActive": active,
-                "LauncherUrlWithoutIcon": url, "ChildCount": 0 if launcher else 1}
+                "LauncherUrlWithoutIcon": url, "ChildCount": 0, "WinIdList": [], "IsMinimized": False,
+                "IsGroupParent": False, "children": []}
 
-    def add_window(self, name, url, active=False):
-        """A window opens: in place of its pinned app (launchInPlace), or at the end."""
+    def _window(self, title, url, active=False, minimized=False):
+        self._uuids += 1
+        return {"display": title, "decoration": "app", "IsLauncher": False, "IsActive": active,
+                "LauncherUrlWithoutIcon": url, "ChildCount": 0, "WinIdList": [f"uuid-{self._uuids}"],
+                "IsMinimized": minimized, "IsGroupParent": False, "children": []}
+
+    def add_window(self, name, url, active=False, title=None, minimized=False):
+        """A window opens: in place of its pinned app (launchInPlace), in the group of its app, or at the end."""
+        window = self._window(title or name, url, active, minimized)
         for i, r in enumerate(self.rows):
-            if r["LauncherUrlWithoutIcon"] == url and r["IsLauncher"]:
-                r.update(IsLauncher=False, IsActive=active, ChildCount=1, display=name)
-                self.dataChanged.emit(self.index(i), self.index(i))
-                return
+            if r["LauncherUrlWithoutIcon"] != url:
+                continue
+            if r["IsLauncher"]:
+                r.update({k: v for k, v in window.items() if k != "children"})
+                self.dataChanged.emit(self.index(i, 0), self.index(i, 0))
+                return window["WinIdList"][0]
+            # A second window of a running app: the row becomes a group with the windows as its children.
+            parent = self.index(i, 0)
+            if not r["children"]:
+                first = {k: v for k, v in r.items() if k != "children"} | {"children": []}
+                self.beginInsertRows(parent, 0, 1)
+                r["children"] = [first, window]
+                self.endInsertRows()
+                r["display"] = name
+            else:
+                n = len(r["children"])
+                self.beginInsertRows(parent, n, n)
+                r["children"].append(window)
+                self.endInsertRows()
+            r.update(IsGroupParent=True, ChildCount=len(r["children"]),
+                     WinIdList=[w["WinIdList"][0] for w in r["children"]],
+                     IsActive=any(w["IsActive"] for w in r["children"]))
+            self.dataChanged.emit(parent, parent)
+            return window["WinIdList"][0]
         self.beginInsertRows(QModelIndex(), len(self.rows), len(self.rows))
-        self.rows.append(self._row(name, url, active=active))
+        self.rows.append(window)
         self.endInsertRows()
+        return window["WinIdList"][0]
+
+    def remove_child(self, row, child):
+        """A window of a group closes (with one left, libtaskmanager ends the group: the row is that window)."""
+        r = self.rows[row]
+        parent = self.index(row, 0)
+        self.beginRemoveRows(parent, child, child)
+        r["children"].pop(child)
+        self.endRemoveRows()
+        if len(r["children"]) == 1:
+            self.beginRemoveRows(parent, 0, 0)
+            last = r["children"].pop()
+            self.endRemoveRows()
+            r.update({k: v for k, v in last.items() if k != "children"})
+        else:
+            r.update(ChildCount=len(r["children"]), WinIdList=[w["WinIdList"][0] for w in r["children"]])
+        self.dataChanged.emit(parent, parent)
+
+    def _item(self, index):
+        if not index.isValid():
+            return None
+        if index.internalId() == 0:
+            return self.rows[index.row()]
+        return self.rows[index.internalId() - 1]["children"][index.row()]
+
+    # A child's internal id is its parent's row + 1; a top-level row has 0.
+    def index(self, row, column=0, parent=QModelIndex()):
+        if parent.isValid():
+            if parent.internalId() != 0 or not (0 <= row < len(self.rows[parent.row()]["children"])):
+                return QModelIndex()
+            return self.createIndex(row, column, parent.row() + 1)
+        return self.createIndex(row, column, 0) if 0 <= row < len(self.rows) else QModelIndex()
+
+    def parent(self, index=QModelIndex()):
+        if not index.isValid() or index.internalId() == 0:
+            return QModelIndex()
+        return self.createIndex(index.internalId() - 1, 0, 0)
 
     def set_active(self, name, active):
         """A window becomes (in)active, as KWin reports it."""
@@ -127,11 +208,17 @@ class TasksModel(QAbstractListModel):
                 self.dataChanged.emit(self.index(i), self.index(i))
 
     def rowCount(self, parent=QModelIndex()):  # noqa: N802
-        return 0 if parent.isValid() else len(self.rows)
+        if not parent.isValid():
+            return len(self.rows)
+        return len(self.rows[parent.row()]["children"]) if parent.internalId() == 0 else 0
 
-    def data(self, index, role):
+    def columnCount(self, parent=QModelIndex()):  # noqa: N802
+        return 1
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
         name = self.ROLES.get(role)
-        return self.rows[index.row()].get(name.decode()) if name and index.isValid() else None
+        item = self._item(index)
+        return item.get(name.decode()) if name and item is not None else None
 
     def roleNames(self):  # noqa: N802
         return self.ROLES
@@ -139,25 +226,31 @@ class TasksModel(QAbstractListModel):
     def names(self):
         return [r["display"] for r in self.rows]
 
-    @Slot(int, result=int)
-    def makeModelIndex(self, row):  # noqa: N802
-        return row
+    @Slot(int, result=QModelIndex)
+    @Slot(int, int, result=QModelIndex)
+    def makeModelIndex(self, row, child=-1):  # noqa: N802
+        parent = self.index(row, 0)
+        return self.index(child, 0, parent) if child >= 0 else parent
 
-    @Slot(int)
-    def requestNewInstance(self, row):  # noqa: N802
-        self.calls.append(f"new:{self.rows[row]['display']}")
+    def _name(self, index):
+        item = self._item(index)
+        return item["display"] if item else "?"
 
-    @Slot(int)
-    def requestActivate(self, row):  # noqa: N802
-        self.calls.append(f"activate:{self.rows[row]['display']}")
+    @Slot(QModelIndex)
+    def requestNewInstance(self, index):  # noqa: N802
+        self.calls.append(f"new:{self._name(index)}")
 
-    @Slot(int)
-    def requestToggleMinimized(self, row):  # noqa: N802
-        self.calls.append(f"minimize:{self.rows[row]['display']}")
+    @Slot(QModelIndex)
+    def requestActivate(self, index):  # noqa: N802
+        self.calls.append(f"activate:{self._name(index)}")
 
-    @Slot(int)
-    def requestClose(self, row):  # noqa: N802
-        self.calls.append(f"close:{self.rows[row]['display']}")
+    @Slot(QModelIndex)
+    def requestToggleMinimized(self, index):  # noqa: N802
+        self.calls.append(f"minimize:{self._name(index)}")
+
+    @Slot(QModelIndex)
+    def requestClose(self, index):  # noqa: N802
+        self.calls.append(f"close:{self._name(index)}")
 
     @Slot(int, int, result=bool)
     def move(self, row, new_pos):
@@ -180,16 +273,78 @@ class TasksModel(QAbstractListModel):
         self.calls.append("sync")
 
 
+class ScreencastingRequest(QObject):
+    """Stand-in for libtaskmanager's ScreencastingRequest: a window uuid in, a PipeWire node id out."""
+
+    uuidChanged = Signal()
+    nodeIdChanged = Signal()
+    asked: list[str] = []
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._uuid = ""
+
+    def _set_uuid(self, value):
+        if value == self._uuid:
+            return
+        self._uuid = value
+        if value:
+            ScreencastingRequest.asked.append(value)
+        self.uuidChanged.emit()
+        self.nodeIdChanged.emit()
+
+    uuid = Property(str, lambda s: s._uuid, _set_uuid, notify=uuidChanged)
+    nodeId = Property(int, lambda s: 40 + len(s._uuid) if s._uuid else 0, notify=nodeIdChanged)
+
+
+class FakeShell(QObject):
+    """The part of bugos-shell's 'schil' object that layer windows use (LaagVenster.qml, WindowPreview.qml)."""
+
+    def __init__(self):
+        super().__init__()
+        self.layers: list[str] = []
+        self.places: list[tuple[int, int]] = []
+
+    @Slot(QObject, str, int, result=bool)
+    def laag(self, _window, kind, _margin):
+        self.layers.append(kind)
+        return False
+
+    @Slot(result=bool)
+    def heeftLagen(self):  # noqa: N802
+        return False
+
+    @Slot(QObject, int, int, result=bool)
+    def plaats(self, window, x, y):
+        """Like plaats() without layer-shell: a normal window at that place (away from the taskbar window)."""
+        self.places.append((int(x), int(y)))
+        if hasattr(window, "setPosition"):
+            window.setPosition(int(x), int(y))
+        return False
+
+
 stand_ins = Path(tempfile.mkdtemp(prefix="bugos-taskbar-"))
 (stand_ins / "org/kde/kirigami").mkdir(parents=True)
 (stand_ins / "org/kde/kirigami/qmldir").write_text("module org.kde.kirigami\nIcon 2.0 Icon.qml\n")
 (stand_ins / "org/kde/kirigami/Icon.qml").write_text(
     "import QtQuick\nRectangle { property var source; property bool roundToIconSize; color: '#DE2F3E'; radius: 4 }\n")
 
+# A stand-in for kpipewire's QML module (org.kde.pipewire), for the second scene only: the first has none, as on a
+# computer without kpipewire, and must fall back to the app icon.
+pipewire_stand_in = Path(tempfile.mkdtemp(prefix="bugos-pipewire-"))
+(pipewire_stand_in / "org/kde/pipewire").mkdir(parents=True)
+(pipewire_stand_in / "org/kde/pipewire/qmldir").write_text(
+    "module org.kde.pipewire\nPipeWireSourceItem 6.0 PipeWireSourceItem.qml\n")
+(pipewire_stand_in / "org/kde/pipewire/PipeWireSourceItem.qml").write_text(
+    "import QtQuick\nRectangle { property int nodeId: 0; readonly property bool ready: nodeId > 0; color: 'teal' }\n")
+
 app = QGuiApplication(sys.argv)
 qmlRegisterType(TasksModel, "org.kde.taskmanager", 0, 1, "TasksModel")
+qmlRegisterType(ScreencastingRequest, "org.kde.taskmanager", 0, 1, "ScreencastingRequest")
+fake_shell = FakeShell()
 engine = QQmlApplicationEngine()
 engine.addImportPath(str(stand_ins))
+engine.rootContext().setContextProperty("schil", fake_shell)
 warnings: list[str] = []
 engine.warnings.connect(lambda ws: warnings.extend(w.toString() for w in ws))
 
@@ -205,7 +360,24 @@ Window {{
     property var reorders: []
     property var startPins: []
     property var taskbarPins: []
+    property var tooltips: []
     property alias list: taskList
+    property alias preview: previewWin
+    // The part of Shell.qml (root) that the window preview reads.
+    QtObject {{
+        id: fakeShell
+        property string open: ""
+        property real schaal: 1
+        property int paneelHoogte: 48
+        property var hoofdScherm: null
+        property var o: ({{ rKnop: 8, vlak: "#FFFFFF", rand: "#E6E2E2", knop: "#F1EEEE", knopHover: "#E8E4E4",
+                           accent: "#DE2F3E", tekst: "#16171C", tekst2: "#5D6270", achter: "#F6F5F5" }})
+        function tr(nl, en) {{ return en }}
+    }}
+    WindowPreview {{
+        id: previewWin
+        r: fakeShell
+    }}
     Takenlijst {{
         id: taskList
         objectName: "taskList"
@@ -217,6 +389,12 @@ Window {{
         onReordered: order => {{ reorders.push(order) }}
         onPinToStart: (id, pin) => {{ startPins.push(id + ":" + pin) }}
         onVastzetten: (url, pin) => {{ taskbarPins.push(url + ":" + pin) }}
+        // Wired as in Paneel.qml.
+        onPreviewRequest: (preview, x, source) => previewWin.request(preview, taskList.mapToItem(null, x, 0).x,
+                                                                     screen, source, taskList)
+        onPreviewUpdate: (preview, x) => previewWin.update(taskList, preview, taskList.mapToItem(null, x, 0).x)
+        onPreviewHide: previewWin.hide()
+        onTooltipRequest: (text, x, source) => {{ tooltips.push(text) }}
     }}
     function choose(menu, action) {{
         const row = menus[menu].rows.find(r => r.doe === action)
@@ -230,7 +408,7 @@ check(bool(engine.rootObjects()), f"the task list loads with the stand-in TasksM
 if not engine.rootObjects():
     sys.exit(1)
 win = engine.rootObjects()[0]
-from PySide6.QtQuick import QQuickItem  # noqa: E402
+from PySide6.QtQuick import QQuickItem, QQuickWindow  # noqa: E402
 task_list = win.findChild(QQuickItem, "taskList")
 model = TasksModel.last
 
@@ -414,7 +592,233 @@ QMetaObject.invokeMethod(win, "choose", Q_ARG("QVariant", 1), Q_ARG("QVariant", 
 check(prop(win, "startPins")[-1] == "browser.desktop:false" and model.calls[-1] == "close:browser",
       f"Unpin from Start and Close window ({prop(win, 'startPins')}, {model.calls[-1:]})")
 
-serious = [w for w in warnings if "image://" not in w]
+# ------------------------------------------------------------------------------------- window previews
+preview = win.findChild(QQuickWindow, "windowPreview")
+
+
+def walk(item):
+    yield item
+    for child in item.childItems():
+        yield from walk(child)
+
+
+def named(window, name):
+    """Items with this objectName in a window, left to right."""
+    items = [i for i in walk(window.contentItem()) if i.objectName() == name and i.isVisible()]
+    return sorted(items, key=lambda i: i.mapToScene(QPointF(0, 0)).x())
+
+
+def titles():
+    return [t.property("text") for t in named(preview, "previewTitle")] if preview.isVisible() else []
+
+
+def hover(i: int) -> None:
+    send(QEvent.Type.MouseMove, centre(i), Qt.MouseButton.NoButton, Qt.MouseButton.NoButton)
+
+
+def leave(window) -> None:
+    QGuiApplication.sendEvent(window, QEvent(QEvent.Type.Leave))
+    app.processEvents()
+
+
+def send_to(window, kind, pos: QPointF, button, held) -> None:
+    ev = QMouseEvent(kind, pos, pos, window.mapToGlobal(pos), button, held, Qt.KeyboardModifier.NoModifier)
+    QGuiApplication.sendEvent(window, ev)
+    app.processEvents()
+
+
+def middle_of(item) -> QPointF:
+    return item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+
+
+def click_in_preview(item, button=Qt.MouseButton.LeftButton) -> None:
+    p = middle_of(item)
+    send_to(preview, QEvent.Type.MouseMove, p, Qt.MouseButton.NoButton, Qt.MouseButton.NoButton)
+    send_to(preview, QEvent.Type.MouseButtonPress, p, button, button)
+    send_to(preview, QEvent.Type.MouseButtonRelease, p, button, Qt.MouseButton.NoButton)
+    wait(30)
+
+
+def row_of(name: str) -> int:
+    return model.names().index(name)
+
+
+BROWSER = "applications:browser.desktop"
+# The clicks above pressed buttons without moving over them first (a press marks a button as hovered); move over each
+# and away, so every button starts from 'mouse not here'.
+for i in range(len(buttons())):
+    hover(i)
+send(QEvent.Type.MouseMove, QPointF(590, 28), Qt.MouseButton.NoButton, Qt.MouseButton.NoButton)
+leave(win)
+wait(400)
+model.calls.clear()
+check(preview is not None and not preview.isVisible() and "preview" in fake_shell.layers,
+      f"the window preview is a layer window of its own kind ('preview'), hidden until needed ({fake_shell.layers})")
+
+# A pinned app without windows: its name as a tooltip, never a preview.
+hover(row_of("files"))
+wait(600)
+check(not preview.isVisible() and prop(win, "tooltips")[-1:] == ["files"],
+      f"a pinned app without windows: a text tooltip with its name, no preview ({prop(win, 'tooltips')[-1:]})")
+p = centre(row_of("files"))
+send(QEvent.Type.MouseButtonPress, p, Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton)
+check(prop(win, "tooltips")[-1:] == [""], "pressing it puts the tooltip away")
+send(QEvent.Type.MouseButtonRelease, p, Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton)
+
+# An app with one window: after the delay one card with its title.
+hover(row_of("browser"))
+wait(150)
+check(not preview.isVisible(), "hover an open app: no preview at once (it waits a moment, like Windows)")
+wait(400)
+check(preview.isVisible() and titles() == ["browser"],
+      f"after the delay the preview shows one card for its one window, with the title ({titles()})")
+sh = preview.screen().size().height() if preview.screen() else 800
+check(bool(fake_shell.places) and fake_shell.places[-1][1] == sh - 48 - preview.height() - 8,
+      f"the preview sits just above the taskbar ({fake_shell.places[-1:]}, {preview.height()} px high)")
+first_card = named(preview, "previewWindow")[0]
+
+# A second window of the same app: the app becomes a group; the open preview follows with a card per window.
+docs_uuid = model.add_window("browser", BROWSER, title="Docs - Browser")
+wait(100)
+cards = named(preview, "previewWindow")
+check(titles() == ["browser", "Docs - Browser"],
+      f"a second window opens: the open preview shows both windows side by side, in order ({titles()})")
+check(len(cards) == 2 and cards[0] == first_card,
+      "the card that was already there stays (its live picture does not restart)")
+
+# Moving to the next button while a preview is open: the next one at once.
+hover(row_of("terminal"))
+wait(40)
+check(titles() == ["terminal"], f"to the next app while it is open: its preview at once ({titles()})")
+hover(row_of("browser"))
+wait(40)
+check(titles() == ["browser", "Docs - Browser"], f"and back ({titles()})")
+
+# Leaving the button: it stays a moment; onto the card, it stays open.
+leave(win)
+wait(100)
+check(preview.isVisible(), "leaving the button: the preview waits a moment (time to reach it)")
+send_to(preview, QEvent.Type.MouseMove, middle_of(named(preview, "previewWindow")[0]), Qt.MouseButton.NoButton,
+        Qt.MouseButton.NoButton)
+wait(500)
+check(preview.isVisible() and prop(preview, "cardHovered") is True, "the mouse on the card: the preview stays open")
+
+# The close button closes that window; the preview follows when the window is gone.
+model.calls.clear()
+click_in_preview(named(preview, "previewCloseArea")[1])
+check(model.calls == ["close:Docs - Browser"] and preview.isVisible(),
+      f"the close button on a card closes that window, the preview stays open ({model.calls})")
+model.remove_child(row_of("browser"), 1)
+wait(100)
+check(titles() == ["browser"], f"the window went away: its card too ({titles()})")
+
+# Middle click on a card: close that window.
+model.calls.clear()
+click_in_preview(named(preview, "previewWindowArea")[0], Qt.MouseButton.MiddleButton)
+check(model.calls == ["close:browser"], f"middle click on a card closes that window ({model.calls})")
+
+# A click on a card: that window comes to the front, and the preview goes away.
+model.add_window("browser", BROWSER, title="Mail - Browser")
+wait(100)
+model.calls.clear()
+click_in_preview(named(preview, "previewWindowArea")[1])
+check(model.calls == ["activate:Mail - Browser"] and not preview.isVisible(),
+      f"a click on a card activates that window (not the app) and closes the preview ({model.calls})")
+
+# Leaving the card for a moment closes it.
+leave(preview)
+hover(row_of("browser"))
+wait(550)
+send_to(preview, QEvent.Type.MouseMove, middle_of(named(preview, "previewWindow")[0]), Qt.MouseButton.NoButton,
+        Qt.MouseButton.NoButton)
+leave(win)
+wait(50)
+leave(preview)
+wait(150)
+check(preview.isVisible(), "leaving the card: not gone at once")
+wait(300)
+check(not preview.isVisible(), "leaving the button and the card for a moment closes the preview")
+
+# Pressing the button puts it away.
+hover(row_of("terminal"))
+wait(550)
+shown = preview.isVisible()
+p = centre(row_of("terminal"))
+send(QEvent.Type.MouseButtonPress, p, Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton)
+check(shown and not preview.isVisible(), "pressing the button puts its preview away")
+send(QEvent.Type.MouseButtonRelease, p, Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton)
+wait(500)
+check(not preview.isVisible(), "and it does not come back while the mouse stays on the button")
+leave(win)
+
+# Without the PipeWire QML module (as here): the app icon large in place of the live picture, and nothing breaks.
+hover(row_of("browser"))
+wait(550)
+big_icons = named(preview, "previewBigIcon")
+check(preview.isVisible() and prop(preview, "liveThumbnails") is False and len(big_icons) == 2
+      and all(i.property("item") is not None for i in big_icons),
+      "without kpipewire: the cards show the app icon large, the live pictures are off "
+      f"(liveThumbnails={prop(preview, 'liveThumbnails')}, {len(big_icons)} icons)")
+if os.environ.get("BUGOS_SHELL_FOTO"):
+    preview.grabWindow().save(os.path.join(os.environ["BUGOS_SHELL_FOTO"], "window-preview-icons.png"))
+pipewire_warnings = [w for w in warnings if "LiveThumbnail.qml" in w]
+check(bool(pipewire_warnings) and all("org.kde.pipewire" in w for w in pipewire_warnings),
+      f"only the live picture failed to load (LiveThumbnail.qml: {pipewire_warnings[:1]})")
+
+# More than five windows: smaller cards, all of them, still on the screen.
+full_width = prop(preview, "cardWidth")
+for n in range(5):
+    model.add_window("browser", BROWSER, title=f"Tab {n + 1} - Browser")
+wait(100)
+sw = preview.screen().size().width() if preview.screen() else 1280
+check(len(titles()) == 7 and prop(preview, "cardWidth") < full_width and preview.width() <= sw - 16,
+      f"seven windows: seven smaller cards, all on the screen ({len(titles())} cards of "
+      f"{prop(preview, 'cardWidth')} px instead of {full_width}, {preview.width()} px wide)")
+leave(win)
+wait(400)
+
+serious = [w for w in warnings if "image://" not in w and "LiveThumbnail.qml" not in w]
 check(not serious, f"no QML warnings ({serious[:3]})")
+
+# ------------------------------------------------------------------------------------- live thumbnails
+# A second scene with stand-ins for org.kde.pipewire and ScreencastingRequest: the live picture asks for the window.
+engine2 = QQmlApplicationEngine()
+engine2.addImportPath(str(stand_ins))
+engine2.addImportPath(str(pipewire_stand_in))
+engine2.rootContext().setContextProperty("schil", fake_shell)
+warnings2: list[str] = []
+engine2.warnings.connect(lambda ws: warnings2.extend(w.toString() for w in ws))
+engine2.loadData(QML.encode(), QUrl.fromLocalFile(str(SHELL / "test-taskbar-live.qml")))
+win = engine2.rootObjects()[0]
+task_list = win.findChild(QQuickItem, "taskList")
+preview = win.findChild(QQuickWindow, "windowPreview")
+model = TasksModel.last
+wait(200)
+uuid = model.add_window("browser", BROWSER, title="Inbox - Browser")
+wait(100)
+hover(row_of("Inbox - Browser"))
+wait(700)
+live = named(preview, "liveThumbnail")
+item = live[0].property("item") if live else None
+source = next((i for i in walk(item) if i.objectName() == "pipeWireSource"), None) if item else None
+check(preview.isVisible() and item is not None and item.property("ready") is True and uuid in ScreencastingRequest.asked,
+      f"with PipeWire: the card shows the live picture of that window (asked for {ScreencastingRequest.asked})")
+check(source is not None and source.property("nodeId") > 0 and not named(preview, "previewBigIcon"),
+      "the picture plays the stream KWin gives for it (nodeId), the icon steps aside")
+check(not [w for w in warnings2 if "image://" not in w], f"no QML warnings with live pictures ({warnings2[:3]})")
+if os.environ.get("BUGOS_SHELL_FOTO"):
+    preview.grabWindow().save(os.path.join(os.environ["BUGOS_SHELL_FOTO"], "window-preview-live.png"))
+leave(win)
+wait(400)
+cards_view = next(i for i in walk(preview.contentItem()) if i.objectName() == "previewCards")
+check(not preview.isVisible() and cards_view.property("count") == 0,
+      "the preview closed: the live pictures (and their streams) are gone")
+
+# Close the scenes before Python tears down the stand-ins they use (else: warnings about a missing 'schil').
+for e in (engine2, engine):
+    for o in e.rootObjects():
+        o.deleteLater()
+QGuiApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+del engine2, engine
 print(f"{failures} failure(s).")
 sys.exit(1 if failures else 0)

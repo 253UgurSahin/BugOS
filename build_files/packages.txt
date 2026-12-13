@@ -35,6 +35,10 @@ rclone
 # Kinoite usually has both already; named here so a slimmer base can never drop them.
 python3-dbus
 python3-gobject-base
+# Live window thumbnails in the taskbar's window previews (bugos-shell, LiveThumbnail.qml): the QML module
+# org.kde.pipewire. Kinoite already has it (KWin and Plasma's task manager use it); named here so a slimmer base can
+# never drop it. Without it the previews still work, with the app icon in place of the live picture.
+kpipewire
 xdg-user-dirs
 # Quarantine's activity log (bugos-quarantaine): strace shows what an app tries and what the box blocked.
 strace
