@@ -462,6 +462,12 @@ class UpdatesPagina(Schakelaars, Blad):
                         "Versions on this computer, when BugOS checked and updated, packages and apps."), klikbaar=True)
         details.geklikt.connect(lambda: self.venster.ga_naar("updatedetails"))
         g.voeg(details)
+        # Drivers come with BugOS updates; the Store's Drivers page lists every device and firmware updates.
+        drivers = Rij("computer", t("Stuurprogramma's en firmware", "Drivers and firmware"),
+                      t("Alle apparaten, hun stuurprogramma en firmware-updates.",
+                        "Every device, its driver and firmware updates."), klikbaar=True)
+        drivers.geklikt.connect(lambda: start("bugos-store", "--drivers"))
+        g.voeg(drivers)
 
     nieuw: str | None = None      # a newer BugOS that is downloaded and waits for a restart
     vorige: str | None = None     # the version you can go back to
