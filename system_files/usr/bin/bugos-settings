@@ -50,6 +50,7 @@ from bugos_settings_onderdelen import (  # noqa: E402,F401  (KiesDialoog en Wach
 )
 from bugos_settings_scherm import EnergiePagina, GeluidPagina, SchermPagina, UiterlijkPagina  # noqa: E402
 from bugos_settings_systeem import OverPagina, SpelenPagina, UpdatesPagina, herstart, versie  # noqa: E402
+from bugos_settings_updates import UpdateDetailsPage  # noqa: E402
 from bugos_settings_taakbalk import TaakbalkPagina  # noqa: E402
 from bugos_settings_zien import MuisPagina, ZienPagina  # noqa: E402
 from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, Signal  # noqa: E402
@@ -395,7 +396,8 @@ class StartPagina(Blad):
 PAGINAS: list[type[Blad]] = [StartPagina, WifiPagina, BluetoothPagina, PrintersPagina, GeluidPagina, SchermPagina,
                              EnergiePagina, UiterlijkPagina, TaakbalkPagina, MeldingenPagina, MuisPagina,
                              ToetsenbordPagina, ZienPagina, TijdPagina, InloggenPagina, PrivacyPagina, AppsPagina,
-                             ProgrammasPagina, SpelenPagina, UpdatesPagina, OpstartenPagina, OverPagina, AdvancedPage]
+                             ProgrammasPagina, SpelenPagina, UpdatesPagina, UpdateDetailsPage, OpstartenPagina, OverPagina,
+                             AdvancedPage]
 OUDE_NAMEN = {"schakelaars": "updates"}
 
 
@@ -446,7 +448,7 @@ GROEPEN: list[Indeling] = [
     Indeling("systeem", UpdatesPagina.icoon, "Updates en systeem", "Updates and system",
              "Updates, terug naar de vorige versie, opstart-apps, over deze computer, geavanceerd.",
              "Updates, back to the previous version, startup apps, about this computer, advanced.",
-             [UpdatesPagina, OpstartenPagina, OverPagina, AdvancedPage]),
+             [UpdatesPagina, UpdateDetailsPage, OpstartenPagina, OverPagina, AdvancedPage]),
 ]
 GROEP_VAN = {k.sleutel: g for g in GROEPEN for k in g.paginas}
 

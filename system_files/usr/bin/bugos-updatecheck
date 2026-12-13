@@ -39,11 +39,22 @@ done
 # Lukt kijken niet? Zonder internet code 75: systemd probeert het een half uur later opnieuw. Met internet
 # (de bron is er niet, of de registry weigert) heeft opnieuw proberen geen zin: dan morgen weer (U192).
 # Met een tijdslimiet: zonder limiet op de dienst (U187) mag skopeo op een haperend netwerk niet eeuwig hangen (U202).
-if ! NIEUW="$(timeout 180 skopeo inspect --format '{{.Digest}}' "$BRON" 2>/dev/null)"; then
+# The same question as 'Check for updates' in Settings (bugos-updates zoek): the version and the image's list of what
+# is new come along, so Settings can show "What's in the update" without asking again.
+FORMAAT=$'{{.Digest}} {{index .Labels "org.opencontainers.image.version"}}\n{{index .Labels "org.bugos.changes"}}'
+if ! ANTWOORD="$(timeout 180 skopeo inspect --no-tags --format "$FORMAAT" "$BRON" 2>/dev/null)"; then
     [ "$(LC_ALL=C nmcli -t networking connectivity 2>/dev/null)" = full ] && exit 0
     exit 75
 fi
-[ -n "$NIEUW" ] && [ "$NIEUW" != "$NU" ] || exit 0
+read -r NIEUW VERSIE <<<"$ANTWOORD"
+[ "$VERSIE" = "<no value>" ] && VERSIE=""
+WIJZIGINGEN="$(printf '%s\n' "$ANTWOORD" | sed -n '2,$p')"
+[ "$WIJZIGINGEN" = "<no value>" ] && WIJZIGINGEN=""
+if [ -z "$NIEUW" ] || [ "$NIEUW" = "$NU" ]; then
+    record_update_check bij "$VERSIE" "$NIEUW" ""
+    exit 0
+fi
+record_update_check nieuw "$VERSIE" "$NIEUW" "$WIJZIGINGEN"
 
 # desktop-entry: dan blijft hij in de geschiedenis; --expire-time=0: de vraag verdwijnt niet vanzelf (U323).
 KEUZE="$(notify-send --app-name=BugOS --icon=system-software-update --hint=string:desktop-entry:bugos-settings \

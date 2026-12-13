@@ -20,6 +20,10 @@ klopt '[ "$ID" = bugos ] && [ "$NAME" = BugOS ] && [[ "$ID_LIKE" == *fedora* ]]'
 klopt '[ -n "${VARIANT_ID:-}" ] && [ -n "${VERSION_ID:-}" ]' "os-release: VARIANT_ID=${VARIANT_ID:-} en VERSION_ID=${VERSION_ID:-} gezet"
 klopt '[ -s /usr/share/icons/hicolor/scalable/apps/bugos-logo.svg ] && [ -s /usr/share/pixmaps/bugos-logo.svg ]' "logo: bugos-logo staat in hicolor en pixmaps"
 klopt 'grep -q "\"image-name\"" /usr/share/ublue-os/image-info.json' "image-info.json: geschreven"
+klopt 'jq -e ".format == 1 and (.changes | type) == \"array\" and (.version | length) > 0" /usr/share/bugos/changes.json >/dev/null' \
+    "changes.json: what is new in this version is in the image (Settings > Updates)"
+klopt '[ -x /usr/libexec/bugos-update-progress ] && echo "Fetching layer sha256:aa (1 MB)... done" | /usr/libexec/bugos-update-progress track /tmp/progress-test.json | grep -q "Fetching layer" && jq -e ".layers_done == 1" /tmp/progress-test.json >/dev/null' \
+    "bugos-update-progress: passes the update's output on and keeps the progress file (Settings > Updates)"
 
 # 1b. Elk bestand uit system_files staat er precies zo in (build.sh, stap 1). Een lokale bouw liet ooit bestanden die
 #     al in de fundering stonden half staan: de oude inhoud met nul-bytes erachter. Alleen bestanden die de bouw

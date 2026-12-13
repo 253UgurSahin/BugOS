@@ -1351,5 +1351,69 @@ nep pkexec 'exit 0'
 klopt 'grep -q "org.opencontainers.image.version=" "$ROOT/.github/workflows/build.yml"' \
     "build.yml: the image carries its BugOS version as a label (zoek names the new version with it)"
 
+# Progress of 'nu' for the Updates page (/usr/libexec/bugos-update-progress keeps a state file that Settings reads,
+# also after it was closed and opened again), and the history for Update details (/var/lib/bugos/update-history.json).
+kopie_updates
+export BUGOS_UPDATE_PROGRESS_TOOL="$ROOT/system_files/usr/libexec/bugos-update-progress"
+export BUGOS_UPDATE_PROGRESS="$TMP/progress.json"
+export PYTHONPATH="$ROOT/system_files/usr/lib/bugos/python"
+export XDG_STATE_HOME="$TMP/thuis/.local/state"
+nep id 'echo 0'
+nep flatpak 'echo "Updating app/org.mozilla.firefox/x86_64/stable"'
+nep rpm-ostree 'case "$1" in status) cat "'"$TMP"'/status.json";; upgrade)
+printf "Pulling manifest: x\nostree chunk layers needed: 2 (300 MB)\n[0/2] Fetching ostree chunk sha256:aaaaaaaaaaaa (200 MB)... done\n[1/2] Fetching ostree chunk sha256:bbbbbbbbbbbb (100 MB)... done\nStaging deployment... done\n"
+printf "{\"deployments\":[{\"booted\":false,\"staged\":true,\"timestamp\":3000,\"checksum\":\"nieuw\",\"version\":\"2026.12.13\"},{\"booted\":true,\"timestamp\":2000,\"checksum\":\"oud\"}]}" >"'"$TMP"'/status.json";; esac'
+printf '{"deployments":[{"booted":true,"timestamp":2000,"checksum":"oud"}]}' >"$TMP/status.json"
+rm -f "$TMP/progress.json" "$TMP/var-bugos/update-history.json"
+draai bugos-updates nu
+klopt '[ $code -eq 0 ] && grep -q "Fetching ostree chunk sha256:bbbbbbbbbbbb (100 MB)... done" "$TMP/uit" && jq -e ".state == \"done\" and .layers_done == 2 and .bytes_total == 300000000 and .step == \"apps\" and .item == \"org.mozilla.firefox\"" "$TMP/progress.json" >/dev/null' \
+    "progress: 'nu' passes rpm-ostree's output on (Settings reads it) and keeps the progress file up to date"
+klopt 'jq -e ".last_install_version == \"2026.12.13\" and .last_install > 0 and .last_check > 0" "$TMP/var-bugos/update-history.json" >/dev/null' \
+    "history: 'nu' writes down when it checked, and when it set up a new version (which one)"
+nep rpm-ostree 'case "$1" in status) cat "'"$TMP"'/status.json";; upgrade) echo "Pulling manifest: x"; echo "No upgrade available.";; esac'
+printf '{"deployments":[{"booted":true,"timestamp":2000,"checksum":"oud"}]}' >"$TMP/status.json"
+rm -f "$TMP/var-bugos/update-history.json"
+draai bugos-updates nu
+klopt '[ $code -eq 0 ] && jq -e ".state == \"done\" and .result == \"uptodate\"" "$TMP/progress.json" >/dev/null && jq -e ".last_check > 0 and (has(\"last_install\") | not)" "$TMP/var-bugos/update-history.json" >/dev/null' \
+    "progress: nothing new -> done, up to date; the history has a check and no install"
+nep rpm-ostree 'case "$1" in status) cat "'"$TMP"'/status.json";; upgrade) echo "error: Creating importer: unauthorized: authentication required" >&2; exit 1;; esac'
+draai bugos-updates nu
+klopt '[ $code -ne 0 ] && grep -q unauthorized "$TMP/uit" && jq -e ".state == \"failed\" and (.tail | join(\" \") | contains(\"unauthorized\"))" "$TMP/progress.json" >/dev/null' \
+    "progress: rpm-ostree fails -> its exit code comes through the progress tool, the file says failed with what it said"
+# Settings is closed (or stops) during the update: its end of the pipe goes away. The update must go on to the end.
+nep rpm-ostree 'case "$1" in status) cat "'"$TMP"'/status.json";; upgrade) for i in $(seq 300); do echo "[$i/300] Fetching layer sha256:$i (1 MB)... done"; done
+sleep 0.3; for i in $(seq 300); do echo "Staging deployment... $i"; done; touch "'"$TMP"'/rpm-ostree-klaar";; esac'
+rm -f "$TMP/rpm-ostree-klaar" "$TMP/nu-code"
+(HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" LC_ALL=C.UTF-8 bash "$TMP/bugos-updates" nu 2>&1; echo $? >"$TMP/nu-code") | head -c 20 >/dev/null
+klopt '[ -f "$TMP/rpm-ostree-klaar" ] && [ "$(cat "$TMP/nu-code")" = 0 ] && jq -e ".state == \"done\" and .layers_done == 300" "$TMP/progress.json" >/dev/null' \
+    "progress: Settings goes away during the update (broken pipe): rpm-ostree still runs to the end, and the file says done"
+klopt 'grep -q "^    trap '"''"' PIPE" "$BIN/bugos-updates"' "progress: 'nu' ignores SIGPIPE (a closed Settings never stops the update)"
+# 'Check for updates' and the daily check remember when they asked and what the new image says is in it.
+_ref='"container-image-reference":"ostree-image-signed:docker://ghcr.io/253ugursahin/bugos:latest","container-image-reference-digest":"sha256:oud"'
+printf '{"deployments":[{"booted":true,"timestamp":2000,%s}]}' "$_ref" >"$TMP/status.json"
+nep rpm-ostree 'case "$1" in status) cat "'"$TMP"'/status.json";; esac'
+nep nmcli 'echo full'
+nep skopeo 'printf "%s\n" "sha256:nieuw 2026.12.13" "{\"format\":1,\"version\":\"2026.12.13\",\"changes\":[\"Files: zoom\"],\"more\":0}"'
+rm -rf "$XDG_STATE_HOME/bugos"
+draai bugos-updates zoek
+klopt '[ "$(tail -1 "$TMP/uit")" = "nieuw 2026.12.13" ] && jq -e ".result == \"nieuw\" and .version == \"2026.12.13\" and .checked > 0 and (.changes | fromjson | .changes[0]) == \"Files: zoom\"" "$XDG_STATE_HOME/bugos/update-check.json" >/dev/null' \
+    "zoek: remembers when it checked, with the new version's own list of changes (its label)"
+nep skopeo 'echo "sha256:oud 2026.12.12"'
+draai bugos-updates zoek
+klopt '[ "$(tail -1 "$TMP/uit")" = bij ] && jq -e ".result == \"bij\" and .changes == \"\"" "$XDG_STATE_HOME/bugos/update-check.json" >/dev/null' \
+    "zoek: an image without the label (older BugOS) -> up to date, no list (fail soft)"
+kopie bugos-updatecheck
+nep bugos-updates 'echo hand'
+nep notify-send 'exit 0'
+nep skopeo 'printf "%s\n" "sha256:nieuw 2026.12.14" "{\"format\":1,\"version\":\"2026.12.14\",\"changes\":[],\"more\":0}"'
+rm -rf "$XDG_STATE_HOME/bugos"
+draai bugos-updatecheck
+klopt 'jq -e ".result == \"nieuw\" and .version == \"2026.12.14\"" "$XDG_STATE_HOME/bugos/update-check.json" >/dev/null' \
+    "updatecheck: the daily check also remembers when it checked and what it found"
+unset BUGOS_UPDATE_PROGRESS_TOOL BUGOS_UPDATE_PROGRESS PYTHONPATH XDG_STATE_HOME
+rm -f "$TMP/bin/nmcli"
+nep skopeo 'exit 1'
+nep pkexec 'exit 0'
+
 echo "$fouten fout(en)."
 [ "$fouten" -eq 0 ]

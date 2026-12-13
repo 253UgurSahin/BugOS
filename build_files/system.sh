@@ -70,6 +70,18 @@ cat >/usr/share/bugos/image-info.json <<EOF
 }
 EOF
 
+# What is new in this version (Settings > Updates, "What's new in your version"): made by the workflow with
+# build_files/changes.py before the build. A local build has none: then the version and an empty list, so the image
+# always has a valid file (Settings just shows no list).
+if [ -s /ctx/changes.json ] && jq -e '.format == 1 and (.changes | type) == "array"' /ctx/changes.json >/dev/null 2>&1; then
+    install -m0644 /ctx/changes.json /usr/share/bugos/changes.json
+else
+    jq -n --arg version "${BUGOS_VERSION}" --arg built "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        '{format: 1, version: $version, built: $built, revision: null, previous_revision: null, since: "none", changes: []}' \
+        >/usr/share/bugos/changes.json
+    chmod 0644 /usr/share/bugos/changes.json
+fi
+
 # Logo ook beschikbaar maken als gewoon pictogram.
 install -Dm0644 /usr/share/bugos/logo.svg /usr/share/icons/hicolor/scalable/apps/bugos-logo.svg
 install -Dm0644 /usr/share/bugos/logo.svg /usr/share/pixmaps/bugos-logo.svg

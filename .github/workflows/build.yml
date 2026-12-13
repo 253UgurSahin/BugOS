@@ -190,6 +190,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_help.py
       - name: Overstappen op ondertekende updates testen (met een nep-rpm-ostree)
         run: bash tools/test_signed.sh
+      - name: Test update progress, what is new and Update details (captured rpm-ostree output, a temporary git repository)
+        run: python3 tools/test_update_progress.py
       - name: Back-up testen (ruimte, maken en terugzetten; met tijdelijke mappen)
         run: python3 tools/test_backup.py
       - name: Cloud backup testen (OneDrive / Google Drive, with a fake rclone)
@@ -318,7 +320,11 @@ jobs:
             image: bugos-nvidia
             base: ghcr.io/ublue-os/kinoite-nvidia:44
     steps:
+      # All commits (without file contents: blob:none), for the list of what is new since the previous BugOS.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
 
       - name: Ruimte maken op de bouwcomputer
         uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
@@ -347,11 +353,28 @@ jobs:
           echo "versie=${VERSIE}" >> "$GITHUB_OUTPUT"
           echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
 
+      # What is new in this BugOS: the commit subjects since the previous published image (found by its revision
+      # label, see build_files/changes.py). changes.json goes into the image (/usr/share/bugos/changes.json, "What's
+      # new in your version" in Settings); the short form becomes the org.bugos.changes label, which a computer reads
+      # with 'skopeo inspect' before it downloads anything ("What's in the update"). Never stops the build.
+      - name: List what is new since the previous BugOS (changes.json and the org.bugos.changes label)
+        env:
+          REGISTRY: ${{ steps.meta.outputs.registry }}
+          VERSIE: ${{ steps.meta.outputs.versie }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          python3 build_files/changes.py --version "${VERSIE}" --revision "${GITHUB_SHA}" \
+            --previous "docker://${REGISTRY}/${IMAGE}:latest" \
+            --out build_files/changes.json --label-out /tmp/changes-label || true
+          [ -s /tmp/changes-label ] || echo '{}' >/tmp/changes-label
+
       - name: Bouwen
         # created: the base image's build time is inherited otherwise, and rpm-ostree uses it as the age of a version.
         # Then every BugOS looked as old as its base, and 'go back to the previous version' found no older version.
         # version: inherited from the base too (44.20261204); rpm-ostree shows it as the version, and 'Check for
         # updates' in Settings names the new version with it.
+        # revision: the commit this BugOS was built from; the next build lists the changes since it.
+        # org.bugos.changes: the short list of what is new (step above).
         run: |
           sudo podman build \
             --annotation org.opencontainers.image.created="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
@@ -363,6 +386,8 @@ jobs:
             --label org.opencontainers.image.description="BugOS: Linux as easy as Windows" \
             --label org.opencontainers.image.source="https://github.com/${GITHUB_REPOSITORY}" \
             --label org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0" \
+            --label org.opencontainers.image.revision="${GITHUB_SHA}" \
+            --label org.bugos.changes="$(cat /tmp/changes-label)" \
             --label containers.bootc=1 \
             -t localhost/${{ matrix.image }}:build .
 
