@@ -1471,6 +1471,10 @@ verwerk(20)
 # Smal venster: 'Hoort bij' gaat weg, breed weer terug (review 14: het venster is echt in beeld).
 # Since the redesign the tabs sit on top (no sidebar), so even the narrowest window is wide enough; the table
 # itself still drops the column when it gets narrow (150 %, big letters).
+# (The simple view: the advanced view, now the default, puts the sidebar next to the table.)
+_was_geavanceerd = tv.is_geavanceerd()
+tv.zet_geavanceerd(False, bewaar=False)
+tv.ga_naar("details")
 tv.resize(900, 600)
 verwerk(60)
 _bij_minimum = not tv.tabel.isColumnHidden(3)
@@ -1478,7 +1482,11 @@ tv.tabel.resize(bugos_ui.px(600), tv.tabel.height())
 _smal = tv.tabel.isColumnHidden(3)
 tv.resize(1400, 800)
 verwerk(60)
-klopt(_bij_minimum and _smal and not tv.tabel.isColumnHidden(3) and not tv.tabel.isColumnHidden(2),
+_breed = not tv.tabel.isColumnHidden(3) and not tv.tabel.isColumnHidden(2)
+tv.zet_geavanceerd(_was_geavanceerd, bewaar=False)   # (the advanced Details has its own columns, without 3)
+tv.ga_naar("details")
+verwerk(20)
+klopt(_bij_minimum and _smal and _breed,
       f"Details: 'Part of' fits at the smallest window; a narrow table hides it, wide shows all "
       f"(viewport {tv.tabel.viewport().width()})")
 # R13: past het niet (150 %, grote letters), dan gaan de kaarten en getallen naar een volgende rij in plaats van dat de
