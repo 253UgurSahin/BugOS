@@ -27,7 +27,7 @@ TransitionDuration=0.0
 BackgroundStartColor=0x0e0f13
 BackgroundEndColor=0x0e0f13
 # Voortgangsbalk (alleen bij bijwerken): BugOS-rood op de donkere rand-kleur.
-ProgressBarBackgroundColor=0x2b2e36
+ProgressBarBackgroundColor=0x26272c
 ProgressBarForegroundColor=0xea3b4b
 ProgressBarWidth=280
 ProgressBarHeight=4
