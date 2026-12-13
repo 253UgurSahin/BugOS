@@ -3,6 +3,8 @@ application/x-ms-dos-executable=bugos-exe.desktop
 application/x-msdownload=bugos-exe.desktop
 application/x-msi=bugos-exe.desktop
 application/vnd.microsoft.portable-executable=bugos-exe.desktop
+# A Java program (.jar) starts with Java, like an .exe (bugos-jar).
+application/x-java-archive=bugos-jar.desktop
 application/x-rpm=bugos-package.desktop
 application/x-redhat-package-manager=bugos-package.desktop
 application/vnd.debian.binary-package=bugos-package.desktop

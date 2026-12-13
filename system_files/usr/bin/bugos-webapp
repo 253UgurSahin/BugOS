@@ -22,12 +22,50 @@ kan_app() {
     return 1
 }
 
+# The name the browser gives an --app window (its Wayland app_id, like WM_CLASS on X11), for example
+# 'msedge-claude.ai__-Default' for https://claude.ai/ in Edge: the browser's own prefix, then the host, '_' and the path
+# with every '/' as '_' (Chromium: GenerateApplicationNameFromURL and GetWMClassFromAppName), then the profile.
+venster_klasse() {
+    local voor rest pad
+    case "$1" in
+    com.microsoft.Edge) voor=msedge ;;
+    com.google.Chrome) voor=chrome ;;
+    org.chromium.Chromium) voor=chromium ;;
+    com.brave.Browser) voor=brave ;;
+    *) return 1 ;;
+    esac
+    rest="${ADRES#https://}"
+    if [[ "$rest" == */* ]]; then pad="/${rest#*/}"; else pad=/; fi
+    printf '%s-%s_%s-Default\n' "$voor" "${rest%%/*}" "${pad//\//_}"
+}
+
+# The taskbar finds the starter of a window by its app_id (StartupWMClass). Without it, a web app's window got KDE's
+# generic Wayland icon (a 'W') next to its own pinned button (2026-12-13). So: put the name this browser will use into
+# every starter of yours that opens exactly this address (bugos_webapps, bugos_windows: Microsoft 365). A starter
+# you wrote yourself, with another Exec line, is never touched.
+klasse_in_starters() {
+    local klasse f map="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+    klasse="$(venster_klasse "$1")" || return 0
+    [[ "$klasse" =~ ^[A-Za-z0-9._-]+$ ]] || return 0
+    for f in "$map"/bugos-*.desktop; do
+        if [ ! -f "$f" ] || ! grep -qxF "Exec=bugos-webapp $ADRES" "$f"; then continue; fi
+        grep -qxF "StartupWMClass=$klasse" "$f" && continue
+        if { grep -v '^StartupWMClass=' "$f" | sed "/^Exec=bugos-webapp /a StartupWMClass=$klasse"; } >"$f.nieuw"; then
+            mv -f "$f.nieuw" "$f"
+        else
+            rm -f "$f.nieuw"
+        fi
+    done
+}
+
 GEKOZEN="$(bugos-browser status 2>/dev/null || true)"
 if [ -n "$GEKOZEN" ] && kan_app "$GEKOZEN" && heeft "$GEKOZEN"; then
+    klasse_in_starters "$GEKOZEN"
     exec flatpak run "$GEKOZEN" --app="$ADRES"
 fi
 for b in "${KAN_APP[@]}"; do
     if heeft "$b"; then
+        klasse_in_starters "$b"
         exec flatpak run "$b" --app="$ADRES"
     fi
 done

@@ -531,6 +531,8 @@ class Bestanden(Navigeren, Bewerken, Computer, Schijven, Zoom, Venster):
         actie(t("Nieuwe map", "New folder"), self.nieuwe_map, "Ctrl+Shift+N", schrijfbaar)
         actie(t("Nieuw tekstbestand", "New text file"), self.nieuw_tekstbestand, "", schrijfbaar)
         actie(t("Plakken", "Paste"), self.plak, "Ctrl+V", schrijfbaar and not self.plak_knop.isHidden())
+        actie(t("Openen in Terminal", "Open in Terminal"),
+              lambda: start("bugos-terminal", "--map", str(self.huidig)), "", in_map and self.huidig.is_dir())
         m.addSeparator()
         actie(t("Verborgen bestanden tonen", "Show hidden files"), self.wissel_verborgen, "Ctrl+H", True, self.verborgen)
         actie(t("Vernieuwen", "Refresh"), self.ververs, "F5")

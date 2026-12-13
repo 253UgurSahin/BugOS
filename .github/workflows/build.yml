@@ -166,6 +166,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_plymouth.py
       - name: Windows-programma openen testen (rare namen, mislukte Wine-start; met nep-programma's)
         run: bash tools/test_exe.sh
+      - name: Java program openen testen (.jar met dubbelklik; met een nep-java)
+        run: bash tools/test_jar.sh
       - name: Windows-overstap testen (het startbestand opent een script dat bestaat)
         run: bash tools/test_windows_start.sh
       - name: Randgevallen testen (rare namen, pictogrammen, alles laadt, bouwregels)

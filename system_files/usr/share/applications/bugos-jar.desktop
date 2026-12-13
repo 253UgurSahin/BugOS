@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Java program (BugOS)
+Name[nl]=Java-programma (BugOS)
+Comment=Start Java programs (.jar)
+Comment[nl]=Java-programma's (.jar) starten
+Exec=bugos-jar %f
+Icon=application-x-java-archive
+MimeType=application/x-java-archive;application/java-archive;application/x-jar;
+NoDisplay=true
+Terminal=false

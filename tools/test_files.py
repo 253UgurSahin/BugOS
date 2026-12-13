@@ -947,7 +947,7 @@ def _idx(naam):
 _punt = venster.lijst.visualRect(_idx("brief.txt")).center()
 _m = venster.maak_menu(_punt)
 klopt(_teksten(_m) == ["Openen", "Openen met", "Inpakken als zip", "Inpakken als…", "Knippen", "Kopiëren",
-                       "Naam wijzigen", "Vastmaken aan Start", "Weggooien", "Eigenschappen"]
+                       "Pad kopiëren", "Naam wijzigen", "Vastmaken aan Start", "Weggooien", "Eigenschappen"]
       and venster.gekozen() == [_c / "brief.txt"],
       f"C-01: rechts op een bestand: Openen, Openen met, Inpakken als zip, Inpakken als…, Knippen, Kopiëren, "
       f"Naam wijzigen, Vastmaken aan Start, "
@@ -1019,10 +1019,30 @@ for _ in range(40):
 QApplication.clipboard().clear()
 _leeg_punt = QPoint(venster.lijst.viewport().width() - 5, venster.lijst.viewport().height() - 5)
 _m = venster.maak_menu(_leeg_punt)
-klopt(_teksten(_m) == ["Nieuwe map", "Nieuw tekstbestand", "Vastmaken aan Snelle toegang", "Sorteren op"]
+klopt(_teksten(_m) == ["Nieuwe map", "Nieuw tekstbestand", "Openen in Terminal", "Pad kopiëren",
+                       "Vastmaken aan Snelle toegang",
+                       "Sorteren op"]
       and venster.gekozen() == [],
-      f"C-01: rechts op het lege vlak: Nieuwe map, Nieuw tekstbestand, Vastmaken, Sorteren (zonder Plakken) "
-      f"({_teksten(_m)})")
+      f"C-01: rechts op het lege vlak: Nieuwe map, Nieuw tekstbestand, Openen in Terminal, Vastmaken, Sorteren "
+      f"(zonder Plakken) ({_teksten(_m)})")
+# "Open in Terminal" (like Windows): the BugOS Terminal in the folder you are in, or in the folder you right-clicked.
+_term_gestart: list = []
+_bew_zip.start = lambda *cmd: _term_gestart.append(cmd) or True
+next(a for a in _m.actions() if a.text() == "Openen in Terminal").trigger()
+_m_map = venster.maak_menu(venster.lijst.visualRect(_idx("Map A")).center())
+_term_map = [a for a in _m_map.actions() if a.text() == "Openen in Terminal"]
+if _term_map:
+    _term_map[0].trigger()
+klopt(_term_gestart == [("bugos-terminal", "--map", str(venster.huidig)), ("bugos-terminal", "--map", str(_c / "Map A"))]
+      and _teksten(_m_map)[:2] == ["Openen", "Openen in Terminal"],
+      f"Open in Terminal: on the empty area for this folder, on a folder for that folder ({_term_gestart}, "
+      f"{_teksten(_m_map)})")
+# "Copy as path" (like Windows): the full path as plain text on the clipboard.
+next(a for a in _m_map.actions() if a.text() == "Pad kopiëren").trigger()
+klopt(QApplication.clipboard().text() == str(_c / "Map A"),
+      f"Copy as path: the full path of the folder is on the clipboard ({QApplication.clipboard().text()!r})")
+QApplication.clipboard().clear()
+venster.lijst.clearSelection()
 venster.lijst.setCurrentIndex(_idx("Map A"))
 venster.kopieer()
 app.processEvents()

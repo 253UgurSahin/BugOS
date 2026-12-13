@@ -1,0 +1,71 @@
+#!/usr/bin/bash
+# bugos-jar - start a Java program (.jar) with a double-click, like an .exe on Windows.
+#
+# How it works:
+#   1. You double-click a .jar (for example the Technic Launcher or another Minecraft launcher).
+#   2. BugOS starts it with Java (java -jar), in the folder the .jar is in.
+#   3. Is it not a program but a part for other programs (a Minecraft mod, a library)? Then BugOS says so and where
+#      it belongs, instead of nothing happening.
+#   4. Does it stop with an error straight away? Then BugOS shows the last lines Java wrote, so you know why.
+
+# shellcheck source=system_files/usr/share/bugos/lib.sh
+. /usr/share/bugos/lib.sh
+
+BESTAND="${1:-}"
+if [ -z "$BESTAND" ] || [ ! -f "$BESTAND" ]; then
+    fout "$(t "Ik kan dit bestand niet vinden." "I cannot find this file.")"
+    exit 1
+fi
+BESTAND="$(realpath -- "$BESTAND")"
+NAAM="$(basename "$BESTAND")"
+# The windows read \n as a new line (printf %b): a \ in the name must be doubled.
+TOON="${NAAM//\\/\\\\}"
+
+JAVA="${BUGOS_JAVA:-$(command -v java 2>/dev/null)}"
+if [ -z "$JAVA" ]; then
+    fout "$(t "Java staat niet op deze computer.\nDaarom kan BugOS '$TOON' niet starten. Na de volgende update van BugOS is Java er wel." \
+        "Java is not on this computer.\nThat is why BugOS cannot start '$TOON'. After the next BugOS update, Java is there.")"
+    exit 1
+fi
+
+# Java's own messages go to a log, so we can show why it did not start (and you can read it later).
+LOG_MAP="${XDG_CACHE_HOME:-$HOME/.cache}/bugos"
+mkdir -p "$LOG_MAP" 2>/dev/null || LOG_MAP="${TMPDIR:-/tmp}"
+LOG="$LOG_MAP/jar.log"
+{
+    echo "=== $(date '+%F %T') $BESTAND"
+} >>"$LOG" 2>/dev/null || LOG=/dev/null
+
+BEGIN=$SECONDS
+UIT="$(mktemp)"
+trap 'rm -f "$UIT"' EXIT
+# In the folder of the .jar: many launchers and tools look for their files next to themselves.
+(cd "$(dirname "$BESTAND")" && "$JAVA" -jar "$BESTAND" 2>"$UIT" >>"$LOG")
+CODE=$?
+cat "$UIT" >>"$LOG" 2>/dev/null
+DUUR=$((SECONDS - BEGIN))
+
+[ "$CODE" -eq 0 ] && exit 0
+# A program that ran for a while and was then closed with an error code: it showed its own window, nothing to add.
+[ "$DUUR" -ge 20 ] && exit "$CODE"
+
+if grep -qiE 'no main manifest attribute|Failed to load Main-Class|Kan hoofdklasse' "$UIT"; then
+    info "$(t "'$TOON' is geen programma.\nHet is een onderdeel voor andere programma's, zoals een mod voor Minecraft. Zet het in de map 'mods' van je spel of launcher, dan laadt dat spel hem zelf." \
+        "'$TOON' is not a program.\nIt is a part for other programs, such as a mod for Minecraft. Put it in the 'mods' folder of your game or launcher; that game then loads it by itself.")"
+    exit "$CODE"
+fi
+if grep -qiE 'UnsupportedClassVersionError|has been compiled by a more recent version' "$UIT"; then
+    fout "$(t "'$TOON' heeft een nieuwere Java nodig dan er op deze computer staat.\nKijk op de website van het programma welke versie het vraagt." \
+        "'$TOON' needs a newer Java than the one on this computer.\nCheck the program's website for the version it asks for.")"
+    exit "$CODE"
+fi
+if grep -qiE 'zip END header not found|Invalid or corrupt jarfile|error in opening zip file' "$UIT"; then
+    fout "$(t "'$TOON' is kapot of niet helemaal gedownload.\nDownload hem opnieuw en probeer het dan nog eens." \
+        "'$TOON' is damaged or was not fully downloaded.\nDownload it again and then try once more.")"
+    exit "$CODE"
+fi
+LAATSTE="$(grep -v '^\s*at ' "$UIT" | tail -n 4 | cut -c1-200)"
+LAATSTE="${LAATSTE//\\/\\\\}"
+fout "$(t "'$TOON' stopte meteen.\nJava zei:\n$LAATSTE\n\nAlles staat ook in $LOG." \
+    "'$TOON' stopped right away.\nJava said:\n$LAATSTE\n\nEverything is also in $LOG.")"
+exit "$CODE"

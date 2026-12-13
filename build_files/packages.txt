@@ -5,6 +5,9 @@
 wine
 wine-mono
 winetricks
+# Java programs (.jar) with a double-click (bugos-jar), such as the Technic Launcher and other Minecraft launchers.
+# Java 25 is Fedora's own Java (LTS). Not the headless one: launchers open a window.
+java-25-openjdk
 # kdialog alleen omdat winetricks hem eist ("(kdialog if kdialog else zenity)"); BugOS draait winetricks altijd met -q
 # (zonder venster) en vraagt zelf via /usr/libexec/bugos-vraag. Zonder kdialog zou zenity (GTK) erbij komen.
 kdialog

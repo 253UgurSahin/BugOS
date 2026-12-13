@@ -356,11 +356,11 @@ if [ -d "$REPO/tools" ]; then
             grep -qE '^FOUT|Error' "$T/$t.log" || tail -n 15 "$T/$t.log" | sed 's/^/      | /'
         fi
     done
-    for t in test_package test_game_mode test_light_mode test_panel test_exe test_signed test_windows_start test_os_system; do
+    for t in test_package test_game_mode test_light_mode test_panel test_exe test_jar test_signed test_windows_start test_os_system; do
         if (cd "$T" && timeout 300 bash "tools/$t.sh" >"$T/$t.log" 2>&1); then ok "repo-test: $t"; else
-            fout "repo-test: $t ($(grep -E '^FOUT' "$T/$t.log" | head -3 | tr '\n' ' '))"
+            fout "repo-test: $t ($(grep -E '^(FOUT|FAIL)' "$T/$t.log" | head -3 | tr '\n' ' '))"
             # Geen FOUT-regel (afgebroken, tijd om)? Dan de laatste regels, anders weet je niet wat er was.
-            grep -q '^FOUT' "$T/$t.log" || tail -n 15 "$T/$t.log" | sed 's/^/      | /'
+            grep -qE '^(FOUT|FAIL)' "$T/$t.log" || tail -n 15 "$T/$t.log" | sed 's/^/      | /'
         fi
     done
 fi

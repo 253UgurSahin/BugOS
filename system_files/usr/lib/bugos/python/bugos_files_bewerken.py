@@ -64,9 +64,11 @@ EIGEN_OPENER = {".exe": "bugos-exe", ".msi": "bugos-exe", ".bat": "bugos-exe", "
                 ".deb": "bugos-package", ".rpm": "bugos-package",
                 # Linux-programma's van een website: AppImage in je startmenu, een .run-installatieprogramma in een
                 # terminal (bugos-appimage vraagt eerst).
-                ".appimage": "bugos-appimage", ".run": "bugos-appimage"}
+                ".appimage": "bugos-appimage", ".run": "bugos-appimage",
+                # A Java program (the Technic Launcher, other Minecraft launchers): started with Java, like an .exe.
+                ".jar": "bugos-jar"}
 # Hun .desktop-bestanden zijn NoDisplay (niet in het startmenu), maar horen wel in 'Openen met' (D-01).
-EIGEN_APPS = {"bugos-exe.desktop", "bugos-package.desktop", "bugos-appimage.desktop"}
+EIGEN_APPS = {"bugos-exe.desktop", "bugos-package.desktop", "bugos-appimage.desktop", "bugos-jar.desktop"}
 
 
 def proton_game(pad: Path) -> bool | None:
@@ -160,8 +162,11 @@ class Bewerken:
         knoppenbalk onderin en de knoppen bovenin: niets dat alleen hier kan.
 
           op een tegel:  Openen, Openen met ▸, (Alles uitpakken), Inpakken als zip, Inpakken als…, Knippen, Kopiëren,
+                         Pad kopiëren,
                          Naam wijzigen, Weggooien, Eigenschappen
-          op leeg vlak:  Nieuwe map, Nieuw tekstbestand, Plakken (als er iets gekopieerd is), Sorteren op ▸
+          op leeg vlak:  Nieuwe map, Nieuw tekstbestand, Plakken (als er iets gekopieerd is), Open in Terminal,
+                         Pad kopiëren,
+                         Sorteren op ▸
           prullenbak:    Zet terug, Prullenbak leegmaken
 
         punt: in de coördinaten van de tegels (viewport), of None (een lege map). toetsenbord: geopend met de
@@ -194,6 +199,8 @@ class Bewerken:
                   self.bak_model.rowCount() > 0)
         elif gekozen:
             actie("openen", t("Openen", "Open"), self.openen)
+            if len(gekozen) == 1 and gekozen[0].is_dir():
+                self.terminal_actie(actie, gekozen[0])
             if len(gekozen) == 1 and gekozen[0].is_file():
                 # Openen met: de apps die dit soort bestand kunnen openen (uit hun .desktop-bestand).
                 apps = openen_met_apps(gekozen[0])
@@ -232,6 +239,7 @@ class Bewerken:
             m.addSeparator()
             actie("schaar", t("Knippen", "Cut"), self.knip)
             actie("kopieer", t("Kopiëren", "Copy"), self.kopieer)
+            actie("kopieer", t("Pad kopiëren", "Copy as path"), lambda g=list(gekozen): self.kopieer_pad(g))
             actie("potlood", t("Naam wijzigen", "Rename"), self.hernoem, len(gekozen) == 1)
             if len(gekozen) == 1 and self.kan_vast(gekozen[0]):
                 self.snel_actie(actie, gekozen[0])
@@ -249,6 +257,10 @@ class Bewerken:
             if self.klembord_heeft_bestanden():   # alleen als er iets te plakken is (zoals de knop bovenin)
                 m.addSeparator()
                 actie("plak", t("Plakken", "Paste"), self.plak)
+            if self.huidig.is_dir():   # like Windows' "Open in Terminal": a terminal in the folder you are in
+                m.addSeparator()
+                self.terminal_actie(actie, self.huidig)
+                actie("kopieer", t("Pad kopiëren", "Copy as path"), lambda p=self.huidig: self.kopieer_pad([p]))
             if self.kan_vast(self.huidig):   # right-click on the empty area: pin the folder you are in
                 m.addSeparator()
                 self.snel_actie(actie, self.huidig)
@@ -261,6 +273,11 @@ class Bewerken:
                 a.setChecked(self.sorteer.sleutel == sleutel)
                 a.triggered.connect(lambda _c=False, s=sleutel: self.sorteer_op(s))
         return m
+
+    def terminal_actie(self, actie, pad: Path) -> None:
+        """'Open in Terminal': the BugOS Terminal, already in this folder (bugos-terminal --map)."""
+        actie("terminal", t("Openen in Terminal", "Open in Terminal"),
+              lambda p=pad: start("bugos-terminal", "--map", str(p)))
 
     def kan_vast(self, pad: Path) -> bool:
         """A folder that can go in Quick access: not Home and the other places that are always in the sidebar."""
@@ -413,6 +430,15 @@ class Bewerken:
 
     def kopieer(self) -> None:
         self._naar_klembord(False)
+
+    def kopieer_pad(self, paden: list[Path]) -> None:
+        """Windows' "Copy as path": the full path as text (one per line), to paste in a terminal, a chat or a
+        dialog. No quotes, unlike Windows: on Linux a path with spaces gets them when you paste it in a terminal."""
+        if not paden:
+            return
+        QApplication.clipboard().setText("\n".join(str(p) for p in paden))
+        self.melding.toon(t("Het pad staat op het klembord." if len(paden) == 1 else "De paden staan op het klembord.",
+                            "The path was copied." if len(paden) == 1 else "The paths were copied."))
 
     def knip(self) -> None:
         self._naar_klembord(True)

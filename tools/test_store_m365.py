@@ -309,6 +309,35 @@ klopt(not _niet, f"elk adres komt door het PATROON van bugos-webapp en gaat open
 klopt(webapp("https://x.nl/$(id)")[0] == 2 and webapp("http://word.cloud.microsoft/")[0] == 2,
       "(controle op de controle: bugos-webapp weigert echt een raar adres en http)")
 
+# The taskbar finds a web app's starter by the window's app_id (StartupWMClass). Edge names an --app window
+# 'msedge-<host>_<path with / as _>-Default'; without that line the window got KDE's generic 'W' icon (2026-12-13).
+NEP2 = TMP / "nep-edge"
+NEP2.mkdir()
+for _naam, _inhoud in (("bugos-browser", "echo com.microsoft.Edge\n"),
+                       ("flatpak", f'[ "$1" = info ] && exit 0\necho "flatpak $*" >> "{LOG}"\n')):
+    (NEP2 / _naam).write_text("#!/usr/bin/bash\n" + _inhoud)
+    (NEP2 / _naam).chmod(0o755)
+_thuis = TMP / "thuis-webapp"
+_apps = _thuis / ".local/share/applications"
+_apps.mkdir(parents=True)
+(_apps / "bugos-web-claude.desktop").write_text("[Desktop Entry]\nName=Claude\nExec=bugos-webapp https://claude.ai/\n"
+                                                "StartupWMClass=old\nIcon=bugos-web-claude\n")
+(_apps / "bugos-m365-outlook.desktop").write_text("[Desktop Entry]\nName=Outlook\n"
+                                                  "Exec=bugos-webapp https://outlook.live.com/mail/\n")
+(_apps / "eigen.desktop").write_text("[Desktop Entry]\nName=Mine\nExec=bugos-webapp https://claude.ai/ --x\n")
+_env2 = {**os.environ, "HOME": str(_thuis), "XDG_DATA_HOME": str(_thuis / ".local/share"),
+         "PATH": f"{NEP2}:{os.environ.get('PATH', '/usr/bin:/bin')}"}
+for _adres in ("https://claude.ai/", "https://outlook.live.com/mail/", "https://claude.ai/"):
+    subprocess.run(["bash", str(WEBAPP), _adres], capture_output=True, text=True, timeout=30, env=_env2)
+_claude = (_apps / "bugos-web-claude.desktop").read_text()
+_outlook = (_apps / "bugos-m365-outlook.desktop").read_text()
+klopt(_claude.count("StartupWMClass=") == 1 and "StartupWMClass=msedge-claude.ai__-Default\n" in _claude
+      and "StartupWMClass=msedge-outlook.live.com__mail_-Default\n" in _outlook
+      and "StartupWMClass" not in (_apps / "eigen.desktop").read_text()
+      and "flatpak run com.microsoft.Edge --app=https://claude.ai/" in LOG.read_text(),
+      f"web app window -> its own starter on the taskbar: StartupWMClass is Edge's app_id, once, only in the "
+      f"starters for exactly this address ({_claude!r}, {_outlook!r})")
+
 # ============================================================================================ de pictogrammen ===
 sys.path.insert(0, str(ROOT / "tools" / "icons"))
 try:
