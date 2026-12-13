@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Drive notifications
+Name[nl]=Meldingen bij schijven
+Comment=Shows a notification when you plug in a USB stick, an external drive or an SD card
+Comment[nl]=Geeft een melding als je een USB-stick, een externe schijf of een SD-kaart insteekt
+Exec=/usr/bin/bugos-drive-notify
+NoDisplay=true
+OnlyShowIn=KDE;
+X-KDE-autostart-phase=2

@@ -106,6 +106,8 @@ jobs:
           cmake --build /tmp/schil -j"$(nproc)"
           bash tools/test_shell_dbus.sh /tmp/schil/bugos-shell
           QT_QPA_PLATFORM=offscreen python3 tools/test_shell.py
+          QT_QPA_PLATFORM=offscreen python3 tools/test_taskbar.py
+          python3 tools/test_drive_notify.py
           QT_QPA_PLATFORM=offscreen python3 tools/test_lockscreen.py
           QT_QPA_PLATFORM=offscreen python3 tools/test_sddm_thema.py
           QT_QPA_PLATFORM=offscreen python3 tools/test_aurorae.py

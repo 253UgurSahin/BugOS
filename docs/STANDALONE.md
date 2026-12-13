@@ -46,8 +46,9 @@ Wayland-protocollen praat.
 | Systeemvak (StatusNotifierItem: Steam, Discord ...) | Eigen systeemvak: host, en zelf de watcher als kded er niet is; menu's via dbusmenu | 2 |
 | Pictogrammen op het bureaublad | Eigen bureaublad: je bureaubladmap als pictogrammen, met een menu | 2 |
 | Meerdere schermen | Taakbalk en bureaublad per scherm; menu's op het scherm waar je klikte | 2 |
-| Rechtermuisknopmenu's van de taakbalk | Start (Win+X), een app (Nieuw venster, Vastmaken, Sluiten), een lege plek, het bureaublad | 2 |
-| Vastgezette apps op de taakbalk | `~/.config/bugos/taakbalk`, vanuit het startmenu en de takenlijst | 2 |
+| Rechtermuisknopmenu's van de taakbalk | Start (Win+X), an app (New window, Pin to / Unpin from taskbar, Pin to / Unpin from Start, Close), an empty spot, the desktop (an app shortcut: Pin to Start, Pin to taskbar) | 2 |
+| Vastgezette apps op de taakbalk | `~/.config/bugos/taakbalk`, from the start menu, the task list and the desktop; drag an app on the taskbar to reorder it (Windows 11: the others slide aside), the new order is saved there | 2 |
+| Device notifier (Plasma's popup for a new USB stick) | `bugos-drive-notify`: a BugOS notification "USB stick connected — 'Name' (16 GB)" with Open (opens it in Files) | 5 |
 | Taakbalk instellen (Plasma: paneel bewerken) | Grootte (klein/normaal/groot) en Start met je apps links of in het midden: `~/.config/bugos/taakbalkstijl` (Instellingen > Uiterlijk > Taakbalk); rechts één knop met internet, geluid en batterij (`bugos-start-data --tray`) | 2 |
 | Snelmenu-knoppen kiezen | Het potlood in het snelmenu: `~/.config/bugos/snelmenu.json` (`bugos-start-data --zet verborgen ...`) | 2 |
 | Achtergrond (plasma-apply-wallpaperimage) | `~/.config/bugos/achtergrond` (Instellingen schrijft het), licht/donker uit een pakket | 2 |
@@ -139,6 +140,22 @@ Wayland-protocollen praat.
      `/PlasmaShell`; de schil kopieert de foto (zoals Instellingen) en schrijft `~/.config/bugos/achtergrond`.
    - **Opstartscherm**: KSplash wacht op de stap 'desktop', die van plasmashell kwam. Zonder bleef het BugOS-
      opstartscherm tot systemd het na 40 seconden stopte. Nu stuurt de schil die stap zodra de taakbalk er staat.
+   - **Taskbar and notifications (2026-12-13, from the owner's test round)**:
+     - Drag to reorder: press an app on the taskbar and move the mouse a little (the system's drag distance, 10 px):
+       the icon follows the mouse and the others slide aside (150 ms, OutCubic); on release libtaskmanager moves the
+       task (`TasksModel.move`, `syncLaunchers`, SortManual) and the shell saves the pinned order in
+       `~/.config/bugos/taakbalk` (`saveTaskbarOrder`; pinned apps that are not installed keep their place). An open app
+       that is not pinned keeps its new place for the session, as in Windows. Click, right-click and middle-click work
+       as before; the end of a drag is never a click. Test: `tools/test_taskbar.py` (a stand-in TasksModel).
+     - Pin to Start in the right-click menu of a taskbar app and of an app shortcut on the desktop: the start menu's
+       own favourites, through `bugos-start-data --vastzetten|--losmaken <id>`.
+     - USB stick notification: `bugos-drive-notify` (a small Python service, started at sign-in, no Qt) watches udisks
+       on the system bus, waits 1.5 s for all partitions of a stick, and asks `bugos_drives.schijven()` what is new.
+       The card is a normal org.freedesktop.Notifications notification (as Files) with Open; Open mounts through
+       udisks when needed and opens Files there. Not in 'BugOS klassiek' (Plasma has its own popup).
+       Test: `tools/test_drive_notify.py` (fake lsblk, stand-ins for python3-dbus and GLib).
+     - Motion: menus and pop-ups fade in and grow from their edge (160 ms; `LaagVenster.openAnimation`), new
+       notification cards slide in from the right (200 ms), taskbar buttons shrink a little while pressed (120 ms).
    - Testen: `tools/test_shell_dbus.sh` (het echte programma op een eigen D-Bus, met `meldingen-test` voor de
      meldingen van dichtbij) en `tools/test_shell.py` (de QML, met schermafbeeldingen via `BUGOS_SHELL_FOTO`).
 

@@ -154,6 +154,35 @@ Houder {
         instellingen.bewaar("taakbalk", JSON.stringify(lijst))
         gegevens = metTaakbalk(gegevens)
     }
+    // A pinned app was dragged to a new place on the taskbar (Takenlijst.qml). 'order' holds the pinned apps the
+    // taskbar shows, in their new order; pinned apps it does not show (not installed yet) keep their place in the
+    // list, so they come back where they were.
+    function saveTaskbarOrder(order) {
+        const previous = launchers.slice()
+        const slots = []
+        previous.forEach((l, i) => { if (order.indexOf(l) >= 0) slots.push(i) })
+        if (slots.length !== order.length)
+            return   // the list changed in the meantime (pinned or unpinned elsewhere): keep what is saved
+        const updated = previous.slice()
+        slots.forEach((slot, k) => { updated[slot] = order[k] })
+        if (JSON.stringify(updated) === JSON.stringify(previous))
+            return
+        vastgezet = updated
+        instellingen.bewaar("taakbalk", JSON.stringify(updated))
+    }
+
+    // Pin to Start / Unpin from Start (the taskbar's and the desktop's right-click menus): the same favourites as the
+    // start menu itself, through bugos-start-data, which answers with the new start menu data.
+    readonly property var startIds: (gegevens.favorieten || []).map(a => a.id)
+    function pinToStart(desktopId, pin) {
+        if (!/^[A-Za-z0-9_.+-]+\.desktop$/.test(desktopId))
+            return
+        startData([pin ? "--vastzetten" : "--losmaken", desktopId], "gegevens")
+    }
+    // An installed app (from the start menu data) with this desktop id, or null.
+    function appWithId(desktopId) {
+        return (gegevens.apps || []).find(a => a.id === desktopId && a.soort !== "instelling") || null
+    }
     // In de gegevens van het startmenu: welke apps op de taakbalk staan (dan zegt het menu 'Losmaken van taakbalk').
     function metTaakbalk(g) {
         const kopie = Object.assign({}, g)
@@ -319,6 +348,19 @@ Houder {
         if (programma)
             regels.push({ tekst: tr("Openen in quarantaine", "Open in quarantine"), icoon: "security-medium",
                           doe: () => opdracht.start(["bugos-quarantaine", "--venster", pad]) })
+        // A shortcut to an installed app: pin it to Start or to the taskbar, like Windows.
+        const desktopId = pad.endsWith(".desktop") ? pad.substring(pad.lastIndexOf("/") + 1) : ""
+        if (desktopId !== "" && appWithId(desktopId) !== null) {
+            const onStart = startIds.indexOf(desktopId) >= 0
+            regels.push(onStart
+                ? { tekst: tr("Losmaken van Start", "Unpin from Start"), icoon: "window-unpin", doe: () => pinToStart(desktopId, false) }
+                : { tekst: tr("Vastmaken aan Start", "Pin to Start"), icoon: "window-pin", doe: () => pinToStart(desktopId, true) })
+            const launcher = "applications:" + desktopId
+            const onTaskbar = launchers.indexOf(launcher) >= 0
+            regels.push(onTaskbar
+                ? { tekst: tr("Losmaken van taakbalk", "Unpin from taskbar"), icoon: "window-unpin", doe: () => zetVast(launcher, false) }
+                : { tekst: tr("Vastmaken aan taakbalk", "Pin to taskbar"), icoon: "window-pin", doe: () => zetVast(launcher, true) })
+        }
         regels.push({ tekst: tr("Tonen in Bestanden", "Show in Files"), icoon: "folder-open",
                       doe: () => opdracht.start(["bugos-files", pad.substring(0, pad.lastIndexOf("/"))]) })
         regels.push({ scheiding: true })
@@ -424,6 +466,8 @@ Houder {
     // ------------------------------------------------------------------------------------- startmenu
     property LaagVenster startVenster: LaagVenster {
         objectName: "startVenster"
+        openAnimation: true
+        openOrigin: root.taakbalkStijl.uitlijning === "links" ? Item.BottomLeft : Item.Bottom
         // Above the Start button: in the middle with a centred taskbar (the default), on the left otherwise.
         soort: root.taakbalkStijl.uitlijning === "links" ? "links" : "midden"
         marge: 8
@@ -459,6 +503,8 @@ Houder {
     // ------------------------------------------------------------------------------------- snelmenu
     property LaagVenster snelVenster: LaagVenster {
         objectName: "snelVenster"
+        openAnimation: true
+        openOrigin: Item.BottomRight
         soort: "rechts"
         marge: 8
         screen: root.menuScherm
@@ -488,6 +534,8 @@ Houder {
     // ------------------------------------------------------------------------------------- kalender
     property LaagVenster kalenderVenster: LaagVenster {
         objectName: "kalenderVenster"
+        openAnimation: true
+        openOrigin: Item.BottomRight
         soort: "rechts"
         marge: 8
         screen: root.menuScherm
@@ -559,6 +607,8 @@ Houder {
     // ------------------------------------------------------------------------------------- meldingencentrum
     property LaagVenster meldingenCentrum: LaagVenster {
         objectName: "meldingenCentrum"
+        openAnimation: true
+        openOrigin: Item.BottomRight
         soort: "rechts"
         marge: 8
         screen: root.menuScherm
@@ -852,6 +902,7 @@ Houder {
     }
 
     // ------------------------------------------------------------------------------------- meldingen
+    property var cardsShown: []   // ids of the notification cards already on screen (they slide in only once)
     property LaagVenster meldingVenster: LaagVenster {
         objectName: "meldingVenster"
         soort: "melding"
@@ -868,6 +919,7 @@ Houder {
             Repeater {
                 model: meldingen.lijst
                 delegate: Melding {
+                    id: card
                     required property var modelData
                     width: kaartjes.width
                     melding: modelData
@@ -875,6 +927,20 @@ Houder {
                     tr: root.tr
                     onDicht: meldingen.sluit(modelData.id)
                     onActie: sleutel => meldingen.actie(modelData.id, sleutel)
+                    // A new card slides in from the right and fades in (200 ms, OutCubic). The list is rebuilt
+                    // whenever a card comes or goes, so only a card that was not on screen before moves.
+                    transform: Translate { id: slide }
+                    Component.onCompleted: {
+                        if (root.cardsShown.indexOf(modelData.id) >= 0)
+                            return
+                        root.cardsShown = root.cardsShown.concat([modelData.id]).slice(-50)
+                        slideIn.start()
+                    }
+                    ParallelAnimation {
+                        id: slideIn
+                        NumberAnimation { target: slide; property: "x"; from: 48; to: 0; duration: 200; easing.type: Easing.OutCubic }
+                        NumberAnimation { target: card; property: "opacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
+                    }
                 }
             }
         }
