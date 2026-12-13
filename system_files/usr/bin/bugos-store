@@ -34,6 +34,7 @@ import bugos_ui  # noqa: E402
 from bugos_ui import K, lijn_pixmap, menu_knop  # noqa: E402
 from bugos_settings_onderdelen import Doorloop, op_achtergrond  # noqa: E402
 import bugos_alle_apps as alle  # noqa: E402
+import bugos_store_direct as direct  # noqa: E402
 from bugos_ui import px  # noqa: E402
 from PySide6.QtCore import QEvent, QPointF, QProcess, QProcessEnvironment, QRectF, QSize, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import (  # noqa: E402
@@ -51,8 +52,29 @@ from bugos_apps import (  # noqa: E402
     APP_ID, CATALOGUS, ICOON_MAPPEN, THEMA_NAMEN, flatpak_lijst, lees_catalogus, mijn_apps_ids, verwijder_melding,
     verwijder_opdracht,
 )
-from bugos_apps import app_icoon as icoon_voor  # noqa: E402
+from bugos_apps import app_icoon as _app_icoon  # noqa: E402
 from bugos_apps import vraag_verwijderen as _vraag_verwijderen  # noqa: E402
+
+
+# Apps straight from their maker (bugos_store_direct): the program that installs, updates and removes them, run as a
+# separate process like flatpak (tests replace it). And their catalogue entries by id, for icoon_voor().
+DIRECT_CMD = ["bugos-store-direct"]
+DIRECT_ENTRIES: dict[str, dict] = {}
+
+
+def icoon_voor(app_id: str) -> QIcon:
+    """The icon of an app (bugos_apps.app_icoon). A direct app: the icon of its own package once it is installed,
+    before that its BugOS tile (never a company logo we drew ourselves); Java: its BugOS tile."""
+    entry = DIRECT_ENTRIES.get(app_id)
+    if entry is not None:
+        state = direct.installed_state(app_id) if direct.is_direct(entry) else None
+        pad = (state or {}).get("icon", "")
+        if pad.startswith("/") and Path(pad).is_file():
+            return QIcon(pad)
+        naam = (entry.get("direct") or entry.get("builtin") or {}).get("icon", "")
+        if naam and QIcon.hasThemeIcon(naam):
+            return QIcon.fromTheme(naam)
+    return _app_icoon(app_id)
 
 
 def app_naam(app: dict) -> str:
@@ -748,6 +770,14 @@ class EenRegel(QLabel):
         self.setMinimumWidth(40)
         self._kort()
 
+    def zet(self, tekst_: str) -> None:
+        """New words for the line (the card of a direct app says where it comes from, or why it cannot)."""
+        if tekst_ != self.volle:
+            self.volle = tekst_
+            self.setAccessibleName(tekst_)
+            self.updateGeometry()
+            self._kort()
+
     def _kort(self) -> None:
         kort = self.fontMetrics().elidedText(self.volle, Qt.TextElideMode.ElideRight, max(10, self.width()))
         if kort != self.text():
@@ -961,6 +991,11 @@ class AppKaart(Kaart):
         blok.addStretch(1)
         blok.addLayout(kop_rij)
         blok.addWidget(EenRegel(tekst(app)))
+        # An app straight from its maker (or built in): one more small line that says where it comes from.
+        self.bron: EenRegel | None = None
+        if direct.is_direct(app) or direct.is_builtin(app):
+            self.bron = EenRegel("", "klein")
+            blok.addWidget(self.bron)
         blok.addStretch(1)
         self.lay.addLayout(blok, 1)
         # Een app die je uit de Winkel haalde, kun je hier ook weer weghalen (U464). Niet voor wat in BugOS zelf zit.
@@ -1001,6 +1036,9 @@ class AppKaart(Kaart):
         super().mouseReleaseEvent(e)
 
     def ververs(self) -> None:
+        if self.bron is not None:
+            self.ververs_direct()
+            return
         w = self.winkel
         stand = w.app_state(self.app["id"])   # running, queued, failed or '' (the install queue)
         bezig = stand in ("running", "queued")
@@ -1037,7 +1075,67 @@ class AppKaart(Kaart):
         self.knop.style().unpolish(self.knop)
         self.knop.style().polish(self.knop)
 
+    def ververs_direct(self) -> None:
+        """The buttons of a direct app (bugos_store_direct) or of Java (built in). The same pill as every other
+        card (Install, Open, Update, the queue), plus the line 'Downloaded from <vendor> (not from Flathub)'."""
+        w, app = self.winkel, self.app
+        self.vink.hide()
+        self.chip.hide()
+        self.knop.setIcon(QIcon())
+        if direct.is_builtin(app):
+            er = direct.builtin_present(app)
+            self.bron.zet(t("Hoort bij BugOS: kan niet verwijderd worden", "Part of BugOS: cannot be removed"))
+            self.weg.hide()
+            self.stop.hide()
+            self.knop.setText(t("Ingebouwd", "Built in") if er else t("Komt met een update", "Comes with an update"))
+            self.knop.setProperty("soort", "rand")
+            self.knop.setEnabled(False)
+        else:
+            stand = w.app_state(app["id"])
+            bezig = stand in ("running", "queued")
+            er_al = app["id"] in w.direct_installed
+            status = w.direct_status.get(app["id"], "")
+            mislukt = stand == "failed" and not er_al
+            leverancier = app["direct"].get("vendor", "")
+            if status == "unresolved" and not er_al and not bezig:
+                self.bron.zet(t("Nu niet automatisch: haal hem op de website van {}",
+                                "Not automatic right now: get it from {}'s website").format(leverancier))
+            else:
+                self.bron.zet(t("Gedownload van {} (niet van Flathub)",
+                                "Downloaded from {} (not from Flathub)").format(leverancier))
+            zet_chip(self.chip, t("Mislukt", "Failed"), "fout")
+            self.chip.setVisible(mislukt and status != "unresolved")
+            self.weg.setVisible(er_al and not bezig)
+            self.stop.setVisible(w.queue_can_cancel(app["id"]))
+            self.knop.setProperty("bezig", "true" if bezig else "false")
+            self.knop.setEnabled(not bezig)
+            if bezig:
+                self.knop.setText(w.queue_button_text(app["id"]))
+                v = w.voortgang if stand == "running" else None
+                self.knop.setIcon(ring_icoon(v[0] if v else None))
+            elif status == "unresolved" and not er_al:
+                self.knop.setText(t("Downloadpagina", "Download page"))
+                self.knop.setToolTip(t("De downloadpagina openen", "Open the download page"))
+                self.knop.setProperty("soort", "rand")
+            elif mislukt:
+                self.knop.setText(t("Opnieuw proberen", "Try again"))
+                self.knop.setProperty("soort", "hoofd")
+            elif er_al and status == "update":
+                self.knop.setText(t("Bijwerken", "Update"))
+                self.knop.setProperty("soort", "hoofd")
+            elif er_al:
+                self.knop.setText(t("Openen", "Open"))
+                self.knop.setProperty("soort", "rand")
+            else:
+                self.knop.setText(t("Installeren", "Install"))
+                self.knop.setProperty("soort", "hoofd")
+        self.knop.style().unpolish(self.knop)
+        self.knop.style().polish(self.knop)
+
     def klik(self) -> None:
+        if self.bron is not None:
+            self.winkel.direct_klik(self.app)
+            return
         if self.app["id"] in self.winkel.flatpaks:
             start("flatpak", "run", self.app["id"])
         elif self.app["id"] in self.winkel.systeem:  # een gewoon programma (bijv. Firefox in BugOS zelf)
@@ -2005,7 +2103,12 @@ class AppPagina(QWidget):
         self.stop_knop = Knop(t("Annuleren", "Cancel"), "stil")
         self.stop_knop.setMinimumWidth(140)
         self.stop_knop.clicked.connect(lambda _c=False: winkel.cancel_app(self.app_id))
-        for k in (self.installeer_knop, self.open_knop, self.weg_knop, self.stop_knop):
+        # A direct app whose download cannot be found right now: the vendor's own download page.
+        self.pagina_knop = Knop(t("Downloadpagina openen", "Open the download page"), "rand", "lijn:wereld")
+        self.pagina_knop.setMinimumWidth(140)
+        self.pagina_knop.clicked.connect(lambda _c=False: winkel.open_download_page(self.app))
+        self.pagina_knop.hide()
+        for k in (self.installeer_knop, self.open_knop, self.weg_knop, self.stop_knop, self.pagina_knop):
             k.setAccessibleDescription(self.app["naam"])   # (U482)
             self.knoppen.addWidget(k)
         self.knoppen.addStretch(1)
@@ -2016,6 +2119,21 @@ class AppPagina(QWidget):
                                    "Linux. Installeer hem alleen als je de maker vertrouwt.",
                                    "BugOS has not tested this app. It comes from Flathub, the big app shop for Linux. "
                                    "Only install it if you trust the maker."), "let_op")
+            self.lay.addWidget(self.veilig)
+        elif soort == "bugos" and direct.is_builtin(pick):
+            self.veilig = Banner(t("Java zit in BugOS zelf en wordt bijgewerkt met BugOS; het kan niet los verwijderd "
+                                   "worden. Een .jar-programma (zoals een Minecraft-launcher) start je met een "
+                                   "dubbelklik.",
+                                   "Java is part of BugOS itself and is updated with BugOS; it cannot be removed "
+                                   "separately. Start a .jar program (like a Minecraft launcher) with a "
+                                   "double-click."), "goed")
+            self.lay.addWidget(self.veilig)
+        elif soort == "bugos" and direct.is_direct(pick):
+            self.veilig = Banner(t("Gedownload van {} (niet van Flathub): de Winkel haalt hem rechtstreeks bij de maker "
+                                   "en kijkt elke keer dat hij opent of er een nieuwe versie is.",
+                                   "Downloaded from {} (not from Flathub): the Store gets it straight from its "
+                                   "maker and checks for a new version every time it opens.").format(
+                                       pick["direct"].get("vendor", "")), "info")
             self.lay.addWidget(self.veilig)
         elif soort == "bugos":
             self.veilig = Banner(t("Deze app heeft BugOS uitgekozen: bekend, veilig, en hij wordt bijgewerkt met de "
@@ -2030,6 +2148,11 @@ class AppPagina(QWidget):
         self.grootte_rij: QWidget | None = None
         if entry is not None:
             self.maak_feiten(entry)
+        elif pick is not None and direct.is_direct(pick) and isinstance(pick["direct"].get("about"), dict):
+            over = Kaart(marge=20, ruimte=8)
+            over.lay.addWidget(label(t("Over deze app", "About this app"), "kop3"))
+            over.lay.addWidget(label(pick["direct"]["about"].get("nl" if TAAL == "nl" else "en", "")))
+            self.lay.addWidget(over)
         self.lay.addStretch(1)
         self.ververs()
 
@@ -2172,8 +2295,38 @@ class AppPagina(QWidget):
         self.grootte.setText(tekst_)
         self.grootte_rij.setVisible(bool(tekst_))
 
+    def ververs_direct(self) -> None:
+        """The buttons of a direct app or of Java on its page (like AppKaart.ververs_direct)."""
+        w, app = self.winkel, self.app
+        if direct.is_builtin(app):
+            for k in (self.installeer_knop, self.open_knop, self.weg_knop, self.stop_knop, self.pagina_knop):
+                k.hide()
+            return
+        stand = w.app_state(self.app_id)
+        bezig = stand in ("running", "queued")
+        er_al = self.app_id in w.direct_installed
+        status = w.direct_status.get(self.app_id, "")
+        kwijt = status == "unresolved" and not er_al and not bezig
+        self.pagina_knop.setVisible(kwijt or (status == "unresolved" and er_al))
+        self.installeer_knop.setVisible(not kwijt and (not er_al or bezig or status == "update"))
+        self.installeer_knop.setText(w.queue_button_text(self.app_id) or
+                                     (t("Bijwerken", "Update") if er_al else t("Installeren", "Install")))
+        self.installeer_knop.setEnabled(not bezig)
+        self.stop_knop.setVisible(w.queue_can_cancel(self.app_id))
+        self.open_knop.setVisible(er_al and not bezig)
+        self.weg_knop.setVisible(er_al and not bezig)
+        self.weg_knop.setEnabled(True)
+        item = w.queue_item(self.app_id)
+        if stand == "failed" and item is not None and item.message and not self.melding.tekst.text():
+            self.melding.zet(item.message, "fout")
+        elif kwijt and not self.melding.tekst.text():
+            self.melding.zet(direct_kwijt_tekst(app), "info")
+
     def ververs(self) -> None:
         """Na installeren of verwijderen: de juiste knoppen."""
+        if self.pick is not None and (direct.is_direct(self.pick) or direct.is_builtin(self.pick)):
+            self.ververs_direct()
+            return
         w = self.winkel
         stand = w.app_state(self.app_id)   # the install queue: running, queued, failed or ''
         bezig = stand in ("running", "queued")
@@ -2341,7 +2494,9 @@ class QueueItem:
         self.app = app
         self.app_id: str = app["id"]
         self.kind = kind          # 'install' or 'remove'
-        self.args = list(args)    # the arguments for flatpak
+        self.args = list(args)    # the arguments for flatpak (or for bugos-store-direct)
+        # Who does the work: flatpak, or bugos-store-direct for an app straight from its maker.
+        self.tool = "direct" if direct.is_direct(app) else "flatpak"
         self.name = name
         self.state = "queued"
         self.progress: tuple[int, int, int] | None = None
@@ -2393,7 +2548,16 @@ class QueueRij(AppRij):
                 self.balk.setValue(item.progress[0])
         self.stop.setVisible(w.queue_can_cancel(item))
         self.opnieuw.setVisible(item.state == "failed" and item.app_id not in w.flatpaks)
-        self.open_.setVisible(item.state == "done" and item.kind == "install" and item.app_id in w.flatpaks)
+        self.open_.setVisible(item.state == "done" and item.kind == "install"
+                              and (item.app_id in w.flatpaks or item.app_id in w.direct_installed))
+
+
+def direct_kwijt_tekst(app: dict) -> str:
+    """Why a direct app has 'Open the download page' instead of Install: in plain words, with the vendor's name."""
+    return t("De Winkel kan {} nu niet zelf ophalen (de download is er niet of is veranderd). Open de downloadpagina "
+             "om hem bij {} te halen.",
+             "The Store cannot get {} by itself right now (the download is missing or has changed). Open the download "
+             "page to get it from {}.").format(app_naam(app), app.get("direct", {}).get("vendor", ""))
 
 
 def zet_chip(chip: Chip, tekst_: str, soort: str) -> None:
@@ -2426,7 +2590,16 @@ class Winkel(Venster):
         self.cat = catalogus
         self.systeem = systeem_apps(self.cat["apps"])
         self.flatpaks = geinstalleerd()
-        self.installed = self.flatpaks | set(self.systeem)
+        # Apps straight from their maker (bugos_store_direct) and Java (built in): by id. direct_installed: the
+        # direct apps that are on this computer; direct_status: id -> 'update' (a newer version) or 'unresolved'
+        # (the download cannot be found: the card offers the vendor's download page instead).
+        self.direct_apps = {a["id"]: a for a in self.cat["apps"] if direct.is_direct(a) or direct.is_builtin(a)}
+        DIRECT_ENTRIES.clear()
+        DIRECT_ENTRIES.update(self.direct_apps)
+        self.direct_installed: set[str] = direct.installed_ids() & set(self.direct_apps)
+        self.direct_status: dict[str, str] = {i: "unresolved" for i, a in self.direct_apps.items()
+                                              if direct.is_direct(a) and direct.fallback_only(a)}
+        self.installed = self.flatpaks | set(self.systeem) | self.direct_installed
         self.bezig_met: str | None = None
         # The install queue (see QueueItem): every install and remove, in the order you asked for them, finished
         # ones included until you clear them. current: the item flatpak works on now.
@@ -2708,6 +2881,10 @@ class Winkel(Venster):
             self._index_binnen({"apps": [dict(e) for e in VOORBEELD_FLATHUB], "hoort_bij": {}, "geen_app": {}})
         else:
             self.laad_index()
+        # Is there a newer version of a direct app you have? Checked every time the Store opens, a little later and in
+        # the background (it asks the makers' servers), like the list from Flathub.
+        if self.direct_installed and not VOORBEELD:
+            QTimer.singleShot(2500, self.direct_check)
         if automatisch_verversen():   # even na het openen, zodat het venster eerst snel verschijnt
             # Vóór open_opdracht: een pagina die nu al op de lijst wacht, moet weten dat er misschien een komt.
             self._lijst_straks = True
@@ -3158,6 +3335,9 @@ class Winkel(Venster):
     def open_app(self, app_id: str) -> None:
         """Openen vanaf de app-pagina: een Flatpak met 'flatpak run', een programma van BugOS met zijn eigen
         .desktop-bestand (zoals AppKaart.klik)."""
+        if app_id in self.direct_installed:
+            self.open_direct(app_id)
+            return
         if app_id in self.flatpaks and APP_ID.match(app_id):
             start("flatpak", "run", app_id)
             return
@@ -3371,7 +3551,7 @@ class Winkel(Venster):
             # andere Flatpak-app op deze computer (ook van buiten de selectie), op naam (F7). Dezelfde lijst als
             # Instellingen > Apps (bugos_apps.mijn_apps_ids).
             picks = {a["id"]: a for a in self.cat["apps"]}
-            ids = mijn_apps_ids(self.cat["apps"], self.flatpaks,
+            ids = mijn_apps_ids(self.cat["apps"], self.flatpaks | self.direct_installed,
                                 sleutel=lambda i: zoeksleutel(naam_in_taal(self.entry_van(i))))
             apps = [picks[i] if i in picks else self.entry_van(i) for i in ids]
             lokaal = self.lokaal
@@ -3514,16 +3694,144 @@ class Winkel(Venster):
             return t(f"{naam} wordt geïnstalleerd… {p}%", f"Installing {naam}… {p}%")
         return t(f"{naam} wordt geïnstalleerd…", f"Installing {naam}…")
 
+    # ---------------------------------------------------------------- apps straight from their maker
+    def direct_klik(self, app: dict) -> None:
+        """The pill on the card of a direct app: Install, Update, Open, or the download page."""
+        if direct.is_builtin(app) or self.app_state(app["id"]) in ("running", "queued"):
+            return
+        er_al = app["id"] in self.direct_installed
+        status = self.direct_status.get(app["id"], "")
+        if status == "unresolved" and not er_al:
+            self.open_download_page(app)
+        elif er_al and status != "update":
+            self.open_direct(app["id"])
+        else:
+            self.installeer(app)
+
+    def open_direct(self, app_id: str) -> None:
+        """Start a direct app the way the start menu does: through its own .desktop file."""
+        try:
+            bestand = direct.desktop_path(app_id)
+        except direct.DirectError:
+            return
+        if bestand.is_file():
+            if bestaat("kioclient"):
+                start("kioclient", "exec", str(bestand))
+            else:
+                start("gio", "launch", str(bestand))
+
+    def open_download_page(self, app: dict) -> None:
+        """The vendor's own download page, in your browser (the fallback when the Store cannot get the app)."""
+        pagina = (app.get("direct") or {}).get("page", "")
+        if pagina.startswith("https://"):
+            start("xdg-open", pagina)
+
+    def direct_check(self) -> None:
+        """Ask the makers whether there is a newer version of the direct apps you have (in the background)."""
+        apps = [self.direct_apps[i] for i in sorted(self.direct_installed) if i in self.direct_apps]
+        if apps:
+            op_achtergrond(self, lambda: {a["id"]: direct.check_update(a) for a in apps}, self._direct_checked)
+
+    def _direct_checked(self, uitkomst) -> None:
+        if not isinstance(uitkomst, dict):
+            return
+        for app_id, info in uitkomst.items():
+            if self.app_state(app_id) in ("running", "queued"):
+                continue   # being installed or updated right now: that answer is already old
+            status = info.get("status") if isinstance(info, dict) else ""
+            if status == "update":
+                self.direct_status[app_id] = "update"
+            elif self.direct_status.get(app_id) == "update":
+                self.direct_status.pop(app_id, None)
+        self.ververs_alles()
+
+    def klaar_direct(self, item: "QueueItem", code: int, uit: str, gestopt: bool) -> None:
+        """bugos-store-direct is done with an item of the queue: what it said (RESULT ok / ERROR <code>), in words."""
+        uitkomst, _detail = direct.parse_result(uit)
+        app, naam, app_id = item.app, item.name, item.app_id
+        leverancier = app.get("direct", {}).get("vendor", "")
+        was_update = self.direct_status.get(app_id) == "update"
+        self.direct_installed = direct.installed_ids() & set(self.direct_apps)
+        self.installed = self.flatpaks | set(self.systeem) | self.direct_installed
+        gelukt = code == 0 and uitkomst == "ok"
+        if item.kind == "remove":
+            if gelukt:
+                self.direct_status.pop(app_id, None)
+                self.meld(t("{} is verwijderd.", "{} has been removed.").format(naam), "goed", app_id)
+            else:
+                self.meld(t("{} verwijderen lukte niet. Probeer het nog eens.",
+                            "Removing {} did not work. Please try again.").format(naam), "fout", app_id)
+            rij = self.lijst.currentRow()
+            if not self.zoek.text().strip() and rij >= 0 and self.lijst.sleutel(rij) == "_mijn":
+                self.toon()
+                self.zoek.setFocus()
+        elif gelukt:
+            self.direct_status.pop(app_id, None)
+            self.mijn_apps_erbij()
+            if was_update:
+                self.meld(t("{} is bijgewerkt.", "{} has been updated.").format(naam), "goed", app_id)
+            else:
+                self.meld(t("{} is geïnstalleerd. Je vindt het in het startmenu.",
+                            "{} is installed. You can find it in the start menu.").format(naam), "goed", app_id)
+        elif gestopt or uitkomst == "cancelled":
+            self.meld(t("Het installeren van {} is geannuleerd.", "Installing {} was cancelled.").format(naam),
+                      "info", app_id)
+        elif uitkomst in ("unresolved", "format", "invalid"):
+            if app_id not in self.direct_installed:
+                self.direct_status[app_id] = "unresolved"
+            self.meld(direct_kwijt_tekst(app), "fout", app_id)
+        elif uitkomst in ("checksum", "signature"):
+            self.meld(t("{} is niet geïnstalleerd: de download kwam niet door de controle van BugOS (hij is niet "
+                        "wat {} uitbracht). Er is niets veranderd. Probeer het later nog eens.",
+                        "{} was not installed: the download did not pass BugOS's check (it is not what {} "
+                        "published). Nothing was changed. Please try again later.").format(naam, leverancier),
+                      "fout", app_id)
+        elif uitkomst == "space":
+            self.meld(t("{} installeren lukte niet: je computer is vol. Maak eerst ruimte (bijv. de prullenbak "
+                        "leegmaken in Bestanden) en probeer het dan opnieuw.",
+                        "Installing {} failed: your computer is full. Make room first (for example empty the "
+                        "trash in Files) and try again.").format(naam), "fout", app_id)
+        elif uitkomst == "busy":
+            self.meld(t("{} moet even wachten: er wordt al een app van buiten Flathub bijgewerkt. Probeer het zo "
+                        "nog eens.", "{} has to wait: an app from outside Flathub is being updated already. "
+                        "Please try again in a moment.").format(naam), "fout", app_id)
+        else:
+            self.meld(t("{} installeren lukte niet. Heb je internet? Probeer het nog eens.",
+                        "Installing {} failed. Are you online? Please try again.").format(naam), "fout", app_id)
+        if item.kind == "remove":
+            item.state = "done" if gelukt else "failed"
+        else:
+            item.state = "done" if gelukt else "cancelled" if (gestopt or uitkomst == "cancelled") else "failed"
+        item.message = "" if item.state in ("done", "cancelled") else self.melding.tekst.text()
+        if item.state == "failed" and getattr(self, "sluit_na", False):
+            self.sluit_na = False   # failed: stay open, so you see the message
+
     def vraag_verwijderen(self, app: dict) -> None:
         """Eerst vragen (de BugOS-vraag; Enter doet niets, want weg is weg); je bestanden van de app (inloggen,
         instellingen) alleen weg als je dat aanvinkt (U464). De vraag zelf staat in bugos_apps, zodat Instellingen >
         Apps precies dezelfde stelt."""
+        if direct.is_direct(app):
+            # Only what the Store put down goes (the app and its start menu entry); what the app saved in your home
+            # folder (sign-in, settings) stays, so there is no tick box for it here.
+            if vraag_ja(self, t("Verwijderen?", "Remove?"),
+                        t("{} van deze computer verwijderen? Wat de app in je thuismap bewaarde (inloggen, "
+                          "instellingen) blijft staan.",
+                          "Remove {} from this computer? What the app saved in your home folder (sign-in, "
+                          "settings) stays.").format(app_naam(app)),
+                        t("Verwijderen", "Remove"), enter_is_nee=True):
+                self.verwijder(app, False)
+            return
         met_gegevens = _vraag_verwijderen(self, app_naam(app))
         if met_gegevens is not None:
             self.verwijder(app, met_gegevens)
 
     def verwijder(self, app: dict, met_gegevens: bool) -> None:
         """Removing goes into the same queue as installing: flatpak does one thing at a time."""
+        if direct.is_builtin(app):
+            return
+        if direct.is_direct(app):
+            self.enqueue(app, "remove", ["remove", app["id"]])
+            return
         opdracht = verwijder_opdracht(app["id"], met_gegevens)
         if not opdracht:   # geen echt app-id: nooit iets naar flatpak
             return
@@ -3532,6 +3840,13 @@ class Winkel(Venster):
     def start_flatpak(self, args: list[str]) -> None:
         """Installeren of verwijderen. Wordt de lijst van Flathub net ververst (dezelfde map op de computer), dan
         wacht dit tot dat klaar is."""
+        if self.current is not None and self.current.tool == "direct":
+            # An app straight from its maker: bugos-store-direct, which has nothing to do with Flathub's list.
+            self._uitvoer = ""
+            self.voortgang = None
+            self.proces.setProcessEnvironment(QProcessEnvironment.systemEnvironment())
+            self.proces.start(DIRECT_CMD[0], DIRECT_CMD[1:] + list(args))
+            return
         if self.lijst_bezig():
             self._wachtend = args
             return
@@ -3549,7 +3864,10 @@ class Winkel(Venster):
         self._uitvoer += bytes(self.proces.readAll()).decode(errors="ignore")
         if len(self._uitvoer) > 200_000:   # alleen het laatste stuk is nodig (flatpak schrijft veel \r-regels)
             self._uitvoer = self._uitvoer[-100_000:]
-        nieuw = flatpak_voortgang(self._uitvoer[-2000:])
+        if self.current is not None and self.current.tool == "direct":
+            nieuw = direct.parse_progress(self._uitvoer[-2000:])
+        else:
+            nieuw = flatpak_voortgang(self._uitvoer[-2000:])
         if nieuw is None or nieuw == self.voortgang or self.bezig_met is None:
             return
         self.voortgang = nieuw
@@ -3572,7 +3890,7 @@ class Winkel(Venster):
     def klaar_verwijderen(self, code: int, uit: str, app_id: str, naam: str) -> None:
         self.ververs_geinstalleerd()
         self.flatpaks -= {app_id} if code == 0 else set()
-        self.installed = self.flatpaks | set(self.systeem)
+        self.installed = self.flatpaks | set(self.systeem) | self.direct_installed
         # In 'Mijn apps': de lijst opnieuw, zonder de app die weg is (U472).
         rij = self.lijst.currentRow()
         if not self.zoek.text().strip() and rij >= 0 and self.lijst.sleutel(rij) == "_mijn":
@@ -3585,14 +3903,29 @@ class Winkel(Venster):
 
     def installeer(self, app: dict) -> None:
         """Install an app: it goes into the queue, and starts at once when nothing else runs."""
+        naam = app_naam(app)
+        if direct.is_builtin(app) or direct.is_direct(app):
+            self.installeer_direct(app, naam)
+            return
         if not APP_ID.match(app["id"]):   # alleen een echt app-id gaat naar flatpak
             return
-        naam = app_naam(app)
         # Zonder --noninteractive: dan mag KDE om een wachtwoord vragen (een gezinslid dat geen beheerder is,
         # krijgt anders nooit de vraag en het installeren mislukt stil). -y beantwoordt de rest.
         # --system: zoals bugos-first-boot. Staat flathub ook bij de gebruiker (ontwikkelaarsmodus zet die neer voor wie
         # geen beheerder is), dan vroeg flatpak anders 'welke installatie?', en dat kan zonder terminal niemand zeggen.
         self.enqueue(app, "install", ["install", "--system", "-y", "flathub", app["id"]], naam)
+
+    def installeer_direct(self, app: dict, naam: str) -> None:
+        """A direct app straight from its maker (also an update: the same command puts the newest version in place).
+        Without a known source: the vendor's download page, never a fake install. Built in (Java): nothing to do."""
+        if direct.is_builtin(app):
+            return
+        if direct.fallback_only(app):
+            self.direct_status[app["id"]] = "unresolved"
+            self.open_download_page(app)
+            self.ververs_alles()
+            return
+        self.enqueue(app, "install", ["install", app["id"]], naam)
 
     # ---------------------------------------------------------------- the install queue (see QueueItem)
     def queue_waiting(self) -> list[QueueItem]:
@@ -4237,6 +4570,12 @@ class Winkel(Venster):
             self._start_next()
             return
         naam = item.name if item is not None else self.naam_van(app_id)
+        if item is not None and item.tool == "direct":
+            self.klus = ""
+            self.klaar_direct(item, code, uit, gestopt)
+            self.queue_changed(rebuild=True)
+            self._start_next()
+            return
         if getattr(self, "klus", "") == "verwijder":
             self.klus = ""
             self.klaar_verwijderen(code, uit, app_id, naam)
@@ -4251,7 +4590,7 @@ class Winkel(Venster):
         self.klus = ""
         self.ververs_geinstalleerd()
         self.flatpaks |= {app_id} if code == 0 and app_id else set()
-        self.installed = self.flatpaks | set(self.systeem)
+        self.installed = self.flatpaks | set(self.systeem) | self.direct_installed
         gelukt = code == 0 or (gestopt and app_id in self.flatpaks)   # stopped too late: it is in, and works
         if gelukt:
             self.mijn_apps_erbij()
@@ -4342,10 +4681,10 @@ class Winkel(Venster):
         apps = [a for a in self.cat["apps"] if "ai" in a["cat"]]
         if apps:
             lay.addWidget(label(t("AI-apps voor op je computer", "AI apps for your computer"), "kop3"))
-            lay.addWidget(label(t("Apps van Flathub. Sommige werken zonder internet, maar hebben dan een snelle "
-                                  "computer nodig.",
-                                  "Apps from Flathub. Some work without internet, but then need a fast computer."),
-                                "klein"))
+            lay.addWidget(label(t("Apps van Flathub, en een paar rechtstreeks van de maker. Sommige werken zonder "
+                                  "internet, maar hebben dan een snelle computer nodig.",
+                                  "Apps from Flathub, and a few straight from their maker. Some work without internet, "
+                                  "but then need a fast computer."), "klein"))
         self.lokaal_kaarten.append(houder)
         self.raster.addWidget(houder, 0, 0, 1, max(1, self.kolommen))
         for i, app in enumerate(apps):

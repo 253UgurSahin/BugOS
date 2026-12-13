@@ -117,6 +117,9 @@ apps/24@2x/winetricks.svg
 apps/scalable/accessories-character-map.svg
 apps/scalable/ark.svg
 apps/scalable/bugos-backup.svg
+apps/scalable/bugos-direct-curseforge.svg
+apps/scalable/bugos-direct-java.svg
+apps/scalable/bugos-direct-technic.svg
 apps/scalable/bugos-disks.svg
 apps/scalable/bugos-exe.svg
 apps/scalable/bugos-files.svg

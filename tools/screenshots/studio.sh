@@ -34,7 +34,8 @@ echo "== App icons for the Store (from Flathub, like BugOS itself shows them)"
 run "$IMAGE" 'python3 - <<"EOF"
 import json, pathlib, urllib.request
 out = pathlib.Path("/out/icons"); out.mkdir(exist_ok=True)
-apps = [a["id"] for a in json.load(open("/usr/share/bugos/store.json", encoding="utf-8"))["apps"]]
+apps = [a["id"] for a in json.load(open("/usr/share/bugos/store.json", encoding="utf-8"))["apps"]
+        if "direct" not in a and "builtin" not in a]   # those have a BugOS tile, not a Flathub icon
 def get(url):
     return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "bugos-studio"}), timeout=20).read()
 for i in apps:

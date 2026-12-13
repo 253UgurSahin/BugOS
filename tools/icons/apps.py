@@ -533,6 +533,21 @@ for _naam, (_hoofd, _accent) in ONTWERP.items():
     APPS[_naam] = (_ontwerp(_hoofd, _accent), {})
 
 
+# ------------------------------------------------ apps straight from their maker (Store 'direct' apps) ---
+# Apps in the Store that are not on Flathub (bugos_store_direct; the 'icon' field of their 'direct' or 'builtin'
+# block in store.json). Once installed, an app shows the icon from its own package, as Flathub would; these tiles are
+# for the Store card before that, and for an app whose package has no icon. The same rule as the web apps above:
+# a colour and letters, never the company's logo. (Claude Desktop and ChatGPT reuse the web app tiles.)
+DIRECT = {
+    # Technic Launcher: green, T.
+    "bugos-direct-technic": web_tegel("#3D9A6B", "#246B47", "T"),
+    # CurseForge: rose, CF.
+    "bugos-direct-curseforge": web_tegel("#E2557A", "#B32C55", "CF", grootte=19),
+    # Java (built into BugOS): brick red, J.
+    "bugos-direct-java": web_tegel("#C0504D", "#8E2F2C", "J"),
+}
+
 # Bij de andere eigen tegels: maak() hierboven schrijft alles uit EIGEN. (Hier toegevoegd in plaats van in EIGEN
 # zelf, zodat dit stuk los blijft van de Microsoft 365-tegels.)
 EIGEN.update(WEB)
+EIGEN.update(DIRECT)

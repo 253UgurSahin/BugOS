@@ -1,0 +1,21 @@
+#!/usr/bin/python3
+"""BugOS Store: install, update and remove apps that come straight from their maker (not from Flathub).
+
+    bugos-store-direct install <id>   find the newest download, check it, install it for you (or update it)
+    bugos-store-direct remove <id>    remove exactly what install put down
+    bugos-store-direct check [<id>]   is there a newer version? (JSON, for the installed apps)
+    bugos-store-direct update-all     update every installed one that has a newer version (the daily timer)
+    bugos-store-direct list           the installed ones
+
+The Store runs this as a separate program and reads its lines (PROGRESS / RESULT / ERROR). The logic is in
+/usr/lib/bugos/python/bugos_store_direct.py.
+"""
+
+import sys
+
+sys.path.insert(0, "/usr/lib/bugos/python")
+
+import bugos_store_direct  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(bugos_store_direct.main(sys.argv[1:]))

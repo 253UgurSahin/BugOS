@@ -1,5 +1,5 @@
 [Unit]
-Description=BugOS: update programs installed from a .rpm or .deb (their box)
+Description=BugOS: update programs installed from a .rpm or .deb (their box), and the Store's direct apps
 ConditionKernelCommandLine=!rd.live.image
 # Mislukt het elke keer (bijv. een kapotte bron van een programma), dan na een paar pogingen stoppen tot morgen,
 # niet elk half uur een zware update de hele dag door (U480).
@@ -13,6 +13,9 @@ ExecCondition=/bin/bash -c 'm="$(busctl get-property org.freedesktop.NetworkMana
 # Alleen bij 'Updates vanzelf' (U300), zoals de apps.
 ExecCondition=/usr/bin/bugos-updates mag-vanzelf
 # Programma's uit een .rpm/.deb staan in een eigen doosje: zonder dit kregen ze nooit een (veiligheids)update (U465).
+# The Store's direct apps (not from Flathub, e.g. Claude Desktop): a newer version from their maker, checked and
+# installed per user. '-': a maker whose download is gone must not stop the boxes from being updated.
+ExecStart=-/usr/bin/bugos-store-direct update-all
 ExecStart=/usr/bin/bugos-package --bijwerken
 Nice=19
 IOSchedulingClass=idle

@@ -69,6 +69,8 @@ if [ "$KEUZE" = nu ]; then
         # Net als 'Nu updaten' in Instellingen ook je eigen apps en je .rpm/.deb-programma's (als jezelf) (U488).
         timeout 30m flatpak update --user --noninteractive --assumeyes >/dev/null 2>&1
         [ -x /usr/bin/bugos-package ] && timeout 60m /usr/bin/bugos-package --bijwerken --nu >/dev/null 2>&1
+        # And the Store's direct apps (not from Flathub): a newer version from their maker.
+        [ -x /usr/bin/bugos-store-direct ] && timeout 30m /usr/bin/bugos-store-direct update-all >/dev/null 2>&1
         bezig_weg
         melding "$(t "Update klaar ✅" "Update done ✅")" \
             "$(t "Start de computer opnieuw op wanneer het jou uitkomt." "Restart the computer whenever it suits you.")"

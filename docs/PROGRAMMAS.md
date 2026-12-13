@@ -187,3 +187,59 @@ it tried three times).
 - In the terminal: the rules first, then afterwards what was blocked; `--alles` shows everything,
   `--zonder-logboek` turns it off.
 - In the quarantine folder: `activiteit.log` (the readable log) and `spoor.log` (strace's raw output).
+
+## Direct apps in the Store (not on Flathub)
+
+Some well-known desktop apps are not on Flathub. The Store shows them as ordinary cards (Install, Open, Update,
+Remove, in the download queue) with the line "Downloaded from <vendor> (not from Flathub)". The catalogue entry in
+`system_files/usr/share/bugos/store.json` has a `direct` block; the work is done by `bugos-store-direct`
+(`system_files/usr/lib/bugos/python/bugos_store_direct.py`, no Qt), which the Store runs like it runs flatpak.
+
+- **Per user, no root.** An app goes to `~/.local/share/bugos/direct/<id>/` (with `state.json`: version, sha256,
+  icon) and gets one start menu entry, `~/.local/share/applications/bugos-direct-<id>.desktop`, with Name, Icon,
+  Exec, StartupWMClass (when known) and `X-BugOS-Direct=<id>`. Remove deletes exactly those two (an entry without
+  our mark is left alone). Installs are atomic: a staging folder, then one rename.
+- **Formats.** `jar` (started with `bugos-jar`), `appimage` (also an AppImage inside a .zip, found by its magic
+  bytes; started with `bugos-appimage`), `deb` and `rpm` (unpacked in Python: ar + data.tar.{xz,gz,zst}, or the
+  cpio payload of an rpm; zstd through `compression.zstd`, `zstandard` or the `zstd` binary). Nothing can land
+  outside the app folder, absolute links are re-rooted into it, and nothing is ever setuid: Electron's
+  `chrome-sandbox` is not needed, because Chromium first uses its user-namespace sandbox, and Fedora allows
+  unprivileged user namespaces. So the app keeps its full sandbox, and we never add `--no-sandbox` (that would
+  switch the sandbox off).
+- **Icons.** The package's own icon when it has one; otherwise a BugOS letter tile (`bugos-direct-*`,
+  `bugos-web-*`), never a company logo drawn by us.
+- **Integrity.** HTTPS only (also after redirects). A sha256 from the source is always checked. apt: `InRelease`
+  is verified with `gpgv` against the vendor key, only the signed text is read, then `Packages.xz` against
+  `InRelease` and the .deb against `Packages`. rpm-md: `repomd.xml.asc` with `gpgv`, then `primary.xml`, then
+  the .rpm.
+- **Updates.** When the Store opens (and every day through `bugos-update-doosjes.service`, and "Update now") the
+  source is resolved again; a different version, sha256 or ETag means "Update".
+- **Fail soft.** When the source cannot be read (gone, changed, not https, no internet) the card says "Download
+  page" and the Store opens the maker's page. Nothing is ever installed half or faked.
+
+### Vendor keys
+
+A key is pinned by fingerprint in `store.json` (`resolver.fingerprint`). The key file itself lives in
+`/usr/share/bugos/keys/<resolver.key>`:
+
+1. **At build time** `build_files/build.sh` downloads every `key_url` with `bugos_store_direct.fetch_vendor_keys`
+   and keeps a key only when its fingerprint matches (computed in Python, and again with `gpg --show-keys`).
+2. **On first use**, when the image has no key (no internet while building), the Store downloads `key_url`
+   itself, checks the same fingerprint and keeps it in `~/.local/share/bugos/direct/keys/`.
+
+Only the pinned key goes into the keyring given to `gpgv`; any other key in the file is dropped.
+
+| App | Source | Key / fingerprint |
+| --- | --- | --- |
+| Claude Desktop (`com.anthropic.Claude`) | apt `https://downloads.claude.ai/claude-desktop/apt/stable`, suite `stable`, `main`, package `claude-desktop` | `https://downloads.claude.ai/claude-desktop/key.asc`, `31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE` |
+| ChatGPT Desktop (`com.openai.ChatGPT`) | **fallback only** (`resolver.type: none`): opens `https://learn.chatgpt.com/docs/linux/linux-app` | TODO: fill in `resolver` (see its `_todo`) |
+| Technic Launcher (`net.technicpack.Launcher`) | JSON `https://api.technicpack.net/launcher/version/stable4`: the first https address ending in `.jar`, with its build number | none (sha256 when the API gives one) |
+| CurseForge (`com.curseforge.CurseForge`) | `https://curseforge.overwolf.com/downloads/curseforge-latest-linux.zip` (a zip or an AppImage) | none |
+
+Claude Desktop is a beta for paid plans (Pro, Max, Team, Enterprise); Cowork does not work yet, because it needs
+`qemu-system-x86`, `ovmf` and `virtiofsd`, which BugOS does not have.
+
+**Java** (`org.openjdk.Java`) is a `builtin` entry: it shows as built in and cannot be removed; a .jar program
+starts with a double-click.
+
+Tested without internet by `tools/test_store_direct.py` (a local HTTPS server and a GnuPG key made by the test).

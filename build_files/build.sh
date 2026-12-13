@@ -39,7 +39,9 @@ python3 - <<'EOF' || true
 import json, pathlib, urllib.request
 uit = pathlib.Path("/usr/share/bugos/store-icons")
 uit.mkdir(parents=True, exist_ok=True)
-apps = [a["id"] for a in json.load(open("/usr/share/bugos/store.json", encoding="utf-8"))["apps"]]
+# Not the direct apps (not on Flathub) and the built-in ones (Java): they have a BugOS tile in the icon theme.
+apps = [a["id"] for a in json.load(open("/usr/share/bugos/store.json", encoding="utf-8"))["apps"]
+        if "direct" not in a and "builtin" not in a]
 def haal(url):
     return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "bugos-build"}), timeout=20).read()
 for app_id in apps:
@@ -52,6 +54,17 @@ for app_id in apps:
 print(len(list(uit.glob("*.png"))), "van", len(apps), "Winkel-pictogrammen")
 EOF
 chmod 0644 /usr/share/bugos/store-icons/* 2>/dev/null || true
+
+# The signing keys of the makers of the Store's direct apps (Claude Desktop: Anthropic's apt key). Each key is
+# only kept when its fingerprint is the one pinned in store.json (checked in Python and again with gpg); the Store
+# then checks every apt/rpm-md index with gpgv against that key. No internet while building? Then the build goes on
+# and the Store fetches the key itself on first use, with the same fingerprint check (see docs/PROGRAMMAS.md).
+mkdir -p /usr/share/bugos/keys
+PYTHONPATH=/usr/lib/bugos/python python3 -c '
+import pathlib, bugos_store_direct as d
+print("BugOS Store: vendor keys:", d.fetch_vendor_keys(d.load_catalog(), pathlib.Path("/usr/share/bugos/keys")))
+' || true
+chmod 0644 /usr/share/bugos/keys/* 2>/dev/null || true
 
 # 2. Extra programma's installeren.
 #    --skip-unavailable: als een pakket (even) niet bestaat, gaat de bouw
