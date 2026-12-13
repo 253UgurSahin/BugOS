@@ -14,9 +14,12 @@ import threading
 from pathlib import Path
 
 import bugos_config as bi
+import bugos_update_details as ud
+import bugos_update_progress as up
 from bugos_ui import K, Kaart, Knop, Rij, bestaat, draai, label, lijn, start, t, vraag_ja
 from bugos_settings_onderdelen import Blad, Sein, op_achtergrond, schuifje, tegelijk
-from PySide6.QtCore import QProcess, Qt
+from bugos_settings_updates import VOORBEELD_NOTES, ChangesList, UpdateProgress, current_notes
+from PySide6.QtCore import QProcess, Qt, QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
@@ -88,6 +91,14 @@ def versies() -> tuple[str | None, str | None]:
     nieuw = next((d.get("version") for d in deploys if not d.get("booted") and (d.get("timestamp") or 0) > tijd), None)
     vorige = next((d.get("version") for d in deploys if not d.get("booted") and (d.get("timestamp") or 0) < tijd), None)
     return nieuw, vorige
+
+
+def nieuw_notes(versie_nieuw: str | None) -> dict | None:
+    """What is in the version that waits for a restart: the changes.json inside it, or else the label the update
+    server gave for that version (the last check). None when neither is there."""
+    status = ud.read_status()
+    pending = next((d for d in ud.deployments(status) if d["role"] == "pending"), None)
+    return ud.deployment_notes(pending) or ud.available_notes(versie_nieuw)
 
 
 VOORBEELD_ZOEK = ("bij", "")
@@ -377,7 +388,13 @@ class UpdatesPagina(Schakelaars, Blad):
         self.zoek_regel.hide()
         hl.addSpacing(2)
         hl.addWidget(self.zoek_regel)
+        # How far a running update is (also one started from the notification, or before Settings was closed).
+        self.voortgang = UpdateProgress()
+        hl.addWidget(self.voortgang)
         self.lay.addWidget(held)
+        # What is in the update that is available (its label) or downloaded (its changes.json): before you install.
+        self.update_notes = ChangesList()
+        self.lay.addWidget(self.update_notes)
 
         # Hoe 'Updates vanzelf' staat, leest ververs() op de achtergrond (eerst gebeurde dat hier, tijdens het bouwen
         # van het venster). Tot dan op slot. (Voorbeeldstand: meteen.)
@@ -422,17 +439,38 @@ class UpdatesPagina(Schakelaars, Blad):
             ll.addLayout(rij)
         ll.addWidget(lijn())
         self.lay.addWidget(lijst)
+        # What is new in the version you use (/usr/share/bugos/changes.json, made when the image was built). Only the
+        # first lines; the rest behind 'Show all'. No file (a local build): the part is not there.
+        self.huidige_notes = ChangesList()
+        self.huidige_notes.FIRST = 3
+        notes = current_notes()
+        self.huidige_notes.zet(t(f"Nieuw in jouw versie (BugOS {mooie_versie(versie()) or '?'})",
+                                 f"What's new in your version (BugOS {mooie_versie(versie()) or '?'})"), notes)
+        self.lay.addWidget(self.huidige_notes)
         self._kleur_terug()
         if bi.VOORBEELD:   # pictures and tests: at once (for real, ververs() asks rpm-ostree in the background)
             self.nieuw, self.vorige = versies()
+        self.volg_timer = QTimer(self)
+        self.volg_timer.timeout.connect(self.volg)
         self.zet_held()
         self.bouw_rest()
+        # For advanced users, out of the way: the versions on this computer, when BugOS last checked and updated,
+        # every package and app (Update details, a page under Updates).
+        g = self.kaart(t("Voor gevorderden", "For advanced users"))
+        details = Rij("info", t("Updatedetails", "Update details"),
+                      t("Versies op deze computer, wanneer BugOS keek en bijwerkte, pakketten en apps.",
+                        "Versions on this computer, when BugOS checked and updated, packages and apps."), klikbaar=True)
+        details.geklikt.connect(lambda: self.venster.ga_naar("updatedetails"))
+        g.voeg(details)
 
     nieuw: str | None = None      # a newer BugOS that is downloaded and waits for a restart
     vorige: str | None = None     # the version you can go back to
     gevonden: str | None = None   # the update server has a newer BugOS (its version, or '' if it has none)
     gezocht = 0.0                 # when we last asked the update server (time.monotonic)
     zoekt = False
+    nieuw_notes: dict | None = None   # what is in the downloaded version (its own changes.json)
+    extern = False                # following an update this page did not start (the notification, an earlier Settings)
+    volg_sinds = 0.0              # our own update started (time.time): older progress belongs to an earlier update
 
     def zet_held(self) -> None:
         """The big block at the top: a new version waiting, or the version you use now."""
@@ -465,6 +503,23 @@ class UpdatesPagina(Schakelaars, Blad):
         if self.vorige:
             self.vorige_regel.setText(t(f"BugOS {mooie_versie(self.vorige)} · terug kan altijd",
                                         f"BugOS {mooie_versie(self.vorige)} · you can always go back"))
+        self.zet_update_notes()
+
+    def zet_update_notes(self) -> None:
+        """What is in the new version: the one that waits for a restart, or the one the update server has."""
+        if getattr(self, "update_notes", None) is None:
+            return
+        if self.nieuw:
+            v = mooie_versie(self.nieuw)
+            notes = VOORBEELD_NOTES if bi.VOORBEELD else self.nieuw_notes
+            self.update_notes.zet(t(f"Nieuw in BugOS {v}", f"New in BugOS {v}"), notes)
+        elif self.gevonden is not None:
+            v = mooie_versie(self.gevonden)
+            notes = VOORBEELD_NOTES if bi.VOORBEELD else ud.available_notes(self.gevonden or None)
+            self.update_notes.zet(t(f"Wat zit er in BugOS {v}", f"What's in BugOS {v}") if v else
+                                  t("Wat zit er in de update", "What's in the update"), notes)
+        else:
+            self.update_notes.zet("", None)
 
     def zoek(self, handmatig: bool = False) -> None:
         """Ask the update server (in the background) whether there is a newer BugOS. By itself when the page opens (at
@@ -525,9 +580,15 @@ class UpdatesPagina(Schakelaars, Blad):
             return
 
         def klaar(v) -> None:
-            self.nieuw, self.vorige = v
+            self.nieuw, self.vorige = v if isinstance(v, tuple) else (None, None)
             self.zet_held()
+            if self.nieuw and not bi.VOORBEELD:
+                op_achtergrond(self, lambda: nieuw_notes(self.nieuw), self._na_nieuw_notes)
         op_achtergrond(self, versies, klaar)
+
+    def _na_nieuw_notes(self, notes) -> None:
+        self.nieuw_notes = notes if isinstance(notes, dict) else None
+        self.zet_update_notes()
 
     def thema_veranderd(self) -> None:
         self._kleur_terug()
@@ -545,6 +606,7 @@ class UpdatesPagina(Schakelaars, Blad):
         if self.auto is not None:
             self.lees_versies()
             if not bi.VOORBEELD:   # (pictures and tests: no question to a real update server)
+                self.kijk_lopend()
                 self.zoek()
         if self.auto is None or not self.auto_onbekend:
             return
@@ -556,6 +618,82 @@ class UpdatesPagina(Schakelaars, Blad):
             if not getattr(self, "bezig_keuze", False):
                 self.auto.setEnabled(True)
         op_achtergrond(self, lambda: status_van("bugos-updates") or not bestaat("bugos-updates"), klaar)
+
+    # ------------------------------------------------------------ progress ---
+    def kijk_lopend(self) -> None:
+        """Is an update running that this page did not start (from the notification, or before Settings was closed
+        and opened again)? Then show how far it is, and say how it went when it is done."""
+        if getattr(self, "voortgang", None) is None or self.bezig or self.extern:
+            return
+        s = up.read_state()
+        if s is not None and s["state"] == "running":
+            self.extern = True
+            for knop in (self.nu, self.terug, self.zoek_knop):
+                knop.setEnabled(False)
+            self.zoek_regel.hide()
+            self.voortgang.toon(up.describe(s))
+            self.volg_timer.start(500)
+        elif self.isVisible():
+            # Nothing running: look again now and then while the page is open (cheap: one small file).
+            self.volg_timer.start(4000)
+
+    def volg(self) -> None:
+        """The timer: read the progress file and show it (twice a second while an update runs)."""
+        try:
+            if not self.isVisible() and not self.bezig and not self.extern:
+                self.volg_timer.stop()
+                return
+        except RuntimeError:
+            return
+        s = up.read_state()
+        if self.bezig and getattr(self, "wat_bezig", "") == "nu":
+            if getattr(self, "eigen_stap", False):
+                return
+            if s is not None and float(s.get("started") or 0) >= self.volg_sinds and s["state"] == "running":
+                self.voortgang.toon(up.describe(s))
+            return
+        if self.extern:
+            if s is not None and s["state"] == "running":
+                self.voortgang.toon(up.describe(s))
+            else:
+                self.extern_klaar(s)
+            return
+        if not self.bezig:
+            self.kijk_lopend()
+
+    def extern_klaar(self, s: dict | None) -> None:
+        """An update this page followed (but did not start) is done: say how it went, like after 'Update now'."""
+        self.extern = False
+        self.volg_timer.stop()
+        self.voortgang.hide()
+        for knop in (self.nu, self.terug):
+            knop.setEnabled(True)
+        self.zoek_knop.setEnabled(not self.zoekt)
+        if s is None:
+            return
+        if s["state"] == "done":
+            self.gevonden = None
+            if s.get("result") == "uptodate":
+                self.melding.toon(t("BugOS is al helemaal bij.", "BugOS is already up to date."), "goed")
+            else:
+                self.melding.toon(t("Klaar. Start de computer opnieuw op om de nieuwe versie te gebruiken.",
+                                    "Done. Restart the computer to use the new version."),
+                                  "goed", t("Nu opnieuw opstarten", "Restart now"), herstart, seconden=0)
+        elif s["state"] == "failed":
+            uit = "\n".join(s.get("tail") or [])
+            self.melding.toon(update_fout(uit), "fout", t("Details", "Details"), lambda: toon_details(self, uit),
+                              seconden=0)
+        else:
+            self.melding.toon(t("De update stopte voordat hij klaar was. Er is niks veranderd; probeer het nog eens.",
+                                "The update stopped before it was done. Nothing has changed; try again."),
+                              "let_op", seconden=0)
+        self.lees_versies()
+
+    def stop_volgen(self) -> None:
+        self.eigen_stap = False
+        if getattr(self, "voortgang", None) is not None:
+            self.voortgang.hide()
+            self.volg_timer.stop()
 
     def vraag_terug(self) -> None:
         """Eerst kijken of er wel een vorige versie is: zo niet, dan meteen dat zeggen, zonder eerst de ernstige
@@ -612,10 +750,20 @@ class UpdatesPagina(Schakelaars, Blad):
             self.nu.setEnabled(False)
             self.terug.setEnabled(False)
             self.zoek_knop.setEnabled(False)
-            bezig = (t("Bezig met updaten… Dit kan even duren. Laat Instellingen open tot het klaar is.",
-                       "Updating… This can take a while. Keep Settings open until it is done.") if wat == "nu" else
-                     t("Bezig met teruggaan naar de vorige versie…", "Going back to the previous version…"))
-            self.melding.toon(bezig, seconden=0)
+            self.wat_bezig = wat
+        if wat == "nu":
+            # The progress under the buttons says what happens and how far it is (bugos-updates writes it down).
+            import time
+            self.melding.hide()
+            self.zoek_regel.hide()
+            self.extern = False
+            self.eigen_stap = False
+            self.volg_sinds = time.time() - 2
+            self.voortgang.begin()
+            self.volg_timer.start(500)
+        elif wat == "terug":
+            self.melding.toon(t("Bezig met teruggaan naar de vorige versie…", "Going back to the previous version…"),
+                              seconden=0)
         proces = QProcess(self)
         proces.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         gedaan: list[bool] = []
@@ -635,8 +783,9 @@ class UpdatesPagina(Schakelaars, Blad):
                 # Daarna ook je eigen apps en je .rpm/.deb-programma's, en pas dan 'Klaar' (en 'Nu opnieuw opstarten'):
                 # opnieuw opstarten midden in die update kon een doosje half bijgewerkt achterlaten (U475, U480).
                 uit0 = bytes(proces.readAll()).decode(errors="ignore")
-                self.melding.toon(t("Bijna klaar: je eigen apps worden bijgewerkt…", "Almost done: updating your own apps…"),
-                                  seconden=0)
+                self.eigen_stap = True
+                eind = up.read_state()
+                self.voortgang.toon(up.describe({"step": "own", "started": (eind or {}).get("started") or self.volg_sinds}))
                 self.eigen_bijwerken(lambda: verder(echt, uit0))
                 return
             verder(echt, None)
@@ -644,6 +793,10 @@ class UpdatesPagina(Schakelaars, Blad):
         def verder(echt: int, uit: str | None) -> None:
             if wat in ("nu", "terug"):
                 self.bezig = False   # alleen de update zelf; een schakelaar die tussendoor klaar is, telt niet
+                try:
+                    self.stop_volgen()
+                except RuntimeError:
+                    pass
             else:
                 self.bezig_keuze = False
                 if self.auto is not None:

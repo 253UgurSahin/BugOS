@@ -79,6 +79,8 @@ ZELFDE_MAG = {
     "Bugie's headphones", "Built-in speakers", "TV (HDMI)",
     # Toetscombinaties (Instellingen > Toetsenbord): die heten in elke taal hetzelfde.
     "Win + ", "Ctrl + ", "Alt + ",
+    # What is new in a version (Settings > Updates): commit subjects from the build, English in every language.
+    "• ",
 }
 # Nederlandse namen in de voorbeeldstand die andere pakketten nog vertalen (D08 in het verslag). Tot dan: gemeld,
 # geen fout. Zodra ze vertaald zijn, verschijnen ze vanzelf niet meer (en meldt de test 'OPGELOST?': haal ze weg).

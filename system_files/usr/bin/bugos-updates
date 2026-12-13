@@ -32,6 +32,49 @@ KEUZE=/var/lib/bugos/updates.conf
 # Iedereen moet de keuze kunnen lezen (bugos-updatecheck, Instellingen), ook als de beheerder umask 077 heeft (U247).
 umask 022
 
+# Progress of 'nu' for the Updates page in Settings: /usr/libexec/bugos-update-progress passes rpm-ostree's and
+# flatpak's output on unchanged and keeps a small state file in /run up to date, which Settings reads (also when it
+# was closed and opened again, or when the update was started from the notification). The two variables are for the
+# tests; pkexec clears the environment, so through Settings they are always the defaults.
+PROGRESS_TOOL="${BUGOS_UPDATE_PROGRESS_TOOL:-/usr/libexec/bugos-update-progress}"
+PROGRESS_FILE="${BUGOS_UPDATE_PROGRESS:-/run/bugos-update/progress.json}"
+# When BugOS last updated itself through 'nu' (Settings > Updates > Update details). In /var: shared by all versions.
+HISTORY=/var/lib/bugos/update-history.json
+
+progress() {  # progress start PID | progress finish CODE [RESULT]; never a reason to stop
+    [ -x "$PROGRESS_TOOL" ] || return 0
+    "$PROGRESS_TOOL" "$1" "$PROGRESS_FILE" "${@:2}" >/dev/null 2>&1 || true
+}
+
+# with_progress STEP COMMAND...: run COMMAND with its output (stdout and stderr) through the progress tool, and give
+# COMMAND's own exit code. Without the tool: just run it.
+with_progress() {
+    local step="$1"
+    shift
+    if [ ! -x "$PROGRESS_TOOL" ]; then
+        "$@"
+        return
+    fi
+    "$@" 2>&1 | "$PROGRESS_TOOL" track "$PROGRESS_FILE" "$step"
+    return "${PIPESTATUS[0]}"
+}
+
+# record_history NEW VERSION: 'nu' worked, so BugOS just checked for updates; NEW=1 when it also set up a new version.
+record_history() {
+    local old='{}'
+    [ -s "$HISTORY" ] && old="$(jq -c 'if type == "object" then . else {} end' "$HISTORY" 2>/dev/null)"
+    [ -n "$old" ] || old='{}'
+    mkdir -p "${HISTORY%/*}" 2>/dev/null
+    if echo "$old" | jq --argjson now "$(date +%s)" --arg new "$1" --arg version "${2:-}" \
+        '.last_check = $now | if $new == "1" then .last_install = $now | .last_install_version = $version else . end' \
+        >"$HISTORY.nieuw" 2>/dev/null; then
+        mv -f "$HISTORY.nieuw" "$HISTORY" 2>/dev/null || rm -f "$HISTORY.nieuw"
+    else
+        rm -f "$HISTORY.nieuw"
+    fi
+    return 0
+}
+
 # BugOS regelt updates zelf, met twee diensten (zie build_files/build.sh):
 #   rpm-ostreed-automatic.timer  -> het systeem (BugOS zelf)
 #   bugos-update-apps.timer   -> de apps (Flatpak)
@@ -132,13 +175,19 @@ hand)
     ;;
 nu)
     als_beheerder "$@"
+    # Settings can be closed (or stop) while this runs. A write to its pipe then has to fail quietly instead of
+    # stopping this script with SIGPIPE; the progress tool keeps reading rpm-ostree's output either way.
+    trap '' PIPE
+    progress start "$$"
     # Lukt het systeem niet, dan toch de apps bijwerken, maar wel eerlijk "mislukt" teruggeven
     # (bugos-updatecheck en Instellingen zeggen anders "klaar").
     mislukt=0
+    VOOR="$(rpm-ostree status --json 2>/dev/null)"
     # Stond er vóór deze update al een nieuwere versie klaar? (Dan is "No upgrade available" geen "al bij".)
-    klaar_voor="$(rpm-ostree status --json 2>/dev/null | jq -r '(.deployments[] | select(.booted) | .timestamp) as $nu
+    klaar_voor="$(echo "$VOOR" | jq -r '(.deployments[] | select(.booted) | .timestamp) as $nu
         | .deployments[0] | (.booted == false and (.timestamp // 0) > ($nu // 0))' 2>/dev/null)"
-    rpm-ostree upgrade || mislukt=1
+    top_voor="$(echo "$VOOR" | jq -r '.deployments[0].checksum // empty' 2>/dev/null)"
+    with_progress system rpm-ostree upgrade || mislukt=1
     # Koos je eerder 'terug' en heb je nog niet opnieuw opgestart (er staat nog een oudere versie bovenaan)?
     # Met 'Nu updaten' kies je weer voor nieuw: dat 'terug' ongedaan maken, anders ga je na de herstart toch terug.
     # (Pas ná een gelukte update: lukt de update niet, bijv. zonder internet, dan blijft je 'terug' gewoon staan.)
@@ -146,11 +195,26 @@ nu)
         | .timestamp) as $nu | .deployments[0] | (.booted == false and (.timestamp // 0) < ($nu // 0))' >/dev/null 2>&1; then
         rpm-ostree rollback || mislukt=1
     fi
-    flatpak update --system --noninteractive --assumeyes || true
+    with_progress apps flatpak update --system --noninteractive --assumeyes || true
+    # For Update details: when BugOS checked, and whether a new version was set up just now (a newer one on top that
+    # was not there before).
+    if [ "$mislukt" = 0 ]; then
+        NA="$(rpm-ostree status --json 2>/dev/null)"
+        nieuw_klaar=0
+        if echo "$NA" | jq -e --arg voor "$top_voor" '(.deployments[] | select(.booted) | .timestamp) as $nu
+            | .deployments[0] | (.booted == false and (.timestamp // 0) > ($nu // 0) and (.checksum // "") != $voor)' \
+            >/dev/null 2>&1; then
+            nieuw_klaar=1
+        fi
+        record_history "$nieuw_klaar" "$(echo "$NA" | jq -r '.deployments[0].version // empty' 2>/dev/null)"
+    fi
     # Stond er al een nieuwere versie klaar (bijv. vannacht vanzelf opgehaald)? Dan zegt rpm-ostree
     # "No upgrade available", maar moet je wel opnieuw opstarten. Dat geven we door aan Instellingen.
     if [ "$mislukt" = 0 ] && [ "$klaar_voor" = true ]; then
+        progress finish 0 waiting
         echo "bugos-update-klaar"
+    else
+        progress finish "$mislukt"
     fi
     exit "$mislukt"
     ;;
@@ -259,9 +323,11 @@ zoek)
     # first question failed once while the network was not quite ready, and Settings said the update server did not
     # answer (VM test 2026-12-12). A second try a moment later worked.
     gelukt=0
+    # The second line is the image's own list of what is new (the org.bugos.changes label, see build_files/changes.py):
+    # Settings shows it as "What's in the update", before you download anything.
+    FORMAAT=$'{{.Digest}} {{index .Labels "org.opencontainers.image.version"}}\n{{index .Labels "org.bugos.changes"}}'
     for poging in 1 2; do
-        if NIEUW="$(timeout 120 skopeo inspect --no-tags \
-            --format '{{.Digest}} {{index .Labels "org.opencontainers.image.version"}}' "$BRON" 2>"$FOUTEN")"; then
+        if NIEUW="$(timeout 120 skopeo inspect --no-tags --format "$FORMAAT" "$BRON" 2>"$FOUTEN")"; then
             gelukt=1
             break
         fi
@@ -277,9 +343,14 @@ zoek)
         exit 5
     fi
     read -r DIGEST LABEL <<<"$NIEUW"
+    [ "$LABEL" = "<no value>" ] && LABEL=""
+    WIJZIGINGEN="$(printf '%s\n' "$NIEUW" | sed -n '2,$p')"
+    [ "$WIJZIGINGEN" = "<no value>" ] && WIJZIGINGEN=""
     if [ -n "$DIGEST" ] && [ "$DIGEST" != "$NU" ]; then
+        record_update_check nieuw "$LABEL" "$DIGEST" "$WIJZIGINGEN"
         echo "nieuw${LABEL:+ $LABEL}"
     else
+        record_update_check bij "$LABEL" "$DIGEST" ""
         echo bij
     fi
     ;;

@@ -170,3 +170,20 @@ niet_storen_tot_status() {
 # Plek waar BugOS onthoudt wat de gebruiker heeft gekozen.
 # shellcheck disable=SC2034 # wordt gebruikt door de scripts die dit inladen
 BUGOS_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/bugos"
+
+# record_update_check RESULT VERSION DIGEST CHANGES: remember when BugOS last asked the update server and what it
+# said ('nieuw' or 'bij'), with the newest image's version, digest and list of what is new (its org.bugos.changes
+# label). Settings shows when it last checked (Updates > Update details) and the notes of the available update. In
+# your own state folder; nothing here may ever make a check fail.
+record_update_check() {
+    local dir="${XDG_STATE_HOME:-${HOME:-}/.local/state}/bugos"
+    [ -n "${HOME:-}${XDG_STATE_HOME:-}" ] && command -v jq >/dev/null 2>&1 || return 0
+    mkdir -p "$dir" 2>/dev/null || return 0
+    if jq -n --argjson checked "$(date +%s)" --arg result "$1" --arg version "${2:-}" --arg digest "${3:-}" \
+        --arg changes "${4:-}" '{checked: $checked, result: $result, version: $version, digest: $digest, changes: $changes}' \
+        >"$dir/update-check.json.new" 2>/dev/null; then
+        mv -f "$dir/update-check.json.new" "$dir/update-check.json" 2>/dev/null
+    fi
+    rm -f "$dir/update-check.json.new" 2>/dev/null
+    return 0
+}

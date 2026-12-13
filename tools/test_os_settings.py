@@ -1158,6 +1158,183 @@ klopt(len(_gevraagd24) == 2, "B-24: weten we het niet (rpm-ostree zegt niets), d
 _sys.kan_terug, bi.VOORBEELD = _oud_kt, _oud_vb
 _QDialog24.exec = _echt_exec24
 
+# Updates: how far an update is (the progress file of 'bugos-updates nu'), also one this page did not start, and what
+# the new version brings. (New tests: English names, as CLAUDE.md asks.)
+import json as _json  # noqa: E402
+import bugos_update_progress as _upr  # noqa: E402
+
+progress_file = TMP / "progress" / "progress.json"
+state_home = TMP / "state-home"
+os.environ.update(BUGOS_UPDATE_PROGRESS=str(progress_file), XDG_STATE_HOME=str(state_home))
+
+
+def write_progress(**fields) -> None:
+    state = {"version": 1, "pid": os.getpid(), "state": "running", "started": time.time() - 90, "updated": time.time(),
+             "step": "download", "bytes_total": 1_200_000_000, "bytes_done": 412_000_000, "layers_total": 17,
+             "layers_done": 5, "fraction": 0.0, "percent": 34.3, "eta": 200, "tail": []}
+    state.update(fields)
+    _upr.write_state(state, progress_file)
+
+
+def settle(rounds: int = 10) -> None:
+    for _ in range(rounds):
+        QThreadPool.globalInstance().waitForDone(50)
+        app.processEvents()
+
+
+# 1. 'Update now' from this page: the progress under the buttons instead of 'Updating... keep Settings open'.
+(nep_pk / "pkexec").write_text(
+    "#!/usr/bin/bash\n"
+    f"printf '%s' '{{\"version\":1,\"pid\":'$$',\"state\":\"running\",\"started\":'\"$(date +%s)\"',\"updated\":'\"$(date +%s)\"',"
+    f"\"step\":\"download\",\"bytes_total\":300000000,\"bytes_done\":100000000,\"layers_total\":3,\"layers_done\":1,"
+    f"\"percent\":33.3}}' >\"{progress_file}.new\"; mkdir -p \"{progress_file.parent}\"; mv \"{progress_file}.new\" \"{progress_file}\"\n"
+    "sleep 1.5\nexit 0\n")
+os.environ.update(PATH=f"{nep_pk}:{oud_pad}", LC_ALL="C.UTF-8")
+bi.VOORBEELD = False
+progress_file.parent.mkdir(parents=True, exist_ok=True)
+_up.melding.hide()
+_up.updates("nu")
+seen_title, seen_detail, panel_shown = "", "", False
+for _ in range(150):
+    settle(1)
+    time.sleep(0.02)
+    if not _up.voortgang.isHidden():
+        panel_shown = True
+        seen_title, seen_detail = _up.voortgang.titel.text(), _up.voortgang.detail.text()
+    if "MB" in seen_detail:
+        break
+ok_running = panel_shown and _up.melding.isHidden() and not _up.nu.isEnabled()
+for _ in range(400):
+    settle(1)
+    time.sleep(0.02)
+    if not _up.bezig:
+        break
+settle()
+klopt(ok_running and seen_title == "De nieuwe BugOS downloaden…" and seen_detail.startswith("33%") and "100 MB van 300 MB" in seen_detail,
+      f"progress: 'Update now' shows what it does and how far, under the buttons ({seen_title!r}, {seen_detail!r})")
+klopt(_up.voortgang.isHidden() and not _up.bezig and "opnieuw op" in _up.melding.tekst.text(),
+      f"progress: done -> the bar goes away and the outcome is said as before ({_up.melding.tekst.text()!r})")
+
+# 2. An update this page did not start (the notification, or Settings closed and opened again): picked up.
+write_progress()
+_up.melding.hide()
+_up.kijk_lopend()
+klopt(_up.extern and not _up.voortgang.isHidden() and not _up.nu.isEnabled() and not _up.terug.isEnabled()
+      and _up.voortgang.detail.text() == "34% · 412 MB van 1.2 GB · deel 6 van 17"
+      and "nog ongeveer 3 min" in _up.voortgang.tijd.text(),
+      f"pick up: a running update shows its progress, the buttons wait ({_up.voortgang.detail.text()!r}, {_up.voortgang.tijd.text()!r})")
+write_progress(step="install", percent=100)
+_up.volg()
+klopt(_up.voortgang.balk.maximum() == 0 and "klaarzetten" in _up.voortgang.titel.text(),
+      f"pick up: setting up the new version -> a busy bar and its own words ({_up.voortgang.titel.text()!r})")
+write_progress(state="done", result="staged", finished=time.time())
+_up.volg()
+settle()
+klopt(not _up.extern and _up.voortgang.isHidden() and _up.nu.isEnabled() and "opnieuw op" in _up.melding.tekst.text()
+      and _up.melding.property("soort") == "goed" and not _up.melding.knop.isHidden(),
+      f"pick up: done -> 'restart to use it', with Restart now ({_up.melding.tekst.text()!r})")
+write_progress()
+_up.kijk_lopend()
+write_progress(state="failed", code=1, tail=["Pulling manifest: x", "error: reading manifest: unauthorized: authentication required"])
+_up.volg()
+settle()
+klopt(_up.melding.property("soort") == "fout" and "updateserver" in _up.melding.tekst.text() and _up.melding.knop.text() == "Details",
+      f"pick up: failed -> said in plain words, with Details ({_up.melding.tekst.text()!r})")
+_dead = subprocess.Popen(["true"])
+_dead.wait()
+write_progress()
+_up.kijk_lopend()
+write_progress(pid=_dead.pid)
+_up.volg()
+settle()
+klopt(_up.melding.property("soort") == "let_op" and "stopte" in _up.melding.tekst.text() and _up.nu.isEnabled(),
+      f"pick up: the update process is gone -> 'stopped before it was done' ({_up.melding.tekst.text()!r})")
+progress_file.unlink()
+_up.melding.hide()
+_up.kijk_lopend()
+klopt(not _up.extern and _up.voortgang.isHidden(), "pick up: nothing running -> no progress")
+
+# 3. What the new version brings: the label of the available update (kept by 'Check for updates').
+(state_home / "bugos").mkdir(parents=True)
+check_file = state_home / "bugos" / "update-check.json"
+check_file.write_text(_json.dumps({"checked": time.time(), "result": "nieuw", "version": "2026.12.14", "changes": _json.dumps(
+    {"format": 1, "version": "2026.12.14", "more": 0, "changes": [
+        "Files: zoom with Ctrl and the mouse wheel", "Tests: a lock", "Docs: zoom", "Store: Minecraft Launcher",
+        "Taskbar: drag to reorder", "Bluetooth: headset explanation", "Music: gapless playback"]})}))
+_up.nieuw, _up.gevonden = None, "2026.12.14"
+_up.zet_held()
+notes_lines = [r.text() for r in _up.update_notes.regels]
+shown_lines = [r.text() for r in _up.update_notes.regels if not r.isHidden()]
+klopt(not _up.update_notes.isHidden() and _up.update_notes.kop.text() == "Wat zit er in BugOS 2026.12.14"
+      and len(notes_lines) == 5 and len(shown_lines) == 4 and "Tests: a lock" not in " ".join(notes_lines)
+      and "2 kleinere" in _up.update_notes.klein.text() and _up.update_notes.meer.text() == "Alles tonen (5)",
+      f"what's in the update: the real changes, the first four, tests and docs only counted ({shown_lines})")
+_up.update_notes.meer.click()
+klopt(all(not r.isHidden() for r in _up.update_notes.regels) and _up.update_notes.meer.text() == "Minder tonen",
+      "what's in the update: 'Show all' shows every line")
+_up.gevonden = "2026.12.20"
+_up.zet_held()
+klopt(_up.update_notes.isHidden(), "what's in the update: notes of another version are not shown")
+check_file.unlink()
+_up.gevonden = "2026.12.14"
+_up.zet_held()
+klopt(_up.update_notes.isHidden(), "what's in the update: no notes (no network, an older image without the label) -> nothing")
+_up.nieuw, _up.gevonden = "44.20261214", None
+_up._na_nieuw_notes({"version": "2026.12.14", "built": "", "more": 0, "subjects": ["Files: zoom"]})
+klopt(not _up.update_notes.isHidden() and _up.update_notes.kop.text() == "Nieuw in BugOS 2026.12.14",
+      f"downloaded, waiting for a restart: what is new in it ({_up.update_notes.kop.text()!r})")
+_up.nieuw = None
+_up.zet_held()
+bi.VOORBEELD = True
+os.environ.update(PATH=oud_pad, LC_ALL="nl_NL.UTF-8")
+klopt(not _up.huidige_notes.isHidden() and _up.huidige_notes.kop.text().startswith("Nieuw in jouw versie (BugOS ")
+      and sum(not r.isHidden() for r in _up.huidige_notes.regels) == 3,
+      f"what's new in your version: the first three lines, the rest behind 'Show all' ({_up.huidige_notes.kop.text()!r})")
+
+# 4. Update details (for advanced users): reached from Updates, the versions, history, packages and apps.
+from bugos_shell import Rij as _Rij  # noqa: E402
+
+_link = next(r for r in _up.findChildren(_Rij) if r.titel.text() == "Updatedetails")
+_link.geklikt.emit()
+settle()
+_det = venster.paginas["updatedetails"]
+klopt(venster.huidige() == "updatedetails", f"update details: the row on Updates opens it ({venster.huidige()})")
+_versions = [r.titel.text() for r in _det.versies.findChildren(_Rij)]
+klopt(_versions == ["BugOS 2026.12.9", "BugOS 2026.11.10", "BugOS 2026.10.27"]
+      and "Wacht op opnieuw opstarten" in _det.versies.findChildren(_Rij)[0].uitleg.text()
+      and "image 4f1c0a8e5d2b" in _det.versies.findChildren(_Rij)[0].uitleg.text(),
+      f"update details: every version with its role, build date and short image id ({_versions})")
+klopt(_det.gezocht.uitleg.text().startswith("vandaag om") and "BugOS 2026.12.9" in _det.bijgewerkt.uitleg.text(),
+      f"update details: last check and last install ({_det.gezocht.uitleg.text()!r}, {_det.bijgewerkt.uitleg.text()!r})")
+_det.pakket_zoek.setText("kern")
+klopt([_det.pakketten.topLevelItem(i).text(0) for i in range(_det.pakketten.topLevelItemCount())
+       if not _det.pakketten.topLevelItem(i).isHidden()] == ["kernel"] and _det.pakket_niets.isHidden(),
+      "update details: search the packages")
+_det.pakket_zoek.setText("zzzz")
+klopt(not _det.pakket_niets.isHidden(), "update details: nothing found is said")
+_det.pakket_zoek.setText("")
+QApplication = _sys.QApplication
+_det.kopieer.click()
+_copied = QApplication.clipboard().text()
+klopt(_copied.startswith("BugOS ") and "Wacht op opnieuw opstarten: BugOS 2026.12.9" in _copied
+      and "sha256:4f1c0a8e5d2b" in _copied and "Laatst gezocht naar updates" in _copied and "org.mozilla.firefox" in _copied,
+      "update details: Copy details puts versions, digests, history and apps on the clipboard")
+_det.vul(None)
+klopt([r.titel.text() for r in _det.versies.findChildren(_Rij) if not r.isHidden()][-1:] == ["Niet te zien"]
+      and _det.pakketten.isHidden() and _det.gezocht.uitleg.text() == "Nog niet bekend",
+      "update details: rpm-ostree and rpm do not answer -> said, no empty lists")
+import bugos_update_details as _ud  # noqa: E402
+_det.vul(_ud.gather(lambda cmd, timeout=0: (0, _json.dumps({"deployments": [
+    {"booted": True, "timestamp": 2000, "version": "2026.12.12", "requested-packages": ["htop"], "packages": ["htop"]}]}))
+    if cmd[0] == "rpm-ostree" else (0, "bash\t5.3\tx86_64\n") if cmd[0] == "rpm" else (1, "")))
+settle()
+klopt(any(r.titel.text() == "Toegevoegd" and r.uitleg.text() == "htop" for r in _det.veranderd.findChildren(_Rij))
+      and _det.pakket_kop.text() == "Systeempakketten (1)" and _det.apps.isHidden(),
+      "update details: a package added on this computer is listed; no Flatpak -> no app list")
+venster.ga_naar("updates")
+os.environ.pop("BUGOS_UPDATE_PROGRESS", None)
+os.environ.pop("XDG_STATE_HOME", None)
+
 # U445: de klok in het Engels volgt je regio: 2:05 PM in de VS, 9 November met 24 uur in Ierland.
 _uit445 = {}
 for _l445 in ("en_US.UTF-8", "en_IE.UTF-8", "de_DE.UTF-8"):

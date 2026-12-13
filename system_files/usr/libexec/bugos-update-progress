@@ -1,0 +1,34 @@
+#!/usr/bin/python3
+"""bugos-update-progress: keeps /run/bugos-update/progress.json up to date while 'bugos-updates nu' runs, so the
+Updates page in Settings can show how far the update is (also after Settings was closed and opened again).
+
+    bugos-update-progress start FILE PID       a new update begins (PID: the bugos-updates process)
+    COMMAND 2>&1 | bugos-update-progress track FILE [STEP]
+                                               passes the output on unchanged and reads how far it is
+    bugos-update-progress finish FILE CODE [RESULT]
+
+The logic is in /usr/lib/bugos/python/bugos_update_progress.py. Whatever goes wrong here must never stop the update:
+when the module cannot even be loaded, 'track' still passes everything on.
+"""
+
+import shutil
+import sys
+
+sys.path.insert(0, "/usr/lib/bugos/python")
+
+try:
+    import bugos_update_progress
+except Exception:  # noqa: BLE001
+    bugos_update_progress = None
+
+if __name__ == "__main__":
+    if bugos_update_progress is not None:
+        sys.exit(bugos_update_progress.main(sys.argv[1:]))
+    if sys.argv[1:2] == ["track"]:
+        try:
+            shutil.copyfileobj(sys.stdin.buffer, sys.stdout.buffer)
+        except OSError:
+            # Settings is gone: keep reading, or the update would get a broken pipe.
+            while sys.stdin.buffer.read(65536):
+                pass
+    sys.exit(0)
