@@ -58,7 +58,7 @@ jobs:
       - name: Python nakijken
         run: |
           python3 -m py_compile system_files/usr/lib/bugos/python/*.py iso_live/src/bugos-live \
-            $(grep -l '^#!/usr/bin/python3' system_files/usr/bin/bugos-* system_files/usr/libexec/bugos-*)
+            $(grep -l '^#!/usr/bin/python3' system_files/usr/bin/bugos-*)
           shellcheck -x iso_live/src/build.sh iso_live/src/bugos-install tools/iso-local.sh system_files/usr/bin/bugos-panel
 
       - name: Ontwerptaal is bijgewerkt (pictogrammen, Kvantum, GTK, Terminal en Wine gemaakt met hun makers)

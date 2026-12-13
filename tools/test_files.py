@@ -477,23 +477,6 @@ klopt("/dev/vdb3" not in _kl_per and "/dev/vdb2" not in _kl_per,
       f"copied system disk: a filesystem with the system's UUID, or that fstab mounts on /boot, is not a drive ({sorted(_kl_per)})")
 klopt("/dev/vdc1" in _kl_per and sch.auto_open_stappen(_kl) == [["udisksctl", "mount", "-b", "/dev/vdc1", "--no-user-interaction"]],
       "copied system disk: a normal second disk (also one fstab mounts under /var/mnt) still opens at login, the copy never")
-# 'Use for games': the owner's hand-written line (by UUID under /var/mnt, nofail) makes a games drive; a LABEL line under
-# /var/mnt does not. A games drive has the game controller icon, is open at /var/mnt and is never opened by udisks.
-(_etc / "fstab").write_text((_etc / "fstab").read_text() + "UUID=1d55242b-8c69-404d-ad55-2eb5ed689ed1 /var/mnt/Games "
-                            "ext4 defaults,nofail,x-systemd.device-timeout=10s 0 2\n", encoding="utf-8")
-_spel_kloon = _kloon + [
-    {"name": "vdd", "path": "/dev/vdd", "type": "disk", "size": 2 * 10**12, "rm": False, "hotplug": False,
-     "tran": None, "mountpoints": [None], "children": [
-         {"name": "vdd1", "path": "/dev/vdd1", "type": "part", "size": 2 * 10**12, "fstype": "ext4", "label": "Games",
-          "uuid": "1d55242b-8c69-404d-ad55-2eb5ed689ed1", "mountpoints": ["/var/mnt/Games"]}]}]
-_spel_per = {x.apparaat: x for x in sch.schijven(_spel_kloon)}
-_spel_d = _spel_per.get("/dev/vdd1")
-klopt(_spel_d is not None and _spel_d.naam == "Games" and _spel_d.icoon == "spel" and _spel_d.games == "/var/mnt/Games"
-      and _spel_d.wortel == "/var/mnt/Games" and _spel_per["/dev/vdc1"].games == ""
-      and list(sch.games_mounts()) == ["1d55242b-8c69-404d-ad55-2eb5ed689ed1"]
-      and sch.auto_open_stappen([_spel_d]) == [],
-      f"games drive: 'Games' with the game controller icon, open at /var/mnt/Games; the LABEL line is not one "
-      f"({_spel_d})")
 if _oud_etc is None:
     os.environ.pop("BUGOS_ETC", None)
 else:

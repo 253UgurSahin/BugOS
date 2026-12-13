@@ -9,8 +9,6 @@ Safety comes first, the same way as in Files (bugos_files_schijven): every 'no' 
   - The drive BugOS runs from, or that the running system uses in any way (bugos_drives.stations_in_gebruik), is never
     changed: no format, no delete, no new partition, no erase. You can only look at it.
   - Nothing that /etc/fstab or /etc/crypttab names, nothing that is open anywhere but /run/media.
-  - A games drive ('Use for games', bugos_games_drive) is shown with its name and 'Ready for games', but it is never
-    formatted, deleted, erased, renamed or closed: first 'Stop using for games'.
   - Inside the computer: never a part of Windows, never a part with a system on it (erasing a whole drive with an old
     Linux/BugOS has its own rules, bugos_files_schijven._bezwaar(oud_systeem=True)), never a part BugOS cannot look into
     (open it first).
@@ -30,15 +28,14 @@ from pathlib import Path
 
 from bugos_base import t
 from bugos_drives import (
-    ESP_TYPES, LINUX_BOOT_TYPES, LINUX_FS, MAX_NAAM, NIETSZEGGEND, SLOT_FS, VERBORGEN_FS, GamesLine, _alle,
-    _getal, _hoofddeel, _is_boot_deel, _plekken_van, fstab_noemt, fstab_sleutels, games_mounts, gvariant_tekst,
-    linux_teken, mmc_soort, mooie_maat, op_media_plek, rangnaam, station_inhoud, stations_in_gebruik, systeem_plek,
-    udisks_opdracht, udisks_pad, windows_teken,
+    ESP_TYPES, LINUX_BOOT_TYPES, LINUX_FS, MAX_NAAM, NIETSZEGGEND, SLOT_FS, VERBORGEN_FS, _alle,
+    _getal, _hoofddeel, _is_boot_deel, _plekken_van, fstab_noemt, fstab_sleutels, gvariant_tekst, linux_teken, mmc_soort,
+    mooie_maat, op_media_plek, rangnaam, station_inhoud, stations_in_gebruik, systeem_plek, udisks_opdracht, udisks_pad,
+    windows_teken,
 )
 from bugos_files_schijven import (
     OPSTART_FS, OPSTART_TYPES, _bezwaar, _identiteit, _start_bezwaar, _te_bekijken, bezwaar_uitleg,
 )
-from bugos_games_drive import games_refusal
 
 # More columns than Files needs: START (where a partition begins, in 512-byte sectors) for the bar with the free space,
 # FSUSED, MODEL, SERIAL and ROTA for the drive itself. All in util-linux 2.39 and newer (Fedora 44 has 2.41).
@@ -83,7 +80,6 @@ class Deel:
     fs_pad: str = ""          # the device with the files (an open lock: /dev/mapper/luks-...)
     fs_kname: str = ""
     rol: str = "data"         # efi, boot, swap, msr, herstel, windows, systeem, lvm, slot, leeg, data
-    games: GamesLine | None = None   # 'Use for games': its /etc/fstab line (it opens at startup at /var/mnt/...)
     ruw: dict = field(default_factory=dict, repr=False)
 
     @property
@@ -197,10 +193,7 @@ def _rol(a: dict, station: dict, inhoud: str, systeem: bool) -> str:
 def stations(apparaten: list[dict] | None = None) -> list[Station]:
     """Every whole drive (not loop devices, zram or the fixed parts of eMMC), with its partitions."""
     apparaten = lees_lsblk() if apparaten is None else apparaten
-    games = games_mounts()
-    # A games drive is open at /var/mnt for the system, but it is not 'the system drive': show it as what it is (its
-    # parts still cannot be changed, see games_deel).
-    in_gebruik = stations_in_gebruik(behalve={g.mountpoint for g in games.values()})
+    in_gebruik = stations_in_gebruik()
     uit: list[Station] = []
     for st in apparaten:
         naam = st.get("name") or ""
@@ -250,7 +243,7 @@ def stations(apparaten: list[dict] | None = None) -> list[Station]:
                 vrij=vrij if plekken_ else None, versleuteld=(a.get("fstype") or "") in SLOT_FS,
                 op_slot=(a.get("fstype") or "") in SLOT_FS and slot is None,
                 fs_pad=fs_a.get("path") or f"/dev/{fs_a.get('name')}", fs_kname=fs_a.get("kname") or fs_a.get("name") or "",
-                rol=_rol(a, st, inhoud, systeem), games=games.get(str(fs_a.get("uuid") or "").lower()), ruw=a))
+                rol=_rol(a, st, inhoud, systeem), ruw=a))
         uit.append(station)
     # The system drive first, then the others inside the computer, then what you can unplug (like Windows).
     uit.sort(key=lambda s: (not s.systeem, s.los, s.soort == "cd"))
@@ -299,26 +292,9 @@ def vind(stations_: list[Station], pad: str) -> tuple[Station | None, Deel | Non
 # Each function gives the reason (a few Dutch words, as in bugos_files_schijven) why something may not be done, or ''
 # when it may. bezwaar_uitleg() turns a reason into a sentence for the person at the computer.
 
-def games_deel(a: dict) -> GamesLine | None:
-    """The games line of this partition (or of the filesystem inside it), if it is a games drive."""
-    games = games_mounts()
-    return next((games[u] for x in _alle(a) if (u := str(x.get("uuid") or "").lower()) in games), None)
-
-
-def games_bezwaar(st: dict, a: dict) -> str:
-    """Why this partition may not become a games drive; '' if it may (bugos_games_drive.games_refusal: 'not-linux'
-    means NTFS, exFAT or FAT, then the window offers to format it as a Linux drive first)."""
-    fs_a = next((k for k in a.get("children") or [] if k.get("type") == "crypt"), a)
-    return games_refusal(st, fs_a)
-
-
 def station_bezwaar(st: dict) -> str:
     """Why nothing on this whole drive may be changed at all; '' if changes are possible."""
-    naam = st.get("kname") or st.get("name") or ""
-    if naam in stations_in_gebruik():
-        if any(games_deel(a) for a in st.get("children") or []) and naam not in stations_in_gebruik(
-                behalve={g.mountpoint for g in games_mounts().values()}):
-            return "gebruikt voor games"   # open at /var/mnt for games: still no, but say why
+    if (st.get("kname") or st.get("name") or "") in stations_in_gebruik():
         return "in gebruik door het systeem"
     if any(systeem_plek(m) for a in _alle(st) for m in _plekken_van(a)):
         return "in gebruik door het systeem"
@@ -334,8 +310,6 @@ def _los(st: dict) -> bool:
 def deel_bezwaar(st: dict, a: dict, na_dicht: bool = False) -> str:
     """Why this partition may not be formatted or deleted; '' if it may. na_dicht: the last check right before, after
     BugOS closed it (nothing may be open any more, and what was seen before still holds: same drive, see _identiteit)."""
-    if games_deel(a):
-        return "gebruikt voor games"
     reden = station_bezwaar(st)
     if reden:
         return reden
@@ -376,8 +350,6 @@ def wis_station_bezwaar(st: dict, na_dicht: bool = False) -> tuple[str, bool]:
     """Why this whole drive may not be erased: (reason, old_system). A USB stick or external drive: only when the
     system does not use it. Inside the computer: the rules of Files (a data drive), or the old-system rules when the
     drive has an old Linux/BugOS on it (then old_system is True and the question says so)."""
-    if any(games_deel(a) for a in st.get("children") or [st]):
-        return "gebruikt voor games", False
     reden = station_bezwaar(st)
     if reden:
         return reden, False
@@ -405,10 +377,7 @@ def nieuw_deel_bezwaar(st: dict) -> str:
 
 def beheer_bezwaar(st: dict, a: dict) -> str:
     """Why this partition may not be renamed, checked or closed (things that change nothing on the files); '' if it
-    may. Only what the running system uses (or fstab names) is off limits, and a games drive (it is open at /var/mnt
-    for the system; 'Stop using for games' first)."""
-    if games_deel(a):
-        return "gebruikt voor games"
+    may. Only what the running system uses (or fstab names) is off limits."""
     reden = station_bezwaar(st)
     if reden:
         return reden
@@ -676,5 +645,4 @@ __all__ = [
     "formatteer_stappen", "verwijder_stappen", "nieuw_deel_stappen", "wis_station_stappen", "hernoem_stap",
     "repareer_stap", "uitwerp_stappen", "dicht_stappen", "open_stap", "gezondheid_udisks", "gezondheid_smartctl",
     "gdbus_waarden", "lees_gezondheid", "rapport_opdracht", "mooie_maat", "identiteit", "lsblk_station", "lsblk_deel",
-    "games_deel", "games_bezwaar",
 ]

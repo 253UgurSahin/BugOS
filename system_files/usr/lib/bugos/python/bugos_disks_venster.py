@@ -9,15 +9,11 @@ words, and checks again right before it starts. The drive BugOS runs from can on
 from __future__ import annotations
 
 import os
-import pwd
 import shutil
-import subprocess
 import threading
 
 import bugos_disks as bd
-import bugos_games_drive as gd
-from bugos_drives import (LINUX_FS, MAX_NAAM, Schijf, games_mounts, mooie_maat, niet_automatisch, udisks_reden,
-                          zet_automatisch)
+from bugos_drives import LINUX_FS, MAX_NAAM, Schijf, mooie_maat, niet_automatisch, udisks_reden, zet_automatisch
 from bugos_files_schijven import EIGEN_HULP, kan_eigen_maken
 from bugos_ui import (
     K, TINTEN, Chip, Kaart, Knop, Melding, label, lijn_icoon, menu_knop, pagina, px, ronde_knop, schuifbaar, start, t,
@@ -368,8 +364,6 @@ class Schijven(QWidget):
             delen.append(t("op slot", "locked"))
         elif d.fs and d.rol not in ("swap", "lvm", "msr"):
             delen.append(t("dicht", "closed"))
-        if d.games is not None:
-            delen.append(gd.state_text())
         meer = ronde_knop("meer", t(f"Meer voor {d.naam}", f"More for {d.naam}"), klein=True)
         meer.clicked.connect(lambda _c=False, st=s, dl=d, k=meer: self.deel_menu(st, dl).exec(
             k.mapToGlobal(k.rect().bottomLeft())))
@@ -499,23 +493,11 @@ class Schijven(QWidget):
         schijf = Schijf(d.pad, d.naam, "intern", s.pad, d.fs_pad, wortel=d.wortel, fs=d.fs)
         if kan_eigen_maken(schijf):
             self._actie(m, "persoon", t("Van mij maken", "Make it mine"), lambda: self.maak_eigen(s, d), not beheer)
-        if not s.los and d.uuid and d.fs and d.rol in ("data", "windows") and d.games is None:
+        if not s.los and d.uuid and d.fs and d.rol in ("data", "windows"):
             a = self._actie(m, "aan", t("Openen bij het inloggen", "Open at sign-in"),
                             lambda: self.wissel_automatisch(d), not beheer)
             a.setCheckable(True)
             a.setChecked(d.uuid not in niet_automatisch())
-        # 'Use for games': a second drive inside the computer opens at startup and Steam may use it.
-        if d.games is not None:
-            m.addSeparator()
-            uitleg = m.addAction(gd.state_text())
-            uitleg.setEnabled(False)
-            self._actie(m, "spel", t("Niet meer gebruiken voor games", "Stop using for games"),
-                        lambda: self.stop_games(s, d))
-        elif d.fs and d.rol == "data" and s.soort != "cd":
-            reden = bd.games_bezwaar(s.ruw, d.ruw)
-            self._actie(m, "spel", t("Gebruiken voor games…", "Use for games…"),
-                        lambda: self.gebruik_voor_games(s, d), reden in ("", gd.NOT_LINUX),
-                        tip=gd.refusal_text(reden) if reden else "")
         m.addSeparator()
         reden = bd.deel_bezwaar(s.ruw, d.ruw)
         mag = not reden or "nog dicht" in reden
@@ -696,90 +678,6 @@ class Schijven(QWidget):
                                 f"'{d.naam}' no longer opens by itself when you sign in."), "goed")
         else:
             self.melding.toon(t("Dat kon niet bewaard worden.", "That could not be saved."), "fout")
-
-    # -------------------------------------------------- 'Use for games' (bugos_games_drive, bugos-drive-games)
-    def _games_klus(self, stappen: list, bezig: str, na) -> None:
-        """Like klus, but the message afterwards comes from na(ok, output) -> (text, kind): it needs the helper's
-        output (the mount point, or why it said no)."""
-        if self.bezig:
-            return
-        self.bezig = True
-        self.melding.toon(bezig, seconden=0)
-
-        def klaar(ok: bool, uitvoer: str) -> None:
-            self.bezig = False
-            try:
-                tekst, soort = na(ok, uitvoer)
-            except Exception:  # noqa: BLE001  working out the message must never leave the window 'busy'
-                tekst, soort = gd.failed_text(uitvoer), "fout"
-            self.melding.toon(tekst, soort, seconden=25)
-            QTimer.singleShot(300, self.vul)
-
-        self.draai(stappen, klaar)
-
-    def gebruik_voor_games(self, s: bd.Station, d: bd.Deel) -> None:
-        """'Use for games': opens at startup at /var/mnt/<name>, the top folder becomes yours (bugos-drive-games
-        through pkexec), then Steam, Heroic and Lutris may use it (flatpak override, as you)."""
-        if self.bezig:
-            return
-        st, a = self._nu(s, d)
-        reden = gd.UNSUPPORTED if st is None or a is None else bd.games_bezwaar(st, a)
-        if reden == gd.NOT_LINUX:
-            # NTFS, exFAT or FAT: Steam needs a Linux format. Offer the format question (ext4 is the default there).
-            if vraag_ja(self, t("Eerst wissen als Linux-schijf?", "Erase it as a Linux drive first?"),
-                        gd.not_linux_text() + "\n\n" + t("Daarna kies je nog een keer 'Gebruiken voor games'.",
-                                                         "Afterwards, choose 'Use for games' again."),
-                        t("Wissen als Linux-schijf…", "Erase as a Linux drive…"), enter_is_nee=True):
-                self.formatteer(s, d)
-            return
-        if reden:
-            self.melding.toon(gd.refusal_text(reden), "fout", seconden=15)
-            return
-        if not shutil.which("pkexec") or not os.path.exists(gd.HELPER):
-            self.melding.toon(t("Dat kan hier niet.", "That is not possible here."), "fout")
-            return
-        if not vraag_ja(self, *gd.use_question(d.naam)):
-            return
-        gebruiker = pwd.getpwuid(os.getuid()).pw_name
-
-        def na(ok: bool, uitvoer: str) -> tuple[str, str]:
-            if not ok:
-                return gd.failed_text(uitvoer), "fout"
-            regel = games_mounts().get(d.uuid)
-            plek = gd.helper_mountpoint(uitvoer) or (regel.mountpoint if regel else "")
-            return gd.done_text(plek, gd.grant(plek), gd.steam_running()), "goed"
-
-        self._games_klus([["pkexec", gd.HELPER, "on", d.fs_pad or d.pad, gebruiker]],
-                         t("Klaarzetten voor games…", "Getting it ready for games…"), na)
-
-    def stop_games(self, s: bd.Station, d: bd.Deel) -> None:
-        """'Stop using for games': the drive no longer opens at startup, the launchers lose the folder; the games stay
-        on the drive, and it opens again for you (/run/media) like any other drive."""
-        regel = d.games
-        if self.bezig or regel is None:
-            return
-        if not regel.removable:
-            self.melding.toon(gd.refusal_text(gd.NOT_OURS), "let_op", seconden=20)
-            return
-        if not shutil.which("pkexec") or not os.path.exists(gd.HELPER):
-            self.melding.toon(t("Dat kan hier niet.", "That is not possible here."), "fout")
-            return
-        if not vraag_ja(self, *gd.stop_question()):
-            return
-
-        def na(ok: bool, uitvoer: str) -> tuple[str, str]:
-            if not ok:
-                return gd.failed_text(uitvoer), "fout"
-            gd.grant(regel.mountpoint, aan=False)
-            try:   # open it again for you, like any other drive (it may fail: then it is closed, and Open opens it)
-                subprocess.run(["udisksctl", "mount", "-b", d.fs_pad or d.pad, "--no-user-interaction"],
-                               capture_output=True, timeout=20)
-            except (OSError, subprocess.SubprocessError):
-                pass
-            return gd.stopped_text(), "goed"
-
-        self._games_klus([["pkexec", gd.HELPER, "off", regel.mountpoint]],
-                         t("Stoppen met games op deze schijf…", "Stopping games on this drive…"), na)
 
     def uitwerpen(self, s: bd.Station) -> None:
         if not s.los or s.systeem:

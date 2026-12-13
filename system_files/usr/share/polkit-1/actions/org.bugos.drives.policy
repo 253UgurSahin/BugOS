@@ -18,21 +18,6 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-drive-own</annotate>
   </action>
-  <!-- 'Use for games' in Disks and Files: a second drive inside the computer opens at startup at /var/mnt/<name> (one
-       /etc/fstab line by UUID, with nofail) and its top folder becomes yours, so Steam can keep its games on it.
-       /usr/libexec/bugos-drive-games also undoes it ('Stop using for games'), and only ever touches its own line. -->
-  <action id="org.bugos.drive-games">
-    <description>Use a drive for games, or stop using it for games</description>
-    <description xml:lang="nl">Een schijf gebruiken voor games, of daarmee stoppen</description>
-    <message>Enter your password to change how this drive opens at startup. The files on it stay as they are.</message>
-    <message xml:lang="nl">Typ je wachtwoord om te veranderen hoe deze schijf opengaat bij het opstarten. De bestanden erop blijven zoals ze zijn.</message>
-    <defaults>
-      <allow_any>auth_admin</allow_any>
-      <allow_inactive>auth_admin</allow_inactive>
-      <allow_active>auth_admin_keep</allow_active>
-    </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-drive-games</annotate>
-  </action>
   <!-- Disks: the health of a drive (SMART) in full, through smartctl. udisks already gives the main numbers without a
        password; this is the 'Full report' button. /usr/libexec/bugos-disk-health only reads, never changes anything. -->
   <action id="org.bugos.disk-health">
