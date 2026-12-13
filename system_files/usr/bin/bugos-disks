@@ -1,0 +1,26 @@
+#!/usr/bin/python3
+"""BugOS Disks: every drive in and on your computer, like Disk Management in Windows, in plain words.
+
+Per drive: model, size, kind (NVMe SSD, SSD, hard disk, USB stick, SD card), health (temperature, hours, Healthy or
+Warning) and what is on it (this system, an old system, Windows, your files, empty), with a bar of its partitions and
+free space. Per partition: open or close, rename, check and repair, make it yours, open at sign-in, format (exFAT, NTFS,
+ext4, btrfs) or delete; per drive: erase it, a new partition in free space, the full health report, safely remove.
+The drive BugOS runs from can only be looked at. See bugos_disks.py (the rules) and bugos_disks_venster.py (the window).
+
+  bugos-disks
+"""
+
+import sys
+
+sys.path.insert(0, "/usr/lib/bugos/python")
+
+
+def main() -> int:
+    from bugos_ui import maak_app, uitvoeren
+    app = maak_app("bugos-disks", "bugos-disks", sys.argv, een_keer=True)
+    from bugos_disks_venster import maak_venster
+    return uitvoeren(app, maak_venster())
+
+
+if __name__ == "__main__":
+    sys.exit(main())

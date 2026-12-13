@@ -49,6 +49,10 @@ class Schijf:
     udisks_deel: str = ""    # het stuk bij udisks (om leeg te maken)
     udisks_fs: str = ""      # het bestandssysteem bij udisks (naam wijzigen, repareren)
     nieuw: bool = False      # een nieuwe, lege schijf: eerst 'In gebruik nemen'
+    media: str = ""          # what the whole drive is made of: "nvme", "ssd", "hdd" or "" (unknown); for the icon
+    inhoud: str = ""         # what is on the whole drive: "oud_systeem" (an old Linux/BugOS), "windows", "data", ""
+    systeem_naam: str = ""   # with inhoud "oud_systeem": which system it was ("BugOS", "Fedora", "Linux")
+    uuid: str = ""           # the filesystem's UUID (for 'open automatically at login')
 
     @property
     def los(self) -> bool:
@@ -56,8 +60,17 @@ class Schijf:
         return self.soort in ("stick", "extern", "kaart", "cd")
 
     @property
+    def oud_systeem(self) -> bool:
+        """Is this the main part of a drive with another (older) Linux or BugOS on it?"""
+        return self.inhoud == "oud_systeem"
+
+    @property
     def icoon(self) -> str:
-        return {"stick": "usb", "kaart": "kaart", "cd": "cd"}.get(self.soort, "opslag")
+        """A line icon per kind of drive (bugos_ui.LIJN), so you can see at a glance what is what."""
+        if self.soort == "intern":
+            return {"hdd": "hdd", "ssd": "ssd", "nvme": "ssd"}.get(self.media, "opslag")
+        return {"stick": "usb", "kaart": "kaart", "cd": "cd", "extern": "schijf_extern", "wolk": "wolk",
+                "netwerk": "netwerkschijf", "telefoon": "telefoon"}.get(self.soort, "opslag")
 
 
 VERBORGEN_TYPES = {  # partities die je nooit hoeft te zien
@@ -71,10 +84,11 @@ VERBORGEN_FS = {"swap", "LVM2_member", "linux_raid_member", "zfs_member", "squas
 SLOT_FS = {"crypto_LUKS", "BitLocker"}
 # PTTYPE/PTUUID (de indeling van de hele schijf), PARTFLAGS (de 'actief'/opstart-vlag), UUID/PARTUUID/PARTLABEL
 # (om /etc/fstab te herkennen) zijn er voor het veilig wissen van een interne schijf (bugos_files_schijven).
-# Allemaal oude kolommen van lsblk (util-linux 2.2x); Fedora 44 heeft 2.41.
+# Allemaal oude kolommen van lsblk (util-linux 2.2x); Fedora 44 heeft 2.41. ROTA (spinning disk or not) only picks the
+# icon (hard disk or SSD).
 LSBLK = ["lsblk", "-J", "-b", "-o",
          "NAME,KNAME,PATH,TYPE,SIZE,FSTYPE,FSAVAIL,FSSIZE,LABEL,MODEL,RM,HOTPLUG,TRAN,MOUNTPOINTS,PARTTYPE,"
-         "PTTYPE,PTUUID,PARTFLAGS,UUID,PARTUUID,PARTLABEL"]
+         "PTTYPE,PTUUID,PARTFLAGS,UUID,PARTUUID,PARTLABEL,ROTA"]
 UDISKS = "/org/freedesktop/UDisks2/block_devices/"
 # Waar udisks een schijf voor jou openzet (udisksctl mount, en bugos-open-drives bij het inloggen). Alleen wat
 # daar open staat, mag BugOS zelf dichtzetten om te wissen; alles wat ergens anders hangt (/mnt via /etc/fstab,
@@ -375,8 +389,157 @@ def mmc_soort(naam: str) -> str:
         return ""
 
 
+# ============================================================ what is on a drive ===
+# The owner's PC (2026-12-13): a 1 TB NVMe with BugOS, and a 2 TB disk with an older BugOS install on it (an EFI part,
+# a 2.1 GB /boot and a btrfs labelled 'bugos'). Files showed 'Drive (2.1 GB)' and 'bugos': two confusing entries for
+# one drive, and nothing said that an old system was on it. Now such a drive is one entry, "Second drive (old system)",
+# its /boot is hidden, and Files offers to open the old home folder or to erase the drive for extra storage.
+
+ESP_TYPES = {"c12a7328-f81f-11d2-ba4b-00a0c93ec93b", "0xef"}
+LINUX_BOOT_TYPES = {
+    "bc13c2ff-59e6-4262-a352-b275fd6f7172",   # XBOOTLDR (/boot)
+    "21686148-6449-6e6f-744e-656564454649",   # BIOS boot (GRUB on GPT)
+}
+LINUX_SYSTEM_TYPES = {
+    "4f68bce3-e8cd-4db1-96e7-fbcaf984b709",   # root (x86-64)
+    "b921b045-1df0-41c3-af44-4c6f280d3fae",   # root (ARM 64)
+    "8484680c-9521-48c6-9c11-b0720656f69e",   # /usr (x86-64)
+    "4d21b016-b534-45c2-a9fb-5c16e091fd2d",   # /var
+}
+WINDOWS_TYPES = {"e3c9e316-0b5c-4db8-817d-f92df00215ae",   # Microsoft reserved
+                 "de94bba4-06d1-4d40-a16a-bfd50179d6ac",   # Windows recovery
+                 "0x27"}
+LINUX_FS = {"btrfs", "ext4", "ext3", "ext2", "xfs", "f2fs"}
+BOOT_MAX = 4_300_000_000   # a Linux /boot is 0.5 to 2 GiB; bigger than ~4 GB is not a /boot
+# Labels that an installer gives by itself and that tell you nothing: on a drive inside the computer BugOS shows a clear
+# name instead ('Second drive'). A label you gave yourself stays. On a USB stick every label stays (the Switch stick is
+# really called BUGOS).
+NIETSZEGGEND = re.compile(r"^(bugos|fedora|fedora[_-].*|boot|root|rootfs|efi|esp|system|os|no[ _]?name|untitled|"
+                          r"anaconda|localhost-live|linux)$", re.IGNORECASE)
+SYSTEEM_LABELS = {"bugos": "BugOS", "fedora": "Fedora", "localhost-live": "Fedora"}
+# Signs of a Linux system at the top of an open filesystem (also inside the btrfs subvolume 'root' or '@').
+LINUX_TEKENS = ("ostree", "etc/os-release", "usr/lib/os-release", "root/ostree", "root/etc/os-release",
+                "root/usr/lib/os-release", "@/etc/os-release", "@/usr/lib/os-release", "boot/loader/entries",
+                "loader/entries", "grub2/grub.cfg", "boot/grub2", "boot/grub")
+WINDOWS_TEKENS = ("Windows/System32", "bootmgr", "EFI/Microsoft")
+RANGTELWOORDEN = (("Tweede schijf", "Second drive"), ("Derde schijf", "Third drive"), ("Vierde schijf", "Fourth drive"),
+                  ("Vijfde schijf", "Fifth drive"), ("Zesde schijf", "Sixth drive"))
+
+
+def _heeft(plek: str, tekens: tuple[str, ...]) -> bool:
+    return any(os.path.lexists(os.path.join(plek, teken)) for teken in tekens)
+
+
+def linux_teken(plek: str) -> bool:
+    """Is there a Linux system (BugOS, Fedora, ...) at the top of this open filesystem?"""
+    return _heeft(plek, LINUX_TEKENS)
+
+
+def windows_teken(plek: str) -> bool:
+    return _heeft(plek, WINDOWS_TEKENS)
+
+
+def systeem_naam_van(plek: str) -> str:
+    """The name of the system in an open filesystem, from its os-release ('BugOS', 'Fedora Linux'); '' if unknown."""
+    for pad in ("usr/lib/os-release", "etc/os-release", "root/usr/lib/os-release", "root/etc/os-release"):
+        try:
+            tekst = Path(plek, pad).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        m = re.search(r"^NAME=\"?([^\"\n]+)", tekst, re.M)
+        if m:
+            return m.group(1).strip()
+    # Fedora Atomic / BugOS: the system lives in an ostree deployment.
+    for wortel in ("ostree/deploy", "root/ostree/deploy"):
+        try:
+            for os_map in sorted(Path(plek, wortel).iterdir()):
+                naam = os_map.name
+                return "BugOS" if naam == "bugos" else ("Fedora" if naam in ("fedora", "default") else naam)
+        except OSError:
+            continue
+    return ""
+
+
+def media_van(station: dict) -> str:
+    """'nvme', 'ssd' or 'hdd' for a drive inside the computer, from lsblk (TRAN and ROTA); '' if lsblk does not say."""
+    naam = station.get("name") or ""
+    if station.get("tran") == "nvme" or naam.startswith("nvme"):
+        return "nvme"
+    rota = station.get("rota")
+    if rota is None:
+        return ""
+    return "hdd" if rota in (True, 1, "1", "true") else "ssd"
+
+
+def _stukken(station: dict) -> list[dict]:
+    """The partitions of a whole drive (or the drive itself, for a filesystem without a partition table)."""
+    delen = [k for k in station.get("children") or [] if k.get("type") == "part"]
+    return delen or ([station] if station.get("fstype") else [])
+
+
+def _is_boot_deel(a: dict) -> bool:
+    """A Linux /boot: the XBOOTLDR or BIOS-boot type, or a small ext4/xfs (up to ~4 GB) without a label of its own
+    (installers leave it empty or call it 'boot'). A small partition you named yourself is not a /boot."""
+    soort = str(a.get("parttype") or "").lower()
+    if soort in LINUX_BOOT_TYPES:
+        return True
+    return (a.get("fstype") or "") in LINUX_FS and 0 < (_getal(a.get("size")) or 0) <= BOOT_MAX \
+        and str(a.get("label") or "").strip().lower() in ("", "boot")
+
+
+def station_inhoud(station: dict) -> tuple[str, str]:
+    """What is on this whole drive (a raw lsblk entry): ("oud_systeem", "BugOS"), ("windows", ""), ("data", ""),
+    ("leeg", "") or ("", "") for a CD. Only for showing and offering the right actions: erasing has its own, much
+    stricter checks (bugos_files_schijven._bezwaar)."""
+    if station.get("type") == "rom":
+        return "", ""
+    stukken = _stukken(station)
+    if not stukken:
+        return "leeg", ""
+    alles = [a for st in stukken for a in _alle(st)]
+    soorten = {str(a.get("parttype") or "").lower() for a in alles}
+    fss = {a.get("fstype") or "" for a in alles}
+    plekken_ = [m for a in alles for m in _plekken_van(a)]
+    if soorten & WINDOWS_TYPES or "BitLocker" in fss or any(windows_teken(m) for m in plekken_):
+        return "windows", ""
+    naam = ""
+    linux = False
+    for a in alles:
+        label = str(a.get("label") or "").strip().lower()
+        if (a.get("fstype") or "") in LINUX_FS and label in SYSTEEM_LABELS:
+            linux, naam = True, naam or SYSTEEM_LABELS[label]
+    for m in plekken_:
+        if linux_teken(m):
+            linux, naam = True, naam or systeem_naam_van(m)
+    groot_linux = [a for a in stukken if (a.get("fstype") or "") in LINUX_FS and not _is_boot_deel(a)]
+    opstart = soorten & (ESP_TYPES | LINUX_BOOT_TYPES | LINUX_SYSTEM_TYPES) or any(
+        _is_boot_deel(a) and (a.get("fstype") or "") in LINUX_FS for a in stukken)
+    if groot_linux and opstart and len(stukken) > 1:
+        linux = True   # an EFI part or a /boot next to a big Linux filesystem: an installed system
+    if linux and groot_linux:
+        return "oud_systeem", naam or "Linux"
+    return "data", ""
+
+
+def _hoofddeel(station: dict) -> dict | None:
+    """The main part of a drive with an old system: the biggest Linux filesystem that is not a /boot."""
+    groot = [a for a in _stukken(station) if (a.get("fstype") or "") in LINUX_FS and not _is_boot_deel(a)]
+    return max(groot, key=lambda a: _getal(a.get("size")) or 0) if groot else None
+
+
+def rangnaam(nummer: int) -> str:
+    """'Second drive' for the first drive after the system drive, then 'Third drive', ... ('Drive 7' after that)."""
+    if 0 <= nummer < len(RANGTELWOORDEN):
+        return t(*RANGTELWOORDEN[nummer])
+    return t(f"Schijf {nummer + 2}", f"Drive {nummer + 2}")
+
+
 def schijven(apparaten: list[dict] | None = None) -> list[Schijf]:
-    """Alle schijven die je in Bestanden ziet (dus niet de schijf van BugOS zelf)."""
+    """Alle schijven die je in Bestanden ziet (dus niet de schijf van BugOS zelf).
+
+    Names are simple and clear: a label you gave yourself stays; otherwise 'Second drive', 'Third drive' (inside the
+    computer, the system drive being the first), 'USB stick', 'External drive', 'SD card', 'CD/DVD'. The size is not in
+    the name: Files shows it next to it. A drive with an old system on it is one entry, 'Second drive (old system)'."""
     apparaten = lees_lsblk() if apparaten is None else apparaten
     lijst: list[Schijf] = []
     # Filesystems of BugOS itself: named in fstab with a system mount point, or with the UUID of something mounted
@@ -384,6 +547,7 @@ def schijven(apparaten: list[dict] | None = None) -> list[Schijf]:
     fstab_systeem = fstab_systeem_sleutels()
     systeem_uuids = {str(a.get("uuid")).lower() for station in apparaten for a in _alle(station)
                      if a.get("uuid") and any(systeem_plek(m) for m in _plekken_van(a))}
+    rang = 0   # how many drives inside the computer we named so far (the system drive is the first, not counted)
     for station in apparaten:
         if station.get("type") not in ("disk", "rom"):
             continue  # geen loop-apparaten en dergelijke
@@ -405,24 +569,31 @@ def schijven(apparaten: list[dict] | None = None) -> list[Schijf]:
             soort = "intern"
         if systeem:
             continue  # de schijf van BugOS zelf: daar staat alles al onder 'Thuis'
+        media = media_van(station) if soort == "intern" else ""
+        pad_station = station.get("path") or f"/dev/{naam}"
         if soort != "cd" and grootte_station > 0 and not station.get("fstype") and not station.get("children"):
             # Helemaal leeg (nieuw gekocht of gewist): eerst 'In gebruik nemen', zoals in Windows.
-            maat = mooie_maat(grootte_station)
             lijst.append(Schijf(
-                apparaat=station.get("path") or f"/dev/{naam}", soort=soort, station=station.get("path") or f"/dev/{naam}",
-                naam={"stick": t(f"USB-stick ({maat})", f"USB stick ({maat})"),
+                apparaat=pad_station, soort=soort, station=pad_station,
+                naam={"stick": t("USB-stick", "USB stick"),
                       "extern": t("Externe schijf", "External drive"),
-                      "kaart": t(f"SD-kaart ({maat})", f"SD card ({maat})")}.get(
-                          soort, t(f"Nieuwe schijf ({maat})", f"New drive ({maat})")),
-                grootte=grootte_station, nieuw=True,
+                      "kaart": t("SD-kaart", "SD card")}.get(soort, t("Nieuwe schijf", "New drive")),
+                grootte=grootte_station, nieuw=True, media=media, inhoud="leeg",
                 udisks_deel=udisks_pad(station.get("kname") or naam)))
+            if soort == "intern":
+                rang += 1
             continue
+        inhoud, systeem_naam = station_inhoud(station) if soort in ("intern", "extern") else ("", "")
+        hoofd = _hoofddeel(station) if inhoud == "oud_systeem" else None
+        voor = len(lijst)
         kandidaten = [station] if station.get("fstype") and not station.get("children") else \
             [k for k in station.get("children") or [] if k.get("type") == "part"]
         for deel in kandidaten:
             fs = deel.get("fstype") or ""
             if not fs or fs in VERBORGEN_FS or (deel.get("parttype") or "").lower() in VERBORGEN_TYPES:
                 continue
+            if hoofd is not None and deel is not hoofd and _is_boot_deel(deel):
+                continue  # the /boot of the old system: you never need it, the drive is one entry (the main part)
             grootte = _getal(deel.get("size")) or 0
             fs_deel, versleuteld, op_slot = deel, fs in SLOT_FS, False
             if versleuteld:
@@ -442,29 +613,195 @@ def schijven(apparaten: list[dict] | None = None) -> list[Schijf]:
             label = (fs_deel.get("label") or deel.get("label") or "").strip()
             if label.upper() in ("NO NAME", "NO_NAME", "UNTITLED"):
                 label = ""
+            if (soort == "intern" or deel is hoofd) and NIETSZEGGEND.match(label):
+                label = ""   # 'bugos', 'fedora', 'boot', ...: a label the installer gave, not you
+            if deel is hoofd:
+                label = (label or (rangnaam(rang) if soort == "intern" else t("Externe schijf", "External drive"))) \
+                    + t(" (oud systeem)", " (old system)")
             if not label:
-                maat = mooie_maat(grootte or grootte_station)
-                label = {
-                    "stick": t(f"USB-stick ({maat})", f"USB stick ({maat})"),
-                    "extern": t("Externe schijf", "External drive"),
-                    "kaart": t(f"SD-kaart ({maat})", f"SD card ({maat})"),
-                    "cd": t("Cd of dvd", "CD or DVD"),
-                }.get(soort, t(f"Schijf ({maat})", f"Drive ({maat})"))
+                if soort == "intern" and inhoud == "windows" and fs_deel.get("fstype") == "ntfs":
+                    label = t("Windows-schijf", "Windows drive")
+                else:
+                    label = {
+                        "stick": t("USB-stick", "USB stick"),
+                        "extern": t("Externe schijf", "External drive"),
+                        "kaart": t("SD-kaart", "SD card"),
+                        "cd": t("Cd/dvd", "CD/DVD"),
+                    }.get(soort) or rangnaam(rang)
             wortel = plekken_[0] if plekken_ else ""
             lijst.append(Schijf(
                 apparaat=deel.get("path") or f"/dev/{deel.get('name')}", naam=label, soort=soort,
-                station=station.get("path") or f"/dev/{naam}",
+                station=pad_station,
                 fs_apparaat=fs_deel.get("path") or f"/dev/{fs_deel.get('name')}", wortel=wortel,
                 grootte=_getal(fs_deel.get("fssize")) or grootte, vrij=_getal(fs_deel.get("fsavail")) if wortel else None,
                 op_slot=op_slot, versleuteld=versleuteld, fs=fs_deel.get("fstype") or fs,
                 udisks_deel=udisks_pad(deel.get("kname") or deel.get("name") or ""),
-                udisks_fs=udisks_pad(fs_deel.get("kname") or fs_deel.get("name") or "")))
+                udisks_fs=udisks_pad(fs_deel.get("kname") or fs_deel.get("name") or ""),
+                media=media, inhoud="oud_systeem" if deel is hoofd else ("data" if inhoud == "oud_systeem" else inhoud),
+                systeem_naam=systeem_naam if deel is hoofd else "", uuid=str(fs_deel.get("uuid") or "").lower()))
+        if soort == "intern" and len(lijst) > voor:
+            rang += 1
     gezien: dict[str, int] = {}
-    for s in lijst:  # twee keer dezelfde naam? Dan "USB-stick (16 GB) (2)"
+    for s in lijst:  # twee keer dezelfde naam? Dan "USB-stick (2)"
         gezien[s.naam] = gezien.get(s.naam, 0) + 1
         if gezien[s.naam] > 1:
             s.naam = f"{s.naam} ({gezien[s.naam]})"
     return lijst
+
+
+# ================================================== cloud and network drives ===
+# Not block devices: they show up as mounts in /proc/self/mountinfo. rclone (Cloud backup, or your own 'rclone mount')
+# is 'fuse.rclone' with the remote as its source ('bugos-onedrive:'); a network share is cifs/smb3/nfs/sshfs/davfs.
+# Only what is mounted for you (somewhere in your home folder, /run/media, /mnt, /var/mnt or /media) shows up.
+
+NETWERK_FS = {"cifs", "smb3", "nfs", "nfs4", "fuse.sshfs", "davfs", "fuse.davfs2", "9p"}
+WOLK_NAMEN = {"onedrive": "OneDrive", "gdrive": "Google Drive", "drive": "Google Drive", "dropbox": "Dropbox",
+              "box": "Box", "pcloud": "pCloud", "mega": "MEGA", "icloud": "iCloud", "proton": "Proton Drive",
+              "protondrive": "Proton Drive", "nextcloud": "Nextcloud", "webdav": "WebDAV"}
+
+
+def _wolk_naam(bron: str) -> str:
+    """'bugos-onedrive:' -> 'OneDrive'; 'mijn-dropbox:Foto's' -> 'Dropbox'; anything else: the remote's own name."""
+    remote = bron.split(":", 1)[0]
+    for stuk in reversed(re.split(r"[-_ ]", remote.lower())):
+        if stuk in WOLK_NAMEN:
+            return WOLK_NAMEN[stuk]
+    return remote or "Cloud"
+
+
+def andere_plekken(koppels: list[Koppeling] | None = None) -> list[Schijf]:
+    """Cloud and network drives that are mounted for you: 'Cloud: OneDrive', 'Network: photos'. Always open."""
+    koppels = koppelingen() if koppels is None else koppels
+    thuis_ = str(Path.home())
+    plekken_ = (thuis_ + "/", os.path.realpath(thuis_) + "/", "/run/media/", "/media/", "/mnt/", "/var/mnt/")
+    uit: list[Schijf] = []
+    for k in koppels:
+        if not k.plek.startswith(plekken_):
+            continue
+        if k.soort == "fuse.rclone":
+            naam, soort = f"Cloud: {_wolk_naam(k.bron)}", "wolk"
+        elif k.soort in NETWERK_FS:
+            deel = k.bron.rstrip("/").rsplit("/", 1)[-1].rsplit(":", 1)[-1] or k.bron
+            naam, soort = t(f"Netwerk: {deel}", f"Network: {deel}"), "netwerk"
+        else:
+            continue
+        uit.append(Schijf(apparaat=f"{soort}:{k.plek}", naam=naam, soort=soort, station="", wortel=k.plek, fs=k.soort))
+    return uit
+
+
+def oude_thuismappen(wortel: str) -> list[Path]:
+    """The home folders on an old system, from the top of its open filesystem: home/<name> (the btrfs subvolume 'home'
+    that the Fedora and BugOS installer makes), var/home/<name>, inside the subvolume 'root' or '@', and inside an
+    ostree deployment. Without hidden folders and lost+found. Empty if there are none (or you may not look)."""
+    plekken_: list[Path] = []
+    for sub in ("home", "@home", "var/home", "root/home", "root/var/home", "@/home", "@/var/home"):
+        plekken_.append(Path(wortel, sub))
+    for deploy in ("ostree/deploy", "root/ostree/deploy"):
+        try:
+            plekken_ += [d / "var" / "home" for d in sorted(Path(wortel, deploy).iterdir())]
+        except OSError:
+            pass
+    uit: list[Path] = []
+    for plek in plekken_:
+        try:
+            if plek.is_symlink():
+                continue   # /home -> var/home on an ostree system: the real folder is found by itself
+            for kind in sorted(plek.iterdir()):
+                if kind.is_dir() and not kind.is_symlink() and not kind.name.startswith(".") \
+                        and kind.name != "lost+found" and kind not in uit:
+                    uit.append(kind)
+        except OSError:
+            continue
+    return uit
+
+
+# ========================================================= open automatically at login ===
+# Every drive inside the computer opens at login (bugos-open-drives), like D: in Windows. In Disks you can switch that
+# off per drive; the choice is kept per filesystem (its UUID) in ~/.config/bugos/drives.json.
+
+def _instellingen_bestand() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos" / "drives.json"
+
+
+def niet_automatisch() -> set[str]:
+    """The UUIDs of the drives that should not open by themselves at login."""
+    try:
+        data = json.loads(_instellingen_bestand().read_text(encoding="utf-8"))
+        return {str(u).lower() for u in data.get("niet_openen", []) if u}
+    except (OSError, ValueError, AttributeError):
+        return set()
+
+
+def zet_automatisch(uuid: str, aan: bool) -> bool:
+    """Open this drive at login (aan) or not. False if it could not be saved."""
+    if not uuid:
+        return False
+    nu = niet_automatisch()
+    nu = nu - {uuid.lower()} if aan else nu | {uuid.lower()}
+    pad = _instellingen_bestand()
+    try:
+        pad.parent.mkdir(parents=True, exist_ok=True)
+        tijdelijk = pad.with_suffix(".nieuw")
+        tijdelijk.write_text(json.dumps({"niet_openen": sorted(nu)}, indent=1), encoding="utf-8")
+        os.replace(tijdelijk, pad)
+        return True
+    except OSError:
+        return False
+
+
+# =========================================================== where the computer starts from ===
+# Erasing a drive with an old system on it is only allowed when BugOS can see that the computer did not start from that
+# drive this time. UEFI keeps that in two variables: BootCurrent (the boot entry the firmware used; its device path has
+# the PARTUUID of the EFI partition) and, with systemd-boot, LoaderDevicePartUUID.
+
+EFI_GLOBAL = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
+EFI_LOADER = "4a67b082-0a4c-41cf-b6c7-440b29bb8c4f"
+
+
+def _efivars() -> Path:
+    return _sys() / "firmware" / "efi" / "efivars"
+
+
+def efi_computer() -> bool:
+    """Did this computer start with UEFI (not the old BIOS way)?"""
+    return (_sys() / "firmware" / "efi").is_dir()
+
+
+def _hd_partuuids(data: bytes) -> set[str]:
+    """The partition GUIDs in a UEFI device path: each 'hard drive' node (type 4, subtype 1, length 42) has the GUID of
+    its partition at byte 24 (signature type 2 = GUID)."""
+    import uuid as _uuid
+    uit, i = set(), 0
+    while True:
+        i = data.find(b"\x04\x01\x2a\x00", i)
+        if i < 0 or i + 42 > len(data):
+            return uit
+        if data[i + 41] == 2:
+            uit.add(str(_uuid.UUID(bytes_le=bytes(data[i + 24:i + 40]))).lower())
+        i += 1
+
+
+def opstart_partuuids() -> set[str] | None:
+    """The PARTUUIDs of the partition(s) the computer started from this time; None if BugOS cannot tell (no UEFI, or
+    the variables cannot be read, or the boot entry has no partition in it)."""
+    if not efi_computer():
+        return None
+    uit: set[str] = set()
+    try:
+        huidig = (_efivars() / f"BootCurrent-{EFI_GLOBAL}").read_bytes()
+        if len(huidig) >= 6:
+            nummer = int.from_bytes(huidig[4:6], "little")
+            uit |= _hd_partuuids((_efivars() / f"Boot{nummer:04X}-{EFI_GLOBAL}").read_bytes()[4:])
+    except OSError:
+        pass
+    try:
+        lader = (_efivars() / f"LoaderDevicePartUUID-{EFI_LOADER}").read_bytes()[4:]
+        tekst = lader.decode("utf-16-le", errors="ignore").strip("\x00").strip().lower()
+        if tekst:
+            uit.add(tekst)
+    except OSError:
+        pass
+    return uit or None
 
 
 def openen_stappen(s: Schijf) -> list[str]:
@@ -620,6 +957,8 @@ def losse_openen_op_achtergrond() -> None:
 
 def auto_open_stappen(lijst: list[Schijf]) -> list[list[str]]:
     """Welke schijven gaan vanzelf open na het inloggen? Alle schijven die in de computer zitten
-    (zoals D: in Windows), behalve schijven op slot of nieuwe, lege schijven."""
+    (zoals D: in Windows), behalve schijven op slot of nieuwe, lege schijven, and drives you switched off in Disks."""
+    uit = niet_automatisch()   # switched off in Disks ('Open at login')
     return [["udisksctl", "mount", "-b", s.fs_apparaat or s.apparaat, "--no-user-interaction"]
-            for s in lijst if s.soort == "intern" and not s.wortel and not s.op_slot and not s.nieuw and s.fs]
+            for s in lijst if s.soort == "intern" and not s.wortel and not s.op_slot and not s.nieuw and s.fs
+            and not (s.uuid and s.uuid in uit)]

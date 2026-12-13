@@ -1,0 +1,24 @@
+#!/usr/bin/bash
+# bugos-disk-health - the full health report (SMART) of one whole drive, for Disks ('Full report'). Only reads.
+# Only through pkexec (polkit: org.bugos.disk-health). Prints the JSON of 'smartctl -j -a' for that drive.
+#
+#   pkexec /usr/libexec/bugos-disk-health /dev/nvme0n1
+#
+# Only a whole drive by its plain name (/dev/sda, /dev/nvme0n1, /dev/mmcblk0): no options, no other files.
+# Exit codes: smartctl's own (a bit mask; Disks reads the JSON either way), 2 wrong use, 3 smartctl is missing.
+set -u
+
+# (A bash pattern, not grep: grep checks line by line, so a name with a newline in it could pass.)
+if [ "$#" -ne 1 ] || ! [[ "$1" =~ ^/dev/(sd[a-z]+|vd[a-z]+|hd[a-z]+|nvme[0-9]+n[0-9]+|mmcblk[0-9]+)$ ]]; then
+    echo "Usage: bugos-disk-health /dev/<whole drive>" >&2
+    exit 2
+fi
+if [ ! -b "$1" ]; then
+    echo "bugos-disk-health: $1 is not a drive" >&2
+    exit 2
+fi
+if ! command -v smartctl >/dev/null 2>&1; then
+    echo "bugos-disk-health: smartctl is missing" >&2
+    exit 3
+fi
+exec smartctl -j -a "$1"

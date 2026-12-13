@@ -216,9 +216,12 @@ KLEURMAPPEN = {
 APPARATEN = {
     "computer": ["computer", "video-display"],
     "laptop": ["computer-laptop"],
-    "opslag": ["drive-harddisk", "drive-harddisk-solidstate", "drive-harddisk-root", "drive-harddisk-system",
-               "drive-harddisk-usb", "drive-harddisk-ieee1394", "drive-harddisk-encrypted", "drive", "drive-partition",
-               "drive-multipartition"],
+    "opslag": ["drive-harddisk", "drive-harddisk-encrypted", "drive", "drive-partition", "drive-multipartition"],
+    # One look per kind of drive, the same as in Files and Disks (bugos_ui.LIJN): an SSD, the drive BugOS runs from
+    # (with the ladybug), an external drive with its cable.
+    "ssd": ["drive-harddisk-solidstate"],
+    "systeemschijf": ["drive-harddisk-root", "drive-harddisk-system"],
+    "schijf_extern": ["drive-harddisk-usb", "drive-harddisk-ieee1394"],
     "schijven": ["drive-multidisk"],
     "usb": ["drive-removable-media", "drive-removable-media-usb", "drive-removable-media-usb-pendrive",
             "media-removable"],

@@ -651,7 +651,11 @@ class Computer:
             self.ruimte, self.ruimte_tijd = ruimte, time.monotonic()
 
         # --- the drives: BugOS first (the C: of Windows), then the others (D:, the old Windows drive, USB sticks)
-        lay.addWidget(sectie(t("Schijven", "Drives")))
+        schijven_knop = Knop(t("Schijven beheren", "Manage disks"), "stil", "lijn:schijven")
+        schijven_knop.setToolTip(t("Opent Schijven: alle schijven met hun indeling, gezondheid en meer mogelijkheden",
+                                   "Opens Disks: every drive with its partitions, health and more options"))
+        schijven_knop.clicked.connect(lambda _c=False: start("bugos-disks"))
+        lay.addWidget(sectie_met_knop(t("Schijven", "Drives"), schijven_knop))
         lijst_kaart = QFrame()
         lijst_kaart.setObjectName("kaart")
         rijen = QVBoxLayout(lijst_kaart)
@@ -741,7 +745,8 @@ class Computer:
         """The drive BugOS itself is on (what Windows calls C:). A click opens the whole computer, from the top."""
         uitleg = t(f"{mooie_maat(vrij)} vrij van {mooie_maat(totaal)}", f"{mooie_maat(vrij)} free of {mooie_maat(totaal)}")
         gebruikt = 1 - vrij / totaal if totaal else None
-        rij = SchijfRij("opslag", t("BugOS (systeemschijf)", "BugOS (system drive)"), uitleg, gebruikt, meer=False)
+        rij = SchijfRij("systeemschijf", t("BugOS (systeemschijf)", "BugOS (system drive)"), uitleg, gebruikt,
+                        meer=False)
         rij.setProperty("systeem", "true")
         rij.setToolTip(t("De schijf waar BugOS, je apps en je eigen bestanden op staan",
                          "The drive with BugOS, your apps and your own files"))

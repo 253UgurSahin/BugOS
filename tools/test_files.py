@@ -421,8 +421,8 @@ klopt(sorted(per) == ["/dev/sda1", "/dev/sdb1", "/dev/sdc1", "/dev/sdd", "/dev/s
                       "/dev/sr0"],
       "schijven: de schijf van BugOS zelf (met alles erop), LVM, swap en loop zie je niet")
 f = per["/dev/sdf"]
-klopt(f.nieuw and f.soort == "intern" and f.naam == "Nieuwe schijf (1,0 TB)" and not f.los,
-      "nieuwe schijf in de computer: 'Nieuwe schijf (1,0 TB)', nog niet in gebruik")
+klopt(f.nieuw and f.soort == "intern" and f.naam == "Nieuwe schijf" and not f.los,
+      "nieuwe schijf in de computer: 'Nieuwe schijf' (no size in the name: Files shows it next to it), not in use yet")
 st = sch.klaarmaak_stappen(f, "Opslag")
 klopt(st[0][st[0].index("--object-path") + 1].endswith("/sdf") and st[0][-3].endswith("Block.Format")
       and st[0][-2] == "'gpt'",
@@ -488,8 +488,8 @@ klopt(per["/dev/sdb1"].soort == "stick" and per["/dev/sdb1"].wortel == "/run/med
 c = per["/dev/sdc1"]
 klopt(c.soort == "extern" and c.op_slot and c.naam == "Externe schijf",
       "schijven: externe schijf op slot heet 'Externe schijf'")
-klopt(per["/dev/sdd"].naam == "USB-stick (4,0 GB)" and per["/dev/sdd"].station == "/dev/sdd",
-      "schijven: stick zonder indeling en zonder naam heet 'USB-stick (4,0 GB)'")
+klopt(per["/dev/sdd"].naam == "USB-stick" and per["/dev/sdd"].station == "/dev/sdd",
+      "schijven: stick zonder indeling en zonder naam heet 'USB-stick' (no size in the name)")
 e = per["/dev/sde1"]
 klopt(e.naam == "Back-up" and e.versleuteld and not e.op_slot and e.fs_apparaat == "/dev/mapper/luks-1234",
       "schijven: geopende versleutelde schijf houdt zijn naam")

@@ -186,6 +186,16 @@ Write down what you see; a photo of the screen helps when something is wrong.
 - [ ] Laptop: the keys for brightness and volume show the small on-screen indicator; a nearly empty battery gives a warning
 - [ ] Laptop: closing the lid and the power button do what Settings > Power says
 
+**Drives and Disks**
+- [ ] A second drive with an old BugOS or Fedora on it: Files shows one entry, **Second drive (old system)** (no 'bugos', no /boot, no EFI part), with the hard disk or SSD icon
+- [ ] **Open your old files** on it goes straight to the old home folder; copy something off it
+- [ ] **Erase and use as extra storage…**: the question says what happens, asks for the administrator password, and afterwards the drive is called **Data**, you can put files on it, and it opens by itself after signing in again
+- [ ] Check with `efibootmgr` that the computer starts from the BugOS drive; on a computer that starts from the old drive (or in BIOS mode), Erase says no
+- [ ] Open **Disks** (start menu, or Files > This computer > Manage disks): both drives with the right model, size and health; the system drive has nothing you can change; **Full health report** asks for the password and shows the report
+- [ ] Disks on a USB stick: format it as exFAT, NTFS and ext4 (each asks first), make a new partition in free space, delete it, rename, check and repair, safely remove
+- [ ] An ext4 drive made by another system: Files and Disks offer **Make it mine**; afterwards you can make a folder on it
+- [ ] A mounted rclone remote (OneDrive) and a network share under /mnt show up under Drives as **Cloud: OneDrive** and **Network: ...**
+
 **Task Manager and help**
 - [ ] With a browser and a game open: Task Manager > Details stays calm (Task Manager itself uses little) and **End task** works
 - [ ] "Something is not working" on a nearly full disk: the storage check says so, and **What takes up the most space** shows your biggest folders

@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 
 from bugos_ui import lijn_icoon, platte_tip, px, t
-from bugos_drives import Schijf, mooie_maat, schijven
+from bugos_drives import Schijf, andere_plekken, mooie_maat, schijven
 from bugos_files_onderdelen import EXTRA_ROL
 from bugos_files_plekken import (HERKOMST_ROL, INFO_ROL, PAD_ROL, eigen_ruimte, plek_namen, plekken, schijf_van, thuis,
                                  vastgezet, zet_vast, zit_in)
@@ -134,7 +134,8 @@ class Navigeren:
     def vul_zijbalk(self) -> None:
         """Vaste plekken, then 'Quick access' (folders you pinned), and 'Drives': the system drive, then USB sticks and
         other drives, each with its size at the right (so two drives with almost the same name can be told apart)."""
-        oud, lijst = self.lijst_schijven, schijven()
+        # Drives, then cloud and network drives that are mounted for you ('Cloud: OneDrive', 'Network: photos').
+        oud, lijst = self.lijst_schijven, schijven() + andere_plekken()
         self.lijst_schijven = lijst
         vast = vastgezet()
         totaal, vrij = eigen_ruimte()
@@ -161,7 +162,7 @@ class Navigeren:
         self.zijbalk.voeg_kop(t("Schijven", "Drives"))
         # The drive BugOS itself is on (C: in Windows). 'This computer' (how the space is used) is now 'Storage', at
         # the bottom of the sidebar next to the trash: here are only the drives themselves.
-        item = self.zijbalk.voeg_toe("lijn:opslag", t("Systeemschijf", "System drive"), "systeem")
+        item = self.zijbalk.voeg_toe("lijn:systeemschijf", t("Systeemschijf", "System drive"), "systeem")
         if totaal:
             item.setData(EXTRA_ROL, mooie_maat(totaal))
             item.setToolTip(platte_tip(t(f"BugOS, je apps en je eigen bestanden. {mooie_maat(vrij)} vrij van "
