@@ -824,6 +824,18 @@ klopt(not kd.isVisible() and "Verbinden lukte nog niet" in bt.melding.tekst.text
       f"bluetooth: gekoppeld maar niet verbonden: 'klik erop in de lijst' ({bt.melding.tekst.text()!r})")
 wacht()
 
+# A device that never showed a code (a headset, a controller) and refused: not "the codes did not match", but that it
+# probably still remembers an old pairing, and how to clear that (the owner's Crusher Evo, 2026-12-13).
+kd = open_koppel()
+kd.rijen["Xbox Wireless Controller"].geklikt.emit()
+wacht_ms(100)
+kd.bij_gekoppeld(kd.pad, "org.bluez.Error.AuthenticationFailed")
+klopt(kd.staat == "fout" and "codes" not in kd.banner.tekst.text() and "oude koppeling" in kd.banner.tekst.text()
+      and kd.ja_knop.text() == "Opnieuw proberen",
+      f"bluetooth: no code shown and refused: 'it still remembers an old pairing', with Try again ({kd.banner.tekst.text()!r})")
+kd.reject()
+wacht()
+
 # niets gevonden, bluetooth uit tijdens het zoeken, de kaart weg
 kd = sn.KoppelDialoog(bt, sn.NepKoppelaar())
 kd.koppelaar.stop_klokken()

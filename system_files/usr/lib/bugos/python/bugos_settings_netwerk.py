@@ -1503,6 +1503,7 @@ class KoppelDialoog(QDialog):
         self.gekozen = g
         self.pad, self.naam, self.adres, self.soort = g.pad, g.naam, g.adres, bi.bt_soort(g.soort)
         self.door_mij_gestopt = self.nee_gezegd = False
+        self.code_getoond = False   # did the device ask for a code (compare, type, PIN)? A headset never does
         self.niets.stop()
         self.toon_bezig()
         self.koppelaar.koppel(g.pad)
@@ -1515,6 +1516,7 @@ class KoppelDialoog(QDialog):
             return
         self.koppel_blad(t("Koppelen met {naam}", "Pairing with {naam}").format(naam=self.naam))
         self.banner.zet("")
+        self.code_getoond = True
         if soort == "vergelijk":
             self.staat = "vergelijk"
             self.vraag_label.setText(t("Zie je deze code ook op {naam}?", "Do you see this code on {naam} too?")
@@ -1608,6 +1610,11 @@ class KoppelDialoog(QDialog):
             return
         if self.nee_gezegd and soort in ("geweigerd", "gestopt", "anders"):
             soort = "codes"   # 'Nee, ze zijn anders' eindigt bij BlueZ als geweigerd
+        elif soort == "codes" and not getattr(self, "code_getoond", False):
+            # No code was ever shown (headphones, a mouse): "the codes did not match" makes no sense there. Usually
+            # the device still remembers an old pairing with this computer, from Windows or an earlier install (the
+            # owner's Crusher Evo, 2026-12-13).
+            soort = "onthoudt"
         self.toon_fout(soort)
 
     def verbonden(self, uitkomst) -> None:
@@ -1632,6 +1639,14 @@ class KoppelDialoog(QDialog):
         teksten = {
             "codes": t("De codes kwamen niet overeen, of {naam} weigerde. Probeer het nog eens.",
                        "The codes did not match, or {naam} refused. Try again."),
+            "onthoudt": t("{naam} wilde niet koppelen. Vaak onthoudt het nog een oude koppeling met deze computer, "
+                          "bijvoorbeeld van Windows of een eerdere installatie. Wis de koppelingen op {naam} (bij veel "
+                          "koptelefoons: houd + en − samen een paar seconden vast, anders staat het in de handleiding), "
+                          "zet het in koppelstand en probeer het opnieuw.",
+                          "{naam} did not want to pair. Often it still remembers an old pairing with this computer, for "
+                          "example from Windows or an earlier install. Clear the pairings on {naam} (on many headphones: "
+                          "hold + and − together for a few seconds, otherwise see its manual), put it in pairing mode and "
+                          "try again."),
             "gestopt": t("Het koppelen is gestopt.", "Pairing was stopped."),
             "geweigerd": t("{naam} wilde niet koppelen. Kies op het apparaat 'Koppelen' of 'Toestaan'.",
                            "{naam} did not want to pair. Choose 'Pair' or 'Allow' on the device."),

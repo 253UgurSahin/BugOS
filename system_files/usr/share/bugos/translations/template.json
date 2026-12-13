@@ -2749,6 +2749,7 @@
   "{naam} cannot be found any more. Go back to the list; put the device in pairing mode again if needed.": "",
   "{naam} cannot be found right now. Are you close enough?": "",
   "{naam} did not want to pair. Choose 'Pair' or 'Allow' on the device.": "",
+  "{naam} did not want to pair. Often it still remembers an old pairing with this computer, for example from Windows or an earlier install. Clear the pairings on {naam} (on many headphones: hold + and − together for a few seconds, otherwise see its manual), put it in pairing mode and try again.": "",
   "{naam} does not answer. Is it on, nearby and in pairing mode?": "",
   "{naam} has been added.": "",
   "{naam} has been removed.": "",
