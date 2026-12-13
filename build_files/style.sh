@@ -376,7 +376,21 @@ if [ -f "$PLYMOUTH_THEMAS/bugos/bugos.plymouth" ] && command -v plymouth-set-def
     PLYMOUTH_CONF=/etc/plymouth/plymouthd.conf
     if grep -q '^\[Daemon\]' "$PLYMOUTH_CONF" 2>/dev/null; then
         sed -i -e '/^ShowDelay=/d' -e '/^DeviceTimeout=/d' -e '/^UseSimpledrmNoLuks=/d' "$PLYMOUTH_CONF"
-        sed -i '/^\[Daemon\]/a ShowDelay=0\nDeviceTimeout=8\nUseSimpledrmNoLuks=0' "$PLYMOUTH_CONF"
+        # Below the Theme= line, never straight below [Daemon]: plymouth-set-default-theme (and so dracut, which asks it
+        # which theme goes into the initramfs) only reads the line right after [Daemon]. With these three lines there,
+        # it said 'bgrt' and the BugOS boot screen was not in the initramfs (build of 2026-12-13).
+        if grep -q '^Theme=' "$PLYMOUTH_CONF"; then
+            sed -i '0,/^Theme=/{/^Theme=/a ShowDelay=0\nDeviceTimeout=8\nUseSimpledrmNoLuks=0
+}' "$PLYMOUTH_CONF"
+        else
+            printf 'ShowDelay=0\nDeviceTimeout=8\nUseSimpledrmNoLuks=0\n' >>"$PLYMOUTH_CONF"
+        fi
+        if [ "$(plymouth-set-default-theme)" != bugos ]; then
+            # Rather a slightly blurry boot screen than none: take the three settings out again.
+            echo "LET OP: with ShowDelay/DeviceTimeout/UseSimpledrmNoLuks plymouth-set-default-theme no longer said bugos; taken out again"
+            sed -i -e '/^ShowDelay=/d' -e '/^DeviceTimeout=/d' -e '/^UseSimpledrmNoLuks=/d' "$PLYMOUTH_CONF"
+            plymouth-set-default-theme bugos || true
+        fi
     fi
 fi
 if [ -d "$PLYMOUTH_THEMAS/spinner" ]; then

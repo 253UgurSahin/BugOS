@@ -791,9 +791,12 @@ tegels = [x for x in venster.computer.widget().findChildren(b.SchijfRij) if x.pr
 klopt(len(tegels) == 1 and tegels[0].uitwerp_knop is not None and tegels[0].meer is not None,
       "Deze computer: de stick, met 'Veilig verwijderen' en een knop voor meer")
 menu = venster.schijf_menu(venster.lijst_schijven[0])
+# Where bugos-disks is installed (in the built image), the menu ends with the Disks app; in the repo it is not on PATH.
+import shutil as _sh  # noqa: E402
 klopt([a.text() for a in menu.actions() if a.text()] == ["Openen", "Naam wijzigen…", "Controleren en repareren",
-                                                          "Leegmaken (alles wissen)…", "Veilig verwijderen"],
-      "beheer: openen, naam wijzigen, repareren, leegmaken, veilig verwijderen")
+                                                          "Leegmaken (alles wissen)…", "Veilig verwijderen"]
+      + (["Schijven (meer mogelijkheden)…"] if _sh.which("bugos-disks") else []),
+      "beheer: openen, naam wijzigen, repareren, leegmaken, veilig verwijderen (and Disks when it is installed)")
 windows = sch.Schijf("/dev/nvme0n1p3", "Windows", "intern", "/dev/nvme0n1", "/dev/nvme0n1p3", fs="ntfs")
 klopt("Leegmaken (alles wissen)…" not in [a.text() for a in venster.schijf_menu(windows).actions()],
       "beheer: een interne schijf (Windows) kun je hier niet wissen")
