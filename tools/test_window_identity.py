@@ -62,10 +62,10 @@ def entry(path: Path) -> dict[str, str]:
 # Every BugOS program with Python in it: the programs, the helpers in libexec, the shared modules and the live stick.
 SOURCES = sorted(
     [p for d in (SYSTEM / "usr" / "bin", SYSTEM / "usr" / "libexec") for p in d.glob("bugos-*")
-     if p.read_text(encoding="utf-8", errors="replace").startswith("#!/usr/bin/python3")]
+     if p.is_file() and p.read_text(encoding="utf-8", errors="replace").startswith("#!/usr/bin/python3")]
     + list(PYTHON.glob("*.py"))
     + [p for p in (ROOT / "iso_live" / "src").iterdir()
-       if p.suffix == ".py" or p.read_text(encoding="utf-8", errors="replace").startswith("#!/usr/bin/python3")])
+       if p.is_file() and (p.suffix == ".py" or p.read_text(encoding="utf-8", errors="replace").startswith("#!/usr/bin/python3"))])
 TEXT = {p: p.read_text(encoding="utf-8") for p in SOURCES}
 LIVE = ROOT / "iso_live" / "src"
 LIVE_BUILD = (LIVE / "build.sh").read_text(encoding="utf-8")
