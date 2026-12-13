@@ -412,7 +412,7 @@ class TegelTekenaar(QStyledItemDelegate):
     def maat(zoom: float = 1.0) -> QSize:
         """De tegel groeit mee met 'Grote letters' (de naam eronder past dan nog) (U085), and with the zoom (the
         picture). Never narrower than a short name needs."""
-        return QSize(max(px(100), px(148 * zoom)), px(72) + px(TegelTekenaar.BEELD_HOOGTE * zoom))
+        return QSize(max(px(100), px(148 * zoom)), px(72 + TegelTekenaar.BEELD_HOOGTE * zoom))
 
     @staticmethod
     def preview_size(zoom: float = 1.0) -> QSize:
