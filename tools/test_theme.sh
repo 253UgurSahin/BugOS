@@ -17,8 +17,10 @@ nep() { printf '#!/usr/bin/bash\n%s\n' "$2" >"$TMP/bin/$1"; chmod +x "$TMP/bin/$
 K="$TMP/kde"
 LOG="$TMP/log"
 # Konsole-profielen en Wine-kleuren uit deze map (niet die van de computer).
-cp "$ROOT/system_files/usr/share/konsole/BugOS.profile" "$ROOT/system_files/usr/share/konsole/BugOSDark.profile" "$TMP/konsole/"
+cp "$ROOT/system_files/usr/share/konsole/BugOS.profile" "$ROOT/system_files/usr/share/konsole/BugOSDark.profile" \
+    "$ROOT/system_files/usr/share/konsole/BugOSBlack.profile" "$TMP/konsole/"
 sed -e "s|/usr/share/bugos|$ROOT/system_files/usr/share/bugos|g" -e "s|/usr/share/konsole|$TMP/konsole|g" \
+    -e "s|/usr/share/color-schemes|$ROOT/system_files/usr/share/color-schemes|g" \
     "$ROOT/system_files/usr/bin/bugos-theme" >"$TMP/bugos-theme"
 
 # Nep-KDE-instellingen: één bestand per bestand/groep/sleutel.
@@ -161,6 +163,40 @@ wait "$pid_i" "$pid_j"
 rustig
 klopt '[ "$(schema)" = BugOSDark ] && [ "$(cat "$K/kdeglobals.KDE.widgetStyle")" = kvantum-dark ] && [ "$(profiel)" = BugOSDark.profile ]' \
     "inloggen en tegelijk Donker in Welkom: kleuren, stijl en Terminal staan alle drie op donker"
+
+# ---- 5b. True black (OLED): remembered, applied at once in dark, every part follows, and off again ------------------
+kv() { cat "$K/_kvantum.kvconfig.General.theme" 2>/dev/null || cat "$K/"*Kvantum_kvantum.kvconfig.General.theme 2>/dev/null; }
+export NEP_SCHEMA_TIJD=0 NEP_WINE_TIJD=0
+draai donker
+rustig
+: >"$LOG"
+draai zwart aan
+rustig
+klopt '[ "$code" -eq 0 ] && [ -f "$TMP/thuis/.config/bugos/zwart" ] && [ "$(schema)" = BugOSBlack ]' \
+    "true black on (in dark): remembered, and the colour scheme is BugOSBlack right away"
+klopt 'grep -q "theme BugOSBlack" "$LOG" && [ "$(profiel)" = BugOSBlack.profile ] && grep -q "wine-begin regedit /S Z:.*zwart.reg" "$LOG"' \
+    "true black: Kvantum, the Terminal and Windows programs follow (BugOSBlack, zwart.reg)"
+draai status
+klopt '[ "$(cat "$TMP/uit")" = donker ]' "true black: 'status' still says donker (it is dark), for everything that asks"
+draai variant
+klopt '[ "$(cat "$TMP/uit")" = zwart ]' "true black: 'variant' says zwart"
+: >"$LOG"
+draai zwart uit
+rustig
+klopt '[ "$code" -eq 0 ] && [ ! -e "$TMP/thuis/.config/bugos/zwart" ] && [ "$(schema)" = BugOSDark ] && [ "$(profiel)" = BugOSDark.profile ]' \
+    "true black off (in dark): back to BugOSDark, the Terminal too"
+draai licht
+rustig
+: >"$LOG"
+draai zwart aan
+klopt '[ "$code" -eq 0 ] && [ "$(schema)" = BugOSLight ] && ! grep -q schema-begin "$LOG"' \
+    "true black on while light: only remembered, light stays as it is"
+draai donker
+rustig
+klopt '[ "$(schema)" = BugOSBlack ]' "and picking dark afterwards gives true black"
+draai zwart uit
+draai licht
+rustig
 
 # ---- 6. Lukt het kleurenschema niet, dan zegt bugos-theme dat (U342), en het trage deel blijft weg ------------------
 printf BugOSLight >"$K/kdeglobals.General.ColorScheme"

@@ -1,0 +1,6 @@
+[Icon Theme]
+Name=BugOS
+Name[nl]=BugOS
+Comment=The BugOS mouse pointer: ink with a crisp white outline, a soft shadow and a red busy ring
+Comment[nl]=De BugOS-muisaanwijzer: inkt met een scherpe witte rand, een zachte schaduw en een rode bezig-ring
+Inherits=breeze_cursors

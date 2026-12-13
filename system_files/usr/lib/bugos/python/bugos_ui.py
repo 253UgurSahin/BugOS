@@ -57,20 +57,46 @@ KLEUREN = {
         "map_voor": "#D6D2D4", "map_achter": "#BDB8BB", "map_teken": "#5D6270",
         # Hoofdknoppen: wit op rood haalt 4,5:1; gekozen tekst op accent_zacht ook (U273).
         "knop_hoofd": "#DE2F3E", "knop_hoofd_hover": "#C82434", "accent_gekozen": "#C82434",
+        # Pressed: one step past hover (rest -> hover -> pressed), the same in every app.
+        "knop_druk": "#DDD8D8", "knop_hoofd_druk": "#B21F2E",
     },
     "donker": {
-        "achter": "#111216", "zijbalk": "#111216", "vlak": "#1C1E24", "vlak_hover": "#22252C",
-        "rand": "#2B2E36", "rand_sterk": "#3A3E48", "tekst": "#EDEEF1", "tekst2": "#A3A8B4",
+        # Dark, redone for OLED and other deep-black screens (2026-12): near-black base with clear elevation steps
+        # (base -> card/list -> control -> hover), neutral greys without the old blue cast, and a richer red tint for
+        # what you chose. Text keeps 4.5:1 or more on cards and lists (WCAG AA; checked in tools/test_os_apps.py,
+        # U273, and tools/test_palette.py).
+        "achter": "#0B0B0D", "zijbalk": "#0B0B0D", "vlak": "#16171A", "vlak_hover": "#1D1E22",
+        "rand": "#26272C", "rand_sterk": "#3A3B42", "tekst": "#EDEEF1", "tekst2": "#A3A8B4",
         "tekst3": "#868C98", "accent": "#EA3B4B", "accent_hover": "#F25262", "accent_tekst": "#FFFFFF",
-        "accent_zacht": "#3A1C22", "accent_lijn": "#6A2A33", "goed": "#3FD17F", "goed_zacht": "#13291D",
-        "let_op": "#F2B544", "let_op_zacht": "#2F2612", "fout": "#FF6B70", "fout_zacht": "#36181C",
-        "schaduw": "rgba(0,0,0,0.35)", "knop": "#262930", "knop_hover": "#2F333B", "schuif_uit": "#70757F",
-        "map_voor": "#525763", "map_achter": "#41454F", "map_teken": "#D5D8DF",
+        "accent_zacht": "#3B141B", "accent_lijn": "#6E2230", "goed": "#3FD17F", "goed_zacht": "#0F2A1C",
+        "let_op": "#F2B544", "let_op_zacht": "#2F2612", "fout": "#FF6B70", "fout_zacht": "#3A1418",
+        "schaduw": "rgba(0,0,0,0.5)", "knop": "#222327", "knop_hover": "#2C2D32", "schuif_uit": "#6E7079",
+        "map_voor": "#4E5059", "map_achter": "#3C3E46", "map_teken": "#D5D8DF",
         # In het donker is het accent lichter (voor rode tekst); de hoofdknop is donkerder, zodat wit erop 4,5:1
         # haalt, en wordt bij aanwijzen nog donkerder (U273).
         "knop_hoofd": "#D02C3C", "knop_hoofd_hover": "#BC2434", "accent_gekozen": "#F5606E",
+        "knop_druk": "#36373D", "knop_hoofd_druk": "#A81F2E",
     },
 }
+
+# "True black (OLED)": an optional variant of dark (Settings > Appearance). Only what differs from KLEUREN["donker"]:
+# the page is pure black (#000: an OLED pixel is then simply off), cards and controls are lifted just enough to stay
+# visible, and the soft tints are a little deeper. The colour scheme, Kvantum style, title bar and terminal profile
+# for it are all called BugOSBlack (made by the generators in tools/, from these values).
+ZWART = {
+    "achter": "#000000", "zijbalk": "#000000", "vlak": "#0E0E10", "vlak_hover": "#16171A",
+    "rand": "#202125", "rand_sterk": "#33343B", "knop": "#1A1B1F", "knop_hover": "#24252A",
+    "accent_zacht": "#300E14", "accent_lijn": "#5E1C28", "goed_zacht": "#0A2215", "fout_zacht": "#300F13",
+    "schaduw": "rgba(0,0,0,0.6)", "map_voor": "#45474F", "map_achter": "#34363D", "knop_druk": "#2F3036",
+}
+
+
+def thema_kleuren(donker: bool, zwart: bool = False) -> dict[str, str]:
+    """The colours for light, dark, or dark with true black (zwart only counts in dark)."""
+    if not donker:
+        return dict(KLEUREN["licht"])
+    return {**KLEUREN["donker"], **ZWART} if zwart else dict(KLEUREN["donker"])
+
 
 # Maten: één schaal voor het hele systeem (eigen apps, menu's, KDE-stijl, Plasma, vensterbalk).
 # tools/design/tokens.py leest deze, dus de KDE- en Plasma-stijl gebruiken precies dezelfde getallen.
@@ -95,6 +121,7 @@ TINTEN = {
 DISPLAY = "Inter"
 K: dict[str, str] = dict(KLEUREN["licht"])  # actieve kleuren (wordt gezet door maak_app)
 DONKER = False
+ZWART_AAN = False   # dark with true black (OLED), see ZWART
 # Hoeveel groter de letters zijn dan gewoon (KDE: 10 punten gewoon, 12 bij 'Grote letters'). maak_app zet hem,
 # en alle letters van de BugOS-apps (die in pixels staan) groeien mee (U067).
 SCHAAL = 1.0
@@ -121,8 +148,8 @@ def schaal_css(css: str) -> str:
 
 def _kies_thema(app: QApplication) -> bool:
     keuze = os.environ.get("BUGOS_THEMA")
-    if keuze in ("licht", "donker"):
-        return keuze == "donker"
+    if keuze in ("licht", "donker", "zwart"):
+        return keuze != "licht"
     try:
         schema = app.styleHints().colorScheme()
         if schema == Qt.ColorScheme.Dark:
@@ -160,9 +187,38 @@ def _lees_kdeglobals(pad: Path) -> dict[str, dict[str, str]]:
     return groepen
 
 
+def _kdeglobals_lezer():
+    """A function (group, key) -> value over ~/.config/kdeglobals and the system files, or None without any."""
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    mappen = [config] + [Path(m) for m in (os.environ.get("XDG_CONFIG_DIRS") or "/etc/xdg").split(":") if m]
+    bestanden = [m / "kdeglobals" for m in mappen if (m / "kdeglobals").is_file()]
+    if not bestanden:
+        return None
+    gelezen = [_lees_kdeglobals(b) for b in bestanden]
+
+    def lees(groep: str, sleutel: str) -> str | None:
+        for g in gelezen:   # the user's own file goes before the system's
+            waarde = g.get(groep, {}).get(sleutel)
+            if waarde is not None:
+                return waarde
+        return None
+    return lees
+
+
+def systeem_zwart() -> bool:
+    """Is the system on dark with true black (the colour scheme BugOSBlack, Settings > Appearance)?
+    BUGOS_THEMA=zwart (previews, tests) says yes without looking."""
+    keuze = os.environ.get("BUGOS_THEMA")
+    if keuze in ("licht", "donker", "zwart"):
+        return keuze == "zwart"
+    lees = _kdeglobals_lezer()
+    return lees is not None and (lees("General", "ColorScheme") or "") == "BugOSBlack"
+
+
 def systeem_donker() -> bool | None:
     """Staat het systeem (KDE) nu op donker? Dezelfde regel als 'bugos-theme status' en Instellingen (U325):
     BugOSDark is donker, BugOSLight of niets is licht, een ander schema is donker als de vensters donker zijn.
+    BugOSBlack (dark with true black) is dark too.
 
     Leest ~/.config/kdeglobals en daarna de systeembestanden (/etc/xdg), net als KDE. None: er is geen
     kdeglobals (bijvoorbeeld in een test buiten KDE), dan weten we het niet en verandert er niets."""
@@ -181,8 +237,8 @@ def systeem_donker() -> bool | None:
         return None
 
     schema = lees("General", "ColorScheme") or ""
-    if schema in ("BugOSDark", "BugOSLight", ""):
-        return schema == "BugOSDark"
+    if schema in ("BugOSDark", "BugOSBlack", "BugOSLight", ""):
+        return schema in ("BugOSDark", "BugOSBlack")
     try:
         r, g, b = (int(x) for x in (lees("Colors:Window", "BackgroundNormal") or "").split(",")[:3])
     except ValueError:
@@ -228,16 +284,20 @@ QFrame#lijn {{ background: {k['rand']}; max-height: 1px; min-height: 1px; border
 QPushButton {{ background: {k['knop']}; color: {k['tekst']}; border: 1px solid transparent; border-radius: 16px;
   padding: 6px 16px; font-size: 13px; font-weight: 600; }}
 QPushButton:hover {{ background: {k['knop_hover']}; }}
+QPushButton:pressed {{ background: {k['knop_druk']}; }}
 QPushButton:focus {{ border: 2px solid {k['accent']}; padding: 5px 15px; }}
 QPushButton:disabled {{ color: {k['tekst3']}; }}
 QPushButton[soort="hoofd"] {{ background: {k['knop_hoofd']}; color: {k['accent_tekst']}; }}
 QPushButton[soort="hoofd"]:hover {{ background: {k['knop_hoofd_hover']}; }}
+QPushButton[soort="hoofd"]:pressed {{ background: {k['knop_hoofd_druk']}; }}
 QPushButton[soort="hoofd"]:focus {{ border: 2px solid transparent; }}
 QPushButton[soort="hoofd"]:disabled {{ background: {k['knop']}; color: {k['tekst3']}; }}
 QPushButton[soort="stil"] {{ background: transparent; color: {k['tekst2']}; }}
 QPushButton[soort="stil"]:hover {{ background: {k['knop']}; color: {k['tekst']}; }}
+QPushButton[soort="stil"]:pressed {{ background: {k['knop_hover']}; color: {k['tekst']}; }}
 QPushButton[soort="rand"] {{ background: transparent; border: 1px solid {k['rand_sterk']}; }}
 QPushButton[soort="rand"]:hover {{ background: {k['knop']}; }}
+QPushButton[soort="rand"]:pressed {{ background: {k['knop_hover']}; }}
 QPushButton[soort="rand"]:focus {{ border: 2px solid {k['accent']}; padding: 5px 15px; }}
 QPushButton[groot="true"] {{ padding: 10px 22px; font-size: 14px; border-radius: 20px; }}
 QPushButton[groot="true"]:focus {{ padding: 9px 21px; }}
@@ -246,6 +306,7 @@ QPushButton[klein="true"]:focus {{ padding: 3px 7px; }}
 
 QPushButton#tegel {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 12px; padding: 0; text-align: left; }}
 QPushButton#tegel:hover {{ background: {k['vlak_hover']}; border: 1px solid {k['rand_sterk']}; }}
+QPushButton#tegel:pressed {{ background: {k['knop']}; border: 1px solid {k['rand_sterk']}; }}
 QPushButton#tegel:focus {{ border: 2px solid {k['accent']}; }}
 QPushButton#keuze {{ background: {k['vlak']}; border: 2px solid {k['rand']}; border-radius: 12px; padding: 0; text-align: left; }}
 QPushButton#keuze:hover {{ border: 2px solid {k['rand_sterk']}; }}
@@ -286,11 +347,13 @@ QFrame#rij[klikbaar="true"]:focus {{ background: {k['knop']}; border: 2px solid 
 QPushButton#rond {{ min-width: 36px; max-width: 36px; min-height: 36px; max-height: 36px; border-radius: 18px;
   background: {k['knop']}; border: none; padding: 0; }}
 QPushButton#rond:hover {{ background: {k['knop_hover']}; }}
+QPushButton#rond:pressed {{ background: {k['knop_druk']}; }}
 QPushButton#rond:focus {{ border: 2px solid {k['accent']}; }}
 QPushButton#rond:disabled {{ background: transparent; }}
 QPushButton#rond_klein {{ min-width: 32px; max-width: 32px; min-height: 32px; max-height: 32px; border-radius: 16px;
   background: transparent; border: none; padding: 0; }}
 QPushButton#rond_klein:hover {{ background: {k['knop_hover']}; }}
+QPushButton#rond_klein:pressed {{ background: {k['knop_druk']}; }}
 QPushButton#rond_klein:focus {{ border: 2px solid {k['accent']}; }}
 QPushButton#appmenu {{ min-width: 32px; max-width: 32px; min-height: 28px; max-height: 28px; border-radius: 6px;
   background: transparent; border: none; padding: 0; }}
@@ -311,6 +374,7 @@ QFrame#actiebalk {{ background: {k['vlak']}; border: 1px solid {k['rand']}; bord
 QPushButton#balkknop {{ background: transparent; border: none; border-radius: 8px; padding: 8px 12px;
   font-size: 13px; font-weight: 600; color: {k['tekst']}; }}
 QPushButton#balkknop:hover {{ background: {k['knop']}; }}
+QPushButton#balkknop:pressed {{ background: {k['knop_hover']}; }}
 QPushButton#balkknop:focus {{ background: {k['knop']}; border: 2px solid {k['accent']}; padding: 7px 12px; }}
 QFrame#streep {{ background: {k['rand']}; min-width: 1px; max-width: 1px; border: none; }}
 
@@ -617,6 +681,89 @@ def focus_ring_aan(app: QApplication) -> None:
     _ring_wacht()
 
 
+# ================================================================ motion ===
+# Soft transitions for the BugOS apps (2026-12, "transitions"): a page that comes into view in a stack (a sidebar or
+# tab switch) fades in instead of popping, the switch (Schuif) already glides, and buttons have a pressed state one
+# step past hover. Only what is cheap: an opacity effect on the new page for a moment, removed again right after.
+# Off when KDE's animation speed is 0 (the light mode for slow computers, or someone's own choice), with
+# BUGOS_ANIMATIES=0, and on the offscreen platform (tests and screenshots see the final picture at once).
+# BUGOS_ANIMATIES=1 turns them on anyway (for a preview).
+
+DUUR_PAGINA = 170   # ms at animation speed 1; KDE's AnimationDurationFactor scales it
+
+
+def animatie_factor() -> float:
+    """KDE's animation speed (kdeglobals [KDE] AnimationDurationFactor; 0 = no animations)."""
+    keuze = os.environ.get("BUGOS_ANIMATIES")
+    if keuze == "0":
+        return 0.0
+    if keuze != "1" and QGuiApplication.platformName() in ("offscreen", "minimal"):
+        return 0.0
+    lees = _kdeglobals_lezer()
+    try:
+        factor = float((lees("KDE", "AnimationDurationFactor") if lees else None) or 1.0)
+    except ValueError:
+        factor = 1.0
+    return max(0.0, min(factor, 3.0))
+
+
+def vervaag_in(w: QWidget, duur: int = DUUR_PAGINA) -> None:
+    """Fade a widget in from transparent (for a page or a panel that appears). Does nothing without animations."""
+    from PySide6.QtCore import QEasingCurve, QPropertyAnimation
+    from PySide6.QtWidgets import QGraphicsOpacityEffect
+    factor = _BEWEGING[0] if _BEWEGING else animatie_factor()
+    if factor <= 0 or w.graphicsEffect() is not None:   # someone else's effect (a shadow): leave it alone
+        return
+    effect = QGraphicsOpacityEffect(w)
+    effect.setOpacity(0.0)
+    w.setGraphicsEffect(effect)
+    anim = QPropertyAnimation(effect, b"opacity", effect)
+    anim.setDuration(max(1, round(duur * factor)))
+    anim.setStartValue(0.0)
+    anim.setEndValue(1.0)
+    anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+    def klaar() -> None:
+        try:
+            if w.graphicsEffect() is effect:
+                w.setGraphicsEffect(None)   # a lasting effect would slow down every repaint of the page
+        except RuntimeError:   # the page is already gone
+            pass
+    anim.finished.connect(klaar)
+    anim.start()
+
+
+_BEWEGING: list[float] = []   # the animation speed, read once per app (maak_app)
+
+
+class _PaginaOvergang(QObject):
+    """Watches the whole app: a page in a QStackedWidget that becomes visible fades in (not the first page of a
+    stack, which appears together with its window)."""
+
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802 (Qt name)
+        if e.type() == QEvent.Type.Show and isinstance(obj, QWidget):
+            from PySide6.QtWidgets import QStackedWidget
+            stapel = obj.parentWidget()
+            if isinstance(stapel, QStackedWidget) and stapel.currentWidget() is obj and \
+                    not obj.property("bugos_geen_overgang"):
+                if stapel.property("bugos_gezien"):
+                    vervaag_in(obj)
+                else:
+                    stapel.setProperty("bugos_gezien", True)
+        return False
+
+
+def overgangen_aan(app: QApplication) -> None:
+    """Soft page transitions in this app (maak_app does this). A page can opt out with the property
+    bugos_geen_overgang=True (a video or a live preview that should not be drawn through an effect)."""
+    _BEWEGING[:] = [animatie_factor()]
+    if _BEWEGING[0] <= 0 or app.property("bugos_overgangen"):
+        return
+    filt = _PaginaOvergang(app)
+    app.installEventFilter(filt)
+    app.setProperty("bugos_overgangen", True)
+
+
 def maak_app(naam: str, bureaublad_bestand: str, args: Sequence[str], een_keer: bool = False) -> QApplication:
     """Maak de QApplication met de BugOS-stijl (licht of donker, vanzelf).
     een_keer: is het programma al open, dan komt dat venster naar voren en stopt deze start (U208)."""
@@ -640,9 +787,11 @@ def maak_app(naam: str, bureaublad_bestand: str, args: Sequence[str], een_keer: 
     app.setWindowIcon(QIcon.fromTheme(bureaublad_bestand.removesuffix(".desktop"),
                                       QIcon.fromTheme("bugos-logo", QIcon("/usr/share/bugos/logo.svg"))))
     _laad_lettertypes()
+    global ZWART_AAN
     DONKER = _kies_thema(app)
+    ZWART_AAN = DONKER and systeem_zwart()
     K.clear()
-    K.update(KLEUREN["donker" if DONKER else "licht"])
+    K.update(thema_kleuren(DONKER, ZWART_AAN))
     app.setStyle("Fusion")
     app.setPalette(_palet(K))
     # Inter is de BugOS-letter; gebruik hem als het systeem een algemene letter geeft.
@@ -655,6 +804,7 @@ def maak_app(naam: str, bureaublad_bestand: str, args: Sequence[str], een_keer: 
     app.setFont(f)
     app.setStyleSheet(_stijlblad(K))
     focus_ring_aan(app)
+    overgangen_aan(app)
     # De teksten van BugOS zijn Nederlands of Engels, dus van links naar rechts. Zonder dit draait Qt het hele
     # venster om zodra KDE een Arabische vertaling laadt: pijlen en schuifjes de verkeerde kant op (U275).
     app.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
@@ -684,12 +834,13 @@ def _stijl_adres(app: QApplication) -> int:
     return int(shiboken6.getCppPointer(stijl)[0]) if stijl is not None else 0
 
 
-def zet_thema(donker: bool, app: QApplication | None = None) -> bool:
+def zet_thema(donker: bool, app: QApplication | None = None, zwart: bool | None = None) -> bool:
     """Zet de kleuren van deze app op licht of donker, terwijl hij open is. True als er iets veranderde.
+    zwart: dark with true black (OLED); None keeps what it was.
 
     Ook als het thema hetzelfde bleef, zetten we de stijl (Fusion) en het palet terug: KDE kan bij een wissel
     van de programmastijl (bugos-theme stuurt StyleChanged, A-01) zijn eigen stijl en palet in de app zetten."""
-    global DONKER
+    global DONKER, ZWART_AAN
     app = app or QApplication.instance()
     if app is None:
         return False
@@ -700,12 +851,14 @@ def zet_thema(donker: bool, app: QApplication | None = None) -> bool:
         app.setStyle("Fusion")
         app.setStyleSheet(_stijlblad(K))
         app.setProperty("bugos_stijl", _stijl_adres(app))
-    if donker == DONKER:
+    zwart = ZWART_AAN if zwart is None else zwart
+    zwart = bool(zwart and donker)
+    if donker == DONKER and zwart == ZWART_AAN:
         app.setPalette(_palet(K))
         return False
-    DONKER = donker
+    DONKER, ZWART_AAN = donker, zwart
     K.clear()
-    K.update(KLEUREN["donker" if donker else "licht"])
+    K.update(thema_kleuren(donker, zwart))
     app.setPalette(_palet(K))
     app.setStyleSheet(_stijlblad(K))
     app.setProperty("bugos_stijl", _stijl_adres(app))   # ons eigen nieuwe stijlblad is geen vreemde stijl
@@ -740,7 +893,7 @@ def _volg_systeem(app: QApplication) -> None:
     wachter het bestand kwijt, dus na elke melding zetten we hem opnieuw. Een korte timer (300 ms) voegt de
     meldingen van één wissel samen (kleurenschema, stijl, Plasma-stijl schrijven allemaal in kdeglobals).
     BUGOS_THEMA=licht/donker (voorbeelden, tests): vast thema, niet volgen."""
-    if os.environ.get("BUGOS_THEMA") in ("licht", "donker"):
+    if os.environ.get("BUGOS_THEMA") in ("licht", "donker", "zwart"):
         return
     from PySide6.QtCore import QFileSystemWatcher, QTimer
     config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
@@ -767,7 +920,7 @@ def _volg_systeem(app: QApplication) -> None:
         bewaak()
         nu = systeem_donker()
         if nu is not None:
-            zet_thema(nu, app)
+            zet_thema(nu, app, zwart=nu and systeem_zwart())
 
     wachter.fileChanged.connect(lambda _p: timer.start())
     wachter.directoryChanged.connect(lambda _p: timer.start())

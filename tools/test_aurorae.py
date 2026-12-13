@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test of the BugOS window title bars (Aurorae themes BugOS and BugOSDark, made by tools/aurorae/make.py).
+"""Test of the BugOS window title bars (Aurorae themes BugOS, BugOSDark and BugOSBlack, made by tools/aurorae/make.py).
 
 KWin is not here, so this checks what Aurorae and KSvg need, and draws the title bar the way they put it together
 (tools/aurorae/preview.py):
@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools" / "design"))
 
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter  # noqa: E402
-from tokens import KLEUREN  # noqa: E402
+from tokens import kleuren_voor  # noqa: E402
 
 # tools/design has a preview.py of its own: load ours by its path.
 _spec = importlib.util.spec_from_file_location("aurorae_preview", ROOT / "tools" / "aurorae" / "preview.py")
@@ -64,7 +64,7 @@ RC_KEYS = {
                "PaddingTop", "PaddingBottom", "TitleEdgeLeft", "TitleEdgeRight"],
 }
 
-for name, scheme in (("BugOS", "licht"), ("BugOSDark", "donker")):
+for name, scheme in (("BugOS", "licht"), ("BugOSDark", "donker"), ("BugOSBlack", "zwart")):
     folder = preview.THEMES / name
     meta = (folder / "metadata.desktop").read_text(encoding="utf-8") if (folder / "metadata.desktop").exists() else ""
     check("[Desktop Entry]" in meta and "\nName=" in meta, f"{name}: metadata.desktop with a name (shown in KDE's list)")
@@ -101,7 +101,7 @@ for name, scheme in (("BugOS", "licht"), ("BugOSDark", "donker")):
     check(texts and not any("rgba(" in t or "<filter" in t for t in texts), f"{name}: nothing Qt SVG cannot read")
 
     # Draw one active window with "close" under the mouse, and one inactive window.
-    colours = KLEUREN[scheme]
+    colours = kleuren_voor(scheme)
     img = QImage(600, 400, QImage.Format_ARGB32_Premultiplied)
     img.fill(0)
     p = QPainter(img)

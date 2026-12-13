@@ -4,6 +4,7 @@
 Schrijft:
   system_files/usr/share/bugos/wine/licht.reg
   system_files/usr/share/bugos/wine/donker.reg
+  system_files/usr/share/bugos/wine/zwart.reg   (dark with true black, for OLED screens)
 
 Jip-en-Janneke: een Windows-programma tekent zijn knoppen en vensters met de
 "systeemkleuren" van Windows (ButtonFace, Window, Hilight...). Wine leest die uit
@@ -27,13 +28,13 @@ from pathlib import Path
 HIER = Path(__file__).resolve().parent
 sys.path.insert(0, str(HIER.parent / "design"))
 
-from tokens import KLEUREN, REPO, rgb  # noqa: E402
+from tokens import REPO, kleuren_voor, rgb  # noqa: E402
 
 UIT = REPO / "system_files" / "usr" / "share" / "bugos" / "wine"
 
 
 def kleuren(thema: str) -> dict[str, str]:
-    k = KLEUREN[thema]
+    k = kleuren_voor(thema)
     return {
         # Vlakken
         "Background": k["achter"], "AppWorkSpace": k["achter"], "Window": k["vlak"],
@@ -67,7 +68,7 @@ def reg(thema: str) -> str:
 
 def main() -> None:
     UIT.mkdir(parents=True, exist_ok=True)
-    for thema in ("licht", "donker"):
+    for thema in ("licht", "donker", "zwart"):
         pad = UIT / f"{thema}.reg"
         tekst = reg(thema)
         if not pad.exists() or pad.read_bytes().decode("utf-8") != tekst:

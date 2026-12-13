@@ -4,6 +4,7 @@
 Writes:
   system_files/usr/share/aurorae/themes/BugOS/       (light)
   system_files/usr/share/aurorae/themes/BugOSDark/   (dark)
+  system_files/usr/share/aurorae/themes/BugOSBlack/  (dark with true black, for OLED screens)
 each with metadata.desktop, <name>rc, decoration.svg and one SVG per title bar button.
 
 How Aurorae uses these files (the format is KDE's; everything drawn here is our own):
@@ -31,7 +32,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "design"))
 
-from tokens import KLEUREN, LIJN, REPO, rgb  # noqa: E402
+from tokens import LIJN, REPO, kleuren_voor, rgb  # noqa: E402
 
 OUT = REPO / "system_files" / "usr" / "share" / "aurorae" / "themes"
 
@@ -39,6 +40,8 @@ THEMES = {
     # directory name: (visible name, colour set, shadow strength active, inactive, outline)
     "BugOS": ("BugOS", "licht", 0.20, 0.10, ("#16171C", 0.14)),
     "BugOSDark": ("BugOS Dark", "donker", 0.55, 0.32, ("#FFFFFF", 0.10)),
+    # dark with true black (OLED): a shadow does not show on black, so the thin light outline carries the edge
+    "BugOSBlack": ("BugOS Black", "zwart", 0.60, 0.35, ("#FFFFFF", 0.13)),
 }
 
 # Sizes in pixels at scale 1.
@@ -279,11 +282,11 @@ X-KDE-PluginInfo-License=PolyForm-Noncommercial-1.0.0
 
 def main() -> None:
     for directory, (visible, scheme, a_active, a_inactive, outline) in THEMES.items():
-        colours = KLEUREN[scheme]
+        colours = kleuren_voor(scheme)
         target = OUT / directory
         target.mkdir(parents=True, exist_ok=True)
         files = {
-            "metadata.desktop": metadata(visible, scheme == "donker"),
+            "metadata.desktop": metadata(visible, scheme != "licht"),
             f"{directory}rc": rc(colours),
             "decoration.svg": decoration(colours, a_active, a_inactive, outline),
         }

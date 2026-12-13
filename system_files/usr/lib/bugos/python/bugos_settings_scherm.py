@@ -1051,7 +1051,8 @@ class ThemaPlaatje(QPushButton):
 
     @staticmethod
     def _scherm(p: QPainter, r: QRectF, kleuren: dict) -> None:
-        p.setPen(Qt.PenStyle.NoPen)
+        # A hairline around the little screen, so it stands off the card in every theme (dark on true black too).
+        p.setPen(QPen(QColor(bugos_ui.K["rand"]), 1))
         p.setBrush(QColor(kleuren["achter"]))
         p.drawRoundedRect(r, 8, 8)
         venster = QRectF(r.left() + r.width() * 0.17, r.top() + r.height() * 0.15, r.width() * 0.66,
@@ -1067,7 +1068,8 @@ class ThemaPlaatje(QPushButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(4, 4, -4, -4)
-        licht, donker = bugos_ui.KLEUREN["licht"], bugos_ui.KLEUREN["donker"]
+        # Dark is shown the way it is now: with true black when that is on.
+        licht, donker = bugos_ui.KLEUREN["licht"], bugos_ui.thema_kleuren(True, bugos_ui.ZWART_AAN)
         if self.soort == "automatisch":
             self._scherm(p, r, licht)
             schuin = QPainterPath()
@@ -1149,6 +1151,14 @@ class UiterlijkPagina(Schakelaars, Blad):
             self.thema[donker] = plaatje
         rij.addStretch(0)
         thema_kaart.lay.addLayout(rij)
+        # True black for OLED screens (2026-12): pure black behind everything in dark. Only does something in dark;
+        # in light the choice is kept for the next time you pick dark.
+        self.zwart = schuifje(False, self.zet_zwart)
+        self.zwart_rij = Rij("maan", t("Echt zwart (OLED)", "True black (OLED)"),
+                             t("In donker: een helemaal zwarte achtergrond. Mooist op een OLED-scherm, en zuiniger.",
+                               "In dark: a fully black background. Looks best on an OLED screen, and saves power there."),
+                             self.zwart)
+        thema_kaart.lay.addWidget(self.zwart_rij)
         self.lay.addWidget(thema_kaart)
         # Background: the pictures, a dashed '+' tile for your own photo, and the same as a red text link.
         self.eigen = QPushButton(t("Eigen foto kiezen…", "Choose your own photo…"))
@@ -1207,6 +1217,7 @@ class UiterlijkPagina(Schakelaars, Blad):
 
     def ververs(self) -> None:
         op_achtergrond(self, bi.donker, lambda d: self.thema[bool(d)].setChecked(True))
+        op_achtergrond(self, bi.zwart, lambda z: self.zwart.zet_stil(bool(z)))
         op_achtergrond(self, taakbalk_stand, lambda stand: self.taakbalk_rij.zet_uitleg(samenvatting(stand or {})))
         self.ververs_schakels()
 
@@ -1227,6 +1238,19 @@ class UiterlijkPagina(Schakelaars, Blad):
                 self.melding.toon(t("Dat lukte niet. Probeer het nog eens.", "That did not work. Try again."), "fout")
                 self.ververs()
         op_achtergrond(self, lambda: bi.zet_donker(donker), klaar)
+
+    def zet_zwart(self, aan: bool) -> None:
+        def klaar(ok) -> None:
+            if ok:
+                if bugos_ui.DONKER:   # Settings itself follows right away, like the other BugOS apps
+                    bugos_ui.zet_thema(True, zwart=aan)
+                self.melding.toon(t("Klaar.", "Done.") if bugos_ui.DONKER else
+                                  t("Klaar. Dit zie je zodra je Donker kiest.", "Done. You will see this once you pick Dark."),
+                                  "goed")
+            else:
+                self.melding.toon(t("Dat lukte niet. Probeer het nog eens.", "That did not work. Try again."), "fout")
+                self.ververs()
+        op_achtergrond(self, lambda: bi.zet_zwart(aan), klaar)
 
     def zet_achtergrond(self, pad: str) -> None:
         op_achtergrond(self, lambda: bi.zet_achtergrond(pad), lambda ok: self.melding.toon(

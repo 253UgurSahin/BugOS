@@ -160,7 +160,12 @@ for v in 3.0 4.0; do
 gtk-theme-name=Breeze
 gtk-icon-theme-name=BugOS
 gtk-font-name=Inter 10
-gtk-cursor-theme-name=breeze_cursors
+gtk-cursor-theme-name=BugOS-cursors
+gtk-cursor-theme-size=24
+gtk-xft-antialias=1
+gtk-xft-hinting=1
+gtk-xft-hintstyle=hintslight
+gtk-xft-rgba=none
 gtk-application-prefer-dark-theme=false
 EOF
 done
@@ -182,6 +187,20 @@ done
 kwriteconfig6 --file /etc/xdg/kdeglobals --group General --key smallestReadableFont "Inter,8,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
 kwriteconfig6 --file /etc/xdg/kdeglobals --group General --key fixed "JetBrains Mono,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
 kwriteconfig6 --file /etc/xdg/kdeglobals --group WM --key activeFont "Inter,10,-1,5,500,0,0,0,0,0,0,0,0,0,0,1"
+# Font smoothing: grey antialiasing with slight hinting, no RGB subpixel rendering. OLED panels (QD-OLED, WOLED)
+# do not have the R-G-B stripe that subpixel rendering assumes, so it gives coloured fringes around text there, and
+# on a high-DPI screen it adds nothing. The same goes for fontconfig (/etc/fonts/conf.d/12-bugos-antialias.conf) and
+# GTK (gtk-xft-* above). What someone picks in KDE's font settings goes into their own files and wins.
+kwriteconfig6 --file /etc/xdg/kdeglobals --group General --key XftAntialias true
+kwriteconfig6 --file /etc/xdg/kdeglobals --group General --key XftSubPixel none
+kwriteconfig6 --file /etc/xdg/kdeglobals --group General --key XftHintStyle hintslight
+# Animations: a little quicker than KDE's own (1.0), so windows and pop-ups feel smooth but never slow. The light mode
+# for old computers (bugos-light-mode) sets it to 0 in the user's own kdeglobals and puts it back afterwards.
+kwriteconfig6 --file /etc/xdg/kdeglobals --group KDE --key AnimationDurationFactor 0.85
+# The mouse pointer for programs that read the GTK or X11 settings before KDE's (kcminputrc in system_files has the
+# KDE default): the BugOS pointer (tools/cursors/make.py).
+mkdir -p /usr/share/icons/default && rm -f /usr/share/icons/default/index.theme   # (may be a link into another theme)
+printf '[Icon Theme]\nInherits=BugOS-cursors\n' >/usr/share/icons/default/index.theme
 # Geen aparte KDE-accentkleur: die zou de zachte BugOS-selectie bij elke wissel van
 # licht/donker weer fel maken. Het rood zit al in het kleurenschema (DecorationFocus).
 

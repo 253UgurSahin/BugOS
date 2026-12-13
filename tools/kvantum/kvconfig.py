@@ -6,8 +6,11 @@ from palette import KAART, KNOP, THEMAS, meng
 from tokens import MATEN
 
 
+THEMA_EN = {"licht": "light", "donker": "dark", "zwart": "dark, true black"}
+
+
 def maak_kvconfig(thema: str, k: dict) -> str:
-    donker = thema == "donker"
+    donker = thema != "licht"
     naam = THEMAS[thema][0]
     st = k["selectie_tekst"]
     e_knop = KNOP * 2     # frame.expansion: hoeken van 12 px
@@ -36,12 +39,12 @@ def maak_kvconfig(thema: str, k: dict) -> str:
         d.update(extra)
         return d
 
-    delen = [f"""# BugOS-programmastijl voor Kvantum ({"donker" if donker else "licht"}).
+    delen = [f"""# BugOS-programmastijl voor Kvantum ({thema}).
 # Gemaakt door tools/kvantum/make.py uit tools/design/tokens.py; niet met de hand bewerken.
 """]
     delen.append(sectie(
         "%General",
-        author="BugOS", comment=f"The BugOS style for KDE and Qt apps ({'dark' if donker else 'light'})",
+        author="BugOS", comment=f"The BugOS style for KDE and Qt apps ({THEMA_EN[thema]})",
         x11drag="menubar_and_primary_toolbar", alt_mnemonic=True, respect_DE=True, click_behavior=0,
         composite=True, translucent_windows=False, blurring=False, popup_blurring=False,
         reduce_window_opacity=0, reduce_menu_opacity=0, no_window_pattern=False, no_inactiveness=True,
@@ -77,7 +80,7 @@ def maak_kvconfig(thema: str, k: dict) -> str:
         button__color=k["knop"],
         light__color=k["vlak"] if not donker else k["rand_sterk"],
         mid__light__color=k["achter"] if not donker else k["knop_hover"],
-        mid__color=k["rand"], dark__color=k["rand_sterk"] if not donker else "#0B0C0F",
+        mid__color=k["rand"], dark__color=k["rand_sterk"] if not donker else ("#000000" if k["zwart"] else "#060607"),
         highlight__color=k["selectie"], inactive__highlight__color=k["selectie"],
         text__color=tekst, inactive__text__color=tekst, window__text__color=tekst,
         inactive__window__text__color=tekst, button__text__color=tekst, inactive__button__text__color=tekst,

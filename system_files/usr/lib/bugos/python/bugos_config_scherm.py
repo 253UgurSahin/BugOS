@@ -1224,8 +1224,8 @@ def donker() -> bool:
     if _c.VOORBEELD:
         return _c._VB["donker"]
     schema = _c.kde_lees("kdeglobals", "General", "ColorScheme", "BugOSLight")
-    if schema in ("BugOSDark", "BugOSLight", ""):
-        return schema == "BugOSDark"
+    if schema in ("BugOSDark", "BugOSBlack", "BugOSLight", ""):
+        return schema in ("BugOSDark", "BugOSBlack")
     # Een ander kleurenschema (Breeze Dark in de KDE-instellingen): donker als de vensters donker zijn (U325).
     try:
         r, g, b = (int(x) for x in _c.kde_lees("kdeglobals", "Colors:Window", "BackgroundNormal", "").split(",")[:3])
@@ -1240,6 +1240,25 @@ def zet_donker(aan: bool) -> bool:
         return True
     # Eén plek voor licht/donker: kleuren, KDE-programma's (Kvantum) en de Plasma-stijl. Zeg of het lukte (U336).
     return _c.draai("bugos-theme", "donker" if aan else "licht", timeout=30)[0] == 0
+
+
+def _zwart_bestand() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos" / "zwart"
+
+
+def zwart() -> bool:
+    """True black (OLED) chosen: dark then uses pure black behind everything (bugos-theme, BugOSBlack)."""
+    if _c.VOORBEELD:
+        return _c._VB["zwart"]
+    return _zwart_bestand().exists()
+
+
+def zet_zwart(aan: bool) -> bool:
+    if _c.VOORBEELD:
+        _c._VB["zwart"] = aan
+        return True
+    # bugos-theme remembers it and, when dark is on, switches every part over right away.
+    return _c.draai("bugos-theme", "zwart", "aan" if aan else "uit", timeout=30)[0] == 0
 
 
 def bugos_achtergronden() -> list[tuple[str, str]]:

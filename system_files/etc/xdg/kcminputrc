@@ -1,0 +1,16 @@
+# BugOS: the mouse pointer for everyone (KDE reads this before its own default, breeze_cursors).
+#
+# The pointer is BugOS's own theme "BugOS-cursors" (/usr/share/icons/BugOS-cursors, made by tools/cursors/make.py):
+# ink with a crisp white outline that reads on white, grey and OLED black, a soft shadow, and a red busy ring that
+# turns smoothly. KWin draws it from SVG (cursors_scalable), so it is sharp at every size and display scale; programs
+# that still use X11 get the Xcursor files (sizes 24 to 96). Any pointer name the theme does not draw falls back to
+# breeze_cursors (index.theme: Inherits).
+#
+# What you choose yourself (KDE settings > Cursors, or Settings > Seeing > Bigger pointer, which writes cursorSize)
+# goes into ~/.config/kcminputrc and always wins over this file. tools/test_cursors.py checks this file.
+#
+# Do not write into this file with kwriteconfig6 from build_files/style.sh: that drops these comments and breaks
+# tools/test_image.sh (1b: every file from system_files is in the image unchanged). Change it here.
+[Mouse]
+cursorTheme=BugOS-cursors
+cursorSize=24

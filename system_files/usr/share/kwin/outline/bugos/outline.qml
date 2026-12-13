@@ -28,7 +28,7 @@ Window {
     // geneste KWin 6.8). Kirigami geeft de kleuren van een gewoon venster ('Window', de standaard).
     readonly property bool donker: vlak.Kirigami.Theme.backgroundColor.hslLightness < 0.5
     readonly property color accent: donker ? "#EA3B4B" : "#DE2F3E"        // accent
-    readonly property color zacht: donker ? "#3A1C22" : "#FDE9E9"         // accent_zacht
+    readonly property color zacht: donker ? "#3B141B" : "#FDE9E9"         // accent_zacht
     // 'Grote letters' maakt ook de randen iets dikker (dezelfde regel als de schil: 1 tot 1,5).
     readonly property real schaal: Qt.application.font.pointSize > 0
         ? Math.min(1.5, Math.max(1, Qt.application.font.pointSize / 10)) : 1

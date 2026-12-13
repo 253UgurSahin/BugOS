@@ -306,7 +306,7 @@ def registreer(map_: Path) -> None:
         veranderd = Signal()
 
         def _achter(self):
-            return QColor("#111216" if NEP["donker"] else "#F6F5F5")
+            return QColor("#0B0B0D" if NEP["donker"] else "#F6F5F5")
 
         def _tekst(self):
             return QColor("#EDEEF1" if NEP["donker"] else "#16171C")
@@ -583,7 +583,7 @@ def test_maten(p: Proef) -> None:
 
 
 def test_donker(p: Proef) -> None:
-    for donker, verwacht in ((False, "#f6f5f5"), (True, "#111216")):
+    for donker, verwacht in ((False, "#f6f5f5"), (True, "#0b0b0d")):
         NEP["donker"] = donker
         obj, venster, _m, _f = p.open(vensters(3))
         achter = None

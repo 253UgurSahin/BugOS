@@ -39,7 +39,7 @@ Houder {
     // Licht of donker volgt het palet van het systeem (bugos-theme zet dat; Qt werkt het meteen bij).
     readonly property SystemPalette systeemPalet: SystemPalette {}
     readonly property bool donker: systeemPalet.window.hslLightness < 0.5
-    readonly property SM.Design o: SM.Design { donker: root.donker }
+    readonly property SM.Design o: SM.Design { donker: root.donker; zwart: root.donker && systeemPalet.window.hslLightness < 0.02 }
     readonly property real schaal: Qt.application.font.pointSize > 0
         ? Math.min(1.5, Math.max(1, Qt.application.font.pointSize / 10)) : 1
     // De taakbalk: klein, normaal (48, zoals Windows 11) of groot; de knoppen links of in het midden.
