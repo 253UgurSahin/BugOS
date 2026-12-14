@@ -526,6 +526,23 @@ def botsingen(items: list[Item], doel: Path, strip: int = 0, kies: set[str] | No
     return uit
 
 
+# A Windows installer often needs the files next to it: MobaXterm's .msi needs MobaXterm_installer.dat (its files, an
+# "external cabinet"), a setup.exe its data folder. Opened alone from the archive, it stopped with "Setup Wizard ended
+# prematurely because of an error" (2026-12).
+INSTALLATIEPROGRAMMAS = (".msi", ".exe")
+
+
+def mee_openen(naam: str, items) -> list[str]:
+    """What to extract to open 'naam' from the archive: usually that file alone. A Windows installer (.msi, .exe):
+    every file in the folder it is in, subfolders too, so it finds what it needs."""
+    if PurePosixPath(naam).suffix.lower() not in INSTALLATIEPROGRAMMAS:
+        return [naam]
+    ouder = PurePosixPath(naam).parent
+    voor = "" if str(ouder) == "." else f"{ouder}/"
+    namen = [it.naam for it in items if not it.map and it.naam.startswith(voor)]
+    return namen if naam in namen else [naam]
+
+
 def _gekozen(naam: str, kies: set[str] | None) -> bool:
     if kies is None:
         return True

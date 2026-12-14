@@ -9,10 +9,12 @@
                                     Outlook, OneDrive en Teams neer; uit haalt alle apps van Microsoft 365 weg
     bugos-windows office bijwerken  (bij het inloggen) de starters van Microsoft 365 bijwerken, als ze er zijn
     bugos-windows lijst             de geïnstalleerde Windows-programma's
+    bugos-windows verwijder <key>   remove one (its key from 'lijst'), wait until it is gone, tidy the start menu
 
 De logica staat in /usr/lib/bugos/python/bugos_windows.py.
 """
 
+import os
 import subprocess
 import sys
 
@@ -41,6 +43,9 @@ def cli(args: list[str]) -> int:
         if w.office_bijwerken():
             print("bijgewerkt")
         return 0
+    if args[0] == "verwijder" and len(args) == 2:
+        # The window runs this in the background (QProcess): an uninstaller of Wine returns at once, this waits.
+        return 0 if w.verwijder(args[1]) else 1
     if args == ["lijst"]:
         for p in w.programmas():
             print(f"{p['sleutel']}\t{p['naam']}")
@@ -208,22 +213,31 @@ def venster() -> int:
             self.ververs()
 
         def verwijder(self, p: dict) -> None:
-            opdracht = w.verwijder_opdracht(p["sleutel"])
-            if opdracht is None or self.proces is not None:
+            if w.verwijder_opdracht(p["sleutel"]) is None or self.proces is not None:
                 return
-            # Het eigen verwijderprogramma van het programma (zoals in Windows); daarna de lijst opnieuw.
+            # First the BugOS question, like Windows: an .msi program is removed without questions of its own.
+            if not vraag_ja(self, t(f"{p['naam']} verwijderen?", f"Remove {p['naam']}?"),
+                            t("Het programma gaat van de computer en uit je startmenu.",
+                              "The program is removed from the computer and your start menu."),
+                            t("Verwijderen", "Remove"), enter_is_nee=True):
+                return
+            # Het eigen verwijderprogramma van het programma (zoals in Windows); daarna de lijst opnieuw. Through
+            # 'bugos-windows verwijder': that waits until it is really gone and tidies the start menu.
             self.melding.zet(t(f"Het verwijderprogramma van {p['naam']} start…", f"Starting the uninstaller of "
                                f"{p['naam']}…"), "bezig")
+            self.verwijder_naam = p["naam"]
             self.proces = QProcess(self)
             self.proces.setProcessEnvironment(self._omgeving())
             self.proces.finished.connect(self.verwijderd)
             self.ververs()
-            self.proces.start(opdracht[0], opdracht[1:])
+            self.proces.start(sys.executable, ["-I", os.path.abspath(__file__), "verwijder", p["sleutel"]])
 
-        def verwijderd(self, _code: int, _status) -> None:
+        def verwijderd(self, code: int, _status) -> None:
             self.proces.deleteLater()
             self.proces = None
-            self.melding.zet("", "info")
+            naam = getattr(self, "verwijder_naam", "")
+            self.melding.zet(t(f"{naam} is verwijderd.", f"{naam} has been removed.") if code == 0 else
+                             t(f"{naam} staat er nog.", f"{naam} is still installed."), "goed" if code == 0 else "info")
             self.ververs()
 
         def _omgeving(self):
@@ -268,7 +282,7 @@ def main(args: list[str]) -> int:
     if args[:1] in (["-h"], ["--help"]):
         print(GEBRUIK)
         return 0
-    if args and args[0] in ("onderdeel", "office", "lijst"):
+    if args and args[0] in ("onderdeel", "office", "lijst", "verwijder"):
         return cli(args)
     if args:
         print(GEBRUIK, file=sys.stderr)

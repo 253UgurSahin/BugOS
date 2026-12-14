@@ -813,6 +813,17 @@ if HEEFT_ZIP:
     klopt(wacht(lambda: not w5.isVisible(), 8000) and not (B / "boek (2)").exists(),
           "--uitpakken met wachtwoord, geannuleerd: niets gemaakt, dicht")
 
+# A Windows installer opened from an archive brings the files of its folder (MobaXterm: the .msi needs its .dat).
+moba = [up.Item("MobaXterm/", map=True), up.Item("MobaXterm/MobaXterm_installer_26.7.msi"),
+        up.Item("MobaXterm/MobaXterm_installer.dat"), up.Item("MobaXterm/data/x.cab"), up.Item("lees mij.txt"),
+        up.Item("los.msi"), up.Item("anders/Setup.EXE")]
+klopt(sorted(up.mee_openen("MobaXterm/MobaXterm_installer_26.7.msi", moba)) == [
+    "MobaXterm/MobaXterm_installer.dat", "MobaXterm/MobaXterm_installer_26.7.msi", "MobaXterm/data/x.cab"],
+    "open an .msi from an archive: with the files of its folder (its .dat, subfolders), not the rest")
+klopt(up.mee_openen("lees mij.txt", moba) == ["lees mij.txt"] and up.mee_openen("anders/Setup.EXE", moba) == ["anders/Setup.EXE"]
+      and len(up.mee_openen("los.msi", moba)) == len([i for i in moba if not i.map]),
+      "open a text file: that file alone; an installer at the top: the whole archive; also .EXE in capitals")
+
 shutil.rmtree(TMP, ignore_errors=True)
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")

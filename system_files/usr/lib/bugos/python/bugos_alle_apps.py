@@ -20,7 +20,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import threading
 from pathlib import Path
 
@@ -186,10 +185,19 @@ def windows_apps() -> list[dict]:
     """De Windows-programma's (wine uninstaller --list). Kan een paar seconden duren: niet in het venster zelf."""
     try:
         import bugos_windows
-        return [{"id": f"windows:{p['sleutel']}", "naam": p["naam"], "soort": "windows", "icoon": "bugos-exe",
-                 "uitleg": t("Windows-programma", "Windows program"), "verwijderbaar": True, "pad": "",
-                 "sleutel": p["sleutel"]}
-                for p in bugos_windows.programmas()]
+        uit = []
+        for p in bugos_windows.programmas():
+            # Its own icon and its starter (to open it like from the start menu), when it has one.
+            starter = bugos_windows.starter_voor(p["naam"])
+            icoon = ""
+            if starter is not None:
+                c = lees_bureaublad(starter)
+                icoon = c["Desktop Entry"].get("Icon", "").strip() if c is not None else ""
+            uit.append({"id": f"windows:{p['sleutel']}", "naam": p["naam"], "soort": "windows",
+                        "icoon": icoon or "bugos-exe", "uitleg": t("Windows-programma", "Windows program"),
+                        "verwijderbaar": True, "pad": str(starter) if starter is not None else "",
+                        "sleutel": p["sleutel"]})
+        return uit
     except (ImportError, OSError):
         return []
 
@@ -269,8 +277,8 @@ def open_app(app: dict) -> bool:
     if app["soort"] == "android":
         import bugos_android
         return bugos_android.open_app(app["sleutel"])
-    if app["soort"] == "windows":
-        return start("bugos-windows")   # het venster met je Windows-programma's (een programma heeft geen vaste starter)
+    if app["soort"] == "windows" and not app.get("pad"):
+        return start("bugos-windows")   # no starter in the start menu: the window with your Windows programs
     if app.get("pad"):
         if shutil.which("kioclient"):
             return start("kioclient", "exec", app["pad"])
@@ -297,15 +305,10 @@ def verwijder(app: dict) -> bool:
         # (nooit een '/' of '..' in een bestandsnaam).
         return bugos_webapps.uit(sleutel)
     if soort == "windows":
+        # Its own uninstaller (an .msi: msiexec /x), waits until it is really gone, then its starters leave the
+        # start menu (bugos_windows.verwijder).
         import bugos_windows
-        opdracht = bugos_windows.verwijder_opdracht(sleutel)
-        if not opdracht:
-            return False
-        try:
-            return subprocess.run(opdracht, env=bugos_windows.omgeving(), capture_output=True,
-                                  timeout=3600).returncode == 0
-        except (OSError, subprocess.SubprocessError):
-            return False
+        return bugos_windows.verwijder(sleutel)
     if soort == "android":
         # Via bugos_android.verwijder_app: 'waydroid app remove' zegt ook 0 als het mislukt. verwijder_app kijkt de
         # pakketnaam na, start Android als dat nodig is, haalt de app weg en controleert daarna echt dat hij weg is.

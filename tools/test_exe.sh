@@ -370,5 +370,124 @@ code="$(draai_game "$TMP/spellen/Kapot.exe")"
 klopt '[ "$code" = 1 ] && grep -q "not set up on this computer yet" "$TMP/dialogen"' "Without umu-run: --game says it is not set up ($code)"
 unset BUGOS_GAMES_DIR
 
+# --- .msi, and after an installer is done (VM test 2026-12, MobaXterm) ---
+# A fake msiexec (wine msiexec /i FILE /lie LOG) writes its log, and like winemenubuilder the starters of the program in
+# the start menu (with its uninstaller) and on the desktop. A fake kioclient notes what is opened; a fake pgrep says
+# whether the program already runs (file "draait") and never sees winemenubuilder.
+M="$TMP/msi-data"
+export XDG_DATA_HOME="$M" XDG_CACHE_HOME="$TMP/msi-cache"
+nep xdg-user-dir 'echo "'"$TMP"'/thuis/Desktop"'
+nep kioclient 'echo "$*" >"'"$TMP"'/kioclient"'
+nep pgrep 'case "$*" in *winemenubuilder*) exit 1 ;; esac; [ -f "'"$TMP"'/draait" ]'
+nep notify-send 'echo "$*" >>"'"$TMP"'/meldingen"'
+starter() {   # starter FILE NAME EXE: a .desktop like the ones Wine writes
+    mkdir -p "$(dirname "$1")"
+    printf '[Desktop Entry]\nName=%s\nExec=env "WINEPREFIX=%s" wine "C:\\\\\\\\x.lnk"\nType=Application\nStartupWMClass=%s\n' \
+        "$2" "$TMP/thuis/.local/share/bugos/windows" "$3" >"$1"
+}
+export -f starter
+export TMP
+nep wine 'echo "$*" >>"'"$TMP"'/wine-gestart"
+[ "$1" = msiexec ] || exit 0
+[ "$4" = /lie ] && printf "MSI (s) Note: 1: 2205\nAction ended: INSTALL. Return value %s.\n" "${MSI_UITKOMST:-1}" >"$5"
+[ -f "$TMP/geen-starters" ] && exit "${MSI_CODE:-0}"
+P="$XDG_DATA_HOME/applications/wine/Programs/Bug Tool"
+starter "$P/Bug Tool.desktop" "Bug Tool" bugtool.exe
+starter "$P/Uninstall Bug Tool.desktop" "Uninstall Bug Tool" unins000.exe
+starter "$TMP/thuis/Desktop/Bug Tool.desktop" "Bug Tool" bugtool.exe
+exit "${MSI_CODE:-0}"'
+draai_en() { HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" LANG=en_US.UTF-8 bash "$TMP/exe" "$1" >/dev/null 2>&1; echo $?; }
+opnieuw() { rm -rf "$M" "$TMP/thuis/Desktop" "$TMP/kioclient" "$TMP/wine-gestart" "$TMP/meldingen" "$TMP/draait" "$TMP/nee" "$TMP/geen-starters"; : >"$TMP/dialogen"; }
+touch "$TMP/BugTool-1.2.msi"
+
+opnieuw
+code="$(draai_en "$TMP/BugTool-1.2.msi")"
+klopt '[ "$code" = 0 ] && grep -q "^msiexec /i $TMP/BugTool-1.2.msi /lie $TMP/msi-cache/bugos/msi-last.log$" "$TMP/wine-gestart"' \
+    ".msi: started with msiexec /i and its own log in ~/.cache/bugos/msi-last.log ($code)"
+klopt 'grep -qx "vraag" "$TMP/dialogen" && grep -qF "\"Bug Tool\" is installed. You find it in the start menu." "$TMP/dialogen" && grep -qF "open \"Bug Tool\" now?" "$TMP/dialogen"' \
+    ".msi installed: BugOS says it is in the start menu and asks to open it (a .msi without a UI showed nothing)"
+klopt '[ "$(cat "$TMP/kioclient" 2>/dev/null)" = "exec $M/applications/wine/Programs/Bug Tool/Bug Tool.desktop" ]' \
+    ".msi installed, Yes: the program's start-menu starter is opened (not its uninstaller, not the desktop copy)"
+klopt 'grep -q "start: $TMP/BugTool-1.2.msi" "$TMP/msi-cache/bugos/exe.log" && grep -q "end: BugTool-1.2.msi code=0" "$TMP/msi-cache/bugos/exe.log" && grep -q "new starters: .*Uninstall Bug Tool.desktop" "$TMP/msi-cache/bugos/exe.log" && grep -q "open: .*Programs/Bug Tool/Bug Tool.desktop" "$TMP/msi-cache/bugos/exe.log"' \
+    "exe.log: the start, the exit code, the new starters and what was opened"
+
+opnieuw
+touch "$TMP/nee"
+draai_en "$TMP/BugTool-1.2.msi" >/dev/null
+klopt 'grep -qF "is installed" "$TMP/dialogen" && [ ! -e "$TMP/kioclient" ]' ".msi installed, No: nothing is opened"
+
+# An installer that starts the program itself at "Finish": no question, only a notification.
+opnieuw
+touch "$TMP/draait"
+draai_en "$TMP/BugTool-1.2.msi" >/dev/null
+klopt '! grep -qx "vraag" "$TMP/dialogen" && grep -qF "\"Bug Tool\" is installed" "$TMP/meldingen" && [ ! -e "$TMP/kioclient" ]' \
+    ".msi installed and the program already runs: a notification, no question to open it again"
+
+# The real check (not the fake): pgrep on the Windows path of the .exe, and not on itself or on a similar name.
+sed -n '/^draait_al()/,/^}/p' "$ROOT/system_files/usr/bin/bugos-exe" >"$TMP/draait.sh"
+starter "$TMP/echt.desktop" "Bug Tool" "BugTool.exe"
+klopt '! PATH="/usr/bin:/bin" bash -c ". \"\$1\"; draait_al \"\$2\"" _ "$TMP/draait.sh" "$TMP/echt.desktop"' \
+    "draait_al: a program that does not run is not found (not even its own pgrep)"
+cp "$(command -v sleep)" "$TMP/BugTool.exe"
+(exec -a 'C:\Program Files\Bug\BugTool.exe' "$TMP/BugTool.exe" 30) &
+SLAAP=$!
+sleep 0.3
+klopt 'PATH="/usr/bin:/bin" bash -c ". \"\$1\"; draait_al \"\$2\"" _ "$TMP/draait.sh" "$TMP/echt.desktop"' \
+    "draait_al: a running C:\\...\\BugTool.exe is found (not case-sensitive)"
+kill "$SLAAP" 2>/dev/null; wait "$SLAAP" 2>/dev/null
+
+# Which starter is the program: the one named in the installer's file name, not its website or manual.
+sed -n '/^hoofd_starter()/,/^}/p;/^starter_naam()/p' "$ROOT/system_files/usr/bin/bugos-exe" >"$TMP/hoofd.sh"
+mkdir -p "$TMP/hs/apps"
+starter "$TMP/hs/apps/MobaXterm.desktop" "MobaXterm" mobaxterm.exe
+starter "$TMP/hs/apps/MobaXterm website.desktop" "MobaXterm website" x.exe
+starter "$TMP/hs/apps/Bonus.desktop" "Bonus" bonus.exe
+starter "$TMP/hs/MobaXterm.desktop" "MobaXterm" mobaxterm.exe
+hoofd() { NAAM="$1" APPS_WINE="$TMP/hs/apps" bash -c '. "$1"; printf "%s\n" "${@:2}" | hoofd_starter' _ "$TMP/hoofd.sh" "${@:2}"; }
+klopt '[ "$(hoofd MobaXterm_installer_26.7.msi "$TMP/hs/apps/Bonus.desktop" "$TMP/hs/apps/MobaXterm website.desktop" "$TMP/hs/MobaXterm.desktop" "$TMP/hs/apps/MobaXterm.desktop")" = "$TMP/hs/apps/MobaXterm.desktop" ]' \
+    "The program among the new starters: named in the installer's name, in the start menu, not its website"
+klopt '[ -z "$(hoofd setup.msi "$TMP/hs/apps/MobaXterm website.desktop")" ]' "Only a website starter: no program to offer"
+
+# A .msi that adds nothing to the start menu (a repair, or a program without shortcuts): a notification, no question.
+opnieuw
+touch "$TMP/geen-starters"
+code="$(draai_en "$TMP/BugTool-1.2.msi")"
+klopt '[ "$code" = 0 ] && ! grep -qx "vraag" "$TMP/dialogen" && grep -qF "\"BugTool-1.2.msi\" is done" "$TMP/meldingen"' \
+    ".msi without new starters: a notification that it is done ($code)"
+# A plain program (no installer) that stops normally: BugOS says nothing.
+opnieuw
+touch "$TMP/geen-starters"
+draai_en "$TMP/spel.exe" >/dev/null
+klopt '[ ! -s "$TMP/dialogen" ] && [ ! -e "$TMP/meldingen" ] && [ ! -e "$TMP/kioclient" ]' \
+    "A plain .exe that stops normally: no message after it"
+
+# The .msi of a zip, opened alone in Archives (MobaXterm: the .msi without its .dat) fails with 1603 (67): say to
+# extract all. Its errors land in exe.log.
+opnieuw
+touch "$TMP/geen-starters"
+U="$TMP/msi-cache/bugos-uitpakken/abc123"
+mkdir -p "$U"
+touch "$U/MobaXterm_installer_26.7.msi"
+code="$(MSI_CODE=67 MSI_UITKOMST=3 draai_en "$U/MobaXterm_installer_26.7.msi")"
+klopt '[ "$code" = 1 ] && grep -qx "fout" "$TMP/dialogen" && grep -qF "Extract all" "$TMP/dialogen"' \
+    ".msi alone from a zip that fails: says to use 'Extract all' in Archives ($code)"
+klopt 'grep -q "end: MobaXterm_installer_26.7.msi code=67" "$TMP/msi-cache/bugos/exe.log" && grep -q "msi: Action ended: INSTALL. Return value 3." "$TMP/msi-cache/bugos/exe.log"' \
+    "A failing .msi: its errors from msi-last.log are in exe.log"
+# With the files next to it (Extract all), the same failure is not blamed on the zip.
+touch "$U/MobaXterm_installer.dat"
+: >"$TMP/dialogen"
+MSI_CODE=67 draai_en "$U/MobaXterm_installer_26.7.msi" >/dev/null
+klopt '! grep -qF "Extract all" "$TMP/dialogen"' ".msi with its neighbour files: no 'Extract all' hint"
+
+# exe.log stays small: over 256 KB it moves to exe.log.1.
+head -c 300000 /dev/zero | tr '\0' x >"$TMP/msi-cache/bugos/exe.log"
+opnieuw
+touch "$TMP/geen-starters"
+draai_en "$TMP/spel.exe" >/dev/null
+klopt '[ "$(stat -c %s "$TMP/msi-cache/bugos/exe.log.1")" -ge 300000 ] && [ "$(stat -c %s "$TMP/msi-cache/bugos/exe.log")" -lt 1000 ]' \
+    "exe.log over 256 KB: moved to exe.log.1, a new small exe.log"
+unset XDG_DATA_HOME XDG_CACHE_HOME
+rm -f "$TMP/bin/pgrep" "$TMP/bin/kioclient" "$TMP/bin/xdg-user-dir"
+
 echo "$fouten fout(en)."
 [ "$fouten" -eq 0 ]

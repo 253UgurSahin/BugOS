@@ -184,15 +184,54 @@ def programmas() -> list[dict]:
     for regel in uit.splitlines():
         sleutel, scheiding, naam = regel.partition("|||")
         sleutel, naam = sleutel.strip(), naam.strip()
-        if scheiding and naam and SLEUTEL.match(sleutel):
+        if scheiding and naam and SLEUTEL.match(sleutel) and not naam.startswith(VAN_WINE):
             lijst.append({"sleutel": sleutel, "naam": naam})
     return sorted(lijst, key=lambda p: p["naam"].lower())
 
 
+# Parts of Wine itself that Wine lists as programs ("Wine Mono Windows Support", "Wine Gecko"): not something you
+# installed, and removing them breaks .NET programs and web pages in Windows programs. Not in the lists.
+VAN_WINE = ("Wine Mono", "Wine Gecko")
+
+
+def _registry_sectie(sleutel: str) -> str:
+    """The text of the 'Programs and Features' entry of this program in the registry files of the Windows folder
+    (system.reg for every user, user.reg for you alone), or ''. Read as text: this starts no Wine."""
+    kop = re.compile(r"^\[Software\\\\(?:Wow6432Node\\\\)?Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall"
+                     r"\\\\" + re.escape(sleutel) + r"\]", re.IGNORECASE)
+    for bestand in ("system.reg", "user.reg"):
+        try:
+            regels = (prefix() / bestand).read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for i, regel in enumerate(regels):
+            if kop.match(regel):
+                uit = []
+                for vervolg in regels[i + 1:]:
+                    if vervolg.startswith("["):
+                        break
+                    uit.append(vervolg)
+                return "\n".join(uit)
+    return ""
+
+
+def is_msi(sleutel: str) -> bool:
+    """Was this program installed with a Windows Installer package (.msi)? Then 'WindowsInstaller'=1 is in its entry."""
+    return SLEUTEL.match(sleutel) is not None and re.search(
+        r'^"WindowsInstaller"=dword:0*1$', _registry_sectie(sleutel), re.MULTILINE) is not None
+
+
 def verwijder_opdracht(sleutel: str) -> list[str] | None:
-    """De opdracht die het verwijderprogramma van dat Windows-programma start (je ziet zijn eigen vensters)."""
+    """De opdracht die het verwijderprogramma van dat Windows-programma start (je ziet zijn eigen vensters).
+
+    An .msi program: 'msiexec /x' with only a progress bar (/qb), and it waits until it is done. Wine's own
+    'uninstaller --remove' runs the program's UninstallString, and for an .msi that is 'MsiExec.exe /I{...}': the
+    installer again, with a wizard that says 'Resuming the Setup Wizard ... Click Install' (MobaXterm, 2026-12), and
+    it does not wait. BugOS asks 'Remove ...?' itself first, like Windows does."""
     if not SLEUTEL.match(sleutel):
         return None
+    if is_msi(sleutel):
+        return [WINE, "msiexec", "/x", sleutel, "/qb"]
     return [WINE, "uninstaller", "--remove", sleutel]
 
 
@@ -200,6 +239,172 @@ def starters() -> list[Path]:
     """De starters die Wine in je startmenu zette (~/.local/share/applications/wine/...)."""
     map_ = data_map() / "applications" / "wine"
     return sorted(map_.rglob("*.desktop")) if map_.is_dir() else []
+
+
+# Starters that are not the program itself: its uninstaller, its website, its manual.
+GEEN_PROGRAMMA = re.compile(r"uninstall|deinstall|verwijder|website|web site|homepage|visit|help|readme|read me|"
+                            r"manual|handleiding|licen[cs]e|documentation|changelog|release notes|support", re.I)
+
+
+def _kaal(naam: str) -> str:
+    return re.sub(r"[^0-9a-z]+", "", naam.lower())
+
+
+def starter_voor(naam: str) -> Path | None:
+    """The start menu starter of an installed program (its name from 'Programs and Features'), or None: the one with
+    the same name ('MobaXterm'), or else the longest name the program's name starts with ('Notepad++' for
+    'Notepad++ (64-bit x64)'). Never its uninstaller or website. My apps uses it for the icon and to open it."""
+    from bugos_desktop import lees_bureaublad
+    doel = _kaal(naam)
+    beste, lengte = None, 0
+    for pad in starters():
+        c = lees_bureaublad(pad)
+        if c is None:
+            continue
+        sn = c["Desktop Entry"].get("Name", "").strip()
+        kaal = _kaal(sn)
+        if len(kaal) < 3 or GEEN_PROGRAMMA.search(sn):
+            continue
+        if kaal == doel:
+            return pad
+        if doel.startswith(kaal) and len(kaal) > lengte:
+            beste, lengte = pad, len(kaal)
+    return beste
+
+
+def bureaublad_map() -> Path:
+    """Your Desktop folder (xdg-user-dirs), where Wine puts an installer's desktop shortcut."""
+    try:
+        for regel in (Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "user-dirs.dirs") \
+                .read_text(encoding="utf-8", errors="replace").splitlines():
+            if regel.startswith("XDG_DESKTOP_DIR="):
+                waarde = regel.split("=", 1)[1].strip().strip('"')
+                return Path(waarde.replace("$HOME", str(Path.home())))
+    except OSError:
+        pass
+    return Path.home() / "Desktop"
+
+
+def _lnk_van(starter: Path) -> Path | None:
+    """The Windows shortcut (.lnk) a starter of Wine opens, as a path on this computer, when the starter belongs to
+    BugOS's Windows folder and the shortcut is on the C: drive. Otherwise None (then we leave the starter alone).
+
+    Wine writes: Exec=env "WINEPREFIX=/var/home/jij/.local/share/bugos/windows" wine "C:\\\\users\\\\...\\\\X.lnk"."""
+    import shlex
+    from bugos_desktop import lees_bureaublad
+    c = lees_bureaublad(starter)
+    if c is None:
+        return None
+    regel = c["Desktop Entry"].get("Exec", "").replace("\\\\", "\\")
+    try:
+        delen = shlex.split(regel)
+    except ValueError:
+        return None
+    eigen = os.path.realpath(prefix())
+    if not any(d.startswith("WINEPREFIX=") and os.path.realpath(d[len("WINEPREFIX="):]) == eigen for d in delen):
+        return None
+    lnk = next((d for d in delen if d.lower().endswith(".lnk")), "")
+    if not re.match(r"^[Cc]:\\", lnk) or ".." in lnk.split("\\"):
+        return None
+    return prefix() / "drive_c" / Path(*lnk[3:].split("\\"))
+
+
+def _bestaat(pad: Path) -> bool:
+    """Does this file exist, also with other capitals (Windows does not care about them; a starter of Wine may say
+    'Start Menu' where the folder is 'start menu')? Better a dead starter too many than a good one removed."""
+    if pad.exists():
+        return True
+    basis = prefix() / "drive_c"
+    try:
+        delen = pad.relative_to(basis).parts
+    except ValueError:
+        return False
+    huidig = basis
+    for deel in delen:
+        try:
+            huidig = next(k for k in huidig.iterdir() if k.name.lower() == deel.lower())
+        except (OSError, StopIteration):
+            return False
+    return True
+
+
+def starters_opruimen() -> list[Path]:
+    """After removing a program: the starters of Wine (start menu and desktop) whose shortcut is gone. Wine itself
+    removes them only the next time Wine starts (winemenubuilder -r); until then the start menu shows a program
+    that is no longer there. Only starters of BugOS's own Windows folder; empty folders in the start menu go too.
+    Returns what was removed."""
+    weg = []
+    kandidaten = starters()
+    try:
+        kandidaten += sorted(bureaublad_map().glob("*.desktop"))
+    except OSError:
+        pass
+    for starter in kandidaten:
+        lnk = _lnk_van(starter)
+        if lnk is not None and not _bestaat(lnk):
+            try:
+                starter.unlink()
+                weg.append(starter)
+            except OSError:
+                pass
+    wine_map = data_map() / "applications" / "wine"
+    for map_ in sorted((m for m in wine_map.rglob("*") if m.is_dir()), key=lambda m: len(m.parts), reverse=True) \
+            if wine_map.is_dir() else []:
+        try:
+            map_.rmdir()   # only when empty
+        except OSError:
+            pass
+    return weg
+
+
+def _wine_processen() -> set[int]:
+    """The Windows programs running now (not the parts of Wine itself): Wine names its processes after the Windows
+    path of the program ('C:\\Program Files\\X\\unins000.exe')."""
+    systeem = {"services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "explorer.exe", "rpcss.exe",
+               "conhost.exe", "winemenubuilder.exe", "wineboot.exe", "start.exe", "lsass.exe", "rundll32.exe",
+               "tabtip.exe", "uninstaller.exe"}
+    uit = set()
+    for p in Path("/proc").iterdir():
+        if not p.name.isdigit():
+            continue
+        try:
+            if p.stat().st_uid != os.getuid():
+                continue
+            argv0 = (p / "cmdline").read_bytes().split(b"\0", 1)[0].decode(errors="replace")
+        except OSError:
+            continue
+        naam = argv0.replace("\\", "/").rsplit("/", 1)[-1].lower()
+        if "\\" in argv0 and naam.endswith(".exe") and naam not in systeem:
+            uit.add(int(p.name))
+    return uit
+
+
+def verwijder(sleutel: str, wacht_s: float = 3600) -> bool:
+    """Remove a Windows program and wait until it is really gone (blocks: call it in the background).
+
+    An .msi: msiexec /x waits by itself. Another uninstaller (Inno, NSIS): 'wine uninstaller --remove' starts it and
+    returns at once, and the uninstaller often starts a copy of itself. So wait while the program is still in the
+    list and a Windows program that was not running before is still running (its questions are open), at most
+    wacht_s seconds. Then the starters whose shortcut is gone leave the start menu. True when it is gone."""
+    opdracht = verwijder_opdracht(sleutel)
+    if opdracht is None:
+        return False
+    voor = _wine_processen()
+    try:
+        subprocess.run(opdracht, env=omgeving(), capture_output=True, timeout=wacht_s)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    if opdracht[1] != "msiexec":
+        eind = time.monotonic() + wacht_s
+        begin = time.monotonic()
+        while time.monotonic() < eind and any(p["sleutel"] == sleutel for p in programmas()):
+            # The first seconds the uninstaller may still be starting; after that, stop when nothing new runs.
+            if time.monotonic() - begin > 10 and not (_wine_processen() - voor):
+                break
+            time.sleep(2)
+    gelukt = not any(p["sleutel"] == sleutel for p in programmas())
+    starters_opruimen()
+    return gelukt
 
 
 # ------------------------------------------------------------------------------------------- onderdelen

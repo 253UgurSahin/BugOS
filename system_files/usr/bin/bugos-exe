@@ -507,20 +507,112 @@ case "${NAAM,,}" in
     ;;
 esac
 
+# --- .msi and after an installer: the diagnostic log, and what BugOS says when an installer is done ---
+# The diagnostic log: ~/.cache/bugos/exe.log, what was started, how it ended, what came in the start menu. Small: over
+# 256 KB it moves to exe.log.1. An .msi also writes its own log (msiexec /l) to ~/.cache/bugos/msi-last.log, only of
+# the last one. "tail -n 40 ~/.cache/bugos/exe.log" shows what went wrong.
+EXE_LOG_MAP="${XDG_CACHE_HOME:-$HOME/.cache}/bugos"
+if ! declare -F exe_log >/dev/null; then
+    exe_log() {
+        mkdir -p -- "$EXE_LOG_MAP" 2>/dev/null || return 0
+        if [ "$(stat -c %s -- "$EXE_LOG_MAP/exe.log" 2>/dev/null || echo 0)" -gt 262144 ]; then
+            mv -f -- "$EXE_LOG_MAP/exe.log" "$EXE_LOG_MAP/exe.log.1" 2>/dev/null
+        fi
+        printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$EXE_LOG_MAP/exe.log" 2>/dev/null || true
+    }
+fi
+MSI_LOG="$EXE_LOG_MAP/msi-last.log"
+
+# The starters Wine writes for an installed program: in the start menu (applications/wine) and on the desktop.
+APPS_WINE="${XDG_DATA_HOME:-$HOME/.local/share}/applications/wine"
+bureaublad_map() {
+    local map
+    map="$(xdg-user-dir DESKTOP 2>/dev/null)"
+    echo "${map:-$HOME/Desktop}"
+}
+# The starters of Wine that are newer than the file $1 (made just before the installer started), one per line.
+nieuwe_starters() {
+    local f
+    find "$APPS_WINE" -name '*.desktop' -newer "$1" -print 2>/dev/null
+    find "$(bureaublad_map)" -maxdepth 1 -name '*.desktop' -newer "$1" -print 2>/dev/null | while IFS= read -r f; do
+        grep -q '^Exec=.*wine' -- "$f" 2>/dev/null && echo "$f"
+    done
+}
+starter_naam() { sed -n 's/^Name=//p' -- "$1" 2>/dev/null | head -n 1; }
+# The program itself among the new starters (on stdin): not its uninstaller, website or manual; the one whose name is
+# in the name of the installer (MobaXterm in MobaXterm_installer_26.7.msi); one in the start menu before one on the
+# desktop; else the shortest name.
+hoofd_starter() {
+    local f naam kaal score beste="" beste_score=9 beste_lengte=999 bestand
+    local geen='uninstall|deinstall|verwijder|website|web site|homepage|visit|help|readme|read me|manual|handleiding|licen[cs]e|documentation|changelog|release notes|support'
+    bestand="$(printf '%s' "${NAAM,,}" | tr -cd 'a-z0-9')"
+    while IFS= read -r f; do
+        naam="$(starter_naam "$f")"
+        [ -n "$naam" ] || continue
+        [[ "${naam,,}" =~ $geen ]] && continue
+        kaal="$(printf '%s' "${naam,,}" | tr -cd 'a-z0-9')"
+        score=2
+        [[ "$f" == "$APPS_WINE"/* ]] || score=3
+        if [ "${#kaal}" -ge 3 ] && [[ "$bestand" == *"$kaal"* ]]; then score=$((score - 2)); fi
+        if [ "$score" -lt "$beste_score" ] || { [ "$score" -eq "$beste_score" ] && [ "${#naam}" -lt "$beste_lengte" ]; }; then
+            beste="$f"
+            beste_score=$score
+            beste_lengte=${#naam}
+        fi
+    done
+    [ -n "$beste" ] && echo "$beste"
+}
+# Is the program of this starter already running (an installer that starts it at "Finish")? Wine names its processes
+# after the Windows path of the program; the starter says which .exe it is (StartupWMClass).
+draait_al() {
+    local exe
+    exe="$(sed -n 's/^StartupWMClass=//p' -- "$1" 2>/dev/null | head -n 1 | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]/./g')"
+    [ -n "$exe" ] || return 1
+    # '\\mobaxterm.exe' at the end of the program part, not case-sensitive; not a finished one (zombie).
+    pgrep -u "$(id -u)" -r D,R,S,T -i -f -- "\\\\${exe}( |\$)" >/dev/null 2>&1
+}
+# A name for in the messages: the same care as TOON (see above).
+als_tekst() {
+    local x="${1//\\/\\\\}"
+    x="${x//</‹}"
+    echo "${x//>/›}"
+}
+STARTERS_MERK="$(mktemp 2>/dev/null)" || STARTERS_MERK=""
+[ -n "$STARTERS_MERK" ] && trap 'rm -f -- "$STARTERS_MERK"' EXIT
+exe_log "start: $BESTAND"
+
 START=$(date +%s)
 case "${NAAM,,}" in
-*.msi) WINEDEBUG=-all wine msiexec /i "$BESTAND" ;;
+# The .msi with its own log (/lie: errors, warnings and steps, about 40 KB), for exe.log when it does not work.
+*.msi) WINEDEBUG=-all wine msiexec /i "$BESTAND" /lie "$MSI_LOG" ;;
 *.bat | *.cmd) WINEDEBUG=-all wine cmd /c "$(WINEDEBUG=-all winepath -w "$BESTAND")" ;;
 # .exe, en een Windows-snelkoppeling (.lnk): start opent wat erachter zit.
 *) WINEDEBUG=-all wine start /wait /unix "$BESTAND" ;;
 esac
 CODE=$?
 DUUR=$(($(date +%s) - START))
+exe_log "end: $NAAM code=$CODE after ${DUUR}s"
 
 # Annuleren in een Windows-installatie (msiexec 1602, ERROR_CANCELLED 1223): niets aan de hand, niets zeggen (U082).
 # Linux houdt van een afsluitcode alleen de laatste 8 bits over: 1602 wordt 66, 1223 wordt 199.
 if [ "$CODE" -eq 199 ] || { [ "$CODE" -eq 66 ] && [[ "${NAAM,,}" == *.msi ]]; }; then
     exit 0
+fi
+# An .msi that did not work: the errors from its own log in exe.log. And opened alone from inside a zip file (in
+# Archives, ~/.cache/bugos-uitpakken), without the files next to it: many installers need those (MobaXterm's .msi
+# its MobaXterm_installer.dat). Then say what to do.
+if [[ "${NAAM,,}" == *.msi ]] && [ "$CODE" -ne 0 ]; then
+    grep -aE 'rror|eturn value 3' -- "$MSI_LOG" 2>/dev/null | tail -n 15 | while IFS= read -r regel; do
+        exe_log "  msi: $regel"
+    done
+    MAP_ECHT="$(dirname -- "$(realpath -- "$BESTAND" 2>/dev/null)")"
+    if [[ "$MAP_ECHT/" == "$(realpath -m -- "${XDG_CACHE_HOME:-$HOME/.cache}/bugos-uitpakken")"/* ]] &&
+        [ "$(find "$MAP_ECHT" -mindepth 1 -maxdepth 1 | head -n 2 | wc -l)" -lt 2 ]; then
+        fout "$(t \
+            "\"$TOON\" kwam los uit een zip-bestand, zonder de bestanden die ernaast stonden. Veel installatieprogramma's hebben die nodig.\n\nKies in Uitpakken 'Alles uitpakken' en dubbelklik dan op \"$TOON\" in de uitgepakte map." \
+            "\"$TOON\" was opened on its own from a zip file, without the files next to it. Many installers need those.\n\nChoose 'Extract all' in Archives, then double-click \"$TOON\" in the extracted folder.")"
+        exit 1
+    fi
 fi
 # Een installatieprogramma (NSIS, Inno) geeft bij Annuleren 1 of 2: dan niet stellig "werkt niet" zeggen.
 installatie=0
@@ -548,4 +640,43 @@ if [ "$CODE" -ne 0 ] && [ "$DUUR" -lt 10 ]; then
         exec bugos-windows
     fi
     exit 1
+fi
+
+# An installer is done: say where the program is and offer to open it. A .msi without a UI (many company and
+# portable-app .msi files) showed nothing at all, and after a wizard BugOS said nothing either: the program was in
+# the start menu, but you had to know that (VM test 2026-12, MobaXterm). Only for what Wine put in the start menu or
+# on the desktop just now; a program that is no installer makes none.
+if [ "$CODE" -eq 0 ] && [ -n "$STARTERS_MERK" ]; then
+    # Wine writes the starters a moment after the installer stops (winemenubuilder, one per shortcut): wait for that,
+    # at most 15 seconds.
+    sleep 1
+    for _ in $(seq 30); do
+        pgrep -u "$(id -u)" -r D,R,S -f 'winemenubuilder' >/dev/null 2>&1 || break   # not finished ones (zombies)
+        sleep 0.5
+    done
+    NIEUW="$(nieuwe_starters "$STARTERS_MERK")"
+    exe_log "new starters: $(printf '%s' "$NIEUW" | tr '\n' ';')"
+    HOOFD="$(printf '%s\n' "$NIEUW" | grep -v '^$' | hoofd_starter)"
+    if [ -n "$HOOFD" ]; then
+        PROG="$(als_tekst "$(starter_naam "$HOOFD")")"
+        if draait_al "$HOOFD"; then
+            melding "$(t "\"$PROG\" is geïnstalleerd" "\"$PROG\" is installed")" \
+                "$(t "Je vindt het in het startmenu." "You find it in the start menu.")"
+        elif vraag "$(t \
+            "\"$PROG\" is geïnstalleerd. Je vindt het in het startmenu.\n\nWil je \"$PROG\" nu openen?" \
+            "\"$PROG\" is installed. You find it in the start menu.\n\nDo you want to open \"$PROG\" now?")"; then
+            exe_log "open: $HOOFD"
+            rm -f -- "$STARTERS_MERK"   # exec: the trap does not run
+            # Like the start menu does (bugos-start-data): the starter itself.
+            if command -v kioclient >/dev/null 2>&1; then
+                exec kioclient exec "$HOOFD"
+            fi
+            exec gio launch "$HOOFD"
+        fi
+    elif [[ "${NAAM,,}" == *.msi ]]; then
+        # (Also a repair or removal from the installer's own menu: so "done", not "installed".)
+        melding "$(t "\"$TOON\" is klaar" "\"$TOON\" is done")" \
+            "$(t "Zoek het programma in het startmenu of bij je Windows-programma's." \
+                "Look for the program in the start menu or in your Windows programs.")"
+    fi
 fi
