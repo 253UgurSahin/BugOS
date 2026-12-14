@@ -211,6 +211,24 @@ def doe(w) -> int:
 
 bugos_ui.uitvoeren = lambda _a, w: doe(w)
 bugos_ui.vraag_ja = lambda *_a, **_k: True
+
+
+def balk(w, naam: str, titels: tuple[str, str]) -> None:
+    """The small-app title bar: the window's name at 14 px, minimize and close, no hairline, nothing above it."""
+    from PySide6.QtCore import QPoint
+    b = w.titlebar
+    titel = b.title.mapTo(w, QPoint(0, 0)) if b.title is not None else None
+    knoppen = b.window_buttons
+    klopt(isinstance(b, bugos_ui.TitleBar) and b.height() == 38 and not b.line and b.mapTo(w, QPoint(0, 0)) == QPoint(0, 0),
+          f"{naam}: its own 38 px title bar on top, no hairline")
+    klopt(titel is not None and b.title.text() in titels and titel.x() == 14,
+          f"{naam}: the title sits in the bar, 14 px in ({b.title.text() if b.title else None!r})")
+    klopt(knoppen.buttons() == [knoppen.min, knoppen.close_]
+          and knoppen.mapTo(w, QPoint(0, 0)).x() + knoppen.width() == w.width() - 6,
+          f"{naam}: minimize and close, flush right")
+    klopt(not [lab for lab in w.findChildren(bugos_ui.QLabel) if lab.text() in titels and lab.isVisible()
+               and lab is not b.title],
+          f"{naam}: no big page title with the same name any more")
 nep("bugos-terminal", 'echo "bugos-terminal $*" >>"$NEP_LOG"\n')
 nep("bugos-store", 'echo "store $*" >>"$NEP_LOG"\n')
 nep("bugos-quarantaine", 'echo "quarantaine $*" >>"$NEP_LOG"\n')
@@ -222,6 +240,7 @@ if echt:
     tweede.chmod(0o644)   # zoals na een download: nog niet uitvoerbaar
 
     def stap_appimage(w):
+        balk(w, "AppImage", ("Programma installeren", "Install program"))
         klopt(w.soort == "appimage" and "Tekenen Pro NL" in w.titel.text() and w.derde.isVisible(),
               f"venster: AppImage herkend, de naam uit het programma ({w.titel.text()!r})")
         w.hoofd.click()
@@ -235,6 +254,7 @@ LOG.unlink(missing_ok=True)
 
 
 def stap_script(w):
+    balk(w, "AppImage (script)", ("Programma installeren", "Install program"))
     klopt(w.soort == "script" and not w.derde.isVisible(), "venster: een .run-installatiescript herkend")
     w.hoofd.click()
     eind = time.monotonic() + 5
@@ -328,6 +348,7 @@ venster_w, kopie_w = laad("bugos_windows_app", BIN / "bugos-windows")
 
 
 def stap_windows(v):
+    balk(v, "Windows programs", ("Windows-programma's", "Windows programs"))
     rijen = v.programmas.findChildren(bugos_ui.Rij)
     namen = [r.findChildren(bugos_ui.QLabel)[1].text() for r in rijen] if rijen else []
     klopt(any("Notepad++" in n for n in namen) and any("Zoom" in n for n in namen),

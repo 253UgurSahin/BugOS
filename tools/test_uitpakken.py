@@ -511,6 +511,25 @@ klopt(w.stapel.currentWidget() is w.leeg and not w.k_alles.isVisible() and w.win
       "zonder archief: 'Zip-bestanden openen en maken'")
 klopt(not w.balk.isVisible() and not w.voet.isVisible(), "zonder archief: alleen het sleepvlak")
 
+
+def bar_checks(win, tag: str, title_x: int) -> None:
+    """The window's own title bar (design step 12): on top, 38 px, no hairline, only close, flush right; the name
+    after ≡ (x=42), or alone at 14 px in the progress window (canvas Switch pattern)."""
+    bar = win.titlebar
+    tx = bar.title.mapTo(win, QPoint(0, 0)).x()
+    last = bar.window_buttons.buttons()[-1].mapTo(win, QPoint(0, 0))
+    menu = bar.menu_button
+    klopt(bar.mapTo(win, QPoint(0, 0)) == QPoint(0, 0) and bar.width() == win.width() and bar.height() == 38
+          and not bar.line, f"{tag}: title bar on top, full width, 38 px, no hairline ({bar.height()})")
+    klopt(tx == title_x and (menu is None and not win.k_meer.isVisible() if title_x == 14
+                             else menu.isVisible() and menu.mapTo(win, QPoint(0, 0)).toTuple() == (8, 6)),
+          f"{tag}: the name at x={title_x}" + (" without ≡" if title_x == 14 else " after ≡ at x=8") + f" ({tx})")
+    klopt([k.objectName() for k in bar.window_buttons.buttons()] == ["titlebar_close"]
+          and (last.x() + 32, last.y()) == (win.width() - 6, 6), f"{tag}: only close, flush right ({last.toTuple()})")
+
+
+bar_checks(w, "window", 42)
+
 # Een zip openen.
 W = TMP / "venster"
 W.mkdir()
@@ -707,6 +726,7 @@ w3 = rk.Uitpakken(["--uitpakken", str(A / "half.zip")])
 w3.show()
 klopt(wacht(lambda: w3.bezig_stop.text() == "Sluiten") and w3.isVisible() and "kapot" in w3.banner.tekst.text(),
       "--uitpakken van een kapotte zip: melding en 'Sluiten'")
+bar_checks(w3, "--uitpakken", 14)
 w3.bezig_stop.click()
 klopt(wacht(lambda: not w3.isVisible()) and not gestart, "'Sluiten'")
 

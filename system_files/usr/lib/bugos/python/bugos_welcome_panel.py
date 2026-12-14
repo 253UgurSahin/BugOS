@@ -21,7 +21,8 @@ class Stappenbalk(QWidget):
         self.stappen = stappen
         self.huidig = 0
         self.setFixedHeight(px(28))
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        # Just as wide as the dashes: they sit in the middle of the title bar, and the rest of it drags the window.
+        self.setFixedWidth(px(28) + max(0, len(stappen) - 1) * (px(6) + px(6)))
         self._naam()
 
     def zet(self, i: int) -> None:

@@ -50,8 +50,8 @@ def cli(args: list[str]) -> int:
 
 
 def venster() -> int:
-    from bugos_ui import (Banner, Chip, Groep, Knop, Rij, SchakelRij, label, leeg_groep, maak_app, schuifbaar, sectie,
-                          start, t, uitvoeren, vraag_ja)
+    from bugos_ui import (Banner, Chip, Groep, Knop, Rij, SchakelRij, TitleBar, label, leeg_groep, maak_app, schuifbaar,
+                          sectie, start, t, uitvoeren, vraag_ja)
     from PySide6.QtCore import QProcess
     from PySide6.QtWidgets import QApplication, QHBoxLayout, QVBoxLayout, QWidget
     import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
@@ -63,12 +63,17 @@ def venster() -> int:
             self.resize(720, 640)
             buiten = QVBoxLayout(self)
             buiten.setContentsMargins(0, 0, 0, 0)
+            buiten.setSpacing(0)
+            # The window's own title bar (the small-app pattern): the name at 14 px, minimize and close, no hairline.
+            # It replaces the big page title.
+            self.titlebar = TitleBar(line=False, buttons=("min", "close"), title_only=True)
+            self.titlebar.set_title(t("Windows-programma's", "Windows programs"))
+            buiten.addWidget(self.titlebar)
             binnen = QWidget()
             buiten.addWidget(schuifbaar(binnen))
             lay = QVBoxLayout(binnen)
-            lay.setContentsMargins(32, 28, 32, 24)
+            lay.setContentsMargins(32, 12, 32, 24)
             lay.setSpacing(12)
-            lay.addWidget(label(t("Windows-programma's", "Windows programs"), "titel"))
             lay.addWidget(label(t(
                 "BugOS opent veel Windows-programma's (.exe en .msi) met Wine. Niet alles werkt: kijk voor de "
                 "zekerheid eerst in de Winkel of er een versie voor BugOS is.",

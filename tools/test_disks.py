@@ -566,6 +566,26 @@ venster.resize(900, 760)
 venster.show()
 app.processEvents()
 
+# The window's own title bar (design step 11): ≡ at x=8, 'Disks' 6 px after it, the refresh action 12 px before
+# minimize, maximize and close, flush right, no hairline.
+from PySide6.QtCore import QPoint  # noqa: E402
+
+_bar = venster.titlebar
+_tx = _bar.title.mapTo(venster, QPoint(0, 0)).x()
+_wb = _bar.window_buttons.mapTo(venster, QPoint(0, 0))
+_vv = venster.ververs.mapTo(venster, QPoint(0, 0))
+_last = _bar.window_buttons.buttons()[-1].mapTo(venster, QPoint(0, 0))
+klopt(_bar.mapTo(venster, QPoint(0, 0)) == QPoint(0, 0) and _bar.width() == venster.width() and _bar.height() == 38
+      and not _bar.line, f"Disks: title bar on top, full width, 38 px, no hairline ({_bar.height()})")
+klopt(venster.k_menu.mapTo(venster, QPoint(0, 0)).toTuple() == (8, 6) and _tx == 42,
+      f"Disks: ≡ at x=8 and the name 6 px after it ({_tx})")
+klopt(venster.ververs.objectName() == "titlebar_action" and venster.ververs.size().toTuple() == (32, 26)
+      and _vv.y() == 6 and _vv.x() + 32 + 12 == _wb.x(),
+      f"Disks: refresh is a 32x26 title bar action, 12 px before the window buttons ({_vv.toTuple()}, {_wb.toTuple()})")
+klopt([k.objectName() for k in _bar.window_buttons.buttons()] == ["titlebar_min", "titlebar_max", "titlebar_close"]
+      and (_last.x() + 32, _last.y()) == (venster.width() - 6, 6),
+      f"Disks: minimize, maximize and close flush right ({_last.toTuple()})")
+
 
 def teksten(m: QMenu) -> dict:
     return {a.text(): a.isEnabled() for a in m.actions() if a.text()}

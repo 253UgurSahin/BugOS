@@ -995,6 +995,21 @@ def stap_uit(w):
         w.grab().save(os.environ["BUGOS_ANDROID_FOTO"] + "/android-klaar.png")
     klopt(w.stand == "uit" and zichtbaar(w) == {"fdroid", "apk_knop", "aanuit", "weg"},
           f"venster, klaar: F-Droid, een .apk, starten en verwijderen ({zichtbaar(w)})")
+    # The small-app title bar: "Android apps" at 14 px with the state chip 8 px after it, minimize and close.
+    from PySide6.QtCore import QPoint
+    b = w.titlebar
+    knoppen = b.window_buttons
+    _t = b.title.mapTo(w, QPoint(0, 0))
+    _c = w.chip.mapTo(w, QPoint(0, 0))
+    klopt(isinstance(b, bugos_ui.TitleBar) and b.height() == 38 and not b.line and b.mapTo(w, QPoint(0, 0)) == QPoint(0, 0)
+          and b.title.text() in ("Android-apps", "Android apps") and _t.x() == 14,
+          f"window: its own 38 px title bar with 'Android apps' 14 px in ({b.title.text()!r}, {_t.x()})")
+    klopt(w.chip.parentWidget() is b.left_zone and w.chip.text() and _c.x() == _t.x() + b.title.width() + 8
+          and abs(_c.y() + w.chip.height() / 2 - 19) <= 0.5,
+          f"window: the state chip sits 8 px after the title, centred in the bar ({_c.x()},{_c.y()} {w.chip.text()!r})")
+    klopt(knoppen.buttons() == [knoppen.min, knoppen.close_]
+          and knoppen.mapTo(w, QPoint(0, 0)).x() + knoppen.width() == w.width() - 6,
+          "window: minimize and close, flush right")
     klopt(w.aanuit.text() in ("Android starten", "Start Android"), "venster: de knop zegt 'Android starten'")
     w.fdroid.click()
     klopt(not w.fdroid.isEnabled() and w.balk.isVisible(), "venster: tijdens het werk staan de knoppen stil")

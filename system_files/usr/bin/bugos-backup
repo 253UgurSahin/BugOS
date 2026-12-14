@@ -744,7 +744,7 @@ def kies_in_backup(ouder, bron: Path) -> Path | None:
 
 def venster() -> int:
     from bugos_ui import (
-        K, Banner, Chip, IcoonChip, Knop, SchijfKiezer, Voortgang, label, lijn, maak_app, menu_knop,
+        K, Banner, Chip, IcoonChip, Knop, SchijfKiezer, TitleBar, Voortgang, label, lijn, maak_app,
         pagina, raster, schijf_info, schuifbaar, sectie, start, uitvoeren,
     )
     import re
@@ -934,16 +934,14 @@ def venster() -> int:
             buiten = QVBoxLayout(self)
             buiten.setContentsMargins(0, 0, 0, 0)
             buiten.setSpacing(0)
-            # Top left, as in every own BugOS app: the menu button and the name (step 3). The menu has the restore
-            # actions and erasing the stick, with the same rules as their buttons.
+            # The window's own title bar (design step 11): the ≡ menu and the name, minimize and close, no hairline.
+            # The menu has the restore actions and erasing the stick, with the same rules as their buttons.
             self.menu = QMenu(self)
             self.menu.aboutToShow.connect(self.zet_menu)
-            kop = QHBoxLayout()
-            kop.setContentsMargins(14, 12, 14, 0)
-            kop.setSpacing(6)
-            kop.addWidget(menu_knop(self.menu))
-            kop.addWidget(label(t("Back-up", "Backup"), "appnaam", wrap=False), 1)
-            buiten.addLayout(kop)
+            self.titlebar = TitleBar(line=False, buttons=("min", "close"))
+            self.k_menu = self.titlebar.add_menu(self.menu)
+            self.titlebar.set_title(t("Back-up", "Backup"), gap=6)
+            buiten.addWidget(self.titlebar)
             # Two views: choosing a drive, and (while copying) the busy view of the step 11 design.
             self.views = QStackedWidget()
             self.views.addWidget(schuifbaar(w))

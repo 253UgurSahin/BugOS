@@ -38,8 +38,8 @@ if __name__ == "__main__" and "--eerste-keer" in sys.argv and _al_klaar():
 
 import bugos_ui  # noqa: E402
 from bugos_ui import (  # noqa: E402
-    CONFIG, Banner, Chip, Groep, IcoonChip, Kaart, KeuzeKaart, Knop, SchakelRij, Tegel, achtergrond_beeld, bestaat,
-    draai, label, maak_app, ronde_pixmap, schuifbaar, start, t, uitvoeren,
+    CONFIG, Banner, Chip, Groep, IcoonChip, Kaart, KeuzeKaart, Knop, SchakelRij, Tegel, TitleBar, achtergrond_beeld,
+    bestaat, draai, label, maak_app, ronde_pixmap, schuifbaar, start, t, uitvoeren,
 )
 from bugos_welcome_panel import Keuzerondje, Stappenbalk, WazigVlak  # noqa: E402
 from PySide6.QtCore import QLocale, QProcess, QRectF, QSize, Qt, QThread, QTimer, Signal  # noqa: E402
@@ -874,13 +874,16 @@ class Welkom(WazigVlak):
         self.paginas = [Hallo(), Internet(), Browser(), Uiterlijk(), Updates(), Jij(), Klaar()]
         namen = [t("Welkom", "Welcome"), t("Internet", "Internet"), t("Browser", "Browser"), t("Uiterlijk", "Appearance"),
                  t("Updates", "Updates"), t("Jouw computer", "Your computer"), t("Klaar", "Done")]
-        # On top: dashes that show how far you are (step 10 design), no sidebar any more.
+        # On top: dashes that show how far you are (step 10 design), no sidebar any more. They sit in the middle of
+        # the window's own 38 px title bar, which is see-through over the blurred wallpaper, with only close.
         self.zij = Stappenbalk(namen)
+        self.titlebar = TitleBar(line=False, surface="transparent", buttons=("close",), title_only=True)
+        self.titlebar.set_centre(self.zij)
 
         rechts = QVBoxLayout(self)
-        rechts.setContentsMargins(0, 14, 0, 0)
+        rechts.setContentsMargins(0, 0, 0, 0)
         rechts.setSpacing(0)
-        rechts.addWidget(self.zij)
+        rechts.addWidget(self.titlebar)
         self.stapels = QStackedWidget()
         for p in self.paginas:
             # Centred and not too wide: one question per screen reads best in a narrow column.

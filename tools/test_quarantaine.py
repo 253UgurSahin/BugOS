@@ -382,7 +382,33 @@ venster_mod.venster_app({"internet": False, "bewaar": "", "modus": "venster"},
                         q.Doel("programma", "Venster app", opdracht=["sh"]))
 
 
+def balk(w, tag: str, menu: bool) -> None:
+    """The window's own title bar (design step 12): on top, 38 px, no hairline, minimize and close; with the ≡ at x=8
+    and the name 6 px after it, or (without a menu) the name alone at 14 px."""
+    from PySide6.QtCore import QPoint
+    b = w.titlebar
+    knoppen = [k.objectName() for k in b.window_buttons.buttons()]
+    titel_x = b.title.mapTo(w, QPoint(0, 0)).x()
+    klopt(b.mapTo(w, QPoint(0, 0)) == QPoint(0, 0) and b.width() == w.width() and b.height() == 38 and not b.line
+          and knoppen == ["titlebar_min", "titlebar_close"] and b.title.text() in ("Quarantaine", "Quarantine"),
+          f"{tag}: title bar on top, 38 px, no hairline, minimize and close ({knoppen})")
+    if menu:
+        klopt(b.menu_button is not None and b.menu_button.mapTo(w, QPoint(0, 0)).toTuple() == (8, 6)
+              and titel_x == 42, f"{tag}: ≡ at x=8, 'Quarantine' 6 px after it ({titel_x})")
+    else:
+        klopt(b.menu_button is None and titel_x == 14, f"{tag}: no ≡, the name alone at 14 px ({titel_x})")
+
+
 def stap_weg(w):
+    balk(w, "window", True)
+    from bugos_titlebar import BarButton
+    _start = w.focusWidget()
+    klopt(_start is not None and not isinstance(_start, BarButton) and not w.titlebar.isAncestorOf(_start),
+          f"window: the first focus goes to the content, not to ≡ ({type(_start).__name__ if _start else None})")
+    w.fill_menu()
+    _acties = [a for a in w.menu.actions() if not a.isSeparator()]
+    klopt(len(_acties) == 3 and not _acties[0].isEnabled() and not _acties[1].isEnabled() and _acties[2].isEnabled(),
+          "window: the ≡ menu has View folder and Save log (off before the app ran) and Try another app")
     klopt(w.welke.isVisible() and w.welke.count() == 2, "venster: een bewaarde quarantaine van deze app is te kiezen")
     w.internet.schuif.setChecked(True)
     w.hoofd.click()
@@ -445,6 +471,7 @@ venster_mod.__dict__["start"] = None
 
 def stap_kiezer(w):
     import bugos_ui as _ui
+    balk(w, "picker", False)
     klopt(w.lijst.count() == 1 and not w.knop.isEnabled(), "kiezer: één app in de lijst; eerst kiezen, dan de knop")
     w.zoek.setText("xyz")
     klopt(w.lijst.item(0).isHidden(), "kiezer: zoeken verbergt wat niet past")

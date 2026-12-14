@@ -213,7 +213,7 @@ def cli(args: list[str]) -> int:
 # ================================================================================================ venster ===
 
 def venster(apk: str) -> int:
-    from bugos_ui import Banner, Chip, Kaart, Knop, label, maak_app, t, uitvoeren, vraag_ja
+    from bugos_ui import TITLE_BAR, Banner, Chip, Kaart, Knop, TitleBar, label, maak_app, px, t, uitvoeren, vraag_ja
     from PySide6.QtCore import QProcess, QTimer
     from PySide6.QtWidgets import QApplication, QHBoxLayout, QProgressBar, QVBoxLayout, QWidget
     import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
@@ -226,14 +226,20 @@ def venster(apk: str) -> int:
             self.apk = apk
             self.proces: QProcess | None = None
             self.klus = ""
-            lay = QVBoxLayout(self)
-            lay.setContentsMargins(32, 28, 32, 24)
-            lay.setSpacing(14)
-            kop = QHBoxLayout()
-            kop.addWidget(label(t("Android-apps", "Android apps"), "titel"), 1)
+            column = QVBoxLayout(self)
+            column.setContentsMargins(0, 0, 0, 0)
+            column.setSpacing(0)
+            # The window's own title bar (the small-app pattern): the name at 14 px with the state chip 8 px after
+            # it, minimize and close, no hairline. It replaces the big page title.
+            self.titlebar = TitleBar(line=False, buttons=("min", "close"), title_only=True)
+            self.titlebar.set_title(t("Android-apps", "Android apps"))
             self.chip = Chip("", "grijs")
-            kop.addWidget(self.chip)
-            lay.addLayout(kop)
+            self.titlebar.add_left(self.chip, px(8) - px(TITLE_BAR["gap"]))
+            column.addWidget(self.titlebar)
+            lay = QVBoxLayout()
+            lay.setContentsMargins(32, 12, 32, 24)
+            lay.setSpacing(14)
+            column.addLayout(lay, 1)
             self.uitleg = label("", "sub")
             lay.addWidget(self.uitleg)
             self.grens = Kaart(marge=16, ruimte=6)

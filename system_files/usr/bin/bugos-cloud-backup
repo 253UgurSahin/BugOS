@@ -34,7 +34,7 @@ def maak_venster():
     """The window (a QApplication must exist; the test makes its own)."""
     from bugos_drives import mooie_maat
     from bugos_ui import (
-        Banner, Chip, Groep, Kaart, Knop, Rij, SchakelRij, Voortgang, label, menu_knop, pagina, schuifbaar,
+        TITLE_BAR, Banner, Chip, Groep, Kaart, Knop, Rij, SchakelRij, TitleBar, Voortgang, label, pagina, px, schuifbaar,
         sectie, start,
     )
     from PySide6.QtCore import QProcess, Qt, QUrl
@@ -64,14 +64,14 @@ def maak_venster():
             buiten.setSpacing(0)
             self.menu = QMenu(self)
             self.menu.aboutToShow.connect(self.vul_menu)
-            kop = QHBoxLayout()
-            kop.setContentsMargins(14, 12, 14, 0)
-            kop.setSpacing(8)
-            kop.addWidget(menu_knop(self.menu))
-            kop.addWidget(label(t("Cloud-back-up", "Cloud backup"), "appnaam", wrap=False))
-            kop.addWidget(Chip(t("Bèta", "Beta"), "let_op"))
-            kop.addStretch(1)
-            buiten.addLayout(kop)
+            # The window's own title bar, as Backup's (design step 11): the ≡ menu, the name and the Beta chip,
+            # minimize and close, no hairline.
+            self.titlebar = TitleBar(line=False, buttons=("min", "close"))
+            self.k_menu = self.titlebar.add_menu(self.menu)
+            self.titlebar.set_title(t("Cloud-back-up", "Cloud backup"), gap=6)
+            self.beta = Chip(t("Bèta", "Beta"), "let_op")
+            self.titlebar.add_left(self.beta, px(8) - px(TITLE_BAR["gap"]))   # 8 px after the name
+            buiten.addWidget(self.titlebar)
             w, lay = pagina()
             buiten.addWidget(schuifbaar(w), 1)
             lay.addWidget(label(t("Een kopie van je mappen in OneDrive of Google Drive. In de cloud wordt nooit iets "

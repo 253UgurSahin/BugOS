@@ -286,11 +286,11 @@ TINT = {OK: "groen", LET_OP: "oranje", PROBLEEM: "rood", ONBEKEND: "grijs"}
 
 
 def venster() -> int:
-    from bugos_ui import (K, Knop, app_naam_label, label, lijn_icoon, lijn_pixmap, maak_app, menu_knop, pagina, px,
+    from bugos_ui import (K, Knop, TitleBar, label, lijn_icoon, lijn_pixmap, maak_app, pagina, px, schuifbaar,
                           uitvoeren)
     from PySide6.QtCore import QRectF, QSize, Qt, QThread, QTimer, Signal
     from PySide6.QtGui import QColor, QFont, QPainter, QPen
-    from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea,
+    from PySide6.QtWidgets import (QAbstractSlider, QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton,
                                    QVBoxLayout, QWidget)
 
     class Klusje(QThread):
@@ -447,27 +447,33 @@ def venster() -> int:
             self.chips.setVisible(not open_)
             self.pijl.setPixmap(lijn_icoon("boven" if open_ else "onder", "tekst2", 16, gekozen=None).pixmap(QSize(16, 16)))
 
-    class Hulp(QScrollArea):
+    step = QAbstractSlider.SliderAction
+    SCROLL_KEYS = {Qt.Key.Key_PageUp: step.SliderPageStepSub, Qt.Key.Key_PageDown: step.SliderPageStepAdd,
+                   Qt.Key.Key_Up: step.SliderSingleStepSub, Qt.Key.Key_Down: step.SliderSingleStepAdd}
+
+    class Hulp(QWidget):
         def __init__(self):
             super().__init__()
             self.setObjectName("venster")
             self.setWindowTitle(t("Er werkt iets niet", "Something is not working"))
             self.resize(px(640), px(680))
-            self.setWidgetResizable(True)
-            w, lay = pagina((px(28), px(8), px(28), px(22)), px(12))
-            self.setWidget(w)
+            buiten = QVBoxLayout(self)
+            buiten.setContentsMargins(0, 0, 0, 0)
+            buiten.setSpacing(0)
             self.laatste: list[Uitslag] = []
 
-            # Top: the menu, in the same place as in every BugOS app.
+            # The window's own title bar (design step 10): the ≡ menu and "Help", minimize and close, no hairline.
+            # The page under it scrolls; its big sentence stays the title of the page.
             self.menu = QMenu(self)
             self.menu.addAction(t("Uitslag kopiëren", "Copy results"), self.kopieer)
             self.menu.addAction(t("Opnieuw controleren", "Check again"), self.vul)
-            boven = QHBoxLayout()
-            boven.setContentsMargins(-px(20), 0, 0, 0)
-            boven.addWidget(menu_knop(self.menu))
-            boven.addWidget(app_naam_label())
-            boven.addStretch(1)
-            lay.addLayout(boven)
+            self.titlebar = TitleBar(line=False, buttons=("min", "close"))
+            self.k_menu = self.titlebar.add_menu(self.menu, ink="tekst")
+            self.titlebar.set_title(t("Hulp", "Help"), gap=6)
+            buiten.addWidget(self.titlebar)
+            w, lay = pagina((px(28), px(8), px(28), px(22)), px(12))
+            self.scroll = schuifbaar(w)
+            buiten.addWidget(self.scroll, 1)
 
             # One sentence with a ring: is it going well or not?
             kop_rij = QHBoxLayout()
@@ -621,6 +627,21 @@ def venster() -> int:
                 self.blokken.append(InOrde(goed, onbekend))
             for b in self.blokken:
                 self.groep_plek.addWidget(b)
+
+        def keyPressEvent(self, e) -> None:  # noqa: N802 (Qt name)
+            """PageUp, PageDown, the arrows, Home and End scroll the page, also when nothing in it has the focus
+            (the scroll area itself takes no Tab stop, U481). A key a button in the page ignores comes here too."""
+            bar = self.scroll.verticalScrollBar()
+            if e.modifiers() & ~Qt.KeyboardModifier.KeypadModifier:
+                super().keyPressEvent(e)
+            elif e.key() == Qt.Key.Key_Home:
+                bar.setValue(bar.minimum())
+            elif e.key() == Qt.Key.Key_End:
+                bar.setValue(bar.maximum())
+            elif e.key() in SCROLL_KEYS:
+                bar.triggerAction(SCROLL_KEYS[e.key()])
+            else:
+                super().keyPressEvent(e)
 
         def kopieer(self) -> None:
             QApplication.clipboard().setText(als_tekst(self.laatste))

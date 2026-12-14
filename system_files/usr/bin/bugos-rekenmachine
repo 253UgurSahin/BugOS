@@ -24,7 +24,7 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_rekenmachine as rm  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_ui import CONFIG, K, Segment, label, maak_app, menu_knop, t, uitvoeren  # noqa: E402
+from bugos_ui import CONFIG, K, Segment, TitleBar, label, maak_app, t, uitvoeren  # noqa: E402
 from PySide6.QtCore import QLocale, QPointF, QRectF, QSize, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QKeySequence, QLinearGradient, QPainter, QPen  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel,  # noqa: E402
@@ -311,20 +311,18 @@ class Rekenmachine(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
 
-        # Top: the menu (same place in every BugOS app) and Standard or Scientific in the middle.
-        boven = QHBoxLayout()
-        boven.setContentsMargins(8, 6, 8, 0)
+        # Top: the window's own title bar (design step 9): the ≡ menu, Standard or Scientific in the middle, minimize
+        # and close (a small tool: no maximize), no hairline. The segment is centred between ≡ and the window
+        # buttons, as on the canvas, not on the window.
         self.menu = self._maak_menu()
-        self.k_menu = menu_knop(self.menu)
-        boven.addWidget(self.k_menu)
-        boven.addStretch(1)
+        self.titlebar = TitleBar(line=False, buttons=("min", "close"), centre="between")
+        self.k_menu = self.titlebar.add_menu(self.menu, ink="tekst")
         self.soort = Segment([t("Standaard", "Standard"), t("Wetenschap", "Scientific")],
                              1 if self.inst["wetenschappelijk"] else 0, t("Soort rekenmachine", "Calculator mode"))
+        self.soort.setProperty("titlebar", True)
         self.soort.gekozen.connect(lambda i: self.zet_wetenschappelijk(i == 1))
-        boven.addWidget(self.soort)
-        boven.addStretch(1)
-        boven.addSpacing(self.k_menu.sizeHint().width())
-        lay.addLayout(boven)
+        self.titlebar.set_segment(self.soort)
+        lay.addWidget(self.titlebar)
 
         # The strip with earlier sums.
         self.strook = Strook(self.geschiedenis, self.getal)
@@ -482,11 +480,22 @@ class Rekenmachine(QWidget):
             QFrame#segment[klein="true"] QPushButton {{ min-height: 20px; max-height: 20px; padding: 0 8px; font-size: 11px;
                 letter-spacing: 0.4px; }}
             QFrame#wetlijn {{ background: {K['rand']}; margin: 8px 0; }}
+            QFrame#segment[titlebar="true"] QPushButton {{ min-height: {bugos_ui.px(22)}px; max-height: {bugos_ui.px(22)}px;
+                padding: 0 10px; }}
         """)
         for k in self.knoppen.values():
             k.update()
         if hasattr(self, "groot"):
             self.groot._pas()
+        if hasattr(self, "titlebar"):
+            self.fit_title_bar()
+
+    def fit_title_bar(self) -> None:
+        """Never narrower than the title bar needs: the segment ('Wetenschap' in Dutch, large letters) stays whole.
+        The window's own minimum of 300 px wins over the bar's in its layout, so set the larger of the two here."""
+        self.titlebar.ensurePolished()
+        self.soort.ensurePolished()
+        self.setMinimumWidth(max(bugos_ui.px(300), self.titlebar.minimumSizeHint().width()))
 
     # --------------------------------------------------------------------------------------------- standen
     def zet_wetenschappelijk(self, aan: bool, bewaar: bool = True) -> None:

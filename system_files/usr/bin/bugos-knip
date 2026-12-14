@@ -23,7 +23,7 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 import bugos_knip as kn  # noqa: E402
 import bugos_rustig as rustig  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_ui import K, StreepKnop, kleur, lijn_icoon, maak_app, px, start, t  # noqa: E402
+from bugos_ui import K, StreepKnop, TitleBar, kleur, lijn_icoon, maak_app, px, start, t  # noqa: E402
 from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer, QUrl  # noqa: E402
 from PySide6.QtGui import (QColor, QDesktopServices, QGuiApplication, QIcon, QImage, QKeySequence, QPainter,  # noqa: E402
                            QPainterPath, QPen, QShortcut)
@@ -52,9 +52,11 @@ def bewerker_stijl() -> str:
     lijn = rustig.lijn_kleur()
     return rustig.stijl() + f"""
 QWidget#bewerker {{ background: {rustig.achter()}; }}
-QFrame#werkbalk {{ background: {rustig.achter()}; border: none; }}
+QPushButton#tekstknop[rol="opslaanals"] {{ padding: 0 {px(10)}px; font-size: {px(12.5)}px; color: {K['tekst']}; }}
 QPushButton#keus, QPushButton#rond {{ background: transparent; border: none; border-radius: {px(8)}px;
-    padding: 0; min-height: 0; }}
+    padding: 0; min-height: {px(30)}px; max-height: {px(30)}px; }}
+QPushButton#keus {{ min-width: {px(34)}px; max-width: {px(34)}px; }}
+QPushButton#rond {{ min-width: {px(30)}px; max-width: {px(30)}px; }}
 QPushButton#keus:hover, QPushButton#rond:hover {{ background: {K['knop']}; }}
 QPushButton#keus:checked {{ background: {K['knop_hover'] if bugos_ui.DONKER else K['knop']}; }}
 QPushButton#keus[ring="true"], QPushButton#rond[ring="true"] {{ border: 2px solid {K['accent']}; }}
@@ -577,12 +579,18 @@ class Bewerker(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
 
-        werk = QFrame()
-        werk.setObjectName("werkbalk")
-        werk.setFixedHeight(px(44))
-        wl = QHBoxLayout(werk)
-        wl.setContentsMargins(px(10), 0, px(12), 0)
-        wl.setSpacing(px(4))
+        # The window's own title bar, 44 px as a tool's (design step 12): the red 'New' pill on the left, the tools,
+        # colours and undo/redo in the middle, 'Save as…' and close on the right. No hairline. The middle group is
+        # centred in the room between 'New' and 'Save as…' (the canvas' flex-grow middle), and the bar's minimum
+        # width keeps the window wide enough for all of it.
+        self.titlebar = TitleBar(tool=True, line=False, buttons=("close",), centre="between")
+        self.titlebar.pad_left = px(10)
+        centre = QWidget()
+        centre.setObjectName("knip_tools")
+        centre.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)   # the group never shrinks
+        wl = QHBoxLayout(centre)
+        wl.setContentsMargins(0, 0, 0, 0)
+        wl.setSpacing(px(2))
         # The red 'New': now, or (▾) with a delay, to open a menu or a tooltip first (like Windows).
         pil = QFrame()
         pil.setObjectName("nieuwpil")
@@ -615,8 +623,7 @@ class Bewerker(QWidget):
         self.later.clicked.connect(lambda _c=False: menu.exec(pil.mapToGlobal(pil.rect().bottomLeft())))
         pl.addWidget(self.later)
         pil.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        wl.addWidget(pil)
-        wl.addStretch(1)
+        self.titlebar.add_left(pil)
         # In the middle: the tools, the colours, undo and redo.
         self.gereedschap: dict[str, QPushButton] = {}
         for naam, icoon, tekst in (("pen", "potlood", t("Pen", "Pen")),
@@ -636,9 +643,9 @@ class Bewerker(QWidget):
             k.clicked.connect(lambda _c=False, n=naam: self.kies_gereedschap(n))
             self.gereedschap[naam] = k
             wl.addWidget(k)
-        wl.addSpacing(px(6))
+        wl.addSpacing(px(8))
         wl.addWidget(streepje())
-        wl.addSpacing(px(6))
+        wl.addSpacing(px(8))
         self.kleur_knoppen: list[QPushButton] = []
         for kl in PEN_KLEUREN:
             k = QPushButton()
@@ -652,30 +659,33 @@ class Bewerker(QWidget):
             # On dark, the black dot gets a thin grey outline, or it would vanish into the bar.
             omlijn = (f"1px solid {K['tekst3']}" if bugos_ui.DONKER and QColor(kl).lightness() < 60 else "none")
             k.setStyleSheet(
+                # min-width and min-height (the box inside margin and border) keep the dot at 24x24: 0 would let a
+                # narrow window squeeze the four dots into one sliver.
                 f"QPushButton {{ background: {kl}; border: {omlijn}; margin: {px(4)}px; "
-                f"border-radius: {px(8)}px; min-height: 0; min-width: 0; padding: 0; }}"
+                f"border-radius: {px(8)}px; min-height: {px(16)}px; min-width: {px(16)}px; padding: 0; }}"
                 f"QPushButton:checked {{ margin: 0; border: {px(2)}px solid {kl}; border-radius: {px(12)}px; "
+                f"min-height: {px(20)}px; min-width: {px(20)}px; "
                 f"background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, stop:0 {kl}, "
                 f"stop:0.74 {kl}, stop:0.78 {rustig.achter()}, stop:1 {rustig.achter()}); }}"
                 f"QPushButton:disabled {{ background: {K['knop_hover']}; }}")
             k.clicked.connect(lambda _c=False, c=kl: self.kies_kleur(c))
             self.kleur_knoppen.append(k)
             wl.addWidget(k)
-        wl.addSpacing(px(6))
+        wl.addSpacing(px(8))
         wl.addWidget(streepje())
-        wl.addSpacing(px(6))
+        wl.addSpacing(px(8))
         self.knop_ongedaan = ikoonknop("ongedaan", t("Ongedaan maken (Ctrl+Z)", "Undo (Ctrl+Z)"), self.doek.ongedaan)
         self.knop_opnieuw = ikoonknop("opnieuw", t("Opnieuw (Ctrl+Y)", "Redo (Ctrl+Y)"), self.doek.opnieuw)
         wl.addWidget(self.knop_ongedaan)
         wl.addWidget(self.knop_opnieuw)
-        wl.addStretch(1)
+        self.titlebar.set_centre(centre)
         # On the right, as text: 'Save as…' (copying happens by itself; Ctrl+C copies again).
         opslaan = rustig.tekst_knop(t("Opslaan als…", "Save as…"), t("Ergens anders bewaren (Ctrl+S)",
                                                                     "Save somewhere else (Ctrl+S)"))
         opslaan.setProperty("rol", "opslaanals")
         opslaan.clicked.connect(self.opslaan_als)
-        wl.addWidget(opslaan)
-        lay.addWidget(werk)
+        self.titlebar.right_layout.addWidget(opslaan)
+        lay.addWidget(self.titlebar)
         lay.addWidget(self.doek, 1)
 
         # 'Copied' as the small black label at the bottom of the snip, with 'Open folder' in it.
