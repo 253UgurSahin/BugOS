@@ -257,15 +257,21 @@ def vul_balk_kruimels(lay: QHBoxLayout, delen: list[tuple[str, Path]], ga_naar, 
             delen[1] = ("…", delen[2][1].parent)
         else:
             delen = delen[:1] + [("…", delen[1][1])] + delen[2:]
+    # A very narrow window: when even 'first / … / last' leaves the last name less than px(60) (and less than it
+    # needs), only the last stays.
+    while len(delen) > 1 and (ruimte - sum(min(breed(n, False), kort) + pad for n, _d in delen[:-1])
+                              - streep * (len(delen) - 1) - pad - 2 * len(delen)) < min(px(60),
+                                                                                         breed(delen[-1][0], True)):
+        delen = delen[-1:]
     from bugos_titlebar import bar_font, TEXT_SCALE
     vorige: TitleCrumb | None = None
     for i, (naam, doel) in enumerate(delen):
         laatste = i == len(delen) - 1
         if vorige is not None:
             lay.addWidget(CrumbSlash(vorige.overshoot()))
-        if laatste:   # the last one gets what is left
+        if laatste:   # the last one gets what is left (less 1 px per piece: each widget rounds its width up)
             maxw = max(ruimte - sum(min(breed(n, False), kort) + pad for n, _d in delen[:-1])
-                       - streep * (len(delen) - 1) - pad, px(60))
+                       - streep * (len(delen) - 1) - pad - 2 * len(delen), px(30))
         else:
             maxw = kort
         from bugos_ui import TITLE_BAR
@@ -635,10 +641,20 @@ class Navigeren:
 
     def pad_ruimte(self) -> int:
         """How wide the path in the title bar may be: from its start up to 8 px before the search field, minus the
-        room to click next to it (PadVak); never less than px(200)."""
+        room to click next to it (PadVak) and the spacing the bar keeps after it for the (hidden) path field and
+        title. vul_balk_kruimels shortens the names to fit."""
         zone = self.titlebar.left_zone
-        x = self.pad_vak.x() if self.pad_vak.x() > 0 else zone.layout().contentsRect().x() + px(68)
-        return max(zone.width() - x - px(24), px(200))
+        lay = zone.layout()
+        x = self.pad_vak.x() if self.pad_vak.x() > 0 else lay.contentsRect().x() + px(68)
+        na = 0
+        voorbij = False
+        for i in range(lay.count()):
+            item = lay.itemAt(i)
+            if item.widget() is self.pad_vak:
+                voorbij = True
+            elif voorbij and item.spacerItem() is not None:
+                na += item.spacerItem().sizeHint().width()
+        return max(zone.width() - x - na - px(24), px(40))
 
     def bouw_pad(self) -> None:
         while self.pad_lay.count():
