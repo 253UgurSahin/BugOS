@@ -103,6 +103,7 @@ LaagVenster {
                 item.startIds = Qt.binding(() => paneel.r.startIds)
                 item.pinToStart.connect((id, pin) => paneel.r.pinToStart(id, pin))
                 item.reordered.connect(order => paneel.r.saveTaskbarOrder(order))
+                item.appUsed.connect(() => paneel.r.sluitAlles())
                 // Hover: a window preview for an app with windows, the app's name for a pinned app without.
                 item.previewRequest.connect((preview, x, source) =>
                     paneel.r.windowPreview.request(preview, paneel.plekVan(item, x), paneel.screen, source, item))

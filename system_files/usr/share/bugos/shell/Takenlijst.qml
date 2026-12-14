@@ -36,6 +36,7 @@ Row {
     signal vastzetten(string url, bool aan)
     signal pinToStart(string desktopId, bool pin)
     signal reordered(var launchers)          // the pinned apps in their new order, after a drag
+    signal appUsed()                         // a left or middle click opened, raised or minimized an app
     // Hover. x: the middle of the button, in this list's coordinates; source: the button.
     signal previewRequest(var preview, real x, var source)   // preview: { appName, icon, windows }; null: mouse left
     signal previewUpdate(var preview, real x)                // the shown preview changed (null: its app is gone)
@@ -256,7 +257,10 @@ Row {
                 const index = taken.makeModelIndex(knop.index)
                 if (mouse.button === Qt.RightButton) {
                     lijst.openMenu(knop, index)
-                } else if (mouse.button === Qt.MiddleButton || knop.model.IsLauncher) {
+                    return
+                }
+                lijst.appUsed()   // an open Start or other menu closes, like Windows
+                if (mouse.button === Qt.MiddleButton || knop.model.IsLauncher) {
                     taken.requestNewInstance(index)
                 } else if (knop.activeOnPress) {
                     // The app you were working in: minimize it, like Windows (a second click brings it back).

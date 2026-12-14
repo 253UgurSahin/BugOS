@@ -358,6 +358,7 @@ import "{QUrl.fromLocalFile(str(SHELL)).toString()}"
 Window {{
     width: 600; height: 56; visible: true
     property var menus: []
+    property int appUses: 0
     property var reorders: []
     property var startPins: []
     property var taskbarPins: []
@@ -388,6 +389,7 @@ Window {{
         startIds: ["browser.desktop"]
         onMenuVraag: (rows, x, back) => {{ menus.push({{ rows: rows, back: back }}) }}
         onReordered: order => {{ reorders.push(order) }}
+        onAppUsed: appUses++
         onPinToStart: (id, pin) => {{ startPins.push(id + ":" + pin) }}
         onVastzetten: (url, pin) => {{ taskbarPins.push(url + ":" + pin) }}
         // Wired as in Paneel.qml.
@@ -481,6 +483,8 @@ click(2, Qt.MouseButton.MiddleButton)
 check(model.calls == ["new:files", "minimize:browser", "activate:terminal", "new:store"],
       "click: start a pinned app, minimize the active window, activate another; middle click: new window "
       f"({model.calls})")
+check(win.property("appUses") == 4,
+      f"every left or middle click on an app tells the shell, which closes an open Start menu ({win.property('appUses')})")
 
 # Clicking the taskbar gives it keyboard focus, so KWin makes the window inactive before the click arrives. The
 # button of the window that was active last still minimizes it; the next click brings it back (2026-12-13).
