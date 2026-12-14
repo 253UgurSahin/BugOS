@@ -779,12 +779,9 @@ class Fotos(QWidget):
         self.beeld.update()
 
     def _balk_kleur(self) -> None:
-        """The title bar over a photo in a dark theme: one step up from the stage, halfway between achter and vlak (the
-        canvas: #111216 over the stage). Otherwise, and in a light theme, the bar of every app (achter)."""
-        kleur = "achter"
-        if bugos_ui.DONKER and self.pad is not None:
-            a, v = QColor(K["achter"]), QColor(K["vlak"])
-            kleur = QColor((a.red() + v.red()) // 2, (a.green() + v.green()) // 2, (a.blue() + v.blue()) // 2).name()
+        """The title bar over a photo in a dark theme: one step up from the stage, the colour of a surface (vlak; the
+        canvas has a shade between achter and vlak there). Otherwise, and in a light theme, the bar of every app (achter)."""
+        kleur = "vlak" if bugos_ui.DONKER and self.pad is not None else "achter"
         if kleur != self.boven.surface:
             self.boven.surface = kleur
             self.boven.update()
