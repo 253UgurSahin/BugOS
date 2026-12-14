@@ -174,6 +174,31 @@ w.activateWindow()
 from PySide6.QtTest import QTest  # noqa: E402
 
 QTest.qWaitForWindowActive(w, 2000)
+
+# The window's own title bar (design step 10): ≡ + "Winkel" in a 232 px zone, the 400x28 pill search field truly
+# centred, minimize, maximize and close, a hairline; no old menu row in the sidebar and no search row in the page.
+import bugos_titlebar  # noqa: E402
+from PySide6.QtCore import QPoint as _QP  # noqa: E402
+from PySide6.QtWidgets import QWidget as _QW  # noqa: E402
+
+
+def _plek(x) -> tuple:
+    p = x.mapTo(w, _QP(0, 0))
+    return p.x(), p.y(), x.width(), x.height()
+
+
+_bar = w.titlebar
+klopt(isinstance(_bar, bugos_titlebar.TitleBar) and _plek(_bar) == (0, 0, w.width(), 39) and _bar.line
+      and _plek(w.k_menu) == (8, 6, 28, 26) and w.k_menu.menu_ is w.menu and _bar.title.text() == "Winkel"
+      and _plek(_bar.title)[0] == 44 and _bar.left_zone.width() == 232,
+      f"title bar: 38 px + hairline, ≡ at x=8 opens the Store menu, 'Winkel' at x=44 ({_plek(_bar)})")
+_zp = _plek(w.zoek)
+klopt(w.zoek is _bar.search and w.zoek.pill and _zp[1:] == (5, 400, 28) and abs(_zp[0] + 200 - w.width() / 2) <= 0.5,
+      f"title bar: the pill search field 400x28 in the middle of the window ({_zp})")
+_oud = [x.objectName() or type(x).__name__ for x in w.findChildren(_QW) if x.isVisible()
+        and (x.objectName() in ("appmenu", "statusregel") or x.property("rol") == "appnaam")]
+klopt(len(_bar.window_buttons.buttons()) == 3 and not _oud and _plek(w.zij)[1] == 39,
+      f"title bar: the window buttons; no old ≡ and name in the sidebar, the sidebar under the bar ({_oud})")
 w.tweede_start(["appstream://org.mozilla.firefox"])
 klopt(w.stapel.currentIndex() == 0 and w.zoek.text() == "Firefox",
       f"1: een app uit de BugOS-selectie: de lijst met die app ({w.zoek.text()!r})")

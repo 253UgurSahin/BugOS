@@ -199,6 +199,12 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
       the menu starts with the app's name, not the file name; hover it: the preview card shows the icon and the title.
       A window with a generic (Wayland) icon: the KWin debug console (`qdbus6 org.kde.KWin /KWin
       org.kde.KWin.showDebugConsole`) shows its desktop file name, which must match a file in /usr/share/applications
+- [ ] **The BugOS title bar (Settings first)**, once the BugOS window decoration (`org.bugos.decoration`) is active:
+      Settings has one 38 px bar with Back, the title, the search field and minimize, maximize and close, and no
+      KWin bar above it. Drag the bar: the window moves; double-click it: it maximizes and back. Right-click empty
+      bar space near the close button: KWin's window menu opens. **Known limit:** today it opens at the window's
+      top-left corner, not under the pointer; note where it opens, and check again once the decoration opens it at
+      the pointer (phase 2). Under Aurorae (as shipped today) the bar shows without window buttons under KWin's bar
 - [ ] **The focus ring is only for the keyboard**: open Cloud backup, Videos, Settings and a question from BugOS. No
       button has a red ring when the window opens. Press Tab: the red 2 px ring appears and moves with Tab and
       Shift+Tab. Click a button: the ring goes away. A text field still shows its red edge while you type in it.

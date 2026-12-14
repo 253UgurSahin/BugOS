@@ -1,0 +1,840 @@
+#!/usr/bin/env python3
+"""Test of the BugOS title bar (bugos_titlebar: TitleBar, WindowButtons, TitleSearch, TitleTabBar), design step 2.
+
+Everything runs offscreen, without KWin or D-Bus: QWindow.startSystemMove and show_window_menu are replaced, and the
+painted pixels of grabbed widgets are compared with the palette in bugos_ui.py. Each run is a child process (one
+theme, scale and language each), so a theme, a scale factor or BUGOS_TITLEBAR never leaks into the next run:
+
+  - light, dark and true black at 100 %, dark at 200 %, light at 150 % (a fractional scale), English and Dutch;
+  - BUGOS_TITLEBAR=kwin: another title bar is active, so the window buttons are hidden;
+  - Settings, the first app on the bar (design step 7), in light, dark and true black.
+
+Checked:
+  - sizes: 38 px (44 for tools) plus a 1 px rand hairline when line=True, 28x26 menu and back buttons at x=8, 32x26
+    window buttons flush right at width-6 in the order minimize, maximize, close, all 6 px from the top;
+  - the centre zone is truly centred on the window, also when one side is wider, and with side_width;
+  - the title: 12.5 px (painted with a scaled font: Qt rounds font pixel sizes), weight 500, and the painted text is
+    as wide as the metrics say; dimmed (tekst3) when the window is not active;
+  - glyphs: crisp straight strokes (one fully inked pixel row for the minimize line), the maximize glyph flips to
+    restore with the window state;
+  - hover, pressed and close states through the painted pixels (knop_hover, knop_druk, knop_hoofd with a white glyph);
+  - drag: a press alone never moves the window, a move past the drag distance calls startSystemMove exactly once;
+    double-click toggles maximize (not for a fixed-size window); right-click opens the window menu; the buttons
+    minimize, maximize and close the window;
+  - keyboard: the window buttons never take the focus; ≡ and Back are reachable with Tab; no focus ring at the start;
+  - accessible names in English and Dutch;
+  - live theme switching (light -> dark -> true black -> light) repaints the bar in the new colours;
+  - full screen hides the bar; the overlay bar is see-through, hides after 2 s and comes back on pointer movement;
+  - the title's baseline at 100 %, 150 % and 200 % (y=23 at 100 %, never lower and within 0.5 px above it);
+  - the search field one step below the bar (knop in light, vlak in dark), 2 px accent border with focus, typed
+    text as wide as 12.5 px text;
+  - tabs: 26 px high, the first tile at x=40 and tiles 4 px apart, every name whole (no '…'), the open tab on knop,
+    the unsaved dot in the accent colour, the '+' of add_new_tab 4 px after the last tab, empty space moves the
+    window;
+  - Venster(titlebar=True) keeps the app_menu and k_menu aliases (menu=True puts the ≡ in the bar);
+  - own_title_bar_active(): only with the BugOS decoration in kwinrc AND the app on /usr/share/bugos/own-title-bar
+    (the user's kwinrc before the system one), so under today's Aurorae no window gets two sets of buttons;
+  - the list: every id has a .desktop file and its program uses the title bar.
+
+Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_titlebar.py
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SYSTEM = ROOT / "system_files"
+PYTHON = SYSTEM / "usr" / "lib" / "bugos" / "python"
+LIST = SYSTEM / "usr" / "share" / "bugos" / "own-title-bar"
+
+failures = 0
+
+
+def check(condition: bool, what: str) -> None:
+    global failures
+    print(("OK    " if condition else "FAIL  ") + what, flush=True)
+    if not condition:
+        failures += 1
+
+
+# =============================================================================== child: one theme, scale, language ===
+
+def child(theme: str, scale: str, lang: str) -> int:
+    sys.path.insert(0, str(PYTHON))
+    sys.dont_write_bytecode = True
+    from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+    from PySide6.QtGui import QColor, QContextMenuEvent, QCursor, QFontMetricsF, QImage, QMouseEvent, QWindow
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMenu, QVBoxLayout, QWidget
+
+    import bugos_titlebar as tb
+    import bugos_ui
+    from bugos_ui import K, TITLE_BAR, TitleBar
+
+    app = bugos_ui.maak_app("bugos-settings", "bugos-settings", ["bugos-settings"])
+    tag = f"[{theme} {scale}x {lang}]"
+    kwin = os.environ.get("BUGOS_TITLEBAR") == "kwin"
+
+    # ------------------------------------------------------------------------------------------ helpers ---
+    def wait(ms: int = 30) -> None:
+        QTest.qWait(ms)
+
+    def image(w: QWidget):
+        pm = w.grab()
+        return pm.toImage(), pm.devicePixelRatio()
+
+    def pixel(img, dpr, x: float, y: float) -> QColor:
+        return img.pixelColor(int(x * dpr), int(y * dpr))
+
+    def near(c: QColor, d: QColor | str, tol: int = 6) -> bool:
+        d = QColor(K.get(d, d)) if isinstance(d, str) else d
+        return abs(c.red() - d.red()) <= tol and abs(c.green() - d.green()) <= tol and abs(c.blue() - d.blue()) <= tol
+
+    def hexs(c: QColor) -> str:
+        return c.name().upper()
+
+    def ink_rows(img, dpr, x0, y0, w, h, bg: QColor, tol: int = 40) -> dict[int, int]:
+        """{device row: number of inked pixels} in a logical rect."""
+        rows = {}
+        for y in range(int(y0 * dpr), int((y0 + h) * dpr)):
+            n = 0
+            for x in range(int(x0 * dpr), int((x0 + w) * dpr)):
+                c = img.pixelColor(x, y)
+                if abs(c.red() - bg.red()) + abs(c.green() - bg.green()) + abs(c.blue() - bg.blue()) > tol:
+                    n += 1
+            if n:
+                rows[y] = n
+        return rows
+
+    def make_window(**kw) -> tuple[QWidget, TitleBar, QLineEdit]:
+        w = QWidget()
+        w.setObjectName("venster")
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        bar = TitleBar(**kw)
+        lay.addWidget(bar)
+        inhoud = QLineEdit()
+        inhoud.setObjectName("content")
+        lay.addWidget(inhoud)
+        lay.addStretch(1)
+        w.resize(1000, 300)
+        return w, bar, inhoud
+
+    def show(w: QWidget) -> None:
+        w.show()
+        w.activateWindow()
+        wait(60)
+
+    def mouse(widget: QWidget, kind, pos: QPointF, button=Qt.MouseButton.LeftButton,
+              buttons=Qt.MouseButton.LeftButton) -> None:
+        e = QMouseEvent(kind, pos, widget.mapToGlobal(pos.toPoint()).toPointF(), button, buttons,
+                        Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(widget, e)
+
+    def at(fn, top: QWidget, button, mod, pos: QPoint) -> None:
+        """QTest sends a mouse event to the widget it is given, not to the child under the pointer: find that first."""
+        target = top.childAt(pos) or top
+        fn(target, button, mod, target.mapFrom(top, pos))
+
+    # Replace what needs KWin.
+    moves = []
+    QWindow.startSystemMove = lambda self: moves.append(self) or True
+    menus = []
+    tb.show_window_menu = lambda bar=None: menus.append(bar)
+
+    # ------------------------------------------------------------------------------------ the main window ---
+    w, bar, content = make_window()
+    menu = QMenu(w)
+    menu.addAction("Item")
+    k_menu = bar.add_menu(menu)
+    bar.set_title("notities.txt")
+    search = bar.set_search("Zoek een instelling", 340)
+    k_action = bar.add_action("plus", "New", checkable=True)
+    show(w)
+    W = w.width()
+    H = TITLE_BAR["height"]
+
+    check(bar.height() == H + 1 and bar.bar_height == H, f"{tag} bar is 38 px plus a 1 px hairline ({bar.height()})")
+    check(bar.mapTo(w, QPoint(0, 0)) == QPoint(0, 0) and bar.width() == W, f"{tag} bar starts at 0,0, full width")
+    mpos = k_menu.mapTo(w, QPoint(0, 0))
+    check((mpos.x(), mpos.y(), k_menu.width(), k_menu.height()) == (8, 6, 28, 26),
+          f"{tag} ≡ is 28x26 at x=8, y=6 ({mpos.x()},{mpos.y()} {k_menu.width()}x{k_menu.height()})")
+    knoppen = bar.window_buttons.buttons()
+    if kwin:
+        check(bar.window_buttons.isHidden() and not bar.window_buttons.isVisible(),
+              f"{tag} BUGOS_TITLEBAR=kwin: another title bar has the window buttons, ours are hidden")
+        check(not tb.own_title_bar_active(), f"{tag} own_title_bar_active() is False with BUGOS_TITLEBAR=kwin")
+    else:
+        rects = [(k.mapTo(w, QPoint(0, 0)).x(), k.mapTo(w, QPoint(0, 0)).y(), k.width(), k.height()) for k in knoppen]
+        check([k.property("window_button") for k in knoppen] == ["min", "max", "close"]
+              and rects[0][0] < rects[1][0] < rects[2][0],
+              f"{tag} window buttons in Windows order: minimize, maximize, close")
+        check(all(r[2:] == (32, 26) and r[1] == 6 for r in rects) and rects[2][0] + 32 == W - 6
+              and rects[1][0] + 32 == rects[2][0] and rects[0][0] + 32 == rects[1][0],
+              f"{tag} window buttons 32x26, 6 px from the top, side by side, flush right at width-6 ({rects})")
+        apos = k_action.mapTo(w, QPoint(0, 0)).x()
+        check(rects[0][0] - (apos + 32) == TITLE_BAR["gap_before_window_buttons"],
+              f"{tag} 12 px between the action buttons and the window buttons ({rects[0][0] - apos - 32})")
+    spos = search.mapTo(w, QPoint(0, 0))
+    check(abs(spos.x() + search.width() / 2 - W / 2) <= 0.5 and search.size().toTuple() == (340, 26) and spos.y() == 6,
+          f"{tag} search 340x26 truly centred on the window (centre {spos.x() + search.width() / 2}, window {W / 2})")
+    veld = "vlak" if bugos_ui.DONKER else "knop"
+    img, dpr = image(search)
+    check(near(pixel(img, dpr, 300, 13), veld, 2) and near(pixel(img, dpr, 300, 0), "rand", 3),
+          f"{tag} the search field is {veld} ({hexs(pixel(img, dpr, 300, 13))}), one step below the bar, with a rand "
+          f"border ({hexs(pixel(img, dpr, 300, 0))})")
+    getypt = QFontMetricsF(search.font()).horizontalAdvance("Bluetooth")
+    check(abs(getypt - tb.text_width("Bluetooth", 400)) <= 0.5 and search.font().weight() == 400,
+          f"{tag} typed text is as wide as 12.5 px text, like the hint ({getypt:.2f} vs "
+          f"{tb.text_width('Bluetooth', 400):.2f})")
+
+    # Title: size, weight, painted width.
+    title = bar.title
+    f = tb.bar_font()
+    check(abs(tb.text_px() - 12.5) < 1e-9 and f.pixelSize() == round(12.5 * tb.TEXT_SCALE) and f.weight() == 500,
+          f"{tag} title 12.5 px (painted from {f.pixelSize()} px / {tb.TEXT_SCALE}), weight {f.weight()}")
+    img, dpr = image(bar)
+    bgc = bar.bar_colour()
+    tpos = title.mapTo(bar, QPoint(0, 0))
+    cols = [x for x in range(int(tpos.x() * dpr), int((tpos.x() + title.width()) * dpr))
+            if any(abs(img.pixelColor(x, y).lightness() - bgc.lightness()) > 40
+                   for y in range(int(8 * dpr), int(30 * dpr)))]
+    breed = (cols[-1] - cols[0] + 1) / dpr if cols else 0
+    check(cols and abs(breed - tb.text_width("notities.txt")) <= 1.6,
+          f"{tag} painted title is {breed:.1f} px wide, the 12.5 px metrics say {tb.text_width('notities.txt'):.1f}")
+    check(tpos.x() == 8 + 28 + 8, f"{tag} title starts 8 px after the ≡ ({tpos.x()})")
+
+    # The title's vertical place at 100, 150 and 200 %, whatever QT_SCALE_FACTOR this run has: a title 'I' rendered
+    # into images of each device pixel ratio. Its rows that are at least half inked give the cap top and the baseline.
+    proef = tb.TitleLabel("I")
+    proef.resize(40, H)
+
+    def title_ink(ratio: float) -> tuple[float, float]:
+        beeld = QImage(math.ceil(40 * ratio), math.ceil(H * ratio), QImage.Format.Format_ARGB32)
+        beeld.setDevicePixelRatio(ratio)
+        beeld.fill(bgc)
+        proef.render(beeld)
+        kleur = proef.colour()
+        half = (abs(kleur.red() - bgc.red()) + abs(kleur.green() - bgc.green()) + abs(kleur.blue() - bgc.blue())) // 2
+        rijen = sorted(ink_rows(beeld, ratio, 0, 0, 40, H, bgc, half))
+        return (rijen[0] / ratio, (rijen[-1] + 1) / ratio) if rijen else (0.0, 0.0)
+
+    inkt = {r: title_ink(r) for r in (1.0, 1.5, 2.0)}
+    check(inkt[1.0][1] == 23, f"{tag} at 100 % the title's baseline is at y=23, as Chromium draws the canvas "
+                              f"({inkt[1.0][1]})")
+    for r in (1.5, 2.0):
+        boven, onder = inkt[r][0] - inkt[1.0][0], inkt[r][1] - inkt[1.0][1]
+        # The baseline lies on a device pixel; the cap top is measured to the nearest half-inked device row.
+        check(-0.5 - 1e-6 <= onder <= 1e-6 and abs(boven) <= 0.5 + 0.5 / r + 1e-6,
+              f"{tag} at {r:g}x the title is never lower than at 100 % and within 0.5 px of it, like the canvas at "
+              f"that scale (cap top {boven:+.2f}, baseline {onder:+.2f})")
+    donkerste = min((img.pixelColor(x, y) for x in cols for y in range(int(8 * dpr), int(30 * dpr))),
+                    key=lambda c: abs(c.lightness() - bgc.lightness()) * -1) if cols else QColor()
+    check(near(donkerste, "tekst", 12), f"{tag} active title in tekst ({hexs(donkerste)} vs {K['tekst']})")
+
+    # Hairline and background.
+    check(near(pixel(img, dpr, W / 2, H), "rand", 2) and near(pixel(img, dpr, 300, H - 1), bgc, 2)
+          and near(pixel(img, dpr, 300, 2), "achter", 2),
+          f"{tag} bar in achter ({hexs(pixel(img, dpr, 300, 2))}) with a rand hairline at y=38 "
+          f"({hexs(pixel(img, dpr, W / 2, H))})")
+    w2, bar2, _c2 = make_window(line=False)
+    show(w2)
+    check(bar2.height() == H, f"{tag} line=False: no hairline, 38 px ({bar2.height()})")
+    w3, bar3, _c3 = make_window(tool=True)
+    show(w3)
+    check(bar3.height() == TITLE_BAR["tool_height"] + 1, f"{tag} tool=True: 44 px ({bar3.height() - 1})")
+    for x in (w2, w3):
+        x.close()
+    w.activateWindow()
+    wait(40)
+
+    # Truly centred, also with a wide left side or a fixed side width.
+    w4, bar4, _c4 = make_window(side_width=232)
+    bar4.add_back(lambda: None)
+    bar4.set_title("Instellingen")
+    s4 = bar4.set_search("Zoek", 340)
+    show(w4)
+    l4 = bar4.left_zone.geometry()
+    p4 = s4.mapTo(w4, QPoint(0, 0))
+    check(l4.x() == 8 and l4.width() == 232 and abs(p4.x() + 170 - w4.width() / 2) <= 0.5,
+          f"{tag} side_width=232: left zone 8..240, the search still centred ({p4.x() + 170} vs {w4.width() / 2})")
+    bar4.set_title("A very long title that is much wider than the right side")
+    wait(20)
+    p4 = s4.mapTo(w4, QPoint(0, 0))
+    check(abs(p4.x() + 170 - w4.width() / 2) <= 0.5 and bar4.right_zone.geometry().right() == w4.width() - 6 - 1,
+          f"{tag} a wide left side widens the right side too: the search stays centred ({p4.x() + 170})")
+    w4.close()
+
+    # Glyphs: crisp straight strokes.
+    w.activateWindow()   # the side windows above took the focus
+    wait(60)
+    if not kwin:
+        mn, mx, cl = knoppen
+        img, dpr = image(mn)
+        rows = ink_rows(img, dpr, 0, 0, 32, 26, bgc)
+        inkt = mn.colours()[1]
+        vol = [y for y, n in rows.items() if all(near(img.pixelColor(x, y), inkt, 10)
+                                                    for x in range(int(13 * dpr), int(19 * dpr)))]
+        check(w.isActiveWindow() and near(inkt, "tekst2", 0), f"{tag} active window: glyphs in tekst2")
+        check(rows and max(rows) - min(rows) + 1 <= round(1.6 * dpr) + 1 and len(vol) >= int(1.6 * dpr),
+              f"{tag} minimize line is crisp: {len(rows)} inked device rows, {len(vol)} fully inked")
+        img, dpr = image(mx)
+        rows = ink_rows(img, dpr, 0, 0, 32, 26, bgc)
+        hoog = (max(rows) - min(rows) + 1) / dpr if rows else 0
+        check(8 <= hoog <= 9.5, f"{tag} maximize glyph: a 7 px square with a 1.6 px line ({hoog:.1f} px high)")
+        check(mx.glyph == "maximize" and mx.accessibleName() in ("Maximize", "Maximaliseren"),
+              f"{tag} maximize shows the maximize glyph ({mx.glyph})")
+
+        # Hover, pressed, close.
+        def tile(k) -> QColor:
+            i, d = image(k)
+            return pixel(i, d, 3, 13)
+
+        rust = tile(mn)
+        QApplication.sendEvent(mn, QEvent(QEvent.Type.Enter))
+        QApplication.sendEvent(cl, QEvent(QEvent.Type.Enter))
+        img, dpr = image(cl)
+        wit = [img.pixelColor(x, y) for x in range(int(14 * dpr), int(18 * dpr))
+               for y in range(int(11 * dpr), int(15 * dpr))]
+        check(near(rust, bgc, 2) and near(tile(mn), "knop_hover") and near(tile(cl), "knop_hoofd")
+              and any(near(c, QColor("#FFFFFF"), 8) for c in wit),
+              f"{tag} hover: minimize on knop_hover ({hexs(tile(mn))}), close on knop_hoofd ({hexs(tile(cl))}) with a "
+              f"white cross, nothing at rest ({hexs(rust)})")
+        img, dpr = image(mn)
+        donker = min((img.pixelColor(x, y) for x in range(int(12 * dpr), int(20 * dpr))
+                      for y in range(int(11 * dpr), int(15 * dpr))),
+                     key=lambda c: abs(c.lightness() - QColor(K["knop_hover"]).lightness()) * -1)
+        check(near(donker, "tekst", 14), f"{tag} hover: the glyph turns tekst ({hexs(donker)})")
+        mn.setDown(True)
+        cl.setDown(True)
+        check(near(tile(mn), "knop_druk") and near(tile(cl), "knop_hoofd_druk"),
+              f"{tag} pressed: knop_druk ({hexs(tile(mn))}) and knop_hoofd_druk ({hexs(tile(cl))})")
+        mn.setDown(False)
+        cl.setDown(False)
+        QApplication.sendEvent(mn, QEvent(QEvent.Type.Leave))
+        QApplication.sendEvent(cl, QEvent(QEvent.Type.Leave))
+        check(near(tile(cl), bgc, 2), f"{tag} leave: close back to the bar colour")
+
+    # Drag, double-click, right-click.
+    leeg = QPointF(W / 2 + 260, 19)   # empty space between the search field and the right zone
+    check(bar.childAt(leeg.toPoint()) in (None, bar.centre_zone, bar.right_zone, bar.left_zone),
+          f"{tag} the test point is empty bar")
+    check(bar.childAt(QPoint(tpos.x() + 5, 19)) is not title, f"{tag} the title lets the mouse through to the bar")
+    moves.clear()
+    at(QTest.mousePress, w, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, leeg.toPoint())
+    check(not moves, f"{tag} a press alone does not move the window")
+    mouse(bar, QEvent.Type.MouseMove, leeg + QPointF(1, 0))
+    check(not moves, f"{tag} a move within the drag distance does not move the window")
+    mouse(bar, QEvent.Type.MouseMove, leeg + QPointF(QApplication.startDragDistance() + 2, 0))
+    mouse(bar, QEvent.Type.MouseMove, leeg + QPointF(QApplication.startDragDistance() + 9, 3))
+    check(len(moves) == 1, f"{tag} a move past the drag distance calls startSystemMove once ({len(moves)})")
+    at(QTest.mouseRelease, w, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, leeg.toPoint())
+    moves.clear()
+    at(QTest.mousePress, w, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(tpos.x() + 5, 19))
+    mouse(bar, QEvent.Type.MouseMove, QPointF(tpos.x() + 30, 19))
+    check(len(moves) == 1, f"{tag} dragging the title moves the window too")
+    at(QTest.mouseRelease, w, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(tpos.x() + 30, 19))
+
+    at(QTest.mouseDClick, w, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, leeg.toPoint())
+    wait(60)
+    if not kwin:
+        check(w.isMaximized() and bar.window_buttons.max.glyph == "restore"
+              and bar.window_buttons.max.accessibleName() in ("Restore", "Vorige grootte"),
+              f"{tag} double-click maximizes; the glyph turns into restore ({bar.window_buttons.max.glyph})")
+    else:
+        check(w.isMaximized(), f"{tag} double-click maximizes")
+    leeg = QPointF(search.mapTo(w, QPoint(0, 0)).x() + 340 + 20, 19)   # the window changed size
+    at(QTest.mouseDClick, w, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, leeg.toPoint())
+    wait(60)
+    check(not w.isMaximized() and bar.window_buttons.max.glyph == "maximize", f"{tag} a second double-click restores")
+    menus.clear()
+
+    def context(top: QWidget, pos: QPoint) -> QWidget:
+        target = top.childAt(pos) or top
+        QApplication.sendEvent(target, QContextMenuEvent(QContextMenuEvent.Reason.Mouse, target.mapFrom(top, pos),
+                                                         top.mapToGlobal(pos)))
+        return target
+
+    leeg = QPointF(search.mapTo(w, QPoint(0, 0)).x() + 340 + 20, 19)   # and back again
+    doel = context(w, leeg.toPoint())
+    check(len(menus) == 1 and menus[0] is bar,
+          f"{tag} right-click on empty bar opens the window menu ({len(menus)}, at {type(doel).__name__})")
+    if not kwin:
+        context(w, bar.window_buttons.min.mapTo(w, QPoint(16, 13)))
+        check(len(menus) == 2, f"{tag} right-click on a window button opens the window menu too, like Windows")
+    check(search.contextMenuPolicy() == Qt.ContextMenuPolicy.DefaultContextMenu,
+          f"{tag} the search field keeps its own right-click menu (cut, copy, paste)")
+    wait(30)
+    w.activateWindow()
+    wait(30)
+
+    fixed, fbar, _fc = make_window()
+    fixed.setFixedSize(500, 300)
+    show(fixed)
+    at(QTest.mouseDClick, fixed, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(420, 19))
+    wait(40)
+    check(not fixed.isMaximized(), f"{tag} a fixed-size window does not maximize on double-click")
+    fixed.close()
+    w.activateWindow()
+    wait(30)
+
+    # ≡ menu: 4 px under the bar, pressed while open.
+    plekken = []
+    oud_popup = QMenu.popup
+    QMenu.popup = lambda self, pos, *_a: plekken.append(pos)
+    k_menu.click()
+    check(plekken and plekken[0] == w.mapToGlobal(QPoint(8, H + 4)) and k_menu.isChecked(),
+          f"{tag} ≡ opens its menu 4 px under the bar at x=8, and looks pressed while open "
+          f"({plekken[0] - w.mapToGlobal(QPoint(0, 0)) if plekken else None})")
+    menu.aboutToHide.emit()
+    check(not k_menu.isChecked(), f"{tag} ≡ looks normal again when the menu closes")
+    QMenu.popup = oud_popup
+
+    # Keyboard.
+    check(all(k.focusPolicy() == Qt.FocusPolicy.NoFocus for k in bar.window_buttons.findChildren(QWidget)
+              if isinstance(k, tb.BarButton)), f"{tag} the window buttons never take the focus")
+    ringen = [x.objectName() for x in w.findChildren(QWidget) if x.property("ring") is True]
+    check(not ringen, f"{tag} no focus ring at the start ({ringen})")
+    content.setFocus()
+    gezien = []
+    for _ in range(8):
+        QTest.keyClick(QApplication.focusWidget() or w, Qt.Key.Key_Tab)
+        gezien.append(QApplication.focusWidget())
+    check(k_menu in gezien and not any(isinstance(x, tb.BarButton) and x.kind in ("window", "close") for x in gezien),
+          f"{tag} Tab reaches ≡ and the search, never a window button")
+    check(k_menu.property("ring") is True or k_menu not in gezien[-1:], f"{tag} ≡ shows its ring after Tab")
+    search.setFocus()
+    wait(20)
+    img, dpr = image(search)
+    rand = [pixel(img, dpr, 300, y / dpr) for y in range(0, round(2 * dpr))]
+    binnen = pixel(img, dpr, 300, 2 + 1 / dpr)
+    check(search.hasFocus() and all(near(c, "accent", 12) for c in rand) and not near(binnen, "accent", 40),
+          f"{tag} with focus the search field has a 2 px accent border, like every BugOS field "
+          f"({[hexs(c) for c in rand]}, inside {hexs(binnen)})")
+    content.setFocus()
+
+    # Accessible names.
+    if lang == "nl":
+        names = ["Minimaliseren", "Maximaliseren", "Sluiten"]
+    else:
+        names = ["Minimize", "Maximize", "Close"]
+    echt = [k.accessibleName() for k in (bar.window_buttons.min, bar.window_buttons.max, bar.window_buttons.close_)]
+    check(echt == names and k_menu.accessibleName() == "Menu" and title.accessibleName() == "notities.txt",
+          f"{tag} accessible names in {lang}: {echt}, menu {k_menu.accessibleName()!r}, "
+          f"title {title.accessibleName()!r}")
+
+    # Inactive window dims.
+    ander = QWidget()
+    ander.resize(200, 100)
+    ander.show()
+    ander.activateWindow()
+    wait(60)
+    if not w.isActiveWindow():
+        img, dpr = image(bar)
+        donkerste = min((img.pixelColor(x, y) for x in cols for y in range(int(8 * dpr), int(30 * dpr))),
+                        key=lambda c: abs(c.lightness() - bgc.lightness()) * -1)
+        check(near(donkerste, "tekst3", 12), f"{tag} inactive window: title in tekst3 ({hexs(donkerste)})")
+        if not kwin:
+            check(bar.window_buttons.min.colours()[1] == QColor(K["tekst3"]),
+                  f"{tag} inactive window: glyphs in tekst3")
+    else:
+        check(False, f"{tag} another window takes the activation")
+    ander.close()
+    w.activateWindow()
+    wait(60)
+    check(bar.title.active, f"{tag} active again: title back in tekst")
+
+    # Live theme switching.
+    if theme == "licht":
+        for donker, zwart, achter in ((True, False, bugos_ui.KLEUREN["donker"]["achter"]),
+                                      (True, True, bugos_ui.ZWART["achter"]),
+                                      (False, False, bugos_ui.KLEUREN["licht"]["achter"])):
+            bugos_ui.zet_thema(donker, app, zwart=zwart)
+            wait(20)
+            img, dpr = image(bar)
+            check(near(pixel(img, dpr, 300, 2), QColor(achter), 2) and near(pixel(img, dpr, 300, H), "rand", 2),
+                  f"{tag} live switch to {'black' if zwart else 'dark' if donker else 'light'}: bar {achter}, "
+                  f"hairline {K['rand']} ({hexs(pixel(img, dpr, 300, 2))})")
+            if not kwin:
+                QApplication.sendEvent(bar.window_buttons.close_, QEvent(QEvent.Type.Enter))
+                i2, d2 = image(bar.window_buttons.close_)
+                check(near(pixel(i2, d2, 3, 13), "knop_hoofd"),
+                      f"{tag} ... close hover in {K['knop_hoofd']} ({hexs(pixel(i2, d2, 3, 13))})")
+                QApplication.sendEvent(bar.window_buttons.close_, QEvent(QEvent.Type.Leave))
+
+    # Full screen hides the bar.
+    w.showFullScreen()
+    wait(60)
+    check(bar.isHidden(), f"{tag} full screen hides the bar")
+    w.showNormal()
+    wait(60)
+    check(bar.isVisible(), f"{tag} leaving full screen shows it again")
+
+    # Tabs, as in canvas step 2: ≡ 8..36, 4 px, the first tile at 40, tiles 4 px apart, the '+' 4 px after the last.
+    wt, bt, _ct = make_window(line=True)
+    bt.add_menu(QMenu(wt))
+    tabs = bt.add_tabs()
+    tabs.addTab("notities.txt")
+    tabs.addTab("boodschappen.txt")
+    tabs.set_unsaved(0, True)
+    nieuw = []
+    plus = bt.add_new_tab(lambda: nieuw.append(1))
+    show(wt)
+    tpos = tabs.mapTo(wt, QPoint(0, 0))
+    check(tabs.height() == 26 and tpos.y() == 6 and tabs.tabRect(0).height() == 26,
+          f"{tag} tabs are 26 px high, 6 px from the top ({tabs.height()} at y={tpos.y()})")
+    t0, t1 = tabs.tile_rect(0), tabs.tile_rect(1)
+    check(tpos.x() + t0.x() == 40 and t1.x() - (t0.x() + t0.width()) == 4,
+          f"{tag} the first tab's tile starts at x=40, 4 px after the ≡; the next tile 4 px further "
+          f"({tpos.x() + t0.x()}, {t1.x() - (t0.x() + t0.width())})")
+    ppos = plus.mapTo(wt, QPoint(0, 0))
+    check(plus.size().toTuple() == (26, 26) and ppos.y() == 6 and ppos.x() == tpos.x() + t1.x() + t1.width() + 4
+          and plus.colours()[1] == QColor(K["tekst3"]) and plus.accessibleName() in ("New tab", "Nieuw tabblad"),
+          f"{tag} add_new_tab: a 26x26 '+' in tekst3, 4 px after the last tab ({ppos.x()} vs "
+          f"{tpos.x() + t1.x() + t1.width() + 4})")
+    plus.click()
+    check(nieuw == [1], f"{tag} the '+' calls back")
+    img, dpr = image(tabs)
+    check(near(pixel(img, dpr, t0.x() + 4, 13), "knop") and
+          near(pixel(img, dpr, t0.x() + 10 + 3, 13), "accent" if not bugos_ui.DONKER else "accent_gekozen", 30),
+          f"{tag} the open tab is on knop ({hexs(pixel(img, dpr, t0.x() + 4, 13))}) with the unsaved dot "
+          f"({hexs(pixel(img, dpr, t0.x() + 13, 13))})")
+    check(near(pixel(img, dpr, t1.x() + 4, 13), bt.bar_colour(), 2), f"{tag} the other tab has no tile")
+
+    def label_ink(i: int) -> float:
+        """The painted width of tab i's name (from its first to its last inked column)."""
+        bild, d = image(tabs)
+        r = tabs.label_rect(i)
+        kolommen = [x for x in range(int(r.x() * d), int((r.x() + r.width() + 6) * d))
+                    if any(abs(bild.pixelColor(x, y).lightness() - bt.bar_colour().lightness()) > 40
+                           and not near(bild.pixelColor(x, y), "knop", 8) for y in range(int(8 * d), int(20 * d)))]
+        return (kolommen[-1] - kolommen[0] + 1) / d if kolommen else 0.0
+
+    for i in (0, 1):
+        breed = label_ink(i)
+        echt = tb.text_width(tabs.tabText(i), tabs.tab_weight(i))
+        check(abs(breed - echt) <= 1.6, f"{tag} tab {tabs.tabText(i)!r} shows its whole name, no '…' "
+                                       f"(painted {breed:.1f} px, the text is {echt:.1f})")
+    tabs.set_unsaved(1, True)
+    wait(20)
+    breed = label_ink(1)
+    check(abs(breed - tb.text_width("boodschappen.txt", 400)) <= 1.6 and tabs.is_unsaved(1),
+          f"{tag} a dot added later makes the tab wider, the name still whole ({breed:.1f} px)")
+    moves.clear()
+    leeg_tabs = QPoint(int(tabs.tabRect(1).right()) + 40, 13)
+    QTest.mousePress(tabs, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, leeg_tabs)
+    mouse(bt, QEvent.Type.MouseMove, QPointF(tabs.mapTo(bt, leeg_tabs)) + QPointF(30, 0))
+    check(len(moves) == 1 and tabs.currentIndex() == 0, f"{tag} empty space next to the tabs moves the window")
+    QTest.mouseRelease(tabs, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, leeg_tabs)
+    t1 = tabs.tile_rect(1)
+    QTest.mouseClick(tabs, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(int(t1.x()) - 2, 13))
+    check(tabs.currentIndex() == 0, f"{tag} a click between two tiles opens no tab (it is bar)")
+    QTest.mouseClick(tabs, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, t1.center().toPoint())
+    check(tabs.currentIndex() == 1, f"{tag} a click on a tab still opens it")
+    wait(20)
+    breed = label_ink(1)
+    check(abs(breed - tb.text_width("boodschappen.txt", 500)) <= 1.6,
+          f"{tag} the newly opened tab grows to its medium name, still whole ({breed:.1f} px)")
+    wt.close()
+
+    # Overlay (Videos).
+    wo = QWidget()
+    wo.resize(800, 400)
+    lay = QVBoxLayout(wo)
+    lay.setContentsMargins(0, 0, 0, 0)
+    stage = QLabel()
+    stage.setStyleSheet("background: #102030;")
+    lay.addWidget(stage)
+    ob = TitleBar(stage, overlay=True)
+    ob.add_back(lambda: None)
+    ob.set_title("Vakantie 2026")
+    show(wo)
+    ob._overlay_plaats()
+    ob.show()
+    wait(30)
+    img, dpr = image(wo)
+    check(ob.geometry().topLeft() == QPoint(0, 0) and ob.width() == stage.width() and ob.height() == H
+          and near(pixel(img, dpr, 400, 3), QColor("#102030"), 3) and ob.title.colour() == QColor(K["accent_tekst"]),
+          f"{tag} overlay: see-through over the video ({hexs(pixel(img, dpr, 400, 3))}), light title, no line")
+    QCursor.setPos(wo.mapToGlobal(QPoint(400, 300)))   # the pointer on the video, not on the bar
+    ob._verberg.setInterval(50)
+    ob._verberg.start()
+    wait(150)
+    check(ob.isHidden(), f"{tag} overlay hides after its timeout without pointer movement")
+    mouse(stage, QEvent.Type.MouseMove, QPointF(100, 100), Qt.MouseButton.NoButton, Qt.MouseButton.NoButton)
+    check(ob.isVisible(), f"{tag} overlay comes back when the pointer moves")
+    ob.set_overlay(False)
+    wo.close()
+
+    # Buttons do what they say.
+    if not kwin:
+        bar.window_buttons.max.click()
+        wait(40)
+        check(w.isMaximized(), f"{tag} maximize button maximizes")
+        bar.window_buttons.max.click()
+        wait(40)
+        check(not w.isMaximized(), f"{tag} restore button restores")
+        bar.window_buttons.min.click()
+        wait(40)
+        check(w.isMinimized(), f"{tag} minimize button minimizes")
+        w.showNormal()
+        wait(40)
+        bar.window_buttons.close_.click()
+        wait(40)
+        check(not w.isVisible(), f"{tag} close button closes the window")
+    print(f"CHILD-FAILURES {failures}", flush=True)
+    return 1 if failures else 0
+
+
+# ===================================================================== child: Settings, the first app on the bar ===
+
+def settings_child(theme: str) -> int:
+    import runpy
+    sys.path.insert(0, str(PYTHON))
+    sys.dont_write_bytecode = True
+    from PySide6.QtCore import QPoint
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QLabel, QMenu, QMenuBar, QWidget
+    import bugos_ui
+
+    tag = f"[Settings {theme}]"
+
+    def kijk() -> None:
+        QTest.qWait(400)
+        app = QApplication.instance()
+        w = next(x for x in app.topLevelWidgets() if x.isVisible() and x.width() > 300)
+        w.activateWindow()
+        QTest.qWait(50)
+        bar = w.titlebar
+        check(isinstance(bar, bugos_ui.TitleBar) and bar.mapTo(w, QPoint(0, 0)) == QPoint(0, 0)
+              and bar.width() == w.width() and bar.height() == 39, f"{tag} the title bar is on top, full width, 38+1 px")
+        legacy = [x.objectName() for x in w.findChildren(QWidget) if x.isVisible()
+                  and x.objectName() in ("vensterkop", "tabbalk", "kopbalk", "bovenbalk", "boven", "menubalk", "appmenu")]
+        check(not legacy and not [m for m in w.findChildren(QMenuBar) if m.isVisible()],
+              f"{tag} no old header row, no ≡, no menu bar ({legacy})")
+        back = bar.back_button
+        bp = back.mapTo(w, QPoint(0, 0))
+        check((bp.x(), bp.y(), back.width(), back.height()) == (8, 6, 28, 26) and not back.isEnabled()
+              and back is w.terug_knop, f"{tag} Back 28x26 at x=8, dimmed without history")
+        tp = bar.title.mapTo(w, QPoint(0, 0))
+        check(tp.x() == 44 and bar.title.text() in ("Instellingen", "Settings") and w.naam_label is bar.title,
+              f"{tag} the title '{bar.title.text()}' at x=44, 12.5 px medium")
+        z = w.zoekveld
+        zp = z.mapTo(w, QPoint(0, 0))
+        check(z is bar.search and z.size().toTuple() == (340, 26) and zp.y() == 6
+              and abs(zp.x() + 170 - w.width() / 2) <= 0.5 and z.placeholderText() in ("Zoek een instelling",
+                                                                                      "Search settings"),
+              f"{tag} the search field 340x26 in the middle ({zp.x() + 170} vs {w.width() / 2})")
+        zij = w.zij.mapTo(w, QPoint(0, 0))
+        check(bar.left_zone.geometry().right() + 1 == w.zij.width() and zij.y() == 39,
+              f"{tag} the left zone ends where the sidebar ends ({bar.left_zone.geometry().right() + 1} vs "
+              f"{w.zij.width()}); the sidebar starts under the hairline")
+        knoppen = bar.window_buttons.buttons()
+        check(len(knoppen) == 3 and knoppen[-1].mapTo(w, QPoint(0, 0)).x() + 32 == w.width() - 6,
+              f"{tag} minimize, maximize, close flush right")
+        w.ga_naar("wifi")
+        QTest.qWait(30)
+        check(back.isEnabled(), f"{tag} Back lights up after opening another page")
+        back.click()
+        QTest.qWait(30)
+        check(w.huidige() == "start" and not back.isEnabled(), f"{tag} Back goes back to Start ({w.huidige()})")
+        w.zoekveld.setText("wifi")
+        check(w.huidige() == "start", f"{tag} typing in the search field searches")
+        w.zoekveld.setText("")
+        ringen = [x.objectName() for x in w.findChildren(QWidget) if x.property("ring") is True]
+        check(not ringen, f"{tag} no focus ring at the start")
+        namen = [x for x in w.findChildren(QLabel) if x.isVisible() and x.property("rol") == "appnaam"]
+        check(not namen, f"{tag} the old 16 px app name is gone (the title in the bar is the name)")
+        check(isinstance(w.app_menu, QMenu) and w.k_menu is None and bar.menu_button is None,
+              f"{tag} Venster(titlebar=True) keeps the kopbalk aliases: app_menu is a menu, k_menu None (no ≡)")
+        from bugos_shell import Venster
+        v = Venster("Test", titlebar=True, menu=True)
+        v.app_menu.addAction("Item")
+        v.show()
+        QTest.qWait(30)
+        kp = v.k_menu.mapTo(v, QPoint(0, 0)) if v.k_menu is not None else QPoint(-1, -1)
+        check(v.k_menu is v.titlebar.menu_button and v.k_menu.menu_ is v.app_menu and (kp.x(), kp.y()) == (8, 6),
+              f"{tag} Venster(titlebar=True, menu=True): the bar's ≡ at x=8 opens app_menu ({kp.x()},{kp.y()})")
+        v.close()
+        print(f"CHILD-FAILURES {failures}", flush=True)
+        os._exit(1 if failures else 0)
+
+    QApplication.exec = lambda self: kijk()
+    pad = SYSTEM / "usr" / "bin" / "bugos-settings"
+    sys.argv = [str(pad)]
+    runpy.run_path(str(pad), run_name="__main__")
+    return 1
+
+
+# ========================================================================== own_title_bar_active, without Qt windows ===
+
+def detection() -> None:
+    sys.path.insert(0, str(PYTHON))
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    import bugos_titlebar as tb
+
+    class FakeGui:
+        name = "wayland"
+        app_id = "bugos-settings"
+
+        @classmethod
+        def platformName(cls):  # noqa: N802
+            return cls.name
+
+        @classmethod
+        def desktopFileName(cls):  # noqa: N802
+            return cls.app_id
+
+    echte = tb.QGuiApplication
+    tb.QGuiApplication = FakeGui
+    tmp = Path(tempfile.mkdtemp(prefix="bugos-titlebar-"))
+    user, defaults, system = tmp / "user", tmp / "kdedefaults", tmp / "xdg"
+    for m in (user, defaults, system):
+        m.mkdir()
+    lijst = tmp / "own-title-bar"
+    lijst.write_text("# comment\n\nbugos-settings   # the first\nbugos-files\n", encoding="utf-8")
+    oud = {k: os.environ.get(k) for k in ("XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "BUGOS_OWN_TITLE_BAR_LIST",
+                                          "BUGOS_TITLEBAR")}
+    os.environ.pop("BUGOS_TITLEBAR", None)
+    os.environ["XDG_CONFIG_HOME"] = str(user)
+    os.environ["XDG_CONFIG_DIRS"] = f"{defaults}:{system}"
+    os.environ["BUGOS_OWN_TITLE_BAR_LIST"] = str(lijst)
+
+    def rc(map_: Path, lib: str | None) -> None:
+        f = map_ / "kwinrc"
+        if lib is None:
+            f.unlink(missing_ok=True)
+        else:
+            f.write_text(f"[Plugins]\nblurEnabled=false\n\n[org.kde.kdecoration2]\nlibrary={lib}\nButtonsOnRight=IAX\n",
+                         encoding="utf-8")
+
+    check(tb.own_title_bar_ids() == {"bugos-settings", "bugos-files"},
+          f"list: comments and empty lines are skipped ({sorted(tb.own_title_bar_ids())})")
+    rc(system, "org.kde.kwin.aurorae")
+    check(not tb.own_title_bar_active(), "Aurorae (today's BugOS): our window buttons stay hidden, even for a listed app")
+    rc(system, "org.bugos.decoration")
+    check(tb.own_title_bar_active(), "the BugOS decoration and a listed app: our own window buttons")
+    check(not tb.own_title_bar_active("org.kde.dolphin"), "the BugOS decoration and an app not on the list: KWin's")
+    FakeGui.app_id = "bugos-files"
+    check(tb.own_title_bar_active(), "the app id comes from the app (desktopFileName)")
+    FakeGui.app_id = "bugos-settings"
+    rc(user, "org.kde.breeze")
+    check(not tb.own_title_bar_active(), "the user's own kwinrc (Breeze) wins over the system's")
+    rc(user, None)
+    rc(defaults, "org.kde.kwin.aurorae")
+    check(not tb.own_title_bar_active(), "Plasma's kdedefaults (Aurorae) wins over /etc/xdg")
+    rc(defaults, None)
+    rc(user, "org.bugos.decoration")
+    rc(system, "org.kde.kwin.aurorae")
+    check(tb.own_title_bar_active(), "the user's kwinrc with the BugOS decoration counts")
+    os.environ["BUGOS_TITLEBAR"] = "kwin"
+    check(not tb.own_title_bar_active(), "BUGOS_TITLEBAR=kwin: never")
+    os.environ["BUGOS_TITLEBAR"] = "own"
+    rc(user, None)
+    check(tb.own_title_bar_active(), "BUGOS_TITLEBAR=own: always")
+    os.environ.pop("BUGOS_TITLEBAR")
+    FakeGui.name = "offscreen"
+    check(tb.own_title_bar_active(), "offscreen (tests, screenshots): no window manager, so our own buttons")
+    FakeGui.name = "wayland"
+    os.environ["BUGOS_OWN_TITLE_BAR_LIST"] = str(tmp / "missing")
+    rc(system, "org.bugos.decoration")
+    check(not tb.own_title_bar_active(), "no list file: KWin draws the bar")
+    # The repository as it ships today: kwinrc says Aurorae, so nothing doubles up until the decoration lands.
+    os.environ["XDG_CONFIG_HOME"] = str(tmp / "empty")
+    os.environ["XDG_CONFIG_DIRS"] = str(SYSTEM / "etc" / "xdg")
+    os.environ["BUGOS_OWN_TITLE_BAR_LIST"] = str(LIST)
+    lib = tb._kwinrc_library()
+    check(not tb.own_title_bar_active() and lib == "org.kde.kwin.aurorae",
+          f"the shipped kwinrc ({lib}): Settings keeps KWin's buttons until org.bugos.decoration ships")
+    for k, v in oud.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+    tb.QGuiApplication = echte
+    subprocess.run(["rm", "-rf", str(tmp)], check=False)
+
+
+def the_list() -> None:
+    """Every id on own-title-bar has a .desktop file, and its program builds a TitleBar; every program that builds a
+    TitleBar is on the list (the decoration hides the server bar for exactly these apps)."""
+    ids = {r.split("#", 1)[0].strip() for r in LIST.read_text(encoding="utf-8").splitlines()} - {""}
+    check(ids and all(re.fullmatch(r"[a-z0-9.-]+", i) for i in ids), f"own-title-bar: plain desktop ids ({sorted(ids)})")
+    for i in sorted(ids):
+        check((SYSTEM / "usr/share/applications" / f"{i}.desktop").is_file(), f"own-title-bar: {i}.desktop exists")
+    bouwers = set()
+    for pad in sorted((SYSTEM / "usr/bin").glob("bugos-*")):
+        try:
+            tekst = pad.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        if re.search(r"titlebar=True|TitleBar\(", tekst):
+            m = re.search(r'maak_app\(\s*"[^"]*",\s*"([^"]+)"', tekst)
+            bouwers.add((m.group(1) if m else pad.name).removesuffix(".desktop"))   # maak_app takes both forms
+    check(bouwers == ids, f"own-title-bar lists exactly the programs that draw the bar ({sorted(bouwers)} vs {sorted(ids)})")
+
+
+# ============================================================================================================ main ===
+
+def run_child(args: list[str], env_extra: dict[str, str]) -> None:
+    tmp = Path(tempfile.mkdtemp(prefix="bugos-titlebar-run-"))
+    (tmp / "home" / ".config").mkdir(parents=True)
+    # A large offscreen screen (the default is 800x600), so a window can really maximize and Settings gets its own
+    # size, also at QT_SCALE_FACTOR=2.
+    scherm = tmp / "screen.json"
+    scherm.write_text(json.dumps({"screens": [{"name": "test", "x": 0, "y": 0, "width": 3840, "height": 2160,
+                                               "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1}]}))
+    env = dict(os.environ)
+    env.pop("LANGUAGE", None)
+    env.update({"HOME": str(tmp / "home"), "XDG_CONFIG_HOME": str(tmp / "home/.config"), "XDG_RUNTIME_DIR": str(tmp),
+                "QT_QPA_PLATFORM": f"offscreen:configfile={scherm}", "BUGOS_LETTERS": str(SYSTEM / "usr/share/fonts/bugos"),
+                "BUGOS_MEERDERE": "1", "BUGOS_INSTELLINGEN_VOORBEELD": "1", "PYTHONDONTWRITEBYTECODE": "1",
+                "BUGOS_ACHTERGRONDEN": str(SYSTEM / "usr/share/wallpapers/bugos/contents")})
+    env.update(env_extra)
+    p = subprocess.run([sys.executable, __file__, *args], env=env, capture_output=True, text=True, timeout=300,
+                       cwd=str(tmp))
+    global failures
+    regels = [r for r in p.stdout.splitlines() if r.startswith(("OK", "FAIL"))]
+    for r in regels:
+        print(r, flush=True)
+    m = re.search(r"CHILD-FAILURES (\d+)", p.stdout)
+    if m is None:
+        print("FAIL  " + " ".join(args) + ": the run did not finish\n" + (p.stderr or "")[-1500:], flush=True)
+        failures += 1
+    else:
+        failures += int(m.group(1))
+    subprocess.run(["rm", "-rf", str(tmp)], check=False)
+
+
+def main() -> int:
+    if len(sys.argv) >= 2 and sys.argv[1] == "--child":
+        return child(*sys.argv[2:5])
+    if len(sys.argv) >= 2 and sys.argv[1] == "--settings":
+        return settings_child(sys.argv[2])
+    the_list()
+    detection()
+    runs = [
+        (("licht", "1", "en"), {}), (("donker", "1", "en"), {}), (("zwart", "1", "nl"), {}),
+        (("donker", "2", "en"), {"QT_SCALE_FACTOR": "2"}), (("licht", "1.5", "nl"), {"QT_SCALE_FACTOR": "1.5"}),
+        (("licht", "1", "en"), {"BUGOS_TITLEBAR": "kwin"}),
+    ]
+    for (theme, scale, lang), extra in runs:
+        loc = "nl_NL.UTF-8" if lang == "nl" else "en_US.UTF-8"
+        run_child(["--child", theme, scale, lang], {"BUGOS_THEMA": theme, "LC_ALL": loc, "LANG": loc, **extra})
+    for theme in ("licht", "donker", "zwart"):
+        run_child(["--settings", theme], {"BUGOS_THEMA": theme, "LC_ALL": "nl_NL.UTF-8", "LANG": "nl_NL.UTF-8"})
+    print(f"\n{failures} failure(s).")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

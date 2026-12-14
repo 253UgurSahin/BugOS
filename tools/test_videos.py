@@ -260,8 +260,28 @@ klopt(sorted(namen) == sorted(["Film.mp4", "Lang.mp4", "Aflevering 1.mkv", "Afle
       f"het overzicht: alle video's uit de map Video's, niet die in een verborgen map ({namen})")
 klopt(v.stapel.currentWidget() is v.p_overzicht and v.o_stapel.currentWidget() is v.o_inhoud, "begint bij het overzicht")
 klopt("6 video's" in v.o_aantal.text() and not v.plank.isVisibleTo(v), "bovenaan hoeveel video's; nog niets om verder te kijken")
-klopt(v.k_menu.objectName() == "appmenu" and v.zoekveld.parent().objectName() == "bovenbalk",
-      "top bar: the ≡ menu on the left and the search field in the middle")
+# The window's own title bar over the library (design step 8, as Music): ≡ + "Video's" in a 232 px zone, the search
+# field truly centred, the window buttons, a hairline; no old top row.
+import bugos_titlebar  # noqa: E402
+from PySide6.QtCore import QPoint  # noqa: E402
+from PySide6.QtWidgets import QWidget  # noqa: E402
+
+
+def plek(w) -> tuple:
+    p = w.mapTo(v, QPoint(0, 0))
+    return p.x(), p.y(), w.width(), w.height()
+
+
+_bar = v.titlebar
+_zp = plek(v.zoekveld)
+klopt(isinstance(_bar, bugos_titlebar.TitleBar) and plek(_bar) == (0, 0, v.width(), 39) and _bar.line
+      and v.k_menu is _bar.menu_button and plek(v.k_menu) == (8, 6, 28, 26) and _bar.title.text() == "Video's"
+      and v.zoekveld is _bar.search and _zp[2:] == (340, 26) and abs(_zp[0] + 170 - v.width() / 2) <= 0.5
+      and len(_bar.window_buttons.buttons()) == 3,
+      f"title bar: the ≡ menu and the name on the left, the search field in the middle ({plek(_bar)}, {_zp})")
+klopt(not [w for w in v.findChildren(QWidget) if w.isVisible() and w.objectName() in ("bovenbalk", "appmenu",
+                                                                                   "appnaam_klein")],
+      "title bar: the old top row is gone")
 v._vul_menu()
 klopt([a.text() for a in v.menu.actions() if a.text()][:3] == ["Een video openen…", "Map Video's openen", "Mappen"],
       "≡ menu: open a video, open the Videos folder, folders")
@@ -299,8 +319,19 @@ klopt(wacht(lambda: v.doek.heeft_beeld(), 3), "het beeld komt binnen (Doek teken
 plaat = v.doek.grab().toImage()
 midden = plaat.pixelColor(plaat.width() // 2, plaat.height() // 3)
 klopt(midden.lightness() > 20, f"en staat echt op het scherm (niet zwart: {midden.name()})")
-klopt(v.s_onder.isVisible() and v.s_boven.isVisible() and v.s_titel.text() == "Film" and not v.s_map.isVisibleTo(v.s_boven),
+klopt(v.s_onder.isVisible() and v.s_boven.isVisible() and v.s_titel.text() == "Film" and v.s_map == "",
       "de knoppen liggen op het beeld, bovenin de naam (geen map: hij staat gewoon in Video's)")
+# Playing (design step 8): no bar around the video; the title bar lies over it, see-through: Back 28x26 at x=8, the
+# name 6 px after it in white, minimize, maximize and close, and it goes and comes with the other controls.
+_sb = v.s_balk
+_kn = _sb.window_buttons.buttons()
+klopt(_sb.overlay and not _sb.auto_hide and not _sb.line and _sb.bar_colour() is None
+      and plek(_sb) == (0, 0, v.width(), 38) and plek(v.k_terug) == (8, 6, 28, 26) and v.k_terug is _sb.back_button
+      and plek(v.s_titel)[0] == 42 and v.s_titel.colour().name() == "#ffffff"
+      and len(_kn) == 3 and plek(_kn[-1])[0] + 32 == v.width() - 6 and all(k.overlay for k in _kn + [v.k_terug]),
+      f"playing: the see-through title bar over the video, Back, the name, the window buttons ({plek(_sb)})")
+klopt(v.p_overzicht.isHidden() and v.titlebar.isHidden() is False and not v.titlebar.isVisible(),
+      "playing: the library's bar is not shown above the video")
 v.wissel_ondertitels()
 klopt(v.ondertitel is None and v.doek.tekst == "" and v.inst["ondertitels"] is False and "uit" in v.osd.text(),
       "C: ondertitels uit (en dat onthoudt hij)")
@@ -400,8 +431,11 @@ klopt(v.doek.cursor().shape() == Qt.CursorShape.BlankCursor and v.doek.tekst_omh
       "en de muispijl ook (en de ondertitels zakken weer naar onderen)")
 v._toon_balken()
 klopt(v.s_onder.isVisible() and v.doek.tekst_omhoog > 0, "en komen terug als je de muis beweegt (ondertitels erboven)")
+klopt(v.s_balk.isVisible() and v.k_terug.isVisible() and v.s_balk.window_buttons.isHidden(),
+      "full screen: the bar over the video keeps Back and the name, without window buttons")
 toets(v, Qt.Key.Key_Escape)
 klopt(wacht(lambda: not v.isFullScreen(), 2) and v.s_onder.isVisible(), "Esc: uit volledig scherm, de balken zijn er")
+klopt(wacht(lambda: not v.s_balk.window_buttons.isHidden(), 2), "out of full screen: the window buttons are back")
 
 
 
@@ -467,7 +501,8 @@ v = rk.Videos([str(VIDEOS / "Serie")])
 v.show()
 a1, a2, a10 = (str(VIDEOS / "Serie" / n) for n in ("Aflevering 1.mkv", "Aflevering 2.mkv", "Aflevering 10.mkv"))
 klopt(v.huidig == a1 and v.speelt_pagina(), "een map openen: de eerste aflevering speelt")
-klopt(v.s_map.text() == "Serie" and v.s_map.isVisibleTo(v.s_boven), "bovenin onder de naam: de map van de serie")
+klopt(v.s_map == "Serie" and v.s_titel.text() == "Aflevering 1 · Serie" and v.s_titel.isVisibleTo(v.s_boven),
+      f"in the bar over the video: the name and the folder of the series ({v.s_titel.text()!r})")
 klopt(v.a_volgende.isEnabled() and not v.a_vorige.isEnabled(), "de eerste: wel 'volgende', geen 'vorige'")
 klopt(wacht(lambda: v.speler.duration() > 0, 5), "geladen")
 v.speler.setPosition(v.speler.duration() - 200)

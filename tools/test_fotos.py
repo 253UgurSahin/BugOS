@@ -202,7 +202,8 @@ ft = importlib.util.module_from_spec(spec)
 lader.exec_module(ft)
 
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from bugos_titlebar import TitleBar  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 app = ft.maak_app("bugos-fotos", "bugos-fotos.desktop", ["test"])
 vragen: list[str] = []
@@ -237,6 +238,37 @@ w.show()
 QTest.qWait(80)
 klopt(w.windowTitle() == "IMG_0002.jpg" and w.teller.text() == "2 van 4" and w.strook.count() == 4
       and w.fotoknoppen.isVisible(), f"een foto openen: de map erbij ({w.teller.text()}, strook {w.strook.count()})")
+# The title bar (design step 8): ≡ and the app name, in the middle 'name · 2 of 4', the (i) toggle before the window
+# buttons, 8 px apart; no second row with the name any more.
+_b = w.boven
+klopt(isinstance(_b, TitleBar) and _b.geometry().topLeft() == QPoint(0, 0) and _b.height() == 39 and _b.line,
+      f"the title bar: at the top, 38 px and a hairline ({_b.geometry()})")
+_m = w.k_meer.mapTo(_b, QPoint(0, 0))
+_t = _b.title.mapTo(_b, QPoint(0, 0)).x() if _b.title is not None else -1
+klopt(_b.title is not None and _b.title.text() == "Foto's" and (_m.x(), _m.y(), w.k_meer.width(), w.k_meer.height())
+      == (8, 6, 28, 26) and w.k_meer.ink == "tekst" and _t == 44,
+      f"≡ at (8, 6) in tekst and the app name at x=44 ({_m}, {_t})")
+_n = w.naam.mapTo(_b, QPoint(0, 0)).x()
+_eind = w.teller.mapTo(_b, QPoint(w.teller.width(), 0)).x()
+klopt(w.naam.text() == "IMG_0002.jpg" and w.punt.isVisible() and w.teller.text() == "2 van 4"
+      and abs((_n + _eind) / 2 - _b.width() / 2) <= 1,
+      f"in the middle: the file name · 2 of 4, centred ({_n}..{_eind} in {_b.width()})")
+klopt(w.punt.ink == "tekst3" and w.teller.ink == "tekst3" and w.teller.weight == 400 and w.naam.ink == "tekst",
+      "the counter in tekst3, the name in tekst")
+_wk = _b.window_buttons
+_i = w.k_info.mapTo(_b, QPoint(w.k_info.width(), 0)).x()
+_wx = _wk.mapTo(_b, QPoint(0, 0)).x()
+klopt(w.k_info.isVisible() and w.k_info.isCheckable() and (w.k_info.width(), w.k_info.height()) == (32, 26)
+      and _wk.isVisible() and _wx - _i == 8,
+      f"(i): 32x26, 8 px before the window buttons ({_i}, {_wx})")
+_was = w.inst["info"]
+w.k_info.click()
+klopt(w.inst["info"] != _was and w.info.isVisible() == w.inst["info"] and w.k_info.isChecked() == w.inst["info"],
+      "(i) shows and hides the details")
+w.k_info.click()
+klopt(w.inst["info"] == _was, "(i) again: back")
+klopt(not [x for x in w.findChildren(QLabel) if x.objectName() in ("appnaam_klein", "naam")],
+      "no old row with the app name and the file name")
 klopt(w.beeld.pix is not None and w.beeld.pas and w.k_zoom.text() == "100 %",
       f"een kleine foto: passend, niet opgeblazen ({w.k_zoom.text()})")
 klopt(w.beeld.pijl_links.isVisible() and w.beeld.pijl_rechts.isVisible(), "pijlen links en rechts")
@@ -442,9 +474,9 @@ w.open_pad(str(KNIP / "a.jpg"))
 QTest.qWait(30)
 QTest.keyClick(w, Qt.Key.Key_C)
 QTest.qWait(30)
-klopt(w.beeld.crop == (0.0, 0.0, 120.0, 80.0) and w.cropbar.isVisible() and not w.boven.isVisible()
-      and not w.strook.isVisible() and w.crop_size.text() == "120 × 80",
-      "C: cropping starts with the whole photo, its own bar, no strip")
+klopt(w.beeld.crop == (0.0, 0.0, 120.0, 80.0) and w.cropbar.isVisible() and w.boven.isVisible()
+      and not w.k_info.isVisible() and not w.strook.isVisible() and w.crop_size.text() == "120 × 80",
+      "C: cropping starts with the whole photo, its own bar under the title bar (without (i)), no strip")
 QTest.keyClick(w, Qt.Key.Key_Right)
 klopt(w.pad.name == "a.jpg", "cropping: the arrow keys do not go to another photo")
 w.choose_crop_shape("vierkant")

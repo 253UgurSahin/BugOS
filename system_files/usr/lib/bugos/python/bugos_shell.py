@@ -496,13 +496,25 @@ class Venster(QWidget):
 
     def __init__(self, naam: str, titel_tekst: str = "", zoeken: str = "", inhoud: QWidget | None = None,
                  maat: tuple[int, int] = (1120, 760), minimum: tuple[int, int] = (920, 600), tabs: bool = False,
-                 kopbalk: bool = False):
+                 kopbalk: bool = False, titlebar: bool = False, menu: bool = False):
         """tabs=True: the pages as tabs in a top row, no sidebar. kopbalk=True (step 3, Files): one top row over
         the whole width (≡, then kop_links, kop_midden in the middle, rechts), the sidebar under it without the app
-        name, and a thin status line at the bottom (status_lay)."""
+        name, and a thin status line at the bottom (status_lay).
+
+        titlebar=True (design step 2 and 7): the window's own title bar (bugos_titlebar.TitleBar, self.titlebar) over
+        the whole width, with the window buttons in it, the sidebar under it. Its left zone is as wide as the sidebar,
+        so a title sits over the sidebar; the search field goes in the middle. No ≡ unless menu=True: then the bar's
+        ≡ opens self.app_menu. kop_links, kop_midden and rechts are the bar's left, centre and right layouts, and
+        app_menu (always a QMenu) and k_menu (the ≡ button, None without menu=True) are kept, so an app written for
+        kopbalk=True changes little; the status line is 26 px with a hairline on top.
+
+        tabs=True with titlebar=True (design step 9, Task Manager): the title bar with ≡ (app_menu) and the name in a
+        232 px left zone, the tabs (self.tabs, a Segment) in its centre, no hairline and no sidebar."""
         super().__init__()
+        self.titlebar = None
         self.tabs: Segment | None = None
         self.app_menu: QMenu | None = None   # the ≡ menu (tabs mode); not 'menu': some apps have a method by that name
+        self.k_menu = None                   # the ≡ button that opens app_menu
         self.setObjectName("venster")
         self.setWindowTitle(titel_tekst or naam)
         # Nooit groter dan het scherm (bijv. 1920x1080 op 200 %, of 1280x800 op 150 %), met de taakbalk en de
@@ -518,7 +530,7 @@ class Venster(QWidget):
         self.zij.setFixedWidth(bugos_ui.px(ZIJBALK_BREEDTE))   # groeit mee met grote letters (U136)
         self.zij_lay = QVBoxLayout(self.zij)
         self.zij_lay.setSpacing(10)
-        if kopbalk:
+        if kopbalk or titlebar:
             self.zij_lay.setContentsMargins(10, 12, 10, 10)
         else:
             self.zij_lay.setContentsMargins(14, 22, 14, 14)
@@ -536,7 +548,30 @@ class Venster(QWidget):
         self.inhoud = self.stapel if inhoud is None else inhoud
         self.paginas: dict[str, QWidget] = {}
         self._tab_sleutels: list[str] = []
-        if tabs:
+        if tabs and titlebar:
+            # Tabs in the window's own title bar (design step 9, Task Manager): ≡ and the name in a left zone of
+            # TITLE_BAR side_zone (232 px), the pages as a segmented choice truly centred, actions and the window
+            # buttons on the right; no hairline. The sidebar stays (hidden), as in the tabs mode below.
+            from bugos_titlebar import TitleBar
+            self.zij.hide()
+            kolom = QVBoxLayout()
+            kolom.setContentsMargins(0, 0, 0, 0)
+            kolom.setSpacing(0)
+            self.titlebar = TitleBar(side_width=bugos_ui.TITLE_BAR["side_zone"], line=False)
+            self.app_menu = QMenu(self)
+            self.k_menu = self.titlebar.add_menu(self.app_menu, ink="tekst")
+            self.naam_label = self.titlebar.set_title(naam)
+            self.tabs = Segment([], 0, t("Onderdeel", "Section"))
+            self.tabs.setProperty("titlebar", True)   # the segment of the bar: 24 px items, 12 px apart (style sheet)
+            self.tabs.gekozen.connect(lambda i: self.ga_naar(self._tab_sleutels[i]))
+            self.titlebar.set_segment(self.tabs)
+            self.kop_links = self.titlebar.left_layout
+            self.kop_midden = self.titlebar.centre_layout
+            self.rechts = self.titlebar.right_layout
+            kolom.addWidget(self.titlebar)
+            kolom.addWidget(self.inhoud, 1)
+            hoofd.addLayout(kolom, 1)
+        elif tabs:
             # Top tabs (step 3 / 9 design): ≡ menu and the app name on the left, the pages as a segmented choice
             # in the middle, room for a search button on the right. The sidebar stays (hidden) so that nav,
             # ga_naar and huidige keep working the same way for every app.
@@ -569,6 +604,35 @@ class Venster(QWidget):
             rooster.setColumnStretch(2, 1)
             kolom.addWidget(balk)
             kolom.addWidget(self.inhoud, 1)
+            hoofd.addLayout(kolom, 1)
+        elif titlebar:
+            from bugos_titlebar import TitleBar
+            kolom = QVBoxLayout()
+            kolom.setContentsMargins(0, 0, 0, 0)
+            kolom.setSpacing(0)
+            # The left zone ends where the sidebar ends (the bar's 8 px padding is part of the sidebar width).
+            self.titlebar = TitleBar(side_width=ZIJBALK_BREEDTE - 8)
+            # The aliases of kopbalk=True. Without menu=True the menu exists but no button opens it, so an app that
+            # fills it (app_menu.aboutToShow) still runs; the ≡ is then simply not there, as in Settings.
+            self.app_menu = QMenu(self)
+            self.k_menu = self.titlebar.add_menu(self.app_menu) if menu else None
+            self.kop_links = self.titlebar.left_layout
+            self.kop_midden = self.titlebar.centre_layout
+            self.rechts = self.titlebar.right_layout
+            kolom.addWidget(self.titlebar)
+            midden = QHBoxLayout()
+            midden.setSpacing(0)
+            midden.addWidget(self.zij)
+            midden.addWidget(self.inhoud, 1)
+            kolom.addLayout(midden, 1)
+            self.statusregel = QWidget()
+            self.statusregel.setObjectName("statusregel")
+            self.statusregel.setProperty("titlebar", True)
+            self.statusregel.setFixedHeight(bugos_ui.px(26))
+            self.status_lay = QHBoxLayout(self.statusregel)
+            self.status_lay.setContentsMargins(14, 1, 14, 0)   # 1: the hairline on top
+            self.status_lay.setSpacing(16)
+            kolom.addWidget(self.statusregel)
             hoofd.addLayout(kolom, 1)
         elif kopbalk:
             kolom = QVBoxLayout()

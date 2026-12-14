@@ -13,9 +13,11 @@ Gebruik:  bugos-settings [pagina]
 
 Hier staan de startpagina en het venster; de andere pagina's staan in /usr/lib/bugos/python/bugos_settings_*.py.
 
-Step 7 design: one top row (≡, back, the name, the search field in the middle), a calm sidebar with line icons, and a
-Start page with your account, four small status cards and a short "For you" list. A section of the sidebar with several
-pages shows them as sub-pages under it while it is open (2026-12; before, they were tabs at the top of the page).
+Step 7 design: the window's own title bar (back, the name, the search field in the middle, the window buttons). It
+has no ≡: search has Ctrl+F, About and Advanced are sub-pages of Updates and system, and Help is under Handy tools on
+the Updates page. A calm sidebar with line icons, and a Start page with your account, four small status cards and a
+short "For you" list. A section of the sidebar with several pages shows them as sub-pages under it while it is open
+(2026-12; before, they were tabs at the top of the page).
 """
 
 from __future__ import annotations
@@ -31,8 +33,8 @@ sys.path.insert(0, "/usr/lib/bugos/python")
 
 import bugos_config as bi  # noqa: E402
 from bugos_ui import (  # noqa: E402
-    CONFIG, K, Groep, Knop, Rij, Venster, Zoekveld, bestaat, label, leeg_groep,
-    lijn_icoon, maak_app, px, ronde_knop, sectie, start, t, uitvoeren, zet_label_icoon, zoeksleutel,
+    CONFIG, K, Groep, Knop, Rij, Venster, bestaat, label, leeg_groep,
+    lijn_icoon, maak_app, px, sectie, start, t, uitvoeren, zet_label_icoon, zoeksleutel,
 )
 from bugos_settings_account import InloggenPagina, TijdPagina, _foto_icoon  # noqa: E402
 from bugos_kde_modules import module_argument, open_module, page_for  # noqa: E402
@@ -52,7 +54,7 @@ from bugos_settings_systeem import OverPagina, SpelenPagina, UpdatesPagina, hers
 from bugos_settings_updates import UpdateDetailsPage  # noqa: E402
 from bugos_settings_taakbalk import TaakbalkPagina  # noqa: E402
 from bugos_settings_zien import MuisPagina, ZienPagina  # noqa: E402
-from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal  # noqa: E402
+from PySide6.QtCore import QEvent, QRectF, Qt, Signal  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QLinearGradient, QPainter, QPixmap, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication, QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
@@ -459,30 +461,19 @@ GROEP_SLEUTELS = {g.sleutel: g.paginas[0].sleutel for g in GROEPEN}
 
 class Instellingen(Venster):
     def __init__(self, begin: str = "start"):
-        super().__init__(t("Instellingen", "Settings"), maat=(1120, 820), kopbalk=True)
+        super().__init__(t("Instellingen", "Settings"), maat=(1120, 820), titlebar=True)
         # Het stijlblad één keer, vóór de pagina's: een tweede setStyleSheet() na het bouwen liet Qt elk onderdeel
         # van elke pagina opnieuw opmaken (een flink deel van de tijd voor het venster er was).
         self.setStyleSheet(stijl())
-        # The top row (step 7): ≡, Back and the name on the left, the search field in the middle.
+        # The title bar (step 7): Back and the name over the sidebar, the search field in the middle, the window
+        # buttons on the right, a hairline under it.
         self.terug_lijst: list[str] = []
         self._nu = ""
         self._terug_bezig = False
-        self.terug_knop = ronde_knop("links", t("Terug", "Back"), klein=True)
-        self.terug_knop.setFixedSize(px(30), px(30))
-        self.terug_knop.setIconSize(QSize(18, 18))
-        self.terug_knop.clicked.connect(self.terug)
+        self.terug_knop = self.titlebar.add_back(self.terug)
         self.terug_knop.setEnabled(False)
-        self.kop_links.addWidget(self.terug_knop)
-        self.kop_links.addSpacing(6)
-        self.naam_label = label(t("Instellingen", "Settings"), "appnaam", wrap=False)
-        self.kop_links.addWidget(self.naam_label)
-        self.kop_links.addStretch(1)
-        self.zoekveld = Zoekveld(t("Zoek een instelling", "Search settings"))
-        self.zoekveld.setFixedWidth(px(340))
-        self.zoekveld.setMinimumHeight(32)
-        self.zoekveld.setMaximumHeight(32)
-        self.kop_midden.addWidget(self.zoekveld)
-        self.app_menu.aboutToShow.connect(self.vul_app_menu)
+        self.naam_label = self.titlebar.set_title(t("Instellingen", "Settings"))
+        self.zoekveld = self.titlebar.set_search(t("Zoek een instelling", "Search settings"), 340)
         self.statusregel.hide()   # Settings has nothing to say at the bottom
         QShortcut(QKeySequence.StandardKey.Find, self, activated=self.zoekveld.setFocus)
         QShortcut(QKeySequence("Alt+Left"), self, activated=self.terug)
@@ -508,23 +499,6 @@ class Instellingen(Venster):
         begin = OUDE_NAMEN.get(begin, begin)
         self.ga_naar(begin if begin in self.paginas else GROEP_SLEUTELS.get(begin, "start"))
         self.nav.setFocus()  # niet meteen in het zoekveld
-
-    def vul_app_menu(self) -> None:
-        """The ≡ menu: search, the pages people look for most, and help."""
-        m = self.app_menu
-        m.clear()
-        zoek = m.addAction(t("Zoeken", "Search"))
-        zoek.setShortcut(QKeySequence.StandardKey.Find)
-        zoek.triggered.connect(lambda _c=False: self.zoekveld.setFocus())
-        m.addSeparator()
-        for sleutel in ("over", "geavanceerd"):
-            pagina = self.paginas.get(sleutel)
-            if pagina is not None:
-                m.addAction(pagina.naam()).triggered.connect(lambda _c=False, s=sleutel: self.ga_naar(s))
-        if bestaat("bugos-help"):
-            m.addSeparator()
-            m.addAction(t("Er werkt iets niet", "Something is not working")).triggered.connect(
-                lambda _c=False: start("bugos-help"))
 
     def _bezocht(self) -> None:
         """Another page is open: remember the one before it for 'Back'."""

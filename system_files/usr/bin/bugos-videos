@@ -31,7 +31,7 @@ import bugos_speler as sp  # noqa: E402
 import bugos_ui  # noqa: E402
 import bugos_videos as vd  # noqa: E402
 import bugos_music_lists as ml  # noqa: E402
-from bugos_ui import (CONFIG, K, Banner, Knop, label, lijn_icoon, maak_app, menu_knop, start, t,  # noqa: E402
+from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, TitleBar, label, lijn_icoon, maak_app, start, t,  # noqa: E402
                       uitvoeren)
 from PySide6.QtCore import (QDateTime, QEasingCurve, QEvent, QLocale, QObject, QPoint, QPointF,  # noqa: E402
                             QPropertyAnimation, QRectF, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl,
@@ -856,32 +856,18 @@ class Videos(QWidget):
         lay.addSpacing(8)
         return w
 
-    def _maak_bovenbalk(self) -> QFrame:
-        """Top: the menu (same place in every BugOS app), the name, and the search field in the middle."""
-        b = QFrame()
-        b.setObjectName("bovenbalk")
-        lay = QHBoxLayout(b)
-        lay.setContentsMargins(8, 6, 12, 6)
-        lay.setSpacing(6)
+    def _maak_bovenbalk(self) -> TitleBar:
+        """The window's own title bar over your videos (design step 8, the library as in Music): ≡ and the name over a
+        232 px zone, one search field truly centred, minimize, maximize and close, a hairline under it."""
+        self.titlebar = TitleBar(side_width=TITLE_BAR["side_zone"])
         self.menu = QMenu(self)
         self.menu.aboutToShow.connect(self._vul_menu)
-        self.k_menu = menu_knop(self.menu)
-        lay.addWidget(self.k_menu)
-        naam = label(appnaam(), "", wrap=False)
-        naam.setObjectName("appnaam_klein")
-        lay.addWidget(naam)
-        lay.addStretch(1)
-        self.zoekveld = QLineEdit()
-        self.zoekveld.setPlaceholderText(t("Video's zoeken…", "Search videos…"))
+        self.k_menu = self.titlebar.add_menu(self.menu, ink="tekst")
+        self.titlebar.set_title(appnaam())
+        self.zoekveld = self.titlebar.set_search(t("Video's zoeken…", "Search videos…"), 340)
         self.zoekveld.setToolTip(t("Zoeken (Ctrl+F)", "Search (Ctrl+F)"))
-        self.zoekveld.setClearButtonEnabled(True)
-        self.zoekveld.setFixedWidth(bugos_ui.px(340))
-        self.zoekveld.addAction(lijn_icoon("zoek", "tekst3", 16, gekozen=None), QLineEdit.ActionPosition.LeadingPosition)
         self.zoekveld.textChanged.connect(self._filter)
-        lay.addWidget(self.zoekveld)
-        lay.addStretch(1)
-        lay.addSpacing(self.k_menu.sizeHint().width() + naam.sizeHint().width())
-        return b
+        return self.titlebar
 
     def _vul_menu(self) -> None:
         """The ≡ menu: open a video, the folders BugOS looks in, and looking for videos again."""
@@ -907,48 +893,49 @@ class Videos(QWidget):
             lambda tekst: self.doek.zet_tekst(tekst) if self.ondertitel is None else None)
         self.beeld = self.doek
 
-        # Boven: terug, de naam en de map, en rechts 'Vanaf het begin' of 'Volgende'.
+        # On top (design step 8): no bar around the video. The title bar lies over it: Back, the name (and the folder
+        # of a series), minimize, maximize and close, in white on a soft dark gradient, and it goes away with the other
+        # controls after two seconds without the mouse. Under it, right: 'From the start' or 'Next' when they apply.
         self.s_boven = Verloop(onder=False)
         self.s_boven.setObjectName("bovenlaag")
-        bl = QHBoxLayout(self.s_boven)
-        bl.setContentsMargins(14, 12, 18, 34)
-        bl.setSpacing(10)
-        self.k_terug = beeldknop("terug", t("Terug naar je video's (Backspace)", "Back to your videos (Backspace)"))
-        self.k_terug.clicked.connect(self.terug)
-        bl.addWidget(self.k_terug, 0, Qt.AlignmentFlag.AlignTop)
-        namen = QVBoxLayout()
-        namen.setSpacing(0)
-        self.s_titel = label("", "", wrap=False)
-        self.s_titel.setObjectName("stitel")
-        self.s_titel.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.s_map = label("", "", wrap=False)
-        self.s_map.setObjectName("smap")
-        self.s_map.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        namen.addWidget(self.s_titel)
-        namen.addWidget(self.s_map)
-        bl.addLayout(namen, 1)
+        bl = QVBoxLayout(self.s_boven)
+        bl.setContentsMargins(0, 0, 0, bugos_ui.px(52))   # 38 + 52: the 90 px gradient of the canvas
+        bl.setSpacing(0)
+        self.s_balk = TitleBar(line=False)
+        self.s_balk.set_overlay(True, auto_hide=False)   # Videos shows and hides it with the rest (_verberg_balken)
+        self.k_terug = self.s_balk.add_back(self.terug, t("Terug naar je video's (Backspace)",
+                                                          "Back to your videos (Backspace)"))
+        self.s_titel = self.s_balk.set_title("", gap=6)
+        # Our own window buttons (not under another decoration's bar), and not in full screen (see _knoppen_bij).
+        self._eigen_knoppen = not self.s_balk.window_buttons.isHidden()
+        bl.addWidget(self.s_balk)
+        pillen = QHBoxLayout()
+        pillen.setContentsMargins(0, bugos_ui.px(4), 18, 0)
+        pillen.setSpacing(10)
+        pillen.addStretch(1)
         self.k_begin = QPushButton(t("Vanaf het begin", "From the start"))
         self.k_begin.setObjectName("pil")
         self.k_begin.setIcon(lijn_icoon("draai_links", WIT, 16, gekozen=None))
         self.k_begin.setCursor(Qt.CursorShape.PointingHandCursor)
         self.k_begin.clicked.connect(self.vanaf_begin)
         self.k_begin.hide()
-        bl.addWidget(self.k_begin, 0, Qt.AlignmentFlag.AlignTop)
+        pillen.addWidget(self.k_begin)
         self.k_hierna = QPushButton("")
         self.k_hierna.setObjectName("pil_hoofd")
         self.k_hierna.setIcon(lijn_icoon("volgende_nummer", WIT, 16, gekozen=None))
         self.k_hierna.setCursor(Qt.CursorShape.PointingHandCursor)
         self.k_hierna.clicked.connect(self.volgende)
         self.k_hierna.hide()
-        bl.addWidget(self.k_hierna, 0, Qt.AlignmentFlag.AlignTop)
-        # Previous / next video and 'Show in Files' live in a small menu, so the bottom bar stays calm.
+        pillen.addWidget(self.k_hierna)
+        bl.addLayout(pillen)
+        # Previous / next video and 'Show in Files' live in a small menu ('More', in the bottom row), so the bars stay
+        # calm.
         self.a_vorige = QAction(self)
         self.a_vorige.triggered.connect(self.vorige)
         self.a_volgende = QAction(self)
         self.a_volgende.triggered.connect(self.volgende)
         self.k_meer = beeldknop("meer", t("Meer", "More"), 36, 20)
         self.k_meer.clicked.connect(self._meer_menu)
-        bl.addWidget(self.k_meer, 0, Qt.AlignmentFlag.AlignTop)
         self.doek.leg(self.s_boven, "boven")
 
         # Onder: de tijdbalk over de hele breedte, daaronder de knoppen.
@@ -1007,7 +994,7 @@ class Videos(QWidget):
         self.k_lijst.clicked.connect(self.toggle_panel)
         self.k_vol = beeldknop("vol_scherm", t("Volledig scherm (F)", "Full screen (F)"), 36, 20)
         self.k_vol.clicked.connect(self.wissel_vol_scherm)
-        for k in (self.k_ondertitel, self.k_snelheid, self.k_lijst, self.k_vol):
+        for k in (self.k_ondertitel, self.k_snelheid, self.k_lijst, self.k_meer, self.k_vol):
             rij.addWidget(k, 0, Qt.AlignmentFlag.AlignVCenter)
         ol.addLayout(rij)
         self.doek.leg(self.s_onder, "onder")
@@ -1186,7 +1173,6 @@ class Videos(QWidget):
             QListWidget#lijst, QListWidget#plank {{ background: transparent; border: none; }}
             QWidget#doek {{ background: black; }}
             QWidget#doek QLabel {{ color: white; }}
-            QFrame#bovenbalk {{ background: {K['achter']}; border: none; }}
             QMenu#spelermenu {{ background: #1C1D22; border: 1px solid rgba(255,255,255,0.12); border-radius: 12px;
                 padding: 6px; }}
             QMenu#spelermenu::item {{ color: #E8E9EC; padding: 7px 26px 7px 10px; border-radius: 7px; }}
@@ -1195,8 +1181,6 @@ class Videos(QWidget):
             QMenu#spelermenu::separator {{ height: 1px; background: rgba(255,255,255,0.10); margin: 5px 8px; }}
             QMenu#spelermenu QLabel#menukop {{ color: rgba(255,255,255,0.5); font-size: {bugos_ui.px(11)}px;
                 font-weight: 600; letter-spacing: 1px; padding: 6px 12px 3px 12px; background: transparent; }}
-            QLabel#stitel {{ font-size: {bugos_ui.px(15)}px; font-weight: 600; }}
-            QLabel#smap {{ color: rgba(255,255,255,0.7); font-size: {bugos_ui.px(13)}px; }}
             QLabel#stijd {{ color: rgba(255,255,255,0.9); font-size: {bugos_ui.px(12)}px; font-weight: 500; }}
             QPushButton#spoelknop {{ background: transparent; border: none; border-radius: 18px; color: white;
                 font-size: {bugos_ui.px(12)}px; font-weight: 600; padding: 0 4px; }}
@@ -1626,11 +1610,11 @@ class Videos(QWidget):
         self.doek.leeg()
         self._hervat_naar = 0 if vanaf_begin else self.plekken.hervat(pad)
         self.k_begin.setVisible(self._hervat_naar > 0)
-        self.s_titel.setText(vd.toon_naam(pad))
+        # In the bar over the video: the name, and the folder after it, but only a folder of its own (a series), not
+        # just 'Videos': "Aflevering 1 · Serie".
+        self.s_map = self._submap(pad)
+        self.s_balk.set_title(" · ".join(x for x in (vd.toon_naam(pad), self.s_map) if x))
         self.s_titel.setToolTip(pad)
-        # Bovenin onder de naam: de map, maar alleen een eigen map (een serie), niet gewoon 'Video's'.
-        self.s_map.setText(self._submap(pad))
-        self.s_map.setVisible(bool(self.s_map.text()))
         self.tijdbalk.leeg()
         # Ondertitels: een bestand naast de video gaat vanzelf aan (als je ze aan had), het liefst in je eigen taal.
         self.ondertitels = vd.ondertitels_naast(pad)
@@ -1798,6 +1782,7 @@ class Videos(QWidget):
         self.a_volgende.setEnabled(volgende)
         self.a_vorige.setEnabled(vorige)
         vol = self.isFullScreen()
+        self.s_balk.window_buttons.setVisible(self._eigen_knoppen and not vol)
         zet_icoon(self.k_vol, "klein_scherm" if vol else "vol_scherm")
         self.k_vol.setToolTip(t("Uit volledig scherm (Esc)", "Exit full screen (Esc)") if vol
                               else t("Volledig scherm (F)", "Full screen (F)"))
@@ -2039,7 +2024,7 @@ class Videos(QWidget):
         self._open_menu(m, self.k_snelheid)
 
     def _meer_menu(self) -> None:
-        """Top right while watching: previous / next video, show it in Files, open another one."""
+        """'More' in the bottom row while watching: previous / next video, show it in Files, open another one."""
         self._knoppen_bij()
         m = QMenu(self)
         m.setObjectName("spelermenu")
@@ -2057,7 +2042,7 @@ class Videos(QWidget):
         a = m.addAction(lijn_icoon("openen", "tekst", 18, gekozen=None), t("Andere video openen…", "Open another video…"))
         a.triggered.connect(self.kies_bestand)
         self._toon_balken(blijf=True)
-        m.exec(self.k_meer.mapToGlobal(QPoint(self.k_meer.width() - m.sizeHint().width(), self.k_meer.height() + 4)))
+        m.exec(self.k_meer.mapToGlobal(QPoint(self.k_meer.width() - m.sizeHint().width(), -m.sizeHint().height() - 4)))
         self._toon_balken()
 
     # --------------------------------------------------------------------------------------------- de knoppen op het beeld
