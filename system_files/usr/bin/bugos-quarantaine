@@ -153,12 +153,12 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
 
     import bugos_rustig as rustig
     import bugos_ui
-    from bugos_ui import Banner, Knop, Schuif, label, maak_app, start, t, uitvoeren
+    from bugos_ui import Banner, Knop, Schuif, TitleBar, label, maak_app, start, t, uitvoeren
     from bugos_ui import K
     from PySide6.QtCore import QProcess, QProcessEnvironment, Qt, QTimer
     from PySide6.QtGui import QColor
     from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFrame, QHBoxLayout, QHeaderView,
-                                   QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+                                   QMenu, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
     class LogLijst(QTreeWidget):
         """The activity log as a calm list (step 12 design): time, what the app tried, and whether it was allowed.
@@ -221,10 +221,22 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
             self.internet_aan = opties["internet"]
             self.en = t("nl", "en") == "en"
             self.gestart_om = 0.0
+            kolom = QVBoxLayout(self)
+            kolom.setContentsMargins(0, 0, 0, 0)
+            kolom.setSpacing(0)
+            # The window's own title bar (design step 12): the ≡ menu and "Quarantine", minimize and close, no
+            # hairline. The menu has what is also in the window, plus trying another app.
+            self.menu = QMenu(self)
+            self.menu.aboutToShow.connect(self.vul_menu)
+            self.titlebar = TitleBar(line=False, buttons=("min", "close"))
+            self.k_menu = self.titlebar.add_menu(self.menu, ink="tekst")
+            self.titlebar.set_title(t("Quarantaine", "Quarantine"), gap=6)
+            kolom.addWidget(self.titlebar)
             # Two halves (step 12 design): left what runs and what the app may, right a calm log.
-            buiten = QHBoxLayout(self)
+            buiten = QHBoxLayout()
             buiten.setContentsMargins(0, 0, 0, 0)
             buiten.setSpacing(0)
+            kolom.addLayout(buiten, 1)
             linker = QWidget()
             linker.setObjectName("links")
             linker.setMinimumWidth(bugos_ui.px(380))
@@ -366,6 +378,15 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
                     border: none; border-bottom: 1px solid {lijn}; }}
             """)
             self.status_bij()
+
+        def vul_menu(self) -> None:
+            """The ≡ menu: the quarantine folder and the log once there is one, and another app to try."""
+            m = self.menu
+            m.clear()
+            m.addAction(t("Map bekijken", "View folder"), self.map_bekijken).setEnabled(self.map is not None)
+            m.addAction(t("Logboek opslaan…", "Save log…"), self.logboek_opslaan).setEnabled(self.lezer is not None)
+            m.addSeparator()
+            m.addAction(t("Een andere app proberen…", "Try another app…"), lambda: start("bugos-quarantaine"))
 
         def status_bij(self) -> None:
             """The small line above the name, with a dot: ready, running safely (for how long), stopped."""
@@ -661,7 +682,7 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
 def kiezer() -> int:
     """Quarantaine vanuit het startmenu (zonder iets erbij): uitleg, en kiezen welke app je veilig wilt proberen, of een
     programma (.exe, .msi, AppImage) uit je bestanden. Het gekozen ding start in het gewone quarantainevenster."""
-    from bugos_ui import K, Kaart, Knop, label, maak_app, start, t, uitvoeren
+    from bugos_ui import K, Kaart, Knop, TitleBar, label, maak_app, start, t, uitvoeren
     from PySide6.QtCore import QSize, Qt
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import (QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout,
@@ -674,9 +695,18 @@ def kiezer() -> int:
             super().__init__()
             self.setWindowTitle(t("Quarantaine", "Quarantine"))
             self.resize(560, 620)
-            lay = QVBoxLayout(self)
+            kolom = QVBoxLayout(self)
+            kolom.setContentsMargins(0, 0, 0, 0)
+            kolom.setSpacing(0)
+            # The window's own title bar, as the quarantine window's but without a menu: the name at 14 px,
+            # minimize and close.
+            self.titlebar = TitleBar(line=False, buttons=("min", "close"), title_only=True)
+            self.titlebar.set_title(t("Quarantaine", "Quarantine"))
+            kolom.addWidget(self.titlebar)
+            lay = QVBoxLayout()
             lay.setContentsMargins(32, 28, 32, 24)
             lay.setSpacing(12)
+            kolom.addLayout(lay, 1)
             lay.addWidget(label(t("Een app veilig proberen", "Try an app safely"), "titel"))
             lay.addWidget(label(t("In quarantaine krijgt een app een eigen, lege map en kan hij niet bij jouw "
                                   "bestanden. Handig voor een programma dat je nog niet vertrouwt. Na afloop kies je: "
