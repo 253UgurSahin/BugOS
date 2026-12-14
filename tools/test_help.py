@@ -93,6 +93,24 @@ bh.venster()
 app = bugos_ui.QApplication.instance()
 w = venster_["w"]
 
+# The window's own title bar (design step 10): ≡ and "Help" on the left, minimize and close, no hairline; the page
+# scrolls under it and keeps its big sentence.
+from PySide6.QtCore import QPoint  # noqa: E402
+w.show()
+app.processEvents()
+_bar = w.titlebar
+_knoppen = [k.objectName() for k in _bar.window_buttons.buttons()]
+klopt(isinstance(_bar, bugos_ui.TitleBar) and _bar.mapTo(w, QPoint(0, 0)) == QPoint(0, 0) and _bar.width() == w.width()
+      and _bar.height() == 38 and not _bar.line, "title bar: on top, full width, 38 px, no hairline")
+klopt(_bar.menu_button is w.k_menu and w.k_menu.menu_ is w.menu
+      and w.k_menu.mapTo(w, QPoint(0, 0)).toTuple() == (8, 6) and _bar.title.text() in ("Hulp", "Help")
+      and _bar.title.mapTo(w, QPoint(0, 0)).x() == 42,
+      f"title bar: ≡ at x=8 with the Help menu, 'Help' 6 px after it ({_bar.title.mapTo(w, QPoint(0, 0)).x()})")
+klopt(_knoppen == ["titlebar_min", "titlebar_close"], f"title bar: minimize and close, no maximize ({_knoppen})")
+klopt(w.vlak.mapTo(w, QPoint(0, 0)).y() == 38 and w.kop.window() is w,
+      "the page scrolls under the bar and keeps its own big sentence")
+w.hide()   # the checks below run on the window as built, as before
+
 
 def wacht(tot, seconden: float = 10) -> bool:
     eind = time.monotonic() + seconden
