@@ -823,6 +823,7 @@ class TitleLabel(QLabel):
         self.margin_right = 0       # room after the text that belongs to it (CSS margin-right)
         self.margin_left = 0        # room before the text (Files: the text starts where the folder names' text does)
         self.keep_whole = 0
+        self.stepped_aside = False   # a search field opened over the bar took the title's room (_search_layout)
         self.set_text(text)
 
     def set_text(self, text: str) -> None:
@@ -849,13 +850,18 @@ class TitleLabel(QLabel):
         # The bar's own title (keep_whole) keeps a short app name whole at the minimum, and the start of a longer one
         # with '…'. Any other title can go to nothing: a title too narrow to mean something is not painted
         # (shown_text), so no room is kept for a lone '…' (a search field next to it gets that room).
+        # While a search field opened over the bar has its room (stepped_aside), it keeps none.
+        return QSize(0 if self.stepped_aside else self.keep_width(), px(TITLE_BAR["height"]))
+
+    def keep_width(self) -> int:
+        """The width that keeps the title as keep_whole says (0 without keep_whole), stepped aside or not."""
         tekst = self.text()
         if not (self.keep_whole and tekst):
-            return QSize(0, px(TITLE_BAR["height"]))
+            return 0
         if len(tekst) > self.keep_whole:
             tekst = tekst[:self.keep_whole - 1].rstrip() + "…"
         marge = self.margin_left + self.margin_right
-        return QSize(int(text_width(tekst, self.weight) + 1) + marge, px(TITLE_BAR["height"]))
+        return int(text_width(tekst, self.weight) + 1) + marge
 
     # A title cut down to fewer characters than this says nothing ('…' alone, 'Se…'): then it is not painted at all.
     # A short title (up to SHORT characters, 'Store', 'Music') is shown whole or not at all.
@@ -1877,9 +1883,13 @@ class TitleBar(QWidget):
         g_links = px(8) if self.left_fill else gap   # Files' path stops 8 px before the field, a title 12
         rx = max(0, b - self.pad_right - self.right_zone.sizeHint().width())
         hi = rx - gap   # the field ends 12 px before the right zone at the latest
-        l_min = self.left_zone.minimumSizeHint().width()
-        l_nat = max(l_min, self.left_zone.sizeHint().width())
         titel = self.title if self.title is not None and not self.title.isHidden() else None
+        # The left zone's minimum as if the title had not stepped aside (the plan must not depend on its own outcome),
+        # and without the title: what an opened field leaves beside it (≡, Back).
+        title_keep = titel.keep_width() if titel is not None else 0
+        l_min = self.left_zone.minimumSizeHint().width() + (title_keep if titel is not None and titel.stepped_aside else 0)
+        l_buttons = l_min - title_keep
+        l_nat = max(l_min, self.left_zone.sizeHint().width())
         # How wide the left zone is with the title (or Files' path) cut down to what it keeps before the field
         # shrinks (l_keep: a long title gives way to a centred full field, a short one stays whole), and cut down to
         # what still means something (l_mean: 'Sett…'). Files' path shortens itself down to its minimum.
@@ -1924,9 +1934,10 @@ class TitleBar(QWidget):
         # buttons (≡, Back; the title steps aside) while it still gets OPEN_MIN px there; else it covers the bar up
         # to the right zone.
         if self._search_open:
-            if l_min > 0 and hi - lo >= px(veld.OPEN_MIN):
+            lo = self.pad_left + l_buttons + g_links
+            if l_buttons > 0 and hi - lo >= px(veld.OPEN_MIN):
                 w = min(breed, hi - lo)
-                return "open", lo + (hi - lo - w) // 2, w, l_min
+                return "open", lo + (hi - lo - w) // 2, w, l_buttons
             lo = self.pad_left
             w = max(0, min(breed, hi - lo))
             return "open", lo + (hi - lo - w) // 2, w, 0
@@ -1945,6 +1956,9 @@ class TitleBar(QWidget):
                 veld.setFocusProxy(None)
             self.search_button.hide()
             self.left_zone.show()
+            if self.title is not None and self.title.stepped_aside:
+                self.title.stepped_aside = False
+                self.title.updateGeometry()
             self._search_open = False
             self._search_state = "none"
             return False
@@ -1957,6 +1971,11 @@ class TitleBar(QWidget):
             state, x, w, left_w = self._search_plan(b)
         if state in ("classic", "full"):
             self._search_open = False   # (there is room again)
+        titel = self.title
+        if titel is not None and titel.stepped_aside != (state == "open"):
+            titel.stepped_aside = state == "open"
+            titel.updateGeometry()
+            self.left_layout.invalidate()
         knop_focus = state != "folded" and self.search_button.isVisible() and self._button_focused()
         veld.set_folded(state == "folded")
         # Folded, the field hands its focus to the magnifier, which opens it: Qt's own setFocus() reaches it too.
