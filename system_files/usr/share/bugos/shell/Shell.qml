@@ -123,6 +123,8 @@ Houder {
         vastgezet = lijst
         achtergrondBeeld = instellingen.achtergrondBeeld(donker, zwart)
         leesTaakbalkStijl()
+        readRecentApps()
+        readStartMenu()   // after the list: a list left from before "Recently used" was switched off is cleared
     }
     function leesTaakbalkStijl() {
         let stijl = {}
@@ -138,6 +140,54 @@ Houder {
             uitlijning: stijl && stijl.uitlijning === "links" ? "links" : "midden"
         }
     }
+    // What Start shows below Pinned and how All apps looks. Settings > Appearance > Taskbar and Start keeps it in
+    // ~/.config/bugos/start-menu (JSON); the shell sees a change at once (instellingen.veranderd), like the taskbar.
+    property var startMenuStyle: ({ below_pinned: "all", all_apps_view: "list" })
+    // The apps you last opened from Start (paths of .desktop files, newest first), for "Recently used". Kept in
+    // ~/.config/bugos/start-recent-apps, and only while Start shows "Recently used": choosing something else clears it.
+    property var recentApps: []
+    readonly property int recentAppsMax: 12
+    function readStartMenu() {
+        let style = {}
+        try {
+            const text = instellingen.lees("start-menu")
+            style = text !== "" ? JSON.parse(text) : {}
+        } catch (e) {
+            console.warn("BugOS shell: start-menu setting unreadable", e)
+        }
+        startMenuStyle = {
+            below_pinned: ["all", "recent", "none"].indexOf(style && style.below_pinned) >= 0 ? style.below_pinned : "all",
+            all_apps_view: style && style.all_apps_view === "grid" ? "grid" : "list"
+        }
+        if (startMenuStyle.below_pinned !== "recent" && recentApps.length > 0) {
+            recentApps = []
+            instellingen.bewaar("start-recent-apps", "[]")
+        }
+    }
+    function readRecentApps() {
+        let list = []
+        try {
+            const text = instellingen.lees("start-recent-apps")
+            const l = text !== "" ? JSON.parse(text) : []
+            if (Array.isArray(l))
+                list = l.filter(x => typeof x === "string" && x.endsWith(".desktop")).slice(0, recentAppsMax)
+        } catch (e) {
+            console.warn("BugOS shell: start-recent-apps unreadable", e)
+        }
+        recentApps = list
+    }
+    // An app was opened from Start: first in "Recently used". Only apps (.desktop files), never a page of Settings
+    // or a file, and nothing at all unless Start shows "Recently used".
+    function rememberStarted(pad) {
+        if (startMenuStyle.below_pinned !== "recent" || typeof pad !== "string" || !pad.endsWith(".desktop")
+                || pad.indexOf("/") !== 0)
+            return
+        const list = [pad].concat(recentApps.filter(p => p !== pad)).slice(0, recentAppsMax)
+        if (JSON.stringify(list) === JSON.stringify(recentApps))
+            return
+        recentApps = list
+        instellingen.bewaar("start-recent-apps", JSON.stringify(list))
+    }
     Connections {
         target: instellingen
         function onVeranderd(naam) {
@@ -145,6 +195,10 @@ Houder {
                 root.leesInstellingen()
             else if (naam === "taakbalkstijl")
                 root.leesTaakbalkStijl()
+            else if (naam === "start-menu")
+                root.readStartMenu()
+            else if (naam === "start-recent-apps")
+                root.readRecentApps()
         }
     }
 
@@ -494,9 +548,12 @@ Houder {
                        ? Math.max(420, Math.min(720, root.menuScherm.height - root.paneelHoogte - 72)) : 680
             gegevens: root.gegevens
             nederlands: root.nederlands
+            belowPinned: root.startMenuStyle.below_pinned
+            allAppsView: root.startMenuStyle.all_apps_view
+            recentApps: root.recentApps
             radius: 12
             border.color: root.o.rand
-            onStart: pad => { root.startData(["--start", pad]); root.sluitAlles() }
+            onStart: pad => { root.rememberStarted(pad); root.startData(["--start", pad]); root.sluitAlles() }
             onOpenBestand: pad => { root.startData(["--open", pad]); root.sluitAlles() }
             onAanUit: actie => { root.startData(["--aan-uit", actie]); root.sluitAlles() }
             onAppActie: (pad, actie) => root.startData(["--actie", pad, actie])

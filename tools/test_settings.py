@@ -772,9 +772,10 @@ try:
     _g = _ui_tb.kaarten.get("grootte")
     _m = _ui_tb.kaarten.get("uitlijning")
     klopt(_g is not None and _m is not None and _g.segment.knoppen[0].isChecked() and _m.segment.knoppen[0].isChecked()
-          and sorted(_ui_tb.kaarten) == ["grootte", "uitlijning", "vastzetten"] and _ui_tb.stijl_kaart.isHidden()
-          and not getattr(_ui_tb, "schakels", {}),
-          f"taskbar (new desktop): only Size, 'Start and your apps' and Pin apps; Normal and Centred ({sorted(_ui_tb.kaarten)})")
+          and sorted(_ui_tb.kaarten) == ["all_apps_view", "below_pinned", "grootte", "uitlijning", "vastzetten"]
+          and _ui_tb.stijl_kaart.isHidden() and not getattr(_ui_tb, "schakels", {}),
+          f"taskbar (new desktop): only Size, 'Start and your apps', Pin apps and the two Start cards; Normal and Centred "
+          f"({sorted(_ui_tb.kaarten)})")
     if _g is not None and _m is not None:
         _g.segment.knoppen[2].click()
         _klaar_werk()
@@ -783,6 +784,37 @@ try:
         _tb = json.loads(_tbpad.read_text(encoding="utf-8")) if _tbpad.exists() else {}
         klopt(_tb == {"grootte": "groot", "uitlijning": "links"} and bi.taakbalkstijl() == _tb,
               f"taakbalk: Groot en Links worden bewaard voor de schil ({_tb})")
+    # Start (2026-12): below Pinned All apps (default), Recently used or nothing; All apps as a list (default) or a
+    # grid. Saved in ~/.config/bugos/start-menu for the shell, which sees it at once.
+    from bugos_ui import t as _t_ui  # noqa: PLC0415
+    _smpad = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos" / "start-menu"
+    _smpad.unlink(missing_ok=True)
+    _ui_tb.toon_stand({**bi.taakbalkstijl(), **bi.start_menu_style()})
+    _onder, _weerg = _ui_tb.kaarten.get("below_pinned"), _ui_tb.kaarten.get("all_apps_view")
+    klopt(_onder is not None and _weerg is not None and _onder.segment.knoppen[0].isChecked()
+          and _weerg.segment.knoppen[0].isChecked() and _weerg.segment.isEnabled()
+          and [k.text() for k in _onder.segment.knoppen] == [_t_ui("Alle apps", "All apps"),
+                                                             _t_ui("Onlangs gebruikt", "Recently used"),
+                                                             _t_ui("Niets", "Nothing")],
+          "Start menu: below Pinned All apps, as a list, by default (and the choices All apps, Recently used, Nothing)")
+    if _onder is not None and _weerg is not None:
+        _weerg.segment.knoppen[1].click()
+        _klaar_werk()
+        _onder.segment.knoppen[1].click()
+        _klaar_werk()
+        _sm = json.loads(_smpad.read_text(encoding="utf-8")) if _smpad.exists() else {}
+        klopt(_sm == {"below_pinned": "recent", "all_apps_view": "grid"} and bi.start_menu_style() == _sm
+              and not _weerg.segment.isEnabled(),
+              f"Start menu: Recently used and Grid are saved for the shell; List/Grid is greyed out without All apps ({_sm})")
+        _onder.segment.knoppen[0].click()
+        _klaar_werk()
+        klopt(_weerg.segment.isEnabled() and bi.start_menu_style()["below_pinned"] == "all",
+              "Start menu: back to All apps, List/Grid can be chosen again")
+    _smpad.write_text('{"below_pinned": "everything", "all_apps_view": 3}')
+    klopt(bi.start_menu_style() == {"below_pinned": "all", "all_apps_view": "list"}
+          and not bi.set_start_menu_style(below_pinned="everything"),
+          "Start menu: a nonsense value counts as the default, and is not saved")
+    _smpad.unlink(missing_ok=True)
     _tbpad.write_text('{"grootte": "reus", "uitlijning": 5}')
     klopt(bi.taakbalkstijl() == {"grootte": "normaal", "uitlijning": "midden"} and not bi.zet_taakbalkstijl(grootte="reus"),
           "taakbalk: een onzinwaarde telt als de standaard, en wordt niet bewaard")

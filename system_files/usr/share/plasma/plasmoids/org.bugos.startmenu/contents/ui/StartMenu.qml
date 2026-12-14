@@ -1,9 +1,11 @@
 // BugOS startmenu - het menu zelf.
 //
 // Step 6 of the redesign: a search field on top, then your pinned apps and
-// "Recommended" (recently opened files) in two columns. "All apps" shows
-// everything by topic. At the bottom: you, Lock, and one power button with
-// a small menu (Log out, Restart, Shut down).
+// "Recommended" (recently opened files) in two columns. Below that, in the
+// same scrolling page, like the Windows 11 start menu: "All apps" from A to Z
+// under letter headers (or as a grid), the apps you used last, or nothing
+// (belowPinned / allAppsView, Settings > Appearance > Taskbar and Start). At the bottom:
+// you, Lock, and one power button with a small menu (Log out, Restart, Shut down).
 //
 // Dit bestand gebruikt alleen gewone QtQuick, zodat het ook buiten Plasma
 // getest kan worden. main.qml koppelt het aan de taakbalk.
@@ -22,6 +24,14 @@ Rectangle {
     // Gegevens van bugos-start-data (apps, favorieten, recent, gebruiker).
     property var gegevens: ({ apps: [], favorieten: [], recent: [], gebruiker: { naam: "" }, taakbalk_kan: false })
     property bool nederlands: true
+    // What Start shows below Pinned (Settings > Appearance > Taskbar and Start; bugos-shell reads ~/.config/bugos/start-menu):
+    // "all" (every app from A to Z, the default), "recent" (the apps you last opened from Start) or "none".
+    property string belowPinned: "all"
+    // How All apps looks: "list" (one app per line under letter headers, the default) or "grid" (tiles like Pinned).
+    property string allAppsView: "list"
+    // The apps you last opened from Start, newest first (paths of .desktop files). bugos-shell keeps this list, and
+    // only while "recent" is chosen.
+    property var recentApps: []
     // Hoe een pictogram getekend wordt (in Plasma: Kirigami.Icon).
     property Component icoonTekenaar: Image {
         property string naam: ""
@@ -59,7 +69,24 @@ Rectangle {
     readonly property color lijnkleur: o.rand
     readonly property string display: o.kopLetter
 
-    readonly property bool alleApps: stapel.currentIndex === 1
+    // "All apps ›" while Start shows something else below Pinned: then All apps is shown there until the menu closes.
+    property bool allAppsOpened: false
+    readonly property string shownBelow: allAppsOpened ? "all"
+        : (["all", "recent", "none"].indexOf(belowPinned) >= 0 ? belowPinned : "all")
+    // All apps as a grid: each row of the list below Pinned holds up to 'columns' apps (A to Z, no letter headers).
+    readonly property bool gridRows: shownBelow === "all" && allAppsView === "grid"
+    readonly property int columns: 6   // like Windows 11: more apps per row, smaller tiles (Pinned and the grid)
+    // The rows below Pinned (the model of the start page): { apps: [one app, or up to 'columns' in the grid], letter }.
+    readonly property var belowRows: rowsBelow()
+    // In the grid: the column of the marked app in the current row (the arrows move it).
+    property int gridColumn: 0
+    // The column of Pinned (or Recommended) you came from into the list: Up from its first row goes back there.
+    property int listEntryColumn: 0
+    // The marked row shows the red focus ring only when you got there with the keyboard (not after a click on
+    // "All apps ›"); any key in the list turns it on.
+    property bool listRing: true
+    // Room for the scroll bar on the right, so it never covers the last tile or a row's highlight.
+    readonly property int scrollRuimte: begin.contentHeight > begin.height + 1 ? 12 : 0
     property string zoekTekst: zoeksleutel(zoekveld.text.trim())
     property string datumTekst: datum()
 
@@ -106,10 +133,190 @@ Rectangle {
             .sort((x, y) => x.s - y.s || x.i - y.i)
             .map(x => x.a)
     }
-    // "Alle apps" laat alleen echte programma's zien.
+    // The letter header an app goes under in All apps: 'É' and 'é' under E (the same key as search), digits and
+    // signs under '#', a script without capitals (Chinese, Japanese) under its own first sign.
+    function letterOf(naam) {
+        const c = zoeksleutel(String(naam || "").trim()).charAt(0).toUpperCase()
+        if (c === "")
+            return "#"
+        if (c.toLowerCase() !== c)
+            return c
+        return c.charCodeAt(0) > 0x2ff ? c : "#"
+    }
+    // "Alle apps" laat alleen echte programma's zien: A to Z, '#' first, each with its letter.
     function alleAppsLijst() {
-        return gegevens.apps.filter(a => a.soort !== "instelling").slice()
-            .sort((a, b) => a.groep === b.groep ? a.naam.localeCompare(b.naam) : a.groep.localeCompare(b.groep))
+        return gegevens.apps.filter(a => a.soort !== "instelling")
+            .map(a => ({ app: a, letter: letterOf(a.naam), sleutel: zoeksleutel(a.naam) }))
+            .sort((x, y) => (x.letter === "#") !== (y.letter === "#") ? (x.letter === "#" ? -1 : 1)
+                  : x.letter.localeCompare(y.letter) || x.sleutel.localeCompare(y.sleutel))
+    }
+    // The apps of 'recentApps' that are still installed, at most eight.
+    function recentAppList() {
+        const out = []
+        for (const pad of (recentApps || [])) {
+            const a = gegevens.apps.find(x => x.pad === pad && x.soort !== "instelling")
+            if (a && out.indexOf(a) < 0)
+                out.push(a)
+            if (out.length >= 8)
+                break
+        }
+        return out
+    }
+    function rowsBelow() {
+        if (shownBelow === "recent")
+            return recentAppList().map(a => ({ apps: [a], letter: "" }))
+        if (shownBelow !== "all")
+            return []
+        const lijst = alleAppsLijst()
+        if (!gridRows)
+            return lijst.map(x => ({ apps: [x.app], letter: x.letter }))
+        // The grid is dense, like Windows 11: no letter headers (a letter with one app would leave a row nearly
+        // empty), just A to Z in rows of 'columns'.
+        const rows = []
+        for (let i = 0; i < lijst.length; i += columns)
+            rows.push({ apps: lijst.slice(i, i + columns).map(x => x.app), letter: "" })
+        return rows
+    }
+    function rowLength(i) {
+        const r = belowRows[i]
+        return r ? r.apps.length : 0
+    }
+    // The app that Enter opens in the list below Pinned (the marked row; in the grid the marked column).
+    function currentBelowApp() {
+        const r = belowRows[begin.currentIndex]
+        return r ? r.apps[Math.min(gridRows ? gridColumn : 0, r.apps.length - 1)] : null
+    }
+
+    // ------------------------------------------------------ the keyboard on the start page ---
+    // Arrows move between the tiles of Pinned, the files of Recommended and the list below them; Up from the top row
+    // goes back to the search field, typing always searches (naarZoekveld).
+    function headerSections() {
+        const h = begin.headerItem
+        if (!h)
+            return []
+        const s = []
+        if (h.pinned.count > 0)
+            s.push({ naam: "pinned", rep: h.pinned, columns: columns })
+        if (h.files.count > 0)
+            s.push({ naam: "files", rep: h.files, columns: 2 })
+        return s
+    }
+    // A column in a section with 'van' columns, in one with 'naar' columns (6 tiles above 2 files: left half, right half).
+    function mapColumn(kolom, van, naar) {
+        return Math.min(naar - 1, Math.floor(kolom * naar / van))
+    }
+    function focusInHeader(sectie, index) {
+        const s = headerSections()[sectie]
+        const item = s ? s.rep.itemAt(Math.max(0, Math.min(index, s.rep.count - 1))) : null
+        if (item)
+            item.forceActiveFocus(Qt.TabFocusReason)
+        return item !== null
+    }
+    // Into the list below Pinned, on its first row. kolom: the column you came from (the grid keeps it).
+    function focusList(kolom) {
+        if (begin.count === 0)
+            return false
+        listRing = true
+        listEntryColumn = kolom
+        begin.currentIndex = 0
+        gridColumn = Math.max(0, Math.min(kolom, rowLength(0) - 1))
+        if (begin.currentItem)
+            begin.currentItem.forceActiveFocus()
+        else
+            begin.forceActiveFocus()
+        begin.verschuif(() => begin.positionViewAtIndex(0, ListView.Contain))
+        return true
+    }
+    // Down in the search field: the first pinned app (or whatever comes first on the start page).
+    function focusFirst() {
+        return headerSections().length > 0 ? focusInHeader(0, 0) : focusList(0)
+    }
+    // An arrow on a tile of Pinned or a file of Recommended. sectieNaam: "pinned" or "files"; index: its place.
+    function moveInHeader(sectieNaam, index, key) {
+        const secs = headerSections()
+        const si = secs.findIndex(s => s.naam === sectieNaam)
+        if (si < 0)
+            return false
+        const s = secs[si]
+        const n = s.rep.count
+        const rij = Math.floor(index / s.columns)
+        const kolom = index % s.columns
+        if (key === Qt.Key_Left) {
+            if (index > 0) focusInHeader(si, index - 1)
+        } else if (key === Qt.Key_Right) {
+            if (index < n - 1) focusInHeader(si, index + 1)
+        } else if (key === Qt.Key_Up) {
+            if (rij > 0) {
+                focusInHeader(si, index - s.columns)
+            } else if (si > 0) {
+                const p = secs[si - 1]
+                const laatsteRij = Math.floor((p.rep.count - 1) / p.columns)
+                focusInHeader(si - 1, Math.min(p.rep.count - 1, laatsteRij * p.columns + mapColumn(kolom, s.columns, p.columns)))
+            } else {
+                zoekveld.forceActiveFocus()
+            }
+        } else if (key === Qt.Key_Down) {
+            if (rij < Math.floor((n - 1) / s.columns))
+                focusInHeader(si, Math.min(n - 1, index + s.columns))
+            else if (si < secs.length - 1)
+                focusInHeader(si + 1, mapColumn(kolom, s.columns, secs[si + 1].columns))
+            else
+                focusList(mapColumn(kolom, s.columns, columns))
+        } else {
+            return false
+        }
+        return true
+    }
+    // Up from the first row of the list: back to the last row above it (Recommended, or Pinned).
+    function leaveListUp() {
+        const secs = headerSections()
+        if (secs.length === 0) {
+            zoekveld.forceActiveFocus()
+            return
+        }
+        const s = secs[secs.length - 1]
+        const laatsteRij = Math.floor((s.rep.count - 1) / s.columns)
+        focusInHeader(secs.length - 1, Math.min(s.rep.count - 1,
+            laatsteRij * s.columns + mapColumn(gridRows ? gridColumn : listEntryColumn, columns, s.columns)))
+    }
+    // Scroll the start page just enough to show this tile or file (a focused item never sits under the edge).
+    // The top row of Pinned shows its heading too.
+    function ensureVisible(item, metKop) {
+        if (!item || !begin.contentItem)
+            return
+        begin.verschuif(function () {
+            const y = item.mapToItem(begin.contentItem, 0, 0).y
+            if (metKop)
+                begin.contentY = begin.originY
+            else if (y - 4 < begin.contentY)
+                begin.contentY = Math.max(begin.originY, y - 4)
+            else if (y + item.height + 4 > begin.contentY + begin.height)
+                begin.contentY = y + item.height + 4 - begin.height
+        })
+    }
+    // "All apps ›": to All apps on the start page (shown there for now if Start shows something else below Pinned),
+    // its heading at the top and the first app marked, so Enter or the arrows go on from there.
+    function showAllApps(viaToetsenbord) {
+        allAppsOpened = belowPinned !== "all"
+        Qt.callLater(function () {
+            if (begin.count === 0)
+                return
+            listRing = !!viaToetsenbord
+            listEntryColumn = 0
+            begin.currentIndex = 0
+            gridColumn = 0
+            if (begin.currentItem)
+                begin.currentItem.forceActiveFocus()
+            else
+                begin.forceActiveFocus()
+            const kop = begin.headerItem ? begin.headerItem.belowHeading : null
+            if (kop) {
+                const eind = begin.originY + Math.max(0, begin.contentHeight - begin.height)
+                begin.verschuif(() => {
+                    begin.contentY = Math.max(begin.originY, Math.min(kop.mapToItem(begin.contentItem, 0, 0).y - 4, eind))
+                })
+            }
+        })
     }
     // Typ je verder terwijl de lijst de focus heeft, dan gaat de tekst gewoon in het zoekveld.
     function naarZoekveld(e) {
@@ -199,7 +406,9 @@ Rectangle {
             return
         appMenuApp = app
         appMenuRegels = appMenuVoor(app)
-        appMenu.terugFocus = bron
+        // A line or tile of the list below Pinned you right-clicked: afterwards the search field (that line is not a
+        // keyboard stop of its own). With the keyboard, bron is the marked row: the focus goes back to the list.
+        appMenu.terugFocus = bron && bron.inBegin !== true ? bron : null
         appMenu.viaToetsenbord = !!viaToetsenbord
         // Waar: bij de muis (of bij de tegel), maar altijd helemaal binnen het startmenu. De pop-up van Plasma is
         // een eigen venster: wat erbuiten valt, zou je niet zien. Past hij er onder de muis niet meer, dan erboven.
@@ -245,17 +454,18 @@ Rectangle {
     }
 
     function bewaarPlek() {
-        plekTerug = { begin: begin.contentY, alle: alleLijst.contentY, alleIndex: alleLijst.currentIndex,
-                      zoek: zoekLijst.contentY }
+        plekTerug = { begin: begin.contentY, index: begin.currentIndex, kolom: gridColumn, zoek: zoekLijst.contentY }
     }
     function herstelPlek() {
         const p = plekTerug
         plekTerug = null
         if (!p)
             return
-        begin.contentY = Math.min(p.begin, Math.max(0, begin.contentHeight - begin.height))
-        alleLijst.currentIndex = p.alleIndex
-        alleLijst.contentY = p.alle
+        begin.currentIndex = Math.min(p.index, begin.count - 1)
+        gridColumn = p.kolom
+        begin.verschuif(() => {
+            begin.contentY = Math.max(begin.originY, Math.min(p.begin, begin.originY + Math.max(0, begin.contentHeight - begin.height)))
+        })
         zoekLijst.contentY = p.zoek
     }
     // Nieuwe gegevens na 'Vastmaken' of 'Losmaken': de lijsten weer op dezelfde plek (na het opbouwen).
@@ -265,12 +475,14 @@ Rectangle {
         appMenu.close()
         aanUitMenu.close()
         zoekveld.text = ""
-        stapel.currentIndex = 0
+        allAppsOpened = false
         datumTekst = datum()
         // Elke keer bovenaan beginnen: anders bleef de beginpagina gescrold staan en was de bovenste rij
         // vastgezette apps half weg ('LibreOffice Writer' afgeknipt) (A-05, VM-test).
-        begin.contentY = 0
-        alleLijst.positionViewAtBeginning()
+        begin.currentIndex = -1
+        gridColumn = 0
+        begin.verschuif(() => begin.positionViewAtBeginning())
+        begin.bovenaan = true
         zoekveld.forceActiveFocus()
     }
 
@@ -282,12 +494,14 @@ Rectangle {
     // letters), dan groeit hij mee, maar nooit hoger dan maxHoogte: main.qml zet die naar het scherm, zodat het
     // menu op 1280x800 boven de taakbalk past. Past het dan nog niet, dan scrolt de beginpagina (met een zichtbare
     // schuifbalk).
+    // With All apps below Pinned there is always more to scroll, so the menu takes all the height it may have.
+    // The setting decides, not "All apps ›" (the menu does not grow while it is open).
     property int maxHoogte: 680
     readonly property int vasteHoogte: 640
-    implicitHeight: Math.min(maxHoogte, Math.max(vasteHoogte, gewensteHoogte))
+    implicitHeight: Math.min(maxHoogte, belowPinned === "all" ? maxHoogte : Math.max(vasteHoogte, gewensteHoogte))
     // Wat de beginpagina helemaal nodig heeft (vastgezet + recent), om te kunnen groeien bij grote letters.
     readonly property int gewensteHoogte: 20 * 2 + zoekveld.implicitHeight
-        + beginKolom.implicitHeight + 1 + onderRij.implicitHeight + 14 * 3
+        + begin.contentHeight + 1 + onderRij.implicitHeight + 14 * 3
     color: palette.window
     SystemPalette { id: palette; colorGroup: SystemPalette.Active }
 
@@ -318,6 +532,7 @@ Rectangle {
             onActiveFocusChanged: if (activeFocus && zoekLijst.count > 0) zoekLijst.currentIndex = 0
             Keys.onDownPressed: event => {
                 if (zoekLijst.visible && zoekLijst.count > 0) { zoekLijst.currentIndex = 0; zoekLijst.forceActiveFocus() }
+                else if (!zoekLijst.visible && menu.focusFirst()) {}   // the first pinned app, or All apps
                 else event.accepted = false
             }
             // Menu-toets of Shift+F10 in het zoekveld: het menu van de bovenste treffer (die Enter ook opent).
@@ -383,123 +598,232 @@ Rectangle {
             }
         }
 
-        // -------------------------------------- begin / alle apps (stapel) ---
-        StackLayout {
-            id: stapel
-            objectName: "stapel"
+        // ------------------------------------------------------ the start page ---
+        // One scrolling page, like the Windows 11 start menu: Pinned and Recommended as its header, then below them
+        // All apps (A to Z: a list under letter headers, or a grid), the apps you used last, or nothing. A ListView:
+        // only the rows in view (and a little around them) exist, so a long All apps scrolls smoothly and opening
+        // Start stays fast. The arrows move from the tiles into the list and back (moveInHeader, leaveListUp).
+        ListView {
+            id: begin
+            objectName: "begin"
             visible: menu.zoekTekst === ""
             Layout.fillWidth: true
             Layout.fillHeight: true
-
-            // Begin: vastgezet + recent (scrolt als het niet past, drukt nooit iets plat)
-            Flickable {
-                id: begin
-                clip: true
-                contentWidth: width
-                contentHeight: beginKolom.implicitHeight
-                boundsBehavior: Flickable.StopAtBounds
-                // Altijd zichtbaar als er meer is dan past: 'AsNeeded' toont hem pas tijdens het scrollen, en dan zag
-                // je niet dat er onder 'Vastgezet' nog 'Recent geopend' stond (A-05, VM-test).
-                ScrollBar.vertical: ScrollBar { policy: begin.contentHeight > begin.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
-                ColumnLayout {
-                    id: beginKolom
-                    width: begin.width
-                    spacing: 10
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Kopje { text: menu.tr("Vastgezet", "Pinned"); Layout.fillWidth: true }
-                        PilKnop {
-                            tekst: menu.tr("Alle apps", "All apps")
-                            pijl: "›"
-                            // Daarna de focus op de lijst (niet op deze knop, die nu niet meer te zien is) (U204).
-                            onGeklikt: { stapel.currentIndex = 1; alleLijst.currentIndex = 0; alleLijst.forceActiveFocus() }
-                        }
-                    }
-                    GridLayout {
-                        Layout.fillWidth: true
-                        columns: 6   // zoals Windows 11: meer apps per rij, kleinere tegels
-                        rowSpacing: 2
-                        columnSpacing: 4
-                        Repeater {
-                            model: menu.gegevens.favorieten
-                            delegate: AppTegel {
-                                objectName: "tegel" + index   // voor tools/qml-test.py (rechtermuisknop)
-                                app: modelData
-                                Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.minimumWidth: 0
-                                Layout.minimumHeight: implicitHeight
-                            }
-                        }
-                    }
-                    // Recently opened files, as "Recommended" (step 6): two columns, each with a file-type icon.
-                    Kopje {
-                        text: menu.tr("Aanbevolen", "Recommended")
-                        Layout.topMargin: 8
-                        visible: menu.gegevens.recent.length > 0
-                    }
-                    GridLayout {
-                        Layout.fillWidth: true
-                        columns: 2
-                        rowSpacing: 2
-                        columnSpacing: 6
-                        Repeater {
-                            model: menu.gegevens.recent.slice(0, 6)
-                            delegate: BestandRegel {
-                                bestand: modelData
-                                Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.minimumWidth: 0
-                                Layout.minimumHeight: implicitHeight
-                            }
-                        }
-                    }
+            clip: true
+            spacing: 2
+            pixelAligned: true   // sharp text and icons while scrolling
+            boundsBehavior: Flickable.StopAtBounds
+            cacheBuffer: Math.max(320, height)   // the next screen of apps is ready before you scroll to it
+            keyNavigationEnabled: true
+            // The view only follows the marked row while the list has the keyboard: a new model (the data comes in
+            // again each time Start opens) marks the first row, and the view then jumped past Pinned to it.
+            highlightFollowsCurrentItem: false
+            currentIndex: -1
+            model: menu.belowRows
+            Accessible.role: Accessible.List
+            Accessible.name: menu.shownBelow === "recent" ? menu.tr("Onlangs gebruikt", "Recently used")
+                : menu.tr("Alle apps", "All apps")
+            onCurrentIndexChanged: {
+                if (currentIndex < 0)
+                    return
+                menu.gridColumn = Math.max(0, Math.min(menu.gridColumn, menu.rowLength(currentIndex) - 1))
+                if (activeFocus)
+                    verschuif(() => positionViewAtIndex(currentIndex, ListView.Contain))
+            }
+            Keys.onPressed: event => {
+                menu.listRing = true
+                if (menu.isMenuToets(event) && currentItem) {
+                    // Menu-toets of Shift+F10 op de gemarkeerde app: zijn eigen menu.
+                    const breed = (currentItem.width - 4 * (menu.columns - 1)) / menu.columns
+                    menu.toonAppMenu(menu.currentBelowApp(), currentItem,
+                                     menu.gridRows ? (menu.gridColumn + 0.5) * (breed + 4) : 24, currentItem.height / 2, true)
+                    event.accepted = true
+                } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && menu.currentBelowApp()) {
+                    menu.openApp(menu.currentBelowApp())
+                    menu.sluiten()
+                    event.accepted = true
+                } else if (event.key === Qt.Key_Up && currentIndex <= 0) {
+                    menu.leaveListUp()
+                    event.accepted = true
+                } else if (menu.gridRows && event.key === Qt.Key_Left) {
+                    // In the grid Left and Right go along the row, and on to the row before or after it.
+                    if (menu.gridColumn > 0) menu.gridColumn--
+                    else if (currentIndex > 0) { currentIndex--; menu.gridColumn = menu.rowLength(currentIndex) - 1 }
+                    event.accepted = true
+                } else if (menu.gridRows && event.key === Qt.Key_Right) {
+                    if (menu.gridColumn < menu.rowLength(currentIndex) - 1) menu.gridColumn++
+                    else if (currentIndex < count - 1) { currentIndex++; menu.gridColumn = 0 }
+                    event.accepted = true
+                } else {
+                    // Up and Down: the list itself. Anything else (typing) goes on to the search field (menu, Keys).
+                    event.accepted = false
                 }
             }
+            // Altijd zichtbaar als er meer is dan past: 'AsNeeded' toont hem pas tijdens het scrollen, en dan zag
+            // je niet dat er onder 'Vastgezet' nog meer stond (A-05, VM-test).
+            ScrollBar.vertical: ScrollBar { policy: begin.contentHeight > begin.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
+            // At the top, stay at the top. New data (each time Start opens, or after pinning an app) gives the list a
+            // new model, and Pinned may grow a row: the ListView then put its first letter at the top and pushed
+            // Pinned out of view. 'bovenaan' only changes when you scroll (drag, flick, wheel, the scroll bar) or
+            // when the menu itself scrolls (verschuif); any other jump while it is true goes back to the top.
+            property bool bovenaan: true
+            property bool eigenSchuif: false
+            readonly property bool doorJou: moving || (ScrollBar.vertical && ScrollBar.vertical.pressed)
+            function verschuif(fn) {
+                eigenSchuif = true
+                fn()
+                eigenSchuif = false
+                bovenaan = contentY <= originY + 1
+            }
+            function blijfBoven() {
+                if (bovenaan && !doorJou && contentY !== originY)
+                    verschuif(() => { contentY = originY })
+            }
+            onContentYChanged: {
+                if (doorJou || eigenSchuif)
+                    bovenaan = contentY <= originY + 1
+                else if (bovenaan && contentY !== originY)
+                    Qt.callLater(blijfBoven)
+            }
+            onOriginYChanged: if (bovenaan && !doorJou) Qt.callLater(blijfBoven)
 
-            // Alle apps, per onderwerp
-            ColumnLayout {
-                spacing: 8
+            header: ColumnLayout {
+                id: beginKolom
+                width: begin.width - menu.scrollRuimte
+                spacing: 10
+                // For the keyboard (headerSections) and "All apps ›" (showAllApps).
+                property alias pinned: pinnedRepeater
+                property alias files: filesRepeater
+                property alias belowHeading: belowKop
                 RowLayout {
                     Layout.fillWidth: true
+                    Kopje { text: menu.tr("Vastgezet", "Pinned"); Layout.fillWidth: true }
                     PilKnop {
-                        tekst: menu.tr("Terug", "Back")
-                        pijl: "‹"
-                        pijlVoor: true
-                        onGeklikt: { stapel.currentIndex = 0; zoekveld.forceActiveFocus() }   // (U204)
+                        id: alleAppsKnop
+                        objectName: "alleAppsKnop"
+                        tekst: menu.tr("Alle apps", "All apps")
+                        pijl: "›"
+                        // Daarna de focus op de lijst (niet op deze knop, die dan uit beeld is) (U204).
+                        onGeklikt: menu.showAllApps(alleAppsKnop.visualFocus)
                     }
-                    Kopje { text: menu.tr("Alle apps", "All apps"); Layout.fillWidth: true; Layout.leftMargin: 6 }
                 }
-                ListView {
-                    id: alleLijst
-                    objectName: "alleLijst"
+                GridLayout {
                     Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    clip: true
-                    spacing: 2
-                    keyNavigationEnabled: true
-                    model: menu.alleAppsLijst()
-                    // Menu-toets of Shift+F10 op de gemarkeerde app: zijn eigen menu (de lijst heeft de focus,
-                    // niet de regel zelf). Andere toetsen gaan, zoals altijd, naar het zoekveld (menu, Keys).
-                    Keys.onPressed: event => {
-                        if (menu.isMenuToets(event) && currentItem) {
-                            menu.toonAppMenu(model[currentIndex], currentItem, 24, currentItem.height / 2, true)
-                            event.accepted = true
-                        } else {
-                            event.accepted = false
+                    columns: menu.columns
+                    rowSpacing: 2
+                    columnSpacing: 4
+                    Repeater {
+                        id: pinnedRepeater
+                        model: menu.gegevens.favorieten
+                        delegate: AppTegel {
+                            objectName: "tegel" + index   // voor tools/qml-test.py (rechtermuisknop)
+                            app: modelData
+                            headerSection: "pinned"
+                            headerIndex: index
+                            Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.minimumWidth: 0
+                            Layout.minimumHeight: implicitHeight
                         }
                     }
-                    section.property: "groep"
-                    section.delegate: Label {
-                        required property string section
-                        text: section.toUpperCase()
-                        color: menu.tekst2
-                        font.pixelSize: Math.round(12 * menu.schaal)
-                        font.weight: Font.DemiBold
-                        font.letterSpacing: 0.8
-                        topPadding: 12
-                        bottomPadding: 4
-                        leftPadding: 8
+                }
+                // Recently opened files, as "Recommended" (step 6): two columns, each with a file-type icon.
+                Kopje {
+                    text: menu.tr("Aanbevolen", "Recommended")
+                    Layout.topMargin: 8
+                    visible: menu.gegevens.recent.length > 0
+                }
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: 2
+                    rowSpacing: 2
+                    columnSpacing: 6
+                    Repeater {
+                        id: filesRepeater
+                        model: menu.gegevens.recent.slice(0, 6)
+                        delegate: BestandRegel {
+                            bestand: modelData
+                            headerIndex: index
+                            Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.minimumWidth: 0
+                            Layout.minimumHeight: implicitHeight
+                        }
                     }
-                    delegate: AppRegel { width: alleLijst.width; app: modelData; gemarkeerd: ListView.isCurrentItem && alleLijst.activeFocus }
-                    // Een lange lijst: de schuifbalk altijd laten zien, dan weet je dat er meer is (A-06, VM-test).
-                    ScrollBar.vertical: ScrollBar { policy: alleLijst.contentHeight > alleLijst.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
+                }
+                // The heading of what follows: All apps or Recently used.
+                Kopje {
+                    id: belowKop
+                    objectName: "belowKop"
+                    text: menu.shownBelow === "recent" ? menu.tr("Onlangs gebruikt", "Recently used") : menu.tr("Alle apps", "All apps")
+                    visible: menu.shownBelow !== "none"
+                    Layout.topMargin: 8
+                }
+                Label {
+                    objectName: "recentLeeg"
+                    visible: menu.shownBelow === "recent" && menu.belowRows.length === 0
+                    text: menu.tr("De apps die je vanuit Start opent, komen hier te staan.", "The apps you open from Start show up here.")
+                    color: menu.tekst2
+                    font.pixelSize: Math.round(13 * menu.schaal)
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                    leftPadding: 8
+                }
+                Item { Layout.preferredHeight: 0 }
+            }
+
+            // A letter above the apps that start with it (All apps as a list).
+            section.property: menu.shownBelow === "all" && !menu.gridRows ? "letter" : ""
+            section.delegate: Label {
+                required property string section
+                width: begin.width - menu.scrollRuimte
+                text: section
+                color: menu.tekst2
+                font.pixelSize: Math.round(12 * menu.schaal)
+                font.weight: Font.DemiBold
+                topPadding: 10
+                bottomPadding: 2
+                leftPadding: 12   // above the app icons
+                Accessible.role: Accessible.Heading
+            }
+
+            delegate: Item {
+                id: rij
+                required property var modelData
+                required property int index
+                // The marked row (the arrows, Enter): only while the list has the keyboard.
+                readonly property bool huidig: ListView.isCurrentItem && begin.activeFocus
+                width: begin.width - menu.scrollRuimte
+                height: menu.gridRows ? Math.round(84 * menu.schaal) : Math.round(48 * menu.schaal)
+                Loader {
+                    anchors.fill: parent
+                    sourceComponent: menu.gridRows ? rijTegels : rijRegel
+                }
+                Component {
+                    id: rijRegel
+                    AppRegel {
+                        app: rij.modelData.apps[0]
+                        inBegin: true
+                        focusPolicy: Qt.NoFocus   // the list is the keyboard stop, the arrows move the mark
+                        gemarkeerd: rij.huidig
+                        ring: rij.huidig && menu.listRing
+                    }
+                }
+                Component {
+                    id: rijTegels
+                    Row {
+                        spacing: 4
+                        Repeater {
+                            model: rij.modelData.apps
+                            delegate: AppTegel {
+                                required property var modelData
+                                required property int index
+                                width: (rij.width - 4 * (menu.columns - 1)) / menu.columns
+                                height: rij.height
+                                app: modelData
+                                inBegin: true
+                                focusPolicy: Qt.NoFocus
+                                gemarkeerd: rij.huidig && index === menu.gridColumn
+                                ring: gemarkeerd && menu.listRing
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -639,6 +963,13 @@ Rectangle {
     component AppTegel: AbstractButton {
         id: tegel
         property var app
+        // Marked by the arrows in the grid of All apps (the grid has the keyboard, not the tile); ring: with the
+        // red focus ring (only when you got there with the keyboard).
+        property bool gemarkeerd: false
+        property bool ring: false
+        property bool inBegin: false        // a tile in the grid of All apps (not a keyboard stop of its own)
+        property string headerSection: ""   // "pinned" for a tile of Pinned: the arrows move between the tiles
+        property int headerIndex: -1
         implicitHeight: Math.round(84 * menu.schaal)
         hoverEnabled: true
         Accessible.name: app.naam
@@ -650,6 +981,12 @@ Rectangle {
         // ook nog (Qt stuurt dan geen 'clicked' meer bij het loslaten).
         Keys.onPressed: event => {
             if (menu.isMenuToets(event)) { menu.toonAppMenu(app, tegel, tegel.width / 2, tegel.height / 2, true); event.accepted = true }
+            else if (tegel.headerSection !== "" && menu.moveInHeader(tegel.headerSection, tegel.headerIndex, event.key)) event.accepted = true
+        }
+        // A tile of Pinned with the keyboard focus: no row of the list below is marked as well, and the tile is in view.
+        onActiveFocusChanged: if (activeFocus && headerSection !== "") {
+            begin.currentIndex = -1
+            menu.ensureVisible(tegel, headerIndex < menu.columns)
         }
         onPressAndHold: menu.toonAppMenu(app, tegel, tegel.width / 2, tegel.height / 2, false)
         // De rechtermuisknop. Een MouseArea die de klik echt aanneemt: dan gaat hij niet door naar Plasma, die er
@@ -662,8 +999,8 @@ Rectangle {
         }
         background: Rectangle {
             radius: menu.o.rKaart
-            color: tegel.hovered || tegel.activeFocus || (appMenu.visible && menu.appMenuApp === tegel.app) ? menu.zweef : "transparent"
-            border.width: tegel.activeFocus ? 2 : 0   // ook met het toetsenbord goed te zien (U135)
+            color: tegel.hovered || tegel.activeFocus || tegel.gemarkeerd || (appMenu.visible && menu.appMenuApp === tegel.app) ? menu.zweef : "transparent"
+            border.width: tegel.ring || tegel.activeFocus ? 2 : 0   // ook met het toetsenbord goed te zien (U135)
             border.color: menu.rood
         }
         contentItem: ColumnLayout {
@@ -695,6 +1032,8 @@ Rectangle {
         id: regel
         property var app
         property bool gemarkeerd: false
+        property bool ring: false       // the red focus ring on a marked row of the list below Pinned (keyboard)
+        property bool inBegin: false    // a row of the list below Pinned (not a keyboard stop of its own)
         // 48 (was 54): iets compacter, zodat 'Alle apps' en de zoekresultaten meer regels tegelijk tonen (A-06).
         // Past nog steeds: een pictogram van 32 en twee regels tekst (14 + 12 px).
         implicitHeight: Math.round(48 * menu.schaal)
@@ -722,7 +1061,7 @@ Rectangle {
             radius: menu.o.rKnop
             color: regel.hovered || regel.gemarkeerd || regel.activeFocus || (appMenu.visible && menu.appMenuApp === regel.app)
                 ? menu.zweef : "transparent"
-            border.width: regel.activeFocus ? 2 : 0
+            border.width: regel.ring || regel.activeFocus ? 2 : 0
             border.color: menu.rood
         }
         contentItem: RowLayout {
@@ -753,12 +1092,15 @@ Rectangle {
     component BestandRegel: AbstractButton {
         id: bregel
         property var bestand
+        property int headerIndex: -1   // its place in Recommended: the arrows move between the files (moveInHeader)
         implicitHeight: Math.round(48 * menu.schaal)
         hoverEnabled: true
         Accessible.name: bestand.naam
         onClicked: { menu.openBestand(bestand.pad); menu.sluiten() }
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
+        Keys.onPressed: event => { if (menu.moveInHeader("files", bregel.headerIndex, event.key)) event.accepted = true }
+        onActiveFocusChanged: if (activeFocus) { begin.currentIndex = -1; menu.ensureVisible(bregel, false) }
         background: Rectangle {
             radius: menu.o.rKaart
             color: bregel.hovered || bregel.activeFocus ? menu.zweef : "transparent"   // ook zichtbaar met het toetsenbord

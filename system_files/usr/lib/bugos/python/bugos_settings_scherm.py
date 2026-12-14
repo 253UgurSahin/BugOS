@@ -1114,9 +1114,10 @@ def kaart_met_kop(titel: str, rechts: QWidget | None = None) -> Kaart:
 class UiterlijkPagina(Schakelaars, Blad):
     sleutel, icoon = "uiterlijk", "palet"
     titel_nl, titel_en = "Uiterlijk", "Appearance"
-    uitleg_nl = "Licht of donker, de achtergrond van je bureaublad, en de taakbalk."
-    uitleg_en = "Light or dark, your desktop background, and the taskbar."
+    uitleg_nl = "Licht of donker, de achtergrond van je bureaublad, de taakbalk en Start."
+    uitleg_en = "Light or dark, your desktop background, the taskbar and Start."
     zoekwoorden = ("uiterlijk licht donker thema kleur achtergrond bureaublad foto wallpaper taakbalk startmenu snelmenu "
+                   "alle apps onlangs gebruikt all apps recently used "
                    "appearance light dark theme dark mode color colour background desktop wallpaper picture taskbar "
                    "start menu quick menu")
     kde = "kcm_colors"
@@ -1202,7 +1203,9 @@ class UiterlijkPagina(Schakelaars, Blad):
         # Rows: the taskbar (a page of its own), and the new desktop.
         g = Groep()
         g.lay.setContentsMargins(4, 4, 4, 4)
-        self.taakbalk_rij = Rij("", t("Taakbalk", "Taskbar"), samenvatting({**VOORBEELD_STAND, **bi.taakbalkstijl()}),
+        # The taskbar page also has what Start shows (All apps, Recently used): say so, or nobody looks for it there.
+        self.taakbalk_rij = Rij("", t("Taakbalk en Start", "Taskbar and Start"),
+                                samenvatting({**VOORBEELD_STAND, **bi.taakbalkstijl()}),
                                 klikbaar=True)
         self.taakbalk_rij.icoon.hide()
         self.taakbalk_rij.geklikt.connect(lambda: self.venster.ga_naar("taakbalk"))

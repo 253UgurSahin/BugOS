@@ -117,6 +117,14 @@ _mist = [w for w in ["night light", "night", "sleep", "screen reader", "sticky k
          if not any(all(d in a["zoek"] for d in w.split()) for a in data["apps"] if a["soort"] == "instelling")]
 _mist2 = [w for w in ("opslag", "fps", "dubbelklik", "lettergrootte", "taakbalk") if not any(w in a["zoek"] for a in data["apps"] if a["soort"] == "instelling")]
 klopt(not _mist2, f"U358: het startmenu vindt ook 'opslag', 'fps', 'dubbelklik', 'lettergrootte' en 'taakbalk' (niet: {_mist2})")
+# 2026-12: what Start shows below Pinned is set on Appearance > Taskbar and Start: searching for it finds that page.
+_start_keus = [w for w in ("recently used", "onlangs gebruikt", "grid", "raster")
+               if not any(all(d in a["zoek"] for d in w.split()) for a in data["apps"] if a["pad"] == "instelling:uiterlijk")]
+klopt(not _start_keus, f"start menu choices: 'recently used' and 'grid' find Appearance (not: {_start_keus})")
+# All apps in the start menu reuses this list (no second scan): each app has the name its letter comes from, and the
+# list holds only apps and pages of Settings (Start leaves the pages out of All apps itself).
+klopt(all(isinstance(a.get("naam"), str) and a["naam"] for a in data["apps"]),
+      "start menu: every entry has a name (All apps sorts and groups by it)")
 klopt(not _mist and any(a["pad"] == "instelling:over" for a in data["apps"]),
       f"U069: startmenu vindt instellingen ook in het Engels, en 'Over deze computer' (niet: {_mist})")
 _tr = next((a for a in data["apps"] if a["naam"] == "Sistem İzleyicisi"), None)

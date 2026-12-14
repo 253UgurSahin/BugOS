@@ -183,9 +183,6 @@ else:
     klopt('onActiveFocusChanged: if (activeFocus && zoekLijst.count > 0) zoekLijst.currentIndex = 0' in _start,
           "U349: terug in het zoekveld staat de markering weer op wat Enter opent")
 _sv.close()
-_smtekst = (QML.parent.parent.parent.parent / "org.bugos.startmenu" / "contents" / "ui" / "StartMenu.qml").read_text()
-klopt("alleLijst.forceActiveFocus()" in _smtekst and "stapel.currentIndex = 0; zoekveld.forceActiveFocus()" in _smtekst,
-      "U204: na 'Alle apps' en 'Terug' staat de toetsenbordfocus op iets wat je ziet")
 for _m in ("org.bugos.startmenu", "org.bugos.quickmenu"):
     _mt = (QML.parent.parent.parent.parent / _m / "contents" / "ui" / "main.qml").read_text()
     klopt("onPressed: wasOpen = root.expanded" in _mt and "onClicked: root.expanded = !wasOpen" in _mt,
@@ -321,29 +318,45 @@ _hoog = _s2.property("implicitHeight")
 _v2.resize(660, int(_hoog))
 _v2.show()
 wacht(200)
-# A-05: 12 vastgezette apps en 'Recent geopend' passen zonder scrollen in een menu van 1280x800.
-_beg = next(c for c in _s2.findChildren(QQuickItem) if c.metaObject().className().startswith("QQuickFlickable")
-            and c.property("contentHeight") > 0)
-klopt(560 <= _hoog <= 680 and _beg.property("contentHeight") <= _beg.height() + 1,
-      f"A-05: het startmenu is ruim (maar past op 1280x800) en 'Recent geopend' staat in beeld zonder scrollen "
-      f"(menu {_hoog}, inhoud {_beg.property('contentHeight'):.0f} in {_beg.height():.0f})")
+# A-05: 12 pinned apps and 'Recommended' are in view without scrolling in a menu of 1280x800 (the start page opens at
+# the top; All apps follows below them on the same page).
+_beg = _s2.findChild(QQuickItem, "begin")
+_kopje = _beg.property("headerItem")
+klopt(560 <= _hoog <= 680 and _kopje is not None and _kopje.height() <= _beg.height() + 1
+      and _beg.property("contentY") == _beg.property("originY"),
+      f"A-05: het startmenu is ruim (maar past op 1280x800) en Pinned en Recommended staan in beeld zonder scrollen "
+      f"(menu {_hoog}, Pinned + Recommended {_kopje.height() if _kopje else 0:.0f} in {_beg.height():.0f})")
 # A-05: een keer gescrold? Bij het openen weer bovenaan.
-_beg.setProperty("contentY", 80)
+_beg.setProperty("contentY", _beg.property("originY") + 300)
 QMetaObject.invokeMethod(_s2, "terugNaarBegin")
-klopt(_beg.property("contentY") == 0, "A-05: bij het openen staat de beginpagina weer bovenaan (geen afgeknipte rij)")
-# A-06: 'Alle apps' laat veel regels tegelijk zien (Windows: 8-10; de VM: ~3).
-_s2.findChild(QObject, "stapel").setProperty("currentIndex", 1)
+wacht(50)
+klopt(_beg.property("contentY") == _beg.property("originY"),
+      "A-05: bij het openen staat de beginpagina weer bovenaan (geen afgeknipte rij)")
+# A-06 and U204: "All apps ›" goes to All apps on the same page: its heading at the top, many rows at once
+# (Windows: 8-10; the VM once showed ~3), and the keyboard focus on the list (the first app marked).
+klik(_v2, _s2.findChild(QQuickItem, "alleAppsKnop"))
 wacht(150)
-_al = _s2.findChild(QQuickItem, "alleLijst")
-# Een regel van de lijst (AppRegel) herkennen we aan zijn eigen eigenschap 'gemarkeerd' (de typenaam is in Qt een
-# gegenereerde naam zoals AbstractButton_QMLTYPE_12, daar valt niet op te zoeken).
-# Via childItems van de contentItem: de regels zijn daar visueel kind van, maar niet als QObject (findChildren).
-_regels = [c for c in _al.property("contentItem").childItems()
-           if isinstance(c.property("gemarkeerd"), bool) and c.height() > 0]
-_rh = _regels[0].height() if _regels else 0
-klopt(_al.property("count") > 10 and _rh > 0 and _al.height() / _rh >= 6,
-      f"A-06: 'Alle apps' toont minstens 6 regels tegelijk ({_al.height():.0f} / {_rh:.0f}, {len(_regels)} regels gemaakt)")
-_s2.findChild(QObject, "stapel").setProperty("currentIndex", 0)
+
+
+def _rijen_in_beeld(lijst) -> list:
+    """The rows of the start page's list that are (at least half) in view. A row is recognised by its own property
+    'huidig' (Qt gives the delegate a generated type name); they are visual children of the contentItem."""
+    boven, onder = lijst.property("contentY"), lijst.property("contentY") + lijst.height()
+    return [c for c in lijst.property("contentItem").childItems()
+            if isinstance(c.property("huidig"), bool) and c.height() > 0 and c.isVisible()
+            and c.y() + c.height() / 2 >= boven and c.y() + c.height() / 2 <= onder]
+
+
+_zichtbaar = _rijen_in_beeld(_beg)
+_bk = _kopje.findChild(QQuickItem, "belowKop") if _kopje else None
+_kop_y = _bk.mapToItem(_beg.property("contentItem"), QPointF(0, 0)).y() if _bk else 1e9
+klopt(_beg.property("count") > 10 and len(_zichtbaar) >= 6 and abs(_kop_y - _beg.property("contentY")) <= 8,
+      f"A-06: 'All apps' scrolls to its heading and shows at least 6 rows at once ({len(_zichtbaar)} rows, "
+      f"heading at {_kop_y:.0f}, view at {_beg.property('contentY'):.0f})")
+klopt(_beg.property("activeFocus") is True and _beg.property("currentIndex") == 0 and _s2.property("listRing") is False,
+      "U204: after 'All apps' the keyboard focus is on the list, the first app marked (no red ring after a click)")
+QMetaObject.invokeMethod(_s2, "terugNaarBegin")
+wacht(50)
 # A-17: het gebruikerstegeltje opent Instellingen > Account (de pagina 'inloggen') en sluit het menu.
 _gestart: list = []
 _dicht: list = []
@@ -353,6 +366,220 @@ wacht(50)
 klik(_v2, _s2.findChild(QQuickItem, "ikKnop"))
 klopt(_gestart == ["instelling:inloggen"] and _dicht, f"A-17: klikken op jezelf in het startmenu opent Account ({_gestart})")
 _v2.close()
+
+# ---------------------------------------------------------- Start: All apps below Pinned (2026-12) ---
+# The owner: "Start is pretty empty; maybe make it more customizable and/or show all apps below?" Below Pinned (and
+# Recommended) Start now shows All apps on the same scrolling page, A to Z under letter headers (or as a grid), or the
+# apps you used last, or nothing (belowPinned / allAppsView, set in Settings > Appearance > Taskbar).
+def _v(x):
+    return x.toVariant() if hasattr(x, "toVariant") else x
+
+
+def _letterkoppen(lijst) -> list:
+    """The letter headers the list shows now (section delegates: they have the required property 'section')."""
+    return sorted(c.property("text") for c in lijst.property("contentItem").childItems()
+                  if c.property("section") is not None and c.isVisible())
+
+
+def _focus_naam(view) -> str:
+    f = view.activeFocusItem()
+    return "" if f is None else (f.objectName() or f.metaObject().className())
+
+
+_namen = ["Firefox", "Écran", "7-Zip", "zoom", "Anki", "Bestanden", "Calc", "Draw", "Edge", "Gimp", "Help", "Krita",
+          "Muziek", "Notities", "Opslag", "Steam", "Terminal", "VLC", "Winkel", "Archief"]
+_apps3 = [dict(_app(f"/x/a{i}.desktop", n, n.lower()), id=f"a{i}.desktop", acties=[], verwijder=f"org.x.A{i}",
+               vastgezet=i < 3, op_taakbalk=False) for i, n in enumerate(_namen)]
+_gegevens3 = {"apps": _apps3 + [{"id": "instelling-wifi", "pad": "instelling:wifi", "naam": "Wi-Fi", "soort": "instelling",
+                                 "groep": "Settings", "uitleg": "", "icoon": "", "zoek": "wifi"}],
+              "favorieten": _apps3[:3], "recent": [], "gebruiker": {"naam": "Test"}, "taakbalk_kan": True}
+_v3 = QQuickView()
+_v3.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
+_v3.setSource(QUrl.fromLocalFile(str(_smpad)))
+_s3 = _v3.rootObject()
+_s3.setProperty("nederlands", False)
+_s3.setProperty("maxHoogte", 680)
+_s3.setProperty("gegevens", _gegevens3)
+wacht(100)
+_v3.resize(660, int(_s3.property("implicitHeight")))
+_v3.show()
+wacht(200)
+_b3 = _s3.findChild(QQuickItem, "begin")
+_gestart3: list = []
+_dicht3: list = []
+_s3.start.connect(lambda pad, g=_gestart3: g.append(pad))
+_s3.sluiten.connect(lambda g=_dicht3: g.append(True))
+_rijen = _v(_s3.property("belowRows"))
+_volgorde = [r["apps"][0]["naam"] for r in _rijen]
+_letters = [r["letter"] for r in _rijen]
+klopt(_volgorde[:4] == ["7-Zip", "Anki", "Archief", "Bestanden"] and _volgorde[-1] == "zoom"
+      and _volgorde.index("Écran") == _volgorde.index("Edge") - 1 and len(_volgorde) == len(_namen),
+      f"All apps below Pinned: every app (no Settings pages) from A to Z, digits first, 'Écran' with the E ({_volgorde})")
+klopt(_letters[:3] == ["#", "A", "A"] and _letters[_volgorde.index("Écran")] == "E" and _letters[-1] == "Z"
+      and {"#", "A", "B"} <= set(_letterkoppen(_b3)),
+      f"All apps: letter headers (# for digits, É under E, z under Z) ({_letters})")
+klopt(_s3.property("implicitHeight") == 680 and _b3.property("contentY") == _b3.property("originY"),
+      f"with All apps the menu takes the height it may have, and opens at the top ({_s3.property('implicitHeight')})")
+# The keyboard: Down from the search field to the first pinned app, arrows along Pinned, Down into the list,
+# Up back to Pinned and to the search field.
+_veld3 = _s3.findChild(QObject, "zoekveld")
+QMetaObject.invokeMethod(_s3, "terugNaarBegin")
+wacht(50)
+QTest.keyClick(_v3, Qt.Key.Key_Down)
+wacht(30)
+_na_omlaag = _focus_naam(_v3)
+QTest.keyClick(_v3, Qt.Key.Key_Right)
+QTest.keyClick(_v3, Qt.Key.Key_Right)
+wacht(30)
+_na_rechts = _focus_naam(_v3)
+QTest.keyClick(_v3, Qt.Key.Key_Down)
+wacht(30)
+klopt(_na_omlaag == "tegel0" and _na_rechts == "tegel2" and _b3.property("activeFocus") is True
+      and _b3.property("currentIndex") == 0 and _s3.property("listRing") is True,
+      f"keyboard: Down from search to the first pinned app, Right along Pinned, Down into All apps with the red ring "
+      f"({_na_omlaag}, {_na_rechts}, row {_b3.property('currentIndex')})")
+for _ in range(3):
+    QTest.keyClick(_v3, Qt.Key.Key_Down)
+wacht(30)
+_gemarkeerd = _v(QMetaObject.invokeMethod(_s3, "currentBelowApp", Q_RETURN_ARG("QVariant")))
+klopt(_b3.property("currentIndex") == 3 and _gemarkeerd and _gemarkeerd["naam"] == "Bestanden",
+      f"keyboard: Down moves the mark through All apps ({_gemarkeerd and _gemarkeerd['naam']})")
+# The Menu key on the marked app: its menu (Pin to Start, Pin to taskbar, Uninstall), Esc closes it, the list keeps
+# the keyboard.
+QTest.keyClick(_v3, Qt.Key.Key_Menu)
+wacht(50)
+_menu3 = _s3.findChild(QObject, "appMenu")
+_regels3 = [r["tekst"] for r in _v(_s3.property("appMenuRegels"))]
+klopt(_menu3.property("visible") is True and _v(_s3.property("appMenuApp"))["naam"] == "Bestanden"
+      and {"Pin to Start", "Pin to taskbar", "Uninstall"} <= set(_regels3),
+      f"keyboard: the Menu key on a row of All apps opens that app's menu ({_regels3})")
+QTest.keyClick(_v3, Qt.Key.Key_Escape)
+wacht(50)
+klopt(_menu3.property("visible") is False and _b3.property("activeFocus") is True and not _dicht3,
+      "keyboard: Esc closes the app's menu (not Start), the list keeps the keyboard")
+# Typing in the list searches.
+QTest.keyClick(_v3, Qt.Key.Key_K)
+wacht(30)
+klopt(_veld3.property("text") == "k" and _veld3.property("activeFocus") is True,
+      f"keyboard: typing while All apps has the keyboard starts the search ({_veld3.property('text')!r})")
+_veld3.setProperty("text", "")
+# Up from the first row goes back to Pinned, Up again to the search field.
+QMetaObject.invokeMethod(_s3, "focusList", Q_RETURN_ARG("QVariant"), Q_ARG("QVariant", 1))
+wacht(30)
+QTest.keyClick(_v3, Qt.Key.Key_Up)
+wacht(30)
+_terug = _focus_naam(_v3)
+QTest.keyClick(_v3, Qt.Key.Key_Up)
+wacht(30)
+klopt(_terug == "tegel1" and _veld3.property("activeFocus") is True and _b3.property("contentY") == _b3.property("originY"),
+      f"keyboard: Up from All apps goes back to Pinned (the same column), Up again to the search field ({_terug})")
+# Enter opens the marked app; Escape closes Start.
+QMetaObject.invokeMethod(_s3, "focusList", Q_RETURN_ARG("QVariant"), Q_ARG("QVariant", 0))
+QTest.keyClick(_v3, Qt.Key.Key_Down)
+QTest.keyClick(_v3, Qt.Key.Key_Return)
+wacht(30)
+klopt(_gestart3 == ["/x/a4.desktop"] and _dicht3, f"keyboard: Enter opens the marked app (Anki) and closes Start ({_gestart3})")
+_dicht3.clear()
+QMetaObject.invokeMethod(_s3, "focusList", Q_RETURN_ARG("QVariant"), Q_ARG("QVariant", 0))
+QTest.keyClick(_v3, Qt.Key.Key_Escape)
+wacht(30)
+klopt(bool(_dicht3), "keyboard: Esc in All apps closes Start")
+# Right-click a row of All apps: that app's menu (the same as everywhere in Start), the app does not start.
+QMetaObject.invokeMethod(_s3, "terugNaarBegin")
+_gestart3.clear()
+_dicht3.clear()
+klik(_v3, _s3.findChild(QQuickItem, "alleAppsKnop"))
+wacht(100)
+_rij0 = next(c for c in _b3.property("contentItem").childItems() if isinstance(c.property("huidig"), bool)
+             and c.property("modelData") is not None and _v(c.property("modelData"))["apps"][0]["naam"] == "Anki")
+_p0 = _rij0.mapToScene(QPointF(_rij0.width() / 2, _rij0.height() / 2)).toPoint()
+QTest.mouseClick(_v3, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, _p0)
+wacht(50)
+_regels3 = [r["tekst"] for r in _v(_s3.property("appMenuRegels"))]
+klopt(_menu3.property("visible") is True and _v(_s3.property("appMenuApp"))["naam"] == "Anki" and not _gestart3
+      and _regels3 == ["Open", "Pin to Start", "Pin to taskbar", "Uninstall"],
+      f"right-click on a row of All apps: Open, Pin to Start, Pin to taskbar, Uninstall; nothing starts ({_regels3})")
+_vast3: list = []
+_s3.vastzetten.connect(lambda i, aan, g=_vast3: g.append((i, aan)))
+QMetaObject.invokeMethod(_s3, "kiesAppMenu", Q_ARG("QVariant", 1))
+wacht(30)
+klopt(_vast3 == [("a4.desktop", True)] and not _dicht3,
+      f"right-click > Pin to Start pins it (the same path as the tiles); Start stays open ({_vast3})")
+# bugos-start-data answers with the new data (Anki now a tile too): the page stays where you were, in All apps.
+_plek = _b3.property("contentY") - _b3.property("originY")
+_s3.setProperty("gegevens", dict(_gegevens3, favorieten=_apps3[:3] + [_apps3[4]]))
+wacht(100)
+klopt(abs(_b3.property("contentY") - _b3.property("originY") - _plek) <= 1 and _plek > 100,
+      f"after pinning from All apps the page stays where you were ({_plek:.0f} from the top)")
+_s3.setProperty("gegevens", _gegevens3)
+wacht(50)
+# The grid: rows of six tiles A to Z, no letter headers; the arrows move along the rows.
+_s3.setProperty("allAppsView", "grid")
+wacht(100)
+_rijen = _v(_s3.property("belowRows"))
+klopt([len(r["apps"]) for r in _rijen] == [6, 6, 6, 2] and _rijen[0]["apps"][0]["naam"] == "7-Zip"
+      and not _letterkoppen(_b3),
+      f"grid: All apps as rows of six tiles, A to Z, without letter headers ({[len(r['apps']) for r in _rijen]})")
+QMetaObject.invokeMethod(_s3, "focusList", Q_RETURN_ARG("QVariant"), Q_ARG("QVariant", 4))
+for _k in (Qt.Key.Key_Right, Qt.Key.Key_Right, Qt.Key.Key_Down):
+    QTest.keyClick(_v3, _k)
+wacht(30)
+_gemarkeerd = _v(QMetaObject.invokeMethod(_s3, "currentBelowApp", Q_RETURN_ARG("QVariant")))
+klopt(_b3.property("currentIndex") == 2 and _s3.property("gridColumn") == 0 and _gemarkeerd["naam"] == "Muziek",
+      f"grid: Right past the end of a row goes on to the next row, Down keeps the column ({_gemarkeerd['naam']})")
+_tegels = [t for c in _b3.property("contentItem").childItems() if isinstance(c.property("huidig"), bool)
+           for t in c.childItems()[0].childItems()[0].childItems() if t.property("gemarkeerd") is True]
+klopt(len(_tegels) == 1 and _v(_tegels[0].property("app"))["naam"] == "Muziek" and _tegels[0].property("ring") is True,
+      f"grid: exactly the marked tile lights up, with the red ring ({[_v(t.property('app'))['naam'] for t in _tegels]})")
+_s3.setProperty("allAppsView", "list")
+# Recently used: the apps of recentApps that are installed, newest first, at most eight; without any, a short line.
+_s3.setProperty("belowPinned", "recent")
+_s3.setProperty("recentApps", ["/x/a6.desktop", "/x/weg.desktop", "/x/a1.desktop"])
+wacht(100)
+_hoofd3 = _b3.property("headerItem")   # keep the wrapper: PySide drops its children's wrappers with it
+_kop3 = _hoofd3.findChild(QQuickItem, "belowKop")
+_rijen = _v(_s3.property("belowRows"))
+klopt([r["apps"][0]["naam"] for r in _rijen] == ["Calc", "Écran"] and _kop3.property("text") == "Recently used"
+      and not _letterkoppen(_b3),
+      f"Recently used: the apps you opened last, still installed, newest first ({[r['apps'][0]['naam'] for r in _rijen]})")
+_s3.setProperty("recentApps", [])
+wacht(50)
+_leeg3 = _hoofd3.findChild(QQuickItem, "recentLeeg")
+klopt(_b3.property("count") == 0 and _leeg3.isVisible() and "Start" in _leeg3.property("text"),
+      f"Recently used, nothing yet: a short line says what comes there ({_leeg3.property('text')!r})")
+# "All apps ›" while Start shows something else: All apps for now; the next time Start opens, the setting again.
+klik(_v3, _s3.findChild(QQuickItem, "alleAppsKnop"))
+wacht(100)
+klopt(_s3.property("shownBelow") == "all" and _b3.property("count") == len(_namen) and _kop3.property("text") == "All apps",
+      f"'All apps ›' with Recently used chosen: All apps shows below Pinned ({_s3.property('shownBelow')})")
+QMetaObject.invokeMethod(_s3, "terugNaarBegin")
+wacht(50)
+klopt(_s3.property("shownBelow") == "recent", "the next time Start opens it shows what you chose again (Recently used)")
+# Nothing below Pinned: no heading, no list, the menu only as tall as it needs (at least the usual 640).
+_s3.setProperty("belowPinned", "none")
+wacht(100)
+klopt(_b3.property("count") == 0 and not _kop3.isVisible() and _s3.property("implicitHeight") == 640,
+      f"nothing below Pinned: no list and no heading, the usual height ({_s3.property('implicitHeight')})")
+_s3.setProperty("belowPinned", "all")
+# Big text (schaal 1.5): the rows and tiles grow with the letters and never overlap.
+_s3.setProperty("schaal", 1.5)
+QMetaObject.invokeMethod(_s3, "terugNaarBegin")
+wacht(150)
+_rijen_nu = sorted((c for c in _b3.property("contentItem").childItems() if isinstance(c.property("huidig"), bool)
+                    and c.isVisible()), key=lambda c: c.y())
+klopt(_rijen_nu and _rijen_nu[0].height() == 72
+      and all(b.y() >= a.y() + a.height() for a, b in zip(_rijen_nu, _rijen_nu[1:])),
+      f"big text: the rows of All apps grow (72 px) and do not overlap ({_rijen_nu[0].height() if _rijen_nu else 0})")
+_s3.setProperty("schaal", 1.0)
+# New data (each time Start opens, or after pinning) keeps the page at the top: Pinned growing does not push it away.
+_g3 = dict(_gegevens3, favorieten=_apps3[:9])
+_s3.setProperty("gegevens", _g3)
+wacht(100)
+klopt(_b3.property("contentY") == _b3.property("originY"),
+      f"more pinned apps (a second row): the page stays at the top ({_b3.property('contentY')}, {_b3.property('originY')})")
+if os.environ.get("BUGOS_MENUS_FOTO"):
+    _v3.grabWindow().save(os.path.join(os.environ["BUGOS_MENUS_FOTO"], "start-all-apps.png"))
+_v3.close()
 # 2026-11 (gebruiker: "het snelmenu ziet er beun uit, maak het cleaner en meer instelbaar"): knoppen zoals Windows 11,
 # met het potlood kies je welke je ziet; het luidsprekertje zet het geluid uit; nieuw: Nachtlampje.
 for stijl in ("Basic", "Fusion"):

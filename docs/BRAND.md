@@ -253,7 +253,9 @@ All BugOS apps (Files, Settings, Task Manager, Store) sit in the same shell, fro
 ## The desktop
 
 - **Taskbar** at the bottom, floating and always visible. Start (the ladybug) and the pinned apps in the middle, no search box (Start searches as you type); on the right one button for Wi-Fi, sound and battery (the quick menu) and the clock. A pinned app that is not installed is not shown.
-- **Start menu**: a greeting with your first name, one big search bar that finds apps and settings, pinned apps as tiles, recent files, and at the bottom your name with the power buttons. Only "Shut down" turns red when you point at it.
+- **Start menu**: one big search bar that finds apps and settings (typing anywhere in Start searches), then one scrolling page like the Windows 11 start menu: pinned apps as tiles (as many rows as you pin), recent files ("Recommended"), and below them **All apps** from A to Z under small letter headers (12 px semibold, gray), so Start is never half empty. At the bottom your name with Lock and the power button. Only "Shut down" turns red when you point at it.
+  - "All apps ›" next to Pinned scrolls to All apps and marks the first app. The arrows move from the search field over the tiles into the list and back, Enter opens, the Menu key or a right-click gives the app's menu (Pin to Start, Pin to taskbar, Uninstall), Esc closes.
+  - Settings > Appearance > Taskbar and Start chooses what comes below Pinned: All apps (the default), **Recently used** (the last apps you opened from Start; remembered only while this is chosen) or nothing, and All apps as a list (the default) or a grid of tiles like Pinned (no letter headers). bugos-shell reads `~/.config/bugos/start-menu` and changes at once.
 - **Quick menu**: six big tiles (on = red gradient, off = calm flat tile) and a volume slider. A small arrow next to a tile opens the matching page in Settings.
 - **Shutdown screen**: dark over the whole screen, one question in plain words ("Shut down the computer?"), big tiles and one red tile. "Never mind" or Esc goes back.
 
