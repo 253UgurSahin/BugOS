@@ -16,6 +16,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import PurePath
 
+from bugos_base import t
+
 # De soorten stukjes, met hun kleur (licht, donker) en of ze schuin of vet zijn.
 KLEUREN = {
     "kw": ("#CF222E", "#FF7B72", ""),        # een woord van de taal (if, def, return)
@@ -126,7 +128,7 @@ def _voeg(t: Taal) -> None:
     TALEN[t.sleutel] = t
 
 
-_voeg(Taal("tekst", "Platte tekst", (".txt", ".text", ".log")))
+_voeg(Taal("tekst", t("Platte tekst", "Plain text"), (".txt", ".text", ".log")))
 _voeg(Taal("python", "Python", (".py", ".pyw", ".pyi"), commentaar="#", inspring_na=":([{",
            regels=[("drie", r"[rRbBuUfF]{0,2}(?:\"\"\"|''')"), ("com", r"#.*"),
                    ("str", r"[rRbBuUfF]{0,2}" + _STR2), ("str", r"[rRbBuUfF]{0,2}" + _STR1),
