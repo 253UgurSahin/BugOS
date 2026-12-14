@@ -504,7 +504,7 @@ class Fotos(QWidget):
         lay.setSpacing(0)
 
         # The title bar (design step 8): ≡ and the app name, in the middle the file name and '· 3 of 24', at the
-        # right the details toggle (i) before the window buttons. On the dark stage in a dark theme.
+        # right the details toggle (i) before the window buttons. Over a photo it is the bar of the dark stage.
         self.boven = TitleBar(side_width=TITLE_BAR["side_zone"])
         self.menu = QMenu(self)
         self.menu.aboutToShow.connect(lambda: self._vul_menu(self.menu))
@@ -779,12 +779,14 @@ class Fotos(QWidget):
         self.beeld.update()
 
     def _balk_kleur(self) -> None:
-        """The title bar over a photo in a dark theme: one step up from the stage, the colour of a surface (vlak; the
-        canvas has a shade between achter and vlak there). Otherwise, and in a light theme, the bar of every app (achter)."""
-        kleur = "vlak" if bugos_ui.DONKER and self.pad is not None else "achter"
-        if kleur != self.boven.surface:
-            self.boven.surface = kleur
-            self.boven.update()
+        """The title bar over a photo is the bar of the dark stage in every theme (canvas step 8, 'Foto's · donker'):
+        the dark tokens (TitleBar.set_stage), one step up from the stage, with a dark hairline. In dark and true black
+        that is vlak (the canvas has a shade between achter and vlak there); in light, where the stage is a little
+        lighter (podium_kleur), the next step, vlak_hover. Without a photo it is the bar of every app (achter)."""
+        if self.pad is None:
+            self.boven.set_stage(False, "achter")
+        else:
+            self.boven.set_stage(True, "vlak" if bugos_ui.DONKER else "vlak_hover")
 
     # --------------------------------------------------------------------------------------------- openen
     def open_pad(self, a: str) -> bool:

@@ -260,6 +260,10 @@ klopt(sorted(namen) == sorted(["Film.mp4", "Lang.mp4", "Aflevering 1.mkv", "Afle
       f"het overzicht: alle video's uit de map Video's, niet die in een verborgen map ({namen})")
 klopt(v.stapel.currentWidget() is v.p_overzicht and v.o_stapel.currentWidget() is v.o_inhoud, "begint bij het overzicht")
 klopt("6 video's" in v.o_aantal.text() and not v.plank.isVisibleTo(v), "bovenaan hoeveel video's; nog niets om verder te kijken")
+klopt(v.o_kop.text() in ("Bibliotheek", "Library") and v.o_kop.text() != rk.appnaam()
+      and v.o_aantal.parentWidget() is v.o_kop.parentWidget(),
+      f"the page heading names the view, as in Music, with the count next to it; the app's name is in the bar "
+      f"({v.o_kop.text()!r})")
 # The window's own title bar over the library (design step 8, as Music): ≡ + "Video's" in a 232 px zone, the search
 # field truly centred, the window buttons, a hairline; no old top row.
 import bugos_titlebar  # noqa: E402
@@ -330,6 +334,21 @@ klopt(_sb.overlay and not _sb.auto_hide and not _sb.line and _sb.bar_colour() is
       and plek(v.s_titel)[0] == 42 and v.s_titel.colour().name() == "#ffffff"
       and len(_kn) == 3 and plek(_kn[-1])[0] + 32 == v.width() - 6 and all(k.overlay for k in _kn + [v.k_terug]),
       f"playing: the see-through title bar over the video, Back, the name, the window buttons ({plek(_sb)})")
+# A long name and folder ('name · folder' on one line) in a narrow window: cut off with '…' 12 px before the window
+# buttons, never under them.
+_breed, _titel = v.width(), v.s_titel.text()
+v.resize(800, v.height())
+_sb.set_title("De allerlangste aflevering van het seizoen met een ondertitel die maar doorgaat en doorgaat"
+              " · Een heel lange seriemap met een lange naam")
+wacht(lambda: False, 0.03)
+_eind = v.s_titel.mapTo(_sb, QPoint(v.s_titel.width(), 0)).x()
+_knop_x = _kn[0].mapTo(_sb, QPoint(0, 0)).x()
+klopt(v.width() == 800 and _sb.right_zone.x() >= 0 and _eind + 12 <= _knop_x
+      and v.s_titel.width() < bugos_titlebar.text_width(v.s_titel.text()),
+      f"a long overlay title at 800 px stops 12 px before the window buttons ({_eind} vs {_knop_x})")
+_sb.set_title(_titel)
+v.resize(_breed, v.height())
+wacht(lambda: False, 0.03)
 klopt(v.p_overzicht.isHidden() and v.titlebar.isHidden() is False and not v.titlebar.isVisible(),
       "playing: the library's bar is not shown above the video")
 v.wissel_ondertitels()
@@ -436,6 +455,17 @@ klopt(v.s_balk.isVisible() and v.k_terug.isVisible() and v.s_balk.window_buttons
 toets(v, Qt.Key.Key_Escape)
 klopt(wacht(lambda: not v.isFullScreen(), 2) and v.s_onder.isVisible(), "Esc: uit volledig scherm, de balken zijn er")
 klopt(wacht(lambda: not v.s_balk.window_buttons.isHidden(), 2), "out of full screen: the window buttons are back")
+# A double-click on the bar over the video in full screen does what it does on the video: back out of full screen to
+# the window's own size, not to maximized (the title bar would otherwise maximize the full-screen window).
+v.wissel_vol_scherm()
+klopt(wacht(lambda: v.isFullScreen(), 2), "full screen again")
+v._toon_balken()
+from PySide6.QtTest import QTest  # noqa: E402
+
+QTest.mouseDClick(v.s_balk, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                  QPoint(v.s_balk.width() // 2, 19))
+klopt(wacht(lambda: not v.isFullScreen(), 2) and not v.isMaximized(),
+      "double-click on the bar in full screen: out of full screen, not maximized")
 
 
 

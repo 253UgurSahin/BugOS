@@ -755,14 +755,13 @@ class Videos(QWidget):
         lay.setContentsMargins(28, 18, 28, 0)
         lay.setSpacing(10)
         buiten.addLayout(lay, 1)
+        # The page heading names the view, as in Music ('Albums 42'): the app's name is in the title bar already.
         kop = QHBoxLayout()
-        kop.setSpacing(8)
-        titels = QVBoxLayout()
-        titels.setSpacing(0)
-        titels.addWidget(label(appnaam(), "titel", wrap=False))
+        kop.setSpacing(10)
+        self.o_kop = label(t("Bibliotheek", "Library"), "titel", wrap=False)
+        kop.addWidget(self.o_kop, 0, Qt.AlignmentFlag.AlignBaseline)
         self.o_aantal = label("", "klein", wrap=False)
-        titels.addWidget(self.o_aantal)
-        kop.addLayout(titels)
+        kop.addWidget(self.o_aantal, 0, Qt.AlignmentFlag.AlignBaseline)
         kop.addStretch(1)
         # A plain button: red is for the one thing that matters on the screen (docs/BRAND.md), which is "Open a video"
         # when there are none yet, and "Play" for the playlist.
@@ -903,6 +902,9 @@ class Videos(QWidget):
         bl.setSpacing(0)
         self.s_balk = TitleBar(line=False)
         self.s_balk.set_overlay(True, auto_hide=False)   # Videos shows and hides it with the rest (_verberg_balken)
+        # In full screen a double-click on the bar does what it does on the video: back out of full screen, to the size
+        # the window had (wissel_vol_scherm), not to maximized.
+        self.s_balk.on_fullscreen_double_click = self.wissel_vol_scherm
         self.k_terug = self.s_balk.add_back(self.terug, t("Terug naar je video's (Backspace)",
                                                           "Back to your videos (Backspace)"))
         self.s_titel = self.s_balk.set_title("", gap=6)

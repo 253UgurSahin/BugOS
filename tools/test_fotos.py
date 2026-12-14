@@ -269,6 +269,26 @@ w.k_info.click()
 klopt(w.inst["info"] == _was, "(i) again: back")
 klopt(not [x for x in w.findChildren(QLabel) if x.objectName() in ("appnaam_klein", "naam")],
       "no old row with the app name and the file name")
+# Over a photo the bar is the bar of the dark stage in every theme (canvas step 8): no light strip over the dark
+# viewer in the light theme. Dark surface one step up from the stage, light title and glyphs, a dark hairline.
+_kl = ft.bugos_ui.KLEUREN
+_img = _b.grab().toImage()
+_dpr = _b.grab().devicePixelRatio()
+_lijn = _img.pixelColor(int(300 * _dpr), int(38 * _dpr))
+klopt(not ft.bugos_ui.DONKER and _b.stage and _b.bar_colour() == QColor(_kl["donker"]["vlak_hover"])
+      and _img.pixelColor(int(300 * _dpr), int(3 * _dpr)) == QColor(_kl["donker"]["vlak_hover"])
+      and _lijn == QColor(_kl["donker"]["rand"]) and w.naam.colour() == QColor(_kl["donker"]["tekst"])
+      and w.teller.colour() == QColor(_kl["donker"]["tekst3"]) and w.k_meer.colours()[1] == QColor(_kl["donker"]["tekst"]),
+      f"light theme: the viewer bar is the dark stage bar ({_b.bar_colour().name()}, hairline {_lijn.name()}), "
+      f"light title and glyphs")
+ft.bugos_ui.zet_thema(True, app)
+QTest.qWait(30)
+klopt(_b.stage and _b.surface == "vlak" and _b.bar_colour() == QColor(ft.bugos_ui.K["vlak"])
+      and w.naam.colour() == QColor(ft.bugos_ui.K["tekst"]),
+      f"dark theme: the viewer bar on vlak, one step up from the stage ({_b.bar_colour().name()})")
+ft.bugos_ui.zet_thema(False, app)
+QTest.qWait(30)
+klopt(_b.bar_colour() == QColor(_kl["donker"]["vlak_hover"]), "back to light: the stage bar again")
 klopt(w.beeld.pix is not None and w.beeld.pas and w.k_zoom.text() == "100 %",
       f"een kleine foto: passend, niet opgeblazen ({w.k_zoom.text()})")
 klopt(w.beeld.pijl_links.isVisible() and w.beeld.pijl_rechts.isVisible(), "pijlen links en rechts")
