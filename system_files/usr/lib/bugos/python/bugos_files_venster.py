@@ -176,6 +176,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         rechts.setContentsMargins(20, 12, 20, 8)
         rechts.setSpacing(8)
         bar = self.titlebar
+        bar.set_window_button_gap(4)   # (step 3 lays this bar out with a 4 px gap, also between the window buttons)
         self.terug_knop = bar.add_back(self.terug)
         self.vooruit_knop = bar.add_forward(self.vooruit)
         self.pad_vak = PadVak()
@@ -189,6 +190,12 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         # The folder names start 12 px after Forward (canvas: 4 + 8), each crumb has px(4) of padding of its own.
         bar.add_left(self.pad_vak, px(8) - TitleCrumb.PAD, fill=True)
         bar.left_zone.installEventFilter(self)   # another width: make the path fit again (U272)
+        # Trash and Storage have no path: their name in the bar instead, in the path's place (no room of its own
+        # before it), its text where the first folder name's text starts, so the name does not jump.
+        self.titel = TitleLabel("")
+        self.titel.margin_left = TitleCrumb.PAD
+        self.titel.hide()
+        bar.add_left(self.titel)
         # Typing a path, like the address bar of the Windows Explorer: Ctrl+L, Alt+D or a click on the empty part of
         # the path. Enter goes there, Esc (or clicking elsewhere) puts the path back (Navigeren.start_path_edit).
         self.pad_invoer = QLineEdit()
@@ -202,10 +209,6 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         self.pad_invoer.hide()
         self.stijl_pad_invoer()
         bar.add_left(self.pad_invoer, px(8), fill=True)
-        # Trash and Storage have no path: their name in the bar instead.
-        self.titel = TitleLabel("")
-        self.titel.hide()
-        bar.add_left(self.titel, px(8))
         self.zoek = bar.set_search(t("Zoek in deze map", "Search this folder"), 320)
         self.zoek.textChanged.connect(self.zoeken)
         # Buttons that only show when they mean something here (Paste, Empty trash, Safely remove), then the view.

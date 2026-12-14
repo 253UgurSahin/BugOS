@@ -686,7 +686,7 @@ class Navigeren:
             self.pas_knoppen()   # andere knoppen bovenin: opnieuw kijken welke woorden passen (C-03)
             return
         self.setWindowTitle(self.venster_titel())
-        self.zoek.setPlaceholderText(t(f"Zoeken in {self.venster_titel()}", f"Search {self.venster_titel()}"))
+        self.zoek.setPlaceholderText(t("Zoeken in {map}", "Search {map}").format(map=self.venster_titel()))
         self.pas_knoppen()
         # Van waar tellen we (Thuis, een schijf of de hele computer), en de kruimels passend in de balk (U272/U281).
         # Dat staat bovenin dit bestand (kruimel_delen, vul_kruimels), zodat de BugOS-bestandskiezer (bugos_kiezer)

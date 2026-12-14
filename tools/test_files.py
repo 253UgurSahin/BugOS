@@ -1192,12 +1192,21 @@ klopt(not venster.plak_knop.isHidden() and venster.plak_knop.accessibleName() ==
       and venster.plak_knop.toolTip().startswith("Plakken") and venster.plak_knop.size().toTuple() == (32, 26),
       f"C-03: 'Paste' is a 32x26 icon button in the title bar, its name as tip and for the screen reader "
       f"({venster.plak_knop.accessibleName()!r})")
+from bugos_files_navigeren import TitleCrumb as _Kruimel  # noqa: E402
+_kruimel_x = min(k.mapTo(venster, QPoint(0, 0)).x() for k in venster.findChildren(_Kruimel) if k.isVisible()) \
+    + _Kruimel.PAD
+_wk = [k.mapTo(venster, QPoint(0, 0)).x() for k in venster.titlebar.window_buttons.buttons()]
+klopt(_wk[1] - _wk[0] == 36 and _wk[2] - _wk[1] == 36,
+      f"the window buttons are 36 px apart, as in canvas step 3 (the bar's 4 px gap) ({_wk})")
 venster.open_prullenbak()
 for _ in range(10):
     app.processEvents()
 klopt(not venster.leeg_knop.isHidden() and venster.leeg_knop.accessibleName() == "Prullenbak leegmaken",
       f"C-03: 'Empty trash' in the title bar, with its name for the screen reader "
       f"({venster.leeg_knop.accessibleName()!r})")
+_titel_x = venster.titel.mapTo(venster, QPoint(0, 0)).x() + venster.titel.margin_left
+klopt(venster.titel.isVisible() and _titel_x == _kruimel_x,
+      f"Trash: its name starts where the folder names' text starts, so it does not jump ({_titel_x} vs {_kruimel_x})")
 venster.ga_naar(_c)
 # C-04: een melding van de ene map staat niet meer in de volgende.
 venster.melding.toon("2 dingen gekopieerd.")

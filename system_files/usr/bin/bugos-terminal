@@ -1124,9 +1124,11 @@ class Terminal(QWidget):
         lay.setSpacing(0)
         # One title bar (step 3 design): the ≡ menu, the tabs named after the folder (or the computer, over ssh)
         # with the prompt before the name, and + for a new tab. No menu bar, no tool bar: the room goes to the
-        # terminal. In dark it is on the terminal's own colour (thema_veranderd).
+        # terminal. While the terminal is dark the bar is on the terminal's own surface, in dark tokens, also when the
+        # rest of BugOS is light (thema_veranderd). The canvas lays it out with a 4 px gap, also between the window
+        # buttons.
         self.menu = QMenu(self)
-        self.titlebar = TitleBar()
+        self.titlebar = TitleBar(window_button_gap=4)
         self.k_menu = self.titlebar.add_menu(self.menu)
         self.tabs = TitleTabBar(close="hover", close_alone=False)
         self.tabs.setObjectName("tabs")
@@ -1178,7 +1180,19 @@ class Terminal(QWidget):
         return bugos_ui.DONKER if keuze == "systeem" else keuze == "donker"
 
     def palet(self) -> dict:
-        return bt.PALETTEN["donker" if self.donker() else "licht"]
+        pal = bt.PALETTEN["donker" if self.donker() else "licht"]
+        if self.donker() and bugos_ui.ZWART_AAN:
+            # True black: the terminal is pure black too, like every other surface.
+            pal = {**pal, "achter": bugos_ui.ZWART["achter"]}
+        return pal
+
+    def balk_tokens(self) -> dict[str, str] | None:
+        """The colour tokens of the title bar: those of the terminal's own theme, so the bar is one surface with the
+        terminal (canvas step 3), also when the terminal is always dark and BugOS is light (the default). None: the
+        terminal follows BugOS, so the app's own K (true black included)."""
+        if self.donker() == bugos_ui.DONKER:
+            return None
+        return bugos_ui.thema_kleuren(self.donker(), False)
 
     def balk_kleuren(self) -> dict[str, str]:
         """De kleuren van de tabbalk, uit die van de terminal zelf (ook als de terminal 'altijd donker' is en de
@@ -1610,10 +1624,10 @@ class Terminal(QWidget):
     # ------------------------------------------------------------------------------------------- stijl
     def thema_veranderd(self) -> None:
         kl = self.balk_kleuren()
-        # The bar shares the terminal's surface when both are dark (design step 3); with BugOS in light and the
-        # terminal always dark (the default) the bar stays on the window colour, so its tabs keep their contrast.
-        self.titlebar.surface = kl["vlak"] if self.donker() and bugos_ui.DONKER else "achter"
-        self.titlebar.thema_veranderd()
+        # The bar shares the terminal's surface while the terminal is dark (design step 3: one dark surface), also
+        # with BugOS in light and the terminal always dark (the default): then the bar gets the dark tokens.
+        self.titlebar.surface = kl["vlak"] if self.donker() else "achter"
+        self.titlebar.set_palette(self.balk_tokens())
         self.setStyleSheet(f"""
             QWidget#terminal {{ background: {kl['vlak']}; }}
             QWidget#midden, QSplitter#vak {{ background: {kl['vlak']}; }}

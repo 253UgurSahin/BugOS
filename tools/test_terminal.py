@@ -537,6 +537,26 @@ klopt(_teksten[:3] == ["Nieuw tabblad", "Naast elkaar splitsen", "Zoeken…"] or
 klopt(any(isinstance(a, app_mod.QWidgetAction) for a in w.menu.actions())
       and any(a.menu() is not None for a in w.menu.actions()), "letters bigger/smaller as one row, settings as a submenu")
 klopt(app_mod.STANDAARD["kleuren"] == "donker" and w.donker(), "the terminal is dark, also with BugOS in light")
+# One dark surface (canvas step 3): the bar sits on the terminal's own colour in dark tokens, also with BugOS in
+# light, so there is no light row above the dark terminal. With the window buttons 36 px apart (the 4 px gap).
+_donker = bugos_ui.KLEUREN["donker"]
+_bk = _bar.grab().toImage()
+_dpr = _bar.grab().devicePixelRatio()
+klopt(not bugos_ui.DONKER and _bar.colours is not None and _bar.colours["achter"] == _donker["achter"]
+      and _bar.bar_colour().name().upper() == bt.PALETTEN["donker"]["achter"].upper()
+      and _bk.pixelColor(int(400 * _dpr), 2).name().upper() == bt.PALETTEN["donker"]["achter"].upper()
+      and w.k_menu.colours()[1].name().upper() in (_donker[k].upper() for k in ("tekst", "tekst2", "tekst3")),
+      f"BugOS light, terminal dark: the bar is dark too, on the terminal's surface, its glyphs in dark tokens "
+      f"({_bk.pixelColor(int(400 * _dpr), 2).name()}, {w.k_menu.colours()[1].name()})")
+_xs = [k.mapTo(w, QPoint(0, 0)).x() for k in _bar.window_buttons.buttons()]
+klopt(_xs[1] - _xs[0] == 36 and _xs[2] - _xs[1] == 36, f"window buttons 36 px apart, as in the canvas ({_xs})")
+bugos_ui.zet_thema(True, app, zwart=True)
+klopt(_bar.colours is None and _bar.bar_colour().name() == "#000000" and w.palet()["achter"] == "#000000"
+      and w.balk_kleuren()["vlak"] == "#000000",
+      f"true black: the terminal and its bar are pure black ({_bar.bar_colour().name()})")
+bugos_ui.zet_thema(False, app, zwart=False)
+klopt(_bar.colours is not None and w.palet()["achter"] == bt.PALETTEN["donker"]["achter"],
+      "back to light: the dark terminal keeps its own dark bar")
 v.setFocus()
 QTest.keyClicks(v, "echo hallo-$((6*7))")
 QTest.keyClick(v, Qt.Key.Key_Return)
@@ -701,7 +721,7 @@ klopt(_x_zichtbaar(0) and not _x_zichtbaar(1), "now a × on the tab under the mo
 w.tabs._zet_onder(-1)
 klopt(not _x_zichtbaar(0) and not _x_zichtbaar(1), "no × without the mouse on a tab (the canvas draws none)")
 w.tabs.setCurrentIndex(0)
-klopt(w.veld() is v and v.hasFocus(), "terug naar het eerste tabblad")
+klopt(w.veld() is v and v.hasFocus(), "back to the first tab, with the focus in its terminal")
 w.a_volgende.trigger()
 klopt(w.veld() is v2, "Ctrl+Tab: het volgende tabblad")
 v2.stuur(b"sleep 30\r")

@@ -198,6 +198,13 @@ klopt(_bar.mapTo(w, QPoint(0, 0)) == QPoint(0, 0) and _bar.height() == 39 and _b
       and not [x for x in w.findChildren(QWidget) if x.objectName() == "boven"],
       f"one title bar: ≡ at 8, the tab at 44 (28 high, its ×), '+' 2 px after it, Find and Print against the window "
       f"buttons ({_x(w.k_menu)}, {_x(w.tabs)}, {_x(w.plus)}, {_x(w.k_zoek)}, {_x(w.k_print)}, {_x(_knoppen[0])})")
+# Step 9 in detail: the ≡ rests in tekst; the printer gets a thinner line than 1.6 so its gaps stay open at 100 and
+# 150 %; the window buttons touch (no gap in this artboard); the open tab's × is the canvas' small, soft cross.
+_xs = [_x(k) for k in _knoppen]
+klopt(w.k_menu.rest_ink == "tekst" and w.k_print.line == rk.DETAIL_LINE == 1.2 and w.k_zoek.line is None
+      and _xs[1] - _xs[0] == 32 and _xs[2] - _xs[1] == 32
+      and _tabx.glyph_px * 12 / 24 + _tabx.line == w.tabs.X_GLYPH == 6,
+      f"step 9: ≡ in tekst, a 1.2 px printer, window buttons touching ({_xs}), a 6 px × on the tab")
 w._vul_app_menu()
 klopt(w.k_bewerk in w.app_menu.actions() and w.k_zijbalk in w.app_menu.actions() and w.k_zijbalk.isChecked(),
       "Fill in and sign, and Contents and pages, are in the ≡ menu (checked while on)")

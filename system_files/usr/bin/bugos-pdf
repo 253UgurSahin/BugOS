@@ -28,7 +28,7 @@ import bugos_pdf_edit as pe  # noqa: E402
 import bugos_print_dialog  # noqa: E402
 import bugos_ui  # noqa: E402
 from bugos_shell import als_dialoog  # noqa: E402
-from bugos_titlebar import TitleBar, TitleTabBar  # noqa: E402
+from bugos_titlebar import DETAIL_LINE, TitleBar, TitleTabBar  # noqa: E402
 from bugos_ui import (CONFIG, K, Banner, KeuzeKaart, Knop, label, lijn_icoon, maak_app,  # noqa: E402
                       ronde_knop, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from PySide6.QtCore import (QEvent, QFileSystemWatcher, QLocale, QMargins, QModelIndex, QPoint, QPointF, QRect,  # noqa: E402
@@ -1814,6 +1814,7 @@ class PdfLezer(QWidget):
         bar = self.titlebar
         bar.left_layout.setSpacing(0)
         self.k_menu = bar.add_menu(self.app_menu)
+        self.k_menu.rest_ink = "tekst"   # (step 9 draws this ≡ in tekst, not tekst2)
         self.tabs = TitleTabBar(height=28, radius=7, spacing=2, close="active")
         self.tabs.ink_inactive = "tekst2"
         self.tabs.setObjectName("tabs")
@@ -1826,7 +1827,9 @@ class PdfLezer(QWidget):
         bar.add_tabs(self.tabs, bugos_ui.px(8))
         self.plus = bar.add_new_tab(self.openen, t("Een PDF openen (Ctrl+O)", "Open a PDF (Ctrl+O)"), bugos_ui.px(2))
         self.k_zoek = bar.add_action("search", t("Zoeken (Ctrl+F)", "Find (Ctrl+F)"), self.zoek_open)
-        self.k_print = bar.add_action(GLYPH_AFDRUKKEN, t("Afdrukken (Ctrl+P)", "Print (Ctrl+P)"), self.afdrukken)
+        # (The printer is detailed: with the bar's 1.6 px line its gaps fill up, so it gets a thinner one.)
+        self.k_print = bar.add_action(GLYPH_AFDRUKKEN, t("Afdrukken (Ctrl+P)", "Print (Ctrl+P)"), self.afdrukken,
+                                      line=DETAIL_LINE)
         bar.set_action_spacing(0, None)
         # No buttons of their own any more (the ≡ menu has them), but they keep their state: checked while filling
         # in, and while the contents and pages show.
