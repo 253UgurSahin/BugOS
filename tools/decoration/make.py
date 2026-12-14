@@ -12,7 +12,8 @@ Which colour token does what (the design canvas, step 2, mapped to the BugOS pal
   glyph          tekst2        hover/pressed: tekst; inactive window: tekst3
   hover          knop_hover    pressed: knop_druk
   close hover    knop_hoofd    pressed: knop_hoofd_druk; the glyph is accent_tekst (white)
-  hairline       rand          1 px under the bar (the canvas draws it under 'other app' bars too)
+  hairline       rand          1 px under the bar of other apps (the canvas, step 2, 'other app'); not under the bar
+                               of a BugOS app, whose own header row continues the window surface (docs/BRAND.md)
   outline        rand_sterk    1 px around the window; in dark it is rand (rand_sterk is too bright there)
   shadow         TITLE_BAR["shadow"]   light and dark; true black has none (the outline is the edge)
 
@@ -44,7 +45,8 @@ THEMES = (
 )
 COLOURS = ("achter", "tekst", "tekst2", "tekst3", "rand", "knop_hover", "knop_druk", "knop_hoofd", "knop_hoofd_druk",
            "accent_tekst")
-# Draw the 1 px rand line under the bar, as the canvas does (docs/BRAND.md: the owner decides; see the plan).
+# Draw the 1 px rand line under the bar of other apps, as the canvas does ('other app', step 2). BugOS apps never get
+# it from KWin (decoration.cpp, OwnBarList::isBugOSApp); their own bar draws it where their canvas artboard has one.
 HAIRLINE = True
 # The rarer title bar buttons someone can add in KDE's settings (KWin's button types), drawn with BugOS line icons.
 EXTRA_GLYPHS = {

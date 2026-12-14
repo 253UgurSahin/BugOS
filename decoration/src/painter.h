@@ -84,6 +84,10 @@ qreal snapX(const QPainter &p, qreal x, qreal offset = 0);
 qreal snapY(const QPainter &p, qreal y, qreal offset = 0);
 QRectF snapRect(const QPainter &p, const QRectF &r);
 
+// The thickness of the 1 px lines (the hairline under the bar, the window outline) in device pixels: Outline at this
+// scale, rounded down, at least 1.
+qreal edgePixels(qreal scale);
+
 // The line width of the glyphs in device pixels: GlyphLine at this scale, rounded to whole pixels.
 qreal glyphLinePixels(qreal scale);
 

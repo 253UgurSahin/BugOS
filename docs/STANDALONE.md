@@ -235,15 +235,22 @@ KWin's public formats (an Aurorae theme and a window switcher package); everythi
   opens the window menu) and the title (12.5 px, weight 500, scaled with the `[WM] activeFont` size) on the left,
   minimize, maximize and close on the right (32 x 26, real 1.6 px line glyphs from `WINDOW_GLYPHS`, `knop_hover` on
   hover, red `knop_hoofd` behind close, darker while pressed, dimmed in a window that is not active), a 1 px `rand`
-  line under the bar, 10 px round corners on all four corners (KWin clips the window to them), a 1 px outline
+  line under the bar for other apps (none for BugOS apps, app id `bugos-*`: their own header row continues the
+  window surface, docs/BRAND.md), 10 px round corners on all four corners (KWin clips the window to them), a 1 px outline
   (`rand_sterk` light and true black, `rand` dark) and the canvas shadow (0 12 30, 10 % light, 18 % dark, 60 % of
   that for inactive windows; none in true black, where the outline is the edge). Maximized windows are square with no
   outline or shadow, and the corner pixel at the top right hits close; a corner against the screen edge (tiled) is
   square. The colours come from the window's colour scheme (`[Colors:Header]`) the moment it changes, so light, dark
-  and true black need no restart and no theme key; another scheme (Breeze Dark) keeps its own bar colour. Everything
-  is snapped to the device pixel grid (also at 125/150/175 %), and the title is set in device pixels so 12.5 px stays
-  12.5 px at 200 %. Apps whose app id is on `/usr/share/bugos/own-title-bar` (empty until the apps draw their own
-  bar) get no bar, only the corners, outline, shadow and resize edge; their modal dialogs keep the bar. Sizes, glyphs
+  and true black need no restart and no theme key; another scheme (Breeze Dark) keeps its own bar and title colour,
+  with hover, pressed and the line under the bar mixed from those two so they still show. Everything is snapped to
+  the device pixel grid (also at 125/150/175 %; the outline and the line under the bar are 1 device px up to 175 %
+  and 2 at 200 %, rounded down like Breeze), the title is set in device pixels so 12.5 px stays 12.5 px at 200 %, and
+  its baseline sits where a browser puts it in the canvas. Apps whose app id is on `/usr/share/bugos/own-title-bar`
+  (empty until the apps draw their own bar) get no bar, only the corners, outline, shadow and resize edge; their
+  modal dialogs keep the bar. The decision is per app id (KDecoration tells a decoration nothing about window types
+  or parents), so a listed app must draw its own bar in every window that is not modal; `tools/test_kwin_bugos.py`
+  checks its dialog classes. In System Settings > Window Decorations the plugin is "BugOS"; the Aurorae themes are
+  listed as "BugOS classic, light/dark/true black". Sizes, glyphs
   and colours come from `bugos_ui.py` through `python3 tools/decoration/make.py`, which writes
   `decoration/src/bugos_tokens.h` (CI checks it is up to date). Built in the `decoration` stage of the Containerfile
   against the KDecoration, KCoreAddons and Qt of the base image; `style.sh` stops the build if the plugin is missing

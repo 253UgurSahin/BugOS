@@ -42,8 +42,12 @@ const Tokens::ColourSet &tokenSetFor(const QColor &titleBar);
 
 // The colours for a window whose colour scheme gives this title bar colour and title colour. For the BugOS schemes
 // these are exactly the tokens. For another scheme (say Breeze Dark) the bar and the title keep that scheme's
-// colours and the rest comes from the nearest BugOS set, so the bar still matches the window.
+// colours and the rest comes from the nearest BugOS set, so the bar still matches the window. Hover, pressed and the
+// hairline are that scheme's bar mixed with its title colour (the BugOS ones could vanish on its bar).
 Colours coloursForScheme(const QColor &titleBar, const QColor &foreground);
+
+// a moved towards b by t (0..1), opaque.
+QColor mix(const QColor &a, const QColor &b, qreal t);
 
 // 0xRRGGBB as an opaque colour.
 inline QColor rgb(unsigned value)

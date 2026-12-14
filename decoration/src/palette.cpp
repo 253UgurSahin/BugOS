@@ -1,5 +1,6 @@
 #include "palette.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 
@@ -72,6 +73,14 @@ const Tokens::ColourSet &tokenSetFor(const QColor &titleBar)
     return Tokens::Dark;
 }
 
+QColor mix(const QColor &a, const QColor &b, qreal t)
+{
+    auto channel = [t](int x, int y) {
+        return std::clamp(int(std::lround(x + (y - x) * t)), 0, 255);
+    };
+    return QColor(channel(a.red(), b.red()), channel(a.green(), b.green()), channel(a.blue(), b.blue()));
+}
+
 Colours coloursForScheme(const QColor &titleBar, const QColor &foreground)
 {
     if (const Tokens::ColourSet *set = exactSet(titleBar)) {
@@ -84,6 +93,14 @@ Colours coloursForScheme(const QColor &titleBar, const QColor &foreground)
     }
     if (foreground.isValid()) {
         c.title = QColor(foreground.red(), foreground.green(), foreground.blue());
+    }
+    if (titleBar.isValid() && foreground.isValid()) {
+        // About as far from the bar as the BugOS tokens are from theirs: knop_hover is 6 % of the way from achter to
+        // tekst in light and 15 % in dark, knop_druk 11 % and 19 %, rand 7 % and 12 %. A dark bar needs more.
+        const bool light = &tokenSetFor(titleBar) == &Tokens::Light;
+        c.hover = mix(c.bar, c.title, light ? 0.08 : 0.14);
+        c.pressed = mix(c.bar, c.title, light ? 0.14 : 0.22);
+        c.hairline = mix(c.bar, c.title, light ? 0.08 : 0.12);
     }
     return c;
 }

@@ -74,13 +74,13 @@ inline constexpr Step GlyphMaximizeSteps[] = {
     {Op::RoundRect, {5.0f, 5.0f, 14.0f, 14.0f, 3.0f, 0.0f}},
 };
 inline constexpr Glyph GlyphMaximize = {GlyphMaximizeSteps, 1};
-// restore: <rect x="5" y="8" width="11" height="11" rx="2.5"/><path d="M9 5.5h7.5A2.5 2.5 0 0 1 19 8v7.5"/>
+// restore: <rect x="5" y="10.5" width="8.5" height="8.5" rx="2"/><path d="M10.5 5h6A2.5 2.5 0 0 1 19 7.5v6"/>
 inline constexpr Step GlyphRestoreSteps[] = {
-    {Op::RoundRect, {5.0f, 8.0f, 11.0f, 11.0f, 2.5f, 0.0f}},
-    {Op::Move, {9.0f, 5.5f, 0.0f, 0.0f, 0.0f, 0.0f}},
-    {Op::Line, {16.5f, 5.5f, 0.0f, 0.0f, 0.0f, 0.0f}},
-    {Op::Cubic, {17.8807f, 5.5f, 19.0f, 6.6193f, 19.0f, 8.0f}},
-    {Op::Line, {19.0f, 15.5f, 0.0f, 0.0f, 0.0f, 0.0f}},
+    {Op::RoundRect, {5.0f, 10.5f, 8.5f, 8.5f, 2.0f, 0.0f}},
+    {Op::Move, {10.5f, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
+    {Op::Line, {16.5f, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
+    {Op::Cubic, {17.8807f, 5.0f, 19.0f, 6.1193f, 19.0f, 7.5f}},
+    {Op::Line, {19.0f, 13.5f, 0.0f, 0.0f, 0.0f, 0.0f}},
 };
 inline constexpr Glyph GlyphRestore = {GlyphRestoreSteps, 5};
 // close: <path d="M6 6l12 12M18 6L6 18"/>

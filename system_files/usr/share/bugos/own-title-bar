@@ -6,3 +6,9 @@
 # with or without '.desktop'. '#' starts a comment. tools/test_kwin_bugos.py checks that every id has a .desktop file.
 # KWin reads this list when it starts and when it reconfigures. An app goes on it in the same change that gives it
 # its own bar; until then KWin draws the bar.
+#
+# The rule for a listed app: EVERY window it opens that is not modal draws its own bar (TitleBar in bugos_ui), and
+# every other window is made modal (setModal(True) or setWindowModality), so KWin draws its bar. KDecoration tells the
+# decoration nothing about window types or parent windows, so it cannot tell a second window (a Properties window
+# opened with show()) from the main one: without its own bar such a window has no title, no close button and no
+# place to drag it. tools/test_kwin_bugos.py checks every dialog class of a listed app for this.

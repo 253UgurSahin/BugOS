@@ -43,11 +43,13 @@ from tokens import LIJN, REPO, kleuren_voor, rgb  # noqa: E402
 OUT = REPO / "system_files" / "usr" / "share" / "aurorae" / "themes"
 
 THEMES = {
-    # directory name: (visible name, colour set, shadow strength active, inactive, outline)
-    "BugOS": ("BugOS", "licht", 0.20, 0.10, ("#16171C", 0.14)),
-    "BugOSDark": ("BugOS Dark", "donker", 0.55, 0.32, ("#FFFFFF", 0.10)),
+    # directory name: (visible name, colour set, shadow strength active, inactive, outline). The visible names say
+    # 'classic': KDE's list of window decorations also shows BugOS's own decoration (org.bugos.decoration), called
+    # just 'BugOS', which is the default. The directory names (the theme ids in kwinrc) stay as they were.
+    "BugOS": (("BugOS classic, light", "BugOS klassiek, licht"), "licht", 0.20, 0.10, ("#16171C", 0.14)),
+    "BugOSDark": (("BugOS classic, dark", "BugOS klassiek, donker"), "donker", 0.55, 0.32, ("#FFFFFF", 0.10)),
     # dark with true black (OLED): a shadow does not show on black, so the thin light outline carries the edge
-    "BugOSBlack": ("BugOS Black", "zwart", 0.60, 0.35, ("#FFFFFF", 0.13)),
+    "BugOSBlack": (("BugOS classic, true black", "BugOS klassiek, echt zwart"), "zwart", 0.60, 0.35, ("#FFFFFF", 0.13)),
 }
 
 # Sizes in pixels at scale 1.
@@ -279,12 +281,14 @@ PaddingBottom={PAD_BOTTOM}
 """
 
 
-def metadata(name: str, dark: bool) -> str:
-    comment = "BugOS title bar, dark" if dark else "BugOS title bar, light"
+def metadata(directory: str, names: tuple[str, str]) -> str:
+    """metadata.desktop: the name in English with a Dutch translation (the other languages: docs/TRANSLATING.md)."""
     return f"""[Desktop Entry]
-Name={name}
-Comment={comment}
-X-KDE-PluginInfo-Name={name.replace(" ", "")}
+Name={names[0]}
+Name[nl]={names[1]}
+Comment=The earlier BugOS title bar (an Aurorae theme). The default is the BugOS window decoration.
+Comment[nl]=De eerdere titelbalk van BugOS (een Aurorae-thema). Standaard is de vensterdecoratie BugOS.
+X-KDE-PluginInfo-Name={directory}
 X-KDE-PluginInfo-Author=BugOS
 X-KDE-PluginInfo-License=PolyForm-Noncommercial-1.0.0
 """
@@ -296,7 +300,7 @@ def main() -> None:
         target = OUT / directory
         target.mkdir(parents=True, exist_ok=True)
         files = {
-            "metadata.desktop": metadata(visible, scheme != "licht"),
+            "metadata.desktop": metadata(directory, visible),
             f"{directory}rc": rc(colours),
             "decoration.svg": decoration(colours, a_active, a_inactive, outline),
         }

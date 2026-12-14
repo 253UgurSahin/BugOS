@@ -31,6 +31,7 @@
 #include "bugos_tokens.h"
 #include "palette.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -111,6 +112,7 @@ struct WindowState {
     qreal height = 120;
     qreal scale = 1;
     Scheme scheme;
+    QColor content; // the app's content under the bar; invalid: the scheme's view colour
 };
 
 class PreviewWindow : public QObject, public KDecoration3::DecoratedWindowPrivateV4
@@ -427,7 +429,8 @@ QImage render(const Deco &d, const QColor &backdrop, qreal margin = 72)
     // The app's content, clipped by KWin to the decoration's border radius.
     const QRectF client = frame.marginsRemoved(borders);
     const KDecoration3::BorderRadius cr = deco->borderRadius();
-    p.fillPath(rounded(client, cr.topLeft(), cr.topRight(), cr.bottomRight(), cr.bottomLeft()), d.window->s.scheme.view);
+    const QColor content = d.window->s.content.isValid() ? d.window->s.content : d.window->s.scheme.view;
+    p.fillPath(rounded(client, cr.topLeft(), cr.topRight(), cr.bottomRight(), cr.bottomLeft()), content);
     // The decoration, painted as KWin does (its own painter, translated to the frame).
     p.save();
     p.translate(frame.topLeft());
@@ -595,6 +598,9 @@ int main(int argc, char **argv)
             const auto outline = d.decoration->borderOutline();
             check(!outline.isNull() && near(outline.color(), BugOS::rgb(theme.tokens->outline), 0) && outline.radius().topLeft() > 8 && outline.radius().bottomRight() > 8,
                   QStringLiteral("%1: 1 px outline in %2 around all four round corners").arg(tag, BugOS::rgb(theme.tokens->outline).name()));
+            // The outline and the hairline are whole device pixels, rounded down: 1 at 100-175 %, 2 at 200 %.
+            const qreal edge = std::max<qreal>(1, std::floor(scale));
+            check(std::abs(outline.thickness() * scale - edge) < 0.01, QStringLiteral("%1: the outline is %2 device px").arg(tag).arg(edge));
             check(theme.scheme.name == QStringLiteral("BugOSBlack") ? !d.decoration->shadow() : bool(d.decoration->shadow()),
                   QStringLiteral("%1: shadow %2").arg(tag, theme.scheme.name == QStringLiteral("BugOSBlack") ? QStringLiteral("none (true black)") : QStringLiteral("present")));
 
@@ -621,6 +627,15 @@ int main(int argc, char **argv)
             }
             check(near(pixel(img, QPointF(m + 200, m + 4)), BugOS::rgb(theme.tokens->achter)), QStringLiteral("%1: the bar is %2").arg(tag, BugOS::rgb(theme.tokens->achter).name()));
             check(near(pixel(img, QPointF(m + 200, m + top - 0.3)), BugOS::rgb(theme.tokens->rand)), QStringLiteral("%1: the hairline under the bar is %2").arg(tag, BugOS::rgb(theme.tokens->rand).name()));
+            {
+                // Count the device rows of the hairline at the bottom of the bar.
+                const int x = int((m + 200) * scale);
+                int rows = 0;
+                for (int y = int(std::lround((m + top) * scale)) - 1; y > 0 && near(img.pixelColor(x, y), BugOS::rgb(theme.tokens->rand)); --y) {
+                    ++rows;
+                }
+                check(rows == int(edge), QStringLiteral("%1: the hairline is %2 device px (%3)").arg(tag).arg(edge).arg(rows));
+            }
             check(near(pixel(img, QPointF(m + 22, m + 19)), QColor(0xE8, 0xA3, 0x17), 6), QStringLiteral("%1: the app icon is drawn at 14..30").arg(tag));
             // The middle of the minimize line: the glyph colour, crisp (whole device pixels).
             const QPointF minCentre = min->geometry().center();
@@ -712,12 +727,46 @@ int main(int argc, char **argv)
                 render(o, theme.backdrop, m).save(out.filePath(QStringLiteral("own-bar-%1.png").arg(tag)));
                 delete o.decoration;
             }
+            // A second window of such an app that is not modal (say a Properties window opened with show()) gets no
+            // bar either: KDecoration tells the decoration nothing about window types or parents, so the plugin
+            // cannot tell it from the main window. That is the contract of the list (/usr/share/bugos/own-title-bar):
+            // a listed app draws its own bar in every window that is not modal; tools/test_kwin_bugos.py checks it.
+            {
+                WindowState second = own;
+                second.caption = QStringLiteral("Properties of firefox");
+                second.width = 360;
+                Deco s2 = create(second);
+                if (s2.decoration) {
+                    check(s2.decoration->borderTop() == 0, QStringLiteral("%1: a non-modal second window of a listed app gets no bar from KWin either").arg(tag));
+                    delete s2.decoration;
+                }
+            }
             // A modal dialog of such an app keeps the bar.
             own.modal = true;
             Deco modal = create(own);
             if (modal.decoration) {
                 check(std::abs(modal.decoration->borderTop() - 38) < 1, QStringLiteral("%1: its modal dialogs keep KWin's bar").arg(tag));
                 delete modal.decoration;
+            }
+            // A BugOS app that does not draw its own bar yet (Task Manager today): KWin's bar, with no line under it,
+            // because the app's own header row (in the window colour) follows right below. One surface per window.
+            {
+                WindowState app = st;
+                app.windowClass = QStringLiteral("bugos-task-manager bugos-task-manager");
+                app.caption = QStringLiteral("Task Manager");
+                app.content = theme.scheme.bar;
+                Deco tm = create(app);
+                if (tm.decoration) {
+                    const qreal tmTop = tm.decoration->borderTop();
+                    const QImage tmImg = render(tm, theme.backdrop, m);
+                    tmImg.save(out.filePath(QStringLiteral("bugos-app-%1.png").arg(tag)));
+                    bool seamless = std::abs(tmTop - 38) < 1;
+                    for (qreal y = tmTop - 2; y < tmTop + 2; y += 1 / scale) {
+                        seamless = seamless && near(pixel(tmImg, QPointF(m + 200, m + y + 0.01)), BugOS::rgb(theme.tokens->achter));
+                    }
+                    check(seamless, QStringLiteral("%1: a BugOS app (bugos-task-manager) gets the bar with no line under it").arg(tag));
+                    delete tm.decoration;
+                }
             }
         }
     }
@@ -764,6 +813,26 @@ int main(int argc, char **argv)
         const QImage img = render(d, QColor(0x55, 0x55, 0x55), 72);
         img.save(out.filePath(QStringLiteral("switch-to-other-scheme.png")));
         check(near(pixel(img, QPointF(72 + 200, 72 + 4)), other.bar), QStringLiteral("another colour scheme: the bar takes its colour"));
+        // Hover and pressed must show on that bar (the BugOS dark knop_hover #2C2D32 would vanish on #2A2E32).
+        auto apart = [](const QColor &a, const QColor &b) {
+            return std::max({std::abs(a.red() - b.red()), std::abs(a.green() - b.green()), std::abs(a.blue() - b.blue())});
+        };
+        if (auto *min = buttonOf(d, KDecoration3::DecorationButtonType::Minimize)) {
+            const QPointF probe = min->geometry().center() + QPointF(-12, -9);
+            hoverAt(d, min->geometry().center());
+            const QImage hovered = render(d, QColor(0x55, 0x55, 0x55), 72);
+            hovered.save(out.filePath(QStringLiteral("switch-to-other-scheme-hover.png")));
+            mouse(d, QEvent::MouseButtonPress, min->geometry().center());
+            const QImage pressed = render(d, QColor(0x55, 0x55, 0x55), 72);
+            mouse(d, QEvent::MouseButtonRelease, QPointF(-5, -5));
+            leave(d);
+            const QColor h = pixel(hovered, QPointF(72, 72) + probe);
+            const QColor pr = pixel(pressed, QPointF(72, 72) + probe);
+            check(apart(h, other.bar) >= 12 && apart(pr, h) >= 8,
+                  QStringLiteral("another colour scheme: hover %1 and pressed %2 stand out on its bar %3").arg(h.name(), pr.name(), other.bar.name()));
+            check(apart(pixel(img, QPointF(72 + 200, 72 + d.decoration->borderTop() - 0.3)), other.bar) >= 10,
+                  QStringLiteral("another colour scheme: the hairline shows on its bar"));
+        }
         delete d.decoration;
     }
 

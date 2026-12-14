@@ -93,6 +93,13 @@ QRectF snapRect(const QPainter &p, const QRectF &r)
     return QRectF(QPointF(snapX(p, r.left()), snapY(p, r.top())), QPointF(snapX(p, r.right()), snapY(p, r.bottom())));
 }
 
+qreal edgePixels(qreal scale)
+{
+    // Rounded down, as Breeze does for its outline: at 150 % the canvas' 1 px border is 1.5 device px in a browser,
+    // an anti-aliased smear over two pixels; one crisp pixel is closer to its weight than two full ones.
+    return std::max<qreal>(1.0, std::floor(Tokens::Outline * scale + 1e-6));
+}
+
 qreal glyphLinePixels(qreal scale)
 {
     return std::max<qreal>(1.0, std::round(Tokens::GlyphLine * scale));
@@ -355,9 +362,9 @@ void paintBar(QPainter &p, const BarLook &bar, const Colours &c)
     const QTransform t = p.deviceTransform();
     const qreal scale = std::abs(t.m22()) > 0 ? std::abs(t.m22()) : 1.0;
     if (bar.hairline && !bar.roundBottom) {
-        // One device pixel per logical pixel, at least one; on the bottom edge of the bar.
+        // On the bottom edge of the bar, edgePixels thick (1 device px at 150 %, 2 at 200 %).
         const qreal bottom = snapY(p, bar.size.height());
-        const qreal thickness = std::max<qreal>(1.0, std::round(Tokens::Outline * scale)) / scale;
+        const qreal thickness = edgePixels(scale) / scale;
         p.fillRect(QRectF(0, bottom - thickness, bar.size.width(), thickness), c.hairline);
     }
 
@@ -376,11 +383,19 @@ void paintBar(QPainter &p, const BarLook &bar, const Colours &c)
         const QRectF rect(bar.titleRect.topLeft() * scale, bar.titleRect.size() * scale);
         const QFontMetricsF metrics(font, p.device());
         const QString text = metrics.elidedText(bar.caption.simplified(), Qt::ElideRight, rect.width());
+        // The baseline as a browser puts it in the canvas (a flex row, align-items: center, line-height normal): the
+        // box of the font's ascent and descent at the intended size (12.5 px, not the 13 Qt draws at 100 %), each
+        // rounded to device pixels, centred in the bar, and a baseline that falls on half a pixel goes up. Qt's own
+        // AlignVCenter centres the 13 px box and lands 1 px lower at 100 %.
+        const qreal intended = px * scale / font.pixelSize();
+        const qreal ascent = std::round(metrics.ascent() * intended);
+        const qreal descent = std::round(metrics.descent() * intended);
+        const qreal baseline = std::ceil(rect.center().y() + (ascent - descent) / 2 - 0.5);
         p.save();
         p.scale(1 / scale, 1 / scale);
         p.setFont(font);
         p.setPen(bar.active ? c.title : c.titleInactive);
-        p.drawText(rect, Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, text);
+        p.drawText(QPointF(rect.left(), baseline), text);
         p.restore();
     }
 

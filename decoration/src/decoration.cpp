@@ -2,7 +2,8 @@
 //
 //  - Other apps (Dolphin, Kate, Wine programs, ...) get one 38 px bar in the window colour: the app icon (16 px, a
 //    click opens the window menu) and the title (12.5 px, weight 500) on the left, minimize, maximize and close on
-//    the right (32 x 26, 1.6 px line glyphs, grey on hover, red for close), a 1 px line under the bar.
+//    the right (32 x 26, 1.6 px line glyphs, grey on hover, red for close), a 1 px line under the bar. BugOS apps
+//    that still get this bar have no line under it: their own header row continues the same surface.
 //  - BugOS apps on /usr/share/bugos/own-title-bar draw that bar themselves: they get no bar here, only the rest.
 //  - Every window: 10 px round corners (KWin clips the window to them), a 1 px outline and the canvas shadow (none in
 //    true black: there the outline is the edge). Maximized: square, no outline, no shadow. Tiled: square where the
@@ -308,7 +309,7 @@ void Decoration::updateFrame()
     if (!rules.outline) {
         setBorderOutline(KDecoration3::BorderOutline());
     } else {
-        const qreal thickness = std::max(KDecoration3::pixelSize(scale), KDecoration3::snapToPixelGrid(Tokens::Outline, scale));
+        const qreal thickness = edgePixels(scale) / scale;
         const KDecoration3::BorderRadius corners(rules.window.topLeft, rules.window.topRight, rules.window.bottomRight, rules.window.bottomLeft);
         setBorderOutline(KDecoration3::BorderOutline(thickness, m_colours.outline, corners));
     }
@@ -476,6 +477,9 @@ void Decoration::paint(QPainter *painter, const QRectF &repaintArea)
     bar.caption = c->caption();
     bar.titleRect = m_titleRect;
     bar.font = titleFont(settings()->font(), painter->device());
+    // The line under the bar is for other apps only (the canvas, step 2, 'other app'). A BugOS app that does not
+    // draw its own bar yet has its own header row right under this one, in the same colour: no line between them.
+    bar.hairline = Tokens::Hairline && !OwnBarList::isBugOSApp(c->windowClass());
     // The icon is painted by its button (the window menu), not here.
     paintBar(*painter, bar, m_colours);
 

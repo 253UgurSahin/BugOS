@@ -147,7 +147,10 @@ TITLE_BAR = {
 WINDOW_GLYPHS = {
     "minimize": '<path d="M5 12h14"/>',
     "maximize": '<rect x="5" y="5" width="14" height="14" rx="3"/>',
-    "restore": '<rect x="5" y="8" width="11" height="11" rx="2.5"/><path d="M9 5.5h7.5A2.5 2.5 0 0 1 19 8v7.5"/>',
+    # restore: two equal windows, the back one 5.5 grid units (2.75 px) up and to the right. With a real 1.6 px line
+    # (2 device px at 100-150 %, 3 at 175-200 %) and the lines snapped to whole pixels, that leaves at least one clear
+    # device pixel between the two shapes at every scale; closer, they melt into one blob (decoration-test checks it).
+    "restore": '<rect x="5" y="10.5" width="8.5" height="8.5" rx="2"/><path d="M10.5 5h6A2.5 2.5 0 0 1 19 7.5v6"/>',
     "close": '<path d="M6 6l12 12M18 6L6 18"/>',
     "menu": '<path d="M4 7h16M4 12h16M4 17h16"/>',
     "back": '<path d="M15 6l-6 6 6 6"/>',

@@ -11,6 +11,7 @@
 #include <QPainter>
 #include <QTest>
 
+#include <algorithm>
 #include <cmath>
 
 using namespace BugOS;
@@ -124,9 +125,11 @@ private Q_SLOTS:
         const BarLayout l = layoutBar(558, 3, true);
         const QImage rest = bar(s, scale, true);
         QVERIFY(near(at(rest, 300, 4), rgb(s.achter)));
-        // The hairline: the last row of device pixels, one row (two at 200 %) thick.
+        // The hairline: the last row of device pixels, one row thick up to 175 % (rounded down: crisp, and closer
+        // to the weight of the canvas' 1 px line than two rows at 150 %), two at 200 %.
         const int last = rest.height() - 1;
-        const int thick = int(std::max<qreal>(1, std::round(scale)));
+        const int thick = int(std::max<qreal>(1, std::floor(scale)));
+        QCOMPARE(qreal(thick), edgePixels(scale));
         QVERIFY(near(rest.pixelColor(int(300 * scale), last), rgb(s.rand)));
         QVERIFY(near(rest.pixelColor(int(300 * scale), last - thick + 1), rgb(s.rand)));
         QVERIFY(near(rest.pixelColor(int(300 * scale), last - thick), rgb(s.achter)));
@@ -218,6 +221,74 @@ private Q_SLOTS:
         QCOMPARE(inkY.last() - inkY.first(), ink.last() - ink.first());
     }
 
+    void restoreGlyphStaysTwoShapes_data()
+    {
+        QTest::addColumn<qreal>("scale");
+        for (qreal scale : {1.0, 1.25, 1.5, 1.75, 2.0}) {
+            QTest::addRow("%d%%", int(std::lround(scale * 100))) << scale;
+        }
+    }
+
+    // The restore glyph (every maximized window shows it): the front window and the stroke of the one behind it must
+    // stay two shapes. Between them, along the column through the top edges, the row through the right edges and the
+    // diagonal between the two top-right corners, there is at least one device pixel of plain background.
+    void restoreGlyphStaysTwoShapes()
+    {
+        QFETCH(qreal, scale);
+        const Tokens::ColourSet &s = Tokens::Light;
+        const BarLayout l = layoutBar(558, 3, true);
+        const QRectF button = l.buttons[1];
+        QImage img((QSizeF(558, Tokens::BarHeight) * scale).toSize(), QImage::Format_ARGB32_Premultiplied);
+        img.setDevicePixelRatio(scale);
+        img.fill(rgb(s.achter));
+        QPainter p(&img);
+        ButtonLook b;
+        b.glyph = &Tokens::GlyphRestore;
+        b.rect = button;
+        paintButton(p, b, coloursFor(s), true);
+        p.end();
+
+        // The glyph box as paintButton lays it out (in device pixels); grid points are mapped linearly, which is
+        // within half a pixel of where the snapping puts them: enough, as each probe starts and ends on a stroke.
+        const QRectF r = QRectF(std::round(button.left() * scale), std::round(button.top() * scale), std::round(button.right() * scale) - std::round(button.left() * scale),
+                                std::round(button.bottom() * scale) - std::round(button.top() * scale));
+        const QPointF origin = r.center() - QPointF(Tokens::GlyphSize, Tokens::GlyphSize) * scale / 2;
+        const qreal unit = Tokens::GlyphSize * scale / 24;
+        auto grid = [&](qreal x, qreal y) {
+            return origin + QPointF(x, y) * unit;
+        };
+        const QColor bg = rgb(s.achter);
+        const QColor ink = rgb(s.tekst2);
+        auto coverage = [&](const QPointF &d) {
+            const QColor c = img.pixelColor(int(std::floor(d.x())), int(std::floor(d.y())));
+            return (bg.redF() - c.redF()) / (bg.redF() - ink.redF());
+        };
+        // From a point on the front window to a point on the back stroke: ink, then a clear pixel, then ink again.
+        auto separated = [&](const QPointF &from, const QPointF &to, const char *what) {
+            const QPointF a = grid(from.x(), from.y());
+            const QPointF z = grid(to.x(), to.y());
+            const int steps = int(std::ceil(QLineF(a, z).length() * 8));
+            QList<qreal> cover;
+            for (int i = 0; i <= steps; ++i) {
+                cover << coverage(a + (z - a) * (qreal(i) / steps));
+            }
+            const qsizetype first = std::find_if(cover.begin(), cover.end(), [](qreal v) { return v > 0.75; }) - cover.begin();
+            const qsizetype last = cover.size() - 1 - (std::find_if(cover.rbegin(), cover.rend(), [](qreal v) { return v > 0.75; }) - cover.rbegin());
+            qreal lowest = 1;
+            for (qsizetype i = first; i <= last && i < cover.size(); ++i) {
+                lowest = std::min(lowest, cover[i]);
+            }
+            QVERIFY2(first < last, qPrintable(QStringLiteral("%1: both strokes are drawn").arg(QLatin1String(what))));
+            QVERIFY2(lowest <= 0.1, qPrintable(QStringLiteral("%1 at %2x: no clear pixel between the two windows (darkest gap %3)")
+                                                   .arg(QLatin1String(what)).arg(scale).arg(lowest)));
+        };
+        // Each probe starts inside the front window and ends outside the glyph, so its first ink is the front window
+        // and its last ink the back stroke.
+        separated({11, 13}, {11, 2.5}, "the column through the two top edges");
+        separated({11, 13}, {21.5, 13}, "the row through the two right edges");
+        separated({11, 13}, {20.5, 3.5}, "the diagonal through the two top-right corners");
+    }
+
     // The title: Inter at 12.5 px for the default font size, proportionally larger with Settings > Large text.
     void titleFontSize()
     {
@@ -245,6 +316,20 @@ private Q_SLOTS:
         QCOMPARE(c.bar, QColor(0x2A, 0x2E, 0x32));
         QCOMPARE(c.title, QColor(0xFC, 0xFC, 0xFC));
         QCOMPARE(c.close, rgb(Tokens::Dark.knop_hoofd));
+        // Hover, pressed and the hairline stand out on that scheme's bar (the BugOS ones would vanish: the dark
+        // knop_hover #2C2D32 on Breeze Dark's #2A2E32, the light knop_druk #DDD8D8 on Breeze Light's #DEE0E2).
+        auto apart = [](const QColor &a, const QColor &b) {
+            return std::max({std::abs(a.red() - b.red()), std::abs(a.green() - b.green()), std::abs(a.blue() - b.blue())});
+        };
+        const QList<std::pair<QColor, QColor>> others = {{QColor(0x2A, 0x2E, 0x32), QColor(0xFC, 0xFC, 0xFC)},  // Breeze Dark
+                                                         {QColor(0xDE, 0xE0, 0xE2), QColor(0x23, 0x26, 0x29)},  // Breeze Light
+                                                         {QColor(0x31, 0x36, 0x3B), QColor(0xEF, 0xF0, 0xF1)}}; // Breeze Dark, older
+        for (const auto &[barColour, fg] : others) {
+            const Colours o = coloursForScheme(barColour, fg);
+            QVERIFY2(apart(o.hover, o.bar) >= 12, qPrintable(o.hover.name() + QStringLiteral(" on ") + o.bar.name()));
+            QVERIFY2(apart(o.pressed, o.hover) >= 8, qPrintable(o.pressed.name() + QStringLiteral(" after ") + o.hover.name()));
+            QVERIFY2(apart(o.hairline, o.bar) >= 10, qPrintable(o.hairline.name() + QStringLiteral(" under ") + o.bar.name()));
+        }
         // The BugOS schemes: exactly the tokens.
         QCOMPARE(coloursForScheme(rgb(Tokens::Black.achter), rgb(Tokens::Black.tekst)), coloursFor(Tokens::Black));
         QCOMPARE(coloursFor(Tokens::Black).outline, rgb(Tokens::Black.outline));
@@ -263,6 +348,12 @@ private Q_SLOTS:
         QVERIFY(!list.ownsBar(QStringLiteral("bugos-files bugos-files"), true)); // its dialogs keep KWin's bar
         QVERIFY(!list.ownsBar(QStringLiteral("dolphin org.kde.dolphin"), false));
         QVERIFY(!list.ownsBar(QString(), false));
+        // BugOS apps (no line under KWin's bar) and other apps (a line).
+        QVERIFY(OwnBarList::isBugOSApp(QStringLiteral("bugos-task-manager bugos-task-manager")));
+        QVERIFY(OwnBarList::isBugOSApp(QStringLiteral("python3 bugos-rekenmachine")));
+        QVERIFY(!OwnBarList::isBugOSApp(QStringLiteral("dolphin org.kde.dolphin")));
+        QVERIFY(!OwnBarList::isBugOSApp(QStringLiteral("bugos-files org.kde.kate")));
+        QVERIFY(!OwnBarList::isBugOSApp(QString()));
         // A missing list: every window gets a bar.
         qputenv("BUGOS_OWN_TITLE_BAR_LIST", "/nonexistent/own-title-bar");
         OwnBarList missing;

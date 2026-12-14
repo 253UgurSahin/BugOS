@@ -65,6 +65,11 @@ bool OwnBarList::ownsBar(const QString &windowClass, bool modal) const
     return !id.isEmpty() && m_ids.contains(id);
 }
 
+bool OwnBarList::isBugOSApp(const QString &windowClass)
+{
+    return appId(windowClass).startsWith(QLatin1String("bugos-"));
+}
+
 OwnBarList &OwnBarList::shared()
 {
     static OwnBarList list;
