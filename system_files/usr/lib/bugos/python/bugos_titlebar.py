@@ -31,11 +31,13 @@ import os
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen,
+)
 from PySide6.QtWidgets import (
     QAbstractButton, QApplication, QHBoxLayout, QLabel, QLineEdit, QMenu, QProxyStyle, QSizePolicy, QStyle,
-    QStyleFactory, QTabBar, QWidget,
+    QStyleFactory, QTabBar, QToolButton, QWidget,
 )
 
 import bugos_ui  # SCHAAL and the theme via the module: maak_app sets them when the app starts
@@ -121,8 +123,26 @@ def show_window_menu(bar: QWidget | None = None) -> None:
 
 # ====================================================================================================== colours ===
 
-def _kleur(naam: str | QColor) -> QColor:
-    return QColor(naam) if isinstance(naam, QColor) else QColor(K.get(naam, naam))
+def _tokens(w: QWidget | None = None) -> dict[str, str]:
+    """The colour tokens for widget w: those of the TitleBar it sits in when that bar has its own (set_palette, the
+    terminal's dark bar over a dark terminal while BugOS is light), otherwise the app's K."""
+    while w is not None:
+        if isinstance(w, TitleBar) and w.colours is not None:
+            return w.colours
+        w = w.parentWidget()
+    return K
+
+
+def _kleur(naam: str | QColor, w: QWidget | None = None) -> QColor:
+    """A colour: a token name (looked up for widget w, see _tokens), a #hex or a QColor."""
+    if isinstance(naam, QColor):
+        return QColor(naam)
+    return QColor(_tokens(w).get(naam, naam))
+
+
+def _is_dark(w: QWidget | None = None) -> bool:
+    """Is widget w on a dark bar? (The palette it gets from _tokens, not only the app's theme.)"""
+    return QColor(_tokens(w)["achter"]).lightness() < 128
 
 
 def _meng(a: QColor, b: QColor, f: float) -> QColor:
@@ -285,6 +305,12 @@ def glyph_path(glyph: str, rect: QRectF, line: float, p: QPainter | None = None)
     return pad
 
 
+# The line of a detailed 14 px action glyph (the PDF reader's printer): with the real 1.6 px of TITLE_BAR glyph_line
+# its gaps of about 1.75 px close up into a blot at 100 % and 150 %. 1.6 x 14/24 (the canvas' own line, 0.93) is too
+# faint next to the other glyphs; 1.2 keeps the gaps open at every scale.
+DETAIL_LINE = 1.2
+
+
 def paint_glyph(p: QPainter, glyph: str, rect: QRectF, colour: QColor | str, line: float | None = None) -> None:
     """Draw a title bar glyph into rect (square, logical px) with a real line of `line` px (default glyph_line)."""
     line = TITLE_BAR["glyph_line"] if line is None else line
@@ -345,6 +371,18 @@ def baseline(rect: QRectF, fm: QFontMetricsF, scale: float = 1.0, device_scale: 
     return (math.ceil(logisch * device_scale + device_dy - 0.5) - device_dy) / device_scale
 
 
+def fitted_font(size: float, weight: int = 400) -> QFont:
+    """A font for a widget that draws its own text (QLineEdit, QLabel) at a size between two whole pixels: QFont only
+    knows whole pixels, so 12.5 px becomes 13 and 11.5 becomes 12. This takes the nearest whole pixel size and narrows
+    it to size/pixels (QFont.setStretch), so the text is as wide as the canvas' text. A style sheet that sets the
+    font-size to the same whole pixels keeps the stretch (a style sheet cannot set one)."""
+    pixels = max(1, math.floor(size + 0.5))
+    f = QFont(bar_font(weight, size))
+    f.setPixelSize(pixels)
+    f.setStretch(max(1, round(100 * size / pixels)))
+    return f
+
+
 def draw_text(p: QPainter, rect: QRectF, text: str, colour: QColor | str, weight: int = TITLE_BAR["title_weight"],
               size: float | None = None, centre: bool = False) -> None:
     """Paint one line of bar text in rect, vertically centred like a browser centres a line box (baseline()), the
@@ -382,6 +420,14 @@ class BarButton(QAbstractButton):
         self.kind = kind
         self.overlay = False
         self._hover = False
+        # The glyph's line in logical px at scale 1 (None: TITLE_BAR glyph_line). A detailed 14 px glyph such as the
+        # PDF reader's printer gets a thinner line, or its small gaps fill up (add_action(line=...)).
+        self.line: float | None = None
+        # The glyph colour at rest, a token name (None: tekst2, or tekst3 for the '+'). The PDF reader's canvas draws
+        # its ≡ in tekst.
+        self.rest_ink: str | None = None
+        # The tab bar's own x: at rest tekst3 softened toward the tab's tile (the canvas' '×' is #868C98 on knop).
+        self.soft_on: str | None = None
         if kind in ("window", "close"):
             w, h = TITLE_BAR["window_button"]
             self.glyph_px = TITLE_BAR["glyph"]
@@ -428,32 +474,41 @@ class BarButton(QAbstractButton):
     def colours(self) -> tuple[QColor | None, QColor]:
         """(tile colour or None, glyph colour) for the state the button is in now."""
         actief = self._window_active()
+
+        def k(naam: str) -> QColor:
+            return _kleur(naam, self)
         if self.overlay:
-            wit = QColor(K["accent_tekst"])
+            wit = k("accent_tekst")
             if self.isDown() or self._hover:
                 if self.kind == "close":
-                    return _kleur("knop_hoofd_druk" if self.isDown() else "knop_hoofd"), wit
+                    return k("knop_hoofd_druk" if self.isDown() else "knop_hoofd"), wit
                 tegel = QColor(wit)
                 tegel.setAlphaF(0.22 if self.isDown() else 0.14)
                 return tegel, wit
             return None, wit
         if not self.isEnabled():
             # Dimmed: halfway between tekst3 and the bar (the canvas draws Back without history like this).
-            return None, _meng(_kleur("tekst3"), _kleur(K["achter"]), 0.5)
+            return None, _meng(k("tekst3"), k("achter"), 0.5)
         if self.kind == "close" and (self._hover or self.isDown()):
-            return _kleur("knop_hoofd_druk" if self.isDown() else "knop_hoofd"), QColor("#FFFFFF")
+            return k("knop_hoofd_druk" if self.isDown() else "knop_hoofd"), QColor("#FFFFFF")
         if self.kind == "step" and not (self.isDown() or self._hover):
-            return None, _kleur("tekst2" if actief else "tekst3")
+            return None, k("tekst2" if actief else "tekst3")
         if self.isDown():
-            return _kleur("knop_druk"), _kleur("tekst")
+            return k("knop_druk"), k("tekst")
         if self._hover:
-            return _kleur("knop_hover"), _kleur("tekst")
+            return k("knop_hover"), k("tekst")
         if self.isChecked():
             # The open ≡ menu (step 2: knop_hover); a chosen toggle such as Files' grid view (step 3: knop).
-            return _kleur("knop_hover" if self.kind == "menu" else "knop"), _kleur("tekst")
-        if not actief or self.kind == "tab":
-            return None, _kleur("tekst3")   # the canvas draws the '+' after the tabs in tekst3
-        return None, _kleur("tekst2")
+            return k("knop_hover" if self.kind == "menu" else "knop"), k("tekst")
+        if self.soft_on is not None:
+            return None, _meng(k("tekst3"), k(self.soft_on), 0.8)
+        if not actief:
+            return None, k("tekst3")
+        if self.rest_ink is not None:
+            return None, k(self.rest_ink)
+        if self.kind == "tab":
+            return None, k("tekst3")   # the canvas draws the '+' after the tabs in tekst3
+        return None, k("tekst2")
 
     def paintEvent(self, _e) -> None:  # noqa: N802 (Qt name)
         p = QPainter(self)
@@ -468,32 +523,37 @@ class BarButton(QAbstractButton):
         if self.kind == "step" and not self.overlay:
             # A 1 px border inside the 28x26 (box-sizing: border-box), on a device pixel.
             lijn = 1 / max(1.0, p.deviceTransform().m11())
-            p.setPen(QPen(_kleur("rand"), lijn))
+            p.setPen(QPen(_kleur("rand", self), lijn))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(r.adjusted(lijn / 2, lijn / 2, -lijn / 2, -lijn / 2), straal - lijn / 2,
                               straal - lijn / 2)
         if ring_zichtbaar(self):
-            p.setPen(QPen(_kleur("accent"), 2))
+            p.setPen(QPen(_kleur("accent", self), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(r.adjusted(1, 1, -1, -1), straal - 1, straal - 1)
         g = px(self.glyph_px)
         vak = QRectF((r.width() - g) / 2, (r.height() - g) / 2, g, g)
-        paint_glyph(p, self.glyph, vak, inkt, TITLE_BAR["glyph_line"] * bugos_ui.SCHAAL)
+        lijn = TITLE_BAR["glyph_line"] if self.line is None else self.line
+        paint_glyph(p, self.glyph, vak, inkt, lijn * bugos_ui.SCHAAL)
         p.end()
 
 
 class WindowButtons(QWidget):
     """Minimize, maximize (or restore) and close, in Windows order, flush right. Hidden when another title bar already
-    has them (own_title_bar_active() is False)."""
+    has them (own_title_bar_active() is False).
+
+    spacing: the room between two buttons (logical px at scale 1). The canvas has two rhythms: bars laid out with the
+    4 px gap (step 2, Files, the text editor, the terminal) put the buttons 36 px apart; bars without one (Settings,
+    PDF, Calculator, Music, Store) 32 px apart, touching."""
 
     NAMES = ("min", "max", "close")
 
-    def __init__(self, buttons: tuple[str, ...] = NAMES, parent: QWidget | None = None):
+    def __init__(self, buttons: tuple[str, ...] = NAMES, parent: QWidget | None = None, spacing: int = 0):
         super().__init__(parent)
         self.setObjectName("titlebar_window_buttons")
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(0)
+        lay.setSpacing(px(spacing) if spacing else 0)
         self.min = BarButton("minimize", t("Minimaliseren", "Minimize"), "window")
         self.max = BarButton("maximize", t("Maximaliseren", "Maximize"), "window")
         self.close_ = BarButton("close", t("Sluiten", "Close"), "close")
@@ -509,6 +569,11 @@ class WindowButtons(QWidget):
 
     def buttons(self) -> list[BarButton]:
         return [k for k in (self.min, self.max, self.close_) if not k.isHidden()]
+
+    def set_spacing(self, spacing: int) -> None:
+        """The room between two buttons, logical px at scale 1 (see the class)."""
+        self.layout().setSpacing(px(spacing) if spacing else 0)
+        self.updateGeometry()
 
     def set_buttons(self, buttons: tuple[str, ...]) -> None:
         for naam, k in zip(self.NAMES, (self.min, self.max, self.close_)):
@@ -558,6 +623,7 @@ class TitleLabel(QLabel):
         self.weight = TITLE_BAR["title_weight"]
         self.ink = "tekst"          # a note (the editor's '3 differences') is tekst2 in weight 400
         self.margin_right = 0       # room after the text that belongs to it (CSS margin-right)
+        self.margin_left = 0        # room before the text (Files: the text starts where the folder names' text does)
         self.set_text(text)
 
     def set_text(self, text: str) -> None:
@@ -573,19 +639,21 @@ class TitleLabel(QLabel):
 
     def colour(self) -> QColor:
         if self.overlay:
-            return _kleur("accent_tekst")
-        return _kleur(self.ink if self.active else "tekst3")
+            return _kleur("accent_tekst", self)
+        return _kleur(self.ink if self.active else "tekst3", self)
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(int(text_width(self.text(), self.weight) + 0.999) + self.margin_right, px(TITLE_BAR["height"]))
+        marge = self.margin_left + self.margin_right
+        return QSize(int(text_width(self.text(), self.weight) + 0.999) + marge, px(TITLE_BAR["height"]))
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return QSize(int(text_width("…", self.weight) + 1) + self.margin_right, px(TITLE_BAR["height"]))
+        marge = self.margin_left + self.margin_right
+        return QSize(int(text_width("…", self.weight) + 1) + marge, px(TITLE_BAR["height"]))
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
-        draw_text(p, QRectF(self.rect()).adjusted(0, 0, -self.margin_right, 0), self.text(), self.colour(),
-                  self.weight)
+        draw_text(p, QRectF(self.rect()).adjusted(self.margin_left, 0, -self.margin_right, 0), self.text(),
+                  self.colour(), self.weight)
         p.end()
 
 
@@ -607,20 +675,16 @@ class TitleSearch(QLineEdit):
         self.thema_veranderd()
 
     @staticmethod
-    def field_colour() -> str:
-        return K["vlak"] if bugos_ui.DONKER else K["knop"]
+    def field_colour(w: QWidget | None = None) -> str:
+        """The field's surface for a field in widget w (None: the app's theme)."""
+        kl = _tokens(w)
+        return kl["vlak"] if _is_dark(w) else kl["knop"]
 
     @staticmethod
     def typed_font() -> QFont:
-        """The font of typed text: 12.5 px like the hint. QFont only knows whole pixels (13), so the 13 px font is
-        narrowed to 12.5/13 (QFont.setStretch): the text is as wide as the canvas' 12.5 px and the cursor and the
-        selection, which QLineEdit draws itself, still match the letters."""
-        doel = text_px()
-        pixels = max(1, math.floor(doel + 0.5))
-        f = QFont(bar_font(400, doel))
-        f.setPixelSize(pixels)
-        f.setStretch(max(1, round(100 * doel / pixels)))
-        return f
+        """The font of typed text: 12.5 px like the hint (fitted_font), so the cursor and the selection, which
+        QLineEdit draws itself, still match the letters."""
+        return fitted_font(text_px())
 
     def thema_veranderd(self) -> None:
         straal = self.height() // 2 if self.pill else px(TITLE_BAR["button_radius"])
@@ -630,13 +694,14 @@ class TitleSearch(QLineEdit):
         rechts = px(4)
         f = self.typed_font()
         self.setFont(f)
+        kl = _tokens(self)
         # font-size here too: the app's QLineEdit rule (13 px) would win over setFont otherwise. The stretch of
         # setFont stays, a style sheet cannot set one.
         self.setStyleSheet(
-            f"QLineEdit#titlebar_search {{ background: {self.field_colour()}; border: 1px solid {K['rand']}; "
+            f"QLineEdit#titlebar_search {{ background: {self.field_colour(self)}; border: 1px solid {kl['rand']}; "
             f"border-radius: {straal}px; padding: 0 {rechts}px 0 {links}px; font-size: {f.pixelSize()}px; "
-            f"font-weight: 400; color: {K['tekst']}; selection-background-color: {K['accent']}; }}"
-            f"QLineEdit#titlebar_search:focus {{ border: 2px solid {K['accent']}; "
+            f"font-weight: 400; color: {kl['tekst']}; selection-background-color: {kl['accent']}; }}"
+            f"QLineEdit#titlebar_search:focus {{ border: 2px solid {kl['accent']}; "
             f"padding: 0 {rechts - 1}px 0 {links - 1}px; }}")
 
     # The hint is painted here at 12.5 px (paintEvent); Qt's own placeholder would be 13 px, so Qt never gets it.
@@ -657,10 +722,11 @@ class TitleSearch(QLineEdit):
         vak = QRectF(1 + px(10), (self.height() - g) / 2, g, g)
         # The magnifier keeps the canvas' own line (1.6 on the 24 grid, 0.87 px at 13 px): with a real 1.6 px line
         # its small ring fills up into a blot.
-        paint_glyph(p, "search", vak, "tekst3", TITLE_BAR["glyph_line"] * g / 24)
+        paint_glyph(p, "search", vak, _kleur("tekst3", self), TITLE_BAR["glyph_line"] * g / 24)
         if not self.text():
             x = self.text_x()
-            draw_text(p, QRectF(x, 0, self.width() - x - px(8), self.height()), self.placeholderText(), "tekst3", 400)
+            draw_text(p, QRectF(x, 0, self.width() - x - px(8), self.height()), self.placeholderText(),
+                      _kleur("tekst3", self), 400)
         p.end()
 
 
@@ -679,14 +745,34 @@ class _TabStyle(QProxyStyle):
         super().drawControl(el, opt, p, w)
 
     def drawPrimitive(self, el, opt, p, w=None):  # noqa: N802
-        if isinstance(w, TitleTabBar) and el == QStyle.PrimitiveElement.PE_FrameTabBarBase:
+        # No base line and no 'torn tab' zig-zag (Fusion draws one where a tab is scrolled out of sight).
+        if isinstance(w, TitleTabBar) and el in (QStyle.PrimitiveElement.PE_FrameTabBarBase,
+                                                 QStyle.PrimitiveElement.PE_IndicatorTabTear):
             return
         super().drawPrimitive(el, opt, p, w)
 
+    def pixelMetric(self, m, opt=None, w=None):  # noqa: N802
+        if isinstance(w, TitleTabBar):
+            if m == QStyle.PixelMetric.PM_TabBarScrollButtonWidth:
+                return w.tab_h
+            if m == QStyle.PixelMetric.PM_TabBar_ScrollButtonOverlap:
+                return 0
+        return super().pixelMetric(m, opt, w)
+
     def subElementRect(self, el, opt, w=None):  # noqa: N802
-        # The x of a tab sits where TitleTabBar says (close_rect), not where Fusion would put it.
-        if isinstance(w, TitleTabBar) and el == QStyle.SubElement.SE_TabBarTabRightButton:
-            return w.close_rect(QRectF(opt.rect)).toAlignedRect()
+        if isinstance(w, TitleTabBar):
+            # The x of a tab sits where TitleTabBar says (close_rect), not where Fusion would put it.
+            if el == QStyle.SubElement.SE_TabBarTabRightButton:
+                return w.close_rect(QRectF(opt.rect)).toAlignedRect()
+            # The two scroll buttons: square, side by side at the right end, as high as a tab.
+            k = w.tab_h
+            if el == QStyle.SubElement.SE_TabBarScrollRightButton:
+                return QRect(w.width() - k, (w.height() - k) // 2, k, k)
+            if el == QStyle.SubElement.SE_TabBarScrollLeftButton:
+                return QRect(w.width() - 2 * k, (w.height() - k) // 2, k, k)
+            # No room for a tear: the tabs run up to the left edge.
+            if el in (QStyle.SubElement.SE_TabBarTearIndicatorLeft, QStyle.SubElement.SE_TabBarTearIndicatorRight):
+                return QRect()
         return super().subElementRect(el, opt, w)
 
 
@@ -733,6 +819,12 @@ class TitleTabBar(QTabBar):
         self.currentChanged.connect(self._gekozen)
         if close != "none":
             super().setTabsClosable(True)
+        # QTabBar's own scroll buttons (Fusion boxes with grey borders) are painted here instead: flat chevrons on the
+        # bar, 26x26, like the '+' (scroll_buttons()).
+        for k in self.findChildren(QToolButton):
+            k.setAttribute(Qt.WidgetAttribute.WA_Hover)
+            k.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            k.installEventFilter(self)
 
     # ------------------------------------------------------------------------------------- per-tab state ---
     def tabInserted(self, index: int) -> None:  # noqa: N802
@@ -799,9 +891,15 @@ class TitleTabBar(QTabBar):
         """The room before tab i that belongs to it: the 4 px between two tabs (none before the first)."""
         return self.gap if i > 0 else 0
 
-    # The x: a 16x16 button around an 8 px glyph (the canvas' 12.5 px '×'), 8 px after the name.
-    X_GLYPH = 8
+    # The x: a 16x16 button around a 6 px cross with a 1.2 px line (the canvas' 12.5 px '×' text glyph: 6x6 px of
+    # ink in a box as wide as the advance of '×'), 8 px after the name, softer than the name (soft_on).
+    X_GLYPH = 6
+    X_LINE = 1.2
     X_BUTTON = 16
+
+    def x_advance(self, i: int) -> float:
+        """The room the canvas' '×' takes after the name: the advance of '×' in the tab's font."""
+        return text_width("×", self.tab_weight(i))
 
     def reserves_x(self, i: int) -> bool:
         """Does tab i keep room for its x? Only the open tab, with close='active' (PDF)."""
@@ -820,15 +918,21 @@ class TitleTabBar(QTabBar):
         if self.glyph(i):
             breed += px(13) + px(TITLE_BAR["tab_gap"])
         if self.reserves_x(i):
-            breed += px(TITLE_BAR["tab_gap"]) + px(self.X_GLYPH)
+            breed += px(TITLE_BAR["tab_gap"]) + self.x_advance(i)
         return breed
+
+    # A name shorter than this never gets '…' when the tabs do not fit: the bar scrolls (the arrows at its right end)
+    # before it cuts such a name. Longer names are cut to this width first.
+    MIN_TAB = 110
 
     def tabSizeHint(self, i: int) -> QSize:  # noqa: N802
         # Rounded up, so the text never gets '…' for a fraction of a pixel; a long name stops at 220 px.
         return QSize(self.spacing(i) + min(math.ceil(self.tile_width(i) - 0.01), px(220)), self.tab_h)
 
     def minimumTabSizeHint(self, i: int) -> QSize:  # noqa: N802
-        return QSize(self.spacing(i) + px(60), self.tab_h)
+        # QTabBar first squeezes every tab down to this, and only then scrolls.
+        heel = self.tabSizeHint(i).width()
+        return QSize(min(heel, self.spacing(i) + px(self.MIN_TAB)), self.tab_h)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         # QTabBar counts its scroll buttons here, which can make one short tab's bar wider than the tab itself (a
@@ -837,10 +941,11 @@ class TitleTabBar(QTabBar):
         return QSize(min(s.width(), self.sizeHint().width()), s.height())
 
     def close_rect(self, rect: QRectF) -> QRectF:
-        """The x button in the tab whose rect (with its spacing) is `rect`: its glyph ends at the tile's padding."""
+        """The x button in the tab whose rect (with its spacing) is `rect`: its cross is centred in the room of '×'
+        that ends at the tile's padding."""
         i = next((j for j in range(self.count()) if QRectF(self.tabRect(j)) == rect), -1)
         tegel = self.tile_rect(i, rect) if i >= 0 else rect
-        midden_x = tegel.right() + 1 - px(TITLE_BAR["tab_pad"]) - px(self.X_GLYPH) / 2
+        midden_x = tegel.right() - px(TITLE_BAR["tab_pad"]) - (self.x_advance(i) if i >= 0 else px(8)) / 2
         k = px(self.X_BUTTON)
         return QRectF(round(midden_x - k / 2), round(tegel.center().y() - k / 2), k, k)
 
@@ -850,12 +955,13 @@ class TitleTabBar(QTabBar):
         return r.adjusted(self.spacing(i), 0, 0, 0)
 
     def _x_left(self, i: int, rect: QRectF | None = None) -> float | None:
-        """Where the name of tab i has to stop for its x (None: no x shows)."""
-        if not self.shows_x(i):
+        """Where the name of tab i has to stop for its x: only where the tab keeps room for it (reserves_x). An x that
+        only shows under the mouse never shortens the name; it fades out the end of the name instead (paint_tab), so
+        the name does not jump when the pointer passes over the tabs."""
+        if not self.shows_x(i) or not self.reserves_x(i):
             return None
         r = self.tile_rect(i, rect)
-        x = r.right() + 1 - px(TITLE_BAR["tab_pad"]) - px(self.X_GLYPH)
-        return x - (px(TITLE_BAR["tab_gap"]) if self.reserves_x(i) else px(4))
+        return r.right() - px(TITLE_BAR["tab_pad"]) - self.x_advance(i) - px(TITLE_BAR["tab_gap"])
 
     def label_rect(self, i: int, rect: QRectF | None = None) -> QRectF:
         """Where tab i's name is painted (after the dot and the glyph, before the x)."""
@@ -877,25 +983,42 @@ class TitleTabBar(QTabBar):
         r = self.tile_rect(i, QRectF(opt.rect))
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        tegel = _kleur("knop" if open_ else "vlak_hover", self)
         if open_ or i == self._onder:
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(_kleur("knop") if open_ else _kleur("vlak_hover"))
+            p.setBrush(tegel)
             p.drawRoundedRect(r, self.radius, self.radius)
         x = r.x() + px(TITLE_BAR["tab_pad"])
         if self.is_unsaved(i):
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(_kleur("accent" if not bugos_ui.DONKER else "accent_gekozen"))
+            p.setBrush(_kleur("accent_gekozen" if _is_dark(self) else "accent", self))
             d = px(6)
             p.drawEllipse(QRectF(x, r.center().y() - d / 2, d, d))
             x += d + px(TITLE_BAR["tab_gap"])
-        inkt = "tekst" if open_ else self.ink_inactive
+        inkt = _kleur("tekst" if open_ else self.ink_inactive, self)
         if self.glyph(i):
             g = px(13)
             paint_glyph(p, self.glyph(i), QRectF(x, r.y() + (r.height() - g) / 2, g, g),
-                        self._state(i).get("glyph_colour") or ("tekst2" if open_ else inkt),
+                        _kleur(self._state(i).get("glyph_colour") or ("tekst2" if open_ else self.ink_inactive),
+                               self),
                         TITLE_BAR["glyph_line"] * bugos_ui.SCHAAL)
         draw_text(p, self.label_rect(i, QRectF(opt.rect)), self.tabText(i), inkt,
                   TITLE_BAR["title_weight"] if open_ else 400)
+        if self.shows_x(i) and not self.reserves_x(i) and opt.tabIndex >= 0:
+            # The x over the end of the name: the name fades into the tile under it, so it keeps its length.
+            kr = self.close_rect(QRectF(opt.rect))
+            eind = kr.center().x() - px(self.X_GLYPH) / 2 - px(4)
+            begin = eind - px(12)
+            verloop = QLinearGradient(begin, 0, eind, 0)
+            doorzichtig = QColor(tegel)
+            doorzichtig.setAlpha(0)
+            verloop.setColorAt(0, doorzichtig)
+            verloop.setColorAt(1, tegel)
+            vorm = QPainterPath()
+            vorm.addRoundedRect(r, self.radius, self.radius)
+            p.setClipPath(vorm)
+            p.fillRect(QRectF(begin, r.y(), eind - begin, r.height()), verloop)
+            p.fillRect(QRectF(eind, r.y(), r.right() - eind, r.height()), tegel)
         p.restore()
 
     def setTabsClosable(self, aan: bool) -> None:  # noqa: N802
@@ -916,11 +1039,14 @@ class TitleTabBar(QTabBar):
             if not isinstance(k, BarButton):
                 k = BarButton("close", t("Tabblad sluiten", "Close tab"), "tab")
                 k.setObjectName("titlebar_tab_close")
-                k.glyph_px = self.X_GLYPH * 24 / 12   # the cross spans 12 of the 24 grid: 8 px wide
+                # The cross spans 12 of the 24 grid; with its round line ends it is X_GLYPH (6 px) of ink.
+                k.glyph_px = (self.X_GLYPH - self.X_LINE) * 24 / 12
+                k.line = self.X_LINE
                 k.setFixedSize(px(self.X_BUTTON), px(self.X_BUTTON))
                 k.setFocusPolicy(Qt.FocusPolicy.NoFocus)
                 k.clicked.connect(lambda _c=False, b=k: self._sluit(b))
                 self.setTabButton(i, QTabBar.ButtonPosition.RightSide, k)
+            k.soft_on = "knop" if i == self.currentIndex() else "vlak_hover"
             k.setVisible(self.shows_x(i))
 
     def _sluit(self, knop: QWidget) -> None:
@@ -934,6 +1060,50 @@ class TitleTabBar(QTabBar):
             self._onder = i
             self._knoppen()
             self.update()
+
+    # ------------------------------------------------------------------------------------- scroll buttons ---
+    def scroll_buttons(self) -> list[QToolButton]:
+        """QTabBar's two scroll buttons (left, right), shown when the tabs do not fit."""
+        return [k for k in self.findChildren(QToolButton) if k.parent() is self]
+
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802
+        if isinstance(obj, QToolButton) and obj.parent() is self:
+            soort = e.type()
+            if soort in (QEvent.Type.Enter, QEvent.Type.HoverEnter, QEvent.Type.Leave, QEvent.Type.HoverLeave):
+                obj.setProperty("hover", soort in (QEvent.Type.Enter, QEvent.Type.HoverEnter))
+                obj.update()
+            elif soort == QEvent.Type.Paint:
+                self._paint_scroll_button(obj)
+                return True
+        return super().eventFilter(obj, e)
+
+    def _paint_scroll_button(self, k: QToolButton) -> None:
+        """A flat chevron on the bar's own colour (so a tab scrolled under it does not show through): tekst3 at rest,
+        knop_hover and tekst under the mouse, dimmed when there is nothing more to scroll to."""
+        p = QPainter(k)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(k.rect())
+        bar = self.parentWidget()
+        while bar is not None and not isinstance(bar, TitleBar):
+            bar = bar.parentWidget()
+        achter = bar.bar_colour() if bar is not None else _kleur("achter", self)
+        if achter is not None:
+            p.fillRect(r, achter)
+        if not k.isEnabled():
+            inkt = _meng(_kleur("tekst3", self), _kleur("achter", self), 0.5)
+        elif k.isDown() or k.property("hover"):
+            straal = px(TITLE_BAR["button_radius"])
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(_kleur("knop_druk" if k.isDown() else "knop_hover", self))
+            p.drawRoundedRect(r, straal, straal)
+            inkt = _kleur("tekst", self)
+        else:
+            inkt = _kleur("tekst3", self)
+        g = px(13)
+        glyph = "back" if k.arrowType() in (Qt.ArrowType.LeftArrow, Qt.ArrowType.UpArrow) else "forward"
+        paint_glyph(p, glyph, QRectF((r.width() - g) / 2, (r.height() - g) / 2, g, g), inkt,
+                    TITLE_BAR["glyph_line"] * bugos_ui.SCHAAL)
+        p.end()
 
     def event(self, e) -> bool:
         # Leaving the bar for a tab's own x is not leaving the tab: keep it under the mouse, so the x stays.
@@ -984,9 +1154,11 @@ class TitleBar(QWidget):
 
     def __init__(self, parent: QWidget | None = None, *, tool: bool = False, line: bool = True,
                  surface: str = "achter", overlay: bool = False, side_width: int | None = None,
-                 buttons: tuple[str, ...] = WindowButtons.NAMES, title_only: bool = False):
+                 buttons: tuple[str, ...] = WindowButtons.NAMES, title_only: bool = False,
+                 window_button_gap: int = 0):
         super().__init__(parent)
         self.setObjectName("titlebar")
+        self.colours: dict[str, str] | None = None   # own colour tokens (set_palette); None: the app's K
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
         self.tool = tool
         self.line = line and not overlay
@@ -1028,7 +1200,7 @@ class TitleBar(QWidget):
         self._gap.setFixedWidth(px(TITLE_BAR["gap_before_window_buttons"]))
         self._gap.hide()
         rechts.addWidget(self._gap)
-        self.window_buttons = WindowButtons(buttons)
+        self.window_buttons = WindowButtons(buttons, spacing=window_button_gap)
         rechts.addWidget(self.window_buttons)
         self.title: TitleLabel | None = None
         self.menu_button: BarButton | None = None
@@ -1181,12 +1353,14 @@ class TitleBar(QWidget):
         return note
 
     def add_action(self, glyph: str, tip: str, callback=None, checkable: bool = False,
-                   kind: str = "action") -> BarButton:
+                   kind: str = "action", line: float | None = None) -> BarButton:
         """A 32x26 icon button at the right, before the window buttons (search, print, view). kind='step': the
-        28x26 bordered button of the editor's previous and next difference."""
+        28x26 bordered button of the editor's previous and next difference. line: the glyph's line in px (default
+        TITLE_BAR glyph_line); a detailed glyph needs a thinner one (DETAIL_LINE)."""
         k = BarButton(glyph, tip, kind)
         k.setObjectName("titlebar_action")
         k.setCheckable(checkable)
+        k.line = line
         if callback is not None:
             k.clicked.connect(lambda _c=False: callback())
         self.actions.append(k)
@@ -1198,6 +1372,13 @@ class TitleBar(QWidget):
     def set_buttons(self, buttons: tuple[str, ...]) -> None:
         """('min', 'max', 'close') | ('min', 'close') | ('close',)."""
         self.window_buttons.set_buttons(buttons)
+        self._layout()
+
+    def set_window_button_gap(self, gap: int) -> None:
+        """The room between the window buttons: 4 in a bar with the canvas' 4 px gap rhythm (Files, the text editor,
+        the terminal: 36 px from button to button, as in step 2), 0 where the canvas has none (the default)."""
+        self.window_buttons.set_spacing(gap)
+        self.right_zone.layout().invalidate()
         self._layout()
 
     def _sync_gap(self) -> None:
@@ -1253,7 +1434,7 @@ class TitleBar(QWidget):
     def bar_colour(self) -> QColor | None:
         if self.overlay:
             return None
-        return _kleur(K.get(self.surface, self.surface))
+        return _kleur(self.surface, self)
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
@@ -1261,11 +1442,22 @@ class TitleBar(QWidget):
         if kleur is not None:
             p.fillRect(0, 0, self.width(), self.bar_height, kleur)
         if self.line:
-            p.fillRect(0, self.bar_height, self.width(), 1, _kleur("rand"))
+            p.fillRect(0, self.bar_height, self.width(), 1, _kleur("rand", self))
         p.end()
 
     def thema_veranderd(self) -> None:
+        for veld in self.findChildren(TitleSearch):
+            veld.thema_veranderd()
         self.update()
+        for w in self.findChildren(QWidget):
+            w.update()
+
+    def set_palette(self, colours: dict[str, str] | None) -> None:
+        """Paint the bar and everything in it (tabs, glyphs, window buttons, search) with these colour tokens
+        instead of the app's K: a dict like bugos_ui.thema_kleuren() gives. The terminal does this when the terminal
+        is dark and BugOS is light, so the bar is one surface with the terminal (canvas step 3). None: K again."""
+        self.colours = dict(colours) if colours is not None else None
+        self.thema_veranderd()
 
     # ----------------------------------------------------------------------------------- window behaviour ---
     def showEvent(self, e) -> None:  # noqa: N802
