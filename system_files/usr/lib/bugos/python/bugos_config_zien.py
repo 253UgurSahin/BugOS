@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,6 +32,39 @@ TITLE_POINTS = 9.375
 def letter(familie: str, punten: float, dikte: int = 400) -> str:
     """Een lettertype zoals KDE het opschrijft in kdeglobals."""
     return f"{familie},{punten:g},-1,5,{dikte},0,0,0,0,0,0,0,0,0,0,1"
+
+
+# What BugOS itself puts in /etc/xdg/kdeglobals (build_files/style.sh), now and in earlier versions: the window
+# title was Inter 10 pt before it became 12.5 px (9.375 pt). A snapshot of 'Large text' made before only user values
+# were saved can hold these; restoring one would pin an old system default in the user's own kdeglobals.
+SYSTEM_FONTS = {
+    "General/font": {letter("Inter", 10)},
+    "General/menuFont": {letter("Inter", 10)},
+    "General/toolBarFont": {letter("Inter", 10)},
+    "General/smallestReadableFont": {letter("Inter", 8)},
+    "WM/activeFont": {letter("Inter", 10, 500), letter("Inter", TITLE_POINTS, 500)},
+}
+
+
+def own_kde_value(bestand: str, groep: str, sleutel: str) -> str:
+    """A KDE setting from the user's own file only (~/.config), without the system defaults in /etc/xdg: kreadconfig6
+    with XDG_CONFIG_DIRS pointing at an empty folder (an empty variable would mean /etc/xdg again)."""
+    with tempfile.TemporaryDirectory(prefix="bugos-no-xdg-") as leeg:
+        return _c.draai("env", f"XDG_CONFIG_DIRS={leeg}", "kreadconfig6", "--file", bestand, "--group", groep,
+                        "--key", sleutel, "--default", "", timeout=5)[1].strip()
+
+
+def reset_kde_value(bestand: str, groep: str, sleutel: str) -> bool:
+    """Take a setting out of the user's own file, so the system default in /etc/xdg applies again.
+
+    kwriteconfig6 --delete alone does not do that for a key /etc/xdg also has: it writes 'key[$d]', which hides the
+    system value as well (KDE then uses its built-in default: Noto Sans instead of the BugOS title font). With the
+    system folders out of sight it removes the line. A value is written first, so an old 'key[$d]' goes too."""
+    with tempfile.TemporaryDirectory(prefix="bugos-no-xdg-") as leeg:
+        zonder = ("env", f"XDG_CONFIG_DIRS={leeg}", "kwriteconfig6", "--file", bestand, "--group", groep,
+                  "--key", sleutel)
+        _c.draai(*zonder, "-", timeout=5)
+        return _c.draai(*zonder, "--notify", "--delete", timeout=5)[0] == 0
 
 
 def lees_letter(tekst: str) -> tuple[str, int]:
@@ -67,7 +101,11 @@ def zet_grote_tekst(aan: bool) -> None:
             oud = {}
         for groep, sleutel in sleutels:
             waarde = oud.get(f"{groep}/{sleutel}")
-            _c.kde_schrijf("kdeglobals", groep, sleutel, waarde if waarde else None)
+            if waarde and waarde not in SYSTEM_FONTS.get(f"{groep}/{sleutel}", ()):
+                _c.kde_schrijf("kdeglobals", groep, sleutel, waarde)
+            else:
+                # Not set by the user (or a system default in an older snapshot): follow /etc/xdg, do not pin it.
+                reset_kde_value("kdeglobals", groep, sleutel)
         voor.unlink(missing_ok=True)
     else:
         # Een nieuwe momentopname als 'Grote letters' nu uit staat: een oude (van voor je in KDE iets veranderde)
@@ -75,7 +113,9 @@ def zet_grote_tekst(aan: bool) -> None:
         if aan and (not voor.exists() or not grote_tekst()):
             try:
                 voor.parent.mkdir(parents=True, exist_ok=True)
-                voor.write_text(json.dumps({f"{g}/{k}": _c.kde_lees("kdeglobals", g, k, "") for g, k in sleutels}),
+                # Only what the user set themselves: 'off' deletes the other keys, so they follow the system
+                # defaults again, also when a BugOS update changes those (the window title font).
+                voor.write_text(json.dumps({f"{g}/{k}": own_kde_value("kdeglobals", g, k) for g, k in sleutels}),
                                 encoding="utf-8")
             except OSError:
                 pass

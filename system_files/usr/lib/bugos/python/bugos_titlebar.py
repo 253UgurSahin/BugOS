@@ -763,7 +763,13 @@ def toggle_maximized(w: QWidget) -> None:
 
 class TitleLabel(QLabel):
     """The title in the bar: 12.5 px Inter medium (draw_text), cut off with '…' when it does not fit. Clicks and drags
-    go through it to the bar (move the window, double-click to maximize). text() is the whole title."""
+    go through it to the bar (move the window, double-click to maximize). text() is the whole title.
+
+    keep_whole: how many characters stay readable at the label's minimum width. 0 (a note, a file name): only '…'.
+    The bar's own title (set_title) keeps a short app name whole (up to KEEP_WHOLE characters) and the start of a
+    longer one, so a window at its minimum width never shows just '…' for its name."""
+
+    KEEP_WHOLE = 16
 
     def __init__(self, text: str = "", parent: QWidget | None = None):
         super().__init__(parent)
@@ -778,6 +784,7 @@ class TitleLabel(QLabel):
         self.ink = "tekst"
         self.margin_right = 0       # room after the text that belongs to it (CSS margin-right)
         self.margin_left = 0        # room before the text (Files: the text starts where the folder names' text does)
+        self.keep_whole = 0
         self.set_text(text)
 
     def set_text(self, text: str) -> None:
@@ -802,7 +809,13 @@ class TitleLabel(QLabel):
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         marge = self.margin_left + self.margin_right
-        return QSize(int(text_width("…", self.weight) + 1) + marge, px(TITLE_BAR["height"]))
+        tekst = self.text()
+        if self.keep_whole and tekst:
+            if len(tekst) > self.keep_whole:
+                tekst = tekst[:self.keep_whole - 1].rstrip() + "…"
+        else:
+            tekst = "…"
+        return QSize(int(text_width(tekst, self.weight) + 1) + marge, px(TITLE_BAR["height"]))
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
@@ -1466,6 +1479,7 @@ class TitleBar(QWidget):
         """The title (12.5 px, weight 500), `gap` px after a button before it (8; 6 over a video, canvas step 8)."""
         if self.title is None:
             self.title = TitleLabel(text)
+            self.title.keep_whole = TitleLabel.KEEP_WHOLE
             self.title.overlay = self.overlay
             self._left_add(self.title, px(gap) - px(TITLE_BAR["gap"]))
         else:
@@ -1625,11 +1639,13 @@ class TitleBar(QWidget):
         rechts = min(b, self.right_zone.sizeHint().width() + self.pad_right)
         zijde = self._side()
         midden = self.centre_zone.sizeHint().width() if self.centre_layout.count() else 0
+        # How far each side zone reaches from its window edge at the narrowest: the right zone whole, the left zone
+        # at its minimum (a title keeps its short name, tabs scroll).
+        narrowest = max(rechts, self.pad_left + self.left_zone.minimumSizeHint().width())
         if midden and self.tabs is None and not self.left_fill:
             # 'between' (Calculator, Snipping Tool), or a window-centred centre that cannot shrink enough to stay
             # centred 12 px from both side zones at their narrowest (a segment in a narrow window): the free room
             # between the sides. A centre that can shrink (Photos' file name) stays centred below and gets '…'.
-            narrowest = max(rechts, self.pad_left + self.left_zone.minimumSizeHint().width())
             if (self.centre_mode == "between"
                     or b - 2 * (narrowest + gap) < self.centre_zone.minimumSizeHint().width()):
                 self._between(b, h, midden)
@@ -1637,9 +1653,9 @@ class TitleBar(QWidget):
         if midden:
             if b - 2 * zijde < midden + 2 * gap:
                 # Too narrow: the centre stays centred and keeps 12 px from each side zone. It gets what is left
-                # once the right zone has its room (a long file name in Photos is cut off with '…'), and the left
-                # zone (a long title gets '…') gets as much as the right one.
-                zijde = max(rechts, (b - midden) // 2 - gap)
+                # once both side zones have their minimum (a long file name in Photos is cut off with '…'), and the
+                # left zone (a long title gets '…') gets as much as the right one.
+                zijde = max(narrowest, (b - midden) // 2 - gap)
                 mx, mb = zijde + gap, max(0, b - 2 * (zijde + gap))
             else:
                 mx, mb = zijde, b - 2 * zijde
@@ -1675,11 +1691,28 @@ class TitleBar(QWidget):
         return QSize(2 * self._side() + self.centre_zone.sizeHint().width(), self.height())
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        """The left zone as narrow as it goes (a title can get '…', tabs scroll), the whole centre (a segment or the
-        Snipping Tool's tools cannot shrink; a search field has its fixed width) and the whole right zone."""
-        centre_w = self.centre_zone.minimumSizeHint().width() if self.centre_layout.count() else 0
-        return QSize(self.pad_left + self.left_zone.minimumSizeHint().width() + centre_w
-                     + self.right_zone.sizeHint().width() + self.pad_right, self.height())
+        """The left zone as narrow as it goes (a title keeps a short name and can get '…' after that, tabs scroll),
+        the whole centre (a segment or the Snipping Tool's tools cannot shrink; a search field has its fixed width),
+        the whole right zone, and the room _layout() keeps between them: 12 px before the right zone when nothing is
+        in the middle (8 px after a filling left zone), 12 px on both sides of a centre centred on the window.
+        'between' puts the centre in the free room between the zones (_between), with no gap of its own."""
+        gap = px(TITLE_BAR["gap_before_window_buttons"])
+        links = self.pad_left + self.left_zone.minimumSizeHint().width()
+        rechts = self.right_zone.sizeHint().width() + self.pad_right
+        if not self.centre_layout.count():
+            if self.left_fill:
+                vast = self.pad_left + px(self.side_width) if self.side_width is not None else 0
+                return QSize(links + px(8) + max(rechts, vast), self.height())
+            return QSize(links + gap + rechts, self.height())
+        centre_w = self.centre_zone.minimumSizeHint().width()
+        if self.centre_mode == "between":
+            return QSize(links + centre_w + rechts, self.height())
+        if self.tabs is None and not self.left_fill:
+            # Narrower than both side zones at their narrowest plus the gaps, _layout() falls back to _between: the
+            # centre then sits in the free room, which still holds the two gaps.
+            return QSize(links + gap + centre_w + gap + rechts, self.height())
+        # Tabs or a filling left zone: the centre stays centred on the window, so both sides need the wider one.
+        return QSize(2 * (max(links, rechts) + gap) + centre_w, self.height())
 
     def event(self, e) -> bool:
         if e.type() == QEvent.Type.LayoutRequest:

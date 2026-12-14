@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
+import json
 import os
 import pwd
 import re
@@ -1002,6 +1003,35 @@ if _oud_cfg2 is None:
 else:
     os.environ["XDG_CONFIG_HOME"] = _oud_cfg2
 klopt("Oud" not in _snap and "Nieuw" in _snap, f"U383: 'Grote letters' aan maakt een nieuwe momentopname (geen oude) ({_snap[:60]})")
+
+# Large text saves only the user's own values (kreadconfig6 without /etc/xdg), and turning it off deletes a BugOS
+# system default from an older snapshot instead of pinning it: the old 10 pt window title would stay for good.
+_cfg3 = Path(tempfile.mkdtemp(prefix="bugos-cfg-"))
+_oud_cfg3 = os.environ.get("XDG_CONFIG_HOME")
+os.environ["XDG_CONFIG_HOME"] = str(_cfg3)
+_lees, _ = vang(bi.zet_grote_tekst, True)
+_snap_lees = [c for c in _lees if "kreadconfig6" in c and c[c.index("--key") + 1] == "activeFont"]
+_leeg = next((x.split("=", 1)[1] for c in _snap_lees for x in c if x.startswith("XDG_CONFIG_DIRS=")), "")
+klopt(bool(_snap_lees) and _leeg != "" and _snap_lees[0][0] == "env",
+      f"Large text on: the snapshot reads only the user's own kdeglobals (XDG_CONFIG_DIRS={_leeg!r})")
+(_cfg3 / "bugos" / "grote-letters-voor.json").write_text(json.dumps({
+    "WM/activeFont": "Inter,10,-1,5,500,0,0,0,0,0,0,0,0,0,0,1",
+    "General/font": "Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1",
+    "General/menuFont": "Noto Sans,11,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"}))
+opdr3, _ = vang(bi.zet_grote_tekst, False)
+# A key that goes back to the system default is deleted without /etc/xdg in sight ('env XDG_CONFIG_DIRS=<empty>
+# kwriteconfig6 ... --delete'): a plain --delete writes 'key[$d]', which hides the system default too.
+_zonder3 = [c for c in opdr3 if c[0] == "env" and c[2] == "kwriteconfig6" and c[1].split("=", 1)[1]]
+_terug3 = {**kde_sleutels(opdr3), **kde_sleutels([c[2:] for c in _zonder3])}
+if _oud_cfg3 is None:
+    os.environ.pop("XDG_CONFIG_HOME", None)
+else:
+    os.environ["XDG_CONFIG_HOME"] = _oud_cfg3
+klopt(_terug3.get(("WM", "activeFont")) == "--delete" and _terug3.get(("General", "font")) == "--delete"
+      and not any(c[0] == "kwriteconfig6" and "--delete" in c for c in opdr3)
+      and _terug3.get(("General", "menuFont")) == "Noto Sans,11,-1,5,400,0,0,0,0,0,0,0,0,0,0,1",
+      f"Large text off with an older snapshot: the old system title font is deleted (not pinned), the user's own "
+      f"menu font comes back ({_terug3.get(('WM', 'activeFont'))}, {_terug3.get(('General', 'menuFont'))})")
 
 # U490: teruggezet maar 'zelf updaten' niet bewaard: een waarschuwing (geen groen 'gelukt'), en niet vanzelf dicht.
 _up.niet_sluiten = False

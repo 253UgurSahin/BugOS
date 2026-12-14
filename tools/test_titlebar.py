@@ -15,6 +15,9 @@ Checked:
   - the centre zone is truly centred on the window, also when one side is wider, and with side_width;
   - a long title with nothing in the middle stops 12 px before the right zone (cut off with '…'), and a too-wide centre
     keeps 12 px from both side zones, in windows from 900 down to 500 px;
+  - at the window's own minimum width (seven bar patterns: ≡ + name + badge, title only, a long title, a centred or
+    'between' segment, ...) every item on the left gets its minimum, a short app name stays whole and the 12 px gaps
+    stay;
   - full screen: a double-click on the bar does not maximize (or calls on_fullscreen_double_click), no drag;
   - stage mode (Photos viewer): the dark tokens in every theme, a dark hairline;
   - the title: 12.5 px (painted with a scaled font: Qt rounds font pixel sizes), weight 500, and the painted text is
@@ -843,6 +846,88 @@ def child(theme: str, scale: str, lang: str) -> int:
               f"{tag} a too-wide centre at {breedte} px keeps 12 px from both sides and stays centred "
               f"(left ..{lz.x() + lz.width()}, centre {cz.x()}..{cz.x() + cz.width()}, right {rz.x()}..)")
     wc.close()
+
+    # A window at its own minimum width (the bar sets that minimum for most small apps): every item of the left
+    # zone gets at least its minimum, a short app name stays whole (never just '…'), a badge is not cut off, and the
+    # 12 px that _layout() keeps before the right zone (or around a window-centred centre) is part of the minimum.
+    from bugos_widgets import Chip, Segment
+    gap = TITLE_BAR["gap_before_window_buttons"]
+
+    def cloud_backup(bar, w):
+        bar.add_menu(QMenu(w))
+        bar.set_title("Cloud backup", gap=6)
+        bar.add_left(Chip("Beta", "let_op"), tb.px(8) - tb.px(TITLE_BAR["gap"]))
+
+    def android_apps(bar, w):
+        bar.add_menu(QMenu(w))
+        bar.set_title("Android apps")
+        bar.add_left(Chip("Not available", "let_op"), tb.px(8) - tb.px(TITLE_BAR["gap"]))
+
+    def help_(bar, w):
+        bar.add_menu(QMenu(w))
+        bar.add_back(lambda: None)
+        bar.add_forward(lambda: None)
+        bar.set_title("Help")
+
+    def title_only(bar, w):
+        bar.set_title("Windows programs")
+
+    def long_title(bar, w):
+        bar.add_back(lambda: None)
+        bar.set_title("A very long episode name of this season · A long series folder", gap=6)
+
+    def segment_window(bar, w):
+        bar.add_menu(QMenu(w))
+        bar.set_title("Task Manager")
+        bar.set_centre(Segment(["Processes", "Performance", "Startup"]))
+        bar.add_action("info", "Info")
+
+    def segment_between(bar, w):
+        bar.add_menu(QMenu(w))
+        bar.set_title("Calculator")
+        bar.set_centre(Segment(["Standard", "Scientific"]))
+
+    gevallen = [
+        ("Cloud backup (min, close)", {"line": False, "buttons": ("min", "close")}, cloud_backup),
+        ("Android apps", {"buttons": ("min", "close")}, android_apps),
+        ("Help", {}, help_),
+        ("title only", {"title_only": True}, title_only),
+        ("a long title", {"line": False}, long_title),
+        ("a window-centred segment", {}, segment_window),
+        ("a segment between the zones", {"centre": "between"}, segment_between),
+    ]
+    for naam, kw, bouw in gevallen:
+        wm, bm, _cm = make_window(**kw)
+        bouw(bm, wm)
+        show(wm)
+        breedte = wm.minimumSizeHint().width()
+        wm.resize(breedte, 300)
+        wait(30)
+        te_smal = []
+        lz = bm.left_zone
+        for kind in lz.findChildren(QWidget):
+            if kind.parent() is not lz or kind.isHidden():
+                continue
+            nodig = kind.minimumSizeHint().width() if kind.minimumSizeHint().isValid() else kind.sizeHint().width()
+            einde = kind.x() + kind.width()
+            if kind.width() < nodig or einde > lz.width():
+                te_smal.append(f"{kind.objectName() or type(kind).__name__} {kind.width()}/{nodig}")
+        titel = bm.title.text()
+        heel = len(titel) > tb.TitleLabel.KEEP_WHOLE or bm.title.width() >= int(tb.text_width(titel) + 0.999)
+        begin = bm.title.width() > tb.text_width(titel[:8])
+        links_eind = lz.x() + lz.width()
+        if bm.centre_layout.count():
+            inhoud = bm.centre_layout.itemAt(0).widget()
+            c_x = inhoud.mapTo(bm, QPoint(0, 0)).x()
+            ruimte = c_x - links_eind >= (0 if bm.centre_mode == "between" else gap) \
+                and bm.right_zone.x() - (c_x + inhoud.width()) >= (0 if bm.centre_mode == "between" else gap) \
+                and inhoud.width() >= inhoud.minimumSizeHint().width()
+        else:
+            ruimte = bm.right_zone.x() - links_eind >= gap
+        check(not te_smal and heel and begin and ruimte and bm.right_zone.geometry().right() == bm.width() - 7,
+              f"{tag} {naam} at the window's minimum width ({breedte} px): every left item gets its minimum "
+              f"{te_smal or ''}, the name '{titel}' whole or its start readable ({bm.title.width()} px), the gaps kept")
+        wm.close()
 
     # Full screen: a double-click on the bar does not maximize (it would leave full screen behind the app's back);
     # the app may handle it (Videos: back out of full screen its own way). Dragging does not move the window either.
