@@ -341,6 +341,8 @@ class UpdateDetailsPage(Blad):
 
 
 _NU = time.time()
+# Midnight today (local time): the sample 'last check' stays 'today' also just after midnight.
+_VANDAAG = time.mktime(time.localtime(_NU)[:3] + (0, 0, 0, 0, 0, -1))
 VOORBEELD_INFO = {
     "deployments": [
         {"role": "pending", "version": "44.20261209", "timestamp": _NU - 4 * 86400, "short": "4f1c0a8e5d2b",
@@ -353,7 +355,7 @@ VOORBEELD_INFO = {
          "digest": "sha256:9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0",
          "image": "ghcr.io/253ugursahin/bugos:latest", "pinned": False},
     ],
-    "history": {"last_check": _NU - 2 * 3600, "last_install": _NU - 26 * 3600, "last_install_version": "44.20261209"},
+    "history": {"last_check": max(_NU - 2 * 3600, _VANDAAG), "last_install": _NU - 26 * 3600, "last_install_version": "44.20261209"},
     "changed": {},
     "packages": [("bash", "5.3.0-2.fc44", "x86_64"), ("firefox-langpacks", "-", "noarch"),
                  ("kernel", "6.17.7-300.fc44", "x86_64"), ("mesa-dri-drivers", "25.2.4-1.fc44", "x86_64"),
