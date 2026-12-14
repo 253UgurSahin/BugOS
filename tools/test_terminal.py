@@ -469,6 +469,7 @@ import bugos_ui  # noqa: E402
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QGuiApplication, QKeyEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QTabBar, QWidget  # noqa: E402
 
 app = bugos_ui.maak_app("bugos-terminal", "bugos-terminal.desktop", ["bugos-terminal"])
 vragen: list[str] = []
@@ -512,10 +513,24 @@ v = w.veld()
 klopt(wacht_op(lambda: "$" in v.scherm.alles()), "venster: de shell start in een tabblad")
 klopt(v.scherm.kolommen > 60 and v.scherm.rijen > 15 and v.sessie is not None, "het scherm vult het venster")
 klopt(wacht_op(lambda: w.tabs.tabText(0) == "~/Projecten"), f"het tabblad heet naar de map ({w.tabs.tabText(0)})")
-klopt(w.tabs.tabButton(0, app_mod.QTabBar.ButtonPosition.RightSide) is None,
+w.tabs._zet_onder(0)
+_x0 = w.tabs.tabButton(0, QTabBar.ButtonPosition.RightSide)
+klopt(_x0 is None or not _x0.isVisible(),
       "met één tabblad geen kruisje op het tabblad (het venster sluit je met het kruisje van het venster)")
-klopt(w.k_menu.objectName() == "appmenu" and w.k_menu.menu_ is w.menu and not hasattr(w, "meer"),
-      "one top row: the ≡ menu on the left, no 'more' button on the right (step 3 design)")
+w.tabs._zet_onder(-1)
+_bar = w.titlebar
+QTest.qWait(50)
+_tp = w.tabs.mapTo(w, QPoint(0, 0))
+_pp = w.plus.mapTo(w, QPoint(0, 0))
+klopt(w.k_menu is _bar.menu_button and w.k_menu.menu_ is w.menu and not hasattr(w, "meer")
+      and _bar.mapTo(w, QPoint(0, 0)) == QPoint(0, 0) and _bar.height() == 39 and _bar.tabs is w.tabs
+      and w.k_menu.mapTo(w, QPoint(0, 0)) == QPoint(8, 6) and (_tp.x(), _tp.y()) == (40, 6)
+      and _pp.x() == _tp.x() + w.tabs.tabRect(w.tabs.count() - 1).right() + 1 + 4
+      and not [x for x in w.findChildren(QWidget) if x.objectName() == "boven"],
+      f"one title bar (step 3 design): ≡ at 8, the tabs at 40, '+' 4 px after them; no old top row "
+      f"({_bar.height()}, {w.k_menu.mapTo(w, QPoint(0, 0))}, {_tp}, {_pp}, {w.tabs.tabRect(0)})")
+klopt(w.tabs.glyph(0) == app_mod.GLYPH_PROMPT and w.tabs.tab_h == 26,
+      "the tab has the prompt before its name, 26 px high")
 _teksten = [a.text() for a in w.menu.actions() if a.text()]
 klopt(_teksten[:3] == ["Nieuw tabblad", "Naast elkaar splitsen", "Zoeken…"] or
       _teksten[:3] == ["New tab", "Split side by side", "Find…"], f"the ≡ menu starts with tab, split, find ({_teksten[:3]})")
@@ -675,12 +690,18 @@ v2 = w.nieuw()
 klopt(w.tabs.count() == 2 and w.veld() is v2 and wacht_op(lambda: v2.sessie is not None and re.search(r"[$#]", v2.scherm.alles())),
       "een nieuw tabblad (Ctrl+Shift+T)")
 klopt(wacht_op(lambda: v2.map() == v.map()), "in dezelfde map als het tabblad waar je was")
-klopt(w.tabs.tabButton(1, app_mod.QTabBar.ButtonPosition.RightSide) is not None
-      and w.tabs.tabButton(0, app_mod.QTabBar.ButtonPosition.RightSide) is None,
-      "now a × on the tab you are on, and only there")
+
+def _x_zichtbaar(i: int) -> bool:
+    k = w.tabs.tabButton(i, QTabBar.ButtonPosition.RightSide)
+    return k is not None and k.isVisible()
+
+
+w.tabs._zet_onder(0)
+klopt(_x_zichtbaar(0) and not _x_zichtbaar(1), "now a × on the tab under the mouse, and only there")
+w.tabs._zet_onder(-1)
+klopt(not _x_zichtbaar(0) and not _x_zichtbaar(1), "no × without the mouse on a tab (the canvas draws none)")
 w.tabs.setCurrentIndex(0)
-klopt(w.veld() is v and v.hasFocus() and w.tabs.tabButton(0, app_mod.QTabBar.ButtonPosition.RightSide) is not None
-      and w.tabs.tabButton(1, app_mod.QTabBar.ButtonPosition.RightSide) is None, "terug naar het eerste tabblad")
+klopt(w.veld() is v and v.hasFocus(), "terug naar het eerste tabblad")
 w.a_volgende.trigger()
 klopt(w.veld() is v2, "Ctrl+Tab: het volgende tabblad")
 v2.stuur(b"sleep 30\r")

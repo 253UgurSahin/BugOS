@@ -700,18 +700,20 @@ class TitleTabBar(QTabBar):
     height, radius, spacing: the PDF reader draws its tabs 28 high, corners 7, 2 px apart (canvas step 9).
     close: where the x to close a tab shows. 'hover': only under the mouse, over the end of the name (text editor,
     terminal: the canvas draws no x); 'active': always on the open tab, with room for it (PDF), and under the mouse;
-    'none': never. setTabsClosable(True) means 'active'.
+    'none': never. setTabsClosable(True) means 'active'. close_alone=False: no x while there is only one tab (the
+    terminal: the window's own close button does that).
 
     The state of each tab (unsaved, glyph) is kept here, next to the tabs, so tabData stays free for the app."""
 
     def __init__(self, parent: QWidget | None = None, *, height: int | None = None, radius: int | None = None,
-                 spacing: int | None = None, close: str = "none"):
+                 spacing: int | None = None, close: str = "none", close_alone: bool = True):
         super().__init__(parent)
         self.setObjectName("titlebar_tabs")
         self.tab_h = px(height or TITLE_BAR["tab_height"])
         self.radius = px(TITLE_BAR["tab_radius"] if radius is None else radius)
         self.gap = px(TITLE_BAR["gap"] if spacing is None else spacing)
         self.close_mode = close
+        self.close_alone = close_alone
         self._extra: list[dict] = []
         self.tabMoved.connect(self._verschoven)
         self._stijl = _TabStyle(QStyleFactory.create("Fusion"))
@@ -764,8 +766,9 @@ class TitleTabBar(QTabBar):
 
     def set_glyph(self, index: int, glyph: str | None, colour: str | None = None) -> None:
         """A 13 px glyph (a WINDOW_GLYPHS name or an SVG snippet on the 24 grid) before the name: the terminal's
-        prompt (in the colour of the name), the split of the editor's compare tab (colour 'tekst2'). None: no
-        glyph."""
+        prompt, the split of the editor's compare tab. As in the canvas it is tekst2 on the open tab and the colour
+        of the name (tekst3) on the others; `colour` (a K name) overrides that, such as the terminal's accent for a
+        bell. None: no glyph."""
         if 0 <= index < len(self._extra) and (self._extra[index].get("glyph"),
                                                self._extra[index].get("glyph_colour")) != (glyph, colour):
             self._extra[index]["glyph"] = glyph
@@ -804,7 +807,9 @@ class TitleTabBar(QTabBar):
         return self.close_mode == "active" and i == self.currentIndex()
 
     def shows_x(self, i: int) -> bool:
-        return self.close_mode != "none" and (self.reserves_x(i) or i == self._onder)
+        if self.close_mode == "none" or (not self.close_alone and self.count() < 2):
+            return False
+        return self.reserves_x(i) or i == self._onder
 
     def tile_width(self, i: int) -> float:
         """The width of tab i's tile: padding, dot, glyph, text and x, as the canvas measures them (not rounded)."""
@@ -823,6 +828,12 @@ class TitleTabBar(QTabBar):
 
     def minimumTabSizeHint(self, i: int) -> QSize:  # noqa: N802
         return QSize(self.spacing(i) + px(60), self.tab_h)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        # QTabBar counts its scroll buttons here, which can make one short tab's bar wider than the tab itself (a
+        # layout takes the larger of the two): never more than the tabs need, so the '+' stays 4 px after them.
+        s = super().minimumSizeHint()
+        return QSize(min(s.width(), self.sizeHint().width()), s.height())
 
     def close_rect(self, rect: QRectF) -> QRectF:
         """The x button in the tab whose rect (with its spacing) is `rect`: its glyph ends at the tile's padding."""
@@ -880,7 +891,8 @@ class TitleTabBar(QTabBar):
         if self.glyph(i):
             g = px(13)
             paint_glyph(p, self.glyph(i), QRectF(x, r.y() + (r.height() - g) / 2, g, g),
-                        self._state(i).get("glyph_colour") or inkt, TITLE_BAR["glyph_line"] * bugos_ui.SCHAAL)
+                        self._state(i).get("glyph_colour") or ("tekst2" if open_ else inkt),
+                        TITLE_BAR["glyph_line"] * bugos_ui.SCHAAL)
         draw_text(p, self.label_rect(i, QRectF(opt.rect)), self.tabText(i), inkt,
                   TITLE_BAR["title_weight"] if open_ else 400)
         p.restore()

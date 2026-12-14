@@ -983,7 +983,7 @@ class Teksteditor(QWidget):
         self.vergelijk_naam.setObjectName("vergelijktab")
         self.vergelijk_naam.setElideMode(Qt.TextElideMode.ElideMiddle)
         self.vergelijk_naam.addTab("")
-        self.vergelijk_naam.set_glyph(0, GLYPH_KOLOMMEN, "tekst2")
+        self.vergelijk_naam.set_glyph(0, GLYPH_KOLOMMEN)
         self.vergelijk_naam.tabCloseRequested.connect(lambda _i: self.stop_vergelijken())
         self.vergelijk_naam.hide()
         bar.add_left(self.vergelijk_naam)
