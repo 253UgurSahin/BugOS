@@ -33,6 +33,25 @@ website. Dit is wat BugOS dan doet (gebouwd 2026-11-24).
     Microsoft-lettertypen, DirectX 9, Visual Basic 6 (via `winetricks -q`, dat ze bij Microsoft haalt);
   - de schakelaar **Microsoft 365 in je startmenu**;
   - **C:-schijf openen** en **Opnieuw beginnen** (een lege Windows-map; de oude blijft bewaard).
+- **Which Wine** (2026-12-14): the image has the stable Wine of Fedora's release repo (11.0 for Fedora 44, with the
+  wine-mono that belongs to it), not the development snapshots from `updates` (`build.sh`). Wine 11.22 deadlocked
+  MobaXterm 26.7 before its window appeared (Task Manager showed it, the screen did not): an exiting thread holds the
+  loader lock and waits for win32u's lock (imm32, Wine commit 80614331), while the main thread holds that lock and
+  waits for the loader lock. Same image and Windows folder with Wine 11.0: MobaXterm opens. `tools/test_image.sh`
+  checks the stable version.
+- **A program that hangs while starting**: `bugos-exe` runs Wine with only its error messages (`WINEDEBUG=-all,err+all`)
+  and watches the first ten minutes for Wine's deadlock message (`loader_section" wait timed out`). Then a BugOS window
+  says the program got stuck (it runs, but its window never comes) and offers to stop it and try Proton (or only to
+  stop it, without umu-run). No keeps waiting; BugOS asks once. Stopping only kills that program's Wine processes in
+  the Windows folder (by its Windows path), other Windows programs keep running.
+- **After a Wine update** BugOS updates the Windows folder itself (`wineboot -u` without a screen, behind a BugOS busy
+  window). Wine writes its stamp `.update-timestamp` with a Windows line end (`\r\n`); until 2026-12-14 BugOS did not
+  remove the `\r`, so it "updated Windows programs" at every start. Not while another Windows program runs: waiting for
+  the update would stop that program after a minute (`wineserver -k`); the update then waits for a later start.
+- **Diagnostic log**: `~/.cache/bugos/exe.log` has the last run (the run before it is `exe.log.1`): BugOS's steps
+  (Windows folder update, colours, start, exit code, a hang and what you chose) and Wine's error messages, at most about
+  1 MB. Wine's errors never go to the screen. Send this file when a Windows program does not work.
+- Tested in `tools/test_exe.sh` (fake Wine; the hang with a fake that prints Wine's real deadlock message).
 - `bugos-webapp <https-adres>` opent een web-app in de browser die je in Welkom koos als die een app-venster kan (Edge,
   Chrome, Chromium, Brave), anders een andere geïnstalleerde die het kan, en anders gewoon in de browser.
 

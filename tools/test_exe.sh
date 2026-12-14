@@ -264,7 +264,42 @@ if true; then
     rm -f "$TMP/wineboot-u"
     DISPLAY=:0 draai "$TMP/spel.exe" >/dev/null
     klopt '[ ! -e "$TMP/wineboot-u" ]' "Wine up to date: no update step"
+    # Wine writes the stamp with a Windows line end: "1795392000\r\n". BugOS updated at every start because of the \r
+    # (container test 2026-12-14, Wine 11.22).
+    printf '%s\r\n' "$(stat -c %Y "$INF")" >"$W/.update-timestamp"
+    : >"$TMP/dialogen"
+    DISPLAY=:0 draai "$TMP/spel.exe" >/dev/null
+    klopt '[ ! -e "$TMP/wineboot-u" ] && ! grep -qx "bezig" "$TMP/dialogen"' \
+        "Wine up to date, stamp with a Windows line end (\\r\\n): no update step and no busy window"
+    # Another Windows program runs (Wine's background service is there): no update now. Waiting for the update to
+    # end would stop that program after a minute (wineserver -k).
+    echo 12345 >"$W/.update-timestamp"
+    nep wineserver '[ "$1" = -w ] && sleep 5; echo "$*" >>"'"$TMP"'/wineserver"; exit 0'
+    rm -f "$TMP/wineserver"
+    : >"$TMP/dialogen"
+    DISPLAY=:0 draai "$TMP/spel.exe" >/dev/null
+    klopt '[ ! -e "$TMP/wineboot-u" ] && ! grep -qx "bezig" "$TMP/dialogen" && ! grep -qx -- "-k" "$TMP/wineserver" 2>/dev/null && grep -q "programs are running: not now" "$TMP/thuis/.cache/bugos/exe.log"' \
+        "Wine update while another Windows program runs: not now (it would be stopped), the program starts"
+    nep wineserver 'exit 0'
 fi
+
+# The diagnostic log the owner can send (~/.cache/bugos/exe.log): BugOS's own steps and Wine's error messages, only
+# there (never on screen), Wine with only its err class, the run before in exe.log.1, and at most about 1 MB.
+LOG="$TMP/thuis/.cache/bugos/exe.log"
+nep wine 'echo "WINEDEBUG=$WINEDEBUG" >"'"$TMP"'/winedebug"; [ "$1" = start ] && echo "err:module:import_dll Library MSVCP140.dll not found" >&2; exit 0'
+echo 12345 >"$W/.update-timestamp"
+export BUGOS_WINE_INF="$INF"
+rm -rf "$TMP/thuis/.cache"
+uit="$(DISPLAY=:0 HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" bash "$TMP/exe" "$TMP/spel.exe" 2>&1)"
+unset BUGOS_WINE_INF
+klopt 'grep -q "start: spel.exe" "$LOG" && grep -q "wineboot -u" "$LOG" && grep -q "MSVCP140.dll not found" "$LOG" && grep -q "ended with code 0" "$LOG"' \
+    "Diagnostic log: the steps (Windows folder update, start, exit code) and Wine's error messages are in exe.log"
+klopt '! printf "%s" "$uit" | grep -q MSVCP140 && [ "$(cat "$TMP/winedebug")" = "WINEDEBUG=-all,err+all" ]' \
+    "Diagnostic log: Wine's errors only go to the log, never on screen; Wine runs with only the err class"
+nep wine '[ "$1" = start ] && yes "err:module:import_dll a long error line from Wine, again and again" | head -c 1500000 >&2; exit 0'
+draai "$TMP/spel.exe" >/dev/null
+klopt '[ "$(stat -c %s "$LOG")" -lt 1100000 ] && grep -q "left out" "$LOG" && grep -q "MSVCP140.dll not found" "$LOG.1" && ! grep -q MSVCP140 "$LOG"' \
+    "Diagnostic log: at most about 1 MB of Wine output, and the run before is kept in exe.log.1 ($(stat -c %s "$LOG") bytes)"
 unset BUGOS_WINE_INF
 
 # Games with Proton (umu-launcher). A fake umu-run notes its command, WINEPREFIX, GAMEID, PROTON_USE_WINED3D and
@@ -361,6 +396,41 @@ rm -f "$TMP/bugos-windows"
 draai "$TMP/spellen/Kapot.exe" >/dev/null
 klopt '[ ! -s "$TMP/umu" ] && [ ! -e "$TMP/bugos-windows" ]' "Wine fails, No to Proton (and No to the Microsoft component): nothing is started"
 rm -f "$TMP/nee"
+# Wine hangs while the program starts (container test 2026-12-14, MobaXterm 26.7 on Wine 11.22: a deadlock on the
+# loader lock; Task Manager shows the program but its window never comes). A fake Wine says what the real one says and
+# keeps a process running that is named after the program's Windows path (winepath -w), like Wine does. BugOS notices
+# it, says so, and offers Proton; Yes stops the stuck program and starts it with Proton.
+VAST_REGEL='0120:err:sync:RtlpWaitForCriticalSection section 7B0E1300 "dlls/ntdll/loader.c: loader_section" wait timed out in thread 0120, blocked by 0164, retrying (60 sec)'
+nep wine 'if [ "$1" = start ]; then echo '"'$VAST_REGEL'"' >&2; (exec -a "$(winepath -w "$4")" sleep "$(cat "'"$TMP"'/vast-duur" 2>/dev/null || echo 30)") & echo $! >"'"$TMP"'/vast-pid"; wait; fi; exit 0'
+mkdir -p "$TMP/vast"
+# Is the fake stuck program still running? A stopped one can stay a zombie for a moment (kill -0 still works on it).
+leeft() { ps -o stat= -p "$1" 2>/dev/null | grep -qv Z; }
+touch "$TMP/vast/MobaXterm_Personal_26.7.exe"
+: >"$TMP/dialogen"
+: >"$TMP/umu"
+rm -f "$TMP/nee" "$TMP/vast-duur"
+begin=$SECONDS
+code="$(timeout 60 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" LANG=en_US.UTF-8 bash "$1/exe" "$2" >/dev/null 2>&1; echo $?' _ "$TMP" "$TMP/vast/MobaXterm_Personal_26.7.exe")"
+sleep 0.5
+klopt 'grep -q "got stuck while starting" "$TMP/dialogen" && grep -q "Task Manager" "$TMP/dialogen" && grep -q "MobaXterm_Personal_26.7.exe | $G/MobaXterm_Personal_26.7" "$TMP/umu" && ! leeft "$(cat "$TMP/vast-pid")"' \
+    "Wine hangs while starting: BugOS says so, stops the stuck program and starts it with Proton ($code, $((SECONDS - begin)) s)"
+klopt 'grep -q "Wine is stuck (deadlock): .*loader_section" "$TMP/thuis/.cache/bugos/exe.log" && grep -q "the user chose Proton" "$TMP/thuis/.cache/bugos/exe.log"' \
+    "Wine hangs: the diagnostic log has Wine's deadlock message and what the user chose"
+# No: keep waiting; BugOS asks only once and stops nothing (here the program then ends by itself).
+touch "$TMP/nee"
+echo 3 >"$TMP/vast-duur"
+: >"$TMP/dialogen"
+: >"$TMP/umu"
+code="$(timeout 60 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" bash "$1/exe" --wine "$2" >/dev/null 2>&1; echo $?' _ "$TMP" "$TMP/vast/MobaXterm_Personal_26.7.exe")"
+klopt '[ "$code" = 0 ] && [ "$(grep -c "vastgelopen\|got stuck" "$TMP/dialogen")" = 1 ] && [ ! -s "$TMP/umu" ] && grep -q "keeps waiting" "$TMP/thuis/.cache/bugos/exe.log"' \
+    "Wine hangs, No: BugOS keeps waiting, asks once and stops nothing ($code)"
+rm -f "$TMP/nee" "$TMP/vast-duur"
+# A program that works is left alone: no question, even when Wine reports other errors.
+nep wine '[ "$1" = start ] && echo "0124:err:ole:CoGetClassObject class not registered" >&2; exit 0'
+: >"$TMP/dialogen"
+draai "$TMP/vast/MobaXterm_Personal_26.7.exe" >/dev/null
+klopt '! grep -q "vastgelopen\|got stuck" "$TMP/dialogen"' "A program with other Wine errors: no 'got stuck' question"
+
 # Without umu-run (an older BugOS): no Proton question, and --game says it is not set up.
 rm -f "$TMP/bin/umu-run"
 : >"$TMP/dialogen"
@@ -368,6 +438,13 @@ draai "$TMP/spellen/Kapot.exe" >/dev/null
 klopt '! grep -q "Is het een game" "$TMP/dialogen"' "Without umu-run: no Proton question"
 code="$(draai_game "$TMP/spellen/Kapot.exe")"
 klopt '[ "$code" = 1 ] && grep -q "not set up on this computer yet" "$TMP/dialogen"' "Without umu-run: --game says it is not set up ($code)"
+# Wine hangs without umu-run: BugOS offers to stop the stuck program; Yes stops it.
+nep wine 'if [ "$1" = start ]; then echo '"'$VAST_REGEL'"' >&2; (exec -a "$(winepath -w "$4")" sleep 30) & echo $! >"'"$TMP"'/vast-pid"; wait; fi; exit 0'
+: >"$TMP/dialogen"
+code="$(timeout 60 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" LANG=en_US.UTF-8 bash "$1/exe" --wine "$2" >/dev/null 2>&1; echo $?' _ "$TMP" "$TMP/vast/MobaXterm_Personal_26.7.exe")"
+sleep 0.5
+klopt '[ "$code" = 1 ] && grep -q "Do you want to stop it" "$TMP/dialogen" && ! grep -q Proton "$TMP/dialogen" && ! leeft "$(cat "$TMP/vast-pid")"' \
+    "Wine hangs without umu-run: BugOS offers to stop it, and Yes stops the stuck program ($code)"
 unset BUGOS_GAMES_DIR
 
 echo "$fouten fout(en)."

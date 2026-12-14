@@ -86,6 +86,28 @@ for pakket in "${ALLE_PAKKETTEN[@]}"; do
         PAKKETTEN+=("$pakket")
     fi
 done
+# Wine: the stable release from Fedora's own release repo ('fedora': Wine 11.0 for Fedora 44), not the newest
+# development snapshot from 'updates' (11.x, every two weeks). Those snapshots broke Windows programs twice:
+#  - MobaXterm 26.7 hangs before its window appears on Wine 11.22: Task Manager shows it, the screen does not
+#    (2026-12-14). A deadlock: a thread that exits holds the loader lock and waits for win32u's lock (imm32, Wine commit
+#    80614331 of 2026-05-21, still in Wine's master), while the main thread holds that lock and waits for the loader
+#    lock. On Wine 11.0 MobaXterm opens normally (container test, same image, same Windows folder).
+#  - Notepad++'s menu bar on Wine 11.21 (docs/PLAN.md).
+# wine-mono comes from the same repo, so it is the version this Wine looks for (tools/test_image.sh, D-05). No stable
+# Wine in the release repo (a new Fedora that has none yet)? Then the newest, as before.
+WINE_STABIEL="$(dnf5 repoquery -q --repo=fedora --latest-limit=1 --arch=x86_64 --qf '%{version}-%{release}\n' wine-core 2>/dev/null | head -1)"
+MONO_STABIEL="$(dnf5 repoquery -q --repo=fedora --latest-limit=1 --qf '%{version}-%{release}\n' wine-mono 2>/dev/null | head -1)"
+if [[ "$WINE_STABIEL" =~ ^[0-9]+\.0(\.[0-9]+)?- ]] && [ -n "$MONO_STABIEL" ]; then
+    echo "Wine: the stable release $WINE_STABIEL with wine-mono $MONO_STABIEL"
+    for i in "${!PAKKETTEN[@]}"; do
+        case "${PAKKETTEN[$i]}" in
+        wine) PAKKETTEN[i]="wine-$WINE_STABIEL" ;;
+        wine-mono) PAKKETTEN[i]="wine-mono-$MONO_STABIEL" ;;
+        esac
+    done
+else
+    echo "Wine: no stable release in the release repo ('$WINE_STABIEL'), the newest from updates"
+fi
 if [ "${#PAKKETTEN[@]}" -gt 0 ]; then
     dnf5 install -y --skip-unavailable "${PAKKETTEN[@]}"
 fi
