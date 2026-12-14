@@ -400,6 +400,24 @@ def open_venster(module):
 
 bb = laad("bugos_backup", "bugos-backup")
 SCHIJF = stick_map("backup-schijf")
+
+
+def title_bar_checks(w, tag: str, title_x: int, buttons: list[str]) -> None:
+    """The window's own title bar (design steps 11 and 12): on top, full width, 38 px, no hairline; the title at
+    title_x (42 after the ≡ at x=8, or 14 alone); these window buttons, 32x26, flush right 6 px in."""
+    from PySide6.QtCore import QPoint
+    bar = w.titlebar
+    names = [k.objectName() for k in bar.window_buttons.buttons()]
+    last = bar.window_buttons.buttons()[-1].mapTo(w, QPoint(0, 0))
+    menu = bar.menu_button
+    x = bar.title.mapTo(w, QPoint(0, 0)).x() if bar.title is not None else None
+    klopt(bar.mapTo(w, QPoint(0, 0)) == QPoint(0, 0) and bar.width() == w.width() and bar.height() == 38
+          and not bar.line, f"{tag}: title bar on top, full width, 38 px, no hairline ({bar.height()})")
+    klopt(x == title_x and (menu is None if title_x == 14 else menu.mapTo(w, QPoint(0, 0)).toTuple() == (8, 6)),
+          f"{tag}: the title at x={title_x}" + (" alone" if title_x == 14 else ", after ≡ at x=8") + f" ({x})")
+    klopt(names == buttons and (last.x() + 32, last.y()) == (w.width() - 6, 6),
+          f"{tag}: window buttons {buttons}, flush right ({names}, {last.toTuple()})")
+
 os.environ["BUGOS_SCHIJVEN"] = str(SCHIJF)
 (THUIS / "Documents").mkdir()
 (THUIS / "Documents" / "brief.txt").write_text("hallo")
@@ -410,6 +428,7 @@ klopt(bb.zonder_venster(SCHIJF) == 0 and f"sync -f {bb.backup_doel(SCHIJF)}" in 
       "U012: back-up zonder venster schrijft alles echt weg (sync -f) voor hij klaar zegt")
 LOG.write_text("")
 w = open_venster(bb)
+title_bar_checks(w, "Backup", 42, ["titlebar_min", "titlebar_close"])
 w.maak_backup()
 wacht(lambda: "uithalen" in w.melding.tekst.text() or "lukte" in w.melding.tekst.text())
 klopt("sync -f" in LOG.read_text() and "uithalen" in w.melding.tekst.text(),
@@ -453,6 +472,11 @@ WIN = stick_map("windows-stick")
 (WIN / "BugOS-Switch" / "Documents").mkdir(parents=True)
 (WIN / "BugOS-Switch" / "bugos-switch.json").write_text('{"computer": "PC"}')
 (WIN / "BugOS-Switch" / "Documents" / "cv.txt").write_text("cv")
+os.environ["BUGOS_SCHIJVEN"] = str(WIN)
+w = open_venster(bo)
+title_bar_checks(w, "Switch", 14, ["titlebar_close"])
+w.close()
+os.environ["BUGOS_SCHIJVEN"] = str(SCHIJF)
 
 # U150/U152: Overstap noemt de mappen in je eigen taal; de balk van Back-up loopt één keer van 0 tot 100.
 klopt(bo.mapnaam("Pictures") in ("Afbeeldingen", "Pictures") and bo.deels_uitleg(["Pictures"]).count("Pictures") == 0

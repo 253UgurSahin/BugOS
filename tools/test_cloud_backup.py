@@ -241,6 +241,28 @@ def wacht(venster, tot=15.0) -> None:
 
 
 v = cb.maak_venster()
+# The window's own title bar, as Backup's (design step 11): ≡ at x=8, the name 6 px after it and the Beta chip 8 px
+# after the name, minimize and close flush right, no hairline.
+from PySide6.QtCore import QPoint  # noqa: E402
+
+v.resize(620, 640)
+v.show()
+app.processEvents()
+_bar = v.titlebar
+_tx = _bar.title.mapTo(v, QPoint(0, 0)).x()
+_chip = v.beta.mapTo(v, QPoint(0, 0))
+_last = _bar.window_buttons.buttons()[-1].mapTo(v, QPoint(0, 0))
+klopt(_bar.mapTo(v, QPoint(0, 0)) == QPoint(0, 0) and _bar.width() == v.width() and _bar.height() == 38
+      and not _bar.line, f"window: title bar on top, full width, 38 px, no hairline ({_bar.height()})")
+klopt(_bar.menu_button is v.k_menu and v.k_menu.mapTo(v, QPoint(0, 0)).toTuple() == (8, 6) and _tx == 42,
+      f"window: ≡ at x=8 and the name 6 px after it ({_tx})")
+klopt(v.beta.parentWidget() is _bar.left_zone and _chip.x() == _tx + _bar.title.width() + 8
+      and abs(_chip.y() + v.beta.height() / 2 - 19) <= 1,
+      f"window: the Beta chip 8 px after the name, centred in the bar ({_chip.toTuple()}, name ends at "
+      f"{_tx + _bar.title.width()})")
+klopt([k.objectName() for k in _bar.window_buttons.buttons()] == ["titlebar_min", "titlebar_close"]
+      and (_last.x() + 32, _last.y()) == (v.width() - 6, 6),
+      f"window: minimize and close flush right ({_last.toTuple()})")
 klopt(v.kies_vlak.isVisibleTo(v) and not v.klaar_vlak.isVisibleTo(v), "window: first you choose a cloud")
 v.meld_aan(od)
 wacht(v)
