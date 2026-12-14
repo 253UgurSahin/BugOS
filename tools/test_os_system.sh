@@ -695,6 +695,9 @@ if [ -f /usr/share/wine/wine.inf ]; then
 fi
 rm -f "$TMP/thuis/.local/share/bugos/windows/.update-timestamp"
 nep wine 'exit 0'
+# The logins above turned true black on by default; in the image (where BugOSBlack.colors exists) dark would then
+# give the true-black title bar. These checks are about plain dark: this account turned true black off.
+mkdir -p "$TMP/thuis/.config/bugos" && touch "$TMP/thuis/.config/bugos/zwart-standaard" && rm -f "$TMP/thuis/.config/bugos/zwart"
 # Title bars: light/dark switches the BugOS title bar (Aurorae theme BugOS <-> BugOSDark) and tells KWin, but only
 # when a BugOS title bar is in use. Fake KDE: kwinrc's library and theme in files, gdbus writes a log.
 kopie bugos-theme
