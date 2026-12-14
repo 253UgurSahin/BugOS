@@ -187,13 +187,13 @@ class Blad(QPlainTextEdit):
         self._sleep_cursor: QTextCursor | None = None     # where dragged text would land
         self._getekend_band = QRectF()                    # what is on screen now, to repaint when it goes
         self._getekend_caret = QRectF()
-        self._ime_verbergt = False                        # an input method hides the cursor while it composes
+        self._ime_hides_caret = False                        # an input method hides the cursor while it composes
         self.cursorPositionChanged.connect(self._band_en_caret_bij)
         self.selectionChanged.connect(self._band_en_caret_bij)
         # Scrolling blits the viewport: what we drew moves along, so the rects we remember have to move as well.
-        self.updateRequest.connect(self._getekend_mee)
+        self.updateRequest.connect(self._follow_scroll)
         # The blink time can change while the editor runs (Settings): follow it at once.
-        QGuiApplication.styleHints().cursorFlashTimeChanged.connect(self._knipper_tijd_veranderd)
+        QGuiApplication.styleHints().cursorFlashTimeChanged.connect(self._blink_time_changed)
         if gelezen is not None:
             self.setPlainText(gelezen.tekst)
         self.zet_taal(self.taal)
@@ -394,7 +394,7 @@ class Blad(QPlainTextEdit):
             return self.caret_vlak(self._sleep_cursor)
         kan = self.textInteractionFlags() & (Qt.TextInteractionFlag.TextEditable |
                                             Qt.TextInteractionFlag.TextSelectableByKeyboard)
-        if not (self._caret_aan and kan and self.hasFocus() and self.isEnabled()) or self._ime_verbergt:
+        if not (self._caret_aan and kan and self.hasFocus() and self.isEnabled()) or self._ime_hides_caret:
             return QRectF()
         return self.caret_vlak()
 
@@ -421,7 +421,7 @@ class Blad(QPlainTextEdit):
         self.viewport().update(self._pixels(nu))
         self._getekend_caret = nu
 
-    def _getekend_mee(self, _rect, dy: int) -> None:
+    def _follow_scroll(self, _rect, dy: int) -> None:
         """The viewport scrolled dy pixels down (QPlainTextEdit blits it): the band and the caret on the screen moved
         with it, so the rects we repaint when they go move too. Without this, selecting or a blink after a scroll
         repainted where they were before it and left them standing where they are."""
@@ -434,7 +434,7 @@ class Blad(QPlainTextEdit):
         if dx:                             # horizontal scrolling blits as well, without an updateRequest dy
             self._getekend_caret.translate(-dx if self.isRightToLeft() else dx, 0)
 
-    def _knipper_tijd_veranderd(self, _tijd: int = 0) -> None:
+    def _blink_time_changed(self, _tijd: int = 0) -> None:
         self._caret_aan = True
         self._knipper_start()
         self._caret_bij()
@@ -442,7 +442,7 @@ class Blad(QPlainTextEdit):
     def inputMethodEvent(self, e: QInputMethodEvent) -> None:  # noqa: N802
         # Like Qt's own caret: hidden while an input method composes with a Cursor attribute of length 0; every
         # other event (a later preedit that shows it, the commit) shows it again.
-        self._ime_verbergt = any(a.type == QInputMethodEvent.AttributeType.Cursor and a.length == 0
+        self._ime_hides_caret = any(a.type == QInputMethodEvent.AttributeType.Cursor and a.length == 0
                                  for a in e.attributes())
         super().inputMethodEvent(e)
         self._caret_bij()

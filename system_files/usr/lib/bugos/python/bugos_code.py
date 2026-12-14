@@ -158,7 +158,7 @@ _voeg(Taal("css", "CSS", (".css", ".scss", ".less", ".qss"), blok=("/*", "*/"), 
                    ("attr", r"[\w-]+(?=\s*:(?!:))"), ("num", r"#[0-9a-fA-F]{3,8}\b"),
                    ("num", r"-?\b\d+(?:\.\d+)?(?:px|em|rem|%|vh|vw|s|ms|pt|deg|fr)?\b"), ("fn", r"[\w-]+(?=\()"),
                    ("tag", r"[.#][\w-]+"), ("kw", r"!important")]))
-_voeg(Taal("shell", "Shell-script", (".sh", ".bash", ".zsh", ".ksh", ".bashrc", ".profile", ".env"),
+_voeg(Taal("shell", t("Shell-script", "Shell script"), (".sh", ".bash", ".zsh", ".ksh", ".bashrc", ".profile", ".env"),
            namen=("Makefile", "makefile", "GNUmakefile", "Dockerfile", "Containerfile", ".bashrc", ".bash_profile",
                   ".profile", ".zshrc", "PKGBUILD"),
            commentaar="#", inspring_na="{(",
@@ -179,8 +179,9 @@ _voeg(Taal("yaml", "YAML", (".yaml", ".yml"), commentaar="#", inspring_na=":",
            regels=[("com", r"(?<!\S)#.*"), ("key", r"^\s*(?:-\s+)?[\w./-]+(?=\s*:(?:\s|$))"), ("str", _STR2),
                    ("str", _STR1), ("kw", r"\b(?:true|false|null|yes|no|on|off)\b|^---|^\.\.\."),
                    ("var", r"[&*][\w-]+"), ("num", r"(?<![\w.])-?\d+(?:\.\d+)?\b")]))
-_voeg(Taal("ini", "Instellingen (ini, toml, conf)", (".ini", ".cfg", ".conf", ".toml", ".desktop", ".service",
-                                                       ".properties", ".editorconfig", ".gitconfig", ".rc"),
+_voeg(Taal("ini", t("Instellingen (ini, toml, conf)", "Settings (ini, toml, conf)"),
+           (".ini", ".cfg", ".conf", ".toml", ".desktop", ".service",
+            ".properties", ".editorconfig", ".gitconfig", ".rc"),
            namen=(".gitignore", ".gitattributes", ".npmrc", "kdeglobals"), commentaar="#",
            regels=[("com", r"^\s*[#;].*"), ("kop", r"^\s*\[[^\]\n]*\]"), ("key", r"^\s*[\w.\-/@]+(?=\s*=)"),
                    ("str", _STR2), ("str", _STR1), ("kw", r"\b(?:true|false|yes|no|on|off)\b"),
@@ -188,7 +189,7 @@ _voeg(Taal("ini", "Instellingen (ini, toml, conf)", (".ini", ".cfg", ".conf", ".
 _voeg(Taal("sql", "SQL", (".sql",), commentaar="--", blok=("/*", "*/"), inspring_na="(", hoofdletters=False,
            regels=[("com", r"--.*"), ("blok", r"/\*"), ("str", _STR1), ("str", _STR2), ("kw", _woorden(_SQL_KW)),
                    ("num", _NUM), ("fn", _FN)]))
-_voeg(Taal("subtitels", "Ondertitels (srt)", (".srt", ".vtt"),
+_voeg(Taal("subtitels", t("Ondertitels (srt)", "Subtitles (srt)"), (".srt", ".vtt"),
            regels=[("num", r"^\d+$"), ("com", r"^\d\d:\d\d:\d\d[,.]\d+\s*-->.*$"), ("tag", r"</?\w+>")]))
 _voeg(Taal("csv", "CSV", (".csv", ".tsv"), regels=[("str", _STR2), ("com", r"[,;\t]"),
                                                    ("num", r"(?<![\w.])-?\d+(?:[.,]\d+)?\b")]))
