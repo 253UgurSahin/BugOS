@@ -11,6 +11,9 @@ Wat we nagaan:
   - bugos_webapps in een tijdelijke thuismap: staat / aan / uit / bijwerken, en rare sleutels, adressen en teksten;
   - Mijn apps (bugos_alle_apps): een website als app staat erbij en is te verwijderen;
   - de pagina AI in de Winkel: bovenaan de websites (Installeren, of Verwijderen en Openen), daaronder de AI-apps;
+  - the Google page of the Store: Google's web apps (and Gemini, also on the AI page) as rows with Install, or Remove
+    and Open, like Microsoft 365; below them Chrome and Earth Pro as cards; the Store search finds web apps
+    ('gmail', 'drive', 'docs', 'youtube');
   - op een scherm van 1280 x 800 bij 75, 100, 125 en 150 %, in het Nederlands en het Engels: geen onderwerp van de
     Winkel (en ook 'Mijn apps' niet) schuift opzij, nergens is tekst afgeknipt of een knop te smal (de regels van
     T-FIT in tools/test_native_layout.py, dat de Winkel alleen bij 'Aanbevolen' in het Engels bekijkt).
@@ -159,7 +162,7 @@ def pas() -> int:
             print(f"PAS {staat} {f}", flush=True)
 
     rijen = {v.lijst.sleutel(i): i for i in range(v.lijst.count())}
-    onderwerpen = [c["id"] for c in v.cat["categorieen"]] + ["_mijn"]
+    onderwerpen = [c["id"] for c in v.cat["categorieen"]] + ["_google", "_mijn"]
     for sleutel in onderwerpen:
         if sleutel not in rijen:
             print(f"PAS {sleutel} staat niet in de zijbalk", flush=True)
@@ -175,6 +178,14 @@ def pas() -> int:
             knoppen = ",".join("+".join(b.text() for b in r.acties) for r in web)
             print(f"AI {len(web)} websites, {len(v.kaarten)} kaarten, {v.kolommen} kolommen; knoppen: {knoppen}",
                   flush=True)
+        if sleutel == "_google":
+            web = [r for k in v.lokaal_kaarten for r in k.findChildren(winkel.AppRij)]
+            print(f"GOOGLE {len(web)} websites, {len(v.kaarten)} cards, {v.kolommen} columns", flush=True)
+    # Search results with web apps above the cards (searching 'google' finds the web apps and Chrome, Earth Pro).
+    v.zoek.setText("google")
+    wacht(400)
+    kijk("search:google")
+    print(f"SEARCH {len([r for k in v.lokaal_kaarten for r in k.findChildren(winkel.AppRij)])} websites", flush=True)
     print("KLAAR", flush=True)
     sys.stdout.flush()
     os._exit(0)   # niet wachten op draadjes van de Winkel die nog lopen: die doen er hier niet toe
@@ -304,6 +315,33 @@ klopt(len(WEB_AI) >= 5 and {"chatgpt", "copilot", "gemini"} <= {a["sleutel"] for
       f"webapps.json: minstens vijf websites op de pagina AI, met ChatGPT, Copilot en Gemini ({len(WEB_AI)})")
 klopt(all(a["adres"].startswith("https://") and a["icoon"].startswith(bugos_webapps.VOORVOEGSEL) for a in WEB),
       "webapps.json: alleen https, en elk pictogram een eigen BugOS-tegel (bugos-web-...)")
+# The Google page (the owner, 2026-12): Google's own web apps (groep 'google'), then Gemini, whose own page is AI
+# and which is on the Google page too through 'ook'.
+WEB_GOOGLE = bugos_webapps.lees("google")
+GOOGLE_SLEUTELS = ["gmail", "google-drive", "google-docs", "google-sheets", "google-slides", "google-calendar",
+                   "google-meet", "google-maps", "google-photos", "google-keep", "google-translate", "youtube",
+                   "youtube-music"]
+klopt([a["sleutel"] for a in WEB_GOOGLE] == GOOGLE_SLEUTELS + ["gemini"]
+      and next(a for a in WEB if a["sleutel"] == "gemini")["groep"] == "ai",
+      f"webapps.json: the Google page has Gmail, Drive, Docs ... YouTube Music, and then Gemini (its own page "
+      f"stays AI) ({[a['sleutel'] for a in WEB_GOOGLE]})")
+_hosts = {a["adres"].split("/")[2] for a in WEB_GOOGLE}
+klopt(all(h == "google.com" or h.endswith((".google.com", ".youtube.com")) for h in _hosts)
+      and len({a["adres"] for a in WEB}) == len(WEB),
+      f"webapps.json: every Google web app opens a Google or YouTube address, and no two web apps the same one "
+      f"({sorted(_hosts)})")
+# 'ook' only names pages that exist (a page that nobody shows would hide the website without anyone noticing), and
+# never the website's own page again.
+_paginas = {a["groep"] for a in WEB}
+_ook_fout = [(a["sleutel"], a["ook"]) for a in WEB if set(a["ook"]) - _paginas or a["groep"] in a["ook"]]
+klopt({"ai", "google"} == _paginas and not _ook_fout and len(_ruw) == len(WEB),
+      f"webapps.json: two pages (ai, google); 'ook' only names another page that exists ({_paginas}, {_ook_fout})")
+_zoek_mist = [(w, s_) for w, s_ in (("gmail", "gmail"), ("mail", "gmail"), ("drive", "google-drive"),
+                                    ("docs", "google-docs"), ("youtube", "youtube"), ("muziek", "youtube-music"),
+                                    ("agenda", "google-calendar"), ("vertalen", "google-translate"))
+              if w not in next(a for a in WEB if a["sleutel"] == s_)["woorden"] + [s_]]
+klopt(not _zoek_mist, f"webapps.json: search words for the start menu (gmail, mail, drive, docs, youtube ...) "
+                      f"({_zoek_mist})")
 
 # Elk adres werkt met het echte bugos-webapp. Een nep-browser: geen gekozen browser en geen Flatpak-browser, dus
 # bugos-webapp komt bij 'xdg-open <adres>' uit (en dat schrijven we op). Een adres dat het patroon van bugos-webapp
@@ -357,6 +395,15 @@ _geschreven = {naam for (_map, naam) in _bouwer.namen}
 _mist = sorted({a["icoon"] for a in WEB} - _geschreven)
 klopt(not _mist and all((TMP / "iconen" / "apps/scalable" / f"{a['icoon']}.svg").is_file() for a in WEB),
       f"pictogrammen: voor elke website schrijft tools/icons/apps.py een eigen tegel ({_mist})")
+# Every web app its own tile (no two alike: another colour or other letters), and the theme in system_files is
+# up to date with apps.py (python3 tools/icons/make.py --alleen apps), so the Store and start menu show the tile.
+_tegels = [icoon_apps.WEB.get(a["icoon"]) for a in WEB]
+_thema = ROOT / "system_files/usr/share/icons/BugOS/apps/scalable"
+_oud_thema = [a["icoon"] for a in WEB if not (_thema / f"{a['icoon']}.svg").is_file()
+              or (_thema / f"{a['icoon']}.svg").read_text(encoding="utf-8") != icoon_apps.WEB[a["icoon"]]]
+klopt(len({a["icoon"] for a in WEB}) == len(WEB) and None not in _tegels and len(set(_tegels)) == len(_tegels)
+      and not _oud_thema,
+      f"icons: every web app has its own, different tile, and the BugOS theme in system_files has it ({_oud_thema})")
 
 # ============================================================================== bugos_webapps: aan, uit, bij ===
 APPMAP = THUIS / ".local" / "share" / "applications"
@@ -408,13 +455,17 @@ _lijst.write_text(json.dumps({"apps": [
     dict(_goed, sleutel="leeg", en=""),
     dict(_goed, sleutel="ander", groep="iets-anders"),
     dict(_goed, sleutel="woord", woorden=["ok", "niet;goed", 3]),
+    dict(_goed, sleutel="ook", groep="iets-anders", ook=["ai", "niet goed", 3]),
+    dict(_goed, sleutel="ook-raar", groep="iets-anders", ook="ai"),
     "geen dict",
 ]}), encoding="utf-8")
 _proef = bugos_webapps.lees(bestand=_lijst)
-klopt([a["sleutel"] for a in _proef] == ["goed", "ander", "woord"]
-      and [a["sleutel"] for a in bugos_webapps.lees("ai", bestand=_lijst)] == ["goed", "woord"]
-      and _proef[2]["woorden"] == ["ok"],
-      f"bugos_webapps.lees: rare regels tellen niet mee, dubbele sleutels één keer, per groep ({_proef})")
+klopt([a["sleutel"] for a in _proef] == ["goed", "ander", "woord", "ook", "ook-raar"]
+      and [a["sleutel"] for a in bugos_webapps.lees("ai", bestand=_lijst)] == ["goed", "woord", "ook"]
+      and _proef[2]["woorden"] == ["ok"] and _proef[3]["ook"] == ["ai"] and _proef[4]["ook"] == []
+      and [a["sleutel"] for a in bugos_webapps.lees("iets-anders", bestand=_lijst)] == ["ander", "ook", "ook-raar"],
+      f"bugos_webapps.lees: rare regels tellen niet mee, dubbele sleutels één keer, per groep, and 'ook' puts a "
+      f"website on an extra page after that page's own ones (an odd 'ook' only drops out) ({_proef})")
 _lijst.write_text("{kapot", encoding="utf-8")
 klopt(bugos_webapps.lees(bestand=_lijst) == [] and bugos_webapps.lees(bestand=TMP / "bestaat-niet.json") == [],
       "bugos_webapps.lees: een kapot of ontbrekend bestand is een lege lijst (geen fout)")
@@ -472,11 +523,11 @@ w.activateWindow()
 QTest.qWaitForWindowActive(w, 2000)
 _rijen = {w.lijst.sleutel(i): i for i in range(w.lijst.count())}
 # Step 10 design: the sidebar is Explore, Games, Windows programs, Android apps, AI apps, Microsoft 365, My apps.
-# Drivers (2026-12) comes after Microsoft 365.
+# Drivers (2026-12) comes after Microsoft 365; Google (2026-12) right after Microsoft 365.
 klopt([w.lijst.sleutel(i) for i in range(w.lijst.count()) if not w.lijst.item(i).isHidden()]
-      == ["aanbevolen", "gamen", "_windows", "_android", "ai", "_m365", "_drivers", "_mijn"]
+      == ["aanbevolen", "gamen", "_windows", "_android", "ai", "_m365", "_google", "_drivers", "_mijn"]
       and w.lijst.item(_rijen["ai"]).text() == "AI-apps",
-      "Store: the sidebar follows the step 10 design, with 'AI-apps'")
+      "Store: the sidebar follows the step 10 design, with 'AI-apps', and 'Google' right after Microsoft 365")
 
 
 def web_rijen() -> list:
@@ -571,6 +622,116 @@ w.zoek.setText("chatgpt")
 even()
 klopt("ai.jan.Jan" in [k.app["id"] for k in w.kaarten], "zoeken: 'chatgpt' vindt Jan, de AI-assistent op je eigen pc")
 w.zoek.setText("")
+
+# ======================================================================================== the Google page ===
+klopt(w.lijst.item(_rijen["_google"]).text() == "Google"
+      and w.lijst.item(_rijen["_google"]).data(winkel.Qt.ItemDataRole.UserRole) == "_google",
+      "Google page: an entry 'Google' in the sidebar")
+
+
+def google_rij(sleutel: str):
+    return w._web_rijen.get(sleutel)
+
+
+w.lijst.setCurrentRow(_rijen["_google"])
+even()
+_google_ids = [a["id"] for a in APPS if a["id"].startswith("com.google.")]
+_houder = w.lokaal_kaarten[0] if w.lokaal_kaarten else None
+_plek_houder = w.raster.getItemPosition(w.raster.indexOf(_houder)) if _houder is not None else None
+_eerste = w.raster.getItemPosition(w.raster.indexOf(w.kaarten[0])) if w.kaarten else None
+_koppen = [lab.text() for lab in (_houder.findChildren(QLabel) if _houder is not None else [])
+           if lab.property("rol") == "kop3"]
+klopt(w.kop.text() == "Google" and [r.titel.text() for r in web_rijen()] == [a["naam"] for a in WEB_GOOGLE]
+      and list(w._web_rijen) == [a["sleutel"] for a in WEB_GOOGLE]
+      and all([b.text() for b in r.acties] == ["Installeren"] for r in web_rijen())
+      and _koppen == ["Apps van Google op het web", "Apps van Google voor op je computer"],
+      f"Google page: Google's web apps (and Gemini) as rows with Install, under a heading ({_koppen})")
+klopt(sorted(_google_ids) == ["com.google.Chrome", "com.google.EarthPro"]
+      and [k.app["id"] for k in w.kaarten] == _google_ids and all(type(k) is winkel.AppKaart for k in w.kaarten)
+      and len(w.lokaal_kaarten) == 1 and _plek_houder == (0, 0, 1, w.kolommen) and _eerste is not None
+      and _eerste[0] == 1,
+      f"Google page: below the web apps Chrome and Earth Pro as normal cards, from the row under them "
+      f"({[k.app['id'] for k in w.kaarten]}, {_plek_houder}, {_eerste})")
+_gmail = next(a for a in WEB_GOOGLE if a["sleutel"] == "gmail")
+google_rij("gmail").acties[0].click()
+even()
+_r = google_rij("gmail")
+_starter = APPMAP / "bugos-web-gmail.desktop"
+klopt(bugos_webapps.staat("gmail") and [b.text() for b in _r.acties] == ["Verwijderen", "Openen"]
+      and w.kop.text() == "Google" and w.melding.soort == "goed" and "Gmail" in w.melding.tekst.text()
+      and "Exec=bugos-webapp https://mail.google.com/\n" in _starter.read_text(encoding="utf-8")
+      and "Icon=bugos-web-gmail\n" in _starter.read_text(encoding="utf-8")
+      and "mail;" in _starter.read_text(encoding="utf-8")
+      and any(a["soort"] == "web" and a["sleutel"] == "gmail" for a in w.lokaal),
+      f"Google page: Install puts Gmail in your start menu (its own tile, search word 'mail'); then Remove and "
+      f"Open ({w.melding.tekst.text()!r})")
+klopt(w.focusWidget() is _r.acties[-1],
+      f"Google page: after Install the focus is on Open of the same row ({w.focusWidget()!r})")
+gestart.clear()
+_r.acties[1].click()
+klopt(gestart == [("bugos-webapp", _gmail["adres"])], f"Google page: Open starts Gmail with bugos-webapp ({gestart})")
+google_rij("gmail").acties[0].click()
+even()
+klopt(not bugos_webapps.staat("gmail") and [b.text() for b in google_rij("gmail").acties] == ["Installeren"]
+      and "uit je startmenu" in w.melding.tekst.text() and not any(a["soort"] == "web" for a in w.lokaal),
+      "Google page: Remove takes Gmail out of your start menu (no question: Install puts it back)")
+# Gemini is on both pages: one starter, so installed on the Google page it is installed on the AI page too.
+google_rij("gemini").acties[0].click()
+even()
+w.lijst.setCurrentRow(_rijen["ai"])
+even()
+klopt(bugos_webapps.staat("gemini") and [b.text() for b in rij("gemini").acties] == ["Verwijderen", "Openen"],
+      "Google page: Gemini installed there is installed on the AI page too (the same starter)")
+rij("gemini").acties[0].click()
+even()
+klopt(not bugos_webapps.staat("gemini"), "AI page: removing Gemini there works as before")
+
+
+# The Store search finds web apps: as rows above the cards, with the same buttons.
+def zoek_web(zoek: str) -> list[str]:
+    w.zoek.setText(zoek)
+    even()
+    return list(w._web_rijen)
+
+
+_gevonden = {z: zoek_web(z) for z in ("gmail", "drive", "docs", "youtube", "agenda", "chatgpt")}
+klopt(_gevonden["gmail"] == ["gmail"] and _gevonden["drive"] == ["google-drive"]
+      and _gevonden["docs"] == ["google-docs"] and _gevonden["youtube"] == ["youtube", "youtube-music"]
+      and _gevonden["agenda"] == ["google-calendar"] and _gevonden["chatgpt"] == ["chatgpt"],
+      f"search: 'gmail', 'drive', 'docs', 'youtube', 'agenda' and 'chatgpt' find their web apps ({_gevonden})")
+zoek_web("google")
+_houder = w.lokaal_kaarten[0] if w.lokaal_kaarten else None
+_plek_houder = w.raster.getItemPosition(w.raster.indexOf(_houder)) if _houder is not None else None
+_kaart_rijen = {w.raster.getItemPosition(w.raster.indexOf(k))[0] for k in w.kaarten}
+klopt(set(GOOGLE_SLEUTELS + ["gemini"]) <= set(w._web_rijen) and _plek_houder == (0, 0, 1, w.kolommen)
+      and {"com.google.Chrome", "com.google.EarthPro"} <= {k.app["id"] for k in w.kaarten}
+      and min(_kaart_rijen, default=0) == 1,
+      f"search 'google': the web apps on top, the apps (Chrome, Earth Pro) as cards below them ({_plek_houder}, "
+      f"{sorted(_kaart_rijen)})")
+zoek_web("gmail")
+w._web_rijen["gmail"].acties[0].click()
+even()
+klopt(bugos_webapps.staat("gmail") and w.zoek.text() == "gmail"
+      and [b.text() for b in w._web_rijen["gmail"].acties] == ["Verwijderen", "Openen"]
+      and w.focusWidget() is w._web_rijen["gmail"].acties[-1],
+      "search: Install on a web app in the results works there, and you stay in the results")
+# 'drive': only the web app Google Drive matches (no app in store.json). With the list of Flathub here but nothing
+# in it either: the Store found Google Drive itself, so no 'Nothing found'.
+zoek_web("drive")
+_echt_flathub, _echt_zoek_flathub = w.flathub, winkel.zoek_flathub
+w.flathub = {"apps": [{"id": "org.example.Iets"}]}
+winkel.zoek_flathub = lambda *a, **k: []
+w.melding.zet("")
+w.meer_timer.stop()
+w.zoek_meer()
+w.flathub, winkel.zoek_flathub = _echt_flathub, _echt_zoek_flathub
+klopt(not w.kaarten and list(w._web_rijen) == ["google-drive"] and "Niets gevonden" not in w.melding.tekst.text()
+      and w._niets_voor != "drive",
+      f"search: a search that only finds a web app never says 'Nothing found' ({w.melding.tekst.text()!r})")
+bugos_webapps.uit("gmail")
+klopt(zoek_web("qqqgeenapp") == [] and not [k for k in w.lokaal_kaarten if k.findChildren(winkel.AppRij)],
+      "search: no web app matches, no web apps block")
+w.zoek.setText("")
 w.close()
 
 # ======================================================== past alles op 1280 x 800, 75-150 %, Nederlands en Engels ===
@@ -581,6 +742,12 @@ for _taal in TALEN:
         _ai = next((r for r in _regels if r.startswith("AI ")), "")
         # Op de pagina AI: alle websites (ChatGPT en Claude met Verwijderen+Openen, de rest Installeren) en alle apps.
         _verwacht = f"AI {len(WEB_AI)} websites, {len(_ai_ids)} kaarten"
+        _google = next((r for r in _regels if r.startswith("GOOGLE ")), "")
+        _zoek = next((r for r in _regels if r.startswith("SEARCH ")), "")
+        klopt(_google.startswith(f"GOOGLE {len(WEB_GOOGLE)} websites, 2 cards")
+              and _zoek == f"SEARCH {len([a for a in WEB if winkel.past_web(a, 'google')])} websites",
+              f"{int(float(_schaal) * 100)} %, {_taal[:2]}: the Google page is complete, and search shows web apps "
+              f"({_google[7:] or '-'}; {_zoek[7:] or '-'})")
         klopt(not _pas and _ai.startswith(_verwacht) and "KLAAR" in _regels,
               f"{int(float(_schaal) * 100)} %, {_taal[:2]}: elk onderwerp en Mijn apps past op 1280 x 800 (niets "
               f"schuift opzij of is afgeknipt), en de pagina AI is compleet ({_ai[3:] or '-'}) {_pas[:4]}")

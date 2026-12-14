@@ -1,4 +1,5 @@
 """BugOS: websites als app in je startmenu (web-apps), zoals ChatGPT en Copilot op de pagina AI van de Winkel.
+(Also the Google page of the Store: Gmail, Google Drive, YouTube ...)
 
 Een web-app is alleen een starter in je eigen startmenu: ~/.local/share/applications/bugos-web-<sleutel>.desktop.
 Die opent de website met bugos-webapp, in een eigen venster van je browser zonder adresbalk (net als Microsoft 365
@@ -60,10 +61,13 @@ def _past(patroon: re.Pattern, waarde) -> str:
 
 def lees(groep: str | None = None, bestand: Path | None = None) -> list[dict]:
     """De websites uit webapps.json die de controle doorkomen, in de volgorde van het bestand:
-    [{'sleutel', 'naam', 'adres', 'icoon', 'groep', 'nl', 'en', 'woorden'}].
+    [{'sleutel', 'naam', 'adres', 'icoon', 'groep', 'ook', 'nl', 'en', 'woorden'}].
 
-    groep: alleen die groep (bijvoorbeeld 'ai', de pagina in de Winkel). Een kapot of ontbrekend bestand geeft een
-    lege lijst: de Winkel laat dan gewoon geen websites zien, in plaats van niet te openen. Een regel met één
+    groep: alleen die groep (bijvoorbeeld 'ai', de pagina in de Winkel). A website can also be on more pages than
+    its own: 'ook' is an optional list of extra groups (Google Gemini: groep 'ai', ook ['google']). With a groep,
+    first the websites whose own groep it is, then those that list it in 'ook' (each part in file order).
+
+    Een kapot of ontbrekend bestand geeft een lege lijst: de Winkel laat dan gewoon geen websites zien, in plaats van niet te openen. Een regel met één
     ongeldig veld telt helemaal niet mee (half is erger dan niets), en van twee regels met dezelfde sleutel telt
     alleen de eerste (anders zouden twee knoppen dezelfde starter beheren)."""
     try:
@@ -72,11 +76,13 @@ def lees(groep: str | None = None, bestand: Path | None = None) -> list[dict]:
         return []
     regels = data.get("apps") if isinstance(data, dict) else None
     uit: list[dict] = []
+    erbij: list[dict] = []   # websites on this page through 'ook': after the page's own ones
     gezien: set[str] = set()
     for r in regels if isinstance(regels, list) else []:
         if not isinstance(r, dict):
             continue
         woorden = r.get("woorden")
+        ook = r.get("ook")
         app = {
             "sleutel": _past(SLEUTEL, r.get("sleutel")),
             "naam": _tekst(r.get("naam"), 60),
@@ -87,13 +93,17 @@ def lees(groep: str | None = None, bestand: Path | None = None) -> list[dict]:
             "en": _tekst(r.get("en")),
             # Zoekwoorden zijn een extraatje: een raar woord valt weg, de website blijft.
             "woorden": [w for w in woorden if _past(WOORD, w)] if isinstance(woorden, list) else [],
+            # Extra pages are an extra as well: an odd name drops out, the website stays (on its own page).
+            "ook": [g for g in ook if _past(WOORD, g)] if isinstance(ook, list) else [],
         }
         if not all(app[k] for k in ("sleutel", "naam", "adres", "icoon", "nl", "en")) or app["sleutel"] in gezien:
             continue
         gezien.add(app["sleutel"])
         if groep is None or app["groep"] == groep:
             uit.append(app)
-    return uit
+        elif groep in app["ook"]:
+            erbij.append(app)
+    return uit + erbij
 
 
 def zoek(sleutel: str) -> dict | None:

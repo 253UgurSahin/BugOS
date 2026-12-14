@@ -120,6 +120,13 @@ def past(app: dict, zoek: str) -> bool:
     return all(w in hooi for w in zoeksleutel(zoek).split())   # (U268)
 
 
+def past_web(app: dict, zoek: str) -> bool:
+    """Does a web app from webapps.json (bugos_webapps.lees) match the search? Like past(): every word of the
+    search somewhere in its name, both lines of text, its key or its search words (gmail, drive, youtube ...)."""
+    hooi = zoeksleutel(" ".join([app["naam"], app["nl"], app["en"], app["sleutel"], *app["woorden"]]))
+    return all(w in hooi for w in zoeksleutel(zoek).split())
+
+
 def systeem_ids() -> dict[str, Path]:
     """Elk programma dat in BugOS zelf zit (een .desktop-bestand, geen Flatpak): id in kleine letters -> bestand.
     Die biedt de Winkel nooit nog eens aan van Flathub (Dolphin, Kate, Konsole...): dan kwam er een tweede KDE-
@@ -2814,6 +2821,8 @@ class Winkel(Venster):
         self.lijst.voeg_toe("lijn:telefoon", t("Android-apps", "Android apps"), "_android")
         onderwerp("ai", t("AI-apps", "AI apps"))
         self.lijst.voeg_toe("lijn:document", "Microsoft 365", "_m365")
+        # Google (the owner, 2026-12): Gmail, Drive, Docs, YouTube ... as web apps, and Chrome and Earth Pro.
+        self.lijst.voeg_toe("lijn:wereld", "Google", "_google")
         self.lijst.voeg_toe("lijn:videokaart", t("Stuurprogramma's", "Drivers"), "_drivers")
         # 'Mijn apps' altijd: alle apps op de computer (2026-11, wens van de eigenaar): de Flatpaks, wat je verder
         # installeerde (AppImage, Windows, Android, Microsoft 365) en wat bij BugOS hoort (zonder Verwijderen).
@@ -3176,7 +3185,9 @@ class Winkel(Venster):
             self.meer_blok.hide()
             self.meer_hint.hide()
             return
-        picks = len(self.kaarten)
+        # What the Store itself found: the cards, and the web apps above them (a search for 'drive' found something,
+        # so no 'Nothing found').
+        picks = len(self.kaarten) + len(getattr(self, "_web_rijen", {}))
         self.meer_blok.show()
         resultaten: list[dict] = []
         if self.flathub is None:
@@ -3707,9 +3718,17 @@ class Winkel(Venster):
         self.lijst.blockSignals(False)
         self.held.setVisible(not zoek and cat_id == "aanbevolen")
         self.soorten_blok.setVisible(not zoek and cat_id == "aanbevolen")
+        # The rows of web apps on this page, by key (pagina_ai, pagina_google, search): after Install or Remove the
+        # focus goes back to the same row (web_wissel).
+        self._web_rijen: dict[str, AppRij] = {}
+        eerste_rij = 0   # the first grid row for the cards (1 when a holder with web apps sits above them)
         if zoek:
             apps = [a for a in self.cat["apps"] if past(a, zoek)]
             self.kop.setText(t(f"Zoeken: {zoek}", f"Search: {zoek}"))
+            # Web apps that match (Gmail, YouTube, ChatGPT ...): as rows above the cards, with the same buttons as
+            # on their own page. They are not in store.json, so without this, searching 'gmail' found nothing.
+            if self.zoek_web(zoek):
+                eerste_rij = 1
         elif cat_id == "_mijn":
             self.kop.setText(t("Mijn apps", "My apps"))
             # Alleen de Flatpak-apps: elke app hier heeft een werkende knop 'Verwijderen'. Een programma dat in BugOS
@@ -3730,6 +3749,12 @@ class Winkel(Venster):
                               "_wachtrij": t("Downloads", "Downloads")}[cat_id])
             # De pagina zet zijn apps zelf neer, als lijst (AppRij, LokaleRij): geen losse kaarten eronder.
             self.extra_pagina(cat_id)
+        elif cat_id == "_google":
+            # Google (the owner, 2026-12): at the top the Google web apps as rows (like Microsoft 365), below them
+            # Google's desktop apps from store.json as normal cards. Like pagina_ai, pagina_google places both.
+            apps = []
+            self.kop.setText("Google")
+            self.pagina_google()
         elif cat_id == "ai":
             # AI (wens van de eigenaar, 2026-11): bovenaan 'AI op het web' (websites als app, als regels zoals bij
             # Microsoft 365), daaronder de AI-apps van Flathub als gewone kaarten. pagina_ai zet ze allebei neer:
@@ -3748,7 +3773,7 @@ class Winkel(Venster):
             # Een app uit Flathub's lijst (in 'Mijn apps') heeft de velden van de index, geen 'cat'.
             kaart = FlathubKaart(app, self) if "cat" not in app else AppKaart(app, self)
             self.kaarten.append(kaart)
-            self.raster.addWidget(kaart, i // self.kolommen, i % self.kolommen)
+            self.raster.addWidget(kaart, eerste_rij + i // self.kolommen, i % self.kolommen)
         # Onder de Flatpaks: de rest (eerst wat je zelf installeerde, dan wat bij BugOS hoort, elk met een kopje).
         rij_nu = (len(apps) + self.kolommen - 1) // self.kolommen + len(self.lokaal_kaarten)
         vorige_groep = None
@@ -4925,22 +4950,8 @@ class Winkel(Venster):
         (zoals bij extra_pagina): de volgende toon() ruimt hem op, en de rij-telling van toon() klopt (één houder is
         één rij). De kaarten gaan in self.kaarten, zoals altijd: dan ververst ververs_alles() ze tijdens het
         installeren ('Bezig… 45%'), en kiest resizeEvent het aantal kolommen naar hun breedte."""
-        import bugos_webapps
-        if not getattr(self, "_web_bijgewerkt", False):
-            # Eén keer per keer dat de Winkel opent: starters van een oudere BugOS bijwerken (een nieuw adres of
-            # pictogram uit webapps.json). Alleen die er al zijn; een website die je weghaalde, komt niet terug.
-            self._web_bijgewerkt = True
-            try:
-                bugos_webapps.bijwerken()
-            except OSError:
-                pass   # dan blijft de oude starter gewoon staan (die werkt nog)
-        houder = QWidget()
-        lay = QVBoxLayout(houder)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(10)
-        # De regels per sleutel onthouden: na Installeren of Verwijderen komt de focus weer op dezelfde regel.
-        self._web_rijen: dict[str, AppRij] = {}
-        websites = bugos_webapps.lees("ai")
+        houder, lay = self.web_houder()
+        websites = self.web_lees("ai")
         if websites:
             lay.addWidget(label(t("AI op het web", "AI on the web"), "kop3"))
             lay.addWidget(label(t("Websites met AI, als app in je startmenu: elk in een eigen venster. Je logt in op "
@@ -4948,12 +4959,7 @@ class Winkel(Venster):
                                   "AI websites as apps in your start menu, each in its own window. You sign in on "
                                   "the website itself. What you type there goes to the company behind the website."),
                                 "klein"))
-            groep = Groep()
-            groep.lay.setContentsMargins(4, 4, 4, 4)   # zoals Pagina.kaart() (bugos_shell) en Microsoft 365
-            for app in websites:
-                self._web_rijen[app["sleutel"]] = rij_ = self.web_rij(app)
-                groep.voeg(rij_)
-            lay.addWidget(groep)
+            lay.addWidget(self.web_groep(websites))
             lay.addSpacing(8)
         apps = [a for a in self.cat["apps"] if "ai" in a["cat"]]
         if apps:
@@ -4968,6 +4974,88 @@ class Winkel(Venster):
             kaart = AppKaart(app, self)
             self.kaarten.append(kaart)
             self.raster.addWidget(kaart, 1 + i // self.kolommen, i % self.kolommen)
+
+    def web_bijwerken(self) -> None:
+        """Once each time the Store opens: bring the starters of an older BugOS up to date (a new address or icon
+        from webapps.json). Only those that exist; a website you removed never comes back."""
+        if getattr(self, "_web_bijgewerkt", False):
+            return
+        self._web_bijgewerkt = True
+        import bugos_webapps
+        try:
+            bugos_webapps.bijwerken()
+        except OSError:
+            pass   # then the old starter simply stays (it still works)
+
+    def web_lees(self, groep: str | None = None) -> list[dict]:
+        """The web apps of one Store page (webapps.json, bugos_webapps.lees), after web_bijwerken."""
+        import bugos_webapps
+        self.web_bijwerken()
+        return bugos_webapps.lees(groep)
+
+    def web_houder(self) -> tuple[QWidget, QVBoxLayout]:
+        """The holder for web apps at the top of a page or of the search results: one widget on grid row 0 across
+        all columns, so the cards can go below it (from row 1). See pagina_ai for why."""
+        houder = QWidget()
+        lay = QVBoxLayout(houder)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
+        return houder, lay
+
+    def web_groep(self, websites: list[dict]) -> Groep:
+        """The web apps as rows in one card (Groep), like Microsoft 365. Each row is remembered by key in
+        _web_rijen: after Install or Remove the focus goes back to the same row (web_wissel)."""
+        groep = Groep()
+        groep.lay.setContentsMargins(4, 4, 4, 4)   # like Pagina.kaart() (bugos_shell) and Microsoft 365
+        for app in websites:
+            self._web_rijen[app["sleutel"]] = rij_ = self.web_rij(app)
+            groep.voeg(rij_)
+        return groep
+
+    def zoek_web(self, zoek: str) -> int:
+        """Search results: the web apps that match (name, line of text, key and search words from webapps.json) as
+        rows in a holder at the top, above the cards. Returns how many there are (0: no holder)."""
+        websites = [a for a in self.web_lees() if past_web(a, zoek)]
+        if not websites:
+            return 0
+        houder, lay = self.web_houder()
+        lay.addWidget(label(t("Web-apps", "Web apps"), "kop3"))
+        lay.addWidget(self.web_groep(websites))
+        lay.addSpacing(8)
+        self.lokaal_kaarten.append(houder)
+        self.raster.addWidget(houder, 0, 0, 1, max(1, self.kolommen))
+        return len(websites)
+
+    def pagina_google(self) -> None:
+        """The Google page (the owner, 2026-12: 'a Google tab in the Store'). In the style of Microsoft 365: a short
+        card on what it is, then Google's web apps as rows (webapps.json, groep 'google', and Gemini from the AI
+        page through 'ook'), each with Install, or Remove and Open. Below that Google's desktop apps from store.json
+        (Chrome, Earth Pro: every app id that starts with com.google.) as normal cards.
+
+        Built like pagina_ai: the text and the rows in one holder on row 0, the cards from row 1."""
+        houder, lay = self.web_houder()
+        lay.setSpacing(14)   # like extra_pagina (Microsoft 365)
+        lay.addWidget(self.uitleg_kaart(t(
+            "De apps van Google, zoals Gmail, Drive en YouTube. Wat je installeert, staat in je startmenu en opent in "
+            "een eigen venster. Je logt in met je Google-account.",
+            "Google's apps, like Gmail, Drive and YouTube. What you install is in your start menu and opens in its "
+            "own window. You sign in with your Google account."), []))
+        self.lijst_groep(lay, t("Apps van Google op het web", "Google apps on the web"),
+                         [self.web_rij_onthouden(a) for a in self.web_lees("google")])
+        apps = [a for a in self.cat["apps"] if a["id"].startswith("com.google.")]
+        if apps:
+            lay.addWidget(label(t("Apps van Google voor op je computer", "Google apps for your computer"), "kop3"))
+        self.lokaal_kaarten.append(houder)
+        self.raster.addWidget(houder, 0, 0, 1, max(1, self.kolommen))
+        for i, app in enumerate(apps):
+            kaart = AppKaart(app, self)
+            self.kaarten.append(kaart)
+            self.raster.addWidget(kaart, 1 + i // self.kolommen, i % self.kolommen)
+
+    def web_rij_onthouden(self, app: dict) -> AppRij:
+        """web_rij, and remember the row by key (see web_groep), for a list that lijst_groep builds."""
+        self._web_rijen[app["sleutel"]] = rij_ = self.web_rij(app)
+        return rij_
 
     def web_rij(self, app: dict) -> AppRij:
         """Eén website als regel. Staat hij al in je startmenu: Verwijderen en Openen, anders: Installeren. Openen

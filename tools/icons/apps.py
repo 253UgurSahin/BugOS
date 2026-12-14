@@ -486,6 +486,35 @@ WEB = {
     "bugos-web-lechat": web_tegel("#FFCB52", "#F2A20C", "M", inkt="#1C1D21"),
     # Duck.ai van DuckDuckGo: oranjerood, D.
     "bugos-web-duckai": web_tegel("#EE6A42", "#C8461F", "D"),
+    # The Google page of the Store (groep 'google' in webapps.json). Two letters each, so no two tiles read alike
+    # (a single 'G' is Gemini, a single 'M' would be Mail, Meet and Maps at once). Each its own colour, picked from
+    # around the colour wheel so they stay apart, and loosely suiting the product; never the product's logo.
+    # Gmail: rose, 'Gm'.
+    "bugos-web-gmail": web_tegel("#E35D6A", "#B83346", "Gm", grootte=20),
+    # Google Drive: dark teal, 'Dr'.
+    "bugos-web-google-drive": web_tegel("#2E8FA3", "#16606F", "Dr", grootte=20),
+    # Google Docs: navy blue (darker than Gemini), 'Do'.
+    "bugos-web-google-docs": web_tegel("#3561C9", "#1C3A8F", "Do", grootte=20),
+    # Google Sheets: green, 'Sh'.
+    "bugos-web-google-sheets": web_tegel("#34B36A", "#1A7F45", "Sh", grootte=20),
+    # Google Slides: orange with dark letters (white is hard to read on orange), 'Sl'.
+    "bugos-web-google-slides": web_tegel("#FFA726", "#E07B00", "Sl", grootte=20, inkt="#1C1D21"),
+    # Google Calendar: sky blue, 'Ca'.
+    "bugos-web-google-calendar": web_tegel("#42A5F5", "#1976D2", "Ca", grootte=20),
+    # Google Meet: turquoise, 'Me'.
+    "bugos-web-google-meet": web_tegel("#22B8CF", "#0B8599", "Me", grootte=20),
+    # Google Maps: lime green (land on a map), 'Ma'.
+    "bugos-web-google-maps": web_tegel("#7CB342", "#4E8A1E", "Ma", grootte=20),
+    # Google Photos: orchid, 'Ph'.
+    "bugos-web-google-photos": web_tegel("#D660B8", "#A63490", "Ph", grootte=20),
+    # Google Keep: lemon with dark letters (like a sticky note), 'Ke'.
+    "bugos-web-google-keep": web_tegel("#FFE066", "#F5C518", "Ke", grootte=20, inkt="#1C1D21"),
+    # Google Translate: indigo, 'Tr'.
+    "bugos-web-google-translate": web_tegel("#6874E8", "#3F4BC4", "Tr", grootte=20),
+    # YouTube: red, 'YT'.
+    "bugos-web-youtube": web_tegel("#F2463D", "#C21A12", "YT", grootte=19),
+    # YouTube Music: wine red, 'YM' (the same family as YouTube, darker).
+    "bugos-web-youtube-music": web_tegel("#C2306B", "#8C1748", "YM", grootte=18),
 }
 # ------------------------------------------------ the approved glyphs (redesign 2026-12) ---
 # Step 4 of the design round: a main line in ink and one accent line in red per app. These replace the older glyphs
