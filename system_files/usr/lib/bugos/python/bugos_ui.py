@@ -275,7 +275,9 @@ QLabel[rol="rij"] {{ font-size: 14px; font-weight: 500; }}
 QLabel[rol="sub"] {{ color: {k['tekst2']}; font-size: 13px; }}
 QLabel[rol="klein"] {{ color: {k['tekst2']}; font-size: 12px; }}
 QLabel[rol="sectie"] {{ color: {k['tekst2']}; font-size: 12px; font-weight: 600; }}
-QLabel[rol="appnaam"] {{ font-family: "{DISPLAY}"; font-size: 16px; font-weight: 600; letter-spacing: -0.2px; }}
+/* The app's name at the top left, after the ≡ menu: the same in every app
+   (Venster, the quiet pattern, the media apps). */
+QLabel[rol="appnaam"], QLabel#appnaam_klein {{ font-family: "{DISPLAY}"; font-size: 16px; font-weight: 600; letter-spacing: -0.2px; }}
 
 QFrame[kaart="true"] {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 12px; }}
 QFrame[kaart="accent"] {{ background: {k['accent_zacht']}; border: 1px solid {k['accent_lijn']}; border-radius: 12px; }}
@@ -285,12 +287,12 @@ QPushButton {{ background: {k['knop']}; color: {k['tekst']}; border: 1px solid t
   padding: 6px 16px; font-size: 13px; font-weight: 600; }}
 QPushButton:hover {{ background: {k['knop_hover']}; }}
 QPushButton:pressed {{ background: {k['knop_druk']}; }}
-QPushButton:focus {{ border: 2px solid {k['accent']}; padding: 5px 15px; }}
+QPushButton[ring="true"] {{ border: 2px solid {k['accent']}; padding: 5px 15px; }}
 QPushButton:disabled {{ color: {k['tekst3']}; }}
 QPushButton[soort="hoofd"] {{ background: {k['knop_hoofd']}; color: {k['accent_tekst']}; }}
 QPushButton[soort="hoofd"]:hover {{ background: {k['knop_hoofd_hover']}; }}
 QPushButton[soort="hoofd"]:pressed {{ background: {k['knop_hoofd_druk']}; }}
-QPushButton[soort="hoofd"]:focus {{ border: 2px solid transparent; }}
+QPushButton[soort="hoofd"][ring="true"] {{ border: 2px solid transparent; }}
 QPushButton[soort="hoofd"]:disabled {{ background: {k['knop']}; color: {k['tekst3']}; }}
 QPushButton[soort="stil"] {{ background: transparent; color: {k['tekst2']}; }}
 QPushButton[soort="stil"]:hover {{ background: {k['knop']}; color: {k['tekst']}; }}
@@ -298,19 +300,19 @@ QPushButton[soort="stil"]:pressed {{ background: {k['knop_hover']}; color: {k['t
 QPushButton[soort="rand"] {{ background: transparent; border: 1px solid {k['rand_sterk']}; }}
 QPushButton[soort="rand"]:hover {{ background: {k['knop']}; }}
 QPushButton[soort="rand"]:pressed {{ background: {k['knop_hover']}; }}
-QPushButton[soort="rand"]:focus {{ border: 2px solid {k['accent']}; padding: 5px 15px; }}
+QPushButton[soort="rand"][ring="true"] {{ border: 2px solid {k['accent']}; padding: 5px 15px; }}
 QPushButton[groot="true"] {{ padding: 10px 22px; font-size: 14px; border-radius: 20px; }}
-QPushButton[groot="true"]:focus {{ padding: 9px 21px; }}
+QPushButton[groot="true"][ring="true"] {{ padding: 9px 21px; }}
 QPushButton[klein="true"] {{ padding: 4px 8px; }}
-QPushButton[klein="true"]:focus {{ padding: 3px 7px; }}
+QPushButton[klein="true"][ring="true"] {{ padding: 3px 7px; }}
 
 QPushButton#tegel {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 12px; padding: 0; text-align: left; }}
 QPushButton#tegel:hover {{ background: {k['vlak_hover']}; border: 1px solid {k['rand_sterk']}; }}
 QPushButton#tegel:pressed {{ background: {k['knop']}; border: 1px solid {k['rand_sterk']}; }}
-QPushButton#tegel:focus {{ border: 2px solid {k['accent']}; }}
+QPushButton#tegel[ring="true"] {{ border: 2px solid {k['accent']}; }}
 QPushButton#keuze {{ background: {k['vlak']}; border: 2px solid {k['rand']}; border-radius: 12px; padding: 0; text-align: left; }}
 QPushButton#keuze:hover {{ border: 2px solid {k['rand_sterk']}; }}
-QPushButton#keuze:focus {{ border: 2px dashed {k['accent']}; }}
+QPushButton#keuze[ring="true"] {{ border: 2px dashed {k['accent']}; }}
 QPushButton#keuze:checked {{ border: 2px solid {k['accent']}; background: {k['vlak']}; }}
 
 QLineEdit {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 8px; padding: 6px 10px;
@@ -318,7 +320,7 @@ QLineEdit {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radi
 QLineEdit:focus {{ border: 2px solid {k['accent']}; padding: 5px 9px; }}
 
 QComboBox {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 8px; padding: 6px 10px; font-size: 13px; }}
-QComboBox:focus {{ border: 2px solid {k['accent']}; padding: 5px 9px; }}
+QComboBox[ring="true"], QComboBox:editable:focus {{ border: 2px solid {k['accent']}; padding: 5px 9px; }}
 QComboBox::drop-down {{ border: none; width: 28px; }}
 QComboBox QAbstractItemView {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 10px;
   selection-background-color: {k['accent_zacht']}; selection-color: {k['tekst']}; padding: 4px; }}
@@ -332,9 +334,10 @@ QListWidget#zijbalk::item:checked {{ color: {k['tekst']}; }}
 QListWidget#zijbalk::item:hover {{ background: {k['knop']}; color: {k['tekst']}; }}
 QListWidget#zijbalk::item:selected {{ background: {k['knop']}; color: {k['tekst']}; font-weight: 600; }}
 QWidget#zijkant {{ background: {k['zijbalk']}; border: none; }}
-/* Venster(kopbalk=True), step 3: one top row over the whole width and a thin status line at the bottom. */
-QWidget#vensterkop {{ background: {k['vlak']}; border: none; border-bottom: 1px solid {k['rand']}; }}
-QWidget#statusregel {{ background: {k['vlak']}; border: none; border-top: 1px solid {k['rand']}; }}
+/* Venster(kopbalk=True), step 3: one top row over the whole width and a thin status line at the bottom. One surface
+   per window (docs/BRAND.md): both have the window colour, like the title bar above, and no line under or over them. */
+QWidget#vensterkop {{ background: {k['achter']}; border: none; }}
+QWidget#statusregel {{ background: {k['achter']}; border: none; }}
 QWidget#statusregel QLabel {{ color: {k['tekst3']}; font-size: 12px; }}
 
 QProgressBar {{ background: {k['knop']}; border: none; border-radius: 3px; min-height: 6px; max-height: 6px;
@@ -346,29 +349,29 @@ QProgressBar#dun[vol="true"]::chunk {{ background: {k['let_op']}; }}
 
 QFrame#rij {{ background: transparent; border-radius: 8px; }}
 QFrame#rij[klikbaar="true"]:hover {{ background: {k['knop']}; }}
-QFrame#rij[klikbaar="true"]:focus {{ background: {k['knop']}; border: 2px solid {k['accent']}; }}
+QFrame#rij[klikbaar="true"][ring="true"] {{ background: {k['knop']}; border: 2px solid {k['accent']}; }}
 QPushButton#rond {{ min-width: 36px; max-width: 36px; min-height: 36px; max-height: 36px; border-radius: 18px;
   background: {k['knop']}; border: none; padding: 0; }}
 QPushButton#rond:hover {{ background: {k['knop_hover']}; }}
 QPushButton#rond:pressed {{ background: {k['knop_druk']}; }}
-QPushButton#rond:focus {{ border: 2px solid {k['accent']}; }}
+QPushButton#rond[ring="true"] {{ border: 2px solid {k['accent']}; }}
 QPushButton#rond:disabled {{ background: transparent; }}
 QPushButton#rond_klein {{ min-width: 32px; max-width: 32px; min-height: 32px; max-height: 32px; border-radius: 16px;
   background: transparent; border: none; padding: 0; }}
 QPushButton#rond_klein:hover {{ background: {k['knop_hover']}; }}
 QPushButton#rond_klein:pressed {{ background: {k['knop_druk']}; }}
-QPushButton#rond_klein:focus {{ border: 2px solid {k['accent']}; }}
+QPushButton#rond_klein[ring="true"] {{ border: 2px solid {k['accent']}; }}
 QPushButton#appmenu {{ min-width: 32px; max-width: 32px; min-height: 28px; max-height: 28px; border-radius: 6px;
   background: transparent; border: none; padding: 0; }}
 QPushButton#appmenu:hover, QPushButton#appmenu:checked {{ background: {k['knop']}; }}
-QPushButton#appmenu[toets="true"]:focus {{ border: 2px solid {k['accent']}; }}
+QPushButton#appmenu[ring="true"] {{ border: 2px solid {k['accent']}; }}
 QPushButton#appmenu::menu-indicator {{ image: none; width: 0; }}
 QFrame#segment {{ background: {k['knop']}; border-radius: 8px; border: none; }}
 QFrame#segment QPushButton {{ background: transparent; border: none; border-radius: 6px; padding: 0 10px;
   min-height: 24px; max-height: 24px; font-size: 12px; font-weight: 500; color: {k['tekst2']}; }}
 QFrame#segment QPushButton:hover:!checked {{ color: {k['tekst']}; }}
 QFrame#segment QPushButton:checked {{ background: {k['segment_gekozen']}; color: {k['tekst']}; font-weight: 600; }}
-QFrame#segment QPushButton:focus {{ border: 2px solid {k['accent']}; }}
+QFrame#segment QPushButton[ring="true"] {{ border: 2px solid {k['accent']}; }}
 QFrame#melding {{ background: {k['knop']}; border-radius: 10px; }}
 QFrame#melding[soort="goed"] {{ background: {k['goed_zacht']}; }}
 QFrame#melding[soort="fout"] {{ background: {k['fout_zacht']}; }}
@@ -378,7 +381,7 @@ QPushButton#balkknop {{ background: transparent; border: none; border-radius: 8p
   font-size: 13px; font-weight: 600; color: {k['tekst']}; }}
 QPushButton#balkknop:hover {{ background: {k['knop']}; }}
 QPushButton#balkknop:pressed {{ background: {k['knop_hover']}; }}
-QPushButton#balkknop:focus {{ background: {k['knop']}; border: 2px solid {k['accent']}; padding: 7px 12px; }}
+QPushButton#balkknop[ring="true"] {{ background: {k['knop']}; border: 2px solid {k['accent']}; padding: 7px 12px; }}
 QFrame#streep {{ background: {k['rand']}; min-width: 1px; max-width: 1px; border: none; }}
 
 /* Lijsten met kolommen (Muziek, Uitpakken, ...): een rustige kop zonder het glimmende verloop van Fusion, zoals in
@@ -419,7 +422,7 @@ QSlider::sub-page:horizontal {{ height: 6px; border-radius: 3px;
 QSlider::handle:horizontal {{ width: 18px; height: 18px; margin: -6px 0; border-radius: 9px; background: #FFFFFF;
   border: 1px solid {k['rand_sterk']}; }}
 QSlider::groove:horizontal:disabled, QSlider::sub-page:horizontal:disabled {{ background: {k['knop']}; }}
-QSlider::handle:horizontal:focus {{ border: 3px solid {k['accent']}; }}
+QSlider[ring="true"]::handle:horizontal {{ border: 3px solid {k['accent']}; }}
 """)
 
 
@@ -563,15 +566,27 @@ def luister(naam: str, venster: QWidget) -> None:
 
 
 # ============================================================ focus ring ===
-# The red main button (soort='hoofd') with the keyboard focus gets a red ring around it, with a small gap, like the
-# round buttons in the menus. A border on the button itself was a dark line right on the red (light theme), and Qt
-# showed it after every mouse click too. The ring only comes with the keyboard (Tab, Shift+Tab, a shortcut), as
-# :focus-visible on the web; the style sheet keeps the button itself as it is (hoofd:focus has a transparent border).
-# The ring is a see-through layer next to the button (in its parent), not a QGraphicsEffect: painting after
-# drawSource() in a Python effect crashes PySide when the window is grabbed.
-_TOETSENBORD = (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason, Qt.FocusReason.ShortcutFocusReason)
-_TERUG = (Qt.FocusReason.ActiveWindowFocusReason, Qt.FocusReason.PopupFocusReason)
+# Keyboard focus is a 2 px red ring, and only keyboard focus (docs/BRAND.md, "One way to point and choose"), like
+# :focus-visible on the web. Qt's own ':focus' in a style sheet is no good for that: it is also true when a window
+# opens and Qt hands the focus to its first button (a red ring around the ≡ button or the default button of a dialog
+# before anyone touched the keyboard), after a mouse click, and after setFocus() in code.
+#
+# How it works: Qt itself marks a window with WA_KeyboardFocusChange when the focus moved with Tab, Shift+Tab or a
+# shortcut key, and clears it again when the focus moves by mouse or by code. One slot on the app's focusChanged signal
+# (no event filter: a Python filter on the whole app cost Task Manager some 30 ms a second) gives the widget that gets
+# the focus the dynamic property ring=true when its window has that mark, and takes it off the widget that loses it.
+# Style sheets ask for [ring="true"] instead of :focus (text fields keep :focus: you type in them, so their focus
+# always shows, as with :focus-visible), and widgets that paint themselves ask ring_zichtbaar(self).
+#
+# The red main button (soort='hoofd') gets its ring as a see-through layer next to the button (in its parent), with a
+# small gap, like the round buttons in the menus: a border on the button itself was a dark line right on the red. Not a
+# QGraphicsEffect: painting after drawSource() in a Python effect crashes PySide when the window is grabbed.
 _RING_RUIMTE = 5   # the layer is this much larger than the button on every side: 2 px gap, 2 px ring, 1 px air
+
+
+def ring_zichtbaar(w: QWidget) -> bool:
+    """Does this widget have the keyboard focus, so that it shows its focus ring now?"""
+    return w.hasFocus() and w.property("ring") is True
 
 
 class FocusRing(QWidget):
@@ -604,10 +619,8 @@ class FocusRing(QWidget):
 
 
 class _FocusRingWacht(QObject):
-    """Puts the ring on a main button that gets the focus from the keyboard, and takes it off again.
-
-    It watches the buttons themselves (focus_ring_volgen), not the whole app: a Python filter on the QApplication
-    ran for every event of every widget (painting, moving, layouts), which cost Task Manager some 30 ms a second."""
+    """Gives the widget with the keyboard focus the property ring=true (and a FocusRing layer for a red main button),
+    and keeps that layer on the button while it moves. One per app (maak_app)."""
 
     _VOLGEN = (QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.Hide)
 
@@ -618,35 +631,47 @@ class _FocusRingWacht(QObject):
     def _weg(self) -> None:
         import shiboken6
         if self.ring is not None and shiboken6.isValid(self.ring):   # gone with a window that closed: nothing to do
+            knop = self.ring.knop
+            if shiboken6.isValid(knop):
+                knop.removeEventFilter(self)
             self.ring.hide()
             self.ring.deleteLater()
         self.ring = None
 
     def eventFilter(self, obj, e) -> bool:  # noqa: N802 (Qt name)
-        soort = e.type()
-        if soort in self._VOLGEN:
-            if self.ring is not None and obj is self.ring.knop:
-                import shiboken6
-                if shiboken6.isValid(self.ring):
-                    self.ring.volg()
-            return False
-        if soort not in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
-            return False
-        if not isinstance(obj, QPushButton) or obj.property("soort") != "hoofd":
-            return False
-        if soort == QEvent.Type.FocusIn:
-            # Back in the window (or a menu closed): the ring again if the keyboard had put it there.
-            wil = e.reason() in _TOETSENBORD or (e.reason() in _TERUG and obj.property("bugos_ring") is True)
-            obj.setProperty("bugos_ring", wil)
-            self._weg()
-            if wil and obj.parentWidget() is not None:
-                self.ring = FocusRing(obj)
-        else:
-            if e.reason() not in _TERUG:
-                obj.setProperty("bugos_ring", False)
-            if self.ring is not None and self.ring.knop is obj:
-                self._weg()
+        # Only installed on the one main button that has a ring now: follow it when it moves, hides or shows.
+        if e.type() in self._VOLGEN and self.ring is not None and obj is self.ring.knop:
+            import shiboken6
+            if shiboken6.isValid(self.ring):
+                self.ring.volg()
         return False
+
+    def focus_veranderd(self, oud, nieuw) -> None:
+        import shiboken6
+        if oud is not None and shiboken6.isValid(oud):
+            _zet_ring(oud, False)
+        if self.ring is not None and (not shiboken6.isValid(self.ring) or self.ring.knop is not nieuw):
+            self._weg()
+        if nieuw is None or not shiboken6.isValid(nieuw):
+            return
+        venster = nieuw.window()
+        aan = venster is not None and venster.testAttribute(Qt.WidgetAttribute.WA_KeyboardFocusChange)
+        _zet_ring(nieuw, aan)
+        if aan and isinstance(nieuw, QPushButton) and nieuw.property("soort") == "hoofd" \
+                and nieuw.parentWidget() is not None and self.ring is None:
+            self.ring = FocusRing(nieuw)
+            nieuw.installEventFilter(self)
+
+
+def _zet_ring(w: QWidget, aan: bool) -> None:
+    """Set or clear ring=true on a widget, and let its style sheet look again (only when it changes)."""
+    if (w.property("ring") is True) == aan:
+        return
+    w.setProperty("ring", aan)
+    stijl = w.style()
+    stijl.unpolish(w)
+    stijl.polish(w)
+    w.update()
 
 
 _RING_WACHT: list[_FocusRingWacht] = []
@@ -659,28 +684,17 @@ def _ring_wacht() -> _FocusRingWacht | None:
         return None
     if not _RING_WACHT or not shiboken6.isValid(_RING_WACHT[0]):
         _RING_WACHT[:] = [_FocusRingWacht(app)]
-        # A main button made some other way (a plain QPushButton that got soort=hoofd later): from its first focus
-        # on, it is watched too. (That first time, without the reason of the focus, it gets no ring.)
-        app.focusChanged.connect(_focus_veranderd)
+        app.focusChanged.connect(_RING_WACHT[0].focus_veranderd)
     return _RING_WACHT[0]
 
 
-def _focus_veranderd(_oud, nieuw) -> None:
-    if isinstance(nieuw, QPushButton) and nieuw.property("soort") == "hoofd":
-        focus_ring_volgen(nieuw)
-
-
-def focus_ring_volgen(knop: QPushButton) -> None:
-    """Watch this button for the keyboard focus ring (every Knop does this itself; it only acts while the button's
-    soort is 'hoofd', so a button that becomes a main button later works too)."""
-    wacht = _ring_wacht()
-    if wacht is not None and knop.property("bugos_ring_volgt") is None:
-        knop.installEventFilter(wacht)
-        knop.setProperty("bugos_ring_volgt", True)
+def focus_ring_volgen(_knop: QWidget | None = None) -> None:
+    """Make sure this app gives keyboard focus rings (a Knop calls this; every widget is covered once it runs)."""
+    _ring_wacht()
 
 
 def focus_ring_aan(app: QApplication) -> None:
-    """The keyboard focus ring for main buttons in this app (maak_app does this)."""
+    """The keyboard focus ring for this app (maak_app does this)."""
     _ring_wacht()
 
 
@@ -1361,7 +1375,8 @@ from bugos_pages import (  # noqa: E402, F401
     merk_label, pagina, raster, ronde_pixmap, schijf_info, schuifbaar, sectie, sectie_met_knop,
 )
 from bugos_shell import (  # noqa: E402, F401
-    LEESBREEDTE, ZIJBALK_BREEDTE, ActieBalk, Melding, Pagina, Rij, Venster, app_kop, leeg_groep, menu_knop, ronde_knop,
+    LEESBREEDTE, ZIJBALK_BREEDTE, ActieBalk, Melding, Pagina, Rij, Venster, app_kop, app_naam_label, leeg_groep, menu_knop,
+    ronde_knop,
     vraag_ja,
     vraag_tekst,
 )

@@ -853,9 +853,8 @@ class Muziek(QWidget):
     def thema_veranderd(self) -> None:
         self.setStyleSheet(f"""
             QWidget#muziek {{ background: {K['vlak']}; }}
-            QFrame#bovenbalk {{ background: {K['vlak']}; border-bottom: 1px solid {K['rand']}; }}
-            QLabel#appnaam_klein {{ font-weight: 600; }}
-            QFrame#zijbalk {{ background: {K['achter']}; border-right: 1px solid {K['rand']}; }}
+            QFrame#bovenbalk {{ background: {K['achter']}; border: none; }}
+            QFrame#zijbalk {{ background: {K['achter']}; border: none; }}
             QPushButton#nav {{ text-align: left; padding: 7px 10px; border: none; border-radius: 8px;
                 background: transparent; color: {K['tekst']}; font-weight: 400; }}
             QPushButton#nav:hover {{ background: {K['knop']}; }}
@@ -871,10 +870,10 @@ class Muziek(QWidget):
             QListWidget#zijlijsten::item {{ padding: 5px 6px; border-radius: 8px; color: {K['tekst']}; }}
             QListWidget#zijlijsten::item:hover {{ background: {K['knop']}; }}
             QListWidget#zijlijsten::item:selected {{ background: {K['knop_hover']}; color: {K['tekst']}; }}
-            QFrame#spelerbalk {{ background: {K['vlak']}; border-top: 1px solid {K['rand']}; }}
+            QFrame#spelerbalk {{ background: {K['achter']}; border: none; }}
             QPushButton#speelknop {{ background: {K['tekst']}; border: none; border-radius: {bugos_ui.px(18)}px; }}
             QPushButton#speelknop:hover {{ background: {K['tekst2']}; }}
-            QPushButton#speelknop:focus {{ border: 2px solid {K['accent']}; }}
+            QPushButton#speelknop[ring="true"] {{ border: 2px solid {K['accent']}; }}
             QTreeView#nummers, QListWidget#albums, QListWidget#artiesten, QListWidget#wachtrij, QListWidget#lijsten,
             QTreeWidget#zenders {{
                 background: {K['vlak']}; border: none; }}

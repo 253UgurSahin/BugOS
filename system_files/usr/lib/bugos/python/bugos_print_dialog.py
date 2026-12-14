@@ -77,7 +77,7 @@ class PrintDialog(QDialog):
         self.setWindowTitle(t(f"Afdrukken: {title}", f"Print: {title}") if title else t("Afdrukken", "Print"))
         self.setObjectName("afdrukken")
         self.setStyleSheet(f"""
-QDialog#afdrukken {{ background: {K['vlak']}; }}
+QDialog#afdrukken {{ background: {K['achter']}; }}
 QLabel#staat {{ color: {K['tekst2']}; }}
 QLabel#staat[soort="let_op"] {{ color: {K['let_op']}; }}
 QLabel#fout {{ color: {K['fout']}; }}

@@ -233,7 +233,8 @@ The PNG and wallpaper helpers use Chromium through [Playwright](https://playwrig
 
 All BugOS apps (Files, Settings, Task Manager, Store) sit in the same shell, from `bugos_ui`:
 
-- **On the left** a 248 px sidebar with the **name of the app** (and the small bug in front of it), the sections,
+- **On the left** a 248 px sidebar with the **name of the app** (16 px semibold, rol `appnaam`; the app icon is in
+  the title bar), the sections,
   and at the bottom a quiet button for advanced users ("More settings", "System monitor").
 - **On the right** pages with a big title, one sentence of explanation, and cards. The content is never wider than
   880 px: that reads calmly, even on a big screen.
@@ -288,8 +289,10 @@ GNOME apps), an app from the Store (Flatpak), the terminal or a Windows program.
   titles 22 px semibold, big numbers and names (a version, a percentage, a file name) 32 px thin (300). Code is
   JetBrains Mono. The window title uses Inter medium.
 - **One way to point and choose.** Pointing at something gives a calm gray (`knop`); the chosen item in a sidebar
-  is bold on that same calm gray; keyboard focus is a 2 px red ring. Red is only for the one button that matters
-  and for "something still needs you" (a small red dot).
+  is bold on that same calm gray; keyboard focus is a 2 px red ring. The ring shows only once someone uses the
+  keyboard (Tab, arrows), never when a window opens or after a click, like `:focus-visible` on the web; text fields
+  keep their red edge while you type in them. Red is only for the one button that matters and for "something still
+  needs you" (a small red dot). `tools/test_design_rules.py` checks these rules for every app.
 - **Dress, don't repaint.** Programs that are not ours keep their own layout. BugOS only gives them its colors,
   corners, sliders, switches and red accent, through the route the program itself reads (the color scheme, a
   GTK layer, the terminal profile, Wine's system colors). We never patch one program at a time, and what

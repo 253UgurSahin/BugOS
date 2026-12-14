@@ -1090,9 +1090,9 @@ class ThemaPlaatje(QPushButton):
             p.setOpacity(0.45)
             p.drawRoundedRect(r, 8, 8)
             p.setOpacity(1)
-        if self.isChecked() or (self.isEnabled() and (self.underMouse() or self.hasFocus())):
+        if self.isChecked() or (self.isEnabled() and (self.underMouse() or bugos_ui.ring_zichtbaar(self))):
             pen = QPen(QColor(bugos_ui.K["accent"] if self.isChecked() else bugos_ui.K["rand_sterk"]), 2)
-            if self.hasFocus() and not self.isChecked():
+            if bugos_ui.ring_zichtbaar(self) and not self.isChecked():
                 pen.setStyle(Qt.PenStyle.DashLine)
             p.setPen(pen)
             p.setBrush(Qt.BrushStyle.NoBrush)

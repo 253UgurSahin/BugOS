@@ -17,13 +17,14 @@ from bugos_ui import K, label, lijn_icoon, menu_knop, px
 
 
 def lijn_kleur() -> str:
-    """The hairline between rows: lighter than K['rand'], as in the design."""
-    return "#1F2127" if bugos_ui.DONKER else "#EFECEC"
+    """The hairline between rows: the palette's own hairline (K['rand']), as everywhere else."""
+    return K["rand"]
 
 
 def achter() -> str:
-    """The background of a quiet window: white on light, the deep dark on dark."""
-    return K["achter"] if bugos_ui.DONKER else K["vlak"]
+    """The background of a quiet window: the window colour, the same as the title bar above it (one surface per
+    window, docs/BRAND.md). It used to be white on light, which put a grey title bar on a white window."""
+    return K["achter"]
 
 
 def stijl() -> str:
@@ -31,9 +32,8 @@ def stijl() -> str:
     lijn = lijn_kleur()
     return f"""
         QWidget#kopbalk {{ background: transparent; }}
-        QLabel#appnaam_klein {{ font-size: {px(13)}px; font-weight: 500; color: {K['tekst']}; }}
         QLabel#bovenregel {{ font-size: {px(13)}px; color: {K['tekst3']}; }}
-        QLabel#grotetitel {{ font-size: {px(30)}px; font-weight: 300; letter-spacing: -{px(1)}px; color: {K['tekst']}; }}
+        QLabel#grotetitel {{ font-size: {px(32)}px; font-weight: 300; letter-spacing: -{px(1)}px; color: {K['tekst']}; }}
         QLabel#onderregel {{ font-size: {px(14)}px; color: {K['tekst2']}; }}
         QLabel#voettekst {{ font-size: {px(12)}px; color: {K['tekst3']}; }}
         QFrame#lijnlijst {{ background: transparent; border: none; border-top: 1px solid {lijn}; }}
@@ -45,7 +45,7 @@ def stijl() -> str:
         QPushButton#tekstknop:hover {{ color: {K['tekst']}; text-decoration: underline; }}
         QPushButton#tekstknop:disabled {{ color: {K['tekst3']}; }}
         QPushButton#tekstknop[rood="true"] {{ color: {K['accent_gekozen']}; }}
-        QPushButton#tekstknop:focus {{ border: none; text-decoration: underline; color: {K['tekst']}; }}
+        QPushButton#tekstknop[ring="true"] {{ border: none; text-decoration: underline; color: {K['tekst']}; }}
         QFrame#toast {{ background: #16171C; border-radius: {px(17)}px; }}
         QLabel#toasttekst {{ color: #FFFFFF; font-size: {px(12)}px; background: transparent; }}
     """ + TekstTabs.stijl()
@@ -235,5 +235,5 @@ class TekstTabs(QWidget):
             QPushButton#teksttab:hover {{ color: {K['tekst']}; }}
             QPushButton#teksttab:checked {{ color: {K['tekst']}; font-weight: 600;
                 border-bottom: 2px solid {K['accent_gekozen']}; }}
-            QPushButton#teksttab:focus {{ text-decoration: underline; }}
+            QPushButton#teksttab[ring="true"] {{ text-decoration: underline; }}
         """

@@ -281,7 +281,7 @@ class Tekens(QWidget):
         lay.setContentsMargins(bugos_ui.px(16), bugos_ui.px(12), bugos_ui.px(16), 0)
         lay.setSpacing(0)
 
-        # On top: search, as a pill.
+        # On top: search, a field like every other (8 px corners, docs/BRAND.md).
         self.zoekveld = Zoekveld(t("Zoek een teken: euro, pijl, hartje, e met accent…",
                                    "Search for a character: euro, arrow, heart, e with acute…"))
         self.zoekveld.setObjectName("zoekpil")
@@ -563,12 +563,11 @@ class Tekens(QWidget):
     # ------------------------------------------------------------------ style
     def thema_veranderd(self) -> None:
         lijn = rustig.lijn_kleur()
-        veld = K["vlak"] if bugos_ui.DONKER else K["knop"]
         pil = bugos_ui.px(15)
         self.setStyleSheet(rustig.stijl() + f"""
             QWidget#tekens {{ background: {rustig.achter()}; }}
-            QLineEdit#zoekpil {{ background: {veld}; border: none; border-radius: {pil}px;
-                min-height: {2 * pil}px; padding: 0 {bugos_ui.px(8)}px; font-size: {bugos_ui.px(13)}px; }}
+            QLineEdit#zoekpil {{ min-height: {2 * pil - 2}px; padding: 0 {bugos_ui.px(8)}px;
+                font-size: {bugos_ui.px(13)}px; }}
             QFrame#tabrij {{ background: transparent; border: none; border-bottom: 1px solid {lijn}; }}
             QPushButton#groepknop {{ background: transparent; border: none; padding: 2px 4px; min-height: 0;
                 font-size: {bugos_ui.px(12.5)}px; font-weight: 500; color: {K['tekst2']}; }}

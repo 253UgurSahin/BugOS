@@ -474,7 +474,7 @@ class Instellingen(Venster):
         self.terug_knop.setEnabled(False)
         self.kop_links.addWidget(self.terug_knop)
         self.kop_links.addSpacing(6)
-        self.naam_label = label(t("Instellingen", "Settings"), "kop3", wrap=False)
+        self.naam_label = label(t("Instellingen", "Settings"), "appnaam", wrap=False)
         self.kop_links.addWidget(self.naam_label)
         self.kop_links.addStretch(1)
         self.zoekveld = Zoekveld(t("Zoek een instelling", "Search settings"))

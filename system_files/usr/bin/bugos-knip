@@ -41,7 +41,7 @@ QPushButton#keus {{ background: transparent; border: none; border-radius: 9px; p
     font-weight: 600; color: {K['tekst2']}; }}
 QPushButton#keus:hover {{ color: {K['tekst']}; background: {K['knop']}; }}
 QPushButton#keus:checked {{ background: {K['accent_zacht']}; color: {K['accent_gekozen']}; }}
-QPushButton#keus:focus {{ border: 2px solid {K['accent']}; padding: 5px 10px; }}
+QPushButton#keus[ring="true"] {{ border: 2px solid {K['accent']}; padding: 5px 10px; }}
 QPushButton#rond {{ border: none; border-radius: 10px; background: transparent; }}
 QPushButton#rond:hover {{ background: {K['knop_hover']}; }}
 """
@@ -52,18 +52,18 @@ def bewerker_stijl() -> str:
     lijn = rustig.lijn_kleur()
     return rustig.stijl() + f"""
 QWidget#bewerker {{ background: {rustig.achter()}; }}
-QFrame#werkbalk {{ background: {rustig.achter()}; border: none; border-bottom: 1px solid {lijn}; }}
+QFrame#werkbalk {{ background: {rustig.achter()}; border: none; }}
 QPushButton#keus, QPushButton#rond {{ background: transparent; border: none; border-radius: {px(8)}px;
     padding: 0; min-height: 0; }}
 QPushButton#keus:hover, QPushButton#rond:hover {{ background: {K['knop']}; }}
 QPushButton#keus:checked {{ background: {K['knop_hover'] if bugos_ui.DONKER else K['knop']}; }}
-QPushButton#keus:focus, QPushButton#rond:focus {{ border: 2px solid {K['accent']}; }}
+QPushButton#keus[ring="true"], QPushButton#rond[ring="true"] {{ border: 2px solid {K['accent']}; }}
 QFrame#nieuwpil {{ background: {K['knop_hoofd']}; border: none; border-radius: {px(15)}px; }}
 QFrame#nieuwpil:hover {{ background: {K['knop_hoofd_hover']}; }}
 QFrame#nieuwpil QPushButton {{ background: transparent; border: none; min-height: 0; min-width: 0; padding: 0 2px;
     color: #FFFFFF;
     font-size: {px(13)}px; font-weight: 600; }}
-QFrame#nieuwpil QPushButton:focus {{ border-bottom: 1px solid #FFFFFF; }}
+QFrame#nieuwpil QPushButton[ring="true"] {{ border-bottom: 1px solid #FFFFFF; }}
 QFrame#nieuwpil QPushButton::menu-indicator {{ image: none; width: 0; }}
 QFrame#streep {{ background: {lijn}; border: none; }}
 QPushButton#toastknop {{ background: transparent; border: none; min-height: 0; padding: 0 2px; color: #FFFFFF;

@@ -764,7 +764,9 @@ class Videos(QWidget):
         titels.addWidget(self.o_aantal)
         kop.addLayout(titels)
         kop.addStretch(1)
-        k_open = Knop(t("Openen", "Open"), "hoofd", "lijn:openen")
+        # A plain button: red is for the one thing that matters on the screen (docs/BRAND.md), which is "Open a video"
+        # when there are none yet, and "Play" for the playlist.
+        k_open = Knop(t("Openen", "Open"), "gewoon", "lijn:openen")
         k_open.setToolTip(t("Een video openen (Ctrl+O)", "Open a video (Ctrl+O)"))
         k_open.clicked.connect(self.kies_bestand)
         kop.addWidget(k_open, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -1184,8 +1186,7 @@ class Videos(QWidget):
             QListWidget#lijst, QListWidget#plank {{ background: transparent; border: none; }}
             QWidget#doek {{ background: black; }}
             QWidget#doek QLabel {{ color: white; }}
-            QFrame#bovenbalk {{ background: {K['vlak']}; border-bottom: 1px solid {K['rand']}; }}
-            QLabel#appnaam_klein {{ font-weight: 600; }}
+            QFrame#bovenbalk {{ background: {K['achter']}; border: none; }}
             QMenu#spelermenu {{ background: #1C1D22; border: 1px solid rgba(255,255,255,0.12); border-radius: 12px;
                 padding: 6px; }}
             QMenu#spelermenu::item {{ color: #E8E9EC; padding: 7px 26px 7px 10px; border-radius: 7px; }}
@@ -1211,7 +1212,7 @@ class Videos(QWidget):
             QPushButton#beeldknop:hover, QWidget#doek QPushButton#rond_klein:hover {{
                 background: rgba(255,255,255,0.16); }}
             QPushButton#beeldknop:pressed {{ background: rgba(255,255,255,0.26); }}
-            QPushButton#beeldknop:focus {{ border: 2px solid rgba(255,255,255,0.8); }}
+            QPushButton#beeldknop[ring="true"] {{ border: 2px solid rgba(255,255,255,0.8); }}
             QPushButton#beeldknop:disabled {{ background: transparent; }}
             QPushButton#pil, QPushButton#pil_hoofd {{ background: rgba(255,255,255,0.16); color: white; border: none;
                 border-radius: 16px; padding: 7px 16px; font-weight: 600; }}

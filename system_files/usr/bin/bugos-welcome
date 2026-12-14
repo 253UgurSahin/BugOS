@@ -454,9 +454,10 @@ def voorbeeld(donker: bool, b: int = 300, h: int = 176) -> QPixmap:
     beeld = QPixmap.fromImage(achtergrond_beeld(donker))   # (decoded once, at preview size)
     if not beeld.isNull():
         p.drawPixmap(QRectF(0, 0, b, h), beeld, QRectF(0, 0, beeld.width(), beeld.height()))
-    vlak = QColor("#16171A" if donker else "#FFFFFF")
-    lijn = QColor("#3A3B42" if donker else "#E6E2E2")
-    tekst = QColor("#EDEEF1" if donker else "#16171C")
+    k = bugos_ui.KLEUREN["donker" if donker else "licht"]   # the colours of the theme shown, not of now
+    vlak = QColor(k["vlak"])
+    lijn = QColor(k["rand_sterk"] if donker else k["rand"])
+    tekst = QColor(k["tekst"])
     # venstertje
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(0, 0, 0, 60))
@@ -466,7 +467,7 @@ def voorbeeld(donker: bool, b: int = 300, h: int = 176) -> QPixmap:
     p.setBrush(lijn)
     for i, w in enumerate((92, 120, 70)):
         p.drawRoundedRect(QRectF(38, 52 + i * 16, w, 7), 3.5, 3.5)
-    p.setBrush(QColor("#DE2F3E"))
+    p.setBrush(QColor(bugos_ui.ROOD))
     p.drawRoundedRect(QRectF(38, 34, 46, 9), 4.5, 4.5)
     p.setBrush(tekst)
     p.drawEllipse(QRectF(150, 32, 10, 10))

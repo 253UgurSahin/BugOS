@@ -2032,7 +2032,7 @@ class PdfLezer(QWidget):
         pil_rand = f"1px solid {K['rand_sterk']}" if bugos_ui.DONKER else "none"
         self.setStyleSheet(f"""
             QWidget#pdflezer {{ background: {K['achter']}; }}
-            QWidget#boven {{ background: {K['vlak']}; border-bottom: 1px solid {K['rand']}; }}
+            QWidget#boven {{ background: {K['achter']}; border: none; }}
             QTabBar#tabs::tab {{ background: transparent; color: {K['tekst2']}; border: none; border-radius: 7px;
                 height: {bugos_ui.px(28)}px; padding: 0 6px 0 10px; margin-right: 2px; font-size: 13px;
                 min-width: {bugos_ui.px(60)}px; max-width: {bugos_ui.px(240)}px; }}

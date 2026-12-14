@@ -207,10 +207,10 @@ def stijl() -> str:
 QFrame#rij[gekozen="true"], QFrame#rij[gekozen="true"]:hover {{ background: {K['knop_hover']}; }}
 QFrame#taakrij {{ background: transparent; border: 1px solid transparent; border-radius: 12px; }}
 QFrame#taakrij[klikbaar="true"]:hover {{ background: {K['knop']}; }}
-QFrame#taakrij:focus {{ border: 2px solid {K['accent']}; }}
+QFrame#taakrij[ring="true"] {{ border: 2px solid {K['accent']}; }}
 QFrame#taakrij[gekozen="true"], QFrame#taakrij[gekozen="true"]:hover {{ background: {K['vlak']};
   border: 1px solid {K['rand']}; }}
-QLabel#taakicoon {{ background: {"#F1EEEE" if not bugos_ui.DONKER else "#E9E7E6"}; border-radius: 7px; }}
+QLabel#taakicoon {{ background: {K['knop']}; border-radius: 7px; }}
 QLabel#taaknaam {{ font-size: 13px; font-weight: 600; }}
 QLabel#taakgetal {{ font-size: 13px; }}
 QFrame#held, QFrame#ringkaart {{ background: {K['vlak']}; border: 1px solid {K['rand']}; border-radius: 16px; }}
@@ -224,7 +224,7 @@ QLabel#stip[soort="let_op"] {{ background: {K['let_op']}; }}
 QLabel#stip[soort="druk"] {{ background: {K['let_op']}; }}
 QTreeView#processen {{ background: {K['vlak']}; border: 1px solid {K['rand']}; border-radius: 12px; padding: 4px;
   font-size: 14px; selection-background-color: {K['knop_hover']}; selection-color: {K['tekst']}; outline: 0; }}
-QTreeView#processen:focus {{ border: 1px solid {K['accent']}; }}
+QTreeView#processen[ring="true"] {{ border: 1px solid {K['accent']}; }}
 QTreeView#processen::item {{ height: 34px; padding: 0 8px; border: none; }}
 QTreeView#processen::item:hover {{ background: {K['knop']}; }}
 QTreeView#processen::item:selected {{ background: {K['knop_hover']}; color: {K['tekst']}; }}

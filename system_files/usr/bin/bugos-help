@@ -286,7 +286,8 @@ TINT = {OK: "groen", LET_OP: "oranje", PROBLEEM: "rood", ONBEKEND: "grijs"}
 
 
 def venster() -> int:
-    from bugos_ui import K, Knop, label, lijn_icoon, lijn_pixmap, maak_app, menu_knop, pagina, px, uitvoeren
+    from bugos_ui import (K, Knop, app_naam_label, label, lijn_icoon, lijn_pixmap, maak_app, menu_knop, pagina, px,
+                          uitvoeren)
     from PySide6.QtCore import QRectF, QSize, Qt, QThread, QTimer, Signal
     from PySide6.QtGui import QColor, QFont, QPainter, QPen
     from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea,
@@ -464,6 +465,7 @@ def venster() -> int:
             boven = QHBoxLayout()
             boven.setContentsMargins(-px(20), 0, 0, 0)
             boven.addWidget(menu_knop(self.menu))
+            boven.addWidget(app_naam_label())
             boven.addStretch(1)
             lay.addLayout(boven)
 

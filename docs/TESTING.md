@@ -194,6 +194,11 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
       the menu starts with the app's name, not the file name; hover it: the preview card shows the icon and the title.
       A window with a generic (Wayland) icon: the KWin debug console (`qdbus6 org.kde.KWin /KWin
       org.kde.KWin.showDebugConsole`) shows its desktop file name, which must match a file in /usr/share/applications
+- [ ] **The focus ring is only for the keyboard**: open Cloud backup, Videos, Settings and a question from BugOS. No
+      button has a red ring when the window opens. Press Tab: the red 2 px ring appears and moves with Tab and
+      Shift+Tab. Click a button: the ring goes away. A text field still shows its red edge while you type in it.
+      `tools/test_design_rules.py` checks this offscreen for every app, together with the palette, one surface, one
+      red button and the shared app name (see `docs/DESIGN-AUDIT.md`)
 
 ### On real hardware (a virtual PC can't do this)
 

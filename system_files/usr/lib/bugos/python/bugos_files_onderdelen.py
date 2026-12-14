@@ -118,20 +118,20 @@ QPushButton#kruimel {{ background: transparent; border: none; border-radius: 8px
 QPushButton#kruimel:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
 QPushButton#kruimel[laatste="true"] {{ color: {K['tekst']}; font-weight: 600; }}
 QPushButton#kruimel[drop="true"] {{ background: {K['accent_zacht']}; color: {K['tekst']}; }}
-QPushButton#kruimel:focus {{ border: 2px solid {K['accent']}; padding: 2px 4px; }}
+QPushButton#kruimel[ring="true"] {{ border: 2px solid {K['accent']}; padding: 2px 4px; }}
 QListView#tegels {{ background: transparent; border: none; outline: 0; }}
 QWidget#computer_binnen {{ background: transparent; }}
 QFrame#kaart {{ background: {K['vlak']}; border: 1px solid {K['rand']}; border-radius: 12px; }}
 QFrame#kaart[uitgelicht="true"] {{ border: 2px solid {K['accent']}; }}
 QFrame#schijfrij {{ background: transparent; border-radius: 8px; }}
 QFrame#schijfrij:hover {{ background: {K['knop']}; }}
-QFrame#schijfrij:focus {{ border: 2px solid {K['accent']}; }}
+QFrame#schijfrij[ring="true"] {{ border: 2px solid {K['accent']}; }}
 QFrame#schijfrij[leeg="true"]:hover {{ background: transparent; }}
 QPushButton#legenda {{ background: transparent; border: none; border-radius: 10px; padding: 5px 10px 5px 6px;
     text-align: left; font-size: 14px; font-weight: 400; color: {K['tekst']}; }}
 QPushButton#legenda:hover {{ background: {K['knop']}; }}
 QPushButton#legenda:disabled {{ color: {K['tekst2']}; }}
-QPushButton#legenda:focus {{ border: 2px solid {K['accent']}; padding: 3px 8px 3px 4px; }}
+QPushButton#legenda[ring="true"] {{ border: 2px solid {K['accent']}; padding: 3px 8px 3px 4px; }}
 """)
 
 

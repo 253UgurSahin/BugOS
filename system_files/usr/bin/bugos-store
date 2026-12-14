@@ -876,7 +876,7 @@ class SoortTegel(QPushButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        p.setPen(QPen(QColor(K["accent"]), 2) if self.hasFocus() else Qt.PenStyle.NoPen)
+        p.setPen(QPen(QColor(K["accent"]), 2) if bugos_ui.ring_zichtbaar(self) else Qt.PenStyle.NoPen)
         p.setBrush(QColor(K["vlak_hover"] if self.underMouse() or self.isDown() else K["vlak"]))
         p.drawRoundedRect(r, 14, 14)
         cirkel = px(36)
@@ -2206,7 +2206,7 @@ class AppPagina(QWidget):
             # verspringt (zoals het stijlblad van BugOS dat doet: 6/16 wordt 5/15). Px in een stijlblad zijn
             # schermpunten: bij 150 % schalen ze vanzelf mee, net als de rest van het stijlblad.
             knop.setStyleSheet("QPushButton { padding-left: 2px; padding-right: 10px; }"
-                               "QPushButton:focus { padding-left: 1px; padding-right: 9px; }")
+                               "QPushButton[ring=\"true\"] { padding-left: 1px; padding-right: 9px; }")
             hl.addWidget(knop)
             hl.addStretch(1)
             self.feit(feiten, t("Website", "Website"), houder, midden=True)
@@ -2896,10 +2896,10 @@ class Winkel(Venster):
         self.setStyleSheet(f"""
             QFrame#appkaart QPushButton[soort="hoofd"] {{ background: {K['tekst']}; color: {K['achter']}; }}
             QFrame#appkaart QPushButton[soort="hoofd"]:hover {{ background: {K['tekst2']}; }}
-            QFrame#appkaart QPushButton[soort="hoofd"]:focus {{ border: 2px solid transparent; }}
+            QFrame#appkaart QPushButton[soort="hoofd"][ring="true"] {{ border: 2px solid transparent; }}
             QFrame#appkaart QPushButton[soort="rand"] {{ background: {K['knop']}; border: none; color: {K['tekst']}; }}
             QFrame#appkaart QPushButton[soort="rand"]:hover {{ background: {K['knop_hover']}; }}
-            QFrame#appkaart QPushButton[soort="rand"]:focus {{ border: 2px solid {K['accent']}; }}
+            QFrame#appkaart QPushButton[soort="rand"][ring="true"] {{ border: 2px solid {K['accent']}; }}
             QFrame#appkaart QPushButton[bezig="true"]:disabled {{ background: {K['accent_zacht']}; color: {K['accent']};
                                                                  border: none; }}
             QLabel#heldstip {{ background: {K['accent']}; border-radius: 3px; }}

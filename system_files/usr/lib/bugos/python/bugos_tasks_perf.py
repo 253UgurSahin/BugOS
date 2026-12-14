@@ -52,7 +52,7 @@ def stijl() -> str:
     return schaal_css(f"""
 QFrame#perftegel {{ background: transparent; border: 1px solid transparent; border-radius: 10px; }}
 QFrame#perftegel:hover {{ background: {K['knop']}; }}
-QFrame#perftegel:focus {{ border: 2px solid {K['accent']}; }}
+QFrame#perftegel[ring="true"] {{ border: 2px solid {K['accent']}; }}
 QFrame#perftegel[gekozen="true"] {{ background: {K['vlak']}; border: 1px solid {K['rand']}; }}
 QLabel#perftitel {{ font-size: 24px; font-weight: 600; letter-spacing: -0.3px; }}
 QLabel#perfgetal {{ font-size: 20px; font-weight: 400; }}

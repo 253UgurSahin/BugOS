@@ -1649,7 +1649,7 @@ class Terminal(QWidget):
         kl = self.balk_kleuren()
         self.setStyleSheet(f"""
             QWidget#terminal {{ background: {kl['vlak']}; }}
-            QWidget#boven {{ background: {K['vlak']}; border-bottom: 1px solid {K['rand']}; }}
+            QWidget#boven {{ background: {K['achter']}; border: none; }}
             QWidget#midden, QSplitter#vak {{ background: {kl['vlak']}; }}
             QSplitter#vak::handle {{ background: {kl['wijs2']}; margin: 0 {bugos_ui.px(1)}px; }}
             QTabBar#tabs::tab {{ background: transparent; color: {K['tekst2']}; border: none; border-radius: 7px;

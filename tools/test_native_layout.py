@@ -1178,8 +1178,8 @@ klopt(QApplication.focusWidget() is _fk2 and _ring() is not None,
       "focus ring: a Knop that becomes a main button later gets the ring too")
 QTest.keyClick(_fk2, Qt.Key.Key_Tab)
 verwerk()
-klopt(QApplication.focusWidget() is _los and _los.property("bugos_ring_volgt") is True,
-      "focus ring: a plain main button is watched from its first focus on")
+klopt(QApplication.focusWidget() is _los and _los.property("ring") is True,
+      "focus ring: a plain main button (not a Knop) gets ring=true from the keyboard too")
 QTest.keyClick(_los, Qt.Key.Key_Backtab)
 QTest.keyClick(_fk2, Qt.Key.Key_Tab)
 verwerk()
@@ -1187,6 +1187,39 @@ klopt(QApplication.focusWidget() is _los and _ring() is not None, "focus ring: .
 _filters = [f for f in QApplication.instance().findChildren(QObject) if type(f).__name__ == "_FocusRingWacht"]
 klopt(len(_filters) == 1, f"focus ring: one watcher for the whole app ({len(_filters)})")
 _fw.close()
+
+# Only keyboard focus shows a ring (docs/BRAND.md): not when a window opens and Qt gives its first button the focus,
+# not after setFocus() in code, not after a click; a text field always shows that you type in it.
+_gw = QWidget()
+_gl = QHBoxLayout(_gw)
+_g1 = bugos_ui.Knop("First")
+_g2 = bugos_ui.Knop("Second", "rand")
+_gh = bugos_ui.Knop("Main", "hoofd")
+_gl.addWidget(_g1)
+_gl.addWidget(_g2)
+_gl.addWidget(_gh)
+_gw.show()
+_gw.activateWindow()
+verwerk()
+_eerste = QApplication.focusWidget()
+klopt(_eerste is not None and _eerste.property("ring") is not True and _ring() is None,
+      f"focus ring: none on the first button when a window opens ({type(_eerste).__name__})")
+_gh.setFocus()
+verwerk()
+klopt(_gh.property("ring") is not True and not [r for r in _gw.findChildren(bugos_ui.FocusRing) if r.isVisible()],
+      "focus ring: none after setFocus() in code, also not on the red button")
+QTest.keyClick(QApplication.focusWidget(), Qt.Key.Key_Backtab)
+verwerk()
+klopt(QApplication.focusWidget() is _g2 and _g2.property("ring") is True and _gh.property("ring") is not True,
+      "focus ring: Shift+Tab moves the ring (ring=true on the new button, off the old one)")
+_kleur = _gw.grab().toImage().pixelColor(_g2.geometry().center().x(), _g2.geometry().top() + 1)
+klopt(abs(_kleur.red() - QColor(K["accent"]).red()) < 40 and _kleur.green() < 120,
+      f"focus ring: the button with ring=true has a red edge ({_kleur.name()})")
+QTest.mouseClick(_g1, Qt.MouseButton.LeftButton)
+verwerk()
+klopt(QApplication.focusWidget() is _g1 and _g1.property("ring") is not True and _g2.property("ring") is not True,
+      "focus ring: a click takes the ring away and gives none")
+_gw.close()
 
 print(f"\n{fouten} fout(en).")
 sys.exit(1 if fouten else 0)

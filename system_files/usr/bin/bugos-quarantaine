@@ -661,7 +661,7 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
 def kiezer() -> int:
     """Quarantaine vanuit het startmenu (zonder iets erbij): uitleg, en kiezen welke app je veilig wilt proberen, of een
     programma (.exe, .msi, AppImage) uit je bestanden. Het gekozen ding start in het gewone quarantainevenster."""
-    from bugos_ui import Kaart, Knop, label, maak_app, start, t, uitvoeren
+    from bugos_ui import K, Kaart, Knop, label, maak_app, start, t, uitvoeren
     from PySide6.QtCore import QSize, Qt
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import (QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout,
@@ -695,6 +695,7 @@ def kiezer() -> int:
             self.zoek.textChanged.connect(self.filter)
             kaart.lay.addWidget(self.zoek)
             self.lijst = QListWidget()
+            self.lijst.setObjectName("applijst")
             self.lijst.setIconSize(QSize(28, 28))
             self.lijst.itemDoubleClicked.connect(lambda _i: self.proberen())
             self.lijst.currentItemChanged.connect(lambda *_: self.knop.setEnabled(self.lijst.currentItem() is not None))
@@ -716,6 +717,17 @@ def kiezer() -> int:
             self.knop.clicked.connect(self.proberen)
             rij.addWidget(self.knop)
             lay.addLayout(rij)
+            self.thema_veranderd()
+
+        def thema_veranderd(self) -> None:
+            # The list inside the card has no frame of its own; its rows are like every BugOS list row: 8 px
+            # corners, calm grey under the mouse and when chosen (docs/BRAND.md).
+            self.lijst.setStyleSheet(f"""
+                QListWidget#applijst {{ background: transparent; border: none; outline: 0; }}
+                QListWidget#applijst::item {{ padding: 6px 8px; border-radius: 8px; color: {K['tekst']}; }}
+                QListWidget#applijst::item:hover {{ background: {K['knop']}; }}
+                QListWidget#applijst::item:selected {{ background: {K['knop_hover']}; color: {K['tekst']}; }}
+            """)
 
         def filter(self, tekst: str) -> None:
             woorden = tekst.lower().split()

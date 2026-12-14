@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 
 import bugos_config as bi
-from bugos_ui import K, Kaart, Rij, Segment, draai, label, px, t
+from bugos_ui import K, Kaart, Rij, Segment, draai, label, px, ring_zichtbaar, t
 from bugos_settings_onderdelen import Blad, Kolommen, op_achtergrond
 from bugos_settings_systeem import Schakelaars
 from PySide6.QtCore import QRectF, QSize, Qt
@@ -182,10 +182,10 @@ class StijlPlaatje(QPushButton):
             p.setBrush(QColor(255, 255, 255, 60))
             p.setPen(QPen(QColor(255, 255, 255, 90), 1))
             p.drawRoundedRect(balk, 4, 4)
-        if self.isChecked() or self.underMouse() or self.hasFocus():
+        if self.isChecked() or self.underMouse() or ring_zichtbaar(self):
             kleur = QColor(K["accent"]) if self.isChecked() else QColor(K["rand_sterk"])
             pen = QPen(kleur, 2)
-            if self.hasFocus() and not self.isChecked():
+            if ring_zichtbaar(self) and not self.isChecked():
                 pen.setStyle(Qt.PenStyle.DashLine)
             p.setPen(pen)
             p.setBrush(Qt.BrushStyle.NoBrush)

@@ -436,7 +436,7 @@ class Schuif(GeenDubbel, QAbstractButton):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(baan)
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
-        if self.hasFocus():
+        if bugos_ui.ring_zichtbaar(self):
             p.setPen(QPen(QColor(K["accent"]), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), h / 2, h / 2)

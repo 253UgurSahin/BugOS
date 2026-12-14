@@ -196,7 +196,7 @@ class WachtwoordVeld(QLineEdit):
             f"QToolButton {{ border: none; background: transparent; border-radius: 8px; padding: 0; }}"
             f"QToolButton:hover {{ background: {K['knop']}; }}"
             f"QToolButton:checked {{ background: {K['knop_hover']}; }}"
-            f"QToolButton:focus {{ border: 2px solid {K['accent']}; }}")
+            f"QToolButton[ring=\"true\"] {{ border: 2px solid {K['accent']}; }}")
 
     def _zichtbaar(self, aan: bool) -> None:
         self.setEchoMode(QLineEdit.EchoMode.Normal if aan else QLineEdit.EchoMode.Password)

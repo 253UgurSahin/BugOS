@@ -42,6 +42,17 @@ def app_kop(naam: str) -> QWidget:
     return w
 
 
+def app_naam_label(naam: str = "") -> QLabel:
+    """The app's name next to the ≡ menu, top left: the same letters in every app (docs/BRAND.md). Without a name, the
+    name from the app's .desktop file (maak_app keeps it), so it is the same as in the start menu."""
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance()
+    naam = naam or (str(app.property("bugos_app_name") or "") if app is not None else "")
+    lab = label(naam, "appnaam", wrap=False)
+    lab.setObjectName("appnaam")
+    return lab
+
+
 def ronde_knop(icoon_naam: str, tip: str, klein: bool = False) -> QPushButton:
     """Een rond knopje met alleen een icoontje (terug, vooruit, meer…)."""
     k = QPushButton()
@@ -55,15 +66,8 @@ def ronde_knop(icoon_naam: str, tip: str, klein: bool = False) -> QPushButton:
 
 
 class _MenuKnop(QPushButton):
-    """The ≡ button. It shows its focus ring only when you reach it with the keyboard (Tab), not when the window
-    opens and Qt hands it the focus because it is the first thing in the window."""
-
-    def focusInEvent(self, e) -> None:  # noqa: N802
-        self.setProperty("toets", "true" if e.reason() in (Qt.FocusReason.TabFocusReason,
-                                                           Qt.FocusReason.BacktabFocusReason) else "false")
-        self.style().unpolish(self)
-        self.style().polish(self)
-        super().focusInEvent(e)
+    """The ≡ button. Like every button it shows its focus ring only when you reach it with the keyboard, not when the
+    window opens and Qt hands it the focus because it is the first thing in the window (bugos_ui, 'focus ring')."""
 
 
 def menu_knop(menu: QMenu, tip: str = "") -> QPushButton:
@@ -550,7 +554,7 @@ class Venster(QWidget):
             self.app_menu = QMenu(self)
             self.k_menu = menu_knop(self.app_menu)
             links.addWidget(self.k_menu)
-            self.naam_label = label(naam, "kop3", wrap=False)
+            self.naam_label = label(naam, "appnaam", wrap=False)
             links.addWidget(self.naam_label)
             links.addStretch(1)
             rooster.addLayout(links, 0, 0)

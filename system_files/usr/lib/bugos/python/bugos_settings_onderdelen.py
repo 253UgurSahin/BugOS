@@ -82,23 +82,23 @@ QPushButton#keus {{ background: transparent; border: none; border-radius: 9px; p
     font-weight: 600; color: {K['tekst2']}; }}
 QPushButton#keus:hover {{ color: {K['tekst']}; }}
 QPushButton#keus:checked {{ background: {K['accent_zacht']}; color: {K['accent_gekozen']}; }}
-QPushButton#keus:focus {{ border: 2px solid {K['accent']}; padding: 6px 12px; }}
+QPushButton#keus[ring="true"] {{ border: 2px solid {K['accent']}; padding: 6px 12px; }}
 QPushButton#keus:disabled {{ color: {K['tekst3']}; }}
 QFrame#melding {{ border: 1px solid {K['rand']}; }}
 QFrame#keuzes {{ background: {K['knop']}; border-radius: 10px; }}
 QPushButton#plaatje {{ background: transparent; border: 2px solid transparent; border-radius: 12px; padding: 3px; }}
 QPushButton#plaatje:hover {{ border: 2px solid {K['rand_sterk']}; }}
 QPushButton#plaatje:checked {{ border: 2px solid {K['accent']}; }}
-QPushButton#plaatje:focus {{ border: 2px dashed {K['accent']}; }}
+QPushButton#plaatje[ring="true"] {{ border: 2px dashed {K['accent']}; }}
 QPushButton#plaatjeplus {{ background: transparent; border: 1px dashed {K['rand_sterk']}; border-radius: 10px;
     color: {K['tekst3']}; font-size: 22px; font-weight: 300; }}
 QPushButton#plaatjeplus:hover {{ border-color: {K['tekst3']}; color: {K['tekst2']}; }}
-QPushButton#plaatjeplus:focus {{ border: 2px dashed {K['accent']}; }}
+QPushButton#plaatjeplus[ring="true"] {{ border: 2px dashed {K['accent']}; }}
 QPushButton#themaplaatje, QPushButton#stijlplaatje {{ background: transparent; border: none; }}
 QPushButton#tekstlink {{ background: transparent; border: none; padding: 2px 0; color: {K['accent_gekozen']};
     font-size: 13px; }}
 QPushButton#tekstlink:hover {{ text-decoration: underline; }}
-QPushButton#tekstlink:focus {{ border-bottom: 2px solid {K['accent']}; }}
+QPushButton#tekstlink[ring="true"] {{ border-bottom: 2px solid {K['accent']}; }}
 QFrame#stat {{ background: {K['vlak']}; border: 1px solid {K['rand']}; border-radius: 12px; }}
 QFrame#stat:hover {{ border-color: {K['rand_sterk']}; }}
 QFrame#stat QLabel {{ background: transparent; border: none; }}

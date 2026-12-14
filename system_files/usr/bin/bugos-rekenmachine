@@ -136,15 +136,14 @@ class Toets(QAbstractButton):
         if s == "cijfer":
             return QColor(K["knop"] if donker else K["vlak"]), QColor(K["tekst"]), None, 24, QFont.Weight.Normal
         if s == "bewerking":
-            return (QColor("#E9E7E6" if donker else "#23252B"), QColor("#16171C" if donker else "#FFFFFF"), None, 26,
-                    QFont.Weight.Normal)
+            # Ink keys: the text colour as the key, the card colour as the sign (dark on light, light on dark).
+            return QColor(K["tekst"]), QColor(K["vlak"]), None, 26, QFont.Weight.Normal
         if s == "is":
-            return QColor(K["knop_hoofd"]), QColor("#FFFFFF"), None, 28, QFont.Weight.Normal
+            return QColor(K["knop_hoofd"]), QColor(K["accent_tekst"]), None, 28, QFont.Weight.Normal
         if s == "wis":
             return None, QColor(K["accent_gekozen"] if donker else K["accent"]), QColor(K["rand"]), 18, QFont.Weight.DemiBold
         if s == "wetenschap":
-            return (QColor(K["vlak"] if donker else K["knop"]), QColor("#C9CCD4" if donker else K["tekst2"]), None, 14,
-                    QFont.Weight.Medium)
+            return QColor(K["vlak"] if donker else K["knop"]), QColor(K["tekst2"]), None, 14, QFont.Weight.Medium
         return None, QColor(K["tekst2"]), QColor(K["rand"]), 18, QFont.Weight.Medium
 
     def vorm(self) -> QRectF:
@@ -191,7 +190,7 @@ class Toets(QAbstractButton):
                 p.setPen(QPen(ring, 1))
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawRoundedRect(vak.adjusted(0.5, 0.5, -0.5, -0.5), hoek, hoek)
-        if self.hasFocus():
+        if bugos_ui.ring_zichtbaar(self):
             p.setPen(QPen(QColor(K["accent"]), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(vak.adjusted(1, 1, -1, -1), hoek, hoek)

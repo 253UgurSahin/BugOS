@@ -88,7 +88,7 @@ class Stopped(QWidget):
         self.setWindowIcon(app_icon(str(req.get("icon") or "")))
         self.setObjectName("gestopt")
         self.setStyleSheet(f"""
-QWidget#gestopt {{ background: {K['vlak']}; }}
+QWidget#gestopt {{ background: {K['achter']}; }}
 QPushButton#meer {{ background: transparent; border: none; color: {K['tekst2']}; padding: 2px 0; text-align: left; }}
 QPushButton#meer:hover {{ color: {K['tekst']}; }}
 QLabel#details {{ color: {K['tekst2']}; font-family: monospace; }}

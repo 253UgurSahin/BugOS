@@ -1392,6 +1392,7 @@ _k2.run()
 klopt(_k.hernoemd == 0 and _k2.hernoemd == 2, f"U106: de tweede keer kregen 2 bestanden (2) achter de naam ({_k2.hernoemd})")
 
 # ========================== U134: elke knop, schuif en regel laat zien dat hij de toetsenbordfocus heeft ===
+from PySide6.QtTest import QTest as _QT134  # noqa: E402
 from PySide6.QtWidgets import QSlider, QVBoxLayout, QWidget  # noqa: E402
 
 _houder = QWidget()
@@ -1411,10 +1412,17 @@ for _naam, _w in (("ronde knop", _rond), ("rand-knop", _rand), ("schuif", _schui
     _houder.setFocus()
     app.processEvents()
     _voor = _w.grab().toImage()
+    # The ring is for keyboard focus only (docs/BRAND.md): reach the widget with Tab and Shift+Tab, not setFocus().
     _w.setFocus()
+    app.processEvents()
+    _QT134.keyClick(_w, Qt.Key.Key_Tab)
+    app.processEvents()
+    _QT134.keyClick(QApplication.focusWidget(), Qt.Key.Key_Backtab)
     for _ in range(5):
         app.processEvents()
     _na = _w.grab().toImage()
+    if QApplication.focusWidget() is not _w:
+        _anders.append(_naam + " (no focus after Tab, Shift+Tab)")
     if _voor == _na:
         _anders.append(_naam)
 _houder.close()
@@ -1754,7 +1762,8 @@ import bugos_files_onderdelen as _fo  # noqa: E402
 import bugos_settings_onderdelen as _so  # noqa: E402
 
 _css = _fo.stijl() + _so.stijl()
-_zonder = [n for n in ("keus", "plaatje", "kruimel", "legenda") if f"QPushButton#{n}:focus" not in _css]
+# The ring shows only for keyboard focus: style sheets ask for [ring="true"], not :focus (bugos_ui, 'focus ring').
+_zonder = [n for n in ("keus", "plaatje", "kruimel", "legenda") if f'QPushButton#{n}[ring="true"]' not in _css]
 klopt(not _zonder, f"U271: elke eigen knop laat zien dat hij de toetsenbordfocus heeft (niet: {_zonder})")
 # U272: een diep pad past in de balk: lange namen ingekort (de hele naam als tip), de laatste zo heel mogelijk.
 from PySide6.QtWidgets import QPushButton as _QPB  # noqa: E402

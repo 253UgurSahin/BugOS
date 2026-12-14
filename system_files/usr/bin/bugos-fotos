@@ -749,8 +749,8 @@ class Fotos(QWidget):
     def thema_veranderd(self) -> None:
         self.setStyleSheet(f"""
             QWidget#fotos {{ background: {K['achter']}; }}
-            QFrame#boven {{ background: {K['vlak']}; border-bottom: 1px solid {K['rand']}; }}
-            QLabel#appnaam_klein, QLabel#naam {{ font-weight: 600; }}
+            QFrame#boven {{ background: {K['achter']}; border: none; }}
+            QLabel#naam {{ font-weight: 600; }}
             QFrame#info {{ background: {K['vlak']}; border-left: 1px solid {K['rand']}; }}
             QLabel#infokop {{ color: {K['tekst3']}; }}
             QListWidget#strook {{ background: {podium_kleur().name()}; border: none;
