@@ -337,17 +337,26 @@ Row {
     function windowIndex(button, w) {
         return w.child < 0 ? taken.makeModelIndex(button.index) : taken.makeModelIndex(button.index, w.child)
     }
+    // The app's own windows that stay on top (keep above: Chrome's picture-in-picture video, a child of the browser's
+    // group) are in KWin's higher layer, so they always have the highest StackingOrder. They say nothing about where
+    // the app's real windows are, and must not take over a click: leave them out, unless the app has nothing else.
+    function normalWindows(ws) {
+        const normal = ws.filter(w => !w.keepAbove)
+        return normal.length > 0 ? normal : ws
+    }
 
     // Is this app the one in front? Its topmost window that shows is above the windows of every other app, and it has
     // the focus (or had it last, before the click on the taskbar took it). IsActive alone is not enough: an XWayland
     // window (Steam) can take the focus without being raised, and the last active app can be covered by another
     // without a new app getting the focus. Windows of other apps that stay on top (keep above: a sticky note, a
-    // video) are always above it and do not count. Without StackingOrder (-1 everywhere) only the focus counts.
+    // video) are always above it and do not count. Nor do the app's own keep-above windows when it has others that
+    // show (normalWindows): its video on top while Steam covers its main window does not make Chrome the one in front.
+    // Without StackingOrder (-1 everywhere) only the focus counts.
     function inFront(button) {
         const mine = windowsOf(button).filter(w => !w.minimized)
         if (mine.length === 0)
             return false
-        const top = Math.max(...mine.map(w => w.stacking))
+        const top = Math.max(...normalWindows(mine).map(w => w.stacking))
         for (let i = 0; i < knoppen.count; i++) {
             const other = knoppen.itemAt(i)
             if (other && other !== button
@@ -366,9 +375,11 @@ Row {
     }
 
     // Bring the app to the front. Right after a click minimized it (and nothing of it showed since): the windows that
-    // click minimized come back, in their old stacking order. Otherwise: its most recently used window (the highest in
-    // the stacking order; without one, the active window, else the last that shows). KWin brings a minimized window
-    // back when it is activated.
+    // click minimized come back, in their old stacking order, the keep-above ones first, so that the focus ends on
+    // the app's real window. Otherwise: its most recently used window (the highest in the stacking order; without
+    // one, the active window, else the last that shows), leaving out its own keep-above windows (normalWindows) and,
+    // when one of the rest shows, the minimized ones: a window the user minimized by hand stays down (KWin keeps
+    // minimized windows in the stacking order). KWin brings a minimized window back when it is activated.
     function raiseApp(button) {
         const ws = windowsOf(button)
         const remembered = button.minimizedByClick
@@ -377,14 +388,17 @@ Row {
             return
         const back = ws.filter(w => w.minimized && remembered.indexOf(w.id) >= 0)
         if (back.length > 0 && ws.every(w => w.minimized)) {
-            back.sort((a, b) => a.stacking - b.stacking)
+            back.sort((a, b) => (b.keepAbove - a.keepAbove) || (a.stacking - b.stacking))
             for (const w of back)
                 taken.requestActivate(windowIndex(button, w))
             return
         }
+        let candidates = normalWindows(ws)
+        if (candidates.some(w => !w.minimized))
+            candidates = candidates.filter(w => !w.minimized)
         const rank = w => (w.active ? 2 : !w.minimized ? 1 : 0)
-        let target = ws[0]
-        for (const w of ws)
+        let target = candidates[0]
+        for (const w of candidates)
             if (w.stacking > target.stacking || (w.stacking === target.stacking && rank(w) >= rank(target)))
                 target = w
         taken.requestActivate(windowIndex(button, target))
