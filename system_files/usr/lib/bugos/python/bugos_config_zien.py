@@ -24,9 +24,13 @@ GEWONE_LETTERS = 10
 GROTE_LETTERS = 12
 
 
-def letter(familie: str, punten: int, dikte: int = 400) -> str:
+# The window title in points at normal size: 12.5 px at 96 dpi (bugos_ui.TITLE_BAR title_px; build_files/style.sh).
+TITLE_POINTS = 9.375
+
+
+def letter(familie: str, punten: float, dikte: int = 400) -> str:
     """Een lettertype zoals KDE het opschrijft in kdeglobals."""
-    return f"{familie},{punten},-1,5,{dikte},0,0,0,0,0,0,0,0,0,0,1"
+    return f"{familie},{punten:g},-1,5,{dikte},0,0,0,0,0,0,0,0,0,0,1"
 
 
 def lees_letter(tekst: str) -> tuple[str, int]:
@@ -80,7 +84,8 @@ def zet_grote_tekst(aan: bool) -> None:
         for sleutel in ("font", "menuFont", "toolBarFont"):
             _c.kde_schrijf("kdeglobals", "General", sleutel, letter(familie, punten))
         _c.kde_schrijf("kdeglobals", "General", "smallestReadableFont", letter(familie, punten - 2))
-        _c.kde_schrijf("kdeglobals", "WM", "activeFont", letter(familie, punten, 500))
+        # The window title grows by the same factor as the other letters (12.5 px at normal size, 15 px large).
+        _c.kde_schrijf("kdeglobals", "WM", "activeFont", letter(familie, TITLE_POINTS * punten / GEWONE_LETTERS, 500))
     _c.draai("gdbus", "emit", "--session", "--object-path", "/KDEPlatformTheme", "--signal",
           "org.kde.KDEPlatformTheme.refreshFonts", timeout=5)
     _c.kwin_herlees()
