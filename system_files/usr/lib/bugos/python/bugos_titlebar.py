@@ -585,6 +585,7 @@ class TitleSearch(QLineEdit):
         super().__init__(parent)
         self.setObjectName("titlebar_search")
         self.pill = pill
+        self.pad = 12 if pill else 10   # the canvas pads the pill (Store, step 10) 12 px, the field 10 px
         self.hint = hint
         self.setAccessibleName(hint)
         self.setClearButtonEnabled(True)
@@ -609,7 +610,7 @@ class TitleSearch(QLineEdit):
 
     def thema_veranderd(self) -> None:
         straal = self.height() // 2 if self.pill else px(TITLE_BAR["button_radius"])
-        # Text starts at 32 px: 1 border + 10 padding + 13 magnifier + 8 gap (QLineEdit adds 2 itself). With focus the
+        # Text starts at 32 px: 1 border + 10 padding (pill: 12) + 13 magnifier + 8 gap (QLineEdit adds 2 itself). With focus the
         # border is 2 px, like every BugOS QLineEdit, and the padding 1 px less, so the text does not move.
         links = self.text_x() - 1 - 2
         rechts = px(4)
@@ -633,13 +634,13 @@ class TitleSearch(QLineEdit):
         self.update()
 
     def text_x(self) -> int:
-        return 1 + px(10) + px(13) + px(8)
+        return 1 + px(self.pad) + px(13) + px(8)
 
     def paintEvent(self, e) -> None:  # noqa: N802
         super().paintEvent(e)
         p = QPainter(self)
         g = px(13)
-        vak = QRectF(1 + px(10), (self.height() - g) / 2, g, g)
+        vak = QRectF(1 + px(self.pad), (self.height() - g) / 2, g, g)
         # The magnifier keeps the canvas' own line (1.6 on the 24 grid, 0.87 px at 13 px): with a real 1.6 px line
         # its small ring fills up into a blot.
         paint_glyph(p, "search", vak, "tekst3", TITLE_BAR["glyph_line"] * g / 24)
