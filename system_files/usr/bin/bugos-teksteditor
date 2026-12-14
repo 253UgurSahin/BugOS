@@ -44,11 +44,11 @@ from bugos_ui import (CONFIG, K, Banner, Knop, label, lijn_icoon, maak_app, star
 from bugos_titlebar import TitleBar, TitleTabBar, fitted_font  # noqa: E402
 from PySide6.QtCore import (QDateTime, QEvent, QFileInfo, QFileSystemWatcher, QLocale, QObject, QPoint, QPointF,  # noqa: E402
                             QRect, QRectF, QSize, Qt, QTimer, Signal)
-from PySide6.QtGui import (QAction, QActionGroup, QColor, QFont, QFontDatabase, QKeyEvent, QKeySequence,  # noqa: E402
-                           QPainter, QShortcut, QTextCharFormat, QTextCursor, QTextOption)
+from PySide6.QtGui import (QAction, QActionGroup, QColor, QFont, QFontDatabase, QFontMetricsF, QKeyEvent,  # noqa: E402
+                           QKeySequence, QPainter, QShortcut, QTextCharFormat, QTextCursor, QTextOption)
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame,  # noqa: E402
                                QGraphicsDropShadowEffect, QHBoxLayout, QLineEdit, QMenu, QPlainTextEdit,
-                               QPushButton, QSplitter, QStackedWidget, QTextEdit, QVBoxLayout,
+                               QPushButton, QSplitter, QStackedWidget, QStyle, QTextEdit, QVBoxLayout,
                                QWidget)
 
 INSTELLINGEN = CONFIG / "teksteditor.json"
@@ -121,6 +121,7 @@ def mono_letter() -> QFont:
 
 
 PAREN_TOETS = bc.PAREN
+ALFABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"   # the letters the current-line band centres
 
 
 # ===================================================================================================== één blad
@@ -175,6 +176,18 @@ class Blad(QPlainTextEdit):
         self.updateRequest.connect(self._kantlijn_mee)
         self.cursorPositionChanged.connect(self._regel_veranderd)
         self._vorige_regel = -1
+        # Our own caret, centred in the current-line band like the letters (Qt draws its caret on the font's line
+        # box, which is not centred on the letters; see regel_band). Qt's own caret gets width 0, so it draws
+        # nothing; ours blinks on its own clock.
+        self._caret_breedte = max(1, self.style().pixelMetric(QStyle.PixelMetric.PM_TextCursorWidth, None, self))
+        self.setCursorWidth(0)
+        self._caret_aan = True
+        self._knipper = QTimer(self, timeout=self._knipper_stap)
+        self._sleep_cursor: QTextCursor | None = None     # where dragged text would land
+        self._getekend_band = QRectF()                    # what is on screen now, to repaint when it goes
+        self._getekend_caret = QRectF()
+        self.cursorPositionChanged.connect(self._band_en_caret_bij)
+        self.selectionChanged.connect(self._band_en_caret_bij)
         if gelezen is not None:
             self.setPlainText(gelezen.tekst)
         self.zet_taal(self.taal)
@@ -301,36 +314,146 @@ class Blad(QPlainTextEdit):
         p.fillRect(e.rect(), QColor(K["vlak"]))
         f = QFont(self.font())
         p.setFont(f)
+        fm = QFontMetricsF(f)
         huidig = self.textCursor().blockNumber()
         blok = self.firstVisibleBlock()
-        boven = round(self.blockBoundingGeometry(blok).translated(self.contentOffset()).top())
-        hoogte = self.fontMetrics().height()
         rechts = self.kantlijn.width() - bugos_ui.px(14)
-        while blok.isValid() and boven <= e.rect().bottom():
-            onder = boven + round(self.blockBoundingRect(blok).height())
-            if blok.isVisible() and onder >= e.rect().top():
+        while blok.isValid():
+            r = self.blockBoundingGeometry(blok).translated(self.contentOffset())
+            if r.top() > e.rect().bottom():
+                break
+            if blok.isVisible() and r.bottom() >= e.rect().top():
                 nr = blok.blockNumber()
                 p.setPen(QColor(K["tekst"] if nr == huidig else K["tekst3"]))
-                p.drawText(QRect(0, boven, rechts, hoogte), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                           str(nr + 1))
+                # On the baseline of the block's first line, like the text itself: then the number sits in the
+                # current-line band exactly as the text does (a box with AlignVCenter put it a pixel or two off).
+                regel = blok.layout().lineAt(0) if blok.layout() and blok.layout().lineCount() else None
+                basis = r.top() + (regel.y() + regel.ascent() if regel is not None else fm.ascent())
+                getal = str(nr + 1)
+                p.drawText(QPointF(rechts - fm.horizontalAdvance(getal), round(basis)), getal)
             blok = blok.next()
-            boven = onder
         p.end()
+
+    def regel_vlak(self, blok) -> QRectF:
+        """Where the lines of a block are in the viewport: from the top of its first line to the bottom of its last.
+        Not blockBoundingGeometry: for the last block that includes the document margin under the text, which made
+        the current-line band twice as tall as one line, with the text at its top."""
+        r = self.blockBoundingGeometry(blok).translated(self.contentOffset())
+        lay = blok.layout()
+        if lay is None or not lay.lineCount():
+            return r
+        eerste, laatste = lay.lineAt(0), lay.lineAt(lay.lineCount() - 1)
+        return QRectF(r.left(), r.top() + eerste.y(), r.width(), laatste.y() + laatste.height() - eerste.y())
+
+    def schuif(self, blok) -> int:
+        """How many whole pixels the current-line band (and the caret) move down from the block's line box, so the
+        letters sit in their middle. A font's line box is not centred on its letters: Inter has far more room above
+        its capitals than under its descenders, so the text sits about 0.1 em low in it; a serif font with a line
+        gap has that gap under its letters. The letters are the ink of the whole alphabet (capitals, ascenders, the
+        dot on the i, descenders), from the baseline at the line's ascent, where Qt draws them."""
+        lay = blok.layout()
+        if lay is None or not lay.lineCount():
+            return 0
+        regel = lay.lineAt(0)
+        inkt = QFontMetricsF(self.font()).tightBoundingRect(ALFABET)
+        letters = regel.ascent() + (inkt.top() + inkt.bottom()) / 2
+        return round(letters - regel.height() / 2)
+
+    def regel_band(self, blok) -> QRectF:
+        """The current-line band: exactly as tall as the block's lines (all lines of a wrapped block), moved by
+        schuif() so the letters are in its middle."""
+        return self.regel_vlak(blok).translated(0, self.schuif(blok))
+
+    def _band_nu(self) -> QRectF:
+        """The band as it should be on screen now, the full width of the sheet (empty: no band)."""
+        c = self.textCursor()
+        if c.hasSelection() or self.isReadOnly():
+            return QRectF()
+        r = self.regel_band(c.block())
+        return QRectF(0, r.top(), self.viewport().width(), r.height())
+
+    # ---------------------------------------------------------------- the caret
+    def caret_vlak(self, c: QTextCursor | None = None) -> QRectF:
+        """Our caret for cursor c (default: the text cursor, also while you type with an input method): one line
+        tall, moved like the band, so it is centred on the letters as well."""
+        cursor = c if c is not None else self.textCursor()
+        r = QRectF(self.cursorRect(cursor) if c is not None else self.cursorRect())
+        if r.height() <= 0:
+            return QRectF()
+        return QRectF(r.left(), r.top() + self.schuif(cursor.block()), self._caret_breedte, r.height())
+
+    def _caret_nu(self) -> QRectF:
+        """The caret as it should be on screen now (empty: none, or blinked off)."""
+        if self._sleep_cursor is not None:
+            return self.caret_vlak(self._sleep_cursor)
+        kan = self.textInteractionFlags() & (Qt.TextInteractionFlag.TextEditable |
+                                            Qt.TextInteractionFlag.TextSelectableByKeyboard)
+        if not (self._caret_aan and kan and self.hasFocus() and self.isEnabled()):
+            return QRectF()
+        return self.caret_vlak()
+
+    @staticmethod
+    def _pixels(r: QRectF, rand: int = 2) -> QRect:
+        return r.toAlignedRect().adjusted(-rand, -rand, rand, rand) if not r.isEmpty() else QRect()
+
+    def _band_en_caret_bij(self) -> None:
+        """Repaint where the band and the caret were and where they are now. Qt only repaints the line box of the
+        cursor or of a new selection, and the band (moved by schuif()) reaches past it: without this, selecting on
+        the current line left a stripe of band under the line, and moving the caret left a stub of it."""
+        self._caret_aan = True                 # moving or typing: the caret shows at once, then blinks again
+        self._knipper_start()
+        band = self._band_nu()
+        if band != self._getekend_band:
+            self.viewport().update(self._pixels(self._getekend_band, 1))
+            self.viewport().update(self._pixels(band, 1))
+            self._getekend_band = band
+        self._caret_bij()
+
+    def _caret_bij(self) -> None:
+        nu = self._caret_nu()
+        self.viewport().update(self._pixels(self._getekend_caret))
+        self.viewport().update(self._pixels(nu))
+        self._getekend_caret = nu
+
+    def _knipper_start(self) -> None:
+        tijd = QApplication.cursorFlashTime()
+        if tijd > 0 and self.hasFocus():
+            self._knipper.start(tijd // 2)
+        else:
+            self._knipper.stop()
+
+    def _knipper_stap(self) -> None:
+        self._caret_aan = not self._caret_aan
+        self._caret_bij()
+
+    def focusInEvent(self, e) -> None:  # noqa: N802
+        super().focusInEvent(e)
+        self._caret_aan = True
+        self._knipper_start()
+        self._caret_bij()
+
+    def focusOutEvent(self, e) -> None:  # noqa: N802
+        super().focusOutEvent(e)
+        self._knipper.stop()               # (without the focus _caret_nu() shows no caret)
+        self._caret_bij()
 
     def paintEvent(self, e) -> None:  # noqa: N802
         # De regel waar je staat: een heel zacht balkje (niet als je iets gekozen hebt).
-        c = self.textCursor()
-        if not c.hasSelection() and not self.isReadOnly():
-            blok = c.block()
-            r = self.blockBoundingGeometry(blok).translated(self.contentOffset())
+        band = self._band_nu()
+        if not band.isEmpty():
             p = QPainter(self.viewport())
             kleur = QColor(K["tekst"])
             kleur.setAlpha(10 if bugos_ui.DONKER else 8)
-            p.fillRect(QRectF(0, r.top(), self.viewport().width(), r.height()), kleur)
+            p.fillRect(band, kleur)
             p.end()
         super().paintEvent(e)
         if self.taal.is_code and not self.eenvoudig:
             self._teken_lijntjes(e)
+        caret = self._caret_nu()
+        if not caret.isEmpty() and caret.intersects(QRectF(e.rect())):
+            p = QPainter(self.viewport())
+            p.fillRect(caret, self.palette().color(self.palette().ColorRole.Text))
+            p.end()
 
     def _teken_lijntjes(self, e) -> None:
         """Dunne lijntjes bij elke stap inspringen, zoals in een codeerprogramma."""
@@ -344,19 +467,19 @@ class Blad(QPlainTextEdit):
         p.setPen(kleur)
         x0 = self.contentOffset().x() + self.document().documentMargin()
         blok = self.firstVisibleBlock()
-        boven = self.blockBoundingGeometry(blok).translated(self.contentOffset()).top()
         vorige = 0
         regels = []
-        while blok.isValid() and boven <= e.rect().bottom():
-            hoog = self.blockBoundingRect(blok).height()
+        while blok.isValid():
+            r = self.regel_vlak(blok)          # (the last block: not on into the margin under the text)
+            if r.top() > e.rect().bottom():
+                break
             tekst = blok.text()
             if tekst.strip():
                 vorige = len(bc.inspringing(tekst).expandtabs(4))
                 diepte = vorige
             else:
                 diepte = vorige
-            regels.append((boven, hoog, diepte))
-            boven += hoog
+            regels.append((r.top(), r.height(), diepte))
             blok = blok.next()
         for boven, hoog, diepte in regels:
             for k in range(1, diepte // stap):
@@ -679,8 +802,18 @@ class Blad(QPlainTextEdit):
             e.acceptProposedAction()
             return
         super().dragMoveEvent(e)
+        # Where dragged text would land: Qt shows that with its caret, which is hidden here (see caret_vlak).
+        self._sleep_cursor = self.cursorForPosition(e.position().toPoint()) if e.isAccepted() else None
+        self._caret_bij()
+
+    def dragLeaveEvent(self, e) -> None:  # noqa: N802
+        super().dragLeaveEvent(e)
+        self._sleep_cursor = None
+        self._caret_bij()
 
     def dropEvent(self, e) -> None:  # noqa: N802
+        self._sleep_cursor = None
+        self._caret_bij()
         paden = self._bestanden(e.mimeData())
         if paden:
             e.acceptProposedAction()
@@ -1079,7 +1212,7 @@ class Teksteditor(QWidget):
         self.taal_knop = self._status_knop(t("Taal van het bestand", "Language of the file"))
         self.taal_knop.setToolTip(t("Kleurtjes voor welke taal?", "Colours for which language?"))
         self.taal_knop.clicked.connect(lambda: self._toon_menu(self.taal_menu, self.taal_knop))
-        self._bewaard_klok = QTimer(self, singleShot=True, interval=2500, timeout=self.bewaard.hide)
+        self._bewaard_klok = QTimer(self, singleShot=True, interval=2500, timeout=lambda: self._bewaard_aan(""))
         self.stap_knop = self._status_knop(t("Inspringen", "Indentation"))
         self.stap_knop.setToolTip(t("Hoe ver een regel inspringt", "How far a line indents"))
         self.stap_knop.clicked.connect(lambda: self._toon_menu(self.stap_menu, self.stap_knop))
@@ -1101,6 +1234,12 @@ class Teksteditor(QWidget):
             else:
                 sl.addWidget(w)
         lay.addWidget(self.status)
+        # What the status bar shows if there is room (see _status_past); the language and the indentation only in
+        # extended mode.
+        self._status_gewenst = {w: True for w in (self.taal_knop, self.plek, self.tekens, self.stap_knop,
+                                                  self.zoom_knop, self.codering_knop, self.einde_knop)}
+        self._status_gewenst[self.bewaard] = False
+        self.status.installEventFilter(self)
         self._status_letters()
 
         self._maak_menus()
@@ -1133,6 +1272,52 @@ class Teksteditor(QWidget):
                 fw = QFont(f)
                 fw.setWeight(w.font().weight())
                 w.setFont(fw)
+        self._status_past()
+
+    # Left out first when the status bar is too narrow: the line endings, the encoding, the indentation, the
+    # language, the zoom, then the number of characters. The line and column and 'Saved' always stay.
+    STATUS_WEG = ("einde_knop", "codering_knop", "stap_knop", "taal_knop", "zoom_knop", "tekens")
+
+    def _status_past(self) -> None:
+        """A narrow window (the minimum is 420 px) or Large letters: not everything fits in the status bar. Leave
+        out whole items, least important first (STATUS_WEG), instead of cutting texts off in the middle of a word."""
+        gewenst = getattr(self, "_status_gewenst", None)
+        if gewenst is None:
+            return
+        sl = self.status.layout()
+        m = sl.contentsMargins()
+        ruimte = self.status.width() - m.left() - m.right()
+        tonen = [w for w, aan in gewenst.items() if aan]
+        vol = self.bewaard.property("vol") or ""
+        if self.bewaard.text() != vol:
+            self.bewaard.setText(vol)      # (shortened before, at a narrower window)
+
+        def nodig(ws) -> int:     # (the stretch in the middle counts as one more gap)
+            return sum(w.sizeHint().width() for w in ws) + sl.spacing() * len(ws)
+
+        for naam in self.STATUS_WEG:
+            if nodig(tonen) <= ruimte:
+                break
+            w = getattr(self, naam)
+            if w in tonen:
+                tonen.remove(w)
+        if self.bewaard in tonen:          # still too long ('Saved as <a long name>'): shorten that text itself
+            vrij = ruimte - nodig([w for w in tonen if w is not self.bewaard]) - sl.spacing()
+            extra = self.bewaard.sizeHint().width() - self.bewaard.fontMetrics().horizontalAdvance(self.bewaard.text())
+            kort = self.bewaard.fontMetrics().elidedText(vol, Qt.TextElideMode.ElideMiddle, max(0, vrij - extra))
+            if kort != self.bewaard.text():
+                self.bewaard.setText(kort)
+        for w in gewenst:
+            w.setVisible(w in tonen)
+
+    def _bewaard_aan(self, tekst: str) -> None:
+        """'Saved' (or 'Sent to the printer') in the status bar for a moment; empty: gone again."""
+        self.bewaard.setProperty("vol", tekst)
+        self.bewaard.setText(tekst)
+        self._status_gewenst[self.bewaard] = bool(tekst)
+        self._status_past()
+        if tekst:
+            self._bewaard_klok.start()
 
     def _status_knop(self, naam: str) -> QPushButton:
         k = QPushButton()
@@ -1157,6 +1342,8 @@ class Teksteditor(QWidget):
     def eventFilter(self, obj, e) -> bool:  # noqa: N802
         if obj is self.midden and e.type() == QEvent.Type.Resize and self.zoekbalk.isVisible():
             self.zoekbalk_plek()
+        if obj is self.status and e.type() == QEvent.Type.Resize:
+            self._status_past()
         return super().eventFilter(obj, e)
 
     def _knoppen_bij(self) -> None:
@@ -1167,9 +1354,7 @@ class Teksteditor(QWidget):
         self.a_opnieuw.setEnabled(w.document().isRedoAvailable() and not w.isReadOnly())
 
     def _toon_bewaard(self) -> None:
-        self.bewaard.setText("✓  " + t("Opgeslagen", "Saved"))
-        self.bewaard.show()
-        self._bewaard_klok.start()
+        self._bewaard_aan("✓  " + t("Opgeslagen", "Saved"))
 
     def _toon_menu(self, menu: QMenu, knop: QWidget) -> None:
         """Het menu van een knop in de statusbalk: boven de knop (onderin het scherm is geen plek)."""
@@ -1622,12 +1807,12 @@ class Teksteditor(QWidget):
         self.tekens.setText(t("{k} van {n} tekens", "{k} of {n} characters").format(k=gekozen, n=totaal) if gekozen
                             else t("{n} tekens", "{n} characters").format(n=totaal))
         self.taal_knop.setText(blad.taal.naam)
-        self.taal_knop.setVisible(uit)
+        self._status_gewenst[self.taal_knop] = uit
         for a in self.taal_menu.actions():
             a.setChecked(a.data() == blad.taal.sleutel)
         self.stap_knop.setText(t("Tabs", "Tabs") if blad.stap == "\t" else
                                t("Spaties: {n}", "Spaces: {n}").format(n=len(blad.stap)))
-        self.stap_knop.setVisible(uit)
+        self._status_gewenst[self.stap_knop] = uit
         for a in self.stap_menu.actions():
             a.setChecked(a.data() == blad.stap)
         self.zoom_knop.setText(t("{n} %", "{n}%").format(n=self.inst["zoom"]))
@@ -1636,6 +1821,7 @@ class Teksteditor(QWidget):
         for menu, waarde in ((self.einde_menu, blad.regeleinde), (self.codering_menu, blad.codering)):
             for a in menu.actions():
                 a.setChecked(a.data() == waarde)
+        self._status_past()
 
     def zet_stap(self, stap: str) -> None:
         blad = self.blad()
@@ -2696,10 +2882,11 @@ class Teksteditor(QWidget):
         if what == "failed":
             self._fout(t("Afdrukken lukt niet", "Printing does not work"), detail)
         elif what in ("printed", "saved"):
-            self.bewaard.setText("✓  " + (t("Naar de printer gestuurd", "Sent to the printer") if what == "printed"
-                                          else t(f"Opgeslagen als {Path(detail).name}", f"Saved as {Path(detail).name}")))
-            self.bewaard.show()
-            self._bewaard_klok.start()
+            if what == "printed":
+                self._bewaard_aan("✓  " + t("Naar de printer gestuurd", "Sent to the printer"))
+            else:
+                naam = Path(detail).name
+                self._bewaard_aan("✓  " + t(f"Opgeslagen als {naam}", f"Saved as {naam}"))
         elif what == "kde":
             self.afdrukken_qt()
 

@@ -179,11 +179,12 @@ ed = importlib.util.module_from_spec(spec)
 lader.exec_module(ed)
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtGui import QColor, QFontMetricsF  # noqa: E402
+from PySide6.QtGui import QColor, QFontMetricsF, QImage, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QDialog, QMenu, QMenuBar, QTabBar  # noqa: E402
 
 import bugos_titlebar  # noqa: E402
+import bugos_ui  # noqa: E402
 
 app = ed.maak_app("bugos-teksteditor", "bugos-teksteditor.desktop", ["test"])
 meldingen: list[str] = []
@@ -950,6 +951,169 @@ _pb = _pijlen[0].grab().toImage()
 klopt(_pb.pixelColor(0, 0) == QColor(ed.K["achter"]) and _pb.pixelColor(_pb.width() - 1, 0)
       == QColor(ed.K["achter"]) and veel.plus.isVisible(),
       "the scroll buttons are flat on the bar, and '+' stays after them")
+
+
+# The current-line band (the owner saw it twice as tall as a line on an empty sheet, with "Start typing…" at its top):
+# exactly one line tall, and the letters in its middle, to the pixel. Measured in the pixels: the band's rows in a
+# column right of the text, the ink of the letters (capitals and descenders) inside it, without the caret.
+def _verschil(a: QColor, b: QColor) -> int:
+    return max(abs(a.red() - b.red()), abs(a.green() - b.green()), abs(a.blue() - b.blue()))
+
+
+def _band_en_inkt(blad) -> tuple[tuple[int, int], tuple[int, int]] | None:
+    img = blad.viewport().grab().toImage()
+    breed, hoog = img.width(), img.height()
+    kolom = breed - 3
+    achter = img.pixelColor(kolom, hoog - 3)
+    rijen = [y for y in range(hoog) if _verschil(img.pixelColor(kolom, y), achter) >= 2]
+    if not rijen or rijen[-1] - rijen[0] + 1 != len(rijen):
+        return None
+    band = img.pixelColor(kolom, (rijen[0] + rijen[-1]) // 2)
+    caret = blad.cursorRect()
+    inkt = [y for y in range(rijen[0], rijen[-1] + 1)
+            if any(_verschil(img.pixelColor(x, y), band) >= 40 for x in range(breed - 40)
+                   if not caret.left() - 2 <= x <= caret.right() + 2)]
+    return (rijen[0], rijen[-1]), ((inkt[0], inkt[-1]) if inkt else (0, 0))
+
+
+regelband = ed.Teksteditor([])
+regelband.resize(520, 300)
+regelband.show()
+regelband.zet_modus("eenvoudig")
+regelband.zet_zoom(100)
+for _wat, _tekst, _donker in (("the placeholder, light", "", False), ("the placeholder, dark", "", True),
+                              ("typed text, dark", "Hgpy Start typing", True)):
+    bugos_ui.zet_thema(_donker, app)
+    _b = regelband.blad()
+    _b.setPlainText(_tekst)
+    _b.setFocus()
+    QTest.qWait(40)
+    _m = _band_en_inkt(_b)
+    _hoogte = _b.document().firstBlock().layout().lineAt(0).height()
+    klopt(_m is not None and _m[0][1] - _m[0][0] + 1 == round(_hoogte)
+          and abs((_m[0][0] + _m[0][1]) / 2 - (_m[1][0] + _m[1][1]) / 2) <= 1,
+          f"current-line band, {_wat}: one line tall ({_hoogte:.0f} px), the letters in its middle "
+          f"(band {_m and _m[0]}, ink {_m and _m[1]})")
+bugos_ui.zet_thema(False, app)
+_b = regelband.blad()
+_b.setPlainText(" ".join(["woord"] * 60))
+_b.moveCursor(QTextCursor.MoveOperation.End)
+QTest.qWait(40)
+_m = _band_en_inkt(_b)
+_lay = _b.document().firstBlock().layout()
+_laatste = _lay.lineAt(_lay.lineCount() - 1)
+klopt(_lay.lineCount() > 1 and _m is not None and _m[0][1] - _m[0][0] + 1 == round(_laatste.y() + _laatste.height()),
+      f"a wrapped line: the band covers its {_lay.lineCount()} lines, and nothing under them ({_m and _m[0]})")
+# Extended mode (code, letters of equal width): the band the same, and the line number on the text's baseline.
+_py = THUIS / "regelband.py"
+_py.write_text("Hgpy fgjy\n    return 1\n")
+regelband.open_paden([str(_py)])
+regelband.zet_modus("uitgebreid")
+_b = regelband.blad()
+_b.setFocus()
+_b.moveCursor(QTextCursor.MoveOperation.Start)
+QTest.qWait(40)
+_m = _band_en_inkt(_b)
+klopt(_m is not None and abs((_m[0][0] + _m[0][1]) / 2 - (_m[1][0] + _m[1][1]) / 2) <= 1,
+      f"code: the band centred on the letters too (band {_m and _m[0]}, ink {_m and _m[1]})")
+_kl = _b.kantlijn.grab().toImage()
+_kl_achter = _kl.pixelColor(2, _kl.height() - 3)
+_nummer = [y for y in range(_m[0][0] - 4, _m[0][1] + 4) if any(_verschil(_kl.pixelColor(x, y), _kl_achter) >= 60
+                                                               for x in range(_kl.width()))] if _m else []
+_tekst_img = _b.viewport().grab().toImage()
+_h_x = round(_b.document().documentMargin()) + 1      # the 'H' at the start of the line: its foot is the baseline
+_h = [y for y in range(_m[0][0], _m[0][1] + 1) if any(_verschil(_tekst_img.pixelColor(x, y), _tekst_img.pixelColor(
+    _tekst_img.width() - 3, y)) >= 60 for x in range(_h_x, _h_x + 6))] if _m else []
+klopt(bool(_nummer) and bool(_h) and abs(_nummer[-1] - _h[-1]) <= 1 and _m[0][0] <= _nummer[0],
+      f"the current line number stands on the text's baseline, inside the band (number {_nummer[:1] + _nummer[-1:]}, "
+      f"'H' {_h[:1] + _h[-1:]})")
+
+# Our own caret: Qt drew its caret on the font's line box, not centred on the letters like the band (at 400 % it
+# stood 5 px above the band). It is now exactly the band's rows: measured in the pixels of the caret's column.
+def _caret_rijen(blad, rijen: tuple[int, int]) -> list[int]:
+    img = blad.viewport().grab().toImage()
+    x = blad.cursorRect().left()
+    band = img.pixelColor(img.width() - 3, (rijen[0] + rijen[1]) // 2)
+    return [y for y in range(max(0, rijen[0] - 12), min(img.height(), rijen[1] + 12))
+            if _verschil(img.pixelColor(x, y), band) >= 60]
+
+
+regelband.zet_modus("eenvoudig")
+_b = regelband.blad()
+for _zoom, _mono in ((100, False), (400, False), (300, True), (400, True)):
+    regelband.inst["vaste_breedte"] = _mono
+    regelband.zet_zoom(_zoom)
+    regelband._stijl_blad(_b)
+    _b.setPlainText("Hbdgpqy Start ")
+    _b.setFocus()
+    _b.moveCursor(QTextCursor.MoveOperation.End)
+    if hasattr(_b, "_caret_bij"):    # (show it now, not half way a blink)
+        _b._caret_aan = True
+        _b._caret_bij()
+    QTest.qWait(30)
+    _m = _band_en_inkt(_b)
+    _c = _caret_rijen(_b, _m[0]) if _m else []
+    klopt(_m is not None and abs((_m[0][0] + _m[0][1]) / 2 - (_m[1][0] + _m[1][1]) / 2) <= 1
+          and bool(_c) and (_c[0], _c[-1]) == _m[0],
+          f"{_zoom}%{', monospace' if _mono else ''}: the band centred on the letters, and the caret exactly as "
+          f"tall as the band (band {_m and _m[0]}, ink {_m and _m[1]}, caret {_c[:1] + _c[-1:]})")
+regelband.inst["vaste_breedte"] = False
+
+
+# Selecting on the current line takes the band away: also the part of it under the line box (the band is moved
+# down to centre the letters, and Qt repaints only the line box). Compared: what is on the screen, and a full
+# repaint of the sheet.
+def _verouderd(blad) -> int:
+    vp = blad.viewport()
+    plek = vp.mapTo(vp.window(), vp.rect().topLeft())
+    scherm = app.primaryScreen().grabWindow(vp.window().winId(), plek.x(), plek.y(), vp.width(), vp.height())
+    a = scherm.toImage().convertToFormat(QImage.Format.Format_RGB32)
+    b = vp.grab().toImage().convertToFormat(QImage.Format.Format_RGB32)
+    return sum(1 for y in range(min(a.height(), b.height())) for x in range(min(a.width(), b.width()))
+               if a.pixel(x, y) != b.pixel(x, y))
+
+
+for _zoom in (200, 400):
+    for _wat, _toets, _mod in (("Shift+End", Qt.Key.Key_End, Qt.KeyboardModifier.ShiftModifier),
+                               ("Shift+Right", Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier),
+                               ("Right", Qt.Key.Key_Right, Qt.KeyboardModifier.NoModifier)):
+        regelband.zet_zoom(_zoom)
+        _b.setPlainText("first Hgpy\nsecond Hgpy here\nthird")
+        _b.setFocus()
+        _c = _b.textCursor()
+        _c.setPosition(_b.document().findBlockByNumber(1).position() + 3)
+        _b.setTextCursor(_c)
+        QTest.qWait(40)
+        QTest.keyClick(_b, _toets, _mod)
+        if hasattr(_b, "_knipper"):
+            _b._knipper.stop()       # (no blink between the two pictures)
+        QTest.qWait(40)
+        _n = _verouderd(_b)
+        klopt(_n == 0, f"{_zoom}%, {_wat} on the current line: nothing of the band or the caret stays behind "
+                       f"({_n} stale pixels)")
+regelband.zet_zoom(100)
+regelband.close()
+
+# The status bar at the narrowest window (420 px), with normal and Large letters: no text cut off in the middle of a
+# word; what does not fit is left out, least important first, and the line and column always stay.
+_schaal = bugos_ui.SCHAAL
+for _s in (1.0, 1.5):
+    bugos_ui.SCHAAL = _s
+    smal = ed.Teksteditor([])
+    smal.show()
+    smal.zet_modus("uitgebreid")
+    smal.blad().setPlainText("nineteen characters")
+    for _breed in (420, 520, 640, 900):
+        smal.resize(_breed, 320)
+        QTest.qWait(30)
+        _zicht = [x for x in (smal.taal_knop, smal.plek, smal.tekens, smal.stap_knop, smal.zoom_knop,
+                              smal.codering_knop, smal.einde_knop) if x.isVisible()]
+        _kort = [x.text() for x in _zicht if x.width() < x.sizeHint().width()]
+        klopt(not _kort and smal.plek.isVisible() and (_breed < 900 or len(_zicht) == 7),
+              f"status bar at {_breed} px{', Large letters' if _s > 1 else ''}: nothing cut off "
+              f"(cut: {_kort}; shown: {[x.text() for x in _zicht]})")
+    smal.close()
+bugos_ui.SCHAAL = _schaal
 
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")
