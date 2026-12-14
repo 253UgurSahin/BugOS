@@ -496,11 +496,18 @@ class Venster(QWidget):
 
     def __init__(self, naam: str, titel_tekst: str = "", zoeken: str = "", inhoud: QWidget | None = None,
                  maat: tuple[int, int] = (1120, 760), minimum: tuple[int, int] = (920, 600), tabs: bool = False,
-                 kopbalk: bool = False):
+                 kopbalk: bool = False, titlebar: bool = False):
         """tabs=True: the pages as tabs in a top row, no sidebar. kopbalk=True (step 3, Files): one top row over
         the whole width (≡, then kop_links, kop_midden in the middle, rechts), the sidebar under it without the app
-        name, and a thin status line at the bottom (status_lay)."""
+        name, and a thin status line at the bottom (status_lay).
+
+        titlebar=True (design step 2 and 7): the window's own title bar (bugos_titlebar.TitleBar, self.titlebar) over
+        the whole width, with the window buttons in it, the sidebar under it. Its left zone is as wide as the sidebar,
+        so a title sits over the sidebar; the search field goes in the middle. No ≡ unless the app adds one
+        (self.titlebar.add_menu). kop_links, kop_midden and rechts are the bar's left, centre and right layouts, so an
+        app written for kopbalk=True changes little; the status line is 26 px with a hairline on top."""
         super().__init__()
+        self.titlebar = None
         self.tabs: Segment | None = None
         self.app_menu: QMenu | None = None   # the ≡ menu (tabs mode); not 'menu': some apps have a method by that name
         self.setObjectName("venster")
@@ -518,7 +525,7 @@ class Venster(QWidget):
         self.zij.setFixedWidth(bugos_ui.px(ZIJBALK_BREEDTE))   # groeit mee met grote letters (U136)
         self.zij_lay = QVBoxLayout(self.zij)
         self.zij_lay.setSpacing(10)
-        if kopbalk:
+        if kopbalk or titlebar:
             self.zij_lay.setContentsMargins(10, 12, 10, 10)
         else:
             self.zij_lay.setContentsMargins(14, 22, 14, 14)
@@ -569,6 +576,31 @@ class Venster(QWidget):
             rooster.setColumnStretch(2, 1)
             kolom.addWidget(balk)
             kolom.addWidget(self.inhoud, 1)
+            hoofd.addLayout(kolom, 1)
+        elif titlebar:
+            from bugos_titlebar import TitleBar
+            kolom = QVBoxLayout()
+            kolom.setContentsMargins(0, 0, 0, 0)
+            kolom.setSpacing(0)
+            # The left zone ends where the sidebar ends (the bar's 8 px padding is part of the sidebar width).
+            self.titlebar = TitleBar(side_width=ZIJBALK_BREEDTE - 8)
+            self.kop_links = self.titlebar.left_layout
+            self.kop_midden = self.titlebar.centre_layout
+            self.rechts = self.titlebar.right_layout
+            kolom.addWidget(self.titlebar)
+            midden = QHBoxLayout()
+            midden.setSpacing(0)
+            midden.addWidget(self.zij)
+            midden.addWidget(self.inhoud, 1)
+            kolom.addLayout(midden, 1)
+            self.statusregel = QWidget()
+            self.statusregel.setObjectName("statusregel")
+            self.statusregel.setProperty("titlebar", True)
+            self.statusregel.setFixedHeight(bugos_ui.px(26))
+            self.status_lay = QHBoxLayout(self.statusregel)
+            self.status_lay.setContentsMargins(14, 1, 14, 0)   # 1: the hairline on top
+            self.status_lay.setSpacing(16)
+            kolom.addWidget(self.statusregel)
             hoofd.addLayout(kolom, 1)
         elif kopbalk:
             kolom = QVBoxLayout()

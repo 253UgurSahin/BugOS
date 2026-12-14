@@ -151,6 +151,9 @@ WINDOW_GLYPHS = {
     "close": '<path d="M6 6l12 12M18 6L6 18"/>',
     "menu": '<path d="M4 7h16M4 12h16M4 17h16"/>',
     "back": '<path d="M15 6l-6 6 6 6"/>',
+    "forward": '<path d="M9 6l6 6-6 6"/>',
+    "search": '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',   # 13 px, in the search field
+    "plus": '<path d="M12 5v14M5 12h14"/>',                                    # 13 px, the new-tab button
 }
 
 # Kleuren voor de pictogramtegeltjes (zoals bij een telefoon).
@@ -381,6 +384,9 @@ QWidget#zijkant {{ background: {k['zijbalk']}; border: none; }}
 QWidget#vensterkop {{ background: {k['achter']}; border: none; }}
 QWidget#statusregel {{ background: {k['achter']}; border: none; }}
 QWidget#statusregel QLabel {{ color: {k['tekst3']}; font-size: 12px; }}
+/* Venster(titlebar=True): the status line of step 3, 26 px, 11.5 px text, a hairline on top. */
+QWidget#statusregel[titlebar="true"] {{ border-top: 1px solid {k['rand']}; }}
+QWidget#statusregel[titlebar="true"] QLabel {{ font-size: 8.625pt; }}
 
 QProgressBar {{ background: {k['knop']}; border: none; border-radius: 3px; min-height: 6px; max-height: 6px;
   color: transparent; text-align: center; }}
@@ -1422,3 +1428,12 @@ from bugos_shell import (  # noqa: E402, F401
     vraag_ja,
     vraag_tekst,
 )
+import sys as _sys  # noqa: E402
+
+# The title bar. Imported first by itself (a test), bugos_titlebar is still half loaded here: it then puts these names
+# into bugos_ui itself when it is done (the end of bugos_titlebar.py).
+if "bugos_titlebar" not in _sys.modules:
+    from bugos_titlebar import (  # noqa: E402, F401
+        BarButton, TitleBar, TitleLabel, TitleSearch, TitleTabBar, WindowButtons, own_title_bar_active, paint_glyph,
+        show_window_menu,
+    )
