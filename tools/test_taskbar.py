@@ -10,7 +10,9 @@ real mouse events. What it checks:
     does nothing; StackingOrder): an app with more windows (Steam) comes to the front with its most recently used
     window, also when another app (Chrome) is in front, when Steam has the focus but is behind, or when it was active
     last but got covered; the app in front minimizes (each window, not the group toggle) and the next click brings
-    those windows back ("chrome is actief en als ik op steam klik opent het niet op de voorgrond");
+    those windows back ("chrome is actief en als ik op steam klik opent het niet op de voorgrond"); the app's own
+    keep-above window (Chrome's picture-in-picture) does not take over the click, a window minimized by hand stays
+    down while another of the app shows, and a button never keeps a focus its window lost;
   - drag to reorder ("taakbalk iconen verplaatsen net als windows"): below the drag threshold a press stays a click;
     past it the button follows the mouse, the others slide aside (the gap), and on release the task moves, the
     release is not a click, and the new order of the pinned apps is reported (the shell saves it);
@@ -148,8 +150,11 @@ class TasksModel(QAbstractItemModel):
     def add_window(self, name, url, active=False, title=None, minimized=False):
         """A window opens: in place of its pinned app (launchInPlace), in the group of its app, or at the end."""
         if self.live and active:
+            # The new window takes the focus from the others. Tell the views, as libtaskmanager does: else a button
+            # keeps showing a focus its window lost (a stale isActive, and lastActive goes wrong).
             for w in self._windows():
                 w["IsActive"] = False
+            self._changed()
         window = self._window(title or name, url, active, minimized, app=name)
         focused = [w for w in self._windows() if w["IsActive"]]
         if not active and focused:
@@ -159,6 +164,7 @@ class TasksModel(QAbstractItemModel):
                 if w["StackingOrder"] >= under:
                     w["StackingOrder"] += 1
             window["StackingOrder"] = under
+            self._changed()   # the windows above it moved up one place in the stacking order
         for i, r in enumerate(self.rows):
             if r["LauncherUrlWithoutIcon"] != url:
                 continue
@@ -255,10 +261,24 @@ class TasksModel(QAbstractItemModel):
                 self.dataChanged.emit(self.index(0, 0, parent), self.index(len(r["children"]) - 1, 0, parent))
             self.dataChanged.emit(parent, parent)
 
+    def _keep_above_on_top(self):
+        """KWin keeps windows that stay on top (keep above) in a higher layer: above every other window, in their own
+        order."""
+        for w in sorted((w for w in self._windows() if w.get("IsKeepAbove")), key=lambda w: w["StackingOrder"]):
+            self._stack += 1
+            w["StackingOrder"] = self._stack
+
+    def set_keep_above(self, title):
+        """A window asks to stay on top (keep above: a picture-in-picture video, a sticky note)."""
+        self.window(title)["IsKeepAbove"] = True
+        self._keep_above_on_top()
+        self._changed()
+
     def raise_(self, title):
         """A window goes to the top of the stacking order (without becoming active)."""
         self._stack += 1
         self.window(title)["StackingOrder"] = self._stack
+        self._keep_above_on_top()
         self._changed()
 
     def activate(self, title):
@@ -268,6 +288,7 @@ class TasksModel(QAbstractItemModel):
         w = self.window(title)
         self._stack += 1
         w.update(IsActive=True, IsMinimized=False, StackingOrder=self._stack)
+        self._keep_above_on_top()
         self._changed()
 
     def focus_to_panel(self):
@@ -289,6 +310,11 @@ class TasksModel(QAbstractItemModel):
     def front(self):
         """The title of the topmost window that is not minimized (what you see in front)."""
         shown = [w for w in self._windows() if not w["IsMinimized"]]
+        return max(shown, key=lambda w: w["StackingOrder"])["display"] if shown else None
+
+    def front_normal(self):
+        """The title of the topmost window that shows, not counting windows that stay on top (keep above)."""
+        shown = [w for w in self._windows() if not w["IsMinimized"] and not w.get("IsKeepAbove")]
         return max(shown, key=lambda w: w["StackingOrder"])["display"] if shown else None
 
     def active(self):
@@ -999,6 +1025,22 @@ def state() -> str:
 check(model.names()[-2:] == ["steam", "Google Chrome"] and model.front() == "Google Chrome",
       f"Steam (a group of two windows) and Chrome, Chrome in front ({model.names()}, {model.front()!r})")
 
+
+def focus_shown() -> list[str]:
+    """The buttons that show the focus (isActive in the QML), against the model's IsActive."""
+    return [model.names()[b.property("index")] for b in buttons() if b.property("isActive")]
+
+
+def focus_in_model() -> list[str]:
+    return [model.names()[i] for i in range(len(model.rows)) if model.data(model.index(i), Qt.ItemDataRole.UserRole + 2)]
+
+
+# A window that opens with the focus takes it from the others, and the stand-in tells the views (dataChanged), as
+# libtaskmanager does: no button keeps showing a focus it lost (a stale isActive makes lastActive go wrong).
+check(focus_shown() == focus_in_model() == ["Google Chrome"],
+      f"Chrome opened with the focus: only its button shows it, Steam's no longer does "
+      f"(buttons {focus_shown()}, model {focus_in_model()})")
+
 # 1. The bug: Chrome in front, click Steam: Steam's most recently used window comes to the front.
 model.calls.clear()
 click_app("steam")
@@ -1094,6 +1136,77 @@ click_app("Google Chrome")
 check(model.calls == ["minimize:Google Chrome"],
       f"a window of another app that stays on top (keep above) does not stop a click from minimizing the app in "
       f"front ({state()})")
+
+# 11. A window of the app itself that stays on top (keep above: Chrome's picture-in-picture video, a child of the
+#     browser's group) is always the highest in the stacking order: KWin keeps it in a higher layer. It must not take
+#     over the click. Steam over Chrome's main window, click Chrome: the main window comes to the front, not the video.
+model.activate("Google Chrome")
+model.add_window("chrome", CHROME, title="Picture in picture")
+model.set_keep_above("Picture in picture")
+model.activate("Steam")
+wait(20)
+model.calls.clear()
+click_app("chrome")
+check(model.calls == ["activate:Google Chrome"] and model.front_normal() == "Google Chrome"
+      and model.active() == ["Google Chrome"],
+      f"Steam over Chrome's main window, Chrome's picture-in-picture on top: a click on Chrome brings the main window "
+      f"to the front, not the video ({state()})")
+
+# 12. Chrome has the focus (or had it last) but Steam came over its main window; only the video is above Steam. Chrome
+#     is not in front, so the click raises its main window; it does not minimize Chrome.
+model.activate("Google Chrome")
+model.raise_("Steam")
+wait(20)
+model.calls.clear()
+click_app("chrome")
+check(model.calls == ["activate:Google Chrome"] and model.front_normal() == "Google Chrome" and not
+      {"Google Chrome", "Picture in picture"} & set(model.minimized()),
+      f"Chrome active last but its main window covered by Steam, its video on top: a click raises Chrome, it does not "
+      f"minimize it ({state()})")
+
+# 13. Chrome in front with its video: a click minimizes both; the next brings both back, and the main window gets the
+#     focus (not the video, which is above it anyway).
+model.activate("Picture in picture")
+model.activate("Google Chrome")
+wait(20)
+model.calls.clear()
+click_app("chrome")
+first = sorted(model.calls)
+model.calls.clear()
+click_app("chrome")
+check(first == ["minimize:Google Chrome", "minimize:Picture in picture"]
+      and model.calls == ["activate:Picture in picture", "activate:Google Chrome"]
+      and model.active() == ["Google Chrome"] and model.front_normal() == "Google Chrome",
+      f"Chrome in front with its video: a click minimizes both ({first}); the next brings both back, the main window "
+      f"with the focus ({state()})")
+
+# 14. A window the user minimized by hand stays minimized: Steam's main window shows (behind Chrome), Friends List was
+#     used last and then minimized. A click on Steam brings the window that shows to the front, not Friends List.
+model.activate("Steam")
+model.activate("Friends List")
+model._set_minimized(model.window("Friends List"), True)
+model.activate("Google Chrome")
+wait(20)
+model.calls.clear()
+click_app("steam")
+check(model.calls == ["activate:Steam"] and model.front_normal() == "Steam" and "Friends List" in model.minimized(),
+      f"Steam's main window behind Chrome, Friends List used last but minimized by hand: a click brings the main "
+      f"window to the front and leaves Friends List minimized ({state()})")
+
+# 15. The focus moves to a new window and back: Steam active, a terminal opens with the focus, then Steam gets it back.
+#     Steam is the app in front (and was active last), so a click minimizes it. With a stale isActive (no dataChanged
+#     when the terminal took the focus) Steam's button never saw the focus come back, and the click raised it instead.
+model.activate("Steam")
+wait(20)
+model.add_window("terminal", "applications:terminal.desktop", title="Terminal", active=True)
+wait(20)
+model.activate("Friends List")
+wait(20)
+model.calls.clear()
+click_app("steam")
+check(sorted(model.calls) == ["minimize:Friends List", "minimize:Steam"],
+      f"Steam gets the focus back from a new window: a click on Steam minimizes it ({state()})")
+
 check(not [w for w in warnings3 if "image://" not in w and "LiveThumbnail.qml" not in w],
       f"no QML warnings while bringing apps to the front ({warnings3[:3]})")
 
