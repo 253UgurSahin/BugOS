@@ -120,7 +120,7 @@ from PySide6.QtGui import QColor, QMouseEvent, QWheelEvent  # noqa: E402
 from PySide6.QtPdf import QPdfDocument  # noqa: E402
 from PySide6.QtPdfWidgets import QPdfView  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QTabBar, QWidget  # noqa: E402
 
 gestart: list[tuple] = []
 rk.start = lambda *cmd: gestart.append(cmd) or True
@@ -179,6 +179,28 @@ klopt(w.stapel.currentWidget() is w.leeg and w.windowTitle() == "PDF-lezer" and 
 klopt(w.open_pad(str(A)) and w.tabs.count() == 1 and w.windowTitle() == "boek.pdf", "een PDF openen")
 b = w.blad()
 QTest.qWait(150)
+# One title bar (design step 9): ≡, the tab (28 high, 8 px after ≡, its × on it), '+', Find and Print right against
+# the window buttons; no old top row.
+_bar = w.titlebar
+
+
+def _x(k) -> int:
+    return k.mapTo(w, QPoint(0, 0)).x()
+
+
+_knoppen = _bar.window_buttons.buttons()
+_tabx = w.tabs.tabButton(0, QTabBar.ButtonPosition.RightSide)
+klopt(_bar.mapTo(w, QPoint(0, 0)) == QPoint(0, 0) and _bar.height() == 39 and _bar.tabs is w.tabs
+      and _x(w.k_menu) == 8 and _x(w.tabs) == 44 and w.tabs.height() == 28 and w.plus.height() == 28
+      and _x(w.plus) == 44 + w.tabs.tabRect(0).right() + 1 + 2
+      and _tabx is not None and _tabx.isVisible() and w.k_zoek.isVisible() and w.k_print.isVisible()
+      and _x(w.k_print) == _x(w.k_zoek) + 32 and _x(_knoppen[0]) == _x(w.k_print) + 32
+      and not [x for x in w.findChildren(QWidget) if x.objectName() == "boven"],
+      f"one title bar: ≡ at 8, the tab at 44 (28 high, its ×), '+' 2 px after it, Find and Print against the window "
+      f"buttons ({_x(w.k_menu)}, {_x(w.tabs)}, {_x(w.plus)}, {_x(w.k_zoek)}, {_x(w.k_print)}, {_x(_knoppen[0])})")
+w._vul_app_menu()
+klopt(w.k_bewerk in w.app_menu.actions() and w.k_zijbalk in w.app_menu.actions() and w.k_zijbalk.isChecked(),
+      "Fill in and sign, and Contents and pages, are in the ≡ menu (checked while on)")
 klopt(w.aantal.text() == "/ 5" and w.pagina_veld.text() == "1" and not w.k_vorige.isEnabled() and w.k_volgende.isEnabled(),
       f"bovenin: pagina 1 van 5 ({w.pagina_veld.text()} {w.aantal.text()})")
 klopt(b.zijbalk.isVisible() and b.zij_stapel.currentWidget() is b.inhoud and b.inhoud_model.rowCount(QModelIndex()) == 3,
@@ -512,7 +534,7 @@ klopt(wacht(lambda: eds["name"].hasFocus()) and bv.veld_focus == "name",
       "click the name field on the page: the cursor goes to it in the side bar")
 QTest.keyClicks(eds["name"], "Ada Lovelace")
 klopt(bv.waarden.get("name") == "Ada Lovelace" and bv.formkant.k_opslaan.isEnabled() and bv.paneel.stippen["name"].klaar
-      and "Nog 4 dingen" in bv.formkant.uitleg.text() and not w.tabs.tabIcon(w.tabs.currentIndex()).isNull(),
+      and "Nog 4 dingen" in bv.formkant.uitleg.text() and w.tabs.is_unsaved(w.tabs.currentIndex()),
       "type: it is filled in, one thing less to do, a red dot on the tab")
 QTest.keyClicks(eds["code"], "123456")
 klopt(bv.waarden.get("code") == "1234", "a field for 4 characters takes no more")
@@ -731,10 +753,10 @@ rk.vraag_ja = lambda _o, titel, *_a, **_k: gevraagd_ja.append(titel) or ja_antwo
 w.start_bewerken(bu)
 QTest.keyClicks(bu.paneel.editors["name"], "!")
 ja_antwoord = False
-w.k_bewerk.click()
+w.k_bewerk.trigger()
 klopt(gevraagd_ja == ["Wijzigingen weggooien?"] and bu.bewerken and bu.veranderd, "stop: asked first; 'Back' keeps it")
 ja_antwoord = True
-w.k_bewerk.click()
+w.k_bewerk.trigger()
 klopt(not bu.bewerken and not bu.veranderd and not w.bewerkbalk.isVisible(), "'Discard': back to reading")
 w.start_bewerken(bu)
 w.stop_bewerken(bu)

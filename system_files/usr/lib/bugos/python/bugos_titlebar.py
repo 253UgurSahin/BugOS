@@ -714,6 +714,7 @@ class TitleTabBar(QTabBar):
         self.gap = px(TITLE_BAR["gap"] if spacing is None else spacing)
         self.close_mode = close
         self.close_alone = close_alone
+        self.ink_inactive = "tekst3"   # the name on the other tabs (the PDF reader's canvas draws them in tekst2)
         self._extra: list[dict] = []
         self.tabMoved.connect(self._verschoven)
         self._stijl = _TabStyle(QStyleFactory.create("Fusion"))
@@ -887,7 +888,7 @@ class TitleTabBar(QTabBar):
             d = px(6)
             p.drawEllipse(QRectF(x, r.center().y() - d / 2, d, d))
             x += d + px(TITLE_BAR["tab_gap"])
-        inkt = "tekst" if open_ else "tekst3"
+        inkt = "tekst" if open_ else self.ink_inactive
         if self.glyph(i):
             g = px(13)
             paint_glyph(p, self.glyph(i), QRectF(x, r.y() + (r.height() - g) / 2, g, g),
