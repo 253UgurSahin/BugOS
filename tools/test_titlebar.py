@@ -779,7 +779,7 @@ def the_list() -> None:
             continue
         if re.search(r"titlebar=True|TitleBar\(", tekst):
             m = re.search(r'maak_app\(\s*"[^"]*",\s*"([^"]+)"', tekst)
-            bouwers.add(m.group(1) if m else pad.name)
+            bouwers.add((m.group(1) if m else pad.name).removesuffix(".desktop"))   # maak_app takes both forms
     check(bouwers == ids, f"own-title-bar lists exactly the programs that draw the bar ({sorted(bouwers)} vs {sorted(ids)})")
 
 

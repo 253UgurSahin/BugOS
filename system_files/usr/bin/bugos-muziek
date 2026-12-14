@@ -29,8 +29,8 @@ import bugos_speler as sp  # noqa: E402
 import bugos_ui  # noqa: E402
 import bugos_music_lists as ml  # noqa: E402
 import bugos_mpris  # noqa: E402
-from bugos_ui import (CONFIG, K, Banner, Knop, Segment, label, lijn_icoon, maak_app, menu_knop, ronde_knop,  # noqa: E402
-                      sectie, start, t, uitvoeren, vraag_ja, vraag_tekst)
+from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, Segment, TitleBar, label, lijn_icoon, maak_app,  # noqa: E402
+                      ronde_knop, sectie, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from PySide6.QtCore import (QAbstractTableModel, QEvent, QLocale, QModelIndex, QPoint, QRect, QSize,  # noqa: E402
                             QStandardPaths, Qt, QThread, QTimer, QUrl, Signal)
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPixmap  # noqa: E402
@@ -435,35 +435,21 @@ class Muziek(QWidget):
         self.zoek_muziek()
 
     # --------------------------------------------------------------------------------------------- opbouw
-    def _maak_bovenbalk(self) -> QFrame:
-        """Top: the menu (same place in every BugOS app), the name, and one search field in the middle."""
-        b = QFrame()
-        b.setObjectName("bovenbalk")
-        lay = QHBoxLayout(b)
-        lay.setContentsMargins(8, 6, 12, 6)
-        lay.setSpacing(6)
+    def _maak_bovenbalk(self) -> TitleBar:
+        """The window's own title bar (design step 8): ≡ and the name over the sidebar (a 232 px zone), one search
+        field truly centred, minimize, maximize and close, a hairline under it."""
+        self.titlebar = TitleBar(side_width=TITLE_BAR["side_zone"])
         self.menu = QMenu(self)
         self.menu.aboutToShow.connect(self._vul_menu)
-        self.k_menu = menu_knop(self.menu)
-        lay.addWidget(self.k_menu)
-        naam = label(appnaam(), "", wrap=False)
-        naam.setObjectName("appnaam_klein")
-        lay.addWidget(naam)
-        lay.addStretch(1)
-        self.zoekveld = QLineEdit()
-        self.zoekveld.setPlaceholderText(t("Muziek zoeken…", "Search music…"))
+        self.k_menu = self.titlebar.add_menu(self.menu, ink="tekst")
+        self.titlebar.set_title(appnaam())
+        self.zoekveld = self.titlebar.set_search(t("Muziek zoeken…", "Search music…"), 340)
         self.zoekveld.setToolTip(t("Zoeken (Ctrl+F)", "Search (Ctrl+F)"))
-        self.zoekveld.setClearButtonEnabled(True)
-        self.zoekveld.setFixedWidth(bugos_ui.px(340))
-        self.zoekveld.addAction(lijn_icoon("zoek", "tekst3", 16, gekozen=None), QLineEdit.ActionPosition.LeadingPosition)
         self.zoekveld.textChanged.connect(lambda _t: self.vul_nummers())
         # Typing in the search field shows the songs that match, from whatever page you were on.
         self.zoekveld.textEdited.connect(lambda tekst: tekst.strip() and self.stapel.currentWidget() is not self.p_nummers
                                          and self.toon("nummers"))
-        lay.addWidget(self.zoekveld)
-        lay.addStretch(1)
-        lay.addSpacing(self.k_menu.sizeHint().width() + naam.sizeHint().width())
-        return b
+        return self.titlebar
 
     def _vul_menu(self) -> None:
         """The ≡ menu: the queue, a new playlist, where your music is, and looking for new music."""
@@ -853,7 +839,6 @@ class Muziek(QWidget):
     def thema_veranderd(self) -> None:
         self.setStyleSheet(f"""
             QWidget#muziek {{ background: {K['vlak']}; }}
-            QFrame#bovenbalk {{ background: {K['achter']}; border: none; }}
             QFrame#zijbalk {{ background: {K['achter']}; border: none; }}
             QPushButton#nav {{ text-align: left; padding: 7px 10px; border: none; border-radius: 8px;
                 background: transparent; color: {K['tekst']}; font-weight: 400; }}
