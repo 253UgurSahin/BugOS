@@ -305,7 +305,11 @@ def _laad_lettertypes() -> None:
 
 def _stijlblad(k: dict[str, str]) -> str:
     # The chosen part of a segmented choice: white on light, a lifted grey on dark (step 3 and 9 designs).
-    k = {**k, "segment_gekozen": k["vlak"] if k["achter"] == KLEUREN["licht"]["achter"] else k["knop_hover"]}
+    licht = k["achter"] == KLEUREN["licht"]["achter"]
+    k = {**k, "segment_gekozen": k["vlak"] if licht else k["knop_hover"],
+         # In the title bar (canvas step 9) the chosen item stands out clearly from the track on dark: knop_druk is
+         # the token nearest the canvas' #34373F on #1F2127 (knop_hover is half that step).
+         "segment_balk": k["vlak"] if licht else k["knop_druk"]}
     return schaal_css(f"""
 * {{ outline: 0; }}
 QWidget {{ color: {k['tekst']}; font-size: 13px; }}
@@ -423,7 +427,7 @@ QFrame#segment QPushButton:checked {{ background: {k['segment_gekozen']}; color:
 QFrame#segment QPushButton[ring="true"] {{ border: 2px solid {k['accent']}; }}
 /* A segment in the window title bar (canvas step 9, Task Manager): items padded 12, regular until chosen. */
 QFrame#segment[titlebar="true"] QPushButton {{ padding: 0 12px; font-weight: 400; }}
-QFrame#segment[titlebar="true"] QPushButton:checked {{ font-weight: 600; }}
+QFrame#segment[titlebar="true"] QPushButton:checked {{ background: {k['segment_balk']}; font-weight: 600; }}
 QFrame#melding {{ background: {k['knop']}; border-radius: 10px; }}
 QFrame#melding[soort="goed"] {{ background: {k['goed_zacht']}; }}
 QFrame#melding[soort="fout"] {{ background: {k['fout_zacht']}; }}

@@ -875,6 +875,25 @@ try:
           and _sp[3] == 28 and all(k.height() == 24 for k in _seg.knoppen)
           and _zien == ["Overzicht", "Prestaties", "Opstarten"],
           f"title bar: the segment Overzicht/Prestaties/Opstarten (24 px) centred on the window ({_sp}, {_zien})")
+    # The chosen item stands out from the track as in the canvas: vlak on light, knop_druk on dark and true black
+    # (the canvas' #34373F on #1F2127; the generic segment's knop_hover is half that step).
+    import bugos_ui as _ui9  # noqa: E402
+    _gekozen = next(k for k in _seg.knoppen if k.isChecked() and not k.isHidden())
+    _uit = []
+    for _donker, _zwart, _naam in ((False, False, "light"), (True, False, "dark"), (True, True, "black")):
+        _ui9.zet_thema(_donker, app, zwart=_zwart)
+        app.processEvents()
+        _beeld = _seg.grab()
+        _r = _beeld.devicePixelRatio()
+        _img = _beeld.toImage()
+        _k = _gekozen.mapTo(_seg, _QP(4, _gekozen.height() // 2))
+        _baan = _img.pixelColor(int(2 * _r), int(_seg.height() / 2 * _r))   # the track in the 2 px padding
+        _uit.append((_naam, _img.pixelColor(int(_k.x() * _r), int(_k.y() * _r)).name(), _baan.name(),
+                     _ui9.K["vlak" if not _donker else "knop_druk"].lower(), _ui9.K["knop"].lower()))
+    _ui9.zet_thema(False, app)
+    app.processEvents()
+    klopt(all(x[1] == x[3] and x[2] == x[4] for x in _uit),
+          f"title bar: the chosen segment item on vlak (light) or knop_druk (dark, black), over a knop track ({_uit})")
     _knoppen = _bar.window_buttons.buttons()
     _zk = _pos(venster.zoek_knop)
     klopt(len(_knoppen) == 3 and _pos(_knoppen[-1])[0] + 32 == venster.width() - 6

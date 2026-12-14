@@ -13,6 +13,10 @@ Checked:
   - sizes: 38 px (44 for tools) plus a 1 px rand hairline when line=True, 28x26 menu and back buttons at x=8, 32x26
     window buttons flush right at width-6 in the order minimize, maximize, close, all 6 px from the top;
   - the centre zone is truly centred on the window, also when one side is wider, and with side_width;
+  - a long title with nothing in the middle stops 12 px before the right zone (cut off with '…'), and a too-wide centre
+    keeps 12 px from both side zones, in windows from 900 down to 500 px;
+  - full screen: a double-click on the bar does not maximize (or calls on_fullscreen_double_click), no drag;
+  - stage mode (Photos viewer): the dark tokens in every theme, a dark hairline;
   - the title: 12.5 px (painted with a scaled font: Qt rounds font pixel sizes), weight 500, and the painted text is
     as wide as the metrics say; dimmed (tekst3) when the window is not active;
   - glyphs: crisp straight strokes (one fully inked pixel row for the minimize line), the maximize glyph flips to
@@ -27,7 +31,7 @@ Checked:
   - full screen hides the bar; the overlay bar is see-through, hides after 2 s and comes back on pointer movement;
   - the title's baseline at 100 %, 150 % and 200 % (y=23 at 100 %, never lower and within 0.5 px above it);
   - the search field one step below the bar (knop in light, vlak in dark), 2 px accent border with focus, typed
-    text as wide as 12.5 px text;
+    text as wide as 12.5 px text, the hint painted at the full 12.5 px (not narrowed like the typed text);
   - tabs: 26 px high, the first tile at x=40 and tiles 4 px apart, every name whole (no '…'), the open tab on knop,
     the unsaved dot in the accent colour, the '+' of add_new_tab 4 px after the last tab, empty space moves the
     window;
@@ -196,6 +200,19 @@ def child(theme: str, scale: str, lang: str) -> int:
     check(abs(getypt - tb.text_width("Bluetooth", 400)) <= 0.5 and search.font().weight() == 400,
           f"{tag} typed text is as wide as 12.5 px text, like the hint ({getypt:.2f} vs "
           f"{tb.text_width('Bluetooth', 400):.2f})")
+    # The hint is painted with the bar's own font, not narrowed by the field's stretch (the typed text's 12.5/13).
+    img, dpr = image(search)
+    veldkleur = pixel(img, dpr, search.width() - 4, search.height() / 2)
+    hint_x = search.text_x()
+    kolommen = [x for x in range(int(hint_x * dpr), int((search.width() - 8) * dpr))
+                if any(abs(img.pixelColor(x, y).lightness() - veldkleur.lightness()) > 30
+                       for y in range(int(4 * dpr), int(22 * dpr)))]
+    hint_breed = (kolommen[-1] - kolommen[0] + 1) / dpr if kolommen else 0.0
+    # (Inked width: the tight bounds of the glyphs. Narrowed to the field's stretch it would be 4 px less.)
+    hint_echt = QFontMetricsF(tb.bar_font(400)).tightBoundingRect("Zoek een instelling").width() / tb.TEXT_SCALE
+    check(kolommen and abs(hint_breed - hint_echt) <= 1.0,
+          f"{tag} the hint is painted at the full 12.5 px width ({hint_breed:.1f} px, the metrics say "
+          f"{hint_echt:.1f})")
 
     # Title: size, weight, painted width.
     title = bar.title
@@ -574,6 +591,98 @@ def child(theme: str, scale: str, lang: str) -> int:
     check(ob.isVisible(), f"{tag} overlay comes back when the pointer moves")
     ob.set_overlay(False)
     wo.close()
+
+    # A long title with nothing in the middle (the Videos overlay: 'name · folder'): it is cut off with '…' 12 px
+    # before the right zone and never runs under the window buttons, also in a narrow window.
+    wl, bl, _cl = make_window(line=False)
+    bl.add_back(lambda: None)
+    lang_ = ("De allerlangste aflevering van het seizoen met een ondertitel die maar doorgaat en doorgaat "
+             "· Een heel lange seriemap met een lange naam")
+    bl.set_title(lang_, gap=6)
+    wl.resize(800, 300)
+    show(wl)
+    for breedte in (800, 500):
+        wl.resize(breedte, 300)
+        wait(30)
+        t_eind = bl.title.mapTo(bl, QPoint(bl.title.width(), 0)).x()
+        r_x = bl.right_zone.x()
+        knop_x = bl.window_buttons.mapTo(bl, QPoint(0, 0)).x() if not kwin else bl.width() - bl.pad_right
+        check(r_x >= 0 and t_eind + TITLE_BAR["gap_before_window_buttons"] <= min(r_x, knop_x)
+              and bl.title.width() < tb.text_width(lang_) and bl.right_zone.geometry().right() == bl.width() - 6 - 1,
+              f"{tag} a long title at {breedte} px stops 12 px before the right zone and gets '…' (title ends at "
+              f"{t_eind}, right zone at {r_x}, window buttons at {knop_x})")
+    wl.close()
+
+    # A centre wider than the room between the side zones (Photos: a long file name, a narrow window): 12 px from
+    # each side zone, centred, and squeezed rather than running into the (i) button.
+    wc, bc, _cc = make_window(side_width=232)
+    bc.add_menu(QMenu(wc))
+    bc.set_title("Foto's")
+    midden_ = tb.TitleLabel("IMG_20260714_183522_vakantie_kroatie_strand_zonsondergang_met_de_hele_familie.jpg")
+    bc.set_centre(midden_)
+    bc.add_action("info", "Info", checkable=True)
+    for breedte in (900, 640):
+        wc.resize(breedte, 300)
+        show(wc)
+        wait(30)
+        cz, lz, rz = bc.centre_zone.geometry(), bc.left_zone.geometry(), bc.right_zone.geometry()
+        gap = TITLE_BAR["gap_before_window_buttons"]
+        check(cz.x() - (lz.x() + lz.width()) >= gap and rz.x() - (cz.x() + cz.width()) >= gap
+              and abs(cz.x() + cz.width() / 2 - breedte / 2) <= 1 and midden_.width() <= cz.width(),
+              f"{tag} a too-wide centre at {breedte} px keeps 12 px from both sides and stays centred "
+              f"(left ..{lz.x() + lz.width()}, centre {cz.x()}..{cz.x() + cz.width()}, right {rz.x()}..)")
+    wc.close()
+
+    # Full screen: a double-click on the bar does not maximize (it would leave full screen behind the app's back);
+    # the app may handle it (Videos: back out of full screen its own way). Dragging does not move the window either.
+    wf, bf, _cf = make_window(overlay=False)
+    bf.set_title("Film")
+    show(wf)
+    wf.showFullScreen()
+    wait(60)
+    bf.show()   # (a full-screen window hides a normal bar; the Videos overlay stays: show it to click on it)
+    wait(30)
+    QTest.mouseDClick(bf, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(400, 19))
+    wait(60)
+    check(wf.isFullScreen() and not wf.isMaximized(), f"{tag} a double-click on the bar in full screen does nothing")
+    gevraagd = []
+    bf.on_fullscreen_double_click = lambda: gevraagd.append(1)
+    QTest.mouseDClick(bf, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(400, 19))
+    wait(60)
+    check(gevraagd == [1] and wf.isFullScreen(), f"{tag} ... or what the app asks for (on_fullscreen_double_click)")
+    moves.clear()
+    QTest.mousePress(bf, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(400, 19))
+    mouse(bf, QEvent.Type.MouseMove, QPointF(440, 19))
+    QTest.mouseRelease(bf, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(440, 19))
+    check(not moves, f"{tag} dragging the bar of a full-screen window does not move it")
+    tb.toggle_maximized(wf)
+    wait(40)
+    check(wf.isFullScreen() and not wf.isMaximized(), f"{tag} toggle_maximized leaves a full-screen window alone")
+    wf.close()
+
+    # Stage mode (the Photos viewer, canvas step 8): the dark tokens in every theme, a dark hairline.
+    ws, bs, _cs = make_window()
+    bs.add_menu(QMenu(ws), ink="tekst")
+    bs.set_title("Foto's")
+    bs.set_stage(True, "vlak_hover")
+    show(ws)
+    donker = tb.stage_tokens()
+    img, dpr = image(bs)
+    check(near(pixel(img, dpr, 300, 3), QColor(donker["vlak_hover"]), 2) and near(pixel(img, dpr, 300, H),
+                                                                               QColor(donker["rand"]), 2)
+          and bs.title.colour() == QColor(donker["tekst"]) and bs.menu_button.colours()[1] == QColor(donker["tekst"])
+          and (kwin or bs.window_buttons.min.colours()[1] == QColor(donker["tekst2"])),
+          f"{tag} stage bar: dark surface {hexs(pixel(img, dpr, 300, 3))} (vlak_hover {donker['vlak_hover']}), "
+          f"dark hairline {hexs(pixel(img, dpr, 300, H))}, light title and glyphs")
+    if not bugos_ui.DONKER:
+        check(donker is bugos_ui.KLEUREN["donker"], f"{tag} in light the stage takes the dark palette")
+    else:
+        check(donker is K, f"{tag} in dark and true black the stage takes the theme's own tokens")
+    bs.set_stage(False, "achter")
+    img, dpr = image(bs)
+    check(near(pixel(img, dpr, 300, 3), "achter", 2) and bs.title.colour() == QColor(K["tekst"]),
+          f"{tag} stage off: the bar of every app again ({hexs(pixel(img, dpr, 300, 3))})")
+    ws.close()
 
     # Buttons do what they say.
     if not kwin:
