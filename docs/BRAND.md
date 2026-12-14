@@ -293,7 +293,11 @@ GNOME apps), an app from the Store (Flatpak), the terminal or a Windows program.
   pointer). Sizes and glyphs live in `TITLE_BAR` and `WINDOW_GLYPHS` in `bugos_ui.py`; an inactive window dims the
   title and the glyphs. An app that draws this bar is listed in `/usr/share/bugos/own-title-bar`; its window
   buttons only show when the BugOS window decoration is active, so a window never has two sets.
-  `tools/test_titlebar.py` checks the bar.
+  `tools/test_titlebar.py` checks the bar. Choices for the owner to confirm: the search field in the bar sits one
+  step below the bar, as in the canvas (a #F6F5F5 field on a white bar): `knop` on the `achter` bar in light, `vlak`
+  in dark and true black, with a `rand` border (2 px `accent` with focus, like every field); typed text is 12.5 px
+  like the hint. Known limit: a right-click on the bar opens KWin's window menu at the window's top-left corner, not
+  under the pointer as KWin's own bar does; the BugOS decoration (phase 2) fixes that.
 - **Pop-ups are small windows.** Tray pop-ups, the start menu and the quick menu have the window color with white
   tiles and cards inside, 16 px corners and the same soft shadow.
 - **One size scale.** Buttons are pills (32 px high, 40 for the big main button). Fields, list rows, menus and

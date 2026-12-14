@@ -16,7 +16,8 @@ Behaviour, like a server-side bar:
   itself, which would swallow the second click of a double-click);
 - double-click toggles maximize (only for a window that can change its size);
 - right-click opens KWin's window menu (show_window_menu, which tests can replace), except on a child with a
-  menu of its own, such as the search field;
+  menu of its own, such as the search field. Known limit: KWin opens that menu at the window's top-left corner, not
+  under the pointer as a server-side bar does (see show_window_menu);
 - an inactive window dims its title and glyphs; a full-screen window hides the bar (except the overlay bar of Videos).
 
 Sizes and glyphs come from bugos_ui.TITLE_BAR and bugos_ui.WINDOW_GLYPHS, colours from bugos_ui.K at paint time, so a
@@ -95,7 +96,14 @@ def own_title_bar_active(app_id: str | None = None) -> bool:
 
 def show_window_menu(bar: QWidget | None = None) -> None:
     """Open KWin's window menu (move, size, keep above, on all desktops ...), as a right-click on any title bar does.
-    A module-level function so tests can replace it. Asynchronous: the bar never waits for KWin."""
+    A module-level function so tests can replace it. Asynchronous: the bar never waits for KWin.
+
+    Known limit: the 'Window Operations Menu' shortcut runs KWin's Workspace::slotWindowOperations, which opens the
+    menu at the top-left corner of the window's client area, not at the pointer. A right-click near the close button
+    of a wide window therefore opens the menu far to the left of the click. A server-side bar opens it under the
+    pointer (Workspace::showWindowMenu with the cursor position). Phase 2: the org.bugos.decoration plugin, or a
+    small KWin script reached over D-Bus, calls showWindowMenu with a rect at the cursor. docs/TESTING.md has the
+    check on real hardware."""
     del bar
     try:
         from PySide6.QtDBus import QDBusConnection, QDBusInterface
@@ -314,21 +322,38 @@ def text_width(text: str, weight: int = TITLE_BAR["title_weight"], size: float |
     return QFontMetricsF(bar_font(weight, size)).horizontalAdvance(text) / TEXT_SCALE
 
 
+def baseline(rect: QRectF, fm: QFontMetricsF, scale: float = 1.0, device_scale: float = 1.0,
+             device_dy: float = 0.0) -> float:
+    """Where the baseline of one line of bar text goes in rect (logical px), the way Chromium places the text of the
+    design canvas: a line box of ascent + descent, each rounded to whole logical px, centred in rect.
+
+    fm: the metrics of the painted font, which is `scale` times the real size (TEXT_SCALE for bar_font()).
+
+    Above 100 % Chromium on Linux positions text with subpixel precision, and then, when the descent was rounded down,
+    it moves one px from the ascent to the descent (so a descender is never cut off): the line sits 1 px higher than
+    at 100 %. At 100 % the 12.5 px title gets its baseline at 23.5 and Chromium paints it at 23; above 100 % at 22.5.
+    The result is snapped to the nearest device pixel, a tie going up: 23 at 100 %, 22.67 at 150 %, 22.5 at 200 %, the
+    canvas at those scales within one device pixel."""
+    oprijzen, dalen = fm.ascent() / scale, fm.descent() / scale
+    boven, onder = math.floor(oprijzen + 0.5), math.floor(dalen + 0.5)
+    if device_scale > 1.0 and onder and onder < dalen and boven >= 1:
+        boven, onder = boven - 1, onder + 1
+    logisch = rect.y() + (rect.height() - boven - onder) / 2 + boven
+    return (math.ceil(logisch * device_scale + device_dy - 0.5) - device_dy) / device_scale
+
+
 def draw_text(p: QPainter, rect: QRectF, text: str, colour: QColor | str, weight: int = TITLE_BAR["title_weight"],
               size: float | None = None, centre: bool = False) -> None:
-    """Paint one line of bar text in rect, vertically centred like a browser centres a line box, the baseline on a
-    whole device pixel; cut off with '…' when it does not fit."""
+    """Paint one line of bar text in rect, vertically centred like a browser centres a line box (baseline()), the
+    baseline on a whole device pixel; cut off with '…' when it does not fit."""
     f = bar_font(weight, size)
     fm = QFontMetricsF(f)
     k = 1 / TEXT_SCALE
     tekst = fm.elidedText(text, Qt.TextElideMode.ElideRight, max(0.0, rect.width() / k))
     breed = fm.horizontalAdvance(tekst) * k
     x = rect.x() + ((rect.width() - breed) / 2 if centre else 0)
-    # Like a browser: ascent and descent rounded to device pixels, the line box centred, the baseline on a pixel.
     tr = p.deviceTransform()
-    m, d = (tr.m22() or 1.0), tr.dy()
-    boven, onder = round(fm.ascent() * k * m), round(fm.descent() * k * m)
-    basis = (math.floor(rect.y() * m + d + (rect.height() * m - boven - onder) / 2 + boven) - d) / m
+    basis = baseline(rect, fm, TEXT_SCALE, tr.m22() or 1.0, tr.dy())
     p.save()
     p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
     p.translate(x, basis)
@@ -420,8 +445,8 @@ class BarButton(QAbstractButton):
         if self.isChecked():
             # The open ≡ menu (step 2: knop_hover); a chosen toggle such as Files' grid view (step 3: knop).
             return _kleur("knop_hover" if self.kind == "menu" else "knop"), _kleur("tekst")
-        if not actief:
-            return None, _kleur("tekst3")
+        if not actief or self.kind == "tab":
+            return None, _kleur("tekst3")   # the canvas draws the '+' after the tabs in tekst3
         return None, _kleur("tekst2")
 
     def paintEvent(self, _e) -> None:  # noqa: N802 (Qt name)
@@ -550,7 +575,10 @@ class TitleLabel(QLabel):
 
 class TitleSearch(QLineEdit):
     """The search field in the bar: 340x26 (Files 320), corners 6 (pill=True: 400x28, round), a 13 px magnifier,
-    12.5 px text. A QLineEdit, so apps use it like any search field (textChanged, setFocus, setText)."""
+    12.5 px text. A QLineEdit, so apps use it like any search field (textChanged, setFocus, setText).
+
+    Its surface is one step below the bar, as in the canvas (where the light field is a shade darker than the white
+    bar: slightly recessed): knop on the achter bar in light, vlak in dark and true black."""
 
     def __init__(self, hint: str, width: int = 340, pill: bool = False, parent: QWidget | None = None):
         super().__init__(parent)
@@ -562,15 +590,38 @@ class TitleSearch(QLineEdit):
         self.setFixedSize(px(width), px(28 if pill else TITLE_BAR["tab_height"]))
         self.thema_veranderd()
 
+    @staticmethod
+    def field_colour() -> str:
+        return K["vlak"] if bugos_ui.DONKER else K["knop"]
+
+    @staticmethod
+    def typed_font() -> QFont:
+        """The font of typed text: 12.5 px like the hint. QFont only knows whole pixels (13), so the 13 px font is
+        narrowed to 12.5/13 (QFont.setStretch): the text is as wide as the canvas' 12.5 px and the cursor and the
+        selection, which QLineEdit draws itself, still match the letters."""
+        doel = text_px()
+        pixels = max(1, math.floor(doel + 0.5))
+        f = QFont(bar_font(400, doel))
+        f.setPixelSize(pixels)
+        f.setStretch(max(1, round(100 * doel / pixels)))
+        return f
+
     def thema_veranderd(self) -> None:
         straal = self.height() // 2 if self.pill else px(TITLE_BAR["button_radius"])
-        # Text starts at 32 px: 1 border + 10 padding + 13 magnifier + 8 gap (QLineEdit adds 2 itself).
+        # Text starts at 32 px: 1 border + 10 padding + 13 magnifier + 8 gap (QLineEdit adds 2 itself). With focus the
+        # border is 2 px, like every BugOS QLineEdit, and the padding 1 px less, so the text does not move.
         links = self.text_x() - 1 - 2
+        rechts = px(4)
+        f = self.typed_font()
+        self.setFont(f)
+        # font-size here too: the app's QLineEdit rule (13 px) would win over setFont otherwise. The stretch of
+        # setFont stays, a style sheet cannot set one.
         self.setStyleSheet(
-            f"QLineEdit#titlebar_search {{ background: {K['vlak']}; border: 1px solid {K['rand']}; "
-            f"border-radius: {straal}px; padding: 0 {px(4)}px 0 {links}px; font-size: {px(13)}px; "
+            f"QLineEdit#titlebar_search {{ background: {self.field_colour()}; border: 1px solid {K['rand']}; "
+            f"border-radius: {straal}px; padding: 0 {rechts}px 0 {links}px; font-size: {f.pixelSize()}px; "
             f"font-weight: 400; color: {K['tekst']}; selection-background-color: {K['accent']}; }}"
-            f"QLineEdit#titlebar_search:focus {{ border: 1px solid {K['accent']}; }}")
+            f"QLineEdit#titlebar_search:focus {{ border: 2px solid {K['accent']}; "
+            f"padding: 0 {rechts - 1}px 0 {links - 1}px; }}")
 
     # The hint is painted here at 12.5 px (paintEvent); Qt's own placeholder would be 13 px, so Qt never gets it.
     def placeholderText(self) -> str:  # noqa: N802 (Qt name)
@@ -618,9 +669,11 @@ class _TabStyle(QProxyStyle):
 
 
 class TitleTabBar(QTabBar):
-    """Tabs in the bar (text editor, terminal, PDF): 26 high, corners 6, 10 px padding, 4 px apart. The open tab is
-    on knop in 12.5 px medium, the others 12.5 px regular in tekst3. A red dot = not saved (set_unsaved). The x to
-    close shows on the open tab and under the mouse. Tabs still move with drag and drop."""
+    """Tabs in the bar (text editor, terminal, PDF): 26 high, corners 6, 10 px padding, 4 px apart (the bar's gap, so
+    the first tab starts 4 px after the ≡ and the '+' of TitleBar.add_new_tab 4 px after the last tab). The open tab
+    is on knop in 12.5 px medium, the others 12.5 px regular in tekst3; each tab is as wide as its own text, as in the
+    canvas. A red dot = not saved (set_unsaved). The x to close shows on the open tab and under the mouse. Tabs still
+    move with drag and drop."""
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -638,33 +691,72 @@ class TitleTabBar(QTabBar):
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.setFixedHeight(px(TITLE_BAR["tab_height"]))
         self._onder = -1
-        self.currentChanged.connect(lambda _i: self._knoppen())
+        self.currentChanged.connect(self._gekozen)
 
     def set_unsaved(self, index: int, unsaved: bool) -> None:
         """The red dot before the name: this document has changes that are not saved."""
         self.setTabData(index, {**(self.tabData(index) or {}), "unsaved": unsaved})
-        self.updateGeometry()
-        self.update()
+        self._herschik(index)
 
     def is_unsaved(self, index: int) -> bool:
         data = self.tabData(index)
         return bool(isinstance(data, dict) and data.get("unsaved"))
 
-    def tabSizeHint(self, i: int) -> QSize:  # noqa: N802
-        breed = text_width(self.tabText(i), TITLE_BAR["title_weight"]) + 2 * px(TITLE_BAR["tab_pad"])
+    def _herschik(self, index: int) -> None:
+        """Lay all tabs out again (tab `index` changed width). setTabText is the public way to make QTabBar do that
+        (setTabData and updateGeometry do not); it asks every tab for its tabSizeHint again."""
+        if 0 <= index < self.count():
+            self.setTabText(index, self.tabText(index))
+        self.updateGeometry()
+        self.update()
+
+    def _gekozen(self, _index: int) -> None:
+        # The open tab's text is medium, the others regular, so the widths change with the choice.
+        self._herschik(self.currentIndex())
+        self._knoppen()
+
+    def tab_weight(self, i: int) -> int:
+        return TITLE_BAR["title_weight"] if i == self.currentIndex() else 400
+
+    def spacing(self, i: int) -> int:
+        """The room before tab i that belongs to it: the 4 px between two tabs (none before the first)."""
+        return px(TITLE_BAR["gap"]) if i > 0 else 0
+
+    def tile_width(self, i: int) -> float:
+        """The width of tab i's tile: padding, dot, text and x, as the canvas measures them (not rounded)."""
+        breed = text_width(self.tabText(i), self.tab_weight(i)) + 2 * px(TITLE_BAR["tab_pad"])
         if self.is_unsaved(i):
             breed += px(6) + px(TITLE_BAR["tab_gap"])
         if self.tabsClosable():
             breed += px(16) + px(4)
-        return QSize(min(int(breed + 0.99), px(220)), px(TITLE_BAR["tab_height"]))
+        return breed
+
+    def tabSizeHint(self, i: int) -> QSize:  # noqa: N802
+        # Rounded up, so the text never gets '…' for a fraction of a pixel; a long name stops at 220 px.
+        return QSize(self.spacing(i) + min(math.ceil(self.tile_width(i) - 0.01), px(220)),
+                     px(TITLE_BAR["tab_height"]))
 
     def minimumTabSizeHint(self, i: int) -> QSize:  # noqa: N802
-        return QSize(px(60), px(TITLE_BAR["tab_height"]))
+        return QSize(self.spacing(i) + px(60), px(TITLE_BAR["tab_height"]))
+
+    def tile_rect(self, i: int, rect: QRectF | None = None) -> QRectF:
+        """The tile of tab i: its tab rect without the spacing in front of it."""
+        r = QRectF(self.tabRect(i) if rect is None else rect)
+        return r.adjusted(self.spacing(i), 0, 0, 0)
+
+    def label_rect(self, i: int, rect: QRectF | None = None) -> QRectF:
+        """Where tab i's name is painted (after the dot, before the x)."""
+        r = self.tile_rect(i, rect)
+        x = r.x() + px(TITLE_BAR["tab_pad"])
+        if self.is_unsaved(i):
+            x += px(6) + px(TITLE_BAR["tab_gap"])
+        rechts = r.right() - px(TITLE_BAR["tab_pad"]) - (px(20) if self.tabsClosable() else 0)
+        return QRectF(x, r.y(), max(0.0, rechts - x), r.height())
 
     def paint_tab(self, p: QPainter, opt) -> None:
         i = opt.tabIndex if opt.tabIndex >= 0 else self.currentIndex()
         open_ = bool(opt.state & QStyle.StateFlag.State_Selected)
-        r = QRectF(opt.rect).adjusted(px(2), 0, -px(2), 0)   # 4 px between two tabs
+        r = self.tile_rect(i, QRectF(opt.rect))
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         straal = px(TITLE_BAR["tab_radius"])
@@ -672,15 +764,12 @@ class TitleTabBar(QTabBar):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(_kleur("knop") if open_ else _kleur("vlak_hover"))
             p.drawRoundedRect(r, straal, straal)
-        x = r.x() + px(TITLE_BAR["tab_pad"])
         if self.is_unsaved(i):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(_kleur("accent" if not bugos_ui.DONKER else "accent_gekozen"))
             d = px(6)
-            p.drawEllipse(QRectF(x, r.center().y() - d / 2, d, d))
-            x += d + px(TITLE_BAR["tab_gap"])
-        rechts = r.right() - px(TITLE_BAR["tab_pad"]) - (px(20) if self.tabsClosable() else 0)
-        draw_text(p, QRectF(x, r.y(), max(0.0, rechts - x), r.height()), self.tabText(i), "tekst" if open_ else "tekst3",
+            p.drawEllipse(QRectF(r.x() + px(TITLE_BAR["tab_pad"]), r.center().y() - d / 2, d, d))
+        draw_text(p, self.label_rect(i, QRectF(opt.rect)), self.tabText(i), "tekst" if open_ else "tekst3",
                   TITLE_BAR["title_weight"] if open_ else 400)
         p.restore()
 
@@ -720,21 +809,27 @@ class TitleTabBar(QTabBar):
             self._knoppen()
             self.update()
 
-    # Empty space next to the tabs belongs to the bar: there you move the window and double-click to maximize.
+    def tile_at(self, pos: QPoint) -> int:
+        """The tab whose tile is under pos, or -1 (also in the 4 px between two tiles)."""
+        i = self.tabAt(pos)
+        return i if i >= 0 and self.tile_rect(i).contains(QPointF(pos)) else -1
+
+    # Empty space next to and between the tabs belongs to the bar: there you move the window and double-click to
+    # maximize.
     def mousePressEvent(self, e) -> None:  # noqa: N802
-        if self.tabAt(e.position().toPoint()) < 0:
+        if self.tile_at(e.position().toPoint()) < 0:
             e.ignore()
             return
         super().mousePressEvent(e)
 
     def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
-        if self.tabAt(e.position().toPoint()) < 0:
+        if self.tile_at(e.position().toPoint()) < 0:
             e.ignore()
             return
         super().mouseDoubleClickEvent(e)
 
     def mouseMoveEvent(self, e) -> None:  # noqa: N802
-        self._zet_onder(self.tabAt(e.position().toPoint()))
+        self._zet_onder(self.tile_at(e.position().toPoint()))
         super().mouseMoveEvent(e)
 
     def leaveEvent(self, e) -> None:  # noqa: N802
@@ -807,6 +902,7 @@ class TitleBar(QWidget):
         self.forward_button: BarButton | None = None
         self.search: TitleSearch | None = None
         self.tabs: TitleTabBar | None = None
+        self.new_tab_button: BarButton | None = None
         self.actions: list[BarButton] = []
         self._druk: QPointF | None = None
         self._bewogen = False
@@ -876,9 +972,19 @@ class TitleBar(QWidget):
         return self.title
 
     def add_tabs(self, tabbar: TitleTabBar | None = None) -> TitleTabBar:
+        """The tabs, in the left zone after the ≡ (4 px). They take the room up to the right zone."""
         self.tabs = tabbar or TitleTabBar()
         self._left_add(self.tabs)
         return self.tabs
+
+    def add_new_tab(self, callback, tip: str = "") -> BarButton:
+        """The 26x26 '+' (13 px glyph, tekst3) right after the last tab, 4 px from it, as in canvas step 2."""
+        k = BarButton("plus", tip or t("Nieuw tabblad", "New tab"), "tab")
+        k.setObjectName("titlebar_new_tab")
+        k.clicked.connect(lambda _c=False: callback())
+        self.new_tab_button = k
+        self._left_add(k)
+        return k
 
     def set_search(self, widget: QLineEdit | str, width: int = 340, pill: bool = False) -> QLineEdit:
         """A search field in the centre: a hint text makes a TitleSearch, or pass your own field."""

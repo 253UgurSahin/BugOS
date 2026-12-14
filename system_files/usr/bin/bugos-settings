@@ -13,9 +13,11 @@ Gebruik:  bugos-settings [pagina]
 
 Hier staan de startpagina en het venster; de andere pagina's staan in /usr/lib/bugos/python/bugos_settings_*.py.
 
-Step 7 design: the window's own title bar (back, the name, the search field in the middle, the window buttons; no ≡:
-search has Ctrl+F, About, Advanced and Help are in the sidebar), a calm sidebar with line icons, and a Start page with your account, four small status cards and a short "For you" list. A section of the sidebar with several
-pages shows them as sub-pages under it while it is open (2026-12; before, they were tabs at the top of the page).
+Step 7 design: the window's own title bar (back, the name, the search field in the middle, the window buttons). It
+has no ≡: search has Ctrl+F, About and Advanced are sub-pages of Updates and system, and Help is under Handy tools on
+the Updates page. A calm sidebar with line icons, and a Start page with your account, four small status cards and a
+short "For you" list. A section of the sidebar with several pages shows them as sub-pages under it while it is open
+(2026-12; before, they were tabs at the top of the page).
 """
 
 from __future__ import annotations

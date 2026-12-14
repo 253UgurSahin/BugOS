@@ -25,7 +25,13 @@ Checked:
   - accessible names in English and Dutch;
   - live theme switching (light -> dark -> true black -> light) repaints the bar in the new colours;
   - full screen hides the bar; the overlay bar is see-through, hides after 2 s and comes back on pointer movement;
-  - tabs: 26 px high, the open tab on knop, the unsaved dot in the accent colour, empty space moves the window;
+  - the title's baseline at 100 %, 150 % and 200 % (y=23 at 100 %, never lower and within 0.5 px above it);
+  - the search field one step below the bar (knop in light, vlak in dark), 2 px accent border with focus, typed
+    text as wide as 12.5 px text;
+  - tabs: 26 px high, the first tile at x=40 and tiles 4 px apart, every name whole (no '…'), the open tab on knop,
+    the unsaved dot in the accent colour, the '+' of add_new_tab 4 px after the last tab, empty space moves the
+    window;
+  - Venster(titlebar=True) keeps the app_menu and k_menu aliases (menu=True puts the ≡ in the bar);
   - own_title_bar_active(): only with the BugOS decoration in kwinrc AND the app on /usr/share/bugos/own-title-bar
     (the user's kwinrc before the system one), so under today's Aurorae no window gets two sets of buttons;
   - the list: every id has a .desktop file and its program uses the title bar.
@@ -36,6 +42,7 @@ Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_titlebar.py
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -64,7 +71,7 @@ def child(theme: str, scale: str, lang: str) -> int:
     sys.path.insert(0, str(PYTHON))
     sys.dont_write_bytecode = True
     from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-    from PySide6.QtGui import QColor, QContextMenuEvent, QCursor, QMouseEvent, QWindow
+    from PySide6.QtGui import QColor, QContextMenuEvent, QCursor, QFontMetricsF, QImage, QMouseEvent, QWindow
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMenu, QVBoxLayout, QWidget
 
@@ -180,6 +187,15 @@ def child(theme: str, scale: str, lang: str) -> int:
     spos = search.mapTo(w, QPoint(0, 0))
     check(abs(spos.x() + search.width() / 2 - W / 2) <= 0.5 and search.size().toTuple() == (340, 26) and spos.y() == 6,
           f"{tag} search 340x26 truly centred on the window (centre {spos.x() + search.width() / 2}, window {W / 2})")
+    veld = "vlak" if bugos_ui.DONKER else "knop"
+    img, dpr = image(search)
+    check(near(pixel(img, dpr, 300, 13), veld, 2) and near(pixel(img, dpr, 300, 0), "rand", 3),
+          f"{tag} the search field is {veld} ({hexs(pixel(img, dpr, 300, 13))}), one step below the bar, with a rand "
+          f"border ({hexs(pixel(img, dpr, 300, 0))})")
+    getypt = QFontMetricsF(search.font()).horizontalAdvance("Bluetooth")
+    check(abs(getypt - tb.text_width("Bluetooth", 400)) <= 0.5 and search.font().weight() == 400,
+          f"{tag} typed text is as wide as 12.5 px text, like the hint ({getypt:.2f} vs "
+          f"{tb.text_width('Bluetooth', 400):.2f})")
 
     # Title: size, weight, painted width.
     title = bar.title
@@ -196,6 +212,31 @@ def child(theme: str, scale: str, lang: str) -> int:
     check(cols and abs(breed - tb.text_width("notities.txt")) <= 1.6,
           f"{tag} painted title is {breed:.1f} px wide, the 12.5 px metrics say {tb.text_width('notities.txt'):.1f}")
     check(tpos.x() == 8 + 28 + 8, f"{tag} title starts 8 px after the ≡ ({tpos.x()})")
+
+    # The title's vertical place at 100, 150 and 200 %, whatever QT_SCALE_FACTOR this run has: a title 'I' rendered
+    # into images of each device pixel ratio. Its rows that are at least half inked give the cap top and the baseline.
+    proef = tb.TitleLabel("I")
+    proef.resize(40, H)
+
+    def title_ink(ratio: float) -> tuple[float, float]:
+        beeld = QImage(math.ceil(40 * ratio), math.ceil(H * ratio), QImage.Format.Format_ARGB32)
+        beeld.setDevicePixelRatio(ratio)
+        beeld.fill(bgc)
+        proef.render(beeld)
+        kleur = proef.colour()
+        half = (abs(kleur.red() - bgc.red()) + abs(kleur.green() - bgc.green()) + abs(kleur.blue() - bgc.blue())) // 2
+        rijen = sorted(ink_rows(beeld, ratio, 0, 0, 40, H, bgc, half))
+        return (rijen[0] / ratio, (rijen[-1] + 1) / ratio) if rijen else (0.0, 0.0)
+
+    inkt = {r: title_ink(r) for r in (1.0, 1.5, 2.0)}
+    check(inkt[1.0][1] == 23, f"{tag} at 100 % the title's baseline is at y=23, as Chromium draws the canvas "
+                              f"({inkt[1.0][1]})")
+    for r in (1.5, 2.0):
+        boven, onder = inkt[r][0] - inkt[1.0][0], inkt[r][1] - inkt[1.0][1]
+        # The baseline lies on a device pixel; the cap top is measured to the nearest half-inked device row.
+        check(-0.5 - 1e-6 <= onder <= 1e-6 and abs(boven) <= 0.5 + 0.5 / r + 1e-6,
+              f"{tag} at {r:g}x the title is never lower than at 100 % and within 0.5 px of it, like the canvas at "
+              f"that scale (cap top {boven:+.2f}, baseline {onder:+.2f})")
     donkerste = min((img.pixelColor(x, y) for x in cols for y in range(int(8 * dpr), int(30 * dpr))),
                     key=lambda c: abs(c.lightness() - bgc.lightness()) * -1) if cols else QColor()
     check(near(donkerste, "tekst", 12), f"{tag} active title in tekst ({hexs(donkerste)} vs {K['tekst']})")
@@ -371,6 +412,14 @@ def child(theme: str, scale: str, lang: str) -> int:
     check(k_menu in gezien and not any(isinstance(x, tb.BarButton) and x.kind in ("window", "close") for x in gezien),
           f"{tag} Tab reaches ≡ and the search, never a window button")
     check(k_menu.property("ring") is True or k_menu not in gezien[-1:], f"{tag} ≡ shows its ring after Tab")
+    search.setFocus()
+    wait(20)
+    img, dpr = image(search)
+    rand = [pixel(img, dpr, 300, y / dpr) for y in range(0, round(2 * dpr))]
+    binnen = pixel(img, dpr, 300, 2 + 1 / dpr)
+    check(search.hasFocus() and all(near(c, "accent", 12) for c in rand) and not near(binnen, "accent", 40),
+          f"{tag} with focus the search field has a 2 px accent border, like every BugOS field "
+          f"({[hexs(c) for c in rand]}, inside {hexs(binnen)})")
     content.setFocus()
 
     # Accessible names.
@@ -430,32 +479,71 @@ def child(theme: str, scale: str, lang: str) -> int:
     wait(60)
     check(bar.isVisible(), f"{tag} leaving full screen shows it again")
 
-    # Tabs.
+    # Tabs, as in canvas step 2: ≡ 8..36, 4 px, the first tile at 40, tiles 4 px apart, the '+' 4 px after the last.
     wt, bt, _ct = make_window(line=True)
+    bt.add_menu(QMenu(wt))
     tabs = bt.add_tabs()
     tabs.addTab("notities.txt")
     tabs.addTab("boodschappen.txt")
     tabs.set_unsaved(0, True)
+    nieuw = []
+    plus = bt.add_new_tab(lambda: nieuw.append(1))
     show(wt)
     tpos = tabs.mapTo(wt, QPoint(0, 0))
     check(tabs.height() == 26 and tpos.y() == 6 and tabs.tabRect(0).height() == 26,
           f"{tag} tabs are 26 px high, 6 px from the top ({tabs.height()} at y={tpos.y()})")
+    t0, t1 = tabs.tile_rect(0), tabs.tile_rect(1)
+    check(tpos.x() + t0.x() == 40 and t1.x() - (t0.x() + t0.width()) == 4,
+          f"{tag} the first tab's tile starts at x=40, 4 px after the ≡; the next tile 4 px further "
+          f"({tpos.x() + t0.x()}, {t1.x() - (t0.x() + t0.width())})")
+    ppos = plus.mapTo(wt, QPoint(0, 0))
+    check(plus.size().toTuple() == (26, 26) and ppos.y() == 6 and ppos.x() == tpos.x() + t1.x() + t1.width() + 4
+          and plus.colours()[1] == QColor(K["tekst3"]) and plus.accessibleName() in ("New tab", "Nieuw tabblad"),
+          f"{tag} add_new_tab: a 26x26 '+' in tekst3, 4 px after the last tab ({ppos.x()} vs "
+          f"{tpos.x() + t1.x() + t1.width() + 4})")
+    plus.click()
+    check(nieuw == [1], f"{tag} the '+' calls back")
     img, dpr = image(tabs)
-    r0 = tabs.tabRect(0)
-    check(near(pixel(img, dpr, r0.x() + 4, 13), "knop") and
-          near(pixel(img, dpr, r0.x() + 2 + 10 + 3, 13), "accent" if not bugos_ui.DONKER else "accent_gekozen", 30),
-          f"{tag} the open tab is on knop ({hexs(pixel(img, dpr, r0.x() + 4, 13))}) with the unsaved dot "
-          f"({hexs(pixel(img, dpr, r0.x() + 15, 13))})")
-    r1 = tabs.tabRect(1)
-    check(near(pixel(img, dpr, r1.x() + 4, 13), bt.bar_colour(), 2), f"{tag} the other tab has no tile")
+    check(near(pixel(img, dpr, t0.x() + 4, 13), "knop") and
+          near(pixel(img, dpr, t0.x() + 10 + 3, 13), "accent" if not bugos_ui.DONKER else "accent_gekozen", 30),
+          f"{tag} the open tab is on knop ({hexs(pixel(img, dpr, t0.x() + 4, 13))}) with the unsaved dot "
+          f"({hexs(pixel(img, dpr, t0.x() + 13, 13))})")
+    check(near(pixel(img, dpr, t1.x() + 4, 13), bt.bar_colour(), 2), f"{tag} the other tab has no tile")
+
+    def label_ink(i: int) -> float:
+        """The painted width of tab i's name (from its first to its last inked column)."""
+        bild, d = image(tabs)
+        r = tabs.label_rect(i)
+        kolommen = [x for x in range(int(r.x() * d), int((r.x() + r.width() + 6) * d))
+                    if any(abs(bild.pixelColor(x, y).lightness() - bt.bar_colour().lightness()) > 40
+                           and not near(bild.pixelColor(x, y), "knop", 8) for y in range(int(8 * d), int(20 * d)))]
+        return (kolommen[-1] - kolommen[0] + 1) / d if kolommen else 0.0
+
+    for i in (0, 1):
+        breed = label_ink(i)
+        echt = tb.text_width(tabs.tabText(i), tabs.tab_weight(i))
+        check(abs(breed - echt) <= 1.6, f"{tag} tab {tabs.tabText(i)!r} shows its whole name, no '…' "
+                                       f"(painted {breed:.1f} px, the text is {echt:.1f})")
+    tabs.set_unsaved(1, True)
+    wait(20)
+    breed = label_ink(1)
+    check(abs(breed - tb.text_width("boodschappen.txt", 400)) <= 1.6 and tabs.is_unsaved(1),
+          f"{tag} a dot added later makes the tab wider, the name still whole ({breed:.1f} px)")
     moves.clear()
-    leeg_tabs = QPoint(r1.right() + 40, 13)
+    leeg_tabs = QPoint(int(tabs.tabRect(1).right()) + 40, 13)
     QTest.mousePress(tabs, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, leeg_tabs)
     mouse(bt, QEvent.Type.MouseMove, QPointF(tabs.mapTo(bt, leeg_tabs)) + QPointF(30, 0))
     check(len(moves) == 1 and tabs.currentIndex() == 0, f"{tag} empty space next to the tabs moves the window")
     QTest.mouseRelease(tabs, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, leeg_tabs)
-    QTest.mouseClick(tabs, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, r1.center())
+    t1 = tabs.tile_rect(1)
+    QTest.mouseClick(tabs, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(int(t1.x()) - 2, 13))
+    check(tabs.currentIndex() == 0, f"{tag} a click between two tiles opens no tab (it is bar)")
+    QTest.mouseClick(tabs, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, t1.center().toPoint())
     check(tabs.currentIndex() == 1, f"{tag} a click on a tab still opens it")
+    wait(20)
+    breed = label_ink(1)
+    check(abs(breed - tb.text_width("boodschappen.txt", 500)) <= 1.6,
+          f"{tag} the newly opened tab grows to its medium name, still whole ({breed:.1f} px)")
     wt.close()
 
     # Overlay (Videos).
@@ -515,7 +603,7 @@ def settings_child(theme: str) -> int:
     sys.dont_write_bytecode = True
     from PySide6.QtCore import QPoint
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QLabel, QMenuBar, QWidget
+    from PySide6.QtWidgets import QApplication, QLabel, QMenu, QMenuBar, QWidget
     import bugos_ui
 
     tag = f"[Settings {theme}]"
@@ -566,6 +654,17 @@ def settings_child(theme: str) -> int:
         check(not ringen, f"{tag} no focus ring at the start")
         namen = [x for x in w.findChildren(QLabel) if x.isVisible() and x.property("rol") == "appnaam"]
         check(not namen, f"{tag} the old 16 px app name is gone (the title in the bar is the name)")
+        check(isinstance(w.app_menu, QMenu) and w.k_menu is None and bar.menu_button is None,
+              f"{tag} Venster(titlebar=True) keeps the kopbalk aliases: app_menu is a menu, k_menu None (no ≡)")
+        from bugos_shell import Venster
+        v = Venster("Test", titlebar=True, menu=True)
+        v.app_menu.addAction("Item")
+        v.show()
+        QTest.qWait(30)
+        kp = v.k_menu.mapTo(v, QPoint(0, 0)) if v.k_menu is not None else QPoint(-1, -1)
+        check(v.k_menu is v.titlebar.menu_button and v.k_menu.menu_ is v.app_menu and (kp.x(), kp.y()) == (8, 6),
+              f"{tag} Venster(titlebar=True, menu=True): the bar's ≡ at x=8 opens app_menu ({kp.x()},{kp.y()})")
+        v.close()
         print(f"CHILD-FAILURES {failures}", flush=True)
         os._exit(1 if failures else 0)
 

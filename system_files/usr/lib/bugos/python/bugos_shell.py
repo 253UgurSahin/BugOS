@@ -496,20 +496,22 @@ class Venster(QWidget):
 
     def __init__(self, naam: str, titel_tekst: str = "", zoeken: str = "", inhoud: QWidget | None = None,
                  maat: tuple[int, int] = (1120, 760), minimum: tuple[int, int] = (920, 600), tabs: bool = False,
-                 kopbalk: bool = False, titlebar: bool = False):
+                 kopbalk: bool = False, titlebar: bool = False, menu: bool = False):
         """tabs=True: the pages as tabs in a top row, no sidebar. kopbalk=True (step 3, Files): one top row over
         the whole width (≡, then kop_links, kop_midden in the middle, rechts), the sidebar under it without the app
         name, and a thin status line at the bottom (status_lay).
 
         titlebar=True (design step 2 and 7): the window's own title bar (bugos_titlebar.TitleBar, self.titlebar) over
         the whole width, with the window buttons in it, the sidebar under it. Its left zone is as wide as the sidebar,
-        so a title sits over the sidebar; the search field goes in the middle. No ≡ unless the app adds one
-        (self.titlebar.add_menu). kop_links, kop_midden and rechts are the bar's left, centre and right layouts, so an
-        app written for kopbalk=True changes little; the status line is 26 px with a hairline on top."""
+        so a title sits over the sidebar; the search field goes in the middle. No ≡ unless menu=True: then the bar's
+        ≡ opens self.app_menu. kop_links, kop_midden and rechts are the bar's left, centre and right layouts, and
+        app_menu (always a QMenu) and k_menu (the ≡ button, None without menu=True) are kept, so an app written for
+        kopbalk=True changes little; the status line is 26 px with a hairline on top."""
         super().__init__()
         self.titlebar = None
         self.tabs: Segment | None = None
         self.app_menu: QMenu | None = None   # the ≡ menu (tabs mode); not 'menu': some apps have a method by that name
+        self.k_menu = None                   # the ≡ button that opens app_menu
         self.setObjectName("venster")
         self.setWindowTitle(titel_tekst or naam)
         # Nooit groter dan het scherm (bijv. 1920x1080 op 200 %, of 1280x800 op 150 %), met de taakbalk en de
@@ -584,6 +586,10 @@ class Venster(QWidget):
             kolom.setSpacing(0)
             # The left zone ends where the sidebar ends (the bar's 8 px padding is part of the sidebar width).
             self.titlebar = TitleBar(side_width=ZIJBALK_BREEDTE - 8)
+            # The aliases of kopbalk=True. Without menu=True the menu exists but no button opens it, so an app that
+            # fills it (app_menu.aboutToShow) still runs; the ≡ is then simply not there, as in Settings.
+            self.app_menu = QMenu(self)
+            self.k_menu = self.titlebar.add_menu(self.app_menu) if menu else None
             self.kop_links = self.titlebar.left_layout
             self.kop_midden = self.titlebar.centre_layout
             self.rechts = self.titlebar.right_layout
