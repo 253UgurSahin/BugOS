@@ -13,9 +13,9 @@ from pathlib import Path
 
 import bugos_tasks as bt
 from bugos_tasks_kit import (  # noqa: F401  (passed on: the window and the tests take these from here)
-    DEEL_ROLE, GESCHIEDENIS, KOP_ROLE, PAGINA_BREEDTE, PAGINA_MARGES, STIP_ROLE, SUB_ROLE, Balkje, Feiten, Grafiek,
-    HeroCard, ListToolbar, Meters, MetricRow, Ring, SectionHeader, StatCard, Stip, TabelDelegate, TmKaart, TmTabel,
-    deel_getal, meter_kleur, tm_pagina,
+    DOT_ROLE, FRACTION_ROLE, GESCHIEDENIS, GROUP_HEADER_ROLE, PAGE_MARGINS, PAGE_WIDTH, SUB_ROLE, TOTAAL, Balkje,
+    FactList, Grafiek, HeroCard, ListToolbar, Meters, MetricRow, Ring, SectionHeader, StatCard, Stip, TableDelegate,
+    TmCard, TmTable, meter_fraction, meter_kleur, split_number, tm_page,
 )
 from bugos_tasks_kit import stijl as kit_stijl
 from bugos_ui import TAAL, K, Knop, Schuif, label, lijn_icoon, px, schaal_css, t
@@ -24,9 +24,9 @@ from bugos_ui import TAAL, K, Knop, Schuif, label, lijn_icoon, px, schaal_css, t
 KOLOM_PROCESSOR, KOLOM_GEHEUGEN = 90, 96
 # Details: de breedte van de kolommen Nummer, Van, Hoort bij, Processor en Geheugen (Naam krijgt de rest).
 # Advanced view, columns 6-12: status, threads, priority, resident memory, private memory, disk, command line.
-KOLOM_DETAILS = (None, 78, 96, 160, 92, 90, 120, 84, 130, 90, 90, 90, 360)
-# The advanced view draws a bar next to processor, memory and disk: those columns are wider there.
-KOLOM_METER = 120
+# Processor, memory and disk have a thin bar next to the number (KOLOM_METER wide). The command line takes the rest.
+KOLOM_METER = 112
+KOLOM_DETAILS = (None, 78, 96, 160, KOLOM_METER, KOLOM_METER, 100, 84, 130, 90, 90, KOLOM_METER, None)
 DETAILS_BASIS = (0, 1, 2, 3, 4, 5)                        # the simple view: always these six
 DETAILS_ADVANCED = (0, 1, 2, 4, 5, 6, 7, 11, 12)          # the advanced view, until you choose yourself
 KOLOM_COMMAND = 12
@@ -38,7 +38,6 @@ from PySide6.QtWidgets import (  # noqa: E402
     QAbstractItemView, QGridLayout, QHBoxLayout, QHeaderView, QLayout, QMenu, QVBoxLayout, QWidget,
 )
 
-TOTAAL = {"geheugen": 0}   # the memory of the whole computer (set by every measurement; for the memory bars)
 TUSSENPOOS_MS = 2000   # elke 2 seconden meten
 
 
@@ -224,6 +223,9 @@ def app_icoon(naam: str, soort: str) -> QIcon:
     return ic
 
 
+MEET_GRAFIEK = 90   # the height of the line in a card on Performance (simple view), at normal letters
+
+
 class MeetKaart(HeroCard):
     """A card on 'Prestaties' in the recipe of the Overview's big card: the name with the part under it (apparaat,
     e.g. 'AMD Ryzen 7 5800X'), the value as a big thin number top right with a word under it, the facts of the part
@@ -233,8 +235,10 @@ class MeetKaart(HeroCard):
     geklikt = Signal()
 
     def __init__(self, naam: str, maximum: float | None = 100.0, soort: str = "processor"):
-        super().__init__(titel=naam, grafiek=Grafiek(maximum, soort, rooster=False), hoogte=72)
+        super().__init__(titel=naam, grafiek=Grafiek(maximum, soort, rooster=False), hoogte=MEET_GRAFIEK)
         self.soort = soort
+        # Always the same height: a card with many facts (the processor) grows, its line is never squashed.
+        self.grafiek.setFixedHeight(px(MEET_GRAFIEK))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setProperty("klikbaar", "true")
         self.setToolTip(t("Klik voor een grote grafiek en meer gegevens", "Click for a large graph and more details"))
@@ -243,7 +247,7 @@ class MeetKaart(HeroCard):
         self.apparaat = self.sub      # the name of the part; wraps, a long processor name never widens the card
         self.apparaat.setProperty("rol", "klein")
         self.waarde, self.uitleg = self.getal, self.onderschrift
-        self.feiten = Feiten()
+        self.feiten = FactList()
         self.feiten.hide()
         self.midden.setContentsMargins(20, 12, 20, 6)
         self.midden.addWidget(self.feiten)
@@ -382,9 +386,9 @@ class Getallen(Meters):
         self.processor, self.geheugen = self.getallen
 
     def zet(self, processor: float, geheugen: int) -> None:
-        self.zet_meter(0, processor / 100, f"{processor:.0f}%" if processor >= 0.5 else "0%", druk=processor >= 20)
-        totaal = TOTAAL["geheugen"]
-        self.zet_meter(1, geheugen / totaal if totaal else min(geheugen / (4 << 30), 1.0), bt.maat(geheugen))
+        # The same bar length and number as on Processes, Details and Users (meter_fraction, procent_tekst).
+        self.zet_meter(0, meter_fraction("processor", processor), procent_tekst(processor), druk=processor >= 20)
+        self.zet_meter(1, meter_fraction("geheugen", geheugen), bt.maat(geheugen))
 
 
 class TaakRij(MetricRow):
@@ -399,9 +403,8 @@ class TaakRij(MetricRow):
         kiesbaar = not taak.beschermd and taak.eigen
         super().__init__(app_icoon(taak.icoon, taak.soort), taak.naam, klikbaar=kiesbaar)
         self.sleutel = taak.sleutel
-        self.naam_vak.setFixedWidth(px(190))
         self.getallen = Getallen()
-        self.rij.addWidget(self.getallen, 1)
+        self.add_meters(self.getallen)   # 190 px name; the bars wrap under it when they do not fit
         # Opened up: what it is, and the buttons (no bar floating somewhere else on the screen).
         self.open_deel = QWidget()
         ol = QHBoxLayout(self.open_deel)
@@ -516,10 +519,7 @@ class Status(QWidget):
 
 REGEL_ROL = int(Qt.ItemDataRole.UserRole) + 1     # de bt.ProcesRegel zelf
 SORTEER_ROL = int(Qt.ItemDataRole.UserRole) + 2   # waarop een kolom sorteert
-HEAT_ROLE = DEEL_ROLE                             # 0..1: how full the meter bar in a cell is (Processor, Memory, Disk)
-
-# When a bar is full: a fifth of the processor, a tenth of the memory, 20 MB per second on the disk.
-HEAT_CPU, HEAT_MEMORY, HEAT_DISK = 20.0, 0.10, 20e6
+HEAT_ROLE = FRACTION_ROLE                         # 0..1: how full the meter bar in a cell is (Processor, Memory, Disk)
 
 
 def procent_tekst(p: float) -> str:
@@ -541,20 +541,6 @@ def rate_text(n: float) -> str:
     return tekst.replace(".", ",") if TAAL == "nl" else tekst
 
 
-def heat(kolom_soort: str, waarde: float) -> float:
-    """How full the meter bar of a cell is, 0..1 (see HEAT_*)."""
-    if kolom_soort == "cpu":
-        deel = waarde / HEAT_CPU
-    elif kolom_soort == "memory":
-        totaal = TOTAAL["geheugen"] or (16 << 30)
-        deel = waarde / (totaal * HEAT_MEMORY)
-    elif kolom_soort == "disk":
-        deel = waarde / HEAT_DISK
-    else:
-        deel = 0.0
-    return min(max(deel, 0.0), 1.0)
-
-
 class ProcesModel(QAbstractTableModel):
     """Alle processen (bt.ProcesRegel). De eerste zes kolommen zijn de gewone weergave; 6-12 zijn er voor de
     geavanceerde weergave (status, threads, prioriteit, geheugen, schijf, opdrachtregel)."""
@@ -574,7 +560,7 @@ class ProcesModel(QAbstractTableModel):
     def __init__(self):
         super().__init__()
         self.regels: list[bt.ProcesRegel] = []
-        self.heat = False   # bars in the meter colours next to processor, memory and disk (the advanced view)
+        self.heat = True    # bars in the meter colours next to processor, memory and disk (both views)
 
     def rowCount(self, ouder=QModelIndex()) -> int:  # noqa: N802
         return 0 if ouder.isValid() else len(self.regels)
@@ -652,11 +638,11 @@ class ProcesModel(QAbstractTableModel):
             return r
         if rol == HEAT_ROLE and self.heat:
             if kolom == 4:
-                return heat("cpu", r.processor)
+                return meter_fraction("processor", r.processor)
             if kolom == 5:
-                return heat("memory", r.geheugen)
-            if kolom == 11:
-                return heat("disk", r.disk)
+                return meter_fraction("geheugen", r.geheugen)
+            if kolom == 11:   # no bar where the disk use cannot be seen ('–')
+                return meter_fraction("schijf", r.disk) if r.disk >= 0 else None
             return None
         if rol == Qt.ItemDataRole.TextAlignmentRole and kolom in self.RECHTS:
             return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -742,11 +728,18 @@ class ProcesFilter(QSortFilterProxyModel):
                 or (self.in_command and len(z) >= 3 and z in r.cmdline.lower()))
 
 
-class ProcesTabel(TmTabel):
+class ProcesTabel(TmTable):
     """De tabel van Details. Smal venster (of 150 %): eerst 'Hoort bij' weg, dan ook 'Van', zodat Processor en
-    Geheugen altijd te zien zijn. In the advanced view more columns can be chosen (right-click the header), and
-    processor, memory and disk get a thin bar in their meter colour, as on the Overview. Rows a little lower than on
-    the other pages (property dicht): this is the dense list of every process."""
+    Geheugen altijd te zien zijn. In the advanced view more columns can be chosen (right-click the header); when they
+    do not all fit, the least important go first (never a scroll bar to slide sideways), and the command line takes
+    the rest of the width and is cut short at its end. Processor, memory and disk get a thin bar in their meter
+    colour in both views, as on the Overview. Rows a little lower than on the other pages (property dicht): this is
+    the dense list of every process."""
+
+    # Which columns go first when the advanced view does not fit: priority, private memory, resident memory,
+    # threads, status, part of, owner, disk, number. Name, processor, memory and the command line stay.
+    FIT_ADVANCED = (8, 10, 9, 7, 6, 3, 2, 11, 1)
+    FIT_SIMPLE = (3, 2)
 
     def __init__(self, model: QSortFilterProxyModel):
         super().__init__({4: "processor", 5: "geheugen", 11: "schijf"})
@@ -767,36 +760,51 @@ class ProcesTabel(TmTabel):
         kop = self.header()
         kop.setStretchLastSection(False)
         kop.setSectionsMovable(False)
-        kop.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        for kolom, breedte in enumerate(KOLOM_DETAILS):
-            if breedte:
-                kop.setSectionResizeMode(kolom, QHeaderView.ResizeMode.Fixed)
-                kop.resizeSection(kolom, px(breedte))
-        kop.setSectionResizeMode(KOLOM_COMMAND, QHeaderView.ResizeMode.Interactive)
         kop.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         kop.customContextMenuRequested.connect(self.kolom_menu)
         self.kolommen: tuple[int, ...] = DETAILS_BASIS   # which columns are switched on
         self.kiesbaar = False                            # the advanced view: columns can be chosen
         self.kolommen_gekozen = None                     # called with the new tuple after a choice (to remember it)
+        self.fit_order = self.FIT_SIMPLE
+        self.set_widths({k: w for k, w in enumerate(KOLOM_DETAILS) if w and k != KOLOM_COMMAND},
+                        {0: 160, KOLOM_COMMAND: 140})
         self.setMinimumHeight(px(150))   # 1280x800 bij 150 %: dan past de pagina nog zonder te schuiven
-        self.verberg_kolommen()
+
+    def column_chosen(self, kolom: int) -> bool:
+        return kolom in self.kolommen
 
     def zet_kolommen(self, kolommen, kiesbaar: bool) -> None:
         """Which columns show (always with Name), and whether you can choose them (the advanced view)."""
         self.kolommen = tuple(sorted({0, *kolommen}))
         self.kiesbaar = kiesbaar
+        self.fit_order = self.FIT_ADVANCED if kiesbaar else self.FIT_SIMPLE
+        self.fit_columns()
+
+    def fit_columns(self) -> None:
+        """Hide what does not fit (see TmTable); then Name and the command line share what is left: the command
+        line, when it shows, is the last column and takes the rest, Name a part of it (never less than its minimum)."""
+        super().fit_columns()
         kop = self.header()
-        for kolom in self.delegate.meters:   # room for the bars in the advanced view
-            kop.resizeSection(kolom, px(KOLOM_METER if kiesbaar else KOLOM_DETAILS[kolom]))
-        # The command line is long: when it shows, it gets the rest of the width, and Name a fixed width.
-        if KOLOM_COMMAND in self.kolommen:
-            kop.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
-            kop.resizeSection(0, px(220))
-            kop.setStretchLastSection(True)
-        else:
-            kop.setStretchLastSection(False)
+        command = KOLOM_COMMAND in self.kolommen and not self.isColumnHidden(KOLOM_COMMAND)
+        if command:
+            vast = sum(px(self.fixed_widths[k]) for k in self.fixed_widths if not self.isColumnHidden(k))
+            rest = (self.viewport().width() if self.isVisible() else px(900)) - vast
+            naam = max(px(self.flex_min[0]), min(px(300), int(rest * 0.42)))
+            if kop.sectionResizeMode(0) != QHeaderView.ResizeMode.Fixed:
+                kop.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+            if kop.sectionSize(0) != naam:
+                kop.resizeSection(0, naam)
+            if kop.sectionResizeMode(KOLOM_COMMAND) != QHeaderView.ResizeMode.Fixed:
+                kop.setSectionResizeMode(KOLOM_COMMAND, QHeaderView.ResizeMode.Fixed)
+            # The rest, to the edge (Fixed: so it never asks for more than there is, unlike a stretched section).
+            breed = max(rest - naam, px(self.flex_min[KOLOM_COMMAND]))
+            if kop.sectionSize(KOLOM_COMMAND) != breed:
+                kop.resizeSection(KOLOM_COMMAND, breed)
+        elif kop.sectionResizeMode(0) != QHeaderView.ResizeMode.Stretch:
             kop.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.verberg_kolommen()
+
+    # Older name (the tests and the window call it after a change of the width or the columns).
+    verberg_kolommen = fit_columns
 
     def kolom_menu(self, plek) -> None:
         """Right-click on the header (advanced view): switch columns on or off, like Windows."""
@@ -816,20 +824,6 @@ class ProcesTabel(TmTabel):
         self.zet_kolommen(nieuw, self.kiesbaar)
         if self.kolommen_gekozen is not None:
             self.kolommen_gekozen(self.kolommen)
-
-    def verberg_kolommen(self) -> None:
-        breed = self.viewport().width()
-        for kolom in range(ProcesModel.KOLOMMEN):
-            weg = kolom not in self.kolommen
-            if kolom == 3 and not self.kiesbaar:
-                weg = weg or breed < px(650)
-            if kolom == 2 and not self.kiesbaar:
-                weg = weg or breed < px(490)
-            self.setColumnHidden(kolom, weg)
-
-    def resizeEvent(self, e) -> None:  # noqa: N802
-        super().resizeEvent(e)
-        self.verberg_kolommen()
 
     def sizeHint(self) -> QSize:  # noqa: N802
         """Niet hoger willen dan het minimum: de pagina geeft de tabel zelf alle ruimte die over is. (Een grotere

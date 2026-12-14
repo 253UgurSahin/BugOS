@@ -866,10 +866,10 @@ try:
                      if _bf.index(j, 0, _bf.index(0, 0)).data(_tv.KEY_ROLE) == _ff_taak.sleutel)
     klopt(_groepen() == ["app", "background", "system"] and len(_rijen(0)) == 3 and _bf.rowCount(_ff_index) == 2,
           f"Processes: apps, background and BugOS/system groups; Firefox shows its 2 processes ({_groepen()})")
-    _bf.sort(2, _QtA.SortOrder.AscendingOrder)
+    _bf.sort(1, _QtA.SortOrder.AscendingOrder)
     _op = _rijen(0)
     _groep_op = _groepen()
-    _bf.sort(2, _QtA.SortOrder.DescendingOrder)
+    _bf.sort(1, _QtA.SortOrder.DescendingOrder)
     _af = _rijen(0)
     klopt(_groep_op == _groepen() == ["app", "background", "system"]
           and [_cpu[s] for s in _op] == sorted(_cpu[s] for s in _op)
@@ -1027,20 +1027,20 @@ try:
     _pag = venster.paginas
     _met_kop = ("opstarten", "details", "processes", "history", "users", "services")
     _kader = [s for s in ("programmas", "prestaties") + _met_kop
-              if not (isinstance(_pag[s], tb.Pagina) and _pag[s].lay.contentsMargins().left() == _kit.PAGINA_MARGES[0]
-                      and _pag[s].lay.contentsMargins().top() == _kit.PAGINA_MARGES[1])]
+              if not (isinstance(_pag[s], tb.Pagina) and _pag[s].lay.contentsMargins().left() == _kit.PAGE_MARGINS[0]
+                      and _pag[s].lay.contentsMargins().top() == _kit.PAGE_MARGINS[1])]
     _koppen = [s for s in _met_kop if not isinstance(getattr(_pag[s], "kop", None), _kit.SectionHeader)]
     klopt(not _kader and not _koppen,
-          f"design kit: every page has the Overview's frame (margins {_kit.PAGINA_MARGES}) and opens with a section "
+          f"design kit: every page has the Overview's frame (margins {_kit.PAGE_MARGINS}) and opens with a section "
           f"header, not a loose grey sentence (frame: {_kader}, header: {_koppen})")
     _tabellen = {"details": venster.tabel, "processes": venster.boom, "history": venster.geschiedenis,
                  "services": venster.diensten}
-    klopt(all(isinstance(x, _kit.TmTabel) and isinstance(x.itemDelegate(), _kit.TabelDelegate)
-              and isinstance(x.header(), _kit.TmKop) for x in _tabellen.values())
+    klopt(all(isinstance(x, _kit.TmTable) and isinstance(x.itemDelegate(), _kit.TableDelegate)
+              and isinstance(x.header(), _kit.TmHeader) for x in _tabellen.values())
           and venster.details_leeg is venster.tabel.leeg and venster.diensten_leeg is venster.diensten.leeg,
-          "design kit: every table is a TmTabel (rows like the Overview's, the sort arrow in the header's own room, "
+          "design kit: every table is a TmTable (rows like the Overview's, the sort arrow in the header's own room, "
           "the empty state inside the list)")
-    klopt(venster.boom.delegate.meters == {2: "processor", 3: "geheugen", 4: "schijf"}
+    klopt(venster.boom.delegate.meters == {1: "processor", 2: "geheugen", 3: "schijf"}
           and venster.geschiedenis.delegate.meters == {1: "processor", 2: "schijf"}
           and venster.diensten.isColumnHidden(1),
           "design kit: Processor, Memory and Disk get the Overview's thin bars; Services shows the description under "
@@ -1051,15 +1051,15 @@ try:
     _g0 = _bf.index(0, 0)
     _ff_naam = next(_bf.index(j, 0, _g0) for j in range(_bf.rowCount(_g0))
                     if _bf.index(j, 0, _g0).data(_tv.KEY_ROLE) == _ff_taak.sleutel)
-    klopt(_g0.data(_kit.KOP_ROLE) == 0 and _g0.data() == "Apps" and _g0.data(_kit.SUB_ROLE) == "3 programma's"
+    klopt(_g0.data(_kit.GROUP_HEADER_ROLE) == 0 and _g0.data() == "Apps" and _g0.data(_kit.SUB_ROLE) == "3 programma's"
           and venster.boom.isFirstColumnSpanned(0, _g0.parent())
           and not (_bf.flags(_g0) & _QtA.ItemFlag.ItemIsSelectable)
           and _ff_naam.data() == _ff_taak.naam and _ff_naam.data(_kit.SUB_ROLE) == "2 processen",
           f"Processes: a group is a section header with a count ('{_g0.data()}', '{_g0.data(_kit.SUB_ROLE)}'), a "
           f"program shows its number of processes under its name ('{_ff_naam.data(_kit.SUB_ROLE)}')")
-    klopt(len(venster.processen_totalen) == 4
-          and all(isinstance(k, _kit.StatCard) for k in venster.processen_totalen.values())
-          and venster.processen_totalen["processor"].waarde.text() != "–"
+    klopt(len(venster.processes_totals) == 4
+          and all(isinstance(k, _kit.StatCard) for k in venster.processes_totals.values())
+          and venster.processes_totals["processor"].waarde.text() != "–"
           and venster.processen_pagina.kop.aantal.text().endswith("processen"),
           "Processes: the four totals as the Overview's small cards, and the count next to the heading")
     _echt_users = tb.bt.users
@@ -1069,15 +1069,16 @@ try:
     try:
         venster.ga_naar("users")
         venster.nieuwe_meting(m)
-        _rijen_u = dict(venster.gebruiker_rijen)
+        _rijen_u = dict(venster.user_rows)
         _twee.pop()
         venster.nieuwe_meting(m)
     finally:
         tb.bt.users = _echt_users
-    klopt(len(_rijen_u) == 2 and list(venster.gebruiker_rijen) == [1000]
+    klopt(len(_rijen_u) == 2 and list(venster.user_rows) == [1000]
           and all(isinstance(r, _kit.MetricRow) and r.meters is not None for r in _rijen_u.values())
           and _rijen_u[1000].icoon.text() == "B" and _rijen_u[1000].meters.getallen[0].text() == "12%"
-          and isinstance(venster.gebruikers_kaart, _kit.TmKaart) and venster.gebruikers_model.rowCount() == 1,
+          and isinstance(venster.gebruikers_kaart, _kit.TmCard) and venster.gebruikers_model.rowCount() == 1
+          and abs(_rijen_u[1000].meters.balken[0].deel - 0.12) < 0.002,
           "Users: each person as the Overview's row (letter tile, name, thin bars) in a card; someone who signs out "
           "goes")
     _perf = venster.perf
@@ -1089,18 +1090,161 @@ try:
           "no style sheet of its own")
     klopt(all(isinstance(k, _kit.HeroCard) for k in (venster.kaart_processor, venster.kaart_geheugen,
                                                       venster.kaart_schijf, venster.kaart_internet))
-          and isinstance(venster.over_kaart, _kit.TmKaart)
+          and isinstance(venster.over_kaart, _kit.TmCard)
           and all(isinstance(r, _kit.MetricRow) for r in venster.paginas["opstarten"].findChildren(tb.OpstartRij)),
           "Performance and Startup (simple): the Overview's big cards, 'About this computer' as a card, the startup "
           "programs as the Overview's rows")
+
+    # Review of the restyle (2026-12): one meter means one bar length, every page fits, the details are right.
+    from PySide6.QtCore import QRectF as _QRectF  # noqa: E402
+    _px = tb.px
+    klopt(not any(hasattr(_kit, n) for n in ("tm_pagina", "TmKaart", "TmTabel", "TmKop", "TabelDelegate", "Feiten",
+                                              "teken_grafiek", "teken_balk", "PAGINA_MARGES", "DEEL_ROLE", "KOP_ROLE"))
+          and all(hasattr(_kit, n) for n in ("tm_page", "TmCard", "TmTable", "TmHeader", "TableDelegate", "FactList",
+                                             "draw_graph", "draw_bar", "meter_fraction", "FRACTION_ROLE")),
+          "design kit: its own names are English (CLAUDE.md)")
+    # 2 and 12: the same program has the same processor and memory bar, and the same number, on Overview and Processes.
+    venster.ga_naar("programmas")
+    venster.nieuwe_meting(m)
+    venster.ga_naar("processes")
+    venster.nieuwe_meting(m)
+    app.processEvents()
+    _ff_rij = next(r for r in venster.rijen.values() if r.taak.sleutel == _ff_taak.sleutel)
+    _ff_boom = venster.boom_model.taken[_ff_taak.sleutel]
+    _ff_nu = next(x for x in m["taken"] if x.sleutel == _ff_taak.sleutel)
+
+    def _deel(item) -> float:
+        waarde = item.data(_kit.FRACTION_ROLE)
+        return float(waarde) if isinstance(waarde, (int, float)) else -1.0
+
+    klopt(abs(_ff_rij.getallen.balk_processor.deel - _deel(_ff_boom[1])) < 0.002
+          and abs(_ff_rij.getallen.balk_geheugen.deel - _deel(_ff_boom[2])) < 0.002
+          and abs(_deel(_ff_boom[1]) - _ff_nu.processor / 100) < 0.002
+          and _ff_rij.getallen.processor.text() == _ff_boom[1].data(_QtA.ItemDataRole.DisplayRole),
+          f"one meter, one bar: Firefox's processor and memory bars are as long on the Overview as on Processes, "
+          f"with the same number ({_ff_rij.getallen.processor.text()!r}, {_ff_boom[1].data()!r})")
+    # 3: the Internet ring of Processes follows the same busiest moment as the Overview's ring.
+    venster._internet_top = 1 << 20   # as in a window just opened: nothing busy seen yet
+    venster.__dict__.pop("_processen_internet_top", None)
+    venster.ga_naar("programmas")
+    venster.nieuwe_meting(dict(m, binnen=8e6, buiten=0.0))   # a busy moment while the Overview is shown
+    venster.nieuwe_meting(dict(m, binnen=1e6, buiten=0.0))   # then quieter
+    venster.ga_naar("processes")                              # the first look at Processes
+    app.processEvents()
+    _ring_p = venster.processes_totals["internet"].ring.deel
+    _ring_o = venster.ringen["internet"].ring.deel
+    klopt(abs(_ring_p - _ring_o) < 0.002 and _ring_p < 0.5,
+          f"Processes: the Internet ring is as full as the Overview's, not full on first sight ({_ring_p:.2f}, "
+          f"{_ring_o:.2f})")
+    # 5: no Status column; the state is the second line under the name, like 'Part of BugOS' on the Overview.
+    _plasma_sub = venster.boom_model.taken[_plasma.sleutel][0].data(_kit.SUB_ROLE) or ""
+    klopt(venster.boom_model.columnCount() == 4 and ("Hoort bij BugOS" in _plasma_sub or "Niet van jou" in _plasma_sub),
+          f"Processes: the state is the line under the name, no column of its own ({_plasma_sub!r})")
+    # On screen from here: the widths matter.
+    venster.resize(1000, 700)
+    venster.show()
+    app.processEvents()
+    venster.ga_naar("processes")
+    venster.nieuwe_meting(m)
+    venster.boom.expandAll()
+    app.processEvents()
+    klopt(venster.boom.header().sectionSize(0) >= _px(300) and venster.boom.horizontalScrollBar().maximum() == 0,
+          f"Processes at 1000x700: the names get the room (Name {venster.boom.header().sectionSize(0)} px), the meter "
+          f"columns stay narrow")
+    # 4: a process under a program starts right of the program's name, never left of it.
+    _ouder = venster.boom_filter.mapFromSource(_ff_boom[0].index())
+    _kind = venster.boom_filter.index(0, 0, _ouder)
+    _naam_x = getattr(venster.boom.delegate, "name_left", None)
+    _x_ouder = _naam_x(_QRectF(venster.boom.visualRect(_ouder)), _ouder) if _naam_x else 0
+    _x_kind = _naam_x(_QRectF(venster.boom.visualRect(_kind)), _kind) if _naam_x else 0
+    klopt(_naam_x is not None and _kind.isValid() and _x_kind >= _x_ouder + 12,
+          f"Processes tree: a process sits right of its program's name ({_x_ouder:.0f} -> {_x_kind:.0f})")
+    # 1: Users at 1000x700: the bars go under the name instead of sliding sideways.
+    tb.bt.users = lambda regels: [bt.UserUsage(1000, "bugie", "Bugie", 40, 12.0, int(3e9), 1e6, True)]
+    try:
+        venster.ga_naar("users")
+        venster.nieuwe_meting(m)
+        app.processEvents()
+        app.processEvents()
+    finally:
+        tb.bt.users = _echt_users
+    _rij_u = next(iter(venster.user_rows.values()))
+    _cijfers_u = [g for g in _rij_u.meters.getallen if g.width() < g.sizeHint().width()]
+    klopt(venster.gebruikers_pagina.horizontalScrollBar().maximum() == 0 and not _cijfers_u
+          and _rij_u.geometry().right() <= venster.gebruikers_kaart.width(),
+          f"Users at 1000x700: no sliding sideways, no number cut off (wrapped: {getattr(_rij_u, 'wrapped', None)})")
+    venster.resize(1600, 900)
+    app.processEvents()
+    app.processEvents()
+    klopt(getattr(_rij_u, "wrapped", True) is False, "Users: wide again, the bars come back next to the name")
+    # 6: Details (advanced) at 1280x800: no scroll bar to slide sideways; the command line takes the rest.
+    venster.resize(1280, 800)
+    venster.ga_naar("details")
+    venster.nieuwe_meting(m)
+    app.processEvents()
+    _kop_d = venster.tabel.header()
+    _breedte_d = sum(_kop_d.sectionSize(k) for k in range(13) if not venster.tabel.isColumnHidden(k))
+    klopt(venster.tabel.horizontalScrollBar().maximum() == 0 and _breedte_d <= venster.tabel.viewport().width() + 1
+          and not venster.tabel.isColumnHidden(12) and _kop_d.sectionSize(12) >= _px(140)
+          and "::corner" in tb.stijl(),
+          f"Details (advanced) at 1280x800: every column fits ({_breedte_d} <= {venster.tabel.viewport().width()}), "
+          f"the command line gets the rest, no stray corner square")
+    venster.resize(1000, 700)
+    app.processEvents()
+    _breedte_d = sum(_kop_d.sectionSize(k) for k in range(13) if not venster.tabel.isColumnHidden(k))
+    klopt(venster.tabel.horizontalScrollBar().maximum() == 0 and _breedte_d <= venster.tabel.viewport().width() + 1
+          and venster.tabel.isColumnHidden(7) and not venster.tabel.isColumnHidden(4)
+          and not venster.tabel.isColumnHidden(12),
+          "Details (advanced) at 1000x700: the least important columns step aside (threads first), never a scroll bar")
+    venster.resize(1280, 800)
+    app.processEvents()
+    # 7: the meaning of the grey rows is in the line under the heading, not a sentence at the bottom of the page.
+    klopt(venster.details_legenda is venster.details.kop.sub and "Grijze regels" in venster.details.kop.sub.text(),
+          "Details: what grey rows mean is part of the explanation under the heading")
+    # 14: the table draws with fonts made once (not a new font for every cell, every second).
+    venster.tabel.viewport().grab()
+    _n_fonts = len(getattr(venster.tabel.delegate, "_fonts", {}) or {})
+    venster.tabel.viewport().grab()
+    klopt(0 < _n_fonts <= 8 and len(venster.tabel.delegate._fonts) == _n_fonts,
+          f"Details: the table reuses its fonts ({_n_fonts})")
+    # 9: the simple Performance cards: the line is always the same height; a card with many facts grows instead.
+    _g = venster.kaart_processor.grafiek
+    klopt(_g.minimumHeight() == _g.maximumHeight() == _px(getattr(_tu2, "MEET_GRAFIEK", 0)) == _px(90)
+          and venster.kaart_geheugen.grafiek.maximumHeight() == _px(90),
+          "Performance (simple): every card's line is 90 px, never squashed by its facts")
+    # 10: the small lines of the Performance tiles are 38 px, with room under them.
+    venster.ga_naar("performance")
+    app.processEvents()
+    _tg = venster.perf.tegels["cpu"].grafiek
+    klopt(_tg.height() == _px(38) and _tp.TILE_GRAPH_INSET > 0,
+          f"Performance tiles: a 38 px line that never lies on the card's edge ({_tg.height()})")
+    # 11: Services: a search that finds nothing says so, inside the list.
+    venster.ga_naar("services")
+    _wacht()
+    venster.diensten_zoek.setText("zzzz")
+    app.processEvents()
+    _leeg_s = not venster.diensten.leeg.isHidden() and venster.diensten.leeg.text().startswith("Niets gevonden")
+    venster.diensten_zoek.setText("")
+    app.processEvents()
+    klopt(_leeg_s and venster.diensten.leeg.isHidden(),
+          "Services: a search that finds nothing says so in the list; clearing it shows the services again")
+    venster.hide()
+    app.processEvents()
 
     # Back to the simple view: the advanced pages go away, and that is remembered too.
     venster.geavanceerd.setChecked(False)
     app.processEvents()
     klopt(not venster.is_geavanceerd() and venster.huidige() == "programmas" and venster.zij.isHidden()
-          and venster.tabel.isColumnHidden(7) and not venster.proces_model.heat
-          and tb.read_settings().get("advanced") is False,
+          and venster.tabel.isColumnHidden(7) and tb.read_settings().get("advanced") is False,
           "advanced off: back to the simple tabs and the simple Details columns, and remembered")
+    # Review 8: the simple Details pairs processor and memory with the Overview's bars too (not bare numbers).
+    venster.ga_naar("details")
+    venster.nieuwe_meting(m)
+    app.processEvents()
+    _pf = venster.proces_filter
+    klopt(_pf.rowCount() > 0 and all(isinstance(_pf.index(0, k).data(_kit.FRACTION_ROLE), float) for k in (4, 5))
+          and venster.tabel.delegate.meters.get(4) == "processor",
+          "Details (simple view): processor and memory have the thin bars, as on the Overview")
     venster.tweede_start(["--services"])
     klopt(venster.is_geavanceerd() and venster.huidige() == "services",
           "bugos-task-manager --services opens the Services page (in the advanced view)")

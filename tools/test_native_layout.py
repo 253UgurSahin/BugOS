@@ -192,6 +192,13 @@ def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = Fa
             if isinstance(w, QAbstractScrollArea) and not isinstance(w, QAbstractItemView):
                 if w.horizontalScrollBar().maximum() > 1:
                     fout.append(f"schuift opzij {w.horizontalScrollBar().maximum()} px ({type(w).__name__})")
+            elif isinstance(w, QAbstractItemView) and app_naam == "tasks":
+                # Task Manager's tables never slide sideways: columns step aside instead (review of the restyle).
+                if w.horizontalScrollBar().maximum() > 1:
+                    fout.append(f"tabel schuift opzij {w.horizontalScrollBar().maximum()} px ({w.accessibleName()})")
+            elif app_naam == "tasks" and isinstance(w, QLabel) and w.text() and not w.wordWrap() \
+                    and (w.pixmap() is None or w.pixmap().isNull()) and w.sizeHint().width() > w.width() + 1:
+                fout.append(f"tekst afgeknipt {w.text()[:40]!r} {w.width()}<{w.sizeHint().width()}")
             elif isinstance(w, QLabel) and w.text() and w.wordWrap() and (w.pixmap() is None or w.pixmap().isNull()):
                 if w.heightForWidth(w.width()) > w.height() + 1:
                     fout.append(f"tekst afgeknipt {w.text()[:40]!r}")
@@ -225,6 +232,22 @@ def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = Fa
                 if s == "programmas" and teksten and hasattr(venster, "wissel_achtergrond"):
                     venster.wissel_achtergrond()      # ook de achtergrondtaken (review R04)
                 kijk(app_naam, s, venster)
+            # The advanced view too (the default): every page of the sidebar, also with large letters and at 150 %.
+            # The window must have measured once, so the lists and cards are filled as on a real computer.
+            if hasattr(venster, "zet_geavanceerd"):
+                for _ in range(40):
+                    if venster.laatste is not None:
+                        break
+                    wacht(100)
+                venster.zet_geavanceerd(False, bewaar=False)
+                venster.ga_naar("details")
+                kijk(app_naam, "details", venster)
+                venster.zet_geavanceerd(True, bewaar=False)
+                for s in ("processes", "performance", "history", "users", "details", "services"):
+                    venster.ga_naar(s)
+                    if s != "performance" and venster.laatste is not None:
+                        venster.nieuwe_meting(venster.laatste)
+                    kijk(app_naam, f"adv-{s}", venster)
         elif app_naam == "files":
             kijk(app_naam, "thuis", venster)
             venster.ga_naar(Path(os.environ["HOME"]) / "Documents")

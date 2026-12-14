@@ -1,7 +1,8 @@
 """BugOS Task Manager: the advanced views, like Windows 11 Task Manager.
 
 - Processes: four small cards with the totals (as on the Overview), then everything that runs, grouped (Apps,
-  Background processes, BugOS and system) under section headers, each program with its own processes under it;
+  Background processes, BugOS and system) under section headers, each program with its own processes under it and
+  its state ('Part of BugOS', '3 processes') as a second line under its name, like the Overview;
   sortable columns Processor, Memory and Disk with a thin bar in their meter colour, a search box and a right-click
   menu: End task, End process tree, Open file location, Properties, Set priority, Go to details.
 - App history: processor time and disk use per program, with bars relative to the busiest.
@@ -25,22 +26,25 @@ from dataclasses import dataclass
 
 import bugos_tasks as bt
 from bugos_tasks_kit import (
-    KOP_ROLE, STIP_ROLE, SUB_ROLE, ListToolbar, MetricRow, StatCard, TmKaart, TmTabel, tm_pagina,
+    GROUP_HEADER_ROLE, DOT_ROLE, SUB_ROLE, ListToolbar, MetricRow, StatCard, TmCard, TmTable, tm_page,
 )
 from bugos_tasks_ui import (
-    HEAT_ROLE, REGEL_ROL, SORTEER_ROL, TOTAAL, Plooi, app_icoon, heat, procent_tekst, rate_text,
+    HEAT_ROLE, REGEL_ROL, SORTEER_ROL, TOTAAL, Plooi, app_icoon, meter_fraction, procent_tekst, rate_text,
 )
 from bugos_shell import als_dialoog
 from bugos_ui import K, Knop, Pagina, Segment, label, px, start, t, vraag_ja
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyModel, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QKeySequence, QShortcut, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QDialog, QGridLayout, QHBoxLayout, QHeaderView, QMenu, QVBoxLayout, QWidget,
+    QAbstractItemView, QApplication, QDialog, QGridLayout, QHBoxLayout, QMenu, QVBoxLayout, QWidget,
 )
 
 TAAK_ROLE = int(Qt.ItemDataRole.UserRole) + 4      # the bt.Taak of a program row
-GROUP_ROLE = KOP_ROLE                              # the order of a group row (0, 1, 2); None for other rows
+GROUP_ROLE = GROUP_HEADER_ROLE                              # the order of a group row (0, 1, 2); None for other rows
 KEY_ROLE = int(Qt.ItemDataRole.UserRole) + 6       # what identifies a row (program key or (pid, start))
+
+# The width of Processor, Memory and Disk on the Processes page (at normal letters): a short bar and the number.
+PROCESS_COLUMNS = {1: 112, 2: 112, 3: 124}
 
 # The three groups on the Processes page, in this order.
 GROUPS = ("app", "background", "system")
@@ -85,6 +89,7 @@ def protected_reason(eigen: bool) -> str:
 # ================================================================ Processes ===
 
 def _status_text(beschermd: bool, eigen: bool, staat: str) -> str:
+    """The state of a program or process in a few words, for the line under its name ('' when nothing special)."""
     if beschermd and eigen:
         return t("Hoort bij BugOS", "Part of BugOS")
     if not eigen:
@@ -99,12 +104,12 @@ class ProcessTreeModel(QStandardItemModel):
     every measurement (keyed by program and by process number plus start time), so the choice and what you opened
     stay where they are."""
 
-    COLUMNS = 5   # Name, Status, Processor, Memory, Disk
+    COLUMNS = 4   # Name (with the state under it), Processor, Memory, Disk
 
     def __init__(self):
         super().__init__()
-        self.setHorizontalHeaderLabels([t("Naam", "Name"), t("Status", "Status"), t("Processor", "Processor"),
-                                        t("Geheugen", "Memory"), t("Schijf", "Disk")])
+        self.setHorizontalHeaderLabels([t("Naam", "Name"), t("Processor", "Processor"), t("Geheugen", "Memory"),
+                                        t("Schijf", "Disk")])
         self.groepen: dict[str, QStandardItem] = {}
         self.taken: dict[str, list[QStandardItem]] = {}             # program key -> its row
         self.groep_van: dict[str, str] = {}                          # program key -> group
@@ -124,7 +129,7 @@ class ProcessTreeModel(QStandardItemModel):
         rij = [QStandardItem() for _ in range(self.COLUMNS)]
         for i, item in enumerate(rij):
             item.setEditable(False)
-            if i >= 2:
+            if i >= 1:
                 item.setData(int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
                              Qt.ItemDataRole.TextAlignmentRole)
         return rij
@@ -134,11 +139,14 @@ class ProcessTreeModel(QStandardItemModel):
         if item.data(rol) != waarde:
             item.setData(waarde, rol)
 
-    def _vul(self, rij: list[QStandardItem], naam: str, status: str, cpu: float, geheugen: int, disk: float,
+    def _vul(self, rij: list[QStandardItem], naam: str, sub: str, cpu: float, geheugen: int, disk: float,
              grijs: bool, tip: str) -> None:
-        teksten = (naam, status, procent_tekst(cpu), bt.maat(geheugen), rate_text(disk))
-        sorteer = (naam.lower(), status.lower(), cpu, geheugen, disk)
-        warmte = (None, None, heat("cpu", cpu), heat("memory", geheugen), heat("disk", disk))
+        """One row: the name with its second line (sub: the state, the number of processes), then the meters."""
+        teksten = (naam, procent_tekst(cpu), bt.maat(geheugen), rate_text(disk))
+        sorteer = (naam.lower(), cpu, geheugen, disk)
+        warmte = (None, meter_fraction("processor", cpu), meter_fraction("geheugen", geheugen),
+                  meter_fraction("schijf", disk) if disk >= 0 else None)
+        self._zet(rij[0], sub, SUB_ROLE)
         voorgrond = QColor(K["tekst2"]) if grijs else None
         for item, tekst, s, w in zip(rij, teksten, sorteer, warmte):
             self._zet(item, tekst, Qt.ItemDataRole.DisplayRole)
@@ -184,10 +192,11 @@ class ProcessTreeModel(QStandardItemModel):
             meer = len(taak.pids) > 1
             naam = taak.naam
             tip = naam if not taak.beschermd else f"{naam} · {protected_reason(taak.eigen)}"
-            self._vul(rij, naam, _status_text(taak.beschermd, taak.eigen, taak.staat), taak.processor,
-                      taak.geheugen, taak.disk, taak.beschermd or not taak.eigen, tip)
-            # The number of processes as the second line under the name, like an open program on the Overview.
-            self._zet(rij[0], processes_count(len(taak.pids)) if meer else "", SUB_ROLE)
+            # The state and the number of processes as the second line under the name, like an open program on the
+            # Overview ('Part of BugOS', '3 processes').
+            sub = " · ".join(x for x in (_status_text(taak.beschermd, taak.eigen, taak.staat),
+                                         processes_count(len(taak.pids)) if meer else "") if x)
+            self._vul(rij, naam, sub, taak.processor, taak.geheugen, taak.disk, taak.beschermd or not taak.eigen, tip)
             rij[0].setData(taak, TAAK_ROLE)
             rij[0].setData(eigen_regels[0] if len(eigen_regels) == 1 else None, REGEL_ROL)
             # The processes under a program (only when there is more than one: one process is the program itself).
@@ -244,21 +253,21 @@ class ProcessTreeFilter(QSortFilterProxyModel):
         return super().lessThan(links, rechts)
 
 
-class ProcessTreeView(TmTabel):
+class ProcessTreeView(TmTable):
     """The tree on the Processes page: the groups as section headers, the programs like the Overview's rows (icon
     tile, name, the number of processes under it), Processor, Memory and Disk with a thin bar."""
 
     menu_gevraagd = Signal(object)   # the global position of a right-click (or the Menu key)
 
     def __init__(self, model: QSortFilterProxyModel):
-        super().__init__({2: "processor", 3: "geheugen", 4: "schijf"})
+        super().__init__({1: "processor", 2: "geheugen", 3: "schijf"})
         self.setModel(model)
         self.setUniformRowHeights(True)
         self.setRootIsDecorated(False)   # no arrows: a group is a header, a program shows its processes indented
         self.setIndentation(px(28))
         self.setItemsExpandable(True)
         self.setSortingEnabled(True)
-        self.sortByColumn(2, Qt.SortOrder.DescendingOrder)   # the busiest first, like Windows
+        self.sortByColumn(1, Qt.SortOrder.DescendingOrder)   # the busiest first, like Windows
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -269,13 +278,12 @@ class ProcessTreeView(TmTabel):
         kop = self.header()
         kop.setStretchLastSection(False)
         kop.setSectionsMovable(False)
-        kop.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        for kolom, breedte in ((1, 130), (2, 150), (3, 150), (4, 150)):
-            kop.setSectionResizeMode(kolom, QHeaderView.ResizeMode.Fixed)
-            kop.resizeSection(kolom, px(breedte))
+        # Narrow meter columns (a short bar and the number), so the names get the room; very narrow, Disk goes.
+        self.fit_order = (3,)
+        self.set_widths(dict(PROCESS_COLUMNS), {0: 200})
         self.setMinimumHeight(px(150))
 
-    def kop_rijen(self) -> None:
+    def span_group_rows(self) -> None:
         """The group rows span the whole width (a section header, not a cell). Again after every sort or search:
         the view keeps this per row of the filter."""
         model = self.model()
@@ -283,12 +291,6 @@ class ProcessTreeView(TmTabel):
             if not self.isFirstColumnSpanned(i, QModelIndex()):
                 self.setFirstColumnSpanned(i, QModelIndex(), True)
 
-    def verberg_kolommen(self) -> None:
-        self.setColumnHidden(1, self.viewport().width() < px(640))
-
-    def resizeEvent(self, e) -> None:  # noqa: N802
-        super().resizeEvent(e)
-        self.verberg_kolommen()
 
 
 # ================================================================ simple tables (users, history, services) ===
@@ -346,7 +348,7 @@ class RowsModel(QAbstractTableModel):
             return kolom.heat(rij)
         if rol == SUB_ROLE and kolom.sub is not None:
             return kolom.sub(rij)
-        if rol == STIP_ROLE and kolom.stip is not None:
+        if rol == DOT_ROLE and kolom.stip is not None:
             return kolom.stip(rij)
         if rol == Qt.ItemDataRole.TextAlignmentRole and kolom.rechts:
             return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -411,13 +413,13 @@ class RowsFilter(QSortFilterProxyModel):
         return any(self.zoek in str(bron.index(rij, k, ouder).data() or "").lower() for k in self.kolommen)
 
 
-class Table(TmTabel):
+class Table(TmTable):
     """A flat, sortable table in the look of the Overview's list (meters: column -> meter colour of its bar)."""
 
     menu_gevraagd = Signal(object)
 
     def __init__(self, model, breedtes: dict[int, int], naam: str, sorteer: tuple[int, Qt.SortOrder],
-                 meters: dict[int, str] | None = None):
+                 meters: dict[int, str] | None = None, fit_order: tuple[int, ...] = (), verborgen: tuple[int, ...] = ()):
         super().__init__(meters)
         self.setModel(model)
         self.setRootIsDecorated(False)
@@ -434,12 +436,10 @@ class Table(TmTabel):
         kop = self.header()
         kop.setStretchLastSection(False)
         kop.setSectionsMovable(False)
-        for kolom in range(model.columnCount()):
-            if kolom in breedtes:
-                kop.setSectionResizeMode(kolom, QHeaderView.ResizeMode.Fixed)
-                kop.resizeSection(kolom, px(breedtes[kolom]))
-            else:
-                kop.setSectionResizeMode(kolom, QHeaderView.ResizeMode.Stretch)
+        # Too narrow for every column: the ones in fit_order go first, never a scroll bar to slide sideways.
+        self.fit_order = fit_order
+        self.always_hidden = set(verborgen)
+        self.set_widths(breedtes, {0: 200})
         self.setMinimumHeight(px(150))
 
     def gekozen(self):
@@ -454,11 +454,11 @@ def users_model() -> RowsModel:
                + (t(" · jij", " · you") if u.jij else ""), lambda u: u.naam.lower()),
         Column(t("Processen", "Processes"), lambda u: str(u.processen), lambda u: u.processen, True),
         Column(t("Processor", "Processor"), lambda u: procent_tekst(u.processor), lambda u: u.processor, True,
-               lambda u: heat("cpu", u.processor)),
+               lambda u: meter_fraction("processor", u.processor)),
         Column(t("Geheugen", "Memory"), lambda u: bt.maat(u.geheugen), lambda u: u.geheugen, True,
-               lambda u: heat("memory", u.geheugen)),
+               lambda u: meter_fraction("geheugen", u.geheugen)),
         Column(t("Schijf", "Disk"), lambda u: rate_text(u.disk) if u.jij else "–", lambda u: u.disk, True,
-               lambda u: heat("disk", u.disk)),
+               lambda u: meter_fraction("schijf", u.disk) if u.jij else None),
     ], lambda u: u.uid)
 
 
@@ -527,18 +527,18 @@ class AdvancedPages:
 
     # ------------------------------------------------------------ Processes
     def maak_processen(self) -> Pagina:
-        p = tm_pagina(t("Processen", "Processes"), "",
-                      t("Alles wat er draait, per programma. Rechtsklik op een regel voor meer.",
-                        "Everything that is running, per program. Right-click a row for more."))
+        p = tm_page(t("Processen", "Processes"), "",
+                    t("Alles wat er draait, per programma. Rechtsklik op een regel voor meer.",
+                      "Everything that is running, per program. Right-click a row for more."))
         self.processen_pagina = p
         # The totals, like the four cards on the Overview (only updated while this page is shown).
-        self.processen_totalen = {
+        self.processes_totals = {
             "processor": StatCard("processor", t("Processor", "Processor")),
             "geheugen": StatCard("geheugen", t("Geheugen", "Memory")),
             "schijf": StatCard("schijf", t("Schijf", "Disk")),
             "internet": StatCard("internet", t("Internet", "Internet")),
         }
-        self.processen_plooi = Plooi(list(self.processen_totalen.values()), 4, ruimte=16, keuzes=(4, 2, 1))
+        self.processen_plooi = Plooi(list(self.processes_totals.values()), 4, ruimte=16, keuzes=(4, 2, 1))
         p.lay.addWidget(self.processen_plooi)
         balk = ListToolbar(t("Zoeken", "Search"), t("Zoek op naam of nummer", "Search by name or number"),
                            t("Zoek een proces op naam of nummer", "Search a process by name or number"))
@@ -554,7 +554,7 @@ class AdvancedPages:
         self.boom = ProcessTreeView(self.boom_filter)
         for i in range(self.boom_filter.rowCount()):
             self.boom.expand(self.boom_filter.index(i, 0))
-        self.boom.kop_rijen()
+        self.boom.span_group_rows()
         p.lay.addWidget(self.boom, 1)
         self.processen_zoek.textChanged.connect(self._zoek_processen)
         self.boom.menu_gevraagd.connect(self.processen_menu)
@@ -575,10 +575,10 @@ class AdvancedPages:
         else:
             for i in range(self.boom_filter.rowCount()):
                 self.boom.expand(self.boom_filter.index(i, 0))
-        self.boom.kop_rijen()
-        self.boom.zet_leeg(None if self.boom_filter.rowCount() else
-                           t("Niets gevonden. Zoek op een deel van de naam, of op het nummer van een proces.",
-                             "Nothing found. Search for part of the name, or for the number of a process."))
+        self.boom.span_group_rows()
+        self.boom.set_empty(None if self.boom_filter.rowCount() else
+                            t("Niets gevonden. Zoek op een deel van de naam, of op het nummer van een proces.",
+                              "Nothing found. Search for part of the name, or for the number of a process."))
 
     def vul_processen(self) -> None:
         if self.laatste is None:
@@ -591,7 +591,7 @@ class AdvancedPages:
             groep = self.boom_filter.index(i, 0)
             if groep.data(KEY_ROLE) not in getattr(self, "_dicht", set()):
                 self.boom.expand(groep)
-        self.boom.kop_rijen()
+        self.boom.span_group_rows()
         self.processen_pagina.kop.zet_aantal(
             f"{group_count(len(m.get('taken', [])))} · {processes_count(len(m.get('processen', [])))}")
         self._totalen_processen(m)
@@ -599,15 +599,17 @@ class AdvancedPages:
 
     def _totalen_processen(self, m: dict) -> None:
         """The four cards above the list: the same numbers as the rings on the Overview."""
-        k = self.processen_totalen
+        k = self.processes_totals
         k["processor"].zet(procent_tekst(m.get("processor", 0.0)), m.get("processor", 0.0) / 100)
         gebruikt, totaal = m.get("geheugen_gebruikt", 0), m.get("geheugen_totaal", 0)
         k["geheugen"].zet(t(f"{bt.maat(gebruikt)} van {bt.maat(totaal)}", f"{bt.maat(gebruikt)} of {bt.maat(totaal)}")
                           if totaal else bt.maat(gebruikt), gebruikt / totaal if totaal else 0)
         k["schijf"].zet(bt.snelheid(m.get("schijf", 0.0)), m.get("schijf_bezig", 0.0) / 100)
         binnen, buiten = m.get("binnen", 0.0), m.get("buiten", 0.0)
-        self._processen_internet_top = max(getattr(self, "_processen_internet_top", 1 << 20), binnen + buiten)
-        k["internet"].zet(f"↓ {bt.snelheid(binnen)}", (binnen + buiten) / self._processen_internet_top)
+        # The busiest the internet was: the window keeps it on every measurement, whichever page is shown, so this
+        # ring is as full as the Overview's (and never full just because the page was opened a moment ago).
+        top = max(getattr(self, "_internet_top", 1 << 20), binnen + buiten)
+        k["internet"].zet(f"↓ {bt.snelheid(binnen)}", (binnen + buiten) / top)
 
     def keuze_processen(self) -> tuple[bt.Taak | None, bt.ProcesRegel | None]:
         """What is chosen on the Processes page: (program, process). A program with one process gives both."""
@@ -851,17 +853,18 @@ class AdvancedPages:
 
     # ------------------------------------------------------------ App history
     def maak_geschiedenis(self) -> Pagina:
-        p = tm_pagina(t("Appgeschiedenis", "App history"), "",
-                      t("Hoeveel processortijd en schijf elk programma gebruikte sinds het startte. Een programma dat "
-                        "je sloot terwijl Taakbeheer openstond, blijft in de lijst.",
-                        "How much processor time and disk each program used since it started. A program you closed "
-                        "while Task Manager was open stays in the list."))
+        p = tm_page(t("Appgeschiedenis", "App history"), "",
+                    t("Hoeveel processortijd en schijf elk programma gebruikte sinds het startte. Een programma dat "
+                      "je sloot terwijl Taakbeheer openstond, blijft in de lijst.",
+                      "How much processor time and disk each program used since it started. A program you closed "
+                      "while Task Manager was open stays in the list."))
         self.geschiedenis_pagina = p
         self.geschiedenis_model = history_model()
         self.geschiedenis_filter = RowsFilter((0,))
         self.geschiedenis_filter.setSourceModel(self.geschiedenis_model)
-        self.geschiedenis = Table(self.geschiedenis_filter, {1: 200, 2: 240, 3: 130}, t("Appgeschiedenis", "App history"),
-                                  (1, Qt.SortOrder.DescendingOrder), meters={1: "processor", 2: "schijf"})
+        self.geschiedenis = Table(self.geschiedenis_filter, {1: 180, 2: 210, 3: 120}, t("Appgeschiedenis", "App history"),
+                                  (1, Qt.SortOrder.DescendingOrder), meters={1: "processor", 2: "schijf"},
+                                  fit_order=(3,))
         p.lay.addWidget(self.geschiedenis, 1)
         p.ververs = self.vul_geschiedenis
         return p
@@ -873,20 +876,20 @@ class AdvancedPages:
             draait = sum(1 for h in lijst if h.running)
             self.geschiedenis_pagina.kop.zet_aantal(
                 t(f"{group_count(len(lijst))} · {draait} draaien nu", f"{group_count(len(lijst))} · {draait} running"))
-            self.geschiedenis.zet_leeg(None if lijst else t("Nog niets bijgehouden.", "Nothing recorded yet."))
+            self.geschiedenis.set_empty(None if lijst else t("Nog niets bijgehouden.", "Nothing recorded yet."))
 
     # ------------------------------------------------------------ Users
     def maak_gebruikers(self) -> Pagina:
-        p = tm_pagina(t("Ingelogd", "Signed in"), "",
-                      t("Wie er op deze computer is ingelogd, en hoeveel ieder gebruikt. Wat van een ander is, kun je "
-                        "niet beëindigen.", "Who is signed in on this computer, and how much each uses. What is "
-                        "someone else's cannot be ended."))
+        p = tm_page(t("Ingelogd", "Signed in"), "",
+                    t("Wie er op deze computer is ingelogd, en hoeveel ieder gebruikt. Wat van een ander is, kun je "
+                      "niet beëindigen.", "Who is signed in on this computer, and how much each uses. What is "
+                      "someone else's cannot be ended."))
         self.gebruikers_pagina = p
         # The numbers stay in a model (sortable, searchable, the same as before); each person is shown as a card with
         # the Overview's row in it: a letter tile, the name with the number of processes, three thin bars.
         self.gebruikers_model = users_model()
-        self.gebruikers_kaart = TmKaart(marge=6, ruimte=2)
-        self.gebruiker_rijen: dict[int, MetricRow] = {}
+        self.gebruikers_kaart = TmCard(marge=6, ruimte=2)
+        self.user_rows: dict[int, MetricRow] = {}
         p.lay.addWidget(self.gebruikers_kaart)
         p.klaar()
         p.ververs = self.vul_gebruikers
@@ -901,13 +904,12 @@ class AdvancedPages:
             regels = bt.users(self.laatste.get("processen", []))
         self.gebruikers_model.zet(regels)
         nu = {u.uid for u in regels}
-        for uid in [u for u in self.gebruiker_rijen if u not in nu]:
-            rij = self.gebruiker_rijen.pop(uid)
+        for uid in [u for u in self.user_rows if u not in nu]:
+            rij = self.user_rows.pop(uid)
             rij.setParent(None)
             rij.deleteLater()
-        totaal = TOTAAL["geheugen"] or 0
         for u in sorted(regels, key=lambda x: (not x.jij, x.naam.lower())):
-            rij = self.gebruiker_rijen.get(u.uid)
+            rij = self.user_rows.get(u.uid)
             if rij is None:
                 naam = (u.volle_naam or u.naam) + (t(" (jij)", " (you)") if u.jij else "")
                 rij = MetricRow(None, naam, letter=(u.volle_naam or u.naam)[:1].upper(),
@@ -916,24 +918,27 @@ class AdvancedPages:
                                         (t("Schijf", "Disk"), "schijf", 80)], naam_breedte=220)
                 rij.setAccessibleName(naam)
                 self.gebruikers_kaart.lay.addWidget(rij)
-                self.gebruiker_rijen[u.uid] = rij
+                self.user_rows[u.uid] = rij
             rij.zet_sub(t(f"{u.naam} · {processes_count(u.processen)}", f"{u.naam} · {processes_count(u.processen)}"))
-            rij.meters.zet_meter(0, heat("cpu", u.processor), procent_tekst(u.processor), u.processor >= 20)
-            rij.meters.zet_meter(1, u.geheugen / totaal if totaal else heat("memory", u.geheugen), bt.maat(u.geheugen))
-            rij.meters.zet_meter(2, heat("disk", u.disk) if u.jij else 0.0, rate_text(u.disk) if u.jij else "–")
+            # The same bar lengths as the Overview's rows (meter_fraction).
+            rij.meters.zet_meter(0, meter_fraction("processor", u.processor), procent_tekst(u.processor),
+                                 u.processor >= 20)
+            rij.meters.zet_meter(1, meter_fraction("geheugen", u.geheugen), bt.maat(u.geheugen))
+            rij.meters.zet_meter(2, meter_fraction("schijf", u.disk) if u.jij else 0.0,
+                                 rate_text(u.disk) if u.jij else "–")
         self.gebruikers_pagina.kop.zet_aantal(
             t(f"{len(regels)} persoon", f"{len(regels)} person") if len(regels) == 1
             else t(f"{len(regels)} personen", f"{len(regels)} people"))
 
     # ------------------------------------------------------------ Services
     def maak_diensten(self) -> Pagina:
-        p = tm_pagina(t("Diensten", "Services"), "",
-                      t("Onderdelen die op de achtergrond draaien (systemd). Een dienst van de computer starten of "
-                        "stoppen vraagt om het beheerderswachtwoord. Onderdelen van BugOS zelf staan grijs: die kun "
-                        "je hier niet stoppen.",
-                        "Parts that run in the background (systemd). Starting or stopping a service of the computer "
-                        "asks for the administrator password. Parts of BugOS itself are grey: you cannot stop those "
-                        "here."))
+        p = tm_page(t("Diensten", "Services"), "",
+                    t("Onderdelen die op de achtergrond draaien (systemd). Een dienst van de computer starten of "
+                      "stoppen vraagt om het beheerderswachtwoord. Onderdelen van BugOS zelf staan grijs: die kun "
+                      "je hier niet stoppen.",
+                      "Parts that run in the background (systemd). Starting or stopping a service of the computer "
+                      "asks for the administrator password. Parts of BugOS itself are grey: you cannot stop those "
+                      "here."))
         self.diensten_pagina = p
         self.diensten_soort = Segment([t("Alle", "All"), t("Computer", "Computer"), t("Van jou", "Yours")], 0,
                                       t("Welke diensten", "Which services"))
@@ -953,23 +958,42 @@ class AdvancedPages:
         self.diensten_model = services_model()
         self.diensten_filter = RowsFilter((0, 1))
         self.diensten_filter.setSourceModel(self.diensten_model)
+        # The description is the second line under the name (column 1 never shows).
         self.diensten = Table(self.diensten_filter, {2: 150, 3: 150, 4: 110}, t("Diensten", "Services"),
-                              (0, Qt.SortOrder.AscendingOrder))
-        self.diensten.setColumnHidden(1, True)   # the description is the second line under the name
+                              (0, Qt.SortOrder.AscendingOrder), fit_order=(4, 3), verborgen=(1,))
         p.lay.addWidget(self.diensten, 1)
         self.diensten_leeg = self.diensten.leeg
-        self.diensten.zet_leeg(t("Even kijken…", "Taking a look…"))
-        self.diensten_zoek.textChanged.connect(self.diensten_filter.zet_zoek)
+        self.diensten.set_empty(t("Even kijken…", "Taking a look…"))
+        self.diensten_zoek.textChanged.connect(self._zoek_diensten)
         self.diensten_soort.gekozen.connect(self._soort_diensten)
         self.diensten.selectionModel().selectionChanged.connect(lambda *_: self._keuze_dienst())
         self.diensten.menu_gevraagd.connect(self.diensten_menu)
         self._diensten_bezig = False
+        self._diensten_geladen = False   # until systemctl answered once: 'Taking a look…'
         p.ververs = self.laad_diensten
         return p
+
+    def _zoek_diensten(self, tekst: str) -> None:
+        self.diensten_filter.zet_zoek(tekst)
+        self._diensten_leeg()
 
     def _soort_diensten(self, i: int) -> None:
         self.diensten_filter.extra = None if i == 0 else (lambda d, u=(i == 2): d.user == u)
         self.diensten_filter.invalidateFilter()
+        self._diensten_leeg()
+
+    def _diensten_leeg(self) -> None:
+        """The empty state inside the list, as on Processes and Details: still loading, none at all, or nothing that
+        matches the search (or the choice All / Computer / Yours)."""
+        if self.diensten_filter.rowCount():
+            self.diensten.set_empty(None)
+        elif not self.diensten_model.rowCount():
+            self.diensten.set_empty(t("Even kijken…", "Taking a look…") if not self._diensten_geladen else
+                                     t("Geen diensten gevonden (systemctl gaf niets terug).",
+                                       "No services found (systemctl returned nothing)."))
+        else:
+            self.diensten.set_empty(t("Niets gevonden. Zoek op een deel van de naam of de beschrijving.",
+                                       "Nothing found. Search for part of the name or the description."))
 
     def laad_diensten(self) -> None:
         """Read the services on the background (systemctl can take a moment)."""
@@ -983,11 +1007,11 @@ class AdvancedPages:
 
     def _diensten_klaar(self, lijst) -> None:
         self._diensten_bezig = False
+        self._diensten_geladen = True
         if not isinstance(lijst, list):
             lijst = []
         self.diensten_model.zet(lijst)
-        self.diensten.zet_leeg(None if lijst else t("Geen diensten gevonden (systemctl gaf niets terug).",
-                                                    "No services found (systemctl returned nothing)."))
+        self._diensten_leeg()
         draait = sum(1 for d in lijst if bt.service_running(d))
         self.diensten_pagina.kop.zet_aantal(t(f"{len(lijst)} diensten · {draait} draaien",
                                               f"{len(lijst)} services · {draait} running"))

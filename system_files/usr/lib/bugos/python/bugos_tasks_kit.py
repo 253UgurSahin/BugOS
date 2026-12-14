@@ -3,18 +3,18 @@
 The owner liked the Overview, so its parts are the standard for every other page of Task Manager, in the simple and
 the advanced view:
 
-- one page frame: tm_pagina() gives every page the same width (1400) and margins (28, 12, 28, 24);
-- cards: TmKaart (the surface colour, a 1 px edge, 16 px corners), with StatCard (a ring or not, a name over one
+- one page frame: tm_page() gives every page the same width (1400) and margins (28, 12, 28, 24);
+- cards: TmCard (the surface colour, a 1 px edge, 16 px corners), with StatCard (a ring or not, a name over one
   number, an optional small line) and HeroCard (a sentence or a title on the left, a big thin number on the right and
   a smooth line along the bottom);
 - SectionHeader: 'Open programs  5 programs ........ Show background', with an optional line of explanation;
 - MetricRow: a row like an open program on the Overview (a 28 px icon tile, the name in semibold with a small line
   under it, thin bars in the meter colours, a switch or buttons on the right); a chosen row becomes a card;
 - ListToolbar: search on the left, filters, and the buttons on the right;
-- TmTabel and TabelDelegate: the tables (Processes, Details, App history, Services) look like the Overview list: rows
+- TmTable and TableDelegate: the tables (Processes, Details, App history, Services) look like the Overview list: rows
   on the page background, the chosen row a card, an icon tile and two lines in the first column, and a thin bar in
   the meter colour next to the processor, memory and disk numbers (instead of an amber heat map);
-- one painter for every graph (teken_grafiek): a smooth line with a soft fill, at most three quiet grid lines, a
+- one painter for every graph (draw_graph): a smooth line with a soft fill, at most three quiet grid lines, a
   second series as a lighter dashed line;
 - meter_kleur: one colour per meter (processor red, memory purple, storage and disk blue, internet green, graphics
   card amber).
@@ -29,7 +29,7 @@ import re
 
 import bugos_ui  # DONKER via the module: maak_app sets it when the app starts
 from bugos_ui import K, Kaart, Knop, Pagina, Zoekveld, label, px, schaal_css
-from PySide6.QtCore import QEvent, QModelIndex, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QModelIndex, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QSizePolicy, QStyledItemDelegate, QTreeView, QVBoxLayout,
@@ -37,19 +37,38 @@ from PySide6.QtWidgets import (
 )
 
 # Every page: as wide as the Overview, with the same margins (so the content edge never jumps between pages).
-PAGINA_BREEDTE = 1400
-PAGINA_MARGES = (28, 12, 28, 24)
+PAGE_WIDTH = 1400
+PAGE_MARGINS = (28, 12, 28, 24)
 GESCHIEDENIS = 60      # how many measurements the small graphs show (2 minutes)
 
-# Roles the tables share (TabelDelegate reads them).
-DEEL_ROLE = int(Qt.ItemDataRole.UserRole) + 3     # 0..1: how full the bar in a meter cell is
-KOP_ROLE = int(Qt.ItemDataRole.UserRole) + 5      # set on a group row (drawn as a section header)
+# Roles the tables share (TableDelegate reads them).
+FRACTION_ROLE = int(Qt.ItemDataRole.UserRole) + 3     # 0..1: how full the bar in a meter cell is
+GROUP_HEADER_ROLE = int(Qt.ItemDataRole.UserRole) + 5      # set on a group row (drawn as a section header)
 SUB_ROLE = int(Qt.ItemDataRole.UserRole) + 7      # the small second line under a name
-STIP_ROLE = int(Qt.ItemDataRole.UserRole) + 8     # a state dot before the text: 'goed', 'uit', 'fout', 'let_op'
+DOT_ROLE = int(Qt.ItemDataRole.UserRole) + 8     # a state dot before the text: 'goed', 'uit', 'fout', 'let_op'
 
 # The right padding of a table header: room for the sort arrow, so it never runs into the next column. Numbers in
 # the cells end at the same place, under their heading.
-KOP_RECHTS = 18
+HEADER_RIGHT_PAD = 18
+
+TOTAAL = {"geheugen": 0}   # the memory of the whole computer (set by every measurement; for the memory bars)
+# A disk bar is full at this many bytes per second (reading and writing together).
+DISK_FULL = 20e6
+
+
+def meter_fraction(meter: str, value: float) -> float:
+    """How full the bar of a meter is (0..1), the same on every page: the processor out of 100 %, memory out of the
+    whole computer's memory, the disk out of DISK_FULL. A program's processor bar on the Overview, on Processes, on
+    Details and on Users is the same length for the same number."""
+    if meter == "processor":
+        fraction = value / 100.0
+    elif meter == "geheugen":
+        fraction = value / (TOTAAL["geheugen"] or (16 << 30))
+    elif meter == "schijf":
+        fraction = value / DISK_FULL
+    else:
+        fraction = 0.0
+    return min(max(fraction, 0.0), 1.0)
 
 
 def meter_kleur(naam: str) -> QColor:
@@ -111,19 +130,21 @@ QTreeView#processen::branch, QTreeView#processen::branch:selected, QTreeView#pro
 QTreeView#processen[dicht="true"]::item {{ height: {px(38)}px; }}
 QTreeView#processen QHeaderView {{ background: transparent; border: none; }}
 QTreeView#processen QHeaderView::section {{ background: transparent; color: {K['tekst2']}; border: none;
-  border-bottom: 1px solid {K['rand']}; padding: 6px {KOP_RECHTS}px 8px 8px; font-size: 12px; font-weight: 600; }}
+  border-bottom: 1px solid {K['rand']}; padding: 6px {HEADER_RIGHT_PAD}px 8px 8px; font-size: 12px; font-weight: 600; }}
 QTreeView#processen QHeaderView::section:hover {{ color: {K['tekst']}; }}
+QTreeView#processen QAbstractScrollArea::corner, QTreeView#processen::corner {{ background: transparent;
+  border: none; }}
 QTreeView#processen QHeaderView::down-arrow, QTreeView#processen QHeaderView::up-arrow {{ image: none; width: 0;
   height: 0; }}
 """)
 
 
-def tm_pagina(titel: str = "", aantal: str = "", sub: str = "", actie: QWidget | None = None) -> Pagina:
+def tm_page(titel: str = "", aantal: str = "", sub: str = "", actie: QWidget | None = None) -> Pagina:
     """A page in the frame of the Overview: 1400 wide, margins 28/12/28/24. With a title it opens with a
     SectionHeader (title, count, optional explanation and one quiet action), never with a loose grey sentence.
     The header is at page.kop."""
-    p = Pagina(breedte=PAGINA_BREEDTE)
-    p.lay.setContentsMargins(*PAGINA_MARGES)
+    p = Pagina(breedte=PAGE_WIDTH)
+    p.lay.setContentsMargins(*PAGE_MARGINS)
     p.kop = None
     if titel:
         p.kop = SectionHeader(titel, aantal, actie=actie, sub=sub, boven=4)
@@ -131,7 +152,7 @@ def tm_pagina(titel: str = "", aantal: str = "", sub: str = "", actie: QWidget |
     return p
 
 
-def deel_getal(tekst: str) -> tuple[str, str]:
+def split_number(tekst: str) -> tuple[str, str]:
     """'23%' -> ('23', '%'), '5.4 GB' -> ('5.4', 'GB'), '↓ 1.7 MB/s' -> ('↓ 1.7', 'MB/s'): the number for the big
     thin figure, the unit small next to it."""
     m = re.match(r"^(.*?\d[\d.,:]*)\s*([^\d\s].*)?$", tekst.strip())
@@ -140,7 +161,7 @@ def deel_getal(tekst: str) -> tuple[str, str]:
     return m.group(1), (m.group(2) or "").strip()
 
 
-def tabel_cijfers(f: QFont) -> QFont:
+def tabular_figures(f: QFont) -> QFont:
     """Numbers that line up (tabular figures), where the font has them."""
     try:
         f.setFeature(QFont.Tag("tnum"), 1)
@@ -151,8 +172,8 @@ def tabel_cijfers(f: QFont) -> QFont:
 
 # ================================================================ the graph ===
 
-def teken_grafiek(p: QPainter, r: QRectF, reeksen: list[list[tuple[float, float]]], kleur: QColor,
-                  rooster: int = 0, dik: float = 2.0) -> None:
+def draw_graph(p: QPainter, r: QRectF, reeksen: list[list[tuple[float, float]]], kleur: QColor,
+               rooster: int = 0, dik: float = 2.0) -> None:
     """The one way Task Manager draws a graph (the Overview's line): a smooth curve that never overshoots, a soft
     fill under the first series (0.30 to nothing), at most 'rooster' quiet grid lines in the edge colour, and a second
     series (write, send) as a lighter dashed line in the same colour. reeksen: per series its points (x, y) in r."""
@@ -193,7 +214,7 @@ def teken_grafiek(p: QPainter, r: QRectF, reeksen: list[list[tuple[float, float]
         p.drawPath(lijn)
 
 
-def knip_hoek(p: QPainter, w: QWidget, hoek: int) -> None:
+def clip_corners(p: QPainter, w: QWidget, hoek: int) -> None:
     """A graph along the bottom of a card: clip it to the card's round bottom corners."""
     if hoek:
         vorm = QPainterPath()
@@ -209,6 +230,7 @@ class Grafiek(QWidget):
         self.maximum = maximum  # None = follows the values (disk and internet)
         self.kleur, self.rooster = kleur, rooster   # kleur: a meter name, a name in K, or a fixed colour
         self.hoek = 0   # > 0: the bottom corners are round (the line runs along the bottom of a card)
+        self.onder = 0  # room under the line (a small line in a card: never on the card's bottom edge)
         self.waarden: collections.deque[float] = collections.deque(maxlen=GESCHIEDENIS)
         self.setMinimumHeight(84)
 
@@ -225,18 +247,18 @@ class Grafiek(QWidget):
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        knip_hoek(p, self, self.hoek)
-        r = QRectF(self.rect()).adjusted(0, 8, 0, 0)
+        clip_corners(p, self, self.hoek)
+        r = QRectF(self.rect()).adjusted(0, 8, 0, -self.onder)
         if len(self.waarden) < 2:
             if self.rooster:
-                teken_grafiek(p, r, [], self.kleur_(), rooster=3)
+                draw_graph(p, r, [], self.kleur_(), rooster=3)
             return
         hoogste = self.maximum or max(max(self.waarden) * 1.25, 1.0)
         stap = r.width() / (GESCHIEDENIS - 1)
         start = r.right() - stap * (len(self.waarden) - 1)
         punten = [(start + i * stap, r.bottom() - min(w / hoogste, 1.0) * r.height())
                   for i, w in enumerate(self.waarden)]
-        teken_grafiek(p, r, [punten], self.kleur_(), rooster=3 if self.rooster else 0)
+        draw_graph(p, r, [punten], self.kleur_(), rooster=3 if self.rooster else 0)
 
 
 # ================================================================ meters ===
@@ -267,7 +289,7 @@ class Ring(QWidget):
             p.drawArc(r, 90 * 16, -round(self.deel * 360 * 16))
 
 
-def teken_balk(p: QPainter, r: QRectF, deel: float, kleur: QColor) -> None:
+def draw_bar(p: QPainter, r: QRectF, deel: float, kleur: QColor) -> None:
     """A thin pill: the track in the control colour, the fill in the meter colour (at least a dot)."""
     hoek = r.height() / 2
     p.setPen(Qt.PenStyle.NoPen)
@@ -298,7 +320,7 @@ class Balkje(QWidget):
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        teken_balk(p, QRectF(self.rect()), self.deel, meter_kleur(self.soort))
+        draw_bar(p, QRectF(self.rect()), self.deel, meter_kleur(self.soort))
 
 
 class Stip(QLabel):
@@ -318,7 +340,7 @@ class Stip(QLabel):
 
 # ================================================================ cards ===
 
-class TmKaart(Kaart):
+class TmCard(Kaart):
     """A card like the ones on the Overview: the surface colour, a 1 px edge and 16 px corners."""
 
     def __init__(self, marge: int = 20, ruimte: int = 12, richting: str = "v"):
@@ -326,7 +348,7 @@ class TmKaart(Kaart):
         self.setObjectName("tmkaart")
 
 
-class StatCard(TmKaart):
+class StatCard(TmCard):
     """A small card with one number (the four rings on the Overview): a ring (or not), a name over the value, and
     optionally a small line of the last two minutes along the bottom."""
 
@@ -344,7 +366,7 @@ class StatCard(TmKaart):
         self.naam = label(naam, "klein", wrap=False)
         self.waarde = label("–", "", wrap=False)
         self.waarde.setObjectName("ringwaarde")
-        self.waarde.setFont(tabel_cijfers(self.waarde.font()))
+        self.waarde.setFont(tabular_figures(self.waarde.font()))
         tekst.addWidget(self.naam)
         tekst.addWidget(self.waarde)
         boven.addLayout(tekst, 1)
@@ -353,8 +375,8 @@ class StatCard(TmKaart):
         if lijn:
             self.grafiek = Grafiek(maximum, soort, rooster=False)
             self.grafiek.hoek = 15
-            self.grafiek.setMinimumHeight(px(30))
-            self.grafiek.setFixedHeight(px(30))
+            self.grafiek.onder = px(7)
+            self.grafiek.setFixedHeight(px(38))
             self.grafiek.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             self.lay.addWidget(self.grafiek)
 
@@ -367,7 +389,7 @@ class StatCard(TmKaart):
             self.naam.setText(naam)
 
 
-class HeroCard(TmKaart):
+class HeroCard(TmCard):
     """The big card of the Overview: on the left a sentence or a title (with a line under it), on the right one big
     thin number with its unit and a word under it, and a smooth line along the whole bottom of the card.
 
@@ -401,7 +423,7 @@ class HeroCard(TmKaart):
         cijfers.addStretch(1)
         self.getal = label("–", "", wrap=False)
         self.getal.setObjectName("heldgetal")
-        self.getal.setFont(tabel_cijfers(self.getal.font()))
+        self.getal.setFont(tabular_figures(self.getal.font()))
         self.teken = label(eenheid, "", wrap=False)
         self.teken.setObjectName("heldteken")
         cijfers.addWidget(self.getal, 0, Qt.AlignmentFlag.AlignBottom)
@@ -425,7 +447,7 @@ class HeroCard(TmKaart):
 
     def zet_getal(self, tekst: str, onderschrift: str | None = None) -> None:
         """A value like '23%' or '5.4 GB': the number big and thin, the unit small next to it."""
-        getal, eenheid = deel_getal(tekst)
+        getal, eenheid = split_number(tekst)
         if self.getal.text() != getal:
             self.getal.setText(getal)
         if self.teken.text() != eenheid:
@@ -434,7 +456,7 @@ class HeroCard(TmKaart):
             self.onderschrift.setText(onderschrift)
 
 
-class Feiten(QWidget):
+class FactList(QWidget):
     """The facts of a part ('Cores 10', 'Base speed 1.30 GHz'): small grey names, the values in the text colour,
     selectable. zet() only changes text when the names stay the same (it runs on every measurement); a new set of
     names builds the grid again and says so (True), so the page can lay out again."""
@@ -536,7 +558,7 @@ class ListToolbar(QWidget):
 
 # ================================================================ rows ===
 
-def icoon_chip(ic: QIcon | None = None, tekst: str = "") -> QLabel:
+def icon_chip(ic: QIcon | None = None, tekst: str = "") -> QLabel:
     """The 28 px tile with an 18 px app icon (or a letter, for a person) of the Overview's rows."""
     chip = QLabel()
     chip.setFixedSize(px(28), px(28))
@@ -570,7 +592,7 @@ class Meters(QWidget):
             lay.addWidget(balk, 1)
             getal = label("", "", wrap=False)
             getal.setObjectName("taakgetal")
-            getal.setFont(tabel_cijfers(getal.font()))
+            getal.setFont(tabular_figures(getal.font()))
             getal.setFixedWidth(px(breedte) // 2 + px(24))
             getal.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             lay.addWidget(getal)
@@ -591,7 +613,10 @@ class Meters(QWidget):
 class MetricRow(QFrame):
     """One row like an open program on the Overview: the icon tile, the name (semibold) with a small line under it,
     then thin bars (Meters) or anything else, and a switch or buttons on the right. klikbaar: the whole row is a
-    button (mouse, Enter, space) and says 'geklikt'; chosen (kies) it becomes a card with its open part under it."""
+    button (mouse, Enter, space) and says 'geklikt'; chosen (kies) it becomes a card with its open part under it.
+
+    When the bars do not fit next to the name (large letters, a narrow window), they go on a second line under the
+    name instead of making the page slide sideways (wrapped); wide enough again, they come back next to it."""
 
     geklikt = Signal()
 
@@ -610,7 +635,7 @@ class MetricRow(QFrame):
         lay.setSpacing(8)
         self.rij = QHBoxLayout()
         self.rij.setSpacing(12)
-        self.icoon = icoon_chip(ic, letter)
+        self.icoon = icon_chip(ic, letter)
         self.rij.addWidget(self.icoon, 0, Qt.AlignmentFlag.AlignVCenter)
         naam_lay = QVBoxLayout()
         naam_lay.setContentsMargins(0, 0, 0, 0)
@@ -626,17 +651,81 @@ class MetricRow(QFrame):
         self.naam_vak = QWidget()
         self.naam_vak.setLayout(naam_lay)
         self.naam_vak.setFixedHeight(px(36))   # every row the same height, with or without a second line
-        self.meters = Meters(meters) if meters else None
-        if self.meters is not None:
-            self.naam_vak.setFixedWidth(px(naam_breedte))
-            self.rij.addWidget(self.naam_vak)
-            self.rij.addWidget(self.meters, 1)
-        else:
-            self.rij.addWidget(self.naam_vak, 1)
+        self.naam_breedte = naam_breedte
+        self.rechts = rechts
+        self.meters: Meters | None = None
+        self.wrapped = False
+        self.rij.addWidget(self.naam_vak, 1)
         if rechts is not None:
             self.rij.addWidget(rechts, 0, Qt.AlignmentFlag.AlignVCenter)
         lay.addLayout(self.rij)
+        # The second line for the bars when they do not fit next to the name: under the name, past the tile.
+        self.onder = QHBoxLayout()
+        self.onder.setContentsMargins(px(28) + 12, 0, 0, 0)
+        lay.addLayout(self.onder)
+        if meters:
+            self.add_meters(Meters(meters))
         self.open_deel: QWidget | None = None
+
+    def add_meters(self, meters: QWidget) -> None:
+        """The bars of this row (a Meters), next to the name: the name gets its fixed width."""
+        self.meters = meters
+        self.naam_vak.setFixedWidth(px(self.naam_breedte))
+        self.rij.setStretchFactor(self.naam_vak, 0)
+        self.rij.insertWidget(self.rij.indexOf(self.naam_vak) + 1, meters, 1)
+
+    def _inline_width(self) -> int:
+        """How wide the row must be for the bars to fit next to the name."""
+        m = self.layout().contentsMargins()
+        ruimte = self.rij.spacing()
+        breed = m.left() + m.right() + px(28) + ruimte + px(self.naam_breedte) + ruimte
+        breed += self.meters.minimumSizeHint().width()
+        if self.rechts is not None and not self.rechts.isHidden():
+            breed += ruimte + self.rechts.sizeHint().width()
+        return breed
+
+    def _wrapped_width(self) -> int:
+        """How wide the row must be with the bars on the second line."""
+        m = self.layout().contentsMargins()
+        ruimte = self.rij.spacing()
+        boven = px(28) + ruimte + px(self.naam_breedte)
+        if self.rechts is not None and not self.rechts.isHidden():
+            boven += ruimte + self.rechts.sizeHint().width()
+        return m.left() + m.right() + max(boven, self.onder.contentsMargins().left()
+                                          + self.meters.minimumSizeHint().width())
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        hint = super().minimumSizeHint()
+        if self.meters is None:
+            return hint
+        # Narrower than with the bars next to the name: the row can wrap (see fit_meters).
+        return QSize(min(hint.width(), self._wrapped_width()), hint.height())
+
+    def fit_meters(self) -> None:
+        """The bars next to the name when they fit, otherwise on the second line."""
+        if self.meters is None or self.width() <= 1:
+            return
+        wrap = self.width() < self._inline_width()
+        if wrap == self.wrapped:
+            return
+        self.wrapped = wrap
+        if wrap:
+            self.rij.removeWidget(self.meters)
+            self.onder.addWidget(self.meters, 1)
+        else:
+            self.onder.removeWidget(self.meters)
+            self.rij.insertWidget(self.rij.indexOf(self.naam_vak) + 1, self.meters, 1)
+        # Wrapped, the name takes the rest of the first line (the tile and the name stay together on the left).
+        if wrap:
+            self.naam_vak.setMaximumWidth(16777215)
+        else:
+            self.naam_vak.setFixedWidth(px(self.naam_breedte))
+        self.rij.setStretchFactor(self.naam_vak, 1 if wrap else 0)
+        self.updateGeometry()
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self.fit_meters()
 
     def zet_sub(self, tekst: str) -> None:
         if self.uitleg.text() != tekst:
@@ -667,8 +756,8 @@ class MetricRow(QFrame):
 
 # ================================================================ tables ===
 
-class TmKop(QHeaderView):
-    """The column headers of a TmTabel. The sort arrow is drawn here, in the room on the right of the column (the
+class TmHeader(QHeaderView):
+    """The column headers of a TmTable. The sort arrow is drawn here, in the room on the right of the column (the
     style sheet's own arrow sat on top of the last letters of a right-aligned title, like 'Processor time')."""
 
     def __init__(self):
@@ -689,35 +778,90 @@ class TmKop(QHeaderView):
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         p.setPen(pen)
-        x = rect.right() - KOP_RECHTS / 2 - 1
+        x = rect.right() - HEADER_RIGHT_PAD / 2 - 1
         y = rect.center().y() - 1
         h = 3.0 if self.sortIndicatorOrder() == Qt.SortOrder.DescendingOrder else -3.0
         p.drawPolyline([QPointF(x - 3.5, y - h / 2), QPointF(x, y + h / 2), QPointF(x + 3.5, y - h / 2)])
         p.restore()
 
 
-class TmTabel(QTreeView):
+class TmTable(QTreeView):
     """A table in the look of the Overview list: rows on the page background, a calm grey under the mouse, the
     chosen row a card (the surface colour, a 1 px edge, 12 px corners), and an empty state inside the list area.
-    The cells are drawn by TabelDelegate."""
+    The cells are drawn by TableDelegate."""
 
     def __init__(self, meters: dict[int, str] | None = None, naam_kolom: int = 0):
         super().__init__()
         self.setObjectName("processen")
-        self.setHeader(TmKop())
+        self.setHeader(TmHeader())
         self.setMouseTracking(True)
         self._hover = QModelIndex()
-        self.delegate = TabelDelegate(self, meters or {}, naam_kolom)
+        self.delegate = TableDelegate(self, meters or {}, naam_kolom)
         self.setItemDelegate(self.delegate)
-        self.setFont(tabel_cijfers(self.font()))
+        self.setFont(tabular_figures(self.font()))
         self.leeg = label("", "sub")
         self.leeg.setParent(self.viewport())
         self.leeg.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         self.leeg.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.leeg.hide()
         self.viewport().installEventFilter(self)
+        # Never a scroll bar to slide sideways: when the columns do not fit, the least important go (fit_order), the
+        # flexible ones (Name, Command line) take what is left and elide.
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.fixed_widths: dict[int, int] = {}   # column -> width at normal letters
+        self.flex_min: dict[int, int] = {}       # a flexible column -> the least it needs (normal letters)
+        self.fit_order: tuple[int, ...] = ()     # the columns that go first when it is narrow, in this order
+        self.always_hidden: set[int] = set()     # columns that never show (Services: the description)
 
-    def zet_leeg(self, tekst: str | None) -> None:
+    def set_widths(self, widths: dict[int, int], flex_min: dict[int, int] | None = None) -> None:
+        """Fixed widths (at normal letters) for these columns; every other column is flexible (Stretch)."""
+        self.fixed_widths = dict(widths)
+        self.flex_min = dict(flex_min or {})
+        kop = self.header()
+        for kolom in range(self.model().columnCount()):
+            if kolom in self.fixed_widths:
+                kop.setSectionResizeMode(kolom, QHeaderView.ResizeMode.Fixed)
+                kop.resizeSection(kolom, px(self.fixed_widths[kolom]))
+            else:
+                kop.setSectionResizeMode(kolom, QHeaderView.ResizeMode.Stretch)
+        self.fit_columns()
+
+    def column_chosen(self, kolom: int) -> bool:
+        """Whether a column is switched on (Details: the columns you chose)."""
+        return kolom not in self.always_hidden
+
+    def needed_width(self, kolommen) -> int:
+        return sum(px(self.fixed_widths[k]) if k in self.fixed_widths else px(self.flex_min.get(k, 160))
+                   for k in kolommen)
+
+    def fit_columns(self) -> None:
+        """Hide the columns in fit_order (first to last) until the rest fits the width of the list."""
+        model = self.model()
+        if model is None:
+            return
+        # Not on screen yet: its width means nothing, so only what was chosen counts (showEvent fits it again).
+        breed = self.viewport().width() if self.isVisible() else 1 << 20
+        aan = [k for k in range(model.columnCount()) if self.column_chosen(k)]
+        weg: set[int] = set()
+        for kolom in self.fit_order:
+            if self.needed_width([k for k in aan if k not in weg]) <= breed:
+                break
+            if kolom in aan:
+                weg.add(kolom)
+        for kolom in range(model.columnCount()):
+            verborgen = kolom not in aan or kolom in weg
+            if self.isColumnHidden(kolom) != verborgen:
+                self.setColumnHidden(kolom, verborgen)
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self.fit_columns()
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        self.fit_columns()
+
+    def set_empty(self, tekst: str | None) -> None:
         """The empty state ('Nothing found. Search for part of the name ...'), centred in the list; None hides it."""
         if tekst:
             self.leeg.setText(tekst)
@@ -734,6 +878,7 @@ class TmTabel(QTreeView):
         if obj is self.viewport():
             if e.type() == QEvent.Type.Resize:
                 self._plaats_leeg()
+                self.fit_columns()   # also when only the vertical scroll bar came or went
             elif e.type() == QEvent.Type.Leave and self._hover.isValid():
                 self._hover = QModelIndex()
                 self.viewport().update()
@@ -750,7 +895,7 @@ class TmTabel(QTreeView):
     def drawBranches(self, p, rect, index) -> None:  # noqa: N802
         """No tree lines: only a small chevron before a row that has rows under it (a program with its processes),
         pointing down when it is open. A group (a section header) has none."""
-        if index.data(KOP_ROLE) is not None or not self.model().hasChildren(index):
+        if index.data(GROUP_HEADER_ROLE) is not None or not self.model().hasChildren(index):
             return
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -768,7 +913,7 @@ class TmTabel(QTreeView):
 
     def drawRow(self, p, option, index) -> None:  # noqa: N802
         eerste = index.siblingAtColumn(0)
-        if eerste.data(KOP_ROLE) is None:
+        if eerste.data(GROUP_HEADER_ROLE) is None:
             sel = self.selectionModel()
             gekozen = sel is not None and sel.isRowSelected(index.row(), index.parent())
             onder_muis = self._hover.isValid() and self._hover == eerste
@@ -787,26 +932,43 @@ class TmTabel(QTreeView):
         super().drawRow(p, option, index)
 
 
-class TabelDelegate(QStyledItemDelegate):
-    """Draws the cells of a TmTabel like the Overview's rows:
+class TableDelegate(QStyledItemDelegate):
+    """Draws the cells of a TmTable like the Overview's rows:
 
     - the name column: the 28 px icon tile (when the row has an icon), the name (semibold when it has a tile or a
-      second line) and the second line (SUB_ROLE) in small grey;
-    - a group row (KOP_ROLE): a section header, 'Apps  5 programs';
+      second line) and the second line (SUB_ROLE) in small grey; a row under a program (one of its processes) starts
+      past the program's tile, so it sits to the right of the program's name, never left of it;
+    - a group row (GROUP_HEADER_ROLE): a section header, 'Apps  5 programs';
     - a meter column (meters: column -> meter): a thin bar in the meter colour, then the number on the right
-      (DEEL_ROLE is how full the bar is; without it only the number);
-    - a cell with STIP_ROLE: a small state dot before the word ('Running');
-    - anything else: the text, elided in the middle, with the alignment of the model."""
+      (FRACTION_ROLE is how full the bar is; without it only the number);
+    - a cell with DOT_ROLE: a small state dot before the word ('Running');
+    - anything else: the text, elided in the middle, with the alignment of the model.
+
+    Fonts and their metrics are made once per size and weight (paint runs for every cell, every second)."""
 
     def __init__(self, view: QTreeView, meters: dict[int, str], naam_kolom: int = 0):
         super().__init__(view)
         self.view, self.meters, self.naam_kolom = view, meters, naam_kolom
+        self._fonts: dict[tuple, tuple[QFont, QFontMetrics]] = {}
 
-    def _font(self, grootte: int, gewicht=QFont.Weight.Normal) -> QFont:
-        f = QFont(self.view.font())
-        f.setPixelSize(px(grootte))
-        f.setWeight(gewicht)
-        return f
+    def _font(self, grootte: int, gewicht=QFont.Weight.Normal, basis: QFont | None = None) -> tuple[QFont, QFontMetrics]:
+        """The font of a size and weight (from the view's font, or from a model's FontRole), with its metrics."""
+        sleutel = (grootte, gewicht, px(grootte), self.view.font().key(), basis.key() if basis is not None else "")
+        gevonden = self._fonts.get(sleutel)
+        if gevonden is None:
+            f = QFont(basis if basis is not None else self.view.font())
+            f.setPixelSize(px(grootte))
+            if basis is None:
+                f.setWeight(gewicht)
+            gevonden = self._fonts[sleutel] = (f, QFontMetrics(f))
+            if len(self._fonts) > 64:   # a theme or letter size change: start again
+                self._fonts = {sleutel: gevonden}
+        return gevonden
+
+    def _rol_font(self, index) -> tuple[QFont, QFontMetrics]:
+        """13 px, or the model's own font (semibold for a busy number) at 13 px."""
+        eigen = index.data(Qt.ItemDataRole.FontRole)
+        return self._font(13, basis=eigen) if isinstance(eigen, QFont) else self._font(13)
 
     def _kleur(self, index) -> QColor:
         k = index.data(Qt.ItemDataRole.ForegroundRole)
@@ -821,7 +983,7 @@ class TabelDelegate(QStyledItemDelegate):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         try:
-            if index.siblingAtColumn(0).data(KOP_ROLE) is not None:
+            if index.siblingAtColumn(0).data(GROUP_HEADER_ROLE) is not None:
                 if index.column() == 0:
                     self._kop(p, QRectF(option.rect), index)
             elif index.column() == self.naam_kolom:
@@ -836,18 +998,34 @@ class TabelDelegate(QStyledItemDelegate):
     def _kop(self, p, r: QRectF, index) -> None:
         titel = index.data(Qt.ItemDataRole.DisplayRole) or ""
         aantal = index.data(SUB_ROLE) or ""
-        f = self._font(14, QFont.Weight.DemiBold)
+        f, fm = self._font(14, QFont.Weight.DemiBold)
         p.setFont(f)
         p.setPen(QColor(K["tekst"]))
-        fm = QFontMetrics(f)
         basis = r.bottom() - px(10)
         x = r.left() + 4
         p.drawText(QPointF(x, basis), titel)
         if aantal:
-            klein = self._font(12)
-            p.setFont(klein)
+            p.setFont(self._font(12)[0])
             p.setPen(QColor(K["tekst2"]))
             p.drawText(QPointF(x + fm.horizontalAdvance(titel) + 10, basis), aantal)
+
+    @staticmethod
+    def is_child(index) -> bool:
+        """A row under a program (one of its processes), not a program under a group header."""
+        ouder = index.siblingAtColumn(0).parent()
+        return ouder.isValid() and ouder.data(GROUP_HEADER_ROLE) is None
+
+    def name_left(self, r: QRectF, index) -> float:
+        """Where the name starts in the name cell r (after the tile, a dot, or the room of the parent's tile)."""
+        x = r.left() + 8
+        ic = index.data(Qt.ItemDataRole.DecorationRole)
+        if isinstance(ic, QIcon) and not ic.isNull():
+            return x + px(28) + 12
+        if self.is_child(index):
+            x += px(28) + 12   # past the program's tile: the process names sit right of the program's name
+        if index.data(DOT_ROLE):
+            x += px(16)
+        return x
 
     def _naam(self, p, r: QRectF, index) -> None:
         x = r.left() + 8
@@ -862,19 +1040,19 @@ class TabelDelegate(QStyledItemDelegate):
             p.drawRoundedRect(tegel, 7, 7)
             klein = px(18)
             ic.paint(p, int(tegel.center().x() - klein / 2), int(tegel.center().y() - klein / 2), klein, klein)
-            x = tegel.right() + 12
-        elif self._stip(p, r, index, x):
-            x += px(16)
+        else:
+            if self.is_child(index):
+                x += px(28) + 12
+            self._stip(p, r, index, x)
+        x = self.name_left(r, index)
         breed = max(r.right() - x - 8, 10)
-        vet = chip or bool(sub)
-        f = self._font(13, QFont.Weight.DemiBold if vet else QFont.Weight.Normal)
-        fm = QFontMetrics(f)
+        vet = chip or (bool(sub) and not self.is_child(index))
+        f, fm = self._font(13, QFont.Weight.DemiBold if vet else QFont.Weight.Normal)
         naam = fm.elidedText(index.data(Qt.ItemDataRole.DisplayRole) or "", self.view.textElideMode(), int(breed))
         p.setFont(f)
         p.setPen(self._kleur(index))
         if sub:
-            klein = self._font(12)
-            kfm = QFontMetrics(klein)
+            klein, kfm = self._font(12)
             hoog = fm.height() + kfm.height()
             boven = r.center().y() - hoog / 2
             p.drawText(QPointF(x, boven + fm.ascent()), naam)
@@ -886,7 +1064,7 @@ class TabelDelegate(QStyledItemDelegate):
             p.drawText(QRectF(x, r.top(), breed, r.height()), int(Qt.AlignmentFlag.AlignVCenter), naam)
 
     def _stip(self, p, r: QRectF, index, x: float) -> bool:
-        soort = index.data(STIP_ROLE)
+        soort = index.data(DOT_ROLE)
         if not soort:
             return False
         kleur = {"goed": K["goed"], "fout": K["fout"], "let_op": K["let_op"]}.get(soort, K["tekst3"])
@@ -898,23 +1076,21 @@ class TabelDelegate(QStyledItemDelegate):
 
     def _meter(self, p, r: QRectF, index) -> None:
         tekst = index.data(Qt.ItemDataRole.DisplayRole) or ""
-        f = QFont(index.data(Qt.ItemDataRole.FontRole) or self._font(13))
-        f.setPixelSize(px(13))
+        f, fm = self._rol_font(index)
         p.setFont(f)
-        fm = QFontMetrics(f)
-        rechts = r.right() - KOP_RECHTS
+        rechts = r.right() - HEADER_RIGHT_PAD
         breed = fm.horizontalAdvance(tekst)
         p.setPen(self._kleur(index))
         p.drawText(QRectF(rechts - breed - 2, r.top(), breed + 2, r.height()),
                    int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter), tekst)
-        deel = index.data(DEEL_ROLE)
+        deel = index.data(FRACTION_ROLE)
         if isinstance(deel, (int, float)) and deel >= 0:
             links = r.left() + 10
             eind = rechts - max(breed, fm.horizontalAdvance("100%")) - 10
             if eind - links >= px(20):
                 h = px(6)
-                teken_balk(p, QRectF(links, r.center().y() - h / 2, eind - links, h), float(deel),
-                           meter_kleur(self.meters[index.column()]))
+                draw_bar(p, QRectF(links, r.center().y() - h / 2, eind - links, h), float(deel),
+                         meter_kleur(self.meters[index.column()]))
 
     def _tekst(self, p, r: QRectF, index) -> None:
         tekst = index.data(Qt.ItemDataRole.DisplayRole)
@@ -926,11 +1102,9 @@ class TabelDelegate(QStyledItemDelegate):
         x = r.left() + 8
         if not rechts and self._stip(p, r, index, x):
             x += px(16)
-        f = QFont(index.data(Qt.ItemDataRole.FontRole) or self._font(13))
-        f.setPixelSize(px(13))
+        f, fm = self._rol_font(index)
         p.setFont(f)
-        fm = QFontMetrics(f)
-        eind = r.right() - (KOP_RECHTS if rechts else 10)
+        eind = r.right() - (HEADER_RIGHT_PAD if rechts else 10)
         tekst = fm.elidedText(tekst, self.view.textElideMode(), int(max(eind - x, 10)))
         p.setPen(self._kleur(index))
         p.drawText(QRectF(x, r.top(), eind - x, r.height()),
@@ -939,8 +1113,8 @@ class TabelDelegate(QStyledItemDelegate):
 
 
 __all__ = [
-    "DEEL_ROLE", "GESCHIEDENIS", "KOP_ROLE", "PAGINA_BREEDTE", "PAGINA_MARGES", "STIP_ROLE", "SUB_ROLE", "Balkje",
-    "Feiten", "Grafiek", "HeroCard", "ListToolbar", "Meters", "MetricRow", "Ring", "SectionHeader", "StatCard", "Stip",
-    "TabelDelegate", "TmKaart", "TmKop", "TmTabel", "deel_getal", "icoon_chip", "meter_kleur", "stijl",
-    "teken_balk", "teken_grafiek", "tm_pagina",
+    "DISK_FULL", "DOT_ROLE", "FRACTION_ROLE", "GESCHIEDENIS", "GROUP_HEADER_ROLE", "PAGE_MARGINS", "PAGE_WIDTH",
+    "SUB_ROLE", "TOTAAL", "Balkje", "FactList", "Grafiek", "HeroCard", "ListToolbar", "Meters", "MetricRow", "Ring",
+    "SectionHeader", "StatCard", "Stip", "TableDelegate", "TmCard", "TmHeader", "TmTable", "draw_bar", "draw_graph",
+    "icon_chip", "meter_fraction", "meter_kleur", "split_number", "stijl", "tm_page",
 ]

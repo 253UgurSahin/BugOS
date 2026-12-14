@@ -6,7 +6,7 @@ program on the Overview. On the right the chosen part in the Overview's big card
 under it, the number of now big and thin, and a 60-second line along the bottom. Under it the numbers that change as
 small cards (StatCard) and the facts that do not (cores, model, type of disk ...) in one card.
 
-The graphs are drawn with the shared painter of the design kit (bugos_tasks_kit.teken_grafiek), antialiased,
+The graphs are drawn with the shared painter of the design kit (bugos_tasks_kit.draw_graph), antialiased,
 straight on the widget: Qt draws them at the screen's device pixel ratio, so they stay sharp at 125 %, 150 % or
 200 %. The quiet grid lines are cosmetic one-device-pixel lines placed on the pixel grid. The line between two
 measurements is a smooth curve that never overshoots (no dips below zero).
@@ -22,8 +22,8 @@ import time
 
 import bugos_tasks as bt
 from bugos_tasks_kit import (
-    PAGINA_BREEDTE, PAGINA_MARGES, HeroCard, StatCard, TmKaart, knip_hoek, meter_kleur, tabel_cijfers,
-    teken_grafiek,
+    PAGE_WIDTH, PAGE_MARGINS, HeroCard, StatCard, TmCard, clip_corners, meter_kleur, tabular_figures,
+    draw_graph,
 )
 from bugos_ui import K, Knop, Schuif, label, px, t
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
@@ -62,6 +62,8 @@ def stijl() -> str:
 # ================================================================ the graph ===
 
 TILE_ORDER = ("cpu", "memory", "disk:", "net:", "gpu:")
+TILE_GRAPH_HEIGHT = 38   # the small line in a tile (at normal letters)
+TILE_GRAPH_INSET = 7     # room under it, above the tile's bottom edge
 
 
 def tile_rank(sleutel: str) -> int:
@@ -87,7 +89,7 @@ class DetailGraph(QWidget):
         self.vlak = False                  # a small graph of its own (one logical processor): a soft tile under it
         self.schaal = maximum or minimum_schaal
         self.reeksen: list[collections.deque] = [collections.deque() for _ in range(lijnen)]
-        self.setMinimumHeight(px(30) if klein else px(140))
+        self.setMinimumHeight(px(TILE_GRAPH_HEIGHT) if klein else px(140))
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
     def voeg_toe(self, *waarden: float, moment: float | None = None) -> None:
@@ -116,7 +118,7 @@ class DetailGraph(QWidget):
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        knip_hoek(p, self, self.hoek)
+        clip_corners(p, self, self.hoek)
         r = QRectF(self.rect())
         if self.vlak:
             p.setPen(Qt.PenStyle.NoPen)
@@ -129,14 +131,15 @@ class DetailGraph(QWidget):
         elif not self.klein:
             r = r.adjusted(0, 10, 0, 0)
         else:
-            r = r.adjusted(0, 4, 0, 0)
+            # A tile's small line: room above and below, so a quiet line never lies on the card's bottom edge.
+            r = r.adjusted(1, px(6), -1, -px(TILE_GRAPH_INSET))
         nu = max((reeks[-1][0] for reeks in self.reeksen if reeks), default=time.monotonic())
         hoogste = self.maximum or self.schaal or 1.0
         reeksen = [[(r.right() - (nu - moment) / VENSTER_S * r.width(),
                      r.bottom() - min(waarde / hoogste, 1.0) * r.height()) for moment, waarde in reeks]
                    for reeks in self.reeksen]
-        teken_grafiek(p, r, reeksen, self.kleur_(), rooster=0 if (self.klein or self.vlak) else 3,
-                      dik=1.6 if (self.klein or self.vlak) else 2.0)
+        draw_graph(p, r, reeksen, self.kleur_(), rooster=0 if (self.klein or self.vlak) else 3,
+                   dik=1.6 if (self.klein or self.vlak) else 2.0)
 
 
 def stip_legenda(delen: list[tuple[str, QColor]]) -> QWidget:
@@ -240,14 +243,14 @@ class PerfTile(QFrame):
         self.naam = label(naam, "klein", wrap=False)
         self.waarde = label("–", "", wrap=False)
         self.waarde.setObjectName("ringwaarde")
-        self.waarde.setFont(tabel_cijfers(self.waarde.font()))
+        self.waarde.setFont(tabular_figures(self.waarde.font()))
         for w in (self.naam, self.waarde):
             w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             tekst.addWidget(w)
         lay.addLayout(tekst)
         self.grafiek = DetailGraph(kleur, maximum, lijnen, minimum_schaal, klein=True)
         self.grafiek.hoek = 15
-        self.grafiek.setFixedHeight(px(30))
+        self.grafiek.setFixedHeight(px(TILE_GRAPH_HEIGHT))
         self.grafiek.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         lay.addWidget(self.grafiek)
 
@@ -269,7 +272,7 @@ class PerfTile(QFrame):
         super().keyPressEvent(e)
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(px(210), px(84))
+        return QSize(px(210), px(92))
 
 
 # ================================================================ the panels on the right ===
@@ -304,7 +307,7 @@ class Panel(QWidget):
         for k in range(3):
             self.getallen.setColumnStretch(k, 1)
         self.lay.addLayout(self.getallen)
-        self.feiten_kaart = TmKaart(marge=20, ruimte=10)
+        self.feiten_kaart = TmCard(marge=20, ruimte=10)
         self.feiten_kaart.lay.addWidget(label(t("Over dit onderdeel", "About this part"), "kop3", wrap=False))
         self.feiten = QGridLayout()
         self.feiten.setHorizontalSpacing(px(16))
@@ -414,7 +417,7 @@ class MemoryPanel(Panel):
     def __init__(self):
         super().__init__(t("Geheugen", "Memory"), DetailGraph("geheugen", 1.0), t("in gebruik", "in use"))
         self.zet_schaal("")
-        kaart = TmKaart(marge=20, ruimte=10)
+        kaart = TmCard(marge=20, ruimte=10)
         kaart.lay.addWidget(label(t("Samenstelling van het geheugen", "Memory composition"), "kop3", wrap=False))
         self.balk = CompositionBar()
         kaart.lay.addWidget(self.balk)
@@ -525,11 +528,11 @@ class PerformanceView(QWidget):
         buiten = QHBoxLayout(self)
         buiten.setContentsMargins(0, 0, 0, 0)
         midden = QWidget()
-        midden.setMaximumWidth(PAGINA_BREEDTE)   # like the Overview (a Pagina): left, at most this wide
+        midden.setMaximumWidth(PAGE_WIDTH)   # like the Overview (a Pagina): left, at most this wide
         buiten.addWidget(midden, 1)
         buiten.addStretch(0)
         hoofd = QVBoxLayout(midden)
-        links_m, boven_m, rechts_m, onder_m = PAGINA_MARGES
+        links_m, boven_m, rechts_m, onder_m = PAGE_MARGINS
         hoofd.setContentsMargins(links_m, boven_m, rechts_m, 0)
         hoofd.setSpacing(px(8))
         # Back to the simple cards (only shown in the simple view; the window decides).

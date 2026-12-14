@@ -12,7 +12,7 @@ Zoals Taakbeheer in Windows (Ctrl+Shift+Esc), maar simpeler:
 Bovenaan staat in gewone woorden hoe het gaat, met een tip als het druk is.
 
 The 'Advanced' switch (top right, on by default, remembered per person) gives the Windows 11 layout: a sidebar with
-Overview, Processes (grouped, with heat-map shading and a right-click menu), Performance (a large graph per part),
+Overview, Processes (grouped, with thin bars and a right-click menu), Performance (a large graph per part),
 App history, Startup, Users, Details (more columns) and Services. Switched off you see the simple view above. See
 bugos_tasks_views.py and bugos_tasks_perf.py.
 
@@ -38,7 +38,7 @@ from bugos_tasks_ui import (  # noqa: E402
     DETAILS_ADVANCED, DETAILS_BASIS, GESCHIEDENIS, REGEL_ROL, TUSSENPOOS_MS, Klusdraad, Meetdraad, MeetKaart,
     OpstartRij, Plooi, HeldKaart, ProcesFilter, ProcesModel, ProcesTabel, RingKaart, Status, TOTAAL, TaakRij, stijl,
 )
-from bugos_tasks_kit import ListToolbar, SectionHeader, TmKaart, tm_pagina  # noqa: E402
+from bugos_tasks_kit import ListToolbar, SectionHeader, TmCard, tm_page  # noqa: E402
 from bugos_tasks_perf import PerformanceView  # noqa: E402
 from bugos_tasks_views import AdvancedPages  # noqa: E402
 from bugos_ui import (  # noqa: E402
@@ -210,7 +210,6 @@ class Taakbeheer(AdvancedPages, Venster):
         for rij in range(self.nav.count()):
             # Advanced: Performance is the large view; the cards stay reachable from the overview in the simple view.
             self.nav.setRowHidden(rij, aan and self.nav.sleutel(rij) == "prestaties")
-        self.proces_model.heat = aan
         self.proces_filter.in_command = aan
         kolommen = self.instellingen.get("details_columns")
         if not (isinstance(kolommen, list) and all(isinstance(k, int) and 0 <= k < ProcesModel.KOLOMMEN
@@ -297,7 +296,7 @@ class Taakbeheer(AdvancedPages, Venster):
     def maak_programmas(self) -> Pagina:
         """The overview: one sentence on how it is going with the processor line under it, four rings, and the
         open programs with bars (step 9 design)."""
-        p = tm_pagina()
+        p = tm_page()
         self.programmas = p
         boven = QHBoxLayout()
         boven.setSpacing(16)
@@ -350,7 +349,7 @@ class Taakbeheer(AdvancedPages, Venster):
     def maak_prestaties(self) -> Pagina:
         """Performance (simple): 'Right now' with the sentence of the Overview, the parts as the Overview's big card
         (a click opens the large view), and 'About this computer' in one card under them."""
-        p = tm_pagina()
+        p = tm_page()
         nu = SectionHeader(t("Nu", "Right now"), boven=4)
         status = Status()
         self.statussen.append(status)
@@ -406,7 +405,7 @@ class Taakbeheer(AdvancedPages, Venster):
                              "Copy the details of this computer, to paste when someone helps you"))
         kopieer.clicked.connect(self.kopieer_specs)
         lay.addWidget(SectionHeader(t("Over deze computer", "About this computer"), actie=kopieer))
-        kaart = TmKaart(marge=20, ruimte=10)
+        kaart = TmCard(marge=20, ruimte=10)
         kaart.lay.addWidget(label(self.hw.model or t("Deze computer", "This computer"), "kop3"))
         rooster = QGridLayout()
         rooster.setHorizontalSpacing(20)
@@ -490,11 +489,11 @@ class Taakbeheer(AdvancedPages, Venster):
         return nieuw
 
     def maak_opstarten(self) -> Pagina:
-        p = tm_pagina(t("Start mee als je inlogt", "Starts when you log in"), "",
-                      t("Deze programma's starten vanzelf als je inlogt. Zet uit wat je niet elke dag nodig hebt: "
-                        "dan is je computer sneller klaar.",
-                        "These programs start by themselves when you log in. Turn off what you do not need every "
-                        "day: then your computer is ready sooner."))
+        p = tm_page(t("Start mee als je inlogt", "Starts when you log in"), "",
+                    t("Deze programma's starten vanzelf als je inlogt. Zet uit wat je niet elke dag nodig hebt: "
+                      "dan is je computer sneller klaar.",
+                      "These programs start by themselves when you log in. Turn off what you do not need every "
+                      "day: then your computer is ready sooner."))
         self.opstart_pagina = p
         # The rows like the open programs on the Overview: on the page itself, no card around them, no lines between.
         self.opstart_kaart = QWidget()
@@ -507,10 +506,13 @@ class Taakbeheer(AdvancedPages, Venster):
         return p
 
     def maak_details(self) -> Pagina:
-        p = tm_pagina(t("Alle processen", "All processes"), "",
-                      t("Alles wat er nu draait, ook de onderdelen van BugOS zelf. Je kunt alleen beëindigen wat van "
-                        "jou is.", "Everything that is running now, including the parts of BugOS itself. You can only "
-                        "end what is yours."))
+        # Wat de grijze regels betekenen (C-17) staat in de uitleg onder de kop: zonder uitleg leek grijs 'uit' of
+        # 'kapot'. (One line under the heading, not a loose sentence at the bottom of the page.)
+        p = tm_page(t("Alle processen", "All processes"), "",
+                    t("Alles wat er nu draait, ook de onderdelen van BugOS zelf. Grijze regels horen bij BugOS of zijn "
+                      "niet van jou: die kun je hier niet beëindigen.",
+                      "Everything that is running now, including the parts of BugOS itself. Grey rows are part of "
+                      "BugOS or are not yours: you cannot end those here."))
         self.details = p
         self.details_aantal = p.kop.aantal
         # Kort woord in het vak (past ook bij 150 %), de hele uitleg als tip (review 18).
@@ -525,16 +527,10 @@ class Taakbeheer(AdvancedPages, Venster):
         self.proces_filter.setSourceModel(self.proces_model)
         self.tabel = ProcesTabel(self.proces_filter)
         p.lay.addWidget(self.tabel, 1)
-        # Wat de grijze regels betekenen (C-17): zonder uitleg leek grijs 'uit' of 'kapot'.
-        self.details_legenda = label(t("Grijze regels horen bij BugOS of zijn niet van jou: die kun je hier niet "
-                                       "beëindigen.",
-                                       "Grey rows are part of BugOS or are not yours: you cannot end those here."),
-                                     "klein")
-        self.details_legenda.setContentsMargins(4, 0, 4, 0)
-        p.lay.addWidget(self.details_legenda)
+        self.details_legenda = p.kop.sub
         # The empty state inside the list, like the Overview's 'No programs are open.'
         self.details_leeg = self.tabel.leeg
-        self.tabel.zet_leeg(t("Even kijken…", "Taking a look…"))
+        self.tabel.set_empty(t("Even kijken…", "Taking a look…"))
         # Zolang de knoppenbalk onderin zweeft, maakt dit lege stuk de tabel korter: dan valt er geen regel onder de
         # balk. (Een QTreeView zet zijn eigen viewport-marges voor de kop, dus dat kan niet in de tabel zelf.)
         self.details_ruimte = QWidget()
@@ -587,12 +583,12 @@ class Taakbeheer(AdvancedPages, Venster):
         else:
             self.details_aantal.setText(t("{n} processen", "{n} processes").replace("{n}", str(n)) if n else "")
         if zichtbaar:
-            self.tabel.zet_leeg(None)
+            self.tabel.set_empty(None)
         elif not n:
-            self.tabel.zet_leeg(t("Even kijken…", "Taking a look…"))
+            self.tabel.set_empty(t("Even kijken…", "Taking a look…"))
         else:
-            self.tabel.zet_leeg(t("Niets gevonden. Zoek op een deel van de naam, of op het nummer.",
-                                  "Nothing found. Search for part of the name, or for the number."))
+            self.tabel.set_empty(t("Niets gevonden. Zoek op een deel van de naam, of op het nummer.",
+                                   "Nothing found. Search for part of the name, or for the number."))
 
     def gekozen_regel(self):
         sel = self.tabel.selectionModel()
@@ -671,9 +667,9 @@ class Taakbeheer(AdvancedPages, Venster):
                            "Nothing extra starts. Good: your computer is ready quickly."), "sub")
             leeg.setContentsMargins(14, 10, 14, 10)
             kaart.lay.addWidget(leeg)
-        self.opstart_tellen()
+        self.count_startup()
 
-    def opstart_tellen(self) -> None:
+    def count_startup(self) -> None:
         """'3 of 4 start' next to the heading of Startup."""
         lijst = getattr(self, "_opstart_lijst", [])
         aan = sum(1 for x in lijst if x.aan)
@@ -689,7 +685,7 @@ class Taakbeheer(AdvancedPages, Venster):
             self.opstart_pagina.melding.toon(t(f"Dat lukte niet: {reden}", f"That did not work: {reden}"), "fout")
             return False
         item.aan = aan
-        self.opstart_tellen()
+        self.count_startup()
         self.opstart_pagina.melding.toon(
             t(f"{item.naam} start voortaan mee.", f"{item.naam} will start from now on.") if aan
             else t(f"{item.naam} start voortaan niet meer mee.", f"{item.naam} will no longer start."),
