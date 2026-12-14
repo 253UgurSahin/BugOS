@@ -233,6 +233,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_queue.py
       - name: Test the Store's direct apps (not on Flathub - apt/rpm-md signatures, .deb/.rpm/.jar/AppImage installs, updates, fail-soft; with a local HTTPS server)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_direct.py
+      - name: Test the Java versions (built-in version, Temurin per user with sha256 and safe unpacking, updates, bugos-jar's choice, Java's Store page; with a fake Adoptium API)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_java_versions.py
       - name: Muis en touchpad testen (een nieuw touchpad scrollt zoals in Windows, één keer; je eigen keuze blijft)
         run: python3 tools/test_invoer.py
       - name: Knipprogramma testen (knippen op 200 %, tekenen, ongedaan maken, gum, bewaren en klembord)

@@ -240,7 +240,35 @@ Only the pinned key goes into the keyring given to `gpgv`; any other key in the 
 Claude Desktop is a beta for paid plans (Pro, Max, Team, Enterprise); Cowork does not work yet, because it needs
 `qemu-system-x86`, `ovmf` and `virtiofsd`, which BugOS does not have.
 
-**Java** (`org.openjdk.Java`) is a `builtin` entry: it shows as built in and cannot be removed; a .jar program
-starts with a double-click.
+### Java: the built-in version and other versions
 
-Tested without internet by `tools/test_store_direct.py` (a local HTTPS server and a GnuPG key made by the test).
+**Java** (`org.openjdk.Java`) is a `builtin` entry: it shows as built in and cannot be removed; a .jar program
+starts with a double-click (`bugos-jar`). The image has one Java, `java-25-openjdk` (`build_files/packages.txt`), in
+the read-only `/usr`. Java's page in the Store shows three things:
+
+- **Built in**: the version, for example "Java 25 (OpenJDK 25.0.1)". It is read from the `release` file next to
+  the real `bin/java` (no program is started); only when that file is missing, from `java -version`, in the
+  background. The answer is remembered per real path. Without the `java` command the page says Java is not there
+  and that it comes back with the next BugOS update.
+- **Other Java versions**: the LTS versions 8, 11, 17, 21 and 25 (the built-in one shows "Built into BugOS"). Each
+  can be installed, updated and removed **per user, without root**: an Eclipse Temurin JRE from the Adoptium API
+  (`https://api.adoptium.net/v3/assets/latest/<feature>/hotspot?architecture=x64&image_type=jre&os=linux&vendor=eclipse`,
+  `aarch64` on ARM). The answer must give an https link, a sha256, a size and a version of that feature; the
+  download must match the sha256 and size. The archive is unpacked strictly (`extract_tar(strict=True)`): an
+  absolute name, `..`, a link outside or to an absolute path, or a device refuses the whole download, and nothing
+  is ever setuid. It is built in a staging folder and moved in with one rename, to
+  `~/.local/share/bugos/java/<feature>/` (that folder is the JAVA_HOME, with `.bugos-java.json`: version, sha256).
+  The Store runs `bugos-store-direct java-install <feature>` / `java-remove <feature>` in the same download queue
+  as direct apps (progress, Cancel, the Downloads list); `java-check` and `java-list` exist too. "Update" shows when
+  Adoptium has a newer build than the installed one (checked when the page opens). Each row shows the path of its
+  `bin/java` with **Copy path**, for launchers where you pick a Java path yourself. The page explains that
+  Minecraft launchers (Technic, CurseForge, Prism, the official launcher) bring their own Java per modpack.
+- **Use for .jar files**: Built in (the default) or one of the installed versions. The choice is the feature number
+  in `~/.config/bugos/java`. `bugos-jar` uses `BUGOS_JAVA` when it is set (tests), else that version's `bin/java`,
+  else (nothing chosen, or that version removed) the built-in `java`. Removing the chosen version also resets the
+  choice.
+
+`BUGOS_ADOPTIUM_API` replaces the API address (the tests use a local server).
+
+Tested without internet by `tools/test_store_direct.py` (a local HTTPS server and a GnuPG key made by the test) and
+`tools/test_java_versions.py` (a fake Adoptium API with JRE archives made by the test, bugos-jar, and Java's page).

@@ -40,6 +40,8 @@ fetch_vendor_keys(), which checks the fingerprint in Python and again with gpg).
 internet), then the first install downloads it to ~/.local/share/bugos/direct/keys/ with the same fingerprint check.
 A key with another fingerprint is never used.
 
+Java versions per user (Eclipse Temurin from Adoptium, next to the built-in Java): see "Java versions" below.
+
 Fail soft: a source that cannot be resolved (moved, changed, not filled in yet) raises DirectError('unresolved');
 the Store then shows the entry with 'Open the download page' and a short explanation, never a fake install.
 """
@@ -1033,12 +1035,20 @@ class _Writer:
             self.file(name, bron.stat().st_mode, f)
 
 
-def extract_tar(stream, root: Path) -> _Writer:
-    """A (streamed) tar into root, through _Writer."""
+def extract_tar(stream, root: Path, strict: bool = False) -> _Writer:
+    """A (streamed) tar into root, through _Writer. strict: refuse the whole archive (DirectError 'format') instead
+    of skipping an entry: an absolute name or '..', a link that points outside or to an absolute path, a device, a
+    fifo. For an archive that should be plain files and folders (a Java runtime, see java_install)."""
     w = _Writer(root)
     try:
         with tarfile.open(fileobj=stream, mode="r|") as tar:
             for m in tar:
+                if strict:
+                    naam = m.name.removeprefix("./")
+                    if naam.startswith("/") or ".." in PurePosixPath(naam).parts or "\x00" in naam \
+                            or not (m.isdir() or m.isreg() or m.issym() or m.islnk()) \
+                            or (m.issym() and m.linkname.startswith("/")):
+                        raise DirectError("format", f"the archive holds an entry that is not allowed: {m.name!r}")
                 if m.isdir():
                     w.directory(m.name)
                 elif m.isreg():
@@ -1049,6 +1059,8 @@ def extract_tar(stream, root: Path) -> _Writer:
                     w.hardlink(m.name, m.linkname)
                 else:
                     w.skipped.append(m.name)
+                if strict and w.skipped:
+                    raise DirectError("format", f"the archive holds an entry that is not allowed: {w.skipped[0]!r}")
     except (tarfile.TarError, EOFError, lzma.LZMAError, OSError, zlib.error) as e:
         if isinstance(e, OSError) and e.errno == 28:
             raise DirectError("space", str(e)) from None
@@ -1422,10 +1434,12 @@ def desktop_entry(app: dict, exec_line: str, icon: str, wmclass: str, categories
 
 
 @contextlib.contextmanager
-def _lock(wait: bool = True):
-    """One install, update or removal of direct apps at a time (the Store and the daily timer)."""
-    data_dir().mkdir(parents=True, exist_ok=True)
-    with open(data_dir() / ".lock", "w") as f:
+def _lock(wait: bool = True, folder: Path | None = None):
+    """One install, update or removal of direct apps at a time (the Store and the daily timer). folder: whose lock
+    (default the direct apps; the Java versions have their own, see java_install)."""
+    folder = folder or data_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / ".lock", "w") as f:
         try:
             fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
         except BlockingIOError:
@@ -1433,9 +1447,10 @@ def _lock(wait: bool = True):
         yield
 
 
-def _leftovers() -> None:
+def _leftovers(folder: Path | None = None) -> None:
     """Staging and old folders of an install that was stopped hard (power cut, kill -9)."""
-    for p in data_dir().glob(".*-*-*") if data_dir().is_dir() else []:
+    folder = folder or data_dir()
+    for p in folder.glob(".*-*-*") if folder.is_dir() else []:
         m = re.fullmatch(r"\.(stage|old)-.+-(\d+)", p.name)
         if not m or not p.is_dir() or p.is_symlink():
             continue
@@ -1627,6 +1642,294 @@ def check_update(app: dict) -> dict:
     return uit
 
 
+# ================================================================== Java versions (per user, no root) ===
+# The image has one Java, java-25-openjdk (build_files/packages.txt), in the read-only /usr. The Store's Java page
+# can put other LTS versions next to it, per user: an Eclipse Temurin JRE from the Adoptium API, checked against
+# the sha256 the API gives, unpacked strictly (extract_tar(strict=True): nothing outside, no devices, never setuid)
+# into a staging folder and moved in with one rename:
+#
+#   ~/.local/share/bugos/java/<feature>/          the JAVA_HOME of that version (bin/java, lib/, .bugos-java.json)
+#   ~/.config/bugos/java                          the version bugos-jar uses for .jar files (a feature number);
+#                                                 missing, or that version gone: the built-in java
+#
+# The Store runs these through `bugos-store-direct java-install <feature>` (PROGRESS / RESULT / ERROR lines, Cancel
+# with SIGTERM), like a direct app. BUGOS_ADOPTIUM_API replaces the API address (the tests use a local server).
+
+JAVA_FEATURES = (8, 11, 17, 21, 25)    # the LTS versions the Store offers
+ADOPTIUM_API = "https://api.adoptium.net/v3"
+JAVA_STATE = ".bugos-java.json"
+JAVA_MAX = 1024 ** 3                   # a JRE download is about 50 MB
+JAVA_ARCH = {"x86_64": "x64", "amd64": "x64", "aarch64": "aarch64", "arm64": "aarch64"}
+
+
+def _check_feature(feature) -> int:
+    try:
+        n = int(str(feature).strip())
+    except ValueError:
+        n = -1
+    if n not in JAVA_FEATURES:
+        raise DirectError("invalid", f"not a Java version the Store offers: {feature!r}")
+    return n
+
+
+def java_root() -> Path:
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "bugos" / "java"
+
+
+def java_home(feature) -> Path:
+    """The folder of an installed Java version (its JAVA_HOME)."""
+    return java_root() / str(_check_feature(feature))
+
+
+def java_binary(feature) -> Path:
+    """The java program of an installed version: what you give a launcher that asks for a Java path."""
+    return java_home(feature) / "bin" / "java"
+
+
+def java_config_path() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos" / "java"
+
+
+def java_api() -> str:
+    return (os.environ.get("BUGOS_ADOPTIUM_API") or ADOPTIUM_API).rstrip("/")
+
+
+def java_arch() -> str:
+    import platform
+    arch = JAVA_ARCH.get(platform.machine().lower())
+    if arch is None:
+        raise DirectError("unresolved", f"no Temurin build for {platform.machine()}")
+    return arch
+
+
+def java_version_tuple(version: str) -> tuple[int, ...]:
+    """'17.0.13+11' -> (17, 0, 13, 11); '1.8.0_432-b06' -> (1, 8, 0, 432, 6). For comparing builds of one version."""
+    return tuple(int(x) for x in re.findall(r"\d+", version or "")[:8])
+
+
+def java_feature_of(version: str) -> int | None:
+    """The feature (major) number of a Java version string: '25.0.1' -> 25, '1.8.0_432' -> 8."""
+    nums = java_version_tuple(version)
+    if not nums:
+        return None
+    return nums[1] if nums[0] == 1 and len(nums) > 1 else nums[0]
+
+
+def java_resolve(feature) -> dict:
+    """The newest Temurin JRE of this version from the Adoptium API: {'feature', 'url', 'sha256', 'size',
+    'version'}. Raises DirectError ('unresolved' when the answer is not what we expect, 'network' offline)."""
+    feature = _check_feature(feature)
+    url = (f"{java_api()}/assets/latest/{feature}/hotspot?architecture={java_arch()}&image_type=jre&os=linux"
+           "&vendor=eclipse")
+    try:
+        data = json.loads(fetch(url).decode("utf-8"))
+        first = data[0]
+        package = first["binary"]["package"]
+        link, checksum, size = package["link"], package["checksum"], package["size"]
+        version = first["version"]["openjdk_version"]
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError) as e:
+        raise DirectError("unresolved", f"the Adoptium answer for Java {feature} is not what we expect: {e!r}") from None
+    if not _https(link):
+        raise DirectError("unresolved", f"not an https address: {link!r}")
+    if not isinstance(checksum, str) or not re.fullmatch(r"[0-9A-Fa-f]{64}", checksum):
+        raise DirectError("unresolved", f"no sha256 for Java {feature}")
+    if not isinstance(size, int) or isinstance(size, bool) or not 0 < size <= JAVA_MAX:
+        raise DirectError("unresolved", f"an unexpected size for Java {feature}: {size!r}")
+    if not isinstance(version, str) or not re.fullmatch(r"[0-9][0-9A-Za-z._+-]{0,60}", version) \
+            or java_feature_of(version) != feature:
+        raise DirectError("unresolved", f"an unexpected version for Java {feature}: {version!r}")
+    return {"feature": feature, "url": link, "sha256": checksum.lower(), "size": size, "version": version}
+
+
+def java_installed_state(feature) -> dict | None:
+    """What is installed of this Java version (its .bugos-java.json, and bin/java is there), or None."""
+    try:
+        home = java_home(feature)
+        state = json.loads((home / JAVA_STATE).read_text(encoding="utf-8"))
+    except (OSError, ValueError, DirectError):
+        return None
+    if home.is_symlink() or not isinstance(state, dict) or state.get("feature") != int(feature):
+        return None
+    java = home / "bin" / "java"
+    if not java.is_file() or java.is_symlink():
+        return None
+    return state
+
+
+def java_installed() -> dict[int, dict]:
+    """Every Java version installed per user: feature -> state."""
+    return {f: s for f in JAVA_FEATURES if (s := java_installed_state(f)) is not None}
+
+
+def _java_home_in(folder: Path) -> Path:
+    """The unpacked JRE: Temurin puts everything in one top folder (jdk-17.0.13+11-jre/). It must have bin/java."""
+    kandidaten = [folder] + sorted(p for p in folder.iterdir() if p.is_dir() and not p.is_symlink())
+    for home in kandidaten:
+        java = home / "bin" / "java"
+        if java.is_file() and not java.is_symlink() and os.access(java, os.X_OK):
+            return home
+    raise DirectError("format", "there is no bin/java in the download")
+
+
+def java_install(feature, progress=None, resolved: dict | None = None) -> dict:
+    """Install (or update) a Temurin JRE for this user. progress(percent, step, steps): step 1 asks Adoptium, 2
+    downloads, 3 unpacks. Returns the new state. Raises DirectError; then the old version (or nothing) is as it was."""
+    feature = _check_feature(feature)
+
+    def stap(p: float, n: int) -> None:
+        if progress is not None:
+            progress(max(0, min(100, int(p))), n, 3)
+
+    root = java_root()
+    with _lock(folder=root):
+        _leftovers(root)
+        stap(0, 1)
+        info = resolved or java_resolve(feature)
+        stage = root / f".stage-{feature}-{os.getpid()}"
+        shutil.rmtree(stage, ignore_errors=True)
+        stage.mkdir(parents=True)
+        try:
+            pakket = stage / "download.part"
+            stap(0, 2)
+            som = download(info["url"], pakket, lambda klaar, totaal: stap(100 * klaar / totaal if totaal else 0, 2),
+                           limit=JAVA_MAX, sha256=info["sha256"], size=info["size"])
+            stap(0, 3)
+            uit = stage / "unpacked"
+            with open(pakket, "rb") as f, _unpacked(f) as stroom:
+                extract_tar(stroom, uit, strict=True)
+            pakket.unlink()
+            stap(80, 3)
+            home = _java_home_in(uit)
+            final = java_home(feature)
+            state = {"feature": feature, "version": info["version"], "vendor": "Eclipse Temurin (Adoptium)",
+                     "sha256": som, "url": info["url"], "installed_at": int(time.time()),
+                     "java": str(final / "bin" / "java")}
+            (home / JAVA_STATE).unlink(missing_ok=True)   # never write through something the archive put there
+            (home / JAVA_STATE).write_text(json.dumps(state, indent=1), encoding="utf-8")
+            with _no_interrupt():
+                oud = None
+                if final.exists() or final.is_symlink():
+                    if final.is_symlink() or not final.is_dir():
+                        final.unlink()
+                    else:
+                        oud = root / f".old-{feature}-{os.getpid()}"
+                        os.rename(final, oud)
+                os.rename(home, final)
+                if oud is not None:
+                    shutil.rmtree(oud, ignore_errors=True)
+        except OSError as e:
+            raise DirectError("space" if e.errno == 28 else "format", str(e)) from None
+        finally:
+            shutil.rmtree(stage, ignore_errors=True)
+    stap(100, 3)
+    return state
+
+
+def java_uninstall(feature) -> bool:
+    """Remove a Java version installed per user. Was it the one for .jar files, then that goes back to the built-in
+    Java. Returns whether it was there."""
+    feature = _check_feature(feature)
+    was = False
+    with _lock(folder=java_root()):
+        home = java_home(feature)
+        if home.is_symlink() or home.is_file():
+            home.unlink()
+            was = True
+        elif home.is_dir():
+            # Through a rename first: a half-removed folder must never look like an installed version.
+            weg = java_root() / f".old-{feature}-{os.getpid()}"
+            os.rename(home, weg)
+            shutil.rmtree(weg, ignore_errors=True)
+            was = True
+    if java_choice() == feature:
+        java_set_choice(None)
+    return was
+
+
+def java_check(feature) -> dict:
+    """{'status': 'absent' | 'current' | 'update' | 'unresolved' | 'unknown', 'version': newest or None,
+    'installed': installed version or None}. 'update' only for a newer build than the installed one."""
+    feature = _check_feature(feature)
+    state = java_installed_state(feature)
+    uit = {"status": "absent", "version": None, "installed": (state or {}).get("version")}
+    try:
+        info = java_resolve(feature)
+    except DirectError as e:
+        uit["status"] = "unknown" if e.code in ("network", "busy") else "unresolved"
+        uit["detail"] = e.detail
+        return uit
+    uit["version"] = info["version"]
+    if state is not None:
+        nieuw, oud = java_version_tuple(info["version"]), java_version_tuple(state.get("version", ""))
+        newer = nieuw > oud if nieuw and oud else info["version"] != state.get("version")
+        uit["status"] = "update" if newer else "current"
+    return uit
+
+
+def java_choice() -> int | None:
+    """The Java version chosen for .jar files (~/.config/bugos/java), or None: the built-in one. Only the number;
+    whether it is still installed is for the caller (bugos-jar falls back to the built-in java)."""
+    try:
+        tekst = (java_config_path().read_text(encoding="utf-8")[:64].splitlines() or [""])[0].strip()
+    except (OSError, ValueError):
+        return None
+    return int(tekst) if tekst.isdigit() and int(tekst) in JAVA_FEATURES else None
+
+
+def java_set_choice(feature) -> None:
+    """Choose the Java for .jar files: a feature number, or None for the built-in one (the file goes)."""
+    pad = java_config_path()
+    if feature is None:
+        pad.unlink(missing_ok=True)
+        return
+    feature = _check_feature(feature)
+    pad.parent.mkdir(parents=True, exist_ok=True)
+    nieuw = pad.with_name(pad.name + ".new")
+    nieuw.write_text(f"{feature}\n", encoding="utf-8")
+    os.replace(nieuw, pad)
+
+
+_BUILTIN_JAVA: dict = {}
+
+
+def builtin_java(command: str = "java", run: bool = True) -> dict | None:
+    """The Java that comes with BugOS: {'path' (as found on PATH), 'home', 'version' ('25.0.1'), 'feature' (25)},
+    or None when it is not there. Read from the 'release' file next to bin/ (no program started, so fine on the UI
+    thread); only when that is missing, and run is True, from `java -version` (up to a few seconds: the Store does
+    that in the background). Remembered per real path, so asking again costs nothing."""
+    pad = shutil.which(command)
+    if not pad:
+        return None
+    echt = os.path.realpath(pad)
+    try:
+        sleutel = (pad, echt, os.stat(echt).st_mtime_ns)
+    except OSError:
+        return None
+    if _BUILTIN_JAVA.get("key") == sleutel:
+        return dict(_BUILTIN_JAVA["value"])
+    home = Path(echt).parent.parent
+    versie = ""
+    try:
+        m = re.search(r'^JAVA_VERSION="([^"\n]{1,60})"', (home / "release").read_text(errors="replace")[:20000],
+                      re.MULTILINE)
+        versie = m.group(1) if m else ""
+    except OSError:
+        pass
+    if not versie and not run:
+        return {"path": pad, "home": str(home), "version": "", "feature": None}   # not remembered: ask again
+    if not versie:
+        try:
+            p = subprocess.run([pad, "-version"], capture_output=True, text=True, timeout=5,
+                               check=False, env={**os.environ, "JAVA_TOOL_OPTIONS": ""})
+            m = re.search(r'version "([^"\n]{1,60})"', p.stderr + p.stdout)
+            versie = m.group(1) if m else ""
+        except (OSError, subprocess.SubprocessError):
+            pass
+    uit = {"path": pad, "home": str(home), "version": versie, "feature": java_feature_of(versie)}
+    _BUILTIN_JAVA.update(key=sleutel, value=uit)
+    return dict(uit)
+
+
 # =============================================================================== the program (CLI) ===
 
 def parse_progress(text: str) -> tuple[int, int, int] | None:
@@ -1655,13 +1958,54 @@ def _cancel(_signum, _frame) -> None:
     raise DirectError("cancelled", "stopped")
 
 
+def java_main(args: list[str]) -> int:
+    """The Java commands of bugos-store-direct (see java_install): java-install <feature> | java-remove <feature> |
+    java-check [<feature>...] | java-list."""
+    wat = args[0]
+    if wat == "java-list":
+        for f, state in sorted(java_installed().items()):
+            print(f"{f}\t{state.get('version') or ''}\t{java_binary(f)}")
+        return 0
+    if wat == "java-check":
+        try:
+            features = [_check_feature(f) for f in args[1:]] or sorted(java_installed())
+        except DirectError as e:
+            print(f"ERROR {e.code} {e.detail}".rstrip(), flush=True)
+            return 1
+        print(json.dumps({str(f): java_check(f) for f in features}), flush=True)
+        return 0
+    if len(args) != 2:
+        print(main.__doc__, file=sys.stderr)
+        return 2
+    try:
+        if wat == "java-remove":
+            java_uninstall(args[1])
+            print("RESULT ok", flush=True)
+            return 0
+        state = java_install(args[1], lambda p, s, n: print(f"PROGRESS {p} {s} {n}", flush=True))
+        print(f"RESULT ok {state.get('version') or ''}".rstrip(), flush=True)
+        return 0
+    except DirectError as e:
+        print(f"ERROR {e.code} {e.detail}".rstrip(), flush=True)
+        return 3 if e.code == "cancelled" else 1
+    except KeyboardInterrupt:
+        print("ERROR cancelled", flush=True)
+        return 3
+
+
+JAVA_COMMANDS = ("java-install", "java-remove", "java-check", "java-list")
+
+
 def main(args: list[str]) -> int:
-    """bugos-store-direct install <id> | remove <id> | check [<id>...] | update-all | list"""
-    if not args or args[0] not in ("install", "remove", "check", "update-all", "list"):
+    """bugos-store-direct install <id> | remove <id> | check [<id>...] | update-all | list |
+    java-install <feature> | java-remove <feature> | java-check [<feature>...] | java-list"""
+    if not args or args[0] not in ("install", "remove", "check", "update-all", "list") + JAVA_COMMANDS:
         print(main.__doc__, file=sys.stderr)
         return 2
     signal.signal(signal.SIGTERM, _cancel)
     wat = args[0]
+    if wat in JAVA_COMMANDS:
+        return java_main(args)
     try:
         catalog = load_catalog()
     except (OSError, ValueError) as e:
