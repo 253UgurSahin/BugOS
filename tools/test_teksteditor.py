@@ -1053,7 +1053,11 @@ for _zoom, _mono in ((100, False), (400, False), (300, True), (400, True)):
     QTest.qWait(30)
     _m = _band_en_inkt(_b)
     _c = _caret_rijen(_b, _m[0]) if _m else []
-    klopt(_m is not None and abs((_m[0][0] + _m[0][1]) / 2 - (_m[1][0] + _m[1][1]) / 2) <= 1
+    # The band moves by whole pixels and centres on the ink of the whole alphabet, so these few letters can sit up
+    # to half a pixel per 100 % of zoom off its middle (which monospace font the system has decides it): 1 px at
+    # 100 %, 1.5 px at 300 %, 2 px at 400 %.
+    _mag = max(1.0, _zoom / 200)
+    klopt(_m is not None and abs((_m[0][0] + _m[0][1]) / 2 - (_m[1][0] + _m[1][1]) / 2) <= _mag
           and bool(_c) and (_c[0], _c[-1]) == _m[0],
           f"{_zoom}%{', monospace' if _mono else ''}: the band centred on the letters, and the caret exactly as "
           f"tall as the band (band {_m and _m[0]}, ink {_m and _m[1]}, caret {_c[:1] + _c[-1:]})")
