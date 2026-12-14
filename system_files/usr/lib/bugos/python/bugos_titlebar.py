@@ -602,7 +602,8 @@ class BarButton(QAbstractButton):
 class SearchButton(BarButton):
     """The magnifier a TitleSearch folds into when the bar is too narrow for it (32x26, like the bar's actions). A
     click, Enter or typing a letter opens the field over the bar; the letter goes into the field. It shows the 'on'
-    tile (knop) while the folded field holds a search."""
+    tile (knop) while the folded field holds a search; Escape on it clears that search. Its tooltip is the field's,
+    also when the app sets that later."""
 
     def __init__(self, bar: "TitleBar", field: "TitleSearch"):
         super().__init__("search", field.toolTip() or t("Zoeken", "Search"), "action")
@@ -612,6 +613,31 @@ class SearchButton(BarButton):
         self.bar = bar
         self.quiet = False   # the focus comes back here after Escape: do not open again
         self.clicked.connect(lambda _c=False: bar.open_search())
+        field.installEventFilter(self)
+
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802
+        if obj is self.field and e.type() == QEvent.Type.ToolTipChange:
+            self.setToolTip(self.field.toolTip() or t("Zoeken", "Search"))
+        return False
+
+    def sync_lit(self) -> bool:
+        """Lit (checked, the 'on' tile) while the field holds a search. True: that changed."""
+        vol = bool(self.field.text())
+        if self.isChecked() == vol and self.isCheckable() == vol:
+            return False
+        self.setCheckable(vol)
+        self.setChecked(vol)
+        return True
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        self.sync_lit()
+
+    def paintEvent(self, e) -> None:  # noqa: N802 (Qt name)
+        # The field's text now, not only what textChanged said: an app can clear it with its signals blocked (Files
+        # going to another folder, the Store choosing a topic).
+        self.sync_lit()
+        super().paintEvent(e)
 
     def focusInEvent(self, e) -> None:  # noqa: N802
         """The folded field's focus proxy: an app's setFocus() on the field (Ctrl+F through a QShortcut, which calls
@@ -623,6 +649,11 @@ class SearchButton(BarButton):
     def keyPressEvent(self, e) -> None:  # noqa: N802
         if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.click()
+            return
+        if e.key() == Qt.Key.Key_Escape and e.modifiers() == Qt.KeyboardModifier.NoModifier and self.field.text():
+            # The second Escape (the first folded the field and kept its search): clear the search.
+            self.field.clear()
+            e.accept()
             return
         tekst = e.text()
         if tekst and tekst.isprintable() and not tekst.isspace() and not (
@@ -960,10 +991,20 @@ class TitleSearch(QLineEdit):
             return True
         return super().event(e)
 
+    def setText(self, text: str) -> None:  # noqa: N802 (Qt name)
+        super().setText(text)
+        if self.bar is not None:
+            self.bar._sync_search_button()   # (also when the app blocked textChanged)
+
+    def clear(self) -> None:
+        super().clear()
+        if self.bar is not None:
+            self.bar._sync_search_button()
+
     def keyPressEvent(self, e) -> None:  # noqa: N802
         if e.key() == Qt.Key.Key_Escape and self.bar is not None and self.bar.search_state() == "open":
-            # Escape in a field opened over the bar: empty it and fold it again.
-            self.clear()
+            # Escape in a field opened over the bar: fold it again. A search in it stays (the magnifier is lit);
+            # Escape on the magnifier clears it.
             self.bar.close_search(focus_button=True)
             e.accept()
             return
@@ -1694,7 +1735,10 @@ class TitleBar(QWidget):
         (no title) shrinks to its minimum before the field folds. A click, Ctrl+F (the field's setFocus) or typing on
         the magnifier opens the field over the bar, beside ≡ or Back while there is room for it; a field that has the
         focus when the window gets too narrow opens too, so the focus stays in it. Escape, or the focus leaving the
-        field, folds it again; a search in it stays, and the magnifier shows the 'on' tile. See search_state()."""
+        field, folds it again; a search in it stays, and the magnifier shows the 'on' tile. A second Escape, on the
+        magnifier, clears the search (unless the app handles Escape itself: Files clears its search with its own
+        Escape shortcut). In the full state Escape is the app's: the field does not clear itself. See
+        search_state()."""
         veld = TitleSearch(widget, width, pill) if isinstance(widget, str) else widget
         self.search = veld
         self.set_centre(veld)
@@ -1752,10 +1796,7 @@ class TitleBar(QWidget):
     def _sync_search_button(self) -> None:
         k = self.search_button
         if k is not None and isinstance(self.search, TitleSearch):
-            vol = bool(self.search.text())
-            if k.isCheckable() != vol:
-                k.setCheckable(vol)
-            k.setChecked(vol)
+            k.sync_lit()
             k.update()
 
     def set_centre(self, widget: QWidget) -> QWidget:
@@ -1952,6 +1993,7 @@ class TitleBar(QWidget):
             # Wide enough again while the magnifier has the focus: the field it stood for takes it over.
             QLineEdit.setFocus(veld, Qt.FocusReason.OtherFocusReason)
         self.search_button.setVisible(state == "folded")
+        self.search_button.sync_lit()   # (the app may have changed the text with its signals blocked)
         links_zichtbaar = state != "open" or left_w > 0
         self.left_zone.setVisible(links_zichtbaar)
         self._search_state = "full" if state == "classic" else state

@@ -1251,6 +1251,55 @@ def child(theme: str, scale: str, lang: str) -> int:
     veld.show()
     wait(20)
     check(bs_.search_state() == "full" and veld.isVisible(), f"{tag} shown again by the app: back in the bar")
+
+    # Escape in the open state folds the field and keeps its search (the magnifier lit); a second Escape, on the
+    # folded magnifier, clears it.
+    cs_.setFocus()
+    ws_.resize(200, 300)
+    wait(30)
+    k.click()
+    wait(20)
+    QTest.keyClicks(veld, "dns")
+    QTest.keyClick(veld, Qt.Key.Key_Escape)
+    wait(30)
+    check(bs_.search_state() == "folded" and veld.text() == "dns" and k.isChecked() and k.hasFocus(),
+          f"{tag} Escape in the opened field folds it and keeps the search, the magnifier lit "
+          f"({bs_.search_state()}, {veld.text()!r}, lit {k.isChecked()})")
+    QTest.keyClick(k, Qt.Key.Key_Escape)
+    wait(30)
+    check(bs_.search_state() == "folded" and veld.text() == "" and not k.isChecked() and getypt[-1:] == [""],
+          f"{tag} a second Escape, on the folded magnifier, clears the search ({veld.text()!r})")
+
+    # An app that clears (or fills) the field with its signals blocked (Files going to another folder, the Store
+    # choosing a topic): the magnifier follows the field's text, not only textChanged.
+    def lit_on_screen() -> bool:
+        img = k.grab().toImage()
+        return img.pixelColor(2, img.height() // 2) == tb._kleur("knop", k)
+
+    veld.setText("abc")
+    wait(20)
+    check(k.isChecked() and lit_on_screen(), f"{tag} a folded field with a search: the magnifier is lit")
+    veld.blockSignals(True)
+    veld.clear()
+    veld.blockSignals(False)
+    wait(20)
+    check(not k.isChecked() and not lit_on_screen(),
+          f"{tag} cleared with its signals blocked: the magnifier is not lit any more")
+    veld.blockSignals(True)
+    QLineEdit.setText(veld, "xyz")     # (as C++ or a QLineEdit method would: no Python override in between)
+    veld.blockSignals(False)
+    check(lit_on_screen(), f"{tag} filled with its signals blocked: the magnifier is painted lit")
+    veld.blockSignals(True)
+    QLineEdit.clear(veld)
+    veld.blockSignals(False)
+    check(not lit_on_screen(), f"{tag} emptied again behind its back: painted unlit")
+    bs_._layout()
+    check(not k.isChecked(), f"{tag} ... and the bar's layout brings the checked state in line")
+
+    # The magnifier's tooltip follows the field's: Music and Videos set 'Search (Ctrl+F)' after set_search.
+    veld.setToolTip("Search (Ctrl+F)")
+    wait(10)
+    check(k.toolTip() == "Search (Ctrl+F)", f"{tag} the magnifier's tooltip follows the field's ({k.toolTip()!r})")
     sc.setEnabled(False)
     ws_.close()
 

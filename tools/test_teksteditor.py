@@ -179,7 +179,7 @@ ed = importlib.util.module_from_spec(spec)
 lader.exec_module(ed)
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtGui import QColor, QFontMetricsF, QImage, QTextCursor  # noqa: E402
+from PySide6.QtGui import QColor, QFontMetricsF, QGuiApplication, QImage, QInputMethodEvent, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QDialog, QMenu, QMenuBar, QTabBar  # noqa: E402
 
@@ -1091,7 +1091,103 @@ for _zoom in (200, 400):
         _n = _verouderd(_b)
         klopt(_n == 0, f"{_zoom}%, {_wat} on the current line: nothing of the band or the caret stays behind "
                        f"({_n} stale pixels)")
+
+# Scrolling moves what is on the screen (QPlainTextEdit blits the viewport), so the band and the caret that were
+# drawn move with it: selecting after a scroll, or the caret blinking off after one, must not leave the old ones.
+for _zoom in (100, 200, 400):
+    regelband.zet_zoom(_zoom)
+    _b.setPlainText("\n".join(f"line {i} Hgpy" for i in range(200)))
+    _b.setFocus()
+    _c = _b.textCursor()
+    _c.setPosition(_b.document().findBlockByNumber(4).position() + 2)
+    _b.setTextCursor(_c)
+    _b.verticalScrollBar().setValue(0)
+    if hasattr(_b, "_knipper"):
+        _b._caret_aan = True
+        _b._caret_bij()
+    QTest.qWait(40)
+    _b.verticalScrollBar().setValue(2)
+    QTest.qWait(40)
+    QTest.keyClick(_b, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+    if hasattr(_b, "_knipper"):
+        _b._knipper.stop()
+    QTest.qWait(40)
+    _n = _verouderd(_b)
+    klopt(_n == 0, f"{_zoom}%, scroll two lines then Shift+Right: no stale band or caret ({_n} stale pixels)")
+    # Blink off after a scroll.
+    _b.moveCursor(QTextCursor.MoveOperation.Left)
+    _b.verticalScrollBar().setValue(0)
+    if hasattr(_b, "_knipper"):
+        _b._knipper.stop()
+        _b._caret_aan = True
+        _b._caret_bij()
+    QTest.qWait(40)
+    _b.verticalScrollBar().setValue(1)
+    QTest.qWait(40)
+    if hasattr(_b, "_knipper_stap"):
+        _b._caret_aan = True
+        _b._knipper_stap()           # blink off
+    QTest.qWait(40)
+    _n = _verouderd(_b)
+    klopt(_n == 0, f"{_zoom}%, scroll then the caret blinks off: nothing stays behind ({_n} stale pixels)")
 regelband.zet_zoom(100)
+# Word wrap off: scrolling sideways blits as well, and the caret that was drawn moves with it.
+_b.setLineWrapMode(_b.LineWrapMode.NoWrap)
+_b.setPlainText("wide " * 200)
+_b.setFocus()
+_c = _b.textCursor()
+_c.setPosition(300)
+_b.setTextCursor(_c)
+_b._knipper.stop()
+_b._caret_aan = True
+_b._caret_bij()
+QTest.qWait(40)
+_b.horizontalScrollBar().setValue(_b.horizontalScrollBar().value() + 37)
+QTest.qWait(40)
+_b._knipper_stap()                   # blink off
+QTest.qWait(40)
+_n = _verouderd(_b)
+klopt(_n == 0, f"word wrap off, scroll sideways then the caret blinks off: nothing stays behind ({_n} stale pixels)")
+_b.setLineWrapMode(_b.LineWrapMode.WidgetWidth)
+
+# The cursor blink time changed while the editor runs (Settings): the caret follows at once; 0 is a steady caret.
+_b.setPlainText("blink")
+_b.setFocus()
+QTest.qWait(20)
+_hints = QGuiApplication.styleHints()
+_flits = _hints.cursorFlashTime()
+_hints.setCursorFlashTime(0)
+QTest.qWait(20)
+klopt(not _b._knipper.isActive() and _b._caret_aan and not _b._caret_nu().isEmpty(),
+      "cursor flash time set to 0 while running: the caret stops blinking and stays on")
+_hints.setCursorFlashTime(800)
+QTest.qWait(20)
+klopt(_b._knipper.isActive() and _b._knipper.interval() == 400 and _b._caret_aan,
+      f"cursor flash time set to 800: the caret blinks again, every 400 ms ({_b._knipper.interval()} ms)")
+_hints.setCursorFlashTime(_flits)
+
+# An input method can hide the cursor while it composes (a Cursor attribute of length 0): Qt's own caret then went
+# away, so ours must too; it comes back when the input method shows it again, or when the text is committed.
+_b.setPlainText("ime ")
+_b.setFocus()
+_b.moveCursor(QTextCursor.MoveOperation.End)
+_b._caret_aan = True
+_b._caret_bij()
+_verborgen = QInputMethodEvent("ka", [QInputMethodEvent.Attribute(QInputMethodEvent.AttributeType.Cursor, 0, 0)])
+QApplication.sendEvent(_b, _verborgen)
+QTest.qWait(20)
+klopt(_b._caret_nu().isEmpty(), "input method composing with a hidden cursor: our caret is hidden too")
+_zicht = QInputMethodEvent("kan", [QInputMethodEvent.Attribute(QInputMethodEvent.AttributeType.Cursor, 3, 1)])
+QApplication.sendEvent(_b, _zicht)
+QTest.qWait(20)
+klopt(not _b._caret_nu().isEmpty(), "the input method shows the cursor again: our caret is back")
+QApplication.sendEvent(_b, _verborgen)
+_klaar = QInputMethodEvent()
+_klaar.setCommitString("かん")
+QApplication.sendEvent(_b, _klaar)
+QTest.qWait(20)
+klopt(not _b._caret_nu().isEmpty() and _b.toPlainText() == "ime かん",
+      f"the input method commits: the text is in and our caret is back ({_b.toPlainText()!r})")
 regelband.close()
 
 # The status bar at the narrowest window (420 px), with normal and Large letters: no text cut off in the middle of a

@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.machinery
 import importlib.util
 import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -45,6 +46,12 @@ klopt(bc.taal_van("brief.txt").sleutel == "tekst" and not bc.taal_van("brief.txt
       "een .txt is gewone tekst (geen kleurtjes)")
 klopt(bc.taal_van(None).sleutel == "tekst", "een naamloos blad is gewone tekst")
 klopt(len(bc.TALEN) >= 20, f"genoeg talen ({len(bc.TALEN)})")
+# The name of plain text is shown in the status bar and the language menu: in English in an English UI.
+_en = subprocess.run([sys.executable, "-c", "import bugos_code as bc; print(bc.TALEN['tekst'].naam)"],
+                     capture_output=True, text=True, cwd=str(ROOT / "system_files/usr/lib/bugos/python"),
+                     env={**os.environ, "LC_ALL": "en_US.UTF-8", "LANGUAGE": "en"}).stdout.strip()
+klopt(_en == "Plain text" and bc.TALEN["tekst"].naam == "Platte tekst",
+      f"plain text is named in the UI language (English: {_en!r}, Dutch: {bc.TALEN['tekst'].naam!r})")
 
 # ------------------------------------------------------------------------------------------------ kleurtjes
 stukjes, staat = bc.kleur_regel('x = "hoi"  # c', 0, py)
