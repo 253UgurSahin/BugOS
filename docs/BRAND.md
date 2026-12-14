@@ -298,6 +298,26 @@ GNOME apps), an app from the Store (Flatpak), the terminal or a Windows program.
   in dark and true black, with a `rand` border (2 px `accent` with focus, like every field); typed text is 12.5 px
   like the hint. Known limit: a right-click on the bar opens KWin's window menu at the window's top-left corner, not
   under the pointer as KWin's own bar does; the BugOS decoration (phase 2) fixes that.
+- **The bar, app by app** (left | centre | right, as each app's own artboard draws it):
+
+  | App | Left | Centre | Right |
+  |---|---|---|---|
+  | Settings (step 7) | Back 28 x 26, 8 px, "Settings" over the sidebar | search 340 x 26 | min, max, close, touching |
+  | Files (step 3) | Back, Forward, the path from x 80 (Trash and Storage put their name there) | search 320 x 26 | Paste, Empty trash or Safely remove when they apply, the view toggles, 20 px, min, max, close 36 px apart |
+  | Text editor (steps 3, 3b) | ≡, the tabs (red dot = not saved), '+' | | Find (and the explorer in Extended), 20 px, min, max, close 36 px apart; compare: the 'a ↔ b' tab, then the number of differences and up and down |
+  | Terminal (step 3) | ≡, the tabs (a prompt glyph and the folder or host), '+' | | min, max, close 36 px apart |
+  | PDF reader (step 9) | ≡ in `tekst`, the tabs 28 high, 2 px apart, '+' | | Find, Print, min, max, close, all touching |
+
+  Two rhythms: a bar the canvas lays out with its 4 px gap (step 2, Files, the editor, the terminal) puts the window
+  buttons 36 px apart (`TitleBar(window_button_gap=4)`); a bar without one (Settings, PDF, Calculator, Music, the
+  Store) puts them 32 px apart. The status line under Files and the editor is 26 px with 11.5 px text from x 14.
+  Tabs: the name is never cut while it fits; when the tabs do not fit, a name shorter than 110 px stays whole and the
+  bar scrolls, with two flat 26 x 26 chevrons at its right end. The x to close a tab is the canvas' small '×' (6 px,
+  a 1.2 px line, `tekst3` softened toward the tab); where the canvas draws none (editor, terminal) it only shows
+  under the pointer and fades out the end of the name instead of shortening it. Glyphs have a real 1.6 px line,
+  except a detailed 14 px one such as the printer (1.2 px, `DETAIL_LINE`), whose gaps would fill up. The terminal's
+  bar is one surface with the terminal: dark (black in true black) while the terminal is dark, also when the rest of
+  BugOS is light (`TitleBar.set_palette`).
 - **Pop-ups are small windows.** Tray pop-ups, the start menu and the quick menu have the window color with white
   tiles and cards inside, 16 px corners and the same soft shadow.
 - **One size scale.** Buttons are pills (32 px high, 40 for the big main button). Fields, list rows, menus and
