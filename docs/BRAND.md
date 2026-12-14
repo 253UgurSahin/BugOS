@@ -306,7 +306,8 @@ GNOME apps), an app from the Store (Flatpak), the terminal or a Windows program.
   the focus). The bar's minimum width covers the left zone, a fixed centre group and the right zone, so a window never
   gets so narrow that the centre is cut off. A new window's first focus goes to its content, not to the ≡ button; Tab
   still reaches ≡. Known limit: a right-click on the bar opens KWin's window menu at the window's top-left corner, not
-  under the pointer as KWin's own bar does; the BugOS decoration (phase 2) fixes that.
+  under the pointer as KWin's own bar does (`show_window_menu`; still open: the decoration or a KWin script has to
+  open it at the pointer).
 - **The bar, app by app** (left | centre | right, as each app's own artboard draws it):
 
   | App | Left | Centre | Right |
@@ -319,7 +320,9 @@ GNOME apps), an app from the Store (Flatpak), the terminal or a Windows program.
 
   Two rhythms: a bar the canvas lays out with its 4 px gap (step 2, Files, the editor, the terminal) puts the window
   buttons 36 px apart (`TitleBar(window_button_gap=4)`); a bar without one (Settings, PDF, Calculator, Music, the
-  Store) puts them 32 px apart. The status line under Files and the editor is 26 px with 11.5 px text from x 14.
+  Store) puts them 32 px apart. From the last action to minimize: 12 px in a bar without the gap rhythm
+  (`set_action_gap`: 8 in the Photos viewer, none in Task Manager), 4 + 12 + 4 = 20 px in a bar with it. The status
+  line under Files and the editor is 26 px with 11.5 px text from x 14.
   Tabs: the name is never cut while it fits; when the tabs do not fit, a name shorter than 110 px stays whole and the
   bar scrolls, with two flat 26 x 26 chevrons at its right end. The x to close a tab is the canvas' small '×' (6 px,
   a 1.2 px line, `tekst3` softened toward the tab); where the canvas draws none (editor, terminal) it only shows
