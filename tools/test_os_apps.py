@@ -819,6 +819,24 @@ welkom.start = _oud_start_b
 _wk_b = welkom.Welkom()
 klopt(isinstance(_wk_b.paginas[2], welkom.Browser) and len(_wk_b.zij.stappen) == len(_wk_b.paginas) == 7,
       "Browser: de derde stap in Welkom, en de zijbalk telt mee")
+# Design step 10: the dashes sit in the middle of the window's own 38 px title bar, see-through over the blurred
+# wallpaper, with only close on the right; no separate row for them any more.
+from PySide6.QtCore import QPoint as _QP  # noqa: E402
+
+_wk_b.resize(620, 640)
+_wk_b.show()
+QApplication.processEvents()
+_wb = _wk_b.titlebar
+_wz = _wk_b.zij.mapTo(_wk_b, _QP(0, 0))
+_wc = _wb.window_buttons.mapTo(_wk_b, _QP(0, 0))
+klopt(_wb.height() == 38 and not _wb.line and _wb.bar_colour().alpha() == 0 and _wb.mapTo(_wk_b, _QP(0, 0)) == _QP(0, 0),
+      f"Welcome: a 38 px see-through title bar on top, no hairline ({_wb.height()}, alpha {_wb.bar_colour().alpha()})")
+klopt(_wk_b.zij.parentWidget() is _wb.centre_zone and _wz.x() + _wk_b.zij.width() / 2 == 310
+      and _wz.y() + _wk_b.zij.height() / 2 == 19,
+      f"Welcome: the step dashes are centred in the bar ({_wz.x()},{_wz.y()} {_wk_b.zij.width()}x{_wk_b.zij.height()})")
+klopt(_wb.window_buttons.buttons() == [_wb.window_buttons.close_] and (_wc.x(), _wc.y()) == (620 - 6 - 32, 6),
+      f"Welcome: only close, flush right ({_wc.x()},{_wc.y()})")
+_wk_b.hide()
 _wk_b.deleteLater()
 
 # U074: Welkom > 'Wat ga je doen?': Volgende, Terug, Volgende start niets twee keer, en uitzetten na het starten kan

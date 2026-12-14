@@ -1168,6 +1168,9 @@ class TitleBar(QWidget):
         self._layout()
 
     def eventFilter(self, obj, e) -> bool:  # noqa: N802
+        if "_venster" not in self.__dict__:
+            # The window is being deleted from Python: its last events come to a bare wrapper without our state.
+            return False
         if obj is self._venster:
             if e.type() == QEvent.Type.WindowStateChange:
                 self.window_buttons.sync()
