@@ -132,15 +132,18 @@ def omgeving(thuis: Path) -> dict:
 
 # ===================================================================== schermtest (in een eigen proces) ===
 
+TASKS_NARROW = (1000, 700)   # Task Manager in a small window (review of the restyle)
 HALF_SCHERM = 640   # Instellingen naast een ander venster (Windows-toets + pijl links): de helft van 1280 px (B-02)
 
 
-def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = False) -> int:
+def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = False, tasks_narrow: bool = False) -> int:
     """Bouw elke app op een scherm van 1280 x 800 bij deze schaal en druk af wat niet past ('PAS app staat wat').
     groot: met 'Grote letters' (1,5x). teksten: druk in plaats daarvan elke zichtbare tekst af ('TEKST app staat x').
     smal: alleen Instellingen, op de helft van het scherm (640 px breed), zoals na Windows-toets + pijl links (B-02).
     De VM-test zag toen op Energie, Scherm, Uiterlijk en Geluid een balk om opzij te schuiven en afgeknipte knoppen;
-    de gewone ronde zag dat niet, want daar is het venster 1120 px breed."""
+    de gewone ronde zag dat niet, want daar is het venster 1120 px breed.
+    tasks_narrow: only Task Manager, its window 1000 x 700 (review of the restyle: with large letters, or in Dutch,
+    the Users, Performance and Services pages slid sideways there, while 1280 x 800 fitted)."""
     from PySide6.QtCore import QEventLoop, QTimer
     from PySide6.QtWidgets import (
         QAbstractButton, QAbstractItemView, QAbstractScrollArea, QApplication, QLabel, QPushButton, QWidget,
@@ -195,10 +198,10 @@ def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = Fa
             elif isinstance(w, QAbstractItemView) and app_naam == "tasks":
                 # Task Manager's tables never slide sideways: columns step aside instead (review of the restyle).
                 if w.horizontalScrollBar().maximum() > 1:
-                    fout.append(f"tabel schuift opzij {w.horizontalScrollBar().maximum()} px ({w.accessibleName()})")
+                    fout.append(f"table slides sideways {w.horizontalScrollBar().maximum()} px ({w.accessibleName()})")
             elif app_naam == "tasks" and isinstance(w, QLabel) and w.text() and not w.wordWrap() \
                     and (w.pixmap() is None or w.pixmap().isNull()) and w.sizeHint().width() > w.width() + 1:
-                fout.append(f"tekst afgeknipt {w.text()[:40]!r} {w.width()}<{w.sizeHint().width()}")
+                fout.append(f"text cut off {w.text()[:40]!r} {w.width()}<{w.sizeHint().width()}")
             elif isinstance(w, QLabel) and w.text() and w.wordWrap() and (w.pixmap() is None or w.pixmap().isNull()):
                 if w.heightForWidth(w.width()) > w.height() + 1:
                     fout.append(f"tekst afgeknipt {w.text()[:40]!r}")
@@ -226,6 +229,26 @@ def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = Fa
             for i in range(venster.stapels.count()):
                 venster.stapels.setCurrentIndex(i)
                 kijk(app_naam, ("hallo", "internet", "browser", "uiterlijk", "updates", "jij", "klaar")[i], venster, True)
+        elif app_naam == "tasks" and tasks_narrow:
+            # Task Manager in a window of 1000 x 700, every advanced page and every part of Performance.
+            for _ in range(40):
+                if venster.laatste is not None:
+                    break
+                wacht(100)
+            venster.setMinimumSize(0, 0)
+            venster.resize(*TASKS_NARROW)
+            venster.zet_geavanceerd(True, bewaar=False)
+            wacht(200)
+            maat = "x".join(map(str, TASKS_NARROW))
+            for s in ("programmas", "processes", "performance", "history", "opstarten", "users", "details",
+                      "services"):
+                venster.ga_naar(s)
+                if s != "performance" and venster.laatste is not None:
+                    venster.nieuwe_meting(venster.laatste)
+                kijk(app_naam, f"adv-{s}@{maat}", venster)
+            for sleutel in list(venster.perf.tegels):
+                venster.open_perf(sleutel)
+                kijk(app_naam, f"adv-performance-{sleutel.rstrip(':')}@{maat}", venster)
         elif app_naam == "tasks":
             for s in ("programmas", "prestaties", "opstarten"):
                 venster.ga_naar(s)
@@ -278,6 +301,8 @@ def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = Fa
         APPS = {k: APPS[k] for k in ("settings", "tasks")}
     if smal:
         APPS = {"settings": APPS["settings"]}
+    if tasks_narrow:
+        APPS = {"tasks": APPS["tasks"]}
     echt_uitvoeren = bugos_ui.uitvoeren
     for app_naam, programma in APPS.items():
         g: dict = {}
@@ -342,6 +367,11 @@ def schermtest() -> list[tuple[str, list[str], list[str]]]:
     uit = []
     rondes = [(s, (), s, "en_US.UTF-8") for s in SCALES] + [("1", ("--groot",), "1 grote letters", "en_US.UTF-8")]
     rondes += [("1", ("--smal",), "1 half scherm nl", "nl_NL.UTF-8"), ("1", ("--smal",), "1 half scherm en", "en_US.UTF-8")]
+    # Task Manager at 1000 x 700: with large letters in English and Dutch, and with normal letters in Dutch (longer
+    # words). Large letters and a narrow window together made the Users page slide sideways.
+    rondes += [("1", ("--tasks-narrow", "--groot"), "1 tasks 1000x700 large letters en", "en_US.UTF-8"),
+               ("1", ("--tasks-narrow", "--groot"), "1 tasks 1000x700 large letters nl", "nl_NL.UTF-8"),
+               ("1", ("--tasks-narrow",), "1 tasks 1000x700 nl", "nl_NL.UTF-8")]
     for schaal, extra, naam, taal in rondes:
         regels = kind(schaal, *extra, taal=taal)
         uit.append((naam, [r for r in regels if r.startswith("PAS ")],
@@ -350,7 +380,8 @@ def schermtest() -> list[tuple[str, list[str], list[str]]]:
 
 
 if len(sys.argv) > 2 and sys.argv[1] == "--pas":
-    sys.exit(pas(sys.argv[2], groot="--groot" in sys.argv, teksten="--teksten" in sys.argv, smal="--smal" in sys.argv))
+    sys.exit(pas(sys.argv[2], groot="--groot" in sys.argv, teksten="--teksten" in sys.argv, smal="--smal" in sys.argv,
+                 tasks_narrow="--tasks-narrow" in sys.argv))
 
 
 # ============================================================================================ in dit proces ===
@@ -1063,8 +1094,9 @@ verwerk()
 
 # ------------------------------------------------------------------------- past elk venster? (T-FIT) ---
 for _naam, _problemen, _klaar in schermtest():
-    # De ronde 'half scherm' bouwt alleen Instellingen (B-02); de andere rondes alle acht apps.
-    klopt(len(_klaar) == (1 if "half" in _naam else 8),
+    # De ronde 'half scherm' bouwt alleen Instellingen (B-02), the 'tasks' rounds only Task Manager; the others all
+    # eight apps.
+    klopt(len(_klaar) == (1 if "half" in _naam or "tasks" in _naam else 8),
           f"T-FIT {_naam}: alle apps van deze ronde zijn gebouwd en bekeken ({', '.join(_klaar)})")
     _echt = []
     for _p in _problemen:

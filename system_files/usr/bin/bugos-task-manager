@@ -38,7 +38,7 @@ from bugos_tasks_ui import (  # noqa: E402
     DETAILS_ADVANCED, DETAILS_BASIS, GESCHIEDENIS, REGEL_ROL, TUSSENPOOS_MS, Klusdraad, Meetdraad, MeetKaart,
     OpstartRij, Plooi, HeldKaart, ProcesFilter, ProcesModel, ProcesTabel, RingKaart, Status, TOTAAL, TaakRij, stijl,
 )
-from bugos_tasks_kit import ListToolbar, SectionHeader, TmCard, tm_page  # noqa: E402
+from bugos_tasks_kit import ListToolbar, SectionHeader, TmCard, tm_page, whole_percent  # noqa: E402
 from bugos_tasks_perf import PerformanceView  # noqa: E402
 from bugos_tasks_views import AdvancedPages  # noqa: E402
 from bugos_ui import (  # noqa: E402
@@ -506,8 +506,8 @@ class Taakbeheer(AdvancedPages, Venster):
         return p
 
     def maak_details(self) -> Pagina:
-        # Wat de grijze regels betekenen (C-17) staat in de uitleg onder de kop: zonder uitleg leek grijs 'uit' of
-        # 'kapot'. (One line under the heading, not a loose sentence at the bottom of the page.)
+        # What the grey rows mean (C-17) is in the explanation under the heading: without it, grey looked like 'off'
+        # or 'broken'. (One line under the heading, not a loose sentence at the bottom of the page.)
         p = tm_page(t("Alle processen", "All processes"), "",
                     t("Alles wat er nu draait, ook de onderdelen van BugOS zelf. Grijze regels horen bij BugOS of zijn "
                       "niet van jou: die kun je hier niet beëindigen.",
@@ -851,7 +851,7 @@ class Taakbeheer(AdvancedPages, Venster):
         # prestaties
         # Under the percentage the speed it runs at now, like Windows (the cores are in the facts below).
         nu_mhz = bh.cpu_speed_mhz()
-        self.kaart_processor.zet(f"{m['processor']:.0f}%",
+        self.kaart_processor.zet(whole_percent(m["processor"]),
                                  " · ".join(x for x in ((f"{temp:.0f} °C" if temp else ""),
                                                          (bh.ghz(nu_mhz) if nu_mhz else "")) if x),
                                  m["processor"])

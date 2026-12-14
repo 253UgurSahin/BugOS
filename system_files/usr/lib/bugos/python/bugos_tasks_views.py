@@ -27,6 +27,7 @@ from dataclasses import dataclass
 import bugos_tasks as bt
 from bugos_tasks_kit import (
     GROUP_HEADER_ROLE, DOT_ROLE, SUB_ROLE, ListToolbar, MetricRow, StatCard, TmCard, TmTable, tm_page,
+    whole_percent,
 )
 from bugos_tasks_ui import (
     HEAT_ROLE, REGEL_ROL, SORTEER_ROL, TOTAAL, Plooi, app_icoon, meter_fraction, procent_tekst, rate_text,
@@ -492,7 +493,9 @@ def history_model() -> RowsModel:
 def services_model() -> RowsModel:
     return RowsModel([
         Column(t("Naam", "Name"), lambda d: d.name.removesuffix(".service"), lambda d: d.name.lower(),
-               sub=lambda d: d.description + (" · " + t("Hoort bij BugOS", "Part of BugOS") if d.protected else "")),
+               # No stray ' · ' in front when a service has no description.
+               sub=lambda d: " · ".join(x for x in (d.description, t("Hoort bij BugOS", "Part of BugOS")
+                                                    if d.protected else "") if x)),
         Column(t("Beschrijving", "Description"), lambda d: d.description, lambda d: d.description.lower()),
         Column(t("Status", "Status"), bt.service_state_text, lambda d: (not bt.service_running(d), d.active),
                stip=lambda d: "goed" if bt.service_running(d) else ("fout" if d.active == "failed" else "uit")),
@@ -600,7 +603,8 @@ class AdvancedPages:
     def _totalen_processen(self, m: dict) -> None:
         """The four cards above the list: the same numbers as the rings on the Overview."""
         k = self.processes_totals
-        k["processor"].zet(procent_tekst(m.get("processor", 0.0)), m.get("processor", 0.0) / 100)
+        # The whole computer's processor in whole percents, as on the Overview and Performance (whole_percent).
+        k["processor"].zet(whole_percent(m.get("processor", 0.0)), m.get("processor", 0.0) / 100)
         gebruikt, totaal = m.get("geheugen_gebruikt", 0), m.get("geheugen_totaal", 0)
         k["geheugen"].zet(t(f"{bt.maat(gebruikt)} van {bt.maat(totaal)}", f"{bt.maat(gebruikt)} of {bt.maat(totaal)}")
                           if totaal else bt.maat(gebruikt), gebruikt / totaal if totaal else 0)

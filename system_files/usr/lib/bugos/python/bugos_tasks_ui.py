@@ -15,7 +15,7 @@ import bugos_tasks as bt
 from bugos_tasks_kit import (  # noqa: F401  (passed on: the window and the tests take these from here)
     DOT_ROLE, FRACTION_ROLE, GESCHIEDENIS, GROUP_HEADER_ROLE, PAGE_MARGINS, PAGE_WIDTH, SUB_ROLE, TOTAAL, Balkje,
     FactList, Grafiek, HeroCard, ListToolbar, Meters, MetricRow, Ring, SectionHeader, StatCard, Stip, TableDelegate,
-    TmCard, TmTable, meter_fraction, meter_kleur, split_number, tm_page,
+    TmCard, TmTable, meter_fraction, meter_kleur, split_number, tm_page, whole_percent,
 )
 from bugos_tasks_kit import stijl as kit_stijl
 from bugos_ui import TAAL, K, Knop, Schuif, label, lijn_icoon, px, schaal_css, t
@@ -31,7 +31,7 @@ DETAILS_BASIS = (0, 1, 2, 3, 4, 5)                        # the simple view: alw
 DETAILS_ADVANCED = (0, 1, 2, 4, 5, 6, 7, 11, 12)          # the advanced view, until you choose yourself
 KOLOM_COMMAND = 12
 from PySide6.QtCore import (  # noqa: E402
-    QAbstractTableModel, QModelIndex, QSize, QSortFilterProxyModel, Qt, QThread, Signal,
+    QAbstractTableModel, QEvent, QModelIndex, QSize, QSortFilterProxyModel, Qt, QThread, Signal,
 )
 from PySide6.QtGui import QColor, QFont, QIcon  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
@@ -300,7 +300,7 @@ class HeldKaart(HeroCard):
         self.procent = self.getal
 
     def zet(self, procent: float) -> None:
-        self.procent.setText(f"{procent:.0f}")
+        self.procent.setText(whole_percent(procent).removesuffix("%"))
         self.grafiek.voeg_toe(procent)
 
 
@@ -374,6 +374,15 @@ class Plooi(QWidget):
         """Na nieuwe getallen (ze kunnen breder zijn geworden)."""
         if self.width() > 1:
             self.deel_in(self.past())
+
+    def event(self, e) -> bool:  # noqa: D102
+        # A card's text changed (a longer number): its new minimum width is known only once the layouts have been
+        # recalculated, which is when this widget gets its LayoutRequest. Check the number per row again then;
+        # otherwise four cards stayed side by side, with their numbers cut off, until the window was resized.
+        klaar = super().event(e)
+        if e.type() == QEvent.Type.LayoutRequest:
+            self.bijwerken()
+        return klaar
 
 
 class Getallen(Meters):

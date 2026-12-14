@@ -152,6 +152,12 @@ def tm_page(titel: str = "", aantal: str = "", sub: str = "", actie: QWidget | N
     return p
 
 
+def whole_percent(p: float) -> str:
+    """The whole computer's processor (or a disk's active time, a graphics card), the same on every page: '8%'.
+    A single program's share uses procent_tekst instead ('0.7%'), which keeps a decimal under 10 %."""
+    return f"{p:.0f}%"
+
+
 def split_number(tekst: str) -> tuple[str, str]:
     """'23%' -> ('23', '%'), '5.4 GB' -> ('5.4', 'GB'), '↓ 1.7 MB/s' -> ('↓ 1.7', 'MB/s'): the number for the big
     thin figure, the unit small next to it."""
@@ -428,7 +434,8 @@ class HeroCard(TmCard):
         self.teken.setObjectName("heldteken")
         cijfers.addWidget(self.getal, 0, Qt.AlignmentFlag.AlignBottom)
         cijfers.addWidget(self.teken, 0, Qt.AlignmentFlag.AlignBottom)
-        self.onderschrift = label(onderschrift, "klein", wrap=False)
+        # It may wrap (large letters in a narrow window): 'read · 1.2 MB/s written' then takes two lines.
+        self.onderschrift = label(onderschrift, "klein", wrap=True)
         self.onderschrift.setAlignment(Qt.AlignmentFlag.AlignRight)
         getal.addLayout(cijfers)
         getal.addWidget(self.onderschrift)
@@ -533,27 +540,82 @@ class SectionHeader(QWidget):
 
 class ListToolbar(QWidget):
     """Above a list: search on the left (8 px field, at most 320 px), then filters, and the buttons on the right,
-    all in the same quiet outlined style (one treatment for every action)."""
+    all in the same quiet outlined style (one treatment for every action).
+
+    When the buttons do not fit next to the search field and the filters (longer Dutch words, large letters, a
+    narrow window), they go on a second line, on the right, instead of squeezing the search field to 'Sea…' and
+    making the page slide sideways (two_lines); wide enough again, they come back up."""
+
+    SEARCH_MIN = 200   # the narrowest the search field may get before the buttons go to the second line
 
     def __init__(self, hint: str, tip: str = "", naam: str = "", filters: list[QWidget] | None = None):
         super().__init__()
-        self.lay = QHBoxLayout(self)
+        buiten = QVBoxLayout(self)
+        buiten.setContentsMargins(0, 0, 0, 0)
+        buiten.setSpacing(px(8))
+        self.lay = QHBoxLayout()
         self.lay.setContentsMargins(0, 0, 0, 0)
         self.lay.setSpacing(12)
+        self.tweede = QHBoxLayout()
+        self.tweede.setContentsMargins(0, 0, 0, 0)
+        self.tweede.setSpacing(12)
+        self.tweede.addStretch(1)
+        buiten.addLayout(self.lay)
+        buiten.addLayout(self.tweede)
         self.zoek = Zoekveld(hint)
         if tip:
             self.zoek.setToolTip(tip)
         self.zoek.setAccessibleName(naam or tip or hint)
         self.zoek.setMaximumWidth(px(320))
         self.lay.addWidget(self.zoek, 1)
-        for f in filters or []:
+        self.filters = list(filters or [])
+        for f in self.filters:
             self.lay.addWidget(f)
         self.lay.addStretch(0)
+        self.knoppen: list[Knop] = []
+        self.two_lines = False
 
     def knop(self, tekst: str, icoon: str = "") -> Knop:
         k = Knop(tekst, "rand", f"lijn:{icoon}" if icoon else None)
-        self.lay.addWidget(k)
+        self.knoppen.append(k)
+        (self.tweede if self.two_lines else self.lay).addWidget(k)
         return k
+
+    def _first_line(self) -> int:
+        """The least width of the search field and the filters."""
+        ruimte = self.lay.spacing()
+        return max(self.zoek.minimumSizeHint().width(), px(self.SEARCH_MIN)) \
+            + sum(ruimte + f.sizeHint().width() for f in self.filters if not f.isHidden())
+
+    def _buttons(self) -> int:
+        zichtbaar = [k for k in self.knoppen if not k.isHidden()]
+        return sum(k.sizeHint().width() for k in zichtbaar) + self.lay.spacing() * max(len(zichtbaar) - 1, 0)
+
+    def one_line_width(self) -> int:
+        knoppen = self._buttons()
+        return self._first_line() + (self.lay.spacing() + knoppen if knoppen else 0)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        hint = super().minimumSizeHint()
+        return QSize(max(self.zoek.minimumSizeHint().width()
+                         + sum(self.lay.spacing() + f.sizeHint().width() for f in self.filters if not f.isHidden()),
+                         self._buttons()), hint.height())
+
+    def fit(self) -> None:
+        if self.width() <= 1 or not self.knoppen:
+            return
+        twee = self.width() < self.one_line_width()
+        if twee == self.two_lines:
+            return
+        self.two_lines = twee
+        for k in self.knoppen:
+            (self.lay if twee else self.tweede).removeWidget(k)
+            (self.tweede if twee else self.lay).addWidget(k)
+        self.updateGeometry()
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self.fit()
 
 
 # ================================================================ rows ===
@@ -575,29 +637,75 @@ def icon_chip(ic: QIcon | None = None, tekst: str = "") -> QLabel:
 
 class Meters(QWidget):
     """Thin bars with their number, the same columns in every row: [word] [bar] [number], [word] [bar] [number] ...
-    soorten: (word, meter, width of the number at normal letters)."""
+    soorten: (word, meter, width of the number at normal letters).
+
+    On one line by default. Stacked (set_stacked), each meter gets a line of its own, with the words, the bars and
+    the numbers in the same columns: for a row that is too narrow even for one line of bars under the name (large
+    letters in a narrow window), instead of making the page slide sideways."""
+
+    GAP = 24   # between two meters on one line, at normal letters (plus the grid's own spacing)
 
     def __init__(self, soorten: list[tuple[str, str, int]]):
         super().__init__()
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(10)
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setHorizontalSpacing(10)
+        self.grid.setVerticalSpacing(px(6))
+        self.woorden: list[QLabel] = []
         self.balken: list[Balkje] = []
         self.getallen: list[QLabel] = []
-        for i, (woord, soort, breedte) in enumerate(soorten):
-            if i:
-                lay.addSpacing(px(24))
-            lay.addWidget(label(woord, "klein", wrap=False))
-            balk = Balkje(soort)
-            lay.addWidget(balk, 1)
+        for woord, soort, breedte in soorten:
+            self.woorden.append(label(woord, "klein", wrap=False))
+            self.balken.append(Balkje(soort))
             getal = label("", "", wrap=False)
             getal.setObjectName("taakgetal")
             getal.setFont(tabular_figures(getal.font()))
             getal.setFixedWidth(px(breedte) // 2 + px(24))
             getal.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            lay.addWidget(getal)
-            self.balken.append(balk)
             self.getallen.append(getal)
+        self.stacked = False
+        self._place()
+
+    def _gap(self) -> int:
+        """The room in front of the word of every meter but the first, on one line."""
+        return px(self.GAP)
+
+    def _place(self) -> None:
+        for w in self.woorden + self.balken + self.getallen:
+            self.grid.removeWidget(w)
+        for kolom in range(self.grid.columnCount()):
+            self.grid.setColumnStretch(kolom, 0)
+        for i, (woord, balk, getal) in enumerate(zip(self.woorden, self.balken, self.getallen)):
+            rij, kolom = (i, 0) if self.stacked else (0, 3 * i)
+            woord.setContentsMargins(self._gap() if i and not self.stacked else 0, 0, 0, 0)
+            self.grid.addWidget(woord, rij, kolom)
+            self.grid.addWidget(balk, rij, kolom + 1)
+            self.grid.addWidget(getal, rij, kolom + 2)
+            self.grid.setColumnStretch(kolom + 1, 1)
+
+    def set_stacked(self, aan: bool) -> None:
+        if aan != self.stacked:
+            self.stacked = aan
+            self._place()
+            self.updateGeometry()
+
+    def _word_width(self, woord: QLabel) -> int:
+        return woord.sizeHint().width() - woord.contentsMargins().left()
+
+    def line_width(self) -> int:
+        """The least width of all meters on one line (whether they are stacked now or not)."""
+        ruimte = self.grid.horizontalSpacing()
+        breed = sum(self._word_width(w) + 2 * ruimte + b.minimumWidth() + g.minimumWidth()
+                    for w, b, g in zip(self.woorden, self.balken, self.getallen))
+        return breed + max(len(self.woorden) - 1, 0) * (ruimte + self._gap())
+
+    def stacked_width(self) -> int:
+        """The least width with every meter on a line of its own."""
+        if not self.woorden:
+            return 0
+        ruimte = self.grid.horizontalSpacing()
+        return (max(self._word_width(w) for w in self.woorden) + 2 * ruimte
+                + max(b.minimumWidth() for b in self.balken) + max(g.minimumWidth() for g in self.getallen))
 
     def zet_meter(self, i: int, deel: float, tekst: str, druk: bool = False) -> None:
         """A busy number (like a program over 20% of the processor) turns amber and semibold, as on the Overview."""
@@ -674,38 +782,52 @@ class MetricRow(QFrame):
         self.rij.setStretchFactor(self.naam_vak, 0)
         self.rij.insertWidget(self.rij.indexOf(self.naam_vak) + 1, meters, 1)
 
+    def _meters_line(self) -> int:
+        lijn = getattr(self.meters, "line_width", None)
+        return lijn() if lijn else self.meters.minimumSizeHint().width()
+
+    def _meters_stacked(self) -> int:
+        stapel = getattr(self.meters, "stacked_width", None)
+        return stapel() if stapel else self._meters_line()
+
+    def _right_width(self) -> int:
+        if self.rechts is not None and not self.rechts.isHidden():
+            return self.rij.spacing() + self.rechts.sizeHint().width()
+        return 0
+
     def _inline_width(self) -> int:
         """How wide the row must be for the bars to fit next to the name."""
         m = self.layout().contentsMargins()
         ruimte = self.rij.spacing()
-        breed = m.left() + m.right() + px(28) + ruimte + px(self.naam_breedte) + ruimte
-        breed += self.meters.minimumSizeHint().width()
-        if self.rechts is not None and not self.rechts.isHidden():
-            breed += ruimte + self.rechts.sizeHint().width()
-        return breed
+        breed = m.left() + m.right() + px(28) + ruimte + px(self.naam_breedte) + ruimte + self._meters_line()
+        return breed + self._right_width()
 
-    def _wrapped_width(self) -> int:
-        """How wide the row must be with the bars on the second line."""
+    def _wrapped_width(self, stacked: bool = False) -> int:
+        """How wide the row must be with the bars on the second line (stacked: each bar on a line of its own). The
+        name then needs only its own text, not its fixed width."""
         m = self.layout().contentsMargins()
-        ruimte = self.rij.spacing()
-        boven = px(28) + ruimte + px(self.naam_breedte)
-        if self.rechts is not None and not self.rechts.isHidden():
-            boven += ruimte + self.rechts.sizeHint().width()
-        return m.left() + m.right() + max(boven, self.onder.contentsMargins().left()
-                                          + self.meters.minimumSizeHint().width())
+        boven = px(28) + self.rij.spacing() + self.naam_vak.layout().minimumSize().width() + self._right_width()
+        onder = self.onder.contentsMargins().left() + (self._meters_stacked() if stacked else self._meters_line())
+        return m.left() + m.right() + max(boven, onder)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         hint = super().minimumSizeHint()
         if self.meters is None:
             return hint
-        # Narrower than with the bars next to the name: the row can wrap (see fit_meters).
-        return QSize(min(hint.width(), self._wrapped_width()), hint.height())
+        # Narrower than with the bars next to the name: the row can wrap, and the bars stack (see fit_meters).
+        return QSize(min(hint.width(), self._wrapped_width(stacked=True)), hint.height())
 
     def fit_meters(self) -> None:
-        """The bars next to the name when they fit, otherwise on the second line."""
+        """The bars next to the name when they fit; otherwise on the second line, and when even that line is too
+        narrow, one bar under the other."""
         if self.meters is None or self.width() <= 1:
             return
         wrap = self.width() < self._inline_width()
+        stack = wrap and self.width() < self._wrapped_width()
+        zet_stapel = getattr(self.meters, "set_stacked", None)
+        if zet_stapel is not None and stack != getattr(self.meters, "stacked", False):
+            zet_stapel(stack)
+            self.updateGeometry()
         if wrap == self.wrapped:
             return
         self.wrapped = wrap
@@ -717,6 +839,7 @@ class MetricRow(QFrame):
             self.rij.insertWidget(self.rij.indexOf(self.naam_vak) + 1, self.meters, 1)
         # Wrapped, the name takes the rest of the first line (the tile and the name stay together on the left).
         if wrap:
+            self.naam_vak.setMinimumWidth(0)
             self.naam_vak.setMaximumWidth(16777215)
         else:
             self.naam_vak.setFixedWidth(px(self.naam_breedte))
@@ -1117,4 +1240,5 @@ __all__ = [
     "SUB_ROLE", "TOTAAL", "Balkje", "FactList", "Grafiek", "HeroCard", "ListToolbar", "Meters", "MetricRow", "Ring",
     "SectionHeader", "StatCard", "Stip", "TableDelegate", "TmCard", "TmHeader", "TmTable", "draw_bar", "draw_graph",
     "icon_chip", "meter_fraction", "meter_kleur", "split_number", "stijl", "tm_page",
+    "whole_percent",
 ]

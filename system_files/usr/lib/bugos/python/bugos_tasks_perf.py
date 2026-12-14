@@ -23,7 +23,7 @@ import time
 import bugos_tasks as bt
 from bugos_tasks_kit import (
     PAGE_WIDTH, PAGE_MARGINS, HeroCard, StatCard, TmCard, clip_corners, meter_kleur, tabular_figures,
-    draw_graph,
+    draw_graph, whole_percent,
 )
 from bugos_ui import K, Knop, Schuif, label, px, t
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
@@ -41,7 +41,7 @@ def per_second(n: float) -> str:
 
 
 def percent(n: float | None) -> str:
-    return "–" if n is None else f"{n:.0f}%"
+    return "–" if n is None else whole_percent(n)
 
 
 def nice_ceiling(waarde: float, minimum: float) -> float:
@@ -142,24 +142,122 @@ class DetailGraph(QWidget):
                    dik=1.6 if (self.klein or self.vlak) else 2.0)
 
 
+class DotLegend(QWidget):
+    """Round dots with plain words ('Read', 'Written'), like the dot of the Overview's sentence. On one line when
+    there is room; in a narrow card the words go in as many columns as fit, on more lines."""
+
+    def __init__(self, delen: list[tuple[str, QColor]]):
+        super().__init__()
+        buiten = QHBoxLayout(self)
+        buiten.setContentsMargins(0, 0, 0, 0)
+        self.grid = QGridLayout()
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setHorizontalSpacing(px(22))
+        self.grid.setVerticalSpacing(px(4))
+        buiten.addLayout(self.grid)
+        buiten.addStretch(1)
+        self.delen: list[QWidget] = []
+        for naam, kleur in delen:
+            deel = QWidget()
+            lay = QHBoxLayout(deel)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.setSpacing(px(6))
+            stip = QWidget()
+            d = px(8)
+            stip.setFixedSize(d, d)
+            stip.setStyleSheet(f"background: rgba({kleur.red()},{kleur.green()},{kleur.blue()},"
+                               f"{kleur.alphaF():.2f}); border-radius: {d // 2}px;")
+            lay.addWidget(stip)
+            lay.addWidget(label(naam, "klein", wrap=False))
+            self.delen.append(deel)
+        self.kolommen = 0
+        self._place(len(self.delen))
+
+    def width_for(self, kolommen: int) -> int:
+        breed = [d.sizeHint().width() for d in self.delen]
+        return sum(max(breed[c::kolommen], default=0) for c in range(kolommen)) \
+            + self.grid.horizontalSpacing() * (max(min(kolommen, len(breed)), 1) - 1)
+
+    def _place(self, kolommen: int) -> None:
+        kolommen = max(kolommen, 1)
+        if kolommen == self.kolommen:
+            return
+        self.kolommen = kolommen
+        for d in self.delen:
+            self.grid.removeWidget(d)
+        for i, d in enumerate(self.delen):
+            self.grid.addWidget(d, i // kolommen, i % kolommen)
+        self.updateGeometry()
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self.width_for(len(self.delen)), super().sizeHint().height())
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self.width_for(1), super().minimumSizeHint().height())
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        if self.width() > 1:
+            self._place(next((k for k in range(len(self.delen), 1, -1) if self.width_for(k) <= self.width()), 1))
+
+
 def stip_legenda(delen: list[tuple[str, QColor]]) -> QWidget:
-    """Round dots with plain words ('Read', 'Written'), like the dot of the Overview's sentence."""
-    w = QWidget()
-    lay = QHBoxLayout(w)
-    lay.setContentsMargins(0, 0, 0, 0)
-    lay.setSpacing(px(6))
-    for i, (naam, kleur) in enumerate(delen):
-        if i:
-            lay.addSpacing(px(10))
-        stip = QWidget()
-        d = px(8)
-        stip.setFixedSize(d, d)
-        stip.setStyleSheet(f"background: rgba({kleur.red()},{kleur.green()},{kleur.blue()},{kleur.alphaF():.2f}); "
-                           f"border-radius: {d // 2}px;")
-        lay.addWidget(stip)
-        lay.addWidget(label(naam, "klein", wrap=False))
-    lay.addStretch(1)
-    return w
+    return DotLegend(delen)
+
+
+class LegendRow(QWidget):
+    """Under a big card's heading: what the line shows (dots with words, a switch) on the left and its scale on the
+    right ('Last 60 seconds'). When the card is too narrow for both (large letters in a narrow window), the scale
+    goes on a line of its own under it, instead of making the page slide sideways. Add to the left part with
+    links_lay (insertWidget, insertLayout)."""
+
+    def __init__(self, schaal_label: QWidget):
+        super().__init__()
+        self.links = QWidget()
+        self.links_lay = QHBoxLayout(self.links)
+        self.links_lay.setContentsMargins(0, 0, 0, 0)
+        self.links_lay.setSpacing(px(12))
+        self.links_lay.addStretch(1)
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setHorizontalSpacing(px(12))
+        self.grid.setVerticalSpacing(px(4))
+        self.grid.addWidget(self.links, 0, 0)
+        self.grid.setColumnStretch(0, 1)
+        self.schaal = schaal_label
+        self.apart = True
+        self._place(False)
+
+    def _place(self, apart: bool) -> None:
+        if apart == self.apart:
+            return
+        self.apart = apart
+        self.grid.removeWidget(self.schaal)
+        if apart:
+            self.grid.addWidget(self.schaal, 1, 0, Qt.AlignmentFlag.AlignLeft)
+        else:
+            self.grid.addWidget(self.schaal, 0, 1, Qt.AlignmentFlag.AlignRight)
+        self.updateGeometry()
+
+    def _left_width(self) -> int:
+        return self.links.minimumSizeHint().width()
+
+    def together_width(self) -> int:
+        """The least width with the scale on the same line (and the left part on one line too)."""
+        links = self.links.sizeHint().width()
+        return links + (self.grid.horizontalSpacing() if links > 0 else 0) + self.schaal.sizeHint().width()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        hint = super().minimumSizeHint()
+        return QSize(max(self._left_width(), self.schaal.sizeHint().width()), hint.height())
+
+    def fit(self) -> None:
+        if self.width() > 1:
+            self._place(self.width() < self.together_width())
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self.fit()
 
 
 def lichter(kleur: QColor, alfa: float) -> QColor:
@@ -294,18 +392,14 @@ class Panel(QWidget):
         self.apparaat.show()
         self.lay.addWidget(self.held)
         # Under the card's heading: what the line shows (dots with plain words) and its scale, '60 seconds' on the right.
-        self.legenda = QHBoxLayout()
-        self.legenda.setSpacing(px(12))
-        self.legenda.addStretch(1)
         self.schaal_label = label("", "klein", wrap=False)
-        self.legenda.addWidget(self.schaal_label)
+        self.legenda_rij = LegendRow(self.schaal_label)
+        self.legenda = self.legenda_rij.links_lay
         self.held.midden.setContentsMargins(20, 10, 20, 0)
-        self.held.midden.addLayout(self.legenda)
+        self.held.midden.addWidget(self.legenda_rij)
         self.getallen = QGridLayout()
         self.getallen.setHorizontalSpacing(16)
         self.getallen.setVerticalSpacing(16)
-        for k in range(3):
-            self.getallen.setColumnStretch(k, 1)
         self.lay.addLayout(self.getallen)
         self.feiten_kaart = TmCard(marge=20, ruimte=10)
         self.feiten_kaart.lay.addWidget(label(t("Over dit onderdeel", "About this part"), "kop3", wrap=False))
@@ -320,7 +414,95 @@ class Panel(QWidget):
         self.lay.addStretch(1)
         self._getal: dict[str, StatCard] = {}
         self._feit: dict[str, object] = {}
+        self._feit_rijen: list[tuple[QWidget, QWidget]] = []   # (name, value) in the order they came
         self._schaal_tekst = ""
+        # Three small cards in a row and two facts side by side when there is room; in a narrow window with large
+        # letters two (or one) cards and one fact per line, instead of a page that slides sideways (see reflow).
+        self.kolommen = 0
+        self.paren = 0
+        self._zet_kolommen(3)
+        self._zet_paren(2)
+
+    # ------------------------------------------------------------ reflow in a narrow window
+    def _stats_width(self, kolommen: int) -> int:
+        """The least width of the small cards in this many columns."""
+        kaarten = list(self._getal.values())
+        if not kaarten:
+            return 0
+        breed = [k.minimumSizeHint().width() for k in kaarten]
+        kolom = [max(breed[c::kolommen], default=0) for c in range(kolommen)]
+        return sum(kolom) + self.getallen.horizontalSpacing() * (max(min(kolommen, len(kaarten)), 1) - 1)
+
+    def _facts_width(self, paren: int) -> int:
+        """The least width of the facts card with this many facts side by side."""
+        if not self._feit_rijen:
+            return 0
+        m = self.feiten_kaart.lay.contentsMargins()
+        breed = 0
+        for c in range(paren):
+            rijen = self._feit_rijen[c::paren]
+            if rijen:
+                breed += max(n.sizeHint().width() for n, _ in rijen) + max(w.sizeHint().width() for _, w in rijen)
+        gebruikt = min(paren, len(self._feit_rijen))
+        breed += self.feiten.horizontalSpacing() * (2 * gebruikt - 1)
+        kop = self.feiten_kaart.lay.itemAt(0).widget()
+        return m.left() + m.right() + max(breed, kop.sizeHint().width() if kop is not None else 0)
+
+    def _rest_width(self) -> int:
+        """The least width of everything else in the panel (the big cards, the memory composition ...)."""
+        breed = 0
+        for i in range(self.lay.count()):
+            item = self.lay.itemAt(i)
+            if item.layout() is self.getallen or item.widget() is self.feiten_kaart:
+                continue
+            breed = max(breed, item.minimumSize().width())
+        return breed
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        hint = super().minimumSizeHint()
+        smal = max(self._rest_width(), self._stats_width(1), self._facts_width(1))
+        return QSize(min(hint.width(), smal), hint.height())
+
+    def _zet_kolommen(self, kolommen: int) -> None:
+        if kolommen == self.kolommen:
+            return
+        self.kolommen = kolommen
+        kaarten = list(self._getal.values())
+        for k in kaarten:
+            self.getallen.removeWidget(k)
+        for c in range(max(self.getallen.columnCount(), 3)):
+            self.getallen.setColumnStretch(c, 1 if c < kolommen else 0)
+        for n, k in enumerate(kaarten):
+            self.getallen.addWidget(k, n // kolommen, n % kolommen)
+
+    def _zet_paren(self, paren: int) -> None:
+        if paren == self.paren:
+            return
+        self.paren = paren
+        for naam, waarde in self._feit_rijen:
+            self.feiten.removeWidget(naam)
+            self.feiten.removeWidget(waarde)
+        for c in range(max(self.feiten.columnCount(), 4)):
+            self.feiten.setColumnStretch(c, 1 if c % 2 and c < 2 * paren else 0)
+        for n, (naam, waarde) in enumerate(self._feit_rijen):
+            rij, kolom = n // paren, (n % paren) * 2
+            self.feiten.addWidget(naam, rij, kolom)
+            self.feiten.addWidget(waarde, rij, kolom + 1)
+
+    def reflow(self) -> None:
+        """As many small cards in a row (3, 2 or 1) and facts side by side (2 or 1) as fit in the panel's width."""
+        breed = self.width()
+        if breed <= 1:
+            return
+        voor = (self.kolommen, self.paren)
+        self._zet_kolommen(next((k for k in (3, 2) if self._stats_width(k) <= breed), 1))
+        self._zet_paren(2 if self._facts_width(2) <= breed else 1)
+        if (self.kolommen, self.paren) != voor:
+            self.updateGeometry()
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self.reflow()
 
     def zet_schaal(self, tekst: str) -> None:
         """The scale of the line ('up to 2 MB/s'), always with the time it covers."""
@@ -346,8 +528,9 @@ class Panel(QWidget):
             n = len(self._getal)
             kaart = StatCard("", naam, ring=False)
             kaart.waarde.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            self.getallen.addWidget(kaart, n // 3, n % 3)
+            self.getallen.addWidget(kaart, n // self.kolommen, n % self.kolommen)
             self._getal[sleutel] = kaart
+            self.reflow()
         self._getal[sleutel].zet(waarde)
 
     def feit(self, sleutel: str, naam: str, waarde: str) -> None:
@@ -356,17 +539,20 @@ class Panel(QWidget):
             return
         if sleutel not in self._feit:
             n = len(self._feit)
-            rij, kolom = n // 2, (n % 2) * 2
-            self.feiten.addWidget(label(naam, "klein", wrap=False), rij, kolom)
+            rij, kolom = n // self.paren, (n % self.paren) * 2
+            naam_label = label(naam, "klein", wrap=False)
+            self.feiten.addWidget(naam_label, rij, kolom)
             w = label("", "klein", wrap=False)
             w.setProperty("sterk", True)
             w.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             self.feiten.addWidget(w, rij, kolom + 1)
             self._feit[sleutel] = w
+            self._feit_rijen.append((naam_label, w))
             self.feiten_kaart.show()
         w = self._feit[sleutel]
         if w.text() != waarde:
             w.setText(waarde)
+            self.reflow()
 
 
 class CpuPanel(Panel):
@@ -437,12 +623,11 @@ class DiskPanel(Panel):
         self.snelheid_kaart = self.tweede_kaart(t("Lezen en schrijven", "Reading and writing"), self.snelheid,
                                                 t("gelezen", "read"))
         kleur = meter_kleur("schijf")
-        rij = QHBoxLayout()
-        rij.addWidget(stip_legenda([(t("Lezen", "Read"), kleur), (t("Schrijven", "Write"), lichter(kleur, 0.6))]))
-        rij.addStretch(1)
         self.schaal_label = label("", "klein", wrap=False)
-        rij.addWidget(self.schaal_label)
-        self.snelheid_kaart.midden.addLayout(rij)
+        rij = LegendRow(self.schaal_label)
+        rij.links_lay.insertWidget(0, stip_legenda([(t("Lezen", "Read"), kleur),
+                                                    (t("Schrijven", "Write"), lichter(kleur, 0.6))]))
+        self.snelheid_kaart.midden.addWidget(rij)
         self.snelheid.schaal_veranderd.connect(lambda s: self.schaal_label.setText(self._tot(s)))
         self.schaal_label.setText(self._tot(self.snelheid.schaal))
         soort = {"nvme": "SSD (NVMe)", "ssd": "SSD", "hdd": t("Harde schijf (HDD)", "Hard disk (HDD)"), "usb": "USB",
@@ -481,10 +666,7 @@ class GpuPanel(Panel):
         self.geheugen_kaart = self.tweede_kaart(t("Eigen videogeheugen", "Dedicated video memory"), self.geheugen,
                                                 t("in gebruik", "in use"))
         self.schaal_label = label(t("Laatste 60 seconden", "Last 60 seconds"), "klein", wrap=False)
-        rij = QHBoxLayout()
-        rij.addStretch(1)
-        rij.addWidget(self.schaal_label)
-        self.geheugen_kaart.midden.addLayout(rij)
+        self.geheugen_kaart.midden.addWidget(LegendRow(self.schaal_label))
 
 
 # ================================================================ the whole view ===

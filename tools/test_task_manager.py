@@ -1228,6 +1228,115 @@ try:
     app.processEvents()
     klopt(_leeg_s and venster.diensten.leeg.isHidden(),
           "Services: a search that finds nothing says so in the list; clearing it shows the services again")
+
+    # Second review of the restyle (2026-12): large letters and a narrow window together, and the small details.
+    # Each part is tried on its own, in a holder without a layout, so the width set here is the width it gets.
+    from PySide6.QtGui import QColor as _QColorT  # noqa: E402
+    from PySide6.QtWidgets import QWidget as _QW  # noqa: E402
+    _houder = _QW()
+    _houder.resize(1400, 900)
+    _houder.show()
+
+    def _breedte(w, breed: int, hoog: int | None = None) -> None:
+        w.resize(breed, hoog if hoog is not None else max(w.height(), w.minimumSizeHint().height()))
+        app.processEvents()
+
+    # 1: a row with three bars that is too narrow even for one line of bars under the name stacks them, one per line.
+    _rij3 = _kit.MetricRow(None, "Bugie (you)", "bugie · 40 processes", letter="B", naam_breedte=220,
+                           meters=[("Processor", "processor", 52), ("Memory", "geheugen", 76), ("Disk", "schijf", 80)])
+    _rij3.setParent(_houder)
+    _rij3.meters.zet_meter(1, 0.5, "16.0 GB")
+    _rij3.show()
+    _breedte(_rij3, 1200, 60)
+    _breed3 = (_rij3.wrapped, _rij3.meters.stacked)
+    _breedte(_rij3, _rij3._wrapped_width() + 10, 120)
+    _half3 = (_rij3.wrapped, _rij3.meters.stacked)
+    _breedte(_rij3, _rij3._wrapped_width() - 20, 200)
+    _smal3 = (_rij3.wrapped, _rij3.meters.stacked)
+    _min3 = _rij3.minimumSizeHint().width()
+    _breedte(_rij3, _min3, 200)
+    _rij3.layout().activate()
+    _passen3 = all(g.width() >= g.sizeHint().width() and g.geometry().right() <= _rij3.meters.width()
+                   for g in _rij3.meters.getallen) and _rij3.meters.geometry().right() <= _rij3.width()
+    _breedte(_rij3, 1200, 60)
+    klopt(_breed3 == (False, False) and _half3 == (True, False) and _smal3 == (True, True) and _passen3
+          and _min3 < _rij3._wrapped_width(stacked=False) and (_rij3.wrapped, _rij3.meters.stacked) == (False, False),
+          f"MetricRow: next to the name, under it, and too narrow for a line of bars one per line, nothing cut off "
+          f"({_breed3} -> {_half3} -> {_smal3}, min {_min3} px); wide again, back next to the name")
+    # 2: a Performance panel puts fewer small cards in a row, and one fact per line, in a narrow window.
+    _cpu2 = _tp.CpuPanel()
+    _cpu2.setParent(_houder)
+    for _i, (_s, _n) in enumerate((("a", "Utilization"), ("b", "Speed"), ("c", "Processes"), ("d", "Threads"),
+                                    ("e", "Handles"), ("f", "Temperature"))):
+        _cpu2.getal(_s, _n, f"{_i * 1234} units")
+    for _s, _n, _w in (("m", "Model", "Intel Core i5-1235U"), ("k", "Cores", "10"), ("l", "Logical processors", "12"),
+                       ("v", "Virtualisation", "Enabled")):
+        _cpu2.feit(_s, _n, _w)
+    _cpu2.show()
+    _breedte(_cpu2, 1100)
+    _veel = (_cpu2.kolommen, _cpu2.paren)
+    _smal_p = _cpu2.minimumSizeHint().width()
+    _breedte(_cpu2, _smal_p)
+    _weinig = (_cpu2.kolommen, _cpu2.paren)
+    _cpu2.layout().activate()
+    _geknipt_p = [k.waarde.text() for k in _cpu2._getal.values() if k.waarde.width() < k.waarde.sizeHint().width()]
+    klopt(_veel == (3, 2) and _weinig[0] < 3 and _weinig[1] == 1 and not _geknipt_p,
+          f"Performance: three small cards and two facts side by side when there is room, fewer in a narrow panel, "
+          f"nothing cut off ({_veel} -> {_weinig}, min {_smal_p} px)")
+    # The scale of a big card's line goes on its own line when the card is too narrow for both.
+    _leg = _tp.LegendRow(tb.label("Last 60 seconds", "klein", wrap=False))
+    _leg.setParent(_houder)
+    _leg.links_lay.insertWidget(0, _tp.stip_legenda([("Received", _QColorT("#2a9d55")), ("Sent", _QColorT("#999"))]))
+    _leg.show()
+    _breedte(_leg, _leg.together_width() + 40)
+    _samen = _leg.apart
+    _breedte(_leg, _leg.minimumSizeHint().width())
+    klopt(_samen is False and _leg.apart is True and _leg.minimumSizeHint().width() < _leg.together_width(),
+          "Performance: the scale ('Last 60 seconds') moves under the legend when there is no room next to it")
+    # 3: a toolbar too narrow for one line puts its buttons on a second line instead of squeezing the search field.
+    _balk = _kit.ListToolbar("Zoeken", naam="Zoek een dienst", filters=[tb.label("Alle · Computer · Van jou", "")])
+    _balk.setParent(_houder)
+    for _tekst, _ic in (("Starten", "afspelen"), ("Stoppen", "pauze"), ("Opnieuw starten", "verversen")):
+        _balk.knop(_tekst, _ic)
+    _balk.knop("Vernieuwen")
+    _balk.show()
+    _breedte(_balk, _balk.one_line_width() + 20)
+    _een = _balk.two_lines
+    _breedte(_balk, _balk.one_line_width() - 40)
+    _balk.layout().activate()
+    _zoek_breed = _balk.zoek.width()
+    _knop_smal = [k.text() for k in _balk.knoppen if k.width() < k.sizeHint().width()]
+    klopt(_een is False and _balk.two_lines is True and _zoek_breed >= _px(_kit.ListToolbar.SEARCH_MIN)
+          and not _knop_smal and _balk.minimumSizeHint().width() < _balk.one_line_width(),
+          f"List toolbar: too narrow for one line, the buttons go to a second line (search field {_zoek_breed} px, "
+          f"cut off: {_knop_smal})")
+    _houder.close()
+    _houder.deleteLater()
+    app.processEvents()
+    venster.ga_naar("programmas")
+    venster.ga_naar("services")
+    app.processEvents()
+    # Defect 4: a service without a description has no stray separator in front of 'Part of BugOS'.
+    _naam_kolom = venster.diensten_model.kolommen[0]
+    _sub_d = _naam_kolom.sub(bt.Service("dbus.service", "", active="active", sub="running", protected=True))
+    _sub_beide = _naam_kolom.sub(bt.Service("cups.service", "CUPS Scheduler", protected=True))
+    _sub_eigen = _naam_kolom.sub(bt.Service("syncthing.service", "Syncthing", user=True))
+    klopt(_sub_d == "Hoort bij BugOS" and _sub_beide == "CUPS Scheduler · Hoort bij BugOS" and _sub_eigen == "Syncthing",
+          f"Services: no stray ' · ' in front when a service has no description ({_sub_d!r}, {_sub_beide!r})")
+    # Defect 5: the whole computer's processor is one number on every page (whole percents), also under 10 %.
+    venster.ga_naar("programmas")
+    venster.nieuwe_meting(dict(m, processor=7.7))
+    _held_cpu = venster.held.procent.text()
+    venster.ga_naar("processes")
+    venster.nieuwe_meting(dict(m, processor=7.7))
+    _proc_cpu = venster.processes_totals["processor"].waarde.text()
+    venster.ga_naar("performance")
+    venster.nieuwe_meting(dict(m, processor=7.7))
+    _perf_cpu = venster.perf.cpu.held.getal.text() + venster.perf.cpu.held.teken.text()
+    klopt(_held_cpu + "%" == _proc_cpu == _perf_cpu == "8%",
+          f"the whole computer's processor reads the same on Overview, Processes and Performance "
+          f"({_held_cpu!r}, {_proc_cpu!r}, {_perf_cpu!r})")
+    venster.ga_naar("services")   # (where the checks below expect to start from)
     venster.hide()
     app.processEvents()
 
