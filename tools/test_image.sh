@@ -149,16 +149,18 @@ klopt '[ -f /usr/share/plasma/shells/org.bugos.schil/contents/lockscreen/LockScr
 # The lock screen uses QtQuick.Shapes (icons) and QtQuick.Effects (blurred wallpaper, round picture).
 klopt 'ls /usr/lib*/qt6/qml/QtQuick/Shapes/qmldir /usr/lib*/qt6/qml/QtQuick/Effects/qmldir >/dev/null 2>&1' \
     "lock screen: the Qt modules for its icons and blurred wallpaper are installed"
-# Title bars: BugOS's own (Aurorae theme) when the plugin is there; otherwise Breeze stays (never the broken fallback).
+# Title bars: BugOS's own KWin decoration (org.bugos.decoration, decoration/), which loads in this image; the Aurorae
+# themes stay installed as a fallback that people can pick.
+klopt 'p="$(ls /usr/lib*/qt6/plugins/org.kde.kdecoration3/org.bugos.decoration.so 2>/dev/null | head -1)" && [ -n "$p" ] &&
+    ! LC_ALL=C ldd -r "$p" 2>&1 | grep -qE "undefined symbol|not found"' \
+    "title bar: BugOS's own decoration is installed and every symbol it needs is in the image"
+klopt '[ "$(kreadconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key library)" = org.bugos.decoration ] &&
+    [ -z "$(kreadconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key theme)" ]' \
+    "title bar: KWin uses BugOS's own title bar"
+klopt '[ -f /usr/share/bugos/own-title-bar ]' "title bar: the list of apps that draw their own bar is there"
 klopt '[ -f /usr/share/aurorae/themes/BugOS/BugOSrc ] && [ -f /usr/share/aurorae/themes/BugOSDark/BugOSDarkrc ] &&
     [ -f /usr/share/aurorae/themes/BugOS/close.svg ] && [ -f /usr/share/aurorae/themes/BugOSDark/decoration.svg ]' \
-    "title bar: the BugOS title bars (light and dark) are installed"
-klopt 'ls /usr/lib*/qt6/plugins/org.kde.kdecoration3/org.kde.kwin.aurorae.so >/dev/null 2>&1 &&
-    [ "$(kreadconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key library)" = org.kde.kwin.aurorae ] &&
-    [ "$(kreadconfig6 --file /etc/xdg/kwinrc --group org.kde.kdecoration2 --key theme)" = __aurorae__svg__BugOS ]' \
-    "title bar: KWin uses the BugOS title bar (the Aurorae plugin is there)"
-klopt 'ls /usr/lib*/qt6/qml/org/kde/kwin/decoration/qmldir >/dev/null 2>&1 && [ -f /usr/share/kwin/aurorae/aurorae.qml ]' \
-    "title bar: the Aurorae parts it needs (decoration QML) are installed"
+    "title bar: the Aurorae fallback (BugOS light and dark) is installed"
 # Alt+Tab: the BugOS window switcher.
 klopt '[ -f /usr/share/kwin/tabbox/bugos/contents/ui/main.qml ] &&
     [ "$(kreadconfig6 --file /etc/xdg/kwinrc --group TabBox --key LayoutName)" = bugos ]' \

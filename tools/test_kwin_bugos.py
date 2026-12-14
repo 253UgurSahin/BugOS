@@ -150,12 +150,23 @@ def test_kwinrc() -> dict[str, dict[str, str]]:
     klopt(ok, f"kwinrc: [Effect-scale] kort en zacht (Duration {schaal.get('Duration')}, InScale {schaal.get('InScale')})")
     klopt(g.get("Effect-overview", {}).get("BorderActivate") == "9", "kwinrc: geen hete hoek linksboven (BorderActivate=9)")
     deco = g.get("org.kde.kdecoration2", {})
-    klopt(deco == {"library": "org.kde.kwin.aurorae", "theme": "__aurorae__svg__BugOS", "ButtonsOnLeft": "M",
-                   "ButtonsOnRight": "IAX", "CloseOnDoubleClickOnMenu": "false", "BorderSize": "None",
-                   "BorderSizeAuto": "false"}
-          and (SYSTEM / "usr/share/aurorae/themes/BugOS/BugOSrc").is_file(),
-          f"kwinrc: the BugOS title bar (Aurorae theme BugOS, the app icon on the left (M), buttons on the right IAX, "
-          f"a click on the icon opens the window menu, no border) {deco}")
+    klopt(deco == {"library": "org.bugos.decoration", "ButtonsOnLeft": "M", "ButtonsOnRight": "IAX",
+                   "CloseOnDoubleClickOnMenu": "false", "BorderSize": "None", "BorderSizeAuto": "false"}
+          and (ROOT / "decoration/CMakeLists.txt").is_file(),
+          f"kwinrc: BugOS's own title bar (org.bugos.decoration, no theme key: it follows the colour scheme), the app "
+          f"icon on the left (M), buttons on the right IAX, a click on the icon opens the window menu, no border {deco}")
+    # The apps that draw their own title bar: KWin's decoration gives them none (decoration/src/ownbar.cpp). Every
+    # app id on the list must be a BugOS app with a .desktop file, or a typo would silently keep a double bar.
+    eigen = SYSTEM / "usr/share/bugos/own-title-bar"
+    ids = []
+    if eigen.is_file():
+        for regel in eigen.read_text(encoding="utf-8").splitlines():
+            regel = regel.split("#", 1)[0].strip()
+            if regel:
+                ids.append(regel.removesuffix(".desktop"))
+    onbekend = [i for i in ids if " " in i or not (SYSTEM / "usr/share/applications" / f"{i}.desktop").is_file()]
+    klopt(eigen.is_file() and not onbekend,
+          f"own-title-bar: the list exists and every app id on it has a .desktop file ({len(ids)} apps, unknown {onbekend})")
     # Plasma writes the look-and-feel defaults into ~/.config/kdedefaults at every login, and that folder comes BEFORE
     # /etc/xdg. So the look-and-feel package must say the same, or Breeze wins (2026-12: the installed 2026.12.08
     # still had KDE's title bar).

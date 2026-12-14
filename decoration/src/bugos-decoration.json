@@ -1,0 +1,15 @@
+{
+    "KPlugin": {
+        "Description": "The BugOS window title bar: one 38 px bar in the window colour, the app icon and title on the left, minimize, maximize and close on the right",
+        "EnabledByDefault": true,
+        "Name": "BugOS"
+    },
+    "org.kde.kdecoration3": {
+        "blur": false,
+        "recommendedBorderSize": "None",
+        "styles": [
+            "shadow",
+            "titled"
+        ]
+    }
+}

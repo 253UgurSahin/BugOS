@@ -19,7 +19,9 @@
 #     BugOS-laag bugos.css (alleen vormen en het rood) uit /usr/share/bugos/gtk
 #   - Flatpak-apps: dezelfde bestanden, alleen lezen (en bugos-flatpak-style zet de stijl erbij)
 #   - de Terminal: het profiel "BugOS" of "BugOSDark"
-#   - the window title bars: the Aurorae theme "BugOS" or "BugOSDark" (set_title_bar)
+#   - the window title bars: BugOS's own decoration (org.bugos.decoration) follows the colour scheme by itself;
+#     decoration_once moves accounts that still have the old Aurorae title bar over to it once, and for someone
+#     who picks the Aurorae theme "BugOS" again, set_title_bar keeps it in step with light, dark and black
 #   - true black (OLED): the same parts in the variant BugOSBlack (colour scheme, Kvantum, title bar, Terminal,
 #     Windows programs), used instead of BugOSDark when ~/.config/bugos/zwart exists (Settings > Appearance)
 # Wat iemand zelf anders koos, laten we staan.
@@ -217,9 +219,10 @@ terminal_zet() {
     esac
 }
 
-# The window title bar: the BugOS one in the light or dark version (its text colour is fixed per version, so it is
-# two themes: tools/aurorae/make.py). Only when a BugOS title bar is in use: someone who picked another title bar in
-# the KDE settings keeps it. KWin redraws the title bars when it is told to reconfigure.
+# The Aurorae version of the BugOS title bar (the default before org.bugos.decoration, still installed as a fallback)
+# in the light, dark or black version (its colours are fixed per version: tools/aurorae/make.py). Only when that
+# Aurorae title bar is in use: BugOS's own decoration follows the colour scheme by itself, and someone who picked
+# another title bar in the KDE settings keeps it. KWin redraws the title bars when it is told to reconfigure.
 set_title_bar() {
     local library theme wanted=__aurorae__svg__BugOS themes="${BUGOS_AURORAE_THEMES:-/usr/share/aurorae/themes}"
     [ "$1" = donker ] && wanted=__aurorae__svg__BugOSDark
@@ -251,6 +254,36 @@ set_title_bar() {
     timeout 5 gdbus call --session --dest org.kde.KWin --object-path /KWin \
         --method org.kde.KWin.reconfigure >/dev/null 2>&1 || true
     gdbus emit --session --object-path /KWin --signal org.kde.KWin.reloadConfig >/dev/null 2>&1 || true
+}
+
+# BugOS's own title bar (org.bugos.decoration, the default in /etc/xdg/kwinrc since December 2026) once for accounts
+# that still have the old BugOS Aurorae title bar in their own kwinrc: Plasma writes the library and theme there, and
+# that would win over the new default forever. Only that exact old BugOS title bar, only once, and only when the new
+# one is really installed: a title bar someone picks later (Breeze, or Aurorae BugOS again) stays.
+decoration_once() {
+    local marker="$BUGOS_CONFIG/decoration-1" library theme plugin="${BUGOS_DECORATION_PLUGIN:-}"
+    [ -f "$marker" ] && return 0
+    if [ -z "$plugin" ]; then
+        for plugin in /usr/lib64/qt6/plugins /usr/lib/qt6/plugins; do
+            plugin="$plugin/org.kde.kdecoration3/org.bugos.decoration.so"
+            [ -f "$plugin" ] && break
+        done
+    fi
+    [ -f "$plugin" ] || return 0
+    library="$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key library 2>/dev/null)"
+    theme="$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme 2>/dev/null)"
+    case "$library:$theme" in
+    org.kde.kwin.aurorae:__aurorae__svg__BugOS* | org.kde.kwin.aurorae.v2:__aurorae__svg__BugOS*)
+        # Remove the user's own keys: then the default of /etc/xdg/kwinrc (org.bugos.decoration) counts again.
+        kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key library --delete 2>/dev/null || return 0
+        kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme --delete 2>/dev/null || return 0
+        logger -t bugos-theme "title bar: $library $theme -> org.bugos.decoration" 2>/dev/null || true
+        timeout 5 gdbus call --session --dest org.kde.KWin --object-path /KWin \
+            --method org.kde.KWin.reconfigure >/dev/null 2>&1 || true
+        gdbus emit --session --object-path /KWin --signal org.kde.KWin.reloadConfig >/dev/null 2>&1 || true
+        ;;
+    esac
+    mkdir -p "$BUGOS_CONFIG" && touch "$marker"
 }
 
 # Windows-programma's (Wine) krijgen de nieuwe kleuren ook, niet pas als je een .exe via BugOS opent (U132).
@@ -472,7 +505,9 @@ inloggen)
     slot_pakken
     oude_namen
     terminal_zet "$(variant)"
-    # The title bar that goes with light or dark (also after an update that brought the BugOS title bar).
+    # BugOS's own title bar for accounts that still had the old one (once), then, for whoever uses the Aurorae
+    # BugOS title bar, the version that goes with light or dark.
+    decoration_once
     set_title_bar "$(variant)"
     # Wie al donker had met de oude naam "kvantum": nu "kvantum-dark", anders verandert de naam bij de volgende
     # wissel naar licht niet en blijven open programma's donker (A-01). Zelf gekozen stijlen blijven staan.

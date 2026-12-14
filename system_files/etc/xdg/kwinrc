@@ -14,13 +14,15 @@
 # volgorde, en dan faalt tools/test_image.sh (1b: 'alles uit system_files staat er ongeschonden in'). Verander het
 # hier. tools/test_kwin_bugos.py kijkt bij elke controle of de sleutels hieronder kloppen.
 
-# =================================================================== de vensterbalk (titelbalk)
-# The title bar is BugOS's own: an Aurorae theme (tools/aurorae/make.py, /usr/share/aurorae/themes/BugOS and BugOSDark):
-# the colour of the window with no line under the bar, rounded top corners, a soft shadow, BugOS line icons as
-# buttons with red behind "close" on hover, and the title on the left. bugos-theme licht|donker switches between
-# BugOS (light) and BugOSDark (dark), only while a BugOS title bar is in use. The plugin comes from the package
-# 'aurorae' (packages.txt); build_files/style.sh stops the build if the plugin or the theme is missing, because KWin
-# would then show a broken fallback.
+# =================================================================== the title bar
+# The title bar is BugOS's own KWin decoration, org.bugos.decoration (decoration/ in the repository, built in the
+# 'decoration' stage of the Containerfile): the 38 px bar of the design canvas (step 2) in the colour of the window,
+# the app icon and the title on the left, minimize, maximize and close on the right (32 x 26, line glyphs, grey on
+# hover, red behind close), a 1 px line under the bar, 10 px round corners, a 1 px outline and a soft shadow (none in
+# true black). The colours follow the colour scheme (light, dark, true black) the moment it changes, so there is no
+# theme key. Apps on /usr/share/bugos/own-title-bar draw that bar themselves and only get the corners, outline,
+# shadow and resize edge. build_files/style.sh stops the build if the plugin is missing or cannot load, because KWin
+# would then show a broken fallback. Aurorae (tools/aurorae) stays installed as a fallback that people can pick.
 #  - buttons on the right, in the order of Windows: minimize (I), maximize (A) and close (X);
 #  - on the left the app's icon (M, KWin's "menu" button), like Windows 11: it says which app the window belongs to,
 #    so BugOS's own apps do not repeat their name in the title. KWin takes the icon from the .desktop file whose name
@@ -32,8 +34,7 @@
 #  - no thick border around the window (BorderSize=None): you resize at the invisible edge, like Windows 11.
 # Breeze (picked in the KDE settings) keeps the BugOS look as well: see breezerc in build_files/style.sh.
 [org.kde.kdecoration2]
-library=org.kde.kwin.aurorae
-theme=__aurorae__svg__BugOS
+library=org.bugos.decoration
 ButtonsOnLeft=M
 ButtonsOnRight=IAX
 CloseOnDoubleClickOnMenu=false
