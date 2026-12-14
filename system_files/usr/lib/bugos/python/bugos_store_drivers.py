@@ -141,6 +141,7 @@ class DetailsVenster(QDialog):
     def __init__(self, ouder: QWidget | None, titel: str, lines: list[tuple[str, str]], uitleg: str = "",
                  chip: Chip | None = None):
         super().__init__(ouder)
+        self.setWindowModality(Qt.WindowModality.WindowModal)   # as open() shows it; said here for KWin's bar
         from bugos_shell import als_dialoog
         als_dialoog(self)
         self.setObjectName("driver_details")

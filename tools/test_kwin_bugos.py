@@ -234,8 +234,17 @@ def windows_without_own_bar(files: list[Path]) -> list[str]:
         return depth < 10 and name in classes and any(is_dialog(b, depth + 1) for b in classes[name][0])
 
     own = re.compile(r"setModal\(\s*True\s*\)|setWindowModality\(|\bTitleBar\(")
+
+    def says_so(name: str, depth: int = 0) -> bool:
+        """The class, or a class it inherits from (its __init__ runs through super()), makes itself modal or draws
+        a TitleBar: ClashDialog(VraagDialoog) is modal because VraagDialoog is."""
+        if name not in classes or depth > 10:
+            return False
+        bases, source, _module = classes[name]
+        return bool(own.search(source)) or any(says_so(b, depth + 1) for b in bases)
+
     return sorted(f"{module}:{name}" for name, (bases, source, module) in classes.items()
-                  if any(is_dialog(b) for b in bases) and not own.search(source))
+                  if any(is_dialog(b) for b in bases) and not says_so(name))
 
 
 def test_own_title_bar_contract(ids: list[str]) -> None:
@@ -247,10 +256,21 @@ def test_own_title_bar_contract(ids: list[str]) -> None:
         klopt(bool(files) and not loose,
               f"own-title-bar: {app_id}: every dialog window is modal or draws its own TitleBar, or it would have no "
               f"title bar and no close button ({len(files)} files; without: {loose[:4]})")
-    # The check itself finds such a window: Task Manager's Properties window (opened with show(), not modal).
-    loose = windows_without_own_bar(app_modules("bugos-task-manager"))
-    klopt(any(w.endswith(":ProcessProperties") for w in loose),
-          f"own-title-bar: the contract check finds a non-modal window without its own bar (Task Manager: {loose[:3]})")
+    # The check itself finds such a window, also through a base class, and accepts every way to say it.
+    with tempfile.TemporaryDirectory() as tmp:
+        sample = Path(tmp) / "sample.py"
+        sample.write_text(
+            "class Loose(QDialog):\n    def __init__(self):\n        super().__init__()\n\n"
+            "class LooseToo(Loose):\n    pass\n\n"
+            "class Modal(QDialog):\n    def __init__(self):\n        super().__init__()\n        self.setModal(True)\n\n"
+            "class ModalToo(Modal):\n    pass\n\n"
+            "class Own(QDialog):\n    def __init__(self):\n        super().__init__()\n        TitleBar(self)\n\n"
+            "class WindowModal(QtWidgets.QDialog):\n    def __init__(self):\n        super().__init__()\n"
+            "        self.setWindowModality(Qt.WindowModality.WindowModal)\n", encoding="utf-8")
+        loose = windows_without_own_bar([sample])
+    klopt(loose == ["sample.py:Loose", "sample.py:LooseToo"],
+          f"own-title-bar: the contract check finds a non-modal dialog without its own bar, also a subclass of one, "
+          f"and accepts setModal, setWindowModality, a TitleBar and a modal base class ({loose})")
 
 
 def test_bouw_schrijft_niet_in_kwinrc() -> None:

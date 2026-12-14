@@ -288,6 +288,7 @@ class PrinterInstellingen(QDialog):
 
     def __init__(self, ouder: QWidget, p: bi.Printer, beheerder: bool):
         super().__init__(ouder)
+        self.setModal(True)   # shown with exec(); said here too, for KWin's bar (own-title-bar, test_kwin_bugos)
         self.p, self.beheerder = p, beheerder
         self.uitkomst = ""
         self.laden, self.bezig = True, False   # bezig: aan het bewaren
@@ -471,6 +472,7 @@ class PrinterToevoegen(QDialog):
 
     def __init__(self, ouder: QWidget, beheerder: bool):
         super().__init__(ouder)
+        self.setModal(True)   # shown with exec(); said here too, for KWin's bar (own-title-bar, test_kwin_bugos)
         self.beheerder = beheerder
         self.bezig = False
         self.toegevoegd: tuple[str, str] | None = None

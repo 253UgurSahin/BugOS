@@ -78,6 +78,11 @@ class KiesVenster(QDialog):
 
     def __init__(self, ouder: QWidget | None, o: Opdracht):
         super().__init__(ouder)
+        if ouder is not None:
+            # Inside an app (kies(), shown with exec()): modal to its window, so KWin keeps its bar for it even when
+            # the app draws its own (own-title-bar). The file-chooser portal shows it without a parent, as its own
+            # window.
+            self.setWindowModality(Qt.WindowModality.WindowModal)
         als_dialoog(self)    # een dialoog: in de titelbalk alleen het kruisje (C-07) ...
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)   # ... maar groot maken mag (grote mappen)
         self.setObjectName("venster")

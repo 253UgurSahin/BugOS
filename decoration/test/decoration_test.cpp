@@ -42,7 +42,7 @@ QImage bar(const Tokens::ColourSet &set, qreal scale, bool active, int hovered =
     look.caption = QStringLiteral("Downloads");
     look.titleRect = l.titleRect;
     QFont font(QStringLiteral("Inter"));
-    font.setPointSizeF(10);
+    font.setPointSizeF(Tokens::TitleFontPoints);   // the default [WM] activeFont (build_files/style.sh)
     font.setWeight(QFont::Medium);
     const Tokens::Glyph *glyphs[] = {&Tokens::GlyphMinimize, &Tokens::GlyphMaximize, &Tokens::GlyphClose};
     for (int i = 0; i < 3; ++i) {
@@ -294,12 +294,14 @@ private Q_SLOTS:
     {
         QImage img(10, 10, QImage::Format_ARGB32_Premultiplied);
         QFont wm(QStringLiteral("Inter"));
-        wm.setPointSizeF(10);
+        // The default [WM] activeFont (build_files/style.sh, 9.375 pt) gives the title of the design, 12.5 px; Large
+        // letters (bugos_config_zien: 1.2 times, 11.25 pt) give 15 px.
+        wm.setPointSizeF(Tokens::TitleFontPoints);
         wm.setWeight(QFont::Medium);
         const QFont f = titleFont(wm, &img);
         QCOMPARE(f.pointSizeF() * img.logicalDpiY() / 72.0, Tokens::TitlePx);
         QCOMPARE(f.weight(), QFont::Medium);
-        wm.setPointSizeF(12);
+        wm.setPointSizeF(Tokens::TitleFontPoints * 1.2);
         QCOMPARE(titleFont(wm, &img).pointSizeF() * img.logicalDpiY() / 72.0, 15.0);
     }
 

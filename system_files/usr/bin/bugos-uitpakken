@@ -1245,6 +1245,7 @@ class PackDialog(QDialog):
 
     def __init__(self, ouder: QWidget | None, bronnen: list[Path], fmt: str = "zip"):
         super().__init__(ouder)
+        self.setModal(True)   # shown with exec(); said here too, for KWin's bar (own-title-bar, test_kwin_bugos)
         als_dialoog(self)
         self.bronnen = bronnen
         self.setWindowTitle(t("Inpakken", "Compress"))

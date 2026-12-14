@@ -87,6 +87,7 @@ class ZakelijkDialoog(QDialog):
     def __init__(self, ouder: QWidget, naam: str = "", profiel: bi.ZakelijkProfiel | None = None,
                  fout: tuple[str, str, str] | None = None, verborgen: bool = False):
         super().__init__(ouder)
+        self.setWindowModality(Qt.WindowModality.WindowModal)   # as open() shows it; said here for KWin's bar
         self.naam = naam
         self.bewerkbaar = not naam
         p = profiel or bi.ZakelijkProfiel(naam, verborgen=verborgen)
@@ -526,6 +527,7 @@ class OpgeslagenDialoog(QDialog):
 
     def __init__(self, ouder: QWidget):
         super().__init__(ouder)
+        self.setWindowModality(Qt.WindowModality.WindowModal)   # as open() shows it; said here for KWin's bar
         self.setWindowTitle(t("Opgeslagen netwerken", "Saved networks"))
         self.setMinimumWidth(480)
         self.veranderd = False
@@ -1311,6 +1313,7 @@ class KoppelDialoog(QDialog):
 
     def __init__(self, ouder: QWidget, koppelaar):
         super().__init__(ouder)
+        self.setWindowModality(Qt.WindowModality.WindowModal)   # as open() shows it; said here for KWin's bar
         self.koppelaar = koppelaar
         koppelaar.setParent(self)
         self.staat = "lijst"

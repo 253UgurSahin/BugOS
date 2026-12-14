@@ -279,7 +279,9 @@ class SearchPill(TitleSearch):
         self.thema_veranderd()
 
     @staticmethod
-    def field_colour() -> str:
+    def field_colour(w: QWidget | None = None) -> str:
+        """The pill's surface: always vlak (TitleSearch passes the widget for a bar with its own palette)."""
+        del w
         return K["vlak"]
 
     def thema_veranderd(self) -> None:

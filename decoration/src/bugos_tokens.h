@@ -20,7 +20,7 @@ constexpr double WindowRadius = 10.0;
 constexpr double Outline = 1.0;
 constexpr int TitleWeight = 500;
 // The point size of the default [WM] activeFont (build_files/style.sh): at this size the title is TitlePx.
-constexpr double TitleFontPoints = 10.0;
+constexpr double TitleFontPoints = 9.375;
 constexpr bool Hairline = true;
 constexpr double InactiveShadow = 0.6;
 
@@ -108,6 +108,37 @@ inline constexpr Step GlyphBackSteps[] = {
     {Op::Line, {15.0f, 18.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
 };
 inline constexpr Glyph GlyphBack = {GlyphBackSteps, 3};
+// forward: <path d="M9 6l6 6-6 6"/>
+inline constexpr Step GlyphForwardSteps[] = {
+    {Op::Move, {9.0f, 6.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
+    {Op::Line, {15.0f, 12.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
+    {Op::Line, {9.0f, 18.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
+};
+inline constexpr Glyph GlyphForward = {GlyphForwardSteps, 3};
+// search: <circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>
+inline constexpr Step GlyphSearchSteps[] = {
+    {Op::RoundRect, {5.0f, 5.0f, 12.0f, 12.0f, 6.0f, 0.0f}},
+    {Op::Move, {20.0f, 20.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
+    {Op::Line, {15.5f, 15.5f, 0.0f, 0.0f, 0.0f, 0.0f}},
+};
+inline constexpr Glyph GlyphSearch = {GlyphSearchSteps, 3};
+// plus: <path d="M12 5v14M5 12h14"/>
+inline constexpr Step GlyphPlusSteps[] = {
+    {Op::Move, {12.0f, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
+    {Op::Line, {12.0f, 19.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
+    {Op::Move, {5.0f, 12.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
+    {Op::Line, {19.0f, 12.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
+};
+inline constexpr Glyph GlyphPlus = {GlyphPlusSteps, 4};
+// info: <circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>
+inline constexpr Step GlyphInfoSteps[] = {
+    {Op::RoundRect, {3.0f, 3.0f, 18.0f, 18.0f, 9.0f, 0.0f}},
+    {Op::Move, {12.0f, 11.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
+    {Op::Line, {12.0f, 16.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
+    {Op::Move, {12.0f, 8.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
+    {Op::Line, {12.01f, 8.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
+};
+inline constexpr Glyph GlyphInfo = {GlyphInfoSteps, 5};
 // on_all_desktops: <path d="M9 3.5h6M10 3.5v5l-3 4h10l-3-4v-5M12 12.5v8"/>
 inline constexpr Step GlyphOnAllDesktopsSteps[] = {
     {Op::Move, {9.0f, 3.5f, 0.0f, 0.0f, 0.0f, 0.0f}},

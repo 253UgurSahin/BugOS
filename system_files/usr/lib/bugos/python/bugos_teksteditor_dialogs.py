@@ -53,6 +53,7 @@ class FontDialog(QDialog):
 
     def __init__(self, parent: QWidget | None, family: str, style: str, size_pt: int, default_family: str):
         super().__init__(parent)
+        self.setModal(True)   # shown with exec(); said here too, for KWin's bar (own-title-bar, test_kwin_bugos)
         als_dialoog(self)
         self.setObjectName("fontdialog")
         self.setWindowTitle(t("Lettertype", "Font"))
@@ -176,6 +177,7 @@ class SettingsDialog(QDialog):
 
     def __init__(self, parent: QWidget | None, settings: dict, font_label: str, on_change, on_font, on_theme):
         super().__init__(parent)
+        self.setModal(True)   # shown with exec(); said here too, for KWin's bar (own-title-bar, test_kwin_bugos)
         als_dialoog(self)
         self.setObjectName("settingsdialog")
         self.setWindowTitle(t("Instellingen", "Settings"))

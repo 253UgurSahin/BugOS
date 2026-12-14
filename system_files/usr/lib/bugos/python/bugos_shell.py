@@ -742,6 +742,7 @@ class VraagDialoog(QDialog):
     def __init__(self, ouder: QWidget | None, titel_tekst: str, tekst: str, ja: str, nee: str = "",
                  veld: bool = False, waarde: str = "", wachtwoord: bool = False, enter_is_nee: bool = False):
         super().__init__(ouder)
+        self.setModal(True)   # shown with exec(); said here too, for KWin's bar (own-title-bar, test_kwin_bugos)
         als_dialoog(self)   # alleen een kruisje in de titelbalk (C-07)
         self.setWindowTitle(titel_tekst)
         breed = schermmaat((bugos_ui.px(440), 0))[0][0]   # op een smal scherm (150 %) niet breder dan het scherm

@@ -574,6 +574,7 @@ class KiesDialoog(QDialog):
         """zoekwoorden: een functie waarde -> extra tekst waarop je die keuze ook vindt (bijv. de Engelse naam van een
         stad naast de Nederlandse, B-17)."""
         super().__init__(ouder)
+        self.setModal(True)   # shown with exec(); said here too, for KWin's bar (own-title-bar, test_kwin_bugos)
         self.setWindowTitle(titel_tekst)
         self.setMinimumWidth(460)
         self.gekozen = huidig
@@ -653,6 +654,7 @@ class WachtwoordDialoog(QDialog):
 
     def __init__(self, ouder: QWidget, huidig: bool = False):
         super().__init__(ouder)
+        self.setModal(True)   # shown with exec(); said here too, for KWin's bar (own-title-bar, test_kwin_bugos)
         self.setWindowTitle(t("Nieuw wachtwoord", "New password"))
         self.setMinimumWidth(520)
         lay = QVBoxLayout(self)

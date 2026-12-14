@@ -68,6 +68,7 @@ def printer_state(p) -> str:
 class PrintDialog(QDialog):
     def __init__(self, request: dict | None = None, parent: QWidget | None = None, printers_fn=None, options_fn=None):
         super().__init__(parent)
+        self.setModal(True)   # shown with exec(); said here too, for KWin's bar (own-title-bar, test_kwin_bugos)
         self.req = bp.clean_request(request or {})
         self.printers_fn = printers_fn or _printers
         self.options_fn = options_fn or _options

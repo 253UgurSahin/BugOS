@@ -90,6 +90,7 @@ class KlokDialoog(QDialog):
 
     def __init__(self, ouder: QWidget):
         super().__init__(ouder)
+        self.setModal(True)   # shown with exec(); said here too, for KWin's bar (own-title-bar, test_kwin_bugos)
         self.setWindowTitle(t("Klok zelf instellen", "Set the clock yourself"))
         self.setMinimumWidth(420)
         lay = QVBoxLayout(self)
@@ -483,6 +484,7 @@ class PersoonDialoog(QDialog):
 
     def __init__(self, ouder: QWidget, volledig: str = "", inlog: str = ""):
         super().__init__(ouder)
+        self.setModal(True)   # shown with exec(); said here too, for KWin's bar (own-title-bar, test_kwin_bugos)
         self.setWindowTitle(t("Iemand toevoegen", "Add someone"))
         self.setMinimumWidth(520)
         lay = QVBoxLayout(self)

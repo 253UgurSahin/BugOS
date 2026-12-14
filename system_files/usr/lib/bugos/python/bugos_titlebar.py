@@ -1559,12 +1559,15 @@ class TitleBar(QWidget):
                 links_b = zijde - self.pad_left
         else:
             self.centre_zone.setGeometry(0, 0, 0, h)
-            # Nothing in the middle: the left zone (tabs, Files' path, or a long title as in the Videos overlay) gets
-            # everything up to 12 px before the right zone, and no more than it needs; a TitleLabel cuts its text off
-            # with '…'.
-            links_b = b - rechts - gap - self.pad_left
-            if self.tabs is None and not self.left_fill:
-                links_b = min(links_b, zijde - self.pad_left)
+            # Nothing in the middle: the left zone (tabs, or a long title as in the Videos overlay) gets everything up
+            # to 12 px before the right zone, and no more than it needs; a TitleLabel cuts its text off with '…'. A
+            # filling widget (add_left(fill=True): Characters' search pill) reaches up to 8 px before the right zone.
+            if self.left_fill:
+                links_b = b - zijde - px(8) - self.pad_left
+            else:
+                links_b = b - rechts - gap - self.pad_left
+                if self.tabs is None:
+                    links_b = min(links_b, zijde - self.pad_left)
         self.left_zone.setGeometry(self.pad_left, 0, max(0, links_b), h)
         rx = max(0, b - (zijde if midden else rechts))
         self.right_zone.setGeometry(rx, 0, max(0, b - self.pad_right - rx), h)

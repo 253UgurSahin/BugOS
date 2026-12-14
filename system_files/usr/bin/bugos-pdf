@@ -635,6 +635,7 @@ class HandtekeningDialoog(QDialog):
 
     def __init__(self, ouder: QWidget | None, onthouden: bool = True):
         super().__init__(ouder)
+        self.setModal(True)   # shown with exec(); said here too, for KWin's bar (own-title-bar, test_kwin_bugos)
         als_dialoog(self)
         self.setWindowTitle(t("Je handtekening", "Your signature"))
         lay = QVBoxLayout(self)
@@ -675,6 +676,7 @@ class OpslaanDialoog(QDialog):
 
     def __init__(self, ouder: QWidget | None, vast: bool):
         super().__init__(ouder)
+        self.setModal(True)   # shown with exec(); said here too, for KWin's bar (own-title-bar, test_kwin_bugos)
         als_dialoog(self)
         self.setWindowTitle(t("Opslaan", "Save"))
         self.setMinimumWidth(bugos_ui.px(500))

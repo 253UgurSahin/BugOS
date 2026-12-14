@@ -246,11 +246,11 @@ public:
     static inline QList<KDecoration3::DecorationButtonType> right = {KDecoration3::DecorationButtonType::Minimize, KDecoration3::DecorationButtonType::Maximize,
                                                                      KDecoration3::DecorationButtonType::Close};
     static inline KDecoration3::BorderSize border = KDecoration3::BorderSize::None;
-    static inline qreal fontPoints = 10;
+    static inline qreal fontPoints = BugOS::Tokens::TitleFontPoints;
     QList<KDecoration3::DecorationButtonType> decorationButtonsLeft() const override { return left; }
     QList<KDecoration3::DecorationButtonType> decorationButtonsRight() const override { return right; }
     KDecoration3::BorderSize borderSize() const override { return border; }
-    // kdeglobals [WM] activeFont as BugOS sets it (build_files/style.sh): Inter 10 pt, weight 500.
+    // kdeglobals [WM] activeFont as BugOS sets it (build_files/style.sh): Inter 9.375 pt (12.5 px), weight 500.
     QFont font() const override
     {
         QFont f(QStringLiteral("Inter"));
@@ -879,7 +879,7 @@ int main(int argc, char **argv)
         PreviewSettings::fontPoints = 24;
         reconfigure(QStringLiteral("large-font"));
         check(d.decoration->borderTop() > 38, QStringLiteral("reconfigure: a title font too big for 38 px makes the bar taller (%1)").arg(d.decoration->borderTop()));
-        PreviewSettings::fontPoints = 10;
+        PreviewSettings::fontPoints = BugOS::Tokens::TitleFontPoints;
         reconfigure(QStringLiteral("back"));
         check(std::abs(d.decoration->borderTop() - 38) < 1 && own.decoration->borderTop() == 0, QStringLiteral("reconfigure: back to the BugOS look"));
         // Hover and click after the buttons were recreated.
