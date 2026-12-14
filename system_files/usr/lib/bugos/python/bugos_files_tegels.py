@@ -434,6 +434,18 @@ class TegelTekenaar(QStyledItemDelegate):
         return QSize(max(px(100), px(148 * zoom)), px(72 + TegelTekenaar.BEELD_HOOGTE * zoom))
 
     @staticmethod
+    def fit_zoom(zoom: float, width: int) -> float:
+        """The biggest zoom up to zoom whose tile fits in width pixels. A tile wider than the view ran past its
+        right edge (large letters, zoomed in, a narrow window): the picture cut in half and the name cut off by the
+        edge instead of ending in '…'. Never smaller than the smallest tile."""
+        if width <= 0 or TegelTekenaar.maat(zoom).width() <= width:
+            return zoom
+        fit = max(0.5, min(zoom, width / px(148)))
+        while fit > 0.5 and TegelTekenaar.maat(fit).width() > width:
+            fit = max(0.5, fit - 0.005)   # px() rounds: step down to the first that fits
+        return fit
+
+    @staticmethod
     def preview_size(zoom: float = 1.0) -> QSize:
         """The biggest picture a tile draws at this zoom, in points (for the size of the thumbnails)."""
         tegel = TegelTekenaar.maat(zoom)
