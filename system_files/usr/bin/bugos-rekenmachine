@@ -312,9 +312,10 @@ class Rekenmachine(QWidget):
         lay.setSpacing(0)
 
         # Top: the window's own title bar (design step 9): the ≡ menu, Standard or Scientific in the middle, minimize
-        # and close (a small tool: no maximize), no hairline.
+        # and close (a small tool: no maximize), no hairline. The segment is centred between ≡ and the window
+        # buttons, as on the canvas, not on the window.
         self.menu = self._maak_menu()
-        self.titlebar = TitleBar(line=False, buttons=("min", "close"))
+        self.titlebar = TitleBar(line=False, buttons=("min", "close"), centre="between")
         self.k_menu = self.titlebar.add_menu(self.menu, ink="tekst")
         self.soort = Segment([t("Standaard", "Standard"), t("Wetenschap", "Scientific")],
                              1 if self.inst["wetenschappelijk"] else 0, t("Soort rekenmachine", "Calculator mode"))
@@ -486,6 +487,15 @@ class Rekenmachine(QWidget):
             k.update()
         if hasattr(self, "groot"):
             self.groot._pas()
+        if hasattr(self, "titlebar"):
+            self.fit_title_bar()
+
+    def fit_title_bar(self) -> None:
+        """Never narrower than the title bar needs: the segment ('Wetenschap' in Dutch, large letters) stays whole.
+        The window's own minimum of 300 px wins over the bar's in its layout, so set the larger of the two here."""
+        self.titlebar.ensurePolished()
+        self.soort.ensurePolished()
+        self.setMinimumWidth(max(bugos_ui.px(300), self.titlebar.minimumSizeHint().width()))
 
     # --------------------------------------------------------------------------------------------- standen
     def zet_wetenschappelijk(self, aan: bool, bewaar: bool = True) -> None:

@@ -221,22 +221,22 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
             self.internet_aan = opties["internet"]
             self.en = t("nl", "en") == "en"
             self.gestart_om = 0.0
-            kolom = QVBoxLayout(self)
-            kolom.setContentsMargins(0, 0, 0, 0)
-            kolom.setSpacing(0)
+            column = QVBoxLayout(self)
+            column.setContentsMargins(0, 0, 0, 0)
+            column.setSpacing(0)
             # The window's own title bar (design step 12): the ≡ menu and "Quarantine", minimize and close, no
             # hairline. The menu has what is also in the window, plus trying another app.
             self.menu = QMenu(self)
-            self.menu.aboutToShow.connect(self.vul_menu)
+            self.menu.aboutToShow.connect(self.fill_menu)
             self.titlebar = TitleBar(line=False, buttons=("min", "close"))
             self.k_menu = self.titlebar.add_menu(self.menu, ink="tekst")
             self.titlebar.set_title(t("Quarantaine", "Quarantine"), gap=6)
-            kolom.addWidget(self.titlebar)
+            column.addWidget(self.titlebar)
             # Two halves (step 12 design): left what runs and what the app may, right a calm log.
             buiten = QHBoxLayout()
             buiten.setContentsMargins(0, 0, 0, 0)
             buiten.setSpacing(0)
-            kolom.addLayout(buiten, 1)
+            column.addLayout(buiten, 1)
             linker = QWidget()
             linker.setObjectName("links")
             linker.setMinimumWidth(bugos_ui.px(380))
@@ -379,7 +379,7 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
             """)
             self.status_bij()
 
-        def vul_menu(self) -> None:
+        def fill_menu(self) -> None:
             """The ≡ menu: the quarantine folder and the log once there is one, and another app to try."""
             m = self.menu
             m.clear()
@@ -695,18 +695,18 @@ def kiezer() -> int:
             super().__init__()
             self.setWindowTitle(t("Quarantaine", "Quarantine"))
             self.resize(560, 620)
-            kolom = QVBoxLayout(self)
-            kolom.setContentsMargins(0, 0, 0, 0)
-            kolom.setSpacing(0)
+            column = QVBoxLayout(self)
+            column.setContentsMargins(0, 0, 0, 0)
+            column.setSpacing(0)
             # The window's own title bar, as the quarantine window's but without a menu: the name at 14 px,
             # minimize and close.
             self.titlebar = TitleBar(line=False, buttons=("min", "close"), title_only=True)
             self.titlebar.set_title(t("Quarantaine", "Quarantine"))
-            kolom.addWidget(self.titlebar)
+            column.addWidget(self.titlebar)
             lay = QVBoxLayout()
             lay.setContentsMargins(32, 28, 32, 24)
             lay.setSpacing(12)
-            kolom.addLayout(lay, 1)
+            column.addLayout(lay, 1)
             lay.addWidget(label(t("Een app veilig proberen", "Try an app safely"), "titel"))
             lay.addWidget(label(t("In quarantaine krijgt een app een eigen, lege map en kan hij niet bij jouw "
                                   "bestanden. Handig voor een programma dat je nog niet vertrouwt. Na afloop kies je: "

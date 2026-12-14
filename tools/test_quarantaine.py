@@ -401,7 +401,11 @@ def balk(w, tag: str, menu: bool) -> None:
 
 def stap_weg(w):
     balk(w, "window", True)
-    w.vul_menu()
+    from bugos_titlebar import BarButton
+    _start = w.focusWidget()
+    klopt(_start is not None and not isinstance(_start, BarButton) and not w.titlebar.isAncestorOf(_start),
+          f"window: the first focus goes to the content, not to ≡ ({type(_start).__name__ if _start else None})")
+    w.fill_menu()
     _acties = [a for a in w.menu.actions() if not a.isSeparator()]
     klopt(len(_acties) == 3 and not _acties[0].isEnabled() and not _acties[1].isEnabled() and _acties[2].isEnabled(),
           "window: the ≡ menu has View folder and Save log (off before the app ran) and Try another app")

@@ -575,6 +575,90 @@ def child(theme: str, scale: str, lang: str) -> int:
     ob.set_overlay(False)
     wo.close()
 
+    # centre='between' (Calculator, Snipping Tool): the centre sits in the middle of the free room between what is on
+    # the left and the right, as the canvas' flex-grow middle; the bar's minimum width covers a fixed centre group, so
+    # a window never gets so narrow that it is cut off; the window's first focus goes to the content, not to ≡.
+    px = bugos_ui.px
+    wb, bb, cb = make_window(centre="between", buttons=("min", "close"))
+    km = bb.add_menu(QMenu(wb))
+    group = QWidget()
+    group.setFixedSize(px(200), px(26))
+    bb.set_centre(group)
+    wb.resize(px(420), 300)
+    show(wb)
+
+    def room() -> tuple[int, int, int]:
+        # The right zone starts at the window buttons (or at the edge, under a KWin bar without them).
+        return (km.mapTo(wb, QPoint(0, 0)).x() + km.width(), bb.right_zone.mapTo(wb, QPoint(0, 0)).x(),
+                group.mapTo(wb, QPoint(0, 0)).x())
+
+    links, rechts, gx = room()
+    check(abs(gx + group.width() / 2 - (links + rechts) / 2) <= 1,
+          f"{tag} centre='between': the group is centred between ≡ and the window buttons ({links}, {gx}, {rechts})")
+    natuurlijk = px(8) + px(28) + px(200) + (0 if kwin else 2 * px(32)) + px(6)
+    check(bb.minimumSizeHint().width() == natuurlijk and wb.minimumSizeHint().width() >= natuurlijk,
+          f"{tag} the bar's minimum width covers ≡, the whole centre group and the buttons "
+          f"({bb.minimumSizeHint().width()}, window {wb.minimumSizeHint().width()}, needs {natuurlijk})")
+    wb.resize(px(100), 300)
+    wait(30)
+    links, rechts, gx = room()
+    check(wb.width() >= natuurlijk and group.width() == px(200) and links <= gx and gx + group.width() <= rechts,
+          f"{tag} at the window's minimum width ({wb.width()}) the centre group is whole and overlaps nothing")
+    focus = QApplication.focusWidget()
+    check(focus is cb and wb.focusWidget() is cb,
+          f"{tag} a new window's first focus goes to its content, not to ≡ "
+          f"({type(focus).__name__ if focus else None}:{focus.objectName() if focus else ''})")
+    seen = []
+    for _ in range(4):
+        QTest.keyClick(QApplication.focusWidget() or wb, Qt.Key.Key_Tab)
+        seen.append(QApplication.focusWidget())
+    check(km in seen, f"{tag} ≡ is still reachable with Tab ({[type(x).__name__ for x in seen]})")
+    wb.close()
+
+    # A window whose content cannot take the focus yet when it is shown (Cloud backup while it looks for rclone):
+    # Qt would give it to ≡ on activation; the bar takes it away again.
+    wd, dbar, dc = make_window()
+    dbar.add_menu(QMenu(wd))
+    dc.setEnabled(False)
+    show(wd)
+    wait(30)
+    check(QApplication.focusWidget() is not dbar.menu_button,
+          f"{tag} ≡ does not keep the first focus when the content could not take it "
+          f"({type(QApplication.focusWidget()).__name__ if QApplication.focusWidget() else None})")
+    wd.close()
+
+    # centre='window' keeps the group centred on the window while it fits, and falls back to the free room between
+    # the zones when the sides would overlap it.
+    ww, wbar, _wc = make_window(buttons=("min", "max", "close"))
+    wbar.add_menu(QMenu(ww))
+    wbar.set_title("Title", gap=6)
+    wgroup = QWidget()
+    wgroup.setFixedSize(px(200), px(26))
+    wbar.set_centre(wgroup)
+    ww.resize(px(800), 300)
+    show(ww)
+    gx = wgroup.mapTo(ww, QPoint(0, 0)).x()
+    check(abs(gx + wgroup.width() / 2 - ww.width() / 2) <= 1, f"{tag} centre='window': centred on the window ({gx})")
+    ww.resize(px(100), 300)
+    wait(30)
+    gx = wgroup.mapTo(ww, QPoint(0, 0)).x()
+    knop_x = wbar.right_zone.mapTo(ww, QPoint(0, 0)).x() + wbar.right_zone.width() - wbar.right_zone.sizeHint().width()
+    check(wgroup.width() == px(200) and gx >= px(8) + px(28) and gx + wgroup.width() <= knop_x,
+          f"{tag} centre='window' at the minimum width ({ww.width()}): the group is whole, between ≡ and the buttons "
+          f"({gx}..{gx + wgroup.width()}, buttons at {knop_x})")
+    ww.close()
+
+    # remove_menu (Archives' progress window): no ≡, and the name alone at 14 px, the title-only pattern.
+    wr, rbar, _rc = make_window(buttons=("close",))
+    rk = rbar.add_menu(QMenu(wr))
+    rbar.set_title("Archives", gap=6)
+    show(wr)
+    rbar.remove_menu()
+    wait(20)
+    check(rbar.menu_button is None and rk.isHidden() and rbar.title.mapTo(wr, QPoint(0, 0)).x() == px(14),
+          f"{tag} remove_menu: no ≡, the name alone at 14 px ({rbar.title.mapTo(wr, QPoint(0, 0)).x()})")
+    wr.close()
+
     # Buttons do what they say.
     if not kwin:
         bar.window_buttons.max.click()

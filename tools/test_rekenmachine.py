@@ -160,9 +160,23 @@ klopt(_bar.mapTo(w, QPoint(0, 0)) == QPoint(0, 0) and _bar.width() == w.width() 
       and not _bar.line, "title bar: on top, full width, 38 px, no hairline")
 klopt((_kp.x(), _kp.y(), w.k_menu.width(), w.k_menu.height()) == (8, 6, 28, 26) and w.k_menu.menu_ is w.menu,
       f"title bar: the ≡ 28x26 at x=8 opens the calculator menu ({_kp.toTuple()})")
-klopt(w.soort.parentWidget() is _bar.centre_zone and abs(_sp.x() + w.soort.width() / 2 - w.width() / 2) <= 1
+_vrij = (_kp.x() + w.k_menu.width(), _bar.window_buttons.mapTo(w, QPoint(0, 0)).x())
+klopt(w.soort.parentWidget() is _bar.centre_zone and abs(_sp.x() + w.soort.width() / 2 - sum(_vrij) / 2) <= 1
       and _sp.y() == 6 and w.soort.height() == 26 and all(k.height() == 22 for k in w.soort.knoppen),
-      f"title bar: the Standard | Scientific segment in the middle, 22 px items ({_sp.toTuple()}, {w.soort.width()})")
+      f"title bar: the Standard | Scientific segment centred between ≡ and the window buttons, as on the canvas, "
+      f"22 px items ({_sp.toTuple()}, {w.soort.width()}, room {_vrij})")
+# At its narrowest the window still fits the whole segment ('Wetenschap' was cut off at 300 px in Dutch).
+_breed = w.size()
+w.resize(200, w.height())
+QTest.qWait(30)
+_sp = w.soort.mapTo(w, QPoint(0, 0))
+klopt(w.width() >= 300 and w.width() >= _bar.minimumSizeHint().width()
+      and w.soort.width() >= w.soort.sizeHint().width() and _sp.x() >= _kp.x() + w.k_menu.width()
+      and _sp.x() + w.soort.width() <= _bar.window_buttons.mapTo(w, QPoint(0, 0)).x(),
+      f"title bar: at the minimum width ({w.width()} px) the segment is whole and between ≡ and the window buttons "
+      f"({w.soort.width()} of {w.soort.sizeHint().width()} px at x={_sp.x()})")
+w.resize(_breed)
+QTest.qWait(30)
 klopt(_knoppen == ["titlebar_min", "titlebar_close"]
       and _bar.window_buttons.buttons()[-1].mapTo(w, QPoint(0, 0)).x() + 32 == w.width() - 6,
       f"title bar: minimize and close (32x26, no maximize) flush right ({_knoppen})")

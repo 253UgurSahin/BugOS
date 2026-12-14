@@ -580,11 +580,15 @@ class Bewerker(QWidget):
         lay.setSpacing(0)
 
         # The window's own title bar, 44 px as a tool's (design step 12): the red 'New' pill on the left, the tools,
-        # colours and undo/redo in the middle, 'Save as…' and close on the right. No hairline.
-        self.titlebar = TitleBar(tool=True, line=False, buttons=("close",))
+        # colours and undo/redo in the middle, 'Save as…' and close on the right. No hairline. The middle group is
+        # centred in the room between 'New' and 'Save as…' (the canvas' flex-grow middle), and the bar's minimum
+        # width keeps the window wide enough for all of it.
+        self.titlebar = TitleBar(tool=True, line=False, buttons=("close",), centre="between")
         self.titlebar.pad_left = px(10)
-        midden = QWidget()
-        wl = QHBoxLayout(midden)
+        centre = QWidget()
+        centre.setObjectName("knip_tools")
+        centre.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)   # the group never shrinks
+        wl = QHBoxLayout(centre)
         wl.setContentsMargins(0, 0, 0, 0)
         wl.setSpacing(px(2))
         # The red 'New': now, or (▾) with a delay, to open a menu or a tooltip first (like Windows).
@@ -655,9 +659,12 @@ class Bewerker(QWidget):
             # On dark, the black dot gets a thin grey outline, or it would vanish into the bar.
             omlijn = (f"1px solid {K['tekst3']}" if bugos_ui.DONKER and QColor(kl).lightness() < 60 else "none")
             k.setStyleSheet(
+                # min-width and min-height (the box inside margin and border) keep the dot at 24x24: 0 would let a
+                # narrow window squeeze the four dots into one sliver.
                 f"QPushButton {{ background: {kl}; border: {omlijn}; margin: {px(4)}px; "
-                f"border-radius: {px(8)}px; min-height: 0; min-width: 0; padding: 0; }}"
+                f"border-radius: {px(8)}px; min-height: {px(16)}px; min-width: {px(16)}px; padding: 0; }}"
                 f"QPushButton:checked {{ margin: 0; border: {px(2)}px solid {kl}; border-radius: {px(12)}px; "
+                f"min-height: {px(20)}px; min-width: {px(20)}px; "
                 f"background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, stop:0 {kl}, "
                 f"stop:0.74 {kl}, stop:0.78 {rustig.achter()}, stop:1 {rustig.achter()}); }}"
                 f"QPushButton:disabled {{ background: {K['knop_hover']}; }}")
@@ -671,7 +678,7 @@ class Bewerker(QWidget):
         self.knop_opnieuw = ikoonknop("opnieuw", t("Opnieuw (Ctrl+Y)", "Redo (Ctrl+Y)"), self.doek.opnieuw)
         wl.addWidget(self.knop_ongedaan)
         wl.addWidget(self.knop_opnieuw)
-        self.titlebar.set_centre(midden)
+        self.titlebar.set_centre(centre)
         # On the right, as text: 'Save as…' (copying happens by itself; Ctrl+C copies again).
         opslaan = rustig.tekst_knop(t("Opslaan als…", "Save as…"), t("Ergens anders bewaren (Ctrl+S)",
                                                                     "Save somewhere else (Ctrl+S)"))

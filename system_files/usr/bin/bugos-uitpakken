@@ -463,6 +463,8 @@ class Uitpakken(QWidget):
             self._toon_leeg()
         if self.modus != "kijken":
             # Only the progress: the bar keeps the name and close (it is the window's only title bar), not the menu.
+            # Without ≡ it is the title-only bar of canvas step 12: the name at 14 px.
+            self.titlebar.remove_menu()
             self.k_meer.hide()
             self.balk.hide()
             self.voet.hide()

@@ -107,7 +107,7 @@ klopt(_bar.menu_button is w.k_menu and w.k_menu.menu_ is w.menu
       and _bar.title.mapTo(w, QPoint(0, 0)).x() == 42,
       f"title bar: ≡ at x=8 with the Help menu, 'Help' 6 px after it ({_bar.title.mapTo(w, QPoint(0, 0)).x()})")
 klopt(_knoppen == ["titlebar_min", "titlebar_close"], f"title bar: minimize and close, no maximize ({_knoppen})")
-klopt(w.vlak.mapTo(w, QPoint(0, 0)).y() == 38 and w.kop.window() is w,
+klopt(w.scroll.mapTo(w, QPoint(0, 0)).y() == 38 and w.kop.window() is w,
       "the page scrolls under the bar and keeps its own big sentence")
 w.hide()   # the checks below run on the window as built, as before
 
@@ -136,6 +136,36 @@ klopt(w.bezig and w.kop.text() in ("Even kijken…", "Let me check…") and "Dru
       and "Press the button" not in w.sub.text() and len(_chips) == 1 and _chips[0].neutraal,
       f"D-13: tijdens het nakijken een neutrale bezig-stand ({w.kop.text()} | {w.sub.text()} | {len(_chips)})")
 klopt(wacht(lambda: not w.bezig and w.laatste), "D-13: daarna weer de uitslag")
+
+# Keyboard scrolling: PageDown and Down scroll the page, also when nothing in it has the focus (the scroll area takes
+# no Tab stop); PageDown also when ≡ in the title bar has it (on a button the arrows move the focus, as in any Qt
+# window). Home and End go to the top and the bottom.
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+
+w.show()
+w.resize(620, 200)
+app.processEvents()
+_sb = w.scroll.verticalScrollBar()
+_fw = app.focusWidget()
+klopt(not isinstance(_fw, bugos_ui.BarButton),
+      f"keyboard: the window does not start with the focus on ≡ ({type(_fw).__name__ if _fw else None})")
+_res = []
+for _doel in (w, w.k_menu):
+    _sb.setValue(0)
+    QTest.keyClick(_doel, Qt.Key.Key_Down)
+    _na_down = _sb.value()
+    _sb.setValue(0)
+    QTest.keyClick(_doel, Qt.Key.Key_PageDown)
+    _res.append((_na_down, _sb.value()))
+QTest.keyClick(w, Qt.Key.Key_End)
+_end = _sb.value()
+QTest.keyClick(w, Qt.Key.Key_Home)
+klopt(_sb.maximum() > 0 and 0 < _res[0][0] <= _res[0][1] and _res[1][1] > 0 and _end == _sb.maximum()
+      and _sb.value() == 0,
+      f"keyboard: PageDown, Down, End and Home scroll the page ({w.height()} px high: max {_sb.maximum()}, "
+      f"{_res}, end {_end})")
+w.hide()
 knop = next(k for k in w.findChildren(bugos_ui.Knop) if k.text() == "Zet aan")
 begin = time.monotonic()
 knop.click()

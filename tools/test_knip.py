@@ -63,7 +63,7 @@ spec = importlib.util.spec_from_loader("knip", lader)
 knip = importlib.util.module_from_spec(spec)
 lader.exec_module(knip)
 
-from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QRect, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFrame, QPushButton  # noqa: E402
@@ -163,10 +163,13 @@ klopt(isinstance(_bar, TitleBar) and _bar.height() == 44 and not _bar.line and _
 klopt(bw.findChild(QFrame, "werkbalk") is None, "no separate tool row any more")
 _pp = _pil.mapTo(bw, QPoint(0, 0))
 klopt((_pp.x(), _pp.y(), _pil.height()) == (10, 7, 30), f"New sits 10 px from the left, 30 high, centred ({_pp.x()},{_pp.y()},{_pil.height()})")
-_midden = _bar.centre_zone.mapTo(bw, QPoint(0, 0)).x() + _bar.centre_zone.width() // 2
 _tools = [_pen.mapTo(bw, QPoint(0, 0)).x(), bw.knop_opnieuw.mapTo(bw, QPoint(0, 0)).x() + bw.knop_opnieuw.width()]
-klopt(abs((_tools[0] + _tools[1]) / 2 - bw.width() / 2) <= 1 and abs(_midden - bw.width() / 2) <= 1,
-      f"the tools, colours, undo and redo are centred on the window ({_tools})")
+_opslaan_x = [k for k in _bar.right_zone.findChildren(QPushButton)
+              if k.property("rol") == "opslaanals"][0].mapTo(bw, QPoint(0, 0)).x()
+_vrij = (_pp.x() + _pil.width(), _opslaan_x)
+klopt(abs((_tools[0] + _tools[1]) / 2 - sum(_vrij) / 2) <= 1,
+      f"the tools, colours, undo and redo are centred between New and Save as… (the canvas' flex-grow middle) "
+      f"({_tools}, room {_vrij})")
 klopt(_pen.size().toTuple() == (34, 30) and bw.knop_ongedaan.size().toTuple() == (30, 30),
       f"tool cells 34x30, undo and redo 30x30 ({_pen.size().toTuple()}, {bw.knop_ongedaan.size().toTuple()})")
 klopt(_bar.window_buttons.buttons() == [_bar.window_buttons.close_], "only a close button")
@@ -177,6 +180,35 @@ _opslaan = [k for k in _bar.right_zone.findChildren(QPushButton) if k.property("
 klopt(len(_opslaan) == 1 and _opslaan[0].mapTo(bw, QPoint(0, 0)).x() + _opslaan[0].width() <= _wk.x(),
       "Save as… sits in the bar, just before close")
 klopt(doek.mapTo(bw, QPoint(0, 0)).y() == 44, f"the snip starts right under the bar ({doek.mapTo(bw, QPoint(0, 0)).y()})")
+
+
+def _bar_parts() -> list[tuple[str, QRect]]:
+    """Every control of the bar as (name, rectangle in the window): New, the tools, the colour dots, undo, redo,
+    Save as… and close."""
+    delen = [("new", _pil)] + [(n, k) for n, k in bw.gereedschap.items()]
+    delen += [(f"dot {i}", k) for i, k in enumerate(bw.kleur_knoppen)]
+    delen += [("undo", bw.knop_ongedaan), ("redo", bw.knop_opnieuw), ("save as", _opslaan[0]),
+              ("close", _bar.window_buttons.close_)]
+    return [(n, QRect(k.mapTo(bw, QPoint(0, 0)), k.size())) for n, k in delen]
+
+
+# The window is never narrower than the bar: before the bar took the tools, the window's layout kept it wide enough;
+# now the bar's minimum does. At the minimum width nothing overlaps and every control keeps its size.
+klopt(bw.minimumSizeHint().width() >= _bar.sizeHint().width() and bw.minimumWidth() >= _bar.sizeHint().width(),
+      f"the window's minimum width is at least the bar's natural width ({bw.minimumSizeHint().width()}, "
+      f"{bw.minimumWidth()}, bar {_bar.sizeHint().width()})")
+_breed = bw.size()
+bw.resize(320, 400)
+wacht(50)
+_delen = _bar_parts()
+_overlap = [(a, b) for i, (a, ra) in enumerate(_delen) for b, rb in _delen[i + 1:] if ra.intersects(rb)]
+klopt(bw.width() == bw.minimumWidth() and not _overlap
+      and all(k.size().toTuple() == (24, 24) for k in bw.kleur_knoppen)
+      and _pen.size().toTuple() == (34, 30) and bw.knop_ongedaan.size().toTuple() == (30, 30)
+      and _delen[-1][1].right() + 1 == bw.width() - 6,
+      f"at its minimum width ({bw.width()} px) no tool, dot or button overlaps another and none shrinks ({_overlap})")
+bw.resize(_breed)
+wacht(50)
 
 
 def punt(bx: float, by: float) -> QPoint:

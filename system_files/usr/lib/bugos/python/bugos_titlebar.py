@@ -288,7 +288,7 @@ def glyph_path(glyph: str, rect: QRectF, line: float, p: QPainter | None = None)
     return pad
 
 
-def _arc(pad: QPainterPath, a: QPointF, b: QPointF, r: float, groot: bool, sweep: bool) -> None:
+def _arc(path: QPainterPath, a: QPointF, b: QPointF, r: float, large: bool, sweep: bool) -> None:
     """A circular SVG arc from a (the current point) to b with radius r (the refresh glyph's open circle): of the two
     circles through a and b, the one that gives the large or small arc in the sweep direction (sweep: clockwise on
     screen)."""
@@ -300,18 +300,18 @@ def _arc(pad: QPainterPath, a: QPointF, b: QPointF, r: float, groot: bool, sweep
     r = max(r, half)
     h = math.sqrt(max(0.0, r * r - half * half))
     nx, ny = -dy / (2 * half), dx / (2 * half)
-    for teken in (1, -1):
-        cx, cy = mx + teken * h * nx, my + teken * h * ny
-        van = math.degrees(math.atan2(a.y() - cy, a.x() - cx))
-        hoek = math.degrees(math.atan2(b.y() - cy, b.x() - cx)) - van   # clockwise on screen is positive
-        if sweep and hoek < 0:
-            hoek += 360
-        elif not sweep and hoek > 0:
-            hoek -= 360
-        if (abs(hoek) > 180) == groot or h < 1e-9:
+    for sign in (1, -1):
+        cx, cy = mx + sign * h * nx, my + sign * h * ny
+        start = math.degrees(math.atan2(a.y() - cy, a.x() - cx))
+        sweep_angle = math.degrees(math.atan2(b.y() - cy, b.x() - cx)) - start   # clockwise on screen is positive
+        if sweep and sweep_angle < 0:
+            sweep_angle += 360
+        elif not sweep and sweep_angle > 0:
+            sweep_angle -= 360
+        if (abs(sweep_angle) > 180) == large or h < 1e-9:
             break
     # QPainterPath angles turn counter-clockwise on screen.
-    pad.arcTo(QRectF(cx - r, cy - r, 2 * r, 2 * r), -van, -hoek)
+    path.arcTo(QRectF(cx - r, cy - r, 2 * r, 2 * r), -start, -sweep_angle)
 
 
 def paint_glyph(p: QPainter, glyph: str, rect: QRectF, colour: QColor | str, line: float | None = None) -> None:
@@ -881,14 +881,22 @@ class TitleBar(QWidget):
     surface: the colour behind it (a name in K, default achter, or a colour). overlay=True: see-through with light text
     over a video, hiding after 2 s without pointer movement. side_width: the width of the left zone (Settings: the
     sidebar minus the 8 px padding), so the title sits over the sidebar; the right zone is as wide. title_only: the
-    other-apps pattern (14 px padding, no menu)."""
+    other-apps pattern (14 px padding, no menu). centre: 'window' centres the centre zone on the window (Settings,
+    Store); 'between' centres it in the free room between what is on the left and what is on the right, as the canvas
+    does with a flex-grow middle (Calculator, Snipping Tool).
+
+    The bar's minimumSizeHint covers what is on the left (as narrow as it can go), the centre and the right, so a
+    window with the bar in its layout never gets so narrow that the centre is cut off or overlaps the sides."""
 
     menu_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None, *, tool: bool = False, line: bool = True,
                  surface: str = "achter", overlay: bool = False, side_width: int | None = None,
-                 buttons: tuple[str, ...] = WindowButtons.NAMES, title_only: bool = False):
+                 buttons: tuple[str, ...] = WindowButtons.NAMES, title_only: bool = False, centre: str = "window"):
         super().__init__(parent)
+        if centre not in ("window", "between"):
+            raise ValueError(f"centre must be 'window' or 'between', not {centre!r}")
+        self.centre_mode = centre
         self.setObjectName("titlebar")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
         self.tool = tool
@@ -946,6 +954,9 @@ class TitleBar(QWidget):
         self._bewogen = False
         self._venster: QWidget | None = None
         self._fullscreen_hidden = False
+        self._hints: tuple[QSize, QSize] | None = None   # the size hints the parent's layout last saw
+        self._focus_done = False   # the window's first focus went to the content, not ≡ (showEvent)
+        self._activated = False   # the window was activated once (_first_activation)
         self._verberg = QTimer(self)
         self._verberg.setSingleShot(True)
         self._verberg.setInterval(2000)
@@ -984,6 +995,21 @@ class TitleBar(QWidget):
         self.menu_button = k
         self._left_add(k)
         return k
+
+    def remove_menu(self) -> None:
+        """Drop the ≡ button again, for a window that turns out to need no menu (Archives' progress window): the
+        bar becomes the title-only pattern, the title at 14 px as in canvas step 12 (Switch)."""
+        k = self.menu_button
+        if k is None:
+            return
+        self.left_layout.takeAt(self.left_layout.indexOf(k))
+        k.hide()   # kept (hidden), so an app that still holds it can call hide() or setEnabled() on it
+        self.menu_button = None
+        # The spacing set_title put between the button and the title goes too, so the title is the first item.
+        while self.left_layout.count() > 1 and self.left_layout.itemAt(0).spacerItem() is not None:
+            self.left_layout.takeAt(0)
+        self.pad_left = px(TITLE_BAR["pad_left_title_only"])
+        self._layout()
 
     def add_back(self, callback, tip: str = "") -> BarButton:
         """Back (28x26 chevron). setEnabled(False) dims it when there is nowhere to go back to."""
@@ -1099,11 +1125,35 @@ class TitleBar(QWidget):
         vast = self.pad_left + px(self.side_width) if self.side_width is not None else 0
         return max(links, rechts, vast)
 
+    def _between(self, b: int, h: int, centre_w: int) -> None:
+        """Place the centre zone in the free room between the left zone (at its natural width) and the right zone.
+        When even that is too narrow (a window with a fixed minimum below the bar's), a long title gets '…'."""
+        right_w = self.right_zone.sizeHint().width()
+        right_x = b - self.pad_right - right_w
+        left_w = min(self.left_zone.sizeHint().width(), max(0, right_x - centre_w - self.pad_left))
+        left_w = max(left_w, min(self.left_zone.minimumSizeHint().width(), right_x - self.pad_left))
+        left_x = self.pad_left + left_w
+        self.left_zone.setGeometry(self.pad_left, 0, max(0, left_w), h)
+        self.right_zone.setGeometry(right_x, 0, max(0, right_w), h)
+        self.centre_zone.setGeometry(left_x, 0, max(0, right_x - left_x), h)
+
     def _layout(self) -> None:
         self._sync_gap()   # an action that was hidden or shown since
+        hints = (self.minimumSizeHint(), self.sizeHint())
+        if hints != self._hints:
+            # What the bar needs changed (a title, an action, large letters): the window's layout must know.
+            self._hints = hints
+            self.updateGeometry()
         b, h = self.width(), self.bar_height
         zijde = self._side()
         midden = self.centre_zone.sizeHint().width() if self.centre_layout.count() else 0
+        if midden and self.tabs is None and not self.left_fill:
+            room = (b - midden) // 2   # the room each side has when the centre is centred on the window
+            fits = room >= max(self.pad_left + self.left_zone.minimumSizeHint().width(),
+                               self.right_zone.sizeHint().width() + self.pad_right)
+            if self.centre_mode == "between" or not fits:
+                self._between(b, h, midden)
+                return
         if midden and b - 2 * zijde < midden:
             # Too narrow: the centre keeps its width and stays centred, a long title gets '…' instead.
             zijde = max(self.right_zone.sizeHint().width() + self.pad_right, (b - midden) // 2)
@@ -1125,10 +1175,17 @@ class TitleBar(QWidget):
         self._layout()
 
     def sizeHint(self) -> QSize:  # noqa: N802
+        if self.centre_mode == "between":
+            return QSize(self.pad_left + self.left_zone.sizeHint().width() + self.centre_zone.sizeHint().width()
+                         + self.right_zone.sizeHint().width() + self.pad_right, self.height())
         return QSize(2 * self._side() + self.centre_zone.sizeHint().width(), self.height())
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return QSize(self.pad_left + self.pad_right + self.window_buttons.sizeHint().width(), self.height())
+        """The left zone as narrow as it goes (a title can get '…', tabs scroll), the whole centre (a segment or the
+        Snipping Tool's tools cannot shrink; a search field has its fixed width) and the whole right zone."""
+        centre_w = self.centre_zone.minimumSizeHint().width() if self.centre_layout.count() else 0
+        return QSize(self.pad_left + self.left_zone.minimumSizeHint().width() + centre_w
+                     + self.right_zone.sizeHint().width() + self.pad_right, self.height())
 
     def event(self, e) -> bool:
         if e.type() == QEvent.Type.LayoutRequest:
@@ -1165,7 +1222,51 @@ class TitleBar(QWidget):
                 w.installEventFilter(self)
         self._sync_gap()
         self.window_buttons.sync()
+        self._content_focus()
         self._layout()
+
+    def _first_content(self) -> QWidget | None:
+        """The first widget in the window's focus chain that takes Tab, can have the focus now and is not in the bar."""
+        w = self.window()
+        x = w.nextInFocusChain() if w is not None else None
+        while x is not None and x is not w:
+            if (x.focusPolicy() & Qt.FocusPolicy.TabFocus and x.isEnabled() and x.isVisibleTo(w)
+                    and not self.isAncestorOf(x) and x.focusProxy() is None):
+                return x
+            x = x.nextInFocusChain()
+        return None
+
+    def _content_focus(self) -> None:
+        """Give a new window's first focus to its content, once, before the window is activated. Qt gives it to the
+        first widget in the focus chain that takes Tab, and with the bar on top that is ≡: a Space right after
+        opening would open the menu and a screen reader would first say 'Menu'. Tab still reaches ≡ (after the last
+        control of the content, or with Shift+Tab). A window that chose its own focus keeps it."""
+        w = self.window()
+        if self._focus_done or self.menu_button is None or w is None or w is self or w.focusWidget() is not None:
+            return
+        self._focus_done = True
+        x = self._first_content()
+        if x is not None:
+            # Not yet active: this only records the window's focus widget; Qt focuses it on activation, with the
+            # same reason (ActiveWindowFocusReason) as its own choice, so no focus ring shows.
+            x.setFocus(Qt.FocusReason.ActiveWindowFocusReason)
+
+    def _first_activation(self) -> None:
+        """When the window is first activated and Qt still gave ≡ the focus (nothing in the content could take it
+        when the window was shown, such as Cloud backup's choices while it looks for rclone): move it to the content
+        after all, or else let nothing have it, so a Space does not open the menu."""
+        if "_activated" not in self.__dict__ or self._activated or self.menu_button is None:
+            return   # (the first check: a bar deleted from Python before the timer ran)
+        w = self.window()
+        if w is None or not w.isActiveWindow():
+            return
+        self._activated = True
+        if QApplication.focusWidget() is self.menu_button:
+            x = self._first_content()
+            if x is not None:
+                x.setFocus(Qt.FocusReason.ActiveWindowFocusReason)
+            else:
+                self.menu_button.clearFocus()
 
     def eventFilter(self, obj, e) -> bool:  # noqa: N802
         if "_venster" not in self.__dict__:
@@ -1177,6 +1278,8 @@ class TitleBar(QWidget):
                 self._fullscreen()
             elif e.type() == QEvent.Type.ActivationChange:
                 self._activation()
+                if not self._activated:
+                    QTimer.singleShot(0, self, self._first_activation)   # Qt sets the focus after this event
         elif self.auto_hide and e.type() in (QEvent.Type.MouseMove, QEvent.Type.HoverMove):
             if isinstance(obj, QWidget) and obj.window() is self.window():
                 self._overlay_toon()

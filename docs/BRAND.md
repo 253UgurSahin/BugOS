@@ -287,16 +287,20 @@ GNOME apps), an app from the Store (Flatpak), the terminal or a Windows program.
   (step 2 of the canvas, `bugos_titlebar.TitleBar`): where the canvas draws it (Settings, Files, the text editor,
   the terminal, PDF, Music, the Store, the Photos viewer) the bar ends in a 1 px `rand` hairline.
 - **The window title bar.** One 38 px bar per window (44 for tool windows) holds what the KWin bar, the tab row and
-  the menu bar did together, in three zones: left the menu or Back and the title (12.5 px Inter medium) or the
-  tabs, centre the search field, a segment or the document name (truly centred on the window), right the actions,
-  12 px, then minimize, maximize and close (32 x 26, 6 px corners, a 1.6 px line glyph; close turns red under the
-  pointer). Sizes and glyphs live in `TITLE_BAR` and `WINDOW_GLYPHS` in `bugos_ui.py`; an inactive window dims the
-  title and the glyphs. An app that draws this bar is listed in `/usr/share/bugos/own-title-bar`; its window
-  buttons only show when the BugOS window decoration is active, so a window never has two sets.
-  `tools/test_titlebar.py` checks the bar. Choices for the owner to confirm: the search field in the bar sits one
-  step below the bar, as in the canvas (a #F6F5F5 field on a white bar): `knop` on the `achter` bar in light, `vlak`
-  in dark and true black, with a `rand` border (2 px `accent` with focus, like every field); typed text is 12.5 px
-  like the hint. Known limit: a right-click on the bar opens KWin's window menu at the window's top-left corner, not
+  the menu bar did together, in three zones: left the menu or Back and the title (12.5 px Inter medium) or the tabs,
+  centre the search field, a segment or the document name (truly centred on the window; in Calculator and the Snipping
+  Tool, as on the canvas, centred in the free room between the left and the right zone), right the actions, 12 px,
+  then minimize, maximize and close (32 x 26, 6 px corners, a 1.6 px line glyph; close turns red under the pointer).
+  Sizes and glyphs live in `TITLE_BAR` and `WINDOW_GLYPHS` in `bugos_ui.py`; an inactive window dims the title and the
+  glyphs. An app that draws this bar is listed in `/usr/share/bugos/own-title-bar`; its window buttons only show when
+  the BugOS window decoration is active, so a window never has two sets. `tools/test_titlebar.py` checks the bar.
+  Choices for the owner to confirm: the search field in the bar sits one step below the bar, as in the canvas (a
+  #F6F5F5 field on a white bar): `knop` on the `achter` bar in light, `vlak` in dark and true black, with a `rand`
+  border (2 px `accent` with focus, like every field); typed text is 12.5 px like the hint. The search pill of
+  Characters (step 12) follows its canvas: a `vlak` pill without a visible border, also with focus (the caret shows
+  the focus). The bar's minimum width covers the left zone, a fixed centre group and the right zone, so a window never
+  gets so narrow that the centre is cut off. A new window's first focus goes to its content, not to the ≡ button; Tab
+  still reaches ≡. Known limit: a right-click on the bar opens KWin's window menu at the window's top-left corner, not
   under the pointer as KWin's own bar does; the BugOS decoration (phase 2) fixes that.
 - **Pop-ups are small windows.** Tray pop-ups, the start menu and the quick menu have the window color with white
   tiles and cards inside, 16 px corners and the same soft shadow.

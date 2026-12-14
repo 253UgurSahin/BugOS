@@ -226,20 +226,20 @@ def venster(apk: str) -> int:
             self.apk = apk
             self.proces: QProcess | None = None
             self.klus = ""
-            kolom = QVBoxLayout(self)
-            kolom.setContentsMargins(0, 0, 0, 0)
-            kolom.setSpacing(0)
+            column = QVBoxLayout(self)
+            column.setContentsMargins(0, 0, 0, 0)
+            column.setSpacing(0)
             # The window's own title bar (the small-app pattern): the name at 14 px with the state chip 8 px after
             # it, minimize and close, no hairline. It replaces the big page title.
             self.titlebar = TitleBar(line=False, buttons=("min", "close"), title_only=True)
             self.titlebar.set_title(t("Android-apps", "Android apps"))
             self.chip = Chip("", "grijs")
             self.titlebar.add_left(self.chip, px(8) - px(TITLE_BAR["gap"]))
-            kolom.addWidget(self.titlebar)
+            column.addWidget(self.titlebar)
             lay = QVBoxLayout()
             lay.setContentsMargins(32, 12, 32, 24)
             lay.setSpacing(14)
-            kolom.addLayout(lay, 1)
+            column.addLayout(lay, 1)
             self.uitleg = label("", "sub")
             lay.addWidget(self.uitleg)
             self.grens = Kaart(marge=16, ruimte=6)

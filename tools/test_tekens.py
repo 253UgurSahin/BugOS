@@ -152,6 +152,26 @@ klopt((_pil.x(), _pil.y(), w.zoekveld.height()) == (12, 7, 30) and _pil.x() + w.
 klopt([k.objectName() for k in _knoppen] == ["titlebar_close"] and _sluit.x() + 32 == w.width() - 6
       and _sluit.y() == 9, f"title bar: only close, 32x26, flush right and centred in the 44 px ({_sluit.toTuple()})")
 klopt(w.tabs.mapTo(w, QPoint(0, 0)).y() >= 44, "the text tabs sit under the bar, as content")
+# With focus the pill stays the plain vlak pill (canvas step 12: no accent ring, the caret shows the focus), and the
+# text does not move.
+from PySide6.QtGui import QColor  # noqa: E402
+
+_x_rust = w.zoekveld.cursorRect().x()
+w.zoekveld.setFocus()
+app.processEvents()
+_img = w.zoekveld.grab().toImage()
+_rand = [_img.pixelColor(round(_img.width() / 2), y) for y in range(0, round(2 * _img.devicePixelRatio()))]
+_vlak, _accent = QColor(app_mod.K["vlak"]), QColor(app_mod.K["accent"])
+
+
+def _dicht(a: QColor, b: QColor, d: int = 10) -> bool:
+    return max(abs(a.red() - b.red()), abs(a.green() - b.green()), abs(a.blue() - b.blue())) <= d
+
+
+klopt(w.zoekveld.hasFocus() and all(_dicht(c, _vlak) and not _dicht(c, _accent, 40) for c in _rand)
+      and w.zoekveld.cursorRect().x() == _x_rust,
+      f"title bar: with focus the pill has no accent ring and the text stays put ({[c.name() for c in _rand]}, "
+      f"caret x {_x_rust} -> {w.zoekveld.cursorRect().x()})")
 klopt(w.groep == "veel" and w.titel.text() == "Veelgebruikt" and w.rooster.tekens[0] == "€",
       "zonder Recent opent hij bij Veelgebruikt")
 klopt(w.naam.text() == "Euroteken" and "U+20AC" in w.code.text(), "onderin: naam en code van het gekozen teken")

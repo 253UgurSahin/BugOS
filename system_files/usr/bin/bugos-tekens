@@ -265,7 +265,7 @@ def tab_van(sleutel: str) -> int:
     return TAB_EMOJI if bt.GROEP[sleutel].emoji else TAB_TEKENS
 
 
-class ZoekPil(TitleSearch):
+class SearchPill(TitleSearch):
     """The search pill in the title bar (design step 12, Characters): 30 px high and round, on vlak without a visible
     border, a 13 px magnifier 12 px from the edge, the text 8 px after it, 12.5 px. It grows with the window."""
 
@@ -283,8 +283,14 @@ class ZoekPil(TitleSearch):
         return K["vlak"]
 
     def thema_veranderd(self) -> None:
+        """The field's style with a border in its own colour, also with focus: canvas step 12 draws the focused pill
+        (the caret in 'pijl') as the plain vlak pill, without the accent ring of other fields. The caret shows the
+        focus. The padding stays the same, so the text does not move."""
         super().thema_veranderd()
-        self.setStyleSheet(self.styleSheet().replace(f"border: 1px solid {K['rand']}", f"border: 1px solid {K['vlak']}"))
+        style = self.styleSheet()
+        focus_rule = style.index("QLineEdit#titlebar_search:focus")
+        self.setStyleSheet(style[:focus_rule].replace(f"border: 1px solid {K['rand']}",
+                                                      f"border: 1px solid {K['vlak']}"))
 
 
 class Tekens(QWidget):
@@ -299,22 +305,22 @@ class Tekens(QWidget):
         self.resize(*bugos_ui.schermmaat((bugos_ui.px(640), bugos_ui.px(560)))[0])
         self.setMinimumSize(bugos_ui.px(480), bugos_ui.px(420))
 
-        kolom = QVBoxLayout(self)
-        kolom.setContentsMargins(0, 0, 0, 0)
-        kolom.setSpacing(0)
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
         # On top: the window's own title bar, 44 px as a tool's (design step 12): the search pill over the whole
         # width and close. No hairline; the text tabs stay below, as content.
         self.titlebar = TitleBar(tool=True, line=False, buttons=("close",))
         self.titlebar.pad_left = bugos_ui.px(12)
-        self.zoekveld = ZoekPil(t("Zoek een teken: euro, pijl, hartje, e met accent…",
+        self.zoekveld = SearchPill(t("Zoek een teken: euro, pijl, hartje, e met accent…",
                                   "Search for a character: euro, arrow, heart, e with acute…"))
         self.titlebar.add_left(self.zoekveld, fill=True)
         self.titlebar.left_layout.setContentsMargins(0, 0, bugos_ui.px(10) - bugos_ui.px(8), 0)   # 10 px to close
-        kolom.addWidget(self.titlebar)
+        column.addWidget(self.titlebar)
         lay = QVBoxLayout()
         lay.setContentsMargins(bugos_ui.px(16), 0, bugos_ui.px(16), 0)
         lay.setSpacing(0)
-        kolom.addLayout(lay, 1)
+        column.addLayout(lay, 1)
         self.zoekklok = QTimer(self)
         self.zoekklok.setSingleShot(True)
         self.zoekklok.setInterval(160)
