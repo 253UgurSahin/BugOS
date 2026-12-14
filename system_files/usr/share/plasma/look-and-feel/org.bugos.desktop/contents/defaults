@@ -15,8 +15,7 @@ name=bugos
 LayoutName=bugos
 
 [kwinrc][org.kde.kdecoration2]
-library=org.kde.kwin.aurorae
-theme=__aurorae__svg__BugOS
+library=org.bugos.decoration
 ButtonsOnLeft=M
 ButtonsOnRight=IAX
 CloseOnDoubleClickOnMenu=false

@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Test of the BugOS window title bars (Aurorae themes BugOS, BugOSDark and BugOSBlack, made by tools/aurorae/make.py).
+"""Test of the Aurorae BugOS title bars (themes BugOS, BugOSDark and BugOSBlack, made by tools/aurorae/make.py).
+
+Since December 2026 BugOS's title bar is its own KWin decoration (decoration/, org.bugos.decoration). The Aurorae
+themes stay installed as a fallback that people can pick in the KDE settings, so they are still checked here.
 
 KWin is not here, so this checks what Aurorae and KSvg need, and draws the title bar the way they put it together
 (tools/aurorae/preview.py):

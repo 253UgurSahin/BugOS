@@ -210,7 +210,8 @@ bouw = (ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8"
 aan = bouw.split("\njobs:")[0]
 klopt(re.search(r"^  schedule:\n    - cron: \"[^\"]+\"", aan, re.M) is not None and "workflow_dispatch:" in aan,
       "build.yml: bouwt vanzelf volgens een schema, en met de hand")
-klopt("needs: controle" in bouw, "build.yml: bouwen gebeurt pas na de controle")
+klopt(re.search(r"^    needs: (controle|\[controle(, [a-z_-]+)*\])$", bouw, re.M) is not None,
+      "build.yml: bouwen gebeurt pas na de controle")
 tests = sorted(p.name for p in (ROOT / "tools").glob("test_*") if p.suffix in (".py", ".sh"))
 mist = [t for t in tests if f"tools/{t}" not in bouw]
 klopt(not mist, f"build.yml: draait elke test uit tools/ ({len(tests)})" + (f"; mist: {mist}" if mist else ""))

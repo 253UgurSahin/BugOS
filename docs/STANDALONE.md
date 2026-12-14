@@ -64,7 +64,7 @@ Wayland-protocollen praat.
 | Afmelden, opnieuw opstarten, uitzetten (wat je ziet) | Het BugOS-uitzetscherm (`Logout.qml`, was er al) | (al klaar) |
 | 'Toon in map' uit andere apps (Dolphin, via `org.freedesktop.FileManager1`; Flatpak-apps via het portaal) | BugOS Bestanden: `bugos-files --dbus` (`bugos_files_dbus.py`) toont de map met het bestand gekozen, in een open venster met die map of een nieuw; Dolphin's D-Bus-bestand gaat eruit (build.sh 5b), en mappen nooit naar Dolphin (`/etc/xdg/mimeapps.list`) | (los van de schil) |
 | Inlogscherm | Het BugOS-inlogscherm: SDDM met het thema `/usr/share/sddm/themes/bugos` (de standaard sinds 2026-12-07); Plasma Login blijft als reserve | 3 |
-| Window title bars (KWin's Breeze decoration) | BugOS's own title bars: the Aurorae themes `BugOS` and `BugOSDark` (made by `tools/aurorae/make.py`); Breeze stays as the fallback | 3 |
+| Window title bars (KWin's Breeze decoration) | BugOS's own KWin decoration `org.bugos.decoration` (`decoration/`, the title bar of the design canvas); the Aurorae themes `BugOS`/`BugOSDark`/`BugOSBlack` and Breeze stay as fallbacks | 3 |
 | Alt+Tab window switcher (KWin's default layout) | BugOS's own switcher: `/usr/share/kwin/tabbox/bugos` | 3 |
 | Overview (KWin's Overview effect: Meta+W, four fingers up) | BugOS's own overview: the QML KWin effect `/usr/share/kwin-wayland/effects/bugos_overview`; KDE's Overview is off | 3 |
 | KDE System Settings (`systemsettings`) | BugOS Settings > Updates and system > Advanced: every KDE module in plain groups, with search; `/usr/bin/systemsettings` opens BugOS (`/usr/libexec/bugos-systemsettings`) | 3 |
@@ -228,7 +228,35 @@ eigen BugOS-thema. Eerst als proef, sinds 2026-12-07 de standaard, met vangnette
 KWin stays as the engine that draws windows, but the two things of it that you see are now BugOS's own. Both use
 KWin's public formats (an Aurorae theme and a window switcher package); everything in them is written for BugOS.
 
-- **Title bars**: an Aurorae SVG theme in two versions, `BugOS` (light) and `BugOSDark` (dark), in
+- **Title bars, now** (built 2026-12-14): BugOS's own KWin decoration plugin, `org.bugos.decoration`
+  (`decoration/`, C++ against KDecoration 3), replaces the Aurorae theme below as the default (`/etc/xdg/kwinrc` and
+  the look-and-feel defaults: `library=org.bugos.decoration`, no theme key). It draws the title bar of the design
+  canvas (step 2) for every window KWin decorates: one 38 px bar in the window colour, the app icon (16 px, a click
+  opens the window menu) and the title (12.5 px, weight 500, scaled with the `[WM] activeFont` size) on the left,
+  minimize, maximize and close on the right (32 x 26, real 1.6 px line glyphs from `WINDOW_GLYPHS`, `knop_hover` on
+  hover, red `knop_hoofd` behind close, darker while pressed, dimmed in a window that is not active), a 1 px `rand`
+  line under the bar, 10 px round corners on all four corners (KWin clips the window to them), a 1 px outline
+  (`rand_sterk` light and true black, `rand` dark) and the canvas shadow (0 12 30, 10 % light, 18 % dark, 60 % of
+  that for inactive windows; none in true black, where the outline is the edge). Maximized windows are square with no
+  outline or shadow, and the corner pixel at the top right hits close; a corner against the screen edge (tiled) is
+  square. The colours come from the window's colour scheme (`[Colors:Header]`) the moment it changes, so light, dark
+  and true black need no restart and no theme key; another scheme (Breeze Dark) keeps its own bar colour. Everything
+  is snapped to the device pixel grid (also at 125/150/175 %), and the title is set in device pixels so 12.5 px stays
+  12.5 px at 200 %. Apps whose app id is on `/usr/share/bugos/own-title-bar` (empty until the apps draw their own
+  bar) get no bar, only the corners, outline, shadow and resize edge; their modal dialogs keep the bar. Sizes, glyphs
+  and colours come from `bugos_ui.py` through `python3 tools/decoration/make.py`, which writes
+  `decoration/src/bugos_tokens.h` (CI checks it is up to date). Built in the `decoration` stage of the Containerfile
+  against the KDecoration, KCoreAddons and Qt of the base image; `style.sh` stops the build if the plugin is missing
+  or has a symbol the image does not have. `bugos-theme inloggen` moves accounts that still have the old BugOS
+  Aurorae title bar in their own `kwinrc` over once (`decoration_once`). Tests: `decoration-test` (painting, colours
+  per theme, crisp glyphs at every scale, the canvas layout, the shadow, the own-title-bar list) and
+  `decoration-preview`, which loads the built plugin through KDecoration's bridge the way KWin does, drives it
+  (hover, click, maximize, tile, inactive, colour scheme switches, button layout and border size changes, 200
+  windows created and deleted, also under AddressSanitizer) and writes screenshots; both run in the CI job
+  "decoration". Not yet checked inside a real KWin session with compositing (there is no GPU or udmabuf where it was
+  built): if the title bar misbehaves, Settings > Updates and system > Advanced > Window Decorations brings back
+  Breeze or the Aurorae BugOS theme.
+- **Title bars, before** (the fallback): an Aurorae SVG theme in two versions, `BugOS` (light) and `BugOSDark` (dark), in
   `/usr/share/aurorae/themes`. The bar has the colour of the window with no line under it, rounded top corners, a soft
   shadow with a hairline edge, the app's icon on the left with the title after it (like Windows 11), and the BugOS
   line icons as buttons (minimize, maximize/restore, close); a rounded patch shows on hover, red behind close. The

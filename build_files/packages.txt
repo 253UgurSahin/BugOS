@@ -76,7 +76,8 @@ dosfstools
 
 # --- Eén ontwerptaal: de BugOS-stijl voor alle KDE-programma's (zie tools/design/README.md) ---
 kvantum
-# The BugOS title bars are an Aurorae theme (tools/aurorae/make.py). Without this package KWin keeps Breeze.
+# Aurorae: the BugOS title bar used to be an Aurorae theme (tools/aurorae/make.py). It is now BugOS's own decoration
+# (decoration/), but the Aurorae themes stay as a fallback that people can pick in the KDE settings.
 aurorae
 # kcmshell6 opens one KDE settings module on its own, from Settings > Advanced (bugos_kde_modules). The base
 # usually has it already; then this line does nothing.

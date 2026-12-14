@@ -1,0 +1,8 @@
+# The apps that draw their own title bar (the 38 px bar of the design canvas, step 2, with their own buttons). BugOS's
+# KWin decoration (org.bugos.decoration, decoration/src/ownbar.cpp) gives their windows no title bar of its own, only
+# the round corners, the outline, the shadow and the resize edge. Their dialogs (modal windows) keep KWin's bar.
+#
+# One app id per line: the name of the app's .desktop file (maak_app in bugos_ui.py sets it as the Wayland app id),
+# with or without '.desktop'. '#' starts a comment. tools/test_kwin_bugos.py checks that every id has a .desktop file.
+# KWin reads this list when it starts and when it reconfigures. An app goes on it in the same change that gives it
+# its own bar; until then KWin draws the bar.
