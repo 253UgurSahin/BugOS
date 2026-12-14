@@ -27,8 +27,9 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_fotos as fo  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_ui import (CONFIG, K, Banner, Knop, label, lijn_icoon, maak_app, menu_knop, ronde_knop, start,  # noqa: E402
-                      t, uitvoeren, vraag_ja)
+from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, TitleBar, TitleLabel, label, lijn_icoon, maak_app,  # noqa: E402
+                      ronde_knop, start, t, uitvoeren, vraag_ja)
+from bugos_titlebar import text_width  # noqa: E402
 from PySide6.QtCore import (QBuffer, QDateTime, QEvent, QFile, QFileSystemWatcher, QIODevice, QLocale,  # noqa: E402
                             QMimeData, QObject, QPointF, QRectF, QRunnable, QSize, QStandardPaths, Qt, QThreadPool,
                             QTimer, QUrl, Signal)
@@ -502,28 +503,31 @@ class Fotos(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
 
-        # Bovenin: de naam, en de knoppen.
-        self.boven = QFrame()
-        self.boven.setObjectName("boven")
-        bl = QHBoxLayout(self.boven)
-        bl.setContentsMargins(8, 6, 10, 6)
-        bl.setSpacing(4)
+        # The title bar (design step 8): ≡ and the app name, in the middle the file name and '· 3 of 24', at the
+        # right the details toggle (i) before the window buttons. On the dark stage in a dark theme.
+        self.boven = TitleBar(side_width=TITLE_BAR["side_zone"])
         self.menu = QMenu(self)
         self.menu.aboutToShow.connect(lambda: self._vul_menu(self.menu))
-        self.k_meer = menu_knop(self.menu)
-        bl.addWidget(self.k_meer)
-        appnaam_label = label(appnaam(), "", wrap=False)
-        appnaam_label.setObjectName("appnaam_klein")
-        bl.addWidget(appnaam_label)
-        bl.addStretch(1)
-        self.naam = label("", "", wrap=False)
-        self.naam.setObjectName("naam")
-        self.punt = label("·", "klein", wrap=False)
-        self.teller = label("", "klein", wrap=False)
-        bl.addWidget(self.naam, 0)
-        bl.addWidget(self.punt, 0)
-        bl.addWidget(self.teller, 0)
-        bl.addStretch(1)
+        self.k_meer = self.boven.add_menu(self.menu, ink="tekst")
+        self.boven.set_title(appnaam())
+        self.naam_vak = naam_vak = QWidget()
+        nl = QHBoxLayout(naam_vak)
+        nl.setContentsMargins(0, 0, 0, 0)
+        nl.setSpacing(0)
+        spatie = round(text_width(" ", 400))   # the canvas writes 'name · 3 of 24' as one line of text
+        self.naam = TitleLabel("")
+        self.punt = TitleLabel("·")
+        self.teller = TitleLabel("")
+        for w in (self.punt, self.teller):
+            w.weight = 400
+            w.ink = "tekst3"
+        self.punt.setFixedWidth(int(text_width("·", 400) + 0.999))   # not as wide as an '…' (the minimum size)
+        nl.addWidget(self.naam, 1)
+        nl.addSpacing(spatie)
+        nl.addWidget(self.punt)
+        nl.addSpacing(spatie)
+        nl.addWidget(self.teller)
+        self.boven.set_centre(naam_vak)
         self.k_uit = ronde_knop("uitzoomen", t("Uitzoomen (-)", "Zoom out (-)"), klein=True)
         self.k_uit.clicked.connect(lambda: self.zoom_stap(False))
         self.k_zoom = QPushButton()
@@ -547,13 +551,12 @@ class Fotos(QWidget):
         self.k_compare.clicked.connect(self.toggle_compare)
         self.k_weg = ronde_knop("prullenbak", t("Naar de prullenbak (Delete)", "Move to the bin (Delete)"), klein=True)
         self.k_weg.clicked.connect(self.weggooien)
-        self.k_info = ronde_knop("info", t("Gegevens van de foto (i)", "Photo details (i)"), klein=True)
-        self.k_info.setCheckable(True)
+        self.k_info = self.boven.add_action("info", t("Gegevens van de foto (i)", "Photo details (i)"), checkable=True)
         self.k_info.clicked.connect(lambda aan: self.zet("info", aan))
+        self.boven.set_action_gap(8)
         self.k_vol = ronde_knop("vol_scherm", t("Volledig scherm (F11)", "Full screen (F11)"), klein=True)
         self.k_vol.clicked.connect(self.wissel_vol_scherm)
         self.k_weg.setIcon(lijn_icoon("prullenbak", "accent", 20, gekozen=None))
-        bl.addWidget(self.k_info)
         # The buttons for a photo float in one small bar over the photo, and fade when the mouse stands still.
         self.fotoknoppen = QFrame()
         self.fotoknoppen.setObjectName("zweefbalk")
@@ -750,7 +753,6 @@ class Fotos(QWidget):
         self.setStyleSheet(f"""
             QWidget#fotos {{ background: {K['achter']}; }}
             QFrame#boven {{ background: {K['achter']}; border: none; }}
-            QLabel#naam {{ font-weight: 600; }}
             QFrame#info {{ background: {K['vlak']}; border-left: 1px solid {K['rand']}; }}
             QLabel#infokop {{ color: {K['tekst3']}; }}
             QListWidget#strook {{ background: {podium_kleur().name()}; border: none;
@@ -773,7 +775,19 @@ class Fotos(QWidget):
             QPushButton#pijl:hover {{ background: rgba(48, 51, 60, 0.9); }}
         """)
         self.banner.thema_veranderd()
+        self._balk_kleur()
         self.beeld.update()
+
+    def _balk_kleur(self) -> None:
+        """The title bar over a photo in a dark theme: one step up from the stage, halfway between achter and vlak (the
+        canvas: #111216 over the stage). Otherwise, and in a light theme, the bar of every app (achter)."""
+        kleur = "achter"
+        if bugos_ui.DONKER and self.pad is not None:
+            a, v = QColor(K["achter"]), QColor(K["vlak"])
+            kleur = QColor((a.red() + v.red()) // 2, (a.green() + v.green()) // 2, (a.blue() + v.blue()) // 2).name()
+        if kleur != self.boven.surface:
+            self.boven.surface = kleur
+            self.boven.update()
 
     # --------------------------------------------------------------------------------------------- openen
     def open_pad(self, a: str) -> bool:
@@ -828,8 +842,8 @@ class Fotos(QWidget):
         self.stapel.setCurrentWidget(self.leeg)
         self.k_open.setFocus()
         self.setWindowTitle(appnaam())
-        self.naam.setText("")
-        self.teller.setText("")
+        self.naam.set_text("")
+        self.teller.set_text("")
         self._info_bij()
         self._knoppen_bij()
 
@@ -880,9 +894,9 @@ class Fotos(QWidget):
                 pix = QPixmap.fromImage(img)
         self.beeld.zet_beeld(pix, melding)
         self.setWindowTitle(pad.name)   # the photo alone: the app icon in the title bar says it is Photos
-        self.naam.setText(pad.name)
+        self.naam.set_text(pad.name)
         i = fo.plek_in(self.lijst, pad)
-        self.teller.setText(t(f"{i + 1} van {len(self.lijst)}", f"{i + 1} of {len(self.lijst)}") if i >= 0 else "")
+        self.teller.set_text(t(f"{i + 1} van {len(self.lijst)}", f"{i + 1} of {len(self.lijst)}") if i >= 0 else "")
         if i >= 0 and self.strook.currentRow() != i:
             self.strook.blockSignals(True)
             self.strook.setCurrentRow(i)
@@ -975,15 +989,18 @@ class Fotos(QWidget):
         self.k_weg.setEnabled(heeft)
         self.k_vol.setEnabled(heeft)
         self.fotoknoppen.setVisible(heeft and self.beeld.crop is None)
-        self.k_info.setVisible(heeft)
-        self.punt.setVisible(heeft and bool(self.teller.text()))
-        self.k_info.setChecked(self.inst["info"])
         cropping = self.beeld.crop is not None
+        self.k_info.setVisible(heeft and not cropping)   # the details are away while cropping
+        self.naam_vak.setVisible(heeft)
+        self.punt.setVisible(heeft and bool(self.teller.text()))
+        self.teller.setVisible(heeft and bool(self.teller.text()))
+        self.k_info.setChecked(self.inst["info"])
         self.a_crop_save.setEnabled(cropping)
         vol = self.isFullScreen()
         self.info.setVisible(self.inst["info"] and heeft and not vol and not cropping)
         self.strook.setVisible(self.inst["strook"] and len(self.lijst) > 1 and not vol and not cropping)
-        self.boven.setVisible(not vol and not cropping)
+        self.boven.setVisible(not vol)   # also while cropping: it holds the window buttons
+        self._balk_kleur()
         self.cropbar.setVisible(cropping and not vol)
         self.comparebar.setVisible(self.pad2 is not None and not vol and not cropping)
         if self.pad2 is not None:
@@ -1036,7 +1053,7 @@ class Fotos(QWidget):
         self._vul_strook()
         if self.pad.exists() and fo.plek_in(self.lijst, self.pad) >= 0:
             i = fo.plek_in(self.lijst, self.pad)
-            self.teller.setText(t(f"{i + 1} van {len(self.lijst)}", f"{i + 1} of {len(self.lijst)}"))
+            self.teller.set_text(t(f"{i + 1} van {len(self.lijst)}", f"{i + 1} of {len(self.lijst)}"))
             self.strook.blockSignals(True)
             self.strook.setCurrentRow(i)
             self.strook.blockSignals(False)
