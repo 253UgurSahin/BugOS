@@ -181,11 +181,11 @@ def _parse_path(d: str) -> list[list[tuple]]:
             huidig.append(("L", (x, y), (nx, ny)))
             x, y = nx, ny
         elif c == "A":
-            num(), num(), num(), num()   # rx, ry, rotation, large-arc: only quarter circles are used here
+            straal, _ry, _draai, groot = num(), num(), num(), num()   # circular arcs only (rx is used)
             sweep = num()
             nx, ny = num(), num()
             nx, ny = (x + nx, y + ny) if rel else (nx, ny)
-            huidig.append(("A", (x, y), (nx, ny), sweep))
+            huidig.append(("A", (x, y), (nx, ny), sweep, straal, groot))
             x, y = nx, ny
         elif c == "Z":
             if (x, y) != (sx, sy):
@@ -272,9 +272,12 @@ def glyph_path(glyph: str, rect: QRectF, line: float, p: QPainter | None = None)
                     if seg[0] == "L":
                         pad.lineTo(b)
                         continue
+                    sweep = seg[3]
+                    if abs(abs(seg[2][0] - seg[1][0]) - seg[4]) > 1e-6 or abs(abs(seg[2][1] - seg[1][1]) - seg[4]) > 1e-6:
+                        _arc(pad, a, b, seg[4] * s, bool(seg[5]), bool(sweep))   # any other circular arc
+                        continue
                     # A quarter circle from a to b: its centre is one of the two other corners of their box.
                     keuzes = (QPointF(a.x(), b.y()), QPointF(b.x(), a.y()))
-                    sweep = seg[3]
                     mid = next((c for c in keuzes if ((a.x() - c.x()) * (b.y() - c.y())
                                                       - (a.y() - c.y()) * (b.x() - c.x()) > 0) == bool(sweep)),
                                keuzes[0])
@@ -283,6 +286,32 @@ def glyph_path(glyph: str, rect: QRectF, line: float, p: QPainter | None = None)
                     c2 = QPointF(b.x() + k * (a.x() - mid.x()), b.y() + k * (a.y() - mid.y()))
                     pad.cubicTo(c1, c2, b)
     return pad
+
+
+def _arc(pad: QPainterPath, a: QPointF, b: QPointF, r: float, groot: bool, sweep: bool) -> None:
+    """A circular SVG arc from a (the current point) to b with radius r (the refresh glyph's open circle): of the two
+    circles through a and b, the one that gives the large or small arc in the sweep direction (sweep: clockwise on
+    screen)."""
+    mx, my = (a.x() + b.x()) / 2, (a.y() + b.y()) / 2
+    dx, dy = b.x() - a.x(), b.y() - a.y()
+    half = math.hypot(dx, dy) / 2
+    if half < 1e-9:
+        return
+    r = max(r, half)
+    h = math.sqrt(max(0.0, r * r - half * half))
+    nx, ny = -dy / (2 * half), dx / (2 * half)
+    for teken in (1, -1):
+        cx, cy = mx + teken * h * nx, my + teken * h * ny
+        van = math.degrees(math.atan2(a.y() - cy, a.x() - cx))
+        hoek = math.degrees(math.atan2(b.y() - cy, b.x() - cx)) - van   # clockwise on screen is positive
+        if sweep and hoek < 0:
+            hoek += 360
+        elif not sweep and hoek > 0:
+            hoek -= 360
+        if (abs(hoek) > 180) == groot or h < 1e-9:
+            break
+    # QPainterPath angles turn counter-clockwise on screen.
+    pad.arcTo(QRectF(cx - r, cy - r, 2 * r, 2 * r), -van, -hoek)
 
 
 def paint_glyph(p: QPainter, glyph: str, rect: QRectF, colour: QColor | str, line: float | None = None) -> None:
