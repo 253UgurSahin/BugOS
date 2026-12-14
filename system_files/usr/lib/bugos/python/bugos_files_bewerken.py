@@ -26,6 +26,7 @@ from bugos_files_acties import (  # noqa: I001
 )
 from bugos_files_move import progress_text
 from PySide6.QtCore import QEvent, QMimeData, QMimeDatabase, QModelIndex, QPoint, Qt, QTimer, QUrl
+from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QApplication, QMenu
 
 
@@ -272,6 +273,16 @@ class Bewerken:
                 a.setCheckable(True)
                 a.setChecked(self.sorteer.sleutel == sleutel)
                 a.triggered.connect(lambda _c=False, s=sleutel: self.sorteer_op(s))
+            # What the ≡ menu had (Files has none in the title bar, canvas step 3), each with its shortcut.
+            m.addSeparator()
+            if self.laatst_weg or self.last_job:
+                actie("ongedaan", t("Ongedaan maken", "Undo"), self.ongedaan).setShortcut(QKeySequence("Ctrl+Z"))
+            verborgen = actie("oog", t("Verborgen bestanden tonen", "Show hidden files"), self.wissel_verborgen)
+            verborgen.setCheckable(True)
+            verborgen.setChecked(self.verborgen)
+            verborgen.setShortcut(QKeySequence("Ctrl+H"))
+            actie("herhaal", t("Vernieuwen", "Refresh"), self.ververs).setShortcut(QKeySequence("F5"))
+            actie("plus", t("Nieuw venster", "New window"), self.nieuw_venster).setShortcut(QKeySequence("Ctrl+N"))
         return m
 
     def terminal_actie(self, actie, pad: Path) -> None:

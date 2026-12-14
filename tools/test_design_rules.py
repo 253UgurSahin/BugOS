@@ -140,12 +140,18 @@ def kind(naam: str, programma: str, args: list[str], soort: str) -> None:
                 return abs(c.red() - d.red()) <= tol and abs(c.green() - d.green()) <= tol and \
                     abs(c.blue() - d.blue()) <= tol
 
+            import bugos_titlebar
+            # A title bar with colours of its own (set_palette: the terminal's dark bar over the dark terminal while
+            # BugOS is light) is one surface with what is under it: then the top row has that bar's colour.
+            boven = achter
+            eigen = [b for b in w.findChildren(bugos_titlebar.TitleBar) if b.isVisible() and b.colours is not None]
+            if eigen and eigen[0].bar_colour() is not None:
+                boven = eigen[0].bar_colour()
             xs = range(int(breed * 0.02), int(breed * 0.98))
-            uit["boven_achter"] = sum(gelijk(beeld.pixelColor(x, 3), achter) for x in xs) / max(1, len(xs))
+            uit["boven_achter"] = sum(gelijk(beeld.pixelColor(x, 3), boven) for x in xs) / max(1, len(xs))
             uit["hoek_achter"] = gelijk(beeld.pixelColor(4, beeld.height() - 4), achter)
             # The window title bar of the design (bugos_titlebar.TitleBar) ends in one hairline: that line is the
             # design, any other full-width line in the top rows is not.
-            import bugos_titlebar
             haarlijnen = {round((b.mapTo(w, QPoint(0, 0)).y() + b.bar_height) * beeld.devicePixelRatio())
                           for b in w.findChildren(bugos_titlebar.TitleBar) if b.isVisible() and b.line}
             lijnen = []

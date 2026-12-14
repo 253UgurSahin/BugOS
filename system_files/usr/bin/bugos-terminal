@@ -27,14 +27,15 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_terminal as bt  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_shell import menu_knop, vraag_ja, vraag_tekst  # noqa: E402
+from bugos_shell import vraag_ja, vraag_tekst  # noqa: E402
+from bugos_titlebar import TitleBar, TitleTabBar  # noqa: E402
 from bugos_ui import CONFIG, K, label, lijn_icoon, maak_app, ronde_knop, start, t, uitvoeren  # noqa: E402
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, QSocketNotifier, Qt, QTimer, QUrl, Signal  # noqa: E402
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QFontMetricsF,  # noqa: E402
                            QGuiApplication, QKeySequence, QPainter, QPainterPath, QPen)
 from PySide6.QtWidgets import (QApplication, QCheckBox, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,  # noqa: E402
-                               QLineEdit, QMenu, QPushButton, QScrollBar, QSplitter, QStackedWidget, QTabBar,
-                               QVBoxLayout, QWidget, QWidgetAction)
+                               QLineEdit, QMenu, QScrollBar, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
+                               QWidgetAction)
 
 INSTELLINGEN = CONFIG / "terminal.json"
 # The terminal itself is dark in both themes (step 3 design); 'Like BugOS' and 'Always light' stay in Settings.
@@ -1078,18 +1079,10 @@ class Zoekbalk(QFrame):
         """)
 
 
-class TabKnop(QPushButton):
-    """Het kruisje op een tabblad."""
-
-    def __init__(self, tip: str, kleur: str):
-        super().__init__()
-        self.setObjectName("tabknop")
-        self.setToolTip(tip)
-        self.setAccessibleName(tip)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedSize(QSize(bugos_ui.px(18), bugos_ui.px(18)))
-        self.setIconSize(QSize(12, 12))
-        self.setIcon(lijn_icoon("kruis", kleur, 12, gekozen=None))
+# The glyphs before a tab's name (24 grid, design step 3): the prompt, and a bell when a tab you are not on rang.
+GLYPH_PROMPT = '<path d="M6 9l3 3-3 3M12 15h5"/>'
+GLYPH_BEL = ('<path d="M6 16V11A6 6 0 0 1 12 5A6 6 0 0 1 18 11V16L19.5 18H4.5L6 16Z"/>'
+             '<path d="M10 20.5H14"/>')
 
 
 class Vak(QSplitter):
@@ -1129,39 +1122,30 @@ class Terminal(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        # One row at the top (step 3 design): the ≡ menu, the tabs as pills named after the folder (or the
-        # computer, over ssh), and + for a new tab. No menu bar, no tool bar: the room goes to the terminal.
-        boven = QWidget()
-        boven.setObjectName("boven")
-        bl = QHBoxLayout(boven)
-        bl.setContentsMargins(bugos_ui.px(8), bugos_ui.px(5), bugos_ui.px(8), bugos_ui.px(5))
-        bl.setSpacing(4)
+        # One title bar (step 3 design): the ≡ menu, the tabs named after the folder (or the computer, over ssh)
+        # with the prompt before the name, and + for a new tab. No menu bar, no tool bar: the room goes to the
+        # terminal. While the terminal is dark the bar is on the terminal's own surface, in dark tokens, also when the
+        # rest of BugOS is light (thema_veranderd). The canvas lays it out with a 4 px gap, also between the window
+        # buttons.
         self.menu = QMenu(self)
-        self.k_menu = menu_knop(self.menu)
-        bl.addWidget(self.k_menu)
-        bl.addSpacing(bugos_ui.px(4))
-        self.tabs = QTabBar()
+        self.titlebar = TitleBar(window_button_gap=4)
+        self.k_menu = self.titlebar.add_menu(self.menu)
+        self.tabs = TitleTabBar(close="hover", close_alone=False)
         self.tabs.setObjectName("tabs")
         self.tabs.setMovable(True)
-        self.tabs.setExpanding(False)
-        self.tabs.setDocumentMode(True)
         self.tabs.setElideMode(Qt.TextElideMode.ElideMiddle)
-        self.tabs.setIconSize(QSize(14, 14))
-        self.tabs.setUsesScrollButtons(True)
-        self.tabs.setDrawBase(False)
+        self.tabs.setMinimumWidth(bugos_ui.px(60))
         self.tabs.currentChanged.connect(self._tab_gekozen)
         self.tabs.tabMoved.connect(self._tab_verschoven)
+        self.tabs.tabCloseRequested.connect(lambda i: self.sluit_tab(i))
         self.tabs.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tabs.customContextMenuRequested.connect(self._tab_menu)
-        self.tabs.tabBarDoubleClicked.connect(lambda i: self.nieuw() if i < 0 else self.geef_naam(i))
-        bl.addWidget(self.tabs, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.plus = ronde_knop("plus", t("Nieuw tabblad (Ctrl+Shift+T)", "New tab (Ctrl+Shift+T)"), klein=True)
-        self.plus.setObjectName("balkknop")
-        self.plus.setIconSize(QSize(16, 16))
-        self.plus.clicked.connect(lambda: self.nieuw())
-        bl.addWidget(self.plus, 0, Qt.AlignmentFlag.AlignVCenter)
-        bl.addStretch(1)
-        lay.addWidget(boven)
+        # (A double click on a tab renames it; on the empty bar it maximizes, as on every title bar.)
+        self.tabs.tabBarDoubleClicked.connect(lambda i: self.geef_naam(i) if i >= 0 else None)
+        self.titlebar.add_tabs(self.tabs)
+        self.plus = self.titlebar.add_new_tab(lambda: self.nieuw(), t("Nieuw tabblad (Ctrl+Shift+T)",
+                                                                       "New tab (Ctrl+Shift+T)"))
+        lay.addWidget(self.titlebar)
 
         self.midden = QWidget()
         self.midden.setObjectName("midden")
@@ -1196,7 +1180,19 @@ class Terminal(QWidget):
         return bugos_ui.DONKER if keuze == "systeem" else keuze == "donker"
 
     def palet(self) -> dict:
-        return bt.PALETTEN["donker" if self.donker() else "licht"]
+        pal = bt.PALETTEN["donker" if self.donker() else "licht"]
+        if self.donker() and bugos_ui.ZWART_AAN:
+            # True black: the terminal is pure black too, like every other surface.
+            pal = {**pal, "achter": bugos_ui.ZWART["achter"]}
+        return pal
+
+    def balk_tokens(self) -> dict[str, str] | None:
+        """The colour tokens of the title bar: those of the terminal's own theme, so the bar is one surface with the
+        terminal (canvas step 3), also when the terminal is always dark and BugOS is light (the default). None: the
+        terminal follows BugOS, so the app's own K (true black included)."""
+        if self.donker() == bugos_ui.DONKER:
+            return None
+        return bugos_ui.thema_kleuren(self.donker(), False)
 
     def balk_kleuren(self) -> dict[str, str]:
         """De kleuren van de tabbalk, uit die van de terminal zelf (ook als de terminal 'altijd donker' is en de
@@ -1463,30 +1459,12 @@ class Terminal(QWidget):
         self._veld_weg(v)
         return True
 
-    def _tab_knoppen(self) -> None:
-        """The × only on the tab you are on, and only when there is more than one (the window has its own ×). A
-        hidden button still takes room in a QTabBar, so the other tabs have none at all."""
-        nu = self.tabs.currentIndex()
-        for i in range(self.tabs.count()):
-            k = self.tabs.tabButton(i, QTabBar.ButtonPosition.RightSide)
-            if i == nu and self.tabs.count() > 1:
-                if k is None:
-                    vak = self.tabs.tabData(i)
-                    k = TabKnop(t("Tabblad sluiten", "Close tab"), "tekst3")
-                    k.clicked.connect(lambda _c=False, vak=vak: self.sluit_tab(self.vakken().index(vak)))
-                    self.tabs.setTabButton(i, QTabBar.ButtonPosition.RightSide, k)
-            elif k is not None:
-                self.tabs.setTabButton(i, QTabBar.ButtonPosition.RightSide, None)
-                k.deleteLater()
-        self.tabs.updateGeometry()
-
     def _tab_gekozen(self, i: int) -> None:
         if i < 0:
             return
         vak = self.tabs.tabData(i)
         if not isinstance(vak, Vak):
             return
-        self._tab_knoppen()
         self.stapel.setCurrentWidget(vak)
         for v in vak.velden():
             v.bel_gehoord = False
@@ -1609,11 +1587,10 @@ class Terminal(QWidget):
             self.tabs.setTabToolTip(i, tip)
             bel = vak is not nu and any(x.bel_gehoord for x in vak.velden())
             sleutel = "bel" if bel else "bezig" if any(x.bezig() for x in vak.velden()) else "rust"
-            if getattr(vak, "_icoon_sleutel", None) != sleutel:
-                vak._icoon_sleutel = sleutel
-                kleur = "accent" if sleutel != "rust" else "tekst3"
-                self.tabs.setTabIcon(i, lijn_icoon("bel" if sleutel == "bel" else "terminal", kleur, 14,
-                                                   gekozen=None))
+            # The prompt before the name (the canvas: tekst2 on the open tab, tekst3 on the others); red while
+            # something runs, and a red bell on a tab you are not on that rang.
+            self.tabs.set_glyph(i, GLYPH_BEL if sleutel == "bel" else GLYPH_PROMPT,
+                                None if sleutel == "rust" else "accent")
         if self.tabs.count():
             # The tab alone (its folder or program, or "Terminal"): the app icon in the title bar says it is the
             # Terminal, so never "Terminal – Terminal".
@@ -1647,23 +1624,14 @@ class Terminal(QWidget):
     # ------------------------------------------------------------------------------------------- stijl
     def thema_veranderd(self) -> None:
         kl = self.balk_kleuren()
+        # The bar shares the terminal's surface while the terminal is dark (design step 3: one dark surface), also
+        # with BugOS in light and the terminal always dark (the default): then the bar gets the dark tokens.
+        self.titlebar.surface = kl["vlak"] if self.donker() else "achter"
+        self.titlebar.set_palette(self.balk_tokens())
         self.setStyleSheet(f"""
             QWidget#terminal {{ background: {kl['vlak']}; }}
-            QWidget#boven {{ background: {K['achter']}; border: none; }}
             QWidget#midden, QSplitter#vak {{ background: {kl['vlak']}; }}
             QSplitter#vak::handle {{ background: {kl['wijs2']}; margin: 0 {bugos_ui.px(1)}px; }}
-            QTabBar#tabs::tab {{ background: transparent; color: {K['tekst2']}; border: none; border-radius: 7px;
-                height: {bugos_ui.px(28)}px; padding: 0 6px 0 10px; margin-right: 2px; font-size: 13px;
-                min-width: {bugos_ui.px(60)}px; max-width: {bugos_ui.px(220)}px; }}
-            QTabBar#tabs::tab:selected {{ background: {K['knop']}; color: {K['tekst']}; font-weight: 500; }}
-            QTabBar#tabs::tab:hover:!selected {{ background: {K['vlak_hover']}; color: {K['tekst']}; }}
-            QPushButton#tabknop {{ background: transparent; border: none; border-radius: {bugos_ui.px(9)}px;
-                padding: 0; }}
-            QPushButton#tabknop:hover {{ background: {K['knop_hover']}; }}
-            QPushButton#balkknop {{ background: transparent; border: none; border-radius: 7px; padding: 0;
-                min-width: {bugos_ui.px(26)}px; max-width: {bugos_ui.px(26)}px;
-                min-height: {bugos_ui.px(28)}px; max-height: {bugos_ui.px(28)}px; }}
-            QPushButton#balkknop:hover {{ background: {K['knop']}; }}
             QPushButton#letterknop {{ background: transparent; border: none; border-radius: 6px; padding: 0; }}
             QPushButton#letterknop:hover {{ background: {K['knop_hover']}; }}
             QScrollBar#terminalbalk {{ background: transparent; width: {bugos_ui.px(10)}px; margin: 0; }}
@@ -1674,8 +1642,6 @@ class Terminal(QWidget):
             QScrollBar#terminalbalk::add-page, QScrollBar#terminalbalk::sub-page {{ background: transparent; }}
         """)
         self.zoekbalk.thema_veranderd()
-        for vak in self.vakken():
-            vak._icoon_sleutel = None
         for v in self.velden():
             v.thema_veranderd()
         if self.tabs.count():

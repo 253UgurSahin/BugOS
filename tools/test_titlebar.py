@@ -70,10 +70,12 @@ def check(condition: bool, what: str) -> None:
 def child(theme: str, scale: str, lang: str) -> int:
     sys.path.insert(0, str(PYTHON))
     sys.dont_write_bytecode = True
-    from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+    from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QContextMenuEvent, QCursor, QFontMetricsF, QImage, QMouseEvent, QWindow
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMenu, QVBoxLayout, QWidget
+    from PySide6.QtWidgets import (
+        QApplication, QLabel, QLineEdit, QMenu, QStyle, QStyleOptionTab, QTabBar, QVBoxLayout, QWidget,
+    )
 
     import bugos_titlebar as tb
     import bugos_ui
@@ -182,8 +184,10 @@ def child(theme: str, scale: str, lang: str) -> int:
               and rects[1][0] + 32 == rects[2][0] and rects[0][0] + 32 == rects[1][0],
               f"{tag} window buttons 32x26, 6 px from the top, side by side, flush right at width-6 ({rects})")
         apos = k_action.mapTo(w, QPoint(0, 0)).x()
-        check(rects[0][0] - (apos + 32) == TITLE_BAR["gap_before_window_buttons"],
-              f"{tag} 12 px between the action buttons and the window buttons ({rects[0][0] - apos - 32})")
+        # The canvas: the bar's 4 px gap, a 12 px spacer, 4 px again (steps 3 and 3b: 1134 -> 1154).
+        check(rects[0][0] - (apos + 32) == TITLE_BAR["gap_before_window_buttons"] + 2 * TITLE_BAR["gap"],
+              f"{tag} 20 px (4 + 12 + 4) between the action buttons and the window buttons, as in the canvas "
+              f"({rects[0][0] - apos - 32})")
     spos = search.mapTo(w, QPoint(0, 0))
     check(abs(spos.x() + search.width() / 2 - W / 2) <= 0.5 and search.size().toTuple() == (340, 26) and spos.y() == 6,
           f"{tag} search 340x26 truly centred on the window (centre {spos.x() + search.width() / 2}, window {W / 2})")
@@ -575,6 +579,205 @@ def child(theme: str, scale: str, lang: str) -> int:
     ob.set_overlay(False)
     wo.close()
 
+    # The pieces the editor, terminal and PDF reader use: a note, step buttons, tab glyphs and the x rules.
+    wn, bn, _ = make_window()
+    bn.add_menu(QMenu(wn))
+    note = bn.add_note("3 differences")
+    step = bn.add_action('<path d="M12 18.5V5.5M7.5 10L12 5.5 16.5 10"/>', "Previous difference", kind="step")
+    show(wn)
+    wait(30)
+    check(note.objectName() == "titlebar_note" and note.ink == "tekst2" and note.weight == 400
+          and note.margin_right == bugos_ui.px(6)
+          and note.mapTo(wn, QPoint(note.width(), 0)).x() <= step.mapTo(wn, QPoint(0, 0)).x(),
+          f"{tag} add_note: a quiet tekst2 label with 6 px after it, before the actions")
+    check((step.width(), step.height()) == (28, 26) and step.mapTo(wn, QPoint(0, 0)).y() == 6,
+          f"{tag} step button is 28x26 at y=6 ({step.width()}x{step.height()})")
+    simg, sdpr = image(step)
+    edge = pixel(simg, sdpr, 0, 13)
+    check(near(edge, "rand", 12), f"{tag} step button has a 1 px rand border ({hexs(edge)} vs {K['rand']})")
+    check(step.colours() == (None, QColor(K["tekst2"])), f"{tag} step button idle: no tile, tekst2 glyph")
+    wn.close()
+
+    tt = tb.TitleTabBar(close="hover", close_alone=False)
+    tt.addTab("one")
+    check(tt.ink_inactive == "tekst3", f"{tag} TitleTabBar draws the other tabs' names in tekst3 by default")
+    check(tt.minimumSizeHint().width() <= tt.sizeHint().width(),
+          f"{tag} one short tab: the minimum size is not wider than the tab ({tt.minimumSizeHint().width()} vs "
+          f"{tt.sizeHint().width()})")
+    tt._zet_onder(0)
+    check(not tt.shows_x(0), f"{tag} close_alone=False: no x while there is only one tab")
+    tt.addTab("two")
+    tt._zet_onder(1)
+    check(tt.shows_x(1) and not tt.shows_x(0), f"{tag} close='hover': the x only on the tab under the pointer")
+    w0 = tt.tile_width(0)
+    tt.set_glyph(0, "search")
+    check(tt.glyph(0) == "search" and abs(tt.tile_width(0) - w0 - 13 - TITLE_BAR["tab_gap"]) < 0.01,
+          f"{tag} set_glyph: a 13 px glyph and the tab gap before the name")
+    tt.set_glyph(0, None)
+    check(tt.glyph(0) is None and abs(tt.tile_width(0) - w0) < 0.01, f"{tag} set_glyph(None) takes the glyph away")
+    ta = tb.TitleTabBar(close="active")
+    ta.addTab("a.pdf")
+    ta.addTab("b.pdf")
+    ta.setCurrentIndex(0)
+    check(ta.reserves_x(0) and ta.shows_x(0) and not ta.reserves_x(1) and not ta.shows_x(1),
+          f"{tag} close='active': only the open tab has (and keeps room for) its x")
+
+    # The x of a tab at the canvas' size (step 9: the 12.5 px '×' text glyph is 6x6 px of ink, #868C98 on knop):
+    # a 6 px cross with a 1.2 px line in a 16x16 button, centred in the room of '×' (its advance) after the name.
+    wx = QWidget()
+    wx.resize(600, 40)
+    ta.setParent(wx)
+    ta.move(8, 6)
+    show(wx)
+    kx = ta.tabButton(0, QTabBar.ButtonPosition.RightSide)
+    voorschot = tb.text_width("×", 500)
+    check(isinstance(kx, tb.BarButton) and abs(kx.glyph_px * 12 / 24 + kx.line - 6) < 0.01 and kx.line == 1.2
+          and (kx.width(), kx.height()) == (16, 16),
+          f"{tag} tab x: a 6 px cross (with its round ends) and a 1.2 px line, 16x16 to click")
+    breed0 = tb.text_width("a.pdf", 500) + 2 * TITLE_BAR["tab_pad"] + TITLE_BAR["tab_gap"] + voorschot
+    check(abs(ta.tile_width(0) - breed0) < 0.01,
+          f"{tag} tab x: the open tab keeps room for '×' as the canvas does ({ta.tile_width(0):.2f} vs {breed0:.2f})")
+    kr = ta.close_rect(QRectF(ta.tabRect(0)))
+    midden = ta.tile_rect(0).right() - TITLE_BAR["tab_pad"] - voorschot / 2
+    check(abs(kr.center().x() - midden) <= 0.5 and kx.geometry().center().x() - kr.center().x() <= 1,
+          f"{tag} tab x: centred in the room of '×' ({kr.center().x()} vs {midden:.2f})")
+    zacht = tb._meng(QColor(K["tekst3"]), QColor(K["knop"]), 0.8)
+    check(kx.colours() == (None, zacht) and abs(zacht.lightness() - QColor(K["knop"]).lightness())
+          < abs(QColor(K["tekst3"]).lightness() - QColor(K["knop"]).lightness()),
+          f"{tag} tab x at rest: tekst3 softened toward the tile ({hexs(kx.colours()[1])}), lighter than the name")
+    ximg, xdpr = image(kx)
+    bg = pixel(ximg, xdpr, 1, 1)
+    inkt = ink_rows(ximg, xdpr, 0, 0, 16, 16, bg, 60)
+    hoog = (max(inkt) - min(inkt) + 1) / xdpr if inkt else 0
+    check(5 <= hoog <= 7, f"{tag} tab x: about 6 px of ink, like the canvas ({hoog:.1f} px)")
+    wx.close()
+
+    # An x that only shows under the mouse (text editor, terminal) never shortens the name: it fades the end.
+    th = tb.TitleTabBar(close="hover")
+    th.addTab("notities.txt")
+    th.addTab("boodschappen.txt")
+    wh = QWidget()
+    wh.resize(600, 40)
+    th.setParent(wh)
+    th.move(8, 6)
+    show(wh)
+    voor = th.label_rect(1)
+    th._zet_onder(1)
+    wait(20)
+    na = th.label_rect(1)
+    check(th.shows_x(1) and voor == na and th.tabRect(1).width() == th.tabSizeHint(1).width(),
+          f"{tag} hover x: the name keeps its room under the mouse ({voor.width():.1f} -> {na.width():.1f})")
+    himg, hdpr = image(th)
+    kh = th.close_rect(QRectF(th.tabRect(1)))
+    onder = pixel(himg, hdpr, kh.center().x() - 5, 13)
+    check(near(onder, "vlak_hover", 4), f"{tag} hover x: the end of the name fades into the tile under the x "
+                                        f"({hexs(onder)})")
+    th._zet_onder(-1)
+    wh.close()
+
+    # Many tabs: the bar scrolls before it cuts a short name (QTabBar squeezes every tab to minimumTabSizeHint
+    # first), with flat 26x26 chevrons at its right end and no Fusion zig-zag.
+    wv = QWidget()
+    wv.resize(420, 40)
+    tv = tb.TitleTabBar(close="hover")
+    tv.setParent(wv)
+    tv.setGeometry(8, 6, 400, 26)
+    for _n in range(16):
+        tv.addTab("Naamloos")
+    show(wv)
+    tv.setCurrentIndex(8)
+    wait(30)
+    pijlen = [k for k in tv.scroll_buttons() if k.isVisible()]
+    check(all(tv.minimumTabSizeHint(i).width() == tv.tabSizeHint(i).width() for i in range(tv.count())),
+          f"{tag} overflow: a short name's minimum is its whole tab ({tv.minimumTabSizeHint(1).width()} vs "
+          f"{tv.tabSizeHint(1).width()})")
+    lang_ = tb.TitleTabBar()
+    lang_.addTab("een heel lange bestandsnaam met nog meer woorden erin.txt")
+    check(lang_.minimumTabSizeHint(0).width() == tb.px(tb.TitleTabBar.MIN_TAB) < lang_.tabSizeHint(0).width(),
+          f"{tag} overflow: a long name is cut to {tb.TitleTabBar.MIN_TAB} px before the bar scrolls")
+    zichtbaar = [i for i in range(tv.count()) if tv.tabRect(i).right() > 0 and tv.tabRect(i).left() < 348]
+    check(len(pijlen) == 2 and all((k.width(), k.height()) == (26, 26) for k in pijlen)
+          and max(k.geometry().right() for k in pijlen) == tv.width() - 1
+          and all(tv.label_rect(i).width() + 0.5 >= tb.text_width("Naamloos", tv.tab_weight(i)) for i in zichtbaar),
+          f"{tag} overflow: two 26x26 scroll buttons at the right end, the names stay whole "
+          f"({[k.geometry().getRect() for k in pijlen]})")
+    opt = QStyleOptionTab()
+    tv.initStyleOption(opt, 0)
+    check(tv.style().subElementRect(QStyle.SubElement.SE_TabBarTearIndicatorLeft, opt, tv).isEmpty(),
+          f"{tag} overflow: no torn-tab zig-zag left of the first tab")
+    pimg, pdpr = image(pijlen[0])
+    hoek = pixel(pimg, pdpr, 0, 0)
+    check(near(hoek, "achter", 3) and near(pixel(pimg, pdpr, 25, 25), "achter", 3),
+          f"{tag} overflow: the scroll buttons are flat on the bar, no Fusion box ({hexs(hoek)})")
+    p_inkt = ink_rows(pimg, pdpr, 0, 0, 26, 26, hoek, 60)
+    check(bool(p_inkt), f"{tag} overflow: the scroll buttons carry a chevron")
+    QApplication.sendEvent(pijlen[1], QEvent(QEvent.Type.Enter))
+    pimg, pdpr = image(pijlen[1])
+    check(near(pixel(pimg, pdpr, 3, 13), "knop_hover", 3),
+          f"{tag} overflow: a scroll button under the mouse gets the knop_hover tile "
+          f"({hexs(pixel(pimg, pdpr, 3, 13))})")
+    QApplication.sendEvent(pijlen[1], QEvent(QEvent.Type.Leave))
+    wv.close()
+
+    # The gap between the window buttons: 0 by default (Settings, PDF), 4 where the canvas lays the bar out with
+    # its 4 px gap (Files, text editor, terminal: 36 px from button to button).
+    if not kwin:
+        wg, bg_, _ = make_window(window_button_gap=4)
+        show(wg)
+        xs = [k.mapTo(wg, QPoint(0, 0)).x() for k in bg_.window_buttons.buttons()]
+        check(xs == [wg.width() - 6 - 32 - 72, wg.width() - 6 - 32 - 36, wg.width() - 6 - 32],
+              f"{tag} window_button_gap=4: buttons 36 px apart, close flush right ({xs})")
+        bg_.set_window_button_gap(0)
+        wait(20)
+        xs = [k.mapTo(wg, QPoint(0, 0)).x() for k in bg_.window_buttons.buttons()]
+        check(xs[1] - xs[0] == 32 and xs[2] - xs[1] == 32, f"{tag} set_window_button_gap(0): touching again ({xs})")
+        wg.close()
+
+    # Colours of its own (the terminal's dark bar while BugOS is light): bar, title, glyphs, window buttons and
+    # tabs all take the given tokens; None gives the app's K back.
+    wp, bp, _ = make_window()
+    bp.add_menu(QMenu(wp))
+    pt = bp.add_tabs()
+    pt.addTab("~/Projecten")
+    pt.set_unsaved(0, True)
+    show(wp)
+    ander = bugos_ui.thema_kleuren(not bugos_ui.DONKER, False)
+    bp.set_palette(ander)
+    wait(20)
+    pimg, pdpr = image(bp)
+    tile0 = pt.tile_rect(0)
+    tpos0 = pt.mapTo(bp, QPoint(0, 0))
+    check(near(pixel(pimg, pdpr, 600, 2), QColor(ander["achter"]), 2)
+          and near(pixel(pimg, pdpr, 600, H), QColor(ander["rand"]), 2)
+          and near(pixel(pimg, pdpr, tpos0.x() + tile0.x() + 3, 19), QColor(ander["knop"]), 2)
+          and bp.menu_button.colours()[1] == QColor(ander["tekst2"])
+          and (kwin or bp.window_buttons.close_.colours()[1] == QColor(ander["tekst2"])),
+          f"{tag} set_palette: bar, hairline, open tab and glyphs in the given tokens "
+          f"({hexs(pixel(pimg, pdpr, 600, 2))})")
+    stip = pixel(pimg, pdpr, tpos0.x() + tile0.x() + 13, 19)
+    check(near(stip, QColor(ander["accent_gekozen" if QColor(ander["achter"]).lightness() < 128 else "accent"]), 30),
+          f"{tag} set_palette: the unsaved dot follows the bar, not the app ({hexs(stip)})")
+    bp.set_palette(None)
+    wait(20)
+    pimg, pdpr = image(bp)
+    check(near(pixel(pimg, pdpr, 600, 2), "achter", 2) and bp.menu_button.colours()[1] == QColor(K["tekst2"]),
+          f"{tag} set_palette(None): the app's own colours again")
+    wp.close()
+
+    # A detailed action glyph gets a thinner line (the PDF reader's printer); a menu glyph can rest in tekst.
+    wd, bd, _ = make_window()
+    kd = bd.add_action('<path d="M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7z"/>', "Print", line=tb.DETAIL_LINE)
+    km = bd.add_menu(QMenu(wd))
+    km.rest_ink = "tekst"
+    show(wd)
+    check(kd.line == tb.DETAIL_LINE == 1.2 and km.colours()[1] == QColor(K["tekst"]),
+          f"{tag} add_action(line=DETAIL_LINE) and a menu glyph resting in tekst")
+    lab = tb.TitleLabel("Prullenbak")
+    breed_l = lab.sizeHint().width()
+    lab.margin_left = 4
+    check(lab.sizeHint().width() == breed_l + 4, f"{tag} TitleLabel.margin_left adds room before the text")
+    wd.close()
+
     # Buttons do what they say.
     if not kwin:
         bar.window_buttons.max.click()
@@ -726,6 +929,9 @@ def detection() -> None:
     check(not tb.own_title_bar_active("org.kde.dolphin"), "the BugOS decoration and an app not on the list: KWin's")
     FakeGui.app_id = "bugos-files"
     check(tb.own_title_bar_active(), "the app id comes from the app (desktopFileName)")
+    FakeGui.app_id = "bugos-files.desktop"
+    check(tb.own_title_bar_active(), "an app id given with '.desktop' (maak_app('bugos-pdf', 'bugos-pdf.desktop')) "
+                                     "counts as the id without it, as on Wayland")
     FakeGui.app_id = "bugos-settings"
     rc(user, "org.kde.breeze")
     check(not tb.own_title_bar_active(), "the user's own kwinrc (Breeze) wins over the system's")
@@ -780,9 +986,13 @@ def the_list() -> None:
             tekst = pad.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
             continue
+        # The window may live in the program's own modules (bugos-files: bugos_files_venster.py).
+        stam = pad.name.replace("-", "_")
+        for module in sorted(PYTHON.glob(f"{stam}_*.py")):
+            tekst += module.read_text(encoding="utf-8")
         if re.search(r"titlebar=True|TitleBar\(", tekst):
             m = re.search(r'maak_app\(\s*"[^"]*",\s*"([^"]+)"', tekst)
-            bouwers.add(m.group(1) if m else pad.name)
+            bouwers.add(m.group(1).removesuffix(".desktop") if m else pad.name)
     check(bouwers == ids, f"own-title-bar lists exactly the programs that draw the bar ({sorted(bouwers)} vs {sorted(ids)})")
 
 

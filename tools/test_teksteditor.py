@@ -179,8 +179,11 @@ ed = importlib.util.module_from_spec(spec)
 lader.exec_module(ed)
 
 from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtGui import QColor, QFontMetricsF  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QDialog, QMenuBar, QTabBar  # noqa: E402
+from PySide6.QtWidgets import QDialog, QMenu, QMenuBar, QTabBar  # noqa: E402
+
+import bugos_titlebar  # noqa: E402
 
 app = ed.maak_app("bugos-teksteditor", "bugos-teksteditor.desktop", ["test"])
 meldingen: list[str] = []
@@ -226,17 +229,76 @@ klopt(not b1.document().isModified() and not w.windowTitle().startswith("•")
       and "Opgeslagen" in w.bewaard.text(), "na bewaren: geen stip meer, en even 'Opgeslagen'")
 klopt(w.a_ongedaan.isEnabled() and not w.a_opnieuw.isEnabled(), "na typen: 'Ongedaan maken' kan, 'Opnieuw' nog niet")
 _k0, _k1 = (w.tabs.tabButton(i, QTabBar.ButtonPosition.RightSide) for i in (0, 1))
-klopt(isinstance(_k0, ed.TabKnop) and isinstance(_k1, ed.TabKnop) and _k0.kruis and not _k1.kruis and not _k1.stip,
-      "every tab has its × button; it shows on the current tab, the others stay quiet")
-klopt(w.findChildren(QMenuBar) == [w.menubalk] and not w.menubalk.isNativeMenuBar()
-      and [m.title().replace("&", "") for m in (w.m_bestand, w.m_bewerken, w.m_beeld)] == ["Bestand", "Bewerken", "Beeld"]
-      and w.menubalk.isVisible(), "a classic menu bar like Notepad: File, Edit, View")
+_quiet = _k0 is not None and _k1 is not None and not _k0.isVisible() and not _k1.isVisible()
+w.tabs._zet_onder(1)
+klopt(_quiet and _k1.isVisible() and not _k0.isVisible() and w.tabs.tabsClosable()
+      and _k1.accessibleName() == "Tabblad sluiten",
+      "every tab has its × button; it shows on the tab under the mouse, the others stay quiet (design step 2)")
+w.tabs._zet_onder(-1)
+_sluit_gevraagd: list[int] = []
+w.tabs.tabCloseRequested.disconnect(w.sluit_tab)
+w.tabs.tabCloseRequested.connect(_sluit_gevraagd.append)
+_k1.click()
+klopt(_sluit_gevraagd == [1], "the × of a tab asks to close that tab")
+w.tabs.tabCloseRequested.disconnect(_sluit_gevraagd.append)
+w.tabs.tabCloseRequested.connect(w.sluit_tab)
+# One title bar (design step 3b): ≡ with File, Edit and View behind it, the tabs, '+', Find. No menu bar, no tab row.
+_menu_items = [a.text().replace("&", "") for a in w.app_menu.actions() if not a.isSeparator() and a.isVisible()]
+klopt(not w.findChildren(QMenuBar) and w.titlebar.isVisible() and w.titlebar.tabs is w.tabs
+      and w.titlebar.menu_button is w.k_menu and w.k_menu.menu_ is w.app_menu
+      and [m.title() for m in (w.m_bestand, w.m_bewerken, w.m_beeld)] == ["Bestand", "Bewerken", "Beeld"]
+      and _menu_items[:5] == ["Nieuw tabblad", "Openen…", "Opslaan", "Vervangen…", "Afdrukken…"]
+      and _menu_items[-3:] == ["Bestand", "Bewerken", "Beeld"],
+      f"≡ holds the quick items and File, Edit and View, no menu bar ({_menu_items})")
+_b = w.titlebar
+klopt(_b.height() == 39 and w.layout().itemAt(0).widget() is _b and _b.surface == "achter" and _b.line
+      and w.tabs.mapTo(_b, w.tabs.rect().topLeft()).x() == 40 and w.plus.isVisible()
+      and w.plus.mapTo(_b, w.plus.rect().topLeft()).x() == w.tabs.mapTo(_b, w.tabs.rect().topLeft()).x()
+      + w.tabs.tabRect(w.tabs.count() - 1).right() + 1 + 4
+      and w.k_zoek.width() == 32 and w.k_zoek.height() == 26 and w.k_zoek.isCheckable(),
+      f"the bar: 38 px and a line, the tabs 4 px after ≡ (x 40), '+' 4 px after the last tab, Find 32x26 "
+      f"({_b.height()}, {w.tabs.mapTo(_b, w.tabs.rect().topLeft()).x()}, {w.tabs.tabRect(w.tabs.count() - 1)}, "
+      f"{w.plus.mapTo(_b, w.plus.rect().topLeft()).x()}, {w.plus.isVisible()})")
+_shown: list = []
+_echt_popup = QMenu.popup
+QMenu.popup = lambda self, *a: _shown.append(self)
+QTest.keyClick(w, Qt.Key.Key_W, Qt.KeyboardModifier.AltModifier)
+QTest.keyClick(w, Qt.Key.Key_F10)
+QMenu.popup = _echt_popup
+klopt(_shown[:2] == [w.m_bewerken, w.app_menu], f"Alt+W opens Edit (Be&werken), F10 opens ≡ ({_shown})")
+w.m_bewerken.hide()
+w.app_menu.hide()
+# Alt+L (Bee&ld) opens View with its first item chosen, as a menu bar does: chosen, not opened. That item is the
+# Zoom submenu, and its flyout stays closed until you ask for it.
+w.toon_submenu(w.m_beeld)
+QTest.qWait(30)
+_eerste = w.m_beeld.activeAction()
+_open = [m for m in w.findChildren(QMenu) if m.isVisible()]
+klopt(w.m_beeld.isVisible() and _eerste is not None and _eerste.menu() is not None and _open == [w.m_beeld]
+      and w.k_menu.isChecked(),
+      f"Alt+L: View opens with Zoom chosen but its submenu closed ({[m.title() for m in _open]})")
+w.m_beeld.hide()
+QTest.qWait(20)
+klopt(not w.k_menu.isChecked(), "closing View lets go of ≡")
+# The canvas (steps 3 and 3b) lays this bar out with its 4 px gap, also between the window buttons: 36 px apart.
+_xs = [k.mapTo(w, k.rect().topLeft()).x() for k in w.titlebar.window_buttons.buttons()]
+klopt(_xs[1] - _xs[0] == 36 and _xs[2] - _xs[1] == 36 and _xs[2] + 32 == w.width() - 6
+      and _xs[0] - (w.k_zoek.mapTo(w, w.k_zoek.rect().topLeft()).x() + 32) == 20,
+      f"window buttons 36 px apart, 20 px after Find, as in the canvas ({_xs})")
+# The status line: 11.5 px text (not rounded to 12) that starts 14 px from the edge (canvas: padding 0 14).
+_sf = w.plek.font()
+_breed = w.plek.fontMetrics().horizontalAdvance("Regel 3, kolom 24")
+_doel = QFontMetricsF(ed.fitted_font(11.5)).horizontalAdvance("Regel 3, kolom 24")
+klopt(w.plek.indent() == 0 and _sf.stretch() == round(100 * 11.5 / 12) and abs(_breed - _doel) <= 1
+      and w.plek.mapTo(w.status, w.plek.contentsRect().topLeft()).x() == 14,
+      f"the status line: 11.5 px text from x 14 ({_breed} px wide, stretch {_sf.stretch()}, "
+      f"x {w.plek.mapTo(w.status, w.plek.contentsRect().topLeft()).x()})")
 klopt(w.inst["modus"] == "auto" and not w.uitgebreid(b1) and b1.eenvoudig and not b1.kantlijn.isVisible()
-      and b1.viewportMargins().left() == 0 and not w.verkenner.isVisible() and not w.k_vergelijk.isVisible()
+      and b1.viewportMargins().left() == 0 and not w.verkenner.isVisible() and not w.k_zijbalk.isVisible()
       and not w.taal_knop.isVisible() and w.einde_knop.isVisible() and w.zoom_knop.isVisible(),
-      "simple mode for a .txt: no line numbers, no explorer, no compare button; line endings in the status bar")
+      "simple mode for a .txt: no line numbers, no explorer (nor its button); line endings in the status bar")
 w.zet_modus("uitgebreid")
-klopt(w.uitgebreid(b1) and not b1.eenvoudig and w.k_vergelijk.isVisible() and w.taal_knop.isVisible()
+klopt(w.uitgebreid(b1) and not b1.eenvoudig and w.k_zijbalk.isVisible() and w.taal_knop.isVisible()
       and w.stap_knop.text() == "Spaties: 4" and ed.lees_instellingen()["modus"] == "uitgebreid"
       and w.a_modus["uitgebreid"].isChecked(), "≡ > View > Extended: the code helpers too, and it is remembered")
 klopt(b1.kantlijn.isVisible() and b1.kantlijn_breedte() > 0 and b1.viewportMargins().left() == b1.kantlijn_breedte(),
@@ -247,7 +309,7 @@ klopt(not b1.kantlijn.isVisible() and b1.viewportMargins().left() == 0 and not w
 w.a_nummers.setChecked(True)
 klopt(b1.kantlijn.isVisible() and not b1.document().isModified(), "en weer aan (het blad blijft 'opgeslagen')")
 w.zet_modus("eenvoudig")
-klopt(not b1.kantlijn.isVisible() and b1.eenvoudig and not w.k_vergelijk.isVisible(), "≡ > View > Simple")
+klopt(not b1.kantlijn.isVisible() and b1.eenvoudig and not w.k_zijbalk.isVisible(), "≡ > View > Simple")
 w.zet_modus("auto")
 
 # Zoeken en vervangen.
@@ -483,9 +545,11 @@ w4.zoek_dicht()
                               "Iconen: later.\n")
 w4.open_paden([str(proj / "nieuw.txt")])
 klopt(w4.vergelijk(proj / "oud.txt") and w4.inhoud.currentWidget() is w4.vergelijker and not w4.tabs.isVisible()
-      and w4.verschil_label.text() == "2 verschillen" and "oud.txt" in w4.vergelijk_naam.text()
-      and w4.k_klaar.isVisible() and not w4.k_zoek.isVisible(),
-      f"compare: the two files side by side, '{w4.verschil_label.text()}'")
+      and w4.verschil_label.text() == "2 verschillen" and w4.vergelijk_naam.tabText(0) == "oud.txt ↔ nieuw.txt"
+      and w4.vergelijk_naam.isVisible() and w4.vergelijk_naam.glyph(0) == ed.GLYPH_KOLOMMEN
+      and w4.a_klaar.isVisible() and not w4.k_zoek.isVisible() and not w4.plus.isVisible()
+      and w4.k_verschil_op.isVisible() and w4.k_verschil_op.kind == "step" and w4.k_verschil_op.width() == 28,
+      f"compare: the two files side by side; in the bar one tab 'a ↔ b', '{w4.verschil_label.text()}', up, down")
 w4.vergelijker.volgende()
 klopt(w4.vergelijker.huidig == 0, "compare: down goes to the first change")
 w4.vergelijker.neem_over(0)
@@ -496,8 +560,16 @@ klopt(w4.verschil_label.text() == "2 verschillen", "compare: Ctrl+Z in the tab s
 w4.activateWindow()
 QTest.qWaitForWindowActive(w4)
 QTest.keyClick(w4, Qt.Key.Key_Escape)
-klopt(w4.inhoud.currentWidget() is w4.splitser and w4.tabs.isVisible() and not w4.k_klaar.isVisible(),
+klopt(w4.inhoud.currentWidget() is w4.splitser and w4.tabs.isVisible() and not w4.a_klaar.isVisible()
+      and not w4.vergelijk_naam.isVisible() and not w4.verschil_label.isVisible(),
       "compare: Esc goes back to the file")
+w4.vergelijk(proj / "oud.txt")
+w4.vergelijk_naam._zet_onder(0)
+_x = w4.vergelijk_naam.tabButton(0, QTabBar.ButtonPosition.RightSide)
+if _x is not None and _x.isVisible():
+    _x.click()
+klopt(_x is not None and w4.inhoud.currentWidget() is w4.splitser and w4.tabs.isVisible(),
+      "compare: the × on the compare tab (under the mouse) goes back to the file too")
 klopt(not w4.vergelijk(proj / "bestaat-niet.txt") and w4.inhoud.currentWidget() is w4.splitser,
       "compare with a file that is not there: a message, nothing changes")
 for b in w4.bladen():
@@ -562,8 +634,9 @@ klopt(all(x in _teksten(n1.m_bewerken) for x in ("Ongedaan maken", "Opnieuw", "K
       f"({_teksten(n1.m_bewerken)})")
 _beeld = _teksten(n1.m_beeld)
 klopt(all(x in _beeld for x in ("Zoomen", "Statusbalk", "Lange regels afbreken", "Vergelijken met…",
-                                 "Instellingen…")) and n1.k_instellingen.isVisible(),
-      f"View: zoom, status bar, word wrap, and the code extras; the gear for Settings ({_beeld})")
+                                 "Instellingen…")) and n1.a_instellingen.isVisible()
+      and n1.a_instellingen.shortcut().toString() == "Ctrl+,",
+      f"View: zoom, status bar, word wrap, and the code extras; Settings (Ctrl+,) ({_beeld})")
 
 # The status bar: line and column, the selection, the line endings and the encoding.
 b = n1.blad()
@@ -852,6 +925,31 @@ klopt(ts.read_session(ed.keeper().folder) == [{"tabs": [{"id": "abcdef0123456789
 (ed.keeper().folder / "session.json").write_text("{kapot")
 klopt(ts.read_session(ed.keeper().folder) == [] and ed.open_windows([])[0].tabs.count() == 1,
       "an unreadable session: just one empty tab")
+
+# Many tabs in a narrow window: the bar scrolls before it cuts a short name, with flat chevrons (no Fusion boxes with
+# grey borders, no torn-tab zig-zag).
+veel = ed.Teksteditor([])
+veel.resize(614, 302)
+veel.show()
+for _ in range(15):
+    veel.nieuw()
+QTest.qWait(80)
+veel.tabs.setCurrentIndex(7)
+QTest.qWait(40)
+_pijlen = [k for k in veel.tabs.scroll_buttons() if k.isVisible()]
+_rand = veel.tabs.width() - 2 * veel.tabs.tab_h
+_zichtbaar = [i for i in range(veel.tabs.count())
+              if veel.tabs.tabRect(i).left() >= 0 and veel.tabs.tabRect(i).right() < _rand]
+klopt(veel.tabs.count() == 16 and len(_pijlen) == 2 and all((k.width(), k.height()) == (26, 26) for k in _pijlen)
+      and _zichtbaar and 7 in _zichtbaar
+      and all(veel.tabs.label_rect(i).width() + 0.5 >= bugos_titlebar.text_width(veel.tabs.tabText(i),
+                                                                                  veel.tabs.tab_weight(i))
+              for i in _zichtbaar),
+      f"16 tabs at 614 px: whole names, two 26x26 scroll buttons ({len(_zichtbaar)} tabs in view)")
+_pb = _pijlen[0].grab().toImage()
+klopt(_pb.pixelColor(0, 0) == QColor(ed.K["achter"]) and _pb.pixelColor(_pb.width() - 1, 0)
+      == QColor(ed.K["achter"]) and veel.plus.isVisible(),
+      "the scroll buttons are flat on the bar, and '+' stays after them")
 
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")

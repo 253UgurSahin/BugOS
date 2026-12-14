@@ -20,3 +20,7 @@
 # opened with show()) from the main one: without its own bar such a window has no title, no close button and no
 # place to drag it. tools/test_kwin_bugos.py checks every dialog class of a listed app for this.
 bugos-settings
+bugos-files
+bugos-teksteditor
+bugos-terminal
+bugos-pdf
