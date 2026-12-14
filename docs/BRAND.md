@@ -282,10 +282,13 @@ GNOME apps), an app from the Store (Flatpak), the terminal or a Windows program.
 
   CI fails when a made file is out of date. Never change a made file by hand.
 - **One surface per window.** The title bar, the toolbars, the sidebar and the page all have the window color
-  (`achter`). Content sits on white cards (`vlak`) with a hairline (`rand`). No separator lines between the title
-  bar and the window, and no differently colored sidebar. The one exception is the window title bar of the design
-  (step 2 of the canvas, `bugos_titlebar.TitleBar`): where the canvas draws it (Settings, Files, the text editor,
-  the terminal, PDF, Music, the Store, the Photos viewer) the bar ends in a 1 px `rand` hairline.
+  (`achter`). Content sits on white cards (`vlak`) with a hairline (`rand`). No differently colored sidebar. The line
+  under the title bar (1 px `rand`) follows the design canvas, step 2: the title bar KWin draws around *other* apps
+  (Dolphin, Kate, Wine programs) has it, because their own toolbar or page starts right below in another color. A
+  BugOS app never gets it from KWin: its own header row continues the window surface, so there is no line between
+  the title bar and the window. Once a BugOS app draws its own bar (the window title bar of the design,
+  `bugos_titlebar.TitleBar`), it draws the line only where its canvas artboard has one (Settings, Files, Text editor,
+  Terminal, PDF, Music, Store and the Photos viewer do; Task Manager and Calculator do not).
 - **The window title bar.** One 38 px bar per window (44 for tool windows) holds what the KWin bar, the tab row and
   the menu bar did together, in three zones: left the menu or Back and the title (12.5 px Inter medium) or the
   tabs, centre the search field, a segment or the document name (truly centred on the window), right the actions,

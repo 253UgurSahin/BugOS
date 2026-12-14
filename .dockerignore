@@ -8,5 +8,7 @@
 !system_files/
 # De eigen schil (bugos-shell, C++): wordt in een eigen bouwstap van het Containerfile gecompileerd.
 !shell/
+# BugOS's own window decoration (title bar, C++): compiled in its own stage of the Containerfile too.
+!decoration/
 # Geen oude, lokaal gemaakte Python-bestanden mee de bouw in (U314).
 **/__pycache__

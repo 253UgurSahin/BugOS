@@ -66,6 +66,7 @@ jobs:
           python3 tools/icons/make.py
           if [ -f tools/kvantum/make.py ]; then python3 tools/kvantum/make.py; fi
           python3 tools/design/make_qml.py --check
+          python3 tools/decoration/make.py --check
           for m in tools/plasma/surfaces.py tools/plasma/buttons.py tools/gtk/make.py tools/konsole/make.py tools/wine/make.py tools/aurorae/make.py; do python3 "$m"; done
           ANDERS="$(git status --porcelain -- system_files/usr/share/icons/BugOS system_files/usr/share/Kvantum system_files/usr/share/plasma/desktoptheme/bugos system_files/usr/share/color-schemes tools/icons/lists system_files/usr/share/bugos/gtk system_files/usr/share/bugos/wine system_files/usr/share/konsole system_files/usr/share/aurorae)"
           if [ -n "$ANDERS" ]; then
@@ -310,9 +311,37 @@ jobs:
             echo "Nog geen test voor het uitzetscherm."
           fi
 
+  # BugOS's own title bar (decoration/, a KWin plugin in C++): built on Fedora 44 against the same KDecoration as
+  # BugOS, with AddressSanitizer and UBSan, because a crash in it would take KWin (the whole desktop) down.
+  # decoration-test checks the painting; decoration-preview loads the plugin the way KWin does and drives it.
+  decoration:
+    name: Title bar (KWin decoration)
+    runs-on: ubuntu-24.04
+    container: registry.fedoraproject.org/fedora:44
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test the title bar
+        run: |
+          dnf5 install -y --setopt=install_weak_deps=False cmake gcc-c++ extra-cmake-modules qt6-qtbase-devel \
+            kdecoration-devel kf6-kcoreaddons-devel libasan libubsan >/dev/null
+          SAN="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
+          cmake -S decoration -B /tmp/deco -DCMAKE_BUILD_TYPE=Debug -DBUGOS_TESTS=ON -DCMAKE_CXX_FLAGS="$SAN" \
+            -DCMAKE_EXE_LINKER_FLAGS="$SAN" -DCMAKE_MODULE_LINKER_FLAGS="$SAN"
+          cmake --build /tmp/deco -j"$(nproc)"
+          QT_QPA_PLATFORM=offscreen /tmp/deco/decoration-test
+          QT_QPA_PLATFORM=offscreen /tmp/deco/decoration-preview /tmp/deco/org.bugos.decoration.so \
+            system_files/usr/share/color-schemes /tmp/deco-shots
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: title-bar-screenshots
+          path: /tmp/deco-shots
+          if-no-files-found: ignore
+
   bouwen:
     name: BugOS ${{ matrix.variant }}
-    needs: controle
+    needs: [controle, decoration]
     runs-on: ubuntu-24.04
     permissions:
       contents: read

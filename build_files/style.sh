@@ -98,19 +98,23 @@ if [ -f /etc/xdg/autostart/org.kde.kdeconnect.daemon.desktop ]; then
     printf '%s\n' '[Desktop Entry]' 'Hidden=true' >/etc/xdg/autostart/org.kde.kdeconnect.daemon.desktop
 fi
 
-# The window title bar: BugOS's own (an Aurorae theme, tools/aurorae/make.py), set in system_files/etc/xdg/kwinrc.
-# Without the Aurorae plugin (package 'aurorae', packages.txt) or the theme files KWin would show a broken fallback,
-# so then the build stops here, loudly. The breezerc settings below give Breeze (for whoever picks it in the KDE
-# settings) the BugOS look too.
-AURORAE_PLUGIN=""
+# The window title bar: BugOS's own KWin decoration (org.bugos.decoration, built in the 'decoration' stage of the
+# Containerfile), set in system_files/etc/xdg/kwinrc. Without the plugin, or with one that cannot load (a symbol that
+# the KDecoration or Qt of this image does not have, for instance after a framework update above), KWin would show a
+# broken fallback, so then the build stops here, loudly. The breezerc settings below give Breeze (for whoever picks
+# it in the KDE settings) the BugOS look too; Aurorae (tools/aurorae) stays installed as a fallback.
+DECORATION_PLUGIN=""
 for map in /usr/lib64/qt6/plugins /usr/lib/qt6/plugins; do
-    if [ -f "$map/org.kde.kdecoration3/org.kde.kwin.aurorae.so" ]; then
-        AURORAE_PLUGIN="$map/org.kde.kdecoration3/org.kde.kwin.aurorae.so"
+    if [ -f "$map/org.kde.kdecoration3/org.bugos.decoration.so" ]; then
+        DECORATION_PLUGIN="$map/org.kde.kdecoration3/org.bugos.decoration.so"
     fi
 done
-if [ -z "$AURORAE_PLUGIN" ] || [ ! -f /usr/share/aurorae/themes/BugOS/decoration.svg ] ||
-    [ ! -f /usr/share/aurorae/themes/BugOS/BugOSrc ] || [ ! -f /usr/share/aurorae/themes/BugOSDark/decoration.svg ]; then
-    echo "ERROR: the Aurorae plugin or the BugOS title bar is missing, but KWin is set to use it (see kwinrc in system_files)." >&2
+if [ -z "$DECORATION_PLUGIN" ]; then
+    echo "ERROR: the BugOS title bar (org.bugos.decoration) is missing, but KWin is set to use it (see kwinrc in system_files)." >&2
+    exit 1
+fi
+if LC_ALL=C ldd -r "$DECORATION_PLUGIN" 2>&1 | grep -E "undefined symbol|not found"; then
+    echo "ERROR: the BugOS title bar ($DECORATION_PLUGIN) cannot load in this image (see above)." >&2
     exit 1
 fi
 kwriteconfig6 --file /etc/xdg/breezerc --group Common --key OutlineCloseButton true

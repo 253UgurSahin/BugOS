@@ -10,7 +10,8 @@ same look from these parts:
 | Colour schemes "BugOSLight" / "BugOSDark" / "BugOSBlack" | `system_files/usr/share/color-schemes` | `python3 tools/kvantum/make.py` (the keys that belong to the style) |
 | Application style (Kvantum) "BugOS" / "BugOSDark" / "BugOSBlack" | `system_files/usr/share/Kvantum` | see `tools/kvantum/` |
 | Plasma style "bugos" (taskbar, pop-ups, tooltips) | `system_files/usr/share/plasma/desktoptheme/bugos` | SVG files |
-| Window title bars "BugOS" / "BugOSDark" / "BugOSBlack" (Aurorae) | `system_files/usr/share/aurorae/themes` | `python3 tools/aurorae/make.py`; test: `tools/test_aurorae.py` (set in `system_files/etc/xdg/kwinrc`) |
+| Window title bar: BugOS's own KWin decoration `org.bugos.decoration` (C++, follows light/dark/true black by itself) | `decoration/` (tokens: `decoration/src/bugos_tokens.h`) | `python3 tools/decoration/make.py` (from `TITLE_BAR`, `WINDOW_GLYPHS`, `KLEUREN`/`ZWART`); built in the Containerfile; tests: `decoration-test` and `decoration-preview` (CI job "decoration"), set in `system_files/etc/xdg/kwinrc` |
+| Window title bars "BugOS" / "BugOSDark" / "BugOSBlack" (Aurorae, the fallback) | `system_files/usr/share/aurorae/themes` | `python3 tools/aurorae/make.py`; test: `tools/test_aurorae.py` |
 | Alt+Tab window switcher | `system_files/usr/share/kwin/tabbox/bugos` | hand-written QML; test: `tools/test_kwin_bugos.py` |
 | Overview (all windows, Meta+W / Meta+Tab) | `system_files/usr/share/kwin-wayland/effects/bugos_overview` | hand-written QML (a KWin effect); test: `tools/test_overview.py` |
 | GTK layer `bugos.css` (GTK 3 and 4, also libadwaita) | `system_files/usr/share/bugos/gtk` | `python3 tools/gtk/make.py`; test: `xvfb-run -a python3 tools/gtk/preview.py` |
@@ -52,7 +53,7 @@ variants are checked by `tools/test_palette.py`.
 
 After changing a colour, run all the makers (as CI does): `tools/icons/make.py`, `tools/kvantum/make.py`,
 `tools/design/make_qml.py`, `tools/plasma/surfaces.py`, `tools/plasma/buttons.py`, `tools/gtk/make.py`,
-`tools/konsole/make.py`, `tools/wine/make.py`, `tools/aurorae/make.py`, and `tools/plymouth/make.py` for the boot
+`tools/konsole/make.py`, `tools/wine/make.py`, `tools/aurorae/make.py`, `tools/decoration/make.py`, and `tools/plymouth/make.py` for the boot
 screen (it uses the dark text colours and `rand`).
 
 ### The mouse pointer and font smoothing

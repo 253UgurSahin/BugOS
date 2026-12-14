@@ -33,7 +33,7 @@ Checked:
     window;
   - Venster(titlebar=True) keeps the app_menu and k_menu aliases (menu=True puts the ≡ in the bar);
   - own_title_bar_active(): only with the BugOS decoration in kwinrc AND the app on /usr/share/bugos/own-title-bar
-    (the user's kwinrc before the system one), so under today's Aurorae no window gets two sets of buttons;
+    (the user's kwinrc before the system one), so under Aurorae or Breeze no window gets two sets of buttons;
   - the list: every id has a .desktop file and its program uses the title bar.
 
 Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_titlebar.py
@@ -720,7 +720,7 @@ def detection() -> None:
     check(tb.own_title_bar_ids() == {"bugos-settings", "bugos-files"},
           f"list: comments and empty lines are skipped ({sorted(tb.own_title_bar_ids())})")
     rc(system, "org.kde.kwin.aurorae")
-    check(not tb.own_title_bar_active(), "Aurorae (today's BugOS): our window buttons stay hidden, even for a listed app")
+    check(not tb.own_title_bar_active(), "Aurorae (the fallback): our window buttons stay hidden, even for a listed app")
     rc(system, "org.bugos.decoration")
     check(tb.own_title_bar_active(), "the BugOS decoration and a listed app: our own window buttons")
     check(not tb.own_title_bar_active("org.kde.dolphin"), "the BugOS decoration and an app not on the list: KWin's")
@@ -748,13 +748,16 @@ def detection() -> None:
     os.environ["BUGOS_OWN_TITLE_BAR_LIST"] = str(tmp / "missing")
     rc(system, "org.bugos.decoration")
     check(not tb.own_title_bar_active(), "no list file: KWin draws the bar")
-    # The repository as it ships today: kwinrc says Aurorae, so nothing doubles up until the decoration lands.
+    # The repository as it ships: kwinrc says org.bugos.decoration, so a listed app (Settings) draws its own window
+    # buttons and an app that is not on the list keeps KWin's bar.
     os.environ["XDG_CONFIG_HOME"] = str(tmp / "empty")
     os.environ["XDG_CONFIG_DIRS"] = str(SYSTEM / "etc" / "xdg")
     os.environ["BUGOS_OWN_TITLE_BAR_LIST"] = str(LIST)
     lib = tb._kwinrc_library()
-    check(not tb.own_title_bar_active() and lib == "org.kde.kwin.aurorae",
-          f"the shipped kwinrc ({lib}): Settings keeps KWin's buttons until org.bugos.decoration ships")
+    check(tb.own_title_bar_active("bugos-settings") and lib == tb.DECORATION,
+          f"the shipped kwinrc ({lib}): Settings draws its own window buttons under org.bugos.decoration")
+    check(not tb.own_title_bar_active("org.kde.dolphin"),
+          "the shipped kwinrc: an app that is not on the list keeps KWin's bar")
     for k, v in oud.items():
         if v is None:
             os.environ.pop(k, None)

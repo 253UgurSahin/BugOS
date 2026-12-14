@@ -1,12 +1,22 @@
-# BugOS apps that draw their own title bar (design step 2: one 38 px bar with the tabs, search and window buttons).
+# The apps that draw their own title bar (the 38 px bar of the design canvas, step 2, with their own buttons). BugOS's
+# KWin decoration (org.bugos.decoration, decoration/src/ownbar.cpp) gives their windows no title bar of its own, only
+# the round corners, the outline, the shadow and the resize edge. Their dialogs (modal windows) keep KWin's bar.
 #
-# Format: one desktop id per line (the .desktop file name without ".desktop", as the app gives it to
-# QGuiApplication.setDesktopFileName in bugos_ui.maak_app). Everything after a '#' is a comment; empty lines are skipped.
+# One app id per line: the name of the app's .desktop file (maak_app in bugos_ui.py sets it as the Wayland app id and
+# with QGuiApplication.setDesktopFileName), with or without '.desktop'. '#' starts a comment; empty lines are skipped.
+# tools/test_kwin_bugos.py checks that every id has a .desktop file. KWin reads this list when it starts and when it
+# reconfigures.
 #
-# Read by bugos_titlebar.own_title_bar_active() (an app shows its own window buttons only when it is listed here AND
-# KWin runs the BugOS decoration org.bugos.decoration) and by that decoration (it draws no title bar for these apps,
-# matching the last word of the window class). Under Aurorae or Breeze this list changes nothing: KWin keeps its own
-# bar and the apps hide their window buttons, so a window never gets two sets.
+# Also read by bugos_titlebar.own_title_bar_active(): an app shows its own window buttons only when it is listed here
+# AND KWin runs the BugOS decoration org.bugos.decoration. Under Aurorae or Breeze this list changes nothing: KWin
+# keeps its own bar and the apps hide their window buttons, so a window never gets two sets.
 #
-# Add an app only in the commit that moves it to bugos_titlebar.TitleBar, together with its secondary windows.
+# An app goes on this list in the same change that moves it to bugos_titlebar.TitleBar; until then KWin draws the
+# bar. tools/test_titlebar.py checks that the list holds exactly the apps that draw their own bar.
+#
+# The rule for a listed app: EVERY window it opens that is not modal draws its own bar (bugos_titlebar.TitleBar), and
+# every other window is made modal (setModal(True) or setWindowModality), so KWin draws its bar. KDecoration tells the
+# decoration nothing about window types or parent windows, so it cannot tell a second window (a Properties window
+# opened with show()) from the main one: without its own bar such a window has no title, no close button and no
+# place to drag it. tools/test_kwin_bugos.py checks every dialog class of a listed app for this.
 bugos-settings

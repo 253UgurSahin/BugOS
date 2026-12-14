@@ -702,11 +702,14 @@ mkdir -p "$TMP/thuis/.config/bugos" && touch "$TMP/thuis/.config/bugos/zwart-sta
 # when a BugOS title bar is in use. Fake KDE: kwinrc's library and theme in files, gdbus writes a log.
 kopie bugos-theme
 export BUGOS_AURORAE_THEMES="$ROOT/system_files/usr/share/aurorae/themes"
+# These checks are about the Aurorae fallback: BugOS's own decoration is not installed here (see decoration_once below).
+export BUGOS_DECORATION_PLUGIN="$TMP/nowhere/org.bugos.decoration.so"
 echo org.kde.kwin.aurorae >"$TMP/deco-lib"
 echo __aurorae__svg__BugOS >"$TMP/deco-theme"
 nep kreadconfig6 'case "$*" in *ColorScheme*) cat "'"$TMP"'/schema" 2>/dev/null ;;
     *kdecoration2*library*) cat "'"$TMP"'/deco-lib" ;; *kdecoration2*theme*) cat "'"$TMP"'/deco-theme" ;; esac'
-nep kwriteconfig6 'case "$*" in *kdecoration2*theme*) printf "%s\n" "${!#}" >"'"$TMP"'/deco-theme" ;; esac'
+nep kwriteconfig6 'case "$*" in *kdecoration2*library*--delete) : >"'"$TMP"'/deco-lib" ;;
+    *kdecoration2*theme*--delete) : >"'"$TMP"'/deco-theme" ;; *kdecoration2*theme*) printf "%s\n" "${!#}" >"'"$TMP"'/deco-theme" ;; esac'
 nep gdbus 'echo "$*" >>"'"$TMP"'/gdbus-log"'
 : >"$TMP/gdbus-log"
 draai bugos-theme donker
@@ -741,7 +744,31 @@ klopt '[ "$(cat "$TMP/deco-theme")" = __aurorae__svg__BugOSDark ]' \
     "title bar: logging in with dark (for example after the update that brought it) gives the dark title bar"
 BUGOS_AURORAE_THEMES="$TMP/nowhere" draai bugos-theme licht
 klopt '[ "$(cat "$TMP/deco-theme")" = __aurorae__svg__BugOSDark ]' "title bar: without the theme files nothing changes"
-unset BUGOS_AURORAE_THEMES
+# BugOS's own decoration (org.bugos.decoration): at the first login with it installed, an account that still has the
+# old BugOS Aurorae title bar in its own kwinrc loses those keys (then /etc/xdg/kwinrc's default counts), once.
+mkdir -p "$TMP/plugin" && touch "$TMP/plugin/org.bugos.decoration.so"
+echo org.kde.kwin.aurorae.v2 >"$TMP/deco-lib"
+echo __aurorae__svg__BugOSDark >"$TMP/deco-theme"
+rm -f "$TMP/thuis/.config/bugos/decoration-1"
+draai bugos-theme inloggen
+klopt '[ "$(cat "$TMP/deco-lib")" = org.kde.kwin.aurorae.v2 ] && [ -s "$TMP/deco-theme" ] && [ ! -e "$TMP/thuis/.config/bugos/decoration-1" ]' \
+    "own title bar: not installed: the Aurorae title bar stays and the account is not marked"
+: >"$TMP/gdbus-log"
+BUGOS_DECORATION_PLUGIN="$TMP/plugin/org.bugos.decoration.so" draai bugos-theme inloggen
+klopt '[ ! -s "$TMP/deco-lib" ] && [ ! -s "$TMP/deco-theme" ] && grep -q "org.kde.KWin.reconfigure" "$TMP/gdbus-log" && [ -e "$TMP/thuis/.config/bugos/decoration-1" ]' \
+    "own title bar: the old BugOS Aurorae title bar is replaced by BugOS's own once (KWin reconfigures)"
+echo org.kde.kwin.aurorae >"$TMP/deco-lib"
+echo __aurorae__svg__BugOS >"$TMP/deco-theme"
+BUGOS_DECORATION_PLUGIN="$TMP/plugin/org.bugos.decoration.so" draai bugos-theme inloggen
+klopt '[ "$(cat "$TMP/deco-lib")" = org.kde.kwin.aurorae ]' \
+    "own title bar: whoever picks the Aurorae BugOS title bar again afterwards keeps it"
+rm -f "$TMP/thuis/.config/bugos/decoration-1"
+echo org.kde.breeze >"$TMP/deco-lib"
+echo Breeze >"$TMP/deco-theme"
+BUGOS_DECORATION_PLUGIN="$TMP/plugin/org.bugos.decoration.so" draai bugos-theme inloggen
+klopt '[ "$(cat "$TMP/deco-lib")" = org.kde.breeze ] && [ "$(cat "$TMP/deco-theme")" = Breeze ] && [ -e "$TMP/thuis/.config/bugos/decoration-1" ]' \
+    "own title bar: a title bar someone picked (Breeze) stays"
+unset BUGOS_AURORAE_THEMES BUGOS_DECORATION_PLUGIN
 rm -f "$TMP/bin/gdbus"
 nep kreadconfig6 'case "$*" in *ColorScheme*) cat "'"$TMP"'/schema" 2>/dev/null ;; esac'
 nep kwriteconfig6 'exit 0'

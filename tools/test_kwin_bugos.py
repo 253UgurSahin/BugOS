@@ -20,6 +20,7 @@ Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_kwin_bugos.py
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -150,12 +151,24 @@ def test_kwinrc() -> dict[str, dict[str, str]]:
     klopt(ok, f"kwinrc: [Effect-scale] kort en zacht (Duration {schaal.get('Duration')}, InScale {schaal.get('InScale')})")
     klopt(g.get("Effect-overview", {}).get("BorderActivate") == "9", "kwinrc: geen hete hoek linksboven (BorderActivate=9)")
     deco = g.get("org.kde.kdecoration2", {})
-    klopt(deco == {"library": "org.kde.kwin.aurorae", "theme": "__aurorae__svg__BugOS", "ButtonsOnLeft": "M",
-                   "ButtonsOnRight": "IAX", "CloseOnDoubleClickOnMenu": "false", "BorderSize": "None",
-                   "BorderSizeAuto": "false"}
-          and (SYSTEM / "usr/share/aurorae/themes/BugOS/BugOSrc").is_file(),
-          f"kwinrc: the BugOS title bar (Aurorae theme BugOS, the app icon on the left (M), buttons on the right IAX, "
-          f"a click on the icon opens the window menu, no border) {deco}")
+    klopt(deco == {"library": "org.bugos.decoration", "ButtonsOnLeft": "M", "ButtonsOnRight": "IAX",
+                   "CloseOnDoubleClickOnMenu": "false", "BorderSize": "None", "BorderSizeAuto": "false"}
+          and (ROOT / "decoration/CMakeLists.txt").is_file(),
+          f"kwinrc: BugOS's own title bar (org.bugos.decoration, no theme key: it follows the colour scheme), the app "
+          f"icon on the left (M), buttons on the right IAX, a click on the icon opens the window menu, no border {deco}")
+    # The apps that draw their own title bar: KWin's decoration gives them none (decoration/src/ownbar.cpp). Every
+    # app id on the list must be a BugOS app with a .desktop file, or a typo would silently keep a double bar.
+    eigen = SYSTEM / "usr/share/bugos/own-title-bar"
+    ids = []
+    if eigen.is_file():
+        for regel in eigen.read_text(encoding="utf-8").splitlines():
+            regel = regel.split("#", 1)[0].strip()
+            if regel:
+                ids.append(regel.removesuffix(".desktop"))
+    onbekend = [i for i in ids if " " in i or not (SYSTEM / "usr/share/applications" / f"{i}.desktop").is_file()]
+    klopt(eigen.is_file() and not onbekend,
+          f"own-title-bar: the list exists and every app id on it has a .desktop file ({len(ids)} apps, unknown {onbekend})")
+    test_own_title_bar_contract([i for i in ids if i not in onbekend])
     # Plasma writes the look-and-feel defaults into ~/.config/kdedefaults at every login, and that folder comes BEFORE
     # /etc/xdg. So the look-and-feel package must say the same, or Breeze wins (2026-12: the installed 2026.12.08
     # still had KDE's title bar).
@@ -163,6 +176,81 @@ def test_kwinrc() -> dict[str, dict[str, str]]:
     klopt(lnf.get("kwinrc][org.kde.kdecoration2") == deco,
           f"look-and-feel: [kwinrc][org.kde.kdecoration2] is the same as kwinrc ({lnf.get('kwinrc][org.kde.kdecoration2')})")
     return g
+
+
+PYTHON = SYSTEM / "usr/lib/bugos/python"
+
+
+def app_modules(app_id: str) -> list[Path]:
+    """The Python files of a BugOS app: its program in /usr/bin (the first word of Exec= in its .desktop file) and
+    every BugOS module it imports, directly or through another BugOS module."""
+    desktop = SYSTEM / "usr/share/applications" / f"{app_id}.desktop"
+    m = re.search(r"^Exec=(\S+)", desktop.read_text(encoding="utf-8"), re.M) if desktop.is_file() else None
+    program = SYSTEM / "usr/bin" / Path(m[1]).name if m else None
+    if not program or not program.is_file():
+        return []
+    seen: dict[Path, None] = {}
+    todo = [program]
+    while todo:
+        f = todo.pop()
+        if f in seen:
+            continue
+        try:
+            tree = ast.parse(f.read_text(encoding="utf-8"))
+        except (SyntaxError, UnicodeDecodeError):
+            continue
+        seen[f] = None
+        for node in ast.walk(tree):
+            names = []
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                names = [node.module]
+            for name in names:
+                module = PYTHON / f"{name.split('.')[0]}.py"
+                if module.is_file():
+                    todo.append(module)
+    return list(seen)
+
+
+def windows_without_own_bar(files: list[Path]) -> list[str]:
+    """The dialog classes (QDialog subclasses) in these files that would lose their title bar if their app were on
+    /usr/share/bugos/own-title-bar: not modal (no setModal(True) or setWindowModality) and no TitleBar of their own.
+
+    KWin's decoration hides the bar per app id, for every window of the app that is not modal: KDecoration tells it
+    nothing about window types or parents, so it cannot tell a second window (Properties, opened with show()) from
+    the main one. So each such window must say so itself."""
+    classes: dict[str, tuple[list[str], str, str]] = {}
+    for f in files:
+        text = f.read_text(encoding="utf-8")
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.ClassDef):
+                bases = [b.id if isinstance(b, ast.Name) else b.attr if isinstance(b, ast.Attribute) else "" for b in node.bases]
+                classes[node.name] = (bases, ast.get_source_segment(text, node) or "", f.name)
+
+    def is_dialog(name: str, depth: int = 0) -> bool:
+        if name == "QDialog":
+            return True
+        return depth < 10 and name in classes and any(is_dialog(b, depth + 1) for b in classes[name][0])
+
+    own = re.compile(r"setModal\(\s*True\s*\)|setWindowModality\(|\bTitleBar\(")
+    return sorted(f"{module}:{name}" for name, (bases, source, module) in classes.items()
+                  if any(is_dialog(b) for b in bases) and not own.search(source))
+
+
+def test_own_title_bar_contract(ids: list[str]) -> None:
+    """The contract of /usr/share/bugos/own-title-bar: a listed app gives every window that is not modal its own
+    title bar (TitleBar), or makes the window modal (then KWin draws the bar)."""
+    for app_id in ids:
+        files = app_modules(app_id)
+        loose = windows_without_own_bar(files)
+        klopt(bool(files) and not loose,
+              f"own-title-bar: {app_id}: every dialog window is modal or draws its own TitleBar, or it would have no "
+              f"title bar and no close button ({len(files)} files; without: {loose[:4]})")
+    # The check itself finds such a window: Task Manager's Properties window (opened with show(), not modal).
+    loose = windows_without_own_bar(app_modules("bugos-task-manager"))
+    klopt(any(w.endswith(":ProcessProperties") for w in loose),
+          f"own-title-bar: the contract check finds a non-modal window without its own bar (Task Manager: {loose[:3]})")
 
 
 def test_bouw_schrijft_niet_in_kwinrc() -> None:
