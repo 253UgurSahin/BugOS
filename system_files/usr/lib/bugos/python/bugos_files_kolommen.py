@@ -209,7 +209,13 @@ class RijTekenaar(QStyledItemDelegate):
         self.zoom = 1.0    # bugos_files_zoom: taller rows with a bigger icon
 
     def sizeHint(self, _optie, _index) -> QSize:  # noqa: N802
-        return QSize(px(200), px(self.HOOGTE * self.zoom))
+        # The width is the least a row needs, never more than a column has: a column's list makes every row as wide
+        # as the widest hint, so a hint wider than the column pushed the arrow out of sight (zoomed out).
+        return QSize(self.min_breedte(), px(self.HOOGTE * self.zoom))
+
+    def min_breedte(self) -> int:
+        """The narrowest a row can be: the margins, the icon, a few letters of the name and the arrow."""
+        return round(2 + 8 + 20 * self.zoom + 10 + px(40) + 24 + 2)
 
     def paint(self, p: QPainter, optie, index) -> None:
         p.save()
@@ -284,7 +290,8 @@ class Kolommen(QColumnView):
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setResizeGripsVisible(False)
-        self.setColumnWidths([px(210)] * 32)
+        self.breed = self.kolom_breedte()   # the width the folders' columns have now (see zet_breedtes)
+        self.setColumnWidths([self.breed] * 32)
         self.wiel_filter = None   # Ctrl + mouse wheel (bugos_files_zoom): also on every column made later
         self.setDragEnabled(True)
         self.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
@@ -309,6 +316,9 @@ class Kolommen(QColumnView):
         kolom.customContextMenuRequested.connect(
             lambda punt, k=kolom: self.menu_gevraagd.emit(k.viewport().mapTo(self.viewport(), punt)))
         kolom.setItemDelegate(self.tekenaar)
+        # A fixed width: Qt sizes a new column from a list that setColumnWidths() only ever appends to, so after a
+        # zoom a deeper column still got the old width. Fixed, Qt's own resize cannot make it narrower or wider.
+        kolom.setFixedWidth(self.breed)
         kolom.setUniformItemSizes(True)
         kolom.setMouseTracking(True)
         kolom.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
@@ -322,16 +332,84 @@ class Kolommen(QColumnView):
         """The columns there are now (Qt makes them as you click into folders)."""
         return [k for k in self.findChildren(QAbstractItemView) if k is not self]
 
+    def kolom_breedte(self) -> int:
+        """The width of a column at this zoom: 210 at the normal size, wider as the icons grow, and always room for
+        the icon, a readable bit of the name and the arrow. Never so wide that two columns (the folder you chose and
+        what is in it) do not fit side by side, and never wider than the view itself: a column wider than the
+        window was scrolled to its end, with its icons cut off on the left (large letters, zoomed in)."""
+        z = self.tekenaar.zoom
+        nodig = self.tekenaar.min_breedte() + px(24)
+        breed = px(210 * (1 + (z - 1) * 0.6))
+        ruimte = self.viewport().width() if self.isVisible() else 0
+        if ruimte > 0:
+            breed = min(breed, ruimte // 2 if ruimte // 2 >= nodig else ruimte)
+        return max(breed, min(nodig, ruimte) if ruimte > 0 else nodig)
+
+    def zet_breedtes(self) -> bool:
+        """Give the folders' columns the width of kolom_breedte(); True when it changed."""
+        breed = self.kolom_breedte()
+        if breed == self.breed:
+            return False
+        self.breed = breed
+        for kolom in self.open_kolommen():
+            if kolom.maximumWidth() == kolom.minimumWidth():   # a folder's column (the preview keeps its own width)
+                kolom.setFixedWidth(breed)
+        self.setColumnWidths([breed] * 32)
+        return True
+
     def zet_zoom(self, zoom: float) -> None:
         """Taller rows and wider columns (bugos_files_zoom); the columns that are open now follow at once."""
         if self.tekenaar.zoom == zoom:
             return
         self.tekenaar.zoom = zoom
-        breed = px(210 * (1 + (zoom - 1) * 0.6))
-        self.setColumnWidths([breed] * 32)
+        self.zet_breedtes()
         for kolom in self.kolom_lijsten():
             kolom.doItemsLayout()
             kolom.viewport().update()
+        self.leg_uit(rijen=True)
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        balk = self.horizontalScrollBar()
+        aan_eind = balk.value() >= balk.maximum()   # the deepest column was in sight: keep it there
+        super().resizeEvent(e)
+        if self.zet_breedtes() or aan_eind:   # a narrower window: no column wider than the view
+            self.leg_uit()
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        if self.zet_breedtes():
+            self.leg_uit()
+
+    def open_kolommen(self) -> list[QAbstractItemView]:
+        """The columns Qt shows now, from left to right (with the preview at the end). Not the ones Qt has closed
+        (hidden, deleted later) or the preview when it is not in use."""
+        kolommen = [k for k in self.viewport().children()
+                    if isinstance(k, QAbstractItemView)
+                    and not (k.isHidden() and k.testAttribute(Qt.WidgetAttribute.WA_WState_ExplicitShowHide))]
+        return sorted(kolommen, key=lambda k: k.x())
+
+    def leg_uit(self, rijen: bool = False) -> None:
+        """Put the columns side by side again after their width changed. Qt's setColumnWidths() only resizes them:
+        every column kept its old place, so a wider column ran under the next one (its names, its highlight and
+        its arrows over the next column's icons). Then the horizontal scroll range follows, scrolled to the end
+        so the deepest column stays in sight. rijen (after a zoom: the rows got taller): every column shows its
+        chosen row again."""
+        kolommen = self.open_kolommen()
+        if not kolommen:
+            return
+        balk = self.horizontalScrollBar()
+        x = -balk.value()   # QColumnView keeps the first column at minus the scroll position
+        for kolom in kolommen:
+            kolom.setGeometry(x, 0, kolom.width(), self.viewport().height())
+            x += kolom.width()
+        verborgen = max(0, x + balk.value() - self.viewport().width())
+        balk.setRange(0, verborgen)
+        balk.setPageStep(kolommen[0].width())
+        balk.setValue(verborgen)
+        for kolom in kolommen if rijen else ():
+            huidig = kolom.currentIndex()
+            if huidig.isValid() and huidig.parent() == kolom.rootIndex():
+                kolom.scrollTo(huidig)
 
     def icon_size(self) -> float:
         """The longest side of the biggest picture a row draws now, in points (for the size of thumbnails)."""
