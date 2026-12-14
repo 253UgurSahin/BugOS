@@ -112,6 +112,9 @@ def kind(naam: str, programma: str, args: list[str], soort: str) -> None:
     sys.path.insert(0, str(PY))
     sys.dont_write_bytecode = True
     import bugos_ui
+    # The Store's catalogue from the repo: CI has no BugOS installed, so no /usr/share/bugos/store.json.
+    import bugos_apps
+    bugos_apps.CATALOGUS = SYS / "usr/share/bugos/store.json"
 
     def kijk(eigen: QWidget | None = None) -> None:
         app = QApplication.instance()
@@ -198,6 +201,7 @@ def draai_kind(naam: str, programma: str, args: list[str], soort: str, thema: st
         "BUGOS_THEMA": thema, "BUGOS_LETTERS": str(SYS / "usr/share/fonts/bugos"),
         "BUGOS_ACHTERGRONDEN": str(SYS / "usr/share/wallpapers/bugos/contents"), "BUGOS_LSBLK": "",
         "BUGOS_GEINSTALLEERD": "org.mozilla.firefox", "LC_ALL": "en_US.UTF-8", "LANG": "en_US.UTF-8",
+        "BUGOS_STORE_CATALOG": str(SYS / "usr/share/bugos/store.json"),
         "QT_QPA_PLATFORM": f"offscreen:configfile={scherm}", "QT_AUDIO_BACKEND": "pulseaudio",
         # Help and the question window only open a window when there is a display; offscreen draws it anyway.
         "WAYLAND_DISPLAY": "wayland-none", "PYTHONDONTWRITEBYTECODE": "1",
