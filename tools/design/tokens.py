@@ -35,7 +35,7 @@ def _lees_constanten(pad: Path, namen: set[str]) -> dict:
     return uit
 
 
-_C = _lees_constanten(BUGOS_UI, {"KLEUREN", "ZWART", "LIJN", "ROOD", "TINTEN", "MATEN"})
+_C = _lees_constanten(BUGOS_UI, {"KLEUREN", "ZWART", "LIJN", "ROOD", "TINTEN", "MATEN", "TITLE_BAR", "WINDOW_GLYPHS"})
 
 #: {"licht": {...}, "donker": {...}}: achter, zijbalk, vlak, rand, tekst, tekst2, accent, ...
 KLEUREN: dict[str, dict[str, str]] = _C["KLEUREN"]
@@ -66,6 +66,9 @@ ROOD_VERLOOP_DONKER = ("#FF5C50", "#EA3B4B")
 
 #: Maten uit docs/BRAND.md ("Shapes"), in pixels bij schaal 1.
 MATEN: dict = _C["MATEN"]
+#: The window title bar (design canvas step 2) and its glyphs on the 24 grid.
+TITLE_BAR: dict = _C["TITLE_BAR"]
+WINDOW_GLYPHS: dict[str, str] = _C["WINDOW_GLYPHS"]
 
 LETTERS = {"tekst": "Inter", "kop": "Inter", "code": "JetBrains Mono"}  # one typeface since the 2026-12 redesign
 

@@ -111,6 +111,48 @@ MATEN = {
     "schuif_knop": 18,   # diameter of a slider's knob
 }
 
+# The window title bar from the design canvas (step 2, "Scherp"): one 38 px bar for every window.
+# Read by bugos_titlebar (our own apps), the KWin decoration (tools/decoration/make.py) and tools/design/tokens.py,
+# so the bar drawn by an app and the bar drawn by KWin are the same size. Pixels at scale 1.
+TITLE_BAR = {
+    "height": 38,                 # the bar; tools with a toolbar in the bar (Snipping Tool, Characters) use tool_height
+    "tool_height": 44,
+    "pad_left": 8,                # own apps: the menu or back button starts here
+    "pad_left_title_only": 14,    # other apps: icon + title start here
+    "pad_right": 6,
+    "gap": 4,                     # between items in our own apps
+    "gap_title_only": 10,         # between the icon and the title in other apps
+    "icon": 16,                   # app icon in front of the title (other apps)
+    "menu_button": (28, 26),
+    "window_button": (32, 26),    # minimize, maximize, close: Windows order, flush right
+    "action_button": (32, 26),
+    "button_radius": 6,
+    "glyph": 12,                  # window button glyph size
+    "menu_glyph": 14,
+    "glyph_line": 1.6,            # real stroke width in logical px
+    "title_px": 12.5,
+    "title_weight": 500,          # Inter medium (docs/BRAND.md)
+    "tab_height": 26,
+    "tab_radius": 6,
+    "tab_pad": 10,
+    "tab_gap": 8,
+    "side_zone": 232,
+    "gap_before_window_buttons": 12,
+    "window_radius": 10,          # all four corners
+    "outline": 1,                 # colour: rand_sterk (light, black) or rand (dark)
+    "shadow": {"licht": (0, 12, 30, "rgba(40,30,30,0.10)"), "donker": (0, 12, 30, "rgba(0,0,0,0.18)")},
+}
+
+# The glyphs of the title bar on the 24 grid (drawn at TITLE_BAR["glyph"] px with a real TITLE_BAR["glyph_line"] stroke).
+WINDOW_GLYPHS = {
+    "minimize": '<path d="M5 12h14"/>',
+    "maximize": '<rect x="5" y="5" width="14" height="14" rx="3"/>',
+    "restore": '<rect x="5" y="8" width="11" height="11" rx="2.5"/><path d="M9 5.5h7.5A2.5 2.5 0 0 1 19 8v7.5"/>',
+    "close": '<path d="M6 6l12 12M18 6L6 18"/>',
+    "menu": '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    "back": '<path d="M15 6l-6 6 6 6"/>',
+}
+
 # Kleuren voor de pictogramtegeltjes (zoals bij een telefoon).
 TINTEN = {
     "rood": "#E5383F", "oranje": "#F2711C", "geel": "#E8A317", "groen": "#1FA35B", "blauw": "#2F7BF5",
