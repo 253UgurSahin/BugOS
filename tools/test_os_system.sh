@@ -708,7 +708,10 @@ echo org.kde.kwin.aurorae >"$TMP/deco-lib"
 echo __aurorae__svg__BugOS >"$TMP/deco-theme"
 nep kreadconfig6 'case "$*" in *ColorScheme*) cat "'"$TMP"'/schema" 2>/dev/null ;;
     *kdecoration2*library*) cat "'"$TMP"'/deco-lib" ;; *kdecoration2*theme*) cat "'"$TMP"'/deco-theme" ;; esac'
-nep kwriteconfig6 'case "$*" in *kdecoration2*library*--delete) : >"'"$TMP"'/deco-lib" ;;
+# Like KConfig: deleting 'library' (which /etc/xdg/kwinrc has) leaves 'library[$d]', which hides the system default
+# too (KWin then falls back to Breeze); the theme has no system default and just goes.
+nep kwriteconfig6 'case "$*" in *kdecoration2*library*--delete) echo "[\$d]" >"'"$TMP"'/deco-lib" ;;
+    *kdecoration2*library*) printf "%s\n" "${!#}" >"'"$TMP"'/deco-lib" ;;
     *kdecoration2*theme*--delete) : >"'"$TMP"'/deco-theme" ;; *kdecoration2*theme*) printf "%s\n" "${!#}" >"'"$TMP"'/deco-theme" ;; esac'
 nep gdbus 'echo "$*" >>"'"$TMP"'/gdbus-log"'
 : >"$TMP/gdbus-log"
@@ -755,8 +758,8 @@ klopt '[ "$(cat "$TMP/deco-lib")" = org.kde.kwin.aurorae.v2 ] && [ -s "$TMP/deco
     "own title bar: not installed: the Aurorae title bar stays and the account is not marked"
 : >"$TMP/gdbus-log"
 BUGOS_DECORATION_PLUGIN="$TMP/plugin/org.bugos.decoration.so" draai bugos-theme inloggen
-klopt '[ ! -s "$TMP/deco-lib" ] && [ ! -s "$TMP/deco-theme" ] && grep -q "org.kde.KWin.reconfigure" "$TMP/gdbus-log" && [ -e "$TMP/thuis/.config/bugos/decoration-1" ]' \
-    "own title bar: the old BugOS Aurorae title bar is replaced by BugOS's own once (KWin reconfigures)"
+klopt '[ "$(cat "$TMP/deco-lib")" = org.bugos.decoration ] && [ ! -s "$TMP/deco-theme" ] && grep -q "org.kde.KWin.reconfigure" "$TMP/gdbus-log" && [ -e "$TMP/thuis/.config/bugos/decoration-1" ]' \
+    "own title bar: the old BugOS Aurorae title bar is replaced by BugOS's own once (KWin reconfigures); the library is named, not deleted (library[\$d] would hide the default and give Breeze)"
 echo org.kde.kwin.aurorae >"$TMP/deco-lib"
 echo __aurorae__svg__BugOS >"$TMP/deco-theme"
 BUGOS_DECORATION_PLUGIN="$TMP/plugin/org.bugos.decoration.so" draai bugos-theme inloggen

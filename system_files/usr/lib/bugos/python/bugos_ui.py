@@ -233,6 +233,10 @@ def _lees_kdeglobals(pad: Path) -> dict[str, dict[str, str]]:
             sleutel, waarde = regel.split("=", 1)
             sleutel = re.sub(r"\[\$[a-z]+\]$", "", sleutel.strip())
             groepen.setdefault(groep, {})[sleutel] = waarde.strip()
+        elif regel.endswith("[$d]"):
+            # 'key[$d]' (kwriteconfig6 --delete when a system file has the key): deleted here, and the system files
+            # below do not count either; KDE then uses its built-in default. An empty value stops the lookup.
+            groepen.setdefault(groep, {})[regel[:-4].strip()] = ""
     return groepen
 
 

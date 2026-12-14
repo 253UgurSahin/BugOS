@@ -246,7 +246,7 @@ KWin's public formats (an Aurorae theme and a window switcher package); everythi
   the device pixel grid (also at 125/150/175 %; the outline and the line under the bar are 1 device px up to 175 %
   and 2 at 200 %, rounded down like Breeze), the title is set in device pixels so 12.5 px stays 12.5 px at 200 %, and
   its baseline sits where a browser puts it in the canvas. Apps whose app id is on `/usr/share/bugos/own-title-bar`
-  (empty until the apps draw their own bar) get no bar, only the corners, outline, shadow and resize edge; their
+  (the BugOS apps that draw their own bar) get no bar, only the corners, outline, shadow and resize edge; their
   modal dialogs keep the bar. The decision is per app id (KDecoration tells a decoration nothing about window types
   or parents), so a listed app must draw its own bar in every window that is not modal; `tools/test_kwin_bugos.py`
   checks its dialog classes. In System Settings > Window Decorations the plugin is "BugOS"; the Aurorae themes are
@@ -255,13 +255,16 @@ KWin's public formats (an Aurorae theme and a window switcher package); everythi
   `decoration/src/bugos_tokens.h` (CI checks it is up to date). Built in the `decoration` stage of the Containerfile
   against the KDecoration, KCoreAddons and Qt of the base image; `style.sh` stops the build if the plugin is missing
   or has a symbol the image does not have. `bugos-theme inloggen` moves accounts that still have the old BugOS
-  Aurorae title bar in their own `kwinrc` over once (`decoration_once`). Tests: `decoration-test` (painting, colours
+  Aurorae title bar in their own `kwinrc` over once (`decoration_once`); it writes `library=org.bugos.decoration`
+  instead of deleting the key, because `kwriteconfig6 --delete` leaves `library[$d]`, which also hides the default
+  of `/etc/xdg/kwinrc` (KWin then shows Breeze). Tests: `decoration-test` (painting, colours
   per theme, crisp glyphs at every scale, the canvas layout, the shadow, the own-title-bar list) and
   `decoration-preview`, which loads the built plugin through KDecoration's bridge the way KWin does, drives it
   (hover, click, maximize, tile, inactive, colour scheme switches, button layout and border size changes, 200
   windows created and deleted, also under AddressSanitizer) and writes screenshots; both run in the CI job
-  "decoration". Not yet checked inside a real KWin session with compositing (there is no GPU or udmabuf where it was
-  built): if the title bar misbehaves, Settings > Updates and system > Advanced > Window Decorations brings back
+  "decoration". Also checked in a real KWin 6.8.4 session (virtual backend, OpenGL on llvmpipe; no real GPU yet):
+  Qt, GTK 3/4 and XWayland apps, the listed apps with one bar, window states, scale 1.5 and 2, live theme and
+  decoration switches, 100 windows, button layouts and border sizes. If the title bar misbehaves, Settings > Updates and system > Advanced > Window Decorations brings back
   Breeze or the Aurorae BugOS theme.
 - **Title bars, before** (the fallback): an Aurorae SVG theme in two versions, `BugOS` (light) and `BugOSDark` (dark), in
   `/usr/share/aurorae/themes`. The bar has the colour of the window with no line under it, rounded top corners, a soft

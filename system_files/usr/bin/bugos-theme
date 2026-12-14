@@ -274,8 +274,11 @@ decoration_once() {
     theme="$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme 2>/dev/null)"
     case "$library:$theme" in
     org.kde.kwin.aurorae:__aurorae__svg__BugOS* | org.kde.kwin.aurorae.v2:__aurorae__svg__BugOS*)
-        # Remove the user's own keys: then the default of /etc/xdg/kwinrc (org.bugos.decoration) counts again.
-        kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key library --delete 2>/dev/null || return 0
+        # Name the decoration in the user's own kwinrc. Deleting the key does not bring back the default of
+        # /etc/xdg/kwinrc: kwriteconfig6 --delete writes 'library[$d]' when a system file has the key, which hides
+        # that default too, and KWin then falls back to Breeze (seen in a real KWin 6.8 session). The theme has no
+        # system default, so deleting it just removes the old Aurorae theme name.
+        kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key library org.bugos.decoration 2>/dev/null || return 0
         kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme --delete 2>/dev/null || return 0
         logger -t bugos-theme "title bar: $library $theme -> org.bugos.decoration" 2>/dev/null || true
         timeout 5 gdbus call --session --dest org.kde.KWin --object-path /KWin \
