@@ -25,11 +25,11 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 import bugos_tekens as bt  # noqa: E402
 import bugos_rustig as rustig  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_ui import K, Knop, Zoekveld, label, lijn_icoon, maak_app, t, uitvoeren  # noqa: E402
+from bugos_ui import K, Knop, TitleBar, TitleSearch, label, lijn_icoon, maak_app, t, uitvoeren  # noqa: E402
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPainterPath, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (QAbstractScrollArea, QApplication, QFrame, QHBoxLayout, QLabel,  # noqa: E402
-                               QLineEdit, QMenu, QPushButton, QToolTip, QVBoxLayout, QWidget)
+                               QLineEdit, QMenu, QPushButton, QSizePolicy, QToolTip, QVBoxLayout, QWidget)
 
 EMOJI_LETTER = "Noto Color Emoji"
 ENGLISH = t("nl", "en") == "en"   # an English screen shows the English (Unicode) name of a character
@@ -265,6 +265,28 @@ def tab_van(sleutel: str) -> int:
     return TAB_EMOJI if bt.GROEP[sleutel].emoji else TAB_TEKENS
 
 
+class ZoekPil(TitleSearch):
+    """The search pill in the title bar (design step 12, Characters): 30 px high and round, on vlak without a visible
+    border, a 13 px magnifier 12 px from the edge, the text 8 px after it, 12.5 px. It grows with the window."""
+
+    def __init__(self, hint: str):
+        super().__init__(hint, 240, pill=True)
+        self.pad = 11   # plus the 1 px border, in the field's own colour: the magnifier at 12 px, as in the canvas
+        self.setMinimumWidth(bugos_ui.px(160))
+        self.setMaximumWidth(16777215)
+        self.setFixedHeight(bugos_ui.px(30))
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.thema_veranderd()
+
+    @staticmethod
+    def field_colour() -> str:
+        return K["vlak"]
+
+    def thema_veranderd(self) -> None:
+        super().thema_veranderd()
+        self.setStyleSheet(self.styleSheet().replace(f"border: 1px solid {K['rand']}", f"border: 1px solid {K['vlak']}"))
+
+
 class Tekens(QWidget):
     def __init__(self, emoji: bool = False):
         super().__init__()
@@ -277,14 +299,22 @@ class Tekens(QWidget):
         self.resize(*bugos_ui.schermmaat((bugos_ui.px(640), bugos_ui.px(560)))[0])
         self.setMinimumSize(bugos_ui.px(480), bugos_ui.px(420))
 
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(bugos_ui.px(16), bugos_ui.px(12), bugos_ui.px(16), 0)
+        kolom = QVBoxLayout(self)
+        kolom.setContentsMargins(0, 0, 0, 0)
+        kolom.setSpacing(0)
+        # On top: the window's own title bar, 44 px as a tool's (design step 12): the search pill over the whole
+        # width and close. No hairline; the text tabs stay below, as content.
+        self.titlebar = TitleBar(tool=True, line=False, buttons=("close",))
+        self.titlebar.pad_left = bugos_ui.px(12)
+        self.zoekveld = ZoekPil(t("Zoek een teken: euro, pijl, hartje, e met accent…",
+                                  "Search for a character: euro, arrow, heart, e with acute…"))
+        self.titlebar.add_left(self.zoekveld, fill=True)
+        self.titlebar.left_layout.setContentsMargins(0, 0, bugos_ui.px(10) - bugos_ui.px(8), 0)   # 10 px to close
+        kolom.addWidget(self.titlebar)
+        lay = QVBoxLayout()
+        lay.setContentsMargins(bugos_ui.px(16), 0, bugos_ui.px(16), 0)
         lay.setSpacing(0)
-
-        # On top: search, a field like every other (8 px corners, docs/BRAND.md).
-        self.zoekveld = Zoekveld(t("Zoek een teken: euro, pijl, hartje, e met accent…",
-                                   "Search for a character: euro, arrow, heart, e with acute…"))
-        self.zoekveld.setObjectName("zoekpil")
+        kolom.addLayout(lay, 1)
         self.zoekklok = QTimer(self)
         self.zoekklok.setSingleShot(True)
         self.zoekklok.setInterval(160)
@@ -292,8 +322,7 @@ class Tekens(QWidget):
         self.zoekveld.textChanged.connect(lambda _t: self.zoekklok.start())
         self.zoekveld.returnPressed.connect(self._zoek_enter)
         self.zoekveld.installEventFilter(self)
-        lay.addWidget(self.zoekveld)
-        lay.addSpacing(bugos_ui.px(6))
+        lay.addSpacing(bugos_ui.px(2))
 
         # Three tabs as text; on the right the group within the tab (a menu) and how many characters.
         self.groepen = GroepKeuze(self)
@@ -563,11 +592,8 @@ class Tekens(QWidget):
     # ------------------------------------------------------------------ style
     def thema_veranderd(self) -> None:
         lijn = rustig.lijn_kleur()
-        pil = bugos_ui.px(15)
         self.setStyleSheet(rustig.stijl() + f"""
             QWidget#tekens {{ background: {rustig.achter()}; }}
-            QLineEdit#zoekpil {{ min-height: {2 * pil - 2}px; padding: 0 {bugos_ui.px(8)}px;
-                font-size: {bugos_ui.px(13)}px; }}
             QFrame#tabrij {{ background: transparent; border: none; border-bottom: 1px solid {lijn}; }}
             QPushButton#groepknop {{ background: transparent; border: none; padding: 2px 4px; min-height: 0;
                 font-size: {bugos_ui.px(12.5)}px; font-weight: 500; color: {K['tekst2']}; }}

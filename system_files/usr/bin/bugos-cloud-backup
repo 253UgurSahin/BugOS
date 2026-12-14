@@ -34,7 +34,7 @@ def maak_venster():
     """The window (a QApplication must exist; the test makes its own)."""
     from bugos_drives import mooie_maat
     from bugos_ui import (
-        Banner, Chip, Groep, Kaart, Knop, Rij, SchakelRij, TitleBar, Voortgang, label, pagina, px, schuifbaar,
+        TITLE_BAR, Banner, Chip, Groep, Kaart, Knop, Rij, SchakelRij, TitleBar, Voortgang, label, pagina, px, schuifbaar,
         sectie, start,
     )
     from PySide6.QtCore import QProcess, Qt, QUrl
@@ -70,9 +70,7 @@ def maak_venster():
             self.k_menu = self.titlebar.add_menu(self.menu)
             self.titlebar.set_title(t("Cloud-back-up", "Cloud backup"), gap=6)
             self.beta = Chip(t("Bèta", "Beta"), "let_op")
-            links = self.titlebar.left_layout   # after the title (the stretch stays last), 8 px from it
-            links.insertSpacing(links.count() - 1, px(8) - links.spacing())
-            links.insertWidget(links.count() - 1, self.beta, 0, Qt.AlignmentFlag.AlignVCenter)
+            self.titlebar.add_left(self.beta, px(8) - px(TITLE_BAR["gap"]))   # 8 px after the name
             buiten.addWidget(self.titlebar)
             w, lay = pagina()
             buiten.addWidget(schuifbaar(w), 1)

@@ -941,6 +941,7 @@ class TitleBar(QWidget):
         self.tabs: TitleTabBar | None = None
         self.new_tab_button: BarButton | None = None
         self.actions: list[BarButton] = []
+        self.left_fill = False   # the left zone reaches up to the centre zone (Files' path)
         self._druk: QPointF | None = None
         self._bewogen = False
         self._venster: QWidget | None = None
@@ -1027,6 +1028,22 @@ class TitleBar(QWidget):
         self._left_add(k)
         return k
 
+    def add_left(self, widget: QWidget, extra: int = 0, fill: bool = False) -> QWidget:
+        """Anything else for the left zone (Files' path), 4 px (plus `extra`) after what is there. fill=True: the
+        left zone reaches up to the centre zone and the widget gets that room."""
+        if fill:
+            self.left_fill = True
+            n = self.left_layout.count() - 1
+            if n > 0 and extra:
+                self.left_layout.insertSpacing(n, extra)
+                n += 1
+            self.left_layout.insertWidget(n, widget, 1)
+            self.left_layout.setStretch(self.left_layout.count() - 1, 0)
+            self._layout()
+        else:
+            self._left_add(widget, extra)
+        return widget
+
     def set_search(self, widget: QLineEdit | str, width: int = 340, pill: bool = False) -> QLineEdit:
         """A search field in the centre: a hint text makes a TitleSearch, or pass your own field."""
         veld = TitleSearch(widget, width, pill) if isinstance(widget, str) else widget
@@ -1076,7 +1093,8 @@ class TitleBar(QWidget):
     def _side(self) -> int:
         """How far each side zone reaches from its window edge: the same on both sides, so the centre is centred on
         the window (not just between the zones). Tabs do not count: they take the room that is left."""
-        links = self.pad_left + (self.left_zone.sizeHint().width() if self.tabs is None else 0)
+        links = self.pad_left + (self.left_zone.sizeHint().width() if self.tabs is None and not self.left_fill
+                                 else 0)
         rechts = self.right_zone.sizeHint().width() + self.pad_right
         vast = self.pad_left + px(self.side_width) if self.side_width is not None else 0
         return max(links, rechts, vast)
@@ -1092,6 +1110,10 @@ class TitleBar(QWidget):
         if self.tabs is not None and not self.centre_layout.count():
             # Tabs and nothing in the middle (text editor, terminal, PDF): the tabs get everything up to the right zone.
             links_b = b - zijde - self.pad_left
+        elif self.left_fill:
+            # Up to the centre zone, 8 px before it (Files' path); without a centre, up to the right zone.
+            midden_x = (b - midden) // 2 if midden else b - zijde
+            links_b = midden_x - px(8) - self.pad_left
         else:
             links_b = zijde - self.pad_left
         self.left_zone.setGeometry(self.pad_left, 0, max(0, links_b), h)
