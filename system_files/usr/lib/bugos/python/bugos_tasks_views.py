@@ -963,6 +963,9 @@ class ProcessProperties(QDialog):
     def __init__(self, ouder: QWidget, regel: bt.ProcesRegel):
         super().__init__(ouder)
         als_dialoog(self)   # only a close button in the title bar (C-07)
+        # Modal: Task Manager draws its own title bar (own-title-bar list), and the BugOS decoration keeps KWin's bar
+        # only for modal windows of such an app, so a non-modal dialog would have no bar at all.
+        self.setModal(True)
         self.setWindowTitle(t(f"Eigenschappen van {regel.naam}", f"Properties of {regel.naam}"))
         self.setMinimumWidth(px(520))
         lay = QVBoxLayout(self)

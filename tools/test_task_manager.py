@@ -837,7 +837,7 @@ try:
     klopt(not venster.is_geavanceerd() and venster.zij.isHidden() and not venster.tabs.isHidden()
           and _tabs_te_zien == list(tb.SIMPLE_TABS),
           f"advanced off: the simple tabs only ({_tabs_te_zien})")
-    venster.geavanceerd.setChecked(True)   # the switch top right
+    venster.geavanceerd.setChecked(True)   # 'Advanced view' in the ≡ menu
     app.processEvents()
     klopt(venster.is_geavanceerd() and not venster.zij.isHidden() and venster.tabs.isHidden()
           and venster.menu_geavanceerd.isChecked() and tb.read_settings().get("advanced") is True,
@@ -845,6 +845,59 @@ try:
     klopt(not venster.tabel.isColumnHidden(7) and not venster.tabel.isColumnHidden(12) and venster.tabel.isColumnHidden(3)
           and venster.proces_model.heat and venster.proces_filter.in_command,
           "advanced: Details gets threads and the command line, heat shading and search in the command line")
+
+    # The window's own title bar (design step 9): ≡ + name in a 232 px zone, the segment truly centred, search
+    # right against minimize, maximize and close, no hairline; no old tab row, no Advanced switch.
+    import bugos_titlebar as _tbar  # noqa: E402
+    from PySide6.QtCore import QPoint as _QP  # noqa: E402
+    from PySide6.QtWidgets import QWidget as _QW  # noqa: E402
+    venster.resize(1264, 640)
+    venster.show()
+    venster.zet_geavanceerd(False, bewaar=False)
+    app.processEvents()
+    _bar = venster.titlebar
+    _pos = lambda w: (w.mapTo(venster, _QP(0, 0)).x(), w.mapTo(venster, _QP(0, 0)).y(), w.width(), w.height())  # noqa: E731
+    klopt(isinstance(_bar, _tbar.TitleBar) and _pos(_bar) == (0, 0, venster.width(), 38) and not _bar.line,
+          f"title bar: on top, full width, 38 px, no hairline ({_pos(_bar)})")
+    _oud = [x.objectName() for x in venster.findChildren(_QW) if x.isVisible()
+            and x.objectName() in ("tabbalk", "vensterkop", "appmenu")]
+    klopt(not _oud and not [x for x in venster.findChildren(tb.Schuif) if x.isVisible() and x.y() < 38
+                            and x.window() is venster and x.mapTo(venster, _QP(0, 0)).y() < 38],
+          f"title bar: no old tab row and no Advanced switch ({_oud})")
+    klopt(_pos(venster.k_menu) == (8, 6, 28, 26) and venster.k_menu is _bar.menu_button
+          and venster.k_menu.menu_ is venster.app_menu and _bar.title.text() == "Taakbeheer"
+          and _pos(_bar.title)[0] == 44 and venster.naam_label is _bar.title,
+          f"title bar: ≡ 28x26 at x=8, then 'Taakbeheer' at x=44 ({_pos(venster.k_menu)}, {_pos(_bar.title)})")
+    _seg = venster.tabs
+    _sp = _pos(_seg)
+    _zien = [k.text() for k in _seg.knoppen if not k.isHidden()]
+    klopt(_seg.parentWidget() is _bar.centre_zone and abs(_sp[0] + _sp[2] / 2 - venster.width() / 2) <= 1
+          and _sp[3] == 28 and all(k.height() == 24 for k in _seg.knoppen)
+          and _zien == ["Overzicht", "Prestaties", "Opstarten"],
+          f"title bar: the segment Overzicht/Prestaties/Opstarten (24 px) centred on the window ({_sp}, {_zien})")
+    _knoppen = _bar.window_buttons.buttons()
+    _zk = _pos(venster.zoek_knop)
+    klopt(len(_knoppen) == 3 and _pos(_knoppen[-1])[0] + 32 == venster.width() - 6
+          and _zk == (_pos(_knoppen[0])[0] - 32, 6, 32, 26) and venster.zoek_knop in _bar.actions,
+          f"title bar: search 32x26 right against minimize, maximize, close flush right ({_zk})")
+    _acties = [a.text() for a in venster.app_menu.actions() if a.text()]
+    klopt(venster.menu_geavanceerd in venster.app_menu.actions() and venster.menu_geavanceerd.isCheckable()
+          and venster.geavanceerd is venster.menu_geavanceerd and "Alle processen (Details)" in _acties
+          and "Zoeken" in _acties,
+          f"≡ menu: Advanced view (checkable), All processes (Details) and Search ({_acties})")
+    venster.zoek_knop.click()
+    app.processEvents()
+    klopt(venster.huidige() == "details" and (venster.details_zoek.hasFocus() or app.focusWidget() is venster.details_zoek),
+          "search in the bar (simple view): Details with the focus in its search field")
+    venster.zet_geavanceerd(True, bewaar=False)
+    venster.ga_naar("programmas")
+    venster.zoek_knop.click()
+    app.processEvents()
+    klopt(venster.huidige() == "processes" and app.focusWidget() is venster.processen_zoek,
+          "search in the bar (advanced view): Processes with the focus in its search field")
+    klopt(_seg.isHidden() and not venster.zij.isHidden() and _pos(venster.zij)[1] == 38,
+          "advanced view: no segment in the bar, the sidebar right under it")
+    venster.ga_naar("programmas")
 
     # Processes: grouped, sorted inside the groups, the groups never move.
     venster.ga_naar("processes")

@@ -377,6 +377,7 @@ class BarButton(QAbstractButton):
         self.glyph = glyph
         self.kind = kind
         self.overlay = False
+        self.ink = "tekst2"   # the glyph at rest (the ≡ next to an app's name is tekst: canvas steps 8 to 10)
         self._hover = False
         if kind in ("window", "close"):
             w, h = TITLE_BAR["window_button"]
@@ -447,7 +448,7 @@ class BarButton(QAbstractButton):
             return _kleur("knop_hover" if self.kind == "menu" else "knop"), _kleur("tekst")
         if not actief or self.kind == "tab":
             return None, _kleur("tekst3")   # the canvas draws the '+' after the tabs in tekst3
-        return None, _kleur("tekst2")
+        return None, _kleur(self.ink)
 
     def paintEvent(self, _e) -> None:  # noqa: N802 (Qt name)
         p = QPainter(self)
@@ -886,12 +887,13 @@ class TitleBar(QWidget):
         self.centre_layout.setSpacing(px(8))
         centre.addLayout(self.centre_layout)
         centre.addStretch(1)
+        rechts.setSpacing(0)
         rechts.addStretch(1)
         self.right_layout = QHBoxLayout()
         self.right_layout.setSpacing(px(TITLE_BAR["gap"]))
         rechts.addLayout(self.right_layout)
         self._gap = QWidget()
-        self._gap.setFixedWidth(px(TITLE_BAR["gap_before_window_buttons"]) - 2 * px(TITLE_BAR["gap"]))
+        self._gap.setFixedWidth(px(TITLE_BAR["gap_before_window_buttons"]))
         self._gap.hide()
         rechts.addWidget(self._gap)
         self.window_buttons = WindowButtons(buttons)
@@ -925,9 +927,11 @@ class TitleBar(QWidget):
         self.left_layout.insertWidget(n, w, 0, Qt.AlignmentFlag.AlignVCenter)
         self._layout()
 
-    def add_menu(self, menu: QMenu, tip: str = "") -> BarButton:
-        """The ≡ button (28x26) at the left. It opens `menu` 4 px under the bar and looks pressed while it is open."""
+    def add_menu(self, menu: QMenu, tip: str = "", ink: str = "tekst2") -> BarButton:
+        """The ≡ button (28x26) at the left. It opens `menu` 4 px under the bar and looks pressed while it is open.
+        ink: the glyph colour at rest; tekst2 next to tabs (step 2), tekst next to the app's name (steps 8 to 10)."""
         k = BarButton("menu", tip or t("Menu", "Menu"), "menu")
+        k.ink = ink
         k.setObjectName("titlebar_menu")
         k.setCheckable(True)
         k.menu_ = menu
@@ -1019,8 +1023,15 @@ class TitleBar(QWidget):
         self.window_buttons.set_buttons(buttons)
         self._layout()
 
+    def set_action_gap(self, gap: int) -> None:
+        """The room between the last action and the window buttons: 12 px (step 2), 8 in the Photos viewer, none in
+        Task Manager (canvas steps 8 and 9)."""
+        self._gap.setFixedWidth(px(gap) if gap > 0 else 0)
+        self._sync_gap()
+        self._layout()
+
     def _sync_gap(self) -> None:
-        self._gap.setVisible(bool(self.actions) and not self.window_buttons.isHidden())
+        self._gap.setVisible(bool(self.actions) and not self.window_buttons.isHidden() and self._gap.maximumWidth() > 0)
 
     # ---------------------------------------------------------------------------------------------- layout ---
     def _side(self) -> int:
