@@ -30,8 +30,11 @@
 
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
 KVANTUM="$CONFIG/Kvantum/kvantum.kvconfig"
-# True black (OLED): this file exists when someone chose it in Settings > Appearance. Only used in dark.
+# True black (OLED): this file exists when true black is on (Settings > Appearance). Only used in dark.
 ZWART="$BUGOS_CONFIG/zwart"
+# True black is on by default (2026-12): at the first login after that, BugOS turns it on once and leaves this
+# marker. Whoever turns it off after that keeps it off.
+ZWART_STANDAARD="$BUGOS_CONFIG/zwart-standaard"
 
 kvantum_zet() {
     mkdir -p "$CONFIG/Kvantum"
@@ -445,14 +448,20 @@ zwart)
     # True black on or off: remember it, and when dark is on now, switch over right away (via 'donker', so the
     # newest choice still wins and all parts follow). In light nothing changes until you pick dark.
     case "${2:-}" in
-    aan) mkdir -p "$BUGOS_CONFIG" && touch "$ZWART" || exit 1 ;;
-    uit) rm -f "$ZWART" ;;
+    aan) mkdir -p "$BUGOS_CONFIG" && touch "$ZWART" "$ZWART_STANDAARD" || exit 1 ;;
+    uit) mkdir -p "$BUGOS_CONFIG" && touch "$ZWART_STANDAARD" && rm -f "$ZWART" ;;
     *) echo "Usage: bugos-theme zwart aan|uit" >&2; exit 2 ;;
     esac
     [ "$(huidig)" = donker ] || exit 0
     exec bash "$0" donker
     ;;
 inloggen)
+    # True black on by default, once per account (see ZWART_STANDAARD). Is dark on now, then switch over right away,
+    # before the lock is taken below ('donker' takes it itself) and before the terminal and title bar follow.
+    if [ ! -e "$ZWART_STANDAARD" ]; then
+        mkdir -p "$BUGOS_CONFIG" && touch "$ZWART" "$ZWART_STANDAARD"
+        [ "$(huidig)" = donker ] && bash "$0" donker
+    fi
     # Eerst wat traag kan zijn en kdeglobals niet raakt (bestanden kopiëren, flatpak), buiten het slot: een keuze in
     # Welkom die nu al komt, hoeft daar niet op te wachten.
     gtk_laag

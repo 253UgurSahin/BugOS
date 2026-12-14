@@ -107,7 +107,9 @@ Dark is made for deep-black screens (OLED, mini-LED) as much as for ordinary one
 - **Text always readable:** normal and secondary text reach WCAG AA (4.5:1) on every surface; the soft red of what you
   chose is a little richer (`#3B141B`), with red text on it that still reaches 4.5:1.
 - **Tooltips stay dark** in dark (a lifted surface with a thin edge), never a bright block that flashes at night.
-- **True black (OLED)** is a switch under Settings > Display and appearance > Appearance. In dark, the page and the
+- **True black (OLED)** is a switch under Settings > Display and appearance > Appearance, **on by default** since
+  December 2026: `bugos-theme inloggen` turns it on once per account (marker `~/.config/bugos/zwart-standaard`), and
+  whoever turns it off keeps it off. In dark, the page and the
   sidebar become pure `#000000` (an OLED pixel is then simply off) and the cards, buttons and lines move down a step so
   they still stand out. The colours are `ZWART` in `bugos_ui.py`; everything outside the apps has a variant called
   **BugOSBlack** (colour scheme, Kvantum style, title bar, terminal, Windows programs), made by the same generators.

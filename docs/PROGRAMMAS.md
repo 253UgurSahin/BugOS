@@ -232,7 +232,8 @@ Only the pinned key goes into the keyring given to `gpgv`; any other key in the 
 | App | Source | Key / fingerprint |
 | --- | --- | --- |
 | Claude Desktop (`com.anthropic.Claude`) | apt `https://downloads.claude.ai/claude-desktop/apt/stable`, suite `stable`, `main`, package `claude-desktop` | `https://downloads.claude.ai/claude-desktop/key.asc`, `31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE` |
-| ChatGPT Desktop (`com.openai.ChatGPT`) | **fallback only** (`resolver.type: none`): opens `https://learn.chatgpt.com/docs/linux/linux-app` | TODO: fill in `resolver` (see its `_todo`) |
+| ChatGPT Desktop (`com.openai.ChatGPT`) | rpm-md `https://persistent.oaistatic.com/codex-app-prod/linux/rpm/x86_64`, package `chatgpt` (the repository OpenAI's own `.rpm` adds) | in the image: `usr/share/bugos/keys/chatgpt.asc` (OpenAI ships it only inside its package), `3BFA 0E4A E8B8 CC16 A2D9 BA68 4A3B 4A56 6C46 60E4` |
+| Perplexity (`ai.perplexity.Perplexity`) | apt `https://packages.perplexity.ai/deb`, suite `stable`, `main`, package `perplexity` | `https://packages.perplexity.ai/perplexity.gpg` (binary key), `5CE6 FE16 BD53 3152 E64E FD93 C751 F9CA C952 A583` |
 | Technic Launcher (`net.technicpack.Launcher`) | JSON `https://api.technicpack.net/launcher/version/stable4`: the first https address ending in `.jar`, with its build number | none (sha256 when the API gives one) |
 | CurseForge (`com.curseforge.CurseForge`) | `https://curseforge.overwolf.com/downloads/curseforge-latest-linux.zip` (a zip or an AppImage) | none |
 

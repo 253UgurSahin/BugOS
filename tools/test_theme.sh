@@ -154,6 +154,8 @@ printf kvantum >"$K/kdeglobals.KDE.widgetStyle"
 rm -f "$K/plasmarc.Theme.name"
 nep plasma-apply-desktoptheme 'echo "$EPOCHREALTIME desktoptheme $*" >>"'"$LOG"'"; sleep 1; printf bugos >"'"$K"'/plasmarc.Theme.name"'
 nep flatpak 'exit 0'
+# This account already had its first login with true black on by default and turned it off (see 5c).
+mkdir -p "$TMP/thuis/.config/bugos" && touch "$TMP/thuis/.config/bugos/zwart-standaard"
 : >"$LOG"
 export NEP_SCHEMA_TIJD=0.2
 los inloggen i
@@ -206,6 +208,30 @@ rustig
 klopt '[ "$(schema)" = BugOSBlack ]' "and picking dark afterwards gives true black"
 draai zwart uit
 draai licht
+rustig
+
+# ---- 5c. True black is on by default: turned on once at the first login, and whoever turns it off keeps it off ----
+B="$TMP/thuis/.config/bugos"
+rm -f "$B/zwart" "$B/zwart-standaard"
+draai donker
+rustig
+draai inloggen
+rustig
+klopt '[ -f "$B/zwart" ] && [ -f "$B/zwart-standaard" ] && [ "$(schema)" = BugOSBlack ] && [ "$(profiel)" = BugOSBlack.profile ]' \
+    "true black default: the first login turns it on, and in dark the colours and the Terminal go black right away"
+draai zwart uit
+rustig
+draai inloggen
+rustig
+klopt '[ ! -e "$B/zwart" ] && [ "$(schema)" = BugOSDark ]' "true black default: turned off, it stays off at the next login"
+rm -f "$B/zwart-standaard"
+draai licht
+rustig
+draai inloggen
+rustig
+klopt '[ -f "$B/zwart" ] && [ "$(schema)" = BugOSLight ]' \
+    "true black default: in light the first login only remembers it (light stays light)"
+draai zwart uit
 rustig
 
 # ---- 6. Lukt het kleurenschema niet, dan zegt bugos-theme dat (U342), en het trage deel blijft weg ------------------

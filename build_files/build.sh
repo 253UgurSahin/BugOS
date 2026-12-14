@@ -55,10 +55,12 @@ print(len(list(uit.glob("*.png"))), "van", len(apps), "Winkel-pictogrammen")
 EOF
 chmod 0644 /usr/share/bugos/store-icons/* 2>/dev/null || true
 
-# The signing keys of the makers of the Store's direct apps (Claude Desktop: Anthropic's apt key). Each key is
+# The signing keys of the makers of the Store's direct apps (Claude Desktop, Perplexity). Each key is
 # only kept when its fingerprint is the one pinned in store.json (checked in Python and again with gpg); the Store
 # then checks every apt/rpm-md index with gpgv against that key. No internet while building? Then the build goes on
 # and the Store fetches the key itself on first use, with the same fingerprint check (see docs/PROGRAMMAS.md).
+# ChatGPT's rpm key has no public address (OpenAI only ships it inside its own package): it is in system_files,
+# usr/share/bugos/keys/chatgpt.asc, and the Store checks it against the pinned fingerprint like any other.
 mkdir -p /usr/share/bugos/keys
 PYTHONPATH=/usr/lib/bugos/python python3 -c '
 import pathlib, bugos_store_direct as d

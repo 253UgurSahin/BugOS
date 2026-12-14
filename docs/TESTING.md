@@ -177,6 +177,8 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
 - [ ] Settings > Display and appearance > Appearance > **True black (OLED)** in dark: the desktop, the BugOS apps, KDE
       apps (after reopening them), the title bars and the Terminal turn pure black; turn it off and it goes back.
       Turned on while in light: nothing changes until you pick Dark
+- [ ] After the update, at the next login: True black is on by default (in dark everything is black at once). Turn it
+      off, log out and in again: it stays off
 - [ ] True black, with the BugOS wallpaper: the desktop at once shows the Dot on pure black, and the taskbar, start
       menu, right-click menus, calendar, notifications, window previews, volume OSD, Alt+Tab, the overview (Meta+W),
       the logout screen and the lock screen are pure black behind their content, with their edges still visible.

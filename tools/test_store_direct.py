@@ -5,8 +5,8 @@
 What we check, without internet: a local HTTPS server (a self-signed certificate made here with openssl, trusted
 through SSL_CERT_FILE) plays the vendors, and a GnuPG key made here plays the vendor key:
   - the real catalogue: every direct and built-in entry is valid (https only, known format and resolver, a pinned
-    fingerprint for apt/rpm-md, a BugOS icon that exists in the theme), Claude Desktop's apt facts, ChatGPT is
-    fallback-only, Java is built in; the new Flathub apps are not there twice;
+    fingerprint for apt/rpm-md, a BugOS icon that exists in the theme), Claude Desktop's apt facts, ChatGPT's
+    rpm-md and Perplexity's apt facts, Java is built in; the new Flathub apps are not there twice;
   - versions compare like dpkg and rpm; the fingerprint of a key is computed like gpg does;
   - apt: InRelease must be signed by the pinned key (gpgv), Packages must match InRelease, the .deb must match
     Packages; the newest version wins; a key that is missing is fetched and checked against its fingerprint;
@@ -118,9 +118,24 @@ check("Cowork" in _about and all(w in _about for w in ("Pro", "Max", "Team", "En
                                                           "ovmf", "virtiofsd")) and "beta" in _claude.get("en", ""),
       "catalogue: Claude Desktop says it is a beta for paid plans (Pro, Max, Team, Enterprise) and Cowork does not work")
 _gpt = _by.get("com.openai.ChatGPT", {})
-check(d.fallback_only(_gpt) and _gpt["direct"].get("page") == "https://learn.chatgpt.com/docs/linux/linux-app"
-      and "TODO" in _gpt["direct"]["resolver"].get("_todo", ""),
-      "catalogue: ChatGPT Desktop is fallback-only for now (download page; a TODO says what to fill in)")
+_r = _gpt.get("direct", {}).get("resolver", {})
+_key = DATA / "keys" / str(_r.get("key", "-"))
+check(_gpt.get("direct", {}).get("format") == "rpm" and _r.get("type") == "rpmmd"
+      and _r.get("repo") == "https://persistent.oaistatic.com/codex-app-prod/linux/rpm/x86_64"
+      and _r.get("package") == "chatgpt" and _r.get("arch") == "x86_64"
+      and _r.get("fingerprint") == "3BFA0E4AE8B8CC16A2D9BA684A3B4A566C4660E4"
+      and _key.is_file() and d.key_fingerprint(_key.read_bytes()) == _r["fingerprint"]
+      and not d.fallback_only(_gpt),
+      "catalogue: ChatGPT Desktop is the official .rpm from OpenAI's signed rpm-md repository; its key (only shipped "
+      "inside OpenAI's package, no public URL) is in the image and has the pinned fingerprint")
+_ppx = _by.get("ai.perplexity.Perplexity", {})
+_r = _ppx.get("direct", {}).get("resolver", {})
+check(_ppx.get("direct", {}).get("format") == "deb" and _r.get("type") == "apt"
+      and _r.get("repo") == "https://packages.perplexity.ai/deb" and _r.get("suite") == "stable"
+      and _r.get("component") == "main" and _r.get("package") == "perplexity"
+      and _r.get("key_url") == "https://packages.perplexity.ai/perplexity.gpg"
+      and _r.get("fingerprint") == "5CE6FE16BD533152E64EFD93C751F9CAC952A583" and "ai" in _ppx.get("cat", []),
+      "catalogue: Perplexity is the official .deb from Perplexity's apt repository, key pinned by fingerprint")
 _tech, _cf = _by.get("net.technicpack.Launcher", {}), _by.get("com.curseforge.CurseForge", {})
 check(_tech.get("direct", {}).get("format") == "jar"
       and _tech["direct"]["resolver"] == {"type": "json", "url": "https://api.technicpack.net/launcher/version/stable4"}
