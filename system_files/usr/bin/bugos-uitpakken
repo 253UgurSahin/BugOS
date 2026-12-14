@@ -359,10 +359,11 @@ class Uitpakken(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
 
-        # Top: the menu (same place in every BugOS app) and the name of the app.
+        # Top: the window's own title bar (design step 12): the ≡ menu, the name of the app and close.
         self.menu = QMenu(self)
         self.menu.aboutToShow.connect(self._menu_bij)
         self.kop, _kl = rustig.kopbalk(appnaam(), self.menu)
+        self.titlebar = self.kop
         self.k_meer = self.kop.menu_knop
         lay.addWidget(self.kop)
 
@@ -461,7 +462,8 @@ class Uitpakken(QWidget):
         else:
             self._toon_leeg()
         if self.modus != "kijken":
-            self.kop.hide()
+            # Only the progress: the bar keeps the name and close (it is the window's only title bar), not the menu.
+            self.k_meer.hide()
             self.balk.hide()
             self.voet.hide()
             self.resize(bugos_ui.px(480), bugos_ui.px(260))

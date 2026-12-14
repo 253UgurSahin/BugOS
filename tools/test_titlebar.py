@@ -784,7 +784,7 @@ def the_list() -> None:
         stam = pad.name.replace("-", "_")
         for module in sorted(PYTHON.glob(f"{stam}_*.py")):
             tekst += module.read_text(encoding="utf-8")
-        if re.search(r"titlebar=True|TitleBar\(", tekst):
+        if re.search(r"titlebar=True|TitleBar\(|rustig\.kopbalk\(", tekst):
             m = re.search(r'maak_app\(\s*"[^"]*",\s*"([^"]+)"', tekst)
             bouwers.add(m.group(1).removesuffix(".desktop") if m else pad.name)
     check(bouwers == ids, f"own-title-bar lists exactly the programs that draw the bar ({sorted(bouwers)} vs {sorted(ids)})")
