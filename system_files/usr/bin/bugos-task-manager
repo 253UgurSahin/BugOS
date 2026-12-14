@@ -11,7 +11,9 @@ Zoals Taakbeheer in Windows (Ctrl+Shift+Esc), maar simpeler:
 - Details: alles wat draait, ook losse processen (voor wie helpt). Zoeken, sorteren, en beëindigen wat van jou is.
 Bovenaan staat in gewone woorden hoe het gaat, met een tip als het druk is.
 
-The 'Advanced' switch (top right, on by default, remembered per person) gives the Windows 11 layout: a sidebar with
+The window has its own title bar (design step 9): ≡ and the name on the left, the simple view's tabs (Overview,
+Performance, Startup) as a segment in the middle, search, minimize, maximize and close on the right. Details is in the
+≡ menu. 'Advanced view' in the ≡ menu (on by default, remembered per person) gives the Windows 11 layout: a sidebar with
 Overview, Processes (grouped, with thin bars and a right-click menu), Performance (a large graph per part),
 App history, Startup, Users, Details (more columns) and Services. Switched off you see the simple view above. See
 bugos_tasks_views.py and bugos_tasks_perf.py.
@@ -46,15 +48,16 @@ from bugos_ui import (  # noqa: E402
     uitvoeren, vraag_ja,
 )
 from PySide6.QtCore import QEvent, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QFontMetrics, QKeySequence, QShortcut  # noqa: E402
+from PySide6.QtGui import QAction, QFontMetrics, QKeySequence, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication, QBoxLayout, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
 )
 
 # Pages that only exist in the advanced view (going there switches it on).
 ADVANCED_ONLY = {"processes", "history", "users", "services"}
-# The tabs of the simple view (the advanced view has a sidebar with every page).
-SIMPLE_TABS = ("programmas", "prestaties", "opstarten", "details")
+# The tabs of the simple view, as the segment in the title bar (design step 9). Details is in the ≡ menu; the advanced
+# view has a sidebar with every page.
+SIMPLE_TABS = ("programmas", "prestaties", "opstarten")
 
 
 def settings_path() -> Path:
@@ -82,7 +85,8 @@ def write_settings(data: dict) -> None:
 
 class Taakbeheer(AdvancedPages, Venster):
     def __init__(self):
-        super().__init__(t("Taakbeheer", "Task Manager"), maat=(1120, 760), minimum=(900, 560), tabs=True)
+        super().__init__(t("Taakbeheer", "Task Manager"), maat=(1120, 760), minimum=(900, 560), tabs=True,
+                         titlebar=True)
         self.setStyleSheet(stijl())
         self.processor_geschiedenis: list[float] = []
         self.rijen: dict[str, TaakRij] = {}
@@ -109,9 +113,9 @@ class Taakbeheer(AdvancedPages, Venster):
         self.pagina_gekozen.connect(lambda _s: self.kies(None))
         self.app_menu.addAction(t("Achtergrond tonen of verbergen", "Show or hide background"), self.wissel_achtergrond)
         self.app_menu.addAction(t("Alle processen (Details)", "All processes (Details)"), lambda: self.ga_naar("details"))
-        self.menu_geavanceerd = self.app_menu.addAction(t("Geavanceerde weergave", "Advanced view"))
-        self.menu_geavanceerd.setCheckable(True)
-        self.menu_geavanceerd.toggled.connect(lambda aan: self.zet_geavanceerd(aan))
+        self.app_menu.addAction(t("Zoeken", "Search"), self.zoeken).setShortcut(QKeySequence.StandardKey.Find)
+        self.app_menu.addSeparator()
+        self.app_menu.addAction(self.menu_geavanceerd)
         self.app_menu.addSeparator()
         self.app_menu.addAction(t("Sluiten", "Close"), self.close)
         # Details: een eigen balk (de knoppen werken op één proces, niet op een programma).
@@ -126,6 +130,7 @@ class Taakbeheer(AdvancedPages, Venster):
         # The advanced view is the default; someone who switches it off keeps the simple view (remembered).
         self.zet_geavanceerd(bool(self.instellingen.get("advanced", True)), bewaar=False)
 
+        QShortcut(QKeySequence.StandardKey.Find, self, activated=self.zoeken)
         sluit = QShortcut(QKeySequence("Escape"), self)
         sluit.activated.connect(self.escape)
         self.ga_naar("programmas")
@@ -160,16 +165,19 @@ class Taakbeheer(AdvancedPages, Venster):
 
     # ------------------------------------------------------------ advanced view
     def maak_geavanceerd_schakelaar(self) -> None:
-        """'Advanced' with a switch, top right. On (the default): a sidebar with every page. Off: the simple tabs."""
-        self.rechts.addWidget(label(t("Geavanceerd", "Advanced"), "klein", wrap=False))
-        self.geavanceerd = Schuif(False)
-        self.geavanceerd.setAccessibleName(t("Geavanceerde weergave", "Advanced view"))
-        self.geavanceerd.setToolTip(t("Meer weergaven en kolommen, zoals Taakbeheer in Windows: processen per groep, "
-                                      "grote grafieken, gebruikers en diensten",
-                                      "More views and columns, like Task Manager in Windows: grouped processes, large "
-                                      "graphs, users and services"))
-        self.geavanceerd.toggled.connect(lambda aan: self.zet_geavanceerd(aan))
-        self.rechts.addWidget(self.geavanceerd)
+        """'Advanced view', a checkable item in the ≡ menu (design step 9; before, a switch top right). On (the
+        default): a sidebar with every page. Off: the simple tabs in the title bar. self.geavanceerd is that item."""
+        self.menu_geavanceerd = QAction(t("Geavanceerde weergave", "Advanced view"), self)
+        self.menu_geavanceerd.setCheckable(True)
+        self.menu_geavanceerd.setToolTip(t("Meer weergaven en kolommen, zoals Taakbeheer in Windows: processen per "
+                                           "groep, grote grafieken, gebruikers en diensten",
+                                           "More views and columns, like Task Manager in Windows: grouped processes, "
+                                           "large graphs, users and services"))
+        self.menu_geavanceerd.toggled.connect(lambda aan: self.zet_geavanceerd(aan))
+        self.geavanceerd = self.menu_geavanceerd
+        # Search (step 9): a 32x26 button before the window buttons; it opens the search of the process list.
+        self.zoek_knop = self.titlebar.add_action("search", t("Zoeken (Ctrl+F)", "Search (Ctrl+F)"), self.zoeken)
+        self.titlebar.set_action_gap(0)   # the canvas puts it right against minimize
         self.zij.setFixedWidth(px(204))
         # In the tabs layout the sidebar is not in the window: put it under the top bar, left of the pages.
         kolom = self.layout().itemAt(0).layout()
@@ -198,8 +206,6 @@ class Taakbeheer(AdvancedPages, Venster):
     def zet_geavanceerd(self, aan: bool, bewaar: bool = True) -> None:
         """Switch between the simple view (tabs) and the advanced view (sidebar, more pages and columns)."""
         self._geavanceerd = aan
-        if self.geavanceerd.isChecked() != aan:
-            self.geavanceerd.zet_stil(aan)
         if self.menu_geavanceerd.isChecked() != aan:
             self.menu_geavanceerd.blockSignals(True)
             self.menu_geavanceerd.setChecked(aan)
@@ -784,6 +790,18 @@ class Taakbeheer(AdvancedPages, Venster):
                     it.setToolTip("")
         self.zij.setFixedWidth(px(64) if smal else breed)
         self.boven_passend()
+
+    def zoeken(self) -> None:
+        """Search (the button in the title bar, Ctrl+F): the search field of the process list, Processes in the
+        advanced view and Details in the simple view."""
+        if self._geavanceerd and self.huidige() != "details":
+            self.ga_naar("processes")
+            veld = self.processen_zoek
+        else:
+            self.ga_naar("details")
+            veld = self.details_zoek
+        veld.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        veld.selectAll()
 
     def escape(self) -> None:
         if self.huidige() == "details" and self.gekozen_regel() is not None:

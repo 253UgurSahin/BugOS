@@ -288,7 +288,9 @@ GNOME apps), an app from the Store (Flatpak), the terminal or a Windows program.
   BugOS app never gets it from KWin: its own header row continues the window surface, so there is no line between
   the title bar and the window. Once a BugOS app draws its own bar (the window title bar of the design,
   `bugos_titlebar.TitleBar`), it draws the line only where its canvas artboard has one (Settings, Files, Text editor,
-  Terminal, PDF, Music, Store and the Photos viewer do; Task Manager and Calculator do not).
+  Terminal, PDF, Music, Store and the Photos viewer do; Task Manager and Calculator do not). Over a photo the Photos
+  bar is the bar of the dark stage in every theme (`TitleBar.set_stage`): the dark tokens, one step up from the
+  stage, with a dark hairline, so the light theme has no light strip over the dark viewer.
 - **The window title bar.** One 38 px bar per window (44 for tool windows) holds what the KWin bar, the tab row and
   the menu bar did together, in three zones: left the menu or Back and the title (12.5 px Inter medium) or the
   tabs, centre the search field, a segment or the document name (truly centred on the window), right the actions,

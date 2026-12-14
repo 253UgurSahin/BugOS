@@ -7,14 +7,17 @@ One bar does everything the old KWin bar, the tab row and the menu bar did toget
     | left: menu or back, the title, or tabs | centre: search, segment or name | right: actions, 12 px, min max close |
 
 The centre zone is truly centred on the window: both side zones get the same width (side_width, or the wider of the
-two). The window buttons are painted here (QPainter in logical pixels, snapped to device pixels, so they stay crisp at
-125, 150 or 200 %) and only show when no other title bar is drawn above the window (own_title_bar_active()), so a
-window never gets two sets of window buttons. The bar itself always shows: it carries the tabs and the search field.
+two). When space runs out, the right zone keeps its room and stays on the bar; the title or the centre gives way (cut
+off with '…') and keeps 12 px from it. The window buttons are painted here (QPainter in logical pixels, snapped to
+device pixels, so they stay crisp at 125, 150 or 200 %) and only show when no other title bar is drawn above the window
+(own_title_bar_active()), so a window never gets two sets of window buttons. The bar itself always shows: it carries
+the tabs and the search field.
 
 Behaviour, like a server-side bar:
 - drag the bar to move the window (startSystemMove once the pointer moved past the drag distance; never on the press
   itself, which would swallow the second click of a double-click);
-- double-click toggles maximize (only for a window that can change its size);
+- double-click toggles maximize (only for a window that can change its size, and not in full screen: there the app
+  decides, through on_fullscreen_double_click; a full-screen window is not dragged either);
 - right-click opens KWin's window menu (show_window_menu, which tests can replace), except on a child with a
   menu of its own, such as the search field. Known limit: KWin opens that menu at the window's top-left corner, not
   under the pointer as a server-side bar does (see show_window_menu);
@@ -123,21 +126,35 @@ def show_window_menu(bar: QWidget | None = None) -> None:
 
 # ====================================================================================================== colours ===
 
+def stage_tokens() -> dict[str, str]:
+    """The colours of a bar on a dark stage (the Photos viewer, canvas step 8): the dark theme's tokens in every
+    theme. In dark and true black that is K itself; in light it is the dark palette (KLEUREN['donker'])."""
+    return K if bugos_ui.DONKER else bugos_ui.KLEUREN["donker"]
+
+
 def _tokens(w: QWidget | None = None) -> dict[str, str]:
-    """The colour tokens for widget w: those of the TitleBar it sits in when that bar has its own (set_palette, the
-    terminal's dark bar over a dark terminal while BugOS is light), otherwise the app's K."""
+    """The colour tokens for widget w, from the TitleBar it sits in: the bar's own palette (set_palette, the
+    terminal's dark bar over a dark terminal while BugOS is light), else the dark tokens of a bar on a dark stage
+    (set_stage, the Photos viewer: stage_tokens()), otherwise the app's K."""
     while w is not None:
-        if isinstance(w, TitleBar) and w.colours is not None:
-            return w.colours
+        if isinstance(w, TitleBar):
+            if w.colours is not None:
+                return w.colours
+            return stage_tokens() if w.stage else K
         w = w.parentWidget()
     return K
 
 
-def _kleur(naam: str | QColor, w: QWidget | None = None) -> QColor:
-    """A colour: a token name (looked up for widget w, see _tokens), a #hex or a QColor."""
+# The colours a part of a title bar paints with (the name the stage mode of Photos and Videos uses).
+bar_tokens = _tokens
+
+
+def _kleur(naam: str | QColor, w: QWidget | dict[str, str] | None = None) -> QColor:
+    """A colour: a token name (looked up for widget w, see _tokens, or in a token dict w), a #hex or a QColor."""
     if isinstance(naam, QColor):
         return QColor(naam)
-    return QColor(_tokens(w).get(naam, naam))
+    tokens = w if isinstance(w, dict) else _tokens(w)
+    return QColor(tokens.get(naam, naam))
 
 
 def _is_dark(w: QWidget | None = None) -> bool:
@@ -343,6 +360,9 @@ def bar_font(weight: int = TITLE_BAR["title_weight"], size: float | None = None)
     f = QFont(app.font() if app is not None else QFont())
     f.setPixelSize(round((size or text_px()) * TEXT_SCALE))
     f.setWeight(QFont.Weight(weight))
+    # Set explicitly: a font without its own stretch takes the stretch of the widget it is painted on (TitleSearch
+    # narrows its typed text to 12.5/13), which would squeeze the hint by 4 %.
+    f.setStretch(QFont.Stretch.Unstretched)
     return f
 
 
@@ -424,7 +444,7 @@ class BarButton(QAbstractButton):
         # PDF reader's printer gets a thinner line, or its small gaps fill up (add_action(line=...)).
         self.line: float | None = None
         # The glyph colour at rest, a token name (None: tekst2, or tekst3 for the '+'). The PDF reader's canvas draws
-        # its ≡ in tekst.
+        # its ≡ in tekst, and so do steps 8 to 10 next to an app's name (add_menu(ink=...); `ink` is the same).
         self.rest_ink: str | None = None
         # The tab bar's own x: at rest tekst3 softened toward the tab's tile (the canvas' '×' is #868C98 on knop).
         self.soft_on: str | None = None
@@ -447,6 +467,15 @@ class BarButton(QAbstractButton):
         self.setFixedSize(px(w), px(h))
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
         self.set_tip(tip)
+
+    @property
+    def ink(self) -> str:
+        """The glyph colour at rest (see rest_ink)."""
+        return self.rest_ink or ("tekst3" if self.kind == "tab" else "tekst2")
+
+    @ink.setter
+    def ink(self, naam: str | None) -> None:
+        self.rest_ink = naam
 
     def set_tip(self, tip: str) -> None:
         self.setToolTip(tip)
@@ -599,7 +628,9 @@ def can_resize(w: QWidget) -> bool:
 
 
 def toggle_maximized(w: QWidget) -> None:
-    if not can_resize(w):
+    """Maximize or restore; nothing for a window of a fixed size or in full screen (it would leave full screen
+    behind the app's back)."""
+    if not can_resize(w) or w.isFullScreen():
         return
     if w.isMaximized():
         w.showNormal()
@@ -621,7 +652,9 @@ class TitleLabel(QLabel):
         self.active = True
         self.overlay = False
         self.weight = TITLE_BAR["title_weight"]
-        self.ink = "tekst"          # a note (the editor's '3 differences') is tekst2 in weight 400
+        # The colour in an active window: a note (the editor's '3 differences') is tekst2 in weight 400, Photos'
+        # '· 3 van 24' is tekst3.
+        self.ink = "tekst"
         self.margin_right = 0       # room after the text that belongs to it (CSS margin-right)
         self.margin_left = 0        # room before the text (Files: the text starts where the folder names' text does)
         self.set_text(text)
@@ -668,6 +701,7 @@ class TitleSearch(QLineEdit):
         super().__init__(parent)
         self.setObjectName("titlebar_search")
         self.pill = pill
+        self.pad = 12 if pill else 10   # the canvas pads the pill (Store, step 10) 12 px, the field 10 px
         self.hint = hint
         self.setAccessibleName(hint)
         self.setClearButtonEnabled(True)
@@ -688,7 +722,7 @@ class TitleSearch(QLineEdit):
 
     def thema_veranderd(self) -> None:
         straal = self.height() // 2 if self.pill else px(TITLE_BAR["button_radius"])
-        # Text starts at 32 px: 1 border + 10 padding + 13 magnifier + 8 gap (QLineEdit adds 2 itself). With focus the
+        # Text starts at 32 px: 1 border + 10 padding (pill: 12) + 13 magnifier + 8 gap (QLineEdit adds 2 itself). With focus the
         # border is 2 px, like every BugOS QLineEdit, and the padding 1 px less, so the text does not move.
         links = self.text_x() - 1 - 2
         rechts = px(4)
@@ -713,13 +747,13 @@ class TitleSearch(QLineEdit):
         self.update()
 
     def text_x(self) -> int:
-        return 1 + px(10) + px(13) + px(8)
+        return 1 + px(self.pad) + px(13) + px(8)
 
     def paintEvent(self, e) -> None:  # noqa: N802
         super().paintEvent(e)
         p = QPainter(self)
         g = px(13)
-        vak = QRectF(1 + px(10), (self.height() - g) / 2, g, g)
+        vak = QRectF(1 + px(self.pad), (self.height() - g) / 2, g, g)
         # The magnifier keeps the canvas' own line (1.6 on the 24 grid, 0.87 px at 13 px): with a real 1.6 px line
         # its small ring fills up into a blot.
         paint_glyph(p, "search", vak, _kleur("tekst3", self), TITLE_BAR["glyph_line"] * g / 24)
@@ -1148,7 +1182,11 @@ class TitleBar(QWidget):
     surface: the colour behind it (a name in K, default achter, or a colour). overlay=True: see-through with light text
     over a video, hiding after 2 s without pointer movement. side_width: the width of the left zone (Settings: the
     sidebar minus the 8 px padding), so the title sits over the sidebar; the right zone is as wide. title_only: the
-    other-apps pattern (14 px padding, no menu)."""
+    other-apps pattern (14 px padding, no menu). set_stage(True): the bar of a dark stage (the Photos viewer) in every
+    theme: its surface, line, title and glyphs take the dark tokens (stage_tokens()).
+
+    on_fullscreen_double_click: what a double-click on the bar does in a full-screen window (Videos: leave full screen
+    its own way). Without it a double-click there does nothing: maximize means nothing in full screen."""
 
     menu_requested = Signal()
 
@@ -1164,6 +1202,9 @@ class TitleBar(QWidget):
         self.line = line and not overlay
         self.surface = surface
         self.overlay = overlay
+        self.auto_hide = False   # set_overlay: hide after 2 s without pointer movement
+        self.stage = False       # set_stage: the dark tokens in every theme
+        self.on_fullscreen_double_click = None
         self.side_width = side_width
         self.pad_left = px(TITLE_BAR["pad_left_title_only"] if title_only else TITLE_BAR["pad_left"])
         self.pad_right = px(TITLE_BAR["pad_right"])
@@ -1190,12 +1231,15 @@ class TitleBar(QWidget):
         self.centre_layout.setSpacing(px(8))
         centre.addLayout(self.centre_layout)
         centre.addStretch(1)
+        # Between the actions, the 12 px and the window buttons: the window buttons' own gap (window_button_gap).
+        rechts.setSpacing(px(window_button_gap) if window_button_gap else 0)
         rechts.addStretch(1)
         self.right_layout = QHBoxLayout()
         self.right_layout.setSpacing(px(TITLE_BAR["gap"]))
         rechts.addLayout(self.right_layout)
-        # The canvas puts a 12 px spacer between the actions and the window buttons, with the bar's 4 px gap on
-        # both sides of it: 20 px from the last action to minimize (steps 3 and 3b).
+        # The canvas puts a 12 px spacer between the actions and the window buttons (set_action_gap). A bar with the
+        # 4 px gap rhythm has that gap on both sides of it too: 20 px from the last action to minimize (steps 3 and
+        # 3b); a bar without it 12 px (step 2, Music, Store).
         self._gap = QWidget()
         self._gap.setFixedWidth(px(TITLE_BAR["gap_before_window_buttons"]))
         self._gap.hide()
@@ -1225,6 +1269,8 @@ class TitleBar(QWidget):
     # ------------------------------------------------------------------------------------------- building ---
     def _left_add(self, w: QWidget, extra: int = 0) -> None:
         """Add to the left zone (before its stretch), with extra space before it when something is there already."""
+        if isinstance(w, BarButton):
+            w.overlay = self.overlay   # added after set_overlay: the same light look
         n = self.left_layout.count() - 1   # the stretch stays last
         if n > 0 and extra:
             self.left_layout.insertSpacing(n, extra)
@@ -1232,9 +1278,11 @@ class TitleBar(QWidget):
         self.left_layout.insertWidget(n, w, 0, Qt.AlignmentFlag.AlignVCenter)
         self._layout()
 
-    def add_menu(self, menu: QMenu, tip: str = "") -> BarButton:
-        """The ≡ button (28x26) at the left. It opens `menu` 4 px under the bar and looks pressed while it is open."""
+    def add_menu(self, menu: QMenu, tip: str = "", ink: str = "tekst2") -> BarButton:
+        """The ≡ button (28x26) at the left. It opens `menu` 4 px under the bar and looks pressed while it is open.
+        ink: the glyph colour at rest; tekst2 next to tabs (step 2), tekst next to the app's name (steps 8 to 10)."""
         k = BarButton("menu", tip or t("Menu", "Menu"), "menu")
+        k.ink = ink
         k.setObjectName("titlebar_menu")
         k.setCheckable(True)
         k.menu_ = menu
@@ -1267,12 +1315,12 @@ class TitleBar(QWidget):
         self._left_add(k)
         return k
 
-    def set_title(self, text: str) -> TitleLabel:
-        """The title (12.5 px, weight 500), 8 px after a button before it."""
+    def set_title(self, text: str, gap: int = 8) -> TitleLabel:
+        """The title (12.5 px, weight 500), `gap` px after a button before it (8; 6 over a video, canvas step 8)."""
         if self.title is None:
             self.title = TitleLabel(text)
             self.title.overlay = self.overlay
-            self._left_add(self.title, px(8) - px(TITLE_BAR["gap"]))
+            self._left_add(self.title, px(gap) - px(TITLE_BAR["gap"]))
         else:
             self.title.set_text(text)
             self._layout()
@@ -1319,7 +1367,6 @@ class TitleBar(QWidget):
         self.right_zone.layout().setSpacing(spacing)
         if gap_before_window_buttons is None:
             self._gap.setFixedWidth(0)
-            self._gap_off = True
         else:
             self._gap.setFixedWidth(gap_before_window_buttons)
         self._sync_gap()
@@ -1358,6 +1405,7 @@ class TitleBar(QWidget):
         28x26 bordered button of the editor's previous and next difference. line: the glyph's line in px (default
         TITLE_BAR glyph_line); a detailed glyph needs a thinner one (DETAIL_LINE)."""
         k = BarButton(glyph, tip, kind)
+        k.overlay = self.overlay
         k.setObjectName("titlebar_action")
         k.setCheckable(checkable)
         k.line = line
@@ -1376,14 +1424,24 @@ class TitleBar(QWidget):
 
     def set_window_button_gap(self, gap: int) -> None:
         """The room between the window buttons: 4 in a bar with the canvas' 4 px gap rhythm (Files, the text editor,
-        the terminal: 36 px from button to button, as in step 2), 0 where the canvas has none (the default)."""
+        the terminal: 36 px from button to button, as in step 2), 0 where the canvas has none (the default). The same
+        gap sits on both sides of the 12 px before the window buttons (20 px from the last action to minimize)."""
         self.window_buttons.set_spacing(gap)
+        self.right_zone.layout().setSpacing(px(gap) if gap else 0)
         self.right_zone.layout().invalidate()
         self._layout()
 
+    def set_action_gap(self, gap: int) -> None:
+        """The room between the last action and the window buttons: 12 px (step 2), 8 in the Photos viewer, none in
+        Task Manager (canvas steps 8 and 9). A bar with the 4 px gap rhythm (window_button_gap) adds that gap on both
+        sides."""
+        self._gap.setFixedWidth(px(gap) if gap > 0 else 0)
+        self._sync_gap()
+        self._layout()
+
     def _sync_gap(self) -> None:
-        self._gap.setVisible(bool(self.actions) and not self.window_buttons.isHidden()
-                             and not getattr(self, "_gap_off", False))
+        self._gap.setVisible(any(not a.isHidden() for a in self.actions) and not self.window_buttons.isHidden()
+                             and self._gap.maximumWidth() > 0)
 
     # ---------------------------------------------------------------------------------------------- layout ---
     def _side(self) -> int:
@@ -1396,24 +1454,39 @@ class TitleBar(QWidget):
         return max(links, rechts, vast)
 
     def _layout(self) -> None:
+        self._sync_gap()   # an action that was hidden or shown since
         b, h = self.width(), self.bar_height
+        gap = px(TITLE_BAR["gap_before_window_buttons"])
+        # What the right zone needs from the right edge. It is never pushed off the bar: what is on the left gives way.
+        rechts = min(b, self.right_zone.sizeHint().width() + self.pad_right)
         zijde = self._side()
         midden = self.centre_zone.sizeHint().width() if self.centre_layout.count() else 0
-        if midden and b - 2 * zijde < midden:
-            # Too narrow: the centre keeps its width and stays centred, a long title gets '…' instead.
-            zijde = max(self.right_zone.sizeHint().width() + self.pad_right, (b - midden) // 2)
-        if self.tabs is not None and not self.centre_layout.count():
-            # Tabs and nothing in the middle (text editor, terminal, PDF): the tabs get everything up to the right zone.
-            links_b = b - zijde - self.pad_left
-        elif self.left_fill:
-            # Up to the centre zone, 8 px before it (Files' path); without a centre, up to the right zone.
-            midden_x = (b - midden) // 2 if midden else b - zijde
-            links_b = midden_x - px(8) - self.pad_left
+        if midden:
+            if b - 2 * zijde < midden + 2 * gap:
+                # Too narrow: the centre stays centred and keeps 12 px from each side zone. It gets what is left
+                # once the right zone has its room (a long file name in Photos is cut off with '…'), and the left
+                # zone (a long title gets '…') gets as much as the right one.
+                zijde = max(rechts, (b - midden) // 2 - gap)
+                mx, mb = zijde + gap, max(0, b - 2 * (zijde + gap))
+            else:
+                mx, mb = zijde, b - 2 * zijde
+            self.centre_zone.setGeometry(mx, 0, mb, h)
+            if self.left_fill:
+                # Up to the centre zone's content, 8 px before it (Files' path).
+                links_b = mx + max(0, (mb - midden) // 2) - px(8) - self.pad_left
+            else:
+                links_b = zijde - self.pad_left
         else:
-            links_b = zijde - self.pad_left
+            self.centre_zone.setGeometry(0, 0, 0, h)
+            # Nothing in the middle: the left zone (tabs, Files' path, or a long title as in the Videos overlay) gets
+            # everything up to 12 px before the right zone, and no more than it needs; a TitleLabel cuts its text off
+            # with '…'.
+            links_b = b - rechts - gap - self.pad_left
+            if self.tabs is None and not self.left_fill:
+                links_b = min(links_b, zijde - self.pad_left)
         self.left_zone.setGeometry(self.pad_left, 0, max(0, links_b), h)
-        self.right_zone.setGeometry(b - zijde, 0, max(0, zijde - self.pad_right), h)
-        self.centre_zone.setGeometry(zijde, 0, max(0, b - 2 * zijde), h)
+        rx = max(0, b - (zijde if midden else rechts))
+        self.right_zone.setGeometry(rx, 0, max(0, b - self.pad_right - rx), h)
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
@@ -1455,9 +1528,20 @@ class TitleBar(QWidget):
     def set_palette(self, colours: dict[str, str] | None) -> None:
         """Paint the bar and everything in it (tabs, glyphs, window buttons, search) with these colour tokens
         instead of the app's K: a dict like bugos_ui.thema_kleuren() gives. The terminal does this when the terminal
-        is dark and BugOS is light, so the bar is one surface with the terminal (canvas step 3). None: K again."""
+        is dark and BugOS is light, so the bar is one surface with the terminal (canvas step 3). None: K again (or
+        the stage tokens, see set_stage)."""
         self.colours = dict(colours) if colours is not None else None
         self.thema_veranderd()
+
+    def set_stage(self, aan: bool, surface: str | None = None) -> None:
+        """The bar of a dark stage (Photos viewer, canvas step 8: a dark bar with a dark hairline over the photo), in
+        light too. surface: the token for the bar (taken from stage_tokens()); None keeps the current one. A palette
+        of its own (set_palette) wins over the stage."""
+        if surface is not None:
+            self.surface = surface
+        if aan != self.stage or surface is not None:
+            self.stage = aan
+            self.thema_veranderd()
 
     # ----------------------------------------------------------------------------------- window behaviour ---
     def showEvent(self, e) -> None:  # noqa: N802
@@ -1480,10 +1564,10 @@ class TitleBar(QWidget):
                 self._fullscreen()
             elif e.type() == QEvent.Type.ActivationChange:
                 self._activation()
-        elif self.overlay and e.type() in (QEvent.Type.MouseMove, QEvent.Type.HoverMove):
+        elif self.auto_hide and e.type() in (QEvent.Type.MouseMove, QEvent.Type.HoverMove):
             if isinstance(obj, QWidget) and obj.window() is self.window():
                 self._overlay_toon()
-        if self.overlay and obj is self.parentWidget() and e.type() == QEvent.Type.Resize:
+        if self.auto_hide and obj is self.parentWidget() and e.type() == QEvent.Type.Resize:
             self._overlay_plaats()
         return False
 
@@ -1525,7 +1609,7 @@ class TitleBar(QWidget):
             if (e.position() - self._druk).manhattanLength() >= QApplication.startDragDistance():
                 self._bewogen = True
                 venster = self.window().windowHandle()
-                if venster is not None:
+                if venster is not None and not self.window().isFullScreen():   # a full-screen window stays put
                     venster.startSystemMove()
             e.accept()
             return
@@ -1538,15 +1622,22 @@ class TitleBar(QWidget):
     def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
         if e.button() == Qt.MouseButton.LeftButton:
             e.accept()
-            toggle_maximized(self.window())
+            if not self.window().isFullScreen():
+                toggle_maximized(self.window())
+            elif self.on_fullscreen_double_click is not None:
+                self.on_fullscreen_double_click()
             return
         super().mouseDoubleClickEvent(e)
 
     # ------------------------------------------------------------------------------------------- overlay ---
-    def set_overlay(self, aan: bool) -> None:
+    def set_overlay(self, aan: bool, auto_hide: bool = True) -> None:
         """See-through bar over a video: light text and glyphs, no line, hides after 2 s without pointer movement and
-        comes back when the pointer moves. It places itself over the top of its parent."""
+        comes back when the pointer moves. It places itself over the top of its parent.
+
+        auto_hide=False: only the look. The app places the bar (in its own layer over the video) and shows and hides
+        it together with its other controls (Videos)."""
         self.overlay = aan
+        self.auto_hide = aan and auto_hide
         self.line = self.line and not aan
         self.setFixedHeight(self.bar_height + (1 if self.line else 0))
         self.window_buttons.set_overlay(aan)
@@ -1556,7 +1647,7 @@ class TitleBar(QWidget):
             self.title.overlay = aan
             self.title.update()
         app = QApplication.instance()
-        if aan:
+        if self.auto_hide:
             if self.parentWidget() is not None:
                 self.parentWidget().installEventFilter(self)
                 self.parentWidget().setMouseTracking(True)
@@ -1583,7 +1674,7 @@ class TitleBar(QWidget):
         self._verberg.start()
 
     def _overlay_weg(self) -> None:
-        if self.overlay and not self.rect().contains(self.mapFromGlobal(QCursor.pos())):
+        if self.auto_hide and not self.rect().contains(self.mapFromGlobal(QCursor.pos())):
             self.hide()
 
 

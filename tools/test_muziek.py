@@ -422,8 +422,40 @@ klopt(wacht(lambda: v.speler.playbackState() != SPEELT), "spatie: pauze")
 klopt(list(v.nav) == ["nummers", "albums", "artiesten", "radio", "lijsten", "wachtrij"]
       and v.nav["wachtrij"].parent() is not v.nav["nummers"].parent(),
       "the sidebar: songs, albums, artists, radio and the playlists; the queue is a button in the player bar")
-klopt(v.k_menu.objectName() == "appmenu" and v.zoekveld.parent().objectName() == "bovenbalk",
-      "the menu top left and the search field in the bar at the top (step 8 design)")
+# The window's own title bar (design step 8): ≡ + "Muziek" over the sidebar, the search field truly centred, the
+# window buttons, a hairline; no old top row.
+from PySide6.QtCore import QPoint  # noqa: E402
+from PySide6.QtWidgets import QWidget  # noqa: E402
+import bugos_titlebar  # noqa: E402
+v.resize(1264, 680)
+v.show()
+app.processEvents()
+
+
+def plek(w) -> tuple:
+    p = w.mapTo(v, QPoint(0, 0))
+    return p.x(), p.y(), w.width(), w.height()
+
+
+_bar = v.titlebar
+_zp = plek(v.zoekveld)
+klopt(isinstance(_bar, bugos_titlebar.TitleBar) and plek(_bar) == (0, 0, v.width(), 39) and _bar.line
+      and v.k_menu is _bar.menu_button and plek(v.k_menu) == (8, 6, 28, 26) and v.k_menu.menu_ is v.menu
+      and _bar.title.text() == "Muziek" and plek(_bar.title)[0] == 44,
+      f"title bar: 38 px + hairline, ≡ 28x26 at x=8, 'Muziek' at x=44 ({plek(_bar)}, {plek(v.k_menu)})")
+klopt(v.zoekveld is _bar.search and _zp[2:] == (340, 26) and abs(_zp[0] + 170 - v.width() / 2) <= 0.5
+      and v.zoekveld.placeholderText() == "Muziek zoeken…",
+      f"title bar: the search field 340x26 in the middle of the window ({_zp})")
+_knoppen = _bar.window_buttons.buttons()
+klopt(len(_knoppen) == 3 and plek(_knoppen[-1])[0] + 32 == v.width() - 6
+      and not [w for w in v.findChildren(QWidget) if w.isVisible() and w.objectName() in ("bovenbalk", "appmenu",
+                                                                                       "appnaam_klein")],
+      "title bar: minimize, maximize, close flush right; the old top row is gone")
+v.toon("albums")
+QTest.keyClicks(v.zoekveld, "zanger")
+klopt(v.stapel.currentWidget() is v.p_nummers and v.m_nummers.rowCount() == 2,
+      "typing in the bar's search field shows the songs that match, from another page too")
+v.zoekveld.clear()
 v.toon("lijsten")
 klopt(v.stapel.currentWidget() is v.p_lijsten and v.lists_empty.isVisibleTo(v) and v.v_lijsten.count() == 0,
       "no playlists: an explanation")

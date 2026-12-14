@@ -28,11 +28,11 @@ from pathlib import Path
 sys.path.insert(0, "/usr/lib/bugos/python")
 
 from bugos_ui import (  # noqa: E402
-    TAAL, Banner, Chip, Groep, IcoonChip, Kaart, Knop, Rij, Segment, Venster, Zoekveld, bestaat, draai,
+    TAAL, Banner, Chip, Groep, IcoonChip, Kaart, Knop, Rij, Segment, Venster, bestaat, draai,
     label, lijn_icoon, maak_app, raster, start, t, uitvoeren, vraag_ja, zoeksleutel,
 )
 import bugos_ui  # noqa: E402
-from bugos_ui import K, lijn_pixmap, menu_knop  # noqa: E402
+from bugos_ui import K, TITLE_BAR, lijn_pixmap  # noqa: E402
 from bugos_settings_onderdelen import Doorloop, op_achtergrond  # noqa: E402
 import bugos_alle_apps as alle  # noqa: E402
 import bugos_store_direct as direct  # noqa: E402
@@ -2732,7 +2732,7 @@ class Winkel(Venster):
         pagina_scroll.setWidgetResizable(True)
         pagina_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         stapel.addWidget(pagina_scroll)
-        super().__init__(t("BugOS Winkel", "BugOS Store"), inhoud=stapel, maat=(1180, 800))
+        super().__init__(t("BugOS Winkel", "BugOS Store"), inhoud=stapel, maat=(1180, 800), titlebar=True, menu=True)
         self.scroll, self.stapel, self.pagina_scroll = scroll, stapel, pagina_scroll
         self.pagina: AppPagina | None = None
         self.pagina_id: str | None = None
@@ -2847,9 +2847,14 @@ class Winkel(Venster):
         self._toon_zoek = ""       # de zoektekst bij de vorige toon()
         self.lijst.currentRowChanged.connect(lambda _: self.onderwerp_gekozen())
         self.lijst.itemClicked.connect(self.zijbalk_klik)   # ook hetzelfde onderwerp nog eens (C-10)
-        # Top left, as in every own BugOS app: the menu button and the name (step 3). The menu holds what has no
-        # button of its own; 'Search all apps' moved here from the bottom of the sidebar.
-        self.menu = QMenu(self)
+        # The window's own title bar (design step 10): the ≡ menu and "Winkel" in a 232 px left zone, the pill search
+        # field truly centred (below), minimize, maximize and close, a hairline. The menu holds what has no button of
+        # its own; 'Search all apps' moved here from the bottom of the sidebar.
+        self.titlebar.side_width = TITLE_BAR["side_zone"]
+        self.menu = self.app_menu
+        self.k_menu.ink = "tekst"
+        self.naam_label = self.titlebar.set_title(t("Winkel", "Store"))
+        self.statusregel.hide()   # the Store has nothing to say at the bottom
         zoek_actie = self.menu.addAction(lijn_icoon("zoek", "tekst", 18, gekozen=None),
                                          t("Alle apps doorzoeken", "Search all apps"), self.meer_apps)
         zoek_actie.setShortcut(QKeySequence(QKeySequence.StandardKey.Find))
@@ -2860,15 +2865,6 @@ class Winkel(Venster):
         self.menu.addSeparator()
         self.menu.addAction(lijn_icoon("verversen", "tekst", 18, gekozen=None),
                             t("Lijst van Flathub verversen", "Refresh the list from Flathub"), self.haal_lijst)
-        oude_kop = self.zij_lay.itemAt(0).widget()
-        if oude_kop is not None:
-            oude_kop.hide()
-        app_rij = QHBoxLayout()
-        app_rij.setContentsMargins(2, 0, 0, 8)
-        app_rij.setSpacing(6)
-        app_rij.addWidget(menu_knop(self.menu))
-        app_rij.addWidget(label(t("Winkel", "Store"), "appnaam", wrap=False), 1)
-        self.zij_lay.insertLayout(0, app_rij)
         # At the bottom of the sidebar while the queue has something: 'Installing 2 apps' with a ring that fills up.
         # A click opens the Downloads list (queued, running and finished, with Cancel and Try again).
         self.queue_knop = Knop("", "stil")
@@ -2888,8 +2884,9 @@ class Winkel(Venster):
         rechts = QVBoxLayout(rechts_w)
         rechts.setContentsMargins(36, 26, 36, 28)
         rechts.setSpacing(18)
-        self.zoek = Zoekveld(t("Zoek een app, bijvoorbeeld \"muziek\" of \"Zoom\"",
-                               "Search for an app, for example \"music\" or \"Zoom\""))
+        # The search field is the title bar's pill (step 10: 400x28, round), in the middle of the window.
+        self.zoek = self.titlebar.set_search(t("Zoek een app, bijvoorbeeld \"foto's bewerken\"",
+                                               "Search for an app, for example \"edit photos\""), 400, pill=True)
         self.zoek.textChanged.connect(lambda _: self.toon())
         # Ook zoeken in alle apps van Flathub: even wachten tot je klaar bent met typen (2-4 ms per keer, maar de
         # kaarten maken kost meer).
@@ -2900,13 +2897,6 @@ class Winkel(Venster):
         self.zoek.textChanged.connect(lambda _: self.meer_timer.start())
         # Wat een opdracht van buiten zei (een link of bestand dat de Winkel niet opent): weg zodra je zelf typt.
         self.zoek.textEdited.connect(lambda _: self.opdracht_melding.zet(""))
-        # The search field in the middle on top, not too wide (step 10).
-        self.zoek.setMaximumWidth(px(560))
-        zoek_rij = QHBoxLayout()
-        zoek_rij.addStretch(1)
-        zoek_rij.addWidget(self.zoek, 8)
-        zoek_rij.addStretch(1)
-        rechts.addLayout(zoek_rij)
 
         # Explore opens with a warm block: what the Store is, one red button, and a few apps stacked on the right.
         self.held = HeldKaart()

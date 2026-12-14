@@ -506,7 +506,10 @@ class Venster(QWidget):
         so a title sits over the sidebar; the search field goes in the middle. No ≡ unless menu=True: then the bar's
         ≡ opens self.app_menu. kop_links, kop_midden and rechts are the bar's left, centre and right layouts, and
         app_menu (always a QMenu) and k_menu (the ≡ button, None without menu=True) are kept, so an app written for
-        kopbalk=True changes little; the status line is 26 px with a hairline on top."""
+        kopbalk=True changes little; the status line is 26 px with a hairline on top.
+
+        tabs=True with titlebar=True (design step 9, Task Manager): the title bar with ≡ (app_menu) and the name in a
+        232 px left zone, the tabs (self.tabs, a Segment) in its centre, no hairline and no sidebar."""
         super().__init__()
         self.titlebar = None
         self.tabs: Segment | None = None
@@ -545,7 +548,30 @@ class Venster(QWidget):
         self.inhoud = self.stapel if inhoud is None else inhoud
         self.paginas: dict[str, QWidget] = {}
         self._tab_sleutels: list[str] = []
-        if tabs:
+        if tabs and titlebar:
+            # Tabs in the window's own title bar (design step 9, Task Manager): ≡ and the name in a left zone of
+            # TITLE_BAR side_zone (232 px), the pages as a segmented choice truly centred, actions and the window
+            # buttons on the right; no hairline. The sidebar stays (hidden), as in the tabs mode below.
+            from bugos_titlebar import TitleBar
+            self.zij.hide()
+            kolom = QVBoxLayout()
+            kolom.setContentsMargins(0, 0, 0, 0)
+            kolom.setSpacing(0)
+            self.titlebar = TitleBar(side_width=bugos_ui.TITLE_BAR["side_zone"], line=False)
+            self.app_menu = QMenu(self)
+            self.k_menu = self.titlebar.add_menu(self.app_menu, ink="tekst")
+            self.naam_label = self.titlebar.set_title(naam)
+            self.tabs = Segment([], 0, t("Onderdeel", "Section"))
+            self.tabs.setProperty("titlebar", True)   # the segment of the bar: 24 px items, 12 px apart (style sheet)
+            self.tabs.gekozen.connect(lambda i: self.ga_naar(self._tab_sleutels[i]))
+            self.titlebar.set_segment(self.tabs)
+            self.kop_links = self.titlebar.left_layout
+            self.kop_midden = self.titlebar.centre_layout
+            self.rechts = self.titlebar.right_layout
+            kolom.addWidget(self.titlebar)
+            kolom.addWidget(self.inhoud, 1)
+            hoofd.addLayout(kolom, 1)
+        elif tabs:
             # Top tabs (step 3 / 9 design): ≡ menu and the app name on the left, the pages as a segmented choice
             # in the middle, room for a search button on the right. The sidebar stays (hidden) so that nav,
             # ga_naar and huidige keep working the same way for every app.
