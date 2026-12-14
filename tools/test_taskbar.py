@@ -1207,6 +1207,19 @@ click_app("steam")
 check(sorted(model.calls) == ["minimize:Friends List", "minimize:Steam"],
       f"Steam gets the focus back from a new window: a click on Steam minimizes it ({state()})")
 
+# 16. Chrome's main window minimized by hand, only its video (keep above) shows. Chrome is not in front: a click brings
+#     the main window back, both with the focus on Chrome and with the focus on the video.
+for focus in ("Google Chrome", "Picture in picture"):
+    model._set_minimized(model.window("Picture in picture"), False)
+    model.activate(focus)
+    model._set_minimized(model.window("Google Chrome"), True)
+    wait(20)
+    model.calls.clear()
+    click_app("chrome")
+    check(model.calls == ["activate:Google Chrome"] and "Google Chrome" not in model.minimized(),
+          f"Chrome's main window minimized, only its video shows (focus on {focus}): a click brings the main window "
+          f"back ({state()})")
+
 check(not [w for w in warnings3 if "image://" not in w and "LiveThumbnail.qml" not in w],
       f"no QML warnings while bringing apps to the front ({warnings3[:3]})")
 

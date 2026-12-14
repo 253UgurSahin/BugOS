@@ -354,9 +354,12 @@ Row {
     // Without StackingOrder (-1 everywhere) only the focus counts.
     function inFront(button) {
         const mine = windowsOf(button).filter(w => !w.minimized)
-        if (mine.length === 0)
+        // Drop the app's own keep-above windows before the minimized ones: with the main window minimized and only its
+        // picture-in-picture showing, the app is not in front, so the click brings the main window back.
+        const shown = normalWindows(windowsOf(button)).filter(w => !w.minimized)
+        if (shown.length === 0)
             return false
-        const top = Math.max(...normalWindows(mine).map(w => w.stacking))
+        const top = Math.max(...shown.map(w => w.stacking))
         for (let i = 0; i < knoppen.count; i++) {
             const other = knoppen.itemAt(i)
             if (other && other !== button
