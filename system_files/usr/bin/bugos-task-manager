@@ -142,11 +142,13 @@ class Taakbeheer(AdvancedPages, Venster):
 
     def stop_meten(self) -> None:
         self.draad.stop()
+        self.draad.wait(3000)
 
     def thema_veranderd(self) -> None:
         # Het eigen stijlblad opnieuw maken bij een wissel van licht/donker (A-03; bugos_ui.zet_thema).
+        # Never wait for the measuring thread here: it runs until the app quits, so a wait froze the window for 3 s
+        # on every theme switch.
         self.setStyleSheet(stijl())
-        self.draad.wait(3000)
 
     def changeEvent(self, e) -> None:  # noqa: N802
         super().changeEvent(e)

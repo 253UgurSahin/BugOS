@@ -892,6 +892,31 @@ try:
                      _ui9.K["vlak" if not _donker else "knop_druk"].lower(), _ui9.K["knop"].lower()))
     _ui9.zet_thema(False, app)
     app.processEvents()
+    # A theme switch must not wait for the measuring thread (it runs until the app quits): a stray draad.wait(3000)
+    # in thema_veranderd froze the window for 3 s on every switch, seen in a real KWin session. Quitting does wait.
+    class _Draad9:
+        def __init__(self):
+            self.calls = []
+
+        def wait(self, ms=0):
+            self.calls.append(("wait", ms))
+            return True
+
+        def stop(self):
+            self.calls.append(("stop",))
+
+    _echte_draad, venster.draad = venster.draad, _Draad9()
+    try:
+        _ui9.zet_thema(True, app)
+        _ui9.zet_thema(False, app)
+        app.processEvents()
+        _bij_thema = list(venster.draad.calls)
+        venster.stop_meten()
+        _bij_stop = venster.draad.calls[len(_bij_thema):]
+    finally:
+        venster.draad = _echte_draad
+    klopt(not _bij_thema and _bij_stop == [("stop",), ("wait", 3000)],
+          f"theme switch: no wait for the measuring thread ({_bij_thema}); quitting stops it and waits ({_bij_stop})")
     klopt(all(x[1] == x[3] and x[2] == x[4] for x in _uit),
           f"title bar: the chosen segment item on vlak (light) or knop_druk (dark, black), over a knop track ({_uit})")
     _knoppen = _bar.window_buttons.buttons()
