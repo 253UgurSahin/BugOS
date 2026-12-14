@@ -36,6 +36,26 @@ website. Dit is wat BugOS dan doet (gebouwd 2026-11-24).
 - `bugos-webapp <https-adres>` opent een web-app in de browser die je in Welkom koos als die een app-venster kan (Edge,
   Chrome, Chromium, Brave), anders een andere geïnstalleerde die het kan, en anders gewoon in de browser.
 
+## Web apps in the Store: Microsoft 365, AI and Google
+
+A web app is only a starter in your start menu: `bugos-webapp` opens the website in its own window, and you sign in
+on the website itself. "Install" writes the starter, "Remove" deletes it (your account at the website stays).
+
+- **Microsoft 365** (sidebar): Word, Excel, PowerPoint ... (`bugos_windows.OFFICE`), with "Install all".
+- **AI apps**: "AI on the web" (ChatGPT, Copilot, Gemini, Claude ...) above the AI apps from Flathub.
+- **Google** (sidebar, right after Microsoft 365, built 2026-12-14): a short line on what it is, then "Google apps on
+  the web" as rows with Install, or Remove and Open: Gmail, Google Drive, Docs, Sheets, Slides, Calendar, Meet, Maps,
+  Photos, Keep, Translate, YouTube, YouTube Music, and Google Gemini (which stays on the AI page too). Below that
+  "Google apps for your computer": every app in `store.json` whose id starts with `com.google.` (Chrome, Earth Pro)
+  as normal cards.
+- The AI and Google web apps come from `system_files/usr/share/bugos/webapps.json` (`bugos_webapps`): `groep` is the
+  page, the optional `ook` lists extra pages (Gemini: `"groep": "ai", "ook": ["google"]`). Addresses are plain https
+  paths (`bugos_webapps.ADRES`); each icon is an own BugOS tile from `web_tegel()` in `tools/icons/apps.py` (a colour
+  and one or two letters, never the company's logo; regenerate with `python3 tools/icons/make.py --alleen apps`).
+- **Store search** finds web apps too ("gmail", "drive", "docs", "youtube"): they show as rows above the cards, with
+  the same buttons. The `woorden` of a web app are the search words of its starter in the start menu (`Keywords=`).
+- Tested by `tools/test_store_catalogus.py`.
+
 ## De vragen en meldingen: een BugOS-venster
 
 Wat `bugos-exe` en `bugos-package` vragen of melden ("Wil je ... installeren?", "... stopte meteen", "Het installeren is
