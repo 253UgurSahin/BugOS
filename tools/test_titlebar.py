@@ -726,6 +726,9 @@ def detection() -> None:
     check(not tb.own_title_bar_active("org.kde.dolphin"), "the BugOS decoration and an app not on the list: KWin's")
     FakeGui.app_id = "bugos-files"
     check(tb.own_title_bar_active(), "the app id comes from the app (desktopFileName)")
+    FakeGui.app_id = "bugos-files.desktop"
+    check(tb.own_title_bar_active(), "an app id given with '.desktop' (maak_app('bugos-pdf', 'bugos-pdf.desktop')) "
+                                     "counts as the id without it, as on Wayland")
     FakeGui.app_id = "bugos-settings"
     rc(user, "org.kde.breeze")
     check(not tb.own_title_bar_active(), "the user's own kwinrc (Breeze) wins over the system's")
@@ -777,9 +780,13 @@ def the_list() -> None:
             tekst = pad.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
             continue
+        # The window may live in the program's own modules (bugos-files: bugos_files_venster.py).
+        stam = pad.name.replace("-", "_")
+        for module in sorted(PYTHON.glob(f"{stam}_*.py")):
+            tekst += module.read_text(encoding="utf-8")
         if re.search(r"titlebar=True|TitleBar\(", tekst):
             m = re.search(r'maak_app\(\s*"[^"]*",\s*"([^"]+)"', tekst)
-            bouwers.add(m.group(1) if m else pad.name)
+            bouwers.add(m.group(1).removesuffix(".desktop") if m else pad.name)
     check(bouwers == ids, f"own-title-bar lists exactly the programs that draw the bar ({sorted(bouwers)} vs {sorted(ids)})")
 
 

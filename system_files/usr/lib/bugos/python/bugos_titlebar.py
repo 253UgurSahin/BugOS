@@ -91,6 +91,9 @@ def own_title_bar_active(app_id: str | None = None) -> bool:
         return True
     if app_id is None:
         app_id = QGuiApplication.desktopFileName()
+    # Some apps give maak_app 'bugos-pdf.desktop'; Qt keeps that suffix here, but the Wayland app id (what KWin and
+    # the decoration see) has none.
+    app_id = (app_id or "").removesuffix(".desktop")
     return _kwinrc_library() == DECORATION and bool(app_id) and app_id in own_title_bar_ids()
 
 
