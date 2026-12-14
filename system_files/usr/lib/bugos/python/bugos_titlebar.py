@@ -543,6 +543,7 @@ class TitleLabel(QLabel):
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.active = True
         self.overlay = False
+        self.ink = "tekst"   # the colour in an active window (Photos' '· 3 van 24' is tekst3)
         self.weight = TITLE_BAR["title_weight"]
         self.set_text(text)
 
@@ -560,7 +561,7 @@ class TitleLabel(QLabel):
     def colour(self) -> QColor:
         if self.overlay:
             return _kleur("accent_tekst")
-        return _kleur("tekst" if self.active else "tekst3")
+        return _kleur(self.ink if self.active else "tekst3")
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(int(text_width(self.text(), self.weight) + 0.999), px(TITLE_BAR["height"]))
@@ -862,6 +863,7 @@ class TitleBar(QWidget):
         self.line = line and not overlay
         self.surface = surface
         self.overlay = overlay
+        self.auto_hide = False   # set_overlay: hide after 2 s without pointer movement
         self.side_width = side_width
         self.pad_left = px(TITLE_BAR["pad_left_title_only"] if title_only else TITLE_BAR["pad_left"])
         self.pad_right = px(TITLE_BAR["pad_right"])
@@ -921,6 +923,8 @@ class TitleBar(QWidget):
     # ------------------------------------------------------------------------------------------- building ---
     def _left_add(self, w: QWidget, extra: int = 0) -> None:
         """Add to the left zone (before its stretch), with extra space before it when something is there already."""
+        if isinstance(w, BarButton):
+            w.overlay = self.overlay   # added after set_overlay: the same light look
         n = self.left_layout.count() - 1   # the stretch stays last
         if n > 0 and extra:
             self.left_layout.insertSpacing(n, extra)
@@ -965,12 +969,12 @@ class TitleBar(QWidget):
         self._left_add(k)
         return k
 
-    def set_title(self, text: str) -> TitleLabel:
-        """The title (12.5 px, weight 500), 8 px after a button before it."""
+    def set_title(self, text: str, gap: int = 8) -> TitleLabel:
+        """The title (12.5 px, weight 500), `gap` px after a button before it (8; 6 over a video, canvas step 8)."""
         if self.title is None:
             self.title = TitleLabel(text)
             self.title.overlay = self.overlay
-            self._left_add(self.title, px(8) - px(TITLE_BAR["gap"]))
+            self._left_add(self.title, px(gap) - px(TITLE_BAR["gap"]))
         else:
             self.title.set_text(text)
             self._layout()
@@ -1009,6 +1013,7 @@ class TitleBar(QWidget):
     def add_action(self, glyph: str, tip: str, callback=None, checkable: bool = False) -> BarButton:
         """A 32x26 icon button at the right, before the window buttons (search, print, view)."""
         k = BarButton(glyph, tip, "action")
+        k.overlay = self.overlay
         k.setObjectName("titlebar_action")
         k.setCheckable(checkable)
         if callback is not None:
@@ -1032,7 +1037,8 @@ class TitleBar(QWidget):
         self._layout()
 
     def _sync_gap(self) -> None:
-        self._gap.setVisible(bool(self.actions) and not self.window_buttons.isHidden() and self._gap.maximumWidth() > 0)
+        self._gap.setVisible(any(not a.isHidden() for a in self.actions) and not self.window_buttons.isHidden()
+                             and self._gap.maximumWidth() > 0)
 
     # ---------------------------------------------------------------------------------------------- layout ---
     def _side(self) -> int:
@@ -1044,6 +1050,7 @@ class TitleBar(QWidget):
         return max(links, rechts, vast)
 
     def _layout(self) -> None:
+        self._sync_gap()   # an action that was hidden or shown since
         b, h = self.width(), self.bar_height
         zijde = self._side()
         midden = self.centre_zone.sizeHint().width() if self.centre_layout.count() else 0
@@ -1113,10 +1120,10 @@ class TitleBar(QWidget):
                 self._fullscreen()
             elif e.type() == QEvent.Type.ActivationChange:
                 self._activation()
-        elif self.overlay and e.type() in (QEvent.Type.MouseMove, QEvent.Type.HoverMove):
+        elif self.auto_hide and e.type() in (QEvent.Type.MouseMove, QEvent.Type.HoverMove):
             if isinstance(obj, QWidget) and obj.window() is self.window():
                 self._overlay_toon()
-        if self.overlay and obj is self.parentWidget() and e.type() == QEvent.Type.Resize:
+        if self.auto_hide and obj is self.parentWidget() and e.type() == QEvent.Type.Resize:
             self._overlay_plaats()
         return False
 
@@ -1176,10 +1183,14 @@ class TitleBar(QWidget):
         super().mouseDoubleClickEvent(e)
 
     # ------------------------------------------------------------------------------------------- overlay ---
-    def set_overlay(self, aan: bool) -> None:
+    def set_overlay(self, aan: bool, auto_hide: bool = True) -> None:
         """See-through bar over a video: light text and glyphs, no line, hides after 2 s without pointer movement and
-        comes back when the pointer moves. It places itself over the top of its parent."""
+        comes back when the pointer moves. It places itself over the top of its parent.
+
+        auto_hide=False: only the look. The app places the bar (in its own layer over the video) and shows and hides
+        it together with its other controls (Videos)."""
         self.overlay = aan
+        self.auto_hide = aan and auto_hide
         self.line = self.line and not aan
         self.setFixedHeight(self.bar_height + (1 if self.line else 0))
         self.window_buttons.set_overlay(aan)
@@ -1189,7 +1200,7 @@ class TitleBar(QWidget):
             self.title.overlay = aan
             self.title.update()
         app = QApplication.instance()
-        if aan:
+        if self.auto_hide:
             if self.parentWidget() is not None:
                 self.parentWidget().installEventFilter(self)
                 self.parentWidget().setMouseTracking(True)
@@ -1216,7 +1227,7 @@ class TitleBar(QWidget):
         self._verberg.start()
 
     def _overlay_weg(self) -> None:
-        if self.overlay and not self.rect().contains(self.mapFromGlobal(QCursor.pos())):
+        if self.auto_hide and not self.rect().contains(self.mapFromGlobal(QCursor.pos())):
             self.hide()
 
 
