@@ -806,6 +806,7 @@ class TitleSearch(QLineEdit):
     works at every width. The hint is cut off with '…', never mid-letter."""
 
     MIN_WIDTH = 176
+    OPEN_MIN = 120   # opened over the bar, the field keeps ≡ or Back beside it while it gets at least this much
 
     def __init__(self, hint: str, width: int = 340, pill: bool = False, parent: QWidget | None = None):
         super().__init__(parent)
@@ -1449,6 +1450,7 @@ class TitleBar(QWidget):
         self.search: TitleSearch | None = None
         self.search_button: SearchButton | None = None   # the folded search field (set_search)
         self._search_open = False   # a folded search field is open over the bar
+        self._closing_search = False
         self._search_state = "none"   # see search_state()
         self.tabs: TitleTabBar | None = None
         self.new_tab_button: BarButton | None = None
@@ -1593,11 +1595,14 @@ class TitleBar(QWidget):
         """A search field in the centre: a hint text makes a TitleSearch, or pass your own field.
 
         A TitleSearch fits every window width. It keeps its designed `width` when there is room; in a narrower window
-        it shrinks, centred on the window while it can, else in the room between the sides. Then the title gives
-        way: cut off while it still says something, otherwise hidden, and the field gets the room. Below the field's
-        min_width it folds into a 32x26 magnifier (SearchButton) in front of the actions; a click, Ctrl+F (the field's
-        setFocus) or typing on it opens the field over the bar, and Escape, or leaving the empty field, folds it
-        again. See search_state()."""
+        it shrinks, centred on the window while it can, else in the room between the sides (a long title gives way
+        down to TITLE_KEEP px first). Below the field's min_width it folds into a 32x26 magnifier (SearchButton) in
+        front of the actions, and the title has its room back: only then is it cut off with '…', and hidden when what
+        is left would not mean anything, so it never vanishes and comes back as the window narrows. Files' path
+        (no title) shrinks to its minimum before the field folds. A click, Ctrl+F (the field's setFocus) or typing on
+        the magnifier opens the field over the bar, beside ≡ or Back while there is room for it; a field that has the
+        focus when the window gets too narrow opens too, so the focus stays in it. Escape, or the focus leaving the
+        field, folds it again; a search in it stays, and the magnifier shows the 'on' tile. See search_state()."""
         veld = TitleSearch(widget, width, pill) if isinstance(widget, str) else widget
         self.search = veld
         self.set_centre(veld)
@@ -1634,16 +1639,21 @@ class TitleBar(QWidget):
         if not self._search_open:
             return
         self._search_open = False
-        self._layout()
+        self._closing_search = True   # (the field still has the focus: do not open it again in _search_layout)
+        try:
+            self._layout()
+        finally:
+            self._closing_search = False
         if focus_button and self.search_button is not None and self.search_button.isVisible():
             self.search_button.quiet = True
             self.search_button.setFocus(Qt.FocusReason.OtherFocusReason)
             self.search_button.quiet = False
 
     def _search_focus_left(self) -> None:
-        """The focus left the search field: an empty field opened over the bar folds again."""
+        """The focus left the search field: a field opened over the bar folds again, so what it covered (≡, Back,
+        the title) is back. A search in it stays: the magnifier shows the 'on' tile and opens it with the text."""
         veld = self.search
-        if (self._search_open and isinstance(veld, TitleSearch) and not veld.hasFocus() and not veld.text()
+        if (self._search_open and isinstance(veld, TitleSearch) and not veld.hasFocus()
                 and not (self.search_button is not None and self.search_button.hasFocus())):
             self.close_search()
 
@@ -1791,18 +1801,25 @@ class TitleBar(QWidget):
             w = min(breed, hi - lo)
             x = lo + (hi - lo - w) // 2
             return "full", x, w, x - g_links - self.pad_left
-        # 3. The title (or Files' path) cut off while it still says something; the field at its narrowest.
-        if l_mean < l_keep and hi - (self.pad_left + l_mean + g_links) >= smal:
+        # 3. Files' path cut down to its minimum; the field at its narrowest. A title is not cut down for the field
+        # (below): folded, the magnifier leaves it the room again, so cutting or hiding it here would make it come
+        # back as the window gets narrower. The field folds first; only then does the title get '…'.
+        if titel is None and l_mean < l_keep and hi - (self.pad_left + l_mean + g_links) >= smal:
             x = hi - smal
             return "full", x, smal, x - g_links - self.pad_left
-        # 4. No room for a meaningful title: it is hidden (TitleLabel paints nothing) and the field gets the room.
+        # 4. Without a title: the left zone at its narrowest (Files' path) and the field gets the room.
         lo = self.pad_left + l_min + g_links
-        if hi - lo >= smal:
+        if titel is None and hi - lo >= smal:
             w = min(breed, hi - lo)
             x = lo + (hi - lo - w) // 2
             return "full", x, w, x - g_links - self.pad_left
-        # 5. Too narrow: open over the bar (the left zone steps aside), or folded into the magnifier.
+        # 5. Too narrow: open over the bar, or folded into the magnifier. Opened, the field keeps the left zone's
+        # buttons (≡, Back; the title steps aside) while it still gets OPEN_MIN px there; else it covers the bar up
+        # to the right zone.
         if self._search_open:
+            if l_min > 0 and hi - lo >= px(veld.OPEN_MIN):
+                w = min(breed, hi - lo)
+                return "open", lo + (hi - lo - w) // 2, w, l_min
             lo = self.pad_left
             w = max(0, min(breed, hi - lo))
             return "open", lo + (hi - lo - w) // 2, w, 0
@@ -1825,24 +1842,44 @@ class TitleBar(QWidget):
             self._search_state = "none"
             return False
         state, x, w, left_w = self._search_plan(b)
+        if (state == "folded" and not veld.is_folded() and not self._closing_search
+                and self._field_focused()):
+            # The window got too narrow while the field has the keyboard focus (a resize, KWin tiling it): open it
+            # over the bar instead, so the focus and what is typed next stay in the field.
+            self._search_open = True
+            state, x, w, left_w = self._search_plan(b)
         if state in ("classic", "full"):
             self._search_open = False   # (there is room again)
+        knop_focus = state != "folded" and self.search_button.isVisible() and self._button_focused()
         veld.set_folded(state == "folded")
-        self.search_button.setVisible(state == "folded")
         # Folded, the field hands its focus to the magnifier, which opens it: Qt's own setFocus() reaches it too.
         proxy = self.search_button if state == "folded" else None
         if veld.focusProxy() is not proxy:
             veld.setFocusProxy(proxy)
-        self.left_zone.setVisible(state != "open")
+        if knop_focus:
+            # Wide enough again while the magnifier has the focus: the field it stood for takes it over.
+            QLineEdit.setFocus(veld, Qt.FocusReason.OtherFocusReason)
+        self.search_button.setVisible(state == "folded")
+        links_zichtbaar = state != "open" or left_w > 0
+        self.left_zone.setVisible(links_zichtbaar)
         self._search_state = "full" if state == "classic" else state
         if state == "classic":
             return False
         rx = max(0, b - self.pad_right - self.right_zone.sizeHint().width())
         self.right_zone.setGeometry(rx, 0, max(0, b - self.pad_right - rx), h)
         self.centre_zone.setGeometry(x, 0, max(0, w), h)
-        if state != "open":
+        if links_zichtbaar:
             self.left_zone.setGeometry(self.pad_left, 0, max(0, left_w), h)
         return True
+
+    def _field_focused(self) -> bool:
+        """The search field has the keyboard focus, or gets it back when its window is active again."""
+        veld = self.search
+        return veld.hasFocus() or (veld.isVisible() and veld.window().focusWidget() is veld)
+
+    def _button_focused(self) -> bool:
+        k = self.search_button
+        return k is not None and (k.hasFocus() or k.window().focusWidget() is k)
 
     def _layout(self) -> None:
         self._sync_gap()   # an action that was hidden or shown since

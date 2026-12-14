@@ -155,6 +155,26 @@ def search_fit(check, tag: str, bar, gap_px: int, px) -> str:
     return state
 
 
+def title_steady(check, tag: str, shown: list[tuple[int, str, str]], keep_px: float) -> None:
+    """The title as the window narrows (shown: (width, whole title, painted text) from wide to narrow): once hidden
+    it stays hidden, and a title no wider than keep_px never comes back longer (the reviewer saw 'Settings' vanish
+    at 360 px and come back next to the magnifier at 320)."""
+    import bugos_titlebar as tb
+    weg = False
+    vorige = None
+    slecht = []
+    for breed, heel, tekst in shown:
+        if weg and tekst:
+            slecht.append((breed, tekst))
+        weg = weg or (heel != "" and tekst == "")
+        if (vorige is not None and tb.text_width(heel) <= keep_px
+                and len(tekst.removesuffix("…")) > len(vorige.removesuffix("…"))):
+            slecht.append((breed, f"{vorige!r} -> {tekst!r}"))
+        vorige = tekst
+    check(not slecht, f"{tag} the title never vanishes and comes back, nor grows back, as the window narrows "
+                      f"{slecht[:3] or ''} ({[t for _b, _h, t in shown]})")
+
+
 # =============================================================================== child: one theme, scale, language ===
 
 def child(theme: str, scale: str, lang: str) -> int:
@@ -1101,10 +1121,15 @@ def child(theme: str, scale: str, lang: str) -> int:
         ws_.setMinimumWidth(0)
         show(ws_)
         staten = []
+        titels = []
         for breed in FIT_WIDTHS:
             ws_.resize(breed, 300)
             wait(20)
             staten.append(search_fit(check, f"{tag} [{naam}]", bs_, gap, px))
+            if bs_.title is not None:
+                titels.append((breed, bs_.title.text(), bs_.title.shown_text()))
+        if titels:
+            title_steady(check, f"{tag} [{naam}]", titels, px(bs_.TITLE_KEEP))
             if breed >= 1000:
                 check(bs_.search.width() == px(bs_.search.design_width) and staten[-1] == "full",
                       f"{tag} [{naam}] {breed} px: the field keeps its design width ({bs_.search.width()})")
@@ -1130,8 +1155,11 @@ def child(theme: str, scale: str, lang: str) -> int:
     k.click()
     wait(30)
     f = veld.mapTo(bs_, veld.rect().topLeft())
-    check(bs_.search_state() == "open" and veld.isVisible() and veld.hasFocus() and not bs_.left_zone.isVisible()
-          and not k.isVisible(), f"{tag} a click on the magnifier opens the field over the bar, with the focus")
+    naast = bs_.left_zone.isVisible()
+    check(bs_.search_state() == "open" and veld.isVisible() and veld.hasFocus() and not k.isVisible()
+          and (not naast or (veld.width() >= px(veld.OPEN_MIN) and not bs_.title.shown_text())),
+          f"{tag} a click on the magnifier opens the field over the bar, with the focus (beside Back: {naast}, "
+          f"{veld.width()} px)")
     search_fit(check, f"{tag} [open]", bs_, gap, px)
     check(f.x() == bs_.pad_left or f.x() >= bs_.pad_left, f"{tag} the opened field starts at the bar's padding")
     QTest.keyClick(veld, Qt.Key.Key_Escape)
@@ -1145,8 +1173,14 @@ def child(theme: str, scale: str, lang: str) -> int:
           f"{getypt})")
     cs_.setFocus()
     wait(30)
-    check(bs_.search_state() == "open", f"{tag} a field with a search stays open when the focus leaves")
-    veld.setFocus()
+    check(bs_.search_state() == "folded" and veld.text() == "a" and k.isChecked() and bs_.left_zone.isVisible()
+          and bs_.back_button.isVisible(),
+          f"{tag} a field with a search folds when the focus leaves: Back and the title are back, the search stays "
+          f"and the magnifier is lit ({bs_.search_state()}, {veld.text()!r})")
+    k.click()
+    wait(30)
+    check(bs_.search_state() == "open" and veld.text() == "a" and veld.hasFocus(),
+          f"{tag} the magnifier opens it again with its search")
     veld.clear()
     cs_.setFocus()
     wait(30)
@@ -1165,6 +1199,47 @@ def child(theme: str, scale: str, lang: str) -> int:
     wait(30)
     check(bs_.search_state() == "folded" and k.isChecked(),
           f"{tag} narrow again with a search: folded, the magnifier lit (knop) to show a search is on")
+    # The focus stays in the field when the window gets too narrow for it (a resize, KWin tiling the window).
+    veld.clear()
+    ws_.resize(1000, 300)
+    wait(30)
+    veld.setFocus()
+    wait(20)
+    ws_.resize(200, 300)
+    wait(30)
+    QTest.keyClick(QApplication.focusWidget() or ws_, Qt.Key.Key_X)
+    wait(20)
+    check(bs_.search_state() == "open" and veld.hasFocus() and veld.text() == "x",
+          f"{tag} narrowed while the field has the focus: it opens over the bar and keeps the focus, typing goes "
+          f"on in it ({bs_.search_state()}, {type(QApplication.focusWidget()).__name__}, {veld.text()!r})")
+    # Wide enough again while the magnifier has the focus (after Escape): the field takes it over.
+    QTest.keyClick(veld, Qt.Key.Key_Escape)
+    wait(30)
+    ws_.resize(1000, 300)
+    wait(30)
+    check(bs_.search_state() == "full" and veld.hasFocus() and not k.isVisible(),
+          f"{tag} widened while the magnifier has the focus: the field in the bar has it "
+          f"({type(QApplication.focusWidget()).__name__})")
+    cs_.setFocus()
+    # Opened in a bar where it still gets OPEN_MIN px beside Back, Back stays (and the title steps aside).
+    for breed in range(520, 199, -4):
+        ws_.resize(breed, 300)
+        wait(5)
+        if bs_.search_state() != "folded":
+            continue
+        k.click()
+        wait(20)
+        if bs_.left_zone.isVisible():
+            break
+        QTest.keyClick(veld, Qt.Key.Key_Escape)
+        wait(20)
+    check(bs_.search_state() == "open" and bs_.left_zone.isVisible() and bs_.back_button.isVisible()
+          and veld.width() >= px(veld.OPEN_MIN) and not bs_.title.shown_text(),
+          f"{tag} {ws_.width()} px: opened beside Back while it gets at least {px(veld.OPEN_MIN)} px "
+          f"({veld.width()}), the title steps aside")
+    search_fit(check, f"{tag} [open beside Back]", bs_, gap, px)
+    QTest.keyClick(veld, Qt.Key.Key_Escape)
+    wait(20)
     veld.hide()
     wait(20)
     check(bs_.search_state() == "none" and not k.isVisible() and not veld.isVisible(),
@@ -1418,7 +1493,7 @@ def apps_child(theme: str, lang: str, large: str) -> int:
     sys.dont_write_bytecode = True
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QLineEdit
 
     import bugos_ui
     from bugos_ui import TITLE_BAR
@@ -1464,6 +1539,7 @@ def apps_child(theme: str, lang: str, large: str) -> int:
         gap = bugos_ui.px(TITLE_BAR["gap_before_window_buttons"])
         w.setMinimumWidth(0)   # KWin can make a window narrower (tiling, a small screen); the bar copes with that too
         staten = []
+        titels = []
         smalst = None   # the narrowest width the bar allows
         for breed in sorted({*FIT_WIDTHS, minimum}, reverse=True):
             w.resize(breed, w.height())
@@ -1484,12 +1560,21 @@ def apps_child(theme: str, lang: str, large: str) -> int:
                     f"fits ({pil.width()} px, {hint[-12:]!r})")
                 continue
             staten.append(search_fit(check, f"{tag}{onder}", bar, gap, bugos_ui.px))
+            if bar.title is not None and not bar.title.isHidden():
+                titels.append((w.width(), bar.title.text(), bar.title.shown_text()))
             if w.width() >= minimum:
-                check(staten[-1] == "full", f"{tag} {w.width()} px: at or above the app's minimum width the field "
-                                            f"is in the bar ({staten[-1]})")
+                # With large letters a window with a fixed minimum (Videos: 560) can be too narrow for the field and
+                # the whole app name: then the field folds and the name stays (it does not vanish for the field).
+                heel = (bar.title is not None and bar.title.text() != ""
+                        and bar.title.shown_text() == bar.title.text())
+                check(staten[-1] == "full" or (groot and staten[-1] == "folded" and heel),
+                      f"{tag} {w.width()} px: at or above the app's minimum width the field is in the bar, or with "
+                      f"large letters folded beside the whole app name ({staten[-1]})")
         if naam != "characters":
             check(staten == sorted(staten, key=("full", "folded").index),
                   f"{tag} full while there is room, then folded ({staten})")
+            if titels:
+                title_steady(check, tag, titels, bugos_ui.px(bar.TITLE_KEEP))
             if staten[-1] == "folded":
                 veld = bar.search
                 w.resize(smalst, w.height())
@@ -1508,6 +1593,25 @@ def apps_child(theme: str, lang: str, large: str) -> int:
                 QTest.keyClick(veld, Qt.Key.Key_Escape)
                 QTest.qWait(30)
                 check(bar.search_state() == "folded", f"{tag} Escape folds it again")
+                # The reviewer: focus the field in a wide window, make it narrow, type: the letter went elsewhere.
+                w.resize(1000, w.height())
+                QTest.qWait(30)
+                QLineEdit.setFocus(veld, Qt.FocusReason.OtherFocusReason)
+                QTest.qWait(30)
+                w.resize(smalst, w.height())
+                QTest.qWait(60)
+                fw = QApplication.focusWidget()
+                QTest.keyClick(fw or w, Qt.Key.Key_X)
+                QTest.qWait(30)
+                # (Typing in Settings and the Store deactivates the offscreen window: the field stays its window's
+                # focus widget, which gets the focus back when the window is active again.)
+                check(bar.search_state() == "open" and veld.text() == "x"
+                      and (veld.hasFocus() or w.focusWidget() is veld),
+                      f"{tag} narrowed to {w.width()} px while the field has the focus: it opens over the bar and "
+                      f"what is typed goes in ({bar.search_state()}, {type(fw).__name__}, {veld.text()!r})")
+                search_fit(check, f"{tag} [open after narrowing]", bar, gap, bugos_ui.px)
+                QTest.keyClick(veld, Qt.Key.Key_Escape)
+                QTest.qWait(30)
         w.setMinimumWidth(minimum)
         w.close()
         QTest.qWait(30)
