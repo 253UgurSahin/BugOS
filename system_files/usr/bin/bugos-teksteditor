@@ -44,8 +44,8 @@ from bugos_ui import (CONFIG, K, Banner, Knop, label, lijn_icoon, maak_app, star
 from bugos_titlebar import TitleBar, TitleTabBar, fitted_font  # noqa: E402
 from PySide6.QtCore import (QDateTime, QEvent, QFileInfo, QFileSystemWatcher, QLocale, QObject, QPoint, QPointF,  # noqa: E402
                             QRect, QRectF, QSize, Qt, QTimer, Signal)
-from PySide6.QtGui import (QAction, QActionGroup, QColor, QFont, QFontDatabase, QKeyEvent, QKeySequence,  # noqa: E402
-                           QPainter, QShortcut, QTextCharFormat, QTextCursor, QTextOption)
+from PySide6.QtGui import (QAction, QActionGroup, QColor, QFont, QFontDatabase, QFontMetricsF, QKeyEvent,  # noqa: E402
+                           QKeySequence, QPainter, QShortcut, QTextCharFormat, QTextCursor, QTextOption)
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame,  # noqa: E402
                                QGraphicsDropShadowEffect, QHBoxLayout, QLineEdit, QMenu, QPlainTextEdit,
                                QPushButton, QSplitter, QStackedWidget, QTextEdit, QVBoxLayout,
@@ -301,28 +301,56 @@ class Blad(QPlainTextEdit):
         p.fillRect(e.rect(), QColor(K["vlak"]))
         f = QFont(self.font())
         p.setFont(f)
+        fm = QFontMetricsF(f)
         huidig = self.textCursor().blockNumber()
         blok = self.firstVisibleBlock()
-        boven = round(self.blockBoundingGeometry(blok).translated(self.contentOffset()).top())
-        hoogte = self.fontMetrics().height()
         rechts = self.kantlijn.width() - bugos_ui.px(14)
-        while blok.isValid() and boven <= e.rect().bottom():
-            onder = boven + round(self.blockBoundingRect(blok).height())
-            if blok.isVisible() and onder >= e.rect().top():
+        while blok.isValid():
+            r = self.blockBoundingGeometry(blok).translated(self.contentOffset())
+            if r.top() > e.rect().bottom():
+                break
+            if blok.isVisible() and r.bottom() >= e.rect().top():
                 nr = blok.blockNumber()
                 p.setPen(QColor(K["tekst"] if nr == huidig else K["tekst3"]))
-                p.drawText(QRect(0, boven, rechts, hoogte), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                           str(nr + 1))
+                # On the baseline of the block's first line, like the text itself: then the number sits in the
+                # current-line band exactly as the text does (a box with AlignVCenter put it a pixel or two off).
+                regel = blok.layout().lineAt(0) if blok.layout() and blok.layout().lineCount() else None
+                basis = r.top() + (regel.y() + regel.ascent() if regel is not None else fm.ascent())
+                getal = str(nr + 1)
+                p.drawText(QPointF(rechts - fm.horizontalAdvance(getal), round(basis)), getal)
             blok = blok.next()
-            boven = onder
         p.end()
+
+    def regel_vlak(self, blok) -> QRectF:
+        """Where the lines of a block are in the viewport: from the top of its first line to the bottom of its last.
+        Not blockBoundingGeometry: for the last block that includes the document margin under the text, which made
+        the current-line band twice as tall as one line, with the text at its top."""
+        r = self.blockBoundingGeometry(blok).translated(self.contentOffset())
+        lay = blok.layout()
+        if lay is None or not lay.lineCount():
+            return r
+        eerste, laatste = lay.lineAt(0), lay.lineAt(lay.lineCount() - 1)
+        return QRectF(r.left(), r.top() + eerste.y(), r.width(), laatste.y() + laatste.height() - eerste.y())
+
+    def regel_band(self, blok) -> QRectF:
+        """The current-line band: exactly as tall as the block's lines, centred on the letters. A font's line box
+        is not centred on its letters (Inter has far more room above its capitals than under its descenders, so the
+        text sits about 0.1 em low in it); the band moves by that much, whole pixels, so the text is in its middle."""
+        r = self.regel_vlak(blok)
+        lay = blok.layout()
+        if lay is None or not lay.lineCount():
+            return r
+        regel = lay.lineAt(0)
+        inkt = QFontMetricsF(self.font()).tightBoundingRect("Hgpy")    # the ink of capitals and descenders
+        letters = regel.ascent() + (inkt.top() + inkt.bottom()) / 2         # (not descent(): that has air under it)
+        schuif = round(letters - regel.height() / 2)
+        return r.translated(0, schuif)
 
     def paintEvent(self, e) -> None:  # noqa: N802
         # De regel waar je staat: een heel zacht balkje (niet als je iets gekozen hebt).
         c = self.textCursor()
         if not c.hasSelection() and not self.isReadOnly():
-            blok = c.block()
-            r = self.blockBoundingGeometry(blok).translated(self.contentOffset())
+            r = self.regel_band(c.block())
             p = QPainter(self.viewport())
             kleur = QColor(K["tekst"])
             kleur.setAlpha(10 if bugos_ui.DONKER else 8)
@@ -344,19 +372,19 @@ class Blad(QPlainTextEdit):
         p.setPen(kleur)
         x0 = self.contentOffset().x() + self.document().documentMargin()
         blok = self.firstVisibleBlock()
-        boven = self.blockBoundingGeometry(blok).translated(self.contentOffset()).top()
         vorige = 0
         regels = []
-        while blok.isValid() and boven <= e.rect().bottom():
-            hoog = self.blockBoundingRect(blok).height()
+        while blok.isValid():
+            r = self.regel_vlak(blok)          # (the last block: not on into the margin under the text)
+            if r.top() > e.rect().bottom():
+                break
             tekst = blok.text()
             if tekst.strip():
                 vorige = len(bc.inspringing(tekst).expandtabs(4))
                 diepte = vorige
             else:
                 diepte = vorige
-            regels.append((boven, hoog, diepte))
-            boven += hoog
+            regels.append((r.top(), r.height(), diepte))
             blok = blok.next()
         for boven, hoog, diepte in regels:
             for k in range(1, diepte // stap):

@@ -179,11 +179,12 @@ ed = importlib.util.module_from_spec(spec)
 lader.exec_module(ed)
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtGui import QColor, QFontMetricsF  # noqa: E402
+from PySide6.QtGui import QColor, QFontMetricsF, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QDialog, QMenu, QMenuBar, QTabBar  # noqa: E402
 
 import bugos_titlebar  # noqa: E402
+import bugos_ui  # noqa: E402
 
 app = ed.maak_app("bugos-teksteditor", "bugos-teksteditor.desktop", ["test"])
 meldingen: list[str] = []
@@ -950,6 +951,83 @@ _pb = _pijlen[0].grab().toImage()
 klopt(_pb.pixelColor(0, 0) == QColor(ed.K["achter"]) and _pb.pixelColor(_pb.width() - 1, 0)
       == QColor(ed.K["achter"]) and veel.plus.isVisible(),
       "the scroll buttons are flat on the bar, and '+' stays after them")
+
+
+# The current-line band (the owner saw it twice as tall as a line on an empty sheet, with "Start typing…" at its top):
+# exactly one line tall, and the letters in its middle, to the pixel. Measured in the pixels: the band's rows in a
+# column right of the text, the ink of the letters (capitals and descenders) inside it, without the caret.
+def _verschil(a: QColor, b: QColor) -> int:
+    return max(abs(a.red() - b.red()), abs(a.green() - b.green()), abs(a.blue() - b.blue()))
+
+
+def _band_en_inkt(blad) -> tuple[tuple[int, int], tuple[int, int]] | None:
+    img = blad.viewport().grab().toImage()
+    breed, hoog = img.width(), img.height()
+    kolom = breed - 3
+    achter = img.pixelColor(kolom, hoog - 3)
+    rijen = [y for y in range(hoog) if _verschil(img.pixelColor(kolom, y), achter) >= 2]
+    if not rijen or rijen[-1] - rijen[0] + 1 != len(rijen):
+        return None
+    band = img.pixelColor(kolom, (rijen[0] + rijen[-1]) // 2)
+    caret = blad.cursorRect()
+    inkt = [y for y in range(rijen[0], rijen[-1] + 1)
+            if any(_verschil(img.pixelColor(x, y), band) >= 40 for x in range(breed - 40)
+                   if not caret.left() - 2 <= x <= caret.right() + 2)]
+    return (rijen[0], rijen[-1]), ((inkt[0], inkt[-1]) if inkt else (0, 0))
+
+
+regelband = ed.Teksteditor([])
+regelband.resize(520, 300)
+regelband.show()
+regelband.zet_modus("eenvoudig")
+regelband.zet_zoom(100)
+for _wat, _tekst, _donker in (("the placeholder, light", "", False), ("the placeholder, dark", "", True),
+                              ("typed text, dark", "Hgpy Start typing", True)):
+    bugos_ui.zet_thema(_donker, app)
+    _b = regelband.blad()
+    _b.setPlainText(_tekst)
+    _b.setFocus()
+    QTest.qWait(40)
+    _m = _band_en_inkt(_b)
+    _hoogte = _b.document().firstBlock().layout().lineAt(0).height()
+    klopt(_m is not None and _m[0][1] - _m[0][0] + 1 == round(_hoogte)
+          and abs((_m[0][0] + _m[0][1]) / 2 - (_m[1][0] + _m[1][1]) / 2) <= 1,
+          f"current-line band, {_wat}: one line tall ({_hoogte:.0f} px), the letters in its middle "
+          f"(band {_m and _m[0]}, ink {_m and _m[1]})")
+bugos_ui.zet_thema(False, app)
+_b = regelband.blad()
+_b.setPlainText(" ".join(["woord"] * 60))
+_b.moveCursor(QTextCursor.MoveOperation.End)
+QTest.qWait(40)
+_m = _band_en_inkt(_b)
+_lay = _b.document().firstBlock().layout()
+_laatste = _lay.lineAt(_lay.lineCount() - 1)
+klopt(_lay.lineCount() > 1 and _m is not None and _m[0][1] - _m[0][0] + 1 == round(_laatste.y() + _laatste.height()),
+      f"a wrapped line: the band covers its {_lay.lineCount()} lines, and nothing under them ({_m and _m[0]})")
+# Extended mode (code, letters of equal width): the band the same, and the line number on the text's baseline.
+_py = THUIS / "regelband.py"
+_py.write_text("Hgpy fgjy\n    return 1\n")
+regelband.open_paden([str(_py)])
+regelband.zet_modus("uitgebreid")
+_b = regelband.blad()
+_b.setFocus()
+_b.moveCursor(QTextCursor.MoveOperation.Start)
+QTest.qWait(40)
+_m = _band_en_inkt(_b)
+klopt(_m is not None and abs((_m[0][0] + _m[0][1]) / 2 - (_m[1][0] + _m[1][1]) / 2) <= 1,
+      f"code: the band centred on the letters too (band {_m and _m[0]}, ink {_m and _m[1]})")
+_kl = _b.kantlijn.grab().toImage()
+_kl_achter = _kl.pixelColor(2, _kl.height() - 3)
+_nummer = [y for y in range(_m[0][0] - 4, _m[0][1] + 4) if any(_verschil(_kl.pixelColor(x, y), _kl_achter) >= 60
+                                                               for x in range(_kl.width()))] if _m else []
+_tekst_img = _b.viewport().grab().toImage()
+_h_x = round(_b.document().documentMargin()) + 1      # the 'H' at the start of the line: its foot is the baseline
+_h = [y for y in range(_m[0][0], _m[0][1] + 1) if any(_verschil(_tekst_img.pixelColor(x, y), _tekst_img.pixelColor(
+    _tekst_img.width() - 3, y)) >= 60 for x in range(_h_x, _h_x + 6))] if _m else []
+klopt(bool(_nummer) and bool(_h) and abs(_nummer[-1] - _h[-1]) <= 1 and _m[0][0] <= _nummer[0],
+      f"the current line number stands on the text's baseline, inside the band (number {_nummer[:1] + _nummer[-1:]}, "
+      f"'H' {_h[:1] + _h[-1:]})")
+regelband.close()
 
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")
