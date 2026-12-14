@@ -63,7 +63,8 @@ def _kwinrc_library() -> str:
     mappen = [config] + [Path(m) for m in (os.environ.get("XDG_CONFIG_DIRS") or "/etc/xdg").split(":") if m]
     for m in mappen:
         waarde = bugos_ui._lees_kdeglobals(m / "kwinrc").get("org.kde.kdecoration2", {}).get("library")
-        if waarde:
+        if waarde is not None:
+            # Also an empty one: 'library[$d]' hides the system's choice, and KWin then falls back to Breeze.
             return waarde
     return ""
 
@@ -623,7 +624,13 @@ class WindowButtons(QWidget):
         self.max.clicked.connect(lambda _c=False: toggle_maximized(self.window()))
         self.close_.clicked.connect(lambda _c=False: self.window().close())
         self.set_buttons(buttons)
-        self.setVisible(own_title_bar_active())
+        # Shown only when no other bar has window buttons (own) and the app wants them now (wanted: Videos hides them
+        # in full screen). own follows a live switch of the decoration: see follow_decoration().
+        self.own = own_title_bar_active()
+        self.wanted = True
+        self.setVisible(self.own)
+        _LIVE_WINDOW_BUTTONS.add(self)
+        follow_decoration()
 
     def buttons(self) -> list[BarButton]:
         return [k for k in (self.min, self.max, self.close_) if not k.isHidden()]
@@ -650,6 +657,91 @@ class WindowButtons(QWidget):
         for k in (self.min, self.max, self.close_):
             k.overlay = aan
             k.update()
+
+    def set_wanted(self, wanted: bool) -> None:
+        """The app's own wish (Videos: not in full screen). The buttons only show when another bar does not have them
+        too (own)."""
+        self.wanted = wanted
+        self._apply()
+
+    def set_own(self, own: bool) -> None:
+        """Another title bar appeared above the window (False) or went away (True): see follow_decoration()."""
+        self.own = own
+        self._apply()
+
+    def _apply(self) -> None:
+        zichtbaar = self.own and self.wanted
+        if zichtbaar == (not self.isHidden()):
+            return
+        self.setVisible(zichtbaar)
+        bar = self.parentWidget()
+        while bar is not None and not isinstance(bar, TitleBar):
+            bar = bar.parentWidget()
+        if bar is not None:
+            bar._layout()   # the right zone got narrower or wider, and the 12 px gap goes with the buttons
+
+
+# ======================================================================= follow a live switch of the decoration ===
+
+# Every WindowButtons that was made, so a switch of the decoration reaches all of them. Plain references: a button row
+# whose widget Qt deleted raises RuntimeError and is dropped (refresh_window_buttons).
+_LIVE_WINDOW_BUTTONS: set[WindowButtons] = set()
+_DECORATION_WATCH: list = []
+
+
+def refresh_window_buttons() -> bool:
+    """Ask own_title_bar_active() again and show or hide every row of window buttons to match. Called when kwinrc
+    changes; returns the new answer."""
+    eigen = own_title_bar_active()
+    for wb in list(_LIVE_WINDOW_BUTTONS):
+        try:
+            wb.set_own(eigen)
+        except RuntimeError:   # the widget is gone
+            _LIVE_WINDOW_BUTTONS.discard(wb)
+    return eigen
+
+
+def follow_decoration() -> None:
+    """Watch the user's kwinrc (once per app), so a switch of the window decoration while the app runs (System
+    Settings, bugos-theme, Breeze or Aurorae and back) shows or hides our own window buttons. Without this, an app
+    started under the BugOS decoration keeps its buttons under Breeze (two sets), and one started under Breeze has
+    none at all after the switch back.
+
+    KConfig writes kwinrc by putting a new file in its place, which drops the file from the watcher; so the watch is set
+    again after every change, on the folder while the file does not exist. A 300 ms timer joins the changes of one
+    switch. BUGOS_TITLEBAR=own or kwin (previews, tests) fixes the answer: nothing to follow."""
+    if _DECORATION_WATCH or os.environ.get("BUGOS_TITLEBAR") in ("own", "kwin"):
+        return
+    app = QApplication.instance()
+    if app is None:
+        return
+    from PySide6.QtCore import QFileSystemWatcher
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    bestanden = (config / "kwinrc", config / "kdedefaults" / "kwinrc")
+    wachter = QFileSystemWatcher(app)
+    timer = QTimer(app)
+    timer.setSingleShot(True)
+    timer.setInterval(300)
+
+    def bewaak() -> None:
+        for bestand in bestanden:
+            map_ = bestand
+            while not map_.exists() and map_.parent != map_:
+                map_ = map_.parent
+            if map_.is_file() and str(map_) not in wachter.files():
+                wachter.addPath(str(map_))
+            elif map_.is_dir() and str(map_) not in wachter.directories():
+                wachter.addPath(str(map_))
+
+    def kijk() -> None:
+        bewaak()
+        refresh_window_buttons()
+
+    wachter.fileChanged.connect(lambda _p: timer.start())
+    wachter.directoryChanged.connect(lambda _p: timer.start())
+    timer.timeout.connect(kijk)
+    bewaak()
+    _DECORATION_WATCH.extend((wachter, timer))
 
 
 def can_resize(w: QWidget) -> bool:

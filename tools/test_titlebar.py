@@ -38,6 +38,7 @@ Checked:
   - Venster(titlebar=True) keeps the app_menu and k_menu aliases (menu=True puts the ≡ in the bar);
   - own_title_bar_active(): only with the BugOS decoration in kwinrc AND the app on /usr/share/bugos/own-title-bar
     (the user's kwinrc before the system one), so under Aurorae or Breeze no window gets two sets of buttons;
+  - a live switch of the decoration in kwinrc (Breeze, Aurorae and back) hides and shows the buttons of open windows;
   - the list: every id has a .desktop file and its program uses the title bar.
 
 Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_titlebar.py
@@ -1078,6 +1079,111 @@ def settings_child(theme: str) -> int:
     return 1
 
 
+# ============================================================================ a live switch of the decoration ===
+
+def live_child() -> int:
+    """Switch the decoration in kwinrc while windows are open, as System Settings or bugos-theme does (KConfig puts a
+    new file in place): the own window buttons go away under Breeze (one set, KWin's) and come back under the BugOS
+    decoration, also for a window made under Breeze. Found in a real KWin 6.8 session: the buttons were decided once,
+    when the bar was made, so a switch to Breeze gave two sets and a switch back none."""
+    sys.path.insert(0, str(PYTHON))
+    sys.dont_write_bytecode = True
+    from PySide6.QtCore import QPoint
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
+
+    config = Path(os.environ["XDG_CONFIG_HOME"])
+    (config.parent / "xdg").mkdir(exist_ok=True)
+    os.environ["XDG_CONFIG_DIRS"] = str(config.parent / "xdg")
+    lijst = config.parent / "own-title-bar"
+    lijst.write_text("bugos-settings\n", encoding="utf-8")
+    os.environ["BUGOS_OWN_TITLE_BAR_LIST"] = str(lijst)
+
+    def decoration(lib: str) -> None:
+        nieuw = config / "kwinrc.new"
+        nieuw.write_text(f"[org.kde.kdecoration2]\nlibrary={lib}\ntheme=\n", encoding="utf-8")
+        os.replace(nieuw, config / "kwinrc")   # like KConfig: a new file in place of the old one
+
+    decoration("org.bugos.decoration")
+    import bugos_titlebar as tb
+    import bugos_ui
+    from bugos_ui import TITLE_BAR, TitleBar
+
+    class FakeGui:   # a real session (Wayland), not the offscreen platform, where the answer is always yes
+        @staticmethod
+        def platformName():  # noqa: N802
+            return "wayland"
+
+        @staticmethod
+        def desktopFileName():  # noqa: N802
+            return "bugos-settings"
+
+    tb.QGuiApplication = FakeGui
+    app = bugos_ui.maak_app("bugos-settings", "bugos-settings", ["bugos-settings"])
+    app.setQuitOnLastWindowClosed(False)
+
+    def make() -> tuple[QWidget, TitleBar]:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        bar = TitleBar()
+        bar.add_action("plus", "New")
+        lay.addWidget(bar)
+        lay.addStretch(1)
+        w.resize(900, 200)
+        w.show()
+        QTest.qWait(60)
+        return w, bar
+
+    def wait_for(fn, ms: int = 3000) -> bool:
+        for _ in range(ms // 50):
+            if fn():
+                return True
+            QTest.qWait(50)
+        return fn()
+
+    def right_edge(bar: TitleBar, w: QWidget) -> int:
+        a = bar.actions[0]
+        return a.mapTo(w, QPoint(0, 0)).x() + a.width()
+
+    w1, bar1 = make()
+    W = w1.width()
+    check(not bar1.window_buttons.isHidden() and bar1._gap.isVisible(),
+          "[live] BugOS decoration: our own window buttons and the 12 px before them")
+    met_knoppen = right_edge(bar1, w1)
+    decoration("org.kde.breeze")
+    check(wait_for(lambda: bar1.window_buttons.isHidden()),
+          "[live] switch to Breeze: our window buttons go (KWin's bar has them), so a window never has two sets")
+    QTest.qWait(50)
+    check(not bar1._gap.isVisible() and right_edge(bar1, w1) == W - TITLE_BAR["pad_right"],
+          f"[live] under Breeze the actions move up to the right edge ({met_knoppen} -> {right_edge(bar1, w1)})")
+    w2, bar2 = make()
+    check(bar2.window_buttons.isHidden(), "[live] a window made under Breeze has no window buttons of its own")
+    bar1.window_buttons.set_wanted(False)   # Videos in full screen
+    w3, bar3 = make()
+    w3.deleteLater()   # a closed window: the switch must skip it
+    QTest.qWait(50)
+    decoration("org.bugos.decoration")
+    check(wait_for(lambda: not bar2.window_buttons.isHidden()),
+          "[live] back to the BugOS decoration: the window made under Breeze gets its window buttons")
+    knoppen = bar2.window_buttons.buttons()
+    QTest.qWait(50)
+    check(knoppen[-1].mapTo(w2, QPoint(0, 0)).x() + 32 == W - 6 and bar2._gap.isVisible(),
+          "[live] ... flush right at width-6, with the 12 px gap before them")
+    check(bar1.window_buttons.isHidden(), "[live] an app that hid its buttons (full screen) keeps them hidden")
+    bar1.window_buttons.set_wanted(True)
+    check(not bar1.window_buttons.isHidden() and right_edge(bar1, w1) == met_knoppen,
+          "[live] ... and gets them back when it wants them again, at the same place as before")
+    decoration("org.kde.kwin.aurorae")   # a second new file: the watch must have followed the first replace
+    check(wait_for(lambda: bar1.window_buttons.isHidden() and bar2.window_buttons.isHidden()),
+          "[live] a second switch (Aurorae) is seen too")
+    (config / "kwinrc").unlink()   # no kwinrc of the user's own: the system's (none here) counts
+    decoration("org.bugos.decoration")
+    check(wait_for(lambda: not bar1.window_buttons.isHidden()), "[live] a kwinrc that was removed and written again")
+    print(f"CHILD-FAILURES {failures}", flush=True)
+    return 0
+
+
 # ========================================================================== own_title_bar_active, without Qt windows ===
 
 def detection() -> None:
@@ -1142,6 +1248,12 @@ def detection() -> None:
     rc(user, "org.bugos.decoration")
     rc(system, "org.kde.kwin.aurorae")
     check(tb.own_title_bar_active(), "the user's kwinrc with the BugOS decoration counts")
+    (user / "kwinrc").write_text("[org.kde.kdecoration2]\nButtonsOnRight=IAX\nlibrary[$d]\n", encoding="utf-8")
+    rc(system, "org.bugos.decoration")
+    check(not tb.own_title_bar_active() and tb._kwinrc_library() == "",
+          "'library[$d]' in the user's kwinrc (kwriteconfig6 --delete) hides the system's BugOS decoration: KWin "
+          "draws Breeze, so our window buttons stay hidden")
+    rc(user, "org.bugos.decoration")
     os.environ["BUGOS_TITLEBAR"] = "kwin"
     check(not tb.own_title_bar_active(), "BUGOS_TITLEBAR=kwin: never")
     os.environ["BUGOS_TITLEBAR"] = "own"
@@ -1233,6 +1345,8 @@ def main() -> int:
         return child(*sys.argv[2:5])
     if len(sys.argv) >= 2 and sys.argv[1] == "--settings":
         return settings_child(sys.argv[2])
+    if len(sys.argv) >= 2 and sys.argv[1] == "--live":
+        return live_child()
     the_list()
     detection()
     runs = [
@@ -1243,6 +1357,7 @@ def main() -> int:
     for (theme, scale, lang), extra in runs:
         loc = "nl_NL.UTF-8" if lang == "nl" else "en_US.UTF-8"
         run_child(["--child", theme, scale, lang], {"BUGOS_THEMA": theme, "LC_ALL": loc, "LANG": loc, **extra})
+    run_child(["--live"], {"BUGOS_THEMA": "licht", "LC_ALL": "en_US.UTF-8", "LANG": "en_US.UTF-8"})
     for theme in ("licht", "donker", "zwart"):
         run_child(["--settings", theme], {"BUGOS_THEMA": theme, "LC_ALL": "nl_NL.UTF-8", "LANG": "nl_NL.UTF-8"})
     print(f"\n{failures} failure(s).")

@@ -908,8 +908,8 @@ class Videos(QWidget):
         self.k_terug = self.s_balk.add_back(self.terug, t("Terug naar je video's (Backspace)",
                                                           "Back to your videos (Backspace)"))
         self.s_titel = self.s_balk.set_title("", gap=6)
-        # Our own window buttons (not under another decoration's bar), and not in full screen (see _knoppen_bij).
-        self._eigen_knoppen = not self.s_balk.window_buttons.isHidden()
+        # Our own window buttons show only when no other decoration's bar has them (WindowButtons.own, which follows a
+        # live switch of the decoration), and not in full screen (see _knoppen_bij: set_wanted).
         bl.addWidget(self.s_balk)
         pillen = QHBoxLayout()
         pillen.setContentsMargins(0, bugos_ui.px(4), 18, 0)
@@ -1784,7 +1784,7 @@ class Videos(QWidget):
         self.a_volgende.setEnabled(volgende)
         self.a_vorige.setEnabled(vorige)
         vol = self.isFullScreen()
-        self.s_balk.window_buttons.setVisible(self._eigen_knoppen and not vol)
+        self.s_balk.window_buttons.set_wanted(not vol)
         zet_icoon(self.k_vol, "klein_scherm" if vol else "vol_scherm")
         self.k_vol.setToolTip(t("Uit volledig scherm (Esc)", "Exit full screen (Esc)") if vol
                               else t("Volledig scherm (F)", "Full screen (F)"))
