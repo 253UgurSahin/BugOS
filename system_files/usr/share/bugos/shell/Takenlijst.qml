@@ -86,7 +86,8 @@ Row {
     // The button whose window was active last. Clicking the taskbar gives it keyboard focus (layer-shell 'on demand'),
     // so KWin makes the window inactive before the click arrives: IsActive alone is then always false, and a click on
     // the active app activated it again instead of minimizing it, as Windows does (2026-12-13). This stays on the last
-    // window that really was active; a closed window's button is gone, so this becomes null by itself.
+    // window that really was active; a closed window's button is gone, so this becomes null by itself. inFront() only
+    // trusts it (and IsActive) while that app's window is also on top of the others.
     property Item lastActive: null
     property bool animateGaps: true
     signal landed(int index, real from)
@@ -175,8 +176,10 @@ Row {
             readonly property real gap: lijst.gapFor(index)
             property real landing: 0
             property real pressX: 0
-            // Was this window the active one when the mouse went down? (see lastActive)
+            // Was this app the one in front when the mouse went down? (see inFront)
             property bool activeOnPress: false
+            // The windows (ids) that the last click minimized, so the next click brings exactly those back.
+            property var minimizedByClick: []
             readonly property bool isActive: !!model.IsActive
             onIsActiveChanged: if (isActive) lijst.lastActive = knop
             Component.onCompleted: if (isActive) lijst.lastActive = knop
@@ -224,8 +227,7 @@ Row {
             }
 
             onPressed: mouse => {
-                knop.activeOnPress = !!knop.model.IsActive
-                    || (lijst.lastActive === knop && !knop.model.IsMinimized && !knop.model.IsLauncher)
+                knop.activeOnPress = !knop.model.IsLauncher && lijst.inFront(knop)
                 lijst.wasDragged = false
                 lijst.dragCandidate = mouse.button === Qt.LeftButton ? knop.index : -1
                 knop.pressX = knop.mapToItem(lijst, mouse.x, 0).x
@@ -265,9 +267,9 @@ Row {
                 } else if (knop.activeOnPress) {
                     // The app you were working in: minimize it, like Windows (a second click brings it back).
                     lijst.lastActive = null
-                    taken.requestToggleMinimized(index)
+                    lijst.minimizeApp(knop)
                 } else {
-                    taken.requestActivate(index)
+                    lijst.raiseApp(knop)
                 }
             }
 
@@ -303,6 +305,89 @@ Row {
                 Behavior on color { ColorAnimation { duration: 120 } }
             }
         }
+    }
+
+    // ------------------------------------------------------------------------------------- click: front or minimized
+    // A button with more than one window is a group (GroupApplications). libtaskmanager ignores requestActivate on a
+    // group (TaskGroupingProxyModel only forwards a window), and its requestToggleMinimized on a group takes the goal
+    // from the first window only. So a click works on the windows themselves, like Plasma's own task manager
+    // (tools.js activateTask): the bug was "Chrome is active, I click Steam and it does not come to the front" (Steam
+    // has a main window and a Friends List, 2026-12-14).
+
+    // The windows of a button: [{ child, id, active, minimized, keepAbove, stacking }]. child -1: the button is one
+    // window. stacking is KWin's StackingOrder (higher is further to the front); -1 where the model has none.
+    function windowsOf(button) {
+        if (!button || button.model.IsLauncher)
+            return []
+        const parent = taken.makeModelIndex(button.index)
+        if (taken.rowCount(parent) === 0)
+            return [windowState(button.model, -1)]
+        const out = []
+        groupWindows.rootIndex = parent
+        for (let i = 0; i < groupWindows.items.count; i++)
+            out.push(windowState(groupWindows.items.get(i).model, i))
+        return out
+    }
+    function windowState(m, child) {
+        const ids = m.WinIdList || []
+        return { child: child, id: ids.length > 0 ? String(ids[0]) : "", active: m.IsActive === true,
+                 minimized: m.IsMinimized === true, keepAbove: m.IsKeepAbove === true,
+                 stacking: typeof m.StackingOrder === "number" ? m.StackingOrder : -1 }
+    }
+    function windowIndex(button, w) {
+        return w.child < 0 ? taken.makeModelIndex(button.index) : taken.makeModelIndex(button.index, w.child)
+    }
+
+    // Is this app the one in front? Its topmost window that shows is above the windows of every other app, and it has
+    // the focus (or had it last, before the click on the taskbar took it). IsActive alone is not enough: an XWayland
+    // window (Steam) can take the focus without being raised, and the last active app can be covered by another
+    // without a new app getting the focus. Windows of other apps that stay on top (keep above: a sticky note, a
+    // video) are always above it and do not count. Without StackingOrder (-1 everywhere) only the focus counts.
+    function inFront(button) {
+        const mine = windowsOf(button).filter(w => !w.minimized)
+        if (mine.length === 0)
+            return false
+        const top = Math.max(...mine.map(w => w.stacking))
+        for (let i = 0; i < knoppen.count; i++) {
+            const other = knoppen.itemAt(i)
+            if (other && other !== button
+                    && windowsOf(other).some(w => !w.minimized && !w.keepAbove && w.stacking > top))
+                return false
+        }
+        return mine.some(w => w.active) || lastActive === button
+    }
+
+    // Minimize every window of the app that shows, one by one, and remember them for the next click.
+    function minimizeApp(button) {
+        const shown = windowsOf(button).filter(w => !w.minimized)
+        button.minimizedByClick = shown.map(w => w.id).filter(id => id !== "")
+        for (const w of shown)
+            taken.requestToggleMinimized(windowIndex(button, w))
+    }
+
+    // Bring the app to the front. Right after a click minimized it (and nothing of it showed since): the windows that
+    // click minimized come back, in their old stacking order. Otherwise: its most recently used window (the highest in
+    // the stacking order; without one, the active window, else the last that shows). KWin brings a minimized window
+    // back when it is activated.
+    function raiseApp(button) {
+        const ws = windowsOf(button)
+        const remembered = button.minimizedByClick
+        button.minimizedByClick = []
+        if (ws.length === 0)
+            return
+        const back = ws.filter(w => w.minimized && remembered.indexOf(w.id) >= 0)
+        if (back.length > 0 && ws.every(w => w.minimized)) {
+            back.sort((a, b) => a.stacking - b.stacking)
+            for (const w of back)
+                taken.requestActivate(windowIndex(button, w))
+            return
+        }
+        const rank = w => (w.active ? 2 : !w.minimized ? 1 : 0)
+        let target = ws[0]
+        for (const w of ws)
+            if (w.stacking > target.stacking || (w.stacking === target.stacking && rank(w) >= rank(target)))
+                target = w
+        taken.requestActivate(windowIndex(button, target))
     }
 
     // ------------------------------------------------------------------------------------- hover: preview or tooltip

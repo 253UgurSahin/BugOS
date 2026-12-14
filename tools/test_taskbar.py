@@ -6,6 +6,11 @@ test puts a stand-in TasksModel in its place (same names as libtaskmanager Plasm
 move(), syncLaunchers(), makeModelIndex(), request*() and the roles the task list reads) and drives the task list with
 real mouse events. What it checks:
   - a click on a pinned app starts it, on an open app activates or minimizes it; middle click: a new window;
+  - bringing an app to the front, with a stand-in that acts like KWin and libtaskmanager (requestActivate on a group
+    does nothing; StackingOrder): an app with more windows (Steam) comes to the front with its most recently used
+    window, also when another app (Chrome) is in front, when Steam has the focus but is behind, or when it was active
+    last but got covered; the app in front minimizes (each window, not the group toggle) and the next click brings
+    those windows back ("chrome is actief en als ik op steam klik opent het niet op de voorgrond");
   - drag to reorder ("taakbalk iconen verplaatsen net als windows"): below the drag threshold a press stays a click;
     past it the button follows the mouse, the others slide aside (the gap), and on release the task moves, the
     release is not a click, and the new order of the pinned apps is reported (the shell saves it);
@@ -77,7 +82,9 @@ class TasksModel(QAbstractItemModel):
              Qt.ItemDataRole.UserRole + 1: b"IsLauncher", Qt.ItemDataRole.UserRole + 2: b"IsActive",
              Qt.ItemDataRole.UserRole + 3: b"LauncherUrlWithoutIcon", Qt.ItemDataRole.UserRole + 4: b"ChildCount",
              Qt.ItemDataRole.UserRole + 5: b"WinIdList", Qt.ItemDataRole.UserRole + 6: b"IsMinimized",
-             Qt.ItemDataRole.UserRole + 7: b"IsGroupParent", Qt.ItemDataRole.UserRole + 8: b"AppName"}
+             Qt.ItemDataRole.UserRole + 7: b"IsGroupParent", Qt.ItemDataRole.UserRole + 8: b"AppName",
+             Qt.ItemDataRole.UserRole + 9: b"StackingOrder", Qt.ItemDataRole.UserRole + 10: b"IsHidden",
+             Qt.ItemDataRole.UserRole + 11: b"IsKeepAbove"}
     launcherListChanged = Signal()
     last = None   # the model the QML made (for the test)
 
@@ -89,6 +96,10 @@ class TasksModel(QAbstractItemModel):
         self._group = self._sort = 0
         self._sep = self._in_place = self._filter = False
         self._uuids = 0
+        self._stack = 0      # StackingOrder of the newest window: higher is further to the front, as in KWin
+        # live: the requests change the windows the way KWin would (activate raises and focuses, minimize hides and
+        # focuses the next window). Off for the older checks, which only look at which request was made.
+        self.live = False
         TasksModel.last = self
 
     # Properties the task list sets.
@@ -123,18 +134,31 @@ class TasksModel(QAbstractItemModel):
     def _row(name, url, launcher=False, active=False):
         return {"display": name, "decoration": "app", "IsLauncher": launcher, "IsActive": active,
                 "LauncherUrlWithoutIcon": url, "ChildCount": 0, "WinIdList": [], "IsMinimized": False,
-                "IsGroupParent": False, "AppName": name, "children": []}
+                "IsGroupParent": False, "AppName": name, "children": [], "StackingOrder": -1}
 
     def _window(self, title, url, active=False, minimized=False, app=""):
         """One window: display is its title, AppName the app's name (libtaskmanager: Name= of its .desktop file)."""
         self._uuids += 1
+        self._stack += 1
         return {"display": title, "decoration": "app", "IsLauncher": False, "IsActive": active,
                 "LauncherUrlWithoutIcon": url, "ChildCount": 0, "WinIdList": [f"uuid-{self._uuids}"],
-                "IsMinimized": minimized, "IsGroupParent": False, "AppName": app or title, "children": []}
+                "IsMinimized": minimized, "IsGroupParent": False, "AppName": app or title, "children": [],
+                "StackingOrder": self._stack, "IsKeepAbove": False}
 
     def add_window(self, name, url, active=False, title=None, minimized=False):
         """A window opens: in place of its pinned app (launchInPlace), in the group of its app, or at the end."""
+        if self.live and active:
+            for w in self._windows():
+                w["IsActive"] = False
         window = self._window(title or name, url, active, minimized, app=name)
+        focused = [w for w in self._windows() if w["IsActive"]]
+        if not active and focused:
+            # A window that opens without the focus goes just under the active one (KWin: restackWindowUnderActive).
+            under = focused[0]["StackingOrder"]
+            for w in self._windows():
+                if w["StackingOrder"] >= under:
+                    w["StackingOrder"] += 1
+            window["StackingOrder"] = under
         for i, r in enumerate(self.rows):
             if r["LauncherUrlWithoutIcon"] != url:
                 continue
@@ -202,11 +226,76 @@ class TasksModel(QAbstractItemModel):
         return self.createIndex(index.internalId() - 1, 0, 0)
 
     def set_active(self, name, active):
-        """A window becomes (in)active, as KWin reports it."""
-        for i, r in enumerate(self.rows):
-            if r["display"] == name:
+        """A window becomes (in)active, as KWin reports it (a window of a group too, by its title)."""
+        for r in self.rows:
+            if r["display"] == name and not r["children"]:
                 r["IsActive"] = active
-                self.dataChanged.emit(self.index(i), self.index(i))
+            for w in r["children"]:
+                if w["display"] == name:
+                    w["IsActive"] = active
+        self._changed()
+
+    # ---- the windows as KWin has them (for the 'live' checks)
+    def _windows(self):
+        """Every window: rows that are one window, and the windows of groups."""
+        for r in self.rows:
+            if r["children"]:
+                yield from r["children"]
+            elif not r["IsLauncher"]:
+                yield r
+
+    def window(self, title):
+        return next(w for w in self._windows() if w["display"] == title)
+
+    def _changed(self):
+        """Tell the views that any row or window may have changed."""
+        for i, r in enumerate(self.rows):
+            parent = self.index(i, 0)
+            if r["children"]:
+                self.dataChanged.emit(self.index(0, 0, parent), self.index(len(r["children"]) - 1, 0, parent))
+            self.dataChanged.emit(parent, parent)
+
+    def raise_(self, title):
+        """A window goes to the top of the stacking order (without becoming active)."""
+        self._stack += 1
+        self.window(title)["StackingOrder"] = self._stack
+        self._changed()
+
+    def activate(self, title):
+        """KWin activates a window: it comes back if minimized, goes to the top and gets the focus."""
+        for w in self._windows():
+            w["IsActive"] = False
+        w = self.window(title)
+        self._stack += 1
+        w.update(IsActive=True, IsMinimized=False, StackingOrder=self._stack)
+        self._changed()
+
+    def focus_to_panel(self):
+        """The taskbar (a layer surface that takes the keyboard on a click) gets the focus: no window is active."""
+        for w in self._windows():
+            w["IsActive"] = False
+        self._changed()
+
+    def _set_minimized(self, w, minimized):
+        w["IsMinimized"] = minimized
+        if minimized and w["IsActive"]:
+            # KWin gives the focus to the next window: here the topmost one that is not minimized.
+            w["IsActive"] = False
+            rest = [x for x in self._windows() if not x["IsMinimized"]]
+            if rest:
+                max(rest, key=lambda x: x["StackingOrder"])["IsActive"] = True
+        self._changed()
+
+    def front(self):
+        """The title of the topmost window that is not minimized (what you see in front)."""
+        shown = [w for w in self._windows() if not w["IsMinimized"]]
+        return max(shown, key=lambda w: w["StackingOrder"])["display"] if shown else None
+
+    def active(self):
+        return [w["display"] for w in self._windows() if w["IsActive"]]
+
+    def minimized(self):
+        return [w["display"] for w in self._windows() if w["IsMinimized"]]
 
     def rowCount(self, parent=QModelIndex()):  # noqa: N802
         if not parent.isValid():
@@ -219,7 +308,22 @@ class TasksModel(QAbstractItemModel):
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
         name = self.ROLES.get(role)
         item = self._item(index)
-        return item.get(name.decode()) if name and item is not None else None
+        if not name or item is None:
+            return None
+        key = name.decode()
+        if item["children"] and index.internalId() == 0:
+            # A group, as TaskGroupingProxyModel has it: active if any window is, minimized if all are; the roles it
+            # has no rule for (StackingOrder, IsHidden, ...) come from its first window.
+            kids = item["children"]
+            if key == "IsActive":
+                return any(w["IsActive"] for w in kids)
+            if key == "IsMinimized":
+                return all(w["IsMinimized"] for w in kids)
+            if key in ("StackingOrder", "IsHidden"):
+                item = kids[0]
+        if key == "IsHidden":
+            return item["IsMinimized"]
+        return item.get(key)
 
     def roleNames(self):  # noqa: N802
         return self.ROLES
@@ -241,13 +345,37 @@ class TasksModel(QAbstractItemModel):
     def requestNewInstance(self, index):  # noqa: N802
         self.calls.append(f"new:{self._name(index)}")
 
+    def _is_group(self, index):
+        item = self._item(index)
+        return bool(item and item["children"] and index.internalId() == 0)
+
     @Slot(QModelIndex)
     def requestActivate(self, index):  # noqa: N802
+        if self._is_group(index):
+            # TaskGroupingProxyModel::requestActivate only forwards a window or a task that is not a group: on a group
+            # it does nothing (libtaskmanager Plasma/6.5, taskgroupingproxymodel.cpp).
+            self.calls.append(f"activate-noop:{self._name(index)}")
+            return
         self.calls.append(f"activate:{self._name(index)}")
+        if self.live and self._item(index):
+            self.activate(self._name(index))
 
     @Slot(QModelIndex)
     def requestToggleMinimized(self, index):  # noqa: N802
-        self.calls.append(f"minimize:{self._name(index)}")
+        item = self._item(index)
+        if self._is_group(index):
+            # TaskGroupingProxyModel: the goal comes from the group's IsHidden, which is its FIRST window's; the windows
+            # that differ from the goal are toggled.
+            self.calls.append(f"toggle-group:{self._name(index)}")
+            if self.live:
+                goal = not item["children"][0]["IsMinimized"]
+                for w in item["children"]:
+                    if w["IsMinimized"] != goal:
+                        self._set_minimized(w, goal)
+            return
+        self.calls.append(f"{'unminimize' if item and item['IsMinimized'] else 'minimize'}:{self._name(index)}")
+        if self.live and item:
+            self._set_minimized(item, not item["IsMinimized"])
 
     @Slot(QModelIndex)
     def requestClose(self, index):  # noqa: N802
@@ -496,6 +624,7 @@ wait(20)
 model.set_active("browser", False)   # the taskbar took the focus
 wait(20)
 click(1)
+model.raise_("terminal")             # the user worked in the terminal: KWin raised it and gave it the focus
 model.set_active("terminal", True)
 wait(20)
 model.set_active("terminal", False)
@@ -830,11 +959,149 @@ _menus = prop(win, "menus")
 _head = [r.get("tekst", "") for r in _menus[-1]["rows"]][:1] if _menus else []
 check(_head == ["browser"], f"the menu of a window with a document title starts with the app's name ({_head})")
 
+# ------------------------------------------------------------------------------------- bringing an app to the front
+# A third scene where the stand-in behaves like KWin (live): activating raises and focuses a window, minimizing hides
+# it. Every click first gives the focus to the taskbar, as on the device (layer-shell 'on demand'). The bug
+# (2026-12-14): "Chrome is active and when I click Steam on the taskbar it does not come to the front". Steam has more
+# than one window (the main window, Friends List), so its button is a group, and libtaskmanager ignores requestActivate
+# on a group.
+engine3 = QQmlApplicationEngine()
+engine3.addImportPath(str(stand_ins))
+engine3.rootContext().setContextProperty("schil", fake_shell)
+warnings3: list[str] = []
+engine3.warnings.connect(lambda ws: warnings3.extend(w.toString() for w in ws))
+engine3.loadData(QML.encode(), QUrl.fromLocalFile(str(SHELL / "test-taskbar-front.qml")))
+win = engine3.rootObjects()[0]
+task_list = win.findChild(QQuickItem, "taskList")
+model = TasksModel.last
+model.live = True
+wait(200)
+STEAM, CHROME = "applications:steam.desktop", "applications:chrome.desktop"
+model.add_window("steam", STEAM, title="Steam", active=True)
+model.add_window("steam", STEAM, title="Friends List", active=True)
+model.activate("Steam")                                                  # the Steam window used last
+model.add_window("chrome", CHROME, title="Google Chrome", active=True)   # then Chrome, on top
+wait(100)
+
+
+def click_app(title: str, button=Qt.MouseButton.LeftButton) -> None:
+    """Click an app's button the way it goes on the device: the taskbar takes the focus first."""
+    model.focus_to_panel()
+    wait(20)
+    click(row_of(title), button)
+    wait(20)
+
+
+def state() -> str:
+    return f"calls {model.calls}, in front {model.front()!r}, active {model.active()}, minimized {model.minimized()}"
+
+
+check(model.names()[-2:] == ["steam", "Google Chrome"] and model.front() == "Google Chrome",
+      f"Steam (a group of two windows) and Chrome, Chrome in front ({model.names()}, {model.front()!r})")
+
+# 1. The bug: Chrome in front, click Steam: Steam's most recently used window comes to the front.
+model.calls.clear()
+click_app("steam")
+check(model.calls == ["activate:Steam"] and model.front() == "Steam" and model.active() == ["Steam"],
+      "Chrome in front, click Steam (a group): its most recently used window comes to the front and gets the focus, "
+      f"not a request libtaskmanager ignores ({state()})")
+
+# 2. Click Steam again: it is in front now, so all its windows minimize, each one by itself (not the group toggle).
+model.calls.clear()
+click_app("steam")
+check(sorted(model.calls) == ["minimize:Friends List", "minimize:Steam"]
+      and sorted(model.minimized()) == ["Friends List", "Steam"] and model.front() == "Google Chrome",
+      f"click Steam while it is in front: all its windows minimize ({state()})")
+
+# 3. And again: they come back, in the order they had; the window used last on top, with the focus.
+model.calls.clear()
+click_app("steam")
+check(model.calls == ["activate:Friends List", "activate:Steam"] and not model.minimized()
+      and model.front() == "Steam" and model.active() == ["Steam"],
+      f"a second click brings the windows the first one minimized back, the last used on top ({state()})")
+
+# 4. Friends List used last: that one comes to the front.
+model.activate("Friends List")
+model.activate("Google Chrome")
+wait(20)
+model.calls.clear()
+click_app("steam")
+check(model.calls == ["activate:Friends List"] and model.front() == "Friends List",
+      f"Friends List was used last: a click on Steam brings that window to the front ({state()})")
+
+# 5. Active but behind: an XWayland window can take the focus without being raised (Steam does), so KWin calls Steam
+#    active while Chrome is still in front. The click must raise Steam, not minimize it.
+model.activate("Google Chrome")
+wait(20)
+model.focus_to_panel()
+model.set_active("Steam", True)    # focus without a raise
+wait(20)
+model.calls.clear()
+click_app("steam")
+check(model.calls and model.calls[0].startswith("activate:") and model.front() in ("Steam", "Friends List")
+      and not model.minimized(),
+      f"Steam has the focus but Chrome is in front: a click brings Steam to the front, it does not minimize it ({state()})")
+
+# 6. Stale 'last active': Steam was the last app with a button to have the focus, then the focus went to a window
+#    without a button and Chrome came above Steam. Steam is not in front, so the click raises it.
+model.activate("Steam")
+wait(20)
+model.set_active("Steam", False)
+model.raise_("Google Chrome")
+wait(20)
+model.calls.clear()
+click_app("steam")
+check(model.calls == ["activate:Steam"] and model.front() == "Steam",
+      f"Steam was active last but Chrome came above it: a click brings Steam back to the front ({state()})")
+
+# 7. Steam in front with its first window (child 0) minimized by hand: a click minimizes only the window that shows.
+#    The group toggle would take its goal from the first window and bring that one back instead.
+model.activate("Friends List")
+model._set_minimized(model.window("Steam"), True)
+model.activate("Friends List")
+wait(20)
+model.calls.clear()
+click_app("steam")
+check(model.calls == ["minimize:Friends List"] and sorted(model.minimized()) == ["Friends List", "Steam"],
+      f"Steam in front with one window already minimized: the click minimizes the other one ({state()})")
+
+# 8. All of Steam's windows minimized (not by the taskbar): a click brings back the one used last.
+model.calls.clear()
+click_app("steam")
+check(model.calls == ["activate:Friends List"] and model.front() == "Friends List",
+      f"all of Steam's windows minimized: a click brings back the one used last ({state()})")
+
+# 9. One window (Chrome): in front, a click minimizes it; again, it comes back. Middle click: a new window.
+model.activate("Google Chrome")
+wait(20)
+model.calls.clear()
+click_app("Google Chrome")
+click_app("Google Chrome")
+click_app("steam", Qt.MouseButton.MiddleButton)
+check(model.calls == ["minimize:Google Chrome", "activate:Google Chrome", "new:steam"]
+      and model.front() == "Google Chrome",
+      f"one window: a click minimizes the app in front, the next brings it back; middle click: new window ({state()})")
+# 10. A window that stays on top (keep above, here a sticky note of another app) does not hide the app in front: a
+#     click on Chrome still minimizes it.
+model.add_window("notes", "applications:notes.desktop", title="Sticky note")
+model.window("Sticky note")["IsKeepAbove"] = True
+model.raise_("Sticky note")
+model.activate("Google Chrome")
+model.raise_("Sticky note")
+wait(20)
+model.calls.clear()
+click_app("Google Chrome")
+check(model.calls == ["minimize:Google Chrome"],
+      f"a window of another app that stays on top (keep above) does not stop a click from minimizing the app in "
+      f"front ({state()})")
+check(not [w for w in warnings3 if "image://" not in w and "LiveThumbnail.qml" not in w],
+      f"no QML warnings while bringing apps to the front ({warnings3[:3]})")
+
 # Close the scenes before Python tears down the stand-ins they use (else: warnings about a missing 'schil').
-for e in (engine2, engine):
+for e in (engine3, engine2, engine):
     for o in e.rootObjects():
         o.deleteLater()
 QGuiApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-del engine2, engine
+del engine3, engine2, engine
 print(f"{failures} failure(s).")
 sys.exit(1 if failures else 0)
