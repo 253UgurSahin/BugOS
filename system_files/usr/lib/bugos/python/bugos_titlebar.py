@@ -373,7 +373,8 @@ class BarButton(QAbstractButton):
     """A painted button of the bar: a glyph on a rounded tile that only shows on hover, pressed or checked.
 
     kind: 'window' (minimize, maximize), 'close' (red on hover), 'action' (32x26, 14 px glyph), 'menu' or 'back'
-    (28x26, 14 px glyph), 'tab' (the 26x26 '+' next to tabs, 13 px glyph)."""
+    (28x26, 14 px glyph), 'tab' (the 26x26 '+' next to tabs, 13 px glyph), 'step' (28x26 with a 1 px rand border:
+    the text editor's previous and next difference)."""
 
     def __init__(self, glyph: str, tip: str, kind: str = "action", parent: QWidget | None = None):
         super().__init__(parent)
@@ -385,7 +386,7 @@ class BarButton(QAbstractButton):
             w, h = TITLE_BAR["window_button"]
             self.glyph_px = TITLE_BAR["glyph"]
             self.setFocusPolicy(Qt.FocusPolicy.NoFocus)   # never takes the focus: Tab starts in the content
-        elif kind in ("menu", "back"):
+        elif kind in ("menu", "back", "step"):
             w, h = TITLE_BAR["menu_button"]
             self.glyph_px = TITLE_BAR["menu_glyph"]
             self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
@@ -441,6 +442,8 @@ class BarButton(QAbstractButton):
             return None, _meng(_kleur("tekst3"), _kleur(K["achter"]), 0.5)
         if self.kind == "close" and (self._hover or self.isDown()):
             return _kleur("knop_hoofd_druk" if self.isDown() else "knop_hoofd"), QColor("#FFFFFF")
+        if self.kind == "step" and not (self.isDown() or self._hover):
+            return None, _kleur("tekst2" if actief else "tekst3")
         if self.isDown():
             return _kleur("knop_druk"), _kleur("tekst")
         if self._hover:
@@ -462,6 +465,13 @@ class BarButton(QAbstractButton):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(tegel)
             p.drawRoundedRect(r, straal, straal)
+        if self.kind == "step" and not self.overlay:
+            # A 1 px border inside the 28x26 (box-sizing: border-box), on a device pixel.
+            lijn = 1 / max(1.0, p.deviceTransform().m11())
+            p.setPen(QPen(_kleur("rand"), lijn))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(r.adjusted(lijn / 2, lijn / 2, -lijn / 2, -lijn / 2), straal - lijn / 2,
+                              straal - lijn / 2)
         if ring_zichtbaar(self):
             p.setPen(QPen(_kleur("accent"), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -546,6 +556,8 @@ class TitleLabel(QLabel):
         self.active = True
         self.overlay = False
         self.weight = TITLE_BAR["title_weight"]
+        self.ink = "tekst"          # a note (the editor's '3 differences') is tekst2 in weight 400
+        self.margin_right = 0       # room after the text that belongs to it (CSS margin-right)
         self.set_text(text)
 
     def set_text(self, text: str) -> None:
@@ -562,17 +574,18 @@ class TitleLabel(QLabel):
     def colour(self) -> QColor:
         if self.overlay:
             return _kleur("accent_tekst")
-        return _kleur("tekst" if self.active else "tekst3")
+        return _kleur(self.ink if self.active else "tekst3")
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(int(text_width(self.text(), self.weight) + 0.999), px(TITLE_BAR["height"]))
+        return QSize(int(text_width(self.text(), self.weight) + 0.999) + self.margin_right, px(TITLE_BAR["height"]))
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return QSize(int(text_width("…", self.weight) + 1), px(TITLE_BAR["height"]))
+        return QSize(int(text_width("…", self.weight) + 1) + self.margin_right, px(TITLE_BAR["height"]))
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
-        draw_text(p, QRectF(self.rect()), self.text(), self.colour(), self.weight)
+        draw_text(p, QRectF(self.rect()).adjusted(0, 0, -self.margin_right, 0), self.text(), self.colour(),
+                  self.weight)
         p.end()
 
 
@@ -749,11 +762,14 @@ class TitleTabBar(QTabBar):
     def is_unsaved(self, index: int) -> bool:
         return bool(self._state(index).get("unsaved"))
 
-    def set_glyph(self, index: int, glyph: str | None) -> None:
-        """A 13 px glyph (a WINDOW_GLYPHS name or an SVG snippet on the 24 grid) before the name, in the colour of
-        the name: the terminal's prompt, the split of the editor's compare tab. None: no glyph."""
-        if 0 <= index < len(self._extra) and self._extra[index].get("glyph") != glyph:
+    def set_glyph(self, index: int, glyph: str | None, colour: str | None = None) -> None:
+        """A 13 px glyph (a WINDOW_GLYPHS name or an SVG snippet on the 24 grid) before the name: the terminal's
+        prompt (in the colour of the name), the split of the editor's compare tab (colour 'tekst2'). None: no
+        glyph."""
+        if 0 <= index < len(self._extra) and (self._extra[index].get("glyph"),
+                                               self._extra[index].get("glyph_colour")) != (glyph, colour):
             self._extra[index]["glyph"] = glyph
+            self._extra[index]["glyph_colour"] = colour
             self._herschik(index)
 
     def glyph(self, index: int) -> str | None:
@@ -863,8 +879,8 @@ class TitleTabBar(QTabBar):
         inkt = "tekst" if open_ else "tekst3"
         if self.glyph(i):
             g = px(13)
-            paint_glyph(p, self.glyph(i), QRectF(x, r.y() + (r.height() - g) / 2, g, g), inkt,
-                        TITLE_BAR["glyph_line"] * bugos_ui.SCHAAL)
+            paint_glyph(p, self.glyph(i), QRectF(x, r.y() + (r.height() - g) / 2, g, g),
+                        self._state(i).get("glyph_colour") or inkt, TITLE_BAR["glyph_line"] * bugos_ui.SCHAAL)
         draw_text(p, self.label_rect(i, QRectF(opt.rect)), self.tabText(i), inkt,
                   TITLE_BAR["title_weight"] if open_ else 400)
         p.restore()
@@ -1139,9 +1155,23 @@ class TitleBar(QWidget):
 
     set_segment = set_centre
 
-    def add_action(self, glyph: str, tip: str, callback=None, checkable: bool = False) -> BarButton:
-        """A 32x26 icon button at the right, before the window buttons (search, print, view)."""
-        k = BarButton(glyph, tip, "action")
+    def add_note(self, text: str = "") -> TitleLabel:
+        """A quiet text at the right, before the actions (the editor's '3 differences'): 12.5 px regular in tekst2,
+        6 px of room after it."""
+        note = TitleLabel(text)
+        note.setObjectName("titlebar_note")
+        note.weight = 400
+        note.ink = "tekst2"
+        note.margin_right = px(6)
+        self.right_layout.addWidget(note, 0, Qt.AlignmentFlag.AlignVCenter)
+        self._layout()
+        return note
+
+    def add_action(self, glyph: str, tip: str, callback=None, checkable: bool = False,
+                   kind: str = "action") -> BarButton:
+        """A 32x26 icon button at the right, before the window buttons (search, print, view). kind='step': the
+        28x26 bordered button of the editor's previous and next difference."""
+        k = BarButton(glyph, tip, kind)
         k.setObjectName("titlebar_action")
         k.setCheckable(checkable)
         if callback is not None:

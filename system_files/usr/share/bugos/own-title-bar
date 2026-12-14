@@ -11,3 +11,4 @@
 # Add an app only in the commit that moves it to bugos_titlebar.TitleBar, together with its secondary windows.
 bugos-settings
 bugos-files
+bugos-teksteditor

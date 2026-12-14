@@ -15,7 +15,6 @@ Qt (QGuiApplication.setDesktopFileName). So for every BugOS program with windows
   - no window title repeats the app's own name after a dash ('notes.txt – Text editor', 'Terminal – Terminal'): the
     icon says which app it is. A title can still name *another* app (the file chooser: 'Save as – LibreOffice').
 
-Not checked here (another agent rewrites it): the Text editor (bugos_teksteditor*.py, bugos-teksteditor).
 Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_window_identity.py
 """
 
@@ -171,8 +170,6 @@ suffix = re.compile(r"\s[-–—]\s(?:\{(?:appnaam\(\)|app|app_name|appname)\}|"
     re.escape(n) for n in sorted(names, key=len, reverse=True)) + r")[\"']")
 hits = []
 for p, t in TEXT.items():
-    if "teksteditor" in p.name:
-        continue
     for nr, line in enumerate(t.splitlines(), 1):
         if not line.lstrip().startswith("#") and suffix.search(line):
             hits.append(f"{p.name}:{nr}: {line.strip()[:90]}")
