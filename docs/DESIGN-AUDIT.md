@@ -39,6 +39,7 @@ fixed. It is also in CI.
 | **App name, top left** | Four styles: `kop3` 14 px (Settings, Task Manager), `appnaam` 16 px (sidebar apps), `appnaam_klein` 13 px (quiet pattern, Photos, Music, Videos). Help showed no name. | One rule for `rol="appnaam"` and `#appnaam_klein` (16 px semibold). Settings and the tabs shell use `appnaam`. New `app_naam_label()` in `bugos_shell`, used by Help. |
 | **Videos** | Two red buttons on one screen ("Open" in the header and "Open a video" in the empty state). | The header "Open" is a plain button. |
 | **Task Manager** (dark) | The app icon tile was a light block (`#E9E7E6`) on a dark row. | Uses `knop`. |
+| **Task Manager** (every page but the Overview) | Only the Overview had the new look. The other pages opened with a loose grey sentence, used bordered tables with brown heat cells, small graphs with a hard frame, and margins of their own. | One design kit, `bugos_tasks_kit.py`, taken from the Overview: the page frame (`tm_pagina`, 28/12/28/24, at most 1400 wide), `SectionHeader` (title, count, explanation), `ListToolbar`, `HeroCard` and `StatCard`, `MetricRow` and `Meters`, `TmTabel` (rows like the Overview's, thin bars in the meter colour, the chosen row a card, the empty state inside the list) and one graph painter. Every page uses it; `tools/test_task_manager.py` checks that. |
 | **Calculator** | Hard-coded colours for the operator keys, the "=" sign and the scientific keys. | Taken from the palette: `tekst` / `vlak`, `accent_tekst` and `tekst2`. |
 | **Welcome** (theme preview) | Hard-coded preview colours, slightly off the palette. | Read from `KLEUREN` and `ROOD`. |
 | **Characters** | Search was a pill (round ends, no edge) while every other field is an 8 px field. | Uses the standard field. Only its height and padding are set. |
@@ -52,7 +53,7 @@ fixed. It is also in CI.
 |---|---|
 | Text fields and editable combo boxes show their red edge while focused, also after a click | You type in them, so their focus always matters (the same as `:focus-visible` for inputs on the web). |
 | Text editor: Notepad-style layout | Recent, deliberate work. |
-| Settings sidebar sub-pages, Task Manager advanced view | Recent, deliberate work. |
+| Settings sidebar sub-pages | Recent, deliberate work. |
 | No app icon inside the window | The title bar shows it since dc5bc73, so the window does not show it a second time. `app_naam_label()` could take an icon later. |
 | True black | Recent, deliberate work. The design test checks light and dark; screenshots were also taken in true black. |
 | Music: white list area | That is the content (a document-like list), not a bar. Content on `vlak` is allowed. |

@@ -88,8 +88,8 @@ BEWUST = {
     "bugos_pdf_edit.py": ({"#111111", "#1B2A5E", "#3A3000", "#D9B526", "#FFF1A8"},
                           "ink and sticky notes on the PDF page itself"),
     "bugos_settings_taakbalk.py": ({"#141518", "#2B1F26"}, "the little picture of the taskbar"),
-    "bugos_tasks_ui.py": ({"#14995A", "#2C8FC4", "#57B6E0", "#6E63E6", "#8E86F0", "#C98A12"},
-                          "one colour per meter (memory, storage, internet, graphics card)"),
+    "bugos_tasks_kit.py": ({"#14995A", "#2C8FC4", "#57B6E0", "#6E63E6", "#8E86F0", "#C98A12"},
+                           "one colour per meter (memory, storage, internet, graphics card)"),
 }
 
 fouten = 0
