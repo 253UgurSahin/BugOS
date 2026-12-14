@@ -1021,6 +1021,79 @@ try:
           and "systemd-journald" not in _log.read_text() and "list-units" in _log.read_text(),
           "Services page: asks first (No does nothing), then restarts and reloads; never a protected one")
 
+    # The design kit: every page is built from the same parts as the Overview (bugos_tasks_kit).
+    import bugos_tasks_kit as _kit  # noqa: E402
+    import bugos_tasks_perf as _tp  # noqa: E402
+    _pag = venster.paginas
+    _met_kop = ("opstarten", "details", "processes", "history", "users", "services")
+    _kader = [s for s in ("programmas", "prestaties") + _met_kop
+              if not (isinstance(_pag[s], tb.Pagina) and _pag[s].lay.contentsMargins().left() == _kit.PAGINA_MARGES[0]
+                      and _pag[s].lay.contentsMargins().top() == _kit.PAGINA_MARGES[1])]
+    _koppen = [s for s in _met_kop if not isinstance(getattr(_pag[s], "kop", None), _kit.SectionHeader)]
+    klopt(not _kader and not _koppen,
+          f"design kit: every page has the Overview's frame (margins {_kit.PAGINA_MARGES}) and opens with a section "
+          f"header, not a loose grey sentence (frame: {_kader}, header: {_koppen})")
+    _tabellen = {"details": venster.tabel, "processes": venster.boom, "history": venster.geschiedenis,
+                 "services": venster.diensten}
+    klopt(all(isinstance(x, _kit.TmTabel) and isinstance(x.itemDelegate(), _kit.TabelDelegate)
+              and isinstance(x.header(), _kit.TmKop) for x in _tabellen.values())
+          and venster.details_leeg is venster.tabel.leeg and venster.diensten_leeg is venster.diensten.leeg,
+          "design kit: every table is a TmTabel (rows like the Overview's, the sort arrow in the header's own room, "
+          "the empty state inside the list)")
+    klopt(venster.boom.delegate.meters == {2: "processor", 3: "geheugen", 4: "schijf"}
+          and venster.geschiedenis.delegate.meters == {1: "processor", 2: "schijf"}
+          and venster.diensten.isColumnHidden(1),
+          "design kit: Processor, Memory and Disk get the Overview's thin bars; Services shows the description under "
+          "the name")
+    venster.ga_naar("processes")
+    venster.nieuwe_meting(m)
+    app.processEvents()
+    _g0 = _bf.index(0, 0)
+    _ff_naam = next(_bf.index(j, 0, _g0) for j in range(_bf.rowCount(_g0))
+                    if _bf.index(j, 0, _g0).data(_tv.KEY_ROLE) == _ff_taak.sleutel)
+    klopt(_g0.data(_kit.KOP_ROLE) == 0 and _g0.data() == "Apps" and _g0.data(_kit.SUB_ROLE) == "3 programma's"
+          and venster.boom.isFirstColumnSpanned(0, _g0.parent())
+          and not (_bf.flags(_g0) & _QtA.ItemFlag.ItemIsSelectable)
+          and _ff_naam.data() == _ff_taak.naam and _ff_naam.data(_kit.SUB_ROLE) == "2 processen",
+          f"Processes: a group is a section header with a count ('{_g0.data()}', '{_g0.data(_kit.SUB_ROLE)}'), a "
+          f"program shows its number of processes under its name ('{_ff_naam.data(_kit.SUB_ROLE)}')")
+    klopt(len(venster.processen_totalen) == 4
+          and all(isinstance(k, _kit.StatCard) for k in venster.processen_totalen.values())
+          and venster.processen_totalen["processor"].waarde.text() != "–"
+          and venster.processen_pagina.kop.aantal.text().endswith("processen"),
+          "Processes: the four totals as the Overview's small cards, and the count next to the heading")
+    _echt_users = tb.bt.users
+    _twee = [bt.UserUsage(1000, "bugie", "Bugie", 40, 12.0, int(3e9), 1e6, True),
+             bt.UserUsage(1001, "gast", "", 3, 0.5, int(2e8), 0.0, False)]
+    tb.bt.users = lambda regels: list(_twee)
+    try:
+        venster.ga_naar("users")
+        venster.nieuwe_meting(m)
+        _rijen_u = dict(venster.gebruiker_rijen)
+        _twee.pop()
+        venster.nieuwe_meting(m)
+    finally:
+        tb.bt.users = _echt_users
+    klopt(len(_rijen_u) == 2 and list(venster.gebruiker_rijen) == [1000]
+          and all(isinstance(r, _kit.MetricRow) and r.meters is not None for r in _rijen_u.values())
+          and _rijen_u[1000].icoon.text() == "B" and _rijen_u[1000].meters.getallen[0].text() == "12%"
+          and isinstance(venster.gebruikers_kaart, _kit.TmKaart) and venster.gebruikers_model.rowCount() == 1,
+          "Users: each person as the Overview's row (letter tile, name, thin bars) in a card; someone who signs out "
+          "goes")
+    _perf = venster.perf
+    klopt(_perf.styleSheet() == "" and all(isinstance(p.held, _kit.HeroCard) for p in _perf.panelen.values())
+          and all(isinstance(x, _tp.PerfTile) and x.objectName() == "tegel" for x in _perf.tegels.values())
+          and _perf.tegels[_perf.gekozen].property("gekozen") == "true"
+          and isinstance(_perf.stapel, _tp.Stapel),
+          "Performance details: tiles on the left (the chosen one a card), each part in the Overview's big card, "
+          "no style sheet of its own")
+    klopt(all(isinstance(k, _kit.HeroCard) for k in (venster.kaart_processor, venster.kaart_geheugen,
+                                                      venster.kaart_schijf, venster.kaart_internet))
+          and isinstance(venster.over_kaart, _kit.TmKaart)
+          and all(isinstance(r, _kit.MetricRow) for r in venster.paginas["opstarten"].findChildren(tb.OpstartRij)),
+          "Performance and Startup (simple): the Overview's big cards, 'About this computer' as a card, the startup "
+          "programs as the Overview's rows")
+
     # Back to the simple view: the advanced pages go away, and that is remembered too.
     venster.geavanceerd.setChecked(False)
     app.processEvents()

@@ -1,12 +1,15 @@
-"""BugOS Task Manager: the Performance details (the advanced view), like Windows 11.
+"""BugOS Task Manager: the Performance details (the advanced view), in the look of the Overview.
 
-On the left a column of small tiles (processor, memory, every disk, every network adapter, every graphics card we can
-measure), each with a little graph; on the right the chosen one large: a 60-second graph, the numbers that change
-(utilisation, speed, read and write) and the facts that do not (cores, model, type of disk ...).
+On the left a column of tiles (processor, memory, every disk, every network adapter, every graphics card we can
+measure), each with its number and a small line in its meter colour; the chosen tile becomes a card, like a chosen
+program on the Overview. On the right the chosen part in the Overview's big card (HeroCard): its name with the device
+under it, the number of now big and thin, and a 60-second line along the bottom. Under it the numbers that change as
+small cards (StatCard) and the facts that do not (cores, model, type of disk ...) in one card.
 
-The graphs are drawn with QPainter, antialiased, straight on the widget: Qt draws them at the screen's device pixel
-ratio, so they stay sharp at 125 %, 150 % or 200 %. The thin grid lines are cosmetic one-device-pixel lines placed on
-the pixel grid. The line between two measurements is a smooth curve that never overshoots (no dips below zero).
+The graphs are drawn with the shared painter of the design kit (bugos_tasks_kit.teken_grafiek), antialiased,
+straight on the widget: Qt draws them at the screen's device pixel ratio, so they stay sharp at 125 %, 150 % or
+200 %. The quiet grid lines are cosmetic one-device-pixel lines placed on the pixel grid. The line between two
+measurements is a smooth curve that never overshoots (no dips below zero).
 
 Everything comes from the measurement dictionary of bugos_tasks.Meter.meet (keys cores, disks, nets, gpus, memory).
 """
@@ -18,12 +21,15 @@ import math
 import time
 
 import bugos_tasks as bt
-from bugos_tasks_ui import meter_kleur
-from bugos_ui import K, Knop, Schuif, label, px, schaal_css, t
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from bugos_tasks_kit import (
+    PAGINA_BREEDTE, PAGINA_MARGES, HeroCard, StatCard, TmKaart, knip_hoek, meter_kleur, tabel_cijfers,
+    teken_grafiek,
+)
+from bugos_ui import K, Knop, Schuif, label, px, t
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPainterPath
 from PySide6.QtWidgets import (
-    QFrame, QGridLayout, QHBoxLayout, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
+    QFrame, QGridLayout, QHBoxLayout, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 VENSTER_S = 60.0   # every graph shows the last 60 seconds
@@ -49,15 +55,8 @@ def nice_ceiling(waarde: float, minimum: float) -> float:
 
 
 def stijl() -> str:
-    return schaal_css(f"""
-QFrame#perftegel {{ background: transparent; border: 1px solid transparent; border-radius: 10px; }}
-QFrame#perftegel:hover {{ background: {K['knop']}; }}
-QFrame#perftegel[ring="true"] {{ border: 2px solid {K['accent']}; }}
-QFrame#perftegel[gekozen="true"] {{ background: {K['vlak']}; border: 1px solid {K['rand']}; }}
-QLabel#perftitel {{ font-size: 24px; font-weight: 600; letter-spacing: -0.3px; }}
-QLabel#perfgetal {{ font-size: 20px; font-weight: 400; }}
-QWidget#perfpaneel {{ background: transparent; }}
-""")
+    """Nothing of its own any more: the window's style sheet (the design kit) has the tiles and cards."""
+    return ""
 
 
 # ================================================================ the graph ===
@@ -71,8 +70,9 @@ def tile_rank(sleutel: str) -> int:
 
 
 class DetailGraph(QWidget):
-    """A graph of the last 60 seconds: one or two lines (the second dashed, like 'write' and 'send' in Windows), a
-    soft fill under the first, and a grid of 10 x 4. maximum None: the scale follows the values (in round steps)."""
+    """A graph of the last 60 seconds in the Overview's style: one or two lines (the second lighter and dashed, like
+    'write' and 'send'), a soft fill under the first and three quiet grid lines (none in a tile's small line).
+    maximum None: the scale follows the values (in round steps). hoek: round bottom corners along a card's edge."""
 
     schaal_veranderd = Signal(float)
 
@@ -83,9 +83,11 @@ class DetailGraph(QWidget):
         self.maximum = maximum
         self.minimum_schaal = minimum_schaal
         self.klein = klein                 # a tile's little graph: no grid, thinner line
+        self.hoek = 0
+        self.vlak = False                  # a small graph of its own (one logical processor): a soft tile under it
         self.schaal = maximum or minimum_schaal
         self.reeksen: list[collections.deque] = [collections.deque() for _ in range(lijnen)]
-        self.setMinimumHeight(px(36) if klein else px(140))
+        self.setMinimumHeight(px(30) if klein else px(140))
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
     def voeg_toe(self, *waarden: float, moment: float | None = None) -> None:
@@ -114,84 +116,72 @@ class DetailGraph(QWidget):
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        dpr = self.devicePixelRatioF() or 1.0
-
-        def pixel(v: float) -> float:
-            """On the middle of a device pixel: a one-pixel line stays one sharp pixel at every scale."""
-            return (math.floor(v * dpr) + 0.5) / dpr
-
-        kleur = self.kleur_()
-        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        if self.klein:
-            vlak, rand = QColor(kleur), QColor(kleur)
-            vlak.setAlphaF(0.05)
-            rand.setAlphaF(0.75)
-            p.fillRect(r, vlak)
-            p.setPen(QPen(rand, 0))
-            p.drawRect(QRectF(pixel(r.left()), pixel(r.top()), pixel(r.right()) - pixel(r.left()),
-                              pixel(r.bottom()) - pixel(r.top())))
+        knip_hoek(p, self, self.hoek)
+        r = QRectF(self.rect())
+        if self.vlak:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(K["knop"]))
+            p.drawRoundedRect(r, 8, 8)
+            pad = QPainterPath()
+            pad.addRoundedRect(r, 8, 8)
+            p.setClipPath(pad)
+            r = r.adjusted(0, 6, 0, 0)
+        elif not self.klein:
+            r = r.adjusted(0, 10, 0, 0)
         else:
-            vlak = QColor(kleur)
-            vlak.setAlphaF(0.025)
-            p.fillRect(r, vlak)
-            rooster = QPen(QColor(K["rand"]), 0)   # width 0: a cosmetic line of exactly one device pixel
-            p.setPen(rooster)
-            for i in range(1, 10):
-                x = pixel(r.left() + r.width() * i / 10)
-                p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()))
-            for i in range(1, 4):
-                y = pixel(r.top() + r.height() * i / 4)
-                p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y))
-            rand = QPen(kleur, 0)
-            p.setPen(rand)
-            p.drawRect(QRectF(pixel(r.left()), pixel(r.top()), pixel(r.right()) - pixel(r.left()),
-                              pixel(r.bottom()) - pixel(r.top())))
-        p.setClipRect(r)
+            r = r.adjusted(0, 4, 0, 0)
         nu = max((reeks[-1][0] for reeks in self.reeksen if reeks), default=time.monotonic())
         hoogste = self.maximum or self.schaal or 1.0
-        for nummer, reeks in enumerate(self.reeksen):
-            if len(reeks) < 2:
-                continue
-            punten = [QPointF(r.right() - (nu - moment) / VENSTER_S * r.width(),
-                              r.bottom() - min(waarde / hoogste, 1.0) * r.height()) for moment, waarde in reeks]
-            lijn = QPainterPath(punten[0])
-            for a, b in zip(punten, punten[1:]):
-                midden = (a.x() + b.x()) / 2   # control points at the same height: smooth, never past a value
-                lijn.cubicTo(QPointF(midden, a.y()), QPointF(midden, b.y()), b)
-            if nummer == 0:
-                vlak = QPainterPath(lijn)
-                vlak.lineTo(punten[-1].x(), r.bottom())
-                vlak.lineTo(punten[0].x(), r.bottom())
-                vlak.closeSubpath()
-                verloop = QLinearGradient(0, r.top(), 0, r.bottom())
-                boven, onder = QColor(kleur), QColor(kleur)
-                boven.setAlphaF(0.30 if self.klein else 0.22)
-                onder.setAlphaF(0.04)
-                verloop.setColorAt(0, boven)
-                verloop.setColorAt(1, onder)
-                p.fillPath(vlak, verloop)
-            pen = QPen(kleur, 1.4 if self.klein else 1.8)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            if nummer:
-                pen.setStyle(Qt.PenStyle.DashLine)
-            p.setPen(pen)
-            p.drawPath(lijn)
+        reeksen = [[(r.right() - (nu - moment) / VENSTER_S * r.width(),
+                     r.bottom() - min(waarde / hoogste, 1.0) * r.height()) for moment, waarde in reeks]
+                   for reeks in self.reeksen]
+        teken_grafiek(p, r, reeksen, self.kleur_(), rooster=0 if (self.klein or self.vlak) else 3,
+                      dik=1.6 if (self.klein or self.vlak) else 2.0)
+
+
+def stip_legenda(delen: list[tuple[str, QColor]]) -> QWidget:
+    """Round dots with plain words ('Read', 'Written'), like the dot of the Overview's sentence."""
+    w = QWidget()
+    lay = QHBoxLayout(w)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(px(6))
+    for i, (naam, kleur) in enumerate(delen):
+        if i:
+            lay.addSpacing(px(10))
+        stip = QWidget()
+        d = px(8)
+        stip.setFixedSize(d, d)
+        stip.setStyleSheet(f"background: rgba({kleur.red()},{kleur.green()},{kleur.blue()},{kleur.alphaF():.2f}); "
+                           f"border-radius: {d // 2}px;")
+        lay.addWidget(stip)
+        lay.addWidget(label(naam, "klein", wrap=False))
+    lay.addStretch(1)
+    return w
+
+
+def lichter(kleur: QColor, alfa: float) -> QColor:
+    c = QColor(kleur)
+    c.setAlphaF(alfa)
+    return c
 
 
 class CompositionBar(QWidget):
-    """The memory in parts, like Windows: in use, modified, standby (cache) and free, side by side."""
+    """The memory in parts, like Windows: in use, modified, standby (cache) and free, as one thin pill in shades of
+    the memory colour (the Overview's bars, a little thicker)."""
 
     DELEN = ("in_use", "modified", "standby", "free")
 
     def __init__(self):
         super().__init__()
         self.waarden = {d: 0 for d in self.DELEN}
-        self.setFixedHeight(px(30))
+        self.setFixedHeight(px(10))
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     def zet(self, samenstelling: dict) -> None:
-        self.waarden = {d: max(int(samenstelling.get(d, 0)), 0) for d in self.DELEN}
+        waarden = {d: max(int(samenstelling.get(d, 0)), 0) for d in self.DELEN}
+        if waarden == self.waarden:
+            return
+        self.waarden = waarden
         self.setToolTip("\n".join(f"{CompositionBar.naam(d)}: {bt.maat(self.waarden[d])}" for d in self.DELEN))
         self.update()
 
@@ -202,15 +192,19 @@ class CompositionBar(QWidget):
 
     @staticmethod
     def kleur(deel: str) -> QColor:
-        basis = meter_kleur("geheugen")
-        kleur = QColor(basis)
-        kleur.setAlphaF({"in_use": 0.85, "modified": 0.55, "standby": 0.25, "free": 0.0}[deel])
-        return kleur
+        if deel == "free":
+            return QColor(K["knop"])
+        return lichter(meter_kleur("geheugen"), {"in_use": 1.0, "modified": 0.6, "standby": 0.3}[deel])
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        r = QRectF(self.rect())
+        hoek = r.height() / 2
+        vorm = QPainterPath()
+        vorm.addRoundedRect(r, hoek, hoek)
+        p.setClipPath(vorm)
+        p.fillRect(r, QColor(K["knop"]))
         totaal = sum(self.waarden.values()) or 1
         x = r.left()
         for deel in self.DELEN:
@@ -218,18 +212,13 @@ class CompositionBar(QWidget):
             if breed > 0:
                 p.fillRect(QRectF(x, r.top(), breed, r.height()), self.kleur(deel))
                 x += breed
-                if deel != self.DELEN[-1]:
-                    p.setPen(QPen(meter_kleur("geheugen"), 0))
-                    p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()))
-        p.setPen(QPen(meter_kleur("geheugen"), 0))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawRect(r)
 
 
 # ================================================================ the tiles on the left ===
 
 class PerfTile(QFrame):
-    """One part in the left column: a little graph, the name and the number of now."""
+    """One part in the left column, like a row on the Overview: the name, the number of now (15 px semibold) and a
+    small line in the meter colour along the bottom. The chosen tile becomes a card."""
 
     gekozen = Signal(str)
 
@@ -237,26 +226,30 @@ class PerfTile(QFrame):
                  minimum_schaal: float = 1.0):
         super().__init__()
         self.sleutel = sleutel
-        self.setObjectName("perftegel")
+        self.setObjectName("tegel")
         self.setProperty("gekozen", "false")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAccessibleName(naam)
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(8, 6, 10, 6)
-        lay.setSpacing(10)
-        self.grafiek = DetailGraph(kleur, maximum, lijnen, minimum_schaal, klein=True)
-        self.grafiek.setFixedSize(px(64), px(42))
-        self.grafiek.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        lay.addWidget(self.grafiek)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
         tekst = QVBoxLayout()
-        tekst.setSpacing(0)
-        self.naam = label(naam, "kop3", wrap=False)
-        self.waarde = label("–", "klein", wrap=False)
+        tekst.setContentsMargins(16, 12, 16, 4)
+        tekst.setSpacing(1)
+        self.naam = label(naam, "klein", wrap=False)
+        self.waarde = label("–", "", wrap=False)
+        self.waarde.setObjectName("ringwaarde")
+        self.waarde.setFont(tabel_cijfers(self.waarde.font()))
         for w in (self.naam, self.waarde):
             w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             tekst.addWidget(w)
-        lay.addLayout(tekst, 1)
+        lay.addLayout(tekst)
+        self.grafiek = DetailGraph(kleur, maximum, lijnen, minimum_schaal, klein=True)
+        self.grafiek.hoek = 15
+        self.grafiek.setFixedHeight(px(30))
+        self.grafiek.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        lay.addWidget(self.grafiek)
 
     def kies(self, aan: bool) -> None:
         self.setProperty("gekozen", "true" if aan else "false")
@@ -276,94 +269,98 @@ class PerfTile(QFrame):
         super().keyPressEvent(e)
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(px(210), px(58))
+        return QSize(px(210), px(84))
 
 
 # ================================================================ the panels on the right ===
 
 class Panel(QWidget):
-    """The large view of one part: a title with the device name, graphs, numbers that change and fixed facts."""
+    """The large view of one part: the Overview's big card (name, device, the number of now and its line), the
+    numbers that change as small cards, and the fixed facts in one card."""
 
-    def __init__(self, titel: str):
+    def __init__(self, titel: str, grafiek: DetailGraph, eenheid_tekst: str = "", hoogte: int = 180):
         super().__init__()
         self.setObjectName("perfpaneel")
         self.lay = QVBoxLayout(self)
-        self.lay.setContentsMargins(4, 0, 4, 12)
-        self.lay.setSpacing(8)
-        kop = QHBoxLayout()
-        self.titel = label(titel, "", wrap=False)
-        self.titel.setObjectName("perftitel")
-        kop.addWidget(self.titel)
-        kop.addStretch(1)
-        self.apparaat = label("", "kop3", wrap=False)
-        self.apparaat.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        kop.addWidget(self.apparaat, 0, Qt.AlignmentFlag.AlignBottom)
-        self.lay.addLayout(kop)
+        self.lay.setContentsMargins(0, 0, 0, 0)
+        self.lay.setSpacing(16)
+        self.grafiek = grafiek
+        self.held = HeroCard(titel=titel, sub=" ", onderschrift=eenheid_tekst, grafiek=grafiek, hoogte=hoogte)
+        self.titel, self.apparaat = self.held.titel, self.held.sub
+        self.apparaat.setText("")
+        self.apparaat.show()
+        self.lay.addWidget(self.held)
+        # Under the card's heading: what the line shows (dots with plain words) and its scale, '60 seconds' on the right.
+        self.legenda = QHBoxLayout()
+        self.legenda.setSpacing(px(12))
+        self.legenda.addStretch(1)
+        self.schaal_label = label("", "klein", wrap=False)
+        self.legenda.addWidget(self.schaal_label)
+        self.held.midden.setContentsMargins(20, 10, 20, 0)
+        self.held.midden.addLayout(self.legenda)
         self.getallen = QGridLayout()
-        self.getallen.setHorizontalSpacing(px(28))
-        self.getallen.setVerticalSpacing(px(8))
+        self.getallen.setHorizontalSpacing(16)
+        self.getallen.setVerticalSpacing(16)
+        for k in range(3):
+            self.getallen.setColumnStretch(k, 1)
+        self.lay.addLayout(self.getallen)
+        self.feiten_kaart = TmKaart(marge=20, ruimte=10)
+        self.feiten_kaart.lay.addWidget(label(t("Over dit onderdeel", "About this part"), "kop3", wrap=False))
         self.feiten = QGridLayout()
         self.feiten.setHorizontalSpacing(px(16))
-        self.feiten.setVerticalSpacing(px(3))
-        self._getal: dict[str, object] = {}
+        self.feiten.setVerticalSpacing(px(4))
+        self.feiten.setColumnStretch(1, 1)
+        self.feiten.setColumnStretch(3, 1)
+        self.feiten_kaart.lay.addLayout(self.feiten)
+        self.feiten_kaart.hide()
+        self.lay.addWidget(self.feiten_kaart)
+        self.lay.addStretch(1)
+        self._getal: dict[str, StatCard] = {}
         self._feit: dict[str, object] = {}
+        self._schaal_tekst = ""
 
-    def graaf(self, grafiek: DetailGraph, links: str, rechts: str, stretch: int = 1) -> tuple:
-        """A graph with its labels: what it shows (top left), the scale (top right), '60 seconds' and '0' under it."""
-        boven = QHBoxLayout()
-        a = label(links, "klein", wrap=False)
-        b = label(rechts, "klein", wrap=False)
-        boven.addWidget(a)
-        boven.addStretch(1)
-        boven.addWidget(b)
-        self.lay.addLayout(boven)
-        self.lay.addWidget(grafiek, stretch)
-        onder = QHBoxLayout()
-        onder.addWidget(label(t("60 seconden", "60 seconds"), "klein", wrap=False))
-        onder.addStretch(1)
-        onder.addWidget(label("0", "klein", wrap=False))
-        self.lay.addLayout(onder)
-        return a, b
+    def zet_schaal(self, tekst: str) -> None:
+        """The scale of the line ('up to 2 MB/s'), always with the time it covers."""
+        self._schaal_tekst = tekst
+        tijd = t("laatste 60 seconden", "last 60 seconds")
+        self.schaal_label.setText(f"{tekst} · {tijd}" if tekst else tijd[:1].upper() + tijd[1:])
 
-    def onderaan(self) -> None:
-        """After the graphs: the numbers that change and the facts, side by side."""
-        rij = QHBoxLayout()
-        rij.setSpacing(px(36))
-        rij.setContentsMargins(0, px(8), 0, 0)
-        rij.addLayout(self.getallen)
-        rij.addLayout(self.feiten)
-        rij.addStretch(1)
-        self.lay.addLayout(rij)
+    def legenda_toe(self, delen: list[tuple[str, QColor]]) -> None:
+        self.legenda.insertWidget(0, stip_legenda(delen))
+
+    def tweede_kaart(self, titel: str, grafiek: DetailGraph, eenheid_tekst: str = "") -> HeroCard:
+        """A second graph (write speed, video memory): a smaller big card under the first."""
+        kaart = HeroCard(titel=titel, onderschrift=eenheid_tekst, grafiek=grafiek, hoogte=110)
+        kaart.midden.setContentsMargins(20, 10, 20, 0)
+        kaart.titel.setObjectName("")
+        kaart.titel.setProperty("rol", "kop3")
+        self.lay.insertWidget(self.lay.indexOf(self.held) + 1, kaart)
+        return kaart
 
     def getal(self, sleutel: str, naam: str, waarde: str) -> None:
-        """A number that changes (shown large), in a grid of two wide."""
+        """A number that changes, as a small card (a name over the value), three in a row."""
         if sleutel not in self._getal:
             n = len(self._getal)
-            vak = QVBoxLayout()
-            vak.setSpacing(0)
-            vak.addWidget(label(naam, "klein", wrap=False))
-            w = label("", "", wrap=False)
-            w.setObjectName("perfgetal")
-            w.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            vak.addWidget(w)
-            self.getallen.addLayout(vak, n // 2, n % 2)
-            self._getal[sleutel] = w
-        w = self._getal[sleutel]
-        if w.text() != waarde:
-            w.setText(waarde)
+            kaart = StatCard("", naam, ring=False)
+            kaart.waarde.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            self.getallen.addWidget(kaart, n // 3, n % 3)
+            self._getal[sleutel] = kaart
+        self._getal[sleutel].zet(waarde)
 
     def feit(self, sleutel: str, naam: str, waarde: str) -> None:
-        """A fact (small, name and value). Without a value it is left out."""
+        """A fact (small, name and value), two columns in the facts card. Without a value it is left out."""
         if not waarde and sleutel not in self._feit:
             return
         if sleutel not in self._feit:
             n = len(self._feit)
-            self.feiten.addWidget(label(naam, "klein", wrap=False), n, 0)
+            rij, kolom = n // 2, (n % 2) * 2
+            self.feiten.addWidget(label(naam, "klein", wrap=False), rij, kolom)
             w = label("", "klein", wrap=False)
             w.setProperty("sterk", True)
             w.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            self.feiten.addWidget(w, n, 1)
+            self.feiten.addWidget(w, rij, kolom + 1)
             self._feit[sleutel] = w
+            self.feiten_kaart.show()
         w = self._feit[sleutel]
         if w.text() != waarde:
             w.setText(waarde)
@@ -371,25 +368,23 @@ class Panel(QWidget):
 
 class CpuPanel(Panel):
     def __init__(self):
-        super().__init__(t("Processor", "CPU"))
+        super().__init__(t("Processor", "Processor"), DetailGraph("processor", 100.0), t("in gebruik", "in use"))
+        self.zet_schaal("")
         wissel = QHBoxLayout()
-        wissel.addStretch(1)
+        wissel.setSpacing(px(10))
         wissel.addWidget(label(t("Elke logische processor apart", "Each logical processor"), "klein", wrap=False))
         self.per_kern = Schuif(False)
         self.per_kern.setAccessibleName(t("Elke logische processor apart", "Each logical processor"))
         self.per_kern.toggled.connect(self.wissel_kernen)
         wissel.addWidget(self.per_kern)
-        self.lay.addLayout(wissel)
-        self.grafiek = DetailGraph("processor", 100.0)
-        self.graaf(self.grafiek, t("% gebruik", "% Utilization"), "100%")
+        self.legenda.insertLayout(0, wissel)
         self.kernen_vak = QWidget()
         self.kernen_rooster = QGridLayout(self.kernen_vak)
-        self.kernen_rooster.setContentsMargins(0, 0, 0, 0)
-        self.kernen_rooster.setSpacing(px(4))
+        self.kernen_rooster.setContentsMargins(20, 4, 20, 20)
+        self.kernen_rooster.setSpacing(px(6))
         self.kernen_vak.hide()
-        self.lay.insertWidget(self.lay.indexOf(self.grafiek) + 1, self.kernen_vak, 1)
+        self.held.lay.addWidget(self.kernen_vak, 1)
         self.kern_grafieken: list[DetailGraph] = []
-        self.onderaan()
 
     def wissel_kernen(self, aan: bool) -> None:
         """One graph for the whole processor, or a small one per logical processor (like Windows)."""
@@ -406,6 +401,7 @@ class CpuPanel(Panel):
             kolommen = max(1, math.ceil(math.sqrt(len(waarden) * 1.5)))
             for i in range(len(waarden)):
                 g = DetailGraph("processor", 100.0)
+                g.vlak = True
                 g.setMinimumHeight(px(48))
                 g.setToolTip(t(f"Logische processor {i}", f"Logical processor {i}"))
                 self.kernen_rooster.addWidget(g, i // kolommen, i % kolommen)
@@ -416,40 +412,36 @@ class CpuPanel(Panel):
 
 class MemoryPanel(Panel):
     def __init__(self):
-        super().__init__(t("Geheugen", "Memory"))
-        self.grafiek = DetailGraph("geheugen", 1.0)
-        _a, self.schaal_label = self.graaf(self.grafiek, t("Geheugen in gebruik", "Memory usage"), "")
-        self.lay.addWidget(label(t("Samenstelling van het geheugen", "Memory composition"), "klein", wrap=False))
+        super().__init__(t("Geheugen", "Memory"), DetailGraph("geheugen", 1.0), t("in gebruik", "in use"))
+        self.zet_schaal("")
+        kaart = TmKaart(marge=20, ruimte=10)
+        kaart.lay.addWidget(label(t("Samenstelling van het geheugen", "Memory composition"), "kop3", wrap=False))
         self.balk = CompositionBar()
-        self.lay.addWidget(self.balk)
-        legenda = QHBoxLayout()
-        legenda.setSpacing(px(14))
-        for deel in CompositionBar.DELEN:
-            stip = QWidget()
-            stip.setFixedSize(px(10), px(10))
-            kleur = CompositionBar.kleur(deel)
-            rand = meter_kleur("geheugen").name()
-            stip.setStyleSheet(f"background: rgba({kleur.red()},{kleur.green()},{kleur.blue()},{kleur.alphaF():.2f});"
-                               f" border: 1px solid {rand}; border-radius: 2px;")
-            legenda.addWidget(stip)
-            legenda.addWidget(label(CompositionBar.naam(deel), "klein", wrap=False))
-        legenda.addStretch(1)
-        self.lay.addLayout(legenda)
-        self.onderaan()
+        kaart.lay.addWidget(self.balk)
+        legenda = stip_legenda([(CompositionBar.naam(d), CompositionBar.kleur(d)) for d in CompositionBar.DELEN])
+        kaart.lay.addWidget(legenda)
+        self.lay.insertWidget(self.lay.indexOf(self.held) + 1, kaart)
 
 
 class DiskPanel(Panel):
     def __init__(self, nummer: int, apparaat: bt.DiskDevice, systeem: bool):
-        super().__init__(t(f"Schijf {nummer}", f"Disk {nummer}") + f" ({apparaat.name})")
-        self.apparaat.setText(apparaat.model)
         self.bezig = DetailGraph("schijf", 100.0)
-        self.graaf(self.bezig, t("Actieve tijd", "Active time"), "100%")
+        super().__init__(t(f"Schijf {nummer}", f"Disk {nummer}") + f" ({apparaat.name})", self.bezig,
+                         t("actieve tijd", "active time"))
+        self.apparaat.setText(apparaat.model)
+        self.zet_schaal("")
         self.snelheid = DetailGraph("schijf", None, lijnen=2, minimum_schaal=100e3)
-        _a, self.schaal_label = self.graaf(self.snelheid, t("Overdrachtssnelheid (lezen — schrijven - -)",
-                                                            "Transfer rate (read — write - -)"), "")
-        self.snelheid.schaal_veranderd.connect(lambda s: self.schaal_label.setText(per_second(s)))
-        self.schaal_label.setText(per_second(self.snelheid.schaal))
-        self.onderaan()
+        self.snelheid_kaart = self.tweede_kaart(t("Lezen en schrijven", "Reading and writing"), self.snelheid,
+                                                t("gelezen", "read"))
+        kleur = meter_kleur("schijf")
+        rij = QHBoxLayout()
+        rij.addWidget(stip_legenda([(t("Lezen", "Read"), kleur), (t("Schrijven", "Write"), lichter(kleur, 0.6))]))
+        rij.addStretch(1)
+        self.schaal_label = label("", "klein", wrap=False)
+        rij.addWidget(self.schaal_label)
+        self.snelheid_kaart.midden.addLayout(rij)
+        self.snelheid.schaal_veranderd.connect(lambda s: self.schaal_label.setText(self._tot(s)))
+        self.schaal_label.setText(self._tot(self.snelheid.schaal))
         soort = {"nvme": "SSD (NVMe)", "ssd": "SSD", "hdd": t("Harde schijf (HDD)", "Hard disk (HDD)"), "usb": "USB",
                  "mmc": "eMMC"}.get(apparaat.kind, "")
         self.feit("capaciteit", t("Capaciteit", "Capacity"), bt.maat(apparaat.size) if apparaat.size else "")
@@ -457,68 +449,119 @@ class DiskPanel(Panel):
         self.feit("model", t("Model", "Model"), apparaat.model)
         self.feit("systeem", t("Systeemschijf", "System disk"), t("Ja", "Yes") if systeem else t("Nee", "No"))
 
+    @staticmethod
+    def _tot(schaal: float) -> str:
+        return t(f"tot {per_second(schaal)} · laatste 60 seconden", f"up to {per_second(schaal)} · last 60 seconds")
+
 
 class NetPanel(Panel):
     def __init__(self, naam: str, wifi: bool):
-        super().__init__(t("Wifi", "Wi-Fi") if wifi else "Ethernet")
+        super().__init__(t("Wifi", "Wi-Fi") if wifi else "Ethernet",
+                         DetailGraph("internet", None, lijnen=2, minimum_schaal=100e3), t("ontvangen", "received"))
         self.apparaat.setText(naam)
-        self.grafiek = DetailGraph("internet", None, lijnen=2, minimum_schaal=100e3)
-        _a, self.schaal_label = self.graaf(self.grafiek, t("Doorvoer (ontvangen — verzenden - -)",
-                                                           "Throughput (receive — send - -)"), "")
-        self.grafiek.schaal_veranderd.connect(lambda s: self.schaal_label.setText(per_second(s)))
-        self.schaal_label.setText(per_second(self.grafiek.schaal))
-        self.onderaan()
+        kleur = meter_kleur("internet")
+        self.legenda_toe([(t("Ontvangen", "Received"), kleur), (t("Verzonden", "Sent"), lichter(kleur, 0.6))])
+        self.grafiek.schaal_veranderd.connect(lambda s: self.zet_schaal(t(f"tot {per_second(s)}",
+                                                                          f"up to {per_second(s)}")))
+        self.zet_schaal(t(f"tot {per_second(self.grafiek.schaal)}", f"up to {per_second(self.grafiek.schaal)}"))
         self.feit("adapter", t("Adapter", "Adapter name"), naam)
         self.feit("soort", t("Verbinding", "Connection type"), t("Wifi", "Wi-Fi") if wifi else "Ethernet")
 
 
 class GpuPanel(Panel):
     def __init__(self, nummer: int, naam: str):
-        super().__init__(t(f"Videokaart {nummer}", f"GPU {nummer}"))
+        super().__init__(t(f"Videokaart {nummer}", f"Graphics card {nummer}"), DetailGraph("videokaart", 100.0),
+                         t("bezig", "busy"))
         self.apparaat.setText(naam)
-        self.grafiek = DetailGraph("videokaart", 100.0)
-        self.graaf(self.grafiek, t("% gebruik", "% Utilization"), "100%")
+        self.zet_schaal("")
         self.geheugen = DetailGraph("videokaart", 1.0)
-        _a, self.schaal_label = self.graaf(self.geheugen, t("Eigen videogeheugen", "Dedicated GPU memory"), "")
-        self.onderaan()
+        self.geheugen_kaart = self.tweede_kaart(t("Eigen videogeheugen", "Dedicated video memory"), self.geheugen,
+                                                t("in gebruik", "in use"))
+        self.schaal_label = label(t("Laatste 60 seconden", "Last 60 seconds"), "klein", wrap=False)
+        rij = QHBoxLayout()
+        rij.addStretch(1)
+        rij.addWidget(self.schaal_label)
+        self.geheugen_kaart.midden.addLayout(rij)
 
 
 # ================================================================ the whole view ===
 
-class PerformanceView(QWidget):
-    """The Performance details: the column of tiles on the left, the chosen panel on the right."""
+class Stapel(QWidget):
+    """The panels on top of each other, one shown. Not a QStackedWidget: that is as tall as its tallest panel (also
+    for the height a width needs), so the processor got a scroll bar because the disk has two graphs."""
 
     def __init__(self):
         super().__init__()
         self.setObjectName("pagina")
-        self.setStyleSheet(stijl())
-        hoofd = QVBoxLayout(self)
-        hoofd.setContentsMargins(px(20), px(10), px(20), px(14))
+        self.lay = QVBoxLayout(self)
+        self.lay.setContentsMargins(0, 0, 0, 0)
+        self.huidig: QWidget | None = None
+
+    def addWidget(self, w: QWidget) -> None:  # noqa: N802
+        w.setVisible(self.huidig is None)
+        if self.huidig is None:
+            self.huidig = w
+        self.lay.addWidget(w)
+
+    def setCurrentWidget(self, w: QWidget) -> None:  # noqa: N802
+        for i in range(self.lay.count()):
+            ander = self.lay.itemAt(i).widget()
+            if ander is not None and ander is not w:
+                ander.hide()
+        w.show()
+        self.huidig = w
+
+    def currentWidget(self) -> QWidget | None:  # noqa: N802
+        return self.huidig
+
+
+class PerformanceView(QWidget):
+    """The Performance details: the column of tiles on the left, the chosen part's cards on the right, with the
+    margins and the greatest width of the Overview."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("pagina")
+        buiten = QHBoxLayout(self)
+        buiten.setContentsMargins(0, 0, 0, 0)
+        midden = QWidget()
+        midden.setMaximumWidth(PAGINA_BREEDTE)   # like the Overview (a Pagina): left, at most this wide
+        buiten.addWidget(midden, 1)
+        buiten.addStretch(0)
+        hoofd = QVBoxLayout(midden)
+        links_m, boven_m, rechts_m, onder_m = PAGINA_MARGES
+        hoofd.setContentsMargins(links_m, boven_m, rechts_m, 0)
         hoofd.setSpacing(px(8))
         # Back to the simple cards (only shown in the simple view; the window decides).
         self.terug = Knop(t("Terug naar het overzicht", "Back to the overview"), "stil", "lijn:terug")
         hoofd.addWidget(self.terug, 0, Qt.AlignmentFlag.AlignLeft)
         rij = QHBoxLayout()
-        rij.setSpacing(px(16))
+        rij.setSpacing(px(20))
         hoofd.addLayout(rij, 1)
         self.links = QWidget()
         self.links.setObjectName("pagina")
         self.tegels_lay = QVBoxLayout(self.links)
-        self.tegels_lay.setContentsMargins(0, 0, 0, 0)
-        self.tegels_lay.setSpacing(px(2))
+        self.tegels_lay.setContentsMargins(0, 0, 0, onder_m)
+        self.tegels_lay.setSpacing(px(4))
         self.tegels_lay.addStretch(1)
         links_rol = QScrollArea()
         links_rol.setWidget(self.links)
         links_rol.setWidgetResizable(True)
         links_rol.setFrameShape(QFrame.Shape.NoFrame)
         links_rol.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        links_rol.setFixedWidth(px(224))
+        links_rol.setFixedWidth(px(232))
         rij.addWidget(links_rol)
-        self.stapel = QStackedWidget()
+        self.stapel = Stapel()
+        rechts = QWidget()
+        rechts.setObjectName("pagina")
+        rechts_lay = QVBoxLayout(rechts)
+        rechts_lay.setContentsMargins(0, 0, 0, onder_m)
+        rechts_lay.addWidget(self.stapel)
         rechts_rol = QScrollArea()
-        rechts_rol.setWidget(self.stapel)
+        rechts_rol.setWidget(rechts)
         rechts_rol.setWidgetResizable(True)
         rechts_rol.setFrameShape(QFrame.Shape.NoFrame)
+        rechts_rol.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         rij.addWidget(rechts_rol, 1)
         self.tegels: dict[str, PerfTile] = {}
         self.panelen: dict[str, Panel] = {}
@@ -526,7 +569,7 @@ class PerformanceView(QWidget):
         self.hw = None   # bugos_hardware.Hardware (set by the window)
         self.systeem_schijf = ""
         self.cpu = CpuPanel()
-        self.voeg_toe("cpu", t("Processor", "CPU"), "processor", self.cpu)
+        self.voeg_toe("cpu", t("Processor", "Processor"), "processor", self.cpu)
         self.geheugen = MemoryPanel()
         self.voeg_toe("memory", t("Geheugen", "Memory"), "geheugen", self.geheugen, maximum=1.0)
         self.kies("cpu")
@@ -583,6 +626,7 @@ class PerformanceView(QWidget):
         self.tegels["cpu"].grafiek.voeg_toe(procent, moment=nu)
         snelheid = extra.get("speed", "")
         self.tegels["cpu"].waarde.setText(" · ".join(x for x in (percent(procent), snelheid) if x))
+        self.cpu.held.zet_getal(percent(procent), " · ".join(x for x in (t("in gebruik", "in use"), snelheid) if x))
         if m.get("cores"):
             self.cpu.zet_kernen(m["cores"], nu)
         cpu = getattr(self.hw, "cpu", None)
@@ -612,11 +656,12 @@ class PerformanceView(QWidget):
         if totaal:
             self.geheugen.grafiek.maximum = float(totaal)
             self.tegels["memory"].grafiek.maximum = float(totaal)
-            self.geheugen.schaal_label.setText(bt.maat(totaal))
         self.geheugen.grafiek.voeg_toe(gebruikt, moment=nu)
         self.tegels["memory"].grafiek.voeg_toe(gebruikt, moment=nu)
         deel = gebruikt / totaal * 100 if totaal else 0
-        self.tegels["memory"].waarde.setText(f"{bt.maat(gebruikt)} / {bt.maat(totaal)} ({deel:.0f}%)")
+        self.tegels["memory"].waarde.setText(f"{bt.maat(gebruikt)} · {deel:.0f}%")
+        self.geheugen.held.zet_getal(bt.maat(gebruikt), t(f"van {bt.maat(totaal)} in gebruik",
+                                                          f"of {bt.maat(totaal)} in use") if totaal else "")
         self.geheugen.apparaat.setText(bt.maat(totaal) if totaal else "")
         if g:
             self.geheugen.balk.zet(g)
@@ -662,6 +707,10 @@ class PerformanceView(QWidget):
             tegel = self.tegels[sleutel]
             tegel.grafiek.voeg_toe(s.get("active", 0.0), moment=nu)
             tegel.waarde.setText(f"{percent(s.get('active', 0.0))}")
+            paneel.held.zet_getal(percent(s.get("active", 0.0)))
+            paneel.snelheid_kaart.zet_getal(per_second(s.get("read", 0.0)),
+                                            t(f"gelezen · {per_second(s.get('write', 0.0))} geschreven",
+                                              f"read · {per_second(s.get('write', 0.0))} written"))
             paneel.getal("actief", t("Actieve tijd", "Active time"), percent(s.get("active", 0.0)))
             paneel.getal("lezen", t("Leessnelheid", "Read speed"), per_second(s.get("read", 0.0)))
             paneel.getal("schrijven", t("Schrijfsnelheid", "Write speed"), per_second(s.get("write", 0.0)))
@@ -682,6 +731,9 @@ class PerformanceView(QWidget):
             paneel.grafiek.voeg_toe(a.get("rx", 0.0), a.get("tx", 0.0), moment=nu)
             tegel.grafiek.voeg_toe(a.get("rx", 0.0), a.get("tx", 0.0), moment=nu)
             tegel.waarde.setText(f"↓ {per_second(a.get('rx', 0.0))}  ↑ {per_second(a.get('tx', 0.0))}")
+            paneel.held.zet_getal(per_second(a.get("rx", 0.0)),
+                                  t(f"ontvangen · {per_second(a.get('tx', 0.0))} verzonden",
+                                    f"received · {per_second(a.get('tx', 0.0))} sent"))
             paneel.getal("ontvangen", t("Ontvangen", "Receive"), per_second(a.get("rx", 0.0)))
             paneel.getal("verzonden", t("Verzonden", "Send"), per_second(a.get("tx", 0.0)))
             if naam == extra.get("ipv4_adapter"):
@@ -700,16 +752,20 @@ class PerformanceView(QWidget):
                     naam, stuur = naam or kaart.full_name, kaart.driver
             if sleutel not in self.panelen:
                 paneel = GpuPanel(nummer, naam)
-                tegel = self.voeg_toe(sleutel, t(f"Videokaart {nummer}", f"GPU {nummer}"), "videokaart", paneel)
+                tegel = self.voeg_toe(sleutel, t(f"Videokaart {nummer}", f"Graphics card {nummer}"), "videokaart",
+                                      paneel)
                 tegel.setToolTip(naam)
             paneel, tegel = self.panelen[sleutel], self.tegels[sleutel]
             paneel.grafiek.voeg_toe(g.busy or 0.0, moment=nu)
             tegel.grafiek.voeg_toe(g.busy or 0.0, moment=nu)
             if g.vram_total:
                 paneel.geheugen.maximum = float(g.vram_total)
-                paneel.schaal_label.setText(bt.maat(g.vram_total))
             paneel.geheugen.voeg_toe(g.vram_used, moment=nu)
             tegel.waarde.setText(percent(g.busy))
+            paneel.held.zet_getal(percent(g.busy))
+            paneel.geheugen_kaart.zet_getal(bt.maat(g.vram_used),
+                                            t(f"van {bt.maat(g.vram_total)}", f"of {bt.maat(g.vram_total)}")
+                                            if g.vram_total else "")
             paneel.getal("gebruik", t("Gebruik", "Utilization"), percent(g.busy))
             paneel.getal("geheugen", t("Eigen videogeheugen", "Dedicated GPU memory"),
                          f"{bt.maat(g.vram_used)} / {bt.maat(g.vram_total)}" if g.vram_total else "–")

@@ -38,10 +38,11 @@ from bugos_tasks_ui import (  # noqa: E402
     DETAILS_ADVANCED, DETAILS_BASIS, GESCHIEDENIS, REGEL_ROL, TUSSENPOOS_MS, Klusdraad, Meetdraad, MeetKaart,
     OpstartRij, Plooi, HeldKaart, ProcesFilter, ProcesModel, ProcesTabel, RingKaart, Status, TOTAAL, TaakRij, stijl,
 )
+from bugos_tasks_kit import ListToolbar, SectionHeader, TmKaart, tm_pagina  # noqa: E402
 from bugos_tasks_perf import PerformanceView  # noqa: E402
 from bugos_tasks_views import AdvancedPages  # noqa: E402
 from bugos_ui import (  # noqa: E402
-    ActieBalk, Kaart, Knop, Pagina, Schuif, Venster, Zoekveld, label, lijn, maak_app, px, sectie, t,
+    ActieBalk, Knop, Pagina, Schuif, Venster, label, maak_app, px, t,
     uitvoeren, vraag_ja,
 )
 from PySide6.QtCore import QEvent, Qt, QTimer  # noqa: E402
@@ -296,8 +297,7 @@ class Taakbeheer(AdvancedPages, Venster):
     def maak_programmas(self) -> Pagina:
         """The overview: one sentence on how it is going with the processor line under it, four rings, and the
         open programs with bars (step 9 design)."""
-        p = Pagina(breedte=1400)
-        p.lay.setContentsMargins(28, 12, 28, 24)
+        p = tm_pagina()
         self.programmas = p
         boven = QHBoxLayout()
         boven.setSpacing(16)
@@ -320,17 +320,11 @@ class Taakbeheer(AdvancedPages, Venster):
         # Short names for the four numbers (older code and tests still read 'kort').
         self.kort = {"processor": self.held.procent, "geheugen": self.ringen["geheugen"].waarde,
                      "schijf": self.ringen["videokaart"].waarde, "internet": self.ringen["internet"].waarde}
-        kop = QHBoxLayout()
-        kop.setContentsMargins(2, 10, 2, 0)
-        kop.setSpacing(10)
-        kop.addWidget(label(t("Open programma's", "Open programs"), "kop3", wrap=False))
-        self.aantal_apps = label("", "klein", wrap=False)
-        kop.addWidget(self.aantal_apps)
-        kop.addStretch(1)
         self.achter_knop = Knop(t("Achtergrond tonen", "Show background"), "stil")
         self.achter_knop.clicked.connect(self.wissel_achtergrond)
-        kop.addWidget(self.achter_knop)
-        p.lay.addLayout(kop)
+        kop = SectionHeader(t("Open programma's", "Open programs"), actie=self.achter_knop)
+        self.aantal_apps = kop.aantal
+        p.lay.addWidget(kop)
         self.apps_vak = QWidget()
         self.apps_lay = QVBoxLayout(self.apps_vak)
         self.apps_lay.setContentsMargins(0, 0, 0, 0)
@@ -339,7 +333,9 @@ class Taakbeheer(AdvancedPages, Venster):
         self.geen_apps.setContentsMargins(14, 10, 14, 10)
         self.apps_lay.addWidget(self.geen_apps)
         p.lay.addWidget(self.apps_vak)
-        self.achter_kop = sectie(t("Achtergrond (voor gevorderden)", "Background (advanced)"))
+        self.achter_kop = SectionHeader(t("Achtergrond", "Background"),
+                                        sub=t("Voor gevorderden: wat zonder venster draait, de drukste eerst.",
+                                              "For advanced users: what runs without a window, the busiest first."))
         self.achter_kop.hide()
         p.lay.addWidget(self.achter_kop)
         self.achter_kaart = QWidget()
@@ -352,19 +348,22 @@ class Taakbeheer(AdvancedPages, Venster):
         return p
 
     def maak_prestaties(self) -> Pagina:
-        p = Pagina(breedte=1400)
-        p.lay.setContentsMargins(28, 12, 28, 24)
-        self.status_regel(p)
-        self.kaart_processor = MeetKaart(t("Processor", "Processor"))
-        self.kaart_geheugen = MeetKaart(t("Geheugen", "Memory"))
-        self.kaart_schijf = MeetKaart(t("Schijf", "Disk"), None)
-        self.kaart_internet = MeetKaart(t("Internet", "Internet"), None)
-        self.kaart_video = MeetKaart(t("Videokaart", "Graphics card"))
+        """Performance (simple): 'Right now' with the sentence of the Overview, the parts as the Overview's big card
+        (a click opens the large view), and 'About this computer' in one card under them."""
+        p = tm_pagina()
+        nu = SectionHeader(t("Nu", "Right now"), boven=4)
+        status = Status()
+        self.statussen.append(status)
+        nu.layout().addWidget(status)
+        p.lay.addWidget(nu)
+        self.kaart_processor = MeetKaart(t("Processor", "Processor"), soort="processor")
+        self.kaart_geheugen = MeetKaart(t("Geheugen", "Memory"), soort="geheugen")
+        self.kaart_schijf = MeetKaart(t("Schijf", "Disk"), None, soort="schijf")
+        self.kaart_internet = MeetKaart(t("Internet", "Internet"), None, soort="internet")
+        self.kaart_video = MeetKaart(t("Videokaart", "Graphics card"), soort="videokaart")
         self.kaart_video.hide()
         # What is in this computer: read once (it does not change while the computer runs), see bugos_hardware.
         self.hw = bh.hardware()
-        p.lay.addWidget(self.maak_over())
-        p.lay.addSpacing(6)
         self.kaart_processor.zet_apparaat(self.hw.cpu.name)
         schijf = self.hw.disk
         self.kaart_schijf.zet_apparaat(schijf.model)
@@ -372,8 +371,9 @@ class Taakbeheer(AdvancedPages, Venster):
             self.kaart_video.zet_apparaat(self.hw.gpus[0].full_name)
         # Drie kaarten op een rij; past dat niet (150 %, grote letters), dan twee (R13).
         self.meet_plooi = Plooi([self.kaart_processor, self.kaart_geheugen, self.kaart_schijf, self.kaart_internet,
-                                 self.kaart_video], 3)
+                                 self.kaart_video], 3, ruimte=16)
         p.lay.addWidget(self.meet_plooi)
+        p.lay.addWidget(self.maak_over())
         p.klaar()
         return p
 
@@ -394,17 +394,20 @@ class Taakbeheer(AdvancedPages, Venster):
             (t("Systeem", "System"), hw.version),
         ]
 
-    def maak_over(self) -> Kaart:
-        """'About this computer': the model and the parts in one card, with Copy (handy when someone helps you)."""
-        kaart = Kaart(marge=22, ruimte=8)
-        kop = QHBoxLayout()
-        kop.addWidget(label(self.hw.model or t("Deze computer", "This computer"), "kop3"), 1)
+    def maak_over(self) -> QWidget:
+        """'About this computer': a section header with Copy (handy when someone helps you), and the model and the
+        parts in one card."""
+        vak = QWidget()
+        lay = QVBoxLayout(vak)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(12)
         kopieer = Knop(t("Kopiëren", "Copy"), "rand")
         kopieer.setToolTip(t("De gegevens van deze computer kopiëren, om te plakken als iemand je helpt",
                              "Copy the details of this computer, to paste when someone helps you"))
         kopieer.clicked.connect(self.kopieer_specs)
-        kop.addWidget(kopieer, 0, Qt.AlignmentFlag.AlignTop)
-        kaart.lay.addLayout(kop)
+        lay.addWidget(SectionHeader(t("Over deze computer", "About this computer"), actie=kopieer))
+        kaart = TmKaart(marge=20, ruimte=10)
+        kaart.lay.addWidget(label(self.hw.model or t("Deze computer", "This computer"), "kop3"))
         rooster = QGridLayout()
         rooster.setHorizontalSpacing(20)
         rooster.setVerticalSpacing(4)
@@ -416,8 +419,9 @@ class Taakbeheer(AdvancedPages, Venster):
             rechts.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             rooster.addWidget(rechts, i, 1)
         kaart.lay.addLayout(rooster)
+        lay.addWidget(kaart)
         self.over_kaart = kaart
-        return kaart
+        return vak
 
     def kopieer_specs(self) -> None:
         regels = [self.hw.model] if self.hw.model else []
@@ -425,10 +429,17 @@ class Taakbeheer(AdvancedPages, Venster):
         QApplication.clipboard().setText("\n".join(regels))
 
     def vul_gegevens(self, m: dict) -> None:
-        """The facts under the graphs, like Windows. Speed, up time and free memory change, so on every measurement."""
+        """The facts under the graphs, like Windows. Speed, up time and free memory change, so on every measurement.
+        When a card gets other lines (a fact that was not known before), the cards are laid out again: otherwise a
+        taller card overlapped the next row."""
+        if any(self._vul_gegevens(m)):
+            self.meet_plooi.herschik()
+
+    def _vul_gegevens(self, m: dict) -> list[bool]:
+        nieuw = []
         cpu = self.hw.cpu
         speed = bh.cpu_speed_mhz()
-        self.kaart_processor.zet_gegevens([
+        nieuw += [self.kaart_processor.zet_gegevens([
             (t("Snelheid", "Speed"), bh.ghz(speed) if speed else ""),
             (t("Basissnelheid", "Base speed"), bh.ghz(cpu.base_mhz) if cpu.base_mhz else ""),
             (t("Hoogste snelheid", "Maximum speed"), bh.ghz(cpu.max_mhz) if cpu.max_mhz else ""),
@@ -439,16 +450,16 @@ class Taakbeheer(AdvancedPages, Venster):
             (t("Virtualisatie", "Virtualization"), t("Aan", "On") if cpu.virtualization else t("Uit", "Off")),
             (t("Processen", "Processes"), str(len(m.get("processen", []))) if m.get("processen") else ""),
             (t("Actief sinds", "Up time"), bh.uptime_text(bh.uptime_seconds())),
-        ])
+        ])]
         mem = bh.memory_info()
-        self.kaart_geheugen.zet_gegevens([
+        nieuw += [self.kaart_geheugen.zet_gegevens([
             (t("Beschikbaar", "Available"), bt.maat(mem["available"])),
             (t("In cache", "Cached"), bt.maat(mem["cached"])),
             (t("Wisselgeheugen", "Swap"), t(f"{bt.maat(mem['swap_total'] - mem['swap_free'])} van {bt.maat(mem['swap_total'])}",
                                             f"{bt.maat(mem['swap_total'] - mem['swap_free'])} of {bt.maat(mem['swap_total'])}")
              if mem["swap_total"] else ""),
             (t("Totaal", "Total"), bt.maat(mem["total"])),
-        ])
+        ])]
         schijf = self.hw.disk
         try:
             vrij = shutil.disk_usage(Path.home()).free
@@ -456,64 +467,59 @@ class Taakbeheer(AdvancedPages, Venster):
             vrij = 0
         if bh._sample():   # the sample computer: free space that fits its own disk
             vrij = schijf.size * 41 // 100
-        self.kaart_schijf.zet_gegevens([
+        nieuw += [self.kaart_schijf.zet_gegevens([
             (t("Soort", "Type"), {"nvme": "SSD (NVMe)", "ssd": "SSD", "hdd": t("Harde schijf", "Hard disk"),
                                   "usb": "USB", "mmc": "eMMC"}.get(schijf.kind, "")),
             (t("Capaciteit", "Capacity"), bt.maat(schijf.size) if schijf.size else ""),
             (t("Vrij", "Free"), bt.maat(vrij) if vrij else ""),
-        ])
+        ])]
         net = bh.network_info()
         self.kaart_internet.zet_apparaat(t("Wifi", "Wi-Fi") if net.wireless else ("Ethernet" if net.adapter else ""))
-        self.kaart_internet.zet_gegevens([
+        nieuw += [self.kaart_internet.zet_gegevens([
             (t("Adapter", "Adapter"), net.adapter),
             (t("IPv4-adres", "IPv4 address"), net.ipv4),
-        ])
+        ])]
         if self.hw.gpus and not self.kaart_video.isHidden():
             g = self.hw.gpus[0]
             import bugos_drivers   # noqa: PLC0415
             versie = bugos_drivers.nvidia_version() if g.driver == "nvidia" else ""
-            self.kaart_video.zet_gegevens([
+            nieuw += [self.kaart_video.zet_gegevens([
                 (t("Stuurprogramma", "Driver"), " ".join(x for x in (g.driver, versie) if x)),
                 (t("Videogeheugen", "Video memory"), bt.maat(g.memory) if g.memory else ""),
-            ])
+            ])]
+        return nieuw
 
     def maak_opstarten(self) -> Pagina:
-        p = Pagina("",
-                   t("Deze programma's starten vanzelf als je inlogt. Zet uit wat je niet elke dag nodig hebt: "
-                     "dan is je computer sneller klaar.",
-                     "These programs start by themselves when you log in. Turn off what you do not need every day: "
-                     "then your computer is ready sooner."), breedte=900)
-        p.lay.setContentsMargins(28, 16, 28, 24)
+        p = tm_pagina(t("Start mee als je inlogt", "Starts when you log in"), "",
+                      t("Deze programma's starten vanzelf als je inlogt. Zet uit wat je niet elke dag nodig hebt: "
+                        "dan is je computer sneller klaar.",
+                        "These programs start by themselves when you log in. Turn off what you do not need every "
+                        "day: then your computer is ready sooner."))
         self.opstart_pagina = p
-        self.opstart_kaart = p.kaart()
+        # The rows like the open programs on the Overview: on the page itself, no card around them, no lines between.
+        self.opstart_kaart = QWidget()
+        self.opstart_kaart.lay = QVBoxLayout(self.opstart_kaart)
+        self.opstart_kaart.lay.setContentsMargins(0, 0, 0, 0)
+        self.opstart_kaart.lay.setSpacing(2)
+        p.lay.addWidget(self.opstart_kaart)
         p.klaar()
         p.ververs = self.vul_opstarten
         return p
 
     def maak_details(self) -> Pagina:
-        p = Pagina("",
-                   t("Alles wat er nu draait, ook de onderdelen van BugOS zelf. Je kunt alleen beëindigen wat van jou is.",
-                     "Everything that is running now, including the parts of BugOS itself. You can only end what is "
-                     "yours."), breedte=1400)
-        p.lay.setContentsMargins(28, 16, 28, 24)
+        p = tm_pagina(t("Alle processen", "All processes"), "",
+                      t("Alles wat er nu draait, ook de onderdelen van BugOS zelf. Je kunt alleen beëindigen wat van "
+                        "jou is.", "Everything that is running now, including the parts of BugOS itself. You can only "
+                        "end what is yours."))
         self.details = p
-        rij = QHBoxLayout()
-        rij.setSpacing(12)
+        self.details_aantal = p.kop.aantal
         # Kort woord in het vak (past ook bij 150 %), de hele uitleg als tip (review 18).
-        self.details_zoek = Zoekveld(t("Zoeken", "Search"))
-        self.details_zoek.setToolTip(t("Zoek op naam of nummer", "Search by name or number"))
-        self.details_zoek.setAccessibleName(t("Zoek op naam of nummer", "Search by name or number"))
-        self.details_zoek.setMaximumWidth(px(320))
-        rij.addWidget(self.details_zoek, 1)
-        rij.addStretch(0)
-        rij.addWidget(label(t("Alleen van jou", "Only yours"), "klein", wrap=False))
         self.alleen_eigen = Schuif(False)
         self.alleen_eigen.setAccessibleName(t("Alleen van jou", "Only yours"))
-        rij.addWidget(self.alleen_eigen)
-        rij.addSpacing(8)
-        self.details_aantal = label("", "klein", wrap=False)
-        rij.addWidget(self.details_aantal)
-        p.lay.addLayout(rij)
+        balk = ListToolbar(t("Zoeken", "Search"), t("Zoek op naam of nummer", "Search by name or number"),
+                           filters=[label(t("Alleen van jou", "Only yours"), "klein", wrap=False), self.alleen_eigen])
+        self.details_zoek = balk.zoek
+        p.lay.addWidget(balk)
         self.proces_model = ProcesModel()
         self.proces_filter = ProcesFilter()
         self.proces_filter.setSourceModel(self.proces_model)
@@ -526,9 +532,9 @@ class Taakbeheer(AdvancedPages, Venster):
                                      "klein")
         self.details_legenda.setContentsMargins(4, 0, 4, 0)
         p.lay.addWidget(self.details_legenda)
-        self.details_leeg = label(t("Even kijken…", "Taking a look…"), "sub")
-        self.details_leeg.setContentsMargins(4, 0, 4, 0)
-        p.lay.addWidget(self.details_leeg)
+        # The empty state inside the list, like the Overview's 'No programs are open.'
+        self.details_leeg = self.tabel.leeg
+        self.tabel.zet_leeg(t("Even kijken…", "Taking a look…"))
         # Zolang de knoppenbalk onderin zweeft, maakt dit lege stuk de tabel korter: dan valt er geen regel onder de
         # balk. (Een QTreeView zet zijn eigen viewport-marges voor de kop, dus dat kan niet in de tabel zelf.)
         self.details_ruimte = QWidget()
@@ -580,12 +586,13 @@ class Taakbeheer(AdvancedPages, Venster):
                                         .replace("{n}", str(n)))
         else:
             self.details_aantal.setText(t("{n} processen", "{n} processes").replace("{n}", str(n)) if n else "")
-        if not n:
-            self.details_leeg.setText(t("Even kijken…", "Taking a look…"))
+        if zichtbaar:
+            self.tabel.zet_leeg(None)
+        elif not n:
+            self.tabel.zet_leeg(t("Even kijken…", "Taking a look…"))
         else:
-            self.details_leeg.setText(t("Niets gevonden. Zoek op een deel van de naam, of op het nummer.",
-                                        "Nothing found. Search for part of the name, or for the number."))
-        self.details_leeg.setVisible(not zichtbaar)
+            self.tabel.zet_leeg(t("Niets gevonden. Zoek op een deel van de naam, of op het nummer.",
+                                  "Nothing found. Search for part of the name, or for the number."))
 
     def gekozen_regel(self):
         sel = self.tabel.selectionModel()
@@ -656,15 +663,22 @@ class Taakbeheer(AdvancedPages, Venster):
             if item.widget():
                 item.widget().deleteLater()
         lijst = bt.opstart_lijst()
-        for i, item in enumerate(lijst):
-            if i:
-                kaart.lay.addWidget(lijn())
+        self._opstart_lijst = lijst
+        for item in lijst:
             kaart.lay.addWidget(OpstartRij(item, self.zet_opstart))
         if not lijst:
             leeg = label(t("Er start niets extra mee. Mooi zo: zo is je computer snel klaar.",
                            "Nothing extra starts. Good: your computer is ready quickly."), "sub")
-            leeg.setContentsMargins(14, 12, 14, 12)
+            leeg.setContentsMargins(14, 10, 14, 10)
             kaart.lay.addWidget(leeg)
+        self.opstart_tellen()
+
+    def opstart_tellen(self) -> None:
+        """'3 of 4 start' next to the heading of Startup."""
+        lijst = getattr(self, "_opstart_lijst", [])
+        aan = sum(1 for x in lijst if x.aan)
+        self.opstart_pagina.kop.zet_aantal(t(f"{aan} van {len(lijst)} starten mee", f"{aan} of {len(lijst)} start")
+                                           if lijst else "")
 
     def zet_opstart(self, item: bt.Opstart, aan: bool) -> bool:
         try:
@@ -675,6 +689,7 @@ class Taakbeheer(AdvancedPages, Venster):
             self.opstart_pagina.melding.toon(t(f"Dat lukte niet: {reden}", f"That did not work: {reden}"), "fout")
             return False
         item.aan = aan
+        self.opstart_tellen()
         self.opstart_pagina.melding.toon(
             t(f"{item.naam} start voortaan mee.", f"{item.naam} will start from now on.") if aan
             else t(f"{item.naam} start voortaan niet meer mee.", f"{item.naam} will no longer start."),
@@ -869,6 +884,8 @@ class Taakbeheer(AdvancedPages, Venster):
         n = len([x for x in taken if x.soort != "app"])
         if self.achter_kaart.isHidden():
             self.achter_knop.setText(t(f"Achtergrond tonen ({n})", f"Show background ({n})"))
+        else:
+            self.achter_kop.zet_aantal(t(f"{n} programma's", f"{n} programs") if n != 1 else t("1 programma", "1 program"))
         apps = len(self.rijen)
         self.aantal_apps.setText(t(f"{apps} programma's", f"{apps} programs") if apps != 1
                                  else t("1 programma", "1 program"))
