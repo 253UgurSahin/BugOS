@@ -1,6 +1,6 @@
 // De taakbalk van één scherm: Start en de takenlijst (links of in het midden), en rechts het systeemvak (alleen op het
 // hoofdscherm), één knop met de icoontjes van internet, geluid en batterij (het snelmenu, zoals in Windows 11), de klok,
-// de bel en een smal strookje voor 'Bureaublad tonen'. Rechtermuisknop: op Start de snelle lijst (Win+X), op een lege
+// and the bell. Rechtermuisknop: op Start de snelle lijst (Win+X), op een lege
 // plek Taakbeheer en Bureaublad tonen.
 //
 // Grootte (klein, normaal, groot) en waar de knoppen staan (links of in het midden): Instellingen > Uiterlijk >
@@ -332,17 +332,9 @@ LaagVenster {
             }
         }
 
-        // Bureaublad tonen: het smalle strookje helemaal rechts, zoals in Windows.
-        Rectangle {
-            id: bureaubladKnop
-            objectName: "bureaubladTonen"
-            height: parent.height
-            width: 10
-            color: bureaubladMuis.containsMouse ? paneel.zweefKleur : "transparent"
-            Rectangle { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; width: 1; height: parent.height * 0.4; color: paneel.r.o.rand }
-            Accessible.role: Accessible.Button
-            Accessible.name: paneel.r.tr("Bureaublad tonen", "Show desktop")
-            MouseArea { id: bureaubladMuis; anchors.fill: parent; hoverEnabled: true; onClicked: paneel.r.bureaubladWissel() }
-        }
+        // No 'Show desktop' strip at the far right any more (2026-12): it looked like a button that did nothing, and
+        // with true black the desktop it showed was just black. Win+D and right-click > Show desktop still do it.
+        // A little room after the bell, so it does not touch the edge of the screen.
+        Item { width: 6; height: parent.height }
     }
 }

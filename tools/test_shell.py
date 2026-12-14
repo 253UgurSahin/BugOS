@@ -978,7 +978,9 @@ while pictogrammen.property("count") > 3 and _t.monotonic() < _eind:
     wacht(50)
 
 roep(root, "bureaubladWissel")
-klopt(schil.bureaublad_getoond == [True], "Bureaublad tonen (het strookje rechts)")
+klopt(schil.bureaublad_getoond == [True], "Show desktop (Win+D, right-click on the taskbar)")
+klopt(paneel is not None and paneel.findChild(QObject, "bureaubladTonen") is None,
+      "taskbar: no Show desktop strip at the far right (it looked like a dead button)")
 klopt(paneel is not None and paneel.findChild(QObject, "systeemvak") is not None, "de taakbalk van het hoofdscherm heeft het systeemvak")
 
 # ===================================================================================================== fase 3 ===
