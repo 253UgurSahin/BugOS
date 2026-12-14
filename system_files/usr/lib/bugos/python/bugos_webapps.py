@@ -67,9 +67,9 @@ def lees(groep: str | None = None, bestand: Path | None = None) -> list[dict]:
     its own: 'ook' is an optional list of extra groups (Google Gemini: groep 'ai', ook ['google']). With a groep,
     first the websites whose own groep it is, then those that list it in 'ook' (each part in file order).
 
-    Een kapot of ontbrekend bestand geeft een lege lijst: de Winkel laat dan gewoon geen websites zien, in plaats van niet te openen. Een regel met één
-    ongeldig veld telt helemaal niet mee (half is erger dan niets), en van twee regels met dezelfde sleutel telt
-    alleen de eerste (anders zouden twee knoppen dezelfde starter beheren)."""
+    A broken or missing file gives an empty list: the Store then shows no websites instead of failing to open. A row
+    with one invalid field is dropped entirely (half is worse than nothing), and of two rows with the same key only
+    the first counts (otherwise two buttons would manage the same starter)."""
     try:
         data = json.loads((bestand or WEBAPPS).read_text(encoding="utf-8"))
     except (OSError, ValueError):

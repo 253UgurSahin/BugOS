@@ -342,6 +342,11 @@ _zoek_mist = [(w, s_) for w, s_ in (("gmail", "gmail"), ("mail", "gmail"), ("dri
               if w not in next(a for a in WEB if a["sleutel"] == s_)["woorden"] + [s_]]
 klopt(not _zoek_mist, f"webapps.json: search words for the start menu (gmail, mail, drive, docs, youtube ...) "
                       f"({_zoek_mist})")
+# Microsoft's app names are no search words of Google's apps: "word" or "excel" in the Store or the start menu must not
+# lead to Google Docs or Sheets alone (the Microsoft 365 page has the real ones).
+_ms_woorden = [(a["sleutel"], w) for a in WEB for w in a["woorden"]
+               if a["groep"] == "google" and w in {"word", "excel", "powerpoint", "outlook", "office", "teams"}]
+klopt(not _ms_woorden, f"webapps.json: Google's web apps carry no Microsoft app names as search words ({_ms_woorden})")
 
 # Elk adres werkt met het echte bugos-webapp. Een nep-browser: geen gekozen browser en geen Flatpak-browser, dus
 # bugos-webapp komt bij 'xdg-open <adres>' uit (en dat schrijven we op). Een adres dat het patroon van bugos-webapp
