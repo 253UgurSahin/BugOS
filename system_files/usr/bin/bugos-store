@@ -28,7 +28,7 @@ from pathlib import Path
 sys.path.insert(0, "/usr/lib/bugos/python")
 
 from bugos_ui import (  # noqa: E402
-    TAAL, Banner, Chip, Groep, IcoonChip, Kaart, Knop, Rij, Venster, Zoekveld, bestaat, draai,
+    TAAL, Banner, Chip, Groep, IcoonChip, Kaart, Knop, Rij, Segment, Venster, Zoekveld, bestaat, draai,
     label, lijn_icoon, maak_app, raster, start, t, uitvoeren, vraag_ja, zoeksleutel,
 )
 import bugos_ui  # noqa: E402
@@ -42,8 +42,8 @@ from PySide6.QtGui import (  # noqa: E402
     QColor, QFont, QIcon, QKeySequence, QLinearGradient, QPainter, QPen, QPixmap, QShortcut,
 )
 from PySide6.QtWidgets import (  # noqa: E402
-    QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QSizePolicy, QStackedWidget,
-    QVBoxLayout, QWidget,
+    QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QSizePolicy,
+    QStackedWidget, QVBoxLayout, QWidget,
 )
 
 # De catalogus, de pictogrammen, het app-id en de lijst met Flatpak-apps staan in bugos_apps: Instellingen > Apps
@@ -65,14 +65,15 @@ DIRECT_ENTRIES: dict[str, dict] = {}
 
 def icoon_voor(app_id: str) -> QIcon:
     """The icon of an app (bugos_apps.app_icoon). A direct app: the icon of its own package once it is installed,
-    before that its BugOS tile (never a company logo we drew ourselves); Java: its BugOS tile."""
+    before that its BugOS tile (never a company logo we drew ourselves); Java (and each Java version of the Java
+    page, see Winkel.java_app): its BugOS tile."""
     entry = DIRECT_ENTRIES.get(app_id)
     if entry is not None:
         state = direct.installed_state(app_id) if direct.is_direct(entry) else None
         pad = (state or {}).get("icon", "")
         if pad.startswith("/") and Path(pad).is_file():
             return QIcon(pad)
-        naam = (entry.get("direct") or entry.get("builtin") or {}).get("icon", "")
+        naam = (entry.get("direct") or entry.get("builtin") or entry.get("java") or {}).get("icon", "")
         if naam and QIcon.hasThemeIcon(naam):
             return QIcon.fromTheme(naam)
     return _app_icoon(app_id)
@@ -2145,6 +2146,12 @@ class AppPagina(QWidget):
             over.lay.addWidget(label(t("Over deze app", "About this app"), "kop3"))
             over.lay.addWidget(label(pick["direct"]["about"].get("nl" if TAAL == "nl" else "en", "")))
             self.lay.addWidget(over)
+        # Java: which version is built in, other versions per user, and which one starts a .jar (JavaDeel).
+        self.java: JavaDeel | None = None
+        if pick is not None and direct.is_builtin(pick) and pick["builtin"].get("command") == "java":
+            winkel.java_open()
+            self.java = JavaDeel(self, winkel)
+            self.lay.addWidget(self.java)
         self.lay.addStretch(1)
         self.ververs()
 
@@ -2293,6 +2300,8 @@ class AppPagina(QWidget):
         if direct.is_builtin(app):
             for k in (self.installeer_knop, self.open_knop, self.weg_knop, self.stop_knop, self.pagina_knop):
                 k.hide()
+            if self.java is not None:
+                self.java.ververs()
             return
         stand = w.app_state(self.app_id)
         bezig = stand in ("running", "queued")
@@ -2343,6 +2352,147 @@ class AppPagina(QWidget):
         self.weg_knop.setVisible(self.app_id in w.flatpaks and not bezig
                                  and self.soort in ("flathub", "elders", "bugos"))
         self.weg_knop.setEnabled(True)   # removing goes into the queue too
+
+
+# ========================================================================== the Java page: its versions ===
+# Java is built into BugOS (a `builtin` entry). Its page says which version that is, offers the other LTS versions
+# per user (Eclipse Temurin, through bugos-store-direct java-install: the same install queue, progress and Cancel as
+# a direct app), and lets you choose which Java starts a .jar (bugos-jar reads ~/.config/bugos/java). Each version is
+# an item of the queue with its own id, <java id>.<feature> (Winkel.java_app); its messages go to the Java page.
+
+def is_java_item(app: dict) -> bool:
+    """A Java version of the Java page (Winkel.java_app), not a catalogue app."""
+    return isinstance(app, dict) and isinstance(app.get("java"), dict)
+
+
+def java_naam(feature: int) -> str:
+    return f"Java {feature}"
+
+
+class JavaRij(AppRij):
+    """One Java version as a row: what is there (built in, installed with its version and path, or not installed)
+    and the buttons that fit: Copy path, Remove, Cancel, and Install / Update ('Installing… 45%' while it runs)."""
+
+    def __init__(self, feature: int, winkel: "Winkel", icoon_):
+        kopieer = Knop(t("Pad kopiëren", "Copy path"), "stil", "lijn:kopieer")
+        weg = Knop(t("Verwijderen", "Remove"), "stil")
+        stop = Knop(t("Annuleren", "Cancel"), "stil")
+        knop = Knop(t("Installeren", "Install"), "rand")   # 'rand': several rows, so no red button
+        super().__init__(icoon_, java_naam(feature), "", [kopieer, weg, stop, knop])
+        self.feature, self.winkel = feature, winkel
+        self.kopieer, self.weg, self.stop, self.knop = kopieer, weg, stop, knop
+        self.pad = ""
+        kopieer.clicked.connect(lambda _c=False: self.winkel.java_kopieer(self.pad))
+        weg.clicked.connect(lambda _c=False: self.winkel.java_verwijder(self.feature))
+        stop.clicked.connect(lambda _c=False: self.winkel.cancel_app(self.winkel.java_item_id(self.feature)))
+        knop.clicked.connect(lambda _c=False: self.winkel.java_installeer(self.feature))
+        self.ververs()
+
+    def ververs(self) -> None:
+        w, f = self.winkel, self.feature
+        app_id = w.java_item_id(f)
+        bezig = w.app_state(app_id) in ("running", "queued")
+        ingebouwd = w.java_builtin is not None and w.java_builtin.get("feature") == f
+        state = w.java_versions.get(f)
+        status = w.java_status.get(f) or {}
+        if ingebouwd:
+            info = w.java_builtin
+            regel = t("Ingebouwd in BugOS", "Built into BugOS")
+            if info.get("version"):
+                regel += f" · OpenJDK {info['version']}"
+            self.pad = info.get("path", "")
+        elif state is not None:
+            regel = t("Eclipse Temurin {}", "Eclipse Temurin {}").format(state.get("version") or "")
+            if status.get("status") == "update" and status.get("version"):
+                regel += " · " + t("nieuwere versie: {}", "newer version: {}").format(status["version"])
+            self.pad = str(direct.java_binary(f))
+        else:
+            regel = t("Niet geïnstalleerd", "Not installed")
+            self.pad = ""
+        tekst_ = regel + (f"\n{self.pad}" if self.pad else "")
+        if self.uitleg.text() != tekst_:
+            self.zet_uitleg(tekst_)
+        self.kopieer.setVisible(bool(self.pad) and not bezig)
+        self.kopieer.setAccessibleDescription(self.pad or java_naam(f))
+        self.weg.setVisible(state is not None and not ingebouwd and not bezig)
+        self.stop.setVisible(not ingebouwd and w.queue_can_cancel(app_id))
+        self.knop.setVisible(not ingebouwd and (state is None or bezig or status.get("status") == "update"
+                                                or w.app_state(app_id) == "failed"))
+        self.knop.setText(w.queue_button_text(app_id) or
+                          (t("Bijwerken", "Update") if state is not None else t("Installeren", "Install")))
+        self.knop.setEnabled(not bezig)
+
+
+class JavaDeel(QWidget):
+    """The Java part of Java's page (AppPagina): the built-in version, the choice for .jar files, and the other Java
+    versions (JavaRij). The Winkel keeps what is known (java_builtin, java_versions, java_status), so it survives the
+    page being made again; ververs() shows it (Winkel.ververs_alles calls it through AppPagina.ververs)."""
+
+    def __init__(self, pagina: "AppPagina", winkel: "Winkel"):
+        super().__init__()
+        self.winkel = winkel
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(16)
+        kaart = Kaart(marge=20, ruimte=10)
+        kaart.lay.addWidget(label(t("Java in BugOS", "Java in BugOS"), "kop3"))
+        self.ingebouwd = label("")
+        self.ingebouwd.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        pagina.feit(kaart, t("Ingebouwd", "Built in"), self.ingebouwd)
+        houder = QWidget()
+        self.keuze_lay = QVBoxLayout(houder)
+        self.keuze_lay.setContentsMargins(0, 0, 0, 0)
+        self.keuze_lay.setSpacing(6)
+        self.keuze: Segment | None = None
+        self.keuze_opties: list[int | None] = []
+        self.keuze_lay.addWidget(label(t("Een .jar-bestand dat je dubbelklikt, start met deze Java.",
+                                         "A .jar file you double-click starts with this Java."), "klein"))
+        pagina.feit(kaart, t("Voor .jar-bestanden", "Use for .jar files"), houder)
+        lay.addWidget(kaart)
+        ic = icoon_voor(winkel.java_page_id)   # Java's BugOS tile
+        self.rijen = [JavaRij(f, winkel, ic) for f in direct.JAVA_FEATURES]
+        winkel.windows_groep(lay, t("Andere Java-versies", "Other Java versions"), t(
+            "Minecraft-launchers zoals Technic, CurseForge, Prism en de officiële launcher nemen voor elk modpack hun "
+            "eigen Java mee: daarvoor hoef je hier niets te doen. Andere versies zijn voor andere .jar-programma's, of "
+            "voor een launcher waarin je zelf een Java-pad kiest: kopieer dan het pad van een versie hieronder. Ze "
+            "worden alleen voor jou geïnstalleerd (Eclipse Temurin, van Adoptium).",
+            "Minecraft launchers like Technic, CurseForge, Prism and the official launcher bring their own Java for "
+            "each modpack: you do not need anything here for them. Other versions are for other .jar programs, or "
+            "for a launcher where you pick a Java path yourself: copy the path of a version below. They are "
+            "installed just for you (Eclipse Temurin, from Adoptium)."), self.rijen)
+        self.ververs()
+
+    def ververs(self) -> None:
+        w = self.winkel
+        info = w.java_builtin
+        if info is None:
+            tekst_ = t("Java staat nu niet op deze computer. Het komt terug met de volgende update van BugOS; tot "
+                       "dan kun je hieronder een versie voor jezelf installeren.",
+                       "Java is not on this computer right now. It comes back with the next BugOS update; until "
+                       "then you can install a version for yourself below.")
+        elif info.get("version") and info.get("feature"):
+            tekst_ = t("Java {f} (OpenJDK {v})", "Java {f} (OpenJDK {v})").format(f=info["feature"], v=info["version"])
+        elif not w.java_builtin_klaar:
+            tekst_ = t("Versie opzoeken…", "Looking up the version…")
+        else:
+            tekst_ = t("Java (versie onbekend)", "Java (version unknown)")
+        if self.ingebouwd.text() != tekst_:
+            self.ingebouwd.setText(tekst_)
+        # The choice for .jar files: the built-in Java and every version installed per user.
+        opties: list[int | None] = [None] + sorted(w.java_versions)
+        if opties != self.keuze_opties:
+            if self.keuze is not None:
+                self.keuze_lay.removeWidget(self.keuze)
+                self.keuze.deleteLater()
+            self.keuze_opties = opties
+            self.keuze = Segment([t("Ingebouwd", "Built in") if f is None else java_naam(f) for f in opties],
+                                 uitleg=t("Voor .jar-bestanden", "Use for .jar files"))
+            self.keuze.gekozen.connect(lambda i: self.winkel.java_gebruik(self.keuze_opties[i]))
+            self.keuze_lay.insertWidget(0, self.keuze, 0, Qt.AlignmentFlag.AlignLeft)
+        keuze = direct.java_choice()
+        self.keuze.zet(opties.index(keuze) if keuze in opties else 0)
+        for r in self.rijen:
+            r.ververs()
 
 
 # ============================================================ de pagina Windows-programma's: de regels ===
@@ -2487,8 +2637,9 @@ class QueueItem:
         self.app_id: str = app["id"]
         self.kind = kind          # 'install' or 'remove'
         self.args = list(args)    # the arguments for flatpak (or for bugos-store-direct)
-        # Who does the work: flatpak, or bugos-store-direct for an app straight from its maker.
-        self.tool = "direct" if direct.is_direct(app) else "flatpak"
+        # Who does the work: flatpak, or bugos-store-direct for an app straight from its maker ('direct') or for a
+        # Java version of the Java page ('java', see Winkel.java_app).
+        self.tool = "java" if is_java_item(app) else "direct" if direct.is_direct(app) else "flatpak"
         self.name = name
         self.state = "queued"
         self.progress: tuple[int, int, int] | None = None
@@ -2595,6 +2746,17 @@ class Winkel(Venster):
         self.direct_status: dict[str, str] = {i: "unresolved" for i, a in self.direct_apps.items()
                                               if direct.is_direct(a) and direct.fallback_only(a)}
         self.installed = self.flatpaks | set(self.systeem) | self.direct_installed
+        # The Java page (JavaDeel): the built-in Java (None: not there), the versions installed per user (feature ->
+        # state), what Adoptium says about them (feature -> java_check), and the queue items of those versions.
+        self.java_page_id = next((i for i, a in self.direct_apps.items() if direct.is_builtin(a)
+                                  and a["builtin"].get("command") == "java"), "org.openjdk.Java")
+        self.java_items: dict[str, dict] = {}
+        self.java_builtin: dict | None = None
+        self.java_builtin_klaar = False
+        self.java_versions: dict[int, dict] = {}
+        self.java_status: dict[int, dict] = {}
+        self._java_kijkt = False
+        self._java_gekeken = False
         self.bezig_met: str | None = None
         # The install queue (see QueueItem): every install and remove, in the order you asked for them, finished
         # ones included until you clear them. current: the item flatpak works on now.
@@ -3422,6 +3584,8 @@ class Winkel(Venster):
 
     def meld(self, tekst_: str, soort: str, app_id: str | None = None) -> None:
         """Een melding in de lijst, en op de pagina als die van deze app open is."""
+        if app_id in self.java_items:
+            app_id = self.java_items[app_id]["java"]["page"]   # a Java version: its messages go to the Java page
         self.melding.zet(tekst_, soort)
         if self.pagina is not None and self.stapel.currentIndex() == 1 and app_id is not None \
                 and (self.pagina_id or "").lower() == app_id.lower():
@@ -3431,7 +3595,7 @@ class Winkel(Venster):
         """De naam van een app in jouw taal: uit de BugOS-selectie, uit Flathub's lijst, uit 'flatpak list'."""
         if not app_id:
             return ""
-        pick = next((a for a in self.cat["apps"] if a["id"] == app_id), None)
+        pick = next((a for a in self.cat["apps"] if a["id"] == app_id), None) or self.java_items.get(app_id)
         if pick is not None:
             return app_naam(pick)
         e = self.op_id.get(app_id.lower())
@@ -3843,8 +4007,9 @@ class Winkel(Venster):
     def start_flatpak(self, args: list[str]) -> None:
         """Installeren of verwijderen. Wordt de lijst van Flathub net ververst (dezelfde map op de computer), dan
         wacht dit tot dat klaar is."""
-        if self.current is not None and self.current.tool == "direct":
-            # An app straight from its maker: bugos-store-direct, which has nothing to do with Flathub's list.
+        if self.current is not None and self.current.tool in ("direct", "java"):
+            # An app straight from its maker or a Java version: bugos-store-direct, which has nothing to do with
+            # Flathub's list.
             self._uitvoer = ""
             self.voortgang = None
             self.proces.setProcessEnvironment(QProcessEnvironment.systemEnvironment())
@@ -3867,7 +4032,7 @@ class Winkel(Venster):
         self._uitvoer += bytes(self.proces.readAll()).decode(errors="ignore")
         if len(self._uitvoer) > 200_000:   # alleen het laatste stuk is nodig (flatpak schrijft veel \r-regels)
             self._uitvoer = self._uitvoer[-100_000:]
-        if self.current is not None and self.current.tool == "direct":
+        if self.current is not None and self.current.tool in ("direct", "java"):
             nieuw = direct.parse_progress(self._uitvoer[-2000:])
         else:
             nieuw = flatpak_voortgang(self._uitvoer[-2000:])
@@ -3907,6 +4072,9 @@ class Winkel(Venster):
     def installeer(self, app: dict) -> None:
         """Install an app: it goes into the queue, and starts at once when nothing else runs."""
         naam = app_naam(app)
+        if is_java_item(app):   # 'Try again' in the Downloads list for a Java version
+            self.java_installeer(app["java"]["feature"])
+            return
         if direct.is_builtin(app) or direct.is_direct(app):
             self.installeer_direct(app, naam)
             return
@@ -3929,6 +4097,152 @@ class Winkel(Venster):
             self.ververs_alles()
             return
         self.enqueue(app, "install", ["install", app["id"]], naam)
+
+    # ---------------------------------------------------------------- Java versions (the Java page, JavaDeel)
+    def java_item_id(self, feature: int) -> str:
+        """The queue id of a Java version: <Java's id>.<feature> (org.openjdk.Java.17)."""
+        return f"{self.java_page_id}.{feature}"
+
+    def java_app(self, feature: int) -> dict:
+        """A Java version as an 'app' for the install queue (QueueItem.tool 'java'): its name, Java's icon, and the
+        page its messages go to."""
+        app_id = self.java_item_id(feature)
+        app = self.java_items.get(app_id)
+        if app is None:
+            icoon_ = (self.direct_apps.get(self.java_page_id, {}).get("builtin") or {}).get("icon", "")
+            app = {"id": app_id, "naam": java_naam(feature), "naam_en": java_naam(feature), "nl": "", "en": "",
+                   "java": {"feature": feature, "icon": icoon_, "page": self.java_page_id}}
+            self.java_items[app_id] = app
+            DIRECT_ENTRIES[app_id] = app   # icoon_voor: Java's tile in the Downloads list
+        return app
+
+    def java_open(self) -> None:
+        """The Java page opens: what is installed (a few small files), the built-in version (its 'release' file;
+        only when that is missing `java -version`, in the background), and whether there are newer builds of the
+        installed versions (once per Store, in the background)."""
+        self.java_versions = direct.java_installed()
+        cmd = self.direct_apps.get(self.java_page_id, {}).get("builtin", {}).get("command", "java")
+        self.java_builtin = direct.builtin_java(cmd, run=False)
+        self.java_builtin_klaar = self.java_builtin is None or bool(self.java_builtin.get("version"))
+        if not self.java_builtin_klaar:
+            op_achtergrond(self, lambda: direct.builtin_java(cmd), self._java_ingebouwd_binnen)
+        self.java_kijk()
+
+    def _java_ingebouwd_binnen(self, info) -> None:
+        if isinstance(info, dict) or info is None:
+            self.java_builtin = info
+        self.java_builtin_klaar = True
+        self.ververs_alles()
+
+    def java_kijk(self, opnieuw: bool = False) -> None:
+        """Ask Adoptium whether there is a newer build of the Java versions you installed (in the background)."""
+        features = sorted(self.java_versions)
+        if self._java_kijkt or not features or (self._java_gekeken and not opnieuw):
+            return
+        self._java_kijkt = True
+        op_achtergrond(self, lambda: {f: direct.java_check(f) for f in features}, self._java_gekeken_binnen)
+
+    def _java_gekeken_binnen(self, uitkomst) -> None:
+        self._java_kijkt = False
+        self._java_gekeken = True
+        if isinstance(uitkomst, dict):
+            for f, info in uitkomst.items():
+                if not isinstance(info, dict) or self.app_state(self.java_item_id(f)) in ("running", "queued"):
+                    continue   # being installed right now: that answer is already old
+                if info.get("status") in ("unknown", "unresolved") and f in self.java_status:
+                    continue   # offline now: keep what we knew
+                self.java_status[f] = info
+        self.ververs_alles()
+
+    def java_installeer(self, feature: int) -> None:
+        """Install (or update) a Java version for you, through the install queue."""
+        app = self.java_app(feature)
+        if self.enqueue(app, "install", ["java-install", str(feature)], app_naam(app)) is not None:
+            self.ververs_alles()
+
+    def java_verwijder(self, feature: int) -> None:
+        """Remove a Java version (after the question), through the install queue."""
+        if vraag_ja(self, t("Verwijderen?", "Remove?"),
+                    t("{} van deze computer verwijderen? Programma's waarin je zijn pad hebt ingesteld, hebben dan een "
+                      "andere Java nodig.",
+                      "Remove {} from this computer? Programs where you set its path will need another Java "
+                      "then.").format(java_naam(feature)),
+                    t("Verwijderen", "Remove"), enter_is_nee=True):
+            self.enqueue(self.java_app(feature), "remove", ["java-remove", str(feature)])
+            self.ververs_alles()
+
+    def java_gebruik(self, feature: int | None) -> None:
+        """'Use for .jar files': the built-in Java (None) or a version installed for you (bugos-jar reads it)."""
+        try:
+            direct.java_set_choice(feature)
+        except (OSError, direct.DirectError):
+            self.meld(t("Dat lukte niet: BugOS kan je keuze niet bewaren.", "That did not work: BugOS cannot save "
+                        "your choice."), "fout", self.java_page_id)
+            self.ververs_alles()
+            return
+        naam = t("de ingebouwde Java", "the built-in Java") if feature is None else java_naam(feature)
+        self.meld(t("Een .jar-bestand start nu met {}.", "A .jar file now starts with {}.").format(naam), "goed",
+                  self.java_page_id)
+        self.ververs_alles()
+
+    def java_kopieer(self, pad: str) -> None:
+        """'Copy path': the java program of a version, for a launcher that asks for a Java path."""
+        if not pad:
+            return
+        QApplication.clipboard().setText(pad)
+        self.meld(t("Gekopieerd: {}", "Copied: {}").format(pad), "goed", self.java_page_id)
+
+    def klaar_java(self, item: "QueueItem", code: int, uit: str, gestopt: bool) -> None:
+        """bugos-store-direct is done with a Java version (java-install or java-remove): say how it went."""
+        uitkomst, _detail = direct.parse_result(uit)
+        feature, naam, pagina = item.app["java"]["feature"], item.name, self.java_page_id
+        was_er = feature in self.java_versions
+        self.java_versions = direct.java_installed()
+        gelukt = code == 0 and uitkomst == "ok"
+        if item.kind == "remove":
+            if gelukt:
+                self.java_status.pop(feature, None)
+                self.meld(t("{} is verwijderd.", "{} has been removed.").format(naam), "goed", pagina)
+            else:
+                self.meld(t("{} verwijderen lukte niet. Probeer het nog eens.",
+                            "Removing {} did not work. Please try again.").format(naam), "fout", pagina)
+        elif gelukt:
+            state = self.java_versions.get(feature) or {}
+            self.java_status[feature] = {"status": "current", "version": state.get("version"),
+                                         "installed": state.get("version")}
+            if was_er:
+                self.meld(t("{} is bijgewerkt.", "{} has been updated.").format(naam), "goed", pagina)
+            else:
+                self.meld(t("{} is geïnstalleerd. Het pad staat hieronder, om te kopiëren naar een launcher die om "
+                            "een Java-pad vraagt.", "{} is installed. Its path is below, to copy into a launcher that "
+                            "asks for a Java path.").format(naam), "goed", pagina)
+        elif gestopt or uitkomst == "cancelled":
+            self.meld(t("Het installeren van {} is geannuleerd.", "Installing {} was cancelled.").format(naam),
+                      "info", pagina)
+        elif uitkomst in ("checksum", "signature", "format"):
+            self.meld(t("{} is niet geïnstalleerd: de download kwam niet door de controle van BugOS. Er is niets "
+                        "veranderd. Probeer het later nog eens.",
+                        "{} was not installed: the download did not pass BugOS's check. Nothing was changed. "
+                        "Please try again later.").format(naam), "fout", pagina)
+        elif uitkomst == "space":
+            self.meld(t("{} installeren lukte niet: je computer is vol. Maak eerst ruimte (bijv. de prullenbak "
+                        "leegmaken in Bestanden) en probeer het dan opnieuw.",
+                        "Installing {} failed: your computer is full. Make room first (for example empty the "
+                        "trash in Files) and try again.").format(naam), "fout", pagina)
+        elif uitkomst in ("unresolved", "invalid"):
+            self.meld(t("De Winkel kan {} nu niet ophalen bij Adoptium. Probeer het later nog eens.",
+                        "The Store cannot get {} from Adoptium right now. Please try again later.").format(naam),
+                      "fout", pagina)
+        else:
+            self.meld(t("{} installeren lukte niet. Heb je internet? Probeer het nog eens.",
+                        "Installing {} failed. Are you online? Please try again.").format(naam), "fout", pagina)
+        if item.kind == "remove":
+            item.state = "done" if gelukt else "failed"
+        else:
+            item.state = "done" if gelukt else "cancelled" if (gestopt or uitkomst == "cancelled") else "failed"
+        item.message = "" if item.state in ("done", "cancelled") else self.melding.tekst.text()
+        if item.state == "failed" and getattr(self, "sluit_na", False):
+            self.sluit_na = False   # failed: stay open, so you see the message
 
     # ---------------------------------------------------------------- the install queue (see QueueItem)
     def queue_waiting(self) -> list[QueueItem]:
@@ -4527,6 +4841,12 @@ class Winkel(Venster):
             self._start_next()
             return
         naam = item.name if item is not None else self.naam_van(app_id)
+        if item is not None and item.tool == "java":
+            self.klus = ""
+            self.klaar_java(item, code, uit, gestopt)
+            self.queue_changed(rebuild=True)
+            self._start_next()
+            return
         if item is not None and item.tool == "direct":
             self.klus = ""
             self.klaar_direct(item, code, uit, gestopt)

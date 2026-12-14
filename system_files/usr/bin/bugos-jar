@@ -21,6 +21,17 @@ NAAM="$(basename "$BESTAND")"
 # The windows read \n as a new line (printf %b): a \ in the name must be doubled.
 TOON="${NAAM//\\/\\\\}"
 
+# Which Java: BUGOS_JAVA when set (the tests), else the version chosen in the Store (Java page, "Use for .jar files"):
+# ~/.config/bugos/java holds its feature number, and that version lives in ~/.local/share/bugos/java/<feature>/.
+# Nothing chosen, or that version is gone: the Java that comes with BugOS.
+if [ -z "${BUGOS_JAVA:-}" ]; then
+    CHOICE="$(head -n 1 "${XDG_CONFIG_HOME:-$HOME/.config}/bugos/java" 2>/dev/null | head -c 16)"
+    CHOICE="${CHOICE//[[:space:]]/}"
+    CHOSEN="${XDG_DATA_HOME:-$HOME/.local/share}/bugos/java/$CHOICE/bin/java"
+    if [[ "$CHOICE" =~ ^[0-9]{1,3}$ ]] && [ -f "$CHOSEN" ] && [ -x "$CHOSEN" ]; then
+        BUGOS_JAVA="$CHOSEN"
+    fi
+fi
 JAVA="${BUGOS_JAVA:-$(command -v java 2>/dev/null)}"
 if [ -z "$JAVA" ]; then
     fout "$(t "Java staat niet op deze computer.\nDaarom kan BugOS '$TOON' niet starten. Na de volgende update van BugOS is Java er wel." \
@@ -55,8 +66,8 @@ if grep -qiE 'no main manifest attribute|Failed to load Main-Class|Kan hoofdklas
     exit "$CODE"
 fi
 if grep -qiE 'UnsupportedClassVersionError|has been compiled by a more recent version' "$UIT"; then
-    fout "$(t "'$TOON' heeft een nieuwere Java nodig dan er op deze computer staat.\nKijk op de website van het programma welke versie het vraagt." \
-        "'$TOON' needs a newer Java than the one on this computer.\nCheck the program's website for the version it asks for.")"
+    fout "$(t "'$TOON' heeft een nieuwere Java nodig dan er op deze computer staat.\nKijk op de website van het programma welke versie het vraagt. In de Winkel (bij Java) kun je andere versies installeren en kiezen welke .jar-bestanden gebruiken." \
+        "'$TOON' needs a newer Java than the one on this computer.\nCheck the program's website for the version it asks for. In the Store (on the Java page) you can install other versions and choose the one for .jar files.")"
     exit "$CODE"
 fi
 if grep -qiE 'zip END header not found|Invalid or corrupt jarfile|error in opening zip file' "$UIT"; then
