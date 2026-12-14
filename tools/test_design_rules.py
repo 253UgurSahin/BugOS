@@ -7,9 +7,11 @@ dark, and looked at right after it opens:
 - no focus ring at the start: nobody used the keyboard yet, so no widget has ring=true and no red ring layer shows
   ("keyboard focus is a 2 px red ring", and only keyboard focus);
 - one surface: the top of the window has the window colour (achter), like the title bar above it, and there is no
-  full-width line under the top row;
+  full-width line under the top row (except the one hairline that ends the window title bar of the design,
+  bugos_titlebar.TitleBar);
 - at most one red main button in view ("Red is only for the one button that matters");
-- the app's name top left in the shared style (rol 'appnaam'), for the apps that show one.
+- the app's name top left in the shared style (rol 'appnaam', or the title in the window title bar), for the apps
+  that show one.
 
 And, without starting anything:
 
@@ -106,7 +108,7 @@ def klopt(voorwaarde: bool, wat: str) -> None:
 
 def kind(naam: str, programma: str, args: list[str], soort: str) -> None:
     """Start one program offscreen, look at its first window and print the findings as JSON (one line)."""
-    from PySide6.QtCore import QEventLoop, QTimer
+    from PySide6.QtCore import QEventLoop, QPoint, QTimer
     from PySide6.QtWidgets import QApplication, QDialog, QLabel, QPushButton, QWidget
 
     sys.path.insert(0, str(PY))
@@ -141,9 +143,15 @@ def kind(naam: str, programma: str, args: list[str], soort: str) -> None:
             xs = range(int(breed * 0.02), int(breed * 0.98))
             uit["boven_achter"] = sum(gelijk(beeld.pixelColor(x, 3), achter) for x in xs) / max(1, len(xs))
             uit["hoek_achter"] = gelijk(beeld.pixelColor(4, beeld.height() - 4), achter)
+            # The window title bar of the design (bugos_titlebar.TitleBar) ends in one hairline: that line is the
+            # design, any other full-width line in the top rows is not.
+            import bugos_titlebar
+            haarlijnen = {round((b.mapTo(w, QPoint(0, 0)).y() + b.bar_height) * beeld.devicePixelRatio())
+                          for b in w.findChildren(bugos_titlebar.TitleBar) if b.isVisible() and b.line}
             lijnen = []
             for y in range(1, min(56, beeld.height())):
-                if sum(gelijk(beeld.pixelColor(x, y), rand, 2) for x in range(breed)) >= 0.97 * breed:
+                vol = sum(gelijk(beeld.pixelColor(x, y), rand, 2) for x in range(breed))
+                if y not in haarlijnen and vol >= 0.97 * breed:
                     lijnen.append(y)
             uit["lijnen"] = lijnen
 
@@ -159,7 +167,8 @@ def kind(naam: str, programma: str, args: list[str], soort: str) -> None:
                            if b.isVisible() and not b.visibleRegion().isEmpty() and b.property("soort") == "hoofd"
                            and not in_appkaart(b)]
             uit["naam"] = [x.text() for x in w.findChildren(QLabel) if x.isVisible()
-                           and (x.property("rol") == "appnaam" or x.objectName() in ("appnaam", "appnaam_klein"))]
+                           and (x.property("rol") == "appnaam"
+                                or x.objectName() in ("appnaam", "appnaam_klein", "titlebar_title"))]
         print("UITSLAG " + json.dumps(uit), flush=True)
         os._exit(0)
 
@@ -272,7 +281,7 @@ def statisch() -> None:
             klopt(not weg, f"palette: the exceptions listed for {f.name} are still used" +
                   (f" (gone: {', '.join(weg)}; remove them from BEWUST)" if weg else ""))
         fout = [m.group(0) for m in focus.finditer(tekst)
-                if not m.group(1).startswith(("QLineEdit", "QTextEdit", "QPlainTextEdit"))
+                if not m.group(1).lstrip("f\"").startswith(("QLineEdit", "QTextEdit", "QPlainTextEdit"))
                 and not m.group(0).endswith(":editable:focus") and "editable" not in m.group(1)]
         fout = [x for x in fout if "QComboBox:editable" not in x]
         klopt(not fout, f"focus ring: {f.name} asks for [ring=\"true\"], not :focus" +

@@ -13,7 +13,7 @@ from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
 
 import bugos_ui  # DONKER through the module: maak_app sets it only when the app starts
-from bugos_ui import K, label, lijn_icoon, menu_knop, px
+from bugos_ui import K, label, lijn_icoon, px
 
 
 def lijn_kleur() -> str:
@@ -31,7 +31,6 @@ def stijl() -> str:
     """Style sheet rules for the parts below (in pixels of now, so after a change of letter size call it again)."""
     lijn = lijn_kleur()
     return f"""
-        QWidget#kopbalk {{ background: transparent; }}
         QLabel#bovenregel {{ font-size: {px(13)}px; color: {K['tekst3']}; }}
         QLabel#grotetitel {{ font-size: {px(32)}px; font-weight: 300; letter-spacing: -{px(1)}px; color: {K['tekst']}; }}
         QLabel#onderregel {{ font-size: {px(14)}px; color: {K['tekst2']}; }}
@@ -51,23 +50,16 @@ def stijl() -> str:
     """ + TekstTabs.stijl()
 
 
-def kopbalk(naam: str = "", menu: QMenu | None = None) -> tuple[QWidget, QHBoxLayout]:
-    """The top row: the ≡ menu (same place in every BugOS app) and the app name. Add more to the layout on the right."""
-    w = QWidget()
-    w.setObjectName("kopbalk")
-    lay = QHBoxLayout(w)
-    lay.setContentsMargins(8, 6, 8, 0)
-    lay.setSpacing(6)
-    if menu is not None:
-        w.menu_knop = menu_knop(menu)
-        lay.addWidget(w.menu_knop)
-    if naam:
-        lab = QLabel(naam)
-        lab.setObjectName("appnaam_klein")
-        lay.addWidget(lab)
-        w.naam = lab
-    lay.addStretch(1)
-    return w, lay
+def kopbalk(naam: str = "", menu: QMenu | None = None,
+            buttons: tuple[str, ...] = ("close",)) -> tuple[QWidget, QHBoxLayout]:
+    """The window's own title bar of a quiet app (design step 12): the ≡ menu and the name 6 px after it, or with no
+    menu only the name at 14 px (Switch), and the window buttons (close only, by default, as on the canvas). No
+    hairline. Returns the bar (bugos_titlebar.TitleBar, with .menu_knop and .naam as before) and its left layout."""
+    from bugos_titlebar import TitleBar
+    bar = TitleBar(line=False, buttons=buttons, title_only=menu is None)
+    bar.menu_knop = bar.add_menu(menu) if menu is not None else None
+    bar.naam = bar.set_title(naam, gap=6) if naam else None
+    return bar, bar.left_layout
 
 
 def bovenregel(tekst: str = "") -> QLabel:

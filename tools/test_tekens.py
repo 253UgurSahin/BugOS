@@ -134,6 +134,24 @@ w = app_mod.Tekens()
 w.resize(1000, 680)
 w.show()
 QTest.qWaitForWindowExposed(w)
+
+# The window's own title bar, 44 px as a tool's (design step 12): the search pill from 12 px up to 10 px before close
+# (the only window button), 30 px high and round; no hairline, no other row above the text tabs.
+from PySide6.QtCore import QPoint  # noqa: E402
+
+_bar = w.titlebar
+_pil = w.zoekveld.mapTo(w, QPoint(0, 0))
+_knoppen = _bar.window_buttons.buttons()
+_sluit = _knoppen[-1].mapTo(w, QPoint(0, 0)) if _knoppen else QPoint(-1, -1)
+klopt(_bar.mapTo(w, QPoint(0, 0)) == QPoint(0, 0) and _bar.width() == w.width() and _bar.height() == 44
+      and not _bar.line, "title bar: on top, full width, 44 px (a tool's bar), no hairline")
+klopt(w.zoekveld is _bar.search or w.zoekveld.parentWidget() is _bar.left_zone, "title bar: the search field is in it")
+klopt((_pil.x(), _pil.y(), w.zoekveld.height()) == (12, 7, 30) and _pil.x() + w.zoekveld.width() + 10 == _sluit.x(),
+      f"title bar: the search pill 30 px high from x=12 up to 10 px before close ({_pil.toTuple()}, "
+      f"{w.zoekveld.width()}, close at {_sluit.x()})")
+klopt([k.objectName() for k in _knoppen] == ["titlebar_close"] and _sluit.x() + 32 == w.width() - 6
+      and _sluit.y() == 9, f"title bar: only close, 32x26, flush right and centred in the 44 px ({_sluit.toTuple()})")
+klopt(w.tabs.mapTo(w, QPoint(0, 0)).y() >= 44, "the text tabs sit under the bar, as content")
 klopt(w.groep == "veel" and w.titel.text() == "Veelgebruikt" and w.rooster.tekens[0] == "€",
       "zonder Recent opent hij bij Veelgebruikt")
 klopt(w.naam.text() == "Euroteken" and "U+20AC" in w.code.text(), "onderin: naam en code van het gekozen teken")

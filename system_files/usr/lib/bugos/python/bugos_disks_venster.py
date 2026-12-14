@@ -16,8 +16,8 @@ import bugos_disks as bd
 from bugos_drives import LINUX_FS, MAX_NAAM, Schijf, mooie_maat, niet_automatisch, udisks_reden, zet_automatisch
 from bugos_files_schijven import EIGEN_HULP, kan_eigen_maken
 from bugos_ui import (
-    K, TINTEN, Chip, Kaart, Knop, Melding, label, lijn_icoon, menu_knop, pagina, px, ronde_knop, schuifbaar, start, t,
-    vraag_ja, vraag_tekst,
+    K, LIJN, TINTEN, Chip, Kaart, Knop, Melding, TitleBar, label, lijn_icoon, pagina, px, ronde_knop, schuifbaar, start,
+    t, vraag_ja, vraag_tekst,
 )
 from PySide6.QtCore import QObject, QPointF, QProcess, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
@@ -242,16 +242,13 @@ class Schijven(QWidget):
         buiten.setSpacing(0)
         self.menu = QMenu(self)
         self.menu.aboutToShow.connect(self.vul_menu)
-        kop = QHBoxLayout()
-        kop.setContentsMargins(14, 12, 14, 0)
-        kop.setSpacing(8)
-        kop.addWidget(menu_knop(self.menu))
-        kop.addWidget(label(t("Schijven", "Disks"), "appnaam", wrap=False))
-        kop.addStretch(1)
-        ververs = ronde_knop("verversen", t("Opnieuw kijken", "Refresh"))
-        ververs.clicked.connect(lambda _c=False: self.vul())
-        kop.addWidget(ververs)
-        buiten.addLayout(kop)
+        # The window's own title bar, as Backup's (design step 11), with Refresh (32x26) before minimize, maximize
+        # and close: Disks keeps maximize, its drive cards are wide. No hairline.
+        self.titlebar = TitleBar(line=False)
+        self.k_menu = self.titlebar.add_menu(self.menu)
+        self.titlebar.set_title(t("Schijven", "Disks"), gap=6)
+        self.ververs = self.titlebar.add_action(LIJN["verversen"], t("Opnieuw kijken", "Refresh"), self.vul)
+        buiten.addWidget(self.titlebar)
         self.melding = Melding()
         buiten.addWidget(self.melding)
         w, self.lay = pagina()

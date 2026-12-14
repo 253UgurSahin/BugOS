@@ -43,7 +43,7 @@ def cli(args: list[str]) -> int:
 
 
 def venster(pad: Path) -> int:
-    from bugos_ui import Banner, Kaart, Knop, icoon, label, maak_app, start, t, uitvoeren, zet_label_icoon
+    from bugos_ui import Banner, Kaart, Knop, TitleBar, icoon, label, maak_app, start, t, uitvoeren, zet_label_icoon
     from PySide6.QtCore import Qt, QTimer
     from PySide6.QtGui import QIcon, QPixmap
     from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
@@ -55,8 +55,17 @@ def venster(pad: Path) -> int:
             self.soort = "appimage" if ai.is_appimage(pad) else "script" if ai.is_installatiescript(pad) else "onbekend"
             self.setWindowTitle(t("Programma installeren", "Install program"))
             self.resize(560, 360)
-            lay = QVBoxLayout(self)
-            lay.setContentsMargins(28, 24, 28, 20)
+            kolom = QVBoxLayout(self)
+            kolom.setContentsMargins(0, 0, 0, 0)
+            kolom.setSpacing(0)
+            # The window's own title bar (the small-app pattern): what this window does at 14 px, minimize and close,
+            # no hairline. The program's own icon and name stay as the page head below it.
+            self.titlebar = TitleBar(line=False, buttons=("min", "close"), title_only=True)
+            self.titlebar.set_title(t("Programma installeren", "Install program"))
+            kolom.addWidget(self.titlebar)
+            lay = QVBoxLayout()
+            lay.setContentsMargins(28, 8, 28, 20)
+            kolom.addLayout(lay, 1)
             lay.setSpacing(14)
             kop = QHBoxLayout()
             kop.setSpacing(14)

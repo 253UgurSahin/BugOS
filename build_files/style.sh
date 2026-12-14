@@ -186,7 +186,9 @@ for sleutel in font menuFont toolBarFont; do
 done
 kwriteconfig6 --file /etc/xdg/kdeglobals --group General --key smallestReadableFont "Inter,8,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
 kwriteconfig6 --file /etc/xdg/kdeglobals --group General --key fixed "JetBrains Mono,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
-kwriteconfig6 --file /etc/xdg/kdeglobals --group WM --key activeFont "Inter,10,-1,5,500,0,0,0,0,0,0,0,0,0,0,1"
+# The window title: 12.5 px Inter medium, as in the design (step 2; bugos_ui.TITLE_BAR title_px and title_weight).
+# KDE stores points: 12.5 px at 96 dpi is 9.375 pt (QFont keeps the fraction; tools/test_kwin_bugos.py checks it).
+kwriteconfig6 --file /etc/xdg/kdeglobals --group WM --key activeFont "Inter,9.375,-1,5,500,0,0,0,0,0,0,0,0,0,0,1"
 # Font smoothing: grey antialiasing with slight hinting, no RGB subpixel rendering. OLED panels (QD-OLED, WOLED)
 # do not have the R-G-B stripe that subpixel rendering assumes, so it gives coloured fringes around text there, and
 # on a high-DPI screen it adds nothing. The same goes for fontconfig (/etc/fonts/conf.d/12-bugos-antialias.conf) and

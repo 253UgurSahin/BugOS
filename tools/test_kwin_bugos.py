@@ -241,6 +241,28 @@ def test_kleuren() -> None:
           f"Ontwerp.qml: hoeken gelijk aan MATEN in bugos_ui.py ({maten})")
 
 
+
+def test_title_font() -> None:
+    """The window title font (kdeglobals [WM] activeFont, written by build_files/style.sh) is the title of the design:
+    TITLE_BAR title_px (12.5 px) at TITLE_BAR title_weight (500). KDE stores points, so 12.5 px is 9.375 pt."""
+    sys.path.insert(0, str(ROOT / "tools" / "design"))
+    from tokens import TITLE_BAR  # noqa: PLC0415
+    style = (ROOT / "build_files" / "style.sh").read_text(encoding="utf-8")
+    m = re.search(r'--group WM --key activeFont "([^"]+)"', style)
+    delen = m.group(1).split(",") if m else []
+    punten = float(delen[1]) if len(delen) > 4 else 0.0
+    klopt(len(delen) >= 16 and delen[0] == "Inter" and abs(punten * 96 / 72 - TITLE_BAR["title_px"]) < 1e-6
+          and int(delen[4]) == TITLE_BAR["title_weight"],
+          f"style.sh: [WM] activeFont is Inter {TITLE_BAR['title_px']} px ({punten} pt), weight "
+          f"{TITLE_BAR['title_weight']} ({m.group(1) if m else 'missing'})")
+    sys.path.insert(0, str(SYSTEM / "usr/lib/bugos/python"))
+    import bugos_config  # noqa: PLC0415, F401  (loads bugos_config_zien in the right order)
+    import bugos_config_zien  # noqa: PLC0415
+    klopt(abs(bugos_config_zien.TITLE_POINTS - punten) < 1e-9
+          and bugos_config_zien.letter("Inter", bugos_config_zien.TITLE_POINTS * 12 / 10, 500).startswith("Inter,11.25,"),
+          "Large letters: the window title grows from 9.375 pt to 11.25 pt (12.5 px to 15 px), like the other letters")
+
+
 # ======================================================================================== 2. laden met nep-onderdelen
 
 def maak_nep_modules(map_: Path) -> None:
@@ -746,6 +768,7 @@ def main() -> int:
     test_bouw_schrijft_niet_in_kwinrc()
     test_pakket(kwinrc)
     test_kleuren()
+    test_title_font()
 
     from PySide6.QtCore import QLocale  # noqa: PLC0415
     from PySide6.QtGui import QGuiApplication  # noqa: PLC0415

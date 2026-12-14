@@ -66,7 +66,7 @@ lader.exec_module(knip)
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QFrame, QPushButton  # noqa: E402
 
 app = knip.maak_app("bugos-knip", "bugos-knip", ["test"])
 scherm = QGuiApplication.primaryScreen()
@@ -150,6 +150,33 @@ klopt(QApplication.clipboard().image().size() == knipsel.size() and "Gekopieerd 
 doek = bw.doek
 v = doek.vak()
 klopt(v.width() == 400 and v.height() == 300, f"een klein knipsel staat op ware grootte (niet uitgerekt) ({v.width():.0f}x{v.height():.0f})")
+
+# The tool bar is the window's own 44 px title bar (design step 12): New on the left, the tools in the middle,
+# Save as… and only close on the right, no hairline, no separate tool row.
+from bugos_ui import TitleBar  # noqa: E402
+
+_bar = bw.titlebar
+_pil = bw.findChild(QFrame, "nieuwpil")
+_pen = bw.gereedschap["pen"]
+klopt(isinstance(_bar, TitleBar) and _bar.height() == 44 and not _bar.line and _bar.mapTo(bw, QPoint(0, 0)) == QPoint(0, 0),
+      f"the bar is a 44 px TitleBar at the top without a hairline ({_bar.height()})")
+klopt(bw.findChild(QFrame, "werkbalk") is None, "no separate tool row any more")
+_pp = _pil.mapTo(bw, QPoint(0, 0))
+klopt((_pp.x(), _pp.y(), _pil.height()) == (10, 7, 30), f"New sits 10 px from the left, 30 high, centred ({_pp.x()},{_pp.y()},{_pil.height()})")
+_midden = _bar.centre_zone.mapTo(bw, QPoint(0, 0)).x() + _bar.centre_zone.width() // 2
+_tools = [_pen.mapTo(bw, QPoint(0, 0)).x(), bw.knop_opnieuw.mapTo(bw, QPoint(0, 0)).x() + bw.knop_opnieuw.width()]
+klopt(abs((_tools[0] + _tools[1]) / 2 - bw.width() / 2) <= 1 and abs(_midden - bw.width() / 2) <= 1,
+      f"the tools, colours, undo and redo are centred on the window ({_tools})")
+klopt(_pen.size().toTuple() == (34, 30) and bw.knop_ongedaan.size().toTuple() == (30, 30),
+      f"tool cells 34x30, undo and redo 30x30 ({_pen.size().toTuple()}, {bw.knop_ongedaan.size().toTuple()})")
+klopt(_bar.window_buttons.buttons() == [_bar.window_buttons.close_], "only a close button")
+_wk = _bar.window_buttons.mapTo(bw, QPoint(0, 0))
+klopt(_wk.x() + _bar.window_buttons.width() == bw.width() - 6 and _wk.y() == 9,
+      f"close sits flush right, 6 px in, and centred in the bar ({_wk.x()},{_wk.y()})")
+_opslaan = [k for k in _bar.right_zone.findChildren(QPushButton) if k.property("rol") == "opslaanals"]
+klopt(len(_opslaan) == 1 and _opslaan[0].mapTo(bw, QPoint(0, 0)).x() + _opslaan[0].width() <= _wk.x(),
+      "Save as… sits in the bar, just before close")
+klopt(doek.mapTo(bw, QPoint(0, 0)).y() == 44, f"the snip starts right under the bar ({doek.mapTo(bw, QPoint(0, 0)).y()})")
 
 
 def punt(bx: float, by: float) -> QPoint:
