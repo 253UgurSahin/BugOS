@@ -3,6 +3,8 @@
 What really changes what:
   - The new BugOS desktop (bugos-shell, BUGOS_SCHIL=1) reads ~/.config/bugos/taakbalkstijl: size and where Start and
     your apps sit (bi.taakbalkstijl / bi.zet_taakbalkstijl). That desktop only shows those two choices.
+  - It also reads ~/.config/bugos/start-menu: what Start shows below Pinned (All apps, Recently used or nothing) and how
+    All apps looks (a list or a grid) (bi.start_menu_style / bi.set_start_menu_style). Only that desktop has these.
   - The classic desktop (Plasma) is set through 'bugos-panel taakbalk stand|zet' (style, place, size, auto-hide,
     names, search, bar background, clock, grouping). bugos-panel only lets a fixed list of keys and values through.
 """
@@ -12,7 +14,7 @@ from __future__ import annotations
 import os
 
 import bugos_config as bi
-from bugos_ui import K, Kaart, Rij, Segment, draai, label, px, ring_zichtbaar, t
+from bugos_ui import K, Kaart, Rij, Segment, draai, label, px, ring_zichtbaar, sectie, t
 from bugos_settings_onderdelen import Blad, Kolommen, op_achtergrond
 from bugos_settings_systeem import Schakelaars
 from PySide6.QtCore import QRectF, QSize, Qt
@@ -74,6 +76,18 @@ OPTIES = [
       "The standard BugOS buttons. Choosing the buttons yourself is not possible yet."),
      [("standaard", "Standaard", "Default")]),
 ]
+# The start menu of the new desktop (bugos-shell): the same kind of cards, under the heading "Start". The keys are those
+# of ~/.config/bugos/start-menu (bi.START_MENU_CHOICES); the first value is the default.
+START_OPTIONS = [
+    ("below_pinned", ("Onder Vastgezet", "Below Pinned"),
+     ("Alle apps van A tot Z, de apps die je het laatst vanuit Start opende, of niets.",
+      "All apps from A to Z, the apps you last opened from Start, or nothing."),
+     [("all", "Alle apps", "All apps"), ("recent", "Onlangs gebruikt", "Recently used"), ("none", "Niets", "Nothing")]),
+    ("all_apps_view", ("Alle apps", "All apps"),
+     ("Een lijst onder letters, of een raster met tegels zoals Vastgezet.",
+      "A list under letters, or a grid of tiles like Pinned."),
+     [("list", "Lijst", "List"), ("grid", "Raster", "Grid")]),
+]
 # Choices that only the new desktop (bugos-shell) has, and the ones Plasma has.
 ALLEEN_SCHIL = {"uitlijning"}
 VAN_PLASMA = {"plek", "verbergen", "namen", "zoeken", "achtergrond", "klok", "groeperen"}
@@ -108,11 +122,15 @@ def taakbalk_stand() -> dict[str, str]:
     stand["uitlijning"] = eigen["uitlijning"]
     if schil() or "grootte" not in stand:
         stand["grootte"] = eigen["grootte"]
+    stand.update(bi.start_menu_style())
     return stand
 
 
 def zet_taakbalk(sleutel: str, waarde: str) -> bool:
-    """Change one setting. Size and alignment also go to the new desktop's file (it sees that at once)."""
+    """Change one setting. Size and alignment also go to the new desktop's file (it sees that at once), and so do the
+    choices for its start menu (only there)."""
+    if sleutel in bi.START_MENU_CHOICES:
+        return bi.set_start_menu_style(**{sleutel: waarde})
     ok = True
     if sleutel in ("grootte", "uitlijning"):
         ok = bi.zet_taakbalkstijl(**{sleutel: waarde})
@@ -215,10 +233,12 @@ class OptieKaart(Kaart):
 class TaakbalkPagina(Schakelaars, Blad):
     sleutel, icoon = "taakbalk", "laptop"
     titel_nl, titel_en = "Taakbalk", "Taskbar"
-    uitleg_nl = "Hoe de balk onderaan je scherm eruitziet, en wat erop staat."
-    uitleg_en = "How the bar at the bottom of your screen looks, and what is on it."
+    uitleg_nl = "Hoe de balk onderaan je scherm eruitziet, wat erop staat, en wat Start laat zien."
+    uitleg_en = "How the bar at the bottom of your screen looks, what is on it, and what Start shows."
     zoekwoorden = ("taakbalk balk zwevend vast dock verbergen klok seconden zoeken startmenu snelmenu vastzetten "
-                   "taskbar bar floating fixed dock auto hide clock seconds search start menu quick menu pin panel")
+                   "alle apps onlangs gebruikt lijst raster "
+                   "taskbar bar floating fixed dock auto hide clock seconds search start menu quick menu pin panel "
+                   "all apps recently used recent list grid")
 
     def bouw(self) -> None:
         self.kaarten: dict[str, OptieKaart] = {}
@@ -260,7 +280,21 @@ class TaakbalkPagina(Schakelaars, Blad):
             self.kaarten[sleutel] = kaart
             self.raster.voeg(kaart)
         self.lay.addWidget(self.raster)
-        self.toon_stand(taakbalk_stand() if bi.VOORBEELD else {**VOORBEELD_STAND, **bi.taakbalkstijl()})
+        # Start (only the new desktop): what it shows below Pinned, and how All apps looks. Grid only matters with
+        # All apps, so it is greyed out with the other two.
+        self.start_raster = None
+        if eigen or bi.VOORBEELD:
+            self.lay.addWidget(sectie(t("Start", "Start")))
+            self.start_raster = Kolommen(12)
+            for sleutel, titel, uitleg, opties in START_OPTIONS:
+                kaart = OptieKaart(t(*titel), t(*uitleg), opties)
+                kaart.segment.gekozen.connect(lambda i, s=sleutel, k=kaart: self.kies(s, k.waarden[i]))
+                self.kaarten[sleutel] = kaart
+                self.start_raster.voeg(kaart)
+            self.kaarten["below_pinned"].segment.gekozen.connect(lambda i: self.toon_start_weergave(i == 0))
+            self.lay.addWidget(self.start_raster)
+        self.toon_stand(taakbalk_stand() if bi.VOORBEELD
+                        else {**VOORBEELD_STAND, **bi.taakbalkstijl(), **bi.start_menu_style()})
         # The BugOS start menu and quick menu on the classic taskbar (bugos-panel puts them on Plasma's bar). The new
         # desktop always has them: there 'BugOS start menu: off' would only confuse.
         if eigen:
@@ -281,6 +315,14 @@ class TaakbalkPagina(Schakelaars, Blad):
             self.stijlen[stand["stijl"]].setChecked(True)
         for sleutel, kaart in self.kaarten.items():
             kaart.zet(stand.get(sleutel))
+        if "below_pinned" in self.kaarten:
+            self.toon_start_weergave(stand.get("below_pinned", "all") == "all")
+
+    def toon_start_weergave(self, alle_apps: bool) -> None:
+        """List or grid is only about All apps: with Recently used or nothing below Pinned it is greyed out."""
+        kaart = self.kaarten.get("all_apps_view")
+        if kaart is not None and kaart.segment is not None:
+            kaart.segment.setEnabled(alle_apps)
 
     def ververs(self) -> None:
         op_achtergrond(self, taakbalk_stand, lambda stand: self.toon_stand(stand or {}))

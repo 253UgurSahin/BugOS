@@ -50,7 +50,7 @@ Wayland-protocollen praat.
 | Rechtermuisknopmenu's van de taakbalk | Start (Win+X), an app (New window, Pin to / Unpin from taskbar, Pin to / Unpin from Start, Close), an empty spot, the desktop (an app shortcut: Pin to Start, Pin to taskbar) | 2 |
 | Vastgezette apps op de taakbalk | `~/.config/bugos/taakbalk`, from the start menu, the task list and the desktop; drag an app on the taskbar to reorder it (Windows 11: the others slide aside), the new order is saved there | 2 |
 | Device notifier (Plasma's popup for a new USB stick) | `bugos-drive-notify`: a BugOS notification "USB stick connected — 'Name' (16 GB)" with Open (opens it in Files) | 5 |
-| Taakbalk instellen (Plasma: paneel bewerken) | Grootte (klein/normaal/groot) en Start met je apps links of in het midden: `~/.config/bugos/taakbalkstijl` (Instellingen > Uiterlijk > Taakbalk); rechts één knop met internet, geluid en batterij (`bugos-start-data --tray`) | 2 |
+| Taakbalk instellen (Plasma: paneel bewerken) | Grootte (klein/normaal/groot) en Start met je apps links of in het midden: `~/.config/bugos/taakbalkstijl` (Instellingen > Uiterlijk > Taakbalk); what Start shows below Pinned (All apps as a list or grid, Recently used, nothing): `~/.config/bugos/start-menu`; rechts één knop met internet, geluid en batterij (`bugos-start-data --tray`) | 2 |
 | Snelmenu-knoppen kiezen | Het potlood in het snelmenu: `~/.config/bugos/snelmenu.json` (`bugos-start-data --zet verborgen ...`) | 2 |
 | Achtergrond (plasma-apply-wallpaperimage) | `~/.config/bugos/achtergrond` (Instellingen schrijft het), licht/donker uit een pakket | 2 |
 | Vergrendelscherm (wat je ziet) | Eigen scherm in het shell-pakket `org.bugos.schil`; het wachtwoord controleert kscreenlocker (PAM) | 3 |

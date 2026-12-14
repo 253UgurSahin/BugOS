@@ -1335,6 +1335,45 @@ def zet_taakbalkstijl(**wat: str) -> bool:
         return False
 
 
+# What the start menu of bugos-shell shows below Pinned, and how All apps looks. Shell.qml reads
+# ~/.config/bugos/start-menu and sees a change at once, like the taskbar style above. The first value is the default.
+START_MENU_CHOICES = {"below_pinned": ("all", "recent", "none"), "all_apps_view": ("list", "grid")}
+
+
+def _start_menu_path() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos" / "start-menu"
+
+
+def start_menu_style() -> dict[str, str]:
+    """{'below_pinned': all|recent|none, 'all_apps_view': list|grid}; what is missing or wrong: the default."""
+    try:
+        data = json.loads(_start_menu_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    return {key: data.get(key) if data.get(key) in values else values[0] for key, values in START_MENU_CHOICES.items()}
+
+
+def set_start_menu_style(**changes: str) -> bool:
+    """Change one or both (below_pinned=..., all_apps_view=...). Safe: a temporary file first, then one rename.
+    Choosing something else than 'recent' also makes the shell forget the recently used apps (Shell.qml)."""
+    style = start_menu_style()
+    for key, value in changes.items():
+        if value not in START_MENU_CHOICES.get(key, ()):
+            return False
+        style[key] = value
+    try:
+        path = _start_menu_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(".start-menu.new")
+        temporary.write_text(json.dumps(style) + "\n", encoding="utf-8")
+        os.replace(temporary, path)
+        return True
+    except OSError:
+        return False
+
+
 def zet_achtergrond(pad: str) -> bool:
     if _c.VOORBEELD:
         return True

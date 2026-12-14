@@ -1107,6 +1107,76 @@ wacht(400)
 klopt(paneel.height() == 48 and abs(links.property("x") - (paneel.width() - links.property("width")) / 2) <= 1,
       "taskbar: a broken setting = the default (48 px, centred)")
 klopt(start_v.property("soort") == "midden", "start menu: in the middle above the centred taskbar (the default)")
+
+# Start below Pinned (2026-12): Settings > Appearance > Taskbar keeps in ~/.config/bugos/start-menu what Start shows
+# below Pinned (All apps, Recently used or nothing) and how All apps looks (list or grid); the shell sees it at once.
+def _var(x):
+    return x.toVariant() if hasattr(x, "toVariant") else x
+
+
+klopt(startmenu.property("belowPinned") == "all" and startmenu.property("allAppsView") == "list",
+      "start menu: All apps as a list below Pinned, by default")
+root.setProperty("open", "start")
+wacht()
+_lijst = startmenu.findChild(QObject, "begin")
+klopt(_lijst is not None and _lijst.property("count") == 1 and _lijst.property("visible"),
+      f"start menu: All apps below Pinned reuses the data of bugos-start-data (no second scan) "
+      f"({_lijst.property('count') if _lijst else None} app)")
+# Right-click on Firefox in All apps: the same menu as everywhere in Start (pin to Start or taskbar, uninstall).
+_rij = next((c for c in _lijst.property("contentItem").childItems() if isinstance(c.property("huidig"), bool)), None)
+if _rij is not None:
+    from PySide6.QtCore import QPointF  # noqa: PLC0415
+    from PySide6.QtTest import QTest  # noqa: PLC0415
+    _p = _rij.mapToScene(QPointF(_rij.width() / 2, _rij.height() / 2)).toPoint()
+    opdracht.uitgevoerd.clear()
+    QTest.mouseClick(start_v, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, _p)
+    wacht()
+_soorten = [r["soort"] for r in _var(startmenu.property("appMenuRegels"))]
+klopt(_rij is not None and startmenu.findChild(QObject, "appMenu").property("visible") is True
+      and {"start", "taakbalk", "verwijder"} <= set(_soorten) and not opdracht.uitgevoerd,
+      f"start menu: right-click on an app in All apps offers Pin to Start, Pin to taskbar and Uninstall ({_soorten})")
+_verwijder = _soorten.index("verwijder") if "verwijder" in _soorten else -1
+QMetaObject.invokeMethod(startmenu, "kiesAppMenu", Q_ARG("QVariant", _verwijder))
+wacht()
+klopt((["bugos-start-data", "--verwijder", "org.mozilla.firefox"], "") in opdracht.uitgevoerd,
+      f"start menu: Uninstall from All apps opens the Store on that app ({opdracht.uitgevoerd})")
+_sm_stijl = TMP / "config" / "bugos" / "start-menu"
+_recent_bestand = TMP / "config" / "bugos" / "start-recent-apps"
+_sm_stijl.write_text(json.dumps({"below_pinned": "recent", "all_apps_view": "grid"}))
+instellingen.veranderd.emit("start-menu")
+wacht()
+klopt(startmenu.property("belowPinned") == "recent" and startmenu.property("allAppsView") == "grid",
+      "start menu: a new choice in Settings reaches Start at once (Recently used, grid)")
+root.setProperty("open", "start")
+wacht()
+_ff = "/usr/share/applications/org.mozilla.firefox.desktop"
+startmenu.start.emit(_ff)
+root.setProperty("open", "start")
+wacht()
+startmenu.start.emit("instelling:wifi")
+wacht()
+_bewaard = json.loads(_recent_bestand.read_text()) if _recent_bestand.exists() else None
+klopt(_bewaard == [_ff] and _var(root.property("recentApps")) == [_ff]
+      and [r["apps"][0]["naam"] for r in _var(startmenu.property("belowRows"))] == ["Firefox"],
+      f"Recently used: an app opened from Start comes first (a Settings page does not count) ({_bewaard})")
+_sm_stijl.write_text(json.dumps({"below_pinned": "none", "all_apps_view": "list"}))
+instellingen.veranderd.emit("start-menu")
+wacht()
+klopt(_var(root.property("recentApps")) == [] and _recent_bestand.read_text() == "[]"
+      and startmenu.property("belowPinned") == "none" and _lijst.property("count") == 0,
+      "Recently used switched off: the list is cleared at once, and Start shows nothing below Pinned")
+root.setProperty("open", "start")
+wacht()
+startmenu.start.emit(_ff)
+wacht()
+klopt(_recent_bestand.read_text() == "[]", "nothing is remembered while Start does not show Recently used")
+_sm_stijl.write_text("kapot{")
+instellingen.veranderd.emit("start-menu")
+wacht()
+klopt(startmenu.property("belowPinned") == "all" and startmenu.property("allAppsView") == "list",
+      "start menu: a broken setting = the default (All apps as a list)")
+_sm_stijl.unlink()
+instellingen.veranderd.emit("start-menu")
 klopt("setExclusiveZone(h)" in (ROOT / "shell/src/schil.cpp").read_text(),
       "taakbalk: een andere grootte laat vensters ook meteen zoveel ruimte vrij (layer-shell)")
 
