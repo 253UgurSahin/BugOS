@@ -91,6 +91,9 @@ def own_title_bar_active(app_id: str | None = None) -> bool:
         return True
     if app_id is None:
         app_id = QGuiApplication.desktopFileName()
+    # Some apps give maak_app 'bugos-pdf.desktop'; Qt keeps that suffix here, but the Wayland app id (what KWin and
+    # the decoration see) has none.
+    app_id = (app_id or "").removesuffix(".desktop")
     return _kwinrc_library() == DECORATION and bool(app_id) and app_id in own_title_bar_ids()
 
 
@@ -667,17 +670,37 @@ class _TabStyle(QProxyStyle):
             return
         super().drawPrimitive(el, opt, p, w)
 
+    def subElementRect(self, el, opt, w=None):  # noqa: N802
+        # The x of a tab sits where TitleTabBar says (close_rect), not where Fusion would put it.
+        if isinstance(w, TitleTabBar) and el == QStyle.SubElement.SE_TabBarTabRightButton:
+            return w.close_rect(QRectF(opt.rect)).toAlignedRect()
+        return super().subElementRect(el, opt, w)
+
 
 class TitleTabBar(QTabBar):
     """Tabs in the bar (text editor, terminal, PDF): 26 high, corners 6, 10 px padding, 4 px apart (the bar's gap, so
     the first tab starts 4 px after the ≡ and the '+' of TitleBar.add_new_tab 4 px after the last tab). The open tab
     is on knop in 12.5 px medium, the others 12.5 px regular in tekst3; each tab is as wide as its own text, as in the
-    canvas. A red dot = not saved (set_unsaved). The x to close shows on the open tab and under the mouse. Tabs still
-    move with drag and drop."""
+    canvas. A red dot = not saved (set_unsaved); a 13 px glyph before the name (set_glyph, the terminal's prompt).
+    Tabs still move with drag and drop.
 
-    def __init__(self, parent: QWidget | None = None):
+    height, radius, spacing: the PDF reader draws its tabs 28 high, corners 7, 2 px apart (canvas step 9).
+    close: where the x to close a tab shows. 'hover': only under the mouse, over the end of the name (text editor,
+    terminal: the canvas draws no x); 'active': always on the open tab, with room for it (PDF), and under the mouse;
+    'none': never. setTabsClosable(True) means 'active'.
+
+    The state of each tab (unsaved, glyph) is kept here, next to the tabs, so tabData stays free for the app."""
+
+    def __init__(self, parent: QWidget | None = None, *, height: int | None = None, radius: int | None = None,
+                 spacing: int | None = None, close: str = "none"):
         super().__init__(parent)
         self.setObjectName("titlebar_tabs")
+        self.tab_h = px(height or TITLE_BAR["tab_height"])
+        self.radius = px(TITLE_BAR["tab_radius"] if radius is None else radius)
+        self.gap = px(TITLE_BAR["gap"] if spacing is None else spacing)
+        self.close_mode = close
+        self._extra: list[dict] = []
+        self.tabMoved.connect(self._verschoven)
         self._stijl = _TabStyle(QStyleFactory.create("Fusion"))
         self._stijl.setParent(self)
         self.setStyle(self._stijl)
@@ -689,18 +712,52 @@ class TitleTabBar(QTabBar):
         self.setMouseTracking(True)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.setFixedHeight(px(TITLE_BAR["tab_height"]))
+        self.setFixedHeight(self.tab_h)
         self._onder = -1
         self.currentChanged.connect(self._gekozen)
+        if close != "none":
+            super().setTabsClosable(True)
+
+    # ------------------------------------------------------------------------------------- per-tab state ---
+    def tabInserted(self, index: int) -> None:  # noqa: N802
+        self._extra.insert(index, {})
+        super().tabInserted(index)
+        if self.tabsClosable():
+            self._knoppen()
+
+    def tabRemoved(self, index: int) -> None:  # noqa: N802
+        if 0 <= index < len(self._extra):
+            del self._extra[index]
+        super().tabRemoved(index)
+        if 0 <= self._onder >= self.count():
+            self._onder = -1
+        self._knoppen()
+
+    def _verschoven(self, van: int, naar: int) -> None:
+        if 0 <= van < len(self._extra) and 0 <= naar < len(self._extra):
+            self._extra.insert(naar, self._extra.pop(van))
+
+    def _state(self, index: int) -> dict:
+        return self._extra[index] if 0 <= index < len(self._extra) else {}
 
     def set_unsaved(self, index: int, unsaved: bool) -> None:
         """The red dot before the name: this document has changes that are not saved."""
-        self.setTabData(index, {**(self.tabData(index) or {}), "unsaved": unsaved})
-        self._herschik(index)
+        if 0 <= index < len(self._extra) and bool(self._extra[index].get("unsaved")) != bool(unsaved):
+            self._extra[index]["unsaved"] = bool(unsaved)
+            self._herschik(index)
 
     def is_unsaved(self, index: int) -> bool:
-        data = self.tabData(index)
-        return bool(isinstance(data, dict) and data.get("unsaved"))
+        return bool(self._state(index).get("unsaved"))
+
+    def set_glyph(self, index: int, glyph: str | None) -> None:
+        """A 13 px glyph (a WINDOW_GLYPHS name or an SVG snippet on the 24 grid) before the name, in the colour of
+        the name: the terminal's prompt, the split of the editor's compare tab. None: no glyph."""
+        if 0 <= index < len(self._extra) and self._extra[index].get("glyph") != glyph:
+            self._extra[index]["glyph"] = glyph
+            self._herschik(index)
+
+    def glyph(self, index: int) -> str | None:
+        return self._state(index).get("glyph")
 
     def _herschik(self, index: int) -> None:
         """Lay all tabs out again (tab `index` changed width). setTabText is the public way to make QTabBar do that
@@ -720,37 +777,70 @@ class TitleTabBar(QTabBar):
 
     def spacing(self, i: int) -> int:
         """The room before tab i that belongs to it: the 4 px between two tabs (none before the first)."""
-        return px(TITLE_BAR["gap"]) if i > 0 else 0
+        return self.gap if i > 0 else 0
+
+    # The x: a 16x16 button around an 8 px glyph (the canvas' 12.5 px '×'), 8 px after the name.
+    X_GLYPH = 8
+    X_BUTTON = 16
+
+    def reserves_x(self, i: int) -> bool:
+        """Does tab i keep room for its x? Only the open tab, with close='active' (PDF)."""
+        return self.close_mode == "active" and i == self.currentIndex()
+
+    def shows_x(self, i: int) -> bool:
+        return self.close_mode != "none" and (self.reserves_x(i) or i == self._onder)
 
     def tile_width(self, i: int) -> float:
-        """The width of tab i's tile: padding, dot, text and x, as the canvas measures them (not rounded)."""
+        """The width of tab i's tile: padding, dot, glyph, text and x, as the canvas measures them (not rounded)."""
         breed = text_width(self.tabText(i), self.tab_weight(i)) + 2 * px(TITLE_BAR["tab_pad"])
         if self.is_unsaved(i):
             breed += px(6) + px(TITLE_BAR["tab_gap"])
-        if self.tabsClosable():
-            breed += px(16) + px(4)
+        if self.glyph(i):
+            breed += px(13) + px(TITLE_BAR["tab_gap"])
+        if self.reserves_x(i):
+            breed += px(TITLE_BAR["tab_gap"]) + px(self.X_GLYPH)
         return breed
 
     def tabSizeHint(self, i: int) -> QSize:  # noqa: N802
         # Rounded up, so the text never gets '…' for a fraction of a pixel; a long name stops at 220 px.
-        return QSize(self.spacing(i) + min(math.ceil(self.tile_width(i) - 0.01), px(220)),
-                     px(TITLE_BAR["tab_height"]))
+        return QSize(self.spacing(i) + min(math.ceil(self.tile_width(i) - 0.01), px(220)), self.tab_h)
 
     def minimumTabSizeHint(self, i: int) -> QSize:  # noqa: N802
-        return QSize(self.spacing(i) + px(60), px(TITLE_BAR["tab_height"]))
+        return QSize(self.spacing(i) + px(60), self.tab_h)
+
+    def close_rect(self, rect: QRectF) -> QRectF:
+        """The x button in the tab whose rect (with its spacing) is `rect`: its glyph ends at the tile's padding."""
+        i = next((j for j in range(self.count()) if QRectF(self.tabRect(j)) == rect), -1)
+        tegel = self.tile_rect(i, rect) if i >= 0 else rect
+        midden_x = tegel.right() + 1 - px(TITLE_BAR["tab_pad"]) - px(self.X_GLYPH) / 2
+        k = px(self.X_BUTTON)
+        return QRectF(round(midden_x - k / 2), round(tegel.center().y() - k / 2), k, k)
 
     def tile_rect(self, i: int, rect: QRectF | None = None) -> QRectF:
         """The tile of tab i: its tab rect without the spacing in front of it."""
         r = QRectF(self.tabRect(i) if rect is None else rect)
         return r.adjusted(self.spacing(i), 0, 0, 0)
 
+    def _x_left(self, i: int, rect: QRectF | None = None) -> float | None:
+        """Where the name of tab i has to stop for its x (None: no x shows)."""
+        if not self.shows_x(i):
+            return None
+        r = self.tile_rect(i, rect)
+        x = r.right() + 1 - px(TITLE_BAR["tab_pad"]) - px(self.X_GLYPH)
+        return x - (px(TITLE_BAR["tab_gap"]) if self.reserves_x(i) else px(4))
+
     def label_rect(self, i: int, rect: QRectF | None = None) -> QRectF:
-        """Where tab i's name is painted (after the dot, before the x)."""
+        """Where tab i's name is painted (after the dot and the glyph, before the x)."""
         r = self.tile_rect(i, rect)
         x = r.x() + px(TITLE_BAR["tab_pad"])
         if self.is_unsaved(i):
             x += px(6) + px(TITLE_BAR["tab_gap"])
-        rechts = r.right() - px(TITLE_BAR["tab_pad"]) - (px(20) if self.tabsClosable() else 0)
+        if self.glyph(i):
+            x += px(13) + px(TITLE_BAR["tab_gap"])
+        rechts = r.right() + 1 - px(TITLE_BAR["tab_pad"])
+        stop = self._x_left(i, rect)
+        if stop is not None:
+            rechts = min(rechts, stop)
         return QRectF(x, r.y(), max(0.0, rechts - x), r.height())
 
     def paint_tab(self, p: QPainter, opt) -> None:
@@ -759,43 +849,50 @@ class TitleTabBar(QTabBar):
         r = self.tile_rect(i, QRectF(opt.rect))
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        straal = px(TITLE_BAR["tab_radius"])
         if open_ or i == self._onder:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(_kleur("knop") if open_ else _kleur("vlak_hover"))
-            p.drawRoundedRect(r, straal, straal)
+            p.drawRoundedRect(r, self.radius, self.radius)
+        x = r.x() + px(TITLE_BAR["tab_pad"])
         if self.is_unsaved(i):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(_kleur("accent" if not bugos_ui.DONKER else "accent_gekozen"))
             d = px(6)
-            p.drawEllipse(QRectF(r.x() + px(TITLE_BAR["tab_pad"]), r.center().y() - d / 2, d, d))
-        draw_text(p, self.label_rect(i, QRectF(opt.rect)), self.tabText(i), "tekst" if open_ else "tekst3",
+            p.drawEllipse(QRectF(x, r.center().y() - d / 2, d, d))
+            x += d + px(TITLE_BAR["tab_gap"])
+        inkt = "tekst" if open_ else "tekst3"
+        if self.glyph(i):
+            g = px(13)
+            paint_glyph(p, self.glyph(i), QRectF(x, r.y() + (r.height() - g) / 2, g, g), inkt,
+                        TITLE_BAR["glyph_line"] * bugos_ui.SCHAAL)
+        draw_text(p, self.label_rect(i, QRectF(opt.rect)), self.tabText(i), inkt,
                   TITLE_BAR["title_weight"] if open_ else 400)
         p.restore()
 
-    def tabInserted(self, index: int) -> None:  # noqa: N802
-        super().tabInserted(index)
-        if self.tabsClosable():
-            self._knoppen()
-
     def setTabsClosable(self, aan: bool) -> None:  # noqa: N802
+        if aan and self.close_mode == "none":
+            self.close_mode = "active"
+        elif not aan:
+            self.close_mode = "none"
         super().setTabsClosable(aan)
         self._knoppen()
+        self._herschik(self.currentIndex())
 
     def _knoppen(self) -> None:
-        """Our own x on each tab; it only shows on the open tab and under the mouse."""
+        """Our own x on each tab (a 16x16 button around an 8 px glyph); it shows where shows_x() says."""
         if not self.tabsClosable():
             return
         for i in range(self.count()):
             k = self.tabButton(i, QTabBar.ButtonPosition.RightSide)
             if not isinstance(k, BarButton):
                 k = BarButton("close", t("Tabblad sluiten", "Close tab"), "tab")
-                k.glyph_px = 10
-                k.setFixedSize(px(16), px(16))
+                k.setObjectName("titlebar_tab_close")
+                k.glyph_px = self.X_GLYPH * 24 / 12   # the cross spans 12 of the 24 grid: 8 px wide
+                k.setFixedSize(px(self.X_BUTTON), px(self.X_BUTTON))
                 k.setFocusPolicy(Qt.FocusPolicy.NoFocus)
                 k.clicked.connect(lambda _c=False, b=k: self._sluit(b))
                 self.setTabButton(i, QTabBar.ButtonPosition.RightSide, k)
-            k.setVisible(i == self.currentIndex() or i == self._onder)
+            k.setVisible(self.shows_x(i))
 
     def _sluit(self, knop: QWidget) -> None:
         for i in range(self.count()):
@@ -808,6 +905,12 @@ class TitleTabBar(QTabBar):
             self._onder = i
             self._knoppen()
             self.update()
+
+    def event(self, e) -> bool:
+        # Leaving the bar for a tab's own x is not leaving the tab: keep it under the mouse, so the x stays.
+        if e.type() == QEvent.Type.HoverMove:
+            self._zet_onder(self.tile_at(e.position().toPoint()))
+        return super().event(e)
 
     def tile_at(self, pos: QPoint) -> int:
         """The tab whose tile is under pos, or -1 (also in the 4 px between two tiles)."""
@@ -890,8 +993,10 @@ class TitleBar(QWidget):
         self.right_layout = QHBoxLayout()
         self.right_layout.setSpacing(px(TITLE_BAR["gap"]))
         rechts.addLayout(self.right_layout)
+        # The canvas puts a 12 px spacer between the actions and the window buttons, with the bar's 4 px gap on
+        # both sides of it: 20 px from the last action to minimize (steps 3 and 3b).
         self._gap = QWidget()
-        self._gap.setFixedWidth(px(TITLE_BAR["gap_before_window_buttons"]) - 2 * px(TITLE_BAR["gap"]))
+        self._gap.setFixedWidth(px(TITLE_BAR["gap_before_window_buttons"]))
         self._gap.hide()
         rechts.addWidget(self._gap)
         self.window_buttons = WindowButtons(buttons)
@@ -904,6 +1009,7 @@ class TitleBar(QWidget):
         self.tabs: TitleTabBar | None = None
         self.new_tab_button: BarButton | None = None
         self.actions: list[BarButton] = []
+        self.left_fill = False   # the left zone reaches up to the centre zone (Files' path)
         self._druk: QPointF | None = None
         self._bewogen = False
         self._venster: QWidget | None = None
@@ -971,20 +1077,52 @@ class TitleBar(QWidget):
             self._layout()
         return self.title
 
-    def add_tabs(self, tabbar: TitleTabBar | None = None) -> TitleTabBar:
-        """The tabs, in the left zone after the ≡ (4 px). They take the room up to the right zone."""
+    def add_tabs(self, tabbar: TitleTabBar | None = None, extra: int = 0) -> TitleTabBar:
+        """The tabs, in the left zone after the ≡ (4 px, plus `extra`). They take the room up to the right zone."""
         self.tabs = tabbar or TitleTabBar()
-        self._left_add(self.tabs)
+        self._left_add(self.tabs, extra)
         return self.tabs
 
-    def add_new_tab(self, callback, tip: str = "") -> BarButton:
-        """The 26x26 '+' (13 px glyph, tekst3) right after the last tab, 4 px from it, as in canvas step 2."""
+    def add_new_tab(self, callback, tip: str = "", extra: int = 0) -> BarButton:
+        """The 26x26 '+' (13 px glyph, tekst3) right after the last tab, 4 px from it (plus `extra`), as in canvas
+        step 2. It is as high as the tabs."""
         k = BarButton("plus", tip or t("Nieuw tabblad", "New tab"), "tab")
         k.setObjectName("titlebar_new_tab")
+        if self.tabs is not None and self.tabs.tab_h != k.height():
+            k.setFixedHeight(self.tabs.tab_h)
         k.clicked.connect(lambda _c=False: callback())
         self.new_tab_button = k
-        self._left_add(k)
+        self._left_add(k, extra)
         return k
+
+    def add_left(self, widget: QWidget, extra: int = 0, fill: bool = False) -> QWidget:
+        """Anything else for the left zone (Files' path), 4 px (plus `extra`) after what is there. fill=True: the
+        left zone reaches up to the centre zone and the widget gets that room."""
+        if fill:
+            self.left_fill = True
+            n = self.left_layout.count() - 1
+            if n > 0 and extra:
+                self.left_layout.insertSpacing(n, extra)
+                n += 1
+            self.left_layout.insertWidget(n, widget, 1)
+            self.left_layout.setStretch(self.left_layout.count() - 1, 0)
+            self._layout()
+        else:
+            self._left_add(widget, extra)
+        return widget
+
+    def set_action_spacing(self, spacing: int, gap_before_window_buttons: int | None) -> None:
+        """Another rhythm at the right (PDF, canvas step 9): `spacing` between the actions, and None for no extra
+        room before the window buttons (the actions sit right against them)."""
+        self.right_layout.setSpacing(spacing)
+        self.right_zone.layout().setSpacing(spacing)
+        if gap_before_window_buttons is None:
+            self._gap.setFixedWidth(0)
+            self._gap_off = True
+        else:
+            self._gap.setFixedWidth(gap_before_window_buttons)
+        self._sync_gap()
+        self._layout()
 
     def set_search(self, widget: QLineEdit | str, width: int = 340, pill: bool = False) -> QLineEdit:
         """A search field in the centre: a hint text makes a TitleSearch, or pass your own field."""
@@ -1020,13 +1158,15 @@ class TitleBar(QWidget):
         self._layout()
 
     def _sync_gap(self) -> None:
-        self._gap.setVisible(bool(self.actions) and not self.window_buttons.isHidden())
+        self._gap.setVisible(bool(self.actions) and not self.window_buttons.isHidden()
+                             and not getattr(self, "_gap_off", False))
 
     # ---------------------------------------------------------------------------------------------- layout ---
     def _side(self) -> int:
         """How far each side zone reaches from its window edge: the same on both sides, so the centre is centred on
         the window (not just between the zones). Tabs do not count: they take the room that is left."""
-        links = self.pad_left + (self.left_zone.sizeHint().width() if self.tabs is None else 0)
+        links = self.pad_left + (self.left_zone.sizeHint().width() if self.tabs is None and not self.left_fill
+                                 else 0)
         rechts = self.right_zone.sizeHint().width() + self.pad_right
         vast = self.pad_left + px(self.side_width) if self.side_width is not None else 0
         return max(links, rechts, vast)
@@ -1041,6 +1181,10 @@ class TitleBar(QWidget):
         if self.tabs is not None and not self.centre_layout.count():
             # Tabs and nothing in the middle (text editor, terminal, PDF): the tabs get everything up to the right zone.
             links_b = b - zijde - self.pad_left
+        elif self.left_fill:
+            # Up to the centre zone, 8 px before it (Files' path); without a centre, up to the right zone.
+            midden_x = (b - midden) // 2 if midden else b - zijde
+            links_b = midden_x - px(8) - self.pad_left
         else:
             links_b = zijde - self.pad_left
         self.left_zone.setGeometry(self.pad_left, 0, max(0, links_b), h)

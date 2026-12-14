@@ -19,9 +19,9 @@ from bugos_files_onderdelen import EXTRA_ROL
 from bugos_files_plekken import (HERKOMST_ROL, INFO_ROL, PAD_ROL, eigen_ruimte, plek_namen, plekken, schijf_van, thuis,
                                  vastgezet, zet_vast, zit_in)
 from bugos_files_acties import prullenbak_inhoud
-from PySide6.QtCore import QModelIndex, Qt, QTimer, QUrl
-from PySide6.QtGui import QFontMetrics, QStandardItem
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
+from PySide6.QtCore import QEvent, QModelIndex, QRectF, QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QFontMetrics, QPainter, QPen, QStandardItem
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
 
 
 # ================================================================ het pad (kruimels) ===
@@ -126,6 +126,165 @@ def vul_kruimels(vak: QFrame, lay: QHBoxLayout, delen: list[tuple[str, Path]], g
     lay.addStretch(1)
     marge = lay.contentsMargins()
     return nodig + marge.left() + marge.right() + lay.spacing() * max(0, 2 * len(delen) - 2)
+
+
+# ======================================================================= the path in the title bar (step 3) ===
+# Files shows its path in the window's title bar (canvas step 3): 'Thuis / Documenten' at 12.5 px, the folders before
+# the last in tekst3, a dim '/' between them, the folder you are in medium in tekst. Each piece is still a button (a
+# click opens it, a drop puts files there); it shows a tile only under the mouse. The file chooser keeps the
+# buttons of vul_kruimels above.
+
+def _bar_kleur(naam: str):
+    from PySide6.QtGui import QColor
+    from bugos_ui import K
+    return QColor(K[naam])
+
+
+class TitleCrumb(QPushButton):
+    """One folder of the path in the title bar, painted at the bar's 12.5 px (bugos_titlebar.draw_text)."""
+
+    PAD = 4   # px on each side of the name: room for the tile under the mouse
+
+    def __init__(self, tekst: str):
+        super().__init__(tekst)
+        self.setObjectName("kruimel")
+        self.setFlat(True)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+
+    def laatste(self) -> bool:
+        return self.property("laatste") == "true"
+
+    def weight(self) -> int:
+        from bugos_ui import TITLE_BAR
+        return TITLE_BAR["title_weight"] if self.laatste() else 400
+
+    def text_width(self) -> float:
+        from bugos_titlebar import text_width
+        return text_width(self.text().replace("&&", "&"), self.weight())
+
+    def overshoot(self) -> float:
+        """How much wider than its name (plus padding) the button is: it is rounded up to whole pixels."""
+        return self.sizeHint().width() - 2 * px(self.PAD) - self.text_width()
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(int(self.text_width() + 0.999) + 2 * px(self.PAD), px(26))
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return self.sizeHint()
+
+    def event(self, e) -> bool:
+        if e.type() in (QEvent.Type.DynamicPropertyChange, QEvent.Type.HoverEnter, QEvent.Type.HoverLeave):
+            self.update()
+        return super().event(e)
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        from bugos_titlebar import draw_text
+        from bugos_ui import ring_zichtbaar
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect())
+        onder = self.underMouse() or self.isDown()
+        tegel = "accent_zacht" if self.property("drop") == "true" else ("knop" if onder else None)
+        if tegel:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(_bar_kleur(tegel))
+            p.drawRoundedRect(r, px(6), px(6))
+        if ring_zichtbaar(self):
+            p.setPen(QPen(_bar_kleur("accent"), 2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), px(5), px(5))
+        kleur = "tekst" if self.laatste() or onder or tegel else "tekst3"
+        draw_text(p, r.adjusted(px(self.PAD), 0, -px(self.PAD), 0), self.text().replace("&&", "&"), kleur,
+                  self.weight())
+        p.end()
+
+
+class CrumbSlash(QWidget):
+    """The '/' between two folders of the path in the title bar: 6 px from each name, dimmed (canvas step 3).
+
+    overshoot: how much the folder before it was rounded up to whole pixels; the '/' moves back by that much, so the
+    names land where the canvas has them (within a fraction of a pixel)."""
+
+    def __init__(self, overshoot: float = 0.0):
+        super().__init__()
+        from bugos_titlebar import text_width
+        self.links = px(6) - px(TitleCrumb.PAD) - overshoot
+        self.breed = text_width("/", 400)
+        self.setObjectName("kruimel_streep")
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(round(self.links + self.breed + px(6) - px(TitleCrumb.PAD)), px(26))
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        from bugos_titlebar import _meng, draw_text
+        p = QPainter(self)
+        # Halfway between tekst3 and the bar, like a button that is off (the canvas: #4A4F5B on dark).
+        draw_text(p, QRectF(self.links, 0, self.breed + 1, self.height()), "/",
+                  _meng(_bar_kleur("tekst3"), _bar_kleur("achter"), 0.5), 400)
+        p.end()
+
+
+def vul_balk_kruimels(lay: QHBoxLayout, delen: list[tuple[str, Path]], ga_naar, ruimte: int) -> None:
+    """The path in the title bar: TitleCrumb pieces with a '/' between them in `lay`, together at most `ruimte` px
+    wide. Too long: long names in the middle are shortened ('Geschie…stuk', the whole name as a tip) and more
+    folders go behind '…', the last (where you are) stays whole as long as possible (U272), as in vul_kruimels."""
+    from bugos_titlebar import text_width
+    while lay.count():
+        w = lay.takeAt(0).widget()
+        if w:
+            w.deleteLater()
+    pad = 2 * px(TitleCrumb.PAD)
+    streep = px(6) * 2 - pad + text_width("/", 400)
+    kort, lang = px(110), max(ruimte // 2, px(140))
+
+    def breed(naam: str, laatste: bool) -> float:
+        from bugos_ui import TITLE_BAR
+        return text_width(naam, TITLE_BAR["title_weight"] if laatste else 400)
+
+    def breedte(lijst) -> float:
+        return sum(min(breed(n, j == len(lijst) - 1), lang if j == len(lijst) - 1 else kort) + pad
+                   for j, (n, _d) in enumerate(lijst)) + streep * (len(lijst) - 1)
+
+    while breedte(delen) > ruimte and len(delen) > 2:
+        if delen[1][0] == "…":
+            if len(delen) <= 3:
+                break
+            delen = delen[:2] + delen[3:]
+            delen[1] = ("…", delen[2][1].parent)
+        else:
+            delen = delen[:1] + [("…", delen[1][1])] + delen[2:]
+    from bugos_titlebar import bar_font, TEXT_SCALE
+    vorige: TitleCrumb | None = None
+    for i, (naam, doel) in enumerate(delen):
+        laatste = i == len(delen) - 1
+        if vorige is not None:
+            lay.addWidget(CrumbSlash(vorige.overshoot()))
+        if laatste:   # the last one gets what is left
+            maxw = max(ruimte - sum(min(breed(n, False), kort) + pad for n, _d in delen[:-1])
+                       - streep * (len(delen) - 1) - pad, px(60))
+        else:
+            maxw = kort
+        from bugos_ui import TITLE_BAR
+        fm = QFontMetrics(bar_font(TITLE_BAR["title_weight"] if laatste else 400))
+        zichtbaar = fm.elidedText(naam, Qt.TextElideMode.ElideMiddle, int(maxw * TEXT_SCALE))
+        k = TitleCrumb(zichtbaar.replace("&", "&&"))   # an & in a folder name is no shortcut (U210)
+        if zichtbaar != naam:
+            k.setToolTip(platte_tip(naam))
+        # A screen reader hears the whole name, also when it is shortened; '…' says which folder it opens (U281).
+        k.setAccessibleName(doel.name if naam == "…" else naam)
+        if naam == "…":
+            k.setToolTip(platte_tip(str(doel)))
+        k.setProperty("laatste", "true" if laatste else "false")
+        k.setProperty("pad", str(doel))   # the folder it opens: Files also drops dragged files there
+        k.setCursor(Qt.CursorShape.PointingHandCursor)
+        k.clicked.connect(lambda _=False, d=doel: ga_naar(d))
+        lay.addWidget(k)
+        vorige = k
+    lay.addStretch(1)   # the room after the names: a click there types a path
 
 
 class Navigeren:
@@ -471,8 +630,15 @@ class Navigeren:
 
     def pad_passend(self) -> None:
         """Na een andere breedte: het pad opnieuw passend maken (U272)."""
-        if self.pad_vak.isVisible() and self.pad_vak.width() != getattr(self, "_pad_breedte", -1):
+        if self.pad_vak.isVisible() and self.titlebar.left_zone.width() != getattr(self, "_pad_breedte", -1):
             self.bouw_pad()
+
+    def pad_ruimte(self) -> int:
+        """How wide the path in the title bar may be: from its start up to 8 px before the search field, minus the
+        room to click next to it (PadVak); never less than px(200)."""
+        zone = self.titlebar.left_zone
+        x = self.pad_vak.x() if self.pad_vak.x() > 0 else zone.layout().contentsRect().x() + px(68)
+        return max(zone.width() - x - px(24), px(200))
 
     def bouw_pad(self) -> None:
         while self.pad_lay.count():
@@ -486,8 +652,6 @@ class Navigeren:
         self.pad_vak.setVisible(in_map and not bewerken)
         self.titel.setVisible(not in_map)
         self.zoek.setVisible(in_map)
-        self.nieuw_knop.setVisible(in_map)
-        self.tekst_knop.setVisible(in_map)
         self.ververs_plak()
         self.leeg_knop.setVisible(self.in_prullenbak)
         # In the columns: the folder you clicked into (kolom_map), otherwise the folder that is open.
@@ -506,11 +670,12 @@ class Navigeren:
             self.pas_knoppen()   # andere knoppen bovenin: opnieuw kijken welke woorden passen (C-03)
             return
         self.setWindowTitle(self.venster_titel())
+        self.zoek.setPlaceholderText(t(f"Zoeken in {self.venster_titel()}", f"Search {self.venster_titel()}"))
         self.pas_knoppen()
         # Van waar tellen we (Thuis, een schijf of de hele computer), en de kruimels passend in de balk (U272/U281).
         # Dat staat bovenin dit bestand (kruimel_delen, vul_kruimels), zodat de BugOS-bestandskiezer (bugos_kiezer)
         # precies hetzelfde pad bouwt. De breedte onthouden we hier: pad_passend bouwt het pad alleen opnieuw als die
         # verandert.
-        self._pad_breedte = self.pad_vak.width()
-        vul_kruimels(self.pad_vak, self.pad_lay, kruimel_delen(toon, hier), self.ga_naar)
+        self._pad_breedte = self.titlebar.left_zone.width()
+        vul_balk_kruimels(self.pad_lay, kruimel_delen(toon, hier), self.ga_naar, self.pad_ruimte())
         self.crumbs_as_targets()   # drop files on a piece of the path, like Windows (bugos_files_move)
