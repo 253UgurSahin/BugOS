@@ -577,6 +577,49 @@ def child(theme: str, scale: str, lang: str) -> int:
     ob.set_overlay(False)
     wo.close()
 
+    # The pieces the editor, terminal and PDF reader use: a note, step buttons, tab glyphs and the x rules.
+    wn, bn, _ = make_window()
+    bn.add_menu(QMenu(wn))
+    note = bn.add_note("3 differences")
+    step = bn.add_action('<path d="M12 18.5V5.5M7.5 10L12 5.5 16.5 10"/>', "Previous difference", kind="step")
+    show(wn)
+    wait(30)
+    check(note.objectName() == "titlebar_note" and note.ink == "tekst2" and note.weight == 400
+          and note.margin_right == bugos_ui.px(6)
+          and note.mapTo(wn, QPoint(note.width(), 0)).x() <= step.mapTo(wn, QPoint(0, 0)).x(),
+          f"{tag} add_note: a quiet tekst2 label with 6 px after it, before the actions")
+    check((step.width(), step.height()) == (28, 26) and step.mapTo(wn, QPoint(0, 0)).y() == 6,
+          f"{tag} step button is 28x26 at y=6 ({step.width()}x{step.height()})")
+    simg, sdpr = image(step)
+    edge = pixel(simg, sdpr, 0, 13)
+    check(near(edge, "rand", 12), f"{tag} step button has a 1 px rand border ({hexs(edge)} vs {K['rand']})")
+    check(step.colours() == (None, QColor(K["tekst2"])), f"{tag} step button idle: no tile, tekst2 glyph")
+    wn.close()
+
+    tt = tb.TitleTabBar(close="hover", close_alone=False)
+    tt.addTab("one")
+    check(tt.ink_inactive == "tekst3", f"{tag} TitleTabBar draws the other tabs' names in tekst3 by default")
+    check(tt.minimumSizeHint().width() <= tt.sizeHint().width(),
+          f"{tag} one short tab: the minimum size is not wider than the tab ({tt.minimumSizeHint().width()} vs "
+          f"{tt.sizeHint().width()})")
+    tt._zet_onder(0)
+    check(not tt.shows_x(0), f"{tag} close_alone=False: no x while there is only one tab")
+    tt.addTab("two")
+    tt._zet_onder(1)
+    check(tt.shows_x(1) and not tt.shows_x(0), f"{tag} close='hover': the x only on the tab under the pointer")
+    w0 = tt.tile_width(0)
+    tt.set_glyph(0, "search")
+    check(tt.glyph(0) == "search" and abs(tt.tile_width(0) - w0 - 13 - TITLE_BAR["tab_gap"]) < 0.01,
+          f"{tag} set_glyph: a 13 px glyph and the tab gap before the name")
+    tt.set_glyph(0, None)
+    check(tt.glyph(0) is None and abs(tt.tile_width(0) - w0) < 0.01, f"{tag} set_glyph(None) takes the glyph away")
+    ta = tb.TitleTabBar(close="active")
+    ta.addTab("a.pdf")
+    ta.addTab("b.pdf")
+    ta.setCurrentIndex(0)
+    check(ta.reserves_x(0) and ta.shows_x(0) and not ta.reserves_x(1) and not ta.shows_x(1),
+          f"{tag} close='active': only the open tab has (and keeps room for) its x")
+
     # Buttons do what they say.
     if not kwin:
         bar.window_buttons.max.click()
