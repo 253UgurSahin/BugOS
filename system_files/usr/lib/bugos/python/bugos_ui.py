@@ -154,6 +154,7 @@ WINDOW_GLYPHS = {
     "forward": '<path d="M9 6l6 6-6 6"/>',
     "search": '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',   # 13 px, in the search field
     "plus": '<path d="M12 5v14M5 12h14"/>',                                    # 13 px, the new-tab button
+    "info": '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',      # Photos' details toggle
 }
 
 # Kleuren voor de pictogramtegeltjes (zoals bij een telefoon).
@@ -420,6 +421,9 @@ QFrame#segment QPushButton {{ background: transparent; border: none; border-radi
 QFrame#segment QPushButton:hover:!checked {{ color: {k['tekst']}; }}
 QFrame#segment QPushButton:checked {{ background: {k['segment_gekozen']}; color: {k['tekst']}; font-weight: 600; }}
 QFrame#segment QPushButton[ring="true"] {{ border: 2px solid {k['accent']}; }}
+/* A segment in the window title bar (canvas step 9, Task Manager): items padded 12, regular until chosen. */
+QFrame#segment[titlebar="true"] QPushButton {{ padding: 0 12px; font-weight: 400; }}
+QFrame#segment[titlebar="true"] QPushButton:checked {{ font-weight: 600; }}
 QFrame#melding {{ background: {k['knop']}; border-radius: 10px; }}
 QFrame#melding[soort="goed"] {{ background: {k['goed_zacht']}; }}
 QFrame#melding[soort="fout"] {{ background: {k['fout_zacht']}; }}

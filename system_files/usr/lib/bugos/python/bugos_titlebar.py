@@ -377,6 +377,7 @@ class BarButton(QAbstractButton):
         self.glyph = glyph
         self.kind = kind
         self.overlay = False
+        self.ink = "tekst2"   # the glyph at rest (the ≡ next to an app's name is tekst: canvas steps 8 to 10)
         self._hover = False
         if kind in ("window", "close"):
             w, h = TITLE_BAR["window_button"]
@@ -447,7 +448,7 @@ class BarButton(QAbstractButton):
             return _kleur("knop_hover" if self.kind == "menu" else "knop"), _kleur("tekst")
         if not actief or self.kind == "tab":
             return None, _kleur("tekst3")   # the canvas draws the '+' after the tabs in tekst3
-        return None, _kleur("tekst2")
+        return None, _kleur(self.ink)
 
     def paintEvent(self, _e) -> None:  # noqa: N802 (Qt name)
         p = QPainter(self)
@@ -542,6 +543,7 @@ class TitleLabel(QLabel):
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.active = True
         self.overlay = False
+        self.ink = "tekst"   # the colour in an active window (Photos' '· 3 van 24' is tekst3)
         self.weight = TITLE_BAR["title_weight"]
         self.set_text(text)
 
@@ -559,7 +561,7 @@ class TitleLabel(QLabel):
     def colour(self) -> QColor:
         if self.overlay:
             return _kleur("accent_tekst")
-        return _kleur("tekst" if self.active else "tekst3")
+        return _kleur(self.ink if self.active else "tekst3")
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(int(text_width(self.text(), self.weight) + 0.999), px(TITLE_BAR["height"]))
@@ -584,6 +586,7 @@ class TitleSearch(QLineEdit):
         super().__init__(parent)
         self.setObjectName("titlebar_search")
         self.pill = pill
+        self.pad = 12 if pill else 10   # the canvas pads the pill (Store, step 10) 12 px, the field 10 px
         self.hint = hint
         self.setAccessibleName(hint)
         self.setClearButtonEnabled(True)
@@ -608,7 +611,7 @@ class TitleSearch(QLineEdit):
 
     def thema_veranderd(self) -> None:
         straal = self.height() // 2 if self.pill else px(TITLE_BAR["button_radius"])
-        # Text starts at 32 px: 1 border + 10 padding + 13 magnifier + 8 gap (QLineEdit adds 2 itself). With focus the
+        # Text starts at 32 px: 1 border + 10 padding (pill: 12) + 13 magnifier + 8 gap (QLineEdit adds 2 itself). With focus the
         # border is 2 px, like every BugOS QLineEdit, and the padding 1 px less, so the text does not move.
         links = self.text_x() - 1 - 2
         rechts = px(4)
@@ -632,13 +635,13 @@ class TitleSearch(QLineEdit):
         self.update()
 
     def text_x(self) -> int:
-        return 1 + px(10) + px(13) + px(8)
+        return 1 + px(self.pad) + px(13) + px(8)
 
     def paintEvent(self, e) -> None:  # noqa: N802
         super().paintEvent(e)
         p = QPainter(self)
         g = px(13)
-        vak = QRectF(1 + px(10), (self.height() - g) / 2, g, g)
+        vak = QRectF(1 + px(self.pad), (self.height() - g) / 2, g, g)
         # The magnifier keeps the canvas' own line (1.6 on the 24 grid, 0.87 px at 13 px): with a real 1.6 px line
         # its small ring fills up into a blot.
         paint_glyph(p, "search", vak, "tekst3", TITLE_BAR["glyph_line"] * g / 24)
@@ -860,6 +863,7 @@ class TitleBar(QWidget):
         self.line = line and not overlay
         self.surface = surface
         self.overlay = overlay
+        self.auto_hide = False   # set_overlay: hide after 2 s without pointer movement
         self.side_width = side_width
         self.pad_left = px(TITLE_BAR["pad_left_title_only"] if title_only else TITLE_BAR["pad_left"])
         self.pad_right = px(TITLE_BAR["pad_right"])
@@ -886,12 +890,13 @@ class TitleBar(QWidget):
         self.centre_layout.setSpacing(px(8))
         centre.addLayout(self.centre_layout)
         centre.addStretch(1)
+        rechts.setSpacing(0)
         rechts.addStretch(1)
         self.right_layout = QHBoxLayout()
         self.right_layout.setSpacing(px(TITLE_BAR["gap"]))
         rechts.addLayout(self.right_layout)
         self._gap = QWidget()
-        self._gap.setFixedWidth(px(TITLE_BAR["gap_before_window_buttons"]) - 2 * px(TITLE_BAR["gap"]))
+        self._gap.setFixedWidth(px(TITLE_BAR["gap_before_window_buttons"]))
         self._gap.hide()
         rechts.addWidget(self._gap)
         self.window_buttons = WindowButtons(buttons)
@@ -918,6 +923,8 @@ class TitleBar(QWidget):
     # ------------------------------------------------------------------------------------------- building ---
     def _left_add(self, w: QWidget, extra: int = 0) -> None:
         """Add to the left zone (before its stretch), with extra space before it when something is there already."""
+        if isinstance(w, BarButton):
+            w.overlay = self.overlay   # added after set_overlay: the same light look
         n = self.left_layout.count() - 1   # the stretch stays last
         if n > 0 and extra:
             self.left_layout.insertSpacing(n, extra)
@@ -925,9 +932,11 @@ class TitleBar(QWidget):
         self.left_layout.insertWidget(n, w, 0, Qt.AlignmentFlag.AlignVCenter)
         self._layout()
 
-    def add_menu(self, menu: QMenu, tip: str = "") -> BarButton:
-        """The ≡ button (28x26) at the left. It opens `menu` 4 px under the bar and looks pressed while it is open."""
+    def add_menu(self, menu: QMenu, tip: str = "", ink: str = "tekst2") -> BarButton:
+        """The ≡ button (28x26) at the left. It opens `menu` 4 px under the bar and looks pressed while it is open.
+        ink: the glyph colour at rest; tekst2 next to tabs (step 2), tekst next to the app's name (steps 8 to 10)."""
         k = BarButton("menu", tip or t("Menu", "Menu"), "menu")
+        k.ink = ink
         k.setObjectName("titlebar_menu")
         k.setCheckable(True)
         k.menu_ = menu
@@ -960,12 +969,12 @@ class TitleBar(QWidget):
         self._left_add(k)
         return k
 
-    def set_title(self, text: str) -> TitleLabel:
-        """The title (12.5 px, weight 500), 8 px after a button before it."""
+    def set_title(self, text: str, gap: int = 8) -> TitleLabel:
+        """The title (12.5 px, weight 500), `gap` px after a button before it (8; 6 over a video, canvas step 8)."""
         if self.title is None:
             self.title = TitleLabel(text)
             self.title.overlay = self.overlay
-            self._left_add(self.title, px(8) - px(TITLE_BAR["gap"]))
+            self._left_add(self.title, px(gap) - px(TITLE_BAR["gap"]))
         else:
             self.title.set_text(text)
             self._layout()
@@ -1004,6 +1013,7 @@ class TitleBar(QWidget):
     def add_action(self, glyph: str, tip: str, callback=None, checkable: bool = False) -> BarButton:
         """A 32x26 icon button at the right, before the window buttons (search, print, view)."""
         k = BarButton(glyph, tip, "action")
+        k.overlay = self.overlay
         k.setObjectName("titlebar_action")
         k.setCheckable(checkable)
         if callback is not None:
@@ -1019,8 +1029,16 @@ class TitleBar(QWidget):
         self.window_buttons.set_buttons(buttons)
         self._layout()
 
+    def set_action_gap(self, gap: int) -> None:
+        """The room between the last action and the window buttons: 12 px (step 2), 8 in the Photos viewer, none in
+        Task Manager (canvas steps 8 and 9)."""
+        self._gap.setFixedWidth(px(gap) if gap > 0 else 0)
+        self._sync_gap()
+        self._layout()
+
     def _sync_gap(self) -> None:
-        self._gap.setVisible(bool(self.actions) and not self.window_buttons.isHidden())
+        self._gap.setVisible(any(not a.isHidden() for a in self.actions) and not self.window_buttons.isHidden()
+                             and self._gap.maximumWidth() > 0)
 
     # ---------------------------------------------------------------------------------------------- layout ---
     def _side(self) -> int:
@@ -1032,6 +1050,7 @@ class TitleBar(QWidget):
         return max(links, rechts, vast)
 
     def _layout(self) -> None:
+        self._sync_gap()   # an action that was hidden or shown since
         b, h = self.width(), self.bar_height
         zijde = self._side()
         midden = self.centre_zone.sizeHint().width() if self.centre_layout.count() else 0
@@ -1101,10 +1120,10 @@ class TitleBar(QWidget):
                 self._fullscreen()
             elif e.type() == QEvent.Type.ActivationChange:
                 self._activation()
-        elif self.overlay and e.type() in (QEvent.Type.MouseMove, QEvent.Type.HoverMove):
+        elif self.auto_hide and e.type() in (QEvent.Type.MouseMove, QEvent.Type.HoverMove):
             if isinstance(obj, QWidget) and obj.window() is self.window():
                 self._overlay_toon()
-        if self.overlay and obj is self.parentWidget() and e.type() == QEvent.Type.Resize:
+        if self.auto_hide and obj is self.parentWidget() and e.type() == QEvent.Type.Resize:
             self._overlay_plaats()
         return False
 
@@ -1164,10 +1183,14 @@ class TitleBar(QWidget):
         super().mouseDoubleClickEvent(e)
 
     # ------------------------------------------------------------------------------------------- overlay ---
-    def set_overlay(self, aan: bool) -> None:
+    def set_overlay(self, aan: bool, auto_hide: bool = True) -> None:
         """See-through bar over a video: light text and glyphs, no line, hides after 2 s without pointer movement and
-        comes back when the pointer moves. It places itself over the top of its parent."""
+        comes back when the pointer moves. It places itself over the top of its parent.
+
+        auto_hide=False: only the look. The app places the bar (in its own layer over the video) and shows and hides
+        it together with its other controls (Videos)."""
         self.overlay = aan
+        self.auto_hide = aan and auto_hide
         self.line = self.line and not aan
         self.setFixedHeight(self.bar_height + (1 if self.line else 0))
         self.window_buttons.set_overlay(aan)
@@ -1177,7 +1200,7 @@ class TitleBar(QWidget):
             self.title.overlay = aan
             self.title.update()
         app = QApplication.instance()
-        if aan:
+        if self.auto_hide:
             if self.parentWidget() is not None:
                 self.parentWidget().installEventFilter(self)
                 self.parentWidget().setMouseTracking(True)
@@ -1204,7 +1227,7 @@ class TitleBar(QWidget):
         self._verberg.start()
 
     def _overlay_weg(self) -> None:
-        if self.overlay and not self.rect().contains(self.mapFromGlobal(QCursor.pos())):
+        if self.auto_hide and not self.rect().contains(self.mapFromGlobal(QCursor.pos())):
             self.hide()
 
 
