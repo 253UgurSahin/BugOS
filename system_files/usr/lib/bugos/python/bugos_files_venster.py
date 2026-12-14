@@ -83,7 +83,11 @@ class PadVak(QFrame):
     def sizeHint(self) -> QSize:  # noqa: N802
         lay = self.layout()
         breed = sum(lay.itemAt(i).sizeHint().width() for i in range(lay.count())) if lay is not None else 0
-        return QSize(breed + px(24), px(26))
+        # vul_balk_kruimels keeps 2 px per folder name spare: without them a bar that gives the path exactly this
+        # width (a narrow window, where the search field shrinks first) would shorten the last name to 'H…e'.
+        namen = sum(1 for i in range(lay.count()) if lay.itemAt(i).widget() is not None
+                    and lay.itemAt(i).widget().objectName() == "kruimel") if lay is not None else 0
+        return QSize(breed + px(24) + 2 * namen, px(26))
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         return QSize(px(60), px(26))

@@ -35,6 +35,12 @@ Checked:
   - tabs: 26 px high, the first tile at x=40 and tiles 4 px apart, every name whole (no '…'), the open tab on knop,
     the unsaved dot in the accent colour, the '+' of add_new_tab 4 px after the last tab, empty space moves the
     window;
+  - the search field at every width (1400 px down to as narrow as the bar goes; also in Settings, Store, Files, Music,
+    Videos and Characters themselves, light and dark, English and Dutch, large letters, 200 %): never wider than its
+    design width, never narrower than its minimum, never over the window buttons or anything else on the bar, 12 px
+    before the actions, the hint whole or cut off with '…', no title cut down to a lone '…'; below its minimum it
+    folds into a 32x26 magnifier that a click, typing or Ctrl+F opens over the bar and Escape or leaving it empty
+    folds again; a field the app hides stays hidden;
   - Venster(titlebar=True) keeps the app_menu and k_menu aliases (menu=True puts the ≡ in the bar);
   - own_title_bar_active(): only with the BugOS decoration in kwinrc AND the app on /usr/share/bugos/own-title-bar
     (the user's kwinrc before the system one), so under Aurorae or Breeze no window gets two sets of buttons;
@@ -69,13 +75,95 @@ def check(condition: bool, what: str) -> None:
         failures += 1
 
 
+# ======================================================================== the search field at every window width ===
+
+FIT_WIDTHS = (1400, 1000, 800, 640, 520, 440, 400, 360, 320, 280, 240, 200)
+
+
+def bar_items(bar) -> list[tuple[str, tuple[int, int, int, int]]]:
+    """(name, (x, y, w, h) in bar coordinates) of every visible thing on the bar: its buttons, the search field,
+    other widgets in the zones, and each title as far as its text is painted."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QWidget
+
+    import bugos_titlebar as tb
+    items = []
+    zones = (bar.left_zone, bar.centre_zone, bar.right_zone)
+    for x in bar.findChildren(QWidget):
+        if not x.isVisibleTo(bar) or x.parentWidget() not in (*zones, bar.window_buttons):
+            continue
+        if type(x) is QWidget or x is bar.window_buttons:
+            continue   # the 12 px spacer, the buttons' container
+        p = x.mapTo(bar, QPoint(0, 0))
+        if isinstance(x, tb.TitleLabel):
+            tekst = x.shown_text()
+            if not tekst:
+                continue
+            breed = x.margin_left + math.ceil(tb.text_width(tekst, x.weight))
+            items.append((f"title {tekst!r}", (p.x(), p.y(), min(x.width(), breed), x.height())))
+        else:
+            items.append((x.objectName() or type(x).__name__, (p.x(), p.y(), x.width(), x.height())))
+    return items
+
+
+def search_fit(check, tag: str, bar, gap_px: int, px) -> str:
+    """Check a bar with a TitleSearch at the width it has now; return search_state()."""
+    import bugos_titlebar as tb
+    veld = bar.search
+    state = bar.search_state()
+    b = bar.width()
+    items = bar_items(bar)
+    botsen = [(n1, n2) for i, (n1, r1) in enumerate(items) for n2, r2 in items[i + 1:]
+              if r1[0] < r2[0] + r2[2] and r2[0] < r1[0] + r1[2]]
+    check(not botsen and all(r[0] >= 0 and r[0] + r[2] <= b for _n, r in items),
+          f"{tag} {b} px ({state}): nothing on the bar overlaps or sticks out ({botsen or ''})")
+    titels = [x for x in bar.findChildren(tb.TitleLabel) if x.isVisibleTo(bar)]
+    alleen = [x.shown_text() for x in titels if x.shown_text() and (
+        x.shown_text().removesuffix("…") == "" or (x.shown_text() != x.text()
+                                                    and len(x.shown_text()) - 1 < x.meaningful_chars()))]
+    check(not alleen, f"{tag} {b} px: no title is cut down to a lone '…' or a stub ({alleen})")
+    rechts = [r for n, r in items if r[0] >= bar.right_zone.x()]
+    eerste_rechts = min((r[0] for r in rechts), default=b - bar.pad_right)
+    links = [r for n, r in items if r[0] + r[2] <= bar.left_zone.x() + bar.left_zone.width()
+             and bar.left_zone.isVisibleTo(bar) and r[0] < bar.centre_zone.x()]
+    if state in ("full", "open"):
+        f = veld.mapTo(bar, veld.rect().topLeft())
+        hint = veld.hint_shown()
+        ruimte = veld.width() - veld.text_x() - veld.hint_right()
+        check(veld.isVisibleTo(bar) and not bar.search_button.isVisibleTo(bar)
+              and veld.width() <= px(veld.design_width) and (state == "open" or veld.width() >= px(veld.min_width)),
+              f"{tag} {b} px ({state}): the field is {veld.width()} px, between its minimum {px(veld.min_width)} "
+              f"and its design width {px(veld.design_width)}")
+        check(f.x() + veld.width() <= eerste_rechts - gap_px,
+              f"{tag} {b} px: the field stops {gap_px} px before the actions and window buttons "
+              f"({f.x() + veld.width()} vs {eerste_rechts})")
+        check(all(r[0] + r[2] <= f.x() - px(8) for r in links),
+              f"{tag} {b} px: what is on the left ends at least 8 px before the field")
+        check((hint == veld.placeholderText() or (hint.endswith("…") and len(hint) > 1))
+              and tb.text_width(hint, 400) <= ruimte + 0.5,
+              f"{tag} {b} px: the hint fits, whole or cut off with '…' ({hint!r})")
+    elif state == "folded":
+        k = bar.search_button
+        kp = k.mapTo(bar, k.rect().topLeft())
+        check(k.isVisibleTo(bar) and not veld.isVisibleTo(bar) and k.size().toTuple() == (px(32), px(26))
+              and k.glyph == "search" and k.kind == "action",
+              f"{tag} {b} px: folded into a {k.width()}x{k.height()} magnifier like the bar's actions")
+        voor = eerste_rechts - (px(4) if rechts else 0)
+        check(kp.x() + k.width() <= voor and all(r[0] + r[2] <= kp.x() - px(8) for r in links),
+              f"{tag} {b} px: the magnifier sits before the actions ({kp.x() + k.width()} vs {eerste_rechts}), "
+              f"clear of the left side")
+    return state
+
+
 # =============================================================================== child: one theme, scale, language ===
 
 def child(theme: str, scale: str, lang: str) -> int:
     sys.path.insert(0, str(PYTHON))
     sys.dont_write_bytecode = True
     from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
-    from PySide6.QtGui import QColor, QContextMenuEvent, QCursor, QFontMetricsF, QImage, QMouseEvent, QWindow
+    from PySide6.QtGui import (
+        QColor, QContextMenuEvent, QCursor, QFontMetricsF, QImage, QKeySequence, QMouseEvent, QShortcut, QWindow,
+    )
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import (
         QApplication, QLabel, QLineEdit, QMenu, QStyle, QStyleOptionTab, QTabBar, QVBoxLayout, QWidget,
@@ -978,6 +1066,126 @@ def child(theme: str, scale: str, lang: str) -> int:
           f"{tag} remove_menu: no ≡, the name alone at 14 px ({rbar.title.mapTo(wr, QPoint(0, 0)).x()})")
     wr.close()
 
+    # The search field at every width (the owner: the search bar did not fit in smaller windows). Bars like
+    # Settings, Store, Files and Music, each window from 1400 px down to as narrow as it goes.
+    gap = px(TITLE_BAR["gap_before_window_buttons"])
+    vormen = []
+    ws_, bs_, cs_ = make_window(side_width=232)
+    bs_.add_back(lambda: None)
+    bs_.set_title(tb.t("Instellingen", "Settings"))
+    bs_.set_search(tb.t("Zoek een instelling", "Search settings"), 340)
+    vormen.append(("settings", ws_, bs_, cs_))
+    ws_, bs_, cs_ = make_window()
+    bs_.add_menu(QMenu(ws_), ink="tekst")
+    bs_.set_title(tb.t("Winkel", "Store"))
+    bs_.set_search(tb.t("Zoek een app, bijvoorbeeld \"foto's bewerken\"",
+                        "Search for an app, for example \"edit photos\""), 400, pill=True)
+    vormen.append(("store", ws_, bs_, cs_))
+    ws_, bs_, cs_ = make_window(window_button_gap=4)
+    bs_.add_back(lambda: None)
+    bs_.add_forward(lambda: None)
+    pad_ = QLabel("Documenten / Werk / Offertes")
+    pad_.setObjectName("path")
+    pad_.setMinimumWidth(px(60))   # (like Files' path, which shortens its folder names)
+    bs_.add_left(pad_, px(8), fill=True)
+    bs_.set_search(tb.t("Zoek in deze map", "Search this folder"), 320)
+    for g in ("grid", "list", "columns"):
+        bs_.add_action("plus", g)
+    vormen.append(("files", ws_, bs_, cs_))
+    ws_, bs_, cs_ = make_window(side_width=232)
+    bs_.add_menu(QMenu(ws_), ink="tekst")
+    bs_.set_title(tb.t("Muziek", "Music"))
+    bs_.set_search(tb.t("Muziek zoeken…", "Search music…"), 340)
+    vormen.append(("music", ws_, bs_, cs_))
+    for naam, ws_, bs_, cs_ in vormen:
+        ws_.setMinimumWidth(0)
+        show(ws_)
+        staten = []
+        for breed in FIT_WIDTHS:
+            ws_.resize(breed, 300)
+            wait(20)
+            staten.append(search_fit(check, f"{tag} [{naam}]", bs_, gap, px))
+            if breed >= 1000:
+                check(bs_.search.width() == px(bs_.search.design_width) and staten[-1] == "full",
+                      f"{tag} [{naam}] {breed} px: the field keeps its design width ({bs_.search.width()})")
+        check(staten.count("folded") >= 1 and staten == sorted(staten, key=("full", "folded").index),
+              f"{tag} [{naam}] full while there is room, then folded into the magnifier ({staten})")
+        met_veld = (bs_.pad_left + bs_.left_zone.minimumSizeHint().width() + px(bs_.search.min_width)
+                    + bs_.right_zone.sizeHint().width() + bs_.pad_right)
+        check(bs_.minimumSizeHint().width() < met_veld and ws_.width() <= max(FIT_WIDTHS[-1], met_veld),
+              f"{tag} [{naam}] the field does not hold the window wide: the bar goes down to "
+              f"{bs_.minimumSizeHint().width()} px, the window to {ws_.width()}")
+        ws_.close()
+
+    # Folded, opened, folded again: Settings as narrow as it goes.
+    naam, ws_, bs_, cs_ = vormen[0]
+    veld, k = bs_.search, bs_.search_button
+    getypt = []
+    veld.textChanged.connect(getypt.append)
+    show(ws_)
+    ws_.resize(200, 300)
+    wait(30)
+    check(bs_.search_state() == "folded" and k.accessibleName() == veld.placeholderText() and k.toolTip(),
+          f"{tag} the magnifier is named after the field ({k.accessibleName()!r}) and has a tip")
+    k.click()
+    wait(30)
+    f = veld.mapTo(bs_, veld.rect().topLeft())
+    check(bs_.search_state() == "open" and veld.isVisible() and veld.hasFocus() and not bs_.left_zone.isVisible()
+          and not k.isVisible(), f"{tag} a click on the magnifier opens the field over the bar, with the focus")
+    search_fit(check, f"{tag} [open]", bs_, gap, px)
+    check(f.x() == bs_.pad_left or f.x() >= bs_.pad_left, f"{tag} the opened field starts at the bar's padding")
+    QTest.keyClick(veld, Qt.Key.Key_Escape)
+    wait(30)
+    check(bs_.search_state() == "folded" and k.hasFocus() and bs_.left_zone.isVisible(),
+          f"{tag} Escape folds the field again; the magnifier keeps the focus")
+    QTest.keyClick(k, Qt.Key.Key_A)
+    wait(30)
+    check(bs_.search_state() == "open" and veld.text() == "a" and getypt[-1:] == ["a"] and veld.hasFocus(),
+          f"{tag} typing on the magnifier opens the field and the letter goes in ({veld.text()!r}, textChanged "
+          f"{getypt})")
+    cs_.setFocus()
+    wait(30)
+    check(bs_.search_state() == "open", f"{tag} a field with a search stays open when the focus leaves")
+    veld.setFocus()
+    veld.clear()
+    cs_.setFocus()
+    wait(30)
+    check(bs_.search_state() == "folded" and not k.isChecked(), f"{tag} the empty field folds when the focus leaves")
+    sc = QShortcut(QKeySequence.StandardKey.Find, ws_, activated=veld.setFocus)
+    QTest.keyClick(ws_, Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
+    wait(30)
+    check(bs_.search_state() == "open" and veld.hasFocus(), f"{tag} Ctrl+F (the app's setFocus) opens a folded field")
+    veld.setText("wifi")
+    cs_.setFocus()
+    ws_.resize(1000, 300)
+    wait(30)
+    check(bs_.search_state() == "full" and veld.width() == px(340) and veld.text() == "wifi",
+          f"{tag} wide again: the field is back in the bar with its search ({bs_.search_state()}, {veld.width()})")
+    ws_.resize(200, 300)
+    wait(30)
+    check(bs_.search_state() == "folded" and k.isChecked(),
+          f"{tag} narrow again with a search: folded, the magnifier lit (knop) to show a search is on")
+    veld.hide()
+    wait(20)
+    check(bs_.search_state() == "none" and not k.isVisible() and not veld.isVisible(),
+          f"{tag} a field the app hides (Files in the Trash) stays hidden, and so does its magnifier")
+    ws_.resize(1000, 300)
+    wait(20)
+    check(not veld.isVisible(), f"{tag} ... also at another width")
+    veld.show()
+    wait(20)
+    check(bs_.search_state() == "full" and veld.isVisible(), f"{tag} shown again by the app: back in the bar")
+    sc.setEnabled(False)
+    ws_.close()
+
+    # A title is never cut down to a lone '…': it shows whole, cut off with at least 4 letters, or not at all.
+    for tekst in ("Instellingen", "Settings", "Store", "Muziek", "Untitled document.txt"):
+        lab = tb.TitleLabel(tekst)
+        slecht = [(x, lab.shown_text(x)) for x in range(0, 220)
+                  if lab.shown_text(x) not in ("", tekst)
+                  and (not lab.shown_text(x).endswith("…") or len(lab.shown_text(x)) - 1 < lab.meaningful_chars())]
+        check(not slecht, f"{tag} the title {tekst!r} is whole, meaningfully cut or hidden at every width {slecht[:3]}")
+
     # Buttons do what they say.
     if not kwin:
         bar.window_buttons.max.click()
@@ -1196,6 +1404,118 @@ def the_list() -> None:
     check(bouwers == ids, f"own-title-bar lists exactly the programs that draw the bar ({sorted(bouwers)} vs {sorted(ids)})")
 
 
+# ============================================================== child: the apps with a search field in the bar ===
+
+SEARCH_APPS = {"settings": "bugos-settings", "store": "bugos-store", "files": "bugos-files", "music": "bugos-muziek",
+               "videos": "bugos-videos", "characters": "bugos-tekens"}
+
+
+def apps_child(theme: str, lang: str, large: str) -> int:
+    """Every app with a search field in its bar, at FIT_WIDTHS and at its own minimum width: nothing overlaps, the
+    field stays within its widths, the hint fits, no lone '…', and Ctrl+F opens a folded field."""
+    import runpy
+    sys.path.insert(0, str(PYTHON))
+    sys.dont_write_bytecode = True
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    import bugos_ui
+    from bugos_ui import TITLE_BAR
+
+    groot = large == "large"
+    if groot:
+        bugos_ui.letter_schaal = lambda _f: 1.5   # KDE 'Large letters', as test_native_layout does
+    echt_maak = bugos_ui.maak_app
+    bugos_ui.maak_app = lambda *a, **k: QApplication.instance() or echt_maak(*a, **k)
+    vensters = {}
+
+    def uitvoeren(_app, venster):
+        vensters["w"] = venster
+        venster.show()
+        return 0
+
+    bugos_ui.uitvoeren = uitvoeren
+    for naam, programma in SEARCH_APPS.items():
+        tag = f"[{naam} {theme} {lang}{' large' if groot else ''}]"
+        vensters.clear()
+        thuis = Path(os.environ["HOME"])
+        sys.argv = [str(SYSTEM / "usr/bin" / programma)] + ([str(thuis)] if naam == "files" else [])
+        try:
+            g = runpy.run_path(sys.argv[0], run_name="titlebar_test")
+            if naam == "store":   # the catalogue of the repository (runpy gives a copy: patch main's globals)
+                echt_lees = g["lees_catalogus"]
+                g["main"].__globals__["lees_catalogus"] = \
+                    lambda pad=SYSTEM / "usr/share/bugos/store.json": echt_lees(pad)
+            g["main"]()
+        except Exception as e:  # noqa: BLE001
+            check(False, f"{tag} starts ({type(e).__name__}: {e})")
+            continue
+        w = vensters.get("w")
+        if w is None:
+            check(False, f"{tag} starts (no window)")
+            continue
+        w.activateWindow()
+        QTest.qWait(300)
+        bar = w.titlebar
+        minimum = w.minimumWidth()
+        check(bar.minimumSizeHint().width() <= minimum,
+              f"{tag} the bar fits the app's own minimum width ({bar.minimumSizeHint().width()} <= {minimum})")
+        gap = bugos_ui.px(TITLE_BAR["gap_before_window_buttons"])
+        w.setMinimumWidth(0)   # KWin can make a window narrower (tiling, a small screen); the bar copes with that too
+        staten = []
+        smalst = None   # the narrowest width the bar allows
+        for breed in sorted({*FIT_WIDTHS, minimum}, reverse=True):
+            w.resize(breed, w.height())
+            QTest.qWait(30)
+            if w.width() < bar.minimumSizeHint().width():
+                continue   # narrower than the bar itself allows: KWin keeps a window at its minimum size
+            smalst = w.width()
+            onder = " (below its minimum)" if w.width() < minimum else ""
+            if naam == "characters":
+                pil = w.zoekveld
+                items = bar_items(bar)
+                botsen = [(n1, n2) for i, (n1, r1) in enumerate(items) for n2, r2 in items[i + 1:]
+                          if r1[0] < r2[0] + r2[2] and r2[0] < r1[0] + r1[2]]
+                hint = pil.hint_shown()
+                check(not botsen and pil.width() >= pil.minimumWidth() and (
+                    hint == pil.placeholderText() or hint.endswith("…")),
+                    f"{tag} {w.width()} px{onder}: the search pill fills the bar, nothing overlaps, the hint "
+                    f"fits ({pil.width()} px, {hint[-12:]!r})")
+                continue
+            staten.append(search_fit(check, f"{tag}{onder}", bar, gap, bugos_ui.px))
+            if w.width() >= minimum:
+                check(staten[-1] == "full", f"{tag} {w.width()} px: at or above the app's minimum width the field "
+                                            f"is in the bar ({staten[-1]})")
+        if naam != "characters":
+            check(staten == sorted(staten, key=("full", "folded").index),
+                  f"{tag} full while there is room, then folded ({staten})")
+            if staten[-1] == "folded":
+                veld = bar.search
+                w.resize(smalst, w.height())
+                w.activateWindow()
+                QTest.qWait(60)
+                QTest.keyClick(w, Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
+                QTest.qWait(60)
+                if naam == "store":
+                    # Ctrl+F is the Store's 'Search all apps'; the field is reached with setFocus, as its pages do.
+                    veld.setFocus()
+                    QTest.qWait(30)
+                check(bar.search_state() == "open" and veld.hasFocus(),
+                      f"{tag} {w.width()} px: Ctrl+F opens the folded field over the bar ({bar.search_state()}, "
+                      f"focus {type(QApplication.focusWidget()).__name__}, active {w.isActiveWindow()})")
+                search_fit(check, f"{tag} [open]", bar, gap, bugos_ui.px)
+                QTest.keyClick(veld, Qt.Key.Key_Escape)
+                QTest.qWait(30)
+                check(bar.search_state() == "folded", f"{tag} Escape folds it again")
+        w.setMinimumWidth(minimum)
+        w.close()
+        QTest.qWait(30)
+    print(f"CHILD-FAILURES {failures}", flush=True)
+    sys.stdout.flush()
+    os._exit(0)   # do not wait for the apps' threads (Store, Music)
+
+
 # ============================================================================================================ main ===
 
 def run_child(args: list[str], env_extra: dict[str, str]) -> None:
@@ -1233,6 +1553,8 @@ def main() -> int:
         return child(*sys.argv[2:5])
     if len(sys.argv) >= 2 and sys.argv[1] == "--settings":
         return settings_child(sys.argv[2])
+    if len(sys.argv) >= 2 and sys.argv[1] == "--apps":
+        return apps_child(*sys.argv[2:5])
     the_list()
     detection()
     runs = [
@@ -1245,6 +1567,14 @@ def main() -> int:
         run_child(["--child", theme, scale, lang], {"BUGOS_THEMA": theme, "LC_ALL": loc, "LANG": loc, **extra})
     for theme in ("licht", "donker", "zwart"):
         run_child(["--settings", theme], {"BUGOS_THEMA": theme, "LC_ALL": "nl_NL.UTF-8", "LANG": "nl_NL.UTF-8"})
+    # The apps with a search field in the bar, at every width: light and dark, English and Dutch, normal and large
+    # letters, and at 200 %.
+    for (theme, lang, large), extra in ((("licht", "en", "normal"), {}), (("donker", "nl", "large"), {}),
+                                        (("donker", "en", "normal"), {"QT_SCALE_FACTOR": "2"})):
+        loc = "nl_NL.UTF-8" if lang == "nl" else "en_US.UTF-8"
+        run_child(["--apps", theme, lang, large], {"BUGOS_THEMA": theme, "LC_ALL": loc, "LANG": loc,
+                                                   "QT_AUDIO_BACKEND": "pulseaudio", "BUGOS_WINKEL_GEEN_VERVERS": "1",
+                                                   "BUGOS_TAKEN_VOORBEELD": "1", **extra})
     print(f"\n{failures} failure(s).")
     return 1 if failures else 0
 
