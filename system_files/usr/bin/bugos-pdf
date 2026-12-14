@@ -27,7 +27,8 @@ import bugos_pdf as pd  # noqa: E402
 import bugos_pdf_edit as pe  # noqa: E402
 import bugos_print_dialog  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_shell import als_dialoog, menu_knop  # noqa: E402
+from bugos_shell import als_dialoog  # noqa: E402
+from bugos_titlebar import TitleBar, TitleTabBar  # noqa: E402
 from bugos_ui import (CONFIG, K, Banner, KeuzeKaart, Knop, label, lijn_icoon, maak_app,  # noqa: E402
                       ronde_knop, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from PySide6.QtCore import (QEvent, QFileSystemWatcher, QLocale, QMargins, QModelIndex, QPoint, QPointF, QRect,  # noqa: E402
@@ -39,8 +40,10 @@ from PySide6.QtPdfWidgets import QPdfView  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog,  # noqa: E402
                                QFrame, QGraphicsDropShadowEffect, QGridLayout, QHBoxLayout, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QSplitter,
-                               QStackedWidget, QTabBar, QTreeView, QVBoxLayout, QWidget)
+                               QStackedWidget, QTreeView, QVBoxLayout, QWidget)
 
+# Print in the title bar (24 grid, design step 9).
+GLYPH_AFDRUKKEN = '<path d="M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7z"/>'
 INSTELLINGEN = CONFIG / "pdf-lezer.json"
 PLEKKEN = CONFIG / "pdf-plekken.json"
 STANDAARD = {"zijbalk": True}
@@ -1801,55 +1804,41 @@ class PdfLezer(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
 
-        # One row at the top (step 9 design): the ≡ menu, the open PDFs as tabs, and on the right only what you
-        # use often. Page and zoom float over the pages, at the bottom (self.balk).
-        self.boven = QWidget()
-        self.boven.setObjectName("boven")
-        bl = QHBoxLayout(self.boven)
-        bl.setContentsMargins(8, 5, 8, 5)
-        bl.setSpacing(4)
+        # One title bar (step 9 design): the ≡ menu, the open PDFs as tabs (28 high, 2 px apart, a red dot for
+        # changes that are not saved, the × on the open tab) and '+', and on the right only Find and Print, right
+        # against the window buttons. Filling in and the contents and pages are in the ≡ menu. Page and zoom float
+        # over the pages, at the bottom (self.balk).
         self.app_menu = QMenu(self)
         self.app_menu.aboutToShow.connect(self._vul_app_menu)
-        self.k_menu = menu_knop(self.app_menu)
-        bl.addWidget(self.k_menu)
-        bl.addSpacing(6)
-        self.tabs = QTabBar()
+        self.titlebar = TitleBar()
+        bar = self.titlebar
+        bar.left_layout.setSpacing(0)
+        self.k_menu = bar.add_menu(self.app_menu)
+        self.tabs = TitleTabBar(height=28, radius=7, spacing=2, close="active")
+        self.tabs.ink_inactive = "tekst2"
         self.tabs.setObjectName("tabs")
         self.tabs.setMovable(True)
-        self.tabs.setExpanding(False)
-        self.tabs.setDocumentMode(True)
         self.tabs.setElideMode(Qt.TextElideMode.ElideMiddle)
-        self.tabs.setUsesScrollButtons(True)
-        self.tabs.setDrawBase(False)
-        self.tabs.setIconSize(QSize(8, 8))
+        self.tabs.setMinimumWidth(bugos_ui.px(60))
         self.tabs.currentChanged.connect(self._tab_gekozen)
         self.tabs.tabMoved.connect(self._tab_verschoven)
-        bl.addWidget(self.tabs, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.plus = ronde_knop("plus", t("Een PDF openen (Ctrl+O)", "Open a PDF (Ctrl+O)"), klein=True)
-        self.plus.setObjectName("tabplus")
-        self.plus.setIconSize(QSize(16, 16))
-        self.plus.clicked.connect(self.openen)
-        bl.addWidget(self.plus, 0, Qt.AlignmentFlag.AlignVCenter)
-        bl.addStretch(1)
-        self.rechts_groep = QWidget()
-        rg = QHBoxLayout(self.rechts_groep)
-        rg.setContentsMargins(0, 0, 0, 0)
-        rg.setSpacing(2)
-        self.k_zijbalk = ronde_knop("zijbalk", t("Inhoud en pagina's", "Contents and pages"), klein=True)
+        self.tabs.tabCloseRequested.connect(lambda i: self.sluit_blad(self.tabs.tabData(i)))
+        bar.add_tabs(self.tabs, bugos_ui.px(8))
+        self.plus = bar.add_new_tab(self.openen, t("Een PDF openen (Ctrl+O)", "Open a PDF (Ctrl+O)"), bugos_ui.px(2))
+        self.k_zoek = bar.add_action("search", t("Zoeken (Ctrl+F)", "Find (Ctrl+F)"), self.zoek_open)
+        self.k_print = bar.add_action(GLYPH_AFDRUKKEN, t("Afdrukken (Ctrl+P)", "Print (Ctrl+P)"), self.afdrukken)
+        bar.set_action_spacing(0, None)
+        # No buttons of their own any more (the ≡ menu has them), but they keep their state: checked while filling
+        # in, and while the contents and pages show.
+        self.k_zijbalk = QAction(lijn_icoon("zijbalk", "tekst", 18), t("Inhoud en pagina's", "Contents and pages"),
+                                 self)
         self.k_zijbalk.setCheckable(True)
-        self.k_zijbalk.clicked.connect(lambda aan: self.zet_zijbalk(aan))
-        self.k_bewerk = ronde_knop("potlood", t("Invullen en ondertekenen", "Fill in and sign"), klein=True)
+        self.k_zijbalk.triggered.connect(lambda aan: self.zet_zijbalk(aan))
+        self.k_bewerk = QAction(lijn_icoon("potlood", "tekst", 18), t("Invullen en ondertekenen", "Fill in and sign"),
+                                self)
         self.k_bewerk.setCheckable(True)
-        self.k_bewerk.clicked.connect(lambda _c=False: self.wissel_bewerken())
-        self.k_zoek = ronde_knop("zoek", t("Zoeken (Ctrl+F)", "Find (Ctrl+F)"), klein=True)
-        self.k_zoek.clicked.connect(self.zoek_open)
-        self.k_print = ronde_knop("afdrukken", t("Afdrukken (Ctrl+P)", "Print (Ctrl+P)"), klein=True)
-        self.k_print.clicked.connect(self.afdrukken)
-        for w in (self.k_zijbalk, self.k_bewerk, self.k_zoek, self.k_print):
-            w.setIconSize(QSize(18, 18))
-            rg.addWidget(w)
-        bl.addWidget(self.rechts_groep)
-        lay.addWidget(self.boven)
+        self.k_bewerk.triggered.connect(lambda _c=False: self.wissel_bewerken())
+        lay.addWidget(bar)
 
         # Page and zoom: a dark pill floating over the pages, at the bottom in the middle.
         self.balk = QFrame(self)
@@ -1911,7 +1900,7 @@ class PdfLezer(QWidget):
         self.balk.hide()
         self.pdf_knoppen = [self.k_zijbalk, self.k_vorige, self.pagina_veld, self.aantal, self.k_volgende,
                             self.k_uit, self.k_zoom, self.k_in, self.k_bewerk, self.k_zoek, self.k_print]
-        for w in self.pdf_knoppen + [self.plus]:
+        for w in self.pdf_knoppen:
             if isinstance(w, QPushButton):
                 w.setFocusPolicy(Qt.FocusPolicy.TabFocus)
 
@@ -2032,18 +2021,6 @@ class PdfLezer(QWidget):
         pil_rand = f"1px solid {K['rand_sterk']}" if bugos_ui.DONKER else "none"
         self.setStyleSheet(f"""
             QWidget#pdflezer {{ background: {K['achter']}; }}
-            QWidget#boven {{ background: {K['achter']}; border: none; }}
-            QTabBar#tabs::tab {{ background: transparent; color: {K['tekst2']}; border: none; border-radius: 7px;
-                height: {bugos_ui.px(28)}px; padding: 0 6px 0 10px; margin-right: 2px; font-size: 13px;
-                min-width: {bugos_ui.px(60)}px; max-width: {bugos_ui.px(240)}px; }}
-            QTabBar#tabs::tab:selected {{ background: {K['knop']}; color: {K['tekst']}; font-weight: 500; }}
-            QTabBar#tabs::tab:hover:!selected {{ background: {K['vlak_hover']}; color: {K['tekst']}; }}
-            QPushButton#tabsluit {{ background: transparent; border: none; border-radius: 9px; padding: 0; }}
-            QPushButton#tabsluit:hover {{ background: {K['knop_hover']}; }}
-            QPushButton#tabplus {{ background: transparent; border: none; padding: 0;
-                min-width: {bugos_ui.px(26)}px; max-width: {bugos_ui.px(26)}px;
-                min-height: {bugos_ui.px(28)}px; max-height: {bugos_ui.px(28)}px; border-radius: 7px; }}
-            QPushButton#tabplus:hover {{ background: {K['knop']}; }}
             QFrame#balk {{ background: {pil}; border: {pil_rand}; border-radius: {bugos_ui.px(18)}px; }}
             QPushButton#pilknop {{ background: transparent; border: none; border-radius: {bugos_ui.px(14)}px; }}
             QPushButton#pilknop:hover {{ background: rgba(255,255,255,0.12); }}
@@ -2091,8 +2068,7 @@ class PdfLezer(QWidget):
             for r in range(b.paginas.count()):
                 b._zet_duim(r)
             self.tab_bij(b)
-        if self.tabs.currentIndex() >= 0:
-            self._tab_knop(self.tabs.currentIndex())
+        self.titlebar.thema_veranderd()
 
     # --------------------------------------------------------------------------------------------- tabbladen
     def blad(self) -> Blad | None:
@@ -2102,29 +2078,8 @@ class PdfLezer(QWidget):
     def bladen(self) -> list[Blad]:
         return [self.tabs.tabData(i) for i in range(self.tabs.count())]
 
-    def _tab_knop(self, i: int) -> None:
-        blad = self.tabs.tabData(i)
-        k = self.tabs.tabButton(i, QTabBar.ButtonPosition.RightSide)
-        if not isinstance(k, QPushButton):
-            k = ronde_knop("kruis", t("Tabblad sluiten", "Close tab"), klein=True)
-            k.setObjectName("tabsluit")
-            k.setFixedSize(QSize(bugos_ui.px(18), bugos_ui.px(18)))
-            k.setIconSize(QSize(12, 12))
-            k.clicked.connect(lambda _c=False, b=blad: self.sluit_blad(b))
-            self.tabs.setTabButton(i, QTabBar.ButtonPosition.RightSide, k)
-        k.setIcon(lijn_icoon("kruis", "tekst3", 12, gekozen=None))
-
     def _tab_gekozen(self, i: int) -> None:
-        for j in range(self.tabs.count()):
-            # The × only on the tab you are on (step 9 design): less clutter with many PDFs open. A hidden button
-            # still takes room in a QTabBar, so the others have none at all.
-            k = self.tabs.tabButton(j, QTabBar.ButtonPosition.RightSide)
-            if j == i:
-                self._tab_knop(j)
-            elif k is not None:
-                self.tabs.setTabButton(j, QTabBar.ButtonPosition.RightSide, None)
-                k.deleteLater()
-        self.tabs.updateGeometry()   # the tabs got wider or narrower: let the top row know
+        # (The × shows on the tab you are on, step 9 design: TitleTabBar close='active'.)
         blad = self.tabs.tabData(i) if i >= 0 else None
         if isinstance(blad, Blad):
             self.stapel.setCurrentWidget(blad)
@@ -2256,8 +2211,9 @@ class PdfLezer(QWidget):
         heeft = b is not None
         # Without a PDF no half-empty buttons: only the ≡ menu, + and the explanation with 'Open PDF'.
         self.balk.setVisible(heeft and not self.isFullScreen())
-        self.boven.setVisible(not self.isFullScreen())
-        self.rechts_groep.setVisible(heeft)
+        self.titlebar.setVisible(not self.isFullScreen())
+        for k in (self.k_zoek, self.k_print):
+            k.setVisible(heeft)
         self.bewerkbalk.setVisible(heeft and b.bewerken and not self.isFullScreen())
         for w in self.pdf_knoppen:
             w.setEnabled(heeft)
@@ -2304,21 +2260,7 @@ class PdfLezer(QWidget):
         """A red dot on the tab of a PDF with changes that are not saved yet."""
         i = next((j for j in range(self.tabs.count()) if self.tabs.tabData(j) is b), -1)
         if i >= 0:
-            self.tabs.setTabIcon(i, self._stip_icoon() if b.veranderd else QIcon())
-            self.tabs.updateGeometry()
-
-    def _stip_icoon(self) -> QIcon:
-        dpr = self.devicePixelRatioF()
-        pm = QPixmap(QSize(8, 8) * dpr)
-        pm.setDevicePixelRatio(dpr)
-        pm.fill(Qt.GlobalColor.transparent)
-        p = QPainter(pm)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(K["accent"]))
-        p.drawEllipse(QRectF(1, 1, 6, 6))
-        p.end()
-        return QIcon(pm)
+            self.tabs.set_unsaved(i, b.veranderd)
 
     def _pagina_getypt(self) -> None:
         b = self.blad()
@@ -2553,11 +2495,9 @@ class PdfLezer(QWidget):
         actie("map", t("Tonen in Bestanden", "Show in Files"), self.toon_in_bestanden, heeft)
         actie("kopieer", t("Tekst van deze pagina kopiëren", "Copy the text of this page"), self.kopieer_pagina, heeft)
         actie("info", t("Eigenschappen (Alt+Enter)", "Properties (Alt+Enter)"), self.eigenschappen, heeft)
-        actie("potlood", t("Invullen en ondertekenen", "Fill in and sign"), self.start_bewerken,
-              heeft and not b.bewerken)
+        menu.addAction(self.k_bewerk)        # (checked while filling in: choosing it again stops)
         menu.addSeparator()
-        actie("zijbalk", t("Inhoud en pagina's", "Contents and pages"),
-              lambda: self.zet_zijbalk(not self.inst["zijbalk"]), heeft, vink=self.inst["zijbalk"])
+        menu.addAction(self.k_zijbalk)
         actie("vol_scherm", t("Volledig scherm (F11)", "Full screen (F11)"), self.wissel_vol_scherm, heeft)
         menu.addSeparator()
         actie("kruis", t("Tabblad sluiten (Ctrl+W)", "Close tab (Ctrl+W)"), lambda: self.sluit_blad(self.blad()),

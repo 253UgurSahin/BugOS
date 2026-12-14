@@ -1026,12 +1026,17 @@ for _ in range(40):
 QApplication.clipboard().clear()
 _leeg_punt = QPoint(venster.lijst.viewport().width() - 5, venster.lijst.viewport().height() - 5)
 _m = venster.maak_menu(_leeg_punt)
+_rest = [x for x in ("Ongedaan maken",) if venster.laatst_weg or venster.last_job]
 klopt(_teksten(_m) == ["Nieuwe map", "Nieuw tekstbestand", "Openen in Terminal", "Pad kopiëren",
                        "Vastmaken aan Snelle toegang",
-                       "Sorteren op"]
+                       "Sorteren op"] + _rest + ["Verborgen bestanden tonen", "Vernieuwen", "Nieuw venster"]
       and venster.gekozen() == [],
       f"C-01: rechts op het lege vlak: Nieuwe map, Nieuw tekstbestand, Openen in Terminal, Vastmaken, Sorteren "
-      f"(zonder Plakken) ({_teksten(_m)})")
+      f"(zonder Plakken), then what the old ≡ menu had: Undo, Show hidden files, Refresh, New window "
+      f"({_teksten(_m)})")
+_verborgen = next(a for a in _m.actions() if a.text() == "Verborgen bestanden tonen")
+klopt(_verborgen.isCheckable() and not _verborgen.isChecked() and _verborgen.shortcut().toString() == "Ctrl+H",
+      "the empty area's menu: Show hidden files is a check with its shortcut Ctrl+H")
 # "Open in Terminal" (like Windows): the BugOS Terminal in the folder you are in, or in the folder you right-clicked.
 _term_gestart: list = []
 _bew_zip.start = lambda *cmd: _term_gestart.append(cmd) or True
@@ -1164,7 +1169,9 @@ venster.vraag_tekst = _oud_vt
 klopt((_c / "Boodschappen.txt").read_text() == "" and (_c / "Boodschappen (2).txt").exists()
       and _vragen[0] == ("Nieuw tekstbestand.txt", len("Nieuw tekstbestand")),
       f"C-02: Nieuw tekstbestand: leeg, .txt erbij, naam vooraf gekozen, en geen overschrijven ({_vragen[:1]})")
-klopt(not venster.tekst_knop.isHidden(), "C-02: een knop 'Nieuw tekstbestand' naast 'Nieuwe map'")
+klopt("Nieuw tekstbestand" in _teksten(venster.maak_menu(QPoint(venster.lijst.viewport().width() - 5,
+                                                                   venster.lijst.viewport().height() - 5))),
+      "C-02: 'Nieuw tekstbestand' in the menu of the empty area (the title bar has no text buttons, canvas step 3)")
 # The new file is chosen a moment later; if you went to another folder meanwhile, nothing is chosen there.
 from PySide6.QtCore import QEventLoop as _Lus, QTimer as _Klok  # noqa: E402
 _terug_naar = venster.huidig
@@ -1181,13 +1188,16 @@ venster.resize(1120, 740)
 for _ in range(20):
     app.processEvents()
 venster.pas_knoppen()
-klopt(not venster.plak_knop.isHidden() and venster.plak_knop.text() == "Plakken",
-      f"C-03: 'Plakken' met zijn woord bij 1120 px ({venster.plak_knop.text()!r})")
+klopt(not venster.plak_knop.isHidden() and venster.plak_knop.accessibleName() == "Plakken"
+      and venster.plak_knop.toolTip().startswith("Plakken") and venster.plak_knop.size().toTuple() == (32, 26),
+      f"C-03: 'Paste' is a 32x26 icon button in the title bar, its name as tip and for the screen reader "
+      f"({venster.plak_knop.accessibleName()!r})")
 venster.open_prullenbak()
 for _ in range(10):
     app.processEvents()
-klopt(venster.leeg_knop.text() == "Prullenbak leegmaken",
-      f"C-03: 'Prullenbak leegmaken' met zijn woord ({venster.leeg_knop.text()!r})")
+klopt(not venster.leeg_knop.isHidden() and venster.leeg_knop.accessibleName() == "Prullenbak leegmaken",
+      f"C-03: 'Empty trash' in the title bar, with its name for the screen reader "
+      f"({venster.leeg_knop.accessibleName()!r})")
 venster.ga_naar(_c)
 # C-04: een melding van de ene map staat niet meer in de volgende.
 venster.melding.toon("2 dingen gekopieerd.")

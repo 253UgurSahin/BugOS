@@ -140,6 +140,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_settings_meer.py
       - name: Test Settings > Advanced (all KDE settings in BugOS, the systemsettings wrapper)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_settings_advanced.py
+      - name: Test the window title bar (sizes, centred zones, crisp glyphs, hover and close, drag, light/dark/black, Settings)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_titlebar.py
       - name: Startmenu-gegevens testen (apps, instellingen zoeken, snelmenu-status; met nep-programma's)
         run: python3 tools/test_start_data.py
       - name: Winkel-catalogus testen (store.json, de pagina AI en websites als app; past op 1280x800 van 75 tot 150 procent)

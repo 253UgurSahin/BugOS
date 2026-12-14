@@ -11,13 +11,14 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from bugos_ui import (ActieBalk, K, Knop, Melding, Venster, Zijbalk, label, lijn_pixmap, px, ronde_knop,
-                      start, t)
+from bugos_ui import (ActieBalk, K, Knop, Melding, Venster, Zijbalk, label, lijn_pixmap, px, start, t)
+from bugos_titlebar import BarButton, TitleLabel, TitleSearch
+from bugos_files_navigeren import TitleCrumb
 from bugos_drives import Schijf, mooie_maat
 from bugos_files_plekken import PAD_ROL, bijzondere_mappen, schijf_van, thuis, vrije_ruimte, zit_in
 from bugos_files_acties import Klus
 from bugos_files_tegels import Sorteerder, TegelTekenaar, Voorbeelden, teken_map
-from bugos_files_onderdelen import RechtsKlik, ZijbalkTekenaar, Zoekbalk, stijl
+from bugos_files_onderdelen import RechtsKlik, ZijbalkTekenaar, stijl
 from bugos_files_navigeren import Navigeren
 from bugos_files_bewerken import Bewerken, eigen_opener, laat_klembord_los
 from bugos_files_move import MoveCopy
@@ -39,6 +40,53 @@ from PySide6.QtWidgets import (
 
 # The view buttons at the top right, in their order on screen: tiles, list, columns.
 WEERGAVE_KNOPPEN = ("tegels", "details", "kolommen")
+
+# The glyphs of Files' buttons in the title bar, on the 24 grid (canvas step 3: grid and list; the others in the same
+# line style, from bugos_ui.LIJN).
+GLYPHS = {
+    "tegels": '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/>'
+              '<rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+    "details": '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    "kolommen": '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9.5 4v16M14.5 4v16"/>',
+    "plak": '<rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 4.5V3.5h6v1M9 10h6M9 13.5h6M9 17h3"/>',
+    "prullenbak": '<path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5l1-12'
+                  'M10 11v6M14 11v6"/>',
+    "uitwerpen": '<path d="M12 4.5 4.5 13h15z"/><path d="M5 18.5h14"/>',
+}
+
+
+class WeergaveKeuze:
+    """Tiles, list or columns: three 32x26 toggles in the title bar (canvas step 3), one of them chosen (on knop)."""
+
+    def __init__(self, knoppen: list[BarButton]):
+        self.knoppen = knoppen
+
+    def zet(self, i: int) -> None:
+        for j, k in enumerate(self.knoppen):
+            k.setChecked(j == i)
+
+    def nummer(self) -> int:
+        return next((i for i, k in enumerate(self.knoppen) if k.isChecked()), 0)
+
+    def setVisible(self, aan: bool) -> None:  # noqa: N802 (like a widget)
+        for k in self.knoppen:
+            k.setVisible(aan)
+
+    def isVisible(self) -> bool:  # noqa: N802
+        return any(k.isVisible() for k in self.knoppen)
+
+
+class PadVak(QFrame):
+    """The path in the title bar: as wide as its folder names (the rest of the bar stays bar: drag it to move the
+    window), with a few px to click next to them to type a path."""
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        lay = self.layout()
+        breed = sum(lay.itemAt(i).sizeHint().width() for i in range(lay.count())) if lay is not None else 0
+        return QSize(breed + px(24), px(26))
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(px(60), px(26))
 
 
 def leeg_plaatje(icoon: str, map_: bool, dpr: float = 1.0) -> QPixmap:
@@ -68,7 +116,8 @@ def leeg_plaatje(icoon: str, map_: bool, dpr: float = 1.0) -> QPixmap:
 class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster):
     def __init__(self, start: Path | None = None, kies: Path | None = None):
         rechts_w = QWidget()
-        super().__init__(t("Bestanden", "Files"), inhoud=rechts_w, maat=(1120, 740), minimum=(940, 560), kopbalk=True)
+        super().__init__(t("Bestanden", "Files"), inhoud=rechts_w, maat=(1120, 740), minimum=(940, 560),
+                         titlebar=True)
         self.setStyleSheet(stijl())
         self.terug_lijst: list[Path] = []
         self.vooruit_lijst: list[Path] = []
@@ -118,96 +167,70 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         self.zijbalk.itemClicked.connect(self._geklikt)
         self.onder.addWidget(self.bak_lijst)
 
-        # --- One top row over the whole window (step 3 design): ≡, back, forward and the path on the left, the
-        # search field in the middle, the buttons that matter here on the right. Under it the sidebar and the
+        # --- The title bar of the window (canvas step 3): Back, Forward and the path on the left, the search field
+        # in the middle, the buttons that matter here and the view on the right, the window buttons. No ≡: what it
+        # had is in the menu of the empty area (right-click) and has its shortcut. Under it the sidebar and the
         # tiles; at the bottom a thin status line ("6 items · 1 selected", the free space).
-        HOOGTE = 32   # the controls in the top row
+        HOOGTE = px(26)   # the controls in the bar
         rechts = QVBoxLayout(rechts_w)
         rechts.setContentsMargins(20, 12, 20, 8)
         rechts.setSpacing(8)
-        # Small round buttons without a surface until you point at them: calm next to the path.
-        self.terug_knop = ronde_knop("links", t("Terug", "Back"), klein=True)
-        self.vooruit_knop = ronde_knop("rechts", t("Vooruit", "Forward"), klein=True)
-        self.terug_knop.clicked.connect(self.terug)
-        self.vooruit_knop.clicked.connect(self.vooruit)
-        for k in (self.terug_knop, self.vooruit_knop):
-            k.setFixedSize(px(30), px(30))
-            k.setIconSize(QSize(18, 18))
-            self.kop_links.addWidget(k)
-        self.kop_links.addSpacing(6)
-        self.pad_vak = QFrame()
+        bar = self.titlebar
+        self.terug_knop = bar.add_back(self.terug)
+        self.vooruit_knop = bar.add_forward(self.vooruit)
+        self.pad_vak = PadVak()
         self.pad_vak.setObjectName("pad")
         self.pad_vak.setFixedHeight(HOOGTE)
-        # The path gets the room that is left (not what it would like): bouw_pad makes it fit (U272).
-        self.pad_vak.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        self.pad_vak.setMinimumWidth(px(220))   # enough for 'Thuis › … › map'
-        self.pad_vak.installEventFilter(self)   # another width: make the path fit again (U272)
+        self.pad_vak.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        self.pad_vak.installEventFilter(self)   # a click next to the folder names: type a path
         self.pad_lay = QHBoxLayout(self.pad_vak)
         self.pad_lay.setContentsMargins(0, 0, 0, 0)
         self.pad_lay.setSpacing(0)
-        self.titel = label("", "kop3", wrap=False)
-        self.kop_links.addWidget(self.pad_vak, 1)
+        # The folder names start 12 px after Forward (canvas: 4 + 8), each crumb has px(4) of padding of its own.
+        bar.add_left(self.pad_vak, px(8) - TitleCrumb.PAD, fill=True)
+        bar.left_zone.installEventFilter(self)   # another width: make the path fit again (U272)
         # Typing a path, like the address bar of the Windows Explorer: Ctrl+L, Alt+D or a click on the empty part of
         # the path. Enter goes there, Esc (or clicking elsewhere) puts the path back (Navigeren.start_path_edit).
         self.pad_invoer = QLineEdit()
         self.pad_invoer.setObjectName("pad_invoer")
         self.pad_invoer.setFixedHeight(HOOGTE)
-        self.pad_invoer.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.pad_invoer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.pad_invoer.setAccessibleName(t("Adres", "Address"))
         self.pad_invoer.setPlaceholderText(t("Typ een map, bijvoorbeeld ~/Documenten", "Type a folder, for example ~/Documents"))
         self.pad_invoer.returnPressed.connect(self.finish_path_edit)
         self.pad_invoer.installEventFilter(self)
         self.pad_invoer.hide()
-        self.kop_links.addWidget(self.pad_invoer, 1)
-        self.kop_links.addWidget(self.titel, 1)
-        self.zoek = Zoekbalk(t("Zoek in deze map", "Search this folder"))
-        self.zoek.setFixedWidth(px(300))
-        self.zoek.setMinimumHeight(HOOGTE)
-        self.zoek.setMaximumHeight(HOOGTE)
+        self.stijl_pad_invoer()
+        bar.add_left(self.pad_invoer, px(8), fill=True)
+        # Trash and Storage have no path: their name in the bar instead.
+        self.titel = TitleLabel("")
+        self.titel.hide()
+        bar.add_left(self.titel, px(8))
+        self.zoek = bar.set_search(t("Zoek in deze map", "Search this folder"), 320)
         self.zoek.textChanged.connect(self.zoeken)
-        self.kop_midden.addWidget(self.zoek)
-        self.plak_knop = Knop(t("Plakken", "Paste"), "stil", "lijn:plak")
-        self.plak_knop.setToolTip(t("Zet hier neer wat je hebt gekopieerd of geknipt", "Put what you copied or cut here"))
-        self.plak_knop.clicked.connect(self.plak)
-        self.nieuw_knop = Knop(t("Nieuwe map", "New folder"), "stil", "lijn:map-plus")
-        self.nieuw_knop.clicked.connect(self.nieuwe_map)
-        # Next to 'New folder': an empty text file, like New > Text document in Windows (C-02).
-        self.tekst_knop = Knop(t("Nieuw tekstbestand", "New text file"), "stil", "lijn:document")
-        self.tekst_knop.clicked.connect(self.nieuw_tekstbestand)
-        self.uitwerp_knop = Knop(t("Veilig verwijderen", "Safely remove"), "stil", "lijn:uitwerpen")
-        self.uitwerp_knop.clicked.connect(self.uitwerpen_hier)
-        self.leeg_knop = Knop(t("Prullenbak leegmaken", "Empty trash"), "stil", "lijn:prullenbak")
-        self.leeg_knop.clicked.connect(self.leegmaken)
-        # The buttons at the top, in the order in which they keep their word when room gets short (C-03): 'Paste'
-        # and 'Empty trash' say too little with only an icon, so they keep it longest. See pas_knoppen.
-        self.balk_knoppen = (self.leeg_knop, self.plak_knop, self.nieuw_knop, self.uitwerp_knop, self.tekst_knop)
-        for k in (self.plak_knop, self.nieuw_knop, self.tekst_knop, self.uitwerp_knop, self.leeg_knop):
-            k.setMinimumHeight(HOOGTE)
-            k.setMaximumHeight(HOOGTE)
-            k.setProperty("volle_tekst", k.text())
-            k.setAccessibleName(k.text())   # also without its word (narrow window) a name for the screen reader
-            k.setToolTip(k.toolTip() or k.text())
-            self.rechts.addWidget(k)
-        self.plak_knop.hide()
-        # Tiles, a list (like the details view of Windows) or columns (like the Finder on a Mac), at the far right.
-        # Tiles are the default.
-        from bugos_ui import lijn_icoon
-        from bugos_widgets import Segment
+        # Buttons that only show when they mean something here (Paste, Empty trash, Safely remove), then the view.
+        self.plak_knop = bar.add_action(GLYPHS["plak"], t("Plakken", "Paste"), self.plak)
+        self.plak_knop.setToolTip(t("Plakken: zet hier neer wat je hebt gekopieerd of geknipt",
+                                    "Paste: put what you copied or cut here"))
+        self.uitwerp_knop = bar.add_action(GLYPHS["uitwerpen"], t("Veilig verwijderen", "Safely remove"),
+                                           self.uitwerpen_hier)
+        self.leeg_knop = bar.add_action(GLYPHS["prullenbak"], t("Prullenbak leegmaken", "Empty trash"), self.leegmaken)
+        self.balk_knoppen = (self.leeg_knop, self.plak_knop, self.uitwerp_knop)
+        for k in self.balk_knoppen:
+            k.setObjectName("balkknop")
+            k.hide()
+        # Tiles, a list (like the details view of Windows) or columns (like the Finder on a Mac). Tiles are the
+        # default.
         self.modus = lees_weergave()
-        self.weergave_keuze = Segment(["", "", ""], WEERGAVE_KNOPPEN.index(self.modus), t("Weergave", "View"))
-        self.weergave_keuze.setObjectName("segment")
         tegels_tip, kolommen_tip = kolom_uitleg()
-        for k, ic, tip in zip(self.weergave_keuze.knoppen, ("apps", "lijst", "kolommen"),
-                              (tegels_tip, details_uitleg(), kolommen_tip)):
-            k.setIcon(lijn_icoon(ic, "tekst2", 18, gekozen="tekst"))
-            k.setIconSize(QSize(18, 18))
-            k.setToolTip(tip)
-            k.setAccessibleName(tip)
-            k.setFixedSize(px(34), HOOGTE - 4)
-        self.weergave_keuze.gekozen.connect(lambda i: self.zet_weergave(WEERGAVE_KNOPPEN[i]))
-        self.rechts.addWidget(self.weergave_keuze)
-        # Everything else is in the ≡ menu, with its shortcut.
-        self.app_menu.aboutToShow.connect(self.vul_app_menu)
+        knoppen = []
+        for naam, tip in zip(WEERGAVE_KNOPPEN, (tegels_tip, details_uitleg(), kolommen_tip)):
+            k = bar.add_action(GLYPHS[naam], tip, lambda n=naam: self.zet_weergave(n), checkable=True)
+            k.setObjectName("weergave")
+            k.glyph_px = 13
+            knoppen.append(k)
+        self.weergave_keuze = WeergaveKeuze(knoppen)
+        self.weergave_keuze.zet(WEERGAVE_KNOPPEN.index(self.modus))
 
         # The status line at the bottom: "8 items · 1 selected" on the left, the free space on the right.
         self.status = label("", "", wrap=False)
@@ -374,7 +397,18 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         # Het eigen stijlblad opnieuw maken bij een wissel van licht/donker (A-03; bugos_ui.zet_thema). De tegels
         # tekenen zichzelf met K, die volgen vanzelf.
         self.setStyleSheet(stijl())
+        self.stijl_pad_invoer()
         self.zoom_balk.schuif.setStyleSheet(ZoomControl.stijl())
+
+    def stijl_pad_invoer(self) -> None:
+        """The field to type a path in looks like the search field of the title bar: 26 px, 12.5 px text."""
+        f = TitleSearch.typed_font()
+        self.pad_invoer.setFont(f)
+        self.pad_invoer.setStyleSheet(
+            f"QLineEdit#pad_invoer {{ background: {TitleSearch.field_colour()}; border: 1px solid {K['rand']}; "
+            f"border-radius: {px(6)}px; padding: 0 {px(9)}px; font-size: {f.pixelSize()}px; color: {K['tekst']}; "
+            f"selection-background-color: {K['accent']}; }}"
+            f"QLineEdit#pad_invoer:focus {{ border: 2px solid {K['accent']}; padding: 0 {px(9) - 1}px; }}")
 
     def nieuw_venster(self) -> None:
         """Ctrl+N: another Files window on the same folder, like Windows."""
@@ -491,71 +525,9 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
             self.plaats_keuzebalk()
 
     def pas_knoppen(self) -> None:
-        """Which buttons at the top keep their word (C-03). The top row has three parts (step 3 design): path on
-        the left, search in the middle, buttons on the right; the left and right part each get half of what the
-        search leaves. 'New folder' and 'New text file' are in the ≡ menu and the right-click menu too. 'Paste', 'Safely remove' and 'Empty trash' say too little with only an icon: they
-        keep their word as long as it fits in the right half. What does not fit: only the icon, with the name as a
-        tip and for the screen reader (U398). In a wide window (U398) 'New folder' and 'New text file' get their
-        word too, but only with plenty of room to spare, so the top row stays calm in a normal window."""
-        zichtbaar = [k for k in self.balk_knoppen if not k.isHidden()]
-        midden = self.zoek.width() if not self.zoek.isHidden() else self.titel.sizeHint().width()
-        ruimte = (self.width() - midden - 24 - 18) // 2 - 4 * len(zichtbaar)
-        for k in zichtbaar:
-            k.setText("")
-        ruimte -= sum(k.sizeHint().width() for k in zichtbaar)
-        extra = px(260)
-        for k in zichtbaar:
-            volle = k.property("volle_tekst") or ""
-            leeg = k.sizeHint().width()
-            k.setText(volle)
-            erbij = k.sizeHint().width() - leeg
-            if erbij + (extra if k in (self.nieuw_knop, self.tekst_knop) else 0) <= ruimte:
-                ruimte -= erbij
-            else:
-                k.setText("")
-        # Hidden buttons get their word back (otherwise 'Paste' would appear without its word while there is room
-        # enough: pas_knoppen runs again as soon as the buttons change, see bouw_pad).
-        for k in self.balk_knoppen:
-            if k.isHidden():
-                k.setText(k.property("volle_tekst") or "")
-
-    def vul_app_menu(self) -> None:
-        """The ≡ menu: what has no button of its own, with its shortcut."""
-        m = self.app_menu
-        m.clear()
-        in_map = not self.in_prullenbak and not self.in_computer
-        schrijfbaar = in_map and os.access(self.huidig, os.W_OK)
-
-        def actie(tekst: str, doe, toets: str = "", aan: bool = True, vink: bool | None = None) -> None:
-            a = m.addAction(tekst)
-            if toets:
-                a.setShortcut(QKeySequence(toets))
-            a.setEnabled(aan)
-            if vink is not None:
-                a.setCheckable(True)
-                a.setChecked(vink)
-            a.triggered.connect(lambda _c=False: doe())
-
-        actie(t("Nieuwe map", "New folder"), self.nieuwe_map, "Ctrl+Shift+N", schrijfbaar)
-        actie(t("Nieuw tekstbestand", "New text file"), self.nieuw_tekstbestand, "", schrijfbaar)
-        actie(t("Plakken", "Paste"), self.plak, "Ctrl+V", schrijfbaar and not self.plak_knop.isHidden())
-        actie(t("Openen in Terminal", "Open in Terminal"),
-              lambda: start("bugos-terminal", "--map", str(self.huidig)), "", in_map and self.huidig.is_dir())
-        actie(t("Ongedaan maken", "Undo"), self.ongedaan, "Ctrl+Z", bool(self.laatst_weg or self.last_job))
-        m.addSeparator()
-        actie(t("Verborgen bestanden tonen", "Show hidden files"), self.wissel_verborgen, "Ctrl+H", True, self.verborgen)
-        actie(t("Vernieuwen", "Refresh"), self.ververs, "F5")
-        m.addSeparator()
-        # Zoom, with its keys (Ctrl + mouse wheel works too): the size of the view you see now.
-        zoomen = not self.in_computer
-        actie(t("Groter", "Zoom in"), lambda: self.zoom_step(1), "Ctrl++", zoomen)
-        actie(t("Kleiner", "Zoom out"), lambda: self.zoom_step(-1), "Ctrl+-", zoomen)
-        actie(t("Normale grootte", "Normal size"), self.zoom_reset, "Ctrl+0", zoomen)
-        m.addSeparator()
-        actie(t("Nieuw venster", "New window"), self.nieuw_venster, "Ctrl+N")
-        m.addSeparator()
-        actie(t("Opslag", "Storage"), self.open_computer)
-        actie(t("Prullenbak", "Trash"), self.open_prullenbak)
+        """The buttons at the top are icons with their name as a tip and for the screen reader (canvas step 3), so
+        nothing has to be fitted any more; the bar lays itself out again."""
+        self.titlebar.updateGeometry()
 
     def event(self, e) -> bool:
         if e.type() == QEvent.Type.WindowActivate:
@@ -565,7 +537,8 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         return super().event(e)
 
     def eventFilter(self, ding, e) -> bool:  # noqa: N802
-        if ding is getattr(self, "pad_vak", None) and e.type() == QEvent.Type.Resize and hasattr(self, "huidig"):
+        if ding is getattr(getattr(self, "titlebar", None), "left_zone", None) and e.type() == QEvent.Type.Resize \
+                and hasattr(self, "huidig"):
             QTimer.singleShot(0, self.pad_passend)
             return False
         if ding is getattr(self, "pad_vak", None) and e.type() == QEvent.Type.MouseButtonPress \

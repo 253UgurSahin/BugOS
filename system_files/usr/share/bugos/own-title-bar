@@ -1,0 +1,16 @@
+# BugOS apps that draw their own title bar (design step 2: one 38 px bar with the tabs, search and window buttons).
+#
+# Format: one desktop id per line (the .desktop file name without ".desktop", as the app gives it to
+# QGuiApplication.setDesktopFileName in bugos_ui.maak_app). Everything after a '#' is a comment; empty lines are skipped.
+#
+# Read by bugos_titlebar.own_title_bar_active() (an app shows its own window buttons only when it is listed here AND
+# KWin runs the BugOS decoration org.bugos.decoration) and by that decoration (it draws no title bar for these apps,
+# matching the last word of the window class). Under Aurorae or Breeze this list changes nothing: KWin keeps its own
+# bar and the apps hide their window buttons, so a window never gets two sets.
+#
+# Add an app only in the commit that moves it to bugos_titlebar.TitleBar, together with its secondary windows.
+bugos-settings
+bugos-files
+bugos-teksteditor
+bugos-terminal
+bugos-pdf
