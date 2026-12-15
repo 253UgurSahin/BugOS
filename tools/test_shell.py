@@ -1556,6 +1556,32 @@ meldingen.acties.clear()
 meld_v.contentItem().childItems()[0].childItems()[0].actie.emit("knop0")
 wacht(50)
 klopt(meldingen.acties == [(32, "knop0")], "een knop op een portaal-kaartje gaat naar de meldingendienst (die geeft hem door)")
+# The Snipping Tool's 'Screenshot' card names the saved picture in its image-path hint: the picture fills the tile
+# (like an image sent as bytes) and is not recoloured like a line icon.
+meldingen.zet([{"id": 33, "app": "Snipping Tool", "icoon": "/tmp/Screenshot 2026-12-15 101500.png", "kop": "Screenshot",
+                "tekst": "Copied and saved to Screenshots. Click to edit.",
+                "knoppen": [{"sleutel": "edit", "tekst": "Edit"}, {"sleutel": "folder", "tekst": "Open folder"}],
+                "standaard": True, "dringend": False, "bron": "fdo"}])
+wacht(200)
+
+
+def _met_eigenschap(item, naam: str):
+    if item.property(naam) is not None:
+        return item
+    for kind in item.childItems():
+        gevonden = _met_eigenschap(kind, naam)
+        if gevonden is not None:
+            return gevonden
+    return None
+
+
+_kaart = meld_v.contentItem().childItems()[0].childItems()[0]
+_tegel = _met_eigenschap(_kaart, "plaatje")
+klopt(_kaart.property("picture") is True and _tegel is not None and _tegel.property("plaatje") is True
+      and "kleur=" not in _tegel.property("source").toString() and _tegel.property("width") == 40,
+      "a notification with a picture file (image-path, the Snipping Tool's screenshot) shows it filling the tile")
+if FOTO:
+    meld_v.grabWindow().save(f"{FOTO}/melding-schermafbeelding.png")
 
 # ------------------------------------------------------------------------------------- true black (OLED)
 # Settings > Appearance > True black: bugos-theme applies the colour scheme BugOSBlack, whose window colour is pure

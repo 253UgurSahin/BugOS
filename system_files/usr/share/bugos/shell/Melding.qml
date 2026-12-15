@@ -22,6 +22,9 @@ Rectangle {
 
     readonly property var knoppen: melding.knoppen || []
     readonly property string icoon: melding.icoon || ""
+    // A picture rather than an icon: an image the app sent as bytes (melding:<n>), or a picture file it named in the
+    // image-path hint (the Snipping Tool's screenshot). It fills the tile and keeps its own colours.
+    readonly property bool picture: icoon.startsWith("melding:") || /^\/.+\.(png|jpe?g|webp|bmp)$/i.test(icoon)
     readonly property string kleur: String(o.tekst).slice(-6)
     readonly property string kleur2: String(o.tekst2).slice(-6)
 
@@ -107,8 +110,8 @@ Rectangle {
                 color: kaart.o.accentZacht
                 Image {
                     anchors.centerIn: parent
-                    // An image the app sent (melding:<n>) fills the tile; an icon sits in it, a line icon in red.
-                    readonly property bool plaatje: kaart.icoon.startsWith("melding:")
+                    // A picture (melding:<n>, an image-path) fills the tile; an icon sits in it, a line icon in red.
+                    readonly property bool plaatje: kaart.picture
                     width: plaatje ? 40 : 26; height: width
                     sourceSize.width: width * 2; sourceSize.height: height * 2
                     fillMode: Image.PreserveAspectCrop
@@ -194,7 +197,7 @@ Rectangle {
         spacing: 7
         Image {
             Layout.leftMargin: 2
-            visible: kaart.icoon !== "" && !kaart.icoon.startsWith("melding:")
+            visible: kaart.icoon !== "" && !kaart.picture
             Layout.preferredWidth: 16; Layout.preferredHeight: 16
             sourceSize.width: 16; sourceSize.height: 16
             source: visible ? "image://icon/" + kaart.icoon + "?kleur=" + kaart.kleur2 : ""

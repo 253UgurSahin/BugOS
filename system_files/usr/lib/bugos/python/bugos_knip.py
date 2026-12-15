@@ -1,11 +1,13 @@
-"""BugOS Knipprogramma: de logica zonder vensters (tools/test_knip.py test dit los).
+"""BugOS Snipping Tool (bugos-knip): the logic without windows (tools/test_knip.py tests it on its own).
 
-Zoals het Knipprogramma van Windows 11: Print Screen (of Windows+Shift+S) bevriest het scherm, je sleept een stuk,
-en dat stuk staat meteen op het klembord en in Afbeeldingen > Schermafbeeldingen. Daarna kun je erop tekenen.
+Like Lightshot and the Windows 11 Snipping Tool: Print Screen (or Windows+Shift+S) freezes the screen and you drag a
+part. The part stays on the frozen screen with a small toolbar next to it: circle, point or draw on it right there,
+then copy it (Enter). It is then on the clipboard and in Pictures > Screenshots, and a 'Screenshot' notification
+opens the full editor when you click it. The editor never opens by itself.
 
-De foto zelf maakt Spectacle van KDE, stil op de achtergrond (spectacle -b -n -f): op Wayland mag alleen een
-programma dat KWin vertrouwt het scherm fotograferen, en Spectacle is dat. De rest (de keuze, het bijsnijden, het
-tekenen, opslaan) doet BugOS zelf.
+The photo itself is taken by KDE's Spectacle, quietly in the background (spectacle -b -n -f): on Wayland only a
+program KWin trusts may photograph the screen, and Spectacle is one. Everything else (choosing, cropping, drawing,
+saving) BugOS does itself.
 """
 from __future__ import annotations
 
@@ -89,3 +91,38 @@ def naar_beeld(x: float, y: float, b: float, h: float, links: int, boven: int,
 def genoeg(b: float, h: float) -> bool:
     """Een sleep van een paar beeldpunten is een klik, geen knipsel."""
     return b >= 4 and h >= 4
+
+
+def point_to_image(x: float, y: float, left: int, top: int, fx: float, fy: float) -> tuple[float, float]:
+    """A point on the desktop (x, y; left, top is the top left of all screens together) to a point in the photo.
+    Not rounded, so a stroke drawn on the frozen screen stays smooth in the photo's pixels (HiDPI)."""
+    return (x - left) * fx, (y - top) * fy
+
+
+def toolbar_position(sel: tuple[float, float, float, float], bar: tuple[int, int], screen: tuple[int, int],
+                     gap: int = 8, margin: int = 8) -> tuple[int, int]:
+    """Where the toolbar of the frozen screen goes (x, y), all in the overlay's own pixels.
+
+    sel is the selection (x, y, width, height), bar the toolbar's size, screen the overlay's size. In order of
+    preference: under the selection, right-aligned with it; above it; to its right; to its left (bottom-aligned);
+    and only when none of those fit (a selection of the whole screen), inside its bottom-right corner. Always kept
+    `margin` pixels inside the screen, so the bar never covers the selection when that can be avoided."""
+    sx, sy, sw, sh = sel
+    bw, bh = bar
+    width, height = screen
+
+    def inside_x(x: float) -> int:
+        return int(max(margin, min(width - margin - bw, x)))
+
+    def inside_y(y: float) -> int:
+        return int(max(margin, min(height - margin - bh, y)))
+
+    right_aligned = inside_x(sx + sw - bw)
+    for y in (sy + sh + gap, sy - gap - bh):
+        if y >= margin and y + bh <= height - margin:
+            return right_aligned, int(y)
+    y = inside_y(sy + sh - bh)
+    for x in (sx + sw + gap, sx - gap - bw):
+        if x >= margin and x + bw <= width - margin:
+            return int(x), y
+    return inside_x(sx + sw - bw - gap), inside_y(sy + sh - bh - gap)

@@ -1,15 +1,23 @@
 #!/usr/bin/python3
-"""BugOS Knipprogramma - een foto van (een stuk van) je scherm, zoals het Knipprogramma van Windows 11.
+"""BugOS Snipping Tool - a picture of (part of) your screen, the Lightshot way.
 
-    bugos-knip            het scherm bevriest; sleep een stuk (of kies een heel scherm)
-    bugos-knip --over N   hetzelfde, maar pas over N seconden (om eerst een menu open te zetten)
+    bugos-knip                 the screen freezes; drag a part (or pick a whole screen)
+    bugos-knip --over N        the same, but in N seconds (to open a menu first)
+    bugos-knip --bewerk PATH   open the editor on an existing picture (a click on the 'Screenshot' notification)
 
-Print Screen en Windows+Shift+S starten het (bugos-knip.desktop, X-KDE-Shortcuts). Het knipsel staat meteen op het
-klembord en in Afbeeldingen > Schermafbeeldingen; daarna kun je erop tekenen (pen, markeerstift, gum) en het
-bijgewerkte knipsel staat vanzelf weer op het klembord en in die map. De logica staat in bugos_knip.py.
+Print Screen and Windows+Shift+S start it (bugos-knip.desktop, X-KDE-Shortcuts). When you let go of the mouse, the
+frozen screen stays: your part is bright, the rest dimmed, and a small toolbar sits next to it (SnipToolbar). Circle,
+point, draw or highlight right there (pen, highlighter, rectangle, circle, arrow, four colours, undo/redo). Enter,
+Ctrl+C, a double-click inside or 'Copy' put it on the clipboard and in Pictures > Screenshots; then the frozen screen
+closes and a 'Screenshot' notification appears. Clicking it (or its 'Edit' button) opens the full editor on that file;
+the editor never opens by itself. 'Edit' on the toolbar opens it right away, 'Save as…' asks where, Esc stops.
 
-The editor follows the quiet pattern of step 12: one bar with the red 'New' (now, or with a delay), pen, highlighter,
-rectangle, eraser and four colours, undo/redo and 'Save as…' as text; 'Copied' is a small black label at the bottom.
+The full editor (Bewerker) follows the quiet pattern of step 12: one bar with the red 'New' (now, or with a delay),
+the same drawing tools plus an eraser, four colours, undo/redo and 'Save as…' as text; 'Copied' is a small black
+label at the bottom. Its changes go to the clipboard and to the same file by themselves.
+
+The process stays (invisibly) as long as it owns the clipboard (on Wayland the snip would vanish with it) or its
+notification can still be clicked, at most an hour (Lifetime). The logic without windows is in bugos_knip.py.
 """
 from __future__ import annotations
 
@@ -24,14 +32,22 @@ import bugos_knip as kn  # noqa: E402
 import bugos_rustig as rustig  # noqa: E402
 import bugos_ui  # noqa: E402
 from bugos_ui import K, StreepKnop, TitleBar, kleur, lijn_icoon, maak_app, px, start, t  # noqa: E402
-from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer, QUrl  # noqa: E402
+from PySide6.QtCore import QObject, QPointF, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal, Slot  # noqa: E402
 from PySide6.QtGui import (QColor, QDesktopServices, QGuiApplication, QIcon, QImage, QKeySequence, QPainter,  # noqa: E402
-                           QPainterPath, QPen, QShortcut)
+                           QPainterPath, QPen, QPolygonF, QShortcut)
 from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,  # noqa: E402
                                QLabel, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
 DIM = QColor(10, 10, 14, 120)          # het donkere waas over wat je niet kiest
 PEN_KLEUREN = ["#DE2F3E", "#16171C", "#3D7BE0", "#F2C200"]   # red, black, blue, yellow (step 12)
+# The drawing tools of both the frozen screen and the editor: (name, icon, label, key). The editor adds the eraser.
+DRAW_TOOLS = (("pen", "potlood", t("Pen", "Pen"), "P"),
+              ("markeer", "markeer", t("Markeerstift", "Highlighter"), "H"),
+              ("rechthoek", "rechthoek", t("Rechthoek", "Rectangle"), "R"),
+              ("ellips", "ellips", t("Cirkel", "Circle"), "C"),
+              ("pijl", "pijl", t("Pijl", "Arrow"), "A"))
+TWO_POINT = ("rechthoek", "ellips", "pijl")   # drawn from where you began dragging to where you are now
+HANDLES = ("tl", "t", "tr", "r", "br", "b", "bl", "l")
 
 
 def keus_stijl() -> str:
@@ -48,7 +64,8 @@ QPushButton#rond:hover {{ background: {K['knop_hover']}; }}
 
 
 def bewerker_stijl() -> str:
-    """The editor bar (step 12): quiet tool buttons, the chosen one on a light grey; the red 'New' pill."""
+    """The editor bar (step 12): quiet tool buttons, the chosen one on a light grey; the red 'New' pill. The toolbar
+    on the frozen screen uses the same rules, plus its own card and the red 'Copy' pill."""
     lijn = rustig.lijn_kleur()
     return rustig.stijl() + f"""
 QWidget#bewerker {{ background: {rustig.achter()}; }}
@@ -70,7 +87,247 @@ QFrame#nieuwpil QPushButton::menu-indicator {{ image: none; width: 0; }}
 QFrame#streep {{ background: {lijn}; border: none; }}
 QPushButton#toastknop {{ background: transparent; border: none; min-height: 0; padding: 0 2px; color: #FFFFFF;
     font-size: {px(12)}px; font-weight: 600; text-decoration: underline; }}
+QFrame#knipwerkbalk {{ background: {rustig.achter()}; border: 1px solid {K['rand']}; border-radius: {px(12)}px; }}
+QPushButton#kopieerpil {{ background: {K['knop_hoofd']}; border: none; border-radius: {px(15)}px; color: #FFFFFF;
+    min-height: {px(30)}px; max-height: {px(30)}px; padding: 0 {px(14)}px 0 {px(10)}px; font-size: {px(13)}px;
+    font-weight: 600; }}
+QPushButton#kopieerpil:hover {{ background: {K['knop_hoofd_hover']}; }}
+QPushButton#kopieerpil[ring="true"] {{ border: 2px solid {K['tekst']}; }}
 """
+
+
+def tool_button(naam: str, icoon: str, tekst: str, toets: str = "") -> QPushButton:
+    """One drawing tool (34x30, the step-12 look), the same in the editor and on the frozen screen."""
+    k = QPushButton()
+    k.setObjectName("keus")
+    k.setCheckable(True)
+    k.setFixedSize(px(34), px(30))
+    k.setCursor(Qt.CursorShape.PointingHandCursor)
+    k.setProperty("gereedschap", naam)
+    k.setToolTip(f"{tekst} ({toets})" if toets else tekst)
+    k.setAccessibleName(tekst)
+    k.setIcon(lijn_icoon(icoon, "tekst", 16, gekozen=None))
+    k.setIconSize(QSize(px(16), px(16)))
+    return k
+
+
+def colour_button(kl: str) -> QPushButton:
+    """One colour dot: a 16 px dot; the chosen one gets a ring in its own colour, with a little white in between.
+    On dark, the black dot gets a thin grey outline, or it would vanish into the bar."""
+    k = QPushButton()
+    k.setObjectName("kleur")
+    k.setCheckable(True)
+    k.setFixedSize(px(24), px(24))
+    k.setCursor(Qt.CursorShape.PointingHandCursor)
+    k.setAccessibleName(t("Kleur", "Colour") + " " + kl)
+    k.setToolTip(t("Kleur", "Colour"))
+    k.setProperty("kleur", kl)
+    omlijn = (f"1px solid {K['tekst3']}" if bugos_ui.DONKER and QColor(kl).lightness() < 60 else "none")
+    k.setStyleSheet(
+        # min-width and min-height (the box inside margin and border) keep the dot at 24x24: 0 would let a
+        # narrow window squeeze the four dots into one sliver.
+        f"QPushButton {{ background: {kl}; border: {omlijn}; margin: {px(4)}px; "
+        f"border-radius: {px(8)}px; min-height: {px(16)}px; min-width: {px(16)}px; padding: 0; }}"
+        f"QPushButton:checked {{ margin: 0; border: {px(2)}px solid {kl}; border-radius: {px(12)}px; "
+        f"min-height: {px(20)}px; min-width: {px(20)}px; "
+        f"background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, stop:0 {kl}, "
+        f"stop:0.74 {kl}, stop:0.78 {rustig.achter()}, stop:1 {rustig.achter()}); }}"
+        f"QPushButton:disabled {{ background: {K['knop_hover']}; }}")
+    return k
+
+
+# ======================================================================================================= the drawing
+
+def stroke_width(soort: str, width: float, height: float, scale: float = 1.0) -> float:
+    """A pen that looks equally thick on every snip; the highlighter is wide, like a real one. scale is the photo's
+    pixels per screen pixel (2 at 200 %), so a stroke looks as thick on a HiDPI screen."""
+    return max(4.0 * max(1.0, scale), max(width, height) / 180) * (5 if soort == "markeer" else 1)
+
+
+def teken_lijn(p: QPainter, lijn: dict) -> None:
+    """Draw one stroke (in the painter's coordinates: the snip's pixels). Used for the screen, the editor and the
+    saved picture alike."""
+    punten = lijn["punten"]
+    if not punten:
+        return
+    kl = QColor(lijn["kleur"])
+    if lijn["soort"] == "markeer":
+        kl.setAlpha(110)
+    pen = QPen(kl, lijn["dikte"], Qt.PenStyle.SolidLine,
+               Qt.PenCapStyle.FlatCap if lijn["soort"] == "markeer" else Qt.PenCapStyle.RoundCap,
+               Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    if lijn["soort"] == "rechthoek":   # two points: where you began dragging and where you are now
+        pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+        p.setPen(pen)
+        p.drawRect(QRectF(punten[0], punten[-1]).normalized())
+        return
+    if lijn["soort"] == "ellips":      # the ellipse inside that rectangle: circle what you mean
+        p.drawEllipse(QRectF(punten[0], punten[-1]).normalized())
+        return
+    if lijn["soort"] == "pijl":
+        draw_arrow(p, punten[0], punten[-1], lijn["dikte"], kl)
+        return
+    if len(punten) == 1:
+        p.drawPoint(punten[0])
+        return
+    pad = QPainterPath(punten[0])
+    for pt in punten[1:]:
+        pad.lineTo(pt)
+    p.drawPath(pad)
+
+
+def arrow_head(a: QPointF, b: QPointF, width: float) -> list[QPointF]:
+    """The three corners of the arrow head at b (the tip, then the two back corners); [] for an arrow of no length."""
+    dx, dy = b.x() - a.x(), b.y() - a.y()
+    length = math.hypot(dx, dy)
+    if length < 0.5:
+        return []
+    head = min(max(10.0, width * 4.0), length * 0.6)    # never longer than most of the arrow itself
+    ux, uy = dx / length, dy / length
+    half = head * 0.55
+    base = QPointF(b.x() - ux * head, b.y() - uy * head)
+    return [b, QPointF(base.x() - uy * half, base.y() + ux * half), QPointF(base.x() + uy * half, base.y() - ux * half)]
+
+
+def draw_arrow(p: QPainter, a: QPointF, b: QPointF, width: float, colour: QColor) -> None:
+    """A straight line from a with a filled head at b (the head is drawn sharp; the line stops inside it)."""
+    head = arrow_head(a, b, width)
+    if not head:
+        p.drawPoint(b)
+        return
+    base = QPointF((head[1].x() + head[2].x()) / 2, (head[1].y() + head[2].y()) / 2)
+    p.drawLine(a, QPointF((base.x() + b.x()) / 2, (base.y() + b.y()) / 2))
+    p.save()
+    p.setPen(QPen(colour, max(1.0, width / 3), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                  Qt.PenJoinStyle.RoundJoin))
+    p.setBrush(colour)
+    p.drawPolygon(QPolygonF(head))
+    p.restore()
+
+
+class StrokeModel:
+    """What is drawn on a snip: strokes in the snip's own pixels (sharp when saved, also on HiDPI), with undo, redo
+    and the eraser. Shared by the editor's canvas (Doek) and the frozen screen (Knipper), so both draw the same.
+
+    A stroke is a dict: soort (a tool), kleur, dikte (in pixels of the snip) and punten (QPointF in those pixels).
+    The class using it gives stroke_size() and gets strokes_changed() after every change."""
+
+    def init_strokes(self, gereedschap: str | None) -> None:
+        self.lijnen: list[dict] = []
+        self.terug: list[tuple[str, dict]] = []     # undo: ('erbij'|'weg', lijn)
+        self.vooruit: list[tuple[str, dict]] = []
+        self.bezig: dict | None = None
+        self.gereedschap = gereedschap
+        self.kleuren = {"pen": PEN_KLEUREN[0], "markeer": PEN_KLEUREN[3], "rechthoek": PEN_KLEUREN[0],
+                        "ellips": PEN_KLEUREN[0], "pijl": PEN_KLEUREN[0]}
+
+    def clear_strokes(self) -> None:
+        self.lijnen, self.terug, self.vooruit, self.bezig = [], [], [], None
+
+    def stroke_size(self) -> tuple[float, float, float]:
+        """(width, height, scale) for the thickness of a new stroke (stroke_width)."""
+        raise NotImplementedError
+
+    def strokes_changed(self) -> None:
+        """After a stroke was added or removed (not while you are still dragging)."""
+
+    def dikte(self, soort: str) -> float:
+        return stroke_width(soort, *self.stroke_size())
+
+    def begin_stroke(self, pt: QPointF) -> None:
+        if self.gereedschap == "gum":
+            self.gum(pt)
+            return
+        if self.gereedschap not in self.kleuren:
+            return
+        self.bezig = {"soort": self.gereedschap, "kleur": self.kleuren[self.gereedschap],
+                      "dikte": self.dikte(self.gereedschap), "punten": [pt]}
+
+    def extend_stroke(self, pt: QPointF) -> None:
+        if self.gereedschap == "gum":
+            self.gum(pt)
+        elif self.bezig is not None:
+            if self.bezig["soort"] in TWO_POINT:
+                self.bezig["punten"] = [self.bezig["punten"][0], pt]
+            else:
+                self.bezig["punten"].append(pt)
+
+    def end_stroke(self) -> dict | None:
+        if self.bezig is None:
+            return None
+        lijn, self.bezig = self.bezig, None
+        self.lijnen.append(lijn)
+        self.terug.append(("erbij", lijn))
+        self.vooruit.clear()
+        self.strokes_changed()
+        return lijn
+
+    def gum(self, pt: QPointF) -> None:
+        """De gum haalt een hele lijn weg (zoals in het Knipprogramma van Windows)."""
+        for lijn in reversed(self.lijnen):
+            marge = lijn["dikte"] / 2 + max(6.0, self.stroke_size()[0] / 150)
+            if afstand_tot_lijn(pt, omtrek(lijn)) <= marge:
+                self.lijnen.remove(lijn)
+                self.terug.append(("weg", lijn))
+                self.vooruit.clear()
+                self.strokes_changed()
+                return
+
+    def ongedaan(self) -> None:
+        if not self.terug:
+            return
+        wat, lijn = self.terug.pop()
+        if wat == "erbij":
+            self.lijnen.remove(lijn)
+        else:
+            self.lijnen.append(lijn)
+        self.vooruit.append((wat, lijn))
+        self.strokes_changed()
+
+    def opnieuw(self) -> None:
+        if not self.vooruit:
+            return
+        wat, lijn = self.vooruit.pop()
+        if wat == "erbij":
+            self.lijnen.append(lijn)
+        else:
+            self.lijnen.remove(lijn)
+        self.terug.append((wat, lijn))
+        self.strokes_changed()
+
+
+def omtrek(lijn: dict) -> list[QPointF]:
+    """The points the eraser looks at: a rectangle as its four sides, an ellipse as its outline, an arrow as its line
+    and head, a line as itself."""
+    punten = lijn["punten"]
+    if lijn["soort"] not in TWO_POINT or len(punten) < 2:
+        return punten
+    a, b = punten[0], punten[-1]
+    if lijn["soort"] == "rechthoek":
+        return [a, QPointF(b.x(), a.y()), b, QPointF(a.x(), b.y()), a]
+    if lijn["soort"] == "ellips":
+        box = QRectF(a, b).normalized()
+        c, rx, ry = box.center(), box.width() / 2, box.height() / 2
+        return [QPointF(c.x() + rx * math.cos(i * math.pi / 24), c.y() + ry * math.sin(i * math.pi / 24))
+                for i in range(49)]
+    head = arrow_head(a, b, lijn["dikte"])
+    return [a, b] + ([head[1], b, head[2]] if head else [])
+
+
+def afstand_tot_lijn(p: QPointF, punten: list[QPointF]) -> float:
+    if not punten:
+        return math.inf
+    if len(punten) == 1:
+        return math.hypot(p.x() - punten[0].x(), p.y() - punten[0].y())
+    beste = math.inf
+    for a, b in zip(punten, punten[1:]):
+        dx, dy = b.x() - a.x(), b.y() - a.y()
+        lengte = dx * dx + dy * dy
+        u = 0.0 if lengte == 0 else max(0.0, min(1.0, ((p.x() - a.x()) * dx + (p.y() - a.y()) * dy) / lengte))
+        beste = min(beste, math.hypot(p.x() - (a.x() + u * dx), p.y() - (a.y() + u * dy)))
+    return beste
 
 
 # ===================================================================================================== de schermlaag
@@ -150,8 +407,101 @@ class Balk(QFrame):
         self.uitleg.raise_()
 
 
+
+class SnipToolbar(QFrame):
+    """The toolbar next to the selection on the frozen screen (like Lightshot): the editor's drawing tools and colours,
+    undo and redo, and what to do with the snip: edit it in the full editor, save it somewhere, stop, or copy it.
+
+    It sits outside the selection (toolbar_position: under it on the right, else above, beside, and only for a whole
+    screen inside it). Tab reaches every button; Enter on a focused button presses it (elsewhere Enter copies)."""
+
+    def __init__(self, knipper: "Knipper", parent: QWidget):
+        super().__init__(parent)
+        self.knipper = knipper
+        self.setObjectName("knipwerkbalk")
+        self.setStyleSheet(bewerker_stijl())
+        self.setCursor(Qt.CursorShape.ArrowCursor)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(px(6), px(5), px(6), px(5))
+        lay.setSpacing(px(2))
+        self.gereedschap: dict[str, QPushButton] = {}
+        for naam, icoon, tekst, toets in DRAW_TOOLS:
+            k = tool_button(naam, icoon, tekst, toets)
+            k.clicked.connect(lambda _c=False, n=naam: knipper.toggle_tool(n))
+            self.gereedschap[naam] = k
+            lay.addWidget(k)
+        lay.addSpacing(px(6))
+        lay.addWidget(streepje())
+        lay.addSpacing(px(6))
+        self.kleur_knoppen: list[QPushButton] = []
+        for kl in PEN_KLEUREN:
+            k = colour_button(kl)
+            k.clicked.connect(lambda _c=False, c=kl: knipper.kies_kleur(c))
+            self.kleur_knoppen.append(k)
+            lay.addWidget(k)
+        lay.addSpacing(px(6))
+        lay.addWidget(streepje())
+        lay.addSpacing(px(6))
+        self.knop_ongedaan = ikoonknop("ongedaan", t("Ongedaan maken (Ctrl+Z)", "Undo (Ctrl+Z)"), knipper.ongedaan)
+        self.knop_opnieuw = ikoonknop("opnieuw", t("Opnieuw (Ctrl+Y)", "Redo (Ctrl+Y)"), knipper.opnieuw)
+        lay.addWidget(self.knop_ongedaan)
+        lay.addWidget(self.knop_opnieuw)
+        lay.addSpacing(px(6))
+        lay.addWidget(streepje())
+        lay.addSpacing(px(6))
+        self.knop_bewerk = ikoonknop("openen", t("Openen in de bewerker (Ctrl+E)", "Open in the editor (Ctrl+E)"),
+                                     knipper.bewerk)
+        self.knop_bewerk.setProperty("rol", "bewerk")
+        self.knop_opslaan = ikoonknop("opslaan", t("Opslaan als… (Ctrl+S)", "Save as… (Ctrl+S)"),
+                                      knipper.opslaan_als)
+        self.knop_opslaan.setProperty("rol", "opslaanals")
+        self.knop_stop = ikoonknop("kruis", t("Stoppen (Esc)", "Cancel (Esc)"), knipper.stop)
+        self.knop_stop.setProperty("rol", "stop")
+        for k in (self.knop_bewerk, self.knop_opslaan, self.knop_stop):
+            lay.addWidget(k)
+        lay.addSpacing(px(4))
+        self.knop_kopieer = QPushButton(t("Kopiëren", "Copy"))
+        self.knop_kopieer.setObjectName("kopieerpil")
+        self.knop_kopieer.setProperty("rol", "kopieer")
+        self.knop_kopieer.setIcon(lijn_icoon("kopieer", "#FFFFFF", 14, gekozen=None))
+        self.knop_kopieer.setIconSize(QSize(px(14), px(14)))
+        self.knop_kopieer.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.knop_kopieer.setToolTip(t("Kopiëren en bewaren in Schermafbeeldingen (Enter of Ctrl+C)",
+                                       "Copy and save to Screenshots (Enter or Ctrl+C)"))
+        self.knop_kopieer.clicked.connect(knipper.klaar_knop)
+        lay.addWidget(self.knop_kopieer)
+        shadow = QGraphicsDropShadowEffect(self)
+        shadow.setBlurRadius(28)
+        shadow.setOffset(0, 6)
+        shadow.setColor(QColor(0, 0, 0, 90))
+        self.setGraphicsEffect(shadow)
+        self.hide()
+
+    def update_state(self) -> None:
+        """The chosen tool and its colour, and whether undo and redo can."""
+        kp = self.knipper
+        for n, k in self.gereedschap.items():
+            k.setChecked(n == kp.gereedschap)
+        for k in self.kleur_knoppen:
+            k.setChecked(kp.gereedschap in kp.kleuren and k.property("kleur") == kp.kleuren[kp.gereedschap])
+        self.knop_ongedaan.setEnabled(bool(kp.terug))
+        self.knop_opnieuw.setEnabled(bool(kp.vooruit))
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        focus = self.focusWidget()
+        enter = e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        if enter and isinstance(focus, QPushButton) and self.isAncestorOf(focus):
+            focus.click()
+            return
+        super().keyPressEvent(e)
+
+
 class Laag(QWidget):
-    """Eén scherm, bevroren: de foto van dat scherm met een donker waas; wat je sleept wordt weer helder."""
+    """One screen, frozen: the photo of that screen with a dark haze; the part you choose is bright again.
+
+    Once you let go, the selection stays (Knipper.sel) with the toolbar next to it. Before anything is drawn you can
+    still move it (drag inside), resize it (the handles) or drag a new one outside it; with a drawing tool chosen,
+    dragging inside draws (clipped to the selection)."""
 
     def __init__(self, knipper: "Knipper", scherm, deel: QImage, met_balk: bool):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
@@ -161,6 +511,8 @@ class Laag(QWidget):
         self.begin: QPointF | None = None
         self.eind: QPointF | None = None
         self.zweeft = False
+        self.drag: dict | None = None      # what the left mouse button is doing: new, move, resize or draw
+        self.click_dots: list[dict] = []    # strokes made by a click without moving (see mouseDoubleClickEvent)
         self.setObjectName("kniplaag")
         self.setWindowTitle(t("Knipprogramma", "Snipping Tool"))
         self.setCursor(Qt.CursorShape.CrossCursor)
@@ -169,25 +521,36 @@ class Laag(QWidget):
         self.setScreen(scherm)
         self.setGeometry(scherm.geometry())
         self.balk = Balk(knipper, self) if met_balk else None
+        self.werkbalk: SnipToolbar | None = None
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
         if self.balk is not None:
             self.balk.plaats()
+        if self.knipper.sel_laag is self:
+            self.knipper.plaats_werkbalk()
+
+    def toolbar(self) -> SnipToolbar:
+        if self.werkbalk is None:
+            self.werkbalk = SnipToolbar(self.knipper, self)
+        return self.werkbalk
 
     # ---------------------------------------------------------------- tekenen
     def keuze(self) -> QRectF | None:
-        if self.begin is None or self.eind is None:
-            return None
-        return QRectF(self.begin, self.eind).normalized()
+        """The rectangle to show bright: the one being dragged, otherwise the selection (when it is on this screen)."""
+        if self.begin is not None and self.eind is not None:
+            return QRectF(self.begin, self.eind).normalized()
+        if self.knipper.sel_laag is self:
+            return self.knipper.sel
+        return None
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         p.drawImage(QRectF(self.rect()), self.deel)
         r = self.keuze()
-        modus = self.knipper.modus
-        if modus == "scherm":
+        kp = self.knipper
+        if kp.modus == "scherm" and kp.sel is None:
             # Het scherm onder de muis is helder, de andere donker.
             if not self.zweeft:
                 p.fillRect(self.rect(), DIM)
@@ -202,37 +565,60 @@ class Laag(QWidget):
             pad.addRect(r)
         pad.setFillRule(Qt.FillRule.OddEvenFill)
         p.fillPath(pad, DIM)
-        if r is not None and r.width() > 0 and r.height() > 0:
-            p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            p.setPen(QPen(QColor("#FFFFFF"), 1))
-            p.drawRect(r.adjusted(-1, -1, 1, 1))
-            p.setPen(QPen(kleur("accent"), 2))
-            p.drawRect(r)
-            # Hoekjes, zoals in Windows: je ziet beter waar het knipsel eindigt.
-            p.setBrush(QColor("#FFFFFF"))
-            p.setPen(QPen(kleur("accent"), 2))
-            for punt in (r.topLeft(), r.topRight(), r.bottomLeft(), r.bottomRight()):
-                p.drawEllipse(punt, 4.5, 4.5)
-            # De maat in echte beeldpunten.
-            b, h = self.knipper.maat_in_beeld(self, r)
-            tekst = f"{b} × {h}"
-            f = p.font()
-            f.setPixelSize(13)
-            f.setBold(True)
-            p.setFont(f)
-            breed = p.fontMetrics().horizontalAdvance(tekst) + 18
-            vak = QRectF(r.left(), r.bottom() + 8, breed, 24)
-            if vak.bottom() > self.height() - 4:
-                vak.moveTop(r.top() - 32)
-            if vak.top() < 4:
-                vak.moveTop(r.top() + 8)
-                vak.moveLeft(r.left() + 8)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(16, 17, 22, 210))
-            p.drawRoundedRect(vak, 8, 8)
-            p.setPen(QColor("#FFFFFF"))
-            p.drawText(vak, Qt.AlignmentFlag.AlignCenter, tekst)
+        if r is None or r.width() <= 0 or r.height() <= 0:
+            p.end()
+            return
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if kp.sel_laag is self and (kp.lijnen or kp.bezig):
+            # The drawing, in the photo's pixels, clipped to the selection.
+            p.save()
+            p.setClipRect(r)
+            g = self.scherm.geometry()
+            p.translate(-(g.x() - kp.links), -(g.y() - kp.boven))
+            p.scale(1 / kp.fx, 1 / kp.fy)
+            for lijn in kp.lijnen + ([kp.bezig] if kp.bezig else []):
+                teken_lijn(p, lijn)
+            p.restore()
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor("#FFFFFF"), 1))
+        p.drawRect(r.adjusted(-1, -1, 1, 1))
+        p.setPen(QPen(kleur("accent"), 2))
+        p.drawRect(r)
+        # Hoekjes, zoals in Windows: je ziet beter waar het knipsel eindigt. While nothing is drawn on a chosen
+        # selection, the middles of the sides too: all eight are handles to resize it with.
+        p.setBrush(QColor("#FFFFFF"))
+        p.setPen(QPen(kleur("accent"), 2))
+        if self.begin is None and kp.sel_laag is self and not kp.lijnen:
+            points = list(handle_points(r).values())
+        else:
+            points = [r.topLeft(), r.topRight(), r.bottomLeft(), r.bottomRight()]
+        for point in points:
+            p.drawEllipse(point, 4.5, 4.5)
+        self.paint_size(p, r)
         p.end()
+
+    def paint_size(self, p: QPainter, r: QRectF) -> None:
+        """De maat in echte beeldpunten: above the selection on the left, or wherever the toolbar is not."""
+        b, h = self.knipper.maat_in_beeld(self, r)
+        tekst = f"{b} × {h}"
+        f = p.font()
+        f.setPixelSize(13)
+        f.setBold(True)
+        p.setFont(f)
+        width = p.fontMetrics().horizontalAdvance(tekst) + 18
+        bar = self.werkbalk.geometry() if self.werkbalk is not None and self.werkbalk.isVisible() else QRect()
+        candidates = (QRectF(r.left(), r.top() - 32, width, 24), QRectF(r.left(), r.bottom() + 8, width, 24),
+                      QRectF(r.left() + 8, r.top() + 8, width, 24))
+        box = candidates[-1]
+        for c in candidates:
+            if c.top() >= 4 and c.bottom() <= self.height() - 4 and not c.intersects(QRectF(bar)):
+                box = c
+                break
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(16, 17, 22, 210))
+        p.drawRoundedRect(box, 8, 8)
+        p.setPen(QColor("#FFFFFF"))
+        p.drawText(box, Qt.AlignmentFlag.AlignCenter, tekst)
 
     # ---------------------------------------------------------------- muis en toetsen
     def enterEvent(self, e) -> None:  # noqa: N802
@@ -246,49 +632,155 @@ class Laag(QWidget):
         super().leaveEvent(e)
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
+        kp = self.knipper
         if e.button() == Qt.MouseButton.RightButton:
-            self.knipper.stop()
+            # Right-click: stop, or with a selection that has no drawing yet, choose again.
+            if kp.sel is not None and not kp.lijnen:
+                kp.clear_selection()
+            elif kp.sel is None:
+                kp.stop()
             return
         if e.button() != Qt.MouseButton.LeftButton:
             return
-        if self.knipper.modus == "scherm":
-            self.knipper.kies_scherm(self)
+        pos = e.position()
+        if kp.modus == "scherm" and kp.sel_laag is not self and not kp.lijnen:
+            kp.kies_scherm(self)
             return
-        self.begin = self.eind = e.position()
-        self.update()
+        if kp.sel is not None and kp.sel_laag is self:
+            handle = kp.handle_at(pos)
+            if handle is not None:
+                self.drag = {"kind": "resize", "handle": handle, "start": pos, "rect": QRectF(kp.sel)}
+                kp.hide_toolbar()
+                return
+            if kp.sel.contains(pos):
+                if kp.gereedschap is not None:
+                    self.drag = {"kind": "draw", "start": pos}
+                    kp.begin_stroke(kp.naar_foto(self, pos))
+                    self.update()
+                elif not kp.lijnen:
+                    self.drag = {"kind": "move", "start": pos, "rect": QRectF(kp.sel)}
+                    kp.hide_toolbar()
+                return
+        if kp.lijnen:
+            return      # something is drawn: a click outside the selection must not throw it away
+        self.drag = {"kind": "new"}
+        self.begin = self.eind = pos
+        kp.hide_toolbar()
+        for laag in kp.lagen:
+            laag.update()
 
     def mouseMoveEvent(self, e) -> None:  # noqa: N802
         if not self.zweeft:
             self.zweeft = True
             self.update()
-        if self.begin is not None and e.buttons() & Qt.MouseButton.LeftButton:
-            self.eind = e.position()
-            self.update()
+        kp = self.knipper
+        pos = e.position()
+        if self.drag is None or not e.buttons() & Qt.MouseButton.LeftButton:
+            self.setCursor(kp.cursor_at(self, pos))
+            return
+        soort = self.drag["kind"]
+        if soort == "new":
+            self.eind = pos
+        elif soort == "draw":
+            kp.extend_stroke(kp.naar_foto(self, pos))
+        elif soort == "move":
+            d = pos - self.drag["start"]
+            r = QRectF(self.drag["rect"]).translated(d)
+            r.moveLeft(max(0.0, min(self.width() - r.width(), r.left())))
+            r.moveTop(max(0.0, min(self.height() - r.height(), r.top())))
+            kp.sel = r
+        elif soort == "resize":
+            kp.sel = resized(self.drag["rect"], self.drag["handle"], pos - self.drag["start"],
+                             QRectF(self.rect()))
+        self.update()
 
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802
-        if e.button() != Qt.MouseButton.LeftButton or self.begin is None:
+        if e.button() != Qt.MouseButton.LeftButton or self.drag is None:
             return
-        self.eind = e.position()
-        r = self.keuze()
-        self.begin = self.eind = None
+        kp = self.knipper
+        drag, self.drag = self.drag, None
+        if drag["kind"] == "new":
+            self.eind = e.position()
+            r = QRectF(self.begin, self.eind).normalized() if self.begin is not None else None
+            self.begin = self.eind = None
+            if r is not None and kn.genoeg(r.width(), r.height()):
+                kp.kies_stuk(self, r)
+            elif kp.sel is not None:
+                kp.plaats_werkbalk()     # only a click: the selection you had stays
+            for laag in kp.lagen:
+                laag.update()
+            return
+        if drag["kind"] == "draw":
+            kp.extend_stroke(kp.naar_foto(self, e.position()))
+            lijn = kp.end_stroke()
+            if lijn is not None and (e.position() - drag["start"]).manhattanLength() < 2:
+                self.click_dots.append(lijn)
+            else:
+                self.click_dots.clear()
+        else:
+            kp.plaats_werkbalk()
+        self.setCursor(kp.cursor_at(self, e.position()))
         self.update()
-        if r is not None and kn.genoeg(r.width(), r.height()):
-            self.knipper.kies_stuk(self, r)
+
+    def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
+        kp = self.knipper
+        if e.button() != Qt.MouseButton.LeftButton or kp.sel_laag is not self or not kp.sel.contains(e.position()):
+            return
+        # The clicks of the double-click may have left a dot (or begun one): that is not part of the snip.
+        kp.bezig = None
+        while kp.lijnen and any(kp.lijnen[-1] is dot for dot in self.click_dots):
+            kp.lijnen.pop()
+            kp.terug.pop()
+        self.click_dots.clear()
+        self.drag = None
+        kp.klaar_knop()
 
     def keyPressEvent(self, e) -> None:  # noqa: N802
-        if e.key() == Qt.Key.Key_Escape:
-            self.knipper.stop()
-        else:
+        if not self.knipper.key(e):
             super().keyPressEvent(e)
 
 
-class Knipper:
-    """Het bevroren scherm: een Laag per scherm. klaar(beeld of None) krijgt het knipsel, of None als je stopte."""
+def handle_points(r: QRectF) -> dict[str, QPointF]:
+    """The eight handles of a selection: corners and the middles of the sides."""
+    c = r.center()
+    return {"tl": r.topLeft(), "t": QPointF(c.x(), r.top()), "tr": r.topRight(), "r": QPointF(r.right(), c.y()),
+            "br": r.bottomRight(), "b": QPointF(c.x(), r.bottom()), "bl": r.bottomLeft(), "l": QPointF(r.left(), c.y())}
+
+
+def resized(r: QRectF, handle: str, d: QPointF, limit: QRectF) -> QRectF:
+    """The selection r with one handle dragged by d, kept inside limit and at least 4 pixels in both directions."""
+    left, top, right, bottom = r.left(), r.top(), r.right(), r.bottom()
+    if "l" in handle:
+        left = min(right - 4, max(limit.left(), left + d.x()))
+    if "r" in handle:
+        right = max(left + 4, min(limit.right() + 1, right + d.x()))
+    if "t" in handle:
+        top = min(bottom - 4, max(limit.top(), top + d.y()))
+    if "b" in handle:
+        bottom = max(top + 4, min(limit.bottom() + 1, bottom + d.y()))
+    return QRectF(QPointF(left, top), QPointF(right, bottom))
+
+
+HANDLE_CURSORS = {"tl": Qt.CursorShape.SizeFDiagCursor, "br": Qt.CursorShape.SizeFDiagCursor,
+                  "tr": Qt.CursorShape.SizeBDiagCursor, "bl": Qt.CursorShape.SizeBDiagCursor,
+                  "t": Qt.CursorShape.SizeVerCursor, "b": Qt.CursorShape.SizeVerCursor,
+                  "l": Qt.CursorShape.SizeHorCursor, "r": Qt.CursorShape.SizeHorCursor}
+
+
+class Knipper(StrokeModel):
+    """Het bevroren scherm: een Laag per scherm.
+
+    klaar(beeld, actie, pad) gets the result once: the snip with the drawing merged in (in the photo's own pixels) and
+    what to do with it: 'done' (copy, save, notify), 'edit' (open the editor), 'saved' (already written to pad by
+    'Save as…'); or beeld None when you stopped."""
 
     def __init__(self, foto: QImage, klaar):
         self.foto = foto
         self.klaar = klaar
         self.modus = "rechthoek"
+        self.init_strokes(None)      # no tool yet: dragging inside the selection moves it
+        self.sel: QRectF | None = None
+        self.sel_laag: Laag | None = None
         schermen = QGuiApplication.screens()
         virtueel = QRect()
         for s in schermen:
@@ -309,7 +801,7 @@ class Knipper:
         for laag in self.lagen:
             laag.showFullScreen()
         for laag in self.lagen:
-            if laag.balk is not None:
+            if laag is self.sel_laag or (self.sel_laag is None and laag.balk is not None):
                 laag.activateWindow()
                 laag.raise_()
                 laag.setFocus()
@@ -328,50 +820,234 @@ class Knipper:
         for laag in self.lagen:
             laag.update()
 
+    # ---------------------------------------------------------------- the photo's pixels
     def maat_in_beeld(self, laag: Laag, r: QRectF) -> tuple[int, int]:
-        g = laag.scherm.geometry()
-        _x, _y, b, h = kn.naar_beeld(g.x() + r.x(), g.y() + r.y(), r.width(), r.height(), self.links, self.boven,
-                                     self.fx, self.fy, self.foto.width(), self.foto.height())
-        return b, h
+        return self.sel_in_beeld(laag, r)[2:]
 
-    def kies_stuk(self, laag: Laag, r: QRectF) -> None:
+    def sel_in_beeld(self, laag: Laag, r: QRectF) -> tuple[int, int, int, int]:
         g = laag.scherm.geometry()
-        x, y, b, h = kn.naar_beeld(g.x() + r.x(), g.y() + r.y(), r.width(), r.height(), self.links, self.boven,
-                                   self.fx, self.fy, self.foto.width(), self.foto.height())
-        if b > 0 and h > 0:
-            self.af(self.foto.copy(x, y, b, h))
+        return kn.naar_beeld(g.x() + r.x(), g.y() + r.y(), r.width(), r.height(), self.links, self.boven,
+                             self.fx, self.fy, self.foto.width(), self.foto.height())
+
+    def naar_foto(self, laag: Laag, pos: QPointF) -> QPointF:
+        """A point on a Laag to a point in the photo (where the strokes live)."""
+        g = laag.scherm.geometry()
+        return QPointF(*kn.point_to_image(g.x() + pos.x(), g.y() + pos.y(), self.links, self.boven, self.fx, self.fy))
+
+    def stroke_size(self) -> tuple[float, float, float]:
+        if self.sel is None or self.sel_laag is None:
+            return float(self.foto.width()), float(self.foto.height()), self.fx
+        _x, _y, b, h = self.sel_in_beeld(self.sel_laag, self.sel)
+        return float(b), float(h), self.fx
+
+    def resultaat(self) -> QImage:
+        """The selection with everything drawn on it, in the photo's own pixels (sharp on HiDPI)."""
+        if self.sel is None or self.sel_laag is None:
+            return QImage()
+        x, y, b, h = self.sel_in_beeld(self.sel_laag, self.sel)
+        if b <= 0 or h <= 0:
+            return QImage()
+        uit = self.foto.copy(x, y, b, h).convertToFormat(QImage.Format.Format_ARGB32)
+        if self.lijnen:
+            p = QPainter(uit)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.translate(-x, -y)
+            for lijn in self.lijnen:
+                teken_lijn(p, lijn)
+            p.end()
+        return uit
+
+    # ---------------------------------------------------------------- the selection
+    def kies_stuk(self, laag: Laag, r: QRectF) -> None:
+        """A part is chosen: it stays, with the toolbar next to it (nothing is copied or saved yet)."""
+        _x, _y, b, h = self.sel_in_beeld(laag, r)
+        if b <= 0 or h <= 0:
+            return
+        if self.sel_laag is not None and self.sel_laag is not laag and self.sel_laag.werkbalk is not None:
+            self.sel_laag.werkbalk.hide()
+        self.sel_laag, self.sel = laag, QRectF(r)
+        self.vooruit.clear()
+        b_ = self.balk()
+        if b_ is not None:
+            b_.hide()
+            b_.uitleg.hide()
+        self.plaats_werkbalk()
+        laag.activateWindow()
+        laag.setFocus()
+        for l_ in self.lagen:
+            l_.update()
 
     def kies_scherm(self, laag: Laag) -> None:
-        self.af(laag.deel.copy())
+        """'One screen': that whole screen is the selection (you can still draw on it)."""
+        self.kies_stuk(laag, QRectF(laag.rect()))
+
+    def clear_selection(self) -> None:
+        """Back to choosing (right-click before anything is drawn)."""
+        if self.sel_laag is not None and self.sel_laag.werkbalk is not None:
+            self.sel_laag.werkbalk.hide()
+        self.sel = self.sel_laag = None
+        self.clear_strokes()
+        self.gereedschap = None
+        b = self.balk()
+        if b is not None:
+            b.show()
+            b.uitleg.setVisible(bool(b.uitleg.text()))
+            b.plaats()
+        for laag in self.lagen:
+            laag.update()
+
+    def handle_at(self, pos: QPointF) -> str | None:
+        """The resize handle under the mouse; none once something is drawn (the drawing is tied to this part)."""
+        if self.sel is None or self.lijnen:
+            return None
+        for naam, punt in handle_points(self.sel).items():
+            if abs(pos.x() - punt.x()) <= 8 and abs(pos.y() - punt.y()) <= 8:
+                return naam
+        return None
+
+    def cursor_at(self, laag: Laag, pos: QPointF) -> Qt.CursorShape:
+        if self.sel is None or laag is not self.sel_laag:
+            return Qt.CursorShape.ArrowCursor if self.lijnen else Qt.CursorShape.CrossCursor
+        handle = self.handle_at(pos)
+        if handle is not None:
+            return HANDLE_CURSORS[handle]
+        if self.sel.contains(pos):
+            if self.gereedschap is not None:
+                return Qt.CursorShape.CrossCursor
+            return Qt.CursorShape.ArrowCursor if self.lijnen else Qt.CursorShape.SizeAllCursor
+        return Qt.CursorShape.ArrowCursor if self.lijnen else Qt.CursorShape.CrossCursor
+
+    def hide_toolbar(self) -> None:
+        if self.sel_laag is not None and self.sel_laag.werkbalk is not None:
+            self.sel_laag.werkbalk.hide()
+
+    def plaats_werkbalk(self) -> None:
+        """Show the toolbar next to the selection (kn.toolbar_position)."""
+        if self.sel is None or self.sel_laag is None:
+            return
+        bar = self.sel_laag.toolbar()
+        bar.update_state()
+        bar.adjustSize()
+        r = self.sel
+        x, y = kn.toolbar_position((r.x(), r.y(), r.width(), r.height()), (bar.width(), bar.height()),
+                                   (self.sel_laag.width(), self.sel_laag.height()), gap=px(10), margin=px(8))
+        bar.move(x, y)
+        bar.show()
+        bar.raise_()
+        self.sel_laag.update()
+
+    # ---------------------------------------------------------------- drawing
+    def kies_gereedschap(self, naam: str | None) -> None:
+        self.gereedschap = naam
+        if self.sel_laag is not None:
+            if self.sel_laag.werkbalk is not None:
+                self.sel_laag.werkbalk.update_state()
+            self.sel_laag.setCursor(Qt.CursorShape.CrossCursor if naam else Qt.CursorShape.SizeAllCursor)
+
+    def toggle_tool(self, naam: str) -> None:
+        """Choose a tool; choosing the chosen one again puts it away (then dragging moves the selection again)."""
+        self.kies_gereedschap(None if self.gereedschap == naam else naam)
+
+    def kies_kleur(self, kl: str) -> None:
+        """A colour for the chosen tool; with no tool chosen yet, it takes the pen."""
+        if self.gereedschap is None:
+            self.gereedschap = "pen"
+        self.kleuren[self.gereedschap] = kl
+        self.kies_gereedschap(self.gereedschap)
+
+    def strokes_changed(self) -> None:
+        if self.sel_laag is not None:
+            if self.sel_laag.werkbalk is not None:
+                self.sel_laag.werkbalk.update_state()
+            self.sel_laag.update()
+
+    def key(self, e) -> bool:
+        """The keys of the frozen screen; True when handled."""
+        k = e.key()
+        if k == Qt.Key.Key_Escape:
+            self.stop()
+            return True
+        if self.sel is None:
+            return False
+        ctrl = bool(e.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        if k in (Qt.Key.Key_Return, Qt.Key.Key_Enter) or e.matches(QKeySequence.StandardKey.Copy):
+            self.klaar_knop()
+        elif e.matches(QKeySequence.StandardKey.Save):
+            self.opslaan_als()
+        elif e.matches(QKeySequence.StandardKey.Undo):
+            self.ongedaan()
+        elif e.matches(QKeySequence.StandardKey.Redo) or (ctrl and k == Qt.Key.Key_Y):
+            self.opnieuw()
+        elif ctrl and k == Qt.Key.Key_E:
+            self.bewerk()
+        elif not ctrl and e.text().upper() in {toets for *_x, toets in DRAW_TOOLS}:
+            self.toggle_tool(next(n for n, _i, _t, toets in DRAW_TOOLS if toets == e.text().upper()))
+        else:
+            return False
+        return True
+
+    # ---------------------------------------------------------------- done
+    def klaar_knop(self) -> None:
+        """Copy (Enter, Ctrl+C, a double-click, the red button): copy, save, close; then a notification."""
+        beeld = self.resultaat()
+        if not beeld.isNull():
+            self.af(beeld, "done")
+
+    def bewerk(self) -> None:
+        """Open the full editor with the snip right away (for when you want more than the toolbar)."""
+        beeld = self.resultaat()
+        if not beeld.isNull():
+            self.af(beeld, "edit")
+
+    def opslaan_als(self) -> None:
+        """Save as…: the frozen screen steps aside for the file chooser; cancel it and the frozen screen is back."""
+        beeld = self.resultaat()
+        if beeld.isNull():
+            return
+        for laag in self.lagen:
+            laag.hide()
+        # De BugOS-bestandskiezer (pas hier geladen: knippen moet snel starten). Hij vraagt zelf 'Vervangen?' en zet
+        # .png achter een naam zonder soort.
+        import bugos_kiezer as kiezer
+        folder = kn.map_schermafbeeldingen()
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+        pad = kiezer.bewaar_als(None, t("Opslaan als", "Save as"), str(kn.nieuwe_naam(folder)),
+                                t("Afbeelding (*.png *.jpg *.jpeg)", "Image (*.png *.jpg *.jpeg)"))
+        if pad and not pad.lower().endswith((".png", ".jpg", ".jpeg")):
+            pad += ".png"
+        if pad and beeld.save(pad):
+            self.af(beeld, "saved", Path(pad))
+            return
+        self.toon()      # cancelled (or saving failed): carry on where you were
 
     def stop(self) -> None:
         self.af(None)
 
-    def af(self, beeld: QImage | None) -> None:
+    def af(self, beeld: QImage | None, actie: str = "done", pad: Path | None = None) -> None:
         for laag in self.lagen:
             laag.hide()
             laag.deleteLater()
         self.lagen = []
         klaar, self.klaar = self.klaar, None
         if klaar is not None:
-            klaar(beeld)
+            klaar(beeld, actie, pad)
 
 
 # ====================================================================================================== het tekenvel
 
-class Doek(QWidget):
+class Doek(QWidget, StrokeModel):
     """Het knipsel, met wat je erop tekent. Lijnen staan in beeldpunten van het knipsel, dus scherp bij opslaan."""
 
+    teken_lijn = staticmethod(teken_lijn)
+
     def __init__(self, bewerker: "Bewerker"):
-        super().__init__()
+        QWidget.__init__(self)
+        self.init_strokes("pen")
         self.bewerker = bewerker
         self.beeld = QImage()
-        self.lijnen: list[dict] = []
-        self.terug: list[tuple[str, dict]] = []     # ongedaan maken: ('erbij'|'weg', lijn)
-        self.vooruit: list[tuple[str, dict]] = []
-        self.bezig: dict | None = None
-        self.gereedschap = "pen"
-        self.kleuren = {"pen": PEN_KLEUREN[0], "markeer": PEN_KLEUREN[3], "rechthoek": PEN_KLEUREN[0]}
         self.beeld_dpr = 1.0
         self.setMouseTracking(True)
         self.setMinimumSize(320, 220)
@@ -383,8 +1059,15 @@ class Doek(QWidget):
     def zet_beeld(self, beeld: QImage, dpr: float) -> None:
         self.beeld = beeld
         self.beeld_dpr = max(1.0, dpr)
-        self.lijnen, self.terug, self.vooruit, self.bezig = [], [], [], None
+        self.clear_strokes()
         self.update()
+
+    def stroke_size(self) -> tuple[float, float, float]:
+        return float(self.beeld.width()), float(self.beeld.height()), self.beeld_dpr
+
+    def strokes_changed(self) -> None:
+        self.update()
+        self.bewerker.veranderd()
 
     # ---------------------------------------------------------------- waar het beeld staat
     def vak(self) -> QRectF:
@@ -402,45 +1085,14 @@ class Doek(QWidget):
             return QPointF()
         return QPointF((p.x() - v.x()) * self.beeld.width() / v.width(), (p.y() - v.y()) * self.beeld.height() / v.height())
 
-    def dikte(self, soort: str) -> float:
-        """Een pen die bij elk knipsel even dik oogt; de markeerstift is breed, zoals een echte."""
-        basis = max(self.beeld.width(), self.beeld.height())
-        return max(4.0, basis / 180) * (5 if soort == "markeer" else 1)
-
     # ---------------------------------------------------------------- tekenen
-    @staticmethod
-    def teken_lijn(p: QPainter, lijn: dict) -> None:
-        punten = lijn["punten"]
-        if not punten:
-            return
-        kl = QColor(lijn["kleur"])
-        if lijn["soort"] == "markeer":
-            kl.setAlpha(110)
-        pen = QPen(kl, lijn["dikte"], Qt.PenStyle.SolidLine,
-                   Qt.PenCapStyle.FlatCap if lijn["soort"] == "markeer" else Qt.PenCapStyle.RoundCap,
-                   Qt.PenJoinStyle.RoundJoin)
-        p.setPen(pen)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        if lijn["soort"] == "rechthoek":   # two points: where you began dragging and where you are now
-            pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
-            p.setPen(pen)
-            p.drawRect(QRectF(punten[0], punten[-1]).normalized())
-            return
-        if len(punten) == 1:
-            p.drawPoint(punten[0])
-            return
-        pad = QPainterPath(punten[0])
-        for pt in punten[1:]:
-            pad.lineTo(pt)
-        p.drawPath(pad)
-
     def samengevoegd(self) -> QImage:
         """Het knipsel met alles wat erop getekend is: wat op het klembord en in de map komt."""
         uit = self.beeld.convertToFormat(QImage.Format.Format_ARGB32)
         p = QPainter(uit)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         for lijn in self.lijnen:
-            self.teken_lijn(p, lijn)
+            teken_lijn(p, lijn)
         p.end()
         return uit
 
@@ -462,7 +1114,7 @@ class Doek(QWidget):
             p.scale(v.width() / self.beeld.width(), v.height() / self.beeld.height())
             p.setClipRect(QRectF(0, 0, self.beeld.width(), self.beeld.height()))
             for lijn in self.lijnen + ([self.bezig] if self.bezig else []):
-                self.teken_lijn(p, lijn)
+                teken_lijn(p, lijn)
             p.restore()
             p.setPen(QPen(kleur("rand"), 1))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -473,99 +1125,26 @@ class Doek(QWidget):
     def mousePressEvent(self, e) -> None:  # noqa: N802
         if e.button() != Qt.MouseButton.LeftButton or self.beeld.isNull():
             return
-        pt = self.naar_beeld(e.position())
-        if self.gereedschap == "gum":
-            self.gum(pt)
-            return
-        self.bezig = {"soort": self.gereedschap, "kleur": self.kleuren[self.gereedschap],
-                      "dikte": self.dikte(self.gereedschap), "punten": [pt]}
+        self.begin_stroke(self.naar_beeld(e.position()))
         self.update()
 
     def mouseMoveEvent(self, e) -> None:  # noqa: N802
         if not e.buttons() & Qt.MouseButton.LeftButton:
             return
-        pt = self.naar_beeld(e.position())
-        if self.gereedschap == "gum":
-            self.gum(pt)
-        elif self.bezig is not None:
-            if self.bezig["soort"] == "rechthoek":
-                self.bezig["punten"] = [self.bezig["punten"][0], pt]
-            else:
-                self.bezig["punten"].append(pt)
-            self.update()
+        self.extend_stroke(self.naar_beeld(e.position()))
+        self.update()
 
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802
-        if e.button() != Qt.MouseButton.LeftButton or self.bezig is None:
+        if e.button() != Qt.MouseButton.LeftButton:
             return
-        lijn, self.bezig = self.bezig, None
-        self.lijnen.append(lijn)
-        self.terug.append(("erbij", lijn))
-        self.vooruit.clear()
-        self.update()
-        self.bewerker.veranderd()
-
-    def gum(self, pt: QPointF) -> None:
-        """De gum haalt een hele lijn weg (zoals in het Knipprogramma van Windows)."""
-        for lijn in reversed(self.lijnen):
-            marge = lijn["dikte"] / 2 + max(6.0, self.beeld.width() / 150)
-            if afstand_tot_lijn(pt, omtrek(lijn)) <= marge:
-                self.lijnen.remove(lijn)
-                self.terug.append(("weg", lijn))
-                self.vooruit.clear()
-                self.update()
-                self.bewerker.veranderd()
-                return
-
-    def ongedaan(self) -> None:
-        if not self.terug:
-            return
-        wat, lijn = self.terug.pop()
-        if wat == "erbij":
-            self.lijnen.remove(lijn)
-        else:
-            self.lijnen.append(lijn)
-        self.vooruit.append((wat, lijn))
-        self.update()
-        self.bewerker.veranderd()
-
-    def opnieuw(self) -> None:
-        if not self.vooruit:
-            return
-        wat, lijn = self.vooruit.pop()
-        if wat == "erbij":
-            self.lijnen.append(lijn)
-        else:
-            self.lijnen.remove(lijn)
-        self.terug.append((wat, lijn))
-        self.update()
-        self.bewerker.veranderd()
-
-
-def omtrek(lijn: dict) -> list[QPointF]:
-    """The points the eraser looks at: a rectangle as its four sides, a line as itself."""
-    punten = lijn["punten"]
-    if lijn["soort"] != "rechthoek" or len(punten) < 2:
-        return punten
-    a, b = punten[0], punten[-1]
-    return [a, QPointF(b.x(), a.y()), b, QPointF(a.x(), b.y()), a]
-
-
-def afstand_tot_lijn(p: QPointF, punten: list[QPointF]) -> float:
-    if not punten:
-        return math.inf
-    if len(punten) == 1:
-        return math.hypot(p.x() - punten[0].x(), p.y() - punten[0].y())
-    beste = math.inf
-    for a, b in zip(punten, punten[1:]):
-        dx, dy = b.x() - a.x(), b.y() - a.y()
-        lengte = dx * dx + dy * dy
-        u = 0.0 if lengte == 0 else max(0.0, min(1.0, ((p.x() - a.x()) * dx + (p.y() - a.y()) * dy) / lengte))
-        beste = min(beste, math.hypot(p.x() - (a.x() + u * dx), p.y() - (a.y() + u * dy)))
-    return beste
+        self.end_stroke()
 
 
 class Bewerker(QWidget):
-    """Het venster na het knippen: tekenen, kopiëren, opslaan. Wat je doet, staat meteen op het klembord en in de map."""
+    """The window to keep drawing in: copy, save. What you do is on the clipboard and in the file right away.
+
+    It opens only when you ask for it: a click on the 'Screenshot' notification (open_file, bugos-knip --bewerk),
+    'Edit' on the toolbar of the frozen screen, or 'New' in an editor that is already open."""
 
     def __init__(self):
         super().__init__()
@@ -624,50 +1203,21 @@ class Bewerker(QWidget):
         pl.addWidget(self.later)
         pil.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.titlebar.add_left(pil)
-        # In the middle: the tools, the colours, undo and redo.
+        # In the middle: the same drawing tools as on the frozen screen, plus the eraser; the colours, undo and redo.
         self.gereedschap: dict[str, QPushButton] = {}
-        for naam, icoon, tekst in (("pen", "potlood", t("Pen", "Pen")),
-                                   ("markeer", "markeer", t("Markeerstift", "Highlighter")),
-                                   ("rechthoek", "rechthoek", t("Rechthoek", "Rectangle")),
-                                   ("gum", "gum", t("Gum", "Eraser"))):
-            k = QPushButton()
-            k.setObjectName("keus")
-            k.setCheckable(True)
-            k.setFixedSize(px(34), px(30))
-            k.setCursor(Qt.CursorShape.PointingHandCursor)
-            k.setProperty("gereedschap", naam)
-            k.setToolTip(tekst)
-            k.setAccessibleName(tekst)
-            k.setIcon(lijn_icoon(icoon, "tekst", 16, gekozen=None))
-            k.setIconSize(QSize(px(16), px(16)))
+        for naam, icoon, tekst, toets in DRAW_TOOLS + (("gum", "gum", t("Gum", "Eraser"), ""),):
+            k = tool_button(naam, icoon, tekst, toets)
             k.clicked.connect(lambda _c=False, n=naam: self.kies_gereedschap(n))
             self.gereedschap[naam] = k
             wl.addWidget(k)
+            if toets:
+                QShortcut(QKeySequence(toets), self, lambda n=naam: self.kies_gereedschap(n))
         wl.addSpacing(px(8))
         wl.addWidget(streepje())
         wl.addSpacing(px(8))
         self.kleur_knoppen: list[QPushButton] = []
         for kl in PEN_KLEUREN:
-            k = QPushButton()
-            k.setObjectName("kleur")
-            k.setCheckable(True)
-            k.setFixedSize(px(24), px(24))
-            k.setCursor(Qt.CursorShape.PointingHandCursor)
-            k.setAccessibleName(t("Kleur", "Colour") + " " + kl)
-            k.setProperty("kleur", kl)
-            # A 16 px dot; the chosen one gets a ring in its own colour, with a little white in between.
-            # On dark, the black dot gets a thin grey outline, or it would vanish into the bar.
-            omlijn = (f"1px solid {K['tekst3']}" if bugos_ui.DONKER and QColor(kl).lightness() < 60 else "none")
-            k.setStyleSheet(
-                # min-width and min-height (the box inside margin and border) keep the dot at 24x24: 0 would let a
-                # narrow window squeeze the four dots into one sliver.
-                f"QPushButton {{ background: {kl}; border: {omlijn}; margin: {px(4)}px; "
-                f"border-radius: {px(8)}px; min-height: {px(16)}px; min-width: {px(16)}px; padding: 0; }}"
-                f"QPushButton:checked {{ margin: 0; border: {px(2)}px solid {kl}; border-radius: {px(12)}px; "
-                f"min-height: {px(20)}px; min-width: {px(20)}px; "
-                f"background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, stop:0 {kl}, "
-                f"stop:0.74 {kl}, stop:0.78 {rustig.achter()}, stop:1 {rustig.achter()}); }}"
-                f"QPushButton:disabled {{ background: {K['knop_hover']}; }}")
+            k = colour_button(kl)
             k.clicked.connect(lambda _c=False, c=kl: self.kies_kleur(c))
             self.kleur_knoppen.append(k)
             wl.addWidget(k)
@@ -729,9 +1279,30 @@ class Bewerker(QWidget):
 
     # ---------------------------------------------------------------- het knipsel
     def zet_knipsel(self, beeld: QImage, dpr: float) -> None:
+        """A new snip (from the frozen screen): straight to the clipboard and into a new file in Screenshots."""
         self.doek.zet_beeld(beeld, dpr)
         self.pad = None
         self.bewaar_en_kopieer()
+        self.fit_to(beeld, dpr)
+
+    def open_file(self, pad: Path) -> bool:
+        """An existing picture (the 'Screenshot' notification, bugos-knip --bewerk): drawing on it saves into that same
+        file and copies it again. Opening alone changes nothing. False when it is not a picture."""
+        beeld = QImage(str(pad))
+        if beeld.isNull():
+            return False
+        scherm = self.screen() or QGuiApplication.primaryScreen()
+        dpr = scherm.devicePixelRatio() if scherm else 1.0
+        self.doek.zet_beeld(beeld, dpr)
+        self.pad = Path(pad)
+        self.melding.setText(str(self.pad))
+        self.toast.setToolTip(str(self.pad))
+        self.map_knop.setVisible(True)
+        self.knoppen_bijwerken()
+        self.fit_to(beeld, dpr)
+        return True
+
+    def fit_to(self, beeld: QImage, dpr: float) -> None:
         b, h = beeld.width() / max(1.0, dpr), beeld.height() / max(1.0, dpr)
         scherm = self.screen() or QGuiApplication.primaryScreen()
         ruimte = scherm.availableGeometry() if scherm else QRect(0, 0, 1280, 800)
@@ -751,24 +1322,18 @@ class Bewerker(QWidget):
             return
         beeld = self.doek.samengevoegd()
         QApplication.clipboard().setImage(beeld)
-        map_ = kn.map_schermafbeeldingen()
         eerste = self.pad is None
-        try:
-            map_.mkdir(parents=True, exist_ok=True)
-            if self.pad is None:
-                self.pad = kn.nieuwe_naam(map_)
-            gelukt = beeld.save(str(self.pad), "PNG")
-        except OSError:
-            gelukt = False
-        if gelukt:
+        pad = save_snip(beeld, self.pad)
+        if pad is not None:
+            self.pad = pad
             self.meld(t("Gekopieerd en bewaard in {m}. Plak het waar je wilt.",
                         "Copied and saved in {m}. Paste it wherever you like.").format(
-                m=f"{map_.parent.name} › {map_.name}"), toon=eerste)
+                m=f"{pad.parent.parent.name} › {pad.parent.name}"), toon=eerste)
             self.toast.setToolTip(str(self.pad))
         else:
             self.meld(t("Gekopieerd (bewaren lukte niet; kies Opslaan als…)",
                         "Copied (saving did not work; choose Save as…)"), toon=eerste)
-        self.map_knop.setVisible(gelukt)
+        self.map_knop.setVisible(pad is not None)
 
     def kopieer(self) -> None:
         if not self.doek.beeld.isNull():
@@ -837,9 +1402,250 @@ def ikoonknop(icoon: str, uitleg: str, doe) -> QPushButton:
     return k
 
 
+def save_snip(beeld: QImage, pad: Path | None = None) -> Path | None:
+    """Write a snip to pad, or (pad None) to a new file in Pictures > Screenshots. The format follows the name (.png,
+    .jpg). Returns the file, or None when writing did not work."""
+    try:
+        if pad is None:
+            folder = kn.map_schermafbeeldingen()
+            folder.mkdir(parents=True, exist_ok=True)
+            pad = kn.nieuwe_naam(folder)
+        return pad if beeld.save(str(pad)) else None
+    except OSError:
+        return None
+
+
+# ================================================================================================ the notification
+
+NOTIFICATIONS = "org.freedesktop.Notifications"
+NOTIFICATIONS_PATH = "/org/freedesktop/Notifications"
+
+
+class DesktopNotifier(QObject):
+    """org.freedesktop.Notifications over QtDBus: the BugOS shell draws the card (shell/src/meldingen.cpp), Plasma in
+    the classic session. notify() returns the card's number, or 0 when there is no notification service or it said
+    no: then nothing happens (no crash, and no editor either). action_invoked and closed are the service's
+    ActionInvoked and NotificationClosed, for every card on the bus; Notices picks out its own."""
+
+    action_invoked = Signal(int, str)
+    closed = Signal(int, int)
+
+    def __init__(self):
+        super().__init__()
+        from PySide6.QtCore import SLOT
+        from PySide6.QtDBus import QDBusConnection
+        self.bus = QDBusConnection.sessionBus()
+        self.interface = None
+        if self.bus.isConnected():
+            self.bus.connect(NOTIFICATIONS, NOTIFICATIONS_PATH, NOTIFICATIONS, "ActionInvoked", self,
+                             SLOT("on_action(uint,QString)"))
+            self.bus.connect(NOTIFICATIONS, NOTIFICATIONS_PATH, NOTIFICATIONS, "NotificationClosed", self,
+                             SLOT("on_closed(uint,uint)"))
+
+    @Slot("uint", str)
+    def on_action(self, note_id, key) -> None:
+        self.action_invoked.emit(int(note_id), str(key))
+
+    @Slot("uint", "uint")
+    def on_closed(self, note_id, reason) -> None:
+        self.closed.emit(int(note_id), int(reason))
+
+    def _service(self):
+        """The service as a QDBusInterface (it reads the method types, so the ids go out as uint), or None."""
+        if not self.bus.isConnected():
+            return None
+        if self.interface is None:
+            registered = self.bus.interface().isServiceRegistered(NOTIFICATIONS)
+            if not (registered.value() if hasattr(registered, "value") else registered):
+                return None      # not started automatically: that could hang for the D-Bus timeout
+            from PySide6.QtDBus import QDBusInterface
+            interface = QDBusInterface(NOTIFICATIONS, NOTIFICATIONS_PATH, NOTIFICATIONS, self.bus)
+            if not interface.isValid():
+                return None
+            interface.setTimeout(3000)
+            self.interface = interface
+        return self.interface
+
+    def notify(self, app_name: str, title: str, body: str, hints: dict, actions: list[str]) -> int:
+        from PySide6.QtCore import Q_ARG, Q_RETURN_ARG, QMetaObject
+        service = self._service()
+        if service is None:
+            return 0
+        try:
+            note_id = QMetaObject.invokeMethod(
+                service, "Notify", Qt.ConnectionType.DirectConnection, Q_RETURN_ARG("uint"),
+                Q_ARG(str, app_name), Q_ARG("uint", 0), Q_ARG(str, ""), Q_ARG(str, title), Q_ARG(str, body),
+                Q_ARG("QStringList", actions), Q_ARG("QVariantMap", hints), Q_ARG(int, -1))
+        except (RuntimeError, TypeError) as e:
+            print(f"bugos-knip: no notification ({e})", file=sys.stderr)
+            return 0
+        return int(note_id or 0)
+
+    def close(self, note_id: int) -> None:
+        from PySide6.QtCore import Q_ARG, QMetaObject
+        service = self._service()
+        if service is not None:
+            try:
+                QMetaObject.invokeMethod(service, "CloseNotification", Qt.ConnectionType.DirectConnection,
+                                         Q_ARG("uint", note_id))
+            except (RuntimeError, TypeError):
+                pass
+
+
+class Notices:
+    """The 'Screenshot' notifications of this process. Clicking one (or its 'Edit') opens the editor on its file;
+    'Open folder' opens Screenshots.
+
+    In the BugOS shell a card that expired (NotificationClosed reason 1) or was closed with its cross (reason 2) stays
+    in the notification centre, and a click there still sends ActionInvoked: to this process, if it still runs; to
+    nobody once it has stopped (and the card is then removed: the click did nothing). So a card counts as clickable
+    until it was used, or the shell or another program closed it (reason 3). Lifetime keeps the process up while one
+    is, and closes them before it stops, so no card is left that does nothing."""
+
+    def __init__(self, notifier, open_editor=None, open_folder=None):
+        self.notifier = notifier
+        self.open_editor = open_editor or bewerk
+        self.open_folder = open_folder or (lambda pad: QDesktopServices.openUrl(QUrl.fromLocalFile(str(pad.parent))))
+        self.pending: dict[int, Path] = {}
+        notifier.action_invoked.connect(self.on_action)
+        notifier.closed.connect(self.on_closed)
+
+    def show(self, pad: Path | None, saved_as: bool = False) -> int:
+        """Tell that the snip is copied (and where it is saved). 0 when there is no notification service."""
+        title = t("Schermafbeelding", "Screenshot")
+        hints = {"desktop-entry": "bugos-knip", "category": "transfer.complete"}
+        actions: list[str] = []
+        if pad is None:
+            body = t("Gekopieerd. Bewaren in Schermafbeeldingen lukte niet.",
+                     "Copied. Saving to Screenshots did not work.")
+        else:
+            body = (t("Gekopieerd en opgeslagen als {n}. Klik om te bewerken.",
+                      "Copied and saved as {n}. Click to edit.").format(n=pad.name) if saved_as else
+                    t("Gekopieerd en opgeslagen in Schermafbeeldingen. Klik om te bewerken.",
+                      "Copied and saved to Screenshots. Click to edit."))
+            hints["image-path"] = str(pad)       # the shell shows the snip itself on the card
+            actions = ["default", t("Bewerken", "Edit"), "edit", t("Bewerken", "Edit"),
+                       "folder", t("Map openen", "Open folder")]
+        note_id = self.notifier.notify(t("Knipprogramma", "Snipping Tool"), title, body, hints, actions)
+        if note_id and pad is not None:
+            self.pending[note_id] = pad
+        return note_id
+
+    def on_action(self, note_id: int, key: str) -> None:
+        pad = self.pending.pop(note_id, None)
+        if pad is None:
+            return       # another program's card
+        if key == "folder":
+            self.open_folder(pad)
+        else:            # 'default' (the card itself) or 'Edit'
+            self.open_editor(pad)
+        lifetime().check()
+
+    def on_closed(self, note_id: int, reason: int) -> None:
+        if reason == 3 and self.pending.pop(note_id, None) is not None:
+            lifetime().check()
+
+    def close_all(self) -> None:
+        for note_id in list(self.pending):
+            self.notifier.close(note_id)
+        self.pending.clear()
+
+
+class Lifetime:
+    """How long this process stays after its windows are gone.
+
+    On Wayland the clipboard belongs to the program that copied: if it stops, the snip is gone (and the BugOS
+    desktop has no clipboard manager that takes it over). And a click on its notification only works while it runs.
+    So it stays, invisibly, while it owns the clipboard or a notification can still be clicked, and at most an hour
+    after the last window closed; then it closes its notifications and stops. Otherwise it stops at once."""
+
+    CAP_MS = 60 * 60 * 1000
+
+    def __init__(self, app: QApplication):
+        self.app = app
+        app.setQuitOnLastWindowClosed(False)
+        self.clipboard = app.clipboard()
+        self.cap = QTimer()
+        self.cap.setSingleShot(True)
+        self.cap.setInterval(self.CAP_MS)
+        self.cap.timeout.connect(self.expire)
+        # Deferred: copying a new snip changes the clipboard too, just before its notification is up.
+        self.clipboard.dataChanged.connect(lambda: QTimer.singleShot(0, self.check))
+        app.lastWindowClosed.connect(self.check)
+
+    def windows_open(self) -> bool:
+        """A window or dialog of ours on screen (not a tooltip or a menu that happens to be up)."""
+        return any(w.isVisible() and w.windowType() in (Qt.WindowType.Window, Qt.WindowType.Dialog)
+                   for w in QApplication.topLevelWidgets())
+
+    def needed(self) -> bool:
+        """Still something to keep: the clipboard, or a notification that can be clicked."""
+        n = ACTIEF.get("notices")
+        return self.clipboard.ownsClipboard() or bool(n is not None and n.pending)
+
+    def check(self) -> None:
+        """After a window closed, the clipboard changed or a notification was used: stop when nothing needs us."""
+        if ACTIEF.get("knipper") is not None or self.windows_open():
+            return
+        if self.needed():
+            if not self.cap.isActive():
+                self.cap.start()
+            return
+        self.app.quit()
+
+    def expire(self) -> None:
+        if ACTIEF.get("knipper") is not None or self.windows_open():
+            return       # in use again: check() starts the clock anew when its windows close
+        n = ACTIEF.get("notices")
+        if n is not None:
+            n.close_all()
+        self.app.quit()
+
+
+def lifetime() -> Lifetime:
+    if ACTIEF.get("lifetime") is None:
+        ACTIEF["lifetime"] = Lifetime(QApplication.instance())
+    return ACTIEF["lifetime"]
+
+
+def notices() -> Notices:
+    if ACTIEF.get("notices") is None:
+        ACTIEF["notices"] = Notices(DesktopNotifier())
+    return ACTIEF["notices"]
+
+
 # ======================================================================================================= het geheel
 
-ACTIEF: dict[str, object] = {}   # het bevroren scherm dat nu open is (één tegelijk)
+ACTIEF: dict[str, object] = {}   # het bevroren scherm dat nu open is (één tegelijk), and the lifetime and notices
+BEWERKERS: list[Bewerker] = []   # the editor windows of this process (kept here so Python does not delete them)
+
+
+def bewerk(pad: Path) -> Bewerker | None:
+    """Open the editor on a picture (bugos-knip --bewerk PATH, and a click on the 'Screenshot' notification). An
+    editor that already shows that file comes to the front instead. None when the file is not a picture (any more)."""
+    pad = Path(pad)
+    for bw in BEWERKERS:
+        if bw.pad == pad and bw.isVisible():
+            bw.raise_()
+            bw.activateWindow()
+            return bw
+    bw = Bewerker()
+    if not bw.open_file(pad):
+        print(f"bugos-knip: cannot open {pad}", file=sys.stderr)
+        bw.deleteLater()
+        return None
+    BEWERKERS.append(bw)
+    ACTIEF["bewerker"] = bw
+    toon_bewerker(bw)
+    return bw
+
+
+def toon_bewerker(bw: Bewerker) -> None:
+    bugos_ui.pas_in_scherm(bw)
+    bw.show()
+    bw.raise_()
+    bw.activateWindow()
+    bw.doek.setFocus()
 
 
 def geen_foto(bewerker: Bewerker | None) -> None:
@@ -852,8 +1658,8 @@ def geen_foto(bewerker: Bewerker | None) -> None:
       blijft (zoals bij stoppen na 'Nieuw', zie klaar() in knippen), en de vraag staat erbovenop. Opnieuw proberen gaat
       dan net als de knop 'Nieuw'.
     - Anders start 'Opnieuw proberen' een nieuw Knipprogramma, en stopt dit programma. Niet hier opnieuw beginnen: als
-      de vraag dichtgaat, is er geen venster meer open, en dan stopt dit programma (klembord_vasthouden: Qt meldt
-      'laatste venster dicht' ook bij een dialoog, nagekeken met Qt 6.12)."""
+      de vraag dichtgaat, is er geen venster meer open, en dan stopt dit programma (Lifetime: Qt meldt 'laatste
+      venster dicht' ook bij een dialoog, nagekeken met Qt 6.12)."""
     vorig = bewerker if bewerker is not None and bewerker.pad is not None else None
     if vorig is not None:
         vorig.show()
@@ -873,8 +1679,13 @@ def geen_foto(bewerker: Bewerker | None) -> None:
 
 
 def knippen(bewerker: Bewerker | None) -> None:
-    """Foto maken, het scherm bevriezen, en het knipsel naar de bewerker (een nieuwe, of de bestaande)."""
-    app = QApplication.instance()
+    """Foto maken en het scherm bevriezen. Afterwards (klaar below):
+
+    - from 'New' in an open editor: the snip goes into that editor, as before;
+    - 'done' (Enter, Ctrl+C, a double-click, Copy): clipboard, a new file in Screenshots, and the 'Screenshot'
+      notification; no editor (the notification opens it);
+    - 'edit': the editor with the snip (it copies and saves it itself);
+    - 'saved' (Save as…): clipboard and the notification for the file you chose."""
     werk = kn.werkmap()
     foto_pad = werk / "scherm.png"
     if not kn.vang_alles(foto_pad):
@@ -892,56 +1703,38 @@ def knippen(bewerker: Bewerker | None) -> None:
         geen_foto(bewerker)
         return
 
-    def klaar(beeld: QImage | None) -> None:
+    def klaar(beeld: QImage | None, actie: str = "done", pad: Path | None = None) -> None:
         ACTIEF.pop("knipper", None)
-        doel = bewerker
         if beeld is None or beeld.isNull():
-            if doel is not None and doel.pad is not None:
-                doel.show()      # gestopt bij 'Nieuw': het vorige knipsel blijft
-            elif doel is None or not doel.isVisible():
-                app.quit()
+            if bewerker is not None and bewerker.pad is not None:
+                bewerker.show()      # gestopt bij 'Nieuw': het vorige knipsel blijft
+            lifetime().check()
             return
-        if doel is None:
-            doel = Bewerker()
-            ACTIEF["bewerker"] = doel
-        doel.zet_knipsel(beeld, knipper.fx)
-        bugos_ui.pas_in_scherm(doel)
-        doel.show()
-        doel.raise_()
-        doel.activateWindow()
-        doel.doek.setFocus()
+        if bewerker is not None:
+            # 'New' in the editor: the new snip goes into that editor (no notification: it is right there).
+            if actie == "saved" and pad is not None and bewerker.open_file(pad):
+                QApplication.clipboard().setImage(beeld)
+            else:
+                bewerker.zet_knipsel(beeld, knipper.fx)
+            toon_bewerker(bewerker)
+            return
+        if actie == "edit":
+            bw = Bewerker()
+            BEWERKERS.append(bw)
+            ACTIEF["bewerker"] = bw
+            bw.zet_knipsel(beeld, knipper.fx)
+            toon_bewerker(bw)
+            return
+        QApplication.clipboard().setImage(beeld)
+        if actie == "saved" and pad is not None:
+            notices().show(pad, saved_as=True)
+        else:
+            notices().show(save_snip(beeld))
+        lifetime().check()
 
     knipper = Knipper(foto, klaar)
     ACTIEF["knipper"] = knipper
     knipper.toon()
-
-
-def klembord_vasthouden(app: QApplication) -> None:
-    """Op Wayland is het klembord van het programma dat kopieerde: stopt dat, dan is het knipsel weg (en in het nieuwe
-    bureaublad draait geen klembordbeheer dat het overneemt). Dus na het sluiten van het venster blijft dit programma
-    onzichtbaar draaien tot je iets anders kopieert, hooguit een uur."""
-    app.setQuitOnLastWindowClosed(False)
-    klembord = app.clipboard()
-
-    def niets_open() -> bool:
-        b = ACTIEF.get("bewerker")
-        return ACTIEF.get("knipper") is None and (b is None or not b.isVisible())
-
-    def venster_dicht() -> None:
-        if not niets_open():
-            return
-        if klembord.ownsClipboard():
-            QTimer.singleShot(60 * 60 * 1000, lambda: app.quit() if niets_open() else None)
-        else:
-            app.quit()
-
-    def klembord_anders() -> None:
-        # Iets anders gekopieerd terwijl er geen venster meer open is: nu mag dit programma stoppen.
-        if not klembord.ownsClipboard() and niets_open():
-            app.quit()
-
-    klembord.dataChanged.connect(klembord_anders)
-    app.lastWindowClosed.connect(venster_dicht)
 
 
 def main(args: list[str]) -> int:
@@ -950,8 +1743,12 @@ def main(args: list[str]) -> int:
         seconden = min(60, int(args[2]))
     app = maak_app("bugos-knip", "bugos-knip", args[:1])
     app.setWindowIcon(QIcon.fromTheme("bugos-knip"))
-    klembord_vasthouden(app)
-    QTimer.singleShot(seconden * 1000, lambda: knippen(None))
+    lifetime()
+    if len(args) >= 3 and args[1] == "--bewerk":
+        pad = Path(args[2]).expanduser()
+        QTimer.singleShot(0, lambda: bewerk(pad) or lifetime().check())
+    else:
+        QTimer.singleShot(seconden * 1000, lambda: knippen(None))
     code = app.exec()
     ACTIEF.clear()
     return code
