@@ -51,7 +51,7 @@ VAST_SPOOR=/dev/null
 andere_runs() {
     local f
     for f in "$EXE_RUNS"/*; do
-        [ -f "$f" ] && [ "${f##*/}" != "$$" ] || continue
+        if [ ! -f "$f" ] || [ "${f##*/}" = "$$" ]; then continue; fi
         if kill -0 "${f##*/}" 2>/dev/null; then echo "${f##*/}"; else rm -f -- "$f"; fi
     done
 }
@@ -678,7 +678,7 @@ eigen_starters() {
     local f r soort merk andere=()
     for r in $(andere_runs); do
         read -r soort merk <"$EXE_RUNS/$r" 2>/dev/null || continue
-        [ -n "$merk" ] && [ -f "$merk" ] || continue
+        if [ -z "$merk" ] || [ ! -f "$merk" ]; then continue; fi
         if [ "$soort" != "$installatie" ]; then
             [ "$soort" = 1 ] || continue
         else
