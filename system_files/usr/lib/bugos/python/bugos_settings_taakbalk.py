@@ -291,8 +291,8 @@ class TaakbalkPagina(Schakelaars, Blad):
                 kaart.segment.gekozen.connect(lambda i, s=sleutel, k=kaart: self.kies(s, k.waarden[i]))
                 self.kaarten[sleutel] = kaart
                 self.start_raster.voeg(kaart)
-            onder = self.kaarten["below_pinned"]
-            onder.segment.gekozen.connect(lambda i, k=onder: self.toon_start_weergave(k.waarden[i] == "all"))
+            below = self.kaarten["below_pinned"]
+            below.segment.gekozen.connect(lambda i, k=below: self.toon_start_weergave(k.waarden[i] == "all"))
             self.lay.addWidget(self.start_raster)
         self.toon_stand(taakbalk_stand() if bi.VOORBEELD
                         else {**VOORBEELD_STAND, **bi.taakbalkstijl(), **bi.start_menu_style()})
@@ -317,8 +317,8 @@ class TaakbalkPagina(Schakelaars, Blad):
         for sleutel, kaart in self.kaarten.items():
             kaart.zet(stand.get(sleutel))
         if "below_pinned" in self.kaarten:
-            standaard = bi.START_MENU_CHOICES["below_pinned"][0]
-            self.toon_start_weergave(stand.get("below_pinned", standaard) == "all")
+            default = bi.START_MENU_CHOICES["below_pinned"][0]
+            self.toon_start_weergave(stand.get("below_pinned", default) == "all")
 
     def toon_start_weergave(self, alle_apps: bool) -> None:
         """List or grid is only about All apps: with Recently used or nothing below Pinned it is greyed out."""

@@ -20,7 +20,7 @@
 // Recently used (Start): a click that starts a pinned app, and every new window of an app, tell the shell which app
 // was used (appOpened, with 'applications:<id>.desktop'). The windows that were already open when the task list
 // started (the shell restarted) do not count: they were not opened just now. New windows are noticed in a model of
-// every window on every desktop (alleVensters), not in the buttons' model: that one only has the current desktop, so
+// every window on every desktop (allWindows), not in the buttons' model: that one only has the current desktop, so
 // switching desktops (or moving a window here) would look like windows opening.
 import QtQuick
 import QtQuick.Layouts
@@ -82,22 +82,22 @@ Row {
         running: true
         onTriggered: lijst.reportWindows = true
     }
-    // A window row of alleVensters changed (it was made, its app became known): report the app once per new window.
+    // A window row of allWindows changed (it was made, its app became known): report the app once per new window.
     // A window whose app is not known yet (KWin matches its .desktop file a little later) is not marked as seen, so
     // it still counts once its app is known (the row's launcherUrl changes).
     function noteWindows(launcherUrl, winIds) {
         const launcher = launcherNaam(launcherUrl)
         if (launcher.indexOf("applications:") !== 0)
             return
-        let nieuw = false
+        let isNew = false
         for (const id of (winIds || [])) {
             const key = String(id)
             if (key !== "" && !seenWindows[key]) {
                 seenWindows[key] = true
-                nieuw = true
+                isNew = true
             }
         }
-        if (nieuw && reportWindows)
+        if (isNew && reportWindows)
             appOpened(launcher)
     }
 
@@ -116,15 +116,15 @@ Row {
     // notice windows that really open (noteWindows). Windows that skip the taskbar (the shell's own, most dialogs)
     // are left out, as in the buttons' model.
     TaskManager.TasksModel {
-        id: alleVensters
-        objectName: "alleVensters"
+        id: allWindows
+        objectName: "allWindows"
         groupMode: TaskManager.TasksModel.GroupDisabled
         filterByVirtualDesktop: false
         filterByScreen: false
         filterByActivity: false
     }
     Instantiator {
-        model: alleVensters
+        model: allWindows
         delegate: QtObject {
             required property var model
             readonly property var winIds: model.IsLauncher ? [] : (model.WinIdList || [])

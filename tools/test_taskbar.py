@@ -69,7 +69,7 @@ class TasksModel(QAbstractItemModel):
     Like libtaskmanager with GroupApplications, an app with more than one window is a group: its windows are the
     children of its row (makeModelIndex(row, child)), and the row's WinIdList holds all of them.
 
-    The task list makes two: the buttons' model (objectName takenModel, the current desktop only) and alleVensters
+    The task list makes two: the buttons' model (objectName takenModel, the current desktop only) and allWindows
     (every window on every desktop, one row per window), which only notices new windows. The test opens windows in
     the buttons' model; add_window copies each one to all_windows (see models()). other_desktop() opens a window in
     all_windows only: a window on another virtual desktop."""
@@ -611,10 +611,10 @@ task_list = win.findChild(QQuickItem, "taskList")
 
 
 def models() -> TasksModel:
-    """The buttons' model of the scene loaded last, linked to its model of every window (alleVensters)."""
+    """The buttons' model of the scene loaded last, linked to its model of every window (allWindows)."""
     def last(name: str) -> TasksModel:
         return next(m for m in reversed(TasksModel.made) if m.objectName() == name)
-    buttons_model, every_window = last("takenModel"), last("alleVensters")
+    buttons_model, every_window = last("takenModel"), last("allWindows")
     check(buttons_model is not every_window and buttons_model.filterByVirtualDesktop is True
           and every_window.filterByVirtualDesktop is False and every_window.filterByScreen is False
           and every_window.filterByActivity is False and every_window.groupMode == 0 and not every_window.launcherList,
