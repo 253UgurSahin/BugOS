@@ -966,7 +966,7 @@ class SpelenPagina(Schakelaars, Blad):
     zoekwoorden = ("game spel spelen gamen modus fps fps-teller steam ontwikkelaar ontwikkelaarsmodus programmeren code vs code "
                    "containers lichte stand oude computer traag snel game mode gaming games fps counter developer "
                    "developer mode coding programming vscode containers docker podman distrobox light mode old computer slow fast "
-                   "hdr proton wayland anti-cheat anticheat easy anti-cheat battleye secure boot tpm fortnite valsspelen "
+                   "hdr proton wayland anti-cheat anticheat easy anti-cheat battleye secure boot tpm iommu lockdown fortnite valsspelen "
                    "cheat gamescope fsr opschalen upscaling launch options startopties big picture bellen gesprek "
                    "calls discord nachtlicht night light updates pauzeren pause")
 
@@ -1041,22 +1041,25 @@ class SpelenPagina(Schakelaars, Blad):
         for button in self.render_choices.knoppen.values():
             button.setAccessibleDescription(title)   # the row's title for the screen reader, as on Display
         self.render_choices.gekozen.connect(self.set_render)
-        self.render_row = Rij("grafiek", title,
-                              t("Lager dan je scherm en opgeschaald met FSR geeft meer beelden per seconde. Scherm: "
-                                "de game gebruikt de grootte van je scherm.",
-                                "Lower than your screen and scaled up with FSR gives more frames per second. Screen: "
-                                "the game uses your screen's own size."), self.render_choices)
+        self.render_row = Rij("vol_scherm", title,
+                              t("Lager is sneller: FSR schaalt de game op naar je scherm. Scherm: de eigen grootte "
+                                "van je scherm.",
+                                "Lower is faster: FSR scales the game up to your screen. Screen: your screen's own "
+                                "size."), self.render_choices)
+        # Five wide choices: always under the text, so the explanation keeps the width of the row.
+        self.render_row.always_below = True
         self.scope_card.voeg(self.render_row)
         copy = Knop(t("Kopiëren", "Copy"), "gewoon", "lijn:kopieer")
         copy.clicked.connect(self.copy_launch_options)
-        self.options_row = Rij("spel", t("Startopties voor Steam", "Launch options for Steam"), "", copy)
+        self.options_row = Rij("terminal", t("Startopties voor Steam", "Launch options for Steam"), "", copy)
         self.scope_card.voeg(self.options_row)
         self.layer_button = Knop(t("Installeren", "Install"), "gewoon")
         self.layer_button.clicked.connect(self.install_layer)
         self.layer_row = Rij("download", t("Gamescope voor Steam", "Gamescope for Steam"),
-                             t("Steam uit de Winkel heeft deze toevoeging van Flathub nodig om games in gamescope te "
-                               "starten.",
-                               "Steam from the Store needs this add-on from Flathub to start games in gamescope."),
+                             t("Steam heeft deze gratis toevoeging nodig om games in gamescope te starten. Hij komt "
+                               "van dezelfde plek als de apps in de Winkel.",
+                               "Steam needs this free add-on to start games in gamescope. It comes from the same place "
+                               "as the Store's apps."),
                              self.layer_button)
         self.scope_card.voeg(self.layer_row)
         self.scope = {}
@@ -1121,8 +1124,11 @@ class SpelenPagina(Schakelaars, Blad):
             self.melding.toon(t("Gamescope voor Steam is geïnstalleerd. Start Steam opnieuw als het open is.",
                                 "Gamescope for Steam is installed. Restart Steam if it is open."), "goed")
         else:
-            self.melding.toon(t("Installeren lukte niet. Heb je internet? Probeer het later nog eens.",
-                                "Installing did not work. Are you online? Try again later."), "fout")
+            # Not only the network: without an administrator's password (asked by polkit) it fails too.
+            self.melding.toon(t("Installeren lukte niet. Controleer of je online bent; vraagt BugOS om het wachtwoord "
+                                "van een beheerder, vul dat dan in. Probeer het daarna nog eens.",
+                                "Installing did not work. Check that you are online, and enter an administrator's "
+                                "password when BugOS asks for it. Then try again."), "fout")
         op_achtergrond(self, gs.scope_status, self.show_scope)
 
     # ------------------------------------------------------------------------------------------- HDR in games ---
@@ -1212,11 +1218,11 @@ class SpelenPagina(Schakelaars, Blad):
         g = self.kaart(t("Klaar voor anti-cheat?", "Ready for anti-cheat?"))
         self.anticheat_card = g
         self.anticheat_summary = Rij("slot", t("Even kijken…", "Checking…"),
-                                     t("Secure Boot, TPM, kernel en stuurprogramma's.",
-                                       "Secure Boot, TPM, kernel and drivers."))
+                                     t("Secure Boot, TPM, IOMMU, kernel, lockdown en stuurprogramma's.",
+                                       "Secure Boot, TPM, IOMMU, kernel, lockdown and drivers."))
         g.voeg(self.anticheat_summary)
         self.anticheat_rows: dict[str, tuple[StatusRow, Chip]] = {}
-        for key in ("secure_boot", "tpm", "kernel", "drivers", "keys"):
+        for key in ac.KEYS:
             chip = Chip("", "grijs")
             row = StatusRow("info", ac.title(ac.Item(key, ac.UNKNOWN)), "", chip)
             row.hide()

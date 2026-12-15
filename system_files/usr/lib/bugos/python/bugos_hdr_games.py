@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 import bugos_config as _c
+import bugos_steam_setup as _steam_setup
 
 VARIABLE = "PROTON_ENABLE_WAYLAND"
 FILE_NAME = "80-bugos-hdr-games.conf"
@@ -137,4 +138,7 @@ def restart_steam(on: bool) -> str:
             if time.monotonic() >= deadline:
                 return "still_running"
             time.sleep(POLL)
-    return "started" if START(*start_command(on)) else "failed"
+    # In a scope of its own (app-bugos-steam-*.scope), as KDE starts apps: started straight from Settings it would land
+    # in Settings' own scope, so the Task Manager would show it as part of Settings, and stopping Settings there would
+    # also stop Steam and the game that runs in it.
+    return "started" if START(*_steam_setup.own_scope(tuple(start_command(on)))) else "failed"

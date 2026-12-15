@@ -213,12 +213,15 @@ def scope_status() -> dict:
 
 def install_layer(runtime: tuple[str, str] | None) -> str:
     """Install the gamescope add-on for Steam from Flathub, for the whole computer like the Store does (polkit lets an
-    administrator do that without a password). 'installed', 'no_steam' or 'failed'."""
+    administrator do that without a password). 'installed', 'no_steam' or 'failed'.
+
+    Without --noninteractive, like the Store's own install: then polkit may ask for an administrator's password. With
+    it, a family member who is not an administrator is never asked and the install fails."""
     if _c.VOORBEELD:
         _c._VB["gamescope_layer"] = True
         return "installed"
     if runtime is None:
         return "no_steam"
-    code, _out = RUN("flatpak", "install", "--system", "-y", "--noninteractive", "flathub", layer_ref(runtime),
+    code, _out = RUN("flatpak", "install", "--system", "-y", "flathub", layer_ref(runtime),
                      timeout=LAYER_INSTALL_TIMEOUT)
     return "installed" if code == 0 or layer_installed(runtime) else "failed"

@@ -754,6 +754,29 @@ cache_bestand.write_text("{kapot")
 cache_app("Vierde")
 klopt(cache_naam() == "Vierde", "app cache: a broken cache file is ignored and rewritten")
 
+# TryExec (Steam Big Picture): installing Steam does not touch the .desktop file, so the cache must check the
+# TryExec target again. Hidden first, visible once the program is there, hidden again once it is gone: same cache.
+try_exec_target = TMP / "try-exec-target" / "com.valvesoftware.Steam"
+try_exec_desktop = cache_apps / "trytest.desktop"
+try_exec_desktop.write_text("[Desktop Entry]\nType=Application\nName=Try test\nCategories=Game;\n"
+                            f"Exec={try_exec_target}\nTryExec={try_exec_target}\n")
+_t = __import__("time").time() - 60
+os.utime(try_exec_desktop, (_t, _t))
+
+
+def try_exec_shown() -> bool:
+    return any(a["id"] == "trytest.desktop" for a in json.loads(draai(env_extra=cache_env))["apps"])
+
+
+klopt(not try_exec_shown(), "app cache: an app whose TryExec program is missing stays hidden")
+klopt(str(try_exec_desktop) in cache_bestand.read_text(), "app cache: the hidden TryExec app is in the cache")
+try_exec_target.parent.mkdir(parents=True)
+try_exec_target.write_text("#!/bin/sh\n")
+try_exec_target.chmod(0o755)
+klopt(try_exec_shown(), "app cache: the TryExec app appears once its program is installed (cache not thrown away)")
+try_exec_target.unlink()
+klopt(not try_exec_shown(), "app cache: the TryExec app hides again once its program is removed")
+
 # The quick menu asks its programs at the same time: with each taking 0.4 s, the whole is far below the sum.
 for _naam in ("nmcli", "wpctl", "kreadconfig6", "bluetoothctl", "busctl"):
     (NEP / _naam).write_text("#!/usr/bin/bash\nsleep 0.4\n")

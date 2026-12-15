@@ -185,14 +185,19 @@ show)
 esac
 NEP
 chmod +x "$TMP/bin/systemctl"
-# The file indexer: its state over D-Bus, (0,) idle or (1,) suspended.
+# The file indexer: $TMP/baloo holds its state, 0 idle or 1 suspended. As in kf6-baloo 6.32, 'state' is a D-Bus
+# property (read with org.freedesktop.DBus.Properties.Get), not a method: calling it as a method fails.
+# $TMP/baloo-broken: the property cannot be read either.
 nep gdbus 'case "$*" in
-*baloo.scheduler.state*) cat "'"$TMP"'/baloo" ;;
-*baloo.scheduler.suspend*) echo "(1,)" >"'"$TMP"'/baloo" ;;
-*baloo.scheduler.resume*) echo "(0,)" >"'"$TMP"'/baloo" ;;
+*"org.freedesktop.DBus.Properties.Get org.kde.baloo.scheduler state"*)
+    [ -e "'"$TMP"'/baloo-broken" ] && exit 1
+    printf "(<%s>,)\n" "$(cat "'"$TMP"'/baloo")" ;;
+*baloo.scheduler.suspend*) echo 1 >"'"$TMP"'/baloo" ;;
+*baloo.scheduler.resume*) echo 0 >"'"$TMP"'/baloo" ;;
+*) echo "Error: GDBus.Error:org.freedesktop.DBus.Error.UnknownMethod: No such method" >&2; exit 1 ;;
 esac; exit 0'
-staat() { cat "$SD/$1" 2>/dev/null || echo inactive; }
-spel() { HOME="$TMP/thuis" XDG_CONFIG_HOME="$TMP/thuis/.config" PATH="$TMP/bin:$PATH" bash "$TMP/spelmodus" "$@" >/dev/null 2>&1; }
+unit_state() { cat "$SD/$1" 2>/dev/null || echo inactive; }
+run_gm() { HOME="$TMP/thuis" XDG_CONFIG_HOME="$TMP/thuis/.config" PATH="$TMP/bin:$PATH" bash "$TMP/spelmodus" "$@" >/dev/null 2>&1; }
 PAUSED="$TMP/thuis/.config/bugos/game-mode-paused"
 begin() {
     rm -rf "${SD:?}"/* "$PAUSED"
@@ -201,99 +206,128 @@ begin() {
         echo enabled >"$SD/$u.enabled"
     done
     echo enabled >"$SD/flatpak-user-update.timer.enabled"   # switched on, but not running now: stays as it is
-    echo downloading >"$SD/bugos-update-doosjes.service"     # busy downloading right now
+    echo downloading >"$SD/bugos-update-doosjes.service"     # busy downloading right now, holding the direct-apps lock
     echo auto-restart >"$SD/flatpak-user-update.service"     # failed (no internet), tries again in half an hour
+    echo active >"$SD/bugos-cloud-backup.service"            # a backup that is busy right now
     echo active >"$SD/kde-baloo.service"
-    echo "(0,)" >"$TMP/baloo"
+    echo 0 >"$TMP/baloo"
+    rm -f "$TMP/baloo-broken"
 }
 begin
-spel pause
-klopt '[ "$(staat bugos-updatecheck.timer)$(staat bugos-update-doosjes.timer)$(staat bugos-cloud-backup.timer)" = inactiveinactiveinactive ]' \
+run_gm pause
+klopt '[ "$(unit_state bugos-updatecheck.timer)$(unit_state bugos-update-doosjes.timer)$(unit_state bugos-cloud-backup.timer)" = inactiveinactiveinactive ]' \
     "game mode 2.0: pause stops the update, box update and cloud backup timers"
-klopt '[ "$(staat flatpak-user-update.timer)" = inactive ] && ! grep -q "flatpak-user-update.timer" "$PAUSED"' \
+klopt '[ "$(unit_state flatpak-user-update.timer)" = inactive ] && ! grep -q "flatpak-user-update.timer" "$PAUSED"' \
     "game mode 2.0: a timer that was not running is not remembered (it will not be started afterwards)"
-klopt '[ "$(staat bugos-update-doosjes.service)" = frozen ]' "game mode 2.0: a download that is busy is frozen, not stopped"
-klopt '[ "$(staat flatpak-user-update.service)" = inactive ]' "game mode 2.0: a service waiting to try again does not start during the game"
-klopt '[ "$(cat "$TMP/baloo")" = "(1,)" ]' "game mode 2.0: file indexing is suspended"
-klopt '[ "$(wc -l <"$PAUSED")" -eq 6 ]' "game mode 2.0: the state file lists the six things that were paused ($(wc -l <"$PAUSED" 2>/dev/null))"
+klopt '[ "$(unit_state bugos-cloud-backup.service)" = frozen ]' "game mode 2.0: a backup that is busy is frozen, not stopped"
+klopt '[ "$(unit_state bugos-update-doosjes.service)" = inactive ] && grep -qx "restart.bugos-update-doosjes.service" "$PAUSED" && ! grep -q "freeze bugos-update-doosjes.service" "$SD/log"' \
+    "game mode 2.0: the busy direct-apps update is stopped, not frozen (it holds the lock the Store waits for)"
+klopt '[ "$(unit_state flatpak-user-update.service)" = inactive ]' "game mode 2.0: a service waiting to try again does not start during the game"
+klopt '[ "$(cat "$TMP/baloo")" = 1 ]' "game mode 2.0: file indexing is suspended"
+klopt '[ "$(wc -l <"$PAUSED")" -eq 7 ]' "game mode 2.0: the state file lists the seven things that were paused ($(wc -l <"$PAUSED" 2>/dev/null))"
 # Meanwhile you turn off 'every day by itself' in Cloud backup: that must stay off afterwards.
 echo disabled >"$SD/bugos-cloud-backup.timer.enabled"
-spel restore
-klopt '[ "$(staat bugos-updatecheck.timer)$(staat bugos-update-doosjes.timer)" = activeactive ]' \
+run_gm restore
+klopt '[ "$(unit_state bugos-updatecheck.timer)$(unit_state bugos-update-doosjes.timer)" = activeactive ]' \
     "game mode 2.0: restore starts the paused timers again"
-klopt '[ "$(staat bugos-cloud-backup.timer)" = inactive ]' "game mode 2.0: a timer you switched off meanwhile stays off"
-klopt '[ "$(staat bugos-update-doosjes.service)" = active ] && grep -q "thaw bugos-update-doosjes.service" "$SD/log"' \
-    "game mode 2.0: the frozen download goes on where it was (thaw)"
-klopt '[ "$(staat flatpak-user-update.service)" = active ]' "game mode 2.0: the service that waited to try again runs again"
-klopt '[ "$(cat "$TMP/baloo")" = "(0,)" ] && [ ! -e "$PAUSED" ]' "game mode 2.0: file indexing resumes and the state file is gone"
+klopt '[ "$(unit_state bugos-cloud-backup.timer)" = inactive ]' "game mode 2.0: a timer you switched off meanwhile stays off"
+klopt '[ "$(unit_state bugos-cloud-backup.service)" = active ] && grep -q "thaw bugos-cloud-backup.service" "$SD/log"' \
+    "game mode 2.0: the frozen backup goes on where it was (thaw)"
+klopt '[ "$(unit_state bugos-update-doosjes.service)" = active ] && grep -q "start --no-block bugos-update-doosjes.service" "$SD/log"' \
+    "game mode 2.0: the stopped direct-apps update starts again afterwards"
+klopt '[ "$(unit_state flatpak-user-update.service)" = active ]' "game mode 2.0: the service that waited to try again runs again"
+klopt '[ "$(cat "$TMP/baloo")" = 0 ] && [ ! -e "$PAUSED" ]' "game mode 2.0: file indexing resumes and the state file is gone"
 # File indexing that you suspended yourself stays suspended.
 begin
-echo "(1,)" >"$TMP/baloo"
-spel pause
-spel restore
-klopt '[ "$(cat "$TMP/baloo")" = "(1,)" ]' "game mode 2.0: file indexing you suspended yourself stays suspended afterwards"
+echo 1 >"$TMP/baloo"
+run_gm pause
+klopt '! grep -q baloo "$PAUSED"' "game mode 2.0: file indexing you suspended yourself is not remembered as paused by game mode"
+run_gm restore
+klopt '[ "$(cat "$TMP/baloo")" = 1 ]' "game mode 2.0: file indexing you suspended yourself stays suspended afterwards"
+# Its state cannot be read: leave it alone (never undo a suspension of your own).
+begin
+echo 1 >"$TMP/baloo"
+touch "$TMP/baloo-broken"
+run_gm pause
+run_gm restore
+klopt '[ "$(cat "$TMP/baloo")" = 1 ] && ! grep -q "baloo" "$PAUSED" 2>/dev/null' \
+    "game mode 2.0: file indexing whose state cannot be read is neither suspended nor resumed"
 # The session ends while game mode is on: the user manager shuts down and cannot start the timers again.
 begin
-spel pause
+run_gm pause
 touch "$SD/start-fails"
-spel restore
+run_gm restore
 klopt '[ -e "$PAUSED" ] && grep -q "bugos-updatecheck.timer" "$PAUSED"' \
     "game mode 2.0: restore that cannot start the timers (logging out) keeps them in the state file"
 rm -f "$SD/start-fails"
 echo active >"$SD/bugos-game-mode-helper.service"
-spel restore-at-login
+run_gm restore-at-login
 klopt '[ -e "$PAUSED" ]' "game mode 2.0: at login, while the helper of this session runs, the state file is its own"
 echo inactive >"$SD/bugos-game-mode-helper.service"
-spel restore-at-login
-klopt '[ ! -e "$PAUSED" ] && [ "$(staat bugos-updatecheck.timer)$(staat bugos-update-doosjes.timer)" = activeactive ]' \
+run_gm restore-at-login
+klopt '[ ! -e "$PAUSED" ] && [ "$(unit_state bugos-updatecheck.timer)$(unit_state bugos-update-doosjes.timer)" = activeactive ]' \
     "game mode 2.0: the next login brings back the timers the ended session paused"
+klopt '! grep -q "start --no-block bugos-game-mode-helper.service" "$SD/log"' \
+    "game mode 2.0: at login with game mode off, the helper is not started"
+# Logged out (or rebooted) with game mode on: the marker survives, so at login the helper is armed again for this
+# session; otherwise the UI says 'on' while Night Light, the screen and sleep are no longer held.
+begin
+run_gm aan
+run_gm pause   # what the helper's ExecStartPre did in the old session
+echo inactive >"$SD/bugos-game-mode-helper.service"   # the old session ended
+: >"$SD/log"
+run_gm restore-at-login
+klopt 'grep -q "thaw bugos-cloud-backup.service\|start bugos-updatecheck.timer" "$SD/log" && grep -q "start --no-block bugos-game-mode-helper.service" "$SD/log"' \
+    "game mode 2.0: at login with game mode still on, the old pauses end and the helper starts again for this session"
+echo inactive >"$SD/bugos-game-mode-helper.service"
+run_gm uit
 # 'aan' and 'uit': the helper (with its inhibits) starts and stops, calls get through do not disturb.
 begin
 rm -f "$TMP/key-BugOSAllowCalls"
-spel aan
+run_gm aan
 klopt 'grep -q "start --no-block bugos-game-mode-helper.service" "$SD/log" && [ "$(cat "$TMP/key-BugOSAllowCalls" 2>/dev/null)" = true ]' \
     "game mode 2.0: 'aan' starts the helper, and do not disturb lets calls through"
-spel pause   # what the helper's ExecStartPre does
+run_gm pause   # what the helper's ExecStartPre does
 # 'uit' stops the helper; systemd runs its ExecStopPost ('restore') while 'uit' waits: that must not wait for 'uit'.
 export NEP_STOP_POST="$TMP/spelmodus"
 HOME="$TMP/thuis" XDG_CONFIG_HOME="$TMP/thuis/.config" PATH="$TMP/bin:$PATH" timeout 20 bash "$TMP/spelmodus" uit >/dev/null 2>&1
 klopt '[ $? -ne 124 ]' "game mode 2.0: 'uit' while the helper's ExecStopPost runs 'restore': no deadlock"
 unset NEP_STOP_POST
-klopt '[ "$(staat bugos-game-mode-helper.service)" = inactive ] && [ ! -e "$PAUSED" ] && [ "$(staat bugos-updatecheck.timer)" = active ]' \
+klopt '[ "$(unit_state bugos-game-mode-helper.service)" = inactive ] && [ ! -e "$PAUSED" ] && [ "$(unit_state bugos-updatecheck.timer)" = active ]' \
     "game mode 2.0: 'uit' stops the helper and everything is back"
 klopt '[ ! -e "$TMP/key-BugOSAllowCalls" ]' "game mode 2.0: after 'uit', do not disturb no longer lets calls through"
 # The setting 'Let calls through during game mode' (Settings > Apps and gaming): on by default, 'calls uit' keeps
 # calls quiet too, and changing it while game mode is on applies at once.
 calls_status() { HOME="$TMP/thuis" XDG_CONFIG_HOME="$TMP/thuis/.config" PATH="$TMP/bin:$PATH" bash "$TMP/spelmodus" calls status 2>/dev/null; }
 klopt '[ "$(calls_status)" = aan ]' "calls setting: on by default"
-spel calls uit
+run_gm calls uit
 klopt '[ "$(calls_status)" = uit ] && [ ! -e "$TMP/key-BugOSAllowCalls" ]' \
     "calls setting: 'calls uit' while game mode is off only saves the setting"
 begin
-spel aan
+run_gm aan
 klopt '[ ! -e "$TMP/key-BugOSAllowCalls" ]' "calls setting off: game mode 'aan' does not let calls through"
-spel calls aan
+run_gm calls aan
 klopt '[ "$(calls_status)" = aan ] && [ "$(cat "$TMP/key-BugOSAllowCalls" 2>/dev/null)" = true ]' \
     "calls setting: turned on while game mode is on, calls get through at once"
-spel calls uit
+run_gm calls uit
 klopt '[ ! -e "$TMP/key-BugOSAllowCalls" ]' "calls setting: turned off while game mode is on, calls are quiet at once"
-spel calls aan
+run_gm calls aan
 echo inactive >"$SD/bugos-game-mode-helper.service"
-spel uit
+run_gm uit
 klopt '[ ! -e "$TMP/key-BugOSAllowCalls" ] && [ "$(calls_status)" = aan ]' \
     "calls setting: 'uit' removes the key but keeps the setting"
 klopt '! HOME="$TMP/thuis" XDG_CONFIG_HOME="$TMP/thuis/.config" PATH="$TMP/bin:$PATH" bash "$TMP/spelmodus" calls maybe >/dev/null 2>&1' \
     "calls setting: an unknown word is refused"
 begin
 # Still on from an earlier session (the pauses ended at login): 'aan' starts the helper again.
-spel aan
+run_gm aan
 echo inactive >"$SD/bugos-game-mode-helper.service"   # logged out and in again: the helper is gone
 : >"$SD/log"
-spel aan
+run_gm aan
 klopt 'grep -q "is-active.*bugos-game-mode-helper.service" "$SD/log" && grep -q "start --no-block bugos-game-mode-helper.service" "$SD/log"' \
     "game mode 2.0: 'aan' while game mode is already on starts the helper again when it is not running"
 echo inactive >"$SD/bugos-game-mode-helper.service"
-spel uit
+run_gm uit
 nep systemctl 'exit 0'
 nep gdbus 'exit 0'
 

@@ -38,14 +38,14 @@ def _path(app_id: str) -> Path | None:
 
 def write_state(app_id: str, state: str) -> bool:
     """Write the state of a request (atomically: a reader never sees half a word). False when it could not."""
-    pad = _path(app_id)
-    if pad is None or state not in STATES:
+    path = _path(app_id)
+    if path is None or state not in STATES:
         return False
     try:
-        pad.parent.mkdir(parents=True, exist_ok=True)
-        tijdelijk = pad.with_name(f".{pad.name}.{os.getpid()}")
-        tijdelijk.write_text(state + "\n", encoding="utf-8")
-        os.replace(tijdelijk, pad)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{path.name}.{os.getpid()}")
+        tmp.write_text(state + "\n", encoding="utf-8")
+        os.replace(tmp, path)
         return True
     except OSError:
         return False
@@ -53,11 +53,11 @@ def write_state(app_id: str, state: str) -> bool:
 
 def read_state(app_id: str) -> str:
     """The state of a request, or '' when there is none (or it cannot be read)."""
-    pad = _path(app_id)
-    if pad is None:
+    path = _path(app_id)
+    if path is None:
         return ""
     try:
-        state = pad.read_text(encoding="utf-8").strip()
+        state = path.read_text(encoding="utf-8").strip()
     except OSError:
         return ""
     return state if state in STATES else ""
@@ -65,10 +65,10 @@ def read_state(app_id: str) -> str:
 
 def clear_state(app_id: str) -> None:
     """Forget a request (before asking again, so an old 'failed' is not read as the answer to the new one)."""
-    pad = _path(app_id)
-    if pad is None:
+    path = _path(app_id)
+    if path is None:
         return
     try:
-        pad.unlink()
+        path.unlink()
     except OSError:
         pass

@@ -12,7 +12,7 @@ is `bugos-game-mode aan|uit|wissel|status`. This page is for the people who work
 | ...but calls get through (a setting, on by default) | `[DoNotDisturb] BugOSAllowCalls=true`: the BugOS shell shows a notification with the category `call.incoming` | the key is removed |
 | FPS counter in games | MangoHud (`MANGOHUD=1`, or the "FPS counter ready at once" file) | hidden |
 | Updates and backups wait | see [Pauses](#pauses) | exactly what was paused starts again |
-| File indexing waits | Baloo suspended over D-Bus (`org.kde.baloo /scheduler suspend`) | resumed, unless you had suspended it yourself |
+| File indexing waits | Baloo suspended over D-Bus (`org.kde.baloo /scheduler suspend`), only when its `state` property (read with `org.freedesktop.DBus.Properties.Get`; `state` is a property, not a method) says it is not suspended yet | resumed, unless you had suspended it yourself; a state that cannot be read is left alone |
 | Night Light off | KWin's own inhibit (`org.kde.KWin.NightLight.inhibit` on `/org/kde/KWin/NightLight`) | ends with the helper |
 | Screen stays on, no sleep | `org.freedesktop.ScreenSaver.Inhibit`, `org.freedesktop.PowerManagement.Inhibit.Inhibit`, and a logind `sleep:idle` block inhibitor named `BugOS game mode` | ends with the helper |
 
@@ -35,8 +35,14 @@ scanout, KDE bug 530155).
   `graphical-session.target.d/50-bugos-game-mode.conf`, so it does not need to be enabled.
 
 Game mode itself (full power, Do not disturb, the FPS counter) stays on across a logout, as before. The pauses do
-not: they end with the session in which you turned game mode on. If you turn game mode "on" again while it is
-already on, the helper starts again.
+not: they end with the session in which you turned game mode on. At the next login, `restore-at-login` first brings
+back what the old session paused, and then, when game mode is still on, starts the helper again for the new session
+(its `ExecStartPre` pauses again, for this session only). So what Settings and the quick menu show ("on") is also
+what is held. If you turn game mode "on" again while it is already on, the helper starts again too.
+
+After a crash of the helper or the 12-hour limit, game mode stays on (full power, Do not disturb) but the pauses and
+the Night Light and screen inhibits have ended, on purpose for the 12-hour limit (updates). Turning game mode off and
+on again arms it again.
 
 ## Pauses
 
@@ -52,6 +58,11 @@ always restored.
 - **User services**: `bugos-update-doosjes.service`, `flatpak-user-update.service` and `bugos-cloud-backup.service`.
   - A service that is busy is frozen (`systemctl --user freeze`, the cgroup freezer) and thawed afterwards, so it
     goes on where it was.
+  - Except a service that holds a lock an interactive tool waits for (`GAME_STOP_SERVICES`):
+    `bugos-update-doosjes.service` runs `bugos-store-direct update-all`, which holds the direct-apps lock for its
+    whole download, and the Store's install and remove of direct apps wait for that lock. Frozen, it would stall the
+    Store's queue for the whole game. It is stopped instead and started again afterwards (kind `restart`); a download
+    that was cut off starts over.
   - A service that waits to try again (`Restart=on-failure`) is stopped and started again afterwards. Its own
     `ExecCondition` still decides whether it may run.
 - **System-wide updates**: `rpm-ostreed-automatic.service` (the system image, policy `stage`) and
@@ -105,7 +116,9 @@ gamescope nested:
   `ultra-performance` (FSR 1 ratios 1.5, 1.7, 2 and 3). The same goes in `BUGOS_SCOPE_RENDER`.
 - Other settings: `--output DP-1`, `--hdr`/`--no-hdr`, `--vrr`/`--no-vrr` and `--fps N`. As environment variables:
   `BUGOS_SCOPE_OUTPUT`, `BUGOS_SCOPE_HDR=0/1`, `BUGOS_SCOPE_VRR=0/1`, `BUGOS_SCOPE_FPS`, plus `BUGOS_SCOPE_ARGS`
-  for extra gamescope arguments (`-e` is never passed on, because it crashes a nested gamescope).
+  for extra gamescope arguments (`-e` is never passed on, because it crashes a nested gamescope). A
+  `BUGOS_SCOPE_ARGS` that cannot be split (an unbalanced quote) is ignored with a warning on stderr, so it never
+  keeps a game from starting.
 - Steam's overlay is in `LD_PRELOAD`. gamescope runs without it, and the game gets it back, so the overlay and Steam
   Input keep working (the ScopeBuddy fix).
 - bugos-scope runs the game directly when gamescope is missing, when `BUGOS_SCOPE_OFF=1` or `--off` is set, or when
@@ -131,7 +144,11 @@ in `bugos_game_settings.py`):
   `bugos-game-mode fps` and `bugos-game-mode calls`.
 - **While you play**: what game mode holds off. With game mode on, it also lists what waits right now, read from
   `~/.config/bugos/game-mode-paused`.
-- **HDR in games** and **Ready for anti-cheat?**: see `bugos_hdr_games.py` and `bugos_anticheat.py`.
+- **HDR in games** and **Ready for anti-cheat?**: see `bugos_hdr_games.py` and `bugos_anticheat.py`. "Restart Steam"
+  starts Steam in a scope of its own (`app-bugos-steam-*.scope`, like `bugos_steam_setup.own_scope`), not in
+  Settings' scope. The anti-cheat check has seven points: Secure Boot, TPM 2.0, IOMMU (`/sys/class/iommu`), the
+  kernel's signature, kernel lockdown (`/sys/kernel/security/lockdown`), unsigned drivers and home-made keys. A missing
+  IOMMU or lockdown `none` is a warning, not a failure: no anti-cheat on Linux documents them as a requirement yet.
 - **Games in gamescope** (only when Steam is installed):
   - **Game render size**: Screen, Quality, Balanced, Performance or Ultra performance. It writes
     `BUGOS_SCOPE_RENDER=<preset>` to `~/.config/environment.d/80-bugos-scope.conf` (and tells the systemd user
@@ -139,8 +156,10 @@ in `bugos_game_settings.py`):
   - **Launch options for Steam**, with a Copy button: `bugos-scope -- %command%` for a Steam that sees `/usr/bin`,
     or for Steam from Flathub the gamescope line for the screen as it is now, with the render size in it.
   - **Gamescope for Steam**: shown for Steam from Flathub while the add-on is missing. Install runs
-    `flatpak install --system -y --noninteractive flathub runtime/org.freedesktop.Platform.VulkanLayer.gamescope/<arch>/<branch>`,
+    `flatpak install --system -y flathub runtime/org.freedesktop.Platform.VulkanLayer.gamescope/<arch>/<branch>`,
     for the whole computer like the Store (the Flatpak polkit rule lets an administrator do that without a password).
+    Without `--noninteractive`, like the Store: then polkit asks a family member who is not an administrator for an
+    administrator's password, instead of failing without asking.
 
 ## Steam Big Picture
 
@@ -148,12 +167,30 @@ in `bugos_game_settings.py`):
 with Steam's own icon. `-gamepadui` starts Steam in Big Picture. The `steam://` link switches a Steam that is already
 open. The entry has `TryExec=/var/lib/flatpak/exports/bin/com.valvesoftware.Steam`, so it is only in the start menu
 when Steam is installed for the whole computer, the way BugOS installs it. `bugos-start-data` honours `TryExec`, as
-KDE's menus do.
+KDE's menus do. Its app cache (`~/.cache/bugos/startmenu-apps.json`) keeps each file's `TryExec` and checks that
+program again on every run: installing Steam does not change the `.desktop` file, so the entry appears at once.
+
+## Open, not built yet
+
+What the gaming proposal asks for in phases 0 and 1 that is not done, so nobody thinks it is:
+
+- **Phase 0, the owner's check**: phase 0 is only done once the Secure Boot chain has been checked on the owner's PC
+  (Ryzen 9 5900X, Radeon RX 9070 XT). The owner still has to open Settings > Gaming and coding > "Ready for
+  anti-cheat?" on that PC and see every point OK (or follow the advice on the row). Nothing in this work has run on
+  real hardware yet; `docs/TESTING.md` lists the hand checks.
+- **Phase 1, proposal section 4.3 item 9**: game mode turning on by itself when a Steam game or a umu game starts full
+  screen, remembered per game, is not built. Game mode is still one switch.
+- **HDR per game**: the per-game exception ("Game settings" dialog, proposal section 4.3 item 6) is not built; "HDR in
+  games" is one setting for all games.
+- **Discord calls**: not let through during Do not disturb (see above).
+- **GameMode (Feral)**: documented only; BugOS does not configure it.
 
 ## Tests
 
-- `bash tools/test_game_mode.sh`: on/off, the calls setting, the pauses and their restore with a systemd that remembers, the logout
-  and login path, no deadlock between `uit` and the helper's `ExecStopPost`, and the update wait.
+- `bash tools/test_game_mode.sh`: on/off, the calls setting, the pauses and their restore with a systemd that remembers
+  (the direct-apps update stopped, not frozen; Baloo's state read as a property), the logout and login path (the
+  helper armed again when game mode is still on), no deadlock between `uit` and the helper's `ExecStopPost`, and the
+  update wait.
 - `python3 tools/test_settings_gaming.py`: the Settings rows above (calls, what waits, render size, launch options,
   the gamescope add-on), next to HDR in games and the anti-cheat check.
 - `python3 tools/test_gaming.py`: bugos-scope, the helper on a private D-Bus with a fake KWin, screen saver and power

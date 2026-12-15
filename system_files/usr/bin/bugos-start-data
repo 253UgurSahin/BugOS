@@ -144,7 +144,16 @@ EIGEN_NAMEN = {
 }
 
 
-def lees_desktop(pad: Path) -> dict | None:
+def try_exec_ok(try_exec: str) -> bool:
+    """Is the program a .desktop file's TryExec names there (and executable)? An empty TryExec always counts."""
+    if not try_exec:
+        return True
+    return os.access(try_exec, os.X_OK) if os.path.isabs(try_exec) else bool(shutil.which(try_exec))
+
+
+def lees_desktop(pad: Path, details: dict | None = None) -> dict | None:
+    """Read one .desktop file for the start menu, or None when it must not be shown. When 'details' is given, it
+    gets the file's TryExec under "try_exec" (also when the file is hidden), so the app cache can check it again."""
     cp = configparser.RawConfigParser(strict=False, interpolation=None)
     cp.optionxform = str
     try:
@@ -165,8 +174,11 @@ def lees_desktop(pad: Path) -> dict | None:
         return None
     # TryExec (freedesktop): only when that program is there, the way KDE's own menus do it. E.g. Steam Big Picture
     # (bugos-steam-big-picture.desktop) only once Steam is installed.
+    # The app cache stores this and checks it again on every run: installing Steam does not change this file.
     try_exec = d.get("TryExec", "").strip()
-    if try_exec and not (os.access(try_exec, os.X_OK) if os.path.isabs(try_exec) else shutil.which(try_exec)):
+    if details is not None:
+        details["try_exec"] = try_exec
+    if not try_exec_ok(try_exec):
         return None
 
     def lokaal(sleutel: str) -> str:
@@ -333,7 +345,9 @@ def zoeksleutel(tekst: str) -> str:
 # for its data every time it opens. So we keep what we read, per file, and read a file again only when it changed.
 # The cache is thrown away as a whole when anything else the result depends on changes: the language, the desktop,
 # whether quarantine is possible, or this program itself (after a BugOS update).
-APPS_CACHE_VERSIE = 1
+# Each entry is [kenmerk, info, try_exec, try_exec_ok]: a file with TryExec (Steam Big Picture) is shown or hidden by
+# whether another program exists, so that check runs again on every cache hit (version 2).
+APPS_CACHE_VERSIE = 2
 
 
 def apps_cache_pad() -> Path:
@@ -399,12 +413,15 @@ def alle_apps() -> list[dict]:
                 continue  # eerste map wint (gebruiker > systeem)
             kenmerk = _bestand_kenmerk(pad)
             bewaard = oud.get(str(pad))
-            if kenmerk is not None and isinstance(bewaard, list) and len(bewaard) == 2 and bewaard[0] == kenmerk:
-                info = bewaard[1]
+            if (kenmerk is not None and isinstance(bewaard, list) and len(bewaard) == 4 and bewaard[0] == kenmerk
+                    and isinstance(bewaard[2], str) and try_exec_ok(bewaard[2]) == bewaard[3]):
+                info, try_exec = bewaard[1], bewaard[2]
             else:
-                info = lees_desktop(pad)
+                details: dict = {}
+                info = lees_desktop(pad, details)
+                try_exec = details.get("try_exec", "")
             if kenmerk is not None:
-                nieuw[str(pad)] = [kenmerk, info]
+                nieuw[str(pad)] = [kenmerk, info, try_exec, try_exec_ok(try_exec)]
             if info:
                 info["id"] = app_id
                 apps[app_id] = info

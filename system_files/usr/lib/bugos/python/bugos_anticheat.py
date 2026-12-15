@@ -16,6 +16,13 @@ the distribution (Fedora, Universal Blue), a TPM 2.0, and a kernel that nobody s
 - Keys: the extra Secure Boot keys (MOK) shim exposes as the UEFI variable MokListRT. Fedora's own CA and Universal
   Blue's key (the BugOS installer enrols it for NVIDIA drivers) are fine; anything else was added by hand.
   Fallback: 'mokutil --list-enrolled'. Neither readable: unknown, and we say so.
+- Kernel lockdown: /sys/kernel/security/lockdown (readable for everyone), e.g. 'none [integrity] confidentiality': the
+  bracketed word is the current mode. Fedora's kernel locks itself down to 'integrity' when it starts with Secure
+  Boot, so it says whether the chain really reached the running kernel. 'none' is a warning, not a failure: no
+  anti-cheat on Linux documents it as a requirement (the proposal asks to check whether it is feasible, section 4.4).
+- IOMMU: /sys/class/iommu/ has an entry per IOMMU the kernel uses (ivhdN on AMD: AMD-Vi; dmarN on Intel: VT-d).
+  Anti-cheat on Windows asks for it against cheats that read memory over hardware (DMA); on Linux no anti-cheat
+  documents it yet, so a missing IOMMU is a warning with the BIOS setting to turn on, not a failure.
 """
 
 from __future__ import annotations
@@ -37,13 +44,15 @@ X509_TYPE = bytes.fromhex("a159c0a5e494a74a87b5ab155c2bf072")   # EFI_CERT_X509_
 TAINT_UNSIGNED_MODULE = 1 << 13
 
 OK, BAD, WARN, UNKNOWN = "ok", "bad", "warn", "unknown"
+# The points, in the order the page shows them: first what is set in the BIOS/UEFI, then the running system.
+KEYS = ("secure_boot", "tpm", "iommu", "kernel", "lockdown", "drivers", "keys")
 # Signers and keys that come with the distribution, not from someone at home.
 _TRUSTED = re.compile(r"fedora|red hat|universal blue|ublue", re.IGNORECASE)
 
 
 @dataclass
 class Item:
-    key: str                    # secure_boot | tpm | kernel | drivers | keys
+    key: str                    # one of KEYS
     state: str                  # ok | bad | warn | unknown
     why: str = ""               # a short code for the text (off, legacy, setup_mode, none, v1, other, ...)
     names: list[str] = field(default_factory=list)   # signers or key names, to show
@@ -259,6 +268,43 @@ def check_tpm(sys_root: Path) -> Item:
     return Item("tpm", UNKNOWN, "version")
 
 
+# -------------------------------------------------------------------------------------- lockdown, IOMMU ---
+
+def check_lockdown(sys_root: Path) -> Item:
+    """Kernel lockdown, from securityfs: 'none [integrity] confidentiality' (the current mode in brackets)."""
+    path = sys_root / "kernel" / "security" / "lockdown"
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return Item("lockdown", UNKNOWN, "missing")
+    except OSError:
+        return Item("lockdown", UNKNOWN, "unreadable")
+    m = re.search(r"\[([a-z]+)\]", text)
+    if not m:
+        return Item("lockdown", UNKNOWN, "unreadable")
+    if m.group(1) in ("integrity", "confidentiality"):
+        return Item("lockdown", OK, m.group(1), [m.group(1)])
+    return Item("lockdown", WARN, "none")
+
+
+def check_iommu(sys_root: Path) -> Item:
+    """IOMMU: the kernel lists each IOMMU it uses under /sys/class/iommu (ivhd0 on AMD, dmar0 on Intel)."""
+    try:
+        names = sorted(p.name for p in (sys_root / "class" / "iommu").iterdir())
+    except FileNotFoundError:
+        names = []
+    except OSError:
+        return Item("iommu", UNKNOWN, "unreadable")
+    if not names:
+        return Item("iommu", WARN, "none")
+    kinds = []
+    for name in names:
+        kind = "AMD-Vi" if name.startswith("ivhd") else "Intel VT-d" if name.startswith("dmar") else name
+        if kind not in kinds:
+            kinds.append(kind)
+    return Item("iommu", OK, "", kinds)
+
+
 # ---------------------------------------------------------------------------------------- drivers, keys ---
 
 def check_drivers(proc_root: Path) -> Item:
@@ -353,18 +399,19 @@ def _run(*cmd: str, timeout: int = 10) -> tuple[int, str]:
 RUN = _run   # tests put a fake mokutil here
 
 
-PREVIEW = [Item("secure_boot", BAD, "off"), Item("tpm", OK), Item("kernel", OK, "fedora", ["Fedora Secure Boot Signer"]),
+PREVIEW = [Item("secure_boot", BAD, "off"), Item("tpm", OK), Item("iommu", OK, "", ["AMD-Vi"]),
+           Item("kernel", OK, "fedora", ["Fedora Secure Boot Signer"]), Item("lockdown", WARN, "none"),
            Item("drivers", OK), Item("keys", UNKNOWN, "no_secure_boot")]
 
 
 def check(sys_root: Path = Path("/sys"), proc_root: Path = Path("/proc"), modules: Path = Path("/usr/lib/modules"),
           release: str | None = None) -> list[Item]:
-    """All five points, in the order the page shows them."""
+    """All the points (KEYS), in the order the page shows them."""
     if _c.VOORBEELD:
         return [Item(i.key, i.state, i.why, list(i.names)) for i in PREVIEW]
     sb = check_secure_boot(sys_root)
-    return [sb, check_tpm(sys_root), check_kernel(modules, release or os.uname().release), check_drivers(proc_root),
-            check_keys(sys_root, sb)]
+    return [sb, check_tpm(sys_root), check_iommu(sys_root), check_kernel(modules, release or os.uname().release),
+            check_lockdown(sys_root), check_drivers(proc_root), check_keys(sys_root, sb)]
 
 
 def verdict(items: list[Item]) -> str:
@@ -381,6 +428,8 @@ def title(item: Item) -> str:
     return {
         "secure_boot": t("Beveiligd opstarten (Secure Boot)", "Secure Boot"),
         "tpm": t("TPM 2.0", "TPM 2.0"),
+        "iommu": t("IOMMU (bescherming van het geheugen)", "IOMMU (memory protection)"),
+        "lockdown": t("Kernel afgeschermd (lockdown)", "Kernel lockdown"),
         "kernel": t("Kernel ondertekend door Fedora", "Kernel signed by Fedora"),
         "drivers": t("Alleen ondertekende stuurprogramma's", "Only signed drivers"),
         "keys": t("Geen zelfgemaakte sleutels", "No home-made keys"),
@@ -399,6 +448,8 @@ def explanation(item: Item) -> str:
     if item.state == UNKNOWN:
         if k == "keys" and w == "no_secure_boot":
             return t("Pas te controleren als Secure Boot aan staat.", "Can only be checked when Secure Boot is on.")
+        if k == "lockdown" and w == "missing":
+            return t("Deze kernel meldt niet of hij afgeschermd is.", "This kernel does not report its lockdown.")
         return t("BugOS kon dit niet lezen zonder beheerdersrechten. Het kan best in orde zijn.",
                  "BugOS could not read this without administrator rights. It may well be fine.")
     if k == "secure_boot":
@@ -425,6 +476,21 @@ def explanation(item: Item) -> str:
                     "Your PC has an older TPM 1.2. See whether your BIOS/UEFI offers fTPM (AMD) or PTT (Intel): that "
                     "is TPM 2.0."),
         }.get(w, "")
+    if k == "iommu":
+        if item.state == OK:
+            return t("Staat aan: {n}.", "Is on: {n}.").format(n=", ".join(item.names))
+        return t("Geen IOMMU gevonden. Sommige anti-cheat vraagt erom, tegen valsspelen via hardware. Zet hem aan in "
+                 "je BIOS/UEFI: bij AMD heet hij IOMMU of AMD-Vi (zet ook SVM aan), bij Intel VT-d.",
+                 "No IOMMU found. Some anti-cheat asks for it, against cheating through hardware. Turn it on in your "
+                 "BIOS/UEFI: on AMD it is called IOMMU or AMD-Vi (turn on SVM too), on Intel VT-d.")
+    if k == "lockdown":
+        if item.state == OK:
+            return t("Staat aan ({n}): ook een beheerder kan de draaiende kernel niet aanpassen.",
+                     "Is on ({n}): not even an administrator can change the running kernel.").format(n=w)
+        return t("Staat uit. Dat gaat vanzelf aan als BugOS met Secure Boot start. Staat Secure Boot al aan, dan "
+                 "is de kernel gestart met lockdown=none: vraag eerst hulp.",
+                 "Is off. It turns on by itself when BugOS starts with Secure Boot. If Secure Boot is on already, "
+                 "the kernel was started with lockdown=none: ask for help first.")
     if k == "kernel":
         if item.state == OK:
             return t("Ondertekend door: {n}.", "Signed by: {n}.").format(n=names)
@@ -466,8 +532,11 @@ def verdict_text(items: list[Item]) -> tuple[str, str]:
         return (t("Nog niet klaar voor anti-cheat", "Not ready for anti-cheat yet"),
                 t("Nog {n} ding te doen.", "{n} thing left to do.").format(n=todo) if todo == 1 else
                 t("Nog {n} dingen te doen.", "{n} things left to do.").format(n=todo))
-    return (t("Waarschijnlijk klaar voor anti-cheat", "Probably ready for anti-cheat"),
-            t("Niet alles kon gecontroleerd worden. Kijk hieronder.", "Not everything could be checked. See below."))
+    if UNKNOWN in {i.state for i in items}:
+        line = t("Niet alles kon gecontroleerd worden. Kijk hieronder.", "Not everything could be checked. See below.")
+    else:
+        line = t("Er is iets om naar te kijken. Kijk hieronder.", "Something may need a look. See below.")
+    return t("Waarschijnlijk klaar voor anti-cheat", "Probably ready for anti-cheat"), line
 
 
 def never_text() -> str:

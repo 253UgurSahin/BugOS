@@ -240,6 +240,18 @@ with Real():
     hg.RUN = lambda *c, timeout=0: (0, "org.mozilla.firefox\n")
     check(hg.restart_steam(False) == "started" and started == [tuple(hg.start_command(False))],
           "Steam: not running: just start it")
+    # With a systemd user manager, Steam gets a scope of its own, not Settings' scope (Task Manager, U125).
+    import bugos_steam_setup as steam_setup
+    real_systemd_user = steam_setup._systemd_user
+    steam_setup._systemd_user = lambda: True
+    started.clear()
+    hg.restart_steam(True)
+    argv = list(started[0]) if started else []
+    check(argv[:5] == ["systemd-run", "--user", "--scope", "--quiet", "--collect"]
+          and any(a.startswith("--unit=app-bugos-steam-") and a.endswith(".scope") for a in argv)
+          and argv[argv.index("--") + 1:] == hg.start_command(True),
+          f"Steam: restarted in a scope of its own (app-bugos-steam-*.scope), not in Settings' scope ({argv[:6]})")
+    steam_setup._systemd_user = real_systemd_user
     hg.START = lambda *c: False
     check(hg.restart_steam(True) == "failed", "Steam: could not start: 'failed'")
 
@@ -303,9 +315,11 @@ with Real():
     calls.clear()
     gs.RUN = lambda *c, timeout=0: (calls.append(c), (0, ""))[1]
     check(gs.install_layer(runtime) == "installed" and calls == [
-        ("flatpak", "install", "--system", "-y", "--noninteractive", "flathub",
+        ("flatpak", "install", "--system", "-y", "flathub",
          "runtime/org.freedesktop.Platform.VulkanLayer.gamescope/x86_64/26.08")],
         "gamescope add-on: installed from Flathub for the whole computer, like the Store does")
+    check(calls and "--noninteractive" not in calls[0] and "-y" in calls[0],
+          "gamescope add-on: without --noninteractive, so polkit can ask a non-administrator for a password")
     gs.RUN = lambda *c, timeout=0: (1, "")
     check(gs.install_layer(runtime) == "failed" and gs.install_layer(None) == "no_steam",
           "gamescope add-on: a failed install or no Steam says so")
@@ -413,8 +427,13 @@ efivar(good, "MokListRT", ac.SHIM_GUID, signature_list([ublue_key]))
 (good / "sys" / "class" / "tpm" / "tpm0" / "tpm_version_major").write_text("2\n")
 (good / "proc" / "sys" / "kernel" / "tainted").write_text("4096\n")   # out-of-tree (signed) module: fine
 (good / "modules" / REL / "vmlinuz").write_bytes(pe_with([fedora_sig, ublue_sig]))
+(good / "sys" / "kernel" / "security").mkdir(parents=True)
+(good / "sys" / "kernel" / "security" / "lockdown").write_text("none [integrity] confidentiality\n")
+(good / "sys" / "class" / "iommu" / "ivhd0").mkdir(parents=True)
 items = run_check(good)
-check([i for i in items] == ["secure_boot", "tpm", "kernel", "drivers", "keys"], "anti-cheat: five points, in order")
+check([i for i in items] == ["secure_boot", "tpm", "iommu", "kernel", "lockdown", "drivers", "keys"]
+      and tuple(items) == ac.KEYS,
+      "anti-cheat: seven points, in order (with lockdown and IOMMU, as the proposal asks)")
 check(all(i.state == ac.OK for i in items.values()), f"anti-cheat: the good PC is OK everywhere "
       f"({[(i.key, i.state, i.why) for i in items.values()]})")
 check(items["kernel"].why == "fedora" and ac.explanation(items["kernel"]) == "Signed by: Fedora, Universal Blue.",
@@ -422,6 +441,33 @@ check(items["kernel"].why == "fedora" and ac.explanation(items["kernel"]) == "Si
 check(ac.verdict(list(items.values())) == "ready" and ac.verdict_text(list(items.values()))[0] == "Ready for anti-cheat",
       "anti-cheat: verdict 'Ready for anti-cheat'")
 check(not RUNS, "anti-cheat: everything read from /sys and /proc, no mokutil needed")
+check(items["lockdown"].why == "integrity" and "integrity" in ac.explanation(items["lockdown"])
+      and items["iommu"].names == ["AMD-Vi"] and "AMD-Vi" in ac.explanation(items["iommu"]),
+      "anti-cheat: lockdown 'integrity' (the bracketed mode) and the AMD IOMMU (ivhd0: AMD-Vi) are OK")
+
+# Lockdown and IOMMU: off, missing, Intel.
+(good / "sys" / "kernel" / "security" / "lockdown").write_text("[none] integrity confidentiality\n")
+i = run_check(good)["lockdown"]
+check(i.state == ac.WARN and i.why == "none" and "Secure Boot" in ac.explanation(i),
+      "anti-cheat: lockdown 'none' is a warning that says it comes with Secure Boot")
+check(ac.verdict(list(run_check(good).values())) == "unsure"
+      and ac.verdict_text(list(run_check(good).values()))[1] == "Something may need a look. See below.",
+      "anti-cheat: a warning alone: 'probably ready', and 'something may need a look' (not 'could not be checked')")
+(good / "sys" / "kernel" / "security" / "lockdown").write_text("none integrity [confidentiality]\n")
+check(run_check(good)["lockdown"].state == ac.OK, "anti-cheat: lockdown 'confidentiality' is OK too")
+(good / "sys" / "kernel" / "security" / "lockdown").unlink()
+i = run_check(good)["lockdown"]
+check(i.state == ac.UNKNOWN and "does not report" in ac.explanation(i), "anti-cheat: no lockdown file: unknown")
+(good / "sys" / "kernel" / "security" / "lockdown").write_text("none [integrity] confidentiality\n")
+(good / "sys" / "class" / "iommu" / "ivhd0").rmdir()
+i = run_check(good)["iommu"]
+check(i.state == ac.WARN and all(w in ac.explanation(i) for w in ("AMD-Vi", "SVM", "VT-d", "BIOS")),
+      "anti-cheat: no IOMMU: a warning, with the BIOS settings for AMD (AMD-Vi, SVM) and Intel (VT-d)")
+(good / "sys" / "class" / "iommu" / "dmar0").mkdir()
+check(run_check(good)["iommu"].names == ["Intel VT-d"], "anti-cheat: an Intel IOMMU (dmar0) is VT-d")
+(good / "sys" / "class" / "iommu" / "dmar0").rmdir()
+(good / "sys" / "class" / "iommu" / "ivhd0").mkdir()
+check(all(i.state == ac.OK for i in run_check(good).values()), "anti-cheat: the good PC is OK everywhere again")
 
 # Secure Boot off, setup mode, legacy BIOS.
 off = tree("off")
@@ -510,11 +556,11 @@ check(all(ac.explanation(ac.Item(k, ac.UNKNOWN, "unreadable")).startswith("BugOS
 
 # ================================================================================================ pages ===
 
-lader = importlib.machinery.SourceFileLoader("instellingen", str(ROOT / "system_files" / "usr" / "bin" / "bugos-settings"))
-spec = importlib.util.spec_from_loader("instellingen", lader)
+loader = importlib.machinery.SourceFileLoader("instellingen", str(ROOT / "system_files" / "usr" / "bin" / "bugos-settings"))
+spec = importlib.util.spec_from_loader("instellingen", loader)
 mod = importlib.util.module_from_spec(spec)
 sys.modules["instellingen"] = mod
-lader.exec_module(mod)
+loader.exec_module(mod)
 from PySide6.QtCore import QThreadPool  # noqa: E402
 from PySide6.QtWidgets import QDialog  # noqa: E402
 
@@ -587,11 +633,11 @@ check(page.melding.tekst.text() == hdr.failure_text("refused") and page.melding.
       "Display: a refused change says so in plain words and shows how it really is")
 hdr.apply = old_apply
 scherm_mod.HoudenDialoog = old_dialog
-lijst = bi.beeldschermen()
-page.toon((70, False, 1.25, lijst, {}))
+screen_list = bi.beeldschermen()
+page.toon((70, False, 1.25, screen_list, {}))
 check(not page.hdr_row.isVisibleTo(page) and not page.vrr_row.isVisibleTo(page) and not page.sdr_row.isVisibleTo(page),
       "Display: a screen without HDR or VRR shows neither")
-page.toon((70, False, 1.25, lijst))
+page.toon((70, False, 1.25, screen_list))
 check(not page.hdr_row.isVisibleTo(page), "Display: the old answer without colour data still works (nothing extra)")
 
 window.ga_naar("spelen")
@@ -661,6 +707,15 @@ check(games.scope_card.isVisibleTo(games) and games.render_choices.knoppen[""].i
       "Gaming: 'Games in gamescope' with the render size (Screen) and the add-on Steam from Flathub needs")
 check("gamescope -W 1920 -H 1200 -r 60" in games.options_row.uitleg.text() and "%command%" in games.options_row.uitleg.text(),
       "Gaming: the launch options for Steam, made for the screen")
+# At the normal width (1100 px) the five wide choices go under the text, so the explanation keeps the row's width
+# instead of a narrow column of seven short lines.
+window.show()
+settle()
+check(games.render_row._gestapeld and games.render_row.uitleg.width() > 400
+      and games.render_row.uitleg.height() <= 3 * games.render_row.uitleg.fontMetrics().lineSpacing(),
+      f"Gaming: 'Game render size' has its choices under the text at the normal width "
+      f"(text {games.render_row.uitleg.width()} x {games.render_row.uitleg.height()} px)")
+window.hide()
 games.render_choices.knoppen["performance"].click()
 settle()
 check(bi._VB.get("scope_render") == "performance" and "-w 960 -h 600 -F fsr" in games.options_row.uitleg.text()

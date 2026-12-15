@@ -127,6 +127,14 @@ check("--hdr-enabled" in args and "--adaptive-sync" in args, "scope: --hdr/--vrr
 args = bs.gamescope_args(None, bs.parse([], {"BUGOS_SCOPE_RENDER": "1280x720"})[0])
 check(args == ["-w", "1280", "-h", "720", "-F", "fsr", "-f"],
       f"scope: without the screen (kscreen-doctor failed): no -W/-H/-r, only what was asked ({args})")
+# BUGOS_SCOPE_ARGS with an unbalanced quote (it lives in environment.d, so it reaches every game): ignored with a
+# warning, never a traceback that keeps the game from starting.
+try:
+    opts, game = bs.parse(["--", "g"], {"BUGOS_SCOPE_ARGS": '--foo "bar'})
+    check(opts.extra == [] and game == ["g"] and any("BUGOS_SCOPE_ARGS" in w for w in opts.warnings),
+          f"scope: BUGOS_SCOPE_ARGS with an unbalanced quote is ignored, with a warning ({opts.warnings})")
+except ValueError as error:
+    check(False, f"scope: BUGOS_SCOPE_ARGS with an unbalanced quote must not raise ({error!r})")
 for bad in (["--render"], ["--fps", "lots"], ["--whatever"]):
     try:
         bs.parse(bad, {})
@@ -184,6 +192,10 @@ check(r.returncode == 0 and (TMP / "game.args").read_text().startswith("--fullsc
       f"bugos-scope without gamescope: the game runs directly ({r.stderr.strip()})")
 r = scope("--dry-run", "--render", "quality", "--", "the-game")
 check(r.returncode == 0 and "-w 3414 -h 1440 -F fsr" in r.stdout, f"bugos-scope --dry-run shows the command ({r.stdout.strip()})")
+r = scope("--dry-run", "--", "the-game", BUGOS_SCOPE_ARGS='--foo "bar')
+check(r.returncode == 0 and "gamescope -W 5120" in r.stdout and r.stdout.strip().endswith("the-game")
+      and "Traceback" not in r.stderr and "BUGOS_SCOPE_ARGS" in r.stderr,
+      f"bugos-scope: an unbalanced quote in BUGOS_SCOPE_ARGS is ignored with a warning, the game still runs ({r.stderr.strip()[-80:]})")
 r = scope("--steam-options")
 check(r.returncode == 0 and r.stdout.strip().endswith("-f -- %command%") and r.stdout.startswith("gamescope -W 5120"),
       f"bugos-scope --steam-options ({r.stdout.strip()})")

@@ -70,9 +70,9 @@ def wish_path() -> Path:
 
 def flatpak_app_dirs() -> list[Path]:
     """Where Flatpak deploys apps: for the whole computer (the Store installs there) and for this user only."""
-    systeem = Path(os.environ.get("BUGOS_FLATPAK_SYSTEM_DIR") or "/var/lib/flatpak") / "app"
-    gebruiker = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "flatpak" / "app"
-    return [systeem, gebruiker]
+    system = Path(os.environ.get("BUGOS_FLATPAK_SYSTEM_DIR") or "/var/lib/flatpak") / "app"
+    user = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "flatpak" / "app"
+    return [system, user]
 
 
 # ===================================================================== is Steam there? ===
@@ -106,8 +106,8 @@ def steam_silent(command: tuple) -> tuple:
     afterwards (start menu or tray) simply gets the sign-in window (A-10)."""
     if not command:
         return ()
-    taal = STEAM_TALEN.get(bugos_base.TAAL, "")   # a language Steam does not know: Steam picks one itself
-    return tuple(command) + ("-silent",) + (("-language", taal) if taal else ())
+    language = STEAM_TALEN.get(bugos_base.TAAL, "")   # a language Steam does not know: Steam picks one itself
+    return tuple(command) + ("-silent",) + (("-language", language) if language else ())
 
 
 # ===================================================================== the network ===
@@ -116,18 +116,18 @@ def net_state() -> str:
     """'online' (internet, not metered), 'metered' (internet over a data plan, such as a phone hotspot) or 'offline'.
     From NetworkManager's last look (no new check), so it is quick. 'unknown' with a connection counts as online, as in
     Welcome: NetworkManager's own check may be off or unable to reach its server while the internet works."""
-    stand = _nmcli("-t", "-f", "CONNECTIVITY", "general")
-    if stand != "full":
-        if stand != "unknown" or not _nmcli("-t", "-f", "STATE", "general").startswith("connected"):
+    connectivity = _nmcli("-t", "-f", "CONNECTIVITY", "general")
+    if connectivity != "full":
+        if connectivity != "unknown" or not _nmcli("-t", "-f", "STATE", "general").startswith("connected"):
             return "offline"
     try:
-        uit = subprocess.run(["busctl", "get-property", "org.freedesktop.NetworkManager",
+        out = subprocess.run(["busctl", "get-property", "org.freedesktop.NetworkManager",
                               "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager", "Metered"],
                              capture_output=True, text=True, timeout=5).stdout.split()
     except (OSError, subprocess.SubprocessError):
-        uit = []
+        out = []
     # NMMetered: 1 = yes, 3 = guessed yes (a phone hotspot), as in bugos-first-boot.
-    return "metered" if len(uit) == 2 and uit[1] in ("1", "3") else "online"
+    return "metered" if len(out) == 2 and out[1] in ("1", "3") else "online"
 
 
 def _nmcli(*args: str) -> str:
@@ -137,19 +137,19 @@ def _nmcli(*args: str) -> str:
         return ""
     if r.returncode != 0:
         return ""
-    regels = [x.strip() for x in r.stdout.splitlines() if x.strip()]
-    return regels[-1] if regels else ""
+    lines = [x.strip() for x in r.stdout.splitlines() if x.strip()]
+    return lines[-1] if lines else ""
 
 
 # ===================================================================== the wish ===
 
 def read_wish() -> dict | None:
     """The wish, or None when there is none. A broken file still counts as a wish (with no attempts yet)."""
-    pad = wish_path()
-    if not pad.exists():
+    path = wish_path()
+    if not path.exists():
         return None
     try:
-        data = json.loads(pad.read_text(encoding="utf-8") or "{}")
+        data = json.loads(path.read_text(encoding="utf-8") or "{}")
     except (OSError, ValueError):
         data = {}
     if not isinstance(data, dict):
@@ -162,12 +162,12 @@ def read_wish() -> dict | None:
 
 
 def save_wish(wish: dict) -> None:
-    pad = wish_path()
+    path = wish_path()
     try:
-        pad.parent.mkdir(parents=True, exist_ok=True)
-        tijdelijk = pad.with_name(pad.name + ".new")
-        tijdelijk.write_text(json.dumps(wish) + "\n", encoding="utf-8")
-        os.replace(tijdelijk, pad)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".new")
+        tmp.write_text(json.dumps(wish) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
     except OSError:
         pass
 
@@ -202,8 +202,8 @@ def helper_command() -> list[str]:
     if not _systemd_user():
         return helper
     # --setenv=NAME without a value copies NAME from here.
-    omgeving = [f"--setenv={n}" for n in HELPER_ENV if os.environ.get(n)]
-    return ["systemd-run", "--user", "--quiet", "--collect", "--unit=bugos-steam-setup", *omgeving, "--", *helper]
+    env_args = [f"--setenv={n}" for n in HELPER_ENV if os.environ.get(n)]
+    return ["systemd-run", "--user", "--quiet", "--collect", "--unit=bugos-steam-setup", *env_args, "--", *helper]
 
 
 def own_scope(command: tuple) -> tuple:
@@ -211,8 +211,8 @@ def own_scope(command: tuple) -> tuple:
     systemd stops everything still in that service, which must never be Steam."""
     if not command or not _systemd_user():
         return tuple(command)
-    eenheid = f"app-bugos-steam-{os.getpid():x}{os.urandom(3).hex()}.scope"
-    return ("systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={eenheid}", "--", *command)
+    unit = f"app-bugos-steam-{os.getpid():x}{os.urandom(3).hex()}.scope"
+    return ("systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={unit}", "--", *command)
 
 
 # ===================================================================== the helper ===
@@ -256,13 +256,13 @@ def run(sleep=time.sleep, clock=time.monotonic) -> str:
     wish = read_wish()
     if wish is None:
         return "nothing"
-    slot = _lock()
-    if slot is None:
+    held_lock = _lock()
+    if held_lock is None:
         return "busy"
     try:
         return _run(wish, sleep, clock)
     finally:
-        slot.close()
+        held_lock.close()
 
 
 def _run(wish: dict, sleep, clock) -> str:
@@ -278,7 +278,7 @@ def _run(wish: dict, sleep, clock) -> str:
                  "Installing Steam by itself did not work a few times. Get Steam from the BugOS Store; there you see "
                  "what goes wrong."))
         return "gave_up"
-    einde = clock() + DEADLINE
+    deadline = clock() + DEADLINE
 
     # 1. Wait for internet that is not a data plan.
     while True:
@@ -300,7 +300,7 @@ def _run(wish: dict, sleep, clock) -> str:
                          "opstarten.",
                          "BugOS installs Steam by itself through the Store as soon as you are online, also after a "
                          "restart."))
-        if clock() >= einde:
+        if clock() >= deadline:
             return "offline"
         sleep(NET_POLL)
         if steam_command(thorough=False):   # you got it from the Store yourself in the meantime
@@ -316,8 +316,8 @@ def _run(wish: dict, sleep, clock) -> str:
            t("Volg het in de BugOS Winkel, bij Downloads. Daarna wordt Steam op de achtergrond klaargezet.",
              "Follow it in the BugOS Store, under Downloads. After that, Steam is set up in the background."))
     bugos_base.start("bugos-store", "--install", STEAM_ID)
-    mislukt_sinds: float | None = None
-    while clock() < einde:
+    failed_since: float | None = None
+    while clock() < deadline:
         sleep(POLL)
         if steam_command(thorough=False):
             set_up_now()
@@ -328,8 +328,8 @@ def _run(wish: dict, sleep, clock) -> str:
             clear_wish()   # your choice in the Store: never again by itself
             return "cancelled"
         if state == "failed":
-            mislukt_sinds = clock() if mislukt_sinds is None else mislukt_sinds
-            if clock() - mislukt_sinds >= FAILED_GRACE:
+            failed_since = clock() if failed_since is None else failed_since
+            if clock() - failed_since >= FAILED_GRACE:
                 if wish["attempts"] < MAX_ATTEMPTS:
                     notify(t("Steam is nog niet geïnstalleerd", "Steam is not installed yet"),
                            t("BugOS probeert het opnieuw de volgende keer dat je inlogt. Of druk nu in de Winkel, bij "
@@ -338,7 +338,7 @@ def _run(wish: dict, sleep, clock) -> str:
                              "Downloads, now."))
                 return "failed"
         else:
-            mislukt_sinds = None   # 'Try again' in the Store: it is queued or running again
+            failed_since = None   # 'Try again' in the Store: it is queued or running again
     return "timeout"
 
 
@@ -349,7 +349,7 @@ def main() -> int:
             return 0   # the live USB: never install anything for a session that is thrown away
     except OSError:
         pass
-    uitkomst = run()
-    if uitkomst != "nothing":
-        print(f"bugos-welcome --steam: {uitkomst}", file=sys.stderr)
+    outcome = run()
+    if outcome != "nothing":
+        print(f"bugos-welcome --steam: {outcome}", file=sys.stderr)
     return 0

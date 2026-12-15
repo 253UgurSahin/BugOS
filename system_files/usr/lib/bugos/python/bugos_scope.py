@@ -53,6 +53,7 @@ class Options:
     dry_run: bool = False
     steam_options: bool = False
     help: bool = False
+    warnings: list[str] = field(default_factory=list)   # settings that were ignored, for stderr (never fatal)
 
 
 class UsageError(ValueError):
@@ -139,16 +140,28 @@ def _switch(value: str | None) -> bool | None:
     return None
 
 
+def _extra_args(value: str, warnings: list[str]) -> list[str]:
+    """BUGOS_SCOPE_ARGS split like a shell does. It usually lives in environment.d and so reaches every game: one with
+    an unbalanced quote is ignored (with a warning), so a bad setting never keeps a game from starting."""
+    try:
+        return shlex.split(value)
+    except ValueError as error:
+        warnings.append(f"BUGOS_SCOPE_ARGS ignored ({error}): {value}")
+        return []
+
+
 def parse(argv: list[str], env: dict[str, str]) -> tuple[Options, list[str]]:
     """Options from the environment first, then from the command line; everything after '--' is the game."""
+    warnings: list[str] = []
     opts = Options(
         render=env.get("BUGOS_SCOPE_RENDER", ""),
         output=env.get("BUGOS_SCOPE_OUTPUT", ""),
         hdr=_switch(env.get("BUGOS_SCOPE_HDR")),
         vrr=_switch(env.get("BUGOS_SCOPE_VRR")),
         fps=int(_number(env.get("BUGOS_SCOPE_FPS"))),
-        extra=shlex.split(env.get("BUGOS_SCOPE_ARGS", "")),
+        extra=_extra_args(env.get("BUGOS_SCOPE_ARGS", ""), warnings),
         off=_switch(env.get("BUGOS_SCOPE_OFF")) is True,
+        warnings=warnings,
     )
     args = list(argv)
     command: list[str] = []

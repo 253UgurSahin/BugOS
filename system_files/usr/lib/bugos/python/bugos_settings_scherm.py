@@ -567,7 +567,7 @@ class SchermPagina(Blad):
         self.beeld_kaart.voeg(self.hdr_row)
         self.sdr_slider = Regelaar(hdr.nits_to_percent(hdr.SDR_DEFAULT_NITS))
         self.sdr_slider.veranderd.connect(self.set_sdr)
-        self.sdr_row = Rij("zon", t("Helderheid van gewone beelden", "SDR content brightness"),
+        self.sdr_row = Rij("foto", t("Helderheid van gewone beelden", "SDR content brightness"),
                            t("Hoe fel vensters en gewone video's zijn terwijl HDR aan staat. Niet op het felst: dan "
                              "zien games geen HDR meer.",
                              "How bright windows and ordinary videos are while HDR is on. Not at the brightest: then "
@@ -576,7 +576,7 @@ class SchermPagina(Blad):
         vrr_title = t("Adaptieve synchronisatie (VRR)", "Adaptive sync (VRR)")
         self.vrr_choices = keuzes_voor([("never", t("Nooit", "Never")), ("automatic", t("Automatisch", "Automatic")),
                                 ("always", t("Altijd", "Always"))], vrr_title, self.set_vrr)
-        self.vrr_row = Rij("klok", vrr_title,
+        self.vrr_row = Rij("videokaart", vrr_title,
                            t("Het scherm volgt de game (FreeSync, G-Sync): minder haperen, geen scheuren. Automatisch: "
                              "alleen bij games op volledig scherm.",
                              "The screen follows the game (FreeSync, G-Sync): less stutter, no tearing. Automatic: only "

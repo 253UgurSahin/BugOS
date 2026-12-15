@@ -701,21 +701,21 @@ class Jij(Pagina):
                               "klein")
         self.al_bezig.hide()
         self.lay.addWidget(self.al_bezig)
-        # Steam is not there and there is no usable internet yet: what happens then (text set in bij_volgende).
+        # Steam is not there and there is no usable internet yet: what happens then (text set in show_steam_state).
         self.steam_nog = label("", "klein")
         self.steam_nog.hide()
         self.lay.addWidget(self.steam_nog)
         # Steam is not there, and you are online: the Store installs it after 'Let's go' (steam_setup).
-        self.steam_wachtrij = label(t("Na 'Aan de slag' installeert de BugOS Winkel Steam. Je ziet de voortgang in de "
-                                      "Winkel, bij Downloads; daar kun je het ook annuleren. Daarna haalt Steam op de "
-                                      "achtergrond een update op (ongeveer 500 MB), en log je in via het startmenu.",
-                                      "After 'Let's go', the BugOS Store installs Steam. You see the progress in the "
-                                      "Store, under Downloads; you can also cancel it there. After that, Steam "
-                                      "downloads an update in the background (about 500 MB), and you sign in from the "
-                                      "start menu."), "klein")
-        self.steam_wachtrij.hide()
-        self.lay.addWidget(self.steam_wachtrij)
-        self.steam_wens = False   # Steam must be installed after 'Let's go' (Welkom.steam_klaarzetten)
+        self.steam_queue_note = label(
+            t("Na 'Aan de slag' installeert de BugOS Winkel Steam. Je ziet de voortgang in de Winkel, bij Downloads; "
+              "daar kun je het ook annuleren. Daarna haalt Steam op de achtergrond een update op (ongeveer 500 MB), en "
+              "log je in via het startmenu.",
+              "After 'Let's go', the BugOS Store installs Steam. You see the progress in the Store, under Downloads; "
+              "you can also cancel it there. After that, Steam downloads an update in the background (about 500 MB), "
+              "and you sign in from the start menu."), "klein")
+        self.steam_queue_note.hide()
+        self.lay.addWidget(self.steam_queue_note)
+        self.steam_wanted = False   # Steam must be installed after 'Let's go' (Welkom.steam_klaarzetten)
         # A-10: Steam start niet meer meteen. Vroeger kwamen er midden in Welkom Engelse vensters ('Steam setup',
         # 'Updating Steam...') en daarna vanzelf een Engels inlogvenster. Nu zetten we Steam pas klaar als je Welkom
         # afsluit ('Aan de slag'), stil in het systeemvak, en zeggen we hier vooraf wat er gaat gebeuren.
@@ -729,6 +729,9 @@ class Jij(Pagina):
                                     "account."), "klein")
         self.steam_uitleg.hide()
         self.lay.addWidget(self.steam_uitleg)
+        # The text for Steam shows as soon as you turn the switch on (and goes when you turn it off), so you read it
+        # before 'Next', not only after coming back with 'Back'.
+        self.gamer.schuif.toggled.connect(self.show_steam_state)
         # Wat al aan staat (de lichte stand zet zichzelf aan op een oudere pc), staat hier ook aan (U179).
         for naam, rij, script in (("oud", self.oud, "bugos-light-mode"), ("dev", self.dev, "bugos-developer")):
             try:
@@ -760,10 +763,15 @@ class Jij(Pagina):
             self.office_begin = office
         # Gamen: Steam starten we hier niet meer (A-10), dat gebeurt pas bij 'Aan de slag' (Welkom.steam_klaarzetten),
         # stil. Er loopt dus nog niets: het schuifje blijft vrij, en via Terug kun je het weer uitzetten.
-        # Steam not there: it is installed through the Store after 'Let's go'. Say which of the two happens: now (you
-        # are online) or later, by itself, once there is internet that is not a phone hotspot.
-        self.steam_straks, self.steam_wens = (), False
-        for w in (self.steam_uitleg, self.steam_wachtrij, self.steam_nog):
+        # Read again here: Steam or the network may have changed since the switch was turned on.
+        self.show_steam_state()
+
+    def show_steam_state(self) -> None:
+        """What happens with Steam after 'Let's go', for the switch as it is now. Steam not there: it is installed
+        through the Store after 'Let's go'. Say which of the two happens: now (you are online) or later, by itself,
+        once there is internet that is not a phone hotspot. Switch off: no text and nothing to do."""
+        self.steam_straks, self.steam_wanted = (), False
+        for w in (self.steam_uitleg, self.steam_queue_note, self.steam_nog):
             w.hide()
         if not self.gamer.schuif.isChecked():
             return
@@ -772,24 +780,24 @@ class Jij(Pagina):
             self.steam_straks = steam_stil(opdracht)
             self.steam_uitleg.show()
             return
-        self.steam_wens = True
+        self.steam_wanted = True
         net = steam_setup.net_state()
         if net == "online":
-            self.steam_wachtrij.show()
+            self.steam_queue_note.show()
             return
         if net == "metered":
-            tekst_ = t("Je bent online via een databundel (zoals een telefoon-hotspot). Steam is meer dan een "
-                       "gigabyte, dus BugOS installeert het vanzelf via de Winkel zodra je wifi of een kabel hebt, ook "
-                       "na het opnieuw opstarten.",
-                       "You are online over a data plan (such as a phone hotspot). Steam is more than a gigabyte, so "
-                       "BugOS installs it by itself through the Store once you are on Wi-Fi or a cable, also after a "
-                       "restart.")
+            text = t("Je bent online via een databundel (zoals een telefoon-hotspot). Steam is meer dan een "
+                     "gigabyte, dus BugOS installeert het vanzelf via de Winkel zodra je wifi of een kabel hebt, ook "
+                     "na het opnieuw opstarten.",
+                     "You are online over a data plan (such as a phone hotspot). Steam is more than a gigabyte, so "
+                     "BugOS installs it by itself through the Store once you are on Wi-Fi or a cable, also after a "
+                     "restart.")
         else:
-            tekst_ = t("Je hebt nog geen internet. BugOS installeert Steam vanzelf via de Winkel zodra je online bent, "
-                       "ook na het opnieuw opstarten.",
-                       "You are not online yet. BugOS installs Steam by itself through the Store as soon as you are "
-                       "online, also after a restart.")
-        self.steam_nog.setText(tekst_)
+            text = t("Je hebt nog geen internet. BugOS installeert Steam vanzelf via de Winkel zodra je online bent, "
+                     "ook na het opnieuw opstarten.",
+                     "You are not online yet. BugOS installs Steam by itself through the Store as soon as you are "
+                     "online, also after a restart.")
+        self.steam_nog.setText(text)
         self.steam_nog.show()
 
 
@@ -980,8 +988,8 @@ class Welkom(WazigVlak):
         jij = next((p for p in self.paginas if isinstance(p, Jij)), None)
         if jij is None:
             return
-        if jij.steam_wens:
-            jij.steam_wens = False   # only once
+        if jij.steam_wanted:
+            jij.steam_wanted = False   # only once
             steam_setup.want()
             start(*steam_setup.helper_command())
             return

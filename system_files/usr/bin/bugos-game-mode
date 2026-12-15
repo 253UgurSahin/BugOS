@@ -23,7 +23,8 @@
 # Internal commands (for the systemd units, not for people):
 #   bugos-game-mode pause             -> ExecStartPre of the helper: pause what runs now, remember it (state file)
 #   bugos-game-mode restore           -> ExecStopPost of the helper: bring back exactly what pause stopped
-#   bugos-game-mode restore-at-login  -> at login: a session that ended while game mode was on left a state file
+#   bugos-game-mode restore-at-login  -> at login: bring back what an ended session paused, and when game mode is
+#                                        still on, start the helper again for this session
 
 # shellcheck source=system_files/usr/share/bugos/lib.sh
 . /usr/share/bugos/lib.sh
@@ -137,14 +138,27 @@ scherm_melding() {
 # while someone plays (/usr/libexec/bugos-game-mode-wait, at most 12 hours).
 GAME_TIMERS=(bugos-updatecheck.timer bugos-update-doosjes.timer flatpak-user-update.timer bugos-cloud-backup.timer)
 GAME_SERVICES=(bugos-update-doosjes.service flatpak-user-update.service bugos-cloud-backup.service)
+# Services that are stopped, never frozen, also while busy: they hold a lock that the Store waits for. The direct apps
+# update ('bugos-store-direct update-all') holds the direct-apps lock for its whole download, and an install or
+# removal in the Store waits for that lock, so a frozen one would stall the Store's queue for the whole game. Its
+# timer is Persistent and it is started again afterwards (kind 'restart'); a download that was cut off starts over.
+GAME_STOP_SERVICES=(bugos-update-doosjes.service)
 HELPER=bugos-game-mode-helper.service
 # One line per thing we paused: "<kind>\t<name>". Kinds: timer, frozen, restart, baloo.
 PAUSED="$BUGOS_CONFIG/game-mode-paused"
 
-# The file indexer (Baloo). Its state over D-Bus: 1 is Suspended (Baloo::IndexerState). Only when it runs: a call
-# to org.kde.baloo would otherwise start it (D-Bus activation).
+# The file indexer (Baloo). Only when it runs: a call to org.kde.baloo would otherwise start it (D-Bus activation).
 baloo_call() {
     gdbus call --session --dest org.kde.baloo --object-path /scheduler --method "org.kde.baloo.scheduler.$1" 2>/dev/null
+}
+
+# Its state, as a number (Baloo::IndexerState: 1 is Suspended), or nothing when it cannot be read. 'state' is a D-Bus
+# property of org.kde.baloo.scheduler, not a method (Q_PROPERTY in baloo's fileindexscheduler.h): gdbus prints the
+# property as '(<1>,)'.
+baloo_state() {
+    gdbus call --session --dest org.kde.baloo --object-path /scheduler \
+        --method org.freedesktop.DBus.Properties.Get org.kde.baloo.scheduler state 2>/dev/null |
+        sed -n 's/^(<\(int32 \)\{0,1\}\([0-9][0-9]*\)>,)$/\2/p'
 }
 
 # Timers: only start one again when it is still switched on. You may have turned it off meanwhile (Cloud backup,
@@ -175,7 +189,8 @@ pause() {
     for unit in "${GAME_SERVICES[@]}"; do
         state="" sub=""
         { read -r state; read -r sub; } < <(systemctl --user show -p ActiveState -p SubState --value "$unit" 2>/dev/null)
-        if [ "$sub" = auto-restart ]; then
+        if [ "$sub" = auto-restart ] || { [[ " ${GAME_STOP_SERVICES[*]} " == *" $unit "* ]] &&
+            { [ "$state" = active ] || [ "$state" = activating ]; }; }; then
             remember restart "$unit"
             timeout 20 systemctl --user stop "$unit" 2>/dev/null
         elif [ "$state" = active ] || [ "$state" = activating ]; then
@@ -183,9 +198,14 @@ pause() {
             timeout 20 systemctl --user freeze "$unit" 2>/dev/null
         fi
     done
-    if systemctl --user is-active --quiet kde-baloo.service 2>/dev/null && [ "$(baloo_call state)" != "(1,)" ]; then
-        remember baloo kde-baloo.service
-        baloo_call suspend >/dev/null
+    # Only suspend an indexer that we know is not suspended already: one you suspended yourself must stay suspended
+    # afterwards, so when its state cannot be read, leave it alone.
+    if systemctl --user is-active --quiet kde-baloo.service 2>/dev/null; then
+        state="$(baloo_state)"
+        if [ -n "$state" ] && [ "$state" != 1 ]; then
+            remember baloo kde-baloo.service
+            baloo_call suspend >/dev/null
+        fi
     fi
     if [ -f "$PAUSED" ]; then
         sort -u -o "$PAUSED" "$PAUSED"
@@ -231,11 +251,18 @@ restore() {
 }
 
 # At login: the helper of the previous session is gone (logged out, the computer was switched off) but its state
-# file is still here. Then the pauses end, also when game mode itself is still on: updates are security-relevant
-# and never stay paused longer than the session in which you turned game mode on. 'aan' starts them again.
+# file may still be here. First bring back what that session paused: updates are security-relevant and a pause never
+# outlives the session it was made in. Then, when game mode itself is still on (its marker survives a logout, like
+# full power and Do not disturb), start the helper again for this session. Otherwise Settings and the quick menu would
+# say game mode is on while Night Light, the screen and sleep were no longer held, and they cannot re-arm it (their
+# switch only turns it off). The helper's ExecStartPre pauses again, for this new session only, at most 12 hours.
 restore_at_login() {
     systemctl --user is-active --quiet "$HELPER" 2>/dev/null && return 0
     restore
+    if [ -f "$MARKER" ]; then
+        helper_start
+    fi
+    return 0
 }
 
 helper_start() {

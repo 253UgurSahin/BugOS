@@ -151,6 +151,9 @@ class Rij(QFrame):
             bugos_ui.zet_label_icoon(self.pijl, lijn_icoon("rechts", "tekst3", 16, gekozen=None), 16)
             lay.addWidget(self.pijl, 0, Qt.AlignmentFlag.AlignVCenter)
         self._gestapeld = False
+        # True: what is on the right always goes under the text, also on a wide page. For wide choices (five long
+        # labels) that would otherwise squeeze the explanation into a narrow column of many short lines.
+        self.always_below = False
         if self._kan_stapelen():
             # Anders legt de layout de breedte van één regel vast als minimum, en wordt de regel nooit smaller.
             lay.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
@@ -195,7 +198,7 @@ class Rij(QFrame):
         # Weer naast elkaar pas als er duidelijk ruimte is (een schuifbalk breed extra). Zonder die marge schommelde
         # een pagina op sommige maten (Scherm bij 840 x 700): naast elkaar -> past -> geen schuifbalk -> breder ...
         # en met de schuifbalk 10 px smaller -> onder elkaar -> te hoog -> schuifbalk: de regels sprongen steeds.
-        stapel = self.width() < (nodig + bugos_ui.px(RIJ_SPELING) if self._gestapeld else nodig)
+        stapel = self.always_below or self.width() < (nodig + bugos_ui.px(RIJ_SPELING) if self._gestapeld else nodig)
         # De titel breekt af als hij niet op één regel past: naast wat rechts staat, of (gestapeld) over de hele regel.
         afbreken = self.width() < vast + titel + (0 if stapel else rechts)
         if afbreken != self.titel.wordWrap():

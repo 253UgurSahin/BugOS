@@ -73,6 +73,8 @@ def main(argv: list[str]) -> int:
               file=sys.stderr)
         print(usage(), file=sys.stderr)
         return 2
+    for warning in opts.warnings:
+        print(f"bugos-scope: {warning}", file=sys.stderr)
     if opts.help:
         print(usage())
         return 0
