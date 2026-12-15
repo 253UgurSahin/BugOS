@@ -164,10 +164,24 @@ def omgeving() -> dict[str, str]:
     return {**os.environ, "WINEPREFIX": str(prefix()), "WINEDEBUG": "-all"}
 
 
+def als_tekst(data: bytes | None) -> str:
+    """Wine output as text. Wine's own tools ('wine uninstaller --list') write in the Windows ANSI code page
+    (CP1252 on an English or Dutch system), not in UTF-8: 'B\\xfcgt\\xf6\\xf6l' for 'Bügtööl'. text=True then raised
+    UnicodeDecodeError, and one program with an ü, é or ® in its name broke the Windows program list and every
+    uninstall. Per line: UTF-8 when it is valid UTF-8, else CP1252, never an error."""
+    regels = []
+    for regel in (data or b"").splitlines(keepends=True):
+        try:
+            regels.append(regel.decode("utf-8"))
+        except UnicodeDecodeError:
+            regels.append(regel.decode("cp1252", errors="replace"))
+    return "".join(regels)
+
+
 def draai(*cmd: str, timeout: int = 60) -> tuple[int, str]:
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=omgeving())
-        return r.returncode, (r.stdout or "") + (r.stderr or "")
+        r = subprocess.run(cmd, capture_output=True, timeout=timeout, env=omgeving())
+        return r.returncode, als_tekst(r.stdout) + als_tekst(r.stderr)
     except (OSError, subprocess.SubprocessError) as e:
         return 127, str(e)
 
@@ -194,9 +208,9 @@ def programmas() -> list[dict]:
 VAN_WINE = ("Wine Mono", "Wine Gecko")
 
 
-def _registry_sectie(sleutel: str) -> str:
+def _registry_sectie(sleutel: str) -> str | None:
     """The text of the 'Programs and Features' entry of this program in the registry files of the Windows folder
-    (system.reg for every user, user.reg for you alone), or ''. Read as text: this starts no Wine."""
+    (system.reg for every user, user.reg for you alone), or None. Read as text: this starts no Wine."""
     kop = re.compile(r"^\[Software\\\\(?:Wow6432Node\\\\)?Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall"
                      r"\\\\" + re.escape(sleutel) + r"\]", re.IGNORECASE)
     for bestand in ("system.reg", "user.reg"):
@@ -212,17 +226,40 @@ def _registry_sectie(sleutel: str) -> str:
                         break
                     uit.append(vervolg)
                 return "\n".join(uit)
-    return ""
+    return None
+
+
+# Where Windows keeps 'Programs and Features': for every user (64-bit and 32-bit programs) and for you alone.
+_UNINSTALL = ("HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+              "HKLM\\Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+              "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall")
+
+
+def _windows_installer_live(sleutel: str) -> bool:
+    """'WindowsInstaller'=1 in the program's entry, asked from the running Wine ('wine reg query'). Wine writes its
+    registry to system.reg and user.reg only now and then and when it stops: right after an install, while the
+    installed program is open, the entry can be only in Wine's memory (test 2026-12: a .msi program removed then went
+    through Wine's uninstaller, and that reopens the setup wizard)."""
+    for pad in _UNINSTALL:
+        code, uit = draai(WINE, "reg", "query", f"{pad}\\{sleutel}", "/v", "WindowsInstaller", timeout=30)
+        if code == 0 and re.search(r"^\s*WindowsInstaller\s+REG_DWORD\s+0x0*1\s*$", uit, re.MULTILINE):
+            return True
+    return False
 
 
 def is_msi(sleutel: str) -> bool:
-    """Was this program installed with a Windows Installer package (.msi)? Then 'WindowsInstaller'=1 is in its entry."""
-    return SLEUTEL.match(sleutel) is not None and re.search(
-        r'^"WindowsInstaller"=dword:0*1$', _registry_sectie(sleutel), re.MULTILINE) is not None
+    """Was this program installed with a Windows Installer package (.msi)? Then 'WindowsInstaller'=1 is in its entry.
+    From the registry files; an entry that is not in them yet is asked from the running Wine."""
+    if SLEUTEL.match(sleutel) is None:
+        return False
+    sectie = _registry_sectie(sleutel)
+    if sectie is None:
+        return _windows_installer_live(sleutel)
+    return re.search(r'^"WindowsInstaller"=dword:0*1$', sectie, re.MULTILINE) is not None
 
 
 def verwijder_opdracht(sleutel: str) -> list[str] | None:
-    """De opdracht die het verwijderprogramma van dat Windows-programma start (je ziet zijn eigen vensters).
+    """The command that starts the uninstaller of that Windows program, or None for a key that is not safe.
 
     An .msi program: 'msiexec /x' with only a progress bar (/qb), and it waits until it is done. Wine's own
     'uninstaller --remove' runs the program's UninstallString, and for an .msi that is 'MsiExec.exe /I{...}': the

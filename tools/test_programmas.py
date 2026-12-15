@@ -497,6 +497,40 @@ klopt(w.verwijder(INNO_KEY, wacht_s=30) and "wine uninstaller --remove " + INNO_
       and time.monotonic() - start < 25, "remove an Inno program: Wine's uninstaller, then it is gone")
 klopt(not w.verwijder("-rf") and not w.verwijder("a;b"), "remove: never an unsafe key")
 
+# A program with an ü or ® in its name (review 2026-12): 'wine uninstaller --list' writes names in the Windows ANSI
+# code page (CP1252), on stderr, not in UTF-8. That broke the whole list of My apps and every uninstall afterwards.
+nep("wine", r'''echo "wine $*" >>"$NEP_LOG"
+if [ "$1 $2" = "uninstaller --list" ]; then
+    [ -e "$WINEPREFIX/weg-msi" ] || echo "''' + MSI_KEY + r'''|||Bug Tool"
+    printf '{FAB7E2F3-0000-4000-8000-000000000001}|||B\374gt\366\366l Pr\366\n{FAB7E2F3-0000-4000-8000-000000000002}|||Intel\256 Tool\n' >&2
+    printf 'Caf\303\251 UTF\n' >&2
+elif [ "$1 $2" = "msiexec /x" ]; then
+    touch "$WINEPREFIX/weg-msi"
+elif [ "$1 $2" = "reg query" ]; then
+    case "$3" in *Wow6432Node*"{11111111-2222-3333-4444-555555555555}") printf '\r\nHKEY_LOCAL_MACHINE\\x\r\n    WindowsInstaller    REG_DWORD    0x1\r\n\r\n'; exit 0 ;; esac
+    echo "reg: Unable to find the specified registry key" >&2; exit 1
+fi
+''')
+(w.prefix() / "weg-msi").unlink(missing_ok=True)
+# Right after an install Wine has not written the program's entry to system.reg yet (it is only in Wine's memory, test
+# 2026-12): then is_msi asks the running Wine, so it is still removed with msiexec /x, not with its setup wizard.
+LOG.write_text("")
+klopt(w.is_msi("{11111111-2222-3333-4444-555555555555}") and "wine reg query HKLM" in log()
+      and not w.is_msi("{22222222-2222-3333-4444-555555555555}"),
+      "is_msi: an entry that is not in system.reg yet is asked from the running Wine (wine reg query)")
+LOG.write_text("")
+klopt(w.is_msi(MSI_KEY) and not w.is_msi(INNO_KEY) and "reg query" not in log(),
+      "is_msi: an entry in the registry files starts no Wine")
+namen = [p["naam"] for p in w.programmas()]
+klopt(namen == ["Bug Tool", "Bügtööl Prö", "Intel® Tool"], f"Windows programs: CP1252 names read right ({namen})")
+klopt(w.als_tekst("Caf\u00e9 \u00fc\n".encode()) == "Caf\u00e9 \u00fc\n" and w.als_tekst(b"B\xfcg\n\x81x\n") == "B\u00fcg\n\ufffdx\n"
+      and w.als_tekst(None) == "", "als_tekst: UTF-8 stays UTF-8, CP1252 per line, never an error")
+import bugos_alle_apps  # noqa: E402
+apps = bugos_alle_apps.windows_apps()
+klopt([a["naam"] for a in apps] == ["Bug Tool", "Bügtööl Prö", "Intel® Tool"],
+      f"My apps: Windows programs are listed with a non-ASCII program installed ({[a['naam'] for a in apps]})")
+klopt(w.verwijder(MSI_KEY), "remove a program while one with an ü in its name is installed: no crash, it is gone")
+
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")
 sys.stdout.flush()

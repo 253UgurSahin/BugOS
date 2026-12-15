@@ -4803,8 +4803,8 @@ class Winkel(Venster):
         op_achtergrond(self, alle.lokale_apps, klaar)
 
     def verwijder_lokaal(self, app: dict) -> None:
-        """Een app die geen Flatpak is verwijderen, na de BugOS-vraag. A Windows program too, like in Windows: an .msi
-        program is removed without questions of its own (bugos_windows.verwijder_opdracht)."""
+        """Remove an app that is not a Flatpak, after the BugOS question. A Windows program too, like in Windows: an
+        .msi program is removed without questions of its own (bugos_windows.verwijder_opdracht)."""
         if self.lokaal_bezig is not None or not app.get("verwijderbaar"):
             return
         if not vraag_ja(

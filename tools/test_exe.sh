@@ -388,7 +388,7 @@ starter() {   # starter FILE NAME EXE: a .desktop like the ones Wine writes
 export -f starter
 export TMP
 nep wine 'echo "$*" >>"'"$TMP"'/wine-gestart"
-[ "$1" = msiexec ] || exit 0
+[ "$1" = msiexec ] || exit "${WINE_CODE:-0}"
 [ "$4" = /lie ] && printf "MSI (s) Note: 1: 2205\nAction ended: INSTALL. Return value %s.\n" "${MSI_UITKOMST:-1}" >"$5"
 [ -f "$TMP/geen-starters" ] && exit "${MSI_CODE:-0}"
 P="$XDG_DATA_HOME/applications/wine/Programs/Bug Tool"
@@ -422,6 +422,28 @@ touch "$TMP/draait"
 draai_en "$TMP/BugTool-1.2.msi" >/dev/null
 klopt '! grep -qx "vraag" "$TMP/dialogen" && grep -qF "\"Bug Tool\" is installed" "$TMP/meldingen" && [ ! -e "$TMP/kioclient" ]' \
     ".msi installed and the program already runs: a notification, no question to open it again"
+
+# A .msi that worked but asks for a restart: msiexec 3010 (ERROR_SUCCESS_REBOOT_REQUIRED) arrives as 194, 1641 as 105.
+# Installed, so the after-install question, not "does not work on BugOS" (review 2026-12, a ScheduleReboot .msi).
+for herstart in 194 105; do
+    opnieuw
+    code="$(MSI_CODE=$herstart draai_en "$TMP/BugTool-1.2.msi")"
+    klopt '[ "$code" = 0 ] && ! grep -qF "does not work" "$TMP/dialogen" && grep -qF "\"Bug Tool\" is installed. You find it in the start menu." "$TMP/dialogen" && [ "$(cat "$TMP/kioclient" 2>/dev/null)" = "exec $M/applications/wine/Programs/Bug Tool/Bug Tool.desktop" ]' \
+        ".msi that asks for a restart (code $herstart): installed, asks to open it, no 'does not work' ($code)"
+    klopt 'grep -q "end: BugTool-1.2.msi code=$herstart" "$TMP/msi-cache/bugos/exe.log" && grep -q "restart requested (code $herstart" "$TMP/msi-cache/bugos/exe.log"' \
+        "exe.log: the restart code and that it counts as installed ($herstart)"
+done
+# The same for an .exe installer (VC_redist.x64.exe gives 3010), but not for a program that is no installer.
+opnieuw
+touch "$TMP/geen-starters" "$TMP/VC_redist.x64.exe"
+code="$(WINE_CODE=194 draai_en "$TMP/VC_redist.x64.exe")"
+klopt '[ "$code" = 0 ] && ! grep -qF "does not work" "$TMP/dialogen"' \
+    "VC_redist.x64.exe that asks for a restart (194): no 'does not work' ($code)"
+opnieuw
+touch "$TMP/geen-starters" "$TMP/nee"
+code="$(WINE_CODE=194 draai_en "$TMP/spel.exe")"
+klopt '[ "$code" = 1 ] && grep -qF "does not work" "$TMP/dialogen"' \
+    "A plain .exe that stops with 194: still the 'does not work' help ($code)"
 
 # The real check (not the fake): pgrep on the Windows path of the .exe, and not on itself or on a similar name.
 sed -n '/^draait_al()/,/^}/p' "$ROOT/system_files/usr/bin/bugos-exe" >"$TMP/draait.sh"

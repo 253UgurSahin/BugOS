@@ -195,7 +195,7 @@ class AppsPagina(Blad):
             self.ververs()
             return
         import bugos_windows
-        if bugos_windows.verwijder_opdracht(app["sleutel"]) is None:
+        if not bugos_windows.SLEUTEL.match(app["sleutel"]):   # only the safety check: is_msi may ask Wine (slow)
             return
         if not vraag_ja(self, t(f"{app['naam']} verwijderen?", f"Remove {app['naam']}?"),
                         t("Het programma gaat van de computer en uit je startmenu.",

@@ -213,7 +213,7 @@ def venster() -> int:
             self.ververs()
 
         def verwijder(self, p: dict) -> None:
-            if w.verwijder_opdracht(p["sleutel"]) is None or self.proces is not None:
+            if not w.SLEUTEL.match(p["sleutel"]) or self.proces is not None:   # is_msi may ask Wine: not here
                 return
             # First the BugOS question, like Windows: an .msi program is removed without questions of its own.
             if not vraag_ja(self, t(f"{p['naam']} verwijderen?", f"Remove {p['naam']}?"),
@@ -221,8 +221,8 @@ def venster() -> int:
                               "The program is removed from the computer and your start menu."),
                             t("Verwijderen", "Remove"), enter_is_nee=True):
                 return
-            # Het eigen verwijderprogramma van het programma (zoals in Windows); daarna de lijst opnieuw. Through
-            # 'bugos-windows verwijder': that waits until it is really gone and tidies the start menu.
+            # The program's own uninstaller (like in Windows), then the list again. Through 'bugos-windows
+            # verwijder': that waits until it is really gone and tidies the start menu.
             self.melding.zet(t(f"Het verwijderprogramma van {p['naam']} start…", f"Starting the uninstaller of "
                                f"{p['naam']}…"), "bezig")
             self.verwijder_naam = p["naam"]

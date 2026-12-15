@@ -198,7 +198,7 @@ def windows_apps() -> list[dict]:
                         "verwijderbaar": True, "pad": str(starter) if starter is not None else "",
                         "sleutel": p["sleutel"]})
         return uit
-    except (ImportError, OSError):
+    except (ImportError, OSError, ValueError):   # ValueError: also a UnicodeDecodeError, never the whole list gone
         return []
 
 
