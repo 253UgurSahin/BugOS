@@ -31,6 +31,13 @@ Beleid beleid(const QList<KdeBestand::Inhoud> &lagen, const QString &app, const 
 // KConfig schrijft true/false, maar leest ook 1/0, yes/no en on/off. Iets anders: de standaard.
 bool alsWaar(const QString &waarde, bool standaard);
 
+// An incoming call: the category 'call.incoming' (the hint "category" of org.freedesktop.Notifications, or the
+// "category" of the notification portal, version 2). Only that one: a missed or ended call is an ordinary notification.
+bool isIncomingCall(const QString &category);
+// Do not disturb lets incoming calls through: [DoNotDisturb] BugOSAllowCalls=true in plasmanotifyrc. Game mode
+// (bugos-game-mode) sets it while it is on, so a call from a friend still shows while you play.
+bool callsAllowed(const QList<KdeBestand::Inhoud> &lagen);
+
 struct Herkomst {
     QString naam;    // boven het kaartje (Firefox, Apparaten, BugOS, ...)
     QString icoon;   // naam uit het thema of pad

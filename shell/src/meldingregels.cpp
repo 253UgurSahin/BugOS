@@ -133,6 +133,16 @@ Beleid beleid(const QList<KdeBestand::Inhoud> &lagen, const QString &app, const 
     return b;
 }
 
+bool isIncomingCall(const QString &category)
+{
+    return category.trimmed() == QLatin1String("call.incoming");
+}
+
+bool callsAllowed(const QList<KdeBestand::Inhoud> &lagen)
+{
+    return alsWaar(KdeBestand::waarde(lagen, QStringLiteral("DoNotDisturb"), QStringLiteral("BugOSAllowCalls")), false);
+}
+
 QString bugosIcoon(const QString &icoon)
 {
     for (const Icoon &i : ICONEN) {

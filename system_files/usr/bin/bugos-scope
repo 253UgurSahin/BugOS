@@ -1,0 +1,105 @@
+#!/usr/bin/python3
+"""bugos-scope - run a game in gamescope, sized for your screen. In Steam: launch options 'bugos-scope -- %command%'.
+
+It reads the screen you play on (resolution, refresh rate, HDR and VRR, as KDE has them) and starts gamescope in a
+window over the whole screen with the matching flags. Without gamescope (or inside a gamescope session already) it
+simply runs the game. The flag building is in /usr/lib/bugos/python/bugos_scope.py; see docs/GAME_MODE.md.
+
+  bugos-scope [options] -- <game command>
+    --render <WxH | NN% | quality | balanced | performance | ultra-performance>
+                       render lower and scale up with FSR 1 (gamescope -F fsr)
+    --output <name>    another screen than the main one (DP-1, HDMI-A-1)
+    --hdr / --no-hdr, --vrr / --no-vrr   instead of what the screen has
+    --fps <n>          frame limit
+    --off              no gamescope, just the game
+    --dry-run          show what would run, run nothing
+    --steam-options    the launch options to paste in Steam from Flathub (bugos-scope is not in its sandbox)
+  The same as environment variables: BUGOS_SCOPE_RENDER, BUGOS_SCOPE_OUTPUT, BUGOS_SCOPE_HDR=0/1, BUGOS_SCOPE_VRR=0/1,
+  BUGOS_SCOPE_FPS, BUGOS_SCOPE_OFF=1, and BUGOS_SCOPE_ARGS (more gamescope arguments).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_scope as bs
+from bugos_base import t
+
+# kscreen-doctor can be slow (12 s in a VM): wait for it, but a game should still start when it hangs.
+KSCREEN_TIMEOUT = 20
+
+
+def usage() -> str:
+    lines = [
+        t("Gebruik: bugos-scope [opties] -- <opdracht van de game>",
+          "Usage: bugos-scope [options] -- <game command>"),
+        t("In Steam (startopties): bugos-scope -- %command%", "In Steam (launch options): bugos-scope -- %command%"),
+        "  --render WxH|NN%|quality|balanced|performance   "
+        + t("lager renderen en opschalen met FSR", "render lower and scale up with FSR"),
+        "  --output <name>   " + t("een ander scherm dan het hoofdscherm", "another screen than the main one"),
+        "  --no-hdr, --no-vrr, --hdr, --vrr   " + t("in plaats van wat het scherm heeft", "instead of what the screen has"),
+        "  --fps <n>   " + t("de beelden per seconde begrenzen", "limit the frames per second"),
+        "  --off   " + t("zonder gamescope, alleen de game", "no gamescope, just the game"),
+        "  --dry-run   " + t("laat zien wat er zou starten", "show what would run"),
+        "  --steam-options   " + t("de startopties voor Steam van Flathub", "the launch options for Steam from Flathub"),
+    ]
+    return "\n".join(lines)
+
+
+def read_screens() -> dict:
+    if not shutil.which("kscreen-doctor"):
+        return {}
+    try:
+        out = subprocess.run(["kscreen-doctor", "-j"], capture_output=True, text=True, timeout=KSCREEN_TIMEOUT,
+                             check=False).stdout
+        return json.loads(out)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return {}
+
+
+def main(argv: list[str]) -> int:
+    env = dict(os.environ)
+    try:
+        opts, command = bs.parse(argv, env)
+    except bs.UsageError as error:
+        print(t("bugos-scope: dat begrijp ik niet: {0}", "bugos-scope: I do not understand: {0}").format(error),
+              file=sys.stderr)
+        print(usage(), file=sys.stderr)
+        return 2
+    if opts.help:
+        print(usage())
+        return 0
+    gamescope = shutil.which("gamescope")
+    needs_screen = not opts.off and not bs.inside_gamescope(env) and (gamescope or opts.steam_options)
+    screen = bs.pick_screen(read_screens(), opts.output) if needs_screen else None
+    if needs_screen and screen is None:
+        print("bugos-scope: could not read the screen (kscreen-doctor); gamescope picks its own size", file=sys.stderr)
+    try:
+        if opts.steam_options:
+            print(bs.steam_launch_options(screen, opts))
+            return 0
+        run, run_env = bs.build(command, opts, screen, env, gamescope)
+    except bs.UsageError:
+        print(usage(), file=sys.stderr)
+        return 2
+    if opts.dry_run:
+        print(shlex.join(run))
+        return 0
+    if run[0] != gamescope:
+        print("bugos-scope: running the game without gamescope", file=sys.stderr)
+    try:
+        os.execvpe(run[0], run, run_env)
+    except OSError as error:
+        print(f"bugos-scope: {run[0]}: {error}", file=sys.stderr)
+        return 127
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

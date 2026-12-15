@@ -1,0 +1,35 @@
+#!/usr/bin/bash
+# bugos-game-mode-wait - ExecCondition of the system-wide updates (rpm-ostreed-automatic.service and
+# bugos-update-apps.service, drop-ins 60-bugos-game-mode.conf): while someone plays with game mode on, wait; then go on.
+#
+# Who plays: an account whose game mode helper (bugos-game-mode-helper.service) is running. The helper holds a logind
+# inhibitor with the name "BugOS game mode"; logind drops it the moment the helper ends (game mode off, a crash,
+# logging out). So this is never fooled by a file that was left behind.
+#
+# Updates are security-relevant: this never skips an update (always exit 0), and never waits longer than 12 hours
+# (BUGOS_GAME_WAIT_MAX seconds), even when someone keeps game mode on, or holds such an inhibitor on purpose.
+set -u
+MAX="${BUGOS_GAME_WAIT_MAX:-43200}"
+STEP="${BUGOS_GAME_WAIT_STEP:-60}"
+WHO="BugOS game mode"
+
+# ListInhibitors: a(ssssuu) = what, who, why, mode, uid, pid. Only a blocking one of a normal account counts.
+someone_playing() {
+    busctl --json=short call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager \
+        ListInhibitors 2>/dev/null |
+        jq -e --arg who "$WHO" '[.data[0][] | select(.[1] == $who and .[3] == "block" and .[4] >= 1000)] | length > 0' \
+            >/dev/null 2>&1
+}
+
+waited=0
+while someone_playing; do
+    if [ "$waited" -ge "$MAX" ]; then
+        echo "Game mode has been on for $((MAX / 3600)) hours or more: updating anyway."
+        exit 0
+    fi
+    [ "$waited" -eq 0 ] && echo "Someone is playing with game mode on: this update waits until game mode is off."
+    sleep "$STEP"
+    waited=$((waited + STEP))
+done
+[ "$waited" -gt 0 ] && echo "Game mode is off: updating now."
+exit 0

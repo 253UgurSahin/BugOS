@@ -1,0 +1,11 @@
+# BugOS game mode 2.0: did the previous session end while game mode was on (logged out, switched off)? Then its
+# helper could not bring back what it paused; this does it at the next login. Pulled in by graphical-session.target
+# (graphical-session.target.d/50-bugos-game-mode.conf), so it needs no 'enable'.
+# It runs at every login and is done at once when there is nothing to bring back.
+[Unit]
+Description=BugOS: bring back what game mode paused in an earlier session
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bugos-game-mode restore-at-login
