@@ -147,6 +147,8 @@ ListModel {
     property bool separateLaunchers
     property bool launchInPlace
     property bool filterByVirtualDesktop
+    property bool filterByScreen
+    property bool filterByActivity
     property var launcherList: []
     readonly property var apps: __APPS__
     readonly property string running: __RUNNING__

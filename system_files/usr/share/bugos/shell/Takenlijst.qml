@@ -16,6 +16,12 @@
 // with its title and a live thumbnail; WindowPreview.qml shows it). The preview follows the model while it is open
 // (previewUpdate: a window that closes or opens, a new title). A pinned app without windows gets its name as a
 // tooltip (tooltipRequest). The cards call back with windowAction() to activate or close one window.
+//
+// Recently used (Start): a click that starts a pinned app, and every new window of an app, tell the shell which app
+// was used (appOpened, with 'applications:<id>.desktop'). The windows that were already open when the task list
+// started (the shell restarted) do not count: they were not opened just now. New windows are noticed in a model of
+// every window on every desktop (alleVensters), not in the buttons' model: that one only has the current desktop, so
+// switching desktops (or moving a window here) would look like windows opening.
 import QtQuick
 import QtQuick.Layouts
 import QtQml.Models
@@ -37,6 +43,7 @@ Row {
     signal pinToStart(string desktopId, bool pin)
     signal reordered(var launchers)          // the pinned apps in their new order, after a drag
     signal appUsed()                         // a left or middle click opened, raised or minimized an app
+    signal appOpened(string launcher)        // an app was started or a window of it opened: 'applications:<id>.desktop'
     // Hover. x: the middle of the button, in this list's coordinates; source: the button.
     signal previewRequest(var preview, real x, var source)   // preview: { appName, icon, windows }; null: mouse left
     signal previewUpdate(var preview, real x)                // the shown preview changed (null: its app is gone)
@@ -64,6 +71,36 @@ Row {
         return s.endsWith(".desktop") && i >= 0 ? "applications:" + s.substring(i + 1) : s
     }
 
+    // ------------------------------------------------------------------------------------- apps you used (Start)
+    // The windows (WinIdList ids) seen so far, on any desktop. A window id comes once: a row that is made again (the
+    // model is reset) does not count a window twice.
+    property var seenWindows: ({})
+    // Windows already open when the task list starts are only noted, not reported (see the top of this file).
+    property bool reportWindows: false
+    Timer {
+        interval: 1500
+        running: true
+        onTriggered: lijst.reportWindows = true
+    }
+    // A window row of alleVensters changed (it was made, its app became known): report the app once per new window.
+    // A window whose app is not known yet (KWin matches its .desktop file a little later) is not marked as seen, so
+    // it still counts once its app is known (the row's launcherUrl changes).
+    function noteWindows(launcherUrl, winIds) {
+        const launcher = launcherNaam(launcherUrl)
+        if (launcher.indexOf("applications:") !== 0)
+            return
+        let nieuw = false
+        for (const id of (winIds || [])) {
+            const key = String(id)
+            if (key !== "" && !seenWindows[key]) {
+                seenWindows[key] = true
+                nieuw = true
+            }
+        }
+        if (nieuw && reportWindows)
+            appOpened(launcher)
+    }
+
     TaskManager.TasksModel {
         id: taken
         objectName: "takenModel"
@@ -73,6 +110,29 @@ Row {
         launchInPlace: true
         launcherList: lijst.launchers
         filterByVirtualDesktop: true
+    }
+
+    // Every window, on every desktop, activity and screen, one row per window (no launchers, no groups): only to
+    // notice windows that really open (noteWindows). Windows that skip the taskbar (the shell's own, most dialogs)
+    // are left out, as in the buttons' model.
+    TaskManager.TasksModel {
+        id: alleVensters
+        objectName: "alleVensters"
+        groupMode: TaskManager.TasksModel.GroupDisabled
+        filterByVirtualDesktop: false
+        filterByScreen: false
+        filterByActivity: false
+    }
+    Instantiator {
+        model: alleVensters
+        delegate: QtObject {
+            required property var model
+            readonly property var winIds: model.IsLauncher ? [] : (model.WinIdList || [])
+            readonly property string launcherUrl: String(model.LauncherUrlWithoutIcon || "")
+            onWinIdsChanged: lijst.noteWindows(launcherUrl, winIds)
+            onLauncherUrlChanged: lijst.noteWindows(launcherUrl, winIds)
+            Component.onCompleted: lijst.noteWindows(launcherUrl, winIds)
+        }
     }
 
     // ------------------------------------------------------------------------------------- drag to reorder
@@ -264,6 +324,9 @@ Row {
                 lijst.appUsed()   // an open Start or other menu closes, like Windows
                 if (mouse.button === Qt.MiddleButton || knop.model.IsLauncher) {
                     taken.requestNewInstance(index)
+                    const launcher = lijst.launcherNaam(knop.model.LauncherUrlWithoutIcon)
+                    if (launcher.indexOf("applications:") === 0)
+                        lijst.appOpened(launcher)   // Recently used in Start, even before its window shows
                 } else if (knop.activeOnPress) {
                     // The app you were working in: minimize it, like Windows (a second click brings it back).
                     lijst.lastActive = null

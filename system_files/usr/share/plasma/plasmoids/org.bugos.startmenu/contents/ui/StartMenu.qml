@@ -2,9 +2,9 @@
 //
 // Step 6 of the redesign: a search field on top, then your pinned apps and
 // "Recommended" (recently opened files) in two columns. Below that, in the
-// same scrolling page, like the Windows 11 start menu: "All apps" from A to Z
-// under letter headers (or as a grid), the apps you used last, or nothing
-// (belowPinned / allAppsView, Settings > Appearance > Taskbar and Start). At the bottom:
+// same scrolling page: the apps you used last (the default), "All apps" from A
+// to Z under letter headers (or as a grid), or nothing (belowPinned /
+// allAppsView, Settings > Appearance > Taskbar and Start). At the bottom:
 // you, Lock, and one power button with a small menu (Log out, Restart, Shut down).
 //
 // Dit bestand gebruikt alleen gewone QtQuick, zodat het ook buiten Plasma
@@ -25,13 +25,18 @@ Rectangle {
     property var gegevens: ({ apps: [], favorieten: [], recent: [], gebruiker: { naam: "" }, taakbalk_kan: false })
     property bool nederlands: true
     // What Start shows below Pinned (Settings > Appearance > Taskbar and Start; bugos-shell reads ~/.config/bugos/start-menu):
-    // "all" (every app from A to Z, the default), "recent" (the apps you last opened from Start) or "none".
-    property string belowPinned: "all"
+    // "recent" (the apps you used last, the default), "all" (every app from A to Z) or "none".
+    property string belowPinned: "recent"
     // How All apps looks: "list" (one app per line under letter headers, the default) or "grid" (tiles like Pinned).
     property string allAppsView: "list"
-    // The apps you last opened from Start, newest first (paths of .desktop files). bugos-shell keeps this list, and
-    // only while "recent" is chosen.
+    // The apps you used last, newest first (paths of .desktop files): opened from Start or the taskbar, or an app
+    // whose window opened. bugos-shell keeps this list, and only while "recent" is chosen.
     property var recentApps: []
+    // How many of them "Recently used" shows at most.
+    readonly property int recentAppsShown: 15
+    // "Remember the files you opened" (Settings > Privacy, kdeglobals [RecentDocuments] UseRecent, which
+    // bugos-start-data reports as onthoud_recent): off, and "Recently used" shows no apps either.
+    readonly property bool rememberRecent: gegevens.onthoud_recent !== false
     // Hoe een pictogram getekend wordt (in Plasma: Kirigami.Icon).
     property Component icoonTekenaar: Image {
         property string naam: ""
@@ -72,7 +77,7 @@ Rectangle {
     // "All apps ›" while Start shows something else below Pinned: then All apps is shown there until the menu closes.
     property bool allAppsOpened: false
     readonly property string shownBelow: allAppsOpened ? "all"
-        : (["all", "recent", "none"].indexOf(belowPinned) >= 0 ? belowPinned : "all")
+        : (["all", "recent", "none"].indexOf(belowPinned) >= 0 ? belowPinned : "recent")
     // All apps as a grid: each row of the list below Pinned holds up to 'columns' apps (A to Z, no letter headers).
     readonly property bool gridRows: shownBelow === "all" && allAppsView === "grid"
     readonly property int columns: 6   // like Windows 11: more apps per row, smaller tiles (Pinned and the grid)
@@ -150,14 +155,17 @@ Rectangle {
             .sort((x, y) => (x.letter === "#") !== (y.letter === "#") ? (x.letter === "#" ? -1 : 1)
                   : x.letter.localeCompare(y.letter) || x.sleutel.localeCompare(y.sleutel))
     }
-    // The apps of 'recentApps' that are still installed, at most eight.
+    // The apps of 'recentApps' that are still installed (no Settings pages, no app twice), newest first, at most
+    // recentAppsShown. Nothing while remembering is off in Settings > Privacy.
     function recentAppList() {
         const out = []
+        if (!rememberRecent)
+            return out
         for (const pad of (recentApps || [])) {
             const a = gegevens.apps.find(x => x.pad === pad && x.soort !== "instelling")
             if (a && out.indexOf(a) < 0)
                 out.push(a)
-            if (out.length >= 8)
+            if (out.length >= recentAppsShown)
                 break
         }
         return out
@@ -310,6 +318,11 @@ Rectangle {
             else
                 begin.forceActiveFocus()
             const kop = begin.headerItem ? begin.headerItem.belowHeading : null
+            // The header may just have changed height (the line of an empty Recently used went away): lay it and
+            // the page out first, else the heading's place is measured where it was.
+            if (begin.headerItem && typeof begin.headerItem.ensurePolished === "function")
+                begin.headerItem.ensurePolished()
+            begin.forceLayout()
             if (kop) {
                 const eind = begin.originY + Math.max(0, begin.contentHeight - begin.height)
                 begin.verschuif(() => {
@@ -494,11 +507,12 @@ Rectangle {
     // letters), dan groeit hij mee, maar nooit hoger dan maxHoogte: main.qml zet die naar het scherm, zodat het
     // menu op 1280x800 boven de taakbalk past. Past het dan nog niet, dan scrolt de beginpagina (met een zichtbare
     // schuifbalk).
-    // With All apps below Pinned there is always more to scroll, so the menu takes all the height it may have.
-    // The setting decides, not "All apps ›" (the menu does not grow while it is open).
+    // With All apps or Recently used (up to 15 apps) below Pinned there is soon more to scroll, so the menu takes all
+    // the height it may have; the page scrolls and opens at the top, so Pinned is always in view first. The setting
+    // decides, not "All apps ›" or how many apps Recently used has (the menu does not grow while it is open).
     property int maxHoogte: 680
     readonly property int vasteHoogte: 640
-    implicitHeight: Math.min(maxHoogte, belowPinned === "all" ? maxHoogte : Math.max(vasteHoogte, gewensteHoogte))
+    implicitHeight: Math.min(maxHoogte, belowPinned !== "none" ? maxHoogte : Math.max(vasteHoogte, gewensteHoogte))
     // Wat de beginpagina helemaal nodig heeft (vastgezet + recent), om te kunnen groeien bij grote letters.
     readonly property int gewensteHoogte: 20 * 2 + zoekveld.implicitHeight
         + begin.contentHeight + 1 + onderRij.implicitHeight + 14 * 3
@@ -758,7 +772,10 @@ Rectangle {
                 Label {
                     objectName: "recentLeeg"
                     visible: menu.shownBelow === "recent" && menu.belowRows.length === 0
-                    text: menu.tr("De apps die je vanuit Start opent, komen hier te staan.", "The apps you open from Start show up here.")
+                    // A fresh install: nothing used yet. Or remembering is off in Settings > Privacy.
+                    text: menu.rememberRecent ? menu.tr("De apps die je opent, verschijnen hier.", "Apps you open will appear here.")
+                        : menu.tr("BugOS onthoudt niet wat je opent (Instellingen > Privacy).",
+                                  "BugOS does not remember what you open (Settings > Privacy).")
                     color: menu.tekst2
                     font.pixelSize: Math.round(13 * menu.schaal)
                     wrapMode: Text.WordWrap

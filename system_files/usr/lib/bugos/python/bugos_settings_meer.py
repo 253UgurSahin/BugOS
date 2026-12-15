@@ -188,14 +188,16 @@ class PrivacyPagina(Blad):
             "Done. BugOS remembers the files you open again." if aan else
             "Done. BugOS no longer remembers the files you open.")))
         g.voeg(Rij("klok", t("Onthoud welke bestanden je opende", "Remember the files you opened"),
-                   t("Voor 'Recent' in het startmenu en in je apps", "For 'Recent' in the start menu and your apps"),
+                   t("Voor 'Aanbevolen' en 'Onlangs gebruikt' in Start, en in je apps",
+                     "For Recommended and Recently used in Start, and in your apps"),
                    self.recent))
         wis = Knop(t("Wissen", "Clear"), "gewoon")
         wis.clicked.connect(lambda: self.doe(bi.wis_geschiedenis, t(
             "Gewist. De lijst met recente bestanden is leeg; de bestanden zelf staan er nog gewoon.",
             "Cleared. The list of recent files is empty; the files themselves are still there.")))
         g.voeg(Rij("prullenbak", t("Lijst met recente bestanden wissen", "Clear the list of recent files"),
-                   t("Alleen de lijst: je bestanden blijven staan", "Only the list: your files stay"), wis))
+                   t("Alleen de lijsten, ook 'Onlangs gebruikt' in Start: je bestanden blijven staan",
+                     "Only the lists, Recently used in Start too: your files stay"), wis))
 
         g2 = self.kaart(t("Klembord", "Clipboard"))
         self.klembord = schuifje(True, lambda aan: self.zet(bi.zet_klembord_bewaren, aan))

@@ -80,9 +80,9 @@ OPTIES = [
 # of ~/.config/bugos/start-menu (bi.START_MENU_CHOICES); the first value is the default.
 START_OPTIONS = [
     ("below_pinned", ("Onder Vastgezet", "Below Pinned"),
-     ("Alle apps van A tot Z, de apps die je het laatst vanuit Start opende, of niets.",
-      "All apps from A to Z, the apps you last opened from Start, or nothing."),
-     [("all", "Alle apps", "All apps"), ("recent", "Onlangs gebruikt", "Recently used"), ("none", "Niets", "Nothing")]),
+     ("De apps die je het laatst gebruikte, alle apps van A tot Z, of niets.",
+      "The apps you used last, all apps from A to Z, or nothing."),
+     [("recent", "Onlangs gebruikt", "Recently used"), ("all", "Alle apps", "All apps"), ("none", "Niets", "Nothing")]),
     ("all_apps_view", ("Alle apps", "All apps"),
      ("Een lijst onder letters, of een raster met tegels zoals Vastgezet.",
       "A list under letters, or a grid of tiles like Pinned."),
@@ -291,7 +291,8 @@ class TaakbalkPagina(Schakelaars, Blad):
                 kaart.segment.gekozen.connect(lambda i, s=sleutel, k=kaart: self.kies(s, k.waarden[i]))
                 self.kaarten[sleutel] = kaart
                 self.start_raster.voeg(kaart)
-            self.kaarten["below_pinned"].segment.gekozen.connect(lambda i: self.toon_start_weergave(i == 0))
+            onder = self.kaarten["below_pinned"]
+            onder.segment.gekozen.connect(lambda i, k=onder: self.toon_start_weergave(k.waarden[i] == "all"))
             self.lay.addWidget(self.start_raster)
         self.toon_stand(taakbalk_stand() if bi.VOORBEELD
                         else {**VOORBEELD_STAND, **bi.taakbalkstijl(), **bi.start_menu_style()})
@@ -316,7 +317,8 @@ class TaakbalkPagina(Schakelaars, Blad):
         for sleutel, kaart in self.kaarten.items():
             kaart.zet(stand.get(sleutel))
         if "below_pinned" in self.kaarten:
-            self.toon_start_weergave(stand.get("below_pinned", "all") == "all")
+            standaard = bi.START_MENU_CHOICES["below_pinned"][0]
+            self.toon_start_weergave(stand.get("below_pinned", standaard) == "all")
 
     def toon_start_weergave(self, alle_apps: bool) -> None:
         """List or grid is only about All apps: with Recently used or nothing below Pinned it is greyed out."""

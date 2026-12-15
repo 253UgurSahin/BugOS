@@ -289,6 +289,25 @@ def voeg_opstart_toe(app_id: str) -> bool:
 
 # ================================================================== privacy ===
 
+def _schil_bestand(naam: str, tekst: str) -> bool:
+    """Write a small file of bugos-shell in ~/.config/bugos (a temporary file first, then one rename). The shell
+    watches that folder and sees the change at once (Shell.qml, instellingen.veranderd)."""
+    try:
+        pad = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos" / naam
+        pad.parent.mkdir(parents=True, exist_ok=True)
+        tijdelijk = pad.with_name(f".{naam}.new")
+        tijdelijk.write_text(tekst, encoding="utf-8")
+        os.replace(tijdelijk, pad)
+        return True
+    except OSError:
+        return False
+
+
+def _vergeet_recente_apps() -> bool:
+    """Empty Recently used in Start (bugos-shell keeps it in ~/.config/bugos/start-recent-apps and re-reads it)."""
+    return _schil_bestand("start-recent-apps", "[]")
+
+
 def onthoud_recent() -> bool:
     if _c.VOORBEELD:
         return _c._VB.setdefault("onthoud_recent", True)
@@ -308,6 +327,12 @@ def zet_onthoud_recent(aan: bool) -> bool:
     if shutil.which("gsettings"):
         _c.draai("gsettings", "set", "org.gnome.desktop.privacy", "remember-recent-files", "true" if aan else "false",
                  timeout=5)
+    # bugos-shell: switched off, Recently used in Start is emptied at once. ~/.config/bugos/remember-recent tells the
+    # shell the switch changed, so it reads the setting again (from kdeglobals, through bugos-start-data) and stops
+    # recording apps straight away, not only the next time Start opens.
+    if not aan:
+        _vergeet_recente_apps()
+    _schil_bestand("remember-recent", ("true" if aan else "false") + "\n")
     return ok
 
 
@@ -340,6 +365,9 @@ def wis_geschiedenis() -> bool:
     _c.draai("gdbus", "call", "--session", "--dest", "org.kde.ActivityManager", "--object-path",
              "/ActivityManager/Resources/Scoring", "--method",
              "org.kde.ActivityManager.ResourcesScoring.DeleteRecentStats", "", "0", "everything", timeout=5)
+    # The apps in Recently used (Start) too: the row says the switch covers them.
+    if not _vergeet_recente_apps():
+        ok = False
     return ok
 
 

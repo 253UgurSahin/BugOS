@@ -1337,7 +1337,8 @@ def zet_taakbalkstijl(**wat: str) -> bool:
 
 # What the start menu of bugos-shell shows below Pinned, and how All apps looks. Shell.qml reads
 # ~/.config/bugos/start-menu and sees a change at once, like the taskbar style above. The first value is the default.
-START_MENU_CHOICES = {"below_pinned": ("all", "recent", "none"), "all_apps_view": ("list", "grid")}
+# Below Pinned: Recently used by default (the apps you used last, up to 15); a saved "all" or "none" stays.
+START_MENU_CHOICES = {"below_pinned": ("recent", "all", "none"), "all_apps_view": ("list", "grid")}
 
 
 def _start_menu_path() -> Path:
@@ -1345,7 +1346,7 @@ def _start_menu_path() -> Path:
 
 
 def start_menu_style() -> dict[str, str]:
-    """{'below_pinned': all|recent|none, 'all_apps_view': list|grid}; what is missing or wrong: the default."""
+    """{'below_pinned': recent|all|none, 'all_apps_view': list|grid}; what is missing or wrong: the default."""
     try:
         data = json.loads(_start_menu_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):

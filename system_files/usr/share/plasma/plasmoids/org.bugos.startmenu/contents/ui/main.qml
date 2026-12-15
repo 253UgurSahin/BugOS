@@ -200,6 +200,9 @@ PlasmoidItem {
         maxHoogte: Screen.height > 0 ? Math.max(420, Math.min(720, Screen.height - 120)) : 680
         gegevens: root.gegevens
         nederlands: root.nederlands
+        // In Plasma nobody keeps the list of apps you used last (bugos-shell does that, Shell.qml recentApps), so
+        // "Recently used", the default of bugos-shell, would stay empty here: Plasma shows All apps below Pinned.
+        belowPinned: "all"
         color: "transparent"
         icoonTekenaar: Kirigami.Icon {
             property string naam: ""

@@ -142,11 +142,18 @@ Houder {
     }
     // What Start shows below Pinned and how All apps looks. Settings > Appearance > Taskbar and Start keeps it in
     // ~/.config/bugos/start-menu (JSON); the shell sees a change at once (instellingen.veranderd), like the taskbar.
-    property var startMenuStyle: ({ below_pinned: "all", all_apps_view: "list" })
-    // The apps you last opened from Start (paths of .desktop files, newest first), for "Recently used". Kept in
+    // Without a choice (a fresh install, or no file) Start shows "Recently used"; a saved "all" or "none" stays.
+    property var startMenuStyle: ({ below_pinned: "recent", all_apps_view: "list" })
+    // The apps you used last (paths of .desktop files, newest first), for "Recently used": opened from Start, from a
+    // pinned app on the taskbar, or any app whose window opened (Takenlijst.qml, appOpened). Kept in
     // ~/.config/bugos/start-recent-apps, and only while Start shows "Recently used": choosing something else clears it.
+    // Also not while "Remember the files you opened" is off (Settings > Privacy; bugos-start-data reports it in the
+    // start menu data as onthoud_recent): then nothing is recorded and the list is cleared. Settings writes
+    // ~/.config/bugos/remember-recent when that switch changes (and empties start-recent-apps when it goes off or the
+    // list is cleared), so the shell reads the start menu data again at once instead of when Start next opens.
     property var recentApps: []
-    readonly property int recentAppsMax: 12
+    readonly property int recentAppsMax: 15
+    readonly property bool rememberRecent: gegevens.onthoud_recent !== false
     function readStartMenu() {
         let style = {}
         try {
@@ -156,14 +163,19 @@ Houder {
             console.warn("BugOS shell: start-menu setting unreadable", e)
         }
         startMenuStyle = {
-            below_pinned: ["all", "recent", "none"].indexOf(style && style.below_pinned) >= 0 ? style.below_pinned : "all",
+            below_pinned: ["all", "recent", "none"].indexOf(style && style.below_pinned) >= 0 ? style.below_pinned : "recent",
             all_apps_view: style && style.all_apps_view === "grid" ? "grid" : "list"
         }
-        if (startMenuStyle.below_pinned !== "recent" && recentApps.length > 0) {
+        forgetRecentAppsIfOff()
+    }
+    // "Recently used" not chosen, or remembering switched off in Settings > Privacy: forget the apps at once.
+    function forgetRecentAppsIfOff() {
+        if ((startMenuStyle.below_pinned !== "recent" || !rememberRecent) && recentApps.length > 0) {
             recentApps = []
             instellingen.bewaar("start-recent-apps", "[]")
         }
     }
+    onRememberRecentChanged: forgetRecentAppsIfOff()
     function readRecentApps() {
         let list = []
         try {
@@ -176,17 +188,34 @@ Houder {
         }
         recentApps = list
     }
-    // An app was opened from Start: first in "Recently used". Only apps (.desktop files), never a page of Settings
-    // or a file, and nothing at all unless Start shows "Recently used".
+    // An app was used (opened from Start, or rememberLauncher below): first in "Recently used", once. Only apps
+    // (.desktop files), never a page of Settings or a file, and nothing at all unless Start shows "Recently used" and
+    // remembering is on.
     function rememberStarted(pad) {
-        if (startMenuStyle.below_pinned !== "recent" || typeof pad !== "string" || !pad.endsWith(".desktop")
-                || pad.indexOf("/") !== 0)
+        if (startMenuStyle.below_pinned !== "recent" || !rememberRecent || typeof pad !== "string"
+                || !pad.endsWith(".desktop") || pad.indexOf("/") !== 0)
             return
-        const list = [pad].concat(recentApps.filter(p => p !== pad)).slice(0, recentAppsMax)
+        // Apps that are no longer installed make room (once the start menu data is in), so the list keeps up to
+        // recentAppsMax apps that Start can show.
+        const apps = gegevens.apps || []
+        const installed = p => apps.length === 0 || apps.some(a => a.pad === p)
+        const list = [pad].concat(recentApps.filter(p => p !== pad && installed(p))).slice(0, recentAppsMax)
         if (JSON.stringify(list) === JSON.stringify(recentApps))
             return
         recentApps = list
         instellingen.bewaar("start-recent-apps", JSON.stringify(list))
+    }
+    // An app was used from the taskbar: a pinned app clicked, or a window of an app opened (Takenlijst.qml,
+    // appOpened). launcher: 'applications:<id>.desktop'. Only a real app counts, one that Start lists itself
+    // (appWithId: installed, not NoDisplay or Hidden, no Settings page); a window KWin cannot match to such a .desktop
+    // file (a dialog, a helper window) is skipped.
+    function rememberLauncher(launcher) {
+        const s = String(launcher || "")
+        if (s.indexOf("applications:") !== 0)
+            return
+        const app = appWithId(s.substring(13))
+        if (app)
+            rememberStarted(app.pad)
     }
     Connections {
         target: instellingen
@@ -199,6 +228,8 @@ Houder {
                 root.readStartMenu()
             else if (naam === "start-recent-apps")
                 root.readRecentApps()
+            else if (naam === "remember-recent")
+                root.startData([], "gegevens")   // the Privacy switch changed: read onthoud_recent again
         }
     }
 
