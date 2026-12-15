@@ -1,0 +1,9 @@
+[Unit]
+Description=BugOS: write down where the memory in use goes (~/.cache/bugos/memory.log)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/bugos-memory-log
+# A few milliseconds every five minutes, but never in the way of what you are doing.
+Nice=19
+IOSchedulingClass=idle

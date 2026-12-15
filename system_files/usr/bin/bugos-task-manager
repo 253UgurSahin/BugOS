@@ -41,7 +41,7 @@ from bugos_tasks_ui import (  # noqa: E402
     OpstartRij, Plooi, HeldKaart, ProcesFilter, ProcesModel, ProcesTabel, RingKaart, Status, TOTAAL, TaakRij, stijl,
 )
 from bugos_tasks_kit import ListToolbar, SectionHeader, TmCard, tm_page, whole_percent  # noqa: E402
-from bugos_tasks_perf import PerformanceView, breakdown_tooltip  # noqa: E402
+from bugos_tasks_perf import PerformanceView  # noqa: E402
 from bugos_tasks_views import AdvancedPages  # noqa: E402
 from bugos_ui import (  # noqa: E402
     ActieBalk, Knop, Pagina, Schuif, Venster, label, maak_app, px, t,
@@ -833,10 +833,8 @@ class Taakbeheer(AdvancedPages, Venster):
         self.processor_geschiedenis = (self.processor_geschiedenis + [m["processor"]])[-GESCHIEDENIS:]
         taken = m["taken"]
         # De vorige uitslag gaat mee: 'druk' blijft staan tot het echt rustiger is (hysterese, C-15).
-        uitsplitsing = (m.get("memory") or {}).get("breakdown") or {}
-        buiten = uitsplitsing.get("outside_programs", 0)
         soort, zin = bt.advies(self.processor_geschiedenis, m["geheugen_gebruikt"], m["geheugen_totaal"], taken,
-                               vorige=getattr(self, "_advies_soort", "goed"), buiten_programmas=buiten)
+                               vorige=getattr(self, "_advies_soort", "goed"))
         self._advies_soort = soort
         for s in self.statussen:
             s.zet(soort, zin)
@@ -854,12 +852,6 @@ class Taakbeheer(AdvancedPages, Venster):
         self.held.zet(m["processor"])
         self.ringen["geheugen"].zet(t(f"{bt.maat(gebruikt)} van {bt.maat(totaal)}", f"{bt.maat(gebruikt)} of "
                                       f"{bt.maat(totaal)}"), gebruikt / totaal if totaal else 0)
-        if uitsplitsing:
-            # Hover the memory card: where the memory in use goes, so a big number next to only small programs
-            # explains itself (Performance > Memory has the same parts with a few words each).
-            tip = breakdown_tooltip(uitsplitsing)
-            if self.ringen["geheugen"].toolTip() != tip:
-                self.ringen["geheugen"].setToolTip(tip)
         try:
             schijf = shutil.disk_usage(Path.home())
             self.ringen["opslag"].zet(t(f"{bt.maat(schijf.free)} vrij", f"{bt.maat(schijf.free)} free"),

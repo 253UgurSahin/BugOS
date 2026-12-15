@@ -1,0 +1,10 @@
+[Unit]
+Description=BugOS: write down where the memory in use goes, every five minutes
+
+[Timer]
+OnStartupSec=2min
+OnUnitActiveSec=5min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

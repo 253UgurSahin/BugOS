@@ -283,7 +283,7 @@ class CompositionBar(QWidget):
         if waarden == self.waarden:
             return
         self.waarden = waarden
-        self.setToolTip("\n".join(f"{self.naam(d)}: {bt.maat(self.waarden[d])}" for d in self.DELEN))
+        self.setToolTip("\n".join(f"{CompositionBar.naam(d)}: {bt.maat(self.waarden[d])}" for d in self.DELEN))
         self.update()
 
     @staticmethod
@@ -313,136 +313,6 @@ class CompositionBar(QWidget):
             if breed > 0:
                 p.fillRect(QRectF(x, r.top(), breed, r.height()), self.kleur(deel))
                 x += breed
-
-
-class BreakdownBar(CompositionBar):
-    """Where the memory in use goes (bugos_tasks.memory_breakdown): the programs, files in memory, compressed swap,
-    huge pages, the kernel, the graphics card and what belongs to none of them. Only the memory in use, so free is
-    not in it. Each part has a colour of its own (not shades of one colour): next to each other in the bar they must
-    stay apart, and every dot reaches 3:1 on the card in both themes."""
-
-    DELEN = bt.BREAKDOWN_PARTS
-
-    @staticmethod
-    def naam(deel: str) -> str:
-        return {"programs": t("Programma's", "Programs"),
-                "files": t("Bestanden in het geheugen", "Files in memory"),
-                "zram": t("Gecomprimeerd wisselgeheugen", "Compressed swap"),
-                "hugepages": t("Gereserveerde grote pagina's", "Reserved huge pages"),
-                "kernel": t("Systeem (kernel)", "System (kernel)"),
-                "gpu": t("Videokaart", "Graphics card"),
-                "unaccounted": t("Niet toe te wijzen", "Not accounted for")}[deel]
-
-    @staticmethod
-    def uitleg(deel: str) -> str:
-        return {"programs": t("Wat de programma's zelf gebruiken.", "What the programs use themselves."),
-                "files": t("Tijdelijke bestanden in /tmp en /dev/shm, en geheugen dat programma's delen.",
-                           "Temporary files in /tmp and /dev/shm, and memory programs share."),
-                "zram": t("Stukken van programma's die gecomprimeerd in het werkgeheugen staan.",
-                          "Parts of programs kept compressed in memory."),
-                "hugepages": t("Vastgehouden voor bijvoorbeeld een virtuele machine, ook als die niet draait.",
-                               "Held for a virtual machine, for example, also when it is not running."),
-                "kernel": t("Het eigen geheugen van Linux en zijn stuurprogramma's.",
-                            "The memory of Linux itself and its drivers."),
-                "gpu": t("Werkgeheugen dat de videokaart leent. Het staat bij geen enkel programma.",
-                         "System memory the graphics card borrows. It is in no program's numbers."),
-                "unaccounted": t("In gebruik, maar bij geen van de delen hierboven, zoals de reserve van Linux zelf. "
-                                 "Groeit het steeds terwijl je werkt, dan houdt een stuurprogramma geheugen vast.",
-                                 "In use, but in none of the parts above, like Linux's own reserve. If it keeps "
-                                 "growing while you work, a driver is holding on to memory.")}[deel]
-
-    @staticmethod
-    def kleur(deel: str) -> QColor:
-        if deel == "unaccounted":
-            return QColor(K["tekst2"])
-        if deel == "hugepages":
-            return meng(meter_kleur("geheugen"), QColor(K["tekst"]), 0.5)
-        return meter_kleur({"programs": "geheugen", "files": "internet", "zram": "opslag", "kernel": "processor",
-                            "gpu": "videokaart"}[deel])
-
-
-def meng(a: QColor, b: QColor, f: float) -> QColor:
-    """a mixed with b (f = 0: a, 1: b), opaque."""
-    return QColor(round(a.red() + (b.red() - a.red()) * f), round(a.green() + (b.green() - a.green()) * f),
-                  round(a.blue() + (b.blue() - a.blue()) * f))
-
-
-def breakdown_tooltip(delen: dict) -> str:
-    """The memory cards' tooltip on the Overview and Processes: how much belongs to no program, then every part."""
-    if not delen:
-        return ""
-    return (t("Hoort bij geen enkel programma: {n}", "Belongs to no program: {n}").format(
-                n=bt.maat(max(int(delen.get("outside_programs", 0)), 0)))
-            + "\n\n" + "\n".join(f"{BreakdownBar.naam(d)}: {bt.maat(max(int(delen.get(d, 0)), 0))}"
-                                   for d in BreakdownBar.DELEN)
-            + "\n\n" + t("Meer bij Prestaties › Geheugen.", "More at Performance › Memory."))
-
-
-class BreakdownCard(TmCard):
-    """Performance > Memory: what the memory in use is made of, one line per part with its size and a few words, and
-    on top how much of it belongs to no program. That is the number to watch when memory fills up while the list of
-    programs stays small (a leak in the kernel or a driver, or files piling up in /tmp)."""
-
-    def __init__(self):
-        super().__init__(marge=20, ruimte=10)
-        self.setObjectName("tmkaart")
-        # The heading wraps: with large letters in a narrow window it may not make the panel wider (reflow).
-        self.lay.addWidget(label(t("Waar het geheugen in gebruik naartoe gaat", "Where the memory in use goes"),
-                                 "kop3"))
-        self.zin = label("", "klein")
-        self.lay.addWidget(self.zin)
-        self.balk = BreakdownBar()
-        self.lay.addWidget(self.balk)
-        self.rooster = QGridLayout()
-        self.rooster.setHorizontalSpacing(px(10))
-        self.rooster.setVerticalSpacing(px(8))
-        self.rooster.setColumnStretch(1, 1)
-        self.waarden: dict[str, QWidget] = {}
-        self.rijen: dict[str, list[QWidget]] = {}
-        for i, deel in enumerate(BreakdownBar.DELEN):
-            kleur = BreakdownBar.kleur(deel)
-            stip = QWidget()
-            d = px(8)
-            stip.setFixedSize(d, d)
-            stip.setStyleSheet(f"background: rgba({kleur.red()},{kleur.green()},{kleur.blue()},"
-                               f"{kleur.alphaF():.2f}); border-radius: {d // 2}px;")
-            tekst = QVBoxLayout()
-            tekst.setContentsMargins(0, 0, 0, 0)
-            tekst.setSpacing(px(1))
-            naam = label(BreakdownBar.naam(deel), "klein")
-            naam.setProperty("sterk", True)
-            tekst.addWidget(naam)
-            tekst.addWidget(label(BreakdownBar.uitleg(deel), "klein"))
-            waarde = label("", "klein", wrap=False)
-            waarde.setProperty("sterk", True)
-            waarde.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
-            waarde.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            waarde.setFont(tabular_figures(waarde.font()))
-            self.rooster.addWidget(stip, i, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
-            self.rooster.addLayout(tekst, i, 1)
-            self.rooster.addWidget(waarde, i, 2)
-            self.waarden[deel] = waarde
-            self.rijen[deel] = [stip, naam, tekst.itemAt(1).widget(), waarde]
-        # The dot sits on the first line of the name, not above it.
-        self.rooster.setColumnMinimumWidth(0, px(8))
-        self.lay.addLayout(self.rooster)
-
-    def zet(self, delen: dict) -> None:
-        if not delen:
-            return
-        self.balk.zet(delen)
-        for deel, w in self.waarden.items():
-            w.setText(bt.maat(max(int(delen.get(deel, 0)), 0)))
-        # Huge pages are only reserved on purpose (a virtual machine): without them the line is left out.
-        heeft = int(delen.get("hugepages", 0)) > 0
-        for w in self.rijen["hugepages"]:
-            if w.isHidden() == heeft:
-                w.setVisible(heeft)
-        self.zin.setText(t("{buiten} van de {gebruikt} in gebruik hoort bij geen enkel programma: sluiten van "
-                           "programma's geeft dat niet terug.",
-                           "{buiten} of the {gebruikt} in use belongs to no program: closing programs does not give "
-                           "it back.").format(buiten=bt.maat(max(int(delen.get("outside_programs", 0)), 0)),
-                                              gebruikt=bt.maat(max(int(delen.get("in_use", 0)), 0))))
 
 
 # ================================================================ the tiles on the left ===
@@ -740,8 +610,6 @@ class MemoryPanel(Panel):
         legenda = stip_legenda([(CompositionBar.naam(d), CompositionBar.kleur(d)) for d in CompositionBar.DELEN])
         kaart.lay.addWidget(legenda)
         self.lay.insertWidget(self.lay.indexOf(self.held) + 1, kaart)
-        self.uitsplitsing = BreakdownCard()
-        self.lay.insertWidget(self.lay.indexOf(kaart) + 1, self.uitsplitsing)
 
 
 class DiskPanel(Panel):
@@ -982,7 +850,6 @@ class PerformanceView(QWidget):
         self.geheugen.apparaat.setText(bt.maat(totaal) if totaal else "")
         if g:
             self.geheugen.balk.zet(g)
-            self.geheugen.uitsplitsing.zet(g.get("breakdown") or {})
         self.geheugen.getal("gebruik", t("In gebruik", "In use"), bt.maat(gebruikt))
         self.geheugen.getal("beschikbaar", t("Beschikbaar", "Available"), bt.maat(g.get("available", totaal - gebruikt)))
         self.geheugen.getal("vastgelegd", t("Vastgelegd", "Committed"),

@@ -289,7 +289,7 @@ def meminfo() -> dict[str, int]:
     return waarden
 
 
-def memory_composition(info: dict[str, int], gpu_ram: int = 0, zram: int = 0) -> dict:
+def memory_composition(info: dict[str, int]) -> dict[str, int]:
     """How the memory is used, like the bar in Windows: in use, modified (waiting to be written to disk), standby
     (cache that is given back when a program needs it) and free. Together they make the total."""
     totaal = info.get("MemTotal", 0)
@@ -302,85 +302,7 @@ def memory_composition(info: dict[str, int], gpu_ram: int = 0, zram: int = 0) ->
             "available": info.get("MemAvailable", 0), "cached": cache,
             "committed": info.get("Committed_AS", 0), "commit_limit": info.get("CommitLimit", 0),
             "swap_total": info.get("SwapTotal", 0), "swap_used": max(info.get("SwapTotal", 0) - info.get("SwapFree", 0), 0),
-            "shared": info.get("Shmem", 0),
-            "breakdown": memory_breakdown(info, gpu_ram, zram)}
-
-
-# The parts of the memory in use (MemTotal - MemAvailable) that the breakdown on Performance > Memory shows, in this
-# order. Memory that is in use but in none of the other parts lands in "unaccounted".
-BREAKDOWN_PARTS = ("programs", "files", "zram", "hugepages", "kernel", "gpu", "unaccounted")
-# The parts closing programs does not give back: "belongs to no program". Files in memory (Shmem) and compressed swap
-# are left out on purpose: programs' shared memory (browsers, Wayland buffers) and swapped-out program pages live
-# there, and they do go away when those programs close.
-OUTSIDE_PROGRAMS = ("hugepages", "kernel", "gpu", "unaccounted")
-
-
-def memory_breakdown(info: dict[str, int], gpu_ram: int = 0, zram: int = 0) -> dict[str, int]:
-    """Where the memory in use goes, so memory that belongs to no program is visible (a leak in the kernel, a driver
-    or the graphics card otherwise only shows as a big 'in use' next to a short list of small programs).
-
-      programs     the programs' own memory (AnonPages: what they allocated, not their code or shared files)
-      files        files kept in memory (/tmp, /dev/shm and other tmpfs) and memory programs share (Shmem); on
-                   Intel graphics also the graphics card's buffers (i915 keeps them in shmem)
-      zram         compressed swap kept in memory: zram devices (mm_stat) and the zswap pool (Zswap)
-      hugepages    the reserved huge page pool (Hugetlb, every size), in use whether a program uses it or not
-      kernel       the kernel's own memory: unreclaimable slab, page tables, per-CPU memory, vmalloc and stacks
-      gpu          system memory the graphics card borrowed (amdgpu GTT). Userptr buffers (ROCm) are also program
-                   memory, so this can overlap with programs; the cap below keeps the total right
-      unaccounted  in use, but in none of the above: the kernel's free-memory reserves (si_mem_available keeps the
-                   low watermark out of 'available') and memory drivers took for themselves
-
-    Every part is capped by what is left of the memory in use, in this order, so together they are exactly that.
-    "outside_programs" is what closing programs does not give back (OUTSIDE_PROGRAMS)."""
-    gebruikt = max(info.get("MemTotal", 0) - info.get("MemAvailable", 0), 0)
-    # Kernel stacks are vmalloc'd (CONFIG_VMAP_STACK, the default on x86_64 and arm64): then they are in VmallocUsed
-    # as well as KernelStack. Counting the larger of the two never counts them twice.
-    stapels = max(info.get("VmallocUsed", 0), info.get("KernelStack", 0))
-    ruw = {
-        "programs": info.get("AnonPages", 0),
-        "files": info.get("Shmem", 0),
-        "zram": max(zram, 0) + info.get("Zswap", 0),
-        "hugepages": info.get("Hugetlb", 0),
-        "kernel": stapels + sum(info.get(k, 0) for k in ("SUnreclaim", "PageTables", "SecPageTables", "Percpu")),
-        "gpu": max(gpu_ram, 0),
-    }
-    delen, over = {}, gebruikt
-    for deel, waarde in ruw.items():
-        delen[deel] = min(max(waarde, 0), over)
-        over -= delen[deel]
-    delen["unaccounted"] = over
-    delen["in_use"] = gebruikt
-    delen["outside_programs"] = sum(delen[d] for d in OUTSIDE_PROGRAMS)
-    return delen
-
-
-def gpu_system_memory() -> int:
-    """Bytes of system memory (not video memory) the graphics cards use now: amdgpu's mem_info_gtt_used per card.
-    Nvidia and Intel do not tell this in /sys; then 0."""
-    totaal, gezien = 0, set()
-    for kaart in sorted((sys_map() / "class" / "drm").glob("card[0-9]*")):
-        if "-" in kaart.name:
-            continue   # card0-HDMI-A-1: a connector, not a card
-        apparaat = kaart / "device"
-        try:
-            echt = os.path.realpath(apparaat)
-        except OSError:
-            echt = str(apparaat)
-        if echt in gezien:
-            continue
-        gezien.add(echt)
-        totaal += _getal(lees(apparaat / "mem_info_gtt_used"))
-    return totaal
-
-
-def zram_memory() -> int:
-    """Bytes of memory the zram swap devices take (mem_used_total, the third number of mm_stat)."""
-    totaal = 0
-    for apparaat in sorted((sys_map() / "block").glob("zram[0-9]*")):
-        velden = lees(apparaat / "mm_stat").split()
-        if len(velden) >= 3 and velden[2].isdigit():
-            totaal += int(velden[2])
-    return totaal
+            "shared": info.get("Shmem", 0)}
 
 
 def disk_counters() -> dict[str, tuple[int, int, int]]:
@@ -639,7 +561,7 @@ class Meter:
             "processen": regels,
             # Advanced views: per core, every disk and adapter, the graphics cards, the memory in parts.
             "cores": extra["cores"], "disks": extra["disks"], "nets": extra["nets"], "gpus": kaarten,
-            "memory": memory_composition(info, gpu_system_memory(), zram_memory()), "threads": sum(p.threads for p in lijst),
+            "memory": memory_composition(info), "threads": sum(p.threads for p in lijst),
             "history": self.history.update(taken, lijst),
         }
         if not te_kort:
@@ -785,18 +707,10 @@ def _gemiddeld(waarden: list[float]) -> float:
 
 
 def advies(processor: list[float], gebruikt: int, totaal: int, taken: list[Taak],
-           vorige: str = "goed", buiten_programmas: int = 0) -> tuple[str, str]:
+           vorige: str = "goed") -> tuple[str, str]:
     """('goed', 'druk' of 'let_op', een zin in gewone woorden over hoe het gaat). vorige: wat de vorige keer de
-    uitslag was (voor de hysterese hierboven). De zin zegt ook wat er zo druk is (C-15).
-    buiten_programmas: the memory in use that belongs to no program (memory_breakdown's outside_programs: kernel,
-    graphics card, huge pages, unaccounted). When that is most of it,
-    closing programs does not help, so the sentence says where to look instead."""
+    uitslag was (voor de hysterese hierboven). De zin zegt ook wat er zo druk is (C-15)."""
     apps = [x for x in taken if x.soort == "app"] or taken
-    if totaal and gebruikt / totaal > 0.9 and buiten_programmas > gebruikt / 2:
-        return "let_op", t("Het geheugen is bijna vol, maar {n} ervan hoort bij geen enkel programma. Kijk bij "
-                           "Prestaties › Geheugen waar het zit.",
-                           "Memory is almost full, but {n} of it belongs to no program. See Performance › Memory "
-                           "for where it is.").format(n=maat(buiten_programmas))
     if totaal and gebruikt / totaal > 0.9:
         zwaarste = max(apps, key=lambda x: x.geheugen, default=None)
         wie = t(f" {zwaarste.naam} gebruikt het meeste.", f" {zwaarste.naam} uses the most.") if zwaarste else ""

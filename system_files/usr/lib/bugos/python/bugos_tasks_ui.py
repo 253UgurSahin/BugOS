@@ -167,11 +167,7 @@ def voorbeeld_meting(stap: int) -> dict:
         "memory": {"total": 16 * gb, "in_use": gebruikt - int(0.3 * gb), "modified": int(0.3 * gb),
                    "standby": int(5.1 * gb), "free": 16 * gb - gebruikt - int(5.1 * gb), "available": 16 * gb - gebruikt,
                    "cached": int(5.4 * gb), "committed": int(9.2 * gb), "commit_limit": int(24 * gb),
-                   "swap_total": 8 * gb, "swap_used": int(0.2 * gb), "shared": int(0.6 * gb),
-                   "breakdown": bt.memory_breakdown({"MemTotal": 16 * gb, "MemAvailable": 16 * gb - gebruikt,
-                                                     "AnonPages": int(0.62 * gebruikt), "Shmem": int(0.6 * gb),
-                                                     "SUnreclaim": int(0.4 * gb), "PageTables": int(0.1 * gb)},
-                                                    int(0.3 * gb), int(0.1 * gb))},
+                   "swap_total": 8 * gb, "swap_used": int(0.2 * gb), "shared": int(0.6 * gb)},
         "threads": 1460,
         "history": [bt.HistoryRow(x.sleutel, x.naam, x.icoon, x.cpu_time, x.disk_total, True)
                     for x in taken if x.soort == "app"],

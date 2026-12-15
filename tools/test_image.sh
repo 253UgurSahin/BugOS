@@ -119,6 +119,7 @@ for u in flatpak-system-update.timer uupd.timer rpm-ostree-countme.timer; do
     klopt '[ "$(systemctl is-enabled "$u" 2>/dev/null)" = masked ]' "dienst: $u van de basis staat uit (masked)"
 done
 klopt '[ "$(systemctl --global is-enabled bugos-updatecheck.timer 2>/dev/null)" = enabled ]' "dienst: bugos-updatecheck.timer staat aan voor elke gebruiker"
+klopt '[ "$(systemctl --global is-enabled bugos-memory-log.timer 2>/dev/null)" = enabled ]' "service: bugos-memory-log.timer is on for every user"
 # The start-up menu (GRUB) is hidden (bugos-boot-menu), and a start is marked good two minutes after signing in
 # (grub-boot-success.timer): without that mark, Fedora's menu_auto_hide shows the menu at every start.
 klopt '[ "$(systemctl is-enabled bugos-boot-menu.service 2>/dev/null)" = enabled ] && [ -x /usr/libexec/bugos-boot-menu ]' \

@@ -568,6 +568,14 @@ for klok in "$SD/system/bugos-update-apps.timer" "$SD/user/bugos-updatecheck.tim
         ! grep -qE "^OnUnit(In)?[Aa]ctiveSec=" "$klok"' "$naam: elke dag op de klok, en inhalen als hij gemist is"
     klopt 'sd_goed "$klok" "${klok%.timer}.service"' "$naam: systemd kan hem lezen"
 done
+# The memory log: every five minutes for every user, a oneshot that never gets in the way.
+ML="$SD/user/bugos-memory-log"
+klopt 'grep -q "^OnUnitActiveSec=5min" "$ML.timer" && grep -q "^WantedBy=timers.target" "$ML.timer" &&
+    grep -q "^ExecStart=/usr/libexec/bugos-memory-log$" "$ML.service" && grep -q "^Nice=19" "$ML.service" &&
+    [ -x "$ROOT/system_files/usr/libexec/bugos-memory-log" ]' "memory log: a timer every five minutes, a quiet oneshot"
+klopt 'sd_goed "$ML.timer" "$ML.service"' "memory log: systemd can read the timer and the service"
+klopt 'grep -q "^systemctl --global enable bugos-memory-log.timer" "$ROOT/build_files/build.sh"' \
+    "memory log: build.sh turns the timer on for every user"
 # U443: ook de systeemupdate van rpm-ostree (zijn eigen timer telt 'na opstarten' en 'na de vorige keer').
 DI="$SD/system/rpm-ostreed-automatic.timer.d/50-bugos-elke-dag.conf"
 klopt 'grep -qx "OnBootSec=" "$DI" && grep -qx "OnUnitInactiveSec=" "$DI" && grep -qx "OnCalendar=daily" "$DI" && grep -qx "Persistent=true" "$DI"' \

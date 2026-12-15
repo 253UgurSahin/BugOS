@@ -475,6 +475,9 @@ systemctl enable podman.socket || true
 systemctl --global enable bugos-updatecheck.timer
 # Programma's uit een .rpm/.deb (in hun doosje) ook bijwerken, bij "Updates vanzelf" (U465).
 systemctl --global enable bugos-update-doosjes.timer
+# Every user: every five minutes a line on where the memory in use goes (~/.cache/bugos/memory.log), so a leak
+# outside the programs can still be traced after a restart.
+systemctl --global enable bugos-memory-log.timer
 
 # 7. Standaard: updates automatisch (de gebruiker kan dit omzetten).
 mkdir -p /etc/bugos
