@@ -61,6 +61,7 @@ public:
         bool dringend = false;    // blijft staan tot je hem wegklikt, ook bij 'niet storen'
         bool vluchtig = false;    // niet bewaren in het meldingencentrum
         bool geenKaartje = false; // alleen in het meldingencentrum, niet rechtsonder
+        bool incomingCall = false; // category call.incoming: may come through do not disturb (game mode)
         int ms = -1;              // hoe lang in beeld: -1 standaard (6 s), 0 blijft staan
         QString appId;            // desktop-entry zonder .desktop: voor jouw keuze per app (en Seen)
         QString dienst;           // x-kde-appname van een KDE-dienst: voor de keuzes per dienst

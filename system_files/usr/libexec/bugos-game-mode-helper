@@ -1,0 +1,132 @@
+#!/usr/bin/python3
+"""bugos-game-mode-helper - hold what game mode switches off, for as long as this process lives.
+
+Run by bugos-game-mode-helper.service (a user unit; 'bugos-game-mode aan' starts it, 'uit' stops it). It holds:
+
+- KWin's Night Light inhibit (org.kde.KWin.NightLight.inhibit on /org/kde/KWin/NightLight). Night Light makes every
+  frame go through the compositor (no direct scanout) and changes the colours of a game.
+- The screen staying on: org.freedesktop.ScreenSaver.Inhibit (KDE: no blanking, no screen lock) and
+  org.freedesktop.PowerManagement.Inhibit.Inhibit (KDE: no sleep after being idle).
+- A logind inhibitor for sleep and idle, with the name "BugOS game mode" (a 'systemd-inhibit' child). The system-wide
+  updates look for that name (/usr/libexec/bugos-game-mode-wait), and logind drops it when this process ends.
+
+Every one of these is tied to this process: KWin and PowerDevil drop an inhibit when the D-Bus connection that asked
+for it goes away, and logind when the inhibitor's file descriptor closes. So there is nothing to undo by hand: when
+the helper ends (game mode off, a crash, logging out), everything is back. When KWin or the screen saver service
+starts again while game mode is on (a KWin restart), the helper asks again.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import signal
+import subprocess
+import sys
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+from bugos_base import t
+from PySide6.QtCore import QCoreApplication, QTimer
+from PySide6.QtDBus import (
+    QDBusConnection,
+    QDBusInterface,
+    QDBusMessage,
+    QDBusServiceWatcher,
+)
+
+WHO = "BugOS game mode"          # fixed: bugos-game-mode-wait looks for exactly this name
+APP = "BugOS"
+
+# (D-Bus name, object path, interface, method, arguments): one inhibit each; the reply is a cookie we keep.
+INHIBITS = {
+    "night-light": ("org.kde.KWin", "/org/kde/KWin/NightLight", "org.kde.KWin.NightLight", "inhibit", ()),
+    "screen-saver": ("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver",
+                     "Inhibit", ("app", "why")),
+    "power": ("org.freedesktop.PowerManagement.Inhibit", "/org/freedesktop/PowerManagement/Inhibit",
+              "org.freedesktop.PowerManagement.Inhibit", "Inhibit", ("app", "why")),
+}
+
+
+def log(text: str) -> None:
+    print(text, file=sys.stderr, flush=True)
+
+
+class Helper:
+    def __init__(self) -> None:
+        self.bus = QDBusConnection.sessionBus()
+        self.why = t("Game-modus staat aan", "Game mode is on")
+        self.cookies: dict[str, object] = {}
+        self.sleep_lock: subprocess.Popen | None = None
+        # Ask again when a service (re)appears: KWin after a restart, or the screen saver that starts later.
+        self.watchers = []
+        for key, (name, *_rest) in INHIBITS.items():
+            watcher = QDBusServiceWatcher(name, self.bus, QDBusServiceWatcher.WatchForRegistration)
+            watcher.serviceRegistered.connect(lambda _name, key=key: self.inhibit(key))
+            self.watchers.append(watcher)
+
+    def inhibit(self, key: str) -> bool:
+        name, path, interface, method, args = INHIBITS[key]
+        values = [{"app": APP, "why": self.why}[a] for a in args]
+        reply = QDBusInterface(name, path, interface, self.bus).call(method, *values)
+        if reply.type() != QDBusMessage.MessageType.ReplyMessage or not reply.arguments():
+            log(f"{key}: not held ({name} {method}: {reply.errorMessage() or 'no answer'})")
+            return False
+        self.cookies[key] = reply.arguments()[0]
+        log(f"{key}: held (cookie {self.cookies[key]})")
+        return True
+
+    def hold_sleep(self) -> None:
+        tool = shutil.which("systemd-inhibit")
+        if not tool:
+            log("sleep: not held (no systemd-inhibit)")
+            return
+        try:
+            self.sleep_lock = subprocess.Popen(
+                [tool, "--what=sleep:idle", f"--who={WHO}", f"--why={self.why}", "--mode=block",
+                 "sleep", "infinity"], stdin=subprocess.DEVNULL)
+        except OSError as error:
+            log(f"sleep: not held ({error})")
+            return
+        log("sleep: held")
+
+    def start(self) -> None:
+        if not self.bus.isConnected():
+            log("no session bus: only the pauses of bugos-game-mode apply")
+        else:
+            for key in INHIBITS:
+                self.inhibit(key)
+        self.hold_sleep()
+
+    def stop(self) -> None:
+        # The inhibits end with our D-Bus connection; the logind one with the child.
+        if self.sleep_lock and self.sleep_lock.poll() is None:
+            self.sleep_lock.terminate()
+            try:
+                self.sleep_lock.wait(5)
+            except subprocess.TimeoutExpired:
+                self.sleep_lock.kill()
+
+
+def main() -> int:
+    app = QCoreApplication(sys.argv)
+    helper = Helper()
+
+    def finish(*_args) -> None:
+        helper.stop()
+        app.quit()
+
+    signal.signal(signal.SIGTERM, finish)
+    signal.signal(signal.SIGINT, finish)
+    # Python only sees a signal when it runs: a short tick keeps that quick while Qt's loop waits.
+    tick = QTimer()
+    tick.timeout.connect(lambda: None)
+    tick.start(500)
+    QTimer.singleShot(0, helper.start)
+    app.exec()
+    helper.stop()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

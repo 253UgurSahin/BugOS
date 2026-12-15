@@ -163,6 +163,11 @@ def lees_desktop(pad: Path) -> dict | None:
         return None
     if "NotShowIn" in d and set(d["NotShowIn"].strip(";").split(";")) & set(huidig):
         return None
+    # TryExec (freedesktop): only when that program is there, the way KDE's own menus do it. E.g. Steam Big Picture
+    # (bugos-steam-big-picture.desktop) only once Steam is installed.
+    try_exec = d.get("TryExec", "").strip()
+    if try_exec and not (os.access(try_exec, os.X_OK) if os.path.isabs(try_exec) else shutil.which(try_exec)):
+        return None
 
     def lokaal(sleutel: str) -> str:
         return d.get(f"{sleutel}[{TAAL}]") or d.get(sleutel, "")

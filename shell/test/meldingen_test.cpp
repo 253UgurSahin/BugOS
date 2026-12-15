@@ -416,6 +416,27 @@ int main(int argc, char *argv[])
     const uint nietDnd = notify(QStringLiteral("Ander"), QString(), QStringLiteral("Mag niet"), QString(), {});
     klopt(!kaartje(meldingen, dnd).isEmpty() && kaartje(meldingen, nietDnd).isEmpty(),
           "niet storen: geen kaartjes, behalve van een app die het mag (ShowPopupsInDndMode, /etc/xdg)");
+    // Game mode: do not disturb lets an incoming call through (BugOSAllowCalls), and only an incoming call.
+    const QVariantMap callHints{{QStringLiteral("category"), QStringLiteral("call.incoming")}};
+    const uint callWithoutGameMode = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Anna calls"), QString(), callHints);
+    klopt(kaartje(meldingen, callWithoutGameMode).isEmpty(),
+          "do not disturb (not from game mode): an incoming call is quiet too, as before");
+    schrijf(T + QStringLiteral("/config/plasmanotifyrc"), "[DoNotDisturb]\nUntil=2999,12,31,0,0,0\nBugOSAllowCalls=true\n");
+    const uint call = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Anna calls"), QString(), callHints);
+    const uint message = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Anna: hi"), QString(),
+                                {{QStringLiteral("category"), QStringLiteral("im.received")}});
+    const uint missed = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Missed call"), QString(),
+                               {{QStringLiteral("category"), QStringLiteral("call.unanswered")}});
+    klopt(!kaartje(meldingen, call).isEmpty() && kaartje(meldingen, message).isEmpty() && kaartje(meldingen, missed).isEmpty(),
+          "game mode (BugOSAllowCalls): an incoming call shows; a message and a missed call stay quiet");
+    roep(appBus, PORTAAL, PORTAAL_PAD, PORTAAL_IF, QStringLiteral("AddNotification"),
+         {QStringLiteral("org.example.Chat"), QStringLiteral("call"),
+          QVariantMap{{QStringLiteral("title"), QStringLiteral("Bram calls")},
+                      {QStringLiteral("category"), QStringLiteral("call.incoming")}}});
+    const QVariantMap portalCall = kaartje(meldingen, laatsteId(meldingen));
+    klopt(portalCall.value(QStringLiteral("kop")).toString() == QLatin1String("Bram calls"),
+          "game mode (BugOSAllowCalls): an incoming call from a Flatpak app (portal, category) shows too");
+    meldingen.trekIn(laatsteId(meldingen));
     QFile::remove(T + QStringLiteral("/config/plasmanotifyrc"));
 
     // KDE-diensten krijgen een BugOS-naam en -pictogram; KDE's vraag om te doneren komt er niet door.
