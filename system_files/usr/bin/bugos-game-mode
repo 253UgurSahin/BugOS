@@ -3,6 +3,8 @@
 #
 #   bugos-game-mode aan | uit | wissel | status
 #   bugos-game-mode fps aan | uit | status     -> FPS-teller meteen klaar (instelling)
+#   bugos-game-mode calls aan | uit | status   -> let calls through Do not disturb during game mode (a setting, on by
+#                                                default; Settings > Apps and gaming)
 #
 # Game-modus aan betekent:
 #   • computer op volle kracht (stroomprofiel "prestaties")
@@ -15,6 +17,7 @@
 #     (bugos-game-mode-helper.service, see docs/GAME_MODE.md): it starts with 'aan' and stops with 'uit', and when it
 #     stops for any reason (also a crash or logging out) everything comes back exactly as it was.
 #   • Do not disturb lets calls through (a notification with the category 'call.incoming'), and urgent ones as before.
+#     That is a setting ('calls', on unless you turned it off: the file game-mode-no-calls).
 # Uit zet alles terug zoals het was (ook niet storen: stond dat al aan, dan blijft het aan).
 #
 # Internal commands (for the systemd units, not for people):
@@ -33,6 +36,8 @@ rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/environment.d/90-bugos-spelmodus.conf"
 FPS_METEEN="$BUGOS_CONFIG/fps-meteen"
 MH_ENV="${XDG_CONFIG_HOME:-$HOME/.config}/environment.d/80-bugos-mangohud.conf"
 MH_CONF="$BUGOS_CONFIG/mangohud.conf"
+# 'Let calls through during game mode' is on by default: this file means you turned it off.
+NO_CALLS="$BUGOS_CONFIG/game-mode-no-calls"
 
 # Ons eigen MangoHud-bestand: zichtbaar of verborgen (no_display). Heb je zelf een MangoHud.conf
 # (eigen indeling), dan nemen we die over: MangoHud kijkt met MANGOHUD_CONFIGFILE alleen naar ons bestand.
@@ -249,6 +254,19 @@ calls_allowed() {
     fi
 }
 
+# The setting 'Let calls through during game mode'. Changing it while game mode is on applies at once.
+calls_setting() {
+    mkdir -p "$BUGOS_CONFIG"
+    if [ "$1" = aan ]; then
+        rm -f "$NO_CALLS"
+    else
+        touch "$NO_CALLS"
+    fi
+    if [ -f "$MARKER" ]; then
+        if [ "$1" = aan ]; then calls_allowed yes; else calls_allowed no; fi
+    fi
+}
+
 aan() {
     # Staat hij al aan? Dan niets doen: anders onthouden we "volle kracht" en "niet storen" als hoe
     # het eerst was, en zet 'uit' ze nooit meer terug.
@@ -292,7 +310,7 @@ aan() {
     niet_storen_status >"$STOREN_MARKER"
     # Ook de echte eindtijd bewaren ('1 uur niet storen'): anders wordt dat na de game-modus 'voor altijd' (U124).
     kreadconfig6 --file plasmanotifyrc --group DoNotDisturb --key Until >"$STOREN_MARKER.tot" 2>/dev/null
-    calls_allowed yes
+    if [ -f "$NO_CALLS" ]; then calls_allowed no; else calls_allowed yes; fi
     niet_storen_aan
     if [ ! -f "$FPS_METEEN" ]; then
         printf 'MANGOHUD=1\n' >"$ENVFILE"
@@ -405,8 +423,15 @@ fps)
     *) echo "Gebruik: bugos-game-mode fps aan|uit|status" >&2; exit 2 ;;
     esac
     ;;
+calls)
+    case "${2:-status}" in
+    aan | uit) calls_setting "$2" ;;
+    status) if [ -f "$NO_CALLS" ]; then echo uit; else echo aan; fi ;;
+    *) echo "Usage: bugos-game-mode calls aan|uit|status" >&2; exit 2 ;;
+    esac
+    ;;
 *)
-    echo "Gebruik: bugos-game-mode aan|uit|wissel|status|fps" >&2
+    echo "Usage: bugos-game-mode aan|uit|wissel|status|fps|calls" >&2
     exit 2
     ;;
 esac

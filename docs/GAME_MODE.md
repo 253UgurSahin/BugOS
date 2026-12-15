@@ -9,7 +9,7 @@ is `bugos-game-mode aan|uit|wissel|status`. This page is for the people who work
 |---|---|---|
 | Full power | power profile `performance` (power-profiles-daemon / tuned-ppd) | the profile from before, unless someone else still plays |
 | Notifications quiet | Do not disturb (`plasmanotifyrc [DoNotDisturb] Until`) | your own Do not disturb as it was |
-| ...but calls get through | `[DoNotDisturb] BugOSAllowCalls=true`: the BugOS shell shows a notification with the category `call.incoming` | the key is removed |
+| ...but calls get through (a setting, on by default) | `[DoNotDisturb] BugOSAllowCalls=true`: the BugOS shell shows a notification with the category `call.incoming` | the key is removed |
 | FPS counter in games | MangoHud (`MANGOHUD=1`, or the "FPS counter ready at once" file) | hidden |
 | Updates and backups wait | see [Pauses](#pauses) | exactly what was paused starts again |
 | File indexing waits | Baloo suspended over D-Bus (`org.kde.baloo /scheduler suspend`) | resumed, unless you had suspended it yourself |
@@ -73,6 +73,9 @@ portal version 2).
 
 - It applies only while `[DoNotDisturb] BugOSAllowCalls=true`, which game mode sets, and never while notifications
   are held back for screen sharing.
+- It is a setting: "Let calls through" under Game mode in Settings, `bugos-game-mode calls aan|uit|status`. It is on
+  by default; turning it off writes `~/.config/bugos/game-mode-no-calls`. Changing it while game mode is on applies
+  at once.
 - A missed or ended call, or a chat message, stays quiet.
 - Discord: as far as we know, the desktop app sends calls without a category, so they cannot be told apart from
   messages. Its own ringing window and sound still work. If a Discord version sends `call.incoming`, or critical
@@ -111,11 +114,33 @@ gamescope nested:
 - **Steam from Flathub** (the BugOS default) cannot see `/usr/bin/bugos-scope` inside its sandbox. For it,
   `bugos-scope --steam-options` prints the launch options to paste instead, for example
   `gamescope -W 5120 -H 2160 -r 165 --adaptive-sync --hdr-enabled -f -- %command%`. This needs the Flathub
-  extension `org.freedesktop.Platform.VulkanLayer.gamescope`.
+  extension `org.freedesktop.Platform.VulkanLayer.gamescope`, in the branch of Steam's own runtime
+  (`flatpak info --show-runtime com.valvesoftware.Steam`, `org.freedesktop.Platform/x86_64/26.08` in 2026-12).
+  BugOS does not install it on its own; Settings offers it (see below).
 - Known issue: on a Radeon RX 9070 XT, a nested gamescope can fall back to SDR (gamescope #1967).
 
 The flags are built in `system_files/usr/lib/bugos/python/bugos_scope.py` (no side effects) and tested in
 `tools/test_gaming.py`.
+
+## In Settings
+
+Settings > Apps and gaming > Gaming and coding (`SpelenPagina` in `bugos_settings_systeem.py`; the logic without Qt is
+in `bugos_game_settings.py`):
+
+- **Game mode**, **FPS counter ready at once** and **Let calls through**: switches for `bugos-game-mode`,
+  `bugos-game-mode fps` and `bugos-game-mode calls`.
+- **While you play**: what game mode holds off. With game mode on, it also lists what waits right now, read from
+  `~/.config/bugos/game-mode-paused`.
+- **HDR in games** and **Ready for anti-cheat?**: see `bugos_hdr_games.py` and `bugos_anticheat.py`.
+- **Games in gamescope** (only when Steam is installed):
+  - **Game render size**: Screen, Quality, Balanced, Performance or Ultra performance. It writes
+    `BUGOS_SCOPE_RENDER=<preset>` to `~/.config/environment.d/80-bugos-scope.conf` (and tells the systemd user
+    manager), so `bugos-scope` uses it.
+  - **Launch options for Steam**, with a Copy button: `bugos-scope -- %command%` for a Steam that sees `/usr/bin`,
+    or for Steam from Flathub the gamescope line for the screen as it is now, with the render size in it.
+  - **Gamescope for Steam**: shown for Steam from Flathub while the add-on is missing. Install runs
+    `flatpak install --system -y --noninteractive flathub runtime/org.freedesktop.Platform.VulkanLayer.gamescope/<arch>/<branch>`,
+    for the whole computer like the Store (the Flatpak polkit rule lets an administrator do that without a password).
 
 ## Steam Big Picture
 
@@ -127,8 +152,10 @@ KDE's menus do.
 
 ## Tests
 
-- `bash tools/test_game_mode.sh`: on/off, the pauses and their restore with a systemd that remembers, the logout
+- `bash tools/test_game_mode.sh`: on/off, the calls setting, the pauses and their restore with a systemd that remembers, the logout
   and login path, no deadlock between `uit` and the helper's `ExecStopPost`, and the update wait.
+- `python3 tools/test_settings_gaming.py`: the Settings rows above (calls, what waits, render size, launch options,
+  the gamescope add-on), next to HDR in games and the anti-cheat check.
 - `python3 tools/test_gaming.py`: bugos-scope, the helper on a private D-Bus with a fake KWin, screen saver and power
   management, and the start menu entry.
 - `shell/test/meldingen_test.cpp` (through `tools/test_shell_dbus.sh`): calls during Do not disturb.

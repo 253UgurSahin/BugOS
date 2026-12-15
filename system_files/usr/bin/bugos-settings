@@ -443,8 +443,9 @@ GROEPEN: list[Indeling] = [
              "Grotere letters, vergrootglas, voorlezen.", "Bigger text, magnifier, read aloud.", [ZienPagina]),
     # Zoals Windows 11 (Apps > Geïnstalleerde apps): eerst je apps, met Verwijderen; dan de standaardprogramma's.
     Indeling("apps", SpelenPagina.icoon, "Apps en gamen", "Apps and gaming",
-             "Je apps verwijderen, standaardprogramma's, game-modus en ontwikkelaarsmodus.",
-             "Remove your apps, default programs, game mode and developer mode.",
+             "Je apps verwijderen, standaardprogramma's, game-modus, HDR voor games, klaar voor anti-cheat en "
+             "ontwikkelaarsmodus.",
+             "Remove your apps, default programs, game mode, HDR in games, ready for anti-cheat and developer mode.",
              [AppsPagina, ProgrammasPagina, SpelenPagina]),
     # Opstart-apps hier en niet bij Apps. Advanced (all KDE settings) is the last sub-page here.
     Indeling("systeem", UpdatesPagina.icoon, "Updates en systeem", "Updates and system",

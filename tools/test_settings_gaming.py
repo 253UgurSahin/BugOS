@@ -7,6 +7,9 @@ Settings > Apps and gaming.
   with exit 0).
 - bugos_hdr_games: the environment.d file (PROTON_ENABLE_WAYLAND=1 only, as GE-Proton's README says) and restarting
   Steam with the setting.
+- bugos_game_settings: what game mode paused (in plain words), the render size for bugos-scope in environment.d,
+  the launch options for Steam (native: bugos-scope; Flathub: the gamescope line for the screen) and the gamescope
+  add-on of Steam's own runtime branch.
 - bugos_anticheat: fake /sys and /proc trees, and real public signatures in tools/fixtures/anticheat: the two
   Authenticode signatures of the BugOS kernel (Fedora kernel-core 7.3.6-200.fc44: 'Fedora Secure Boot Signer' and
   Universal Blue's 'ublue kernel') and Universal Blue's kernel key from /etc/pki/akmods/certs.
@@ -39,6 +42,7 @@ import bugos_config as bi  # noqa: E402
 import bugos_anticheat as ac  # noqa: E402
 import bugos_display_hdr as hdr  # noqa: E402
 import bugos_hdr_games as hg  # noqa: E402
+import bugos_game_settings as gs  # noqa: E402
 
 failures = 0
 
@@ -238,6 +242,79 @@ with Real():
           "Steam: not running: just start it")
     hg.START = lambda *c: False
     check(hg.restart_steam(True) == "failed", "Steam: could not start: 'failed'")
+
+# ================================================================================ game mode and gamescope ===
+
+with Real():
+    paused = TMP / "config" / "bugos" / "game-mode-paused"
+    check(gs.paused_file() == paused and gs.paused_now() == [], "game mode: nothing paused (no state file): no list")
+    paused.parent.mkdir(parents=True, exist_ok=True)
+    paused.write_text("timer\tbugos-updatecheck.timer\nfrozen\tbugos-cloud-backup.service\n"
+                      "timer\tbugos-cloud-backup.timer\nbaloo\tkde-baloo.service\nodd line\ntimer\tsomething.timer\n")
+    check(gs.paused_now() == ["Checking for updates", "Cloud backup", "File indexing (search)"],
+          f"game mode: what is paused, in plain words, each once ({gs.paused_now()})")
+    paused.unlink()
+
+    scope_env = TMP / "config" / "environment.d" / "80-bugos-scope.conf"
+    calls.clear()
+    gs.RUN = lambda *c, timeout=0: (calls.append(c), (0, ""))[1]
+    check(gs.render_file() == scope_env and gs.render_preset() == "", "render size: nothing chosen: the screen's own size")
+    check(gs.set_render_preset("balanced") and gs.render_preset() == "balanced"
+          and [x for x in scope_env.read_text().splitlines() if not x.startswith("#")] == ["BUGOS_SCOPE_RENDER=balanced"]
+          and ("systemctl", "--user", "set-environment", "BUGOS_SCOPE_RENDER=balanced") in calls,
+          "render size: saved as BUGOS_SCOPE_RENDER in environment.d (bugos-scope reads it) and told to systemd")
+    check(not gs.set_render_preset("8k; rm -rf ~") and gs.render_preset() == "balanced",
+          "render size: only a known preset is written")
+    check(gs.set_render_preset("") and not scope_env.exists()
+          and ("systemctl", "--user", "unset-environment", "BUGOS_SCOPE_RENDER") in calls,
+          "render size: 'Screen' removes the file and the variable")
+    scope_env.write_text("BUGOS_SCOPE_RENDER=whatever\n")
+    check(gs.render_preset() == "", "render size: an odd value in the file reads as the screen's own size")
+    scope_env.unlink()
+
+    oled = {"outputs": [OLED]}
+    check(gs.launch_options("native", "quality", oled) == "bugos-scope -- %command%",
+          "launch options: Steam that sees /usr/bin (native): bugos-scope itself")
+    line = gs.launch_options("flatpak", "", oled)
+    check(line == "gamescope -W 5120 -H 2160 -r 165 --adaptive-sync --hdr-enabled -f -- %command%",
+          f"launch options: Steam from Flathub: the gamescope line for the OLED (HDR, VRR) ({line})")
+    line = gs.launch_options("flatpak", "quality", oled)
+    check(" -w 3414 -h 1440 -F fsr " in line and line.endswith("-- %command%"),
+          f"launch options: with a render size: rendered lower and scaled up with FSR ({line})")
+    check(gs.launch_options("flatpak", "performance", None) == "gamescope -f -- %command%",
+          "launch options: the screen cannot be read: gamescope picks its own size")
+
+    flat = TMP / "flatpak-gs"
+    os.environ["BUGOS_FLATPAK_SYSTEM_DIR"] = str(flat)
+    os.environ["XDG_DATA_HOME"] = str(TMP / "data")
+    check(gs.steam_kind() in ("", "native"), "Steam kind: no Steam Flatpak")
+    (flat / "app" / "com.valvesoftware.Steam" / "current" / "active").mkdir(parents=True)
+    (flat / "app" / "com.valvesoftware.Steam" / "current" / "active" / "metadata").write_text("[Application]\n")
+    check(gs.steam_kind() == "flatpak", "Steam kind: the Steam Flatpak (from the Store)")
+    gs.RUN = lambda *c, timeout=0: (0, "org.freedesktop.Platform/x86_64/26.08\n") \
+        if c == ("flatpak", "info", "--show-runtime", "com.valvesoftware.Steam") else (1, "")
+    runtime = gs.steam_runtime()
+    check(runtime == ("x86_64", "26.08")
+          and gs.layer_ref(runtime) == "runtime/org.freedesktop.Platform.VulkanLayer.gamescope/x86_64/26.08",
+          "gamescope add-on: the branch of Steam's own runtime (26.08)")
+    gs.RUN = lambda *c, timeout=0: (0, "garbage/../../etc\n")
+    check(gs.steam_runtime() is None, "gamescope add-on: odd flatpak output is not used")
+    check(not gs.layer_installed(runtime), "gamescope add-on: not installed")
+    calls.clear()
+    gs.RUN = lambda *c, timeout=0: (calls.append(c), (0, ""))[1]
+    check(gs.install_layer(runtime) == "installed" and calls == [
+        ("flatpak", "install", "--system", "-y", "--noninteractive", "flathub",
+         "runtime/org.freedesktop.Platform.VulkanLayer.gamescope/x86_64/26.08")],
+        "gamescope add-on: installed from Flathub for the whole computer, like the Store does")
+    gs.RUN = lambda *c, timeout=0: (1, "")
+    check(gs.install_layer(runtime) == "failed" and gs.install_layer(None) == "no_steam",
+          "gamescope add-on: a failed install or no Steam says so")
+    layer = flat / "runtime" / "org.freedesktop.Platform.VulkanLayer.gamescope" / "x86_64" / "26.08" / "active"
+    layer.mkdir(parents=True)
+    (layer / "metadata").write_text("[Runtime]\n")
+    check(gs.layer_installed(runtime), "gamescope add-on: installed (file check)")
+    os.environ.pop("BUGOS_FLATPAK_SYSTEM_DIR")
+    os.environ.pop("XDG_DATA_HOME")
 
 # ================================================================================== ready for anti-cheat ===
 
@@ -566,6 +643,48 @@ check(summary.titel.text() == "Checking did not work", "Gaming: the check itself
 from PySide6.QtWidgets import QLabel  # noqa: E402
 texts = " ".join(w.text() for w in games.findChildren(QLabel))
 check("Valorant" in texts, "Gaming: the page says which games never work")
+
+# Game mode 2.0 and gamescope on the same page (wired together in the integration of the gaming work).
+from PySide6.QtWidgets import QApplication as _QApp  # noqa: E402
+calls_switch = games.schakels.get(("bugos-game-mode", ("calls",)))
+check(calls_switch is not None and calls_switch.isChecked(),
+      "Gaming: 'Let calls through' is a switch of bugos-game-mode (calls), on by default")
+check("Night Light stays off" in games.paused_row.uitleg.text() and "Waiting now" not in games.paused_row.uitleg.text(),
+      "Gaming: says what game mode holds off while you play")
+bi._VB["game_mode_paused"] = ["bugos-updatecheck", "bugos-cloud-backup"]
+games.ververs()
+settle()
+check("Waiting now: Checking for updates, Cloud backup." in games.paused_row.uitleg.text(),
+      "Gaming: with game mode on, what waits right now")
+check(games.scope_card.isVisibleTo(games) and games.render_choices.knoppen[""].isChecked()
+      and games.layer_row.isVisibleTo(games),
+      "Gaming: 'Games in gamescope' with the render size (Screen) and the add-on Steam from Flathub needs")
+check("gamescope -W 1920 -H 1200 -r 60" in games.options_row.uitleg.text() and "%command%" in games.options_row.uitleg.text(),
+      "Gaming: the launch options for Steam, made for the screen")
+games.render_choices.knoppen["performance"].click()
+settle()
+check(bi._VB.get("scope_render") == "performance" and "-w 960 -h 600 -F fsr" in games.options_row.uitleg.text()
+      and "Copy the launch options" in games.melding.tekst.text(),
+      "Gaming: a render size is saved and the launch options follow it")
+games.options_row.findChildren(type(games.layer_button))[0].click()
+check(_QApp.clipboard().text() == games.scope["options"] and "Copied" in games.melding.tekst.text(),
+      "Gaming: Copy puts the launch options on the clipboard")
+games.layer_button.click()
+settle()
+check(bi._VB.get("gamescope_layer") is True and not games.layer_row.isVisibleTo(games)
+      and "is installed" in games.melding.tekst.text(),
+      "Gaming: Install adds the gamescope add-on, and the row goes away")
+bi._VB["steam_kind"] = "native"
+games.ververs()
+settle()
+check("bugos-scope -- %command%" in games.options_row.uitleg.text(), "Gaming: Steam that sees /usr/bin gets bugos-scope")
+bi._VB["steam_kind"] = ""
+games.ververs()
+settle()
+check(not games.scope_card.isVisibleTo(games) and not games.scope_title.isVisibleTo(games),
+      "Gaming: no Steam: no gamescope card")
+games.show_scope(None)
+check(not games.scope_card.isVisibleTo(games), "Gaming: nothing known: no gamescope card")
 
 window.close()
 print()

@@ -262,6 +262,29 @@ unset NEP_STOP_POST
 klopt '[ "$(staat bugos-game-mode-helper.service)" = inactive ] && [ ! -e "$PAUSED" ] && [ "$(staat bugos-updatecheck.timer)" = active ]' \
     "game mode 2.0: 'uit' stops the helper and everything is back"
 klopt '[ ! -e "$TMP/key-BugOSAllowCalls" ]' "game mode 2.0: after 'uit', do not disturb no longer lets calls through"
+# The setting 'Let calls through during game mode' (Settings > Apps and gaming): on by default, 'calls uit' keeps
+# calls quiet too, and changing it while game mode is on applies at once.
+calls_status() { HOME="$TMP/thuis" XDG_CONFIG_HOME="$TMP/thuis/.config" PATH="$TMP/bin:$PATH" bash "$TMP/spelmodus" calls status 2>/dev/null; }
+klopt '[ "$(calls_status)" = aan ]' "calls setting: on by default"
+spel calls uit
+klopt '[ "$(calls_status)" = uit ] && [ ! -e "$TMP/key-BugOSAllowCalls" ]' \
+    "calls setting: 'calls uit' while game mode is off only saves the setting"
+begin
+spel aan
+klopt '[ ! -e "$TMP/key-BugOSAllowCalls" ]' "calls setting off: game mode 'aan' does not let calls through"
+spel calls aan
+klopt '[ "$(calls_status)" = aan ] && [ "$(cat "$TMP/key-BugOSAllowCalls" 2>/dev/null)" = true ]' \
+    "calls setting: turned on while game mode is on, calls get through at once"
+spel calls uit
+klopt '[ ! -e "$TMP/key-BugOSAllowCalls" ]' "calls setting: turned off while game mode is on, calls are quiet at once"
+spel calls aan
+echo inactive >"$SD/bugos-game-mode-helper.service"
+spel uit
+klopt '[ ! -e "$TMP/key-BugOSAllowCalls" ] && [ "$(calls_status)" = aan ]' \
+    "calls setting: 'uit' removes the key but keeps the setting"
+klopt '! HOME="$TMP/thuis" XDG_CONFIG_HOME="$TMP/thuis/.config" PATH="$TMP/bin:$PATH" bash "$TMP/spelmodus" calls maybe >/dev/null 2>&1' \
+    "calls setting: an unknown word is refused"
+begin
 # Still on from an earlier session (the pauses ended at login): 'aan' starts the helper again.
 spel aan
 echo inactive >"$SD/bugos-game-mode-helper.service"   # logged out and in again: the helper is gone

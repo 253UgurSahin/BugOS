@@ -665,8 +665,11 @@ class Jij(Pagina):
         # Steam is not part of BugOS: this switch really installs it, through the Store (see bugos_steam_setup).
         self.gamer = SchakelRij(t("Ik ga gamen", "I'm going to play games"),
                                 t("BugOS installeert Steam voor je via de Winkel. Met de Game-modus speel je op volle "
-                                  "kracht.",
-                                  "BugOS installs Steam for you through the Store. Game mode gives you full power."),
+                                  "kracht en wachten updates tot je klaar bent. HDR voor games en de check 'Klaar voor "
+                                  "anti-cheat?' vind je in Instellingen.",
+                                  "BugOS installs Steam for you through the Store. Game mode gives you full power and "
+                                  "holds off updates until you are done. HDR in games and the 'Ready for anti-cheat?' "
+                                  "check are in Settings."),
                                 False, "lijn:spel", "neutraal")
         self.dev = SchakelRij(t("Ik ga programmeren", "I'm going to code"),
                               t("BugOS zet VS Code, containers en programmeertalen voor je klaar.",

@@ -16,11 +16,12 @@ from pathlib import Path
 import bugos_anticheat as ac
 import bugos_config as bi
 import bugos_display_hdr as hdr
+import bugos_game_settings as gs
 import bugos_hdr_games as hg
 import bugos_update_details as ud
 import bugos_update_progress as up
 from bugos_ui import K, Chip, Groep, Kaart, Knop, Rij, bestaat, draai, label, lijn, sectie, start, t, vraag_ja
-from bugos_settings_onderdelen import Blad, Sein, op_achtergrond, schuifje, tegelijk
+from bugos_settings_onderdelen import Blad, Keuzes, Sein, op_achtergrond, schuifje, tegelijk
 from bugos_settings_updates import VOORBEELD_NOTES, ChangesList, UpdateProgress, current_notes
 from PySide6.QtCore import QProcess, Qt, QTimer
 from PySide6.QtGui import QPixmap
@@ -33,7 +34,9 @@ def status_van(script: str, *voor: str) -> bool:
     """Vraag een bugos-script of iets aan staat."""
     if bi.VOORBEELD:
         # (The start-up menu is hidden by default: its switch is off in pictures and tests.)
-        return script in ("bugos-updates", "bugos-panel", "bugos-schil") and voor != ("startup-menu",)
+        # ('Let calls through during game mode' is on by default.)
+        return (script in ("bugos-updates", "bugos-panel", "bugos-schil") and voor != ("startup-menu",)) or \
+            (script, voor) == ("bugos-game-mode", ("calls",))
     if not bestaat(script):
         return False
     # draai() vangt de uitvoer op (geen terminal): bugos-updates geeft dan het ene woord, geen zin voor mensen (A-15).
@@ -956,15 +959,16 @@ class StatusRow(Rij):
 class SpelenPagina(Schakelaars, Blad):
     sleutel, icoon = "spelen", "spel"
     titel_nl, titel_en = "Gamen en programmeren", "Gaming and coding"
-    uitleg_nl = ("Game-modus, HDR voor games, klaar voor anti-cheat, ontwikkelaarsmodus en de lichte stand. Aan of uit "
-                 "met één tik; uitzetten gooit niets weg.")
-    uitleg_en = ("Game mode, HDR in games, ready for anti-cheat, developer mode and light mode. On or off with one tap; "
-                 "turning off deletes nothing.")
+    uitleg_nl = ("Game-modus, HDR voor games, gamescope, klaar voor anti-cheat, ontwikkelaarsmodus en de lichte stand. "
+                 "Aan of uit met één tik; uitzetten gooit niets weg.")
+    uitleg_en = ("Game mode, HDR in games, gamescope, ready for anti-cheat, developer mode and light mode. On or off "
+                 "with one tap; turning off deletes nothing.")
     zoekwoorden = ("game spel spelen gamen modus fps fps-teller steam ontwikkelaar ontwikkelaarsmodus programmeren code vs code "
                    "containers lichte stand oude computer traag snel game mode gaming games fps counter developer "
                    "developer mode coding programming vscode containers docker podman distrobox light mode old computer slow fast "
                    "hdr proton wayland anti-cheat anticheat easy anti-cheat battleye secure boot tpm fortnite valsspelen "
-                   "cheat")
+                   "cheat gamescope fsr opschalen upscaling launch options startopties big picture bellen gesprek "
+                   "calls discord nachtlicht night light updates pauzeren pause")
 
     # Rows of the anti-cheat check: icon and chip colour per state.
     STATE_ICON = {ac.OK: "vink", ac.BAD: "uitroep", ac.WARN: "uitroep", ac.UNKNOWN: "info"}
@@ -974,8 +978,10 @@ class SpelenPagina(Schakelaars, Blad):
         g = self.kaart(t("Spelen en werken", "Play and work"))
         for script, ic, (nl, en), (unl, uen) in (
                 ("bugos-game-mode", "spel", ("Game-modus", "Game mode"),
-                 ("Volle kracht, meldingen stil en een FPS-teller in games.",
-                  "Full power, quiet notifications and an FPS counter in games.")),
+                 ("Volle kracht, meldingen stil, een FPS-teller in games, en updates en nachtlicht wachten tot je "
+                  "klaar bent.",
+                  "Full power, quiet notifications, an FPS counter in games, and updates and Night Light wait until "
+                  "you are done.")),
                 ("bugos-developer", "code", ("Ontwikkelaarsmodus", "Developer mode"),
                  ("VS Code, containers en programmeertalen. Uitzetten gooit niets weg.",
                   "VS Code, containers and programming languages. Turning off deletes nothing.")),
@@ -991,8 +997,133 @@ class SpelenPagina(Schakelaars, Blad):
                              "On: the counter appears right away when you turn on game mode. "
                              "Off: only after you log in again."),
                            self.schakel("bugos-game-mode", "fps")))
+                # Game mode 2.0 (docs/GAME_MODE.md): calls through Do not disturb is a setting of its own.
+                g.voeg(Rij("telefoon", t("Gesprekken komen door", "Let calls through"),
+                           t("Tijdens game-modus zie je een inkomend gesprek toch, ook met 'niet storen'. Berichten "
+                             "blijven stil.",
+                             "During game mode you still see an incoming call, also with Do not disturb. Messages "
+                             "stay quiet."),
+                           self.schakel("bugos-game-mode", "calls")))
+                self.paused_row = Rij("klok", t("Terwijl je speelt", "While you play"), self.paused_text([]))
+                g.voeg(self.paused_row)
         self.build_hdr_games()
+        self.build_scope()
         self.build_anticheat()
+
+    # ------------------------------------------------------------------------------------ what game mode holds ---
+
+    @staticmethod
+    def paused_text(paused: list[str]) -> str:
+        """What game mode holds off while you play; with game mode on, also what waits right now."""
+        text = t("Updates, cloudback-up en het indexeren van bestanden wachten, nachtlicht blijft uit en het scherm "
+                 "blijft aan. Zet je game-modus uit, dan komt alles terug zoals het was.",
+                 "Updates, cloud backup and file indexing wait, Night Light stays off and the screen stays on. When "
+                 "you turn game mode off, everything comes back as it was.")
+        if paused:
+            text += " " + t("Wacht nu: {0}.", "Waiting now: {0}.").format(", ".join(paused))
+        return text
+
+    def show_paused(self, paused) -> None:
+        self.paused_row.zet_uitleg(self.paused_text(paused or []))
+
+    # ------------------------------------------------------------------------------------ games in gamescope ---
+
+    def build_scope(self) -> None:
+        """'Games in gamescope': the render size for bugos-scope and the launch options to paste in Steam
+        (bugos_game_settings). Only shown when Steam is there (show_scope)."""
+        self.scope_title = sectie(t("Gamen met gamescope", "Games in gamescope"), wrap=True)
+        self.lay.addWidget(self.scope_title)
+        self.scope_card = Groep()
+        self.scope_card.lay.setContentsMargins(4, 4, 4, 4)
+        self.lay.addWidget(self.scope_card)
+        title = t("Beeldgrootte van games", "Game render size")
+        self.render_choices = Keuzes([(v, gs.render_label(v)) for v in gs.RENDER_CHOICES])
+        for button in self.render_choices.knoppen.values():
+            button.setAccessibleDescription(title)   # the row's title for the screen reader, as on Display
+        self.render_choices.gekozen.connect(self.set_render)
+        self.render_row = Rij("grafiek", title,
+                              t("Lager dan je scherm en opgeschaald met FSR geeft meer beelden per seconde. Scherm: "
+                                "de game gebruikt de grootte van je scherm.",
+                                "Lower than your screen and scaled up with FSR gives more frames per second. Screen: "
+                                "the game uses your screen's own size."), self.render_choices)
+        self.scope_card.voeg(self.render_row)
+        copy = Knop(t("Kopiëren", "Copy"), "gewoon", "lijn:kopieer")
+        copy.clicked.connect(self.copy_launch_options)
+        self.options_row = Rij("spel", t("Startopties voor Steam", "Launch options for Steam"), "", copy)
+        self.scope_card.voeg(self.options_row)
+        self.layer_button = Knop(t("Installeren", "Install"), "gewoon")
+        self.layer_button.clicked.connect(self.install_layer)
+        self.layer_row = Rij("download", t("Gamescope voor Steam", "Gamescope for Steam"),
+                             t("Steam uit de Winkel heeft deze toevoeging van Flathub nodig om games in gamescope te "
+                               "starten.",
+                               "Steam from the Store needs this add-on from Flathub to start games in gamescope."),
+                             self.layer_button)
+        self.scope_card.voeg(self.layer_row)
+        self.scope = {}
+        for w in (self.scope_title, self.scope_card, self.layer_row):
+            w.hide()
+
+    def show_scope(self, status) -> None:
+        self.scope = status or {}
+        # Only with Steam: Steam from Flathub brings its own gamescope (the add-on), Steam that sees /usr/bin needs
+        # the gamescope of the image.
+        offered = bool(status) and (status["kind"] == "flatpak" or
+                                    (status["kind"] == "native" and (bi.VOORBEELD or bestaat("gamescope"))))
+        self.scope_title.setVisible(offered)
+        self.scope_card.setVisible(offered)
+        if not offered:
+            return
+        if status["render"] in self.render_choices.knoppen:
+            self.render_choices.zet(status["render"])
+        if status["kind"] == "native":
+            how = t("Klik in Steam met rechts op een game > Eigenschappen > Startopties en plak dit. bugos-scope leest "
+                    "je scherm (HDR en VRR ook) als de game start: {0}",
+                    "In Steam, right-click a game > Properties > Launch options and paste this. bugos-scope reads "
+                    "your screen (HDR and VRR too) when the game starts: {0}")
+        else:
+            how = t("Klik in Steam met rechts op een game > Eigenschappen > Startopties en plak dit. Het is gemaakt "
+                    "voor je scherm zoals het nu is; kopieer het opnieuw als je het scherm verandert: {0}",
+                    "In Steam, right-click a game > Properties > Launch options and paste this. It is made for your "
+                    "screen as it is now; copy it again when you change the screen: {0}")
+        self.options_row.zet_uitleg(how.format(status["options"]))
+        self.layer_row.setVisible(status["kind"] == "flatpak" and not status["layer"])
+        self.layer_button.setEnabled(True)
+
+    def set_render(self, value: str) -> None:
+        op_achtergrond(self, lambda: gs.set_render_preset(value), lambda ok: self.after_render(value, ok))
+
+    def after_render(self, value: str, ok) -> None:
+        if not ok:
+            self.melding.toon(t("Dat lukte niet: BugOS kon de instelling niet opslaan. Is je schijf vol?",
+                                "That did not work: BugOS could not save the setting. Is your disk full?"), "fout")
+        op_achtergrond(self, gs.scope_status, self.show_scope)
+        if ok and self.scope.get("kind") == "flatpak":
+            self.melding.toon(t("Opgeslagen. Kopieer de startopties opnieuw naar je games in Steam.",
+                                "Saved. Copy the launch options to your games in Steam again."), "goed")
+
+    def copy_launch_options(self) -> None:
+        options = self.scope.get("options", "")
+        if not options:
+            return
+        QApplication.clipboard().setText(options)
+        self.melding.toon(t("Gekopieerd. Plak het in Steam bij de startopties van een game.",
+                            "Copied. Paste it in Steam into a game's launch options."), "goed")
+
+    def install_layer(self) -> None:
+        self.layer_button.setEnabled(False)
+        self.melding.toon(t("Gamescope voor Steam wordt geïnstalleerd…", "Installing gamescope for Steam…"),
+                          seconden=0)
+        runtime = self.scope.get("runtime")
+        op_achtergrond(self, lambda: gs.install_layer(runtime), self.after_layer)
+
+    def after_layer(self, result) -> None:
+        if result == "installed":
+            self.melding.toon(t("Gamescope voor Steam is geïnstalleerd. Start Steam opnieuw als het open is.",
+                                "Gamescope for Steam is installed. Restart Steam if it is open."), "goed")
+        else:
+            self.melding.toon(t("Installeren lukte niet. Heb je internet? Probeer het later nog eens.",
+                                "Installing did not work. Are you online? Try again later."), "fout")
+        op_achtergrond(self, gs.scope_status, self.show_scope)
 
     # ------------------------------------------------------------------------------------------- HDR in games ---
 
@@ -1113,6 +1244,8 @@ class SpelenPagina(Schakelaars, Blad):
     def ververs(self) -> None:
         self.ververs_schakels()
         op_achtergrond(self, lambda: (hdr.read(), hg.status()), self.show_hdr_games)
+        op_achtergrond(self, gs.paused_now, self.show_paused)
+        op_achtergrond(self, gs.scope_status, self.show_scope)
         op_achtergrond(self, ac.check, self.show_anticheat)
 
 

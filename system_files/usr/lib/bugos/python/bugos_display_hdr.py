@@ -205,10 +205,11 @@ def _apply_preview(steps: list[str]) -> None:
             o["vrrPolicy"] = {v: k for k, v in VRR_FROM_NUMBER.items()}[value]
 
 
-def read() -> dict[str, ScreenColor] | None:
-    """The screens now; None when kscreen-doctor is missing or does not answer."""
+def read_doc():
+    """'kscreen-doctor -j' as it is (normally a dict), or None when kscreen-doctor is missing or does not answer. Also used by
+    bugos_game_settings, which hands it to bugos_scope."""
     if _c.VOORBEELD:
-        return read_screens(json.dumps({"outputs": _preview_outputs()}))
+        return {"outputs": _preview_outputs()}
     code, out = RUN("kscreen-doctor", "-j")
     if code != 0:
         return None
@@ -220,7 +221,13 @@ def read() -> dict[str, ScreenColor] | None:
         data, _end = json.JSONDecoder().raw_decode(out[start:])
     except ValueError:
         return None
-    return read_screens(json.dumps(data))
+    return data
+
+
+def read() -> dict[str, ScreenColor] | None:
+    """The screens now; None when kscreen-doctor is missing or does not answer."""
+    data = read_doc()
+    return None if data is None else read_screens(json.dumps(data))
 
 
 @dataclass
