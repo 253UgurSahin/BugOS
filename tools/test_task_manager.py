@@ -247,6 +247,32 @@ klopt(soort == "let_op" and "Firefox webbrowser" in zin, "advies: druk -> noemt 
 soort, zin = bt.advies([10], 15, 16, m["taken"])
 klopt(soort == "let_op" and "geheugen" in zin and "Firefox webbrowser" in zin,
       "advies: geheugen bijna vol -> sluit iets, en noemt de grootste")
+# Memory almost full while most of it belongs to no program: closing programs does not help, so the sentence says
+# where to look instead.
+soort, zin = bt.advies([10], 15, 16, m["taken"], buiten_programmas=12)
+klopt(soort == "let_op" and ("Prestaties" in zin or "Performance" in zin) and "Firefox webbrowser" not in zin,
+      f"advice: memory full but mostly outside programs -> points to Performance > Memory, not 'close programs' ({zin})")
+klopt("Firefox webbrowser" in bt.advies([10], 15, 16, m["taken"], buiten_programmas=4)[1],
+      "advice: memory full and mostly programs -> still 'close a few programs'")
+
+# The breakdown of the memory in use: every part capped by what is left, so together exactly the memory in use.
+_kb = 1024
+_bd = bt.memory_breakdown({"MemTotal": 64_000_000 * _kb, "MemAvailable": 26_000_000 * _kb,
+                           "AnonPages": 4_000_000 * _kb, "Shmem": 1_000_000 * _kb, "SUnreclaim": 250_000 * _kb,
+                           "KernelStack": 30_000 * _kb, "PageTables": 70_000 * _kb, "VmallocUsed": 150_000 * _kb,
+                           "Percpu": 30_000 * _kb}, gpu_ram=30_000_000 * _kb, zram=0)
+klopt(_bd["in_use"] == 38_000_000 * _kb and _bd["programs"] == 4_000_000 * _kb and _bd["files"] == 1_000_000 * _kb
+      and _bd["kernel"] == 530_000 * _kb and _bd["gpu"] == 30_000_000 * _kb
+      and _bd["unaccounted"] == 38_000_000 * _kb - 4_000_000 * _kb - 1_000_000 * _kb - 530_000 * _kb - 30_000_000 * _kb
+      and sum(_bd[d] for d in bt.BREAKDOWN_PARTS) == _bd["in_use"],
+      f"memory breakdown: programs, files, kernel, graphics card and the rest add up to the memory in use ({_bd})")
+_bd = bt.memory_breakdown({"MemTotal": 16 * _kb, "MemAvailable": 10 * _kb, "AnonPages": 4 * _kb, "Shmem": 5 * _kb},
+                          gpu_ram=9 * _kb)
+klopt(_bd["programs"] == 4 * _kb and _bd["files"] == 2 * _kb and _bd["gpu"] == 0 and _bd["unaccounted"] == 0
+      and sum(_bd[d] for d in bt.BREAKDOWN_PARTS) == 6 * _kb,
+      f"memory breakdown: parts that overlap never add up to more than the memory in use ({_bd})")
+klopt(bt.memory_breakdown({})["in_use"] == 0 and all(v == 0 for v in bt.memory_breakdown({}).values()),
+      "memory breakdown: an unreadable /proc/meminfo gives zeros, not an error")
 # C-15: de zin volgt de echte drukte, met hysterese (erin bij een hogere waarde dan eruit), en zegt wat er druk is.
 soort, zin = bt.advies([5, 86], 4, 16, m["taken"])
 klopt(soort == "druk" and "Alles loopt soepel" not in zin and "Firefox webbrowser" in zin,
@@ -473,6 +499,10 @@ try:
           and _mem["modified"] == 100_000 * 1024 and _mem["swap_used"] == 1_000_000 * 1024
           and _mem["committed"] == 12_000_000 * 1024 and bt.meminfo()["HugePages_Total"] == 0,
           f"advanced: memory composition (in use, modified, standby, free) adds up to the total ({_mem})")
+    _bd2 = _mem.get("breakdown", {})
+    klopt(_bd2.get("in_use") == 7_000_000 * 1024 and _bd2.get("files") == 300_000 * 1024
+          and sum(_bd2.get(d, 0) for d in bt.BREAKDOWN_PARTS) == _bd2.get("in_use"),
+          f"advanced: the measurement carries the breakdown of the memory in use ({_bd2})")
     _h = {h.naam: h for h in _m2["history"]}
     _hff = _h.get(_ff2.naam) if _ff2 else None
     klopt(_hff is not None and _hff.running and abs(_hff.cpu_time - (500 + 100 + 50 + 5) / bt.CLK_TCK) < 1e-9
@@ -505,6 +535,13 @@ try:
     klopt(len(_g) == 1 and _g[0].card == "card0" and _g[0].vendor == "amd" and _g[0].busy == 37.0
           and _g[0].vram_used == 512 * 1024 * 1024 and _g[0].vram_total == 8 * 1024 ** 3,
           f"GPU: amdgpu load and video memory; Intel and connectors left out ({_g})")
+    # The memory breakdown: system memory the graphics card borrowed (amdgpu GTT; a connector and Intel add nothing)
+    # and compressed swap (zram mm_stat, third number).
+    schrijf(_drm / "card0" / "device" / "mem_info_gtt_used", f"{300 * 1024 * 1024}\n")
+    schrijf(SYS2 / "block" / "zram0" / "mm_stat", f"4096 2048 {50 * 1024 * 1024} 0 {60 * 1024 * 1024} 0 0 0 0\n")
+    klopt(bt.gpu_system_memory() == 300 * 1024 * 1024 and bt.zram_memory() == 50 * 1024 * 1024,
+          f"memory breakdown: GTT of the graphics card and zram read from /sys "
+          f"({bt.gpu_system_memory()}, {bt.zram_memory()})")
     _n = bt.nvidia_stats("0, 45, 1024, 8192, NVIDIA GeForce RTX 3060, 00000000:01:00.0\n1, [N/A], 0, 0, x, y\n")
     klopt(len(_n) == 1 and _n[0].busy == 45.0 and _n[0].vram_used == 1024 * 1024 * 1024
           and _n[0].name == "NVIDIA GeForce RTX 3060" and _n[0].slot == "0000:01:00.0",

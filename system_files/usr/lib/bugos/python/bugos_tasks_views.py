@@ -29,6 +29,7 @@ from bugos_tasks_kit import (
     GROUP_HEADER_ROLE, DOT_ROLE, SUB_ROLE, ListToolbar, MetricRow, StatCard, TmCard, TmTable, tm_page,
     whole_percent,
 )
+from bugos_tasks_perf import breakdown_tooltip
 from bugos_tasks_ui import (
     HEAT_ROLE, REGEL_ROL, SORTEER_ROL, TOTAAL, Plooi, app_icoon, meter_fraction, procent_tekst, rate_text,
 )
@@ -608,6 +609,9 @@ class AdvancedPages:
         gebruikt, totaal = m.get("geheugen_gebruikt", 0), m.get("geheugen_totaal", 0)
         k["geheugen"].zet(t(f"{bt.maat(gebruikt)} van {bt.maat(totaal)}", f"{bt.maat(gebruikt)} of {bt.maat(totaal)}")
                           if totaal else bt.maat(gebruikt), gebruikt / totaal if totaal else 0)
+        tip = breakdown_tooltip((m.get("memory") or {}).get("breakdown") or {})
+        if tip and k["geheugen"].toolTip() != tip:
+            k["geheugen"].setToolTip(tip)
         k["schijf"].zet(bt.snelheid(m.get("schijf", 0.0)), m.get("schijf_bezig", 0.0) / 100)
         binnen, buiten = m.get("binnen", 0.0), m.get("buiten", 0.0)
         # The busiest the internet was: the window keeps it on every measurement, whichever page is shown, so this
