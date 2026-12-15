@@ -517,6 +517,7 @@ Window {{
     property var startPins: []
     property var taskbarPins: []
     property var tooltips: []
+    property var opened: []
     property alias list: taskList
     property alias preview: previewWin
     // The part of Shell.qml (root) that the window preview reads.
@@ -544,6 +545,7 @@ Window {{
         onMenuVraag: (rows, x, back) => {{ menus.push({{ rows: rows, back: back }}) }}
         onReordered: order => {{ reorders.push(order) }}
         onAppUsed: appUses++
+        onAppOpened: launcher => {{ opened.push(launcher) }}
         onPinToStart: (id, pin) => {{ startPins.push(id + ":" + pin) }}
         onVastzetten: (url, pin) => {{ taskbarPins.push(url + ":" + pin) }}
         // Wired as in Paneel.qml.
@@ -639,6 +641,11 @@ check(model.calls == ["new:files", "minimize:browser", "activate:terminal", "new
       f"({model.calls})")
 check(win.property("appUses") == 4,
       f"every left or middle click on an app tells the shell, which closes an open Start menu ({win.property('appUses')})")
+# Recently used in Start: a click that starts a pinned app tells the shell which app (appOpened). The two windows that
+# were already open when the task list started (browser, terminal) are not reported: they were not opened just now.
+check(prop(win, "opened") == ["applications:files.desktop", "applications:store.desktop"],
+      f"starting a pinned app (click or middle click) reports the app for Recently used; windows already open at the "
+      f"start do not ({prop(win, 'opened')})")
 
 # Clicking the taskbar gives it keyboard focus, so KWin makes the window inactive before the click arrives. The
 # button of the window that was active last still minimizes it; the next click brings it back (2026-12-13).
@@ -936,6 +943,37 @@ check(len(titles()) == 7 and prop(preview, "cardWidth") < full_width and preview
       f"{prop(preview, 'cardWidth')} px instead of {full_width}, {preview.width()} px wide)")
 leave(win)
 wait(400)
+
+# Recently used in Start: every new window of an app reports that app, once per window; a new launcher list (the
+# model is reset and the buttons are made again) does not report the open windows again.
+for _ in range(100):
+    if prop(task_list, "reportWindows"):
+        break
+    wait(50)
+win.setProperty("opened", [])
+model.add_window("krita", "applications:krita.desktop")
+model.add_window("krita", "applications:krita.desktop", title="Second - Krita")
+wait(100)
+first_opened = prop(win, "opened")
+task_list.setProperty("launchers", PINNED[:3])
+wait(100)
+task_list.setProperty("launchers", PINNED)
+wait(100)
+check(first_opened == ["applications:krita.desktop", "applications:krita.desktop"]
+      and prop(win, "opened") == first_opened,
+      f"a new window of an app reports the app (each new window once; a model reset reports nothing again) "
+      f"({prop(win, 'opened')})")
+# A window whose app KWin does not know yet (no .desktop file matched): nothing; once its app is known, that app.
+win.setProperty("opened", [])
+model.add_window("helper", "")
+wait(50)
+_before = prop(win, "opened")
+_row = next(i for i, r in enumerate(model.rows) if r["display"] == "helper")
+model.rows[_row]["LauncherUrlWithoutIcon"] = "applications:gimp.desktop"
+model.dataChanged.emit(model.index(_row, 0), model.index(_row, 0))
+wait(50)
+check(_before == [] and prop(win, "opened") == ["applications:gimp.desktop"],
+      f"a window without a known app reports nothing until its app is known ({_before}, {prop(win, 'opened')})")
 
 serious = [w for w in warnings if "image://" not in w and "LiveThumbnail.qml" not in w]
 check(not serious, f"no QML warnings ({serious[:3]})")

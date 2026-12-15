@@ -720,6 +720,9 @@ def gegevens() -> dict:
         "apps": apps + instellingen_apps(),
         "favorieten": favs,
         "recent": recente_bestanden(),
+        # "Remember the files you opened" (Settings > Privacy): off, and bugos-shell keeps no list of the apps you
+        # used last either (Start, "Recently used").
+        "onthoud_recent": recent_onthouden(),
         "gebruiker": gebruiker(),
         # Is er een takenlijst op de taakbalk om apps aan vast te maken (en kan bugos-panel dat)?
         "taakbalk_kan": taakbalk is not None and bool(shutil.which("bugos-panel")),

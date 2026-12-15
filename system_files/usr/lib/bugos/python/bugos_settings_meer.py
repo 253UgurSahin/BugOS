@@ -188,7 +188,8 @@ class PrivacyPagina(Blad):
             "Done. BugOS remembers the files you open again." if aan else
             "Done. BugOS no longer remembers the files you open.")))
         g.voeg(Rij("klok", t("Onthoud welke bestanden je opende", "Remember the files you opened"),
-                   t("Voor 'Recent' in het startmenu en in je apps", "For 'Recent' in the start menu and your apps"),
+                   t("Voor 'Aanbevolen' en 'Onlangs gebruikt' in Start, en in je apps",
+                     "For Recommended and Recently used in Start, and in your apps"),
                    self.recent))
         wis = Knop(t("Wissen", "Clear"), "gewoon")
         wis.clicked.connect(lambda: self.doe(bi.wis_geschiedenis, t(

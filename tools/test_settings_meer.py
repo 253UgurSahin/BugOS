@@ -174,6 +174,13 @@ xbel.write_text(f'<xbel><bookmark href="file://{THUIS}/brief.txt" modified="2026
 klopt(sd.recente_bestanden() == [], "startmenu: recent uit, dan geen recente bestanden")
 (THUIS / ".config/kdeglobals").write_text("[RecentDocuments]\nUseRecent=true\n")
 klopt([r["naam"] for r in sd.recente_bestanden()] == ["brief.txt"], "recent aan: wel")
+# The same switch for the apps you used last (Start, "Recently used" in bugos-shell): the start menu data says it.
+_sd_bron = (ROOT / "system_files/usr/bin/bugos-start-data").read_text(encoding="utf-8")
+(THUIS / ".config/kdeglobals").write_text("[RecentDocuments]\nUseRecent=false\n")
+_uit = sd.recent_onthouden()
+(THUIS / ".config/kdeglobals").write_text("[RecentDocuments]\nUseRecent=true\n")
+klopt('"onthoud_recent": recent_onthouden()' in _sd_bron and _uit is False and sd.recent_onthouden() is True,
+      "start menu data: onthoud_recent tells bugos-shell whether to keep the apps you used last (Recently used)")
 bm.zet_klembord_bewaren(False)
 klopt(KDE[("klipperrc", "General", "KeepClipboardContents")] == "false" and not bm.klembord_bewaren(),
       "klembord niet bewaren: klipperrc")

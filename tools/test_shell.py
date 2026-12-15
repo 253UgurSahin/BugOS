@@ -1111,13 +1111,22 @@ klopt(paneel.height() == 48 and abs(links.property("x") - (paneel.width() - link
 klopt(start_v.property("soort") == "midden", "start menu: in the middle above the centred taskbar (the default)")
 
 # Start below Pinned (2026-12): Settings > Appearance > Taskbar keeps in ~/.config/bugos/start-menu what Start shows
-# below Pinned (All apps, Recently used or nothing) and how All apps looks (list or grid); the shell sees it at once.
+# below Pinned (Recently used, the default; All apps; or nothing) and how All apps looks (list or grid); the shell sees
+# it at once.
 def _var(x):
     return x.toVariant() if hasattr(x, "toVariant") else x
 
 
-klopt(startmenu.property("belowPinned") == "all" and startmenu.property("allAppsView") == "list",
-      "start menu: All apps as a list below Pinned, by default")
+klopt(startmenu.property("belowPinned") == "recent" and startmenu.property("allAppsView") == "list"
+      and root.property("recentAppsMax") == 15,
+      "start menu: Recently used below Pinned by default (up to 15 apps; All apps as a list)")
+_sm_stijl = TMP / "config" / "bugos" / "start-menu"
+_recent_bestand = TMP / "config" / "bugos" / "start-recent-apps"
+_sm_stijl.write_text(json.dumps({"below_pinned": "all", "all_apps_view": "list"}))
+instellingen.veranderd.emit("start-menu")
+wacht()
+klopt(startmenu.property("belowPinned") == "all" and _var(root.property("recentApps")) == [],
+      "start menu: a saved All apps stays All apps (and no list of used apps is kept)")
 root.setProperty("open", "start")
 wacht()
 _lijst = startmenu.findChild(QObject, "begin")
@@ -1142,8 +1151,6 @@ QMetaObject.invokeMethod(startmenu, "kiesAppMenu", Q_ARG("QVariant", _verwijder)
 wacht()
 klopt((["bugos-start-data", "--verwijder", "org.mozilla.firefox"], "") in opdracht.uitgevoerd,
       f"start menu: Uninstall from All apps opens the Store on that app ({opdracht.uitgevoerd})")
-_sm_stijl = TMP / "config" / "bugos" / "start-menu"
-_recent_bestand = TMP / "config" / "bugos" / "start-recent-apps"
 _sm_stijl.write_text(json.dumps({"below_pinned": "recent", "all_apps_view": "grid"}))
 instellingen.veranderd.emit("start-menu")
 wacht()
@@ -1161,6 +1168,57 @@ _bewaard = json.loads(_recent_bestand.read_text()) if _recent_bestand.exists() e
 klopt(_bewaard == [_ff] and _var(root.property("recentApps")) == [_ff]
       and [r["apps"][0]["naam"] for r in _var(startmenu.property("belowRows"))] == ["Firefox"],
       f"Recently used: an app opened from Start comes first (a Settings page does not count) ({_bewaard})")
+# Not only Start: the taskbar tells the shell when you start a pinned app or a window of an app opens (Takenlijst.qml,
+# appOpened -> rememberLauncher). Only real apps that Start lists count: not a window without a .desktop file Start
+# knows (a dialog, a helper, a NoDisplay app), not a Settings page.
+_paneel_qml = (SHELL / "Paneel.qml").read_text()
+klopt("item.appOpened.connect(launcher => paneel.r.rememberLauncher(launcher))" in _paneel_qml,
+      "Recently used: the taskbar's apps and new windows reach the shell (Paneel.qml connects appOpened)")
+_extra = [dict(GEGEVENS["apps"][0], id=f"app{i}.desktop", pad=f"/usr/share/applications/app{i}.desktop",
+               naam=f"App {i}", verwijder="") for i in range(20)]
+_instelling = {"id": "instelling-wifi.desktop", "pad": "instelling:wifi", "naam": "Wi-Fi", "soort": "instelling"}
+root.setProperty("gegevens", dict(GEGEVENS, apps=GEGEVENS["apps"] + _extra + [_instelling]))
+wacht()
+
+
+def _onthoud(launcher):
+    QMetaObject.invokeMethod(root, "rememberLauncher", Q_ARG("QVariant", launcher))
+
+
+for _l in ("applications:app3.desktop", "applications:bugos-quarantaine.desktop", "applications:instelling-wifi.desktop",
+           "file:///tmp/x.desktop", ""):
+    _onthoud(_l)
+wacht()
+klopt(_var(root.property("recentApps")) == ["/usr/share/applications/app3.desktop", _ff]
+      and json.loads(_recent_bestand.read_text()) == _var(root.property("recentApps")),
+      f"Recently used: an app used from the taskbar comes first; a window that is no app Start lists, or a Settings "
+      f"page, does not count ({_var(root.property('recentApps'))})")
+for _i in range(20):
+    _onthoud(f"applications:app{_i}.desktop")
+_onthoud("applications:app5.desktop")
+wacht()
+_lijst15 = _var(root.property("recentApps"))
+_verwacht15 = ["/usr/share/applications/app5.desktop"] + [f"/usr/share/applications/app{i}.desktop"
+                                                          for i in range(19, 5, -1)]
+klopt(_lijst15 == _verwacht15 and json.loads(_recent_bestand.read_text()) == _verwacht15
+      and len(_var(startmenu.property("belowRows"))) == 15,
+      f"Recently used: at most 15 apps are kept and shown, newest first, each once ({len(_lijst15)})")
+# "Remember the files you opened" off (Settings > Privacy; bugos-start-data: onthoud_recent): the list is cleared at
+# once and nothing is recorded until it is on again.
+root.setProperty("gegevens", dict(GEGEVENS, apps=GEGEVENS["apps"] + _extra, onthoud_recent=False))
+wacht()
+_onthoud("applications:app1.desktop")
+startmenu.start.emit(_ff)
+root.setProperty("open", "")
+wacht()
+klopt(_var(root.property("recentApps")) == [] and _recent_bestand.read_text() == "[]",
+      "Recently used while 'Remember the files you opened' is off: the list is cleared and nothing is recorded")
+root.setProperty("gegevens", GEGEVENS)
+wacht()
+startmenu.start.emit(_ff)
+root.setProperty("open", "")
+wacht()
+klopt(_var(root.property("recentApps")) == [_ff], "remembering on again: Recently used records apps again")
 _sm_stijl.write_text(json.dumps({"below_pinned": "none", "all_apps_view": "list"}))
 instellingen.veranderd.emit("start-menu")
 wacht()
@@ -1175,8 +1233,8 @@ klopt(_recent_bestand.read_text() == "[]", "nothing is remembered while Start do
 _sm_stijl.write_text("kapot{")
 instellingen.veranderd.emit("start-menu")
 wacht()
-klopt(startmenu.property("belowPinned") == "all" and startmenu.property("allAppsView") == "list",
-      "start menu: a broken setting = the default (All apps as a list)")
+klopt(startmenu.property("belowPinned") == "recent" and startmenu.property("allAppsView") == "list",
+      "start menu: a broken setting = the default (Recently used; All apps as a list)")
 _sm_stijl.unlink()
 instellingen.veranderd.emit("start-menu")
 klopt("setExclusiveZone(h)" in (ROOT / "shell/src/schil.cpp").read_text(),

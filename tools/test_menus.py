@@ -371,6 +371,7 @@ _v2.close()
 # The owner: "Start is pretty empty; maybe make it more customizable and/or show all apps below?" Below Pinned (and
 # Recommended) Start now shows All apps on the same scrolling page, A to Z under letter headers (or as a grid), or the
 # apps you used last, or nothing (belowPinned / allAppsView, set in Settings > Appearance > Taskbar).
+# Later the owner: "show the last 10/15 used apps in Start instead of all apps": Recently used is the default now.
 def _v(x):
     return x.toVariant() if hasattr(x, "toVariant") else x
 
@@ -397,6 +398,10 @@ _v3 = QQuickView()
 _v3.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
 _v3.setSource(QUrl.fromLocalFile(str(_smpad)))
 _s3 = _v3.rootObject()
+klopt(_s3.property("belowPinned") == "recent" and _s3.property("shownBelow") == "recent"
+      and _s3.property("recentAppsShown") == 15,
+      f"Start shows Recently used below Pinned by default, up to 15 apps ({_s3.property('belowPinned')})")
+_s3.setProperty("belowPinned", "all")
 _s3.setProperty("nederlands", False)
 _s3.setProperty("maxHoogte", 680)
 _s3.setProperty("gegevens", _gegevens3)
@@ -532,7 +537,7 @@ _tegels = [t for c in _b3.property("contentItem").childItems() if isinstance(c.p
 klopt(len(_tegels) == 1 and _v(_tegels[0].property("app"))["naam"] == "Muziek" and _tegels[0].property("ring") is True,
       f"grid: exactly the marked tile lights up, with the red ring ({[_v(t.property('app'))['naam'] for t in _tegels]})")
 _s3.setProperty("allAppsView", "list")
-# Recently used: the apps of recentApps that are installed, newest first, at most eight; without any, a short line.
+# Recently used: the apps of recentApps that are installed, newest first, at most 15; without any, a short line.
 _s3.setProperty("belowPinned", "recent")
 _s3.setProperty("recentApps", ["/x/a6.desktop", "/x/weg.desktop", "/x/a1.desktop"])
 wacht(100)
@@ -542,11 +547,47 @@ _rijen = _v(_s3.property("belowRows"))
 klopt([r["apps"][0]["naam"] for r in _rijen] == ["Calc", "Écran"] and _kop3.property("text") == "Recently used"
       and not _letterkoppen(_b3),
       f"Recently used: the apps you opened last, still installed, newest first ({[r['apps'][0]['naam'] for r in _rijen]})")
+# Up to 15: newest first, each app once, no Settings page, no app that is gone.
+_veel = ["/x/a19.desktop", "instelling:wifi", "/x/a19.desktop", "/x/weg.desktop"] + [f"/x/a{i}.desktop" for i in range(19)]
+_s3.setProperty("recentApps", _veel)
+wacht(100)
+_rijen = _v(_s3.property("belowRows"))
+_namen15 = [r["apps"][0]["naam"] for r in _rijen]
+klopt(len(_namen15) == 15 and _namen15[0] == "Archief" and _namen15[1:] == _namen[:14] and len(set(_namen15)) == 15
+      and "Wi-Fi" not in _namen15,
+      f"Recently used: at most 15 apps, newest first, each once, no Settings page or removed app ({_namen15})")
+# Fifteen rows: the menu takes the height it may have (no taller), the page scrolls and opens with Pinned in view.
+QMetaObject.invokeMethod(_s3, "terugNaarBegin")
+wacht(100)
+klopt(_s3.property("implicitHeight") == 680 and _b3.property("contentHeight") > _b3.height()
+      and _b3.property("contentY") == _b3.property("originY") and _hoofd3.y() >= _b3.property("originY") - 1,
+      f"Recently used with 15 apps: the usual maximum height, the page scrolls and opens at the top with Pinned "
+      f"({_s3.property('implicitHeight')}, {_b3.property('contentHeight'):.0f} in {_b3.height():.0f})")
+# "Remember the files you opened" off (Settings > Privacy; bugos-start-data: onthoud_recent): no apps either.
+_s3.setProperty("gegevens", dict(_gegevens3, onthoud_recent=False))
+wacht(100)
+_leeg3 = _hoofd3.findChild(QQuickItem, "recentLeeg")
+klopt(_b3.property("count") == 0 and _leeg3.isVisible() and "Privacy" in _leeg3.property("text"),
+      f"Recently used while remembering is off (Privacy): no apps, a line says why ({_leeg3.property('text')!r})")
+_s3.setProperty("gegevens", _gegevens3)
 _s3.setProperty("recentApps", [])
 wacht(50)
-_leeg3 = _hoofd3.findChild(QQuickItem, "recentLeeg")
-klopt(_b3.property("count") == 0 and _leeg3.isVisible() and "Start" in _leeg3.property("text"),
-      f"Recently used, nothing yet: a short line says what comes there ({_leeg3.property('text')!r})")
+klopt(_b3.property("count") == 0 and _leeg3.isVisible()
+      and _leeg3.property("text") == "Apps you open will appear here.",
+      f"Recently used, nothing yet (a fresh install): a short line says what comes there ({_leeg3.property('text')!r})")
+# The keyboard with nothing below Pinned yet: Down from the last pinned row stays there, Up goes back to search.
+QMetaObject.invokeMethod(_s3, "terugNaarBegin")
+wacht(50)
+QTest.keyClick(_v3, Qt.Key.Key_Down)
+wacht(30)
+QTest.keyClick(_v3, Qt.Key.Key_Down)
+wacht(30)
+_na_leeg = _focus_naam(_v3)
+QTest.keyClick(_v3, Qt.Key.Key_Up)
+wacht(30)
+klopt(_na_leeg == "tegel0" and _focus_naam(_v3) == "zoekveld" and _b3.property("currentIndex") == -1 and not _dicht3,
+      f"keyboard with an empty Recently used: Down on the last pinned row stays on the tile, Up goes back to search "
+      f"({_na_leeg}, {_focus_naam(_v3)})")
 # "All apps ›" while Start shows something else: All apps for now; the next time Start opens, the setting again.
 klik(_v3, _s3.findChild(QQuickItem, "alleAppsKnop"))
 wacht(100)
