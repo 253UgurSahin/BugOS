@@ -72,6 +72,8 @@ public:
     Q_INVOKABLE bool plaats(QWindow *venster, int x, int y);
     // Bureaublad tonen (Win+D): KWin zet alle vensters opzij, of terug.
     Q_INVOKABLE void bureaubladTonen(bool tonen);
+    // 'Show desktop' on the taskbar's menu: the opposite of what KWin shows now (asked from KWin, not remembered).
+    Q_INVOKABLE void bureaubladWissel();
     QString hoofdSchermNaam() const;
 
     // De Windows-toets (en Alt+F1): bij kglobalaccel (in KWin) aanmelden als de sneltoets van Plasma, 'plasmashell' /
@@ -82,6 +84,7 @@ public:
 
 private Q_SLOTS:
     void sneltoetsIngedrukt(const QString &onderdeel, const QString &actie, qlonglong tijd);
+    void kwinBureaublad(bool tonen);   // KWin's showingDesktopChanged
 
 public Q_SLOTS:
     Q_SCRIPTABLE void activateLauncherMenu();
@@ -105,6 +108,7 @@ private:
     bool m_isBureaublad = false;
     bool m_klaarGevraagd = false;   // de QML zei al 'klaar' voordat de naam van ons was
     bool m_ksplashGemeld = false;
+    bool m_bureaubladGetoond = false;   // show-desktop mode, as KWin last reported it (or this shell asked for it)
     QString m_laatsteAchtergrond;   // het portaal vraagt het per scherm: dezelfde foto kort na elkaar maar één keer
     QElapsedTimer m_achtergrondKlok;
 };

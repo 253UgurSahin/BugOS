@@ -22,7 +22,8 @@ from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QPushButton, QSizePolicy, QVBoxLayout
 
-# What the example mode (screenshots and tests) shows; also what the design calls the defaults.
+# What the example mode (screenshots and tests) shows: the defaults, with the owner's fixed bar (not the design's
+# floating one). Only the example mode shows these as the state; elsewhere the page shows what is really set.
 VOORBEELD_STAND = {"stijl": "vast", "plek": "bottom", "grootte": "normaal", "verbergen": "none", "namen": "icoon",
                    "zoeken": "uit", "achtergrond": "translucent", "klok": "tijd-datum", "groeperen": "samen"}
 
@@ -150,7 +151,7 @@ def taakbalk_stand() -> dict[str, str]:
         stand = lees_stand(uit) if code == 0 else {}
     eigen = bi.taakbalkstijl()
     stand["uitlijning"] = eigen["uitlijning"]
-    if schil() or "grootte" not in stand:
+    if "grootte" not in stand:
         stand["grootte"] = eigen["grootte"]
     stand.update(bi.start_menu_style())
     return stand
@@ -167,7 +168,7 @@ def zet_taakbalk(sleutel: str, waarde: str) -> bool:
     ok = True
     if sleutel in ("grootte", "uitlijning"):
         ok = bi.zet_taakbalkstijl(**{sleutel: waarde})
-    if sleutel == "uitlijning" or schil():
+    if sleutel == "uitlijning":
         return ok
     if bi.VOORBEELD:
         VOORBEELD_STAND[sleutel] = waarde
@@ -285,7 +286,7 @@ class TaakbalkPagina(Schakelaars, Blad):
         self.stijl_kaart.lay.addLayout(kop)
         rij = QHBoxLayout()
         rij.setSpacing(12)
-        groep = QButtonGroup(self)
+        groep = self.stijl_groep = QButtonGroup(self)
         for stijl, naam, uitleg in STIJLEN:
             kolom = QVBoxLayout()
             kolom.setSpacing(6)
@@ -330,8 +331,17 @@ class TaakbalkPagina(Schakelaars, Blad):
             below = self.kaarten["below_pinned"]
             below.segment.gekozen.connect(lambda i, k=below: self.toon_start_weergave(k.waarden[i] == "all"))
             self.lay.addWidget(self.start_raster)
-        self.toon_stand(taakbalk_stand() if bi.VOORBEELD
-                        else {**VOORBEELD_STAND, **bi.taakbalkstijl(), **bi.start_menu_style()})
+        # What is set now. The new desktop: its own file (quick, and complete). The classic desktop: only what is ours
+        # (size and alignment, and Start); Plasma's own state, the style among it, comes from bugos-panel when the page
+        # refreshes (ververs). Until then no style picture is checked: example data must not claim a style.
+        if bi.VOORBEELD:
+            self.toon_stand(taakbalk_stand())
+        elif eigen:
+            self.toon_stand({**bi.taakbalkstijl(), **bi.start_menu_style()})
+        else:
+            eigen_stijl = bi.taakbalkstijl()
+            self.toon_stand({"grootte": eigen_stijl["grootte"], "uitlijning": eigen_stijl["uitlijning"],
+                             **bi.start_menu_style()})
         # The BugOS start menu and quick menu on the classic taskbar (bugos-panel puts them on Plasma's bar). The new
         # desktop always has them: there 'BugOS start menu: off' would only confuse.
         if eigen:
@@ -347,9 +357,16 @@ class TaakbalkPagina(Schakelaars, Blad):
             g.voeg(Rij(ic, t(nl, en), t(unl, uen), self.schakel("bugos-panel", onderdeel)))
 
     def toon_stand(self, stand: dict[str, str]) -> None:
-        """Show what is set now. A choice Plasma did not report (no taskbar, an old Plasma) keeps its default."""
+        """Show what is set now. A choice Plasma did not report (no taskbar, an old Plasma) keeps its default; a style it
+        did not report shows no picture checked."""
         if stand.get("stijl") in self.stijlen:
             self.stijlen[stand["stijl"]].setChecked(True)
+        else:
+            # An exclusive group never lets the last checked button go: let go of exclusivity for a moment.
+            self.stijl_groep.setExclusive(False)
+            for plaatje in self.stijlen.values():
+                plaatje.setChecked(False)
+            self.stijl_groep.setExclusive(True)
         for sleutel, kaart in self.kaarten.items():
             kaart.zet(stand.get(sleutel))
         if "below_pinned" in self.kaarten:

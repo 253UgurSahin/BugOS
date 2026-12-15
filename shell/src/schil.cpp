@@ -8,6 +8,9 @@
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QDBusMetaType>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QDBusVariant>
 #include <QDBusServiceWatcher>
 #include <QGuiApplication>
 #include <QMargins>
@@ -62,6 +65,11 @@ Schil::Schil(QObject *ouder)
     : QObject(ouder)
 {
     connect(qGuiApp, &QGuiApplication::primaryScreenChanged, this, &Schil::hoofdSchermVeranderd);
+    // KWin leaves show-desktop mode by itself (a window is activated, Win+D, an app opens) and says so with this
+    // signal: the shell follows it, so 'Show desktop' on the taskbar menu always toggles from the real state.
+    QDBusConnection::sessionBus().connect(QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
+                                          QStringLiteral("org.kde.KWin"), QStringLiteral("showingDesktopChanged"),
+                                          this, SLOT(kwinBureaublad(bool)));
 }
 
 void Schil::sneltoetsenAanmelden()
@@ -256,7 +264,10 @@ bool Schil::laag(QWindow *venster, const QString &soortMetRand, int marge)
     } else if (soort == QLatin1String("links") || soort == QLatin1String("rechts")) {
         l->setLayer(W::LayerTop);
         l->setAnchors(W::Anchors(rand | (soort == QLatin1String("links") ? W::AnchorLeft : W::AnchorRight)));
-        l->setMargins(boven ? QMargins(marge, marge, marge, 0) : QMargins(marge, 0, marge, marge));
+        // marge is the distance to the bar (more while the bar can hide: it then reserves no room itself); from the
+        // side of the screen it stays at most 8 px.
+        const int zij = qMin(marge, 8);
+        l->setMargins(boven ? QMargins(zij, marge, zij, 0) : QMargins(zij, 0, zij, marge));
         l->setExclusiveZone(0);
         // Het startmenu moet je kunnen intypen (zoeken), ook als het met de Meta-toets openging.
         l->setKeyboardInteractivity(W::KeyboardInteractivityExclusive);
@@ -405,8 +416,33 @@ bool Schil::plaats(QWindow *venster, int x, int y)
 #endif
 }
 
+void Schil::kwinBureaublad(bool tonen)
+{
+    m_bureaubladGetoond = tonen;
+    Q_EMIT bureaublad(tonen);
+}
+
+void Schil::bureaubladWissel()
+{
+    // Ask KWin whether it shows the desktop now, then ask for the other state. A flag kept in the shell went stale
+    // whenever KWin left show-desktop mode on its own, and the next 'Show desktop' then did nothing.
+    QDBusMessage vraag = QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
+                                                        QStringLiteral("org.freedesktop.DBus.Properties"),
+                                                        QStringLiteral("Get"));
+    vraag << QStringLiteral("org.kde.KWin") << QStringLiteral("showingDesktop");
+    auto *wacht = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(vraag, 2000), this);
+    connect(wacht, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
+        QDBusPendingReply<QDBusVariant> antwoord = *w;
+        w->deleteLater();
+        // Without an answer (an older KWin): the last state KWin reported, or that this shell asked for.
+        const bool nu = antwoord.isError() ? m_bureaubladGetoond : antwoord.value().variant().toBool();
+        bureaubladTonen(!nu);
+    });
+}
+
 void Schil::bureaubladTonen(bool tonen)
 {
+    m_bureaubladGetoond = tonen;
     QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
                                                     QStringLiteral("org.kde.KWin"), QStringLiteral("showDesktop"));
     m << tonen;

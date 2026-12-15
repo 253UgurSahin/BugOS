@@ -163,6 +163,15 @@ class NepSchil(QObject):
     def bureaubladTonen(self, tonen):  # noqa: N802
         self.bureaublad_getoond.append(bool(tonen))
 
+    # Whether KWin shows the desktop now (bugos-shell asks KWin for it: org.kde.KWin showingDesktop).
+    kwin_toont = False
+
+    @Slot()
+    def bureaubladWissel(self):  # noqa: N802
+        """Like Schil::bureaubladWissel: the opposite of what KWin shows now, whatever the shell remembers."""
+        self.kwin_toont = not self.kwin_toont
+        self.bureaublad_getoond.append(self.kwin_toont)
+
 
 class NepMeldingen(QObject):
     lijstVeranderd = Signal()
@@ -500,7 +509,7 @@ klopt(paneel is not None and paneel.isVisible() and not start_v.isVisible() and 
 klopt(("paneel", 0) in schil.lagen and ("midden", 8) in schil.lagen and ("melding", 12) in schil.lagen
       and ("achtergrond", 0) in schil.lagen and ("vangnet", 0) in schil.lagen,
       f"elk venster vraagt zijn plek met layer-shell ({sorted(set(s for s, _ in schil.lagen))})")
-klopt(paneel.height() == 48, f"de taakbalk is 48 px hoog, zoals Windows 11 ({paneel.height()})")
+klopt(paneel.height() == 56, f"the taskbar is 56 px high, as in the design ({paneel.height()})")
 klopt(waarde("launchers")[1] == "applications:com.google.Chrome.desktop",
       f"de takenlijst heeft de browser die je in Welkom koos ({waarde('launchers')})")
 # A pinned app that is not installed (the browser, still being installed or never) is not on the taskbar; it comes
@@ -606,6 +615,12 @@ wacht()
 klopt(meldingen.gesloten == [8], "het kruisje sluit de melding")
 
 # ===================================================================================================== fase 2 ===
+def laatste_invoer(venster_naam: str):
+    """The input region a window last asked for (schil.invoer), as a list of (x, y, width, height)."""
+    gevonden = [v for n, v in schil.invoeren if n == venster_naam]
+    return [tuple(int(x) for x in r) for r in gevonden[-1]] if gevonden else None
+
+
 def roep(obj, naam, *args):
     return QMetaObject.invokeMethod(obj, naam, *[Q_ARG("QVariant", a) for a in args])
 
@@ -715,6 +730,31 @@ klopt(los.isVisible() and [r["tekst"] for r in los.property("platteRegels").toVa
       "rechts klikken op Steam: zijn menu")
 roep(los, "sluit")
 wacht()
+# A click on the bar while Start is open: the bar gets it (the catch layer leaves the bar free) and closes Start
+# itself, as the task list does (appUsed), for a tray icon and for an empty part of the bar too (like Windows 11).
+QMetaObject.invokeMethod(root, "toon", Q_ARG("QVariant", "start"), Q_ARG("QVariant", None))
+wacht()
+_vang = venster("vangnet")
+_sh = app.screens()[0].size().height()
+_sb = app.screens()[0].size().width()
+klopt(start_v.isVisible() and laatste_invoer("vangnet") == [(0, 0, _sb, _sh - 56)],
+      f"the catch layer under an open menu leaves the taskbar free: clicks there go to the bar "
+      f"({laatste_invoer('vangnet')})")
+systeemvak.geactiveerd.clear()
+QTest.mouseClick(paneel, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, vak_plek)
+wacht()
+klopt(systeemvak.geactiveerd == [0] and root.property("open") == "" and not start_v.isVisible(),
+      f"Start open, click Steam in the tray: Start closes and Steam opens, in one click ({systeemvak.geactiveerd})")
+QMetaObject.invokeMethod(root, "toon", Q_ARG("QVariant", "start"), Q_ARG("QVariant", None))
+wacht()
+QTest.mouseClick(paneel, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                 QPoint(int(paneel.width() * 0.2), int(paneel.height() / 2)))
+wacht()
+klopt(root.property("open") == "" and not start_v.isVisible(), "Start open, click an empty part of the taskbar: it closes")
+QTest.mouseClick(paneel, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                 QPoint(int(paneel.width() * 0.2), int(paneel.height() / 2)))
+wacht()
+klopt(root.property("open") == "" and not los.isVisible(), "a left click on an empty part with nothing open does nothing")
 
 # Aanwijzen: na even wachten verschijnt de uitleg boven de taakbalk (de tooltip van de app), en hij gaat weer weg.
 uitleg_v = venster("uitlegVenster")
@@ -998,25 +1038,65 @@ while pictogrammen.property("count") > 3 and _t.monotonic() < _eind:
 
 roep(root, "bureaubladWissel")
 klopt(schil.bureaublad_getoond == [True], "Show desktop (Win+D, right-click on the taskbar)")
+# KWin leaves show-desktop mode by itself (a window activated from the taskbar, an app that opens) and does not always
+# say so: the next 'Show desktop' must show the desktop again, not send 'off' a second time (it then did nothing).
+schil.kwin_toont = False
+roep(root, "bureaubladWissel")
+klopt(schil.bureaublad_getoond == [True, True],
+      f"Show desktop asks KWin for the real state, so a second 'Show desktop' works ({schil.bureaublad_getoond})")
+_schil_cpp = (ROOT / "shell/src/schil.cpp").read_text()
+klopt('QStringLiteral("showingDesktop")' in _schil_cpp and 'QStringLiteral("showingDesktopChanged")' in _schil_cpp
+      and "bureaubladTonen(!nu)" in _schil_cpp,
+      "bugos-shell reads KWin's showingDesktop and follows showingDesktopChanged")
+schil.bureaublad.emit(True)
+wacht()
+roep(root, "paneelMenu", None, 100)
+wacht()
+_regels = [r.get("tekst", "") for r in venster("losMenu").property("platteRegels").toVariant()]
+klopt(any(t in _regels for t in ("Open vensters tonen", "Show open windows")),
+      f"taskbar menu while the desktop shows: 'Show open windows' ({_regels})")
+roep(venster("losMenu"), "sluit")
+schil.bureaublad.emit(False)
+wacht()
+roep(root, "paneelMenu", None, 100)
+wacht()
+_regels = [r.get("tekst", "") for r in venster("losMenu").property("platteRegels").toVariant()]
+klopt(any(t in _regels for t in ("Bureaublad tonen", "Show desktop")),
+      f"taskbar menu: 'Show desktop' once KWin left that mode ({_regels})")
+# The last entry opens Settings on the Taskbar page itself (not Appearance).
+opdracht.uitgevoerd.clear()
+roep(venster("losMenu"), "kies", len(_regels) - 1)
+wacht()
+klopt((["bugos-start-data", "--start", "instelling:taakbalk"], "") in opdracht.uitgevoerd,
+      f"taskbar menu > Taskbar settings opens Settings > Taskbar ({opdracht.uitgevoerd})")
 klopt(paneel is not None and paneel.findChild(QObject, "bureaubladTonen") is None,
       "taskbar: no Show desktop strip at the far right (it looked like a dead button)")
 klopt(paneel is not None and paneel.findChild(QObject, "systeemvak") is not None, "de taakbalk van het hoofdscherm heeft het systeemvak")
 
 # ===================================================================================================== fase 3 ===
-# De bel en het meldingencentrum
-bel = paneel.findChild(QObject, "belKnop")
+# The notifications: no separate bell (the design's right side is the quick menu and the clock). Like Windows 11 the
+# clock carries the number of new notifications and opens the notification centre above the calendar.
+klok_knop = paneel.findChild(QObject, "klok")
 meldingen.zet_geschiedenis([
     {"id": 21, "app": "Steam", "icoon": "steam", "kop": "Update klaar", "tekst": "", "knoppen": [{"sleutel": "open", "tekst": "Openen"}],
      "standaard": False, "dringend": False, "tijd": "09:12"},
     {"id": 20, "app": "BugOS", "icoon": "bugos-logo", "kop": "Firefox is klaar", "tekst": "", "knoppen": [],
      "standaard": False, "dringend": False, "tijd": "09:10"}], 2)
 wacht()
-klopt(bel is not None and bel.property("visible") and "2" in bel.property("naam"),
-      f"de bel op de taakbalk telt de nieuwe meldingen ({bel.property('naam') if bel else None})")
+_teller = paneel.findChild(QObject, "klokTeller")
+klopt(paneel.findChild(QObject, "belKnop") is None and _teller is not None and _teller.property("visible")
+      and "2" in klok_knop.property("naam"),
+      f"the clock counts the new notifications (no bell on the bar) ({klok_knop.property('naam')})")
 centrum = venster("meldingenCentrum")
-QMetaObject.invokeMethod(root, "toon", Q_ARG("QVariant", "meldingen"), Q_ARG("QVariant", None))
+QMetaObject.invokeMethod(klok_knop, "geklikt")
 wacht(200)
-klopt(centrum.isVisible() and meldingen.property("ongelezen") == 0, "de bel opent het meldingencentrum; alles is gezien")
+klopt(centrum.isVisible() and kal_v.isVisible() and meldingen.property("ongelezen") == 0
+      and not _teller.property("visible"),
+      "a click on the clock opens the notification centre and the calendar; everything counts as seen")
+klopt(centrum.property("marge") == kal_v.property("marge") + kal_v.height() + 12
+      and centrum.width() == kal_v.width(),
+      f"the notification centre sits above the calendar, as wide ({centrum.property('marge')}, {kal_v.property('marge')}, "
+      f"{kal_v.height()})")
 lijst = centrum.findChild(QObject, "centrumLijst")
 klopt(lijst is not None and lijst.property("count") == 2, f"het meldingencentrum toont de bewaarde meldingen ({lijst.property('count') if lijst else None})")
 if FOTO:
@@ -1069,7 +1149,7 @@ wacht(100)
 klopt(osd_v.isVisible() and not balk.property("visible"), "geluid uit: alleen tekst")
 wacht(2000)
 klopt(not osd_v.isVisible(), "na een paar tellen gaat de schermmelding weg")
-klopt(("osd", 96) in schil.lagen, f"de schermmelding staat onderaan, boven de taakbalk ({[l for l in schil.lagen if l[0] == 'osd']})")
+klopt(("osd", 104) in schil.lagen, f"de schermmelding staat onderaan, boven de taakbalk ({[l for l in schil.lagen if l[0] == 'osd']})")
 
 # De bestanden voor de sessie
 bureaublad = (ROOT / "system_files/usr/share/applications/bugos-shell.desktop").read_text()
@@ -1104,29 +1184,34 @@ wacht(50)
 _thema = ROOT / "system_files/usr/share/icons/BugOS/status/scalable"
 klopt(snelk.property("internetIcoon") == "bugos-internet" and (_thema / "bugos-internet.svg").exists(),
       f"tray: internet over a cable is the screen-with-cable icon of the BugOS icon theme ({snelk.property('internetIcoon')})")
-_bel = paneel.findChild(QObject, "belIcoon")
-klopt(_bel is not None and "image://icon/notifications?kleur=" in _bel.property("source").toString()
+root.setProperty("snelStatus", {"niet_storen": True})
+wacht(50)
+_stil = paneel.findChild(QObject, "klokStil")
+klopt(_stil is not None and _stil.property("visible")
+      and "image://icon/notifications-disabled?kleur=" in _stil.property("source").toString()
       and (_thema / "notifications.svg").exists() and (_thema / "notifications-disabled.svg").exists(),
-      f"tray: the bell is the line icon of the theme, in the text colour ({_bel.property('source') if _bel else None})")
+      f"clock: Do not disturb shows the theme's struck-through bell ({_stil.property('source') if _stil else None})")
+root.setProperty("snelStatus", {})
+wacht(50)
 stijl = TMP / "config" / "bugos" / "taakbalkstijl"
 stijl.write_text(json.dumps({"grootte": "klein", "uitlijning": "midden"}))
 instellingen.veranderd.emit("taakbalkstijl")
 wacht(400)
 links = paneel.findChild(QObject, "links")
 midden_x = (paneel.width() - links.property("width")) / 2
-klopt(paneel.height() == 40 and abs(links.property("x") - midden_x) <= 1,
-      f"taakbalk: klein (40 px) en Start met je apps in het midden ({paneel.height()}, x {links.property('x')} ~ {midden_x:.0f})")
+klopt(paneel.height() == 48 and abs(links.property("x") - midden_x) <= 1,
+      f"taskbar: small (48 px) and Start with your apps in the middle ({paneel.height()}, x {links.property('x')} ~ {midden_x:.0f})")
 stijl.write_text(json.dumps({"grootte": "groot", "uitlijning": "links"}))
 instellingen.veranderd.emit("taakbalkstijl")
 wacht(400)
-klopt(paneel.height() == 56 and links.property("x") == 8, f"taakbalk: groot (56 px) en weer links ({paneel.height()})")
+klopt(paneel.height() == 64 and links.property("x") == 8, f"taskbar: large (64 px) and on the left again ({paneel.height()})")
 klopt(start_v.property("soort") == "links" and ("links", 8) in schil.lagen,
       f"start menu: on the left above a left-aligned taskbar ({start_v.property('soort')})")
 stijl.write_text("kapot{")
 instellingen.veranderd.emit("taakbalkstijl")
 wacht(400)
-klopt(paneel.height() == 48 and abs(links.property("x") - (paneel.width() - links.property("width")) / 2) <= 1,
-      "taskbar: a broken setting = the default (48 px, centred)")
+klopt(paneel.height() == 56 and abs(links.property("x") - (paneel.width() - links.property("width")) / 2) <= 1,
+      "taskbar: a broken setting = the default (56 px, centred)")
 klopt(start_v.property("soort") == "midden", "start menu: in the middle above the centred taskbar (the default)")
 
 
@@ -1179,7 +1264,7 @@ klopt(waarde("taakbalkStijl") == {"stijl": "vast", "plek": "bottom", "grootte": 
                                   "verbergen": "none", "namen": "icoon", "zoeken": "uit", "achtergrond": "translucent",
                                   "klok": "tijd-datum", "groeperen": "samen", "schermen": "elk"},
       f"taskbar: without a choice the bar is fixed at the bottom, never hides, no search on it ({waarde('taakbalkStijl')})")
-klopt(paneel.height() == 48 and laatste(schil.ruimtes) == ("paneel", 48) and laatste(schil.invoeren) == ("paneel", [])
+klopt(paneel.height() == 56 and laatste(schil.ruimtes) == ("paneel", 56) and laatste(schil.invoeren) == ("paneel", [])
       and p_("vlakken") is not None and len(p_("vlakken")) == 1,
       f"fixed: one bar across the width, it reserves its height and takes the mouse everywhere "
       f"({paneel.height()}, {laatste(schil.ruimtes)}, {laatste(schil.invoeren)})")
@@ -1187,11 +1272,11 @@ klopt(abs(QColor(p_("balkKleur")).alphaF() - 0.85) < 0.01 and laatste(schil.verv
       f"fixed: glass by default (85 %, blur asked from KWin) ({QColor(p_('balkKleur')).alphaF():.2f})")
 
 taakbalk(stijl="zwevend")
-klopt(root.property("paneelMarge") == 8 and root.property("paneelRuimte") == 56 and paneel.height() == 64
-      and laatste(schil.ruimtes) == ("paneel", 56),
-      f"floating: 8 px off the edges; windows keep the bar and its margin free (56), the window has room for the "
+klopt(root.property("paneelMarge") == 8 and root.property("paneelRuimte") == 64 and paneel.height() == 72
+      and laatste(schil.ruimtes) == ("paneel", 64),
+      f"floating: 8 px off the edges; windows keep the bar and its margin free (64), the window has room for the "
       f"shadow ({paneel.height()}, {laatste(schil.ruimtes)})")
-klopt(laatste(schil.invoeren) == ("paneel", [(8, 8, breed - 16, 48)]) and p_("straal") == 16,
+klopt(laatste(schil.invoeren) == ("paneel", [(8, 8, breed - 16, 56)]) and p_("straal") == 16,
       f"floating: only the rounded bar (radius 16) takes the mouse; next to it clicks go to the windows below "
       f"({laatste(schil.invoeren)})")
 klopt(abs(QColor(p_("balkKleur")).alphaF() - 0.72) < 0.01 and laatste(schil.vervaagd) == ("paneel", True, 1),
@@ -1216,8 +1301,8 @@ klopt(laatste(schil.lagen, "paneel-boven") is not None and start_v.property("soo
       f"top: the bar hangs from the top edge, and Start, the quick menu, the calendar and the notification centre open "
       f"below it ({start_v.property('soort')}, {snel_v.property('soort')})")
 from PySide6.QtQml import QQmlExpression  # noqa: E402
-klopt(QQmlExpression(engine.rootContext(), root, "naastPaneel(100, 800)").evaluate()[0] == 56
-      and venster("losMenu").property("bovenRand") == 56 and venster("losMenu").property("onderRand") == 0
+klopt(QQmlExpression(engine.rootContext(), root, "naastPaneel(100, 800)").evaluate()[0] == 64
+      and venster("losMenu").property("bovenRand") == 64 and venster("losMenu").property("onderRand") == 0
       and venster("osdVenster").property("marge") == 48,
       "top: tooltips, previews and menus open just below the bar; the volume OSD stays near the bottom")
 klopt("W::AnchorTop" in schil_cpp_tekst and 'endsWith(QLatin1String("-boven"))' in schil_cpp_tekst,
@@ -1255,13 +1340,13 @@ klopt(_zk.property("visible") and not _vak.property("visible"), "search: or just
 # as it touches the edge of the screen, and never away while one of its menus is open.
 taakbalk(verbergen="autohide")
 muis_weg()
-klopt(laatste(schil.ruimtes) == ("paneel", 0) and start_v.property("marge") == 8 + 48,
+klopt(laatste(schil.ruimtes) == ("paneel", 0) and start_v.property("marge") == 8 + 56,
       f"auto-hide: windows may go under the bar (no room reserved); Start keeps the bar's room itself "
       f"({laatste(schil.ruimtes)}, {start_v.property('marge')})")
 wacht(300)
 klopt(not p_("weg"), "auto-hide: it does not go at once")
 wacht(600)
-klopt(p_("weg") and laatste(schil.invoeren) == ("paneel", [(0, 46, breed, 2)]),
+klopt(p_("weg") and laatste(schil.invoeren) == ("paneel", [(0, 54, breed, 2)]),
       f"auto-hide: about 600 ms after the pointer left it slid away; only a 2 px strip at the edge takes the mouse "
       f"({laatste(schil.invoeren)})")
 muis_naar_rand()
@@ -1307,9 +1392,54 @@ taakbalk(schermen="hoofd")
 klopt(root.property("aantalPanelen") == 1, "several screens: a bar only on the main screen can be chosen")
 taakbalk()
 muis_weg()
-klopt(not p_("weg") and paneel.height() == 48 and laatste(schil.ruimtes) == ("paneel", 48)
+klopt(not p_("weg") and paneel.height() == 56 and laatste(schil.ruimtes) == ("paneel", 56)
       and start_v.property("soort") == "midden",
       "and back to the defaults: fixed at the bottom, always there")
+
+# The sizes of the design (Bureaublad step 6) on a 56 px bar: Start 44 x 44 with a 30 px ladybug, the quick menu and
+# the clock 40 high, the quick menu 12 px inside on each side, 4 px between the buttons on the right, radius 11.
+_start, _snel, _klok = (paneel.findChild(QObject, n) for n in ("startKnop", "snelKnop", "klok"))
+_rechts = paneel.findChild(QObject, "rechts")
+klopt(_start.property("width") == 44 and _start.property("height") == 44 and p_("logo") == 30
+      and _snel.property("height") == 40 and _klok.property("height") == 40
+      and _start.property("straal") == 11 and _snel.property("straal") == 11 and _rechts.property("spacing") == 4
+      and p_("taakHoogte") == 50,
+      f"sizes as in the design: Start {_start.property('width')}x{_start.property('height')}, logo {p_('logo')}, "
+      f"quick menu and clock {_snel.property('height')}/{_klok.property('height')} high, app buttons {p_('taakHoogte')}")
+klopt(abs(_snel.property("breedte") - (_snel.property("width"))) < 0.5
+      and "icoontjes.implicitWidth + 24" in (SHELL / "Paneel.qml").read_text(),
+      "the quick menu button keeps 12 px on each side of its icons")
+# The clock: the time in medium weight over a short date in the second text colour ("wo 9 dec." / "Wed 9 Dec").
+from PySide6.QtCore import QLocale  # noqa: E402
+from PySide6.QtGui import QFont  # noqa: E402
+_tijd, _datum = paneel.findChild(QObject, "klokTijd"), paneel.findChild(QObject, "klokDatum")
+_kleur = lambda naam: QColor(QQmlExpression(engine.rootContext(), root, "o." + naam).evaluate()[0])  # noqa: E731
+klopt(_tijd.property("font").weight() == QFont.Weight.Medium and _datum.property("font").weight() < QFont.Weight.Medium
+      and QColor(_datum.property("color")) == _kleur("tekst2") and QColor(_tijd.property("color")) == _kleur("tekst"),
+      f"clock: the time in medium weight, the date grey ({_datum.property('text')})")
+_klok_ctx = engine.contextForObject(_klok)
+QLocale.setDefault(QLocale("nl_NL"))
+_nl = QQmlExpression(_klok_ctx, _klok, "korteDatum(new Date(2026, 11, 9))").evaluate()[0]
+_nl_mei = QQmlExpression(_klok_ctx, _klok, "korteDatum(new Date(2026, 4, 9))").evaluate()[0]
+QLocale.setDefault(QLocale("en_GB"))
+_en = QQmlExpression(_klok_ctx, _klok, "korteDatum(new Date(2026, 11, 9))").evaluate()[0]
+QLocale.setDefault(QLocale.c())
+klopt(_nl == "wo 9 dec." and _nl_mei == "za 9 mei" and _en == "Wed 9 Dec",
+      f"clock: a short date in the language of the system ({_nl!r}, {_nl_mei!r}, {_en!r})")
+
+# Screens: a new array with the same screens (a screen changed its resolution or scale, a game changed the mode) keeps
+# every bar and desktop, with their state; another taskbar setting does not remake the bars either.
+paneel.setProperty("merkTest", 7)
+QQmlExpression(engine.rootContext(), root, "volgSchermen(schermenNu.slice())").evaluate()
+wacht()
+klopt(venster("paneel") is not None and venster("paneel").property("merkTest") == 7
+      and root.property("aantalPanelen") == len(app.screens()),
+      "screens: the same screens in a new list (a resolution change) keep the taskbar as it is")
+taakbalk(klok="tijd")
+klopt(venster("paneel").property("merkTest") == 7, "screens: changing the clock does not remake the taskbar")
+taakbalk()
+klopt("onSchermenNuChanged: volgSchermen(schermenNu)" in (SHELL / "Shell.qml").read_text(),
+      "screens: the list of screens only changes when other screens come or go")
 
 # Start below Pinned (2026-12): Settings > Appearance > Taskbar keeps in ~/.config/bugos/start-menu what Start shows
 # below Pinned (Recently used, the default; All apps; or nothing) and how All apps looks (list or grid); the shell sees
@@ -1478,8 +1608,8 @@ schil_cpp = (ROOT / "shell/src/schil.cpp").read_text()
 shell_qml = (ROOT / "system_files/usr/share/bugos/shell/Shell.qml").read_text()
 klopt("QLockFile" in hoofd_cpp and "setStaleLockTime(0)" in hoofd_cpp and "tryLock(0)" in hoofd_cpp,
       "één schil tegelijk (een slot in XDG_RUNTIME_DIR; een tweede start stopt meteen)")
-klopt(shell_qml.count("model: root.schermen") == 1 and "root.schermen.filter(s => s === root.hoofdScherm)" in shell_qml
-      and ": root.schermen" in shell_qml and "u.virtualX === s.virtualX" in shell_qml,
+klopt(shell_qml.count("model: root.schermen") == 1 and "model: root.paneelSchermen" in shell_qml
+      and "schermen.filter(s => zelfdeScherm(s, hoofdScherm))" in shell_qml and "u.virtualX === s.virtualX" in shell_qml,
       "een taakbalk en bureaublad per scherm; gespiegelde schermen (zelfde plek) maar één keer")
 klopt("l->setScreen(venster->screen())" in schil_cpp and "BUGOS_LAYERSHELL_SCHERM" in schil_cpp,
       "de taakbalk zit vast aan zijn eigen scherm (layer-shell 6.6+)")

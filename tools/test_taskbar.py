@@ -48,8 +48,8 @@ from PySide6.QtCore import (  # noqa: E402
     Q_ARG, Property, QAbstractItemModel, QEnum, QEvent, QMetaObject, QModelIndex, QObject, QPointF, QRect, QRectF, Qt, QUrl, Signal,
     Slot,
 )
-from PySide6.QtGui import QGuiApplication, QMouseEvent  # noqa: E402
-from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterType  # noqa: E402
+from PySide6.QtGui import QColor, QGuiApplication, QMouseEvent  # noqa: E402
+from PySide6.QtQml import QQmlApplicationEngine, QQmlExpression, qmlRegisterType  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SHELL = ROOT / "system_files" / "usr" / "share" / "bugos" / "shell"
@@ -222,6 +222,12 @@ class TasksModel(QAbstractItemModel):
             if r["display"] == title:
                 r["Geometry"] = rect
                 self.dataChanged.emit(self.index(i, 0), self.index(i, 0))
+
+    def remove_row(self, row: int) -> None:
+        """A task goes away (its last window closed, an unpinned app's button): the rows after it move up one."""
+        self.beginRemoveRows(QModelIndex(), row, row)
+        self.rows.pop(row)
+        self.endRemoveRows()
 
     def append_window(self, window: dict) -> None:
         """A window as its own row, at the end (GroupDisabled, no launchers: the model of every window)."""
@@ -1371,9 +1377,10 @@ check(model.names()[-3:] == ["Steam", "Friends List", "Google Chrome"],
 widths = {model.names()[b.property("index")]: b.width() for b in buttons()}
 name_texts = [t.property("text") for b in buttons() for t in b.childItems()
               if t.objectName() == "taskName" and t.property("visible")]
-check(widths["files"] == 40 and 40 < widths["Steam"] <= 160 and widths["Friends List"] > widths["Steam"]
+_plain, _most = prop(task_list, "knopBreedte"), prop(task_list, "maxNameWidth")
+check(widths["files"] == _plain and _plain < widths["Steam"] <= _most and widths["Friends List"] > widths["Steam"]
       and sorted(name_texts) == ["Friends List", "Google Chrome", "Steam"],
-      f"With name: an open window's button shows its title (at most 160 px); a pinned app that is not open stays an "
+      f"With name: an open window's button shows its title (at most {_most} px); a pinned app that is not open stays an "
       f"icon ({widths}, {name_texts})")
 model.calls.clear()
 click_app("Friends List")
@@ -1418,11 +1425,138 @@ task_list.setProperty("dodgeActive", False)
 check(not [w for w in warnings4 if "image://" not in w and "LiveThumbnail.qml" not in w],
       f"no QML warnings with names and a button per window ({warnings4[:3]})")
 
+# ------------------------------------------------------------------------------------- the design, a stale menu,
+# the keyboard and too many apps (a scene of its own, at the size of a normal 56 px bar: buttons 46 x 50)
+engine5 = QQmlApplicationEngine()
+engine5.addImportPath(str(stand_ins))
+engine5.rootContext().setContextProperty("schil", fake_shell)
+warnings5: list[str] = []
+engine5.warnings.connect(lambda ws: warnings5.extend(w.toString() for w in ws))
+QML5 = QML.replace("width: 600; height: 56", "width: 1400; height: 64").replace(
+    "        knopMaat: 40\n", "        knopMaat: 50\n        actiefKleur: \"#FF6B78\"\n        openKleur: \"#A3A8B4\"\n")
+assert QML5 != QML and "knopMaat: 50" in QML5
+engine5.loadData(QML5.encode(), QUrl.fromLocalFile(str(SHELL / "test-taskbar-design.qml")))
+win = engine5.rootObjects()[0]
+task_list = win.findChild(QQuickItem, "taskList")
+model = models()
+model.live = True
+wait(200)
+model.add_window("files", "applications:files.desktop", title="Documents")
+model.add_window("editor", "applications:editor.desktop", title="notes.txt")
+model.add_window("mail", "applications:mail.desktop", title="Inbox", active=True)
+model.add_window("player", "applications:player.desktop", title="Song")
+wait(100)
+# ["files"(Documents), "browser", "store", "settings", "notes.txt", "Inbox", "Song"]
+
+
+def kids(button, name):
+    return [c for c in walk(button) if c.objectName() == name]
+
+
+_b = {model.names()[b.property("index")]: b for b in buttons()}
+_active, _open, _pinned = _b["Inbox"], _b["notes.txt"], _b["store"]
+_ind = lambda b: kids(b, "taskIndicator")[0]  # noqa: E731
+_slot = lambda b: kids(b, "taskIconSlot")[0]  # noqa: E731
+check(_active.width() == 46 and _active.height() == 50 and kids(_active, "taskPlate")[0].property("radius") == 11
+      and _slot(_active).width() == 34,
+      f"design: an app button is 46 x 50 with radius 11, the icon's place 34 px ({_active.width()} x {_active.height()})")
+check(_ind(_active).isVisible() and _ind(_active).width() == 16 and _ind(_active).height() == 3
+      and QColor(_ind(_active).property("color")) == QColor("#FF6B78")
+      and _ind(_active).y() == _slot(_active).y() + 34 + 4,
+      "design: the app in front has a 16 x 3 pill in the accent, 4 px under its icon")
+check(_ind(_open).isVisible() and _ind(_open).width() == 5 and QColor(_ind(_open).property("color")) == QColor("#A3A8B4")
+      and not _ind(_pinned).isVisible(),
+      "design: an open app a 5 px grey dot, a pinned app that is not open nothing")
+check(QColor(kids(_active, "taskPlate")[0].property("color")) == QColor(prop(task_list, "actiefVlak"))
+      and QColor(kids(_open, "taskPlate")[0].property("color")).alpha() == 0,
+      "design: only the app in front has the soft plate")
+
+# A stale menu: the right-click menu of 'Song' stays open while 'notes.txt' (to its left) closes. Close window must
+# close Song, not the app that moved into its old row, and New window must start the right app.
+model.calls.clear()
+_m0 = len(prop(win, "menus"))
+click(row_of("Song"), Qt.MouseButton.RightButton)
+check(len(prop(win, "menus")) == _m0 + 1, "the menu of Song is open")
+model.remove_row(row_of("notes.txt"))
+wait(50)
+QMetaObject.invokeMethod(win, "choose", Q_ARG("QVariant", _m0), Q_ARG("QVariant", "sluit"))
+QMetaObject.invokeMethod(win, "choose", Q_ARG("QVariant", _m0), Q_ARG("QVariant", "nieuw"))
+check(model.calls == ["close:Song", "new:Song"],
+      f"a row to the left went away while the menu was open: Close window and New window still go to Song "
+      f"({model.calls})")
+model.calls.clear()
+click(row_of("Inbox"), Qt.MouseButton.RightButton)
+model.remove_row(row_of("Inbox"))
+wait(50)
+QMetaObject.invokeMethod(win, "choose", Q_ARG("QVariant", _m0 + 1), Q_ARG("QVariant", "sluit"))
+check(model.calls == [], f"the app of an open menu closed meanwhile: choosing Close does nothing ({model.calls})")
+
+# The keyboard: Tab reaches the apps; Enter is a click, the Menu key opens the menu.
+model.calls.clear()
+win.requestActivate()
+wait(50)
+_target = buttons()[row_of("Song")]
+_target.forceActiveFocus()
+wait(20)
+check(_target.hasActiveFocus() and _target.property("activeFocusOnTab") is True
+      and QQmlExpression(engine5.contextForObject(kids(_target, "taskPlate")[0]), kids(_target, "taskPlate")[0],
+                         "border.width").evaluate()[0] == 2,
+      "the keyboard: an app button takes the focus (Tab), with the 2 px focus ring")
+from PySide6.QtGui import QKeyEvent  # noqa: E402
+
+
+def key(k, mods=Qt.KeyboardModifier.NoModifier):
+    for kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+        QGuiApplication.sendEvent(win, QKeyEvent(kind, k, mods))
+    wait(30)
+
+
+_uses = win.property("appUses")
+key(Qt.Key.Key_Return)
+check(model.calls == ["activate:Song"] and win.property("appUses") == _uses + 1,
+      f"the keyboard: Enter on an app brings it to the front, like a click, and closes Start ({model.calls})")
+_m1 = len(prop(win, "menus"))
+key(Qt.Key.Key_Menu)
+key(Qt.Key.Key_F10, Qt.KeyboardModifier.ShiftModifier)
+check(len(prop(win, "menus")) == _m1 + 2, "the keyboard: the Menu key and Shift+F10 open the app's menu")
+
+# Too many apps for the room: the buttons get narrower, then the rest goes behind "More apps". Nothing runs past the
+# room (the tray and the clock on a real bar).
+for n in range(26):
+    model.add_window(f"app{n}", f"applications:app{n}.desktop", title=f"App {n}")
+wait(100)
+_room = 700
+task_list.setProperty("maxWidth", _room)
+wait(100)
+_shown = [b for b in buttons() if b.isVisible()]
+_over = next(c for c in task_list.childItems() if c.objectName() == "taskOverflow")
+_right = max(b.x() + b.width() for b in _shown + [_over] if b.isVisible())
+check(task_list.width() <= _room and _right <= _room and _over.isVisible()
+      and len(_shown) < len(buttons()) and min(b.width() for b in _shown) >= round(46 * 0.75) - 1,
+      f"30 apps in {_room} px: narrower buttons, the rest behind 'More apps', nothing past the room "
+      f"({len(_shown)} of {len(buttons())} shown, right edge {_right}, list {task_list.width()})")
+_m2 = len(prop(win, "menus"))
+QMetaObject.invokeMethod(task_list, "openOverflow")
+_rows = prop(win, "menus")[_m2]["rows"] if len(prop(win, "menus")) > _m2 else []
+_hidden = [model.names()[b.property("index")] for b in buttons() if not b.isVisible()]
+check([r["tekst"] for r in _rows] == [model.rows[model.names().index(n)]["AppName"] for n in _hidden],
+      f"'More apps' lists the apps that did not fit ({[r['tekst'] for r in _rows][:3]}...)")
+model.calls.clear()
+QMetaObject.invokeMethod(win, "choose", Q_ARG("QVariant", _m2), Q_ARG("QVariant", "taak"))
+check(bool(_hidden) and model.calls == [f"activate:{_hidden[0]}"] and model.front() == _hidden[0],
+      f"choosing an app in 'More apps' brings it to the front ({model.calls})")
+task_list.setProperty("maxWidth", 100000)
+wait(100)
+check(all(b.isVisible() and b.width() == 46 for b in buttons()) and not _over.isVisible(),
+      "with room again every app shows at full size")
+check(not [w for w in warnings5 if "image://" not in w and "LiveThumbnail.qml" not in w],
+      f"no QML warnings in the design scene ({warnings5[:3]})")
+
 # Close the scenes before Python tears down the stand-ins they use (else: warnings about a missing 'schil').
-for e in (engine4, engine3, engine2, engine):
+for e in (engine5, engine4, engine3, engine2, engine):
     for o in e.rootObjects():
         o.deleteLater()
 QGuiApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-del engine4, engine3, engine2, engine
+del engine5, engine4, engine3, engine2, engine
 print(f"{failures} failure(s).")
 sys.exit(1 if failures else 0)

@@ -798,6 +798,29 @@ try:
           and [o[0] for o in _tbmod.opties_hier("schermen", dict((o[0], o[3]) for o in _tbmod.OPTIES)["schermen"])]
           == ["hoofd"],
           "taskbar on Plasma: left is a place there, a bar on every screen is not")
+    # On Plasma the page must not claim a style it does not know: the shell's own file (here: Floating) is not
+    # Plasma's bar, and bugos-panel may report no style (an old Plasma, no panel, a timeout).
+    _tbpad.parent.mkdir(parents=True, exist_ok=True)
+    _tbpad.write_text(json.dumps({"stijl": "zwevend"}), encoding="utf-8")
+    _oud_stand = _tbmod.taakbalk_stand
+    _tbmod.taakbalk_stand = lambda: {}
+    try:
+        _vpl = mod.Instellingen("taakbalk")
+        _ui_pl = _vpl.paginas["taakbalk"]
+        _ui_pl.zorg_gebouwd()
+        _klaar_werk()
+        _geen = not any(pl.isChecked() for pl in _ui_pl.stijlen.values())
+        _ui_pl.toon_stand({"stijl": "vast"})
+        _vast = _ui_pl.stijlen["vast"].isChecked()
+        _ui_pl.toon_stand({})
+        klopt(_geen and _vast and not any(pl.isChecked() for pl in _ui_pl.stijlen.values()),
+              "taskbar on Plasma: no style picture is checked until bugos-panel reports one, and none again when it "
+              f"reports none ({_geen}, {_vast})")
+        _vpl.close()
+    finally:
+        _tbmod.taakbalk_stand = _oud_stand
+        _tbpad.unlink(missing_ok=True)
+        _klaar_werk()
     os.environ["BUGOS_SCHIL"] = "1"
     _klaar_werk()   # (the page read its state when it opened; let that finish first)
     _ui_tb.stijlen["zwevend"].click()

@@ -1,7 +1,11 @@
 // De taakbalk van één scherm: Start en de takenlijst (links of in het midden), en rechts het systeemvak (alleen op het
-// hoofdscherm), één knop met de icoontjes van internet, geluid en batterij (het snelmenu, zoals in Windows 11), de klok,
-// and the bell. Rechtermuisknop: op Start de snelle lijst (Win+X), op een lege
-// plek Taakbeheer en Bureaublad tonen.
+// hoofdscherm), één knop met de icoontjes van internet, geluid en batterij (het snelmenu, zoals in Windows 11) and the
+// clock. The clock opens the notifications above the calendar (Windows 11) and carries the number of new ones; there
+// is no separate bell. Rechtermuisknop: op Start de snelle lijst (Win+X), op een lege plek Taakbeheer en Bureaublad
+// tonen. A left click on an empty part of the bar closes an open menu, as in Windows 11.
+//
+// Sizes (the design of December 2026, for a bar h high, 56 on Normal): Start (h-12)x(h-12) = 44 with a 30 px ladybug;
+// app buttons 46 x (h-6) = 50 (Takenlijst.qml); the quick menu and the clock h-16 = 40 high; all with radius 11.
 //
 // Every choice of Settings > Appearance > Taskbar (root.taakbalkStijl, ~/.config/bugos/taakbalkstijl) changes the bar
 // at once:
@@ -49,12 +53,14 @@ LaagVenster {
     readonly property int schaduwRuimte: vast ? 0 : Math.round((boven ? 16 : 8) * r.schaal)
     // Where the bar is in the window (before it slides away).
     readonly property int balkY: boven ? marge : schaduwRuimte
-    readonly property int straal: vast ? 0 : Math.round(balkHoogte / 3)         // 16 on a normal bar (the design)
+    readonly property int straal: vast ? 0 : Math.round(balkHoogte * 2 / 7)     // 16 on a normal bar (the design)
     readonly property int dockRand: 6                                          // room inside a dock around the buttons
 
-    // Maten die met de grootte van de taakbalk meegaan.
-    readonly property int knopMaat: balkHoogte - 8
-    readonly property int icoon: Math.round(knopMaat * 0.6)      // 24 px bij een gewone taakbalk (Windows 11)
+    // Maten die met de grootte van de taakbalk meegaan (on a normal bar of 56 px).
+    readonly property int knopMaat: balkHoogte - 16                     // 40: quick menu, clock, tray, search button
+    readonly property int startMaat: balkHoogte - 12                    // 44: Start
+    readonly property int logo: Math.round(startMaat * 30 / 44)        // 30: the ladybug on Start
+    readonly property int taakHoogte: balkHoogte - 6                    // 50: an app button (46 wide)
     readonly property bool midden: stijl.uitlijning === "midden"
     readonly property var status: r.trayStatus
     // Aanwijzen en 'open': een zacht grijs vlakje over de taakbalk heen (zoals Windows 11), geen harde kleur.
@@ -71,7 +77,13 @@ LaagVenster {
                            : Qt.rgba(246 / 255, 245 / 255, 245 / 255, glas ? 0.85 : 1))
                : (r.donker ? Qt.rgba(20 / 255, 21 / 255, 26 / 255, glas ? 0.72 : 1)
                            : Qt.rgba(1, 1, 1, glas ? 0.72 : 1))
-    readonly property color randKleur: !vast && r.donker && !r.zwart ? Qt.rgba(1, 1, 1, 0.10) : r.o.rand
+    // The line along the bar: on dark a faint white line (the design: 0.15 for a fixed bar, 0.10 around a floating
+    // one), on light and with true black the theme's line.
+    readonly property color randKleur: r.donker && !r.zwart ? Qt.rgba(1, 1, 1, vast ? 0.15 : 0.10) : r.o.rand
+    // The state under an app (Takenlijst.qml): the pill of the app in front is a lighter red on dark (the design's
+    // #FF6B78; o.accent there is #EA3B4B), the dot of an open app the second text colour (#A3A8B4).
+    readonly property color actiefKleur: r.donker ? "#FF6B78" : r.o.accent
+    readonly property color openKleur: r.donker ? r.o.tekst2 : "#8A8F9A"
 
     // The bar's pieces (window coordinates, before sliding away): one for a fixed or floating bar, two for a dock
     // (the apps, and the quick menu and clock in the corner).
@@ -233,20 +245,28 @@ LaagVenster {
                     }
                     // A fixed bar: one line on the side of the screen, like Windows 11.
                     Rectangle {
+                        objectName: "balkLijn"
                         visible: paneel.vast
                         width: parent.width
                         height: 1
                         y: paneel.boven ? parent.height - 1 : 0
-                        color: paneel.r.o.rand
+                        color: paneel.randKleur
                     }
                 }
             }
 
-            // Rechtermuisknop op een lege plek van de taakbalk.
+            // Rechtermuisknop op een lege plek van de taakbalk. Left: close what is open (Start, a menu), like Windows 11:
+            // the click goes to the bar, not to the catch layer (vangnet) that closes menus elsewhere.
             MouseArea {
+                objectName: "leegVlak"
                 anchors.fill: parent
-                acceptedButtons: Qt.RightButton
-                onClicked: mouse => paneel.r.paneelMenu(paneel.screen, mouse.x)
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onClicked: mouse => {
+                    if (mouse.button === Qt.RightButton)
+                        paneel.r.paneelMenu(paneel.screen, mouse.x)
+                    else if (paneel.r.open !== "")
+                        paneel.r.sluitAlles()
+                }
             }
 
             // ------------------------------------------------------------------------- Start en de takenlijst
@@ -256,8 +276,16 @@ LaagVenster {
                 // In het midden van het scherm (Windows 11), maar nooit over de knoppen rechts heen. On the left: just inside
                 // the bar (a floating bar or a dock starts a margin from the edge).
                 readonly property int begin: paneel.vast ? 8 : paneel.marge + (paneel.dock ? paneel.dockRand : 8)
-                x: paneel.midden ? Math.max(begin, Math.min(Math.round((paneel.width - width) / 2),
-                                                            rechts.x - width - (paneel.dock ? 2 * paneel.dockRand + 8 : 8)))
+                // Where it must end: before the buttons on the right.
+                readonly property int eind: rechts.x - (paneel.dock ? 2 * paneel.dockRand + 8 : 8)
+                // Start and the search in front of the apps; the apps get the rest of the room (Takenlijst maxWidth:
+                // narrower buttons first, then "more apps").
+                readonly property int voorTaken: startKnop.width + spacing
+                    + (zoekVak.visible ? zoekVak.width + spacing : 0) + (zoekKnop.visible ? zoekKnop.width + spacing : 0)
+                readonly property int takenRuimte: Math.max(0, eind - begin - voorTaken)
+                // Centred on the screen (exactly, like the design's equal side columns); only pushed left when it would
+                // run into the buttons on the right.
+                x: paneel.midden ? Math.max(begin, Math.min(Math.round((paneel.width - width) / 2), eind - width))
                                  : begin
                 y: paneel.balkY + Math.round((paneel.balkHoogte - height) / 2)
                 spacing: 4
@@ -271,13 +299,13 @@ LaagVenster {
                     o: paneel.r.o
                     zweef: paneel.zweefKleur
                     vol: paneel.actiefVlak
-                    maat: paneel.knopMaat
+                    maat: paneel.startMaat
                     uitleg: "Start"
                     onAanwijzen: aan => paneel.wijsAan(startKnop, aan)
                     onGeklikt: paneel.r.toon("start", paneel.screen)
                     Image {
                         anchors.centerIn: parent
-                        width: paneel.icoon
+                        width: paneel.logo
                         height: width
                         sourceSize.width: width * 2
                         sourceSize.height: height * 2
@@ -298,7 +326,7 @@ LaagVenster {
                     visible: paneel.stijl.zoeken === "vak"
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.round(150 * paneel.r.schaal)
-                    height: Math.min(paneel.knopMaat, Math.round(36 * paneel.r.schaal))
+                    height: Math.min(paneel.knopMaat, Math.round(36 * paneel.r.schaal))   // 36 (the design)
                     radius: height / 2
                     readonly property color tint: paneel.r.donker ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.05)
                     color: zoekMuis.containsMouse ? paneel.zweefKleur : tint
@@ -357,14 +385,17 @@ LaagVenster {
                 Loader {
                     id: takenlijst
                     objectName: "takenlijst"
-                    height: paneel.knopMaat
+                    height: paneel.taakHoogte
                     source: "Takenlijst.qml"
                     onLoaded: {
-                        item.knopMaat = Qt.binding(() => paneel.knopMaat)
+                        item.knopMaat = Qt.binding(() => paneel.taakHoogte)
+                        item.maxWidth = Qt.binding(() => links.takenRuimte)
                         item.launchers = Qt.binding(() => paneel.r.zichtbareLaunchers)
                         item.zweefKleur = Qt.binding(() => paneel.zweefKleur)
                         item.actiefVlak = Qt.binding(() => paneel.actiefVlak)
-                        item.actiefKleur = Qt.binding(() => paneel.r.o.accent)
+                        item.actiefKleur = Qt.binding(() => paneel.actiefKleur)
+                        item.openKleur = Qt.binding(() => paneel.openKleur)
+                        item.focusKleur = Qt.binding(() => paneel.r.o.accent)
                         item.tekstKleur = Qt.binding(() => paneel.r.o.tekst)
                         // Names next to the icons, and one button per window (Settings > Taskbar).
                         item.namen = Qt.binding(() => paneel.stijl.namen === "met")
@@ -402,7 +433,7 @@ LaagVenster {
                 x: paneel.width - width - (paneel.vast ? 0 : paneel.marge + (paneel.dock ? paneel.dockRand : 4))
                 y: paneel.balkY
                 height: paneel.balkHoogte
-                spacing: 2
+                spacing: 4
 
                 // Het systeemvak: de pictogrammen van apps (Steam, Discord, ...). Alleen op het hoofdscherm.
                 Row {
@@ -429,12 +460,16 @@ LaagVenster {
                             vol: paneel.actiefVlak
                             maat: paneel.knopMaat
                             breedte: Math.round(paneel.knopMaat * 0.75)
+                            straal: 8
                             // Aanwijzen: de naam van de app en wat hij te zeggen heeft (de tooltip van de app).
                             onAanwijzen: aan => paneel.wijsAan(vakKnop, aan)
                             // Links klikken (of Enter): de app openen; wil hij alleen een menu, dan dat menu. De MouseArea
                             // van PaneelKnop ligt bovenop en vangt de linkerknop: daarom hier, niet in de MouseArea eronder
                             // (anders deed links klikken niets, gevonden 2026-12-07).
+                            // An open Start or menu closes first, as for the apps on the taskbar (the click goes to the
+                            // bar, not to the catch layer).
                             onGeklikt: {
+                                paneel.r.sluitAlles()
                                 const x = paneel.plekVan(vakKnop, 0)
                                 const y = paneel.vakY()
                                 if (!systeemvak.activeer(vakKnop.index, x, y))
@@ -457,6 +492,7 @@ LaagVenster {
                                 acceptedButtons: Qt.RightButton | Qt.MiddleButton
                                 onClicked: mouse => {
                                     vakKnop.aanwijzen(false)
+                                    paneel.r.sluitAlles()
                                     const x = paneel.plekVan(vakKnop, 0)
                                     const y = paneel.vakY()
                                     if (mouse.button === Qt.MiddleButton)
@@ -481,7 +517,7 @@ LaagVenster {
                     zweef: paneel.zweefKleur
                     vol: paneel.actiefVlak
                     maat: paneel.knopMaat
-                    breedte: icoontjes.implicitWidth + 20
+                    breedte: icoontjes.implicitWidth + 24   // 12 px on each side (the design)
                     // Aanwijzen: hoe het ervoor staat, in woorden, elk op een eigen regel (Internet via wifi, Volume 60%).
                     uitleg: statusTekst !== "" ? statusTekst.split(", ").map(d => d.charAt(0).toUpperCase() + d.slice(1)).join("\n")
                                                : paneel.r.tr("Snelmenu", "Quick menu")
@@ -539,9 +575,12 @@ LaagVenster {
                             Image {
                                 required property string modelData
                                 // 16 px, asked at exactly that size: the icon theme's 16 px drawings, with crisp 1 px lines
-                                // (Qt Quick multiplies sourceSize by the screen's scale, so at 200 % it asks 32).
-                                width: 16; height: 16
-                                sourceSize.width: 16; sourceSize.height: 16
+                                // (Qt Quick multiplies sourceSize by the screen's scale, so at 200 % it asks 32). The
+                                // battery is 18 (the design).
+                                readonly property int maat: modelData.indexOf("battery") === 0 ? 18 : 16
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: maat; height: maat
+                                sourceSize.width: maat; sourceSize.height: maat
                                 // Line icons in the taskbar's text colour (light on dark; Pictogram in main.cpp).
                                 source: "image://icon/" + modelData + "?kleur=" + String(paneel.r.o.tekst).slice(-6)
                             }
@@ -549,17 +588,23 @@ LaagVenster {
                     }
                 }
 
+                // The clock: the time (medium weight) over a short date in grey ("wo 9 dec.", "Wed 9 Dec"), like the
+                // design. A click opens the notifications above the calendar (Windows 11); the number of new ones is a
+                // red badge next to the time, Do not disturb a struck-through bell.
                 PaneelKnop {
                     id: klok
                     objectName: "klok"
                     anchors.verticalCenter: parent.verticalCenter
+                    readonly property int nieuw: meldingen.ongelezen
+                    readonly property bool stil: paneel.r.snelStatus.niet_storen === true
                     naam: tijd.text + (datum.visible ? " " + datum.text : "")
+                          + (nieuw > 0 ? ", " + paneel.r.tr(nieuw + " nieuwe meldingen", nieuw + " new notifications") : "")
                     actief: paneel.r.open === "kalender" && paneel.r.zelfdeScherm(paneel.r.menuScherm, paneel.screen)
                     o: paneel.r.o
                     zweef: paneel.zweefKleur
                     vol: paneel.actiefVlak
                     maat: paneel.knopMaat
-                    breedte: Math.max(tijd.implicitWidth, datum.visible ? datum.implicitWidth : 0) + 20
+                    breedte: klokInhoud.implicitWidth + 20
                     // Aanwijzen: de hele datum, in woorden (maandag 7 december 2026), zoals Windows.
                     uitleg: klok.nu.toLocaleDateString(Qt.locale(), "dddd d MMMM yyyy")
                     onAanwijzen: aan => paneel.wijsAan(klok, aan)
@@ -569,54 +614,50 @@ LaagVenster {
                     // Settings > Taskbar > Clock: time and date (two lines), time only, or with seconds. The tooltip with the
                     // whole date stays in every mode.
                     readonly property string stand: paneel.stijl.klok
-                    Column {
-                        anchors.centerIn: parent
-                        spacing: 1
-                        Text { id: tijd; objectName: "klokTijd"; anchors.right: parent.right; text: Qt.formatTime(klok.nu, klok.stand === "seconden" ? "HH:mm:ss" : "HH:mm"); color: paneel.r.o.tekst; font.pixelSize: Math.round(12 * paneel.r.schaal) }
-                        Text { id: datum; objectName: "klokDatum"; visible: klok.stand !== "tijd"; anchors.right: parent.right; text: Qt.formatDate(klok.nu, "dd-MM-yyyy"); color: paneel.r.o.tekst; font.pixelSize: Math.round(12 * paneel.r.schaal) }
+                    // "wo 9 dec." in Dutch (CLDR's abbreviated month has a full stop, Qt leaves it off), "Wed 9 Dec" in
+                    // English.
+                    function korteDatum(d) {
+                        const l = Qt.locale()
+                        let maand = l.monthName(d.getMonth(), Locale.ShortFormat)
+                        if (l.name.indexOf("nl") === 0 && maand !== l.monthName(d.getMonth(), Locale.LongFormat)
+                                && !maand.endsWith("."))
+                            maand += "."
+                        return l.dayName(d.getDay(), Locale.ShortFormat) + " " + d.getDate() + " " + maand
                     }
-                }
-
-                // De bel: het meldingencentrum (alleen op het hoofdscherm), met het aantal nieuwe meldingen.
-                PaneelKnop {
-                    id: belKnop
-                    objectName: "belKnop"
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: paneel.hoofd
-                    naam: meldingen.ongelezen > 0
-                          ? paneel.r.tr(meldingen.ongelezen + " nieuwe meldingen", meldingen.ongelezen + " new notifications")
-                          : paneel.r.tr("Meldingen", "Notifications")
-                    actief: paneel.r.open === "meldingen"
-                    o: paneel.r.o
-                    zweef: paneel.zweefKleur
-                    vol: paneel.actiefVlak
-                    maat: paneel.knopMaat
-                    breedte: Math.round(paneel.knopMaat * 0.9)
-                    uitleg: naam
-                    onAanwijzen: aan => paneel.wijsAan(belKnop, aan)
-                    onGeklikt: paneel.r.toon("meldingen", paneel.screen)
-                    // The bell of the icon theme, in the text colour, like the other tray icons. Do not disturb: struck through.
-                    Image {
-                        id: belIcoon
-                        objectName: "belIcoon"
+                    Row {
+                        id: klokInhoud
                         anchors.centerIn: parent
-                        width: 16; height: 16
-                        sourceSize.width: 16; sourceSize.height: 16
-                        source: "image://icon/" + (paneel.r.snelStatus.niet_storen === true ? "notifications-disabled" : "notifications")
-                                + "?kleur=" + String(paneel.r.o.tekst).slice(-6)
-                    }
-                    Rectangle {
-                        visible: meldingen.ongelezen > 0
-                        anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 3
-                        width: Math.max(16, teller.implicitWidth + 8); height: 16; radius: 8
-                        color: paneel.r.o.accent
-                        Text { id: teller; anchors.centerIn: parent; text: meldingen.ongelezen > 9 ? "9+" : meldingen.ongelezen; color: "white"; font.pixelSize: 10; font.bold: true }
+                        spacing: 8
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2   // line height about 1.3 at 12 px
+                            Text { id: tijd; objectName: "klokTijd"; anchors.right: parent.right; text: Qt.formatTime(klok.nu, klok.stand === "seconden" ? "HH:mm:ss" : "HH:mm"); color: paneel.r.o.tekst; font.pixelSize: Math.round(12 * paneel.r.schaal); font.weight: Font.Medium }
+                            Text { id: datum; objectName: "klokDatum"; visible: klok.stand !== "tijd"; anchors.right: parent.right; text: klok.korteDatum(klok.nu); color: paneel.r.o.tekst2; font.pixelSize: Math.round(12 * paneel.r.schaal) }
+                        }
+                        // New notifications: their number on a small red badge.
+                        Rectangle {
+                            objectName: "klokTeller"
+                            visible: klok.nieuw > 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.max(18, teller.implicitWidth + 10); height: 18; radius: 9
+                            color: paneel.r.o.accent
+                            Text { id: teller; anchors.centerIn: parent; text: klok.nieuw > 9 ? "9+" : klok.nieuw; color: "white"; font.pixelSize: 10; font.bold: true }
+                        }
+                        // Do not disturb: the struck-through bell, in grey.
+                        Image {
+                            objectName: "klokStil"
+                            visible: klok.stil && klok.nieuw === 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 16; height: 16
+                            sourceSize.width: 16; sourceSize.height: 16
+                            source: visible ? "image://icon/notifications-disabled?kleur=" + String(paneel.r.o.tekst2).slice(-6) : ""
+                        }
                     }
                 }
 
                 // No 'Show desktop' strip at the far right any more (2026-12): it looked like a button that did nothing, and
                 // with true black the desktop it showed was just black. Win+D and right-click > Show desktop still do it.
-                // A little room after the bell, so it does not touch the edge of the screen (a floating bar or a dock
+                // A little room after the clock, so it does not touch the edge of the screen (a floating bar or a dock
                 // already keeps its own margin).
                 Item { width: paneel.vast ? 6 : 0; height: parent.height }
             }
