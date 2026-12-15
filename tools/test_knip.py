@@ -109,21 +109,22 @@ def nep_foto(factor: float = 2.0) -> QImage:
 uitkomst: list = []
 
 
-def vang(beeld, actie="done", pad=None) -> None:
-    uitkomst.append((beeld, actie, pad))
+def capture(image, action="done", path=None) -> None:
+    uitkomst.append((image, action, path))
 
 
-def sleep_(laag, van: tuple[int, int], naar: tuple[int, int], stappen: int = 4) -> None:
-    """Drag with the left button on a Laag from van to naar (screen pixels of that Laag)."""
-    QTest.mousePress(laag, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(*van))
-    for i in range(1, stappen + 1):
-        QTest.mouseMove(laag, QPoint(van[0] + (naar[0] - van[0]) * i // stappen, van[1] + (naar[1] - van[1]) * i // stappen))
+def drag(layer, start: tuple[int, int], end: tuple[int, int], steps: int = 4) -> None:
+    """Drag with the left button on a Laag from start to end (screen pixels of that Laag)."""
+    QTest.mousePress(layer, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(*start))
+    for i in range(1, steps + 1):
+        QTest.mouseMove(layer, QPoint(start[0] + (end[0] - start[0]) * i // steps,
+                                      start[1] + (end[1] - start[1]) * i // steps))
         wacht(5)
-    QTest.mouseRelease(laag, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(*naar))
+    QTest.mouseRelease(layer, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(*end))
     wacht(20)
 
 
-kp = knip.Knipper(nep_foto(), vang)
+kp = knip.Knipper(nep_foto(), capture)
 kp.toon()
 wacht(100)
 laag = kp.lagen[0]
@@ -141,7 +142,7 @@ if FOTO:
     laag.grab().save(f"{FOTO}/knip-slepen.png")
 QTest.mouseRelease(laag, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(200, 150))
 wacht(50)
-_bar = laag.werkbalk
+_bar = laag.toolbar
 klopt(not uitkomst and kp.lagen and laag.isVisible() and kp.sel == QRectF(100, 100, 100, 50) and kp.sel_laag is laag,
       f"after letting go the frozen screen stays, with the selection ({kp.sel}); nothing is copied or saved yet")
 klopt(_bar is not None and _bar.isVisible() and not QRectF(_bar.geometry()).intersects(kp.sel)
@@ -153,19 +154,19 @@ _tools = list(_bar.gereedschap) if _bar else []
 klopt(_tools == ["pen", "markeer", "rechthoek", "ellips", "pijl"] and len(_bar.kleur_knoppen) == 4
       and kp.gereedschap is None and not _bar.knop_ongedaan.isEnabled(),
       f"the toolbar: pen, highlighter, rectangle, circle, arrow, four colours; no tool chosen yet ({_tools})")
-_tips = [k.toolTip() for k in list(_bar.gereedschap.values()) + [_bar.knop_ongedaan, _bar.knop_opslaan,
-                                                                 _bar.knop_stop, _bar.knop_kopieer]]
+_tips = [k.toolTip() for k in list(_bar.gereedschap.values()) + [_bar.knop_ongedaan, _bar.save_button,
+                                                                 _bar.stop_button, _bar.copy_button]]
 klopt(all("(" in tip and ")" in tip for tip in _tips), f"every toolbar button names its key in its tooltip ({_tips})")
 _r = kp.resultaat()
 klopt((_r.width(), _r.height()) == (200, 100) and QColor(_r.pixel(100, 50)).name() == "#de2f3e",
       f"the snip of (100,100)-(200,150) at 200 %: 200x100 photo pixels, exactly the red block "
       f"({(_r.width(), _r.height())})")
 # Before anything is drawn: move it (drag inside) and resize it (a handle).
-sleep_(laag, (150, 125), (170, 135))
+drag(laag, (150, 125), (170, 135))
 klopt(kp.sel == QRectF(120, 110, 100, 50), f"dragging inside the selection (no tool) moves it ({kp.sel})")
-sleep_(laag, (220, 160), (240, 170))
+drag(laag, (220, 160), (240, 170))
 klopt(kp.sel == QRectF(120, 110, 120, 60), f"dragging the bottom-right handle resizes it ({kp.sel})")
-sleep_(laag, (120, 110), (100, 100))
+drag(laag, (120, 110), (100, 100))
 klopt(kp.sel == QRectF(100, 100, 140, 70), f"... and the top-left one too ({kp.sel})")
 QTest.keyClick(laag, Qt.Key.Key_Return)
 wacht(30)
@@ -174,37 +175,37 @@ klopt(len(uitkomst) == 1 and uitkomst[0][1] == "done" and uitkomst[0][0].size().
 
 # A new drag outside replaces the selection (nothing drawn yet); a click outside keeps it.
 uitkomst.clear()
-kp = knip.Knipper(nep_foto(), vang)
+kp = knip.Knipper(nep_foto(), capture)
 kp.toon()
 wacht(50)
 laag = kp.lagen[0]
-sleep_(laag, (50, 50), (150, 120))
+drag(laag, (50, 50), (150, 120))
 QTest.mouseClick(laag, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(300, 300))
 wacht(20)
 klopt(not uitkomst and kp.sel == QRectF(50, 50, 100, 70), "a click outside the selection keeps it")
-sleep_(laag, (200, 200), (260, 240))
-klopt(kp.sel == QRectF(200, 200, 60, 40) and laag.werkbalk.isVisible(), f"dragging outside chooses anew ({kp.sel})")
+drag(laag, (200, 200), (260, 240))
+klopt(kp.sel == QRectF(200, 200, 60, 40) and laag.toolbar.isVisible(), f"dragging outside chooses anew ({kp.sel})")
 QTest.mouseClick(laag, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, QPoint(10, 10))
 wacht(20)
-klopt(kp.sel is None and not laag.werkbalk.isVisible() and laag.balk.isVisible() and kp.lagen,
+klopt(kp.sel is None and not laag.toolbar.isVisible() and laag.balk.isVisible() and kp.lagen,
       "right-click before drawing: choose again (the mode bar is back)")
 QTest.mouseClick(kp.lagen[0], Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(50, 50))
 wacht(30)
-klopt(not uitkomst and kp.lagen and kp.sel is None, "een klik zonder slepen knipt niets (het scherm blijft bevroren)")
+klopt(not uitkomst and kp.lagen and kp.sel is None, "a click without dragging snips nothing (the screen stays frozen)")
 kp.balk().knoppen["scherm"].click()
 klopt(kp.modus == "scherm" and "Klik op een scherm" in kp.balk().uitleg.text(), "'Een scherm': de uitleg zegt 'klik op een scherm'")
 QTest.mouseClick(kp.lagen[0], Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(300, 300))
 wacht(30)
-_wb = kp.lagen[0].werkbalk
+_wb = kp.lagen[0].toolbar
 klopt(not uitkomst and kp.sel == QRectF(kp.lagen[0].rect()) and _wb is not None and _wb.isVisible()
       and QRectF(kp.lagen[0].rect()).contains(QRectF(_wb.geometry())),
       "'One screen': a click selects that whole screen, with the toolbar inside it (there is no room outside)")
-kp.klaar_knop()
+kp.finish()
 klopt(len(uitkomst) == 1 and uitkomst[0][0].size().toTuple() == (g.width() * 2, g.height() * 2),
-      "'Een scherm': ... and Copy gives that whole screen")
+      "'One screen': ... and Copy gives that whole screen")
 
 uitkomst.clear()
-kp = knip.Knipper(nep_foto(), vang)
+kp = knip.Knipper(nep_foto(), capture)
 kp.toon()
 wacht(50)
 kp.balk().knoppen["alles"].click()
@@ -212,12 +213,12 @@ klopt(len(uitkomst) == 1 and uitkomst[0][1] == "done" and uitkomst[0][0].size().
       and not kp.lagen, "'Everything' finishes at once (no drawing stage)")
 
 uitkomst.clear()
-kp = knip.Knipper(nep_foto(), vang)
+kp = knip.Knipper(nep_foto(), capture)
 kp.toon()
 wacht(50)
 QTest.keyClick(kp.lagen[0], Qt.Key.Key_Escape)
 wacht(30)
-klopt(uitkomst == [(None, "done", None)] and not kp.lagen, "Esc stopt: geen knipsel, het bevroren scherm is weg")
+klopt(uitkomst == [(None, "done", None)] and not kp.lagen, "Esc stops: no snip, the frozen screen is gone")
 
 # ------------------------------------------------------------------------------------------- the toolbar's place
 _pos = kn.toolbar_position
@@ -234,12 +235,12 @@ klopt(_pos((0, 0, 1280, 720), (200, 40), (1280, 720), gap=10, margin=8) == (1070
 klopt(_pos((10, 10, 40, 30), (500, 40), (1280, 720), gap=10, margin=8) == (8, 50),
       "toolbar_position: a bar wider than a selection at the left edge stays on screen")
 uitkomst.clear()
-kp = knip.Knipper(nep_foto(), vang)
+kp = knip.Knipper(nep_foto(), capture)
 kp.toon()
 wacht(50)
 laag = kp.lagen[0]
-sleep_(laag, (g.width() - 120, g.height() - 70), (g.width() - 20, g.height() - 10))
-_wb = laag.werkbalk
+drag(laag, (g.width() - 120, g.height() - 70), (g.width() - 20, g.height() - 10))
+_wb = laag.toolbar
 klopt(_wb.isVisible() and QRectF(laag.rect()).contains(QRectF(_wb.geometry()))
       and not QRectF(_wb.geometry()).intersects(kp.sel) and _wb.geometry().bottom() < kp.sel.top(),
       f"on the frozen screen near the bottom-right corner the toolbar flips above the selection and stays on "
@@ -250,15 +251,15 @@ kp.stop()
 
 # ------------------------------------------------------------------------------------- drawing on the frozen screen
 uitkomst.clear()
-kp = knip.Knipper(nep_foto(), vang)      # 200 %: the photo has twice the pixels of the screen
+kp = knip.Knipper(nep_foto(), capture)      # 200 %: the photo has twice the pixels of the screen
 kp.toon()
 wacht(50)
 laag = kp.lagen[0]
-sleep_(laag, (100, 100), (300, 250))      # photo (200,200)-(600,500): a snip of 400x300
+drag(laag, (100, 100), (300, 250))      # photo (200,200)-(600,500): a snip of 400x300
 QTest.keyClick(laag, Qt.Key.Key_C)        # C: the circle
-klopt(kp.gereedschap == "ellips" and laag.werkbalk.gereedschap["ellips"].isChecked(), "C chooses the circle")
-laag.werkbalk.kleur_knoppen[1].click()    # black
-sleep_(laag, (120, 120), (220, 200))      # photo (240,240)-(440,400): in the snip (40,40)-(240,200)
+klopt(kp.gereedschap == "ellips" and laag.toolbar.gereedschap["ellips"].isChecked(), "C chooses the circle")
+laag.toolbar.kleur_knoppen[1].click()    # black
+drag(laag, (120, 120), (220, 200))      # photo (240,240)-(440,400): in the snip (40,40)-(240,200)
 _ell = kp.lijnen[-1] if kp.lijnen else {}
 klopt(_ell.get("soort") == "ellips" and _ell.get("kleur") == knip.PEN_KLEUREN[1]
       and [p_.toTuple() for p_ in _ell.get("punten", [])] == [(240.0, 240.0), (440.0, 400.0)]
@@ -267,26 +268,26 @@ klopt(_ell.get("soort") == "ellips" and _ell.get("kleur") == knip.PEN_KLEUREN[1]
       f"({_ell.get('punten')}, {_ell.get('dikte')})")
 klopt(kp.handle_at(QPointF(300, 250)) is None and kp.cursor_at(laag, QPointF(10, 10)) == Qt.CursorShape.ArrowCursor,
       "once something is drawn, the selection can no longer be resized")
-laag.werkbalk.gereedschap["pijl"].click()
-sleep_(laag, (150, 230), (280, 230))      # photo (300,460)-(560,460): in the snip (100,260)-(360,260)
-laag.werkbalk.gereedschap["pen"].click()
-sleep_(laag, (250, 180), (350, 180))      # a pen line that goes outside the selection: clipped
+laag.toolbar.gereedschap["pijl"].click()
+drag(laag, (150, 230), (280, 230))      # photo (300,460)-(560,460): in the snip (100,260)-(360,260)
+laag.toolbar.gereedschap["pen"].click()
+drag(laag, (250, 180), (350, 180))      # a pen line that goes outside the selection: clipped
 _r = kp.resultaat()
-_zwart, _rood = knip.PEN_KLEUREN[1].lower(), knip.PEN_KLEUREN[0].lower()
-klopt(_r.size().toTuple() == (400, 300) and QColor(_r.pixel(41, 120)).name() == _zwart
-      and QColor(_r.pixel(140, 120)).name() != _zwart and QColor(_r.pixel(140, 41)).name() == _zwart,
+_black, _red = knip.PEN_KLEUREN[1].lower(), knip.PEN_KLEUREN[0].lower()
+klopt(_r.size().toTuple() == (400, 300) and QColor(_r.pixel(41, 120)).name() == _black
+      and QColor(_r.pixel(140, 120)).name() != _black and QColor(_r.pixel(140, 41)).name() == _black,
       "the result: the ellipse merged in at photo pixels (its left and top edge black, its middle not)")
-klopt(QColor(_r.pixel(200, 260)).name() == _rood and QColor(_r.pixel(350, 256)).name() == _rood
-      and QColor(_r.pixel(200, 250)).name() != _rood,
+klopt(QColor(_r.pixel(200, 260)).name() == _red and QColor(_r.pixel(350, 256)).name() == _red
+      and QColor(_r.pixel(200, 250)).name() != _red,
       "the result: the red arrow along y=260, with a head at its end")
 if FOTO:
     laag.grab().save(f"{FOTO}/knip-tekenen.png")
-_scherm = laag.grab().toImage()
-_buiten = QColor(_scherm.pixel(int(330 * _scherm.devicePixelRatio()), int(180 * _scherm.devicePixelRatio())))
-klopt(len(kp.lijnen) == 3 and not (_buiten.red() > 150 and _buiten.green() < 80),
-      f"drawing is clipped to the selection on the frozen screen ({_buiten.name()})")
+_screen_img = laag.grab().toImage()
+_outside = QColor(_screen_img.pixel(int(330 * _screen_img.devicePixelRatio()), int(180 * _screen_img.devicePixelRatio())))
+klopt(len(kp.lijnen) == 3 and not (_outside.red() > 150 and _outside.green() < 80),
+      f"drawing is clipped to the selection on the frozen screen ({_outside.name()})")
 QTest.keyClick(laag, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
-klopt(len(kp.lijnen) == 2 and laag.werkbalk.knop_opnieuw.isEnabled(), "Ctrl+Z takes the last stroke away")
+klopt(len(kp.lijnen) == 2 and laag.toolbar.knop_opnieuw.isEnabled(), "Ctrl+Z takes the last stroke away")
 QTest.keyClick(laag, Qt.Key.Key_Y, Qt.KeyboardModifier.ControlModifier)
 klopt(len(kp.lijnen) == 3, "Ctrl+Y puts it back")
 _n = len(kp.lijnen)
@@ -295,25 +296,133 @@ wacht(30)
 klopt(len(uitkomst) == 1 and uitkomst[0][1] == "done" and len(kp.lijnen) == _n,
       "a double-click inside finishes (without leaving a dot from its first click)")
 
-# Save as… (Ctrl+S): the frozen screen steps aside for the file chooser; cancelled, it is back as it was.
-import types  # noqa: E402
-
-_gekozen = [""]
-_kiezer_vragen: list = []
-sys.modules["bugos_kiezer"] = types.SimpleNamespace(
-    bewaar_als=lambda *a, **k: _kiezer_vragen.append(a) or _gekozen[0])
+# Dots clicked on purpose stay when a double-click finishes later: only the double-click's own dot goes.
 uitkomst.clear()
-kp = knip.Knipper(nep_foto(), vang)
+kp = knip.Knipper(nep_foto(), capture)
 kp.toon()
 wacht(50)
 laag = kp.lagen[0]
-sleep_(laag, (100, 100), (200, 150))
+drag(laag, (100, 100), (400, 300))
+kp.kies_gereedschap("pen")
+for _x, _y in ((150, 250), (250, 200)):
+    QTest.mouseClick(laag, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(_x, _y))
+    wacht(QApplication.doubleClickInterval() + 200)
+_n = len(kp.lijnen)
+QTest.mouseDClick(laag, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(350, 250))
+wacht(30)
+_r = uitkomst[0][0] if uitkomst else QImage()
+klopt(_n == 2 and len(kp.lijnen) == 2 and uitkomst and uitkomst[0][1] == "done"
+      and QColor(_r.pixel(100, 300)).name() == _red and QColor(_r.pixel(300, 200)).name() == _red,
+      f"a double-click keeps the dots you clicked before on purpose ({_n} -> {len(kp.lijnen)}, "
+      f"{QColor(_r.pixel(100, 300)).name()}, {QColor(_r.pixel(300, 200)).name()})")
+
+# Enter after clicking a toolbar button with the mouse finishes; it does not press that button again.
+uitkomst.clear()
+kp = knip.Knipper(nep_foto(), capture)
+kp.toon()
+wacht(50)
+laag = kp.lagen[0]
+drag(laag, (100, 100), (400, 300))
+QTest.mouseClick(laag.toolbar.gereedschap["ellips"], Qt.MouseButton.LeftButton)
+wacht(20)
+_focus_after_click = QApplication.focusWidget()
+drag(laag, (150, 150), (300, 250))
+drag(laag, (160, 160), (290, 240))
+drag(laag, (170, 170), (280, 230))
+QTest.mouseClick(laag.toolbar.knop_ongedaan, Qt.MouseButton.LeftButton)
+wacht(20)
+klopt(kp.gereedschap == "ellips" and len(kp.lijnen) == 2
+      and not isinstance(_focus_after_click, QPushButton) and not isinstance(QApplication.focusWidget(), QPushButton),
+      f"a mouse click on a toolbar button does not take the keyboard focus ({_focus_after_click}, "
+      f"{QApplication.focusWidget()})")
+QTest.keyClick(QApplication.focusWidget() or laag, Qt.Key.Key_Return)
+wacht(30)
+klopt(len(uitkomst) == 1 and uitkomst[0][1] == "done" and len(kp.lijnen) == 2 and not kp.lagen,
+      f"click Circle, draw, click Undo, then Enter: finished, with both circles left ({uitkomst[:1]}, "
+      f"{len(kp.lijnen)})")
+
+# With the keyboard: Tab reaches the toolbar's buttons, Enter presses the one Tab reached, every colour dot shows the
+# focus ring, and a press on the frozen screen takes the keys back (Enter finishes again).
+uitkomst.clear()
+kp = knip.Knipper(nep_foto(), capture)
+kp.toon()
+wacht(50)
+laag = kp.lagen[0]
+drag(laag, (100, 100), (400, 300))
+QTest.keyClick(laag, Qt.Key.Key_Tab)
+wacht(20)
+_pen = laag.toolbar.gereedschap["pen"]
+_tabbed_to_pen = QApplication.focusWidget() is _pen
+QTest.keyClick(_pen, Qt.Key.Key_Return)
+klopt(_tabbed_to_pen and kp.gereedschap == "pen" and not uitkomst,
+      "Tab reaches the first tool; Enter on it chooses it (no finish)")
+_dot = laag.toolbar.kleur_knoppen[2]
+for _i in range(12):
+    if QApplication.focusWidget() is _dot:
+        break
+    QTest.keyClick(QApplication.focusWidget() or laag, Qt.Key.Key_Tab)
+    wacht(10)
+wacht(30)
+_dot_img = _dot.grab().toImage()
+_dpr = _dot_img.devicePixelRatio()
+_corner = QColor(_dot_img.pixel(int(1 * _dpr), int(_dot.height() / 2 * _dpr)))
+_accent = QColor(knip.K["accent"])
+klopt(QApplication.focusWidget() is _dot and _dot.property("ring") is True
+      and abs(_corner.red() - _accent.red()) < 40 and abs(_corner.green() - _accent.green()) < 40,
+      f"a colour dot reached with Tab shows the red focus outline ({_corner.name()})")
+drag(laag, (200, 200), (250, 220))
+QTest.keyClick(QApplication.focusWidget() or laag, Qt.Key.Key_Return)
+wacht(30)
+klopt(len(uitkomst) == 1 and uitkomst[0][1] == "done" and len(kp.lijnen) == 1,
+      "after drawing on the frozen screen, Enter finishes again")
+
+# A selection resized past the screen's edge ends at that edge (not a pixel into the next screen).
+uitkomst.clear()
+kp = knip.Knipper(nep_foto(), capture)
+kp.toon()
+wacht(50)
+laag = kp.lagen[0]
+drag(laag, (g.width() - 300, g.height() - 200), (g.width() - 100, g.height() - 100))
+drag(laag, (g.width() - 100, g.height() - 100), (g.width() + 150, g.height() + 150))
+klopt(kp.sel.right() == laag.width() and kp.sel.bottom() == laag.height()
+      and kp.selection_in_photo(laag, kp.sel)[2:] == (600, 400),
+      f"resizing past the screen's edge stops at the edge ({kp.sel}, {kp.selection_in_photo(laag, kp.sel)})")
+kp.stop()
+
+# A small selection with a tool chosen: dragging inside draws (it does not grab a handle).
+kp = knip.Knipper(nep_foto(), capture)
+kp.toon()
+wacht(50)
+laag = kp.lagen[0]
+drag(laag, (100, 100), (116, 116))
+kp.kies_gereedschap("pen")
+drag(laag, (106, 106), (112, 111))
+klopt(len(kp.lijnen) == 1 and kp.sel == QRectF(100, 100, 16, 16),
+      f"on a 16 px selection, dragging inside with the pen draws ({len(kp.lijnen)}, {kp.sel})")
+drag(laag, (121, 121), (130, 130))
+klopt(len(kp.lijnen) == 1 and kp.sel == QRectF(100, 100, 16, 16),
+      "... and once drawn, the handles no longer resize it")
+kp.stop()
+
+# Save as… (Ctrl+S): the frozen screen steps aside for the file chooser; cancelled, it is back as it was.
+import types  # noqa: E402
+
+_chosen = [""]
+_chooser_calls: list = []
+sys.modules["bugos_kiezer"] = types.SimpleNamespace(
+    bewaar_als=lambda *a, **k: _chooser_calls.append(a) or _chosen[0])
+uitkomst.clear()
+kp = knip.Knipper(nep_foto(), capture)
+kp.toon()
+wacht(50)
+laag = kp.lagen[0]
+drag(laag, (100, 100), (200, 150))
 QTest.keyClick(laag, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
 wacht(30)
-klopt(len(_kiezer_vragen) == 1 and not uitkomst and laag.isVisible() and kp.sel == QRectF(100, 100, 100, 50)
-      and Path(_kiezer_vragen[0][2]).parent == _m,
+klopt(len(_chooser_calls) == 1 and not uitkomst and laag.isVisible() and kp.sel == QRectF(100, 100, 100, 50)
+      and Path(_chooser_calls[0][2]).parent == _m,
       "Save as… cancelled: the frozen screen is back with the selection (the chooser started in Screenshots)")
-_gekozen[0] = str(TMP / "mijn knipsel")
+_chosen[0] = str(TMP / "mijn knipsel")
 kp.opslaan_als()
 wacht(30)
 klopt(len(uitkomst) == 1 and uitkomst[0][1] == "saved" and uitkomst[0][2] == TMP / "mijn knipsel.png"
@@ -483,40 +592,40 @@ bw.close()
 from PySide6.QtCore import QObject, Signal  # noqa: E402
 
 
-class NepMelder(QObject):
+class FakeNotifier(QObject):
     """A fake notification service: records the cards, gives them a number (or 0: no service)."""
 
     action_invoked = Signal(int, str)
     closed = Signal(int, int)
 
-    def __init__(self, nummer: int = 41):
+    def __init__(self, number: int = 41):
         super().__init__()
-        self.nummer = nummer
-        self.kaarten: list[tuple] = []
-        self.dicht: list[int] = []
+        self.number = number
+        self.cards: list[tuple] = []
+        self.closed_ids: list[int] = []
 
     def notify(self, app_name, title, body, hints, actions):
-        self.kaarten.append((app_name, title, body, dict(hints), list(actions)))
-        return self.nummer
+        self.cards.append((app_name, title, body, dict(hints), list(actions)))
+        return self.number
 
     def close(self, note_id):
-        self.dicht.append(note_id)
+        self.closed_ids.append(note_id)
 
 
-_gestopt: list[bool] = []
-app.quit = lambda: _gestopt.append(True)
-_bron = TMP / "bureaublad.png"
-nep_foto(2.0).save(str(_bron))
-os.environ["BUGOS_KNIP_BRON"] = str(_bron)
-_melder = NepMelder()
-knip.ACTIEF["notices"] = knip.Notices(_melder)
+_quits: list[bool] = []
+app.quit = lambda: _quits.append(True)
+_source = TMP / "bureaublad.png"
+nep_foto(2.0).save(str(_source))
+os.environ["BUGOS_KNIP_BRON"] = str(_source)
+_notifier = FakeNotifier()
+knip.ACTIEF["notices"] = knip.Notices(_notifier)
 
 
-def bewerkers() -> list:
+def editors() -> list:
     return [w for w in QApplication.topLevelWidgets() if isinstance(w, knip.Bewerker) and w.isVisible()]
 
 
-def nieuwe_knip() -> knip.Knipper:
+def new_snip() -> knip.Knipper:
     knip.knippen(None)
     wacht(50)
     return knip.ACTIEF["knipper"]
@@ -524,48 +633,48 @@ def nieuwe_knip() -> knip.Knipper:
 
 # Esc after choosing a part: nothing saved, nothing copied, no notification.
 QApplication.clipboard().setText("iets anders")
-_bestanden = set(_m.glob("*.png"))
-kp = nieuwe_knip()
-sleep_(kp.lagen[0], (100, 100), (200, 150))
+_files = set(_m.glob("*.png"))
+kp = new_snip()
+drag(kp.lagen[0], (100, 100), (200, 150))
 QTest.keyClick(kp.lagen[0], Qt.Key.Key_Escape)
 wacht(30)
-klopt(set(_m.glob("*.png")) == _bestanden and QApplication.clipboard().text() == "iets anders"
-      and not _melder.kaarten and not bewerkers() and "knipper" not in knip.ACTIEF,
+klopt(set(_m.glob("*.png")) == _files and QApplication.clipboard().text() == "iets anders"
+      and not _notifier.cards and not editors() and "knipper" not in knip.ACTIEF,
       "Esc after choosing a part: nothing saved, nothing copied, no notification, no editor")
 
 # Done: clipboard, a new file in Screenshots, the notification; no editor.
-_gestopt.clear()
-kp = nieuwe_knip()
-sleep_(kp.lagen[0], (100, 100), (200, 150))
+_quits.clear()
+kp = new_snip()
+drag(kp.lagen[0], (100, 100), (200, 150))
 kp.kies_gereedschap("ellips")
-sleep_(kp.lagen[0], (110, 110), (190, 140))
+drag(kp.lagen[0], (110, 110), (190, 140))
 QTest.keyClick(kp.lagen[0], Qt.Key.Key_Return)
 wacht(50)
-_nieuw = sorted(set(_m.glob("*.png")) - _bestanden)
-_bestand = _nieuw[0] if _nieuw else None
-klopt(len(_nieuw) == 1 and QImage(str(_bestand)).size().toTuple() == (200, 100)
+_new_files = sorted(set(_m.glob("*.png")) - _files)
+_file = _new_files[0] if _new_files else None
+klopt(len(_new_files) == 1 and QImage(str(_file)).size().toTuple() == (200, 100)
       and QApplication.clipboard().image().size().toTuple() == (200, 100),
-      f"Done: on the clipboard and in a new file in Screenshots, with the circle in it ({[p_.name for p_ in _nieuw]}, "
-      f"{QImage(str(_bestand)).size().toTuple() if _bestand else None}, {QApplication.clipboard().image().size().toTuple()})")
-klopt(not bewerkers() and not kp.lagen, "Done opens NO editor (and the frozen screen is gone)")
-_kaart = _melder.kaarten[0] if _melder.kaarten else ("", "", "", {}, [])
-klopt(len(_melder.kaarten) == 1 and _kaart[1] == "Schermafbeelding" and "Klik om te bewerken" in _kaart[2]
-      and _kaart[3].get("image-path") == str(_bestand) and _kaart[3].get("desktop-entry") == "bugos-knip"
-      and _kaart[4][0::2] == ["default", "edit", "folder"] and _kaart[4][3] == "Bewerken" and _kaart[4][5] == "Map openen",
-      f"... and a 'Screenshot' notification: thumbnail, click = edit, buttons Edit and Open folder ({_kaart})")
-_levensduur = knip.lifetime()
-klopt(not _gestopt and _levensduur.cap.isActive() and knip.ACTIEF["notices"].pending == {41: _bestand},
+      f"Done: on the clipboard and in a new file in Screenshots, with the circle in it ({[p_.name for p_ in _new_files]}, "
+      f"{QImage(str(_file)).size().toTuple() if _file else None}, {QApplication.clipboard().image().size().toTuple()})")
+klopt(not editors() and not kp.lagen, "Done opens NO editor (and the frozen screen is gone)")
+_card = _notifier.cards[0] if _notifier.cards else ("", "", "", {}, [])
+klopt(len(_notifier.cards) == 1 and _card[1] == "Schermafbeelding" and "Klik om te bewerken" in _card[2]
+      and _card[3].get("image-path") == str(_file) and _card[3].get("desktop-entry") == "bugos-knip"
+      and _card[4][0::2] == ["default", "edit", "folder"] and _card[4][3] == "Bewerken" and _card[4][5] == "Map openen",
+      f"... and a 'Screenshot' notification: thumbnail, click = edit, buttons Edit and Open folder ({_card})")
+_lifetime = knip.lifetime()
+klopt(not _quits and _lifetime.cap.isActive() and knip.ACTIEF["notices"].pending == {41: _file},
       f"the process stays while its notification can be clicked (at most an hour) "
-      f"({_gestopt}, {_levensduur.cap.isActive()}, {knip.ACTIEF['notices'].pending})")
+      f"({_quits}, {_lifetime.cap.isActive()}, {knip.ACTIEF['notices'].pending})")
 # A card that expired stays in the notification centre of the BugOS shell, where a click still reaches us.
-_melder.closed.emit(41, 1)
+_notifier.closed.emit(41, 1)
 klopt(41 in knip.ACTIEF["notices"].pending, "an expired notification (reason 1) can still be clicked: it stays pending")
-_melder.action_invoked.emit(99, "default")
-klopt(not bewerkers(), "a click on another program's card does nothing here")
-_melder.action_invoked.emit(41, "default")
+_notifier.action_invoked.emit(99, "default")
+klopt(not editors(), "a click on another program's card does nothing here")
+_notifier.action_invoked.emit(41, "default")
 wacht(50)
-_bw = bewerkers()
-klopt(len(_bw) == 1 and _bw[0].pad == _bestand and _bw[0].doek.beeld.size().toTuple() == (200, 100)
+_bw = editors()
+klopt(len(_bw) == 1 and _bw[0].pad == _file and _bw[0].doek.beeld.size().toTuple() == (200, 100)
       and not knip.ACTIEF["notices"].pending,
       f"clicking the notification opens the editor on that file ({_bw[0].pad if _bw else None})")
 _bw = _bw[0] if _bw else knip.Bewerker()
@@ -575,21 +684,21 @@ QTest.mouseMove(_doek, QPoint(int(_v.x() + 90), int(_v.y() + 90)))
 QTest.mouseRelease(_doek, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(int(_v.x() + 90), int(_v.y() + 90)))
 wacht(600)
 _scale = 200 / _v.width()
-klopt(sorted(set(_m.glob("*.png")) - _bestanden) == [_bestand]
-      and QColor(QImage(str(_bestand)).pixel(int(50 * _scale), int(90 * _scale))).name() == knip.PEN_KLEUREN[0].lower(),
+klopt(sorted(set(_m.glob("*.png")) - _files) == [_file]
+      and QColor(QImage(str(_file)).pixel(int(50 * _scale), int(90 * _scale))).name() == knip.PEN_KLEUREN[0].lower(),
       "drawing in that editor saves into the same file (and copies it again)")
 _bw.close()
 wacht(20)
 
 # 'Edit' on the toolbar: the editor right away (for those who want it), no notification.
-_melder.kaarten.clear()
-kp = nieuwe_knip()
-sleep_(kp.lagen[0], (100, 100), (200, 150))
-kp.lagen[0].werkbalk.knop_bewerk.click()
+_notifier.cards.clear()
+kp = new_snip()
+drag(kp.lagen[0], (100, 100), (200, 150))
+kp.lagen[0].toolbar.edit_button.click()
 wacht(50)
-klopt(len(bewerkers()) == 1 and bewerkers()[0].doek.beeld.size().toTuple() == (200, 100) and not _melder.kaarten,
+klopt(len(editors()) == 1 and editors()[0].doek.beeld.size().toTuple() == (200, 100) and not _notifier.cards,
       "'Edit' on the toolbar opens the full editor with the snip (and no notification)")
-_bw = bewerkers()[0]
+_bw = editors()[0]
 
 # 'New' in an open editor: the new snip goes into that editor, as before (no notification).
 _bw.nieuw_knipsel = lambda sec: knip.knippen(_bw)
@@ -597,33 +706,50 @@ _bw.hide()
 knip.knippen(_bw)
 wacht(50)
 kp = knip.ACTIEF["knipper"]
-sleep_(kp.lagen[0], (50, 50), (150, 80))
+drag(kp.lagen[0], (50, 50), (150, 80))
 QTest.keyClick(kp.lagen[0], Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
 wacht(50)
-klopt(_bw.isVisible() and _bw.doek.beeld.size().toTuple() == (200, 60) and not _melder.kaarten,
+klopt(_bw.isVisible() and _bw.doek.beeld.size().toTuple() == (200, 60) and not _notifier.cards,
       "'New' from the editor: the new snip (Ctrl+C) loads into that editor, no notification")
 _bw.close()
 
 # No notification service: no crash, no editor; the snip is still copied and saved.
-knip.ACTIEF["notices"] = knip.Notices(NepMelder(0))
-_aantal = len(list(_m.glob("*.png")))
-kp = nieuwe_knip()
-sleep_(kp.lagen[0], (100, 100), (200, 150))
-kp.klaar_knop()
+knip.ACTIEF["notices"] = knip.Notices(FakeNotifier(0))
+_count = len(list(_m.glob("*.png")))
+kp = new_snip()
+drag(kp.lagen[0], (100, 100), (200, 150))
+kp.finish()
 wacht(30)
-klopt(len(list(_m.glob("*.png"))) == _aantal + 1 and not bewerkers() and not knip.ACTIEF["notices"].pending,
+klopt(len(list(_m.glob("*.png"))) == _count + 1 and not editors() and not knip.ACTIEF["notices"].pending,
       "without a notification service: copied and saved all the same, no editor, nothing pending")
-_zonder_bus = knip.DesktopNotifier()
-klopt(_zonder_bus.notify("x", "y", "z", {}, ["default", "Edit"]) == 0,
+_no_bus = knip.DesktopNotifier()
+klopt(_no_bus.notify("x", "y", "z", {}, ["default", "Edit"]) == 0,
       "DesktopNotifier without a (reachable) notification service: notify gives 0, no crash")
 
 # bugos-knip --bewerk PATH opens the editor on that picture.
-_bw = knip.bewerk(_bestand)
-klopt(_bw is not None and _bw.isVisible() and _bw.pad == _bestand and _bw in knip.BEWERKERS,
+_bw = knip.bewerk(_file)
+klopt(_bw is not None and _bw.isVisible() and _bw.pad == _file and _bw in knip.BEWERKERS,
       "bewerk(PATH) (bugos-knip --bewerk PATH) opens the editor on that file")
-klopt(knip.bewerk(_bestand) is _bw, "... and a second time brings that same editor to the front")
+klopt(knip.bewerk(_file) is _bw, "... and a second time brings that same editor to the front")
 _bw.close()
 klopt(knip.bewerk(TMP / "bestaat-niet.png") is None, "bewerk() of a file that is not a picture: no editor")
+
+# Closed right after drawing (sooner than the 0.4 s save): the stroke is saved and copied all the same.
+_quick = TMP / "quick.png"
+nep_foto(1.0).copy(0, 0, 300, 200).save(str(_quick))
+_bw = knip.bewerk(_quick)
+_doek, _v = _bw.doek, _bw.doek.vak()
+_s = _v.width() / 300
+QTest.mousePress(_doek, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                 QPoint(int(_v.x() + 20 * _s), int(_v.y() + 180 * _s)))
+QTest.mouseMove(_doek, QPoint(int(_v.x() + 280 * _s), int(_v.y() + 180 * _s)))
+QTest.mouseRelease(_doek, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                   QPoint(int(_v.x() + 280 * _s), int(_v.y() + 180 * _s)))
+_pending = _bw.bewaar_klok.isActive()
+_bw.close()
+klopt(_pending and QColor(QImage(str(_quick)).pixel(150, 180)).name() == knip.PEN_KLEUREN[0].lower()
+      and QColor(QApplication.clipboard().image().pixel(150, 180)).name() == knip.PEN_KLEUREN[0].lower(),
+      "the editor closed within 0.4 s of a stroke: the stroke is in the file and on the clipboard all the same")
 
 _r = subprocess.run([sys.executable, str(ROOT / "system_files/usr/bin/bugos-knip"), "--bewerk", str(TMP / "weg.png")],
                     capture_output=True, text=True, timeout=60, env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
@@ -633,51 +759,67 @@ klopt(_r.returncode == 0 and "cannot open" in _r.stderr,
 # ------------------------------------------------------------------------------------------- how long it stays
 
 
-class NepKlembord:
-    def __init__(self, van_ons: bool):
-        self.van_ons = van_ons
+class FakeClipboard:
+    def __init__(self, ours: bool):
+        self.ours = ours
 
     def ownsClipboard(self) -> bool:  # noqa: N802
-        return self.van_ons
+        return self.ours
 
 
-_melder = NepMelder(7)
-knip.ACTIEF["notices"] = knip.Notices(_melder)
+_notifier = FakeNotifier(7)
+knip.ACTIEF["notices"] = knip.Notices(_notifier)
 _lt = knip.Lifetime(app)
 knip.ACTIEF["lifetime"] = _lt
-_lt.clipboard = NepKlembord(False)
-_gestopt.clear()
+_lt.clipboard = FakeClipboard(False)
+_quits.clear()
 _lt.check()
-klopt(_gestopt == [True], "lifetime: no window, not the clipboard, no notification: it stops at once")
-_gestopt.clear()
-_lt.clipboard = NepKlembord(True)
+klopt(_quits == [True], "lifetime: no window, not the clipboard, no notification: it stops at once")
+_quits.clear()
+_lt.clipboard = FakeClipboard(True)
 _lt.check()
-klopt(not _gestopt and _lt.cap.isActive() and _lt.cap.interval() == 60 * 60 * 1000,
+klopt(not _quits and _lt.cap.isActive() and _lt.cap.interval() == 60 * 60 * 1000,
       "lifetime: it owns the clipboard: it stays, at most an hour")
 _lt.cap.stop()
-_lt.clipboard = NepKlembord(False)
-knip.ACTIEF["notices"].show(_bestand)
+_lt.clipboard = FakeClipboard(False)
+knip.ACTIEF["notices"].show(_file)
 _lt.check()
-klopt(not _gestopt and _lt.cap.isActive(), "lifetime: its notification can still be clicked: it stays")
-_melder.closed.emit(7, 3)
-klopt(_gestopt == [True] and not knip.ACTIEF["notices"].pending,
+klopt(not _quits and _lt.cap.isActive(), "lifetime: its notification can still be clicked: it stays")
+_notifier.closed.emit(7, 3)
+klopt(_quits == [True] and not knip.ACTIEF["notices"].pending,
       "lifetime: the notification closed by the service (reason 3): it stops")
-_gestopt.clear()
-knip.ACTIEF["notices"].show(_bestand)
+_quits.clear()
+knip.ACTIEF["notices"].show(_file)
 _open = knip.Bewerker()
 _open.show()
 _lt.expire()
-klopt(not _gestopt and knip.ACTIEF["notices"].pending, "lifetime: after the hour, but a window is open: it waits")
+klopt(not _quits and knip.ACTIEF["notices"].pending, "lifetime: after the hour, but a window is open: it waits")
 _open.close()
 _lt.expire()
-klopt(_gestopt == [True] and _melder.dicht == [7] and not knip.ACTIEF["notices"].pending,
+klopt(_quits == [True] and _notifier.closed_ids == [7] and not knip.ACTIEF["notices"].pending,
       "lifetime: after the hour it closes its notification (no dead card left behind) and stops")
+_lt.cap.stop()
+# The hour counts from the last window closing: an editor opened late from the notification gets a full hour after.
+_lt.clipboard = FakeClipboard(True)
+_lt.cap.setTimerType(Qt.TimerType.PreciseTimer)     # a coarse one-hour timer rounds its remaining time to seconds
+_lt.check()
+wacht(300)
+_before = _lt.cap.remainingTime()
+_open = knip.Bewerker()
+_open.show()
+_lt.check()                  # e.g. the editor copied the snip again
+_while_open = _lt.cap.isActive()
+_open.close()
+_lt.window_closed()          # what app.lastWindowClosed calls
+klopt(_before <= _lt.CAP_MS - 250 and not _while_open and _lt.cap.isActive()
+      and _lt.cap.remainingTime() >= _lt.CAP_MS - 200,
+      f"lifetime: the hour starts anew when its last window closes ({_before} -> {_lt.cap.remainingTime()})")
 _lt.cap.stop()
 
 # --------------------------------------------------------------------- the real D-Bus notifier against a fake service
 # On the private session bus of this test (when dbus-daemon is there): a fake org.freedesktop.Notifications (as strict
 # about types as the BugOS shell, which also uses QtDBus) answers Notify and clicks 'Edit' itself.
-NEP_DIENST = '''
+FAKE_SERVICE = '''
 import json, sys
 from PySide6.QtCore import ClassInfo, QCoreApplication, QObject, QTimer, Signal, Slot
 from PySide6.QtDBus import QDBusAbstractAdaptor, QDBusConnection
@@ -711,30 +853,30 @@ app.exec()
 if BUS_PID:
     import json  # noqa: E402
 
-    (TMP / "nep_dienst.py").write_text(NEP_DIENST)
-    _dienst = subprocess.Popen([sys.executable, str(TMP / "nep_dienst.py")], stdout=subprocess.PIPE, text=True,
+    (TMP / "nep_dienst.py").write_text(FAKE_SERVICE)
+    _service_proc = subprocess.Popen([sys.executable, str(TMP / "nep_dienst.py")], stdout=subprocess.PIPE, text=True,
                                env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
-    _echt = knip.DesktopNotifier()
+    _real = knip.DesktopNotifier()
     for _i in range(100):
-        if _echt._service() is not None:
+        if _real._service() is not None:
             break
         wacht(100)
-    _geopend: list = []
-    _echte_meldingen = knip.Notices(_echt, open_editor=_geopend.append)
-    _id = _echte_meldingen.show(_bestand)
+    _opened: list = []
+    _real_notices = knip.Notices(_real, open_editor=_opened.append)
+    _id = _real_notices.show(_file)
     for _i in range(50):
-        if _geopend:
+        if _opened:
             break
         wacht(50)
-    _echt.close(_id)
-    _dienst.terminate()
-    _regels = [json.loads(r_) for r_ in _dienst.communicate(timeout=10)[0].splitlines() if r_.startswith("{")]
-    _notify = next((r_["notify"] for r_ in _regels if "notify" in r_), None)
+    _real.close(_id)
+    _service_proc.terminate()
+    _lines = [json.loads(r_) for r_ in _service_proc.communicate(timeout=10)[0].splitlines() if r_.startswith("{")]
+    _notify = next((r_["notify"] for r_ in _lines if "notify" in r_), None)
     klopt(_id == 5 and _notify is not None and _notify[1] == 0 and _notify[3] == "Schermafbeelding"
-          and _notify[6].get("image-path") == str(_bestand) and _notify[5][0::2] == ["default", "edit", "folder"],
+          and _notify[6].get("image-path") == str(_file) and _notify[5][0::2] == ["default", "edit", "folder"],
           f"D-Bus: Notify reaches the service with the right types (replaces_id as uint) and hints ({_notify})")
-    klopt(_geopend == [_bestand], "D-Bus: the service's ActionInvoked ('Edit') opens the editor on that file")
-    klopt({"close": 5} in _regels, "D-Bus: CloseNotification reaches the service (as uint)")
+    klopt(_opened == [_file], "D-Bus: the service's ActionInvoked ('Edit') opens the editor on that file")
+    klopt({"close": 5} in _lines, "D-Bus: CloseNotification reaches the service (as uint)")
 else:
     print("SKIP  D-Bus round trip: no dbus-daemon here")
 

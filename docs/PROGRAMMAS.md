@@ -248,9 +248,9 @@ as before. What changed (December 2026) is what happens after you let go of the 
   on the notification only reaches a running process. The BugOS shell keeps a card that expired or was closed with
   its cross in the notification centre, where a click still sends `ActionInvoked`; once the sender has stopped, that
   click does nothing (the card just goes). So bugos-knip stays, invisibly, while it owns the clipboard or its card can
-  still be clicked (until it is used or closed by the service, reason 3), at most an hour after its last window; then
-  it closes its own cards (no dead card is left behind) and stops. Without a notification service it just copies and
-  saves, silently.
+  still be clicked (until it is used or closed by the service, reason 3), at most an hour after its last window
+  closed (an editor opened later from the card starts that hour again); then it closes its own cards (no dead card is
+  left behind) and stops. Without a notification service it just copies and saves, silently.
 - Tested: `tools/test_knip.py` (the toolbar and its place, drawing at 200 %, Esc, Done with a fake notifier, the click,
   `--bewerk`, the lifetime, and with `dbus-daemon` the real D-Bus notifier against a fake service on a private bus) and
   `tools/test_shell.py` (the picture on the card).
