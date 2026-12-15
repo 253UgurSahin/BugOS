@@ -1340,6 +1340,10 @@ klopt(len(_v) == 2 and abs(_v[0].x() + _v[0].width() / 2 - breed / 2) <= 1 and _
       and abs(_v[1].x() + _v[1].width() - (breed - 8)) <= 1 and len(laatste(schil.invoeren)[1]) == 2,
       f"dock: a centred piece as wide as Start and the apps, and the quick menu and clock in the corner; only those "
       f"take the mouse ({[(r.x(), r.width()) for r in _v]})")
+klopt(laatste(schil.ruimtes) == ("paneel", 0) and not root.property("paneelReserveert")
+      and start_v.property("marge") == 8 + root.property("paneelRuimte"),
+      f"dock: an overlay, maximised windows use the whole screen (no room reserved); Start keeps the dock's room "
+      f"itself ({laatste(schil.ruimtes)}, {start_v.property('marge')})")
 taakbalk(stijl="dock", uitlijning="links")
 wacht(300)
 _v = p_("vlakken")
@@ -1352,8 +1356,9 @@ for _stijl in ("zwevend", "dock"):
     taakbalk(stijl=_stijl, plek="top")
     _na = schil.volgorde[max((i for i, x in enumerate(schil.volgorde) if x == ("laag", "paneel-boven")),
                              default=len(schil.volgorde)):]
-    klopt(len(_na) > 1 and _na[-1] == ("ruimte", "paneel", 64) and paneel.height() == 80,
-          f"{_stijl} moved to the top: after the re-anchor the bar reserves its room again, 64, not its window "
+    _room = 0 if _stijl == "dock" else 64     # a dock is an overlay and reserves nothing
+    klopt(len(_na) > 1 and _na[-1] == ("ruimte", "paneel", _room) and paneel.height() == 80,
+          f"{_stijl} moved to the top: after the re-anchor the bar reserves its room again, {_room}, not its window "
           f"height {paneel.height()} ({schil.volgorde})")
 klopt('venster->setProperty("bugosRuimte"' in schil_cpp_tekst and 'property("bugosRuimte")' in schil_cpp_tekst,
       "and bugos-shell's laag() keeps the room given by ruimte() when the bar moves to the other edge")

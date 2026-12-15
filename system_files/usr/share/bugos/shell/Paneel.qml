@@ -14,8 +14,9 @@
 //                dock: a rounded piece only as wide as Start and the apps, and the quick menu and clock as a small
 //                piece of their own in the corner.
 //                The layer surface is always the full width of the screen; a floating bar or a dock only takes the
-//                mouse on itself (schil.invoer), so clicks next to it reach what is below. It reserves the bar plus
-//                its margin (schil.ruimte), so maximised windows stop above it.
+//                mouse on itself (schil.invoer), so clicks next to it reach what is below. A fixed or floating bar
+//                reserves the bar plus its margin (schil.ruimte), so maximised windows stop above it; a dock is an
+//                overlay and reserves nothing, so windows use the whole screen (Shell.qml paneelReserveert).
 //   plek         bottom or top (the menus then open below the bar; Shell.qml paneelBoven).
 //   verbergen    none; autohide ("Always"): the bar slides away and comes back when the pointer touches the edge of
 //                the screen (a 2 px strip stays there to catch it), and stays while it is hovered or one of its menus,
@@ -142,8 +143,8 @@ LaagVenster {
     }
 
     // ------------------------------------------------------------------------- what bugos-shell is told
-    // The room windows leave free: none while the bar can hide, else the bar and its margin.
-    readonly property int ruimte: kanVerbergen ? 0 : r.paneelRuimte
+    // The room windows leave free: none while the bar can hide or for a dock (an overlay), else the bar and its margin.
+    readonly property int ruimte: r.paneelReserveert ? r.paneelRuimte : 0
     // Where the window takes the mouse: the bar's pieces (and the strip at the edge when it hides); only the strip
     // while it is away. A fixed bar that never hides: the whole window (an empty list).
     readonly property var invoerVlakken: {
