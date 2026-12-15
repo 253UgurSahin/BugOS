@@ -1,9 +1,10 @@
 #!/usr/bin/python3
-"""bugos-memory-log - write down where the memory in use goes, one line in ~/.cache/bugos/memory.log.
+"""bugos-memory-log - warn in the journal when the memory in use goes somewhere unusual.
 
-Run every five minutes by bugos-memory-log.timer (every user). When memory fills up while the programs in Task
-Manager stay small, the log shows which part grew and when (the kernel, the graphics card, files in memory ...),
-also after a restart. See bugos_memory.py.
+Run every five minutes by bugos-memory-log.timer (every user). Silent while all is well. When a lot of memory belongs
+to no program (the kernel, a driver, the graphics card) or almost none is left, it writes one warning with the
+breakdown and the biggest processes; while that lasts, again every half hour; and one line when it is normal again.
+Read it with: journalctl --user -u bugos-memory-log (it stays there after a restart). See bugos_memory.py.
 """
 
 from __future__ import annotations
@@ -15,13 +16,14 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_memory  # noqa: E402
 
+# systemd reads a "<n>" at the start of a line as its syslog priority: 4 is warning, 5 notice.
+PRIORITY = {"warning": "<4>", "notice": "<5>"}
+
 
 def main() -> int:
-    try:
-        bugos_memory.write_log(bugos_memory.log_line())
-    except OSError as e:
-        print(f"bugos-memory-log: cannot write the log: {e}", file=sys.stderr)
-        return 1
+    level, line = bugos_memory.check()
+    if line:
+        print(PRIORITY[level] + line, flush=True)
     return 0
 
 

@@ -1,5 +1,5 @@
 [Unit]
-Description=BugOS: write down where the memory in use goes, every five minutes
+Description=BugOS: look at where the memory in use goes, every five minutes
 
 [Timer]
 OnStartupSec=2min

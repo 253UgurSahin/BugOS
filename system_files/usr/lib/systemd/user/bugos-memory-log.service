@@ -1,5 +1,5 @@
 [Unit]
-Description=BugOS: write down where the memory in use goes (~/.cache/bugos/memory.log)
+Description=BugOS: warn in the journal when memory goes somewhere unusual
 
 [Service]
 Type=oneshot

@@ -568,7 +568,7 @@ for klok in "$SD/system/bugos-update-apps.timer" "$SD/user/bugos-updatecheck.tim
         ! grep -qE "^OnUnit(In)?[Aa]ctiveSec=" "$klok"' "$naam: elke dag op de klok, en inhalen als hij gemist is"
     klopt 'sd_goed "$klok" "${klok%.timer}.service"' "$naam: systemd kan hem lezen"
 done
-# The memory log: every five minutes for every user, a oneshot that never gets in the way.
+# The memory log: every five minutes for every user, a oneshot that never gets in the way (journal warnings only).
 ML="$SD/user/bugos-memory-log"
 klopt 'grep -q "^OnUnitActiveSec=5min" "$ML.timer" && grep -q "^WantedBy=timers.target" "$ML.timer" &&
     grep -q "^ExecStart=/usr/libexec/bugos-memory-log$" "$ML.service" && grep -q "^Nice=19" "$ML.service" &&

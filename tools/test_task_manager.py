@@ -540,7 +540,7 @@ try:
           f"memory breakdown: GTT of the graphics card and zram read from /sys "
           f"({bmem.gpu_system_memory()}, {bmem.zram_memory()})")
     # The memory log (bugos-memory-log, every five minutes): one line with the parts, 'no program' and the biggest
-    # processes; past its size it moves to memory.log.1 and starts again.
+    # processes.
     _memproc = TMP / "memproc"
     schrijf(_memproc / "meminfo", (PROC2 / "meminfo").read_text())
     schrijf(_memproc / "41" / "status", "Name:\tchrome\nUmask:\t0022\nVmRSS:\t  600000 kB\n")
@@ -556,18 +556,53 @@ try:
           and " no_program=" in _regel and _regel.endswith("| top: chrome 586M, bugos-shell 244M")
           and _top == [("chrome", 600000 * 1024), ("bugos-shell", 250000 * 1024)],
           f"memory log: one line with every part, 'no program' and the biggest processes ({_regel})")
-    _logmap = TMP / "memlog"
-    for _i in range(3):
-        bmem.write_log(f"line {_i}", _logmap, max_bytes=6)
-    klopt((_logmap / "memory.log").read_text() == "line 2\n" and (_logmap / "memory.log.1").read_text() == "line 1\n",
-          "memory log: a full log becomes memory.log.1 (one older file kept), the new line starts a fresh one")
-    _r = subprocess.run([sys.executable, str(ROOT / "system_files/usr/libexec/bugos-memory-log")],
-                        env={**os.environ, "XDG_CACHE_HOME": str(TMP / "memcache"),
-                             "BUGOS_PYTHON": str(ROOT / "system_files/usr/lib/bugos/python")},
-                        capture_output=True, text=True, timeout=60)
-    _log = (TMP / "memcache" / "bugos" / "memory.log")
-    klopt(_r.returncode == 0 and _log.exists() and " in_use=" in _log.read_text(),
-          f"bugos-memory-log: writes a line to ~/.cache/bugos/memory.log ({_r.returncode} {_r.stderr[-200:]})")
+    # Only unusual memory is worth a warning: a lot that belongs to no program, or almost none available.
+    _gb = 1 << 30
+    klopt(bmem.unusual({"outside_programs": 2 * _gb, "in_use": 10 * _gb}, 64 * _gb) == ""
+          and bmem.unusual({"outside_programs": 30 * _gb, "in_use": 34 * _gb}, 64 * _gb) == "no_program"
+          and bmem.unusual({"outside_programs": 3 * _gb, "in_use": 60 * _gb}, 64 * _gb) == "low"
+          and bmem.unusual({"outside_programs": 3 * _gb, "in_use": 6 * _gb}, 8 * _gb) == ""
+          and bmem.unusual({}, 0) == "",
+          "memory log: unusual = at least 4 GB and 10 % belongs to no program, or under 10 % available")
+    # check(): silent while normal; a warning when unusual, not again within half an hour, again after it; one notice
+    # when it is back to normal. The fake /proc of the test says 30 GB in use of 64 GB, with little in programs.
+    _state = TMP / "memstate" / "state"
+    _leak = ("MemTotal: 67108864 kB\nMemAvailable: 35651584 kB\nAnonPages: 2097152 kB\nShmem: 65536 kB\n"
+             "SUnreclaim: 262144 kB\n")
+    _fine = ("MemTotal: 67108864 kB\nMemAvailable: 60000000 kB\nAnonPages: 4194304 kB\nShmem: 65536 kB\n"
+             "SUnreclaim: 262144 kB\n")
+    os.environ["BUGOS_PROC"] = str(_memproc)
+    try:
+        schrijf(_memproc / "meminfo", _fine)
+        _c0 = bmem.check(1000, _state)
+        schrijf(_memproc / "meminfo", _leak)
+        _c1 = bmem.check(1000, _state)
+        _c2 = bmem.check(1000 + 600, _state)
+        _c3 = bmem.check(1000 + bmem.REPEAT_SECONDS + 1, _state)
+        schrijf(_memproc / "meminfo", _fine)
+        _c4 = bmem.check(5000, _state)
+        _c5 = bmem.check(5300, _state)
+        schrijf(_memproc / "meminfo", _leak)
+        _r = subprocess.run([sys.executable, str(ROOT / "system_files/usr/libexec/bugos-memory-log")],
+                            env={**os.environ, "XDG_RUNTIME_DIR": str(TMP / "memruntime"),
+                                 "BUGOS_PYTHON": str(ROOT / "system_files/usr/lib/bugos/python")},
+                            capture_output=True, text=True, timeout=60)
+        schrijf(_memproc / "meminfo", _fine)
+        _r2 = subprocess.run([sys.executable, str(ROOT / "system_files/usr/libexec/bugos-memory-log")],
+                             env={**os.environ, "XDG_RUNTIME_DIR": str(TMP / "memruntime2"),
+                                  "BUGOS_PYTHON": str(ROOT / "system_files/usr/lib/bugos/python")},
+                             capture_output=True, text=True, timeout=60)
+    finally:
+        os.environ["BUGOS_PROC"] = str(PROC2)
+    klopt(_c0 == ("", "") and _c1[0] == "warning" and "belongs to no program" in _c1[1] and " no_program=" in _c1[1]
+          and _c2 == ("", "") and _c3[0] == "warning" and _c4[0] == "notice" and "back to normal" in _c4[1]
+          and _c5 == ("", "") and not _state.exists(),
+          f"memory log: silent when normal, a warning when unusual (again after half an hour), once 'back to normal' "
+          f"({_c0} {_c1[0]} {_c2} {_c3[0]} {_c4[0]} {_c5})")
+    klopt(_r.returncode == 0 and _r.stdout.startswith("<4>memory unusual") and "| top: chrome" in _r.stdout
+          and _r2.returncode == 0 and _r2.stdout == "",
+          f"bugos-memory-log: a warning line for the journal when unusual, nothing when normal "
+          f"({_r.returncode} {_r.stdout[:120]!r} {_r2.stdout!r} {_r.stderr[-200:]})")
     _n = bt.nvidia_stats("0, 45, 1024, 8192, NVIDIA GeForce RTX 3060, 00000000:01:00.0\n1, [N/A], 0, 0, x, y\n")
     klopt(len(_n) == 1 and _n[0].busy == 45.0 and _n[0].vram_used == 1024 * 1024 * 1024
           and _n[0].name == "NVIDIA GeForce RTX 3060" and _n[0].slot == "0000:01:00.0",
