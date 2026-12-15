@@ -16,3 +16,16 @@ that breaks tests and other code for no gain.
 
 User-facing UI text keeps going through the translation helpers (`t("Nederlands", "English")` in Python,
 `tr(nl, en)` in QML): English is the default, Dutch is a translation. See `docs/TRANSLATING.md`.
+
+## Product standard: a real operating system
+
+BugOS has to feel like a production OS (Windows 11, macOS, Fedora, Bazzite), not like a teaching tool.
+
+- Put features where an OS puts them: a Settings page or sub-page, Task Manager, the Store, a system service or the
+  shell. No separate wizard or explainer app when a Settings page will do.
+- Use standard OS wording ("Battery", "Charge limit", "Sign-in options", "Captures"), short labels and one-line
+  descriptions. No chatty explanations, no tutorial text, no "in plain words" asides in the UI.
+- Diagnostics, raw numbers and internals go to the journal or a log, not on screen (see `bugos-memory-log`). The UI
+  shows state and actions; detail is one click away at most ("Details", "Advanced").
+- Defaults that are safe and quiet, and a real backend (systemd units, polkit, D-Bus, sysfs, kernel interfaces)
+  instead of a script that pretends. Fail visibly with a short, honest message when hardware does not support it.
