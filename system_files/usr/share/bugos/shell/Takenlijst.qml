@@ -19,7 +19,9 @@
 //
 // Recently used (Start): a click that starts a pinned app, and every new window of an app, tell the shell which app
 // was used (appOpened, with 'applications:<id>.desktop'). The windows that were already open when the task list
-// started (the shell restarted) do not count: they were not opened just now.
+// started (the shell restarted) do not count: they were not opened just now. New windows are noticed in a model of
+// every window on every desktop (alleVensters), not in the buttons' model: that one only has the current desktop, so
+// switching desktops (or moving a window here) would look like windows opening.
 import QtQuick
 import QtQuick.Layouts
 import QtQml.Models
@@ -70,8 +72,8 @@ Row {
     }
 
     // ------------------------------------------------------------------------------------- apps you used (Start)
-    // The windows (WinIdList ids) seen so far. A window id comes once: a button that is made again (a new launcher
-    // list resets the model) or a window that joins a group does not count a window twice.
+    // The windows (WinIdList ids) seen so far, on any desktop. A window id comes once: a row that is made again (the
+    // model is reset) does not count a window twice.
     property var seenWindows: ({})
     // Windows already open when the task list starts are only noted, not reported (see the top of this file).
     property bool reportWindows: false
@@ -80,9 +82,9 @@ Row {
         running: true
         onTriggered: lijst.reportWindows = true
     }
-    // A button's windows changed (it was made, a window opened or closed): report the app once per new window. A
-    // window whose app is not known yet (KWin matches its .desktop file a little later) is not marked as seen, so it
-    // still counts once its app is known (the button's launcherUrl changes).
+    // A window row of alleVensters changed (it was made, its app became known): report the app once per new window.
+    // A window whose app is not known yet (KWin matches its .desktop file a little later) is not marked as seen, so
+    // it still counts once its app is known (the row's launcherUrl changes).
     function noteWindows(launcherUrl, winIds) {
         const launcher = launcherNaam(launcherUrl)
         if (launcher.indexOf("applications:") !== 0)
@@ -108,6 +110,29 @@ Row {
         launchInPlace: true
         launcherList: lijst.launchers
         filterByVirtualDesktop: true
+    }
+
+    // Every window, on every desktop, activity and screen, one row per window (no launchers, no groups): only to
+    // notice windows that really open (noteWindows). Windows that skip the taskbar (the shell's own, most dialogs)
+    // are left out, as in the buttons' model.
+    TaskManager.TasksModel {
+        id: alleVensters
+        objectName: "alleVensters"
+        groupMode: TaskManager.TasksModel.GroupDisabled
+        filterByVirtualDesktop: false
+        filterByScreen: false
+        filterByActivity: false
+    }
+    Instantiator {
+        model: alleVensters
+        delegate: QtObject {
+            required property var model
+            readonly property var winIds: model.IsLauncher ? [] : (model.WinIdList || [])
+            readonly property string launcherUrl: String(model.LauncherUrlWithoutIcon || "")
+            onWinIdsChanged: lijst.noteWindows(launcherUrl, winIds)
+            onLauncherUrlChanged: lijst.noteWindows(launcherUrl, winIds)
+            Component.onCompleted: lijst.noteWindows(launcherUrl, winIds)
+        }
     }
 
     // ------------------------------------------------------------------------------------- drag to reorder
@@ -217,16 +242,7 @@ Row {
             property var minimizedByClick: []
             readonly property bool isActive: !!model.IsActive
             onIsActiveChanged: if (isActive) lijst.lastActive = knop
-            // A window of this app opened (or the button was made): Recently used in Start (noteWindows).
-            readonly property var winIds: knop.model.IsLauncher ? [] : (knop.model.WinIdList || [])
-            readonly property string launcherUrl: String(knop.model.LauncherUrlWithoutIcon || "")
-            onWinIdsChanged: lijst.noteWindows(launcherUrl, winIds)
-            onLauncherUrlChanged: lijst.noteWindows(launcherUrl, winIds)
-            Component.onCompleted: {
-                if (isActive)
-                    lijst.lastActive = knop
-                lijst.noteWindows(launcherUrl, winIds)
-            }
+            Component.onCompleted: if (isActive) lijst.lastActive = knop
             width: lijst.knopMaat
             height: lijst.knopMaat
             z: dragging || landAnim.running ? 2 : 0

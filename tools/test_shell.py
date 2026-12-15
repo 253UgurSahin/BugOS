@@ -79,6 +79,8 @@ class NepOpdracht(QObject):
         super().__init__()
         self.uitgevoerd: list[tuple[list, str]] = []
         self.gestart: list[list] = []
+        # What 'bugos-start-data' answers (the start menu data); None: GEGEVENS.
+        self.gegevens: dict | None = None
         # Win+P: wat 'kscreen-doctor -j' antwoordt (de schermen), en wat 'kscreen-doctor <stappen>' zegt. Met
         # schermen_wacht=True komt het antwoord pas als de test geef_schermen() roept (een trage kscreen-doctor).
         self.schermen_json = ""
@@ -94,7 +96,7 @@ class NepOpdracht(QObject):
         argv = [str(a) for a in argv]
         self.uitgevoerd.append((argv, sleutel))
         if sleutel == "gegevens":
-            QTimer.singleShot(0, lambda: self.klaar.emit(sleutel, 0, json.dumps(GEGEVENS)))
+            QTimer.singleShot(0, lambda: self.klaar.emit(sleutel, 0, json.dumps(self.gegevens or GEGEVENS)))
         elif sleutel == "snel":
             QTimer.singleShot(0, lambda: self.klaar.emit(sleutel, 0, json.dumps(SNEL)))
         elif sleutel == "schermkeuze-lees" and not self.schermen_wacht:
@@ -1219,6 +1221,27 @@ startmenu.start.emit(_ff)
 root.setProperty("open", "")
 wacht()
 klopt(_var(root.property("recentApps")) == [_ff], "remembering on again: Recently used records apps again")
+# The switch in Settings > Privacy reaches the shell at once: Settings writes ~/.config/bugos/remember-recent, and the
+# shell reads the start menu data again (onthoud_recent), without waiting for Start to open.
+opdracht.gegevens = dict(GEGEVENS, apps=GEGEVENS["apps"] + _extra, onthoud_recent=False)
+opdracht.uitgevoerd.clear()
+instellingen.veranderd.emit("remember-recent")
+wacht()
+_onthoud("applications:app1.desktop")
+wacht()
+klopt(any(sleutel == "gegevens" for _a, sleutel in opdracht.uitgevoerd) and root.property("open") == ""
+      and root.property("rememberRecent") is False and _var(root.property("recentApps")) == []
+      and _recent_bestand.read_text() == "[]",
+      "Privacy switch turned off in Settings: the shell reads it again at once, clears Recently used and records "
+      "nothing more, with Start closed")
+opdracht.gegevens = None
+instellingen.veranderd.emit("remember-recent")
+wacht()
+startmenu.start.emit(_ff)
+root.setProperty("open", "")
+wacht()
+klopt(root.property("rememberRecent") is True and _var(root.property("recentApps")) == [_ff],
+      "and turned on again: recording starts again")
 _sm_stijl.write_text(json.dumps({"below_pinned": "none", "all_apps_view": "list"}))
 instellingen.veranderd.emit("start-menu")
 wacht()

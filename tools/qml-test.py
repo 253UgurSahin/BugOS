@@ -226,6 +226,15 @@ def main() -> int:
         wortel = start.rootObject()
         wortel.setProperty("gegevens", GEGEVENS)
         app.processEvents()
+        # The default below Pinned is Recently used; on a fresh install (no recent apps) the start page has no
+        # app rows and shows a friendly line instead.
+        leeg = item_met_naam(wortel, "recentLeeg")
+        klopt(wortel.property("belowPinned") == "recent" and kind(start, "begin").property("count") == 0
+              and leeg is not None and leeg.property("visible") is True,
+              "startmenu: by default Recently used is below Pinned; empty, it says 'Apps you open will appear here.'")
+        # The checks below are about All apps, as the Plasma main.qml or a saved choice sets it.
+        wortel.setProperty("belowPinned", "all")
+        app.processEvents()
         klopt(kind(start, "begin").property("count") == 1, "startmenu: 'Alle apps' laat alleen echte apps zien (geen instellingen)")
         kind(start, "zoekveld").setProperty("text", "wifi")
         app.processEvents()

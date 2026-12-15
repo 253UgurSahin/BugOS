@@ -148,7 +148,13 @@ klopt(("firefox.desktop", "Firefox NL") in sm and not any(i == "org.kde.baloo.de
 klopt(bm.onthoud_recent() and bm.klembord_bewaren(),
       "privacy: standaard onthoudt BugOS recente bestanden en het klembord")
 OPDRACHTEN.clear()
+_recent_apps = THUIS / ".config/bugos/start-recent-apps"
+_recent_apps.parent.mkdir(parents=True, exist_ok=True)
+_recent_apps.write_text('["/usr/share/applications/firefox.desktop"]')
 bm.zet_onthoud_recent(False)
+klopt(_recent_apps.read_text() == "[]" and (THUIS / ".config/bugos/remember-recent").read_text() == "false\n",
+      "recent off: Recently used in Start is emptied at once, and bugos-shell is told the switch changed "
+      "(~/.config/bugos/remember-recent)")
 klopt(KDE[("kdeglobals", "RecentDocuments", "UseRecent")] == "false" and not bm.onthoud_recent()
       and KDE[("kactivitymanagerd-pluginsrc", "Plugin-org.kde.ActivityManager.Resources.Scoring",
                "what-to-remember")] == "2", "recent uit: voor KDE-apps en KDE's activiteiten")
@@ -159,9 +165,11 @@ flat.parent.mkdir(parents=True)
 flat.write_text("<xbel/>")
 (THUIS / ".local/share/RecentDocuments").mkdir()
 (THUIS / ".local/share/RecentDocuments/brief.desktop").write_text("x")
+_recent_apps.write_text('["/usr/share/applications/firefox.desktop"]')
 klopt(bm.wis_geschiedenis() and not xbel.exists() and not flat.exists()
       and not list((THUIS / ".local/share/RecentDocuments").iterdir()),
       "wissen: de lijsten weg, ook die van apps uit de Winkel")
+klopt(_recent_apps.read_text() == "[]", "clearing also empties Recently used in Start (start-recent-apps)")
 klopt(any("DeleteRecentStats" in " ".join(c) for c in OPDRACHTEN), "en KDE vergeet zijn eigen lijst")
 # Het startmenu volgt de keuze.
 _ld = importlib.machinery.SourceFileLoader("start_data", str(ROOT / "system_files/usr/bin/bugos-start-data"))

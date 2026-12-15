@@ -67,7 +67,12 @@ class TasksModel(QAbstractItemModel):
     """Stand-in for libtaskmanager's TasksModel: pinned apps (launchers) and windows, one row per app.
 
     Like libtaskmanager with GroupApplications, an app with more than one window is a group: its windows are the
-    children of its row (makeModelIndex(row, child)), and the row's WinIdList holds all of them."""
+    children of its row (makeModelIndex(row, child)), and the row's WinIdList holds all of them.
+
+    The task list makes two: the buttons' model (objectName takenModel, the current desktop only) and alleVensters
+    (every window on every desktop, one row per window), which only notices new windows. The test opens windows in
+    the buttons' model; add_window copies each one to all_windows (see models()). other_desktop() opens a window in
+    all_windows only: a window on another virtual desktop."""
 
     @QEnum
     class GroupMode(IntEnum):
@@ -88,7 +93,8 @@ class TasksModel(QAbstractItemModel):
              Qt.ItemDataRole.UserRole + 9: b"StackingOrder", Qt.ItemDataRole.UserRole + 10: b"IsHidden",
              Qt.ItemDataRole.UserRole + 11: b"IsKeepAbove"}
     launcherListChanged = Signal()
-    last = None   # the model the QML made (for the test)
+    last = None   # the model the QML made last (for the test)
+    made: list = []   # every model the QML made, in order
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -102,7 +108,10 @@ class TasksModel(QAbstractItemModel):
         # live: the requests change the windows the way KWin would (activate raises and focuses, minimize hides and
         # focuses the next window). Off for the older checks, which only look at which request was made.
         self.live = False
+        self._screen = self._activity = False
+        self.all_windows: TasksModel | None = None
         TasksModel.last = self
+        TasksModel.made.append(self)
 
     # Properties the task list sets.
     groupMode = Property(int, lambda s: s._group, lambda s, v: setattr(s, "_group", v))
@@ -110,6 +119,8 @@ class TasksModel(QAbstractItemModel):
     separateLaunchers = Property(bool, lambda s: s._sep, lambda s, v: setattr(s, "_sep", v))
     launchInPlace = Property(bool, lambda s: s._in_place, lambda s, v: setattr(s, "_in_place", v))
     filterByVirtualDesktop = Property(bool, lambda s: s._filter, lambda s, v: setattr(s, "_filter", v))
+    filterByScreen = Property(bool, lambda s: s._screen, lambda s, v: setattr(s, "_screen", v))
+    filterByActivity = Property(bool, lambda s: s._activity, lambda s, v: setattr(s, "_activity", v))
 
     def _get_launchers(self):
         return self._launchers
@@ -156,6 +167,8 @@ class TasksModel(QAbstractItemModel):
                 w["IsActive"] = False
             self._changed()
         window = self._window(title or name, url, active, minimized, app=name)
+        if self.all_windows is not None:
+            self.all_windows.append_window(dict(window))
         focused = [w for w in self._windows() if w["IsActive"]]
         if not active and focused:
             # A window that opens without the focus goes just under the active one (KWin: restackWindowUnderActive).
@@ -194,6 +207,32 @@ class TasksModel(QAbstractItemModel):
         self.rows.append(window)
         self.endInsertRows()
         return window["WinIdList"][0]
+
+    def append_window(self, window: dict) -> None:
+        """A window as its own row, at the end (GroupDisabled, no launchers: the model of every window)."""
+        self.beginInsertRows(QModelIndex(), len(self.rows), len(self.rows))
+        self.rows.append(window)
+        self.endInsertRows()
+
+    def other_desktop(self, name, url) -> dict:
+        """A window on another virtual desktop: only in the model of every window, not among the buttons."""
+        window = self._window(name, url, app=name)
+        (self.all_windows or self).append_window(window)
+        return window
+
+    def show_here(self, window: dict) -> None:
+        """The user switches to the desktop of 'window' (or moves it here): now the buttons' model has it too."""
+        self.beginInsertRows(QModelIndex(), len(self.rows), len(self.rows))
+        self.rows.append(dict(window))
+        self.endInsertRows()
+
+    def set_launcher(self, title, url) -> None:
+        """KWin matches a window to its .desktop file (a little after it opened), in both models."""
+        for m in (self, self.all_windows):
+            for i, r in enumerate(m.rows if m else []):
+                if r["display"] == title:
+                    r["LauncherUrlWithoutIcon"] = url
+                    m.dataChanged.emit(m.index(i, 0), m.index(i, 0))
 
     def remove_child(self, row, child):
         """A window of a group closes (with one left, libtaskmanager ends the group: the row is that window)."""
@@ -569,7 +608,23 @@ if not engine.rootObjects():
 win = engine.rootObjects()[0]
 from PySide6.QtQuick import QQuickItem, QQuickWindow  # noqa: E402
 task_list = win.findChild(QQuickItem, "taskList")
-model = TasksModel.last
+
+
+def models() -> TasksModel:
+    """The buttons' model of the scene loaded last, linked to its model of every window (alleVensters)."""
+    def last(name: str) -> TasksModel:
+        return next(m for m in reversed(TasksModel.made) if m.objectName() == name)
+    buttons_model, every_window = last("takenModel"), last("alleVensters")
+    check(buttons_model is not every_window and buttons_model.filterByVirtualDesktop is True
+          and every_window.filterByVirtualDesktop is False and every_window.filterByScreen is False
+          and every_window.filterByActivity is False and every_window.groupMode == 0 and not every_window.launcherList,
+          "new windows are noticed in a second model of every window: all desktops, screens and activities, "
+          "no groups, no launchers")
+    buttons_model.all_windows = every_window
+    return buttons_model
+
+
+model = models()
 
 
 def wait(ms: int = 50) -> None:
@@ -968,12 +1023,23 @@ win.setProperty("opened", [])
 model.add_window("helper", "")
 wait(50)
 _before = prop(win, "opened")
-_row = next(i for i, r in enumerate(model.rows) if r["display"] == "helper")
-model.rows[_row]["LauncherUrlWithoutIcon"] = "applications:gimp.desktop"
-model.dataChanged.emit(model.index(_row, 0), model.index(_row, 0))
+model.set_launcher("helper", "applications:gimp.desktop")
 wait(50)
 check(_before == [] and prop(win, "opened") == ["applications:gimp.desktop"],
       f"a window without a known app reports nothing until its app is known ({_before}, {prop(win, 'opened')})")
+# Virtual desktops: the buttons only show the current desktop. Switching to another desktop (its windows appear among
+# the buttons) or moving a window here is not opening an app; a window that opens on another desktop is.
+win.setProperty("opened", [])
+_elsewhere = model.other_desktop("inkscape", "applications:inkscape.desktop")
+wait(50)
+_opened_elsewhere = prop(win, "opened")
+win.setProperty("opened", [])
+model.show_here(_elsewhere)
+wait(50)
+check(_opened_elsewhere == ["applications:inkscape.desktop"] and prop(win, "opened") == []
+      and "inkscape" in model.names(),
+      f"a window that opens on another desktop counts once; switching to that desktop does not count it again "
+      f"({_opened_elsewhere}, {prop(win, 'opened')})")
 
 serious = [w for w in warnings if "image://" not in w and "LiveThumbnail.qml" not in w]
 check(not serious, f"no QML warnings ({serious[:3]})")
@@ -990,7 +1056,7 @@ engine2.loadData(QML.encode(), QUrl.fromLocalFile(str(SHELL / "test-taskbar-live
 win = engine2.rootObjects()[0]
 task_list = win.findChild(QQuickItem, "taskList")
 preview = win.findChild(QQuickWindow, "windowPreview")
-model = TasksModel.last
+model = models()
 wait(200)
 uuid = model.add_window("browser", BROWSER, title="Inbox - Browser")
 wait(100)
@@ -1037,7 +1103,7 @@ engine3.warnings.connect(lambda ws: warnings3.extend(w.toString() for w in ws))
 engine3.loadData(QML.encode(), QUrl.fromLocalFile(str(SHELL / "test-taskbar-front.qml")))
 win = engine3.rootObjects()[0]
 task_list = win.findChild(QQuickItem, "taskList")
-model = TasksModel.last
+model = models()
 model.live = True
 wait(200)
 STEAM, CHROME = "applications:steam.desktop", "applications:chrome.desktop"

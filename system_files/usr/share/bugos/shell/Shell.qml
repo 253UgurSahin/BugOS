@@ -148,7 +148,9 @@ Houder {
     // pinned app on the taskbar, or any app whose window opened (Takenlijst.qml, appOpened). Kept in
     // ~/.config/bugos/start-recent-apps, and only while Start shows "Recently used": choosing something else clears it.
     // Also not while "Remember the files you opened" is off (Settings > Privacy; bugos-start-data reports it in the
-    // start menu data as onthoud_recent): then nothing is recorded and the list is cleared.
+    // start menu data as onthoud_recent): then nothing is recorded and the list is cleared. Settings writes
+    // ~/.config/bugos/remember-recent when that switch changes (and empties start-recent-apps when it goes off or the
+    // list is cleared), so the shell reads the start menu data again at once instead of when Start next opens.
     property var recentApps: []
     readonly property int recentAppsMax: 15
     readonly property bool rememberRecent: gegevens.onthoud_recent !== false
@@ -226,6 +228,8 @@ Houder {
                 root.readStartMenu()
             else if (naam === "start-recent-apps")
                 root.readRecentApps()
+            else if (naam === "remember-recent")
+                root.startData([], "gegevens")   // the Privacy switch changed: read onthoud_recent again
         }
     }
 

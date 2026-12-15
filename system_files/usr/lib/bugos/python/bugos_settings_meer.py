@@ -196,7 +196,8 @@ class PrivacyPagina(Blad):
             "Gewist. De lijst met recente bestanden is leeg; de bestanden zelf staan er nog gewoon.",
             "Cleared. The list of recent files is empty; the files themselves are still there.")))
         g.voeg(Rij("prullenbak", t("Lijst met recente bestanden wissen", "Clear the list of recent files"),
-                   t("Alleen de lijst: je bestanden blijven staan", "Only the list: your files stay"), wis))
+                   t("Alleen de lijsten, ook 'Onlangs gebruikt' in Start: je bestanden blijven staan",
+                     "Only the lists, Recently used in Start too: your files stay"), wis))
 
         g2 = self.kaart(t("Klembord", "Clipboard"))
         self.klembord = schuifje(True, lambda aan: self.zet(bi.zet_klembord_bewaren, aan))
