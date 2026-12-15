@@ -96,6 +96,9 @@ START_OPTIONS = [
       "A list under letters, or a grid of tiles like Pinned."),
      [("list", "Lijst", "List"), ("grid", "Raster", "Grid")]),
 ]
+# The line of the All apps card, and what it says while Below Pinned is not All apps (the card is greyed out then).
+ALL_APPS_VIEW_TEXT = START_OPTIONS[1][2]
+ALL_APPS_VIEW_OFF = ("Werkt als Onder Vastgezet op Alle apps staat.", "Works when Below Pinned is set to All apps.")
 # Choices that only the new desktop (bugos-shell) has, and the ones Plasma has.
 ALLEEN_SCHIL = {"uitlijning"}
 VAN_PLASMA = {"plek", "verbergen", "namen", "zoeken", "achtergrond", "klok", "groeperen"}
@@ -377,10 +380,12 @@ class TaakbalkPagina(Schakelaars, Blad):
             self.toon_start_weergave(stand.get("below_pinned", default) == "all")
 
     def toon_start_weergave(self, alle_apps: bool) -> None:
-        """List or grid is only about All apps: with Recently used or nothing below Pinned it is greyed out."""
+        """List or grid is only about All apps: with Recently used or nothing below Pinned it is greyed out, and its
+        line says which choice turns it on (greyed out alone did not tell the owner why, 2026-12)."""
         kaart = self.kaarten.get("all_apps_view")
         if kaart is not None and kaart.segment is not None:
             kaart.segment.setEnabled(alle_apps)
+            kaart.uitleg.setText(t(*ALL_APPS_VIEW_TEXT) if alle_apps else t(*ALL_APPS_VIEW_OFF))
 
     def ververs(self) -> None:
         op_achtergrond(self, taakbalk_stand, lambda stand: self.toon_stand(stand or {}))

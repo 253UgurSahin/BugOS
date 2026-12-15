@@ -891,8 +891,9 @@ try:
     if _onder is not None and _weerg is not None:
         _onder.segment.knoppen[1].click()
         _klaar_werk()
-        klopt(_weerg.segment.isEnabled() and bi.start_menu_style()["below_pinned"] == "all",
-              "Start menu: All apps is saved, and List/Grid can be chosen")
+        klopt(_weerg.segment.isEnabled() and bi.start_menu_style()["below_pinned"] == "all"
+              and _weerg.uitleg.text() == _t_ui(*_tbmod.ALL_APPS_VIEW_TEXT),
+              "Start menu: All apps is saved, and List/Grid can be chosen (its usual line is back)")
         _weerg.segment.knoppen[1].click()
         _klaar_werk()
         _sm = json.loads(_smpad.read_text(encoding="utf-8")) if _smpad.exists() else {}
@@ -901,8 +902,10 @@ try:
         _onder.segment.knoppen[0].click()
         _klaar_werk()
         _sm = json.loads(_smpad.read_text(encoding="utf-8")) if _smpad.exists() else {}
-        klopt(_sm == {"below_pinned": "recent", "all_apps_view": "grid"} and not _weerg.segment.isEnabled(),
-              f"Start menu: back to Recently used; List/Grid is greyed out without All apps ({_sm})")
+        klopt(_sm == {"below_pinned": "recent", "all_apps_view": "grid"} and not _weerg.segment.isEnabled()
+              and _weerg.uitleg.text() == _t_ui(*_tbmod.ALL_APPS_VIEW_OFF),
+              f"Start menu: back to Recently used; List/Grid is greyed out without All apps and says it works with "
+              f"Below Pinned on All apps ({_sm}, {_weerg.uitleg.text()!r})")
     _smpad.write_text('{"below_pinned": "everything", "all_apps_view": 3}')
     klopt(bi.start_menu_style() == {"below_pinned": "recent", "all_apps_view": "list"}
           and not bi.set_start_menu_style(below_pinned="everything"),
