@@ -86,6 +86,40 @@ for pakket in "${ALLE_PAKKETTEN[@]}"; do
         PAKKETTEN+=("$pakket")
     fi
 done
+# Wine: the stable release from Fedora's own release repo ('fedora': Wine 11.0 for Fedora 44), not the newest
+# development snapshot from 'updates' (11.x, every two weeks). Those snapshots broke Windows programs twice:
+#  - MobaXterm 26.7 hangs before its window appears on Wine 11.22: Task Manager shows it, the screen does not
+#    (2026-12-14). A deadlock: a thread that exits holds the loader lock and waits for win32u's lock (imm32, Wine commit
+#    80614331 of 2026-05-21, still in Wine's master), while the main thread holds that lock and waits for the loader
+#    lock. On Wine 11.0 MobaXterm opens normally (container test, same image, same Windows folder).
+#  - Notepad++'s menu bar on Wine 11.21 (docs/PLAN.md).
+# wine-mono comes from the same repo, so it is the version this Wine looks for (tools/test_image.sh, D-05). No stable
+# Wine in the release repo (a new Fedora that has none yet)? Then the newest, as before, with a warning in the log.
+# A query that fails (dnf cannot read the release repo: a mirror or metadata error, a wrong repo id) stops the build
+# with dnf's own message: otherwise it would quietly ship the development snapshot (review 2026-12-15). Only an empty
+# answer from a release repo that dnf could read means "no stable Wine". The choice is written to
+# /usr/share/bugos/wine-release for tools/test_image.sh.
+if ! WINE_STABIEL="$(dnf5 repoquery -q --repo=fedora --latest-limit=1 --arch=x86_64 --qf '%{version}-%{release}\n' wine-core)" ||
+    ! MONO_STABIEL="$(dnf5 repoquery -q --repo=fedora --latest-limit=1 --qf '%{version}-%{release}\n' wine-mono)"; then
+    echo "ERROR: dnf could not read Fedora's release repo ('fedora') to pick the stable Wine. Stopping the build." >&2
+    exit 1
+fi
+WINE_STABIEL="${WINE_STABIEL%%$'\n'*}"
+MONO_STABIEL="${MONO_STABIEL%%$'\n'*}"
+if [[ "$WINE_STABIEL" =~ ^[0-9]+\.0(\.[0-9]+)?- ]] && [ -n "$MONO_STABIEL" ]; then
+    echo "Wine: the stable release $WINE_STABIEL with wine-mono $MONO_STABIEL"
+    for i in "${!PAKKETTEN[@]}"; do
+        case "${PAKKETTEN[$i]}" in
+        wine) PAKKETTEN[i]="wine-$WINE_STABIEL" ;;
+        wine-mono) PAKKETTEN[i]="wine-mono-$MONO_STABIEL" ;;
+        esac
+    done
+    echo "stable $WINE_STABIEL" >/usr/share/bugos/wine-release
+else
+    echo "WARNING: Wine: no stable release in the release repo ('$WINE_STABIEL'), the newest from updates." \
+        "Development snapshots have broken Windows programs before (MobaXterm on 11.22)."
+    echo "newest (the release repo had no stable Wine: '$WINE_STABIEL')" >/usr/share/bugos/wine-release
+fi
 if [ "${#PAKKETTEN[@]}" -gt 0 ]; then
     dnf5 install -y --skip-unavailable "${PAKKETTEN[@]}"
 fi

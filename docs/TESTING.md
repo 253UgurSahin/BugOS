@@ -112,6 +112,9 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
 - [ ] Is the taskbar at the bottom, with the ladybug as the start button?
 - [ ] Connect to Wi-Fi and Bluetooth
 - [ ] Double-click an `.exe` (for example Notepad++)
+- [ ] Double-click `MobaXterm_Personal_26.7.exe` (the portable one): its window opens; double-click it again while it
+      runs: no "BugOS is updating Windows programs" window. If something goes wrong, send `~/.cache/bugos/exe.log`
+      (and `exe.log.1`)
 - [ ] Search for "Game mode" in the start menu and turn it on and off again
 - [ ] Run `bugos-updates status` in the terminal
 - [ ] Open **Settings** and search for "wifi"

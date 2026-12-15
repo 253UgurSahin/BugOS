@@ -212,6 +212,13 @@ All heavy work runs next to the window (a runspace, or a hidden administrator ta
 - **Windows programs:** not everything works through Wine. Anti-cheat in some online games and heavy programs like Adobe and the newest Office often don't work. That's why BugOS always explains what the alternative is.
   Known (VM test 2026-11-16, Wine 11.21): Notepad++ 8.7 installs and works, but its menu bar shows each menu on its own line. BugOS only sets Wine's colours, not its fonts or sizes, so this looks like a Wine problem; BugOS offers KWrite first anyway. Check again with a newer Wine.
   Narrowed down on 2026-11-23 (containers, Xvfb, Notepad++ 8.9.9.1): a Wine regression, not BugOS. It happens with Fedora 44's Wine 11.21 (staging, wow64), with and without BugOS's colours. It does not happen with Fedora 43's Wine 11.0. Wine's own Notepad is fine. `WINEDEBUG=+menu` shows Wine laying out the menu bar 111 px wide (at 96 DPI; 140 px at 120 DPI) instead of the window width. Nothing helped: resizing, another Windows version (win7/win8.1), hiding Notepad++'s "+ ▼ ✕", or the `DPIUNAWARE` compatibility layer. Parked (2026-11-23): not reported; look again only if other Windows programs show the same thing.
+  2026-12-14: a second regression in the development snapshots: MobaXterm 26.7 hangs before its window on Wine 11.22
+  (a deadlock in imm32/win32u, see docs/PROGRAMMAS.md). The image now installs the stable Wine 11.0 from Fedora's
+  release repo (build.sh); Notepad++'s menu bar was fine on Wine 11.0 (2026-11-23). bugos-exe notices such
+  a hang, offers to stop the program or try Proton, and keeps a diagnostic log (`~/.cache/bugos/exe.log`).
+  2026-12-15 (review): the hang check only asks when Wine reports the same lock wait twice (65 s apart): one report
+  also comes from healthy programs with a slow DLL. A second start of a program that is still stuck asks first, and a
+  second program no longer moves the first one's log away. build.sh stops when dnf cannot read the release repo.
 - **Its own system on `kinoite-main`:** BugOS no longer builds on Aurora. Just like Bazzite, it builds on Universal Blue's plain base (Fedora Kinoite with codecs and drivers); the Nvidia version uses `kinoite-nvidia`. Because of that, BugOS is also called BugOS on the inside (`ID=bugos`, `ID_LIKE=fedora`) and handles its own updates: `rpm-ostreed-automatic.timer` for the system (staged, active after a restart) and `bugos-update-apps.timer` for the Flatpak apps (daily).
 
 ## Glossary
