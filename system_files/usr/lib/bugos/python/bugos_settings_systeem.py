@@ -13,10 +13,13 @@ import subprocess
 import threading
 from pathlib import Path
 
+import bugos_anticheat as ac
 import bugos_config as bi
+import bugos_display_hdr as hdr
+import bugos_hdr_games as hg
 import bugos_update_details as ud
 import bugos_update_progress as up
-from bugos_ui import K, Kaart, Knop, Rij, bestaat, draai, label, lijn, start, t, vraag_ja
+from bugos_ui import K, Chip, Groep, Kaart, Knop, Rij, bestaat, draai, label, lijn, sectie, start, t, vraag_ja
 from bugos_settings_onderdelen import Blad, Sein, op_achtergrond, schuifje, tegelijk
 from bugos_settings_updates import VOORBEELD_NOTES, ChangesList, UpdateProgress, current_notes
 from PySide6.QtCore import QProcess, Qt, QTimer
@@ -942,14 +945,30 @@ class UpdatesPagina(Schakelaars, Blad):
 
 # ===================================================== over deze computer ===
 
+class StatusRow(Rij):
+    """A row with a status chip on the right ('OK', 'Not OK'). On a narrow page the chip goes under the text, like
+    the switches and buttons of other rows (a plain Rij keeps a label on the right, which made the page too wide)."""
+
+    def _kan_stapelen(self) -> bool:
+        return getattr(self, "rechts", None) is not None
+
+
 class SpelenPagina(Schakelaars, Blad):
     sleutel, icoon = "spelen", "spel"
     titel_nl, titel_en = "Gamen en programmeren", "Gaming and coding"
-    uitleg_nl = "Game-modus, ontwikkelaarsmodus en de lichte stand. Aan of uit met één tik; uitzetten gooit niets weg."
-    uitleg_en = "Game mode, developer mode and light mode. On or off with one tap; turning off deletes nothing."
+    uitleg_nl = ("Game-modus, HDR voor games, klaar voor anti-cheat, ontwikkelaarsmodus en de lichte stand. Aan of uit "
+                 "met één tik; uitzetten gooit niets weg.")
+    uitleg_en = ("Game mode, HDR in games, ready for anti-cheat, developer mode and light mode. On or off with one tap; "
+                 "turning off deletes nothing.")
     zoekwoorden = ("game spel spelen gamen modus fps fps-teller steam ontwikkelaar ontwikkelaarsmodus programmeren code vs code "
                    "containers lichte stand oude computer traag snel game mode gaming games fps counter developer "
-                   "developer mode coding programming vscode containers docker podman distrobox light mode old computer slow fast")
+                   "developer mode coding programming vscode containers docker podman distrobox light mode old computer slow fast "
+                   "hdr proton wayland anti-cheat anticheat easy anti-cheat battleye secure boot tpm fortnite valsspelen "
+                   "cheat")
+
+    # Rows of the anti-cheat check: icon and chip colour per state.
+    STATE_ICON = {ac.OK: "vink", ac.BAD: "uitroep", ac.WARN: "uitroep", ac.UNKNOWN: "info"}
+    STATE_CHIP = {ac.OK: "goed", ac.BAD: "fout", ac.WARN: "let_op", ac.UNKNOWN: "grijs"}
 
     def bouw(self) -> None:
         g = self.kaart(t("Spelen en werken", "Play and work"))
@@ -972,6 +991,129 @@ class SpelenPagina(Schakelaars, Blad):
                              "On: the counter appears right away when you turn on game mode. "
                              "Off: only after you log in again."),
                            self.schakel("bugos-game-mode", "fps")))
+        self.build_hdr_games()
+        self.build_anticheat()
+
+    # ------------------------------------------------------------------------------------------- HDR in games ---
+
+    def build_hdr_games(self) -> None:
+        """'HDR in games': only shown when a screen can do HDR (or it is on already), see show_hdr_games."""
+        self.hdr_games_title = sectie(t("HDR voor games", "HDR in games"), wrap=True)
+        self.lay.addWidget(self.hdr_games_title)
+        self.hdr_games_card = Groep()   # a card without its own heading: the heading above can hide with it
+        self.hdr_games_card.lay.setContentsMargins(4, 4, 4, 4)
+        self.lay.addWidget(self.hdr_games_card)
+        self.hdr_games_switch = schuifje(False, self.set_hdr_games)
+        self.hdr_games_switch.setEnabled(bi.VOORBEELD)   # until we know how it is
+        self.hdr_games_row = Rij("zon", t("HDR voor games", "HDR in games"),
+                                 t("Windows-games in Steam gebruiken HDR op je HDR-scherm. Werkt met GE-Proton "
+                                   "(ProtonUp-Qt in de Winkel). Geldt voor games die je start nadat je opnieuw inlogt.",
+                                   "Windows games in Steam use HDR on your HDR screen. Works with GE-Proton "
+                                   "(ProtonUp-Qt in the Store). Applies to games you start after you sign in again."),
+                                 self.hdr_games_switch)
+        self.hdr_games_card.voeg(self.hdr_games_row)
+        to_display = Knop(t("Scherm", "Display"), "gewoon")
+        to_display.clicked.connect(lambda _c=False: self.venster.ga_naar("scherm"))
+        self.hdr_off_row = Rij("info", t("Zet HDR ook aan voor je scherm", "Turn on HDR for your screen too"),
+                               t("Games krijgen alleen HDR als HDR aan staat bij Instellingen > Scherm.",
+                                 "Games only get HDR when HDR is on in Settings > Display."), to_display)
+        self.hdr_games_card.voeg(self.hdr_off_row)
+        for w in (self.hdr_games_title, self.hdr_games_card, self.hdr_off_row):
+            w.hide()
+
+    def show_hdr_games(self, result) -> None:
+        screens, on = result if result else (None, False)
+        offered = hdr.hdr_screen_present(screens) or on
+        self.hdr_games_title.setVisible(offered)
+        self.hdr_games_card.setVisible(offered)
+        self.hdr_games_switch.zet_stil(on)
+        self.hdr_games_switch.setEnabled(True)
+        self.hdr_off_row.setVisible(offered and not any(s.hdr_on for s in (screens or {}).values()))
+
+    def set_hdr_games(self, on: bool) -> None:
+        self.hdr_games_switch.setEnabled(False)
+        op_achtergrond(self, lambda: (hg.set_on(on), hg.steam_installed(), hg.steam_running()),
+                       lambda r: self.after_hdr_games(on, r))
+
+    def after_hdr_games(self, on: bool, result) -> None:
+        self.hdr_games_switch.setEnabled(True)
+        if not result or not result[0]:
+            self.hdr_games_switch.zet_stil(not on)
+            self.melding.toon(t("Dat lukte niet: BugOS kon de instelling niet opslaan. Is je schijf vol?",
+                                "That did not work: BugOS could not save the setting. Is your disk full?"), "fout")
+            return
+        _ok, installed, running = result
+        now = t("HDR voor games staat aan.", "HDR in games is on.") if on else \
+            t("HDR voor games staat uit.", "HDR in games is off.")
+        if running:
+            self.melding.toon(now + " " + t("Start Steam opnieuw, dan geldt het meteen.",
+                                            "Restart Steam and it applies at once."), "goed",
+                              t("Steam opnieuw starten", "Restart Steam"), lambda: self.restart_steam(on), seconden=0)
+        elif installed:
+            self.melding.toon(now + " " + t("Het geldt na opnieuw inloggen, of meteen als je Steam hier start.",
+                                            "It applies after you sign in again, or at once if you start Steam "
+                                            "here."), "goed",
+                              t("Steam starten", "Start Steam"), lambda: self.restart_steam(on), seconden=0)
+        else:
+            self.melding.toon(now + " " + t("Het geldt voor games die je start nadat je opnieuw inlogt.",
+                                            "It applies to games you start after you sign in again."), "goed")
+
+    def restart_steam(self, on: bool) -> None:
+        self.melding.toon(t("Steam wordt gestart…", "Starting Steam…"), seconden=0)
+        op_achtergrond(self, lambda: hg.restart_steam(on), self.after_steam)
+
+    def after_steam(self, result) -> None:
+        if result == "started":
+            self.melding.toon(t("Steam start. Games die je nu start, gebruiken de nieuwe instelling.",
+                                "Steam is starting. Games you start now use the new setting."), "goed")
+        elif result == "still_running":
+            self.melding.toon(t("Steam sloot niet. Sluit eerst je game (of Steam zelf) en probeer het opnieuw.",
+                                "Steam did not close. Close your game (or Steam itself) first and try again."), "let_op")
+        else:
+            self.melding.toon(t("Steam kon niet starten. Start het via het Startmenu; de instelling geldt na opnieuw "
+                                "inloggen.", "Steam could not start. Start it from the Start menu; the setting "
+                                "applies after you sign in again."), "fout")
+
+    # -------------------------------------------------------------------------------------------- anti-cheat ---
+
+    def build_anticheat(self) -> None:
+        """'Ready for anti-cheat': a short checklist (bugos_anticheat reads it all without root)."""
+        g = self.kaart(t("Klaar voor anti-cheat?", "Ready for anti-cheat?"))
+        self.anticheat_card = g
+        self.anticheat_summary = Rij("slot", t("Even kijken…", "Checking…"),
+                                     t("Secure Boot, TPM, kernel en stuurprogramma's.",
+                                       "Secure Boot, TPM, kernel and drivers."))
+        g.voeg(self.anticheat_summary)
+        self.anticheat_rows: dict[str, tuple[StatusRow, Chip]] = {}
+        for key in ("secure_boot", "tpm", "kernel", "drivers", "keys"):
+            chip = Chip("", "grijs")
+            row = StatusRow("info", ac.title(ac.Item(key, ac.UNKNOWN)), "", chip)
+            row.hide()
+            g.voeg(row)
+            self.anticheat_rows[key] = (row, chip)
+        g.voeg(Rij("info", t("Games die nooit werken", "Games that never work"), ac.never_text()))
+
+    def show_anticheat(self, items) -> None:
+        items = items or []
+        head, line = ac.verdict_text(items) if items else (
+            t("Controleren lukte niet", "Checking did not work"), t("Probeer het later nog eens.", "Try again later."))
+        self.anticheat_summary.titel.setText(head)
+        self.anticheat_summary.zet_uitleg(line)
+        self.anticheat_summary.zet_icoon({"ready": "vink", "not_ready": "uitroep"}.get(ac.verdict(items), "info")
+                                         if items else "info")
+        for item in items:
+            row, chip = self.anticheat_rows[item.key]
+            row.zet_icoon(self.STATE_ICON[item.state])
+            row.zet_uitleg(ac.explanation(item))
+            chip.setText(ac.status_word(item))
+            chip.soort = self.STATE_CHIP[item.state]
+            chip.thema_veranderd()
+            row.show()
+
+    def ververs(self) -> None:
+        self.ververs_schakels()
+        op_achtergrond(self, lambda: (hdr.read(), hg.status()), self.show_hdr_games)
+        op_achtergrond(self, ac.check, self.show_anticheat)
 
 
 class OverPagina(Blad):

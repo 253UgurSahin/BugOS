@@ -1,0 +1,573 @@
+#!/usr/bin/env python3
+"""Tests for HDR and adaptive sync on Settings > Display, and 'HDR in games' and 'Ready for anti-cheat' on
+Settings > Apps and gaming.
+
+- bugos_display_hdr: reading 'kscreen-doctor -j' (the keys libkscreen 6.8.4 writes only for what a screen can do),
+  building and checking the steps, and plain words when kscreen-doctor refuses (exit 9, or 'applying config failed!'
+  with exit 0).
+- bugos_hdr_games: the environment.d file (PROTON_ENABLE_WAYLAND=1 only, as GE-Proton's README says) and restarting
+  Steam with the setting.
+- bugos_anticheat: fake /sys and /proc trees, and real public signatures in tools/fixtures/anticheat: the two
+  Authenticode signatures of the BugOS kernel (Fedora kernel-core 7.3.6-200.fc44: 'Fedora Secure Boot Signer' and
+  Universal Blue's 'ublue kernel') and Universal Blue's kernel key from /etc/pki/akmods/certs.
+- The two pages, offscreen with preview data.
+
+Nothing on your computer changes. Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_settings_gaming.py
+"""
+
+from __future__ import annotations
+
+import importlib.machinery
+import importlib.util
+import json
+import os
+import struct
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+FIX = ROOT / "tools" / "fixtures" / "anticheat"
+sys.path.insert(0, str(ROOT / "system_files" / "usr" / "lib" / "bugos" / "python"))
+TMP = Path(tempfile.mkdtemp(prefix="bugos-gaming-test-"))
+os.environ.update(BUGOS_INSTELLINGEN_VOORBEELD="1", LC_ALL="en_US.UTF-8", HOME=str(TMP), BUGOS_SYS=str(TMP / "sys"),
+                  XDG_CONFIG_HOME=str(TMP / "config"))
+os.environ.pop("BUGOS_VB_HDR", None)
+os.environ.pop("BUGOS_VB_SCHERMEN", None)
+
+import bugos_config as bi  # noqa: E402
+import bugos_anticheat as ac  # noqa: E402
+import bugos_display_hdr as hdr  # noqa: E402
+import bugos_hdr_games as hg  # noqa: E402
+
+failures = 0
+
+
+def check(condition: bool, what: str) -> None:
+    global failures
+    print(("OK    " if condition else "FAIL  ") + what)
+    if not condition:
+        failures += 1
+
+
+class Real:
+    """Run a block as on a real computer (not the preview), and put the preview back afterwards."""
+
+    def __enter__(self):
+        bi.VOORBEELD = False
+
+    def __exit__(self, *_a):
+        bi.VOORBEELD = True
+
+
+# ============================================================================== kscreen-doctor -j (HDR, VRR) ===
+
+# The owner's PC: a 5120x2160 HDR OLED on DisplayPort (HDR, wide colour gamut and VRR), a TV on HDMI (HDR, no VRR),
+# an old office monitor (none of it; no 'enabled' key: it cannot be turned off) and an unplugged connector. The keys
+# are those of libkscreen's ConfigSerializer::serializeOutput.
+OLED = {"id": 1, "name": "DP-1", "type": 14, "connected": True, "enabled": True, "priority": 1, "pos": {"x": 0, "y": 0},
+        "scale": 2, "rotation": 1, "currentModeId": "1", "preferredModes": ["1"], "followPreferredMode": False,
+        "clones": [], "replicationSource": 0, "size": {"width": 5120, "height": 2160},
+        "sizeMM": {"width": 1190, "height": 500}, "icon": "", "overscan": 0, "rgbRange": 0,
+        "modes": [{"id": "1", "name": "5120x2160@165", "refreshRate": 164.9, "size": {"width": 5120, "height": 2160}}],
+        "vrrPolicy": 2, "hdr": True, "sdr-brightness": 250, "wcg": True, "iccProfilePath": "", "ddcCiAllowed": True,
+        "maxBpc": 10, "edrPolicy": 0}
+TV = {"id": 2, "name": "HDMI-A-1", "type": 6, "connected": True, "enabled": True, "priority": 2,
+      "pos": {"x": 2560, "y": 0}, "scale": 1, "rotation": 1, "currentModeId": "5", "modes": [],
+      "hdr": False, "sdr-brightness": 200, "wcg": False}
+OFFICE = {"id": 3, "name": "DVI-I-1", "type": 4, "connected": True, "priority": 3, "pos": {"x": 4480, "y": 0},
+          "scale": 1, "rotation": 1, "currentModeId": "9", "modes": []}
+UNPLUGGED = {"id": 4, "name": "DP-2", "type": 14, "connected": False, "enabled": False, "vrrPolicy": 0,
+             "hdr": False, "wcg": False}
+HDR_ONLY = {"id": 5, "name": "DP-3", "connected": True, "enabled": True, "hdr": False, "sdr-brightness": 200}
+JSON = json.dumps({"outputs": [OLED, TV, OFFICE, UNPLUGGED, HDR_ONLY], "screen": {"id": 0}, "tabletModeAvailable": False,
+                   "tabletModeEngaged": False})
+
+screens = hdr.read_screens(JSON)
+check(sorted(screens) == ["DP-1", "DP-3", "DVI-I-1", "HDMI-A-1"], "kscreen -j: the connected screens, not the unplugged one")
+o = screens["DP-1"]
+check(o.hdr_capable and o.hdr_on and o.sdr_nits == 250 and o.vrr_capable and o.vrr == "automatic",
+      "kscreen -j: the OLED can do HDR (on, 250 nits) and VRR (automatic)")
+check(screens["HDMI-A-1"].hdr_capable and not screens["HDMI-A-1"].hdr_on and not screens["HDMI-A-1"].vrr_capable,
+      "kscreen -j: the TV can do HDR (off) but has no VRR (no vrrPolicy key)")
+check(not screens["DVI-I-1"].hdr_capable and not screens["DVI-I-1"].vrr_capable and screens["DVI-I-1"].enabled,
+      "kscreen -j: a monitor without the keys can do neither, and without 'enabled' it is on")
+check(not screens["DP-3"].hdr_capable, "kscreen -j: HDR without wide colour gamut is not offered (as KDE's own settings)")
+check([hdr.read_screens(json.dumps({"outputs": [dict(OLED, vrrPolicy=n)]}))["DP-1"].vrr for n in (0, 1, 2)]
+      == ["never", "always", "automatic"], "kscreen -j: vrrPolicy 0/1/2 is never/always/automatic (KScreen::Output::VrrPolicy)")
+check(hdr.read_screens("not json") == {} and hdr.read_screens("") == {} and hdr.read_screens('{"outputs": 3}') == {},
+      "kscreen -j: odd output gives no screens, no crash")
+check(hdr.hdr_screen_present(screens) and not hdr.hdr_screen_present({"DVI-I-1": screens["DVI-I-1"]})
+      and not hdr.hdr_screen_present(None), "an HDR screen is present (the OLED), not with only the office monitor")
+
+check((hdr.nits_to_percent(80), hdr.nits_to_percent(480), hdr.nits_to_percent(200), hdr.nits_to_percent(1000),
+       hdr.nits_to_percent(None)) == (0, 100, 30, 100, 30),
+      "SDR brightness: 80..480 nits is 0..100 % (Windows' scale), KWin's default 200 nits is 30 %")
+check(all(hdr.nits_to_percent(hdr.percent_to_nits(p)) == p for p in range(101)) and hdr.percent_to_nits(130) == 480,
+      "SDR brightness: percent -> nits -> percent is the same, and it never goes past 480 nits")
+
+check(hdr.hdr_step("DP-1", True) == "output.DP-1.hdr.enable" and hdr.hdr_step("DP-1", False) == "output.DP-1.hdr.disable",
+      "steps: HDR on and off in kscreen-doctor's words")
+check(hdr.sdr_step("DP-1", 250) == "output.DP-1.sdr-brightness.250" and hdr.sdr_step("DP-1", 9000).endswith(".480"),
+      "steps: SDR brightness in nits, never more than 480")
+check(hdr.vrr_step("DP-1", "automatic") == "output.DP-1.vrrpolicy.automatic", "steps: adaptive sync 'vrrpolicy'")
+check(all(hdr.valid_step(s) for s in ("output.DP-1.hdr.enable", "output.HDMI-A-1.sdr-brightness.80",
+                                       "output.eDP-1.vrrpolicy.never")), "steps: what BugOS builds is valid")
+check(not any(hdr.valid_step(s) for s in ("output.DP-1.hdr.toggle", "output.DP-1.sdr-brightness.5000",
+                                           "output.DP-1.sdr-brightness.50", "output.DP.1.hdr.enable",
+                                           "output.DP-1.vrrpolicy.sometimes", "output.DP-1.hdr.enable --json",
+                                           "output.-x.hdr.enable", None)),
+      "steps: nothing else (other values, a dot in the name, extra words)")
+try:
+    hdr.vrr_step("DP-1", "sometimes")
+    check(False, "steps: an unknown VRR policy is refused")
+except ValueError:
+    check(True, "steps: an unknown VRR policy is refused")
+check(hdr.applied(["output.DP-1.hdr.enable", "output.DP-1.sdr-brightness.251", "output.DP-1.vrrpolicy.automatic"], screens)
+      and not hdr.applied(["output.HDMI-A-1.hdr.enable"], screens) and not hdr.applied(["output.X-9.hdr.enable"], screens),
+      "read back: what is there counts (2 nits of rounding allowed), what is not, does not")
+
+
+class FakeDoctor:
+    """kscreen-doctor: answers -j from self.outputs and does (or refuses) the steps."""
+
+    def __init__(self, outputs, code=0, says="", ignores=False, warning=""):
+        self.outputs, self.code, self.says, self.ignores, self.warning = outputs, code, says, ignores, warning
+        self.calls = []
+
+    def __call__(self, *cmd, timeout=0):
+        self.calls.append(cmd)
+        if cmd[0] != "kscreen-doctor":
+            return 127, ""
+        if cmd[1:] == ("-j",):
+            return 0, json.dumps({"outputs": self.outputs}) + "\n" + self.warning
+        if self.code == 0 and not self.says and not self.ignores:
+            o = {x["name"]: x for x in self.outputs}
+            for step in cmd[1:]:
+                _o, name, kind, value = step.split(".", 3)
+                if kind == "hdr":
+                    o[name]["hdr"] = value == "enable"
+                elif kind == "sdr-brightness":
+                    o[name]["sdr-brightness"] = int(value)
+                else:
+                    o[name]["vrrPolicy"] = {"never": 0, "always": 1, "automatic": 2}[value]
+        return self.code, self.says
+
+
+hdr.REREAD_WAIT = 0
+old_run = hdr.RUN
+with Real():
+    doc = FakeDoctor([dict(TV)], warning="kscreen.doctor: some Qt warning {with braces}")
+    hdr.RUN = doc
+    r = hdr.apply([hdr.hdr_step("HDMI-A-1", True)])
+    check(r.ok and doc.calls[0] == ("kscreen-doctor", "output.HDMI-A-1.hdr.enable") and doc.outputs[0]["hdr"] is True,
+          "apply: HDR on goes to kscreen-doctor and is read back (a warning after the JSON does no harm)")
+    doc = FakeDoctor([dict(TV)], code=9, says="Wrong input: Only allowed values for hdr are \"enable\", \"disable\"")
+    hdr.RUN = doc
+    r = hdr.apply([hdr.hdr_step("HDMI-A-1", True)])
+    check(not r.ok and r.reason == "refused", "apply: kscreen-doctor's exit code 9 (wrong input) is a failure")
+    doc = FakeDoctor([dict(TV)], code=0, says="applying config failed! The output does not support HDR\n")
+    hdr.RUN = doc
+    r = hdr.apply([hdr.hdr_step("HDMI-A-1", True)])
+    check(not r.ok and r.reason == "refused", "apply: 'applying config failed!' with exit code 0 is a failure too")
+    doc = FakeDoctor([dict(TV)], ignores=True)
+    hdr.RUN = doc
+    r = hdr.apply([hdr.hdr_step("HDMI-A-1", True)])
+    check(not r.ok and r.reason == "not_applied" and sum(c[1:] == ("-j",) for c in doc.calls) == 3,
+          "apply: says nothing but the screen did not change: a failure, after reading back three times")
+    doc = FakeDoctor([dict(TV)])
+    hdr.RUN = doc
+    r = hdr.apply(["output.HDMI-A-1.hdr.enable; reboot"])
+    check(not r.ok and r.reason == "invalid" and not doc.calls, "apply: an invalid step is never sent")
+    hdr.RUN = lambda *c, timeout=0: (127, "")
+    check(hdr.apply([hdr.hdr_step("DP-1", True)]).reason == "missing" and hdr.read() is None,
+          "apply: no kscreen-doctor: 'missing', and reading gives None")
+hdr.RUN = old_run
+texts = [hdr.failure_text(x) for x in ("refused", "not_applied", "missing", "no_answer", "")]
+check(all(x and "{" not in x for x in texts) and "DisplayPort" in texts[0] and texts[0] == texts[1],
+      "apply: every failure has plain words (a refused change asks about the cable and the screen's own menu)")
+
+# ======================================================================================== HDR in games ===
+
+envfile = TMP / "config" / "environment.d" / "80-bugos-hdr-games.conf"
+calls: list[tuple] = []
+started: list[tuple] = []
+hg.RUN = lambda *c, timeout=0: (calls.append(c), (0, ""))[1]
+hg.START = lambda *c: (started.append(c), True)[1]
+with Real():
+    check(hg.env_file() == envfile and not hg.is_on(), "HDR in games: the file is ~/.config/environment.d/80-bugos-hdr-games.conf")
+    check(hg.set_on(True) and hg.is_on() and hg.status(), "HDR in games: on writes the file")
+    text = envfile.read_text()
+    lines = [x for x in text.splitlines() if x and not x.startswith("#")]
+    check(lines == ["PROTON_ENABLE_WAYLAND=1"],
+          f"HDR in games: only PROTON_ENABLE_WAYLAND=1 (GE-Proton detects HDR itself; no DXVK_HDR) ({lines})")
+    check(all("=" in x and " " not in x.split("=")[0] for x in lines),
+          "HDR in games: environment.d syntax (KEY=VALUE, comments with #)")
+    check(("systemctl", "--user", "set-environment", "PROTON_ENABLE_WAYLAND=1") in calls,
+          "HDR in games: also told to the systemd user manager")
+    check(hg.set_on(False) and not envfile.exists() and not hg.is_on()
+          and ("systemctl", "--user", "unset-environment", "PROTON_ENABLE_WAYLAND") in calls,
+          "HDR in games: off removes the file and the variable")
+    envfile.parent.mkdir(parents=True, exist_ok=True)
+    envfile.write_text("PROTON_ENABLE_WAYLAND=0\n")
+    check(not hg.is_on(), "HDR in games: a file that says 0 is off")
+    envfile.unlink()
+    check(hg.start_command(True) == ["flatpak", "run", "--env=PROTON_ENABLE_WAYLAND=1", "com.valvesoftware.Steam"]
+          and "--env=PROTON_ENABLE_WAYLAND=0" in hg.start_command(False),
+          "Steam: started with the setting (0 when off: Proton reads that as off, whatever the session holds)")
+    flat = TMP / "flatpak"
+    check(not hg.steam_installed([flat]), "Steam: not installed")
+    (flat / "app" / "com.valvesoftware.Steam" / "current").mkdir(parents=True)
+    check(hg.steam_installed([flat]), "Steam: installed (Flatpak, from the Store)")
+
+    # Restart: running -> 'steam -shutdown', wait until it is gone, start with the setting.
+    hg.POLL = 0
+    answers = iter([(0, "com.valvesoftware.Steam\n"), (0, ""), (0, "com.valvesoftware.Steam\n"), (0, "")])
+    calls.clear()
+    started.clear()
+    hg.RUN = lambda *c, timeout=0: (calls.append(c), next(answers) if c[:2] == ("flatpak", "ps") else (0, ""))[1]
+    check(hg.restart_steam(True) == "started" and ("flatpak", "run", "com.valvesoftware.Steam", "-shutdown") in calls
+          and started == [tuple(hg.start_command(True))], "Steam: restart closes Steam nicely, then starts it with HDR")
+    hg.RUN = lambda *c, timeout=0: (0, "com.valvesoftware.Steam\n")
+    hg.STEAM_STOP_WAIT = 0
+    started.clear()
+    check(hg.restart_steam(True) == "still_running" and not started,
+          "Steam: does not close (a game holds it): say so, and do not start a second one")
+    hg.RUN = lambda *c, timeout=0: (0, "org.mozilla.firefox\n")
+    check(hg.restart_steam(False) == "started" and started == [tuple(hg.start_command(False))],
+          "Steam: not running: just start it")
+    hg.START = lambda *c: False
+    check(hg.restart_steam(True) == "failed", "Steam: could not start: 'failed'")
+
+# ================================================================================== ready for anti-cheat ===
+
+GUID = ac.EFI_GLOBAL
+
+
+def tree(name: str) -> Path:
+    root = TMP / name
+    (root / "sys").mkdir(parents=True)
+    (root / "proc" / "sys" / "kernel").mkdir(parents=True)
+    (root / "modules" / "7.3.6-200.fc44.x86_64").mkdir(parents=True)
+    return root
+
+
+def efivar(root: Path, name: str, guid: str, value: bytes) -> None:
+    d = root / "sys" / "firmware" / "efi" / "efivars"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{name}-{guid}").write_bytes(b"\x06\x00\x00\x00" + value)
+
+
+def pe_with(signatures: list[bytes]) -> bytes:
+    """A small PE32+ file (like an EFI-stub kernel) whose certificate table holds these PKCS#7 blobs."""
+    head = bytearray(0x200)
+    head[:2] = b"MZ"
+    struct.pack_into("<I", head, 0x3C, 0x80)
+    head[0x80:0x84] = b"PE\0\0"
+    opt = 0x80 + 24
+    struct.pack_into("<H", head, opt, 0x20B)
+    struct.pack_into("<I", head, opt + 108, 16)            # NumberOfRvaAndSizes
+    table = b""
+    for sig in signatures:
+        entry = struct.pack("<IHH", 8 + len(sig), 0x200, 2) + sig
+        table += entry + b"\0" * ((-len(entry)) % 8)
+    body = b"\0" * 0x400
+    struct.pack_into("<II", head, opt + 112 + 4 * 8, len(head) + len(body), len(table))
+    return bytes(head) + body + table
+
+
+def der(tag: int, content: bytes) -> bytes:
+    n = len(content)
+    size = bytes([n]) if n < 0x80 else bytes([0x82]) + n.to_bytes(2, "big")
+    return bytes([tag]) + size + content
+
+
+def certificate(cn: str, org: str = "") -> bytes:
+    """A minimal X.509 certificate (structure only), for a key someone made at home."""
+    def name(cn_, org_):
+        rdns = der(0x31, der(0x30, der(0x06, bytes.fromhex("550403")) + der(0x0C, cn_.encode())))
+        if org_:
+            rdns += der(0x31, der(0x30, der(0x06, bytes.fromhex("55040a")) + der(0x0C, org_.encode())))
+        return der(0x30, rdns)
+    alg = der(0x30, der(0x06, bytes.fromhex("2a864886f70d01010b")))
+    tbs = der(0x30, der(0xA0, der(0x02, b"\x02")) + der(0x02, b"\x01") + alg + name(cn, org)
+              + der(0x30, der(0x17, b"200101000000Z") + der(0x17, b"400101000000Z")) + name(cn, org)
+              + der(0x30, alg + der(0x03, b"\x00\x01")))
+    return der(0x30, tbs + alg + der(0x03, b"\x00" + b"\x01" * 16))
+
+
+def signature_list(certs: list[bytes], hashes: int = 0) -> bytes:
+    """EFI_SIGNATURE_LISTs as in MokListRT: one per X.509 key, and one with SHA-256 file hashes."""
+    out = b""
+    for c in certs:
+        out += ac.X509_TYPE + struct.pack("<III", 28 + 16 + len(c), 0, 16 + len(c)) + b"\x11" * 16 + c
+    if hashes:
+        sha = bytes.fromhex("2616c4c14c509240aca941f936934328")
+        out += sha + struct.pack("<III", 28 + hashes * 48, 0, 48) + (b"\x22" * 16 + b"\x33" * 32) * hashes
+    return out
+
+
+fedora_sig, ublue_sig = (FIX / "fedora-kernel-signature.p7").read_bytes(), (FIX / "ublue-kernel-signature.p7").read_bytes()
+ublue_key = (FIX / "ublue-kernel-key.der").read_bytes()
+check(ac.certificate_subjects(fedora_sig) == ["kernel-signer, Fedora Secure Boot Signer, bkernel01 kernel, Red Hat, Inc."],
+      "DER: the signer of Fedora's kernel signature (CN, OU and O)")
+check(ac.certificate_subjects(ublue_key) == ["ublue kernel, kernel signing, Universal Blue"],
+      "DER: Universal Blue's kernel key")
+check(ac.certificate_subjects(b"\x30\x82\xff\xff garbage") == [] and ac.certificate_subjects(b"") == [],
+      "DER: broken data gives nothing, no crash")
+
+REL = "7.3.6-200.fc44.x86_64"
+RUNS: list[tuple] = []
+ac.RUN = lambda *c, timeout=0: (RUNS.append(c), (127, ""))[1]   # no mokutil, unless a test says so
+
+
+def run_check(root: Path) -> dict[str, ac.Item]:
+    with Real():
+        return {i.key: i for i in ac.check(root / "sys", root / "proc", root / "modules", REL)}
+
+
+# The owner's PC as it should be: UEFI with Secure Boot on, a TPM 2.0, the BugOS kernel, no unsigned drivers, and
+# only Fedora's CA (shim's own) and Universal Blue's key as extra keys.
+good = tree("good")
+efivar(good, "SecureBoot", GUID, b"\x01")
+efivar(good, "SetupMode", GUID, b"\x00")
+efivar(good, "MokListRT", ac.SHIM_GUID, signature_list([ublue_key]))
+(good / "sys" / "class" / "tpm" / "tpm0").mkdir(parents=True)
+(good / "sys" / "class" / "tpm" / "tpm0" / "tpm_version_major").write_text("2\n")
+(good / "proc" / "sys" / "kernel" / "tainted").write_text("4096\n")   # out-of-tree (signed) module: fine
+(good / "modules" / REL / "vmlinuz").write_bytes(pe_with([fedora_sig, ublue_sig]))
+items = run_check(good)
+check([i for i in items] == ["secure_boot", "tpm", "kernel", "drivers", "keys"], "anti-cheat: five points, in order")
+check(all(i.state == ac.OK for i in items.values()), f"anti-cheat: the good PC is OK everywhere "
+      f"({[(i.key, i.state, i.why) for i in items.values()]})")
+check(items["kernel"].why == "fedora" and ac.explanation(items["kernel"]) == "Signed by: Fedora, Universal Blue.",
+      "anti-cheat: the kernel is signed by Fedora (and Universal Blue), read from its own file")
+check(ac.verdict(list(items.values())) == "ready" and ac.verdict_text(list(items.values()))[0] == "Ready for anti-cheat",
+      "anti-cheat: verdict 'Ready for anti-cheat'")
+check(not RUNS, "anti-cheat: everything read from /sys and /proc, no mokutil needed")
+
+# Secure Boot off, setup mode, legacy BIOS.
+off = tree("off")
+efivar(off, "SecureBoot", GUID, b"\x00")
+it = run_check(off)
+check(it["secure_boot"].state == ac.BAD and it["secure_boot"].why == "off"
+      and "Turn on Secure Boot in your BIOS/UEFI" in ac.explanation(it["secure_boot"]),
+      "anti-cheat: Secure Boot off -> 'Turn on Secure Boot in your BIOS/UEFI'")
+check(it["keys"].state == ac.UNKNOWN and "Secure Boot is on" in ac.explanation(it["keys"]),
+      "anti-cheat: without Secure Boot the keys cannot be checked, and it says so")
+setup = tree("setup")
+efivar(setup, "SecureBoot", GUID, b"\x01")
+efivar(setup, "SetupMode", GUID, b"\x01")
+check(run_check(setup)["secure_boot"].why == "setup_mode", "anti-cheat: Secure Boot in setup mode checks nothing: not OK")
+legacy = tree("legacy")
+it = run_check(legacy)
+check(it["secure_boot"].why == "legacy" and "UEFI" in ac.explanation(it["secure_boot"]),
+      "anti-cheat: no /sys/firmware/efi: legacy BIOS mode, Secure Boot needs UEFI")
+check(it["kernel"].state == ac.UNKNOWN and it["drivers"].state == ac.UNKNOWN,
+      "anti-cheat: kernel file and taint missing: unknown, not a guess")
+noefivars = tree("noefivars")
+(noefivars / "sys" / "firmware" / "efi" / "efivars").mkdir(parents=True)
+check(run_check(noefivars)["secure_boot"].state == ac.UNKNOWN, "anti-cheat: efivars not readable and no mokutil: unknown")
+ac.RUN = lambda *c, timeout=0: (0, "SecureBoot enabled\n") if c == ("mokutil", "--sb-state") else (127, "")
+check(run_check(noefivars)["secure_boot"].state == ac.OK, "anti-cheat: efivars not readable: 'mokutil --sb-state' tells")
+ac.RUN = lambda *c, timeout=0: (0, "SecureBoot disabled\n") if c == ("mokutil", "--sb-state") else (127, "")
+check(run_check(noefivars)["secure_boot"].why == "off", "anti-cheat: mokutil says disabled -> off")
+ac.RUN = lambda *c, timeout=0: (127, "")
+
+# TPM.
+for name, version, state, why in (("tpm1", "1", ac.BAD, "v1"), ("tpmx", None, ac.UNKNOWN, "version")):
+    r = tree(name)
+    (r / "sys" / "class" / "tpm" / "tpm0").mkdir(parents=True)
+    if version:
+        (r / "sys" / "class" / "tpm" / "tpm0" / "tpm_version_major").write_text(version + "\n")
+    i = run_check(r)["tpm"]
+    check((i.state, i.why) == (state, why), f"anti-cheat: TPM version {version}: {state}")
+i = run_check(off)["tpm"]
+check(i.state == ac.BAD and i.why == "none" and "fTPM" in ac.explanation(i) and "PTT" in ac.explanation(i),
+      "anti-cheat: no TPM: turn it on in the BIOS/UEFI (fTPM on AMD, PTT on Intel)")
+
+# Kernel: someone else's signature, or none.
+own = tree("ownkernel")
+(own / "modules" / REL / "vmlinuz").write_bytes(pe_with([der(0x30, certificate("Bob's kernel key", "Home"))]))
+i = run_check(own)["kernel"]
+check(i.state == ac.BAD and i.why == "other" and "Bob's kernel key" in ac.explanation(i),
+      "anti-cheat: a kernel signed with a home-made key is not OK, and names the key")
+unsigned = tree("unsigned")
+(unsigned / "modules" / REL / "vmlinuz").write_bytes(pe_with([]))
+check(run_check(unsigned)["kernel"].why == "unsigned", "anti-cheat: an unsigned kernel is not OK")
+(unsigned / "modules" / REL / "vmlinuz").write_bytes(b"\x7fELF not a PE file")
+check(run_check(unsigned)["kernel"].why == "unsigned", "anti-cheat: a kernel without a PE signature is not OK")
+
+# Drivers: bit 13 of /proc/sys/kernel/tainted.
+(off / "proc" / "sys" / "kernel" / "tainted").write_text(str(8192 | 4096 | 1) + "\n")
+i = run_check(off)["drivers"]
+check(i.state == ac.BAD and "valid signature" in ac.explanation(i), "anti-cheat: an unsigned driver is loaded: not OK")
+
+# Keys: a home-made key and a file hash next to Universal Blue's.
+efivar(good, "MokListRT", ac.SHIM_GUID, signature_list([ublue_key, certificate("My own key", "Bob")], hashes=1))
+i = run_check(good)["keys"]
+check(i.state == ac.WARN and "My own key" in ac.explanation(i) and "ublue" not in " ".join(i.names)
+      and any("fingerprint" in n for n in i.names), f"anti-cheat: a home-made key and a file hash are named ({i.names})")
+check(ac.verdict(list(run_check(good).values())) == "unsure", "anti-cheat: a warning makes the verdict 'probably ready'")
+(good / "sys" / "firmware" / "efi" / "efivars" / f"MokListRT-{ac.SHIM_GUID}").unlink()
+check(run_check(good)["keys"].state == ac.UNKNOWN, "anti-cheat: key list not readable and no mokutil: unknown")
+ac.RUN = lambda *c, timeout=0: (1, "MokListRT is empty\n") if c == ("mokutil", "--list-enrolled") else (127, "")
+check(run_check(good)["keys"].state == ac.OK, "anti-cheat: mokutil says the list is empty: OK")
+MOKUTIL = ("[key 1]\nSHA1 Fingerprint: 12:34\nCertificate:\n    Data:\n"
+           "        Subject: O = Universal Blue, OU = kernel signing, CN = ublue kernel, emailAddress = x@y\n"
+           "[key 2]\n        Subject: CN = Bob's MOK\n")
+ac.RUN = lambda *c, timeout=0: (0, MOKUTIL) if c == ("mokutil", "--list-enrolled") else (127, "")
+i = run_check(good)["keys"]
+check(i.state == ac.WARN and i.names == ["Bob's MOK"], f"anti-cheat: mokutil's list: only the home-made key counts ({i.names})")
+ac.RUN = lambda *c, timeout=0: (127, "")
+
+check(ac.verdict([ac.Item("a", ac.OK), ac.Item("b", ac.UNKNOWN)]) == "unsure"
+      and ac.verdict([ac.Item("a", ac.BAD), ac.Item("b", ac.UNKNOWN)]) == "not_ready",
+      "anti-cheat: unknown is 'probably', anything not OK is 'not ready'")
+check(ac.verdict_text([ac.Item("a", ac.BAD), ac.Item("b", ac.BAD)])[1] == "2 things left to do.",
+      "anti-cheat: says how many things are left to do")
+never = ac.never_text()
+check(all(g in never for g in ("Valorant", "Call of Duty", "areweanticheatyet.com")), "anti-cheat: says which games never work")
+check(all(ac.explanation(ac.Item(k, ac.UNKNOWN, "unreadable")).startswith("BugOS could not read this")
+          for k in ("secure_boot", "tpm", "kernel", "drivers")), "anti-cheat: what needs root says 'could not read'")
+
+# ================================================================================================ pages ===
+
+lader = importlib.machinery.SourceFileLoader("instellingen", str(ROOT / "system_files" / "usr" / "bin" / "bugos-settings"))
+spec = importlib.util.spec_from_loader("instellingen", lader)
+mod = importlib.util.module_from_spec(spec)
+sys.modules["instellingen"] = mod
+lader.exec_module(mod)
+from PySide6.QtCore import QThreadPool  # noqa: E402
+from PySide6.QtWidgets import QDialog  # noqa: E402
+
+import bugos_settings_scherm as scherm_mod  # noqa: E402
+
+app = mod.maak_app("bugos-settings", "bugos-settings", ["test"])
+window = mod.Instellingen("start")
+window.resize(1100, 900)
+
+
+def settle() -> None:
+    for _ in range(4):
+        QThreadPool.globalInstance().waitForDone(5000)
+        app.processEvents()
+
+
+def preview(name: str) -> dict:
+    return next(o for o in bi._VB["kscreen"]["outputs"] if o["name"] == name)
+
+
+window.ga_naar("scherm")
+settle()
+page = window.paginas["scherm"]
+check(page.hdr_row.isVisibleTo(page) and not page.hdr_switch.isChecked() and not page.sdr_row.isVisibleTo(page)
+      and page.vrr_row.isVisibleTo(page) and page.vrr_choices.knoppen["automatic"].isChecked(),
+      "Display: an HDR and VRR screen shows HDR (off), adaptive sync (Automatic), no SDR brightness while HDR is off")
+
+
+class Keep:
+    answer = QDialog.DialogCode.Accepted
+
+    def __init__(self, _parent):
+        pass
+
+    def exec(self):
+        return Keep.answer
+
+
+old_dialog = scherm_mod.HoudenDialoog
+scherm_mod.HoudenDialoog = Keep
+page.hdr_switch.click()
+settle()
+check(preview("eDP-1")["hdr"] is True and page.hdr_switch.isChecked() and page.sdr_row.isVisibleTo(page),
+      "Display: HDR on applies at once, keeps it after 'Keep', and shows SDR brightness")
+Keep.answer = QDialog.DialogCode.Rejected
+page.hdr_switch.click()      # off: no question
+settle()
+page.hdr_switch.click()      # on again, but 'Go back'
+settle()
+check(preview("eDP-1")["hdr"] is False and not page.hdr_switch.isChecked() and "off again" in page.melding.tekst.text(),
+      "Display: HDR on, then 'Go back' (or the 15 s pass): HDR is off again")
+Keep.answer = QDialog.DialogCode.Accepted
+page.hdr_switch.click()
+settle()
+page.sdr_slider.balk.setValue(50)
+page.sdr_slider.wacht.timeout.emit()
+settle()
+check(preview("eDP-1")["sdr-brightness"] == hdr.percent_to_nits(50) == 280,
+      "Display: the SDR brightness slider sets nits (50 % = 280 nits)")
+page.vrr_choices.knoppen["always"].click()
+settle()
+check(preview("eDP-1")["vrrPolicy"] == 1 and page.vrr_choices.knoppen["always"].isChecked(),
+      "Display: adaptive sync 'Always' applies at once")
+old_apply = hdr.apply
+hdr.apply = lambda steps: hdr.Result(False, "refused")
+page.vrr_choices.knoppen["never"].click()
+settle()
+check(page.melding.tekst.text() == hdr.failure_text("refused") and page.melding.isVisibleTo(page)
+      and page.vrr_choices.knoppen["always"].isChecked() and page.beeld_kaart.isEnabled(),
+      "Display: a refused change says so in plain words and shows how it really is")
+hdr.apply = old_apply
+scherm_mod.HoudenDialoog = old_dialog
+lijst = bi.beeldschermen()
+page.toon((70, False, 1.25, lijst, {}))
+check(not page.hdr_row.isVisibleTo(page) and not page.vrr_row.isVisibleTo(page) and not page.sdr_row.isVisibleTo(page),
+      "Display: a screen without HDR or VRR shows neither")
+page.toon((70, False, 1.25, lijst))
+check(not page.hdr_row.isVisibleTo(page), "Display: the old answer without colour data still works (nothing extra)")
+
+window.ga_naar("spelen")
+settle()
+games = window.paginas["spelen"]
+check(games.hdr_games_card.isVisibleTo(games) and games.hdr_games_switch.isEnabled(),
+      "Gaming: 'HDR in games' is offered (the preview screen can do HDR)")
+games.show_hdr_games(({"DVI-I-1": screens["DVI-I-1"]}, False))
+check(not games.hdr_games_card.isVisibleTo(games) and not games.hdr_games_title.isVisibleTo(games),
+      "Gaming: no HDR screen: 'HDR in games' is not offered")
+games.show_hdr_games(({"DVI-I-1": screens["DVI-I-1"]}, True))
+check(games.hdr_games_card.isVisibleTo(games), "Gaming: switched on earlier: still shown, so you can turn it off")
+games.show_hdr_games(({"HDMI-A-1": screens["HDMI-A-1"]}, False))
+check(games.hdr_games_card.isVisibleTo(games) and games.hdr_off_row.isVisibleTo(games),
+      "Gaming: an HDR screen with HDR off: a hint to turn it on under Display")
+games.show_hdr_games((screens, False))
+check(not games.hdr_off_row.isVisibleTo(games), "Gaming: HDR on for a screen: no hint")
+games.hdr_games_switch.click()
+settle()
+check(bi._VB.get("hdr_games") is True and games.melding.knop.text() == "Restart Steam",
+      "Gaming: switching on saves it and offers 'Restart Steam' (Steam runs)")
+games.melding.knop.click()
+settle()
+check("Steam is starting" in games.melding.tekst.text(), "Gaming: 'Restart Steam' restarts it with the setting")
+bi._VB["steam_running"] = False
+games.hdr_games_switch.click()
+settle()
+check(bi._VB.get("hdr_games") is False and games.melding.knop.text() == "Start Steam"
+      and "sign in again" in games.melding.tekst.text(),
+      "Gaming: switching off, Steam closed: after the next sign-in, or 'Start Steam' now")
+old_set = hg.set_on
+hg.set_on = lambda on, path=None: False
+games.hdr_games_switch.click()
+settle()
+check(not games.hdr_games_switch.isChecked() and "could not save" in games.melding.tekst.text(),
+      "Gaming: saving fails: the switch goes back and it says so")
+hg.set_on = old_set
+
+summary = games.anticheat_summary
+check(summary.titel.text() == "Not ready for anti-cheat yet" and games.anticheat_rows["secure_boot"][1].text() == "Not OK"
+      and games.anticheat_rows["tpm"][1].text() == "OK" and games.anticheat_rows["keys"][1].text() == "Unknown",
+      "Gaming: the anti-cheat checklist (preview: Secure Boot off) with a status per point")
+check("Turn on Secure Boot in your BIOS/UEFI" in games.anticheat_rows["secure_boot"][0].uitleg.text(),
+      "Gaming: the advice is on the row")
+games.show_anticheat([ac.Item(k, ac.OK) for k in ("secure_boot", "tpm", "kernel", "drivers", "keys")])
+check(summary.titel.text() == "Ready for anti-cheat", "Gaming: all OK: 'Ready for anti-cheat'")
+games.show_anticheat(None)
+check(summary.titel.text() == "Checking did not work", "Gaming: the check itself failed: it says so")
+from PySide6.QtWidgets import QLabel  # noqa: E402
+texts = " ".join(w.text() for w in games.findChildren(QLabel))
+check("Valorant" in texts, "Gaming: the page says which games never work")
+
+window.close()
+print()
+print("All OK" if not failures else f"{failures} FAILED")
+sys.exit(1 if failures else 0)

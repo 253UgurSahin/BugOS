@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 import bugos_config as bi
+import bugos_display_hdr as hdr
 import bugos_ui
 from bugos_ui import (Chip, Groep, Kaart, KeuzeKaart, Knop, Rij, Voortgang, label, leeg_groep, lijn_icoon, px,
                       schermmaat, sectie, t)
@@ -448,10 +449,12 @@ class SchermPagina(Blad):
     uitleg_en = "Brightness, warm light for the evening, and how big everything is."
     zoekwoorden = ("scherm beeldscherm monitor helderheid nachtlicht nachtlampje groot groter klein schaal tekst "
                    "resolutie verversing hz draaien kantelen staand tweede scherm tv beamer projector uitbreiden "
-                   "dupliceren hoofdscherm "
+                   "dupliceren hoofdscherm hdr sdr helderheid vrr adaptieve synchronisatie freesync g-sync gsync "
+                   "variabele verversing oled "
                    "display screen monitor brightness night light night color blue light size bigger smaller scale "
                    "scaling text resolution refresh rate rotate rotation portrait second screen tv projector extend "
-                   "duplicate mirror main screen")
+                   "duplicate mirror main screen high dynamic range sdr brightness vrr variable refresh rate adaptive "
+                   "sync freesync g-sync gsync oled")
     kde = "kcm_kscreen"
 
     def bouw(self) -> None:
@@ -524,6 +527,7 @@ class SchermPagina(Blad):
         self.hz_rij = Rij("klok", titel_hz, t("Hoe vaak per seconde het beeld ververst. Hoger is vloeiender.",
                                               "How often per second the picture refreshes. Higher is smoother."), self.hz)
         self.beeld_kaart.voeg(self.hz_rij)
+        self.build_color_rows()
         titel_draai = t("Draaien", "Rotation")
         self.draai = keuzes_voor([(1, t("Gewoon", "Normal")), (2, t("Links", "Left")), (8, t("Rechts", "Right")),
                                   (4, t("Omgekeerd", "Upside down"))], titel_draai, self.zet_draai)
@@ -549,6 +553,38 @@ class SchermPagina(Blad):
             app.screenAdded.connect(self.schermen_anders)
             app.screenRemoved.connect(self.schermen_anders)
 
+    def build_color_rows(self) -> None:
+        """HDR, SDR brightness and adaptive sync (VRR) for the chosen screen; each row only shows when the screen can
+        do it (kscreen-doctor -j only lists what a screen supports, see bugos_display_hdr)."""
+        self._color: dict[str, hdr.ScreenColor] = {}
+        self._sdr_busy = False
+        self._sdr_next: tuple[str, int] | None = None
+        self.hdr_switch = schuifje(False, self.set_hdr)
+        self.hdr_row = Rij("zon", t("HDR", "HDR"),
+                           t("Fellere lichtpunten en rijkere kleuren in games, films en foto's die het ondersteunen.",
+                             "Brighter highlights and richer colours in games, videos and photos that support it."),
+                           self.hdr_switch)
+        self.beeld_kaart.voeg(self.hdr_row)
+        self.sdr_slider = Regelaar(hdr.nits_to_percent(hdr.SDR_DEFAULT_NITS))
+        self.sdr_slider.veranderd.connect(self.set_sdr)
+        self.sdr_row = Rij("zon", t("Helderheid van gewone beelden", "SDR content brightness"),
+                           t("Hoe fel vensters en gewone video's zijn terwijl HDR aan staat. Niet op het felst: dan "
+                             "zien games geen HDR meer.",
+                             "How bright windows and ordinary videos are while HDR is on. Not at the brightest: then "
+                             "games no longer see HDR."), self.sdr_slider)
+        self.beeld_kaart.voeg(self.sdr_row)
+        vrr_title = t("Adaptieve synchronisatie (VRR)", "Adaptive sync (VRR)")
+        self.vrr_choices = keuzes_voor([("never", t("Nooit", "Never")), ("automatic", t("Automatisch", "Automatic")),
+                                ("always", t("Altijd", "Always"))], vrr_title, self.set_vrr)
+        self.vrr_row = Rij("klok", vrr_title,
+                           t("Het scherm volgt de game (FreeSync, G-Sync): minder haperen, geen scheuren. Automatisch: "
+                             "alleen bij games op volledig scherm.",
+                             "The screen follows the game (FreeSync, G-Sync): less stutter, no tearing. Automatic: only "
+                             "for games in full screen."), self.vrr_choices)
+        self.beeld_kaart.voeg(self.vrr_row)
+        for r in (self.hdr_row, self.sdr_row, self.vrr_row):
+            r.hide()
+
     def schermen_anders(self, *_a) -> None:
         if self.isVisible():
             self.ververs()
@@ -556,9 +592,9 @@ class SchermPagina(Blad):
     def ververs(self) -> None:
         def lees():
             # één keer kscreen-doctor (de grootte staat erin); de rest tegelijk (zie tegelijk)
-            schermen, helder, nacht = tegelijk(bi.beeldschermen, bi.helderheid, bi.nachtlicht)
+            schermen, helder, nacht, kleur = tegelijk(bi.beeldschermen, bi.helderheid, bi.nachtlicht, hdr.read)
             hoofd = next((s for s in schermen or [] if s.hoofd), None)
-            return helder, nacht, hoofd.schaal if hoofd else bi.schaal(), schermen
+            return helder, nacht, hoofd.schaal if hoofd else bi.schaal(), schermen, kleur
         op_achtergrond(self, lees, self.toon)
 
     def toon(self, uitkomst) -> None:
@@ -567,6 +603,7 @@ class SchermPagina(Blad):
         helder, nacht, schaal, *rest = uitkomst
         # Zonder schermen (oude vorm, of kscreen-doctor werkt niet): de grens van Qt, zoals vroeger (U397, I13).
         self._schermen = rest[0] if rest else None
+        self._color = (rest[1] if len(rest) > 1 else None) or {}
         self.helder_rij.setVisible(helder is not None)
         # Kan dit scherm niet feller of donkerder (een pc met een losse monitor, de VM), dan ook de uitleg bovenaan
         # niet over 'Helderheid' laten beginnen (B-21).
@@ -632,6 +669,7 @@ class SchermPagina(Blad):
                 r.hide()
             self.grootte_rij.show()
             self.toon_grootte(schaal)
+            self.show_color(None)
             return
         if self.meer_schermen():
             self.beeld_kop.setText(t("Scherm {n} · {naam}", "Screen {n} · {naam}").format(
@@ -642,6 +680,7 @@ class SchermPagina(Blad):
             for r in (self.hoofd_rij, self.plek_rij, self.resolutie_rij, self.hz_rij, self.draai_rij, self.grootte_rij):
                 r.hide()
             self.uit_rij.show()
+            self.show_color(None)
             return
         self.uit_rij.hide()
         stand = bi.schermstand(lijst)
@@ -674,6 +713,30 @@ class SchermPagina(Blad):
         self.draai_rij.show()
         self.grootte_rij.show()
         self.toon_grootte(schaal)
+        self.show_color(s)
+
+    def color_of(self, s):
+        """HDR and VRR of screen s (a bi.Beeldscherm), or None when unknown or the screen is off."""
+        if s is None or not s.aan:
+            return None
+        k = getattr(self, "_color", {}).get(s.naam)
+        return k if k is not None and k.enabled else None
+
+    def show_color(self, s) -> None:
+        """Show HDR, SDR brightness and adaptive sync only for what this screen can do."""
+        k = self.color_of(s)
+        self.hdr_row.setVisible(k is not None and k.hdr_capable)
+        self.sdr_row.setVisible(k is not None and k.hdr_capable and k.hdr_on)
+        self.vrr_row.setVisible(k is not None and k.vrr_capable)
+        if k is None:
+            return
+        self.hdr_switch.zet_stil(k.hdr_on)
+        if not self._sdr_busy:   # not while you drag the slider
+            self.sdr_slider.zet(hdr.nits_to_percent(k.sdr_nits))
+        if k.vrr in self.vrr_choices.knoppen:
+            self.vrr_choices.zet(k.vrr)
+        else:
+            niets_gekozen(self.vrr_choices)
 
     def toon_grootte(self, schaal: float) -> None:
         self.grootte.zet(min(bi.SCHALEN, key=lambda w: abs(w - schaal)))
@@ -796,6 +859,78 @@ class SchermPagina(Blad):
         # Eén scherm: precies zoals vroeger (alle schermen). Meer: alleen het gekozen scherm.
         op_achtergrond(self, (lambda: bi.zet_schaal(waarde, s.naam)) if per_scherm else (lambda: bi.zet_schaal(waarde)),
                        klaar)
+
+    # ---------------------------------------------------------- HDR and adaptive sync ---
+
+    def set_hdr(self, on: bool) -> None:
+        s = self.gekozen_scherm()
+        k = self.color_of(s)
+        if k is None or not k.hdr_capable or self.bezig or k.hdr_on == on:
+            self.show_color(s)   # the switch back to how it really is
+            return
+        # Turning HDR on can make a screen look wrong (or stay dark): then 'Keep this display?', as for a resolution.
+        self.change_color([hdr.hdr_step(s.naam, on)], undo=[hdr.hdr_step(s.naam, False)] if on else None)
+
+    def set_vrr(self, policy: str) -> None:
+        s = self.gekozen_scherm()
+        k = self.color_of(s)
+        if k is None or not k.vrr_capable or self.bezig or k.vrr == policy:
+            self.show_color(s)
+            return
+        self.change_color([hdr.vrr_step(s.naam, policy)])
+
+    def change_color(self, steps: list[str], undo: list[str] | None = None) -> None:
+        self.zet_slot(True)
+        self.melding.toon(t("Even geduld…", "One moment…"), seconden=0)
+        op_achtergrond(self, lambda: hdr.apply(steps), lambda r: self.after_color_change(r, undo))
+
+    def after_color_change(self, r, undo: list[str] | None) -> None:
+        if r is None or not r.ok:
+            self.melding.toon(hdr.failure_text(r.reason if r is not None else ""), "fout")
+            self.klaar_met_wijzigen()
+            return
+        if undo:
+            self.melding.hide()
+            if HoudenDialoog(self).exec() != QDialog.DialogCode.Accepted:
+                def undo_done(r2) -> None:
+                    if r2 is not None and r2.ok:
+                        self.melding.toon(t("HDR staat weer uit.", "HDR is off again."), "goed")
+                    else:
+                        self.melding.toon(hdr.failure_text(r2.reason if r2 is not None else ""), "fout")
+                    self.klaar_met_wijzigen()
+                op_achtergrond(self, lambda: hdr.apply(undo), undo_done)
+                return
+        self.melding.toon(t("Klaar.", "Done."), "goed")
+        self.klaar_met_wijzigen()
+
+    def set_sdr(self, percent: int) -> None:
+        """The slider: applied while you drag, but one kscreen-doctor at a time (it can take seconds); the last value
+        always wins."""
+        s = self.gekozen_scherm()
+        k = self.color_of(s)
+        if k is None or not k.hdr_on:
+            return
+        nits = hdr.percent_to_nits(percent)
+        if self._sdr_busy:
+            self._sdr_next = (s.naam, nits)
+            return
+        self._sdr_busy = True
+        name = s.naam
+        op_achtergrond(self, lambda: hdr.apply([hdr.sdr_step(name, nits)]), lambda r: self.after_sdr(r, name, nits))
+
+    def after_sdr(self, r, name: str, nits: int) -> None:
+        self._sdr_busy = False
+        if r is not None and r.ok and name in self._color:
+            self._color[name].sdr_nits = nits
+        nxt, self._sdr_next = self._sdr_next, None
+        if nxt is not None and nxt[1] != nits:
+            self._sdr_busy = True
+            n2, nits2 = nxt
+            op_achtergrond(self, lambda: hdr.apply([hdr.sdr_step(n2, nits2)]), lambda r2: self.after_sdr(r2, n2, nits2))
+            return
+        if r is None or not r.ok:
+            self.melding.toon(hdr.failure_text(r.reason if r is not None else ""), "fout")
+            self.ververs()
 
     def zet_slot(self, dicht: bool) -> None:
         self.bezig = dicht
