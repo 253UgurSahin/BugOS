@@ -1020,10 +1020,13 @@ unset BUGOS_UDEV_REGELS BUGOS_UTAB
 mkdir -p "$TMP/ctx"
 printf '# uitleg\nkwrite\nwine\n\ngit\nkio-fuse\n' >"$TMP/ctx/packages.txt"
 nep rpm 'case "$2" in kwrite|git) exit 0 ;; *) exit 1 ;; esac'
-nep dnf5 "echo \"\$@\" >>'$TMP/dnf5-log'"
-: >"$TMP/dnf5-log"
-sed -n '/^mapfile -t ALLE_PAKKETTEN/,/^fi$/p' "$ROOT/build_files/build.sh" | sed "s|/ctx/packages.txt|$TMP/ctx/packages.txt|" \
-    >"$TMP/installeer.sh"
+# repoquery (the stable Wine, see below) answers from $TMP/wine-stabiel and is not an install: not in the log.
+nep dnf5 "if [ \"\$1\" = repoquery ]; then case \"\$*\" in *wine-core*) cat '$TMP/wine-stabiel' ;; *) echo 10.4.1-2.fc44 ;; esac; else echo \"\$@\" >>'$TMP/dnf5-log'; fi"
+: >"$TMP/dnf5-log"; : >"$TMP/wine-stabiel"
+{
+    sed -n '/^mapfile -t ALLE_PAKKETTEN/,/^    dnf5 install -y --skip-unavailable/p' "$ROOT/build_files/build.sh"
+    echo fi
+} | sed "s|/ctx/packages.txt|$TMP/ctx/packages.txt|; s|/usr/share/bugos/wine-release|$TMP/wine-release|" >"$TMP/installeer.sh"
 PATH="$TMP/bin:$PATH" bash "$TMP/installeer.sh" >/dev/null 2>&1
 klopt '[ "$(cat "$TMP/dnf5-log")" = "install -y --skip-unavailable wine kio-fuse" ]' \
     "D-09: build.sh installeert alleen wat de basis nog niet heeft, en werkt KWrite van de basis niet bij ($(cat "$TMP/dnf5-log"))"
@@ -1032,6 +1035,14 @@ nep rpm 'exit 0'
 : >"$TMP/dnf5-log"
 PATH="$TMP/bin:$PATH" bash "$TMP/installeer.sh" >/dev/null 2>&1
 klopt '[ ! -s "$TMP/dnf5-log" ]' "D-09: zit alles al in de basis, dan installeert build.sh niets"
+# The stable Wine: with one in Fedora's release repo, build.sh installs exactly that version (not the newest
+# development snapshot from updates, which hung MobaXterm on 11.22) and notes it for tools/test_image.sh.
+nep rpm 'case "$2" in kwrite|git) exit 0 ;; *) exit 1 ;; esac'
+echo 11.0-3.fc44 >"$TMP/wine-stabiel"
+: >"$TMP/dnf5-log"
+PATH="$TMP/bin:$PATH" bash "$TMP/installeer.sh" >/dev/null 2>&1
+klopt '[ "$(cat "$TMP/dnf5-log")" = "install -y --skip-unavailable wine-11.0-3.fc44 kio-fuse" ] && [ "$(cat "$TMP/wine-release")" = "stable 11.0-3.fc44" ]' \
+    "D-05: build.sh installs the stable Wine from the release repo ($(cat "$TMP/dnf5-log"))"
 # D-09, de echte oorzaak: de basis bracht KWrite 26.08.3 mee bovenop KDE Frameworks 6.31. build.sh ziet met
 # LD_BIND_NOW=1 kwrite --version dat de editor niet start en werkt dan alle frameworks (alleen kf6 met versie 6.x,
 # niet kf6-kirigami-addons met een eigen nummering) samen bij. Nep-kwrite start pas na die update.
