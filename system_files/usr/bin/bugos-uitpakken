@@ -1023,6 +1023,16 @@ class Uitpakken(QWidget):
         return self._naar_tijdelijk(self.gekozen_namen(), plat=False)
 
     def open_bestand(self, naam: str) -> None:
+        namen = up.mee_openen(naam, self.items)
+        if len(namen) > 1:
+            # A Windows installer: with the files of its folder (up.mee_openen), in their own folders, and then the
+            # installer itself from there.
+            paden = self._naar_tijdelijk(namen, plat=False)
+            if paden:
+                doel = paden[0].parent.joinpath(*PurePosixPath(naam).parts[gedeelde_diepte(namen):])
+                if doel.is_file():
+                    QDesktopServices.openUrl(QUrl.fromLocalFile(str(doel)))
+            return
         paden = self._naar_tijdelijk([naam], plat=True)
         if paden:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(paden[0])))

@@ -4803,11 +4803,11 @@ class Winkel(Venster):
         op_achtergrond(self, alle.lokale_apps, klaar)
 
     def verwijder_lokaal(self, app: dict) -> None:
-        """Een app die geen Flatpak is verwijderen. Een Windows-programma: zijn eigen verwijderprogramma (dat zelf
-        vraagt); de rest: eerst de BugOS-vraag."""
+        """Remove an app that is not a Flatpak, after the BugOS question. A Windows program too, like in Windows: an
+        .msi program is removed without questions of its own (bugos_windows.verwijder_opdracht)."""
         if self.lokaal_bezig is not None or not app.get("verwijderbaar"):
             return
-        if app["soort"] != "windows" and not vraag_ja(
+        if not vraag_ja(
                 self, t(f"{app['naam']} verwijderen?", f"Remove {app['naam']}?"),
                 t("Microsoft 365-app: hij gaat uit je startmenu (je kunt hem in Microsoft 365 weer aanzetten)."
                   if app["soort"] == "m365" else "De app gaat van de computer en uit je startmenu.",

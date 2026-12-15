@@ -426,6 +426,111 @@ klopt("fuse-libs" in (ROOT / "build_files/packages.txt").read_text().split(), "F
 for naam in ("bugos-appimage", "bugos-windows", "bugos-webapp"):
     klopt(os.access(BIN / naam, os.X_OK), f"{naam} is uitvoerbaar")
 
+# ================================================================== Windows programs: .msi, starters, removing (2026-12)
+# A fake Wine with an .msi program (Bug Tool), an Inno one (Bug Inno) and the parts of Wine itself. 'msiexec /x' and
+# 'uninstaller --remove' remove the program and its shortcut (.lnk), like the real uninstallers.
+MSI_KEY = "{3D786F2B-9FEB-4795-BDBF-487A37D51224}"
+INNO_KEY = "BugInno_is1"
+nep("wine", r'''echo "wine $*" >>"$NEP_LOG"
+if [ "$1 $2" = "uninstaller --list" ]; then
+    [ -e "$WINEPREFIX/weg-msi" ] || echo "''' + MSI_KEY + r'''|||Bug Tool"
+    [ -e "$WINEPREFIX/weg-inno" ] || echo "''' + INNO_KEY + r'''|||Bug Inno"
+    printf '{A1}|||Wine Mono Windows Support\n{A2}|||Wine Gecko (32-bit)\n'
+elif [ "$1 $2" = "msiexec /x" ]; then
+    touch "$WINEPREFIX/weg-msi"; rm -f "$WINEPREFIX/drive_c/ProgramData/Microsoft/Windows/Start Menu/Programs/Bug Tool/Bug Tool.lnk"
+elif [ "$1 $2" = "uninstaller --remove" ]; then
+    touch "$WINEPREFIX/weg-inno"
+fi
+''')
+(w.prefix() / "drive_c").mkdir(parents=True, exist_ok=True)
+(w.prefix() / "system.reg").write_text(
+    "WINE REGISTRY Version 2\n\n"
+    f"[Software\\\\Wow6432Node\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\{MSI_KEY}] 1765000000\n"
+    '"DisplayName"="Bug Tool"\n"UninstallString"="MsiExec.exe /I' + MSI_KEY + '"\n"WindowsInstaller"=dword:00000001\n\n'
+    f"[Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\{INNO_KEY}] 1765000000\n"
+    '"DisplayName"="Bug Inno"\n"UninstallString"="\\"C:\\\\Program Files\\\\Bug Inno\\\\unins000.exe\\""\n')
+klopt([p["naam"] for p in w.programmas()] == ["Bug Inno", "Bug Tool"],
+      "Windows programs: Wine Mono and Wine Gecko (parts of Wine itself) are not in the list")
+klopt(w.is_msi(MSI_KEY) and not w.is_msi(INNO_KEY) and not w.is_msi("{00000000-0000-0000-0000-000000000000}"),
+      "is_msi: 'WindowsInstaller'=1 in the program's registry entry (also under Wow6432Node)")
+klopt(w.verwijder_opdracht(MSI_KEY) == [w.WINE, "msiexec", "/x", MSI_KEY, "/qb"]
+      and w.verwijder_opdracht(INNO_KEY) == [w.WINE, "uninstaller", "--remove", INNO_KEY],
+      "remove an .msi program with msiexec /x /qb (not its setup wizard again); others with Wine's uninstaller")
+
+# The starters Wine writes: in the start menu and on the desktop. Exec as Wine writes it (backslashes doubled twice).
+APPS = THUIS / ".local/share/applications/wine/Programs"
+MENU = w.prefix() / "drive_c/ProgramData/Microsoft/Windows/Start Menu/Programs"
+
+
+def wine_starter(pad: Path, naam: str, lnk: str, wineprefix: Path | None = None) -> Path:
+    pad.parent.mkdir(parents=True, exist_ok=True)
+    exec_ = f'env "WINEPREFIX={wineprefix or w.prefix()}" wine "{lnk}"'.replace("\\", "\\\\\\\\")
+    pad.write_text(f"[Desktop Entry]\nName={naam}\nExec={exec_}\nType=Application\nIcon=x\n")
+    return pad
+
+
+LNK_TOOL = "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Bug Tool\\Bug Tool.lnk"
+tool = wine_starter(APPS / "Bug Tool/Bug Tool.desktop", "Bug Tool", LNK_TOOL)
+tool_weg = wine_starter(APPS / "Bug Tool/Uninstall Bug Tool.desktop", "Uninstall Bug Tool",
+                        LNK_TOOL.replace("Bug Tool.lnk", "Uninstall Bug Tool.lnk"))
+bureau = wine_starter(THUIS / "Desktop/Bug Tool.desktop", "Bug Tool", "C:\\users\\Public\\Desktop\\Bug Tool.lnk")
+npp = wine_starter(APPS / "Notepad++.desktop", "Notepad++", "C:\\PROGRAMDATA\\Microsoft\\Windows\\START MENU\\Programs\\Notepad++.lnk")
+ander = wine_starter(APPS / "Ander/Ander.desktop", "Ander", "C:\\Ander.lnk", TMP / "andere-prefix")
+(MENU / "Bug Tool").mkdir(parents=True, exist_ok=True)
+(MENU / "Bug Tool/Bug Tool.lnk").write_text("lnk")
+(MENU / "Notepad++.lnk").write_text("lnk")   # other capitals than in the starter: Windows does not care
+klopt(w.starter_voor("Bug Tool") == tool and w.starter_voor("Notepad++ (64-bit x64)") == npp
+      and w.starter_voor("Uninstall") is None and w.starter_voor("Zzz") is None,
+      "starter_voor: the program's own starter (same name, or the longest name it starts with), never its uninstaller")
+klopt(w._lnk_van(tool) == MENU / "Bug Tool/Bug Tool.lnk" and w._lnk_van(ander) is None,
+      "_lnk_van: the shortcut on the C: drive of BugOS's Windows folder; a starter of another Wine folder: None")
+
+LOG.write_text("")
+klopt(w.verwijder(MSI_KEY) and "wine msiexec /x " + MSI_KEY + " /qb" in log(),
+      "remove an .msi program: msiexec /x, and afterwards it is gone from the list")
+klopt(not tool.exists() and not tool_weg.exists() and not bureau.exists() and not (APPS / "Bug Tool").exists(),
+      "removed: its starters (start menu and desktop) are gone right away, and its empty start-menu folder")
+klopt(npp.exists() and ander.exists(),
+      "removed: a starter whose shortcut still exists (other capitals) and one of another Wine folder stay")
+start = time.monotonic()
+klopt(w.verwijder(INNO_KEY, wacht_s=30) and "wine uninstaller --remove " + INNO_KEY in log()
+      and time.monotonic() - start < 25, "remove an Inno program: Wine's uninstaller, then it is gone")
+klopt(not w.verwijder("-rf") and not w.verwijder("a;b"), "remove: never an unsafe key")
+
+# A program with an ü or ® in its name (review 2026-12): 'wine uninstaller --list' writes names in the Windows ANSI
+# code page (CP1252), on stderr, not in UTF-8. That broke the whole list of My apps and every uninstall afterwards.
+nep("wine", r'''echo "wine $*" >>"$NEP_LOG"
+if [ "$1 $2" = "uninstaller --list" ]; then
+    [ -e "$WINEPREFIX/weg-msi" ] || echo "''' + MSI_KEY + r'''|||Bug Tool"
+    printf '{FAB7E2F3-0000-4000-8000-000000000001}|||B\374gt\366\366l Pr\366\n{FAB7E2F3-0000-4000-8000-000000000002}|||Intel\256 Tool\n' >&2
+    printf 'Caf\303\251 UTF\n' >&2
+elif [ "$1 $2" = "msiexec /x" ]; then
+    touch "$WINEPREFIX/weg-msi"
+elif [ "$1 $2" = "reg query" ]; then
+    case "$3" in *Wow6432Node*"{11111111-2222-3333-4444-555555555555}") printf '\r\nHKEY_LOCAL_MACHINE\\x\r\n    WindowsInstaller    REG_DWORD    0x1\r\n\r\n'; exit 0 ;; esac
+    echo "reg: Unable to find the specified registry key" >&2; exit 1
+fi
+''')
+(w.prefix() / "weg-msi").unlink(missing_ok=True)
+# Right after an install Wine has not written the program's entry to system.reg yet (it is only in Wine's memory, test
+# 2026-12): then is_msi asks the running Wine, so it is still removed with msiexec /x, not with its setup wizard.
+LOG.write_text("")
+klopt(w.is_msi("{11111111-2222-3333-4444-555555555555}") and "wine reg query HKLM" in log()
+      and not w.is_msi("{22222222-2222-3333-4444-555555555555}"),
+      "is_msi: an entry that is not in system.reg yet is asked from the running Wine (wine reg query)")
+LOG.write_text("")
+klopt(w.is_msi(MSI_KEY) and not w.is_msi(INNO_KEY) and "reg query" not in log(),
+      "is_msi: an entry in the registry files starts no Wine")
+namen = [p["naam"] for p in w.programmas()]
+klopt(namen == ["Bug Tool", "Bügtööl Prö", "Intel® Tool"], f"Windows programs: CP1252 names read right ({namen})")
+klopt(w.als_tekst("Caf\u00e9 \u00fc\n".encode()) == "Caf\u00e9 \u00fc\n" and w.als_tekst(b"B\xfcg\n\x81x\n") == "B\u00fcg\n\ufffdx\n"
+      and w.als_tekst(None) == "", "als_tekst: UTF-8 stays UTF-8, CP1252 per line, never an error")
+import bugos_alle_apps  # noqa: E402
+apps = bugos_alle_apps.windows_apps()
+klopt([a["naam"] for a in apps] == ["Bug Tool", "Bügtööl Prö", "Intel® Tool"],
+      f"My apps: Windows programs are listed with a non-ASCII program installed ({[a['naam'] for a in apps]})")
+klopt(w.verwijder(MSI_KEY), "remove a program while one with an ü in its name is installed: no crash, it is gone")
+
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")
 sys.stdout.flush()

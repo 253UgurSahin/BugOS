@@ -8,7 +8,6 @@ kopie hier). Installeren doe je in de Winkel; de knop 'Meer apps in de Winkel' b
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 import bugos_apps
@@ -182,7 +181,7 @@ class AppsPagina(Blad):
 
     def vraag_ander(self, app: dict) -> None:
         """Een AppImage (meteen weg, na een vraag) of een Windows-programma (zijn eigen verwijderprogramma, zoals in
-        Windows; dat vraagt zelf)."""
+        Windows). Both after the BugOS question: an .msi program is removed without questions of its own."""
         if app["soort"] == "appimage":
             if not vraag_ja(self, t(f"{app['naam']} verwijderen?", f"Remove {app['naam']}?"),
                             t("Het programma gaat van de computer en uit je startmenu.",
@@ -196,8 +195,12 @@ class AppsPagina(Blad):
             self.ververs()
             return
         import bugos_windows
-        opdracht = bugos_windows.verwijder_opdracht(app["sleutel"])
-        if not opdracht:
+        if not bugos_windows.SLEUTEL.match(app["sleutel"]):   # only the safety check: is_msi may ask Wine (slow)
+            return
+        if not vraag_ja(self, t(f"{app['naam']} verwijderen?", f"Remove {app['naam']}?"),
+                        t("Het programma gaat van de computer en uit je startmenu.",
+                          "The program is removed from the computer and your start menu."),
+                        t("Verwijderen", "Remove"), enter_is_nee=True):
             return
         self.bezig = app["id"]
         for knop in self.knoppen.values():
@@ -207,16 +210,17 @@ class AppsPagina(Blad):
                             f"Starting the uninstaller of {app['naam']}…"), "info", seconden=0)
 
         def werk() -> tuple[int, str]:
-            try:
-                r = subprocess.run(opdracht, env=bugos_windows.omgeving(), capture_output=True, text=True,
-                                   timeout=3600)
-                return r.returncode, ""
-            except (OSError, subprocess.SubprocessError):
-                return 1, ""
+            # Waits until it is really gone (an uninstaller of Wine returns at once), then its starters leave the
+            # start menu.
+            return (0 if bugos_windows.verwijder(app["sleutel"]) else 1), ""
 
         def klaar_windows(uitkomst) -> None:
             self.bezig = None
-            self.melding.hide()   # het verwijderprogramma liet zelf zien hoe het ging
+            gelukt = bool(uitkomst) and uitkomst[0] == 0
+            # Still in the list (you clicked Cancel in its uninstaller, or it failed): say so, quietly.
+            self.melding.toon(t(f"{app['naam']} is verwijderd.", f"{app['naam']} has been removed.") if gelukt else
+                              t(f"{app['naam']} staat er nog.", f"{app['naam']} is still installed."),
+                              "goed" if gelukt else "info")
             self.ververs()
 
         op_achtergrond(self, werk, klaar_windows)
