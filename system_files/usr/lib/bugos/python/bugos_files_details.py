@@ -169,6 +169,7 @@ class Details(QTreeView):
         kop.setStretchLastSection(False)
         kop.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         kop.sectionClicked.connect(self._kop_geklikt)
+        kop.sectionResized.connect(lambda section, _old, _new: section != NAAM and self.fit_name_column())
 
     def setModel(self, model) -> None:  # noqa: N802
         super().setModel(model)
@@ -185,6 +186,7 @@ class Details(QTreeView):
             kop.resizeSection(kolom, px(breed))
         kop.setMinimumSectionSize(px(60))
         self.toon_sortering("naam", False)
+        self.fit_name_column()
 
     def zet_zoom(self, zoom: float) -> None:
         """Taller or lower rows (bugos_files_zoom). The rows all have one height (uniformRowHeights): Qt measures it
@@ -194,7 +196,36 @@ class Details(QTreeView):
             return
         tekenaar.zoom = zoom
         self.doItemsLayout()
+        self.fit_name_column()
         self.viewport().update()
+
+    def name_min_width(self) -> int:
+        """The narrowest the Name column may be: its icon (growing with the zoom) and a readable bit of the name."""
+        return round(12 + self.itemDelegate().icoon_maat().width() + 10 + px(90) + 18)
+
+    def fit_name_column(self) -> None:
+        """The Name column takes what the other columns leave, but never less than name_min_width(): in a narrow
+        window (large letters, zoomed in) it was squeezed to the smallest column, and the big icon left no room for
+        the name. Then it keeps its width and the list scrolls sideways, like the Windows Explorer."""
+        kop = self.header()
+        if kop.count() <= NAAM:
+            return
+        others = sum(kop.sectionSize(k) for k in range(kop.count()) if k != NAAM and not kop.isSectionHidden(k))
+        needed = self.name_min_width()
+        if self.viewport().width() - others >= needed:
+            if kop.sectionResizeMode(NAAM) != QHeaderView.ResizeMode.Stretch:
+                kop.setSectionResizeMode(NAAM, QHeaderView.ResizeMode.Stretch)
+            return
+        width = kop.sectionSize(NAAM)
+        if kop.sectionResizeMode(NAAM) != QHeaderView.ResizeMode.Interactive:
+            kop.setSectionResizeMode(NAAM, QHeaderView.ResizeMode.Interactive)
+            width = 0   # it was stretched to what was left: too little
+        if width < needed:
+            kop.resizeSection(NAAM, needed)
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self.fit_name_column()
 
     def icon_size(self) -> float:
         """The longest side of the biggest picture this view draws now, in points (for the size of thumbnails)."""

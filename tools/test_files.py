@@ -1714,6 +1714,226 @@ venster.zoom_step(1)
 klopt(venster.kolommen.tekenaar.zoom == 1.25 and venster.kolommen.columnWidths()[0] > _zm.px(210),
       "zoom: bigger columns: taller rows and wider columns")
 venster.zoom_step(-1)
+# Every zoom step of the columns (the Finder view), the way the owner zooms: Ctrl+Plus and Ctrl+Minus, Ctrl + mouse
+# wheel over a column, and the slider. Seen on the owner's screen: after zooming, a column kept its old place while it
+# got wider, so its names, its highlight and its arrows ran under the next column's icons.
+from PySide6.QtCore import QRect as _QRk  # noqa: E402
+from PySide6.QtGui import QColor as _QCk, QPainter as _QPk  # noqa: E402
+from PySide6.QtWidgets import QHeaderView, QStyle as _QSk, QStyleOptionViewItem as _QSOk  # noqa: E402
+
+_kz = _c / "Kolom zoom"
+for _n in ("MobaXterm_Portable_v24_with_a_very_long_name", "code", "curseforge", "backup"):
+    (_kz / _n).mkdir(parents=True, exist_ok=True)
+(_kz / "Bladwijzers-van-Windows-Explorer-2024.html").write_text("x")
+for _n in ("Windows XP retro games", "watsappsv2", "UgurSahin", "School-CMDB", "OLD", "New folder", "flappy bird"):
+    (_kz / "code" / _n).mkdir(exist_ok=True)
+(_kz / "code" / "School-CMDB" / "an extra long file name that never fits in one column.txt").write_text("x")
+(_kz / "code" / "School-CMDB" / "sub" / "level4" / "level5").mkdir(parents=True, exist_ok=True)
+_kv = venster.kolommen
+venster.resize(1120, 740)
+venster.show()
+venster.ga_naar(_kz)
+QTest.qWait(400)
+for _p in (_kz / "code", _kz / "code" / "School-CMDB"):
+    venster.selecteer(_p)
+    QTest.qWait(500)
+
+
+def _row_overflow(kolom, idx, rect) -> int:
+    """How many pixels the row's painter puts outside the row (chosen and under the mouse: the widest it draws)."""
+    _margin = 24
+    _img = _QIz(rect.width() + 2 * _margin, rect.height() + 2 * _margin, _QIz.Format.Format_ARGB32_Premultiplied)
+    _img.fill(0)
+    _o = _QSOk()
+    _o.rect = _QRk(_margin, _margin, rect.width(), rect.height())
+    _o.state |= _QSk.StateFlag.State_Selected | _QSk.StateFlag.State_MouseOver
+    _o.font = kolom.font()
+    _pt = _QPk(_img)
+    _kv.tekenaar.paint(_pt, _o, idx)
+    _pt.end()
+    return sum(1 for y in range(_img.height()) for x in range(_img.width())
+               if not _o.rect.contains(x, y) and _QCk.fromRgba(_img.pixel(x, y)).alpha() > 0)
+
+
+def _column_errors() -> list[str]:
+    """Everything that is out of place in the columns now: columns over each other, a row wider than its column,
+    a column wider than the view, the deepest column out of sight, a chosen row on the way scrolled away."""
+    QTest.qWait(350)   # Qt slides the view to the new column with a short animation
+    _errs = []
+    _cols = _kv.open_columns()
+    _vpw = _kv.viewport().width()
+    for _a, _b in zip(_cols, _cols[1:]):
+        if _a.x() + _a.width() != _b.x():
+            _errs.append(f"{_a.rootIndex().data()} {_a.geometry().getRect()} / {_b.rootIndex().data()} "
+                            f"{_b.geometry().getRect()}")
+    for _k in _cols:
+        if not isinstance(_k, QListView):
+            continue
+        if _k.width() > _vpw or _k.width() < _kv.tekenaar.min_width():
+            _errs.append(f"{_k.rootIndex().data()} {_k.width()} wide in a view of {_vpw}")
+        _m, _r = _k.model(), _k.rootIndex()
+        for _i in range(_m.rowCount(_r)):
+            _rr = _k.visualRect(_m.index(_i, 0, _r))
+            if _rr.left() < 0 or _rr.right() >= _k.viewport().width():
+                _errs.append(f"row {_m.index(_i, 0, _r).data()} {_rr.getRect()} in {_k.viewport().width()}")
+        _h = _k.currentIndex()
+        if _h.isValid() and _h.parent() == _r and not _k.viewport().rect().intersects(_k.visualRect(_h)):
+            _errs.append(f"chosen row {_h.data()} out of sight")
+    # The deepest column and the column of the chosen row stand in the view as a whole.
+    _current_cols = [_k for _k in _cols if _k.rootIndex() == _kv.currentIndex().parent()]
+    for _k in set(_cols[-1:] + _current_cols):
+        if _k.x() < 0 or _k.x() + _k.width() > _vpw:
+            _errs.append(f"column {_k.rootIndex().data()} {_k.geometry().getRect()} not in the view ({_vpw})")
+    _total = sum(_k.width() for _k in _cols)
+    if _kv.horizontalScrollBar().maximum() != max(0, _total - _vpw):
+        _errs.append(f"scroll range {_kv.horizontalScrollBar().maximum()} for {_total} in {_vpw}")
+    return _errs
+
+
+_col_steps = _zm.ZOOM_STEPS["kolommen"]
+_col_errs = {}
+for _zz in _col_steps:   # the slider, from the smallest to the biggest
+    venster.zoom_balk.schuif.setValue(_col_steps.index(_zz))
+    _col_errs[f"slider {_zz}"] = _column_errors()
+for _ in _col_steps:   # Ctrl+Minus down to the smallest
+    next(sc for ks, sc in _sc.items() if "Ctrl+-" in ks).activated.emit()
+    _col_errs[f"Ctrl+Minus {_kv.tekenaar.zoom}"] = _column_errors()
+_kvp = _kv.open_columns()[0].viewport()
+for _ in _col_steps:   # Ctrl + mouse wheel over the first column, up to the biggest
+    app.sendEvent(_kvp, _QWz(_QPFz(20, 20), _QPFz(_kvp.mapToGlobal(_QPz(20, 20))), _QPz(0, 0), _QPz(0, 120),
+                             Qt.MouseButton.NoButton, Qt.KeyboardModifier.ControlModifier,
+                             Qt.ScrollPhase.NoScrollPhase, False))
+    _col_errs[f"wheel {_kv.tekenaar.zoom}"] = _column_errors()
+_col_errs = {k: v for k, v in _col_errs.items() if v}
+klopt(not _col_errs and _kv.tekenaar.zoom == max(_col_steps),
+      f"columns zoom: at every step the columns stand side by side, every row inside its own column, the deepest "
+      f"column and the chosen rows in sight ({_col_errs})")
+# Zoomed in, a deeper folder gets a column as wide as the others (Qt gave it the old width).
+venster.selecteer(_kz / "code" / "OLD")
+QTest.qWait(500)
+_col_widths = {_k.rootIndex().data(): _k.width() for _k in _kv.open_columns() if isinstance(_k, QListView)}
+klopt(len(set(_col_widths.values())) == 1 and not _column_errors(),
+      f"columns zoom: a column opened after zooming is as wide as the others ({_col_widths})")
+# The painter never draws outside its row: the highlight, the name and the arrow stay in their own column.
+_row_out = {}
+for _zz in (min(_col_steps), 1.0, max(_col_steps)):
+    venster.set_zoom(_zz, "kolommen")
+    QTest.qWait(200)
+    for _k in _kv.open_columns():
+        if isinstance(_k, QListView):
+            _m, _r = _k.model(), _k.rootIndex()
+            for _i in range(min(3, _m.rowCount(_r))):
+                _ix = _m.index(_i, 0, _r)
+                _n = _row_overflow(_k, _ix, _k.visualRect(_ix))
+                if _n:
+                    _row_out[f"{_zz} {_ix.data()}"] = _n
+klopt(not _row_out, f"columns zoom: a row draws nothing outside its own rectangle ({_row_out})")
+
+
+def _click_row(path: Path) -> None:
+    """Click the row of path with the mouse, in the column that shows it (Qt then slides to the next column)."""
+    for _k in _kv.open_columns():
+        if not isinstance(_k, QListView):
+            continue
+        _m, _r = _k.model(), _k.rootIndex()
+        for _i in range(_m.rowCount(_r)):
+            _ix = _m.index(_i, 0, _r)
+            if _ix.data(b.PAD_ROL) == str(path):
+                _k.scrollTo(_ix)
+                QTest.mouseClick(_k.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                                 _k.visualRect(_ix).center())
+                return
+
+
+# Zooming while Qt still slides the view to the column just opened: its slide was worked out from the old widths
+# and overruled the new layout, so the deepest columns stood past the right edge until the next click.
+venster.set_zoom(1.0, "kolommen")
+venster.selecteer(_kz / "code" / "School-CMDB")
+QTest.qWait(500)
+_race = {}
+for _zz, _p in ((1.5, "sub"), (2.0, "sub/level4"), (1.0, "sub/level4/level5"), (1.75, "sub"),
+                (1.25, "an extra long file name that never fits in one column.txt")):
+    _click_row(_kz / "code" / "School-CMDB" / _p)
+    QTest.qWait(40)
+    venster.set_zoom(_zz, "kolommen")
+    _e = _column_errors()
+    if _e:
+        _race[f"{_zz} {_p}"] = _e
+klopt(not _race, f"columns zoom: zooming right after a click (while Qt slides) keeps the deepest column in the view "
+                 f"({_race})")
+# The preview has its own minimum width (360 px with large letters): the chosen file's column and the preview stand
+# side by side in the view as a whole at every step, not cut off by 16 px. A wide preview stands in for large letters.
+_click_row(_kz / "code" / "School-CMDB" / "an extra long file name that never fits in one column.txt")
+QTest.qWait(400)
+_pv_col = next(_k for _k in _kv.open_columns() if not isinstance(_k, QListView))
+_pv_min = (_kv.voorbeeld.minimumWidth(), _pv_col.minimumWidth())
+_pv_wide = _kv.viewport().width() * 5 // 8
+_kv.voorbeeld.setMinimumWidth(_pv_wide)
+_pv_col.setMinimumWidth(_pv_wide)
+_pv_errs = {}
+for _zz in reversed(_col_steps):
+    venster.set_zoom(_zz, "kolommen")
+    _e = _column_errors()
+    if _e or _kv.horizontalScrollBar().value() != _kv.horizontalScrollBar().maximum():
+        _pv_errs[_zz] = _e or [f"scrolled to {_kv.horizontalScrollBar().value()}, not the end"]
+_kv.voorbeeld.setMinimumWidth(_pv_min[0])
+_pv_col.setMinimumWidth(_pv_min[1])
+_pv_col.resize(max(_kv.column_px, _pv_min[1]), _pv_col.height())   # a minimum that got smaller leaves the width
+_kv.relayout_columns()
+klopt(not _pv_errs, f"columns zoom: with a wide preview the chosen file's column and the preview both fit, scrolled "
+                    f"to the end ({_pv_errs})")
+# A narrow window (large letters, zoomed in): a column is never wider than the view, so its icons are not cut off.
+venster.resize(700, 600)
+QTest.qWait(300)
+_narrow = _column_errors()
+klopt(not _narrow and all(_k.width() <= _kv.viewport().width() for _k in _kv.open_columns()
+                          if isinstance(_k, QListView)),
+      f"columns zoom: in a narrow window no column is wider than the view ({_narrow})")
+# The list: in a narrow window the Name column keeps room for its (zoomed) icon and a name.
+venster.zet_weergave("details")
+_list_narrow = {}
+for _zz in _zm.ZOOM_STEPS["details"]:
+    venster.set_zoom(_zz, "details")
+    QTest.qWait(30)
+    _ns = venster.details.header().sectionSize(0)
+    if _ns < venster.details.name_min_width():
+        _list_narrow[_zz] = (_ns, venster.details.name_min_width())
+venster.resize(1120, 740)
+QTest.qWait(100)
+klopt(not _list_narrow and venster.details.header().sectionResizeMode(0) == QHeaderView.ResizeMode.Stretch,
+      f"list zoom: the Name column never gets narrower than its icon and a name; in a wide window it stretches "
+      f"again ({_list_narrow})")
+# The tiles in a narrow view (large letters, a small window, zoomed in): a tile is never wider than the view, so no
+# picture cut in half and no name cut off by the edge; in a wide view they get the chosen size again.
+_tile_zoom = venster.zoom_levels["tegels"]
+venster.zet_weergave("tegels")
+venster.ga_naar(_kz / "code")
+QTest.qWait(200)
+venster.lijst.setMaximumWidth(420)
+QTest.qWait(100)
+_tile_errs = {}
+for _zz in _zm.ZOOM_STEPS["tegels"]:
+    venster.set_zoom(_zz, "tegels")
+    QTest.qWait(30)
+    _L = venster.lijst
+    _m, _r = _L.model(), _L.rootIndex()
+    _out = [_L.visualRect(_m.index(_i, 0, _r)).getRect() for _i in range(_m.rowCount(_r))
+            if _L.visualRect(_m.index(_i, 0, _r)).right() >= _L.viewport().width()]
+    if _L.gridSize().width() > _L.viewport().width() or _out or _L.horizontalScrollBar().maximum() > 0:
+        _tile_errs[_zz] = (_L.gridSize().width(), _L.viewport().width(), _out[:2])
+_fit_w = venster.lijst.gridSize().width()
+venster.lijst.setMaximumWidth(16777215)
+QTest.qWait(100)
+klopt(not _tile_errs and _fit_w < b.TegelTekenaar.maat(3.0).width()
+      and venster.lijst.gridSize() == b.TegelTekenaar.maat(3.0),
+      f"tiles zoom: in a narrow view every tile fits, zoomed in they are as big as fits; in a wide view the chosen "
+      f"size again ({_tile_errs}, {_fit_w})")
+venster.set_zoom(_tile_zoom, "tegels")
+venster.set_zoom(1.5, "details")
+venster.zet_weergave("kolommen")
+venster.set_zoom(1.0, "kolommen")
+venster.hide()
+_sh.rmtree(_kz)
 venster.open_computer()
 klopt(venster.zoom_balk.isHidden(), "zoom: no slider on Storage (nothing to zoom there)")
 venster.zet_weergave("tegels")

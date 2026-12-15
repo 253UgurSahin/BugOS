@@ -124,6 +124,19 @@ class WheelZoom(QObject):
         return True
 
 
+class ResizeWatch(QObject):
+    """Calls back when the widget it watches gets another size or is shown (the tiles fit the view again)."""
+
+    def __init__(self, callback, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.callback = callback
+
+    def eventFilter(self, ding, e) -> bool:  # noqa: N802
+        if e.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+            self.callback()
+        return False
+
+
 class ZoomControl(QWidget):
     """At the bottom right of the window (where Windows has its view buttons): a smaller button, a slider and a
     bigger button. changed(value) fires with the new size when you use it; set_view() shows a view's size without
@@ -227,6 +240,8 @@ class Zoom:
         for vp in (self.lijst.viewport(), self.details.viewport(), self.kolommen.viewport()):
             vp.installEventFilter(self.zoom_wiel)
         self.kolommen.wiel_filter = self.zoom_wiel   # also on every column it makes later
+        self.tile_watch = ResizeWatch(self.fit_tiles, self)
+        self.lijst.installEventFilter(self.tile_watch)
         for kolom in self.kolommen.kolom_lijsten():
             kolom.viewport().installEventFilter(self.zoom_wiel)
         self.zoom_toetsen = zoom_shortcuts(self, lambda: self.zoom_step(1), lambda: self.zoom_step(-1),
@@ -271,9 +286,7 @@ class Zoom:
         item under the selection stays in sight."""
         value = self.zoom_levels.get(view, DEFAULT_ZOOM)
         if view == "tegels":
-            tekenaar = self.lijst.itemDelegate()
-            tekenaar.zoom = value
-            self.lijst.setGridSize(tekenaar.maat(value))
+            self.fit_tiles()
             weergave = self.lijst
         elif view == "details":
             self.details.zet_zoom(value)
@@ -283,9 +296,30 @@ class Zoom:
             weergave = self.kolommen
         self.zoom_thumbnails()
         huidig = weergave.currentIndex()
-        if huidig.isValid():
+        if huidig.isValid() and weergave is not self.kolommen:
+            # Not the columns: zet_zoom() already showed every column's chosen row and scrolled to the deepest
+            # column; QColumnView.scrollTo() would slide back to the chosen row's column and cut off the preview.
             weergave.scrollTo(huidig)
         weergave.viewport().update()
+
+    def fit_tiles(self) -> None:
+        """The tiles at the chosen size, but never wider than the view (large letters, zoomed in, a narrow window):
+        then they are drawn as big as fits, and at the chosen size again when the window gets wider. Measured as if
+        the scroll bar is there, so it showing up or going away never makes the tiles jump back and forth."""
+        if not hasattr(self, "zoom_levels"):
+            return
+        lijst = self.lijst
+        tekenaar = lijst.itemDelegate()
+        value = self.zoom_levels.get("tegels", DEFAULT_ZOOM)
+        room = 0
+        if lijst.isVisible():
+            room = lijst.maximumViewportSize().width() - lijst.verticalScrollBar().sizeHint().width()
+        zoom = tekenaar.fit_zoom(value, room)
+        if zoom == tekenaar.zoom and lijst.gridSize() == tekenaar.maat(zoom):
+            return
+        tekenaar.zoom = zoom
+        lijst.setGridSize(tekenaar.maat(zoom))
+        lijst.viewport().update()
 
     def zoom_thumbnails(self) -> None:
         """How big the thumbnails must be: the biggest picture any view draws now, times the screen's pixel ratio."""
