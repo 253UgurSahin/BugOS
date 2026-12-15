@@ -257,9 +257,11 @@ bool Schil::laag(QWindow *venster, const QString &soortMetRand, int marge)
         l->setAnchors(W::Anchors(rand | W::AnchorLeft | W::AnchorRight));
         // The room windows leave free: the bar's height until the QML says otherwise with ruimte() (a floating bar
         // also reserves its margin, a bar that hides reserves nothing). The QML calls it again whenever the size,
-        // style or hiding changes, so there is no heightChanged connection here any more: the window can be taller
-        // than the room it reserves (the soft shadow of a floating bar).
-        l->setExclusiveZone(venster->height());
+        // style, place or hiding changes, so there is no heightChanged connection here any more: the window can be
+        // taller than the room it reserves (the soft shadow of a floating bar). Once ruimte() was used, a re-anchor
+        // (bottom <-> top) keeps that room instead of falling back to the window's height.
+        const QVariant gegeven = venster->property("bugosRuimte");
+        l->setExclusiveZone(gegeven.isValid() ? gegeven.toInt() : venster->height());
         l->setKeyboardInteractivity(W::KeyboardInteractivityOnDemand);
     } else if (soort == QLatin1String("links") || soort == QLatin1String("rechts")) {
         l->setLayer(W::LayerTop);
@@ -346,6 +348,7 @@ bool Schil::ruimte(QWindow *venster, int zone)
     if (!l)
         return false;
     l->setExclusiveZone(qMax(0, zone));
+    venster->setProperty("bugosRuimte", qMax(0, zone));   // for laag() when the bar moves to the other edge
     return true;
 #else
     Q_UNUSED(venster)

@@ -158,17 +158,28 @@ LaagVenster {
     onInvoerVlakkenChanged: geefDoor()
     onGlasChanged: geefDoor()
     onWegChanged: geefDoor()
+    // Moving the bar to the other edge re-anchors the window (LaagVenster: schil.laag), and laag() sets the exclusive
+    // zone to the window's height, shadow room included. Send the real room again after it (geefDoor is deferred, so
+    // it runs after laag); a new height (size, style) the same.
+    onSoortChanged: geefDoor()
+    onHeightChanged: geefDoor()
     Component.onCompleted: {
         geefDoor()
         if (!tonen)
             wegKlok.restart()
     }
 
+    // The bar's pieces on its own screen (0,0 is the screen's top left corner): for the catch layer under an open
+    // menu (Shell.qml vangnet), which leaves only these free.
+    readonly property var vlakkenOpEigenScherm: {
+        const sy = boven ? 0 : (screen ? screen.height : 800) - height
+        return vlakken.map(v => Qt.rect(v.x, sy + v.y, v.width, v.height))
+    }
     // The bar's place on the screen, for "Smart" hiding: the pieces in screen coordinates (as KWin gives windows).
     readonly property var vlakkenOpScherm: {
         const sx = screen ? screen.virtualX : 0
-        const sy = (screen ? screen.virtualY : 0) + (boven ? 0 : (screen ? screen.height : 800) - height)
-        return vlakken.map(v => Qt.rect(sx + v.x, sy + v.y, v.width, v.height))
+        const sy = screen ? screen.virtualY : 0
+        return vlakkenOpEigenScherm.map(v => Qt.rect(sx + v.x, sy + v.y, v.width, v.height))
     }
 
     // x (vanaf links van het scherm) van een plek op de taakbalk: voor menu's.

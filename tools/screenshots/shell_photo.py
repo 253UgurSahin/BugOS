@@ -147,7 +147,10 @@ def task_list_stand_in() -> Path:
                 key, _, value = line.partition("=")
                 entry.setdefault(key.strip(), value.strip())
             apps.setdefault(f"applications:{f.name}", {"name": entry.get("Name", ""), "icon": entry.get("Icon", "")})
-    (module / "qmldir").write_text("module org.kde.taskmanager\nTasksModel 1.0 TasksModel.qml\n")
+    (module / "qmldir").write_text("module org.kde.taskmanager\nTasksModel 1.0 TasksModel.qml\n"
+                                   "VirtualDesktopInfo 1.0 VirtualDesktopInfo.qml\nActivityInfo 1.0 ActivityInfo.qml\n")
+    (module / "VirtualDesktopInfo.qml").write_text("import QtQuick\nQtObject { property var currentDesktop: 'desktop-1' }\n")
+    (module / "ActivityInfo.qml").write_text("import QtQuick\nQtObject { property string currentActivity: 'activity-1' }\n")
     (module / "TasksModel.qml").write_text("""import QtQuick
 
 ListModel {
@@ -160,6 +163,8 @@ ListModel {
     property bool filterByVirtualDesktop
     property bool filterByScreen
     property bool filterByActivity
+    property var virtualDesktop
+    property string activity
     property var launcherList: []
     readonly property var apps: __APPS__
     readonly property string running: __RUNNING__
@@ -531,6 +536,7 @@ def show(what: str) -> None:
 show("start")
 wait(1500)
 start = grab(window("startVenster"))
+bar_start = grab(panel)   # the bar with Start open: Start on its plate, as in the design
 show("snel")
 wait(1200)
 quick = grab(window("snelVenster"))
@@ -567,7 +573,7 @@ if args.app:
     preview.window(p, theme, x, y, cw, chh, title=args.title)
     p.drawImage(QRectF(x, y, cw, chh), shot)
 p.drawImage(QRectF(8, H - ph - 8 - sh, sw, sh), start)
-p.drawImage(QRectF(0, H - ph, W, ph), bar)
+p.drawImage(QRectF(0, H - ph, W, ph), bar_start)
 p.end()
 img.save(str(args.out / f"desktop-{args.theme}.png"))
 

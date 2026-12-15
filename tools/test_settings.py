@@ -793,6 +793,11 @@ try:
     _sch = _ui_tb.kaarten.get("schermen")
     klopt(_sch is not None and _sch.waarden == ["elk", "hoofd"],
           f"taskbar screens: Every screen (default) or Main screen ({_sch and _sch.waarden})")
+    # No dead choices: a card with nothing to choose (Quick menu, Pin apps) only explains, it has no selector.
+    _een = [k for k, kaart in _ui_tb.kaarten.items() if kaart.segment is not None and len(kaart.waarden) < 2]
+    klopt(not _een and _ui_tb.kaarten["snelmenu"].segment is None and _ui_tb.kaarten["vastzetten"].segment is None
+          and len(_sch.segment.knoppen) == 2,
+          f"taskbar: no one-button selector that changes nothing; Quick menu and Pin apps only explain ({_een})")
     os.environ["BUGOS_SCHIL"] = "0"
     klopt([o[0] for o in _tbmod.opties_hier("plek", _tbmod.OPTIES[1][3])] == ["bottom", "top", "left"]
           and [o[0] for o in _tbmod.opties_hier("schermen", dict((o[0], o[3]) for o in _tbmod.OPTIES)["schermen"])]
@@ -810,6 +815,11 @@ try:
         _ui_pl.zorg_gebouwd()
         _klaar_werk()
         _geen = not any(pl.isChecked() for pl in _ui_pl.stijlen.values())
+        _pl_sch = _ui_pl.kaarten.get("schermen")
+        klopt(_pl_sch is not None and _pl_sch.segment is None and _ui_pl.kaarten["snelmenu"].segment is None
+              and _pl_sch.uitleg.text() == _tbmod.t(*_tbmod.SCHERMEN_PLASMA),
+              "taskbar on Plasma: Several screens has only one possibility there, so it only explains (no "
+              "'Main screen' button that does nothing)")
         _ui_pl.toon_stand({"stijl": "vast"})
         _vast = _ui_pl.stijlen["vast"].isChecked()
         _ui_pl.toon_stand({})

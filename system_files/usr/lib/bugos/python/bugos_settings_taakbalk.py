@@ -82,7 +82,7 @@ OPTIES = [
     ("snelmenu", ("Snelmenu", "Quick menu"),
      ("De vaste knoppen van BugOS. Zelf kiezen welke knoppen erin staan, kan nog niet.",
       "The standard BugOS buttons. Choosing the buttons yourself is not possible yet."),
-     [("standaard", "Standaard", "Default")]),
+     []),   # nothing to choose yet: an information card, like Pin apps
 ]
 # The start menu of the new desktop (bugos-shell): the same kind of cards, under the heading "Start". The keys are those
 # of ~/.config/bugos/start-menu (bi.START_MENU_CHOICES); the first value is the default.
@@ -245,7 +245,10 @@ class StijlPlaatje(QPushButton):
 
 
 class OptieKaart(Kaart):
-    """One choice of the taskbar as a small card: a title, a grey line, and a segmented choice under it."""
+    """One choice of the taskbar as a small card: a title, a grey line, and a segmented choice under it.
+
+    With fewer than two values there is nothing to choose: the card only explains (no one-button selector that looks
+    like a setting but changes nothing)."""
 
     def __init__(self, titel: str, uitleg: str, opties: list[tuple[str, str, str]]):
         super().__init__(marge=18, ruimte=8)
@@ -253,7 +256,7 @@ class OptieKaart(Kaart):
         self.uitleg = label(uitleg, "klein")
         self.lay.addWidget(self.uitleg)
         self.waarden = [o[0] for o in opties]
-        self.segment = Segment([t(o[1], o[2]) for o in opties], 0, titel) if opties else None
+        self.segment = Segment([t(o[1], o[2]) for o in opties], 0, titel) if len(opties) > 1 else None
         if self.segment is not None:
             self.lay.addWidget(self.segment, 0, Qt.AlignmentFlag.AlignLeft)
         self.lay.addStretch(1)
@@ -312,7 +315,7 @@ class TaakbalkPagina(Schakelaars, Blad):
             elif sleutel == "plek" and eigen:
                 uitleg = PLEK_SCHIL
             kaart = OptieKaart(t(*titel), t(*uitleg), opties)
-            if kaart.segment is not None and len(opties) > 1:
+            if kaart.segment is not None:
                 kaart.segment.gekozen.connect(lambda i, s=sleutel, k=kaart: self.kies(s, k.waarden[i]))
             self.kaarten[sleutel] = kaart
             self.raster.voeg(kaart)

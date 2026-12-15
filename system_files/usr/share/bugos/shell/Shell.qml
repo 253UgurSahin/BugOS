@@ -116,6 +116,43 @@ Houder {
     }
     // Is there a bar on this screen?
     function heeftPaneel(scherm) { return paneelSchermen.some(s => zelfdeScherm(s, scherm)) }
+    // The bar (Paneel) on this screen, or null.
+    function paneelOp(scherm) {
+        for (let i = 0; i < panelen.count; i++) {
+            const p = panelen.objectAt(i)
+            if (p && zelfdeScherm(p.screen, scherm))
+                return p
+        }
+        return null
+    }
+    // A w x h area minus the given pieces, as rectangles around them (for an input region). The pieces lie in one row
+    // (the bar's pieces share their top and height): the room above and below that row, and the gaps beside and
+    // between the pieces. A piece is widened to whole pixels, so no free rectangle covers any of it.
+    function rondom(w, h, stukken) {
+        const vlakken = (stukken || []).filter(v => v.width > 0 && v.height > 0)
+                                       .map(v => ({ x: Math.max(0, Math.floor(v.x)), y: Math.max(0, Math.floor(v.y)),
+                                                    r: Math.min(w, Math.ceil(v.x + v.width)),
+                                                    b: Math.min(h, Math.ceil(v.y + v.height)) }))
+                                       .sort((a, b) => a.x - b.x)
+        if (vlakken.length === 0)
+            return [Qt.rect(0, 0, w, h)]
+        const boven = Math.min(...vlakken.map(v => v.y))
+        const onder = Math.max(...vlakken.map(v => v.b))
+        const uit = []
+        if (boven > 0)
+            uit.push(Qt.rect(0, 0, w, boven))
+        let x = 0
+        for (const v of vlakken) {
+            if (v.x > x)
+                uit.push(Qt.rect(x, boven, v.x - x, onder - boven))
+            x = Math.max(x, v.r)
+        }
+        if (x < w)
+            uit.push(Qt.rect(x, boven, w - x, onder - boven))
+        if (onder < h)
+            uit.push(Qt.rect(0, onder, w, h - onder))
+        return uit
+    }
     property var hoofdPaneel: null       // de taakbalk van het hoofdscherm (voor de test)
     readonly property int aantalPanelen: panelen.count
     readonly property int aantalBureaubladen: bureaubladen.count
@@ -619,19 +656,25 @@ Houder {
         visible: root.open !== ""
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onPressed: root.sluitAlles() }
         // Not over the taskbar of its screen: a click on an app, the quick menu or the clock goes to the bar itself,
-        // which closes the open menu and does what was clicked, in one click (like Windows). Over the whole bar and
-        // its margin (a floating bar, a dock): the band along the bar's edge.
+        // which closes the open menu and does what was clicked, in one click (like Windows). Only the bar's own pieces
+        // are left free (Paneel.vlakkenOpEigenScherm): a floating bar or a dock only takes the mouse on those, so a
+        // click in its margin or next to the dock must still land here and close the menu.
         readonly property var vrij: {
             if (!root.heeftPaneel(screen))
                 return []
-            const band = Math.min(height, root.paneelRuimte)
-            return [root.paneelBoven ? Qt.rect(0, band, width, height - band) : Qt.rect(0, 0, width, height - band)]
+            const balk = root.paneelOp(screen)
+            if (!balk) {
+                const band = Math.min(height, root.paneelRuimte)
+                return [root.paneelBoven ? Qt.rect(0, band, width, height - band) : Qt.rect(0, 0, width, height - band)]
+            }
+            return root.rondom(width, height, balk.vlakkenOpEigenScherm)
         }
         function geefVrij() {
             if (typeof schil.invoer === "function")
                 schil.invoer(vangnet, vrij)
         }
-        onVrijChanged: geefVrij()
+        // Once per event loop turn (a dock's pieces move while its apps come and go).
+        onVrijChanged: Qt.callLater(geefVrij)
         onVisibleChanged: if (visible) geefVrij()
     }
 

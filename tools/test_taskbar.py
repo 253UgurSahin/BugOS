@@ -109,6 +109,10 @@ class TasksModel(QAbstractItemModel):
         # focuses the next window). Off for the older checks, which only look at which request was made.
         self.live = False
         self._screen = self._activity = False
+        # The desktop and activity to filter on (libtaskmanager: filtering only happens when these are set).
+        self._desktop = None
+        self._activity_id = ""
+        self._parked: list[dict] = []   # windows on another desktop, left out while the filter is on
         self.all_windows: TasksModel | None = None
         TasksModel.last = self
         TasksModel.made.append(self)
@@ -121,6 +125,40 @@ class TasksModel(QAbstractItemModel):
     filterByVirtualDesktop = Property(bool, lambda s: s._filter, lambda s, v: setattr(s, "_filter", v))
     filterByScreen = Property(bool, lambda s: s._screen, lambda s, v: setattr(s, "_screen", v))
     filterByActivity = Property(bool, lambda s: s._activity, lambda s, v: setattr(s, "_activity", v))
+
+    def _set_desktop(self, value):
+        self._desktop = value
+        self._refilter()
+
+    def _set_activity_id(self, value):
+        self._activity_id = str(value or "")
+
+    virtualDesktop = Property("QVariant", lambda s: s._desktop, _set_desktop)
+    activity = Property(str, lambda s: s._activity_id, _set_activity_id)
+
+    def _shows(self, row: dict) -> bool:
+        """Like TaskFilterProxyModel::filterAcceptsRow: a window on another desktop is left out, but only when
+        filterByVirtualDesktop is on AND a desktop is set (filterByVirtualDesktop alone filters nothing)."""
+        if not self._filter or self._desktop in (None, ""):
+            return True
+        return row.get("Desktop", self._desktop) == self._desktop
+
+    def _refilter(self) -> None:
+        every = self.rows + self._parked
+        if not any("Desktop" in r for r in every):
+            return
+        self.beginResetModel()
+        self.rows = [r for r in every if self._shows(r)]
+        self._parked = [r for r in every if not self._shows(r)]
+        self.endResetModel()
+
+    def append_on_desktop(self, window: dict, desktop: str) -> None:
+        """A window on a given virtual desktop: a row if this model shows that desktop, else parked."""
+        window["Desktop"] = desktop
+        if self._shows(window):
+            self.append_window(window)
+        else:
+            self._parked.append(window)
 
     def _get_launchers(self):
         return self._launchers
@@ -512,6 +550,38 @@ class ScreencastingRequest(QObject):
     nodeId = Property(int, lambda s: 40 + len(s._uuid) if s._uuid else 0, notify=nodeIdChanged)
 
 
+class VirtualDesktopInfo(QObject):
+    """Stand-in for libtaskmanager's VirtualDesktopInfo: the current virtual desktop (an id, as in KWin)."""
+
+    currentDesktopChanged = Signal()
+    made: list = []
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._current = "desktop-1"
+        VirtualDesktopInfo.made.append(self)
+
+    def set_current(self, value: str) -> None:
+        self._current = value
+        self.currentDesktopChanged.emit()
+
+    currentDesktop = Property("QVariant", lambda s: s._current, notify=currentDesktopChanged)
+
+
+class ActivityInfo(QObject):
+    """Stand-in for libtaskmanager's ActivityInfo: the current activity (a uuid)."""
+
+    currentActivityChanged = Signal()
+    made: list = []
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._current = "activity-1"
+        ActivityInfo.made.append(self)
+
+    currentActivity = Property(str, lambda s: s._current, notify=currentActivityChanged)
+
+
 class FakeShell(QObject):
     """The part of bugos-shell's 'schil' object that layer windows use (LaagVenster.qml, WindowPreview.qml)."""
 
@@ -556,6 +626,8 @@ pipewire_stand_in = Path(tempfile.mkdtemp(prefix="bugos-pipewire-"))
 app = QGuiApplication(sys.argv)
 qmlRegisterType(TasksModel, "org.kde.taskmanager", 0, 1, "TasksModel")
 qmlRegisterType(ScreencastingRequest, "org.kde.taskmanager", 0, 1, "ScreencastingRequest")
+qmlRegisterType(VirtualDesktopInfo, "org.kde.taskmanager", 0, 1, "VirtualDesktopInfo")
+qmlRegisterType(ActivityInfo, "org.kde.taskmanager", 0, 1, "ActivityInfo")
 fake_shell = FakeShell()
 engine = QQmlApplicationEngine()
 engine.addImportPath(str(stand_ins))
@@ -1421,6 +1493,28 @@ dodge._set_minimized(dodge.rows[-1], True)
 dodge.dataChanged.emit(dodge.index(len(dodge.rows) - 1), dodge.index(len(dodge.rows) - 1))
 wait(50)
 check(task_list.property("windowOverlaps") is False, "Smart hiding: a minimized window does not count")
+# A window on another virtual desktop must not keep the bar hidden. libtaskmanager only filters when the model is told
+# which desktop and activity are current (filterByVirtualDesktop alone does nothing), as Plasma's task manager does.
+desktops = VirtualDesktopInfo.made[-1]
+taken_now = next(m for m in reversed(TasksModel.made) if m.objectName() == "takenModel")
+check(dodge.property("virtualDesktop") == "desktop-1" and dodge.property("activity") == "activity-1"
+      and taken_now.property("virtualDesktop") == "desktop-1" and taken_now.property("activity") == "activity-1"
+      and dodge.property("filterByVirtualDesktop") and taken_now.property("filterByActivity"),
+      f"Smart hiding and the buttons follow the current desktop and activity "
+      f"({dodge.property('virtualDesktop')}, {dodge.property('activity')}, {taken_now.property('virtualDesktop')})")
+_player = dodge._window("Player", "applications:player.desktop")
+_player["Geometry"] = QRect(0, 0, 1920, 1080)   # maximised, over the bar
+dodge.append_on_desktop(_player, "desktop-2")
+wait(50)
+check(task_list.property("windowOverlaps") is False,
+      "Smart hiding: a maximised window on another desktop does not keep the bar hidden on this one")
+desktops.set_current("desktop-2")
+wait(50)
+check(dodge.property("virtualDesktop") == "desktop-2" and task_list.property("windowOverlaps") is True,
+      f"Smart hiding: switch to that desktop and the window there covers the bar ({dodge.property('virtualDesktop')})")
+desktops.set_current("desktop-1")
+wait(50)
+check(task_list.property("windowOverlaps") is False, "Smart hiding: and back on the empty desktop it does not")
 task_list.setProperty("dodgeActive", False)
 check(not [w for w in warnings4 if "image://" not in w and "LiveThumbnail.qml" not in w],
       f"no QML warnings with names and a button per window ({warnings4[:3]})")

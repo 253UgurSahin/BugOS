@@ -141,8 +141,16 @@ Row {
         separateLaunchers: false
         launchInPlace: true
         launcherList: lijst.launchers
+        // Only the windows of the current virtual desktop and activity. libtaskmanager filters only when the desktop
+        // and activity are set (filterBy... alone does nothing), as Plasma's own task manager does.
         filterByVirtualDesktop: true
+        filterByActivity: true
+        virtualDesktop: desktopInfo.currentDesktop
+        activity: activityInfo.currentActivity
     }
+    // The current virtual desktop and activity, for the filters of taken and dodgeWindows.
+    TaskManager.VirtualDesktopInfo { id: desktopInfo }
+    TaskManager.ActivityInfo { id: activityInfo }
 
     // Every window, on every desktop, activity and screen, one row per window (no launchers, no groups): only to
     // notice windows that really open (noteWindows). Windows that skip the taskbar (the shell's own, most dialogs)
@@ -168,8 +176,11 @@ Row {
     }
 
     // ------------------------------------------------------------------------------------- smart hiding
-    // The windows on this desktop, one row per window (minimized ones count as away). windowOverlaps: one of them
-    // covers a piece of the bar. Only read while "Smart" hiding is on.
+    // The windows on this desktop and in this activity, one row per window (minimized ones count as away).
+    // windowOverlaps: one of them covers a piece of the bar. Only read while "Smart" hiding is on. A window on another
+    // desktop must not keep the bar hidden, so the desktop and activity are set (without them libtaskmanager does not
+    // filter at all). No screen filter: dodgeRects are in screen coordinates, so a window on another screen never
+    // overlaps them.
     TaskManager.TasksModel {
         id: dodgeWindows
         objectName: "dodgeWindows"
@@ -177,6 +188,8 @@ Row {
         filterByVirtualDesktop: true
         filterByScreen: false
         filterByActivity: true
+        virtualDesktop: desktopInfo.currentDesktop
+        activity: activityInfo.currentActivity
     }
     property int dodgeTick: 0
     Instantiator {

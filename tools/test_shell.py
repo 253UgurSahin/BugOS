@@ -21,6 +21,7 @@ Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_shell.py
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 import tempfile
@@ -123,6 +124,7 @@ class NepSchil(QObject):
         self.ruimtes: list[tuple[str, int]] = []          # (window, exclusive zone) as the taskbar asked
         self.invoeren: list[tuple[str, list]] = []        # (window, input region rectangles)
         self.vervaagd: list[tuple[str, bool, int]] = []   # (window, blur on, number of rectangles)
+        self.volgorde: list[tuple] = []   # laag and ruimte calls in the order they came, for the taskbar
 
     @Slot()
     def bureaubladKlaar(self):  # noqa: N802
@@ -131,6 +133,7 @@ class NepSchil(QObject):
     @Slot(QObject, str, int, result=bool)
     def laag(self, _venster, soort, marge):
         self.lagen.append((soort, marge))
+        self.volgorde.append(("laag", soort))
         return False
 
     @Slot(result=bool)
@@ -140,6 +143,7 @@ class NepSchil(QObject):
     @Slot(QObject, int, result=bool)
     def ruimte(self, venster, zone):
         self.ruimtes.append((venster.objectName(), int(zone)))
+        self.volgorde.append(("ruimte", venster.objectName(), int(zone)))
         return False
 
     @Slot(QObject, "QVariantList")
@@ -1283,7 +1287,41 @@ klopt(abs(QColor(p_("balkKleur")).alphaF() - 0.72) < 0.01 and laatste(schil.verv
       f"floating: glass at 72 % with blur ({QColor(p_('balkKleur')).alphaF():.2f})")
 klopt(start_v.property("marge") == 8 and ("midden", 8) in schil.lagen,
       "floating: Start opens 8 px above the bar (the reserved room already holds the margin)")
+
+
+def vangnet_vrij_rond_balk() -> tuple[bool, list]:
+    """Open Start and look at the catch layer's input region: it must leave exactly the bar's pieces free (no piece
+    covered, every other pixel of the screen covered). Returns (right, region)."""
+    QMetaObject.invokeMethod(root, "toon", Q_ARG("QVariant", "start"), Q_ARG("QVariant", None))
+    wacht()
+    vrij = laatste_invoer("vangnet") or []
+    root.setProperty("open", "")
+    wacht()
+    stukken = []
+    for r in p_("vlakken"):
+        x0, y0 = math.floor(r.x()), math.floor(_sh - paneel.height() + r.y())
+        stukken.append((x0, y0, math.ceil(r.x() + r.width()) - x0, math.ceil(_sh - paneel.height() + r.y() + r.height()) - y0))
+
+    def binnen(px, py, rects):
+        return any(x <= px < x + w and y <= py < y + h for x, y, w, h in rects)
+    # Sample the bottom 100 px of the screen (where the bar is) and a point high up.
+    goed = binnen(_sb // 2, 10, vrij)
+    for py in range(_sh - 100, _sh, 2):
+        for px in range(0, _sb, 7):
+            if binnen(px, py, stukken) == binnen(px, py, vrij):
+                goed = False
+    return goed, vrij
+
+
+_goed, _vrij = vangnet_vrij_rond_balk()
+klopt(_goed and (0, _sh - 8, _sb, 8) in _vrij and (0, _sh - 64, 8, 56) in _vrij,
+      f"floating, Start open: the catch layer covers the bar's margin too, so a click there closes Start; only the "
+      f"bar itself is left free ({_vrij})")
 taakbalk(stijl="dock")
+_goed, _vrij = vangnet_vrij_rond_balk()
+klopt(_goed and len(_vrij) >= 4,
+      f"dock, Start open: a click next to the dock or between its pieces closes Start; only the pieces are left free "
+      f"({_vrij})")
 _v = p_("vlakken")
 klopt(len(_v) == 2 and abs(_v[0].x() + _v[0].width() / 2 - breed / 2) <= 1 and _v[0].width() < breed / 2
       and abs(_v[1].x() + _v[1].width() - (breed - 8)) <= 1 and len(laatste(schil.invoeren)[1]) == 2,
@@ -1293,6 +1331,19 @@ taakbalk(stijl="dock", uitlijning="links")
 wacht(300)
 _v = p_("vlakken")
 klopt(abs(_v[0].x() - 8) < 0.5, f"dock on the left: it starts a margin from the edge ({_v[0].x()})")
+# Moving a floating bar or a dock to the top re-anchors its window (schil.laag sets the zone to the window's height,
+# shadow included: 80); the bar must send its real room (64) again after that, though nothing else changed.
+for _stijl in ("zwevend", "dock"):
+    taakbalk(stijl=_stijl)
+    schil.volgorde.clear()
+    taakbalk(stijl=_stijl, plek="top")
+    _na = schil.volgorde[max((i for i, x in enumerate(schil.volgorde) if x == ("laag", "paneel-boven")),
+                             default=len(schil.volgorde)):]
+    klopt(len(_na) > 1 and _na[-1] == ("ruimte", "paneel", 64) and paneel.height() == 80,
+          f"{_stijl} moved to the top: after the re-anchor the bar reserves its room again, 64, not its window "
+          f"height {paneel.height()} ({schil.volgorde})")
+klopt('venster->setProperty("bugosRuimte"' in schil_cpp_tekst and 'property("bugosRuimte")' in schil_cpp_tekst,
+      "and bugos-shell's laag() keeps the room given by ruimte() when the bar moves to the other edge")
 
 taakbalk(plek="top")
 klopt(laatste(schil.lagen, "paneel-boven") is not None and start_v.property("soort") == "midden-boven"
