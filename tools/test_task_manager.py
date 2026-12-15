@@ -262,10 +262,24 @@ _bd = bt.memory_breakdown({"MemTotal": 64_000_000 * _kb, "MemAvailable": 26_000_
                            "KernelStack": 30_000 * _kb, "PageTables": 70_000 * _kb, "VmallocUsed": 150_000 * _kb,
                            "Percpu": 30_000 * _kb}, gpu_ram=30_000_000 * _kb, zram=0)
 klopt(_bd["in_use"] == 38_000_000 * _kb and _bd["programs"] == 4_000_000 * _kb and _bd["files"] == 1_000_000 * _kb
-      and _bd["kernel"] == 530_000 * _kb and _bd["gpu"] == 30_000_000 * _kb
-      and _bd["unaccounted"] == 38_000_000 * _kb - 4_000_000 * _kb - 1_000_000 * _kb - 530_000 * _kb - 30_000_000 * _kb
-      and sum(_bd[d] for d in bt.BREAKDOWN_PARTS) == _bd["in_use"],
-      f"memory breakdown: programs, files, kernel, graphics card and the rest add up to the memory in use ({_bd})")
+      and _bd["kernel"] == 500_000 * _kb and _bd["gpu"] == 30_000_000 * _kb
+      and _bd["unaccounted"] == 38_000_000 * _kb - 4_000_000 * _kb - 1_000_000 * _kb - 500_000 * _kb - 30_000_000 * _kb
+      and sum(_bd[d] for d in bt.BREAKDOWN_PARTS) == _bd["in_use"]
+      and _bd["outside_programs"] == _bd["kernel"] + _bd["gpu"] + _bd["unaccounted"],
+      f"memory breakdown: programs, files, kernel (vmalloc'd stacks once), graphics card and the rest add up to the "
+      f"memory in use ({_bd})")
+_bd = bt.memory_breakdown({"MemTotal": 64 * _kb, "MemAvailable": 30 * _kb, "AnonPages": 4 * _kb, "Shmem": 1 * _kb,
+                           "Hugetlb": 16 * _kb, "Zswap": 3 * _kb}, zram=2 * _kb)
+klopt(_bd["hugepages"] == 16 * _kb and _bd["zram"] == 5 * _kb and _bd["unaccounted"] == 34 * _kb - 26 * _kb
+      and _bd["outside_programs"] == 16 * _kb + 8 * _kb,
+      f"memory breakdown: the huge page pool and zswap have parts of their own, not 'not accounted for' ({_bd})")
+# Lots of shared memory and compressed swap: that is the programs' (it goes when they close), so the advice still says
+# to close programs.
+_bd = bt.memory_breakdown({"MemTotal": 16 * _kb, "MemAvailable": 1 * _kb, "AnonPages": 7 * _kb, "Shmem": 4 * _kb,
+                           "SUnreclaim": 1 * _kb}, zram=2 * _kb)
+klopt(_bd["outside_programs"] == 2 * _kb
+      and "Firefox webbrowser" in bt.advies([10], 15, 16, m["taken"], buiten_programmas=_bd["outside_programs"] // _kb)[1],
+      f"memory breakdown: files in memory and compressed swap do not count as 'no program' ({_bd})")
 _bd = bt.memory_breakdown({"MemTotal": 16 * _kb, "MemAvailable": 10 * _kb, "AnonPages": 4 * _kb, "Shmem": 5 * _kb},
                           gpu_ram=9 * _kb)
 klopt(_bd["programs"] == 4 * _kb and _bd["files"] == 2 * _kb and _bd["gpu"] == 0 and _bd["unaccounted"] == 0

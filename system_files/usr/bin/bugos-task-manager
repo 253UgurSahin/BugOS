@@ -834,7 +834,7 @@ class Taakbeheer(AdvancedPages, Venster):
         taken = m["taken"]
         # De vorige uitslag gaat mee: 'druk' blijft staan tot het echt rustiger is (hysterese, C-15).
         uitsplitsing = (m.get("memory") or {}).get("breakdown") or {}
-        buiten = max(uitsplitsing.get("in_use", 0) - uitsplitsing.get("programs", 0), 0)
+        buiten = uitsplitsing.get("outside_programs", 0)
         soort, zin = bt.advies(self.processor_geschiedenis, m["geheugen_gebruikt"], m["geheugen_totaal"], taken,
                                vorige=getattr(self, "_advies_soort", "goed"), buiten_programmas=buiten)
         self._advies_soort = soort
