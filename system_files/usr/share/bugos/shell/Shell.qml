@@ -59,16 +59,12 @@ Houder {
     //   paneelRuimte   the bar plus its margin: where menus, previews and tooltips start
     //   paneelVerbergt the bar slides away by itself (Hide automatically: Smart or Always); it reserves no room then,
     //                  so the menus that hang from the edge keep the bar's room themselves (menuMarge)
-    //   paneelReserveert   maximised windows stop at the bar: a fixed or floating bar that does not hide. A dock
-    //                  floats over the windows (an overlay, like the macOS Dock with hiding off), so they use the
-    //                  whole screen.
     readonly property bool paneelBoven: taakbalkStijl.plek === "top"
     readonly property int paneelMarge: taakbalkStijl.stijl === "vast" ? 0 : Math.max(6, Math.round(paneelHoogte / 7))
     readonly property int paneelRuimte: paneelHoogte + paneelMarge
     readonly property bool paneelVerbergt: taakbalkStijl.verbergen !== "none"
     readonly property string randSoort: paneelBoven ? "-boven" : ""
-    readonly property bool paneelReserveert: !paneelVerbergt && taakbalkStijl.stijl !== "dock"
-    readonly property int menuMarge: 8 + (paneelReserveert ? 0 : paneelRuimte)
+    readonly property int menuMarge: 8 + (paneelVerbergt ? paneelRuimte : 0)
     // y (from the top of a screen sh high) of a pop-up of height h next to the bar: above it, or below a top bar.
     function naastPaneel(h, sh) { return paneelBoven ? paneelRuimte + 8 : sh - paneelRuimte - h - 8 }
     // Het hoofdscherm van KDE (schil.hoofdSchermNaam, uit QGuiApplication::primaryScreen): daar opent de Windows-toets
