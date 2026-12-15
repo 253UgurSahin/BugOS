@@ -259,12 +259,18 @@ _steps: list[tuple] = []
 _state = d.java_install(17, lambda p, s, n: _steps.append((p, s, n)))
 _java17 = JAVA_ROOT / "17" / "bin" / "java"
 _modes = [p.lstat().st_mode for p in (JAVA_ROOT / "17").rglob("*")]
-check(_java17.is_file() and os.access(_java17, os.X_OK) and d.java_binary(17) == _java17
-      and not any(m & (stat.S_ISUID | stat.S_ISGID) for m in _modes)
-      and (JAVA_ROOT / "17" / "legal" / "java.base" / "NOTICE").read_text() == "notice\n"
-      and _state["version"] == "17.0.13+11" and d.java_installed_state(17)["sha256"] == _info["sha256"]
-      and set(d.java_installed()) == {17} and not leftovers(),
-      "install: the JRE is in ~/.local/share/bugos/java/17 (bin/java runs, never setuid), with its version and sha256")
+_notice = JAVA_ROOT / "17" / "legal" / "java.base" / "NOTICE"
+# Each part on its own, so a failure says which one (it failed once in CI and passed on the next runs).
+_parts = {"java runs": _java17.is_file() and os.access(_java17, os.X_OK), "binary": d.java_binary(17) == _java17,
+          "no setuid": not any(m & (stat.S_ISUID | stat.S_ISGID) for m in _modes),
+          "notice": _notice.is_file() and _notice.read_text() == "notice\n",
+          "version": _state.get("version"), "sha256": d.java_installed_state(17).get("sha256") == _info["sha256"],
+          "installed": sorted(d.java_installed()), "leftovers": leftovers()}
+check(_parts["java runs"] and _parts["binary"] and _parts["no setuid"] and _parts["notice"]
+      and _parts["version"] == "17.0.13+11" and _parts["sha256"] and _parts["installed"] == [17]
+      and not _parts["leftovers"],
+      f"install: the JRE is in ~/.local/share/bugos/java/17 (bin/java runs, never setuid), with its version and sha256 "
+      f"({_parts})")
 check(_steps[0] == (0, 1, 3) and (0, 2, 3) in _steps and _steps[-1] == (100, 3, 3),
       f"install: progress in three steps, like a direct app ({_steps[0]}, {_steps[-1]})")
 publish(21, "21.0.5+11", jre("21.0.5+11"))
