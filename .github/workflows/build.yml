@@ -141,6 +141,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_settings_meer.py
       - name: Test Settings > Advanced (all KDE settings in BugOS, the systemsettings wrapper)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_settings_advanced.py
+      - name: Test HDR and adaptive sync on Display, HDR in games and the anti-cheat check (fake /sys trees)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_settings_gaming.py
       - name: Test the window title bar (sizes, centred zones, crisp glyphs, hover and close, drag, light/dark/black, Settings)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_titlebar.py
       - name: Startmenu-gegevens testen (apps, instellingen zoeken, snelmenu-status; met nep-programma's)
