@@ -192,16 +192,22 @@ Row {
         activity: activityInfo.currentActivity
     }
     property int dodgeTick: 0
+    // Always on: besides Smart hiding, fullscreenActive below needs the windows too.
     Instantiator {
         id: dodgeList
-        active: lijst.dodgeActive
         model: dodgeWindows
         delegate: QtObject {
             required property var model
             readonly property var geometry: model.Geometry
             readonly property bool away: model.IsLauncher === true || model.IsMinimized === true || model.IsHidden === true
+            readonly property bool active: model.IsActive === true
+            readonly property bool fullScreen: model.IsFullScreen === true
+            readonly property bool maximized: model.IsMaximized === true
             onGeometryChanged: lijst.dodgeTick++
             onAwayChanged: lijst.dodgeTick++
+            onActiveChanged: lijst.dodgeTick++
+            onFullScreenChanged: lijst.dodgeTick++
+            onMaximizedChanged: lijst.dodgeTick++
         }
         onObjectAdded: lijst.dodgeTick++
         onObjectRemoved: lijst.dodgeTick++
@@ -217,6 +223,29 @@ Row {
             for (const b of dodgeRects)
                 if (g.x < b.x + b.width && b.x < g.x + g.width && g.y < b.y + b.height && b.y < g.y + g.height)
                     return true
+        }
+        return false
+    }
+
+    // ------------------------------------------------------------------------------------- fullscreen
+    // fullscreenActive: the active window is fullscreen on this bar's screen (screenRect, in screen coordinates), or
+    // covers that whole screen without being maximised (a game in "borderless fullscreen", which KWin sees as a normal
+    // window). The bar then gets out of the way completely, as in Windows 11 (Paneel.qml). A maximised window is left
+    // out: with a bar that hides (no reserved room) it covers the screen too, and the bar must still come back there.
+    property var screenRect: null
+    readonly property bool fullscreenActive: {
+        const s = screenRect
+        if (dodgeTick < 0 || !s || !(s.width > 0) || !(s.height > 0))
+            return false
+        for (let i = 0; i < dodgeList.count; i++) {
+            const w = dodgeList.objectAt(i)
+            const g = w ? w.geometry : null
+            if (!w || !w.active || w.away || !g || !(g.width > 0) || !(g.height > 0))
+                continue
+            const covers = g.x <= s.x + 1 && g.y <= s.y + 1 && g.x + g.width >= s.x + s.width - 1
+                && g.y + g.height >= s.y + s.height - 1
+            if (covers && (w.fullScreen || !w.maximized))
+                return true
         }
         return false
     }

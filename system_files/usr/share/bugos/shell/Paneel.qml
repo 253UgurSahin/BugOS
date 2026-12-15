@@ -125,6 +125,22 @@ LaagVenster {
     Behavior on schuif { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
     readonly property int strook: 2   // the strip at the edge that brings a hidden bar back
 
+    // ------------------------------------------------------------------------- a fullscreen window
+    // The active window on this screen is fullscreen (a game, a video), also a game in "borderless fullscreen" that KWin
+    // sees as a normal window and would keep under the bar: the bar's window goes away completely (no strip at the
+    // edge, no reserved room), so the game gets the whole screen and every pixel of the mouse. It comes back as soon as
+    // another window is active, for example after Alt+Tab or the Windows key (Start takes the focus).
+    // (Takenlijst.qml fullscreenActive; the other screens keep their bar.)
+    property bool volScherm: takenlijst.item ? takenlijst.item.fullscreenActive === true : false
+    property bool _getoond: false     // set once Component.onCompleted showed the bar (LaagVenster: meteen)
+    onVolSchermChanged: {
+        if (!_getoond)
+            return
+        visible = !volScherm
+        if (!volScherm)
+            geefDoor()     // a new surface: send the room, the input region and the blur again
+    }
+
     // ------------------------------------------------------------------------- what bugos-shell is told
     // The room windows leave free: none while the bar can hide, else the bar and its margin.
     readonly property int ruimte: kanVerbergen ? 0 : r.paneelRuimte
@@ -167,6 +183,12 @@ LaagVenster {
         geefDoor()
         if (!tonen)
             wegKlok.restart()
+        // After LaagVenster showed the bar (the order of the two onCompleted handlers is not fixed).
+        Qt.callLater(() => {
+            _getoond = true
+            if (volScherm)
+                visible = false
+        })
     }
 
     // The bar's pieces on its own screen (0,0 is the screen's top left corner): for the catch layer under an open
@@ -414,6 +436,11 @@ LaagVenster {
                         // Smart hiding: does a window cover the bar?
                         item.dodgeActive = Qt.binding(() => paneel.slim)
                         item.dodgeRects = Qt.binding(() => paneel.vlakkenOpScherm)
+                        // A fullscreen game on this screen: the bar steps aside (volScherm below).
+                        item.screenRect = Qt.binding(() => paneel.screen
+                            ? Qt.rect(paneel.screen.virtualX, paneel.screen.virtualY, paneel.screen.width,
+                                      paneel.screen.height)
+                            : null)
                         item.menuVraag.connect((regels, x, terug) => paneel.r.toonMenu(paneel.screen, paneel.plekVan(item, x),
                                                                                          -1, regels, terug))
                         item.vastzetten.connect((url, aan) => paneel.r.zetVast(url, aan))

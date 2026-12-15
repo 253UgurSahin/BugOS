@@ -91,7 +91,8 @@ class TasksModel(QAbstractItemModel):
              Qt.ItemDataRole.UserRole + 5: b"WinIdList", Qt.ItemDataRole.UserRole + 6: b"IsMinimized",
              Qt.ItemDataRole.UserRole + 7: b"IsGroupParent", Qt.ItemDataRole.UserRole + 8: b"AppName",
              Qt.ItemDataRole.UserRole + 9: b"StackingOrder", Qt.ItemDataRole.UserRole + 10: b"IsHidden",
-             Qt.ItemDataRole.UserRole + 11: b"IsKeepAbove", Qt.ItemDataRole.UserRole + 12: b"Geometry"}
+             Qt.ItemDataRole.UserRole + 11: b"IsKeepAbove", Qt.ItemDataRole.UserRole + 12: b"Geometry",
+             Qt.ItemDataRole.UserRole + 13: b"IsFullScreen", Qt.ItemDataRole.UserRole + 14: b"IsMaximized"}
     launcherListChanged = Signal()
     last = None   # the model the QML made last (for the test)
     made: list = []   # every model the QML made, in order
@@ -1516,6 +1517,47 @@ desktops.set_current("desktop-1")
 wait(50)
 check(task_list.property("windowOverlaps") is False, "Smart hiding: and back on the empty desktop it does not")
 task_list.setProperty("dodgeActive", False)
+
+# A fullscreen game: the bar steps aside while the active window is fullscreen on its screen, or covers that whole
+# screen without being maximised (borderless fullscreen); not for a maximised window, an inactive one, or a game on
+# another screen. (Paneel.qml hides its window on fullscreenActive.)
+dodge.rows[:] = [r for r in dodge.rows if r["display"] != "Editor"]
+dodge.layoutChanged.emit()
+task_list.setProperty("screenRect", QRectF(0, 0, 1920, 1080))
+_game = dodge._window("Game", "applications:game.desktop", active=True)
+_game["Geometry"] = QRect(0, 0, 1920, 1080)
+dodge.append_window(_game)
+wait(50)
+check(task_list.property("fullscreenActive") is True,
+      "fullscreen: an active borderless game that covers the screen hides the bar")
+
+
+def _set_game(**roles):
+    _game.update(roles)
+    row = dodge.rows.index(_game)
+    dodge.dataChanged.emit(dodge.index(row), dodge.index(row))
+    wait(50)
+
+
+_set_game(IsMaximized=True)
+check(task_list.property("fullscreenActive") is False,
+      "fullscreen: a maximised window that covers the screen (bar that hides) does not hide the bar")
+_set_game(IsFullScreen=True)
+check(task_list.property("fullscreenActive") is True, "fullscreen: a real fullscreen window hides the bar")
+_set_game(IsActive=False)
+check(task_list.property("fullscreenActive") is False,
+      "fullscreen: once another window is active (Alt+Tab, Start), the bar comes back")
+_set_game(IsActive=True, Geometry=QRect(1920, 0, 2560, 1440))
+check(task_list.property("fullscreenActive") is False,
+      "fullscreen: a fullscreen game on another screen leaves this screen's bar alone")
+_set_game(Geometry=QRect(0, 0, 1920, 1000), IsFullScreen=False, IsMaximized=False)
+check(task_list.property("fullscreenActive") is False, "fullscreen: a window smaller than the screen does not")
+_set_game(Geometry=QRect(0, 0, 1920, 1080), IsMinimized=True)
+check(task_list.property("fullscreenActive") is False, "fullscreen: a minimised game does not")
+dodge.rows[:] = [r for r in dodge.rows if r is not _game]
+dodge.layoutChanged.emit()
+wait(50)
+check(task_list.property("fullscreenActive") is False, "fullscreen: the game closed, the bar is back")
 check(not [w for w in warnings4 if "image://" not in w and "LiveThumbnail.qml" not in w],
       f"no QML warnings with names and a button per window ({warnings4[:3]})")
 
