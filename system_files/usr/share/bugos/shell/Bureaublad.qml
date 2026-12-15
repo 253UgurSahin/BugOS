@@ -28,7 +28,9 @@ LaagVenster {
     readonly property int celB: 100
     readonly property int celH: 104
     readonly property int kolommen: Math.max(1, Math.floor((width - 2 * rand) / celB))
-    readonly property int rijen: Math.max(1, Math.floor((height - r.paneelHoogte - 2 * rand) / celH))
+    readonly property int rijen: Math.max(1, Math.floor((height - r.paneelRuimte - 2 * rand) / celH))
+    // Where the first row starts: below the taskbar when it is at the top of the screen.
+    readonly property int bovenRand: rand + (r.paneelBoven ? r.paneelRuimte : 0)
 
     property var plekken: ({})      // bewaard: naam -> [kolom, rij]
     property var indeling: ({})     // waar elk pictogram nu staat: naam -> [kolom, rij]
@@ -101,7 +103,7 @@ LaagVenster {
     // Welke cel ligt onder een punt (in het venster)? Altijd een cel binnen het raster.
     function celOp(x, y) {
         return [Math.max(0, Math.min(kolommen - 1, Math.floor((x - rand) / celB))),
-                Math.max(0, Math.min(rijen - 1, Math.floor((y - rand) / celH)))]
+                Math.max(0, Math.min(rijen - 1, Math.floor((y - bovenRand) / celH)))]
     }
     // De vrije cel die het dichtst bij [k, rij] ligt (de cel zelf als die vrij is). 'ook' telt als vrij (het
     // pictogram dat je sleept, laat zijn eigen plek leeg). Geen vrije cel: null.
@@ -312,7 +314,7 @@ LaagVenster {
             visible: (pictogrammen.sleept !== "" || neerzetten.containsDrag) && cel !== null
                      && (wie === "" || inMap || neerzetten.containsDrag)
             x: cel ? bureaublad.rand + cel[0] * bureaublad.celB : 0
-            y: cel ? bureaublad.rand + cel[1] * bureaublad.celH : 0
+            y: cel ? bureaublad.bovenRand + cel[1] * bureaublad.celH : 0
             width: 96; height: 100
             radius: 8
             color: inMap ? Qt.rgba(0.87, 0.18, 0.24, 0.35) : Qt.rgba(1, 1, 1, 0.14)
@@ -332,7 +334,7 @@ LaagVenster {
                 objectName: "pictogram:" + fileName
                 readonly property var plek: bureaublad.indeling[fileName] || [0, 0]
                 x: bureaublad.rand + plek[0] * bureaublad.celB
-                y: bureaublad.rand + plek[1] * bureaublad.celH
+                y: bureaublad.bovenRand + plek[1] * bureaublad.celH
                 width: 96
                 height: 100
                 opacity: pictogrammen.sleept === fileName ? 0.4 : 1

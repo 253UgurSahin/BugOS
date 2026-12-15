@@ -407,7 +407,7 @@ class Paneel:
 
 
 ALLE_MERKEN = ["paneel-hernoemd-1", "paneel-standaard-1", "paneel-systeemvak-1", "paneel-taakbalkruimte-1",
-               "paneel-verhouding-1", "paneel-bureaubladmenu-1", "paneel-systeemvak-2", "paneel-sneltoets-1"]
+               "paneel-verhouding-2", "paneel-bureaubladmenu-1", "paneel-systeemvak-2", "paneel-sneltoets-1"]
 META_Q_ID = "['plasmashell','manage activities','plasmashell','Show Activity Switcher']"
 
 if shutil.which("bash"):

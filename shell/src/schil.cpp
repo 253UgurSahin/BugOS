@@ -11,6 +11,8 @@
 #include <QDBusServiceWatcher>
 #include <QGuiApplication>
 #include <QMargins>
+#include <QPainterPath>
+#include <QRegion>
 #include <QScreen>
 #include <QTimer>
 #include <QUrl>
@@ -20,6 +22,9 @@
 
 #ifdef BUGOS_LAYERSHELL
 #include <LayerShellQt/Window>
+#endif
+#ifdef BUGOS_BLUR
+#include <KWindowEffects>
 #endif
 
 // Een sneltoets zoals kglobalaccel hem over D-Bus stuurt: (ai), een rijtje van vier toetscodes (Qt-codes, 0 = leeg).
@@ -218,7 +223,7 @@ bool Schil::heeftLagen() const
 #endif
 }
 
-bool Schil::laag(QWindow *venster, const QString &soort, int marge)
+bool Schil::laag(QWindow *venster, const QString &soortMetRand, int marge)
 {
 #ifdef BUGOS_LAYERSHELL
     if (!venster || !heeftLagen())
@@ -227,6 +232,11 @@ bool Schil::laag(QWindow *venster, const QString &soort, int marge)
     W *l = W::get(venster);
     if (!l)
         return false;
+    // "-boven": the taskbar is at the top of the screen (Settings > Taskbar > Place): the bar and the menus that
+    // open from it (start menu, quick menu, calendar, notification centre) hang from the top edge instead.
+    const bool boven = soortMetRand.endsWith(QLatin1String("-boven"));
+    const QString soort = boven ? soortMetRand.chopped(6) : soortMetRand;
+    const W::Anchor rand = boven ? W::AnchorTop : W::AnchorBottom;
     l->setScope(QStringLiteral("bugos-") + soort);
 #ifdef BUGOS_LAYERSHELL_SCHERM
     // De taakbalk en de achtergrond horen bij één scherm: vast aan dat scherm, niet 'waar de compositor wil'. Zonder
@@ -236,25 +246,25 @@ bool Schil::laag(QWindow *venster, const QString &soort, int marge)
 #endif
     if (soort == QLatin1String("paneel")) {
         l->setLayer(W::LayerTop);
-        l->setAnchors(W::Anchors(W::AnchorBottom | W::AnchorLeft | W::AnchorRight));
+        l->setAnchors(W::Anchors(rand | W::AnchorLeft | W::AnchorRight));
+        // The room windows leave free: the bar's height until the QML says otherwise with ruimte() (a floating bar
+        // also reserves its margin, a bar that hides reserves nothing). The QML calls it again whenever the size,
+        // style or hiding changes, so there is no heightChanged connection here any more: the window can be taller
+        // than the room it reserves (the soft shadow of a floating bar).
         l->setExclusiveZone(venster->height());
-        // De taakbalk kan van grootte veranderen (Instellingen > Uiterlijk > Taakbalk): vensters laten dan ook
-        // precies zoveel ruimte vrij, anders vielen ze achter een grotere taakbalk.
-        // (Zonder Qt::UniqueConnection: die werkt niet met een lambda, en laag() komt één keer per venster.)
-        QObject::connect(venster, &QWindow::heightChanged, l, [l](int h) { l->setExclusiveZone(h); });
         l->setKeyboardInteractivity(W::KeyboardInteractivityOnDemand);
     } else if (soort == QLatin1String("links") || soort == QLatin1String("rechts")) {
         l->setLayer(W::LayerTop);
-        l->setAnchors(W::Anchors(W::AnchorBottom | (soort == QLatin1String("links") ? W::AnchorLeft : W::AnchorRight)));
-        l->setMargins(QMargins(marge, 0, marge, marge));
+        l->setAnchors(W::Anchors(rand | (soort == QLatin1String("links") ? W::AnchorLeft : W::AnchorRight)));
+        l->setMargins(boven ? QMargins(marge, marge, marge, 0) : QMargins(marge, 0, marge, marge));
         l->setExclusiveZone(0);
         // Het startmenu moet je kunnen intypen (zoeken), ook als het met de Meta-toets openging.
         l->setKeyboardInteractivity(W::KeyboardInteractivityExclusive);
     } else if (soort == QLatin1String("midden")) {
         // The start menu above a centred taskbar: in the middle, like the Start button it belongs to.
         l->setLayer(W::LayerTop);
-        l->setAnchors(W::Anchors(W::AnchorBottom));
-        l->setMargins(QMargins(0, 0, 0, marge));
+        l->setAnchors(W::Anchors(rand));
+        l->setMargins(boven ? QMargins(0, marge, 0, 0) : QMargins(0, 0, 0, marge));
         l->setExclusiveZone(0);
         l->setKeyboardInteractivity(W::KeyboardInteractivityExclusive);
     } else if (soort == QLatin1String("melding")) {
@@ -275,10 +285,12 @@ bool Schil::laag(QWindow *venster, const QString &soort, int marge)
         l->setExclusiveZone(-1);
         l->setKeyboardInteractivity(W::KeyboardInteractivityNone);
     } else if (soort == QLatin1String("menu")) {
+        // menu, uitleg and preview: exclusive zone -1, so the place plaats() gives is from the top left of the screen
+        // itself, whatever edge the taskbar is on (with 0, a bar at the top would push them down by its height).
         l->setLayer(W::LayerOverlay);
         l->setAnchors(W::Anchors(W::AnchorTop | W::AnchorLeft));
         l->setMargins(QMargins(marge, marge, 0, 0));
-        l->setExclusiveZone(0);
+        l->setExclusiveZone(-1);
         l->setKeyboardInteractivity(W::KeyboardInteractivityExclusive);
     } else if (soort == QLatin1String("uitleg")) {
         // De uitleg als je een knop op de taakbalk aanwijst (een tooltip): boven alles, op de plek die plaats()
@@ -286,7 +298,7 @@ bool Schil::laag(QWindow *venster, const QString &soort, int marge)
         l->setLayer(W::LayerOverlay);
         l->setAnchors(W::Anchors(W::AnchorTop | W::AnchorLeft));
         l->setMargins(QMargins(marge, marge, 0, 0));
-        l->setExclusiveZone(0);
+        l->setExclusiveZone(-1);
         l->setKeyboardInteractivity(W::KeyboardInteractivityNone);
     } else if (soort == QLatin1String("preview")) {
         // Window previews above a taskbar button (WindowPreview.qml, like Windows 11): above everything, at the place
@@ -295,7 +307,7 @@ bool Schil::laag(QWindow *venster, const QString &soort, int marge)
         l->setLayer(W::LayerOverlay);
         l->setAnchors(W::Anchors(W::AnchorTop | W::AnchorLeft));
         l->setMargins(QMargins(marge, marge, 0, 0));
-        l->setExclusiveZone(0);
+        l->setExclusiveZone(-1);
         l->setKeyboardInteractivity(W::KeyboardInteractivityNone);
     } else if (soort == QLatin1String("vangnet")) {
         l->setLayer(W::LayerTop);
@@ -308,8 +320,70 @@ bool Schil::laag(QWindow *venster, const QString &soort, int marge)
     return true;
 #else
     Q_UNUSED(venster)
-    Q_UNUSED(soort)
+    Q_UNUSED(soortMetRand)
     Q_UNUSED(marge)
+    return false;
+#endif
+}
+
+bool Schil::ruimte(QWindow *venster, int zone)
+{
+#ifdef BUGOS_LAYERSHELL
+    if (!venster || !heeftLagen())
+        return false;
+    LayerShellQt::Window *l = LayerShellQt::Window::get(venster);
+    if (!l)
+        return false;
+    l->setExclusiveZone(qMax(0, zone));
+    return true;
+#else
+    Q_UNUSED(venster)
+    Q_UNUSED(zone)
+    return false;
+#endif
+}
+
+// Rectangles from QML (Qt.rect(...), in window coordinates) as one region. straal > 0: with rounded corners (for
+// the blur behind a rounded bar).
+static QRegion vlakkenNaarRegio(const QVariantList &vlakken, int straal)
+{
+    QRegion regio;
+    for (const QVariant &v : vlakken) {
+        const QRect r = v.toRectF().toAlignedRect();
+        if (r.isEmpty())
+            continue;
+        if (straal <= 0) {
+            regio += r;
+            continue;
+        }
+        QPainterPath pad;
+        pad.addRoundedRect(QRectF(r), straal, straal);
+        regio += QRegion(pad.toFillPolygon().toPolygon());
+    }
+    return regio;
+}
+
+void Schil::invoer(QWindow *venster, const QVariantList &vlakken)
+{
+    if (!venster)
+        return;
+    // QWindow::setMask is the input region on Wayland: clicks outside it go to the window below. An empty list
+    // means the whole window again.
+    venster->setMask(vlakkenNaarRegio(vlakken, 0));
+}
+
+bool Schil::vervaag(QWindow *venster, bool aan, const QVariantList &vlakken, int straal)
+{
+#ifdef BUGOS_BLUR
+    if (!venster)
+        return false;
+    KWindowEffects::enableBlurBehind(venster, aan, aan ? vlakkenNaarRegio(vlakken, straal) : QRegion());
+    return true;
+#else
+    Q_UNUSED(venster)
+    Q_UNUSED(aan)
+    Q_UNUSED(vlakken)
+    Q_UNUSED(straal)
     return false;
 #endif
 }

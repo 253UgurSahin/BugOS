@@ -120,6 +120,9 @@ class NepSchil(QObject):
         self.plekken: list[tuple[int, int]] = []
         self.bureaublad_getoond: list[bool] = []
         self.klaar = 0   # hoe vaak de QML zei dat de taakbalk er staat (KSplash 'desktop')
+        self.ruimtes: list[tuple[str, int]] = []          # (window, exclusive zone) as the taskbar asked
+        self.invoeren: list[tuple[str, list]] = []        # (window, input region rectangles)
+        self.vervaagd: list[tuple[str, bool, int]] = []   # (window, blur on, number of rectangles)
 
     @Slot()
     def bureaubladKlaar(self):  # noqa: N802
@@ -132,6 +135,20 @@ class NepSchil(QObject):
 
     @Slot(result=bool)
     def heeftLagen(self):  # noqa: N802
+        return False
+
+    @Slot(QObject, int, result=bool)
+    def ruimte(self, venster, zone):
+        self.ruimtes.append((venster.objectName(), int(zone)))
+        return False
+
+    @Slot(QObject, "QVariantList")
+    def invoer(self, venster, vlakken):
+        self.invoeren.append((venster.objectName(), [(r.x(), r.y(), r.width(), r.height()) for r in vlakken]))
+
+    @Slot(QObject, bool, "QVariantList", int, result=bool)
+    def vervaag(self, venster, aan, vlakken, _straal):
+        self.vervaagd.append((venster.objectName(), bool(aan), len(vlakken)))
         return False
 
     # Het hoofdscherm van KDE (in bugos-shell: QGuiApplication::primaryScreen()).
@@ -1112,6 +1129,188 @@ klopt(paneel.height() == 48 and abs(links.property("x") - (paneel.width() - link
       "taskbar: a broken setting = the default (48 px, centred)")
 klopt(start_v.property("soort") == "midden", "start menu: in the middle above the centred taskbar (the default)")
 
+
+# Every taskbar choice of Settings > Appearance > Taskbar (December 2026, "floating + on hover may be an option, make
+# options of them"): the style (fixed by default, floating, dock), the place, hiding, the background, the clock,
+# search and the screens. bugos-shell sees each change at once.
+from PySide6.QtCore import QEvent, QPointF  # noqa: E402
+from PySide6.QtGui import QMouseEvent  # noqa: E402
+
+
+schil_cpp_tekst = (ROOT / "shell/src/schil.cpp").read_text()
+
+
+def taakbalk(**keuzes) -> None:
+    stijl.write_text(json.dumps(keuzes))
+    instellingen.veranderd.emit("taakbalkstijl")
+    wacht(150)
+
+
+def p_(naam):
+    v = paneel.property(naam)
+    return v.toVariant() if hasattr(v, "toVariant") else v
+
+
+def laatste(lijst, venster="paneel"):
+    gevonden = [x for x in lijst if x[0] == venster]
+    return gevonden[-1] if gevonden else None
+
+
+def muis_weg() -> None:
+    """The pointer is somewhere else on the screen (offscreen the window sits under it at 0,0)."""
+    QGuiApplication.sendEvent(paneel, QEvent(QEvent.Type.Leave))
+    wacht(50)
+
+
+def muis_naar_rand() -> None:
+    """The pointer touches the edge of the screen: the thin strip of the (hidden) bar."""
+    y = 0.5 if root.property("paneelBoven") else paneel.height() - 0.5
+    for soort in (QEvent.Type.Enter, QEvent.Type.MouseMove):
+        punt = QPointF(paneel.width() / 2, y)
+        QGuiApplication.sendEvent(paneel, QMouseEvent(soort, punt, punt, paneel.mapToGlobal(punt),
+                                                      Qt.MouseButton.NoButton, Qt.MouseButton.NoButton,
+                                                      Qt.KeyboardModifier.NoModifier))
+    wacht(50)
+
+
+breed = paneel.width()
+taakbalk()
+klopt(waarde("taakbalkStijl") == {"stijl": "vast", "plek": "bottom", "grootte": "normaal", "uitlijning": "midden",
+                                  "verbergen": "none", "namen": "icoon", "zoeken": "uit", "achtergrond": "translucent",
+                                  "klok": "tijd-datum", "groeperen": "samen", "schermen": "elk"},
+      f"taskbar: without a choice the bar is fixed at the bottom, never hides, no search on it ({waarde('taakbalkStijl')})")
+klopt(paneel.height() == 48 and laatste(schil.ruimtes) == ("paneel", 48) and laatste(schil.invoeren) == ("paneel", [])
+      and p_("vlakken") is not None and len(p_("vlakken")) == 1,
+      f"fixed: one bar across the width, it reserves its height and takes the mouse everywhere "
+      f"({paneel.height()}, {laatste(schil.ruimtes)}, {laatste(schil.invoeren)})")
+klopt(abs(QColor(p_("balkKleur")).alphaF() - 0.85) < 0.01 and laatste(schil.vervaagd) == ("paneel", True, 1),
+      f"fixed: glass by default (85 %, blur asked from KWin) ({QColor(p_('balkKleur')).alphaF():.2f})")
+
+taakbalk(stijl="zwevend")
+klopt(root.property("paneelMarge") == 8 and root.property("paneelRuimte") == 56 and paneel.height() == 64
+      and laatste(schil.ruimtes) == ("paneel", 56),
+      f"floating: 8 px off the edges; windows keep the bar and its margin free (56), the window has room for the "
+      f"shadow ({paneel.height()}, {laatste(schil.ruimtes)})")
+klopt(laatste(schil.invoeren) == ("paneel", [(8, 8, breed - 16, 48)]) and p_("straal") == 16,
+      f"floating: only the rounded bar (radius 16) takes the mouse; next to it clicks go to the windows below "
+      f"({laatste(schil.invoeren)})")
+klopt(abs(QColor(p_("balkKleur")).alphaF() - 0.72) < 0.01 and laatste(schil.vervaagd) == ("paneel", True, 1),
+      f"floating: glass at 72 % with blur ({QColor(p_('balkKleur')).alphaF():.2f})")
+klopt(start_v.property("marge") == 8 and ("midden", 8) in schil.lagen,
+      "floating: Start opens 8 px above the bar (the reserved room already holds the margin)")
+taakbalk(stijl="dock")
+_v = p_("vlakken")
+klopt(len(_v) == 2 and abs(_v[0].x() + _v[0].width() / 2 - breed / 2) <= 1 and _v[0].width() < breed / 2
+      and abs(_v[1].x() + _v[1].width() - (breed - 8)) <= 1 and len(laatste(schil.invoeren)[1]) == 2,
+      f"dock: a centred piece as wide as Start and the apps, and the quick menu and clock in the corner; only those "
+      f"take the mouse ({[(r.x(), r.width()) for r in _v]})")
+taakbalk(stijl="dock", uitlijning="links")
+wacht(300)
+_v = p_("vlakken")
+klopt(abs(_v[0].x() - 8) < 0.5, f"dock on the left: it starts a margin from the edge ({_v[0].x()})")
+
+taakbalk(plek="top")
+klopt(laatste(schil.lagen, "paneel-boven") is not None and start_v.property("soort") == "midden-boven"
+      and snel_v.property("soort") == "rechts-boven" and kal_v.property("soort") == "rechts-boven"
+      and venster("meldingenCentrum").property("soort") == "rechts-boven",
+      f"top: the bar hangs from the top edge, and Start, the quick menu, the calendar and the notification centre open "
+      f"below it ({start_v.property('soort')}, {snel_v.property('soort')})")
+from PySide6.QtQml import QQmlExpression  # noqa: E402
+klopt(QQmlExpression(engine.rootContext(), root, "naastPaneel(100, 800)").evaluate()[0] == 56
+      and venster("losMenu").property("bovenRand") == 56 and venster("losMenu").property("onderRand") == 0
+      and venster("osdVenster").property("marge") == 48,
+      "top: tooltips, previews and menus open just below the bar; the volume OSD stays near the bottom")
+klopt("W::AnchorTop" in schil_cpp_tekst and 'endsWith(QLatin1String("-boven"))' in schil_cpp_tekst,
+      "top: bugos-shell anchors the bar and its menus to the top edge")
+
+taakbalk(stijl="vast", achtergrond="opaque")
+klopt(QColor(p_("balkKleur")).alphaF() == 1 and laatste(schil.vervaagd) == ("paneel", False, 1),
+      f"solid: the bar is opaque and asks no blur ({QColor(p_('balkKleur')).alphaF()})")
+
+taakbalk(klok="tijd")
+_tijd, _datum = paneel.findChild(QObject, "klokTijd"), paneel.findChild(QObject, "klokDatum")
+klopt(_tijd.property("text").count(":") == 1 and not _datum.property("visible"),
+      f"clock: time only ({_tijd.property('text')})")
+taakbalk(klok="seconden")
+wacht(50)
+klopt(_tijd.property("text").count(":") == 2 and _datum.property("visible"),
+      f"clock: with seconds, and the date ({_tijd.property('text')} {_datum.property('text')})")
+taakbalk()
+klopt(_tijd.property("text").count(":") == 1 and _datum.property("visible"), "clock: time and date (the default)")
+
+_vak, _zk = paneel.findChild(QObject, "zoekVak"), paneel.findChild(QObject, "zoekKnop")
+klopt(not _vak.property("visible") and not _zk.property("visible"),
+      "search: nothing on the bar by default (Start searches as you type)")
+taakbalk(zoeken="vak")
+klopt(_vak.property("visible") and not _zk.property("visible") and _vak.property("width") == 150,
+      "search: a search box (150 px) after Start")
+QMetaObject.invokeMethod(root, "toon", Q_ARG("QVariant", "start"), Q_ARG("QVariant", None))
+wacht()
+klopt(start_v.isVisible(), "search: clicking it opens Start, ready to type")
+root.setProperty("open", "")
+taakbalk(zoeken="knop")
+klopt(_zk.property("visible") and not _vak.property("visible"), "search: or just a button")
+
+# Hide automatically, Always: the owner's "on hover". No room reserved, gone 600 ms after the pointer left, back as soon
+# as it touches the edge of the screen, and never away while one of its menus is open.
+taakbalk(verbergen="autohide")
+muis_weg()
+klopt(laatste(schil.ruimtes) == ("paneel", 0) and start_v.property("marge") == 8 + 48,
+      f"auto-hide: windows may go under the bar (no room reserved); Start keeps the bar's room itself "
+      f"({laatste(schil.ruimtes)}, {start_v.property('marge')})")
+wacht(300)
+klopt(not p_("weg"), "auto-hide: it does not go at once")
+wacht(600)
+klopt(p_("weg") and laatste(schil.invoeren) == ("paneel", [(0, 46, breed, 2)]),
+      f"auto-hide: about 600 ms after the pointer left it slid away; only a 2 px strip at the edge takes the mouse "
+      f"({laatste(schil.invoeren)})")
+muis_naar_rand()
+wacht(100)
+klopt(not p_("weg") and len(laatste(schil.invoeren)[1]) == 2,
+      f"auto-hide: the pointer at the edge of the screen brings it back ({laatste(schil.invoeren)})")
+wacht(900)
+klopt(not p_("weg"), "auto-hide: it stays while the pointer is on it")
+muis_weg()
+QMetaObject.invokeMethod(root, "toon", Q_ARG("QVariant", "snel"), Q_ARG("QVariant", None))
+wacht(900)
+klopt(not p_("weg") and snel_v.isVisible(), "auto-hide: it stays while its quick menu is open")
+root.setProperty("open", "")
+wacht(900)
+klopt(p_("weg"), "auto-hide: and goes once the menu closed")
+schil.startmenu.emit()
+wacht(100)
+klopt(not p_("weg") and start_v.isVisible(), "auto-hide: the Windows key brings it back with Start")
+root.setProperty("open", "")
+# The Windows key opens Start on the main screen (a QScreen); the Start button on the bar of that screen must see it is
+# open and close it (its own screen is another wrapper of the same screen: compared by name).
+schil.startmenu.emit()
+wacht(100)
+_sk = paneel.findChild(QObject, "startKnop")
+_open_eerst = _sk.property("actief")
+QMetaObject.invokeMethod(_sk, "geklikt")
+wacht(100)
+klopt(_open_eerst and not start_v.isVisible() and root.property("open") == "",
+      f"Start opened with the Windows key: the Start button shows it open, and a click on it closes it ({_open_eerst})")
+taakbalk(verbergen="dodgewindows")
+muis_weg()
+wacht(900)
+klopt(not p_("weg") and laatste(schil.ruimtes) == ("paneel", 0),
+      "smart hiding: no window covers the bar (no task list here), so it stays; it reserves no room")
+taakbalk(verbergen="autohide", plek="top")
+muis_weg()
+wacht(900)
+klopt(p_("weg") and laatste(schil.invoeren) == ("paneel", [(0, 0, breed, 2)]),
+      f"auto-hide at the top: the strip is at the top edge ({laatste(schil.invoeren)})")
+muis_naar_rand()
+klopt(not p_("weg"), "auto-hide at the top: touching the top edge brings it back")
+taakbalk(schermen="hoofd")
+klopt(root.property("aantalPanelen") == 1, "several screens: a bar only on the main screen can be chosen")
+taakbalk()
+muis_weg()
+klopt(not p_("weg") and paneel.height() == 48 and laatste(schil.ruimtes) == ("paneel", 48)
+      and start_v.property("soort") == "midden",
+      "and back to the defaults: fixed at the bottom, always there")
+
 # Start below Pinned (2026-12): Settings > Appearance > Taskbar keeps in ~/.config/bugos/start-menu what Start shows
 # below Pinned (Recently used, the default; All apps; or nothing) and how All apps looks (list or grid); the shell sees
 # it at once.
@@ -1260,8 +1459,9 @@ klopt(startmenu.property("belowPinned") == "recent" and startmenu.property("allA
       "start menu: a broken setting = the default (Recently used; All apps as a list)")
 _sm_stijl.unlink()
 instellingen.veranderd.emit("start-menu")
-klopt("setExclusiveZone(h)" in (ROOT / "shell/src/schil.cpp").read_text(),
-      "taakbalk: een andere grootte laat vensters ook meteen zoveel ruimte vrij (layer-shell)")
+klopt("l->setExclusiveZone(qMax(0, zone))" in (ROOT / "shell/src/schil.cpp").read_text()
+      and "schil.ruimte(paneel, ruimte)" in (SHELL / "Paneel.qml").read_text(),
+      "taakbalk: een andere grootte laat vensters ook meteen zoveel ruimte vrij (layer-shell, schil.ruimte)")
 
 # De Windows-toets opent het startmenu op het hoofdscherm van KDE, niet op 'het eerste scherm in de lijst' (VM-test
 # 2026-11-27: met twee schermen ging het naar een ander scherm dan dat met het systeemvak).
@@ -1278,7 +1478,8 @@ schil_cpp = (ROOT / "shell/src/schil.cpp").read_text()
 shell_qml = (ROOT / "system_files/usr/share/bugos/shell/Shell.qml").read_text()
 klopt("QLockFile" in hoofd_cpp and "setStaleLockTime(0)" in hoofd_cpp and "tryLock(0)" in hoofd_cpp,
       "één schil tegelijk (een slot in XDG_RUNTIME_DIR; een tweede start stopt meteen)")
-klopt(shell_qml.count("model: root.schermen") == 2 and "u.virtualX === s.virtualX" in shell_qml,
+klopt(shell_qml.count("model: root.schermen") == 1 and "root.schermen.filter(s => s === root.hoofdScherm)" in shell_qml
+      and ": root.schermen" in shell_qml and "u.virtualX === s.virtualX" in shell_qml,
       "een taakbalk en bureaublad per scherm; gespiegelde schermen (zelfde plek) maar één keer")
 klopt("l->setScreen(venster->screen())" in schil_cpp and "BUGOS_LAYERSHELL_SCHERM" in schil_cpp,
       "de taakbalk zit vast aan zijn eigen scherm (layer-shell 6.6+)")
@@ -1587,7 +1788,7 @@ def kleuren_nu() -> dict[str, str]:
     preview = venster("windowPreview").findChild(QObject, "previewCard")
     melding = meld_v.contentItem().childItems()[0].childItems()
     return {
-        "taskbar": kleur(paneel.color()),
+        "taskbar": kleur(paneel.property("balkKleur")),
         "desktop": kleur(venster("bureaublad").color()),
         **{n: vlak_van(n) for n in ("losMenu", "kalenderVenster", "meldingenCentrum", "uitlegVenster", "osdVenster",
                                     "schermKeuze")},
@@ -1628,8 +1829,9 @@ for naam, venster_kleur, tekst in (("licht", "#F6F5F5", "#16171C"), ("donker", "
               and (True, True) in instellingen.gevraagd,
               f"true black: the desktop shows the true-black Dot at once ({root.property('achtergrondBeeld')})")
     else:
-        verwacht_paneel = kleur(QColor.fromRgbF(0.965, 0.961, 0.961, 0.96) if naam == "licht"
-                                else QColor.fromRgbF(0.086, 0.094, 0.114, 0.96))
+        # The fixed bar in glass (the default): 85 % (the design, step 6b), with KWin's blur behind it.
+        verwacht_paneel = kleur(QColor(246, 245, 245, round(0.85 * 255)) if naam == "licht"
+                                else QColor(20, 21, 26, round(0.85 * 255)))
         verwacht = {"taskbar": verwacht_paneel, "desktop": kleur(venster_kleur), "startmenu": kleur(venster_kleur),
                     "quickmenu": kleur(venster_kleur)}
         verwacht.update({k: kleur(oud[naam]) for k in nu if k not in verwacht})

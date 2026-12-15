@@ -17,6 +17,12 @@
 // (previewUpdate: a window that closes or opens, a new title). A pinned app without windows gets its name as a
 // tooltip (tooltipRequest). The cards call back with windowAction() to activate or close one window.
 //
+// Settings > Taskbar (Paneel.qml passes them on): namen shows an open app's window title next to its icon (a group:
+// the app's name), at most maxNameWidth wide; groeperen false gives every window its own button (GroupDisabled), with
+// the pinned app's place taken by its first window. Dragging works on the buttons' real places and widths, so it is
+// the same with or without names. dodgeActive/dodgeRects/windowOverlaps: for "Smart" hiding, whether a window that
+// shows on this desktop covers the bar (a third model, one row per window, read only for their Geometry).
+//
 // Recently used (Start): a click that starts a pinned app, and every new window of an app, tell the shell which app
 // was used (appOpened, with 'applications:<id>.desktop'). The windows that were already open when the task list
 // started (the shell restarted) do not count: they were not opened just now. New windows are noticed in a model of
@@ -36,6 +42,12 @@ Row {
     property color zweefKleur: "#0D000000"
     property color actiefVlak: "#14000000"   // de knop van het venster dat nu voor is
     property color actiefKleur: "#DE2F3E"
+    property color tekstKleur: "#16171C"
+    property bool namen: false               // the window title next to the icon of an open app
+    property bool groeperen: true            // false: a button per window
+    readonly property real maxNameWidth: Math.round(knopMaat * 4)   // 160 px on a normal bar
+    property bool dodgeActive: false         // "Smart" hiding is on: keep windowOverlaps up to date
+    property var dodgeRects: []              // the bar's pieces in screen coordinates
     readonly property bool nederlands: Qt.locale().name.indexOf("nl") === 0
     function tr(nl, en) { return nederlands ? nl : en }
     signal menuVraag(var regels, real x, var terug)
@@ -104,7 +116,7 @@ Row {
     TaskManager.TasksModel {
         id: taken
         objectName: "takenModel"
-        groupMode: TaskManager.TasksModel.GroupApplications
+        groupMode: lijst.groeperen ? TaskManager.TasksModel.GroupApplications : TaskManager.TasksModel.GroupDisabled
         sortMode: TaskManager.TasksModel.SortManual
         separateLaunchers: false
         launchInPlace: true
@@ -135,9 +147,50 @@ Row {
         }
     }
 
+    // ------------------------------------------------------------------------------------- smart hiding
+    // The windows on this desktop, one row per window (minimized ones count as away). windowOverlaps: one of them
+    // covers a piece of the bar. Only read while "Smart" hiding is on.
+    TaskManager.TasksModel {
+        id: dodgeWindows
+        objectName: "dodgeWindows"
+        groupMode: TaskManager.TasksModel.GroupDisabled
+        filterByVirtualDesktop: true
+        filterByScreen: false
+        filterByActivity: true
+    }
+    property int dodgeTick: 0
+    Instantiator {
+        id: dodgeList
+        active: lijst.dodgeActive
+        model: dodgeWindows
+        delegate: QtObject {
+            required property var model
+            readonly property var geometry: model.Geometry
+            readonly property bool away: model.IsLauncher === true || model.IsMinimized === true || model.IsHidden === true
+            onGeometryChanged: lijst.dodgeTick++
+            onAwayChanged: lijst.dodgeTick++
+        }
+        onObjectAdded: lijst.dodgeTick++
+        onObjectRemoved: lijst.dodgeTick++
+    }
+    readonly property bool windowOverlaps: {
+        if (!dodgeActive || dodgeTick < 0)
+            return false
+        for (let i = 0; i < dodgeList.count; i++) {
+            const w = dodgeList.objectAt(i)
+            const g = w ? w.geometry : null
+            if (!w || w.away || !g || !(g.width > 0) || !(g.height > 0))
+                continue
+            for (const b of dodgeRects)
+                if (g.x < b.x + b.width && b.x < g.x + g.width && g.y < b.y + b.height && b.y < g.y + g.height)
+                    return true
+        }
+        return false
+    }
+
     // ------------------------------------------------------------------------------------- drag to reorder
     readonly property int dragThreshold: Math.max(6, Qt.styleHints.startDragDistance)
-    readonly property real step: knopMaat + spacing
+    readonly property real step: knopMaat + spacing   // the step of a button without a name (for the test)
     property int dragCandidate: -1   // the button the left button went down on
     property int dragIndex: -1       // the button being dragged (-1: none)
     property int dropIndex: -1       // where it would land now
@@ -152,10 +205,13 @@ Row {
     property bool animateGaps: true
     signal landed(int index, real from)
 
-    // How far a button slides aside while another one is dragged over it.
+    // How far a button slides aside while another one is dragged over it: the width of the dragged one (buttons can
+    // differ in width when the names show).
     function gapFor(i) {
         if (dragIndex < 0 || i === dragIndex)
             return 0
+        const dragged = knoppen.itemAt(dragIndex)
+        const step = (dragged ? dragged.width : knopMaat) + spacing
         if (dragIndex < dropIndex && i > dragIndex && i <= dropIndex)
             return -step
         if (dropIndex < dragIndex && i >= dropIndex && i < dragIndex)
@@ -170,15 +226,42 @@ Row {
     }
     function moveDrag(dx) {
         const last = knoppen.count - 1
+        const d = knoppen.itemAt(dragIndex), first = knoppen.itemAt(0), end = knoppen.itemAt(last)
+        if (!d || !first || !end)
+            return
         // Not past the first or the last button.
-        dragOffset = Math.max(-dragIndex * step, Math.min((last - dragIndex) * step, dx))
-        dropIndex = Math.max(0, Math.min(last, Math.round(dragIndex + dragOffset / step)))
+        dragOffset = Math.max(first.x - d.x, Math.min(end.x + end.width - d.x - d.width, dx))
+        // It passes a button once its edge is past the middle of that button (half a step, like rounding with
+        // buttons of one width).
+        const left = d.x + dragOffset, right = left + d.width
+        let to = dragIndex
+        for (let i = 0; i <= last; i++) {
+            const b = knoppen.itemAt(i)
+            if (!b || i === dragIndex)
+                continue
+            const middle = b.x + b.width / 2
+            if (i > dragIndex && right >= middle - spacing / 2)
+                to++
+            else if (i < dragIndex && left < middle + spacing / 2)
+                to--
+        }
+        dropIndex = Math.max(0, Math.min(last, to))
+    }
+    // Where the dragged button's slot starts once it moved from 'from' to 'to'.
+    function slotX(from, to) {
+        const d = knoppen.itemAt(from)
+        if (to <= from)
+            return knoppen.itemAt(to).x
+        let x = d.x
+        for (let i = from + 1; i <= to; i++)
+            x += knoppen.itemAt(i).width + spacing
+        return x
     }
     function endDrag() {
         const from = dragIndex, to = dropIndex
         if (from < 0)
             return
-        const remainder = dragOffset - (to - from) * step
+        const remainder = knoppen.itemAt(from).x + dragOffset - slotX(from, to)
         // Put everything in its new place at once (no slide back), then let the dropped button glide into its slot.
         animateGaps = false
         layoutAnimations = false
@@ -243,7 +326,13 @@ Row {
             readonly property bool isActive: !!model.IsActive
             onIsActiveChanged: if (isActive) lijst.lastActive = knop
             Component.onCompleted: if (isActive) lijst.lastActive = knop
-            width: lijst.knopMaat
+            // With names: an open app gets its title next to the icon (a pinned app that is not open stays an icon).
+            readonly property bool showsName: lijst.namen && !model.IsLauncher
+            readonly property string label: (model.ChildCount || 0) > 1 ? lijst.appName(model) : (model.display || lijst.appName(model))
+            width: showsName ? Math.round(Math.min(lijst.maxNameWidth, lijst.knopMaat + nameWidth.advanceWidth + 10))
+                             : lijst.knopMaat
+            // The name's natural width (not the Text's own: that one depends on the button's width).
+            TextMetrics { id: nameWidth; font: nameText.font; text: nameText.text }
             height: lijst.knopMaat
             z: dragging || landAnim.running ? 2 : 0
             hoverEnabled: true
@@ -345,7 +434,9 @@ Row {
                 Behavior on color { ColorAnimation { duration: 90 } }
             }
             Kirigami.Icon {
-                anchors.centerIn: parent
+                id: appIcon
+                anchors.verticalCenter: parent.verticalCenter
+                x: Math.round((lijst.knopMaat - width) / 2)
                 width: Math.round(lijst.knopMaat * 0.6)   // 24 px op een gewone taakbalk, zoals Windows 11
                 height: width
                 source: knop.model.decoration
@@ -353,6 +444,20 @@ Row {
                 // Pressing shrinks the icon a little, as in Windows 11; it springs back on release.
                 scale: knop.pressed && !knop.dragging && lijst.dragIndex < 0 ? 0.86 : 1
                 Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+            }
+            Text {
+                id: nameText
+                objectName: "taskName"
+                visible: knop.showsName
+                anchors.verticalCenter: parent.verticalCenter
+                x: lijst.knopMaat - 4
+                width: Math.max(0, knop.width - x - 8)
+                text: knop.showsName ? knop.label : ""
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                maximumLineCount: 1
+                color: lijst.tekstKleur
+                font.pixelSize: 12
             }
             // Het streepje onder een open app: breder en rood voor het venster dat nu voor is.
             Rectangle {

@@ -1296,6 +1296,22 @@ def bewaar_schil_achtergrond(pad: str) -> bool:
 # De taakbalk van de eigen BugOS-schil (Shell.qml leest ~/.config/bugos/taakbalkstijl en ziet het meteen veranderen).
 TAAKBALK_GROOTTES = ("klein", "normaal", "groot")
 TAAKBALK_UITLIJNINGEN = ("links", "midden")
+# Every choice of the bugos-shell taskbar (Settings > Appearance > Taskbar); the first value is the default. Shell.qml
+# checks the same values. The owner's decision (December 2026): a fixed bar at the edge by default, floating and the
+# dock are options, and so is hiding it until the mouse reaches the edge. No left-hand vertical bar in bugos-shell.
+TAAKBALK_KEUZES: dict[str, tuple[str, ...]] = {
+    "stijl": ("vast", "zwevend", "dock"),
+    "plek": ("bottom", "top"),
+    "grootte": ("normaal", "klein", "groot"),
+    "uitlijning": ("midden", "links"),
+    "verbergen": ("none", "dodgewindows", "autohide"),
+    "namen": ("icoon", "met"),
+    "zoeken": ("uit", "vak", "knop"),
+    "achtergrond": ("translucent", "opaque"),
+    "klok": ("tijd-datum", "tijd", "seconden"),
+    "groeperen": ("samen", "los"),
+    "schermen": ("elk", "hoofd"),
+}
 
 
 def _taakbalkstijl_pad() -> Path:
@@ -1303,7 +1319,8 @@ def _taakbalkstijl_pad() -> Path:
 
 
 def taakbalkstijl() -> dict[str, str]:
-    """{'grootte': klein|normaal|groot, 'uitlijning': links|midden}; wat ontbreekt of niet klopt: de standaard (normaal, midden)."""
+    """Every taskbar choice of bugos-shell ({'stijl': 'vast', 'grootte': 'normaal', ...}); a missing or unknown value
+    is the default (the first of TAAKBALK_KEUZES)."""
     try:
         import json
         gegevens = json.loads(_taakbalkstijl_pad().read_text(encoding="utf-8"))
@@ -1311,16 +1328,17 @@ def taakbalkstijl() -> dict[str, str]:
         gegevens = {}
     if not isinstance(gegevens, dict):
         gegevens = {}
-    return {"grootte": gegevens.get("grootte") if gegevens.get("grootte") in TAAKBALK_GROOTTES else "normaal",
-            "uitlijning": gegevens.get("uitlijning") if gegevens.get("uitlijning") in TAAKBALK_UITLIJNINGEN else "midden"}
+    return {sleutel: gegevens.get(sleutel) if gegevens.get(sleutel) in waarden else waarden[0]
+            for sleutel, waarden in TAAKBALK_KEUZES.items()}
 
 
 def zet_taakbalkstijl(**wat: str) -> bool:
-    """Eén of beide instellingen veranderen (grootte=..., uitlijning=...). Veilig: eerst een tijdelijk bestand."""
+    """Change one or more choices (stijl=..., grootte=..., ...). An unknown key or value changes nothing and returns
+    False. Safe: a temporary file first."""
     import json
     stijl = taakbalkstijl()
     for sleutel, waarde in wat.items():
-        geldig = {"grootte": TAAKBALK_GROOTTES, "uitlijning": TAAKBALK_UITLIJNINGEN}.get(sleutel, ())
+        geldig = TAAKBALK_KEUZES.get(sleutel, ())
         if waarde not in geldig:
             return False
         stijl[sleutel] = waarde

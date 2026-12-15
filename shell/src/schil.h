@@ -15,6 +15,7 @@
 #include <QDBusContext>
 #include <QElapsedTimer>
 #include <QObject>
+#include <QVariantList>
 #include <QVariantMap>
 
 class Instellingen;
@@ -53,7 +54,18 @@ public:
     //   uitleg      de uitleg bij een knop die je aanwijst (tooltip), op een plek die plaats() zet, zonder toetsenbord
     //   preview     window previews above a taskbar button, at the place plaats() sets: takes the mouse, not the keyboard
     // Zonder layer-shell (een test, of X11) doet dit niets: dan zijn het gewone vensters.
+    // With a taskbar at the top (Settings > Taskbar > Place), soort ends in "-boven" for the bar itself and for the
+    // menus that hang from it (paneel-boven, links-boven, rechts-boven, midden-boven).
     Q_INVOKABLE bool laag(QWindow *venster, const QString &soort, int marge = 0);
+    // The room the taskbar reserves at its edge (the layer's exclusive zone): the bar's height, plus its margin when
+    // it floats, 0 when it hides by itself (windows may then go under it).
+    Q_INVOKABLE bool ruimte(QWindow *venster, int zone);
+    // Where a window takes the mouse (its input region): a list of Qt.rect in window coordinates; an empty list is
+    // the whole window. A floating bar or a dock only takes clicks on itself, a hidden bar only on its thin edge.
+    Q_INVOKABLE void invoer(QWindow *venster, const QVariantList &vlakken);
+    // KWin's blur behind these rectangles (rounded with straal), for the glass taskbar. Only when bugos-shell was
+    // built with KF6 WindowSystem (BUGOS_BLUR); otherwise false and the bar is just translucent.
+    Q_INVOKABLE bool vervaag(QWindow *venster, bool aan, const QVariantList &vlakken, int straal);
     Q_INVOKABLE bool heeftLagen() const;
     // Een menu ('menu') op x, y zetten (vanaf linksboven van het scherm, binnen de ruimte naast de taakbalk). Kan elke
     // keer opnieuw, ook als het venster al bestaat.

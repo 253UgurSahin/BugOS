@@ -38,6 +38,14 @@ if(LayerShellQt_FOUND)
 elseif(BUGOS_LAYERSHELL_VERPLICHT)
     message(FATAL_ERROR "bugos-shell: layer-shell-qt niet gevonden (layer-shell-qt-devel)")
 endif()
+# KF6 WindowSystem (optional): KWin's blur behind the glass taskbar (Schil::vervaag). Without it the bar is translucent
+# without blur.
+find_package(KF6WindowSystem CONFIG QUIET)
+if(KF6WindowSystem_FOUND)
+    target_link_libraries(bugos-shell PRIVATE KF6::WindowSystem)
+    target_compile_definitions(bugos-shell PRIVATE BUGOS_BLUR)
+    message(STATUS "bugos-shell: with blur (KF6 WindowSystem ${KF6WindowSystem_VERSION})")
+endif()
 install(TARGETS bugos-shell RUNTIME DESTINATION bin)
 
 # De test van het systeemvak (tools/test_shell_dbus.sh): alleen met -DBUGOS_TESTS=ON, niet in BugOS zelf.

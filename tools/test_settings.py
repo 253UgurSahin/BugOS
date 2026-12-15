@@ -769,20 +769,73 @@ try:
     _tbpad = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos" / "taakbalkstijl"
     _tbpad.unlink(missing_ok=True)
     _ui_tb.toon_stand(bi.taakbalkstijl())
+    _tbmod = sys.modules["bugos_settings_taakbalk"]
     _g = _ui_tb.kaarten.get("grootte")
     _m = _ui_tb.kaarten.get("uitlijning")
+    _alle_tb = sorted([o[0] for o in _tbmod.OPTIES if o[0] != "stijl"] + ["all_apps_view", "below_pinned"])
     klopt(_g is not None and _m is not None and _g.segment.knoppen[0].isChecked() and _m.segment.knoppen[0].isChecked()
-          and sorted(_ui_tb.kaarten) == ["all_apps_view", "below_pinned", "grootte", "uitlijning", "vastzetten"]
-          and _ui_tb.stijl_kaart.isHidden() and not getattr(_ui_tb, "schakels", {}),
-          f"taskbar (new desktop): only Size, 'Start and your apps', Pin apps and the two Start cards; Normal and Centred "
-          f"({sorted(_ui_tb.kaarten)})")
+          and sorted(_ui_tb.kaarten) == _alle_tb and not getattr(_ui_tb, "schakels", {}),
+          f"taskbar (new desktop): a card for every choice, Normal and Centred by default ({sorted(_ui_tb.kaarten)})")
+    # Style (2026-12): three pictures, Fixed first and the default; Floating and Dock are options.
+    klopt(not _ui_tb.stijl_kaart.isHidden() and list(_ui_tb.stijlen) == ["vast", "zwevend", "dock"]
+          and _tbmod.OPTIES[0][0] == "stijl" and _tbmod.VOORBEELD_STAND["stijl"] == "vast"
+          and _ui_tb.stijlen["vast"].isChecked() and bi.taakbalkstijl()["stijl"] == "vast",
+          f"taskbar style: the pictures Fixed, Floating and Dock are shown, Fixed is the default ({list(_ui_tb.stijlen)})")
+    # Every other choice starts at its default (the first value).
+    _niet_standaard = [k for k, kaart in _ui_tb.kaarten.items()
+                       if k in bi.TAAKBALK_KEUZES and kaart.segment is not None
+                       and not kaart.segment.knoppen[0].isChecked()]
+    klopt(not _niet_standaard and all(bi.taakbalkstijl()[k] == v[0] for k, v in bi.TAAKBALK_KEUZES.items()),
+          f"taskbar: every choice shows and reads its default without a saved file ({_niet_standaard})")
+    _plek = _ui_tb.kaarten.get("plek")
+    klopt(_plek is not None and _plek.waarden == ["bottom", "top"] and len(_plek.segment.knoppen) == 2,
+          f"taskbar place: the new desktop has Bottom and Top, no left-hand bar ({_plek and _plek.waarden})")
+    _sch = _ui_tb.kaarten.get("schermen")
+    klopt(_sch is not None and _sch.waarden == ["elk", "hoofd"],
+          f"taskbar screens: Every screen (default) or Main screen ({_sch and _sch.waarden})")
+    os.environ["BUGOS_SCHIL"] = "0"
+    klopt([o[0] for o in _tbmod.opties_hier("plek", _tbmod.OPTIES[1][3])] == ["bottom", "top", "left"]
+          and [o[0] for o in _tbmod.opties_hier("schermen", dict((o[0], o[3]) for o in _tbmod.OPTIES)["schermen"])]
+          == ["hoofd"],
+          "taskbar on Plasma: left is a place there, a bar on every screen is not")
+    os.environ["BUGOS_SCHIL"] = "1"
+    _klaar_werk()   # (the page read its state when it opened; let that finish first)
+    _ui_tb.stijlen["zwevend"].click()
+    _klaar_werk()
+    _tb = json.loads(_tbpad.read_text(encoding="utf-8")) if _tbpad.exists() else {}
+    klopt(_tb.get("stijl") == "zwevend" and bi.taakbalkstijl()["stijl"] == "zwevend"
+          and _ui_tb.stijlen["zwevend"].isChecked() and not _ui_tb.stijlen["vast"].isChecked(),
+          f"taskbar style: clicking Floating saves it for the shell ({_tb.get('stijl')})")
+    _ui_tb.stijlen["dock"].click()
+    _klaar_werk()
+    klopt(bi.taakbalkstijl()["stijl"] == "dock", f"taskbar style: Dock is saved ({bi.taakbalkstijl()['stijl']})")
+    # Every card saves its choice: click the last value of each and read it back.
+    _gekozen = {}
+    for _k, _kaart in _ui_tb.kaarten.items():
+        if _k in bi.TAAKBALK_KEUZES and _kaart.segment is not None and len(_kaart.waarden) > 1:
+            _kaart.segment.knoppen[-1].click()
+            _klaar_werk()
+            _gekozen[_k] = _kaart.waarden[-1]
+    _nu = bi.taakbalkstijl()
+    _mis = {k: (v, _nu.get(k)) for k, v in _gekozen.items() if _nu.get(k) != v}
+    klopt(len(_gekozen) >= 9 and not _mis,
+          f"taskbar: every choice is saved for the shell at once ({sorted(_gekozen)}; wrong: {_mis})")
+    klopt(_tbmod.taakbalk_stand()["klok"] == "seconden" and _tbmod.taakbalk_stand()["stijl"] == "dock"
+          and "below_pinned" in _tbmod.taakbalk_stand(),
+          "taskbar: the page reads the choices back from the file of the shell (no bugos-panel)")
+    _ui_tb.toon_stand(bi.taakbalkstijl())
+    klopt(_ui_tb.stijlen["dock"].isChecked() and _ui_tb.kaarten["verbergen"].segment.knoppen[-1].isChecked(),
+          "taskbar: the page shows what was saved (Dock, Always hide)")
+    _tbpad.unlink(missing_ok=True)
     if _g is not None and _m is not None:
+        _ui_tb.toon_stand(bi.taakbalkstijl())
         _g.segment.knoppen[2].click()
         _klaar_werk()
         _m.segment.knoppen[1].click()
         _klaar_werk()
         _tb = json.loads(_tbpad.read_text(encoding="utf-8")) if _tbpad.exists() else {}
-        klopt(_tb == {"grootte": "groot", "uitlijning": "links"} and bi.taakbalkstijl() == _tb,
+        klopt(_tb.get("grootte") == "groot" and _tb.get("uitlijning") == "links" and bi.taakbalkstijl() == _tb
+              and _tb.get("stijl") == "vast",
               f"taakbalk: Groot en Links worden bewaard voor de schil ({_tb})")
     # Start (2026-12): below Pinned Recently used (default: the owner asked for the last 10-15 used apps instead of
     # All apps), All apps or nothing; All apps as a list (default) or a grid. Saved in ~/.config/bugos/start-menu for
@@ -822,8 +875,11 @@ try:
           and not bi.set_start_menu_style(below_pinned="everything"),
           "Start menu: a nonsense value counts as the default, and is not saved")
     _smpad.unlink(missing_ok=True)
-    _tbpad.write_text('{"grootte": "reus", "uitlijning": 5}')
-    klopt(bi.taakbalkstijl() == {"grootte": "normaal", "uitlijning": "midden"} and not bi.zet_taakbalkstijl(grootte="reus"),
+    _tbpad.write_text('{"grootte": "reus", "uitlijning": 5, "stijl": "plat", "plek": "left"}')
+    _std = {k: v[0] for k, v in bi.TAAKBALK_KEUZES.items()}
+    klopt(bi.taakbalkstijl() == _std and not bi.zet_taakbalkstijl(grootte="reus")
+          and not bi.zet_taakbalkstijl(stijl="plat") and not bi.zet_taakbalkstijl(plek="left")
+          and not bi.zet_taakbalkstijl(onzin="ja"),
           "taakbalk: een onzinwaarde telt als de standaard, en wordt niet bewaard")
     _tbpad.unlink(missing_ok=True)
     _vtb.close()

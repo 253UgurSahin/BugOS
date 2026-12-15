@@ -15,13 +15,14 @@ LaagVenster {
     openOrigin: Item.Center
     property var o
     property real onderRand: 56          // de ruimte die de taakbalk onderaan inneemt (plus wat lucht)
+    property real bovenRand: 0           // the same for a taskbar at the top of the screen
     property var platteRegels: []
     property var terug: null
     property int gekozen: -1
     signal dicht()
 
     width: 280
-    height: Math.min(kolom.implicitHeight + 12, (screen ? screen.height : 800) - onderRand - 16)
+    height: Math.min(kolom.implicitHeight + 12, (screen ? screen.height : 800) - onderRand - bovenRand - 16)
 
     function plat(regels, diepte, uit) {
         for (let i = 0; i < regels.length; i++) {
@@ -44,9 +45,9 @@ LaagVenster {
         gekozen = -1
         const sb = scherm ? scherm.width : 1280
         const sh = scherm ? scherm.height : 800
-        const h = Math.min(kolom.implicitHeight + 12, sh - onderRand - 16)
+        const h = Math.min(kolom.implicitHeight + 12, sh - onderRand - bovenRand - 16)
         const px = Math.max(8, Math.min(x, sb - width - 8))
-        const py = Math.max(8, Math.min(y, sh - onderRand - h - 8))
+        const py = Math.max(Math.max(8, bovenRand), Math.min(y, sh - onderRand - h - 8))
         schil.plaats(menu, px, py)
         visible = true
         requestActivate()

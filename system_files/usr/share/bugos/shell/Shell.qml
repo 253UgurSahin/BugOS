@@ -47,9 +47,24 @@ Houder {
     readonly property real schaal: Qt.application.font.pointSize > 0
         ? Math.min(1.5, Math.max(1, Qt.application.font.pointSize / 10)) : 1
     // De taakbalk: klein, normaal (48, zoals Windows 11) of groot; de knoppen links of in het midden.
-    // Instellingen > Uiterlijk > Taakbalk bewaart dat in ~/.config/bugos/taakbalkstijl (JSON).
-    property var taakbalkStijl: ({ grootte: "normaal", uitlijning: "midden" })
+    // Instellingen > Uiterlijk > Taakbalk bewaart dat in ~/.config/bugos/taakbalkstijl (JSON), with every other choice
+    // of the bar (taakbalkKeuzes below; the first value of each is the default).
+    property var taakbalkStijl: leesKeuzes({})
     readonly property int paneelHoogte: Math.round(({ klein: 40, normaal: 48, groot: 56 }[taakbalkStijl.grootte] || 48) * schaal)
+    // Where the bar is and how much room it takes from the edge of the screen:
+    //   paneelBoven    the bar is at the top (Place: Top); menus then open below it
+    //   paneelMarge    a floating bar or a dock keeps this far from the edges (8 px on a normal bar); a fixed bar 0
+    //   paneelRuimte   the bar plus its margin: where menus, previews and tooltips start
+    //   paneelVerbergt the bar slides away by itself (Hide automatically: Smart or Always); it reserves no room then,
+    //                  so the menus that hang from the edge keep the bar's room themselves (menuMarge)
+    readonly property bool paneelBoven: taakbalkStijl.plek === "top"
+    readonly property int paneelMarge: taakbalkStijl.stijl === "vast" ? 0 : Math.max(6, Math.round(paneelHoogte / 6))
+    readonly property int paneelRuimte: paneelHoogte + paneelMarge
+    readonly property bool paneelVerbergt: taakbalkStijl.verbergen !== "none"
+    readonly property string randSoort: paneelBoven ? "-boven" : ""
+    readonly property int menuMarge: 8 + (paneelVerbergt ? paneelRuimte : 0)
+    // y (from the top of a screen sh high) of a pop-up of height h next to the bar: above it, or below a top bar.
+    function naastPaneel(h, sh) { return paneelBoven ? paneelRuimte + 8 : sh - paneelRuimte - h - 8 }
     // Het hoofdscherm van KDE (schil.hoofdSchermNaam, uit QGuiApplication::primaryScreen): daar opent de Windows-toets
     // het startmenu, en daar staan het systeemvak en de bel. Het eerste scherm in de lijst was soms een ander scherm,
     // en dan ging het startmenu open waar je niet keek (2026-11).
@@ -126,6 +141,34 @@ Houder {
         readRecentApps()
         readStartMenu()   // after the list: a list left from before "Recently used" was switched off is cleared
     }
+    // Every choice of the taskbar with its values; the first is the default (the same as TAAKBALK_KEUZES in
+    // bugos_config_scherm.py). Style: fixed across the width by default (the owner's choice, December 2026); floating
+    // and the dock are options. Centred unless you chose left (docs/BRAND.md). No search on the bar by default: Start
+    // searches as you type. A left-hand bar is not offered here (it falls back to the bottom).
+    readonly property var taakbalkKeuzes: keuzeLijst()
+    // (A function, not a binding: taakbalkStijl needs it while the object is still being made.)
+    function keuzeLijst() { return {
+        stijl: ["vast", "zwevend", "dock"],
+        plek: ["bottom", "top"],
+        grootte: ["normaal", "klein", "groot"],
+        uitlijning: ["midden", "links"],
+        verbergen: ["none", "dodgewindows", "autohide"],
+        namen: ["icoon", "met"],
+        zoeken: ["uit", "vak", "knop"],
+        achtergrond: ["translucent", "opaque"],
+        klok: ["tijd-datum", "tijd", "seconden"],
+        groeperen: ["samen", "los"],
+        schermen: ["elk", "hoofd"]
+    } }
+    function leesKeuzes(stijl) {
+        const uit = {}
+        const keuzes = keuzeLijst()
+        for (const sleutel in keuzes) {
+            const waarde = stijl ? stijl[sleutel] : undefined
+            uit[sleutel] = keuzes[sleutel].indexOf(waarde) >= 0 ? waarde : keuzes[sleutel][0]
+        }
+        return uit
+    }
     function leesTaakbalkStijl() {
         let stijl = {}
         try {
@@ -134,11 +177,7 @@ Houder {
         } catch (e) {
             console.warn("BugOS-schil: taakbalkstijl onleesbaar", e)
         }
-        taakbalkStijl = {
-            grootte: ["klein", "normaal", "groot"].indexOf(stijl && stijl.grootte) >= 0 ? stijl.grootte : "normaal",
-            // Centred unless you chose left (docs/BRAND.md: Start and your apps in the middle).
-            uitlijning: stijl && stijl.uitlijning === "links" ? "links" : "midden"
-        }
+        taakbalkStijl = leesKeuzes(stijl && typeof stijl === "object" ? stijl : {})
     }
     // What Start shows below Pinned and how All apps looks. Settings > Appearance > Taskbar and Start keeps it in
     // ~/.config/bugos/start-menu (JSON); the shell sees a change at once (instellingen.veranderd), like the taskbar.
@@ -324,10 +363,14 @@ Houder {
     }
 
     // ------------------------------------------------------------------------------------- menu's open en dicht
+    // Is a the same screen as b? By name: a window's screen (Window.screen) is a wrapper of its own, never === the
+    // screen from Qt.application.screens. With ===, the Windows key opened Start on 'another' screen than the Start
+    // button's, so a click on Start reopened it instead of closing it, and the button never showed it was open.
+    function zelfdeScherm(a, b) { return !!a && !!b && a.name === b.name }
     property string open: ""        // "start", "snel", "kalender", "meldingen", "schermkeuze", "menu" of ""
     property var menuScherm: hoofdScherm
     function toon(wat, scherm) {
-        const zelfde = open === wat && (!scherm || scherm === menuScherm)
+        const zelfde = open === wat && (!scherm || zelfdeScherm(scherm, menuScherm))
         sluitAlles()
         if (zelfde)
             return
@@ -378,12 +421,12 @@ Houder {
     // Even wachten met weghalen: ga je naar de knop ernaast, dan blijft de uitleg staan (en springt hij mee).
     Timer { id: uitlegWeg; interval: 120; onTriggered: if (root.uitlegWacht === null) root.uitleg = null }
 
-    // Een los menu: x vanaf links van het scherm; y = -1: net boven de taakbalk.
+    // Een los menu: x vanaf links van het scherm; y = -1: net boven de taakbalk (or just below a bar at the top).
     function toonMenu(scherm, x, y, regels, terug) {
         sluitAlles()
         menuScherm = scherm || hoofdScherm
         open = "menu"
-        losMenu.openOp(menuScherm, x, y < 0 ? 100000 : y, regels, terug)
+        losMenu.openOp(menuScherm, x, y < 0 ? (paneelBoven ? 0 : 100000) : y, regels, terug)
     }
 
     function startApp(desktop) { startData(["--start", "/usr/share/applications/" + desktop]) }
@@ -418,7 +461,7 @@ Houder {
         const regels = systeemvak.menu(rij)
         if (regels.length === 0) {
             // Geen menu via D-Bus: de app tekent zijn eigen menu.
-            systeemvak.contextMenu(rij, x, (scherm ? scherm.height : 800) - paneelHoogte)
+            systeemvak.contextMenu(rij, x, paneelBoven ? paneelRuimte : (scherm ? scherm.height : 800) - paneelRuimte)
             return
         }
         toonMenu(scherm, x, -1, regels, r => systeemvak.menuKlik(rij, r.id))
@@ -537,8 +580,10 @@ Houder {
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onPressed: root.sluitAlles() }
     }
 
+    // A bar on every screen (the default), or only on the main screen (Settings > Taskbar > Several screens).
     property Instantiator panelen: Instantiator {
-        model: root.schermen
+        model: root.taakbalkStijl.schermen === "hoofd" ? root.schermen.filter(s => s === root.hoofdScherm)
+                                                       : root.schermen
         delegate: Paneel {
             required property var modelData
             r: root
@@ -553,7 +598,8 @@ Houder {
     property MenuVenster losMenu: MenuVenster {
         objectName: "losMenu"
         o: root.o
-        onderRand: root.paneelHoogte + 8
+        onderRand: root.paneelBoven ? 0 : root.paneelRuimte + 8
+        bovenRand: root.paneelBoven ? root.paneelRuimte + 8 : 0
         onDicht: if (root.open === "menu") root.open = ""
     }
 
@@ -561,10 +607,12 @@ Houder {
     property LaagVenster startVenster: LaagVenster {
         objectName: "startVenster"
         openAnimation: true
-        openOrigin: root.taakbalkStijl.uitlijning === "links" ? Item.BottomLeft : Item.Bottom
-        // Above the Start button: in the middle with a centred taskbar (the default), on the left otherwise.
-        soort: root.taakbalkStijl.uitlijning === "links" ? "links" : "midden"
-        marge: 8
+        openOrigin: root.taakbalkStijl.uitlijning === "links" ? (root.paneelBoven ? Item.TopLeft : Item.BottomLeft)
+                                                              : (root.paneelBoven ? Item.Top : Item.Bottom)
+        // Above the Start button: in the middle with a centred taskbar (the default), on the left otherwise. Below it
+        // with a bar at the top.
+        soort: (root.taakbalkStijl.uitlijning === "links" ? "links" : "midden") + root.randSoort
+        marge: root.menuMarge
         screen: root.menuScherm
         width: startMenu.implicitWidth
         height: startMenu.implicitHeight
@@ -576,7 +624,7 @@ Houder {
             anchors.fill: parent
             schaal: root.schaal
             maxHoogte: root.menuScherm && root.menuScherm.height > 0
-                       ? Math.max(420, Math.min(720, root.menuScherm.height - root.paneelHoogte - 72)) : 680
+                       ? Math.max(420, Math.min(720, root.menuScherm.height - root.paneelRuimte - 72)) : 680
             gegevens: root.gegevens
             nederlands: root.nederlands
             belowPinned: root.startMenuStyle.below_pinned
@@ -601,9 +649,9 @@ Houder {
     property LaagVenster snelVenster: LaagVenster {
         objectName: "snelVenster"
         openAnimation: true
-        openOrigin: Item.BottomRight
-        soort: "rechts"
-        marge: 8
+        openOrigin: root.paneelBoven ? Item.TopRight : Item.BottomRight
+        soort: "rechts" + root.randSoort
+        marge: root.menuMarge
         screen: root.menuScherm
         width: Math.round(snelMenu.implicitWidth)
         height: Math.round(snelMenu.implicitHeight)
@@ -632,9 +680,9 @@ Houder {
     property LaagVenster kalenderVenster: LaagVenster {
         objectName: "kalenderVenster"
         openAnimation: true
-        openOrigin: Item.BottomRight
-        soort: "rechts"
-        marge: 8
+        openOrigin: root.paneelBoven ? Item.TopRight : Item.BottomRight
+        soort: "rechts" + root.randSoort
+        marge: root.menuMarge
         screen: root.menuScherm
         width: 340
         height: kalender.implicitHeight + 32
@@ -705,13 +753,13 @@ Houder {
     property LaagVenster meldingenCentrum: LaagVenster {
         objectName: "meldingenCentrum"
         openAnimation: true
-        openOrigin: Item.BottomRight
-        soort: "rechts"
-        marge: 8
+        openOrigin: root.paneelBoven ? Item.TopRight : Item.BottomRight
+        soort: "rechts" + root.randSoort
+        marge: root.menuMarge
         screen: root.menuScherm
         width: 400
         height: Math.min(centrumKolom.implicitHeight + 32,
-                         (root.menuScherm ? root.menuScherm.height : 800) - root.paneelHoogte - 80)
+                         (root.menuScherm ? root.menuScherm.height : 800) - root.paneelRuimte - 80)
         visible: root.open === "meldingen"
         onVisibleChanged: if (visible) requestActivate()
 
@@ -892,14 +940,14 @@ Houder {
         width: Math.ceil(uitlegTekst.width) + 24
         height: Math.ceil(uitlegTekst.height) + 16
         visible: root.uitleg !== null && root.open === ""
-        // Boven de taakbalk, in het midden van de knop, maar nooit buiten het scherm.
+        // Boven de taakbalk (below a bar at the top), in het midden van de knop, maar nooit buiten het scherm.
         function zetNeer() {
             if (!root.uitleg)
                 return
             const sb = screen ? screen.width : 1280
             const sh = screen ? screen.height : 800
             schil.plaats(uitlegVenster, Math.round(Math.max(8, Math.min(root.uitleg.x - width / 2, sb - width - 8))),
-                         sh - root.paneelHoogte - height - 8)
+                         root.naastPaneel(height, sh))
         }
         onWidthChanged: zetNeer()
         onHeightChanged: zetNeer()
@@ -941,7 +989,7 @@ Houder {
     property LaagVenster osdVenster: LaagVenster {
         objectName: "osdVenster"
         soort: "osd"
-        marge: root.paneelHoogte + 48
+        marge: root.paneelBoven ? 48 : root.paneelRuimte + 48
         screen: root.hoofdScherm
         width: 300
         height: 56

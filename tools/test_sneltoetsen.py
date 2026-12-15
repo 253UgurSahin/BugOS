@@ -367,7 +367,7 @@ else:
     sys.exit(1)
 '''
 ALLE_MERKEN = ["paneel-hernoemd-1", "paneel-standaard-1", "paneel-systeemvak-1", "paneel-taakbalkruimte-1",
-               "paneel-verhouding-1", "paneel-bureaubladmenu-1", "paneel-systeemvak-2", "paneel-sneltoets-1"]
+               "paneel-verhouding-2", "paneel-bureaubladmenu-1", "paneel-systeemvak-2", "paneel-sneltoets-1"]
 
 
 class Kga:

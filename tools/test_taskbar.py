@@ -45,7 +45,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import (  # noqa: E402
-    Q_ARG, Property, QAbstractItemModel, QEnum, QEvent, QMetaObject, QModelIndex, QObject, QPointF, Qt, QUrl, Signal,
+    Q_ARG, Property, QAbstractItemModel, QEnum, QEvent, QMetaObject, QModelIndex, QObject, QPointF, QRect, QRectF, Qt, QUrl, Signal,
     Slot,
 )
 from PySide6.QtGui import QGuiApplication, QMouseEvent  # noqa: E402
@@ -91,7 +91,7 @@ class TasksModel(QAbstractItemModel):
              Qt.ItemDataRole.UserRole + 5: b"WinIdList", Qt.ItemDataRole.UserRole + 6: b"IsMinimized",
              Qt.ItemDataRole.UserRole + 7: b"IsGroupParent", Qt.ItemDataRole.UserRole + 8: b"AppName",
              Qt.ItemDataRole.UserRole + 9: b"StackingOrder", Qt.ItemDataRole.UserRole + 10: b"IsHidden",
-             Qt.ItemDataRole.UserRole + 11: b"IsKeepAbove"}
+             Qt.ItemDataRole.UserRole + 11: b"IsKeepAbove", Qt.ItemDataRole.UserRole + 12: b"Geometry"}
     launcherListChanged = Signal()
     last = None   # the model the QML made last (for the test)
     made: list = []   # every model the QML made, in order
@@ -185,6 +185,14 @@ class TasksModel(QAbstractItemModel):
                 r.update({k: v for k, v in window.items() if k != "children"})
                 self.dataChanged.emit(self.index(i, 0), self.index(i, 0))
                 return window["WinIdList"][0]
+            if self._group == 0:
+                # GroupDisabled (Settings > Taskbar > Windows of one app: Separate): every window a row of its own,
+                # next to the other windows of its app.
+                last = max(j for j, x in enumerate(self.rows) if x["LauncherUrlWithoutIcon"] == url)
+                self.beginInsertRows(QModelIndex(), last + 1, last + 1)
+                self.rows.insert(last + 1, window)
+                self.endInsertRows()
+                return window["WinIdList"][0]
             # A second window of a running app: the row becomes a group with the windows as its children.
             parent = self.index(i, 0)
             if not r["children"]:
@@ -207,6 +215,13 @@ class TasksModel(QAbstractItemModel):
         self.rows.append(window)
         self.endInsertRows()
         return window["WinIdList"][0]
+
+    def set_geometry(self, title, rect) -> None:
+        """Where KWin has a window (the Geometry role, in screen coordinates)."""
+        for i, r in enumerate(self.rows):
+            if r["display"] == title:
+                r["Geometry"] = rect
+                self.dataChanged.emit(self.index(i, 0), self.index(i, 0))
 
     def append_window(self, window: dict) -> None:
         """A window as its own row, at the end (GroupDisabled, no launchers: the model of every window)."""
@@ -1327,11 +1342,87 @@ for focus in ("Google Chrome", "Picture in picture"):
 check(not [w for w in warnings3 if "image://" not in w and "LiveThumbnail.qml" not in w],
       f"no QML warnings while bringing apps to the front ({warnings3[:3]})")
 
+# ------------------------------------------------------------------------------------- Settings > Taskbar
+# "Windows of one app: Separate" (a button per window) and "Names next to apps: With name" (the window title next to
+# the icon), as Paneel.qml passes them. The Steam and Chrome clicks must work the same with a button per window, and
+# dragging must follow the real widths of the buttons.
+engine4 = QQmlApplicationEngine()
+engine4.addImportPath(str(stand_ins))
+engine4.rootContext().setContextProperty("schil", fake_shell)
+warnings4: list[str] = []
+engine4.warnings.connect(lambda ws: warnings4.extend(w.toString() for w in ws))
+QML4 = QML.replace("width: 600; height: 56", "width: 1400; height: 56").replace(
+    "        knopMaat: 40\n", "        knopMaat: 40\n        groeperen: false\n        namen: true\n")
+assert QML4 != QML and "groeperen: false" in QML4
+engine4.loadData(QML4.encode(), QUrl.fromLocalFile(str(SHELL / "test-taskbar-options.qml")))
+win = engine4.rootObjects()[0]
+task_list = win.findChild(QQuickItem, "taskList")
+model = models()
+model.live = True
+wait(200)
+check(prop(model, "groupMode") == 0, f"Separate: the task list asks for no groups (GroupDisabled) ({prop(model, 'groupMode')})")
+model.add_window("steam", STEAM, title="Steam", active=True)
+model.add_window("steam", STEAM, title="Friends List", active=True)
+model.activate("Steam")
+model.add_window("chrome", CHROME, title="Google Chrome", active=True)
+wait(200)
+check(model.names()[-3:] == ["Steam", "Friends List", "Google Chrome"],
+      f"Separate: Steam's two windows are two buttons, next to each other ({model.names()})")
+widths = {model.names()[b.property("index")]: b.width() for b in buttons()}
+name_texts = [t.property("text") for b in buttons() for t in b.childItems()
+              if t.objectName() == "taskName" and t.property("visible")]
+check(widths["files"] == 40 and 40 < widths["Steam"] <= 160 and widths["Friends List"] > widths["Steam"]
+      and sorted(name_texts) == ["Friends List", "Google Chrome", "Steam"],
+      f"With name: an open window's button shows its title (at most 160 px); a pinned app that is not open stays an "
+      f"icon ({widths}, {name_texts})")
+model.calls.clear()
+click_app("Friends List")
+check(model.calls == ["activate:Friends List"] and model.front() == "Friends List",
+      f"Separate: Chrome in front, click Steam's Friends List: that window comes to the front ({state()})")
+model.calls.clear()
+click_app("Friends List")
+check(model.calls == ["minimize:Friends List"] and model.minimized() == ["Friends List"],
+      f"Separate: click it again: only that window minimizes ({state()})")
+model.calls.clear()
+click_app("Steam")
+check(model.calls == ["activate:Steam"] and model.front() == "Steam",
+      f"Separate: click Steam's main window: it comes to the front ({state()})")
+# Drag the last (wide) button left past the middle of the one before it: they swap; the order follows real widths.
+names_before = model.names()
+last = len(buttons()) - 1
+before_w = buttons()[last - 1].width()
+drag(last, -(before_w / 2 + 6))
+check(model.names() == names_before[:-2] + [names_before[-1], names_before[-2]],
+      f"With name: dragging a wide button past the middle of its neighbour swaps them ({model.names()})")
+names_before = model.names()
+drag(last - 1, -(buttons()[last - 2].width() / 2 - 12))
+check(model.names() == names_before, f"and not yet before the middle ({model.names()})")
+model.calls.clear()
+
+# Smart hiding: a window that shows on this desktop and covers the bar.
+dodge = next(m for m in reversed(TasksModel.made) if m.objectName() == "dodgeWindows")
+dodge.append_window(dodge._window("Editor", "applications:editor.desktop"))
+dodge.set_geometry("Editor", QRect(100, 100, 800, 500))
+task_list.setProperty("dodgeRects", [QRectF(0, 1032, 1920, 48)])
+task_list.setProperty("dodgeActive", True)
+wait(50)
+check(task_list.property("windowOverlaps") is False, "Smart hiding: a window well above the bar does not cover it")
+dodge.set_geometry("Editor", QRect(100, 100, 800, 1000))
+wait(50)
+check(task_list.property("windowOverlaps") is True, "Smart hiding: a window that reaches into the bar covers it")
+dodge._set_minimized(dodge.rows[-1], True)
+dodge.dataChanged.emit(dodge.index(len(dodge.rows) - 1), dodge.index(len(dodge.rows) - 1))
+wait(50)
+check(task_list.property("windowOverlaps") is False, "Smart hiding: a minimized window does not count")
+task_list.setProperty("dodgeActive", False)
+check(not [w for w in warnings4 if "image://" not in w and "LiveThumbnail.qml" not in w],
+      f"no QML warnings with names and a button per window ({warnings4[:3]})")
+
 # Close the scenes before Python tears down the stand-ins they use (else: warnings about a missing 'schil').
-for e in (engine3, engine2, engine):
+for e in (engine4, engine3, engine2, engine):
     for o in e.rootObjects():
         o.deleteLater()
 QGuiApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-del engine3, engine2, engine
+del engine4, engine3, engine2, engine
 print(f"{failures} failure(s).")
 sys.exit(1 if failures else 0)
