@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Steam Big Picture
+Name[nl]=Steam Big Picture
+Comment=Steam on the whole screen, made for a controller
+Comment[nl]=Steam op het hele scherm, gemaakt voor een controller
+# Steam from Flathub: BugOS installs it for the whole computer through the Store (--system), see bugos_steam_setup.
+# -gamepadui starts Steam in Big Picture; the steam:// link switches a Steam that is already open to Big Picture.
+Exec=flatpak run com.valvesoftware.Steam -gamepadui steam://open/bigpicture
+# Only in the start menu when Steam is there (bugos-start-data and KDE both honour TryExec). Flatpak puts this
+# launcher there when Steam is installed, and the Steam icon next to it.
+TryExec=/var/lib/flatpak/exports/bin/com.valvesoftware.Steam
+Icon=com.valvesoftware.Steam
+Categories=Game;
+Keywords=steam;big picture;bigpicture;console;controller;gamepad;tv;game;gaming;
+Keywords[nl]=steam;big picture;bigpicture;console;controller;gamepad;tv;game;gamen;spelen;
+StartupWMClass=steam
+Terminal=false

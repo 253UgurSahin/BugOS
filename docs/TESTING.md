@@ -116,6 +116,36 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
       runs: no "BugOS is updating Windows programs" window. If something goes wrong, send `~/.cache/bugos/exe.log`
       (and `exe.log.1`)
 - [ ] Search for "Game mode" in the start menu and turn it on and off again
+- [ ] **Gaming, on real hardware** (none of this has run on a real PC yet; see `docs/GAME_MODE.md`):
+  - [ ] Settings > Display on an HDR screen: turn **HDR** on, do nothing: after 15 s "Keep this display?" turns it off
+        again. Turn it on again and press Keep: it stays on, and **SDR content brightness** appears and changes the
+        brightness of ordinary windows
+  - [ ] Settings > Display: set **Adaptive sync** to Automatic, then Always: `kscreen-doctor -o` shows the same VRR
+        policy each time
+  - [ ] Welcome, while **offline**: turn on "I'm going to play games": the text under it says Steam comes once you are
+        online (before you press Next). Press Let's go, connect to Wi-Fi, sign out and in again: the Store opens on
+        **Downloads** and installs Steam; afterwards Steam starts silently in the tray and a notification says so
+  - [ ] The same over a **phone hotspot** (metered): nothing downloads until you are on Wi-Fi or a cable
+  - [ ] Game mode on: `systemctl --user list-timers` no longer shows the BugOS update and backup timers,
+        `cat ~/.config/bugos/game-mode-paused` lists what waits, Night Light stays off (Settings > Display) and the
+        screen does not blank. `systemctl list-units 'rpm-ostreed-automatic*'` shows an automatic update waiting
+        ("activating") instead of running
+  - [ ] Game mode off: the timers are back (`systemctl --user list-timers`), Night Light comes back, the update runs
+  - [ ] Game mode on, then sign out and in again: game mode still shows on, and `systemctl --user status
+        bugos-game-mode-helper` is active again (Night Light still off)
+  - [ ] File indexing: suspend it yourself (`balooctl6 suspend`), turn game mode on and off: `balooctl6 status` still
+        says suspended
+  - [ ] During game mode (Do not disturb on), get a call (for example a Telegram or WhatsApp-web call, or
+        `notify-send --category=call.incoming Call Test`): it shows; a normal chat message stays quiet
+  - [ ] Settings > Gaming and coding > **Ready for anti-cheat?** on the owner's PC (5900X, RX 9070 XT): Secure Boot,
+        TPM 2.0, IOMMU, kernel, lockdown and drivers all say OK. If not, follow the advice on the row and check again
+  - [ ] With Steam installed: **Steam Big Picture** is in the start menu (also when the start menu had been opened
+        before Steam was installed) and opens Steam in Big Picture
+  - [ ] Settings > Gaming and coding > **Gamescope for Steam**: Install, as a family member who is not an
+        administrator: BugOS asks for an administrator's password, and after it the row disappears. Paste the launch
+        options into a game in Steam: it starts in gamescope at the screen's size
+  - [ ] Settings > Gaming and coding > HDR in games > **Restart Steam**: in Task Manager, Steam shows as its own app,
+        not under Settings; closing Settings leaves Steam running
 - [ ] Run `bugos-updates status` in the terminal
 - [ ] Open **Settings** and search for "wifi"
 - [ ] Open **Something is not working** and mute the sound: do you get an "Unmute" button?

@@ -3,6 +3,8 @@
 #
 #   bugos-game-mode aan | uit | wissel | status
 #   bugos-game-mode fps aan | uit | status     -> FPS-teller meteen klaar (instelling)
+#   bugos-game-mode calls aan | uit | status   -> let calls through Do not disturb during game mode (a setting, on by
+#                                                default; Settings > Apps and gaming)
 #
 # Game-modus aan betekent:
 #   • computer op volle kracht (stroomprofiel "prestaties")
@@ -10,7 +12,19 @@
 #   • FPS-teller (MangoHud) in games: normaal vanaf de volgende keer inloggen; met "FPS-teller meteen
 #     klaar" (Instellingen) meteen, want dan draait MangoHud altijd verborgen mee en zetten we hem
 #     alleen zichtbaar of onzichtbaar in ons eigen MangoHud-bestand (MangoHud leest dat opnieuw als het verandert).
+#   • (Game mode 2.0) while you play: BugOS update downloads, cloud backup and file indexing wait, Night Light is held
+#     off, and the screen does not blank or go to sleep. A small user service holds all of that
+#     (bugos-game-mode-helper.service, see docs/GAME_MODE.md): it starts with 'aan' and stops with 'uit', and when it
+#     stops for any reason (also a crash or logging out) everything comes back exactly as it was.
+#   • Do not disturb lets calls through (a notification with the category 'call.incoming'), and urgent ones as before.
+#     That is a setting ('calls', on unless you turned it off: the file game-mode-no-calls).
 # Uit zet alles terug zoals het was (ook niet storen: stond dat al aan, dan blijft het aan).
+#
+# Internal commands (for the systemd units, not for people):
+#   bugos-game-mode pause             -> ExecStartPre of the helper: pause what runs now, remember it (state file)
+#   bugos-game-mode restore           -> ExecStopPost of the helper: bring back exactly what pause stopped
+#   bugos-game-mode restore-at-login  -> at login: bring back what an ended session paused, and when game mode is
+#                                        still on, start the helper again for this session
 
 # shellcheck source=system_files/usr/share/bugos/lib.sh
 . /usr/share/bugos/lib.sh
@@ -23,6 +37,8 @@ rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/environment.d/90-bugos-spelmodus.conf"
 FPS_METEEN="$BUGOS_CONFIG/fps-meteen"
 MH_ENV="${XDG_CONFIG_HOME:-$HOME/.config}/environment.d/80-bugos-mangohud.conf"
 MH_CONF="$BUGOS_CONFIG/mangohud.conf"
+# 'Let calls through during game mode' is on by default: this file means you turned it off.
+NO_CALLS="$BUGOS_CONFIG/game-mode-no-calls"
 
 # Ons eigen MangoHud-bestand: zichtbaar of verborgen (no_display). Heb je zelf een MangoHud.conf
 # (eigen indeling), dan nemen we die over: MangoHud kijkt met MANGOHUD_CONFIGFILE alleen naar ons bestand.
@@ -110,10 +126,182 @@ scherm_melding() {
         --method org.kde.osdService.showText input-gamepad "$1" >/dev/null 2>&1
 }
 
+# --- Game mode 2.0: pause what gets in the way of a game, and bring it back afterwards ---------------------------
+#
+# What runs while you play and only costs bandwidth, disk or CPU. Each of these is a user unit of BugOS or Fedora.
+# - Timers: stopped (not disabled), so nothing new starts; started again afterwards. They are all Persistent, so a
+#   daily run that fell inside game mode happens as soon as the timer is back.
+# - Services: one that is downloading right now is frozen (systemctl freeze: the cgroup freezer) and thawed
+#   afterwards, so it goes on where it was. One that waits to try again (Restart=on-failure) is stopped, and started
+#   again afterwards (its own ExecCondition still decides whether it may run).
+# The system-wide updates (rpm-ostreed-automatic, bugos-update-apps) are not ours to stop: they wait by themselves
+# while someone plays (/usr/libexec/bugos-game-mode-wait, at most 12 hours).
+GAME_TIMERS=(bugos-updatecheck.timer bugos-update-doosjes.timer flatpak-user-update.timer bugos-cloud-backup.timer)
+GAME_SERVICES=(bugos-update-doosjes.service flatpak-user-update.service bugos-cloud-backup.service)
+# Services that are stopped, never frozen, also while busy: they hold a lock that the Store waits for. The direct apps
+# update ('bugos-store-direct update-all') holds the direct-apps lock for its whole download, and an install or
+# removal in the Store waits for that lock, so a frozen one would stall the Store's queue for the whole game. Its
+# timer is Persistent and it is started again afterwards (kind 'restart'); a download that was cut off starts over.
+GAME_STOP_SERVICES=(bugos-update-doosjes.service)
+HELPER=bugos-game-mode-helper.service
+# One line per thing we paused: "<kind>\t<name>". Kinds: timer, frozen, restart, baloo.
+PAUSED="$BUGOS_CONFIG/game-mode-paused"
+
+# The file indexer (Baloo). Only when it runs: a call to org.kde.baloo would otherwise start it (D-Bus activation).
+baloo_call() {
+    gdbus call --session --dest org.kde.baloo --object-path /scheduler --method "org.kde.baloo.scheduler.$1" 2>/dev/null
+}
+
+# Its state, as a number (Baloo::IndexerState: 1 is Suspended), or nothing when it cannot be read. 'state' is a D-Bus
+# property of org.kde.baloo.scheduler, not a method (Q_PROPERTY in baloo's fileindexscheduler.h): gdbus prints the
+# property as '(<1>,)'.
+baloo_state() {
+    gdbus call --session --dest org.kde.baloo --object-path /scheduler \
+        --method org.freedesktop.DBus.Properties.Get org.kde.baloo.scheduler state 2>/dev/null |
+        sed -n 's/^(<\(int32 \)\{0,1\}\([0-9][0-9]*\)>,)$/\2/p'
+}
+
+# Timers: only start one again when it is still switched on. You may have turned it off meanwhile (Cloud backup,
+# 'update by myself'); then it stays off.
+unit_enabled() {
+    case "$(systemctl --user is-enabled "$1" 2>/dev/null)" in
+    enabled | enabled-runtime | static | alias | indirect) return 0 ;;
+    *) return 1 ;;
+    esac
+}
+
+remember() { printf '%s\t%s\n' "$1" "$2" >>"$PAUSED"; }
+
+pause() {
+    local unit state sub
+    mkdir -p "$BUGOS_CONFIG"
+    exec 8>"$BUGOS_CONFIG/.game-mode-pause.lock"
+    flock 8 2>/dev/null || true
+    # An older state file stays: what is in it was paused by us and is not running now, so we would not see it below.
+    # Each thing is written down before it is paused: if this is cut off halfway (a quick 'uit'), nothing that was
+    # paused is forgotten. Bringing back something that was not paused after all does no harm.
+    for unit in "${GAME_TIMERS[@]}"; do
+        if systemctl --user is-active --quiet "$unit" 2>/dev/null; then
+            remember timer "$unit"
+            timeout 20 systemctl --user stop "$unit" 2>/dev/null
+        fi
+    done
+    for unit in "${GAME_SERVICES[@]}"; do
+        state="" sub=""
+        { read -r state; read -r sub; } < <(systemctl --user show -p ActiveState -p SubState --value "$unit" 2>/dev/null)
+        if [ "$sub" = auto-restart ] || { [[ " ${GAME_STOP_SERVICES[*]} " == *" $unit "* ]] &&
+            { [ "$state" = active ] || [ "$state" = activating ]; }; }; then
+            remember restart "$unit"
+            timeout 20 systemctl --user stop "$unit" 2>/dev/null
+        elif [ "$state" = active ] || [ "$state" = activating ]; then
+            remember frozen "$unit"
+            timeout 20 systemctl --user freeze "$unit" 2>/dev/null
+        fi
+    done
+    # Only suspend an indexer that we know is not suspended already: one you suspended yourself must stay suspended
+    # afterwards, so when its state cannot be read, leave it alone.
+    if systemctl --user is-active --quiet kde-baloo.service 2>/dev/null; then
+        state="$(baloo_state)"
+        if [ -n "$state" ] && [ "$state" != 1 ]; then
+            remember baloo kde-baloo.service
+            baloo_call suspend >/dev/null
+        fi
+    fi
+    if [ -f "$PAUSED" ]; then
+        sort -u -o "$PAUSED" "$PAUSED"
+    fi
+    return 0
+}
+
+restore() {
+    local kind unit keep=""
+    mkdir -p "$BUGOS_CONFIG"
+    exec 8>"$BUGOS_CONFIG/.game-mode-pause.lock"
+    flock 8 2>/dev/null || true
+    [ -f "$PAUSED" ] || return 0
+    while IFS=$'\t' read -r kind unit; do
+        case "$kind" in
+        timer)
+            # Not possible right now (the user manager is shutting down at logout)? Then keep it for the next login.
+            if unit_enabled "$unit" && ! timeout 20 systemctl --user start "$unit" 2>/dev/null; then
+                keep+="$kind"$'\t'"$unit"$'\n'
+            fi
+            ;;
+        frozen)
+            # Stopped meanwhile (logout) is fine too: then there is nothing left to thaw.
+            timeout 20 systemctl --user thaw "$unit" 2>/dev/null
+            ;;
+        restart)
+            timeout 20 systemctl --user start --no-block "$unit" 2>/dev/null
+            ;;
+        baloo)
+            # A new indexer (after logging in again) is not suspended: only resume the one we suspended.
+            if systemctl --user is-active --quiet kde-baloo.service 2>/dev/null; then
+                baloo_call resume >/dev/null
+            fi
+            ;;
+        esac
+    done <"$PAUSED"
+    if [ -n "$keep" ]; then
+        printf '%s' "$keep" >"$PAUSED"
+    else
+        rm -f "$PAUSED"
+    fi
+    return 0
+}
+
+# At login: the helper of the previous session is gone (logged out, the computer was switched off) but its state
+# file may still be here. First bring back what that session paused: updates are security-relevant and a pause never
+# outlives the session it was made in. Then, when game mode itself is still on (its marker survives a logout, like
+# full power and Do not disturb), start the helper again for this session. Otherwise Settings and the quick menu would
+# say game mode is on while Night Light, the screen and sleep were no longer held, and they cannot re-arm it (their
+# switch only turns it off). The helper's ExecStartPre pauses again, for this new session only, at most 12 hours.
+restore_at_login() {
+    systemctl --user is-active --quiet "$HELPER" 2>/dev/null && return 0
+    restore
+    if [ -f "$MARKER" ]; then
+        helper_start
+    fi
+    return 0
+}
+
+helper_start() {
+    # --no-block: 'aan' (a switch in Settings) does not wait for the pausing. A user manager that is not there
+    # (no session) simply means: nothing is paused.
+    systemctl --user is-active --quiet "$HELPER" 2>/dev/null ||
+        systemctl --user start --no-block "$HELPER" 2>/dev/null
+}
+
+# Do not disturb, but calls get through (the BugOS shell reads this key, see shell/src/meldingen.cpp).
+calls_allowed() {
+    if [ "$1" = yes ]; then
+        kwriteconfig6 --file plasmanotifyrc --group DoNotDisturb --key BugOSAllowCalls true 2>/dev/null
+    else
+        kwriteconfig6 --file plasmanotifyrc --group DoNotDisturb --key BugOSAllowCalls --delete 2>/dev/null
+    fi
+}
+
+# The setting 'Let calls through during game mode'. Changing it while game mode is on applies at once.
+calls_setting() {
+    mkdir -p "$BUGOS_CONFIG"
+    if [ "$1" = aan ]; then
+        rm -f "$NO_CALLS"
+    else
+        touch "$NO_CALLS"
+    fi
+    if [ -f "$MARKER" ]; then
+        if [ "$1" = aan ]; then calls_allowed yes; else calls_allowed no; fi
+    fi
+}
+
 aan() {
     # Staat hij al aan? Dan niets doen: anders onthouden we "volle kracht" en "niet storen" als hoe
     # het eerst was, en zet 'uit' ze nooit meer terug.
-    [ -f "$MARKER" ] && return 0
+    # Game mode 2.0: but the pauses do come back (they ended with the previous session, see restore_at_login).
+    if [ -f "$MARKER" ]; then
+        helper_start
+        return 0
+    fi
     mkdir -p "$BUGOS_CONFIG" "$(dirname "$ENVFILE")"
     # Speelt een ander account al (snel wisselen)? Dan is 'volle kracht' van die game-modus, niet jouw keuze (U394).
     if andere_gamers; then
@@ -149,12 +337,14 @@ aan() {
     niet_storen_status >"$STOREN_MARKER"
     # Ook de echte eindtijd bewaren ('1 uur niet storen'): anders wordt dat na de game-modus 'voor altijd' (U124).
     kreadconfig6 --file plasmanotifyrc --group DoNotDisturb --key Until >"$STOREN_MARKER.tot" 2>/dev/null
+    if [ -f "$NO_CALLS" ]; then calls_allowed no; else calls_allowed yes; fi
     niet_storen_aan
     if [ ! -f "$FPS_METEEN" ]; then
         printf 'MANGOHUD=1\n' >"$ENVFILE"
         systemctl --user set-environment MANGOHUD=1 2>/dev/null
     fi
     touch "$MARKER"
+    helper_start
 }
 
 uit() {
@@ -189,7 +379,12 @@ uit() {
             fi
         fi
     fi
+    calls_allowed no
     rm -f "$ENVFILE" "$MARKER" "$STOREN_MARKER" "$STOREN_MARKER.tot"
+    # The helper gives back Night Light and sleep, and its ExecStopPost brings back what it paused. Then once more
+    # here ourselves: also when the helper was not running (the session ended), nothing stays paused.
+    timeout 30 systemctl --user stop "$HELPER" 2>/dev/null
+    restore
     if fps_meteen_actief; then
         # Deze sessie leest ons MangoHud-bestand: verbergen, en de teller is meteen weg (ook in een game die draait).
         mangohud_bestand verborgen
@@ -209,6 +404,14 @@ uit() {
         melding "$(t "Game-modus staat uit" "Game mode is off")" ""
     fi
 }
+
+# The internal commands of the helper come first: they must not wait for the lock below. 'uit' holds that lock while
+# it stops the helper, and the helper's ExecStopPost is 'restore' (that would wait forever).
+case "${1:-}" in
+pause) pause; exit 0 ;;
+restore) restore; exit 0 ;;
+restore-at-login) restore_at_login; exit 0 ;;
+esac
 
 # Eén tegelijk (snel aan en uit in Instellingen) (U126).
 mkdir -p "$BUGOS_CONFIG"
@@ -247,8 +450,15 @@ fps)
     *) echo "Gebruik: bugos-game-mode fps aan|uit|status" >&2; exit 2 ;;
     esac
     ;;
+calls)
+    case "${2:-status}" in
+    aan | uit) calls_setting "$2" ;;
+    status) if [ -f "$NO_CALLS" ]; then echo uit; else echo aan; fi ;;
+    *) echo "Usage: bugos-game-mode calls aan|uit|status" >&2; exit 2 ;;
+    esac
+    ;;
 *)
-    echo "Gebruik: bugos-game-mode aan|uit|wissel|status|fps" >&2
+    echo "Usage: bugos-game-mode aan|uit|wissel|status|fps|calls" >&2
     exit 2
     ;;
 esac

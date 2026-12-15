@@ -141,6 +141,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_settings_meer.py
       - name: Test Settings > Advanced (all KDE settings in BugOS, the systemsettings wrapper)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_settings_advanced.py
+      - name: Test HDR and adaptive sync on Display, HDR in games and the anti-cheat check (fake /sys trees)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_settings_gaming.py
       - name: Test the window title bar (sizes, centred zones, crisp glyphs, hover and close, drag, light/dark/black, Settings)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_titlebar.py
       - name: Startmenu-gegevens testen (apps, instellingen zoeken, snelmenu-status; met nep-programma's)
@@ -157,6 +159,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_vraag.py
       - name: Game-modus testen (twee keer aan, dan uit zet alles terug; met nep-programma's)
         run: bash tools/test_game_mode.sh
+      - name: Test gaming extras (bugos-scope flags, the game mode helper on its own D-Bus, Steam Big Picture entry)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_gaming.py
       - name: Lichte stand testen (uit zet je eigen instellingen terug; met nep-programma's)
         run: bash tools/test_light_mode.sh
       - name: Licht/donker testen (snel zichtbaar, laatste keuze wint; met nep-programma's)
@@ -234,6 +238,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_windows.py
       - name: Test the Store install queue (order, one flatpak at a time, cancel, a failure does not stop the rest; with a fake flatpak)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_queue.py
+      - name: Test that "I'm going to play games" in Welcome really installs Steam (through the Store's queue; offline, hotspot, cancel, retry; with fake flatpak and nmcli)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_steam_setup.py
       - name: Test the Store's direct apps (not on Flathub - apt/rpm-md signatures, .deb/.rpm/.jar/AppImage installs, updates, fail-soft; with a local HTTPS server)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_direct.py
       - name: Test the Java versions (built-in version, Temurin per user with sha256 and safe unpacking, updates, bugos-jar's choice, Java's Store page; with a fake Adoptium API)

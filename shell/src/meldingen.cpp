@@ -162,6 +162,7 @@ uint Meldingen::Notify(const QString &app_name, uint replaces_id, const QString 
     }
     k.standaard = actions.contains(QStringLiteral("default"));
     k.dringend = hints.value(QStringLiteral("urgency")).toUInt() == 2;
+    k.incomingCall = MeldingRegels::isIncomingCall(hints.value(QStringLiteral("category")).toString());
     // 'transient': een melding die alleen nu telt (bijv. volume); die bewaren we niet.
     k.vluchtig = hints.value(QStringLiteral("transient")).toBool();
     k.ms = expire_timeout;
@@ -221,8 +222,12 @@ uint Meldingen::plaats(const Kaart &k, uint vervang, Bron bron)
     // Geen kaartje: deze app staat uit (Instellingen), 'niet storen' staat aan, of het is even stil (scherm delen).
     // Een dringende melding komt er wel door, en een app die bij niet storen mag (/etc/xdg: energie, het
     // Knipprogramma) ook. Het meldingencentrum heeft hem in elk geval (hierboven).
+    // An incoming call gets through do not disturb when that allows calls (game mode), but not while you share your
+    // screen: then nobody else should see who calls.
     const bool stilNu = nietStoren(lagen) || !m_tegenhouders.isEmpty();
-    const bool tonen = !k.geenKaartje && beleid.kaartje && (!stilNu || k.dringend || beleid.ookBijNietStoren);
+    const bool callThrough = k.incomingCall && m_tegenhouders.isEmpty() && MeldingRegels::callsAllowed(lagen);
+    const bool tonen = !k.geenKaartje && beleid.kaartje
+        && (!stilNu || k.dringend || beleid.ookBijNietStoren || callThrough);
     if (!tonen) {
         oudeWeg();
         if (!m_tegenhouders.isEmpty() && beleid.kaartje && !k.geenKaartje)

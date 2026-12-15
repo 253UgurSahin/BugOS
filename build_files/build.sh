@@ -368,6 +368,8 @@ WINKEL_PAKKETTEN=(
     # 'nee': je kiest je browser zelf in Welkom (bugos-browser); bugos-first-boot zet Firefox alleen terug voor wie
     # BugOS al had (toen zat Firefox erin).
     "firefox,firefox-langpacks org.mozilla.firefox nee"
+    # Only when the base has the steam package (Kinoite has not): then whoever had Steam keeps it. On a fresh install
+    # Steam comes from "I'm going to play games" in Welcome, through the Store's queue (bugos_steam_setup).
     "steam com.valvesoftware.Steam ja"
     # Filelight is in the base (Kinoite 44), but hidden: Files shows what takes up the most space itself. It is
     # not in the Store either (BugOS has its own app for each of these KDE ones).

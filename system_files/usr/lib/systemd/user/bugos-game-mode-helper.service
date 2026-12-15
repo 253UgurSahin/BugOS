@@ -1,0 +1,22 @@
+# BugOS game mode 2.0: holds what game mode switches off while you play. 'bugos-game-mode aan' starts it, 'uit' stops
+# it. See docs/GAME_MODE.md.
+#   - before it starts: pause BugOS update downloads, cloud backup and file indexing (bugos-game-mode pause);
+#   - while it runs: Night Light held off (KWin's inhibit), no screen blanking and no sleep (ScreenSaver,
+#     PowerManagement and logind inhibitors). All of these belong to this process: when it ends, they end;
+#   - when it stops, for whatever reason (uit, a crash, logging out, the 12-hour limit): bring back exactly what was
+#     paused (bugos-game-mode restore). If even that cannot run (the user manager is shutting down), the next login
+#     does it (bugos-game-mode-restore.service).
+[Unit]
+Description=BugOS: game mode (pause updates and Night Light while you play)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/bugos-game-mode pause
+ExecStart=/usr/libexec/bugos-game-mode-helper
+ExecStopPost=/usr/bin/bugos-game-mode restore
+# Updates are security-relevant: never paused for longer than this, even when game mode stays on all day.
+RuntimeMaxSec=12h
+Restart=no
+Slice=session.slice
