@@ -80,9 +80,9 @@ OPTIES = [
      ("Rechtsklik op een app in de balk of in Start: Vastzetten of Losmaken. Slepen om de volgorde te veranderen.",
       "Right-click an app in the bar or in Start: Pin or Unpin. Drag to change the order."), []),
     ("snelmenu", ("Snelmenu", "Quick menu"),
-     ("De vaste knoppen van BugOS. Zelf kiezen welke knoppen erin staan, kan nog niet.",
-      "The standard BugOS buttons. Choosing the buttons yourself is not possible yet."),
-     []),   # nothing to choose yet: an information card, like Pin apps
+     ("Open het snelmenu en kies het potlood om knoppen toe te voegen, te verwijderen of te verplaatsen.",
+      "Open the quick menu and select the pencil to add, remove or move buttons."),
+     []),   # chosen in the quick menu itself (edit mode, like Windows 11): an information card, like Pin apps
 ]
 # The start menu of the new desktop (bugos-shell): the same kind of cards, under the heading "Start". The keys are those
 # of ~/.config/bugos/start-menu (bi.START_MENU_CHOICES); the first value is the default.

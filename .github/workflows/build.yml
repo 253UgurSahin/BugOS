@@ -199,6 +199,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_os_apps.py
       - name: Snelmenu testen (schuiven voor volume en helderheid sturen wat je kiest)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_menus.py
+      - name: Test the quick menu (sound output list, added buttons, edit mode)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_quickmenu.py
       - name: "'Er werkt iets niet' testen (nakijken en repareren op de achtergrond)"
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_help.py
       - name: Overstappen op ondertekende updates testen (met een nep-rpm-ostree)

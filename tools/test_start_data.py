@@ -777,6 +777,274 @@ klopt(try_exec_shown(), "app cache: the TryExec app appears once its program is 
 try_exec_target.unlink()
 klopt(not try_exec_shown(), "app cache: the TryExec app hides again once its program is removed")
 
+# ------------------------------------------------------------------------------------------------------------------
+# 2026-12 quick menu: the sound output list (arrow next to the volume slider), more buttons, and edit mode (order).
+sys.path.insert(0, str(ROOT / "system_files" / "usr" / "lib" / "bugos" / "python"))
+import bugos_audio_devices as _ad  # noqa: E402
+import bugos_quick_tiles as _qt  # noqa: E402
+
+
+def _dev(i: int, props: dict, routes: list) -> dict:
+    return {"id": i, "type": "PipeWire:Interface:Device", "info": {"props": props, "params": {"Route": routes}}}
+
+
+def _node(i: int, props: dict) -> dict:
+    return {"id": i, "type": "PipeWire:Interface:Node", "info": {"props": props, "params": {}}}
+
+
+# A desktop like the owner's: onboard analog (speakers), the graphics card's HDMI/DP audio with a monitor on port 1
+# (its ELD gives the name) and nothing on port 2, a Bluetooth headset, and a USB headset. Plus the stream of a player
+# that was moved to the USB headset by hand (pavucontrol), and PipeWire's dummy output.
+_DUMP = [
+    _dev(40, {"device.api": "alsa", "device.bus": "pci", "device.description": "Ryzen HD Audio Controller",
+              "device.form-factor": "internal"},
+         [{"index": 1, "direction": "Output", "device": 0, "name": "analog-output-speaker", "description": "Speakers",
+           "available": "unknown", "info": [1, "port.type", "speaker"]}]),
+    _dev(41, {"device.api": "alsa", "device.bus": "pci", "device.description": "Navi 48 HDMI/DP Audio Controller"},
+         [{"index": 2, "direction": "Output", "device": 3, "name": "hdmi-output-0", "description": "HDMI / DisplayPort 1",
+           "available": "yes", "info": [3, "port.type", "hdmi", "port.availability-group", "Legacy 1",
+                                        "device.product.name", "LG ULTRAGEAR"]},
+          {"index": 3, "direction": "Output", "device": 7, "name": "hdmi-output-1", "description": "HDMI / DisplayPort 2",
+           "available": "no", "info": [1, "port.type", "hdmi"]}]),
+    _dev(42, {"device.api": "bluez5", "device.bus": "bluetooth", "device.description": "WH-1000XM5",
+              "device.form-factor": "headset"}, []),
+    _dev(43, {"device.api": "alsa", "device.bus": "usb", "device.description": "Arctis 7",
+              "device.form-factor": "headset"},
+         [{"index": 0, "direction": "Output", "device": 0, "name": "analog-output", "description": "Analog Output",
+           "available": "unknown", "info": [1, "port.type", "headset"]}]),
+    _node(51, {"media.class": "Audio/Sink", "node.name": "alsa_output.pci-0000_0e_00.6.analog-stereo",
+               "node.description": "Ryzen HD Audio Controller Analog Stereo", "device.id": 40, "card.profile.device": 0}),
+    _node(58, {"media.class": "Audio/Sink", "node.name": "alsa_output.pci-0000_03_00.1.hdmi-stereo",
+               "node.description": "Navi 48 HDMI/DP Audio Controller Digital Stereo (HDMI)", "device.id": 41,
+               "card.profile.device": 3}),
+    _node(59, {"media.class": "Audio/Sink", "node.name": "alsa_output.pci-0000_03_00.1.hdmi-stereo-extra1",
+               "node.description": "Navi 48 HDMI/DP Audio Controller Digital Stereo (HDMI 2)", "device.id": 41,
+               "card.profile.device": 7}),
+    _node(77, {"media.class": "Audio/Sink", "node.name": "bluez_output.AC_80_0A_00_00_01.1",
+               "node.description": "WH-1000XM5", "device.id": 42, "device.api": "bluez5"}),
+    _node(80, {"media.class": "Audio/Sink", "node.name": "alsa_output.usb-SteelSeries_Arctis_7-00.analog-stereo",
+               "node.description": "Arctis 7 Analog Stereo", "device.id": 43, "card.profile.device": 0}),
+    _node(90, {"media.class": "Audio/Sink", "node.name": "auto_null", "node.description": "Dummy Output"}),
+    _node(63, {"media.class": "Stream/Output/Audio", "node.name": "Firefox", "application.name": "Firefox"}),
+    _node(64, {"media.class": "Stream/Output/Audio", "node.name": "spotify"}),
+    _node(70, {"media.class": "Audio/Source", "node.name": "alsa_input.pci-0000_0e_00.6.analog-stereo"}),
+    {"id": 37, "type": "PipeWire:Interface:Metadata", "props": {"metadata.name": "default"},
+     "metadata": [{"subject": 0, "key": "default.audio.sink", "type": "Spa:String:JSON",
+                   "value": {"name": "alsa_output.pci-0000_0e_00.6.analog-stereo"}},
+                  {"subject": 0, "key": "default.configured.audio.sink", "type": "Spa:String:JSON",
+                   "value": "{ \"name\": \"alsa_output.pci-0000_0e_00.6.analog-stereo\" }"},
+                  {"subject": 63, "key": "target.object", "type": "Spa:Id", "value": "80"},
+                  {"subject": 63, "key": "target.node", "type": "Spa:Id", "value": "80"},
+                  {"subject": 70, "key": "target.object", "type": "Spa:Id", "value": "1"}]},
+]
+_uit = _ad.read_outputs(_DUMP)
+_per = {o["id"]: o for o in _uit}
+klopt(sorted(_per) == [51, 58, 77, 80],
+      f"sound outputs: speakers, the HDMI monitor, the Bluetooth and USB headsets; not an HDMI port without a screen, "
+      f"not the dummy ({sorted(_per)})")
+klopt(_per[51]["name"] == "Speakers" and _per[51]["detail"] == "Ryzen HD Audio Controller" and _per[51]["default"]
+      and _per[51]["icon"] == "audio-speakers",
+      f"sound outputs: the speakers by their port name with the sound card under it, marked as default ({_per[51]})")
+klopt(_per[58]["name"] == "LG ULTRAGEAR" and _per[58]["kind"] == "screen" and _per[58]["icon"] == "video-display"
+      and _per[58]["detail"] == "HDMI / DisplayPort 1",
+      f"sound outputs: HDMI by the monitor's own name (ELD), with a screen icon ({_per[58]})")
+klopt(_per[77]["kind"] == "bluetooth" and _per[77]["name"] == "WH-1000XM5" and _per[77]["icon"] == "audio-headset-bluetooth",
+      f"sound outputs: the Bluetooth headset by its name ({_per[77]})")
+klopt(_per[80]["name"] == "Arctis 7" and _per[80]["kind"] == "headset" and _per[80]["icon"] == "audio-headset",
+      f"sound outputs: the USB headset by its name with a headset icon ({_per[80]})")
+klopt(not any(o["default"] for o in _uit if o["id"] != 51), "sound outputs: only one default")
+klopt(_ad.stream_targets(_DUMP) == [63],
+      f"sound outputs: the stream that was moved by hand is found (not a microphone target) ({_ad.stream_targets(_DUMP)})")
+_d59 = [dict(o) for o in _DUMP]
+_d59[-1] = dict(_d59[-1], metadata=[{"subject": 0, "key": "default.audio.sink",
+                                      "value": {"name": "alsa_output.pci-0000_03_00.1.hdmi-stereo-extra1"}}])
+klopt(59 in {o["id"] for o in _ad.read_outputs(_d59)},
+      "sound outputs: an HDMI port without a screen stays in the list while it is the default (like Settings, U496)")
+klopt(_ad.read_outputs(_ad.parse_dump("not json")) == [] and _ad.read_outputs(_ad.parse_dump("{}")) == [],
+      "sound outputs: broken pw-dump output gives an empty list (the arrow stays hidden)")
+
+# Through bugos-start-data: --snel lists them, --zet output switches with wpctl and frees the hand-moved stream.
+(TMP / "pw-dump.json").write_text(json.dumps(_DUMP))
+(NEP / "pw-dump").write_text(f"#!/usr/bin/bash\ncat '{TMP / 'pw-dump.json'}'\n")
+(NEP / "pw-dump").chmod(0o755)
+nep("wpctl", "Volume: 0.40")
+nep("pw-metadata")
+LOG.write_text("")
+s = json.loads(draai("--snel"))
+klopt([o["id"] for o in s["outputs"]] == [51, 58, 77, 80] and s["outputs"][0]["default"] is True,
+      f"--snel: the sound outputs for the list next to the volume slider ({[o['id'] for o in s['outputs']]})")
+LOG.write_text("")
+s = json.loads(draai("--zet", "output", "58"))
+_log = logboek()
+klopt("wpctl set-default 58" in _log and "pw-metadata -n default -d 63 target.object" in _log
+      and "pw-metadata -n default -d 63 target.node" in _log and "-d 64" not in _log and "-d 70" not in _log,
+      f"--zet output 58: wpctl set-default, and the stream moved by hand follows too ({_log.splitlines()})")
+klopt("fout" not in s, "--zet output: no error line when it worked")
+LOG.write_text("")
+s = json.loads(draai("--zet", "output", "59"))
+klopt("set-default" not in logboek() and s.get("fout"),
+      f"--zet output: an output that is not in the list (HDMI without screen) is refused with a short message ({s.get('fout')!r})")
+s = json.loads(draai("--zet", "output", "58; rm -rf ~"))
+klopt("set-default" not in logboek(), "--zet output: only a number")
+
+# Edit mode: the pinned buttons and their order in snelmenu.json; an old file (only 'verborgen') is migrated.
+_snelpad = TMP / "thuis" / ".config" / "bugos" / "snelmenu.json"
+_snelpad.write_text(json.dumps({"verborgen": ["spel", "nachtlicht"]}))
+s = json.loads(draai("--snel"))
+klopt(s["tiles"] == ["wifi", "bluetooth", "niet_storen", "donker"] and s["verborgen"] == ["nachtlicht", "spel"],
+      f"tiles: an old file with only 'verborgen' becomes the standard buttons minus those ({s['tiles']})")
+s = json.loads(draai("--zet", "tiles", "spel,airplane,wifi,../x,wifi,rm -rf"))
+_bestand = json.loads(_snelpad.read_text())
+klopt(s["tiles"] == ["spel", "airplane", "wifi"] and _bestand["tiles"] == ["spel", "airplane", "wifi"]
+      and _bestand["verborgen"] == ["bluetooth", "niet_storen", "nachtlicht", "donker"],
+      f"tiles: the new order is kept (only known buttons, each once), and 'verborgen' for an older BugOS ({_bestand})")
+s = json.loads(draai("--zet", "verborgen", "spel"))
+klopt(s["tiles"] == ["wifi", "bluetooth", "niet_storen", "donker", "nachtlicht", "airplane"],
+      f"tiles: the old '--zet verborgen' still works and keeps an added button ({s['tiles']})")
+s = json.loads(draai("--zet", "tiles", ""))
+klopt(s["tiles"] == [] and s["verborgen"] == list(_qt.LEGACY_ORDER), "tiles: everything unpinned is a valid choice")
+_snelpad.unlink()
+klopt(json.loads(draai("--snel"))["tiles"] == list(_qt.DEFAULT_TILES), "tiles: no file: the standard buttons")
+
+# The added buttons: each is null (not offered) when the computer cannot do it.
+_rf = TMP / "sys" / "class" / "rfkill"
+for _i, (_soort, _soft) in enumerate((("wlan", "1"), ("bluetooth", "1"))):
+    (_rf / f"rfkill{_i}").mkdir(parents=True, exist_ok=True)
+    (_rf / f"rfkill{_i}" / "type").write_text(_soort + "\n")
+    (_rf / f"rfkill{_i}" / "soft").write_text(_soft + "\n")
+    (_rf / f"rfkill{_i}" / "hard").write_text("0\n")
+nep("wpctl", "Volume: 0.40 [MUTED]")
+nep("busctl", 's "performance"')
+s = json.loads(draai("--snel"))
+klopt(s["airplane"] is True, f"airplane mode: on when every radio is switched off (rfkill) ({s['airplane']})")
+klopt(s["mic_mute"] is True, f"mute mic: the default microphone is muted (wpctl) ({s['mic_mute']})")
+klopt(s["power_mode"] == "performance", f"power mode: read from power-profiles-daemon / tuned-ppd on D-Bus ({s['power_mode']})")
+(_rf / "rfkill1" / "soft").write_text("0\n")
+klopt(json.loads(draai("--snel"))["airplane"] is False, "airplane mode: off when a radio is still on")
+shutil.rmtree(_rf)
+for _naam in ("pw-dump", "wpctl", "busctl"):
+    (NEP / _naam).unlink()
+(NEP / "busctl").write_text("#!/usr/bin/bash\nexit 1\n")
+(NEP / "busctl").chmod(0o755)
+s = json.loads(draai("--snel"))
+klopt(s["airplane"] is None and s["outputs"] == [] and s["power_mode"] is None and s["energy_saver"] is None
+      and s["keyboard"] is None and s["project"] is None and s["vpn"] is None,
+      "added buttons: no radios, no PipeWire, no power profiles, one keyboard layout, one screen, no VPN: none offered")
+LOG.write_text("")
+nep("rfkill")
+draai("--zet", "airplane", "aan")
+draai("--zet", "airplane", "uit")
+klopt("rfkill block all" in logboek() and "rfkill unblock all" in logboek(),
+      "airplane mode: every radio at once with rfkill (NetworkManager and BlueZ follow)")
+LOG.write_text("")
+nep("busctl")
+draai("--zet", "power_mode", "power-saver")
+draai("--zet", "power_mode", "turbo")
+klopt("busctl --system set-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles "
+      "ActiveProfile s power-saver" in logboek() and "turbo" not in logboek(),
+      "power mode: set on D-Bus (works with tuned-ppd, which has no powerprofilesctl); an unknown mode is refused")
+LOG.write_text("")
+draai("--zet", "energy_saver", "aan")
+draai("--zet", "energy_saver", "uit")
+klopt("ActiveProfile s power-saver" in logboek() and "ActiveProfile s balanced" in logboek(),
+      "energy saver: the power-saver profile on, back to balanced off")
+LOG.write_text("")
+nep("wpctl")
+draai("--zet", "mic_mute", "aan")
+klopt("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ 1" in logboek(), "mute mic: the default microphone (wpctl)")
+
+# Keep awake: a user service that holds the inhibitor, so it lasts after the menu closes.
+_run = TMP / "run"
+(_run / "systemd" / "private").mkdir(parents=True, exist_ok=True)
+_wakker_env = {"XDG_RUNTIME_DIR": str(_run)}
+nep("systemd-run")
+nep("kde-inhibit")
+(NEP / "systemctl").write_text(f"#!/usr/bin/bash\nprintf '%s\\n' \"systemctl $*\" >> '{LOG}'\necho active\n")
+(NEP / "systemctl").chmod(0o755)
+LOG.write_text("")
+s = json.loads(draai("--zet", "keep_awake", "aan", env_extra=_wakker_env))
+klopt("systemd-run --user --collect --quiet --unit=bugos-keep-awake --description=Keep awake (quick menu) -- "
+      "kde-inhibit --power --screenSaver sleep infinity" in logboek() and s["keep_awake"] is True,
+      f"keep awake: a user service holds kde-inhibit (no sleep, no screen off) ({logboek().splitlines()[:1]})")
+LOG.write_text("")
+draai("--zet", "keep_awake", "uit", env_extra=_wakker_env)
+klopt("systemctl --user stop bugos-keep-awake.service" in logboek(), "keep awake: off stops the service")
+klopt(json.loads(draai("--snel"))["keep_awake"] is None, "keep awake: not offered without a user systemd")
+
+# Keyboard layout, Project, VPN and hotspot through their own programs.
+(NEP / "gdbus").write_text("#!/usr/bin/bash\n"
+                           f"printf '%s\\n' \"gdbus $*\" >> '{LOG}'\n"
+                           "case \"$*\" in *getLayoutsList*) echo \"([('us', '', 'English (US)'), ('nl', '', 'Dutch')],)\" ;;"
+                           " *getLayout*) echo '(uint32 1,)' ;; esac\n")
+(NEP / "gdbus").chmod(0o755)
+_ks = {"outputs": [
+    {"id": 1, "name": "DP-1", "connected": True, "enabled": True, "priority": 1, "pos": {"x": 0, "y": 0},
+     "size": {"width": 5120, "height": 2160}, "scale": 1.25, "rotation": 1, "replicationSource": 0},
+    {"id": 2, "name": "HDMI-A-1", "connected": True, "enabled": True, "priority": 2, "pos": {"x": 4096, "y": 0},
+     "size": {"width": 1920, "height": 1080}, "scale": 1, "rotation": 1, "replicationSource": 0},
+    {"id": 3, "name": "DP-2", "connected": False, "enabled": False}]}
+nep("kscreen-doctor", json.dumps(_ks))
+(NEP / "nmcli").write_text("#!/usr/bin/bash\n"
+                           f"printf '%s\\n' \"nmcli $*\" >> '{LOG}'\n"
+                           "case \"$*\" in\n"
+                           "  *NAME,UUID,TYPE,ACTIVE*) printf 'Home:1111-aaaa:802-11-wireless:no\\nOffice\\\\: Amsterdam:2222-bbbb:vpn:yes\\n"
+                           "Hotspot:3333-cccc:802-11-wireless:yes\\nwg0:4444-dddd:wireguard:no\\n' ;;\n"
+                           "  *802-11-wireless.mode*) echo ap ;;\n"
+                           "  *ssid*) printf 'Hotspot-bugos\\nsecret12\\n' ;;\n"
+                           "  *TYPE,STATE*) printf 'wifi:connected\\n' ;;\n"
+                           "  *) echo enabled ;;\nesac\n")
+(NEP / "nmcli").chmod(0o755)
+s = json.loads(draai("--snel"))
+klopt(s["keyboard"] == {"current": 1, "layouts": [{"short": "us", "variant": "", "name": "English (US)"},
+                                                  {"short": "nl", "variant": "", "name": "Dutch"}]},
+      f"keyboard layout: the layouts and the current one from KWin (org.kde.KeyboardLayouts) ({s['keyboard']})")
+klopt(s["project"] == {"mode": "extend", "screens": 2}, f"Project: two screens side by side is Extend ({s['project']})")
+klopt(s["vpn"] == {"connections": [{"id": "2222-bbbb", "name": "Office: Amsterdam", "active": True},
+                                   {"id": "4444-dddd", "name": "wg0", "active": False}]},
+      f"VPN: NetworkManager's VPN and WireGuard connections, which one is on ({s['vpn']})")
+klopt(s["hotspot"] is True and s["hotspot_info"]["ssid"] == "Hotspot-bugos" and s["hotspot_info"]["password"] == "secret12",
+      f"hotspot: an active Wi-Fi connection in AP mode, with its network name and password ({s.get('hotspot_info')})")
+LOG.write_text("")
+draai("--zet", "keyboard", "0")
+draai("--zet", "keyboard", "0; reboot")
+klopt("org.kde.KeyboardLayouts.setLayout 0" in logboek() and "reboot" not in logboek(),
+      "keyboard layout: setLayout with the number of the layout (nothing else)")
+LOG.write_text("")
+draai("--zet", "project", "duplicate")
+klopt("kscreen-doctor output.DP-1.enable output.HDMI-A-1.enable output.HDMI-A-1.mirror.DP-1" in logboek(),
+      f"Project: Duplicate mirrors the second screen onto the main one ({logboek().splitlines()[-1:]})")
+LOG.write_text("")
+draai("--zet", "vpn", "2222-bbbb")
+draai("--zet", "vpn", "4444-dddd")
+draai("--zet", "vpn", "9999-zzzz")
+klopt("nmcli connection down 2222-bbbb" in logboek() and "nmcli connection up 4444-dddd" in logboek()
+      and "9999" not in logboek().replace("NAME,UUID", ""),
+      "VPN: a click disconnects the active one or connects another; an unknown id is refused")
+LOG.write_text("")
+draai("--zet", "hotspot", "uit")
+klopt("nmcli connection down 3333-cccc" in logboek(), "hotspot: off takes the AP connection down")
+(NEP / "nmcli").write_text("#!/usr/bin/bash\ncase \"$*\" in *hotspot*) echo 'Error: device does not support AP mode' >&2; exit 4 ;;"
+                           " *TYPE,STATE*) printf 'wifi:connected\\n' ;; *NAME,UUID*) ;; *) echo enabled ;; esac\n")
+s = json.loads(draai("--zet", "hotspot", "aan"))
+klopt(s["hotspot"] is False and "hotspot" in s.get("fout", "").lower(),
+      f"hotspot: an adapter without AP mode gives a short message ({s.get('fout')!r})")
+for _naam in ("gdbus", "kscreen-doctor", "nmcli", "busctl", "systemctl", "systemd-run", "kde-inhibit", "rfkill"):
+    (NEP / _naam).unlink(missing_ok=True)
+
+# Project: the kscreen-doctor arguments for each Win+P choice.
+_s2 = _qt.connected_outputs(json.dumps(_ks))
+klopt([x["name"] for x in _s2] == ["DP-1", "HDMI-A-1"] and _s2[0]["width"] == 4096,
+      f"Project: the connected screens, main one first, with their logical width ({_s2})")
+klopt(_qt.project_args(_s2, "pc") == ["output.DP-1.enable", "output.HDMI-A-1.disable"]
+      and _qt.project_args(_s2, "second") == ["output.HDMI-A-1.enable", "output.HDMI-A-1.mirror.none", "output.DP-1.disable"],
+      "Project: PC screen only and Second screen only")
+_samen = [dict(x, x=0, y=0, mirror=0) for x in _s2]
+klopt(_qt.project_mode(_samen) == "duplicate" and _qt.project_args(_samen, "extend")[-1] == "output.HDMI-A-1.position.4096,0",
+      f"Project: from Duplicate, Extend puts the second screen to the right of the main one ({_qt.project_args(_samen, 'extend')})")
+klopt(_qt.project_mode([dict(_s2[0], enabled=False), _s2[1]]) == "second" and _qt.project_mode(_s2[:1]) is None
+      and _qt.project_args(_s2, "rm") == [],
+      "Project: second screen only is recognised; one screen offers nothing; an unknown mode does nothing")
+
 # The quick menu asks its programs at the same time: with each taking 0.4 s, the whole is far below the sum.
 for _naam in ("nmcli", "wpctl", "kreadconfig6", "bluetoothctl", "busctl"):
     (NEP / _naam).write_text("#!/usr/bin/bash\nsleep 0.4\n")

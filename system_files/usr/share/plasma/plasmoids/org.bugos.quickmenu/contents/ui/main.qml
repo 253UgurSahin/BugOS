@@ -59,7 +59,13 @@ PlasmoidItem {
     ]
 
     Component.onCompleted: voerUit("bugos-start-data --snel")
-    onExpandedChanged: if (expanded) voerUit("bugos-start-data --snel")
+    // Closed: the next time it opens on the buttons again (not in edit mode or in a list).
+    onExpandedChanged: {
+        if (expanded)
+            voerUit("bugos-start-data --snel")
+        else if (root.fullRepresentationItem && root.fullRepresentationItem.sluit)
+            root.fullRepresentationItem.sluit()
+    }
     Timer { interval: 5000; repeat: true; running: root.expanded; onTriggered: root.voerUit("bugos-start-data --snel") }
 
     compactRepresentation: MouseArea {

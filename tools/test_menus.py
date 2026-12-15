@@ -647,21 +647,23 @@ for stijl in ("Basic", "Fusion"):
     klik(_av, _volume_icoon)
     klopt(_zet2 == [("stil", "aan")], f"[{stijl}] op het luidsprekertje klikken zet het geluid uit ({_zet2})")
     _zet2.clear()
-    # Het potlood: alle knoppen staan er, een klik verbergt of zet terug (en bewaart via --zet verborgen).
+    # Edit mode (the pencil, like Windows 11): the pinned buttons with an unpin badge; hidden ones wait under Add.
+    # tools/test_quickmenu.py tests edit mode in full (Add, drag, order).
     klik(_av, _a.findChild(QQuickItem, "aanpassen"))
     wacht(50)
-    klopt(_a.property("bewerken") is True and _a.findChild(QQuickItem, "tegel-spel").isVisible()
+    klopt(_a.property("bewerken") is True and not _a.findChild(QQuickItem, "tegel-spel").isVisible()
+          and _a.findChild(QQuickItem, "losmaken-wifi").isVisible() and _a.findChild(QQuickItem, "toevoegen").isVisible()
           and not _a.findChild(QQuickItem, "volume").isVisible(),
-          f"[{stijl}] aanpassen: ook de verborgen knoppen staan er, de schuiven niet")
-    klik(_av, _a.findChild(QQuickItem, "knop-spel"))
+          f"[{stijl}] edit mode: unpin badges and Add; a hidden button waits under Add; no sliders")
     klik(_av, _a.findChild(QQuickItem, "knop-wifi"))
-    klopt(_zet2 == [("verborgen", ""), ("verborgen", "wifi")],
-          f"[{stijl}] aanpassen: Game-modus terugzetten en Wifi verbergen (en niets aan- of uitzetten) ({_zet2})")
+    klik(_av, _a.findChild(QQuickItem, "losmaken-wifi"))
+    klopt(_zet2 == [("tiles", "bluetooth,niet_storen,donker,nachtlicht")],
+          f"[{stijl}] edit mode: a click on a button switches nothing; its badge unpins it ({_zet2})")
     klik(_av, _a.findChild(QQuickItem, "aanpassen"))   # Klaar
     wacht(50)
     klopt(_a.property("bewerken") is False and not _a.findChild(QQuickItem, "tegel-wifi").isVisible()
-          and _a.findChild(QQuickItem, "tegel-spel").isVisible(),
-          f"[{stijl}] na 'Klaar': Wifi verborgen, Game-modus weer terug")
+          and _a.findChild(QQuickItem, "tegel-bluetooth").isVisible(),
+          f"[{stijl}] after 'Done': Wi-Fi unpinned, Bluetooth still there")
     _av.close()
 
 # B-23: het tandwiel en 'Instellingen openen' van het snelmenu sturen 'start' mee (dan gaat een open Instellingen
