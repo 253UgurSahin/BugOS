@@ -909,13 +909,16 @@ _wk_a10.deleteLater()
 # U130: geen Steam (ook niet als Flatpak): het schuifje gaat niet op slot met 'wordt klaargezet'.
 welkom.steam_opdracht = lambda: ()
 welkom.start = lambda *a: _gestart.append(a)
+_oud_net = welkom.steam_setup.net_state
+welkom.steam_setup.net_state = lambda: "offline"   # the network of the test machine must not matter
 _gestart.clear()
 jij2 = welkom.Jij()
 jij2.gamer.schuif.setChecked(True)
 jij2.bij_volgende()
-welkom.start, welkom.steam_opdracht = _oud_start, _oud_steam
+welkom.start, welkom.steam_opdracht, welkom.steam_setup.net_state = _oud_start, _oud_steam, _oud_net
 klopt(not _gestart and jij2.gamer.schuif.isEnabled(), "U130: zonder Steam: niets 'klaargezet' en het schuifje blijft vrij")
 klopt(not jij2.steam_nog.isHidden(), "U181: zonder Steam (nog): de pagina zegt dat Steam nog komt")
+# (tools/test_steam_setup.py tests that Steam then really gets installed, through the Store's queue.)
 # Microsoft 365 in Welkom: aan zet Word, Excel ... in het startmenu (bugos-windows office aan); via Terug weer uit
 # kan gewoon (het zijn alleen starters); niets veranderd: niets starten.
 _gestart.clear()

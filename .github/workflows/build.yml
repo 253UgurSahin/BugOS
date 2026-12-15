@@ -234,6 +234,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_windows.py
       - name: Test the Store install queue (order, one flatpak at a time, cancel, a failure does not stop the rest; with a fake flatpak)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_queue.py
+      - name: Test that "I'm going to play games" in Welcome really installs Steam (through the Store's queue; offline, hotspot, cancel, retry; with fake flatpak and nmcli)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_steam_setup.py
       - name: Test the Store's direct apps (not on Flathub - apt/rpm-md signatures, .deb/.rpm/.jar/AppImage installs, updates, fail-soft; with a local HTTPS server)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_direct.py
       - name: Test the Java versions (built-in version, Temurin per user with sha256 and safe unpacking, updates, bugos-jar's choice, Java's Store page; with a fake Adoptium API)

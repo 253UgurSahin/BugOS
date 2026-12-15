@@ -11,9 +11,10 @@ Jip-en-Janneke: een paar grote, simpele stappen.
   7. Klaar!
 
 Gestart met --eerste-keer opent hij alleen als hij nog nooit is afgemaakt.
+Started with --steam (no window): install Steam through the BugOS Store for 'I'm going to play games', then set it up
+silently (bugos_steam_setup; after 'Let's go' and at every sign-in while that is not done yet).
 """
 
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -36,12 +37,20 @@ def _al_klaar() -> bool:
 if __name__ == "__main__" and "--eerste-keer" in sys.argv and _al_klaar():
     sys.exit(0)
 
+if __name__ == "__main__" and "--steam" in sys.argv:
+    # The Steam helper has no window: no PySide6 (it runs at every sign-in and usually stops at once).
+    import bugos_steam_setup
+    sys.exit(bugos_steam_setup.main())
+
 import bugos_ui  # noqa: E402
 from bugos_ui import (  # noqa: E402
     CONFIG, Banner, Chip, Groep, IcoonChip, Kaart, KeuzeKaart, Knop, SchakelRij, Tegel, TitleBar, achtergrond_beeld,
     bestaat, draai, label, maak_app, ronde_pixmap, schuifbaar, start, t, uitvoeren,
 )
 from bugos_welcome_panel import Keuzerondje, Stappenbalk, WazigVlak  # noqa: E402
+import bugos_steam_setup as steam_setup  # noqa: E402
+# Kept under their old names here: the Jij page and the tests use them as welkom.steam_opdracht and so on.
+from bugos_steam_setup import STEAM_TALEN, steam_silent as steam_stil  # noqa: E402, F401
 from PySide6.QtCore import QLocale, QProcess, QRectF, QSize, Qt, QThread, QTimer, Signal  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut  # noqa: E402
@@ -653,9 +662,11 @@ class Jij(Pagina):
         super().__init__(t("Wat ga je doen?", "What will you do?"),
                          t("Zet aan wat bij jou past. Niks aanzetten mag ook.", "Turn on what fits you. Turning on nothing is fine too."))
         g = Groep()
+        # Steam is not part of BugOS: this switch really installs it, through the Store (see bugos_steam_setup).
         self.gamer = SchakelRij(t("Ik ga gamen", "I'm going to play games"),
-                                t("Steam staat in het startmenu (of komt er zo bij). Met de Game-modus speel je op volle kracht.",
-                                  "Steam is in the start menu (or will be soon). Game mode gives you full power."),
+                                t("BugOS installeert Steam voor je via de Winkel. Met de Game-modus speel je op volle "
+                                  "kracht.",
+                                  "BugOS installs Steam for you through the Store. Game mode gives you full power."),
                                 False, "lijn:spel", "neutraal")
         self.dev = SchakelRij(t("Ik ga programmeren", "I'm going to code"),
                               t("BugOS zet VS Code, containers en programmeertalen voor je klaar.",
@@ -687,21 +698,32 @@ class Jij(Pagina):
                               "klein")
         self.al_bezig.hide()
         self.lay.addWidget(self.al_bezig)
-        self.steam_nog = label(t("Steam wordt nog gedownload (of komt zodra je internet hebt). Hij staat straks in het "
-                                 "startmenu.", "Steam is still being downloaded (or will be once you are online). It will "
-                                 "be in the start menu soon."), "klein")
+        # Steam is not there and there is no usable internet yet: what happens then (text set in bij_volgende).
+        self.steam_nog = label("", "klein")
         self.steam_nog.hide()
         self.lay.addWidget(self.steam_nog)
+        # Steam is not there, and you are online: the Store installs it after 'Let's go' (steam_setup).
+        self.steam_wachtrij = label(t("Na 'Aan de slag' installeert de BugOS Winkel Steam. Je ziet de voortgang in de "
+                                      "Winkel, bij Downloads; daar kun je het ook annuleren. Daarna haalt Steam op de "
+                                      "achtergrond een update op (ongeveer 500 MB), en log je in via het startmenu.",
+                                      "After 'Let's go', the BugOS Store installs Steam. You see the progress in the "
+                                      "Store, under Downloads; you can also cancel it there. After that, Steam "
+                                      "downloads an update in the background (about 500 MB), and you sign in from the "
+                                      "start menu."), "klein")
+        self.steam_wachtrij.hide()
+        self.lay.addWidget(self.steam_wachtrij)
+        self.steam_wens = False   # Steam must be installed after 'Let's go' (Welkom.steam_klaarzetten)
         # A-10: Steam start niet meer meteen. Vroeger kwamen er midden in Welkom Engelse vensters ('Steam setup',
         # 'Updating Steam...') en daarna vanzelf een Engels inlogvenster. Nu zetten we Steam pas klaar als je Welkom
         # afsluit ('Aan de slag'), stil in het systeemvak, en zeggen we hier vooraf wat er gaat gebeuren.
         self.steam_straks: tuple = ()   # de opdracht om Steam stil klaar te zetten, of () als dat niet hoeft
-        self.steam_uitleg = label(t("Steam wordt klaargezet zodra je op 'Aan de slag' drukt. Steam haalt eerst een "
-                                    "update op (ongeveer 500 MB), op de achtergrond. Daarna vind je Steam in het "
-                                    "startmenu; daar log je in met je Steam-account.",
-                                    "Steam will be set up as soon as you press 'Let's go'. Steam first downloads an "
-                                    "update (about 500 MB), in the background. After that you will find Steam in the "
-                                    "start menu; sign in there with your Steam account."), "klein")
+        self.steam_uitleg = label(t("Steam staat al op deze computer. Het wordt klaargezet zodra je op 'Aan de slag' "
+                                    "drukt: Steam haalt eerst een update op (ongeveer 500 MB), op de achtergrond. "
+                                    "Daarna vind je Steam in het startmenu; daar log je in met je Steam-account.",
+                                    "Steam is already on this computer. It will be set up as soon as you press "
+                                    "'Let's go': Steam first downloads an update (about 500 MB), in the background. "
+                                    "After that you will find Steam in the start menu; sign in there with your Steam "
+                                    "account."), "klein")
         self.steam_uitleg.hide()
         self.lay.addWidget(self.steam_uitleg)
         # Wat al aan staat (de lichte stand zet zichzelf aan op een oudere pc), staat hier ook aan (U179).
@@ -735,20 +757,37 @@ class Jij(Pagina):
             self.office_begin = office
         # Gamen: Steam starten we hier niet meer (A-10), dat gebeurt pas bij 'Aan de slag' (Welkom.steam_klaarzetten),
         # stil. Er loopt dus nog niets: het schuifje blijft vrij, en via Terug kun je het weer uitzetten.
-        if self.gamer.schuif.isChecked():
-            opdracht = steam_opdracht()
-            if opdracht:
-                self.steam_straks = steam_stil(opdracht)
-                self.steam_uitleg.show()
-                self.steam_nog.hide()
-            else:
-                self.steam_straks = ()
-                self.steam_uitleg.hide()
-                self.steam_nog.show()   # Steam is er (nog) niet: zeg dat hij nog komt (U181)
+        # Steam not there: it is installed through the Store after 'Let's go'. Say which of the two happens: now (you
+        # are online) or later, by itself, once there is internet that is not a phone hotspot.
+        self.steam_straks, self.steam_wens = (), False
+        for w in (self.steam_uitleg, self.steam_wachtrij, self.steam_nog):
+            w.hide()
+        if not self.gamer.schuif.isChecked():
+            return
+        opdracht = steam_opdracht()
+        if opdracht:
+            self.steam_straks = steam_stil(opdracht)
+            self.steam_uitleg.show()
+            return
+        self.steam_wens = True
+        net = steam_setup.net_state()
+        if net == "online":
+            self.steam_wachtrij.show()
+            return
+        if net == "metered":
+            tekst_ = t("Je bent online via een databundel (zoals een telefoon-hotspot). Steam is meer dan een "
+                       "gigabyte, dus BugOS installeert het vanzelf via de Winkel zodra je wifi of een kabel hebt, ook "
+                       "na het opnieuw opstarten.",
+                       "You are online over a data plan (such as a phone hotspot). Steam is more than a gigabyte, so "
+                       "BugOS installs it by itself through the Store once you are on Wi-Fi or a cable, also after a "
+                       "restart.")
         else:
-            self.steam_straks = ()
-            self.steam_uitleg.hide()
-            self.steam_nog.hide()
+            tekst_ = t("Je hebt nog geen internet. BugOS installeert Steam vanzelf via de Winkel zodra je online bent, "
+                       "ook na het opnieuw opstarten.",
+                       "You are not online yet. BugOS installs Steam by itself through the Store as soon as you are "
+                       "online, also after a restart.")
+        self.steam_nog.setText(tekst_)
+        self.steam_nog.show()
 
 
 def office_staat() -> bool:
@@ -763,35 +802,8 @@ def office_staat() -> bool:
 
 
 def steam_opdracht() -> tuple:
-    """Steam starten: het programma, of de Flatpak-versie (als Steam zo in BugOS kwam) (U130)."""
-    if shutil.which("steam"):
-        return ("steam",)
-    try:
-        if shutil.which("flatpak") and subprocess.run(["flatpak", "info", "com.valvesoftware.Steam"],
-                                                      capture_output=True, timeout=10).returncode == 0:
-            return ("flatpak", "run", "com.valvesoftware.Steam")
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return ()
-
-
-# Steam kent zijn eigen taalnamen (de optie -language): de BugOS-talen die Steam ook heeft. Zo is het inlogvenster
-# straks Nederlands voor wie BugOS in het Nederlands gebruikt (A-10; de tester zag 'steamwebhelper -lang=en_US').
-STEAM_TALEN = {"nl": "dutch", "en": "english", "de": "german", "fr": "french", "es": "spanish", "it": "italian",
-               "pt": "portuguese", "pl": "polish", "tr": "turkish", "sv": "swedish", "da": "danish", "fi": "finnish",
-               "nb": "norwegian", "no": "norwegian", "cs": "czech", "hu": "hungarian", "ro": "romanian",
-               "uk": "ukrainian", "ru": "russian", "el": "greek", "bg": "bulgarian", "ja": "japanese",
-               "ko": "koreana", "zh": "schinese", "th": "thai", "vi": "vietnamese", "id": "indonesian"}
-
-
-def steam_stil(opdracht: tuple) -> tuple:
-    """De Steam-opdracht, maar stil: '-silent' start Steam in het systeemvak zonder het (Engelse) inlogvenster, zodat
-    Steam zijn grote eerste update op de achtergrond kan ophalen. '-language' geeft Steam de taal van BugOS.
-    Wie Steam daarna opent (startmenu of systeemvak), krijgt gewoon het inlogvenster (A-10)."""
-    if not opdracht:
-        return ()
-    taal = STEAM_TALEN.get(bugos_ui.TAAL, "")   # een taal die Steam niet kent: Steam kiest zelf
-    return tuple(opdracht) + ("-silent",) + (("-language", taal) if taal else ())
+    """How to start Steam: the program or the Flatpak, or () when Steam is not there (U130; bugos_steam_setup)."""
+    return steam_setup.steam_command()
 
 
 class Klaar(Pagina):
@@ -959,9 +971,18 @@ class Welkom(WazigVlak):
 
     def steam_klaarzetten(self) -> None:
         """Koos je 'Ik ga gamen'? Dan nu (Welkom is klaar) Steam stil starten, en met een melding zeggen wat er
-        gebeurt: Steam is een eigen programma dat eerst een flinke update ophaalt (A-10)."""
+        gebeurt: Steam is een eigen programma dat eerst een flinke update ophaalt (A-10).
+        Steam not there yet: write the wish and start the helper, which installs Steam through the Store's queue
+        (now, or once there is internet) and then sets it up the same silent way (bugos_steam_setup)."""
         jij = next((p for p in self.paginas if isinstance(p, Jij)), None)
-        if jij is None or not jij.steam_straks:
+        if jij is None:
+            return
+        if jij.steam_wens:
+            jij.steam_wens = False   # only once
+            steam_setup.want()
+            start(*steam_setup.helper_command())
+            return
+        if not jij.steam_straks:
             return
         start(*jij.steam_straks)
         jij.steam_straks = ()   # maar één keer

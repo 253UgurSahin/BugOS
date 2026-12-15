@@ -12,6 +12,8 @@ Alles gebeurt in de Winkel zelf; er gaat geen ander programma open.
   bugos-store --zoek <tekst>        -> meteen zoeken
   bugos-store --mijn-apps           -> meteen 'Mijn apps' (de apps die je hebt, om te verwijderen)
   bugos-store --drivers             -> the Drivers page at once (every device, its driver, firmware updates)
+  bugos-store --install <id>        -> put an app of the BugOS selection in the install queue and show Downloads
+                                       (for BugOS programs, e.g. Steam from Welcome; see bugos_store_request)
   bugos-store <x>.flatpakref        -> de app van dat bestand (de knop 'Install' op flathub.org), alleen van Flathub
   bugos-store flatpak+https://...   -> idem, als link
   bugos-store <x>.flatpakrepo       -> uitleg: de Winkel voegt geen andere appwinkel toe
@@ -36,6 +38,7 @@ from bugos_ui import K, TITLE_BAR, lijn_pixmap  # noqa: E402
 from bugos_settings_onderdelen import Doorloop, op_achtergrond  # noqa: E402
 import bugos_alle_apps as alle  # noqa: E402
 import bugos_store_direct as direct  # noqa: E402
+import bugos_store_request as store_request  # noqa: E402
 from bugos_ui import px  # noqa: E402
 from PySide6.QtCore import QEvent, QPointF, QProcess, QProcessEnvironment, QRectF, QSize, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import (  # noqa: E402
@@ -2769,6 +2772,9 @@ class Winkel(Venster):
         # ones included until you clear them. current: the item flatpak works on now.
         self.queue: list[QueueItem] = []
         self.current: QueueItem | None = None
+        # Apps another BugOS program asked for (--install, lower case): the Store writes how their install goes
+        # (bugos_store_request), so that program can follow it.
+        self.requested_ids: set[str] = set()
         self._cancel_running = False   # Cancel was pressed on the running install: its end is 'cancelled'
         # Hoe ver installeren is (C-11): (procent, stap, stappen) uit wat flatpak schrijft, None zolang onbekend.
         self.voortgang: tuple[int, int, int] | None = None
@@ -3104,6 +3110,9 @@ class Winkel(Venster):
             else:
                 self.lijst.setCurrentRow(rij)
             self.lijst.setFocus()
+            return
+        if args and args[0] == "--install":
+            self.install_request(args[1] if len(args) > 1 else "")
             return
         if args and args[0] == "--mijn-apps":
             # Vanuit Bestanden > Deze computer ('Apps verwijderen die je niet gebruikt'): meteen 'Mijn apps', waar je
@@ -4464,7 +4473,35 @@ class Winkel(Venster):
                 self.fill_queue_view()
             except RuntimeError:   # the page was just rebuilt (its old layout is gone): it shows the queue itself
                 pass
+        self.write_request_states()
         self.ververs_alles()
+
+    def install_request(self, app_id: str) -> None:
+        """--install <id>: another BugOS program asks for an app because of a choice you made there (Steam after
+        "I'm going to play games" in Welcome). It goes into the same queue as a click on Install, and the Store shows
+        the Downloads list, so you see it come in and can cancel it. Only apps of the BugOS selection (store.json):
+        this is never a way to install just anything without you seeing what it is. Already there: its page says so."""
+        pick = next((a for a in self.cat["apps"] if a["id"].lower() == (app_id or "").lower()), None)
+        if pick is None or not APP_ID.match(pick["id"]) or direct.is_direct(pick) or direct.is_builtin(pick):
+            return
+        self.requested_ids.add(pick["id"].lower())
+        if pick["id"] in self.installed:
+            self.toon_pick(pick)
+            self.meld(t("{} is al geïnstalleerd. Je vindt het in het startmenu.",
+                        "{} is already installed. You can find it in the start menu.").format(app_naam(pick)),
+                      "goed", pick["id"])
+            store_request.write_state(pick["id"], "done")
+            return
+        self.installeer(pick)   # queued once: a request for an app that is already in the queue joins that item
+        self.show_queue()
+        self.write_request_states()
+
+    def write_request_states(self) -> None:
+        """For every app another program asked for (install_request): write how its newest queue item is doing."""
+        for app_id in self.requested_ids:
+            item = next((i for i in reversed(self.queue) if i.app_id.lower() == app_id and i.kind == "install"), None)
+            if item is not None:
+                store_request.write_state(item.app_id, item.state)
 
     def zet_queue_knop(self) -> None:
         """The button at the bottom of the sidebar: hidden with an empty queue; 'Installing 2 apps' with a ring

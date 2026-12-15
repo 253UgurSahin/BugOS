@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Install Steam for gaming
+Name[nl]=Steam installeren om te gamen
+Comment=Installs Steam through the BugOS Store if you chose "I'm going to play games" in BugOS Welcome and that did not work yet (no internet)
+Comment[nl]=Installeert Steam via de BugOS Winkel als je in BugOS Welkom "Ik ga gamen" koos en dat nog niet lukte (geen internet)
+Exec=/usr/bin/bugos-welcome --steam
+NoDisplay=true
+OnlyShowIn=KDE;
+X-KDE-autostart-phase=2

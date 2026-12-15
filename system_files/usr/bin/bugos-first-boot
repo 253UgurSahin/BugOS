@@ -1,8 +1,11 @@
 #!/usr/bin/bash
 # bugos-first-boot - zet de standaard-apps klaar als gewone Flatpak-apps van Flathub (als systeemdienst).
 #
-# Welke apps: /usr/share/bugos/standaard-apps.txt (LibreOffice, VLC, Gwenview, Okular en Steam). De browser kies je zelf
-# in Welkom (bugos-browser); alleen wie BugOS al had toen Firefox er vanzelf bij zat, houdt Firefox (zie BLIJVERS).
+# Which apps: /usr/share/bugos/standaard-apps.txt. On a new computer that list is empty (since 2026-12): you pick your
+# browser in Welcome (bugos-browser), and Steam comes when you choose "I'm going to play games" there (bugos-welcome
+# --steam installs it through the Store's queue, see bugos_steam_setup). So this script never promises Steam to a new
+# computer. Only a computer that already had BugOS keeps what it got then: Firefox (BLIJVERS), and Steam when the
+# base image had the steam package (build.sh then adds it to the list; VERVANGERS).
 # Waarom Flatpaks: die kun je verwijderen in de Winkel ('Mijn apps') en in Instellingen > Apps, en later weer
 # installeren. Firefox en Steam zaten vroeger als pakket in BugOS zelf; die kon je niet verwijderen.
 #
