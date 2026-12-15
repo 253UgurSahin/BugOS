@@ -162,7 +162,7 @@ toets doet wat hij in Windows doet, of hij doet niets en gaat naar het programma
 | Win+R, Win+S | Startmenu, met de cursor in het zoekveld (in Windows: Uitvoeren en Zoeken) | bugos-panel stap 8 (`startmenu-zoeken`) |
 | Win+E | Bestanden | `bugos-files.desktop` |
 | Win+I | Instellingen | `bugos-settings.desktop` |
-| PrtSc, Win+Shift+S, Win+PrtSc, Shift+PrtSc | Knipprogramma (voor het hele scherm: kies 'Alles') | `bugos-knip.desktop` |
+| PrtSc, Win+Shift+S, Win+PrtSc, Shift+PrtSc | Knipprogramma (voor het hele scherm: kies 'Alles'; see 'Snipping Tool' below) | `bugos-knip.desktop` |
 | Ctrl+Shift+Esc, Win+Esc | Taakbeheer | `bugos-task-manager.desktop` |
 | Win+pijl omhoog | Venster maximaliseren | bugos-panel stap 8 (`maximaliseren`) |
 | Win+pijl omlaag | Een gemaximaliseerd of vastgeklikt venster weer gewoon | bugos-panel stap 8 (`terugzetten`) |
@@ -221,6 +221,39 @@ Eerlijk over de grenzen:
 - Win+. (emoji) doet niets tot BugOS er iets eigens voor heeft. Win+PrtSc opent het Knipprogramma (kies 'Alles');
   in Windows maakt hij meteen een foto van het hele scherm.
 - Win+P opent nog het schermkeuzevenster van KDE.
+
+## Snipping Tool: circle it on the frozen screen (the Lightshot way)
+
+Print Screen, Win+Shift+S (and `bugos-knip --over N`) take the picture quietly with Spectacle and freeze the screen,
+as before. What changed (December 2026) is what happens after you let go of the mouse:
+
+- **The frozen screen stays.** Your part is bright, the rest dimmed, and a small toolbar sits next to it: under it on
+  the right, or above, beside, and only for a whole screen inside it (`bugos_knip.toolbar_position`, also on every
+  screen of a multi-monitor overlay). The mode bar at the top steps aside meanwhile.
+- **Draw right there:** pen (P), highlighter (H), rectangle (R), circle (C) and arrow (A), the editor's four colours,
+  undo (Ctrl+Z) and redo (Ctrl+Y). No tool is chosen at first: then dragging inside moves the selection, the eight
+  handles resize it and dragging outside chooses a new part. With a tool, dragging inside draws, clipped to the
+  selection. Once something is drawn the selection stays put (right-click before that: choose again). Strokes are kept
+  in the photo's own pixels, so the result is sharp at 200 %.
+- **Finish:** Enter, Ctrl+C, a double-click inside or the red **Copy** put it on the clipboard and in a new file in
+  Pictures > Screenshots, and close the frozen screen. No editor opens. **Save as…** (Ctrl+S) asks where (cancel it and
+  the frozen screen is back). **Edit** (Ctrl+E) opens the full editor at once, for those who want it. **Esc** stops:
+  nothing saved, nothing copied. 'One screen' selects that screen and still lets you draw; 'Everything' finishes at
+  once.
+- **Then a notification, 'Screenshot'**, with the picture on the card (its `image-path` hint; the shell shows a picture
+  file filling the tile), 'Edit' and 'Open folder'. Clicking the card or 'Edit' opens the editor on that file
+  (`bugos-knip --bewerk PATH` does the same from the command line). Drawing there saves into that same file and copies
+  it again. Started from 'New' in an open editor, the new snip goes into that editor instead, as before.
+- **How long the process stays** (`Lifetime`): on Wayland the clipboard dies with the program that copied, and a click
+  on the notification only reaches a running process. The BugOS shell keeps a card that expired or was closed with
+  its cross in the notification centre, where a click still sends `ActionInvoked`; once the sender has stopped, that
+  click does nothing (the card just goes). So bugos-knip stays, invisibly, while it owns the clipboard or its card can
+  still be clicked (until it is used or closed by the service, reason 3), at most an hour after its last window
+  closed (an editor opened later from the card starts that hour again); then it closes its own cards (no dead card is
+  left behind) and stops. Without a notification service it just copies and saves, silently.
+- Tested: `tools/test_knip.py` (the toolbar and its place, drawing at 200 %, Esc, Done with a fake notifier, the click,
+  `--bewerk`, the lifetime, and with `dbus-daemon` the real D-Bus notifier against a fake service on a private bus) and
+  `tools/test_shell.py` (the picture on the card).
 
 ## Quarantine: the activity log
 

@@ -1284,6 +1284,9 @@ LIJN = {
     "opnieuw": '<path d="m15 7.5 4.5 4.5-4.5 4.5"/><path d="M19.5 12H9a4.5 4.5 0 0 0 0 9h2"/>',
     "rechthoek": '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 '
                  '1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/>',
+    # Snipping Tool: circle something, point at something.
+    "ellips": '<ellipse cx="12" cy="12" rx="8.5" ry="6.5"/>',
+    "pijl": '<path d="M5 19 18.5 5.5M11 5.5h7.5V13"/>',
     "schermen": '<rect x="2.5" y="5" width="11" height="8" rx="1.5"/><rect x="10.5" y="10" width="11" height="8" rx="1.5"/>'
                 '<path d="M6 16.5h4M16 20.5"/>',
     "opslaan": '<path d="M5.5 3.5h10l3 3v12a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2z"/>'
