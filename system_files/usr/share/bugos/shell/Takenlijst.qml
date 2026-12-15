@@ -17,6 +17,25 @@
 // (previewUpdate: a window that closes or opens, a new title). A pinned app without windows gets its name as a
 // tooltip (tooltipRequest). The cards call back with windowAction() to activate or close one window.
 //
+// Settings > Taskbar (Paneel.qml passes them on): namen shows an open app's window title next to its icon (a group:
+// the app's name), at most maxNameWidth wide; groeperen false gives every window its own button (GroupDisabled), with
+// the pinned app's place taken by its first window. Dragging works on the buttons' real places and widths, so it is
+// the same with or without names. dodgeActive/dodgeRects/windowOverlaps: for "Smart" hiding, whether a window that
+// shows on this desktop covers the bar (a third model, one row per window, read only for their Geometry).
+//
+// Sizes (the design of December 2026, on a 56 px bar): a button is knopBreedte x knopMaat (46 x 50) with radius 11;
+// in it, a column of the icon's place (tegelMaat, 34) and, 4 px under it, the state: a 16 x 3 pill in actiefKleur for
+// the app in front, a 5 x 3 dot in openKleur for an app that is open, nothing for a pinned app that is not. The app
+// in front also gets a soft plate (actiefVlak). App icons are their own drawing, without a tile (docs/BRAND.md,
+// December 2026: the owner chose line icons in the text colour over the design's light tile).
+//
+// Too many apps for the room (maxWidth, from Paneel.qml: up to the buttons on the right): the buttons first get
+// narrower (down to minSqueeze), then the last ones move behind a "more apps" button at the end, which lists them in
+// a menu, like Windows 11. Nothing ever runs under the tray or the clock.
+//
+// The keyboard: Tab reaches every app; Enter or Space does what a left click does, the Menu key or Shift+F10 opens
+// its right-click menu.
+//
 // Recently used (Start): a click that starts a pinned app, and every new window of an app, tell the shell which app
 // was used (appOpened, with 'applications:<id>.desktop'). The windows that were already open when the task list
 // started (the shell restarted) do not count: they were not opened just now. New windows are noticed in a model of
@@ -32,10 +51,23 @@ Row {
     id: lijst
     property var launchers: []
     property var startIds: []                // the apps pinned to Start (desktop ids), for the right-click menu
-    property real knopMaat: 40
+    property real knopMaat: 50                                    // the height of a button (the bar minus 6)
+    readonly property real knopBreedte: Math.round(knopMaat * 0.92)   // 46: the width of a button without a name
+    readonly property real tegelMaat: Math.round(knopMaat * 0.68)     // 34: the icon's place
+    readonly property real icoonMaat: Math.round(knopMaat * 0.52)     // 26: the icon itself
+    readonly property real straal: Math.round(knopMaat * 0.22)        // 11
     property color zweefKleur: "#0D000000"
     property color actiefVlak: "#14000000"   // de knop van het venster dat nu voor is
-    property color actiefKleur: "#DE2F3E"
+    property color actiefKleur: "#DE2F3E"    // the pill under the app in front (#FF6B78 on dark)
+    property color openKleur: "#8A8F9A"      // the dot under an app that is open (#A3A8B4 on dark)
+    property color focusKleur: "#DE2F3E"     // the keyboard focus ring
+    property color tekstKleur: "#16171C"
+    property bool namen: false               // the window title next to the icon of an open app
+    property bool groeperen: true            // false: a button per window
+    readonly property real maxNameWidth: Math.round(knopBreedte * 3.5)   // 161 px on a normal bar
+    property real maxWidth: 100000           // the room on the bar (Paneel.qml)
+    property bool dodgeActive: false         // "Smart" hiding is on: keep windowOverlaps up to date
+    property var dodgeRects: []              // the bar's pieces in screen coordinates
     readonly property bool nederlands: Qt.locale().name.indexOf("nl") === 0
     function tr(nl, en) { return nederlands ? nl : en }
     signal menuVraag(var regels, real x, var terug)
@@ -104,13 +136,21 @@ Row {
     TaskManager.TasksModel {
         id: taken
         objectName: "takenModel"
-        groupMode: TaskManager.TasksModel.GroupApplications
+        groupMode: lijst.groeperen ? TaskManager.TasksModel.GroupApplications : TaskManager.TasksModel.GroupDisabled
         sortMode: TaskManager.TasksModel.SortManual
         separateLaunchers: false
         launchInPlace: true
         launcherList: lijst.launchers
+        // Only the windows of the current virtual desktop and activity. libtaskmanager filters only when the desktop
+        // and activity are set (filterBy... alone does nothing), as Plasma's own task manager does.
         filterByVirtualDesktop: true
+        filterByActivity: true
+        virtualDesktop: desktopInfo.currentDesktop
+        activity: activityInfo.currentActivity
     }
+    // The current virtual desktop and activity, for the filters of taken and dodgeWindows.
+    TaskManager.VirtualDesktopInfo { id: desktopInfo }
+    TaskManager.ActivityInfo { id: activityInfo }
 
     // Every window, on every desktop, activity and screen, one row per window (no launchers, no groups): only to
     // notice windows that really open (noteWindows). Windows that skip the taskbar (the shell's own, most dialogs)
@@ -135,9 +175,55 @@ Row {
         }
     }
 
+    // ------------------------------------------------------------------------------------- smart hiding
+    // The windows on this desktop and in this activity, one row per window (minimized ones count as away).
+    // windowOverlaps: one of them covers a piece of the bar. Only read while "Smart" hiding is on. A window on another
+    // desktop must not keep the bar hidden, so the desktop and activity are set (without them libtaskmanager does not
+    // filter at all). No screen filter: dodgeRects are in screen coordinates, so a window on another screen never
+    // overlaps them.
+    TaskManager.TasksModel {
+        id: dodgeWindows
+        objectName: "dodgeWindows"
+        groupMode: TaskManager.TasksModel.GroupDisabled
+        filterByVirtualDesktop: true
+        filterByScreen: false
+        filterByActivity: true
+        virtualDesktop: desktopInfo.currentDesktop
+        activity: activityInfo.currentActivity
+    }
+    property int dodgeTick: 0
+    Instantiator {
+        id: dodgeList
+        active: lijst.dodgeActive
+        model: dodgeWindows
+        delegate: QtObject {
+            required property var model
+            readonly property var geometry: model.Geometry
+            readonly property bool away: model.IsLauncher === true || model.IsMinimized === true || model.IsHidden === true
+            onGeometryChanged: lijst.dodgeTick++
+            onAwayChanged: lijst.dodgeTick++
+        }
+        onObjectAdded: lijst.dodgeTick++
+        onObjectRemoved: lijst.dodgeTick++
+    }
+    readonly property bool windowOverlaps: {
+        if (!dodgeActive || dodgeTick < 0)
+            return false
+        for (let i = 0; i < dodgeList.count; i++) {
+            const w = dodgeList.objectAt(i)
+            const g = w ? w.geometry : null
+            if (!w || w.away || !g || !(g.width > 0) || !(g.height > 0))
+                continue
+            for (const b of dodgeRects)
+                if (g.x < b.x + b.width && b.x < g.x + g.width && g.y < b.y + b.height && b.y < g.y + g.height)
+                    return true
+        }
+        return false
+    }
+
     // ------------------------------------------------------------------------------------- drag to reorder
     readonly property int dragThreshold: Math.max(6, Qt.styleHints.startDragDistance)
-    readonly property real step: knopMaat + spacing
+    readonly property real step: knopBreedte + spacing   // the step of a button without a name (for the test)
     property int dragCandidate: -1   // the button the left button went down on
     property int dragIndex: -1       // the button being dragged (-1: none)
     property int dropIndex: -1       // where it would land now
@@ -152,10 +238,13 @@ Row {
     property bool animateGaps: true
     signal landed(int index, real from)
 
-    // How far a button slides aside while another one is dragged over it.
+    // How far a button slides aside while another one is dragged over it: the width of the dragged one (buttons can
+    // differ in width when the names show).
     function gapFor(i) {
         if (dragIndex < 0 || i === dragIndex)
             return 0
+        const dragged = knoppen.itemAt(dragIndex)
+        const step = (dragged ? dragged.width : knopBreedte) + spacing
         if (dragIndex < dropIndex && i > dragIndex && i <= dropIndex)
             return -step
         if (dropIndex < dragIndex && i >= dropIndex && i < dragIndex)
@@ -169,16 +258,43 @@ Row {
         wasDragged = true
     }
     function moveDrag(dx) {
-        const last = knoppen.count - 1
+        const last = shownCount - 1   // not into the buttons behind "more apps"
+        const d = knoppen.itemAt(dragIndex), first = knoppen.itemAt(0), end = knoppen.itemAt(last)
+        if (!d || !first || !end)
+            return
         // Not past the first or the last button.
-        dragOffset = Math.max(-dragIndex * step, Math.min((last - dragIndex) * step, dx))
-        dropIndex = Math.max(0, Math.min(last, Math.round(dragIndex + dragOffset / step)))
+        dragOffset = Math.max(first.x - d.x, Math.min(end.x + end.width - d.x - d.width, dx))
+        // It passes a button once its edge is past the middle of that button (half a step, like rounding with
+        // buttons of one width).
+        const left = d.x + dragOffset, right = left + d.width
+        let to = dragIndex
+        for (let i = 0; i <= last; i++) {
+            const b = knoppen.itemAt(i)
+            if (!b || i === dragIndex)
+                continue
+            const middle = b.x + b.width / 2
+            if (i > dragIndex && right >= middle - spacing / 2)
+                to++
+            else if (i < dragIndex && left < middle + spacing / 2)
+                to--
+        }
+        dropIndex = Math.max(0, Math.min(last, to))
+    }
+    // Where the dragged button's slot starts once it moved from 'from' to 'to'.
+    function slotX(from, to) {
+        const d = knoppen.itemAt(from)
+        if (to <= from)
+            return knoppen.itemAt(to).x
+        let x = d.x
+        for (let i = from + 1; i <= to; i++)
+            x += knoppen.itemAt(i).width + spacing
+        return x
     }
     function endDrag() {
         const from = dragIndex, to = dropIndex
         if (from < 0)
             return
-        const remainder = dragOffset - (to - from) * step
+        const remainder = knoppen.itemAt(from).x + dragOffset - slotX(from, to)
         // Put everything in its new place at once (no slide back), then let the dropped button glide into its slot.
         animateGaps = false
         layoutAnimations = false
@@ -225,9 +341,53 @@ Row {
         NumberAnimation { property: "scale"; from: 0.7; to: 1; duration: lijst.animDuration; easing.type: Easing.OutCubic }
     }
 
+    // ------------------------------------------------------------------------------------- too many apps
+    readonly property real minSqueeze: 0.75             // buttons get at most this much narrower (46 -> 35 px)
+    readonly property real overflowSize: Math.round(knopBreedte * 0.75)
+    property int layoutTick: 0                          // a button came or went (Repeater.itemAt is not a binding)
+    readonly property int taskCount: layoutTick >= 0 ? knoppen.count : 0
+    // The width every button would like (with names: as wide as its name, up to maxNameWidth).
+    readonly property real naturalWidth: {
+        let w = 0
+        for (let i = 0; i < taskCount; i++) {
+            const b = knoppen.itemAt(i)
+            if (b)
+                w += b.naturalWidth
+        }
+        return w
+    }
+    readonly property real squeeze: {
+        const room = maxWidth - Math.max(0, taskCount - 1) * spacing
+        if (naturalWidth <= 0 || naturalWidth <= room)
+            return 1
+        return Math.max(minSqueeze, room / naturalWidth)
+    }
+    // How many buttons show; the others are behind the "more apps" button (overflowButton).
+    readonly property int shownCount: {
+        if (naturalWidth * squeeze + Math.max(0, taskCount - 1) * spacing <= maxWidth + 0.5)
+            return taskCount
+        const room = maxWidth - overflowSize - spacing
+        let w = 0, n = 0
+        for (let i = 0; i < taskCount; i++) {
+            const b = knoppen.itemAt(i)
+            const bw = b ? Math.floor(b.naturalWidth * squeeze) : 0
+            if (w + bw > room)
+                break
+            w += bw + spacing
+            n++
+        }
+        return n
+    }
+    readonly property bool overflowing: shownCount < taskCount
+    // Nothing runs past the room, even when not one button fits.
+    width: Math.min(implicitWidth, maxWidth)
+    clip: implicitWidth > maxWidth + 0.5
+
     Repeater {
         id: knoppen
         model: taken
+        onItemAdded: lijst.layoutTick++
+        onItemRemoved: lijst.layoutTick++
         delegate: MouseArea {
             id: knop
             required property var model
@@ -243,14 +403,38 @@ Row {
             readonly property bool isActive: !!model.IsActive
             onIsActiveChanged: if (isActive) lijst.lastActive = knop
             Component.onCompleted: if (isActive) lijst.lastActive = knop
-            width: lijst.knopMaat
+            // With names: an open app gets its title next to the icon (a pinned app that is not open stays an icon).
+            readonly property bool showsName: lijst.namen && !model.IsLauncher
+            readonly property string label: (model.ChildCount || 0) > 1 ? lijst.appName(model) : (model.display || lijst.appName(model))
+            readonly property real naturalWidth: showsName
+                ? Math.round(Math.min(lijst.maxNameWidth, lijst.knopBreedte + nameWidth.advanceWidth + 10))
+                : lijst.knopBreedte
+            width: Math.floor(naturalWidth * lijst.squeeze)
+            // The part with the icon (the whole button without a name).
+            readonly property real iconArea: Math.min(width, Math.floor(lijst.knopBreedte * lijst.squeeze))
+            // The name's natural width (not the Text's own: that one depends on the button's width).
+            TextMetrics { id: nameWidth; font: nameText.font; text: nameText.text }
             height: lijst.knopMaat
+            visible: index < lijst.shownCount
             z: dragging || landAnim.running ? 2 : 0
             hoverEnabled: true
             preventStealing: true
             acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
             Accessible.name: lijst.appName(model)
             Accessible.role: Accessible.Button
+            Accessible.onPressAction: lijst.useButton(knop, false, true)
+            // The keyboard, like PaneelKnop: Tab, Enter or Space (a left click), the Menu key or Shift+F10 (the menu).
+            activeFocusOnTab: visible
+            Keys.onReturnPressed: lijst.useButton(knop, false, true)
+            Keys.onEnterPressed: lijst.useButton(knop, false, true)
+            Keys.onSpacePressed: lijst.useButton(knop, false, true)
+            Keys.onMenuPressed: lijst.openMenu(knop)
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier)) {
+                    lijst.openMenu(knop)
+                    event.accepted = true
+                }
+            }
             onContainsMouseChanged: lijst.hoverChanged(knop, containsMouse)
             // Pressing a button puts its preview or tooltip away (as in Windows); it comes back after leaving and
             // coming back.
@@ -316,57 +500,129 @@ Row {
             onClicked: mouse => {
                 if (lijst.wasDragged)
                     return   // the end of a drag, not a click
-                const index = taken.makeModelIndex(knop.index)
                 if (mouse.button === Qt.RightButton) {
-                    lijst.openMenu(knop, index)
+                    lijst.openMenu(knop)
                     return
                 }
-                lijst.appUsed()   // an open Start or other menu closes, like Windows
-                if (mouse.button === Qt.MiddleButton || knop.model.IsLauncher) {
-                    taken.requestNewInstance(index)
-                    const launcher = lijst.launcherNaam(knop.model.LauncherUrlWithoutIcon)
-                    if (launcher.indexOf("applications:") === 0)
-                        lijst.appOpened(launcher)   // Recently used in Start, even before its window shows
-                } else if (knop.activeOnPress) {
-                    // The app you were working in: minimize it, like Windows (a second click brings it back).
-                    lijst.lastActive = null
-                    lijst.minimizeApp(knop)
-                } else {
-                    lijst.raiseApp(knop)
-                }
+                lijst.useButton(knop, mouse.button === Qt.MiddleButton, false)
             }
 
             Rectangle {
+                objectName: "taskPlate"
                 anchors.fill: parent
-                radius: 6
+                radius: lijst.straal
                 color: knop.dragging ? lijst.zweefKleur
                      : knop.pressed || (knop.model.IsActive && !knop.model.IsLauncher) ? lijst.actiefVlak
                      : knop.containsMouse ? lijst.zweefKleur : "transparent"
+                // Keyboard focus: the 2 px ring of PaneelKnop.
+                border.width: knop.activeFocus ? 2 : 0
+                border.color: lijst.focusKleur
                 Behavior on color { ColorAnimation { duration: 90 } }
             }
-            Kirigami.Icon {
-                anchors.centerIn: parent
-                width: Math.round(lijst.knopMaat * 0.6)   // 24 px op een gewone taakbalk, zoals Windows 11
-                height: width
-                source: knop.model.decoration
-                roundToIconSize: false
-                // Pressing shrinks the icon a little, as in Windows 11; it springs back on release.
-                scale: knop.pressed && !knop.dragging && lijst.dragIndex < 0 ? 0.86 : 1
-                Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+            // The icon's place, and 4 px under it the state, as one column in the middle of the button.
+            Item {
+                id: iconSlot
+                objectName: "taskIconSlot"
+                readonly property real size: Math.max(16, Math.min(lijst.tegelMaat, knop.iconArea - 4))
+                width: size
+                height: size
+                x: Math.round((knop.iconArea - size) / 2)
+                y: Math.round((knop.height - (size + 4 + 3)) / 2)
+                Kirigami.Icon {
+                    id: appIcon
+                    anchors.centerIn: parent
+                    width: Math.min(lijst.icoonMaat, iconSlot.size)
+                    height: width
+                    source: knop.model.decoration
+                    roundToIconSize: false
+                    // Pressing shrinks the icon a little, as in Windows 11; it springs back on release.
+                    scale: knop.pressed && !knop.dragging && lijst.dragIndex < 0 ? 0.86 : 1
+                    Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                }
             }
-            // Het streepje onder een open app: breder en rood voor het venster dat nu voor is.
+            Text {
+                id: nameText
+                objectName: "taskName"
+                visible: knop.showsName
+                anchors.verticalCenter: parent.verticalCenter
+                x: knop.iconArea - 6
+                width: Math.max(0, knop.width - x - 8)
+                text: knop.showsName ? knop.label : ""
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                maximumLineCount: 1
+                color: lijst.tekstKleur
+                font.pixelSize: 12
+            }
+            // The state under the icon: a pill for the app in front, a dot for an open app, nothing for a pinned app
+            // that is not open.
             Rectangle {
+                objectName: "taskIndicator"
                 visible: !knop.model.IsLauncher
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 1
-                width: knop.model.IsActive ? 16 : 6
+                x: iconSlot.x + Math.round((iconSlot.width - width) / 2)
+                y: iconSlot.y + iconSlot.height + 4
+                width: knop.model.IsActive ? 16 : 5
                 height: 3
-                radius: 1.5
-                color: knop.model.IsActive ? lijst.actiefKleur : "#8A8F9A"
+                radius: knop.model.IsActive ? 2 : 1.5
+                color: knop.model.IsActive ? lijst.actiefKleur : lijst.openKleur
                 Behavior on width { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                 Behavior on color { ColorAnimation { duration: 120 } }
             }
+        }
+    }
+
+    // "More apps": the buttons that do not fit, in a menu (like Windows 11's overflow).
+    MouseArea {
+        id: overflowButton
+        objectName: "taskOverflow"
+        visible: lijst.overflowing
+        width: lijst.overflowSize
+        height: lijst.knopMaat
+        hoverEnabled: true
+        activeFocusOnTab: visible
+        readonly property int hidden: lijst.taskCount - lijst.shownCount
+        Accessible.role: Accessible.Button
+        Accessible.name: lijst.tr("Meer apps", "More apps") + " (" + hidden + ")"
+        Accessible.onPressAction: lijst.openOverflow()
+        Keys.onReturnPressed: lijst.openOverflow()
+        Keys.onEnterPressed: lijst.openOverflow()
+        Keys.onSpacePressed: lijst.openOverflow()
+        onClicked: lijst.openOverflow()
+        Rectangle {
+            anchors.fill: parent
+            radius: lijst.straal
+            color: overflowButton.pressed ? lijst.actiefVlak : overflowButton.containsMouse ? lijst.zweefKleur : "transparent"
+            border.width: overflowButton.activeFocus ? 2 : 0
+            border.color: lijst.focusKleur
+        }
+        Row {
+            anchors.centerIn: parent
+            spacing: 3
+            Repeater {
+                model: 3
+                Rectangle { width: 4; height: 4; radius: 2; color: lijst.tekstKleur }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------- a click (or the keyboard)
+    // Left click, Enter or Space: start a pinned app, bring an app to the front or minimize the one in front. Middle
+    // click: a new window. fromKeyboard: no mouse press came first, so look now which app is in front.
+    function useButton(knop, middle, fromKeyboard) {
+        if (fromKeyboard)
+            knop.activeOnPress = !knop.model.IsLauncher && inFront(knop)
+        appUsed()   // an open Start or other menu closes, like Windows
+        if (middle || knop.model.IsLauncher) {
+            taken.requestNewInstance(taken.makeModelIndex(knop.index))
+            const launcher = launcherNaam(knop.model.LauncherUrlWithoutIcon)
+            if (launcher.indexOf("applications:") === 0)
+                appOpened(launcher)   // Recently used in Start, even before its window shows
+        } else if (knop.activeOnPress) {
+            // The app you were working in: minimize it, like Windows (a second click brings it back).
+            lastActive = null
+            minimizeApp(knop)
+        } else {
+            raiseApp(knop)
         }
     }
 
@@ -570,8 +826,70 @@ Row {
         function onLayoutChanged() { lijst.refreshPreviewLater() }
     }
 
-    function openMenu(knop, index) {
-        const url = launcherNaam(knop.model.LauncherUrlWithoutIcon)
+    // ------------------------------------------------------------------------------------- finding a task again
+    // A menu can stay open for a long time, and the rows move meanwhile (an app to the left closes, an app is unpinned,
+    // a drag): a row number or a plain model index taken when the menu opened can then point at another app. So a menu
+    // remembers the task by what does not move, its launcher and its windows (taskKey), and looks it up again when an
+    // entry is chosen (buttonFor, indexOfWindow). Gone in the meantime: nothing happens.
+    function taskKey(knop) {
+        return { url: launcherNaam(knop.model.LauncherUrlWithoutIcon),
+                 ids: knop.model.IsLauncher ? [] : (knop.model.WinIdList || []).map(id => String(id)) }
+    }
+    function buttonFor(key) {
+        if (!key)
+            return null
+        for (let i = 0; i < knoppen.count; i++) {
+            const b = knoppen.itemAt(i)
+            if (b && key.ids.length > 0 && !b.model.IsLauncher
+                    && (b.model.WinIdList || []).some(id => key.ids.indexOf(String(id)) >= 0))
+                return b
+        }
+        if (key.ids.length > 0)
+            return null   // its windows are gone
+        for (let i = 0; i < knoppen.count; i++) {
+            const b = knoppen.itemAt(i)
+            if (b && key.url !== "" && launcherNaam(b.model.LauncherUrlWithoutIcon) === key.url)
+                return b
+        }
+        return null
+    }
+    // The model index of one window, by its id: a row of its own, or a child of a group.
+    function indexOfWindow(id) {
+        for (let i = 0; i < knoppen.count; i++) {
+            const b = knoppen.itemAt(i)
+            if (!b || b.model.IsLauncher)
+                continue
+            for (const w of windowsOf(b))
+                if (w.id === id)
+                    return windowIndex(b, w)
+        }
+        return null
+    }
+
+    // The buttons behind "more apps", as a menu; choosing one is a left click on it.
+    function openOverflow() {
+        const regels = []
+        for (let i = shownCount; i < knoppen.count; i++) {
+            const b = knoppen.itemAt(i)
+            if (b)
+                regels.push({ tekst: appName(b.model) + ((b.model.ChildCount || 0) > 1 ? " (" + b.model.ChildCount + ")" : ""),
+                              gevinkt: b.model.IsActive === true && !b.model.IsLauncher, vink: "radio",
+                              doe: "taak", key: taskKey(b) })
+        }
+        if (regels.length === 0)
+            return
+        menuVraag(regels, overflowButton.x, regel => {
+            const b = buttonFor(regel.key)
+            if (!b)
+                return
+            b.activeOnPress = false   // from this menu it always comes to the front (or starts)
+            useButton(b, false, false)
+        })
+    }
+
+    function openMenu(knop) {
+        const key = taskKey(knop)
+        const url = key.url
         const vast = lijst.launchers.indexOf(url) >= 0
         const desktopId = url.indexOf("applications:") === 0 ? url.substring(13) : ""
         const onStart = desktopId !== "" && lijst.startIds.indexOf(desktopId) >= 0
@@ -592,14 +910,22 @@ Row {
                           icoon: "window-close", doe: "sluit" })
         }
         lijst.menuVraag(regels.concat([{ scheiding: true }]).concat(acties), knop.x, regel => {
-            if (regel.doe === "nieuw")
-                taken.requestNewInstance(index)
-            else if (regel.doe === "vast" || regel.doe === "los")
+            if (regel.doe === "nieuw") {
+                const b = lijst.buttonFor(key)
+                if (b)
+                    taken.requestNewInstance(taken.makeModelIndex(b.index))
+            } else if (regel.doe === "vast" || regel.doe === "los") {
                 lijst.vastzetten(url, regel.doe === "vast")
-            else if (regel.doe === "startVast" || regel.doe === "startLos")
+            } else if (regel.doe === "startVast" || regel.doe === "startLos") {
                 lijst.pinToStart(desktopId, regel.doe === "startVast")
-            else if (regel.doe === "sluit")
-                taken.requestClose(index)
+            } else if (regel.doe === "sluit") {
+                // Exactly the windows the menu was opened for (a window that opened since stays).
+                for (const id of key.ids) {
+                    const index = lijst.indexOfWindow(id)
+                    if (index)
+                        taken.requestClose(index)
+                }
+            }
         })
     }
 }

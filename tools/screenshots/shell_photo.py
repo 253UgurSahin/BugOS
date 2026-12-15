@@ -18,6 +18,12 @@ Run it inside the BugOS image, so the KDE QML modules, icons and fonts are the r
 
 It writes <out>/desktop-<theme>.png (the whole screen with the start menu open), plus startmenu-<theme>.png and
 quickmenu-<theme>.png (each menu over its corner of the wallpaper).
+
+With --bar NAME it only photographs the taskbar: <out>/bar-NAME-<theme>.png, the edge of the screen with the bar over
+the wallpaper, for the choices of Settings > Taskbar given with --taskbar (the JSON of ~/.config/bugos/taakbalkstijl,
+e.g. '{"stijl": "zwevend"}'). With auto-hide the bar is first left alone until it slid away (bar-NAME-hidden-...),
+then the pointer touches the edge of the screen and it comes back (bar-NAME-<theme>.png). --open adds apps that are
+open but not in front (a grey dot), --true-black the OLED palette.
 """
 
 from __future__ import annotations
@@ -45,6 +51,10 @@ ap.add_argument("--app", type=Path, help="screenshot of the app window's content
 ap.add_argument("--title", default="BugOS Store")
 ap.add_argument("--running", default="bugos-store.desktop",
                 help="the app whose window is open (and in front), as its .desktop name; it shows as open on the taskbar")
+ap.add_argument("--open", default="", help="more open apps (not in front), as .desktop names, comma separated")
+ap.add_argument("--bar", default="", help="only photograph the taskbar, saved as bar-<BAR>-<theme>.png")
+ap.add_argument("--taskbar", default="{}", help="the taskbar choices (JSON, as ~/.config/bugos/taakbalkstijl)")
+ap.add_argument("--true-black", action="store_true", help="the true black (OLED) palette, with --bar and dark")
 args = ap.parse_args()
 DARK = args.theme == "dark"
 
@@ -59,6 +69,7 @@ for f in (REPO / "tools/screenshots/demo").iterdir():
 cfg = HOME / ".config"
 (cfg / "bugos").mkdir(parents=True)
 (cfg / "bugos/browser").write_text("org.mozilla.firefox\n")
+(cfg / "bugos/taakbalkstijl").write_text(args.taskbar)
 (cfg / "bugos/taakbalk").write_text(json.dumps([
     "applications:bugos-files.desktop", "applications:org.mozilla.firefox.desktop",
     "applications:bugos-store.desktop", "applications:bugos-settings.desktop",
@@ -136,7 +147,10 @@ def task_list_stand_in() -> Path:
                 key, _, value = line.partition("=")
                 entry.setdefault(key.strip(), value.strip())
             apps.setdefault(f"applications:{f.name}", {"name": entry.get("Name", ""), "icon": entry.get("Icon", "")})
-    (module / "qmldir").write_text("module org.kde.taskmanager\nTasksModel 1.0 TasksModel.qml\n")
+    (module / "qmldir").write_text("module org.kde.taskmanager\nTasksModel 1.0 TasksModel.qml\n"
+                                   "VirtualDesktopInfo 1.0 VirtualDesktopInfo.qml\nActivityInfo 1.0 ActivityInfo.qml\n")
+    (module / "VirtualDesktopInfo.qml").write_text("import QtQuick\nQtObject { property var currentDesktop: 'desktop-1' }\n")
+    (module / "ActivityInfo.qml").write_text("import QtQuick\nQtObject { property string currentActivity: 'activity-1' }\n")
     (module / "TasksModel.qml").write_text("""import QtQuick
 
 ListModel {
@@ -149,16 +163,21 @@ ListModel {
     property bool filterByVirtualDesktop
     property bool filterByScreen
     property bool filterByActivity
+    property var virtualDesktop
+    property string activity
     property var launcherList: []
     readonly property var apps: __APPS__
     readonly property string running: __RUNNING__
+    readonly property var others: __OPEN__
     function fill() {
         clear()
+        if (objectName !== "takenModel")
+            return   // the model of every window and the one for smart hiding: no windows here
         for (const url of launcherList) {
             const app = apps[url] || { name: "", icon: "" }
-            const open = url === running
-            append({ display: app.name, decoration: app.icon, IsLauncher: !open, IsActive: open,
-                     LauncherUrlWithoutIcon: url, ChildCount: open ? 1 : 0 })
+            const open = url === running || others.indexOf(url) >= 0
+            append({ display: app.name, decoration: app.icon, IsLauncher: !open, IsActive: url === running,
+                     LauncherUrlWithoutIcon: url, ChildCount: open ? 1 : 0, AppName: app.name })
         }
     }
     onLauncherListChanged: fill()
@@ -169,7 +188,21 @@ ListModel {
     function requestToggleMinimized(i) {}
     function requestClose(i) {}
 }
-""".replace("__APPS__", json.dumps(apps)).replace("__RUNNING__", json.dumps(f"applications:{args.running}")))
+""".replace("__APPS__", json.dumps(apps)).replace("__RUNNING__", json.dumps(f"applications:{args.running}"))
+       .replace("__OPEN__", json.dumps([f"applications:{a}" for a in args.open.split(",") if a])))
+    # Kirigami's icon, for the task list, when the KDE QML modules are not here (outside the BugOS image): the same
+    # icons through image://icon.
+    from PySide6.QtCore import QLibraryInfo  # noqa: PLC0415
+    qml_dirs = [Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.QmlImportsPath)), Path("/usr/lib64/qt6/qml"),
+                Path("/usr/lib/x86_64-linux-gnu/qt6/qml")]
+    if not any((d / "org/kde/kirigami").is_dir() for d in qml_dirs):
+        kirigami = folder / "org/kde/kirigami"
+        kirigami.mkdir(parents=True)
+        (kirigami / "qmldir").write_text("module org.kde.kirigami\nIcon 2.0 Icon.qml\n")
+        (kirigami / "Icon.qml").write_text(
+            "import QtQuick\nItem { id: icon; property var source; property bool roundToIconSize\n"
+            "  Image { anchors.fill: parent; sourceSize.width: width * 2; sourceSize.height: height * 2;"
+            " source: icon.source ? 'image://icon/' + icon.source : '' } }\n")
     return folder
 SNEL = {"wifi": True, "wifi_naam": "Home", "internet": "wifi", "bluetooth": True, "spel": False, "donker": DARK,
         "nachtlicht": False, "volume": 60, "stil": False, "niet_storen": False, "helderheid": 80, "batterij": 86,
@@ -244,6 +277,16 @@ class Shell(QObject):
     def bureaubladTonen(self, _show):
         pass
 
+    @Slot()
+    def bureaubladKlaar(self):  # noqa: N802
+        pass
+
+
+class ScreenChoice(QObject):
+    """Stand-in for 'schermkeuze' (Win+P): never asked here."""
+    tonen = Signal()
+    verbergen = Signal()
+
 
 class Notifications(QObject):
     lijstVeranderd = Signal()
@@ -284,8 +327,12 @@ class Settings(QObject):
     def bewaar(self, *_a):
         return True
 
-    @Slot(bool, result=str)
-    def achtergrondBeeld(self, dark):
+    @Slot(str, result=bool)
+    def appBestaat(self, _launcher):  # noqa: N802
+        return True
+
+    @Slot(bool, bool, result=str)
+    def achtergrondBeeld(self, dark, _black=False):
         return str(SYS / "usr/share/wallpapers/bugos/contents" / ("images_dark" if dark else "images") / "3840x2160.jpg")
 
 
@@ -325,7 +372,8 @@ def scheme(name: str) -> dict[str, dict[str, QColor]]:
     return out
 
 
-COLOURS = scheme("BugOSDark" if DARK else "BugOSLight")
+COLOURS = scheme("BugOSBlack" if DARK and args.true_black and (SYS / "usr/share/color-schemes/BugOSBlack.colors").exists()
+                 else "BugOSDark" if DARK else "BugOSLight")
 ICON_DIRS = [SYS / "usr/share/icons/BugOS", Path("/usr/share/icons") / ("breeze-dark" if DARK else "breeze")]
 
 
@@ -349,13 +397,18 @@ class IconProvider(QQuickImageProvider):
     def requestPixmap(self, name, _size, wanted):
         side = max(16, wanted.width(), wanted.height())
         # 'name?wit': the same icon in white (on a red button that is on, in the quick menu), like bugos-shell.
+        # 'name?kleur=RRGGBB': the line colour the shell asks for (its text colour: the tray icons, the start menu).
         white = name.endswith("?wit")
         name = name.removesuffix("?wit")
+        line = ""
+        match = re.fullmatch(r"(.*)\?kleur=([0-9A-Fa-f]{6})", name)
+        if match:
+            name, line = match.group(1), "#" + match.group(2)
         svg = icon_svg(name)
         if svg is not None:
             text = svg.read_text(encoding="utf-8")
             if "ColorScheme-" in text:
-                fg = "#FFFFFF" if white else COLOURS["Colors:Window"]["ForegroundNormal"].name()
+                fg = "#FFFFFF" if white else line or COLOURS["Colors:Window"]["ForegroundNormal"].name()
                 for cls, colour in (("Text", fg), ("ButtonText", fg), ("ViewText", fg),
                                     ("Background", COLOURS["Colors:Window"]["BackgroundNormal"].name()),
                                     ("ViewBackground", COLOURS["Colors:View"]["BackgroundNormal"].name())):
@@ -391,7 +444,7 @@ engine = QQmlApplicationEngine()
 engine.addImportPath(str(task_list_stand_in()))
 engine.addImageProvider("icon", IconProvider())
 parts = {"opdracht": Command(), "schil": Shell(), "meldingen": Notifications(), "instellingen": Settings(),
-         "systeemvak": Tray(), "osd": Osd()}
+         "systeemvak": Tray(), "osd": Osd(), "schermkeuze": ScreenChoice()}
 for name, obj in parts.items():
     engine.rootContext().setContextProperty(name, obj)
 warnings: list[str] = []
@@ -400,6 +453,7 @@ engine.load(QUrl.fromLocalFile(str(SHELL / "Shell.qml")))
 if not engine.rootObjects():
     sys.exit("Shell.qml did not load: " + "\n".join(warnings[:5]))
 root = engine.rootObjects()[0]
+
 
 
 def wait(ms: int) -> None:
@@ -419,6 +473,56 @@ def grab(w) -> QImage:
     return img
 
 
+def bar_photo() -> None:
+    """Only the taskbar, over the bottom (or top) of the wallpaper: --bar NAME."""
+    from PySide6.QtCore import QEvent, QPointF  # noqa: PLC0415
+    from PySide6.QtGui import QMouseEvent  # noqa: PLC0415
+    wait(300)
+    for w in warnings:
+        print("QML:", w)
+    wallpaper = next(w for w in app.topLevelWindows() if w.isVisible() and w.width() == W and w.height() == H
+                     and w.objectName() not in ("vangnet",))
+    panel = window("paneel")
+    top = root.property("paneelBoven")
+    strip = 150
+    # Where layer-shell would put it (offscreen it stays at 0,0, under the pointer, and would never hide).
+    panel.setPosition(0, 0 if top else H - panel.height())
+    # The pointer is somewhere else on the screen, not on the bar.
+    QGuiApplication.sendEvent(panel, QEvent(QEvent.Type.Leave))
+
+    def save(name: str) -> None:
+        desk, bar = grab(wallpaper), grab(panel)
+        img = QImage(W * SCALE, strip * SCALE, QImage.Format.Format_ARGB32_Premultiplied)
+        img.setDevicePixelRatio(SCALE)
+        p = QPainter(img)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        y0 = 0 if top else H - strip
+        p.drawImage(QRectF(0, 0, W, strip), desk, QRectF(0, y0 * SCALE, W * SCALE, strip * SCALE))
+        ph = bar.height() / SCALE
+        p.drawImage(QRectF(0, 0 if top else strip - ph, W, ph), bar)
+        p.end()
+        img.save(str(args.out / f"{name}-{args.theme}{'-black' if args.true_black else ''}.png"))
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    wait(1500)
+    if root.property("paneelVerbergt"):
+        # Left alone, the bar slid away; the pointer touching the edge of the screen brings it back.
+        save(f"bar-{args.bar}-hidden")
+        edge = QPointF(W / 2, 0.5 if top else panel.height() - 0.5)
+        for kind in (QEvent.Type.Enter, QEvent.Type.MouseMove):
+            ev = QMouseEvent(kind, edge, edge, panel.mapToGlobal(edge), Qt.MouseButton.NoButton,
+                             Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)
+            QGuiApplication.sendEvent(panel, ev)
+        wait(600)
+    save(f"bar-{args.bar}")
+    print("Saved in", args.out, f"(taskbar window {panel.height()} px high)")
+
+
+if args.bar:
+    bar_photo()
+    sys.exit(0)
+
+
 wait(1500)
 for w in warnings:
     print("QML:", w)
@@ -432,6 +536,7 @@ def show(what: str) -> None:
 show("start")
 wait(1500)
 start = grab(window("startVenster"))
+bar_start = grab(panel)   # the bar with Start open: Start on its plate, as in the design
 show("snel")
 wait(1200)
 quick = grab(window("snelVenster"))
@@ -468,7 +573,7 @@ if args.app:
     preview.window(p, theme, x, y, cw, chh, title=args.title)
     p.drawImage(QRectF(x, y, cw, chh), shot)
 p.drawImage(QRectF(8, H - ph - 8 - sh, sw, sh), start)
-p.drawImage(QRectF(0, H - ph, W, ph), bar)
+p.drawImage(QRectF(0, H - ph, W, ph), bar_start)
 p.end()
 img.save(str(args.out / f"desktop-{args.theme}.png"))
 

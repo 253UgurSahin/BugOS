@@ -25,7 +25,7 @@ LaagVenster {
     // Takes the mouse (unlike the tooltip), never the focus.
     flags: Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
     openAnimation: true
-    openOrigin: Item.Bottom
+    openOrigin: r && r.paneelBoven ? Item.Top : Item.Bottom
 
     // Timing (Windows 11): wait a little before the first preview; leaving the button and the card for a moment
     // closes it.
@@ -86,7 +86,7 @@ LaagVenster {
     function show(what) {
         const before = shown
         // A layer surface stays on the screen it was made on: to move to another screen, hide first.
-        if (before !== null && what !== null && before.screen !== what.screen)
+        if (before !== null && what !== null && !(before.screen && what.screen && before.screen.name === what.screen.name))
             shown = null
         if (what !== null) {
             // Screen, cards, size and place first: the first frame is already in the right spot.
@@ -182,15 +182,17 @@ LaagVenster {
     height: cardHeight + 2 * pad
     visible: shown !== null && r !== undefined && r.open === ""
 
-    // Above the taskbar, in the middle of the button, never off the screen (as the tooltip).
+    // Above the taskbar (below a bar at the top), in the middle of the button, never off the screen (as the tooltip).
     function place(what) {
         const d = what || shown
         if (!d || !r)
             return
         const sw = screen ? screen.width : 1280
         const sh = screen ? screen.height : 800
+        // The bar and its margin (a floating bar keeps off the edge): above it, or below a bar at the top.
+        const room = typeof r.paneelRuimte === "number" ? r.paneelRuimte : r.paneelHoogte
         schil.plaats(preview, Math.round(Math.max(8, Math.min(d.x - width / 2, sw - width - 8))),
-                     Math.round(sh - r.paneelHoogte - height - 8))
+                     Math.round(r.paneelBoven === true ? room + 8 : sh - room - height - 8))
     }
     onWidthChanged: place()
     onHeightChanged: place()

@@ -624,7 +624,8 @@ function taakbalkruimte() {
 }
 // Verhouding zoals Windows 11: een taakbalk van ~48 px, de BugOS-klok (klein, tijd en datum even groot onder
 // elkaar) in plaats van die van KDE, en geen groot "bureaublad tonen"-icoon (Windows+D werkt gewoon).
-// Style (step 6): floating is the default. gekozen = true when you chose a style yourself in Settings > Taskbar
+// Style (step 6): a fixed bar across the whole width is the default (chosen by the owner in December 2026: floating
+// and the dock are options in Settings > Taskbar). gekozen = true when you chose a style yourself there
 // (bugos-panel taakbalk zet stijl ...): then the style stays as you set it.
 function verhouding(gekozen) {
     vervang("org.kde.plasma.digitalclock", "org.bugos.clock", "");
@@ -634,7 +635,7 @@ function verhouding(gekozen) {
         for (var j = 0; j < ws.length; j++) if (ws[j].type == "org.bugos.startmenu" || ws[j].type == "org.bugos.quickmenu") taakbalk = true;
         if (!taakbalk) continue;
         if (!gekozen) {
-            p.floating = true;
+            p.floating = false;
             p.lengthMode = "fill";
         }
         p.height = 2 * Math.floor(gridUnit * 2.7 / 2);
@@ -855,7 +856,8 @@ standaard:*)
     # snelmenu zoekt.
     MARKER0="$BUGOS_CONFIG/paneel-hernoemd-1"
     # Stap 4: de verhouding van Windows 11 (strakke taakbalk, kleine klok), ook voor wie al een taakbalk had.
-    MARKER4="$BUGOS_CONFIG/paneel-verhouding-1"
+    # (-2: again for everyone who never chose a style, now that the default is a fixed bar instead of a floating one.)
+    MARKER4="$BUGOS_CONFIG/paneel-verhouding-2"
     # Stap 5: het rechtermuismenu van het bureaublad zonder KDE-regels (zichtbaar na de volgende keer inloggen).
     MARKER5="$BUGOS_CONFIG/paneel-bureaubladmenu-1"
     # Stap 6: de KDE-onderdelen in het systeemvak die het snelmenu vervangt echt uitzetten (niet alleen verbergen),

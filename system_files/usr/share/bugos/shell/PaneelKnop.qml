@@ -12,6 +12,7 @@ Item {
     property color vol: Qt.rgba(0, 0, 0, 0.08)      // ingedrukt of open
     property real maat: 40
     property real breedte: maat
+    property real straal: 11                        // the design's 11 px; the narrow tray buttons ask 8
     property string uitleg: ""
     signal geklikt()
     signal aanwijzen(bool aan)      // de muis komt op de knop (true) of gaat eraf / drukt (false)
@@ -32,7 +33,7 @@ Item {
     Rectangle {
         id: vlak
         anchors.fill: parent
-        radius: 6
+        radius: knop.straal
         color: knop.actief || muis.pressed ? knop.vol : (muis.containsMouse ? knop.zweef : "transparent")
         border.width: knop.activeFocus ? 2 : 0
         border.color: knop.o ? knop.o.accent : "red"

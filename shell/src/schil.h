@@ -15,6 +15,7 @@
 #include <QDBusContext>
 #include <QElapsedTimer>
 #include <QObject>
+#include <QVariantList>
 #include <QVariantMap>
 
 class Instellingen;
@@ -53,13 +54,26 @@ public:
     //   uitleg      de uitleg bij een knop die je aanwijst (tooltip), op een plek die plaats() zet, zonder toetsenbord
     //   preview     window previews above a taskbar button, at the place plaats() sets: takes the mouse, not the keyboard
     // Zonder layer-shell (een test, of X11) doet dit niets: dan zijn het gewone vensters.
+    // With a taskbar at the top (Settings > Taskbar > Place), soort ends in "-boven" for the bar itself and for the
+    // menus that hang from it (paneel-boven, links-boven, rechts-boven, midden-boven).
     Q_INVOKABLE bool laag(QWindow *venster, const QString &soort, int marge = 0);
+    // The room the taskbar reserves at its edge (the layer's exclusive zone): the bar's height, plus its margin when
+    // it floats, 0 when it hides by itself (windows may then go under it).
+    Q_INVOKABLE bool ruimte(QWindow *venster, int zone);
+    // Where a window takes the mouse (its input region): a list of Qt.rect in window coordinates; an empty list is
+    // the whole window. A floating bar or a dock only takes clicks on itself, a hidden bar only on its thin edge.
+    Q_INVOKABLE void invoer(QWindow *venster, const QVariantList &vlakken);
+    // KWin's blur behind these rectangles (rounded with straal), for the glass taskbar. Only when bugos-shell was
+    // built with KF6 WindowSystem (BUGOS_BLUR); otherwise false and the bar is just translucent.
+    Q_INVOKABLE bool vervaag(QWindow *venster, bool aan, const QVariantList &vlakken, int straal);
     Q_INVOKABLE bool heeftLagen() const;
     // Een menu ('menu') op x, y zetten (vanaf linksboven van het scherm, binnen de ruimte naast de taakbalk). Kan elke
     // keer opnieuw, ook als het venster al bestaat.
     Q_INVOKABLE bool plaats(QWindow *venster, int x, int y);
     // Bureaublad tonen (Win+D): KWin zet alle vensters opzij, of terug.
     Q_INVOKABLE void bureaubladTonen(bool tonen);
+    // 'Show desktop' on the taskbar's menu: the opposite of what KWin shows now (asked from KWin, not remembered).
+    Q_INVOKABLE void bureaubladWissel();
     QString hoofdSchermNaam() const;
 
     // De Windows-toets (en Alt+F1): bij kglobalaccel (in KWin) aanmelden als de sneltoets van Plasma, 'plasmashell' /
@@ -70,6 +84,7 @@ public:
 
 private Q_SLOTS:
     void sneltoetsIngedrukt(const QString &onderdeel, const QString &actie, qlonglong tijd);
+    void kwinBureaublad(bool tonen);   // KWin's showingDesktopChanged
 
 public Q_SLOTS:
     Q_SCRIPTABLE void activateLauncherMenu();
@@ -93,6 +108,7 @@ private:
     bool m_isBureaublad = false;
     bool m_klaarGevraagd = false;   // de QML zei al 'klaar' voordat de naam van ons was
     bool m_ksplashGemeld = false;
+    bool m_bureaubladGetoond = false;   // show-desktop mode, as KWin last reported it (or this shell asked for it)
     QString m_laatsteAchtergrond;   // het portaal vraagt het per scherm: dezelfde foto kort na elkaar maar één keer
     QElapsedTimer m_achtergrondKlok;
 };

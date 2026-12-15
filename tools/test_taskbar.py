@@ -45,11 +45,11 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import (  # noqa: E402
-    Q_ARG, Property, QAbstractItemModel, QEnum, QEvent, QMetaObject, QModelIndex, QObject, QPointF, Qt, QUrl, Signal,
+    Q_ARG, Property, QAbstractItemModel, QEnum, QEvent, QMetaObject, QModelIndex, QObject, QPointF, QRect, QRectF, Qt, QUrl, Signal,
     Slot,
 )
-from PySide6.QtGui import QGuiApplication, QMouseEvent  # noqa: E402
-from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterType  # noqa: E402
+from PySide6.QtGui import QColor, QGuiApplication, QMouseEvent  # noqa: E402
+from PySide6.QtQml import QQmlApplicationEngine, QQmlExpression, qmlRegisterType  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SHELL = ROOT / "system_files" / "usr" / "share" / "bugos" / "shell"
@@ -91,7 +91,7 @@ class TasksModel(QAbstractItemModel):
              Qt.ItemDataRole.UserRole + 5: b"WinIdList", Qt.ItemDataRole.UserRole + 6: b"IsMinimized",
              Qt.ItemDataRole.UserRole + 7: b"IsGroupParent", Qt.ItemDataRole.UserRole + 8: b"AppName",
              Qt.ItemDataRole.UserRole + 9: b"StackingOrder", Qt.ItemDataRole.UserRole + 10: b"IsHidden",
-             Qt.ItemDataRole.UserRole + 11: b"IsKeepAbove"}
+             Qt.ItemDataRole.UserRole + 11: b"IsKeepAbove", Qt.ItemDataRole.UserRole + 12: b"Geometry"}
     launcherListChanged = Signal()
     last = None   # the model the QML made last (for the test)
     made: list = []   # every model the QML made, in order
@@ -109,6 +109,10 @@ class TasksModel(QAbstractItemModel):
         # focuses the next window). Off for the older checks, which only look at which request was made.
         self.live = False
         self._screen = self._activity = False
+        # The desktop and activity to filter on (libtaskmanager: filtering only happens when these are set).
+        self._desktop = None
+        self._activity_id = ""
+        self._parked: list[dict] = []   # windows on another desktop, left out while the filter is on
         self.all_windows: TasksModel | None = None
         TasksModel.last = self
         TasksModel.made.append(self)
@@ -121,6 +125,40 @@ class TasksModel(QAbstractItemModel):
     filterByVirtualDesktop = Property(bool, lambda s: s._filter, lambda s, v: setattr(s, "_filter", v))
     filterByScreen = Property(bool, lambda s: s._screen, lambda s, v: setattr(s, "_screen", v))
     filterByActivity = Property(bool, lambda s: s._activity, lambda s, v: setattr(s, "_activity", v))
+
+    def _set_desktop(self, value):
+        self._desktop = value
+        self._refilter()
+
+    def _set_activity_id(self, value):
+        self._activity_id = str(value or "")
+
+    virtualDesktop = Property("QVariant", lambda s: s._desktop, _set_desktop)
+    activity = Property(str, lambda s: s._activity_id, _set_activity_id)
+
+    def _shows(self, row: dict) -> bool:
+        """Like TaskFilterProxyModel::filterAcceptsRow: a window on another desktop is left out, but only when
+        filterByVirtualDesktop is on AND a desktop is set (filterByVirtualDesktop alone filters nothing)."""
+        if not self._filter or self._desktop in (None, ""):
+            return True
+        return row.get("Desktop", self._desktop) == self._desktop
+
+    def _refilter(self) -> None:
+        every = self.rows + self._parked
+        if not any("Desktop" in r for r in every):
+            return
+        self.beginResetModel()
+        self.rows = [r for r in every if self._shows(r)]
+        self._parked = [r for r in every if not self._shows(r)]
+        self.endResetModel()
+
+    def append_on_desktop(self, window: dict, desktop: str) -> None:
+        """A window on a given virtual desktop: a row if this model shows that desktop, else parked."""
+        window["Desktop"] = desktop
+        if self._shows(window):
+            self.append_window(window)
+        else:
+            self._parked.append(window)
 
     def _get_launchers(self):
         return self._launchers
@@ -185,6 +223,14 @@ class TasksModel(QAbstractItemModel):
                 r.update({k: v for k, v in window.items() if k != "children"})
                 self.dataChanged.emit(self.index(i, 0), self.index(i, 0))
                 return window["WinIdList"][0]
+            if self._group == 0:
+                # GroupDisabled (Settings > Taskbar > Windows of one app: Separate): every window a row of its own,
+                # next to the other windows of its app.
+                last = max(j for j, x in enumerate(self.rows) if x["LauncherUrlWithoutIcon"] == url)
+                self.beginInsertRows(QModelIndex(), last + 1, last + 1)
+                self.rows.insert(last + 1, window)
+                self.endInsertRows()
+                return window["WinIdList"][0]
             # A second window of a running app: the row becomes a group with the windows as its children.
             parent = self.index(i, 0)
             if not r["children"]:
@@ -207,6 +253,19 @@ class TasksModel(QAbstractItemModel):
         self.rows.append(window)
         self.endInsertRows()
         return window["WinIdList"][0]
+
+    def set_geometry(self, title, rect) -> None:
+        """Where KWin has a window (the Geometry role, in screen coordinates)."""
+        for i, r in enumerate(self.rows):
+            if r["display"] == title:
+                r["Geometry"] = rect
+                self.dataChanged.emit(self.index(i, 0), self.index(i, 0))
+
+    def remove_row(self, row: int) -> None:
+        """A task goes away (its last window closed, an unpinned app's button): the rows after it move up one."""
+        self.beginRemoveRows(QModelIndex(), row, row)
+        self.rows.pop(row)
+        self.endRemoveRows()
 
     def append_window(self, window: dict) -> None:
         """A window as its own row, at the end (GroupDisabled, no launchers: the model of every window)."""
@@ -491,6 +550,38 @@ class ScreencastingRequest(QObject):
     nodeId = Property(int, lambda s: 40 + len(s._uuid) if s._uuid else 0, notify=nodeIdChanged)
 
 
+class VirtualDesktopInfo(QObject):
+    """Stand-in for libtaskmanager's VirtualDesktopInfo: the current virtual desktop (an id, as in KWin)."""
+
+    currentDesktopChanged = Signal()
+    made: list = []
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._current = "desktop-1"
+        VirtualDesktopInfo.made.append(self)
+
+    def set_current(self, value: str) -> None:
+        self._current = value
+        self.currentDesktopChanged.emit()
+
+    currentDesktop = Property("QVariant", lambda s: s._current, notify=currentDesktopChanged)
+
+
+class ActivityInfo(QObject):
+    """Stand-in for libtaskmanager's ActivityInfo: the current activity (a uuid)."""
+
+    currentActivityChanged = Signal()
+    made: list = []
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._current = "activity-1"
+        ActivityInfo.made.append(self)
+
+    currentActivity = Property(str, lambda s: s._current, notify=currentActivityChanged)
+
+
 class FakeShell(QObject):
     """The part of bugos-shell's 'schil' object that layer windows use (LaagVenster.qml, WindowPreview.qml)."""
 
@@ -535,6 +626,8 @@ pipewire_stand_in = Path(tempfile.mkdtemp(prefix="bugos-pipewire-"))
 app = QGuiApplication(sys.argv)
 qmlRegisterType(TasksModel, "org.kde.taskmanager", 0, 1, "TasksModel")
 qmlRegisterType(ScreencastingRequest, "org.kde.taskmanager", 0, 1, "ScreencastingRequest")
+qmlRegisterType(VirtualDesktopInfo, "org.kde.taskmanager", 0, 1, "VirtualDesktopInfo")
+qmlRegisterType(ActivityInfo, "org.kde.taskmanager", 0, 1, "ActivityInfo")
 fake_shell = FakeShell()
 engine = QQmlApplicationEngine()
 engine.addImportPath(str(stand_ins))
@@ -1327,11 +1420,237 @@ for focus in ("Google Chrome", "Picture in picture"):
 check(not [w for w in warnings3 if "image://" not in w and "LiveThumbnail.qml" not in w],
       f"no QML warnings while bringing apps to the front ({warnings3[:3]})")
 
+# ------------------------------------------------------------------------------------- Settings > Taskbar
+# "Windows of one app: Separate" (a button per window) and "Names next to apps: With name" (the window title next to
+# the icon), as Paneel.qml passes them. The Steam and Chrome clicks must work the same with a button per window, and
+# dragging must follow the real widths of the buttons.
+engine4 = QQmlApplicationEngine()
+engine4.addImportPath(str(stand_ins))
+engine4.rootContext().setContextProperty("schil", fake_shell)
+warnings4: list[str] = []
+engine4.warnings.connect(lambda ws: warnings4.extend(w.toString() for w in ws))
+QML4 = QML.replace("width: 600; height: 56", "width: 1400; height: 56").replace(
+    "        knopMaat: 40\n", "        knopMaat: 40\n        groeperen: false\n        namen: true\n")
+assert QML4 != QML and "groeperen: false" in QML4
+engine4.loadData(QML4.encode(), QUrl.fromLocalFile(str(SHELL / "test-taskbar-options.qml")))
+win = engine4.rootObjects()[0]
+task_list = win.findChild(QQuickItem, "taskList")
+model = models()
+model.live = True
+wait(200)
+check(prop(model, "groupMode") == 0, f"Separate: the task list asks for no groups (GroupDisabled) ({prop(model, 'groupMode')})")
+model.add_window("steam", STEAM, title="Steam", active=True)
+model.add_window("steam", STEAM, title="Friends List", active=True)
+model.activate("Steam")
+model.add_window("chrome", CHROME, title="Google Chrome", active=True)
+wait(200)
+check(model.names()[-3:] == ["Steam", "Friends List", "Google Chrome"],
+      f"Separate: Steam's two windows are two buttons, next to each other ({model.names()})")
+widths = {model.names()[b.property("index")]: b.width() for b in buttons()}
+name_texts = [t.property("text") for b in buttons() for t in b.childItems()
+              if t.objectName() == "taskName" and t.property("visible")]
+_plain, _most = prop(task_list, "knopBreedte"), prop(task_list, "maxNameWidth")
+check(widths["files"] == _plain and _plain < widths["Steam"] <= _most and widths["Friends List"] > widths["Steam"]
+      and sorted(name_texts) == ["Friends List", "Google Chrome", "Steam"],
+      f"With name: an open window's button shows its title (at most {_most} px); a pinned app that is not open stays an "
+      f"icon ({widths}, {name_texts})")
+model.calls.clear()
+click_app("Friends List")
+check(model.calls == ["activate:Friends List"] and model.front() == "Friends List",
+      f"Separate: Chrome in front, click Steam's Friends List: that window comes to the front ({state()})")
+model.calls.clear()
+click_app("Friends List")
+check(model.calls == ["minimize:Friends List"] and model.minimized() == ["Friends List"],
+      f"Separate: click it again: only that window minimizes ({state()})")
+model.calls.clear()
+click_app("Steam")
+check(model.calls == ["activate:Steam"] and model.front() == "Steam",
+      f"Separate: click Steam's main window: it comes to the front ({state()})")
+# Drag the last (wide) button left past the middle of the one before it: they swap; the order follows real widths.
+names_before = model.names()
+last = len(buttons()) - 1
+before_w = buttons()[last - 1].width()
+drag(last, -(before_w / 2 + 6))
+check(model.names() == names_before[:-2] + [names_before[-1], names_before[-2]],
+      f"With name: dragging a wide button past the middle of its neighbour swaps them ({model.names()})")
+names_before = model.names()
+drag(last - 1, -(buttons()[last - 2].width() / 2 - 12))
+check(model.names() == names_before, f"and not yet before the middle ({model.names()})")
+model.calls.clear()
+
+# Smart hiding: a window that shows on this desktop and covers the bar.
+dodge = next(m for m in reversed(TasksModel.made) if m.objectName() == "dodgeWindows")
+dodge.append_window(dodge._window("Editor", "applications:editor.desktop"))
+dodge.set_geometry("Editor", QRect(100, 100, 800, 500))
+task_list.setProperty("dodgeRects", [QRectF(0, 1032, 1920, 48)])
+task_list.setProperty("dodgeActive", True)
+wait(50)
+check(task_list.property("windowOverlaps") is False, "Smart hiding: a window well above the bar does not cover it")
+dodge.set_geometry("Editor", QRect(100, 100, 800, 1000))
+wait(50)
+check(task_list.property("windowOverlaps") is True, "Smart hiding: a window that reaches into the bar covers it")
+dodge._set_minimized(dodge.rows[-1], True)
+dodge.dataChanged.emit(dodge.index(len(dodge.rows) - 1), dodge.index(len(dodge.rows) - 1))
+wait(50)
+check(task_list.property("windowOverlaps") is False, "Smart hiding: a minimized window does not count")
+# A window on another virtual desktop must not keep the bar hidden. libtaskmanager only filters when the model is told
+# which desktop and activity are current (filterByVirtualDesktop alone does nothing), as Plasma's task manager does.
+desktops = VirtualDesktopInfo.made[-1]
+taken_now = next(m for m in reversed(TasksModel.made) if m.objectName() == "takenModel")
+check(dodge.property("virtualDesktop") == "desktop-1" and dodge.property("activity") == "activity-1"
+      and taken_now.property("virtualDesktop") == "desktop-1" and taken_now.property("activity") == "activity-1"
+      and dodge.property("filterByVirtualDesktop") and taken_now.property("filterByActivity"),
+      f"Smart hiding and the buttons follow the current desktop and activity "
+      f"({dodge.property('virtualDesktop')}, {dodge.property('activity')}, {taken_now.property('virtualDesktop')})")
+_player = dodge._window("Player", "applications:player.desktop")
+_player["Geometry"] = QRect(0, 0, 1920, 1080)   # maximised, over the bar
+dodge.append_on_desktop(_player, "desktop-2")
+wait(50)
+check(task_list.property("windowOverlaps") is False,
+      "Smart hiding: a maximised window on another desktop does not keep the bar hidden on this one")
+desktops.set_current("desktop-2")
+wait(50)
+check(dodge.property("virtualDesktop") == "desktop-2" and task_list.property("windowOverlaps") is True,
+      f"Smart hiding: switch to that desktop and the window there covers the bar ({dodge.property('virtualDesktop')})")
+desktops.set_current("desktop-1")
+wait(50)
+check(task_list.property("windowOverlaps") is False, "Smart hiding: and back on the empty desktop it does not")
+task_list.setProperty("dodgeActive", False)
+check(not [w for w in warnings4 if "image://" not in w and "LiveThumbnail.qml" not in w],
+      f"no QML warnings with names and a button per window ({warnings4[:3]})")
+
+# ------------------------------------------------------------------------------------- the design, a stale menu,
+# the keyboard and too many apps (a scene of its own, at the size of a normal 56 px bar: buttons 46 x 50)
+engine5 = QQmlApplicationEngine()
+engine5.addImportPath(str(stand_ins))
+engine5.rootContext().setContextProperty("schil", fake_shell)
+warnings5: list[str] = []
+engine5.warnings.connect(lambda ws: warnings5.extend(w.toString() for w in ws))
+QML5 = QML.replace("width: 600; height: 56", "width: 1400; height: 64").replace(
+    "        knopMaat: 40\n", "        knopMaat: 50\n        actiefKleur: \"#FF6B78\"\n        openKleur: \"#A3A8B4\"\n")
+assert QML5 != QML and "knopMaat: 50" in QML5
+engine5.loadData(QML5.encode(), QUrl.fromLocalFile(str(SHELL / "test-taskbar-design.qml")))
+win = engine5.rootObjects()[0]
+task_list = win.findChild(QQuickItem, "taskList")
+model = models()
+model.live = True
+wait(200)
+model.add_window("files", "applications:files.desktop", title="Documents")
+model.add_window("editor", "applications:editor.desktop", title="notes.txt")
+model.add_window("mail", "applications:mail.desktop", title="Inbox", active=True)
+model.add_window("player", "applications:player.desktop", title="Song")
+wait(100)
+# ["files"(Documents), "browser", "store", "settings", "notes.txt", "Inbox", "Song"]
+
+
+def kids(button, name):
+    return [c for c in walk(button) if c.objectName() == name]
+
+
+_b = {model.names()[b.property("index")]: b for b in buttons()}
+_active, _open, _pinned = _b["Inbox"], _b["notes.txt"], _b["store"]
+_ind = lambda b: kids(b, "taskIndicator")[0]  # noqa: E731
+_slot = lambda b: kids(b, "taskIconSlot")[0]  # noqa: E731
+check(_active.width() == 46 and _active.height() == 50 and kids(_active, "taskPlate")[0].property("radius") == 11
+      and _slot(_active).width() == 34,
+      f"design: an app button is 46 x 50 with radius 11, the icon's place 34 px ({_active.width()} x {_active.height()})")
+check(_ind(_active).isVisible() and _ind(_active).width() == 16 and _ind(_active).height() == 3
+      and QColor(_ind(_active).property("color")) == QColor("#FF6B78")
+      and _ind(_active).y() == _slot(_active).y() + 34 + 4,
+      "design: the app in front has a 16 x 3 pill in the accent, 4 px under its icon")
+check(_ind(_open).isVisible() and _ind(_open).width() == 5 and QColor(_ind(_open).property("color")) == QColor("#A3A8B4")
+      and not _ind(_pinned).isVisible(),
+      "design: an open app a 5 px grey dot, a pinned app that is not open nothing")
+check(QColor(kids(_active, "taskPlate")[0].property("color")) == QColor(prop(task_list, "actiefVlak"))
+      and QColor(kids(_open, "taskPlate")[0].property("color")).alpha() == 0,
+      "design: only the app in front has the soft plate")
+
+# A stale menu: the right-click menu of 'Song' stays open while 'notes.txt' (to its left) closes. Close window must
+# close Song, not the app that moved into its old row, and New window must start the right app.
+model.calls.clear()
+_m0 = len(prop(win, "menus"))
+click(row_of("Song"), Qt.MouseButton.RightButton)
+check(len(prop(win, "menus")) == _m0 + 1, "the menu of Song is open")
+model.remove_row(row_of("notes.txt"))
+wait(50)
+QMetaObject.invokeMethod(win, "choose", Q_ARG("QVariant", _m0), Q_ARG("QVariant", "sluit"))
+QMetaObject.invokeMethod(win, "choose", Q_ARG("QVariant", _m0), Q_ARG("QVariant", "nieuw"))
+check(model.calls == ["close:Song", "new:Song"],
+      f"a row to the left went away while the menu was open: Close window and New window still go to Song "
+      f"({model.calls})")
+model.calls.clear()
+click(row_of("Inbox"), Qt.MouseButton.RightButton)
+model.remove_row(row_of("Inbox"))
+wait(50)
+QMetaObject.invokeMethod(win, "choose", Q_ARG("QVariant", _m0 + 1), Q_ARG("QVariant", "sluit"))
+check(model.calls == [], f"the app of an open menu closed meanwhile: choosing Close does nothing ({model.calls})")
+
+# The keyboard: Tab reaches the apps; Enter is a click, the Menu key opens the menu.
+model.calls.clear()
+win.requestActivate()
+wait(50)
+_target = buttons()[row_of("Song")]
+_target.forceActiveFocus()
+wait(20)
+check(_target.hasActiveFocus() and _target.property("activeFocusOnTab") is True
+      and QQmlExpression(engine5.contextForObject(kids(_target, "taskPlate")[0]), kids(_target, "taskPlate")[0],
+                         "border.width").evaluate()[0] == 2,
+      "the keyboard: an app button takes the focus (Tab), with the 2 px focus ring")
+from PySide6.QtGui import QKeyEvent  # noqa: E402
+
+
+def key(k, mods=Qt.KeyboardModifier.NoModifier):
+    for kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+        QGuiApplication.sendEvent(win, QKeyEvent(kind, k, mods))
+    wait(30)
+
+
+_uses = win.property("appUses")
+key(Qt.Key.Key_Return)
+check(model.calls == ["activate:Song"] and win.property("appUses") == _uses + 1,
+      f"the keyboard: Enter on an app brings it to the front, like a click, and closes Start ({model.calls})")
+_m1 = len(prop(win, "menus"))
+key(Qt.Key.Key_Menu)
+key(Qt.Key.Key_F10, Qt.KeyboardModifier.ShiftModifier)
+check(len(prop(win, "menus")) == _m1 + 2, "the keyboard: the Menu key and Shift+F10 open the app's menu")
+
+# Too many apps for the room: the buttons get narrower, then the rest goes behind "More apps". Nothing runs past the
+# room (the tray and the clock on a real bar).
+for n in range(26):
+    model.add_window(f"app{n}", f"applications:app{n}.desktop", title=f"App {n}")
+wait(100)
+_room = 700
+task_list.setProperty("maxWidth", _room)
+wait(100)
+_shown = [b for b in buttons() if b.isVisible()]
+_over = next(c for c in task_list.childItems() if c.objectName() == "taskOverflow")
+_right = max(b.x() + b.width() for b in _shown + [_over] if b.isVisible())
+check(task_list.width() <= _room and _right <= _room and _over.isVisible()
+      and len(_shown) < len(buttons()) and min(b.width() for b in _shown) >= round(46 * 0.75) - 1,
+      f"30 apps in {_room} px: narrower buttons, the rest behind 'More apps', nothing past the room "
+      f"({len(_shown)} of {len(buttons())} shown, right edge {_right}, list {task_list.width()})")
+_m2 = len(prop(win, "menus"))
+QMetaObject.invokeMethod(task_list, "openOverflow")
+_rows = prop(win, "menus")[_m2]["rows"] if len(prop(win, "menus")) > _m2 else []
+_hidden = [model.names()[b.property("index")] for b in buttons() if not b.isVisible()]
+check([r["tekst"] for r in _rows] == [model.rows[model.names().index(n)]["AppName"] for n in _hidden],
+      f"'More apps' lists the apps that did not fit ({[r['tekst'] for r in _rows][:3]}...)")
+model.calls.clear()
+QMetaObject.invokeMethod(win, "choose", Q_ARG("QVariant", _m2), Q_ARG("QVariant", "taak"))
+check(bool(_hidden) and model.calls == [f"activate:{_hidden[0]}"] and model.front() == _hidden[0],
+      f"choosing an app in 'More apps' brings it to the front ({model.calls})")
+task_list.setProperty("maxWidth", 100000)
+wait(100)
+check(all(b.isVisible() and b.width() == 46 for b in buttons()) and not _over.isVisible(),
+      "with room again every app shows at full size")
+check(not [w for w in warnings5 if "image://" not in w and "LiveThumbnail.qml" not in w],
+      f"no QML warnings in the design scene ({warnings5[:3]})")
+
 # Close the scenes before Python tears down the stand-ins they use (else: warnings about a missing 'schil').
-for e in (engine3, engine2, engine):
+for e in (engine5, engine4, engine3, engine2, engine):
     for o in e.rootObjects():
         o.deleteLater()
 QGuiApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-del engine3, engine2, engine
+del engine5, engine4, engine3, engine2, engine
 print(f"{failures} failure(s).")
 sys.exit(1 if failures else 0)

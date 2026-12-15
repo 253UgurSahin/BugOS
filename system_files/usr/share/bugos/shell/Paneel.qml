@@ -1,10 +1,34 @@
 // De taakbalk van één scherm: Start en de takenlijst (links of in het midden), en rechts het systeemvak (alleen op het
-// hoofdscherm), één knop met de icoontjes van internet, geluid en batterij (het snelmenu, zoals in Windows 11), de klok,
-// and the bell. Rechtermuisknop: op Start de snelle lijst (Win+X), op een lege
-// plek Taakbeheer en Bureaublad tonen.
+// hoofdscherm), één knop met de icoontjes van internet, geluid en batterij (het snelmenu, zoals in Windows 11) and the
+// clock. The clock opens the notifications above the calendar (Windows 11) and carries the number of new ones; there
+// is no separate bell. Rechtermuisknop: op Start de snelle lijst (Win+X), op een lege plek Taakbeheer en Bureaublad
+// tonen. A left click on an empty part of the bar closes an open menu, as in Windows 11.
 //
-// Grootte (klein, normaal, groot) en waar de knoppen staan (links of in het midden): Instellingen > Uiterlijk >
-// Taakbalk (root.taakbalkStijl).
+// Sizes (the design of December 2026, for a bar h high, 56 on Normal): Start (h-12)x(h-12) = 44 with a 30 px ladybug;
+// app buttons 46 x (h-6) = 50 (Takenlijst.qml); the quick menu and the clock h-16 = 40 high; all with radius 11.
+//
+// Every choice of Settings > Appearance > Taskbar (root.taakbalkStijl, ~/.config/bugos/taakbalkstijl) changes the bar
+// at once:
+//   stijl        vast (the default): the bar across the whole width at the edge of the screen;
+//                zwevend: a rounded glass bar a small margin (paneelMarge) off the edges, with a soft shadow;
+//                dock: a rounded piece only as wide as Start and the apps, and the quick menu and clock as a small
+//                piece of their own in the corner.
+//                The layer surface is always the full width of the screen; a floating bar or a dock only takes the
+//                mouse on itself (schil.invoer), so clicks next to it reach what is below. It reserves the bar plus
+//                its margin (schil.ruimte), so maximised windows stop above it.
+//   plek         bottom or top (the menus then open below the bar; Shell.qml paneelBoven).
+//   verbergen    none; autohide ("Always"): the bar slides away and comes back when the pointer touches the edge of
+//                the screen (a 2 px strip stays there to catch it), and stays while it is hovered or one of its menus,
+//                previews or tooltips is open; it hides 600 ms after the pointer left. dodgewindows ("Smart"): the same,
+//                but it only hides while a window covers the bar (Takenlijst.qml windowOverlaps). While it can hide
+//                it reserves no room.
+//   achtergrond  translucent (glass, with KWin's blur behind it when bugos-shell has it: schil.vervaag) or opaque.
+//                True black (OLED) always stays opaque #000000.
+//   klok         tijd-datum (two lines), tijd (time only) or seconden (with seconds).
+//   zoeken       uit (the default: Start searches as you type), vak (a search box after Start) or knop (a button);
+//                both open Start, ready to type.
+//   namen, groeperen   go to the task list (window titles next to the icons; one button per window).
+//   grootte, uitlijning   the height of the bar, and Start with the apps in the middle or on the left.
 import QtQuick
 import QtQuick.Window
 
@@ -12,25 +36,156 @@ LaagVenster {
     id: paneel
     property var r                // Shell.qml (root): menu's, gegevens, kleuren
     property bool hoofd: false    // het hoofdscherm: daar staan het systeemvak en de bel
-    soort: "paneel"
+    soort: "paneel" + r.randSoort
     meteen: true
     width: screen ? screen.width : 1280
-    height: r.paneelHoogte
-    // True black (OLED): opaque #000000 (root.o.surface), nothing of the wallpaper shining through; the line on top
-    // (o.rand) keeps its edge visible.
-    color: r.zwart ? r.o.surface : (r.donker ? Qt.rgba(0.086, 0.094, 0.114, 0.96) : Qt.rgba(0.965, 0.961, 0.961, 0.96))
+    // The window: the bar, its margin from the edge (floating, dock) and on the other side some room for the soft
+    // shadow. Only the bar and its margin are reserved (ruimte below).
+    height: r.paneelRuimte + schaduwRuimte
+    color: "transparent"
 
-    // Maten die met de grootte van de taakbalk meegaan.
-    readonly property int knopMaat: height - 8
-    readonly property int icoon: Math.round(knopMaat * 0.6)      // 24 px bij een gewone taakbalk (Windows 11)
-    readonly property bool midden: r.taakbalkStijl.uitlijning === "midden"
+    readonly property var stijl: r.taakbalkStijl
+    readonly property bool vast: stijl.stijl === "vast"
+    readonly property bool dock: stijl.stijl === "dock"
+    readonly property bool boven: r.paneelBoven
+    readonly property int marge: r.paneelMarge
+    readonly property int balkHoogte: r.paneelHoogte
+    readonly property int schaduwRuimte: vast ? 0 : Math.round((boven ? 16 : 8) * r.schaal)
+    // Where the bar is in the window (before it slides away).
+    readonly property int balkY: boven ? marge : schaduwRuimte
+    readonly property int straal: vast ? 0 : Math.round(balkHoogte * 2 / 7)     // 16 on a normal bar (the design)
+    readonly property int dockRand: 6                                          // room inside a dock around the buttons
+
+    // Maten die met de grootte van de taakbalk meegaan (on a normal bar of 56 px).
+    readonly property int knopMaat: balkHoogte - 16                     // 40: quick menu, clock, tray, search button
+    readonly property int startMaat: balkHoogte - 12                    // 44: Start
+    readonly property int logo: Math.round(startMaat * 30 / 44)        // 30: the ladybug on Start
+    readonly property int taakHoogte: balkHoogte - 6                    // 50: an app button (46 wide)
+    readonly property bool midden: stijl.uitlijning === "midden"
     readonly property var status: r.trayStatus
     // Aanwijzen en 'open': een zacht grijs vlakje over de taakbalk heen (zoals Windows 11), geen harde kleur.
     readonly property color zweefKleur: r.donker ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.05)
     readonly property color actiefVlak: r.donker ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.08)
 
+    // ------------------------------------------------------------------------- the bar's colour
+    // Glass: translucent, with blur behind it where KWin can. A fixed bar is a little more solid than a floating one
+    // (the design: 0.85 and 0.72). Solid: no transparency at all. True black (OLED): #000000, nothing of the
+    // wallpaper shining through, whatever the setting; the line around it (o.rand) keeps its edge visible.
+    readonly property bool glas: stijl.achtergrond === "translucent" && !r.zwart
+    readonly property color balkKleur: r.zwart ? r.o.surface
+        : vast ? (r.donker ? Qt.rgba(20 / 255, 21 / 255, 26 / 255, glas ? 0.85 : 1)
+                           : Qt.rgba(246 / 255, 245 / 255, 245 / 255, glas ? 0.85 : 1))
+               : (r.donker ? Qt.rgba(20 / 255, 21 / 255, 26 / 255, glas ? 0.72 : 1)
+                           : Qt.rgba(1, 1, 1, glas ? 0.72 : 1))
+    // The line along the bar: on dark a faint white line (the design: 0.15 for a fixed bar, 0.10 around a floating
+    // one), on light and with true black the theme's line.
+    readonly property color randKleur: r.donker && !r.zwart ? Qt.rgba(1, 1, 1, vast ? 0.15 : 0.10) : r.o.rand
+    // The state under an app (Takenlijst.qml): the pill of the app in front is a lighter red on dark (the design's
+    // #FF6B78; o.accent there is #EA3B4B), the dot of an open app the second text colour (#A3A8B4).
+    readonly property color actiefKleur: r.donker ? "#FF6B78" : r.o.accent
+    readonly property color openKleur: r.donker ? r.o.tekst2 : "#8A8F9A"
+
+    // The bar's pieces (window coordinates, before sliding away): one for a fixed or floating bar, two for a dock
+    // (the apps, and the quick menu and clock in the corner).
+    readonly property var vlakken: {
+        if (vast)
+            return [Qt.rect(0, balkY, width, balkHoogte)]
+        if (!dock)
+            return [Qt.rect(marge, balkY, width - 2 * marge, balkHoogte)]
+        const eind = width - marge
+        return [Qt.rect(links.x - dockRand, balkY, links.width + 2 * dockRand, balkHoogte),
+                Qt.rect(rechts.x - dockRand, balkY, eind - rechts.x + dockRand, balkHoogte)]
+    }
+
+    // ------------------------------------------------------------------------- hide automatically
+    readonly property bool kanVerbergen: r.paneelVerbergt
+    readonly property bool slim: stijl.verbergen === "dodgewindows"
+    readonly property bool vensterOnderBalk: takenlijst.item ? takenlijst.item.windowOverlaps === true : false
+    // In use: the pointer is on the bar (or on the strip at the edge), or something of this bar is open on its screen
+    // (a menu, the window preview, a tooltip, a drag on the task list).
+    readonly property bool inGebruik: muisErop.hovered
+        || (r.open !== "" && r.zelfdeScherm(r.menuScherm, screen))
+        || (r.uitleg !== null && r.zelfdeScherm(r.uitleg.scherm, screen))
+        || (!!r.windowPreview && r.windowPreview.shown !== null && r.zelfdeScherm(r.windowPreview.shown.screen, screen))
+        || (!!takenlijst.item && takenlijst.item.dragIndex >= 0)
+    readonly property bool tonen: !kanVerbergen || inGebruik || (slim && !vensterOnderBalk)
+    property bool weg: false          // slid away
+    property int verbergWacht: 600    // how long after the pointer left before it goes
+    onTonenChanged: {
+        if (tonen) {
+            wegKlok.stop()
+            weg = false
+        } else {
+            wegKlok.restart()
+        }
+    }
+    Timer { id: wegKlok; interval: paneel.verbergWacht; onTriggered: if (!paneel.tonen) paneel.weg = true }
+    // 0: on screen, 1: away. The whole bar moves out over the edge; the strip at the edge stays.
+    property real schuif: weg ? 1 : 0
+    Behavior on schuif { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+    readonly property int strook: 2   // the strip at the edge that brings a hidden bar back
+
+    // ------------------------------------------------------------------------- what bugos-shell is told
+    // The room windows leave free: none while the bar can hide, else the bar and its margin.
+    readonly property int ruimte: kanVerbergen ? 0 : r.paneelRuimte
+    // Where the window takes the mouse: the bar's pieces (and the strip at the edge when it hides); only the strip
+    // while it is away. A fixed bar that never hides: the whole window (an empty list).
+    readonly property var invoerVlakken: {
+        const rand = Qt.rect(0, boven ? 0 : height - strook, width, strook)
+        if (weg)
+            return [rand]
+        if (vast && !kanVerbergen)
+            return []
+        return kanVerbergen ? vlakken.concat([rand]) : vlakken
+    }
+    // Calls to bugos-shell, once per event loop turn (a dock changes width while its apps come and go).
+    property bool _doorgeven: false
+    function geefDoor() {
+        if (_doorgeven)
+            return
+        _doorgeven = true
+        Qt.callLater(() => {
+            _doorgeven = false
+            if (typeof schil.ruimte === "function")
+                schil.ruimte(paneel, ruimte)
+            if (typeof schil.invoer === "function")
+                schil.invoer(paneel, invoerVlakken)
+            if (typeof schil.vervaag === "function")
+                schil.vervaag(paneel, glas && !weg, vlakken, straal)
+        })
+    }
+    onRuimteChanged: geefDoor()
+    onInvoerVlakkenChanged: geefDoor()
+    onGlasChanged: geefDoor()
+    onWegChanged: geefDoor()
+    // Moving the bar to the other edge re-anchors the window (LaagVenster: schil.laag), and laag() sets the exclusive
+    // zone to the window's height, shadow room included. Send the real room again after it (geefDoor is deferred, so
+    // it runs after laag); a new height (size, style) the same.
+    onSoortChanged: geefDoor()
+    onHeightChanged: geefDoor()
+    Component.onCompleted: {
+        geefDoor()
+        if (!tonen)
+            wegKlok.restart()
+    }
+
+    // The bar's pieces on its own screen (0,0 is the screen's top left corner): for the catch layer under an open
+    // menu (Shell.qml vangnet), which leaves only these free.
+    readonly property var vlakkenOpEigenScherm: {
+        const sy = boven ? 0 : (screen ? screen.height : 800) - height
+        return vlakken.map(v => Qt.rect(v.x, sy + v.y, v.width, v.height))
+    }
+    // The bar's place on the screen, for "Smart" hiding: the pieces in screen coordinates (as KWin gives windows).
+    readonly property var vlakkenOpScherm: {
+        const sx = screen ? screen.virtualX : 0
+        const sy = screen ? screen.virtualY : 0
+        return vlakkenOpEigenScherm.map(v => Qt.rect(sx + v.x, sy + v.y, v.width, v.height))
+    }
+
     // x (vanaf links van het scherm) van een plek op de taakbalk: voor menu's.
     function plekVan(item, x) { return item.mapToItem(null, x, 0).x }
+    // y for an app's own tray menu: just above the bar, or just below a bar at the top.
+    function vakY() { return boven ? r.paneelRuimte : (screen ? screen.height : 800) - r.paneelRuimte }
     // De uitleg bij een knop die je aanwijst (boven de taakbalk, in het midden van de knop).
     function wijsAan(knop, aan) {
         paneel.r.uitlegBij(aan ? knop.uitleg : "", plekVan(knop, knop.width / 2), paneel.screen, knop)
@@ -40,303 +195,483 @@ LaagVenster {
     // (Shell.qml bureaubladKlaar, één keer). Daarna kost dit per beeld alleen een vergelijking.
     onFrameSwapped: if (hoofd && !r.klaarGemeld) r.bureaubladKlaar()
 
-    Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: paneel.r.o.rand }
-
-    // Rechtermuisknop op een lege plek van de taakbalk.
-    MouseArea {
+    Item {
+        id: alles
         anchors.fill: parent
-        acceptedButtons: Qt.RightButton
-        onClicked: mouse => paneel.r.paneelMenu(paneel.screen, mouse.x)
-    }
+        // The pointer on the bar or on the strip at the edge (the input region keeps it from the rest of the window).
+        HoverHandler { id: muisErop }
 
-    // ------------------------------------------------------------------------- Start en de takenlijst
-    Row {
-        id: links
-        objectName: "links"
-        // In het midden van het scherm (Windows 11), maar nooit over de knoppen rechts heen.
-        x: paneel.midden ? Math.max(8, Math.min(Math.round((paneel.width - width) / 2), rechts.x - width - 8)) : 8
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: 4
-        Behavior on x { enabled: paneel.visible; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-        PaneelKnop {
-            id: startKnop
-            objectName: "startKnop"
-            naam: "Start"
-            actief: paneel.r.open === "start" && paneel.r.menuScherm === paneel.screen
-            o: paneel.r.o
-            zweef: paneel.zweefKleur
-            vol: paneel.actiefVlak
-            maat: paneel.knopMaat
-            uitleg: "Start"
-            onAanwijzen: aan => paneel.wijsAan(startKnop, aan)
-            onGeklikt: paneel.r.toon("start", paneel.screen)
-            Image {
-                anchors.centerIn: parent
-                width: paneel.icoon
-                height: width
-                sourceSize.width: width * 2
-                sourceSize.height: height * 2
-                source: "image://icon/bugos-logo"
-            }
-            MouseArea {
-                anchors.fill: parent
-                acceptedButtons: Qt.RightButton
-                onClicked: paneel.r.startKnopMenu(paneel.screen, paneel.plekVan(startKnop, 0))
-            }
+        // The strip at the edge: while the bar is away, the pointer touching the edge brings it back.
+        Item {
+            id: randStrook
+            objectName: "randStrook"
+            visible: paneel.kanVerbergen
+            width: parent.width
+            height: paneel.strook
+            y: paneel.boven ? 0 : parent.height - height
         }
 
-        Loader {
-            id: takenlijst
-            objectName: "takenlijst"
-            height: paneel.knopMaat
-            source: "Takenlijst.qml"
-            onLoaded: {
-                item.knopMaat = Qt.binding(() => paneel.knopMaat)
-                item.launchers = Qt.binding(() => paneel.r.zichtbareLaunchers)
-                item.zweefKleur = Qt.binding(() => paneel.zweefKleur)
-                item.actiefVlak = Qt.binding(() => paneel.actiefVlak)
-                item.actiefKleur = Qt.binding(() => paneel.r.o.accent)
-                item.menuVraag.connect((regels, x, terug) => paneel.r.toonMenu(paneel.screen, paneel.plekVan(item, x),
-                                                                                 -1, regels, terug))
-                item.vastzetten.connect((url, aan) => paneel.r.zetVast(url, aan))
-                item.startIds = Qt.binding(() => paneel.r.startIds)
-                item.pinToStart.connect((id, pin) => paneel.r.pinToStart(id, pin))
-                item.reordered.connect(order => paneel.r.saveTaskbarOrder(order))
-                item.appUsed.connect(() => paneel.r.sluitAlles())
-                item.appOpened.connect(launcher => paneel.r.rememberLauncher(launcher))
-                // Hover: a window preview for an app with windows, the app's name for a pinned app without.
-                item.previewRequest.connect((preview, x, source) =>
-                    paneel.r.windowPreview.request(preview, paneel.plekVan(item, x), paneel.screen, source, item))
-                item.previewUpdate.connect((preview, x) =>
-                    paneel.r.windowPreview.update(item, preview, paneel.plekVan(item, x)))
-                item.previewHide.connect(() => paneel.r.windowPreview.hide())
-                item.tooltipRequest.connect((text, x, source) =>
-                    paneel.r.uitlegBij(text, paneel.plekVan(item, x), paneel.screen, source))
-            }
-            onStatusChanged: if (status === Loader.Error)
-                console.warn("BugOS-schil: geen takenlijst (org.kde.taskmanager ontbreekt)")
-        }
-    }
+        Item {
+            id: inhoud
+            objectName: "inhoud"
+            width: parent.width
+            height: parent.height
+            y: paneel.schuif * (paneel.boven ? -paneel.height : paneel.height)
+            opacity: 1 - paneel.schuif * 0.3
 
-    // ------------------------------------------------------------------------- rechts
-    Row {
-        id: rechts
-        objectName: "rechts"
-        anchors.right: parent.right
-        height: parent.height
-        spacing: 2
-
-        // Het systeemvak: de pictogrammen van apps (Steam, Discord, ...). Alleen op het hoofdscherm.
-        Row {
-            id: vak
-            objectName: "systeemvak"
-            visible: paneel.hoofd
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 0
+            // The bar itself: its pieces with a soft shadow (floating, dock) and the line along its edge.
             Repeater {
-                model: paneel.hoofd ? systeemvak : null
-                delegate: PaneelKnop {
-                    id: vakKnop
-                    required property int index
-                    required property string titel
-                    required property string icoon
-                    required property string status
-                    required property string uitleg
-                    required property bool heeftMenu
-                    // Passief (de app heeft niets te melden): niet tonen, zoals Windows dat in het pijltje stopt.
-                    visible: status !== "Passive"
-                    naam: uitleg !== "" ? uitleg : titel
+                model: paneel.vlakken
+                delegate: Item {
+                    id: stuk
+                    required property var modelData
+                    x: modelData.x
+                    y: modelData.y
+                    width: modelData.width
+                    height: modelData.height
+                    // A soft shadow (0 10px 30px in the design): thin rings around the bar that fade out, a little
+                    // lower than the bar; nothing under the glass itself, so the glass keeps its colour.
+                    Repeater {
+                        model: paneel.vast ? 0 : 10
+                        Rectangle {
+                            required property int index
+                            readonly property int i: index + 1
+                            x: -i
+                            y: -i + Math.round(i * 0.6)
+                            width: stuk.width + 2 * i
+                            height: stuk.height + 2 * i
+                            radius: paneel.straal + i
+                            color: "transparent"
+                            border.width: 1
+                            border.color: Qt.rgba(0, 0, 0, (paneel.r.donker ? 0.14 : 0.035) * Math.pow(1 - index / 10, 2))
+                        }
+                    }
+                    Rectangle {
+                        objectName: "balkVlak"
+                        anchors.fill: parent
+                        radius: paneel.straal
+                        color: paneel.balkKleur
+                        border.width: paneel.vast ? 0 : 1
+                        border.color: paneel.randKleur
+                    }
+                    // A fixed bar: one line on the side of the screen, like Windows 11.
+                    Rectangle {
+                        objectName: "balkLijn"
+                        visible: paneel.vast
+                        width: parent.width
+                        height: 1
+                        y: paneel.boven ? parent.height - 1 : 0
+                        color: paneel.randKleur
+                    }
+                }
+            }
+
+            // Rechtermuisknop op een lege plek van de taakbalk. Left: close what is open (Start, a menu), like Windows 11:
+            // the click goes to the bar, not to the catch layer (vangnet) that closes menus elsewhere.
+            MouseArea {
+                objectName: "leegVlak"
+                anchors.fill: parent
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onClicked: mouse => {
+                    if (mouse.button === Qt.RightButton)
+                        paneel.r.paneelMenu(paneel.screen, mouse.x)
+                    else if (paneel.r.open !== "")
+                        paneel.r.sluitAlles()
+                }
+            }
+
+            // ------------------------------------------------------------------------- Start en de takenlijst
+            Row {
+                id: links
+                objectName: "links"
+                // In het midden van het scherm (Windows 11), maar nooit over de knoppen rechts heen. On the left: just inside
+                // the bar (a floating bar or a dock starts a margin from the edge).
+                readonly property int begin: paneel.vast ? 8 : paneel.marge + (paneel.dock ? paneel.dockRand : 8)
+                // Where it must end: before the buttons on the right.
+                readonly property int eind: rechts.x - (paneel.dock ? 2 * paneel.dockRand + 8 : 8)
+                // Start and the search in front of the apps; the apps get the rest of the room (Takenlijst maxWidth:
+                // narrower buttons first, then "more apps").
+                readonly property int voorTaken: startKnop.width + spacing
+                    + (zoekVak.visible ? zoekVak.width + spacing : 0) + (zoekKnop.visible ? zoekKnop.width + spacing : 0)
+                readonly property int takenRuimte: Math.max(0, eind - begin - voorTaken)
+                // Centred on the screen (exactly, like the design's equal side columns); only pushed left when it would
+                // run into the buttons on the right.
+                x: paneel.midden ? Math.max(begin, Math.min(Math.round((paneel.width - width) / 2), eind - width))
+                                 : begin
+                y: paneel.balkY + Math.round((paneel.balkHoogte - height) / 2)
+                spacing: 4
+                Behavior on x { enabled: paneel.visible; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+                PaneelKnop {
+                    id: startKnop
+                    objectName: "startKnop"
+                    naam: "Start"
+                    actief: paneel.r.open === "start" && paneel.r.zelfdeScherm(paneel.r.menuScherm, paneel.screen)
+                    o: paneel.r.o
+                    zweef: paneel.zweefKleur
+                    vol: paneel.actiefVlak
+                    maat: paneel.startMaat
+                    uitleg: "Start"
+                    onAanwijzen: aan => paneel.wijsAan(startKnop, aan)
+                    onGeklikt: paneel.r.toon("start", paneel.screen)
+                    Image {
+                        anchors.centerIn: parent
+                        width: paneel.logo
+                        height: width
+                        sourceSize.width: width * 2
+                        sourceSize.height: height * 2
+                        source: "image://icon/bugos-logo"
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.RightButton
+                        onClicked: paneel.r.startKnopMenu(paneel.screen, paneel.plekVan(startKnop, 0))
+                    }
+                }
+
+                // Search (Settings > Taskbar > Search; off by default: Start searches as soon as you type). A search box or
+                // a button; both open Start with the cursor in its search field.
+                Rectangle {
+                    id: zoekVak
+                    objectName: "zoekVak"
+                    visible: paneel.stijl.zoeken === "vak"
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.round(150 * paneel.r.schaal)
+                    height: Math.min(paneel.knopMaat, Math.round(36 * paneel.r.schaal))   // 36 (the design)
+                    radius: height / 2
+                    readonly property color tint: paneel.r.donker ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.05)
+                    color: zoekMuis.containsMouse ? paneel.zweefKleur : tint
+                    border.width: 1
+                    border.color: tint
+                    activeFocusOnTab: visible
+                    Accessible.role: Accessible.Button
+                    Accessible.name: paneel.r.tr("Zoeken", "Search")
+                    Accessible.onPressAction: paneel.r.toon("start", paneel.screen)
+                    Keys.onReturnPressed: paneel.r.toon("start", paneel.screen)
+                    Keys.onSpacePressed: paneel.r.toon("start", paneel.screen)
+                    Row {
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: 12
+                        spacing: 8
+                        Image {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 15; height: 15
+                            sourceSize.width: 15; sourceSize.height: 15
+                            source: "image://icon/edit-find?kleur=" + String(paneel.r.o.tekst2).slice(-6)
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: paneel.r.tr("Zoeken", "Search")
+                            color: paneel.r.o.tekst2
+                            font.pixelSize: Math.round(12.5 * paneel.r.schaal)
+                        }
+                    }
+                    MouseArea {
+                        id: zoekMuis
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: paneel.r.toon("start", paneel.screen)
+                    }
+                }
+                PaneelKnop {
+                    id: zoekKnop
+                    objectName: "zoekKnop"
+                    visible: paneel.stijl.zoeken === "knop"
+                    naam: paneel.r.tr("Zoeken", "Search")
+                    uitleg: naam
                     o: paneel.r.o
                     zweef: paneel.zweefKleur
                     vol: paneel.actiefVlak
                     maat: paneel.knopMaat
-                    breedte: Math.round(paneel.knopMaat * 0.75)
-                    // Aanwijzen: de naam van de app en wat hij te zeggen heeft (de tooltip van de app).
-                    onAanwijzen: aan => paneel.wijsAan(vakKnop, aan)
-                    // Links klikken (of Enter): de app openen; wil hij alleen een menu, dan dat menu. De MouseArea
-                    // van PaneelKnop ligt bovenop en vangt de linkerknop: daarom hier, niet in de MouseArea eronder
-                    // (anders deed links klikken niets, gevonden 2026-12-07).
-                    onGeklikt: {
-                        const x = paneel.plekVan(vakKnop, 0)
-                        const y = (paneel.screen ? paneel.screen.height : 800) - paneel.height
-                        if (!systeemvak.activeer(vakKnop.index, x, y))
-                            paneel.r.vakMenu(paneel.screen, x, vakKnop.index)
-                    }
+                    onAanwijzen: aan => paneel.wijsAan(zoekKnop, aan)
+                    onGeklikt: paneel.r.toon("start", paneel.screen)
                     Image {
                         anchors.centerIn: parent
                         width: 16; height: 16
-                        sourceSize.width: 32; sourceSize.height: 32
-                        source: vakKnop.icoon
-                    }
-                    Rectangle {   // de app vraagt aandacht
-                        visible: vakKnop.status === "NeedsAttention"
-                        width: 6; height: 6; radius: 3
-                        anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 6
-                        color: paneel.r.o.accent
-                    }
-                    MouseArea {   // rechts: het menu van de app; middelste knop: zijn tweede actie; scrollen
-                        anchors.fill: parent
-                        acceptedButtons: Qt.RightButton | Qt.MiddleButton
-                        onClicked: mouse => {
-                            vakKnop.aanwijzen(false)
-                            const x = paneel.plekVan(vakKnop, 0)
-                            const y = (paneel.screen ? paneel.screen.height : 800) - paneel.height
-                            if (mouse.button === Qt.MiddleButton)
-                                systeemvak.secundair(vakKnop.index, x, y)
-                            else
-                                paneel.r.vakMenu(paneel.screen, x, vakKnop.index)
-                        }
-                        onWheel: wheel => systeemvak.scroll(vakKnop.index, wheel.angleDelta.y > 0 ? 1 : -1)
-                    }
-                }
-            }
-        }
-
-        // Het snelmenu: één knop met de icoontjes van internet, geluid en (op een laptop) de batterij.
-        PaneelKnop {
-            id: snelKnop
-            objectName: "snelKnop"
-            anchors.verticalCenter: parent.verticalCenter
-            naam: paneel.r.tr("Snelmenu", "Quick menu") + (statusTekst !== "" ? ": " + statusTekst : "")
-            actief: paneel.r.open === "snel" && paneel.r.menuScherm === paneel.screen
-            o: paneel.r.o
-            zweef: paneel.zweefKleur
-            vol: paneel.actiefVlak
-            maat: paneel.knopMaat
-            breedte: icoontjes.implicitWidth + 20
-            // Aanwijzen: hoe het ervoor staat, in woorden, elk op een eigen regel (Internet via wifi, Volume 60%).
-            uitleg: statusTekst !== "" ? statusTekst.split(", ").map(d => d.charAt(0).toUpperCase() + d.slice(1)).join("\n")
-                                       : paneel.r.tr("Snelmenu", "Quick menu")
-            onAanwijzen: aan => paneel.wijsAan(snelKnop, aan)
-            onGeklikt: paneel.r.toon("snel", paneel.screen)
-            // Scrollen op de knop: het volume harder of zachter (zoals Windows).
-            WheelHandler {
-                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                onWheel: event => {
-                    const v = paneel.status.volume
-                    if (typeof v !== "number")
-                        return
-                    const nieuw = Math.max(0, Math.min(100, v + (event.angleDelta.y > 0 ? 5 : -5)))
-                    paneel.r.trayStatus = Object.assign({}, paneel.status, { volume: nieuw })
-                    paneel.r.startData(["--zet", "volume", String(nieuw)], "snel")
-                }
-            }
-            readonly property string internetIcoon: {
-                const s = paneel.status
-                // A cable connection: a screen with a cable, like Windows 11 (bugos-internet), not KDE's RJ45 socket, which is an unclear box this small.
-                if (s.internet === "kabel") return "bugos-internet"
-                if (s.internet === "wifi") return "network-wireless"
-                if (s.internet === "geen") return s.wifi === true ? "network-wireless-disconnected" : "network-offline"
-                return s.wifi === true ? "network-wireless" : "bugos-internet"
-            }
-            readonly property string geluidIcoon: {
-                const v = paneel.status.volume
-                if (typeof v !== "number") return ""
-                if (paneel.status.stil === true || v === 0) return "audio-volume-muted"
-                return v < 34 ? "audio-volume-low" : v < 67 ? "audio-volume-medium" : "audio-volume-high"
-            }
-            readonly property string batterijIcoon: {
-                const b = paneel.status.batterij
-                if (typeof b !== "number") return ""
-                const stap = Math.max(0, Math.min(100, Math.round(b / 20) * 20))
-                return "battery-" + ("00" + stap).slice(-3) + (paneel.status.laadt === true ? "-charging" : "")
-            }
-            readonly property string statusTekst: {
-                const s = paneel.status, delen = []
-                if (s.internet === "kabel") delen.push(paneel.r.tr("internet via de kabel", "internet over cable"))
-                else if (s.internet === "wifi") delen.push(paneel.r.tr("internet via wifi", "internet over Wi-Fi"))
-                else if (s.internet === "geen") delen.push(paneel.r.tr("geen internet", "no internet"))
-                if (typeof s.volume === "number")
-                    delen.push(s.stil === true ? paneel.r.tr("geluid uit", "muted") : paneel.r.tr("volume ", "volume ") + s.volume + "%")
-                if (typeof s.batterij === "number")
-                    delen.push(paneel.r.tr("batterij ", "battery ") + s.batterij + "%")
-                return delen.join(", ")
-            }
-            Row {
-                id: icoontjes
-                anchors.centerIn: parent
-                spacing: 10
-                Repeater {
-                    model: [snelKnop.internetIcoon, snelKnop.geluidIcoon, snelKnop.batterijIcoon].filter(n => n !== "")
-                    Image {
-                        required property string modelData
-                        // 16 px, asked at exactly that size: the icon theme's 16 px drawings, with crisp 1 px lines
-                        // (Qt Quick multiplies sourceSize by the screen's scale, so at 200 % it asks 32).
-                        width: 16; height: 16
                         sourceSize.width: 16; sourceSize.height: 16
-                        // Line icons in the taskbar's text colour (light on dark; Pictogram in main.cpp).
-                        source: "image://icon/" + modelData + "?kleur=" + String(paneel.r.o.tekst).slice(-6)
+                        source: "image://icon/edit-find?kleur=" + String(paneel.r.o.tekst).slice(-6)
                     }
                 }
+
+                Loader {
+                    id: takenlijst
+                    objectName: "takenlijst"
+                    height: paneel.taakHoogte
+                    source: "Takenlijst.qml"
+                    onLoaded: {
+                        item.knopMaat = Qt.binding(() => paneel.taakHoogte)
+                        item.maxWidth = Qt.binding(() => links.takenRuimte)
+                        item.launchers = Qt.binding(() => paneel.r.zichtbareLaunchers)
+                        item.zweefKleur = Qt.binding(() => paneel.zweefKleur)
+                        item.actiefVlak = Qt.binding(() => paneel.actiefVlak)
+                        item.actiefKleur = Qt.binding(() => paneel.actiefKleur)
+                        item.openKleur = Qt.binding(() => paneel.openKleur)
+                        item.focusKleur = Qt.binding(() => paneel.r.o.accent)
+                        item.tekstKleur = Qt.binding(() => paneel.r.o.tekst)
+                        // Names next to the icons, and one button per window (Settings > Taskbar).
+                        item.namen = Qt.binding(() => paneel.stijl.namen === "met")
+                        item.groeperen = Qt.binding(() => paneel.stijl.groeperen !== "los")
+                        // Smart hiding: does a window cover the bar?
+                        item.dodgeActive = Qt.binding(() => paneel.slim)
+                        item.dodgeRects = Qt.binding(() => paneel.vlakkenOpScherm)
+                        item.menuVraag.connect((regels, x, terug) => paneel.r.toonMenu(paneel.screen, paneel.plekVan(item, x),
+                                                                                         -1, regels, terug))
+                        item.vastzetten.connect((url, aan) => paneel.r.zetVast(url, aan))
+                        item.startIds = Qt.binding(() => paneel.r.startIds)
+                        item.pinToStart.connect((id, pin) => paneel.r.pinToStart(id, pin))
+                        item.reordered.connect(order => paneel.r.saveTaskbarOrder(order))
+                        item.appUsed.connect(() => paneel.r.sluitAlles())
+                        item.appOpened.connect(launcher => paneel.r.rememberLauncher(launcher))
+                        // Hover: a window preview for an app with windows, the app's name for a pinned app without.
+                        item.previewRequest.connect((preview, x, source) =>
+                            paneel.r.windowPreview.request(preview, paneel.plekVan(item, x), paneel.screen, source, item))
+                        item.previewUpdate.connect((preview, x) =>
+                            paneel.r.windowPreview.update(item, preview, paneel.plekVan(item, x)))
+                        item.previewHide.connect(() => paneel.r.windowPreview.hide())
+                        item.tooltipRequest.connect((text, x, source) =>
+                            paneel.r.uitlegBij(text, paneel.plekVan(item, x), paneel.screen, source))
+                    }
+                    onStatusChanged: if (status === Loader.Error)
+                        console.warn("BugOS-schil: geen takenlijst (org.kde.taskmanager ontbreekt)")
+                }
+            }
+
+            // ------------------------------------------------------------------------- rechts
+            Row {
+                id: rechts
+                objectName: "rechts"
+                // At the right end of the bar (a dock: its own small piece in the corner).
+                x: paneel.width - width - (paneel.vast ? 0 : paneel.marge + (paneel.dock ? paneel.dockRand : 4))
+                y: paneel.balkY
+                height: paneel.balkHoogte
+                spacing: 4
+
+                // Het systeemvak: de pictogrammen van apps (Steam, Discord, ...). Alleen op het hoofdscherm.
+                Row {
+                    id: vak
+                    objectName: "systeemvak"
+                    visible: paneel.hoofd
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 0
+                    Repeater {
+                        model: paneel.hoofd ? systeemvak : null
+                        delegate: PaneelKnop {
+                            id: vakKnop
+                            required property int index
+                            required property string titel
+                            required property string icoon
+                            required property string status
+                            required property string uitleg
+                            required property bool heeftMenu
+                            // Passief (de app heeft niets te melden): niet tonen, zoals Windows dat in het pijltje stopt.
+                            visible: status !== "Passive"
+                            naam: uitleg !== "" ? uitleg : titel
+                            o: paneel.r.o
+                            zweef: paneel.zweefKleur
+                            vol: paneel.actiefVlak
+                            maat: paneel.knopMaat
+                            breedte: Math.round(paneel.knopMaat * 0.75)
+                            straal: 8
+                            // Aanwijzen: de naam van de app en wat hij te zeggen heeft (de tooltip van de app).
+                            onAanwijzen: aan => paneel.wijsAan(vakKnop, aan)
+                            // Links klikken (of Enter): de app openen; wil hij alleen een menu, dan dat menu. De MouseArea
+                            // van PaneelKnop ligt bovenop en vangt de linkerknop: daarom hier, niet in de MouseArea eronder
+                            // (anders deed links klikken niets, gevonden 2026-12-07).
+                            // An open Start or menu closes first, as for the apps on the taskbar (the click goes to the
+                            // bar, not to the catch layer).
+                            onGeklikt: {
+                                paneel.r.sluitAlles()
+                                const x = paneel.plekVan(vakKnop, 0)
+                                const y = paneel.vakY()
+                                if (!systeemvak.activeer(vakKnop.index, x, y))
+                                    paneel.r.vakMenu(paneel.screen, x, vakKnop.index)
+                            }
+                            Image {
+                                anchors.centerIn: parent
+                                width: 16; height: 16
+                                sourceSize.width: 32; sourceSize.height: 32
+                                source: vakKnop.icoon
+                            }
+                            Rectangle {   // de app vraagt aandacht
+                                visible: vakKnop.status === "NeedsAttention"
+                                width: 6; height: 6; radius: 3
+                                anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 6
+                                color: paneel.r.o.accent
+                            }
+                            MouseArea {   // rechts: het menu van de app; middelste knop: zijn tweede actie; scrollen
+                                anchors.fill: parent
+                                acceptedButtons: Qt.RightButton | Qt.MiddleButton
+                                onClicked: mouse => {
+                                    vakKnop.aanwijzen(false)
+                                    paneel.r.sluitAlles()
+                                    const x = paneel.plekVan(vakKnop, 0)
+                                    const y = paneel.vakY()
+                                    if (mouse.button === Qt.MiddleButton)
+                                        systeemvak.secundair(vakKnop.index, x, y)
+                                    else
+                                        paneel.r.vakMenu(paneel.screen, x, vakKnop.index)
+                                }
+                                onWheel: wheel => systeemvak.scroll(vakKnop.index, wheel.angleDelta.y > 0 ? 1 : -1)
+                            }
+                        }
+                    }
+                }
+
+                // Het snelmenu: één knop met de icoontjes van internet, geluid en (op een laptop) de batterij.
+                PaneelKnop {
+                    id: snelKnop
+                    objectName: "snelKnop"
+                    anchors.verticalCenter: parent.verticalCenter
+                    naam: paneel.r.tr("Snelmenu", "Quick menu") + (statusTekst !== "" ? ": " + statusTekst : "")
+                    actief: paneel.r.open === "snel" && paneel.r.zelfdeScherm(paneel.r.menuScherm, paneel.screen)
+                    o: paneel.r.o
+                    zweef: paneel.zweefKleur
+                    vol: paneel.actiefVlak
+                    maat: paneel.knopMaat
+                    breedte: icoontjes.implicitWidth + 24   // 12 px on each side (the design)
+                    // Aanwijzen: hoe het ervoor staat, in woorden, elk op een eigen regel (Internet via wifi, Volume 60%).
+                    uitleg: statusTekst !== "" ? statusTekst.split(", ").map(d => d.charAt(0).toUpperCase() + d.slice(1)).join("\n")
+                                               : paneel.r.tr("Snelmenu", "Quick menu")
+                    onAanwijzen: aan => paneel.wijsAan(snelKnop, aan)
+                    onGeklikt: paneel.r.toon("snel", paneel.screen)
+                    // Scrollen op de knop: het volume harder of zachter (zoals Windows).
+                    WheelHandler {
+                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                        onWheel: event => {
+                            const v = paneel.status.volume
+                            if (typeof v !== "number")
+                                return
+                            const nieuw = Math.max(0, Math.min(100, v + (event.angleDelta.y > 0 ? 5 : -5)))
+                            paneel.r.trayStatus = Object.assign({}, paneel.status, { volume: nieuw })
+                            paneel.r.startData(["--zet", "volume", String(nieuw)], "snel")
+                        }
+                    }
+                    readonly property string internetIcoon: {
+                        const s = paneel.status
+                        // A cable connection: a screen with a cable, like Windows 11 (bugos-internet), not KDE's RJ45 socket, which is an unclear box this small.
+                        if (s.internet === "kabel") return "bugos-internet"
+                        if (s.internet === "wifi") return "network-wireless"
+                        if (s.internet === "geen") return s.wifi === true ? "network-wireless-disconnected" : "network-offline"
+                        return s.wifi === true ? "network-wireless" : "bugos-internet"
+                    }
+                    readonly property string geluidIcoon: {
+                        const v = paneel.status.volume
+                        if (typeof v !== "number") return ""
+                        if (paneel.status.stil === true || v === 0) return "audio-volume-muted"
+                        return v < 34 ? "audio-volume-low" : v < 67 ? "audio-volume-medium" : "audio-volume-high"
+                    }
+                    readonly property string batterijIcoon: {
+                        const b = paneel.status.batterij
+                        if (typeof b !== "number") return ""
+                        const stap = Math.max(0, Math.min(100, Math.round(b / 20) * 20))
+                        return "battery-" + ("00" + stap).slice(-3) + (paneel.status.laadt === true ? "-charging" : "")
+                    }
+                    readonly property string statusTekst: {
+                        const s = paneel.status, delen = []
+                        if (s.internet === "kabel") delen.push(paneel.r.tr("internet via de kabel", "internet over cable"))
+                        else if (s.internet === "wifi") delen.push(paneel.r.tr("internet via wifi", "internet over Wi-Fi"))
+                        else if (s.internet === "geen") delen.push(paneel.r.tr("geen internet", "no internet"))
+                        if (typeof s.volume === "number")
+                            delen.push(s.stil === true ? paneel.r.tr("geluid uit", "muted") : paneel.r.tr("volume ", "volume ") + s.volume + "%")
+                        if (typeof s.batterij === "number")
+                            delen.push(paneel.r.tr("batterij ", "battery ") + s.batterij + "%")
+                        return delen.join(", ")
+                    }
+                    Row {
+                        id: icoontjes
+                        anchors.centerIn: parent
+                        spacing: 10
+                        Repeater {
+                            model: [snelKnop.internetIcoon, snelKnop.geluidIcoon, snelKnop.batterijIcoon].filter(n => n !== "")
+                            Image {
+                                required property string modelData
+                                // 16 px, asked at exactly that size: the icon theme's 16 px drawings, with crisp 1 px lines
+                                // (Qt Quick multiplies sourceSize by the screen's scale, so at 200 % it asks 32). The
+                                // battery is 18 (the design).
+                                readonly property int maat: modelData.indexOf("battery") === 0 ? 18 : 16
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: maat; height: maat
+                                sourceSize.width: maat; sourceSize.height: maat
+                                // Line icons in the taskbar's text colour (light on dark; Pictogram in main.cpp).
+                                source: "image://icon/" + modelData + "?kleur=" + String(paneel.r.o.tekst).slice(-6)
+                            }
+                        }
+                    }
+                }
+
+                // The clock: the time (medium weight) over a short date in grey ("wo 9 dec.", "Wed 9 Dec"), like the
+                // design. A click opens the notifications above the calendar (Windows 11); the number of new ones is a
+                // red badge next to the time, Do not disturb a struck-through bell.
+                PaneelKnop {
+                    id: klok
+                    objectName: "klok"
+                    anchors.verticalCenter: parent.verticalCenter
+                    readonly property int nieuw: meldingen.ongelezen
+                    readonly property bool stil: paneel.r.snelStatus.niet_storen === true
+                    naam: tijd.text + (datum.visible ? " " + datum.text : "")
+                          + (nieuw > 0 ? ", " + paneel.r.tr(nieuw + " nieuwe meldingen", nieuw + " new notifications") : "")
+                    actief: paneel.r.open === "kalender" && paneel.r.zelfdeScherm(paneel.r.menuScherm, paneel.screen)
+                    o: paneel.r.o
+                    zweef: paneel.zweefKleur
+                    vol: paneel.actiefVlak
+                    maat: paneel.knopMaat
+                    breedte: klokInhoud.implicitWidth + 20
+                    // Aanwijzen: de hele datum, in woorden (maandag 7 december 2026), zoals Windows.
+                    uitleg: klok.nu.toLocaleDateString(Qt.locale(), "dddd d MMMM yyyy")
+                    onAanwijzen: aan => paneel.wijsAan(klok, aan)
+                    onGeklikt: paneel.r.toon("kalender", paneel.screen)
+                    property date nu: new Date()
+                    Timer { interval: 1000; repeat: true; running: true; triggeredOnStart: true; onTriggered: klok.nu = new Date() }
+                    // Settings > Taskbar > Clock: time and date (two lines), time only, or with seconds. The tooltip with the
+                    // whole date stays in every mode.
+                    readonly property string stand: paneel.stijl.klok
+                    // "wo 9 dec." in Dutch (CLDR's abbreviated month has a full stop, Qt leaves it off), "Wed 9 Dec" in
+                    // English.
+                    function korteDatum(d) {
+                        const l = Qt.locale()
+                        let maand = l.monthName(d.getMonth(), Locale.ShortFormat)
+                        if (l.name.indexOf("nl") === 0 && maand !== l.monthName(d.getMonth(), Locale.LongFormat)
+                                && !maand.endsWith("."))
+                            maand += "."
+                        return l.dayName(d.getDay(), Locale.ShortFormat) + " " + d.getDate() + " " + maand
+                    }
+                    Row {
+                        id: klokInhoud
+                        anchors.centerIn: parent
+                        spacing: 8
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2   // line height about 1.3 at 12 px
+                            Text { id: tijd; objectName: "klokTijd"; anchors.right: parent.right; text: Qt.formatTime(klok.nu, klok.stand === "seconden" ? "HH:mm:ss" : "HH:mm"); color: paneel.r.o.tekst; font.pixelSize: Math.round(12 * paneel.r.schaal); font.weight: Font.Medium }
+                            Text { id: datum; objectName: "klokDatum"; visible: klok.stand !== "tijd"; anchors.right: parent.right; text: klok.korteDatum(klok.nu); color: paneel.r.o.tekst2; font.pixelSize: Math.round(12 * paneel.r.schaal) }
+                        }
+                        // New notifications: their number on a small red badge.
+                        Rectangle {
+                            objectName: "klokTeller"
+                            visible: klok.nieuw > 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.max(18, teller.implicitWidth + 10); height: 18; radius: 9
+                            color: paneel.r.o.accent
+                            Text { id: teller; anchors.centerIn: parent; text: klok.nieuw > 9 ? "9+" : klok.nieuw; color: "white"; font.pixelSize: 10; font.bold: true }
+                        }
+                        // Do not disturb: the struck-through bell, in grey.
+                        Image {
+                            objectName: "klokStil"
+                            visible: klok.stil && klok.nieuw === 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 16; height: 16
+                            sourceSize.width: 16; sourceSize.height: 16
+                            source: visible ? "image://icon/notifications-disabled?kleur=" + String(paneel.r.o.tekst2).slice(-6) : ""
+                        }
+                    }
+                }
+
+                // No 'Show desktop' strip at the far right any more (2026-12): it looked like a button that did nothing, and
+                // with true black the desktop it showed was just black. Win+D and right-click > Show desktop still do it.
+                // A little room after the clock, so it does not touch the edge of the screen (a floating bar or a dock
+                // already keeps its own margin).
+                Item { width: paneel.vast ? 6 : 0; height: parent.height }
             }
         }
-
-        PaneelKnop {
-            id: klok
-            objectName: "klok"
-            anchors.verticalCenter: parent.verticalCenter
-            naam: tijd.text + " " + datum.text
-            actief: paneel.r.open === "kalender" && paneel.r.menuScherm === paneel.screen
-            o: paneel.r.o
-            zweef: paneel.zweefKleur
-            vol: paneel.actiefVlak
-            maat: paneel.knopMaat
-            breedte: Math.max(tijd.implicitWidth, datum.implicitWidth) + 20
-            // Aanwijzen: de hele datum, in woorden (maandag 7 december 2026), zoals Windows.
-            uitleg: klok.nu.toLocaleDateString(Qt.locale(), "dddd d MMMM yyyy")
-            onAanwijzen: aan => paneel.wijsAan(klok, aan)
-            onGeklikt: paneel.r.toon("kalender", paneel.screen)
-            property date nu: new Date()
-            Timer { interval: 1000; repeat: true; running: true; triggeredOnStart: true; onTriggered: klok.nu = new Date() }
-            Column {
-                anchors.centerIn: parent
-                spacing: 1
-                Text { id: tijd; anchors.right: parent.right; text: Qt.formatTime(klok.nu, "HH:mm"); color: paneel.r.o.tekst; font.pixelSize: Math.round(12 * paneel.r.schaal) }
-                Text { id: datum; anchors.right: parent.right; text: Qt.formatDate(klok.nu, "dd-MM-yyyy"); color: paneel.r.o.tekst; font.pixelSize: Math.round(12 * paneel.r.schaal) }
-            }
-        }
-
-        // De bel: het meldingencentrum (alleen op het hoofdscherm), met het aantal nieuwe meldingen.
-        PaneelKnop {
-            id: belKnop
-            objectName: "belKnop"
-            anchors.verticalCenter: parent.verticalCenter
-            visible: paneel.hoofd
-            naam: meldingen.ongelezen > 0
-                  ? paneel.r.tr(meldingen.ongelezen + " nieuwe meldingen", meldingen.ongelezen + " new notifications")
-                  : paneel.r.tr("Meldingen", "Notifications")
-            actief: paneel.r.open === "meldingen"
-            o: paneel.r.o
-            zweef: paneel.zweefKleur
-            vol: paneel.actiefVlak
-            maat: paneel.knopMaat
-            breedte: Math.round(paneel.knopMaat * 0.9)
-            uitleg: naam
-            onAanwijzen: aan => paneel.wijsAan(belKnop, aan)
-            onGeklikt: paneel.r.toon("meldingen", paneel.screen)
-            // The bell of the icon theme, in the text colour, like the other tray icons. Do not disturb: struck through.
-            Image {
-                id: belIcoon
-                objectName: "belIcoon"
-                anchors.centerIn: parent
-                width: 16; height: 16
-                sourceSize.width: 16; sourceSize.height: 16
-                source: "image://icon/" + (paneel.r.snelStatus.niet_storen === true ? "notifications-disabled" : "notifications")
-                        + "?kleur=" + String(paneel.r.o.tekst).slice(-6)
-            }
-            Rectangle {
-                visible: meldingen.ongelezen > 0
-                anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 3
-                width: Math.max(16, teller.implicitWidth + 8); height: 16; radius: 8
-                color: paneel.r.o.accent
-                Text { id: teller; anchors.centerIn: parent; text: meldingen.ongelezen > 9 ? "9+" : meldingen.ongelezen; color: "white"; font.pixelSize: 10; font.bold: true }
-            }
-        }
-
-        // No 'Show desktop' strip at the far right any more (2026-12): it looked like a button that did nothing, and
-        // with true black the desktop it showed was just black. Win+D and right-click > Show desktop still do it.
-        // A little room after the bell, so it does not touch the edge of the screen.
-        Item { width: 6; height: parent.height }
     }
 }

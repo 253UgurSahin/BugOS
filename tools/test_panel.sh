@@ -91,11 +91,11 @@ if command -v node >/dev/null 2>&1; then
     UIT="$(PRINT=1 node "$ROOT/tools/panel-sim.js" "$TMP/paneel.js" "$LIJST" 'taakbalkStand();')"
     klopt '[ "$(head -1 <<<"$UIT")" = "print:stijl=zwevend plek=bottom verbergen=none achtergrond=adaptive grootte=normaal namen=icoon groeperen=samen zoeken=uit klok=tijd-datum" ]' \
         "taskbar: the settings as key=value words ($(head -1 <<<"$UIT"))"
-    UIT="$(PANEEL=1 node "$ROOT/tools/panel-sim.js" "$TMP/paneel.js" "$LIJST" 'taakbalkZet("stijl", "vast"); verhouding(false);')"
-    klopt 'grep -q "^floating=true location=bottom hiding=none lengthMode=fill" <<<"$UIT"' \
-        "taskbar: the Windows 11 step makes the bar floating by default ($(grep floating <<<"$UIT"))"
-    UIT="$(PANEEL=1 node "$ROOT/tools/panel-sim.js" "$TMP/paneel.js" "$LIJST" 'taakbalkZet("stijl", "vast"); verhouding(true);')"
-    klopt 'grep -q "^floating=false " <<<"$UIT"' "taskbar: a style you chose yourself stays ($(grep floating <<<"$UIT"))"
+    UIT="$(PANEEL=1 node "$ROOT/tools/panel-sim.js" "$TMP/paneel.js" "$LIJST" 'taakbalkZet("stijl", "zwevend"); verhouding(false);')"
+    klopt 'grep -q "^floating=false location=bottom hiding=none lengthMode=fill" <<<"$UIT"' \
+        "taskbar: the Windows 11 step makes the bar fixed across the width by default, not floating ($(grep floating <<<"$UIT"))"
+    UIT="$(PANEEL=1 node "$ROOT/tools/panel-sim.js" "$TMP/paneel.js" "$LIJST" 'taakbalkZet("stijl", "zwevend"); verhouding(true);')"
+    klopt 'grep -q "^floating=true " <<<"$UIT"' "taskbar: a style you chose yourself (floating) stays ($(grep floating <<<"$UIT"))"
     UIT="$(PRINT=1 node "$ROOT/tools/panel-sim.js" "$TMP/paneel.js" "org.kde.plasma.icontasks,org.kde.plasma.systemtray" 'taakbalkStand();')"
     klopt '[ "$(head -1 <<<"$UIT")" = "print:geen" ]' "taskbar: a panel without a start menu or quick menu is not the taskbar"
     UIT="$(PANEEL=1 PRINT=1 node "$ROOT/tools/panel-sim.js" "$TMP/paneel.js" "$LIJST" \
