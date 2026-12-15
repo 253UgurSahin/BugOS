@@ -44,6 +44,9 @@ EXE_LOG="$EXE_LOG_DIR/exe.log"
 # to exe.log (by its name), and its program's output must not end up split over two files or be thrown away by a
 # third start. Only a log that grew past 4 MB is moved anyway.
 EXE_RUNS="$EXE_LOG_DIR/exe.runs"
+# The starters (start menu, desktop) that a run already reported after an install, as "<time> <path>": another run
+# that overlapped with it must not report them again (see eigen_starters). Emptied when no other run is going.
+STARTERS_GEMELD="$EXE_LOG_DIR/exe.starters"
 VAST_SPOOR=/dev/null
 andere_runs() {
     local f
@@ -56,6 +59,14 @@ opruimen() {
     rm -f -- "$EXE_RUNS/$$" 2>/dev/null
     [ "$VAST_SPOOR" = /dev/null ] || rm -f -- "$VAST_SPOOR"
     [ -z "${STARTERS_MERK:-}" ] || rm -f -- "$STARTERS_MERK"
+    [ -z "${MSI_RUN_LOG:-}" ] || rm -f -- "$MSI_RUN_LOG"
+}
+# exec replaces this run with another program, and then the EXIT trap does not run: clean up first. Otherwise this
+# run's files stay behind, and a program that stays open (bugos-windows) keeps counting as a running bugos-exe run.
+replace_run() {
+    opruimen
+    trap - EXIT
+    exec "$@"
 }
 if mkdir -p -- "$EXE_RUNS" 2>/dev/null && : >"$EXE_RUNS/$$" 2>/dev/null; then
     trap opruimen EXIT
@@ -63,6 +74,7 @@ if mkdir -p -- "$EXE_RUNS" 2>/dev/null && : >"$EXE_RUNS/$$" 2>/dev/null; then
     if [ -f "$EXE_LOG" ] && { [ -z "$ANDERE_RUNS" ] || [ "$(stat -c %s -- "$EXE_LOG" 2>/dev/null || echo 0)" -gt 4194304 ]; }; then
         mv -f -- "$EXE_LOG" "$EXE_LOG.1" 2>/dev/null
     fi
+    [ -n "$ANDERE_RUNS" ] || rm -f -- "$STARTERS_GEMELD" 2>/dev/null
     : >>"$EXE_LOG" 2>/dev/null || EXE_LOG=/dev/null
 else
     EXE_LOG=/dev/null
@@ -344,7 +356,7 @@ print(app["adres"])' "$SLEUTEL" 2>/dev/null)" || ADRES=""
         if [ -n "$ADRES" ]; then
             melding "$(t "$APP staat in je startmenu" "$APP is in your start menu")" \
                 "$(t "Een web-app: $APP in een eigen venster." "A web app: $APP in its own window.")"
-            exec bugos-webapp "$ADRES"
+            replace_run bugos-webapp "$ADRES"
         fi
         fout "$(t "$APP in je startmenu zetten lukte niet." "Adding $APP to your start menu did not work.")"
         exit 1
@@ -376,14 +388,14 @@ elif ALT="$(zoek_alternatief)"; then
             "BugOS heeft al $APP. Dat doet hetzelfde als dit Windows-programma, en werkt beter op BugOS.\n\nWil je $APP openen?\n(Kies Nee om de Windows-versie toch te proberen.)" \
             "BugOS already has $APP. It does the same as this Windows program, and works better on BugOS.\n\nDo you want to open $APP?\n(Choose No to try the Windows version anyway.)")"; then
             if command -v gio >/dev/null 2>&1; then
-                exec gio launch "$DESKTOP"
+                replace_run gio launch "$DESKTOP"
             fi
-            exec kioclient exec "$DESKTOP"
+            replace_run kioclient exec "$DESKTOP"
         fi
     elif vraag "$(t \
         "Dit lijkt op een programma waarvoor een betere versie voor BugOS bestaat: $APP.\n\nWil je $APP uit de BugOS Winkel halen?\n(Kies Nee om de Windows-versie toch te proberen.)" \
         "This looks like a program that has a better version for BugOS: $APP.\n\nDo you want to get $APP from the BugOS Store?\n(Choose No to try the Windows version anyway.)")"; then
-        exec bugos-store "appstream://$ID"
+        replace_run bugos-store "appstream://$ID"
     fi
 fi
 
@@ -593,9 +605,11 @@ esac
 # --- .msi and after an installer: the diagnostic log, and what BugOS says when an installer is done ---
 # The steps of an install go to the diagnostic log (exe.log, see log above). An .msi also writes its own log
 # (msiexec /l) to ~/.cache/bugos/msi-last.log, only of the last one. "tail -n 40 ~/.cache/bugos/exe.log" shows what
-# went wrong.
+# went wrong. While it runs, msiexec writes to a file of this run only (msi-<pid>.log): two installs at the same time
+# would otherwise write into one file, and a failing one would put the other one's lines in exe.log.
 exe_log() { log "$@"; }
 MSI_LOG="$EXE_LOG_DIR/msi-last.log"
+MSI_RUN_LOG="$EXE_LOG_DIR/msi-$$.log"
 
 # The starters Wine writes for an installed program: in the start menu (applications/wine) and on the desktop.
 APPS_WINE="${XDG_DATA_HOME:-$HOME/.local/share}/applications/wine"
@@ -651,9 +665,52 @@ als_tekst() {
     x="${x//</‹}"
     echo "${x//>/›}"
 }
-# Made just before the program starts: the starters newer than it came from this install. opruimen removes it.
+# Only the starters of this run (from nieuwe_starters, on stdin). Windows programs often run side by side: a program
+# that is open while you install another one must not say "installed" for that one when you close it, and must not
+# open it again on Yes (container test 2026-12-15). Left out are:
+# - starters that another run already reported (STARTERS_GEMELD: that run ended first);
+# - starters that another run that is still going may have made (newer than its STARTERS_MERK), when that run is the
+#   more likely maker: an installer (by its name) while this run is none, or a run of the same kind that started after
+#   this one (a program that was already open while you installed something did not make its starters). That run
+#   reports them when it ends.
+starter_stempel() { find "$1" -maxdepth 0 -printf '%T@ %p\n' 2>/dev/null; }
+eigen_starters() {
+    local f r soort merk andere=()
+    for r in $(andere_runs); do
+        read -r soort merk <"$EXE_RUNS/$r" 2>/dev/null || continue
+        [ -n "$merk" ] && [ -f "$merk" ] || continue
+        if [ "$soort" != "$installatie" ]; then
+            [ "$soort" = 1 ] || continue
+        else
+            [ -n "$(find "$merk" -maxdepth 0 -newer "$STARTERS_MERK" 2>/dev/null)" ] || continue
+        fi
+        andere+=("$merk")
+    done
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        if grep -qxF -- "$(starter_stempel "$f")" "$STARTERS_GEMELD" 2>/dev/null; then
+            exe_log "starter already reported by another run: $f"
+            continue
+        fi
+        for merk in "${andere[@]}"; do
+            if [ -n "$(find "$f" -maxdepth 0 -newer "$merk" 2>/dev/null)" ]; then
+                exe_log "starter left to another run that is still going: $f"
+                continue 2
+            fi
+        done
+        echo "$f"
+    done
+}
+
+# An installer (by its name; a .msi always). A setup or install program (NSIS, Inno) gives 1 or 2 on Cancel: then do
+# not firmly say "does not work". A Microsoft redistributable (VC_redist.x64.exe) is one too.
+installatie=0
+case "${NAAM,,}" in *setup* | *install* | *redist* | *.msi) installatie=1 ;; esac
+# Made just before the program starts: the starters newer than it came from this install. opruimen removes it. The
+# run registry notes it, with whether this run is an installer, for eigen_starters in the other runs.
 STARTERS_MERK="$(mktemp 2>/dev/null)" || STARTERS_MERK=""
 trap opruimen EXIT
+[ ! -f "$EXE_RUNS/$$" ] || printf '%s %s\n' "$installatie" "$STARTERS_MERK" >"$EXE_RUNS/$$" 2>/dev/null
 
 # Wine can hang (a deadlock): the program runs, Task Manager shows it, but its window never comes. Wine says so in
 # its error messages: a thread waited more than 5 seconds for the lock with which Wine loads DLLs ("loader_section ...
@@ -765,7 +822,7 @@ START=$EPOCHSECONDS
 VAST_SPOOR="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/bugos-exe-XXXXXX" 2>/dev/null || mktemp 2>/dev/null)" || VAST_SPOOR=/dev/null
 case "${NAAM,,}" in
 # The .msi with its own log (/lie: errors, warnings and steps, about 40 KB), for exe.log when it does not work.
-*.msi) WINEDEBUG="$WINE_FOUTEN" wine msiexec /i "$BESTAND" /lie "$MSI_LOG" 2> >(wine_log) & ;;
+*.msi) WINEDEBUG="$WINE_FOUTEN" wine msiexec /i "$BESTAND" /lie "$MSI_RUN_LOG" 2> >(wine_log) & ;;
 *.bat | *.cmd) WINEDEBUG="$WINE_FOUTEN" wine cmd /c "$(WINEDEBUG=-all winepath -w "$BESTAND")" 2> >(wine_log) & ;;
 # .exe, en een Windows-snelkoppeling (.lnk): start opent wat erachter zit.
 *) WINEDEBUG="$WINE_FOUTEN" wine start /wait /unix "$BESTAND" 2> >(wine_log) & ;;
@@ -780,9 +837,15 @@ while [ "$GEZIEN" = 0 ] && [ $((EPOCHSECONDS - START)) -lt "$WACHT_OP_VASTLOPEN"
         TRAAG=1
         log "Wine waited more than 5 s for its loader lock: watching whether the program is stuck"
         # In the background: without a notification service notify-send waits half a minute, and the watch goes on.
-        melding "$(t "\"$TOON\" start langzaam" "\"$TOON\" is starting slowly")" \
-            "$(t "Een moment geduld. Loopt het vast, dan zegt BugOS dat binnen ongeveer een minuut." \
-                "Please wait a moment. If it gets stuck, BugOS tells you within about a minute.")" &
+        # Only an .exe gets the stuck question (programma_vastgelopen): only there the promise that BugOS says so.
+        if [[ "${NAAM,,}" == *.exe ]]; then
+            melding "$(t "\"$TOON\" start langzaam" "\"$TOON\" is starting slowly")" \
+                "$(t "Een moment geduld. Loopt het vast, dan zegt BugOS dat binnen ongeveer een minuut." \
+                    "Please wait a moment. If it gets stuck, BugOS tells you within about a minute.")" &
+        else
+            melding "$(t "\"$TOON\" start langzaam" "\"$TOON\" is starting slowly")" \
+                "$(t "Een moment geduld." "Please wait a moment.")" &
+        fi
     fi
     if REGEL="$(wine_vastgelopen)" && [ -n "$REGEL" ]; then
         GEZIEN=1
@@ -793,6 +856,12 @@ wait "$WINE_PID"
 CODE=$?
 DUUR=$((EPOCHSECONDS - START))
 log "end: $NAAM code=$CODE after ${DUUR}s"
+# This run's .msi log: its errors for below, then it becomes msi-last.log.
+MSI_ERRORS=""
+if [[ "${NAAM,,}" == *.msi ]] && [ -f "$MSI_RUN_LOG" ]; then
+    MSI_ERRORS="$(grep -aE 'rror|eturn value 3' -- "$MSI_RUN_LOG" 2>/dev/null | tail -n 15)"
+    mv -f -- "$MSI_RUN_LOG" "$MSI_LOG" 2>/dev/null
+fi
 # BugOS stopped this program from another run, because it was stuck (a second copy that waited for the first one):
 # that is no "does not work" message.
 if [ -f "$VAST_MERK.gestopt" ] && read -r GESTOPT_OM GESTOPT_DOOR <"$VAST_MERK.gestopt" 2>/dev/null &&
@@ -801,10 +870,6 @@ if [ -f "$VAST_MERK.gestopt" ] && read -r GESTOPT_OM GESTOPT_DOOR <"$VAST_MERK.g
     exit 1
 fi
 
-# An installer (by its name; a .msi always). A setup or install program (NSIS, Inno) gives 1 or 2 on Cancel: then do
-# not firmly say "does not work". A Microsoft redistributable (VC_redist.x64.exe) is one too.
-installatie=0
-case "${NAAM,,}" in *setup* | *install* | *redist* | *.msi) installatie=1 ;; esac
 # An installer that worked but asks for a restart: 3010 (ERROR_SUCCESS_REBOOT_REQUIRED) or 1641 (restart started),
 # from msiexec and from many installers (VC++ and .NET redistributables, a file that was in use). Linux keeps only the
 # last 8 bits: 194 and 105. Under Wine a restart means nothing: it worked, so the after-install question below, not
@@ -823,7 +888,7 @@ fi
 # Archives, ~/.cache/bugos-uitpakken), without the files next to it: many installers need those (MobaXterm's .msi
 # its MobaXterm_installer.dat). Then say what to do.
 if [[ "${NAAM,,}" == *.msi ]] && [ "$CODE" -ne 0 ]; then
-    grep -aE 'rror|eturn value 3' -- "$MSI_LOG" 2>/dev/null | tail -n 15 | while IFS= read -r regel; do
+    [ -z "$MSI_ERRORS" ] || printf '%s\n' "$MSI_ERRORS" | while IFS= read -r regel; do
         exe_log "  msi: $regel"
     done
     MAP_ECHT="$(dirname -- "$(realpath -- "$BESTAND" 2>/dev/null)")"
@@ -856,7 +921,7 @@ if [ "$CODE" -ne 0 ] && [ "$DUUR" -lt 10 ]; then
     if vraag "$(t \
         "Helaas, \"$TOON\" werkt niet op BugOS (nog niet).\n\nVaak mist er een onderdeel van Microsoft, zoals Visual C++ of .NET. Wil je dat toevoegen in Windows-programma's en het daarna opnieuw proberen?\n\nTip: kijk ook in de BugOS Winkel of er een versie voor BugOS is. Je computer is niet kapot, er is niks veranderd." \
         "Sorry, \"$TOON\" does not work on BugOS (yet).\n\nOften a component from Microsoft is missing, like Visual C++ or .NET. Do you want to add it in Windows programs and then try again?\n\nTip: also check the BugOS Store for a BugOS version. Your computer is fine, nothing has changed.")"; then
-        exec bugos-windows
+        replace_run bugos-windows
     fi
     exit 1
 fi
@@ -864,7 +929,8 @@ fi
 # An installer is done: say where the program is and offer to open it. A .msi without a UI (many company and
 # portable-app .msi files) showed nothing at all, and after a wizard BugOS said nothing either: the program was in
 # the start menu, but you had to know that (VM test 2026-12, MobaXterm). Only for what Wine put in the start menu or
-# on the desktop just now; a program that is no installer makes none.
+# on the desktop during this run, and not what another run made at the same time (eigen_starters). A program that is
+# no installer makes none, so it asks nothing.
 if [ "$CODE" -eq 0 ] && [ -n "$STARTERS_MERK" ]; then
     # Wine writes the starters a moment after the installer stops (winemenubuilder, one per shortcut): wait for that,
     # at most 15 seconds.
@@ -873,8 +939,12 @@ if [ "$CODE" -eq 0 ] && [ -n "$STARTERS_MERK" ]; then
         pgrep -u "$(id -u)" -r D,R,S -f 'winemenubuilder' >/dev/null 2>&1 || break   # not finished ones (zombies)
         sleep 0.5
     done
-    NIEUW="$(nieuwe_starters "$STARTERS_MERK")"
+    NIEUW="$(nieuwe_starters "$STARTERS_MERK" | eigen_starters)"
     exe_log "new starters: $(printf '%s' "$NIEUW" | tr '\n' ';')"
+    # Reported by this run: a run that is still going leaves them out when it ends.
+    printf '%s\n' "$NIEUW" | while IFS= read -r f; do
+        [ -z "$f" ] || starter_stempel "$f"
+    done >>"$STARTERS_GEMELD" 2>/dev/null
     HOOFD="$(printf '%s\n' "$NIEUW" | grep -v '^$' | hoofd_starter)"
     if [ -n "$HOOFD" ]; then
         PROG="$(als_tekst "$(starter_naam "$HOOFD")")"
@@ -885,12 +955,11 @@ if [ "$CODE" -eq 0 ] && [ -n "$STARTERS_MERK" ]; then
             "\"$PROG\" is geïnstalleerd. Je vindt het in het startmenu.\n\nWil je \"$PROG\" nu openen?" \
             "\"$PROG\" is installed. You find it in the start menu.\n\nDo you want to open \"$PROG\" now?")"; then
             exe_log "open: $HOOFD"
-            rm -f -- "$STARTERS_MERK"   # exec: the trap does not run
             # Like the start menu does (bugos-start-data): the starter itself.
             if command -v kioclient >/dev/null 2>&1; then
-                exec kioclient exec "$HOOFD"
+                replace_run kioclient exec "$HOOFD"
             fi
-            exec gio launch "$HOOFD"
+            replace_run gio launch "$HOOFD"
         fi
     elif [[ "${NAAM,,}" == *.msi ]]; then
         # (Also a repair or removal from the installer's own menu: so "done", not "installed".)

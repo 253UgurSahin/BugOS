@@ -461,7 +461,7 @@ rm -f "$TMP/meldingen"
 echo traag >"$TMP/gedrag-Traag.exe"
 echo 4 >"$TMP/duur-Traag.exe"
 code="$(draai_en "$TMP/vast/Traag.exe")"
-klopt '[ "$code" = 0 ] && grep -qx Traag.exe "$TMP/starts" && ! grep -q "vastgelopen\|got stuck" "$TMP/dialogen" && [ ! -s "$TMP/umu" ] && grep -q "is starting slowly" "$TMP/meldingen" 2>/dev/null && ! grep -q "Wine is stuck" "$EXELOG"' \
+klopt '[ "$code" = 0 ] && grep -qx Traag.exe "$TMP/starts" && ! grep -q "vastgelopen\|got stuck" "$TMP/dialogen" && [ ! -s "$TMP/umu" ] && grep -q "is starting slowly.*BugOS tells you" "$TMP/meldingen" 2>/dev/null && ! grep -q "Wine is stuck" "$EXELOG"' \
     "A healthy program that waited once for a slow DLL: no 'got stuck' question, only 'is starting slowly' ($code)"
 nep notify-send 'exit 0'
 opnieuw
@@ -569,27 +569,39 @@ starter() {   # starter FILE NAME EXE: a .desktop like the ones Wine writes
 }
 export -f starter
 export TMP
+# WINE_DUUR, MSI_DUUR: how long the program or the installer runs (after the starters). WINE_TRAAG: msiexec prints
+# Wine's loader-lock timeout once (a slow start). The msiexec log names the .msi, so a test can tell whose it is.
 nep wine 'echo "$*" >>"'"$TMP"'/wine-gestart"
-[ "$1" = msiexec ] || exit "${WINE_CODE:-0}"
-[ "$4" = /lie ] && printf "MSI (s) Note: 1: 2205\nAction ended: INSTALL. Return value %s.\n" "${MSI_UITKOMST:-1}" >"$5"
-[ -f "$TMP/geen-starters" ] && exit "${MSI_CODE:-0}"
+if [ "$1" != msiexec ]; then [ "$1" = start ] && sleep "${WINE_DUUR:-0}"; exit "${WINE_CODE:-0}"; fi
+[ "$4" = /lie ] && printf "MSI (s) Note: 1: 2205\nProduct: %s -- Error 1603.\nAction ended: INSTALL. Return value %s.\n" "$(basename "$3")" "${MSI_UITKOMST:-1}" >"$5"
+[ -n "${WINE_TRAAG:-}" ] && { cat "$TMP/L1" >&2; sleep 2.5; }
+[ -f "$TMP/geen-starters" ] && { sleep "${MSI_DUUR:-0}"; exit "${MSI_CODE:-0}"; }
 P="$XDG_DATA_HOME/applications/wine/Programs/Bug Tool"
 starter "$P/Bug Tool.desktop" "Bug Tool" bugtool.exe
 starter "$P/Uninstall Bug Tool.desktop" "Uninstall Bug Tool" unins000.exe
 starter "$TMP/thuis/Desktop/Bug Tool.desktop" "Bug Tool" bugtool.exe
+sleep "${MSI_DUUR:-0}"
 exit "${MSI_CODE:-0}"'
 draai_en() { HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" LANG=en_US.UTF-8 bash "$TMP/exe" "$1" >/dev/null 2>&1; echo $?; }
-opnieuw() { rm -rf "$M" "$TMP/thuis/Desktop" "$TMP/kioclient" "$TMP/wine-gestart" "$TMP/meldingen" "$TMP/draait" "$TMP/nee" "$TMP/geen-starters"; : >"$TMP/dialogen"; }
+opnieuw() { rm -rf "$M" "$TMP/thuis/Desktop" "$TMP/kioclient" "$TMP/wine-gestart" "$TMP/meldingen" "$TMP/draait" "$TMP/nee" "$TMP/geen-starters" "$TMP/bugos-windows" "$TMP/msi-cache/bugos/exe.log"; : >"$TMP/dialogen"; }
+# A run's own temporary files (mktemp) land here, to see that none stay behind.
+export TMPDIR="$TMP/tmpdir" XDG_RUNTIME_DIR="$TMP/run"
+mkdir -p "$TMPDIR" "$XDG_RUNTIME_DIR"
+RUNS="$TMP/msi-cache/bugos/exe.runs"
+# Nothing of finished runs is left: no entry in the run registry, no temporary files, no .msi log of a run.
+niets_over() { [ -z "$(find "$RUNS" "$TMPDIR" "$XDG_RUNTIME_DIR" -mindepth 1 2>/dev/null)" ] && [ -z "$(find "$TMP/msi-cache/bugos" -name 'msi-[0-9]*.log')" ]; }
 touch "$TMP/BugTool-1.2.msi"
 
 opnieuw
 code="$(draai_en "$TMP/BugTool-1.2.msi")"
-klopt '[ "$code" = 0 ] && grep -q "^msiexec /i $TMP/BugTool-1.2.msi /lie $TMP/msi-cache/bugos/msi-last.log$" "$TMP/wine-gestart"' \
-    ".msi: started with msiexec /i and its own log in ~/.cache/bugos/msi-last.log ($code)"
+klopt '[ "$code" = 0 ] && grep -q "^msiexec /i $TMP/BugTool-1.2.msi /lie $TMP/msi-cache/bugos/msi-[0-9]*\.log$" "$TMP/wine-gestart" && grep -q "BugTool-1.2.msi -- Error" "$TMP/msi-cache/bugos/msi-last.log"' \
+    ".msi: started with msiexec /i and its own log for this run, kept as ~/.cache/bugos/msi-last.log ($code)"
 klopt 'grep -qx "vraag" "$TMP/dialogen" && grep -qF "\"Bug Tool\" is installed. You find it in the start menu." "$TMP/dialogen" && grep -qF "open \"Bug Tool\" now?" "$TMP/dialogen"' \
     ".msi installed: BugOS says it is in the start menu and asks to open it (a .msi without a UI showed nothing)"
 klopt '[ "$(cat "$TMP/kioclient" 2>/dev/null)" = "exec $M/applications/wine/Programs/Bug Tool/Bug Tool.desktop" ]' \
     ".msi installed, Yes: the program's start-menu starter is opened (not its uninstaller, not the desktop copy)"
+klopt 'niets_over' \
+    ".msi installed, Yes (exec kioclient): the run leaves no registry entry, temporary files or .msi log behind"
 klopt 'grep -q "start: BugTool-1.2.msi" "$TMP/msi-cache/bugos/exe.log" && grep -q "end: BugTool-1.2.msi code=0" "$TMP/msi-cache/bugos/exe.log" && grep -q "new starters: .*Uninstall Bug Tool.desktop" "$TMP/msi-cache/bugos/exe.log" && grep -q "open: .*Programs/Bug Tool/Bug Tool.desktop" "$TMP/msi-cache/bugos/exe.log"' \
     "exe.log: the start, the exit code, the new starters and what was opened"
 
@@ -683,7 +695,74 @@ touch "$U/MobaXterm_installer.dat"
 MSI_CODE=67 draai_en "$U/MobaXterm_installer_26.7.msi" >/dev/null
 klopt '! grep -qF "Extract all" "$TMP/dialogen"' ".msi with its neighbour files: no 'Extract all' hint"
 
-unset XDG_DATA_HOME XDG_CACHE_HOME
+# Wait until a run in the background has started its program (at most 10 s).
+gestart() { for _ in $(seq 100); do grep -q "\] start: $1 " "$TMP/msi-cache/bugos/exe.log" 2>/dev/null && return 0; sleep 0.1; done; }
+# Review 2026-12-15: Windows programs run side by side. A plain program is open while a .msi installs (Yes opens the
+# installed program). Closing the plain program later must not say "installed" for that program, nor open it again.
+opnieuw
+touch "$TMP/spel.exe"
+(WINE_DUUR=3 draai_en "$TMP/spel.exe" >"$TMP/eerste-code") &
+EERSTE=$!
+gestart spel.exe
+code="$(draai_en "$TMP/BugTool-1.2.msi")"
+klopt '[ "$code" = 0 ] && [ "$(grep -c "is installed" "$TMP/dialogen")" = 1 ] && [ -e "$TMP/kioclient" ]' \
+    "A .msi installed while a plain program is open: asks once to open it ($code)"
+rm -f "$TMP/kioclient"
+wait "$EERSTE"
+klopt '[ "$(cat "$TMP/eerste-code")" = 0 ] && [ "$(grep -c "is installed" "$TMP/dialogen")" = 1 ] && [ ! -e "$TMP/kioclient" ] && ! grep -qF "is installed" "$TMP/meldingen" 2>/dev/null && grep -q "starter already reported by another run" "$TMP/msi-cache/bugos/exe.log"' \
+    "Then the plain program is closed: no 'installed' question or notification for the other program, nothing opened"
+klopt 'niets_over' "Both runs at once: nothing of them is left behind"
+# The other order: the plain program is closed while the installer still runs (its starters are already there). The
+# plain program says nothing; the installer asks when it is done.
+opnieuw
+(WINE_DUUR=2 draai_en "$TMP/spel.exe" >"$TMP/eerste-code") &
+EERSTE=$!
+gestart spel.exe
+code="$(MSI_DUUR=3 draai_en "$TMP/BugTool-1.2.msi")"
+wait "$EERSTE"
+klopt '[ "$code" = 0 ] && [ "$(cat "$TMP/eerste-code")" = 0 ] && [ "$(grep -c "is installed" "$TMP/dialogen")" = 1 ] && [ "$(cat "$TMP/kioclient" 2>/dev/null)" = "exec $M/applications/wine/Programs/Bug Tool/Bug Tool.desktop" ] && grep -q "starter left to another run that is still going" "$TMP/msi-cache/bugos/exe.log"' \
+    "A plain program closed while a .msi still installs: only the installer asks, once ($code)"
+# A reinstall of the same program later (a newer starter): asked again, although an earlier run reported the old one.
+opnieuw
+draai_en "$TMP/BugTool-1.2.msi" >/dev/null
+(WINE_DUUR=4 draai_en "$TMP/spel.exe" >/dev/null) &
+EERSTE=$!
+gestart spel.exe
+draai_en "$TMP/BugTool-1.2.msi" >/dev/null
+draai_en "$TMP/BugTool-1.2.msi" >/dev/null
+wait "$EERSTE"
+klopt '[ "$(grep -c "is installed" "$TMP/dialogen")" = 3 ]' \
+    "The same program installed again while another program is open: asked each time"
+
+# Two .msi installs at the same time, one fails: its 'msi:' lines in exe.log come from its own msiexec log.
+opnieuw
+touch "$TMP/geen-starters" "$TMP/Kapot.msi" "$TMP/Goed.msi"
+(MSI_CODE=67 MSI_UITKOMST=3 MSI_DUUR=2 draai_en "$TMP/Kapot.msi" >/dev/null) &
+EERSTE=$!
+gestart Kapot.msi
+code="$(draai_en "$TMP/Goed.msi")"
+wait "$EERSTE"
+KAPOT="$(grep "start: Kapot.msi" "$TMP/msi-cache/bugos/exe.log" | sed "s/.*\[\([0-9]*\)\].*/\1/")"
+klopt '[ "$code" = 0 ] && grep -q "\[$KAPOT\]   msi: Product: Kapot.msi -- Error" "$TMP/msi-cache/bugos/exe.log" && ! grep -q "msi: Product: Goed.msi" "$TMP/msi-cache/bugos/exe.log" && grep -q "Kapot.msi -- Error" "$TMP/msi-cache/bugos/msi-last.log" && niets_over' \
+    "Two .msi installs at once, one fails: exe.log has the errors of its own msiexec log, not the other one's"
+
+# Review 2026-12-15: a .msi that starts slowly is watched like an .exe, but only an .exe gets the stuck question. So
+# no promise that BugOS says when it gets stuck.
+opnieuw
+touch "$TMP/geen-starters"
+code="$(WINE_TRAAG=1 draai_en "$TMP/BugTool-1.2.msi")"
+klopt '[ "$code" = 0 ] && grep -q "is starting slowly" "$TMP/meldingen" && ! grep -q "BugOS tells you" "$TMP/meldingen"' \
+    "A .msi that starts slowly: 'is starting slowly', without the promise that BugOS says when it gets stuck ($code)"
+
+# A plain .exe that fails, Yes to "add a component" (exec bugos-windows, which stays open): nothing left behind, so
+# it does not count as a running run.
+opnieuw
+touch "$TMP/geen-starters"
+code="$(WINE_CODE=1 draai_en "$TMP/spel.exe")"
+klopt '[ -s "$TMP/bugos-windows" ] && niets_over' \
+    "A failing .exe, Yes opens Windows programs (exec): no registry entry or temporary files left behind ($code)"
+
+unset XDG_DATA_HOME XDG_CACHE_HOME TMPDIR XDG_RUNTIME_DIR
 rm -f "$TMP/bin/pgrep" "$TMP/bin/kioclient" "$TMP/bin/xdg-user-dir"
 
 echo "$fouten fout(en)."

@@ -26,6 +26,11 @@ website. Dit is wat BugOS dan doet (gebouwd 2026-11-24).
   startmenu** aan: Word, Excel, PowerPoint, Outlook en OneDrive als web-apps, elk in een eigen venster (de echte Office
   in je browser, gratis met een Microsoft-account). Nee kiezen probeert het installatieprogramma toch.
 - **Start een programma meteen niet**, dan vraagt BugOS of je onderdelen van Microsoft wilt toevoegen.
+- **After an installer** (an `.exe` installer, or a `.msi` with `msiexec /i`): BugOS looks for the starters Wine
+  just wrote in the start menu and on the desktop, says the program is installed and asks to open it. Windows programs
+  often run side by side, so a run only counts the starters it made itself: not the ones another run already reported,
+  and not the ones that another run that is still going more likely made (an installer, or a run that started later).
+  Closing a program that was open while you installed something else therefore asks nothing (review 2026-12-15).
 - **Welkom** > "Wat ga je doen?" heeft de schakelaar **Ik gebruik Microsoft Office**: dan staat Microsoft 365 meteen in het startmenu.
 - **Windows-programma's** (in het startmenu, en in Instellingen > Mijn apps) = `bugos-windows`:
   - je Windows-programma's, met **Verwijderen** (hun eigen verwijderprogramma, zoals in Windows);
@@ -42,7 +47,8 @@ website. Dit is wat BugOS dan doet (gebouwd 2026-11-24).
 - **A program that hangs while starting**: `bugos-exe` runs Wine with only its error messages (`WINEDEBUG=-all,err+all`)
   and watches the first ten minutes for Wine's deadlock message (`loader_section" wait timed out`). One such message is
   no proof: Wine prints it after 5 s of waiting, which a healthy program with a slow DLL (DRM, licence code) also
-  causes. Then BugOS only notes "is starting slowly". Wine waits 60 s more and prints it again only when the lock never
+  causes. Then BugOS only notes "is starting slowly" (for an `.exe` with "BugOS tells you if it gets stuck": only an
+  `.exe` gets the stuck question). Wine waits 60 s more and prints it again only when the lock never
   came free: the same thread, the same lock owner, about 65 s later. Then a BugOS window says the program got stuck (it
   runs, but its window never comes) and offers to stop it and try Proton (or only to stop it, without umu-run). No
   keeps waiting; BugOS asks once. Stopping only kills that program's Wine processes in the Windows folder (by its
@@ -59,9 +65,11 @@ website. Dit is wat BugOS dan doet (gebouwd 2026-11-24).
   1 MB of Wine output per run. Every line starts with the number of its run (`[pid]`), because Windows programs often
   run side by side. The log only moves to `exe.log.1` when no other `bugos-exe` run is still going (or past 4 MB), so a
   program that is still starting keeps all its lines in one file. Wine's errors never go to the screen. Send this file
-  when a Windows program does not work.
+  when a Windows program does not work. A `.msi` also writes its own log, to a file of its run while it installs, kept
+  afterwards as `~/.cache/bugos/msi-last.log`; the errors of a failing `.msi` go into `exe.log`.
 - Tested in `tools/test_exe.sh` (fake Wine; the hang with a fake that prints Wine's real deadlock message twice, a slow
-  but healthy start that prints it once, a second start while stuck, and two programs at once for the log).
+  but healthy start that prints it once, a second start while stuck, two programs at once for the log, and a program
+  that is open while a `.msi` installs).
 - `bugos-webapp <https-adres>` opent een web-app in de browser die je in Welkom koos als die een app-venster kan (Edge,
   Chrome, Chromium, Brave), anders een andere geïnstalleerde die het kan, en anders gewoon in de browser.
 
