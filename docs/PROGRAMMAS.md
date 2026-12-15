@@ -40,18 +40,28 @@ website. Dit is wat BugOS dan doet (gebouwd 2026-11-24).
   waits for the loader lock. Same image and Windows folder with Wine 11.0: MobaXterm opens. `tools/test_image.sh`
   checks the stable version.
 - **A program that hangs while starting**: `bugos-exe` runs Wine with only its error messages (`WINEDEBUG=-all,err+all`)
-  and watches the first ten minutes for Wine's deadlock message (`loader_section" wait timed out`). Then a BugOS window
-  says the program got stuck (it runs, but its window never comes) and offers to stop it and try Proton (or only to
-  stop it, without umu-run). No keeps waiting; BugOS asks once. Stopping only kills that program's Wine processes in
-  the Windows folder (by its Windows path), other Windows programs keep running.
+  and watches the first ten minutes for Wine's deadlock message (`loader_section" wait timed out`). One such message is
+  no proof: Wine prints it after 5 s of waiting, which a healthy program with a slow DLL (DRM, licence code) also
+  causes. Then BugOS only notes "is starting slowly". Wine waits 60 s more and prints it again only when the lock never
+  came free: the same thread, the same lock owner, about 65 s later. Then a BugOS window says the program got stuck (it
+  runs, but its window never comes) and offers to stop it and try Proton (or only to stop it, without umu-run). No
+  keeps waiting; BugOS asks once. Stopping only kills that program's Wine processes in the Windows folder (by its
+  Windows path), other Windows programs keep running. Opening a program that is still stuck from before (you chose No)
+  asks first whether to stop and restart it, instead of starting a second copy that would wait for the stuck one; No
+  then starts nothing. Another run of the same program that BugOS stopped this way ends without a "does not work"
+  message (state in `~/.cache/bugos/stuck/`).
 - **After a Wine update** BugOS updates the Windows folder itself (`wineboot -u` without a screen, behind a BugOS busy
   window). Wine writes its stamp `.update-timestamp` with a Windows line end (`\r\n`); until 2026-12-14 BugOS did not
   remove the `\r`, so it "updated Windows programs" at every start. Not while another Windows program runs: waiting for
   the update would stop that program after a minute (`wineserver -k`); the update then waits for a later start.
-- **Diagnostic log**: `~/.cache/bugos/exe.log` has the last run (the run before it is `exe.log.1`): BugOS's steps
+- **Diagnostic log**: `~/.cache/bugos/exe.log` has the last runs (the ones before it are in `exe.log.1`): BugOS's steps
   (Windows folder update, colours, start, exit code, a hang and what you chose) and Wine's error messages, at most about
-  1 MB. Wine's errors never go to the screen. Send this file when a Windows program does not work.
-- Tested in `tools/test_exe.sh` (fake Wine; the hang with a fake that prints Wine's real deadlock message).
+  1 MB of Wine output per run. Every line starts with the number of its run (`[pid]`), because Windows programs often
+  run side by side. The log only moves to `exe.log.1` when no other `bugos-exe` run is still going (or past 4 MB), so a
+  program that is still starting keeps all its lines in one file. Wine's errors never go to the screen. Send this file
+  when a Windows program does not work.
+- Tested in `tools/test_exe.sh` (fake Wine; the hang with a fake that prints Wine's real deadlock message twice, a slow
+  but healthy start that prints it once, a second start while stuck, and two programs at once for the log).
 - `bugos-webapp <https-adres>` opent een web-app in de browser die je in Welkom koos als die een app-venster kan (Edge,
   Chrome, Chromium, Brave), anders een andere geïnstalleerde die het kan, en anders gewoon in de browser.
 

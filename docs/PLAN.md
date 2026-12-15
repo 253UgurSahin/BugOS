@@ -216,6 +216,9 @@ All heavy work runs next to the window (a runspace, or a hidden administrator ta
   (a deadlock in imm32/win32u, see docs/PROGRAMMAS.md). The image now installs the stable Wine 11.0 from Fedora's
   release repo (build.sh); Notepad++'s menu bar was fine on Wine 11.0 (2026-11-23). bugos-exe notices such
   a hang, offers to stop the program or try Proton, and keeps a diagnostic log (`~/.cache/bugos/exe.log`).
+  2026-12-15 (review): the hang check only asks when Wine reports the same lock wait twice (65 s apart): one report
+  also comes from healthy programs with a slow DLL. A second start of a program that is still stuck asks first, and a
+  second program no longer moves the first one's log away. build.sh stops when dnf cannot read the release repo.
 - **Its own system on `kinoite-main`:** BugOS no longer builds on Aurora. Just like Bazzite, it builds on Universal Blue's plain base (Fedora Kinoite with codecs and drivers); the Nvidia version uses `kinoite-nvidia`. Because of that, BugOS is also called BugOS on the inside (`ID=bugos`, `ID_LIKE=fedora`) and handles its own updates: `rpm-ostreed-automatic.timer` for the system (staged, active after a restart) and `bugos-update-apps.timer` for the Flatpak apps (daily).
 
 ## Glossary

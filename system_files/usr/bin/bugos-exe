@@ -33,34 +33,61 @@ TOON="${TOON//</‹}"
 TOON="${TOON//>/›}"
 ALTERNATIEVEN=/usr/share/bugos/alternatives.txt
 
-# A diagnostic log of the last run, for when a Windows program does not work and the owner wants to send what
-# happened: ~/.cache/bugos/exe.log, with the run before it in exe.log.1. It has BugOS's own steps and Wine's error
-# messages (WINEDEBUG err, only into this log, never on screen). Wine's part is cut off at 1 MB per run.
-EXE_LOG="${XDG_CACHE_HOME:-$HOME/.cache}/bugos/exe.log"
-if mkdir -p -- "$(dirname -- "$EXE_LOG")" 2>/dev/null; then
-    [ -f "$EXE_LOG" ] && mv -f -- "$EXE_LOG" "$EXE_LOG.1" 2>/dev/null
-    : >"$EXE_LOG" 2>/dev/null || EXE_LOG=/dev/null
+# A diagnostic log of the last runs, for when a Windows program does not work and the owner wants to send what
+# happened: ~/.cache/bugos/exe.log, with the runs before it in exe.log.1. It has BugOS's own steps and Wine's error
+# messages (WINEDEBUG err, only into this log, never on screen). Wine's part is cut off at 1 MB per run. Every line
+# carries the number of its run ([pid]): Windows programs often run side by side.
+EXE_LOG_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/bugos"
+EXE_LOG="$EXE_LOG_DIR/exe.log"
+# Runs of bugos-exe that are still going (a Windows program can run for hours): one file per run, named after its
+# pid. A new run only moves exe.log to exe.log.1 when no other run is going: a run that is still going keeps writing
+# to exe.log (by its name), and its program's output must not end up split over two files or be thrown away by a
+# third start. Only a log that grew past 4 MB is moved anyway.
+EXE_RUNS="$EXE_LOG_DIR/exe.runs"
+VAST_SPOOR=/dev/null
+andere_runs() {
+    local f
+    for f in "$EXE_RUNS"/*; do
+        [ -f "$f" ] && [ "${f##*/}" != "$$" ] || continue
+        if kill -0 "${f##*/}" 2>/dev/null; then echo "${f##*/}"; else rm -f -- "$f"; fi
+    done
+}
+opruimen() { rm -f -- "$EXE_RUNS/$$" 2>/dev/null; [ "$VAST_SPOOR" = /dev/null ] || rm -f -- "$VAST_SPOOR"; }
+if mkdir -p -- "$EXE_RUNS" 2>/dev/null && : >"$EXE_RUNS/$$" 2>/dev/null; then
+    trap opruimen EXIT
+    ANDERE_RUNS="$(andere_runs | tr '\n' ' ')"
+    if [ -f "$EXE_LOG" ] && { [ -z "$ANDERE_RUNS" ] || [ "$(stat -c %s -- "$EXE_LOG" 2>/dev/null || echo 0)" -gt 4194304 ]; }; then
+        mv -f -- "$EXE_LOG" "$EXE_LOG.1" 2>/dev/null
+    fi
+    : >>"$EXE_LOG" 2>/dev/null || EXE_LOG=/dev/null
 else
     EXE_LOG=/dev/null
+    ANDERE_RUNS=""
 fi
-log() { printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$EXE_LOG" 2>/dev/null; }
+log() { printf '%s [%s] %s\n' "$(date '+%F %T')" "$$" "$*" >>"$EXE_LOG" 2>/dev/null; }
 # Wine's error messages: only the err class, from every part of Wine (no fixme and trace: those fill megabytes).
 WINE_FOUTEN="-all,err+all"
-# Wine's output (stderr) into the log, at most 1 MB. Line by line as it comes (BugOS watches the log while the program
-# starts, see wine_vastgelopen), and it keeps reading after the 1 MB, so Wine never waits on a full pipe.
+# Wine's output (stderr) into the log, at most 1 MB. Line by line as it comes, and it keeps reading after the 1 MB, so
+# Wine never waits on a full pipe. Wine's "loader lock" timeouts also go, with the time, to this run's own file
+# (VAST_SPOOR): BugOS watches that while the program starts (see wine_vastgelopen), not exe.log, which other runs
+# share.
+VAST_PATROON='loader_section" wait timed out'
 wine_log() {
-    local regel n=0
+    local regel later n=0 voor="[$$] "
     while IFS= read -r regel || [ -n "$regel" ]; do
-        n=$((n + ${#regel} + 1))
+        case "$regel" in *"$VAST_PATROON"*) [ -f "$VAST_SPOOR" ] && printf '%s %s\n' "$EPOCHSECONDS" "$regel" >>"$VAST_SPOOR" ;; esac
+        n=$((n + ${#voor} + ${#regel} + 1))
         if [ "$n" -gt 1048576 ]; then
-            printf '%s\n' "(the rest of Wine's output is left out)"
-            cat >/dev/null
+            printf '%s%s\n' "$voor" "(the rest of Wine's output is left out)"
+            grep --line-buffered -F -- "$VAST_PATROON" | while IFS= read -r later; do
+                [ -f "$VAST_SPOOR" ] && printf '%s %s\n' "$EPOCHSECONDS" "$later" >>"$VAST_SPOOR"
+            done
             return 0
         fi
-        printf '%s\n' "$regel"
+        printf '%s%s\n' "$voor" "$regel"
     done >>"$EXE_LOG" 2>/dev/null
 }
-log "bugos-exe (game=$GAME wine-only=$WINE_ONLY): $BESTAND"
+log "bugos-exe (game=$GAME wine-only=$WINE_ONLY): $BESTAND${ANDERE_RUNS:+ (other runs still going: $ANDERE_RUNS)}"
 
 # Is er een beter, echt Linux-alternatief? Dan dat eerst aanbieden.
 # Uitvoer: "naam|id", of "naam|id|Engelse naam" als de regel in alternatives.txt een Engelse naam heeft (een vierde
@@ -374,13 +401,13 @@ log "Windows folder $WINEPREFIX, screen: WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-none
 # Daarna wachten tot de Wine-achtergronddienst (wineserver) van dat klaarzetten weg is: anders zou het programma
 # straks in die sessie zonder scherm starten en zie je zijn venster niet. Hoogstens een minuut, dan stoppen we hem.
 wine_klaarzetten() {
-    if env -u DISPLAY -u WAYLAND_DISPLAY WINEDEBUG="$WINE_FOUTEN" wineboot --init >/dev/null 2>>"$EXE_LOG"; then
+    if env -u DISPLAY -u WAYLAND_DISPLAY WINEDEBUG="$WINE_FOUTEN" wineboot --init >/dev/null 2> >(wine_log); then
         wine_klaar_wachten
         return 0
     fi
     log "wineboot --init without a screen did not work: once more with a screen"
     wineserver -k >/dev/null 2>&1
-    WINEDEBUG="$WINE_FOUTEN" wineboot --init >/dev/null 2>>"$EXE_LOG"
+    WINEDEBUG="$WINE_FOUTEN" wineboot --init >/dev/null 2> >(wine_log)
 }
 # Wait until Wine's background service (wineserver) of a step without a screen is gone; at most a minute.
 wine_klaar_wachten() {
@@ -528,7 +555,7 @@ elif wine_bijwerken_nodig; then
     fi
     # Without a screen, like the first time; if it does not work, Wine does it itself when the program starts.
     log "Windows folder needs an update (stamp $(head -c 40 "$WINEPREFIX/.update-timestamp" 2>/dev/null | tr -d '\r\n')): wineboot -u"
-    env -u DISPLAY -u WAYLAND_DISPLAY WINEDEBUG="$WINE_FOUTEN" timeout 600 wineboot -u >/dev/null 2>>"$EXE_LOG"
+    env -u DISPLAY -u WAYLAND_DISPLAY WINEDEBUG="$WINE_FOUTEN" timeout 600 wineboot -u >/dev/null 2> >(wine_log)
     log "wineboot -u done ($?)"
     wine_klaar_wachten
     bezig_uit
@@ -545,7 +572,7 @@ if [ -f "$KLEUREN" ]; then
     STEMPEL="$THEMA $(cksum <"$KLEUREN")"
     if [ "$(cat "$WINEPREFIX/.bugos-kleuren" 2>/dev/null)" != "$STEMPEL" ]; then
         log "colours: $THEMA"
-        WINEDEBUG="$WINE_FOUTEN" wine regedit /S "$(WINEDEBUG=-all winepath -w "$KLEUREN")" >/dev/null 2>>"$EXE_LOG" &&
+        WINEDEBUG="$WINE_FOUTEN" wine regedit /S "$(WINEDEBUG=-all winepath -w "$KLEUREN")" >/dev/null 2> >(wine_log) &&
             echo "$STEMPEL" >"$WINEPREFIX/.bugos-kleuren"
     fi
 fi
@@ -561,30 +588,67 @@ esac
 
 # Wine can hang (a deadlock): the program runs, Task Manager shows it, but its window never comes. Wine says so in
 # its error messages: a thread waited more than 5 seconds for the lock with which Wine loads DLLs ("loader_section ...
-# wait timed out"). A working program never holds that lock that long, and a deadlocked one never gets out again.
-# Seen with MobaXterm 26.7 on Fedora's Wine 11.22 (2026-12-14): a thread that exits holds the loader lock and waits for
-# win32u's lock (imm32, Wine commit 80614331), while the main thread holds win32u's lock and waits for the loader lock
-# (WM_SETICON). BugOS watches the first minutes of a start for this, says what happened and offers a way out, instead
-# of leaving an invisible program behind.
+# wait timed out"). Seen with MobaXterm 26.7 on Fedora's Wine 11.22 (2026-12-14): a thread that exits holds the loader
+# lock and waits for win32u's lock (imm32, Wine commit 80614331), while the main thread holds win32u's lock and waits
+# for the loader lock (WM_SETICON). BugOS watches the first minutes of a start for this, says what happened and offers
+# a way out, instead of leaving an invisible program behind.
+# One such message is no proof: a healthy program whose DLL starts slowly (DRM, licence or anti-virus code, a slow
+# drive) also holds the lock for more than 5 seconds (container test 2026-12-15: a program that waits 8 s for a slow
+# DLL got the "got stuck" question with its window already on screen). Wine prints the message after 5 s and then
+# waits 60 s more before it prints it again (RtlpWaitForCriticalSection). Only a lock that never comes free makes the
+# same thread print it a second time for the same lock owner, about 65 s later: then BugOS asks. After the first
+# message, BugOS only says that the start takes long.
 WACHT_OP_VASTLOPEN=600   # seconds: such a deadlock happens while a program starts
-wine_vastgelopen() { tail -c +"$1" -- "$EXE_LOG" 2>/dev/null | grep -m1 -F 'loader_section" wait timed out'; }
+# BUGOS_EXE_HANG_CONFIRM: only for tools/test_exe.sh (Wine itself repeats the message after 65 s).
+VAST_BEVESTIG="${BUGOS_EXE_HANG_CONFIRM:-55}"
+# The confirming message, or nothing: the same waiting thread and the same lock owner (and the same lock) twice, at
+# least VAST_BEVESTIG seconds apart. VAST_SPOOR has "<seconds> <Wine's line>" (wine_log).
+wine_vastgelopen() {
+    awk -v min="$VAST_BEVESTIG" '
+        match($0, /section [0-9A-Fa-fx]+ .* in thread [0-9A-Fa-f]+, blocked by [0-9A-Fa-f]+/) {
+            k = substr($0, RSTART, RLENGTH)
+            if (!(k in eerst)) eerst[k] = $1
+            else if ($1 - eerst[k] >= min) { sub(/^[0-9]+ /, ""); print; exit }
+        }' "$VAST_SPOOR" 2>/dev/null
+}
 
-# Stop the stuck program: the Wine processes of this Windows folder that run this .exe (Wine names its processes
-# after the Windows path, such as Z:\home\me\app.exe). Other Windows programs keep running.
-stop_programma() {
+# A program that got stuck and that the user let wait (No) is noted in VAST_MAP, with its Windows path. Opening it
+# again would start a second copy that waits for the stuck one, without any message (container test 2026-12-15: two
+# invisible MobaXterms in Task Manager). Then BugOS asks first. When BugOS stops a stuck program, it notes the time and
+# its own run (.gestopt): another run of the same program (a copy that was started meanwhile, or the run that was still
+# waiting for the stuck one) then ends without a "does not work" message.
+VAST_MAP="$EXE_LOG_DIR/stuck"
+VAST_MERK="$VAST_MAP/$(printf '%s|%s' "$WINEPREFIX" "$(realpath -- "$BESTAND" 2>/dev/null || echo "$BESTAND")" | cksum | cut -d' ' -f1)"
+WINPAD=""
+# The Windows path of the program, as Wine names its processes (such as Z:\home\me\app.exe).
+windows_pad() {
+    [ -n "$WINPAD" ] || WINPAD="$(WINEDEBUG=-all timeout 20 winepath -w "$BESTAND" 2>/dev/null)"
+    printf '%s' "$WINPAD"
+}
+# The processes of this program in this Windows folder. Other Windows programs are not in it.
+programma_pids() {
     local winpad p
-    winpad="$(WINEDEBUG=-all timeout 20 winepath -w "$BESTAND" 2>/dev/null)"
-    log "stopping the stuck program: ${winpad:-$BESTAND}"
+    winpad="$(windows_pad)"
+    [ -n "$winpad" ] || return 0
     for p in /proc/[0-9]*; do
-        [ -n "$winpad" ] && [ "$(tr '\0' '\n' <"$p/cmdline" 2>/dev/null | head -1)" = "$winpad" ] || continue
+        [ "$(tr '\0' '\n' <"$p/cmdline" 2>/dev/null | head -1)" = "$winpad" ] || continue
         tr '\0' '\n' <"$p/environ" 2>/dev/null | grep -qxF "WINEPREFIX=$WINEPREFIX" || continue
-        kill -9 "${p#/proc/}" 2>/dev/null
+        echo "${p#/proc/}"
     done
-    kill "$WINE_PID" 2>/dev/null
+}
+
+# Stop the stuck program: its own Wine processes (programma_pids). Other Windows programs keep running.
+stop_programma() {
+    local p
+    log "stopping the stuck program: $(windows_pad)"
+    for p in $(programma_pids); do kill -9 "$p" 2>/dev/null; done
+    [ -z "${WINE_PID:-}" ] || kill "$WINE_PID" 2>/dev/null
+    mkdir -p -- "$VAST_MAP" 2>/dev/null && echo "$EPOCHSECONDS $$" >"$VAST_MERK.gestopt" 2>/dev/null
+    rm -f -- "$VAST_MERK"
 }
 
 programma_vastgelopen() {
-    log "Wine is stuck (deadlock): $1"
+    log "Wine is stuck (deadlock, the same wait timed out twice): $1"
     # Only for an .exe: that is what BugOS can stop by itself and what Proton can start.
     [[ "${NAAM,,}" == *.exe ]] || return 0
     if command -v "$UMU_RUN" >/dev/null 2>&1; then
@@ -603,12 +667,33 @@ programma_vastgelopen() {
         stop_programma
         exit 1
     fi
+    mkdir -p -- "$VAST_MAP" 2>/dev/null && windows_pad >"$VAST_MERK" 2>/dev/null
     log "stuck: the user keeps waiting"
 }
 
+# Opened again while it is still stuck from before (the user chose No): ask, instead of a second invisible copy.
+if [[ "${NAAM,,}" == *.exe ]] && [ -f "$VAST_MERK" ]; then
+    WINPAD="$(cat -- "$VAST_MERK" 2>/dev/null)"
+    if [ -n "$(programma_pids)" ]; then
+        log "got stuck before and still runs: $WINPAD"
+        if vraag "$(t \
+            "\"$TOON\" zit nog vast van de vorige keer: het draait wel (je ziet het in Taakbeheer), maar het venster kwam nooit.\n\nZal BugOS het stoppen en opnieuw starten?\n(Kies Nee om het zo te laten. BugOS start dan geen tweede, want die zou op de vastgelopen wachten.)" \
+            "\"$TOON\" is still stuck from last time: it is running (you can see it in Task Manager), but its window never came.\n\nShall BugOS stop it and start it again?\n(Choose No to leave it. BugOS then does not start a second one, because that one would wait for the stuck one.)")"; then
+            log "stuck before: the user stops it and starts it again"
+            stop_programma
+            sleep 1
+        else
+            log "stuck before: the user leaves it, no second copy"
+            exit 0
+        fi
+    else
+        rm -f -- "$VAST_MERK"
+    fi
+fi
+
 log "start: $NAAM with $(wine --version 2>&1 | head -1)"
-START=$(date +%s)
-LOG_BEGIN=$(($(stat -c %s -- "$EXE_LOG" 2>/dev/null || echo 0) + 1))
+START=$EPOCHSECONDS
+VAST_SPOOR="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/bugos-exe-XXXXXX" 2>/dev/null || mktemp 2>/dev/null)" || VAST_SPOOR=/dev/null
 case "${NAAM,,}" in
 *.msi) WINEDEBUG="$WINE_FOUTEN" wine msiexec /i "$BESTAND" 2> >(wine_log) & ;;
 *.bat | *.cmd) WINEDEBUG="$WINE_FOUTEN" wine cmd /c "$(WINEDEBUG=-all winepath -w "$BESTAND")" 2> >(wine_log) & ;;
@@ -617,17 +702,34 @@ case "${NAAM,,}" in
 esac
 WINE_PID=$!
 GEZIEN=0
-while [ "$GEZIEN" = 0 ] && [ $(($(date +%s) - START)) -lt "$WACHT_OP_VASTLOPEN" ] && kill -0 "$WINE_PID" 2>/dev/null; do
+TRAAG=0
+while [ "$GEZIEN" = 0 ] && [ $((EPOCHSECONDS - START)) -lt "$WACHT_OP_VASTLOPEN" ] && kill -0 "$WINE_PID" 2>/dev/null; do
     sleep 1
-    if REGEL="$(wine_vastgelopen "$LOG_BEGIN")" && [ -n "$REGEL" ]; then
+    if [ "$TRAAG" = 0 ] && [ -s "$VAST_SPOOR" ]; then
+        # The first "wait timed out": maybe slow, maybe stuck. Say that it takes long; ask only when it is confirmed.
+        TRAAG=1
+        log "Wine waited more than 5 s for its loader lock: watching whether the program is stuck"
+        # In the background: without a notification service notify-send waits half a minute, and the watch goes on.
+        melding "$(t "\"$TOON\" start langzaam" "\"$TOON\" is starting slowly")" \
+            "$(t "Een moment geduld. Loopt het vast, dan zegt BugOS dat binnen ongeveer een minuut." \
+                "Please wait a moment. If it gets stuck, BugOS tells you within about a minute.")" &
+    fi
+    if REGEL="$(wine_vastgelopen)" && [ -n "$REGEL" ]; then
         GEZIEN=1
         programma_vastgelopen "$REGEL"
     fi
 done
 wait "$WINE_PID"
 CODE=$?
-DUUR=$(($(date +%s) - START))
+DUUR=$((EPOCHSECONDS - START))
 log "ended with code $CODE after $DUUR s"
+# BugOS stopped this program from another run, because it was stuck (a second copy that waited for the first one):
+# that is no "does not work" message.
+if [ -f "$VAST_MERK.gestopt" ] && read -r GESTOPT_OM GESTOPT_DOOR <"$VAST_MERK.gestopt" 2>/dev/null &&
+    [[ "$GESTOPT_OM" =~ ^[0-9]+$ ]] && [ "$GESTOPT_OM" -ge "$START" ] && [ "$GESTOPT_DOOR" != "$$" ]; then
+    log "stopped by BugOS because it was stuck (run $GESTOPT_DOOR)"
+    exit 1
+fi
 
 # Annuleren in een Windows-installatie (msiexec 1602, ERROR_CANCELLED 1223): niets aan de hand, niets zeggen (U082).
 # Linux houdt van een afsluitcode alleen de laatste 8 bits over: 1602 wordt 66, 1223 wordt 199.

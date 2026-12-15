@@ -94,9 +94,18 @@ done
 #    lock. On Wine 11.0 MobaXterm opens normally (container test, same image, same Windows folder).
 #  - Notepad++'s menu bar on Wine 11.21 (docs/PLAN.md).
 # wine-mono comes from the same repo, so it is the version this Wine looks for (tools/test_image.sh, D-05). No stable
-# Wine in the release repo (a new Fedora that has none yet)? Then the newest, as before.
-WINE_STABIEL="$(dnf5 repoquery -q --repo=fedora --latest-limit=1 --arch=x86_64 --qf '%{version}-%{release}\n' wine-core 2>/dev/null | head -1)"
-MONO_STABIEL="$(dnf5 repoquery -q --repo=fedora --latest-limit=1 --qf '%{version}-%{release}\n' wine-mono 2>/dev/null | head -1)"
+# Wine in the release repo (a new Fedora that has none yet)? Then the newest, as before, with a warning in the log.
+# A query that fails (dnf cannot read the release repo: a mirror or metadata error, a wrong repo id) stops the build
+# with dnf's own message: otherwise it would quietly ship the development snapshot (review 2026-12-15). Only an empty
+# answer from a release repo that dnf could read means "no stable Wine". The choice is written to
+# /usr/share/bugos/wine-release for tools/test_image.sh.
+if ! WINE_STABIEL="$(dnf5 repoquery -q --repo=fedora --latest-limit=1 --arch=x86_64 --qf '%{version}-%{release}\n' wine-core)" ||
+    ! MONO_STABIEL="$(dnf5 repoquery -q --repo=fedora --latest-limit=1 --qf '%{version}-%{release}\n' wine-mono)"; then
+    echo "ERROR: dnf could not read Fedora's release repo ('fedora') to pick the stable Wine. Stopping the build." >&2
+    exit 1
+fi
+WINE_STABIEL="${WINE_STABIEL%%$'\n'*}"
+MONO_STABIEL="${MONO_STABIEL%%$'\n'*}"
 if [[ "$WINE_STABIEL" =~ ^[0-9]+\.0(\.[0-9]+)?- ]] && [ -n "$MONO_STABIEL" ]; then
     echo "Wine: the stable release $WINE_STABIEL with wine-mono $MONO_STABIEL"
     for i in "${!PAKKETTEN[@]}"; do
@@ -105,8 +114,11 @@ if [[ "$WINE_STABIEL" =~ ^[0-9]+\.0(\.[0-9]+)?- ]] && [ -n "$MONO_STABIEL" ]; th
         wine-mono) PAKKETTEN[i]="wine-mono-$MONO_STABIEL" ;;
         esac
     done
+    echo "stable $WINE_STABIEL" >/usr/share/bugos/wine-release
 else
-    echo "Wine: no stable release in the release repo ('$WINE_STABIEL'), the newest from updates"
+    echo "WARNING: Wine: no stable release in the release repo ('$WINE_STABIEL'), the newest from updates." \
+        "Development snapshots have broken Windows programs before (MobaXterm on 11.22)."
+    echo "newest (the release repo had no stable Wine: '$WINE_STABIEL')" >/usr/share/bugos/wine-release
 fi
 if [ "${#PAKKETTEN[@]}" -gt 0 ]; then
     dnf5 install -y --skip-unavailable "${PAKKETTEN[@]}"

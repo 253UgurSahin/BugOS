@@ -208,8 +208,9 @@ klopt '[ ! -e "$NTDLL" ] || matchpathcon "$NTDLL" | grep -q textrel_shlib_t' "Wi
 klopt 'v="$(rpm -q --qf "%{VERSION}" wine-mono)" && [ -d "/usr/share/wine/mono/wine-mono-$v" ] && strings -el /usr/lib64/wine-wow64/wine/x86_64-windows/appwiz.cpl | grep -q "wine-mono-$v"' \
     "Windows-programma's: wine-mono hoort bij deze Wine (geen Mono-download bij de eerste keer) (D-05)"
 # The stable Wine (x.0) from Fedora's release repo, not a development snapshot: MobaXterm hung before its window on
-# Wine 11.22 (a deadlock, build.sh). Only when the release repo has a stable Wine, as build.sh does.
-klopt 'v="$(rpm -q --qf "%{VERSION}" wine-core)" && { [[ "$v" =~ ^[0-9]+\.0(\.[0-9]+)?$ ]] || ! dnf5 repoquery -q --repo=fedora wine-core 2>/dev/null | grep -qE "^wine-core-[0-9:]*[0-9]+\.0(\.[0-9]+)?-"; }' \
+# Wine 11.22 (a deadlock, build.sh). Only when the release repo had no stable Wine (build.sh wrote that down in
+# wine-release) may it be another version. No dnf query here: the check also works without internet.
+klopt 'v="$(rpm -q --qf "%{VERSION}" wine-core)" && { [[ "$v" =~ ^[0-9]+\.0(\.[0-9]+)?$ ]] && grep -q "^stable $v-" /usr/share/bugos/wine-release || grep -q "^newest" /usr/share/bugos/wine-release; }' \
     "Windows programs: the stable Wine release ($(rpm -q --qf "%{VERSION}" wine-core 2>/dev/null)), not a development snapshot"
 # Games with Proton outside Steam (bugos-exe --game): umu-run from the pinned release, and vulkaninfo for the check
 # whether DXVK can run on a real graphics card.

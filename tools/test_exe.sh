@@ -398,54 +398,159 @@ klopt '[ ! -s "$TMP/umu" ] && [ ! -e "$TMP/bugos-windows" ]' "Wine fails, No to 
 rm -f "$TMP/nee"
 # Wine hangs while the program starts (container test 2026-12-14, MobaXterm 26.7 on Wine 11.22: a deadlock on the
 # loader lock; Task Manager shows the program but its window never comes). A fake Wine says what the real one says and
-# keeps a process running that is named after the program's Windows path (winepath -w), like Wine does. BugOS notices
-# it, says so, and offers Proton; Yes stops the stuck program and starts it with Proton.
-VAST_REGEL='0120:err:sync:RtlpWaitForCriticalSection section 7B0E1300 "dlls/ntdll/loader.c: loader_section" wait timed out in thread 0120, blocked by 0164, retrying (60 sec)'
-nep wine 'if [ "$1" = start ]; then echo '"'$VAST_REGEL'"' >&2; (exec -a "$(winepath -w "$4")" sleep "$(cat "'"$TMP"'/vast-duur" 2>/dev/null || echo 30)") & echo $! >"'"$TMP"'/vast-pid"; wait; fi; exit 0'
+# keeps a process running that is named after the program's Windows path (winepath -w), like Wine does. What it says
+# depends on gedrag-<name>: "vast" (the default) is a real deadlock: the same thread times out on the same lock owner
+# again later (real Wine: 65 s later; here 2.5 s, with BUGOS_EXE_HANG_CONFIRM=2). "traag" is a healthy program that
+# only waited once (a slow DLL), "anders" two different waits, "snel" the same wait twice right after each other.
+# A second start of the same name ("wacht") says nothing and just waits, like a second MobaXterm next to a stuck one.
+# duur-<name>: how long the program runs.
+printf '%s\n' '0120:err:sync:RtlpWaitForCriticalSection section 7B0E1300 "dlls/ntdll/loader.c: loader_section" wait timed out in thread 0120, blocked by 0164, retrying (60 sec)' >"$TMP/L1"
+printf '%s\n' '0168:err:sync:RtlpWaitForCriticalSection section 7B0E1300 "dlls/ntdll/loader.c: loader_section" wait timed out in thread 0168, blocked by 0170, retrying (60 sec)' >"$TMP/L2"
+nep wine 'if [ "$1" = start ]; then
+n="$(basename "$4")"; d="'"$TMP"'"
+echo "$n" >>"$d/starts"
+if [ -e "$d/gestart-$n" ]; then g=wacht; else g="$(cat "$d/gedrag-$n" 2>/dev/null || echo vast)"; touch "$d/gestart-$n"; fi
+(exec -a "$(winepath -w "$4")" sleep "$(cat "$d/duur-$n" 2>/dev/null || echo 30)") & p=$!
+echo "$p" >"$d/vast-pid"; echo "$p" >>"$d/pids-$n"
+case "$g" in
+vast) cat "$d/L1" >&2; sleep 2.5; cat "$d/L1" >&2 ;;
+traag) cat "$d/L1" >&2 ;;
+anders) cat "$d/L1" >&2; sleep 2.5; cat "$d/L2" >&2 ;;
+snel) cat "$d/L1" "$d/L1" >&2 ;;
+esac
+wait "$p"; exit $?
+fi; exit 0'
+cp "$TMP/bin/wine" "$TMP/bin/wine.vast"
+export BUGOS_EXE_HANG_CONFIRM=2
 mkdir -p "$TMP/vast"
+EXELOG="$TMP/thuis/.cache/bugos/exe.log"
 # Is the fake stuck program still running? A stopped one can stay a zombie for a moment (kill -0 still works on it).
 leeft() { ps -o stat= -p "$1" 2>/dev/null | grep -qv Z; }
-touch "$TMP/vast/MobaXterm_Personal_26.7.exe"
-: >"$TMP/dialogen"
-: >"$TMP/umu"
-rm -f "$TMP/nee" "$TMP/vast-duur"
+# A fresh start: no programs of an earlier test, nothing remembered.
+opnieuw() {
+    local p
+    while read -r p; do kill -9 "$p" 2>/dev/null; done < <(cat "$TMP"/pids-* 2>/dev/null)
+    rm -f "$TMP"/gestart-* "$TMP"/pids-* "$TMP"/duur-* "$TMP"/gedrag-* "$TMP/starts" "$TMP/nee"
+    rm -rf "$TMP/thuis/.cache/bugos/stuck"
+    : >"$TMP/dialogen"
+    : >"$TMP/umu"
+}
+draai_en() { timeout 60 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" LANG=en_US.UTF-8 bash "$1/exe" "$2" >/dev/null 2>&1; echo $?' _ "$TMP" "$1"; }
+MOBA="$TMP/vast/MobaXterm_Personal_26.7.exe"
+touch "$MOBA" "$TMP/vast/Traag.exe" "$TMP/vast/TweeWachten.exe" "$TMP/vast/Snel.exe" "$TMP/vast/Ander.exe"
+opnieuw
 begin=$SECONDS
-code="$(timeout 60 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" LANG=en_US.UTF-8 bash "$1/exe" "$2" >/dev/null 2>&1; echo $?' _ "$TMP" "$TMP/vast/MobaXterm_Personal_26.7.exe")"
+code="$(draai_en "$MOBA")"
 sleep 0.5
 klopt 'grep -q "got stuck while starting" "$TMP/dialogen" && grep -q "Task Manager" "$TMP/dialogen" && grep -q "MobaXterm_Personal_26.7.exe | $G/MobaXterm_Personal_26.7" "$TMP/umu" && ! leeft "$(cat "$TMP/vast-pid")"' \
     "Wine hangs while starting: BugOS says so, stops the stuck program and starts it with Proton ($code, $((SECONDS - begin)) s)"
-klopt 'grep -q "Wine is stuck (deadlock): .*loader_section" "$TMP/thuis/.cache/bugos/exe.log" && grep -q "the user chose Proton" "$TMP/thuis/.cache/bugos/exe.log"' \
+klopt 'grep -q "Wine is stuck (deadlock, the same wait timed out twice): .*loader_section" "$EXELOG" && grep -q "the user chose Proton" "$EXELOG" && grep -q "watching whether the program is stuck" "$EXELOG"' \
     "Wine hangs: the diagnostic log has Wine's deadlock message and what the user chose"
 # No: keep waiting; BugOS asks only once and stops nothing (here the program then ends by itself).
+opnieuw
 touch "$TMP/nee"
-echo 3 >"$TMP/vast-duur"
-: >"$TMP/dialogen"
-: >"$TMP/umu"
-code="$(timeout 60 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" bash "$1/exe" --wine "$2" >/dev/null 2>&1; echo $?' _ "$TMP" "$TMP/vast/MobaXterm_Personal_26.7.exe")"
-klopt '[ "$code" = 0 ] && [ "$(grep -c "vastgelopen\|got stuck" "$TMP/dialogen")" = 1 ] && [ ! -s "$TMP/umu" ] && grep -q "keeps waiting" "$TMP/thuis/.cache/bugos/exe.log"' \
+echo 6 >"$TMP/duur-MobaXterm_Personal_26.7.exe"
+code="$(timeout 60 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" bash "$1/exe" --wine "$2" >/dev/null 2>&1; echo $?' _ "$TMP" "$MOBA")"
+klopt '[ "$code" = 0 ] && [ "$(grep -c "vastgelopen\|got stuck" "$TMP/dialogen")" = 1 ] && [ ! -s "$TMP/umu" ] && grep -q "keeps waiting" "$EXELOG"' \
     "Wine hangs, No: BugOS keeps waiting, asks once and stops nothing ($code)"
-rm -f "$TMP/nee" "$TMP/vast-duur"
+# Review 2026-12-15: a healthy program whose DLL starts slowly also gets one "wait timed out" from Wine (after 5 s).
+# That is no deadlock: no question (its main button would stop a working program), only a note that it starts slowly.
+opnieuw
+nep notify-send 'echo "$*" >>"'"$TMP"'/meldingen"'
+rm -f "$TMP/meldingen"
+echo traag >"$TMP/gedrag-Traag.exe"
+echo 4 >"$TMP/duur-Traag.exe"
+code="$(draai_en "$TMP/vast/Traag.exe")"
+klopt '[ "$code" = 0 ] && grep -qx Traag.exe "$TMP/starts" && ! grep -q "vastgelopen\|got stuck" "$TMP/dialogen" && [ ! -s "$TMP/umu" ] && grep -q "is starting slowly" "$TMP/meldingen" 2>/dev/null && ! grep -q "Wine is stuck" "$EXELOG"' \
+    "A healthy program that waited once for a slow DLL: no 'got stuck' question, only 'is starting slowly' ($code)"
+nep notify-send 'exit 0'
+opnieuw
+echo anders >"$TMP/gedrag-TweeWachten.exe"
+echo 4 >"$TMP/duur-TweeWachten.exe"
+code="$(draai_en "$TMP/vast/TweeWachten.exe")"
+klopt '[ "$code" = 0 ] && grep -qx TweeWachten.exe "$TMP/starts" && ! grep -q "vastgelopen\|got stuck" "$TMP/dialogen" && [ ! -s "$TMP/umu" ]' \
+    "Two different slow waits (other threads, other lock owners): no 'got stuck' question ($code)"
+opnieuw
+echo snel >"$TMP/gedrag-Snel.exe"
+echo 4 >"$TMP/duur-Snel.exe"
+code="$(draai_en "$TMP/vast/Snel.exe")"
+klopt '[ "$code" = 0 ] && grep -qx Snel.exe "$TMP/starts" && ! grep -q "vastgelopen\|got stuck" "$TMP/dialogen" && [ ! -s "$TMP/umu" ]' \
+    "The same wait twice right after each other (not Wine's 65 s retry): no 'got stuck' question ($code)"
 # A program that works is left alone: no question, even when Wine reports other errors.
 nep wine '[ "$1" = start ] && echo "0124:err:ole:CoGetClassObject class not registered" >&2; exit 0'
 : >"$TMP/dialogen"
-draai "$TMP/vast/MobaXterm_Personal_26.7.exe" >/dev/null
+draai "$MOBA" >/dev/null
 klopt '! grep -q "vastgelopen\|got stuck" "$TMP/dialogen"' "A program with other Wine errors: no 'got stuck' question"
 
 # Without umu-run (an older BugOS): no Proton question, and --game says it is not set up.
 rm -f "$TMP/bin/umu-run"
+nep wine 'echo gestart >"'"$TMP"'/wine-gestart"; exit 1'
 : >"$TMP/dialogen"
 draai "$TMP/spellen/Kapot.exe" >/dev/null
 klopt '! grep -q "Is het een game" "$TMP/dialogen"' "Without umu-run: no Proton question"
 code="$(draai_game "$TMP/spellen/Kapot.exe")"
 klopt '[ "$code" = 1 ] && grep -q "not set up on this computer yet" "$TMP/dialogen"' "Without umu-run: --game says it is not set up ($code)"
+unset BUGOS_GAMES_DIR
 # Wine hangs without umu-run: BugOS offers to stop the stuck program; Yes stops it.
-nep wine 'if [ "$1" = start ]; then echo '"'$VAST_REGEL'"' >&2; (exec -a "$(winepath -w "$4")" sleep 30) & echo $! >"'"$TMP"'/vast-pid"; wait; fi; exit 0'
-: >"$TMP/dialogen"
-code="$(timeout 60 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" LANG=en_US.UTF-8 bash "$1/exe" --wine "$2" >/dev/null 2>&1; echo $?' _ "$TMP" "$TMP/vast/MobaXterm_Personal_26.7.exe")"
+cp "$TMP/bin/wine.vast" "$TMP/bin/wine"
+opnieuw
+code="$(draai_en "$MOBA")"
 sleep 0.5
 klopt '[ "$code" = 1 ] && grep -q "Do you want to stop it" "$TMP/dialogen" && ! grep -q Proton "$TMP/dialogen" && ! leeft "$(cat "$TMP/vast-pid")"' \
     "Wine hangs without umu-run: BugOS offers to stop it, and Yes stops the stuck program ($code)"
-unset BUGOS_GAMES_DIR
+
+# Review 2026-12-15: the user chose No (keep waiting), and then opens the same program again, because nothing shows.
+# A second copy would wait for the stuck one, without any message. BugOS asks first; No starts no second copy.
+opnieuw
+touch "$TMP/nee"
+timeout 60 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" LANG=en_US.UTF-8 bash "$1/exe" "$2" >"$1/eerste-code" 2>&1; echo $? >"$1/eerste-code"' _ "$TMP" "$MOBA" &
+EERSTE=$!
+for _ in $(seq 100); do grep -q "keeps waiting" "$EXELOG" 2>/dev/null && break; sleep 0.1; done
+oud="$(cat "$TMP/vast-pid")"
+: >"$TMP/dialogen"
+code="$(draai_en "$MOBA")"
+klopt '[ "$code" = 0 ] && grep -q "still stuck from last time" "$TMP/dialogen" && [ "$(grep -c MobaXterm "$TMP/starts")" = 1 ] && leeft "$oud"' \
+    "Opened again while still stuck (No before): BugOS asks first; No starts no second, invisible copy ($code)"
+# Yes: the stuck one is stopped and the program starts again. The first run (it was still waiting for the stuck
+# program) then ends without a "does not work" message.
+rm -f "$TMP/nee"
+echo 2 >"$TMP/duur-MobaXterm_Personal_26.7.exe"
+: >"$TMP/dialogen"
+code="$(draai_en "$MOBA")"
+wait "$EERSTE"
+klopt '[ "$code" = 0 ] && grep -q "still stuck from last time" "$TMP/dialogen" && ! leeft "$oud" && [ "$(grep -c MobaXterm "$TMP/starts")" = 2 ] && ! grep -q "does not work\|did not start" "$TMP/dialogen" && grep -q "stopped by BugOS because it was stuck" "$EXELOG"' \
+    "Opened again while still stuck, Yes: the stuck copy is stopped, the program starts again, no 'does not work' ($code, first run $(cat "$TMP/eerste-code"))"
+# A second copy started before BugOS knew the first was stuck (it waits for the first, without Wine messages): Yes
+# to the first run's question stops both, and the second run then says nothing.
+opnieuw
+timeout 60 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" LANG=en_US.UTF-8 bash "$1/exe" "$2" >/dev/null 2>&1' _ "$TMP" "$MOBA" &
+EERSTE=$!
+sleep 0.5
+code="$(draai_en "$MOBA")"
+wait "$EERSTE"
+klopt '[ "$code" = 1 ] && [ "$(grep -c "got stuck" "$TMP/dialogen")" = 1 ] && ! grep -q "does not work\|did not start" "$TMP/dialogen" && [ "$(wc -l <"$TMP/pids-MobaXterm_Personal_26.7.exe")" = 2 ] && ! leeft "$(head -1 "$TMP/pids-MobaXterm_Personal_26.7.exe")" && ! leeft "$(tail -1 "$TMP/pids-MobaXterm_Personal_26.7.exe")"' \
+    "A second copy started before the hang was known: Yes stops both, and the second run says nothing ($code)"
+
+# Review 2026-12-15: another Windows program started while one is still starting must not move the first one's log
+# away (exe.log -> exe.log.1): the first one's hang is still seen, and all of its lines stay in one file. The next
+# start when nothing runs moves the log as before.
+opnieuw
+rm -rf "$TMP/thuis/.cache/bugos"
+touch "$TMP/nee"
+echo 6 >"$TMP/duur-MobaXterm_Personal_26.7.exe"
+echo geen >"$TMP/gedrag-Ander.exe"
+echo 0.2 >"$TMP/duur-Ander.exe"
+timeout 60 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" LANG=en_US.UTF-8 bash "$1/exe" "$2" >/dev/null 2>&1' _ "$TMP" "$MOBA" &
+EERSTE=$!
+sleep 1
+code="$(draai_en "$TMP/vast/Ander.exe")"
+wait "$EERSTE"
+klopt '[ "$code" = 0 ] && [ "$(grep -c "got stuck" "$TMP/dialogen")" = 1 ] && grep -q "\] start: MobaXterm" "$EXELOG" && grep -q "\] start: Ander.exe" "$EXELOG" && grep -q "Wine is stuck" "$EXELOG" && grep -q "other runs still going" "$EXELOG" && ! grep -q MobaXterm "$EXELOG.1" 2>/dev/null' \
+    "Two Windows programs at once: the first one's hang is still seen, and both stay in exe.log ($code)"
+draai "$TMP/vast/Ander.exe" >/dev/null
+klopt 'grep -q "Wine is stuck" "$EXELOG.1" && grep -q "start: Ander.exe" "$EXELOG.1" && ! grep -q MobaXterm "$EXELOG"' \
+    "The next start when no other run is going: the log of both is kept in exe.log.1"
+unset BUGOS_EXE_HANG_CONFIRM
 
 echo "$fouten fout(en)."
 [ "$fouten" -eq 0 ]
