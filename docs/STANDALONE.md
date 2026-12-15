@@ -51,7 +51,7 @@ Wayland-protocollen praat.
 | Vastgezette apps op de taakbalk | `~/.config/bugos/taakbalk`, from the start menu, the task list and the desktop; drag an app on the taskbar to reorder it (Windows 11: the others slide aside), the new order is saved there | 2 |
 | Device notifier (Plasma's popup for a new USB stick) | `bugos-drive-notify`: a BugOS notification "USB stick connected — 'Name' (16 GB)" with Open (opens it in Files) | 5 |
 | Taakbalk instellen (Plasma: paneel bewerken) | Grootte (klein/normaal/groot) en Start met je apps links of in het midden: `~/.config/bugos/taakbalkstijl` (Instellingen > Uiterlijk > Taakbalk); what Start shows below Pinned (Recently used: the last 15 apps, the default; All apps as a list or grid; nothing): `~/.config/bugos/start-menu`, the apps in `~/.config/bugos/start-recent-apps`; rechts één knop met internet, geluid en batterij (`bugos-start-data --tray`) | 2 |
-| Snelmenu-knoppen kiezen | Het potlood in het snelmenu: `~/.config/bugos/snelmenu.json` (`bugos-start-data --zet verborgen ...`) | 2 |
+| Snelmenu-knoppen kiezen | The pencil in the quick menu (edit mode like Windows 11: unpin, "+ Add", drag to move, Done): `tiles` in `~/.config/bugos/snelmenu.json` (`bugos-start-data --zet tiles ...`; `verborgen` is still written for a rollback) | 2 |
 | Achtergrond (plasma-apply-wallpaperimage) | `~/.config/bugos/achtergrond` (Instellingen schrijft het), licht/donker uit een pakket | 2 |
 | Vergrendelscherm (wat je ziet) | Eigen scherm in het shell-pakket `org.bugos.schil`; het wachtwoord controleert kscreenlocker (PAM) | 3 |
 | Schermmelding bij volume- en helderheidstoetsen (OSD, in plasmashell) | `org.kde.osdService` in `bugos-shell` | 3 |
