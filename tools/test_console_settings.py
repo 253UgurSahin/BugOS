@@ -1,0 +1,544 @@
+#!/usr/bin/env python3
+"""Tests for Console mode in Settings (Apps and gaming > Console mode) and the Start menu entry.
+
+- bugos_console: the displays from 'kscreen-doctor -j' (the owner's 5120x2160 165 Hz OLED on DP-1, a TV on HDMI that is
+  off on the desktop), the keyboard from kxkbrc (or localectl), Steam (Flathub or rpm), the login screen
+  (bugos-inlogscherm), and ~/.config/environment.d/10-gamescope-session.conf: upstream's variable names, HDR off by
+  default, no ADAPTIVE_SYNC line without VRR (gamescope-session-plus tests '-n'), nothing that is unsafe to source as
+  shell. The backend is a fake /usr/libexec/bugos-console that records its arguments: only 'switch console',
+  'status --json' and 'autostart on|off' may reach it.
+- The page, offscreen: sample mode (RX 9070 XT, DP-1 5120x2160 165 Hz), the hidden states (no Steam, Plasma Login
+  fallback), the Nvidia beta line, HDR and Start in Console mode off by default, Details, the confirm dialog, and the
+  page against the fake backend (switch, autostart with its own question, HDR and display choice written to the file).
+- The Gaming page links to the sub-page; 'bugos-settings --console-switch' (bugos-console-mode.desktop) shows the same
+  dialog without the Settings window.
+
+Nothing on your computer changes. Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_console_settings.py
+"""
+
+from __future__ import annotations
+
+import configparser
+import importlib.machinery
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SYSTEM = ROOT / "system_files"
+sys.path.insert(0, str(SYSTEM / "usr" / "lib" / "bugos" / "python"))
+TMP = Path(tempfile.mkdtemp(prefix="bugos-console-test-"))
+assert TMP.is_dir() and str(TMP) not in ("", "/")
+os.environ.update(BUGOS_INSTELLINGEN_VOORBEELD="1", LC_ALL="en_US.UTF-8", HOME=str(TMP),
+                  XDG_CONFIG_HOME=str(TMP / "config"), BUGOS_CONSOLE_LOG=str(TMP / "journal.log"))
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+for name in ("LANGUAGE", "BUGOS_VB_SCHERMEN"):
+    os.environ.pop(name, None)
+
+failures = 0
+
+
+def check(condition: bool, what: str) -> None:
+    global failures
+    print(("OK    " if condition else "FAIL  ") + what, flush=True)
+    if not condition:
+        failures += 1
+
+
+try:
+    import bugos_config as bi
+    import bugos_console as bc
+except ImportError as e:   # before Console mode existed
+    check(False, f"bugos_console loads ({e})")
+    shutil.rmtree(TMP, ignore_errors=True)
+    sys.exit(1)
+
+
+class Real:
+    """Run a block as on a real computer (not the preview), and put the preview back afterwards."""
+
+    def __enter__(self):
+        bi.VOORBEELD = False
+
+    def __exit__(self, *_a):
+        bi.VOORBEELD = True
+
+
+def journal() -> str:
+    try:
+        return (TMP / "journal.log").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+# ================================================================================ kscreen-doctor -j fixture ===
+
+# The keys of libkscreen 6.8.4's ConfigSerializer (as in test_settings_gaming): the owner's OLED (HDR and VRR), a 4K TV
+# on HDMI that is off on the desktop (no current mode: its preferred mode counts; no 'hdr'/'wcg' keys: no HDR), an
+# unplugged connector and a name that is not safe for the shell.
+OLED = {"id": 1, "name": "DP-1", "type": 14, "connected": True, "enabled": True, "priority": 1, "pos": {"x": 0, "y": 0},
+        "scale": 2, "rotation": 1, "currentModeId": "1", "preferredModes": ["1"], "size": {"width": 5120, "height": 2160},
+        "modes": [{"id": "1", "name": "5120x2160@165", "refreshRate": 164.9, "size": {"width": 5120, "height": 2160}},
+                  {"id": "2", "name": "5120x2160@120", "refreshRate": 120.0, "size": {"width": 5120, "height": 2160}},
+                  {"id": "3", "name": "5120x2160@60", "refreshRate": 59.98, "size": {"width": 5120, "height": 2160}},
+                  {"id": "4", "name": "2560x1080@60", "refreshRate": 60.0, "size": {"width": 2560, "height": 1080}}],
+        "vrrPolicy": 2, "hdr": True, "sdr-brightness": 250, "wcg": True}
+TV = {"id": 2, "name": "HDMI-A-1", "type": 6, "connected": True, "enabled": False, "priority": 0,
+      "pos": {"x": 5120, "y": 0}, "scale": 1, "rotation": 1, "currentModeId": "", "preferredModes": ["12"],
+      "modes": [{"id": "11", "name": "3840x2160@120", "refreshRate": 120.0, "size": {"width": 3840, "height": 2160}},
+                {"id": "12", "name": "3840x2160@60", "refreshRate": 60.0, "size": {"width": 3840, "height": 2160}}],
+      "vrrPolicy": 0}
+UNPLUGGED = {"id": 3, "name": "DP-2", "connected": False, "enabled": False, "modes": []}
+ODD = {"id": 4, "name": "DP-3;rm -rf ~", "connected": True, "enabled": True, "currentModeId": "1",
+       "modes": [{"id": "1", "refreshRate": 60, "size": {"width": 1920, "height": 1080}}]}
+KSCREEN = json.dumps({"outputs": [TV, OLED, UNPLUGGED, ODD]})
+
+found = bc.read_displays(KSCREEN)
+check([d.name for d in found] == ["DP-1", "HDMI-A-1"],
+      "displays: the connected ones, the primary first; not the unplugged one, not a name unsafe for the shell")
+oled, tv = found
+check((oled.width, oled.height, round(oled.hz), oled.rates) == (5120, 2160, 165, [60, 120, 165]),
+      f"displays: DP-1 is 5120x2160 at 165 Hz, with the rates it has at that size ({oled.rates})")
+check(oled.mode_text == "5120 × 2160, 165 Hz", f"displays: shown as '5120 × 2160, 165 Hz' ({oled.mode_text})")
+check(oled.vrr_on and oled.hdr_capable and oled.primary and oled.enabled,
+      "displays: the OLED has VRR on (automatic) and can do HDR")
+check((tv.width, tv.height, round(tv.hz)) == (3840, 2160, 60) and not tv.vrr_on and not tv.enabled,
+      "displays: the TV, off on the desktop, is offered with its preferred mode (3840x2160@60), VRR never")
+check(bc.read_displays("not json") == [] and bc.read_displays("") == [], "displays: odd output gives none, no crash")
+check(bc.pick_display(found, "HDMI-A-1") is tv and bc.pick_display(found, "DP-9") is oled
+      and bc.pick_display([], "DP-1") is None,
+      "displays: the saved choice when it is still there, else the primary one")
+
+# ================================================================================= the environment file ===
+
+values = bc.env_values(oled, False, [("us", "")])
+check(values == {"OUTPUT_CONNECTOR": "DP-1", "SCREEN_WIDTH": "5120", "SCREEN_HEIGHT": "2160",
+                 "CUSTOM_REFRESH_RATES": "60,120,165", "ADAPTIVE_SYNC": "1", "ENABLE_GAMESCOPE_HDR": "0",
+                 "XKB_DEFAULT_LAYOUT": "us"},
+      f"env file: upstream's names for DP-1 5120x2160@165 with VRR, HDR off ({values})")
+check(bc.env_values(oled, True, [])["ENABLE_GAMESCOPE_HDR"] == "1", "env file: the HDR switch on gives 1")
+check(bc.env_values(tv, True, [])["ENABLE_GAMESCOPE_HDR"] == "1",
+      "env file: the HDR choice is kept on a display without HDR (gamescope stays SDR there by itself)")
+check("ADAPTIVE_SYNC" not in bc.env_values(tv, False, []),
+      "env file: no ADAPTIVE_SYNC line at all without VRR (upstream tests -n, so even 0 would turn it on)")
+nl = bc.env_values(oled, False, [("nl", "")])
+check(nl["XKB_DEFAULT_LAYOUT"] == "nl" and "XKB_DEFAULT_VARIANT" not in nl,
+      "env file: the Dutch keyboard passes through as XKB_DEFAULT_LAYOUT=nl")
+two = bc.env_values(oled, False, [("us", "intl"), ("be", "")])
+check(two["XKB_DEFAULT_LAYOUT"] == "us,be" and two["XKB_DEFAULT_VARIANT"] == "intl,",
+      "env file: two keyboards as xkb lists (us,be with intl,)")
+odd = bc.env_values(bc.Display("$(reboot)", 1, 1, 60), False, [("nl;id", ""), ("us", "x y")])
+check("OUTPUT_CONNECTOR" not in odd and "XKB_DEFAULT_LAYOUT" not in odd,
+      "env file: a connector or keyboard that is not safe to source as shell is left out")
+check(bc.env_values(None, False, [("de", "")]) == {"ENABLE_GAMESCOPE_HDR": "0", "XKB_DEFAULT_LAYOUT": "de"},
+      "env file: without a display (kscreen-doctor failed) gamescope picks one itself")
+
+ENV = TMP / "config" / "environment.d" / "10-gamescope-session.conf"
+check(bc.env_file() == ENV, "env file: ~/.config/environment.d/10-gamescope-session.conf (Bazzite's name)")
+with Real():
+    check(bc.write_env(values) and bc.read_env() == values and not ENV.with_name(ENV.name + ".new").exists(),
+          "env file: written atomically and read back the same")
+text = ENV.read_text(encoding="utf-8")
+check(text.startswith("#") and "OUTPUT_CONNECTOR=DP-1\n" in text and "ENABLE_GAMESCOPE_HDR=0\n" in text,
+      "env file: a comment, then KEY=VALUE lines")
+check(bc.saved_choice(ENV) == ("DP-1", False), "env file: the saved choice is read back (DP-1, HDR off)")
+
+# gamescope-session-plus sources the file as shell (set -a; . file) and builds its options like this (upstream
+# usr/share/gamescope-session-plus/gamescope-session-plus): check the file gives the gamescope options we mean.
+UPSTREAM = r'''
+set -a; . "$1"; set +a
+ADAPTIVE_SYNC_OPTION=""; [ -n "$ADAPTIVE_SYNC" ] && ADAPTIVE_SYNC_OPTION="--adaptive-sync"
+RESOLUTION=""; [ -n "$SCREEN_WIDTH" ] && [ -n "$SCREEN_HEIGHT" ] && RESOLUTION="-W $SCREEN_WIDTH -H $SCREEN_HEIGHT"
+HDR=""; [ "$ENABLE_GAMESCOPE_HDR" == "1" ] && HDR="--hdr-enabled"
+echo "$RESOLUTION $ADAPTIVE_SYNC_OPTION $HDR --prefer-output $OUTPUT_CONNECTOR xkb=$XKB_DEFAULT_LAYOUT"
+'''
+
+
+def gamescope_options(vals: dict) -> str:
+    path = TMP / "upstream.conf"
+    path.write_text(bc.env_text(vals), encoding="utf-8")
+    r = subprocess.run(["bash", "-c", UPSTREAM, "bash", str(path)], capture_output=True, text=True, timeout=10,
+                       check=False)
+    return " ".join(r.stdout.split())
+
+
+check(gamescope_options(values) == "-W 5120 -H 2160 --adaptive-sync --prefer-output DP-1 xkb=us",
+      f"upstream: the file gives -W 5120 -H 2160 --adaptive-sync --prefer-output DP-1 ({gamescope_options(values)})")
+check(gamescope_options(bc.env_values(tv, False, [("nl", "")])) == "-W 3840 -H 2160 --prefer-output HDMI-A-1 xkb=nl",
+      "upstream: the TV without VRR gets no --adaptive-sync, HDR off, and the Dutch keyboard")
+check("--hdr-enabled" in gamescope_options(bc.env_values(oled, True, [])), "upstream: HDR on gives --hdr-enabled")
+
+# ============================================================================================= keyboard ===
+
+check(bc.read_kxkbrc("[Layout]\nDisplayNames=,\nLayoutList=nl\nUse=true\nVariantList=\n") == [("nl", "")],
+      "keyboard: kxkbrc with the Dutch layout")
+check(bc.read_kxkbrc("[Layout]\nLayoutList=us,be\nUse=true\nVariantList=intl\n") == [("us", "intl"), ("be", "")],
+      "keyboard: two layouts, a missing variant is empty")
+check(bc.read_kxkbrc("[Layout]\nLayoutList=nl\nUse=false\n") == [] and bc.read_kxkbrc("") == [],
+      "keyboard: Use=false (or no file) means the system keyboard")
+
+
+def fake_localectl(*cmd, timeout=15):
+    if cmd[0] == "localectl":
+        return 0, "   System Locale: LANG=nl_NL.UTF-8\n       X11 Layout: nl\n        X11 Model: pc105\n", ""
+    return 127, "", ""
+
+
+with Real():
+    (TMP / "config").mkdir(parents=True, exist_ok=True)
+    (TMP / "config" / "kxkbrc").write_text("[Layout]\nLayoutList=de\nUse=true\n", encoding="utf-8")
+    check(bc.keyboards(fake_localectl) == [("de", "")], "keyboard: kxkbrc wins over the system keyboard")
+    (TMP / "config" / "kxkbrc").unlink()
+    check(bc.keyboards(fake_localectl) == [("nl", "")], "keyboard: without kxkbrc, the system keyboard (localectl)")
+
+# ======================================================================================= Steam, login ===
+
+user_root, system_root, rpm = TMP / "flatpak-user", TMP / "flatpak-system", TMP / "usr-bin-steam"
+with Real():
+    check(bc.steam_kind([user_root, system_root], rpm) == "", "Steam: none installed")
+    rpm.write_text("#!/bin/sh\n")
+    check(bc.steam_kind([user_root, system_root], rpm) == "rpm", "Steam: the rpm (/usr/bin/steam)")
+    (system_root / "app" / bc.STEAM_ID / "current").mkdir(parents=True)
+    check(bc.steam_kind([user_root, system_root], rpm) == "flatpak", "Steam: Flathub (system wide) comes first")
+    check(bc.read_login_screen("sddm\n") == "sddm" and bc.read_login_screen("plasma") == "plasma"
+          and bc.read_login_screen("anders") == "other", "login screen: bugos-inlogscherm status read")
+    check(bc.login_screen(lambda *c, timeout=15: (0, "plasma\n", "")) == "plasma",
+          "login screen: from 'bugos-inlogscherm status'")
+    unit = TMP / "display-manager.service"
+    unit.symlink_to("/usr/lib/systemd/system/sddm.service")
+    check(bc.login_screen(lambda *c, timeout=15: (127, "", ""), unit) == "sddm",
+          "login screen: without bugos-inlogscherm, where display-manager.service points")
+
+# ======================================================================================= the fake backend ===
+
+CALLS = TMP / "backend-calls"
+BACKEND = TMP / "libexec" / "bugos-console"
+BACKEND.parent.mkdir()
+BACKEND.write_text(f"""#!/bin/bash
+echo "$*" >> {CALLS}
+case "$1 $2" in
+"status --json") cat {TMP}/status.json 2>/dev/null || echo '{{"autostart": false}}' ;;
+"switch console") [ -f {TMP}/fail ] && {{ echo "graphical-session.target did not stop" >&2; exit 3; }}; exit 0 ;;
+"autostart on"|"autostart off") [ -f {TMP}/fail ] && exit 126; exit 0 ;;
+*) echo "unknown: $*" >&2; exit 2 ;;
+esac
+""", encoding="utf-8")
+BACKEND.chmod(0o755)
+LOGIN = TMP / "bin" / "bugos-login"
+LOGIN.parent.mkdir()
+LOGIN.write_text(f"#!/bin/sh\ncat {TMP}/login-status 2>/dev/null || echo uit\n", encoding="utf-8")
+LOGIN.chmod(0o755)
+
+
+def calls() -> list[str]:
+    try:
+        return CALLS.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+
+
+def fake_run(*cmd, timeout=15):
+    """The computer: the fake backend and bugos-login for real (subprocess), the rest from fixtures."""
+    if cmd[0] == bc.BACKEND:
+        return bc._run(*cmd, timeout=timeout)
+    if cmd[0] == "bugos-login":
+        return bc._run(str(LOGIN), *cmd[1:], timeout=timeout)
+    if cmd[:2] == ("kscreen-doctor", "-j"):
+        return 0, KSCREEN, ""
+    if cmd[:2] == ("bugos-inlogscherm", "status"):
+        return 0, (TMP / "login-screen").read_text() if (TMP / "login-screen").exists() else "sddm\n", ""
+    if cmd[0] == "localectl":
+        return fake_localectl(*cmd)
+    return 127, "", ""
+
+
+bc.BACKEND = str(BACKEND)
+bc.RUN = fake_run
+_real_flatpak_roots = bc.flatpak_roots
+bc.flatpak_roots = lambda: [user_root, system_root]
+ENV.unlink()
+
+with Real():
+    bc.BACKEND = str(TMP / "missing")
+    check(bc.availability()[0] == bc.NO_BACKEND, "available: not without /usr/libexec/bugos-console")
+    bc.BACKEND = str(BACKEND)
+    bc.flatpak_roots = lambda: [user_root]
+    bc.RPM_STEAM = TMP / "no-steam"
+    check(bc.availability()[0] == bc.NO_STEAM, "available: not without Steam (Flathub or rpm)")
+    bc.flatpak_roots = lambda: [user_root, system_root]
+    (TMP / "login-screen").write_text("plasma\n")
+    check(bc.availability()[0] == bc.LOGIN_SCREEN, "available: not with the Plasma Login fallback")
+    (TMP / "login-screen").write_text("sddm\n")
+    check(bc.availability() == ("", "flatpak", "sddm"), "available: Steam from Flathub and SDDM")
+
+    state = bc.read_state()
+    check(state.available and [d.name for d in state.displays] == ["DP-1", "HDMI-A-1"]
+          and state.display.name == "DP-1" and not state.hdr_on and not state.autostart and not state.passwordless,
+          "state: the displays, DP-1 chosen, HDR off and Start in Console mode off by default")
+    check(calls() == ["status --json"], f"backend: reading the state only asks 'status --json' ({calls()})")
+    (TMP / "status.json").write_text('{"autostart": true, "active": false}')
+    (TMP / "login-status").write_text("aan\n")
+    state = bc.read_state()
+    check(state.autostart and state.passwordless, "state: autostart from status --json, passwordless from bugos-login")
+    (TMP / "status.json").write_text('{"available": false, "reason": "gamescope-session-plus missing"}')
+    check(bc.read_state().reason == bc.UNSUPPORTED, "state: the backend can say Console mode is not available here")
+    (TMP / "status.json").write_text("not json")
+    check(bc.read_state().available and not bc.read_state().autostart, "state: odd status output, no crash")
+    (TMP / "status.json").unlink()
+
+    CALLS.unlink()
+    ok, err = bc.switch()
+    check(ok and calls() == ["switch console"], f"switch: exactly 'bugos-console switch console' ({calls()})")
+    check(bc.read_env().get("OUTPUT_CONNECTOR") == "DP-1" and bc.read_env().get("XKB_DEFAULT_LAYOUT") == "nl",
+          "switch: the env file is written first (DP-1, the keyboard)")
+    check("switch to Console mode requested" in journal(), "switch: a journal line (tag bugos-console)")
+    (TMP / "fail").write_text("")
+    ok, err = bc.switch()
+    check(not ok and "did not stop" in err and "switch console failed (3)" in journal(),
+          "switch: a failing backend is reported, with its reason in the journal")
+    check(not bc.set_autostart(True), "autostart: a refused polkit (exit 126) is a failure")
+    (TMP / "fail").unlink()
+    CALLS.unlink()
+    check(bc.set_autostart(True) and bc.set_autostart(False) and calls() == ["autostart on", "autostart off"],
+          f"autostart: 'autostart on' and 'autostart off' ({calls()})")
+    bc.write_env(bc.env_values(oled, True, []))
+    check(bc.prepare(display_name="HDMI-A-1") and bc.read_env().get("OUTPUT_CONNECTOR") == "HDMI-A-1"
+          and bc.read_env().get("SCREEN_WIDTH") == "3840" and "ADAPTIVE_SYNC" not in bc.read_env(),
+          "prepare: another display is written with its own mode and VRR")
+    check(bc.prepare(display_name="DP-1") and bc.saved_choice() == ("DP-1", True),
+          "prepare: back to DP-1, the saved HDR choice (on) comes back")
+    check(bc.prepare(hdr_on=False) and bc.saved_choice() == ("DP-1", False), "prepare: HDR off is saved")
+
+check({c.split()[0] + " " + c.split()[1] for c in calls()} <= {"switch console", "status --json", "autostart on",
+                                                                 "autostart off"},
+      "backend: only the three agreed commands were used")
+
+# ================================================================================================ the page ===
+
+from PySide6.QtCore import QThreadPool  # noqa: E402
+from PySide6.QtWidgets import QDialog  # noqa: E402
+
+import bugos_ui  # noqa: E402
+
+loader = importlib.machinery.SourceFileLoader("instellingen", str(SYSTEM / "usr/bin/bugos-settings"))
+mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("instellingen", loader))
+sys.modules["instellingen"] = mod
+loader.exec_module(mod)
+app = mod.maak_app("bugos-settings", "bugos-settings", ["test"])
+import bugos_settings_console as sc  # noqa: E402
+import bugos_shell  # noqa: E402
+
+
+def settle() -> None:
+    for _ in range(8):
+        QThreadPool.globalInstance().waitForDone(10000)
+        app.processEvents()
+
+
+ASKED: list[str] = []
+ANSWER = [QDialog.DialogCode.Rejected]
+
+
+def fake_exec(dialog) -> int:
+    ASKED.append(dialog.windowTitle())
+    return ANSWER[0]
+
+
+bugos_shell.VraagDialoog.exec = fake_exec
+
+window = mod.Instellingen("start")
+check(window.nav.delen("apps") == ["mijnapps", "programmas", "spelen", "console-mode", "captures", "graphics-card"],
+      f"sidebar: Console mode is a sub-page of Apps and gaming, right after Gaming ({window.nav.delen('apps')})")
+window.ga_naar("console-mode")
+settle()
+page = window.paginas["console-mode"]
+check(window.huidige() == "console-mode" and page.naam() == "Console mode", "page: 'bugos-settings console-mode'")
+state = page.state
+check(state is not None and "RX 9070 XT" in state.card and state.vendor == "amd",
+      f"sample mode: the owner's Radeon RX 9070 XT ({state.card if state else None})")
+check(page.display_row.uitleg.text() == "DP-1 · 5120 × 2160, 165 Hz" and page.display_choices is None,
+      f"sample mode: DP-1 5120 × 2160 at 165 Hz, no choice with one display ({page.display_row.uitleg.text()})")
+check(page.card.isVisibleTo(page) and page.status_card.isHidden() and page.nvidia_row.isHidden(),
+      "page: the rows, no status line, no Nvidia line on AMD")
+check(not page.hdr_switch.isChecked() and page.hdr_row.isVisibleTo(page),
+      "page: HDR is offered for the HDR display, and off by default")
+check(not page.autostart_switch.isChecked(), "page: Start in Console mode is off by default")
+chips = [c.text() for c in page.findChildren(bugos_ui.Chip)]
+check(chips.count("Beta") == 2, f"page: Console mode and HDR carry a Beta chip ({chips})")
+check(page.switch_button.text() == "Switch now" and page.console_row.uitleg.text()
+      == "Steam full screen, for controllers and TVs", "page: 'Console mode · Steam full screen, for controllers "
+      "and TVs' with Switch now")
+check(page.autostart_row.uitleg.text() == "For a PC connected to a TV", "page: 'For a PC connected to a TV'")
+check(all(r.isHidden() for r in page.limit_rows), "Details: closed at first")
+page.toggle_details()
+check([r.titel.text() for r in page.limit_rows if r.isVisibleTo(page)]
+      == ["One display only", "No BugOS taskbar, notifications or desktop apps", "Only games in your Steam library",
+          "Return with Steam > Power > Switch to Desktop"], "Details: what doesn't work, one line each")
+page.toggle_details()
+
+bi._VB["console_steam"] = ""
+page.ververs()
+settle()
+check(page.card.isHidden() and page.status_row.titel.text() == "Install Steam to use Console mode"
+      and page.store_button.isVisibleTo(page), "no Steam: one line 'Install Steam to use Console mode' with Store")
+bi._VB.pop("console_steam")
+bi._VB["console_login"] = "plasma"
+page.ververs()
+settle()
+check(page.card.isHidden() and page.status_row.titel.text() == "Not available with this login screen"
+      and page.store_button.isHidden(), "Plasma Login fallback: 'Not available with this login screen'")
+bi._VB.pop("console_login")
+bi._VB["gpu_vendor"] = "nvidia"
+page.ververs()
+settle()
+check(page.card.isVisibleTo(page) and page.nvidia_row.isVisibleTo(page)
+      and page.nvidia_row.titel.text() == "May stutter on Nvidia",
+      "Nvidia: shown (not hidden) with the line 'May stutter on Nvidia'")
+bi._VB.pop("gpu_vendor")
+os.environ["BUGOS_VB_SCHERMEN"] = "2"
+page.ververs()
+settle()
+check(page.display_choices is not None and list(page.display_choices.knoppen) == ["DP-1", "HDMI-A-1"]
+      and page.display_row.uitleg.text() == "5120 × 2160, 165 Hz",
+      "two displays: a choice between DP-1 and HDMI-A-1, the primary one chosen")
+os.environ.pop("BUGOS_VB_SCHERMEN")
+
+# The confirm dialog.
+d = sc.switch_dialog(None)
+check(d.windowTitle() == "Switch to Console mode?" and d.uitleg.text() == "Open apps will close. Other displays turn off."
+      and d.ja.text() == "Switch" and d.nee.text() == "Cancel" and d.standaard == "Cancel",
+      "dialog: 'Switch to Console mode?', one line, Switch / Cancel, Enter is Cancel")
+d.deleteLater()
+
+# ------------------------------------------------------------------------------- the page, for real ---
+bi.VOORBEELD = False
+(TMP / "login-status").write_text("uit\n")
+ENV.unlink(missing_ok=True)
+CALLS.unlink(missing_ok=True)
+page.ververs()
+settle()
+check(page.state.available and page.display_choices is not None and calls() == ["status --json"],
+      "real: the page reads the fake computer (two displays, status --json)")
+ASKED.clear()
+ANSWER[0] = QDialog.DialogCode.Rejected
+page.switch_button.click()
+settle()
+check(ASKED == ["Switch to Console mode?"] and "switch console" not in calls() and not ENV.exists(),
+      "real: Cancel in the dialog switches nothing and writes nothing")
+ANSWER[0] = QDialog.DialogCode.Accepted
+page.switch_button.click()
+settle()
+check(calls()[-1] == "switch console" and bc.read_env().get("OUTPUT_CONNECTOR") == "DP-1",
+      f"real: Switch writes the file and runs 'switch console' ({calls()[-1:]})")
+check(page.busy, "real: the page stays busy while this session ends")
+page.set_busy(False)
+(TMP / "fail").write_text("")
+page.switch_button.click()
+settle()
+check(not page.busy and not page.melding.isHidden() and "Couldn't switch" in page.melding.tekst.text(),
+      "real: a failed switch says so in one line")
+(TMP / "fail").unlink()
+
+page.hdr_switch.click()
+settle()
+check(bc.read_env().get("ENABLE_GAMESCOPE_HDR") == "1" and page.hdr_switch.isChecked(),
+      "real: the HDR switch writes ENABLE_GAMESCOPE_HDR=1")
+page.display_choices.knoppen["HDMI-A-1"].click()
+settle()
+check(bc.read_env().get("OUTPUT_CONNECTOR") == "HDMI-A-1" and page.state.display.name == "HDMI-A-1"
+      and page.hdr_row.isVisibleTo(page), "real: choosing HDMI-A-1 writes it; HDR stays shown while it is on")
+page.display_choices.knoppen["DP-1"].click()
+settle()
+
+ASKED.clear()
+ANSWER[0] = QDialog.DialogCode.Rejected
+CALLS.unlink()
+page.autostart_switch.click()
+settle()
+check(ASKED == ["Start in Console mode?"] and not page.autostart_switch.isChecked() and "autostart on" not in calls(),
+      "real: Start in Console mode asks first when you sign in with a password; Cancel leaves it off")
+ANSWER[0] = QDialog.DialogCode.Accepted
+(TMP / "status.json").write_text('{"autostart": true}')
+page.autostart_switch.click()
+settle()
+check("autostart on" in calls() and page.autostart_switch.isChecked(), "real: confirmed, it runs 'autostart on'")
+ASKED.clear()
+(TMP / "status.json").write_text('{"autostart": false}')
+page.autostart_switch.click()
+settle()
+check("autostart off" in calls() and not ASKED and not page.autostart_switch.isChecked(),
+      "real: turning it off runs 'autostart off' without a question")
+(TMP / "login-status").write_text("aan\n")
+(TMP / "status.json").write_text('{"autostart": true}')
+page.ververs()
+settle()
+ASKED.clear()
+(TMP / "status.json").write_text('{"autostart": false}')
+page.autostart_switch.click()
+settle()
+(TMP / "status.json").write_text('{"autostart": true}')
+page.autostart_switch.click()
+settle()
+check(not ASKED and [c for c in calls() if c.startswith("autostart")][-1] == "autostart on",
+      "real: with passwordless sign-in already on, no extra question")
+(TMP / "status.json").unlink()
+
+# --------------------------------------------------------------------------- Gaming links to the page ---
+bi.VOORBEELD = True
+window.ga_naar("spelen")
+settle()
+gaming = window.paginas["spelen"]
+check(gaming.console_row.titel.text() == "Console mode", "Gaming and coding: a 'Console mode' row")
+gaming.console_row.geklikt.emit()
+settle()
+check(window.huidige() == "console-mode", "Gaming and coding: the row opens the Console mode sub-page")
+window.close()
+
+# ------------------------------------------------------------------------------------ Start menu entry ---
+DESKTOP = SYSTEM / "usr/share/applications/bugos-console-mode.desktop"
+ini = configparser.ConfigParser(interpolation=None, strict=False)
+ini.optionxform = str
+ini.read(DESKTOP, encoding="utf-8")
+e = dict(ini["Desktop Entry"]) if ini.has_section("Desktop Entry") else {}
+check(e.get("Exec") == "bugos-settings --console-switch" and e.get("TryExec") == "/usr/libexec/bugos-console"
+      and e.get("Categories") == "Game;" and e.get("Name") == "Console mode" and e.get("Name[nl]")
+      and e.get("Icon") == "input-gaming",
+      "Start menu: 'Console mode' (Categories=Game) runs bugos-settings --console-switch, only with the backend")
+
+bi.VOORBEELD = False
+CALLS.unlink(missing_ok=True)
+ASKED.clear()
+ANSWER[0] = QDialog.DialogCode.Rejected
+check(sc.switch_entry(["bugos-settings"]) == 0 and ASKED == ["Switch to Console mode?"] and not calls(),
+      "Start menu: the same dialog; Cancel does nothing")
+ANSWER[0] = QDialog.DialogCode.Accepted
+check(sc.switch_entry(["bugos-settings"]) == 0 and calls() == ["switch console"],
+      "Start menu: Switch runs 'switch console'")
+(TMP / "fail").write_text("")
+ASKED.clear()
+check(sc.switch_entry(["bugos-settings"]) == 1 and ASKED == ["Switch to Console mode?", "Console mode"],
+      "Start menu: a failed switch is told in a dialog")
+(TMP / "fail").unlink()
+bc.flatpak_roots = lambda: [user_root]
+ASKED.clear()
+CALLS.unlink(missing_ok=True)
+check(sc.switch_entry(["bugos-settings"]) == 0 and ASKED == ["Console mode"] and not calls(),
+      "Start menu: without Steam the one line instead of the dialog, and no switch")
+bc.flatpak_roots = lambda: [user_root, system_root]
+bi.VOORBEELD = True
+
+seen = []
+mod.switch_entry = lambda argv: seen.append(argv) or 0
+sys.argv = ["bugos-settings", "--console-switch"]
+check(mod.main() == 0 and seen == [["bugos-settings", "--console-switch"]],
+      "bugos-settings --console-switch: only the dialog, no Settings window")
+
+bc.flatpak_roots = _real_flatpak_roots
+shutil.rmtree(TMP, ignore_errors=True)
+print("All good." if not failures else f"{failures} failure(s).")
+sys.exit(1 if failures else 0)

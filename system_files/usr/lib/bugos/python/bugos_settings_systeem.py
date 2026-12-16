@@ -1047,6 +1047,13 @@ class SpelenPagina(Schakelaars, Blad):
                            self.schakel("bugos-game-mode", "calls")))
                 self.paused_row = Rij("klok", t("Terwijl je speelt", "While you play"), self.paused_text([]))
                 g.voeg(self.paused_row)
+                # Console mode is a sub-page of its own (bugos_settings_console); this row leads there.
+                from bugos_settings_console import CONSOLE_ICON
+                self.console_row = Rij(CONSOLE_ICON, t("Consolemodus", "Console mode"),
+                                       t("Steam op het hele scherm, voor controllers en tv's",
+                                         "Steam full screen, for controllers and TVs"), klikbaar=True)
+                self.console_row.geklikt.connect(lambda: self.venster.ga_naar("console-mode"))
+                g.voeg(self.console_row)
         self.build_hdr_games()
         self.build_scope()
         self.build_anticheat()

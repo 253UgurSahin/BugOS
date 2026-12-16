@@ -41,6 +41,7 @@ from bugos_settings_account import InloggenPagina, TijdPagina, _foto_icoon  # no
 from bugos_kde_modules import module_argument, open_module, page_for  # noqa: E402
 from bugos_settings_advanced import AdvancedPage  # noqa: E402
 from bugos_settings_captures import CapturesPage  # noqa: E402
+from bugos_settings_console import ConsoleModePage, switch_entry  # noqa: E402
 from bugos_settings_gpu import GraphicsCardPage  # noqa: E402
 # Geïnstalleerde apps: dezelfde lijst en hetzelfde verwijderen als 'Mijn apps' in de Winkel (bugos_apps).
 from bugos_settings_apps import AppsPagina  # noqa: E402
@@ -401,9 +402,9 @@ class StartPagina(Blad):
 PAGINAS: list[type[Blad]] = [StartPagina, WifiPagina, BluetoothPagina, PrintersPagina, GeluidPagina, SchermPagina,
                              EnergiePagina, UiterlijkPagina, TaakbalkPagina, MeldingenPagina, MuisPagina,
                              ToetsenbordPagina, ZienPagina, TijdPagina, InloggenPagina, PrivacyPagina,
-                             PrivacyDetailsPage, AppsPagina, ProgrammasPagina, SpelenPagina, CapturesPage,
-                             GraphicsCardPage, UpdatesPagina, UpdateDetailsPage, OpstartenPagina, OverPagina,
-                             TroubleshootPage, AdvancedPage]
+                             PrivacyDetailsPage, AppsPagina, ProgrammasPagina, SpelenPagina, ConsoleModePage,
+                             CapturesPage, GraphicsCardPage, UpdatesPagina, UpdateDetailsPage, OpstartenPagina,
+                             OverPagina, TroubleshootPage, AdvancedPage]
 OUDE_NAMEN = {"schakelaars": "updates"}
 
 
@@ -450,7 +451,7 @@ GROEPEN: list[Indeling] = [
     Indeling("apps", SpelenPagina.icoon, "Apps en gamen", "Apps and gaming",
              "Je apps, standaard-apps, gamen, opnamen en videokaart.",
              "Your apps, default apps, gaming, captures and graphics card.",
-             [AppsPagina, ProgrammasPagina, SpelenPagina, CapturesPage, GraphicsCardPage]),
+             [AppsPagina, ProgrammasPagina, SpelenPagina, ConsoleModePage, CapturesPage, GraphicsCardPage]),
     # Opstart-apps hier en niet bij Apps. Advanced (all KDE settings) is the last sub-page here.
     Indeling("systeem", UpdatesPagina.icoon, "Updates en systeem", "Updates and system",
              "Updates, terug naar de vorige versie, opstart-apps, over deze computer, probleemoplossing, geavanceerd.",
@@ -635,6 +636,9 @@ def kde_module_args(args: list[str]) -> list[str] | None:
 
 
 def main() -> int:
+    if "--console-switch" in sys.argv[1:]:
+        # The Start menu's Console mode (bugos-console-mode.desktop): only the confirm dialog, no Settings window.
+        return switch_entry(sys.argv)
     args = kde_module_args(sys.argv[1:])
     if args is None:
         return 0
