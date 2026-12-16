@@ -196,11 +196,12 @@ Rectangle {
         return { icon: "", label: wat, page: "", kind: "toggle" }
     }
     // Where a long one-word name under a round button may break (a soft hyphen), so it takes two lines instead of
-    // being cut off: the Dutch names and the English ones with Large text. Display only; the name itself stays whole.
+    // being cut off: the Dutch names and the English ones with Large text. Dutch compounds break between their parts
+    // (Energie-besparing). Display only; the name itself stays whole.
     readonly property var breakPoints: ({
-        "Vliegtuigstand": "Vlieg\u00ADtuig\u00ADstand", "Energiebesparing": "Ener\u00ADgie\u00ADbe\u00ADspa\u00ADring",
-        "Toegankelijkheid": "Toe\u00ADgan\u00ADke\u00ADlijk\u00ADheid", "Nachtlampje": "Nacht\u00ADlamp\u00ADje",
-        "Projecteren": "Pro\u00ADjec\u00ADte\u00ADren", "Energiezuinig": "Ener\u00ADgie\u00ADzui\u00ADnig",
+        "Vliegtuigstand": "Vliegtuig\u00ADstand", "Energiebesparing": "Energie\u00ADbesparing",
+        "Toegankelijkheid": "Toegankelijk\u00ADheid", "Nachtlampje": "Nacht\u00ADlamp\u00ADje",
+        "Projecteren": "Pro\u00ADjec\u00ADte\u00ADren", "Energiezuinig": "Energie\u00ADzuinig",
         "Gebalanceerd": "Ge\u00ADba\u00ADlan\u00ADceerd", "Prestaties": "Pres\u00ADta\u00ADties",
         "Toetsenbord": "Toet\u00ADsen\u00ADbord", "Accessibility": "Ac\u00ADces\u00ADsi\u00ADbil\u00ADi\u00ADty",
         "Performance": "Per\u00ADfor\u00ADmance", "Airplane": "Air\u00ADplane", "Keyboard": "Key\u00ADboard",
