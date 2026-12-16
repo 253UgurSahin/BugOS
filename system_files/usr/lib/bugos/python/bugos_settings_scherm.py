@@ -7,6 +7,7 @@ from pathlib import Path
 
 import bugos_config as bi
 import bugos_display_hdr as hdr
+import bugos_settings_power as bsp
 import bugos_ui
 from bugos_ui import (Chip, Groep, Kaart, KeuzeKaart, Knop, Rij, Voortgang, label, leeg_groep, lijn_icoon, px,
                       schermmaat, sectie, t)
@@ -1009,11 +1010,14 @@ def groot_genoeg() -> float:
 
 # =============================================================== energie ===
 
+# Power mode: name, one line and icon of each mode, in Windows 11 wording. The quick menu's Power mode button uses
+# the same names (QuickMenu.qml powerModeNames; tools/test_power.py keeps them equal).
 PROFIEL_TEKST = {
-    "power-saver": (("Zuinig", "Saver"), ("Batterij gaat langer mee", "Battery lasts longer"), "batterij"),
+    "power-saver": (t("Beste energie-efficiëntie", "Best power efficiency"),
+                    t("Langere batterijduur", "Longer battery life"), "batterij"),
     # Geen vinkje als icoon: dat leek naast de rode rand van een andere keuze een tweede aangevinkte keuze (B-14).
-    "balanced": (("Gebalanceerd", "Balanced"), ("Aanbevolen", "Recommended"), "weegschaal"),
-    "performance": (("Snel", "Fast"), ("Volle kracht, voor games", "Full power, for games"), "spel"),
+    "balanced": (t("Gebalanceerd", "Balanced"), t("Aanbevolen", "Recommended"), "weegschaal"),
+    "performance": (t("Beste prestaties", "Best performance"), t("Gebruikt meer stroom", "Uses more power"), "spel"),
 }
 
 
@@ -1037,32 +1041,33 @@ def keuze_kaart(icoon_naam: str, naam: str, uitleg_tekst: str) -> KeuzeKaart:
 class EnergiePagina(Blad):
     sleutel, icoon = "energie", "batterij"
     titel_nl, titel_en = "Energie", "Power"
-    uitleg_nl = "Zuinig of snel, en hoe het met de batterij gaat."
-    uitleg_en = "Saving or fast, and how the battery is doing."
-    zoekwoorden = ("energie batterij accu stroom zuinig snel prestaties slaapstand opladen power battery energy "
-                   "saver performance sleep suspend charging lid screen off")
+    uitleg_nl = "Energiestand, batterij en slaapstand."
+    uitleg_en = "Power mode, battery and sleep."
+    zoekwoorden = ("energie batterij accu stroom zuinig snel prestaties slaapstand opladen energiestand "
+                   "batterijconditie laadlimiet power battery energy saver performance sleep suspend charging lid "
+                   "screen off power mode efficiency battery health charge limit")
     kde = "kcm_powerdevilprofilesconfig"
 
     def bouw(self) -> None:
         self.batterij_kaart = self.kaart()
         self.batterij = Rij("batterij", t("Batterij", "Battery"), "")
         self.batterij_kaart.voeg(self.batterij)
-        self.lay.addWidget(sectie(t("Hoe moet je computer werken?", "How should your computer work?"), wrap=True))
+        self.lay.addWidget(sectie(t("Energiestand", "Power mode"), wrap=True))
         # Kolommen (zonder marge: op één lijn met de titel en de andere kaarten, D06): drie naast elkaar, en op een
         # half scherm (640 px) minder per regel in plaats van dat 'Snel' rechts wegvalt (B-02).
         self.profiel_rij = Kolommen(12)
         self.profielen: dict[str, KeuzeKaart] = {}
         groep = QButtonGroup(self)
         for profiel in bi.PROFIELEN:
-            (nl, en), (unl, uen), ic = PROFIEL_TEKST[profiel]
-            kaart = keuze_kaart(ic, t(nl, en), t(unl, uen))
+            naam, uitleg, ic = PROFIEL_TEKST[profiel]
+            kaart = keuze_kaart(ic, naam, uitleg)
             kaart.clicked.connect(lambda _c=False, p=profiel: self.zet_profiel(p))
             groep.addButton(kaart)
             self.profielen[profiel] = kaart
             self.profiel_rij.voeg(kaart)
         self.lay.addWidget(self.profiel_rij)
-        self.geen_profiel = label(t("Deze computer kan niet wisselen tussen zuinig en snel.",
-                                    "This computer cannot switch between saving and fast."), "sub")
+        self.geen_profiel = label(t("Energiestanden zijn niet beschikbaar op deze pc.",
+                                    "Power modes aren't available on this PC."), "sub")
         self.geen_profiel.hide()
         self.lay.addWidget(self.geen_profiel)
         g = self.kaart(t("Scherm uit en slapen", "Screen off and sleep"))
@@ -1088,10 +1093,13 @@ class EnergiePagina(Blad):
         self.deksel.gekozen.connect(lambda w: op_achtergrond(self, lambda: bi.zet_deksel(w), lambda _u: None))
         self.deksel_rij = Rij("laptop", t("Als je de laptop dichtklapt", "When you close the laptop"), "", self.deksel)
         g.voeg(self.deksel_rij)
+        # Battery health, Charge limit and the sleep line (bugos_settings_power).
+        self.power = bsp.PowerRows(self, self.batterij_kaart, g)
 
     def ververs(self) -> None:
         op_achtergrond(self, lambda: tegelijk(bi.batterij, bi.energieprofiel, bi.scherm_uit_na, bi.slaap_na,
-                                              bi.aanuit_knop, bi.deksel, bi.tijden_profiel, bi.batterij_tijd),
+                                              bi.aanuit_knop, bi.deksel, bi.tijden_profiel, bi.batterij_tijd,
+                                              bsp.read),
                        self.toon)
 
     def toon(self, uitkomst) -> None:
@@ -1100,6 +1108,9 @@ class EnergiePagina(Blad):
         bat, profiel, scherm_uit, slaap, aanuit, deksel, *rest = uitkomst
         stand = rest[0] if rest else "AC"
         leeg, vol = rest[1] if len(rest) > 1 and rest[1] else (0, 0)   # (de oude vorm zonder tijd werkt nog)
+        power = rest[2] if len(rest) > 2 else None
+        if power is not None:
+            self.power.show(bat, power)
         self.scherm_uit.zet(dichtstbij(bi.SCHERM_UIT_KEUZES, scherm_uit))
         self.slaap.zet(dichtstbij(bi.SLAAP_KEUZES, slaap))
         self.aanuit.zet(aanuit if aanuit in (bi.KNOP_VRAGEN, bi.KNOP_SLAPEN, bi.KNOP_UIT) else bi.KNOP_VRAGEN)
@@ -1121,16 +1132,16 @@ class EnergiePagina(Blad):
         # Een pc zonder batterij: niet over de batterij praten, bovenaan niet en op de kaart 'Zuinig' niet (B-21).
         if self.sub is not None:
             self.sub.setText(t(self.uitleg_nl, self.uitleg_en) if bat is not None else
-                             t("Zuinig of snel, en wanneer het scherm uitgaat.",
-                               "Saving or fast, and when the screen turns off."))
+                             t("Energiestand, scherm en slaapstand.", "Power mode, screen and sleep."))
         zuinig = self.profielen.get("power-saver")
         if zuinig is not None and hasattr(zuinig, "uitleg_label"):
-            tekst = t(*PROFIEL_TEKST["power-saver"][1]) if bat is not None else                 t("Gebruikt minder stroom", "Uses less power")
+            tekst = PROFIEL_TEKST["power-saver"][1] if bat is not None else t("Gebruikt minder stroom", "Uses less power")
             zuinig.uitleg_label.setText(tekst)
             zuinig.setAccessibleDescription(tekst)
         if bat is not None:
             staat = t("vol", "full") if bat.vol else t("wordt opgeladen", "charging") if bat.laadt else \
                 t("aan de lader, laadt niet", "plugged in, not charging") if bat.aan_lader else t("op batterij", "on battery")
+            staat = self.power.state_text(bat, power) or staat
             tijd = ""
             # Hoe lang nog: alleen als UPower een redelijke tijd weet (net na het in- of uitpluggen zegt hij 0).
             if not bat.laadt and not bat.vol and not bat.aan_lader and 60 <= leeg <= 48 * 3600:
@@ -1146,9 +1157,9 @@ class EnergiePagina(Blad):
     def zet_profiel(self, profiel: str) -> None:
         # Daarna opnieuw lezen: lukte het niet, dan staat de keuze weer op wat echt aan staat (U156).
         op_achtergrond(self, lambda: bi.zet_energieprofiel(profiel), lambda ok: (self.ververs(), self.melding.toon(
-            t(f"Je computer werkt nu: {PROFIEL_TEKST[profiel][0][0].lower()}.",
-              f"Your computer now works: {PROFIEL_TEKST[profiel][0][1].lower()}.") if ok else
-            t("Dat lukte niet.", "That did not work."), "goed" if ok else "fout")))
+            t("Energiestand: {mode}", "Power mode: {mode}").format(mode=PROFIEL_TEKST[profiel][0]) if ok else
+            t("De energiestand kon niet worden gewijzigd.", "Couldn't change the power mode."),
+            "goed" if ok else "fout")))
 
 
 # ============================================================= uiterlijk ===

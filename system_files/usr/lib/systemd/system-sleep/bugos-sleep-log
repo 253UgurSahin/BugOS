@@ -1,0 +1,19 @@
+#!/usr/bin/python3 -I
+"""BugOS sleep log: systemd-sleep runs this as root with 'pre' or 'post' and the sleep kind (suspend, hibernate,
+hybrid-sleep, suspend-then-hibernate). The logic is in /usr/lib/bugos/python/bugos_sleep.py; read the result with
+journalctl -t bugos-sleep or in /var/lib/bugos/sleep-history.json. Always exits 0, so it never blocks sleep."""
+
+import sys
+from pathlib import Path
+
+# Next to this file in the repository (tests), otherwise the installed modules.
+_LIB = Path(__file__).resolve().parents[2] / "bugos" / "python"
+sys.path.insert(0, str(_LIB) if (_LIB / "bugos_sleep.py").exists() else "/usr/lib/bugos/python")
+
+try:
+    import bugos_sleep
+except Exception as e:  # noqa: BLE001  a broken module must not stop the PC from sleeping
+    print(f"bugos-sleep: {e}", file=sys.stderr)
+    sys.exit(0)
+
+sys.exit(bugos_sleep.main(sys.argv[1:]))

@@ -1,5 +1,6 @@
 """The buttons of the quick menu: which ones exist, which ones you pinned and in what order, and the small parsers
-behind the newer buttons (airplane mode, keyboard layout, Project, hotspot, VPN). Qt-free; bugos-start-data uses it.
+behind the newer buttons (airplane mode, keyboard layout, Project, hotspot, VPN; the power mode comes from
+bugos_power). Qt-free; bugos-start-data uses it.
 
 The choice is kept in ~/.config/bugos/snelmenu.json:
 
@@ -28,7 +29,8 @@ EXTRA_TILES = ("airplane", "mic_mute", "power_mode", "energy_saver", "keep_awake
                "project", "accessibility", "vpn")
 ALL_TILES = DEFAULT_TILES + EXTRA_TILES
 
-POWER_MODES = ("power-saver", "balanced", "performance")
+# Power mode and Energy saver: the same backend and the same modes as Settings > Power (bugos_power).
+from bugos_power import POWER_MODES, power_mode, set_power_mode  # noqa: E402,F401
 PROJECT_MODES = ("pc", "duplicate", "extend", "second")
 ACCESSIBILITY = ("magnifier", "large_text", "large_pointer", "sticky_keys", "screen_reader")
 

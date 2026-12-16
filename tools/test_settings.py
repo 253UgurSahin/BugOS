@@ -411,6 +411,14 @@ klopt(venster.paginas["tijd"].zone_rij.uitleg.text() == "Amsterdam (Europa)", "t
 energie_p = venster.paginas["energie"]
 klopt(energie_p.scherm_uit.knoppen[600].isChecked() and energie_p.slaap.knoppen[1800].isChecked()
       and energie_p.deksel_rij.isVisibleTo(energie_p), "energie-pagina: scherm uit na 10 min, slapen na 30 min, dichtklappen")
+# Power mode in Windows 11 wording, in Dutch: the section, the three cards and their one line.
+_kaarten = [(energie_p.profielen[p].findChildren(mod.QLabel)[1].text(), energie_p.profielen[p].uitleg_label.text())
+            for p in bi.PROFIELEN]
+_teksten = [w.text() for w in energie_p.findChildren(mod.QLabel)]
+klopt("Energiestand" in _teksten and "Hoe moet je computer werken?" not in _teksten
+      and _kaarten == [("Beste energie-efficiëntie", "Langere batterijduur"), ("Gebalanceerd", "Aanbevolen"),
+                       ("Beste prestaties", "Gebruikt meer stroom")],
+      f"power mode: section 'Energiestand' with the Windows 11 names (Dutch) ({_kaarten})")
 d = mod.KiesDialoog(venster, "Test", [(z, bi.mooie_zone(z)) for z in bi.tijdzones()], "Europe/Amsterdam", "zoek")
 d.filter("tok")
 zichtbaar = [d.lijst.item(i).text() for i in range(d.lijst.count()) if not d.lijst.item(i).isHidden()]

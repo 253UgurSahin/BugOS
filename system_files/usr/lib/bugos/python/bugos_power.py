@@ -1,0 +1,360 @@
+"""Power and battery backend: power mode, battery health and charge limit. No Qt; tested in tools/test_power.py.
+
+One backend for every place that shows these: Settings > Power (bugos_settings_scherm.EnergiePagina with
+bugos_settings_power), the quick menu's Power mode and Energy saver buttons (bugos-start-data through
+bugos_quick_tiles) and the sleep hook (bugos_sleep, battery health notice).
+
+| What          | Read                                                     | Write                                     |
+|---------------|----------------------------------------------------------|-------------------------------------------|
+| Power mode    | net.hadess.PowerProfiles ActiveProfile (tuned-ppd)       | the same property (busctl set-property)   |
+| Battery health| /sys/class/power_supply/<bat>/{energy,charge}_full[_design], cycle_count | -                           |
+| Charge limit  | UPower Device ChargeThreshold* properties                | UPower Device EnableChargeThreshold(b)    |
+
+Fedora 44 ships tuned-ppd: the power-profiles-daemon D-Bus service without the powerprofilesctl program, so
+busctl is the normal path and powerprofilesctl is only used where it exists.
+
+The charge limit goes through UPower only. Its polkit action (org.freedesktop.UPower.enable-charging-limit) is
+allow_active=yes, so no password; UPower keeps the choice in /var/lib/upower/charging-threshold-status and applies it
+again at boot. The levels come from hwdb CHARGE_LIMIT (60-upower-battery.hwdb, 75,80 by default). Writing sysfs
+behind UPower's back (or through PowerDevil's helper) would make two writers fight over charge_control_*_threshold.
+
+BUGOS_SYS replaces /sys (tests). Diagnostics go to the journal (journalctl -t bugos-power), never to the screen.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+
+# ------------------------------------------------------------------------------------------------ commands ---
+
+
+def run(*cmd: str, timeout: int = 10) -> tuple[int, str, str]:
+    """Run one command in the C locale (English output to parse): (exit code, stdout, stderr). 127 when missing."""
+    if not shutil.which(cmd[0]):
+        return 127, "", f"{cmd[0]}: not found"
+    env = dict(os.environ, LC_ALL="C.UTF-8")
+    env.pop("LANGUAGE", None)
+    try:
+        r = subprocess.run(list(cmd), capture_output=True, text=True, timeout=timeout, check=False, env=env)
+        return r.returncode, r.stdout or "", r.stderr or ""
+    except (OSError, subprocess.SubprocessError) as e:
+        return 1, "", str(e)
+
+
+RUN = run   # tests put a fake here
+
+
+def _runner(runner):
+    return runner if runner is not None else RUN
+
+
+def _fail(cmd: tuple | list, code: int, err: str) -> str:
+    """'<command> exited with <code>: <error>' for the journal."""
+    return f"{' '.join(cmd)} exited with {code}: {(err or '').strip().replace(chr(10), ' | ')}"
+
+
+def log(line: str, warning: bool = False, tag: str = "bugos-power") -> None:
+    """One line for the journal (journalctl -t bugos-power). Logging never stops anything."""
+    try:
+        RUN("logger", "-t", tag, "-p", "user.warning" if warning else "user.notice", line, timeout=5)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def sys_root() -> Path:
+    return Path(os.environ.get("BUGOS_SYS", "/sys"))
+
+
+# -------------------------------------------------------------------------------------------- power mode ---
+
+POWER_MODES = ("power-saver", "balanced", "performance")
+# power-profiles-daemon, or on Fedora 44 tuned-ppd: the same D-Bus service, without the powerprofilesctl program.
+POWER_PROFILES = ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles", "ActiveProfile")
+
+
+def parse_busctl_string(out: str) -> str:
+    """'s "balanced"' (busctl get-property) -> 'balanced'."""
+    out = (out or "").strip()
+    return out[3:-1] if out.startswith('s "') and out.endswith('"') else ""
+
+
+def power_mode(runner=None) -> str | None:
+    """The active power mode (power-saver, balanced, performance), or None when this PC has no power profiles."""
+    r = _runner(runner)
+    if shutil.which("powerprofilesctl"):
+        code, out, _err = r("powerprofilesctl", "get", timeout=5)
+        profile = out.strip()
+    else:
+        code, out, _err = r("busctl", "--system", "get-property", *POWER_PROFILES, timeout=5)
+        profile = parse_busctl_string(out)
+    return profile if code == 0 and profile in POWER_MODES else None
+
+
+def set_power_mode(profile: str, runner=None) -> tuple[bool, str]:
+    """Switch the power mode. (True, '') when it worked, else (False, a line for the journal)."""
+    if profile not in POWER_MODES:
+        return False, f"unknown power mode {profile!r}"
+    if shutil.which("powerprofilesctl"):
+        cmd = ("powerprofilesctl", "set", profile)
+    else:
+        cmd = ("busctl", "--system", "set-property", *POWER_PROFILES, "s", profile)
+    code, _out, err = _runner(runner)(*cmd, timeout=8)
+    return (True, "") if code == 0 else (False, _fail(cmd, code, err))
+
+
+# ------------------------------------------------------------------------------------------ battery health ---
+
+HEALTH_SERVICE_BELOW = 80     # % of the design capacity; below it: "Service recommended" (Apple's threshold)
+HEALTH_NONSENSE_ABOVE = 110   # firmware that reports more than this is not believed: no health shown
+
+
+def _read(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""
+
+
+def _int(path: Path) -> int | None:
+    try:
+        return int(_read(path))
+    except ValueError:
+        return None
+
+
+def system_batteries(root: Path | None = None) -> list[Path]:
+    """The batteries of this computer (type=Battery), not those of a mouse or keyboard (scope=Device)."""
+    base = (root or sys_root()) / "class" / "power_supply"
+    try:
+        entries = sorted(base.iterdir())
+    except OSError:
+        return []
+    found = []
+    for p in entries:
+        kind = _read(p / "type") or ("Battery" if p.name.startswith("BAT") else "")
+        if kind == "Battery" and _read(p / "scope") != "Device":
+            found.append(p)
+    return found
+
+
+@dataclass
+class Battery:
+    """One battery as sysfs reports it. Energy in Wh, or (without a voltage to convert) charge in mAh."""
+    name: str
+    full: float | None = None
+    design: float | None = None
+    unit: str = "Wh"               # "Wh" or "mAh"
+    cycles: int | None = None
+    manufacturer: str = ""
+    model: str = ""
+    technology: str = ""
+
+
+def read_battery(path: Path) -> Battery:
+    b = Battery(path.name)
+    full, design = _int(path / "energy_full"), _int(path / "energy_full_design")     # µWh
+    if full is not None and design is not None:
+        b.full, b.design = full / 1e6, design / 1e6
+    else:
+        full, design = _int(path / "charge_full"), _int(path / "charge_full_design")  # µAh
+        volt = _int(path / "voltage_min_design")                                        # µV
+        if full is not None and design is not None:
+            if volt and volt > 0:
+                b.full, b.design = full * volt / 1e12, design * volt / 1e12
+            else:
+                b.full, b.design, b.unit = full / 1e3, design / 1e3, "mAh"
+    cycles = _int(path / "cycle_count")
+    b.cycles = cycles if cycles and cycles > 0 else None    # 0 is what most firmware says when it does not know
+    b.manufacturer = _read(path / "manufacturer")
+    b.model = _read(path / "model_name")
+    tech = _read(path / "technology")
+    b.technology = "" if tech in ("", "Unknown") else tech
+    return b
+
+
+@dataclass
+class Health:
+    percent: int                     # maximum capacity, % of the design capacity
+    full: float | None               # full charge capacity (Wh or mAh), None with mixed units
+    design: float | None
+    unit: str
+    cycles: int | None
+    manufacturer: str
+    model: str
+    technology: str
+    names: list[str] = field(default_factory=list)
+
+    @property
+    def state(self) -> str:
+        """'normal' or 'service' (Service recommended)."""
+        return "normal" if self.percent >= HEALTH_SERVICE_BELOW else "service"
+
+
+def _join(values) -> str:
+    out: list[str] = []
+    for v in values:
+        if v and v not in out:
+            out.append(v)
+    return ", ".join(out)
+
+
+def battery_health(root: Path | None = None) -> Health | None:
+    """The health of the battery (two batteries count as one, like the charge level). None when unknown: no design
+    capacity, or a value no battery can have (firmware nonsense); then Settings shows no row rather than '0 %'."""
+    bats = [read_battery(p) for p in system_batteries(root)]
+    bats = [b for b in bats if b.full is not None and b.design]
+    if not bats:
+        return None
+    units = {b.unit for b in bats}
+    if len(units) == 1:
+        full, design = sum(b.full for b in bats), sum(b.design for b in bats)
+        ratio = 100 * full / design
+        unit = units.pop()
+    else:   # one battery in Wh, the other in mAh: the average of the two, and no capacities
+        ratio = sum(100 * b.full / b.design for b in bats) / len(bats)
+        full = design = None
+        unit = ""
+    if ratio <= 0 or ratio > HEALTH_NONSENSE_ABOVE:
+        return None
+    cycles = bats[0].cycles if len(bats) == 1 else None
+    return Health(min(100, round(ratio)), full, design, unit, cycles, _join(b.manufacturer for b in bats),
+                  _join(b.model for b in bats), _join(b.technology for b in bats), [b.name for b in bats])
+
+
+def health_line(h: Health) -> str:
+    """'battery BAT0 health 79% (full 43.4 Wh, design 55.0 Wh, 410 cycles)' for the journal."""
+    parts = []
+    if h.full is not None and h.design is not None:
+        fmt = "{:.1f} Wh" if h.unit == "Wh" else "{:.0f} mAh"
+        parts += [f"full {fmt.format(h.full)}", f"design {fmt.format(h.design)}"]
+    if h.cycles is not None:
+        parts.append(f"{h.cycles} cycles")
+    detail = f" ({', '.join(parts)})" if parts else ""
+    return f"battery {'+'.join(h.names)} health {h.percent}%{detail}"
+
+
+def health_notice(h: Health | None, state_file: Path) -> str | None:
+    """The journal line for the moment the health first drops below 80 %, once (state in power.json); None
+    otherwise. A battery back at 80 % or more (replaced) arms it again."""
+    if h is None:
+        return None
+    try:
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        if not isinstance(state, dict):
+            state = {}
+    except (OSError, ValueError):
+        state = {}
+    before = state.get("health_state")
+    if before == h.state:
+        return None
+    state["health_state"] = h.state
+    write_json(state_file, state)
+    return health_line(h) if h.state == "service" else None
+
+
+def write_json(path: Path, data) -> bool:
+    """Write a JSON file in one step (temporary file + rename), mode 0644."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1)
+            f.write("\n")
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+        return True
+    except OSError:
+        return False
+
+
+# -------------------------------------------------------------------------------------------- charge limit ---
+
+UPOWER = "org.freedesktop.UPower"
+UPOWER_DEVICE = "org.freedesktop.UPower.Device"
+THRESHOLD_PROPS = ("ChargeThresholdSupported", "ChargeThresholdEnabled", "ChargeStartThreshold",
+                   "ChargeEndThreshold")
+
+
+def upower_path(name: str) -> str:
+    """UPower's object for a battery: battery_ plus its sysfs name, other characters as '_' (g_strcanon)."""
+    return "/org/freedesktop/UPower/devices/battery_" + re.sub(r"[^A-Za-z0-9_]", "_", name)
+
+
+def parse_threshold(out: str) -> dict | None:
+    """busctl get-property output for THRESHOLD_PROPS ('b true', 'b false', 'u 75', 'u 80') -> dict, or None."""
+    values = []
+    for line in (out or "").splitlines():
+        parts = line.split()
+        if len(parts) != 2:
+            continue
+        kind, value = parts
+        if kind == "b" and value in ("true", "false"):
+            values.append(value == "true")
+        elif kind == "u" and value.isdigit():
+            values.append(int(value))
+        else:
+            return None
+    if len(values) != 4 or not all(isinstance(v, bool) for v in values[:2]) \
+            or not all(isinstance(v, int) and not isinstance(v, bool) for v in values[2:]):
+        return None
+    return dict(zip(("supported", "enabled", "start", "end"), values))
+
+
+@dataclass
+class ChargeLimit:
+    supported: bool
+    enabled: bool = False
+    start: int = 0
+    end: int = 0
+    paths: list[str] = field(default_factory=list)   # the UPower batteries that support it
+
+
+def charge_limit(root: Path | None = None, runner=None) -> ChargeLimit | None:
+    """The charge limit of the system batteries, or None without a battery. Unsupported (no UPower, an older UPower,
+    or a battery without charge_control_*_threshold): supported=False."""
+    names = [p.name for p in system_batteries(root)]
+    if not names:
+        return None
+    r = _runner(runner)
+    found = []
+    for name in names:
+        path = upower_path(name)
+        code, out, err = r("busctl", "--system", "get-property", UPOWER, path, UPOWER_DEVICE, *THRESHOLD_PROPS,
+                           timeout=5)
+        values = parse_threshold(out) if code == 0 else None
+        if values is None and code not in (0, 127):
+            log(f"charge limit: reading {path}: {_fail(('busctl', 'get-property'), code, err)}")
+        if values and values["supported"]:
+            found.append((path, values))
+    if not found:
+        return ChargeLimit(False)
+    first = found[0][1]
+    return ChargeLimit(True, all(v["enabled"] for _p, v in found), first["start"], first["end"],
+                       [p for p, _v in found])
+
+
+def set_charge_limit(limit: ChargeLimit, on: bool, runner=None) -> bool:
+    """Turn the charge limit on or off on every battery that supports it (UPower, no password). The result and any
+    D-Bus error go to the journal."""
+    if not limit.supported or not limit.paths:
+        return False
+    r = _runner(runner)
+    ok = True
+    for path in limit.paths:
+        cmd = ("busctl", "--system", "call", UPOWER, path, UPOWER_DEVICE, "EnableChargeThreshold", "b",
+               "true" if on else "false")
+        code, _out, err = r(*cmd, timeout=10)
+        name = path.rsplit("/", 1)[-1]
+        if code == 0:
+            log(f"charge limit {'on' if on else 'off'} ({limit.start}-{limit.end}%) for {name}")
+        else:
+            ok = False
+            log(f"charge limit: {_fail(cmd, code, err)}", warning=True)
+    return ok

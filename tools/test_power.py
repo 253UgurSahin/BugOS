@@ -1,0 +1,420 @@
+#!/usr/bin/env python3
+"""Tests for Settings > Power: power mode, battery health and charge limit (bugos_power, bugos_settings_power).
+
+- Battery health from a fake /sys: energy_* and charge_* batteries, two batteries summed, design 0 and 130 % hidden,
+  79 % "Service recommended", no cycle count -> no row; the journal line and the once-only notice (power.json).
+- Charge limit over UPower: busctl output parsing, unsupported batteries, the exact EnableChargeThreshold call,
+  failures to the journal.
+- Power mode: one backend for Settings and the quick menu (bugos_quick_tiles and bugos-start-data use bugos_power),
+  the Windows 11 names, the same names in QuickMenu.qml.
+- The page offscreen: Battery health with Details, Charge limit (switch, unsupported, desktop), "plugged in, charge
+  limit on", the sleep line in the right card, and the Power mode section and toast.
+
+Nothing on your computer changes. Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_power.py
+"""
+
+from __future__ import annotations
+
+import ast
+import importlib.machinery
+import importlib.util
+import os
+import re
+import shutil
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PY = ROOT / "system_files" / "usr" / "lib" / "bugos" / "python"
+QML = ROOT / "system_files" / "usr" / "share" / "plasma" / "plasmoids" / "org.bugos.quickmenu" / "contents" / "ui" \
+    / "QuickMenu.qml"
+sys.path.insert(0, str(PY))
+sys.dont_write_bytecode = True
+TMP = Path(tempfile.mkdtemp(prefix="bugos-power-test-"))
+SYS = TMP / "sys"
+STATE = TMP / "state"
+os.environ.update(BUGOS_INSTELLINGEN_VOORBEELD="1", LC_ALL="en_US.UTF-8", HOME=str(TMP / "home"),
+                  XDG_CONFIG_HOME=str(TMP / "config"), BUGOS_SYS=str(SYS), BUGOS_STATE_DIR=str(STATE),
+                  BUGOS_SLEEP_RUN=str(TMP / "run"))
+os.environ.pop("LANGUAGE", None)
+
+failures = 0
+
+
+def check(condition: bool, what: str) -> None:
+    global failures
+    print(("OK    " if condition else "FAIL  ") + what)
+    if not condition:
+        failures += 1
+
+
+import bugos_power as power  # noqa: E402
+
+SUPPLY = SYS / "class" / "power_supply"
+
+
+def battery(name: str, **files) -> Path:
+    p = SUPPLY / name
+    p.mkdir(parents=True, exist_ok=True)
+    files.setdefault("type", "Battery")
+    for key, value in files.items():
+        (p / key).write_text(f"{value}\n")
+    return p
+
+
+def clear() -> None:
+    shutil.rmtree(SUPPLY, ignore_errors=True)
+    SUPPLY.mkdir(parents=True)
+
+
+# ================================================================================================ health ===
+clear()
+battery("BAT0", energy_full=48_200_000, energy_full_design=55_000_000, cycle_count=312, manufacturer="SMP",
+        model_name="5B10W51867", technology="Li-poly", capacity=78, status="Discharging")
+battery("hidpp_battery_0", scope="Device", energy_full=1, energy_full_design=10)   # a mouse: not the laptop
+battery("AC", type="Mains", online=0)
+h = power.battery_health()
+check(h is not None and h.percent == 88 and round(h.full, 1) == 48.2 and h.design == 55.0 and h.unit == "Wh"
+      and h.cycles == 312 and h.state == "normal" and h.names == ["BAT0"],
+      f"health: energy_full / energy_full_design = 88 %, Normal, 312 cycles, the mouse ignored ({h})")
+check(power.health_line(h) == "battery BAT0 health 88% (full 48.2 Wh, design 55.0 Wh, 312 cycles)",
+      f"health: the journal line ({power.health_line(h)!r})")
+
+clear()
+battery("BAT1", charge_full=3_950_000, charge_full_design=5_000_000, voltage_min_design=11_400_000)
+h = power.battery_health()
+check(h is not None and h.percent == 79 and h.state == "service" and h.unit == "Wh" and round(h.design, 1) == 57.0
+      and h.cycles is None,
+      f"health: charge_* with voltage_min_design in Wh, 79 % -> Service recommended, no cycle count ({h})")
+clear()
+battery("BAT1", charge_full=4_500_000, charge_full_design=5_000_000, cycle_count=0)
+h = power.battery_health()
+check(h is not None and h.percent == 90 and h.unit == "mAh" and h.design == 5000 and h.cycles is None,
+      f"health: charge_* without a voltage in mAh; cycle_count 0 means unknown ({h})")
+
+clear()
+battery("BAT0", energy_full=40_000_000, energy_full_design=50_000_000, cycle_count=100)
+battery("BAT1", energy_full=20_000_000, energy_full_design=20_000_000, cycle_count=40)
+h = power.battery_health()
+check(h is not None and h.percent == 86 and h.full == 60.0 and h.design == 70.0 and h.names == ["BAT0", "BAT1"]
+      and h.cycles is None, f"health: two batteries summed (60 of 70 Wh = 86 %), no single cycle count ({h})")
+
+clear()
+battery("BAT0", energy_full=40_000_000, energy_full_design=0)
+check(power.battery_health() is None, "health: design capacity 0 -> unknown (no row, never '0 %')")
+clear()
+battery("BAT0", energy_full=65_000_000, energy_full_design=50_000_000)
+check(power.battery_health() is None, "health: 130 % (firmware nonsense) -> unknown")
+clear()
+battery("BAT0", energy_full=52_000_000, energy_full_design=50_000_000)
+check(power.battery_health().percent == 100, "health: 104 % (a new battery) shows as 100 %")
+clear()
+battery("BAT0", capacity=50)
+check(power.battery_health() is None, "health: no full/design values -> unknown")
+clear()
+check(power.battery_health() is None and power.charge_limit(runner=lambda *a, **k: (0, "", "")) is None,
+      "desktop: no battery, no health and no charge limit")
+
+# The notice once, when the health drops below 80 %; again after a battery at 80 % or more (replaced).
+state_file = STATE / "power.json"
+good = power.Health(85, 47.0, 55.0, "Wh", 200, "", "", "", ["BAT0"])
+worn = power.Health(79, 43.4, 55.0, "Wh", 410, "", "", "", ["BAT0"])
+notices = [power.health_notice(x, state_file) for x in (good, worn, worn, good, worn)]
+check(notices == [None, "battery BAT0 health 79% (full 43.4 Wh, design 55.0 Wh, 410 cycles)", None, None,
+                  "battery BAT0 health 79% (full 43.4 Wh, design 55.0 Wh, 410 cycles)"]
+      and oct(state_file.stat().st_mode & 0o777) == "0o644",
+      f"health: the journal notice comes once when it drops below 80 % (power.json 0644) ({notices})")
+
+# =========================================================================================== charge limit ===
+check(power.parse_threshold("b true\nb false\nu 75\nu 80\n") == {"supported": True, "enabled": False, "start": 75,
+                                                                  "end": 80},
+      "charge limit: busctl get-property ChargeThresholdSupported/Enabled/Start/End")
+check(power.parse_threshold("") is None and power.parse_threshold("b true\nb false\nu 75\n") is None
+      and power.parse_threshold("b yes\nb false\nu 75\nu 80") is None
+      and power.parse_threshold("u 1\nb false\nu 75\nu 80") is None,
+      "charge limit: short or strange busctl output is not believed")
+check(power.upower_path("BAT0") == "/org/freedesktop/UPower/devices/battery_BAT0"
+      and power.upower_path("CMB0.1") == "/org/freedesktop/UPower/devices/battery_CMB0_1",
+      "charge limit: the UPower object of a battery (battery_<name>, other characters as '_')")
+
+
+class FakeBus:
+    def __init__(self, answers: dict[str, tuple[int, str, str]], call: tuple[int, str, str] = (0, "", "")):
+        self.answers, self.call, self.cmds = answers, call, []
+
+    def __call__(self, *cmd: str, timeout: int = 10) -> tuple[int, str, str]:
+        self.cmds.append(cmd)
+        if cmd[0] == "logger":
+            return 0, "", ""
+        if cmd[:3] == ("busctl", "--system", "get-property"):
+            return self.answers.get(cmd[4], (1, "", "Unknown object"))
+        return self.call
+
+    def bus(self) -> list[tuple]:
+        return [c for c in self.cmds if c[0] != "logger"]
+
+    def journal(self) -> list[str]:
+        return [" ".join(c[1:]) for c in self.cmds if c[0] == "logger"]
+
+
+clear()
+battery("BAT0", energy_full=48_200_000, energy_full_design=55_000_000)
+p0 = "/org/freedesktop/UPower/devices/battery_BAT0"
+bus = FakeBus({p0: (0, "b true\nb false\nu 75\nu 80\n", "")})
+limit = power.charge_limit(runner=bus)
+check(limit is not None and limit.supported and not limit.enabled and (limit.start, limit.end) == (75, 80)
+      and limit.paths == [p0] and bus.bus() == [("busctl", "--system", "get-property", "org.freedesktop.UPower", p0,
+                                                 "org.freedesktop.UPower.Device", "ChargeThresholdSupported",
+                                                 "ChargeThresholdEnabled", "ChargeStartThreshold",
+                                                 "ChargeEndThreshold")],
+      f"charge limit: read from UPower's battery object ({limit})")
+power.RUN = bus
+check(power.set_charge_limit(limit, True) and bus.bus()[-1] == (
+    "busctl", "--system", "call", "org.freedesktop.UPower", p0, "org.freedesktop.UPower.Device",
+    "EnableChargeThreshold", "b", "true") and any("charge limit on (75-80%) for battery_BAT0" in j
+                                                   for j in bus.journal()),
+      f"charge limit: on = exactly 'EnableChargeThreshold b true' on UPower, logged ({bus.bus()[-1]})")
+bus = FakeBus({}, call=(1, "", "Call failed: Not authorized to perform operation"))
+power.RUN = bus
+check(not power.set_charge_limit(limit, False) and bus.bus()[-1][-2:] == ("b", "false")
+      and any("Not authorized" in j and "-p user.warning" in j for j in bus.journal()),
+      f"charge limit: a refusal fails, with the D-Bus error in the journal ({bus.journal()})")
+power.RUN = power.run
+bus = FakeBus({p0: (0, "b false\nb false\nu 0\nu 100\n", "")})
+limit = power.charge_limit(runner=bus)
+check(limit is not None and not limit.supported and not power.set_charge_limit(limit, True)
+      and len(bus.bus()) == 1, "charge limit: ChargeThresholdSupported false -> unsupported, nothing is written")
+check(power.charge_limit(runner=lambda *c, **k: (127, "", "busctl: not found")) == power.ChargeLimit(False),
+      "charge limit: no busctl or an older UPower -> unsupported, not an error on screen")
+clear()
+battery("BAT0", energy_full=1, energy_full_design=2)
+battery("BAT1", energy_full=1, energy_full_design=2)
+bus = FakeBus({p0: (0, "b true\nb true\nu 75\nu 80\n", ""),
+               "/org/freedesktop/UPower/devices/battery_BAT1": (0, "b true\nb false\nu 75\nu 80\n", "")})
+limit = power.charge_limit(runner=bus)
+check(limit.supported and not limit.enabled and len(limit.paths) == 2,
+      "charge limit: two batteries -> on only when both are limited; the switch sets both")
+
+# ============================================================================================ power mode ===
+import bugos_quick_tiles as qt  # noqa: E402
+
+check(qt.power_mode is power.power_mode and qt.set_power_mode is power.set_power_mode
+      and qt.POWER_MODES is power.POWER_MODES == ("power-saver", "balanced", "performance"),
+      "power mode: the quick menu (bugos_quick_tiles) uses bugos_power, the same backend as Settings")
+start_data = (ROOT / "system_files" / "usr" / "bin" / "bugos-start-data").read_text(encoding="utf-8")
+scherm_cfg = (PY / "bugos_config_scherm.py").read_text(encoding="utf-8")
+check("net.hadess" not in start_data and "powerprofilesctl" not in start_data and "qt.power_mode()" in start_data
+      and "qt.set_power_mode(" in start_data,
+      "power mode: bugos-start-data has no D-Bus code of its own any more")
+check("net.hadess" not in scherm_cfg and "_power.power_mode(" in scherm_cfg and "_power.set_power_mode(" in scherm_cfg,
+      "power mode: Settings (bugos_config_scherm) has no D-Bus code of its own any more")
+calls = []
+
+
+def ppd(*cmd: str, timeout: int = 10):
+    calls.append(cmd)
+    return (0, 's "power-saver"\n', "") if "get-property" in cmd else (1, "", "Access denied")
+
+
+_which = shutil.which
+power.shutil.which = lambda name: None if name == "powerprofilesctl" else "/usr/bin/" + name
+mode = power.power_mode(ppd)
+ok, detail = power.set_power_mode("performance", ppd)
+bad = power.set_power_mode("turbo", ppd)
+power.shutil.which = _which
+check(mode == "power-saver" and not ok and detail.startswith("busctl --system set-property net.hadess.PowerProfiles")
+      and "exited with 1: Access denied" in detail and bad[0] is False and len(calls) == 2,
+      f"power mode: read and set over D-Bus (tuned-ppd), the refusal as one journal line, unknown modes refused "
+      f"({detail!r})")
+
+# The names: Windows 11 wording, the same in Settings and the quick menu (both languages).
+tree = ast.parse((PY / "bugos_settings_scherm.py").read_text(encoding="utf-8"))
+settings_names = {}
+for node in ast.walk(tree):
+    if isinstance(node, ast.Assign) and any(isinstance(x, ast.Name) and x.id == "PROFIEL_TEKST" for x in node.targets):
+        for key, value in zip(node.value.keys, node.value.values):
+            call = value.elts[0]
+            settings_names[key.value] = tuple(a.value for a in call.args)
+qml = QML.read_text(encoding="utf-8")
+block = re.search(r"powerModeNames: \(\{(.*?)\}\)", qml, re.S).group(1)
+qml_names = {m.group(1): (m.group(2), m.group(3)) for m in re.finditer(r'"([a-z-]+)": tr\("([^"]+)", "([^"]+)"\)',
+                                                                       block)}
+check(settings_names == qml_names == {"power-saver": ("Beste energie-efficiëntie", "Best power efficiency"),
+                                      "balanced": ("Gebalanceerd", "Balanced"),
+                                      "performance": ("Beste prestaties", "Best performance")},
+      f"power mode: Best power efficiency / Balanced / Best performance, the same in Settings and the quick menu "
+      f"({settings_names}, {qml_names})")
+
+# ================================================================================================= page ===
+loader = importlib.machinery.SourceFileLoader("instellingen", str(ROOT / "system_files" / "usr" / "bin" / "bugos-settings"))
+spec = importlib.util.spec_from_loader("instellingen", loader)
+mod = importlib.util.module_from_spec(spec)
+sys.modules["instellingen"] = mod
+loader.exec_module(mod)
+from PySide6.QtCore import QThreadPool, QTimer  # noqa: E402
+from PySide6.QtWidgets import QLabel  # noqa: E402
+
+import bugos_config as bi  # noqa: E402
+import bugos_settings_power as bsp  # noqa: E402
+import bugos_sleep as sleep  # noqa: E402
+
+clear()
+battery("BAT0", energy_full=48_200_000, energy_full_design=55_000_000, cycle_count=312, manufacturer="SMP",
+        model_name="5B10W51867", technology="Li-poly", capacity=76, status="Discharging")
+(SYS / "power").mkdir(parents=True, exist_ok=True)
+(SYS / "power" / "mem_sleep").write_text("[s2idle] deep\n")
+app = mod.maak_app("bugos-settings", "bugos-settings", ["test"])
+window = mod.Instellingen("start")
+window.resize(1100, 1000)
+window.show()
+
+
+def settle() -> None:
+    for _ in range(5):
+        QThreadPool.globalInstance().waitForDone(5000)
+        app.processEvents()
+
+
+window.ga_naar("energie")
+settle()
+page = window.paginas["energie"]
+rows = page.power
+texts = [w.text() for w in page.findChildren(QLabel) if w.isVisibleTo(page)]
+check(rows.health.isVisibleTo(page) and rows.health.titel.text() == "Battery health"
+      and rows.health.uitleg.text() == "Normal" and rows.health_details.isVisibleTo(page),
+      f"page: Battery health 'Normal' with Details ({rows.health.uitleg.text()!r})")
+check(rows.charge.isVisibleTo(page) and rows.charge.titel.text() == "Charge limit"
+      and rows.charge.uitleg.text() == "Limit charging to 80%" and rows.charge_switch.isEnabled()
+      and not rows.charge_switch.isChecked(),
+      f"page: Charge limit 'Limit charging to 80%', a switch, off ({rows.charge.uitleg.text()!r})")
+check(not any(r.isVisibleTo(page) for r in rows.sleep_rows), "page: no sleep line while there is no sleep problem")
+check("Power mode" in texts and [page.profielen[p].findChildren(QLabel)[1].text() for p in bi.PROFIELEN]
+      == ["Best power efficiency", "Balanced", "Best performance"]
+      and [page.profielen[p].uitleg_label.text() for p in bi.PROFIELEN]
+      == ["Longer battery life", "Recommended", "Uses more power"]
+      and "How should your computer work?" not in texts and page.sub.text() == "Power mode, battery and sleep.",
+      f"page: the section 'Power mode' with the Windows 11 names and one line each ({page.sub.text()!r})")
+
+# Details: the numbers, one click away.
+shown = []
+_exec = bsp.ListDialog.exec
+bsp.ListDialog.exec = lambda self: (shown.append(self), 0)[1]
+rows.health_details.click()
+d = shown[-1]
+values = {k: (r.titel.text(), r.rechts.text()) for k, r in d.rows.items()}
+check(values == {"max": ("Maximum capacity", "88%"), "full": ("Full charge capacity", "48.2 Wh"),
+                 "design": ("Design capacity", "55.0 Wh"), "cycles": ("Cycle count", "312"),
+                 "manufacturer": ("Manufacturer", "SMP"), "model": ("Model", "5B10W51867"),
+                 "chemistry": ("Chemistry", "Lithium polymer")},
+      f"Battery health > Details: capacity, full and design capacity, cycles, maker, model, chemistry ({values})")
+(SUPPLY / "BAT0" / "cycle_count").unlink()
+page.ververs()
+settle()
+rows.health_details.click()
+check("cycles" not in shown[-1].rows and "max" in shown[-1].rows, "Details: no cycle count -> no row")
+
+# The switch in preview, then for real (UPower).
+rows.charge_switch.click()
+settle()
+check(bsp.PREVIEW["charge"].enabled and rows.charge_switch.isChecked(), "page: the switch turns the charge limit on")
+page.toon((bi.Batterij(80, False, False, True), "balanced", 600, 1800, bi.KNOP_VRAGEN, bi.KNOP_SLAPEN, "AC", (0, 0),
+           bsp.read()))
+check(page.batterij.uitleg.text() == "80% · plugged in, charge limit on",
+      f"page: held at the limit -> 'plugged in, charge limit on' ({page.batterij.uitleg.text()!r})")
+bsp.PREVIEW["charge"].enabled = False
+page.toon((bi.Batterij(80, False, False, True), "balanced", 600, 1800, bi.KNOP_VRAGEN, bi.KNOP_SLAPEN, "AC", (0, 0),
+           bsp.read()))
+check(page.batterij.uitleg.text() == "80% · plugged in, not charging",
+      "page: without the limit it stays 'plugged in, not charging'")
+
+bsp.VOORBEELD = False
+bus = FakeBus({p0: (0, "b true\nb false\nu 75\nu 80\n", "")})
+power.RUN = bus
+page.ververs()
+settle()
+rows.charge_switch.click()
+settle()
+check(("busctl", "--system", "call", "org.freedesktop.UPower", p0, "org.freedesktop.UPower.Device",
+       "EnableChargeThreshold", "b", "true") in bus.bus() and not page.melding.isVisible(),
+      "page: the switch sends EnableChargeThreshold b true to UPower (no password, no BugOS helper)")
+bus.answers[p0] = (0, "b true\nb false\nu 75\nu 80\n", "")
+bus.call = (1, "", "Call failed: Access denied")
+rows.charge_switch.click()
+settle()
+check(page.melding.isVisible() and page.melding.tekst.text() == "Couldn't change the charge limit."
+      and not rows.charge_switch.isChecked(),
+      f"page: a refusal -> 'Couldn't change the charge limit.' and the switch shows what is really set "
+      f"({page.melding.tekst.text()!r})")
+bus.answers[p0] = (0, "b false\nb false\nu 0\nu 0\n", "")
+page.ververs()
+settle()
+check(rows.charge.isVisibleTo(page) and not rows.charge_switch.isEnabled()
+      and rows.charge.uitleg.text() == "Not supported on this laptop",
+      f"page: unsupported -> the row stays, switched off, 'Not supported on this laptop' ({rows.charge.uitleg.text()!r})")
+power.RUN = power.run
+bsp.VOORBEELD = True
+
+# The sleep line: only when one of the last three sleeps went wrong; in the Battery card or, on a desktop, in
+# "Screen off and sleep".
+now = int(time.time())
+ok_entry = {"time": now - 86400, "action": "suspend", "state": "s2idle", "duration": 25000, "result": "ok",
+            "battery": [80, 78], "rate": 0.3, "residency": 97, "device": "", "errno": ""}
+fail = dict(ok_entry, time=now - 3600, duration=2, result="failed", device="0000:00:14.0", errno="-16")
+sleep.append_history(ok_entry)
+sleep.append_history(fail)
+page.ververs()
+settle()
+laptop_line, desktop_line = rows.sleep_rows
+check(laptop_line.isVisibleTo(page) and laptop_line.titel.text() == "Sleep didn't work last time."
+      and laptop_line.parentWidget() is page.batterij_kaart and not desktop_line.isVisibleTo(page),
+      f"page: a failed sleep -> 'Sleep didn't work last time.' in the Battery card ({laptop_line.titel.text()!r})")
+laptop_line.details.click()
+d = shown[-1]
+check([r.titel.text() for r in d.rows] == [bsp.when(fail["time"]), bsp.when(ok_entry["time"])]
+      and [r.rechts.text() for r in d.rows] == ["Failed", "Normal"] and d.rows[1].uitleg.text() == "6 h 55 min"
+      and any(isinstance(w, QLabel) and w.text() == "Modern Standby (s2idle)" for w in d.findChildren(QLabel)),
+      "Sleep > Details: the sleep state and the last sleeps, newest first, with duration and result")
+page.toon((None, "balanced", 600, 1800, bi.KNOP_VRAGEN, bi.KNOP_SLAPEN, "AC", (0, 0), bsp.read()))
+check(desktop_line.isVisibleTo(page) and not laptop_line.isVisibleTo(page) and not rows.health.isVisibleTo(page)
+      and not rows.charge.isVisibleTo(page) and not page.batterij_kaart.isVisibleTo(page)
+      and page.sub.text() == "Power mode, screen and sleep."
+      and page.profielen["power-saver"].uitleg_label.text() == "Uses less power",
+      "desktop: no battery rows, the sleep line in 'Screen off and sleep', nothing about a battery")
+for _ in range(3):
+    sleep.append_history(dict(ok_entry, time=now))
+page.ververs()
+settle()
+check(not any(r.isVisibleTo(page) for r in rows.sleep_rows), "page: three good sleeps since -> the line is gone")
+sleep.append_history(dict(ok_entry, time=now, result="drain", rate=4.2, duration=30000))
+sleep.append_history(dict(ok_entry, time=now))
+page.ververs()
+settle()
+check(laptop_line.isVisibleTo(page) and laptop_line.titel.text() == "Battery drained during sleep.",
+      f"page: a draining sleep among the last three -> 'Battery drained during sleep.' ({laptop_line.titel.text()!r})")
+
+# The toast after choosing a power mode.
+page.zet_profiel("balanced")
+settle()
+check(page.melding.tekst.text() == "Power mode: Balanced", f"page: toast 'Power mode: Balanced' "
+                                                          f"({page.melding.tekst.text()!r})")
+bsp.ListDialog.exec = _exec
+
+# Short, plain OS wording on the page and in the new modules (no first person, no tutorial text, no f-string in t()).
+words = " ".join(w.text() for w in page.findChildren(QLabel))
+check(not re.search(r"\bI \b|Let me|for you|your computer", words), "page: no first-person or chatty copy")
+for name in ("bugos_power.py", "bugos_settings_power.py", "bugos_sleep.py"):
+    src = (PY / name).read_text(encoding="utf-8")
+    fstrings = [n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                and n.func.id == "t" and any(isinstance(a, ast.JoinedStr) for a in n.args)]
+    check(not fstrings, f"{name}: no f-string inside t() (translatable)")
+check("Qt" not in "".join(l for l in (PY / "bugos_power.py").read_text().splitlines() if l.startswith(("import", "from"))),
+      "bugos_power is Qt-free (the quick menu and the sleep hook import it)")
+
+window.close()
+QTimer.singleShot(0, app.quit)
+shutil.rmtree(TMP, ignore_errors=True)
+print()
+print("All good." if not failures else f"{failures} failure(s).")
+sys.exit(1 if failures else 0)

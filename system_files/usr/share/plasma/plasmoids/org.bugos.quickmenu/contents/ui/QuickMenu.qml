@@ -152,10 +152,15 @@ Rectangle {
             return !!s && alsLijst(s.connections).some(c => c.active)
         return s === true
     }
-    // The power modes (power-profiles-daemon). In Dutch the power-saver mode is not 'Energiebesparing', which is the
-    // name of the Energy saver button.
+    // The power modes (power-profiles-daemon), named as in Settings > Power (bugos_settings_scherm PROFIEL_TEKST,
+    // Windows 11 wording; tools/test_power.py keeps them equal). In Dutch the power-saver mode is not
+    // 'Energiebesparing', which is the name of the Energy saver button.
     readonly property var powerModeNames: ({
-        "power-saver": tr("Energiezuinig", "Power saver"), "balanced": tr("Gebalanceerd", "Balanced"),
+        "power-saver": tr("Beste energie-efficiëntie", "Best power efficiency"), "balanced": tr("Gebalanceerd", "Balanced"),
+        "performance": tr("Beste prestaties", "Best performance") })
+    // Under the round button only the key word of that name fits (two lines at most, also with Large text).
+    readonly property var powerModeShort: ({
+        "power-saver": tr("Efficiëntie", "Efficiency"), "balanced": tr("Gebalanceerd", "Balanced"),
         "performance": tr("Prestaties", "Performance") })
     // The keyboard layout now (KWin): the short code on the button (US, NL), like the taskbar next to the clock.
     function currentLayout() {
@@ -175,7 +180,7 @@ Rectangle {
         case "mic_mute": return { icon: s === true ? "audio-input-microphone-muted" : "audio-input-microphone",
                                   label: tr("Microfoon uit", "Mute mic"), page: "geluid", kind: "toggle" }
         case "power_mode": return { icon: "power-profile-" + (typeof s === "string" ? s : "balanced"),
-                                    label: powerModeNames[s] || tr("Energiestand", "Power mode"), page: "energie", kind: "list",
+                                    label: powerModeShort[s] || tr("Energiestand", "Power mode"), page: "energie", kind: "list",
                                     title: tr("Energiestand", "Power mode") }
         case "energy_saver": return { icon: "battery-profile-powersave", label: tr("Energiebesparing", "Energy saver"), page: "energie", kind: "toggle" }
         case "keep_awake": return { icon: "system-suspend-inhibited", label: tr("Wakker houden", "Keep awake"), page: "energie", kind: "toggle" }
@@ -201,8 +206,9 @@ Rectangle {
     readonly property var breakPoints: ({
         "Vliegtuigstand": "Vliegtuig\u00ADstand", "Energiebesparing": "Energie\u00ADbesparing",
         "Toegankelijkheid": "Toegankelijk\u00ADheid", "Nachtlampje": "Nacht\u00ADlamp\u00ADje",
-        "Projecteren": "Pro\u00ADjec\u00ADte\u00ADren", "Energiezuinig": "Energie\u00ADzuinig",
-        "Gebalanceerd": "Ge\u00ADba\u00ADlan\u00ADceerd", "Prestaties": "Pres\u00ADta\u00ADties",
+        "Projecteren": "Pro\u00ADjec\u00ADte\u00ADren", "Gebalanceerd": "Ge\u00ADba\u00ADlan\u00ADceerd",
+        "Prestaties": "Pres\u00ADta\u00ADties", "Efficiëntie": "Ef\u00ADfi\u00ADci\u00ADën\u00ADtie",
+        "Efficiency": "Ef\u00ADfi\u00ADcien\u00ADcy",
         "Toetsenbord": "Toet\u00ADsen\u00ADbord", "Accessibility": "Ac\u00ADces\u00ADsi\u00ADbil\u00ADi\u00ADty",
         "Performance": "Per\u00ADfor\u00ADmance", "Airplane": "Air\u00ADplane", "Keyboard": "Key\u00ADboard",
         "Balanced": "Bal\u00ADanced", "Microfoon": "Mi\u00ADcro\u00ADfoon" })

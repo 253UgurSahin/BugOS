@@ -1218,27 +1218,16 @@ def _quick_mic_mute() -> bool | None:
     return "MUTED" in out if out.startswith("Volume:") else None
 
 
-# power-profiles-daemon, or on Fedora 44 tuned-ppd: the same D-Bus service, without the powerprofilesctl program.
-POWER_PROFILES = ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles", "ActiveProfile")
-
-
 def _quick_power_mode() -> str | None:
-    if shutil.which("powerprofilesctl"):
-        profile = draai("powerprofilesctl", "get").strip()
-    elif shutil.which("busctl"):
-        out = draai("busctl", "--system", "get-property", *POWER_PROFILES).strip()
-        profile = out[3:-1] if out.startswith('s "') and out.endswith('"') else ""
-    else:
-        profile = ""
-    return profile if profile in qt.POWER_MODES else None
+    """The power mode (power-profiles-daemon / tuned-ppd), read by the same code as Settings > Power."""
+    return qt.power_mode()
 
 
 def set_power_mode(profile: str) -> bool:
-    if profile not in qt.POWER_MODES:
-        return False
-    if shutil.which("powerprofilesctl"):
-        return run_logged("power mode", ["powerprofilesctl", "set", profile])
-    return run_logged("power mode", ["busctl", "--system", "set-property", *POWER_PROFILES, "s", profile])
+    ok, detail = qt.set_power_mode(profile)
+    if not ok:
+        journal(f"power mode: {detail}")
+    return ok
 
 
 # Keep awake: a user service that holds an inhibitor until you turn it off (it survives the menu closing).

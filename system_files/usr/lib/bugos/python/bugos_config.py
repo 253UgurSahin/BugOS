@@ -5,7 +5,10 @@ Elke instelling praat met het gewone gereedschap van Linux/KDE:
   bluetooth   -> bluetoothctl
   geluid      -> pactl (PipeWire)
   scherm      -> kscreen-doctor (grootte), logind (helderheid), KWin (nachtlicht)
-  energie     -> powerprofilesctl, /sys/class/power_supply (batterij), powerdevilrc (scherm uit, slapen)
+  energie     -> power mode: net.hadess.PowerProfiles on D-Bus (tuned-ppd; bugos_power, shared with the quick
+                 menu); battery and battery health: /sys/class/power_supply; charge limit: UPower
+                 (EnableChargeThreshold); sleep log: /var/lib/bugos/sleep-history.json (bugos_sleep);
+                 powerdevilrc (screen off, sleep)
   uiterlijk   -> plasma-apply-colorscheme, plasma-apply-wallpaperimage
   zien        -> kdeglobals (grote letters), kcminputrc (grote aanwijzer), KWin (vergrootglas), kaccessrc
   muis        -> KWin via D-Bus (busctl), kdeglobals (dubbelklik)

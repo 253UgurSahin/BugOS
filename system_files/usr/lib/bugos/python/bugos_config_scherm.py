@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import bugos_config as _c
+import bugos_power as _power
 from bugos_base import t
 
 
@@ -1095,38 +1096,32 @@ def zet_nachtlicht(aan: bool) -> None:
 
 # ================================================================= energie ===
 
-PROFIELEN = ("power-saver", "balanced", "performance")
+# The power mode: the same backend as the quick menu (bugos_power; tuned-ppd on D-Bus, powerprofilesctl if present).
+PROFIELEN = _power.POWER_MODES
+STROOM = _power.POWER_PROFILES
+lees_busctl_tekst = _power.parse_busctl_string
 
 
-# Fedora 44 heeft tuned-ppd: dezelfde dienst op D-Bus, maar zonder het programma powerprofilesctl.
-STROOM = ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles", "ActiveProfile")
-
-
-def lees_busctl_tekst(uit: str) -> str:
-    """'s "balanced"' (wat busctl get-property geeft) wordt 'balanced'."""
-    uit = uit.strip()
-    return uit[3:-1] if uit.startswith('s "') and uit.endswith('"') else ""
+def _power_runner(*cmd: str, timeout: int = 10) -> tuple[int, str, str]:
+    """bugos_power's commands through draai (tests replace bugos_config.draai)."""
+    code, out = _c.draai(*cmd, timeout=timeout)
+    return code, out, ""
 
 
 def energieprofiel() -> str | None:
     if _c.VOORBEELD:
         return _c._VB["profiel"]
-    if shutil.which("powerprofilesctl"):
-        code, uit = _c.draai("powerprofilesctl", "get", timeout=5)
-        profiel = uit.strip()
-    else:
-        code, uit = _c.draai("busctl", "--system", "get-property", *STROOM, timeout=5)
-        profiel = lees_busctl_tekst(uit)
-    return profiel if code == 0 and profiel in PROFIELEN else None
+    return _power.power_mode(_power_runner)
 
 
 def zet_energieprofiel(profiel: str) -> bool:
     if _c.VOORBEELD:
         _c._VB["profiel"] = profiel
         return True
-    if shutil.which("powerprofilesctl"):
-        return _c.draai("powerprofilesctl", "set", profiel, timeout=8)[0] == 0
-    return _c.draai("busctl", "--system", "set-property", *STROOM, "s", profiel, timeout=8)[0] == 0
+    ok, detail = _power.set_power_mode(profiel, _power_runner)
+    if not ok:
+        _power.log(f"power mode: {detail}", warning=True)
+    return ok
 
 
 @dataclass
