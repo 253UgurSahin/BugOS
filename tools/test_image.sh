@@ -209,6 +209,57 @@ klopt '[ -z "$uit" ]' "graphics card: systemd-analyze verify finds no errors in 
 # The performance overlay's global shortcut (Win+Alt+F): a hidden app, so kglobalaccel reads it from applications/.
 klopt 'grep -qx "X-KDE-Shortcuts=Meta+Alt+F" /usr/share/applications/bugos-performance-overlay.desktop' \
     "performance overlay: bugos-performance-overlay.desktop registers Win+Alt+F"
+# Nvidia graphics card tuning: LACT dlopens NVML from the driver (build.sh stops the Nvidia build without it), and
+# Settings reads NVML's limits through the read-only probe action.
+klopt 'grep -q "<action id=\"org.bugos.gpu.probe\">" /usr/share/polkit-1/actions/org.bugos.gpu.policy' \
+    "graphics card: polkit action org.bugos.gpu.probe (read NVML's limits without a password)"
+if [ "${VARIANT_ID:-}" = bugos-nvidia ]; then
+    klopt '[ -e /usr/lib64/libnvidia-ml.so.1 ]' "graphics card: /usr/lib64/libnvidia-ml.so.1 (NVML) for Nvidia tuning"
+fi
+# Captures (Settings > Apps and gaming > Captures): gpu-screen-recorder from the 'captures' stage of the Containerfile.
+# Only the recorder, all its libraries in the image, the pinned version, running as an ordinary user. Capture goes
+# through the screen-cast portal: no gsr-kms-server and no file capabilities anywhere.
+GSR=/usr/bin/gpu-screen-recorder
+GSR_VERSION="$(sed -n 's/^GSR_VERSION=//p' "$REPO/build_files/gpu-screen-recorder.sha256" 2>/dev/null)"
+klopt '[ -x "$GSR" ]' "Captures: $GSR is installed"
+klopt 'uit="$(ldd -r "$GSR" 2>&1)" && ! grep -q -e "not found" -e "undefined symbol" <<<"$uit"' \
+    "Captures: ldd -r finds every library and symbol of gpu-screen-recorder"
+klopt '[ -n "$GSR_VERSION" ] && [ "$(setpriv --reuid=65534 --regid=65534 --clear-groups "$GSR" --version 2>/dev/null)" = "$GSR_VERSION" ]' \
+    "Captures: gpu-screen-recorder --version as an ordinary user prints the pinned $GSR_VERSION"
+klopt '[ -z "$(find /usr /etc -name "gsr-kms-server*" 2>/dev/null | head -1)" ]' "Captures: no gsr-kms-server anywhere"
+klopt '[ -z "$(getcap "$GSR" 2>/dev/null)" ]' "Captures: gpu-screen-recorder has no file capabilities"
+klopt '[ -s /usr/share/licenses/gpu-screen-recorder/LICENSE ]' "Captures: gpu-screen-recorder's licence text (GPL-3.0)"
+klopt '[ -f /usr/lib/systemd/user/bugos-captures.service ] && grep -qx "SystemdService=bugos-captures.service" /usr/share/dbus-1/services/org.bugos.Captures.service && [ -x /usr/libexec/bugos-captures ] && [ -x /usr/libexec/bugos-captures-saved ]' \
+    "Captures: the user service, its D-Bus activation file and both helpers"
+klopt 'desktop-file-validate /usr/share/applications/bugos-captures.desktop' "Captures: bugos-captures.desktop is valid"
+# Win+Alt+G and Win+Alt+R belong to Captures alone (Spectacle's Win+Alt+R is removed by style.sh).
+bezet="$(grep -l -E "^X-KDE-Shortcuts=(.*[,\\t])?Meta\+Alt\+[GR](,|\\\\t|$)" /usr/share/applications/*.desktop /usr/share/kglobalaccel/*.desktop 2>/dev/null \
+         | grep -v -e '/bugos-captures\.desktop$' | tr '\n' ' ')"
+klopt '[ -z "$bezet" ]' "Captures: no other program has Win+Alt+G or Win+Alt+R ${bezet:+($bezet)}"
+# Gaming mouse (Settings > Devices > Mouse and touchpad): ratbagd, D-Bus activated, with the API version bugos_gear.py
+# speaks (RATBAG_API); device batteries come from UPower. No system bus in this container, so a private one runs here
+# with the image's own policy, and ratbagd is started by hand the way D-Bus would start it.
+klopt 'rpm -q libratbag-ratbagd upower >/dev/null' "gaming mouse: libratbag-ratbagd and upower are installed"
+klopt 'grep -qx "SystemdService=ratbagd.service" /usr/share/dbus-1/system-services/org.freedesktop.ratbag1.service && [ -f /usr/lib/systemd/system/ratbagd.service ]' \
+    "gaming mouse: ratbagd starts through D-Bus (org.freedesktop.ratbag1)"
+ratbag_api="$(sed -n 's/^RATBAG_API = \([0-9]*\).*/\1/p' /usr/lib/bugos/python/bugos_gear.py)"
+if command -v dbus-daemon >/dev/null && command -v ratbagd >/dev/null && [ ! -S /run/dbus/system_bus_socket ]; then
+    mkdir -p /run/dbus
+    bus_pid="$(dbus-daemon --system --fork --print-pid 2>/dev/null)"
+    ratbagd >/dev/null 2>&1 &
+    ratbag_pid=$!
+    api=""
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        api="$(busctl --system get-property org.freedesktop.ratbag1 /org/freedesktop/ratbag1 org.freedesktop.ratbag1.Manager APIVersion 2>/dev/null)" && break
+        sleep 0.5
+    done
+    klopt '[ -n "$ratbag_api" ] && [ "$api" = "i $ratbag_api" ]' "gaming mouse: ratbagd reports APIVersion ${api#i } (bugos_gear.py speaks $ratbag_api)"
+    kill "$ratbag_pid" 2>/dev/null
+    [ -n "$bus_pid" ] && kill "$bus_pid" 2>/dev/null
+    rm -f /run/dbus/system_bus_socket /run/dbus/pid
+else
+    echo "LET OP gaming mouse: no private system bus here (dbus-daemon or ratbagd missing, or a bus already runs); APIVersion not checked"
+fi
 # Game compatibility in the Store: the data file is optional (the build skips it without GitHub, and the Store then has
 # no Games group), but when it is there it must load; the licence texts are always there.
 if [ -e /usr/share/bugos/games-compat.json.gz ]; then

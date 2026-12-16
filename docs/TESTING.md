@@ -307,6 +307,36 @@ the card, the driver from `cat /sys/module/nvidia/version` and whether it is a d
 - [ ] **Reset**: `nvidia-smi -q -d POWER` shows the default limit again, the offsets are 0, the fans automatic, and
       `systemctl is-enabled lactd` says disabled
 
+**Captures** (Settings > Apps and gaming > Captures; best on the owner's PC with a game in Steam)
+- [ ] `gpu-screen-recorder --version` prints the pinned version; `getcap /usr/bin/gpu-screen-recorder` prints nothing
+- [ ] **Record what happened** on: KDE's screen chooser appears at once and its title names Captures (the portal reads
+      the app id from the `app-bugos\x2dcaptures-*.scope`); Cancel turns the switch off again. After choosing a screen,
+      sign out and in: no second question (restore token)
+- [ ] `systemctl --user status 'app-bugos\x2dcaptures-*.scope'` shows the recorder; stopping the service ends the scope
+      (BindsTo) and the recorder gets its stop signal (KillSignal) instead of being killed
+- [ ] In game mode, **Win+Alt+G** saves "Clip <date> <time>.mp4" in Videos > Captures and shows "Clip saved" with a
+      thumbnail, Open and Show in folder, also with do not disturb on
+- [ ] **Win+Alt+R** starts a recording: the tray shows "Recording 0:01" and counts; a click on it stops and saves.
+      Settings > Keyboard lists both shortcuts, and in System Settings > Shortcuts Spectacle no longer has Win+Alt+R
+- [ ] On battery (laptop) the replay buffer pauses unless **Record on battery power** is on; sleep and wake: the buffer
+      stops before sleep and starts again after
+- [ ] Task Manager lists the recorder under background as "Captures" and protects it from End task (Settings >
+      Captures turns it off)
+
+**Gaming mouse and device batteries** (a mouse that `ratbagctl list` shows, and a wireless headset or controller)
+- [ ] Settings > Devices > **Mouse and touchpad**: the mouse's card has DPI, Polling rate and (with more than one
+      profile) Profile; Buttons and DPI stages open their dialogs. Change DPI: the mouse changes within a second, and
+      `journalctl -t bugos-gear` has the commit with old → new values. Unplug and plug in: the new value stayed
+- [ ] A wireless mouse shows "Battery …%" in its card's heading; Bluetooth > **Other devices** lists a 2.4 GHz headset
+      or controller with its battery, and nothing for a laptop battery or a Bluetooth device that is already listed
+
+**Store: Vesktop and mods**
+- [ ] Search "discord": Discord first, then Vesktop. Vesktop installs, and screen sharing with audio shares only the
+      chosen app's sound
+- [ ] Games > **Mods**: Limo, NOMM, r2modman, CurseForge, Modrinth App and Technic Launcher. Install r2modman: the
+      download is checked against GitHub's SHA-256 (`journalctl --user | grep bugos-store-direct` shows no error), it
+      starts from the Start menu and finds a game in Flatpak Steam's library
+
 **Screens**
 - [ ] An OLED monitor (for example 5120x2160): in dark with True black, black areas are really off (no grey glow in a
       dark room), and there is no colour fringe around text; the pointer is sharp at 150% and 200% scaling
