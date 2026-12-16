@@ -11,9 +11,11 @@ The checks moved here from bugos-help without new names (controle_internet ... c
 tests keep finding them; bugos-help imports them from here. No Qt in this module: `bugos-help --tekst` and the report
 (bugos_report) run without a window.
 
-Root: only through pkexec. Restarting CUPS (systemctl), clearing other users' print jobs and resuming a printer
-(org.bugos.printers.*), "Don't wait for the network" and "Repair all apps" for the system installation
-(/usr/libexec/bugos-troubleshoot-root, org.bugos.troubleshoot.waitonline and org.bugos.apps.repair).
+Root: only through pkexec. Restarting CUPS (systemctl); clearing other users' print jobs and resuming a printer
+(org.bugos.printers.clear-queue and .resume), "Don't wait for the network" (org.bugos.troubleshoot.waitonline) and
+"Repair all apps" for the system installation (org.bugos.apps.repair), all through /usr/libexec/bugos-troubleshoot-root.
+
+New functions have English names (CLAUDE.md); the troubleshooters that moved from bugos-help keep theirs (controle_*).
 """
 
 from __future__ import annotations
@@ -62,11 +64,15 @@ def log(line: str, warning: bool = False) -> None:
         pass
 
 
+class FixFailed(str):
+    """What a fix returns when it did not work: the short sentence for the toast, shown in the error style."""
+
+
 @dataclass
 class Uitslag:
     """One troubleshooter's result. tekst: the short state ("Muted"). repareer/repareer_tekst: the one fix. acties:
     more actions [(label, callable)]. instelling: a Settings page key (with ':<arg>') the fix opens inside Settings.
-    A fix may return a short sentence for a toast ("Freed 3.2 GB")."""
+    A fix may return a short sentence for a toast ("Freed 3.2 GB"), or a FixFailed one when it did not work."""
 
     naam: str
     stand: str
@@ -79,13 +85,13 @@ class Uitslag:
     sleutel: str = ""
 
 
-def niet_gekeken(naam: str) -> Uitslag:
+def not_checked(naam: str) -> Uitslag:
     return Uitslag(naam, ONBEKEND, t("Kan niet controleren", "Couldn't check"))
 
 
 # ---------------------------------------------------------------------------------------------- network ---
 
-def verbonden(connectiviteit: str, staat: str = "") -> bool:
+def is_online(connectiviteit: str, staat: str = "") -> bool:
     """Online for BugOS: NetworkManager says 'full', or it did not check ('unknown': the connectivity check is off
     or still running) while a connection is up. Only 'full' made Troubleshoot say 'Not connected' on a working
     network with the check turned off."""
@@ -96,7 +102,7 @@ def verbonden(connectiviteit: str, staat: str = "") -> bool:
 def controle_internet() -> Uitslag:
     naam = t("Internet", "Internet")
     if not bestaat("nmcli"):
-        return niet_gekeken(naam)
+        return not_checked(naam)
     _, uit = draai("nmcli", "-t", "-f", "CONNECTIVITY", "general")
     stand = uit.strip()
     if stand == "full":
@@ -110,7 +116,7 @@ def controle_internet() -> Uitslag:
     # "unknown": NetworkManager did not look (yet), for example right after connecting or with the check off (U090).
     if stand in ("unknown", ""):
         staat = draai("nmcli", "-t", "-f", "STATE", "general")[1]
-        if verbonden(stand, staat):
+        if is_online(stand, staat):
             log(f"internet: connectivity '{stand or 'empty'}', state '{staat.strip()}': counted as connected")
             return Uitslag(naam, OK, t("Verbonden", "Connected"))
     # A PC without Wi-Fi (on a cable): not 'choose your Wi-Fi' (U174). Both go to BugOS's own Wi-Fi page (U334).
@@ -134,7 +140,7 @@ def wacht_op_netwerk(seconden: int = 10) -> None:
     while time.monotonic() < eind:
         stand = draai("nmcli", "networking", "connectivity", "check", timeout=10)[1].strip()
         staat = draai("nmcli", "-t", "-f", "STATE", "general")[1] if stand in ("unknown", "") else ""
-        if verbonden(stand, staat):
+        if is_online(stand, staat):
             return
         time.sleep(1)
 
@@ -148,7 +154,7 @@ def herstart_netwerk() -> None:
 def controle_wifi() -> Uitslag:
     naam = t("Wifi", "Wi-Fi")
     if not bestaat("nmcli"):
-        return niet_gekeken(naam)
+        return not_checked(naam)
     _, apparaten = draai("nmcli", "-t", "-f", "TYPE", "device")
     if "wifi" not in apparaten.split():
         return Uitslag(naam, OK, t("Geen wifi-adapter", "No Wi-Fi adapter"))
@@ -166,7 +172,7 @@ def controle_wifi() -> Uitslag:
 def controle_bluetooth() -> Uitslag:
     naam = "Bluetooth"
     if not bestaat("bluetoothctl"):
-        return niet_gekeken(naam)
+        return not_checked(naam)
     code, uit = draai("bluetoothctl", "show", timeout=5)
     if code != 0 or "Controller" not in uit:
         # Off through airplane mode or an Fn key: no 'Controller', but there is Bluetooth (U290).
@@ -193,7 +199,7 @@ def bluetooth_aanzetten() -> None:
 def controle_geluid() -> Uitslag:
     naam = t("Geluid", "Sound")
     if not bestaat("wpctl"):
-        return niet_gekeken(naam)
+        return not_checked(naam)
     code, uit = draai("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@", timeout=5)
     if code != 0:
         return Uitslag(naam, PROBLEEM, t("Geen uitvoerapparaat", "No output device"),
@@ -237,7 +243,7 @@ def _named(value) -> dict:
     return {}
 
 
-def hdmi_keuze(kaart: dict) -> tuple[str, str] | None:
+def hdmi_choice(kaart: dict) -> tuple[str, str] | None:
     """The HDMI/DisplayPort output profile of this card whose port has something plugged in ('available'): (profile,
     port), the highest priority first. Only the port that is really connected, so on a GPU with four outputs the one
     with the monitor is picked, not the first one."""
@@ -268,18 +274,18 @@ def _gekozen_standaard() -> str:
     return ""
 
 
-def controle_geluid_uitgang() -> Uitslag:
+def check_sound_output() -> Uitslag:
     """Sound output: a monitor or TV with speakers on HDMI/DisplayPort while that output is switched off (the card's
     profile is 'off' or analog) and there is no other sound output, or you chose HDMI before."""
     naam = t("Geluidsuitvoer", "Sound output")
     if not bestaat("pactl"):
-        return niet_gekeken(naam)
+        return not_checked(naam)
     kaarten = _pactl_json("list", "cards")
     standaard = draai("pactl", "get-default-sink", timeout=5)[1].strip()
     gekozen = _gekozen_standaard()
     geen_uitvoer = standaard in ("", "auto_null") or "dummy" in standaard
     for kaart in kaarten:
-        keuze = hdmi_keuze(kaart)
+        keuze = hdmi_choice(kaart)
         actief = str(kaart.get("active_profile") or "")
         if keuze is None or "hdmi" in actief:
             continue
@@ -290,11 +296,11 @@ def controle_geluid_uitgang() -> Uitslag:
         log(f"sound output: {kaart_naam} has {keuze[0]} on {keuze[1]} (port available), active profile '{actief}', "
             f"default sink '{standaard}', chosen before '{gekozen}'")
         return Uitslag(naam, PROBLEEM, t("HDMI-geluid staat uit", "HDMI audio is off"),
-                       lambda k=kaart_naam, p=keuze[0]: hdmi_aanzetten(k, p), t("HDMI-geluid gebruiken", "Use HDMI audio"))
+                       lambda k=kaart_naam, p=keuze[0]: use_hdmi_audio(k, p), t("HDMI-geluid gebruiken", "Use HDMI audio"))
     return Uitslag(naam, OK, t("Werkt", "Working"))
 
 
-def hdmi_aanzetten(kaart: str, profiel: str) -> None:
+def use_hdmi_audio(kaart: str, profiel: str) -> None:
     """Switch the card to its HDMI profile and make its sink the default (WirePlumber remembers it)."""
     draai("pactl", "set-card-profile", kaart, profiel, timeout=10)
     voorvoegsel = "alsa_output." + kaart.removeprefix("alsa_card.")
@@ -309,11 +315,11 @@ def hdmi_aanzetten(kaart: str, profiel: str) -> None:
     log(f"sound output: {kaart} -> {profiel}, no HDMI sink appeared", warning=True)
 
 
-def controle_bluetooth_audio() -> Uitslag:
+def check_bluetooth_audio() -> Uitslag:
     """Bluetooth audio: headphones stuck in the headset profile (HFP: phone quality, mono) while no app records."""
     naam = t("Bluetooth-audio", "Bluetooth audio")
     if not bestaat("pactl"):
-        return niet_gekeken(naam)
+        return not_checked(naam)
     kaarten = [k for k in _pactl_json("list", "cards") if str(k.get("name", "")).startswith("bluez_card.")]
     if not kaarten:
         return Uitslag(naam, OK, t("Geen apparaat verbonden", "No device connected"))
@@ -354,7 +360,7 @@ def _job_tijd(tekst: str) -> float | None:
     return None
 
 
-def oude_jobs(lpstat_o: str, nu: float | None = None) -> dict[str, float]:
+def job_ages(lpstat_o: str, nu: float | None = None) -> dict[str, float]:
     """Printer -> age in seconds of its oldest job, from 'lpstat -o' ('HP_LaserJet-12 bugie 1024 <date>')."""
     nu = time.time() if nu is None else nu
     leeftijd: dict[str, float] = {}
@@ -368,7 +374,7 @@ def oude_jobs(lpstat_o: str, nu: float | None = None) -> dict[str, float]:
     return leeftijd
 
 
-def printer_staten(lpstat_p: str) -> dict[str, str]:
+def printer_states(lpstat_p: str) -> dict[str, str]:
     """Printer -> 'idle', 'printing' or 'disabled' from 'lpstat -p'."""
     staten = {}
     for regel in lpstat_p.splitlines():
@@ -383,7 +389,7 @@ def printer_staten(lpstat_p: str) -> dict[str, str]:
 def controle_printer() -> Uitslag:
     naam = t("Printer", "Printer")
     if not bestaat("lpstat"):
-        return niet_gekeken(naam)
+        return not_checked(naam)
     code, uit = draai("lpstat", "-r", timeout=5)
     if code != 0 or "not running" in uit:
         return Uitslag(naam, LET_OP, t("Afdrukservice draait niet", "Print service isn't running"),
@@ -398,37 +404,52 @@ def controle_printer() -> Uitslag:
         return Uitslag(naam, OK, t("Geen printers", "No printers"),
                        lambda: start("bugos-settings", "printers"), t("Printer toevoegen", "Add printer"),
                        instelling="printers")
-    staten = printer_staten(printers)
-    jobs = oude_jobs(draai("lpstat", "-o", timeout=5)[1])
+    staten = printer_states(printers)
+    jobs = job_ages(draai("lpstat", "-o", timeout=5)[1])
     vast = sorted(p for p, s in jobs.items() if s > STUCK_JOB_S and staten.get(p) in ("printing", "disabled"))
     if vast:
         log(f"printing: stuck queue on {', '.join(vast)} (oldest job {max(jobs[p] for p in vast) / 60:.0f} min, "
             f"states {staten})")
         return Uitslag(naam, PROBLEEM, t("Afdrukwachtrij vastgelopen", "Print queue is stuck"),
-                       lambda: wachtrij_wissen(vast, [p for p in vast if staten.get(p) == "disabled"]),
+                       lambda: clear_print_queue(vast, [p for p in vast if staten.get(p) == "disabled"]),
                        t("Wachtrij wissen", "Clear print queue"))
     gepauzeerd = sorted(p for p, s in staten.items() if s == "disabled")
     if gepauzeerd:
         return Uitslag(naam, LET_OP, t("Printer gepauzeerd", "Printer paused"),
-                       lambda: printers_hervatten(gepauzeerd), t("Hervatten", "Resume"))
+                       lambda: resume_printers(gepauzeerd), t("Hervatten", "Resume"))
     return Uitslag(naam, OK, t("Klaar", "Ready"))
 
 
-def wachtrij_wissen(printers: list[str], hervatten: list[str]) -> None:
-    """Cancel every job: your own without a password, the rest (other users') through org.bugos.printers.wachtrij.
-    Then resume a printer that stopped (cupsenable, org.bugos.printers.hervatten)."""
+def clear_print_queue(printers: list[str], resume: list[str]) -> FixFailed | None:
+    """Cancel every job: your own without a password; when other users' jobs are left, all of it in one call of the
+    root helper (org.bugos.printers.clear-queue), which also resumes a queue that stopped. Otherwise resume the
+    stopped ones (org.bugos.printers.resume)."""
+    left = []
     for p in printers:
-        draai("cancel", "-a", p, timeout=20)
+        code, uit = draai("cancel", "-a", p, timeout=20)
         if draai("lpstat", "-o", p, timeout=5)[1].strip():
-            draai("pkexec", "/usr/bin/cancel", "-a", p, timeout=120)
-        log(f"printing: cleared the queue of {p}")
-    printers_hervatten(hervatten)
+            left.append(p)
+        else:
+            log(f"printing: cleared the queue of {p}")
+        if code != 0:
+            log(f"printing: cancel -a {p} exit {code}: {' '.join(uit.split())[-200:]}")
+    if left:
+        code, uit = draai("pkexec", ROOT_HELPER, "printer-clear", *left, timeout=180)
+        log(f"printing: printer-clear {' '.join(left)}: exit {code} {' '.join(uit.split())[-300:]}", warning=code != 0)
+        if code != 0:
+            return FixFailed(t("Kan de afdrukwachtrij niet wissen.", "Couldn't clear the print queue."))
+    rest = [p for p in resume if p not in left]
+    return resume_printers(rest) if rest else None
 
 
-def printers_hervatten(printers: list[str]) -> None:
-    for p in printers:
-        draai("pkexec", "/usr/bin/cupsenable", p, timeout=120)
-        log(f"printing: resumed {p}")
+def resume_printers(printers: list[str]) -> FixFailed | None:
+    """Resume paused printers: one call of the root helper for all of them (org.bugos.printers.resume)."""
+    code, uit = draai("pkexec", ROOT_HELPER, "printer-resume", *printers, timeout=180)
+    log(f"printing: printer-resume {' '.join(printers)}: exit {code} {' '.join(uit.split())[-300:]}",
+        warning=code != 0)
+    if code != 0:
+        return FixFailed(t("Kan de printer niet hervatten.", "Couldn't resume the printer."))
+    return None
 
 
 # ---------------------------------------------------------------------------------------------- storage ---
@@ -446,13 +467,13 @@ def controle_opslag() -> Uitslag:
     try:
         gebruik = shutil.disk_usage(str(Path.home()))
     except OSError:
-        return niet_gekeken(naam)
+        return not_checked(naam)
     # D-13: GB of 1000 MB, as Files (mooie_maat in bugos_drives) and the box of a drive; both count the space you may
     # use (statvfs f_bavail).
     vrij_gb = gebruik.free / 1000**3
     # Files > This PC, with its list 'What takes up the most space' (not KDE's Filelight, U291).
     kijken = lambda: start("bugos-files", "computer:/ruimte")   # noqa: E731
-    vrijmaken = [(t("Ruimte vrijmaken", "Free up space"), ruimte_vrijmaken)]
+    vrijmaken = [(t("Ruimte vrijmaken", "Free up space"), free_up_space)]
     if vrij_gb < 2 or gebruik.free / gebruik.total < 0.03:
         nl = "Bijna vol: nog {gb} GB vrij"
         return Uitslag(naam, PROBLEEM, _gb(vrij_gb, t(nl, "Almost full: {gb} GB free"), nl), kijken,
@@ -476,7 +497,7 @@ def _map_grootte(pad: Path) -> int:
     return totaal
 
 
-def prullenbak_opruimen(dagen: int = 30, nu: float | None = None) -> tuple[int, int]:
+def empty_old_trash(dagen: int = 30, nu: float | None = None) -> tuple[int, int]:
     """Delete what has been in the Trash longer than `dagen` days (its .trashinfo DeletionDate). (items, bytes)."""
     nu = time.time() if nu is None else nu
     bak = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "Trash"
@@ -505,7 +526,7 @@ def prullenbak_opruimen(dagen: int = 30, nu: float | None = None) -> tuple[int, 
     return items, grootte
 
 
-def ruimte_vrijmaken() -> str:
+def free_up_space() -> str:
     """Free up space: Trash items older than 30 days, unused Flatpak runtimes (yours, and the system's through
     flatpak's own polkit), the thumbnail cache. Returns 'Freed 3.2 GB'."""
     from bugos_drives import mooie_maat
@@ -513,7 +534,7 @@ def ruimte_vrijmaken() -> str:
         voor = shutil.disk_usage(str(Path.home())).free
     except OSError:
         voor = 0
-    items, bak = prullenbak_opruimen()
+    items, bak = empty_old_trash()
     duimnagels = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "thumbnails"
     duim = _map_grootte(duimnagels) if duimnagels.is_dir() else 0
     if duim:
@@ -538,10 +559,10 @@ def ruimte_vrijmaken() -> str:
 def controle_updates() -> Uitslag:
     naam = t("Updates", "Updates")
     if not bestaat("rpm-ostree"):
-        return niet_gekeken(naam)
+        return not_checked(naam)
     code, uit = draai("rpm-ostree", "status", "--json", timeout=15)
     if code != 0:
-        return niet_gekeken(naam)
+        return not_checked(naam)
     try:
         deploys = json.loads(uit).get("deployments", [])
     except ValueError:
@@ -572,7 +593,7 @@ def seconden(tekst: str) -> float:
     return sum(float(g) * eenheden[e] for g, e in re.findall(r"(\d+(?:\.\d+)?)(min|ms|us|µs|h|s)\b", tekst))
 
 
-def opstart_tijden(analyze_time: str) -> dict[str, float]:
+def startup_times(analyze_time: str) -> dict[str, float]:
     """'Startup finished in 7.1s (firmware) + ... + 20.3s (userspace) = 36.2s' -> {'firmware': 7.1, ..., 'total': 36.2}."""
     regel = next((r for r in analyze_time.splitlines() if "Startup finished in" in r), "")
     if not regel:
@@ -593,20 +614,22 @@ def blame(uitvoer: str) -> list[tuple[float, str]]:
     return sorted(rijen, reverse=True)
 
 
-def netwerk_mounts() -> list[str]:
-    """Network mounts that startup waits for (remote-fs.target); with one, waiting for the network stays."""
-    _, uit = draai("systemctl", "list-dependencies", "--plain", "--no-legend", "--no-pager", "remote-fs.target", timeout=10)
-    return [w for w in uit.split() if w.endswith((".mount", ".automount"))]
+def network_mounts() -> list[str]:
+    """Network mounts that startup waits for; with one, waiting for the network stays. The same function decides
+    in the root helper (bugos_network_mounts: fstab, what is mounted now, units an administrator added; not
+    list-dependencies, which always lists systemd-container's var-lib-machines.mount)."""
+    import bugos_network_mounts
+    return bugos_network_mounts.network_mounts()
 
 
-def controle_opstarten() -> Uitslag:
+def check_startup() -> Uitslag:
     naam = t("Opstarten", "Startup")
     if not bestaat("systemd-analyze"):
-        return niet_gekeken(naam)
+        return not_checked(naam)
     code, uit = draai("systemd-analyze", "time", timeout=15)
-    tijden = opstart_tijden(uit) if code == 0 else {}
+    tijden = startup_times(uit) if code == 0 else {}
     if not tijden:
-        return niet_gekeken(naam)
+        return not_checked(naam)
     os_tijd = sum(tijden.get(k, 0.0) for k in ("kernel", "initrd", "userspace")) or tijden["total"]
     traag = blame(draai("systemd-analyze", "blame", "--no-pager", timeout=15)[1])
     keten = draai("systemd-analyze", "critical-chain", "--no-pager", timeout=15)[1]
@@ -616,10 +639,10 @@ def controle_opstarten() -> Uitslag:
     acties = []
     wacht = next((s for s, u in traag if u == "NetworkManager-wait-online.service"), 0.0)
     if wacht > WAIT_ONLINE_SLOW_S:
-        mounts = netwerk_mounts()
+        mounts = network_mounts()
         log(f"startup: NetworkManager-wait-online.service took {wacht:.1f}s; network mounts: {mounts or 'none'}")
         if not mounts and draai("systemctl", "is-enabled", "NetworkManager-wait-online.service", timeout=5)[1].strip() == "enabled":
-            acties.append((t("Niet wachten op het netwerk", "Don't wait for the network"), niet_wachten_op_netwerk))
+            acties.append((t("Niet wachten op het netwerk", "Don't wait for the network"), stop_waiting_for_network))
     if os_tijd > STARTUP_SLOW_S:
         return Uitslag(naam, LET_OP, t("Trage start", "Slow startup"),
                        lambda: start("bugos-settings", "opstarten"), t("Opstart-apps", "Startup apps"),
@@ -627,11 +650,11 @@ def controle_opstarten() -> Uitslag:
     return Uitslag(naam, OK, t("Normaal", "Normal"), acties=acties)
 
 
-def niet_wachten_op_netwerk() -> str:
+def stop_waiting_for_network() -> str:
     code, uit = draai("pkexec", ROOT_HELPER, "waitonline-off", timeout=120)
     if code != 0:
         log(f"startup: waitonline-off failed ({code}): {uit.strip()[-300:]}", warning=True)
-        return t("Kan de instelling niet wijzigen.", "Couldn't change the setting.")
+        return FixFailed(t("Kan de instelling niet wijzigen.", "Couldn't change the setting."))
     return t("De volgende start wacht niet op het netwerk.", "The next startup won't wait for the network.")
 
 
@@ -663,13 +686,13 @@ def _app_van(c):
     return app.desktop_id, app.name, app.desktop_id
 
 
-def controle_apps() -> Uitslag:
+def check_apps() -> Uitslag:
     """Apps: the same app crashed two or more times in the last 24 hours (systemd-coredump's journal entries, the
     ones coredumpctl lists). Repair opens Settings > My apps > that app > Advanced options."""
     naam = t("Apps", "Apps")
-    repareer_alles = [(t("Alle apps repareren", "Repair all apps"), alle_apps_repareren)]
+    repareer_alles = [(t("Alle apps repareren", "Repair all apps"), repair_all_apps)]
     if not bestaat("journalctl"):
-        return niet_gekeken(naam)
+        return not_checked(naam)
     code, uit = draai("journalctl", "--no-pager", "-o", "json", "--since=-24h", f"MESSAGE_ID={CRASH_MESSAGE_ID}",
                       f"COREDUMP_UID={os.getuid()}", timeout=20)
     per_app: dict[str, list] = {}
@@ -688,21 +711,21 @@ def controle_apps() -> Uitslag:
         return Uitslag(naam, OK, t("Geen crashes", "No crashes"), acties=repareer_alles)
     app_naam, desktop_id = namen[herhaald[0][1]]
     from bugos_store_request import APP_ID
-    if APP_ID.match(desktop_id) and any((d / desktop_id).is_dir() for d in flatpak_app_mappen()):
+    if APP_ID.match(desktop_id) and any((d / desktop_id).is_dir() for d in flatpak_app_dirs()):
         return Uitslag(naam, LET_OP, t("{} crasht steeds", "{} keeps crashing").format(app_naam),
                        lambda: start("bugos-settings", "mijnapps"), t("Repareren", "Repair"),
                        acties=repareer_alles, instelling=f"mijnapps:{desktop_id}")
     return Uitslag(naam, LET_OP, t("{} crasht steeds", "{} keeps crashing").format(app_naam), acties=repareer_alles)
 
 
-def flatpak_app_mappen() -> list[Path]:
+def flatpak_app_dirs() -> list[Path]:
     """Where Flatpak keeps installed apps: the system installation and yours (BUGOS_FLATPAK_APPS: for the tests)."""
     if os.environ.get("BUGOS_FLATPAK_APPS"):
         return [Path(p) for p in os.environ["BUGOS_FLATPAK_APPS"].split(":") if p]
     return [Path("/var/lib/flatpak/app"), Path.home() / ".local/share/flatpak/app"]
 
 
-def alle_apps_repareren() -> str:
+def repair_all_apps() -> str:
     """Repair all apps: 'flatpak repair --user' as you, and the system installation as root (org.bugos.apps.repair).
     The output goes to the journal."""
     gelukt = True
@@ -713,18 +736,18 @@ def alle_apps_repareren() -> str:
     code, uit = draai("pkexec", ROOT_HELPER, "repair-apps", timeout=1800)
     log(f"apps: repair-apps exit {code}: {' '.join(uit.split())[-600:]}", warning=code != 0)
     gelukt = gelukt and code == 0
-    return t("Apps gerepareerd.", "Apps repaired.") if gelukt else t("Kan niet alle apps repareren.",
-                                                                     "Couldn't repair all apps.")
+    return t("Apps gerepareerd.", "Apps repaired.") if gelukt else FixFailed(t("Kan niet alle apps repareren.",
+                                                                               "Couldn't repair all apps."))
 
 
 # --------------------------------------------------------------------------------------------- scaling ---
 
-def controle_schaal() -> Uitslag:
+def check_app_scaling() -> Uitslag:
     """App scaling: a scale other than 100 % while KWin scales X11 apps up itself (XwaylandClientsScale=false) and an
     X11 app runs: those apps are blurry."""
     naam = t("Schaal van apps", "App scaling")
     if not bestaat("kscreen-doctor"):
-        return niet_gekeken(naam)
+        return not_checked(naam)
     code, uit = draai("kscreen-doctor", "-j", timeout=10)
     try:
         outputs = json.loads(uit).get("outputs", []) if code == 0 else []
@@ -739,11 +762,11 @@ def controle_schaal() -> Uitslag:
     log(f"app scaling: scales {schalen}, XwaylandClientsScale={instelling}, Xwayland running: {x11}")
     if instelling == "false" and x11:
         return Uitslag(naam, LET_OP, t("Sommige apps kunnen wazig zijn", "Some apps may look blurry"),
-                       schaal_herstellen, t("Schaal herstellen", "Fix scaling"))
+                       fix_app_scaling, t("Schaal herstellen", "Fix scaling"))
     return Uitslag(naam, OK, t("Scherp", "Sharp"))
 
 
-def schaal_herstellen() -> None:
+def fix_app_scaling() -> None:
     """X11 apps scale themselves again (sharp), as Plasma's default; KWin reloads its settings."""
     draai("kwriteconfig6", "--file", "kwinrc", "--group", "Xwayland", "--key", "XwaylandClientsScale", "true", timeout=5)
     draai("gdbus", "call", "--session", "--dest", "org.kde.KWin", "--object-path", "/KWin", "--method",
@@ -753,7 +776,7 @@ def schaal_herstellen() -> None:
 
 # ------------------------------------------------------------------------------------------------ sleep ---
 
-def controle_slaap() -> Uitslag:
+def check_sleep() -> Uitslag:
     """Sleep: the history the system-sleep hook writes (bugos_sleep, /var/lib/bugos/sleep-history.json), with the
     same verdict as the line on Settings > Power: a failed, shallow or draining sleep among the last three."""
     import bugos_sleep
@@ -804,16 +827,16 @@ def controle_videokaart() -> Uitslag:
 
 # ------------------------------------------------------------------------------------------------- all ---
 
-CONTROLES = [controle_internet, controle_wifi, controle_bluetooth, controle_geluid, controle_geluid_uitgang,
-             controle_bluetooth_audio, controle_printer, controle_opslag, controle_updates, controle_opstarten,
-             controle_apps, controle_slaap, controle_schaal, controle_videokaart]
+CONTROLES = [controle_internet, controle_wifi, controle_bluetooth, controle_geluid, check_sound_output,
+             check_bluetooth_audio, controle_printer, controle_opslag, controle_updates, check_startup,
+             check_apps, check_sleep, check_app_scaling, controle_videokaart]
 
 ICONEN = {
     "controle_internet": "lijn:wereld", "controle_wifi": "lijn:wifi", "controle_bluetooth": "lijn:bluetooth",
-    "controle_geluid": "lijn:geluid", "controle_geluid_uitgang": "lijn:schermen",
-    "controle_bluetooth_audio": "lijn:bluetooth", "controle_printer": "lijn:printer",
-    "controle_opslag": "lijn:opslag", "controle_updates": "lijn:verversen", "controle_opstarten": "lijn:klok",
-    "controle_apps": "lijn:apps", "controle_slaap": "lijn:maan", "controle_schaal": "lijn:vol_scherm",
+    "controle_geluid": "lijn:geluid", "check_sound_output": "lijn:schermen",
+    "check_bluetooth_audio": "lijn:bluetooth", "controle_printer": "lijn:printer",
+    "controle_opslag": "lijn:opslag", "controle_updates": "lijn:verversen", "check_startup": "lijn:klok",
+    "check_apps": "lijn:apps", "check_sleep": "lijn:maan", "check_app_scaling": "lijn:vol_scherm",
     "controle_videokaart": "lijn:videokaart",
 }
 TEKEN = {OK: "✅", LET_OP: "⚠️", PROBLEEM: "❌", ONBEKEND: "❔"}
@@ -824,7 +847,8 @@ def _veilig(c) -> Uitslag:
         u = c()
     except Exception as e:  # noqa: BLE001  one check never stops the others
         log(f"{getattr(c, '__name__', c)}: {type(e).__name__}: {e}", warning=True)
-        u = niet_gekeken(getattr(c, "__name__", "?").removeprefix("controle_").replace("_", " ").capitalize())
+        u = not_checked(getattr(c, "__name__", "?").removeprefix("controle_").removeprefix("check_")
+                        .replace("_", " ").capitalize())
     u.sleutel = getattr(c, "__name__", "")
     u.icoon = u.icoon or ICONEN.get(u.sleutel, "")
     return u

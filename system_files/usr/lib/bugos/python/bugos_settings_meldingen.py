@@ -730,7 +730,7 @@ class PrintersPagina(Blad):
         self.scanner_kaart = self.kaart(t("Scanners", "Scanners"))
         self.scanner_rijen: list[Rij] = []
         self.scanners_bezig = False
-        self.toon_scanners([], bezig=True)
+        self.show_scanners([], bezig=True)
         g = self.kaart(t("Scannen", "Scanning"))
         self.scan_rij = Rij("foto", t("Scannen", "Scan"), "", klikbaar=True)
         self.scan_rij.geklikt.connect(self.scan)
@@ -741,9 +741,9 @@ class PrintersPagina(Blad):
     def ververs(self) -> None:
         op_achtergrond(self, lambda: tegelijk(bi.printers, bi.wachtrij, bi.scanprogramma, bi.taken,
                                               bi.ben_beheerder), self.toon)
-        self.zoek_scanners()
+        self.find_scanners()
 
-    def zoek_scanners(self) -> None:
+    def find_scanners(self) -> None:
         """Look for scanners in the background (scanimage -L, at most 15 s); one search at a time."""
         if self.scanners_bezig:
             return
@@ -751,15 +751,15 @@ class PrintersPagina(Blad):
 
         def klaar(gevonden) -> None:
             self.scanners_bezig = False
-            self.toon_scanners(gevonden)
+            self.show_scanners(gevonden)
         op_achtergrond(self, bi.scanners, klaar)
 
-    def toon_scanners(self, gevonden, bezig: bool = False) -> None:
+    def show_scanners(self, gevonden, bezig: bool = False) -> None:
         """gevonden: bi.scanners() (None: no SANE on this computer, then the card hides)."""
         leeg_groep(self.scanner_kaart)
         self.scanner_rijen = []
         self.scanner_kaart.setVisible(gevonden is not None)
-        kop = self._kaart_kop(self.scanner_kaart)
+        kop = self._card_heading(self.scanner_kaart)
         if kop is not None:
             kop.setVisible(gevonden is not None)
         if gevonden is None:
@@ -781,7 +781,7 @@ class PrintersPagina(Blad):
             self.scanner_kaart.voeg(rij)
             self.scanner_rijen.append(rij)
 
-    def _kaart_kop(self, kaart):
+    def _card_heading(self, kaart):
         """The heading Blad.kaart() put above a card (the widget right before it in the page), or None."""
         i = self.lay.indexOf(kaart)
         item = self.lay.itemAt(i - 1) if i > 0 else None

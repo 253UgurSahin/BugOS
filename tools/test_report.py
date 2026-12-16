@@ -131,6 +131,20 @@ for _blijft in ("10:00:00", "Qt::AlignLeft", "serial8250", "6.18.44", "wlp4s0", 
     klopt(_blijft in _tekst, f"redaction: ordinary text stays: {_blijft!r}")
 klopt(report.redact("user bo, /home/bo/x", report.Redactor(user="bo", home="/home/bo")) == "user bo, ~/x",
       "redaction: a user name of 2 letters stays as a word (too common), its home path still goes")
+# Common variants that slipped through: an address at the end of a sentence, an IPv4-mapped IPv6 address, a network
+# name with an apostrophe, and names in another case (host names are case-insensitive; NetBIOS names are upper case).
+_R2 = report.Redactor("ugur", "Ugur Sahin", ("ugur-pc",), "/var/home/ugur")
+for _in, _uit in (("Failed to connect to 192.168.1.23.", "Failed to connect to <ipv4>."),
+                  ("address ::ffff:192.168.1.5 refused", "address <ipv6> refused"),
+                  ("NetworkManager[812]: <info> starting connection 'Bob's iPhone' (uuid 1b2c)",
+                   "NetworkManager[812]: <info> starting connection '<redacted>' (uuid 1b2c)"),
+                  ("kernel: scan: SSID='Bob's iPhone' freq=5180", "kernel: scan: SSID='<ssid>' freq=5180"),
+                  ("mount smb://UGUR-PC/share", "mount smb://<host>/share"),
+                  ("kded6: UGUR logged in", "kded6: <name> logged in"),
+                  ("session of uGuR opened", "session of <name> opened"),
+                  ("version 1.2.3.4.5 and 6.18.44", "version 1.2.3.4.5 and 6.18.44")):
+    _echt = report.redact(_in, _R2)
+    klopt(_echt == _uit, f"redaction: {_in!r} -> {_uit!r} ({_echt!r})")
 
 # ================================================================================================ collecting ===
 # Sleep: the state from /sys/power/mem_sleep and the history of the system-sleep hook (bugos_sleep).
@@ -261,9 +275,14 @@ klopt(d.windowTitle() == "Save report" and d.apps.isChecked() and not d.logs.isC
       "dialog: Include installed apps (on), Include system logs (off, only without journal access), Details folded")
 d.details_button.click()
 klopt(d.details.isVisibleTo(d) and d.details.text().splitlines() == report.file_list(), "dialog: Details lists the files")
+klopt("system logs" not in d.summary.text() and d.summary.text() == report.summary(False),
+      f"dialog: without journal access and the switch off, the line does not promise system logs ({d.summary.text()})")
+d.logs.setChecked(True)
+klopt(d.summary.text() == report.summary(True) and "system logs" in d.summary.text(),
+      f"dialog: Include system logs on: the line names them ({d.summary.text()})")
 d2 = st.ReportDialog(None, can_read_journal=True)
-klopt(not d2.logs_row.isVisibleTo(d2),
-      "dialog: with journal access there is no extra switch")
+klopt(not d2.logs_row.isVisibleTo(d2) and d2.summary.text() == report.summary(True),
+      "dialog: with journal access there is no extra switch, and the line names system logs")
 
 _vraag: list = []
 st.ReportDialog.exec = lambda self: QDialog.DialogCode.Accepted

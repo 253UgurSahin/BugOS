@@ -1494,5 +1494,25 @@ rm -f "$TMP/bin/nmcli"
 nep skopeo 'exit 1'
 nep pkexec 'exit 0'
 
+# Permissions in the image: build.sh sets every file from system_files to 0644 and then restores 0755 with its
+# 'chmod 0755 <patterns>' lines. Every file that is executable in the repository must match one of those patterns,
+# or it lands in the image as 0644 (the system-sleep hook did: systemd-sleep skips a non-executable hook).
+mapfile -t _uitvoerbaar < <(cd "$ROOT" && { git ls-files -s system_files 2>/dev/null | awk '$1 == "100755" {print $4}'; } )
+[ "${#_uitvoerbaar[@]}" -gt 0 ] || mapfile -t _uitvoerbaar < <(cd "$ROOT" && find system_files -type f -perm -u+x)
+read -r -a _patronen <<<"$(sed -n 's/^chmod 0755 //p' "$ROOT/build_files/build.sh" | tr '\n' ' ')"
+_niet_gedekt=""
+for _f in "${_uitvoerbaar[@]}"; do
+    _pad="/${_f#system_files/}" _ok=0
+    for _p in "${_patronen[@]}"; do
+        # shellcheck disable=SC2053  # $_p is a glob pattern on purpose
+        [[ "$_pad" == $_p ]] && { _ok=1; break; }
+    done
+    [ "$_ok" -eq 1 ] || _niet_gedekt="$_niet_gedekt $_pad"
+done
+klopt '[ "${#_uitvoerbaar[@]}" -gt 5 ] && [ -z "$_niet_gedekt" ]' \
+    "build.sh: every executable file in system_files stays executable in the image (not covered:${_niet_gedekt:- none})"
+klopt 'printf "%s\n" "${_uitvoerbaar[@]}" | grep -qx "system_files/usr/lib/systemd/system-sleep/bugos-sleep-log"' \
+    "build.sh: the sleep hook is one of the executable files checked"
+
 echo "$fouten fout(en)."
 [ "$fouten" -eq 0 ]

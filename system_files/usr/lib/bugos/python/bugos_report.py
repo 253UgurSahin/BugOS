@@ -111,7 +111,9 @@ class Redactor:
 
 
 def _word(text: str, word: str, replacement: str) -> str:
-    return re.sub(r"(?<![\w.-])" + re.escape(word) + r"(?![\w-])", replacement, text)
+    """Every whole-word use of `word`, in any case: host names are case-insensitive (a NetBIOS name is upper case,
+    'smb://UGUR-PC/share') and a log may write the user name capitalised."""
+    return re.sub(r"(?<![\w.-])" + re.escape(word) + r"(?![\w-])", replacement, text, flags=re.IGNORECASE)
 
 
 def _ipv6(m: re.Match) -> str:
@@ -125,6 +127,24 @@ def _ipv6(m: re.Match) -> str:
     return "<ipv6>"
 
 
+def _mapped(m: re.Match) -> str:
+    """An IPv4-mapped or -compatible IPv6 address ('::ffff:192.168.1.5') as a whole, before the IPv6 and IPv4 passes
+    would each take half of it."""
+    try:
+        ipaddress.IPv6Address(m.group(0))
+    except ValueError:
+        return m.group(0)
+    return "<ipv6>"
+
+
+# An IPv4 address ends at anything but a word character or '.<digit>': a sentence may end right after it ('... to
+# 192.168.1.23.'), while '1.2.3.4.5' is not an address.
+_IPV4_END = r"(?![\w]|\.\d)"
+_OCTET = r"(?:25[0-5]|2[0-4]\d|1?\d?\d)"
+# A quoted name: the closing quote is the one not followed by a letter, so "'Bob's iPhone'" is one name.
+_QUOTED = r"(?<!\w)'(?:[^'\n]|'(?=\w))*'(?!\w)"
+
+
 def redact(text: str, r: Redactor) -> str:
     """Remove what identifies you or this computer (REMOVED) from one file's text."""
     homes = {r.home} if r.home else set()
@@ -135,15 +155,16 @@ def redact(text: str, r: Redactor) -> str:
             text = text.replace(h, "~")
     text = re.sub(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "<email>", text)
     text = re.sub(r"(?<![\w:])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![\w:])", "<mac>", text)
+    text = re.sub(r"(?<![\w:.])[0-9A-Fa-f:]*:" + _OCTET + r"(?:\." + _OCTET + r"){3}" + _IPV4_END, _mapped, text)
     text = re.sub(r"(?<![\w:.])(?=[0-9A-Fa-f]*:[0-9A-Fa-f]*:)[0-9A-Fa-f:]{2,39}(?![\w:])", _ipv6, text)
-    text = re.sub(r"(?<![\w.])(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}(?![\w.])", "<ipv4>",
-                  text)
+    text = re.sub(r"(?<![\w.])" + _OCTET + r"(?:\." + _OCTET + r"){3}" + _IPV4_END, "<ipv4>", text)
     # Wi-Fi network names: wpa_supplicant ("SSID 'Home'", "ssid=\"Home\""), NetworkManager (connection names are the
-    # network's name by default: "starting connection 'Home'", "set 'Home' (wlp4s0) as default").
-    text = re.sub(r"(?i)(\bssid[ =:]+)(['\"])(.*?)\2", r"\1\2<ssid>\2", text)
+    # network's name by default: "starting connection 'Home'", "set 'Home' (wlp4s0) as default"). A name may hold an
+    # apostrophe ("Bob's iPhone"): the closing quote is the one that is not followed by a letter.
+    text = re.sub(r"(?i)(\bssid[ =:]+)(['\"])(?:(?!\2).|\2(?=\w))*\2(?!\w)", r"\1\2<ssid>\2", text)
     text = re.sub(r"(?i)(\bssid[=:])(?!['\"<])\S+", r"\1<ssid>", text)
     text = re.sub(r"(?im)^(.*(?:NetworkManager|wpa_supplicant|nm-).*)$",
-                  lambda m: re.sub(r"'[^'\n]*'", "'<redacted>'", m.group(1)), text)
+                  lambda m: re.sub(_QUOTED, "'<redacted>'", m.group(1)), text)
     text = re.sub(r"(?i)(\b(?:SerialNumber|Serial[ _]Number|serial|iSerial)(?:\s*[=:]\s*|\s+\d+\s+))(?!<)[\w./-]{3,}",
                   r"\1<serial>", text)
     for name in (r.full_name, r.full_name.split()[0] if len(r.full_name.split()) > 1 else ""):
@@ -379,6 +400,11 @@ def file_list() -> list[str]:
     return [name for name, _ in FILES] + ["README.txt"]
 
 
-def summary() -> str:
-    return t("Bevat systeemlogboeken en hardwaregegevens. Geen persoonlijke bestanden.",
-             "Includes system logs and hardware details. No personal files.")
+def summary(system_logs: bool = True) -> str:
+    """The one line about what is in the report. system_logs: False for someone without access to the system
+    journal who has not chosen to add it (journal-system.txt then says it needs an administrator)."""
+    if system_logs:
+        return t("Bevat systeemlogboeken en hardwaregegevens. Geen persoonlijke bestanden.",
+                 "Includes system logs and hardware details. No personal files.")
+    return t("Bevat hardwaregegevens en je eigen logboeken. Geen persoonlijke bestanden.",
+             "Includes hardware details and your logs. No personal files.")

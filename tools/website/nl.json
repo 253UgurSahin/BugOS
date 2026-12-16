@@ -230,16 +230,16 @@
    "<h3>De printer doet raar.</h3>"
   ],
   [
-   "Open \"Something is not working\". BugOS checks the wifi, sound, the printer and more. If there's a problem, there's a button that fixes it for you.",
-   "Open \"Er werkt iets niet\". BugOS controleert de wifi, het geluid, de printer en meer. Is er een probleem, dan is er een knop die het voor je oplost."
+   "Open Troubleshoot in Settings. It checks Wi-Fi, sound, printing and more, with a fix next to each problem.",
+   "Open Probleemoplossing in Instellingen. Het controleert wifi, geluid, afdrukken en meer, met een oplossing naast elk probleem."
   ],
   [
    ">Help in one click<",
    ">Hulp met één klik<"
   ],
   [
-   "Something is not working: everything has been checked, with a green dot next to internet, wifi, bluetooth, sound, printer, storage and updates.",
-   "Er werkt iets niet: alles is gecontroleerd, met een groene stip bij internet, wifi, bluetooth, geluid, printer, opslag en updates."
+   "Troubleshoot in Settings: No problems found, with every troubleshooter (internet, Wi-Fi, Bluetooth, sound, printer, storage, updates and more) and its state.",
+   "Probleemoplossing in Instellingen: Geen problemen gevonden, met elke probleemoplosser (internet, wifi, bluetooth, geluid, printer, opslag, updates en meer) en de stand ervan."
   ],
   [
    "<h3>The holiday photos.</h3>",
@@ -1010,8 +1010,8 @@
    "Muziek en Video's van BugOS zelf spelen alle gewone bestanden meteen af. Niets extra nodig."
   ],
   [
-   "Most printers work right away, and BugOS shows its own simple print window. Doesn't yours work? Then open \"Something is not working\": BugOS checks it and helps you add the printer.",
-   "De meeste printers werken meteen, en BugOS laat zijn eigen, eenvoudige afdrukvenster zien. Werkt die van jou niet? Open dan \"Er werkt iets niet\": BugOS kijkt het na en helpt je de printer toe te voegen."
+   "Most printers work right away, and BugOS shows its own simple print window. Doesn't yours work? Open Troubleshoot in Settings: it checks printing and takes you to Add printer.",
+   "De meeste printers werken meteen, en BugOS laat zijn eigen, eenvoudige afdrukvenster zien. Werkt die van jou niet? Open Probleemoplossing in Instellingen: het controleert het afdrukken en brengt je naar Printer toevoegen."
   ],
   [
    "Which apps come with BugOS?",

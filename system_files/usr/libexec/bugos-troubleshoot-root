@@ -3,20 +3,35 @@
 
   bugos-troubleshoot-root waitonline-off   Startup: stop waiting for the network (disable
                                            NetworkManager-wait-online.service). Refused (exit 3) while a network
-                                           mount needs it (remote-fs.target).
+                                           mount needs it (bugos_network_mounts).
   bugos-troubleshoot-root repair-apps      Repair all apps: flatpak repair --system.
   bugos-troubleshoot-root journal          Read only: the system journal's warnings and errors of this boot and the
                                            previous one, for the report of a user without journal access.
+  bugos-troubleshoot-root printer-clear P...   Printer: cancel every job on these print queues (other users' too) and
+                                               resume a queue that stopped (org.bugos.printers.clear-queue).
+  bugos-troubleshoot-root printer-resume P...  Printer: resume these paused queues (org.bugos.printers.resume).
+
+The printer actions go through this helper, not 'pkexec /usr/bin/cancel' or '/usr/bin/cupsenable': both are
+symlinks (to cancel.cups and cupsaccept), pkexec looks the polkit action up at the resolved path, and a policy on
+the link never matches. Printer names are checked (an exit 2 for anything else).
 
 Every action is one line in the journal (journalctl -t bugos-troubleshoot).
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
+from pathlib import Path
+
+# The shared module, next to this file in the repository (tests) and in the image (/usr/lib/bugos/python).
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib" / "bugos" / "python"))
+import bugos_network_mounts  # noqa: E402
 
 WAIT_ONLINE = "NetworkManager-wait-online.service"
+PRINTER_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,126}$")   # a CUPS queue; never starts with '-' or '.'
+LPADMIN = "/usr/bin/lpadmin"
 
 
 def log(line: str, warning: bool = False) -> None:
@@ -40,8 +55,7 @@ def run(*cmd: str, timeout: int = 120) -> tuple[int, str]:
 
 
 def waitonline_off() -> int:
-    _, deps = run("systemctl", "list-dependencies", "--plain", "--no-legend", "--no-pager", "remote-fs.target")
-    mounts = [w for w in deps.split() if w.endswith((".mount", ".automount"))]
+    mounts = bugos_network_mounts.network_mounts()
     if mounts:
         log(f"waitonline-off: refused, network mounts need it: {', '.join(mounts)}", warning=True)
         print("network mounts: " + ", ".join(mounts), file=sys.stderr)
@@ -68,13 +82,47 @@ def journal() -> int:
     return 0
 
 
+def _disabled(printer: str) -> bool:
+    return "disabled" in run("lpstat", "-p", printer, timeout=10)[1]
+
+
+def _resume(printer: str) -> int:
+    """lpadmin -p P -E: enabled and accepting jobs again (what Settings > Printers > Resume does)."""
+    code, out = run(LPADMIN, "-p", printer, "-E", timeout=60)
+    log(f"printer-resume {printer}: exit {code} {' '.join(out.split())[-300:]}", warning=code != 0)
+    return code
+
+
+def printer_clear(printers: list[str]) -> int:
+    failed = 0
+    for p in printers:
+        code, out = run("cancel", "-a", p, timeout=60)
+        log(f"printer-clear {p}: cancel -a exit {code} {' '.join(out.split())[-300:]}", warning=code != 0)
+        failed += code != 0
+        if _disabled(p):
+            failed += _resume(p) != 0
+    return 0 if not failed else 1
+
+
+def printer_resume(printers: list[str]) -> int:
+    return 0 if not sum(_resume(p) != 0 for p in printers) else 1
+
+
 def main(argv: list[str]) -> int:
     if os.geteuid() != 0:
         print("bugos-troubleshoot-root: run through pkexec", file=sys.stderr)
         return 2
     actions = {"waitonline-off": waitonline_off, "repair-apps": repair_apps, "journal": journal}
+    printer_actions = {"printer-clear": printer_clear, "printer-resume": printer_resume}
+    if argv and argv[0] in printer_actions:
+        names = argv[1:]
+        if not names or len(names) > 64 or not all(PRINTER_NAME.match(n) for n in names):
+            print("bugos-troubleshoot-root: printer names expected", file=sys.stderr)
+            return 2
+        return printer_actions[argv[0]](names)
     if len(argv) != 1 or argv[0] not in actions:
-        print("usage: bugos-troubleshoot-root waitonline-off | repair-apps | journal", file=sys.stderr)
+        print("usage: bugos-troubleshoot-root waitonline-off | repair-apps | journal | printer-clear PRINTER... | "
+              "printer-resume PRINTER...", file=sys.stderr)
         return 2
     return actions[argv[0]]()
 

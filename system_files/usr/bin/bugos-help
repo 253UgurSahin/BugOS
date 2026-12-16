@@ -18,10 +18,10 @@ sys.path.insert(0, "/usr/lib/bugos/python")
 
 from bugos_troubleshoot import (  # noqa: E402,F401  (re-exported for callers and tests)
     CONTROLES, ICONEN, LET_OP, OK, ONBEKEND, PROBLEEM, TEKEN, Uitslag, alles_controleren, als_tekst,
-    bluetooth_aanzetten, controle_apps, controle_bluetooth, controle_bluetooth_audio, controle_geluid,
-    controle_geluid_uitgang, controle_internet, controle_opslag, controle_opstarten, controle_printer,
-    controle_schaal, controle_updates, controle_videokaart, controle_wifi, gpu_reset_all, herstart_geluid,
-    herstart_netwerk, kop, wacht_op_netwerk,
+    bluetooth_aanzetten, check_app_scaling, check_apps, check_bluetooth_audio, check_sleep, check_sound_output,
+    check_startup, controle_bluetooth, controle_geluid, controle_internet, controle_opslag, controle_printer,
+    controle_updates, controle_videokaart, controle_wifi, gpu_reset_all, herstart_geluid, herstart_netwerk, kop,
+    wacht_op_netwerk,
 )
 
 

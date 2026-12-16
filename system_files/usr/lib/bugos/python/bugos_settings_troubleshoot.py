@@ -35,20 +35,20 @@ def voorbeeld_uitslagen() -> list[ts.Uitslag]:
         ("controle_bluetooth", U("Bluetooth", ts.OK, t("Aan", "On"))),
         ("controle_geluid", U(t("Geluid", "Sound"), ts.PROBLEEM, t("Gedempt", "Muted"), lambda: None,
                               t("Dempen opheffen", "Unmute"))),
-        ("controle_geluid_uitgang", U(t("Geluidsuitvoer", "Sound output"), ts.OK, t("Werkt", "Working"))),
-        ("controle_bluetooth_audio", U(t("Bluetooth-audio", "Bluetooth audio"), ts.OK,
+        ("check_sound_output", U(t("Geluidsuitvoer", "Sound output"), ts.OK, t("Werkt", "Working"))),
+        ("check_bluetooth_audio", U(t("Bluetooth-audio", "Bluetooth audio"), ts.OK,
                                        t("Geen apparaat verbonden", "No device connected"))),
         ("controle_printer", U(t("Printer", "Printer"), ts.OK, t("Klaar", "Ready"))),
         ("controle_opslag", U(t("Opslag", "Storage"), ts.OK, t("{} GB vrij", "{} GB free").format(1630))),
         ("controle_updates", U(t("Updates", "Updates"), ts.OK, t("Geen herstart nodig", "No restart needed"))),
-        ("controle_opstarten", U(t("Opstarten", "Startup"), ts.LET_OP, t("Trage start", "Slow startup"), lambda: None,
+        ("check_startup", U(t("Opstarten", "Startup"), ts.LET_OP, t("Trage start", "Slow startup"), lambda: None,
                                  t("Opstart-apps", "Startup apps"), instelling="opstarten",
                                  acties=[(t("Niet wachten op het netwerk", "Don't wait for the network"),
                                           lambda: None)])),
-        ("controle_apps", U(t("Apps", "Apps"), ts.OK, t("Geen crashes", "No crashes"),
+        ("check_apps", U(t("Apps", "Apps"), ts.OK, t("Geen crashes", "No crashes"),
                             acties=[(t("Alle apps repareren", "Repair all apps"), lambda: None)])),
-        ("controle_slaap", U(t("Slaapstand", "Sleep"), ts.OK, t("Normaal", "Normal"))),
-        ("controle_schaal", U(t("Schaal van apps", "App scaling"), ts.OK, t("Scherp", "Sharp"))),
+        ("check_sleep", U(t("Slaapstand", "Sleep"), ts.OK, t("Normaal", "Normal"))),
+        ("check_app_scaling", U(t("Schaal van apps", "App scaling"), ts.OK, t("Scherp", "Sharp"))),
         ("controle_videokaart", U(t("Videokaart", "Graphics card"), ts.OK, t("Standaardinstellingen", "Default settings"))),
     ]
     for sleutel, u in rijen:
@@ -101,12 +101,14 @@ class ReportDialog(QDialog):
         lay.setContentsMargins(24, 22, 24, 20)
         lay.setSpacing(12)
         lay.addWidget(label(t("Systeemrapport opslaan", "Save system report"), "kop2"))
-        lay.addWidget(label(report.summary(), "sub"))
+        # Without journal access the line names system logs only once the switch below adds them.
+        self.summary = label(report.summary(can_read_journal), "sub")
+        lay.addWidget(self.summary)
         g = Groep()
         g.lay.setContentsMargins(4, 4, 4, 4)
         self.apps = schuifje(True, lambda _on: None)
         g.voeg(Rij("apps", t("Geïnstalleerde apps opnemen", "Include installed apps"), "", self.apps))
-        self.logs = schuifje(False, lambda _on: None)
+        self.logs = schuifje(False, lambda on: self.summary.setText(report.summary(can_read_journal or on)))
         self.logs_row = Rij("slot", t("Systeemlogboeken opnemen", "Include system logs"),
                             t("Vraagt het wachtwoord van een beheerder.", "Asks for an administrator's password."),
                             self.logs)
@@ -172,7 +174,8 @@ class TroubleshootPage(Blad):
         self.save_button = Knop(t("Rapport opslaan…", "Save report…"), "rand")
         self.save_button.clicked.connect(self.save_report)
         knoppen = Buttons([self.kopieer, self.save_button])
-        self.report_row = Rij("document", t("Systeemrapport", "System report"), report.summary(), knoppen)
+        self.report_row = Rij("document", t("Systeemrapport", "System report"),
+                              report.summary(report.can_read_system_journal()), knoppen)
         rapport.voeg(self.report_row)
         for w in (self.problemen_kop, self.problemen):
             w.hide()
@@ -247,7 +250,9 @@ class TroubleshootPage(Blad):
 
         def klaar(uitkomst) -> None:
             self.fixes -= 1
-            if isinstance(uitkomst, str) and uitkomst:
+            if isinstance(uitkomst, ts.FixFailed) and uitkomst:
+                self.melding.toon(str(uitkomst), "fout")   # what went wrong is already in the journal
+            elif isinstance(uitkomst, str) and uitkomst:
                 self.melding.toon(uitkomst, "goed")
             elif isinstance(uitkomst, Exception):
                 ts.log(f"fix failed: {type(uitkomst).__name__}: {uitkomst}", warning=True)

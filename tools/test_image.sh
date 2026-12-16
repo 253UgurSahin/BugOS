@@ -292,10 +292,22 @@ klopt '/usr/lib/systemd/system-sleep/bugos-sleep-log pre suspend && /usr/lib/sys
     "sleep: bugos-sleep-log pre and post exit 0"
 # Troubleshoot and app Advanced options: the root helper and the polkit actions it is started through.
 klopt '[ -x /usr/libexec/bugos-troubleshoot-root ]' "Troubleshoot: /usr/libexec/bugos-troubleshoot-root is executable"
+klopt '/usr/libexec/bugos-troubleshoot-root >/dev/null 2>&1; [ $? -eq 2 ] && python3 -I -c "import sys; sys.path.insert(0, \"/usr/lib/bugos/python\"); import bugos_network_mounts as n; n.network_mounts()"' \
+    "Troubleshoot: the root helper starts (usage, exit 2) and finds bugos_network_mounts"
 for actie in org.bugos.troubleshoot.waitonline:troubleshoot org.bugos.troubleshoot.journal:troubleshoot \
-             org.bugos.apps.repair:apps org.bugos.printers.wachtrij:printers org.bugos.printers.hervatten:printers; do
+             org.bugos.apps.repair:apps org.bugos.printers.clear-queue:printers org.bugos.printers.resume:printers; do
     klopt 'grep -q "<action id=\"${actie%%:*}\"" "/usr/share/polkit-1/actions/org.bugos.${actie#*:}.policy"' \
         "Troubleshoot: polkit action ${actie%%:*}"
+done
+# pkexec resolves the program's path (realpath) before it looks for a polkit action: an exec.path that is a symlink
+# (/usr/bin/cancel -> cancel.cups, /usr/bin/cupsenable -> cupsaccept) never matches, and pkexec falls back to the
+# generic "run as the super user" prompt.
+for pad in $(grep -ho 'exec.path">[^<]*' /usr/share/polkit-1/actions/org.bugos.*.policy | sed 's/.*">//' | sort -u); do
+    klopt '[ -x "$pad" ] && [ "$(readlink -f "$pad")" = "$pad" ]' "polkit: exec.path $pad is a real program, not a link"
+done
+# Privacy details lists the LVFS: every enabled fwupd remote on the internet is in connections.json.
+for host in $(grep -l '^Enabled=true' /etc/fwupd/remotes.d/*.conf 2>/dev/null | xargs -r grep -ho '^MetadataURI=https://[^/]*' | sed 's|.*//||' | sort -u); do
+    klopt 'grep -q "\"$host\"" /usr/share/bugos/privacy/connections.json' "Privacy: fwupd remote $host is listed in Privacy details"
 done
 klopt 'desktop-file-validate /usr/share/applications/bugos-help.desktop' "Troubleshoot: bugos-help.desktop is valid"
 

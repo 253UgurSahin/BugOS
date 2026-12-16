@@ -58,7 +58,11 @@ case "$1" in
     fi
     exit 0 ;;
   kill)
-    if [ "$2" = org.gimp.GIMP ]; then echo "error: Instance $2 not running" >&2; exit 1; fi
+    # flatpak speaks the session's language: Dutch unless LC_ALL=C (what 'flatpak kill' says in the image).
+    if [ "$2" = org.gimp.GIMP ]; then
+        if [ "${{LC_ALL:-}}" = C ]; then echo "error: $2 is not running" >&2; else echo "fout: $2 draait niet" >&2; fi
+        exit 1
+    fi
     exit 0 ;;
   install)
     id="${{@: -1}}"
@@ -99,8 +103,11 @@ import bugos_apps  # noqa: E402
 LOG.write_text("")
 klopt(bugos_apps.terminate({"id": "org.videolan.VLC", "soort": "flatpak"}) == "stopped"
       and calls() == ["flatpak kill org.videolan.VLC"], f"terminate: 'flatpak kill <id>' ({calls()})")
+os.environ.update(LC_ALL="nl_NL.UTF-8", LANG="nl_NL.UTF-8", LANGUAGE="nl")
 klopt(bugos_apps.terminate({"id": "org.gimp.GIMP", "soort": "flatpak"}) == "not_running",
-      "terminate: an app that is not running says so")
+      "terminate: an app that is not running says so, also in a Dutch session (flatpak runs with LC_ALL=C)")
+os.environ.update(LC_ALL="en_US.UTF-8", LANG="en_US.UTF-8")
+os.environ.pop("LANGUAGE", None)
 LOG.write_text("")
 klopt(bugos_apps.terminate({"id": "-rf", "soort": "flatpak"}) == "failed" and not calls(),
       "terminate: a bad id never reaches flatpak")

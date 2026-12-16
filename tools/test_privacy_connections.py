@@ -62,8 +62,9 @@ NOT_A_CONNECTION = {"www.w3.org", "www.freedesktop.org", "linux.duke.edu"}   # X
 URL = re.compile(r"\b(?:https?|docker)://([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")
 REGISTRY = re.compile(r"\b(ghcr\.io|quay\.io|docker\.io|registry\.fedoraproject\.org)/")
 # What the base image itself sends in the background (not in BugOS code): NetworkManager's connectivity check
-# (/usr/lib/NetworkManager/conf.d/20-connectivity-fedora.conf), chrony's pool, geoclue's Wi-Fi lookups (BeaconDB).
-BASE_IMAGE = {"fedoraproject.org", "2.fedora.pool.ntp.org", "api.beacondb.net"}
+# (/usr/lib/NetworkManager/conf.d/20-connectivity-fedora.conf), chrony's pool, geoclue's Wi-Fi lookups (BeaconDB), and
+# fwupd's LVFS remote (/etc/fwupd/remotes.d/lvfs.conf), which the Store's Drivers page refreshes through fwupdmgr.
+BASE_IMAGE = {"fedoraproject.org", "2.fedora.pool.ntp.org", "api.beacondb.net", "cdn.fwupd.org"}
 
 
 def code_files(roots: list[Path]):
@@ -151,6 +152,9 @@ check({"fsr4", "dlss", "mods", "firefox"} <= set(by_id) and all(by_id[i]["group"
 check(by_id["fsr4"]["page"] == by_id["dlss"]["page"] == "graphics-card" and by_id["connectivity"]["page"] == "privacy",
       "FSR 4 / DLSS lead to Graphics card, connectivity checks to Privacy and security")
 check("api.github.com" in by_id["direct-apps"]["hosts"], "direct apps (api.github.com, daily) are listed")
+firmware = (PY / "bugos_firmware.py").read_text(encoding="utf-8")
+check("refresh" in firmware and by_id.get("firmware", {}).get("hosts") == ["cdn.fwupd.org"],
+      "firmware: fwupdmgr refresh (the Store's Drivers page) is listed as the LVFS connection")
 nm_conf_note = (PY / "bugos_config_meer.py").read_text(encoding="utf-8")
 check("fedoraproject.org/static/hotspot.txt" in nm_conf_note, "the connectivity check's address is documented")
 

@@ -113,13 +113,17 @@ klopt(u.stand == ts.PROBLEEM and u.tekst == "Print queue is stuck" and u.reparee
 gedaan.clear()
 antwoorden[("lpstat", "-o", "HP")] = (0, "")
 u.repareer()
-klopt(("cancel", "-a", "HP") in gedaan and not any(c[:2] == ("pkexec", "/usr/bin/cancel") for c in gedaan),
+klopt(("cancel", "-a", "HP") in gedaan and not any(c[0] == "pkexec" for c in gedaan),
       f"printer: the fix runs 'cancel -a HP' (no password when that cleared it) ({gedaan})")
 gedaan.clear()
 antwoorden[("lpstat", "-o", "HP")] = (0, f"HP-11 anna 4096 {_oud}\n")   # someone else's job: needs an administrator
-u.repareer()
-klopt(("pkexec", "/usr/bin/cancel", "-a", "HP") in gedaan,
-      "printer: someone else's job left: cancel -a again through polkit (org.bugos.printers.wachtrij)")
+_uit = u.repareer()
+klopt([c for c in gedaan if c[0] == "pkexec"] == [("pkexec", ts.ROOT_HELPER, "printer-clear", "HP")] and _uit is None,
+      f"printer: someone else's job left: one call of the root helper (org.bugos.printers.clear-queue) ({gedaan})")
+antwoorden[("pkexec", ts.ROOT_HELPER, "printer-clear", "HP")] = (126, "Request dismissed")
+_uit = u.repareer()
+klopt(isinstance(_uit, ts.FixFailed) and _uit == "Couldn't clear the print queue.",
+      f"printer: Cancel in the password dialog: 'Couldn't clear the print queue.' as a failure ({_uit!r})")
 antwoorden.update({("lpstat", "-p"): (0, "printer HP disabled since Mon 14 Dec 2026 09:00:00 -\n\tPaused\n"),
                    ("lpstat", "-o"): (0, "")})
 u = ts.controle_printer()
@@ -127,7 +131,26 @@ gedaan.clear()
 if u.repareer:
     u.repareer()
 klopt(u.stand == ts.LET_OP and u.tekst == "Printer paused" and u.repareer_tekst == "Resume"
-      and ("pkexec", "/usr/bin/cupsenable", "HP") in gedaan, f"printer: a paused printer: Resume (cupsenable) ({u.tekst})")
+      and gedaan == [("pkexec", ts.ROOT_HELPER, "printer-resume", "HP")],
+      f"printer: a paused printer: Resume through the root helper (org.bugos.printers.resume) ({u.tekst}, {gedaan})")
+# A queue that is stuck and stopped, with someone else's job: clearing and resuming in one password prompt.
+antwoorden.update({("lpstat", "-p"): (0, "printer HP disabled since Mon 14 Dec 2026 09:00:00 -\n\tUnable to connect\n"),
+                   ("lpstat", "-o"): (0, f"HP-11 anna 4096 {_oud}\n"),
+                   ("lpstat", "-o", "HP"): (0, f"HP-11 anna 4096 {_oud}\n")})
+u = ts.controle_printer()
+gedaan.clear()
+u.repareer()
+klopt(u.tekst == "Print queue is stuck" and [c for c in gedaan if c[0] == "pkexec"]
+      == [("pkexec", ts.ROOT_HELPER, "printer-clear", "HP")],
+      f"printer: stuck and stopped: one root call clears and resumes (one password) ({gedaan})")
+# Only your own job, and the queue stopped: cancel as you, then resume through the helper.
+antwoorden[("lpstat", "-o", "HP")] = (0, "")
+gedaan.clear()
+u.repareer()
+klopt([c for c in gedaan if c[0] == "pkexec"] == [("pkexec", ts.ROOT_HELPER, "printer-resume", "HP")],
+      f"printer: own job cleared, stopped queue: only the resume needs the password ({gedaan})")
+antwoorden.update({("lpstat", "-p"): (0, "printer HP disabled since Mon 14 Dec 2026 09:00:00 -\n\tPaused\n"),
+                   ("lpstat", "-o"): (0, "")})
 antwoorden[("lpstat", "-r")] = (1, "scheduler is not running\n")
 u = ts.controle_printer()
 gedaan.clear()
@@ -186,7 +209,7 @@ SINKS = [{"name": "alsa_output.pci-0000_01_00.1.hdmi-stereo"}]
 nep({("pactl", "-f", "json", "list", "cards"): (0, json.dumps([KAART])),
      ("pactl", "get-default-sink"): (0, "auto_null\n"),
      ("pactl", "-f", "json", "list", "sinks"): (0, json.dumps(SINKS))})
-u = ts.controle_geluid_uitgang()
+u = ts.check_sound_output()
 klopt(u.stand == ts.PROBLEEM and u.tekst == "HDMI audio is off" and u.repareer_tekst == "Use HDMI audio",
       f"sound output: HDMI plugged in but its profile off, no other output: a problem with a fix ({u.tekst})")
 gedaan.clear()
@@ -195,16 +218,16 @@ klopt(("pactl", "set-card-profile", "alsa_card.pci-0000_01_00.1", "output:hdmi-s
       and ("pactl", "set-default-sink", "alsa_output.pci-0000_01_00.1.hdmi-stereo") in gedaan,
       "sound output: the fix switches to the connected HDMI port's profile and makes it the default")
 antwoorden[("pactl", "get-default-sink")] = (0, "alsa_output.pci-0000_00_1f.3.analog-stereo\n")
-u = ts.controle_geluid_uitgang()
+u = ts.check_sound_output()
 klopt(u.stand == ts.OK, f"sound output: speakers on the analog output, HDMI never chosen: fine ({u.tekst})")
 _wp = TMP / ".local/state/wireplumber"
 _wp.mkdir(parents=True, exist_ok=True)
 (_wp / "default-nodes").write_text("[default-nodes]\ndefault.configured.audio.sink=alsa_output.pci-0000_01_00.1.hdmi-stereo\n")
-u = ts.controle_geluid_uitgang()
+u = ts.check_sound_output()
 klopt(u.stand == ts.PROBLEEM, f"sound output: HDMI chosen before but off now: a problem ({u.tekst})")
 (_wp / "default-nodes").unlink()
 antwoorden[("pactl", "-f", "json", "list", "cards")] = (0, json.dumps([dict(KAART, active_profile="output:hdmi-stereo")]))
-klopt(ts.controle_geluid_uitgang().stand == ts.OK, "sound output: HDMI profile active: fine")
+klopt(ts.check_sound_output().stand == ts.OK, "sound output: HDMI profile active: fine")
 
 # =============================================================================================== bluetooth audio ===
 BT = {"name": "bluez_card.00_1B_66_AA_BB_CC", "active_profile": "headset-head-unit",
@@ -212,7 +235,7 @@ BT = {"name": "bluez_card.00_1B_66_AA_BB_CC", "active_profile": "headset-head-un
                    "headset-head-unit": {"priority": 1, "available": True}, "off": {"priority": 0}}}
 nep({("pactl", "-f", "json", "list", "cards"): (0, json.dumps([BT])),
      ("pactl", "-f", "json", "list", "source-outputs"): (0, "[]")})
-u = ts.controle_bluetooth_audio()
+u = ts.check_bluetooth_audio()
 klopt(u.stand == ts.LET_OP and u.tekst == "Headset mode (low quality)" and u.repareer_tekst == "Switch to high quality",
       f"bluetooth audio: headset profile (HFP) and nothing records: attention, with a fix ({u.tekst})")
 gedaan.clear()
@@ -220,10 +243,10 @@ u.repareer()
 klopt(("pactl", "set-card-profile", "bluez_card.00_1B_66_AA_BB_CC", "a2dp-sink") in gedaan,
       "bluetooth audio: the fix switches to the best A2DP profile")
 antwoorden[("pactl", "-f", "json", "list", "source-outputs")] = (0, json.dumps([{"index": 7}]))
-u = ts.controle_bluetooth_audio()
+u = ts.check_bluetooth_audio()
 klopt(u.stand == ts.OK and "call" in u.tekst, f"bluetooth audio: headset mode during a call is fine ({u.tekst})")
 antwoorden[("pactl", "-f", "json", "list", "cards")] = (0, json.dumps([dict(BT, active_profile="a2dp-sink")]))
-klopt(ts.controle_bluetooth_audio().tekst == "High quality", "bluetooth audio: A2DP is 'High quality'")
+klopt(ts.check_bluetooth_audio().tekst == "High quality", "bluetooth audio: A2DP is 'High quality'")
 
 # ===================================================================================================== startup ===
 TIME_75 = ("Startup finished in 6.100s (firmware) + 2.000s (loader) + 3.200s (kernel) + 4.800s (initrd) + "
@@ -231,12 +254,27 @@ TIME_75 = ("Startup finished in 6.100s (firmware) + 2.000s (loader) + 3.200s (ke
 BLAME = ("        20.512s NetworkManager-wait-online.service\n         9.004s plymouth-quit-wait.service\n"
          "         3.221s dnf-makecache.service\n          850ms systemd-udev-settle.service\n")
 JOURNAL.write_text("")
+# Network mounts come from fstab, /proc/self/mounts and /etc/systemd/system (bugos_network_mounts), here test files.
+import bugos_network_mounts as nm  # noqa: E402
+
+_NM = TMP / "netmounts"
+(_NM / "etc").mkdir(parents=True)
+nm.FSTAB, nm.MOUNTS, nm.ETC_UNITS = _NM / "fstab", _NM / "mounts", _NM / "etc"
+FSTAB_BUGOS = ("# /etc/fstab\nUUID=1234 / btrfs subvol=root,compress=zstd:1 0 0\nUUID=5678 /boot ext4 defaults 1 2\n"
+               "UUID=9ABC /boot/efi vfat umask=0077,shortname=winnt 0 2\n")
+MOUNTS_BUGOS = ("/dev/nvme0n1p3 /sysroot btrfs rw,relatime 0 0\ncomposefs / overlay ro 0 0\n"
+                "tmpfs /tmp tmpfs rw 0 0\nportal /run/user/1000/doc fuse.portal rw 0 0\n")
+nm.FSTAB.write_text(FSTAB_BUGOS)
+nm.MOUNTS.write_text(MOUNTS_BUGOS)
+# What list-dependencies really prints on BugOS: systemd-container's var-lib-machines.mount is always there
+# (inactive: ConditionPathExists=/var/lib/machines.raw). It must not count as a network mount.
 nep({("systemd-analyze", "time"): (0, TIME_75), ("systemd-analyze", "blame", "--no-pager"): (0, BLAME),
      ("systemd-analyze", "critical-chain", "--no-pager"): (0, "The time when unit became active...\n\n"
                                                              "graphical.target @1min 6.5s\n"),
-     ("systemctl", "list-dependencies", "--plain", "--no-legend", "--no-pager", "remote-fs.target"): (0, ""),
+     ("systemctl", "list-dependencies", "--plain", "--no-legend", "--no-pager", "remote-fs.target"):
+         (0, "remote-fs.target\n  nfs-client.target\n  var-lib-machines.mount\n"),
      ("systemctl", "is-enabled", "NetworkManager-wait-online.service"): (0, "enabled\n")})
-u = ts.controle_opstarten()
+u = ts.check_startup()
 _zichtbaar = " ".join([u.naam, u.tekst, u.repareer_tekst] + [a[0] for a in u.acties])
 klopt(u.stand == ts.LET_OP and u.tekst == "Slow startup" and u.instelling == "opstarten",
       f"startup: 75 s (kernel + initrd + userspace) is 'Slow startup' ({u.tekst})")
@@ -249,16 +287,68 @@ gedaan.clear()
 _uit = u.acties[0][1]()
 klopt(gedaan == [("pkexec", ts.ROOT_HELPER, "waitonline-off")] and "won't wait" in _uit,
       f"startup: that action runs the root helper through polkit ({gedaan}, {_uit!r})")
-antwoorden[("systemctl", "list-dependencies", "--plain", "--no-legend", "--no-pager", "remote-fs.target")] = \
-    (0, "mnt-nas.mount\n")
-JOURNAL.write_text("")
-u = ts.controle_opstarten()
-klopt(not u.acties and "mnt-nas.mount" in journal(),
-      "startup: with a network mount the wait stays (no action), and the journal says why")
+for _fstab, _mounts, _unit, _waarom in (
+        (FSTAB_BUGOS + "nas:/export /mnt/nas nfs defaults 0 0\n", MOUNTS_BUGOS, "", "/mnt/nas"),
+        (FSTAB_BUGOS + "//nas/share /mnt/my\\040share cifs _netdev,credentials=/etc/nas 0 0\n", MOUNTS_BUGOS, "",
+         "/mnt/my share"),
+        (FSTAB_BUGOS, MOUNTS_BUGOS + "//NAS/media /mnt/media cifs rw 0 0\n", "", "/mnt/media"),
+        (FSTAB_BUGOS, MOUNTS_BUGOS + "me@host:/x /home/me/x fuse.sshfs rw 0 0\n", "", "/home/me/x"),
+        (FSTAB_BUGOS, MOUNTS_BUGOS, "srv-backup.mount", "srv-backup.mount")):
+    nm.FSTAB.write_text(_fstab)
+    nm.MOUNTS.write_text(_mounts)
+    if _unit:
+        (_NM / "etc" / "remote-fs.target.wants").mkdir(exist_ok=True)
+        (_NM / "etc" / "remote-fs.target.wants" / _unit).symlink_to("/etc/systemd/system/" + _unit)
+    JOURNAL.write_text("")
+    u = ts.check_startup()
+    klopt(not u.acties and _waarom in journal(),
+          f"startup: with a network mount ({_waarom}) the wait stays (no action), and the journal says why")
+    if _unit:
+        (_NM / "etc" / "remote-fs.target.wants" / _unit).unlink()
+nm.FSTAB.write_text(FSTAB_BUGOS + "nas:/export /mnt/nas nfs noauto,user 0 0\n"
+                    "//nas/x /mnt/x cifs noauto,x-systemd.automount 0 0\n")
+nm.MOUNTS.write_text(MOUNTS_BUGOS)
+klopt(nm.network_mounts() == ["/mnt/x"],
+      f"startup: a noauto network mount does not count, an automount one does ({nm.network_mounts()})")
+nm.FSTAB.write_text(FSTAB_BUGOS)
+
+# The root helper decides with the same function: no network mount -> it disables wait-online; one -> exit 3.
+_rl = importlib.machinery.SourceFileLoader("bugos_troubleshoot_root",
+                                           str(ROOT / "system_files" / "usr" / "libexec" / "bugos-troubleshoot-root"))
+_rspec = importlib.util.spec_from_loader("bugos_troubleshoot_root", _rl)
+root_helper = importlib.util.module_from_spec(_rspec)
+_rl.exec_module(root_helper)
+_root_calls: list = []
+root_helper.run = lambda *cmd, **_kw: (_root_calls.append(cmd), (0, ""))[1]
+klopt(root_helper.bugos_network_mounts is nm, "root helper: uses bugos_network_mounts from the same folder")
+klopt(root_helper.waitonline_off() == 0
+      and _root_calls == [("systemctl", "disable", "NetworkManager-wait-online.service")],
+      f"root helper: on BugOS as installed (var-lib-machines.mount in remote-fs.target) waitonline-off works "
+      f"({_root_calls})")
+_root_calls.clear()
+nm.MOUNTS.write_text(MOUNTS_BUGOS + "nas:/export /mnt/nas nfs4 rw 0 0\n")
+klopt(root_helper.waitonline_off() == 3 and not _root_calls, "root helper: refuses (exit 3) with an NFS mount")
+nm.MOUNTS.write_text(MOUNTS_BUGOS)
+# Printer actions: names checked before anything runs; clearing resumes a stopped queue.
+root_helper.os.geteuid = lambda: 0
+_root_calls.clear()
+klopt(root_helper.main(["printer-clear", "-a"]) == 2 and root_helper.main(["printer-resume"]) == 2
+      and root_helper.main(["printer-clear", "HP", "../x"]) == 2 and not _root_calls,
+      "root helper: printer actions refuse a bad or missing printer name")
+root_helper.run = lambda *cmd, **_kw: (_root_calls.append(cmd),
+                                       (0, "printer HP disabled since x -\n") if cmd[:2] == ("lpstat", "-p") else (0, ""))[1]
+klopt(root_helper.main(["printer-clear", "HP"]) == 0
+      and _root_calls == [("cancel", "-a", "HP"), ("lpstat", "-p", "HP"), ("/usr/bin/lpadmin", "-p", "HP", "-E")],
+      f"root helper: printer-clear cancels every job and resumes a stopped queue ({_root_calls})")
+_root_calls.clear()
+klopt(root_helper.main(["printer-resume", "HP", "Office_2"]) == 0
+      and _root_calls == [("/usr/bin/lpadmin", "-p", "HP", "-E"), ("/usr/bin/lpadmin", "-p", "Office_2", "-E")],
+      f"root helper: printer-resume runs lpadmin -p P -E for each ({_root_calls})")
+
 antwoorden[("systemd-analyze", "time")] = (0, "Startup finished in 2.000s (kernel) + 3.000s (initrd) + 20.000s "
                                               "(userspace) = 25.000s\n")
 antwoorden[("systemd-analyze", "blame", "--no-pager")] = (0, "  4.100s NetworkManager-wait-online.service\n")
-u = ts.controle_opstarten()
+u = ts.check_startup()
 klopt(u.stand == ts.OK and u.tekst == "Normal" and not u.acties, f"startup: 25 s is 'Normal' ({u.tekst})")
 
 # ======================================================================================================== apps ===
@@ -280,21 +370,21 @@ _cmd = ("journalctl", "--no-pager", "-o", "json", "--since=-24h", f"MESSAGE_ID={
         f"COREDUMP_UID={os.getuid()}")
 JOURNAL.write_text("")
 nep({_cmd: (0, "\n".join(coredump(i, os.getuid()) for i in range(3)) + "\n")})
-u = ts.controle_apps()
+u = ts.check_apps()
 klopt(u.stand == ts.LET_OP and u.tekst == "VLC keeps crashing" and u.repareer_tekst == "Repair"
       and u.instelling == "mijnapps:org.videolan.VLC",
       f"apps: 3 crashes of VLC in 24 h: 'VLC keeps crashing' with Repair (its Advanced options) ({u.tekst})")
 klopt("org.videolan.VLC crashed 3 times" in journal() and "SIGSEGV" in journal(), "apps: the crashes go to the journal")
 klopt([a[0] for a in u.acties] == ["Repair all apps"], "apps: 'Repair all apps' is there too")
 nep({_cmd: (0, coredump(1, os.getuid()) + "\n" + coredump(2, os.getuid() + 1) + "\n")})
-u = ts.controle_apps()
+u = ts.check_apps()
 klopt(u.stand == ts.OK and u.tekst == "No crashes", f"apps: one crash (and one of another user) is not a pattern ({u.tekst})")
 nep({("flatpak", "repair", "--user"): (0, ""), ("pkexec", ts.ROOT_HELPER, "repair-apps"): (0, "")})
-_uit = ts.alle_apps_repareren()
+_uit = ts.repair_all_apps()
 klopt(gedaan == [("flatpak", "repair", "--user"), ("pkexec", ts.ROOT_HELPER, "repair-apps")] and _uit == "Apps repaired.",
       f"apps: Repair all apps runs flatpak repair for you and for the system (polkit) ({gedaan})")
 antwoorden[("pkexec", ts.ROOT_HELPER, "repair-apps")] = (126, "Not authorized")
-klopt(ts.alle_apps_repareren() == "Couldn't repair all apps.", "apps: a refused password: 'Couldn't repair all apps.'")
+klopt(ts.repair_all_apps() == "Couldn't repair all apps.", "apps: a refused password: 'Couldn't repair all apps.'")
 
 # =================================================================================================== bluetooth ===
 _sys = TMP / "sys"
@@ -323,7 +413,7 @@ u13b = ts.controle_opslag()
 ts.t = ECHT[3]
 klopt("49 GB vrij" in u13.tekst and bugos_drives.mooie_maat(49_300_000_000) == "49 GB" and "9,5 GB vrij" in u13b.tekst,
       f"D-13 storage: free space counted like Files (49 GB, not 46; 9,5 GB) ({u13.tekst} | {u13b.tekst})")
-klopt(u13b.stand == ts.LET_OP and [a[1] for a in u13b.acties] == [ts.ruimte_vrijmaken],
+klopt(u13b.stand == ts.LET_OP and [a[1] for a in u13b.acties] == [ts.free_up_space],
       f"storage: low on space offers Free up space ({u13b.acties})")
 ts.shutil.disk_usage = _oud_du
 _bron = (PY / "bugos_troubleshoot.py").read_text()
@@ -361,24 +451,24 @@ _sleep_state = TMP / "sleep-state"
 _sleep_state.mkdir()
 os.environ["BUGOS_STATE_DIR"] = str(_sleep_state)
 _ok = {"action": "suspend", "state": "s2idle", "duration": 3600, "result": "ok"}
-_s0 = ts.controle_slaap()
+_s0 = ts.check_sleep()
 (_sleep_state / "sleep-history.json").write_text(json.dumps([_ok, _ok, _ok]))
-_s1 = ts.controle_slaap()
+_s1 = ts.check_sleep()
 (_sleep_state / "sleep-history.json").write_text(json.dumps(
     [_ok, {"action": "suspend", "result": "failed", "device": "0000:00:14.0", "errno": -16}]))
 JOURNAL.write_text("")
-_s2 = ts.controle_slaap()
+_s2 = ts.check_sleep()
 _s2_journal = JOURNAL.read_text()
 (_sleep_state / "sleep-history.json").write_text(json.dumps(
     [{"action": "suspend", "state": "s2idle", "duration": 7 * 3600, "result": "drain", "battery": [81, 60],
       "rate": 3.0}, _ok]))
-_s3 = ts.controle_slaap()
+_s3 = ts.check_sleep()
 (_sleep_state / "sleep-history.json").write_text(json.dumps(
     [_ok, {"action": "suspend", "state": "s2idle", "duration": 7200, "result": "shallow", "residency": 0}]))
-_s4 = ts.controle_slaap()
+_s4 = ts.check_sleep()
 (_sleep_state / "sleep-history.json").write_text(json.dumps(
     [{"action": "suspend", "result": "failed"}, _ok, _ok, _ok]))
-_s5 = ts.controle_slaap()
+_s5 = ts.check_sleep()
 os.environ.pop("BUGOS_STATE_DIR")
 klopt(_s0.stand == ts.OK and _s1.stand == ts.OK and _s1.tekst == "Normal" and _s1.repareer is None,
       f"sleep: no history or three good sleeps is 'Normal' without a button ({_s0.tekst}, {_s1.tekst})")
@@ -391,14 +481,14 @@ klopt(_s3.stand == ts.LET_OP and _s3.tekst == "Battery drained during sleep",
 klopt(_s4.stand == ts.LET_OP and _s4.tekst == "Didn't reach low power",
       f"sleep: a desktop sleep that never reached low power ({_s4.tekst})")
 klopt(_s5.stand == ts.OK, f"sleep: a failure older than the last three sleeps is forgotten ({_s5.tekst})")
-klopt(ts.controle_slaap in ts.CONTROLES and ts.ICONEN.get("controle_slaap") == "lijn:maan",
+klopt(ts.check_sleep in ts.CONTROLES and ts.ICONEN.get("check_sleep") == "lijn:maan",
       "sleep: Troubleshoot checks it, with its own icon")
 
 # =========================================================================================== all checks, order ===
 _volgorde = [c.__name__ for c in ts.CONTROLES]
 klopt(_volgorde[:4] == ["controle_internet", "controle_wifi", "controle_bluetooth", "controle_geluid"]
-      and {"controle_geluid_uitgang", "controle_bluetooth_audio", "controle_printer", "controle_opstarten",
-           "controle_apps"} <= set(_volgorde), f"checks: every troubleshooter is there, in order ({_volgorde})")
+      and {"check_sound_output", "check_bluetooth_audio", "controle_printer", "check_startup",
+           "check_apps"} <= set(_volgorde), f"checks: every troubleshooter is there, in order ({_volgorde})")
 
 
 def boem():
@@ -527,6 +617,29 @@ eerste_knop().click()
 klopt(wacht(lambda: page.melding.tekst.text() == "Couldn't fix it.") and "fix failed: RuntimeError" in journal(),
       f"page: a fix that fails says \"Couldn't fix it.\", the detail goes to the journal ({page.melding.tekst.text()})")
 wacht(lambda: not page.bezig and not page.fixes, 5)
+# A fix that reports its own failure (a refused password, the helper said no): its sentence in the error style,
+# never as a green success toast. The real fix, with pkexec answering 126 (Cancel in the polkit dialog).
+page.melding.hide()
+ts.draai = lambda *cmd, **_kw: (126, "Error executing command as another user: Request dismissed")
+ts.CONTROLES = [lambda: ts.Uitslag("Startup", ts.LET_OP, "Slow startup",
+                                   acties=[("Don't wait for the network", ts.stop_waiting_for_network)])]
+page.ververs()
+wacht(lambda: not page.bezig)
+eerste_knop().click()
+klopt(wacht(lambda: page.melding.isVisible() and page.melding.tekst.text() == "Couldn't change the setting.")
+      and page.melding.property("soort") == "fout",
+      f"page: a fix that returns its failure is shown as an error ({page.melding.tekst.text()!r}, "
+      f"{page.melding.property('soort')!r})")
+wacht(lambda: not page.bezig and not page.fixes, 5)
+page.melding.hide()
+ts.CONTROLES = [lambda: ts.Uitslag("Storage", ts.LET_OP, "Low on space", lambda: "Freed 3 GB", "Free up space")]
+page.ververs()
+wacht(lambda: not page.bezig)
+eerste_knop().click()
+klopt(wacht(lambda: page.melding.isVisible() and page.melding.tekst.text() == "Freed 3 GB")
+      and page.melding.property("soort") == "goed", "page: a fix that worked: its sentence in the success style")
+wacht(lambda: not page.bezig and not page.fixes, 5)
+echt()
 
 # A fix that belongs to another page opens it here: Apps > Repair opens My apps > that app > Advanced options.
 import bugos_settings_apps as sa  # noqa: E402
@@ -575,6 +688,29 @@ with contextlib.redirect_stdout(_buf):
     bh.main(["--tekst"])
 klopt("BugOS help report" in _buf.getvalue() and "Sound: Muted" in _buf.getvalue(),
       f"bugos-help --tekst: the results as text ({_buf.getvalue().splitlines()[:1]})")
+
+# The website names Troubleshoot, not the old "Something is not working" app.
+for _pagina in ("index.html", "nl.html"):
+    _html = (ROOT / "website" / _pagina).read_text(encoding="utf-8")
+    klopt("Something is not working" not in _html and "Er werkt iets niet" not in _html
+          and ("Troubleshoot" in _html or "Probleemoplossing" in _html),
+          f"website/{_pagina}: names Troubleshoot, not the removed help app")
+
+# ====================================================================================================== polkit ===
+# Every pkexec call in Troubleshoot has its own polkit action at that exact program path (and first argument).
+# pkexec looks the action up at the resolved path, so never at a link such as /usr/bin/cancel or /usr/bin/cupsenable.
+import xml.etree.ElementTree as ET  # noqa: E402
+
+_acties = {}
+for _pol in (ROOT / "system_files/usr/share/polkit-1/actions").glob("org.bugos.*.policy"):
+    for _a in ET.parse(_pol).getroot().iter("action"):
+        _ann = {x.get("key").rsplit(".", 1)[-1]: x.text for x in _a.iter("annotate")}
+        _acties[_a.get("id")] = (_ann.get("path"), _ann.get("argv1"))
+for _id, _argv1 in (("org.bugos.printers.clear-queue", "printer-clear"), ("org.bugos.printers.resume", "printer-resume"),
+                    ("org.bugos.troubleshoot.waitonline", "waitonline-off"), ("org.bugos.troubleshoot.journal", "journal")):
+    klopt(_acties.get(_id) == (ts.ROOT_HELPER, _argv1), f"polkit: {_id} is {ts.ROOT_HELPER} {_argv1} ({_acties.get(_id)})")
+_links = sorted(p for p, _ in _acties.values() if p in ("/usr/bin/cancel", "/usr/bin/cupsenable", "/usr/sbin/lpadmin"))
+klopt(not _links, f"polkit: no action on a program path that is a link in the image ({_links or 'none'})")
 
 print(f"\nFailures: {fouten}")
 sys.exit(1 if fouten else 0)

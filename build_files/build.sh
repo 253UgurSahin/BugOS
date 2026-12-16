@@ -26,6 +26,9 @@ cp -av --remove-destination /ctx/system_files/. /
 # vergeten (bugos-android-root bleef 0644). pkexec vroeg dan wel je wachtwoord, maar kon het hulpje daarna niet
 # starten, en 'Android klaarzetten' leek op een fout wachtwoord. tools/test_image.sh controleert dit.
 chmod 0755 /usr/bin/bugos-* /usr/libexec/bugos-*
+# systemd-sleep runs only executable hooks: a 0644 hook is skipped without a word (no sleep history, no journal line).
+# tools/test_os_system.sh checks that every executable file in system_files is covered by a line here.
+chmod 0755 /usr/lib/systemd/system-sleep/bugos-*
 # De Python-onderdelen van BugOS vooraf vertalen: /usr is straks alleen-lezen, dus anders doet elke app dat bij
 # elke start opnieuw. Met een controlegetal (checked-hash): ostree zet de tijden van bestanden gelijk, en een
 # veranderd bestand (usr-overlay bij het zoeken naar een fout) wordt dan toch opnieuw gelezen (U313, U319).

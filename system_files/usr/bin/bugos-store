@@ -4841,7 +4841,7 @@ class Winkel(Venster):
         self.show_queue()
         self.write_request_states()
 
-    def klaar_reinstall(self, item: QueueItem, code: int, uit: str) -> None:
+    def reinstall_done(self, item: QueueItem, code: int, uit: str) -> None:
         """flatpak is done repairing an app: say how it went."""
         naam = item.name
         if code == 0:
@@ -5279,7 +5279,7 @@ class Winkel(Venster):
             return
         self.klus = ""
         if item is not None and item.kind == "reinstall":
-            self.klaar_reinstall(item, code, uit)
+            self.reinstall_done(item, code, uit)
             if item.state == "failed" and getattr(self, "sluit_na", False):
                 self.sluit_na = False   # failed: stay open, so you see the message
             self.queue_changed(rebuild=True)

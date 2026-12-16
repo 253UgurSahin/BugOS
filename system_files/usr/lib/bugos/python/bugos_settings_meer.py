@@ -175,7 +175,7 @@ class OpstartenPagina(Blad):
 # the system, no explanations. What BugOS connects to is one click away (Privacy details). The Permissions card (camera,
 # location, apps in the background) comes with App permissions.
 
-def _staat_chip(tekst: str, goed: bool | None) -> Chip:
+def _state_chip(tekst: str, goed: bool | None) -> Chip:
     """A state on the right of a row: green when it protects, grey otherwise."""
     chip = Chip(tekst, "goed" if goed else "grijs")
     chip.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
@@ -201,7 +201,7 @@ class PrivacyPagina(Blad):
         g.voeg(Rij("grafiek", t("Diagnosegegevens", "Diagnostic data"),
                    t("Crash- en hulprapporten blijven op deze computer",
                      "Crash and help reports stay on this computer"),
-                   _staat_chip(t("Niet verstuurd", "Not sent"), True)))
+                   _state_chip(t("Niet verstuurd", "Not sent"), True)))
         self.verbindingen_rij = Rij("wereld", t("Verbindingen", "Connections"),
                                     t("Waarmee deze computer verbinding maakt, en wanneer",
                                       "What this computer connects to, and when"), klikbaar=True)
@@ -239,7 +239,7 @@ class PrivacyPagina(Blad):
         # Network: NetworkManager's connectivity check (hidden when it has none).
         self.net_kaart = self.kaart(t("Netwerk", "Network"))
         self.net_kop = self.lay.itemAt(self.lay.indexOf(self.net_kaart) - 1).widget()
-        self.check = schuifje(True, self.zet_check)
+        self.check = schuifje(True, self.toggle_connectivity_check)
         self.check.setEnabled(False)
         self.check_rij = Rij("wifi", t("Connectiviteitscontrole", "Connectivity checks"),
                              t("Herkent inlogpagina's van wifi-netwerken", "Detects Wi-Fi sign-in pages"), self.check)
@@ -254,10 +254,10 @@ class PrivacyPagina(Blad):
         self.fw_kaart.voeg(self.fw_rij)
         self.fw.setEnabled(False)   # tot we weten hoe hij staat
         self.fw_rij.hide()
-        self.updates_rij = Rij("verversen", t("Updates", "Updates"), "", _staat_chip("…", None))
-        self.secure_rij = Rij("aan", t("Beveiligd opstarten", "Secure Boot"), "", _staat_chip("…", None))
+        self.updates_rij = Rij("verversen", t("Updates", "Updates"), "", _state_chip("…", None))
+        self.secure_rij = Rij("aan", t("Beveiligd opstarten", "Secure Boot"), "", _state_chip("…", None))
         self.versleuteld_rij = Rij("opslag", t("Apparaatversleuteling", "Device encryption"), "",
-                                   _staat_chip("…", None))
+                                   _state_chip("…", None))
         for rij in (self.updates_rij, self.secure_rij, self.versleuteld_rij):
             self.fw_kaart.voeg(rij)
 
@@ -267,7 +267,7 @@ class PrivacyPagina(Blad):
                                               bi.device_encryption), self.toon)
 
     @staticmethod
-    def _zet_chip(rij: Rij, tekst: str, goed: bool | None) -> None:
+    def _set_chip(rij: Rij, tekst: str, goed: bool | None) -> None:
         oud = rij.findChild(Chip)
         if oud is not None:
             oud.setText(tekst)
@@ -294,13 +294,13 @@ class PrivacyPagina(Blad):
                                    t("Uit · andere apparaten op het netwerk kunnen deze computer bereiken",
                                      "Off · other devices on the network can reach this computer"))
         self.updates_rij.setVisible(signed in ("signed", "unverified"))
-        self._zet_chip(self.updates_rij, t("Ondertekend door BugOS", "Signed by BugOS") if signed == "signed" else
+        self._set_chip(self.updates_rij, t("Ondertekend door BugOS", "Signed by BugOS") if signed == "signed" else
                        t("Niet geverifieerd", "Not verified"), signed == "signed")
         self.secure_rij.setVisible(secure != "unknown")
-        self._zet_chip(self.secure_rij, {"on": t("Aan", "On"), "off": t("Uit", "Off")}.get(
+        self._set_chip(self.secure_rij, {"on": t("Aan", "On"), "off": t("Uit", "Off")}.get(
             secure, t("Niet ondersteund", "Not supported")), secure == "on")
         self.versleuteld_rij.setVisible(versleuteld != "unknown")
-        self._zet_chip(self.versleuteld_rij, t("Aan", "On") if versleuteld == "on" else t("Uit", "Off"),
+        self._set_chip(self.versleuteld_rij, t("Aan", "On") if versleuteld == "on" else t("Uit", "Off"),
                        versleuteld == "on")
         self.versleuteld_rij.zet_uitleg("" if versleuteld == "on" else
                                         t("Gekozen tijdens de installatie", "Chosen during installation"))
@@ -318,7 +318,7 @@ class PrivacyPagina(Blad):
         op_achtergrond(self, werk, lambda ok: self.melding.toon(
             tekst if ok else t("Dat lukte niet helemaal.", "That did not fully work."), "goed" if ok else "fout"))
 
-    def zet_check(self, aan: bool) -> None:
+    def toggle_connectivity_check(self, aan: bool) -> None:
         self.check.setEnabled(False)
 
         def klaar(ok) -> None:
@@ -360,6 +360,8 @@ def connection_text(sleutel: str) -> tuple[str, str]:
         "apps": (t("Apps en de Winkel", "Apps and the Store"),
                  t("Dagelijks voor app-updates, en als je de Winkel opent",
                    "Daily for app updates, and when you open the Store")),
+        "firmware": (t("Firmware-updates", "Firmware updates"),
+                     t("Als je Stuurprogramma's opent in de Winkel", "When you open Drivers in the Store")),
         "time": (t("Tijd", "Time"),
                  t("Als de tijd automatisch wordt ingesteld", "While the time is set automatically")),
         "connectivity": (t("Connectiviteitscontrole", "Connectivity checks"),
@@ -394,7 +396,7 @@ def connection_text(sleutel: str) -> tuple[str, str]:
     return teksten.get(sleutel, ("", ""))
 
 
-CONNECTION_ICONS = {"updates": "verversen", "apps": "apps", "time": "klok", "connectivity": "wifi",
+CONNECTION_ICONS = {"updates": "verversen", "apps": "apps", "firmware": "videokaart", "time": "klok", "connectivity": "wifi",
                     "location": "punaise", "direct-apps": "download", "android": "telefoon", "developer": "code",
                     "cloud-backup": "wolk", "microsoft-365": "document", "radio": "radio", "fsr4": "videokaart",
                     "dlss": "videokaart", "mods": "spel", "firefox": "wereld"}

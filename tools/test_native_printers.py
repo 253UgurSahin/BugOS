@@ -826,7 +826,7 @@ klopt([r.titel.text() for r in pp.scanner_rijen] == ["Geen scanners gevonden"] a
 bi.scanners = lambda: None
 pp.ververs()
 wacht()
-klopt(pp.scanner_kaart.isHidden() and pp._kaart_kop(pp.scanner_kaart).isHidden(),
+klopt(pp.scanner_kaart.isHidden() and pp._card_heading(pp.scanner_kaart).isHidden(),
       "Scanners card: no SANE on this computer -> no card and no heading")
 bi.scanners = _echt_scanners
 _oud_sp = bi.scanprogramma

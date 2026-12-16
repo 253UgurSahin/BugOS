@@ -6,8 +6,10 @@
      bestand toont pkexec de hele opdrachtregel in het venster. auth_admin, geen _keep: Instellingen vraagt één keer per
      handeling, en anders mag elk programma van die gebruiker vijf minuten lang lpadmin als root draaien (review R3).
      /usr/bin: in Fedora is /usr/sbin een link naar bin, en pkexec zoekt de actie bij het echte pad.
-     Troubleshoot > Printer: "Clear print queue" cancels other users' jobs (pkexec /usr/bin/cancel -a <printer>) and
-     resumes a stopped printer (pkexec /usr/bin/cupsenable <printer>); _keep, so clearing and resuming ask once. -->
+     Troubleshoot > Printer: "Clear print queue" cancels other users' jobs and resumes a queue that stopped, "Resume"
+     resumes paused queues, each in one call of /usr/libexec/bugos-troubleshoot-root (exec.argv1), which checks the
+     printer names. Not pkexec /usr/bin/cancel or /usr/bin/cupsenable: those are links (to cancel.cups and
+     cupsaccept), and a policy on a link never matches. -->
 <policyconfig>
   <vendor>BugOS</vendor>
   <action id="org.bugos.printers">
@@ -34,7 +36,7 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/lpinfo</annotate>
   </action>
-  <action id="org.bugos.printers.wachtrij">
+  <action id="org.bugos.printers.clear-queue">
     <description>Clear a print queue</description>
     <description xml:lang="nl">Een afdrukwachtrij wissen</description>
     <message>Enter an administrator's password to clear the print queue</message>
@@ -42,11 +44,12 @@
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>
-      <allow_active>auth_admin_keep</allow_active>
+      <allow_active>auth_admin</allow_active>
     </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/cancel</annotate>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-troubleshoot-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">printer-clear</annotate>
   </action>
-  <action id="org.bugos.printers.hervatten">
+  <action id="org.bugos.printers.resume">
     <description>Resume a printer</description>
     <description xml:lang="nl">Een printer hervatten</description>
     <message>Enter an administrator's password to resume the printer</message>
@@ -54,8 +57,9 @@
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>
-      <allow_active>auth_admin_keep</allow_active>
+      <allow_active>auth_admin</allow_active>
     </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/cupsenable</annotate>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-troubleshoot-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">printer-resume</annotate>
   </action>
 </policyconfig>

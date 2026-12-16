@@ -4,6 +4,7 @@
   "connections": [
     {"id": "updates", "hosts": ["ghcr.io"], "page": "updates", "group": "bugos"},
     {"id": "apps", "hosts": ["dl.flathub.org", "flathub.org"], "page": "updates", "group": "bugos"},
+    {"id": "firmware", "hosts": ["cdn.fwupd.org"], "to": "LVFS", "page": "", "group": "bugos"},
     {"id": "time", "hosts": ["2.fedora.pool.ntp.org"], "page": "tijd", "group": "bugos"},
     {"id": "connectivity", "hosts": ["fedoraproject.org"], "page": "privacy", "group": "bugos"},
     {"id": "location", "hosts": ["api.beacondb.net"], "page": "", "group": "bugos"},

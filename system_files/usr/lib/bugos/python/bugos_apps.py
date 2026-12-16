@@ -196,11 +196,17 @@ def app_data(app_id: str) -> Path:
     return Path.home() / ".var" / "app" / app_id
 
 
+def flatpak_c(*args: str, timeout: int = 20) -> tuple[int, str]:
+    """flatpak in English (LC_ALL=C, which also overrides LANGUAGE): we read what it says, and in a Dutch session
+    'is not running' reads 'draait niet'."""
+    return draai("env", "LC_ALL=C", "flatpak", *args, timeout=timeout)
+
+
 def flatpak_install_info(app_id: str) -> dict | None:
     """{'installation': 'system' or 'user', 'origin': remote} of an installed Flatpak app, or None."""
     if not APP_ID.match(app_id or "") or not bestaat("flatpak"):
         return None
-    code, uit = draai("flatpak", "list", "--app", "--columns=application,installation,origin", timeout=20)
+    code, uit = flatpak_c("list", "--app", "--columns=application,installation,origin", timeout=20)
     if code != 0:
         return None
     for regel in uit.splitlines():
@@ -270,7 +276,7 @@ def terminate(app: dict) -> str:
         app_id = app.get("id", "")
         if not APP_ID.match(app_id) or not bestaat("flatpak"):
             return "failed"
-        code, uit = draai("flatpak", "kill", app_id, timeout=20)
+        code, uit = flatpak_c("kill", app_id, timeout=20)
         if code == 0:
             log(f"terminated {app_id}")
             return "stopped"
@@ -314,7 +320,7 @@ def reset(app_id: str) -> bool:
     if not APP_ID.match(app_id or ""):
         return False
     if bestaat("flatpak"):
-        draai("flatpak", "kill", app_id, timeout=20)   # not running: flatpak says so, and that is fine
+        flatpak_c("kill", app_id, timeout=20)   # not running: flatpak says so, and that is fine
     data = app_data(app_id)
     if not data.exists():
         log(f"reset {app_id}: no data")
