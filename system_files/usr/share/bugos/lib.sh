@@ -188,10 +188,11 @@ record_update_check() {
     return 0
 }
 
-# bugos_online [check]: is the computer online? NetworkManager's connectivity 'full' is online; 'none', 'limited' and
-# 'portal' are not. 'unknown' (its connectivity check is off in Settings > Privacy and security, or cannot reach its
+# bugos_online check|passive: is the computer online? NetworkManager's connectivity 'full' is online; 'none',
+# 'limited' and 'portal' are not. 'unknown' (its connectivity check is off in Settings > Privacy and security, or cannot reach its
 # server) counts as online when there is a default route, so turning the check off never stops update checks.
-# 'check': let NetworkManager look again now. The same rule as bugos_config_meer.online_from in Python.
+# 'check': let NetworkManager look again now; 'passive': its last answer. The same rule as
+# bugos_config_meer.online_from in Python.
 bugos_online() {
     local state
     command -v nmcli >/dev/null 2>&1 || return 1

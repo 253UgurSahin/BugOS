@@ -33,7 +33,7 @@ BRON="docker://${REF##*docker://}"
 # Even wachten op internet: net na het inloggen is de wifi vaak nog niet verbonden (U178). Online is NetworkManager's
 # 'full', or 'unknown' with a default route (its connectivity check is off: lib.sh bugos_online).
 for _ in $(seq 24); do
-    bugos_online && break
+    bugos_online passive && break
     command -v nmcli >/dev/null 2>&1 || break
     sleep 5
 done
@@ -44,7 +44,7 @@ done
 # is new come along, so Settings can show "What's in the update" without asking again.
 FORMAAT=$'{{.Digest}} {{index .Labels "org.opencontainers.image.version"}}\n{{index .Labels "org.bugos.changes"}}'
 if ! ANTWOORD="$(timeout 180 skopeo inspect --no-tags --format "$FORMAAT" "$BRON" 2>/dev/null)"; then
-    bugos_online && exit 0
+    bugos_online passive && exit 0
     exit 75
 fi
 read -r NIEUW VERSIE <<<"$ANTWOORD"
