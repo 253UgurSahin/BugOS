@@ -35,6 +35,12 @@ def reason_text(reason: str) -> str:
     }.get(reason, t("Consolemodus is niet beschikbaar op deze pc.", "Console mode isn't available on this PC."))
 
 
+def switch_failed_text(why: str = "") -> str:
+    """'Couldn't switch to Console mode.', with the backend's one line when it said why (exit 3)."""
+    text = t("Kan niet overschakelen naar Consolemodus.", "Couldn't switch to Console mode.")
+    return f"{text} {why}" if why else text
+
+
 def beta_chip() -> Chip:
     return Chip(t("Bèta", "Beta"), "accent")
 
@@ -269,8 +275,8 @@ class ConsoleModePage(Blad):
             return   # this session ends now
         self.set_busy(False)
         if not ok:
-            self.melding.toon(t("Kan niet overschakelen naar Consolemodus.", "Couldn't switch to Console mode."),
-                              "fout")
+            self.melding.toon(switch_failed_text(result[1] if result else ""), "fout")
+            op_achtergrond(self, bc.read_state, self.show_state)   # the backend may know why: show that state
         else:
             self.melding.hide()
 
@@ -296,10 +302,9 @@ def switch_entry(argv: list[str]) -> int:
     if not confirm_switch(None):
         bc.log("Start menu: switch cancelled")
         return 0
-    ok, _err = bc.switch()
+    ok, why = bc.switch()
     if not ok:
-        notice_dialog(None, t("Consolemodus", "Console mode"),
-                      t("Kan niet overschakelen naar Consolemodus.", "Couldn't switch to Console mode.")).exec()
+        notice_dialog(None, t("Consolemodus", "Console mode"), switch_failed_text(why)).exec()
         return 1
     del app   # (kept alive until the dialogs are done)
     return 0

@@ -1,14 +1,14 @@
 # BugOS Console mode (beta): Steam full screen in gamescope, for controllers and TVs (docs/GAME_MODE.md).
 # The "zz-" prefix sorts this file after every other session, so SDDM never picks it for someone who signs in for the
-# first time (tools/test_sddm_thema.py). It is never a default: only Settings > Gaming ("Switch now", "Start in Console
-# mode"), the Start menu entry, or choosing it on the sign-in screen starts it.
+# first time (tools/test_sddm_thema.py). It is never a default: only Settings > Apps and gaming > Console mode
+# ("Switch now", "Start in Console mode"), the Start menu entry, or choosing it on the sign-in screen starts it.
 # bugos-console session records the start, falls back to the desktop after two failed starts, and cleans up after.
 [Desktop Entry]
 Type=Application
 Name=BugOS Console mode
-Name[nl]=BugOS Console-modus
+Name[nl]=BugOS Consolemodus
 Comment=Steam full screen, for controllers and TVs
-Comment[nl]=Steam op volledig scherm, voor controllers en tv's
+Comment[nl]=Steam op het hele scherm, voor controllers en tv's
 Exec=/usr/libexec/bugos-console session
 TryExec=/usr/bin/gamescope
 DesktopNames=gamescope

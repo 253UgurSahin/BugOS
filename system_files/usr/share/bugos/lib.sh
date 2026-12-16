@@ -6,7 +6,9 @@ bugos_taal() {
     local lang="${LC_ALL:-${LC_MESSAGES:-${LANG:-en}}}" eerste
     # De taal die je in KDE kiest staat in LANGUAGE (bijv. "nl:en_US"): die gaat voor, net als bij
     # alle andere programma's. Behalve bij taal C: dan wil iemand bewust Engels.
-    eerste="${LANGUAGE#:}"
+    # ${LANGUAGE:-}: callers with set -u (bugos-console) must not stop when LANGUAGE is unset.
+    eerste="${LANGUAGE:-}"
+    eerste="${eerste#:}"
     eerste="${eerste%%:*}"
     case "$lang" in
     C | C.* | POSIX) ;;

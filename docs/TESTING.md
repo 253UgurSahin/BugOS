@@ -356,6 +356,23 @@ the card, the driver from `cat /sys/module/nvidia/version` and whether it is a d
 - [ ] Task Manager lists the recorder under background as "Captures" and protects it from End task (Settings >
       Captures turns it off)
 
+**Console mode (beta)** (the owner's PC: RX 9070 XT, 5120x2160 HDR OLED; Steam from Flathub; the SDDM login screen)
+- [ ] Settings > Apps and gaming > **Console mode** shows the card, DP-1 with its mode, HDR off and Start in Console
+      mode off. **Switch now** > **Switch**: the desktop signs out and Steam's controller UI starts full screen
+- [ ] Steam > Power > **Switch to Desktop** comes back to the desktop. Do 20 round trips (Settings, the Start menu entry
+      **Console mode**, Steam): never a loop, never a black screen, `journalctl -t bugos-console` has a line for each step
+- [ ] HDR on, play an HDR game in Console mode, switch back: the desktop's colours are right (no washed-out or dark
+      picture). If not, `journalctl -t bugos-console` shows which display properties were reset
+- [ ] Steam > Power > **Sleep** in Console mode, wake the PC: Steam comes back; Restart and Shut down from Steam work
+- [ ] Make Console mode fail twice: from a TTY run `flatpak kill com.valvesoftware.Steam` within 20 seconds of each
+      start. The next sign-in is the desktop with "Console mode couldn't start" and **Details**
+- [ ] Ctrl+Alt+F3 gives a text console while Console mode runs; Ctrl+Alt+F1 (or F2) goes back
+- [ ] **Start in Console mode** on (password asked), restart: the PC signs in to Console mode; off again: the desktop
+- [ ] While Console mode runs, `bugos-updates nu` from a TTY says "Console mode is on. Update from the desktop." and
+      no automatic update starts (`systemctl status rpm-ostreed-automatic` waits)
+- [ ] An Nvidia PC (beta): the page says "May stutter on Nvidia"; write down whether Console mode starts and how smooth
+      it is
+
 **Gaming mouse and device batteries** (a mouse that `ratbagctl list` shows, and a wireless headset or controller)
 - [ ] Settings > Devices > **Mouse and touchpad**: the mouse's card has DPI, Polling rate and (with more than one
       profile) Profile; Buttons and DPI stages open their dialogs. Change DPI: the mouse changes within a second, and

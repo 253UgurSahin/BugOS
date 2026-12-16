@@ -290,6 +290,33 @@ klopt 'systemd-tmpfiles --create --prefix=/var/lib/bugos --prefix=/run/bugos >/d
     "sleep: tmpfiles creates /var/lib/bugos and /run/bugos"
 klopt '/usr/lib/systemd/system-sleep/bugos-sleep-log pre suspend && /usr/lib/systemd/system-sleep/bugos-sleep-log post suspend' \
     "sleep: bugos-sleep-log pre and post exit 0"
+# Console mode (beta, docs/GAME_MODE.md): the session file, the vendored ChimeraOS scripts (MIT, licences kept), the
+# backend and its root helper, the user units, and the Start menu entry. Never the default session: zz- sorts last.
+for f in /usr/libexec/bugos-console /usr/libexec/bugos-console-root /usr/lib/os-session-select /usr/bin/gamescope-session-plus \
+         /usr/bin/steamos-session-select /usr/share/gamescope-session-plus/gamescope-session-plus; do
+    klopt '[ "$(stat -c %a "$f" 2>/dev/null)" = 755 ]' "Console mode: $f is executable (0755)"
+done
+klopt 'grep -qx "Exec=/usr/libexec/bugos-console session" /usr/share/wayland-sessions/zz-bugos-console.desktop && grep -qx "TryExec=/usr/bin/gamescope" /usr/share/wayland-sessions/zz-bugos-console.desktop && [ -x /usr/bin/gamescope ]' \
+    "Console mode: zz-bugos-console.desktop starts bugos-console session, and gamescope is installed"
+klopt '[ "$(ls /usr/share/wayland-sessions/*.desktop | LC_ALL=C sort | tail -1)" = /usr/share/wayland-sessions/zz-bugos-console.desktop ]' \
+    "Console mode: the session sorts last (new users never land in it)"
+klopt '[ -f /usr/share/gamescope-session-plus/sessions.d/bugos-steam ] && [ -s /usr/share/gamescope-session-plus/LICENSE.gamescope-session ] && [ -s /usr/share/gamescope-session-plus/LICENSE.gamescope-session-steam ] && [ -s /usr/share/gamescope-session-plus/UPSTREAM ]' \
+    "Console mode: the bugos-steam session config, both ChimeraOS licences and UPSTREAM"
+for u in bugos-console-bridge.path bugos-console-bridge.service bugos-console-desktop.service bugos-console-login.service \
+         bugos-console-switch@.service gamescope-session-plus@.service; do
+    klopt '[ -f "/usr/lib/systemd/user/$u" ]' "Console mode: user unit $u"
+done
+for u in bugos-console-login.service bugos-console-desktop.service; do
+    klopt '[ "$(systemctl --global is-enabled "$u" 2>/dev/null)" = enabled ]' "Console mode: $u is enabled for every user"
+done
+klopt 'grep -q "<action id=\"org.bugos.console.session\">" /usr/share/polkit-1/actions/org.bugos.console.policy && grep -q "<action id=\"org.bugos.console.autostart\">" /usr/share/polkit-1/actions/org.bugos.console.policy' \
+    "Console mode: polkit actions org.bugos.console.session and org.bugos.console.autostart"
+klopt '[ -f /usr/share/bugos/console/drm-reset.py ] && [ -f /usr/share/bugos/console/shim/steamos-session-select ] && [ -f /usr/share/bugos/console/shim/dbus-send ]' \
+    "Console mode: the display reset and the two Flatpak shims"
+klopt 'HOME=/tmp /usr/libexec/bugos-console status --json | jq -e "(.available | type) == \"boolean\" and (.autostart | type) == \"boolean\" and (.reason | type) == \"string\"" >/dev/null' \
+    "Console mode: bugos-console status --json is JSON with available, reason and autostart"
+klopt 'desktop-file-validate /usr/share/applications/bugos-console-mode.desktop && grep -qx "TryExec=/usr/libexec/bugos-console" /usr/share/applications/bugos-console-mode.desktop' \
+    "Console mode: bugos-console-mode.desktop (Start menu) is valid and needs the backend"
 # Troubleshoot and app Advanced options: the root helper and the polkit actions it is started through.
 klopt '[ -x /usr/libexec/bugos-troubleshoot-root ]' "Troubleshoot: /usr/libexec/bugos-troubleshoot-root is executable"
 klopt '/usr/libexec/bugos-troubleshoot-root >/dev/null 2>&1; [ $? -eq 2 ] && python3 -I -c "import sys; sys.path.insert(0, \"/usr/lib/bugos/python\"); import bugos_network_mounts as n; n.network_mounts()"' \

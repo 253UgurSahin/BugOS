@@ -177,7 +177,7 @@ nu)
     # Never while someone is in Console mode (Steam full screen): no desktop to see progress or problems on, and
     # downloads wait then anyway (bugos-game-mode-wait). Code 7. BUGOS_CONSOLE_TOOL: tests only (pkexec clears it).
     if "${BUGOS_CONSOLE_TOOL:-/usr/libexec/bugos-console}" active 2>/dev/null; then
-        t "Console-modus staat aan. Update vanaf het bureaublad." "Console mode is on. Update from the desktop."
+        t "Consolemodus staat aan. Update vanaf het bureaublad." "Console mode is on. Update from the desktop."
         exit 7
     fi
     als_beheerder "$@"

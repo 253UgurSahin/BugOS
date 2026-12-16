@@ -16,7 +16,7 @@
   <vendor>BugOS</vendor>
   <action id="org.bugos.console.session">
     <description>Switch between the desktop and Console mode</description>
-    <description xml:lang="nl">Wisselen tussen het bureaublad en Console-modus</description>
+    <description xml:lang="nl">Wisselen tussen het bureaublad en Consolemodus</description>
     <message>Switching sessions requires authentication</message>
     <message xml:lang="nl">Voor het wisselen van sessie is je wachtwoord nodig</message>
     <defaults>
@@ -29,7 +29,7 @@
   </action>
   <action id="org.bugos.console.autostart">
     <description>Start the computer in Console mode</description>
-    <description xml:lang="nl">De computer in Console-modus starten</description>
+    <description xml:lang="nl">De computer in Consolemodus starten</description>
     <message>Enter your password to change how this computer starts</message>
     <message xml:lang="nl">Typ je wachtwoord om te veranderen hoe deze computer start</message>
     <defaults>

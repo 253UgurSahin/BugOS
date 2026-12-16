@@ -143,9 +143,9 @@ unavailable_reason() {
 
 reason_text() {
     case "$1" in
-    no-steam) t "Installeer Steam om Console-modus te gebruiken." "Install Steam to use Console mode." ;;
+    no-steam) t "Installeer Steam om Consolemodus te gebruiken." "Install Steam to use Console mode." ;;
     login-screen) t "Niet beschikbaar met dit inlogscherm." "Not available with this login screen." ;;
-    no-gamescope) t "Console-modus is niet geïnstalleerd." "Console mode is not installed." ;;
+    no-gamescope) t "Consolemodus is niet geïnstalleerd." "Console mode is not installed." ;;
     signout) t "Een app hield het afmelden tegen." "An app stopped the sign-out." ;;
     *) t "Steam stopte direct na het starten." "Steam closed right after it started." ;;
     esac
@@ -263,9 +263,9 @@ cmd_status() {
     if [ -n "$reason" ]; then
         reason_text "$reason"
     elif [ "$active" = true ]; then
-        t "Console-modus staat aan." "Console mode is on."
+        t "Consolemodus staat aan." "Console mode is on."
     else
-        t "Console-modus is beschikbaar." "Console mode is available."
+        t "Consolemodus is beschikbaar." "Console mode is available."
     fi
     [ "$gpu" = nvidia ] && t "Kan haperen op Nvidia." "May stutter on Nvidia."
     return 0
@@ -359,7 +359,7 @@ cmd_do_switch() {
         reason="$(unavailable_reason)"
         if [ -n "$reason" ]; then
             log "switch: Console mode not available ($reason)"
-            notify_problem "$(t "Kon niet naar Console-modus wisselen" "Couldn't switch to Console mode")" "$(reason_text "$reason")"
+            notify_problem "$(t "Kon niet naar Consolemodus wisselen" "Couldn't switch to Console mode")" "$(reason_text "$reason")"
             exit 3
         fi
         in_console && exit 0
@@ -367,7 +367,7 @@ cmd_do_switch() {
         if ! root_helper session console; then
             log "switch: could not write the one-shot sign-in; staying on the desktop"
             rm -f "$RUN/switching"
-            notify_problem "$(t "Kon niet naar Console-modus wisselen" "Couldn't switch to Console mode")" \
+            notify_problem "$(t "Kon niet naar Consolemodus wisselen" "Couldn't switch to Console mode")" \
                 "$(t "Je blijft op het bureaublad." "You stay on the desktop.")"
             exit 1
         fi
@@ -413,7 +413,7 @@ end_desktop() {
     log "switch: the desktop did not sign out within ${SIGNOUT_WAIT}s (an app stopped it); switch cancelled"
     root_helper session clear || log "switch: could not clear the one-shot"
     rm -f "$RUN/switching"
-    notify_problem "$(t "Kon niet naar Console-modus wisselen" "Couldn't switch to Console mode")" "$(reason_text signout)"
+    notify_problem "$(t "Kon niet naar Consolemodus wisselen" "Couldn't switch to Console mode")" "$(reason_text signout)"
     exit 1
 }
 
@@ -648,7 +648,7 @@ cmd_desktop_ready() {
     local reason title body choice
     reason="$(head -c 32 "$STATE/notice" | tr -cd 'a-z0-9-')"
     rm -f "$STATE/notice"
-    title="$(t "Console-modus kon niet starten" "Console mode couldn't start")"
+    title="$(t "Consolemodus kon niet starten" "Console mode couldn't start")"
     body="$(reason_text "$reason")"
     log "desktop: telling $ME that Console mode could not start ($reason)"
     choice="$(notify-send --app-name=BugOS --icon=input-gaming --hint=string:desktop-entry:bugos-settings \

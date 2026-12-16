@@ -8,7 +8,8 @@ Console mode is a separate session: Steam's controller UI (-gamepadui) in gamesc
 (ChimeraOS, vendored in the image). This module never switches sessions itself; it only talks to the backend, and only
 through these three commands:
 
-    /usr/libexec/bugos-console switch console     end this session and sign in to Console mode (exit 0: on its way)
+    /usr/libexec/bugos-console switch console     end this session and sign in to Console mode (exit 0: on its way;
+                                                  exit 3: not available here, with one line saying why on stdout)
     /usr/libexec/bugos-console status --json      one JSON object; read here: "autostart" (bool), and optionally
                                                   "available" (bool) with "reason" (str) when the backend refuses
     /usr/libexec/bugos-console autostart on|off   start the PC in Console mode, or not (polkit asks for a password)
@@ -59,6 +60,7 @@ ENV_NAME = "10-gamescope-session.conf"
 STORE_STEAM = f"appstream://{STEAM_ID}"
 KSCREEN_TIME = 25            # seconds, as bugos_config_scherm.KSCREEN_TIJD
 SWITCH_TIME = 120            # seconds the backend gets to end this session cleanly
+UNAVAILABLE_EXIT = 3         # bugos-console: Console mode is not available here (the reason is on stdout)
 MAX_LAYOUTS = 4              # xkb has four groups
 
 # Reasons the page shows one line instead of its rows (see bugos_settings_console.reason_text).
@@ -396,6 +398,15 @@ def backend_status(run=None) -> dict:
     return read_status(out)
 
 
+# The backend's reason words ('bugos-console status --json'): the same hidden states as the page's own checks.
+BACKEND_REASONS = {"no-steam": NO_STEAM, "login-screen": LOGIN_SCREEN, "no-gamescope": NO_BACKEND}
+
+
+def backend_reason(word) -> str:
+    """The page's reason for the backend's 'reason' word; UNSUPPORTED for anything else."""
+    return BACKEND_REASONS.get(word, UNSUPPORTED) if isinstance(word, str) else UNSUPPORTED
+
+
 def passwordless(run=None, user: str | None = None) -> bool:
     """Does this account sign in without a password already (Settings > Sign-in options, bugos-login)?"""
     if _c.VOORBEELD:
@@ -449,7 +460,7 @@ def read_state(run=None) -> State:
         return state
     status = backend_status(run)
     if status.get("available") is False:
-        state.reason = UNSUPPORTED
+        state.reason = backend_reason(status.get("reason"))
         log(f"backend says not available: {status.get('reason', '')}")
         return state
     state.autostart = status.get("autostart") is True or status.get("autostart") == "on"
@@ -481,11 +492,16 @@ def switch(run=None) -> tuple[bool, str]:
         return True, ""
     prepare(run=run)
     log("switch to Console mode requested")
-    code, _out, err = (run or RUN)(BACKEND, "switch", "console", timeout=SWITCH_TIME)
+    code, out, err = (run or RUN)(BACKEND, "switch", "console", timeout=SWITCH_TIME)
     if code != 0:
-        log(f"switch console failed ({code}): {err.strip()[:300]}", warning=True)
-        return False, err.strip()
+        log(f"switch console failed ({code}): {(err or out).strip()[:300]}", warning=True)
+        # Exit 3: not available here; the backend prints one translated line saying why.
+        return False, first_line(out) if code == UNAVAILABLE_EXIT else ""
     return True, ""
+
+
+def first_line(text: str) -> str:
+    return next((x.strip() for x in (text or "").splitlines() if x.strip()), "")[:200]
 
 
 def set_autostart(on: bool, run=None) -> bool:

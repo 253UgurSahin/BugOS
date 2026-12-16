@@ -173,6 +173,10 @@ jobs:
         run: bash tools/test_game_mode.sh
       - name: Test gaming extras (bugos-scope flags, the game mode helper on its own D-Bus, Steam Big Picture entry)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_gaming.py
+      - name: Test Console mode (switching, one-shot sign-in, Flatpak Steam bridge, fallback, update pause; fake programs)
+        run: bash tools/test_console_mode.sh
+      - name: Test Console mode in Settings (sub-page, hidden states, confirm dialog, gamescope environment file)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_console_settings.py
       - name: Lichte stand testen (uit zet je eigen instellingen terug; met nep-programma's)
         run: bash tools/test_light_mode.sh
       - name: Licht/donker testen (snel zichtbaar, laatste keuze wint; met nep-programma's)

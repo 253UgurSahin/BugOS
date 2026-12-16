@@ -223,7 +223,8 @@ BACKEND.write_text(f"""#!/bin/bash
 echo "$*" >> {CALLS}
 case "$1 $2" in
 "status --json") cat {TMP}/status.json 2>/dev/null || echo '{{"autostart": false}}' ;;
-"switch console") [ -f {TMP}/fail ] && {{ echo "graphical-session.target did not stop" >&2; exit 3; }}; exit 0 ;;
+"switch console") [ -f {TMP}/fail ] && {{ echo "Not available with this login screen."; exit 3; }}
+                  [ -f {TMP}/fail1 ] && {{ echo "graphical-session.target did not stop" >&2; exit 1; }}; exit 0 ;;
 "autostart on"|"autostart off") [ -f {TMP}/fail ] && exit 126; exit 0 ;;
 *) echo "unknown: $*" >&2; exit 2 ;;
 esac
@@ -287,6 +288,11 @@ with Real():
     check(state.autostart and state.passwordless, "state: autostart from status --json, passwordless from bugos-login")
     (TMP / "status.json").write_text('{"available": false, "reason": "gamescope-session-plus missing"}')
     check(bc.read_state().reason == bc.UNSUPPORTED, "state: the backend can say Console mode is not available here")
+    for word, reason in (("no-steam", bc.NO_STEAM), ("login-screen", bc.LOGIN_SCREEN),
+                         ("no-gamescope", bc.NO_BACKEND)):
+        (TMP / "status.json").write_text(json.dumps({"available": False, "reason": word}))
+        check(bc.read_state().reason == reason,
+              f"state: the backend's reason '{word}' gives the page's own hidden state ({reason})")
     (TMP / "status.json").write_text("not json")
     check(bc.read_state().available and not bc.read_state().autostart, "state: odd status output, no crash")
     (TMP / "status.json").unlink()
@@ -299,8 +305,15 @@ with Real():
     check("switch to Console mode requested" in journal(), "switch: a journal line (tag bugos-console)")
     (TMP / "fail").write_text("")
     ok, err = bc.switch()
-    check(not ok and "did not stop" in err and "switch console failed (3)" in journal(),
-          "switch: a failing backend is reported, with its reason in the journal")
+    check(not ok and err == "Not available with this login screen." and "switch console failed (3)" in journal(),
+          "switch: exit 3 returns the backend's one line (stdout), and a journal line")
+    (TMP / "fail").unlink()
+    (TMP / "fail1").write_text("")
+    ok, err = bc.switch()
+    check(not ok and err == "" and "did not stop" in journal() and "switch console failed (1)" in journal(),
+          "switch: another failure shows no backend text, its stderr goes to the journal")
+    (TMP / "fail1").unlink()
+    (TMP / "fail").write_text("")
     check(not bc.set_autostart(True), "autostart: a refused polkit (exit 126) is a failure")
     (TMP / "fail").unlink()
     CALLS.unlink()
@@ -317,6 +330,67 @@ with Real():
 check({c.split()[0] + " " + c.split()[1] for c in calls()} <= {"switch console", "status --json", "autostart on",
                                                                  "autostart off"},
       "backend: only the three agreed commands were used")
+
+# ============================================================================ the real backend's contract ===
+# The page and the backend agree on the reason words of 'status --json' and on exit 3 (one line on stdout, nothing on
+# stderr, also when LANGUAGE is unset as on a fresh sign-in).
+
+REAL_BACKEND = SYSTEM / "usr" / "libexec" / "bugos-console"
+real_bin = TMP / "real-bin"
+real_bin.mkdir()
+(real_bin / "logger").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+(real_bin / "logger").chmod(0o755)
+(real_bin / "inlogscherm").write_text("#!/bin/sh\necho sddm\n", encoding="utf-8")
+(real_bin / "inlogscherm").chmod(0o755)
+(TMP / "real-run").mkdir(mode=0o700)
+real_env = {k: v for k, v in os.environ.items() if k not in ("LANGUAGE", "LC_ALL", "LC_MESSAGES")}
+real_env.update(LANG="en_US.UTF-8", PATH=f"{real_bin}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+                BUGOS_LIB=str(SYSTEM / "usr" / "share" / "bugos" / "lib.sh"), BUGOS_GAMESCOPE=str(TMP / "no-gamescope"),
+                BUGOS_INLOGSCHERM=str(real_bin / "inlogscherm"), BUGOS_FLATPAK_SYSTEM_DIR=str(TMP / "no-flatpak"),
+                BUGOS_STEAM_RPM=str(TMP / "no-steam"), BUGOS_SYS=str(TMP / "no-sys"),
+                BUGOS_SDDM_CONF_DIR=str(TMP / "no-sddm"), XDG_RUNTIME_DIR=str(TMP / "real-run"),
+                XDG_DATA_HOME=str(TMP / "real-data"), XDG_STATE_HOME=str(TMP / "real-state"),
+                BUGOS_CONSOLE_LOG=str(TMP / "real-journal.log"))
+
+
+def real_backend(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["bash", str(REAL_BACKEND), *args], capture_output=True, text=True, env=real_env,
+                          timeout=30, check=False)
+
+
+source = REAL_BACKEND.read_text(encoding="utf-8")
+words = set(source.split("unavailable_reason() {", 1)[1].split("\n}", 1)[0].split("echo ")[1:])
+words = {w.split()[0] for w in words}
+check(words == set(bc.BACKEND_REASONS), f"contract: every reason word of the backend has a hidden state ({sorted(words)})")
+if shutil.which("jq"):
+    r = real_backend("status", "--json")
+    status = bc.read_status(r.stdout)
+    check(r.returncode == 0 and status.get("available") is False and status.get("reason") == "no-gamescope"
+          and isinstance(status.get("autostart"), bool),
+          f"contract: the real 'status --json' gives available, reason and autostart ({r.stdout.strip()[:120]})")
+else:
+    print("SKIP  contract: jq is not installed, 'status --json' not run")
+r = real_backend("switch", "console")
+check(r.returncode == bc.UNAVAILABLE_EXIT and r.stdout.strip() == "Console mode is not installed." and not r.stderr,
+      f"contract: the real 'switch console' exits 3 with one line on stdout, nothing on stderr "
+      f"(exit {r.returncode}, stderr {r.stderr.strip()[:120]!r})")
+real_env["LANG"] = "nl_NL.UTF-8"
+r = real_backend("switch", "console")
+check(r.returncode == 3 and r.stdout.strip() == "Consolemodus is niet geïnstalleerd." and not r.stderr,
+      "contract: the reason follows the language (LANG=nl_NL, LANGUAGE unset): 'Consolemodus', one word")
+real_env["LANG"] = "en_US.UTF-8"
+with Real():
+    def real_run(*cmd, timeout=15):
+        if cmd[0] != bc.BACKEND:
+            return fake_run(*cmd, timeout=timeout)
+        r = real_backend(*cmd[1:])
+        return r.returncode, r.stdout, r.stderr
+
+    bc.BACKEND, bc.RUN = str(REAL_BACKEND), real_run
+    ok, why = bc.switch()
+    check(not ok and why == "Console mode is not installed.", f"contract: switch() passes the real reason on ({why!r})")
+    bc.BACKEND, bc.RUN = str(BACKEND), fake_run
+    ENV.unlink(missing_ok=True)
 
 # ================================================================================================ the page ===
 
@@ -440,8 +514,9 @@ page.set_busy(False)
 (TMP / "fail").write_text("")
 page.switch_button.click()
 settle()
-check(not page.busy and not page.melding.isHidden() and "Couldn't switch" in page.melding.tekst.text(),
-      "real: a failed switch says so in one line")
+check(not page.busy and not page.melding.isHidden() and "Couldn't switch" in page.melding.tekst.text()
+      and "Not available with this login screen." in page.melding.tekst.text(),
+      "real: a failed switch says so in one line, with the backend's reason (exit 3)")
 (TMP / "fail").unlink()
 
 page.hdr_switch.click()
