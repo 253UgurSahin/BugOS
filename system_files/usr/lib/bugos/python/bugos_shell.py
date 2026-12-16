@@ -277,6 +277,14 @@ class _RijVoorSchermlezer(QAccessibleWidget):
             return self.rij.accessibleDescription() or self.rij.uitleg.text()
         return super().text(soort)
 
+    def state(self):
+        """An expander row (property 'uitklapbaar') says whether it is expanded or collapsed."""
+        st = super().state()
+        if self.rij.property("uitklapbaar"):
+            open_ = bool(self.rij.property("uitgeklapt"))
+            st.expandable, st.expanded, st.collapsed = True, open_, not open_
+        return st
+
 
 class _KnopVoorSchermlezer(QAccessibleWidget):
     """Een eigen vlak dat je kunt aanklikken (bijv. een schijf in Bestanden): voor een schermlezer een knop,

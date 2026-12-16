@@ -227,5 +227,53 @@ bh.shutil.disk_usage, bh.t = _oud_du, _oud_t
 klopt("49 GB vrij" in _u13.tekst and _bd13.mooie_maat(_vrij13) == "49 GB" and "9,5 GB vrij" in _u13b.tekst,
       f"D-13: Hulp rekent de vrije ruimte zoals Bestanden (49 GB, niet 46; 9,5 GB) ({_u13.tekst} | {_u13b.tekst})")
 
+# Graphics card: default, custom values (with Reset), or reset by the boot guard after a crash (with Open Settings).
+import json as _json  # noqa: E402
+
+_gpu_state = Path(_tf.mkdtemp())
+os.environ["BUGOS_GPU_STATE"] = str(_gpu_state)
+_oud_t2 = bh.t
+bh.t = lambda nl, en: en
+_g1 = bh.controle_videokaart()
+(_gpu_state / "state.json").write_text(_json.dumps({"cards": {"0000:03:00.0": {"power_cap": 280}}}))
+_g2 = bh.controle_videokaart()
+(_gpu_state / "reset-notice").write_text("x\n")
+_g3 = bh.controle_videokaart()
+_report = bh.als_tekst([_g3])
+bh.t = _oud_t2
+os.environ.pop("BUGOS_GPU_STATE")
+klopt(_g1.stand == bh.OK and _g1.tekst == "Default settings." and _g1.repareer is None,
+      f"graphics card: untuned is 'Default settings.' without a button ({_g1.tekst})")
+klopt(_g2.stand == bh.OK and _g2.tekst == "Custom settings." and _g2.repareer is bh.gpu_reset_all
+      and _g2.repareer_tekst == "Reset to default", f"graphics card: tuned is 'Custom settings.' with Reset to default ({_g2.tekst})")
+klopt(_g3.stand == bh.PROBLEEM and _g3.tekst == "Settings were reset after a crash." and _g3.repareer_tekst == "Open Settings",
+      f"graphics card: after the guard reset, a problem with Open Settings ({_g3.tekst})")
+klopt("Graphics card tuning: custom" in _report and '0000:03:00.0: {"power_cap": 280}' in _report
+      and "reset after an unclean shutdown: yes" in _report and "kernel taint:" in _report,
+      "graphics card: the text report has the values, the reset and the kernel taint")
+klopt("controle_videokaart]" in (ROOT / "system_files/usr/bin/bugos-help").read_text()
+      and bh.ICONEN.get("controle_videokaart") == "lijn:videokaart",
+      "graphics card: Help checks it, with its own icon")
+
+# The window: custom tuning is fine (under "things are fine"), but its "Reset to default" is one click away there.
+w.show()
+w.toon([_g2])
+app.processEvents()
+_card = w.blokken[-1]
+_card.kop.setChecked(True)
+app.processEvents()
+_reset = [k for k in _card.findChildren(bugos_ui.Knop) if k.text() == "Reset to default"]
+klopt(len(w.blokken) == 1 and len(_reset) == 1 and _reset[0].isVisible(),
+      f"graphics card: custom settings unfolded show a 'Reset to default' button ({[k.text() for k in _reset]})")
+_gedaan_gpu: list = []
+bh.CONTROLES = []
+w.toon([bh.Uitslag(_g2.naam, bh.OK, _g2.tekst, lambda: _gedaan_gpu.append(1), _g2.repareer_tekst)])
+app.processEvents()
+w.blokken[-1].kop.setChecked(True)
+app.processEvents()
+next(k for k in w.blokken[-1].findChildren(bugos_ui.Knop) if k.text() == "Reset to default").click()
+klopt(wacht(lambda: _gedaan_gpu == [1] and not w.klusjes, 10), "graphics card: that button runs the reset")
+w.close()
+
 print(f"{fouten} fout(en).")
 sys.exit(1 if fouten else 0)

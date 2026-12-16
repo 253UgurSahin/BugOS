@@ -10,7 +10,7 @@ is `bugos-game-mode aan|uit|wissel|status`. This page is for the people who work
 | Full power | power profile `performance` (power-profiles-daemon / tuned-ppd) | the profile from before, unless someone else still plays |
 | Notifications quiet | Do not disturb (`plasmanotifyrc [DoNotDisturb] Until`) | your own Do not disturb as it was |
 | ...but calls get through (a setting, on by default) | `[DoNotDisturb] BugOSAllowCalls=true`: the BugOS shell shows a notification with the category `call.incoming` | the key is removed |
-| FPS counter in games | MangoHud (`MANGOHUD=1`, or the "FPS counter ready at once" file) | hidden |
+| Performance overlay in games | MangoHud, see [Performance overlay](#performance-overlay) | hidden |
 | Updates and backups wait | see [Pauses](#pauses) | exactly what was paused starts again |
 | File indexing waits | Baloo suspended over D-Bus (`org.kde.baloo /scheduler suspend`), only when its `state` property (read with `org.freedesktop.DBus.Properties.Get`; `state` is a property, not a method) says it is not suspended yet | resumed, unless you had suspended it yourself; a state that cannot be read is left alone |
 | Night Light off | KWin's own inhibit (`org.kde.KWin.NightLight.inhibit` on `/org/kde/KWin/NightLight`) | ends with the helper |
@@ -34,7 +34,7 @@ scanout, KDE bug 530155).
   and at the next login `bugos-game-mode-restore.service` restores it. That unit is pulled in by
   `graphical-session.target.d/50-bugos-game-mode.conf`, so it does not need to be enabled.
 
-Game mode itself (full power, Do not disturb, the FPS counter) stays on across a logout, as before. The pauses do
+Game mode itself (full power, Do not disturb, the performance overlay) stays on across a logout, as before. The pauses do
 not: they end with the session in which you turned game mode on. At the next login, `restore-at-login` first brings
 back what the old session paused, and then, when game mode is still on, starts the helper again for the new session
 (its `ExecStartPre` pauses again, for this session only). So what Settings and the quick menu show ("on") is also
@@ -140,8 +140,9 @@ The flags are built in `system_files/usr/lib/bugos/python/bugos_scope.py` (no si
 Settings > Apps and gaming > Gaming and coding (`SpelenPagina` in `bugos_settings_systeem.py`; the logic without Qt is
 in `bugos_game_settings.py`):
 
-- **Game mode**, **FPS counter ready at once** and **Let calls through**: switches for `bugos-game-mode`,
-  `bugos-game-mode fps` and `bugos-game-mode calls`.
+- **Game mode** and **Let calls through**: switches for `bugos-game-mode` and `bugos-game-mode calls`.
+- **Performance overlay** (Off, FPS, Basic, Detailed, Custom), **Position** and **Keyboard shortcut**: see
+  [Performance overlay](#performance-overlay).
 - **While you play**: what game mode holds off. With game mode on, it also lists what waits right now, read from
   `~/.config/bugos/game-mode-paused`.
 - **HDR in games** and **Ready for anti-cheat?**: see `bugos_hdr_games.py` and `bugos_anticheat.py`. "Restart Steam"
@@ -196,3 +197,34 @@ What the gaming proposal asks for in phases 0 and 1 that is not done, so nobody 
 - `python3 tools/test_gaming.py`: bugos-scope, the helper on a private D-Bus with a fake KWin, screen saver and power
   management, and the start menu entry.
 - `shell/test/meldingen_test.cpp` (through `tools/test_shell_dbus.sh`): calls during Do not disturb.
+
+## Performance overlay
+
+The performance overlay is MangoHud's Vulkan layer, as in SteamOS (performance overlay levels) and the Windows Game
+Bar performance widget. `bugos-game-mode overlay ...` owns it:
+
+| Command | What it does |
+|---|---|
+| `overlay off\|fps\|basic\|detailed\|custom` | Stores the level in `~/.config/bugos/overlay` and writes the MangoHud keys. Prints `sign-in-needed` when this session does not load MangoHud yet. |
+| `overlay position top-left\|top-right\|bottom-left\|bottom-right` | Stores the corner in `~/.config/bugos/overlay-position`. |
+| `overlay toggle` | Shows or hides it now (the `Meta+Alt+F` shortcut, `bugos-performance-overlay.desktop`), with the Plasma OSD as feedback. |
+| `overlay status`, `overlay position status` | Print the level and the corner. |
+| `fps aan\|uit\|status` | Deprecated alias: `aan` is level `fps` when it was off, `uit` is `off`. |
+
+- Keys per level (MangoHud option names): `fps` = `fps_only`; `basic` = `horizontal`, `hud_compact`, `fps`,
+  `frametime`, `cpu_stats`, `gpu_stats`, `frame_timing=0`; `detailed` = `fps`, `frametime`, `frame_timing`,
+  `cpu_stats`, `cpu_temp`, `gpu_stats`, `gpu_temp`, `gpu_power`, `ram`, `vram`, `gamemode`; `custom` = a copy of
+  `~/.config/MangoHud/MangoHud.conf` (offered only when it exists). Every level gets `position=`, `toggle_hud=Shift_R+F12`,
+  and `no_display` while hidden.
+- The file is `~/.config/MangoHud/bugos.conf`, rewritten in place so MangoHud reloads it. The Steam Flatpak only gets
+  `--filesystem=xdg-config/MangoHud:ro`; the old `~/.config/bugos/mangohud.conf` was invisible to Steam and Proton
+  games. While a session still reads the old file, both are written; `restore-at-login` moves the next sign-in to the
+  new file, and `bugos-theme` removes the old one once nothing reads it.
+- Not off: `~/.config/environment.d/80-bugos-mangohud.conf` holds `MANGOHUD=1` and `MANGOHUD_CONFIGFILE=<bugos.conf>`,
+  so the layer is in every Vulkan game from the next sign-in. Visible while game mode is on; the shortcut flips it at
+  any time. Off removes the variables (a session that still loads the layer keeps the file, hidden).
+- Journal: `journalctl -t bugos-game-mode`, one line per change, e.g. `overlay level=basic position=top-left
+  file=/home/me/.config/MangoHud/bugos.conf visible=1 session_has_layer=1`, and `overlay toggle visible=0`.
+- Not covered: native OpenGL games (`MANGOHUD=1` is Vulkan only). Proton games use DXVK/VKD3D, so they are.
+- Tested in `tools/test_game_mode.sh` (keys, toggle, migration, journal), `tools/test_settings_gaming.py` (the rows)
+  and `tools/test_sneltoetsen.py` (`Meta+Alt+F` is free and declared once).

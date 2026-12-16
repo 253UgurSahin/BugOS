@@ -1,0 +1,10 @@
+# BugOS: graphics card tuning is set in Settings > Apps and gaming > Graphics card, not here.
+# The socket is root-only: changes go through pkexec /usr/libexec/bugos-gpu-root (polkit org.bugos.gpu.*).
+version: 7
+daemon:
+  log_level: info
+  admin_group: root
+  disable_clocks_cleanup: false
+# Seconds LACT waits for a confirmation before it reverts a change. The Settings dialog counts down from 15; the
+# helper sends 'revert' itself when it ends, so this is only the backstop.
+apply_settings_timer: 20

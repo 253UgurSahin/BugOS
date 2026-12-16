@@ -260,6 +260,28 @@ Write down what you see; a photo of the screen helps when something is wrong.
 - [ ] At the end you get a BugOS window with **Restart now**, in the language you chose
 - [ ] A PC with a Windows drive that uses **BitLocker**: BugOS warns you before installing, and Enter means "Stop"
 
+**Graphics card tuning and upscaling** (an AMD RDNA 3 or RDNA 4 card; the owner's RX 9070 XT is the reference)
+- [ ] Settings > Apps and gaming > **Graphics card** opens without a password and shows the card name and driver. An
+      Nvidia or Intel PC shows only "Tuning isn't available for this graphics card." (and on Nvidia the DLSS upgrade row)
+- [ ] **FSR 4 upgrade** on, **Restart Steam**: a game with FSR 3.1 (for example Cyberpunk 2077) under GE-Proton offers
+      FSR 4; `PROTON_FSR4_INDICATOR=1` in the game's launch options shows the watermark. Off removes
+      `~/.config/environment.d/80-bugos-upscaling.conf`
+- [ ] **Power limit** to the minimum, **Apply**, password, **Keep changes**: `lact cli` or `sensors` shows the lower cap
+      while a game runs. Apply again and click nothing: after 15 seconds the old value is back ("Reverted.")
+- [ ] **Advanced tuning > Turn on…**, restart: `cat /proc/cmdline` has `amdgpu.ppfeaturemask=0xfff7ffff` (or your
+      mask with bit 14), the Fan curve, GPU clock offset and Voltage offset rows appear. Note `cat /proc/sys/kernel/tainted`
+      and check that Gaming > **Ready for anti-cheat?** still says the drivers are fine
+- [ ] A custom fan curve: the fans follow it (`sensors`, fan1_input), "Now: … °C · … RPM" updates every two seconds
+- [ ] Unclean shutdown with tuning on (hold the power button): after the restart a notification **Graphics card settings
+      reset** with **Settings**, the page shows the same line, Help lists "Settings were reset after a crash", and
+      `/var/lib/bugos/gpu/config-<date>.yaml.failed` holds the old LACT config
+- [ ] Escape hatch: add `bugos.gpu=default` to the kernel command line in the start-up menu (press `e`): lactd does not
+      start (`systemctl status lactd` says the condition failed) and the card runs at driver defaults
+- [ ] **Reset** asks first and puts everything back; `systemctl is-enabled lactd` says disabled again.
+      `journalctl -t bugos-gpu` has one line per apply, confirm, revert and reset
+- [ ] Game mode on, then check that the power limit you set stays (`power-profiles-daemon` must not overwrite it)
+- [ ] Task Manager > Performance > Graphics card shows **GPU temperature**
+
 **Screens**
 - [ ] An OLED monitor (for example 5120x2160): in dark with True black, black areas are really off (no grey glow in a
       dark room), and there is no colour fringe around text; the pointer is sharp at 150% and 200% scaling

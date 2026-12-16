@@ -30,6 +30,9 @@ BugOS is built on the work of others. Those parts keep their own licenses, and t
 | The fonts in `branding/fonts/`, `system_files/usr/share/fonts/bugos/` and `website/fonts/` (Funnel Display, Atkinson Hyperlegible Next, Inter, JetBrains Mono) | SIL Open Font License 1.1 (the `OFL-*.txt` next to each font) |
 | `iso_live/src/build.sh` follows the example of Titanoboa (Universal Blue) | Apache-2.0 for the parts taken from that example |
 | `system_files/usr/share/bugos/windows-tijdzones.json` (Windows time zone names from Unicode CLDR) | Unicode License V3 |
+| `/usr/share/bugos/games-compat.json.gz` in the image (the Store's game compatibility, made by `build_files/games_compat.py`): contains information from the [ProtonDB report exports](https://github.com/bdefore/protondb-data), which is made available here under the Open Database License (ODbL) v1.0. The file is a derived database and is offered under the same license. | ODbL 1.0 (database), DbCL 1.0 (contents); texts in `/usr/share/licenses/bugos-games-compat/` |
+| The anti-cheat data in the same file, from [Are We Anti-Cheat Yet](https://github.com/AreWeAntiCheatYet/AreWeAntiCheatYet) (Copyright © 2021 Starz0r, Curve) | MIT (`/usr/share/licenses/bugos-games-compat/AWACY-MIT.txt`) |
+| LACT 0.10.1 (lact-headless: lactd daemon and CLI), installed in the system image from a pinned COPR RPM (ilyaz/LACT build 10917967, sha256 d09352ba4932c77e74ea9da6204258a38c3fe334f2cd02c598442bc932347908) | MIT |
 
 ## Contributing
 

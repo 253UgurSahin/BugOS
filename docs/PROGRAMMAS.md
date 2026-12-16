@@ -175,6 +175,7 @@ toets doet wat hij in Windows doet, of hij doet niets en gaat naar het programma
 | Alt+Tab, Alt+F4 | Wisselen tussen vensters, venster sluiten | KWin (standaard) |
 | Ctrl+Alt+Del | Afmelden, opnieuw opstarten of uitzetten | KDE (standaard; je ziet het BugOS-uitzetscherm) |
 | Win+P | Kiezen hoe je schermen samenwerken | KDE (standaard; nog een venster van KDE) |
+| Win+Alt+F | Show or hide the performance overlay in games (BugOS's own; not a Windows key) | `bugos-performance-overlay.desktop` |
 
 Deze toetsen doen niets meer (ze gaan naar het programma waarin je werkt):
 

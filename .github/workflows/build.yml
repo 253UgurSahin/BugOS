@@ -151,6 +151,10 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_catalogus.py
       - name: Test drivers (graphics card and the Store page)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_drivers.py
+      - name: Test upscaling (FSR 4 / DLSS upgrade per card, the Steam environment file and restart; fake /sys)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_upscaling.py
+      - name: Test graphics card tuning (parsers, the root helper against a fake lactd, guard, overdrive, the page)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_gpu_tuning.py
       - name: Test devices and firmware (every driver, fwupd, the Store's Drivers page; fake /sys and fwupdmgr)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_devices.py
       - name: Pakket installeren testen (rare bestandsnamen voeren niets uit; met nep-programma's)
@@ -240,6 +244,10 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_windows.py
       - name: Test the Store install queue (order, one flatpak at a time, cancel, a failure does not stop the rest; with a fake flatpak)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_queue.py
+      - name: Test the game compatibility data (ProtonDB + AWACY generator, parse gate, loader, search, verdicts; with fixtures and a fake network)
+        run: python3 tools/test_games_compat.py
+      - name: Test games in Store search (Games group, chips, View in Steam / Get Steam through the queue, game page, T-FIT; with fake flatpak and xdg-open)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_games.py
       - name: Test that "I'm going to play games" in Welcome really installs Steam (through the Store's queue; offline, hotspot, cancel, retry; with fake flatpak and nmcli)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_steam_setup.py
       - name: Test the Store's direct apps (not on Flathub - apt/rpm-md signatures, .deb/.rpm/.jar/AppImage installs, updates, fail-soft; with a local HTTPS server)

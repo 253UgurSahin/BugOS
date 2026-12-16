@@ -731,6 +731,8 @@ KAART = [
     ("Alt+Spatie, Alt+F2", "vrij", ["Alt+Space", "Alt+F2"]),
     ("Win+Ctrl+PrtSc", "vrij", ["Meta+Ctrl+Print"]),
     ("Win+Shift+R, Win+Alt+R, Win+Ctrl+R", "vrij", ["Meta+Shift+R", "Meta+Alt+R", "Meta+Ctrl+R"]),
+    # Not a Windows key (the Game Bar is Win+G): BugOS's own, for the performance overlay in games.
+    ("Win+Alt+F", "app", ("bugos-performance-overlay.desktop", ["Meta+Alt+F"])),
 ]
 # Wat de bouw aan KDE-sneltoetsen overlaat (A3, op allebei de plekken): daaruit volgt welke toetsen KDE-programma's nog
 # hebben.
@@ -741,7 +743,8 @@ if _stuk and shutil.which("bash"):
         draai_style(_apps, _kga, _stuk.group(0))
         _kde_bestanden = [toets for _, toets in kde_toetsen(_apps, _kga)]
 _alle_bugos_apps = {n: desktop_toetsen(n) for n in ("bugos-files.desktop", "bugos-settings.desktop",
-                                                     "bugos-knip.desktop", "bugos-task-manager.desktop")}
+                                                     "bugos-knip.desktop", "bugos-task-manager.desktop",
+                                                     "bugos-performance-overlay.desktop")}
 for label, soort, wat in KAART:
     if soort == "app":
         bestand, toetsen = wat
@@ -778,6 +781,32 @@ klopt(_sectie is not None and not _ontbreekt,
       f"D3: docs/PROGRAMMAS.md heeft 'Sneltoetsen zoals in Windows' met elke toets van de kaart ({_ontbreekt})")
 klopt(_sectie is not None and "paneel-sneltoetsen-klaar" in _sectie.group(1) and "kde_sneltoetsen_uit" in _sectie.group(1),
       "D3: de docs zeggen waar het geregeld is (style.sh kde_sneltoetsen_uit, bugos-panel stap 8)")
+
+
+# --- F. The performance overlay shortcut (Meta+Alt+F) --------------------------------------------------------------
+# bugos-performance-overlay.desktop: hidden (NoDisplay), its Exec flips the overlay, and the key is BugOS's alone: no
+# other BugOS .desktop, no KDE default file (before or after the build), no KWin/Plasma default action and no step-8
+# rule of bugos-panel has it. Settings > Keyboard and docs/PROGRAMMAS.md list it.
+OVERLAY = "Meta+Alt+F"
+_ov = lees(APPS / "bugos-performance-overlay.desktop")
+klopt("Exec=bugos-game-mode overlay toggle" in _ov.splitlines() and "NoDisplay=true" in _ov.splitlines()
+      and "Name=Performance overlay" in _ov.splitlines() and f"X-KDE-Shortcuts={OVERLAY}" in _ov.splitlines(),
+      "F1: bugos-performance-overlay.desktop: hidden, runs 'bugos-game-mode overlay toggle', registers Meta+Alt+F")
+_declared = [n.name for n in sorted(APPS.glob("*.desktop")) for r in lees(n).splitlines()
+             if r.startswith("X-KDE-Shortcuts=") and OVERLAY in toetsen_in(r.split("=", 1)[1])]
+klopt(_declared == ["bugos-performance-overlay.desktop"],
+      f"F2: Meta+Alt+F is declared exactly once among the BugOS .desktop files ({_declared})")
+_kde_defaults = set().union(*KDE_683.values()) | {t for v in (*APPS_683.values(), *KGA_683.values())
+                                                  for t in toetsen_in(v.split("=", 1)[1])} | set(
+    t for r in SPECTACLE_TEKST.splitlines() if r.startswith("X-KDE-Shortcuts=") for t in toetsen_in(r.split("=", 1)[1]))
+klopt(OVERLAY not in _kde_defaults and OVERLAY not in _kde_bestanden,
+      "F3: Meta+Alt+F is not a KDE default (KWin, Plasma, ksmserver, Konsole, KRunner, Spectacle, screen reader ...)")
+klopt(not in_regels(OVERLAY) and not any(OVERLAY in r["kde"] for r in REGELS),
+      "F3: bugos-panel step 8 neither sets nor frees Meta+Alt+F")
+sys.path.insert(0, str(ROOT / "system_files/usr/lib/bugos/python"))
+import bugos_config_meer  # noqa: E402
+klopt(("spel", ("Prestatie-overlay", "Performance overlay"), "Win + Alt + F") in bugos_config_meer.SNELTOETSEN,
+      "F4: Settings > Keyboard lists the performance overlay shortcut (bugos_config_meer.SNELTOETSEN)")
 
 
 # --- E. Het gebouwde beeld en de bouw ------------------------------------------------------------------------------

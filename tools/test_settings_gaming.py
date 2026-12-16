@@ -672,7 +672,7 @@ old_set = hg.set_on
 hg.set_on = lambda on, path=None: False
 games.hdr_games_switch.click()
 settle()
-check(not games.hdr_games_switch.isChecked() and "could not save" in games.melding.tekst.text(),
+check(not games.hdr_games_switch.isChecked() and games.melding.tekst.text() == "Couldn't save the setting.",
       "Gaming: saving fails: the switch goes back and it says so")
 hg.set_on = old_set
 
@@ -705,8 +705,12 @@ check("Waiting now: Checking for updates, Cloud backup." in games.paused_row.uit
 check(games.scope_card.isVisibleTo(games) and games.render_choices.knoppen[""].isChecked()
       and games.layer_row.isVisibleTo(games),
       "Gaming: 'Games in gamescope' with the render size (Screen) and the add-on Steam from Flathub needs")
-check("gamescope -W 1920 -H 1200 -r 60" in games.options_row.uitleg.text() and "%command%" in games.options_row.uitleg.text(),
-      "Gaming: the launch options for Steam, made for the screen")
+check(not games.options_row.uitleg.isVisibleTo(games) and games.options_row.uitleg.text() == "",
+      "Gaming: the launch options row shows no command and no how-to text until Details")
+games.options_details.click()
+check("gamescope -W 1920 -H 1200 -r 60" in games.options_row.uitleg.text() and "%command%" in games.options_row.uitleg.text()
+      and "Right-click" not in games.options_row.uitleg.text() and games.options_row.uitleg.isVisibleTo(games),
+      "Gaming: Details shows the launch options for Steam, made for the screen (the command only)")
 # At the normal width (1100 px) the five wide choices go under the text, so the explanation keeps the row's width
 # instead of a narrow column of seven short lines.
 window.show()
@@ -721,8 +725,8 @@ settle()
 check(bi._VB.get("scope_render") == "performance" and "-w 960 -h 600 -F fsr" in games.options_row.uitleg.text()
       and "Copy the launch options" in games.melding.tekst.text(),
       "Gaming: a render size is saved and the launch options follow it")
-games.options_row.findChildren(type(games.layer_button))[0].click()
-check(_QApp.clipboard().text() == games.scope["options"] and "Copied" in games.melding.tekst.text(),
+games.options_copy.click()
+check(_QApp.clipboard().text() == games.scope["options"] and games.melding.tekst.text() == "Copied",
       "Gaming: Copy puts the launch options on the clipboard")
 games.layer_button.click()
 settle()
@@ -740,6 +744,120 @@ check(not games.scope_card.isVisibleTo(games) and not games.scope_title.isVisibl
       "Gaming: no Steam: no gamescope card")
 games.show_scope(None)
 check(not games.scope_card.isVisibleTo(games), "Gaming: nothing known: no gamescope card")
+
+# ============================================================================== performance overlay ===
+# Settings > Apps and gaming > Gaming: the "FPS counter ready at once" row is replaced by the overlay level (Off, FPS,
+# Basic, Detailed, Custom), its position and the keyboard shortcut; every choice runs 'bugos-game-mode overlay ...'.
+import bugos_config_meer as bm  # noqa: E402
+import bugos_settings_systeem as sys_mod  # noqa: E402
+
+games.ververs()
+settle()
+labels = " ".join(w.text() for w in games.findChildren(QLabel))
+check("FPS counter ready at once" not in labels and ("bugos-game-mode", ("fps",)) not in games.schakels,
+      "Overlay: the old 'FPS counter ready at once' switch is gone")
+check(any(r.titel.text() == "Game mode" and r.uitleg.text() == "Full power, quiet notifications and the performance overlay."
+          for r in games.findChildren(mod.Rij)),
+      "Overlay: Game mode's subtitle names the performance overlay (one line)")
+check(games.overlay_row.titel.text() == "Performance overlay"
+      and [b.text() for b in games.overlay_choices.knoppen.values()] == ["Off", "FPS", "Basic", "Detailed", "Custom"]
+      and games.overlay_choices.knoppen["fps"].isChecked(),
+      "Overlay: levels Off, FPS, Basic, Detailed, Custom; FPS by default")
+check(not games.overlay_choices.knoppen["custom"].isVisibleTo(games),
+      "Overlay: Custom is hidden without the user's own MangoHud.conf")
+check(games.position_row.isVisibleTo(games) and games.position_choices.knoppen["top-left"].isChecked()
+      and [b.text() for b in games.position_choices.knoppen.values()] == ["Top left", "Top right", "Bottom left",
+                                                                          "Bottom right"],
+      "Overlay: Position (four corners, top left by default) is shown while the overlay is on")
+chip = games.shortcut_row.findChild(sys_mod.Chip)
+check(games.shortcut_row.titel.text() == "Keyboard shortcut" and chip is not None and chip.text() == "Win + Alt + F"
+      and games.shortcut_row.uitleg.text() == "Show or hide in games",
+      "Overlay: the keyboard shortcut row shows Win + Alt + F")
+check(("spel", ("Prestatie-overlay", "Performance overlay"), sys_mod.OVERLAY_SHORTCUT) in bm.SNELTOETSEN,
+      "Overlay: the shortcut is listed on Settings > Keyboard too (bugos_config_meer.SNELTOETSEN)")
+games.overlay_choices.knoppen["off"].click()
+settle()
+check(bi._VB.get("overlay") == "off" and not games.position_row.isVisibleTo(games)
+      and not games.shortcut_row.isVisibleTo(games),
+      "Overlay: Off hides Position and the shortcut")
+games.overlay_choices.knoppen["detailed"].click()
+settle()
+check(bi._VB.get("overlay") == "detailed" and games.position_row.isVisibleTo(games), "Overlay: Detailed shows Position again")
+bi._VB["overlay_custom"] = True
+games.ververs()
+settle()
+check(games.overlay_choices.knoppen["custom"].isVisibleTo(games), "Overlay: Custom shows with the user's own MangoHud.conf")
+bi._VB["overlay_sign_in"] = True
+games.overlay_choices.knoppen["basic"].click()
+settle()
+check(games.melding.tekst.text() == "Sign in again once to use the performance overlay.",
+      "Overlay: the first time, one line says to sign in again once")
+bi._VB.pop("overlay_sign_in")
+bi._VB.pop("overlay_custom")
+
+# The real computer: a fake bugos-game-mode on PATH that writes down what it was asked.
+fake_bin = TMP / "fake-bin"
+fake_bin.mkdir(exist_ok=True)
+calls_log = TMP / "game-mode-calls"
+state = TMP / "game-mode-state"
+(fake_bin / "bugos-game-mode").write_text(f"""#!/usr/bin/bash
+echo "$*" >>"{calls_log}"
+[ -e "{state}/fail" ] && exit 1
+case "$1 $2" in
+"overlay status") cat "{state}/level" 2>/dev/null || echo fps ;;
+"overlay position")
+    if [ "$3" = status ]; then cat "{state}/position" 2>/dev/null || echo top-left; else echo "$3" >"{state}/position"; fi ;;
+overlay\\ *) echo "$2" >"{state}/level"; [ -e "{state}/sign-in" ] && echo sign-in-needed ;;
+*) echo uit ;;
+esac
+exit 0
+""", encoding="utf-8")
+(fake_bin / "bugos-game-mode").chmod(0o755)
+state.mkdir(exist_ok=True)
+old_path = os.environ["PATH"]
+os.environ["PATH"] = f"{fake_bin}:{old_path}"
+user_conf = TMP / "config" / "MangoHud" / "MangoHud.conf"
+with Real():
+    check(sys_mod.overlay_status() == ("fps", "top-left", False), "Overlay: status is read from bugos-game-mode")
+    games.show_overlay(sys_mod.overlay_status())
+    calls_log.write_text("", encoding="utf-8")
+    games.overlay_choices.knoppen["basic"].click()
+    settle()
+    check("overlay basic" in calls_log.read_text().splitlines() and games.overlay_choices.knoppen["basic"].isChecked(),
+          f"Overlay: choosing Basic runs 'bugos-game-mode overlay basic' ({calls_log.read_text().split()})")
+    games.position_choices.knoppen["bottom-right"].click()
+    settle()
+    check("overlay position bottom-right" in calls_log.read_text().splitlines()
+          and games.position_choices.knoppen["bottom-right"].isChecked(),
+          "Overlay: choosing Bottom right runs 'bugos-game-mode overlay position bottom-right'")
+    (state / "sign-in").touch()
+    games.overlay_choices.knoppen["detailed"].click()
+    settle()
+    check(games.melding.tekst.text() == "Sign in again once to use the performance overlay.",
+          "Overlay: 'sign-in-needed' from bugos-game-mode gives the one-line sign-in message")
+    (state / "sign-in").unlink()
+    (state / "fail").touch()
+    games.overlay_choices.knoppen["off"].click()
+    settle()
+    check(games.melding.tekst.text() == "Couldn't save the setting." and not games.overlay_choices.isEnabled()
+          and games.overlay_choices.knoppen["detailed"].isChecked(),
+          "Overlay: bugos-game-mode fails: 'Couldn't save the setting.' and no choice that did not happen")
+    (state / "fail").unlink()
+    check(not sys_mod.overlay_custom_available(), "Overlay: no ~/.config/MangoHud/MangoHud.conf: no Custom")
+    user_conf.parent.mkdir(parents=True, exist_ok=True)
+    user_conf.write_text("fps\\nposition=top-right\\n", encoding="utf-8")
+    games.ververs()
+    settle()
+    check(sys_mod.overlay_custom_available() and games.overlay_choices.knoppen["custom"].isVisibleTo(games)
+          and games.overlay_choices.isEnabled(),
+          "Overlay: with ~/.config/MangoHud/MangoHud.conf, Custom is offered")
+    games.overlay_choices.knoppen["custom"].click()
+    settle()
+    check("overlay custom" in calls_log.read_text().splitlines(), "Overlay: choosing Custom runs 'overlay custom'")
+    user_conf.unlink()
+    (state / "level").write_text("nonsense\\n", encoding="utf-8")
+    check(sys_mod.overlay_status() is None, "Overlay: an answer that is not a level counts as unreadable")
+os.environ["PATH"] = old_path
 
 window.close()
 print()

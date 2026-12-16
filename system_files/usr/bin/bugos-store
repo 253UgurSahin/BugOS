@@ -9,7 +9,7 @@ Alles gebeurt in de Winkel zelf; er gaat geen ander programma open.
 
   bugos-store                       -> de winkel
   bugos-store appstream://<id>      -> meteen naar die app
-  bugos-store --zoek <tekst>        -> meteen zoeken
+  bugos-store --zoek <tekst>        -> meteen zoeken (also games: Proton and anti-cheat status, see bugos_games_compat)
   bugos-store --mijn-apps           -> meteen 'Mijn apps' (de apps die je hebt, om te verwijderen)
   bugos-store --drivers             -> the Drivers page at once (every device, its driver, firmware updates)
   bugos-store --install <id>        -> put an app of the BugOS selection in the install queue and show Downloads
@@ -37,6 +37,7 @@ import bugos_ui  # noqa: E402
 from bugos_ui import K, TITLE_BAR, lijn_pixmap  # noqa: E402
 from bugos_settings_onderdelen import Doorloop, op_achtergrond  # noqa: E402
 import bugos_alle_apps as alle  # noqa: E402
+import bugos_games_compat as games_compat  # noqa: E402
 import bugos_store_direct as direct  # noqa: E402
 import bugos_store_request as store_request  # noqa: E402
 from bugos_ui import px  # noqa: E402
@@ -2626,6 +2627,274 @@ class WineRij(AppRij):
         self.knop.setEnabled(aan)
 
 
+# ======================================================================= games in search (compat-badges) ===
+# Searching the Store also finds games: whether a game runs with Proton (ProtonDB reports) and what its anti-cheat
+# allows (Are We Anti-Cheat Yet), like the compatibility line on a game's page in the Microsoft Store or on Steam.
+# The data is built into BugOS (bugos_games_compat): nothing is looked up while you search, no artwork is downloaded,
+# and the search text is never logged. 'View in Steam' opens the game in Steam, which shows Valve's own Steam Deck and
+# SteamOS ratings; without Steam the button gets Steam through the install queue.
+
+STEAM_ID = "com.valvesoftware.Steam"
+GAMES_FIRST = 3      # rows in search results before 'Show all (N)'
+GAMES_PAGE = 50      # rows added per click after that
+
+# Chip text and colour per verdict key of bugos_games_compat.
+PROTON_CHIP = {
+    "works": (t("Proton: werkt", "Proton: Works"), "goed"),
+    "issues": (t("Proton: enkele problemen", "Proton: Some issues"), "let_op"),
+    "broken": (t("Proton: werkt niet", "Proton: Doesn't work"), "fout"),
+}
+PROTON_WORD = {
+    "works": t("Werkt", "Works"),
+    "issues": t("Enkele problemen", "Some issues"),
+    "broken": t("Werkt niet", "Doesn't work"),
+}
+ANTICHEAT_CHIP = {
+    "supported": (t("Anti-cheat: ondersteund", "Anti-cheat: Supported"), "goed"),
+    "running": (t("Anti-cheat: werkt", "Anti-cheat: Works"), "goed"),
+    "planned": (t("Anti-cheat: gepland", "Anti-cheat: Planned"), "grijs"),
+    "broken": (t("Anti-cheat: werkt niet", "Anti-cheat: Broken"), "fout"),
+    "denied": (t("Anti-cheat: geblokkeerd", "Anti-cheat: Blocked"), "fout"),
+}
+ANTICHEAT_WORD = {
+    "supported": t("Ondersteund", "Supported"),
+    "running": t("Werkt", "Works"),
+    "planned": t("Gepland", "Planned"),
+    "broken": t("Werkt niet", "Broken"),
+    "denied": t("Geblokkeerd", "Blocked"),
+}
+MONTHS_SHORT = (t("jan", "Jan"), t("feb", "Feb"), t("mrt", "Mar"), t("apr", "Apr"), t("mei", "May"), t("jun", "Jun"),
+                t("jul", "Jul"), t("aug", "Aug"), t("sep", "Sep"), t("okt", "Oct"), t("nov", "Nov"), t("dec", "Dec"))
+
+
+def anticheat_line(game) -> str:
+    """The one line about a game's anti-cheat on its page ('' when AWACY does not list it)."""
+    key = games_compat.anticheat_verdict(game)
+    engines = (game.anticheat or {}).get("engines") or []
+    engine = engines[0] if len(engines) == 1 else t("De anti-cheat", "The anti-cheat")
+    if key == "supported":
+        return t("{} is door de maker ingeschakeld voor Linux.",
+                 "{} is enabled for Linux by the developer.").format(engine)
+    if key == "running":
+        return t("{} werkt, maar de maker heeft Linux-ondersteuning niet bevestigd.",
+                 "{} works, but the developer has not confirmed Linux support.").format(engine)
+    if key == "planned":
+        return t("De maker is van plan Linux te ondersteunen.", "The developer plans Linux support.")
+    if key == "broken":
+        return t("{} werkt op dit moment niet op Linux.", "{} does not work on Linux at the moment.").format(engine)
+    if key == "denied":
+        return t("De maker blokkeert Linux. Online spelen werkt niet.",
+                 "The developer blocks Linux. Online play does not work.")
+    return ""
+
+
+def game_chips(game) -> list[Chip]:
+    """The Proton and anti-cheat chips of a game (none for what the data does not say)."""
+    chips = []
+    proton = PROTON_CHIP.get(games_compat.proton_verdict(game))
+    if proton:
+        chips.append(Chip(*proton))
+    anticheat = ANTICHEAT_CHIP.get(games_compat.anticheat_verdict(game))
+    if anticheat:
+        chips.append(Chip(*anticheat))
+    return chips
+
+
+def count_text(n: int) -> str:
+    """812, 1,234 (English) or 1.234 (Dutch)."""
+    return f"{n:,}".replace(",", "." if TAAL == "nl" else ",")
+
+
+def date_text(iso: str) -> str:
+    """'2026-12-14' -> '14 Dec 2026' ('' for anything else)."""
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})$", iso or "")
+    if not m or not 1 <= int(m.group(2)) <= 12:
+        return ""
+    return f"{int(m.group(3))} {MONTHS_SHORT[int(m.group(2)) - 1]} {m.group(1)}"
+
+
+def aligned(button: Knop) -> Knop:
+    """A quiet button whose icon lines up with the facts above and below it, also with the focus ring (like 'Website'
+    in AppPagina.maak_feiten)."""
+    button.setStyleSheet("QPushButton { padding-left: 2px; padding-right: 10px; }"
+                         "QPushButton[ring=\"true\"] { padding-left: 1px; padding-right: 9px; }")
+    return button
+
+
+def link_button(host: str, url: str) -> QWidget:
+    """A quiet button with a host name that opens a web page (like 'Website' on an app page)."""
+    button = aligned(Knop(host, "stil", "lijn:wereld"))
+    button.setToolTip(url)
+    button.clicked.connect(lambda _c=False, u=url: start("xdg-open", u))
+    return button
+
+
+class GameRow(AppRij):
+    """One game in the search results: name, its chips, and View in Steam (or Get Steam). A click on the row opens the
+    game's page (GamePage). A game without a Steam id (only on the Epic Games Store) has no button."""
+
+    def __init__(self, game, winkel: "Winkel"):
+        self.game, self.winkel = game, winkel
+        self.steam_button = Knop(t("Bekijken in Steam", "View in Steam"), "rand")
+        self.cancel_button = Knop(t("Annuleren", "Cancel"), "stil")   # while Steam is in the install queue
+        super().__init__("lijn:spel", game.name, "", [self.cancel_button, self.steam_button] if game.steam else [])
+        self.chips = game_chips(game)
+        if self.chips:
+            chip_row = Doorloop(6)
+            for c in self.chips:
+                chip_row.addWidget(c)
+            self.layout().itemAt(1).layout().insertLayout(2, chip_row)   # under the name (Rij: titel, uitleg)
+        else:
+            self.zet_uitleg(t("Te weinig meldingen", "Not enough reports"))
+        self.setProperty("klikbaar", "true")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName(game.name)
+        self.setAccessibleDescription(", ".join(c.text() for c in self.chips))
+        self.geklikt.connect(lambda: winkel.show_game(self.game, self))
+        self.steam_button.clicked.connect(lambda _c=False: winkel.steam_action(self.game))
+        self.cancel_button.clicked.connect(lambda _c=False: winkel.cancel_app(STEAM_ID))
+        self.ververs()
+
+    def ververs(self) -> None:
+        self.winkel.set_steam_button(self.steam_button, self.cancel_button, self.game)
+
+
+class GamePage(QWidget):
+    """The page of one game: name and chips, View in Steam (or Get Steam), and the facts (Proton, Anti-cheat) with
+    the share, sources, date and links under Details. Has what the Store asks of a page (terug, melding, ververs,
+    zet_grootte), like AppPagina."""
+
+    def __init__(self, winkel: "Winkel", game, dataset):
+        super().__init__()
+        self.setObjectName("pagina")
+        self.winkel, self.game = winkel, game
+        self.lay = QVBoxLayout(self)
+        self.lay.setContentsMargins(36, 26, 36, 28)   # like AppPagina
+        self.lay.setSpacing(16)
+        self.terug = Knop(t("Terug", "Back"), "stil", "lijn:terug")
+        self.terug.clicked.connect(lambda _c=False: winkel.terug())
+        self.lay.addWidget(self.terug, 0, Qt.AlignmentFlag.AlignLeft)
+        header = QHBoxLayout()
+        header.setSpacing(20)
+        self.icon = IcoonChip("lijn:spel", "neutraal", maat=96, vol=False)
+        header.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
+        column = QVBoxLayout()
+        column.setSpacing(8)
+        self.name_label = label(game.name, "titel")
+        column.addWidget(self.name_label)
+        self.chips = game_chips(game)
+        if self.chips:
+            chips = Doorloop(6)
+            for c in self.chips:
+                chips.addWidget(c)
+            column.addLayout(chips)
+        column.addStretch(1)
+        header.addLayout(column, 1)
+        buttons = QVBoxLayout()
+        buttons.setSpacing(8)
+        self.steam_button = Knop(t("Bekijken in Steam", "View in Steam"), "rand")
+        self.steam_button.setMinimumWidth(140)
+        self.steam_button.clicked.connect(lambda _c=False: winkel.steam_action(self.game))
+        self.cancel_button = Knop(t("Annuleren", "Cancel"), "stil")
+        self.cancel_button.setMinimumWidth(140)
+        self.cancel_button.clicked.connect(lambda _c=False: winkel.cancel_app(STEAM_ID))
+        for k in (self.steam_button, self.cancel_button):
+            k.setAccessibleDescription(game.name)
+            buttons.addWidget(k)
+        buttons.addStretch(1)
+        header.addLayout(buttons)
+        self.lay.addLayout(header)
+        self.melding = Banner()
+        self.lay.addWidget(self.melding)
+
+        facts = Kaart(marge=20, ruimte=10)
+        verdict = games_compat.proton_verdict(game)
+        if verdict:
+            proton = t("{} · {} meldingen", "{} · {} reports").format(PROTON_WORD[verdict],
+                                                                     count_text(game.proton["reports"]))
+        else:
+            proton = t("Te weinig meldingen", "Not enough reports")
+        self.proton = label(proton)
+        if game.steam or game.proton:   # Proton runs Steam games: no Proton fact for a game that is not on Steam
+            AppPagina.feit(self, facts, "Proton", self.proton)
+        self.anticheat: QLabel | None = None
+        key = games_compat.anticheat_verdict(game)
+        if key:
+            engines = ", ".join(game.anticheat.get("engines") or []) or t("Onbekend", "Unknown")
+            value = QWidget()
+            value_layout = QVBoxLayout(value)
+            value_layout.setContentsMargins(0, 0, 0, 0)
+            value_layout.setSpacing(2)
+            self.anticheat = label(f"{engines} · {ANTICHEAT_WORD[key]}")
+            value_layout.addWidget(self.anticheat)
+            self.anticheat_line_label = label(anticheat_line(game), "klein")
+            value_layout.addWidget(self.anticheat_line_label)
+            AppPagina.feit(self, facts, t("Anti-cheat", "Anti-cheat"), value)
+
+        # Details (closed): the share and its time window, where the data comes from, its date and the sources' pages.
+        self.details_button = aligned(Knop(t("Details", "Details"), "stil", "lijn:onder"))
+        self.details_button.clicked.connect(lambda _c=False: self.toggle_details())
+        facts.lay.addWidget(self.details_button, 0, Qt.AlignmentFlag.AlignLeft)
+        self.details = QWidget()
+        self.details.lay = QVBoxLayout(self.details)
+        self.details.lay.setContentsMargins(0, 0, 0, 0)
+        self.details.lay.setSpacing(10)
+        p = game.proton
+        if p and p.get("reports"):
+            percent = int(float(p.get("runs", 0)) * 100)
+            window = t("afgelopen 12 maanden", "last 12 months") if p.get("window") == "12m" else \
+                t("sinds het begin", "all time")
+            self.share = label(t("{} % zegt dat het werkt · {}", "{} % say it runs · {}").format(percent, window))
+            AppPagina.feit(self, self.details, t("Meldingen", "Reports"), self.share)
+        self.sources = label(t("ProtonDB-meldingen (ODbL) · Are We Anti-Cheat Yet (MIT)",
+                               "ProtonDB reports (ODbL) · Are We Anti-Cheat Yet (MIT)"))
+        AppPagina.feit(self, self.details, t("Bronnen", "Sources"), self.sources)
+        date = date_text(dataset.generated if dataset is not None else "")
+        self.updated = label(date)
+        if date:
+            AppPagina.feit(self, self.details, t("Bijgewerkt", "Updated"), self.updated)
+        links = []
+        if game.steam:
+            links.append(link_button("protondb.com", f"https://www.protondb.com/app/{int(game.steam)}"))
+        slug = (game.anticheat or {}).get("slug")
+        if isinstance(slug, str) and re.match(r"^[a-z0-9][a-z0-9-]*$", slug):
+            links.append(link_button("areweanticheatyet.com", f"https://areweanticheatyet.com/game/{slug}"))
+        self.links = links
+        if links:
+            holder = QWidget()
+            holder_layout = Doorloop(4)
+            holder_layout.setContentsMargins(0, 0, 0, 0)
+            holder.setLayout(holder_layout)
+            for k in links:
+                holder_layout.addWidget(k)
+            AppPagina.feit(self, self.details, t("Links", "Links"), holder, midden=True)
+        self.details.hide()
+        facts.lay.addWidget(self.details)
+        self.lay.addWidget(facts)
+        self.lay.addStretch(1)
+        self.ververs()
+
+    def toggle_details(self) -> None:
+        opened = not self.details.isVisible()
+        self.details.setVisible(opened)
+        self.details_button.setIcon(lijn_icoon("boven" if opened else "onder", "tekst", 18, gekozen=None))
+
+    def ververs(self) -> None:
+        """The Steam button for what is true now (and why Steam did not install, after a failure)."""
+        w = self.winkel
+        w.set_steam_button(self.steam_button, self.cancel_button, self.game)
+        item = w.queue_item(STEAM_ID)
+        if w.app_state(STEAM_ID) == "failed" and item is not None and item.message and not self.melding.tekst.text():
+            self.melding.zet(item.message, "fout")
+
+    def zet_grootte(self) -> None:
+        """A game has no size here (the Store calls this on whatever page is open)."""
+
+    def zet_plaatje(self, _adres: str, _beeld) -> None:
+        """No screenshots (no artwork is downloaded for games)."""
+
+
 # ================================================================================== the install queue ===
 # The owner (2026-12): 'apps installeren queue'. Before this, the Store did one flatpak operation and greyed out every
 # other Install and Remove button until it was done: you had to wait, and come back for the next app. Now every
@@ -2891,8 +3160,7 @@ class Winkel(Venster):
         rechts.setContentsMargins(36, 26, 36, 28)
         rechts.setSpacing(18)
         # The search field is the title bar's pill (step 10: 400x28, round), in the middle of the window.
-        self.zoek = self.titlebar.set_search(t("Zoek een app, bijvoorbeeld \"foto's bewerken\"",
-                                               "Search for an app, for example \"edit photos\""), 400, pill=True)
+        self.zoek = self.titlebar.set_search(t("Zoek apps en games", "Search apps and games"), 400, pill=True)
         self.zoek.textChanged.connect(lambda _: self.toon())
         # Ook zoeken in alle apps van Flathub: even wachten tot je klaar bent met typen (2-4 ms per keer, maar de
         # kaarten maken kost meer).
@@ -2963,6 +3231,22 @@ class Winkel(Venster):
         rechts.addWidget(self.melding)
         self.raster_widget, self.raster = raster(2, 14)
         rechts.addWidget(self.raster_widget)
+
+        # Under the BugOS apps while searching: games (compat-badges), with their Proton and anti-cheat chips.
+        self.games_block = QWidget()
+        self.games_layout = QVBoxLayout(self.games_block)
+        self.games_layout.setContentsMargins(0, 10, 0, 0)
+        self.games_layout.setSpacing(12)
+        self.games_layout.addWidget(label(t("Games", "Games"), "kop2"))
+        self.games_group: Groep | None = None
+        self.game_rows: list[GameRow] = []
+        self._games_hits: list = []
+        self._games_query = ""
+        self.games_show_all = Knop("", "rand")
+        self.games_show_all.clicked.connect(lambda _c=False: self.show_more_games())
+        self.games_layout.addWidget(self.games_show_all, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.games_block.hide()
+        rechts.addWidget(self.games_block)
 
         # Onder de BugOS-apps: meer apps van Flathub (alleen tijdens het zoeken).
         self.meer_blok = QWidget()
@@ -3186,7 +3470,7 @@ class Winkel(Venster):
             return
         # What the Store itself found: the cards, and the web apps above them (a search for 'drive' found something,
         # so no 'Nothing found').
-        picks = len(self.kaarten) + len(getattr(self, "_web_rijen", {}))
+        picks = len(self.kaarten) + len(getattr(self, "_web_rijen", {})) + len(self._games_hits)
         self.meer_blok.show()
         resultaten: list[dict] = []
         if self.flathub is None:
@@ -3585,7 +3869,7 @@ class Winkel(Venster):
         # this on Windows?', the Downloads list and the button at the bottom of the sidebar.
         if getattr(self, "_windows_verbonden", False):
             self.windows_ververs()
-        for r in getattr(self, "_queue_rows", []):
+        for r in getattr(self, "_queue_rows", []) + getattr(self, "game_rows", []):
             try:
                 r.ververs()
             except RuntimeError:   # al weg
@@ -3768,6 +4052,7 @@ class Winkel(Venster):
             # Explore: under the warm block the apps get their own heading (the subject is already in the block).
             self.kop.setText(t("Populair op BugOS", "Popular on BugOS") if cat_id == "aanbevolen" else
                              item.text() if item else "")
+        self.search_games(zoek)
         for i, app in enumerate(apps):
             # Een app uit Flathub's lijst (in 'Mijn apps') heeft de velden van de index, geen 'cat'.
             kaart = FlathubKaart(app, self) if "cat" not in app else AppKaart(app, self)
@@ -5001,6 +5286,102 @@ class Winkel(Venster):
             kaart = AppKaart(app, self)
             self.kaarten.append(kaart)
             self.raster.addWidget(kaart, 1 + i // self.kolommen, i % self.kolommen)
+
+    # ---------------------------------------------------------------- games in search (compat-badges)
+    def search_games(self, query: str) -> int:
+        """The Games group under the BugOS apps for this search text: the first rows and 'Show all (N)'. Nothing
+        (no group, no message) without the dataset or without a match. Returns how many games match."""
+        if query == self._games_query and (self.games_group is not None or not query):
+            return len(self._games_hits)   # the same text (toon() again after an install): keep the rows
+        self._games_query = query
+        self.game_rows = []
+        if self.games_group is not None:
+            self.games_layout.removeWidget(self.games_group)
+            self.games_group.hide()
+            self.games_group.deleteLater()
+            self.games_group = None
+        hits = games_compat.search(games_compat.load(), query) if len(query) >= games_compat.MIN_QUERY else []
+        self._games_hits = hits
+        if not hits:
+            self.games_block.hide()
+            return 0
+        self.games_group = Groep()
+        self.games_group.lay.setContentsMargins(4, 4, 4, 4)   # like web_groep
+        self.games_layout.insertWidget(1, self.games_group)
+        self.add_game_rows(GAMES_FIRST)
+        self.games_block.show()
+        return len(hits)
+
+    def add_game_rows(self, count: int) -> None:
+        """Add rows to the Games group, and set 'Show all (N)' or 'Show more (N)' for the rest."""
+        first = len(self.game_rows)
+        for game in self._games_hits[first:first + count]:
+            row = GameRow(game, self)
+            self.game_rows.append(row)
+            self.games_group.voeg(row)
+        rest = len(self._games_hits) - len(self.game_rows)
+        if rest <= GAMES_PAGE:
+            total = count_text(len(self._games_hits))
+            self.games_show_all.setText(t("Alles tonen ({})", "Show all ({})").format(total))
+        else:
+            self.games_show_all.setText(t("Meer laten zien ({})", "Show more ({})").format(count_text(rest)))
+        self.games_show_all.setVisible(rest > 0)
+
+    def show_more_games(self) -> None:
+        """'Show all (N)': the other games (in steps of GAMES_PAGE), with the focus on the first new row."""
+        before = len(self.game_rows)
+        self.add_game_rows(GAMES_PAGE)
+        if len(self.game_rows) > before:
+            self.game_rows[before].setFocus()
+
+    def show_game(self, game, back_focus: QWidget | None = None) -> None:
+        """The page of a game (a click on its row)."""
+        if self.stapel.currentIndex() == 0:   # remember where you were in the list (like toon_pick)
+            self._terug_naar = (self.scroll.verticalScrollBar().value(), back_focus or self.focusWidget())
+        self.zet_pagina(GamePage(self, game, games_compat.load()), f"game:{game.steam or game.name}")
+
+    def steam_pick(self) -> dict | None:
+        """Steam as an app of the BugOS selection (store.json), for 'Get Steam'."""
+        return next((a for a in self.cat["apps"] if a["id"] == STEAM_ID), None)
+
+    def set_steam_button(self, button: Knop, cancel: Knop, game) -> None:
+        """The Steam button of a game (row or page): View in Steam when Steam is there, Get Steam when it is not,
+        the install progress while Steam is in the queue, Try again after a failure. No Steam id: no button."""
+        state = self.app_state(STEAM_ID)
+        busy = state in ("running", "queued")
+        there = STEAM_ID in self.installed
+        cancel.setVisible(bool(game.steam) and self.queue_can_cancel(STEAM_ID))
+        if not game.steam or (not there and self.steam_pick() is None):
+            button.hide()
+            return
+        button.show()
+        if busy:
+            text, kind, enabled = self.queue_button_text(STEAM_ID), "hoofd", False
+        elif there:
+            text, kind, enabled = t("Bekijken in Steam", "View in Steam"), "rand", True
+        elif state == "failed":
+            text, kind, enabled = t("Opnieuw proberen", "Try again"), "hoofd", True
+        else:
+            text, kind, enabled = t("Steam installeren", "Get Steam"), "hoofd", True
+        button.setText(text)
+        button.setEnabled(enabled)
+        if button.property("soort") != kind:
+            button.setProperty("soort", kind)
+            button.style().unpolish(button)
+            button.style().polish(button)
+
+    def steam_action(self, game) -> None:
+        """View in Steam: the game's store page in the Steam client. Get Steam: Steam into the install queue, like
+        Install on its card (one queue, one entry point)."""
+        if not game.steam:
+            return
+        if STEAM_ID in self.installed:
+            start("xdg-open", f"steam://store/{int(game.steam)}")
+            return
+        pick = self.steam_pick()
+        if pick is not None:
+            self.installeer(pick)
+            self.ververs_alles()
 
     def web_bijwerken(self) -> None:
         """Once each time the Store opens: bring the starters of an older BugOS up to date (a new address or icon

@@ -14,7 +14,7 @@
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="$(realpath "${1:?pad naar bugos-shell}")"
-TMP="$(mktemp -d)"
+TMP="$(mktemp -d)" && [ -d "$TMP" ] || { echo "FAIL  mktemp failed, nothing run"; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 export ROOT BIN TMP
 

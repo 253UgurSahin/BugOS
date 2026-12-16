@@ -94,6 +94,7 @@ SNELTOETSEN = [
     ("slot", ("Vergrendelen", "Lock"), "Win + L"),
     ("terminal", ("Terminal", "Terminal"), "Ctrl + Alt + T"),
     ("grafiek", ("Taakbeheer", "Task Manager"), "Ctrl + Shift + Esc"),
+    ("spel", ("Prestatie-overlay", "Performance overlay"), "Win + Alt + F"),
     ("schermen", ("Ander venster", "Other window"), "Alt + Tab"),
 ]
 

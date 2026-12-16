@@ -127,6 +127,13 @@ oude_namen() {
     fi
     # Het oude game-modusbestand (MANGOHUD=1): anders bleef de FPS-teller voor altijd aan.
     rm -f "$CONFIG/environment.d/90-bugos-spelmodus.conf"
+    # The performance overlay moved to ~/.config/MangoHud/bugos.conf (the Steam Flatpak can read that folder). The old
+    # file goes once neither this session nor the next sign-in (environment.d) reads it any more.
+    local old_mh="$CONFIG/bugos/mangohud.conf"
+    if [ -f "$old_mh" ] && [ "${MANGOHUD_CONFIGFILE:-}" != "$old_mh" ] &&
+        ! grep -qxF "MANGOHUD_CONFIGFILE=$old_mh" "$CONFIG/environment.d/80-bugos-mangohud.conf" 2>/dev/null; then
+        rm -f "$old_mh"
+    fi
 }
 
 # Een eigen KDE-accentkleur maakt de zachte BugOS-selectie fel (oude BugOS zette die). Alleen bij de eerste keer:

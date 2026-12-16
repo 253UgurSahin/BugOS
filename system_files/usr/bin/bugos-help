@@ -257,8 +257,28 @@ def controle_updates() -> Uitslag:
                                "Updates are automatic. None is waiting for a restart right now."))
 
 
+def gpu_reset_all() -> None:
+    """Graphics card tuning back to the driver defaults (bugos-gpu-root asks for the password through polkit)."""
+    import bugos_gpu
+    draai("pkexec", bugos_gpu.HELPER, "reset", "all", timeout=300)
+
+
+def controle_videokaart() -> Uitslag:
+    """Graphics card tuning (Settings > Apps and gaming > Graphics card): custom values, or a reset after a crash."""
+    import bugos_gpu
+    naam = t("Videokaart", "Graphics card")
+    if bugos_gpu.reset_notice():
+        return Uitslag(naam, PROBLEEM, t("De instellingen zijn teruggezet na een crash.",
+                                         "Settings were reset after a crash."),
+                       lambda: start("bugos-settings", "graphics-card"), t("Instellingen openen", "Open Settings"))
+    if bugos_gpu.tuned():
+        return Uitslag(naam, OK, t("Eigen instellingen.", "Custom settings."), gpu_reset_all,
+                       t("Standaard terugzetten", "Reset to default"))
+    return Uitslag(naam, OK, t("Standaardinstellingen.", "Default settings."))
+
+
 CONTROLES = [controle_internet, controle_wifi, controle_bluetooth, controle_geluid,
-             controle_printer, controle_opslag, controle_updates]
+             controle_printer, controle_opslag, controle_updates, controle_videokaart]
 
 
 def alles_controleren() -> list[Uitslag]:
@@ -280,7 +300,7 @@ TEKEN = {OK: "✅", LET_OP: "⚠️", PROBLEEM: "❌", ONBEKEND: "❔"}
 ICONEN = {
     "controle_internet": "lijn:wereld", "controle_wifi": "lijn:wifi", "controle_bluetooth": "lijn:bluetooth",
     "controle_geluid": "lijn:geluid", "controle_printer": "lijn:printer",
-    "controle_opslag": "lijn:opslag", "controle_updates": "lijn:verversen",
+    "controle_opslag": "lijn:opslag", "controle_updates": "lijn:verversen", "controle_videokaart": "lijn:videokaart",
 }
 TINT = {OK: "groen", LET_OP: "oranje", PROBLEEM: "rood", ONBEKEND: "grijs"}
 
@@ -288,10 +308,63 @@ TINT = {OK: "groen", LET_OP: "oranje", PROBLEEM: "rood", ONBEKEND: "grijs"}
 def venster() -> int:
     from bugos_ui import (K, Knop, TitleBar, label, lijn_icoon, lijn_pixmap, maak_app, pagina, px, schuifbaar,
                           uitvoeren)
-    from PySide6.QtCore import QRectF, QSize, Qt, QThread, QTimer, Signal
+    from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, QThread, QTimer, Signal
     from PySide6.QtGui import QColor, QFont, QPainter, QPen
-    from PySide6.QtWidgets import (QAbstractSlider, QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton,
-                                   QVBoxLayout, QWidget)
+    from PySide6.QtWidgets import (QAbstractSlider, QApplication, QFrame, QHBoxLayout, QLabel, QLayout, QMenu,
+                                   QPushButton, QVBoxLayout, QWidget)
+
+    class ChipFlow(QLayout):
+        """Chips in rows that wrap to the width of the card (a row that does not fit would widen the window)."""
+
+        def __init__(self, parent: QWidget, left: int, spacing: int):
+            super().__init__(parent)
+            self.items: list = []
+            self.left, self.gap = left, spacing
+            self.setContentsMargins(0, 0, 0, 0)
+
+        def addItem(self, item) -> None:  # noqa: N802
+            self.items.append(item)
+
+        def count(self) -> int:
+            return len(self.items)
+
+        def itemAt(self, i: int):  # noqa: N802
+            return self.items[i] if 0 <= i < len(self.items) else None
+
+        def takeAt(self, i: int):  # noqa: N802
+            return self.items.pop(i) if 0 <= i < len(self.items) else None
+
+        def expandingDirections(self):  # noqa: N802
+            return Qt.Orientation(0)
+
+        def hasHeightForWidth(self) -> bool:  # noqa: N802
+            return True
+
+        def heightForWidth(self, width: int) -> int:  # noqa: N802
+            return self.place(QRect(0, 0, width, 0), move=False)
+
+        def setGeometry(self, rect) -> None:  # noqa: N802
+            super().setGeometry(rect)
+            self.place(rect, move=True)
+
+        def sizeHint(self) -> QSize:  # noqa: N802
+            return self.minimumSize()
+
+        def minimumSize(self) -> QSize:  # noqa: N802
+            widest = max((i.sizeHint().width() for i in self.items), default=0)
+            return QSize(self.left + widest, self.heightForWidth(self.left + widest))
+
+        def place(self, rect, move: bool) -> int:
+            x, y, row = rect.x() + self.left, rect.y(), 0
+            for item in self.items:
+                size = item.sizeHint()
+                if x > rect.x() + self.left and x + size.width() > rect.right() + 1:
+                    x, y, row = rect.x() + self.left, y + row + self.gap, 0
+                if move:
+                    item.setGeometry(QRect(QPoint(x, y), size))
+                x += size.width() + self.gap
+                row = max(row, size.height())
+            return y + row - rect.y()
 
     class Klusje(QThread):
         """Iets traags (alles nakijken, een reparatie) op de achtergrond, zodat het venster niet vastloopt."""
@@ -393,9 +466,10 @@ def venster() -> int:
 
     class InOrde(QFrame):
         """Everything that is fine, folded into one card: a tick, 'n things are fine' and small chips.
-        Click the top line to unfold it and read what was checked."""
+        Click the top line to unfold it and read what was checked. A line with an action ('Reset to default') gets
+        a quiet button next to it; repareer(knop, f) runs it like a problem card's button."""
 
-        def __init__(self, goed: list[Uitslag], onbekend: list[Uitslag]):
+        def __init__(self, goed: list[Uitslag], onbekend: list[Uitslag], repareer=None):
             super().__init__()
             self.setObjectName("inorde")
             lay = QVBoxLayout(self)
@@ -420,25 +494,32 @@ def venster() -> int:
             self.kop.toggled.connect(self.klap)
             lay.addWidget(self.kop)
             self.chips = QWidget()
-            cl = QHBoxLayout(self.chips)
-            cl.setContentsMargins(px(32), 0, 0, 0)
-            cl.setSpacing(px(6))
+            cl = ChipFlow(self.chips, px(32), px(6))
             for u in goed + onbekend:
                 c = Chipje(u.naam, u.stand == ONBEKEND)
                 c.setToolTip(u.tekst)
                 cl.addWidget(c)
-            cl.addStretch(1)
             lay.addWidget(self.chips)
             self.details = QWidget()
             dl = QVBoxLayout(self.details)
             dl.setContentsMargins(px(32), 0, 0, 0)
             dl.setSpacing(px(8))
+            self.knoppen: list = []
             for u in goed + onbekend:
+                rij = QHBoxLayout()
+                rij.setSpacing(px(12))
                 r = QVBoxLayout()
                 r.setSpacing(0)
                 r.addWidget(label(u.naam, "rij"))
                 r.addWidget(label(u.tekst, "klein"))
-                dl.addLayout(r)
+                rij.addLayout(r, 1)
+                if u.repareer and u.repareer_tekst and repareer is not None:
+                    knop = Knop(u.repareer_tekst, "rand")
+                    knop.setAccessibleDescription(f"{u.naam}. {u.tekst}")
+                    knop.clicked.connect(lambda _=False, k=knop, f=u.repareer: repareer(k, f))
+                    rij.addWidget(knop, 0, Qt.AlignmentFlag.AlignVCenter)
+                    self.knoppen.append(knop)
+                dl.addLayout(rij)
             lay.addWidget(self.details)
             self.klap(False)
 
@@ -624,7 +705,7 @@ def venster() -> int:
             for u in sorted(problemen, key=lambda x: {PROBLEEM: 0, LET_OP: 1}[x.stand]):
                 self.blokken.append(self.probleem_kaart(u))
             if goed or onbekend:
-                self.blokken.append(InOrde(goed, onbekend))
+                self.blokken.append(InOrde(goed, onbekend, self.repareer))
             for b in self.blokken:
                 self.groep_plek.addWidget(b)
 
@@ -659,6 +740,11 @@ def als_tekst(uitslagen: list[Uitslag]) -> str:
         pass
     for u in uitslagen:
         regels.append(f"{TEKEN[u.stand]} {u.naam}: {u.tekst}")
+    try:   # the raw numbers of graphics card tuning (values, overdrive, kernel taint) belong in the report, not the window
+        import bugos_gpu
+        regels += bugos_gpu.report_lines()
+    except Exception:  # noqa: BLE001  the report must always come out
+        pass
     return "\n".join(regels)
 
 
