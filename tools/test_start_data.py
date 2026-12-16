@@ -73,7 +73,10 @@ def draai(*args: str, env_extra: dict | None = None) -> str:
                BUGOS_SYS=str(TMP / "sys"), XDG_CURRENT_DESKTOP="KDE",
                # No systemd user manager unless a check gives one (env_extra): the CI runner has a real one, and
                # then apps would start through systemd-run and 'keep awake' would be offered.
-               XDG_RUNTIME_DIR=str(TMP / "run-none"))
+               XDG_RUNTIME_DIR=str(TMP / "run-none"),
+               # The CI runner sets XDG_CONFIG_HOME and XDG_CACHE_HOME to the runner's own home: use the test's.
+               XDG_CONFIG_HOME=str(TMP / "thuis" / ".config"), XDG_CACHE_HOME=str(TMP / "thuis" / ".cache"),
+               XDG_STATE_HOME=str(TMP / "thuis" / ".local" / "state"))
     env.update(env_extra or {})
     r = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, timeout=30, env=env,
                        check=False)
