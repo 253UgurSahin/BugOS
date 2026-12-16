@@ -58,7 +58,7 @@ if not DUTCH:
     check(stale.returncode == 0, "index: settings-index.json is up to date (else run: python3 "
                                  "tools/build-settings-index.py)")
     if stale.returncode:
-        print(stale.stderr[-1500:])
+        print(stale.stderr[-6000:])
 
 try:
     data = json.loads(INDEX.read_text(encoding="utf-8"))

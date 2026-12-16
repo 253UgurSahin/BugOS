@@ -23,6 +23,7 @@ command regenerates it: python3 tools/build-settings-index.py
 
 from __future__ import annotations
 
+import difflib
 import importlib.machinery
 import importlib.util
 import json
@@ -270,6 +271,10 @@ def main() -> int:
         old = TARGET.read_text(encoding="utf-8") if TARGET.exists() else ""
         if old != text:
             print(f"{TARGET.relative_to(ROOT)} is stale: run python3 tools/build-settings-index.py", file=sys.stderr)
+            # What differs, so a failure on another machine (CI) can be read from its log.
+            diff = difflib.unified_diff(old.splitlines(), text.splitlines(), "in the repository", "built now", n=2,
+                                        lineterm="")
+            print("\n".join(list(diff)[:80]), file=sys.stderr)
             return 1
         print(f"{TARGET.relative_to(ROOT)} is up to date")
         return 0
