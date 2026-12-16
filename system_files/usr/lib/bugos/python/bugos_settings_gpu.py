@@ -1,9 +1,11 @@
 """BugOS Settings: Apps and gaming > Graphics card (GraphicsCardPage, key 'graphics-card').
 
 Where AMD Adrenalin and the Nvidia App put it: the card, Upscaling (FSR 4 / DLSS upgrade, bugos_upscaling) and
-Performance tuning (power limit, fan, and with Advanced tuning the clock, voltage and memory clock; bugos_gpu). The
-page reads sysfs and /var/lib/bugos/gpu/state.json, so opening it never asks for a password; Apply, Reset and
-Advanced tuning go through pkexec /usr/libexec/bugos-gpu-root. Apply asks "Keep these settings?" and reverts after
+Performance tuning (power limit, fan, and with Advanced tuning the clock, voltage and memory clock; bugos_gpu). On
+Nvidia: power limit, fan and, under Advanced, the GPU and memory clock offsets, with no unlock. The page reads sysfs,
+/var/lib/bugos/gpu/state.json and nvml.json, so opening it never asks for a password (an Nvidia card's limits are read
+once per driver with 'bugos-gpu-root probe', which polkit allows without one); Apply, Reset and Advanced tuning go
+through pkexec /usr/libexec/bugos-gpu-root. Apply asks "Keep these settings?" and reverts after
 15 seconds without an answer, like a display change in Windows. Numbers and ids go to the journal, not on the page.
 """
 
@@ -61,6 +63,11 @@ class ValueSlider(QWidget):
             return
         self.getal.setText(self.text_for(value))
         self.changed.emit(value)
+
+    def set_step(self, step: int) -> None:
+        self.step = step
+        self.balk.setSingleStep(step)
+        self.balk.setPageStep(step * 10)
 
     def set_range(self, lo: int, hi: int) -> None:
         self.balk.blockSignals(True)
@@ -280,6 +287,7 @@ class GraphicsCardPage(Blad):
         self.result = ""
         self.loading = False
         self.limits: dict[str, tuple[int, int]] = {}
+        self.probed: set[str] = set()   # Nvidia cards whose limits were asked for in this visit (asked once)
 
         self.chooser_box = QWidget()
         QVBoxLayout(self.chooser_box).setContentsMargins(0, 0, 0, 0)
@@ -397,22 +405,38 @@ class GraphicsCardPage(Blad):
         if self.loading:
             return
         self.loading = True
-        op_achtergrond(self, self.load, self.show_cards)
+        helper, probed = list(self.HELPER), set(self.probed)
+        op_achtergrond(self, lambda: self.load(helper, probed), self.show_cards)
 
     @staticmethod
-    def load() -> dict:
+    def load(helper: list[str] | None = None, probed: set[str] | None = None) -> dict:
         if bi.VOORBEELD:
             state = {"cards": dict(bi._VB.get("gpu_tuned", {})),
                      "overdrive_requested": bi._VB.get("gpu_overdrive_requested")}
             notice = bool(bi._VB.get("gpu_reset_notice", False))
         else:
             state, notice = gpu.read_state(), gpu.reset_notice()
-        return {"cards": gpu.cards(), "state": state, "notice": notice, "offers": up.offers(),
-                "upscaling": {k: up.status(k) for k in up.KINDS}}
+        found = gpu.cards()
+        asked = []
+        # An Nvidia card's limits come from NVML through LACT, whose socket is root-only: the helper reads them once
+        # per driver (polkit org.bugos.gpu.probe: no password for the active session), then nvml.json has them.
+        for card in found:
+            if card.needs_probe and helper and card.slot not in (probed or set()):
+                asked.append(card.slot)
+                try:
+                    subprocess.run([*helper, "probe", card.slot], capture_output=True, text=True, timeout=60,
+                                   check=False)
+                except (OSError, subprocess.SubprocessError):
+                    pass
+        if asked:
+            found = gpu.cards()
+        return {"cards": found, "state": state, "notice": notice, "offers": up.offers(),
+                "upscaling": {k: up.status(k) for k in up.KINDS}, "probed": asked}
 
     def show_cards(self, data) -> None:
         self.loading = False
         data = data or {"cards": [], "state": {"cards": {}}, "notice": False, "offers": [], "upscaling": {}}
+        self.probed.update(data.get("probed", []))
         self.cards = list(data["cards"])
         self.state = data["state"]
         slot = self.card.slot if self.card and any(c.slot == self.card.slot for c in self.cards) \
@@ -454,7 +478,7 @@ class GraphicsCardPage(Blad):
             self.card_row.zet_uitleg("")
         else:
             self.card_row.titel.setText(card.full_name)
-            detail = [card.driver or t("geen stuurprogramma", "no driver")]
+            detail = [card.driver or t("geen stuurprogramma", "no driver")]   # 'amdgpu', 'nvidia', 'nouveau'…
             if card.memory:
                 detail.append(f"{round(card.memory / 1024 ** 3)} GB")
             self.card_row.zet_uitleg(" · ".join(detail))
@@ -481,13 +505,16 @@ class GraphicsCardPage(Blad):
             curve = saved.get("fan_curve") or gpu.default_curve(card)
             info = card.fan_curve
             axis = t("Hotspot", "Hotspot") if info and info.sensor == "junction" else t("Temperatuur", "Temperature")
+            # Nvidia: the GPU core temperature (what LACT's curve follows), labelled Temperature too
             self.curve.set_curve(curve, info.temp_range if info else (20, 100), info.speed_range if info else (0, 100),
                                  axis)
             self.fan_mode.zet("custom" if saved.get("fan_curve") else "auto")
         self.zero_rpm_row.setVisible(card.zero_rpm is not None)
         self.zero_rpm.zet_stil(bool(saved.get("zero_rpm", card.zero_rpm)))
-        # Advanced: clocks and voltage with overdrive, else the unlock row.
+        # Advanced: clocks and voltage with overdrive, else the unlock row. Nvidia: the two clock offsets, no unlock.
         limits = gpu.ranges(card)
+        self.clock.set_step(5)
+        self.mclk.set_step(10 if card.is_nvidia else 1)
         if "clock_offset" in limits:
             self.clock_row.titel.setText(t("Kloksnelheid-offset GPU", "GPU clock offset"))
             self.clock.set_range(*limits["clock_offset"])
@@ -500,7 +527,12 @@ class GraphicsCardPage(Blad):
         if "voltage_offset" in limits:
             self.voltage.set_range(*limits["voltage_offset"])
             self.voltage.zet(saved.get("voltage_offset") or 0)
+        if "mem_clock_offset" in limits:
+            self.mclk_row.titel.setText(t("Geheugenklok-offset", "Memory clock offset"))
+            self.mclk.set_range(*limits["mem_clock_offset"])
+            self.mclk.zet(saved.get("mem_clock_offset") or 0)
         if "max_memory_clock" in limits:
+            self.mclk_row.titel.setText(t("Max. geheugenklok", "Max memory clock"))
             self.mclk.set_range(*limits["max_memory_clock"])
             self.mclk.zet(saved.get("max_memory_clock") or (card.od.mclk[1] if card.od and card.od.mclk else
                                                             limits["max_memory_clock"][1]))
@@ -517,19 +549,25 @@ class GraphicsCardPage(Blad):
         card = self.card
         has_od = bool(card and card.od)
         requested = bool(self.state.get("overdrive_requested"))
-        self.advanced_row.setVisible(True)
-        self.advanced_row.zet_uitleg("" if self.advanced_open else
-                                     t("Kloksnelheid en spanning", "Clock and voltage"))
-        show = self.advanced_open
+        nvidia = bool(card and card.is_nvidia)
+        if nvidia:   # offsets need no unlock: Advanced holds them only, and hides when NVML offers none
+            self.advanced_row.setVisible(bool(self.limits.keys() & {"clock_offset", "mem_clock_offset"}))
+            self.advanced_row.zet_uitleg("" if self.advanced_open else
+                                         t("GPU- en geheugenklok", "GPU and memory clock"))
+        else:
+            self.advanced_row.setVisible(True)
+            self.advanced_row.zet_uitleg("" if self.advanced_open else
+                                         t("Kloksnelheid en spanning", "Clock and voltage"))
+        show = self.advanced_open and self.advanced_row.isVisibleTo(self)
         self.advanced_row.setProperty("uitgeklapt", show)
         if self.advanced_row.pijl is not None:   # down while open, right while closed, like every expander here
             zet_label_icoon(self.advanced_row.pijl, lijn_icoon("onder" if show else "rechts", "tekst3", 16,
                                                                gekozen=None), 16)
         self.clock_row.setVisible(show and ("clock_offset" in self.limits or "max_core_clock" in self.limits))
         self.voltage_row.setVisible(show and "voltage_offset" in self.limits)
-        self.mclk_row.setVisible(show and "max_memory_clock" in self.limits)
-        self.unlock_row.setVisible(show and not has_od and not requested)
-        self.lock_row.setVisible(show and (has_od or requested))
+        self.mclk_row.setVisible(show and ("max_memory_clock" in self.limits or "mem_clock_offset" in self.limits))
+        self.unlock_row.setVisible(show and not nvidia and not has_od and not requested)
+        self.lock_row.setVisible(show and not nvidia and (has_od or requested))
         if has_od and self.state.get("overdrive_requested") is False:   # turned off, waiting for the restart
             self.lock_row.zet_uitleg(t("Gaat uit na opnieuw opstarten.", "Turns off after a restart."))
         elif has_od:
@@ -554,15 +592,16 @@ class GraphicsCardPage(Blad):
             self.edited()
 
     def show_fan_now(self) -> None:
+        nvidia = bool(self.card and self.card.is_nvidia)   # nvidia-smi: temperature and fan %, no RPM
         if self.card is None or bi.VOORBEELD:
-            temp, rpm = (54, 1200) if self.card is not None else (None, None)
+            temp, speed = ((54, 35) if nvidia else (54, 1200)) if self.card is not None else (None, None)
         else:
-            temp, rpm = gpu.fan_now(self.card)
+            temp, speed = gpu.nvidia_now(self.card) if nvidia else gpu.fan_now(self.card)
         parts = []
         if temp is not None:
             parts.append(f"{temp} °C")
-        if rpm is not None:
-            parts.append(f"{_num(rpm)} RPM")
+        if speed is not None:
+            parts.append(f"{speed} %" if nvidia else f"{_num(speed)} RPM")
         self.fan_now.setText(t("Nu: {v}", "Now: {v}").format(v=" · ".join(parts)) if parts else "")
         self.fan_now.setVisible(bool(parts))
 
@@ -594,6 +633,8 @@ class GraphicsCardPage(Blad):
                 else self.clock.value()
         if "voltage_offset" in limits:
             values["voltage_offset"] = self.voltage.value() or None
+        if "mem_clock_offset" in limits:
+            values["mem_clock_offset"] = self.mclk.value() or None
         if "max_memory_clock" in limits:
             base = card.od.mclk[1] if card.od and card.od.mclk else None
             values["max_memory_clock"] = None if self.mclk.value() == base and "max_memory_clock" not in self.saved \

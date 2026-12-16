@@ -1,4 +1,5 @@
-"""Graphics card tuning (Settings > Apps and gaming > Graphics card): what an AMD card offers, and the LACT client.
+"""Graphics card tuning (Settings > Apps and gaming > Graphics card): what an AMD or Nvidia card offers, and the LACT
+client.
 
 No Qt: used by Settings (bugos_settings_gpu), the root helper (/usr/libexec/bugos-gpu-root), Help and the reset
 notice (bugos-gpu-notice.service runs 'python3 bugos_gpu.py notice'). Tested in tools/test_gpu_tuning.py.
@@ -15,7 +16,19 @@ What is offered, per AMD card (vendor 0x1002, driver amdgpu), only where sysfs h
 - Zero RPM: gpu_od/fan_ctrl/fan_zero_rpm_enable (RDNA 3+, kernel 6.13+).
 - Overdrive (amdgpu.ppfeaturemask bit 14, a kernel argument): GPU clock offset (OD_SCLK_OFFSET, RDNA 4) or max GPU
   clock (OD_SCLK, RDNA 1-3), voltage offset (OD_VDDGFX_OFFSET), max memory clock (OD_MCLK), all with OD_RANGE.
-Nvidia and Intel: not offered ("Tuning isn't available for this graphics card.").
+
+What is offered per Nvidia card on the proprietary driver (vendor 0x10de, driver nvidia), the Nvidia App's
+"Performance" set. LACT reads it through NVML (it dlopens libnvidia-ml.so.1, from the driver's libnvidia-ml or
+nvidia-driver-common package), and only where NVML reports it:
+- Power limit: NVML's power management limit constraints and default (laptops usually report none: the row hides).
+- Fan: Automatic or Custom curve, only with driver 520 or newer (nvmlDeviceGetMinMaxFanSpeed / SetFanSpeed_v2) on a
+  card with fans (laptops report none). LACT runs the curve in software on the GPU core temperature.
+- GPU clock offset and memory clock offset (P-state 0, LACT's gpu_clock_offsets / mem_clock_offsets): no unlock and
+  no kernel argument needed.
+LACT's socket is root-only, so Settings cannot ask it: 'bugos-gpu-root probe' (polkit org.bugos.gpu.probe, no
+password for the active session) reads the limits once per driver version and keeps them in nvml.json next to
+state.json. On a computer with such an Nvidia card (BugOS for Nvidia, a hybrid laptop) only the Nvidia card is tuned.
+Intel and nouveau: not offered ("Tuning isn't available for this graphics card.").
 
 Test hooks: BUGOS_SYS (a fake /sys), BUGOS_GPU_STATE (instead of /var/lib/bugos/gpu), BUGOS_LACT_SOCKET,
 BUGOS_LACT_CONFIG, BUGOS_GPU_LOG (also write journal lines to this file).
@@ -42,7 +55,10 @@ OVERDRIVE_BIT = 0x4000                 # PP_OVERDRIVE_MASK in amdgpu.ppfeaturema
 TAINT_CPU_OUT_OF_SPEC = 1 << 2         # 'S': what amdgpu sets when overdrive is on
 CONFIRM_SECONDS = 15                   # the "Keep these settings?" dialog
 FIELDS = ("power_cap", "fan_curve", "zero_rpm", "clock_offset", "max_core_clock", "voltage_offset",
-          "max_memory_clock")
+          "max_memory_clock", "mem_clock_offset")
+NVIDIA_FAN_DRIVER = 520                # first driver with nvmlDeviceGetMinMaxFanSpeed and SetFanSpeed_v2
+NVIDIA_PSTATE = "0"                    # LACT applies Nvidia clock offsets per P-state; the Nvidia App's offset is P0
+NVIDIA_TEMP_RANGE = (20, 100)          # the curve's temperature axis on Nvidia (GPU core temperature, °C)
 # A starting point for a custom curve: (temperature °C, fan %), clamped into what the card allows.
 DEFAULT_CURVE = ((40, 30), (55, 40), (65, 55), (75, 75), (85, 100))
 # The shipped /etc/lact/config.yaml (system_files/etc/lact/config.yaml). The guard writes this back after a crash.
@@ -196,6 +212,49 @@ class PowerRange:
 
 
 @dataclass
+class NvmlInfo:
+    """What LACT reports about an Nvidia card through NVML (device_info, device_stats, device_clocks_info)."""
+    available: bool
+    driver_version: str = ""
+    reason: str = ""                                # when not available: nvml, lactd, escape or card
+    power: PowerRange | None = None
+    fan_speed: tuple[int, int] | None = None        # % a custom curve may use (see nvml_from_lact)
+    gpu_offset: tuple[int, int] | None = None       # MHz, P0
+    mem_offset: tuple[int, int] | None = None       # MHz, P0
+    memory: int = 0                                 # bytes of video memory
+    boot_id: str = ""                               # a failed read is tried again after the next start
+
+    def to_dict(self) -> dict:
+        out = {"available": self.available, "driver_version": self.driver_version, "memory": self.memory}
+        if self.reason:
+            out["reason"] = self.reason
+        if self.boot_id:
+            out["boot_id"] = self.boot_id
+        if self.power:
+            out["power"] = [self.power.minimum, self.power.maximum, self.power.default, self.power.current]
+        for key in ("fan_speed", "gpu_offset", "mem_offset"):
+            if getattr(self, key):
+                out[key] = list(getattr(self, key))
+        return out
+
+    @classmethod
+    def from_dict(cls, data) -> NvmlInfo | None:
+        if not isinstance(data, dict) or not isinstance(data.get("available"), bool):
+            return None
+
+        def pair(key):
+            v = data.get(key)
+            ok = isinstance(v, list) and len(v) == 2 and all(isinstance(x, int) and not isinstance(x, bool) for x in v)
+            return (v[0], v[1]) if ok and v[0] < v[1] else None
+        power = data.get("power")
+        power = PowerRange(*power) if isinstance(power, list) and len(power) == 4 \
+            and all(isinstance(x, int) for x in power) and power[0] < power[1] else None
+        return cls(data["available"], str(data.get("driver_version", "")), str(data.get("reason", "")), power,
+                   pair("fan_speed"), pair("gpu_offset"), pair("mem_offset"), int(data.get("memory") or 0),
+                   str(data.get("boot_id", "")))
+
+
+@dataclass
 class Card:
     slot: str
     name: str
@@ -213,15 +272,29 @@ class Card:
     fan_curve: FanCurveInfo | None = None
     zero_rpm: bool | None = None
     od: OdTable | None = None
+    nvml: NvmlInfo | None = None          # Nvidia: the limits LACT read through NVML (None: not read yet)
+    beside_nvidia: bool = False           # an AMD card next to an Nvidia card on the nvidia driver: not tuned
 
     @property
     def full_name(self) -> str:
         return _drivers.GraphicsCard(self.vendor, self.name, self.driver, self.slot).full_name
 
     @property
+    def is_nvidia(self) -> bool:
+        """An Nvidia card on the proprietary driver (nouveau has no NVML)."""
+        return self.vendor == "nvidia" and self.driver == "nvidia"
+
+    @property
     def supported(self) -> bool:
-        """AMD on amdgpu: the only cards BugOS tunes for now."""
-        return self.vendor == "amd" and self.driver == "amdgpu"
+        """AMD on amdgpu, or Nvidia on the nvidia driver once LACT has read its limits through NVML."""
+        if self.is_nvidia:
+            return self.nvml is not None and self.nvml.available
+        return self.vendor == "amd" and self.driver == "amdgpu" and not self.beside_nvidia
+
+    @property
+    def needs_probe(self) -> bool:
+        """An Nvidia card whose NVML limits are not known for this driver yet (bugos-gpu-root probe reads them)."""
+        return self.is_nvidia and self.nvml is None
 
     @property
     def overdrive(self) -> bool:
@@ -229,12 +302,14 @@ class Card:
 
     @property
     def tunable(self) -> bool:
-        return self.supported and bool(self.power or self.fan or self.od or self.zero_rpm is not None)
+        offsets = bool(self.nvml and (self.nvml.gpu_offset or self.nvml.mem_offset))
+        return self.supported and bool(self.power or self.fan or self.od or self.zero_rpm is not None or offsets)
 
     @property
     def needs_overdrive(self) -> bool:
-        """Advanced tuning would add something here (an AMD card without overdrive tables)."""
-        return self.supported and self.od is None
+        """Advanced tuning would add something here (an AMD card without overdrive tables). Never on Nvidia: its
+        clock offsets need no unlock."""
+        return self.supported and not self.is_nvidia and self.od is None
 
     def pci_id(self) -> str:
         return f"{self.vendor_id.removeprefix('0x')}:{self.device_id.removeprefix('0x')}"
@@ -264,6 +339,9 @@ def read_card(gc: _drivers.GraphicsCard, device: Path | None) -> Card:
         return card
     card.path = device
     card.drm = device.parent.name
+    if card.is_nvidia:
+        attach_nvml(card, nvml_cache().get(card.slot))
+        return card
     if not card.supported:
         return card
     card.hwmon = _hwmon(device)
@@ -282,17 +360,29 @@ def read_card(gc: _drivers.GraphicsCard, device: Path | None) -> Card:
 
 
 def cards() -> list[Card]:
-    """Every graphics card, with what can be tuned on it."""
+    """Every graphics card, with what can be tuned on it. Next to an Nvidia card on the nvidia driver (a hybrid
+    laptop's integrated graphics, BugOS for Nvidia) an AMD card is not tuned: only the Nvidia card is."""
     if _c_voorbeeld():
         return sample_cards()
+    gcs = _drivers.graphics_cards()
     dirs = _upscaling.card_dirs()
-    return [read_card(gc, dirs.get(gc.slot)) for gc in _drivers.graphics_cards()]
+    nvidia = any(gc.vendor == "nvidia" and gc.driver == "nvidia" for gc in gcs)
+    found = []
+    for gc in gcs:
+        card = read_card(gc, dirs.get(gc.slot))
+        if nvidia and card.vendor == "amd":
+            card.beside_nvidia = True
+        found.append(card)
+    return found
 
 
 def default_slot(found: list[Card]) -> str:
-    """The card the page opens on: the AMD card with the most video memory (the dedicated one next to an APU)."""
+    """The card the page opens on: an Nvidia card on the nvidia driver (the discrete one on a hybrid laptop), else
+    the AMD card with the most video memory (the dedicated one next to an APU)."""
+    nvidia = [c for c in found if c.is_nvidia]
     amd = [c for c in found if c.supported]
-    pick = max(amd, key=lambda c: c.memory) if amd else (found[0] if found else None)
+    pool = nvidia or amd
+    pick = max(pool, key=lambda c: c.memory) if pool else (found[0] if found else None)
     return pick.slot if pick else ""
 
 
@@ -332,6 +422,22 @@ def fan_now(card: Card) -> tuple[int | None, int | None]:
     return temp, rpm
 
 
+def nvidia_now(card: Card) -> tuple[int | None, int | None]:
+    """(GPU temperature °C, fan %) of an Nvidia card through nvidia-smi (NVML, readable without root)."""
+    import shutil
+    import subprocess
+    if not shutil.which("nvidia-smi"):
+        return None, None
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu,fan.speed", "--format=csv,noheader,nounits",
+                              f"--id={card.slot}"], capture_output=True, text=True, timeout=5, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None, None
+    parts = [p.strip() for p in (out.strip().splitlines() or [""])[0].split(",")]
+    values = [_int(p) for p in parts] + [None, None]
+    return values[0], values[1]
+
+
 # ------------------------------------------------------------------------------------- validation, LACT ---
 
 def ranges(card: Card) -> dict[str, tuple[int, int]]:
@@ -339,6 +445,12 @@ def ranges(card: Card) -> dict[str, tuple[int, int]]:
     out: dict[str, tuple[int, int]] = {}
     if card.power:
         out["power_cap"] = (card.power.minimum, card.power.maximum)
+    if card.is_nvidia and card.nvml:
+        if card.nvml.gpu_offset:
+            out["clock_offset"] = card.nvml.gpu_offset
+        if card.nvml.mem_offset:
+            out["mem_clock_offset"] = card.nvml.mem_offset
+        return out
     if card.od:
         r = card.od.ranges
         if "SCLK_OFFSET" in r:
@@ -390,6 +502,10 @@ def _check_curve(card: Card, curve) -> list[str]:
         (t_lo, t_hi), (s_lo, s_hi) = card.fan_curve.temp_range, card.fan_curve.speed_range
         if len(points) != len(card.fan_curve.points):
             return [f"fan_curve needs {len(card.fan_curve.points)} points"]
+    elif card.fan == "nvml":
+        (t_lo, t_hi), (s_lo, s_hi) = card.fan_curve.temp_range, card.fan_curve.speed_range
+        if not 2 <= len(points) <= 10:
+            return ["fan_curve needs 2 to 10 points"]
     else:
         (t_lo, t_hi), (s_lo, s_hi) = (0, 110), (0, 100)
         if not 2 <= len(points) <= 10:
@@ -402,7 +518,7 @@ def _check_curve(card: Card, curve) -> list[str]:
 
 
 MANAGED = ("power_cap", "fan_control_enabled", "fan_control_settings", "gpu_clock_offsets", "max_core_clock",
-           "voltage_offset", "max_memory_clock")
+           "voltage_offset", "max_memory_clock", "mem_clock_offsets")
 
 
 def to_lact(card: Card, tuning: dict, current: dict | None = None) -> dict:
@@ -426,7 +542,9 @@ def to_lact(card: Card, tuning: dict, current: dict | None = None) -> dict:
     if pmfw:
         cfg["pmfw_options"] = pmfw
     if tuning.get("clock_offset") is not None:
-        cfg["gpu_clock_offsets"] = {"0": int(tuning["clock_offset"])}
+        cfg["gpu_clock_offsets"] = {NVIDIA_PSTATE: int(tuning["clock_offset"])}   # P0; RDNA 4 has one offset
+    if tuning.get("mem_clock_offset") is not None:
+        cfg["mem_clock_offsets"] = {NVIDIA_PSTATE: int(tuning["mem_clock_offset"])}
     for key in ("max_core_clock", "voltage_offset", "max_memory_clock"):
         if tuning.get(key) is not None:
             cfg[key] = int(tuning[key])
@@ -450,7 +568,8 @@ def describe(card: Card, tuning: dict) -> str:
     if tuning.get("zero_rpm") is not None:
         parts.append(f"zero_rpm {int(bool(tuning['zero_rpm']))}")
     units = {"clock_offset": ("sclk_offset", "MHz"), "max_core_clock": ("max_sclk", "MHz"),
-             "voltage_offset": ("voltage_offset", "mV"), "max_memory_clock": ("max_mclk", "MHz")}
+             "voltage_offset": ("voltage_offset", "mV"), "max_memory_clock": ("max_mclk", "MHz"),
+             "mem_clock_offset": ("mclk_offset", "MHz")}
     for key, (name, unit) in units.items():
         if tuning.get(key) is not None:
             parts.append(f"{name} {tuning[key]}{unit}")
@@ -501,6 +620,136 @@ def lact_id(slot: str, path: str | None = None) -> str | None:
         if ident.lower().endswith("-" + slot.lower()):
             return ident
     return None
+
+
+def lact_nvml(ident: str, path: str | None = None) -> NvmlInfo:
+    """An Nvidia card's limits, asked from lactd (root: the socket is root-only)."""
+    info = lact_request("device_info", {"id": ident}, path=path)
+    stats = lact_request("device_stats", {"id": ident}, path=path)
+    try:
+        clocks = lact_request("device_clocks_info", {"id": ident}, path=path)
+    except LactError:
+        clocks = None   # LACT answers an error when NVML has no clock offsets for the card: the rows just hide
+    return nvml_from_lact(info, stats, clocks)
+
+
+def _driver_major(version: str) -> int:
+    m = re.match(r"(\d+)", version or "")
+    return int(m.group(1)) if m else 0
+
+
+def nvml_from_lact(info: dict | None, stats: dict | None, clocks: dict | None) -> NvmlInfo:
+    """Read LACT 0.10's DeviceInfo, DeviceStats and ClocksInfo (lact-schema) for an Nvidia card.
+
+    LACT uses its NVML controller only when libnvidia-ml.so.1 loads; then 'driver' is "nvidia <version>". Without
+    NVML it falls back to a sysfs-only controller ('driver' is just "nvidia"), which can tune nothing."""
+    info, stats, clocks = info or {}, stats or {}, clocks or {}
+    words = str(info.get("driver", "")).split()
+    table = clocks.get("table") if isinstance(clocks.get("table"), dict) else {}
+    if len(words) != 2 or words[0] != "nvidia" or (table and table.get("type") != "nvidia"):
+        return NvmlInfo(False, reason="nvml")
+    out = NvmlInfo(True, driver_version=words[1])
+    power = stats.get("power") or {}
+    vals = [power.get(k) for k in ("cap_min", "cap_max", "cap_default", "cap_current")]
+    if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in vals[:3]) and vals[1] > vals[0]:
+        lo, hi = round(vals[0]), round(vals[1])
+        default = min(max(round(vals[2]), lo), hi)
+        now = round(vals[3]) if isinstance(vals[3], (int, float)) else default
+        out.power = PowerRange(lo, hi, default, now)
+    fan = stats.get("fan") or {}
+    has_fans = fan.get("pwm_current") is not None or fan.get("speed_current") is not None
+    if (isinstance(fan.get("pwm_min"), int) and isinstance(fan.get("pwm_max"), int) and has_fans
+            and _driver_major(out.driver_version) >= NVIDIA_FAN_DRIVER
+            and "ConfigurableFanControl" in (info.get("flags") or [])):
+        # LACT reports NVML's whole-percent range as pwm (x 2.55, rounded). Its curve task turns a point into a pwm
+        # byte and back, truncating twice, so a point exactly at NVML's minimum lands 1 % below it and NVML refuses
+        # it. The curve starts 1 % above the minimum.
+        lo, hi = round(fan["pwm_min"] / 2.55) + 1, round(fan["pwm_max"] / 2.55)
+        if lo < hi:
+            out.fan_speed = (lo, min(hi, 100))
+    value = table.get("value") if isinstance(table.get("value"), dict) else {}
+    for key, attr in (("gpu_offsets", "gpu_offset"), ("mem_offsets", "mem_offset")):
+        p0 = (value.get(key) or {}).get(NVIDIA_PSTATE) or {}
+        if isinstance(p0.get("min"), int) and isinstance(p0.get("max"), int) and p0["min"] < 0 < p0["max"]:
+            setattr(out, attr, (p0["min"], p0["max"]))
+    total = (stats.get("vram") or {}).get("total")
+    out.memory = total if isinstance(total, int) and total > 0 else 0
+    return out
+
+
+def nvml_file() -> Path:
+    return state_dir() / "nvml.json"
+
+
+def boot_id() -> str:
+    return _read(Path(os.environ.get("BUGOS_PROC", "/proc")) / "sys" / "kernel" / "random" / "boot_id")
+
+
+def nvml_cache() -> dict[str, NvmlInfo]:
+    """The limits bugos-gpu-root probe kept per slot, only while they still hold: the same driver version (and, for a
+    failed read, the same boot)."""
+    try:
+        data = json.loads(nvml_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    version = _drivers.nvidia_version()
+    out = {}
+    for slot, entry in (data.items() if isinstance(data, dict) else []):
+        info = NvmlInfo.from_dict(entry)
+        if info is None or info.driver_version != version:
+            continue
+        if not info.available and info.boot_id != boot_id():
+            continue
+        out[slot] = info
+    return out
+
+
+def write_nvml(slot: str, info: NvmlInfo | None) -> None:
+    """Keep (or with None drop) a card's limits for Settings and Help (0644, written by the root helper)."""
+    try:
+        data = json.loads(nvml_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    if info is None:
+        data.pop(slot, None)
+    else:
+        data[slot] = info.to_dict()
+    path = nvml_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".new")
+    tmp.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    os.chmod(tmp, 0o644)
+    tmp.replace(path)
+
+
+def attach_nvml(card: Card, info: NvmlInfo | None) -> None:
+    """Fill an Nvidia card's rows from NVML's limits: power, the fan curve (driver 520+, a card with fans) and the
+    clock offsets. Overdrive, voltage and zero RPM are AMD only."""
+    card.nvml = info
+    card.power, card.fan, card.fan_curve, card.zero_rpm, card.od = None, "", None, None, None
+    if info is None or not info.available:
+        return
+    card.power = info.power
+    if info.memory:
+        card.memory = info.memory
+    if info.fan_speed:
+        card.fan = "nvml"
+        card.fan_curve = FanCurveInfo([], NVIDIA_TEMP_RANGE, info.fan_speed, "gpu")
+
+
+def describe_nvml(slot: str, info: NvmlInfo) -> str:
+    """One journal line with the raw limits."""
+    if not info.available:
+        return f"{slot}: not available ({info.reason})"
+    parts = [f"driver {info.driver_version}"]
+    if info.power:
+        parts.append(f"power {info.power.minimum}-{info.power.maximum} W (default {info.power.default})")
+    parts.append(f"fan curve {info.fan_speed[0]}-{info.fan_speed[1]} %" if info.fan_speed else "fan curve no")
+    for name, rng in (("gpu offset", info.gpu_offset), ("mem offset", info.mem_offset)):
+        parts.append(f"{name} {rng[0]}..{rng[1]} MHz" if rng else f"{name} no")
+    return f"{slot}: " + ", ".join(parts)
 
 
 # -------------------------------------------------------------------------------------------------- state ---
@@ -555,9 +804,11 @@ def report_lines() -> list[str]:
     lines = [f"Graphics card tuning: {'custom' if state['cards'] else 'default'}"]
     for slot, values in sorted(state["cards"].items()):
         lines.append(f"  {slot}: {json.dumps(values, sort_keys=True)}")
-    lines.append("  overdrive: " + ("unknown" if mask is None else f"{'on' if mask & OVERDRIVE_BIT else 'off'} "
-                                    f"(ppfeaturemask {mask:#x})")
+    lines.append("  overdrive: " + ("not applicable (amdgpu not loaded)" if mask is None else
+                                    f"{'on' if mask & OVERDRIVE_BIT else 'off'} (ppfeaturemask {mask:#x})")
                  + (", requested at next start" if state.get("overdrive_requested") and not overdrive_on() else ""))
+    for slot, info in sorted(nvml_cache().items()):
+        lines.append("  nvml " + describe_nvml(slot, info))
     value = taint()
     lines.append("  kernel taint: " + ("unknown" if value is None else str(value)))
     lines.append(f"  reset after an unclean shutdown: {'yes' if reset_notice() else 'no'}")
@@ -593,11 +844,25 @@ def _c_voorbeeld() -> bool:
     return bool(_c.VOORBEELD)
 
 
-def sample_cards(overdrive: bool | None = None) -> list[Card]:
-    """The owner's PC (Radeon RX 9070 XT, RDNA 4) for Settings' preview mode and screenshots."""
-    if overdrive is None:
+def sample_cards(overdrive: bool | None = None, vendor: str | None = None) -> list[Card]:
+    """The owner's PC (Radeon RX 9070 XT, RDNA 4) for Settings' preview mode and screenshots; with vendor 'nvidia' a
+    GeForce RTX 4070 (driver 580), with 'hybrid' a laptop with Intel graphics and a GeForce RTX 4070 Laptop GPU."""
+    if overdrive is None or vendor is None:
         import bugos_config as _c
-        overdrive = bool(_c._VB.get("gpu_overdrive", False))
+        overdrive = bool(_c._VB.get("gpu_overdrive", False)) if overdrive is None else overdrive
+        vendor = str(_c._VB.get("gpu_vendor", "amd")) if vendor is None else vendor
+    if vendor == "nvidia":
+        card = Card("0000:01:00.0", "GeForce RTX 4070", "nvidia", "nvidia", "0x10de", "0x2786", 0, "card1")
+        attach_nvml(card, NvmlInfo(True, "580.95.05", power=PowerRange(100, 220, 200, 200), fan_speed=(31, 100),
+                                   gpu_offset=(-1000, 1000), mem_offset=(-2000, 6000), memory=12 * 1024 ** 3))
+        return [card]
+    if vendor == "hybrid":
+        igpu = Card("0000:00:02.0", "Iris Xe Graphics", "intel", "i915", "0x8086", "0xa7a0", 0,
+                    "card0")
+        card = Card("0000:01:00.0", "GeForce RTX 4070 Laptop GPU", "nvidia", "nvidia", "0x10de", "0x2820", 0, "card1")
+        attach_nvml(card, NvmlInfo(True, "580.95.05", gpu_offset=(-1000, 1000), mem_offset=(-2000, 6000),
+                                   memory=8 * 1024 ** 3))
+        return [igpu, card]
     card = Card("0000:03:00.0", "Radeon RX 9070 XT", "amd", "amdgpu", "0x1002", "0x7550", 16 * 1024 ** 3, "card1",
                 generation=12, power=PowerRange(213, 334, 304, 304))
     if overdrive:

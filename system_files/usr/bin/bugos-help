@@ -274,6 +274,11 @@ def controle_videokaart() -> Uitslag:
     if bugos_gpu.tuned():
         return Uitslag(naam, OK, t("Eigen instellingen.", "Custom settings."), gpu_reset_all,
                        t("Standaard terugzetten", "Reset to default"))
+    # Nvidia: LACT could not load the driver's NVML (libnvidia-ml.so.1) when Settings asked for the card's limits.
+    # The cause is in the journal (journalctl -t bugos-gpu -t lactd) and the report.
+    if any(not info.available and info.reason == "nvml" for info in bugos_gpu.nvml_cache().values()):
+        return Uitslag(naam, LET_OP, t("Afstellen kan niet: de beheerbibliotheek van Nvidia laadt niet.",
+                                       "Tuning isn't available: the Nvidia management library didn't load."))
     return Uitslag(naam, OK, t("Standaardinstellingen.", "Default settings."))
 
 

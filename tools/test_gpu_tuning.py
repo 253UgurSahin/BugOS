@@ -11,6 +11,10 @@
   gamemode GPU optimisations, and the anti-cheat check that must not count overdrive's taint (G7).
 - The page offscreen, with the real helper: Apply -> "Keep these settings?" -> kept or reverted; Intel; Advanced
   tuning; and Settings registers it as 'graphics-card' in Apps and gaming, found by "undervolt" and "fan curve".
+- Nvidia (LACT/NVML): LACT 0.10.1's device_info / device_stats / device_clocks_info for an RTX 4070, an RTX 3080, a
+  laptop RTX 4070, a 515 driver and LACT's own RTX 4080 fixture without NVML; the probe (lactd started only for the
+  moment, nvml.json for Settings), apply with the kept and the live limits, reset, hybrid laptops, nouveau, Help, and
+  the page (power, fan, the two clock offsets under Advanced, no unlock).
 
 Nothing on your computer changes. Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_gpu_tuning.py
 """
@@ -42,7 +46,10 @@ os.environ.update(BUGOS_INSTELLINGEN_VOORBEELD="1", LC_ALL="en_US.UTF-8", HOME=s
                   XDG_CONFIG_HOME=str(TMP / "config"), BUGOS_PCI_IDS=str(TMP / "pci.ids"))
 (TMP / "pci.ids").write_text("1002  Advanced Micro Devices, Inc. [AMD/ATI]\n\t7550  Navi 48 [Radeon RX 9070 XT]\n"
                              "\t73bf  Navi 21 [Radeon RX 6800/6800 XT / 6900 XT]\n"
-                             "8086  Intel Corporation\n\t56a0  DG2 [Arc A770]\n")
+                             "8086  Intel Corporation\n\t56a0  DG2 [Arc A770]\n"
+                             "\ta7a0  Raptor Lake-P [Iris Xe Graphics]\n"
+                             "10de  NVIDIA Corporation\n\t2206  GA102 [GeForce RTX 3080]\n"
+                             "\t2786  AD104 [GeForce RTX 4070]\n\t2820  AD106M [GeForce RTX 4070 Max-Q / Mobile]\n")
 
 failures = 0
 
@@ -303,13 +310,18 @@ class FakeLactd:
                 req = json.loads(buf)
                 if req["command"] != "ping":
                     self.requests.append(req)
-                data = {"list_devices": [{"id": f"10DE:2704-0000:0000-0000:09:00.0", "name": "other"},
-                                         {"id": self.ident, "name": "Navi 48"}],
-                        "get_gpu_config": {"fan_control_enabled": False, "performance_level": "auto"},
-                        "set_gpu_config": 20}.get(req["command"])
-                conn.sendall(json.dumps({"status": "ok", "data": data}).encode() + b"\n")
+                data = self.answer(req)
+                status = "error" if isinstance(data, Exception) else "ok"
+                conn.sendall(json.dumps({"status": status, "data": str(data) if status == "error" else data})
+                             .encode() + b"\n")
         srv.close()
         self.path.unlink(missing_ok=True)
+
+    def answer(self, req: dict):
+        return {"list_devices": [{"id": f"10DE:2704-0000:0000-0000:09:00.0", "name": "other"},
+                                 {"id": self.ident, "name": "Navi 48"}],
+                "get_gpu_config": {"fan_control_enabled": False, "performance_level": "auto"},
+                "set_gpu_config": 20}.get(req["command"])
 
     def close(self) -> None:
         self.stop = True
@@ -331,7 +343,8 @@ def fake(name: str, body: str) -> None:
 
 CALLS = TMP / "calls"
 fake("systemctl", f'echo "systemctl $*" >>"{CALLS}"\n'
-                  f'[ "$*" = "enable --now lactd.service" ] && touch "{TMP}/lactd-started"\nexit 0')
+                  f'case "$*" in "enable --now lactd.service"|"start lactd.service") touch "{TMP}/lactd-started";; '
+                  f'esac\nexit 0')
 fake("rpm-ostree", f'if [ "$#" -eq 1 ] && [ "$1" = kargs ]; then cat "{TMP}/kargs"; exit 0; fi\n'
                    f'echo "rpm-ostree $*" >>"{CALLS}"')
 IDENT = "1002:7550-1DA2:E490-" + SLOT
@@ -542,11 +555,15 @@ policy = ROOT / "system_files" / "usr" / "share" / "polkit-1" / "actions" / "org
 tree = ET.parse(policy)
 actions = {a.get("id"): a for a in tree.getroot().iter("action")}
 ann = {i: {x.get("key").rsplit(".", 1)[-1]: x.text for x in a.iter("annotate")} for i, a in actions.items()}
-check(set(actions) == {"org.bugos.gpu.tune", "org.bugos.gpu.reset", "org.bugos.gpu.unlock", "org.bugos.gpu.lock"}
+check(set(actions) == {"org.bugos.gpu.tune", "org.bugos.gpu.reset", "org.bugos.gpu.unlock", "org.bugos.gpu.lock",
+                       "org.bugos.gpu.probe"}
       and all(a["path"] == "/usr/libexec/bugos-gpu-root" for a in ann.values()),
-      "policy: well-formed; tune, reset, unlock and lock all point at /usr/libexec/bugos-gpu-root")
-check({a["argv1"] for a in ann.values()} == {"apply", "reset", "unlock", "lock"},
+      "policy: well-formed; tune, reset, unlock, lock and probe all point at /usr/libexec/bugos-gpu-root")
+check({a["argv1"] for a in ann.values()} == {"apply", "reset", "unlock", "lock", "probe"},
       "policy: each action names its first argument (exec.argv1); guard-boot/shutdown have none")
+probe_defaults = {x.tag: x.text for x in actions["org.bugos.gpu.probe"].find("defaults")}
+check(probe_defaults == {"allow_any": "no", "allow_inactive": "no", "allow_active": "yes"},
+      f"policy: probe (read only) runs without a password for the active session, never for others ({probe_defaults})")
 check(actions["org.bugos.gpu.tune"].find("defaults/allow_active").text == "auth_admin_keep"
       and actions["org.bugos.gpu.unlock"].find("defaults/allow_active").text == "auth_admin"
       and actions["org.bugos.gpu.tune"].find("message").text == "Enter your password to change graphics card settings"
@@ -641,6 +658,341 @@ time.sleep(0.3)
 check(len((TMP / "notified").read_text().splitlines()) == 2, "notice: a new crash reset is told again")
 os.environ.pop("BUGOS_PROC")
 (TMP / "state-start" / "reset-notice").unlink()
+
+
+# ================================================================================================ Nvidia ===
+# LACT 0.10.1's answers for Nvidia cards, in lact-schema's JSON (DeviceInfo, DeviceStats, ClocksInfo with the
+# "nvidia" ClocksTable; None fields left out as LACT's skip_serializing_none does). Power and fan numbers are what
+# NVML reports for these Founders Edition cards (nvidia-smi -q: 4070 100-220 W, default 200; 3080 100-370 W, default
+# 320; fans 30-100 %, which LACT turns into pwm 77-255). Offset ranges differ per card and driver.
+RTX4070 = {
+    "info": {"pci_info": {"device_pci_info": {"vendor_id": "10DE", "vendor": "NVIDIA Corporation", "model_id": "2786",
+                                              "model": "AD104 [GeForce RTX 4070]"},
+                          "subsystem_pci_info": {"vendor_id": "10DE", "vendor": "NVIDIA Corporation",
+                                                 "model_id": "188E"}},
+             "driver": "nvidia 580.95.05", "vbios_version": "95.04.31.00.36",
+             "link_info": {"current_width": "16", "current_speed": "16 GT/s Gen 4", "max_width": "16",
+                           "max_speed": "16 GT/s Gen 4"},
+             "drm_info": {"device_name": "NVIDIA GeForce RTX 4070", "family_name": "Ada", "chip_class": "Ada",
+                          "streaming_multiprocessors": 46, "cuda_cores": 5888, "vram_type": "GDDR6X",
+                          "vram_bit_width": 192, "vram_clock_ratio": 1.0, "amd_ip_info": [], "intel": {}},
+             "flags": ["ConfigurableFanControl", "AutoFanThreshold"]},
+    "stats": {"fan": {"control_enabled": False, "pwm_current": 76, "speed_current": 1080, "pwm_max": 255,
+                      "pwm_min": 77, "pmfw_info": {}},
+              "nvidia_thermal_info": {"target_temp": {"current": 83, "allowed_range": [65, 90]},
+                                      "target_temp_default": 83},
+              "clockspeed": {"gpu_clockspeed": 2475, "vram_clockspeed": 10501, "sensors": {"SM": 2475, "Video": 1965}},
+              "voltage": {"gpu": 1005, "sensors": {}}, "vram": {"total": 12878610432, "used": 1180696576},
+              "power": {"current": 186.42, "cap_current": 200.0, "cap_max": 220.0, "cap_min": 100.0,
+                        "cap_default": 200.0},
+              "temps": {"GPU": {"current": 54.0, "crit": 95.0, "primary": True, "display_only": False}},
+              "busy_percent": 97, "active_power_mizer_mode": "Adaptive",
+              "supported_power_mizer_modes": ["Adaptive", "PreferMaximumPerformance", "Auto"],
+              "active_power_states": {"core": 0, "memory": 0}, "throttle_info": {}},
+    "clocks": {"table": {"type": "nvidia", "value": {
+        "gpu_offsets": {"0": {"current": 0, "min": -1000, "max": 1000}},
+        "mem_offsets": {"0": {"current": 0, "min": -2000, "max": 6000}},
+        "gpu_clock_range": [210, 3105], "vram_clock_range": [405, 10501],
+        "voltage_boost": {"current": 0, "min": 0, "max": 100}}}},
+}
+RTX3080 = json.loads(json.dumps(RTX4070))
+RTX3080["info"]["pci_info"]["device_pci_info"].update(model_id="2206", model="GA102 [GeForce RTX 3080]")
+RTX3080["info"]["drm_info"].update(device_name="NVIDIA GeForce RTX 3080", family_name="Ampere", chip_class="Ampere")
+RTX3080["stats"]["power"] = {"current": 301.7, "cap_current": 320.0, "cap_max": 370.0, "cap_min": 100.0,
+                             "cap_default": 320.0}
+RTX3080["stats"]["vram"] = {"total": 10737418240, "used": 2147483648}
+RTX3080["clocks"]["table"]["value"]["gpu_offsets"] = {"0": {"current": 0, "min": -1000, "max": 1000},
+                                                      "2": {"current": 0, "min": -1000, "max": 1000}}
+LAPTOP = json.loads(json.dumps(RTX4070))   # GeForce RTX 4070 Laptop GPU: no power limit, no fans in NVML
+LAPTOP["info"]["pci_info"]["device_pci_info"].update(model_id="2820", model="AD106M [GeForce RTX 4070 Max-Q / Mobile]")
+LAPTOP["stats"]["power"] = {"current": 35.1}
+LAPTOP["stats"]["fan"] = {"control_enabled": False, "pmfw_info": {}}
+OLD_DRIVER = json.loads(json.dumps(RTX3080))   # 515: no nvmlDeviceGetMinMaxFanSpeed / SetFanSpeed_v2 yet
+OLD_DRIVER["info"]["driver"] = "nvidia 515.86.01"
+# LACT's own test fixture for an Nvidia card without NVML (lact-daemon/src/tests/snapshots/
+# lact_daemon__tests__nvidia__rtx4080.snap): the sysfs-only fallback controller.
+NO_NVML = {"info": {"driver": "nvidia", "drm_info": {"vram_clock_ratio": 1.0}, "flags": ["DumpableVBios"],
+                    "link_info": {"current_speed": "5.0 GT/s PCIe", "current_width": "16"},
+                    "pci_info": {"device_pci_info": {"model": "AD103 [GeForce RTX 4080]", "model_id": "2704",
+                                                     "vendor": "NVIDIA Corporation", "vendor_id": "10DE"},
+                                 "subsystem_pci_info": {"model": "MSI RTX 4080 Suprim X", "model_id": "5110",
+                                                        "vendor": "Micro-Star International Co., Ltd. [MSI]",
+                                                        "vendor_id": "1462"}},
+                    "vulkan_instances": []},
+           "stats": {"clockspeed": {"sensors": {}}, "fan": {"control_enabled": False, "pmfw_info": {}}, "power": {},
+                     "temps": {}, "voltage": {"sensors": {}}, "vram": {}},
+           "clocks": None}
+
+n70 = gpu.nvml_from_lact(**RTX4070)
+check(n70.available and n70.driver_version == "580.95.05" and n70.power == gpu.PowerRange(100, 220, 200, 200)
+      and n70.gpu_offset == (-1000, 1000) and n70.mem_offset == (-2000, 6000) and n70.memory == 12878610432,
+      f"NVML via LACT, RTX 4070: power 100-220 W (default 200), GPU and memory offsets at P0, 12 GB ({n70})")
+check(n70.fan_speed == (31, 100), f"RTX 4070: fan 30-100 % (pwm 77-255); a curve starts at 31 % ({n70.fan_speed})")
+n80 = gpu.nvml_from_lact(**RTX3080)
+check(n80.available and n80.power == gpu.PowerRange(100, 370, 320, 320) and n80.gpu_offset == (-1000, 1000)
+      and n80.fan_speed == (31, 100), f"RTX 3080: 100-370 W (default 320); only P0's offset is used ({n80})")
+nlap = gpu.nvml_from_lact(**LAPTOP)
+check(nlap.available and nlap.power is None and nlap.fan_speed is None and nlap.gpu_offset == (-1000, 1000),
+      f"laptop RTX 4070: no power limit and no fans in NVML, so no rows for them; offsets stay ({nlap})")
+nold = gpu.nvml_from_lact(**OLD_DRIVER)
+check(nold.available and nold.fan_speed is None and nold.power is not None,
+      "driver 515 (before 520): no fan control, also when LACT reports a fan range")
+nnone = gpu.nvml_from_lact(**NO_NVML)
+check(not nnone.available and nnone.reason == "nvml",
+      "LACT's own RTX 4080 fixture without NVML: not available ('nvml')")
+check(gpu.NvmlInfo.from_dict(n70.to_dict()) == n70 and gpu.NvmlInfo.from_dict({"available": "yes"}) is None
+      and gpu.NvmlInfo.from_dict({"available": True, "power": [300, 200, 250, 250]}).power is None,
+      "nvml.json: a round trip keeps everything; junk and an upside-down power range are dropped")
+
+
+def fake_nvidia(root: Path, i: int, slot: str, device: str, driver: str = "nvidia") -> str:
+    """An Nvidia card as the nvidia driver shows it in sysfs: no hwmon, no mem_info_vram_total."""
+    dev = root / "devices" / "pci0000:00" / slot
+    dev.mkdir(parents=True)
+    for name, value in (("class", "0x030000"), ("vendor", "0x10de"), ("device", device)):
+        (dev / name).write_text(value + "\n")
+    drv = root / "bus" / "pci" / "drivers" / driver
+    drv.mkdir(parents=True, exist_ok=True)
+    (dev / "driver").symlink_to(drv)
+    (root / "class" / "drm").mkdir(parents=True, exist_ok=True)
+    (root / "class" / "drm" / f"card{i}").mkdir()
+    (root / "class" / "drm" / f"card{i}" / "device").symlink_to(dev)
+    if driver == "nvidia":
+        (root / "module" / "nvidia").mkdir(parents=True, exist_ok=True)
+        (root / "module" / "nvidia" / "version").write_text("580.95.05\n")
+    return slot
+
+
+def fake_intel(root: Path, i: int, slot: str) -> None:
+    dev = root / "devices" / "pci0000:00" / slot
+    dev.mkdir(parents=True)
+    for name, value in (("class", "0x030000"), ("vendor", INTEL), ("device", "0xa7a0")):
+        (dev / name).write_text(value + "\n")
+    drv = root / "bus" / "pci" / "drivers" / "i915"
+    drv.mkdir(parents=True, exist_ok=True)
+    (dev / "driver").symlink_to(drv)
+    (root / "class" / "drm").mkdir(parents=True, exist_ok=True)
+    (root / "class" / "drm" / f"card{i}").mkdir()
+    (root / "class" / "drm" / f"card{i}" / "device").symlink_to(dev)
+
+
+NV_SLOT = "0000:01:00.0"
+NV_IDENT = "10DE:2786-10DE:188E-" + NV_SLOT
+nv_sys = TMP / "nvidia"
+fake_nvidia(nv_sys, 0, NV_SLOT, "0x2786")
+nouveau_sys = TMP / "nouveau"
+fake_nvidia(nouveau_sys, 0, NV_SLOT, "0x2786", driver="nouveau")
+hybrid_sys = TMP / "hybrid"   # Intel graphics + RTX 4070 Laptop GPU
+fake_intel(hybrid_sys, 0, "0000:00:02.0")
+fake_nvidia(hybrid_sys, 1, NV_SLOT, "0x2820")
+amd_hybrid = fake_sys("amd-hybrid")   # an AMD APU-style card next to an Nvidia card on the nvidia driver
+fake_card(amd_hybrid, 0, AMD, "0x7550", "amdgpu", gc=(12, 0, 1), vram_gb=2)
+fake_nvidia(amd_hybrid, 1, NV_SLOT, "0x2786")
+NV_BOOT = TMP / "nv-proc"
+(NV_BOOT / "sys" / "kernel" / "random").mkdir(parents=True)
+(NV_BOOT / "sys" / "kernel" / "random" / "boot_id").write_text("boot-1\n")
+
+
+class FakeLactdNvidia(FakeLactd):
+    """lactd with Nvidia cards: list_devices, device_info, device_stats and device_clocks_info per id."""
+
+    def __init__(self, path: Path, cards: dict, wait_for: Path | None = None):
+        self.cards = cards
+        super().__init__(path, "", wait_for)
+
+    def answer(self, req: dict):
+        cmd, args = req["command"], req.get("args") or {}
+        if cmd == "list_devices":
+            return [{"id": ident, "name": "x", "device_type": "Dedicated"} for ident in self.cards]
+        card = self.cards.get(args.get("id"))
+        if cmd in ("device_info", "device_stats", "device_clocks_info") and card is not None:
+            data = card[{"device_info": "info", "device_stats": "stats", "device_clocks_info": "clocks"}[cmd]]
+            return ValueError("Not supported") if data is None else data
+        return {"get_gpu_config": {"fan_control_enabled": False, "power_mizer_mode": "Adaptive",
+                                   "nvidia_thermal_options": {"target_temperature": 83}},
+                "set_gpu_config": 20}.get(cmd)
+
+
+def run_nv(state: Path, *args: str, stdin: str = "", sysroot: Path = nv_sys):
+    return run_helper(state, *args, stdin=stdin, sysroot=sysroot, BUGOS_PROC=str(NV_BOOT))
+
+
+def nv_cards(state: Path, root: Path = nv_sys) -> list:
+    os.environ["BUGOS_GPU_STATE"] = str(state)
+    os.environ["BUGOS_PROC"] = str(NV_BOOT)
+    try:
+        return cards_on(root)
+    finally:
+        os.environ.pop("BUGOS_GPU_STATE")
+        os.environ.pop("BUGOS_PROC")
+
+
+# Before the probe: the card is there, its limits are not known yet.
+state = TMP / "nv-state"
+c = nv_cards(state)[0]
+check(c.is_nvidia and c.needs_probe and not c.supported and not c.tunable and c.full_name == "NVIDIA GeForce RTX 4070",
+      "Nvidia on the nvidia driver, limits not read yet: needs a probe, nothing offered yet")
+
+# The probe: lactd not running -> started for the moment (not enabled), asked, stopped again (nothing is tuned).
+CALLS.unlink(missing_ok=True)
+(TMP / "lactd-started").unlink(missing_ok=True)
+lactd = FakeLactdNvidia(TMP / "lactd.sock", {NV_IDENT: RTX4070}, wait_for=TMP / "lactd-started")
+r = run_nv(state, "probe", NV_SLOT)
+check(r.returncode == 0 and r.stdout.strip() == "DONE" and calls() == ["systemctl start lactd.service",
+                                                                     "systemctl stop lactd.service"],
+      f"probe: lactd started for the moment and stopped again, never enabled ({calls()} {r.stderr[-300:]})")
+check(lactd.commands() == ["list_devices", "device_info", "device_stats", "device_clocks_info"],
+      f"probe: only reads (device_info, device_stats, device_clocks_info) ({lactd.commands()})")
+nv_file = state / "nvml.json"
+check(nv_file.exists() and stat.S_IMODE(nv_file.stat().st_mode) == 0o644
+      and json.loads(nv_file.read_text())[NV_SLOT]["power"] == [100, 220, 200, 200],
+      "probe: nvml.json (0644) keeps the limits, so Settings and Help read them without a password")
+journal = (state / "journal").read_text()
+check("probe 10de:2786 0000:01:00.0: driver 580.95.05, power 100-220 W (default 200), fan curve 31-100 %, "
+      "gpu offset -1000..1000 MHz, mem offset -2000..6000 MHz" in journal, f"probe: one journal line with the raw "
+      f"limits ({journal!r})")
+lactd.close()
+c = nv_cards(state)[0]
+check(c.supported and c.tunable and not c.needs_probe and not c.needs_overdrive and c.fan == "nvml"
+      and c.zero_rpm is None and c.od is None and c.memory == 12878610432
+      and gpu.ranges(c) == {"power_cap": (100, 220), "clock_offset": (-1000, 1000), "mem_clock_offset": (-2000, 6000)},
+      f"after the probe: power limit, fan curve, GPU and memory clock offsets; no overdrive, no zero RPM "
+      f"({gpu.ranges(c)})")
+check(gpu.default_curve(c) == [(40, 31), (55, 40), (65, 55), (75, 75), (85, 100)],
+      "Nvidia: the starting curve is BugOS' default, kept above NVML's minimum")
+(nv_sys / "module" / "nvidia" / "version").write_text("590.12.01\n")
+check(nv_cards(state)[0].needs_probe, "a driver update makes the kept limits stale: read again")
+(nv_sys / "module" / "nvidia" / "version").write_text("580.95.05\n")
+
+# Validation and LACT's config.
+good_nv = {"power_cap": 180, "fan_curve": [[40, 31], [55, 40], [65, 55], [75, 75], [85, 100]], "clock_offset": 150,
+           "mem_clock_offset": 1000}
+check(gpu.validate(c, good_nv) == [], "Nvidia: values inside NVML's limits pass")
+for bad, why in (({"power_cap": 230}, "power above NVML's maximum"), ({"power_cap": 90}, "power below the minimum"),
+                 ({"clock_offset": 1500}, "GPU offset above the range"), ({"mem_clock_offset": -2500}, "memory offset"),
+                 ({"fan_curve": [[40, 30], [85, 100]]}, "a curve point at NVML's minimum (LACT would set 29 %)"),
+                 ({"fan_curve": [[10, 40], [85, 100]]}, "a point below 20 °C"),
+                 ({"voltage_offset": -50}, "voltage offset (AMD only)"), ({"zero_rpm": True}, "zero RPM (AMD only)"),
+                 ({"max_memory_clock": 10000}, "max memory clock (AMD only)")):
+    check(gpu.validate(c, bad) != [], f"Nvidia refused: {why}")
+lact_nv = gpu.to_lact(c, good_nv, {"power_mizer_mode": "Adaptive", "nvidia_thermal_options": {"target_temperature": 83},
+                                   "gpu_clock_offsets": {"0": 50}, "fan_control_enabled": False})
+check(lact_nv == {"power_mizer_mode": "Adaptive", "nvidia_thermal_options": {"target_temperature": 83},
+                  "fan_control_enabled": True, "power_cap": 180.0,
+                  "fan_control_settings": {"mode": "curve", "static_speed": 0.5, "temperature_key": "edge",
+                                           "interval_ms": 500, "spindown_delay_ms": 5000, "change_threshold": 2,
+                                           "curve": {"40": 0.31, "55": 0.4, "65": 0.55, "75": 0.75, "85": 1.0}},
+                  "gpu_clock_offsets": {"0": 150}, "mem_clock_offsets": {"0": 1000}},
+      f"LACT config for Nvidia: power_cap, the curve, gpu_clock_offsets and mem_clock_offsets at P0 ({lact_nv})")
+line = gpu.describe(c, gpu.clean(good_nv))
+check(line == "power_cap 180W (range 100-220, default 200), fan curve [(40,31),(55,40),(65,55),(75,75),(85,100)] "
+              "on gpu, sclk_offset 150MHz, mclk_offset 1000MHz", f"Nvidia journal line ({line})")
+
+# Apply: the kept limits first (out of range: nothing reaches lactd), then the live ones, then set and confirm.
+CALLS.unlink(missing_ok=True)
+lactd = FakeLactdNvidia(TMP / "lactd.sock", {NV_IDENT: RTX4070})
+r = run_nv(state, "apply", NV_SLOT, stdin=json.dumps({"power_cap": 300}) + "\nkeep\n")
+check(r.returncode == 3 and lactd.requests == [] and "PENDING" not in r.stdout,
+      f"Nvidia apply out of the kept range: exit 3, lactd never asked ({r.returncode} {lactd.commands()})")
+r = run_nv(state, "apply", NV_SLOT, stdin=json.dumps(good_nv) + "\nkeep\n")
+check(r.returncode == 0 and r.stdout.split() == ["PENDING", "KEPT"]
+      and lactd.commands() == ["list_devices", "device_info", "device_stats", "device_clocks_info", "get_gpu_config",
+                               "set_gpu_config", "confirm_pending_config:confirm"],
+      f"Nvidia apply: live limits read, then set_gpu_config and confirm ({lactd.commands()} {r.stderr[-300:]})")
+sent = lactd.requests[5]["args"]
+check(sent["id"] == NV_IDENT and sent["config"]["mem_clock_offsets"] == {"0": 1000}
+      and sent["config"]["gpu_clock_offsets"] == {"0": 150} and sent["config"]["power_cap"] == 180.0
+      and sent["config"]["power_mizer_mode"] == "Adaptive",
+      "Nvidia apply: the card's LACT id, offsets at P0, LACT's own Nvidia fields kept")
+journal = (state / "journal").read_text()
+check(f"apply {NV_SLOT} (10de:2786): power_cap 180W (range 100-220, default 200), fan curve [(40,31)," in journal
+      and "sclk_offset 150MHz, mclk_offset 1000MHz -> pending" in journal and journal.rstrip().endswith("confirmed")
+      and json.loads((state / "state.json").read_text())["cards"][NV_SLOT] == good_nv,
+      "Nvidia apply: the same journal lines and state.json as on AMD")
+lactd.close()
+lower = json.loads(json.dumps(RTX4070))   # what NVML says now is lower than what was kept (another driver, a BIOS)
+lower["stats"]["power"]["cap_max"] = 200.0
+lactd = FakeLactdNvidia(TMP / "lactd.sock", {NV_IDENT: lower})
+r = run_nv(state, "apply", NV_SLOT, stdin=json.dumps({"power_cap": 210}) + "\nkeep\n")
+check(r.returncode == 3 and "set_gpu_config" not in lactd.commands()
+      and "refused by the live NVML limits" in (state / "journal").read_text()
+      and json.loads(nv_file.read_text())[NV_SLOT]["power"][1] == 200,
+      f"Nvidia apply over the live limit: exit 3 before set_gpu_config; the kept limits updated ({lactd.commands()})")
+lactd.close()
+
+# Reset: LACT back to the driver defaults (power, offsets, automatic fan); nothing written to sysfs.
+CALLS.unlink(missing_ok=True)
+lactd = FakeLactdNvidia(TMP / "lactd.sock", {NV_IDENT: RTX4070})
+r = run_nv(state, "reset", NV_SLOT)
+check(r.returncode == 0 and lactd.commands()[-2:] == ["set_gpu_config", "confirm_pending_config:confirm"]
+      and lactd.requests[-2]["args"] == {"id": NV_IDENT, "config": {"fan_control_enabled": False}}
+      and json.loads((state / "state.json").read_text())["cards"] == {}
+      and "systemctl disable --now lactd.service" in calls(),
+      f"Nvidia reset: LACT's defaults, state cleared, lactd disabled ({lactd.commands()} {calls()})")
+lactd.close()
+
+# The probe in the other cases.
+state2 = TMP / "nv-state-escape"
+CALLS.unlink(missing_ok=True)
+(TMP / "cmdline").write_text("BOOT_IMAGE=/vmlinuz root=UUID=x bugos.gpu=default quiet\n")
+r = run_nv(state2, "probe", NV_SLOT)
+(TMP / "cmdline").write_text("BOOT_IMAGE=/vmlinuz root=UUID=x rhgb quiet\n")
+c = nv_cards(state2)[0]
+check(r.stdout.strip() == "UNAVAILABLE" and not calls() and not c.supported and not c.needs_probe
+      and c.nvml.reason == "escape", "probe with bugos.gpu=default: lactd not started; not available for this boot")
+(NV_BOOT / "sys" / "kernel" / "random" / "boot_id").write_text("boot-2\n")
+check(nv_cards(state2)[0].needs_probe, "a failed read is tried again after the next start")
+(NV_BOOT / "sys" / "kernel" / "random" / "boot_id").write_text("boot-1\n")
+state3 = TMP / "nv-state-nonvml"
+lactd = FakeLactdNvidia(TMP / "lactd.sock", {NV_IDENT: NO_NVML})
+r = run_nv(state3, "probe", NV_SLOT)
+c = nv_cards(state3)[0]
+check(r.stdout.strip() == "UNAVAILABLE" and not c.supported and c.nvml.reason == "nvml"
+      and "not available (nvml)" in (state3 / "journal").read_text(),
+      "probe without NVML (libnvidia-ml.so.1 did not load): not available, said in the journal")
+lactd.close()
+r = run_nv(TMP / "nv-state-x", "probe", NV_SLOT, sysroot=nouveau_sys)
+r2 = run_nv(TMP / "nv-state-x", "probe", "../../etc")
+r3 = run_nv(TMP / "nv-state-x", "probe", SLOT, sysroot=tuned_sys)
+check(r.returncode == 2 and r2.returncode == 64 and r3.returncode == 2,
+      "probe: nouveau or an AMD card: exit 2; junk: usage")
+c = nv_cards(TMP / "nv-state-x", nouveau_sys)[0]
+check(not c.supported and not c.needs_probe and not c.tunable, "nouveau: not tuned and never probed")
+
+# Hybrid laptops: only the discrete Nvidia card.
+found = nv_cards(state, hybrid_sys)
+check([x.vendor for x in found] == ["intel", "nvidia"] and gpu.default_slot(found) == NV_SLOT
+      and not found[0].supported, "hybrid laptop (Intel + Nvidia): the page opens on the Nvidia card")
+found = nv_cards(state, amd_hybrid)
+check(found[0].vendor == "amd" and found[0].beside_nvidia and not found[0].supported and not found[0].tunable
+      and not found[0].needs_overdrive and gpu.default_slot(found) == NV_SLOT,
+      "AMD graphics next to an Nvidia card on the nvidia driver: only the Nvidia card is tuned, no unlock row")
+check(gpu.validate(found[0], {"power_cap": 250}) == ["card"], "...and the helper refuses the AMD card there")
+
+# Help: the report has the raw limits; a missing NVML is a short notice.
+os.environ.update(BUGOS_GPU_STATE=str(state), BUGOS_PROC=str(NV_BOOT), BUGOS_SYS=str(nv_sys))
+report = "\n".join(gpu.report_lines())
+check("nvml 0000:01:00.0: driver 580.95.05, power 100-200 W (default 200)" in report,
+      f"help report: the Nvidia card's NVML limits ({report})")
+help_loader = importlib.machinery.SourceFileLoader("bugos_help_gpu", str(ROOT / "system_files/usr/bin/bugos-help"))
+help_spec = importlib.util.spec_from_loader("bugos_help_gpu", help_loader)
+bh = importlib.util.module_from_spec(help_spec)
+help_loader.exec_module(bh)
+bh.t = lambda nl, en: en
+u1 = bh.controle_videokaart()
+os.environ["BUGOS_GPU_STATE"] = str(state3)
+u2 = bh.controle_videokaart()
+check(u1.stand == bh.OK and u1.tekst == "Default settings." and u2.stand == bh.LET_OP
+      and u2.tekst == "Tuning isn't available: the Nvidia management library didn't load." and u2.repareer is None,
+      f"Help: an Nvidia card with NVML is fine; without NVML a short notice ({u1.tekst} | {u2.tekst})")
+for key in ("BUGOS_GPU_STATE", "BUGOS_PROC"):
+    os.environ.pop(key)
+
+# build.sh: the Nvidia image must have NVML for LACT.
+nv_block = build[build.index("rpm -q lact-headless"):build.index("io.github.ilya_zlobintsev.LACT.desktop")]
+check('if [ "$BUGOS_VARIANT" = nvidia ]; then' in nv_block
+      and "rpm -q --whatprovides 'libnvidia-ml.so.1()(64bit)'" in nv_block and "exit 1" in nv_block,
+      "build.sh: the Nvidia image stops the build when libnvidia-ml.so.1 (NVML) is missing")
 
 # ============================================================================================ the page ===
 loader = importlib.machinery.SourceFileLoader("instellingen", str(ROOT / "system_files" / "usr" / "bin" / "bugos-settings"))
@@ -834,6 +1186,102 @@ with Real():
           == "Tuning isn't available for this graphics card." and not page.power_row.isVisibleTo(page)
           and not page.buttons.isVisibleTo(page) and not page.upscaling_card.isVisibleTo(page),
           "page: Intel: 'Tuning isn't available for this graphics card.' and nothing else")
+
+    # Nvidia: the page asks the helper for the limits once (no password: polkit org.bugos.gpu.probe), then shows the
+    # Nvidia App's Performance set.
+    lactd.close()
+    lactd = FakeLactdNvidia(TMP / "lactd.sock", {NV_IDENT: RTX4070})
+    fake("nvidia-smi", 'echo "54, 35"')
+    os.environ.update(BUGOS_GPU_STATE=str(TMP / "nv-page"), BUGOS_PROC=str(NV_BOOT), BUGOS_SYS=str(nv_sys))
+    page.card, page.advanced_open = None, False
+    page.ververs()
+    settle()
+    check(page.probed == {NV_SLOT} and "device_clocks_info" in lactd.commands()
+          and (TMP / "nv-page" / "nvml.json").exists(), "page (Nvidia): opening it reads the card's limits once")
+    check(page.card_row.titel.text() == "NVIDIA GeForce RTX 4070" and page.card_row.uitleg.text() == "nvidia · 12 GB"
+          and page.power_row.isVisibleTo(page) and page.power_row.uitleg.text() == "Default 200 W"
+          and page.power.value() == 200 and page.fan_row.isVisibleTo(page) and not page.zero_rpm_row.isVisibleTo(page)
+          and not page.unavailable_row.isVisibleTo(page) and page.buttons.isVisibleTo(page),
+          f"page (Nvidia): the card, 'Default 200 W', the fan row, no zero RPM ({page.card_row.uitleg.text()})")
+    check(page.advanced_row.isVisibleTo(page) and page.advanced_row.uitleg.text() == "GPU and memory clock"
+          and not page.clock_row.isVisibleTo(page), "page (Nvidia): Advanced, collapsed: 'GPU and memory clock'")
+    page.toggle_advanced()
+    check(page.clock_row.isVisibleTo(page) and page.clock_row.titel.text() == "GPU clock offset"
+          and page.mclk_row.isVisibleTo(page) and page.mclk_row.titel.text() == "Memory clock offset"
+          and (page.clock.balk.minimum(), page.clock.balk.maximum()) == (-1000, 1000)
+          and (page.mclk.balk.minimum(), page.mclk.balk.maximum()) == (-2000, 6000)
+          and not page.voltage_row.isVisibleTo(page) and not page.unlock_row.isVisibleTo(page)
+          and not page.lock_row.isVisibleTo(page),
+          "page (Nvidia): Advanced holds the GPU and memory clock offsets; no voltage, no 'Advanced tuning' unlock")
+    page.fan_mode.gekozen.emit("custom")
+    page.fan_mode.zet("custom")
+    settle()
+    check(page.curve_box.isVisibleTo(page) and page.fan_now.text() == "Now: 54 °C · 35 %"
+          and page.curve.points == [(40, 31), (55, 40), (65, 55), (75, 75), (85, 100)]
+          and page.curve.speed_range == (31, 100),
+          f"page (Nvidia): Custom curve, kept above NVML's minimum; 'Now' from nvidia-smi ({page.fan_now.text()})")
+    page.power.balk.setValue(180)
+    page.clock.balk.setValue(150)
+    page.mclk.balk.setValue(1000)
+    settle()
+    answers.append(True)
+    page.apply()
+    deadline = time.monotonic() + 30
+    while page.proc is not None and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.02)
+    settle()
+    saved = json.loads((TMP / "nv-page" / "state.json").read_text())["cards"].get(NV_SLOT, {})
+    check(saved == {"power_cap": 180, "fan_curve": [[40, 31], [55, 40], [65, 55], [75, 75], [85, 100]],
+                    "clock_offset": 150, "mem_clock_offset": 1000}
+          and lactd.commands()[-1] == "confirm_pending_config:confirm" and not page.apply_button.isEnabled(),
+          f"page (Nvidia): Apply -> Keep changes -> power, curve and both offsets kept ({saved})")
+    asked_before = lactd.commands().count("device_clocks_info")
+    page.ververs()
+    settle()
+    check(lactd.commands().count("device_clocks_info") == asked_before and page.mclk.value() == 1000
+          and page.clock.value() == 150, "page (Nvidia): the kept limits are used again; the saved offsets show")
+
+    # A cancelled or failed read: asked once per visit, then "not available".
+    counter = TMP / "probe-count"
+    fake("probe-cancelled", f'echo x >>"{counter}"\nexit 126')
+    sg.GraphicsCardPage.HELPER = [str(BIN / "probe-cancelled")]
+    os.environ["BUGOS_GPU_STATE"] = str(TMP / "nv-page-empty")
+    page.probed = set()
+    page.card = None
+    page.ververs()
+    settle()
+    page.ververs()
+    settle()
+    check(len(counter.read_text().splitlines()) == 1 and page.unavailable_row.isVisibleTo(page)
+          and not page.power_row.isVisibleTo(page) and not page.buttons.isVisibleTo(page),
+          "page (Nvidia): a cancelled read is asked once per visit; then 'Tuning isn't available…'")
+    os.environ["BUGOS_SYS"] = str(nouveau_sys)
+    page.card = None
+    page.ververs()
+    settle()
+    check(len(counter.read_text().splitlines()) == 1 and page.unavailable_row.isVisibleTo(page)
+          and page.card_row.uitleg.text() == "nouveau",
+          "page (nouveau): 'Tuning isn't available for this graphics card.', nothing asked")
+
+    # A hybrid laptop: Intel graphics and an RTX 4070 Laptop GPU; the page opens on the Nvidia card.
+    sg.GraphicsCardPage.HELPER = [sys.executable, str(HELPER)]
+    lactd.close()
+    lactd = FakeLactdNvidia(TMP / "lactd.sock", {"10DE:2820-1043:1A83-" + NV_SLOT: LAPTOP})
+    os.environ.update(BUGOS_GPU_STATE=str(TMP / "nv-page-laptop"), BUGOS_SYS=str(hybrid_sys))
+    page.probed = set()
+    page.card, page.advanced_open = None, False
+    page.ververs()
+    settle()
+    check(page.chooser is not None and page.chooser_box.isVisibleTo(page) and page.card is not None
+          and page.card.slot == NV_SLOT and not page.power_row.isVisibleTo(page) and not page.fan_row.isVisibleTo(page)
+          and page.advanced_row.isVisibleTo(page) and not page.unavailable_row.isVisibleTo(page),
+          "page (hybrid laptop): opens on the Nvidia card; no power or fan rows (NVML has none), offsets stay")
+    page.show_card("0000:00:02.0")
+    check(page.unavailable_row.isVisibleTo(page) and not page.advanced_row.isVisibleTo(page),
+          "page (hybrid laptop): the Intel graphics: 'Tuning isn't available for this graphics card.'")
+    for key in ("BUGOS_PROC",):
+        os.environ.pop(key, None)
 sg.KeepDialog = real_keep
 sg.vraag_ja = real_vraag
 lactd.close()
@@ -852,5 +1300,6 @@ check(not d.isVisible() and d.result() == QDialog.DialogCode.Rejected, "dialog: 
 d1 = sg.KeepDialog(None, seconds=1)
 check(d1.count.text() == "Reverting in 1 second.", f"dialog: 'Reverting in 1 second.' ({d1.count.text()})")
 
+shutil.rmtree(TMP, ignore_errors=True)
 print(f"{failures} failure(s).")
 sys.exit(1 if failures else 0)
