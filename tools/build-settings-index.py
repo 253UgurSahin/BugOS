@@ -200,6 +200,8 @@ def build() -> dict:
         os.environ.update(BUGOS_INSTELLINGEN_VOORBEELD="1", LC_ALL="en_US.UTF-8", LANG="en_US.UTF-8", LANGUAGE="",
                           HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / "config"), BUGOS_SYS=str(tmp / "sys"),
                           QT_QPA_PLATFORM="offscreen", BUGOS_MEERDERE="1",
+                          # The repository's list, not the one of the computer this runs on (CI has none).
+                          BUGOS_PRIVACY_CONNECTIONS=str(ROOT / "system_files/usr/share/bugos/privacy/connections.json"),
                           BUGOS_ACHTERGRONDEN=str(ROOT / "system_files/usr/share/wallpapers/bugos/contents"))
         sys.path.insert(0, str(PY))
         sys.dont_write_bytecode = True
