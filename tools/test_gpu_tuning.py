@@ -1033,9 +1033,17 @@ window.ga_naar("graphics-card")
 settle()
 page = window.paginas["graphics-card"]
 check(page.card_row.titel.text() == "AMD Radeon RX 9070 XT" and page.card_row.uitleg.text() == "amdgpu · 16 GB"
-      and page.power_row.isVisibleTo(page) and page.power_row.uitleg.text() == "Default 304 W"
+      and page.power_row.isVisibleTo(page) and page.power_row.uitleg.text() == "304 W, default 304 W"
+      and page.power.getal.text() == "100%"
       and not page.fan_row.isVisibleTo(page) and not page.apply_button.isEnabled(),
-      "page (preview, no overdrive): the card, 'Default 304 W', no fan row, Apply off until something changes")
+      "page (preview, no overdrive): the card, '100%' with '304 W, default 304 W', no fan row, "
+      "Apply off until something changes")
+page.power.balk.setValue(274)
+check(page.power.getal.text() == "90%" and page.power_row.uitleg.text() == "274 W, default 304 W"
+      and page.apply_button.isEnabled(),
+      f"page: moving the power limit shows the percentage and the watts ({page.power.getal.text()}, "
+      f"{page.power_row.uitleg.text()})")
+page.power.balk.setValue(304)
 texts = " ".join(w.text() for w in page.findChildren(sg.QWidget) if hasattr(w, "text") and callable(w.text)
                  and isinstance(w.text(), str))
 check(not any(x in texts for x in ("°C ·", " W ·", "pp_od", "0x", "1002:")),
@@ -1200,10 +1208,11 @@ with Real():
     check(page.probed == {NV_SLOT} and "device_clocks_info" in lactd.commands()
           and (TMP / "nv-page" / "nvml.json").exists(), "page (Nvidia): opening it reads the card's limits once")
     check(page.card_row.titel.text() == "NVIDIA GeForce RTX 4070" and page.card_row.uitleg.text() == "nvidia · 12 GB"
-          and page.power_row.isVisibleTo(page) and page.power_row.uitleg.text() == "Default 200 W"
-          and page.power.value() == 200 and page.fan_row.isVisibleTo(page) and not page.zero_rpm_row.isVisibleTo(page)
+          and page.power_row.isVisibleTo(page) and page.power_row.uitleg.text() == "200 W, default 200 W"
+          and page.power.value() == 200 and page.power.getal.text() == "100%" and page.fan_row.isVisibleTo(page) and not page.zero_rpm_row.isVisibleTo(page)
           and not page.unavailable_row.isVisibleTo(page) and page.buttons.isVisibleTo(page),
-          f"page (Nvidia): the card, 'Default 200 W', the fan row, no zero RPM ({page.card_row.uitleg.text()})")
+          f"page (Nvidia): the card, '100%' with '200 W, default 200 W', the fan row, no zero RPM "
+          f"({page.card_row.uitleg.text()})")
     check(page.advanced_row.isVisibleTo(page) and page.advanced_row.uitleg.text() == "GPU and memory clock"
           and not page.clock_row.isVisibleTo(page), "page (Nvidia): Advanced, collapsed: 'GPU and memory clock'")
     page.toggle_advanced()

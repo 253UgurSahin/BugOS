@@ -35,9 +35,9 @@ class ValueSlider(QWidget):
 
     changed = Signal(int)
 
-    def __init__(self, unit: str, step: int = 1):
+    def __init__(self, unit: str, step: int = 1, fmt=None):
         super().__init__()
-        self.unit, self.step = unit, step
+        self.unit, self.step, self.fmt = unit, step, fmt
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(12)
@@ -54,6 +54,8 @@ class ValueSlider(QWidget):
         self.balk.valueChanged.connect(self._moved)
 
     def text_for(self, value: int) -> str:
+        if self.fmt:
+            return self.fmt(value)
         sign = "−" if value < 0 else ""
         return f"{sign}{_num(abs(value))} {self.unit}"
 
@@ -327,8 +329,10 @@ class GraphicsCardPage(Blad):
         self.unavailable_row = Rij("info", t("Afstellen kan niet voor deze videokaart.",
                                              "Tuning isn't available for this graphics card."))
         g.voeg(self.unavailable_row)
-        self.power = ValueSlider("W")
-        self.power.changed.connect(lambda _v: self.edited())
+        # Shown as a percentage of the card's default power, like the power target in other GPU tools; the watts
+        # (what the driver takes) go in the row's description.
+        self.power = ValueSlider("W", fmt=self.power_percent)
+        self.power.changed.connect(lambda _v: (self.show_power_watts(), self.edited()))
         self.power_row = Rij("aan", t("Vermogenslimiet", "Power limit"), "", self.power)
         g.voeg(self.power_row)
         self.fan_mode = Keuzes([("auto", t("Automatisch", "Automatic")), ("custom", t("Eigen curve", "Custom curve"))])
@@ -498,7 +502,7 @@ class GraphicsCardPage(Blad):
         if card.power:
             self.power.set_range(card.power.minimum, card.power.maximum)
             self.power.zet(saved.get("power_cap") or card.power.default)
-            self.power_row.zet_uitleg(t("Standaard {w} W", "Default {w} W").format(w=card.power.default))
+            self.show_power_watts()
         # Fan
         self.fan_row.setVisible(bool(card.fan))
         if card.fan:
@@ -658,6 +662,16 @@ class GraphicsCardPage(Blad):
             values["max_memory_clock"] = None if self.mclk.value() == base and "max_memory_clock" not in self.saved \
                 else self.mclk.value()
         return gpu.clean(values)
+
+    def power_percent(self, watts: int) -> str:
+        """The power limit as a percentage of the card's default (200 W of 200 W -> '100%')."""
+        default = self.card.power.default if self.card and self.card.power else 0
+        return "{p}%".format(p=round(watts * 100 / default)) if default else "{w} W".format(w=watts)
+
+    def show_power_watts(self) -> None:
+        if self.card and self.card.power:
+            self.power_row.zet_uitleg(t("{w} W, standaard {d} W", "{w} W, default {d} W").format(
+                w=self.power.value(), d=self.card.power.default))
 
     def edited(self) -> None:
         busy = self.proc is not None
