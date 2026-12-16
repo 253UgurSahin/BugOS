@@ -1,0 +1,16 @@
+# Vendored session scripts for BugOS Console mode (docs/GAME_MODE.md, NOTICE.md). MIT, licence texts next to this file.
+# Each line: installed path, upstream repository, pinned commit, file in that repository, sha256 of the upstream file.
+# The installed copy is the upstream file plus header lines that start with "# --- " (right after the #! line, or at
+# the top of the unit). tools/test_console_mode.sh drops those lines and checks the sha256.
+# To update: take the files from a newer commit, keep the header, and change the commit and sha256 here.
+/usr/bin/gamescope-session-plus https://github.com/ChimeraOS/gamescope-session 73d2da84ace7f41006a0f85bd2fdb19ef593a464 usr/bin/gamescope-session-plus 65843e8d92ce65bffb8374fef256f867a9cd4f746423aedb45c5e5b7eff02660
+/usr/share/gamescope-session-plus/gamescope-session-plus https://github.com/ChimeraOS/gamescope-session 73d2da84ace7f41006a0f85bd2fdb19ef593a464 usr/share/gamescope-session-plus/gamescope-session-plus 3671cbc698b05e6ae3e68492848af3fec33aa0fe64c2f94a5e3e3395b498e636
+/usr/lib/systemd/user/gamescope-session-plus@.service https://github.com/ChimeraOS/gamescope-session 73d2da84ace7f41006a0f85bd2fdb19ef593a464 usr/lib/systemd/user/gamescope-session-plus@.service 9b2d46b5ce484889a59b1a56c80092137ee80e979b8b9b8cb30c4bb3775757f2
+/usr/share/gamescope-session-plus/LICENSE.gamescope-session https://github.com/ChimeraOS/gamescope-session 73d2da84ace7f41006a0f85bd2fdb19ef593a464 LICENSE d62fc383576f96d7771cebc2ef27b6ec9f372a96534f908f9c9cc5aed5e2a0a4
+/usr/bin/steamos-session-select https://github.com/ChimeraOS/gamescope-session-steam 1a3fdb7fa15a4bba7204bef69702b7a10a297828 usr/bin/steamos-session-select 07d31397668c43c34887e1f0c79204f079887b1ad5e28863ee97545e1f4f1f3e
+/usr/share/gamescope-session-plus/LICENSE.gamescope-session-steam https://github.com/ChimeraOS/gamescope-session-steam 1a3fdb7fa15a4bba7204bef69702b7a10a297828 LICENSE 60b224211e8d9528b25a62f580c6096f7a7c6df66798606c9290c86e1bb06d29
+# Not vendored: device-quirks (handheld panels; BugOS is for desktop PCs), export-gpu, the gamescope Lua script, and
+# gamescope-session-steam's steamos-update, steamos-select-branch, jupiter-biosupdate and polkit helpers (Console
+# mode never updates or flashes anything from inside Steam).
+# Based on, not vendored: sessions.d/bugos-steam from gamescope-session-steam 1a3fdb7 usr/share/gamescope-session-plus/sessions.d/steam
+# (sha256 d55d3759bae1a432406ace1ea78829134ec8e8b0e6f40c8a8c109effab5bda3c), with BugOS changes listed in its header.

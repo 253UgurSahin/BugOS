@@ -1,0 +1,15 @@
+# --- BugOS: vendored unchanged from https://github.com/ChimeraOS/gamescope-session (MIT, /usr/share/gamescope-session-plus/LICENSE.gamescope-session),
+# --- commit 73d2da84ace7f41006a0f85bd2fdb19ef593a464, file usr/lib/systemd/user/gamescope-session-plus@.service. Lines starting with "# --- " are BugOS's;
+# --- tools/test_console_mode.sh checks the rest against the sha256 in /usr/share/gamescope-session-plus/UPSTREAM.
+[Unit]
+Description=Gamescope Session Plus
+BindsTo=graphical-session.target
+Before=graphical-session.target
+Wants=graphical-session-pre.target
+After=graphical-session-pre.target
+
+[Service]
+ExecStart=/usr/share/gamescope-session-plus/gamescope-session-plus %i
+KillMode=mixed
+# Make Steam's srt-logger write to the journal with it's own prefixes
+Environment=SRT_LOG_TO_JOURNAL=1

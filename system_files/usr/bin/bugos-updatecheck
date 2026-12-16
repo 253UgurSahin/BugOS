@@ -10,6 +10,13 @@
 # --kort: altijd het ene woord (auto/hand), ook als iemand dit script in een terminal draait (A-15).
 [ "$(bugos-updates status --kort 2>/dev/null)" = hand ] || exit 0
 
+# Console mode (Steam full screen) has no desktop and no notifications, and never installs anything: check again
+# later. Exit 75: bugos-updatecheck.service tries again in half an hour (Restart=on-failure).
+if "${BUGOS_CONSOLE_TOOL:-/usr/libexec/bugos-console}" active 2>/dev/null; then
+    echo "Console mode is on: checking for updates later."
+    exit 75
+fi
+
 STATUS="$(rpm-ostree status --json 2>/dev/null)" || exit 0
 
 # Staat er al een update klaar die nog niet gebruikt wordt? Dan vragen om te herstarten.

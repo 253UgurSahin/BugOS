@@ -1,0 +1,10 @@
+# BugOS Console mode: switch to %i (console or desktop). Started by bugos-console switch and /usr/lib/os-session-select,
+# so the switch runs outside the session that is about to end.
+[Unit]
+Description=Switch to %i (Console mode)
+CollectMode=inactive-or-failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/bugos-console do-switch %i
+TimeoutStartSec=5min

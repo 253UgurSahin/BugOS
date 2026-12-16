@@ -801,9 +801,10 @@ def page_part(tmp: Path, bc) -> None:  # noqa: PLR0915
 
     app = mod.maak_app("bugos-settings", "bugos-settings", ["test"])
     check([k.__name__ for k in mod.GROEP_VAN["captures"].paginas]
-          == ["AppsPagina", "ProgrammasPagina", "SpelenPagina", "CapturesPage", "GraphicsCardPage"]
+          == ["AppsPagina", "ProgrammasPagina", "SpelenPagina", "ConsoleModePage", "CapturesPage", "GraphicsCardPage"]
           and mod.GROEP_VAN["captures"].uen == "Your apps, default apps, gaming, captures and graphics card.",
-          "Settings: 'captures' in Apps and gaming, after Gaming and before Graphics card, with the new subtitle")
+          "Settings: 'captures' in Apps and gaming, after Gaming and Console mode and before Graphics card, "
+          "with the new subtitle")
 
     def settle() -> None:
         for _ in range(6):

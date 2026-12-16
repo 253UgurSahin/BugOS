@@ -1,0 +1,15 @@
+#!/bin/sh
+# BugOS Console mode: steamos-session-select inside the Steam Flatpak (bugos-console client puts this folder first on
+# the sandbox's PATH). Steam's Power > Switch to Desktop runs "steamos-session-select plasma". The sandbox cannot start
+# programs on the host, so this only writes one word to a request file in the one folder shared with the host
+# ($XDG_RUNTIME_DIR/bugos-console/shared); bugos-console-bridge.path sees it and the host switches. It can do nothing else.
+case "${1:-}" in
+plasma | plasma-* | desktop) word=desktop ;;
+*)
+    echo "steamos-session-select: '${1:-}' is not available in BugOS Console mode" >&2
+    exit 1
+    ;;
+esac
+dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bugos-console/shared"
+[ -d "$dir" ] || exit 1
+printf '%s\n' "$word" >"$dir/request.$$" && mv -f "$dir/request.$$" "$dir/request"
