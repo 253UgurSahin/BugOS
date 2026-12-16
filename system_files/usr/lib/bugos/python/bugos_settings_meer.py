@@ -248,9 +248,11 @@ class PrivacyPagina(Blad):
         # Security: the firewall (a switch), and states read from the system.
         self.fw_kaart = self.kaart(t("Beveiliging", "Security"))
         self.fw = schuifje(True, self.zet_firewall)
+        # The switch, and a click on the rest of the row opens the Firewall sub-page (bugos_settings_firewall).
         self.fw_rij = Rij("slot", t("Firewall", "Firewall"),
                           t("Houdt inkomende verbindingen tegen waar je niet om vroeg",
-                            "Blocks incoming connections you did not ask for"), self.fw)
+                            "Blocks incoming connections you did not ask for"), self.fw, klikbaar=True, pijl=True)
+        self.fw_rij.geklikt.connect(lambda: self.venster.ga_naar("firewall"))
         self.fw_kaart.voeg(self.fw_rij)
         self.fw.setEnabled(False)   # tot we weten hoe hij staat
         self.fw_rij.hide()

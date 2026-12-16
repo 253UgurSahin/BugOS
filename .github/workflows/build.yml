@@ -221,6 +221,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_app_options.py
       - name: Test Privacy details (every host BugOS connects to is listed in connections.json)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_privacy_connections.py
+      - name: Test the Firewall page (firewalld parsing, default vs added, listeners, the root helper, Restore defaults)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_firewall.py
       - name: Test Power (power mode backend, battery health, charge limit over UPower; fake sysfs and busctl)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_power.py
       - name: Test the sleep log hook (failed, shallow and draining sleeps; fake sysfs)

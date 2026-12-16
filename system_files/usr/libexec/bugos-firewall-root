@@ -1,0 +1,238 @@
+#!/usr/bin/python3
+"""Settings > Account and privacy > Firewall, as root: only through pkexec (polkit org.bugos.firewall.*).
+
+  bugos-firewall-root listeners                       Read only: every listening TCP and UDP socket (ss -tulpnH) with
+                                                      its process, systemd unit and the unit's description, as JSON.
+                                                      polkit lets the active session run it without a password.
+  bugos-firewall-root remove-rule ZONE service NAME   Remove an added service or port from the zone, permanently and
+  bugos-firewall-root remove-rule ZONE port P[-Q]/PROTO   now. Refused (exit 3) for a rule of the shipped zone file:
+                                                      those come back with Restore defaults only.
+  bugos-firewall-root restore-defaults                Restore defaults: firewalld on, the image's default zone, every
+                                                      zone and policy in /etc/firewalld back to how firewalld ships it
+                                                      (zones and policies BugOS did not ship are deleted, direct.xml
+                                                      goes), BugOS's own binding (the Android bridge in 'trusted')
+                                                      put back, reload. A copy of /etc/firewalld's zones and policies
+                                                      goes to /var/lib/bugos/firewall/backup-<time> first.
+
+Every argument is checked before anything runs (exit 2). Every step is one line in the journal
+(journalctl -t bugos-firewall); firewall-cmd's own output goes there at debug priority.
+"""
+
+import datetime
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+
+# The shared module, next to this file in the repository (tests) and in the image (/usr/lib/bugos/python).
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib" / "bugos" / "python"))
+os.environ.pop("BUGOS_INSTELLINGEN_VOORBEELD", None)   # always the real firewall, never sample data
+import bugos_firewall as fw  # noqa: E402
+
+FIREWALLD_ETC = Path("/etc/firewalld")
+USR_ETC = Path("/usr/etc/firewalld/firewalld.conf")   # the image's own /etc (ostree keeps it in /usr/etc)
+BACKUP = Path("/var/lib/bugos/firewall")
+
+
+def log(line: str, warning: bool = False) -> None:
+    fw.log(line, warning=warning)
+
+
+def cmd(*args: str, timeout: int = 60) -> int:
+    """firewall-cmd (or another program) with the outcome in the journal."""
+    code, out, err = fw.run(*args, timeout=timeout)
+    raw = " ".join((out + " " + err).split())
+    if raw:
+        fw.log(f"{' '.join(args)}: {raw[-400:]}", debug=True)
+    return code
+
+
+def listeners() -> int:
+    code, out, _err = fw.run("ss", "-tulpnH", timeout=15)
+    if code != 0:
+        log(f"listeners: ss exit {code}", warning=True)
+        return 1
+    found = fw.parse_ss(out)
+    descriptions: dict[str, str] = {}
+    for x in found:
+        x.unit = fw.unit_of(x.pid)
+        if x.unit.endswith(".service") and not x.unit.startswith("app-"):
+            if x.unit not in descriptions:
+                _c, desc, _e = fw.run("systemctl", "show", "-p", "Description", "--value", x.unit, timeout=10)
+                descriptions[x.unit] = desc.strip()
+            x.description = descriptions[x.unit]
+    print(json.dumps([x.__dict__ for x in found]))
+    return 0
+
+
+def zone_exists(zone: str) -> bool:
+    code, out, _err = fw.run("firewall-cmd", "--permanent", "--get-zones", timeout=30)
+    return code == 0 and zone in out.split()
+
+
+def remove_rule(zone: str, kind: str, value: str) -> int:
+    if not zone_exists(zone):
+        log(f"remove-rule {zone} {kind} {value}: no such zone", warning=True)
+        return 2
+    shipped = fw.shipped_zone(zone) or {}
+    if value in shipped.get("services" if kind == "service" else "ports", []):
+        log(f"remove-rule {zone} {kind} {value}: refused, part of the shipped zone", warning=True)
+        return 3
+    option = f"--remove-{kind}={value}"
+    cmd("firewall-cmd", "--permanent", f"--zone={zone}", option)
+    cmd("firewall-cmd", f"--zone={zone}", option)
+    query = f"--query-{kind}={value}"
+    still = cmd("firewall-cmd", "--permanent", f"--zone={zone}", query) == 0 or \
+        cmd("firewall-cmd", f"--zone={zone}", query) == 0
+    log(f"remove-rule {zone} {kind} {value}: {'still there' if still else 'removed'} "
+        f"(uid {os.environ.get('PKEXEC_UID', '?')})", warning=still)
+    return 1 if still else 0
+
+
+def image_default_zone() -> str:
+    """DefaultZone of the image's firewalld.conf; Fedora Workstation's when that cannot be read."""
+    try:
+        for line in USR_ETC.read_text().splitlines():
+            if line.strip().startswith("DefaultZone="):
+                zone = line.split("=", 1)[1].strip()
+                if fw.valid_zone(zone):
+                    return zone
+    except OSError:
+        pass
+    return "FedoraWorkstation" if fw.shipped_zone("FedoraWorkstation") else "public"
+
+
+def _changed(kind: str) -> list[str]:
+    """Names of the zones or policies that have a file in /etc/firewalld (a change or one of their own)."""
+    folder = FIREWALLD_ETC / kind
+    try:
+        names = sorted(p.stem for p in folder.glob("*.xml"))
+    except OSError:
+        return []
+    for bad in [n for n in names if not fw.valid_zone(n)]:
+        log(f"restore-defaults: skipped {kind}/{bad}.xml (not a valid name)", warning=True)
+    return [n for n in names if fw.valid_zone(n)]
+
+
+def _backup() -> None:
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    target = BACKUP / f"backup-{stamp}"
+    copied = []
+    for name in ("zones", "policies", "direct.xml"):
+        src = FIREWALLD_ETC / name
+        try:
+            if src.is_dir() and any(src.iterdir()):
+                shutil.copytree(src, target / name, dirs_exist_ok=True)
+                copied.append(name)
+            elif src.is_file():
+                target.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, target / name)
+                copied.append(name)
+        except OSError as e:
+            log(f"restore-defaults: backup of {name} failed: {e}", warning=True)
+    if copied:
+        target.chmod(0o700)
+        log(f"restore-defaults: copied {', '.join(copied)} to {target}")
+
+
+def _reset_connections(deleted: set[str]) -> None:
+    """NetworkManager connections that named a deleted zone go back to the default zone."""
+    code, out, _err = fw.run("nmcli", "-g", "UUID", "connection", "show", timeout=15)
+    for uuid in out.split() if code == 0 and deleted else []:
+        _c, zone, _e = fw.run("nmcli", "-g", "connection.zone", "connection", "show", uuid, timeout=15)
+        if zone.strip() in deleted:
+            ok = cmd("nmcli", "connection", "modify", uuid, "connection.zone", "") == 0
+            log(f"restore-defaults: connection {uuid} back to the default zone"
+                + ("" if ok else " failed"), warning=not ok)
+
+
+def restore_defaults() -> int:
+    failed = 0
+    log(f"restore-defaults: started (uid {os.environ.get('PKEXEC_UID', '?')})")
+    if fw.run("firewall-cmd", "--state", timeout=15)[0] != 0:
+        code = cmd("systemctl", "enable", "--now", "firewalld.service", timeout=120)
+        log(f"restore-defaults: turned the firewall on (systemctl exit {code})", warning=code != 0)
+        if fw.run("firewall-cmd", "--state", timeout=15)[0] != 0:
+            log("restore-defaults: firewalld is not running, stopped", warning=True)
+            return 1
+    _backup()
+    keep = [(iface, zone) for iface, zone in fw.BUGOS_INTERFACES.items()
+            if fw.run("firewall-cmd", "--permanent", f"--zone={zone}", f"--query-interface={iface}")[0] == 0]
+
+    zone = image_default_zone()
+    current = fw.run("firewall-cmd", "--get-default-zone")[1].strip()
+    if current != zone:
+        code = cmd("firewall-cmd", f"--set-default-zone={zone}")
+        log(f"restore-defaults: default zone {current} -> {zone}" + ("" if code == 0 else " failed"),
+            warning=code != 0)
+        failed += code != 0
+
+    deleted = set()
+    for name in _changed("zones"):
+        if fw.shipped_zone(name):
+            code = cmd("firewall-cmd", "--permanent", f"--load-zone-defaults={name}")
+            log(f"restore-defaults: {name} back to its defaults" + ("" if code == 0 else " failed"), warning=code != 0)
+        else:
+            code = cmd("firewall-cmd", "--permanent", f"--delete-zone={name}")
+            log(f"restore-defaults: deleted the zone {name}" + ("" if code == 0 else " failed"), warning=code != 0)
+            if code == 0:
+                deleted.add(name)
+        failed += code != 0
+    _reset_connections(deleted)
+    for name in _changed("policies"):
+        if fw.shipped_policy(name):
+            code = cmd("firewall-cmd", "--permanent", f"--load-policy-defaults={name}")
+            log(f"restore-defaults: policy {name} back to its defaults" + ("" if code == 0 else " failed"),
+                warning=code != 0)
+        else:
+            code = cmd("firewall-cmd", "--permanent", f"--delete-policy={name}")
+            log(f"restore-defaults: deleted the policy {name}" + ("" if code == 0 else " failed"), warning=code != 0)
+        failed += code != 0
+    direct = FIREWALLD_ETC / "direct.xml"
+    if direct.exists():
+        try:
+            direct.unlink()
+            log("restore-defaults: removed direct.xml")
+        except OSError as e:
+            log(f"restore-defaults: could not remove direct.xml: {e}", warning=True)
+            failed += 1
+
+    for iface, z in keep:
+        code = cmd("firewall-cmd", "--permanent", f"--zone={z}", f"--add-interface={iface}")
+        log(f"restore-defaults: kept {iface} in {z}" + ("" if code == 0 else " failed"), warning=code != 0)
+        failed += code != 0
+    code = cmd("firewall-cmd", "--reload", timeout=120)
+    log("restore-defaults: reloaded" if code == 0 else f"restore-defaults: reload failed (exit {code})",
+        warning=code != 0)
+    failed += code != 0
+    log("restore-defaults: done" if not failed else f"restore-defaults: done with {failed} failed step(s)",
+        warning=bool(failed))
+    return 0 if not failed else 1
+
+
+def usage() -> int:
+    print("usage: bugos-firewall-root listeners | restore-defaults | remove-rule ZONE service NAME | "
+          "remove-rule ZONE port PORT[-PORT]/PROTO", file=sys.stderr)
+    return 2
+
+
+def main(argv: list[str]) -> int:
+    if os.geteuid() != 0:
+        print("bugos-firewall-root: run through pkexec", file=sys.stderr)
+        return 2
+    if argv == ["listeners"]:
+        return listeners()
+    if argv == ["restore-defaults"]:
+        return restore_defaults()
+    if len(argv) == 4 and argv[0] == "remove-rule":
+        _a, zone, kind, value = argv
+        if not fw.valid_zone(zone) or not fw.valid_rule(kind, value):
+            log(f"remove-rule: refused a bad argument ({' '.join(argv[1:])[:120]!r})", warning=True)
+            return 2
+        return remove_rule(zone, kind, value)
+    return usage()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

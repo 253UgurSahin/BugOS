@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>BugOS</vendor>
+  <!-- Settings > Account and privacy > Firewall through /usr/libexec/bugos-firewall-root. Every action names its
+       first argument (exec.argv1), so pkexec picks the right one whatever order polkit lists them in. -->
+  <!-- Read only: which process and service listens on each port, for the active session without a password. -->
+  <action id="org.bugos.firewall.listeners">
+    <description>See which apps listen for network connections</description>
+    <description xml:lang="nl">Zien welke apps luisteren naar netwerkverbindingen</description>
+    <message>Authentication is required to see which apps listen for network connections</message>
+    <message xml:lang="nl">Verificatie is nodig om te zien welke apps luisteren naar netwerkverbindingen</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-firewall-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">listeners</annotate>
+  </action>
+  <action id="org.bugos.firewall.remove-rule">
+    <description>Remove a firewall rule</description>
+    <description xml:lang="nl">Een firewallregel verwijderen</description>
+    <message>Enter an administrator's password to remove a firewall rule</message>
+    <message xml:lang="nl">Typ het wachtwoord van een beheerder om een firewallregel te verwijderen</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-firewall-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">remove-rule</annotate>
+  </action>
+  <action id="org.bugos.firewall.restore-defaults">
+    <description>Restore the firewall defaults</description>
+    <description xml:lang="nl">De standaardinstellingen van de firewall herstellen</description>
+    <message>Enter an administrator's password to restore the firewall defaults</message>
+    <message xml:lang="nl">Typ het wachtwoord van een beheerder om de standaardinstellingen van de firewall te herstellen</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-firewall-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">restore-defaults</annotate>
+  </action>
+</policyconfig>

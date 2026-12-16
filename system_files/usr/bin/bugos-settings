@@ -41,6 +41,7 @@ from bugos_settings_account import InloggenPagina, TijdPagina, _foto_icoon  # no
 from bugos_kde_modules import module_argument, open_module, page_for  # noqa: E402
 from bugos_settings_advanced import AdvancedPage  # noqa: E402
 from bugos_settings_captures import CapturesPage  # noqa: E402
+from bugos_settings_firewall import FirewallPage  # noqa: E402
 from bugos_settings_gpu import GraphicsCardPage  # noqa: E402
 # Geïnstalleerde apps: dezelfde lijst en hetzelfde verwijderen als 'Mijn apps' in de Winkel (bugos_apps).
 from bugos_settings_apps import AppsPagina  # noqa: E402
@@ -401,7 +402,7 @@ class StartPagina(Blad):
 PAGINAS: list[type[Blad]] = [StartPagina, WifiPagina, BluetoothPagina, PrintersPagina, GeluidPagina, SchermPagina,
                              EnergiePagina, UiterlijkPagina, TaakbalkPagina, MeldingenPagina, MuisPagina,
                              ToetsenbordPagina, ZienPagina, TijdPagina, InloggenPagina, PrivacyPagina,
-                             PrivacyDetailsPage, AppsPagina, ProgrammasPagina, SpelenPagina, CapturesPage,
+                             PrivacyDetailsPage, FirewallPage, AppsPagina, ProgrammasPagina, SpelenPagina, CapturesPage,
                              GraphicsCardPage, UpdatesPagina, UpdateDetailsPage, OpstartenPagina, OverPagina,
                              TroubleshootPage, AdvancedPage]
 OUDE_NAMEN = {"schakelaars": "updates"}
@@ -443,7 +444,7 @@ GROEPEN: list[Indeling] = [
     Indeling("account", InloggenPagina.icoon, "Account en privacy", "Account and privacy",
              "Je naam en wachtwoord, klok, taal en toetsenbord, privacy en beveiliging.",
              "Your name and password, clock, language and keyboard, privacy and security.",
-             [InloggenPagina, TijdPagina, ToetsenbordPagina, PrivacyPagina, PrivacyDetailsPage]),
+             [InloggenPagina, TijdPagina, ToetsenbordPagina, PrivacyPagina, PrivacyDetailsPage, FirewallPage]),
     Indeling("zien", ZienPagina.icoon, "Makkelijker zien", "Easier to see",
              "Grotere letters, vergrootglas, voorlezen.", "Bigger text, magnifier, read aloud.", [ZienPagina]),
     # Zoals Windows 11 (Apps > Geïnstalleerde apps): eerst je apps, met Verwijderen; dan de standaardprogramma's.

@@ -89,6 +89,8 @@ ZELFDE_MAG = {
     "Canon TS5300 series", "Epson DS-1630", "LibreOffice ",
     # Settings > Privacy details: product names of the services a connection goes to.
     "Microsoft 365",
+    # Settings > Firewall: firewalld's own zone and service names, and app names in the sample.
+    "Fedora Workstation", "DHCPv6 Client", "Samba Client", "KDE Connect",
 }
 # Nederlandse namen in de voorbeeldstand die andere pakketten nog vertalen (D08 in het verslag). Tot dan: gemeld,
 # geen fout. Zodra ze vertaald zijn, verschijnen ze vanzelf niet meer (en meldt de test 'OPGELOST?': haal ze weg).

@@ -299,6 +299,16 @@ for actie in org.bugos.troubleshoot.waitonline:troubleshoot org.bugos.troublesho
     klopt 'grep -q "<action id=\"${actie%%:*}\"" "/usr/share/polkit-1/actions/org.bugos.${actie#*:}.policy"' \
         "Troubleshoot: polkit action ${actie%%:*}"
 done
+# Firewall (Settings > Account and privacy > Firewall): the root helper, its polkit actions and the firewalld it drives.
+klopt '[ -x /usr/libexec/bugos-firewall-root ]' "Firewall: /usr/libexec/bugos-firewall-root is executable"
+klopt '/usr/libexec/bugos-firewall-root >/dev/null 2>&1; [ $? -eq 2 ] && python3 -I -c "import sys; sys.path.insert(0, \"/usr/lib/bugos/python\"); import bugos_firewall as f; assert f.shipped_zone(\"FedoraWorkstation\")"' \
+    "Firewall: the root helper starts (usage, exit 2) and bugos_firewall reads the shipped FedoraWorkstation zone"
+for actie in listeners remove-rule restore-defaults; do
+    klopt 'grep -q "<action id=\"org.bugos.firewall.$actie\">" /usr/share/polkit-1/actions/org.bugos.firewall.policy' \
+        "Firewall: polkit action org.bugos.firewall.$actie"
+done
+klopt 'command -v firewall-cmd >/dev/null && command -v ss >/dev/null && command -v nmcli >/dev/null' \
+    "Firewall: firewall-cmd, ss and nmcli are installed"
 # pkexec resolves the program's path (realpath) before it looks for a polkit action: an exec.path that is a symlink
 # (/usr/bin/cancel -> cancel.cups, /usr/bin/cupsenable -> cupsaccept) never matches, and pkexec falls back to the
 # generic "run as the super user" prompt.
