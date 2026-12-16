@@ -56,74 +56,75 @@ Rectangle {
 
     // Edit mode (the pencil): unpin badges, Add, drag to move.
     property bool bewerken: false
-    // A list inside the menu instead of the buttons: "geluid" (sound outputs), "toevoegen" (Add, in edit mode), or
-    // the list of a button (power_mode, project, accessibility, keyboard, vpn). "" = the buttons.
-    property string pagina: ""
-    onBewerkenChanged: pagina = ""
+    // A list inside the menu instead of the buttons: "outputs" (sound outputs), "add" (Add, in edit mode), or the
+    // list of a button (power_mode, project, accessibility, keyboard, vpn). "" = the buttons.
+    property string page: ""
+    onBewerkenChanged: page = ""
 
     // ------------------------------------------------------------------ which buttons, in what order
-    readonly property var standaardTegels: ["wifi", "bluetooth", "niet_storen", "donker", "nachtlicht", "spel"]
-    readonly property var extraTegels: ["airplane", "mic_mute", "power_mode", "energy_saver", "keep_awake", "snip",
-                                        "hotspot", "keyboard", "project", "accessibility", "vpn"]
-    readonly property var groteTegels: ["wifi", "bluetooth"]
+    readonly property var defaultTiles: ["wifi", "bluetooth", "niet_storen", "donker", "nachtlicht", "spel"]
+    readonly property var extraTiles: ["airplane", "mic_mute", "power_mode", "energy_saver", "keep_awake", "snip",
+                                       "hotspot", "keyboard", "project", "accessibility", "vpn"]
+    readonly property var largeTiles: ["wifi", "bluetooth"]
     // What you just chose, until bugos-start-data reports it back (otherwise a button jumped back for a moment).
-    property var tegelsNu: null
+    property var pendingTiles: null
     // The pinned buttons in your order: the status ('tiles'), or from an older bugos-start-data the standard buttons
     // minus the ones it says are hidden ('verborgen').
-    readonly property var vastgezet: tegelsNu !== null ? tegelsNu
+    readonly property var pinned: pendingTiles !== null ? pendingTiles
         : status.tiles !== undefined && status.tiles !== null ? alsLijst(status.tiles)
-        : standaardTegels.filter(w => alsLijst(status.verborgen).indexOf(w) < 0)
+        : defaultTiles.filter(w => alsLijst(status.verborgen).indexOf(w) < 0)
     // The arrow next to the volume slider: only with more than one sound output.
-    readonly property bool uitgangenKiesbaar: alsLijst(status.outputs).length > 1
+    readonly property bool outputPickable: alsLijst(status.outputs).length > 1
     onStatusChanged: {
-        if (tegelsNu !== null && alsLijst(status.tiles).join(",") === tegelsNu.join(","))
-            tegelsNu = null
-        if (keuzeNu !== null && keuzeKlopt())
-            keuzeNu = null
-        if (typeof status.fout === "string" && status.fout !== "") {
-            fout = status.fout
-            foutWeg.restart()
-        }
+        if (pendingTiles !== null && alsLijst(status.tiles).join(",") === pendingTiles.join(","))
+            pendingTiles = null
+        if (typeof status.error === "string" && status.error !== "") {
+            // The action failed: the status is the truth again, so the list marks what is really in use.
+            pendingChoice = null
+            errorText = status.error
+            errorTimer.restart()
+        } else if (pendingChoice !== null && choiceConfirmed())
+            pendingChoice = null
     }
     // A list from the status (JSON: a real list; from C++/Python: a QVariantList); anything else is empty.
     function alsLijst(x) { return x && typeof x !== "string" && typeof x.length === "number" ? Array.from(x) : [] }
-    function isVerborgen(wat) { return vastgezet.indexOf(wat) < 0 }
+    function isVerborgen(wat) { return pinned.indexOf(wat) < 0 }
     // A standard button is always there (grey with the reason when this computer lacks it); an added button only
     // when the computer supports it.
-    function kanTonen(wat) { return standaardTegels.indexOf(wat) >= 0 || beschikbaar(wat) }
-    readonly property var groteZichtbaar: vastgezet.filter(w => groteTegels.indexOf(w) >= 0)
-    readonly property var rondeZichtbaar: vastgezet.filter(w => groteTegels.indexOf(w) < 0 && kanTonen(w))
-    readonly property var toeTeVoegen: standaardTegels.concat(extraTegels).filter(w => isVerborgen(w) && kanTonen(w))
+    function canShow(wat) { return defaultTiles.indexOf(wat) >= 0 || available(wat) }
+    readonly property var largeShown: pinned.filter(w => largeTiles.indexOf(w) >= 0)
+    readonly property var roundShown: pinned.filter(w => largeTiles.indexOf(w) < 0 && canShow(w))
+    readonly property var addable: defaultTiles.concat(extraTiles).filter(w => isVerborgen(w) && canShow(w))
 
-    function zetVast(lijst) {
-        tegelsNu = lijst
-        zet("tiles", lijst.join(","))
+    function setPinned(list) {
+        pendingTiles = list
+        zet("tiles", list.join(","))
     }
-    function maakLos(wat) { zetVast(vastgezet.filter(x => x !== wat)) }
-    function voegToe(wat) { if (isVerborgen(wat)) zetVast(vastgezet.concat([wat])) }
-    // Edit mode: put 'wat' where 'naar' is (drag), the others shift up or down.
-    function verplaats(wat, naar) {
-        const van = vastgezet.indexOf(wat), doel = vastgezet.indexOf(naar)
-        if (van < 0 || doel < 0 || van === doel)
+    function unpin(wat) { setPinned(pinned.filter(x => x !== wat)) }
+    function addTile(wat) { if (isVerborgen(wat)) setPinned(pinned.concat([wat])) }
+    // Edit mode: put 'wat' where 'other' is (drag), the others shift up or down.
+    function moveTile(wat, other) {
+        const from = pinned.indexOf(wat), to = pinned.indexOf(other)
+        if (from < 0 || to < 0 || from === to)
             return
-        const lijst = vastgezet.filter(x => x !== wat)
-        lijst.splice(lijst.indexOf(naar) + (van < doel ? 1 : 0), 0, wat)
-        zetVast(lijst)
+        const list = pinned.filter(x => x !== wat)
+        list.splice(list.indexOf(other) + (from < to ? 1 : 0), 0, wat)
+        setPinned(list)
     }
     // One step back or forward within its own group (Ctrl+arrow keys in edit mode).
-    function schuif(wat, stap) {
-        const groep = groteTegels.indexOf(wat) >= 0 ? groteZichtbaar : rondeZichtbaar
-        const i = groep.indexOf(wat)
-        if (i >= 0 && i + stap >= 0 && i + stap < groep.length)
-            verplaats(wat, groep[i + stap])
+    function shiftTile(wat, step) {
+        const group = largeTiles.indexOf(wat) >= 0 ? largeShown : roundShown
+        const i = group.indexOf(wat)
+        if (i >= 0 && i + step >= 0 && i + step < group.length)
+            moveTile(wat, group[i + step])
     }
     // A button was dropped at point p (in the coordinates of its grid): move it to the button that lies there.
-    function laatLos(wat, grid, p) {
-        const groep = groteTegels.indexOf(wat) >= 0 ? groteZichtbaar : rondeZichtbaar
-        for (const kind of grid.children) {
-            if (kind.visible && kind.wat !== wat && groep.indexOf(kind.wat) >= 0
-                    && p.x >= kind.x && p.x < kind.x + kind.width && p.y >= kind.y && p.y < kind.y + kind.height) {
-                verplaats(wat, kind.wat)
+    function dropTile(wat, grid, p) {
+        const group = largeTiles.indexOf(wat) >= 0 ? largeShown : roundShown
+        for (const child of grid.children) {
+            if (child.visible && child.wat !== wat && group.indexOf(child.wat) >= 0
+                    && p.x >= child.x && p.x < child.x + child.width && p.y >= child.y && p.y < child.y + child.height) {
+                moveTile(wat, child.wat)
                 return
             }
         }
@@ -132,7 +133,7 @@ Rectangle {
     // ------------------------------------------------------------------ the buttons themselves
     // The state of a button from the status: true/false (on/off), null (this computer cannot), or for a button
     // with a list the value behind it.
-    function stand(wat) {
+    function tileState(wat) {
         const s = status[wat]
         if (wat === "keyboard")
             return s && alsLijst(s.layouts).length > 1 ? s : null
@@ -140,9 +141,9 @@ Rectangle {
             return s && alsLijst(s.connections).length > 0 ? s : null
         return s
     }
-    function beschikbaar(wat) { const s = stand(wat); return s !== null && s !== undefined }
-    function isAan(wat) {
-        const s = stand(wat)
+    function available(wat) { const s = tileState(wat); return s !== null && s !== undefined }
+    function isOn(wat) {
+        const s = tileState(wat)
         if (wat === "power_mode")
             return typeof s === "string" && s !== "balanced"
         if (wat === "accessibility")
@@ -151,56 +152,75 @@ Rectangle {
             return !!s && alsLijst(s.connections).some(c => c.active)
         return s === true
     }
-    readonly property var energieNamen: ({
-        "power-saver": tr("Energiebesparing", "Power saver"), "balanced": tr("Gebalanceerd", "Balanced"),
+    // The power modes (power-profiles-daemon). In Dutch the power-saver mode is not 'Energiebesparing', which is the
+    // name of the Energy saver button.
+    readonly property var powerModeNames: ({
+        "power-saver": tr("Energiezuinig", "Power saver"), "balanced": tr("Gebalanceerd", "Balanced"),
         "performance": tr("Prestaties", "Performance") })
-    // Icon, name, settings page (right-click, press and hold) and kind of a button:
-    //   schakel = on/off, lijst = opens its list in the menu, actie = does something once and closes the menu.
-    function tegel(wat) {
-        const s = stand(wat)
-        switch (wat) {
-        case "niet_storen": return { icoon: "notifications-disabled", tekst: tr("Niet storen", "Do not disturb"), extra: "meldingen", soort: "schakel" }
-        case "donker": return { icoon: "contrast", tekst: tr("Donker", "Dark"), extra: "uiterlijk", soort: "schakel" }
-        case "nachtlicht": return { icoon: "night-light", tekst: tr("Nachtlampje", "Night light"), extra: "scherm", soort: "schakel" }
-        case "spel": return { icoon: "input-gamepad", tekst: tr("Game-modus", "Game mode"), extra: "spelen", soort: "schakel" }
-        case "airplane": return { icoon: "airplane-mode", tekst: tr("Vliegtuigstand", "Airplane mode"), extra: "wifi", soort: "schakel" }
-        case "mic_mute": return { icoon: s === true ? "audio-input-microphone-muted" : "audio-input-microphone",
-                                  tekst: tr("Microfoon uit", "Mute mic"), extra: "geluid", soort: "schakel" }
-        case "power_mode": return { icoon: "power-profile-" + (typeof s === "string" ? s : "balanced"),
-                                    tekst: energieNamen[s] || tr("Energiestand", "Power mode"), extra: "energie", soort: "lijst",
-                                    naam: tr("Energiestand", "Power mode") }
-        case "energy_saver": return { icoon: "battery-profile-powersave", tekst: tr("Energiebesparing", "Energy saver"), extra: "energie", soort: "schakel" }
-        case "keep_awake": return { icoon: "system-suspend-inhibited", tekst: tr("Wakker houden", "Keep awake"), extra: "energie", soort: "schakel" }
-        case "snip": return { icoon: "edit-cut", tekst: tr("Knippen", "Snip"), extra: "", soort: "actie" }
-        case "hotspot": return { icoon: "network-wireless-hotspot", tekst: tr("Hotspot", "Hotspot"), extra: "wifi", soort: "schakel" }
-        case "keyboard": {
-            const l = s ? alsLijst(s.layouts)[s.current || 0] : null
-            return { icoon: "input-keyboard", tekst: l ? l.name : tr("Toetsenbord", "Keyboard"), extra: "tijd", soort: "lijst",
-                     naam: tr("Toetsenbordindeling", "Keyboard layout") }
-        }
-        case "project": return { icoon: "video-display", tekst: tr("Projecteren", "Project"), extra: "scherm", soort: "lijst" }
-        case "accessibility": return { icoon: "preferences-desktop-accessibility", tekst: tr("Toegankelijkheid", "Accessibility"), extra: "zien", soort: "lijst" }
-        case "vpn": {
-            const actief = s ? alsLijst(s.connections).find(c => c.active) : null
-            return { icoon: "network-vpn", tekst: actief ? actief.name : "VPN", extra: "wifi", soort: "lijst", naam: "VPN" }
-        }
-        }
-        return { icoon: "", tekst: wat, extra: "", soort: "schakel" }
+    // The keyboard layout now (KWin): the short code on the button (US, NL), like the taskbar next to the clock.
+    function currentLayout() {
+        const s = tileState("keyboard")
+        return s ? alsLijst(s.layouts)[s.current || 0] || null : null
     }
+    // Icon, label, settings page (right-click, press and hold), kind and (for a list) the title of a button:
+    //   toggle = on/off, list = opens its list in the menu, action = does something once and closes the menu.
+    function tileInfo(wat) {
+        const s = tileState(wat)
+        switch (wat) {
+        case "niet_storen": return { icon: "notifications-disabled", label: tr("Niet storen", "Do not disturb"), page: "meldingen", kind: "toggle" }
+        case "donker": return { icon: "contrast", label: tr("Donker", "Dark"), page: "uiterlijk", kind: "toggle" }
+        case "nachtlicht": return { icon: "night-light", label: tr("Nachtlampje", "Night light"), page: "scherm", kind: "toggle" }
+        case "spel": return { icon: "input-gamepad", label: tr("Game-modus", "Game mode"), page: "spelen", kind: "toggle" }
+        case "airplane": return { icon: "airplane-mode", label: tr("Vliegtuigstand", "Airplane mode"), page: "wifi", kind: "toggle" }
+        case "mic_mute": return { icon: s === true ? "audio-input-microphone-muted" : "audio-input-microphone",
+                                  label: tr("Microfoon uit", "Mute mic"), page: "geluid", kind: "toggle" }
+        case "power_mode": return { icon: "power-profile-" + (typeof s === "string" ? s : "balanced"),
+                                    label: powerModeNames[s] || tr("Energiestand", "Power mode"), page: "energie", kind: "list",
+                                    title: tr("Energiestand", "Power mode") }
+        case "energy_saver": return { icon: "battery-profile-powersave", label: tr("Energiebesparing", "Energy saver"), page: "energie", kind: "toggle" }
+        case "keep_awake": return { icon: "system-suspend-inhibited", label: tr("Wakker houden", "Keep awake"), page: "energie", kind: "toggle" }
+        case "snip": return { icon: "edit-cut", label: tr("Knippen", "Snip"), page: "", kind: "action" }
+        case "hotspot": return { icon: "network-wireless-hotspot", label: tr("Hotspot", "Hotspot"), page: "wifi", kind: "toggle" }
+        case "keyboard": {
+            const l = currentLayout()
+            return { icon: "input-keyboard", label: l ? l.label || (l.short || "").toUpperCase() || l.name : tr("Toetsenbord", "Keyboard"),
+                     description: l ? l.name : "", page: "tijd", kind: "list", title: tr("Toetsenbordindeling", "Keyboard layout") }
+        }
+        case "project": return { icon: "video-display", label: tr("Projecteren", "Project"), page: "scherm", kind: "list" }
+        case "accessibility": return { icon: "preferences-desktop-accessibility", label: tr("Toegankelijkheid", "Accessibility"), page: "zien", kind: "list" }
+        case "vpn": {
+            const active = s ? alsLijst(s.connections).find(c => c.active) : null
+            return { icon: "network-vpn", label: active ? active.name : "VPN", page: "wifi", kind: "list", title: "VPN" }
+        }
+        }
+        return { icon: "", label: wat, page: "", kind: "toggle" }
+    }
+    // Where a long one-word name under a round button may break (a soft hyphen), so it takes two lines instead of
+    // being cut off: the Dutch names and the English ones with Large text. Display only; the name itself stays whole.
+    readonly property var breakPoints: ({
+        "Vliegtuigstand": "Vlieg\u00ADtuig\u00ADstand", "Energiebesparing": "Ener\u00ADgie\u00ADbe\u00ADspa\u00ADring",
+        "Toegankelijkheid": "Toe\u00ADgan\u00ADke\u00ADlijk\u00ADheid", "Nachtlampje": "Nacht\u00ADlamp\u00ADje",
+        "Projecteren": "Pro\u00ADjec\u00ADte\u00ADren", "Energiezuinig": "Ener\u00ADgie\u00ADzui\u00ADnig",
+        "Gebalanceerd": "Ge\u00ADba\u00ADlan\u00ADceerd", "Prestaties": "Pres\u00ADta\u00ADties",
+        "Toetsenbord": "Toet\u00ADsen\u00ADbord", "Accessibility": "Ac\u00ADces\u00ADsi\u00ADbil\u00ADi\u00ADty",
+        "Performance": "Per\u00ADfor\u00ADmance", "Airplane": "Air\u00ADplane", "Keyboard": "Key\u00ADboard",
+        "Balanced": "Bal\u00ADanced", "Microfoon": "Mi\u00ADcro\u00ADfoon" })
+    function breakable(text) { return String(text).split(" ").map(w => breakPoints[w] || w).join(" ") }
 
     // ------------------------------------------------------------------ the lists inside the menu
-    // What you just picked in a list, until the status says the same ({pagina: id} or for Accessibility {naam: bool}).
-    property var keuzeNu: null
-    function keuzeKlopt() {
-        for (const r of rijen(pagina, true))
-            if (keuzeNu[r.id] !== undefined && keuzeNu[r.id] !== r.gekozen)
+    // What you just picked in a list, until the status says the same ({row id: chosen}; for Accessibility and VPN
+    // one entry per row you switched).
+    property var pendingChoice: null
+    function choiceConfirmed() {
+        for (const r of rows(page, true))
+            if (pendingChoice[r.id] !== undefined && pendingChoice[r.id] !== r.selected)
                 return false
         return true
     }
-    function titel(p) {
+    function pageTitle(p) {
         switch (p) {
-        case "geluid": return tr("Geluidsuitvoer", "Sound output")
-        case "toevoegen": return tr("Toevoegen", "Add")
+        case "outputs": return tr("Geluidsuitvoer", "Sound output")
+        case "add": return tr("Toevoegen", "Add")
         case "power_mode": return tr("Energiestand", "Power mode")
         case "project": return tr("Projecteren", "Project")
         case "accessibility": return tr("Toegankelijkheid", "Accessibility")
@@ -210,9 +230,9 @@ Rectangle {
         return ""
     }
     // The link at the bottom of a list: [text, settings page].
-    function meer(p) {
+    function moreLink(p) {
         switch (p) {
-        case "geluid": return [tr("Meer volume-instellingen", "More volume settings"), "geluid"]
+        case "outputs": return [tr("Meer volume-instellingen", "More volume settings"), "geluid"]
         case "power_mode": return [tr("Meer energie-instellingen", "More power settings"), "energie"]
         case "project": return [tr("Scherminstellingen", "Display settings"), "scherm"]
         case "accessibility": return [tr("Meer toegankelijkheidsinstellingen", "More accessibility settings"), "zien"]
@@ -221,81 +241,80 @@ Rectangle {
         }
         return ["", ""]
     }
-    // The rows of a list: {id, naam, detail, icoon, gekozen}. echt = without what you just picked (keuzeNu).
-    function rijen(p, echt) {
+    // The rows of a list: {id, name, detail, icon, selected}. confirmed = as the status says, without what you just
+    // picked (pendingChoice).
+    function rows(p, confirmed) {
         const s = status
-        let uit = []
-        if (p === "geluid")
-            uit = alsLijst(s.outputs).map(o => ({ id: String(o.id), naam: o.name, detail: o.detail || "",
-                                                  icoon: o.icon || "audio-speakers", gekozen: o["default"] === true }))
+        let out = []
+        if (p === "outputs")
+            out = alsLijst(s.outputs).map(o => ({ id: String(o.id), name: o.name, detail: o.detail || "",
+                                                  icon: o.icon || "audio-speakers", selected: o["default"] === true }))
         else if (p === "power_mode")
-            uit = ["power-saver", "balanced", "performance"].map(m => ({ id: m, naam: energieNamen[m], detail: "",
-                                                                     icoon: "power-profile-" + m, gekozen: s.power_mode === m }))
+            out = ["power-saver", "balanced", "performance"].map(m => ({ id: m, name: powerModeNames[m], detail: "",
+                                                                     icon: "power-profile-" + m, selected: s.power_mode === m }))
         else if (p === "project" && s.project)
-            uit = [{ id: "pc", naam: tr("Alleen pc-scherm", "PC screen only"), icoon: "video-display" },
-                   { id: "duplicate", naam: tr("Dupliceren", "Duplicate"), icoon: "edit-copy" },
-                   { id: "extend", naam: tr("Uitbreiden", "Extend"), icoon: "view-split-left-right" },
-                   { id: "second", naam: tr("Alleen tweede scherm", "Second screen only"), icoon: "video-display" }]
-                .map(r => Object.assign(r, { detail: "", gekozen: s.project.mode === r.id }))
+            out = [{ id: "pc", name: tr("Alleen pc-scherm", "PC screen only"), icon: "video-display" },
+                   { id: "duplicate", name: tr("Dupliceren", "Duplicate"), icon: "edit-copy" },
+                   { id: "extend", name: tr("Uitbreiden", "Extend"), icon: "view-split-left-right" },
+                   { id: "second", name: tr("Alleen tweede scherm", "Second screen only"), icon: "video-display" }]
+                .map(r => Object.assign(r, { detail: "", selected: s.project.mode === r.id }))
         else if (p === "accessibility" && s.accessibility) {
             const a = s.accessibility
-            uit = [{ id: "magnifier", naam: tr("Vergrootglas", "Magnifier"), icoon: "zoom-in" },
-                   { id: "large_text", naam: tr("Grote tekst", "Large text"), icoon: "format-font-size-more" },
-                   { id: "large_pointer", naam: tr("Grote aanwijzer", "Large pointer"), icoon: "input-mouse" },
-                   { id: "sticky_keys", naam: tr("Plaktoetsen", "Sticky keys"), icoon: "input-keyboard" },
-                   { id: "screen_reader", naam: tr("Schermlezer", "Screen reader"), icoon: "text-speak" }]
+            out = [{ id: "magnifier", name: tr("Vergrootglas", "Magnifier"), icon: "zoom-in" },
+                   { id: "large_text", name: tr("Grote tekst", "Large text"), icon: "format-font-size-more" },
+                   { id: "large_pointer", name: tr("Grote aanwijzer", "Large pointer"), icon: "input-mouse" },
+                   { id: "sticky_keys", name: tr("Plaktoetsen", "Sticky keys"), icon: "input-keyboard" },
+                   { id: "screen_reader", name: tr("Schermlezer", "Screen reader"), icon: "text-speak" }]
                 .filter(r => typeof a[r.id] === "boolean")
-                .map(r => Object.assign(r, { detail: "", gekozen: a[r.id] === true }))
+                .map(r => Object.assign(r, { detail: "", selected: a[r.id] === true }))
         } else if (p === "keyboard" && s.keyboard)
-            uit = alsLijst(s.keyboard.layouts).map((l, i) => ({ id: String(i), naam: l.name,
-                                                                detail: (l.short || "").toUpperCase(), icoon: "input-keyboard",
-                                                                gekozen: i === (s.keyboard.current || 0) }))
+            // The id is KWin's own number of the layout (what setLayout takes).
+            out = alsLijst(s.keyboard.layouts).map((l, i) => {
+                const index = typeof l.index === "number" ? l.index : i
+                return { id: String(index), name: l.name, detail: l.label || (l.short || "").toUpperCase(),
+                         icon: "input-keyboard", selected: index === (s.keyboard.current || 0) } })
         else if (p === "vpn" && s.vpn)
-            uit = alsLijst(s.vpn.connections).map(c => ({ id: c.id, naam: c.name, icoon: "network-vpn", gekozen: c.active === true,
+            out = alsLijst(s.vpn.connections).map(c => ({ id: c.id, name: c.name, icon: "network-vpn", selected: c.active === true,
                                                           detail: c.active ? tr("Verbonden", "Connected") : "" }))
-        else if (p === "toevoegen")
-            uit = toeTeVoegen.map(w => { const d = tegel(w)
-                                         return { id: w, naam: groteTegels.indexOf(w) >= 0 ? (w === "wifi" ? tr("Wifi", "Wi-Fi") : "Bluetooth") : d.naam || d.tekst,
-                                                  detail: "", icoon: w === "wifi" ? "network-wireless" : w === "bluetooth" ? "network-bluetooth" : d.icoon,
-                                                  gekozen: false } })
-        if (echt || keuzeNu === null)
-            return uit
-        const meerdere = p === "accessibility" || p === "vpn"
-        return uit.map(r => Object.assign({}, r, { gekozen: keuzeNu[r.id] !== undefined ? keuzeNu[r.id]
-                                                             : (meerdere ? r.gekozen : false) }))
+        else if (p === "add")
+            out = addable.map(w => { const d = tileInfo(w)
+                                     return { id: w, name: largeTiles.indexOf(w) >= 0 ? (w === "wifi" ? tr("Wifi", "Wi-Fi") : "Bluetooth") : d.title || d.label,
+                                              detail: "", icon: w === "wifi" ? "network-wireless" : w === "bluetooth" ? "network-bluetooth" : d.icon,
+                                              selected: false } })
+        if (confirmed || pendingChoice === null)
+            return out
+        const several = p === "accessibility" || p === "vpn"
+        return out.map(r => Object.assign({}, r, { selected: pendingChoice[r.id] !== undefined ? pendingChoice[r.id]
+                                                             : (several ? r.selected : false) }))
     }
     // A row was clicked.
-    function kies(id, gekozen) {
-        if (pagina === "toevoegen") {
-            voegToe(id)
-            pagina = ""
+    function choose(id, selected) {
+        if (page === "add") {
+            addTile(id)
+            page = ""
             return
         }
-        if (pagina === "accessibility") {
-            keuzeNu = Object.assign({}, keuzeNu || {}, { [id]: !gekozen })
-            zet("accessibility", id + ":" + (gekozen ? "uit" : "aan"))
+        if (page === "accessibility") {
+            pendingChoice = Object.assign({}, pendingChoice || {}, { [id]: !selected })
+            zet("accessibility", id + ":" + (selected ? "uit" : "aan"))
             return
         }
-        if (pagina === "vpn") {
-            const k = {}
-            k[id] = !gekozen
-            keuzeNu = k
+        if (page === "vpn") {
+            pendingChoice = { [id]: !selected }
             zet("vpn", id)
             return
         }
-        if (gekozen)
+        if (selected)
             return
-        const k = {}
-        k[id] = true
-        keuzeNu = k
-        zet(pagina === "geluid" ? "output" : pagina, id)
+        pendingChoice = { [id]: true }
+        zet(page === "outputs" ? "output" : page, id)
     }
-    onPaginaChanged: keuzeNu = null
+    onPageChanged: pendingChoice = null
 
     // Back from a list; true when there was something to go back from (Escape in the shell).
-    function terug() {
-        if (pagina !== "") {
-            pagina = ""
+    function back() {
+        if (page !== "") {
+            page = ""
             return true
         }
         if (bewerken) {
@@ -304,16 +323,19 @@ Rectangle {
         }
         return false
     }
-    // The menu closed: next time it opens on the buttons, not in edit mode.
-    function sluit() {
+    // The menu closed: next time it opens on the buttons, not in edit mode, with the hotspot password hidden.
+    function reset() {
         bewerken = false
-        pagina = ""
-        tegelsNu = null   // the next status says what was saved
+        page = ""
+        pendingTiles = null   // the next status says what was saved
+        showPassword = false
     }
 
-    // A short line when something did not work ('fout' in the answer of bugos-start-data --zet).
-    property string fout: ""
-    Timer { id: foutWeg; interval: 6000; onTriggered: snel.fout = "" }
+    // A short line when something did not work ('error' in the answer of bugos-start-data --zet).
+    property string errorText: ""
+    Timer { id: errorTimer; interval: 6000; onTriggered: snel.errorText = "" }
+    // The hotspot password shows only after a click on 'Show password'.
+    property bool showPassword: false
 
     // The player of the media card (bugos-start-data: media), or null. Play/pause shows at once (speeltNu) until the
     // status says the same.
@@ -330,8 +352,8 @@ Rectangle {
         zet("media", actie + ":" + media.naam)
     }
 
-    // Dicht en weer open: niet meer in de aanpasstand.
-    onVisibleChanged: if (!visible) sluit()
+    // Closed and opened again: back on the buttons, out of edit mode.
+    onVisibleChanged: if (!visible) reset()
 
     // Huisstijl: dezelfde kleuren en maten als de BugOS-apps (Design.qml wordt gemaakt uit bugos_ui.py)
     readonly property bool donker: palette.window.hslLightness < 0.5
@@ -360,14 +382,14 @@ Rectangle {
             Layout.margins: snel.binnen
             Layout.bottomMargin: 8
             spacing: 14
-            visible: snel.pagina === ""
+            visible: snel.page === ""
 
             // Wi-Fi and Bluetooth: large tiles with what they are connected to (step 6), in your order.
             GridLayout {
                 id: tegels
-                objectName: "groteTegels"
+                objectName: "largeTiles"
                 Layout.fillWidth: true
-                visible: snel.groteZichtbaar.length > 0
+                visible: snel.largeShown.length > 0
                 columns: 2
                 columnSpacing: 8
                 // kortWaarom/waarom: wat een grijze knop zegt (A-02). bugos-start-data --snel geeft null als de computer
@@ -405,9 +427,9 @@ Rectangle {
             // hold opens their settings page (extra).
             GridLayout {
                 id: rondjes
-                objectName: "rondeTegels"
+                objectName: "roundTiles"
                 Layout.fillWidth: true
-                visible: snel.rondeZichtbaar.length > 0
+                visible: snel.roundShown.length > 0
                 columns: 4
                 columnSpacing: 4
                 rowSpacing: 10
@@ -431,7 +453,7 @@ Rectangle {
             // Alles verborgen: zeg hoe je ze terugkrijgt.
             Label {
                 objectName: "allesVerborgen"
-                visible: !snel.bewerken && !snel.leeg && snel.groteZichtbaar.length + snel.rondeZichtbaar.length === 0
+                visible: !snel.bewerken && !snel.leeg && snel.largeShown.length + snel.roundShown.length === 0
                 Layout.fillWidth: true
                 text: snel.tr("Je hebt alle knoppen verborgen. Met het potlood hieronder zet je ze terug.",
                               "You hid all buttons. Use the pencil below to bring them back.")
@@ -440,30 +462,51 @@ Rectangle {
                 font.pixelSize: Math.round(snel.o.letterKlein * snel.schaal)
             }
 
-            // Mobile hotspot on: the network and its password, so another device can join (like Windows).
-            Label {
+            // Mobile hotspot on: its network name, so another device can find it. The password is one click away
+            // ('Show password'), not on screen by default: a popup ends up in screen shares and screenshots.
+            RowLayout {
                 objectName: "hotspotInfo"
-                visible: !snel.bewerken && snel.status.hotspot === true && !!snel.status.hotspot_info
-                         && !snel.isVerborgen("hotspot")
+                readonly property var info: snel.status.hotspot_info || null
+                visible: !snel.bewerken && snel.status.hotspot === true && info !== null && !snel.isVerborgen("hotspot")
                 Layout.fillWidth: true
-                text: snel.status.hotspot_info
-                      ? snel.tr("Hotspot: {ssid} · Wachtwoord: {ww}", "Hotspot: {ssid} · Password: {ww}")
-                          .replace("{ssid}", snel.status.hotspot_info.ssid).replace("{ww}", snel.status.hotspot_info.password)
-                      : ""
-                elide: Text.ElideRight
-                color: snel.tekst2
-                font.pixelSize: Math.round(snel.o.letterKlein * snel.schaal)
-            }
-
-            // Something did not work (bugos-start-data --zet said why).
-            Label {
-                objectName: "foutMelding"
-                visible: snel.fout !== ""
-                Layout.fillWidth: true
-                text: snel.fout
-                wrapMode: Text.WordWrap
-                color: snel.o.fout
-                font.pixelSize: Math.round(snel.o.letterKlein * snel.schaal)
+                spacing: 8
+                Label {
+                    objectName: "hotspotText"
+                    Layout.fillWidth: true
+                    text: !parent.info ? ""
+                          : snel.showPassword ? snel.tr("Wachtwoord: {ww}", "Password: {ww}").replace("{ww}", parent.info.password)
+                          : snel.tr("Hotspot: {ssid}", "Hotspot: {ssid}").replace("{ssid}", parent.info.ssid)
+                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                    color: snel.tekst2
+                    font.pixelSize: Math.round(snel.o.letterKlein * snel.schaal)
+                }
+                AbstractButton {
+                    id: passwordButton
+                    objectName: "showPassword"
+                    visible: !!parent.info && parent.info.password !== ""
+                    hoverEnabled: true
+                    implicitHeight: passwordText.implicitHeight + 8
+                    implicitWidth: passwordText.implicitWidth + 12
+                    Accessible.name: passwordText.text
+                    onClicked: snel.showPassword = !snel.showPassword
+                    Keys.onReturnPressed: clicked()
+                    Keys.onEnterPressed: clicked()
+                    background: Rectangle {
+                        radius: 6
+                        color: passwordButton.hovered || passwordButton.activeFocus ? snel.o.knopHover : "transparent"
+                        border.width: passwordButton.activeFocus ? 2 : 0
+                        border.color: snel.rood
+                    }
+                    contentItem: Label {
+                        id: passwordText
+                        text: snel.showPassword ? snel.tr("Verbergen", "Hide") : snel.tr("Wachtwoord tonen", "Show password")
+                        color: snel.o.accentGekozen
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        font.pixelSize: Math.round(snel.o.letterKlein * snel.schaal)
+                        font.weight: Font.DemiBold
+                    }
+                }
             }
 
             // What plays now (step 6): the cover, the title and artist, and the three buttons.
@@ -619,7 +662,7 @@ Rectangle {
                     id: schuiven
                     anchors.fill: parent
                     anchors.margins: 6
-                    anchors.rightMargin: snel.uitgangenKiesbaar ? 6 : 14
+                    anchors.rightMargin: snel.outputPickable ? 6 : 14
                     spacing: 0
                 SchuifRij {
                     wat: "volume"
@@ -633,9 +676,9 @@ Rectangle {
                     knopNaam: snel.status.stil ? snel.tr("Geluid aan", "Unmute") : snel.tr("Geluid uit", "Mute")
                     onIcoonGeklikt: snel.zet("stil", snel.status.stil ? "uit" : "aan")
                     // The arrow of Windows 11: choose the sound output (only with more than one).
-                    lijst: snel.uitgangenKiesbaar
-                    lijstNaam: snel.tr("Geluidsuitvoer kiezen", "Select a sound output")
-                    onLijstGeklikt: snel.pagina = "geluid"
+                    hasList: snel.outputPickable
+                    listName: snel.tr("Geluidsuitvoer kiezen", "Select a sound output")
+                    onListClicked: snel.page = "outputs"
                 }
                 SchuifRij {
                     wat: "helderheid"
@@ -652,36 +695,36 @@ Rectangle {
         // A list inside the menu (Windows 11: the arrow at the volume slider): a back arrow and the title, the rows,
         // and a link to the settings page under it.
         ColumnLayout {
-            id: lijstPagina
-            objectName: "lijstPagina"
+            id: listPage
+            objectName: "listPage"
             Layout.fillWidth: true
             Layout.margins: snel.binnen
             Layout.topMargin: 10
             Layout.bottomMargin: 4
             spacing: 4
-            visible: snel.pagina !== ""
-            readonly property var rijen: snel.pagina === "" ? [] : snel.rijen(snel.pagina, false)
+            visible: snel.page !== ""
+            readonly property var rows: snel.page === "" ? [] : snel.rows(snel.page, false)
 
             RowLayout {
                 Layout.fillWidth: true
                 Layout.bottomMargin: 4
                 spacing: 4
                 AbstractButton {
-                    id: terugKnop
-                    objectName: "terug"
+                    id: backButton
+                    objectName: "back"
                     implicitWidth: 32; implicitHeight: 32
                     hoverEnabled: true
                     Accessible.name: snel.tr("Terug", "Back")
                     ToolTip.visible: hovered
                     ToolTip.text: Accessible.name
                     ToolTip.delay: 500
-                    onClicked: snel.pagina = ""
+                    onClicked: snel.page = ""
                     Keys.onReturnPressed: clicked()
                     Keys.onEnterPressed: clicked()
                     background: Rectangle {
                         radius: 8
-                        color: terugKnop.hovered || terugKnop.activeFocus ? snel.o.knopHover : "transparent"
-                        border.width: terugKnop.activeFocus ? 2 : 0
+                        color: backButton.hovered || backButton.activeFocus ? snel.o.knopHover : "transparent"
+                        border.width: backButton.activeFocus ? 2 : 0
                         border.color: snel.rood
                     }
                     contentItem: Label {
@@ -693,9 +736,9 @@ Rectangle {
                     }
                 }
                 Label {
-                    objectName: "paginaTitel"
+                    objectName: "pageTitle"
                     Layout.fillWidth: true
-                    text: snel.titel(snel.pagina)
+                    text: snel.pageTitle(snel.page)
                     elide: Text.ElideRight
                     color: snel.tekst
                     font.pixelSize: Math.round(snel.o.letterRij * snel.schaal)
@@ -704,31 +747,31 @@ Rectangle {
             }
 
             Repeater {
-                model: lijstPagina.rijen
+                model: listPage.rows
                 delegate: AbstractButton {
-                    id: rij
+                    id: row
                     required property var modelData
-                    objectName: "rij-" + modelData.id
+                    objectName: "row-" + modelData.id
                     Layout.fillWidth: true
                     implicitHeight: Math.round((modelData.detail ? 48 : 40) * snel.schaal)
                     hoverEnabled: true
-                    readonly property bool gekozen: modelData.gekozen === true
-                    Accessible.role: snel.pagina === "toevoegen" ? Accessible.Button : Accessible.CheckBox
-                    Accessible.name: modelData.naam
+                    readonly property bool selected: modelData.selected === true
+                    Accessible.role: snel.page === "add" ? Accessible.Button : Accessible.CheckBox
+                    Accessible.name: modelData.name
                     Accessible.description: modelData.detail
-                    Accessible.checkable: snel.pagina !== "toevoegen"
-                    Accessible.checked: gekozen
-                    onClicked: snel.kies(modelData.id, gekozen)
+                    Accessible.checkable: snel.page !== "add"
+                    Accessible.checked: selected
+                    onClicked: snel.choose(modelData.id, selected)
                     Keys.onReturnPressed: clicked()
                     Keys.onEnterPressed: clicked()
                     background: Rectangle {
                         radius: snel.o.rKnop
-                        color: rij.gekozen ? snel.o.knop : rij.hovered || rij.activeFocus ? snel.o.knopHover : "transparent"
-                        border.width: rij.activeFocus ? 2 : 0
+                        color: row.selected ? snel.o.knop : row.hovered || row.activeFocus ? snel.o.knopHover : "transparent"
+                        border.width: row.activeFocus ? 2 : 0
                         border.color: snel.rood
                         // The chosen one: a short red bar on the left, like a selected item in Windows 11.
                         Rectangle {
-                            visible: rij.gekozen
+                            visible: row.selected
                             x: 0; width: 3; radius: 1.5
                             height: parent.height * 0.45
                             anchors.verticalCenter: parent.verticalCenter
@@ -742,23 +785,23 @@ Rectangle {
                             Layout.preferredWidth: 20
                             Layout.preferredHeight: 20
                             sourceComponent: snel.icoonTekenaar
-                            onLoaded: item.naam = Qt.binding(() => rij.modelData.icoon)
+                            onLoaded: item.naam = Qt.binding(() => row.modelData.icon)
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 0
                             Label {
                                 Layout.fillWidth: true
-                                text: rij.modelData.naam
+                                text: row.modelData.name
                                 elide: Text.ElideRight
                                 color: snel.tekst
                                 font.pixelSize: Math.round(13 * snel.schaal)
-                                font.weight: rij.gekozen ? Font.DemiBold : Font.Normal
+                                font.weight: row.selected ? Font.DemiBold : Font.Normal
                             }
                             Label {
                                 Layout.fillWidth: true
                                 visible: text !== ""
-                                text: rij.modelData.detail
+                                text: row.modelData.detail
                                 elide: Text.ElideRight
                                 color: snel.tekst2
                                 font.pixelSize: Math.round(snel.o.letterKlein * snel.schaal)
@@ -767,9 +810,9 @@ Rectangle {
                         // Add: a plus; a switch-like list (Accessibility, VPN): a check when it is on.
                         Label {
                             Layout.rightMargin: 10
-                            visible: snel.pagina === "toevoegen" || rij.gekozen
-                            text: snel.pagina === "toevoegen" ? "+" : "✓"
-                            color: snel.pagina === "toevoegen" ? snel.tekst2 : snel.rood
+                            visible: snel.page === "add" || row.selected
+                            text: snel.page === "add" ? "+" : "✓"
+                            color: snel.page === "add" ? snel.tekst2 : snel.rood
                             font.pixelSize: Math.round(16 * snel.schaal)
                             font.weight: Font.DemiBold
                         }
@@ -777,17 +820,32 @@ Rectangle {
                 }
             }
             Label {
-                objectName: "lijstLeeg"
-                visible: lijstPagina.rijen.length === 0
+                objectName: "listEmpty"
+                visible: listPage.rows.length === 0
                 Layout.fillWidth: true
                 Layout.topMargin: 6
                 Layout.bottomMargin: 6
                 Layout.leftMargin: 10
-                text: snel.pagina === "toevoegen" ? snel.tr("Alle knoppen staan al in het menu.", "All buttons are already in the menu.")
+                text: snel.page === "add" ? snel.tr("Alle knoppen staan al in het menu.", "All buttons are already in the menu.")
                                                  : snel.tr("Niets gevonden.", "Nothing found.")
                 color: snel.tekst2
                 font.pixelSize: Math.round(snel.o.letterKlein * snel.schaal)
             }
+        }
+
+        // Something did not work (bugos-start-data --zet said why): under the buttons, and under a list too (a sound
+        // output, power mode, Project or VPN that could not be switched).
+        Label {
+            objectName: "errorMessage"
+            visible: snel.errorText !== ""
+            Layout.fillWidth: true
+            Layout.leftMargin: snel.binnen
+            Layout.rightMargin: snel.binnen
+            Layout.bottomMargin: 8
+            text: snel.errorText
+            wrapMode: Text.WordWrap
+            color: snel.o.fout
+            font.pixelSize: Math.round(snel.o.letterKlein * snel.schaal)
         }
 
         // De balk onderaan: batterij links, potlood en tandwiel rechts. In edit mode: Add and Done. Under a list: the
@@ -810,26 +868,26 @@ Rectangle {
 
             // Under a list: 'More volume settings' and the like (Windows 11's link under the output list).
             AbstractButton {
-                id: meerLink
-                objectName: "meerInstellingen"
-                readonly property var doel: snel.meer(snel.pagina)
-                visible: snel.pagina !== "" && doel[1] !== ""
+                id: moreButton
+                objectName: "moreSettings"
+                readonly property var link: snel.moreLink(snel.page)
+                visible: snel.page !== "" && link[1] !== ""
                 hoverEnabled: true
                 implicitHeight: 32
-                implicitWidth: meerTekst.implicitWidth + 16
-                Accessible.name: doel[0]
-                onClicked: snel.open(doel[1])
+                implicitWidth: moreText.implicitWidth + 16
+                Accessible.name: link[0]
+                onClicked: snel.open(link[1])
                 Keys.onReturnPressed: clicked()
                 Keys.onEnterPressed: clicked()
                 background: Rectangle {
                     radius: 8
-                    color: meerLink.hovered || meerLink.activeFocus ? snel.o.knopHover : "transparent"
-                    border.width: meerLink.activeFocus ? 2 : 0
+                    color: moreButton.hovered || moreButton.activeFocus ? snel.o.knopHover : "transparent"
+                    border.width: moreButton.activeFocus ? 2 : 0
                     border.color: snel.rood
                 }
                 contentItem: Label {
-                    id: meerTekst
-                    text: meerLink.doel[0]
+                    id: moreText
+                    text: moreButton.link[0]
                     color: snel.o.accentGekozen
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
@@ -840,30 +898,30 @@ Rectangle {
 
             // Edit mode: Add (the buttons you can add, like Windows 11).
             AbstractButton {
-                id: toevoegKnop
-                objectName: "toevoegen"
-                visible: snel.bewerken && snel.pagina === ""
-                enabled: snel.toeTeVoegen.length > 0
+                id: addButton
+                objectName: "addButton"
+                visible: snel.bewerken && snel.page === ""
+                enabled: snel.addable.length > 0
                 hoverEnabled: true
                 implicitHeight: 32
-                implicitWidth: toevoegRij.implicitWidth + 20
+                implicitWidth: addRow.implicitWidth + 20
                 Accessible.name: snel.tr("Knoppen toevoegen", "Add buttons")
                 ToolTip.visible: hovered
                 ToolTip.text: Accessible.name
                 ToolTip.delay: 500
-                onClicked: snel.pagina = "toevoegen"
+                onClicked: snel.page = "add"
                 Keys.onReturnPressed: clicked()
                 Keys.onEnterPressed: clicked()
                 background: Rectangle {
                     radius: 8
-                    color: toevoegKnop.hovered || toevoegKnop.activeFocus ? snel.o.knopHover : snel.o.knop
-                    border.width: toevoegKnop.activeFocus ? 2 : 0
+                    color: addButton.hovered || addButton.activeFocus ? snel.o.knopHover : snel.o.knop
+                    border.width: addButton.activeFocus ? 2 : 0
                     border.color: snel.rood
                 }
                 contentItem: Item {
-                    opacity: toevoegKnop.enabled ? 1 : 0.45
+                    opacity: addButton.enabled ? 1 : 0.45
                     RowLayout {
-                        id: toevoegRij
+                        id: addRow
                         anchors.centerIn: parent
                         spacing: 6
                         Label {
@@ -885,7 +943,7 @@ Rectangle {
             AbstractButton {
                 id: batterij
                 objectName: "batterij"
-                visible: typeof snel.status.batterij === "number" && !snel.bewerken && snel.pagina === ""
+                visible: typeof snel.status.batterij === "number" && !snel.bewerken && snel.page === ""
                 hoverEnabled: true
                 implicitHeight: 32
                 implicitWidth: batterijRij.implicitWidth + 16
@@ -928,11 +986,11 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            // Het potlood: edit mode. Tijdens het aanpassen staat er 'Klaar'.
+            // The pencil: edit mode. While editing it reads 'Done'.
             AbstractButton {
                 id: potlood
                 objectName: "aanpassen"
-                visible: !snel.leeg && snel.pagina === ""
+                visible: !snel.leeg && snel.page === ""
                 hoverEnabled: true
                 implicitHeight: 32
                 implicitWidth: snel.bewerken ? klaarTekst.implicitWidth + 28 : 32
@@ -974,7 +1032,7 @@ Rectangle {
             AbstractButton {
                 id: tandwiel
                 objectName: "tandwiel"
-                visible: !snel.bewerken && snel.pagina === ""
+                visible: !snel.bewerken && snel.page === ""
                 implicitWidth: 32; implicitHeight: 32
                 hoverEnabled: true
                 // 'Alle instellingen' heet in het startmenu de KDE-app; dit is BugOS Instellingen (U324)
@@ -1015,10 +1073,10 @@ Rectangle {
         property string meerNaam
         property string knopNaam: ""     // leeg: het pictogram is geen knop
         property int minimum: 0
-        property bool lijst: false       // an arrow at the end that opens a list (the sound outputs)
-        property string lijstNaam: ""
+        property bool hasList: false       // an arrow at the end that opens a list (the sound outputs)
+        property string listName: ""
         signal icoonGeklikt()
-        signal lijstGeklikt()
+        signal listClicked()
         Layout.fillWidth: true
         objectName: wat
         visible: typeof snel.status[wat] === "number"
@@ -1108,14 +1166,14 @@ Rectangle {
         }
         // The arrow (›) after the volume slider; the other rows keep the same room, so the sliders line up.
         Pijltje {
-            objectName: rij.wat === "volume" ? "uitgangKiezen" : ""
-            visible: rij.lijst
-            Accessible.name: rij.lijstNaam
-            ToolTip.text: rij.lijstNaam
-            onClicked: rij.lijstGeklikt()
+            objectName: rij.wat === "volume" ? "outputPicker" : ""
+            visible: rij.hasList
+            Accessible.name: rij.listName
+            ToolTip.text: rij.listName
+            onClicked: rij.listClicked()
         }
         Item {
-            visible: !rij.lijst && snel.uitgangenKiesbaar
+            visible: !rij.hasList && snel.outputPickable
             implicitWidth: 30
         }
     }
@@ -1200,12 +1258,12 @@ Rectangle {
         }
     }
 
-    // Een knop van het snelmenu. Two shapes (step 6):
+    // A button of the quick menu. Two shapes (step 6):
     //  - groot (Wi-Fi, Bluetooth): a wide tile with the icon, the name and a second line (network name, on/off or why
     //    it is grey), and an arrow (›) to its settings page;
     //  - round (the rest): a circle with the name below; right-click or press and hold opens its settings page.
-    // What a click does depends on its kind (soort): schakel = on/off, lijst = opens its list in the menu, actie =
-    // does it once (Snip) and closes the menu.
+    // What a click does depends on its kind: toggle = on/off, list = opens its list in the menu, action = does it once
+    // (Snip) and closes the menu.
     // In edit mode a click does nothing: the badge unpins it, and you drag it to another place (or Ctrl+arrow keys).
     //
     // A-02 (VM-test): het pijltje (›) zat vroeger in de 'background' van de knop. Dat ligt ONDER de knop, dus de klik
@@ -1215,34 +1273,35 @@ Rectangle {
     component SnelKnop: Item {
         id: vak
         property string wat
-        // A round button takes its icon, name, settings page and kind from snel.tegel(); a large one sets its own.
-        readonly property var d: snel.tegel(wat)
-        property string icoon: d.icoon
-        property string tekst: d.tekst
-        property string extra: d.extra
-        property string soort: d.soort
+        // A round button takes its icon, name, settings page and kind from snel.tileInfo(); a large one sets its own.
+        readonly property var info: snel.tileInfo(wat)
+        property string icoon: info.icon
+        property string tekst: info.label
+        property string extra: info.page
+        property string kind: info.kind
+        readonly property string description: info.description || ""   // the full name (keyboard layout)
         property bool groot: false
         property string onderTekst: ""   // the second line of a large tile
         readonly property string aanUit: aan ? snel.tr("Aan", "On") : snel.tr("Uit", "Off")
         // Waarom de knop grijs is: kort eronder en een hele zin bij het aanwijzen.
         property string kortWaarom: snel.tr("Niet beschikbaar", "Not available")
         property string waarom: snel.tr("Dit kan op deze computer niet.", "This is not available on this computer.")
-        property var stand: groot ? snel.status[wat] : snel.stand(wat)
-        property bool isAan: groot ? stand === true : snel.isAan(wat)
+        property var stand: groot ? snel.status[wat] : snel.tileState(wat)
+        property bool switchedOn: groot ? stand === true : snel.isOn(wat)
         // Where it stands among the visible buttons of its group (-1: not pinned, or this computer cannot).
-        readonly property int positie: (groot ? snel.groteZichtbaar : snel.rondeZichtbaar).indexOf(wat)
-        visible: positie >= 0
-        Layout.row: groot ? 0 : Math.floor(Math.max(positie, 0) / 4)
-        Layout.column: groot ? Math.max(positie, 0) : Math.max(positie, 0) % 4
+        readonly property int place: (groot ? snel.largeShown : snel.roundShown).indexOf(wat)
+        visible: place >= 0
+        Layout.row: groot ? 0 : Math.floor(Math.max(place, 0) / 4)
+        Layout.column: groot ? Math.max(place, 0) : Math.max(place, 0) % 4
         // Only opens its settings page (the cable tile: there is nothing to switch on or off).
         property bool alleenOpenen: false
-        readonly property bool aan: isAan && !snel.bewerken
+        readonly property bool aan: switchedOn && !snel.bewerken
         // null of ontbrekend = deze computer heeft het niet (bijv. geen wifi-kaart)
         readonly property bool beschikbaar: stand !== null && stand !== undefined
         // Alleen 'niet beschikbaar' zeggen als de status er al is; daarvoor staat er 'Even kijken…' onderaan.
         readonly property bool zonder: !snel.leeg && !beschikbaar
         readonly property bool verborgen: snel.isVerborgen(wat)
-        readonly property bool sleept: slepen.active
+        readonly property bool dragging: dragHandler.active
         objectName: "tegel-" + wat
         // Large tiles share the row; round buttons are a quarter wide each, also when a row is not full.
         Layout.fillWidth: groot
@@ -1250,20 +1309,20 @@ Rectangle {
         Layout.alignment: Qt.AlignTop   // a two-line name makes its row taller; the circles stay in line
         implicitHeight: groot ? snel.knopHoogte : snel.rondMaat + 6 + naamTekst.implicitHeight
         // While you drag it, the button follows the pointer above the others; it lands when you let go.
-        z: sleept ? 10 : 0
+        z: dragging ? 10 : 0
         transform: Translate {
-            x: vak.sleept ? slepen.activeTranslation.x : 0
-            y: vak.sleept ? slepen.activeTranslation.y : 0
+            x: vak.dragging ? dragHandler.activeTranslation.x : 0
+            y: vak.dragging ? dragHandler.activeTranslation.y : 0
         }
 
-        function klik() {
+        function activate() {
             if (snel.bewerken)
                 return
             if (alleenOpenen)
                 snel.open(extra)
-            else if (soort === "lijst")
-                snel.pagina = wat
-            else if (soort === "actie") {
+            else if (kind === "list")
+                snel.page = wat
+            else if (kind === "action") {
                 snel.zet(wat, "aan")
                 snel.klaar()
             } else
@@ -1285,8 +1344,8 @@ Rectangle {
             radius: vak.groot ? snel.o.rKaart : width / 2
             opacity: snel.bewerken ? 1 : (vak.beschikbaar || snel.leeg ? 1 : 0.5)
             color: vak.aan ? (knop.hovered || pijl.hovered ? snel.o.accentHover : snel.rood)
-                 : (knop.hovered || pijl.hovered || vak.sleept ? snel.o.knopHover : snel.o.knop)
-            border.width: vak.sleept ? 1 : 0
+                 : (knop.hovered || pijl.hovered || vak.dragging ? snel.o.knopHover : snel.o.knop)
+            border.width: vak.dragging ? 1 : 0
             border.color: snel.o.randSterk
             Behavior on color { ColorAnimation { duration: 120 } }
         }
@@ -1301,16 +1360,16 @@ Rectangle {
             hoverEnabled: true
             Accessible.name: vak.tekst
             Accessible.description: snel.bewerken ? snel.tr("Ctrl+pijltjestoets om te verplaatsen", "Ctrl+arrow keys to move")
-                                  : vak.zonder ? vak.waarom : (vak.groot ? vak.onderTekst : "")
-            Accessible.checkable: !snel.bewerken && vak.soort === "schakel"
+                                  : vak.zonder ? vak.waarom : (vak.groot ? vak.onderTekst : vak.description)
+            Accessible.checkable: !snel.bewerken && vak.kind === "toggle"
             Accessible.checked: vak.aan
-            onClicked: vak.klik()
+            onClicked: vak.activate()
             Keys.onReturnPressed: clicked()
             Keys.onEnterPressed: clicked()
             Keys.onPressed: event => {
                 if (snel.bewerken && (event.modifiers & Qt.ControlModifier)
                         && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
-                    snel.schuif(vak.wat, event.key === Qt.Key_Left ? -1 : 1)
+                    snel.shiftTile(vak.wat, event.key === Qt.Key_Left ? -1 : 1)
                     event.accepted = true
                 }
             }
@@ -1321,12 +1380,12 @@ Rectangle {
             // Edit mode: drag the button to another place. On the button itself, so it can take the press over from
             // the button once the pointer really moves.
             DragHandler {
-                id: slepen
+                id: dragHandler
                 target: null
                 enabled: snel.bewerken
-                property point laatst
-                onCentroidChanged: if (active) laatst = centroid.scenePosition
-                onActiveChanged: if (!active) snel.laatLos(vak.wat, vak.parent, vak.parent.mapFromItem(null, laatst.x, laatst.y))
+                property point lastPoint
+                onCentroidChanged: if (active) lastPoint = centroid.scenePosition
+                onActiveChanged: if (!active) snel.dropTile(vak.wat, vak.parent, vak.parent.mapFromItem(null, lastPoint.x, lastPoint.y))
             }
             background: Rectangle {
                 radius: vlak.radius
@@ -1404,9 +1463,9 @@ Rectangle {
 
         // Edit mode: the unpin badge (like Windows 11). Unpinned buttons wait under Add.
         AbstractButton {
-            id: losmaken
-            objectName: "losmaken-" + vak.wat
-            visible: snel.bewerken && !vak.sleept
+            id: unpinBadge
+            objectName: "unpin-" + vak.wat
+            visible: snel.bewerken && !vak.dragging
             width: 22; height: 22
             x: vlak.x + vlak.width - width / 2 - (vak.groot ? 4 : 2)
             y: -7
@@ -1415,14 +1474,14 @@ Rectangle {
             ToolTip.visible: hovered
             ToolTip.text: snel.tr("Losmaken", "Unpin")
             ToolTip.delay: 500
-            onClicked: snel.maakLos(vak.wat)
+            onClicked: snel.unpin(vak.wat)
             Keys.onReturnPressed: clicked()
             Keys.onEnterPressed: clicked()
             background: Rectangle {
                 radius: width / 2
-                color: losmaken.hovered ? snel.o.knopHover : snel.o.vlak
-                border.width: losmaken.activeFocus ? 2 : 1
-                border.color: losmaken.activeFocus ? snel.rood : snel.o.randSterk
+                color: unpinBadge.hovered ? snel.o.knopHover : snel.o.vlak
+                border.width: unpinBadge.activeFocus ? 2 : 1
+                border.color: unpinBadge.activeFocus ? snel.rood : snel.o.randSterk
             }
             contentItem: Item {
                 // An unpin mark drawn as a line (no icon needed): the same in the shell, Plasma and the tests.
@@ -1437,13 +1496,15 @@ Rectangle {
         // The name under a round button; for a grey one the reason ('Geen wifi').
         Label {
             id: naamTekst
+            objectName: vak.groot ? "" : "name-" + vak.wat
             visible: !vak.groot && (!vak.zonder || snel.bewerken)
             y: snel.rondMaat + 6
             width: parent.width
-            text: vak.tekst
+            text: snel.breakable(vak.tekst)
             horizontalAlignment: Text.AlignHCenter
-            // Two lines at most ('Do not / disturb'), like Windows 11, instead of cutting the name off.
-            wrapMode: Text.WordWrap
+            // Two lines at most ('Do not / disturb', 'Vliegtuig- / stand'), like Windows 11, instead of cutting the
+            // name off: at a space, at a soft hyphen (breakable()), and inside a word only when nothing else fits.
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
             maximumLineCount: 2
             elide: Text.ElideRight
             font.pixelSize: Math.round(12 * snel.schaal)

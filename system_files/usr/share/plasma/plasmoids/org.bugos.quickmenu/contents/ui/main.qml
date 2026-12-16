@@ -63,8 +63,8 @@ PlasmoidItem {
     onExpandedChanged: {
         if (expanded)
             voerUit("bugos-start-data --snel")
-        else if (root.fullRepresentationItem && root.fullRepresentationItem.sluit)
-            root.fullRepresentationItem.sluit()
+        else if (root.fullRepresentationItem && root.fullRepresentationItem.reset)
+            root.fullRepresentationItem.reset()
     }
     Timer { interval: 5000; repeat: true; running: root.expanded; onTriggered: root.voerUit("bugos-start-data --snel") }
 

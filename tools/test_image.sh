@@ -595,9 +595,10 @@ klopt 'grep -q "^X-KDE-Wayland-Interfaces=.*zkde_screencast_unstable_v1" /usr/sh
 klopt '[ -f /usr/share/bugos/shell/WindowPreview.qml ] && [ -f /usr/share/bugos/shell/LiveThumbnail.qml ] && [ -f /usr/share/bugos/shell/AppIcon.qml ]' "schil: the window previews are there"
 # Quick menu (bugos-start-data --snel / --zet): the sound output list reads pw-dump and switches with wpctl and
 # pw-metadata, the added buttons use rfkill, kde-inhibit under systemd-run, NetworkManager, kscreen-doctor, KWin's
-# keyboard layouts and the power profiles on the system bus (tuned-ppd, there is no powerprofilesctl).
-klopt '(for c in pw-dump pw-metadata wpctl rfkill kde-inhibit systemd-run nmcli kscreen-doctor gdbus; do command -v $c >/dev/null || exit 1; done)' \
-    "shell: the quick menu's tools are there (pw-dump, pw-metadata, wpctl, rfkill, kde-inhibit, systemd-run, nmcli, kscreen-doctor, gdbus)"
+# keyboard layouts and the power profiles on the system bus (tuned-ppd, there is no powerprofilesctl); ip finds the
+# connection a hotspot shares, and systemd-cat puts the details of a failed action in the journal.
+klopt '(for c in pw-dump pw-metadata wpctl rfkill kde-inhibit systemd-run nmcli kscreen-doctor gdbus ip systemd-cat; do command -v $c >/dev/null || exit 1; done)' \
+    "shell: the quick menu's tools are there (pw-dump, pw-metadata, wpctl, rfkill, kde-inhibit, systemd-run, nmcli, kscreen-doctor, gdbus, ip, systemd-cat)"
 klopt '[ -f /usr/share/dbus-1/system-services/net.hadess.PowerProfiles.service ]' \
     "shell: the quick menu's Power mode has net.hadess.PowerProfiles on the system bus"
 klopt '[ -f /usr/lib/bugos/python/bugos_audio_devices.py ] && [ -f /usr/lib/bugos/python/bugos_quick_tiles.py ]' \

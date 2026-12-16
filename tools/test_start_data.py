@@ -784,6 +784,19 @@ import bugos_audio_devices as _ad  # noqa: E402
 import bugos_quick_tiles as _qt  # noqa: E402
 
 
+# The journal: systemd-cat takes the line on stdin (journalctl -t bugos-quickmenu).
+JOURNAL = TMP / "journal.log"
+(NEP / "systemd-cat").write_text(f"#!/usr/bin/bash\n{{ printf '%s: ' \"$*\"; cat; }} >> '{JOURNAL}'\n")
+(NEP / "systemd-cat").chmod(0o755)
+
+
+def journal() -> str:
+    try:
+        return JOURNAL.read_text()
+    except OSError:
+        return ""
+
+
 def _dev(i: int, props: dict, routes: list) -> dict:
     return {"id": i, "type": "PipeWire:Interface:Device", "info": {"props": props, "params": {"Route": routes}}}
 
@@ -837,22 +850,22 @@ _DUMP = [
                   {"subject": 63, "key": "target.node", "type": "Spa:Id", "value": "80"},
                   {"subject": 70, "key": "target.object", "type": "Spa:Id", "value": "1"}]},
 ]
-_uit = _ad.read_outputs(_DUMP)
-_per = {o["id"]: o for o in _uit}
-klopt(sorted(_per) == [51, 58, 77, 80],
+_outputs = _ad.read_outputs(_DUMP)
+_by_id = {o["id"]: o for o in _outputs}
+klopt(sorted(_by_id) == [51, 58, 77, 80],
       f"sound outputs: speakers, the HDMI monitor, the Bluetooth and USB headsets; not an HDMI port without a screen, "
-      f"not the dummy ({sorted(_per)})")
-klopt(_per[51]["name"] == "Speakers" and _per[51]["detail"] == "Ryzen HD Audio Controller" and _per[51]["default"]
-      and _per[51]["icon"] == "audio-speakers",
-      f"sound outputs: the speakers by their port name with the sound card under it, marked as default ({_per[51]})")
-klopt(_per[58]["name"] == "LG ULTRAGEAR" and _per[58]["kind"] == "screen" and _per[58]["icon"] == "video-display"
-      and _per[58]["detail"] == "HDMI / DisplayPort 1",
-      f"sound outputs: HDMI by the monitor's own name (ELD), with a screen icon ({_per[58]})")
-klopt(_per[77]["kind"] == "bluetooth" and _per[77]["name"] == "WH-1000XM5" and _per[77]["icon"] == "audio-headset-bluetooth",
-      f"sound outputs: the Bluetooth headset by its name ({_per[77]})")
-klopt(_per[80]["name"] == "Arctis 7" and _per[80]["kind"] == "headset" and _per[80]["icon"] == "audio-headset",
-      f"sound outputs: the USB headset by its name with a headset icon ({_per[80]})")
-klopt(not any(o["default"] for o in _uit if o["id"] != 51), "sound outputs: only one default")
+      f"not the dummy ({sorted(_by_id)})")
+klopt(_by_id[51]["name"] == "Speakers" and _by_id[51]["detail"] == "Ryzen HD Audio Controller" and _by_id[51]["default"]
+      and _by_id[51]["icon"] == "audio-speakers",
+      f"sound outputs: the speakers by their port name with the sound card under it, marked as default ({_by_id[51]})")
+klopt(_by_id[58]["name"] == "LG ULTRAGEAR" and _by_id[58]["kind"] == "screen" and _by_id[58]["icon"] == "video-display"
+      and _by_id[58]["detail"] == "HDMI / DisplayPort 1",
+      f"sound outputs: HDMI by the monitor's own name (ELD), with a screen icon ({_by_id[58]})")
+klopt(_by_id[77]["kind"] == "bluetooth" and _by_id[77]["name"] == "WH-1000XM5" and _by_id[77]["icon"] == "audio-headset-bluetooth",
+      f"sound outputs: the Bluetooth headset by its name ({_by_id[77]})")
+klopt(_by_id[80]["name"] == "Arctis 7" and _by_id[80]["kind"] == "headset" and _by_id[80]["icon"] == "audio-headset",
+      f"sound outputs: the USB headset by its name with a headset icon ({_by_id[80]})")
+klopt(not any(o["default"] for o in _outputs if o["id"] != 51), "sound outputs: only one default")
 klopt(_ad.stream_targets(_DUMP) == [63],
       f"sound outputs: the stream that was moved by hand is found (not a microphone target) ({_ad.stream_targets(_DUMP)})")
 _d59 = [dict(o) for o in _DUMP]
@@ -879,51 +892,79 @@ _log = logboek()
 klopt("wpctl set-default 58" in _log and "pw-metadata -n default -d 63 target.object" in _log
       and "pw-metadata -n default -d 63 target.node" in _log and "-d 64" not in _log and "-d 70" not in _log,
       f"--zet output 58: wpctl set-default, and the stream moved by hand follows too ({_log.splitlines()})")
-klopt("fout" not in s, "--zet output: no error line when it worked")
+klopt("error" not in s, "--zet output: no error line when it worked")
 LOG.write_text("")
 s = json.loads(draai("--zet", "output", "59"))
-klopt("set-default" not in logboek() and s.get("fout"),
-      f"--zet output: an output that is not in the list (HDMI without screen) is refused with a short message ({s.get('fout')!r})")
+klopt("set-default" not in logboek() and s.get("error") == "Dit geluidsapparaat is er niet meer.",
+      f"--zet output: an output that is not in the list (HDMI without screen) is refused with a short message ({s.get('error')!r})")
+klopt("bugos-quickmenu" in journal() and "'59' is not an output" in journal(),
+      f"--zet output: the reason goes to the journal, not on screen ({journal().splitlines()[-1:]})")
 s = json.loads(draai("--zet", "output", "58; rm -rf ~"))
 klopt("set-default" not in logboek(), "--zet output: only a number")
 
 # Edit mode: the pinned buttons and their order in snelmenu.json; an old file (only 'verborgen') is migrated.
-_snelpad = TMP / "thuis" / ".config" / "bugos" / "snelmenu.json"
-_snelpad.write_text(json.dumps({"verborgen": ["spel", "nachtlicht"]}))
+_tiles_file = TMP / "thuis" / ".config" / "bugos" / "snelmenu.json"
+_tiles_file.write_text(json.dumps({"verborgen": ["spel", "nachtlicht"]}))
 s = json.loads(draai("--snel"))
 klopt(s["tiles"] == ["wifi", "bluetooth", "niet_storen", "donker"] and s["verborgen"] == ["nachtlicht", "spel"],
       f"tiles: an old file with only 'verborgen' becomes the standard buttons minus those ({s['tiles']})")
 s = json.loads(draai("--zet", "tiles", "spel,airplane,wifi,../x,wifi,rm -rf"))
-_bestand = json.loads(_snelpad.read_text())
-klopt(s["tiles"] == ["spel", "airplane", "wifi"] and _bestand["tiles"] == ["spel", "airplane", "wifi"]
-      and _bestand["verborgen"] == ["bluetooth", "niet_storen", "nachtlicht", "donker"],
-      f"tiles: the new order is kept (only known buttons, each once), and 'verborgen' for an older BugOS ({_bestand})")
+_saved = json.loads(_tiles_file.read_text())
+klopt(s["tiles"] == ["spel", "airplane", "wifi"] and _saved["tiles"] == ["spel", "airplane", "wifi"]
+      and _saved["verborgen"] == ["bluetooth", "niet_storen", "nachtlicht", "donker"],
+      f"tiles: the new order is kept (only known buttons, each once), and 'verborgen' for an older BugOS ({_saved})")
 s = json.loads(draai("--zet", "verborgen", "spel"))
 klopt(s["tiles"] == ["wifi", "bluetooth", "niet_storen", "donker", "nachtlicht", "airplane"],
       f"tiles: the old '--zet verborgen' still works and keeps an added button ({s['tiles']})")
 s = json.loads(draai("--zet", "tiles", ""))
 klopt(s["tiles"] == [] and s["verborgen"] == list(_qt.LEGACY_ORDER), "tiles: everything unpinned is a valid choice")
-_snelpad.unlink()
+_tiles_file.unlink()
 klopt(json.loads(draai("--snel"))["tiles"] == list(_qt.DEFAULT_TILES), "tiles: no file: the standard buttons")
+# Edit mode sends a burst of saves (each Ctrl+arrow step or drop is its own process): they share no temporary file,
+# every save succeeds and the file stays whole (it used to come out as broken JSON, and the layout was reset).
+_burst_code = (
+    "import sys; from pathlib import Path\n"
+    f"sys.path.insert(0, {str(ROOT / 'system_files/usr/lib/bugos/python')!r})\n"
+    "import bugos_quick_tiles as q\n"
+    "p = Path(sys.argv[1]); n = int(sys.argv[2])\n"
+    "order = ['wifi', 'bluetooth', 'airplane', 'spel'] if n % 2 else ['spel', 'airplane', 'bluetooth', 'wifi']\n"
+    "bad = sum(1 for _ in range(40) if not q.write_pinned(p, order))\n"
+    "bad += sum(1 for _ in range(10) if not q.update_pinned(p, lambda cur: q.pinned_from_hidden(cur, 'donker')))\n"
+    "print(bad)\n")
+_burst_bad, _burst_broken = 0, 0
+for _round in range(6):
+    _procs = [subprocess.Popen([sys.executable, "-c", _burst_code, str(_tiles_file), str(_n)], stdout=subprocess.PIPE,
+                               text=True) for _n in range(4)]
+    _burst_bad += sum(int(_proc.communicate(timeout=60)[0].strip() or 99) for _proc in _procs)
+    try:
+        _saved = json.loads(_tiles_file.read_text())
+        _burst_broken += 0 if isinstance(_saved.get("tiles"), list) and len(_saved["tiles"]) >= 4 else 1
+    except ValueError:
+        _burst_broken += 1
+_leftovers = [x.name for x in _tiles_file.parent.iterdir() if x.name.endswith(".tmp")]
+klopt(_burst_bad == 0 and _burst_broken == 0 and not _leftovers,
+      f"tiles: four processes saving at once: every save works, the file is whole, no temporary files left "
+      f"({_burst_bad} failed, {_burst_broken} broken, {_leftovers})")
+_tiles_file.unlink()
 
 # The added buttons: each is null (not offered) when the computer cannot do it.
-_rf = TMP / "sys" / "class" / "rfkill"
-for _i, (_soort, _soft) in enumerate((("wlan", "1"), ("bluetooth", "1"))):
-    (_rf / f"rfkill{_i}").mkdir(parents=True, exist_ok=True)
-    (_rf / f"rfkill{_i}" / "type").write_text(_soort + "\n")
-    (_rf / f"rfkill{_i}" / "soft").write_text(_soft + "\n")
-    (_rf / f"rfkill{_i}" / "hard").write_text("0\n")
+_rfkill = TMP / "sys" / "class" / "rfkill"
+for _i, (_kind, _soft) in enumerate((("wlan", "1"), ("bluetooth", "1"))):
+    (_rfkill / f"rfkill{_i}").mkdir(parents=True, exist_ok=True)
+    (_rfkill / f"rfkill{_i}" / "type").write_text(_kind + "\n")
+    (_rfkill / f"rfkill{_i}" / "soft").write_text(_soft + "\n")
+    (_rfkill / f"rfkill{_i}" / "hard").write_text("0\n")
 nep("wpctl", "Volume: 0.40 [MUTED]")
 nep("busctl", 's "performance"')
 s = json.loads(draai("--snel"))
 klopt(s["airplane"] is True, f"airplane mode: on when every radio is switched off (rfkill) ({s['airplane']})")
 klopt(s["mic_mute"] is True, f"mute mic: the default microphone is muted (wpctl) ({s['mic_mute']})")
 klopt(s["power_mode"] == "performance", f"power mode: read from power-profiles-daemon / tuned-ppd on D-Bus ({s['power_mode']})")
-(_rf / "rfkill1" / "soft").write_text("0\n")
+(_rfkill / "rfkill1" / "soft").write_text("0\n")
 klopt(json.loads(draai("--snel"))["airplane"] is False, "airplane mode: off when a radio is still on")
-shutil.rmtree(_rf)
-for _naam in ("pw-dump", "wpctl", "busctl"):
-    (NEP / _naam).unlink()
+shutil.rmtree(_rfkill)
+for _name in ("pw-dump", "wpctl", "busctl"):
+    (NEP / _name).unlink()
 (NEP / "busctl").write_text("#!/usr/bin/bash\nexit 1\n")
 (NEP / "busctl").chmod(0o755)
 s = json.loads(draai("--snel"))
@@ -932,10 +973,73 @@ klopt(s["airplane"] is None and s["outputs"] == [] and s["power_mode"] is None a
       "added buttons: no radios, no PipeWire, no power profiles, one keyboard layout, one screen, no VPN: none offered")
 LOG.write_text("")
 nep("rfkill")
-draai("--zet", "airplane", "aan")
-draai("--zet", "airplane", "uit")
+_air_run = TMP / "air-run"
+_air_run.mkdir(exist_ok=True)
+_air_env = {"XDG_RUNTIME_DIR": str(_air_run)}
+draai("--zet", "airplane", "aan", env_extra=_air_env)
+draai("--zet", "airplane", "uit", env_extra=_air_env)
 klopt("rfkill block all" in logboek() and "rfkill unblock all" in logboek(),
-      "airplane mode: every radio at once with rfkill (NetworkManager and BlueZ follow)")
+      "airplane mode: every radio at once with rfkill (NetworkManager and BlueZ follow); nothing was on: all back on")
+
+
+def _radio(i: int, kind: str, name: str, soft: str) -> None:
+    (_rfkill / f"rfkill{i}").mkdir(parents=True, exist_ok=True)
+    for _file, _value in (("type", kind), ("name", name), ("soft", soft), ("hard", "0"), ("index", str(i))):
+        (_rfkill / f"rfkill{i}" / _file).write_text(_value + "\n")
+
+
+# Wi-Fi on, Bluetooth switched off before airplane mode: turning airplane mode off gives back Wi-Fi only. (rfkill
+# unblock all switched Bluetooth on as well, and BlueZ powered it on by itself, AutoEnable.)
+_radio(0, "wlan", "phy0", "0")
+_radio(1, "bluetooth", "hci0", "1")
+LOG.write_text("")
+draai("--zet", "airplane", "aan", env_extra=_air_env)
+_radio(0, "wlan", "phy0", "1")   # what rfkill block all did
+draai("--zet", "airplane", "uit", env_extra=_air_env)
+_rfkill_calls = [x for x in logboek().splitlines() if x.startswith("rfkill")]
+klopt(_rfkill_calls == ["rfkill block all", "rfkill unblock wlan"],
+      f"airplane mode: off again gives back only the radios that were on (Wi-Fi, not Bluetooth) ({_rfkill_calls})")
+# Bluetooth's switch on but the adapter powered off in BlueZ (bluetoothctl power off): it stays off too.
+_radio(0, "wlan", "phy0", "0")
+_radio(1, "bluetooth", "hci0", "0")
+(TMP / "sys" / "class" / "bluetooth" / "hci0").mkdir(parents=True, exist_ok=True)
+nep("bluetoothctl", "Controller AC:80:0A:00:00:01 (public)\n\tPowered: no")
+LOG.write_text("")
+draai("--zet", "airplane", "aan", env_extra=_air_env)
+_radio(0, "wlan", "phy0", "1")
+_radio(1, "bluetooth", "hci0", "1")
+draai("--zet", "airplane", "uit", env_extra=_air_env)
+klopt("rfkill unblock wlan" in logboek() and "unblock bluetooth" not in logboek() and "unblock all" not in logboek(),
+      f"airplane mode: Bluetooth that was off in BlueZ stays off afterwards ({logboek().splitlines()})")
+# Both on before: both come back.
+_radio(0, "wlan", "phy0", "0")
+_radio(1, "bluetooth", "hci0", "0")
+nep("bluetoothctl", "Controller AC:80:0A:00:00:01 (public)\n\tPowered: yes")
+LOG.write_text("")
+draai("--zet", "airplane", "aan", env_extra=_air_env)
+_radio(0, "wlan", "phy0", "1")
+_radio(1, "bluetooth", "hci0", "1")
+draai("--zet", "airplane", "aan", env_extra=_air_env)   # a second click while it is on keeps what was saved
+draai("--zet", "airplane", "uit", env_extra=_air_env)
+klopt("rfkill unblock wlan" in logboek() and "rfkill unblock bluetooth" in logboek(),
+      f"airplane mode: Wi-Fi and Bluetooth that were both on both come back ({logboek().splitlines()})")
+shutil.rmtree(_rfkill)
+shutil.rmtree(TMP / "sys" / "class" / "bluetooth")
+(NEP / "bluetoothctl").unlink()
+# rfkill fails: a short message, and its error output in the journal.
+(NEP / "rfkill").write_text("#!/usr/bin/bash\necho 'rfkill: cannot open /dev/rfkill: Permission denied' >&2\nexit 1\n")
+JOURNAL.write_text("")
+s = json.loads(draai("--zet", "airplane", "aan", env_extra=_air_env))
+klopt(s.get("error") == "Vliegtuigstand werkt niet op deze computer."
+      and "-t bugos-quickmenu" in journal() and "rfkill block all exited with 1" in journal()
+      and "cannot open /dev/rfkill: Permission denied" in journal(),
+      f"airplane mode: a failing rfkill leaves its error in the journal ({journal().strip()!r})")
+# Power mode refused (polkit): the reason in the journal.
+(NEP / "busctl").write_text("#!/usr/bin/bash\necho 'Failed to set property ActiveProfile: Access denied' >&2\nexit 1\n")
+JOURNAL.write_text("")
+s = json.loads(draai("--zet", "power_mode", "performance"))
+klopt(s.get("error") and "power mode: busctl --system set-property" in journal() and "Access denied" in journal(),
+      f"power mode: a refusal shows a short message, the details go to the journal ({journal().strip()!r})")
 LOG.write_text("")
 nep("busctl")
 draai("--zet", "power_mode", "power-saver")
@@ -956,19 +1060,38 @@ klopt("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ 1" in logboek(), "mute mic: the def
 # Keep awake: a user service that holds the inhibitor, so it lasts after the menu closes.
 _run = TMP / "run"
 (_run / "systemd" / "private").mkdir(parents=True, exist_ok=True)
-_wakker_env = {"XDG_RUNTIME_DIR": str(_run)}
-nep("systemd-run")
+_awake_env = {"XDG_RUNTIME_DIR": str(_run)}
+# A real transient unit: systemd-run fails while one with that name is loaded; systemctl reads and stops it.
+_unit = TMP / "keep-awake-unit"
+(NEP / "systemd-run").write_text("#!/usr/bin/bash\n"
+                                 f"printf '%s\\n' \"systemd-run $*\" >> '{LOG}'\n"
+                                 f"if [ -e '{_unit}' ]; then echo 'Failed to start transient service unit: Unit "
+                                 f"bugos-keep-awake.service was already loaded or has a fragment file.' >&2; exit 1; fi\n"
+                                 f"touch '{_unit}'\n")
+(NEP / "systemd-run").chmod(0o755)
 nep("kde-inhibit")
-(NEP / "systemctl").write_text(f"#!/usr/bin/bash\nprintf '%s\\n' \"systemctl $*\" >> '{LOG}'\necho active\n")
+(NEP / "systemctl").write_text("#!/usr/bin/bash\n"
+                               f"printf '%s\\n' \"systemctl $*\" >> '{LOG}'\n"
+                               "case \"$*\" in\n"
+                               f"  *is-active*) [ -e '{_unit}' ] && echo active || {{ echo inactive; exit 3; }} ;;\n"
+                               f"  *stop*) rm -f '{_unit}' ;;\nesac\n")
 (NEP / "systemctl").chmod(0o755)
 LOG.write_text("")
-s = json.loads(draai("--zet", "keep_awake", "aan", env_extra=_wakker_env))
+s = json.loads(draai("--zet", "keep_awake", "aan", env_extra=_awake_env))
 klopt("systemd-run --user --collect --quiet --unit=bugos-keep-awake --description=Keep awake (quick menu) -- "
       "kde-inhibit --power --screenSaver sleep infinity" in logboek() and s["keep_awake"] is True,
       f"keep awake: a user service holds kde-inhibit (no sleep, no screen off) ({logboek().splitlines()[:1]})")
+# A second click before the menu has the new state sends 'aan' again: it is already awake, no error.
 LOG.write_text("")
-draai("--zet", "keep_awake", "uit", env_extra=_wakker_env)
+s = json.loads(draai("--zet", "keep_awake", "aan", env_extra=_awake_env))
+klopt("error" not in s and s["keep_awake"] is True and "systemd-run" not in logboek(),
+      f"keep awake: 'on' while it is already on is fine, not 'Couldn't keep this PC awake.' ({s.get('error')!r})")
+LOG.write_text("")
+draai("--zet", "keep_awake", "uit", env_extra=_awake_env)
 klopt("systemctl --user stop bugos-keep-awake.service" in logboek(), "keep awake: off stops the service")
+LOG.write_text("")
+s = json.loads(draai("--zet", "keep_awake", "uit", env_extra=_awake_env))
+klopt("error" not in s and "stop" not in logboek(), "keep awake: 'off' while it is off does nothing")
 klopt(json.loads(draai("--snel"))["keep_awake"] is None, "keep awake: not offered without a user systemd")
 
 # Keyboard layout, Project, VPN and hotspot through their own programs.
@@ -995,8 +1118,9 @@ nep("kscreen-doctor", json.dumps(_ks))
                            "  *) echo enabled ;;\nesac\n")
 (NEP / "nmcli").chmod(0o755)
 s = json.loads(draai("--snel"))
-klopt(s["keyboard"] == {"current": 1, "layouts": [{"short": "us", "variant": "", "name": "English (US)"},
-                                                  {"short": "nl", "variant": "", "name": "Dutch"}]},
+klopt(s["keyboard"] == {"current": 1, "layouts": [
+          {"index": 0, "short": "us", "display": "", "name": "English (US)", "label": "US"},
+          {"index": 1, "short": "nl", "display": "", "name": "Dutch", "label": "NL"}]},
       f"keyboard layout: the layouts and the current one from KWin (org.kde.KeyboardLayouts) ({s['keyboard']})")
 klopt(s["project"] == {"mode": "extend", "screens": 2}, f"Project: two screens side by side is Extend ({s['project']})")
 klopt(s["vpn"] == {"connections": [{"id": "2222-bbbb", "name": "Office: Amsterdam", "active": True},
@@ -1023,13 +1147,69 @@ klopt("nmcli connection down 2222-bbbb" in logboek() and "nmcli connection up 44
 LOG.write_text("")
 draai("--zet", "hotspot", "uit")
 klopt("nmcli connection down 3333-cccc" in logboek(), "hotspot: off takes the AP connection down")
-(NEP / "nmcli").write_text("#!/usr/bin/bash\ncase \"$*\" in *hotspot*) echo 'Error: device does not support AP mode' >&2; exit 4 ;;"
-                           " *TYPE,STATE*) printf 'wifi:connected\\n' ;; *NAME,UUID*) ;; *) echo enabled ;; esac\n")
+
+
+def _network(devices: str, route_dev: str | None, radio: str = "enabled", hotspot_fails: bool = False) -> None:
+    """A fake NetworkManager (nmcli) with these devices, and `ip` with a default route over route_dev."""
+    (NEP / "nmcli").write_text("#!/usr/bin/bash\n"
+                               f"printf '%s\\n' \"nmcli $*\" >> '{LOG}'\n"
+                               "case \"$*\" in\n"
+                               + ("  *hotspot*) echo 'Error: device does not support AP mode' >&2; exit 4 ;;\n"
+                                  if hotspot_fails else "")
+                               + f"  *DEVICE,TYPE,STATE*) printf '{devices}' ;;\n"
+                               "  *TYPE,STATE*) printf 'wifi:connected\\n' ;;\n  *NAME,UUID*) ;;\n"
+                               f"  *WIFI*) echo {radio} ;;\n  *) echo enabled ;;\nesac\n")
+    (NEP / "nmcli").chmod(0o755)
+    route = json.dumps([{"dst": "default", "gateway": "192.168.1.1", "dev": route_dev, "metric": 100}]) \
+        if route_dev else "[]"
+    nep("ip", route)
+
+
+# The PC's internet is over its only Wi-Fi adapter: a hotspot would take that adapter and drop the PC's own Wi-Fi.
+_network("wlp4s0:wifi:connected\\nlo:loopback:connected (externally)\\n", "wlp4s0")
+LOG.write_text("")
 s = json.loads(draai("--zet", "hotspot", "aan"))
-klopt(s["hotspot"] is False and "hotspot" in s.get("fout", "").lower(),
-      f"hotspot: an adapter without AP mode gives a short message ({s.get('fout')!r})")
-for _naam in ("gdbus", "kscreen-doctor", "nmcli", "busctl", "systemctl", "systemd-run", "kde-inhibit", "rfkill"):
-    (NEP / _naam).unlink(missing_ok=True)
+klopt("device wifi hotspot" not in logboek() and s.get("error") == "Verbind met een kabel om internet te delen.",
+      f"hotspot: not over the Wi-Fi adapter that carries the internet; a short message instead ({s.get('error')!r})")
+# Internet over a cable, the Wi-Fi adapter free: the hotspot goes on that adapter, by name.
+_network("enp5s0:ethernet:connected\\nwlp4s0:wifi:disconnected\\n", "enp5s0")
+LOG.write_text("")
+s = json.loads(draai("--zet", "hotspot", "aan"))
+klopt("nmcli device wifi hotspot ifname wlp4s0" in logboek() and "error" not in s,
+      f"hotspot: with internet over a cable it starts on the free Wi-Fi adapter ({logboek().splitlines()[-1:]})")
+# Two Wi-Fi adapters, internet over the first: the second one shares it.
+_network("wlp4s0:wifi:connected\\nwlx00c0ca:wifi:disconnected\\n", "wlp4s0")
+LOG.write_text("")
+draai("--zet", "hotspot", "aan")
+klopt("nmcli device wifi hotspot ifname wlx00c0ca" in logboek(),
+      "hotspot: with a second Wi-Fi adapter, that one shares the first one's internet")
+# Wi-Fi radio off: say so, instead of blaming the adapter.
+_network("enp5s0:ethernet:connected\\nwlp4s0:wifi:unavailable\\n", "enp5s0", radio="disabled")
+LOG.write_text("")
+s = json.loads(draai("--zet", "hotspot", "aan"))
+klopt("device wifi hotspot" not in logboek() and s.get("error") == "Zet eerst wifi aan.",
+      f"hotspot: with Wi-Fi off, 'Turn on Wi-Fi first.' ({s.get('error')!r})")
+# No internet at all.
+_network("wlp4s0:wifi:disconnected\\n", None)
+s = json.loads(draai("--zet", "hotspot", "aan"))
+klopt(s.get("error") == "Er is geen internetverbinding om te delen.",
+      f"hotspot: without internet there is nothing to share ({s.get('error')!r})")
+# An adapter without AP mode: a short message, NetworkManager's reason in the journal.
+_network("enp5s0:ethernet:connected\\nwlp4s0:wifi:disconnected\\n", "enp5s0", hotspot_fails=True)
+JOURNAL.write_text("")
+s = json.loads(draai("--zet", "hotspot", "aan"))
+klopt(s["hotspot"] is False and "hotspot" in s.get("error", "").lower() and "does not support AP mode" in journal(),
+      f"hotspot: an adapter without AP mode gives a short message, the reason goes to the journal ({s.get('error')!r})")
+(NEP / "ip").unlink()
+(NEP / "kscreen-doctor").write_text("#!/usr/bin/bash\n"
+                                    f"case \"$*\" in -j) printf '%s' '{json.dumps(_ks)}' ;;"
+                                    " *) echo 'kscreen-doctor: output HDMI-A-1 cannot be mirrored' >&2; exit 1 ;; esac\n")
+JOURNAL.write_text("")
+s = json.loads(draai("--zet", "project", "duplicate"))
+klopt(s.get("error") and "Project: kscreen-doctor output.DP-1.enable" in journal() and "cannot be mirrored" in journal(),
+      f"Project: a kscreen-doctor error leaves its message in the journal ({journal().strip()!r})")
+for _name in ("gdbus", "kscreen-doctor", "nmcli", "busctl", "systemctl", "systemd-run", "kde-inhibit", "rfkill"):
+    (NEP / _name).unlink(missing_ok=True)
 
 # Project: the kscreen-doctor arguments for each Win+P choice.
 _s2 = _qt.connected_outputs(json.dumps(_ks))
@@ -1038,12 +1218,36 @@ klopt([x["name"] for x in _s2] == ["DP-1", "HDMI-A-1"] and _s2[0]["width"] == 40
 klopt(_qt.project_args(_s2, "pc") == ["output.DP-1.enable", "output.HDMI-A-1.disable"]
       and _qt.project_args(_s2, "second") == ["output.HDMI-A-1.enable", "output.HDMI-A-1.mirror.none", "output.DP-1.disable"],
       "Project: PC screen only and Second screen only")
-_samen = [dict(x, x=0, y=0, mirror=0) for x in _s2]
-klopt(_qt.project_mode(_samen) == "duplicate" and _qt.project_args(_samen, "extend")[-1] == "output.HDMI-A-1.position.4096,0",
-      f"Project: from Duplicate, Extend puts the second screen to the right of the main one ({_qt.project_args(_samen, 'extend')})")
+_same_place = [dict(x, x=0, y=0, mirror=0) for x in _s2]
+klopt(_qt.project_mode(_same_place) == "duplicate" and _qt.project_args(_same_place, "extend")[-1] == "output.HDMI-A-1.position.4096,0",
+      f"Project: from Duplicate, Extend puts the second screen to the right of the main one ({_qt.project_args(_same_place, 'extend')})")
 klopt(_qt.project_mode([dict(_s2[0], enabled=False), _s2[1]]) == "second" and _qt.project_mode(_s2[:1]) is None
       and _qt.project_args(_s2, "rm") == [],
       "Project: second screen only is recognised; one screen offers nothing; an unknown mode does nothing")
+# After 'Second screen only' libkscreen numbers only the enabled screens again: the disabled PC screen keeps
+# priority 1 and the second screen gets priority 1 too. The PC screen is still the disabled one, in either id order.
+for _ids in ((1, 2), (2, 1)):
+    _tie = {"outputs": [
+        {"id": _ids[0], "name": "DP-1", "connected": True, "enabled": False, "priority": 1, "pos": {"x": 0, "y": 0},
+         "size": {"width": 5120, "height": 2160}, "scale": 1.25},
+        {"id": _ids[1], "name": "HDMI-A-1", "connected": True, "enabled": True, "priority": 1, "pos": {"x": 0, "y": 0},
+         "size": {"width": 1920, "height": 1080}, "scale": 1}]}
+    _tie["outputs"].sort(key=lambda o: o["id"])   # kscreen-doctor lists them by id
+    _tied = _qt.connected_outputs(json.dumps(_tie))
+    klopt([x["name"] for x in _tied] == ["DP-1", "HDMI-A-1"] and _qt.project_mode(_tied) == "second"
+          and _qt.project_args(_tied, "pc") == ["output.DP-1.enable", "output.HDMI-A-1.disable"],
+          f"Project: after Second screen only it still reads 'Second screen only', and PC screen only goes back to "
+          f"DP-1 (ids {_ids}) ({[x['name'] for x in _tied]}, {_qt.project_mode(_tied)})")
+
+# Keyboard layout: a name with a single quote is printed in double quotes by gdbus (GVariant text); it stays in the
+# list, so the numbers match KWin's.
+_layouts = _qt.parse_layouts("([('us', '', 'English (US)'), ('gn', '', \"N'Ko (AZERTY)\"), "
+                             "('in', 'TA', \"Tamil (TamilNet '99)\"), ('nl', '', 'Dutch')],)")
+klopt([(x["index"], x["short"], x["name"], x["label"]) for x in _layouts]
+      == [(0, "us", "English (US)", "US"), (1, "gn", "N'Ko (AZERTY)", "GN"), (2, "in", "Tamil (TamilNet '99)", "TA"),
+          (3, "nl", "Dutch", "NL")],
+      f"keyboard layout: names with an apostrophe are kept, each with KWin's own number; the label is the display "
+      f"name or the short code ({[(x['index'], x['name'], x['label']) for x in _layouts]})")
 
 # The quick menu asks its programs at the same time: with each taking 0.4 s, the whole is far below the sum.
 for _naam in ("nmcli", "wpctl", "kreadconfig6", "bluetoothctl", "busctl"):

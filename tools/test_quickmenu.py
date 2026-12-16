@@ -6,7 +6,10 @@
   - the added buttons (airplane mode, mute mic, power mode, keep awake, Snip, hotspot, keyboard layout, Project,
     Accessibility, VPN) are only offered when the status says the computer can; each does its own thing;
   - edit mode: unpin badges, Add (the buttons you can add), drag or Ctrl+arrow keys to move, Done; the order goes to
-    bugos-start-data as 'tiles'; no explanation line any more.
+    bugos-start-data as 'tiles'; no explanation line any more;
+  - a failed action shows its short message, also under a list, and the list marks what is really in use again;
+  - no name under a round button is cut off (Dutch, and Large text);
+  - the hotspot password is one click away, not on screen.
 
 QuickMenu.qml loads in a plain QQuickView with a made-up status (no Plasma needed).
 Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_quickmenu.py
@@ -18,7 +21,7 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEventLoop, QPointF, Qt, QTimer, QUrl
+from PySide6.QtCore import Q_RETURN_ARG, QEventLoop, QMetaObject, QPointF, Qt, QTimer, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQuick import QQuickItem, QQuickView
 from PySide6.QtTest import QTest
@@ -49,6 +52,14 @@ def centre(item: QQuickItem):
 def click(view: QQuickView, item: QQuickItem, button=Qt.MouseButton.LeftButton) -> None:
     QTest.mouseClick(view, button, Qt.KeyboardModifier.NoModifier, centre(item))
     wait(80)
+
+
+def accessible(item: QQuickItem, what: str):
+    """An attached Accessible property (name, description) of an item: the attached object is a child of the item."""
+    for child in item.children():
+        if child.metaObject().className() == "QQuickAccessibleAttached":
+            return child.property(what)
+    return None
 
 
 def js(value) -> list | dict:
@@ -107,39 +118,58 @@ for style in ("Basic", "Fusion"):
         return None
 
     # ---------------------------------------------------------------- sound output
-    arrow = item("uitgangKiezen")
+    arrow = item("outputPicker")
     check(arrow is not None and arrow.isVisible(), f"[{style}] output: an arrow next to the volume slider (3 outputs)")
     click(view, arrow)
-    check(q.property("pagina") == "geluid" and item("lijstPagina").isVisible() and not item("volume").isVisible()
-          and item("paginaTitel").property("text") == "Sound output",
+    check(q.property("page") == "outputs" and item("listPage").isVisible() and not item("volume").isVisible()
+          and item("pageTitle").property("text") == "Sound output",
           f"[{style}] output: the arrow turns the menu into the list 'Sound output'")
-    rows = [item(f"rij-{i}") for i in (51, 58, 77)]
-    check(all(r is not None and r.isVisible() for r in rows) and rows[0].property("gekozen") is True
-          and rows[1].property("gekozen") is False and rows[1].property("modelData")["naam"] == "LG ULTRAGEAR",
+    rows = [item(f"row-{i}") for i in (51, 58, 77)]
+    check(all(r is not None and r.isVisible() for r in rows) and rows[0].property("selected") is True
+          and rows[1].property("selected") is False and rows[1].property("modelData")["name"] == "LG ULTRAGEAR",
           f"[{style}] output: every output with its name, the current one marked")
     click(view, rows[1])
     check(sent == [("output", "58")], f"[{style}] output: a click makes it the default ({sent})")
-    rows = [item(f"rij-{i}") for i in (51, 58, 77)]
-    check(rows[1].property("gekozen") is True and rows[0].property("gekozen") is False,
+    rows = [item(f"row-{i}") for i in (51, 58, 77)]
+    check(rows[1].property("selected") is True and rows[0].property("selected") is False,
           f"[{style}] output: the new choice shows at once")
     sent.clear()
-    click(view, item("rij-58"))
+    click(view, item("row-58"))
     check(sent == [], f"[{style}] output: clicking the current one again sends nothing ({sent})")
     q.setProperty("status", dict(BASE, outputs=[dict(o, default=o["id"] == 58) for o in OUTPUTS]))
     wait(50)
-    check(q.property("keuzeNu") is None and item("rij-58").property("gekozen") is True,
+    check(q.property("pendingChoice") is None and item("row-58").property("selected") is True,
           f"[{style}] output: once the status says the same, it follows the status again")
-    more = item("meerInstellingen")
+    # A switch that fails (the device is gone): the answer still has the old default and a short message. The list
+    # marks the old default again and shows the message, while it stays open.
+    q.setProperty("status", dict(BASE))
+    wait(50)
+    sent.clear()
+    click(view, item("row-77"))
+    failed = dict(BASE, error="This sound device is no longer available.")
+    q.setProperty("status", failed)
+    wait(50)
+    for _ in range(3):   # the refreshes every few seconds keep saying the same
+        q.setProperty("status", dict(BASE))
+        wait(30)
+    check(sent == [("output", "77")] and item("row-51").property("selected") is True
+          and item("row-77").property("selected") is False and q.property("pendingChoice") is None,
+          f"[{style}] output: after a failed switch the list marks the real default again")
+    check(q.property("page") == "outputs" and item("errorMessage").isVisible()
+          and item("errorMessage").property("text") == "This sound device is no longer available.",
+          f"[{style}] output: the message of a failed switch shows under the list")
+    q.setProperty("errorText", "")
+    more = item("moreSettings")
     check(more.isVisible() and more.property("contentItem").property("text") == "More volume settings",
           f"[{style}] output: 'More volume settings' under the list")
     click(view, more)
     check(opened == ["geluid"], f"[{style}] output: 'More volume settings' opens Settings > Sound ({opened})")
     opened.clear()
-    click(view, item("terug"))
-    check(q.property("pagina") == "" and item("volume").isVisible(), f"[{style}] output: back to the buttons")
+    click(view, item("back"))
+    check(q.property("page") == "" and item("volume").isVisible(), f"[{style}] output: back to the buttons")
     q.setProperty("status", dict(BASE, outputs=OUTPUTS[:1]))
     wait(50)
-    check(not item("uitgangKiezen").isVisible(), f"[{style}] output: no arrow with only one output")
+    check(not item("outputPicker").isVisible(), f"[{style}] output: no arrow with only one output")
     q.setProperty("status", dict(BASE))
     wait(50)
 
@@ -149,25 +179,25 @@ for style in ("Basic", "Fusion"):
           and not any("Click a button to hide it" in str(c.property("text") or "") for c in q.findChildren(QQuickItem)),
           f"[{style}] edit mode: the line 'Click a button to hide it or bring it back.' is gone")
     click(view, item("aanpassen"))
-    check(q.property("bewerken") is True and item("losmaken-niet_storen").isVisible()
-          and item("losmaken-wifi").isVisible() and item("toevoegen").isVisible() and not item("tandwiel").isVisible()
-          and item("aanpassen").property("Accessible.name") != "",
+    check(q.property("bewerken") is True and item("unpin-niet_storen").isVisible()
+          and item("unpin-wifi").isVisible() and item("addButton").isVisible() and not item("tandwiel").isVisible()
+          and accessible(item("aanpassen"), "name") == "Done editing",
           f"[{style}] edit mode: an unpin badge on every button, Add, and Done")
     check(not item("tegel-airplane").isVisible() and not item("tegel-mic_mute").isVisible(),
           f"[{style}] edit mode: new buttons start hidden")
-    add = js(q.property("toeTeVoegen"))
+    add = js(q.property("addable"))
     check(add == ["airplane", "mic_mute", "power_mode", "keep_awake", "snip", "project", "accessibility"],
           f"[{style}] Add: only what this computer can do (no hotspot, keyboard layout, VPN or energy saver) ({add})")
-    click(view, item("toevoegen"))
-    check(q.property("pagina") == "toevoegen" and item("paginaTitel").property("text") == "Add"
-          and item("rij-airplane").isVisible() and item("rij-power_mode").property("modelData")["naam"] == "Power mode",
+    click(view, item("addButton"))
+    check(q.property("page") == "add" and item("pageTitle").property("text") == "Add"
+          and item("row-airplane").isVisible() and item("row-power_mode").property("modelData")["name"] == "Power mode",
           f"[{style}] Add: the list of buttons you can add, by their own names")
-    click(view, item("rij-airplane"))
+    click(view, item("row-airplane"))
     check(sent == [("tiles", "wifi,bluetooth,niet_storen,donker,nachtlicht,spel,airplane")]
-          and q.property("pagina") == "" and item("tegel-airplane").isVisible(),
+          and q.property("page") == "" and item("tegel-airplane").isVisible(),
           f"[{style}] Add: a click pins it at the end and returns to the buttons ({sent})")
     sent.clear()
-    click(view, item("losmaken-donker"))
+    click(view, item("unpin-donker"))
     check(sent == [("tiles", "wifi,bluetooth,niet_storen,nachtlicht,spel,airplane")] and not item("tegel-donker").isVisible(),
           f"[{style}] edit mode: the badge unpins a button ({sent})")
     sent.clear()
@@ -181,7 +211,7 @@ for style in ("Basic", "Fusion"):
     wait(100)
     check(sent == [("tiles", "wifi,bluetooth,spel,niet_storen,nachtlicht,airplane")],
           f"[{style}] edit mode: drag a button onto another to move it there ({sent})")
-    check(js(q.property("rondeZichtbaar"))[:2] == ["spel", "niet_storen"]
+    check(js(q.property("roundShown"))[:2] == ["spel", "niet_storen"]
           and item("tegel-spel").x() < item("tegel-niet_storen").x(),
           f"[{style}] edit mode: the grid shows the new order at once")
     sent.clear()
@@ -197,9 +227,8 @@ for style in ("Basic", "Fusion"):
     check(q.property("bewerken") is False and item("tandwiel").isVisible(), f"[{style}] Done: back to normal")
 
     # ---------------------------------------------------------------- the added buttons
-    from PySide6.QtCore import Q_RETURN_ARG, QMetaObject  # noqa: E402
-    QMetaObject.invokeMethod(q, "sluit")   # the menu closed: the next status counts again
-    check(q.property("tegelsNu") is None, f"[{style}] closing the menu forgets an unconfirmed order")
+    QMetaObject.invokeMethod(q, "reset")   # the menu closed: the next status counts again
+    check(q.property("pendingTiles") is None, f"[{style}] closing the menu forgets an unconfirmed order")
     q.setProperty("status", dict(BASE, tiles=["wifi", "bluetooth", "airplane", "mic_mute", "power_mode", "keep_awake",
                                               "snip", "project", "accessibility", "hotspot", "vpn", "keyboard"]))
     wait(80)
@@ -223,75 +252,145 @@ for style in ("Basic", "Fusion"):
           f"[{style}] Power mode: the button says the current mode")
     sent.clear()
     click(view, item("knop-power_mode"))
-    check(q.property("pagina") == "power_mode" and item("rij-balanced").property("gekozen") is True,
+    check(q.property("page") == "power_mode" and item("row-balanced").property("selected") is True,
           f"[{style}] Power mode: a small chooser with the current mode marked")
-    click(view, item("rij-performance"))
+    click(view, item("row-performance"))
     check(sent == [("power_mode", "performance")], f"[{style}] Power mode: choose Performance ({sent})")
-    q.setProperty("pagina", "")
+    # polkit said no: the old mode is marked again, with the message under the list.
+    q.setProperty("status", dict(BASE, tiles=js(q.property("pinned")), error="Couldn't change the power mode."))
+    wait(50)
+    check(item("row-balanced").property("selected") is True and item("row-performance").property("selected") is False
+          and item("errorMessage").isVisible(),
+          f"[{style}] Power mode: a mode that could not be set is not shown as chosen, and the message shows")
+    q.setProperty("errorText", "")
+    q.setProperty("page", "")
     sent.clear()
     click(view, item("knop-project"))
-    names = [item(f"rij-{m}").property("modelData")["naam"] for m in ("pc", "duplicate", "extend", "second")]
+    names = [item(f"row-{m}").property("modelData")["name"] for m in ("pc", "duplicate", "extend", "second")]
     check(names == ["PC screen only", "Duplicate", "Extend", "Second screen only"]
-          and item("rij-extend").property("gekozen") is True,
+          and item("row-extend").property("selected") is True,
           f"[{style}] Project: the four Win+P choices, the current one marked ({names})")
-    click(view, item("rij-duplicate"))
+    click(view, item("row-duplicate"))
     check(sent == [("project", "duplicate")], f"[{style}] Project: Duplicate ({sent})")
-    q.setProperty("pagina", "")
+    q.setProperty("page", "")
     sent.clear()
     click(view, item("knop-accessibility"))
-    check(item("rij-screen_reader") is None and item("rij-large_text").isVisible(),
+    check(item("row-screen_reader") is None and item("row-large_text").isVisible(),
           f"[{style}] Accessibility: the switches of Easier to see (no screen reader without Orca)")
-    click(view, item("rij-large_text"))
-    click(view, item("rij-magnifier"))
+    click(view, item("row-large_text"))
+    click(view, item("row-magnifier"))
     check(sent == [("accessibility", "large_text:aan"), ("accessibility", "magnifier:aan")]
-          and item("rij-large_text").property("gekozen") is True,
+          and item("row-large_text").property("selected") is True,
           f"[{style}] Accessibility: each row switches on or off ({sent})")
-    q.setProperty("pagina", "")
-    layouts = {"current": 0, "layouts": [{"short": "us", "variant": "", "name": "English (US)"},
-                                         {"short": "nl", "variant": "", "name": "Dutch"}]}
+    q.setProperty("page", "")
+    # KWin's (shortName, displayName, longName), with its own index for setLayout.
+    layouts = {"current": 0, "layouts": [
+        {"index": 0, "short": "us", "display": "", "name": "English (US, intl., with dead keys)", "label": "US"},
+        {"index": 1, "short": "nl", "display": "", "name": "Dutch", "label": "NL"}]}
     vpn = {"connections": [{"id": "2222-bbbb", "name": "Office", "active": False}]}
     q.setProperty("status", dict(BASE, tiles=["keyboard", "vpn", "hotspot"], keyboard=layouts, vpn=vpn, hotspot=True,
                                  hotspot_info={"ssid": "Hotspot-bugos", "password": "secret12"}))
     wait(80)
-    check(item("tegel-keyboard").isVisible() and item("tegel-keyboard").property("tekst") == "English (US)"
-          and item("tegel-vpn").isVisible() and item("tegel-hotspot").property("aan") is True,
+    check(item("tegel-keyboard").isVisible() and item("tegel-vpn").isVisible()
+          and item("tegel-hotspot").property("aan") is True,
           f"[{style}] keyboard layout, VPN and hotspot appear when the computer has them")
-    check(item("hotspotInfo").isVisible() and "Hotspot-bugos" in item("hotspotInfo").property("text")
-          and "secret12" in item("hotspotInfo").property("text"),
-          f"[{style}] hotspot: the network name and password while it is on")
+    kb = item("knop-keyboard")
+    check(item("tegel-keyboard").property("tekst") == "US" and item("name-keyboard").property("truncated") is False
+          and accessible(kb, "description") == "English (US, intl., with dead keys)",
+          f"[{style}] keyboard layout: the button shows the short code (US), the full name is its description "
+          f"({item('tegel-keyboard').property('tekst')!r})")
+    q.setProperty("status", dict(q.property("status").toVariant() if hasattr(q.property("status"), "toVariant")
+                                 else q.property("status"),
+                                 keyboard={"current": 1, "layouts": [{"short": "us", "variant": "", "name": "English (US)"},
+                                                                     {"short": "nl", "variant": "", "name": "Dutch"}]}))
+    wait(50)
+    check(item("tegel-keyboard").property("tekst") == "NL",
+          f"[{style}] keyboard layout: from an older status without 'label', the short code in capitals")
+    q.setProperty("status", dict(BASE, tiles=["keyboard", "vpn", "hotspot"], keyboard=layouts, vpn=vpn, hotspot=True,
+                                 hotspot_info={"ssid": "Hotspot-bugos", "password": "secret12"}))
+    wait(50)
+    text = lambda: item("hotspotText").property("text")  # noqa: E731
+    check(item("hotspotInfo").isVisible() and "Hotspot-bugos" in text() and "secret12" not in text()
+          and item("showPassword").isVisible(),
+          f"[{style}] hotspot: the network name while it is on, the password not on screen ({text()!r})")
+    click(view, item("showPassword"))
+    check("secret12" in text(), f"[{style}] hotspot: 'Show password' shows it ({text()!r})")
+    QMetaObject.invokeMethod(q, "reset")
+    wait(30)
+    check("secret12" not in text(), f"[{style}] hotspot: hidden again the next time the menu opens")
     sent.clear()
     click(view, item("knop-keyboard"))
-    click(view, item("rij-1"))
-    q.setProperty("pagina", "")
+    check(item("row-0").property("modelData")["name"] == "English (US, intl., with dead keys)",
+          f"[{style}] keyboard layout: the list has the full names")
+    click(view, item("row-1"))
+    q.setProperty("page", "")
     click(view, item("knop-vpn"))
-    click(view, item("rij-2222-bbbb"))
+    click(view, item("row-2222-bbbb"))
     check(sent == [("keyboard", "1"), ("vpn", "2222-bbbb")], f"[{style}] keyboard layout and VPN from their lists ({sent})")
-    q.setProperty("pagina", "")
-    q.setProperty("status", dict(BASE, fout="Couldn't turn on the hotspot with this Wi-Fi adapter."))
+    # Connecting failed: the VPN is not marked as connected, and the message shows under the list.
+    q.setProperty("status", dict(BASE, tiles=["keyboard", "vpn", "hotspot"], keyboard=layouts, vpn=vpn,
+                                 error="Couldn't connect to Office."))
     wait(50)
-    check(item("foutMelding").isVisible() and "hotspot" in item("foutMelding").property("text"),
+    check(item("row-2222-bbbb").property("selected") is False and item("errorMessage").isVisible(),
+          f"[{style}] VPN: a connection that failed is not shown as connected; the message shows under the list")
+    q.setProperty("errorText", "")
+    q.setProperty("page", "")
+    q.setProperty("status", dict(BASE, error="Couldn't turn on the hotspot with this Wi-Fi adapter."))
+    wait(50)
+    check(item("errorMessage").isVisible() and "hotspot" in item("errorMessage").property("text"),
           f"[{style}] a short message when something did not work")
 
     # An older bugos-start-data (no 'tiles', only 'verborgen'): the standard buttons minus the hidden ones.
     old = {k: v for k, v in BASE.items() if k != "tiles"}
     q.setProperty("status", dict(old, verborgen=["spel"]))
     wait(50)
-    check(js(q.property("vastgezet")) == ["wifi", "bluetooth", "niet_storen", "donker", "nachtlicht"],
-          f"[{style}] an older status without 'tiles' still works ({js(q.property('vastgezet'))})")
-    # Escape in the shell goes back one step: terug() from a list, then from edit mode.
+    check(js(q.property("pinned")) == ["wifi", "bluetooth", "niet_storen", "donker", "nachtlicht"],
+          f"[{style}] an older status without 'tiles' still works ({js(q.property('pinned'))})")
+    # Escape in the shell goes back one step: back() from a list, then from edit mode.
     q.setProperty("bewerken", True)
-    q.setProperty("pagina", "toevoegen")
+    q.setProperty("page", "add")
     wait(30)
-    back = [QMetaObject.invokeMethod(q, "terug", Q_RETURN_ARG("QVariant")) for _ in range(3)]
-    check(back == [True, True, False] and q.property("pagina") == "" and q.property("bewerken") is False,
+    back = [QMetaObject.invokeMethod(q, "back", Q_RETURN_ARG("QVariant")) for _ in range(3)]
+    check(back == [True, True, False] and q.property("page") == "" and q.property("bewerken") is False,
           f"[{style}] Escape: first out of the list, then out of edit mode, then the menu closes ({back})")
+
+    # ---------------------------------------------------------------- names under the round buttons
+    # Every button pinned, in Dutch (the owner's language) and with Large text (KDE 12 pt: schaal 1.5): no name is
+    # cut off ('Vliegtuigsta…'); a long word breaks over two lines instead. The Power mode button in power-saver and
+    # the Energy saver button have different names.
+    every = ["wifi", "bluetooth", "niet_storen", "donker", "nachtlicht", "spel", "airplane", "mic_mute", "power_mode",
+             "energy_saver", "keep_awake", "snip", "hotspot", "keyboard", "project", "accessibility", "vpn"]
+    full = dict(BASE, tiles=every, energy_saver=False, hotspot=False, keyboard=layouts, vpn=vpn,
+                accessibility=dict(BASE["accessibility"], screen_reader=False))
+    for dutch, scale in ((True, 1.0), (False, 1.5), (True, 1.5)):
+        for mode in ("power-saver", "performance"):
+            q.setProperty("nederlands", dutch)
+            q.setProperty("schaal", scale)
+            q.setProperty("status", dict(full, power_mode=mode))
+            wait(60)
+            labels = {w: item(f"name-{w}") for w in every[2:]}
+            cut = [f"{w}={lab.property('text')!r}" for w, lab in labels.items()
+                   if lab is None or not lab.isVisible() or lab.property("truncated") is not False
+                   or lab.property("lineCount") > 2]
+            check(not cut, f"[{style}] {'Dutch' if dutch else 'English'}, text x{scale}, {mode}: no name under a round "
+                           f"button is cut off ({cut})")
+    q.setProperty("nederlands", True)
+    q.setProperty("schaal", 1.0)
+    q.setProperty("status", dict(full, power_mode="power-saver", energy_saver=True))
+    wait(50)
+    plain = lambda w: item(f"tegel-{w}").property("tekst")  # noqa: E731
+    check(plain("power_mode") != plain("energy_saver") and plain("energy_saver") == "Energiebesparing"
+          and accessible(item("knop-airplane"), "name") == "Vliegtuigstand",
+          f"[{style}] Dutch: Power mode in power-saver ({plain('power_mode')!r}) is not named like Energy saver; "
+          f"the soft hyphens are only on screen")
+    q.setProperty("nederlands", False)
     view.close()
 
 # The glue: Plasma and the shell reset the menu when it closes, Escape goes back first; Settings says it is possible.
 main = (UI / "main.qml").read_text(encoding="utf-8")
 shell = (ROOT / "system_files/usr/share/bugos/shell/Shell.qml").read_text(encoding="utf-8")
-check("root.fullRepresentationItem.sluit()" in main and "snelMenu.sluit()" in shell
-      and "if (!snelMenu.terug()) root.sluitAlles()" in shell,
+check("root.fullRepresentationItem.reset()" in main and "snelMenu.reset()" in shell
+      and "if (!snelMenu.back()) root.sluitAlles()" in shell,
       "glue: Plasma and the shell reopen the menu on its buttons; Escape in the shell goes back one step first")
 _taakbalk = (ROOT / "system_files/usr/lib/bugos/python/bugos_settings_taakbalk.py").read_text(encoding="utf-8")
 _card = _taakbalk[_taakbalk.index('("snelmenu", ("Snelmenu", "Quick menu"),'):][:400]

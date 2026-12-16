@@ -1139,7 +1139,7 @@ def snel_status() -> dict:
                 "wifi_naam": "Thuis", "donker": is_donker(), "nachtlicht": False, "internet": "wifi",
                 "volume": 60, "stil": False, "niet_storen": False,
                 "helderheid": 70, "batterij": 76, "laadt": False, "verborgen": snel_verborgen(),
-                "tiles": snel_vastgezet(),
+                "tiles": pinned_tiles(),
                 "media": {"naam": "org.mpris.MediaPlayer2.bugos_muziek", "app": t("Muziek", "Music"),
                           "icoon": "bugos-muziek", "titel": "Zomeravond", "artiest": "De Speeltuin", "kunst": "",
                           "speelt": True, "kan": True, "volgende": True, "vorige": True, "naar_voren": True},
@@ -1152,8 +1152,9 @@ def snel_status() -> dict:
                      "kind": "bluetooth", "icon": "audio-headset-bluetooth", "default": False}],
                 "mic_mute": False, "airplane": False, "power_mode": "balanced", "energy_saver": False,
                 "keep_awake": False, "snip": False, "hotspot": False,
-                "keyboard": {"current": 0, "layouts": [{"short": "us", "variant": "", "name": "English (US)"},
-                                                       {"short": "nl", "variant": "", "name": "Dutch"}]},
+                "keyboard": {"current": 0, "layouts": [
+                    {"index": 0, "short": "us", "display": "", "name": "English (US)", "label": "US"},
+                    {"index": 1, "short": "nl", "display": "", "name": "Dutch", "label": "NL"}]},
                 "project": {"mode": "extend", "screens": 2},
                 "accessibility": {"magnifier": False, "large_text": False, "large_pointer": False,
                                   "sticky_keys": False, "screen_reader": False},
@@ -1165,9 +1166,9 @@ def snel_status() -> dict:
     from concurrent.futures import ThreadPoolExecutor
     delen = {"net": _snel_netwerk, "bluetooth": _snel_bluetooth, "spel": _snel_spel, "donker": is_donker,
              "nachtlicht": _snel_nachtlicht, "volume": volume_status, "niet_storen": _snel_niet_storen,
-             "media": media_status, "outputs": _snel_outputs, "mic_mute": _snel_mic_mute,
-             "power_mode": _snel_power_mode, "keep_awake": _snel_keep_awake, "connections": _snel_connections,
-             "keyboard": _snel_keyboard, "project": _snel_project, "accessibility": _snel_accessibility}
+             "media": media_status, "outputs": _quick_outputs, "mic_mute": _quick_mic_mute,
+             "power_mode": _quick_power_mode, "keep_awake": _quick_keep_awake, "connections": _quick_connections,
+             "keyboard": _quick_keyboard, "project": _quick_project, "accessibility": _quick_accessibility}
     with ThreadPoolExecutor(max_workers=len(delen)) as pool:
         bezig = {naam: pool.submit(doe) for naam, doe in delen.items()}
         klaar = {naam: f.result() for naam, f in bezig.items()}
@@ -1181,7 +1182,7 @@ def snel_status() -> dict:
     s["helderheid"] = helderheid()
     s["batterij"], s["laadt"] = batterij()
     s["verborgen"] = snel_verborgen()
-    s["tiles"] = snel_vastgezet()
+    s["tiles"] = pinned_tiles()
     s["media"] = klaar["media"]
     # The buttons you can add in edit mode: None (null) means this computer cannot do it, and then the menu does not
     # offer it.
@@ -1193,51 +1194,51 @@ def snel_status() -> dict:
     s["energy_saver"] = s["power_mode"] == "power-saver" if s["power_mode"] and s["batterij"] is not None else None
     s["keep_awake"] = klaar["keep_awake"]
     s["snip"] = False if shutil.which("bugos-knip") else None
-    verbindingen = klaar["connections"]
-    s["hotspot"] = verbindingen["hotspot"] if s["wifi"] is not None and shutil.which("nmcli") else None
-    if verbindingen.get("hotspot_info"):
-        s["hotspot_info"] = verbindingen["hotspot_info"]
-    s["vpn"] = {"connections": verbindingen["vpn"]} if verbindingen["vpn"] else None
+    connections = klaar["connections"]
+    # Hotspot: offered with a Wi-Fi adapter; turning it on checks there is another connection to share
+    # (set_hotspot).
+    s["hotspot"] = connections["hotspot"] if s["wifi"] is not None and shutil.which("nmcli") else None
+    if connections.get("hotspot_info"):
+        s["hotspot_info"] = connections["hotspot_info"]
+    s["vpn"] = {"connections": connections["vpn"]} if connections["vpn"] else None
     s["keyboard"] = klaar["keyboard"]
     s["project"] = klaar["project"]
     s["accessibility"] = klaar["accessibility"]
     return s
 
 
-def _snel_outputs() -> list[dict]:
+def _quick_outputs() -> list[dict]:
     """The sound outputs for the list behind the arrow next to the volume slider (PipeWire, bugos_audio_devices)."""
     return audio.outputs(draai) if shutil.which("pw-dump") else []
 
 
-def _snel_mic_mute() -> bool | None:
+def _quick_mic_mute() -> bool | None:
     """Is the default microphone muted? None without a microphone."""
-    uit = draai("wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@") if shutil.which("wpctl") else ""
-    return "MUTED" in uit if uit.startswith("Volume:") else None
+    out = draai("wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@") if shutil.which("wpctl") else ""
+    return "MUTED" in out if out.startswith("Volume:") else None
 
 
 # power-profiles-daemon, or on Fedora 44 tuned-ppd: the same D-Bus service, without the powerprofilesctl program.
 POWER_PROFILES = ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles", "ActiveProfile")
 
 
-def _snel_power_mode() -> str | None:
+def _quick_power_mode() -> str | None:
     if shutil.which("powerprofilesctl"):
-        profiel = draai("powerprofilesctl", "get").strip()
+        profile = draai("powerprofilesctl", "get").strip()
     elif shutil.which("busctl"):
-        uit = draai("busctl", "--system", "get-property", *POWER_PROFILES).strip()
-        profiel = uit[3:-1] if uit.startswith('s "') and uit.endswith('"') else ""
+        out = draai("busctl", "--system", "get-property", *POWER_PROFILES).strip()
+        profile = out[3:-1] if out.startswith('s "') and out.endswith('"') else ""
     else:
-        profiel = ""
-    return profiel if profiel in qt.POWER_MODES else None
+        profile = ""
+    return profile if profile in qt.POWER_MODES else None
 
 
-def zet_power_mode(profiel: str) -> bool:
-    if profiel not in qt.POWER_MODES:
+def set_power_mode(profile: str) -> bool:
+    if profile not in qt.POWER_MODES:
         return False
     if shutil.which("powerprofilesctl"):
-        return subprocess.run(["powerprofilesctl", "set", profiel], capture_output=True, timeout=10,
-                              check=False).returncode == 0
-    return subprocess.run(["busctl", "--system", "set-property", *POWER_PROFILES, "s", profiel], capture_output=True,
-                          timeout=10, check=False).returncode == 0
+        return run_logged("power mode", ["powerprofilesctl", "set", profile])
+    return run_logged("power mode", ["busctl", "--system", "set-property", *POWER_PROFILES, "s", profile])
 
 
 # Keep awake: a user service that holds an inhibitor until you turn it off (it survives the menu closing).
@@ -1251,74 +1252,78 @@ def _user_systemd() -> bool:
         and shutil.which("systemd-run") is not None and shutil.which("systemctl") is not None
 
 
-def _snel_keep_awake() -> bool | None:
-    if not _user_systemd() or not (shutil.which("kde-inhibit") or shutil.which("systemd-inhibit")):
-        return None
+def _keep_awake_active() -> bool:
     return draai("systemctl", "--user", "is-active", KEEP_AWAKE_UNIT + ".service").strip() == "active"
 
 
-def zet_keep_awake(aan: bool) -> bool:
-    if not aan:
-        draai("systemctl", "--user", "stop", KEEP_AWAKE_UNIT + ".service")
+def _quick_keep_awake() -> bool | None:
+    if not _user_systemd() or not (shutil.which("kde-inhibit") or shutil.which("systemd-inhibit")):
+        return None
+    return _keep_awake_active()
+
+
+def set_keep_awake(on: bool) -> bool:
+    # A second click before the menu has the new state sends the same again: already on (or off) is fine.
+    active = _keep_awake_active()
+    if not on:
+        return run_logged("keep awake", ["systemctl", "--user", "stop", KEEP_AWAKE_UNIT + ".service"]) \
+            if active else True
+    if active:
         return True
     if shutil.which("kde-inhibit"):
-        houd = ["kde-inhibit", "--power", "--screenSaver", "sleep", "infinity"]
+        hold = ["kde-inhibit", "--power", "--screenSaver", "sleep", "infinity"]
     else:
-        houd = ["systemd-inhibit", "--what=idle:sleep", "--who=BugOS", "--why=Keep awake", "--mode=block",
+        hold = ["systemd-inhibit", "--what=idle:sleep", "--who=BugOS", "--why=Keep awake", "--mode=block",
                 "sleep", "infinity"]
-    r = subprocess.run(["systemd-run", "--user", "--collect", "--quiet", f"--unit={KEEP_AWAKE_UNIT}",
-                        "--description=Keep awake (quick menu)", "--", *houd], capture_output=True, text=True,
-                       timeout=10, check=False)
-    if r.returncode != 0:
-        print(f"bugos-start-data: keep awake did not start: {r.stderr.strip()}", file=sys.stderr)
-    return r.returncode == 0
+    return run_logged("keep awake", ["systemd-run", "--user", "--collect", "--quiet", f"--unit={KEEP_AWAKE_UNIT}",
+                                     "--description=Keep awake (quick menu)", "--", *hold])
 
 
-def _snel_connections() -> dict:
+def _quick_connections() -> dict:
     """Hotspot and VPN, from one `nmcli connection show`. A hotspot is an active Wi-Fi connection in AP mode."""
-    uit: dict = {"hotspot": False, "vpn": []}
+    out: dict = {"hotspot": False, "vpn": []}
     if not shutil.which("nmcli"):
-        return uit
-    verbindingen = qt.parse_connections(draai("nmcli", "-t", "-f", "NAME,UUID,TYPE,ACTIVE", "connection", "show"))
-    uit["vpn"] = qt.vpn_connections(verbindingen)
-    for c in verbindingen:
+        return out
+    connections = qt.parse_connections(draai("nmcli", "-t", "-f", "NAME,UUID,TYPE,ACTIVE", "connection", "show"))
+    out["vpn"] = qt.vpn_connections(connections)
+    for c in connections:
         if c["active"] and c["type"] == "802-11-wireless" and \
                 draai("nmcli", "-g", "802-11-wireless.mode", "connection", "show", c["uuid"]).strip() == "ap":
-            uit["hotspot"] = True
-            regels = draai("nmcli", "-s", "-g", "802-11-wireless.ssid,802-11-wireless-security.psk", "connection",
-                           "show", c["uuid"]).splitlines() + ["", ""]
-            uit["hotspot_info"] = {"id": c["uuid"], "ssid": regels[0].strip(), "password": regels[1].strip()}
-    return uit
+            out["hotspot"] = True
+            lines = draai("nmcli", "-s", "-g", "802-11-wireless.ssid,802-11-wireless-security.psk", "connection",
+                          "show", c["uuid"]).splitlines() + ["", ""]
+            out["hotspot_info"] = {"id": c["uuid"], "ssid": lines[0].strip(), "password": lines[1].strip()}
+    return out
 
 
 KEYBOARD = ("--session", "--dest", "org.kde.keyboard", "--object-path", "/Layouts", "--method")
 
 
-def _snel_keyboard() -> dict | None:
+def _quick_keyboard() -> dict | None:
     """The keyboard layouts (KWin, org.kde.KeyboardLayouts); None with only one layout."""
     if not shutil.which("gdbus"):
         return None
-    lijst = qt.parse_layouts(draai("gdbus", "call", *KEYBOARD, "org.kde.KeyboardLayouts.getLayoutsList"))
-    if len(lijst) < 2:
+    layouts = qt.parse_layouts(draai("gdbus", "call", *KEYBOARD, "org.kde.KeyboardLayouts.getLayoutsList"))
+    if len(layouts) < 2:
         return None
-    nu = qt.parse_uint(draai("gdbus", "call", *KEYBOARD, "org.kde.KeyboardLayouts.getLayout"))
-    return {"current": nu if nu is not None and nu < len(lijst) else 0, "layouts": lijst}
+    current = qt.parse_uint(draai("gdbus", "call", *KEYBOARD, "org.kde.KeyboardLayouts.getLayout"))
+    return {"current": current if current is not None and current < len(layouts) else 0, "layouts": layouts}
 
 
-def _snel_project() -> dict | None:
+def _quick_project() -> dict | None:
     """Project (Win+P): how the screens are used now; None with one screen."""
     if not shutil.which("kscreen-doctor"):
         return None
-    schermen = qt.connected_outputs(draai("kscreen-doctor", "-j"))
-    stand = qt.project_mode(schermen)
-    return {"mode": stand, "screens": len(schermen)} if stand else None
+    screens = qt.connected_outputs(draai("kscreen-doctor", "-j"))
+    mode = qt.project_mode(screens)
+    return {"mode": mode, "screens": len(screens)} if mode else None
 
 
 def _magnifier_file() -> Path:
     return Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / f"bugos-magnifier-{os.getuid()}"
 
 
-def _snel_accessibility() -> dict | None:
+def _quick_accessibility() -> dict | None:
     """The switches of Settings > Easier to see that the Accessibility button offers (the same code: bugos_config)."""
     if not shutil.which("kreadconfig6"):
         return None   # not a KDE session: nothing to switch
@@ -1327,13 +1332,13 @@ def _snel_accessibility() -> dict | None:
     except ImportError:
         return None
     from concurrent.futures import ThreadPoolExecutor
-    lezen = {"large_text": bc.grote_tekst, "large_pointer": bc.grote_aanwijzer,
-             "sticky_keys": lambda: bc.toetshulp("plaktoetsen"),
-             "screen_reader": lambda: bc.toetshulp("schermlezer") if bc.kan_schermlezer() else None}
-    with ThreadPoolExecutor(max_workers=len(lezen)) as pool:   # each asks kreadconfig6: at the same time
-        bezig = {naam: pool.submit(doe) for naam, doe in lezen.items()}
-        uit = {naam: f.result() for naam, f in bezig.items()}
-    return {"magnifier": _magnifier_file().exists(), **uit}
+    readers = {"large_text": bc.grote_tekst, "large_pointer": bc.grote_aanwijzer,
+               "sticky_keys": lambda: bc.toetshulp("plaktoetsen"),
+               "screen_reader": lambda: bc.toetshulp("schermlezer") if bc.kan_schermlezer() else None}
+    with ThreadPoolExecutor(max_workers=len(readers)) as pool:   # each asks kreadconfig6: at the same time
+        running = {name: pool.submit(read) for name, read in readers.items()}
+        values = {name: f.result() for name, f in running.items()}
+    return {"magnifier": _magnifier_file().exists(), **values}
 
 
 def _snel_netwerk() -> dict:
@@ -1399,18 +1404,19 @@ def snel_bestand() -> Path:
     return config_map() / "bugos" / "snelmenu.json"
 
 
-def snel_vastgezet() -> list[str]:
+def pinned_tiles() -> list[str]:
     """The pinned buttons, in your order (an old file with only 'verborgen' is migrated on the fly)."""
     return qt.read_pinned(snel_bestand())
 
 
 def snel_verborgen() -> list[str]:
-    """De standaardtegels die je verborg; alleen bekende namen, in de vaste volgorde."""
-    return qt.hidden_defaults(snel_vastgezet())
+    """The standard buttons you unpinned: only known names, in the old fixed order."""
+    return qt.hidden_defaults(pinned_tiles())
 
 
 def snel_verbergen(waarde: str) -> None:
-    qt.write_pinned(snel_bestand(), qt.pinned_from_hidden(snel_vastgezet(), waarde))
+    """The old `--zet verborgen a,b`: read, change and save under one lock, so a burst of saves loses nothing."""
+    qt.update_pinned(snel_bestand(), lambda current: qt.pinned_from_hidden(current, waarde))
 
 
 def tray_status() -> dict:
@@ -1517,44 +1523,39 @@ def snel_zet(wat: str, waarde: str) -> None:
         qt.write_pinned(snel_bestand(), qt.clean(waarde.split(",")))
     elif wat == "output":
         if not (waarde.isdigit() and audio.set_default_output(int(waarde), draai)):
-            snel_fout(t("Dit geluidsapparaat is er niet meer.", "This sound device is no longer available."))
+            journal(f"sound output: {waarde!r} is not an output PipeWire knows")
+            report_error(t("Dit geluidsapparaat is er niet meer.", "This sound device is no longer available."))
     elif wat == "mic_mute":
         draai("wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "1" if aan else "0")
     elif wat == "airplane":
-        # Every radio at once (Wi-Fi, Bluetooth, mobile), like GNOME and Windows: the kernel's rfkill switch.
-        # NetworkManager and BlueZ follow it; turning it off gives back what was on before.
-        try:
-            ok = subprocess.run(["rfkill", "block" if aan else "unblock", "all"], capture_output=True, timeout=10,
-                                check=False).returncode == 0
-        except (OSError, subprocess.SubprocessError):
-            ok = False
-        if not ok:
-            snel_fout(t("Vliegtuigstand werkt niet op deze computer.", "Airplane mode isn't available on this PC."))
+        if not set_airplane(aan):
+            report_error(t("Vliegtuigstand werkt niet op deze computer.", "Airplane mode isn't available on this PC."))
     elif wat in ("power_mode", "energy_saver"):
-        profiel = waarde if wat == "power_mode" else ("power-saver" if aan else "balanced")
-        if not zet_power_mode(profiel):
-            snel_fout(t("De energiestand kon niet worden gewijzigd.", "Couldn't change the power mode."))
+        profile = waarde if wat == "power_mode" else ("power-saver" if aan else "balanced")
+        if not set_power_mode(profile):
+            report_error(t("De energiestand kon niet worden gewijzigd.", "Couldn't change the power mode."))
     elif wat == "keep_awake":
-        if not zet_keep_awake(aan):
-            snel_fout(t("Wakker houden lukte niet.", "Couldn't keep this PC awake."))
+        if not set_keep_awake(aan):
+            report_error(t("Wakker houden lukte niet.", "Couldn't keep this PC awake."))
     elif wat == "snip":
         # A second later: the quick menu closes first, so it is not in the picture.
         los_starten("bugos-knip", "--over", "1")
     elif wat == "hotspot":
-        zet_hotspot(aan)
+        set_hotspot(aan)
     elif wat == "keyboard":
         if waarde.isdigit():
             draai("gdbus", "call", *KEYBOARD, "org.kde.KeyboardLayouts.setLayout", waarde)
     elif wat == "project":
-        schermen = qt.connected_outputs(draai("kscreen-doctor", "-j"))
-        args = qt.project_args(schermen, waarde)
-        if not args or subprocess.run(["kscreen-doctor", *args], capture_output=True, timeout=15,
-                                      check=False).returncode != 0:
-            snel_fout(t("De schermen konden niet worden omgezet.", "Couldn't change how the screens are used."))
+        screens = qt.connected_outputs(draai("kscreen-doctor", "-j"))
+        args = qt.project_args(screens, waarde)
+        if not args:
+            journal(f"Project: no change for {waarde!r} with {len(screens)} connected screen(s)")
+        if not args or not run_logged("Project", ["kscreen-doctor", *args], timeout=15):
+            report_error(t("De schermen konden niet worden omgezet.", "Couldn't change how the screens are used."))
     elif wat == "accessibility":
-        zet_accessibility(waarde)
+        set_accessibility(waarde)
     elif wat == "vpn":
-        zet_vpn(waarde)
+        set_vpn(waarde)
     elif wat == "media":
         media_zet(waarde)
     elif wat == "niet_storen":
@@ -1566,72 +1567,165 @@ def snel_zet(wat: str, waarde: str) -> None:
                   "--delete")
 
 
-# What went wrong in the last --zet, as one short line for the quick menu (status "fout").
-SNEL_FOUTEN: list[str] = []
+# What went wrong in the last --zet, as one short line for the quick menu (status "error"). The details go to the
+# journal (journal(), run_logged()).
+QUICK_ERRORS: list[str] = []
 
 
-def snel_fout(tekst: str) -> None:
-    SNEL_FOUTEN.append(tekst)
+def report_error(text: str) -> None:
+    QUICK_ERRORS.append(text)
 
 
-def zet_hotspot(aan: bool) -> None:
-    """Mobile hotspot through NetworkManager (`nmcli device wifi hotspot`: a WPA2 network with its own password)."""
-    if not aan:
+def journal(message: str) -> None:
+    """A diagnostic line for the journal (journalctl -t bugos-quickmenu), not for the screen. The shell and Plasma
+    only read what this program prints on stdout, so stderr would be lost."""
+    try:
+        if subprocess.run(["systemd-cat", "-t", "bugos-quickmenu", "-p", "warning"], input=message + "\n",
+                          text=True, capture_output=True, timeout=5, check=False).returncode == 0:
+            return
+    except (OSError, subprocess.SubprocessError):
+        pass
+    print(f"bugos-quickmenu: {message}", file=sys.stderr)
+
+
+def run_logged(what: str, cmd: list[str], timeout: int = 10) -> bool:
+    """Run one command of a quick menu action. When it fails, its exit code and error output go to the journal."""
+    env = dict(os.environ, LC_ALL="C.UTF-8")   # English error text in the journal
+    env.pop("LANGUAGE", None)
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False, env=env)
+    except (OSError, subprocess.SubprocessError) as e:
+        journal(f"{what}: {' '.join(cmd)}: {e}")
+        return False
+    if r.returncode != 0:
+        detail = (r.stderr.strip() or r.stdout.strip()).replace("\n", " | ")
+        journal(f"{what}: {' '.join(cmd)} exited with {r.returncode}: {detail}")
+    return r.returncode == 0
+
+
+# ------------------------------------------------------------------ airplane mode ----
+
+def _rfkill_dir() -> Path:
+    return Path(os.environ.get("BUGOS_SYS", "/sys")) / "class" / "rfkill"
+
+
+def _airplane_file() -> Path:
+    return Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / f"bugos-airplane-{os.getuid()}.json"
+
+
+def set_airplane(on: bool) -> bool:
+    """Every radio at once (Wi-Fi, Bluetooth, mobile), like Windows 11: the kernel's rfkill switch, which
+    NetworkManager and BlueZ follow. Turning it off gives back only the kinds of radio that were on before (kept in
+    $XDG_RUNTIME_DIR). Bluetooth that was switched off in BlueZ stays off: BlueZ would power it on by itself when its
+    switch comes back (AutoEnable)."""
+    state = _airplane_file()
+    if on:
+        found = qt.radios(_rfkill_dir())
+        kinds = qt.radio_types_on(found)
+        if "bluetooth" in kinds and not _bluez_powered():
+            kinds.remove("bluetooth")
+        try:
+            # Already on (every radio off): keep what was saved when it came on.
+            if not (state.exists() and qt.airplane_state(_rfkill_dir())):
+                state.write_text(json.dumps(kinds))
+        except OSError:
+            pass
+        return run_logged("airplane mode", ["rfkill", "block", "all"])
+    try:
+        saved = json.loads(state.read_text())
+    except (OSError, ValueError):
+        saved = None
+    kinds = qt.radio_types_to_restore(saved)
+    state.unlink(missing_ok=True)
+    return all([run_logged("airplane mode", ["rfkill", "unblock", kind]) for kind in kinds or ["all"]])
+
+
+def _bluez_powered() -> bool:
+    """Is the Bluetooth adapter powered on in BlueZ? Asked only when there is one (bluetoothctl waits otherwise)."""
+    bt = Path(os.environ.get("BUGOS_SYS", "/sys")) / "class" / "bluetooth"
+    try:
+        present = bt.is_dir() and any(bt.iterdir())
+    except OSError:
+        present = False
+    if not present or not shutil.which("bluetoothctl"):
+        return True   # no BlueZ to ask: its switch alone says it was on
+    return "Powered: yes" in draai("bluetoothctl", "show")
+
+
+# ------------------------------------------------------------------ hotspot and VPN ----
+
+def _default_route_device() -> str | None:
+    """The device that carries the internet (the default route), from `ip -j route show default`."""
+    try:
+        routes = json.loads(draai("ip", "-j", "route", "show", "default") or "[]")
+    except ValueError:
+        return None
+    routes = [r for r in routes if isinstance(r, dict) and r.get("dev")] if isinstance(routes, list) else []
+    routes.sort(key=lambda r: r.get("metric", 0) if isinstance(r.get("metric", 0), int) else 0)
+    return routes[0]["dev"] if routes else None
+
+
+def set_hotspot(on: bool) -> None:
+    """Mobile hotspot through NetworkManager (`nmcli device wifi hotspot`: a WPA2 network with its own password).
+    A Wi-Fi adapter does one thing at a time, so the hotspot needs an adapter that is free and another connection
+    (a cable, a second Wi-Fi adapter) to share; otherwise it would drop the PC's own Wi-Fi."""
+    if not on:
         for c in qt.parse_connections(draai("nmcli", "-t", "-f", "NAME,UUID,TYPE,ACTIVE", "connection", "show")):
             if c["active"] and c["type"] == "802-11-wireless" and \
                     draai("nmcli", "-g", "802-11-wireless.mode", "connection", "show", c["uuid"]).strip() == "ap":
-                draai("nmcli", "connection", "down", c["uuid"])
+                run_logged("hotspot", ["nmcli", "connection", "down", c["uuid"]], timeout=30)
         return
-    try:
-        r = subprocess.run(["nmcli", "device", "wifi", "hotspot"], capture_output=True, text=True, timeout=30,
-                           check=False, env=dict(os.environ, LC_ALL="C.UTF-8"))
-        ok, reden = r.returncode == 0, r.stderr.strip()
-    except (OSError, subprocess.SubprocessError) as e:
-        ok, reden = False, str(e)
-    if not ok:
-        print(f"bugos-start-data: hotspot did not start: {reden}", file=sys.stderr)
-        snel_fout(t("Hotspot aanzetten lukte niet met deze wifi-kaart.", "Couldn't turn on the hotspot with this Wi-Fi adapter."))
+    if draai("nmcli", "-t", "-f", "WIFI", "radio").strip() != "enabled":
+        report_error(t("Zet eerst wifi aan.", "Turn on Wi-Fi first."))
+        return
+    uplink = _default_route_device()
+    devices = qt.parse_devices(draai("nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device"))
+    free = [d["device"] for d in devices if d["type"] == "wifi" and d["device"] != uplink
+            and not d["state"].startswith("connected")]
+    if uplink is None:
+        journal("hotspot: no default route, nothing to share")
+        report_error(t("Er is geen internetverbinding om te delen.", "There's no internet connection to share."))
+    elif not free:
+        journal(f"hotspot: no free Wi-Fi adapter (internet over {uplink})")
+        report_error(t("Verbind met een kabel om internet te delen.", "Connect to the internet with a cable to share it."))
+    elif not run_logged("hotspot", ["nmcli", "device", "wifi", "hotspot", "ifname", free[0]], timeout=30):
+        report_error(t("Hotspot aanzetten lukte niet met deze wifi-kaart.",
+                       "Couldn't turn on the hotspot with this Wi-Fi adapter."))
 
 
-def zet_vpn(uuid: str) -> None:
+def set_vpn(uuid: str) -> None:
     """Connect or disconnect one VPN that NetworkManager knows (only a UUID from its own list)."""
     vpn = next((v for v in qt.vpn_connections(qt.parse_connections(
         draai("nmcli", "-t", "-f", "NAME,UUID,TYPE,ACTIVE", "connection", "show"))) if v["id"] == uuid), None)
     if vpn is None:
         return
-    try:
-        r = subprocess.run(["nmcli", "connection", "down" if vpn["active"] else "up", uuid], capture_output=True,
-                           text=True, timeout=60, check=False, env=dict(os.environ, LC_ALL="C.UTF-8"))
-        ok, reden = r.returncode == 0, r.stderr.strip()
-    except (OSError, subprocess.SubprocessError) as e:
-        ok, reden = False, str(e)
-    if not ok:
-        print(f"bugos-start-data: VPN {vpn['name']}: {reden}", file=sys.stderr)
-        snel_fout(t("Verbinden met {naam} lukte niet.", "Couldn't connect to {naam}.").format(naam=vpn["name"]))
+    if not run_logged(f"VPN {vpn['name']}", ["nmcli", "connection", "down" if vpn["active"] else "up", uuid],
+                      timeout=60):
+        report_error(t("Verbinden met {name} lukte niet.", "Couldn't connect to {name}.").format(name=vpn["name"]))
 
 
-def zet_accessibility(waarde: str) -> None:
+def set_accessibility(value: str) -> None:
     """'<switch>:aan|uit' for the switches of the Accessibility button (the same code as Settings > Easier to see)."""
-    naam, _, stand = waarde.partition(":")
-    if naam not in qt.ACCESSIBILITY:
+    name, _, state = value.partition(":")
+    if name not in qt.ACCESSIBILITY:
         return
-    aan = stand == "aan"
+    on = state == "aan"
     import bugos_config as bc  # noqa: PLC0415
-    if naam == "magnifier":
+    if name == "magnifier":
         # KWin's zoom has no state to read back: what we did is kept until you log out (like KWin's zoom itself).
-        bc.vergrootglas(1 if aan else 0)
+        bc.vergrootglas(1 if on else 0)
         try:
-            _magnifier_file().touch() if aan else _magnifier_file().unlink(missing_ok=True)
+            _magnifier_file().touch() if on else _magnifier_file().unlink(missing_ok=True)
         except OSError:
             pass
-    elif naam == "large_text":
-        bc.zet_grote_tekst(aan)
-    elif naam == "large_pointer":
-        bc.zet_grote_aanwijzer(aan)
-    elif naam == "sticky_keys":
-        bc.zet_toetshulp("plaktoetsen", aan)
-    elif naam == "screen_reader":
-        bc.zet_toetshulp("schermlezer", aan)
+    elif name == "large_text":
+        bc.zet_grote_tekst(on)
+    elif name == "large_pointer":
+        bc.zet_grote_aanwijzer(on)
+    elif name == "sticky_keys":
+        bc.zet_toetshulp("plaktoetsen", on)
+    elif name == "screen_reader":
+        bc.zet_toetshulp("schermlezer", on)
 
 
 # ------------------------------------------------------------------ main ----
@@ -1713,8 +1807,8 @@ def main(args: list[str]) -> int:
         if args[1] in ("donker", "spel"):
             # bugos-theme of bugos-game-mode loopt nog: toon wat je net koos (U128, U260).
             s[args[1]] = args[2] in ("aan", "true", "1", "on")
-        if SNEL_FOUTEN:
-            s["fout"] = SNEL_FOUTEN[-1]
+        if QUICK_ERRORS:
+            s["error"] = QUICK_ERRORS[-1]
         print(json.dumps(s))
         return 0
     # Het menu van de rechtermuisknop op een app (StartMenu.qml, appMenu).

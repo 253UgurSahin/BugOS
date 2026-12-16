@@ -754,7 +754,7 @@ Houder {
         height: Math.round(snelMenu.implicitHeight)
         visible: root.open === "snel"
         // Closed: the next time it opens on the buttons again (not in edit mode or in a list).
-        onVisibleChanged: visible ? requestActivate() : snelMenu.sluit()
+        onVisibleChanged: visible ? requestActivate() : snelMenu.reset()
 
         QM.QuickMenu {
             id: snelMenu
@@ -772,7 +772,7 @@ Houder {
             }
         }
         // Escape in a list (sound output, Add) or in edit mode goes back one step first, like Windows 11.
-        Shortcut { sequence: "Escape"; onActivated: if (!snelMenu.terug()) root.sluitAlles() }
+        Shortcut { sequence: "Escape"; onActivated: if (!snelMenu.back()) root.sluitAlles() }
     }
 
     // ------------------------------------------------------------------------------------- kalender

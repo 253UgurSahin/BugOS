@@ -12,8 +12,11 @@ keeps your choice. A file with only "verborgen" (from before this change) become
 
 from __future__ import annotations
 
+import fcntl
 import json
+import os
 import re
+import tempfile
 from pathlib import Path
 
 # The standard buttons, in the order the menu shows them (Wi-Fi and Bluetooth are the two large tiles).
@@ -61,15 +64,58 @@ def hidden_defaults(pinned: list[str]) -> list[str]:
 
 
 def write_pinned(path: Path, pinned: list[str]) -> bool:
+    """Save the pinned buttons. Edit mode sends a burst of saves (each Ctrl+arrow step or drop is its own
+    bugos-start-data process), so each writes its own temporary file and replaces the file in one step, under a lock:
+    the file is always whole, and the last save wins."""
     pinned = clean(pinned)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"tiles": pinned, "verborgen": hidden_defaults(pinned)}) + "\n", encoding="utf-8")
-        tmp.replace(path)
+        with _locked(path):
+            _replace(path, json.dumps({"tiles": pinned, "verborgen": hidden_defaults(pinned)}) + "\n")
         return True
     except OSError:
         return False
+
+
+def update_pinned(path: Path, change) -> bool:
+    """Read, change and save the pinned buttons under the same lock (the old `--zet verborgen`)."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with _locked(path):
+            pinned = clean(change(read_pinned(path)))
+            _replace(path, json.dumps({"tiles": pinned, "verborgen": hidden_defaults(pinned)}) + "\n")
+        return True
+    except OSError:
+        return False
+
+
+class _locked:
+    """An exclusive lock next to the file (.<name>.lock), for one read-and-write at a time."""
+
+    def __init__(self, path: Path):
+        self.lock = path.parent / f".{path.name}.lock"
+
+    def __enter__(self):
+        self.fd = os.open(self.lock, os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(self.fd, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *_exc):
+        os.close(self.fd)   # closing releases the lock
+
+
+def _replace(path: Path, text: str) -> None:
+    """Write to a temporary file of our own in the same folder, flush it to disk, then rename it over the file."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def pinned_from_hidden(current: list[str], hidden_csv: str) -> list[str]:
@@ -80,34 +126,76 @@ def pinned_from_hidden(current: list[str], hidden_csv: str) -> list[str]:
 
 # ------------------------------------------------------------------ airplane mode ----
 
-def airplane_state(rfkill_dir: Path) -> bool | None:
-    """On when every radio (Wi-Fi, Bluetooth, mobile) is switched off; None without any radio (rfkill)."""
-    radios = []
+RADIO_TYPES = ("wlan", "bluetooth", "wwan", "uwb", "nfc")
+
+
+def radios(rfkill_dir: Path) -> list[dict]:
+    """The radios the kernel's rfkill knows (/sys/class/rfkill): type, name, and whether they are switched off in
+    software (soft) or by a hardware switch (hard)."""
+    out = []
     try:
         entries = sorted(rfkill_dir.iterdir())
     except OSError:
-        return None
+        return out
     for r in entries:
         try:
             kind = (r / "type").read_text().strip()
             soft = (r / "soft").read_text().strip() == "1"
             hard = (r / "hard").read_text().strip() == "1" if (r / "hard").exists() else False
+            name = (r / "name").read_text().strip() if (r / "name").exists() else r.name
         except OSError:
             continue
-        if kind in ("wlan", "bluetooth", "wwan", "uwb", "nfc"):
-            radios.append(soft or hard)
-    return all(radios) if radios else None
+        if kind in RADIO_TYPES:
+            out.append({"type": kind, "name": name, "soft": soft, "hard": hard})
+    return out
+
+
+def airplane_state(rfkill_dir: Path) -> bool | None:
+    """On when every radio (Wi-Fi, Bluetooth, mobile) is switched off; None without any radio (rfkill)."""
+    found = radios(rfkill_dir)
+    return all(r["soft"] or r["hard"] for r in found) if found else None
+
+
+def radio_types_on(found: list[dict]) -> list[str]:
+    """The kinds of radio that are on now (switched on in software and by hardware), to give back after airplane
+    mode."""
+    return [k for k in RADIO_TYPES if any(r["type"] == k and not r["soft"] and not r["hard"] for r in found)]
+
+
+def radio_types_to_restore(saved) -> list[str] | None:
+    """What to switch on again when airplane mode goes off: the kinds that were on before it (saved), or None when
+    nothing was saved (airplane mode came on elsewhere) or nothing was on: then every radio, like Windows."""
+    if not isinstance(saved, list):
+        return None
+    kinds = [k for k in RADIO_TYPES if k in saved]
+    return kinds or None
 
 
 # ------------------------------------------------------------------ keyboard layout ----
 
-_LAYOUT = re.compile(r"\('((?:[^'\\]|\\.)*)', '((?:[^'\\]|\\.)*)', '((?:[^'\\]|\\.)*)'\)")
+# One string of GVariant text: GLib prints it in single quotes, or in double quotes when it contains a single quote
+# ("Tamil (TamilNet '99)", "N'Ko (AZERTY)").
+_STR = r"'((?:[^'\\]|\\.)*)'" + "|" + r'"((?:[^"\\]|\\.)*)"'
+_LAYOUT = re.compile(rf"\(\s*(?:{_STR})\s*,\s*(?:{_STR})\s*,\s*(?:{_STR})\s*\)")
+
+
+def _unescape(single: str | None, double: str | None) -> str:
+    return re.sub(r"\\(.)", r"\1", single if single is not None else double or "")
 
 
 def parse_layouts(gdbus_out: str) -> list[dict]:
-    """org.kde.KeyboardLayouts.getLayoutsList: "([('us', '', 'English (US)'), ('nl', '', 'Dutch')],)"."""
-    return [{"short": m.group(1), "variant": m.group(2), "name": m.group(3) or m.group(1).upper()}
-            for m in _LAYOUT.finditer(gdbus_out or "")]
+    """org.kde.KeyboardLayouts.getLayoutsList, as gdbus prints it:
+    "([('us', '', 'English (US)'), ('gn', '', "N'Ko (AZERTY)"), ('nl', '', 'Dutch')],)".
+
+    Each entry is KWin's (shortName, displayName, longName). "index" is its place in KWin's list (what setLayout
+    takes); "label" is what the button shows: the display name you gave it, or the short code (US, NL), like the
+    taskbar next to the clock. "name" is the full name for the list."""
+    out = []
+    for i, m in enumerate(_LAYOUT.finditer(gdbus_out or "")):
+        short, display, name = (_unescape(m.group(k), m.group(k + 1)) for k in (1, 3, 5))
+        out.append({"index": i, "short": short, "display": display, "name": name or short.upper(),
+                    "label": display or short.upper()})
+    return out
 
 
 def parse_uint(gdbus_out: str) -> int | None:
@@ -144,8 +232,10 @@ def connected_outputs(kscreen_json: str) -> list[dict]:
         screens.append({"id": o.get("id"), "name": str(o["name"]), "enabled": bool(o.get("enabled")),
                         "x": int(pos.get("x", 0) or 0), "y": int(pos.get("y", 0) or 0), "width": width,
                         "priority": int(o.get("priority") or 99), "mirror": o.get("replicationSource") or 0})
-    # The main screen first (priority 1), like Settings > Display.
-    return sorted(screens, key=lambda s: s["priority"])
+    # The main screen first (priority 1), like Settings > Display. libkscreen numbers only the enabled screens again
+    # when a change is applied, so after "Second screen only" the PC screen (disabled) keeps priority 1 and the
+    # second screen gets priority 1 too: on a tie the disabled one is the PC screen.
+    return sorted(screens, key=lambda s: (s["priority"], s["enabled"]))
 
 
 def project_mode(screens: list[dict]) -> str | None:
@@ -190,6 +280,16 @@ def project_args(screens: list[dict], mode: str) -> list[str]:
 
 
 # ------------------------------------------------------------------ NetworkManager ----
+
+def parse_devices(nmcli_out: str) -> list[dict]:
+    """`nmcli -t -f DEVICE,TYPE,STATE device` -> [{device, type, state}]."""
+    out = []
+    for line in (nmcli_out or "").splitlines():
+        parts = re.split(r"(?<!\\):", line.strip())
+        if len(parts) >= 3 and parts[0]:
+            out.append({"device": parts[0].replace("\\:", ":"), "type": parts[1], "state": parts[2]})
+    return out
+
 
 def parse_connections(nmcli_out: str) -> list[dict]:
     """`nmcli -t -f NAME,UUID,TYPE,ACTIVE connection show` (escaped ':' in names) -> list of dicts."""

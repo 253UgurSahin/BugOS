@@ -652,11 +652,11 @@ for stijl in ("Basic", "Fusion"):
     klik(_av, _a.findChild(QQuickItem, "aanpassen"))
     wacht(50)
     klopt(_a.property("bewerken") is True and not _a.findChild(QQuickItem, "tegel-spel").isVisible()
-          and _a.findChild(QQuickItem, "losmaken-wifi").isVisible() and _a.findChild(QQuickItem, "toevoegen").isVisible()
+          and _a.findChild(QQuickItem, "unpin-wifi").isVisible() and _a.findChild(QQuickItem, "addButton").isVisible()
           and not _a.findChild(QQuickItem, "volume").isVisible(),
           f"[{stijl}] edit mode: unpin badges and Add; a hidden button waits under Add; no sliders")
     klik(_av, _a.findChild(QQuickItem, "knop-wifi"))
-    klik(_av, _a.findChild(QQuickItem, "losmaken-wifi"))
+    klik(_av, _a.findChild(QQuickItem, "unpin-wifi"))
     klopt(_zet2 == [("tiles", "bluetooth,niet_storen,donker,nachtlicht")],
           f"[{stijl}] edit mode: a click on a button switches nothing; its badge unpins it ({_zet2})")
     klik(_av, _a.findChild(QQuickItem, "aanpassen"))   # Klaar
