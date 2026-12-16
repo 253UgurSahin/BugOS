@@ -83,6 +83,8 @@ ZELFDE_MAG = {
     "• ",
     # Settings > Graphics card: the sample card's name and its driver line (the driver's own name and the memory).
     "AMD Radeon RX 9070 XT", "amdgpu · ",
+    # Settings > Console mode: a display's connector and mode ('DP-1 · 5120 × 2160, 165 Hz'), the same in every language.
+    " × ",
     # Settings > Bluetooth > Other devices: the sample devices' model names, as UPower reports them (bugos_gear).
     "Arctis Nova 7", "DualSense Wireless Controller",
     # Settings > Printers and scanning > Scanners and Default apps > Presentations: the sample scanners' and apps' names.

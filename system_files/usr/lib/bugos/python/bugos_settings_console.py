@@ -1,0 +1,309 @@
+"""BugOS Settings: Apps and gaming > Console mode (ConsoleModePage, key 'console-mode'), and the confirm dialog that
+the page and the Start menu entry (bugos-console-mode.desktop: 'bugos-settings --console-switch') share.
+
+Its own sub-page rather than a card on Gaming and coding: it has five rows, a Details list and states of its own (no
+Steam, another login screen), and the Gaming page is long already. That is where Windows 11 puts a feature of this
+size too (Settings > Gaming > Game Bar, Captures, Game Mode are sub-pages); Gaming and coding links to it.
+
+The state and the environment file are in bugos_console (no Qt). Switching, and starting the PC in Console mode, go
+only through /usr/libexec/bugos-console; what it does and why goes to the journal (journalctl -t bugos-console).
+"""
+
+from __future__ import annotations
+
+import sys
+
+import bugos_config as bi
+import bugos_console as bc
+from bugos_settings_onderdelen import Blad, Keuzes, op_achtergrond, schuifje
+from bugos_ui import LIJN, Chip, Knop, Rij, lijn_icoon, start, t, zet_label_icoon
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QWidget
+
+# A screen with a controller in front of it (the page; Gaming and coding links here with the same icon).
+CONSOLE_ICON = "console"
+LIJN.setdefault(CONSOLE_ICON, '<rect x="2.5" y="3.5" width="19" height="12" rx="2"/><path d="M9 19.5h6M12 15.5v4"/>'
+                              '<path d="M8.5 7.5h7a2 2 0 0 1 0 4h-7a2 2 0 0 1 0-4z"/>')
+
+
+def reason_text(reason: str) -> str:
+    """The one line that replaces the page when Console mode cannot be used here."""
+    return {
+        bc.NO_STEAM: t("Installeer Steam om Consolemodus te gebruiken", "Install Steam to use Console mode"),
+        bc.LOGIN_SCREEN: t("Niet beschikbaar met dit inlogscherm", "Not available with this login screen"),
+        bc.NO_BACKEND: t("Consolemodus is niet beschikbaar in deze versie van BugOS.",
+                         "Console mode isn't available in this version of BugOS."),
+    }.get(reason, t("Consolemodus is niet beschikbaar op deze pc.", "Console mode isn't available on this PC."))
+
+
+def beta_chip() -> Chip:
+    return Chip(t("Bèta", "Beta"), "accent")
+
+
+# ------------------------------------------------------------------------------------------ the dialogs ---
+
+def switch_dialog(parent):
+    """'Switch to Console mode?' with Switch and Cancel. Enter is Cancel: switching closes your apps."""
+    import bugos_shell
+    return bugos_shell.VraagDialoog(parent, t("Overschakelen naar Consolemodus?", "Switch to Console mode?"),
+                                    t("Open apps worden gesloten. Andere schermen gaan uit.",
+                                      "Open apps will close. Other displays turn off."),
+                                    t("Overschakelen", "Switch"), enter_is_nee=True)
+
+
+def confirm_switch(parent) -> bool:
+    return switch_dialog(parent).exec() == QDialog.DialogCode.Accepted
+
+
+def autostart_dialog(parent):
+    """Asked before 'Start in Console mode' goes on for an account that still signs in with a password."""
+    import bugos_shell
+    return bugos_shell.VraagDialoog(parent, t("Starten in Consolemodus?", "Start in Console mode?"),
+                                    t("Deze pc logt dan zonder wachtwoord in, in Consolemodus.",
+                                      "This PC will sign in to Console mode without a password."),
+                                    t("Aanzetten", "Turn on"), enter_is_nee=True)
+
+
+def notice_dialog(parent, title: str, text: str, action: str = ""):
+    """One line with OK, or with an action button (Store) next to Cancel."""
+    import bugos_shell
+    d = bugos_shell.VraagDialoog(parent, title, text, action or t("OK", "OK"))
+    d.nee.setVisible(bool(action))
+    return d
+
+
+# --------------------------------------------------------------------------------------------- the page ---
+
+class ConsoleModePage(Blad):
+    sleutel, icoon = "console-mode", CONSOLE_ICON
+    titel_nl, titel_en = "Consolemodus", "Console mode"
+    zoekwoorden = ("console mode console consolemodus gamescope steam gamepadui big picture tv television controller "
+                   "gamepad couch htpc living room game mode session sessie bank woonkamer televisie start in console "
+                   "steamos bazzite")
+
+    def bouw(self) -> None:
+        self.state: bc.State | None = None
+        self.busy = False
+
+        # When Console mode cannot be used here: one honest line instead of the rows.
+        self.status_card = self.kaart()
+        self.store_button = Knop(t("Winkel", "Store"), "gewoon")
+        self.store_button.clicked.connect(lambda _c=False: None if bi.VOORBEELD else start("bugos-store",
+                                                                                            bc.STORE_STEAM))
+        self.status_row = Rij("info", "", "", self.store_button)
+        self.status_row.titel.setWordWrap(True)
+        self.status_card.voeg(self.status_row)
+        self.status_card.hide()
+
+        self.card = self.kaart()
+        right = QWidget()
+        lay = QHBoxLayout(right)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
+        lay.addWidget(beta_chip())
+        self.switch_button = Knop(t("Nu overschakelen", "Switch now"), "hoofd")
+        self.switch_button.clicked.connect(self.ask_switch)
+        lay.addWidget(self.switch_button)
+        self.console_row = Rij(CONSOLE_ICON, t("Consolemodus", "Console mode"),
+                               t("Steam op het hele scherm, voor controllers en tv's",
+                                 "Steam full screen, for controllers and TVs"), right)
+        self.card.voeg(self.console_row)
+        self.nvidia_row = Rij("uitroep", t("Kan haperen op Nvidia", "May stutter on Nvidia"))
+        self.card.voeg(self.nvidia_row)
+        self.nvidia_row.hide()
+
+        self.display_holder = QWidget()
+        QHBoxLayout(self.display_holder).setContentsMargins(0, 0, 0, 0)
+        self.display_choices: Keuzes | None = None
+        self.display_row = Rij("schermen", t("Scherm", "Display"), "", self.display_holder)
+        self.card.voeg(self.display_row)
+
+        hdr_right = QWidget()
+        lay = QHBoxLayout(hdr_right)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
+        lay.addWidget(beta_chip())
+        self.hdr_switch = schuifje(False, self.set_hdr)
+        self.hdr_switch.setAccessibleName("HDR")
+        lay.addWidget(self.hdr_switch)
+        self.hdr_row = Rij("zon", "HDR", t("Games en Steam in HDR", "Games and Steam in HDR"), hdr_right)
+        self.card.voeg(self.hdr_row)
+
+        self.autostart_switch = schuifje(False, self.set_autostart)
+        self.autostart_row = Rij("aan", t("Starten in Consolemodus", "Start in Console mode"),
+                                 t("Voor een pc die op een tv is aangesloten", "For a PC connected to a TV"),
+                                 self.autostart_switch)
+        self.card.voeg(self.autostart_row)
+
+        # Details: what does not work, one line each (an expander, like Advanced on Captures).
+        self.details_row = Rij("info", t("Details", "Details"), self.details_summary(), klikbaar=True, pijl=True)
+        self.details_row.setProperty("uitklapbaar", True)
+        self.details_row.setProperty("uitgeklapt", False)
+        self.details_row.geklikt.connect(self.toggle_details)
+        self.card.voeg(self.details_row)
+        self.limit_rows = []
+        for icon, nl, en in (
+                ("schermen", "Maar één scherm", "One display only"),
+                ("zijbalk", "Geen BugOS-taakbalk, meldingen of bureaublad-apps",
+                 "No BugOS taskbar, notifications or desktop apps"),
+                ("spel", "Alleen games uit je Steam-bibliotheek", "Only games in your Steam library"),
+                ("terug", "Terug met Steam > Aan/uit > Switch to Desktop",
+                 "Return with Steam > Power > Switch to Desktop")):
+            row = Rij(icon, t(nl, en), hoogte=44)
+            row.titel.setWordWrap(True)
+            row.hide()
+            self.card.voeg(row)
+            self.limit_rows.append(row)
+
+        self.controls = [self.switch_button, self.hdr_switch, self.autostart_switch, self.display_holder]
+        for w in self.controls:
+            w.setEnabled(bi.VOORBEELD)   # until the state is read
+
+    @staticmethod
+    def details_summary() -> str:
+        return t("Wat niet werkt", "What doesn't work")
+
+    def toggle_details(self) -> None:
+        open_ = not self.limit_rows[0].isVisibleTo(self)
+        for row in self.limit_rows:
+            row.setVisible(open_)
+        self.details_row.setProperty("uitgeklapt", open_)
+        self.details_row.zet_uitleg("" if open_ else self.details_summary())
+        if self.details_row.pijl is not None:
+            zet_label_icoon(self.details_row.pijl, lijn_icoon("onder" if open_ else "rechts", "tekst3", 16,
+                                                              gekozen=None), 16)
+
+    # ---------------------------------------------------------------------------------------------- reading ---
+
+    def ververs(self) -> None:
+        op_achtergrond(self, bc.read_state, self.show_state)
+
+    def show_state(self, state) -> None:
+        if state is None:
+            state = bc.State(reason=bc.UNSUPPORTED)
+        self.state = state
+        self.status_card.setVisible(not state.available)
+        self.card.setVisible(state.available)
+        if not state.available:
+            self.status_row.titel.setText(reason_text(state.reason))
+            self.store_button.setVisible(state.reason == bc.NO_STEAM)
+            return
+        self.nvidia_row.setVisible(state.nvidia)
+        self.show_displays(state)
+        display = state.display
+        self.hdr_row.setVisible(bool(display and display.hdr_capable) or state.hdr_on)
+        self.hdr_switch.zet_stil(state.hdr_on)
+        self.autostart_switch.zet_stil(state.autostart)
+        self.set_busy(False)
+
+    def show_displays(self, state: bc.State) -> None:
+        lay = self.display_holder.layout()
+        if self.display_choices is not None:
+            lay.removeWidget(self.display_choices)
+            self.display_choices.deleteLater()
+            self.display_choices = None
+        d = state.display
+        self.display_row.setVisible(d is not None)
+        if d is None:
+            return
+        if len(state.displays) > 1:
+            self.display_choices = Keuzes([(x.name, x.name) for x in state.displays])
+            self.display_choices.zet(d.name)
+            self.display_choices.gekozen.connect(self.set_display)
+            lay.addWidget(self.display_choices)
+        # The connector names are on the choices when there are several; with one display it is in the line.
+        if self.display_choices is not None:
+            self.display_row.zet_uitleg(d.mode_text)
+        else:
+            self.display_row.zet_uitleg(f"{d.name} · {d.mode_text}" if d.mode_text else d.name)
+
+    def set_busy(self, busy: bool) -> None:
+        self.busy = busy
+        for w in self.controls:
+            w.setEnabled(not busy)
+
+    # --------------------------------------------------------------------------------------------- changing ---
+
+    def save(self, display_name: str | None = None, hdr_on: bool | None = None) -> None:
+        self.set_busy(True)
+        op_achtergrond(self, lambda: bc.prepare(display_name, hdr_on), self.after_save)
+
+    def after_save(self, ok) -> None:
+        if not ok:
+            self.melding.toon(t("Kan de instelling niet opslaan.", "Couldn't save the setting."), "fout")
+        op_achtergrond(self, bc.read_state, self.show_state)
+
+    def set_display(self, name: str) -> None:
+        self.save(display_name=name)
+
+    def set_hdr(self, on: bool) -> None:
+        self.save(hdr_on=on)
+
+    def set_autostart(self, on: bool) -> None:
+        state = self.state
+        if on and not bi.VOORBEELD and not (state and state.passwordless) \
+                and autostart_dialog(self.window()).exec() != QDialog.DialogCode.Accepted:
+            self.autostart_switch.zet_stil(False)
+            return
+        self.set_busy(True)
+        op_achtergrond(self, lambda: bc.set_autostart(on), lambda ok: self.after_autostart(on, ok))
+
+    def after_autostart(self, on: bool, ok) -> None:
+        if not ok:
+            self.autostart_switch.zet_stil(not on)
+            self.melding.toon(t("Kan de instelling niet opslaan.", "Couldn't save the setting."), "fout")
+        op_achtergrond(self, bc.read_state, self.show_state)
+
+    def ask_switch(self) -> None:
+        if self.busy:
+            return
+        if not confirm_switch(self.window()):
+            bc.log("switch cancelled")
+            return
+        self.set_busy(True)
+        self.melding.toon(t("Overschakelen naar Consolemodus…", "Switching to Console mode…"), seconden=0)
+        op_achtergrond(self, bc.switch, self.after_switch)
+
+    def after_switch(self, result) -> None:
+        ok = bool(result and result[0])
+        if ok and not bi.VOORBEELD:
+            return   # this session ends now
+        self.set_busy(False)
+        if not ok:
+            self.melding.toon(t("Kan niet overschakelen naar Consolemodus.", "Couldn't switch to Console mode."),
+                              "fout")
+        else:
+            self.melding.hide()
+
+
+# ------------------------------------------------------------------------------- the Start menu entry ---
+
+def switch_entry(argv: list[str]) -> int:
+    """'bugos-settings --console-switch' (bugos-console-mode.desktop): the confirm dialog on its own, without the
+    Settings window. When Console mode cannot be used here, the same one line as the page."""
+    from bugos_ui import maak_app
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or maak_app("bugos-settings", "bugos-console-mode",
+                                              [argv[0] if argv else "bugos-settings"])
+    reason, _steam, _login = bc.availability()
+    if reason:
+        bc.log(f"Start menu: not available ({reason})")
+        store = reason == bc.NO_STEAM
+        d = notice_dialog(None, t("Consolemodus", "Console mode"), reason_text(reason),
+                          t("Winkel", "Store") if store else "")
+        if d.exec() == QDialog.DialogCode.Accepted and store and not bi.VOORBEELD:
+            start("bugos-store", bc.STORE_STEAM)
+        return 0
+    if not confirm_switch(None):
+        bc.log("Start menu: switch cancelled")
+        return 0
+    ok, _err = bc.switch()
+    if not ok:
+        notice_dialog(None, t("Consolemodus", "Console mode"),
+                      t("Kan niet overschakelen naar Consolemodus.", "Couldn't switch to Console mode.")).exec()
+        return 1
+    del app   # (kept alive until the dialogs are done)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(switch_entry(sys.argv))
