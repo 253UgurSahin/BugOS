@@ -262,6 +262,26 @@ if ! editor_start; then
     fi
 fi
 
+# Graphics card tuning (Settings > Apps and gaming > Graphics card): the LACT daemon, headless (daemon and CLI, no GTK
+# app). Not in Fedora; the build of LACT's own COPR (ilyaz/LACT, fedora-44-x86_64), pinned to one RPM and checked with
+# sha256, like umu-launcher below. No COPR .repo file is added: LACT is updated with BugOS, by bumping the pin here.
+# Stops the build loudly when the download or the check fails. lactd stays disabled: bugos-gpu-root enables it the
+# first time something is tuned and disables it again on Reset. LACT is MIT-licensed.
+LACT_VERSION=0.10.1-1
+LACT_BUILD=10917967
+LACT_SHA256=d09352ba4932c77e74ea9da6204258a38c3fe334f2cd02c598442bc932347908
+LACT_TMP="$(mktemp -d)"
+curl -fsSL --retry 3 --retry-delay 5 -o "$LACT_TMP/lact-headless-$LACT_VERSION.x86_64.rpm" \
+    "https://download.copr.fedorainfracloud.org/results/ilyaz/LACT/fedora-44-x86_64/$LACT_BUILD-lact-headless/lact-headless-$LACT_VERSION.x86_64.rpm"
+echo "$LACT_SHA256  $LACT_TMP/lact-headless-$LACT_VERSION.x86_64.rpm" | sha256sum -c -
+dnf5 install -y "$LACT_TMP/lact-headless-$LACT_VERSION.x86_64.rpm"
+rm -rf "$LACT_TMP"
+rpm -q lact-headless
+# The headless package still ships the GUI's menu entry and AppStream data (Exec=lact gui, which it does not have):
+# no second settings app in the Start menu or the Store.
+rm -f /usr/share/applications/io.github.ilya_zlobintsev.LACT.desktop \
+    /usr/share/metainfo/io.github.ilya_zlobintsev.LACT.metainfo.xml
+
 # Geen KDE Discover: de BugOS Winkel doet alle apps zelf, ook die van buiten de BugOS-selectie (Flathub),
 # en opent zelf de .flatpakref-bestanden van flathub.org. Haal hem weg als de basis hem meebrengt, met de
 # PackageKit-, systeemupdate- en updatemelder-onderdelen (plasma-discover-notifier werkte Flatpak-apps
@@ -458,6 +478,11 @@ systemctl enable bugos-taal-standaard.service
 # two minutes after signing in. Fedora enables it through a preset; enabled here explicitly, so the menu cannot come
 # back at every start when a preset is missing.
 systemctl enable bugos-boot-menu.service
+# Graphics card tuning: the boot guard resets tuning after an unclean shutdown (it runs before lactd); lactd itself is
+# off until something is tuned; the session shows the guard's notice once per boot.
+systemctl enable bugos-gpu-guard.service
+systemctl disable lactd.service
+systemctl --global enable bugos-gpu-notice.service
 if [ -f /usr/lib/systemd/user/grub-boot-success.timer ]; then
     systemctl --global enable grub-boot-success.timer
 fi

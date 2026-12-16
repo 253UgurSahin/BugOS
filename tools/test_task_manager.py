@@ -603,9 +603,16 @@ try:
           and _r2.returncode == 0 and _r2.stdout == "",
           f"bugos-memory-log: a warning line for the journal when unusual, nothing when normal "
           f"({_r.returncode} {_r.stdout[:120]!r} {_r2.stdout!r} {_r.stderr[-200:]})")
+    # The temperature: amdgpu's hwmon temp1 ('edge', in millidegrees); nvidia-smi's temperature.gpu column.
+    schrijf(_drm / "card0" / "device" / "hwmon" / "hwmon4" / "temp1_input", "52000\n")
+    _gt = bt.gpu_stats()
+    _nt7 = bt.nvidia_stats("0, 45, 1024, 8192, NVIDIA GeForce RTX 3060, 00000000:01:00.0, 63\n")
+    klopt(_gt[0].temp == 52.0 and _nt7[0].temp == 63.0 and _g[0].temp is None,
+          f"GPU: temperature from hwmon and nvidia-smi; unknown without a sensor ({_gt[0].temp}, {_nt7[0].temp})")
     _n = bt.nvidia_stats("0, 45, 1024, 8192, NVIDIA GeForce RTX 3060, 00000000:01:00.0\n1, [N/A], 0, 0, x, y\n")
     klopt(len(_n) == 1 and _n[0].busy == 45.0 and _n[0].vram_used == 1024 * 1024 * 1024
-          and _n[0].name == "NVIDIA GeForce RTX 3060" and _n[0].slot == "0000:01:00.0",
+          and _n[0].name == "NVIDIA GeForce RTX 3060" and _n[0].slot == "0000:01:00.0"
+          and _n[0].temp is None,
           f"GPU: nvidia-smi output read (load, memory, name, PCI slot); a card without numbers is skipped ({_n})")
 
     # Disks: what kind and which model (from /sys/block).
@@ -1153,6 +1160,14 @@ try:
     klopt(_tegels == ["cpu", "memory", "disk:nvme0n1", "net:wlp2s0", "gpu:card0"]
           and "gpu:card0" not in venster.perf.volgorde() and venster.perf.gekozen == "cpu",
           f"Performance: tiles for processor, memory, each disk, adapter and graphics card; a part that is gone goes ({_tegels})")
+    # The GPU temperature (read-only, as Windows 11 shows it): a number on the card's panel once the driver tells it.
+    _met_temp = dict(_tu2.voorbeeld_meting(5), gpus=[bt.GpuStat("card0", "amd", 40.0, 1 << 30, 4 << 30, "",
+                                                              "0000:00:02.0", 61.4)])
+    venster.perf.bijwerken(_met_temp, {})
+    _gp = venster.perf.panelen["gpu:card0"]
+    _temp_kaart = _gp._getal.get("temperatuur")
+    klopt(_temp_kaart is not None and _temp_kaart.waarde.text() == "61 °C",
+          f"Performance: the graphics card shows its temperature ({_temp_kaart and _temp_kaart.waarde.text()})")
     venster.ga_naar("details")
     klopt(venster.draad.tussenpoos_ms == tb.TUSSENPOOS_MS, "and back to the normal pace on the other pages")
     venster.open_perf("disk:")

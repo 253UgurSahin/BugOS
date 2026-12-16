@@ -1,0 +1,12 @@
+# BugOS: one notification per boot when bugos-gpu-guard reset the graphics card tuning after an unclean shutdown.
+[Unit]
+Description=Tell that the graphics card settings were reset
+ConditionPathExists=/var/lib/bugos/gpu/reset-notice
+After=graphical-session.target plasma-plasmashell.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/lib/bugos/python/bugos_gpu.py notice
+
+[Install]
+WantedBy=graphical-session.target

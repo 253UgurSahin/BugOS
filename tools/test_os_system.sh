@@ -576,6 +576,21 @@ klopt 'grep -q "^OnUnitActiveSec=5min" "$ML.timer" && grep -q "^WantedBy=timers.
 klopt 'sd_goed "$ML.timer" "$ML.service"' "memory log: systemd can read the timer and the service"
 klopt 'grep -q "^systemctl --global enable bugos-memory-log.timer" "$ROOT/build_files/build.sh"' \
     "memory log: build.sh turns the timer on for every user"
+# Graphics card tuning: the boot guard runs before lactd and marks a clean shutdown; lactd itself is off until
+# something is tuned, never runs with bugos.gpu=default, and the session gets a notice after a reset.
+GG="$SD/system/bugos-gpu-guard.service"
+klopt 'sd_goed "$GG" "$SD/user/bugos-gpu-notice.service" &&
+    grep -q "^ExecStart=/usr/libexec/bugos-gpu-root guard-boot$" "$GG" &&
+    grep -q "^ExecStop=/usr/libexec/bugos-gpu-root guard-shutdown$" "$GG" && grep -q "^Before=.*lactd.service" "$GG" &&
+    [ -x "$ROOT/system_files/usr/libexec/bugos-gpu-root" ]' "graphics card: systemd can read the guard and the notice"
+klopt 'grep -q "^ConditionKernelCommandLine=!bugos.gpu=default$" "$SD/system/lactd.service.d/bugos.conf" &&
+    grep -q "^Requires=bugos-gpu-guard.service$" "$SD/system/lactd.service.d/bugos.conf"' \
+    "graphics card: lactd waits for the guard and stays off with bugos.gpu=default"
+klopt 'grep -qx "systemctl enable bugos-gpu-guard.service" "$ROOT/build_files/build.sh" &&
+    grep -qx "systemctl disable lactd.service" "$ROOT/build_files/build.sh" &&
+    grep -qx "systemctl --global enable bugos-gpu-notice.service" "$ROOT/build_files/build.sh" &&
+    grep -q "^rpm -q lact-headless" "$ROOT/build_files/build.sh"' \
+    "graphics card: build.sh installs lact-headless, turns the guard on and lactd off"
 # U443: ook de systeemupdate van rpm-ostree (zijn eigen timer telt 'na opstarten' en 'na de vorige keer').
 DI="$SD/system/rpm-ostreed-automatic.timer.d/50-bugos-elke-dag.conf"
 klopt 'grep -qx "OnBootSec=" "$DI" && grep -qx "OnUnitInactiveSec=" "$DI" && grep -qx "OnCalendar=daily" "$DI" && grep -qx "Persistent=true" "$DI"' \

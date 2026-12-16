@@ -1,0 +1,374 @@
+#!/usr/bin/python3
+"""Graphics card tuning, as root: only through pkexec (polkit org.bugos.gpu.*) or bugos-gpu-guard.service.
+
+  bugos-gpu-root apply <pci-slot>      JSON values on the first line of stdin; prints PENDING, then waits up to 15 s
+                                       for 'keep' (confirm) on stdin; anything else, EOF or the timeout reverts.
+                                       Prints KEPT or REVERTED. Exit 3: a value outside the driver's range (nothing
+                                       reaches LACT), 2: no such AMD card, 4: lactd could not be reached.
+  bugos-gpu-root reset <pci-slot|all>  Back to the driver defaults; lactd is stopped and disabled when nothing is
+                                       tuned any more.
+  bugos-gpu-root unlock | lock         Add or remove amdgpu's overdrive bit as a kernel argument (after a restart).
+  bugos-gpu-root guard-boot            After an unclean shutdown with tuning active: back to defaults, keep the old
+                                       LACT config as config-<date>.yaml.failed, leave a notice for the session.
+  bugos-gpu-root guard-shutdown        A clean shutdown.
+
+Values (all optional, None = driver default): power_cap (W), fan_curve ([[°C, %], ...]), zero_rpm (bool),
+clock_offset (MHz, RDNA 4), max_core_clock (MHz, RDNA 1-3), voltage_offset (mV), max_memory_clock (MHz).
+Every change is one line in the journal (journalctl -t bugos-gpu). The state for Settings and Help is
+/var/lib/bugos/gpu/state.json (0644).
+"""
+
+import datetime
+import json
+import os
+import re
+import select
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+os.environ.pop("BUGOS_INSTELLINGEN_VOORBEELD", None)   # the helper always works on the real card, never sample data
+import bugos_gpu as gpu  # noqa: E402
+
+SLOT = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]")
+KARG = "amdgpu.ppfeaturemask"
+ESCAPE_KARG = "bugos.gpu=default"
+
+
+def confirm_seconds() -> float:
+    try:
+        return float(os.environ.get("BUGOS_GPU_CONFIRM_SECONDS", gpu.CONFIRM_SECONDS))
+    except ValueError:
+        return gpu.CONFIRM_SECONDS
+
+
+def run(*cmd: str, timeout: int = 60) -> tuple[int, str]:
+    if not shutil.which(cmd[0]):
+        return 127, ""
+    try:
+        r = subprocess.run(list(cmd), capture_output=True, text=True, timeout=timeout, check=False)
+        return r.returncode, (r.stdout or "") + (r.stderr or "")
+    except (OSError, subprocess.SubprocessError) as e:
+        return 1, str(e)
+
+
+def say(word: str) -> None:
+    print(word, flush=True)
+
+
+def cmdline() -> str:
+    try:
+        return Path(os.environ.get("BUGOS_CMDLINE", "/proc/cmdline")).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def find_card(slot: str) -> gpu.Card | None:
+    if not SLOT.fullmatch(slot):
+        return None
+    return next((c for c in gpu.cards() if c.slot == slot and c.supported), None)
+
+
+def ensure_lactd() -> bool:
+    """lactd runs only once something is tuned: start (and enable) it the first time."""
+    if gpu.lact_alive():
+        return True
+    if ESCAPE_KARG in cmdline().split():
+        gpu.log(f"lactd not started: kernel argument {ESCAPE_KARG}")
+        return False
+    code, out = run("systemctl", "enable", "--now", "lactd.service")
+    if code != 0:
+        gpu.log(f"systemctl enable --now lactd.service failed: {out.strip()[-300:]}", warning=True)
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        if gpu.lact_alive():
+            return True
+        time.sleep(0.2)
+    gpu.log("lactd did not answer on " + gpu.lact_socket(), warning=True)
+    return False
+
+
+def disable_lactd_if_idle() -> None:
+    if not gpu.tuned():
+        run("systemctl", "disable", "--now", "lactd.service")
+
+
+def wait_answer(seconds: float) -> str:
+    """The next line on stdin within the time, or ''."""
+    deadline = time.monotonic() + seconds
+    line = b""
+    fd = sys.stdin.fileno()
+    while time.monotonic() < deadline:
+        ready, _, _ = select.select([fd], [], [], max(0.0, deadline - time.monotonic()))
+        if not ready:
+            break
+        chunk = os.read(fd, 1)
+        if not chunk or chunk == b"\n":
+            break
+        line += chunk
+    return line.decode(errors="replace").strip()
+
+
+def read_first_line() -> str:
+    data = b""
+    fd = sys.stdin.fileno()
+    while True:
+        chunk = os.read(fd, 1)
+        if not chunk or chunk == b"\n":
+            return data.decode(errors="replace")
+        data += chunk
+        if len(data) > 65536:
+            return ""
+
+
+def set_card_state(slot: str, values: dict | None) -> None:
+    state = gpu.read_state()
+    if values:
+        state["cards"][slot] = values
+    else:
+        state["cards"].pop(slot, None)
+    gpu.write_state(state)
+
+
+# ---------------------------------------------------------------------------------------------------- apply ---
+
+def apply(slot: str) -> int:
+    card = find_card(slot)
+    if card is None:
+        gpu.log(f"apply {slot}: no AMD card on amdgpu in this slot", warning=True)
+        return 2
+    try:
+        values = json.loads(read_first_line() or "null")
+    except ValueError:
+        values = None
+    if not isinstance(values, dict):
+        gpu.log(f"apply {slot}: no values on stdin", warning=True)
+        return 3
+    problems = gpu.validate(card, values)
+    if problems:
+        gpu.log(f"apply {slot} ({card.pci_id()}): refused, {'; '.join(problems)}", warning=True)
+        print("REFUSED " + "; ".join(problems), file=sys.stderr)
+        return 3
+    values = gpu.clean(values)
+    if not ensure_lactd():
+        return 4
+    try:
+        ident = gpu.lact_id(slot)
+        if ident is None:
+            gpu.log(f"apply {slot}: lactd does not list this card", warning=True)
+            return 4
+        current = gpu.lact_request("get_gpu_config", {"id": ident}) or {}
+        gpu.lact_request("set_gpu_config", {"id": ident, "config": gpu.to_lact(card, values, current)})
+    except gpu.LactError as e:
+        gpu.log(f"apply {slot}: {e}", warning=True)
+        disable_lactd_if_idle()
+        return 4
+    seconds = confirm_seconds()
+    gpu.log(f"apply {slot} ({card.pci_id()}): {gpu.describe(card, values)} -> pending")
+    say("PENDING")
+    answer = wait_answer(seconds)
+    if answer == "keep":
+        try:
+            gpu.lact_request("confirm_pending_config", {"command": "confirm"})
+        except gpu.LactError as e:
+            gpu.log(f"apply {slot}: confirm failed ({e}); LACT reverted", warning=True)
+            say("REVERTED")
+            disable_lactd_if_idle()
+            return 0
+        set_card_state(slot, values)
+        gpu.notice_file().unlink(missing_ok=True)
+        gpu.log(f"apply {slot}: confirmed")
+        say("KEPT")
+        if not values:
+            disable_lactd_if_idle()
+        return 0
+    try:
+        gpu.lact_request("confirm_pending_config", {"command": "revert"})
+    except gpu.LactError:
+        pass   # LACT reverts on its own timer as well
+    why = "revert chosen" if answer == "revert" else f"no confirmation in {seconds:g} s"
+    gpu.log(f"apply {slot}: reverted ({why})")
+    say("REVERTED")
+    disable_lactd_if_idle()
+    return 0
+
+
+# ---------------------------------------------------------------------------------------------------- reset ---
+
+def write_sysfs(path: Path, value: str) -> None:
+    try:
+        path.write_text(value, encoding="utf-8")
+    except OSError as e:
+        gpu.log(f"reset: could not write {value.strip()!r} to {path}: {e}")
+
+
+def sysfs_defaults(card: gpu.Card) -> None:
+    """The driver's own defaults, also when lactd is not running (bugos.gpu=default)."""
+    if card.path is None:
+        return
+    if card.hwmon is not None and card.power is not None:
+        default = gpu._read(card.hwmon / "power1_cap_default")   # µW, exactly as the driver gives it
+        if default:
+            write_sysfs(card.hwmon / "power1_cap", default + "\n")
+    fan_curve = card.path / "gpu_od" / "fan_ctrl" / "fan_curve"
+    if card.fan == "pmfw" and fan_curve.exists():
+        write_sysfs(fan_curve, "r\n")
+        write_sysfs(fan_curve, "c\n")
+    if card.fan == "pwm" and card.hwmon is not None:
+        write_sysfs(card.hwmon / "pwm1_enable", "2\n")
+    od = card.path / "pp_od_clk_voltage"
+    if card.od is not None and od.exists():
+        write_sysfs(od, "r\n")
+        write_sysfs(od, "c\n")
+
+
+def write_default_config() -> None:
+    shipped = Path("/usr/etc/lact/config.yaml")
+    text = shipped.read_text(encoding="utf-8") if shipped.exists() and not os.environ.get("BUGOS_LACT_CONFIG") \
+        else gpu.DEFAULT_LACT_CONFIG
+    path = gpu.lact_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".bugos-new")
+    tmp.write_text(text, encoding="utf-8")
+    os.chmod(tmp, 0o644)
+    tmp.replace(path)
+
+
+def reset(target: str) -> int:
+    found = [c for c in gpu.cards() if c.supported]
+    if target != "all" and not any(c.slot == target for c in found) and target not in gpu.tuned():
+        return 2
+    slots = [c.slot for c in found] if target == "all" else [target]
+    if gpu.lact_alive():
+        for slot in slots:
+            try:
+                ident = gpu.lact_id(slot)
+                if ident:
+                    gpu.lact_request("set_gpu_config", {"id": ident, "config": {"fan_control_enabled": False}})
+                    gpu.lact_request("confirm_pending_config", {"command": "confirm"})
+            except gpu.LactError as e:
+                gpu.log(f"reset {slot}: {e}")
+    state = gpu.read_state()
+    for slot in list(state["cards"]) if target == "all" else slots:
+        state["cards"].pop(slot, None)
+    gpu.write_state(state)
+    if not state["cards"]:
+        write_default_config()
+        run("systemctl", "disable", "--now", "lactd.service")
+    for card in found:
+        if card.slot in slots:
+            sysfs_defaults(card)
+    gpu.notice_file().unlink(missing_ok=True)
+    gpu.log(f"reset {target}: driver defaults" + ("; lactd stopped" if not state["cards"] else ""))
+    say("DONE")
+    return 0
+
+
+# ---------------------------------------------------------------------------------------------- overdrive ---
+
+def pending_mask_karg() -> str | None:
+    """The amdgpu.ppfeaturemask=... kernel argument of the next start (rpm-ostree kargs), if there is one."""
+    code, out = run("rpm-ostree", "kargs")
+    source = out if code == 0 else cmdline()
+    for word in source.split():
+        if word.startswith(KARG + "="):
+            return word
+    return None
+
+
+def unlock() -> int:
+    live = gpu.overdrive_mask()
+    karg = pending_mask_karg()
+    if karg is None and live is not None and live & gpu.OVERDRIVE_BIT:
+        say("ON")   # already on (set outside BugOS): nothing to add
+        return 0
+    base = gpu._int(karg.split("=", 1)[1]) if karg else live
+    if base is None:
+        gpu.log("unlock: amdgpu is not loaded (no ppfeaturemask)", warning=True)
+        return 2
+    if karg and base & gpu.OVERDRIVE_BIT:
+        say("RESTART")
+        return 0
+    new = base | gpu.OVERDRIVE_BIT
+    args = ["rpm-ostree", "kargs"]
+    if karg:
+        args.append(f"--delete-if-present={karg}")
+    args.append(f"--append-if-missing={KARG}={new:#x}")
+    code, out = run(*args, timeout=600)
+    if code != 0:
+        gpu.log(f"unlock: rpm-ostree kargs failed: {out.strip()[-300:]}", warning=True)
+        return 1
+    state = gpu.read_state()
+    state["overdrive_requested"] = True
+    gpu.write_state(state)
+    gpu.log(f"unlock: {KARG} {base:#x} -> {new:#x} (restart required; kernel will be tainted)")
+    say("RESTART")
+    return 0
+
+
+def lock() -> int:
+    karg = pending_mask_karg()
+    state = gpu.read_state()
+    state["overdrive_requested"] = False
+    if karg:
+        code, out = run("rpm-ostree", "kargs", f"--delete-if-present={karg}", timeout=600)
+        if code != 0:
+            gpu.log(f"lock: rpm-ostree kargs failed: {out.strip()[-300:]}", warning=True)
+            return 1
+    gpu.write_state(state)
+    gpu.log(f"lock: removed {karg or 'nothing'} (restart required)")
+    say("RESTART")
+    return 0
+
+
+# -------------------------------------------------------------------------------------------------- guard ---
+
+def guard_boot() -> int:
+    running = gpu.state_dir() / "running"
+    gpu.state_dir().mkdir(parents=True, exist_ok=True)
+    state = gpu.read_state()
+    if running.exists() and state["cards"]:
+        kept = gpu.state_dir() / f"config-{datetime.date.today().isoformat()}.yaml.failed"
+        config = gpu.lact_config_path()
+        try:
+            if config.exists():
+                shutil.move(str(config), str(kept))
+        except OSError as e:
+            gpu.log(f"guard: could not keep {config}: {e}", warning=True)
+        write_default_config()
+        tuned_slots = sorted(state["cards"])
+        state["cards"] = {}
+        gpu.write_state(state)
+        notice = gpu.notice_file()
+        notice.write_text(datetime.datetime.now().isoformat(timespec="seconds") + " " + " ".join(tuned_slots) + "\n",
+                          encoding="utf-8")
+        os.chmod(notice, 0o644)
+        run("systemctl", "disable", "lactd.service")
+        gpu.log(f"guard: previous boot ended uncleanly with tuning active; reset to defaults, kept {kept}",
+                warning=True)
+    running.write_text("", encoding="utf-8")
+    return 0
+
+
+def guard_shutdown() -> int:
+    (gpu.state_dir() / "running").unlink(missing_ok=True)
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) == 2 and argv[0] == "apply":
+        return apply(argv[1].lower())
+    if len(argv) == 2 and argv[0] == "reset" and (argv[1] == "all" or SLOT.fullmatch(argv[1].lower())):
+        return reset(argv[1].lower())
+    commands = {"unlock": unlock, "lock": lock, "guard-boot": guard_boot, "guard-shutdown": guard_shutdown}
+    if len(argv) == 1 and argv[0] in commands:
+        return commands[argv[0]]()
+    print(__doc__.strip().split("\n\n")[0], file=sys.stderr)
+    return 64
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

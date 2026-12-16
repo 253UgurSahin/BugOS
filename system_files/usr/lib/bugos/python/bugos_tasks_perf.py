@@ -954,5 +954,9 @@ class PerformanceView(QWidget):
             paneel.getal("gebruik", t("Gebruik", "Utilization"), percent(g.busy))
             paneel.getal("geheugen", t("Eigen videogeheugen", "Dedicated GPU memory"),
                          f"{bt.maat(g.vram_used)} / {bt.maat(g.vram_total)}" if g.vram_total else "–")
+            if g.temp is not None or "temperatuur" in paneel._getal:
+                # GPU temperature, as Windows 11 shows it (read-only; tuning lives in Settings > Graphics card).
+                paneel.getal("temperatuur", t("Temperatuur", "GPU temperature"),
+                             f"{g.temp:.0f} °C" if g.temp is not None else "–")
             paneel.feit("stuur", t("Stuurprogramma", "Driver"), stuur)
             paneel.feit("slot", t("PCI-plek", "PCI location"), g.slot)

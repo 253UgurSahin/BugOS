@@ -1,0 +1,767 @@
+"""BugOS Settings: Apps and gaming > Graphics card (GraphicsCardPage, key 'graphics-card').
+
+Where AMD Adrenalin and the Nvidia App put it: the card, Upscaling (FSR 4 / DLSS upgrade, bugos_upscaling) and
+Performance tuning (power limit, fan, and with Advanced tuning the clock, voltage and memory clock; bugos_gpu). The
+page reads sysfs and /var/lib/bugos/gpu/state.json, so opening it never asks for a password; Apply, Reset and
+Advanced tuning go through pkexec /usr/libexec/bugos-gpu-root. Apply asks "Keep these settings?" and reverts after
+15 seconds without an answer, like a display change in Windows. Numbers and ids go to the journal, not on the page.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+
+import bugos_config as bi
+import bugos_gpu as gpu
+import bugos_steam_env as steam
+import bugos_upscaling as up
+from bugos_settings_onderdelen import Blad, Keuzes, op_achtergrond, schuifje
+from bugos_ui import Groep, Knop, Rij, kleur, label, px, sectie, t, vraag_ja
+from PySide6.QtCore import QPointF, QProcess, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QSlider, QVBoxLayout, QWidget
+
+
+def _num(value: int) -> str:
+    """1200 -> '1 200' (a thin space, as Windows writes RPM)."""
+    return f"{value:,}".replace(",", " ")
+
+
+class ValueSlider(QWidget):
+    """A slider with its value and unit next to it ('280 W', '−100 MHz')."""
+
+    changed = Signal(int)
+
+    def __init__(self, unit: str, step: int = 1):
+        super().__init__()
+        self.unit, self.step = unit, step
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(12)
+        self.balk = QSlider(Qt.Orientation.Horizontal)
+        self.balk.setMinimumWidth(px(160))
+        self.balk.setSingleStep(step)
+        self.balk.setPageStep(step * 10)
+        self.balk.setCursor(Qt.CursorShape.PointingHandCursor)
+        lay.addWidget(self.balk, 1)
+        self.getal = label("", "kop3", wrap=False)
+        self.getal.setMinimumWidth(px(84))
+        self.getal.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        lay.addWidget(self.getal)
+        self.balk.valueChanged.connect(self._moved)
+
+    def text_for(self, value: int) -> str:
+        sign = "−" if value < 0 else ""
+        return f"{sign}{_num(abs(value))} {self.unit}"
+
+    def _moved(self, value: int) -> None:
+        if self.step > 1 and value % self.step and value not in (self.balk.minimum(), self.balk.maximum()):
+            self.balk.setValue(round(value / self.step) * self.step)
+            return
+        self.getal.setText(self.text_for(value))
+        self.changed.emit(value)
+
+    def set_range(self, lo: int, hi: int) -> None:
+        self.balk.blockSignals(True)
+        self.balk.setRange(lo, hi)
+        self.balk.blockSignals(False)
+
+    def zet(self, value: int) -> None:
+        self.balk.blockSignals(True)
+        self.balk.setValue(value)
+        self.balk.blockSignals(False)
+        self.getal.setText(self.text_for(self.balk.value()))
+
+    def value(self) -> int:
+        return self.balk.value()
+
+
+class CurveEditor(QWidget):
+    """A fan curve: temperature (°C) across, fan speed (%) up. Drag a point; or with the keyboard: 1-5 picks a point,
+    the arrows move it (Shift: by 5)."""
+
+    changed = Signal()
+    PAD_L, PAD_R, PAD_T, PAD_B = 40, 14, 24, 26
+
+    def __init__(self):
+        super().__init__()
+        self.points: list[tuple[int, int]] = []
+        self.temp_range, self.speed_range = (20, 100), (0, 100)
+        self.axis = ""
+        self.current = 0
+        self.dragging: int | None = None
+        self.setMinimumHeight(px(190))
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName(t("Ventilatorcurve", "Fan curve"))
+
+    def set_curve(self, points, temp_range, speed_range, axis: str) -> None:
+        self.points = [(int(a), int(b)) for a, b in points]
+        self.temp_range, self.speed_range, self.axis = tuple(temp_range), tuple(speed_range), axis
+        self.current = min(self.current, max(0, len(self.points) - 1))
+        self._describe()
+        self.update()
+
+    def _describe(self) -> None:
+        self.setAccessibleDescription(", ".join(f"{a} °C {b} %" for a, b in self.points))
+
+    def _plot(self) -> QRectF:
+        return QRectF(self.PAD_L, self.PAD_T, max(10, self.width() - self.PAD_L - self.PAD_R),
+                      max(10, self.height() - self.PAD_T - self.PAD_B))
+
+    def _x(self, temp: float) -> float:
+        r, (lo, hi) = self._plot(), self.temp_range
+        return r.left() + (temp - lo) / max(1, hi - lo) * r.width()
+
+    def _y(self, speed: float) -> float:
+        r = self._plot()
+        return r.bottom() - speed / 100 * r.height()
+
+    def _value_at(self, pos: QPointF) -> tuple[int, int]:
+        r, (lo, hi) = self._plot(), self.temp_range
+        temp = lo + (pos.x() - r.left()) / r.width() * (hi - lo)
+        speed = (r.bottom() - pos.y()) / r.height() * 100
+        return round(temp), round(speed)
+
+    def move_point(self, i: int, temp: int, speed: int) -> None:
+        """Move point i, kept inside the ranges and between its neighbours (rising temperature, never falling speed)."""
+        if not 0 <= i < len(self.points):
+            return
+        t_lo = self.points[i - 1][0] + 1 if i > 0 else self.temp_range[0]
+        t_hi = self.points[i + 1][0] - 1 if i + 1 < len(self.points) else self.temp_range[1]
+        s_lo = self.points[i - 1][1] if i > 0 else self.speed_range[0]
+        s_hi = self.points[i + 1][1] if i + 1 < len(self.points) else self.speed_range[1]
+        new = (min(max(temp, t_lo), t_hi), min(max(speed, max(s_lo, self.speed_range[0])), min(s_hi, self.speed_range[1])))
+        if new != self.points[i]:
+            self.points[i] = new
+            self._describe()
+            self.update()
+            self.changed.emit()
+
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        pos = e.position()
+        near = [(abs(self._x(a) - pos.x()) + abs(self._y(b) - pos.y()), i) for i, (a, b) in enumerate(self.points)]
+        if near:
+            dist, i = min(near)
+            if dist < px(28):
+                self.dragging = self.current = i
+                self.update()
+
+    def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        if self.dragging is not None:
+            self.move_point(self.dragging, *self._value_at(e.position()))
+
+    def mouseReleaseEvent(self, _e) -> None:  # noqa: N802
+        self.dragging = None
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        if not self.points:
+            return super().keyPressEvent(e)
+        key, step = e.key(), 5 if e.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1
+        if Qt.Key.Key_1 <= key <= Qt.Key.Key_9 and key - Qt.Key.Key_1 < len(self.points):
+            self.current = key - Qt.Key.Key_1
+            self.update()
+            return
+        a, b = self.points[self.current]
+        moves = {Qt.Key.Key_Left: (-step, 0), Qt.Key.Key_Right: (step, 0), Qt.Key.Key_Up: (0, step),
+                 Qt.Key.Key_Down: (0, -step)}
+        if key in moves:
+            da, db = moves[key]
+            self.move_point(self.current, a + da, b + db)
+            return
+        super().keyPressEvent(e)
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = self._plot()
+        small = QFont(self.font())
+        small.setPixelSize(px(11))
+        p.setFont(small)
+        grid = QPen(kleur("rand"), 1)
+        text = kleur("tekst3")
+        for speed in (0, 25, 50, 75, 100):
+            y = self._y(speed)
+            p.setPen(grid)
+            p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y))
+            p.setPen(text)
+            p.drawText(QRectF(0, y - 8, self.PAD_L - 6, 16), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                       f"{speed}%")
+        lo, hi = self.temp_range
+        step = 10 if hi - lo > 40 else 5
+        for temp in range((lo + step - 1) // step * step, hi + 1, step):
+            x = self._x(temp)
+            p.setPen(grid)
+            p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()))
+            p.setPen(text)
+            p.drawText(QRectF(x - 20, r.bottom() + 4, 40, 16), Qt.AlignmentFlag.AlignCenter, f"{temp}°")
+        if self.axis:   # which temperature the curve follows, above the plot
+            p.drawText(QRectF(r.left(), 0, r.width(), self.PAD_T - 6),
+                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom, self.axis + " °C")
+        if not self.points:
+            return
+        accent = kleur("accent")
+        path = QPainterPath(QPointF(r.left(), self._y(self.points[0][1])))
+        for a, b in self.points:
+            path.lineTo(QPointF(self._x(a), self._y(b)))
+        path.lineTo(QPointF(r.right(), self._y(self.points[-1][1])))
+        p.setPen(QPen(accent, 2))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(path)
+        for i, (a, b) in enumerate(self.points):
+            chosen = i == self.current and self.hasFocus()
+            p.setPen(QPen(accent, 2))
+            p.setBrush(accent if chosen or i == self.dragging else kleur("vlak"))
+            p.drawEllipse(QPointF(self._x(a), self._y(b)), 6, 6)
+
+
+class KeepDialog(QDialog):
+    """'Keep these settings?' with a countdown, like a display change in Windows. No answer reverts."""
+
+    def __init__(self, parent: QWidget | None, seconds: int = gpu.CONFIRM_SECONDS):
+        super().__init__(parent)
+        self.setModal(True)
+        self.setWindowTitle(t("Deze instellingen houden?", "Keep these settings?"))
+        self.left = seconds
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 22, 24, 20)
+        lay.setSpacing(12)
+        lay.addWidget(label(t("Deze instellingen houden?", "Keep these settings?"), "kop2"))
+        self.count = label("", "sub")
+        lay.addWidget(self.count)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        self.revert = Knop(t("Terugzetten", "Revert"), "stil")
+        self.revert.clicked.connect(self.reject)
+        self.keep = Knop(t("Wijzigingen houden", "Keep changes"), "hoofd")
+        self.keep.clicked.connect(self.accept)
+        row.addWidget(self.revert)
+        row.addWidget(self.keep)
+        lay.addLayout(row)
+        self.revert.setDefault(True)   # Enter out of habit: the safe answer
+        self.setMinimumWidth(px(420))
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._tick)
+        self.timer.start(1000)
+        self._show_count()
+
+    def _show_count(self) -> None:
+        self.count.setText(t("Terugzetten over {n} seconden.", "Reverting in {n} seconds.").format(n=self.left))
+
+    def _tick(self) -> None:
+        self.left -= 1
+        if self.left <= 0:
+            self.timer.stop()
+            self.reject()
+            return
+        self._show_count()
+
+
+class GraphicsCardPage(Blad):
+    sleutel, icoon = "graphics-card", "videokaart"
+    titel_nl, titel_en = "Videokaart", "Graphics card"
+    uitleg_nl, uitleg_en = "Opschalen, vermogen, ventilator en kloksnelheid.", "Upscaling, power, fan and clocks."
+    zoekwoorden = ("videokaart grafische kaart gpu graphics card radeon amd overklokken onderklokken undervolt "
+                   "ventilator ventilatorcurve fan curve fan speed power limit vermogen tdp afterburner adrenalin "
+                   "tuning afstellen clock kloksnelheid voltage spanning overclock fsr fsr4 fidelityfx upscaling "
+                   "opschalen dlss super resolution")
+
+    HELPER = ["pkexec", gpu.HELPER]   # tests run the helper itself here
+
+    def bouw(self) -> None:
+        self.cards: list[gpu.Card] = []
+        self.card: gpu.Card | None = None
+        self.state: dict = {"cards": {}}
+        self.saved: dict = {}
+        self.proc: QProcess | None = None
+        self.result = ""
+        self.loading = False
+        self.limits: dict[str, tuple[int, int]] = {}
+
+        self.chooser_box = QWidget()
+        QVBoxLayout(self.chooser_box).setContentsMargins(0, 0, 0, 0)
+        self.chooser: Keuzes | None = None
+        self.lay.addWidget(self.chooser_box)
+        self.chooser_box.hide()
+        head = self.kaart()
+        self.card_row = Rij("videokaart", t("Videokaart", "Graphics card"), "")
+        head.voeg(self.card_row)
+
+        # Upscaling (bugos_upscaling): a row per kind this computer can use; the section hides when it is empty.
+        self.upscaling_title = sectie(t("Opschalen", "Upscaling"), wrap=True)
+        self.lay.addWidget(self.upscaling_title)
+        self.upscaling_card = Groep()
+        self.upscaling_card.lay.setContentsMargins(4, 4, 4, 4)
+        self.lay.addWidget(self.upscaling_card)
+        self.upscaling_switches: dict[str, object] = {}
+        self.upscaling_rows: dict[str, Rij] = {}
+        texts = {"fsr4": (t("FSR 4-upgrade", "FSR 4 upgrade"),
+                          t("Gebruik FSR 4 in games met FSR 3.1. Downloadt de eerste keer het FSR 4-bestand van AMD.",
+                            "Use FSR 4 in games with FSR 3.1. Downloads AMD's FSR 4 file the first time.")),
+                 "dlss": (t("DLSS-upgrade", "DLSS upgrade"),
+                          t("Gebruik de nieuwste DLSS in games met DLSS. Downloadt die de eerste keer van Nvidia.",
+                            "Use the latest DLSS in games that have DLSS. Downloads it from Nvidia the first time."))}
+        for kind in up.KINDS:
+            switch = schuifje(False, lambda on, k=kind: self.set_upscaling(k, on))
+            row = Rij("spel", texts[kind][0], texts[kind][1], switch)
+            self.upscaling_card.voeg(row)
+            self.upscaling_switches[kind], self.upscaling_rows[kind] = switch, row
+
+        # Performance tuning (bugos_gpu): only the rows the card has.
+        self.lay.addWidget(sectie(t("Prestaties afstellen", "Performance tuning"), wrap=True))
+        g = Groep()
+        g.lay.setContentsMargins(4, 4, 4, 4)
+        self.lay.addWidget(g)
+        self.tuning_card = g
+        self.unavailable_row = Rij("info", t("Afstellen kan niet voor deze videokaart.",
+                                             "Tuning isn't available for this graphics card."))
+        g.voeg(self.unavailable_row)
+        self.power = ValueSlider("W")
+        self.power.changed.connect(lambda _v: self.edited())
+        self.power_row = Rij("aan", t("Vermogenslimiet", "Power limit"), "", self.power)
+        g.voeg(self.power_row)
+        self.fan_mode = Keuzes([("auto", t("Automatisch", "Automatic")), ("custom", t("Eigen curve", "Custom curve"))])
+        self.fan_mode.gekozen.connect(self.set_fan_mode)
+        self.fan_row = Rij("verversen", t("Ventilator", "Fan"), "", self.fan_mode)
+        g.voeg(self.fan_row)
+        self.curve_box = QWidget()
+        box = QVBoxLayout(self.curve_box)
+        box.setContentsMargins(px(14), px(4), px(14), px(10))
+        box.setSpacing(px(6))
+        self.curve = CurveEditor()
+        self.curve.changed.connect(self.edited)
+        box.addWidget(self.curve)
+        self.fan_now = label("", "klein")
+        box.addWidget(self.fan_now)
+        g.voeg(self.curve_box)
+        self.zero_rpm = schuifje(False, lambda _on: self.edited())
+        self.zero_rpm_row = Rij("verversen", t("Nul toeren", "Zero RPM"),
+                                t("De ventilatoren staan stil als de kaart koel is.",
+                                  "Fans stop while the card is cool."), self.zero_rpm)
+        g.voeg(self.zero_rpm_row)
+        self.advanced_row = Rij("code", t("Geavanceerd", "Advanced"), "", klikbaar=True, pijl=True)
+        self.advanced_row.geklikt.connect(self.toggle_advanced)
+        g.voeg(self.advanced_row)
+        self.advanced_open = False
+        self.clock = ValueSlider("MHz", 5)
+        self.clock.changed.connect(lambda _v: self.edited())
+        self.clock_row = Rij("grafiek", t("Kloksnelheid GPU", "GPU clock offset"), "", self.clock)
+        g.voeg(self.clock_row)
+        self.voltage = ValueSlider("mV", 5)
+        self.voltage.changed.connect(lambda _v: self.edited())
+        self.voltage_row = Rij("batterij", t("Spanning", "Voltage offset"), "", self.voltage)
+        g.voeg(self.voltage_row)
+        self.mclk = ValueSlider("MHz", 1)
+        self.mclk.changed.connect(lambda _v: self.edited())
+        self.mclk_row = Rij("videokaart", t("Max. geheugenklok", "Max memory clock"), "", self.mclk)
+        g.voeg(self.mclk_row)
+        self.unlock_button = Knop(t("Aanzetten…", "Turn on…"), "gewoon")
+        self.unlock_button.clicked.connect(self.ask_unlock)
+        self.unlock_row = Rij("slot", t("Geavanceerd afstellen", "Advanced tuning"),
+                              t("Ontgrendelt de ventilatorcurve, kloksnelheid en spanning. Opnieuw opstarten nodig.",
+                                "Unlocks the fan curve, clock and voltage. Restart required."), self.unlock_button)
+        g.voeg(self.unlock_row)
+        self.lock_button = Knop(t("Uitzetten…", "Turn off…"), "gewoon")
+        self.lock_button.clicked.connect(self.ask_lock)
+        self.lock_row = Rij("slot", t("Geavanceerd afstellen", "Advanced tuning"), "", self.lock_button)
+        g.voeg(self.lock_row)
+
+        buttons = QHBoxLayout()
+        buttons.setSpacing(8)
+        buttons.addStretch(1)
+        self.reset_button = Knop(t("Standaard", "Reset"), "gewoon")
+        self.reset_button.clicked.connect(self.ask_reset)
+        self.apply_button = Knop(t("Toepassen", "Apply"), "hoofd")
+        self.apply_button.clicked.connect(self.apply)
+        buttons.addWidget(self.reset_button)
+        buttons.addWidget(self.apply_button)
+        self.buttons = QWidget()
+        self.buttons.setLayout(buttons)
+        buttons.setContentsMargins(0, 0, 0, 0)
+        self.lay.addWidget(self.buttons)
+
+        self.live = QTimer(self)
+        self.live.setInterval(2000)
+        self.live.timeout.connect(self.show_fan_now)
+        for w in (self.upscaling_title, self.upscaling_card, self.curve_box, self.clock_row, self.voltage_row,
+                  self.mclk_row, self.lock_row, self.unlock_row):
+            w.hide()
+
+    # ------------------------------------------------------------------------------------------- loading ---
+
+    def ververs(self) -> None:
+        if self.loading:
+            return
+        self.loading = True
+        op_achtergrond(self, self.load, self.show_cards)
+
+    @staticmethod
+    def load() -> dict:
+        if bi.VOORBEELD:
+            state = {"cards": dict(bi._VB.get("gpu_tuned", {})),
+                     "overdrive_requested": bi._VB.get("gpu_overdrive_requested")}
+            notice = bool(bi._VB.get("gpu_reset_notice", False))
+        else:
+            state, notice = gpu.read_state(), gpu.reset_notice()
+        return {"cards": gpu.cards(), "state": state, "notice": notice, "offers": up.offers(),
+                "upscaling": {k: up.status(k) for k in up.KINDS}}
+
+    def show_cards(self, data) -> None:
+        self.loading = False
+        data = data or {"cards": [], "state": {"cards": {}}, "notice": False, "offers": [], "upscaling": {}}
+        self.cards = list(data["cards"])
+        self.state = data["state"]
+        slot = self.card.slot if self.card and any(c.slot == self.card.slot for c in self.cards) \
+            else gpu.default_slot(self.cards)
+        self.build_chooser(slot)
+        self.show_upscaling(data["offers"], data["upscaling"])
+        self.show_card(slot)
+        if data["notice"]:
+            self.melding.toon(t("Instellingen van de videokaart teruggezet. De computer is niet goed afgesloten.",
+                                "Graphics card settings reset. The computer did not shut down properly."),
+                              "let_op", seconden=0)
+
+    def build_chooser(self, slot: str) -> None:
+        lay = self.chooser_box.layout()
+        if self.chooser is not None:
+            lay.removeWidget(self.chooser)
+            self.chooser.deleteLater()
+            self.chooser = None
+        self.chooser_box.setVisible(len(self.cards) > 1)
+        if len(self.cards) > 1:
+            self.chooser = Keuzes([(c.slot, c.full_name) for c in self.cards])
+            self.chooser.zet(slot)
+            self.chooser.gekozen.connect(self.show_card)
+            lay.addWidget(self.chooser)
+
+    def show_upscaling(self, offers: list[str], status: dict) -> None:
+        for kind in up.KINDS:
+            self.upscaling_rows[kind].setVisible(kind in offers)
+            self.upscaling_switches[kind].zet_stil(bool(status.get(kind)))
+        self.upscaling_title.setVisible(bool(offers))
+        self.upscaling_card.setVisible(bool(offers))
+
+    def show_card(self, slot: str) -> None:
+        card = next((c for c in self.cards if c.slot == slot), None)
+        self.card = card
+        if card is None:
+            self.card_row.titel.setText(t("Geen videokaart gevonden", "No graphics card found"))
+            self.card_row.zet_uitleg("")
+        else:
+            self.card_row.titel.setText(card.full_name)
+            detail = [card.driver or t("geen stuurprogramma", "no driver")]
+            if card.memory:
+                detail.append(f"{round(card.memory / 1024 ** 3)} GB")
+            self.card_row.zet_uitleg(" · ".join(detail))
+        self.saved = dict(self.state["cards"].get(slot, {})) if card else {}
+        supported = bool(card and card.supported)
+        self.unavailable_row.setVisible(not supported)
+        self.buttons.setVisible(supported)
+        if not supported:
+            for row in (self.power_row, self.fan_row, self.curve_box, self.zero_rpm_row, self.advanced_row,
+                        self.clock_row, self.voltage_row, self.mclk_row, self.unlock_row, self.lock_row):
+                row.hide()
+            self.live.stop()
+            return
+        saved = self.saved
+        # Power limit
+        self.power_row.setVisible(card.power is not None)
+        if card.power:
+            self.power.set_range(card.power.minimum, card.power.maximum)
+            self.power.zet(saved.get("power_cap") or card.power.default)
+            self.power_row.zet_uitleg(t("Standaard {w} W", "Default {w} W").format(w=card.power.default))
+        # Fan
+        self.fan_row.setVisible(bool(card.fan))
+        if card.fan:
+            curve = saved.get("fan_curve") or gpu.default_curve(card)
+            info = card.fan_curve
+            axis = t("Hotspot", "Hotspot") if info and info.sensor == "junction" else t("Temperatuur", "Temperature")
+            self.curve.set_curve(curve, info.temp_range if info else (20, 100), info.speed_range if info else (0, 100),
+                                 axis)
+            self.fan_mode.zet("custom" if saved.get("fan_curve") else "auto")
+        self.zero_rpm_row.setVisible(card.zero_rpm is not None)
+        self.zero_rpm.zet_stil(bool(saved.get("zero_rpm", card.zero_rpm)))
+        # Advanced: clocks and voltage with overdrive, else the unlock row.
+        limits = gpu.ranges(card)
+        if "clock_offset" in limits:
+            self.clock_row.titel.setText(t("Kloksnelheid GPU", "GPU clock offset"))
+            self.clock.set_range(*limits["clock_offset"])
+            self.clock.zet(saved.get("clock_offset") or 0)
+        elif "max_core_clock" in limits:
+            self.clock_row.titel.setText(t("Max. kloksnelheid GPU", "Max GPU clock"))
+            self.clock.set_range(*limits["max_core_clock"])
+            self.clock.zet(saved.get("max_core_clock") or (card.od.sclk[1] if card.od and card.od.sclk else
+                                                           limits["max_core_clock"][1]))
+        if "voltage_offset" in limits:
+            self.voltage.set_range(*limits["voltage_offset"])
+            self.voltage.zet(saved.get("voltage_offset") or 0)
+        if "max_memory_clock" in limits:
+            self.mclk.set_range(*limits["max_memory_clock"])
+            self.mclk.zet(saved.get("max_memory_clock") or (card.od.mclk[1] if card.od and card.od.mclk else
+                                                            limits["max_memory_clock"][1]))
+        self.limits = limits
+        self.show_advanced()
+        self.set_fan_mode(self.fan_mode_value(), edit=False)
+        self.edited()
+
+    def fan_mode_value(self) -> str:
+        chosen = [k for k, b in self.fan_mode.knoppen.items() if b.isChecked()]
+        return chosen[0] if chosen else "auto"
+
+    def show_advanced(self) -> None:
+        card = self.card
+        has_od = bool(card and card.od)
+        requested = bool(self.state.get("overdrive_requested"))
+        self.advanced_row.setVisible(True)
+        self.advanced_row.zet_uitleg("" if self.advanced_open else
+                                     t("Kloksnelheid en spanning", "Clock and voltage"))
+        show = self.advanced_open
+        self.clock_row.setVisible(show and ("clock_offset" in self.limits or "max_core_clock" in self.limits))
+        self.voltage_row.setVisible(show and "voltage_offset" in self.limits)
+        self.mclk_row.setVisible(show and "max_memory_clock" in self.limits)
+        self.unlock_row.setVisible(show and not has_od and not requested)
+        self.lock_row.setVisible(show and (has_od or requested))
+        if has_od and self.state.get("overdrive_requested") is False:   # turned off, waiting for the restart
+            self.lock_row.zet_uitleg(t("Gaat uit na opnieuw opstarten.", "Turns off after a restart."))
+        elif has_od:
+            self.lock_row.zet_uitleg(t("Aan.", "On."))
+        else:                                                          # turned on, waiting for the restart
+            self.lock_row.zet_uitleg(t("Gaat aan na opnieuw opstarten.", "Turns on after a restart."))
+        self.lock_button.setVisible(not (has_od and self.state.get("overdrive_requested") is False))
+
+    def toggle_advanced(self) -> None:
+        self.advanced_open = not self.advanced_open
+        self.show_advanced()
+
+    def set_fan_mode(self, mode, edit: bool = True) -> None:
+        custom = mode == "custom" and self.card is not None and bool(self.card.fan)
+        self.curve_box.setVisible(custom)
+        if custom:
+            self.show_fan_now()
+            self.live.start()
+        else:
+            self.live.stop()
+        if edit:
+            self.edited()
+
+    def show_fan_now(self) -> None:
+        if self.card is None or bi.VOORBEELD:
+            temp, rpm = (54, 1200) if self.card is not None else (None, None)
+        else:
+            temp, rpm = gpu.fan_now(self.card)
+        parts = []
+        if temp is not None:
+            parts.append(f"{temp} °C")
+        if rpm is not None:
+            parts.append(f"{_num(rpm)} RPM")
+        self.fan_now.setText(t("Nu: {v}", "Now: {v}").format(v=" · ".join(parts)) if parts else "")
+        self.fan_now.setVisible(bool(parts))
+
+    def hideEvent(self, e) -> None:  # noqa: N802
+        self.live.stop()
+        super().hideEvent(e)
+
+    # ------------------------------------------------------------------------------------------- values ---
+
+    def current_values(self) -> dict:
+        """What the controls say, None where it is the driver default."""
+        card = self.card
+        if card is None or not card.supported:
+            return {}
+        values: dict = {}
+        if card.power:
+            values["power_cap"] = None if self.power.value() == card.power.default else self.power.value()
+        if card.fan:
+            values["fan_curve"] = [list(p) for p in self.curve.points] if self.fan_mode_value() == "custom" else None
+        if card.zero_rpm is not None:
+            on = self.zero_rpm.isChecked()
+            values["zero_rpm"] = on if ("zero_rpm" in self.saved or on != card.zero_rpm) else None
+        limits = getattr(self, "limits", {})
+        if "clock_offset" in limits:
+            values["clock_offset"] = self.clock.value() or None
+        if "max_core_clock" in limits:
+            base = card.od.sclk[1] if card.od and card.od.sclk else None
+            values["max_core_clock"] = None if self.clock.value() == base and "max_core_clock" not in self.saved \
+                else self.clock.value()
+        if "voltage_offset" in limits:
+            values["voltage_offset"] = self.voltage.value() or None
+        if "max_memory_clock" in limits:
+            base = card.od.mclk[1] if card.od and card.od.mclk else None
+            values["max_memory_clock"] = None if self.mclk.value() == base and "max_memory_clock" not in self.saved \
+                else self.mclk.value()
+        return gpu.clean(values)
+
+    def edited(self) -> None:
+        busy = self.proc is not None
+        self.apply_button.setEnabled(not busy and self.card is not None and self.current_values() != self.saved)
+        self.reset_button.setEnabled(not busy and bool(self.saved))
+
+    # --------------------------------------------------------------------------------------------- apply ---
+
+    def apply(self) -> None:
+        if self.card is None or self.proc is not None:
+            return
+        values = self.current_values()
+        if bi.VOORBEELD:
+            if KeepDialog(self.window()).exec() == QDialog.DialogCode.Accepted:
+                tuned = dict(bi._VB.get("gpu_tuned", {}))
+                tuned[self.card.slot] = values
+                bi._VB["gpu_tuned"] = {k: v for k, v in tuned.items() if v}
+                bi._VB["gpu_reset_notice"] = False
+                self.melding.hide()
+            else:
+                self.melding.toon(t("Teruggezet.", "Reverted."), "let_op")
+            self.ververs()
+            return
+        self.result = ""
+        self.proc = QProcess(self)
+        self.proc.setProgram(self.HELPER[0])
+        self.proc.setArguments([*self.HELPER[1:], "apply", self.card.slot])
+        self.proc.readyReadStandardOutput.connect(self._helper_output)
+        self.proc.finished.connect(self._helper_done)
+        self.apply_button.setEnabled(False)
+        self.reset_button.setEnabled(False)
+        self.proc.start()
+        self.proc.write((json.dumps(values) + "\n").encode())
+
+    def _helper_output(self) -> None:
+        proc = self.proc
+        if proc is None:
+            return
+        while proc.canReadLine():
+            word = bytes(proc.readLine()).decode(errors="replace").strip()
+            if word == "PENDING":
+                keep = KeepDialog(self.window()).exec() == QDialog.DialogCode.Accepted
+                if self.proc is proc:
+                    proc.write(b"keep\n" if keep else b"revert\n")
+            elif word in ("KEPT", "REVERTED"):
+                self.result = word
+
+    def _helper_done(self, code: int, _status=None) -> None:
+        proc, self.proc = self.proc, None
+        if proc is not None:
+            self._helper_output_from(proc)
+            proc.deleteLater()
+        if self.result == "KEPT":
+            self.melding.hide()
+        elif self.result == "REVERTED":
+            self.melding.toon(t("Teruggezet.", "Reverted."), "let_op")
+        elif code not in (126, 127):   # 126/127: the password was not given
+            self.melding.toon(t("Kon de instellingen niet toepassen.", "Couldn't apply the settings."), "fout")
+        self.ververs()
+
+    def _helper_output_from(self, proc: QProcess) -> None:
+        for line in bytes(proc.readAllStandardOutput()).decode(errors="replace").splitlines():
+            if line.strip() in ("KEPT", "REVERTED"):
+                self.result = line.strip()
+
+    # --------------------------------------------------------------------------------- reset, unlock ---
+
+    def run_helper(self, *args: str) -> int:
+        """A short helper run (reset, unlock, lock), in the background."""
+        try:
+            return subprocess.run([*self.HELPER, *args], capture_output=True, text=True, timeout=900,
+                                  check=False).returncode
+        except (OSError, subprocess.SubprocessError):
+            return 1
+
+    def ask_reset(self) -> None:
+        if self.card is None or not vraag_ja(self.window(), t("Instellingen van de videokaart terugzetten?",
+                                                              "Reset graphics card settings to default?"), "",
+                                             t("Terugzetten", "Reset"), enter_is_nee=True):
+            return
+        if bi.VOORBEELD:
+            bi._VB.setdefault("gpu_tuned", {}).pop(self.card.slot, None)
+            self.ververs()
+            return
+        slot = self.card.slot
+        self.reset_button.setEnabled(False)
+        op_achtergrond(self, lambda: self.run_helper("reset", slot), self.after_reset)
+
+    def after_reset(self, code) -> None:
+        if code not in (0, 126, 127):
+            self.melding.toon(t("Kon de instellingen niet terugzetten.", "Couldn't reset the settings."), "fout")
+        elif code == 0:
+            self.melding.hide()
+        self.ververs()
+
+    def ask_unlock(self) -> None:
+        if not vraag_ja(self.window(), t("Geavanceerd afstellen aanzetten?", "Turn on advanced tuning?"),
+                        t("Kloksnelheid en spanning wijzigen kan de computer instabiel maken. BugOS zet ze terug als "
+                          "de computer niet goed afsluit.",
+                          "Changing clocks and voltage can make the computer unstable. BugOS resets them if the "
+                          "computer does not shut down properly."),
+                        t("Aanzetten, later opnieuw opstarten", "Turn on and restart later"), enter_is_nee=True):
+            return
+        self.run_overdrive("unlock")
+
+    def ask_lock(self) -> None:
+        if not vraag_ja(self.window(), t("Geavanceerd afstellen uitzetten?", "Turn off advanced tuning?"), "",
+                        t("Uitzetten", "Turn off"), enter_is_nee=True):
+            return
+        self.run_overdrive("lock")
+
+    def run_overdrive(self, what: str) -> None:
+        if bi.VOORBEELD:
+            bi._VB["gpu_overdrive_requested"] = what == "unlock"
+            self.after_overdrive(what, 0)
+            return
+        op_achtergrond(self, lambda: self.run_helper(what), lambda code: self.after_overdrive(what, code))
+
+    def after_overdrive(self, what: str, code) -> None:
+        from bugos_settings_systeem import herstart
+        if code == 0:
+            self.state["overdrive_requested"] = what == "unlock"
+            self.melding.toon(t("Geavanceerd afstellen gaat aan na opnieuw opstarten.",
+                                "Advanced tuning turns on after a restart.") if what == "unlock" else
+                              t("Geavanceerd afstellen gaat uit na opnieuw opstarten.",
+                                "Advanced tuning turns off after a restart."), "goed",
+                              t("Nu opnieuw opstarten", "Restart now"), herstart, seconden=0)
+        elif code not in (126, 127):
+            self.melding.toon(t("Kon de instelling niet opslaan.", "Couldn't save the setting."), "fout")
+        self.ververs()
+
+    # ------------------------------------------------------------------------------------------ upscaling ---
+
+    def set_upscaling(self, kind: str, on: bool) -> None:
+        switch = self.upscaling_switches[kind]
+        switch.setEnabled(False)
+        op_achtergrond(self, lambda: (up.set_on(kind, on), steam.steam_installed(), steam.steam_running()),
+                       lambda r: self.after_upscaling(kind, on, r))
+
+    def after_upscaling(self, kind: str, on: bool, result) -> None:
+        switch = self.upscaling_switches[kind]
+        switch.setEnabled(True)
+        if not result or not result[0]:
+            switch.zet_stil(not on)
+            self.melding.toon(t("Kon de instelling niet opslaan.", "Couldn't save the setting."), "fout")
+            return
+        _ok, installed, running = result
+        name = self.upscaling_rows[kind].titel.text()
+        now = (t("{name} staat aan.", "{name} is on.") if on else t("{name} staat uit.", "{name} is off.")).format(
+            name=name)
+        if running:
+            self.melding.toon(now + " " + t("Start Steam opnieuw, dan geldt het meteen.",
+                                            "Restart Steam and it applies at once."), "goed",
+                              t("Steam opnieuw starten", "Restart Steam"), lambda: self.restart_steam(kind, on),
+                              seconden=0)
+        elif installed:
+            self.melding.toon(now + " " + t("Het geldt na opnieuw inloggen, of meteen als je Steam hier start.",
+                                            "It applies after you sign in again, or at once if you start Steam "
+                                            "here."), "goed",
+                              t("Steam starten", "Start Steam"), lambda: self.restart_steam(kind, on), seconden=0)
+        else:
+            self.melding.toon(now, "goed")
+
+    def restart_steam(self, kind: str, on: bool) -> None:
+        self.melding.toon(t("Steam wordt gestart…", "Starting Steam…"), seconden=0)
+        op_achtergrond(self, lambda: up.restart_steam(kind, on), self.after_steam)
+
+    def after_steam(self, result) -> None:
+        if result == "started":
+            self.melding.toon(t("Steam start.", "Steam is starting."), "goed")
+        elif result == "still_running":
+            self.melding.toon(t("Steam sloot niet. Sluit eerst je game.", "Steam didn't close. Close your game first."),
+                              "let_op")
+        else:
+            self.melding.toon(t("Kon Steam niet starten.", "Couldn't start Steam."), "fout")

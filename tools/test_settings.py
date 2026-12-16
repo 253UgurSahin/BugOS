@@ -248,7 +248,7 @@ klopt(not _segmenten, f"sub-pages: no segmented choice between pages anywhere in
 klopt([(g.sleutel, _nav.delen(g.sleutel)) for g in mod.GROEPEN if len(g.paginas) > 1]
       == [("apparaten", ["bluetooth", "printers", "muis"]), ("geluid-groep", ["geluid", "meldingen"]),
           ("beeld", ["scherm", "uiterlijk", "taakbalk"]), ("account", ["inloggen", "tijd", "toetsenbord", "privacy"]),
-          ("apps", ["mijnapps", "programmas", "spelen"]),
+          ("apps", ["mijnapps", "programmas", "spelen", "graphics-card"]),
           ("systeem", ["updates", "updatedetails", "opstarten", "over", "geavanceerd"])],
       "sub-pages: every section with several pages has them as sub-pages (Taskbar and Update details too)")
 venster.ga_naar("printers")

@@ -15,25 +15,20 @@ the 1 until you sign in again).
 
 from __future__ import annotations
 
-import os
-import shutil
-import subprocess
-import time
 from pathlib import Path
 
 import bugos_config as _c
-import bugos_steam_setup as _steam_setup
+import bugos_steam_env as _se
 
 VARIABLE = "PROTON_ENABLE_WAYLAND"
 FILE_NAME = "80-bugos-hdr-games.conf"
-STEAM_ID = "com.valvesoftware.Steam"
-STEAM_STOP_WAIT = 30         # seconds Steam gets to close after 'steam -shutdown'
-POLL = 1.0                   # seconds between two looks whether Steam is closed (tests: 0)
+STEAM_ID = _se.STEAM_ID
+STEAM_STOP_WAIT = _se.STEAM_STOP_WAIT   # seconds Steam gets to close after 'steam -shutdown'
+POLL = _se.POLL                         # seconds between two looks whether Steam is closed (tests: 0)
 
 
 def env_file() -> Path:
-    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(base) / "environment.d" / FILE_NAME
+    return _se.env_dir() / FILE_NAME
 
 
 def file_text() -> str:
@@ -43,36 +38,10 @@ def file_text() -> str:
 
 def is_on(path: Path | None = None) -> bool:
     """On when our environment.d file sets the variable to 1."""
-    path = path or env_file()
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError):
-        return False
-    return any(line.strip() == f"{VARIABLE}=1" for line in lines)
+    return _se.read_env_file(path or env_file()).get(VARIABLE) == "1"
 
 
-def _run(*cmd: str, timeout: int = 10) -> tuple[int, str]:
-    if not shutil.which(cmd[0]):
-        return 127, ""
-    try:
-        r = subprocess.run(list(cmd), capture_output=True, text=True, timeout=timeout, check=False)
-        return r.returncode, r.stdout or ""
-    except (OSError, subprocess.SubprocessError):
-        return 1, ""
-
-
-def _start(*cmd: str) -> bool:
-    """Start a program on its own (it keeps running when Settings closes)."""
-    if not shutil.which(cmd[0]):
-        return False
-    try:
-        subprocess.Popen(list(cmd), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True)
-        return True
-    except OSError:
-        return False
-
-
+_run, _start = _se._run, _se._start
 RUN, START = _run, _start   # tests put fakes here
 
 
@@ -94,9 +63,9 @@ def set_on(on: bool, path: Path | None = None) -> bool:
     except OSError:
         return False
     if on:
-        RUN("systemctl", "--user", "set-environment", f"{VARIABLE}=1")
+        _se.session_env({VARIABLE: "1"}, run=RUN)
     else:
-        RUN("systemctl", "--user", "unset-environment", VARIABLE)
+        _se.session_env({}, [VARIABLE], run=RUN)
     return is_on(path) == on
 
 
@@ -105,40 +74,23 @@ def status() -> bool:
 
 
 # --------------------------------------------------------------------------------------------------- Steam ---
+# The Steam helpers live in bugos_steam_env (shared with Upscaling); these keep the names HDR in games always had.
 
 def steam_installed(roots: list[Path] | None = None) -> bool:
     """Steam from the Store (Flatpak), for this account or for everyone."""
-    if _c.VOORBEELD:
-        return True
-    roots = roots if roots is not None else [Path.home() / ".local/share/flatpak", Path("/var/lib/flatpak")]
-    return any((r / "app" / STEAM_ID / "current").exists() for r in roots)
+    return _se.steam_installed(roots)
 
 
 def steam_running() -> bool:
-    if _c.VOORBEELD:
-        return bool(_c._VB.get("steam_running", True))
-    code, out = RUN("flatpak", "ps", "--columns=application")
-    return code == 0 and any(line.strip() == STEAM_ID for line in out.splitlines())
+    return _se.steam_running(RUN)
 
 
 def start_command(on: bool) -> list[str]:
     """Steam with the variable set (or set to 0: Proton reads that as off), whatever this session holds."""
-    return ["flatpak", "run", f"--env={VARIABLE}={'1' if on else '0'}", STEAM_ID]
+    return _se.start_command({VARIABLE: "1" if on else "0"})
 
 
 def restart_steam(on: bool) -> str:
-    """Close Steam nicely ('steam -shutdown', as its own menu does) and start it again with the setting.
-    Returns 'started', 'still_running' (Steam did not close: a game or a download may hold it) or 'failed'."""
-    if _c.VOORBEELD:
-        return "started"
-    if steam_running():
-        RUN("flatpak", "run", STEAM_ID, "-shutdown", timeout=20)
-        deadline = time.monotonic() + STEAM_STOP_WAIT
-        while steam_running():
-            if time.monotonic() >= deadline:
-                return "still_running"
-            time.sleep(POLL)
-    # In a scope of its own (app-bugos-steam-*.scope), as KDE starts apps: started straight from Settings it would land
-    # in Settings' own scope, so the Task Manager would show it as part of Settings, and stopping Settings there would
-    # also stop Steam and the game that runs in it.
-    return "started" if START(*_steam_setup.own_scope(tuple(start_command(on)))) else "failed"
+    """Close Steam nicely and start it again with the setting: 'started', 'still_running' or 'failed'."""
+    return _se.restart_steam({VARIABLE: "1" if on else "0"}, run=RUN, start=START, poll=POLL,
+                             stop_wait=STEAM_STOP_WAIT)

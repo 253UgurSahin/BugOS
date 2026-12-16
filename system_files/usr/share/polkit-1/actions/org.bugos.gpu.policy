@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>BugOS</vendor>
+  <!-- Graphics card tuning (Settings > Apps and gaming > Graphics card) through /usr/libexec/bugos-gpu-root.
+       Every action names its first argument (exec.argv1), so pkexec picks the right one whatever order polkit lists
+       them in; guard-boot and guard-shutdown have no action here: only bugos-gpu-guard.service runs them. -->
+  <action id="org.bugos.gpu.tune">
+    <description>Change graphics card settings</description>
+    <description xml:lang="nl">Instellingen van de videokaart wijzigen</description>
+    <message>Enter your password to change graphics card settings</message>
+    <message xml:lang="nl">Typ je wachtwoord om de instellingen van de videokaart te wijzigen</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-gpu-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">apply</annotate>
+  </action>
+  <action id="org.bugos.gpu.reset">
+    <description>Reset graphics card settings</description>
+    <description xml:lang="nl">Instellingen van de videokaart terugzetten</description>
+    <message>Enter your password to change graphics card settings</message>
+    <message xml:lang="nl">Typ je wachtwoord om de instellingen van de videokaart te wijzigen</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-gpu-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">reset</annotate>
+  </action>
+  <action id="org.bugos.gpu.unlock">
+    <description>Unlock advanced graphics card tuning</description>
+    <description xml:lang="nl">Geavanceerd afstellen van de videokaart ontgrendelen</description>
+    <message>Enter your password to unlock advanced graphics card tuning</message>
+    <message xml:lang="nl">Typ je wachtwoord om geavanceerd afstellen van de videokaart te ontgrendelen</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-gpu-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">unlock</annotate>
+  </action>
+  <action id="org.bugos.gpu.lock">
+    <description>Turn off advanced graphics card tuning</description>
+    <description xml:lang="nl">Geavanceerd afstellen van de videokaart uitzetten</description>
+    <message>Enter your password to change graphics card settings</message>
+    <message xml:lang="nl">Typ je wachtwoord om de instellingen van de videokaart te wijzigen</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-gpu-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">lock</annotate>
+  </action>
+</policyconfig>

@@ -201,6 +201,7 @@ class GpuStat:
     vram_total: int = 0
     name: str = ""            # nvidia-smi gives a name; for /sys cards the window uses bugos_hardware
     slot: str = ""            # PCI address (0000:03:00.0), to match the card with bugos_hardware
+    temp: float | None = None  # °C (amdgpu hwmon temp1 'edge', nvidia-smi temperature.gpu), None when unknown
 
 
 GPU_VENDORS = {"0x1002": "amd", "0x8086": "intel", "0x10de": "nvidia"}
@@ -209,6 +210,15 @@ GPU_VENDORS = {"0x1002": "amd", "0x8086": "intel", "0x10de": "nvidia"}
 def _getal(tekst: str) -> int:
     tekst = tekst.strip()
     return int(tekst) if tekst.isdigit() else 0
+
+
+def gpu_temperature(apparaat: Path) -> float | None:
+    """The card's temperature in °C from its hwmon: the 'edge' sensor (temp1), as Windows' Task Manager shows."""
+    for hwmon in sorted(apparaat.glob("hwmon/hwmon*")):
+        waarde = lees(hwmon / "temp1_input").strip()
+        if waarde.lstrip("-").isdigit():
+            return int(waarde) / 1000
+    return None
 
 
 def gpu_stats() -> list[GpuStat]:
@@ -230,7 +240,8 @@ def gpu_stats() -> list[GpuStat]:
                 slot = ""
             kaarten.append(GpuStat(kaart.name, GPU_VENDORS.get(merk, ""), float(waarde),
                                    _getal(lees(apparaat / "mem_info_vram_used")),
-                                   _getal(lees(apparaat / "mem_info_vram_total")), "", slot))
+                                   _getal(lees(apparaat / "mem_info_vram_total")), "", slot,
+                                   gpu_temperature(apparaat)))
         elif merk == "0x10de":
             # Een slapende Nvidia-kaart niet wakker maken met nvidia-smi (kost accu); slaapt hij, dan doet hij niets.
             wakker = lees(apparaat / "power" / "runtime_status").strip() != "suspended"
@@ -243,11 +254,13 @@ def gpu_stats() -> list[GpuStat]:
 
 
 def nvidia_stats(uitvoer: str | None = None) -> list[GpuStat]:
-    """Load, video memory and name of every Nvidia card, from nvidia-smi (uitvoer: its output, for the tests)."""
+    """Load, video memory, name and temperature of every Nvidia card, from nvidia-smi (uitvoer: its output, for the
+    tests)."""
     if uitvoer is None:
         try:
             uitvoer = subprocess.run(["nvidia-smi", ("--query-gpu=index,utilization.gpu,memory.used,memory.total,"
-                                                     "name,pci.bus_id"), "--format=csv,noheader,nounits"],
+                                                     "name,pci.bus_id,temperature.gpu"),
+                                      "--format=csv,noheader,nounits"],
                                      capture_output=True, text=True, timeout=3).stdout
         except (OSError, subprocess.SubprocessError):
             return []
@@ -262,8 +275,9 @@ def nvidia_stats(uitvoer: str | None = None) -> list[GpuStat]:
         slot = delen[5].lower() if len(delen) > 5 else ""
         if slot.count(":") == 2 and len(slot.split(":")[0]) == 8:
             slot = slot[4:]   # nvidia-smi writes 00000000:01:00.0, /sys writes 0000:01:00.0
+        temp = float(delen[6]) if len(delen) > 6 and delen[6].replace(".", "", 1).isdigit() else None
         kaarten.append(GpuStat(f"nvidia{delen[0]}", "nvidia", float(delen[1]), int(gebruikt * mib), int(totaal * mib),
-                               delen[4] if len(delen) > 4 else "", slot))
+                               delen[4] if len(delen) > 4 else "", slot, temp))
     return kaarten
 
 

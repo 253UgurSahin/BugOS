@@ -1,0 +1,17 @@
+# BugOS: graphics card tuning back to the driver defaults when the previous boot did not end cleanly (a crash or a hang
+# with tuning active, or a power cut). Runs before lactd; the stop at shutdown marks the boot as clean.
+[Unit]
+Description=Reset graphics card tuning after an unclean shutdown
+DefaultDependencies=no
+After=local-fs.target
+Before=lactd.service shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/bugos-gpu-root guard-boot
+ExecStop=/usr/libexec/bugos-gpu-root guard-shutdown
+
+[Install]
+WantedBy=multi-user.target
