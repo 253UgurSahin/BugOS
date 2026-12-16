@@ -262,7 +262,7 @@ Write down what you see; a photo of the screen helps when something is wrong.
 
 **Graphics card tuning and upscaling** (an AMD RDNA 3 or RDNA 4 card; the owner's RX 9070 XT is the reference)
 - [ ] Settings > Apps and gaming > **Graphics card** opens without a password and shows the card name and driver. An
-      Nvidia or Intel PC shows only "Tuning isn't available for this graphics card." (and on Nvidia the DLSS upgrade row)
+      Intel PC, or Nvidia on nouveau, shows only "Tuning isn't available for this graphics card."
 - [ ] **FSR 4 upgrade** on, **Restart Steam**: a game with FSR 3.1 (for example Cyberpunk 2077) under GE-Proton offers
       FSR 4; `PROTON_FSR4_INDICATOR=1` in the game's launch options shows the watermark. Off removes
       `~/.config/environment.d/80-bugos-upscaling.conf`
@@ -281,6 +281,31 @@ Write down what you see; a photo of the screen helps when something is wrong.
       `journalctl -t bugos-gpu` has one line per apply, confirm, revert and reset
 - [ ] Game mode on, then check that the power limit you set stays (`power-profiles-daemon` must not overwrite it)
 - [ ] Task Manager > Performance > Graphics card shows **GPU temperature**
+
+**Graphics card tuning on Nvidia** (BugOS for Nvidia, a GeForce RTX card on the nvidia driver 520 or newer; write down
+the card, the driver from `cat /sys/module/nvidia/version` and whether it is a desktop or a laptop)
+- [ ] `ls /usr/lib64/libnvidia-ml.so.1` exists; `systemctl is-enabled lactd` says disabled before anything is tuned
+- [ ] The first visit to **Graphics card** asks no password. `journalctl -t bugos-gpu` has one `probe 10de:…` line with
+      the driver, power range, fan range and offset ranges; compare them with `nvidia-smi -q -d POWER` (Min/Max/Default
+      Power Limit). `systemctl is-active lactd` says inactive again afterwards and `/var/lib/bugos/gpu/nvml.json` exists
+- [ ] The page shows **Power limit** ("Default … W"), **Fan** and **Advanced** ("GPU and memory clock"); no Zero RPM,
+      no Voltage offset and no **Advanced tuning** unlock row. The DLSS upgrade row is under Upscaling
+- [ ] **Power limit** lower, **Apply**, password, **Keep changes**: `nvidia-smi -q -d POWER` shows the new Current Power
+      Limit while a game runs. Apply again and click nothing: after 15 seconds the old limit is back ("Reverted.")
+- [ ] **Advanced > GPU clock offset** +100 MHz and **Memory clock offset** +500 MHz, Apply, Keep: `lact cli` (as root)
+      or LACT's journal (`journalctl -u lactd`) shows the offsets on P-state 0; a game's clock in MangoHud is higher.
+      Restart: the offsets come back (lactd runs now and re-applies them)
+- [ ] **Fan > Custom curve**: the curve starts at the card's minimum + 1 %, "Now: … °C · … %" updates every two
+      seconds and `nvidia-smi --query-gpu=temperature.gpu,fan.speed --format=csv` follows the curve. **Automatic** gives
+      the fans back to the driver (the fans may stop at idle again)
+- [ ] A laptop with Intel or AMD graphics and an Nvidia card: the page opens on the Nvidia card and the chooser shows
+      both; the integrated graphics shows "Tuning isn't available for this graphics card." Power limit and Fan are
+      usually hidden on laptops (NVML reports none); note which rows appear
+- [ ] Driver older than 520 (if one is at hand): no Fan row, the rest works
+- [ ] Unclean shutdown with Nvidia tuning on: the same reset, notification and Help line as on AMD; after a driver
+      update the first visit reads the limits again (a new `probe` line in the journal)
+- [ ] **Reset**: `nvidia-smi -q -d POWER` shows the default limit again, the offsets are 0, the fans automatic, and
+      `systemctl is-enabled lactd` says disabled
 
 **Screens**
 - [ ] An OLED monitor (for example 5120x2160): in dark with True black, black areas are really off (no grey glow in a

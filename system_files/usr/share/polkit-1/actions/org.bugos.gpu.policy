@@ -58,4 +58,19 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-gpu-root</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">lock</annotate>
   </action>
+  <!-- Read only: an Nvidia card's limits through LACT/NVML, so opening the Graphics card page never asks for a
+       password (LACT's socket is root-only). Changes nothing on the card. -->
+  <action id="org.bugos.gpu.probe">
+    <description>Read graphics card limits</description>
+    <description xml:lang="nl">Grenzen van de videokaart uitlezen</description>
+    <message>Enter your password to read graphics card limits</message>
+    <message xml:lang="nl">Typ je wachtwoord om de grenzen van de videokaart uit te lezen</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-gpu-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">probe</annotate>
+  </action>
 </policyconfig>

@@ -4,7 +4,12 @@
   bugos-gpu-root apply <pci-slot>      JSON values on the first line of stdin; prints PENDING, then waits up to 15 s
                                        for 'keep' (confirm) on stdin; anything else, EOF or the timeout reverts.
                                        Prints KEPT or REVERTED. Exit 3: a value outside the driver's range (nothing
-                                       reaches LACT), 2: no such AMD card, 4: lactd could not be reached.
+                                       reaches LACT), 2: no tunable card there, 4: lactd could not be reached.
+                                       Nvidia: checked against the kept NVML limits first, then against the live
+                                       ones LACT reports, before set_gpu_config.
+  bugos-gpu-root probe <pci-slot>      Nvidia: read the card's NVML limits through LACT (starting lactd for the
+                                       moment when it does not run) and keep them in nvml.json (0644) for Settings
+                                       and Help. Read only; polkit lets the active session run it without a password.
   bugos-gpu-root reset <pci-slot|all>  Back to the driver defaults; lactd is stopped and disabled when nothing is
                                        tuned any more.
   bugos-gpu-root unlock | lock         Add or remove amdgpu's overdrive bit as a kernel argument (after a restart).
@@ -14,7 +19,8 @@
   bugos-gpu-root guard-shutdown        A clean shutdown.
 
 Values (all optional, None = driver default): power_cap (W), fan_curve ([[°C, %], ...]), zero_rpm (bool),
-clock_offset (MHz, RDNA 4), max_core_clock (MHz, RDNA 1-3), voltage_offset (mV), max_memory_clock (MHz).
+clock_offset (MHz, RDNA 4 and Nvidia), max_core_clock (MHz, RDNA 1-3), voltage_offset (mV), max_memory_clock (MHz),
+mem_clock_offset (MHz, Nvidia).
 Every change is one line in the journal (journalctl -t bugos-gpu). The state for Settings and Help is
 /var/lib/bugos/gpu/state.json (0644).
 """
@@ -32,6 +38,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 os.environ.pop("BUGOS_INSTELLINGEN_VOORBEELD", None)   # the helper always works on the real card, never sample data
+import bugos_drivers as drivers  # noqa: E402
 import bugos_gpu as gpu  # noqa: E402
 
 SLOT = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]")
@@ -73,6 +80,15 @@ def find_card(slot: str) -> gpu.Card | None:
     return next((c for c in gpu.cards() if c.slot == slot and c.supported), None)
 
 
+def wait_lactd(seconds: float = 15) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if gpu.lact_alive():
+            return True
+        time.sleep(0.2)
+    return False
+
+
 def ensure_lactd() -> bool:
     """lactd runs only once something is tuned: start (and enable) it the first time."""
     if gpu.lact_alive():
@@ -83,11 +99,8 @@ def ensure_lactd() -> bool:
     code, out = run("systemctl", "enable", "--now", "lactd.service")
     if code != 0:
         gpu.log(f"systemctl enable --now lactd.service failed: {out.strip()[-300:]}", warning=True)
-    deadline = time.monotonic() + 15
-    while time.monotonic() < deadline:
-        if gpu.lact_alive():
-            return True
-        time.sleep(0.2)
+    if wait_lactd():
+        return True
     gpu.log("lactd did not answer on " + gpu.lact_socket(), warning=True)
     return False
 
@@ -139,7 +152,8 @@ def set_card_state(slot: str, values: dict | None) -> None:
 def apply(slot: str) -> int:
     card = find_card(slot)
     if card is None:
-        gpu.log(f"apply {slot}: no AMD card on amdgpu in this slot", warning=True)
+        gpu.log(f"apply {slot}: no tunable card in this slot (AMD on amdgpu, or Nvidia with known NVML limits)",
+                warning=True)
         return 2
     try:
         values = json.loads(read_first_line() or "null")
@@ -161,6 +175,18 @@ def apply(slot: str) -> int:
         if ident is None:
             gpu.log(f"apply {slot}: lactd does not list this card", warning=True)
             return 4
+        if card.is_nvidia:   # the limits NVML reports now, not only the kept ones
+            live = gpu.lact_nvml(ident)
+            live.driver_version = drivers.nvidia_version() or live.driver_version
+            gpu.write_nvml(slot, live if live.available else None)
+            gpu.attach_nvml(card, live)
+            problems = gpu.validate(card, values) if live.available else ["NVML limits unavailable"]
+            if problems:
+                gpu.log(f"apply {slot} ({card.pci_id()}): refused by the live NVML limits, {'; '.join(problems)}",
+                        warning=True)
+                print("REFUSED " + "; ".join(problems), file=sys.stderr)
+                disable_lactd_if_idle()
+                return 3
         current = gpu.lact_request("get_gpu_config", {"id": ident}) or {}
         gpu.lact_request("set_gpu_config", {"id": ident, "config": gpu.to_lact(card, values, current)})
     except gpu.LactError as e:
@@ -195,6 +221,50 @@ def apply(slot: str) -> int:
     say("REVERTED")
     disable_lactd_if_idle()
     return 0
+
+
+# ---------------------------------------------------------------------------------------------------- probe ---
+
+def probe(slot: str) -> int:
+    """Read an Nvidia card's NVML limits through LACT and keep them for Settings and Help. A failure is kept too (for
+    this boot), so Settings shows "not available" instead of asking again on every visit."""
+    gc = next((g for g in drivers.graphics_cards() if g.slot == slot and g.vendor == "nvidia"
+               and g.driver == "nvidia"), None)
+    if gc is None:
+        gpu.log(f"probe {slot}: no Nvidia card on the nvidia driver in this slot", warning=True)
+        return 2
+    version = drivers.nvidia_version()
+
+    def keep(info: gpu.NvmlInfo) -> int:
+        if info.available and info.driver_version != version:
+            gpu.log(f"probe {slot}: NVML reports driver {info.driver_version}, the loaded module is {version}")
+        info.driver_version = version or info.driver_version   # the cache holds while this module is loaded
+        if not info.available:
+            info.boot_id = gpu.boot_id()
+        gpu.write_nvml(slot, info)
+        gpu.log(f"probe {gc.vendor_id.removeprefix('0x')}:{gc.device_id.removeprefix('0x')} "
+                + gpu.describe_nvml(slot, info), warning=not info.available)
+        say("DONE" if info.available else "UNAVAILABLE")
+        return 0
+
+    if ESCAPE_KARG in cmdline().split():
+        return keep(gpu.NvmlInfo(False, reason="escape"))
+    started = not gpu.lact_alive()
+    if started:   # only for the moment: lactd stays disabled until something is tuned
+        run("systemctl", "start", "lactd.service")
+        if not wait_lactd():
+            run("systemctl", "stop", "lactd.service")
+            return keep(gpu.NvmlInfo(False, reason="lactd"))
+    try:
+        ident = gpu.lact_id(slot)
+        info = gpu.lact_nvml(ident) if ident else gpu.NvmlInfo(False, reason="card")
+    except gpu.LactError as e:
+        gpu.log(f"probe {slot}: {e}", warning=True)
+        info = gpu.NvmlInfo(False, reason="lactd")
+    finally:
+        if started and not gpu.tuned():
+            run("systemctl", "stop", "lactd.service")
+    return keep(info)
 
 
 # ---------------------------------------------------------------------------------------------------- reset ---
@@ -368,6 +438,8 @@ def main(argv: list[str]) -> int:
         return apply(argv[1].lower())
     if len(argv) == 2 and argv[0] == "reset" and (argv[1] == "all" or SLOT.fullmatch(argv[1].lower())):
         return reset(argv[1].lower())
+    if len(argv) == 2 and argv[0] == "probe" and SLOT.fullmatch(argv[1].lower()):
+        return probe(argv[1].lower())
     commands = {"unlock": unlock, "lock": lock, "guard-boot": guard_boot, "guard-shutdown": guard_shutdown}
     if len(argv) == 1 and argv[0] in commands:
         return commands[argv[0]]()
