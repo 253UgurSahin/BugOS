@@ -44,25 +44,6 @@ def fake_drives() -> str:
     return f"{stick}:{drive}"
 
 
-def help_all_good(g: dict) -> None:
-    """'Something is not working' with everything fine (the build computer has no Wi-Fi or printer)."""
-    Result, OK = g["Uitslag"], g["OK"]
-    good = [("controle_internet", "Internet", "You are connected to the internet."),
-            ("controle_wifi", "Wi-Fi", "Wi-Fi is on."),
-            ("controle_bluetooth", "Bluetooth", "Bluetooth is on."),
-            ("controle_geluid", "Sound", "Sound works."),
-            ("controle_printer", "Printer", "Printer is ready."),
-            ("controle_opslag", "Storage", "Enough space: 212 GB free."),
-            ("controle_updates", "Updates", "Everything is up to date.")]
-    checks = []
-    for name, title, text in good:
-        def check(title=title, text=text):
-            return Result(title, OK, text)
-        check.__name__ = name  # the app picks the icon by this name
-        checks.append(check)
-    g["CONTROLES"][:] = checks
-
-
 def program(*names: str) -> str:
     """The first program that exists (new English name first, then the old Dutch one in older images)."""
     for n in names:
@@ -74,7 +55,6 @@ def program(*names: str) -> str:
 
 
 WELCOME = ("usr/bin/bugos-welcome", "usr/bin/bugos-welkom")
-HELP = ("usr/bin/bugos-help", "usr/bin/bugos-hulp")
 SETTINGS = ("usr/bin/bugos-settings", "usr/bin/bugos-instellingen")
 STORE = ("usr/bin/bugos-store", "usr/bin/bugos-winkel")
 BACKUP = ("usr/bin/bugos-backup",)
@@ -98,8 +78,10 @@ SAMPLE = {"BUGOS_INSTELLINGEN_VOORBEELD": "1"}
 # name: (programs, arguments, extra environment, prepare(globals), state(window), crop (x, y, w, h) in real pixels)
 SCENES = {
     "welcome": (WELCOME, [], {}, None, lambda w: (w.stapels.setCurrentIndex(3), w.ververs()), None),
-    "help": (HELP, [], {}, help_all_good, None, None),
-    "help-crop": (HELP, [], {}, help_all_good, None, (0, 0, 1760, 1120)),
+    # Troubleshoot is a page of Settings (bugos-help only opens it); the sample results come from
+    # bugos_settings_troubleshoot.voorbeeld_uitslagen.
+    "help": (SETTINGS, ["troubleshoot"], SAMPLE, None, None, None),
+    "help-crop": (SETTINGS, ["troubleshoot"], SAMPLE, None, None, (480, 0, 1760, 1120)),
     "settings": (SETTINGS, [], SAMPLE, None, None, None),
     "power-crop": (SETTINGS, ["updates"], SAMPLE, None, None, (480, 0, 1760, 1100)),
     "store": (STORE, [], {"BUGOS_GEINSTALLEERD": "org.mozilla.firefox,org.libreoffice.LibreOffice,org.videolan.VLC,com.valvesoftware.Steam"}, None, None, None),

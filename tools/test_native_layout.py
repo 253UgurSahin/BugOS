@@ -85,6 +85,8 @@ ZELFDE_MAG = {
     "AMD Radeon RX 9070 XT", "amdgpu · ",
     # Settings > Bluetooth > Other devices: the sample devices' model names, as UPower reports them (bugos_gear).
     "Arctis Nova 7", "DualSense Wireless Controller",
+    # Settings > Printers and scanning > Scanners and Default apps > Presentations: the sample scanners' and apps' names.
+    "Canon TS5300 series", "Epson DS-1630", "LibreOffice ",
 }
 # Nederlandse namen in de voorbeeldstand die andere pakketten nog vertalen (D08 in het verslag). Tot dan: gemeld,
 # geen fout. Zodra ze vertaald zijn, verschijnen ze vanzelf niet meer (en meldt de test 'OPGELOST?': haal ze weg).

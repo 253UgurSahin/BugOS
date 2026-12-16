@@ -272,6 +272,33 @@ for f in ODbL-1.0.txt DbCL-1.0.txt AWACY-MIT.txt; do
     klopt '[ -s "/usr/share/licenses/bugos-games-compat/$f" ]' "Store: licence text $f for the game compatibility data"
 done
 
+# Office documents: Microsoft's fonts resolve to metric-compatible ones, so .docx/.xlsx keep their line breaks.
+klopt 'rpm -q google-carlito-fonts google-crosextra-caladea-fonts >/dev/null' "Office: Carlito and Caladea are installed"
+for paar in "Calibri=Carlito" "Cambria=Caladea" "Arial=Liberation Sans" "Times New Roman=Liberation Serif" \
+            "Courier New=Liberation Mono"; do
+    klopt '[ "$(fc-match -f "%{family[0]}" "${paar%%=*}")" = "${paar#*=}" ]' \
+        "Office: fc-match ${paar%%=*} gives ${paar#*=} ($(fc-match -f '%{family[0]}' "${paar%%=*}"))"
+done
+# Privacy details: the list of connections loads with the image's Python (Settings shows nothing when it does not).
+klopt '[ "$(PYTHONPATH=/usr/lib/bugos/python python3 -c "import bugos_config_meer as m; print(len(m.connections()))" 2>/dev/null)" -gt 10 ]' \
+    "Privacy: /usr/share/bugos/privacy/connections.json loads in Privacy details"
+# Power: the sleep hook is executable, its module imports, it never fails a sleep; tmpfiles creates its state folders.
+klopt '[ -x /usr/lib/systemd/system-sleep/bugos-sleep-log ]' "sleep: /usr/lib/systemd/system-sleep/bugos-sleep-log is executable"
+klopt 'python3 -I -c "import sys; sys.path.insert(0, \"/usr/lib/bugos/python\"); import bugos_sleep, bugos_power"' \
+    "sleep: bugos_sleep and bugos_power import with the image's Python"
+klopt 'systemd-tmpfiles --create --prefix=/var/lib/bugos --prefix=/run/bugos >/dev/null 2>&1; [ -d /var/lib/bugos ] && [ -d /run/bugos ]' \
+    "sleep: tmpfiles creates /var/lib/bugos and /run/bugos"
+klopt '/usr/lib/systemd/system-sleep/bugos-sleep-log pre suspend && /usr/lib/systemd/system-sleep/bugos-sleep-log post suspend' \
+    "sleep: bugos-sleep-log pre and post exit 0"
+# Troubleshoot and app Advanced options: the root helper and the polkit actions it is started through.
+klopt '[ -x /usr/libexec/bugos-troubleshoot-root ]' "Troubleshoot: /usr/libexec/bugos-troubleshoot-root is executable"
+for actie in org.bugos.troubleshoot.waitonline:troubleshoot org.bugos.troubleshoot.journal:troubleshoot \
+             org.bugos.apps.repair:apps org.bugos.printers.wachtrij:printers org.bugos.printers.hervatten:printers; do
+    klopt 'grep -q "<action id=\"${actie%%:*}\"" "/usr/share/polkit-1/actions/org.bugos.${actie#*:}.policy"' \
+        "Troubleshoot: polkit action ${actie%%:*}"
+done
+klopt 'desktop-file-validate /usr/share/applications/bugos-help.desktop' "Troubleshoot: bugos-help.desktop is valid"
+
 # 5. De BugOS-stijl voor nieuwe gebruikers (style.sh)
 klopt 'grep -q "LookAndFeelPackage=org.bugos.desktop" /etc/xdg/kdeglobals' "stijl: look-and-feel org.bugos.desktop"
 klopt 'grep -A3 "^\[Icons\]" /etc/xdg/kdeglobals | grep -q "Theme=BugOS"' "stijl: pictogramthema BugOS"

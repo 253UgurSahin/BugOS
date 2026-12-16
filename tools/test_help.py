@@ -354,6 +354,46 @@ klopt("Graphics card tuning: custom" in _report and '0000:03:00.0: {"power_cap":
 klopt(ts.controle_videokaart in ts.CONTROLES and ts.ICONEN.get("controle_videokaart") == "lijn:videokaart",
       "graphics card: Troubleshoot checks it, with its own icon")
 
+# ======================================================================================================= sleep ===
+# The same verdict as the line on Settings > Power: the history of the system-sleep hook (bugos_sleep). Nothing on
+# screen while the last three sleeps went fine; the log lines only in the journal; the fix opens Settings > Power.
+_sleep_state = TMP / "sleep-state"
+_sleep_state.mkdir()
+os.environ["BUGOS_STATE_DIR"] = str(_sleep_state)
+_ok = {"action": "suspend", "state": "s2idle", "duration": 3600, "result": "ok"}
+_s0 = ts.controle_slaap()
+(_sleep_state / "sleep-history.json").write_text(json.dumps([_ok, _ok, _ok]))
+_s1 = ts.controle_slaap()
+(_sleep_state / "sleep-history.json").write_text(json.dumps(
+    [_ok, {"action": "suspend", "result": "failed", "device": "0000:00:14.0", "errno": -16}]))
+JOURNAL.write_text("")
+_s2 = ts.controle_slaap()
+_s2_journal = JOURNAL.read_text()
+(_sleep_state / "sleep-history.json").write_text(json.dumps(
+    [{"action": "suspend", "state": "s2idle", "duration": 7 * 3600, "result": "drain", "battery": [81, 60],
+      "rate": 3.0}, _ok]))
+_s3 = ts.controle_slaap()
+(_sleep_state / "sleep-history.json").write_text(json.dumps(
+    [_ok, {"action": "suspend", "state": "s2idle", "duration": 7200, "result": "shallow", "residency": 0}]))
+_s4 = ts.controle_slaap()
+(_sleep_state / "sleep-history.json").write_text(json.dumps(
+    [{"action": "suspend", "result": "failed"}, _ok, _ok, _ok]))
+_s5 = ts.controle_slaap()
+os.environ.pop("BUGOS_STATE_DIR")
+klopt(_s0.stand == ts.OK and _s1.stand == ts.OK and _s1.tekst == "Normal" and _s1.repareer is None,
+      f"sleep: no history or three good sleeps is 'Normal' without a button ({_s0.tekst}, {_s1.tekst})")
+klopt(_s2.stand == ts.LET_OP and _s2.tekst == "Didn't work last time" and _s2.repareer_tekst == "Power settings"
+      and _s2.instelling == "energie", f"sleep: a failed last sleep needs attention and opens Power ({_s2.tekst})")
+klopt("suspend failed: device 0000:00:14.0 errno -16" in _s2_journal and "0000:00:14.0" not in _s2.tekst,
+      "sleep: the failing device goes to the journal, not on screen")
+klopt(_s3.stand == ts.LET_OP and _s3.tekst == "Battery drained during sleep",
+      f"sleep: a draining sleep among the last three ({_s3.tekst})")
+klopt(_s4.stand == ts.LET_OP and _s4.tekst == "Didn't reach low power",
+      f"sleep: a desktop sleep that never reached low power ({_s4.tekst})")
+klopt(_s5.stand == ts.OK, f"sleep: a failure older than the last three sleeps is forgotten ({_s5.tekst})")
+klopt(ts.controle_slaap in ts.CONTROLES and ts.ICONEN.get("controle_slaap") == "lijn:maan",
+      "sleep: Troubleshoot checks it, with its own icon")
+
 # =========================================================================================== all checks, order ===
 _volgorde = [c.__name__ for c in ts.CONTROLES]
 klopt(_volgorde[:4] == ["controle_internet", "controle_wifi", "controle_bluetooth", "controle_geluid"]

@@ -47,6 +47,7 @@ def voorbeeld_uitslagen() -> list[ts.Uitslag]:
                                           lambda: None)])),
         ("controle_apps", U(t("Apps", "Apps"), ts.OK, t("Geen crashes", "No crashes"),
                             acties=[(t("Alle apps repareren", "Repair all apps"), lambda: None)])),
+        ("controle_slaap", U(t("Slaapstand", "Sleep"), ts.OK, t("Normaal", "Normal"))),
         ("controle_schaal", U(t("Schaal van apps", "App scaling"), ts.OK, t("Scherp", "Sharp"))),
         ("controle_videokaart", U(t("Videokaart", "Graphics card"), ts.OK, t("Standaardinstellingen", "Default settings"))),
     ]

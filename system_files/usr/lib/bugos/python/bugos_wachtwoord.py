@@ -663,7 +663,7 @@ def voorbeeld(staat: str = "begin") -> dict:
     # Geen echte procesnummers: details() zou dan /proc lezen, en in de voorbeeldstand hoort niets van deze computer.
     if staat == "pkexec":
         verzoek = Verzoek(PKEXEC_ACTIE, "", "", {}, "voorbeeld", [m.uid for m in mensen])
-        app = App(t("Er werkt iets niet", "Something is not working"), "bugos-help",
+        app = App(t("Probleemoplossing", "Troubleshoot"), "bugos-help",
                   "/usr/bin/python3 /usr/bin/bugos-help")
         opdracht = "systemctl restart cups"
     else:

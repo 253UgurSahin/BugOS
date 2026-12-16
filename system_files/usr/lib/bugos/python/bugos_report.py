@@ -47,6 +47,7 @@ FILES = [
     ("hardware.txt", "lspci -nnk, lsusb, DMI vendor, product and BIOS (no serial numbers)"),
     ("storage.txt", "lsblk -o NAME,SIZE,TYPE,FSTYPE,FSUSE%,ROTA,TRAN"),
     ("boot.txt", "systemd-analyze time and blame (top 20), systemctl --failed"),
+    ("sleep.txt", "Sleep state and the last ten sleeps (bugos-sleep-log)"),
     ("journal-system.txt", "System journal, warnings and errors, this boot and the previous boot"),
     ("journal-user.txt", "Your session's journal, warnings and errors, this boot"),
     ("crashes.txt", "coredumpctl list, last 7 days (no core dumps)"),
@@ -233,6 +234,18 @@ def boot() -> str:
             + section("systemctl --failed", run("systemctl", "--failed", "--no-pager", "--plain")))
 
 
+def sleep() -> str:
+    """The sleep state (/sys/power/mem_sleep) and the last ten sleeps, newest first, as in journalctl -t bugos-sleep."""
+    try:
+        import bugos_sleep
+        kind, lines = bugos_sleep.summary()
+        state = bugos_sleep.mem_sleep() or UNAVAILABLE
+    except Exception as e:  # noqa: BLE001  the report must always come out
+        return f"{UNAVAILABLE} ({type(e).__name__})"
+    return (section("Sleep state", state) + section("Problem among the last sleeps", kind or "none")
+            + section("Last sleeps", "\n".join(lines) or "No sleeps recorded."))
+
+
 def collect(include_apps: bool = True, checks: str | None = None, journal: str | None = None) -> dict[str, str]:
     """{file name: text} for every file of FILES, not yet redacted. checks: the Troubleshoot results as text (the
     page has them; otherwise they are run now). journal: the system journal read as an administrator."""
@@ -250,6 +263,7 @@ def collect(include_apps: bool = True, checks: str | None = None, journal: str |
         "hardware.txt": hardware(),
         "storage.txt": run("lsblk", "-o", "NAME,SIZE,TYPE,FSTYPE,FSUSE%,ROTA,TRAN"),
         "boot.txt": boot(),
+        "sleep.txt": sleep(),
         "journal-system.txt": journal if journal is not None else system_journal(),
         "journal-user.txt": run("journalctl", "--user", "--no-pager", "-b", "-p", "warning", "-o", "short-monotonic",
                                 "-n", "1000", timeout=30),

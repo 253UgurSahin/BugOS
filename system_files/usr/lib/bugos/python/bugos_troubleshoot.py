@@ -751,6 +751,30 @@ def schaal_herstellen() -> None:
     log("app scaling: XwaylandClientsScale=true")
 
 
+# ------------------------------------------------------------------------------------------------ sleep ---
+
+def controle_slaap() -> Uitslag:
+    """Sleep: the history the system-sleep hook writes (bugos_sleep, /var/lib/bugos/sleep-history.json), with the
+    same verdict as the line on Settings > Power: a failed, shallow or draining sleep among the last three."""
+    import bugos_sleep
+    naam = t("Slaapstand", "Sleep")
+    history = bugos_sleep.read_history()
+    found = bugos_sleep.problem(history)
+    if not found:
+        return Uitslag(naam, OK, t("Normaal", "Normal"))
+    kind, last, entry = found
+    log("sleep: " + "; ".join(bugos_sleep.log_line(e) for e in reversed(history[-bugos_sleep.RECENT:])), warning=True)
+    if kind == "failed":
+        tekst = t("Werkte de vorige keer niet", "Didn't work last time") if last else \
+            t("Werkte onlangs niet", "Didn't work recently")
+    elif kind == "drain" or entry.get("battery"):
+        tekst = t("Batterij liep leeg tijdens slaapstand", "Battery drained during sleep")
+    else:
+        tekst = t("Bereikte geen laag verbruik", "Didn't reach low power")
+    return Uitslag(naam, LET_OP, tekst, lambda: start("bugos-settings", "energie"),
+                   t("Energie-instellingen", "Power settings"), instelling="energie")
+
+
 # -------------------------------------------------------------------------------------- graphics card ---
 
 def gpu_reset_all() -> None:
@@ -782,14 +806,15 @@ def controle_videokaart() -> Uitslag:
 
 CONTROLES = [controle_internet, controle_wifi, controle_bluetooth, controle_geluid, controle_geluid_uitgang,
              controle_bluetooth_audio, controle_printer, controle_opslag, controle_updates, controle_opstarten,
-             controle_apps, controle_schaal, controle_videokaart]
+             controle_apps, controle_slaap, controle_schaal, controle_videokaart]
 
 ICONEN = {
     "controle_internet": "lijn:wereld", "controle_wifi": "lijn:wifi", "controle_bluetooth": "lijn:bluetooth",
     "controle_geluid": "lijn:geluid", "controle_geluid_uitgang": "lijn:schermen",
     "controle_bluetooth_audio": "lijn:bluetooth", "controle_printer": "lijn:printer",
     "controle_opslag": "lijn:opslag", "controle_updates": "lijn:verversen", "controle_opstarten": "lijn:klok",
-    "controle_apps": "lijn:apps", "controle_schaal": "lijn:vol_scherm", "controle_videokaart": "lijn:videokaart",
+    "controle_apps": "lijn:apps", "controle_slaap": "lijn:maan", "controle_schaal": "lijn:vol_scherm",
+    "controle_videokaart": "lijn:videokaart",
 }
 TEKEN = {OK: "✅", LET_OP: "⚠️", PROBLEEM: "❌", ONBEKEND: "❔"}
 

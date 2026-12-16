@@ -200,7 +200,7 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
 - [ ] Store → **My apps**: every app has **Remove** (also Firefox and Steam). Remove Firefox, restart twice: it does not come back by itself. Install it again from the Store: it is back
 - [ ] Settings → Apps and gaming → **My apps**: the same list, each with **Remove**; removing asks first and then the app is gone from the list
 - [ ] The ladybug at the bottom left is the **BugOS start menu**: search for "wifi" and open the page; the Windows key opens the menu
-- [ ] **Right-click an app in the start menu** (a pinned tile, a line in "All apps", a search result): a menu for that app, not the Start button's list. Firefox: "Open", "New window", "New private window" (opens a private window), "Pin to Start"/"Unpin from Start" (the tile appears or disappears at once, the menu stays open), "Pin to taskbar"/"Unpin from taskbar" (the icon appears or disappears on the taskbar at once), "Uninstall" (opens the Store on Firefox; nothing is removed until you confirm there). A BugOS app (Files) has no "Uninstall". The right-click never starts the app; a click next to the menu only closes it; the menu never sticks out of the start menu. Keyboard: Menu key or Shift+F10 on a highlighted app opens it, arrows and Enter choose, Esc closes. Right-click the Start button itself: still Task Manager, Settings, Files, Terminal, Something is not working
+- [ ] **Right-click an app in the start menu** (a pinned tile, a line in "All apps", a search result): a menu for that app, not the Start button's list. Firefox: "Open", "New window", "New private window" (opens a private window), "Pin to Start"/"Unpin from Start" (the tile appears or disappears at once, the menu stays open), "Pin to taskbar"/"Unpin from taskbar" (the icon appears or disappears on the taskbar at once), "Uninstall" (opens the Store on Firefox; nothing is removed until you confirm there). A BugOS app (Files) has no "Uninstall". The right-click never starts the app; a click next to the menu only closes it; the menu never sticks out of the start menu. Keyboard: Menu key or Shift+F10 on a highlighted app opens it, arrows and Enter choose, Esc closes. Right-click the Start button itself: still Task Manager, Settings, Files, Terminal, Troubleshoot
 - [ ] **Start, Recently used below Pinned** (new desktop, fresh user): open Start: below Pinned and Recommended "Recently used" says "Apps you open will appear here."; "All apps ›" still opens All apps. Open an app from Start, one from a pinned taskbar button and one from Files or a terminal (its window opens): all three are on top in Recently used, newest first, each once, at most 15, never a Settings page or a dialog. With 15 apps the page scrolls and still opens at the top (Pinned in view). Switching to another virtual desktop with apps open there does not move them up. Settings → Privacy → "Remember the files you opened" off (Start closed, then open it): the list is already empty and stays empty until it is on again; "Clear the list of recent files" empties it too
 - [ ] **Start, All apps below Pinned** (new desktop, Settings → Appearance → Taskbar and Start → All apps; also on a big screen and in light, dark and true black): open Start: Pinned, Recommended, then "All apps" A to Z under letter headers in the same page; the wheel and touchpad scroll smoothly, the page always opens at the top. "All apps ›" scrolls to the list. Keyboard only: Down from the search field to the first tile, arrows over the tiles and into the list, Up back, Enter opens, typing searches, Esc closes. Right-click an app in All apps: Pin to Start, Pin to taskbar, Uninstall (Store) work as on a tile. Settings → Appearance → **Taskbar and Start**: Grid (tiles, no letters), Recently used (the default), Nothing (only Pinned): each change shows the next time Start opens, without signing out; at 150 % text the rows and tiles grow and nothing overlaps
 - [ ] The **quick menu** (two sliders, next to the system tray): turn Wi-Fi off and on; the little arrow next to Wi-Fi opens Settings
@@ -370,6 +370,34 @@ the card, the driver from `cat /sys/module/nvidia/version` and whether it is a d
       download is checked against GitHub's SHA-256 (`journalctl --user | grep bugos-store-direct` shows no error), it
       starts from the Start menu and finds a game in Flatpak Steam's library
 
+**Office documents, scanners and privacy**
+- [ ] `fc-match Calibri` says Carlito, `fc-match Cambria` Caladea, `fc-match Arial` Liberation Sans. A .docx made in
+      Word with Calibri opens in LibreOffice (Store) with the same page count and line breaks
+- [ ] Settings > Apps > Default apps > **Presentations**: LibreOffice Impress after installing LibreOffice; without it,
+      **Get an app in the Store** opens the Store's office search
+- [ ] Settings > Devices > Printers and scanning > **Scanners**: a network scanner (eSCL/AirScan) and a USB scanner
+      are listed once each, labelled Network or USB, no webcam; **Scan** opens Skanpage on that scanner. Without a
+      scanner: "No scanners found"
+- [ ] Settings > Account and privacy > Privacy and security: **Connectivity checks** off survives a restart
+      (`busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager
+      org.freedesktop.NetworkManager ConnectivityCheckEnabled` says false) and updates, the Store and Welcome still
+      see the internet. Secure Boot and Device encryption match `mokutil --sb-state` and `lsblk -f`
+- [ ] Privacy details lists every connection; each "Open" goes to its page
+
+**Power, battery and sleep** (a laptop; the charge limit needs one that UPower supports, e.g. ThinkPad, ASUS, Framework)
+- [ ] Settings > Power and the quick menu show the same power mode; changing it in one shows in the other at once
+      (`busctl get-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile`)
+- [ ] **Battery health** matches `upower -i $(upower -e | grep BAT)` (energy-full / energy-full-design); Details
+      shows the cycle count when the battery reports one
+- [ ] **Limit charging to 80%** on: plugged in, the battery stops at the limit and the Battery row says "plugged in,
+      charge limit on" (no password asked). On a laptop without support: switched off, greyed, "Not supported on
+      this laptop"
+- [ ] Sleep 15 minutes and wake up: `journalctl -t bugos-sleep` has one line (state, duration, battery, residency)
+      and `/var/lib/bugos/sleep-history.json` grew; no SELinux denial (`ausearch -m avc -ts recent | grep sleep`).
+      A desktop on s2idle: the line has a residency percentage, or no residency when the counter is missing
+- [ ] After a sleep that failed or drained the battery: Settings > Power shows one line with **Details**, and
+      Troubleshoot lists **Sleep** with **Power settings**
+
 **Screens**
 - [ ] An OLED monitor (for example 5120x2160): in dark with True black, black areas are really off (no grey glow in a
       dark room), and there is no colour fringe around text; the pointer is sharp at 150% and 200% scaling
@@ -424,7 +452,7 @@ the card, the driver from `cat /sys/module/nvidia/version` and whether it is a d
 - [ ] Advanced > **Performance**: CPU (per-core toggle, base speed, cores, up time), Memory (composition bar), every disk with its model and SSD/HDD/NVMe, Wi-Fi/Ethernet send and receive, and the graphics card (AMD: load and video memory; Nvidia: through nvidia-smi). Graphs move smoothly and stay sharp at 125 %, 150 % and 200 %
 - [ ] Advanced > **Services**: Stop and Start a harmless service of the computer (for example `cups`): the password window appears and the state changes; a BugOS or system service (sddm, pipewire, systemd-*) cannot be touched
 - [ ] Advanced > **Details**: right-click the column header to add Command line or Threads; it is remembered
-- [ ] "Something is not working" on a nearly full disk: the storage check says so, and **What takes up the most space** shows your biggest folders
+- [ ] Troubleshoot on a nearly full disk: the storage check says so, and **What takes up the most space** shows your biggest folders
 
 ## Downloading BugOS Switch (for Windows)
 

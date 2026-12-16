@@ -56,9 +56,9 @@ Did something go wrong after an update? Then you go back to yesterday's version 
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="website/assets/help-dark.webp">
-        <img src="website/assets/help-light.webp" alt="Something is not working: the help app">
+        <img src="website/assets/help-light.webp" alt="Troubleshoot in Settings">
       </picture>
-      <p align="center"><b>Something is not working</b>: BugOS checks it and fixes it</p>
+      <p align="center"><b>Troubleshoot</b>: find and fix common problems</p>
     </td>
   </tr>
   <tr>

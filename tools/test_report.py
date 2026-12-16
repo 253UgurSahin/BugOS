@@ -133,8 +133,20 @@ klopt(report.redact("user bo, /home/bo/x", report.Redactor(user="bo", home="/hom
       "redaction: a user name of 2 letters stays as a word (too common), its home path still goes")
 
 # ================================================================================================ collecting ===
+# Sleep: the state from /sys/power/mem_sleep and the history of the system-sleep hook (bugos_sleep).
+(TMP / "sys" / "power").mkdir(parents=True, exist_ok=True)
+(TMP / "sys" / "power" / "mem_sleep").write_text("[s2idle] deep\n")
+(TMP / "sleep-state").mkdir()
+(TMP / "sleep-state" / "sleep-history.json").write_text(
+    '[{"action": "suspend", "state": "s2idle", "duration": 25920, "result": "ok", "battery": [81, 74], "rate": 0.97},'
+    ' {"action": "suspend", "result": "failed", "device": "0000:00:14.0", "errno": -16}]')
+os.environ["BUGOS_STATE_DIR"] = str(TMP / "sleep-state")
 _files = report.build(include_apps=True, checks="Sound: Muted\nTroubleshooting on annas-laptop", journal=None,
                       redactor=R, now=time.mktime((2026, 12, 15, 10, 7, 0, 0, 0, -1)))
+klopt("### Sleep state\ns2idle" in _files["sleep.txt"] and "### Problem among the last sleeps\nfailed" in _files["sleep.txt"]
+      and _files["sleep.txt"].index("suspend failed: device 0000:00:14.0 errno -16")
+      < _files["sleep.txt"].index("suspend s2idle 7h12m ok, battery 81%->74% (0.97%/h)"),
+      f"collect: sleep.txt has the sleep state and the last sleeps, newest first ({_files['sleep.txt']!r})")
 klopt(list(_files) == report.file_list() and list(_files)[-1] == "README.txt",
       f"collect: exactly the files of the list, then README.txt ({list(_files)})")
 klopt(_files["display.txt"].strip() == report.UNAVAILABLE, f"collect: a missing program (kscreen-doctor) says "

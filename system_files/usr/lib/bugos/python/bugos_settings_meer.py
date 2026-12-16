@@ -198,7 +198,7 @@ class PrivacyPagina(Blad):
 
     def bouw(self) -> None:
         g = self.kaart(t("Diagnostiek", "Diagnostics"))
-        g.voeg(Rij("grafiek", t("Diagnostische gegevens", "Diagnostic data"),
+        g.voeg(Rij("grafiek", t("Diagnosegegevens", "Diagnostic data"),
                    t("Crash- en hulprapporten blijven op deze computer",
                      "Crash and help reports stay on this computer"),
                    _staat_chip(t("Niet verstuurd", "Not sent"), True)))
@@ -255,7 +255,7 @@ class PrivacyPagina(Blad):
         self.fw.setEnabled(False)   # tot we weten hoe hij staat
         self.fw_rij.hide()
         self.updates_rij = Rij("verversen", t("Updates", "Updates"), "", _staat_chip("…", None))
-        self.secure_rij = Rij("aan", t("Secure Boot", "Secure Boot"), "", _staat_chip("…", None))
+        self.secure_rij = Rij("aan", t("Beveiligd opstarten", "Secure Boot"), "", _staat_chip("…", None))
         self.versleuteld_rij = Rij("opslag", t("Apparaatversleuteling", "Device encryption"), "",
                                    _staat_chip("…", None))
         for rij in (self.updates_rij, self.secure_rij, self.versleuteld_rij):
