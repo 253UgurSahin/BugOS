@@ -324,8 +324,8 @@ klopt 'HOME=/tmp /usr/libexec/bugos-console status --json | jq -e "(.available |
     "Console mode: bugos-console status --json is JSON with available, reason, autostart and switching"
 klopt 'systemctl cat sddm.service 2>/dev/null | grep -qx "ExecStartPre=-/usr/libexec/bugos-console-root boot"' \
     "Console mode: sddm.service clears a leftover one-shot sign-in before SDDM starts"
-klopt 'desktop-file-validate /usr/share/applications/bugos-console-mode.desktop && grep -qx "TryExec=/usr/libexec/bugos-console" /usr/share/applications/bugos-console-mode.desktop' \
-    "Console mode: bugos-console-mode.desktop (Start menu) is valid and needs the backend"
+klopt 'desktop-file-validate /usr/share/applications/bugos-console-mode.desktop && grep -qx "TryExec=/var/lib/flatpak/exports/bin/com.valvesoftware.Steam" /usr/share/applications/bugos-console-mode.desktop' \
+    "Console mode: bugos-console-mode.desktop (Start menu) is valid and only shows once Steam is installed"
 # Troubleshoot and app Advanced options: the root helper and the polkit actions it is started through.
 klopt '[ -x /usr/libexec/bugos-troubleshoot-root ]' "Troubleshoot: /usr/libexec/bugos-troubleshoot-root is executable"
 klopt '/usr/libexec/bugos-troubleshoot-root >/dev/null 2>&1; [ $? -eq 2 ] && python3 -I -c "import sys; sys.path.insert(0, \"/usr/lib/bugos/python\"); import bugos_network_mounts as n; n.network_mounts()"' \
