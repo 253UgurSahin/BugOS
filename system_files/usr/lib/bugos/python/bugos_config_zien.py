@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -325,6 +326,30 @@ def aanwijzers() -> list[Aanwijzer]:
             if a is not None:
                 lijst.append(a)
     return sorted(lijst, key=lambda a: (a.touchpad, a.naam.lower()))
+
+
+# Linux input bus types (BUS_USB, BUS_BLUETOOTH in input.h).
+BUS_TYPES = {"0003": "usb", "0005": "bluetooth"}
+# Preview: the sample mouse (event5) is a Logitech G502 X (bugos_gear's sample ratbag device and battery).
+SAMPLE_IDS = {"event5": ("usb", "046d", "c08b")}
+
+
+def vendor_product(sysnaam: str) -> tuple[str, str, str] | None:
+    """(bus, vendor, product) of a KWin input device, from /sys/class/input/<sysnaam>/device/id: 'event5' ->
+    ('usb', '046d', 'c08b'). Lower-case hex; bus is 'usb', 'bluetooth' or ''. None when /sys does not say."""
+    if _c.VOORBEELD:
+        return SAMPLE_IDS.get(sysnaam)
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", sysnaam or "") or sysnaam.startswith("."):
+        return None
+    base = Path(os.environ.get("BUGOS_SYS", "/sys")) / "class" / "input" / sysnaam / "device" / "id"
+    try:
+        bus, vendor, product = ((base / n).read_text(encoding="utf-8").strip().lower()
+                                for n in ("bustype", "vendor", "product"))
+    except OSError:
+        return None
+    if not re.fullmatch(r"[0-9a-f]{1,4}", vendor) or not re.fullmatch(r"[0-9a-f]{1,4}", product) or int(vendor, 16) == 0:
+        return None
+    return BUS_TYPES.get(bus.zfill(4), ""), vendor.zfill(4), product.zfill(4)
 
 
 EIGENSCHAP = {"aan": ("enabled", "b"), "linkshandig": ("leftHanded", "b"), "natuurlijk": ("naturalScroll", "b"),

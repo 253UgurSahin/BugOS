@@ -5,7 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import bugos_config as bi
-from bugos_ui import (K, Banner, Groep, Knop, Rij, label, leeg_groep, lijn_icoon, schermmaat, schuifbaar,
+import bugos_gear as gear
+from bugos_ui import (K, Banner, Groep, Knop, Rij, label, leeg_groep, lijn_icoon, schermmaat, schuifbaar, sectie,
                       sectie_met_knop, t, vraag_tekst)
 from bugos_settings_onderdelen import Blad, Doorloop, Keuzes, meer_knop, op_achtergrond, schuifje, tegelijk
 from PySide6.QtCore import ClassInfo, QEventLoop, QObject, Qt, QTimer, Signal, Slot
@@ -1692,7 +1693,8 @@ class BluetoothPagina(Blad):
     uitleg_nl = "Koptelefoons, muizen, toetsenborden en telefoons zonder draad. Klik op een apparaat om te verbinden."
     uitleg_en = "Headphones, mice, keyboards and phones without a cable. Click a device to connect."
     zoekwoorden = ("bluetooth koptelefoon oortjes muis toetsenbord telefoon koppelen draadloos bluetooth headphones "
-                   "earbuds mouse keyboard phone pair pairing wireless")
+                   "earbuds mouse keyboard phone pair pairing wireless batterij accu andere apparaten headset "
+                   "controller gamepad battery of mouse headset controller other devices")
 
     HARD_UIT = ("Bluetooth staat uit met een knop of schakelaar op de computer (vliegtuigstand). Zet die eerst om.",
                 "Bluetooth is turned off with a switch or key on the computer (airplane mode). Switch it back first.")
@@ -1708,10 +1710,29 @@ class BluetoothPagina(Blad):
         self.apparaten_kop = sectie_met_knop(t("Jouw apparaten", "Your devices"), nieuw)
         self.lay.addWidget(self.apparaten_kop)
         self.lijst = self.kaart()
+        # Other devices: mice, keyboards, headsets and controllers with a battery that are not Bluetooth devices
+        # (a cable or a 2.4 GHz receiver), from UPower (bugos_gear). Hidden when there are none.
+        self.andere_kop = sectie(t("Andere apparaten", "Other devices"))
+        self.lay.addWidget(self.andere_kop)
+        self.andere = Groep()
+        self.andere.lay.setContentsMargins(4, 4, 4, 4)
+        self.lay.addWidget(self.andere)
+        self.andere_kop.hide()
+        self.andere.hide()
 
     def ververs(self) -> None:
         op_achtergrond(self, lambda: tegelijk(bi.bt_aan, bi.bt_apparaten, lambda: bi.VOORBEELD or bi.bt_hardware(),
                                               bi.bt_hard_uit), self.toon)
+        op_achtergrond(self, gear.peripheral_batteries, self.toon_andere)
+
+    def toon_andere(self, batterijen) -> None:
+        """'Other devices': one row per battery UPower knows that is not a Bluetooth device (those are listed above)."""
+        leeg_groep(self.andere)
+        lijst = [b for b in (batterijen or []) if not b.bluetooth]
+        for b in lijst:
+            self.andere.voeg(Rij(gear.battery_icon(b), gear.battery_name(b), gear.battery_text(b)))
+        self.andere_kop.setVisible(bool(lijst))
+        self.andere.setVisible(bool(lijst))
 
     def toon(self, uitkomst) -> None:
         if not uitkomst:
