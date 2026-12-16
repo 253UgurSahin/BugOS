@@ -61,10 +61,52 @@ RUN mkdir -p /uit && \
     cmake --build /bouw -j"$(nproc)" && \
     install -Dm755 /bouw/org.bugos.decoration.so /uit/org.bugos.decoration.so
 
+# Captures (Settings > Apps and gaming > Captures, /usr/libexec/bugos-captures): gpu-screen-recorder, the recorder
+# behind instant replay (Win+Alt+G) and recording (Win+Alt+R). It is not packaged in Fedora, so it is built here from
+# a pinned tarball (URLs and SHA-256 in build_files/gpu-screen-recorder.sha256) against the ffmpeg, PipeWire and VA-API
+# of the base image; the compiler and -devel packages stay in this stage. Captures is an OS feature, not an extra: when
+# the source cannot be fetched or verified, or the binary does not build or needs a library the base image lacks, the
+# build of BugOS stops here (the last check runs it, as an ordinary user: it refuses root). Capture goes through the xdg-desktop-portal ScreenCast (KDE's screen chooser): no
+# gsr-kms-server and no file capabilities, so nothing in BugOS can grab the screen without asking.
+FROM ${BASE_IMAGE} AS captures
+COPY build_files/gpu-screen-recorder.sha256 /gsr.sha256
+RUN set -eu; \
+    field() { sed -n "s/^$1=//p" /gsr.sha256; }; \
+    ok=""; \
+    for url in "$(field GSR_MIRROR)" "$(field GSR_UPSTREAM)"; do \
+        if curl -fsSL --retry 3 -o /gsr.tar.gz "$url" \
+            && grep -E '^[0-9a-f]{64}  /gsr.tar.gz$' /gsr.sha256 | sha256sum -c -; then ok=1; break; fi; \
+        echo "captures: $url could not be downloaded or did not match the SHA-256" >&2; \
+    done; \
+    [ -n "$ok" ] || { echo "ERROR: no verified gpu-screen-recorder $(field GSR_VERSION) source; Captures needs it" >&2; \
+                      exit 1; }; \
+    ldconfig -p | awk 'NR > 1 { print $1 }' | sort -u > /base-sonames; \
+    v() { rpm -q --qf '%{VERSION}-%{RELEASE}' "$1"; }; \
+    devel="ffmpeg-devel-$(v ffmpeg-libs)"; \
+    dnf5 install -y --setopt=install_weak_deps=False "$devel" >/dev/null 2>&1 || devel=ffmpeg-devel; \
+    dnf5 install -y --setopt=install_weak_deps=False meson gcc gcc-c++ pkgconf-pkg-config binutils util-linux "$devel" \
+        libva-devel libdrm-devel libglvnd-devel libcap-devel pulseaudio-libs-devel pipewire-devel wayland-devel \
+        vulkan-headers dbus-devel libX11-devel libXcomposite-devel libXrandr-devel libXfixes-devel libXdamage-devel; \
+    mkdir -p /gsr /uit; \
+    tar -xzf /gsr.tar.gz -C /gsr; \
+    meson setup /gsr/build /gsr --buildtype=release --prefix=/usr -Dstrip=true -Dsystemd=false -Dcapabilities=false \
+        -Dnvidia_suspend_fix=false -Dportal=true -Dapp_audio=true -Dplugin_examples=false; \
+    meson compile -C /gsr/build gpu-screen-recorder; \
+    missing="$(readelf -d /gsr/build/gpu-screen-recorder | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' \
+               | grep -vxFf /base-sonames || true)"; \
+    [ -z "$missing" ] || { echo "ERROR: gpu-screen-recorder needs libraries the base image lacks: $missing" >&2; \
+                           exit 1; }; \
+    [ "$(setpriv --reuid=65534 --regid=65534 --clear-groups /gsr/build/gpu-screen-recorder --version)" \
+      = "$(field GSR_VERSION)" ]; \
+    install -Dm755 /gsr/build/gpu-screen-recorder /uit/gpu-screen-recorder
+
 FROM ${BASE_IMAGE}
 
 # bugos-shell (als het bouwen lukte; anders is /uit leeg en komt er niets bij).
 COPY --from=schil /uit/ /usr/bin/
+
+# gpu-screen-recorder for Captures (see the 'captures' stage above). Only the recorder: never gsr-kms-server.
+COPY --from=captures /uit/gpu-screen-recorder /usr/bin/gpu-screen-recorder
 
 # The title bar (see the 'decoration' stage above), where KWin looks for window decorations.
 COPY --from=decoration /uit/org.bugos.decoration.so /usr/lib64/qt6/plugins/org.kde.kdecoration3/org.bugos.decoration.so

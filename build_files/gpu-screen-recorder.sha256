@@ -1,0 +1,9 @@
+# gpu-screen-recorder (GPL-3.0-only, https://git.dec05eba.com/gpu-screen-recorder), built in the 'captures' stage of
+# the Containerfile for Settings > Apps and gaming > Captures. A pinned release tarball, never a moving branch. The
+# stage downloads GSR_MIRROR (a BugOS release asset, the same file) and falls back to GSR_UPSTREAM; either way the
+# SHA-256 below must match, or the build stops. To update: change the version and both URLs, upload the new tarball as
+# the release asset, and put its sha256sum here (the AUR package of the author lists the sha512 to cross-check).
+GSR_VERSION=5.12.3
+GSR_MIRROR=https://github.com/253UgurSahin/BugOS/releases/download/gpu-screen-recorder-5.12.3/gpu-screen-recorder.git.5.12.3.tar.gz
+GSR_UPSTREAM=https://dec05eba.com/snapshot/gpu-screen-recorder.git.5.12.3.tar.gz
+66b483f910a71d0b3320ca9a87cf8b16f97ca0db1dab324184c7c5a876203bdd  /gsr.tar.gz

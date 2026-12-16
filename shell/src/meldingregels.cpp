@@ -72,6 +72,20 @@ const Icoon ICONEN[] = {
     {"org.kde.spectacle", "bugos-knip"},
 };
 
+// The do not disturb allow-list (see passesDoNotDisturb). Add a category here, never a second mechanism.
+enum class Pass {
+    WhenCallsAllowed,   // [DoNotDisturb] BugOSAllowCalls=true (game mode), and not while the screen is shared
+    Always,             // a BugOS notice that reveals nothing private: also while the screen is shared
+};
+struct Doorlaat {
+    const char *category;
+    Pass pass;
+};
+const Doorlaat DND_ALLOW[] = {
+    {"call.incoming", Pass::WhenCallsAllowed},
+    {"x-bugos.capture", Pass::Always},
+};
+
 const Dienst *zoekDienst(const QString &dienst, const QString &appNaam)
 {
     if (!dienst.isEmpty()) {
@@ -141,6 +155,29 @@ bool isIncomingCall(const QString &category)
 bool callsAllowed(const QList<KdeBestand::Inhoud> &lagen)
 {
     return alsWaar(KdeBestand::waarde(lagen, QStringLiteral("DoNotDisturb"), QStringLiteral("BugOSAllowCalls")), false);
+}
+
+bool passesDoNotDisturb(const QString &category, const QList<KdeBestand::Inhoud> &lagen, bool screenShared)
+{
+    const QString c = category.trimmed();
+    if (c.isEmpty())
+        return false;
+    for (const Doorlaat &d : DND_ALLOW) {
+        if (c != QLatin1String(d.category))
+            continue;
+        switch (d.pass) {
+        case Pass::Always:
+            return true;
+        case Pass::WhenCallsAllowed:
+            return !screenShared && callsAllowed(lagen);
+        }
+    }
+    return false;
+}
+
+bool ignoreInhibit(const QString &desktopEntry)
+{
+    return KdeBestand::kaleId(desktopEntry) == QLatin1String(CAPTURES_APP_ID);
 }
 
 QString bugosIcoon(const QString &icoon)

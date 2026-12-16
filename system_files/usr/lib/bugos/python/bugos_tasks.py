@@ -51,13 +51,18 @@ AUTOSTART_HULPJES = {"geoclue-demo-agent", "org.kde.kdeconnect.daemon", "org.kde
                      "at-spi-dbus-bus", "pam_kwallet_init", "xdg-user-dirs", "orca-autostart", "vboxclient",
                      "vmware-user", "kxkb2locale1", "org.kde.plasma-fallback-session-restore",
                      "bugos-panel", "bugos-theme", "bugos-light-mode", "bugos-open-drives"}
+# BugOS services that run in an app-*.scope without a window: background, not "an app you opened". Captures starts
+# gpu-screen-recorder in app-bugos\x2dcaptures-<n>.scope so that the screen-cast portal knows its app id.
+BACKGROUND_APP_SCOPES = {"bugos-captures"}
 # Onderdelen van BugOS zelf: die kun je niet per ongeluk beëindigen.
 BESCHERMD = {"kwin_wayland", "kwin_x11", "plasmashell", "ksmserver", "kded6", "kded5", "plasma_session",
              "Xwayland", "systemd", "dbus-broker", "dbus-daemon", "startplasma-wayland", "startplasma-x11",
              "polkit-kde-authentication-agent-1", "xdg-desktop-portal", "xdg-desktop-portal-kde", "pipewire",
              "wireplumber", "pipewire-pulse", "bugos-task-manager", "sddm", "sddm-helper", "kwin_wayland_wrapper",
              # Het BugOS-wachtwoordvenster (polkit-agent): zonder dit vraagt niets meer om je wachtwoord.
-             "bugos-wachtwoord"}
+             "bugos-wachtwoord",
+             # Captures (Win+Alt+G): the service and its recorder. Settings > Captures turns them off.
+             "bugos-captures", "gpu-screen-recorder"}
 # De kernel bewaart een procesnaam (comm) in maximaal 15 tekens: "xdg-desktop-portal-kde" heet daar
 # "xdg-desktop-por". Vergelijk dus op die ingekorte naam, anders herkennen we lange namen nooit.
 BESCHERMD_KORT = {naam[:15] for naam in BESCHERMD}
@@ -86,6 +91,8 @@ BEKENDE_NAMEN = {  # achtergrond: gewone woorden in plaats van programmanamen
     "rpm-ostree": ("BugOS bijwerken", "Updating BugOS"),
     # De kernel kort procesnamen in tot 15 tekens (comm): /usr/libexec/bugos-wachtwoord heet daar 'bugos-wachtwoor'.
     "bugos-wachtwoor": ("Wachtwoordvenster", "Password window"),
+    "bugos-captures": ("Opnamen", "Captures"),
+    "gpu-screen-reco": ("Opnamen", "Captures"),   # gpu-screen-recorder, cut to 15 characters
 }
 
 
@@ -486,7 +493,7 @@ def soort_van(groep: str) -> tuple[str, str, str]:
             m = APP_EENHEID.match(deel)
             if m:
                 app_id = ontsnap_terug(m.group("id"))
-                if "@autostart" in deel and app_id in AUTOSTART_HULPJES:
+                if ("@autostart" in deel and app_id in AUTOSTART_HULPJES) or app_id in BACKGROUND_APP_SCOPES:
                     return "achtergrond", app_id, deel
                 return "app", app_id, deel
     eenheid = next((d for d in reversed(delen) if d.endswith((".service", ".scope"))), delen[-1])

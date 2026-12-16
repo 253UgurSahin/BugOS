@@ -683,9 +683,10 @@ _d.close()
 
 # --- D. De toetsenkaart --------------------------------------------------------------------------------------------
 def desktop_toetsen(naam: str) -> set[str]:
+    """Every key the file registers: the X-KDE-Shortcuts of [Desktop Entry] and of each [Desktop Action] group
+    (kglobalaccel reads both, as Spectacle's own file shows)."""
     tekst = lees(APPS / naam)
-    regel = next((r for r in tekst.splitlines() if r.startswith("X-KDE-Shortcuts=")), "X-KDE-Shortcuts=")
-    return set(toetsen_in(regel.split("=", 1)[1]))
+    return {t for r in tekst.splitlines() if r.startswith("X-KDE-Shortcuts=") for t in toetsen_in(r.split("=", 1)[1])}
 
 
 def in_regels(toets: str) -> list[str]:
@@ -730,9 +731,12 @@ KAART = [
     ("Win+.", "vrij", ["Meta+."]),
     ("Alt+Spatie, Alt+F2", "vrij", ["Alt+Space", "Alt+F2"]),
     ("Win+Ctrl+PrtSc", "vrij", ["Meta+Ctrl+Print"]),
-    ("Win+Shift+R, Win+Alt+R, Win+Ctrl+R", "vrij", ["Meta+Shift+R", "Meta+Alt+R", "Meta+Ctrl+R"]),
+    ("Win+Shift+R, Win+Ctrl+R", "vrij", ["Meta+Shift+R", "Meta+Ctrl+R"]),
     # Not a Windows key (the Game Bar is Win+G): BugOS's own, for the performance overlay in games.
     ("Win+Alt+F", "app", ("bugos-performance-overlay.desktop", ["Meta+Alt+F"])),
+    # Captures, as in the Xbox Game Bar: save the last seconds, start or stop a recording.
+    ("Win+Alt+G", "app", ("bugos-captures.desktop", ["Meta+Alt+G"])),
+    ("Win+Alt+R", "app", ("bugos-captures.desktop", ["Meta+Alt+R"])),
 ]
 # Wat de bouw aan KDE-sneltoetsen overlaat (A3, op allebei de plekken): daaruit volgt welke toetsen KDE-programma's nog
 # hebben.
@@ -744,7 +748,7 @@ if _stuk and shutil.which("bash"):
         _kde_bestanden = [toets for _, toets in kde_toetsen(_apps, _kga)]
 _alle_bugos_apps = {n: desktop_toetsen(n) for n in ("bugos-files.desktop", "bugos-settings.desktop",
                                                      "bugos-knip.desktop", "bugos-task-manager.desktop",
-                                                     "bugos-performance-overlay.desktop")}
+                                                     "bugos-performance-overlay.desktop", "bugos-captures.desktop")}
 for label, soort, wat in KAART:
     if soort == "app":
         bestand, toetsen = wat
@@ -807,6 +811,33 @@ sys.path.insert(0, str(ROOT / "system_files/usr/lib/bugos/python"))
 import bugos_config_meer  # noqa: E402
 klopt(("spel", ("Prestatie-overlay", "Performance overlay"), "Win + Alt + F") in bugos_config_meer.SNELTOETSEN,
       "F4: Settings > Keyboard lists the performance overlay shortcut (bugos_config_meer.SNELTOETSEN)")
+
+
+# --- G. The Captures shortcuts (Meta+Alt+G, Meta+Alt+R) -----------------------------------------------------------
+# bugos-captures.desktop: hidden, one [Desktop Action] per key, each runs bugos-captures. The keys are BugOS's alone:
+# no other BugOS .desktop, no KDE default after the build (Spectacle's Meta+Alt+R is removed by style.sh), no step-8
+# rule. Settings > Keyboard lists both.
+_cap = lees(APPS / "bugos-captures.desktop")
+_cap_groepen = dict(re.findall(r"^\[([^\]]+)\]\n(.*?)(?=^\[|\Z)", _cap, re.S | re.M))
+_cap_app = _cap_groepen.get("Desktop Entry", "").splitlines()
+klopt("NoDisplay=true" in _cap_app and not any(r.startswith("X-KDE-Shortcuts=") for r in _cap_app),
+      "G1: bugos-captures.desktop is hidden; its keys live on the actions, not on the app itself")
+for _actie, _exec, _toets in (("SaveReplay", "bugos-captures replay", "Meta+Alt+G"),
+                              ("Record", "bugos-captures record", "Meta+Alt+R")):
+    _g = _cap_groepen.get(f"Desktop Action {_actie}", "").splitlines()
+    klopt(f"Exec={_exec}" in _g and f"X-KDE-Shortcuts={_toets}" in _g,
+          f"G1: [Desktop Action {_actie}] runs '{_exec}' on {_toets}")
+    _waar = [n.name for n in sorted(APPS.glob("*.desktop")) if _toets in desktop_toetsen(n.name)]
+    klopt(_waar == ["bugos-captures.desktop"], f"G2: {_toets} is declared exactly once among the BugOS .desktop files ({_waar})")
+    klopt(_toets not in set().union(*KDE_683.values()) and _toets not in _kde_bestanden
+          and not in_regels(_toets) and not any(_toets in r["kde"] for r in REGELS),
+          f"G3: {_toets} is not a KDE default after the build, and bugos-panel step 8 leaves it alone")
+klopt("Meta+Alt+R" in {t for r in SPECTACLE_TEKST.splitlines() if r.startswith("X-KDE-Shortcuts=")
+                       for t in toetsen_in(r.split("=", 1)[1])},
+      "G3: Spectacle 6.8.3 itself has Meta+Alt+R (the build takes it away, so Captures can have it)")
+klopt(("film", ("Clip bewaren", "Save what happened"), "Win + Alt + G") in bugos_config_meer.SNELTOETSEN
+      and ("film", ("Scherm opnemen", "Start or stop recording"), "Win + Alt + R") in bugos_config_meer.SNELTOETSEN,
+      "G4: Settings > Keyboard lists both Captures shortcuts (bugos_config_meer.SNELTOETSEN)")
 
 
 # --- E. Het gebouwde beeld en de bouw ------------------------------------------------------------------------------

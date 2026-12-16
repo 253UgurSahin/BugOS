@@ -1,0 +1,847 @@
+#!/usr/bin/python3
+"""bugos-captures - the service behind Settings > Apps and gaming > Captures (org.bugos.Captures, session bus).
+
+Like the Xbox Game Bar's background recording: 'Record what happened' keeps the last moments in memory and
+Win+Alt+G saves them; Win+Alt+R starts or stops a recording. The recorder is gpu-screen-recorder (one child at a
+time), capturing through the xdg-desktop-portal ScreenCast, so KDE's screen chooser asks once and its restore token
+is reused (bugos_captures.token_path). The child runs in a scope 'app-bugos\\x2dcaptures-<n>.scope', so the portal
+sees the app id 'bugos-captures' (the chooser's title, and bugos-shell ignores the notification pause of our own
+screencast). Interface org.bugos.Captures1 on /org/bugos/Captures:
+
+  SaveReplay() -> s          save the replay buffer (SIGUSR1); 'off', 'gamemode', 'battery', ... when it is not on
+  ToggleRecording() -> s     'started' / 'stopped': SIGRTMIN inside the replay session, else a plain recording
+  StartReplay() -> s         start the buffer now (Settings, when you turn it on: the chooser appears in context);
+                             'ok', 'denied', 'failed', 'unsupported', 'unavailable', 'no-space'
+  StopReplay() -> s, ChooseScreen() -> s (forget the restore token, ask again), Reload() -> s (settings changed)
+  SavedFromHook(s path, s kind, s thumbnail)   from /usr/libexec/bugos-captures-saved; only files in the folder
+  properties ReplayActive b, Recording b, RecordingSince x, Supported b, Error s; signals Saved(ss), StateChanged()
+
+The replay buffer follows the settings: 'While game mode is on' watches the game-mode marker, on battery it pauses
+unless 'Record on battery power' is on, and it stops before sleep (a logind delay inhibitor) and starts again after.
+'Clip saved' is a notification with category x-bugos.capture, which gets through Do not disturb and game mode
+(bugos-shell, meldingregels.cpp). During a recording a tray icon shows 'Recording 0:42'; clicking it stops.
+Everything with numbers (argv, encoder, buffer size, saved bytes, exit codes) goes to the journal:
+journalctl --user -u bugos-captures. Started by D-Bus (Win+Alt+G/R) or at sign-in when replay is on; with nothing
+to do it stops after a minute. Only Gio/GLib, no Qt.
+"""
+from __future__ import annotations
+
+import os
+import random
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_captures as bc  # noqa: E402
+from bugos_base import t  # noqa: E402
+
+import gi  # noqa: E402
+
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib  # noqa: E402
+
+IDLE_SECONDS = int(os.environ.get("BUGOS_CAPTURES_IDLE", "60"))
+CONFIRM_MS = int(os.environ.get("BUGOS_CAPTURES_CONFIRM_MS", "1500"))   # alive this long after PipeWire: started
+RESTART_SECONDS = int(os.environ.get("BUGOS_CAPTURES_RESTART", "5"))
+MAX_CRASHES = 3
+CANCELLED = 60          # gpu-screen-recorder's exit code when the screen chooser was cancelled or denied
+NEGOTIATED = "pipewire negotiation finished"
+
+XML = """
+<node>
+  <interface name="org.bugos.Captures1">
+    <method name="SaveReplay"><arg type="s" name="result" direction="out"/></method>
+    <method name="ToggleRecording"><arg type="s" name="result" direction="out"/></method>
+    <method name="StartReplay"><arg type="s" name="result" direction="out"/></method>
+    <method name="StopReplay"><arg type="s" name="result" direction="out"/></method>
+    <method name="ChooseScreen"><arg type="s" name="result" direction="out"/></method>
+    <method name="Reload"><arg type="s" name="result" direction="out"/></method>
+    <method name="SavedFromHook">
+      <arg type="s" name="path" direction="in"/><arg type="s" name="kind" direction="in"/>
+      <arg type="s" name="thumbnail" direction="in"/>
+    </method>
+    <property name="ReplayActive" type="b" access="read"/>
+    <property name="Recording" type="b" access="read"/>
+    <property name="RecordingSince" type="x" access="read"/>
+    <property name="Supported" type="b" access="read"/>
+    <property name="Error" type="s" access="read"/>
+    <signal name="Saved"><arg type="s" name="path"/><arg type="s" name="kind"/></signal>
+    <signal name="StateChanged"/>
+  </interface>
+</node>
+"""
+SNI_XML = """
+<node>
+  <interface name="org.kde.StatusNotifierItem">
+    <property name="Category" type="s" access="read"/>
+    <property name="Id" type="s" access="read"/>
+    <property name="Title" type="s" access="read"/>
+    <property name="Status" type="s" access="read"/>
+    <property name="IconName" type="s" access="read"/>
+    <property name="ToolTip" type="(sa(iiay)ss)" access="read"/>
+    <property name="ItemIsMenu" type="b" access="read"/>
+    <method name="Activate"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
+    <method name="SecondaryActivate"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
+    <method name="ContextMenu"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
+    <method name="Scroll"><arg type="i" direction="in"/><arg type="s" direction="in"/></method>
+    <signal name="NewToolTip"/>
+    <signal name="NewStatus"><arg type="s"/></signal>
+  </interface>
+</node>
+"""
+INFO = Gio.DBusNodeInfo.new_for_xml(XML)
+SNI_INFO = Gio.DBusNodeInfo.new_for_xml(SNI_XML)
+
+
+def say(line: str, warning: bool = False) -> None:
+    """A journal line (the unit's stderr is the journal; bc.log also tags it bugos-captures)."""
+    print(line, file=sys.stderr, flush=True)
+    bc.log(line, warning)
+
+
+class Child:
+    """One gpu-screen-recorder: mode 'replay' (the buffer, with recordings inside it) or 'record' (a plain one)."""
+
+    def __init__(self, proc: Gio.Subprocess, mode: str, args: list[str], output: Path | None, probe: bool):
+        self.proc, self.mode, self.args, self.output, self.probe = proc, mode, args, output, probe
+        self.pid = int(proc.get_identifier() or 0)
+        self.started = False
+        self.recording = False
+        self.since = 0.0
+        self.last_since = 0.0     # when the recording that is being saved began (for 'Recording saved' 4:12)
+        self.stopping = False
+        self.last_error = ""
+
+    def signal(self, sig: int) -> None:
+        try:
+            os.kill(self.pid, sig)
+        except OSError as e:
+            say(f"signal {sig} to {self.pid}: {e}", warning=True)
+
+
+class TrayItem:
+    """'Recording 0:42' in the tray while a recording runs (StatusNotifierItem). It lives on a connection of its
+    own: closing that connection takes the icon away (the tray's watcher sees the name go)."""
+
+    def __init__(self, on_activate):
+        self.on_activate = on_activate
+        self.conn: Gio.DBusConnection | None = None
+        self.since = 0.0
+        self.timer = 0
+
+    def show(self, since: float) -> None:
+        self.since = since
+        if self.conn is not None:
+            return
+        try:
+            address = Gio.dbus_address_get_for_bus_sync(Gio.BusType.SESSION, None)
+            flags = (Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT
+                     | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION)
+            self.conn = Gio.DBusConnection.new_for_address_sync(address, flags, None, None)
+            self.conn.register_object("/StatusNotifierItem", SNI_INFO.interfaces[0], self._call, self._get, None)
+            self.conn.call("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher", "org.kde.StatusNotifierWatcher",
+                           "RegisterStatusNotifierItem", GLib.Variant("(s)", (self.conn.get_unique_name(),)),
+                           None, Gio.DBusCallFlags.NO_AUTO_START, 3000, None, None)
+        except GLib.Error as e:
+            say(f"tray icon: {e.message}", warning=True)
+            self.conn = None
+            return
+        self.timer = GLib.timeout_add_seconds(1, self._tick)
+
+    def hide(self) -> None:
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
+        if self.conn is not None:
+            try:
+                self.conn.close_sync(None)
+            except GLib.Error:
+                pass
+            self.conn = None
+
+    def _tick(self) -> bool:
+        if self.conn is None:
+            return False
+        try:
+            self.conn.emit_signal(None, "/StatusNotifierItem", "org.kde.StatusNotifierItem", "NewToolTip", None)
+        except GLib.Error:
+            pass
+        return True
+
+    def _get(self, _conn, _sender, _path, _iface, name):
+        title = t("Opnemen", "Recording")
+        values = {
+            "Category": GLib.Variant("s", "ApplicationStatus"),
+            "Id": GLib.Variant("s", bc.APP_ID),
+            "Title": GLib.Variant("s", title),
+            "Status": GLib.Variant("s", "Active"),
+            "IconName": GLib.Variant("s", "media-record"),
+            "ToolTip": GLib.Variant("(sa(iiay)ss)", ("media-record", [], title,
+                                                      bc.duration_text(time.time() - self.since))),
+            "ItemIsMenu": GLib.Variant("b", False),
+        }
+        return values.get(name)
+
+    def _call(self, _conn, _sender, _path, _iface, method, _params, invocation):
+        if method in ("Activate", "SecondaryActivate"):
+            GLib.idle_add(self.on_activate)
+        invocation.return_value(None)
+
+
+class Captures:
+    def __init__(self, conn: Gio.DBusConnection, loop: GLib.MainLoop):
+        self.conn, self.loop = conn, loop
+        self.settings = bc.load_settings()
+        self.info: bc.Info | None = None
+        self.child: Child | None = None
+        self.pending: list[tuple[Gio.DBusMethodInvocation, str]] = []   # waiting for a start: (call, kind)
+        self.error = ""
+        self.crashes = 0
+        self.denied = False          # the chooser was cancelled: no automatic start until Settings asks again
+        self.restart_after_exit = False
+        self.record_after_exit = False   # Win+Alt+R while the replay buffer was still stopping
+        self.drop_timer = 0
+        self.game_mode = bc.game_mode_marker().exists()
+        self.on_battery = False
+        self.sleeping = False
+        self.sleep_fd = -1
+        self.system: Gio.DBusConnection | None = None
+        self.notes: dict[int, tuple[str, str]] = {}   # notification id -> (path, kind)
+        self.idle_timer = 0
+        self.restart_timer = 0
+        self.tray = TrayItem(self.tray_clicked)
+        self.watch_game_mode()
+        self.watch_system()
+        conn.signal_subscribe("org.freedesktop.Notifications", "org.freedesktop.Notifications", "ActionInvoked",
+                              "/org/freedesktop/Notifications", None, Gio.DBusSignalFlags.NONE, self.note_action)
+        say(f"started; settings {self.describe_settings()}; game mode {'on' if self.game_mode else 'off'}")
+
+    # ------------------------------------------------------------------------------------------ helpers ---
+
+    def describe_settings(self) -> str:
+        s = self.settings
+        return (f"replay {bc.replay_mode(s)} {s['seconds']}s, battery {s['battery']}, audio {s['audio']}, "
+                f"mic {s['mic']}, {s['fps']} fps, quality {s['quality']}, cursor {s['cursor']}, codec {s['codec']}, "
+                f"folder {bc.captures_folder(s)}")
+
+    def get_info(self) -> bc.Info:
+        if self.info is None or not self.info.ok:
+            try:
+                r = subprocess.run([bc.GSR, "--info"], capture_output=True, text=True, timeout=20)
+                self.info = bc.parse_info(r.stdout)
+                if not self.info.ok:
+                    say(f"gpu-screen-recorder --info exit {r.returncode}: {r.stderr.strip()[-300:]}", warning=True)
+            except (OSError, subprocess.SubprocessError) as e:
+                say(f"gpu-screen-recorder --info: {e}", warning=True)
+                self.info = bc.Info()
+            say(bc.summary(self.info))
+        return self.info
+
+    def wanted(self) -> bool:
+        return (not self.denied and not self.sleeping
+                and bc.should_replay(self.settings, self.game_mode, self.on_battery))
+
+    def replay_active(self) -> bool:
+        return bool(self.child and self.child.mode == "replay" and self.child.started and not self.child.stopping)
+
+    def recording(self) -> bool:
+        return bool(self.child and self.child.recording and not (self.child.stopping and self.child.mode == "replay"))
+
+    def publish(self) -> None:
+        since = int(self.child.since) if self.recording() else 0
+        info = self.info.as_dict() if self.info is not None else None
+        bc.write_state({"pid": os.getpid(), "replay": self.replay_active(), "recording": self.recording(),
+                        "since": since, "error": self.error, "info": info, "mode": bc.replay_mode(self.settings)})
+        changed = {"ReplayActive": GLib.Variant("b", self.replay_active()),
+                   "Recording": GLib.Variant("b", self.recording()),
+                   "RecordingSince": GLib.Variant("x", since),
+                   "Error": GLib.Variant("s", self.error)}
+        try:
+            self.conn.emit_signal(None, bc.OBJECT_PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                                  GLib.Variant("(sa{sv}as)", (bc.INTERFACE, changed, [])))
+            self.conn.emit_signal(None, bc.OBJECT_PATH, bc.INTERFACE, "StateChanged", None)
+        except GLib.Error:
+            pass
+        if self.recording():
+            self.tray.show(self.child.since)
+        else:
+            self.tray.hide()
+        self.idle_check()
+
+    def idle_check(self) -> None:
+        """Stop after a minute with nothing to do: no child, nothing waiting, and replay off (so nothing to watch)."""
+        busy = self.child is not None or self.pending or self.notes or bc.replay_mode(self.settings) != "off"
+        if busy and self.idle_timer:
+            GLib.source_remove(self.idle_timer)
+            self.idle_timer = 0
+        elif not busy and not self.idle_timer:
+            self.idle_timer = GLib.timeout_add_seconds(IDLE_SECONDS, self.idle_exit)
+
+    def idle_exit(self) -> bool:
+        self.idle_timer = 0
+        say("nothing to do, stopping")
+        self.loop.quit()
+        return False
+
+    # ------------------------------------------------------------------------------------------ the child ---
+
+    def start_child(self, mode: str, probe: bool = False, output: Path | None = None) -> str | None:
+        """Start gpu-screen-recorder. None when it runs (the outcome comes later), else an error code."""
+        if not bc.installed():
+            return "unavailable"
+        info = self.get_info()
+        if not (info.replay_supported if mode == "replay" else info.record_supported):
+            say(f"{mode} not supported here ({bc.summary(info)})", warning=True)
+            return "unsupported"
+        folder = bc.captures_folder(self.settings)
+        if not bc.space_ok(folder):
+            say(f"less than 1 GB free for {folder} ({bc.free_bytes(folder)} bytes)", warning=True)
+            return "no-space"
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            say(f"cannot create {folder}: {e}", warning=True)
+            return "failed"
+        if mode == "record" and output is None:
+            output = bc.new_recording_path(folder)
+        args = bc.build_args(self.settings, info, mode, output)
+        argv = self.scoped(args)
+        try:
+            proc = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_MERGE)
+        except GLib.Error as e:
+            say(f"cannot start {argv[0]}: {e.message}", warning=True)
+            return "failed"
+        self.child = Child(proc, mode, args, output, probe)
+        extra = f", buffer about {bc.estimate_mb(self.settings)} MB in RAM" if mode == "replay" else ""
+        say(f"start {mode}{' (permission only)' if probe else ''} pid {self.child.pid}{extra}: {' '.join(argv)}")
+        self.read_lines(self.child, Gio.DataInputStream.new(proc.get_stdout_pipe()))
+        proc.wait_async(None, self.child_exited, self.child)
+        return None
+
+    @staticmethod
+    def scoped(args: list[str]) -> list[str]:
+        """Under systemd: in a scope named after the app, so xdg-desktop-portal knows it is 'bugos-captures'. It ends
+        with the service (BindsTo), with SIGINT (gpu-screen-recorder then finishes a recording)."""
+        if not os.environ.get("INVOCATION_ID") or not shutil.which("systemd-run"):
+            return args
+        unit = "app-bugos\\x2dcaptures-%08x.scope" % random.getrandbits(32)
+        return ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={unit}",
+                "-p", "KillSignal=SIGINT", "-p", "BindsTo=bugos-captures.service",
+                "-p", "After=bugos-captures.service", "--", *args]
+
+    def read_lines(self, child: Child, stream: Gio.DataInputStream) -> None:
+        def done(src, res):
+            try:
+                line, _len = src.read_line_finish_utf8(res)
+            except GLib.Error:
+                line = None
+            if line is None:
+                return
+            self.child_line(child, line.rstrip())
+            self.read_lines(child, stream)
+        stream.read_line_async(GLib.PRIORITY_DEFAULT, None, done)
+
+    def child_line(self, child: Child, line: str) -> None:
+        if not line:
+            return
+        print(f"gsr[{child.pid}]: {line}", file=sys.stderr, flush=True)
+        if NEGOTIATED in line and not child.started:
+            GLib.timeout_add(CONFIRM_MS, self.confirm_started, child)
+        elif line.startswith("gsr error:"):
+            child.last_error = line
+        elif line == "Started recording":
+            child.recording = True
+        elif line == "Stopped recording":
+            child.recording = False
+
+    def confirm_started(self, child: Child) -> bool:
+        if child is not self.child or child.stopping or child.started:
+            return False
+        child.started = True
+        self.error = ""
+        say(f"{child.mode} running (pid {child.pid})")
+        if child.mode == "record":
+            child.recording, child.since = True, time.time()
+        self.resolve("ok", child.mode)
+        if child.probe:
+            say("permission granted; replay waits for its moment (game mode, power)")
+            self.stop_child()
+        self.publish()
+        return False
+
+    def resolve(self, result: str, mode: str = "replay") -> None:
+        """Answer the calls waiting for a start of this mode ('replay' or 'record')."""
+        pending = [p for p in self.pending if p[1] == mode]
+        self.pending = [p for p in self.pending if p[1] != mode]
+        for invocation, kind in pending:
+            answer = "started" if kind == "record" and result == "ok" else result
+            invocation.return_value(GLib.Variant("(s)", (answer,)))
+
+    def stop_child(self) -> None:
+        """Stop the child. A recording inside the replay session is finished (and saved) first."""
+        child = self.child
+        if child is None or child.stopping:
+            return
+        child.stopping = True
+        if child.mode == "replay" and child.recording:
+            child.signal(signal.SIGRTMIN)
+            GLib.timeout_add(1500, lambda: (child.signal(signal.SIGINT), False)[1])
+        else:
+            child.signal(signal.SIGINT)
+        # Never wait forever: a child that ignores SIGINT is killed after 10 s.
+        GLib.timeout_add_seconds(10, self.kill_if_alive, child)
+
+    def kill_if_alive(self, child: Child) -> bool:
+        if child is self.child:
+            say(f"pid {child.pid} did not stop, killing it", warning=True)
+            child.signal(signal.SIGKILL)
+        return False
+
+    def child_exited(self, proc: Gio.Subprocess, res, child: Child) -> None:
+        try:
+            proc.wait_finish(res)
+        except GLib.Error:
+            pass
+        code = proc.get_exit_status() if proc.get_if_exited() else -proc.get_term_sig()
+        say(f"{child.mode} pid {child.pid} ended with {code}{': ' + child.last_error if child.last_error else ''}",
+            warning=code not in (0, -signal.SIGINT) and not child.stopping)
+        if child is not self.child:
+            return
+        self.child = None
+        record_next, self.record_after_exit = self.record_after_exit, False
+        if not child.started:
+            result = "denied" if code == CANCELLED else "failed"
+            if result == "denied":
+                say("screen capture was not allowed (chooser cancelled)")
+            if child.mode == "replay":
+                # No automatic start after a cancelled chooser (it would ask again and again) until Settings asks.
+                self.denied = self.denied or result == "denied"
+                self.error = result
+            elif result == "failed":
+                self.notify_problem("failed")
+            self.resolve(result, child.mode)
+        elif not child.stopping and code != 0:
+            self.crashes += 1
+            if self.crashes >= MAX_CRASHES:
+                self.error = "crashed"
+                say(f"gpu-screen-recorder stopped {self.crashes} times; giving up until Settings starts it again",
+                    warning=True)
+            elif not self.restart_timer:
+                self.restart_timer = GLib.timeout_add_seconds(RESTART_SECONDS, self.restart_later)
+        if record_next:
+            err = self.start_child("record")
+            if err:
+                self.notify_problem(err)
+                self.resolve(err, "record")
+        if self.restart_after_exit:
+            self.restart_after_exit = False
+            self.evaluate(force=True)
+        else:
+            self.evaluate()
+        self.publish()
+
+    def restart_later(self) -> bool:
+        self.restart_timer = 0
+        self.evaluate()
+        return False
+
+    def evaluate(self, force: bool = False) -> None:
+        """Start or stop the replay buffer to match the settings, game mode, power and sleep."""
+        want = self.wanted() and self.error != "crashed"
+        if self.child is None:
+            if want and (not self.restart_timer or force):
+                err = self.start_child("replay")
+                if err:
+                    self.error = err
+                    say(f"replay could not start: {err}", warning=True)
+                    self.resolve(err, "replay")
+        elif self.child.mode == "replay" and not want and not self.child.probe and not self.child.stopping:
+            say("replay no longer wanted (settings, game mode, battery or sleep)")
+            self.stop_child()
+
+    # ----------------------------------------------------------------------------------------- watching ---
+
+    def watch_game_mode(self) -> None:
+        marker = bc.game_mode_marker()
+        try:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            self.monitor = Gio.File.new_for_path(str(marker)).monitor_file(Gio.FileMonitorFlags.NONE, None)
+            self.monitor.connect("changed", self.game_mode_changed)
+        except GLib.Error as e:
+            say(f"cannot watch game mode: {e.message}", warning=True)
+
+    def game_mode_changed(self, *_args) -> None:
+        now = bc.game_mode_marker().exists()
+        if now != self.game_mode:
+            self.game_mode = now
+            say(f"game mode {'on' if now else 'off'}")
+            self.evaluate()
+            self.publish()
+
+    def watch_system(self) -> None:
+        """UPower (on battery) and logind (sleep) on the system bus. Without them: no pause on battery or sleep."""
+        try:
+            self.system = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        except GLib.Error as e:
+            say(f"no system bus: {e.message}", warning=True)
+            return
+        self.system.signal_subscribe("org.freedesktop.UPower", "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                                     "/org/freedesktop/UPower", None, Gio.DBusSignalFlags.NONE, self.upower_changed)
+        try:
+            r = self.system.call_sync("org.freedesktop.UPower", "/org/freedesktop/UPower",
+                                      "org.freedesktop.DBus.Properties", "Get",
+                                      GLib.Variant("(ss)", ("org.freedesktop.UPower", "OnBattery")),
+                                      GLib.VariantType("(v)"), Gio.DBusCallFlags.NONE, 3000, None)
+            self.on_battery = bool(r.unpack()[0])
+        except GLib.Error:
+            pass
+        self.system.signal_subscribe("org.freedesktop.login1", "org.freedesktop.login1.Manager", "PrepareForSleep",
+                                     "/org/freedesktop/login1", None, Gio.DBusSignalFlags.NONE, self.prepare_for_sleep)
+        self.take_sleep_lock()
+
+    def upower_changed(self, _conn, _sender, _path, _iface, _signal, params) -> None:
+        _iface_name, changed, _gone = params.unpack()
+        if "OnBattery" in changed and bool(changed["OnBattery"]) != self.on_battery:
+            self.on_battery = bool(changed["OnBattery"])
+            say(f"on battery: {'yes' if self.on_battery else 'no'}")
+            self.evaluate()
+            self.publish()
+
+    def take_sleep_lock(self) -> None:
+        if self.system is None or self.sleep_fd >= 0:
+            return
+        try:
+            r, fds = self.system.call_with_unix_fd_list_sync(
+                "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "Inhibit",
+                GLib.Variant("(ssss)", ("sleep", "Captures", "Stop instant replay before sleep", "delay")),
+                GLib.VariantType("(h)"), Gio.DBusCallFlags.NONE, 3000, None, None)
+            self.sleep_fd = fds.get(r.unpack()[0])
+        except GLib.Error:
+            self.sleep_fd = -1
+
+    def drop_sleep_lock(self) -> bool:
+        self.drop_timer = 0
+        if self.sleep_fd >= 0:
+            os.close(self.sleep_fd)
+            self.sleep_fd = -1
+        return False
+
+    def prepare_for_sleep(self, _conn, _sender, _path, _iface, _signal, params) -> None:
+        going = bool(params.unpack()[0])
+        self.sleeping = going
+        if going:
+            say("going to sleep: stopping the recorder")
+            if self.child is not None:
+                self.stop_child()
+            if not self.drop_timer:
+                self.drop_timer = GLib.timeout_add(1500, self.drop_sleep_lock)
+        else:
+            say("awake again")
+            if self.drop_timer:          # woke before the lock was let go: let it go now, then take a new one
+                GLib.source_remove(self.drop_timer)
+            self.drop_sleep_lock()
+            self.take_sleep_lock()
+            self.evaluate()
+        self.publish()
+
+    # ------------------------------------------------------------------------------------ notifications ---
+
+    def notify(self, title: str, body: str, actions: list[str], image: str = "", path: str = "",
+               kind: str = "") -> None:
+        hints = {"category": GLib.Variant("s", bc.CATEGORY), "urgency": GLib.Variant("y", 0),
+                 "desktop-entry": GLib.Variant("s", bc.APP_ID)}
+        if image:
+            hints["image-path"] = GLib.Variant("s", image)
+
+        def sent(conn, res):
+            try:
+                nid = conn.call_finish(res).unpack()[0]
+            except GLib.Error as e:
+                say(f"notification: {e.message}", warning=True)
+                return
+            if actions:
+                self.notes[nid] = (path, kind)
+                GLib.timeout_add_seconds(600, lambda: (self.notes.pop(nid, None), self.idle_check(), False)[2])
+            self.idle_check()
+        self.conn.call("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                       "org.freedesktop.Notifications", "Notify",
+                       GLib.Variant("(susssasa{sv}i)", (t("Opnamen", "Captures"), 0, "" if image else "media-record",
+                                                        title, body, actions, hints, 4000)),
+                       GLib.VariantType("(u)"), Gio.DBusCallFlags.NONE, 5000, None, sent)
+
+    def note_action(self, _conn, _sender, _path, _iface, _signal, params) -> None:
+        nid, key = params.unpack()
+        if nid not in self.notes:
+            return
+        path, _kind = self.notes.pop(nid)
+        if key == "settings":
+            self.spawn(["bugos-settings", "captures"])
+        elif key == "open-folder" and path:
+            uri = Gio.File.new_for_path(path).get_uri()
+            self.conn.call("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1",
+                           "org.freedesktop.FileManager1", "ShowItems", GLib.Variant("(ass)", ([uri], "")),
+                           None, Gio.DBusCallFlags.NONE, 5000, None, None)
+        elif key in ("default", "open") and path:
+            self.spawn(["xdg-open", path])
+        self.idle_check()
+
+    @staticmethod
+    def spawn(argv: list[str]) -> None:
+        try:
+            Gio.Subprocess.new(argv, Gio.SubprocessFlags.NONE)
+        except GLib.Error as e:
+            say(f"cannot start {argv[0]}: {e.message}", warning=True)
+
+    def notify_problem(self, code: str) -> None:
+        texts = {
+            "unavailable": t("Opnamen zijn niet beschikbaar in deze versie van BugOS.",
+                             "Captures aren't available in this version of BugOS."),
+            "unsupported": t("Niet ondersteund op deze videokaart.", "Not supported on this graphics card."),
+            "no-space": t("Niet genoeg vrije ruimte voor opnamen.", "Not enough free space for captures."),
+            "failed": t("Kan niet opnemen.", "Couldn't start recording."),
+        }
+        if code in texts:
+            self.notify(t("Opnamen", "Captures"), texts[code], ["settings", t("Instellingen", "Settings")])
+
+    # ------------------------------------------------------------------------------------------ methods ---
+
+    def call(self, _conn, sender, _path, _iface, method, params, invocation) -> None:
+        handler = getattr(self, "m_" + method, None)
+        if handler is None:
+            invocation.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", method)
+            return
+        say(f"{method} from {sender}")
+        result = handler(invocation, *params.unpack())
+        if result is True:          # a method without an answer
+            invocation.return_value(None)
+        elif result is not None:    # None: the answer comes later (after the screen chooser)
+            invocation.return_value(GLib.Variant("(s)", (result,)))
+        self.publish()
+
+    def m_StartReplay(self, invocation) -> str | None:  # noqa: N802
+        self.settings = bc.load_settings()
+        self.denied, self.crashes = False, 0
+        if self.error in ("denied", "crashed", "failed"):
+            self.error = ""
+        if self.replay_active():
+            return "ok"
+        if self.child is not None and self.child.mode == "replay" and not self.child.stopping:
+            self.pending.append((invocation, "replay"))
+            return None
+        if self.child is not None:
+            return "busy"
+        err = self.start_child("replay", probe=not self.wanted())
+        if err:
+            self.error = err
+            return err
+        self.pending.append((invocation, "replay"))
+        return None
+
+    def m_StopReplay(self, _invocation) -> str:  # noqa: N802
+        self.settings = bc.load_settings()   # Settings saved 'off' first: do not start again after this stop
+        if self.child is not None and self.child.mode == "replay":
+            self.stop_child()
+        return "ok"
+
+    def m_ChooseScreen(self, invocation) -> str | None:  # noqa: N802
+        try:
+            bc.token_path().unlink()
+            say("restore token removed: the screen chooser asks again")
+        except FileNotFoundError:
+            pass
+        if self.child is not None and self.child.mode == "replay":
+            self.restart_after_exit = True
+            self.pending.append((invocation, "replay"))
+            self.stop_child()
+            return None
+        return self.m_StartReplay(invocation)
+
+    def m_Reload(self, _invocation) -> str:  # noqa: N802
+        before = self.settings
+        self.settings = bc.load_settings()
+        say(f"settings {self.describe_settings()}")
+        if bc.replay_mode(before) == "off" and bc.replay_mode(self.settings) != "off":
+            self.denied = False
+        child = self.child
+        if child is not None and child.mode == "replay" and not child.stopping and not child.probe:
+            new = bc.build_args(self.settings, self.info, "replay")
+            if new != child.args and self.wanted():
+                say("settings changed: restarting the replay buffer")
+                self.restart_after_exit = True
+                self.stop_child()
+                return "ok"
+        self.evaluate()
+        return "ok"
+
+    def m_SaveReplay(self, _invocation) -> str:  # noqa: N802
+        if self.replay_active():
+            self.child.signal(signal.SIGUSR1)
+            return "saved"
+        mode = bc.replay_mode(self.settings)
+        if not bc.installed():
+            reason = "unavailable"
+        elif self.error in ("unsupported", "no-space"):
+            reason = self.error
+        elif mode == "off" or self.denied:
+            reason = "off"
+        elif mode == "gamemode" and not self.game_mode:
+            reason = "gamemode"
+        elif self.on_battery and not self.settings["battery"]:
+            reason = "battery"
+        elif self.child is not None and self.child.mode == "replay" and not self.child.stopping:
+            reason = "starting"
+        else:
+            reason = "stopped"
+        texts = {
+            "off": t("Opnemen wat er gebeurde staat uit.", "Record what happened is off."),
+            "gamemode": t("Opnemen wat er gebeurde werkt als game-modus aan staat.",
+                          "Record what happened runs while game mode is on."),
+            "battery": t("Opnemen wat er gebeurde pauzeert op de batterij.",
+                         "Record what happened pauses on battery power."),
+            "starting": t("Opnemen wat er gebeurde start nog.", "Record what happened is still starting."),
+            "unsupported": t("Niet ondersteund op deze videokaart.", "Not supported on this graphics card."),
+            "no-space": t("Niet genoeg vrije ruimte voor opnamen.", "Not enough free space for captures."),
+            "unavailable": t("Opnamen zijn niet beschikbaar in deze versie van BugOS.",
+                             "Captures aren't available in this version of BugOS."),
+            "stopped": t("Opnemen wat er gebeurde is gestopt.", "Record what happened stopped."),
+        }
+        say(f"nothing to save: {reason}")
+        self.notify(t("Geen clip bewaard", "No clip saved"), texts[reason],
+                    ["settings", t("Instellingen", "Settings")])
+        return reason
+
+    def m_ToggleRecording(self, invocation) -> str | None:  # noqa: N802
+        child = self.child
+        if child is not None and child.mode == "replay" and child.started and not child.stopping:
+            child.signal(signal.SIGRTMIN)
+            child.recording = not child.recording
+            child.last_since = child.since if not child.recording else 0.0
+            child.since = time.time() if child.recording else 0.0
+            say("recording " + ("started" if child.recording else "stopped") + " inside the replay session")
+            return "started" if child.recording else "stopped"
+        if child is not None and child.mode == "record":
+            self.stop_child()
+            return "stopped"
+        if child is not None and child.stopping and not self.record_after_exit:
+            # The replay buffer is just stopping (game mode ended): record as soon as it is gone.
+            self.record_after_exit = True
+            self.pending.append((invocation, "record"))
+            return None
+        if child is not None:
+            return "busy"
+        err = self.start_child("record")
+        if err:
+            self.notify_problem(err)
+            return err
+        self.pending.append((invocation, "record"))
+        return None
+
+    def m_SavedFromHook(self, _invocation, path: str, kind: str, thumbnail: str) -> bool:  # noqa: N802
+        folder = bc.captures_folder(self.settings)
+        file = Path(path)
+        if kind not in ("replay", "regular") or not file.is_file() or not bc.inside(file, folder):
+            say(f"ignored a saved-file call for {path!r} ({kind})", warning=True)
+            return True
+        thumb = thumbnail if thumbnail and Path(thumbnail).is_file() and bc.inside(
+            Path(thumbnail), bc.thumbnail_dir()) else ""
+        try:
+            size = file.stat().st_size
+        except OSError:
+            size = -1
+        if kind == "replay":
+            title = t("Clip bewaard", "Clip saved")
+            body = t("Laatste {d}", "Last {d}").format(d=bc.length_text(self.settings["seconds"]))
+        else:
+            title = t("Opname bewaard", "Recording saved")
+            since = (self.child.since or self.child.last_since) if self.child is not None else 0.0
+            body = bc.duration_text(time.time() - since) if since else file.name
+            if self.child is not None and self.child.mode == "replay":
+                self.child.recording, self.child.since, self.child.last_since = False, 0.0, 0.0
+        say(f"saved {kind}: {path} ({size} bytes)")
+        self.conn.emit_signal(None, bc.OBJECT_PATH, bc.INTERFACE, "Saved", GLib.Variant("(ss)", (path, kind)))
+        self.notify(title, body, ["default", t("Openen", "Open"), "open", t("Openen", "Open"),
+                                  "open-folder", t("In map tonen", "Show in folder")],
+                    image=thumb, path=path, kind=kind)
+        return True
+
+    def get_property(self, _conn, _sender, _path, _iface, name):
+        values = {
+            "ReplayActive": GLib.Variant("b", self.replay_active()),
+            "Recording": GLib.Variant("b", self.recording()),
+            "RecordingSince": GLib.Variant("x", int(self.child.since) if self.recording() else 0),
+            "Supported": GLib.Variant("b", bc.installed() and (self.info is None or self.info.record_supported)),
+            "Error": GLib.Variant("s", self.error),
+        }
+        return values.get(name)
+
+    def tray_clicked(self) -> bool:
+        say("tray icon clicked: stopping the recording")
+        if self.child is not None and self.child.mode == "replay" and self.child.recording:
+            self.child.signal(signal.SIGRTMIN)
+            self.child.last_since = self.child.since
+            self.child.recording, self.child.since = False, 0.0
+        elif self.child is not None and self.child.mode == "record":
+            self.stop_child()
+        self.publish()
+        return False
+
+    def shutdown(self) -> bool:
+        """SIGTERM (sign-out, systemctl stop): finish a recording, then quit."""
+        say("stopping (signal)")
+        if self.child is None:
+            self.loop.quit()
+            return False
+        self.stop_child()
+        child = self.child
+
+        def wait() -> bool:
+            if self.child is not child or child is None:
+                self.loop.quit()
+                return False
+            return True
+        GLib.timeout_add(200, wait)
+        GLib.timeout_add_seconds(12, lambda: (self.loop.quit(), False)[1])
+        return False
+
+
+def main() -> int:
+    loop = GLib.MainLoop()
+    try:
+        conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    except GLib.Error as e:
+        print(f"bugos-captures: no session bus: {e.message}", file=sys.stderr)
+        return 1
+    service = Captures(conn, loop)
+    conn.register_object(bc.OBJECT_PATH, INFO.interfaces[0], service.call, service.get_property, None)
+    owned = {"ok": None}
+
+    def acquired(*_a):
+        owned["ok"] = True
+        service.evaluate()
+        service.publish()
+
+    def lost(*_a):
+        if owned["ok"] is None:
+            print("bugos-captures: org.bugos.Captures is already taken", file=sys.stderr)
+        owned["ok"] = False
+        loop.quit()
+
+    Gio.bus_own_name_on_connection(conn, bc.BUS_NAME, Gio.BusNameOwnerFlags.NONE, acquired, lost)
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, service.shutdown)
+    loop.run()
+    if service.child is not None:
+        service.child.signal(signal.SIGINT)
+    service.tray.hide()
+    bc.write_state({"pid": 0, "replay": False, "recording": False, "since": 0, "error": service.error,
+                    "info": service.info.as_dict() if service.info else None})
+    return 0 if owned["ok"] is not False else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -657,7 +657,7 @@ import bugos_settings_gpu as sg  # noqa: E402
 
 app = mod.maak_app("bugos-settings", "bugos-settings", ["test"])
 check("graphics-card" in {k.sleutel for k in mod.PAGINAS} and [k.__name__ for k in mod.GROEP_VAN["graphics-card"].paginas]
-      == ["AppsPagina", "ProgrammasPagina", "SpelenPagina", "GraphicsCardPage"] and sg.GraphicsCardPage.icoon == "videokaart",
+      == ["AppsPagina", "ProgrammasPagina", "SpelenPagina", "CapturesPage", "GraphicsCardPage"] and sg.GraphicsCardPage.icoon == "videokaart",
       "Settings: 'graphics-card' is a page, last in Apps and gaming")
 window = mod.Instellingen("start")
 window.resize(1100, 1000)

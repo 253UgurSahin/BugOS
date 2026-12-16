@@ -163,6 +163,20 @@ public Q_SLOTS:
     Q_SCRIPTABLE void Activate(const QVariantMap &) { ++geactiveerd; }
 };
 
+// A fake Captures service (org.bugos.Captures): the shell asks it whether an Inhibit without app id is its replay buffer.
+class FakeCaptures : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.bugos.Captures1")
+    Q_PROPERTY(bool ReplayActive READ replayActive)
+    Q_PROPERTY(bool Recording READ recording)
+public:
+    bool replay = true;
+    bool rec = false;
+    bool replayActive() const { return replay; }
+    bool recording() const { return rec; }
+};
+
 // Vangt de seinen op die de schil uitzendt (zoals het portaal en een notify-send-app ze krijgen).
 class Luisteraar : public QObject
 {
@@ -421,6 +435,16 @@ int main(int argc, char *argv[])
     const uint callWithoutGameMode = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Anna calls"), QString(), callHints);
     klopt(kaartje(meldingen, callWithoutGameMode).isEmpty(),
           "do not disturb (not from game mode): an incoming call is quiet too, as before");
+    // Captures: "Clip saved" (category x-bugos.capture) is on the same allow-list and always shows.
+    const QVariantMap captureHints{{QStringLiteral("category"), QStringLiteral("x-bugos.capture")},
+                                   {QStringLiteral("desktop-entry"), QStringLiteral("bugos-captures")},
+                                   {QStringLiteral("urgency"), QVariant::fromValue(uchar(0))}};
+    const uint clip = notify(QStringLiteral("Captures"), QString(), QStringLiteral("Clip saved"), QStringLiteral("Last 30 seconds"),
+                             captureHints);
+    const uint otherCategory = notify(QStringLiteral("Chat"), QString(), QStringLiteral("x-bugos.capturex"), QString(),
+                                      {{QStringLiteral("category"), QStringLiteral("x-bugos.capturex")}});
+    klopt(!kaartje(meldingen, clip).isEmpty() && kaartje(meldingen, otherCategory).isEmpty(),
+          "do not disturb: 'Clip saved' (x-bugos.capture) shows; a look-alike category does not");
     schrijf(T + QStringLiteral("/config/plasmanotifyrc"), "[DoNotDisturb]\nUntil=2999,12,31,0,0,0\nBugOSAllowCalls=true\n");
     const uint call = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Anna calls"), QString(), callHints);
     const uint message = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Anna: hi"), QString(),
@@ -517,6 +541,56 @@ int main(int argc, char *argv[])
     const QStringList kunnen = roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("GetCapabilities"), {}).arguments().value(0).toStringList();
     klopt(kunnen.contains(QStringLiteral("inhibitions")) && kunnen.contains(QStringLiteral("actions")),
           "GetCapabilities zegt dat Inhibit kan (inhibitions), zoals Plasma");
+
+    // Captures records through the portal; xdg-desktop-portal-kde then asks for quiet with app id bugos-captures for as
+    // long as the replay buffer runs. That is ignored: the caller gets a cookie, notifications keep showing.
+    for (const QString &id : {QStringLiteral("bugos-captures"), QStringLiteral("bugos-captures.desktop")}) {
+        const uint c = roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("Inhibit"), {id, QStringLiteral("Screencast"), QVariantMap()})
+                           .arguments().value(0).toUInt();
+        const uint n = notify(QStringLiteral("App"), QString(), QStringLiteral("While replay runs"), QString(), {});
+        klopt(c > 0 && !meldingen.stil() && !kaartje(meldingen, n).isEmpty(),
+              QStringLiteral("Inhibit from %1 (Captures) is ignored: a cookie, and popups keep showing").arg(id));
+        roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("UnInhibit"), {c});
+        klopt(!meldingen.stil(), QStringLiteral("UnInhibit with the cookie Captures got does nothing (%1)").arg(id));
+    }
+    const uint lookAlike = roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("Inhibit"),
+                                {QStringLiteral("bugos-captures-fake"), QStringLiteral("x"), QVariantMap()})
+                               .arguments().value(0).toUInt();
+    klopt(meldingen.stil(), "another app id (bugos-captures-fake) still silences popups");
+    // While another app shares the screen: 'Clip saved' still shows, an incoming call does not (who calls is private).
+    schrijf(T + QStringLiteral("/config/plasmanotifyrc"), "[DoNotDisturb]\nUntil=2999,12,31,0,0,0\nBugOSAllowCalls=true\n");
+    const uint clipWhileShared = notify(QStringLiteral("Captures"), QString(), QStringLiteral("Clip saved"), QString(), captureHints);
+    const uint callWhileShared = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Anna calls"), QString(), callHints);
+    klopt(!kaartje(meldingen, clipWhileShared).isEmpty() && kaartje(meldingen, callWhileShared).isEmpty(),
+          "screen shared by another app: 'Clip saved' shows, an incoming call stays quiet");
+    QFile::remove(T + QStringLiteral("/config/plasmanotifyrc"));
+    roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("UnInhibit"), {lookAlike});
+    klopt(!meldingen.stil(), "UnInhibit: popups are back");
+
+    // No app id (the portal could not resolve it): the shell asks Captures. Replay on, no recording: lifted again.
+    FakeCaptures fakeCaptures;
+    QDBusConnection capturesBus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("captures"));
+    capturesBus.registerObject(QStringLiteral("/org/bugos/Captures"), &fakeCaptures, QDBusConnection::ExportAllProperties);
+    klopt(capturesBus.registerService(QStringLiteral("org.bugos.Captures")), "fake Captures service on the bus");
+    const uint noId = roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("Inhibit"), {QString(), QStringLiteral("x"), QVariantMap()})
+                          .arguments().value(0).toUInt();
+    klopt(noId > 0 && wacht([&]() { return !meldingen.stil(); }),
+          "Inhibit without app id while Captures' replay buffer runs: lifted again");
+    fakeCaptures.rec = true;
+    const uint noIdRecording = roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("Inhibit"), {QString(), QStringLiteral("x"), QVariantMap()})
+                                   .arguments().value(0).toUInt();
+    even(500);
+    klopt(meldingen.stil(), "Inhibit without app id while Captures records: kept (it could be a real screen share)");
+    roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("UnInhibit"), {noIdRecording});
+    fakeCaptures.rec = false;
+    fakeCaptures.replay = false;
+    const uint noIdOff = roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("Inhibit"), {QString(), QStringLiteral("x"), QVariantMap()})
+                             .arguments().value(0).toUInt();
+    even(500);
+    klopt(meldingen.stil(), "Inhibit without app id while replay is off: kept");
+    roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("UnInhibit"), {noIdOff});
+    capturesBus.unregisterService(QStringLiteral("org.bugos.Captures"));
+    klopt(!meldingen.stil(), "UnInhibit: popups are back");
 
     // Een kaartje van de schil zelf: een knop gaat niet als D-Bus-sein naar notify-send-apps.
     luister.fdoActies.clear();

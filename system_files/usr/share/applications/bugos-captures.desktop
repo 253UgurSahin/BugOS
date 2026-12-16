@@ -1,0 +1,28 @@
+[Desktop Entry]
+Type=Application
+Name=Captures
+Name[nl]=Opnamen
+Comment=Save the last moments of a game, or record your screen
+Comment[nl]=De laatste momenten van een game bewaren, of je scherm opnemen
+Exec=bugos-captures
+Icon=media-record
+NoDisplay=true
+Terminal=false
+Categories=Game;
+# The global shortcuts are on the actions (kglobalaccel reads X-KDE-Shortcuts from [Desktop Action] groups of hidden
+# apps in /usr/share/applications too, as Spectacle's own file does). Win+Alt+G and Win+Alt+R as in the Xbox Game
+# Bar; both are free in Plasma 6.8 and BugOS (tools/test_sneltoetsen.py). The app id is also the portal's
+# (the screen chooser's title) and the notifications' desktop-entry.
+Actions=SaveReplay;Record;
+
+[Desktop Action SaveReplay]
+Name=Save what happened
+Name[nl]=Clip bewaren
+Exec=bugos-captures replay
+X-KDE-Shortcuts=Meta+Alt+G
+
+[Desktop Action Record]
+Name=Start or stop recording
+Name[nl]=Scherm opnemen
+Exec=bugos-captures record
+X-KDE-Shortcuts=Meta+Alt+R

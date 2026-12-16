@@ -1,0 +1,58 @@
+#!/usr/bin/python3
+"""bugos-captures - Captures from the keyboard: Win+Alt+G and Win+Alt+R (bugos-captures.desktop).
+
+  bugos-captures replay    save the last moments (instant replay, 'Record what happened')
+  bugos-captures record    start or stop a recording
+  bugos-captures status    the service's state, for a terminal
+  bugos-captures           open Settings > Apps and gaming > Captures
+
+One D-Bus call to org.bugos.Captures (/usr/libexec/bugos-captures); D-Bus starts the service when needed. The service
+shows the notifications itself; this only says something when the service cannot be reached.
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_captures as bc  # noqa: E402
+from bugos_base import t  # noqa: E402
+
+METHODS = {"replay": "SaveReplay", "record": "ToggleRecording"}
+
+
+def gdbus(*args: str, timeout: int = 300) -> subprocess.CompletedProcess:
+    return subprocess.run(["gdbus", "call", "--session", "--dest", bc.BUS_NAME, "--object-path", bc.OBJECT_PATH,
+                           "--timeout", str(timeout), *args], capture_output=True, text=True, timeout=timeout + 5)
+
+
+def main(argv: list[str]) -> int:
+    what = argv[1] if len(argv) > 1 else ""
+    if what in ("", "settings"):
+        os.execvp("bugos-settings", ["bugos-settings", "captures"])
+    if what == "status":
+        r = gdbus("--method", "org.freedesktop.DBus.Properties.GetAll", bc.INTERFACE, timeout=10)
+        print(r.stdout.strip() or r.stderr.strip())
+        return r.returncode
+    if what not in METHODS:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    try:
+        r = gdbus("--method", f"{bc.INTERFACE}.{METHODS[what]}")
+    except (OSError, subprocess.SubprocessError) as e:
+        r = subprocess.CompletedProcess([], 1, "", str(e))
+    if r.returncode != 0:
+        bc.log(f"bugos-captures {what}: the service did not answer: {r.stderr.strip()}", warning=True)
+        subprocess.run(["notify-send", "--app-name", t("Opnamen", "Captures"), "--icon", "media-record",
+                        "--hint", f"string:category:{bc.CATEGORY}", "--hint", f"string:desktop-entry:{bc.APP_ID}",
+                        t("Opnamen", "Captures"), t("Kan opnamen niet starten.", "Couldn't start Captures.")],
+                       capture_output=True, check=False)
+        return 1
+    print(r.stdout.strip())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

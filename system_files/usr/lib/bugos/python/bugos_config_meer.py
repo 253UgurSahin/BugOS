@@ -95,6 +95,8 @@ SNELTOETSEN = [
     ("terminal", ("Terminal", "Terminal"), "Ctrl + Alt + T"),
     ("grafiek", ("Taakbeheer", "Task Manager"), "Ctrl + Shift + Esc"),
     ("spel", ("Prestatie-overlay", "Performance overlay"), "Win + Alt + F"),
+    ("film", ("Clip bewaren", "Save what happened"), "Win + Alt + G"),
+    ("film", ("Scherm opnemen", "Start or stop recording"), "Win + Alt + R"),
     ("schermen", ("Ander venster", "Other window"), "Alt + Tab"),
 ]
 

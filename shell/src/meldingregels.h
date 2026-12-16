@@ -38,6 +38,17 @@ bool isIncomingCall(const QString &category);
 // (bugos-game-mode) sets it while it is on, so a call from a friend still shows while you play.
 bool callsAllowed(const QList<KdeBestand::Inhoud> &lagen);
 
+// The do not disturb allow-list: one table of categories that may show a popup while do not disturb (or game mode) is
+// on. 'call.incoming' only when calls are allowed and nobody is sharing the screen; 'x-bugos.capture' ("Clip saved",
+// from Settings > Apps and gaming > Captures) always, like the Game Bar's toast in a game.
+bool passesDoNotDisturb(const QString &category, const QList<KdeBestand::Inhoud> &lagen, bool screenShared);
+
+// Captures (bugos-captures) records the screen through the portal, so xdg-desktop-portal-kde asks the notification
+// server to be quiet for as long as it records (Inhibit). A replay buffer runs for hours: that request is ignored.
+// desktop_entry: as Inhibit got it (with or without .desktop).
+bool ignoreInhibit(const QString &desktopEntry);
+inline constexpr const char *CAPTURES_APP_ID = "bugos-captures";
+
 struct Herkomst {
     QString naam;    // boven het kaartje (Firefox, Apparaten, BugOS, ...)
     QString icoon;   // naam uit het thema of pad

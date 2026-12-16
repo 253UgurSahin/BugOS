@@ -1,0 +1,359 @@
+"""BugOS Settings: Apps and gaming > Captures (CapturesPage, key 'captures').
+
+Where Windows 11 puts it (Settings > Gaming > Captures): where captures go, 'Record what happened' (instant replay:
+on/off, in game mode or always, how long), the recorded audio and video, and the two shortcuts (Win+Alt+G, Win+Alt+R).
+The page writes ~/.config/bugos/captures.json (bugos_captures) and tells the service (/usr/libexec/bugos-captures,
+org.bugos.Captures) to reload when it runs. Opening the page never starts the service: it reads the state file the
+service writes. Turning 'Record what happened' on starts the buffer at once, so KDE's screen chooser appears now, in
+context, and not later in a game; cancelled, the switch goes back off. Arguments, encoders and sizes go to the
+journal (journalctl --user -u bugos-captures), not on the page.
+"""
+
+from __future__ import annotations
+
+import subprocess
+
+import bugos_captures as bc
+import bugos_config as bi
+from bugos_settings_onderdelen import Blad, Keuzes, op_achtergrond, schuifje
+from bugos_ui import LIJN, Groep, Knop, Rij, lijn_icoon, sectie, start, t, zet_label_icoon
+from PySide6.QtWidgets import QHBoxLayout, QWidget
+
+# A record button: a ring with a dot (the sidebar icon and the 'Record what happened' row).
+LIJN.setdefault("opnemen", '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/>')
+
+SHORTCUT_SAVE, SHORTCUT_RECORD = "Win + Alt + G", "Win + Alt + R"
+CODEC_LABELS = {"auto": ("Automatisch", "Automatic"), "h264": ("H.264", "H.264"), "hevc": ("HEVC", "HEVC"),
+                "av1": ("AV1", "AV1")}
+# What the preview (BUGOS_INSTELLINGEN_VOORBEELD) shows: the owner's PC, an RX 9070 XT on Wayland.
+SAMPLE_INFO = bc.Info(ok=True, version="5.12.3", vendor="amd", display_server="wayland",
+                      codecs=["h264", "hevc", "hevc_hdr", "hevc_10bit", "av1", "av1_hdr", "av1_10bit"], portal=True,
+                      app_audio=True, monitors=[("DP-1", "5120x2160")])
+
+
+def gdbus_call(method: str, timeout: int = 300) -> str:
+    """One call to the service; its answer ('ok', 'denied', ...) or 'failed' when it cannot be reached."""
+    try:
+        r = subprocess.run(["gdbus", "call", "--session", "--dest", bc.BUS_NAME, "--object-path", bc.OBJECT_PATH,
+                            "--timeout", str(timeout), "--method", f"{bc.INTERFACE}.{method}"],
+                           capture_output=True, text=True, timeout=timeout + 5)
+    except (OSError, subprocess.SubprocessError) as e:
+        bc.log(f"Settings: {method}: {e}", warning=True)
+        return "failed"
+    if r.returncode != 0:
+        bc.log(f"Settings: {method}: {r.stderr.strip()}", warning=True)
+        return "failed"
+    return r.stdout.strip().strip("(),").strip("'\"") or "ok"
+
+
+def systemctl(*args: str) -> None:
+    try:
+        subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError) as e:
+        bc.log(f"Settings: systemctl --user {' '.join(args)}: {e}", warning=True)
+
+
+def problem_text(code: str) -> str:
+    """The one line for an error code of the service (or of a start from this page)."""
+    return {
+        "unavailable": t("Opnamen zijn niet beschikbaar in deze versie van BugOS.",
+                         "Captures aren't available in this version of BugOS."),
+        "no-encoder": t("Opnamen hebben een videokaart met video-encoding nodig.",
+                        "Captures need a graphics card with video encoding."),
+        "unsupported": t("Niet ondersteund op deze videokaart.", "Not supported on this graphics card."),
+        "denied": t("Schermopname is niet toegestaan.", "Screen capture was not allowed."),
+        "no-space": t("Niet genoeg vrije ruimte voor opnamen.", "Not enough free space for captures."),
+        "crashed": t("Opnemen wat er gebeurde is gestopt. Zet het uit en weer aan om het opnieuw te proberen.",
+                     "Record what happened stopped. Turn it off and on to try again."),
+        "busy": t("Er loopt nog een opname.", "A recording is still running."),
+    }.get(code, t("Kan opnemen wat er gebeurde niet starten.", "Couldn't start Record what happened."))
+
+
+class CapturesPage(Blad):
+    sleutel, icoon = "captures", "opnemen"
+    titel_nl, titel_en = "Opnamen", "Captures"
+    uitleg_nl, uitleg_en = "Clips en opnamen van je games en scherm.", "Clips and recordings of your games and screen."
+    zoekwoorden = ("captures capture game clip clips instant replay record what happened recording screen recording "
+                   "record screen game bar shadowplay relive opnamen opname opnemen schermopname clip bewaren "
+                   "video videos gpu-screen-recorder")
+
+    def bouw(self) -> None:
+        self.settings = bc.load_settings()
+        self.info: bc.Info | None = None
+        self.state: dict = {}
+        self.screens = 1
+        self.fast_screen = False
+        self.busy = False
+        self.installed = True
+        self.laptop = False
+
+        self.status_card = self.kaart()
+        self.status_row = Rij("uitroep", "", "")
+        self.status_row.titel.setWordWrap(True)   # one sentence, on a half screen over two lines
+        self.status_card.voeg(self.status_row)
+        self.status_card.hide()
+
+        top = self.kaart()
+        buttons = QWidget()
+        lay = QHBoxLayout(buttons)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        self.open_button = Knop(t("Map openen", "Open folder"), "stil")
+        self.open_button.clicked.connect(self.open_folder)
+        self.change_button = Knop(t("Wijzigen…", "Change…"), "stil")
+        self.change_button.clicked.connect(self.change_folder)
+        lay.addWidget(self.open_button)
+        lay.addWidget(self.change_button)
+        self.folder_row = Rij("map", t("Locatie van opnamen", "Captures location"), "", buttons)
+        top.voeg(self.folder_row)
+
+        # Record what happened (instant replay).
+        replay = self.section(t("Opnemen wat er gebeurde", "Record what happened"))
+        self.replay_switch = schuifje(False, self.set_replay)
+        self.replay_row = Rij("opnemen", t("Opnemen wat er gebeurde", "Record what happened"),
+                              t("Bewaar de laatste momenten met {k}.", "Save the last moments with {k}.").format(
+                                  k=SHORTCUT_SAVE), self.replay_switch)
+        replay.voeg(self.replay_row)
+        self.when = Keuzes([("gamemode", t("In game-modus", "In game mode")), ("always", t("Altijd", "Always"))])
+        self.when.gekozen.connect(lambda v: self.change(when=v))
+        self.when_row = Rij("spel", t("Wanneer", "When"), "", self.when)
+        replay.voeg(self.when_row)
+        self.length = Keuzes([(s, bc.short_length(s)) for s in bc.SECONDS])
+        self.length.gekozen.connect(lambda v: self.change(seconds=v))
+        self.length_row = Rij("klok", t("Neem de laatste op", "Record the last"), "", self.length)
+        replay.voeg(self.length_row)
+        self.battery_switch = schuifje(False, lambda on: self.change(battery=on))
+        self.battery_row = Rij("batterij", t("Opnemen op batterij", "Record on battery power"), "",
+                               self.battery_switch)
+        replay.voeg(self.battery_row)
+        self.screen_button = Knop(t("Wijzigen…", "Change…"), "stil")
+        self.screen_button.clicked.connect(self.choose_screen)
+        self.screen_row = Rij("schermen", t("Scherm", "Screen"), "", self.screen_button)
+        replay.voeg(self.screen_row)
+
+        # Audio.
+        audio = self.section(t("Opgenomen geluid", "Recorded audio"))
+        self.audio_switch = schuifje(True, lambda on: self.change(audio=on))
+        audio.voeg(Rij("geluid", t("Geluid van games en apps", "Game and app audio"), "", self.audio_switch))
+        self.mic_switch = schuifje(False, lambda on: self.change(mic=on))
+        audio.voeg(Rij("microfoon", t("Microfoon", "Microphone"), "", self.mic_switch))
+
+        # Video.
+        video = self.section(t("Opgenomen video", "Recorded video"))
+        self.fps = Keuzes([(f, f"{f} fps") for f in bc.FPS])
+        self.fps.gekozen.connect(lambda v: self.change(fps=v))
+        video.voeg(Rij("film", t("Framesnelheid", "Frame rate"), "", self.fps))
+        self.quality = Keuzes([("standard", t("Standaard", "Standard")), ("high", t("Hoog", "High")),
+                               ("very_high", t("Zeer hoog", "Very high"))])
+        self.quality.gekozen.connect(lambda v: self.change(quality=v))
+        video.voeg(Rij("ster", t("Videokwaliteit", "Video quality"), "", self.quality))
+        self.cursor_switch = schuifje(True, lambda on: self.change(cursor=on))
+        video.voeg(Rij("muis", t("Muisaanwijzer opnemen", "Capture mouse cursor"), "", self.cursor_switch))
+        self.advanced_row = Rij("code", t("Geavanceerd", "Advanced"), t("Videocodec", "Video codec"),
+                                klikbaar=True, pijl=True)
+        self.advanced_row.setProperty("uitklapbaar", True)   # an expander: a screen reader hears expanded/collapsed
+        self.advanced_row.setProperty("uitgeklapt", False)
+        self.advanced_row.geklikt.connect(self.toggle_advanced)
+        video.voeg(self.advanced_row)
+        self.codec = Keuzes([(c, t(*CODEC_LABELS[c])) for c in bc.CODECS])
+        self.codec.gekozen.connect(lambda v: self.change(codec=v))
+        self.codec_row = Rij("videokaart", t("Videocodec", "Video codec"), "", self.codec)
+        video.voeg(self.codec_row)
+        self.codec_row.hide()
+
+        # Shortcuts: shown, not edited here (as Settings > Keyboard).
+        # The keys as the description (not a chip on the right): on a half screen a long title and a chip never fit.
+        keys = self.section(t("Sneltoetsen", "Keyboard shortcuts"))
+        self.save_key_row = Rij("toetsenbord", bc.save_label(30), SHORTCUT_SAVE)
+        keys.voeg(self.save_key_row)
+        keys.voeg(Rij("toetsenbord", t("Opnemen starten of stoppen", "Start or stop recording"), SHORTCUT_RECORD))
+        self.controls = [self.open_button, self.change_button, self.replay_switch, self.when, self.length,
+                         self.battery_switch, self.screen_button, self.audio_switch, self.mic_switch, self.fps,
+                         self.quality, self.cursor_switch, self.codec, self.advanced_row]
+        self.show_settings()
+
+    def section(self, title: str) -> Groep:
+        self.lay.addWidget(sectie(title, wrap=True))
+        g = Groep()
+        g.lay.setContentsMargins(4, 4, 4, 4)
+        self.lay.addWidget(g)
+        return g
+
+    # ---------------------------------------------------------------------------------------------- reading ---
+
+    def ververs(self) -> None:
+        op_achtergrond(self, self.load, self.show_data)
+
+    @staticmethod
+    def load() -> dict:
+        state = dict(bi._VB.get("captures_state", {"running": True})) if bi.VOORBEELD else bc.read_state()
+        info = bc.Info.from_dict(state.get("info")) if state.get("info") else None
+        if bi.VOORBEELD and info is None:
+            info = SAMPLE_INFO
+        screens, fast = 1, False
+        try:
+            import bugos_config_scherm as cs
+            lijst = [s for s in (cs.beeldschermen() or []) if s.aan]
+            screens = max(1, len(lijst))
+            fast = any((s.stand() and s.stand().hz > 100) for s in lijst)
+        except Exception as e:  # noqa: BLE001  (no kscreen: one screen, 30/60 fps)
+            bc.log(f"Settings: screens unknown: {e}")
+        return {"settings": bc.load_settings(), "state": state, "info": info, "screens": screens, "fast": fast,
+                "installed": bi.VOORBEELD or bc.installed(),
+                "battery": bool(bi._VB.get("captures_battery", False)) if bi.VOORBEELD else bc.has_battery()}
+
+    def show_data(self, data) -> None:
+        if not data:
+            return
+        self.settings, self.state, self.info = data["settings"], data["state"], data["info"]
+        self.screens, self.fast_screen = data["screens"], data["fast"]
+        self.installed, self.laptop = data["installed"], data["battery"]
+        self.show_settings()
+
+    def show_settings(self) -> None:
+        s = self.settings
+        folder = bc.captures_folder(s)
+        self.folder_row.zet_uitleg(bc.display_folder(folder))
+        on = bool(s["replay"])
+        self.replay_switch.zet_stil(on)
+        self.when.zet(s["when"])
+        self.length.zet(s["seconds"])
+        self.battery_switch.zet_stil(bool(s["battery"]))
+        self.audio_switch.zet_stil(bool(s["audio"]))
+        self.mic_switch.zet_stil(bool(s["mic"]))
+        self.fps.zet(s["fps"])
+        self.fps.knoppen[120].setVisible(self.fast_screen or s["fps"] == 120)
+        self.quality.zet(s["quality"])
+        self.cursor_switch.zet_stil(bool(s["cursor"]))
+        self.codec.zet(s["codec"])
+        info = self.info
+        for c, button in self.codec.knoppen.items():
+            button.setVisible(c == "auto" or c == s["codec"] or info is None or not info.ok or c in info.codecs)
+        for row in (self.when_row, self.length_row):
+            row.setVisible(on)
+        self.battery_row.setVisible(on and self.laptop)
+        self.screen_row.setVisible(on and self.screens > 1)
+        self.save_key_row.titel.setText(bc.save_label(s["seconds"]))
+        self.show_status()
+
+    def show_status(self) -> None:
+        """One line at the top when something is wrong; controls off when Captures cannot work at all."""
+        info, state = self.info, self.state
+        code = ""
+        usable = True
+        replay_ok = True
+        if not self.installed:
+            code, usable = "unavailable", False
+        elif info is not None and info.ok and not info.record_supported:
+            code, usable = "no-encoder", False
+        elif info is not None and info.ok and not info.replay_supported:
+            replay_ok = False
+        elif self.settings["replay"] and state.get("error") in ("crashed", "no-space", "denied", "failed",
+                                                                 "unsupported"):
+            code = state["error"]
+        self.status_card.setVisible(bool(code))
+        if code:
+            self.status_row.titel.setText(problem_text(code))
+        for w in self.controls:
+            w.setEnabled(usable and not self.busy)
+        self.replay_switch.setEnabled(usable and replay_ok and not self.busy)
+        self.replay_row.zet_uitleg(
+            t("Bewaar de laatste momenten met {k}.", "Save the last moments with {k}.").format(k=SHORTCUT_SAVE)
+            if replay_ok else problem_text("unsupported"))
+
+    # ---------------------------------------------------------------------------------------------- changing ---
+
+    def save(self, **changes) -> bool:
+        self.settings = {**self.settings, **changes}
+        try:
+            self.settings = bc.save_settings(self.settings)
+        except OSError as e:
+            bc.log(f"Settings: cannot save captures.json: {e}", warning=True)
+            self.melding.toon(t("Kan de instelling niet opslaan.", "Couldn't save the setting."), "fout")
+            return False
+        bc.log(f"Settings: captures {', '.join(f'{k}={v}' for k, v in changes.items())}")
+        return True
+
+    def change(self, **changes) -> None:
+        """A setting other than the replay switch: save it, and let a running service pick it up."""
+        if not self.save(**changes):
+            return
+        self.show_settings()
+        if not bi.VOORBEELD and bc.read_state().get("running"):
+            op_achtergrond(self, lambda: gdbus_call("Reload", 30), lambda _r: None)
+
+    def set_replay(self, on: bool) -> None:
+        if not self.save(replay=on):
+            self.replay_switch.zet_stil(not on)
+            return
+        self.show_settings()
+        if bi.VOORBEELD:
+            return
+        if on:
+            self.busy = True
+            self.show_status()
+            op_achtergrond(self, self.turn_on, self.after_start)
+        else:
+            op_achtergrond(self, self.turn_off, lambda _r: self.ververs())
+
+    @staticmethod
+    def turn_on() -> str:
+        systemctl("enable", "bugos-captures.service")
+        return gdbus_call("StartReplay")
+
+    @staticmethod
+    def turn_off() -> str:
+        systemctl("disable", "bugos-captures.service")
+        if bc.read_state().get("running"):
+            return gdbus_call("StopReplay", 30)
+        return "ok"
+
+    def after_start(self, result) -> None:
+        self.busy = False
+        if result != "ok":
+            self.save(replay=False)
+            op_achtergrond(self, self.turn_off, lambda _r: None)
+            self.melding.toon(problem_text(result or "failed"), "fout")
+        self.show_settings()
+
+    def choose_screen(self) -> None:
+        if bi.VOORBEELD:
+            return
+        self.busy = True
+        self.show_status()
+        op_achtergrond(self, lambda: gdbus_call("ChooseScreen"), self.after_choose)
+
+    def after_choose(self, result) -> None:
+        self.busy = False
+        if result != "ok":
+            self.melding.toon(problem_text(result or "failed"), "fout")
+        self.show_settings()
+
+    def toggle_advanced(self) -> None:
+        open_ = not self.codec_row.isVisibleTo(self)
+        self.codec_row.setVisible(open_)
+        self.advanced_row.setProperty("uitgeklapt", open_)
+        self.advanced_row.zet_uitleg("" if open_ else t("Videocodec", "Video codec"))
+        if self.advanced_row.pijl is not None:   # down while open, right while closed, like every expander here
+            zet_label_icoon(self.advanced_row.pijl, lijn_icoon("onder" if open_ else "rechts", "tekst3", 16,
+                                                               gekozen=None), 16)
+
+    # ------------------------------------------------------------------------------------------------ folder ---
+
+    def open_folder(self) -> None:
+        folder = bc.captures_folder(self.settings)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            bc.log(f"Settings: cannot create {folder}: {e}", warning=True)
+        if not start("xdg-open", str(folder)):
+            self.melding.toon(t("Kan de map niet openen.", "Couldn't open the folder."), "fout")
+
+    def change_folder(self) -> None:
+        import bugos_kiezer
+        chosen = bugos_kiezer.kies_map(self, t("Locatie van opnamen", "Captures location"),
+                                       bc.captures_folder(self.settings), sleutel="bugos-settings/captures",
+                                       knop=t("Deze map kiezen", "Choose this folder"))
+        if chosen:
+            default = str(bc.default_folder())
+            self.change(folder=None if chosen == default else chosen)

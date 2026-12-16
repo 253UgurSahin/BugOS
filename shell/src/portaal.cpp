@@ -155,7 +155,7 @@ void PortaalMeldingen::AddNotification(const QString &app_id, const QString &id,
 
     // urgent: blijft staan tot je hem wegklikt, ook bij 'niet storen'. low en high tonen we gewoon.
     k.dringend = n.value(QStringLiteral("priority")).toString() == QLatin1String("urgent");
-    k.incomingCall = MeldingRegels::isIncomingCall(n.value(QStringLiteral("category")).toString());
+    k.category = n.value(QStringLiteral("category")).toString().left(100);
     // display-hint (versie 2): transient = niet bewaren, tray = alleen in het meldingencentrum, persistent = blijft
     // staan (geen tijd), net zo lang als de app hem niet intrekt.
     k.vluchtig = hints.contains(QStringLiteral("transient"));

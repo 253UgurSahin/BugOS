@@ -14,6 +14,8 @@
 //  - Even stil (Inhibit/UnInhibit, zoals Plasma): xdg-desktop-portal-kde vraagt dat zolang je je scherm deelt. Dan
 //    geen kaartjes (behalve dringende), wel in het meldingencentrum, en daarna één kaartje 'er kwamen N meldingen
 //    binnen'. Stopt de app die erom vroeg (of loopt hij vast) zonder UnInhibit, dan houdt het stil zijn vanzelf op.
+//    Captures (bugos-captures) is the exception: its replay buffer is a screencast that runs for hours, so its Inhibit
+//    is ignored (MeldingRegels::ignoreInhibit).
 //  - Dezelfde kaartjes voor het meldingenportaal van Flatpak-apps (PortaalMeldingen) en voor de schil zelf
 //    (eigenMelding). Hun knoppen gaan niet als D-Bus-sein naar notify-send-apps, maar terug naar wie het kaartje
 //    maakte (het sein andereActie).
@@ -61,7 +63,7 @@ public:
         bool dringend = false;    // blijft staan tot je hem wegklikt, ook bij 'niet storen'
         bool vluchtig = false;    // niet bewaren in het meldingencentrum
         bool geenKaartje = false; // alleen in het meldingencentrum, niet rechtsonder
-        bool incomingCall = false; // category call.incoming: may come through do not disturb (game mode)
+        QString category;         // e.g. call.incoming, x-bugos.capture: see MeldingRegels::passesDoNotDisturb
         int ms = -1;              // hoe lang in beeld: -1 standaard (6 s), 0 blijft staan
         QString appId;            // desktop-entry zonder .desktop: voor jouw keuze per app (en Seen)
         QString dienst;           // x-kde-appname van een KDE-dienst: voor de keuzes per dienst
@@ -133,6 +135,7 @@ private:
     void bewaarInGeschiedenis(const QVariantMap &kaartje);
     void registreerApp(const QString &appId);
     void stilVoorbij(const QList<uint> &koekjes);
+    void vraagCaptures(uint koekje);   // Inhibit without app id: is it Captures' replay buffer?
     Bron bronVan(uint id) const;
 
     QVariantList m_lijst;

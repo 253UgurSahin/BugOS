@@ -9,7 +9,8 @@ onderdeel 'Meer instellingen (voor gevorderden)'.
 
 Gebruik:  bugos-settings [pagina]
           pagina = start | wifi | bluetooth | printers | geluid | scherm | energie | uiterlijk | taakbalk | meldingen
-                   | muis | zien | tijd | inloggen | mijnapps | programmas | spelen | graphics-card | updates | over
+                   | muis | zien | tijd | inloggen | mijnapps | programmas | spelen | captures | graphics-card
+                   | updates | over
 
 Hier staan de startpagina en het venster; de andere pagina's staan in /usr/lib/bugos/python/bugos_settings_*.py.
 
@@ -39,6 +40,7 @@ from bugos_ui import (  # noqa: E402
 from bugos_settings_account import InloggenPagina, TijdPagina, _foto_icoon  # noqa: E402
 from bugos_kde_modules import module_argument, open_module, page_for  # noqa: E402
 from bugos_settings_advanced import AdvancedPage  # noqa: E402
+from bugos_settings_captures import CapturesPage  # noqa: E402
 from bugos_settings_gpu import GraphicsCardPage  # noqa: E402
 # Geïnstalleerde apps: dezelfde lijst en hetzelfde verwijderen als 'Mijn apps' in de Winkel (bugos_apps).
 from bugos_settings_apps import AppsPagina  # noqa: E402
@@ -398,8 +400,8 @@ class StartPagina(Blad):
 PAGINAS: list[type[Blad]] = [StartPagina, WifiPagina, BluetoothPagina, PrintersPagina, GeluidPagina, SchermPagina,
                              EnergiePagina, UiterlijkPagina, TaakbalkPagina, MeldingenPagina, MuisPagina,
                              ToetsenbordPagina, ZienPagina, TijdPagina, InloggenPagina, PrivacyPagina, AppsPagina,
-                             ProgrammasPagina, SpelenPagina, GraphicsCardPage, UpdatesPagina, UpdateDetailsPage,
-                             OpstartenPagina, OverPagina, AdvancedPage]
+                             ProgrammasPagina, SpelenPagina, CapturesPage, GraphicsCardPage, UpdatesPagina,
+                             UpdateDetailsPage, OpstartenPagina, OverPagina, AdvancedPage]
 OUDE_NAMEN = {"schakelaars": "updates"}
 
 
@@ -444,9 +446,9 @@ GROEPEN: list[Indeling] = [
              "Grotere letters, vergrootglas, voorlezen.", "Bigger text, magnifier, read aloud.", [ZienPagina]),
     # Zoals Windows 11 (Apps > Geïnstalleerde apps): eerst je apps, met Verwijderen; dan de standaardprogramma's.
     Indeling("apps", SpelenPagina.icoon, "Apps en gamen", "Apps and gaming",
-             "Je apps, standaard-apps, gamen en videokaart.",
-             "Your apps, default apps, gaming and graphics card.",
-             [AppsPagina, ProgrammasPagina, SpelenPagina, GraphicsCardPage]),
+             "Je apps, standaard-apps, gamen, opnamen en videokaart.",
+             "Your apps, default apps, gaming, captures and graphics card.",
+             [AppsPagina, ProgrammasPagina, SpelenPagina, CapturesPage, GraphicsCardPage]),
     # Opstart-apps hier en niet bij Apps. Advanced (all KDE settings) is the last sub-page here.
     Indeling("systeem", UpdatesPagina.icoon, "Updates en systeem", "Updates and system",
              "Updates, terug naar de vorige versie, opstart-apps, over deze computer, geavanceerd.",

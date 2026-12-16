@@ -1,0 +1,5 @@
+# Captures (Win+Alt+G, Win+Alt+R, Settings > Apps and gaming > Captures): D-Bus starts the user service.
+[D-BUS Service]
+Name=org.bugos.Captures
+Exec=/usr/libexec/bugos-captures
+SystemdService=bugos-captures.service

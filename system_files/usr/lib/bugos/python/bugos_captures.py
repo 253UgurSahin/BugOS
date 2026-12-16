@@ -1,0 +1,475 @@
+"""Captures (instant replay and recording): everything without D-Bus or Qt, so it can be tested on its own.
+
+Settings > Apps and gaming > Captures (bugos_settings_captures) writes the settings; the service /usr/libexec/
+bugos-captures (org.bugos.Captures on the session bus) runs gpu-screen-recorder with them; the -sc hook
+/usr/libexec/bugos-captures-saved names a saved file and makes its thumbnail. All three use this module:
+
+  - the settings file ~/.config/bugos/captures.json (load_settings, save_settings: unknown or broken -> defaults);
+  - where captures go (captures_folder: <Videos>/Captures, 'Opnamen' in Dutch) and their names
+    ('Clip 2026-12-15 14-03-22.mp4', 'Recording ...', with ' (2)' on a clash);
+  - the arguments for gpu-screen-recorder (build_args): always the xdg-desktop-portal ScreenCast (KDE's screen
+    chooser, a restore token so it asks once), never '-w screen' (that needs gsr-kms-server, which BugOS does not ship);
+  - what the recorder can do on this computer (parse_info: the output of 'gpu-screen-recorder --info');
+  - the state the service shares with Settings ($XDG_RUNTIME_DIR/bugos-captures/state.json), so opening the page
+    never starts the service.
+
+Numbers (argv, encoder, buffer size) go to the journal (log, journalctl -t bugos-captures), never on screen.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+from bugos_base import t
+
+GSR = os.environ.get("BUGOS_GSR", "gpu-screen-recorder")
+HOOK = os.environ.get("BUGOS_CAPTURES_HOOK", "/usr/libexec/bugos-captures-saved")
+BUS_NAME = "org.bugos.Captures"
+OBJECT_PATH = "/org/bugos/Captures"
+INTERFACE = "org.bugos.Captures1"
+APP_ID = "bugos-captures"           # the .desktop id: portal app id, notification desktop-entry, Inhibit filter
+CATEGORY = "x-bugos.capture"         # notifications that get through Do not disturb (bugos-shell meldingregels)
+
+VERSION = 1
+SECONDS = (15, 30, 60, 180, 300, 600)        # Record the last: as Windows 11 (15 s ... 10 min)
+FPS = (30, 60, 120)                          # 120 only when a screen runs above 100 Hz (Settings decides)
+QUALITY = {"standard": "high", "high": "very_high", "very_high": "ultra"}   # our names -> gpu-screen-recorder -q
+CODECS = ("auto", "h264", "hevc", "av1")
+WHEN = ("gamemode", "always")
+HARDWARE_CODECS = ("h264", "hevc", "av1")
+MIN_FREE_BYTES = 1 << 30                     # below 1 GB free: do not start, say so
+DEFAULTS: dict = {"version": VERSION, "replay": False, "when": "gamemode", "seconds": 30, "battery": False,
+                  "audio": True, "mic": False, "fps": 60, "quality": "high", "cursor": True, "codec": "auto",
+                  "folder": None}
+# Rough average bitrate per quality at 1440p60 (Mbit/s), only for the journal line with the replay buffer's size.
+MBIT = {"standard": 12, "high": 20, "very_high": 35}
+
+
+def _home() -> Path:
+    return Path(os.environ.get("HOME") or Path.home())
+
+
+def config_dir() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or _home() / ".config") / "bugos"
+
+
+def settings_path() -> Path:
+    return config_dir() / "captures.json"
+
+
+def token_path() -> Path:
+    """The portal restore token (gpu-screen-recorder -portal-session-token-filepath): KDE's screen chooser asks once."""
+    return config_dir() / "captures-portal-token"
+
+
+def game_mode_marker() -> Path:
+    """Game mode is on while this file exists (bugos-game-mode, $BUGOS_CONFIG/spelmodus-aan)."""
+    return config_dir() / "spelmodus-aan"
+
+
+def runtime_dir() -> Path:
+    base = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    return Path(base) / "bugos-captures"
+
+
+def state_path() -> Path:
+    return runtime_dir() / "state.json"
+
+
+def thumbnail_dir() -> Path:
+    return Path(os.environ.get("XDG_CACHE_HOME") or _home() / ".cache") / "bugos" / "captures"
+
+
+# ------------------------------------------------------------------------------------------------ settings ---
+
+def _valid(settings: dict) -> dict:
+    """Every key with a value we know; anything else becomes its default."""
+    out = dict(DEFAULTS)
+    if not isinstance(settings, dict):
+        return out
+    for key in ("replay", "battery", "audio", "mic", "cursor"):
+        if isinstance(settings.get(key), bool):
+            out[key] = settings[key]
+    if settings.get("when") in WHEN:
+        out["when"] = settings["when"]
+    if settings.get("seconds") in SECONDS and not isinstance(settings.get("seconds"), bool):
+        out["seconds"] = settings["seconds"]
+    if settings.get("fps") in FPS and not isinstance(settings.get("fps"), bool):
+        out["fps"] = settings["fps"]
+    if settings.get("quality") in QUALITY:
+        out["quality"] = settings["quality"]
+    if settings.get("codec") in CODECS:
+        out["codec"] = settings["codec"]
+    folder = settings.get("folder")
+    if isinstance(folder, str) and folder.startswith("/"):
+        out["folder"] = folder
+    return out
+
+
+def load_settings(path: Path | None = None) -> dict:
+    """The settings; a missing file gives the defaults, a broken one too (logged once by the caller's log)."""
+    path = path or settings_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return dict(DEFAULTS)
+    except (OSError, ValueError):
+        log(f"settings {path} unreadable, using defaults", warning=True)
+        return dict(DEFAULTS)
+    return _valid(data)
+
+
+def save_settings(settings: dict, path: Path | None = None) -> dict:
+    """Write the settings (atomically). Gives what was written."""
+    path = path or settings_path()
+    clean = _valid(settings)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(clean, indent=1) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    return clean
+
+
+def replay_mode(settings: dict) -> str:
+    """'off', 'gamemode' (only while game mode is on) or 'always'."""
+    return settings["when"] if settings.get("replay") else "off"
+
+
+def should_replay(settings: dict, game_mode: bool, on_battery: bool) -> bool:
+    """Should the replay buffer run now?"""
+    mode = replay_mode(settings)
+    if mode == "off" or (mode == "gamemode" and not game_mode):
+        return False
+    return not on_battery or bool(settings.get("battery"))
+
+
+# ------------------------------------------------------------------------------------------------- folders ---
+
+def videos_dir() -> Path:
+    """The XDG Videos folder (~/.config/user-dirs.dirs, in the user's language), else ~/Videos."""
+    conf = Path(os.environ.get("XDG_CONFIG_HOME") or _home() / ".config") / "user-dirs.dirs"
+    try:
+        for line in conf.read_text(encoding="utf-8").splitlines():
+            if line.startswith("XDG_VIDEOS_DIR="):
+                value = line.split("=", 1)[1].strip().strip('"').replace("$HOME", str(_home()))
+                path = Path(value)
+                if path != _home():
+                    return path
+    except OSError:
+        pass
+    return _home() / "Videos"
+
+
+def default_folder() -> Path:
+    """Videos > Captures (like Windows), 'Opnamen' when BugOS speaks Dutch (as Pictures > Screenshots does)."""
+    return videos_dir() / t("Opnamen", "Captures")
+
+
+def captures_folder(settings: dict) -> Path:
+    folder = settings.get("folder")
+    return Path(folder) if folder else default_folder()
+
+
+def display_folder(path: Path) -> str:
+    """'~/Videos/Captures' for the Settings row."""
+    home = str(_home())
+    text = str(path)
+    return "~" + text[len(home):] if text == home or text.startswith(home + "/") else text
+
+
+def free_bytes(folder: Path) -> int | None:
+    """Free space where the folder is (or would be): the nearest existing parent."""
+    probe = folder
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    try:
+        st = os.statvfs(probe)
+    except OSError:
+        return None
+    return st.f_bavail * st.f_frsize
+
+
+def space_ok(folder: Path) -> bool:
+    free = free_bytes(folder)
+    return free is None or free >= MIN_FREE_BYTES
+
+
+def inside(path: Path, folder: Path) -> bool:
+    """Is path a file inside folder (after resolving links)? The service only announces files there."""
+    try:
+        p, f = Path(path).resolve(), Path(folder).resolve()
+    except OSError:
+        return False
+    return p != f and f in p.parents
+
+
+# --------------------------------------------------------------------------------------------------- names ---
+
+_GSR_NAME = re.compile(r"^(Replay|Video)_(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})$")
+
+
+def base_name(kind: str, when: datetime) -> str:
+    """'Clip 2026-12-15 14-03-22' (instant replay) or 'Recording 2026-12-15 14-03-22' (Win+Alt+R)."""
+    word = t("Clip", "Clip") if kind == "replay" else t("Opname", "Recording")
+    return f"{word} {when:%Y-%m-%d %H-%M-%S}"
+
+
+def free_name(folder: Path, stem: str, suffix: str = ".mp4", keep: Path | None = None) -> Path:
+    """folder/stem.mp4, or 'stem (2).mp4', 'stem (3).mp4', ... when taken (keep: a path that may be itself)."""
+    path = folder / f"{stem}{suffix}"
+    n = 2
+    while path.exists() and path != keep:
+        path = folder / f"{stem} ({n}){suffix}"
+        n += 1
+    return path
+
+
+def new_recording_path(folder: Path, now: datetime | None = None) -> Path:
+    """The output file of a plain recording (Win+Alt+R while instant replay is off)."""
+    return free_name(folder, base_name("regular", now or datetime.now()))
+
+
+def final_name(path: Path, kind: str) -> Path:
+    """Where a saved file should end up. gpu-screen-recorder names them 'Replay_2026-12-15_14-03-22.mp4' and
+    'Video_...'; those become 'Clip 2026-12-15 14-03-22.mp4' and 'Recording ...'. Other names stay."""
+    path = Path(path)
+    m = _GSR_NAME.match(path.stem)
+    if not m:
+        return path
+    try:
+        when = datetime.strptime(f"{m.group(2)} {m.group(3)}:{m.group(4)}:{m.group(5)}", "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        when = datetime.now()
+    return free_name(path.parent, base_name(kind, when), path.suffix or ".mp4", keep=path)
+
+
+# ---------------------------------------------------------------------------------------- what it can do ---
+
+@dataclass
+class Info:
+    """'gpu-screen-recorder --info', read. ok=False: it did not run (missing, no display, no OpenGL)."""
+    ok: bool = False
+    version: str = ""
+    vendor: str = ""
+    display_server: str = ""
+    codecs: list[str] = field(default_factory=list)
+    portal: bool = False
+    app_audio: bool = False
+    monitors: list[tuple[str, str]] = field(default_factory=list)   # (connector, 'WxH')
+
+    @property
+    def hardware(self) -> list[str]:
+        return [c for c in HARDWARE_CODECS if c in self.codecs]
+
+    @property
+    def replay_supported(self) -> bool:
+        """Instant replay needs a hardware encoder (a CPU encoder for a buffer that never stops is too heavy)."""
+        return self.ok and self.portal and bool(self.hardware)
+
+    @property
+    def record_supported(self) -> bool:
+        """Recording also works with the CPU encoder (-fallback-cpu-encoding)."""
+        return self.ok and self.portal and (bool(self.hardware) or "h264_software" in self.codecs)
+
+    def as_dict(self) -> dict:
+        return {"ok": self.ok, "version": self.version, "vendor": self.vendor, "display_server": self.display_server,
+                "codecs": list(self.codecs), "portal": self.portal, "app_audio": self.app_audio,
+                "monitors": [list(m) for m in self.monitors]}
+
+    @classmethod
+    def from_dict(cls, data) -> Info:
+        if not isinstance(data, dict):
+            return cls()
+        return cls(ok=bool(data.get("ok")), version=str(data.get("version", "")), vendor=str(data.get("vendor", "")),
+                   display_server=str(data.get("display_server", "")),
+                   codecs=[str(c) for c in data.get("codecs") or []], portal=bool(data.get("portal")),
+                   app_audio=bool(data.get("app_audio")),
+                   monitors=[(str(m[0]), str(m[1])) for m in data.get("monitors") or []
+                             if isinstance(m, (list, tuple)) and len(m) == 2])
+
+
+def parse_info(text: str) -> Info:
+    """Read 'gpu-screen-recorder --info' (sections 'section=...', 'key|value' lines, codecs one per line)."""
+    info = Info()
+    section = ""
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("section="):
+            section = line.split("=", 1)[1]
+            info.ok = True
+            continue
+        key, _, value = line.partition("|")
+        if section == "system_info":
+            if key == "display_server":
+                info.display_server = value
+            elif key == "supports_app_audio":
+                info.app_audio = value == "yes"
+            elif key == "gsr_version":
+                info.version = value
+        elif section == "gpu_info" and key == "vendor":
+            info.vendor = value
+        elif section == "video_codecs" and not value:
+            info.codecs.append(key)
+        elif section == "capture_options":
+            if line == "portal":
+                info.portal = True
+            elif value and re.fullmatch(r"\d+x\d+", value) and not key.startswith("/dev/"):
+                info.monitors.append((key, value))
+    return info
+
+
+def summary(info: Info) -> str:
+    """One journal line: 'gpu-screen-recorder 5.12.3, amd, wayland, codecs h264 hevc av1, portal yes'."""
+    if not info.ok:
+        return "gpu-screen-recorder --info failed"
+    return (f"gpu-screen-recorder {info.version or '?'}, {info.vendor or '?'}, {info.display_server or '?'}, "
+            f"codecs {' '.join(info.codecs) or 'none'}, portal {'yes' if info.portal else 'no'}, "
+            f"monitors {' '.join(f'{n} {s}' for n, s in info.monitors) or 'none'}")
+
+
+def installed() -> bool:
+    return bool(shutil.which(GSR) or (os.path.isabs(GSR) and os.access(GSR, os.X_OK)))
+
+
+# --------------------------------------------------------------------------------------------- arguments ---
+
+def audio_arg(settings: dict) -> str | None:
+    """Game and app audio (the default output) and/or the microphone, merged into one track."""
+    parts = (["default_output"] if settings.get("audio") else []) + (["default_input"] if settings.get("mic") else [])
+    return "|".join(parts) or None
+
+
+def codec_arg(settings: dict, info: Info | None) -> str:
+    """The chosen codec when this computer can encode it, else 'auto' (gpu-screen-recorder picks h264, or HEVC/AV1
+    when the screen is larger than h264 allows, like 5120 x 2160)."""
+    codec = settings.get("codec", "auto")
+    if codec == "auto" or info is None or not info.ok or codec not in info.codecs:
+        return "auto"
+    return codec
+
+
+def build_args(settings: dict, info: Info | None, mode: str, output: Path | None = None) -> list[str]:
+    """The gpu-screen-recorder command. mode 'replay': the replay buffer in RAM, saved with SIGUSR1, and a regular
+    recording inside the same capture session with SIGRTMIN (-ro: one screen permission for both). mode 'record':
+    a plain recording to output (stopped with SIGINT), with CPU encoding as the fallback."""
+    folder = captures_folder(settings)
+    args = [GSR, "-w", "portal", "-restore-portal-session", "yes", "-portal-session-token-filepath", str(token_path()),
+            "-c", "mp4", "-k", codec_arg(settings, info), "-q", QUALITY[settings["quality"]],
+            "-f", str(settings["fps"]), "-cursor", "yes" if settings["cursor"] else "no"]
+    audio = audio_arg(settings)
+    if audio:
+        args += ["-a", audio]
+    if mode == "replay":
+        args += ["-r", str(settings["seconds"]), "-replay-storage", "ram", "-ro", str(folder), "-o", str(folder)]
+    else:
+        args += ["-fallback-cpu-encoding", "yes", "-o", str(output or new_recording_path(folder))]
+    args += ["-sc", HOOK, "-v", "no"]
+    return args
+
+
+def estimate_mb(settings: dict) -> int:
+    """The replay buffer's rough size in MB, for the journal (bitrate x seconds)."""
+    return round(MBIT[settings["quality"]] * settings["seconds"] / 8)
+
+
+# ---------------------------------------------------------------------------------------------- the state ---
+
+def write_state(state: dict, path: Path | None = None) -> None:
+    path = path or state_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(state), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def read_state(path: Path | None = None) -> dict:
+    """What the service last said: {'running', 'replay', 'recording', 'since', 'error', 'info'}. A file of a service
+    that is gone (its pid no longer runs) counts as not running."""
+    path = path or state_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"running": False}
+    if not isinstance(data, dict):
+        return {"running": False}
+    pid = data.get("pid")
+    running = isinstance(pid, int) and pid > 0 and Path(f"/proc/{pid}").exists()
+    data["running"] = running
+    if not running:
+        data["replay"] = data["recording"] = False
+    return data
+
+
+# ------------------------------------------------------------------------------------------------- texts ---
+
+def length_text(seconds: int) -> str:
+    """'30 seconds', '1 minute', '3 minutes'."""
+    if seconds < 60:
+        return t("{n} seconden", "{n} seconds").format(n=seconds)
+    minutes = seconds // 60
+    return t("1 minuut", "1 minute") if minutes == 1 else t("{n} minuten", "{n} minutes").format(n=minutes)
+
+
+def short_length(seconds: int) -> str:
+    """'15 s', '1 min' for the choices."""
+    return f"{seconds} s" if seconds < 60 else f"{seconds // 60} min"
+
+
+def save_label(seconds: int) -> str:
+    """The shortcut's name, following 'Record the last': 'Save the last 30 seconds'."""
+    return t("De laatste {d} bewaren", "Save the last {d}").format(d=length_text(seconds))
+
+
+def duration_text(seconds: float) -> str:
+    """'0:42', '4:12', '1:02:05' for a saved recording."""
+    s = max(0, int(round(seconds)))
+    h, rest = divmod(s, 3600)
+    m, s = divmod(rest, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+# --------------------------------------------------------------------------------------------- the journal ---
+
+def log(line: str, warning: bool = False) -> None:
+    """One line for the journal (journalctl -t bugos-captures). BUGOS_CAPTURES_LOG: also to this file (tests)."""
+    extra = os.environ.get("BUGOS_CAPTURES_LOG")
+    if extra:
+        try:
+            with open(extra, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+    try:
+        import syslog
+        syslog.openlog("bugos-captures", 0, syslog.LOG_USER)
+        syslog.syslog(syslog.LOG_WARNING if warning else syslog.LOG_INFO, line)
+    except Exception:  # noqa: BLE001  logging never stops a capture
+        pass
+
+
+def has_battery() -> bool:
+    """A laptop (a system battery in /sys/class/power_supply), for the 'Record on battery power' row."""
+    base = Path(os.environ.get("BUGOS_SYS", "/sys")) / "class" / "power_supply"
+    try:
+        for dev in base.iterdir():
+            try:
+                kind = (dev / "type").read_text().strip()
+                scope = (dev / "scope").read_text().strip() if (dev / "scope").exists() else "System"
+            except OSError:
+                continue
+            if kind == "Battery" and scope != "Device":
+                return True
+    except OSError:
+        pass
+    return False

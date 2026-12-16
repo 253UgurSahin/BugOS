@@ -1,0 +1,22 @@
+# Captures: instant replay ('Record what happened', Win+Alt+G) and recording (Win+Alt+R), Settings > Apps and gaming
+# > Captures. See /usr/libexec/bugos-captures. D-Bus starts it on a shortcut (org.bugos.Captures); Settings enables it
+# while 'Record what happened' is on, so the replay buffer can start with game mode or at sign-in. gpu-screen-recorder
+# runs in its own scope (app-bugos\x2dcaptures-*.scope) that ends with this service.
+# Journal: journalctl --user -u bugos-captures
+[Unit]
+Description=Captures (instant replay and recording)
+PartOf=graphical-session.target
+After=graphical-session.target pipewire.service xdg-desktop-portal.service
+StartLimitIntervalSec=120
+StartLimitBurst=3
+
+[Service]
+Type=dbus
+BusName=org.bugos.Captures
+ExecStart=/usr/libexec/bugos-captures
+Restart=on-failure
+RestartSec=5
+Slice=session.slice
+
+[Install]
+WantedBy=graphical-session.target

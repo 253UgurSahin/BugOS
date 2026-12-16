@@ -3,7 +3,9 @@
 #include "meldingregels.h"
 
 #include <QDBusConnection>
+#include <QDBusArgument>
 #include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
 #include <QDBusServiceWatcher>
 #include <QDir>
 #include <QLocale>
@@ -162,7 +164,7 @@ uint Meldingen::Notify(const QString &app_name, uint replaces_id, const QString 
     }
     k.standaard = actions.contains(QStringLiteral("default"));
     k.dringend = hints.value(QStringLiteral("urgency")).toUInt() == 2;
-    k.incomingCall = MeldingRegels::isIncomingCall(hints.value(QStringLiteral("category")).toString());
+    k.category = hints.value(QStringLiteral("category")).toString().left(100);
     // 'transient': een melding die alleen nu telt (bijv. volume); die bewaren we niet.
     k.vluchtig = hints.value(QStringLiteral("transient")).toBool();
     k.ms = expire_timeout;
@@ -222,12 +224,12 @@ uint Meldingen::plaats(const Kaart &k, uint vervang, Bron bron)
     // Geen kaartje: deze app staat uit (Instellingen), 'niet storen' staat aan, of het is even stil (scherm delen).
     // Een dringende melding komt er wel door, en een app die bij niet storen mag (/etc/xdg: energie, het
     // Knipprogramma) ook. Het meldingencentrum heeft hem in elk geval (hierboven).
-    // An incoming call gets through do not disturb when that allows calls (game mode), but not while you share your
-    // screen: then nobody else should see who calls.
+    // The do not disturb allow-list (MeldingRegels::passesDoNotDisturb): an incoming call when do not disturb allows
+    // calls (game mode) and nobody shares the screen; "Clip saved" from Captures always.
     const bool stilNu = nietStoren(lagen) || !m_tegenhouders.isEmpty();
-    const bool callThrough = k.incomingCall && m_tegenhouders.isEmpty() && MeldingRegels::callsAllowed(lagen);
+    const bool doorgelaten = MeldingRegels::passesDoNotDisturb(k.category, lagen, !m_tegenhouders.isEmpty());
     const bool tonen = !k.geenKaartje && beleid.kaartje
-        && (!stilNu || k.dringend || beleid.ookBijNietStoren || callThrough);
+        && (!stilNu || k.dringend || beleid.ookBijNietStoren || doorgelaten);
     if (!tonen) {
         oudeWeg();
         if (!m_tegenhouders.isEmpty() && beleid.kaartje && !k.geenKaartje)
@@ -429,11 +431,48 @@ uint Meldingen::Inhibit(const QString &desktop_entry, const QString &reason, con
     uint koekje = ++m_laatsteKoekje;
     if (koekje == 0)
         koekje = ++m_laatsteKoekje;   // 0 betekent 'mislukt'
+    // Captures records through the portal for as long as instant replay is on: its screencast does not silence
+    // notifications. The caller still gets a cookie (UnInhibit with it does nothing).
+    if (MeldingRegels::ignoreInhibit(desktop_entry)) {
+        qInfo("notifications: ignored Inhibit from %s (Captures screencast)", qPrintable(desktop_entry));
+        return koekje;
+    }
     m_tegenhouders.insert(koekje, Tegenhouder{KdeBestand::kaleId(desktop_entry), reason.left(200), dienst});
     if (!dienst.isEmpty())
         m_wachter->addWatchedService(dienst);
     Q_EMIT stilVeranderd();
+    if (desktop_entry.trimmed().isEmpty())
+        vraagCaptures(koekje);
     return koekje;
+}
+
+void Meldingen::vraagCaptures(uint koekje)
+{
+    // The portal could not tell which app records (no app id): ask Captures, without starting it, whether this is its
+    // replay buffer. Replay on and no regular recording: then the Inhibit is Captures' own and is lifted again.
+    // Trade-off: a real screen share that starts while replay runs does not silence notifications.
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.bugos.Captures"), QStringLiteral("/org/bugos/Captures"),
+                                                    QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("GetAll"));
+    m.setArguments({QStringLiteral("org.bugos.Captures1")});
+    m.setAutoStartService(false);
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(m, 3000), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, koekje](QDBusPendingCallWatcher *w) {
+        w->deleteLater();
+        const QDBusMessage antwoord = w->reply();
+        if (antwoord.type() != QDBusMessage::ReplyMessage || antwoord.arguments().isEmpty()) {
+            qInfo("notifications: Inhibit without app id kept (Captures not running)");
+            return;
+        }
+        const QVariantMap p = qdbus_cast<QVariantMap>(antwoord.arguments().first());
+        const bool replay = p.value(QStringLiteral("ReplayActive")).toBool();
+        const bool recording = p.value(QStringLiteral("Recording")).toBool();
+        if (!replay || recording || !m_tegenhouders.contains(koekje)) {
+            qInfo("notifications: Inhibit without app id kept (replay %d, recording %d)", replay, recording);
+            return;
+        }
+        qInfo("notifications: Inhibit without app id lifted (Captures replay buffer)");
+        stilVoorbij({koekje});
+    });
 }
 
 void Meldingen::UnInhibit(uint cookie)
