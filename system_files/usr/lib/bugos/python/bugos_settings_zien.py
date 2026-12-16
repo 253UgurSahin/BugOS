@@ -249,6 +249,8 @@ class MuisPagina(Blad):
                    "scroll direction natural scrolling tap click double click "
                    "gaming mouse gamingmuis dpi cpi polling rate report rate hz knoppen buttons profiel profile "
                    "macro batterij battery logitech razer steelseries g hub synapse piper")
+    # Extra words for single settings in Settings search (tools/build-settings-index.py), by anchor.
+    setting_keywords = {"polling-rate": "report rate hz rapportagesnelheid"}
     kde = "kcm_mouse"
     COMMIT_MS = 800   # writes to a gaming mouse wait this long for the next change, then one Commit
 

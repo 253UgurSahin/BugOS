@@ -407,6 +407,7 @@ class Blad(Pagina):
     titel_nl = titel_en = ""
     uitleg_nl = uitleg_en = ""
     zoekwoorden = ""
+    setting_keywords: dict[str, str] = {}   # extra search words for single settings, by anchor (settings-index.json)
     kde = ""  # het KDE-onderdeel achter 'Meer instellingen (voor gevorderden)'
 
     # ------------------------------------------------- pas bouwen bij het eerste bezoek ---

@@ -172,6 +172,8 @@ class FirewallPage(Blad):
                    "luisteren standaardinstellingen herstellen regels netwerkprofiel "
                    "firewall firewalld zone ports port incoming connections allow block listening apps restore "
                    "defaults rules network profile allow an app through firewall")
+    # Extra words for single settings in Settings search (tools/build-settings-index.py), by anchor.
+    setting_keywords = {"restore-defaults": "reset firewall terugzetten"}
 
     def bouw(self) -> None:
         self.status: fw.Status | None = None

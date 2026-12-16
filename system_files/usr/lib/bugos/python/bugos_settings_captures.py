@@ -76,6 +76,8 @@ class CapturesPage(Blad):
     zoekwoorden = ("captures capture game clip clips instant replay record what happened background recording "
                    "recording screen recording record screen game bar shadowplay relive opnamen opname opnemen "
                    "schermopname clip bewaren achtergrond video videos gpu-screen-recorder")
+    # Extra words for single settings in Settings search (tools/build-settings-index.py), by anchor.
+    setting_keywords = {"record-what-happened": "instant replay replay buffer clip direct terugspelen"}
 
     def bouw(self) -> None:
         self.settings = bc.load_settings()

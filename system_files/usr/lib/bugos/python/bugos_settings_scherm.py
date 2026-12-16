@@ -456,6 +456,9 @@ class SchermPagina(Blad):
                    "scaling text resolution refresh rate rotate rotation portrait second screen tv projector extend "
                    "duplicate mirror main screen high dynamic range sdr brightness vrr variable refresh rate adaptive "
                    "sync freesync g-sync gsync oled")
+    # Extra words for single settings in Settings search (tools/build-settings-index.py), by anchor.
+    setting_keywords = {"night-light": "night color blue light filter warm nachtkleur blauw licht",
+                        "refresh-rate": "hz hertz fps verversingssnelheid"}
     kde = "kcm_kscreen"
 
     def bouw(self) -> None:
@@ -1046,6 +1049,9 @@ class EnergiePagina(Blad):
     zoekwoorden = ("energie batterij accu stroom zuinig snel prestaties slaapstand opladen energiestand "
                    "batterijconditie laadlimiet power battery energy saver performance sleep suspend charging lid "
                    "screen off power mode efficiency battery health charge limit")
+    # Extra words for single settings in Settings search (tools/build-settings-index.py), by anchor.
+    setting_keywords = {"charge-limit": "battery charge threshold 80% accu laaddrempel",
+                        "battery-health": "battery wear capacity accu slijtage capaciteit"}
     kde = "kcm_powerdevilprofilesconfig"
 
     def bouw(self) -> None:
