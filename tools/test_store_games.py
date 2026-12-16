@@ -14,8 +14,10 @@ temporary folder), a fake flatpak (Steam installed or not) and a fake xdg-open t
   - the game page: Proton and Anti-cheat facts, one line about the anti-cheat, Details (closed) with the share and
     window, the sources, the date and links to protondb.com and areweanticheatyet.com;
   - no dataset: no Games group, no message, search works as before;
-  - T-FIT: the search results and the game page fit on 1280 x 800 at 100, 125 and 150 %, in Dutch and English
-    (nothing scrolls sideways, no text cut off, no button too narrow). Each scale in its own process.
+  - the Games page: the games first, then a 'Mods' group with the mod managers (Limo, NOMM, r2modman, ...), each
+    once; the Mods topic has a tile and its own page; searching 'discord' shows Discord, then Vesktop;
+  - T-FIT: the search results, the game page and the Games page fit on 1280 x 800 at 100, 125 and 150 %, in Dutch
+    and English (nothing scrolls sideways, no text cut off, no button too narrow). Each scale in its own process.
 
 Nothing on your computer changes: a temporary home folder, fake programs, no internet.
 Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_store_games.py
@@ -200,6 +202,13 @@ def fit(scale: str, lang: str) -> None:
     w.bezig_met, w.voortgang = "com.valvesoftware.Steam", (45, 1, 2)
     w.ververs_alles()
     everywhere("page-installing", w.pagina_scroll)
+    # The Games page with its Mods group.
+    w.terug()
+    w.zoek.setText("")
+    w.bezig_met, w.voortgang = None, None
+    w.lijst.setCurrentRow(next(i for i in range(w.lijst.count()) if w.lijst.sleutel(i) == "gamen"))
+    wait(200)
+    everywhere("games-page", w.scroll)
     print("DONE", flush=True)
     sys.stdout.flush()
     os._exit(0)
@@ -282,6 +291,29 @@ def shots(folder: Path, theme: str) -> None:
     w.scroll.verticalScrollBar().setValue(w.games_block.y() - 120)
     wait()
     w.grab().save(str(folder / f"store-games-get-steam-{theme}.png"))
+    # Wave 2: the Games page with its Mods group, the Mods tile on Explore, search "discord" and "r2modman".
+    w.bezig_met = None
+    w.zoek.setText("")
+    wait()
+    keys = {w.lijst.sleutel(i): i for i in range(w.lijst.count())}
+    w.lijst.setCurrentRow(keys["aanbevolen"])
+    wait()
+    w.scroll.verticalScrollBar().setValue(w.soorten_blok.y() - 40)
+    wait()
+    w.grab().save(str(folder / f"store-explore-mods-tile-{theme}.png"))
+    w.lijst.setCurrentRow(keys["gamen"])
+    wait()
+    w.scroll.verticalScrollBar().setValue(w.mods_heading.y() - 260)
+    wait()
+    w.grab().save(str(folder / f"store-games-mods-{theme}.png"))
+    w.zoek.setText("discord")
+    wait(500)
+    w.grab().save(str(folder / f"store-search-discord-{theme}.png"))
+    w.zoek.setText("")
+    wait()
+    w.toon_app("com.github.ebkr.r2modman")
+    wait()
+    w.grab().save(str(folder / f"store-search-r2modman-{theme}.png"))
     print("SHOTS", flush=True)
     os._exit(0)
 
@@ -454,6 +486,45 @@ check(w.pagina.proton.text() == "Not enough reports" and w.pagina.anticheat is N
 w.terug()
 check(not [x for x in journal if "elden" in x.lower() or "tribute" in x.lower()],
       f"search text is never written to the journal ({journal})")
+
+# ---------------------------------------------------------------- the Games page: a Mods group (mod-managers)
+w.zoek.setText("")
+wait_for(lambda: False, 50)
+rows_by_key = {w.lijst.sleutel(i): i for i in range(w.lijst.count())}
+w.lijst.setCurrentRow(rows_by_key["gamen"])
+wait_for(lambda: False, 100)
+MODS = [a["id"] for a in CAT["apps"] if "gamen" in a["cat"] and "mods" in a["cat"]]
+heading = getattr(w, "mods_heading", None)
+
+
+def grid_row(widget) -> int:
+    i = w.raster.indexOf(widget)
+    return w.raster.getItemPosition(i)[0] if i >= 0 else -1
+
+
+main_cards = [k for k in w.kaarten if heading is None or grid_row(k) < grid_row(heading)]
+mod_cards = [k for k in w.kaarten if heading is not None and grid_row(k) > grid_row(heading)]
+check(heading is not None and heading.text() == "Mods" and heading.isVisibleTo(w)
+      and w.raster.getItemPosition(w.raster.indexOf(heading))[1:] == (0, 1, w.kolommen)
+      and [k.app["id"] for k in mod_cards] == MODS
+      and {"io.github.limo_app.limo", "moe.nomm.Nomm", "com.github.ebkr.r2modman"} <= set(MODS),
+      f"Games page: a 'Mods' heading over the full width, then Limo, NOMM, r2modman and the other mod managers "
+      f"({[k.app['naam'] for k in mod_cards]})")
+check(main_cards and "com.valvesoftware.Steam" in [k.app["id"] for k in main_cards]
+      and not [k for k in main_cards if "mods" in k.app["cat"]] and len(main_cards) + len(mod_cards) == len(w.kaarten),
+      f"Games page: the games and launchers above the heading, no mod manager twice ({len(main_cards)} + "
+      f"{len(mod_cards)})")
+w.lijst.setCurrentRow(rows_by_key["mods"])
+wait_for(lambda: False, 100)
+check(w.lijst.item(rows_by_key["mods"]).isHidden() and [k.app["id"] for k in w.kaarten] == MODS
+      and w.kop.text() == "Mods" and "Mods" in [t.naam for t in w.soort_tegels],
+      f"the Mods topic: a tile on Explore and its own page with every mod manager ({w.kop.text()!r})")
+w.zoek.setText("discord")
+wait_for(lambda: False, 100)
+found = [k.app["id"] for k in w.kaarten]
+check(found[:2] == ["com.discordapp.Discord", "dev.vencord.Vesktop"],
+      f"search 'discord': Discord first, then Vesktop ({found})")
+w.zoek.setText("")
 w.close()
 
 # ---------------------------------------------------------------- Steam not installed: Get Steam via the queue

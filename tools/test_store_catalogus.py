@@ -301,6 +301,47 @@ klopt("org.mozilla.firefox" in _ids and {"muziek", "aanbevolen"} <= set(_vlc["ca
       "'Calculator'; Firefox, LibreOffice, VLC in die volgorde; Amberol en Skanpage juist niet: die zijn daar het "
       "voorbeeld van een app van buiten de selectie)")
 
+# ======================================================================= Mods and Discord (wave 2) ===
+import bugos_store_direct  # noqa: E402
+
+_by_id = {a["id"]: a for a in APPS}
+_mods_topic = next((c for c in CATS if c["id"] == "mods"), {})
+klopt(_mods_topic == {"id": "mods", "nl": "Mods", "en": "Mods", "icoon": "lijn:vormen"}
+      and _cat_ids.index("mods") == _cat_ids.index("gamen") + 1,
+      f"store.json: a topic 'Mods' right after Gaming, with an existing line icon ({_mods_topic})")
+_mods = _per.get("mods", [])
+_MODS_WANTED = ["io.github.limo_app.limo", "moe.nomm.Nomm", "com.github.ebkr.r2modman", "com.curseforge.CurseForge",
+                "com.modrinth.ModrinthApp", "net.technicpack.Launcher"]
+klopt(set(_mods) == set(_MODS_WANTED) and all("gamen" in _by_id[i]["cat"] for i in _mods)
+      and not set(_mods) & set(_per["aanbevolen"]),
+      f"store.json: Mods has Limo, NOMM, r2modman, CurseForge, Modrinth App and Technic; every mod manager is also "
+      f"under Gaming, none under Recommended ({_mods})")
+klopt(not [i for i in _ids if "gale" in i.lower() or "vortex" in i.lower()]
+      and "com.github.Matoking.protontricks" not in _mods and "org.prismlauncher.PrismLauncher" not in _mods,
+      "store.json: no Gale (only after the Flatpak Steam check) and no Vortex (no Linux build); Protontricks and "
+      "Prism Launcher stay plain Gaming apps")
+_r2 = _by_id.get("com.github.ebkr.r2modman", {})
+_r2r = _r2.get("direct", {}).get("resolver", {})
+klopt(bugos_store_direct.is_direct(_r2) and not bugos_store_direct.problems(_r2)
+      and not bugos_store_direct.fallback_only(_r2) and _r2["direct"]["format"] == "appimage"
+      and _r2r == {"type": "github", "repo": "ebkr/r2modmanPlus", "asset": "^r2modman-[0-9.]+\\.AppImage$"}
+      and _r2["direct"]["page"] == "https://github.com/ebkr/r2modmanPlus/releases/latest",
+      f"store.json: r2modman is a direct app, the AppImage from its GitHub releases (sha256 digest checked) "
+      f"({bugos_store_direct.problems(_r2) if _r2 else 'missing'})")
+klopt(all(bugos_apps.APP_ID.match(i) for i in _MODS_WANTED)
+      and {"io.github.limo_app.limo", "moe.nomm.Nomm"} <= set(_ids) - set(EOL)
+      and not bugos_store_direct.is_direct(_by_id.get("io.github.limo_app.limo", {}))
+      and not bugos_store_direct.is_direct(_by_id.get("moe.nomm.Nomm", {})),
+      "store.json: Limo and NOMM come from Flathub (verified ids), not end-of-life")
+_ves = _by_id.get("dev.vencord.Vesktop", {})
+_dc = _by_id.get("com.discordapp.Discord", {})
+klopt("aanbevolen" in _dc.get("cat", []) and _ids.index("dev.vencord.Vesktop") == _ids.index("com.discordapp.Discord") + 1
+      and _ves.get("cat") == ["praten", "gamen"] and "aanbevolen" not in _ves.get("cat", [])
+      and _ves.get("en") == "Discord app with per-app audio in screen sharing. Not made by Discord."
+      and _ves.get("nl", "").endswith("Niet van Discord zelf.") and not bugos_store_direct.is_direct(_ves),
+      f"store.json: Vesktop next to Discord, in Chat and calls and Gaming, never in Recommended; Discord stays the "
+      f"default ({_ves.get('cat')}, {_ves.get('en')!r})")
+
 # =========================================================================================== webapps.json ===
 import bugos_webapps  # noqa: E402
 
