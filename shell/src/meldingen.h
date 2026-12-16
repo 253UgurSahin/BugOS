@@ -15,7 +15,8 @@
 //    geen kaartjes (behalve dringende), wel in het meldingencentrum, en daarna één kaartje 'er kwamen N meldingen
 //    binnen'. Stopt de app die erom vroeg (of loopt hij vast) zonder UnInhibit, dan houdt het stil zijn vanzelf op.
 //    Captures (bugos-captures) is the exception: its replay buffer is a screencast that runs for hours, so its Inhibit
-//    is ignored (MeldingRegels::ignoreInhibit).
+//    is ignored (MeldingRegels::ignoreInhibit). An Inhibit without app id is asked about: lifted when Captures' replay
+//    buffer runs now, or starts within a few seconds (its StateChanged signal; see vraagCaptures).
 //  - Dezelfde kaartjes voor het meldingenportaal van Flatpak-apps (PortaalMeldingen) en voor de schil zelf
 //    (eigenMelding). Hun knoppen gaan niet als D-Bus-sein naar notify-send-apps, maar terug naar wie het kaartje
 //    maakte (het sein andereActie).
@@ -25,6 +26,7 @@
 
 #include <QDBusContext>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
 #include <QSet>
@@ -113,6 +115,9 @@ public Q_SLOTS:
     Q_SCRIPTABLE uint Inhibit(const QString &desktop_entry, const QString &reason, const QVariantMap &hints);
     Q_SCRIPTABLE void UnInhibit(uint cookie);
 
+private Q_SLOTS:
+    void capturesVeranderd();   // Captures' StateChanged: did its replay buffer just start?
+
 Q_SIGNALS:
     Q_SCRIPTABLE void NotificationClosed(uint id, uint reason);
     Q_SCRIPTABLE void ActionInvoked(uint id, const QString &action_key);
@@ -127,6 +132,8 @@ private:
         QString appId;    // wie het vroeg (desktop-entry), voor 'stil op vraag van Firefox'
         QString reden;
         QString dienst;   // de unieke naam op de bus (':1.42'): verdwijnt die, dan stopt dit stil zijn
+        bool zonderApp = false;   // no app id: possibly Captures' own screencast (vraagCaptures)
+        qint64 sinds = 0;         // when it came (m_klok, ms)
     };
 
     void weg(uint id, uint reden);
@@ -135,7 +142,7 @@ private:
     void bewaarInGeschiedenis(const QVariantMap &kaartje);
     void registreerApp(const QString &appId);
     void stilVoorbij(const QList<uint> &koekjes);
-    void vraagCaptures(uint koekje);   // Inhibit without app id: is it Captures' replay buffer?
+    void vraagCaptures();   // Inhibits without app id: is it Captures' replay buffer?
     Bron bronVan(uint id) const;
 
     QVariantList m_lijst;
@@ -145,6 +152,7 @@ private:
     uint m_volgende = 1;
 
     QHash<uint, Tegenhouder> m_tegenhouders;   // koekje -> wie
+    QElapsedTimer m_klok;                      // monotonic, for Tegenhouder::sinds
     uint m_laatsteKoekje = 0;
     int m_gemist = 0;                          // kaartjes die er niet kwamen omdat het even stil was
     QDBusServiceWatcher *m_wachter;

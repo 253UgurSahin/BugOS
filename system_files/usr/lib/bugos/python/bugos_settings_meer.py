@@ -58,7 +58,9 @@ class ToetsenbordPagina(Blad):
         for icoon, (nl, en), toetsen in bi.SNELTOETSEN:
             chip = Chip(toetsen, "grijs")
             chip.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
-            g2.voeg(Rij(icoon, t(nl, en), "", chip, hoogte=48))
+            rij = Rij(icoon, t(nl, en), "", chip, hoogte=48)
+            rij.titel.setWordWrap(True)   # a long name ('Opnemen starten of stoppen') wraps on a half screen
+            g2.voeg(rij)
         meer = Rij("code", t("Sneltoetsen veranderen", "Change shortcuts"),
                    t("Voor gevorderden: opent de sneltoetsen van KDE, het onderdeel waar BugOS op draait",
                      "For advanced users: opens the shortcuts of KDE, the part BugOS runs on"), klikbaar=True)

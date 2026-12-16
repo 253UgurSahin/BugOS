@@ -164,6 +164,7 @@ public Q_SLOTS:
 };
 
 // A fake Captures service (org.bugos.Captures): the shell asks it whether an Inhibit without app id is its replay buffer.
+// Like the real one it emits StateChanged when its state changes (zet).
 class FakeCaptures : public QObject
 {
     Q_OBJECT
@@ -171,10 +172,18 @@ class FakeCaptures : public QObject
     Q_PROPERTY(bool ReplayActive READ replayActive)
     Q_PROPERTY(bool Recording READ recording)
 public:
-    bool replay = true;
+    bool replay = false;
     bool rec = false;
     bool replayActive() const { return replay; }
     bool recording() const { return rec; }
+    void zet(bool r, bool opname)
+    {
+        replay = r;
+        rec = opname;
+        Q_EMIT StateChanged();
+    }
+Q_SIGNALS:
+    void StateChanged();
 };
 
 // Vangt de seinen op die de schil uitzendt (zoals het portaal en een notify-send-app ze krijgen).
@@ -570,8 +579,31 @@ int main(int argc, char *argv[])
     // No app id (the portal could not resolve it): the shell asks Captures. Replay on, no recording: lifted again.
     FakeCaptures fakeCaptures;
     QDBusConnection capturesBus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("captures"));
-    capturesBus.registerObject(QStringLiteral("/org/bugos/Captures"), &fakeCaptures, QDBusConnection::ExportAllProperties);
+    capturesBus.registerObject(QStringLiteral("/org/bugos/Captures"), &fakeCaptures,
+                               QDBusConnection::ExportAllProperties | QDBusConnection::ExportAllSignals);
     klopt(capturesBus.registerService(QStringLiteral("org.bugos.Captures")), "fake Captures service on the bus");
+    // As with the real portal: the Inhibit comes when the ScreenCast starts, before PipeWire is negotiated, so Captures
+    // still says ReplayActive=false. About 2 s later its buffer runs (StateChanged): then the Inhibit is lifted.
+    const uint early = roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("Inhibit"), {QString(), QStringLiteral("x"), QVariantMap()})
+                           .arguments().value(0).toUInt();
+    even(600);
+    klopt(early > 0 && meldingen.stil(), "Inhibit without app id while Captures' replay buffer is still starting: quiet for now");
+    fakeCaptures.zet(false, false);   // other state changes (still starting) change nothing
+    even(1400);
+    klopt(meldingen.stil(), "Captures still starting (StateChanged, replay not active yet): still quiet");
+    fakeCaptures.zet(true, false);
+    klopt(wacht([&]() { return !meldingen.stil(); }),
+          "Captures' replay buffer runs 2 s after the Inhibit (StateChanged): the Inhibit without app id is lifted");
+    fakeCaptures.zet(false, false);
+    const uint early2 = roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("Inhibit"), {QString(), QStringLiteral("x"), QVariantMap()})
+                            .arguments().value(0).toUInt();
+    even(300);
+    fakeCaptures.zet(true, true);
+    even(500);
+    klopt(meldingen.stil(), "the buffer starts, but with a regular recording running: kept (it could be a real screen share)");
+    roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("UnInhibit"), {early2});
+    fakeCaptures.replay = true;
+    fakeCaptures.rec = false;
     const uint noId = roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("Inhibit"), {QString(), QStringLiteral("x"), QVariantMap()})
                           .arguments().value(0).toUInt();
     klopt(noId > 0 && wacht([&]() { return !meldingen.stil(); }),

@@ -22,6 +22,7 @@ Nothing on your computer changes. Usage:  QT_QPA_PLATFORM=offscreen python3 tool
 from __future__ import annotations
 
 import atexit
+import copy
 import importlib.machinery
 import importlib.util
 import json
@@ -716,7 +717,47 @@ check(len(st.balken) == 4 and st.balken[0][1].waarde() == 800 and st.nieuw() == 
       "DPI stages dialog: one slider per stage over the supported values; nothing changed yet")
 st.balken[0][1].balk.setValue(st.balken[0][1].keuzes.index(1000))
 check(st.nieuw() == [(m.profile.stages[0], (1000,))], "DPI stages dialog: a moved slider is a change")
+st.show()
+app.processEvents()
+stage_rows = [r for r in st.findChildren(mod.Rij)]
+heights = [(r.height(), max(r.sizeHint().height(), r.minimumHeight())) for r in stage_rows]
+check(stage_rows and all(h <= hint + 2 for h, hint in heights),
+      f"DPI stages dialog: 4 stages keep their row height, no rows stretched to fill the list ({heights})")
 st.close()
+two = copy.deepcopy(m.profile)
+two.stages = two.stages[:2]
+st2 = sz.StagesDialog(window, two)
+st2.show()
+app.processEvents()
+heights = [(r.height(), max(r.sizeHint().height(), r.minimumHeight())) for r in st2.findChildren(mod.Rij)]
+check(len(heights) == 2 and all(h <= hint + 2 for h, hint in heights),
+      f"DPI stages dialog: 2 stages, rows at their own height ({heights})")
+st2.close()
+bd = sz.ButtonsDialog(window, m.profile, lambda *_a: None)
+bd.show()
+app.processEvents()
+check(bd.lijst_vlak.verticalScrollBar().maximum() > 0 and bd.lijst_vlak.height() >= sz.px(300),
+      "Buttons dialog: with many buttons the list still scrolls")
+bd.close()
+
+# A change made just before leaving the page or closing Settings is not lost (the 800 ms wait is cut short).
+sample = bi._VB["gear_mice"][0].profiles[0]
+dpi = muis.dpi_keuzes["/org/freedesktop/ratbag1/device/hidraw4"]
+dpi.knoppen["/org/freedesktop/ratbag1/device/hidraw4/p0/r1"].click()
+window.ga_naar("toetsenbord")
+settle()
+check([s.active for s in sample.stages] == [False, True, False, False] and not muis.wachtend,
+      "a DPI click, then another page within 800 ms: written right away")
+window.ga_naar("muis")
+settle()
+dpi = muis.dpi_keuzes["/org/freedesktop/ratbag1/device/hidraw4"]
+dpi.knoppen["/org/freedesktop/ratbag1/device/hidraw4/p0/r2"].click()
+window.close()
+check([s.active for s in sample.stages] == [False, False, True, False] and not muis.wachtend,
+      "a DPI click, then Settings closed within 800 ms: written before the window goes")
+window.show()
+window.ga_naar("muis")
+settle()
 
 # Bluetooth: Other devices (preview).
 window.ga_naar("bluetooth")

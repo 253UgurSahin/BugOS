@@ -42,13 +42,15 @@ FPS = (30, 60, 120)                          # 120 only when a screen runs above
 QUALITY = {"standard": "high", "high": "very_high", "very_high": "ultra"}   # our names -> gpu-screen-recorder -q
 CODECS = ("auto", "h264", "hevc", "av1")
 WHEN = ("gamemode", "always")
+STORAGE = ("ram", "disk")                     # where the replay buffer lives (-replay-storage)
 HARDWARE_CODECS = ("h264", "hevc", "av1")
 MIN_FREE_BYTES = 1 << 30                     # below 1 GB free: do not start, say so
 DEFAULTS: dict = {"version": VERSION, "replay": False, "when": "gamemode", "seconds": 30, "battery": False,
                   "audio": True, "mic": False, "fps": 60, "quality": "high", "cursor": True, "codec": "auto",
-                  "folder": None}
-# Rough average bitrate per quality at 1440p60 (Mbit/s), only for the journal line with the replay buffer's size.
+                  "storage": "ram", "folder": None}
+# Rough average bitrate per quality at 1440p60 (Mbit/s), for the replay buffer's size (journal, RAM guard).
 MBIT = {"standard": 12, "high": 20, "very_high": 35}
+RAM_SHARE = 0.25          # a buffer in RAM may take at most this share of the memory; larger goes to disk
 
 
 def _home() -> Path:
@@ -106,6 +108,8 @@ def _valid(settings: dict) -> dict:
         out["quality"] = settings["quality"]
     if settings.get("codec") in CODECS:
         out["codec"] = settings["codec"]
+    if settings.get("storage") in STORAGE:
+        out["storage"] = settings["storage"]
     folder = settings.get("folder")
     if isinstance(folder, str) and folder.startswith("/"):
         out["folder"] = folder
@@ -356,10 +360,12 @@ def codec_arg(settings: dict, info: Info | None) -> str:
     return codec
 
 
-def build_args(settings: dict, info: Info | None, mode: str, output: Path | None = None) -> list[str]:
-    """The gpu-screen-recorder command. mode 'replay': the replay buffer in RAM, saved with SIGUSR1, and a regular
-    recording inside the same capture session with SIGRTMIN (-ro: one screen permission for both). mode 'record':
-    a plain recording to output (stopped with SIGINT), with CPU encoding as the fallback."""
+def build_args(settings: dict, info: Info | None, mode: str, output: Path | None = None,
+               mem_mb: int | None = None) -> list[str]:
+    """The gpu-screen-recorder command. mode 'replay': the replay buffer (replay_storage: in RAM or on disk), saved
+    with SIGUSR1, and a regular recording inside the same capture session with SIGRTMIN (-ro: one screen permission
+    for both). mode 'record': a plain recording to output (stopped with SIGINT), with CPU encoding as the fallback.
+    mem_mb: the computer's memory (None: read /proc/meminfo)."""
     folder = captures_folder(settings)
     args = [GSR, "-w", "portal", "-restore-portal-session", "yes", "-portal-session-token-filepath", str(token_path()),
             "-c", "mp4", "-k", codec_arg(settings, info), "-q", QUALITY[settings["quality"]],
@@ -368,16 +374,49 @@ def build_args(settings: dict, info: Info | None, mode: str, output: Path | None
     if audio:
         args += ["-a", audio]
     if mode == "replay":
-        args += ["-r", str(settings["seconds"]), "-replay-storage", "ram", "-ro", str(folder), "-o", str(folder)]
+        args += ["-r", str(settings["seconds"]), "-replay-storage", replay_storage(settings, info, mem_mb),
+                 "-ro", str(folder), "-o", str(folder)]
     else:
         args += ["-fallback-cpu-encoding", "yes", "-o", str(output or new_recording_path(folder))]
     args += ["-sc", HOOK, "-v", "no"]
     return args
 
 
-def estimate_mb(settings: dict) -> int:
-    """The replay buffer's rough size in MB, for the journal (bitrate x seconds)."""
-    return round(MBIT[settings["quality"]] * settings["seconds"] / 8)
+def estimate_mb(settings: dict, info: Info | None = None) -> int:
+    """The replay buffer's rough size in MB (bitrate x seconds), scaled to the largest screen --info reports
+    (5120 x 2160 has three times the pixels of 1440p)."""
+    scale = 1.0
+    if info is not None and info.monitors:
+        pixels = []
+        for _name, size in info.monitors:
+            w, _x, h = size.partition("x")
+            if w.isdigit() and h.isdigit():
+                pixels.append(int(w) * int(h))
+        if pixels:
+            scale = max(1.0, max(pixels) / (2560 * 1440))
+    return round(MBIT[settings["quality"]] * settings["seconds"] / 8 * scale)
+
+
+def mem_total_mb() -> int | None:
+    """MemTotal from /proc/meminfo (BUGOS_PROC in tests), in MB; None when unknown."""
+    try:
+        for line in (Path(os.environ.get("BUGOS_PROC", "/proc")) / "meminfo").read_text().splitlines():
+            if line.startswith("MemTotal:"):
+                return int(line.split()[1]) // 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def replay_storage(settings: dict, info: Info | None = None, mem_mb: int | None = None) -> str:
+    """'ram' or 'disk' for -replay-storage: the setting, except that a buffer larger than RAM_SHARE of the memory
+    goes to disk (10 minutes at Very high on a 5K screen does not fit in 16 GB beside a game)."""
+    if settings.get("storage") == "disk":
+        return "disk"
+    mem_mb = mem_total_mb() if mem_mb is None else mem_mb
+    if mem_mb and estimate_mb(settings, info) > mem_mb * RAM_SHARE:
+        return "disk"
+    return "ram"
 
 
 # ---------------------------------------------------------------------------------------------- the state ---
@@ -424,11 +463,6 @@ def length_text(seconds: int) -> str:
 def short_length(seconds: int) -> str:
     """'15 s', '1 min' for the choices."""
     return f"{seconds} s" if seconds < 60 else f"{seconds // 60} min"
-
-
-def save_label(seconds: int) -> str:
-    """The shortcut's name, following 'Record the last': 'Save the last 30 seconds'."""
-    return t("De laatste {d} bewaren", "Save the last {d}").format(d=length_text(seconds))
 
 
 def duration_text(seconds: float) -> str:

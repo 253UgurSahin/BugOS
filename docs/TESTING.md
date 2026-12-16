@@ -315,11 +315,14 @@ the card, the driver from `cat /sys/module/nvidia/version` and whether it is a d
 - [ ] `systemctl --user status 'app-bugos\x2dcaptures-*.scope'` shows the recorder; stopping the service ends the scope
       (BindsTo) and the recorder gets its stop signal (KillSignal) instead of being killed
 - [ ] In game mode, **Win+Alt+G** saves "Clip <date> <time>.mp4" in Videos > Captures and shows "Clip saved" with a
-      thumbnail, Open and Show in folder, also with do not disturb on
+      thumbnail, Open and Show in folder, also with do not disturb on. With replay running, `notify-send test` still
+      pops up; `journalctl --user -b | grep 'notifications: .*Inhibit'` says the portal's Inhibit was ignored
+      (app id) or lifted (no app id, when the buffer started)
 - [ ] **Win+Alt+R** starts a recording: the tray shows "Recording 0:01" and counts; a click on it stops and saves.
       Settings > Keyboard lists both shortcuts, and in System Settings > Shortcuts Spectacle no longer has Win+Alt+R
 - [ ] On battery (laptop) the replay buffer pauses unless **Record on battery power** is on; sleep and wake: the buffer
-      stops before sleep and starts again after
+      stops before sleep and starts again after. `systemd-inhibit --list` shows "Captures" only while a recorder runs
+- [ ] A plain recording (replay off): "Recording saved" says its length ("0:42"), not the file name
 - [ ] Task Manager lists the recorder under background as "Captures" and protects it from End task (Settings >
       Captures turns it off)
 

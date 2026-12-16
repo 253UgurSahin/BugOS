@@ -58,6 +58,7 @@ Meldingen::Meldingen(QObject *ouder)
     : QObject(ouder)
     , m_wachter(new QDBusServiceWatcher(this))
 {
+    m_klok.start();
     // Wie meldingen even stil zette en daarna van de bus verdwijnt (gestopt, vastgelopen): dan houdt het stil zijn op.
     // Anders bleven je meldingen stil tot je opnieuw inlogde.
     m_wachter->setConnection(QDBusConnection::sessionBus());
@@ -82,6 +83,9 @@ bool Meldingen::aanmelden()
     // voor andere programma's.
     bus.registerObject(QStringLiteral("/org/freedesktop/Notifications"), this,
                        QDBusConnection::ExportScriptableSlots | QDBusConnection::ExportScriptableSignals);
+    // Captures says when its replay buffer starts: an Inhibit without app id that came just before may be its own.
+    bus.connect(QStringLiteral("org.bugos.Captures"), QStringLiteral("/org/bugos/Captures"),
+                QStringLiteral("org.bugos.Captures1"), QStringLiteral("StateChanged"), this, SLOT(capturesVeranderd()));
     return bus.registerService(QStringLiteral("org.freedesktop.Notifications"));
 }
 
@@ -437,41 +441,75 @@ uint Meldingen::Inhibit(const QString &desktop_entry, const QString &reason, con
         qInfo("notifications: ignored Inhibit from %s (Captures screencast)", qPrintable(desktop_entry));
         return koekje;
     }
-    m_tegenhouders.insert(koekje, Tegenhouder{KdeBestand::kaleId(desktop_entry), reason.left(200), dienst});
+    const bool zonderApp = desktop_entry.trimmed().isEmpty();
+    m_tegenhouders.insert(koekje, Tegenhouder{KdeBestand::kaleId(desktop_entry), reason.left(200), dienst, zonderApp,
+                                              m_klok.elapsed()});
     if (!dienst.isEmpty())
         m_wachter->addWatchedService(dienst);
     Q_EMIT stilVeranderd();
-    if (desktop_entry.trimmed().isEmpty())
-        vraagCaptures(koekje);
+    if (zonderApp)
+        vraagCaptures();
     return koekje;
 }
 
-void Meldingen::vraagCaptures(uint koekje)
+// How long after an Inhibit without app id Captures' replay buffer may still start and claim it. The portal sends
+// the Inhibit when its ScreenCast Start succeeds; gpu-screen-recorder then still opens PipeWire and negotiates (up to
+// 5 s), and the service reports ReplayActive 1.5 s after that.
+static constexpr qint64 CAPTURES_VENSTER_MS = 10000;
+
+void Meldingen::capturesVeranderd()
+{
+    vraagCaptures();
+}
+
+void Meldingen::vraagCaptures()
 {
     // The portal could not tell which app records (no app id): ask Captures, without starting it, whether this is its
-    // replay buffer. Replay on and no regular recording: then the Inhibit is Captures' own and is lifted again.
-    // Trade-off: a real screen share that starts while replay runs does not silence notifications.
+    // replay buffer. Replay on and no regular recording: then the Inhibit is Captures' own and is lifted again. Asked
+    // when the Inhibit comes and again on every StateChanged within CAPTURES_VENSTER_MS, because the portal sends it
+    // before the buffer counts as running. Trade-off: a real screen share that starts while replay runs (or just
+    // before it starts) does not silence notifications.
+    QList<uint> jong;
+    QList<uint> nieuw;
+    const qint64 nu = m_klok.elapsed();
+    for (auto it = m_tegenhouders.cbegin(); it != m_tegenhouders.cend(); ++it) {
+        if (it->zonderApp && nu - it->sinds <= CAPTURES_VENSTER_MS) {
+            jong << it.key();
+            if (nu - it->sinds < 500)
+                nieuw << it.key();
+        }
+    }
+    if (jong.isEmpty())
+        return;
     QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.bugos.Captures"), QStringLiteral("/org/bugos/Captures"),
                                                     QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("GetAll"));
     m.setArguments({QStringLiteral("org.bugos.Captures1")});
     m.setAutoStartService(false);
     auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(m, 3000), this);
-    connect(w, &QDBusPendingCallWatcher::finished, this, [this, koekje](QDBusPendingCallWatcher *w) {
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, jong, nieuw](QDBusPendingCallWatcher *w) {
         w->deleteLater();
         const QDBusMessage antwoord = w->reply();
         if (antwoord.type() != QDBusMessage::ReplyMessage || antwoord.arguments().isEmpty()) {
-            qInfo("notifications: Inhibit without app id kept (Captures not running)");
+            if (!nieuw.isEmpty())
+                qInfo("notifications: Inhibit without app id kept (Captures not running)");
             return;
         }
         const QVariantMap p = qdbus_cast<QVariantMap>(antwoord.arguments().first());
         const bool replay = p.value(QStringLiteral("ReplayActive")).toBool();
         const bool recording = p.value(QStringLiteral("Recording")).toBool();
-        if (!replay || recording || !m_tegenhouders.contains(koekje)) {
-            qInfo("notifications: Inhibit without app id kept (replay %d, recording %d)", replay, recording);
+        QList<uint> weg;
+        for (uint koekje : jong) {
+            if (m_tegenhouders.contains(koekje))
+                weg << koekje;
+        }
+        if (!replay || recording || weg.isEmpty()) {
+            if (!nieuw.isEmpty())
+                qInfo("notifications: Inhibit without app id kept for now (replay %d, recording %d); asking again "
+                      "when Captures starts within %lld s", replay, recording, CAPTURES_VENSTER_MS / 1000);
             return;
         }
-        qInfo("notifications: Inhibit without app id lifted (Captures replay buffer)");
-        stilVoorbij({koekje});
+        qInfo("notifications: %lld Inhibit(s) without app id lifted (Captures replay buffer)", qint64(weg.size()));
+        stilVoorbij(weg);
     });
 }
 

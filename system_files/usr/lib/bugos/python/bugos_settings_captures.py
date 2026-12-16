@@ -73,9 +73,9 @@ class CapturesPage(Blad):
     sleutel, icoon = "captures", "opnemen"
     titel_nl, titel_en = "Opnamen", "Captures"
     uitleg_nl, uitleg_en = "Clips en opnamen van je games en scherm.", "Clips and recordings of your games and screen."
-    zoekwoorden = ("captures capture game clip clips instant replay record what happened recording screen recording "
-                   "record screen game bar shadowplay relive opnamen opname opnemen schermopname clip bewaren "
-                   "video videos gpu-screen-recorder")
+    zoekwoorden = ("captures capture game clip clips instant replay record what happened background recording "
+                   "recording screen recording record screen game bar shadowplay relive opnamen opname opnemen "
+                   "schermopname clip bewaren achtergrond video videos gpu-screen-recorder")
 
     def bouw(self) -> None:
         self.settings = bc.load_settings()
@@ -107,8 +107,8 @@ class CapturesPage(Blad):
         self.folder_row = Rij("map", t("Locatie van opnamen", "Captures location"), "", buttons)
         top.voeg(self.folder_row)
 
-        # Record what happened (instant replay).
-        replay = self.section(t("Opnemen wat er gebeurde", "Record what happened"))
+        # Record what happened (instant replay), under Windows 10's name for it.
+        replay = self.section(t("Opnemen op de achtergrond", "Background recording"))
         self.replay_switch = schuifje(False, self.set_replay)
         self.replay_row = Rij("opnemen", t("Opnemen wat er gebeurde", "Record what happened"),
                               t("Bewaar de laatste momenten met {k}.", "Save the last moments with {k}.").format(
@@ -149,7 +149,7 @@ class CapturesPage(Blad):
         video.voeg(Rij("ster", t("Videokwaliteit", "Video quality"), "", self.quality))
         self.cursor_switch = schuifje(True, lambda on: self.change(cursor=on))
         video.voeg(Rij("muis", t("Muisaanwijzer opnemen", "Capture mouse cursor"), "", self.cursor_switch))
-        self.advanced_row = Rij("code", t("Geavanceerd", "Advanced"), t("Videocodec", "Video codec"),
+        self.advanced_row = Rij("code", t("Geavanceerd", "Advanced"), self.advanced_summary(),
                                 klikbaar=True, pijl=True)
         self.advanced_row.setProperty("uitklapbaar", True)   # an expander: a screen reader hears expanded/collapsed
         self.advanced_row.setProperty("uitgeklapt", False)
@@ -160,17 +160,29 @@ class CapturesPage(Blad):
         self.codec_row = Rij("videokaart", t("Videocodec", "Video codec"), "", self.codec)
         video.voeg(self.codec_row)
         self.codec_row.hide()
+        self.storage = Keuzes([("ram", t("Geheugen", "Memory")), ("disk", t("Schijf", "Disk"))])
+        self.storage.gekozen.connect(lambda v: self.change(storage=v))
+        self.storage_row = Rij("opslag", t("Replay bewaren in", "Store the replay in"), "", self.storage)
+        video.voeg(self.storage_row)
+        self.storage_row.hide()
 
         # Shortcuts: shown, not edited here (as Settings > Keyboard).
         # The keys as the description (not a chip on the right): on a half screen a long title and a chip never fit.
+        # The same names as Settings > Keyboard and the bugos-captures.desktop actions (KDE's shortcut settings).
         keys = self.section(t("Sneltoetsen", "Keyboard shortcuts"))
-        self.save_key_row = Rij("toetsenbord", bc.save_label(30), SHORTCUT_SAVE)
+        self.save_key_row = Rij("toetsenbord", t("Clip bewaren", "Save a clip"), SHORTCUT_SAVE)
         keys.voeg(self.save_key_row)
-        keys.voeg(Rij("toetsenbord", t("Opnemen starten of stoppen", "Start or stop recording"), SHORTCUT_RECORD))
+        self.record_key_row = Rij("toetsenbord", t("Opnemen starten of stoppen", "Start or stop recording"),
+                                  SHORTCUT_RECORD)
+        keys.voeg(self.record_key_row)
         self.controls = [self.open_button, self.change_button, self.replay_switch, self.when, self.length,
                          self.battery_switch, self.screen_button, self.audio_switch, self.mic_switch, self.fps,
-                         self.quality, self.cursor_switch, self.codec, self.advanced_row]
+                         self.quality, self.cursor_switch, self.codec, self.storage, self.advanced_row]
         self.show_settings()
+
+    @staticmethod
+    def advanced_summary() -> str:
+        return t("Videocodec, opslag van de replay", "Video codec, replay storage")
 
     def section(self, title: str) -> Groep:
         self.lay.addWidget(sectie(title, wrap=True))
@@ -226,6 +238,7 @@ class CapturesPage(Blad):
         self.quality.zet(s["quality"])
         self.cursor_switch.zet_stil(bool(s["cursor"]))
         self.codec.zet(s["codec"])
+        self.storage.zet(s["storage"])
         info = self.info
         for c, button in self.codec.knoppen.items():
             button.setVisible(c == "auto" or c == s["codec"] or info is None or not info.ok or c in info.codecs)
@@ -233,7 +246,6 @@ class CapturesPage(Blad):
             row.setVisible(on)
         self.battery_row.setVisible(on and self.laptop)
         self.screen_row.setVisible(on and self.screens > 1)
-        self.save_key_row.titel.setText(bc.save_label(s["seconds"]))
         self.show_status()
 
     def show_status(self) -> None:
@@ -283,18 +295,20 @@ class CapturesPage(Blad):
             op_achtergrond(self, lambda: gdbus_call("Reload", 30), lambda _r: None)
 
     def set_replay(self, on: bool) -> None:
+        """Turn instant replay on or off. The switch stays disabled until the service and the unit have followed, so
+        a quick off-on never runs 'systemctl disable' and 'enable' at the same time."""
         if not self.save(replay=on):
             self.replay_switch.zet_stil(not on)
             return
         self.show_settings()
         if bi.VOORBEELD:
             return
+        self.busy = True
+        self.show_status()
         if on:
-            self.busy = True
-            self.show_status()
             op_achtergrond(self, self.turn_on, self.after_start)
         else:
-            op_achtergrond(self, self.turn_off, lambda _r: self.ververs())
+            op_achtergrond(self, self.turn_off, self.after_stop)
 
     @staticmethod
     def turn_on() -> str:
@@ -309,12 +323,19 @@ class CapturesPage(Blad):
         return "ok"
 
     def after_start(self, result) -> None:
-        self.busy = False
         if result != "ok":
             self.save(replay=False)
-            op_achtergrond(self, self.turn_off, lambda _r: None)
             self.melding.toon(problem_text(result or "failed"), "fout")
+            self.show_settings()
+            op_achtergrond(self, self.turn_off, self.after_stop)   # still busy: the switch waits for this too
+            return
+        self.busy = False
         self.show_settings()
+
+    def after_stop(self, _result) -> None:
+        self.busy = False
+        self.show_settings()
+        self.ververs()
 
     def choose_screen(self) -> None:
         if bi.VOORBEELD:
@@ -332,8 +353,9 @@ class CapturesPage(Blad):
     def toggle_advanced(self) -> None:
         open_ = not self.codec_row.isVisibleTo(self)
         self.codec_row.setVisible(open_)
+        self.storage_row.setVisible(open_)
         self.advanced_row.setProperty("uitgeklapt", open_)
-        self.advanced_row.zet_uitleg("" if open_ else t("Videocodec", "Video codec"))
+        self.advanced_row.zet_uitleg("" if open_ else self.advanced_summary())
         if self.advanced_row.pijl is not None:   # down while open, right while closed, like every expander here
             zet_label_icoon(self.advanced_row.pijl, lijn_icoon("onder" if open_ else "rechts", "tekst3", 16,
                                                                gekozen=None), 16)

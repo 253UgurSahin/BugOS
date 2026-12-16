@@ -3,15 +3,19 @@
 
 1. bugos_captures: the settings file (missing, broken, unknown keys), when the replay buffer runs, the folder (EN and
    NL, user-dirs.dirs), names and clashes, gpu-screen-recorder's own names, '--info' for AMD, Intel, Nvidia and no
-   encoder, and the command line: always the portal, never '-w screen' (gsr-kms-server), RAM only, the restore token.
+   encoder, and the command line: always the portal, never '-w screen' (gsr-kms-server), RAM by default (disk when
+   chosen or when the buffer would not fit), the restore token.
 2. The service /usr/libexec/bugos-captures on a private session bus (dbus-run-session), with a fake
    gpu-screen-recorder, a fake notification server, a fake file manager and tray watcher, and a fake system bus with
    UPower and logind: the probe start, game mode, Win+Alt+G ('Clip saved' with its thumbnail, category
    x-bugos.capture, Open and Show in folder), Win+Alt+R inside the replay session and on its own (tray icon), battery,
-   sleep, a cancelled screen chooser, three crashes, the reasons when nothing is saved, the save hook (rename,
-   thumbnail, only files in the folder), the command line tool, and stopping when idle.
+   sleep (the logind delay lock only while a recorder runs), a cancelled screen chooser, three quick crashes and
+   crashes far apart, the reasons when nothing is saved, the save hook (rename, thumbnail, only files in the folder;
+   'Recording saved' with its length when the hook calls back after the recorder is gone), the command line tool,
+   and stopping when idle.
 3. The Settings page in preview mode: in Apps and gaming between Gaming and Graphics card, found by search, its rows,
-   what it saves, and its status lines.
+   what it saves (also 'Store the replay in'), its status lines, a switch that cannot race itself, and one name per
+   shortcut across the page, Settings > Keyboard and the .desktop actions.
 4. The files: the user unit, the D-Bus service, the .desktop file (desktop-file-validate), the Containerfile stage
    (pinned, verified, fails loudly, only the recorder, no file capabilities), the sha256 file, the licence, NOTICE.md
    and the Task Manager names.
@@ -142,15 +146,18 @@ signal.signal(signal.SIGUSR1, usr1)
 signal.signal(signal.SIGRTMIN, rtmin)
 signal.signal(signal.SIGINT, stop)
 if os.path.exists(os.path.join(D, "crash")):
-    time.sleep(0.6)
+    time.sleep(float(open(os.path.join(D, "crash")).read() or 0.6))   # the file says after how many seconds
     print("gsr error: the GPU went away", flush=True)
     sys.exit(1)
 while not state["stop"]:
     time.sleep(0.05)
 if not replay:
+    # As gpu-screen-recorder 5.12.3 does at the end of main(): the hook runs detached (double fork) and the recorder
+    # exits at once, so the hook calls back after the recorder is gone (here half a second later).
     with open(out, "wb") as f:
         f.write(b"fake mp4")
-    subprocess.run([hook, out, "regular"])
+    subprocess.Popen(["sh", "-c", 'sleep 0.5; exec "$0" "$@"', hook, out, "regular"], start_new_session=True)
+    os._exit(0)
 sys.exit(0)
 '''
 
@@ -208,6 +215,7 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
                PATH=f"{tmp / 'bin'}:{os.environ.get('PATH', '/usr/bin')}", BUGOS_PYTHON=str(PY), BUGOS_GSR=str(gsr),
                BUGOS_CAPTURES_HOOK=str(HOOK), BUGOS_THUMBNAILER=str(thumbnailer), BUGOS_CAPTURES_CONFIRM_MS="200",
                BUGOS_CAPTURES_IDLE="2", BUGOS_CAPTURES_RESTART="1", BUGOS_CAPTURES_LOG=str(journal),
+               BUGOS_CAPTURES_STABLE="1",
                FAKE_GSR_DIR=str(fake))
     (tmp / "run").mkdir(mode=0o700)
     # Make bugos_captures in this process look where the service looks.
@@ -232,7 +240,7 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
     system = Gio.DBusConnection.new_for_address_sync(
         address, Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
         None, None)
-    power = {"on_battery": False, "inhibits": []}
+    power = {"on_battery": False, "inhibits": [], "held": []}
     system.register_object("/org/freedesktop/UPower", Gio.DBusNodeInfo.new_for_xml(UPOWER_XML).interfaces[0], None,
                            lambda *a: GLib.Variant("b", power["on_battery"]), None)
     pipes: list[int] = []
@@ -240,10 +248,20 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
     def logind_call(_c, _s, _p, _i, method, params, inv):
         power["inhibits"].append(params.unpack())
         r, w = os.pipe()
-        pipes.extend((r, w))
+        pipes.append(r)
+        power["held"].append(r)
         fds = Gio.UnixFDList.new()
-        fds.append(w)
+        fds.append(w)    # duplicated into the list: the service then holds the only write end
         inv.return_value_with_unix_fd_list(GLib.Variant("(h)", (0,)), fds)
+        os.close(w)
+
+    def locks_held() -> int:
+        """Sleep locks the service still holds (as logind sees it: the read end has no EOF yet)."""
+        import select
+        for r in list(power["held"]):
+            if select.select([r], [], [], 0)[0]:
+                power["held"].remove(r)
+        return len(power["held"])
     system.register_object("/org/freedesktop/login1", Gio.DBusNodeInfo.new_for_xml(LOGIND_XML).interfaces[0],
                            logind_call, None, None)
     for name in ("org.freedesktop.UPower", "org.freedesktop.login1"):
@@ -356,6 +374,7 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
           "service: writes its state for Settings (running, replay off); '--info' only runs when needed")
     check(wait(lambda: service.poll() is not None, 8) and service.returncode == 0 and not bc.read_state()["running"],
           "service: with replay off and nothing to do it stops by itself (idle), and says so in its state file")
+    check(not power["inhibits"], f"service: no sleep lock while no recorder runs ({power['inhibits']})")
 
     # ---- nothing to save: a short reason, a notification with Settings, category x-bugos.capture
     service = start_service()
@@ -446,14 +465,17 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
     set_battery(False)
     call("Reload")
     check(wait(lambda: prop("ReplayActive") is True), "back on mains power: still running")
-    check(any(i[0] == "sleep" and i[3] == "delay" for i in power["inhibits"]),
-          f"the service holds a logind delay lock for sleep ({power['inhibits']})")
+    check(any(i[0] == "sleep" and i[3] == "delay" for i in power["inhibits"]) and locks_held() == 1,
+          f"while the recorder runs the service holds one logind delay lock for sleep ({power['inhibits']})")
     n_inhibits = len(power["inhibits"])
     sleep_signal(True)
     check(wait(lambda: prop("ReplayActive") is False), "before sleep (PrepareForSleep true): the recorder stops")
-    spin(2.0)   # the service lets go of its lock, the computer sleeps
+    check(wait(lambda: locks_held() == 0, 1.2),
+          "before sleep: the lock is let go as soon as the recorder has stopped (not after a fixed wait)")
+    spin(0.5)
     sleep_signal(False)
-    check(wait(lambda: prop("ReplayActive") is True) and len(power["inhibits"]) > n_inhibits,
+    check(wait(lambda: prop("ReplayActive") is True) and len(power["inhibits"]) > n_inhibits
+          and wait(lambda: locks_held() == 1),
           "after sleep: the recorder starts again and the sleep lock is taken again")
 
     # ---- settings change while it runs: restart with the new arguments
@@ -469,6 +491,14 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
     # ---- game mode off: stops
     marker.unlink()
     check(wait(lambda: prop("ReplayActive") is False), "game mode off: the replay buffer stops")
+    check(wait(lambda: locks_held() == 0), "no recorder: no sleep lock (suspend does not wait for Captures)")
+    n_inhibits = len(power["inhibits"])
+    sleep_signal(True)
+    spin(0.3)
+    sleep_signal(False)
+    spin(0.5)
+    check(len(power["inhibits"]) == n_inhibits and locks_held() == 0 and prop("ReplayActive") is False,
+          "sleep and wake outside game mode: no lock is taken, nothing starts")
 
     # ---- the hook only announces files in the captures folder
     outside = tmp / "elsewhere.mp4"
@@ -499,6 +529,16 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
     (fake / "crash").unlink()
     check(call("StartReplay") == "ok" and wait(lambda: prop("ReplayActive") is True) and prop("Error") == "",
           "turning it off and on (StartReplay) clears 'crashed'")
+    # Crashes far apart (a monitor unplugged now and then): each after a healthy run, so they never add up.
+    (fake / "crash").write_text("1.6")
+    starts = len(argv_lines())
+    settings(seconds=30)
+    check(call("Reload") == "ok", "Reload restarts the recorder; from now on it crashes after a while")
+    check(wait(lambda: len(argv_lines()) >= starts + 4, 25) and prop("Error") != "crashed",
+          f"crashes after a healthy run do not add up: restarted each time, no 'crashed' "
+          f"({len(argv_lines()) - starts} starts, Error {prop('Error')!r})")
+    (fake / "crash").unlink()
+    check(wait(lambda: prop("ReplayActive") is True, 10), "the recorder runs again")
 
     # ---- a plain recording (replay off): its own recorder, CPU fallback, the tray
     settings(replay=False)
@@ -515,11 +555,13 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
           and re.fullmatch(r"Recording \d{4}-\d\d-\d\d \d\d-\d\d-\d\d\.mp4", out.name) and args[:2] == ["-w", "portal"],
           f"a plain recording: no buffer, CPU encoding as a fallback, straight to 'Recording <date>.mp4' ({args})")
     check(wait(lambda: bool(trays)) and prop("RecordingSince") > 0, "the tray icon shows while it records")
+    spin(1.2)
     notes_before = len(notes)
     check(call("ToggleRecording") == "stopped" and wait(lambda: len(notes) > notes_before)
           and last_note().get("title") == "Recording saved" and out.is_file()
-          and wait(lambda: prop("Recording") is False),
-          f"Win+Alt+R again: SIGINT, the file is kept and 'Recording saved' ({last_note().get('body')})")
+          and re.fullmatch(r"0:0[1-3]", last_note().get("body", "")) and wait(lambda: prop("Recording") is False),
+          f"Win+Alt+R again: SIGINT, the file is kept and 'Recording saved' with its length, although the recorder "
+          f"was gone before its hook called back ({last_note().get('body')})")
 
     # ---- the command line tool (Win+Alt+G and Win+Alt+R run it)
     cli = subprocess.run([sys.executable, str(CLI), "replay"], env=env, capture_output=True, text=True, timeout=30)
@@ -657,7 +699,7 @@ def main() -> int:  # noqa: C901, PLR0915
           and r[r.index("-replay-storage") + 1] == "ram" and r[r.index("-r") + 1] == "180"
           and r[r.index("-ro") + 1] == str(clipdir) and r[r.index("-o") + 1] == str(clipdir) and r[-2:] == ["-v", "no"]
           and r[r.index("-restore-portal-session") + 1] == "yes" and r[r.index("-c") + 1] == "mp4",
-          f"arguments (replay): portal only, RAM only, -ro for recordings in the same session ({r})")
+          f"arguments (replay): portal only, RAM by default, -ro for recordings in the same session ({r})")
     rec = bc.build_args(base, amd, "record", clipdir / "x.mp4")
     check("-r" not in rec and rec[rec.index("-o") + 1] == str(clipdir / "x.mp4")
           and rec[rec.index("-fallback-cpu-encoding") + 1] == "yes", "arguments (record): a file, CPU fallback")
@@ -674,9 +716,21 @@ def main() -> int:  # noqa: C901, PLR0915
     check(bc.estimate_mb({**base, "quality": "high", "seconds": 30}) == 75, "buffer estimate for the journal (75 MB)")
 
     check([bc.length_text(x) for x in (15, 60, 180)] == ["15 seconds", "1 minute", "3 minutes"]
-          and bc.save_label(30) == "Save the last 30 seconds" and bc.short_length(600) == "10 min"
-          and bc.duration_text(252) == "4:12" and bc.duration_text(3725) == "1:02:05",
-          "texts: '30 seconds', 'Save the last 30 seconds', '10 min', '4:12', '1:02:05'")
+          and bc.short_length(600) == "10 min" and bc.duration_text(252) == "4:12" and bc.duration_text(3725) == "1:02:05",
+          "texts: '30 seconds', '10 min', '4:12', '1:02:05'")
+    # Where the replay buffer lives: the setting, and a guard for buffers too large for the memory.
+    s5k = {**base, "seconds": 600, "quality": "very_high"}
+    check(bc.load_settings()["storage"] == "ram" and bc.estimate_mb(s5k) == 2625 and bc.estimate_mb(s5k, amd) == 7875
+          and bc.replay_storage(base, amd, 65536) == "ram" and bc.replay_storage(s5k, amd, 65536) == "ram"
+          and bc.replay_storage(s5k, amd, 16384) == "disk" and bc.replay_storage({**base, "storage": "disk"}, amd, 65536)
+          == "disk" and bc.replay_storage(base, None, None) in ("ram", "disk"),
+          "storage: RAM by default; 10 min at Very high on the 5K screen (about 7.9 GB) stays in RAM with 64 GB but "
+          "goes to disk with 16 GB; 'Disk' chosen -> disk")
+    d = bc.build_args({**base, "storage": "disk"}, amd, "replay", mem_mb=65536)
+    check(d[d.index("-replay-storage") + 1] == "disk" and bc.build_args(s5k, amd, "replay", mem_mb=16384)[
+          bc.build_args(s5k, amd, "replay", mem_mb=16384).index("-replay-storage") + 1] == "disk"
+          and bc._valid({"storage": "tape"})["storage"] == "ram",
+          "arguments: -replay-storage disk when chosen or when the buffer is too large; unknown values -> RAM")
     bc.write_state({"pid": os.getpid(), "replay": True, "recording": False})
     alive = bc.read_state()
     bc.write_state({"pid": 2 ** 22 + 12345, "replay": True, "recording": True})
@@ -773,9 +827,12 @@ def page_part(tmp: Path, bc) -> None:  # noqa: PLR0915
           and not page.when_row.isVisibleTo(page) and not page.length_row.isVisibleTo(page)
           and not page.status_card.isVisibleTo(page) and not page.codec_row.isVisibleTo(page),
           "page: ~/Videos/Captures; Record what happened off, so When and Record the last are hidden; no status line")
-    check(page.save_key_row.titel.text() == "Save the last 30 seconds" and not page.fps.knoppen[120].isVisibleTo(page)
-          and page.quality.knoppen["high"].isChecked() and page.fps.knoppen[60].isChecked(),
-          "page: the shortcut row follows the length; 120 fps only with a fast screen")
+    check(not page.fps.knoppen[120].isVisibleTo(page) and page.quality.knoppen["high"].isChecked()
+          and page.fps.knoppen[60].isChecked(), "page: 120 fps only with a fast screen; quality High, 60 fps")
+    from PySide6.QtWidgets import QLabel
+    titles = [w.text() for w in page.findChildren(QLabel) if w.isVisibleTo(page)]
+    check("Background recording" in titles and titles.count("Record what happened") == 1,
+          f"page: the section is 'Background recording'; 'Record what happened' is only the switch's row ({titles})")
     page.replay_switch.setChecked(True)
     settle()
     check(bc.load_settings()["replay"] is True and page.when_row.isVisibleTo(page) and page.length_row.isVisibleTo(page)
@@ -789,14 +846,64 @@ def page_part(tmp: Path, bc) -> None:  # noqa: PLR0915
     settle()
     s = bc.load_settings()
     check(s["seconds"] == 180 and s["when"] == "always" and s["mic"] is True and s["quality"] == "very_high"
-          and s["codec"] == "av1" and page.save_key_row.titel.text() == "Save the last 3 minutes",
-          f"page: length, when, microphone, quality and codec are saved; 'Save the last 3 minutes' ({s})")
+          and s["codec"] == "av1" and page.save_key_row.titel.text() == "Save a clip",
+          f"page: length, when, microphone, quality and codec are saved; the shortcut keeps its name ({s})")
     check(page.advanced_row.property("uitklapbaar") is True and page.advanced_row.property("uitgeklapt") is False,
           "page: Advanced is a collapsed expander")
+    check(page.advanced_row.uitleg.text() == "Video codec, replay storage" and not page.storage_row.isVisibleTo(page),
+          "page: Advanced (collapsed) names what is inside: video codec, replay storage")
     page.toggle_advanced()
     check(page.codec_row.isVisibleTo(page) and page.advanced_row.property("uitgeklapt") is True
           and all(page.codec.knoppen[c].isVisibleTo(page) for c in bc.CODECS),
           "page: Advanced opens the codec row (the sample card has H.264, HEVC and AV1)")
+    check(page.storage_row.isVisibleTo(page) and page.storage_row.titel.text() == "Store the replay in"
+          and page.storage.knoppen["ram"].isChecked() and page.storage.knoppen["disk"].text() == "Disk",
+          "page: Advanced has 'Store the replay in' [Memory | Disk], Memory chosen")
+    page.storage.gekozen.emit("disk")
+    settle()
+    check(bc.load_settings()["storage"] == "disk", "page: 'Disk' is saved")
+    page.storage.gekozen.emit("ram")
+    settle()
+
+    # The switch is serialised: off and at once on again must not race 'systemctl disable' against 'enable'.
+    calls: list[tuple] = []
+    real_systemctl, real_gdbus = sc.systemctl, sc.gdbus_call
+
+    def slow_systemctl(*args):
+        time.sleep(0.4 if args[0] == "disable" else 0.0)
+        calls.append(args)
+    sc.systemctl, sc.gdbus_call = slow_systemctl, lambda method, timeout=300: "ok"
+    real_installed = bc.installed
+    bc.installed = lambda: True        # the page reads the real state now; the recorder is not installed here
+    bi.VOORBEELD = False
+    try:
+        page.replay_switch.setChecked(False)          # off ...
+        app.processEvents()
+        if page.replay_switch.isEnabled():
+            page.replay_switch.setChecked(True)        # ... and on again right away, when the switch lets you
+        settle()
+        last = calls[-1][0] if calls else None
+        check(bc.load_settings()["replay"] == (last == "enable") and len(calls) >= 1,
+              f"page: off then on at once: the unit ends up as the switch says ({calls}, replay "
+              f"{bc.load_settings()['replay']})")
+        calls.clear()
+        page.replay_switch.setChecked(True)
+        check(not page.replay_switch.isEnabled(), "page: the switch waits while it turns on")
+        settle()
+        check(calls == [("enable", "bugos-captures.service")] and page.replay_switch.isEnabled()
+              and bc.load_settings()["replay"] is True, f"page: on -> enabled, the switch is free again ({calls})")
+        calls.clear()
+        page.replay_switch.setChecked(False)
+        check(not page.replay_switch.isEnabled(), "page: the switch waits while it turns off too")
+        settle()
+        check(calls == [("disable", "bugos-captures.service")] and page.replay_switch.isEnabled(),
+              f"page: off -> disabled, then the switch is free again ({calls})")
+        page.replay_switch.setChecked(True)
+        settle()
+    finally:
+        bi.VOORBEELD = True
+        bc.installed = real_installed
+        sc.systemctl, sc.gdbus_call = real_systemctl, real_gdbus
 
     bi._VB["captures_battery"] = True
     bi._VB["captures_state"] = {"running": True, "error": "crashed"}
@@ -825,6 +932,32 @@ def page_part(tmp: Path, bc) -> None:  # noqa: PLR0915
           == "Couldn't start Record what happened.", "page: short messages for the service's answers")
     bi._VB.pop("captures_state", None)
     bi._VB.pop("captures_battery", None)
+
+    # One name per shortcut: this page, Settings > Keyboard and the .desktop actions KDE's shortcut settings show.
+    import bugos_base
+    import bugos_config_meer as cm
+    desktop = (ROOT / "system_files/usr/share/applications/bugos-captures.desktop").read_text()
+    groups = dict(re.findall(r"^\[([^\]]+)\]\n(.*?)(?=^\[|\Z)", desktop, re.S | re.M))
+
+    def names(action: str) -> tuple[str, str]:
+        lines = groups.get(f"Desktop Action {action}", "").splitlines()
+        get = {x.split("=", 1)[0]: x.split("=", 1)[1] for x in lines if "=" in x}
+        return get.get("Name[nl]", ""), get.get("Name", "")
+    keyboard = {keys: (nl, en) for _icon, (nl, en), keys in cm.SNELTOETSEN}
+    on_page = {}
+    for lang in ("nl", "en"):
+        bugos_base.TAAL = lang
+        p2 = sc.CapturesPage(window)
+        on_page[lang] = (p2.save_key_row.titel.text(), p2.record_key_row.titel.text())
+        p2.deleteLater()
+    bugos_base.TAAL = "en"
+    save, record = names("SaveReplay"), names("Record")
+    check(save == keyboard.get("Win + Alt + G") == (on_page["nl"][0], on_page["en"][0]) == ("Clip bewaren", "Save a clip")
+          and record == keyboard.get("Win + Alt + R") == (on_page["nl"][1], on_page["en"][1])
+          == ("Opnemen starten of stoppen", "Start or stop recording"),
+          f"shortcuts: one name each in Captures, Settings > Keyboard and the .desktop actions, English and Dutch "
+          f"(desktop {save} {record}, keyboard {keyboard.get('Win + Alt + G')} {keyboard.get('Win + Alt + R')}, "
+          f"page {on_page})")
     window.close()
 
 

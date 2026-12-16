@@ -16,13 +16,13 @@ Categories=Game;
 Actions=SaveReplay;Record;
 
 [Desktop Action SaveReplay]
-Name=Save what happened
+Name=Save a clip
 Name[nl]=Clip bewaren
 Exec=bugos-captures replay
 X-KDE-Shortcuts=Meta+Alt+G
 
 [Desktop Action Record]
 Name=Start or stop recording
-Name[nl]=Scherm opnemen
+Name[nl]=Opnemen starten of stoppen
 Exec=bugos-captures record
 X-KDE-Shortcuts=Meta+Alt+R

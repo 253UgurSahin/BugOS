@@ -595,8 +595,26 @@ class GraphicsCardPage(Blad):
         nvidia = bool(self.card and self.card.is_nvidia)   # nvidia-smi: temperature and fan %, no RPM
         if self.card is None or bi.VOORBEELD:
             temp, speed = ((54, 35) if nvidia else (54, 1200)) if self.card is not None else (None, None)
+        elif nvidia:
+            # nvidia-smi takes from tens of ms up to a second: never on the GUI thread, and one at a time.
+            if getattr(self, "fan_now_busy", False):
+                return
+            self.fan_now_busy = True
+            card = self.card
+            op_achtergrond(self, lambda: gpu.nvidia_now(card), lambda r, c=card: self.fan_now_read(c, r))
+            return
         else:
-            temp, speed = gpu.nvidia_now(self.card) if nvidia else gpu.fan_now(self.card)
+            temp, speed = gpu.fan_now(self.card)   # sysfs: instant
+        self.set_fan_now(temp, speed, nvidia)
+
+    def fan_now_read(self, card, result) -> None:
+        self.fan_now_busy = False
+        if card is not self.card or not self.live.isActive():
+            return
+        temp, speed = result if result else (None, None)
+        self.set_fan_now(temp, speed, True)
+
+    def set_fan_now(self, temp, speed, nvidia: bool) -> None:
         parts = []
         if temp is not None:
             parts.append(f"{temp} °C")

@@ -1220,6 +1220,18 @@ with Real():
           and page.curve.points == [(40, 31), (55, 40), (65, 55), (75, 75), (85, 100)]
           and page.curve.speed_range == (31, 100),
           f"page (Nvidia): Custom curve, kept above NVML's minimum; 'Now' from nvidia-smi ({page.fan_now.text()})")
+    # nvidia-smi can take a second (no persistence mode): the 2 s 'Now' tick never waits for it on the GUI thread.
+    fake("nvidia-smi", f'echo smi >>"{TMP / "smi-calls"}"; sleep 1; echo "60, 40"')
+    began = time.monotonic()
+    page.show_fan_now()
+    page.show_fan_now()          # the next tick while the first is still reading: no second nvidia-smi
+    took = time.monotonic() - began
+    check(took < 0.3 and page.fan_now.text() == "Now: 54 °C · 35 %",
+          f"page (Nvidia): the 'Now' tick returns at once while nvidia-smi runs ({took:.2f} s)")
+    settle()
+    check(page.fan_now.text() == "Now: 60 °C · 40 %" and (TMP / "smi-calls").read_text().count("smi") == 1,
+          f"page (Nvidia): the reading arrives later, one nvidia-smi at a time ({page.fan_now.text()})")
+    fake("nvidia-smi", 'echo "54, 35"')
     page.power.balk.setValue(180)
     page.clock.balk.setValue(150)
     page.mclk.balk.setValue(1000)

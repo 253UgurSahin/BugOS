@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+
 import bugos_config as bi
 import bugos_gear as gear
 from bugos_ui import Groep, Knop, Rij, label, px, schermmaat, sectie, t
@@ -98,7 +100,8 @@ def keuze_knop(tekst: str) -> Knop:
 
 
 def dialoog_lijst(d: QDialog, titel_tekst: str) -> tuple[QVBoxLayout, Groep]:
-    """A dialog with a title and a card of rows that scrolls when the mouse has many buttons or stages."""
+    """A dialog with a title and a card of rows that scrolls when the mouse has many buttons or stages. The rows
+    keep their own height (a stretch below the card); call lijst_hoogte once the rows are in."""
     d.setWindowTitle(titel_tekst)
     d.setMinimumWidth(schermmaat((px(520), 0))[0][0])
     lay = QVBoxLayout(d)
@@ -107,14 +110,26 @@ def dialoog_lijst(d: QDialog, titel_tekst: str) -> tuple[QVBoxLayout, Groep]:
     lay.addWidget(label(titel_tekst, "kop2"))
     groep = Groep()
     groep.lay.setContentsMargins(4, 4, 4, 4)
+    binnen = QWidget()
+    binnen_lay = QVBoxLayout(binnen)
+    binnen_lay.setContentsMargins(0, 0, 0, 0)
+    binnen_lay.addWidget(groep)
+    binnen_lay.addStretch(1)
     vlak = QScrollArea()
     vlak.setFrameShape(QFrame.Shape.NoFrame)
     vlak.setWidgetResizable(True)
     vlak.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-    vlak.setWidget(groep)
-    vlak.setMinimumHeight(min(px(420), schermmaat((0, 9999))[0][1] - px(200)))
+    vlak.setWidget(binnen)
+    d.lijst_vlak = vlak
     lay.addWidget(vlak, 1)
     return lay, groep
+
+
+def lijst_hoogte(d: QDialog, groep: Groep) -> None:
+    """The list as tall as its rows, at most px(420) (and never taller than the screen allows): then it scrolls."""
+    groep.adjustSize()
+    hoog = min(px(420), schermmaat((0, 9999))[0][1] - px(200))
+    d.lijst_vlak.setMinimumHeight(min(groep.sizeHint().height(), hoog))
 
 
 class ButtonsDialog(QDialog):
@@ -141,6 +156,7 @@ class ButtonsDialog(QDialog):
             else:
                 rechts = label(gear.action_name(b.action, b.value), "klein", wrap=False)
             groep.voeg(Rij("muis", gear.button_name(b), "", rechts))
+        lijst_hoogte(self, groep)
         knoppen = QHBoxLayout()
         knoppen.addStretch(1)
         klaar = Knop(t("Sluiten", "Close"), "hoofd")
@@ -196,6 +212,7 @@ class StagesDialog(QDialog):
             balk.balk.setAccessibleName(t("Stap {n}", "Stage {n}").format(n=n))
             self.balken.append((s, balk))
             groep.voeg(Rij("grafiek", t("Stap {n}", "Stage {n}").format(n=n), "", balk))
+        lijst_hoogte(self, groep)
         knoppen = QHBoxLayout()
         knoppen.addStretch(1)
         weg = Knop(t("Annuleren", "Cancel"), "stil")
@@ -258,6 +275,7 @@ class MuisPagina(Blad):
         self.commit_klok.setSingleShot(True)
         self.commit_klok.setInterval(self.COMMIT_MS)
         self.commit_klok.timeout.connect(self.bewaar)
+        self.schrijf_slot = threading.Lock()   # one write to ratbagd at a time (the timer's and a flush on close)
 
     def ververs(self) -> None:
         op_achtergrond(self, lambda: tegelijk(bi.aanwijzers, bi.dubbelklik), self.toon)
@@ -452,8 +470,28 @@ class MuisPagina(Blad):
             elif any(prof for _p, _ok, prof in uitkomst):
                 self.ververs()   # another profile: other stages and buttons
 
-        op_achtergrond(self, lambda: [(pad, gear.apply(pad, chs), any(c.kind == "profile" for c in chs))
-                                      for pad, chs in werk.items()], klaar)
+        op_achtergrond(self, lambda: self.schrijf(werk), klaar)
+
+    def schrijf(self, werk: dict[str, list[gear.Change]]) -> list[tuple[str, bool, bool]]:
+        with self.schrijf_slot:
+            return [(pad, gear.apply(pad, chs), any(c.kind == "profile" for c in chs)) for pad, chs in werk.items()]
+
+    def hideEvent(self, e) -> None:  # noqa: N802
+        """A change still waiting for the 800 ms is written now: on another page in the background, and when the
+        window closes before the window goes (the timer and the page go with it)."""
+        if self._bouw_stand == "klaar":
+            if self.window().isVisible():
+                if getattr(self, "wachtend", None):
+                    self.commit_klok.stop()
+                    self.bewaar()
+            else:
+                # Closing: write what waits, after a write that is still running (the lock waits for it).
+                self.commit_klok.stop()
+                werk, self.wachtend = getattr(self, "wachtend", None) or {}, {}
+                for pad, ok, _prof in self.schrijf(werk):
+                    if not ok:
+                        gear.log(f"closing Settings: {pad} did not take the last change")
+        super().hideEvent(e)
 
     def zet(self, a: bi.Aanwijzer, wat: str, waarde) -> None:
         def klaar(ok) -> None:

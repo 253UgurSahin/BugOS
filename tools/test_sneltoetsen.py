@@ -835,8 +835,8 @@ for _actie, _exec, _toets in (("SaveReplay", "bugos-captures replay", "Meta+Alt+
 klopt("Meta+Alt+R" in {t for r in SPECTACLE_TEKST.splitlines() if r.startswith("X-KDE-Shortcuts=")
                        for t in toetsen_in(r.split("=", 1)[1])},
       "G3: Spectacle 6.8.3 itself has Meta+Alt+R (the build takes it away, so Captures can have it)")
-klopt(("film", ("Clip bewaren", "Save what happened"), "Win + Alt + G") in bugos_config_meer.SNELTOETSEN
-      and ("film", ("Scherm opnemen", "Start or stop recording"), "Win + Alt + R") in bugos_config_meer.SNELTOETSEN,
+klopt(("film", ("Clip bewaren", "Save a clip"), "Win + Alt + G") in bugos_config_meer.SNELTOETSEN
+      and ("film", ("Opnemen starten of stoppen", "Start or stop recording"), "Win + Alt + R") in bugos_config_meer.SNELTOETSEN,
       "G4: Settings > Keyboard lists both Captures shortcuts (bugos_config_meer.SNELTOETSEN)")
 
 

@@ -372,17 +372,22 @@ Settings > Apps and gaming > **Captures**, like the Xbox Game Bar's Captures, Nv
 
 | What | Where |
 |---|---|
-| Win+Alt+G: save what happened (the last 15 s to 10 min) | `bugos-captures replay` → `org.bugos.Captures.SaveReplay` |
+| Win+Alt+G: save a clip (the last 15 s to 10 min) | `bugos-captures replay` → `org.bugos.Captures.SaveReplay` |
 | Win+Alt+R: start or stop a recording | `bugos-captures record` → `ToggleRecording` |
 | The settings | `~/.config/bugos/captures.json` (the page writes it; the service reads it on `Reload`) |
 | The service | `bugos-captures.service` (user, D-Bus activated, `/usr/libexec/bugos-captures`) |
 | The recorder | `gpu-screen-recorder` 5.12.3 (GPL-3.0), built from a pinned tarball in the `captures` stage of the Containerfile |
 | Clips | `~/Videos/Captures` (Dutch: `~/Video's/Opnamen`), named `Clip 2026-12-16 21-04-11.mp4` / `Recording ….mp4` |
 
-- **Record what happened** is off by default. On, it keeps the last N seconds in RAM (`-replay-storage ram`, never on
-  disk) only while game mode is on (`~/.config/bugos/spelmodus-aan`), unless you choose **Always**. On battery it
-  pauses unless **Record on battery power** is on (laptops only). Before sleep it stops (logind delay inhibitor) and
-  starts again after.
+- **Record what happened** is off by default. On, it keeps the last N seconds in RAM (`-replay-storage ram`) only
+  while game mode is on (`~/.config/bugos/spelmodus-aan`), unless you choose **Always**. **Advanced › Store the replay
+  in › Disk** keeps it on disk instead; a buffer estimated above a quarter of `MemTotal` (scaled to the largest screen,
+  so 10 min at Very high on 5120 x 2160 needs about 8 GB) goes to disk by itself, with a journal line. On battery it
+  pauses unless **Record on battery power** is on (laptops only). Before sleep it stops and starts again after: a
+  logind delay inhibitor, held only while a recorder runs and let go as soon as it has stopped. Three crashes in a row
+  turn replay off until Settings starts it again; a crash after a minute of recording starts the count afresh.
+- The shortcuts have one name everywhere (this page, Settings › Keyboard, the `.desktop` actions in KDE's shortcut
+  settings): **Save a clip** (Win+Alt+G) and **Start or stop recording** (Win+Alt+R).
 - **Capture goes through the screen-cast portal** (`-w portal`, xdg-desktop-portal-kde): the first time, KDE asks
   which screen. The choice is kept (`~/.config/bugos/captures-portal-token`); **Screen › Change…** asks again. No
   `gsr-kms-server` and no file capabilities are installed. The recorder runs in a scope `app-bugos\x2dcaptures-*`,
@@ -390,7 +395,9 @@ Settings > Apps and gaming > **Captures**, like the Xbox Game Bar's Captures, Nv
 - **"Clip saved"** is a notification with the thumbnail (`ffmpegthumbnailer`), **Open** and **Show in folder**. Its
   category `x-bugos.capture` is on the shell's do-not-disturb allow-list (`MeldingRegels::passesDoNotDisturb`, the same
   list as incoming calls), so it shows in game mode too. The portal's `Inhibit` for the Captures screencast is ignored
-  (`MeldingRegels::ignoreInhibit`); otherwise every notification would be silent while replay runs.
+  (`MeldingRegels::ignoreInhibit`); otherwise every notification would be silent while replay runs. When the portal
+  cannot resolve the app id, the shell asks Captures (`ReplayActive`, `Recording`) at the `Inhibit` and again on each
+  `StateChanged` for 10 s, because the portal sends it before the buffer counts as running.
 - **Recording** shows a red dot in the tray (StatusNotifierItem, "Recording 0:42"); click it to stop.
 - Codec (Advanced): Automatic lets gpu-screen-recorder choose (H.264, or HEVC/AV1 when the screen is larger than
   H.264 allows, like 5120 x 2160); a codec the graphics card cannot encode falls back to Automatic. Without a hardware

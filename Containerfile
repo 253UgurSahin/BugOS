@@ -62,12 +62,13 @@ RUN mkdir -p /uit && \
     install -Dm755 /bouw/org.bugos.decoration.so /uit/org.bugos.decoration.so
 
 # Captures (Settings > Apps and gaming > Captures, /usr/libexec/bugos-captures): gpu-screen-recorder, the recorder
-# behind instant replay (Win+Alt+G) and recording (Win+Alt+R). It is not packaged in Fedora, so it is built here from
-# a pinned tarball (URLs and SHA-256 in build_files/gpu-screen-recorder.sha256) against the ffmpeg, PipeWire and VA-API
-# of the base image; the compiler and -devel packages stay in this stage. Captures is an OS feature, not an extra: when
-# the source cannot be fetched or verified, or the binary does not build or needs a library the base image lacks, the
-# build of BugOS stops here (the last check runs it, as an ordinary user: it refuses root). Capture goes through the xdg-desktop-portal ScreenCast (KDE's screen chooser): no
-# gsr-kms-server and no file capabilities, so nothing in BugOS can grab the screen without asking.
+# behind instant replay (Win+Alt+G) and recording (Win+Alt+R). It is not packaged in Fedora, so it is built here from a
+# pinned tarball (URLs and SHA-256 in build_files/gpu-screen-recorder.sha256) against the ffmpeg, PipeWire and VA-API of
+# the base image; the compiler and -devel packages stay in this stage. Captures is an OS feature, not an extra: when the
+# source cannot be fetched or verified, or the binary does not build or needs a library the base image lacks, the build
+# of BugOS stops here (the last check runs it, as an ordinary user: it refuses root). Capture goes through the
+# xdg-desktop-portal ScreenCast (KDE's screen chooser): no gsr-kms-server and no file capabilities, so nothing in BugOS
+# can grab the screen without asking.
 FROM ${BASE_IMAGE} AS captures
 COPY build_files/gpu-screen-recorder.sha256 /gsr.sha256
 RUN set -eu; \

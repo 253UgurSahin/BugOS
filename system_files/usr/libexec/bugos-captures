@@ -17,7 +17,9 @@ screencast). Interface org.bugos.Captures1 on /org/bugos/Captures:
   properties ReplayActive b, Recording b, RecordingSince x, Supported b, Error s; signals Saved(ss), StateChanged()
 
 The replay buffer follows the settings: 'While game mode is on' watches the game-mode marker, on battery it pauses
-unless 'Record on battery power' is on, and it stops before sleep (a logind delay inhibitor) and starts again after.
+unless 'Record on battery power' is on, and it stops before sleep (a logind delay inhibitor, held only while a
+recorder runs) and starts again after. Three crashes in a row turn it off until Settings starts it again; a crash
+after a minute of recording starts the count afresh.
 'Clip saved' is a notification with category x-bugos.capture, which gets through Do not disturb and game mode
 (bugos-shell, meldingregels.cpp). During a recording a tray icon shows 'Recording 0:42'; clicking it stops.
 Everything with numbers (argv, encoder, buffer size, saved bytes, exit codes) goes to the journal:
@@ -48,7 +50,9 @@ from gi.repository import Gio, GLib  # noqa: E402
 IDLE_SECONDS = int(os.environ.get("BUGOS_CAPTURES_IDLE", "60"))
 CONFIRM_MS = int(os.environ.get("BUGOS_CAPTURES_CONFIRM_MS", "1500"))   # alive this long after PipeWire: started
 RESTART_SECONDS = int(os.environ.get("BUGOS_CAPTURES_RESTART", "5"))
-MAX_CRASHES = 3
+STABLE_SECONDS = float(os.environ.get("BUGOS_CAPTURES_STABLE", "60"))   # ran this long: earlier crashes are forgiven
+MAX_CRASHES = 3          # crashes in a row (each within STABLE_SECONDS of its start) before replay gives up
+SLEEP_CAP_MS = 1500      # before sleep: let go of the delay lock once the recorder ended, at the latest after this
 CANCELLED = 60          # gpu-screen-recorder's exit code when the screen chooser was cancelled or denied
 NEGOTIATED = "pipewire negotiation finished"
 
@@ -111,9 +115,9 @@ class Child:
         self.proc, self.mode, self.args, self.output, self.probe = proc, mode, args, output, probe
         self.pid = int(proc.get_identifier() or 0)
         self.started = False
+        self.started_at = 0.0     # time.monotonic() when it counted as started (crashes after a long run are forgiven)
         self.recording = False
         self.since = 0.0
-        self.last_since = 0.0     # when the recording that is being saved began (for 'Recording saved' 4:12)
         self.stopping = False
         self.last_error = ""
 
@@ -210,8 +214,12 @@ class Captures:
         self.on_battery = False
         self.sleeping = False
         self.sleep_fd = -1
+        self.sleep_asking = False
         self.system: Gio.DBusConnection | None = None
         self.notes: dict[int, tuple[str, str]] = {}   # notification id -> (path, kind)
+        # The recording that ended last, for 'Recording saved 4:12': (its file or None inside the replay session,
+        # start, end). The save hook calls back later (after its thumbnail), when the recorder may already be gone.
+        self.last_record: tuple[str | None, float, float] | None = None
         self.idle_timer = 0
         self.restart_timer = 0
         self.tray = TrayItem(self.tray_clicked)
@@ -227,7 +235,7 @@ class Captures:
         s = self.settings
         return (f"replay {bc.replay_mode(s)} {s['seconds']}s, battery {s['battery']}, audio {s['audio']}, "
                 f"mic {s['mic']}, {s['fps']} fps, quality {s['quality']}, cursor {s['cursor']}, codec {s['codec']}, "
-                f"folder {bc.captures_folder(s)}")
+                f"storage {s['storage']}, folder {bc.captures_folder(s)}")
 
     def get_info(self) -> bc.Info:
         if self.info is None or not self.info.ok:
@@ -317,7 +325,15 @@ class Captures:
             say(f"cannot start {argv[0]}: {e.message}", warning=True)
             return "failed"
         self.child = Child(proc, mode, args, output, probe)
-        extra = f", buffer about {bc.estimate_mb(self.settings)} MB in RAM" if mode == "replay" else ""
+        self.take_sleep_lock()
+        extra = ""
+        if mode == "replay":
+            where = args[args.index("-replay-storage") + 1]
+            size = bc.estimate_mb(self.settings, info)
+            extra = f", buffer about {size} MB {'in RAM' if where == 'ram' else 'on disk'}"
+            if where != self.settings["storage"]:
+                say(f"a replay buffer of about {size} MB is more than {bc.RAM_SHARE:.0%} of the memory "
+                    f"({bc.mem_total_mb()} MB): kept on disk instead", warning=True)
         say(f"start {mode}{' (permission only)' if probe else ''} pid {self.child.pid}{extra}: {' '.join(argv)}")
         self.read_lines(self.child, Gio.DataInputStream.new(proc.get_stdout_pipe()))
         proc.wait_async(None, self.child_exited, self.child)
@@ -357,12 +373,13 @@ class Captures:
         elif line == "Started recording":
             child.recording = True
         elif line == "Stopped recording":
-            child.recording = False
+            self.recording_ended(child, None)
 
     def confirm_started(self, child: Child) -> bool:
         if child is not self.child or child.stopping or child.started:
             return False
         child.started = True
+        child.started_at = time.monotonic()
         self.error = ""
         say(f"{child.mode} running (pid {child.pid})")
         if child.mode == "record":
@@ -413,6 +430,8 @@ class Captures:
         if child is not self.child:
             return
         self.child = None
+        if child.since:   # a recording ran until now (a plain one, or one inside the replay session)
+            self.recording_ended(child, str(child.output) if child.mode == "record" else None)
         record_next, self.record_after_exit = self.record_after_exit, False
         if not child.started:
             result = "denied" if code == CANCELLED else "failed"
@@ -426,6 +445,10 @@ class Captures:
                 self.notify_problem("failed")
             self.resolve(result, child.mode)
         elif not child.stopping and code != 0:
+            ran = time.monotonic() - child.started_at
+            if self.crashes and ran >= STABLE_SECONDS:
+                say(f"the recorder ran {ran:.0f} s before this; earlier crashes no longer count")
+                self.crashes = 0
             self.crashes += 1
             if self.crashes >= MAX_CRASHES:
                 self.error = "crashed"
@@ -443,7 +466,15 @@ class Captures:
             self.evaluate(force=True)
         else:
             self.evaluate()
+        if self.child is None:
+            self.drop_sleep_lock()
         self.publish()
+
+    def recording_ended(self, child: Child, path: str | None) -> None:
+        """Remember a recording that just ended, for the length in 'Recording saved'."""
+        if child.since:
+            self.last_record = (path, child.since, time.time())
+        child.recording, child.since = False, 0.0
 
     def restart_later(self) -> bool:
         self.restart_timer = 0
@@ -502,7 +533,6 @@ class Captures:
             pass
         self.system.signal_subscribe("org.freedesktop.login1", "org.freedesktop.login1.Manager", "PrepareForSleep",
                                      "/org/freedesktop/login1", None, Gio.DBusSignalFlags.NONE, self.prepare_for_sleep)
-        self.take_sleep_lock()
 
     def upower_changed(self, _conn, _sender, _path, _iface, _signal, params) -> None:
         _iface_name, changed, _gone = params.unpack()
@@ -513,19 +543,34 @@ class Captures:
             self.publish()
 
     def take_sleep_lock(self) -> None:
-        if self.system is None or self.sleep_fd >= 0:
+        """A logind 'delay' lock, only while a recorder runs: before sleep it is stopped (and a recording saved).
+        Asked without waiting, so starting a recorder never blocks on logind."""
+        if self.system is None or self.sleep_fd >= 0 or self.sleep_asking or self.sleeping:
             return
-        try:
-            r, fds = self.system.call_with_unix_fd_list_sync(
-                "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "Inhibit",
-                GLib.Variant("(ssss)", ("sleep", "Captures", "Stop instant replay before sleep", "delay")),
-                GLib.VariantType("(h)"), Gio.DBusCallFlags.NONE, 3000, None, None)
-            self.sleep_fd = fds.get(r.unpack()[0])
-        except GLib.Error:
-            self.sleep_fd = -1
+        self.sleep_asking = True
+
+        def done(conn, res, _data=None) -> None:
+            self.sleep_asking = False
+            try:
+                r, fds = conn.call_with_unix_fd_list_finish(res)
+                fd = fds.get(r.unpack()[0])
+            except GLib.Error as e:
+                say(f"no sleep lock: {e.message}", warning=True)
+                return
+            if self.child is None or self.sleeping or self.sleep_fd >= 0:
+                os.close(fd)        # the recorder is already gone again
+                return
+            self.sleep_fd = fd
+
+        self.system.call_with_unix_fd_list(
+            "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "Inhibit",
+            GLib.Variant("(ssss)", ("sleep", "Captures", "Stop instant replay before sleep", "delay")),
+            GLib.VariantType("(h)"), Gio.DBusCallFlags.NONE, 3000, None, None, done, None)
 
     def drop_sleep_lock(self) -> bool:
-        self.drop_timer = 0
+        if self.drop_timer:
+            GLib.source_remove(self.drop_timer)
+            self.drop_timer = 0
         if self.sleep_fd >= 0:
             os.close(self.sleep_fd)
             self.sleep_fd = -1
@@ -535,19 +580,24 @@ class Captures:
         going = bool(params.unpack()[0])
         self.sleeping = going
         if going:
-            say("going to sleep: stopping the recorder")
-            if self.child is not None:
-                self.stop_child()
-            if not self.drop_timer:
-                self.drop_timer = GLib.timeout_add(1500, self.drop_sleep_lock)
+            if self.child is None:
+                self.drop_sleep_lock()
+            else:
+                say("going to sleep: stopping the recorder")
+                self.stop_child()       # child_exited lets go of the lock; this timer is the latest moment
+                if not self.drop_timer:
+                    self.drop_timer = GLib.timeout_add(SLEEP_CAP_MS, self.sleep_cap)
         else:
             say("awake again")
-            if self.drop_timer:          # woke before the lock was let go: let it go now, then take a new one
-                GLib.source_remove(self.drop_timer)
-            self.drop_sleep_lock()
-            self.take_sleep_lock()
-            self.evaluate()
+            self.drop_sleep_lock()      # woke before the lock was let go: let it go now
+            self.evaluate()             # a recorder that starts takes a new one
         self.publish()
+
+    def sleep_cap(self) -> bool:
+        self.drop_timer = 0
+        if self.sleep_fd >= 0:
+            say("the recorder did not stop in time; sleeping anyway", warning=True)
+        return self.drop_sleep_lock()
 
     # ------------------------------------------------------------------------------------ notifications ---
 
@@ -719,9 +769,10 @@ class Captures:
         child = self.child
         if child is not None and child.mode == "replay" and child.started and not child.stopping:
             child.signal(signal.SIGRTMIN)
-            child.recording = not child.recording
-            child.last_since = child.since if not child.recording else 0.0
-            child.since = time.time() if child.recording else 0.0
+            if child.recording:
+                self.recording_ended(child, None)
+            else:
+                child.recording, child.since = True, time.time()
             say("recording " + ("started" if child.recording else "stopped") + " inside the replay session")
             return "started" if child.recording else "stopped"
         if child is not None and child.mode == "record":
@@ -758,10 +809,10 @@ class Captures:
             body = t("Laatste {d}", "Last {d}").format(d=bc.length_text(self.settings["seconds"]))
         else:
             title = t("Opname bewaard", "Recording saved")
-            since = (self.child.since or self.child.last_since) if self.child is not None else 0.0
-            body = bc.duration_text(time.time() - since) if since else file.name
-            if self.child is not None and self.child.mode == "replay":
-                self.child.recording, self.child.since, self.child.last_since = False, 0.0, 0.0
+            body = file.name
+            last, self.last_record = self.last_record, None
+            if last is not None and (last[0] is None or Path(last[0]).resolve() == file.resolve()):
+                body = bc.duration_text(last[2] - last[1])
         say(f"saved {kind}: {path} ({size} bytes)")
         self.conn.emit_signal(None, bc.OBJECT_PATH, bc.INTERFACE, "Saved", GLib.Variant("(ss)", (path, kind)))
         self.notify(title, body, ["default", t("Openen", "Open"), "open", t("Openen", "Open"),
@@ -783,8 +834,7 @@ class Captures:
         say("tray icon clicked: stopping the recording")
         if self.child is not None and self.child.mode == "replay" and self.child.recording:
             self.child.signal(signal.SIGRTMIN)
-            self.child.last_since = self.child.since
-            self.child.recording, self.child.since = False, 0.0
+            self.recording_ended(self.child, None)
         elif self.child is not None and self.child.mode == "record":
             self.stop_child()
         self.publish()
