@@ -1,0 +1,295 @@
+[
+  {
+    "url": "",
+    "name": "Halo: The Master Chief Collection",
+    "logo": "",
+    "native": false,
+    "status": "Supported",
+    "reference": "",
+    "anticheats": [
+      "Easy Anti-Cheat"
+    ],
+    "notes": [
+      [
+        "All-modes enabled with minor caveats",
+        "https://www.gamingonlinux.com/2023/04/halo-the-master-chief-collection-gets-steam-deck-support/"
+      ],
+      [
+        "Singleplayer, co-op, and custom matches work",
+        "https://www.protondb.com/app/976730#s1M6yjsTt"
+      ]
+    ],
+    "updates": [
+      {
+        "name": "Tried to enable EAC",
+        "date": "Apr 12, 2022, 8:10 AM GMT+2",
+        "reference": "https://www.xda-developers.com/halo-mcc-broken-steam-deck/"
+      },
+      {
+        "name": "Updated Linux EAC Files",
+        "date": "Aug 31, 2022, 17:00:12 UTC",
+        "reference": "https://steamdb.info/patchnotes/9367265/"
+      },
+      {
+        "name": "Still actively working on it",
+        "date": "Dec 15, 2022, 4:15 PM GMT+1",
+        "reference": "https://www.theverge.com/23499215/valve-steam-deck-interview-late-2022"
+      },
+      {
+        "name": "Steam Deck Support",
+        "date": "Apr 6, 2023, 8:00 PM UTC",
+        "reference": "https://support.halowaypoint.com/hc/en-us/articles/14589112499348"
+      }
+    ],
+    "storeIds": {
+      "steam": "976730"
+    },
+    "slug": "halo-the-master-chief-collection",
+    "dateChanged": "2024-01-19T04:40:56.000Z"
+  },
+  {
+    "url": "https://www.bandainamcoent.com/games/elden-ring",
+    "name": "Elden Ring",
+    "logo": "",
+    "native": false,
+    "status": "Supported",
+    "reference": "https://www.forbes.com/sites/jasonevangelho/2022/02/27/yes-elden-ring-is-perfectly-playable-on-linux-including-online-features/?sh=43f5085d1aaf",
+    "anticheats": [
+      "Easy Anti-Cheat"
+    ],
+    "notes": [
+      [
+        "Game may not work out of the box unless you have purchased the DLC, Shadow of the Erdtree.",
+        null
+      ]
+    ],
+    "updates": [],
+    "storeIds": {
+      "steam": "1245620"
+    },
+    "slug": "elden-ring",
+    "dateChanged": "2024-09-08T21:25:56.890Z"
+  },
+  {
+    "url": "",
+    "slug": "elden-ring-nightreign",
+    "name": "Elden Ring: Nightreign",
+    "logo": "",
+    "native": false,
+    "status": "Running",
+    "reference": "",
+    "anticheats": [
+      "Easy Anti-Cheat"
+    ],
+    "updates": [],
+    "notes": [],
+    "storeIds": {
+      "steam": "2622380"
+    },
+    "dateChanged": "2025-05-30T17:20:59.0000000-04:00"
+  },
+  {
+    "url": "https://www.ea.com/games/apex-legends",
+    "name": "Apex Legends",
+    "logo": "",
+    "native": false,
+    "status": "Denied",
+    "reference": "",
+    "anticheats": [
+      "Easy Anti-Cheat",
+      "Hyperion"
+    ],
+    "notes": [],
+    "updates": [
+      {
+        "name": "Enabled Linux support shortly after SteamDeck launch",
+        "date": "2022-03-01T18:00:27+00:00",
+        "reference": "https://steamdb.info/patchnotes/8270674/"
+      }
+    ],
+    "storeIds": {
+      "steam": "1172470"
+    },
+    "slug": "apex-legends",
+    "dateChanged": "2024-10-31T18:29:00.000Z"
+  },
+  {
+    "url": "https://playvalorant.com",
+    "name": "Valorant",
+    "logo": "",
+    "native": false,
+    "status": "Denied",
+    "reference": "https://playvalorant.com/en-gb/specs/",
+    "anticheats": [
+      "Vanguard"
+    ],
+    "notes": [],
+    "updates": [
+      {
+        "name": "Vanguard developer claims Linux has \"too much attack surface\".",
+        "date": "Fri, 26 Jan 2024 01:27:06 GMT",
+        "reference": "https://github.com/AreWeAntiCheatYet/AreWeAntiCheatYet/assets/33342705/266b364f-8964-4ae2-9cc4-58e2fd5f9947"
+      }
+    ],
+    "storeIds": {
+      "epic": {
+        "namespace": "cbd5b3d310a54b12bf3fe8c41994174f",
+        "slug": "valorant"
+      }
+    },
+    "slug": "valorant",
+    "dateChanged": "2024-09-02T22:22:14.140Z"
+  },
+  {
+    "url": "https://www.fortnite.com/",
+    "name": "Fortnite",
+    "logo": "",
+    "native": false,
+    "status": "Running",
+    "reference": "",
+    "anticheats": [
+      "Easy Anti-Cheat"
+    ],
+    "notes": [
+      [
+        "Requires Secure & Measured Boot, Linux 7.3+, TPM 2.0, IOMMU, Kernel Lockdown Integrity Mode, AVX512F capable CPU. Dedicated Steam Deck & Steam Frame (no-PC mode) unsupported.",
+        "https://onlineservices.epicgames.com/news/eac-linux-v2-brings-fortnite-to-linux-in-beta"
+      ]
+    ],
+    "updates": [
+      {
+        "name": "Not confident in anti-cheat",
+        "date": "Feb 07, 2022, 6:59 AM GMT+2",
+        "reference": "https://twitter.com/TimSweeneyEpic/status/1490565925648715781"
+      }
+    ],
+    "storeIds": {
+      "epic": {
+        "namespace": "fn",
+        "slug": "fortnite"
+      }
+    },
+    "slug": "fortnite",
+    "dateChanged": "2026-12-03T02:13:03.0000000-05:00"
+  },
+  {
+    "url": "https://www.escapefromtarkov.com/",
+    "name": "Escape from Tarkov",
+    "logo": "",
+    "native": false,
+    "status": "Planned",
+    "reference": "https://github.com/Starz0r/AreWeAntiCheatYet/issues/430",
+    "anticheats": [
+      "BattlEye"
+    ],
+    "notes": [
+      [
+        "Logging in to the game works with BattlEye runtime, including trading, hideout management and offline raids",
+        ""
+      ]
+    ],
+    "updates": [
+      {
+        "name": "Emailed BattlEye",
+        "date": "Apr 27, 2022, 6:10 PM GMT+2",
+        "reference": "https://discord.com/channels/891628783176650773/891637148007141387/958009681119428648"
+      }
+    ],
+    "storeIds": {},
+    "slug": "escape-from-tarkov",
+    "dateChanged": "2024-01-19T04:40:56.000Z"
+  },
+  {
+    "url": "https://dueprocess.info/",
+    "name": "Due Process",
+    "logo": "",
+    "native": false,
+    "status": "Planned",
+    "reference": "",
+    "anticheats": [
+      "Easy Anti-Cheat"
+    ],
+    "notes": [],
+    "updates": [
+      {
+        "name": "We're on it.",
+        "date": "Thu, Sep 23, 2021, 09:43:05 PM (Central European Summer Time)",
+        "reference": "https://www.reddit.com/r/dueprocess/comments/pu252w/bring_steam_decklinux_support_to_due_process/he04229/?context=1"
+      }
+    ],
+    "storeIds": {
+      "steam": "753650"
+    },
+    "slug": "due-process",
+    "dateChanged": "2024-01-19T04:40:56.000Z"
+  },
+  {
+    "url": "https://rust.facepunch.com/",
+    "name": "Rust",
+    "logo": "",
+    "native": false,
+    "status": "Denied",
+    "reference": "https://www.gamingonlinux.com/2022/10/facepunch-put-out-a-fresh-statement-on-rust-for-steam-deck-linux/",
+    "anticheats": [
+      "Easy Anti-Cheat",
+      "VAC"
+    ],
+    "notes": [],
+    "updates": [
+      {
+        "name": "Working with EAC",
+        "date": "Tue Jul 27 2021 06:07:00 GMT+0000",
+        "reference": "https://www.gamingonlinux.com/2021/07/garry-newman-of-facepunch-mentions-working-with-eac-for-rust-on-linux-with-proton/"
+      }
+    ],
+    "storeIds": {
+      "steam": "252490"
+    },
+    "slug": "rust",
+    "dateChanged": "2024-08-11T23:02:07.337Z"
+  },
+  {
+    "url": "",
+    "name": "Chivalry 2",
+    "logo": "",
+    "native": false,
+    "status": "Running",
+    "reference": "",
+    "anticheats": [
+      "Easy Anti-Cheat"
+    ],
+    "notes": [
+      [
+        "May require specific launch options",
+        "https://www.protondb.com/app/1824220#qzhEiGmSOK"
+      ]
+    ],
+    "updates": [],
+    "storeIds": {
+      "epic": {
+        "namespace": "bd46d4ce259349e5bd8b3ded20274737",
+        "slug": "chivalry-2"
+      }
+    },
+    "slug": "chivalry-2",
+    "dateChanged": "2024-01-19T04:40:56.000Z"
+  },
+  {
+    "url": "",
+    "slug": "half-life",
+    "name": "Half-Life",
+    "logo": "",
+    "native": true,
+    "status": "Supported",
+    "reference": "",
+    "anticheats": [
+      "VAC"
+    ],
+    "updates": [],
+    "notes": [],
+    "storeIds": {
+      "steam": "70"
+    },
+    "dateChanged": "2024-07-15T21:26:03.841Z"
+  }
+]
