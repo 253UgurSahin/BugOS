@@ -213,6 +213,17 @@ Rectangle {
         "Performance": "Per\u00ADfor\u00ADmance", "Airplane": "Air\u00ADplane", "Keyboard": "Key\u00ADboard",
         "Balanced": "Bal\u00ADanced", "Microfoon": "Mi\u00ADcro\u00ADfoon" })
     function breakable(text) { return String(text).split(" ").map(w => breakPoints[w] || w).join(" ") }
+    // The widest piece a name can not break inside (between spaces and soft hyphens, with its hyphen): a font
+    // that is wider than BugOS's own (Large text, another fallback font) makes the name a little smaller to fit.
+    function widestPiece(text) {
+        let best = ""
+        for (const word of String(text).split(" ")) {
+            const parts = word.split("\u00AD")
+            parts.forEach((p, i) => { const piece = i < parts.length - 1 ? p + "-" : p
+                                      if (piece.length > best.length) best = piece })
+        }
+        return best
+    }
 
     // ------------------------------------------------------------------ the lists inside the menu
     // What you just picked in a list, until the status says the same ({row id: chosen}; for Accessibility and VPN
@@ -1514,8 +1525,11 @@ Rectangle {
             wrapMode: Text.WrapAtWordBoundaryOrAnywhere
             maximumLineCount: 2
             elide: Text.ElideRight
-            font.pixelSize: Math.round(12 * snel.schaal)
+            font.pixelSize: Math.max(Math.round(10 * snel.schaal), Math.min(Math.round(12 * snel.schaal),
+                Math.floor(Math.round(12 * snel.schaal) * width / Math.max(1, piece.advanceWidth + 2))))
             color: snel.tekst
+            TextMetrics { id: piece; font.family: naamTekst.font.family; font.pixelSize: Math.round(12 * snel.schaal)
+                          text: snel.widestPiece(naamTekst.text) }
         }
         Label {
             objectName: vak.groot ? "" : "waarom-" + vak.wat
