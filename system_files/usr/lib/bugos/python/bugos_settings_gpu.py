@@ -275,6 +275,12 @@ class GraphicsCardPage(Blad):
                    "ventilator ventilatorcurve fan curve fan speed power limit vermogen tdp afterburner adrenalin "
                    "tuning afstellen clock kloksnelheid voltage spanning overclock fsr fsr4 fidelityfx upscaling "
                    "opschalen dlss super resolution")
+    # Extra words for single settings in Settings search (tools/build-settings-index.py), by anchor.
+    setting_keywords = {"zero-rpm": "fan stop semi-passive ventilator stil",
+                        "power-limit": "tdp power target vermogensdoel",
+                        "fan": "fan curve fan speed ventilatorcurve ventilatorsnelheid",
+                        "gpu-clock-offset": "overclock underclock overklokken onderklokken",
+                        "voltage-offset": "undervolt onderspanning"}
 
     HELPER = ["pkexec", gpu.HELPER]   # tests run the helper itself here
 

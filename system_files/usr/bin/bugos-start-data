@@ -5,6 +5,7 @@ Het startmenu op de taakbalk (QML) roept dit aan en krijgt JSON terug.
 
   bugos-start-data                 -> apps (ook de pagina's van Instellingen), favorieten, recente bestanden, gebruiker
   bugos-start-data --start <pad>   -> start een app (.desktop-bestand) of 'instelling:<pagina>'
+                                   (or 'instelling:<page>#<anchor>': Settings on that one setting)
   bugos-start-data --open <pad>    -> open een bestand
   bugos-start-data --aan-uit <x>   -> uitloggen | herstarten | uitzetten | slot
   bugos-start-data --snel          -> status voor het snelmenu
@@ -456,6 +457,47 @@ def instellingen_apps() -> list[dict]:
     return uit
 
 
+def settings_index_path() -> Path:
+    """The index of every single setting (tools/build-settings-index.py): next to this script in the repository,
+    /usr/share/bugos when installed."""
+    eigen = Path(__file__).resolve().parent.parent / "share" / "bugos" / "settings-index.json"
+    return eigen if eigen.exists() else Path("/usr/share/bugos/settings-index.json")
+
+
+def instellingen_los() -> list[dict]:
+    """Every single setting of BugOS Settings as a search result (like Windows: 'Zero RPM' in Start opens Settings
+    on that setting): 'instelling:<page>#<anchor>' opens bugos-settings <page> --setting <anchor>. Only for search,
+    after the pages (a page wins from its settings when they score the same). The search words are the title in
+    both languages and the setting's extra keywords; the line under it says where it is."""
+    try:
+        data = json.loads(settings_index_path().read_text(encoding="utf-8"))
+        pages, entries = data.get("pages") or {}, data.get("settings") or []
+    except (OSError, ValueError, AttributeError):
+        return []
+    iconen = {pagina: icoon for pagina, _nl, _en, icoon, _zoek in INSTELLINGEN}
+    uit = []
+    for e in entries:
+        try:
+            pagina, anker, titel = e["page"], e["anchor"], e["title"]
+            nl, en = titel.get("nl") or titel["en"], titel["en"]
+        except (KeyError, TypeError, AttributeError):
+            continue
+        pt = (pages.get(pagina) or {}).get("title") or {}
+        waar = t(pt.get("nl", ""), pt.get("en", ""))
+        naam = t(nl, en)
+        uit.append({
+            "id": f"instelling-{pagina}-{anker}",
+            "pad": f"instelling:{pagina}#{anker}",
+            "naam": naam,
+            "uitleg": f"{t('Instellingen', 'Settings')} > {waar}" if waar else t("Instellingen", "Settings"),
+            "icoon": iconen.get(pagina, "bugos-settings"),
+            "groep": t("Instellingen", "Settings"),
+            "zoek": zoeksleutel(f"{naam} {nl} {en} {e.get('keywords', '')}"),
+            "soort": "instelling",
+        })
+    return uit
+
+
 def favorieten_bestand() -> Path:
     """Waar je eigen lijst van vastgezette apps staat. Bestaat hij niet, dan geldt de standaardlijst."""
     return HOME / ".config/bugos/favorieten.json"
@@ -745,7 +787,7 @@ def gegevens() -> dict:
         a["vastgezet"] = a["id"] in vast
         a["op_taakbalk"] = bool(taakbalk) and any(n in taakbalk for n in zelfde_namen(a["id"]))
     return {
-        "apps": apps + instellingen_apps(),
+        "apps": apps + instellingen_apps() + instellingen_los(),
         "favorieten": favs,
         "recent": recente_bestanden(),
         # "Remember the files you opened" (Settings > Privacy): off, and bugos-shell keeps no list of the apps you
@@ -1721,8 +1763,11 @@ def set_accessibility(value: str) -> None:
 
 def start(pad: str) -> None:
     if pad.startswith("instelling:"):
-        pagina = pad.split(":", 1)[1]
-        los_starten("bugos-settings", pagina) if pagina else los_starten("bugos-settings")
+        pagina, _, anker = pad.split(":", 1)[1].partition("#")
+        if pagina and anker:
+            los_starten("bugos-settings", pagina, "--setting", anker)
+        else:
+            los_starten("bugos-settings", pagina) if pagina else los_starten("bugos-settings")
     elif shutil.which("kioclient"):
         los_starten("kioclient", "exec", pad)
     else:

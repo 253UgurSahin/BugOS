@@ -24,7 +24,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from bugos_base import start, t
+from bugos_base import start, t, zoeksleutel
 
 # The real KDE app, after build_files/style.sh has put the BugOS wrapper in its place (/usr/bin/systemsettings).
 KDE_SYSTEMSETTINGS = os.environ.get("BUGOS_KDE_SYSTEMSETTINGS", "/usr/libexec/kde-systemsettings")
@@ -50,6 +50,8 @@ class KdeModule:
     category: str = ""   # KDE's X-KDE-System-Settings-Parent-Category
     group: str = ""      # a key of GROUPS, see group_of()
     page: str = ""       # the BugOS Settings page that does the same, or ''
+    names: str = ""      # the name in English, Dutch and the language of the computer, one per line (search)
+    search: str = ""     # names, descriptions and keywords in those languages, as zoeksleutel() text (Settings search)
 
 
 # ---------------------------------------------------------------- groups ---
@@ -207,6 +209,24 @@ def _localized(data: dict, key: str, lang: str) -> str:
     return str(data.get(key) or "")
 
 
+def _in_languages(data: dict, key: str, lang: str, sep: str = " ") -> list[str]:
+    """data[key], data[key[nl]] and data[key[<lang>]], without doubles: what Settings search matches in. Only these
+    languages, not the forty others KDE ships (a Dutch user typing a short word should not hit a Turkish keyword)."""
+    short = lang.split("_")[0]
+    found = [str(data.get(k) or "") for k in (key, f"{key}[nl]", f"{key}[en]", f"{key}[{lang}]", f"{key}[{short}]")]
+    return [v.replace(sep, " ") if sep != " " else v for v in dict.fromkeys(found) if v]
+
+
+def search_fields(data: dict, names_from: dict, lang: str, keyword_keys: tuple[str, ...],
+                  description_key: str, sep: str = ",") -> tuple[str, str]:
+    """(names, search) of a module for Settings search; see KdeModule."""
+    names = _in_languages(names_from, "Name", lang)
+    words = names + _in_languages(names_from, description_key, lang)
+    for k in keyword_keys:
+        words += _in_languages(data, k, lang, sep)
+    return "\n".join(names), zoeksleutel(" ".join(words).replace(";", " ").replace(",", " "))
+
+
 def module_from_metadata(module_id: str, meta: dict, lang: str, platform: str = "") -> KdeModule | None:
     """A module from the JSON metadata of a KCM plugin (the 'MetaData' object). None when it should not be listed."""
     plugin = meta.get("KPlugin") or {}
@@ -218,8 +238,10 @@ def module_from_metadata(module_id: str, meta: dict, lang: str, platform: str = 
         return None   # for example an X11-only module on Wayland: it would not work here
     keywords = " ".join(str(v) for k, v in meta.items() if k.startswith("X-KDE-Keywords"))
     category = str(meta.get("X-KDE-System-Settings-Parent-Category") or "")
+    names, search = search_fields(meta, plugin, lang, ("X-KDE-Keywords",), "Description")
     return KdeModule(module_id, name, _localized(plugin, "Description", lang), str(plugin.get("Icon") or ""),
-                     keywords, category, group_of(module_id, category), page_for(module_id))
+                     keywords, category, group_of(module_id, category), page_for(module_id), names,
+                     zoeksleutel(f"{search} {module_id}"))
 
 
 def read_desktop_file(path: str | Path) -> dict:
@@ -246,8 +268,10 @@ def module_from_desktop(module_id: str, keys: dict, lang: str) -> KdeModule | No
         return None
     keywords = " ".join(v for k, v in keys.items() if k.startswith(("Keywords", "X-KDE-Keywords")))
     category = keys.get("X-KDE-System-Settings-Parent-Category", "")
+    names, search = search_fields(keys, keys, lang, ("Keywords", "X-KDE-Keywords"), "Comment", ";")
     return KdeModule(module_id, name, _localized(keys, "Comment", lang), keys.get("Icon", ""), keywords.replace(";", " "),
-                     category, group_of(module_id, category), page_for(module_id))
+                     category, group_of(module_id, category), page_for(module_id), names,
+                     zoeksleutel(f"{search} {module_id}"))
 
 
 def plugin_dirs() -> list[str]:
@@ -296,13 +320,27 @@ def installed_modules(lang: str, platform: str = "", dirs: list[str] | None = No
     return sort_modules(found.values())
 
 
+# KDE's own keywords of a few sample modules (English, then Dutch), as their metadata has them.
+SAMPLE_KEYWORDS = {
+    "kcm_spellchecking": ("spell,spellings,grammar check,spell check,autocorrect,dictionary,sonnet",
+                          "spelling,grammatica controle,spellingcontrole,automatisch corrigeren,woordenboek"),
+    "kcm_kscreen": ("display,monitor,screen,scale,resolution,refresh rate,hdr,vrr",
+                    "scherm,monitor,schaal,resolutie,vernieuwingssnelheid,hdr"),
+    "kcm_fonts": ("fonts,font size,anti-aliasing,hinting", "lettertypen,lettergrootte,anti-aliasing"),
+}
+
+
 def sample_modules(lang: str) -> list[KdeModule]:
     """The made-up modules of SAMPLE (preview and tests)."""
     out = []
     for module_id, en, nl, comment_en, comment_nl, icon, category in SAMPLE:
         dutch = lang.startswith("nl")
-        out.append(KdeModule(module_id, nl if dutch else en, comment_nl if dutch else comment_en, icon, "", category,
-                             group_of(module_id, category), page_for(module_id)))
+        kw_en, kw_nl = SAMPLE_KEYWORDS.get(module_id, ("", ""))
+        out.append(KdeModule(module_id, nl if dutch else en, comment_nl if dutch else comment_en, icon,
+                             f"{kw_en},{kw_nl}".strip(","), category, group_of(module_id, category),
+                             page_for(module_id), f"{en}\n{nl}" if en != nl else en,
+                             zoeksleutel(f"{en} {nl} {comment_en} {comment_nl} {kw_en} {kw_nl} {module_id}"
+                                         .replace(",", " "))))
     return sort_modules(out)
 
 

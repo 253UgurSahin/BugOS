@@ -194,6 +194,8 @@ class PrivacyPagina(Blad):
                    "privacy security history recent files remember clear forget clipboard copy paste firewall ports "
                    "telemetry diagnostics diagnostic data encryption device encryption bitlocker luks secure boot "
                    "connectivity connectivity check captive portal signed updates connections")
+    # Extra words for single settings in Settings search (tools/build-settings-index.py), by anchor.
+    setting_keywords = {"connectivity-checks": "captive portal network check netwerkcontrole"}
     kde = "kcm_activities"
 
     def bouw(self) -> None:

@@ -7,7 +7,7 @@ tijd en taal, inloggen, geïnstalleerde apps, standaardprogramma's, updates) reg
 netwerk om te verbinden, op een luidspreker om die te gebruiken. Wie meer wil, vindt per
 onderdeel 'Meer instellingen (voor gevorderden)'.
 
-Gebruik:  bugos-settings [pagina]
+Gebruik:  bugos-settings [pagina] [--setting <anchor>]   (anchor: a setting of settings-index.json, e.g. zero-rpm)
           pagina = start | wifi | bluetooth | printers | geluid | scherm | energie | uiterlijk | taakbalk | meldingen
                    | muis | zien | tijd | inloggen | privacy | privacydetails | mijnapps | programmas | spelen
                    | captures | graphics-card | updates | over | troubleshoot
@@ -34,11 +34,14 @@ sys.path.insert(0, "/usr/lib/bugos/python")
 
 import bugos_config as bi  # noqa: E402
 from bugos_ui import (  # noqa: E402
-    CONFIG, K, Groep, Knop, Rij, Venster, bestaat, label, leeg_groep,
+    CONFIG, TAAL, K, Groep, Knop, Rij, Venster, bestaat, label, leeg_groep,
     lijn_icoon, maak_app, px, sectie, start, t, uitvoeren, zet_label_icoon, zoeksleutel,
 )
 from bugos_settings_account import InloggenPagina, TijdPagina, _foto_icoon  # noqa: E402
-from bugos_kde_modules import module_argument, open_module, page_for  # noqa: E402
+from bugos_kde_modules import (  # noqa: E402
+    group_icon, installed_modules, module_argument, open_module, page_for, sample_modules,
+)
+import bugos_settings_search as search  # noqa: E402
 from bugos_settings_advanced import AdvancedPage  # noqa: E402
 from bugos_settings_captures import CapturesPage  # noqa: E402
 from bugos_settings_firewall import FirewallPage  # noqa: E402
@@ -60,7 +63,9 @@ from bugos_settings_taakbalk import TaakbalkPagina  # noqa: E402
 from bugos_settings_troubleshoot import TroubleshootPage  # noqa: E402
 from bugos_settings_zien import MuisPagina, ZienPagina  # noqa: E402
 from PySide6.QtCore import QEvent, QRectF, Qt, Signal  # noqa: E402
-from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QLinearGradient, QPainter, QPixmap, QShortcut  # noqa: E402
+from PySide6.QtGui import (  # noqa: E402
+    QColor, QFont, QGuiApplication, QIcon, QKeySequence, QLinearGradient, QPainter, QPixmap, QShortcut,
+)
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication, QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
 )
@@ -378,19 +383,20 @@ class StartPagina(Blad):
             self._ik_stijl()
 
     def zoek(self, tekst: str) -> None:
+        """Search (the field in the title bar): pages, single settings on them and the KDE modules of Advanced, the
+        best first (bugos_settings_search). Clicking a setting opens its page on that setting."""
         woorden = zoeksleutel(tekst).split()   # (U268)
         leeg_groep(self.zoek_kaart)
-        gevonden = 0
+        self.resultaten: list[tuple[Rij, object]] = []
         if woorden:
-            for klasse in PAGINAS[1:]:
-                bron = zoeksleutel(f"{klasse.titel_nl} {klasse.titel_en} {klasse.uitleg_nl} {klasse.uitleg_en} "
-                                   f"{klasse.zoekwoorden}")
-                if all(w in bron for w in woorden):
-                    rij = Rij(klasse.icoon, klasse.naam(), t(klasse.uitleg_nl, klasse.uitleg_en), klikbaar=True)
-                    rij.geklikt.connect(lambda s=klasse.sleutel: self.venster.ga_naar(s))
-                    self.zoek_kaart.voeg(rij)
-                    gevonden += 1
-            if not gevonden:
+            self.venster.load_kde_modules()
+            for c in search.rank(tekst, self.venster.search_candidates()):
+                rij = Rij(self.result_icon(c), c.title, c.location, klikbaar=True)
+                rij.setProperty("search_result", c.kind)
+                rij.geklikt.connect(lambda c=c: self.venster.open_result(c))
+                self.zoek_kaart.voeg(rij)
+                self.resultaten.append((rij, c))
+            if not self.resultaten:
                 self.zoek_kaart.voeg(Rij("kruis", t("Niks gevonden", "Nothing found"),
                                          t("Probeer een ander woord.", "Try another word.")))
         for w in self.gewoon:
@@ -398,6 +404,13 @@ class StartPagina(Blad):
         self.zoek_kop.setVisible(bool(woorden))
         self.zoek_kaart.setVisible(bool(woorden))
 
+    @staticmethod
+    def result_icon(c):
+        """A page or setting: the page's line icon. A KDE module: its own theme icon, else the icon of its group."""
+        if c.kind != "module":
+            return c.icon
+        ic = QIcon.fromTheme(c.icon) if c.icon else QIcon()
+        return ic if not ic.isNull() else group_icon(c.group)
 
 PAGINAS: list[type[Blad]] = [StartPagina, WifiPagina, BluetoothPagina, PrintersPagina, GeluidPagina, SchermPagina,
                              EnergiePagina, UiterlijkPagina, TaakbalkPagina, MeldingenPagina, MuisPagina,
@@ -499,6 +512,10 @@ class Instellingen(Venster):
         # Ten sections and up to five sub-pages: with big text on a small screen that may not fit; then it scrolls.
         self.nav.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.zoekveld.textChanged.connect(self.zoeken)
+        self.zoekveld.returnPressed.connect(self.open_first_result)
+        self._kde_modules: list | None = None   # the KDE modules for search, read once (load_kde_modules)
+        self._candidates: list | None = None
+        self._jump: search.Jump | None = None
         self.pagina_gekozen.connect(lambda _s: self._bezocht())
         # Klik je op het onderdeel dat al open is, dan kijkt de pagina opnieuw (B-07).
         self.nav.opnieuw_gekozen.connect(lambda _rij: self.ga_naar(self.huidige()))
@@ -569,6 +586,8 @@ class Instellingen(Venster):
         """Instellingen was al open en wordt opnieuw gestart (bijv. vanuit het snelmenu): naar die pagina (U208)."""
         if any(a in self.paginas or a in OUDE_NAMEN or a in GROEP_SLEUTELS for a in args):
             self.ga_naar(begin_pagina(args))
+            if setting_argument(args):
+                self.ga_naar_instelling(begin_pagina(args), setting_argument(args))
         if getattr(self, "sluit_na_update", False):
             # Je opent Instellingen weer: het gaat na de update niet meer vanzelf dicht (U221).
             self.paginas["updates"].melding.toon(t("De update is nog bezig.", "The update is still busy."), seconden=0)
@@ -611,12 +630,98 @@ class Instellingen(Venster):
             self.ga_naar("start")
         self.paginas["start"].zoek(tekst)
 
+    # ---------------------------------------------------------------------------------------------- search ---
+
+    def page_trail(self, sleutel: str) -> str:
+        """'Apps and gaming > Graphics card'; a page that is a section on its own: just its name ('Power')."""
+        g = GROEP_VAN.get(sleutel)
+        naam = self.paginas[sleutel].naam() if isinstance(self.paginas.get(sleutel), Blad) else sleutel
+        if g is None or len(g.paginas) == 1:
+            return naam
+        return f"{g.naam()} > {naam}"
+
+    def search_candidates(self) -> list:
+        """Everything search can find (bugos_settings_search.candidates), made once, again when the KDE modules come."""
+        if self._candidates is None:
+            pages = []
+            for klasse in PAGINAS[1:]:
+                g = GROEP_VAN.get(klasse.sleutel)
+                group = f"{g.nl} {g.en}" if g is not None and len(g.paginas) > 1 else ""
+                pages.append(search.PageInfo(
+                    klasse.sleutel, {"nl": klasse.titel_nl, "en": klasse.titel_en},
+                    {"nl": klasse.uitleg_nl, "en": klasse.uitleg_en}, klasse.zoekwoorden, klasse.icoon,
+                    self.page_trail(klasse.sleutel), zoeksleutel(f"{klasse.titel_nl} {klasse.titel_en} {group}")))
+            self._candidates = search.candidates(pages, search.load_index(), self._kde_modules or [],
+                                                 t("Geavanceerd", "Advanced"))
+        return self._candidates
+
+    def load_kde_modules(self) -> None:
+        """The KDE modules for search: read once, in the background, the first time you search (~50 ms warm, a
+        few seconds cold). The results fill in when they are there."""
+        if self._kde_modules is not None:
+            return
+        self._kde_modules = []
+        if bi.VOORBEELD:
+            self._kde_modules, self._candidates = sample_modules(TAAL), None
+            return
+        platform = QGuiApplication.platformName()
+        op_achtergrond(self, lambda: installed_modules(TAAL, platform), self._kde_modules_read)
+
+    def _kde_modules_read(self, modules) -> None:
+        self._kde_modules = list(modules or [])
+        self._candidates = None
+        if self.zoekveld.text().strip():
+            self.paginas["start"].zoek(self.zoekveld.text())
+
+    def open_first_result(self) -> None:
+        """Enter in the search field opens the best result."""
+        resultaten = getattr(self.paginas["start"], "resultaten", None) if self.huidige() == "start" else None
+        if resultaten:
+            self.open_result(resultaten[0][1])
+
+    def open_result(self, c) -> None:
+        if c.kind == "module":
+            self.open_kde_module(c)
+        elif c.kind == "setting":
+            self.ga_naar_instelling(c.page, c.anchor)
+        else:
+            self.ga_naar(c.page)
+
+    def ga_naar_instelling(self, sleutel: str, anker: str) -> None:
+        """Open a page on one setting (search, 'bugos-settings <page> --setting <anchor>'): scrolled into view,
+        a collapsed expander around it opened, and a short accent flash."""
+        sleutel = OUDE_NAMEN.get(sleutel, sleutel)
+        if self._jump is not None:
+            self._jump.stop()
+        self.ga_naar(sleutel)
+        entry = search.find_entry(sleutel, anker)
+        self._jump = search.Jump(self, sleutel, entry) if entry is not None and sleutel in self.paginas else None
+
+    def open_kde_module(self, c) -> None:
+        """A KDE module that BugOS has no page for opens on its own, as on the Advanced page."""
+        melding = self.paginas["start"].melding
+        if bi.VOORBEELD:
+            melding.toon(t("{name} opent nu los, in een eigen venster.",
+                           "{name} now opens on its own, in a window of its own.").format(name=c.title), "goed")
+        elif not open_module(c.module):
+            melding.toon(t("{name} kon niet openen.", "{name} could not open.").format(name=c.title), "fout")
+
 
 def begin_pagina(args: list[str]) -> str:
     """Welke pagina moet open? Het eerste woord dat een pagina is (Qt-opties zoals -qwindowgeometry tellen niet).
     The key of a section of the sidebar counts too: it opens the first page of that section."""
     namen = {k.sleutel for k in PAGINAS} | set(OUDE_NAMEN) | set(GROEP_SLEUTELS)
     return next((a for a in args if a in namen), "start")
+
+
+def setting_argument(args: list[str]) -> str:
+    """'--setting zero-rpm' (or --setting=zero-rpm): the setting to open on the page, else ''."""
+    for i, a in enumerate(args):
+        if a == "--setting" and i + 1 < len(args):
+            return args[i + 1]
+        if a.startswith("--setting="):
+            return a.split("=", 1)[1]
+    return ""
 
 
 def kde_module_args(args: list[str]) -> list[str] | None:
@@ -640,7 +745,10 @@ def main() -> int:
     if args is None:
         return 0
     app = maak_app("bugos-settings", "bugos-settings", [sys.argv[0], *args], een_keer=True)   # (U208)
-    return uitvoeren(app, Instellingen(begin_pagina(args)))
+    venster = Instellingen(begin_pagina(args))
+    if setting_argument(args):
+        venster.ga_naar_instelling(begin_pagina(args), setting_argument(args))
+    return uitvoeren(app, venster)
 
 
 if __name__ == "__main__":
