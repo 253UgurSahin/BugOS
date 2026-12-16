@@ -130,12 +130,21 @@ SOORTEN = [
     ("videos", "film", ("Video's", "Videos"), ["video/mp4", "video/x-matroska", "video/webm", "video/x-msvideo",
                                                "video/quicktime"]),
     ("pdf", "document", ("PDF-bestanden", "PDF files"), ["application/pdf"]),
+    # Office: Word, Excel and PowerPoint files, also with macros (.docm, .xlsm) and templates (.dotx, .xltx), and the
+    # OpenDocument equivalents. The first type of a row is the one 'Default apps' reads back.
     ("kantoor", "document", ("Documenten (Word)", "Documents (Word)"),
      ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.oasis.opendocument.text",
-      "application/msword", "application/rtf"]),
+      "application/msword", "application/rtf", "application/vnd.ms-word.document.macroEnabled.12",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.template"]),
     ("rekenen", "grafiek", ("Rekenbladen (Excel)", "Spreadsheets (Excel)"),
      ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.oasis.opendocument.spreadsheet",
-      "application/vnd.ms-excel", "text/csv"]),
+      "application/vnd.ms-excel", "text/csv", "application/vnd.ms-excel.sheet.macroEnabled.12",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.template"]),
+    # No 'presentatie' line icon exists: the pie chart stands in for slides.
+    ("presentaties", "taart", ("Presentaties (PowerPoint)", "Presentations (PowerPoint)"),
+     ["application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.ms-powerpoint",
+      "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
+      "application/vnd.oasis.opendocument.presentation"]),
     ("zip", "map", ("Zip-bestanden", "Zip files"),
      ["application/zip", "application/x-7z-compressed", "application/vnd.rar", "application/x-compressed-tar",
       "application/x-tar"]),
@@ -163,6 +172,8 @@ _VB_APPS = {"internet": ("org.mozilla.firefox.desktop", [("org.mozilla.firefox.d
             "rekenen": ("org.libreoffice.LibreOffice.calc.desktop",
                         [("org.libreoffice.LibreOffice.calc.desktop",
                           t("LibreOffice Calc (rekenbladen)", "LibreOffice Calc (spreadsheets)"))]),
+            "presentaties": ("org.libreoffice.LibreOffice.impress.desktop",
+                             [("org.libreoffice.LibreOffice.impress.desktop", "LibreOffice Impress")]),
             "zip": ("bugos-uitpakken.desktop", [("bugos-uitpakken.desktop", t("Uitpakken", "Archives"))]),
             # (voorbeeld) Tekstbestanden openen standaard in de BugOS Teksteditor (A-14).
             "tekst": ("bugos-teksteditor.desktop", [("bugos-teksteditor.desktop", t("Teksteditor", "Text editor")),
@@ -1341,3 +1352,133 @@ def scanprogramma() -> str | None:
         if shutil.which("flatpak") and _c.draai("flatpak", "info", app_id, timeout=10)[0] == 0:
             return f"flatpak:{app_id}"
     return None
+
+
+# ================================================================ scanners ===
+# Settings > Devices > Printers and scanning lists the scanners SANE finds, like "Printers & scanners" in Windows.
+# 'scanimage -L' asks every SANE backend, sane-airscan included (eSCL and WSD network scanners on the LAN, found over
+# mDNS/WS-Discovery; no internet). Webcams (the v4l backend) and SANE's test device are not scanners. The same scanner
+# can come through two backends (airscan and escl): listed once, airscan first. The raw output goes to the journal
+# (journalctl -t bugos-scanners), never on the page.
+
+SCAN_TIMEOUT = 15
+SCANIMAGE_LINE = re.compile(r"^device [`'](?P<device>[^']+)' is an? (?P<description>.+?)\s*$")
+# The device types SANE backends put at the end of the description (sane_device.type).
+_SCAN_TYPES = ("multi-function peripheral", "all-in-one", "flatbed scanner", "sheetfed scanner", "film scanner",
+               "handheld scanner", "slide scanner", "virtual device", "flatbed", "scanner")
+_SCAN_VENDORS_NOT_NAMES = {"escl", "wsd", "noname", "unknown", "hewlett-packard"}
+_SKIP_BACKENDS = ("v4l", "test")   # webcams and SANE's own test device
+_BACKEND_ORDER = {"airscan": 0, "escl": 1}
+
+
+@dataclass
+class Scanner:
+    device: str        # the SANE device name, e.g. 'airscan:e0:Canon TS5300 series' (for 'Scan')
+    name: str          # 'Canon TS5300 series'
+    network: bool      # on the network (eSCL/WSD) rather than USB
+
+
+def _scan_journal(line: str) -> None:
+    """One line for the journal (journalctl -t bugos-scanners). BUGOS_SCANNERS_LOG: also to this file (tests)."""
+    log = os.environ.get("BUGOS_SCANNERS_LOG")
+    if log:
+        try:
+            with open(log, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+    try:
+        import syslog
+        syslog.openlog("bugos-scanners", 0, syslog.LOG_USER)
+        syslog.syslog(syslog.LOG_INFO, line)
+    except Exception:  # noqa: BLE001  logging never stops the page
+        pass
+
+
+def scanner_name(description: str) -> str:
+    """'eSCL Canon TS5300 series ip=192.168.1.20' -> 'Canon TS5300 series'; 'CANON Canon PIXMA MG5200
+    multi-function peripheral' -> 'Canon PIXMA MG5200'; 'Hewlett-Packard HP_LaserJet_MFP_M28w all-in-one' ->
+    'HP LaserJet MFP M28w'."""
+    text = re.sub(r"\s+ip=\S+$", "", description.strip())
+    low = text.lower()
+    for kind in _SCAN_TYPES:
+        if low.endswith(" " + kind):
+            text = text[:-len(kind) - 1].rstrip()
+            break
+    vendor, _, model = text.partition(" ")
+    model = model.replace("_", " ").strip()
+    if not model:
+        return vendor.replace("_", " ")
+    if vendor.lower() in _SCAN_VENDORS_NOT_NAMES or model.lower().startswith(vendor.lower()):
+        return model
+    return f"{vendor} {model}"
+
+
+def read_scanimage(output: str) -> list[Scanner]:
+    """The scanners in 'scanimage -L' output, without cameras and test devices, each name once."""
+    found: dict[str, tuple[int, Scanner]] = {}
+    for line in output.splitlines():
+        m = SCANIMAGE_LINE.match(line.strip())
+        if not m:
+            continue
+        device = m.group("device")
+        backend = device.split(":", 1)[0].lower()
+        if backend in _SKIP_BACKENDS:
+            continue
+        name = scanner_name(m.group("description")) or device
+        network = backend in ("airscan", "escl", "net") or "ip=" in m.group("description") or "/net/" in device \
+            or "://" in device
+        key = re.sub(r"[^a-z0-9]", "", name.lower())
+        rank = _BACKEND_ORDER.get(backend, 2)
+        if key not in found or rank < found[key][0]:
+            found[key] = (rank, Scanner(device, name, network))
+    return sorted((s for _r, s in found.values()), key=lambda s: s.name.lower())
+
+
+def _scanimage() -> str | None:
+    for path in (shutil.which("scanimage"), "/usr/bin/scanimage", "/usr/sbin/scanimage"):
+        if path and os.access(path, os.X_OK):
+            return path
+    return None
+
+
+def scanners() -> list[Scanner] | None:
+    """The scanners on this computer and the network. None: SANE is not here (no scanimage)."""
+    if _c.VOORBEELD:
+        return [Scanner("airscan:e0:Canon TS5300 series", "Canon TS5300 series", True),
+                Scanner("epsonds:libusb:003:004", "Epson DS-1630", False)]
+    program = _scanimage()
+    if program is None:
+        _scan_journal("scanimage not found; no scanner list")
+        return None
+    try:
+        r = subprocess.run([program, "-L"], capture_output=True, text=True, timeout=SCAN_TIMEOUT,
+                           env={**os.environ, "LC_ALL": "C"})
+        output = r.stdout or ""
+    except subprocess.TimeoutExpired as e:
+        out = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+        _scan_journal(f"scanimage -L timed out after {SCAN_TIMEOUT} s; partial output: {out.strip()!r}")
+        return read_scanimage(out)
+    except OSError as e:
+        _scan_journal(f"scanimage -L failed: {e}")
+        return []
+    found = read_scanimage(output)
+    _scan_journal(f"scanimage -L exit {r.returncode}: " + ("; ".join(f"{s.device} ({s.name})" for s in found)
+                                                         or "no scanners") + f"; raw: {output.strip()!r}")
+    return found
+
+
+def scan_command(program: str, device: str = "") -> list[str]:
+    """The command that opens the scanning app (scanprogramma()), with this scanner chosen where the app can:
+    Skanpage --device, Skanlite -d, Simple Scan takes the device as its argument."""
+    flatpak = program.startswith("flatpak:")
+    app = program.split(":", 1)[1] if flatpak else program
+    cmd = ["flatpak", "run", app] if flatpak else [app]
+    if device:
+        if app in ("skanpage", "org.kde.skanpage"):
+            cmd += ["--device", device]
+        elif app in ("skanlite", "org.kde.skanlite"):
+            cmd += ["-d", device]
+        elif app in ("simple-scan", "org.gnome.SimpleScan"):
+            cmd += [device]
+    return cmd

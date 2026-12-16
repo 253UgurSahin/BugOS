@@ -531,6 +531,64 @@ klopt([a["naam"] for a in apps] == ["Bug Tool", "Bügtööl Prö", "Intel® Tool
       f"My apps: Windows programs are listed with a non-ASCII program installed ({[a['naam'] for a in apps]})")
 klopt(w.verwijder(MSI_KEY), "remove a program while one with an ü in its name is installed: no crash, it is gone")
 
+# ------------------------------------------------------------------------ Office documents (2026-12, wave 3) ---
+# Fonts with Microsoft's widths: Carlito (Calibri) and Caladea (Cambria) in the image; Liberation named as a guard.
+# Fontconfig's 30-metric-aliases.conf (base) does the mapping: BugOS ships no fontconfig file of its own for it.
+_pakketten = [r.strip() for r in (ROOT / "build_files/packages.txt").read_text().splitlines()
+              if r.strip() and not r.lstrip().startswith("#")]
+klopt({"google-carlito-fonts", "google-crosextra-caladea-fonts", "liberation-sans-fonts", "liberation-serif-fonts",
+       "liberation-mono-fonts"} <= set(_pakketten),
+      "Office fonts: Carlito and Caladea in the image, Liberation Sans/Serif/Mono named as a guard (packages.txt)")
+klopt(not any("metric" in p.name or "carlito" in p.name.lower()
+              for p in (ROOT / "system_files").rglob("*.conf")),
+      "Office fonts: no BugOS fontconfig file; the base's 30-metric-aliases.conf maps Calibri and Cambria")
+# Microsoft 365 web launchers are never registered for file types: Word for the web cannot open a local file.
+klopt(w.office_aan() is not None and all("MimeType" not in p.read_text()
+                                         for p in (THUIS / ".local/share/applications").glob("bugos-m365-*.desktop"))
+      and "MimeType" not in w._starter_tekst(w.OFFICE[0]),
+      "Microsoft 365 web apps open no local files (no MimeType in their launchers)")
+# Default apps: Word, Excel and PowerPoint files, also with macros and templates.
+import bugos_config as bi  # noqa: E402
+import bugos_settings_meldingen as smeld  # noqa: E402
+
+_soorten = {s[0]: s for s in bi.SOORTEN}
+klopt({"application/vnd.ms-word.document.macroEnabled.12",
+       "application/vnd.openxmlformats-officedocument.wordprocessingml.template"} <= set(_soorten["kantoor"][3])
+      and {"application/vnd.ms-excel.sheet.macroEnabled.12",
+           "application/vnd.openxmlformats-officedocument.spreadsheetml.template"} <= set(_soorten["rekenen"][3]),
+      "Default apps: Word and Excel rows also cover .docm, .dotx, .xlsm and .xltx")
+_pres = _soorten.get("presentaties")
+klopt(_pres is not None and _pres[2] == ("Presentaties (PowerPoint)", "Presentations (PowerPoint)")
+      and set(_pres[3]) == {"application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                            "application/vnd.ms-powerpoint",
+                            "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
+                            "application/vnd.oasis.opendocument.presentation"}
+      and [s[0] for s in bi.SOORTEN].index("presentaties") == [s[0] for s in bi.SOORTEN].index("rekenen") + 1,
+      "Default apps: a 'Presentations (PowerPoint)' row after Spreadsheets (.pptx, .ppt, .ppsx, .odp)")
+import bugos_ui as _ui  # noqa: E402
+
+klopt(all(s[1] in _ui.LIJN for s in bi.SOORTEN), "Default apps: every row has an existing line icon")
+_xdg: list = []
+_oud_draai, _oud_vb = bi.draai, bi.VOORBEELD
+bi.VOORBEELD = False
+bi.draai = lambda *cmd, **kw: (_xdg.append(cmd), (0, ""))[1]
+for _sleutel in ("kantoor", "rekenen", "presentaties"):
+    bi.zet_standaard_app(_sleutel, "org.libreoffice.LibreOffice.desktop")
+bi.draai, bi.VOORBEELD = _oud_draai, _oud_vb
+klopt([c[:3] for c in _xdg] == [("xdg-mime", "default", "org.libreoffice.LibreOffice.desktop")] * 3
+      and [c[3:] for c in _xdg] == [tuple(_soorten[k][3]) for k in ("kantoor", "rekenen", "presentaties")],
+      "Default apps: choosing an app writes every file type of the row (xdg-mime default)")
+bi.VOORBEELD = True
+klopt(bi.apps_voor("presentaties") == [("org.libreoffice.LibreOffice.impress.desktop", "LibreOffice Impress")]
+      and bi.standaard_app("presentaties") == "org.libreoffice.LibreOffice.impress.desktop",
+      "Default apps (sample mode): Presentations lists LibreOffice Impress")
+bi.VOORBEELD = _oud_vb
+klopt(smeld.WINKEL_ZOEK.get("presentaties") == "office" and smeld.WINKEL_ZOEK.get("kantoor") == "office",
+      "Default apps: no presentation app yet -> the Store searches for office apps")
+_m365_mimes = [p for p in (ROOT / "system_files").rglob("*.desktop")
+               if "m365" in p.name and "MimeType" in p.read_text(errors="ignore")]
+klopt(not _m365_mimes, f"no Microsoft 365 launcher in the image claims a file type ({_m365_mimes})")
+
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")
 sys.stdout.flush()

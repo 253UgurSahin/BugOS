@@ -18,3 +18,11 @@
 pref("browser.tabs.inTitlebar", 0);
 // Beginnen op de gewone startpagina van Firefox (niet op een pagina van een andere distributie).
 pref("browser.startup.homepage", "about:home");
+// Diagnostic data off by default (owner decision W4, 2026-12): Mozilla's health report, telemetry, the data submission
+// policy and studies. Defaults only (pref, not lockPref): Firefox's own Settings > Privacy & Security can turn them
+// on again. Listed on BugOS Settings > Privacy and security > Privacy details. Content settings (new-tab stories and
+// the like) stay as Mozilla ships them.
+pref("datareporting.healthreport.uploadEnabled", false);
+pref("datareporting.policy.dataSubmissionEnabled", false);
+pref("toolkit.telemetry.enabled", false);
+pref("app.shield.optoutstudies.enabled", false);

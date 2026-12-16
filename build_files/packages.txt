@@ -62,6 +62,21 @@ kf6-kimageformats
 kwrite
 # (geen KDE Discover: de BugOS Winkel doet alle apps; build.sh haalt Discover weg, want de basis brengt hem mee)
 
+# --- Office documents: fonts with the same widths as Microsoft's ---
+# Fontconfig's 30-metric-aliases.conf (in the base) already maps Calibri -> Carlito, Cambria -> Caladea,
+# Arial/Helvetica -> Liberation Sans, Times New Roman -> Liberation Serif and Courier New -> Liberation Mono. Without
+# Carlito and Caladea, Calibri and Cambria fall back to Noto, so .docx line breaks and page counts differ from Word.
+# Flatpak office apps see these host fonts in /run/host/fonts. No match exists for Aptos, Segoe UI, Tahoma or Verdana.
+google-carlito-fonts
+google-crosextra-caladea-fonts
+# Already in the base; named so a slimmer base can never drop them.
+liberation-sans-fonts
+liberation-serif-fonts
+liberation-mono-fonts
+# Scanning: the Store's Skanpage (Flathub) bundles its own SANE with sane-airscan and avahi, so it finds network
+# scanners by itself; Settings > Printers and scanning lists scanners with the host's scanimage (sane-backends and
+# sane-airscan, both in the base). No skanpage RPM.
+
 # --- Alle talen ---
 glibc-all-langpacks
 

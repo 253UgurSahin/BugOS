@@ -29,6 +29,7 @@ WINKEL_ZOEK = {
     "pdf": "pdf",
     "kantoor": "office",
     "rekenen": t("rekenblad", "spreadsheet"),
+    "presentaties": "office",
     "zip": t("uitpakken", "archive"),
     "tekst": t("tekst", "text editor"),
 }
@@ -181,12 +182,11 @@ class ProgrammasPagina(Blad):
         huidig = bi.standaard_app(sleutel)
         items = [("vink" if app == huidig else "apps", naam, (lambda a=app: self.kies(sleutel, a)))
                  for app, naam in bi.apps_voor(sleutel, TAAL)]
-        # Nog geen enkel programma (bijv. geen mailprogramma): de Winkel meteen laten zoeken naar zulke apps, niet
-        # de voorpagina (B-19). Het zoekwoord past op de BugOS-selectie én op Flathub (zie WINKEL_ZOEK).
+        # Last in the menu, like Windows' "Look for an app in the Microsoft Store": the Store searches for this kind
+        # of app at once, not its front page (B-19). The word fits the BugOS selection and Flathub (WINKEL_ZOEK).
         zoek = WINKEL_ZOEK.get(sleutel)
-        return items or [("kruis", t("Geen programma gevonden. Zoek er een in de BugOS Winkel.",
-                                     "No program found. Find one in the BugOS Store."),
-                          (lambda: start("bugos-store", "--zoek", zoek)) if zoek else (lambda: start("bugos-store")))]
+        return items + [("zoek", t("Een app zoeken in de Winkel", "Get an app in the Store"),
+                         (lambda: start("bugos-store", "--zoek", zoek)) if zoek else (lambda: start("bugos-store")))]
 
     def kies(self, sleutel: str, app: str) -> None:
         op_achtergrond(self, lambda: bi.zet_standaard_app(sleutel, app), lambda ok: (
@@ -709,10 +709,10 @@ class PrinterToevoegen(QDialog):
 class PrintersPagina(Blad):
     sleutel, icoon = "printers", "printer"
     titel_nl, titel_en = "Printers en scannen", "Printers and scanning"
-    uitleg_nl = "Je printers, wat er nog geprint moet worden, en scannen."
-    uitleg_en = "Your printers, what still has to be printed, and scanning."
-    zoekwoorden = ("printer printen afdrukken scanner scannen wachtrij testpagina inkt papier printers printing "
-                   "print scanner scanning scan queue test page ink paper")
+    uitleg_nl = "Je printers, wat er nog geprint moet worden, je scanners en scannen."
+    uitleg_en = "Your printers, the print queue, your scanners and scanning."
+    zoekwoorden = ("printer printen afdrukken scanner scanners scannen wachtrij testpagina inkt papier printers "
+                   "printing print scanner scanners scanning scan skanpage queue test page ink paper")
     MAX_TAKEN = 5
 
     def bouw(self) -> None:
@@ -725,8 +725,14 @@ class PrintersPagina(Blad):
         self.leeg_knop: Knop | None = None
         self.taak_rijen: list[Rij] = []
         self.wachtrij_rijen(0, [])
+        # Scanners (like "Printers & scanners" in Windows): what SANE finds, each with Scan. Finding network scanners
+        # takes seconds, so the list fills in on its own, after the printers.
+        self.scanner_kaart = self.kaart(t("Scanners", "Scanners"))
+        self.scanner_rijen: list[Rij] = []
+        self.scanners_bezig = False
+        self.toon_scanners([], bezig=True)
         g = self.kaart(t("Scannen", "Scanning"))
-        self.scan_rij = Rij("foto", t("Iets scannen", "Scan something"), "", klikbaar=True)
+        self.scan_rij = Rij("foto", t("Scannen", "Scan"), "", klikbaar=True)
         self.scan_rij.geklikt.connect(self.scan)
         g.voeg(self.scan_rij)
         self.scanprogramma: str | None = None
@@ -735,6 +741,51 @@ class PrintersPagina(Blad):
     def ververs(self) -> None:
         op_achtergrond(self, lambda: tegelijk(bi.printers, bi.wachtrij, bi.scanprogramma, bi.taken,
                                               bi.ben_beheerder), self.toon)
+        self.zoek_scanners()
+
+    def zoek_scanners(self) -> None:
+        """Look for scanners in the background (scanimage -L, at most 15 s); one search at a time."""
+        if self.scanners_bezig:
+            return
+        self.scanners_bezig = True
+
+        def klaar(gevonden) -> None:
+            self.scanners_bezig = False
+            self.toon_scanners(gevonden)
+        op_achtergrond(self, bi.scanners, klaar)
+
+    def toon_scanners(self, gevonden, bezig: bool = False) -> None:
+        """gevonden: bi.scanners() (None: no SANE on this computer, then the card hides)."""
+        leeg_groep(self.scanner_kaart)
+        self.scanner_rijen = []
+        self.scanner_kaart.setVisible(gevonden is not None)
+        kop = self._kaart_kop(self.scanner_kaart)
+        if kop is not None:
+            kop.setVisible(gevonden is not None)
+        if gevonden is None:
+            return
+        if bezig and not gevonden:
+            rij = Rij("zoek", t("Scanners zoeken…", "Looking for scanners…"), "")
+            self.scanner_kaart.voeg(rij)
+            self.scanner_rijen.append(rij)
+            return
+        for s in gevonden:
+            knop = Knop(t("Scannen", "Scan"), "gewoon")
+            knop.clicked.connect(lambda _c=False, x=s: self.scan(x.device))
+            rij = Rij("foto", s.name, t("Netwerk", "Network") if s.network else "USB", knop)
+            knop.setAccessibleDescription(s.name)
+            self.scanner_kaart.voeg(rij)
+            self.scanner_rijen.append(rij)
+        if not gevonden:
+            rij = Rij("foto", t("Geen scanners gevonden", "No scanners found"), "")
+            self.scanner_kaart.voeg(rij)
+            self.scanner_rijen.append(rij)
+
+    def _kaart_kop(self, kaart):
+        """The heading Blad.kaart() put above a card (the widget right before it in the page), or None."""
+        i = self.lay.indexOf(kaart)
+        item = self.lay.itemAt(i - 1) if i > 0 else None
+        return item.widget() if item is not None else None
 
     def toon(self, uitkomst) -> None:
         if not uitkomst:
@@ -757,9 +808,9 @@ class PrintersPagina(Blad):
         namen = {p.naam: p.omschrijving for p in printers}
         self.wachtrij_rijen(wacht, taken, namen)
         self.scanprogramma = scan
-        self.scan_rij.zet_uitleg(t("Opent het scanprogramma", "Opens the scanning program") if scan else
-                                 t("Nog geen scanprogramma. Klik om Skanpage te installeren uit de BugOS Winkel.",
-                                   "No scanning program yet. Click to install Skanpage from the BugOS Store."))
+        self.scan_rij.zet_uitleg(t("Opent Skanpage", "Opens Skanpage") if scan and "skanpage" in scan else
+                                 t("Opent het scanprogramma", "Opens the scanning app") if scan else
+                                 t("Installeer Skanpage uit de Winkel", "Install Skanpage from the Store"))
 
     def wachtrij_rijen(self, wacht: int, taken: list, namen: dict | None = None) -> None:
         """De wachtrij: hoeveel er wacht ('Alles annuleren'), en daaronder je eigen documenten, elk met 'Annuleren'."""
@@ -865,12 +916,10 @@ class PrintersPagina(Blad):
             self.ververs()
         op_achtergrond(self, werk, af)
 
-    def scan(self) -> None:
+    def scan(self, device: str = "") -> None:
+        """Open the scanning app; device: with that scanner chosen (Skanpage --device)."""
         if self.scanprogramma and not bi.VOORBEELD:
-            if self.scanprogramma.startswith("flatpak:"):
-                start("flatpak", "run", self.scanprogramma.split(":", 1)[1])
-            else:
-                start(self.scanprogramma)
+            start(*bi.scan_command(self.scanprogramma, device))
         elif not self.scanprogramma:
             # Meteen de pagina van Skanpage in de Winkel, met 'Installeren': één klik (B-11). Eerst zocht de Winkel
             # op 'Skanpage' en zei 'Niet in de BugOS-selectie'. Is Flathub's lijst er nog niet, dan wacht die pagina

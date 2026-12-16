@@ -1,0 +1,27 @@
+{
+  "_about": "Every connection BugOS makes, or turns on for an app, for Settings > Privacy and security > Privacy details (bugos_config_meer.connections). id: the row's text in bugos_settings_meer.CONNECTION_TEXT. hosts: exact host names BugOS code contacts (tools/test_privacy_connections.py fails when code gets a host that is neither here nor in its list of links people open themselves). to: what the row shows as the receiver. page: the Settings page that turns it off or sets it. group: 'bugos' (BugOS itself) or 'apps' (traffic an app makes, with a BugOS default or switch).",
+  "format": 1,
+  "connections": [
+    {"id": "updates", "hosts": ["ghcr.io"], "page": "updates", "group": "bugos"},
+    {"id": "apps", "hosts": ["dl.flathub.org", "flathub.org"], "page": "updates", "group": "bugos"},
+    {"id": "time", "hosts": ["2.fedora.pool.ntp.org"], "page": "tijd", "group": "bugos"},
+    {"id": "connectivity", "hosts": ["fedoraproject.org"], "page": "privacy", "group": "bugos"},
+    {"id": "location", "hosts": ["api.beacondb.net"], "page": "", "group": "bugos"},
+    {"id": "direct-apps", "hosts": ["api.github.com", "github.com", "api.adoptium.net"],
+     "page": "mijnapps", "group": "bugos"},
+    {"id": "android", "hosts": ["f-droid.org", "ota.waydro.id"], "page": "", "group": "bugos"},
+    {"id": "developer", "hosts": ["registry.fedoraproject.org", "quay.io"], "page": "", "group": "bugos"},
+    {"id": "cloud-backup", "hosts": ["graph.microsoft.com", "login.microsoftonline.com", "www.googleapis.com",
+     "oauth2.googleapis.com"], "to": "OneDrive, Google Drive", "page": "", "group": "bugos"},
+    {"id": "microsoft-365", "hosts": ["word.cloud.microsoft", "excel.cloud.microsoft", "powerpoint.cloud.microsoft",
+     "onenote.cloud.microsoft", "forms.cloud.microsoft", "outlook.live.com", "onedrive.live.com", "teams.live.com",
+     "teams.microsoft.com", "to-do.office.com", "designer.microsoft.com", "app.clipchamp.com"], "to": "Microsoft",
+     "page": "", "group": "bugos"},
+    {"id": "radio", "hosts": ["all.api.radio-browser.info", "de1.api.radio-browser.info", "fi1.api.radio-browser.info"],
+     "to": "radio-browser.info", "page": "", "group": "bugos"},
+    {"id": "fsr4", "hosts": [], "to": "AMD", "page": "graphics-card", "group": "apps"},
+    {"id": "dlss", "hosts": [], "to": "Nvidia", "page": "graphics-card", "group": "apps"},
+    {"id": "mods", "hosts": [], "to": "Nexus Mods, Thunderstore", "page": "", "group": "apps"},
+    {"id": "firefox", "hosts": [], "to": "Mozilla", "page": "", "group": "apps"}
+  ]
+}

@@ -1,4 +1,4 @@
-"""BugOS Instellingen: de pagina's Toetsenbord, Opstart-apps en Privacy en beveiliging.
+"""BugOS Instellingen: de pagina's Toetsenbord, Opstart-apps, Privacy en beveiliging, and Privacy details.
 
 Wat je hiervoor eerst in de (grote) KDE-instellingen moest zoeken, staat nu hier, in gewone woorden. De echte knoppen
 staan in bugos_config_meer.
@@ -7,7 +7,7 @@ staan in bugos_config_meer.
 from __future__ import annotations
 
 import bugos_config as bi
-from bugos_ui import TAAL, Chip, Knop, Rij, kde_instelling, leeg_groep, px, t, vraag_ja
+from bugos_ui import TAAL, Chip, Knop, Rij, kde_instelling, label, leeg_groep, px, t, vraag_ja
 from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, op_achtergrond, schuifje, tegelijk
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
@@ -170,36 +170,61 @@ class OpstartenPagina(Blad):
                        klaar)
 
 
-# ================================================================== privacy ===
+# ===================================================== privacy and security ===
+# Like Windows 11 "Privacy & security" and macOS "Privacy & Security": every row is a real setting or a state read from
+# the system, no explanations. What BugOS connects to is one click away (Privacy details). The Permissions card (camera,
+# location, apps in the background) comes with App permissions.
+
+def _staat_chip(tekst: str, goed: bool | None) -> Chip:
+    """A state on the right of a row: green when it protects, grey otherwise."""
+    chip = Chip(tekst, "goed" if goed else "grijs")
+    chip.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+    return chip
+
 
 class PrivacyPagina(Blad):
     sleutel, icoon = "privacy", "slot"
-    titel_nl, titel_en = "Privacy", "Privacy"
-    uitleg_nl = "Wat BugOS onthoudt (recente bestanden, het klembord) en de firewall."
-    uitleg_en = "What BugOS remembers (recent files, the clipboard) and the firewall."
+    titel_nl, titel_en = "Privacy en beveiliging", "Privacy and security"
+    uitleg_nl = "Diagnostische gegevens, activiteit, netwerk en beveiliging."
+    uitleg_en = "Diagnostic data, activity, network and security."
     zoekwoorden = ("privacy beveiliging veiligheid geschiedenis recent recente bestanden onthouden wissen vergeten "
-                   "klembord kopiëren plakken windows-toets v firewall beveiligen verbindingen poorten "
-                   "privacy security history recent files remember clear forget clipboard copy paste firewall ports")
+                   "klembord kopiëren plakken windows-toets v firewall beveiligen verbindingen poorten telemetrie "
+                   "diagnostische gegevens versleuteling apparaatversleuteling secure boot beveiligd opstarten "
+                   "connectiviteit internetcontrole ondertekend "
+                   "privacy security history recent files remember clear forget clipboard copy paste firewall ports "
+                   "telemetry diagnostics diagnostic data encryption device encryption bitlocker luks secure boot "
+                   "connectivity connectivity check captive portal signed updates connections")
     kde = "kcm_activities"
 
     def bouw(self) -> None:
-        g = self.kaart(t("Wat BugOS onthoudt", "What BugOS remembers"))
+        g = self.kaart(t("Diagnostiek", "Diagnostics"))
+        g.voeg(Rij("grafiek", t("Diagnostische gegevens", "Diagnostic data"),
+                   t("Crash- en hulprapporten blijven op deze computer",
+                     "Crash and help reports stay on this computer"),
+                   _staat_chip(t("Niet verstuurd", "Not sent"), True)))
+        self.verbindingen_rij = Rij("wereld", t("Verbindingen", "Connections"),
+                                    t("Waarmee deze computer verbinding maakt, en wanneer",
+                                      "What this computer connects to, and when"), klikbaar=True)
+        self.verbindingen_rij.geklikt.connect(lambda: self.venster.ga_naar("privacydetails"))
+        g.voeg(self.verbindingen_rij)
+
+        g = self.kaart(t("Activiteit", "Activity"))
         self.recent = schuifje(True, lambda aan: self.zet(bi.zet_onthoud_recent, aan, t(
-            "Klaar. BugOS onthoudt weer welke bestanden je opent." if aan else
-            "Klaar. BugOS onthoudt niet meer welke bestanden je opent.",
-            "Done. BugOS remembers the files you open again." if aan else
-            "Done. BugOS no longer remembers the files you open.")))
+            "BugOS onthoudt weer welke bestanden je opent." if aan else
+            "BugOS onthoudt niet meer welke bestanden je opent.",
+            "BugOS remembers the files you open again." if aan else
+            "BugOS no longer remembers the files you open.")))
         g.voeg(Rij("klok", t("Onthoud welke bestanden je opende", "Remember the files you opened"),
-                   t("Voor 'Aanbevolen' en 'Onlangs gebruikt' in Start, en in je apps",
+                   t("Voor Aanbevolen en Onlangs gebruikt in Start, en in je apps",
                      "For Recommended and Recently used in Start, and in your apps"),
                    self.recent))
         wis = Knop(t("Wissen", "Clear"), "gewoon")
         wis.clicked.connect(lambda: self.doe(bi.wis_geschiedenis, t(
             "Gewist. De lijst met recente bestanden is leeg; de bestanden zelf staan er nog gewoon.",
             "Cleared. The list of recent files is empty; the files themselves are still there.")))
-        g.voeg(Rij("prullenbak", t("Lijst met recente bestanden wissen", "Clear the list of recent files"),
-                   t("Alleen de lijsten, ook 'Onlangs gebruikt' in Start: je bestanden blijven staan",
-                     "Only the lists, Recently used in Start too: your files stay"), wis))
+        g.voeg(Rij("prullenbak", t("Recente bestanden wissen", "Clear recent files"),
+                   t("Alleen de lijsten, ook Onlangs gebruikt in Start", "Only the lists, Recently used in Start too"),
+                   wis))
 
         g2 = self.kaart(t("Klembord", "Clipboard"))
         self.klembord = schuifje(True, lambda aan: self.zet(bi.zet_klembord_bewaren, aan))
@@ -209,35 +234,76 @@ class PrivacyPagina(Blad):
         wis2 = Knop(t("Wissen", "Clear"), "gewoon")
         wis2.clicked.connect(lambda: self.doe(bi.wis_klembord, t("Gewist. Het klembord is leeg.",
                                                                  "Cleared. The clipboard is empty.")))
-        g2.voeg(Rij("gum", t("Klembordgeschiedenis wissen", "Clear clipboard history"),
-                    t("Handig na het kopiëren van een wachtwoord", "Handy after copying a password"), wis2))
+        g2.voeg(Rij("gum", t("Klembordgeschiedenis wissen", "Clear clipboard history"), "", wis2))
 
-        self.fw_kaart = self.kaart(t("Firewall", "Firewall"))
+        # Network: NetworkManager's connectivity check (hidden when it has none).
+        self.net_kaart = self.kaart(t("Netwerk", "Network"))
+        self.net_kop = self.lay.itemAt(self.lay.indexOf(self.net_kaart) - 1).widget()
+        self.check = schuifje(True, self.zet_check)
+        self.check.setEnabled(False)
+        self.check_rij = Rij("wifi", t("Connectiviteitscontrole", "Connectivity checks"),
+                             t("Herkent inlogpagina's van wifi-netwerken", "Detects Wi-Fi sign-in pages"), self.check)
+        self.net_kaart.voeg(self.check_rij)
+
+        # Security: the firewall (a switch), and states read from the system.
+        self.fw_kaart = self.kaart(t("Beveiliging", "Security"))
         self.fw = schuifje(True, self.zet_firewall)
-        self.fw_rij = Rij("slot", t("Firewall aan", "Firewall on"),
-                          t("Houdt verbindingen van buitenaf tegen waar je niet om vroeg. Laat hem aan.",
-                            "Blocks connections from outside that you did not ask for. Leave it on."), self.fw)
+        self.fw_rij = Rij("slot", t("Firewall", "Firewall"),
+                          t("Houdt inkomende verbindingen tegen waar je niet om vroeg",
+                            "Blocks incoming connections you did not ask for"), self.fw)
         self.fw_kaart.voeg(self.fw_rij)
         self.fw.setEnabled(False)   # tot we weten hoe hij staat
+        self.fw_rij.hide()
+        self.updates_rij = Rij("verversen", t("Updates", "Updates"), "", _staat_chip("…", None))
+        self.secure_rij = Rij("aan", t("Secure Boot", "Secure Boot"), "", _staat_chip("…", None))
+        self.versleuteld_rij = Rij("opslag", t("Apparaatversleuteling", "Device encryption"), "",
+                                   _staat_chip("…", None))
+        for rij in (self.updates_rij, self.secure_rij, self.versleuteld_rij):
+            self.fw_kaart.voeg(rij)
 
     def ververs(self) -> None:
-        op_achtergrond(self, lambda: tegelijk(bi.onthoud_recent, bi.klembord_bewaren, bi.firewall), self.toon)
+        op_achtergrond(self, lambda: tegelijk(bi.onthoud_recent, bi.klembord_bewaren, bi.firewall,
+                                              bi.connectivity_check, bi.updates_signed, bi.secure_boot,
+                                              bi.device_encryption), self.toon)
+
+    @staticmethod
+    def _zet_chip(rij: Rij, tekst: str, goed: bool | None) -> None:
+        oud = rij.findChild(Chip)
+        if oud is not None:
+            oud.setText(tekst)
+            oud.soort = "goed" if goed else "grijs"
+            oud.thema_veranderd()
 
     def toon(self, uitkomst) -> None:
         if not uitkomst:
             return
-        recent, klembord, fw = uitkomst
+        recent, klembord, fw, check, signed, secure, versleuteld = uitkomst
         self.recent.zet_stil(bool(recent))
         self.klembord.zet_stil(bool(klembord))
-        self.fw_kaart.setVisible(fw is not None)
+        self.net_kaart.setVisible(check is not None)
+        self.net_kop.setVisible(check is not None)
+        if check is not None:
+            self.check.zet_stil(bool(check))
+            self.check.setEnabled(True)
+        self.fw_rij.setVisible(fw is not None)
         if fw is not None:
             self.fw.zet_stil(bool(fw))
             self.fw.setEnabled(True)
-            self.fw_rij.uitleg.setText(
-                t("Houdt verbindingen van buitenaf tegen waar je niet om vroeg.",
-                  "Blocks connections from outside that you did not ask for.") if fw else
-                t("Uit. Zet hem aan: dan kan niemand van buitenaf ongevraagd bij je computer.",
-                  "Off. Turn it on: then nobody from outside can reach your computer uninvited."))
+            self.fw_rij.zet_uitleg(t("Houdt inkomende verbindingen tegen waar je niet om vroeg",
+                                     "Blocks incoming connections you did not ask for") if fw else
+                                   t("Uit · andere apparaten op het netwerk kunnen deze computer bereiken",
+                                     "Off · other devices on the network can reach this computer"))
+        self.updates_rij.setVisible(signed in ("signed", "unverified"))
+        self._zet_chip(self.updates_rij, t("Ondertekend door BugOS", "Signed by BugOS") if signed == "signed" else
+                       t("Niet geverifieerd", "Not verified"), signed == "signed")
+        self.secure_rij.setVisible(secure != "unknown")
+        self._zet_chip(self.secure_rij, {"on": t("Aan", "On"), "off": t("Uit", "Off")}.get(
+            secure, t("Niet ondersteund", "Not supported")), secure == "on")
+        self.versleuteld_rij.setVisible(versleuteld != "unknown")
+        self._zet_chip(self.versleuteld_rij, t("Aan", "On") if versleuteld == "on" else t("Uit", "Off"),
+                       versleuteld == "on")
+        self.versleuteld_rij.zet_uitleg("" if versleuteld == "on" else
+                                        t("Gekozen tijdens de installatie", "Chosen during installation"))
 
     def zet(self, werk, aan: bool, tekst: str = "") -> None:
         def klaar(ok) -> None:
@@ -252,13 +318,22 @@ class PrivacyPagina(Blad):
         op_achtergrond(self, werk, lambda ok: self.melding.toon(
             tekst if ok else t("Dat lukte niet helemaal.", "That did not fully work."), "goed" if ok else "fout"))
 
+    def zet_check(self, aan: bool) -> None:
+        self.check.setEnabled(False)
+
+        def klaar(ok) -> None:
+            self.check.setEnabled(True)
+            if not ok:
+                self.melding.toon(t("De connectiviteitscontrole kon niet worden gewijzigd.",
+                                    "Couldn't change connectivity checks."), "fout")
+                self.ververs()
+        op_achtergrond(self, lambda: bi.set_connectivity_check(aan), klaar)
+
     def zet_firewall(self, aan: bool) -> None:
         if not aan and not vraag_ja(
                 self, t("Firewall uitzetten?", "Turn off the firewall?"),
-                t("Zonder firewall kunnen andere computers op hetzelfde netwerk (in een café, op school) ongevraagd "
-                  "proberen bij je computer te komen. Zet hem alleen uit als een programma dat echt nodig heeft.",
-                  "Without a firewall, other computers on the same network (in a café, at school) can try to reach "
-                  "your computer uninvited. Only turn it off if a program really needs that."),
+                t("Andere apparaten op het netwerk kunnen deze computer dan bereiken.",
+                  "Other devices on the network can then reach this computer."),
                 t("Uitzetten", "Turn off"), enter_is_nee=True):
             self.fw.zet_stil(True)
             return
@@ -273,3 +348,96 @@ class PrivacyPagina(Blad):
                                     "The firewall is on." if aan else "The firewall is off."), "goed")
             self.ververs()
         op_achtergrond(self, lambda: bi.zet_firewall(aan), klaar)
+
+
+# ============================================================ privacy details ===
+
+def connection_text(sleutel: str) -> tuple[str, str]:
+    """(name, when) of an entry of connections.json, for the row on Privacy details. ('', '') for an unknown id."""
+    teksten = {
+        "updates": (t("Systeemupdates", "System updates"),
+                    t("Dagelijks, en als je zoekt naar updates", "Daily, and when you check for updates")),
+        "apps": (t("Apps en de Winkel", "Apps and the Store"),
+                 t("Dagelijks voor app-updates, en als je de Winkel opent",
+                   "Daily for app updates, and when you open the Store")),
+        "time": (t("Tijd", "Time"),
+                 t("Als de tijd automatisch wordt ingesteld", "While the time is set automatically")),
+        "connectivity": (t("Connectiviteitscontrole", "Connectivity checks"),
+                         t("Elke 5 minuten zolang je verbonden bent", "Every 5 minutes while connected")),
+        "location": (t("Locatie opzoeken", "Location lookups"),
+                     t("Als een app om je locatie vraagt", "When an app asks for your location")),
+        "direct-apps": (t("Apps van hun makers", "Apps from their makers"),
+                        t("Dagelijks, voor apps die de Winkel bij hun maker haalde",
+                          "Daily, for apps the Store installed from their makers")),
+        "android": (t("Android-apps", "Android apps"),
+                    t("Alleen als je Android-apps instelt of installeert",
+                      "Only when you set up or install Android apps")),
+        "developer": (t("Ontwikkelaarsmodus", "Developer mode"),
+                      t("Alleen als je hem aanzet of een .rpm- of .deb-programma installeert",
+                        "Only when you turn it on or install a .rpm or .deb program")),
+        "cloud-backup": (t("Cloudback-up", "Cloud backup"),
+                         t("Dagelijks, alleen als Cloudback-up aan staat", "Daily, only when Cloud backup is on")),
+        "microsoft-365": (t("Microsoft 365", "Microsoft 365"),
+                          t("Alleen als je een Microsoft 365-app opent", "Only when you open a Microsoft 365 app")),
+        "radio": (t("Radiozenders", "Radio stations"),
+                  t("Alleen als je zenders zoekt in Muziek", "Only when you search for stations in Music")),
+        "fsr4": (t("FSR 4-upgrade", "FSR 4 upgrade"),
+                 t("Proton haalt het bestand van AMD als de schakelaar aan staat",
+                   "Proton downloads AMD's file when the switch is on")),
+        "dlss": (t("DLSS-upgrade", "DLSS upgrade"),
+                 t("Proton haalt de bestanden van Nvidia als de schakelaar aan staat",
+                   "Proton downloads Nvidia's files when the switch is on")),
+        "mods": (t("Modmanagers", "Mod managers"), t("Alleen als je er een gebruikt", "Only when you use one")),
+        "firefox": (t("Diagnostische gegevens van Firefox", "Firefox diagnostic data"),
+                    t("Standaard uit · aan te zetten in Firefox", "Off by default · can be turned on in Firefox")),
+    }
+    return teksten.get(sleutel, ("", ""))
+
+
+CONNECTION_ICONS = {"updates": "verversen", "apps": "apps", "time": "klok", "connectivity": "wifi",
+                    "location": "punaise", "direct-apps": "download", "android": "telefoon", "developer": "code",
+                    "cloud-backup": "wolk", "microsoft-365": "document", "radio": "radio", "fsr4": "videokaart",
+                    "dlss": "videokaart", "mods": "spel", "firefox": "wereld"}
+
+
+class PrivacyDetailsPage(Blad):
+    """A sub-page of Privacy and security: every connection BugOS makes, from /usr/share/bugos/privacy/
+    connections.json, with when, and a click to the page that turns it off."""
+
+    sleutel, icoon = "privacydetails", "wereld"
+    titel_nl, titel_en = "Privacydetails", "Privacy details"
+    uitleg_nl = "Waarmee BugOS verbinding maakt, en wanneer."
+    uitleg_en = "What BugOS connects to, and when."
+    zoekwoorden = ("privacydetails verbindingen servers telemetrie wat stuurt bugos netwerkverkeer "
+                   "privacy details connections servers hosts telemetry what does bugos send network traffic")
+
+    def bouw(self) -> None:
+        self.bugos_kaart = self.kaart(t("Verbindingen die BugOS maakt", "Connections BugOS makes"))
+        self.apps_kaart = self.kaart(t("Apps", "Apps"))
+        self.rijen: dict[str, Rij] = {}
+        self.voetregel = label(t("Apps uit de Winkel volgen hun eigen privacybeleid.",
+                                 "Apps from the Store follow their own privacy policies."), "klein")
+        self.voetregel.setContentsMargins(4, 0, 0, 0)
+        self.lay.addWidget(self.voetregel)
+
+    def ververs(self) -> None:
+        op_achtergrond(self, bi.connections, self.toon)
+
+    def toon(self, lijst) -> None:
+        if lijst is None:
+            return
+        leeg_groep(self.bugos_kaart)
+        leeg_groep(self.apps_kaart)
+        self.rijen = {}
+        for c in lijst:
+            naam, wanneer = connection_text(c.id)
+            if not naam:
+                continue
+            uitleg = " · ".join(x for x in (c.to, wanneer) if x)
+            rij = Rij(CONNECTION_ICONS.get(c.id, "wereld"), naam, uitleg, klikbaar=bool(c.page))
+            if c.page:
+                rij.geklikt.connect(lambda p=c.page: self.venster.ga_naar(p))
+            (self.apps_kaart if c.group == "apps" else self.bugos_kaart).voeg(rij)
+            self.rijen[c.id] = rij
+        if not self.rijen:
+            self.bugos_kaart.voeg(Rij("kruis", t("De lijst kon niet worden gelezen", "Couldn't read the list"), ""))

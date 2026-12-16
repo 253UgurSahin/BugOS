@@ -86,7 +86,9 @@ def internet_stand(nu_kijken: bool = False) -> str:
 
 
 def heeft_internet() -> bool:
-    return internet_stand() == "full"
+    """Online: 'full', or 'unknown' with a connection (NetworkManager's connectivity check is off), as net_toestand."""
+    stand = internet_stand()
+    return stand == "full" or (stand == "unknown" and verbinding()[0])
 
 
 def verbinding() -> tuple[bool, str]:

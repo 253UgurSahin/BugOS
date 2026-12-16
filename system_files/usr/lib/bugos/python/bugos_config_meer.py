@@ -5,15 +5,20 @@ Hiermee hoef je voor deze dingen niet meer naar de KDE-instellingen:
   toetsenbord  -> kcminputrc [Keyboard] KeyRepeat, RepeatDelay, RepeatRate, NumLock (--notify: KWin hoort het)
   opstarten    -> de XDG-autostartmappen: /etc/xdg/autostart en ~/.config/autostart (Hidden=true zet er een uit)
   privacy      -> kdeglobals [RecentDocuments], kactivitymanagerd, gsettings (GTK), klipperrc, firewalld
+  privacy and security (2026-12) -> NetworkManager's ConnectivityCheckEnabled (D-Bus), Secure Boot (EFI variable, via
+                  bugos_anticheat), device encryption (lsblk), signed updates (rpm-ostree's image reference) and the
+                  list of connections BugOS makes (/usr/share/bugos/privacy/connections.json). Raw values go to the
+                  journal (journalctl -t bugos-privacy), never on the page.
 
 Hoort bij bugos_config (importeer het via daar). draai, VOORBEELD en _VB komen via bugos_config (_c.draai).
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import bugos_config as _c
@@ -414,3 +419,200 @@ def zet_firewall(aan: bool) -> bool:
     actie = ["enable", "--now"] if aan else ["disable", "--now"]
     code = _c.draai("pkexec", "systemctl", *actie, "firewalld.service", timeout=120)[0]
     return code == 0 and firewall() is aan
+
+
+
+# ===================================================== privacy and security ===
+
+def privacy_journal(line: str, warning: bool = False) -> None:
+    """One line for the journal (journalctl -t bugos-privacy). BUGOS_PRIVACY_LOG: also to this file (tests)."""
+    log = os.environ.get("BUGOS_PRIVACY_LOG")
+    if log:
+        try:
+            with open(log, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+    try:
+        import syslog
+        syslog.openlog("bugos-privacy", 0, syslog.LOG_USER)
+        syslog.syslog(syslog.LOG_WARNING if warning else syslog.LOG_INFO, line)
+    except Exception:  # noqa: BLE001  logging never stops Settings
+        pass
+
+
+# ---------------------------------------------------------------- the network ---
+# NetworkManager checks every 5 minutes whether it reaches http://fedoraproject.org/static/hotspot.txt (the base's
+# 20-connectivity-fedora.conf): that is how it detects Wi-Fi sign-in pages. The switch is NetworkManager's own D-Bus
+# property; polkit allows it for the active local user (org.freedesktop.NetworkManager.network-control) and
+# NetworkManager keeps it across restarts (NetworkManager-intern.conf).
+
+_NM = ("org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager")
+
+
+def _bool_property(name: str) -> bool | None:
+    code, out = _c.draai("busctl", "get-property", *_NM, name, timeout=5)
+    words = out.split()
+    if code != 0 or len(words) != 2 or words[0] != "b":
+        return None
+    return words[1] == "true"
+
+
+def connectivity_check() -> bool | None:
+    """Is NetworkManager's connectivity check on? None: not available (no NetworkManager, or no check configured)."""
+    if _c.VOORBEELD:
+        return _c._VB.setdefault("connectivity_check", True)
+    if not shutil.which("busctl") or _bool_property("ConnectivityCheckAvailable") is not True:
+        return None
+    return _bool_property("ConnectivityCheckEnabled")
+
+
+def set_connectivity_check(on: bool) -> bool:
+    """Turn NetworkManager's connectivity check on or off; True when it now is what was asked."""
+    if _c.VOORBEELD:
+        _c._VB["connectivity_check"] = on
+        return True
+    code, _out = _c.draai("busctl", "set-property", *_NM, "ConnectivityCheckEnabled", "b",
+                          "true" if on else "false", timeout=30)
+    now = _bool_property("ConnectivityCheckEnabled")
+    privacy_journal(f"connectivity check {'on' if on else 'off'}: busctl exit {code}, now {now}", warning=now is not on)
+    return now is on
+
+
+def has_default_route(proc_net: Path | None = None) -> bool:
+    """Is there a default route (IPv4 or IPv6)? Read from /proc/net/route and /proc/net/ipv6_route (BUGOS_PROC_NET in
+    tests)."""
+    base = proc_net or Path(os.environ.get("BUGOS_PROC_NET", "/proc/net"))
+    try:
+        for line in (base / "route").read_text().splitlines()[1:]:
+            parts = line.split()
+            # Iface Destination Gateway Flags ... Mask: destination 0.0.0.0 with mask 0.0.0.0, flag RTF_UP (1).
+            if len(parts) >= 8 and parts[1] == "00000000" and parts[7] == "00000000" and int(parts[3], 16) & 1:
+                return True
+    except (OSError, ValueError):
+        pass
+    try:
+        for line in (base / "ipv6_route").read_text().splitlines():
+            parts = line.split()
+            # dest dest_len src src_len next_hop metric refcnt use flags iface: ::/0, up, not the loopback.
+            if len(parts) >= 10 and parts[0] == "0" * 32 and parts[1] == "00" and int(parts[8], 16) & 1 \
+                    and parts[9] != "lo":
+                return True
+    except (OSError, ValueError):
+        pass
+    return False
+
+
+def online_from(state: str) -> bool | None:
+    """What NetworkManager's connectivity word means for 'are we online?': 'full' yes; 'none', 'limited' and 'portal'
+    no; 'unknown' (the connectivity check is off, or cannot reach its server) with a default route: try anyway (None,
+    we cannot tell), without one: no. So turning the check off never stops update checks."""
+    state = state.strip()
+    if state == "full":
+        return True
+    if state == "unknown" or not state:
+        return None if has_default_route() else False
+    return False
+
+
+# ---------------------------------------------------------------- security ---
+
+def secure_boot() -> str:
+    """'on', 'off', 'unsupported' (legacy BIOS, or UEFI without Secure Boot) or 'unknown'. One parser for the EFI
+    variable: bugos_anticheat's (Ready for anti-cheat reads the same)."""
+    if _c.VOORBEELD:
+        return _c._VB.setdefault("secure_boot", "on")
+    import bugos_anticheat as ac
+    item = ac.check_secure_boot(Path(os.environ.get("BUGOS_SYS", "/sys")))
+    privacy_journal(f"secure boot: {item.state} {item.why}".rstrip())
+    if item.state == ac.OK:
+        return "on"
+    if item.why in ("legacy", "unsupported"):
+        return "unsupported"
+    if item.why in ("off", "setup_mode"):
+        return "off"
+    return "unknown"
+
+
+_ROOT_MOUNTS = ("/sysroot", "/")
+
+
+def read_encryption(lsblk_json: str) -> str:
+    """From 'lsblk -J -s -o NAME,TYPE,FSTYPE,MOUNTPOINTS' (-s: each mounted device with the devices under it): 'on'
+    when the system's root (/sysroot on BugOS, / elsewhere) sits on LUKS, 'off' when it does not, 'unknown' when the
+    root is not in the list."""
+    try:
+        devices = json.loads(lsblk_json).get("blockdevices") or []
+    except (ValueError, AttributeError):
+        return "unknown"
+
+    def mounts(d: dict) -> list:
+        return [m for m in (d.get("mountpoints") or [d.get("mountpoint")]) if m]
+
+    def encrypted(d: dict) -> bool:
+        if d.get("type") == "crypt" or d.get("fstype") == "crypto_LUKS":
+            return True
+        return any(encrypted(c) for c in d.get("children") or [])
+
+    for wanted in _ROOT_MOUNTS:
+        for d in devices:
+            if wanted in mounts(d):
+                return "on" if encrypted(d) else "off"
+    return "unknown"
+
+
+def device_encryption() -> str:
+    """'on', 'off' or 'unknown': is the disk BugOS runs from encrypted (LUKS, chosen during installation)?"""
+    if _c.VOORBEELD:
+        return _c._VB.setdefault("device_encryption", "off")
+    code, out = _c.draai("lsblk", "-J", "-s", "-o", "NAME,TYPE,FSTYPE,MOUNTPOINTS", timeout=10)
+    state = read_encryption(out) if code == 0 else "unknown"
+    privacy_journal(f"device encryption: {state} (lsblk exit {code})")
+    return state
+
+
+def updates_signed(reference: str | None = None) -> str:
+    """'signed' (rpm-ostree only takes an image with BugOS's signature: 'ostree-image-signed:'), 'unverified' (any other
+    image reference) or 'unknown' (not installed from an image)."""
+    if _c.VOORBEELD:
+        return _c._VB.setdefault("updates_signed", "signed")
+    if reference is None:
+        import bugos_drivers
+        reference = bugos_drivers.booted_reference()
+    privacy_journal(f"update source: {reference or 'unknown'}")
+    if not reference:
+        return "unknown"
+    return "signed" if reference.startswith("ostree-image-signed:") else "unverified"
+
+
+# ------------------------------------------------------- the connections list ---
+# /usr/share/bugos/privacy/connections.json: every connection BugOS itself makes, or switches on for an app, with the
+# host, when, and the Settings page that turns it off. tools/test_privacy_connections.py fails when code gets a new
+# host that is not in it.
+
+CONNECTIONS_FILE = Path("/usr/share/bugos/privacy/connections.json")
+
+
+@dataclass
+class Connection:
+    id: str
+    hosts: list[str] = field(default_factory=list)
+    to: str = ""            # who receives it, as shown (a host, or a company for traffic an app makes)
+    page: str = ""          # the Settings page that turns it off or sets it ('' none)
+    group: str = "bugos"    # 'bugos' (BugOS itself) or 'apps' (an app's own, with a BugOS default)
+
+
+def connections(path: Path | None = None) -> list[Connection]:
+    """The entries of connections.json, in its order; [] when it cannot be read."""
+    p = path or Path(os.environ.get("BUGOS_PRIVACY_CONNECTIONS", CONNECTIONS_FILE))
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    out = []
+    for e in data.get("connections") or []:
+        if isinstance(e, dict) and isinstance(e.get("id"), str):
+            hosts = [h for h in e.get("hosts") or [] if isinstance(h, str)]
+            out.append(Connection(e["id"], hosts, str(e.get("to") or (hosts[0] if hosts else "")),
+                                  str(e.get("page") or ""), str(e.get("group") or "bugos")))
+    return out

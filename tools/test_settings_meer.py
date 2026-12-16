@@ -208,6 +208,116 @@ klopt(bm.zet_firewall(False) and OPDRACHTEN[0][:4] == ("pkexec", "systemctl", "d
 klopt(bm.zet_firewall(True) and bm.firewall() is True, "en weer aan")
 shutil.which = _which
 
+# ------------------------------------------------------------------ 3b. privacy and security (2026-12)
+PRIVACY_LOG = TMP / "privacy.log"
+os.environ["BUGOS_PRIVACY_LOG"] = str(PRIVACY_LOG)
+# NetworkManager over D-Bus: a fake busctl in nep_draai's place, with the properties in a dict.
+NM_PROPS = {"ConnectivityCheckAvailable": "true", "ConnectivityCheckEnabled": "true"}
+
+
+def nm_draai(*cmd, **_kw):
+    OPDRACHTEN.append(cmd)
+    if cmd[:2] == ("busctl", "get-property") and cmd[2:5] == bm._NM:
+        waarde = NM_PROPS.get(cmd[5])
+        return (0, f"b {waarde}\n") if waarde else (1, "")
+    if cmd[:2] == ("busctl", "set-property") and cmd[2:5] == bm._NM and cmd[5:7] == ("ConnectivityCheckEnabled", "b"):
+        if NM_PROPS.get("weigeren") != "ja":
+            NM_PROPS["ConnectivityCheckEnabled"] = cmd[7]
+        return 0, ""
+    if cmd[:1] == ("lsblk",):
+        return 0, LSBLK
+    return nep_draai(*cmd)
+
+
+bi.draai = nm_draai
+shutil.which = lambda p: "/usr/bin/" + p
+klopt(bm.connectivity_check() is True, "connectivity checks: on, read from NetworkManager's D-Bus property")
+OPDRACHTEN.clear()
+klopt(bm.set_connectivity_check(False) and NM_PROPS["ConnectivityCheckEnabled"] == "false"
+      and ("busctl", "set-property", *bm._NM, "ConnectivityCheckEnabled", "b", "false") in OPDRACHTEN
+      and bm.connectivity_check() is False,
+      "connectivity checks off: busctl set-property ConnectivityCheckEnabled b false (polkit network-control)")
+klopt("connectivity check off: busctl exit 0, now False" in PRIVACY_LOG.read_text(),
+      "connectivity checks: the change goes to the journal (bugos-privacy)")
+NM_PROPS["weigeren"] = "ja"
+klopt(not bm.set_connectivity_check(True), "connectivity checks: refused (not allowed) -> False, not a silent success")
+NM_PROPS.pop("weigeren")
+NM_PROPS["ConnectivityCheckAvailable"] = "false"
+klopt(bm.connectivity_check() is None, "no connectivity check configured: None (the row hides)")
+NM_PROPS["ConnectivityCheckAvailable"] = "true"
+shutil.which = lambda p: None if p == "busctl" else _which(p)
+klopt(bm.connectivity_check() is None, "no busctl: None")
+shutil.which = _which
+
+# Online with the check off: NetworkManager says 'unknown'; a default route means 'try anyway'.
+NET = TMP / "proc-net"
+NET.mkdir()
+_route_kop = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+(NET / "route").write_text(_route_kop + "wlp4s0\t0002A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n")
+(NET / "ipv6_route").write_text("00000000000000000000000000000000 00 00000000000000000000000000000000 00 "
+                                "00000000000000000000000000000000 ffffffff 00000001 00000000 00200200       lo\n")
+os.environ["BUGOS_PROC_NET"] = str(NET)
+klopt(not bm.has_default_route() and bm.online_from("unknown") is False,
+      "online: 'unknown' without a default route (only the loopback's reject route) -> offline")
+(NET / "route").write_text(_route_kop + "wlp4s0\t00000000\t0102A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\n")
+klopt(bm.has_default_route() and bm.online_from("unknown") is None and bm.online_from("unknown\n") is None,
+      "online: 'unknown' with a default route -> try anyway (None), so the check off never stops update checks")
+(NET / "route").write_text(_route_kop)
+(NET / "ipv6_route").write_text("00000000000000000000000000000000 00 00000000000000000000000000000000 00 "
+                                "fe800000000000000000000000000001 00000400 00000001 00000000 00000003 wlp4s0\n")
+klopt(bm.has_default_route(), "online: an IPv6 default route counts too")
+klopt(bm.online_from("full") is True and bm.online_from("none") is False and bm.online_from("portal") is False
+      and bm.online_from("limited") is False, "online: full yes; none, portal and limited no")
+os.environ.pop("BUGOS_PROC_NET")
+
+# Secure Boot: bugos_anticheat's EFI reader (one parser), in a fake /sys.
+FSYS = TMP / "sys"
+os.environ["BUGOS_SYS"] = str(FSYS)
+klopt(bm.secure_boot() == "unsupported", "secure boot: no /sys/firmware/efi (legacy BIOS) -> Not supported")
+_efivars = FSYS / "firmware/efi/efivars"
+_efivars.mkdir(parents=True)
+_sb = _efivars / "SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+_sb.write_bytes(b"\x06\x00\x00\x00\x01")
+klopt(bm.secure_boot() == "on", "secure boot: the EFI variable says 1 -> On")
+_sb.write_bytes(b"\x06\x00\x00\x00\x00")
+klopt(bm.secure_boot() == "off", "secure boot: the EFI variable says 0 -> Off")
+_src = (ROOT / "system_files/usr/lib/bugos/python/bugos_config_meer.py").read_text(encoding="utf-8")
+klopt("ac.check_secure_boot(" in _src and "SecureBoot-" not in _src,
+      "secure boot: reuses bugos_anticheat.check_secure_boot (no second EFI parser)")
+klopt("secure boot: bad off" in PRIVACY_LOG.read_text(), "secure boot: the raw state goes to the journal")
+os.environ.pop("BUGOS_SYS")
+
+# Device encryption: lsblk -J -s (each mounted device with the devices under it).
+LSBLK = ('{"blockdevices": [{"name": "luks-0c1e", "type": "crypt", "fstype": "btrfs", '
+         '"mountpoints": ["/var/home", "/var", "/sysroot"], "children": [{"name": "nvme0n1p3", "type": "part", '
+         '"fstype": "crypto_LUKS", "mountpoints": [null], "children": [{"name": "nvme0n1", "type": "disk", '
+         '"fstype": null, "mountpoints": [null]}]}]}, {"name": "nvme0n1p2", "type": "part", "fstype": "ext4", '
+         '"mountpoints": ["/boot"], "children": [{"name": "nvme0n1", "type": "disk"}]}]}')
+klopt(bm.device_encryption() == "on" and ("lsblk", "-J", "-s", "-o", "NAME,TYPE,FSTYPE,MOUNTPOINTS") in OPDRACHTEN,
+      "device encryption: /sysroot on a LUKS device -> On")
+_plain = ('{"blockdevices": [{"name": "sda3", "type": "part", "fstype": "btrfs", "mountpoints": ["/sysroot", "/var"],'
+          ' "children": [{"name": "sda", "type": "disk", "fstype": null, "mountpoints": [null]}]}]}')
+klopt(bm.read_encryption(_plain) == "off", "device encryption: /sysroot on a plain partition -> Off")
+_raid = ('{"blockdevices": [{"name": "sda1", "type": "part", "mountpoints": ["/"], "children": '
+         '[{"name": "md0", "type": "raid1", "children": [{"name": "sdb2", "fstype": "crypto_LUKS"}]}]}]}')
+klopt(bm.read_encryption(_raid) == "on", "device encryption: LUKS under RAID under / (not BugOS's /sysroot) -> On")
+klopt(bm.read_encryption('{"blockdevices": []}') == "unknown" and bm.read_encryption("not json") == "unknown",
+      "device encryption: root not found or no answer -> unknown (the row hides)")
+
+# Signed updates: rpm-ostree's image reference.
+klopt(bm.updates_signed("ostree-image-signed:docker://ghcr.io/253ugursahin/bugos:latest") == "signed"
+      and bm.updates_signed("ostree-unverified-registry:ghcr.io/253ugursahin/bugos:latest") == "unverified"
+      and bm.updates_signed("") == "unknown", "updates: signed / not verified / not installed from an image")
+
+# The list of connections (Privacy details).
+os.environ["BUGOS_PRIVACY_CONNECTIONS"] = str(ROOT / "system_files/usr/share/bugos/privacy/connections.json")
+_cs = bm.connections()
+klopt(_cs and _cs[0].id == "updates" and _cs[0].hosts == ["ghcr.io"] and _cs[0].to == "ghcr.io"
+      and _cs[0].page == "updates" and any(c.id == "firefox" and c.group == "apps" for c in _cs),
+      "connections.json: read in its order, with hosts, receiver, page and group")
+klopt(bm.connections(TMP / "bestaat-niet.json") == [], "connections.json missing: an empty list, no crash")
+bi.draai = nep_draai
+
 # ------------------------------------------------------------------ 4. de pagina's (voorbeeldstand)
 bi.VOORBEELD = True
 os.environ["BUGOS_INSTELLINGEN_VOORBEELD"] = "1"
@@ -266,8 +376,58 @@ sm_.KiesDialoog.exec = _kies
 venster.ga_naar("privacy")
 wacht()
 pp = venster.paginas["privacy"]
-klopt(venster.huidige_groep() == "account" and pp.fw_kaart.isVisible() and pp.fw.isEnabled(),
-      "privacy: Account en privacy > Privacy, met de firewall")
+klopt(venster.huidige_groep() == "account" and pp.fw_kaart.isVisible() and pp.fw.isEnabled()
+      and pp.naam() == "Privacy en beveiliging",
+      "privacy: Account en privacy > Privacy en beveiliging, met de firewall")
+_titels = [r.titel.text() for r in pp.findChildren(mod.Rij) if r.isVisibleTo(pp)]
+klopt(_titels == ["Diagnostische gegevens", "Verbindingen", "Onthoud welke bestanden je opende",
+                  "Recente bestanden wissen", "Bewaren na opnieuw opstarten", "Klembordgeschiedenis wissen",
+                  "Connectiviteitscontrole", "Firewall", "Updates", "Secure Boot", "Apparaatversleuteling"],
+      f"privacy and security: Diagnostics, Activity, Clipboard, Network, Security; no Permissions yet ({_titels})")
+
+
+def _chip(rij) -> str:
+    return rij.findChild(sm_.Chip).text()
+
+
+klopt(_chip(pp.updates_rij) == "Ondertekend door BugOS" and _chip(pp.secure_rij) == "Aan"
+      and _chip(pp.versleuteld_rij) == "Uit" and pp.versleuteld_rij.uitleg.text() == "Gekozen tijdens de installatie",
+      "security: states read from the system as chips (signed, Secure Boot on, encryption off)")
+pp.check.click()
+wacht()
+klopt(bi._VB["connectivity_check"] is False and not pp.check.isChecked() and pp.check.isEnabled(),
+      "connectivity checks: the switch turns NetworkManager's check off (bi.set_connectivity_check)")
+_oud_set = bi.set_connectivity_check
+bi.set_connectivity_check = lambda aan: False
+pp.check.click()
+wacht()
+bi.set_connectivity_check = _oud_set
+klopt(not pp.check.isChecked() and "kon niet" in pp.melding.tekst.text(),
+      "connectivity checks: refused -> the switch flips back, with a short 'Couldn't change' message")
+bi._VB.update(connectivity_check=None, secure_boot="unsupported", device_encryption="unknown", updates_signed="unknown")
+pp.ververs()
+wacht()
+klopt(pp.net_kaart.isHidden() and pp.net_kop.isHidden() and _chip(pp.secure_rij) == "Niet ondersteund"
+      and pp.versleuteld_rij.isHidden() and pp.updates_rij.isHidden(),
+      "no connectivity check, legacy BIOS, unknown disk, not an image: card hidden, 'Not supported', rows hidden")
+bi._VB.update(connectivity_check=True, secure_boot="on", device_encryption="off", updates_signed="signed")
+pp.verbindingen_rij.geklikt.emit()
+wacht()
+pd = venster.paginas["privacydetails"]
+_namen = {c: r.titel.text() for c, r in pd.rijen.items()}
+klopt(venster.huidige() == "privacydetails" and venster.huidige_groep() == "account"
+      and _namen.get("updates") == "Systeemupdates" and "ghcr.io" in pd.rijen["updates"].uitleg.text()
+      and set(_namen) >= {"fsr4", "dlss", "mods", "firefox", "direct-apps", "connectivity"},
+      f"Connections opens Privacy details: one row per entry of connections.json ({sorted(_namen)})")
+klopt(pd.rijen["firefox"].uitleg.text() == "Mozilla · Standaard uit · aan te zetten in Firefox"
+      and pd.rijen["fsr4"].parent() is not None and pd.apps_kaart.isAncestorOf(pd.rijen["firefox"])
+      and pd.bugos_kaart.isAncestorOf(pd.rijen["updates"]),
+      "Privacy details: BugOS's own connections, then what apps do (Firefox diagnostic data off by default)")
+pd.rijen["time"].geklikt.emit()
+wacht()
+klopt(venster.huidige() == "tijd", "Privacy details: a row opens the page that sets it (Time -> Time and language)")
+venster.ga_naar("privacy")
+wacht()
 pp.recent.click()
 wacht()
 klopt(bi._VB["onthoud_recent"] is False and "niet meer" in pp.melding.tekst.text(), "recent uit, en dat zegt hij")
@@ -279,8 +439,9 @@ klopt(pp.fw.isChecked() and bi._VB["firewall"] is True, "firewall uitzetten en d
 sm_.vraag_ja = lambda *a, **k: True
 pp.fw.click()
 wacht()
-klopt(not pp.fw.isChecked() and bi._VB["firewall"] is False and "Zet hem aan" in pp.fw_rij.uitleg.text(),
-      "firewall uit na 'Uitzetten', en de uitleg zegt dat je hem beter aanzet")
+klopt(not pp.fw.isChecked() and bi._VB["firewall"] is False
+      and pp.fw_rij.uitleg.text() == "Uit · andere apparaten op het netwerk kunnen deze computer bereiken",
+      "firewall off after 'Turn off': the row says what that means, in one line")
 sm_.vraag_ja = _vraag
 venster.zoekveld.setText("opstarten")
 app.processEvents()
@@ -293,7 +454,16 @@ klopt("Toetsenbord" in gevonden, "zoeken: 'numlock' vindt Toetsenbord")
 venster.zoekveld.setText("firewall")
 app.processEvents()
 gevonden = [r.titel.text() for r in venster.paginas["start"].zoek_kaart.findChildren(mod.Rij)]
-klopt("Privacy" in gevonden, "zoeken: 'firewall' vindt Privacy")
+klopt("Privacy en beveiliging" in gevonden, "zoeken: 'firewall' vindt Privacy en beveiliging")
+for _woord in ("secure boot", "versleuteling", "telemetry", "connectivity"):
+    venster.zoekveld.setText(_woord)
+    app.processEvents()
+    gevonden = [r.titel.text() for r in venster.paginas["start"].zoek_kaart.findChildren(mod.Rij)]
+    klopt("Privacy en beveiliging" in gevonden, f"zoeken: '{_woord}' vindt Privacy en beveiliging ({gevonden[:3]})")
+klopt(mod.GROEP_VAN["privacy"].uen == "Your name and password, clock, language and keyboard, privacy and security."
+      and mod.GROEP_VAN["privacydetails"].sleutel == "account"
+      and mod.begin_pagina(["privacydetails"]) == "privacydetails",
+      "Account and privacy: its description names privacy and security; 'bugos-settings privacydetails' works")
 # The names of the sub-pages fit in the sidebar (they would otherwise end in '...').
 _nav = venster.nav
 _fm = _nav.fontMetrics()

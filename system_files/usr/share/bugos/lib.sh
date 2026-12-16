@@ -187,3 +187,31 @@ record_update_check() {
     rm -f "$dir/update-check.json.new" 2>/dev/null
     return 0
 }
+
+# bugos_online [check]: is the computer online? NetworkManager's connectivity 'full' is online; 'none', 'limited' and
+# 'portal' are not. 'unknown' (its connectivity check is off in Settings > Privacy and security, or cannot reach its
+# server) counts as online when there is a default route, so turning the check off never stops update checks.
+# 'check': let NetworkManager look again now. The same rule as bugos_config_meer.online_from in Python.
+bugos_online() {
+    local state
+    command -v nmcli >/dev/null 2>&1 || return 1
+    if [ "${1:-}" = check ]; then
+        state="$(LC_ALL=C nmcli -t networking connectivity check 2>/dev/null | tail -n 1)"
+    else
+        state="$(LC_ALL=C nmcli -t networking connectivity 2>/dev/null | tail -n 1)"
+    fi
+    case "$state" in
+    full) return 0 ;;
+    unknown | "") bugos_default_route ;;
+    *) return 1 ;;
+    esac
+}
+
+# bugos_default_route: is there a default route, IPv4 or IPv6 (/proc/net; BUGOS_PROC_NET in tests)?
+bugos_default_route() {
+    local net="${BUGOS_PROC_NET:-/proc/net}"
+    awk 'NR > 1 && $2 == "00000000" && $8 == "00000000" { found = 1 } END { exit !found }' "$net/route" 2>/dev/null &&
+        return 0
+    awk '$1 == "00000000000000000000000000000000" && $2 == "00" && $10 != "lo" { found = 1 } END { exit !found }' \
+        "$net/ipv6_route" 2>/dev/null
+}

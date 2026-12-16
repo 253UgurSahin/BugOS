@@ -261,6 +261,23 @@ klopt 'grep -A6 "^    bezig_weg() {" "$BIN/bugos-updatecheck" | grep -q "return 
 nep nmcli 'echo full'
 draai bugos-updatecheck
 klopt '[ "$code" -eq 0 ]' "U192: met internet maar kijken lukt niet: morgen weer, niet elk half uur (code $code)"
+# Connectivity checks off (Settings > Privacy and security): NetworkManager says 'unknown'. With a default route that
+# counts as online (lib.sh bugos_online), so the daily check still runs; without one it is offline (try again later).
+mkdir -p "$TMP/net-route" "$TMP/net-geen"
+printf 'Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n' >"$TMP/net-geen/route"
+cp "$TMP/net-geen/route" "$TMP/net-route/route"
+printf 'wlp4s0\t00000000\t0102A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\n' >>"$TMP/net-route/route"
+: >"$TMP/net-route/ipv6_route"
+printf '00000000000000000000000000000000 00 00000000000000000000000000000000 00 00000000000000000000000000000000 ffffffff 00000001 00000000 00200200 lo\n' >"$TMP/net-geen/ipv6_route"
+nep nmcli 'echo unknown'
+export BUGOS_PROC_NET="$TMP/net-route"
+draai bugos-updatecheck
+klopt '[ "$code" -eq 0 ]' "connectivity check off ('unknown') with a default route: online, so no retry storm (code $code)"
+export BUGOS_PROC_NET="$TMP/net-geen"
+draai bugos-updatecheck
+klopt '[ "$code" -eq 75 ]' "'unknown' without a default route (only the loopback): offline, try again later (code $code)"
+unset BUGOS_PROC_NET
+nep nmcli 'echo full'
 # U194: Annuleren bij het wachtwoord na 'Nu updaten' is geen 'De update is niet gelukt'.
 nep skopeo 'echo sha256:bb'
 nep notify-send 'echo nu'
@@ -327,6 +344,12 @@ klopt '[ $code -ne 0 ] && grep -q "Visual Studio Code could not be installed" "$
     "ontwikkelaar: online maar VS Code mislukt -> dat wordt gezegd, geen 'Are you online?'"
 klopt 'grep -q "status 503" "$LOGBOEK_DEV" && grep -qF "$LOGBOEK_DEV" "$TMP/vensters"' \
     "ontwikkelaar: wat flatpak zei blijft in ~/.local/state/bugos/ontwikkelaar.log, en de melding noemt dat bestand"
+# Connectivity checks off: NetworkManager says 'unknown'. Never 'You are not online' then: say which step failed.
+nep nmcli 'echo unknown'
+rm -f "$TMP/vensters"
+draai bugos-developer aan
+klopt '[ $code -ne 0 ] && grep -q "Visual Studio Code could not be installed" "$TMP/vensters" && ! grep -qi "not online" "$TMP/vensters"' \
+    "ontwikkelaar: connectivity check off ('unknown'): the failed step, never 'You are not online'"
 # Een gastnetwerk met een inlogpagina (NetworkManager: portal): eerst inloggen.
 nep nmcli 'echo portal'
 rm -f "$TMP/vensters"
@@ -1163,6 +1186,20 @@ klopt '[ "$code" -eq 0 ] && grep -q "bugos-panel taakbalk vastmaken org.mozilla.
     "Browser: Firefox picked: pinned when installed, not unpinned"
 klopt '! grep -q "org.mozilla.firefox" "$ROOT/system_files/usr/share/plasma/look-and-feel/org.bugos.desktop/contents/layouts/org.kde.plasma.desktop-layout.js"' \
     "Browser: the default taskbar pins no browser before one is installed"
+# Connectivity checks off (Settings > Privacy and security): NetworkManager says 'unknown'. Without a default route
+# that is offline (later); with one the browser comes at once.
+nep nmcli 'echo unknown'
+export BUGOS_PROC_NET="$TMP/net-geen"
+: >"$TMP/flatpak-log"
+draai bugos-browser kies com.microsoft.Edge
+klopt '[ "$code" -ne 0 ] && ! grep -q "^install" "$TMP/flatpak-log" && [ -e "$TMP/thuis/.config/bugos/browser.open" ]' \
+    "Browser: 'unknown' without a default route: not online, the choice stays open"
+export BUGOS_PROC_NET="$TMP/net-route"
+draai bugos-browser later
+klopt 'grep -qx "install --user -y flathub com.microsoft.Edge" "$TMP/flatpak-log" && [ ! -e "$TMP/thuis/.config/bugos/browser.open" ]' \
+    "Browser: connectivity check off ('unknown') with a default route: the browser comes at sign-in"
+unset BUGOS_PROC_NET
+nep nmcli 'echo full'
 if command -v shellcheck >/dev/null 2>&1; then
     klopt 'shellcheck -x "$BIN/bugos-browser"' "Browser: shellcheck vindt niets in bugos-browser"
 fi
@@ -1373,6 +1410,15 @@ klopt '[ $code -eq 6 ] && grep -q "^server" "$TMP/uit" && grep -q unauthorized "
 nep nmcli 'echo none'
 draai bugos-updates zoek
 klopt '[ $code -eq 5 ] && [ "$(tail -1 "$TMP/uit")" = offline ]' "zoek: not online -> 'offline' (code 5)"
+# Connectivity checks off: 'unknown' with a default route is online, so a refusal is the server's, not 'offline'.
+nep nmcli 'echo unknown'
+export BUGOS_PROC_NET="$TMP/net-route"
+draai bugos-updates zoek
+klopt '[ $code -eq 6 ] && grep -q "^server" "$TMP/uit"' "zoek: connectivity check off, default route -> 'server', not 'offline' (code $code)"
+export BUGOS_PROC_NET="$TMP/net-geen"
+draai bugos-updates zoek
+klopt '[ $code -eq 5 ] && [ "$(tail -1 "$TMP/uit")" = offline ]' "zoek: 'unknown' and no default route -> 'offline' (code $code)"
+unset BUGOS_PROC_NET
 printf '{"deployments":[{"booted":true,"timestamp":2000}]}' >"$TMP/status.json"
 draai bugos-updates zoek
 klopt '[ $code -eq 0 ] && [ "$(tail -1 "$TMP/uit")" = bij ]' "zoek: not installed from an image -> 'bij', nothing to compare"

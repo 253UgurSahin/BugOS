@@ -686,7 +686,7 @@ try:
                    (bi.apps_voor_soort, ("application/epub+zip",)), (bi.alle_apps, ()),
                    (bi.standaard_voor_soort, ("application/epub+zip",)),
                    (bi.zet_standaard_voor_soort, ("application/epub+zip", "org.kde.okular.desktop")),
-                   (bi.app_meldingen, ()), (bi.zet_app_meldingen, ("firefox", False))):
+                   (bi.app_meldingen, ()), (bi.zet_app_meldingen, ("firefox", False)), (bi.scanners, ())):
         _f(*_a)
 finally:
     bi.draai, bi.cups_draai, subprocess.run, subprocess.Popen = _oud28
@@ -694,6 +694,68 @@ klopt(not _gedraaid28, f"test 28: in de voorbeeldstand draait geen enkel program
 for _k in ("printers", "taken", "gevonden", "printer_opties", "soort_apps", "app_meldingen"):
     bi._VB.pop(_k, None)
 bi._VB["printers"] = None
+
+
+# ========================================================================= 8b. scanners (2026-12) ===
+# 'scanimage -L' as sane-backends 1.4 writes it (the device in `...', then vendor, model and type). sane-airscan finds
+# eSCL/WSD network scanners; the same scanner can also come through the escl backend; v4l lists webcams.
+SCANIMAGE_USB_NET = (
+    "device `airscan:e0:Canon TS5300 series' is a eSCL Canon TS5300 series ip=192.168.1.20\n"
+    "device `escl:https://192.168.1.20:443' is a Canon TS5300 series flatbed scanner\n"
+    "device `pixma:04A91827_123456' is a CANON Canon PIXMA MG5200 multi-function peripheral\n"
+    "device `v4l:/dev/video0' is a Noname Integrated Camera: Integrated C virtual device\n"
+    "device `hpaio:/net/HP_LaserJet_MFP_M28w?ip=192.168.1.5&queue=false' is a Hewlett-Packard "
+    "HP_LaserJet_MFP_M28w all-in-one\n"
+    "device `test:0' is a Noname frontend-tester virtual device\n")
+SCANIMAGE_NONE = ("\nNo scanners were identified. If you were expecting something different,\ncheck that the scanner is "
+                  "plugged in, turned on and detected by the\nsane-find-scanner tool (if appropriate).\n")
+_sc = bi.read_scanimage(SCANIMAGE_USB_NET)
+klopt([(s.name, s.network) for s in _sc] == [("Canon PIXMA MG5200", False), ("Canon TS5300 series", True),
+                                            ("HP LaserJet MFP M28w", True)],
+      f"scanners: names without vendor doubles or SANE types; no webcam, no test device ({[s.name for s in _sc]})")
+klopt(_sc[1].device == "airscan:e0:Canon TS5300 series",
+      "scanners: one scanner through airscan and escl is listed once, with the airscan device")
+klopt(bi.read_scanimage(SCANIMAGE_NONE) == [] and bi.read_scanimage("") == [], "scanners: none found -> empty list")
+klopt(bi.scanner_name("Brother DS-640 sheetfed scanner") == "Brother DS-640"
+      and bi.scanner_name("EPSON Epson DS-1630") == "Epson DS-1630",
+      "scanners: 'Brother DS-640', not 'Brother DS-640 sheetfed scanner'; 'EPSON Epson' once")
+# scanners() runs scanimage -L (a fake on PATH), at most 15 s, and writes what it found to the journal.
+_scan_bin = TMP / "scan-bin"
+_scan_bin.mkdir()
+_scan_log = TMP / "scanners.log"
+(_scan_bin / "scanimage").write_text("#!/usr/bin/bash\necho \"$*\" >>\"" + str(TMP / "scanimage-args") + "\"\n"
+                                    "cat \"" + str(TMP / "scanimage-out") + "\"\n")
+(_scan_bin / "scanimage").chmod(0o755)
+(TMP / "scanimage-out").write_text(SCANIMAGE_USB_NET)
+_oud_path, _oud_vb = os.environ["PATH"], bi.VOORBEELD
+os.environ.update(PATH=f"{_scan_bin}:{_oud_path}", BUGOS_SCANNERS_LOG=str(_scan_log))
+bi.VOORBEELD = False
+try:
+    _echt = bi.scanners()
+    klopt([s.name for s in _echt] == [s.name for s in _sc] and (TMP / "scanimage-args").read_text() == "-L\n"
+          and "airscan:e0:Canon TS5300 series (Canon TS5300 series)" in _scan_log.read_text()
+          and "raw:" in _scan_log.read_text(),
+          "scanners(): scanimage -L, and the devices plus its raw output go to the journal (bugos-scanners)")
+    klopt(bi.SCAN_TIMEOUT == 15, "scanners(): discovery stops after 15 s")
+    (_scan_bin / "scanimage").write_text("#!/usr/bin/bash\nsleep 30\n")
+    bi.SCAN_TIMEOUT = 1
+    klopt(bi.scanners() == [] and "timed out" in _scan_log.read_text(),
+          "scanners(): no answer in time -> no scanners, and the journal says it timed out")
+    bi.SCAN_TIMEOUT = 15
+    os.environ["PATH"] = "/nonexistent"
+    _oud_x = os.access
+    os.access = lambda p, m: False if str(p).endswith("scanimage") else _oud_x(p, m)
+    klopt(bi.scanners() is None, "scanners(): no SANE on this computer -> None (no Scanners card)")
+    os.access = _oud_x
+finally:
+    os.environ["PATH"], bi.VOORBEELD = _oud_path, _oud_vb
+    bi.SCAN_TIMEOUT = 15
+klopt(bi.scan_command("flatpak:org.kde.skanpage", "airscan:e0:Canon TS5300 series")
+      == ["flatpak", "run", "org.kde.skanpage", "--device", "airscan:e0:Canon TS5300 series"]
+      and bi.scan_command("skanlite", "pixma:1") == ["skanlite", "-d", "pixma:1"]
+      and bi.scan_command("simple-scan", "pixma:1") == ["simple-scan", "pixma:1"]
+      and bi.scan_command("skanpage") == ["skanpage"],
+      "Scan opens the scanning app with that scanner chosen (Skanpage --device, Skanlite -d, Simple Scan's argument)")
 
 
 # =========================================================================== 9. het venster ===
@@ -738,6 +800,44 @@ wacht()
 pp = venster.paginas["printers"]
 klopt(len(pp.lijst.findChildren(mod.Rij)) == 2 and "wacht" in pp.wacht_rij.titel.text(),
       "venster: twee printers en de wachtrij (zoals test_settings)")
+_scan_titels = [(r.titel.text(), r.uitleg.text()) for r in pp.scanner_rijen]
+klopt(_scan_titels == [("Canon TS5300 series", "Netwerk"), ("Epson DS-1630", "USB")]
+      and all(r.rechts.text() == "Scannen" for r in pp.scanner_rijen)
+      and pp.lay.indexOf(pp.scanner_kaart) < pp.lay.indexOf(pp.scan_rij.parentWidget()),
+      f"Scanners card: each scanner (Network or USB) with Scan, above the Scanning card ({_scan_titels})")
+klopt(pp.scan_rij.titel.text() == "Scannen" and pp.scan_rij.uitleg.text() == "Opent Skanpage",
+      "Scanning: the row is called Scan and says it opens Skanpage")
+_gestart_scan: list = []
+_echt_start_scan = sm.start
+sm.start = lambda *c: _gestart_scan.append(c)
+bi.VOORBEELD = False
+pp.scanprogramma = "flatpak:org.kde.skanpage"
+pp.scanner_rijen[0].rechts.click()
+bi.VOORBEELD = True
+sm.start = _echt_start_scan
+klopt(_gestart_scan == [("flatpak", "run", "org.kde.skanpage", "--device", "airscan:e0:Canon TS5300 series")],
+      f"Scan on a scanner: Skanpage opens with that scanner chosen ({_gestart_scan})")
+_echt_scanners = bi.scanners
+bi.scanners = lambda: []
+pp.ververs()
+wacht()
+klopt([r.titel.text() for r in pp.scanner_rijen] == ["Geen scanners gevonden"] and not pp.scanner_kaart.isHidden(),
+      "Scanners card: nothing found -> 'No scanners found'")
+bi.scanners = lambda: None
+pp.ververs()
+wacht()
+klopt(pp.scanner_kaart.isHidden() and pp._kaart_kop(pp.scanner_kaart).isHidden(),
+      "Scanners card: no SANE on this computer -> no card and no heading")
+bi.scanners = _echt_scanners
+_oud_sp = bi.scanprogramma
+bi.scanprogramma = lambda: None
+pp.ververs()
+wacht()
+bi.scanprogramma = _oud_sp
+klopt(pp.scan_rij.uitleg.text() == "Installeer Skanpage uit de Winkel",
+      "Scanning without an app: 'Install Skanpage from the Store'")
+pp.ververs()
+wacht()
 rijen = pp.lijst.findChildren(mod.Rij)
 klopt(rijen[0].uitleg.text() == "Klaar om te printen · Studeerkamer" and rijen[1].uitleg.text().startswith("Gestopt"),
       f"venster: klaar met de plek erbij; de Canon is gestopt ({[r.uitleg.text() for r in rijen]})")
@@ -945,14 +1045,16 @@ sm.PrinterToevoegen.exec = _echt_exec_t
 wacht()
 klopt(pp.melding.tekst.text() == "Kantoorprinter is toegevoegd." and pp.melding.knop.text() == "Testpagina printen",
       "toevoegen: 'Kantoorprinter is toegevoegd.' met de knop 'Testpagina printen'")
-# Standaardprogramma's (test 27): tien soorten, en 'Een ander soort bestand...' in plaats van KDE's bestandstypes.
+# Standaardprogramma's (test 27): elf soorten (PowerPoint since 2026-12), en 'Een ander soort bestand...' in plaats
+# van KDE's bestandstypes.
 pg = venster.paginas["programmas"]
 venster.ga_naar("programmas")
 wacht()
-klopt(len(pg.rijen) == 10 and list(pg.rijen)[5:9] == ["pdf", "kantoor", "rekenen", "zip"]
+klopt(len(pg.rijen) == 11 and list(pg.rijen)[5:10] == ["pdf", "kantoor", "rekenen", "presentaties", "zip"]
       and pg.rijen["kantoor"].uitleg.text() == "LibreOffice Writer" and pg.rijen["zip"].uitleg.text() == "Uitpakken"
+      and pg.rijen["presentaties"].uitleg.text() == "LibreOffice Impress"
       and pg.ander.text() == "Een ander soort bestand...",
-      f"programma's: tien soorten (ook Word, Excel en zip) en 'Een ander soort bestand...' "
+      f"programma's: elf soorten (ook Word, Excel, PowerPoint en zip) en 'Een ander soort bestand...' "
       f"({[(k, r.uitleg.text()) for k, r in pg.rijen.items()]})")
 _keuzes_rij: list = []
 
@@ -1042,9 +1144,20 @@ sm.bi.apps_voor = lambda sleutel, taal="nl": []
 _items19 = venster.paginas["programmas"].keuzes("mail")
 sm.bi.apps_voor = _echt_apps_voor
 _items19[0][2]()
-sm.start = _echt_start
-klopt(len(_items19) == 1 and _gestart == [("bugos-store", "--zoek", "mail")] and "Winkel" in _items19[0][1],
+klopt(len(_items19) == 1 and _gestart == [("bugos-store", "--zoek", "mail")]
+      and _items19[0][1] == "Een app zoeken in de Winkel",
       f"B-19: geen mailprogramma: de Winkel zoekt meteen naar mail-apps ({_gestart})")
+# With apps: they come first, 'Get an app in the Store' last (Windows: "Look for an app in the Microsoft Store").
+_gestart.clear()
+_items_pres = venster.paginas["programmas"].keuzes("presentaties")
+_items_pres[-1][2]()
+sm.start = _echt_start
+klopt([x[1] for x in _items_pres] == ["LibreOffice Impress", "Een app zoeken in de Winkel"]
+      and _items_pres[0][0] == "vink" and _gestart == [("bugos-store", "--zoek", "office")],
+      f"Default apps: Presentations lists Impress (chosen), then 'Get an app in the Store' for office apps ({_gestart})")
+klopt("presentaties" in venster.paginas["programmas"].rijen
+      and venster.paginas["programmas"].rijen["presentaties"].titel.text() == "Presentaties (PowerPoint)",
+      "Default apps: the page has a Presentations (PowerPoint) row")
 klopt(set(sm.WINKEL_ZOEK) == {s[0] for s in sm.bi.SOORTEN}, "B-19: elke soort heeft een zoekwoord voor de Winkel")
 _bron = (PY / "bugos_settings_meldingen.py").read_text(encoding="utf-8")
 klopt("kcm_" not in _bron and "kde_instelling" not in _bron

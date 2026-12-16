@@ -247,7 +247,8 @@ _segmenten = [x for x in venster.findChildren(sys.modules["bugos_widgets"].Segme
 klopt(not _segmenten, f"sub-pages: no segmented choice between pages anywhere in Settings ({len(_segmenten)})")
 klopt([(g.sleutel, _nav.delen(g.sleutel)) for g in mod.GROEPEN if len(g.paginas) > 1]
       == [("apparaten", ["bluetooth", "printers", "muis"]), ("geluid-groep", ["geluid", "meldingen"]),
-          ("beeld", ["scherm", "uiterlijk", "taakbalk"]), ("account", ["inloggen", "tijd", "toetsenbord", "privacy"]),
+          ("beeld", ["scherm", "uiterlijk", "taakbalk"]),
+          ("account", ["inloggen", "tijd", "toetsenbord", "privacy", "privacydetails"]),
           ("apps", ["mijnapps", "programmas", "spelen", "captures", "graphics-card"]),
           ("systeem", ["updates", "updatedetails", "opstarten", "over", "geavanceerd"])],
       "sub-pages: every section with several pages has them as sub-pages (Taskbar and Update details too)")

@@ -334,7 +334,8 @@ zoek)
         [ "$poging" = 1 ] && sleep "${BUGOS_ZOEK_WACHT:-10}"
     done
     if [ "$gelukt" = 0 ]; then
-        if [ "$(LC_ALL=C nmcli -t networking connectivity check 2>/dev/null)" = full ]; then
+        # Online ('full', or 'unknown' with a default route when the connectivity check is off): the server refused.
+        if bugos_online check; then
             echo server
             tail -n 20 "$FOUTEN" >&2
             exit 6

@@ -206,13 +206,14 @@ GEEN_INTERNET = ("could not resolve", "temporary failure in name resolution", "n
 
 
 def online() -> bool | None:
-    """Werkt het internet? (NetworkManager kijkt zelf even: 'full' = ja.) None als we het niet weten."""
+    """Werkt het internet? (NetworkManager kijkt zelf even: 'full' = ja.) None als we het niet weten: also 'unknown'
+    with a default route, when NetworkManager's connectivity check is off (Privacy and security), see bi.online_from."""
     if not bestaat("nmcli"):
         return None
     code, uit = draai("nmcli", "-t", "networking", "connectivity", "check", timeout=15)
     if code != 0 or not uit.strip():
         return None
-    return uit.strip().splitlines()[-1].strip() == "full"
+    return bi.online_from(uit.strip().splitlines()[-1])
 
 
 def update_fout(uit: str, internet: bool | None = None) -> str:

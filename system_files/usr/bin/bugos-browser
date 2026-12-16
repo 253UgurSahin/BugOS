@@ -101,8 +101,9 @@ installeer() {
     return 1
 }
 
+# 'full', or 'unknown' with a default route (the connectivity check is off): lib.sh bugos_online.
 online() {
-    [ "$(LC_ALL=C nmcli -t networking connectivity check 2>/dev/null | tail -n 1)" = full ]
+    bugos_online check
 }
 
 kies() {
