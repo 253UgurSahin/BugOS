@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""Test of the system report (bugos_report; Settings > Troubleshoot > Save report…, and bugos-help --report).
+
+What we check, with fake programs that print a user name, home path, MAC, IPv4, IPv6, e-mail address and Wi-Fi
+name (nothing on this computer is read for the report itself):
+  - redaction: every one of those is gone from every file, ordinary text (times, versions, 'serial8250') stays;
+  - the archive: bugos-report-YYYYMMDD-HHMM.tar.zst (or .zip by its name) with exactly the files of the list and
+    README.txt, all in one folder;
+  - a program that is missing makes its file say 'unavailable' (and the journal line lists it), never an error;
+  - the system journal without access says 'Needs an administrator.';
+  - nothing under the home folder is opened except the archive being written (no personal files);
+  - the journal line (bugos-report) never has a path of the home folder;
+  - the page: Save report… asks (dialog), saves in the background, then 'Report saved' with Show in folder;
+    a failure says "Couldn't save the report."
+
+Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_report.py
+"""
+
+from __future__ import annotations
+
+import builtins
+import importlib.machinery
+import importlib.util
+import io
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PY = ROOT / "system_files" / "usr" / "lib" / "bugos" / "python"
+sys.path.insert(0, str(PY))
+sys.dont_write_bytecode = True
+TMP = Path(tempfile.mkdtemp(prefix="bugos-report-test-"))
+HOME = TMP / "home" / "bugie"
+(HOME / "Documents").mkdir(parents=True)
+(HOME / ".config").mkdir()
+(HOME / "Documents" / "diary.txt").write_text("my secret diary\n")
+REPORT_LOG = TMP / "report-journal.log"
+os.environ.update(HOME=str(HOME), LC_ALL="en_US.UTF-8", LANG="en_US.UTF-8", XDG_CONFIG_HOME=str(HOME / ".config"),
+                  XDG_DATA_HOME=str(HOME / ".local/share"), BUGOS_REPORT_LOG=str(REPORT_LOG),
+                  BUGOS_SYS=str(TMP / "sys"), QT_QPA_PLATFORM="offscreen", BUGOS_INSTELLINGEN_VOORBEELD="1")
+os.environ.pop("LANGUAGE", None)
+
+# Fake programs: each prints something personal, the way the real one would.
+BIN = TMP / "bin"
+BIN.mkdir()
+PERSONAL = {
+    "uname": "Linux annas-laptop 6.18.4-200.fc44.x86_64 #1 SMP x86_64 GNU/Linux",
+    "lsblk": "NAME SIZE TYPE FSTYPE FSUSE% ROTA TRAN\nnvme0n1 1.8T disk  0 nvme\n/home/bugie/Documents mounted",
+    "lspci": "03:00.0 VGA compatible controller [0300]: NVIDIA Corporation AD104 [10de:2782] (rev a1)\n"
+             "\tSubsystem: Device SerialNumber=ABC123XYZ\n\tKernel driver in use: nvidia",
+    "lsusb": "Bus 001 Device 002: ID 046d:c52b Logitech, Inc. Unifying Receiver\n  iSerial 3 4F3A2B1C",
+    "systemd-analyze": "Startup finished in 3.2s (kernel) + 4.8s (initrd) + 20.1s (userspace) = 28.1s",
+    "systemctl": "0 loaded units listed.",
+    "journalctl": "[ 12.345678] NetworkManager[812]: <info> device (wlp4s0): Activation: starting connection 'Anna Home 5G'\n"
+                  "[ 13.000001] wpa_supplicant[900]: wlp4s0: SME: Trying to authenticate with 3c:52:82:aa:bb:cc "
+                  "(SSID='Anna Home 5G' freq=5180 MHz)\n"
+                  "[ 14.100000] kernel: serial8250: ttyS0 at I/O 0x3f8 (irq = 4, base_baud = 115200) is a 16550A\n"
+                  "[ 15.000000] bugie: opened /home/bugie/Documents/diary.txt; mail anna.devries@example.org\n"
+                  "[ 16.000000] dhcp4 (wlp4s0): address 192.168.1.23, gateway 192.168.1.1, v6 2a02:a46b:1c2d:0:1e3f::17 "
+                  "fe80::1e3f:aaff:fe12:3456\n"
+                  "[ 17.000000] Anna de Vries signed in on annas-laptop at 10:00:00; Qt::AlignLeft ok, version 6.18.44",
+    "coredumpctl": "TIME PID UID GID SIG COREFILE EXE\nTue 2026-12-15 10:00:00 CET 1234 1000 1000 SIGSEGV present "
+                   "/home/bugie/.local/bin/thing",
+    "wpctl": "Audio\n ├─ Sinks:\n │  *   48. Anna's Headphones [vol: 0.40]",
+    "nmcli": "connected:full:enabled:enabled\nwlp4s0:wifi:connected:Anna Home 5G",
+    "flatpak": "org.videolan.VLC\t3.0.21\tstable\tsystem",
+    "rpm-ostree": '{"deployments": [{"id": "fedora-1", "version": "44.20261215", "booted": true, '
+                  '"origin": "/home/bugie/x", "requested-local-packages": ["x"]}]}',
+}
+for prog, text in PERSONAL.items():
+    (BIN / prog).write_text(f"#!/bin/sh\ncat <<'EOF'\n{text}\nEOF\n")
+    (BIN / prog).chmod(0o755)
+for real in ("cat", "sh", "zstd", "xdg-user-dir"):
+    if shutil.which(real):
+        (BIN / real).symlink_to(shutil.which(real))
+# No kscreen-doctor: its file must say 'unavailable'.
+os.environ["PATH"] = str(BIN)
+
+import bugos_report as report  # noqa: E402
+
+fouten = 0
+
+
+def klopt(voorwaarde: bool, wat: str) -> None:
+    global fouten
+    print(("OK    " if voorwaarde else "FAIL  ") + wat, flush=True)
+    if not voorwaarde:
+        fouten += 1
+
+
+# zstd: the real program (in the image, on the CI runner) or Python 3.14's module; without either (an older Python
+# on a developer machine) the archive format is checked with a pass-through stand-in.
+try:
+    from compression import zstd as _pyzstd  # type: ignore[import-not-found]
+except ImportError:
+    _pyzstd = None
+ECHTE_ZSTD = shutil.which("zstd", path=str(BIN)) is not None or _pyzstd is not None
+if not ECHTE_ZSTD:
+    report._zstd = lambda data: b"FAKEZSTD" + data
+
+
+def unzstd(data: bytes) -> bytes:
+    if not ECHTE_ZSTD:
+        assert data.startswith(b"FAKEZSTD")
+        return data[len(b"FAKEZSTD"):]
+    if shutil.which("zstd", path=str(BIN)):
+        return subprocess.run([str(BIN / "zstd"), "-d", "-c"], input=data, capture_output=True, check=True).stdout
+    return _pyzstd.decompress(data)
+
+
+R = report.Redactor(user="bugie", full_name="Anna de Vries", hosts=("annas-laptop",), home=str(HOME))
+SECRETS = ["bugie", "Anna de Vries", "annas-laptop", str(HOME), "3c:52:82:aa:bb:cc", "192.168.1.23", "192.168.1.1",
+           "2a02:a46b:1c2d:0:1e3f::17", "fe80::1e3f:aaff:fe12:3456", "anna.devries@example.org", "Anna Home 5G",
+           "ABC123XYZ", "4F3A2B1C"]
+
+# ================================================================================================== redaction ===
+_tekst = report.redact(PERSONAL["journalctl"] + "\n" + PERSONAL["uname"] + "\n" + PERSONAL["lspci"] + "\n"
+                       + PERSONAL["lsusb"] + "\nssid=CoffeeShop\n", R)
+_over = [s for s in SECRETS if s in _tekst] + (["CoffeeShop"] if "CoffeeShop" in _tekst else [])
+klopt(not _over, f"redaction: user name, full name, computer name, home path, MAC, IPv4, IPv6, e-mail, Wi-Fi name and "
+                 f"serials are removed ({_over})")
+for _blijft in ("10:00:00", "Qt::AlignLeft", "serial8250", "6.18.44", "wlp4s0", "NVIDIA Corporation AD104 [10de:2782]",
+                "~/Documents/diary.txt"):
+    klopt(_blijft in _tekst, f"redaction: ordinary text stays: {_blijft!r}")
+klopt(report.redact("user bo, /home/bo/x", report.Redactor(user="bo", home="/home/bo")) == "user bo, ~/x",
+      "redaction: a user name of 2 letters stays as a word (too common), its home path still goes")
+
+# ================================================================================================ collecting ===
+_files = report.build(include_apps=True, checks="Sound: Muted\nTroubleshooting on annas-laptop", journal=None,
+                      redactor=R, now=time.mktime((2026, 12, 15, 10, 7, 0, 0, 0, -1)))
+klopt(list(_files) == report.file_list() and list(_files)[-1] == "README.txt",
+      f"collect: exactly the files of the list, then README.txt ({list(_files)})")
+klopt(_files["display.txt"].strip() == report.UNAVAILABLE, f"collect: a missing program (kscreen-doctor) says "
+                                                           f"'unavailable' ({_files['display.txt'][:40]!r})")
+_alles = "\n".join(_files.values())
+_over = [s for s in SECRETS if s in _alles]
+klopt(not _over, f"collect: nothing personal in any file ({_over})")
+klopt('"origin"' not in _files["rpm-ostree-status.json"] and '"version": "44.20261215"' in _files["rpm-ostree-status.json"],
+      "collect: rpm-ostree status keeps only the deployment fields that are not personal")
+klopt("org.videolan.VLC" in _files["apps.txt"] and
+      report.build(include_apps=False, checks="", redactor=R)["apps.txt"] == "Not included.",
+      "collect: the app list only with 'Include installed apps'")
+klopt("No personal files" in _files["README.txt"] and "MAC addresses" in _files["README.txt"]
+      and "does not upload" in _files["README.txt"], "README.txt: says what is in it and what was removed")
+_oud = report.can_read_system_journal
+report.can_read_system_journal = lambda: False
+klopt(report.system_journal() == report.NEEDS_ADMIN, "collect: the system journal without access: 'Needs an administrator.'")
+report.can_read_system_journal = _oud
+
+# ============================================================================================ the archive, read ===
+opened: list[tuple[str, str]] = []
+_echt_open, _echt_io_open, _echt_os_open = builtins.open, io.open, os.open
+
+
+def _mode(args, kw) -> str:
+    return str(args[0] if args else kw.get("mode", "r"))
+
+
+def spy_open(file, *args, **kw):
+    if isinstance(file, (str, os.PathLike)):
+        opened.append((os.path.abspath(os.fspath(file)), _mode(args, kw)))
+    return _echt_open(file, *args, **kw)
+
+
+def spy_io_open(file, *args, **kw):
+    if isinstance(file, (str, os.PathLike)):
+        opened.append((os.path.abspath(os.fspath(file)), _mode(args, kw)))
+    return _echt_io_open(file, *args, **kw)
+
+
+def spy_os_open(path, flags, *args, **kw):
+    opened.append((os.path.abspath(os.fspath(path)), "w" if flags & (os.O_WRONLY | os.O_RDWR) else "r"))
+    return _echt_os_open(path, flags, *args, **kw)
+
+
+REPORT_LOG.write_text("")
+dest = HOME / "Documents" / report.default_name()
+builtins.open, io.open, os.open = spy_open, spy_io_open, spy_os_open
+try:
+    pad, n, size = report.save(dest, include_apps=True, checks="Sound: Muted", journal=None, redactor=R)
+finally:
+    builtins.open, io.open, os.open = _echt_open, _echt_io_open, _echt_os_open
+klopt(pad == dest and dest.is_file() and n == len(report.file_list()) and size == dest.stat().st_size
+      and not list(dest.parent.glob(".*.part")),
+      f"save: {dest.name} in Documents, no temporary file left ({n} files, {size} bytes)")
+import re  # noqa: E402
+
+klopt(re.fullmatch(r"bugos-report-\d{8}-\d{4}\.tar\.zst", report.default_name()) is not None,
+      f"save: the name is bugos-report-YYYYMMDD-HHMM.tar.zst ({report.default_name()})")
+_home_geopend = sorted({p for p, _m in opened if p.startswith(str(HOME)) and p not in (str(dest), str(dest.parent / f'.{dest.name}.part'))})
+klopt(not _home_geopend, f"save: nothing in the home folder is opened but the archive itself ({_home_geopend})")
+klopt(all(p != str(HOME / "Documents" / "diary.txt") for p, _m in opened), "save: personal files are never read")
+with tarfile.open(fileobj=io.BytesIO(unzstd(dest.read_bytes()))) as tar:
+    _namen = tar.getnames()
+    _inhoud = {m.name.split("/", 1)[1]: tar.extractfile(m).read().decode() for m in tar.getmembers() if m.isfile()}
+_map = dest.name.removesuffix(".tar.zst")
+klopt(_namen == [f"{_map}/{f}" for f in report.file_list()],
+      f"archive (.tar.zst{'' if ECHTE_ZSTD else ', format only: no zstd here'}): exactly the files, in one folder "
+      f"({_namen[:3]}…)")
+klopt(not [s for s in SECRETS if s in "\n".join(_inhoud.values())], "archive: nothing personal in it")
+_log = REPORT_LOG.read_text()
+klopt(_log.startswith(f"report written, {n} files, {size} bytes, zst") and "display.txt" in _log
+      and str(HOME) not in _log and "bugie" not in _log,
+      f"journal: one line with the count, size and what was unavailable, never a home path ({_log.strip()})")
+zdest = HOME / "Documents" / "report.zip"
+report.save(zdest, include_apps=False, checks="x", journal="", redactor=R)
+with zipfile.ZipFile(zdest) as z:
+    _znamen = z.namelist()
+klopt(len(_znamen) == len(report.file_list()) and all(n.split("/", 1)[1] in report.file_list() for n in _znamen),
+      f"archive (.zip by its name): the same files ({len(_znamen)})")
+
+# ======================================================================================================= page ===
+lader = importlib.machinery.SourceFileLoader("instellingen", str(ROOT / "system_files" / "usr" / "bin" / "bugos-settings"))
+spec = importlib.util.spec_from_loader("instellingen", lader)
+mod = importlib.util.module_from_spec(spec)
+sys.modules["instellingen"] = mod
+lader.exec_module(mod)
+import bugos_kiezer  # noqa: E402
+import bugos_settings_troubleshoot as st  # noqa: E402
+from PySide6.QtWidgets import QDialog  # noqa: E402
+
+app = mod.maak_app("bugos-settings", "bugos-settings", ["test"])
+venster = mod.Instellingen("troubleshoot")
+venster.show()
+page = venster.paginas["troubleshoot"]
+
+
+def wacht(tot, seconden: float = 15) -> bool:
+    eind = time.monotonic() + seconden
+    while time.monotonic() < eind:
+        app.processEvents()
+        if tot():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+wacht(lambda: not page.bezig)
+d = st.ReportDialog(None, can_read_journal=False)
+klopt(d.windowTitle() == "Save report" and d.apps.isChecked() and not d.logs.isChecked()
+      and d.logs_row.isVisibleTo(d) and not d.details.isVisibleTo(d),
+      "dialog: Include installed apps (on), Include system logs (off, only without journal access), Details folded")
+d.details_button.click()
+klopt(d.details.isVisibleTo(d) and d.details.text().splitlines() == report.file_list(), "dialog: Details lists the files")
+d2 = st.ReportDialog(None, can_read_journal=True)
+klopt(not d2.logs_row.isVisibleTo(d2),
+      "dialog: with journal access there is no extra switch")
+
+_vraag: list = []
+st.ReportDialog.exec = lambda self: QDialog.DialogCode.Accepted
+bugos_kiezer.bewaar_als = lambda *a, **kw: (_vraag.append((a, kw)), str(HOME / "Documents" / "mine"))[1]
+_gestart: list = []
+st.start = lambda *a: _gestart.append(a) or True
+page.save_button.click()
+klopt(page.save_button.text() == "Saving…" and not page.save_button.isEnabled(), "page: Save report… saves in the background")
+klopt(wacht(lambda: page.melding.tekst.text() == "Report saved"), f"page: then 'Report saved' ({page.melding.tekst.text()})")
+klopt((HOME / "Documents" / "mine.tar.zst").is_file() and _vraag and _vraag[0][1].get("sleutel") == "bugos-settings/report"
+      and str(_vraag[0][0][2]).startswith(str(HOME / "Documents" / "bugos-report-")),
+      "page: the BugOS file picker, starting in Documents with bugos-report-<date>.tar.zst")
+_knop = [k for k in page.melding.findChildren(st.Knop) if k.text() == "Show in folder"]
+if _knop:
+    _knop[0].click()
+klopt(_gestart == [("bugos-files", str(HOME / "Documents"))], f"page: Show in folder opens Files there ({_gestart})")
+bugos_kiezer.bewaar_als = lambda *a, **kw: str(TMP / "no-such-folder" / "r.tar.zst")
+REPORT_LOG.write_text("")
+page.save_button.click()
+klopt(wacht(lambda: page.melding.tekst.text() == "Couldn't save the report.") and page.save_button.isEnabled()
+      and "no-such-folder" not in REPORT_LOG.read_text() and "report failed" in REPORT_LOG.read_text(),
+      f"page: a failure says \"Couldn't save the report.\" (the journal line has no path) ({REPORT_LOG.read_text().strip()})")
+venster.close()
+
+shutil.rmtree(TMP, ignore_errors=True)
+print(f"\nFailures: {fouten}")
+sys.exit(1 if fouten else 0)

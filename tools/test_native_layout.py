@@ -299,7 +299,7 @@ def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = Fa
         else:
             kijk(app_naam, "begin", venster)
 
-    APPS = {"settings": "bugos-settings", "welcome": "bugos-welcome", "help": "bugos-help", "store": "bugos-store",
+    APPS = {"settings": "bugos-settings", "welcome": "bugos-welcome", "store": "bugos-store",
             "backup": "bugos-backup", "switch": "bugos-switch", "tasks": "bugos-task-manager", "files": "bugos-files"}
     if teksten:
         APPS = {k: APPS[k] for k in ("settings", "tasks")}
@@ -323,9 +323,6 @@ def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = Fa
         sys.argv = [str(BIN / programma)] + ([os.environ["HOME"]] if app_naam == "files" else [])
         try:
             g.update(runpy.run_path(str(BIN / programma), run_name="layout_test"))
-            if app_naam == "help":
-                Uitslag, OK = g["Uitslag"], g["OK"]
-                g["CONTROLES"][:] = [lambda: Uitslag("Internet", OK, "You are connected to the internet.")]
             if app_naam == "store":   # (runpy geeft een kopie: de functies kijken in hun eigen globals)
                 echt_lees = g["lees_catalogus"]
                 g["main"].__globals__["lees_catalogus"] = \
@@ -1099,8 +1096,8 @@ verwerk()
 # ------------------------------------------------------------------------- past elk venster? (T-FIT) ---
 for _naam, _problemen, _klaar in schermtest():
     # De ronde 'half scherm' bouwt alleen Instellingen (B-02), the 'tasks' rounds only Task Manager; the others all
-    # eight apps.
-    klopt(len(_klaar) == (1 if "half" in _naam or "tasks" in _naam else 8),
+    # seven apps (Troubleshoot, once its own app, is a page of Settings).
+    klopt(len(_klaar) == (1 if "half" in _naam or "tasks" in _naam else 7),
           f"T-FIT {_naam}: alle apps van deze ronde zijn gebouwd en bekeken ({', '.join(_klaar)})")
     _echt = []
     for _p in _problemen:

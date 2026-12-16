@@ -148,7 +148,37 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
         not under Settings; closing Settings leaves Steam running
 - [ ] Run `bugos-updates status` in the terminal
 - [ ] Open **Settings** and search for "wifi"
-- [ ] Open **Something is not working** and mute the sound: do you get an "Unmute" button?
+- [ ] Open **Troubleshoot** (Start menu, Win+X, or Settings > Updates and system > Troubleshoot) and mute the sound:
+      the headline says "1 problem found" and the row says "Sound · Muted" with an **Unmute** button. Unmute: after a
+      moment it checks again and says "No problems found" (automated: `QT_QPA_PLATFORM=offscreen python3 tools/test_help.py`)
+  - [ ] Plug a monitor or TV with speakers into HDMI/DisplayPort and switch its sound profile off (pavucontrol >
+        Configuration > Off) while no other output is chosen: Troubleshoot says "Sound output · HDMI audio is off"
+        with **Use HDMI audio**, which brings the sound back on the screen
+  - [ ] Pause a printer with a job in its queue for more than 10 minutes: "Printer · Print queue is stuck" with
+        **Clear print queue**; `lpstat -o` is empty afterwards
+  - [ ] Bluetooth headphones in headset mode (call quality) with no call running: "Bluetooth audio · Headset mode (low
+        quality)" with **Switch to high quality**
+  - [ ] A slow start (over 60 s of kernel, initrd and userspace in `systemd-analyze time`): "Startup · Slow startup"
+        with **Startup apps**. When `systemd-analyze blame` shows NetworkManager-wait-online over 15 s and there is no
+        network mount, **Don't wait for the network** asks for an administrator's password and then
+        `systemctl is-enabled NetworkManager-wait-online.service` says disabled
+  - [ ] `journalctl -t bugos-troubleshoot` has the details (slowest startup units, crashes, sound cards); the page
+        shows only the state and the action
+  - [ ] **Save report…**: the dialog says "Includes system logs and hardware details. No personal files.", Details
+        lists the files. Save to Documents: the toast says "Report saved" with **Show in folder**. Open the
+        `bugos-report-YYYYMMDD-HHMM.tar.zst` (`tar --zstd -tf`): exactly those files in one folder, no user name,
+        home path, computer name, MAC or IP address, e-mail address or Wi-Fi name in any of them. As a family member
+        who is not an administrator, "Include system logs" asks for an administrator's password.
+        (`bugos-help --report` does the same from a terminal; automated: `python3 tools/test_report.py`.)
+        For experts who need everything (also personal data, for a Fedora bug report): `sudo sos report`
+- [ ] Settings > Apps > My apps > **…** > **Advanced options** (automated: `python3 tools/test_app_options.py`):
+  - [ ] **Terminate** on a running app (VLC): it closes at once ("VLC was terminated.")
+  - [ ] **Repair**: the Store opens on Downloads with "Repairing…", then "Repaired"; the app keeps its settings
+  - [ ] **Reset** asks "This deletes VLC's settings and data on this account."; afterwards the app starts like the
+        first time and `~/.var/app/org.videolan.VLC` is in the trash (restore it from Files to undo)
+  - [ ] A Windows program has only Terminate (it closes every Windows program: they share one Wine folder)
+  - [ ] An app that crashed twice today: Troubleshoot > Apps says "<App> keeps crashing" with **Repair**, which opens
+        that app's Advanced options; **Repair all apps** runs `flatpak repair` (asks for an administrator's password)
 - [ ] Open **Backup** and make a backup to a USB stick
 - [ ] Try **BugOS Switch** on a Windows PC (steps 1 and 2 are safe, they change nothing on your PC)
 - [ ] BugOS Switch step 2: add another folder (for example on D:), then remove it again with '(remove)'; the size at the top changes with it

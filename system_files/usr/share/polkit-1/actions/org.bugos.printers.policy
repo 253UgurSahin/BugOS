@@ -5,7 +5,9 @@
      een beheerder (pkexec /usr/bin/lpadmin), en zoekt printers met een kabel (pkexec /usr/bin/lpinfo). Zonder dit
      bestand toont pkexec de hele opdrachtregel in het venster. auth_admin, geen _keep: Instellingen vraagt één keer per
      handeling, en anders mag elk programma van die gebruiker vijf minuten lang lpadmin als root draaien (review R3).
-     /usr/bin: in Fedora is /usr/sbin een link naar bin, en pkexec zoekt de actie bij het echte pad. -->
+     /usr/bin: in Fedora is /usr/sbin een link naar bin, en pkexec zoekt de actie bij het echte pad.
+     Troubleshoot > Printer: "Clear print queue" cancels other users' jobs (pkexec /usr/bin/cancel -a <printer>) and
+     resumes a stopped printer (pkexec /usr/bin/cupsenable <printer>); _keep, so clearing and resuming ask once. -->
 <policyconfig>
   <vendor>BugOS</vendor>
   <action id="org.bugos.printers">
@@ -31,5 +33,29 @@
       <allow_active>auth_admin</allow_active>
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/lpinfo</annotate>
+  </action>
+  <action id="org.bugos.printers.wachtrij">
+    <description>Clear a print queue</description>
+    <description xml:lang="nl">Een afdrukwachtrij wissen</description>
+    <message>Enter an administrator's password to clear the print queue</message>
+    <message xml:lang="nl">Typ het wachtwoord van een beheerder om de afdrukwachtrij te wissen</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/cancel</annotate>
+  </action>
+  <action id="org.bugos.printers.hervatten">
+    <description>Resume a printer</description>
+    <description xml:lang="nl">Een printer hervatten</description>
+    <message>Enter an administrator's password to resume the printer</message>
+    <message xml:lang="nl">Typ het wachtwoord van een beheerder om de printer te hervatten</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/cupsenable</annotate>
   </action>
 </policyconfig>

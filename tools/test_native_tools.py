@@ -135,10 +135,13 @@ def schrijf(pad: Path, tekst: str) -> None:
 
 
 # ================================================================== Hulp ===
-bh = laad("bugos_help", ROOT / "system_files" / "usr" / "bin" / "bugos-help")
-bron_hulp = (ROOT / "system_files" / "usr" / "bin" / "bugos-help").read_text(encoding="utf-8")
+# Troubleshoot's checks live in bugos_troubleshoot (bugos-help opens Settings > Troubleshoot).
+import bugos_troubleshoot as bh  # noqa: E402
+
+bron_hulp = (ROOT / "system_files" / "usr" / "bin" / "bugos-help").read_text(encoding="utf-8") + \
+    (ROOT / "system_files" / "usr" / "lib" / "bugos" / "python" / "bugos_troubleshoot.py").read_text(encoding="utf-8")
 klopt("kde_instelling" not in bron_hulp and "filelight" not in bron_hulp and "kcm_" not in bron_hulp,
-      "Hulp: geen kde_instelling, geen kcm_ en geen Filelight meer in bugos-help")
+      "Hulp: geen kde_instelling, geen kcm_ en geen Filelight meer in bugos-help en bugos_troubleshoot")
 
 _gestart: list = []
 _echt_hulp = (bh.start, bh.draai, bh.bestaat, bh.shutil.disk_usage)

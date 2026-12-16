@@ -117,9 +117,12 @@ klopt '[ $code -eq 0 ] && grep -q "Settings > Updates" "$TMP/uit" && ! grep -q "
 draai bugos-updates onzin
 klopt '[ $code -eq 2 ] && ! grep -q "mag-vanzelf" "$TMP/uit"' "A-15: een onbekende keuze noemt 'mag-vanzelf' niet"
 # Elke aanroeper die het woord vergelijkt, vraagt er nu uitdrukkelijk om (--kort): zo hangt het niet af van een terminal.
-for f in bugos-updatecheck bugos-help bugos-welcome; do
+for f in bugos-updatecheck bugos-welcome; do
     klopt 'grep -Eq "bugos-updates status --kort|\"bugos-updates\", \"status\", \"--kort\"" "$BIN/'"$f"'"' "A-15: $f leest 'status --kort'"
 done
+# Troubleshoot (bugos-help opens it in Settings) keeps its checks in bugos_troubleshoot.py.
+klopt 'grep -q "\"bugos-updates\", \"status\", \"--kort\"" "$ROOT/system_files/usr/lib/bugos/python/bugos_troubleshoot.py"' \
+    "A-15: Troubleshoot reads 'status --kort'"
 rm -f "$TMP/var-bugos/updates.conf"
 printf '{"deployments":[{"booted":false,"timestamp":1000},{"booted":true,"timestamp":2000}]}' >"$TMP/status.json"
 rm -f "$TMP/rollback"

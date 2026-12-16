@@ -76,7 +76,7 @@ PlasmoidItem {
             onTriggered: root.startApp("bugos-terminal.desktop")
         },
         PlasmaCore.Action {
-            text: root.tr("Er werkt iets niet", "Something is not working")
+            text: root.tr("Probleemoplossing", "Troubleshoot")
             icon.name: "bugos-help"
             onTriggered: root.startApp("bugos-help.desktop")
         }

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>BugOS</vendor>
+  <!-- Troubleshoot > Apps > Repair all apps: repairing the system installation (flatpak repair, system) needs root (your own installation is repaired
+       without a password). Through /usr/libexec/bugos-troubleshoot-root repair-apps. -->
+  <action id="org.bugos.apps.repair">
+    <description>Repair apps</description>
+    <description xml:lang="nl">Apps repareren</description>
+    <message>Enter an administrator's password to repair the apps of this computer</message>
+    <message xml:lang="nl">Typ het wachtwoord van een beheerder om de apps van deze computer te repareren</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-troubleshoot-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">repair-apps</annotate>
+  </action>
+</policyconfig>

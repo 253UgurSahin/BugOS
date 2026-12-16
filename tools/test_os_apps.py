@@ -1499,7 +1499,7 @@ for _th, _k in bugos_ui.KLEUREN.items():
 klopt(not _laag, f"U273: hoofdknoppen, gekozen items en het schuifje halen genoeg contrast, licht en donker ({_laag})")
 
 # ========================== U138: taalrestjes: de Hulp-uitslag, 'rustig verstuurd', dezelfde woorden voor afmelden ===
-_help = (ROOT / "system_files/usr/bin/bugos-help").read_text()
+_help = (ROOT / "system_files/usr/lib/bugos/python/bugos_troubleshoot.py").read_text()   # Troubleshoot's checks
 _tm = (ROOT / "system_files/usr/bin/bugos-task-manager").read_text()
 _sm = (ROOT / "system_files/usr/share/plasma/plasmoids/org.bugos.startmenu/contents/ui/StartMenu.qml").read_text()
 klopt('t("BugOS hulp-uitslag", "BugOS help report")' in _help and "niets verstuurd" in _tm
@@ -1540,7 +1540,9 @@ if shutil.which("pdftoppm"):
     klopt(stat.S_IMODE(os.stat(_cache / "large" / _naam).st_mode) == 0o600 and stat.S_IMODE(os.stat(_cache / "large").st_mode) == 0o700,
           "U201: bewaarde voorbeeldjes zijn alleen voor jou (map 0700, bestand 0600)")
 _help_tekst = (ROOT / "system_files/usr/bin/bugos-help").read_text()
-klopt("else QApplication.quit())" in _help_tekst, "U199: Hulp sluiten tijdens een controle: het programma stopt echt (niet onzichtbaar door)")
+# Troubleshoot is a page of Settings now: bugos-help hands over to it (exec) and has no window of its own to close.
+klopt('os.execvp("bugos-settings", ["bugos-settings", "troubleshoot"])' in _help_tekst and "QApplication" not in _help_tekst,
+      "U199: bugos-help has no window of its own that could keep running unseen (it opens Settings > Troubleshoot)")
 klopt("timeout 180 skopeo inspect" in (ROOT / "system_files/usr/bin/bugos-updatecheck").read_text(),
       "U202: de updatecheck kan niet eeuwig op skopeo blijven hangen")
 
@@ -1559,7 +1561,8 @@ _kde_twins = {"org.kde.kcalc", "org.kde.filelight", "org.kde.ark", "org.kde.gwen
 klopt(not _kde_twins & _store_ids
       and {"org.kde.krita", "org.kde.kdenlive", "org.kde.gcompris", "org.kde.marble"} <= _store_ids,
       f"Store: no KDE look-alikes of BugOS apps, Krita, Kdenlive, GCompris and Marble stay ({sorted(_kde_twins & _store_ids)})")
-klopt('draai("pkexec", "/usr/bin/systemctl", "restart", "cups", timeout=120)' in (ROOT / "system_files/usr/bin/bugos-help").read_text(),
+klopt('draai("pkexec", "/usr/bin/systemctl", "restart", "cups", timeout=120)'
+      in (ROOT / "system_files/usr/lib/bugos/python/bugos_troubleshoot.py").read_text(),
       "U177: Hulp wacht op het wachtwoord voor de printerdienst voor hij opnieuw kijkt")
 # U246: met het beheerderswachtwoord draait altijd het echte programma, niet een gelijknamig bestand op je PATH.
 _pk_fout = []
@@ -1742,8 +1745,8 @@ _vak.sluit_na_update = True
 _tweede("test-u208", [])
 klopt(not _vak.sluit_na and not _vak.sluit_na_update,
       "U221: je opent het venster weer: het gaat na de klus niet meer vanzelf dicht")
-klopt("self.isVisible()" in (ROOT / "system_files/usr/bin/bugos-help").read_text().split("def closeEvent")[1][:900],
-      "U221: Hulp weer geopend tijdens een reparatie: het venster blijft open als de reparatie klaar is")
+klopt("def closeEvent" not in (ROOT / "system_files/usr/bin/bugos-help").read_text(),
+      "U221: Troubleshoot is a page of Settings (bugos-help has no window that could close itself after a fix)")
 if _meer is not None:
     os.environ["BUGOS_MEERDERE"] = _meer
 _vak.deleteLater()
@@ -1914,8 +1917,8 @@ _fv.close()
 klopt(all(r <= l for _w, r, l in _u398),
       f"U398: in a narrow and a wide window the path stays clear of the search field ({_u398})")
 _stukken = [(n, (ROOT / "system_files/usr/bin" / n).read_text()) for n in
-            ("bugos-settings", "bugos-task-manager", "bugos-store", "bugos-welcome", "bugos-backup", "bugos-switch", "bugos-help")]
-klopt(all("een_keer=True" in tekst for _n, tekst in _stukken), "U208: Instellingen, Taakbeheer, Winkel, Welkom, Back-up, Overstap en Hulp openen maar één keer")
+            ("bugos-settings", "bugos-task-manager", "bugos-store", "bugos-welcome", "bugos-backup", "bugos-switch")]
+klopt(all("een_keer=True" in tekst for _n, tekst in _stukken), "U208: Instellingen, Taakbeheer, Winkel, Welkom, Back-up, Overstap open only once (Troubleshoot is in Settings)")
 
 # ========================== U067: 'Grote letters' maakt ook de letters van de BugOS-apps groter ===
 from PySide6.QtGui import QFont  # noqa: E402

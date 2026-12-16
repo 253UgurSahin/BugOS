@@ -749,9 +749,13 @@ class UpdatesPagina(Schakelaars, Blad):
                   "See what your computer does, close a program that is stuck.")),
                 ("bugos-backup", "opslag", ("Back-up", "Backup"),
                  ("Je bestanden veilig op een USB-schijf.", "Your files safe on a USB drive.")),
-                ("bugos-help", "handig", ("Er werkt iets niet", "Something is not working"),
-                 ("BugOS zoekt het probleem voor je.", "BugOS finds the problem for you."))):
+                ("troubleshoot", "handig", ("Probleemoplossing", "Troubleshoot"),
+                 ("Veelvoorkomende problemen vinden en oplossen.", "Find and fix common problems."))):
             rij = Rij(ic, t(nl, en), t(unl, uen), klikbaar=True)
+            if programma == "troubleshoot":   # a page of this window (Troubleshoot)
+                rij.geklikt.connect(lambda: self.venster.ga_naar("troubleshoot"))
+                g.voeg(rij)
+                continue
             rij.geklikt.connect(lambda p=programma: None if bi.VOORBEELD else start(p))
             g.voeg(rij)
 

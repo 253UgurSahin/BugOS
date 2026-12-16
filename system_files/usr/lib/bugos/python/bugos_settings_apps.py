@@ -12,10 +12,10 @@ from pathlib import Path
 
 import bugos_apps
 import bugos_config as bi
-from bugos_ui import TAAL, Knop, Rij, leeg_groep, start, t, vraag_ja
-from bugos_settings_onderdelen import Blad, op_achtergrond
+from bugos_ui import TAAL, Groep, Knop, Rij, label, leeg_groep, px, start, t, vraag_ja
+from bugos_settings_onderdelen import Blad, meer_knop, op_achtergrond
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout, QWidget
 
 # Voor foto's en tests (BUGOS_INSTELLINGEN_VOORBEELD): een paar echte apps, zonder flatpak te vragen. Zo ziet de
 # pagina er op de website en in de lay-outtest uit zoals op een gewone BugOS na de eerste start.
@@ -65,7 +65,7 @@ def andere_apps() -> list[dict]:
         import bugos_appimage
         for a in bugos_appimage.lijst():
             uit.append({"id": f"appimage:{a['id']}", "naam": a["naam"], "soort": "appimage", "sleutel": a["id"],
-                        "icoon": a["icoon"], "uitleg": t("Linux-programma van een website (AppImage)",
+                        "icoon": a["icoon"], "pad": str(a["pad"]), "uitleg": t("Linux-programma van een website (AppImage)",
                                                          "Linux program from a website (AppImage)")})
     except OSError:
         pass
@@ -92,6 +92,61 @@ def app_icoon(app: dict):
     return bugos_apps.app_icoon(app["id"])
 
 
+def options_for(app: dict) -> list[str]:
+    """The Advanced options an app has: Terminate for every app; Repair and Reset only for a Flatpak app (a Windows
+    program shares one Wine folder with the others, an AppImage keeps no data folder of its own)."""
+    return ["terminate", "repair", "reset"] if app.get("soort", "flatpak") == "flatpak" else ["terminate"]
+
+
+class AppOptionsDialog(QDialog):
+    """Advanced options of one app (Windows 11: Installed apps > ... > Advanced options). A button closes the dialog
+    with its action in self.choice; the page does the work and says how it went."""
+
+    def __init__(self, parent: QWidget | None, app: dict):
+        super().__init__(parent)
+        self.setModal(True)
+        self.setWindowTitle(t("Geavanceerde opties", "Advanced options"))
+        self.choice = ""
+        self.buttons: dict[str, Knop] = {}
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 22, 24, 20)
+        lay.setSpacing(12)
+        lay.addWidget(label(app["naam"], "kop2"))
+        lay.addWidget(label(t("Geavanceerde opties", "Advanced options"), "sub"))
+        g = Groep()
+        g.lay.setContentsMargins(4, 4, 4, 4)
+        windows = app.get("soort") == "windows"
+        rows = {
+            "terminate": ("kruis", t("Beëindigen", "Terminate"),
+                          t("Sluit alle Windows-programma's nu.", "Closes all Windows programs now.") if windows else
+                          t("Sluit de app en zijn processen nu.", "Closes the app and its processes now.")),
+            "repair": ("handig", t("Repareren", "Repair"),
+                       t("Installeert de app opnieuw. Je gegevens blijven.", "Reinstalls the app. Your data stays.")),
+            "reset": ("ongedaan", t("Opnieuw instellen", "Reset"),
+                      t("Verwijdert de instellingen en gegevens van de app op dit account.",
+                        "Deletes the app's settings and data on this account.")),
+        }
+        for key in options_for(app):
+            icon, title, sub = rows[key]
+            knop = Knop(title, "rand")
+            knop.setAccessibleDescription(app["naam"])
+            knop.clicked.connect(lambda _c=False, k=key: self.kies(k))
+            self.buttons[key] = knop
+            g.voeg(Rij(icon, title, sub, knop))
+        lay.addWidget(g)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        close = Knop(t("Sluiten", "Close"), "stil")
+        close.clicked.connect(self.reject)
+        row.addWidget(close)
+        lay.addLayout(row)
+        self.setMinimumWidth(px(500))
+
+    def kies(self, key: str) -> None:
+        self.choice = key
+        self.accept()
+
+
 class AppsPagina(Blad):
     sleutel, icoon = "mijnapps", "apps"
     titel_nl, titel_en = "Mijn apps", "My apps"
@@ -104,6 +159,8 @@ class AppsPagina(Blad):
     def bouw(self) -> None:
         self.bezig: str | None = None   # het id van de app die nu verwijderd wordt (dan kan er niet nog een bij)
         self.knoppen: dict[str, Knop] = {}
+        self.apps: list[dict] = []
+        self.options_wanted = ""        # open_options_for before the list was read: open when it is
         self.lijst = self.kaart()
         # Onder de lijst: naar de Winkel, voor nieuwe apps en voor meer over een app.
         rij_w = QWidget()
@@ -135,6 +192,7 @@ class AppsPagina(Blad):
             return
         leeg_groep(self.lijst)
         self.knoppen = {}
+        self.apps = list(apps)
         if not apps:
             # Geen enkele app (de eerste start is nog bezig, of je haalde alles weg): zeg waar je ze vindt.
             self.lijst.voeg(Rij("apps", t("Nog geen apps", "No apps yet"),
@@ -149,7 +207,70 @@ class AppsPagina(Blad):
             weg.clicked.connect(lambda _c=False, a=app: self.vraag(a))
             weg.setEnabled(self.bezig is None)
             self.knoppen[app["id"]] = weg
-            self.lijst.voeg(Rij(app_icoon(app), app["naam"], app["uitleg"], weg))
+            meer = meer_knop(lambda a=app: [("meer", t("Geavanceerde opties", "Advanced options"),
+                                                lambda: self.options_dialog(a))])
+            meer.setAccessibleDescription(app["naam"])
+            rechts = QWidget()
+            rl = QHBoxLayout(rechts)
+            rl.setContentsMargins(0, 0, 0, 0)
+            rl.setSpacing(4)
+            rl.addWidget(weg)
+            rl.addWidget(meer)
+            self.lijst.voeg(Rij(app_icoon(app), app["naam"], app["uitleg"], rechts))
+        if self.options_wanted:
+            wanted, self.options_wanted = self.options_wanted, ""
+            self.open_options_for(wanted)
+
+    # ------------------------------------------------------------------------------------- advanced options ---
+
+    def open_options_for(self, app_id: str) -> None:
+        """Open an app's Advanced options (from Troubleshoot > Apps). The list may still be loading: then right after."""
+        apps = getattr(self, "apps", [])
+        app = next((a for a in apps if a["id"].lower() == (app_id or "").lower()), None)
+        if app is None:
+            if not apps or getattr(self, "bezig", None) is not None:
+                self.options_wanted = app_id   # still loading: toon() opens it
+            return
+        self.options_dialog(app)
+
+    def options_dialog(self, app: dict) -> None:
+        """Show Advanced options; run what you chose."""
+        d = AppOptionsDialog(self, app)
+        if d.exec() == QDialog.DialogCode.Accepted and d.choice:
+            self.run_option(app, d.choice)
+
+    def run_option(self, app: dict, choice: str) -> None:
+        naam = app["naam"]
+        if choice == "repair":
+            if bi.VOORBEELD or bugos_apps.repair(app["id"]):
+                self.melding.toon(t("{} wordt gerepareerd in de Winkel.", "Repairing {} in the Store.").format(naam),
+                                  "info")
+            else:
+                self.melding.toon(t("Kan {} niet repareren.", "Couldn't repair {}.").format(naam), "fout")
+            return
+        if choice == "reset":
+            if not vraag_ja(self, t("{} opnieuw instellen?", "Reset {}?").format(naam),
+                            t("Dit verwijdert de instellingen en gegevens van {} op dit account.",
+                              "This deletes {}'s settings and data on this account.").format(naam),
+                            t("Opnieuw instellen", "Reset"), enter_is_nee=True):
+                return
+            work = (lambda: True) if bi.VOORBEELD else (lambda: bugos_apps.reset(app["id"]))
+            op_achtergrond(self, work, lambda ok: self.melding.toon(
+                t("{} is opnieuw ingesteld.", "{} was reset.").format(naam) if ok else
+                t("Kan {} niet opnieuw instellen.", "Couldn't reset {}.").format(naam), "goed" if ok else "fout"))
+            return
+        if choice == "terminate":
+            work = (lambda: "stopped") if bi.VOORBEELD else (lambda: bugos_apps.terminate(app))
+            op_achtergrond(self, work, lambda uitkomst: self.terminated(app, uitkomst))
+
+    def terminated(self, app: dict, uitkomst) -> None:
+        naam = app["naam"]
+        if uitkomst == "stopped":
+            self.melding.toon(t("{} is beëindigd.", "{} was terminated.").format(naam), "goed")
+        elif uitkomst == "not_running":
+            self.melding.toon(t("{} is niet actief.", "{} isn't running.").format(naam), "info")
+        else:
+            self.melding.toon(t("Kan {} niet beëindigen.", "Couldn't terminate {}.").format(naam), "fout")
 
     def vraag(self, app: dict) -> None:
         """Verwijderen? Dezelfde vraag als in de Winkel (met het vinkje voor de bestanden van de app)."""

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>BugOS</vendor>
+  <!-- Settings > Updates and system > Troubleshoot through /usr/libexec/bugos-troubleshoot-root. Every action names
+       its first argument (exec.argv1); repair-apps is org.bugos.apps.repair (org.bugos.apps.policy). -->
+  <action id="org.bugos.troubleshoot.waitonline">
+    <description>Change startup settings</description>
+    <description xml:lang="nl">Opstartinstellingen wijzigen</description>
+    <message>Enter an administrator's password to stop waiting for the network at startup</message>
+    <message xml:lang="nl">Typ het wachtwoord van een beheerder om bij het opstarten niet meer op het netwerk te wachten</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-troubleshoot-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">waitonline-off</annotate>
+  </action>
+  <!-- Read only: the system journal for a report, for a user who is not in wheel, adm or systemd-journal. -->
+  <action id="org.bugos.troubleshoot.journal">
+    <description>Read system logs for a report</description>
+    <description xml:lang="nl">Systeemlogboeken lezen voor een rapport</description>
+    <message>Enter an administrator's password to include system logs in the report</message>
+    <message xml:lang="nl">Typ het wachtwoord van een beheerder om systeemlogboeken in het rapport op te nemen</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-troubleshoot-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">journal</annotate>
+  </action>
+</policyconfig>

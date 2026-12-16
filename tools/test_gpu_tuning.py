@@ -974,17 +974,18 @@ os.environ.update(BUGOS_GPU_STATE=str(state), BUGOS_PROC=str(NV_BOOT), BUGOS_SYS
 report = "\n".join(gpu.report_lines())
 check("nvml 0000:01:00.0: driver 580.95.05, power 100-200 W (default 200)" in report,
       f"help report: the Nvidia card's NVML limits ({report})")
-help_loader = importlib.machinery.SourceFileLoader("bugos_help_gpu", str(ROOT / "system_files/usr/bin/bugos-help"))
-help_spec = importlib.util.spec_from_loader("bugos_help_gpu", help_loader)
-bh = importlib.util.module_from_spec(help_spec)
-help_loader.exec_module(bh)
+# Troubleshoot's checks live in bugos_troubleshoot (bugos-help opens Settings > Troubleshoot).
+import bugos_troubleshoot as bh  # noqa: E402
+
+_t = bh.t
 bh.t = lambda nl, en: en
 u1 = bh.controle_videokaart()
 os.environ["BUGOS_GPU_STATE"] = str(state3)
 u2 = bh.controle_videokaart()
-check(u1.stand == bh.OK and u1.tekst == "Default settings." and u2.stand == bh.LET_OP
-      and u2.tekst == "Tuning isn't available: the Nvidia management library didn't load." and u2.repareer is None,
-      f"Help: an Nvidia card with NVML is fine; without NVML a short notice ({u1.tekst} | {u2.tekst})")
+bh.t = _t
+check(u1.stand == bh.OK and u1.tekst == "Default settings" and u2.stand == bh.LET_OP
+      and u2.tekst == "Tuning isn't available: the Nvidia management library didn't load" and u2.repareer is None,
+      f"Troubleshoot: an Nvidia card with NVML is fine; without NVML a short notice ({u1.tekst} | {u2.tekst})")
 for key in ("BUGOS_GPU_STATE", "BUGOS_PROC"):
     os.environ.pop(key)
 

@@ -10,7 +10,7 @@ onderdeel 'Meer instellingen (voor gevorderden)'.
 Gebruik:  bugos-settings [pagina]
           pagina = start | wifi | bluetooth | printers | geluid | scherm | energie | uiterlijk | taakbalk | meldingen
                    | muis | zien | tijd | inloggen | privacy | privacydetails | mijnapps | programmas | spelen
-                   | captures | graphics-card | updates | over
+                   | captures | graphics-card | updates | over | troubleshoot
 
 Hier staan de startpagina en het venster; de andere pagina's staan in /usr/lib/bugos/python/bugos_settings_*.py.
 
@@ -56,6 +56,7 @@ from bugos_settings_scherm import EnergiePagina, GeluidPagina, SchermPagina, Uit
 from bugos_settings_systeem import OverPagina, SpelenPagina, UpdatesPagina, herstart, versie  # noqa: E402
 from bugos_settings_updates import UpdateDetailsPage  # noqa: E402
 from bugos_settings_taakbalk import TaakbalkPagina  # noqa: E402
+from bugos_settings_troubleshoot import TroubleshootPage  # noqa: E402
 from bugos_settings_zien import MuisPagina, ZienPagina  # noqa: E402
 from PySide6.QtCore import QEvent, QRectF, Qt, Signal  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QLinearGradient, QPainter, QPixmap, QShortcut  # noqa: E402
@@ -402,7 +403,7 @@ PAGINAS: list[type[Blad]] = [StartPagina, WifiPagina, BluetoothPagina, PrintersP
                              ToetsenbordPagina, ZienPagina, TijdPagina, InloggenPagina, PrivacyPagina,
                              PrivacyDetailsPage, AppsPagina, ProgrammasPagina, SpelenPagina, CapturesPage,
                              GraphicsCardPage, UpdatesPagina, UpdateDetailsPage, OpstartenPagina, OverPagina,
-                             AdvancedPage]
+                             TroubleshootPage, AdvancedPage]
 OUDE_NAMEN = {"schakelaars": "updates"}
 
 
@@ -438,7 +439,7 @@ GROEPEN: list[Indeling] = [
              "Helderheid, grootte, licht of donker, achtergrond en taakbalk.",
              "Brightness, size, light or dark, background and taskbar.", [SchermPagina, UiterlijkPagina, TaakbalkPagina]),
     Indeling("energie", EnergiePagina.icoon, "Energie", "Power",
-             "Zuinig of snel, batterij en slaapstand.", "Saving or fast, battery and sleep.", [EnergiePagina]),
+             "Energiestand, batterij en slaapstand.", "Power mode, battery and sleep.", [EnergiePagina]),
     Indeling("account", InloggenPagina.icoon, "Account en privacy", "Account and privacy",
              "Je naam en wachtwoord, klok, taal en toetsenbord, privacy en beveiliging.",
              "Your name and password, clock, language and keyboard, privacy and security.",
@@ -452,9 +453,9 @@ GROEPEN: list[Indeling] = [
              [AppsPagina, ProgrammasPagina, SpelenPagina, CapturesPage, GraphicsCardPage]),
     # Opstart-apps hier en niet bij Apps. Advanced (all KDE settings) is the last sub-page here.
     Indeling("systeem", UpdatesPagina.icoon, "Updates en systeem", "Updates and system",
-             "Updates, terug naar de vorige versie, opstart-apps, over deze computer, geavanceerd.",
-             "Updates, back to the previous version, startup apps, about this computer, advanced.",
-             [UpdatesPagina, UpdateDetailsPage, OpstartenPagina, OverPagina, AdvancedPage]),
+             "Updates, terug naar de vorige versie, opstart-apps, over deze computer, probleemoplossing, geavanceerd.",
+             "Updates, back to the previous version, startup apps, about this computer, troubleshoot, advanced.",
+             [UpdatesPagina, UpdateDetailsPage, OpstartenPagina, OverPagina, TroubleshootPage, AdvancedPage]),
 ]
 GROEP_VAN = {k.sleutel: g for g in GROEPEN for k in g.paginas}
 # A section key (e.g. 'apparaten') opens the first page of that section.

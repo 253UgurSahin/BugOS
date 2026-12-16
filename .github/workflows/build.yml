@@ -213,8 +213,12 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_menus.py
       - name: Test the quick menu (sound output list, added buttons, edit mode)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_quickmenu.py
-      - name: "'Er werkt iets niet' testen (nakijken en repareren op de achtergrond)"
+      - name: Test Troubleshoot (checks with fake programs, the Settings page, bugos-help)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_help.py
+      - name: Test the system report (redaction, archive contents, no personal files read)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_report.py
+      - name: Test app Advanced options (Terminate, Repair through the Store queue, Reset to the trash)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_app_options.py
       - name: Overstappen op ondertekende updates testen (met een nep-rpm-ostree)
         run: bash tools/test_signed.sh
       - name: Test update progress, what is new and Update details (captured rpm-ostree output, a temporary git repository)
