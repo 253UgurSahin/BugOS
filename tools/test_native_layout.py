@@ -87,6 +87,8 @@ ZELFDE_MAG = {
     "Arctis Nova 7", "DualSense Wireless Controller",
     # Settings > Printers and scanning > Scanners and Default apps > Presentations: the sample scanners' and apps' names.
     "Canon TS5300 series", "Epson DS-1630", "LibreOffice ",
+    # Settings > Privacy details: product names of the services a connection goes to.
+    "Microsoft 365",
 }
 # Nederlandse namen in de voorbeeldstand die andere pakketten nog vertalen (D08 in het verslag). Tot dan: gemeld,
 # geen fout. Zodra ze vertaald zijn, verschijnen ze vanzelf niet meer (en meldt de test 'OPGELOST?': haal ze weg).
