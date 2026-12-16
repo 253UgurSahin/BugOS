@@ -1,0 +1,15 @@
+#!/usr/bin/bash
+# --- BugOS: vendored unchanged from https://github.com/ChimeraOS/gamescope-session-steam (MIT, /usr/share/gamescope-session-plus/LICENSE.gamescope-session-steam),
+# --- commit 1a3fdb7fa15a4bba7204bef69702b7a10a297828, file usr/bin/steamos-session-select. Lines starting with "# --- " are BugOS's; tools/test_console_mode.sh checks the rest
+# --- against the sha256 in /usr/share/gamescope-session-plus/UPSTREAM. Do not edit: BugOS changes go elsewhere.
+
+# Hook for custom OS script
+GAMESCOPE_SESSION_SCRIPT="/usr/lib/os-session-select"
+if [ -f $GAMESCOPE_SESSION_SCRIPT ] ; then
+	# Call session script from the OS
+	${GAMESCOPE_SESSION_SCRIPT} $@
+else
+	# Simply call shutdown on the client
+	steam -shutdown
+fi
+

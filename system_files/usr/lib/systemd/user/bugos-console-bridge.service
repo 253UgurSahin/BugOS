@@ -1,0 +1,7 @@
+# BugOS Console mode: act on the request word from the Steam Flatpak (bugos-console bridge; see bugos-console-bridge.path).
+[Unit]
+Description=Handle a request from Steam in Console mode
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/bugos-console bridge

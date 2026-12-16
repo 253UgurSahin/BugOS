@@ -1,0 +1,34 @@
+#!/bin/sh
+# --- BugOS: vendored unchanged from https://github.com/ChimeraOS/gamescope-session (MIT, /usr/share/gamescope-session-plus/LICENSE.gamescope-session),
+# --- commit 73d2da84ace7f41006a0f85bd2fdb19ef593a464, file usr/bin/gamescope-session-plus. Lines starting with "# --- " are BugOS's; tools/test_console_mode.sh checks the rest
+# --- against the sha256 in /usr/share/gamescope-session-plus/UPSTREAM. Do not edit: BugOS changes go elsewhere.
+
+declare -r CLIENT=$1
+
+# Script to start the session used by Valve with minor tweaks for ChimeraOS.
+
+# Window managers sets this to wayland but apps using Gamescope must use x11
+export XDG_SESSION_TYPE=x11
+
+# Update the enviroment with DESKTOP_SESSION and all XDG variables
+dbus-update-activation-environment --systemd DESKTOP_SESSION `env | grep ^XDG_ | cut -d = -f 1`
+
+# This makes it so that xdg-desktop-portal doesn't find any portal implementations and doesn't start them and makes
+# them crash/exit because the dbus env has no DISPLAY. In turn this causes dbus calls to the portal which don't rely
+# on implementations to hang (such as SDL talking to the real time portal)
+systemctl --user set-environment XDG_DESKTOP_PORTAL_DIR=""
+
+# Remove these as they prevent gamescope-session-plus from starting correctly
+systemctl --user unset-environment DISPLAY XAUTHORITY
+
+# If this shell script is killed then stop gamescope-session-plus
+trap "systemctl --user stop gamescope-session-plus@${CLIENT}.service" HUP INT TERM
+
+# Start gamescope-session-plus and wait
+systemctl --user --wait start gamescope-session-plus@${CLIENT}.service &
+wait
+
+# Unset XDG_DESKTOP_PORTAL_DIR environment to allow desktop portals to work
+# again.
+systemctl --user unset-environment XDG_DESKTOP_PORTAL_DIR
+

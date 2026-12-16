@@ -1,0 +1,691 @@
+#!/usr/bin/bash
+# bugos-console - Console mode (beta): Steam's controller interface full screen in gamescope, as its own session next
+# to the BugOS desktop (docs/GAME_MODE.md). Opt-in: never the default session, and every way in has a way back.
+#
+# For Settings and the Start menu (they ask the user to confirm first):
+#   bugos-console status [--json]          available, reason, session_active, last_failure, autostart, steam, gpu
+#   bugos-console switch console|desktop   switch now: signs out of this session, and the next one starts by itself
+#   bugos-console autostart on|off|status  Start in Console mode (SDDM signs in to it at every start; asks a password)
+# Exit codes: 0 done (or nothing to do), 1 failed, 2 wrong use, 3 not available here (the reason is printed).
+#
+# For the session, the vendored scripts and the systemd user units (not for people):
+#   session          the session itself (Exec of zz-bugos-console.desktop): gamescope-session-plus bugos-steam, with
+#                    the start/failure bookkeeping, the update pause and the clean-up afterwards
+#   client           the client in gamescope (CLIENTCMD of sessions.d/bugos-steam): Steam with -gamepadui -steamos3
+#   started          the session has run for 20 seconds: it works (called by 'session')
+#   do-switch T      bugos-console-switch@T.service: write the one-shot sign-in, end this session cleanly
+#   bridge           bugos-console-bridge.service: one request word from the Steam Flatpak (see below)
+#   login-hook       bugos-console-login.service: a desktop session starts; use up a pending one-shot
+#   desktop-ready    bugos-console-desktop.service: say on the desktop that Console mode could not start
+#   fallback REASON  the next sign-in goes to the desktop, with a notification there
+#   active           exit 0 when anyone is in Console mode right now (bugos-updates, bugos-updatecheck)
+#   cleanup          after the session (called by 'session')
+#
+# How switching works (the root part is /usr/libexec/bugos-console-root, through pkexec and org.bugos.console.policy):
+#  1. A one-shot SDDM file (zz-bugos-session.conf) says: next sign-in of this user goes to session X, Relogin=true.
+#  2. The current session ends cleanly: KDE's sign-out on the desktop; in Console mode Steam closes, then gamescope
+#     gets SIGTERM and time to reset the display (gamescope #2536). 'session' waits until graphical-session.target is
+#     really stopped before the session ends (Bazzite #4869), and SDDM signs in to X.
+#  3. X uses up the one-shot: the desktop right away (bugos-console-login.service), Console mode after 20 seconds
+#     of running. Two Console mode starts in a row that end within 20 seconds: the next sign-in goes to the desktop.
+#
+# The Steam Flatpak (Flathub #1411): Steam's Power > Switch to Desktop runs 'steamos-session-select plasma' through
+# a shell with PATH="${SYSTEM_PATH-${PATH}}" (steamui.so), and SYSTEM_PATH is the sandbox's PATH (steam.sh). The
+# sandbox cannot start host programs, and BugOS never gives it org.freedesktop.Flatpak. So 'client' starts the
+# Flatpak with $XDG_RUNTIME_DIR/bugos-console/bin first on its PATH and only that folder shared: a shim there writes
+# one word to $XDG_RUNTIME_DIR/bugos-console/request, bugos-console-bridge.path sees it, and 'bridge' acts on it on
+# the host. Allowed words: desktop, suspend, reboot, poweroff.
+#
+# Everything is logged to the journal: journalctl -t bugos-console.
+set -u
+
+# shellcheck source=system_files/usr/share/bugos/lib.sh
+. "${BUGOS_LIB:-/usr/share/bugos/lib.sh}"
+
+STEAM_ID=com.valvesoftware.Steam
+STEAM_ARGS=(-gamepadui -steamos3 -steampal -steamdeck)
+CLIENT=bugos-steam
+SESSION_UNIT="gamescope-session-plus@$CLIENT.service"
+CONSOLE_SESSION=zz-bugos-console.desktop
+WHO="BugOS console mode"   # the logind inhibitor; bugos-game-mode-wait and 'active' look for this name
+
+SELF="${BUGOS_CONSOLE_SELF:-/usr/libexec/bugos-console}"
+ROOT_HELPER="${BUGOS_CONSOLE_ROOT_HELPER:-/usr/libexec/bugos-console-root}"
+SESSION_CMD="${BUGOS_CONSOLE_SESSION_CMD:-/usr/bin/gamescope-session-plus}"
+GAMESCOPE="${BUGOS_GAMESCOPE:-/usr/bin/gamescope}"
+OS_SESSION_SELECT="${BUGOS_OS_SESSION_SELECT:-/usr/lib/os-session-select}"
+INLOGSCHERM="${BUGOS_INLOGSCHERM:-/usr/bin/bugos-inlogscherm}"
+SESSIONS="${BUGOS_WAYLAND_SESSIONS:-/usr/share/wayland-sessions}"
+SDDM_DIR="${BUGOS_SDDM_CONF_DIR:-/etc/sddm.conf.d}"
+SHIM_DIR="${BUGOS_CONSOLE_SHIM_DIR:-/usr/share/bugos/console/shim}"
+DRM_RESET="${BUGOS_CONSOLE_DRM_RESET:-/usr/share/bugos/console/drm-reset.py}"
+STEAM_RPM="${BUGOS_STEAM_RPM:-/usr/bin/steam}"
+SYS="${BUGOS_SYS:-/sys}"
+GRACE="${BUGOS_CONSOLE_GRACE:-20}"                  # seconds a start must last to count as working
+PREVIOUS_WAIT="${BUGOS_CONSOLE_PREVIOUS_WAIT:-30}"  # wait for the previous session's graphical-session.target
+END_WAIT="${BUGOS_CONSOLE_END_WAIT:-20}"            # wait for this session's graphical-session.target at the end
+STEAM_WAIT="${BUGOS_CONSOLE_STEAM_WAIT:-30}"        # Steam closing after 'switch desktop'
+SIGNOUT_WAIT="${BUGOS_CONSOLE_SIGNOUT_WAIT:-120}"   # the desktop signing out after 'switch console'
+STEP="${BUGOS_CONSOLE_STEP:-1}"
+MAX_FAILURES=2
+
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/bugos-console"
+RUN="${XDG_RUNTIME_DIR:-}/bugos-console"
+ME="$(id -un)"
+MY_UID="$(id -u)"
+
+log() {
+    logger -t bugos-console -- "$*" 2>/dev/null || true
+    if [ -n "${BUGOS_CONSOLE_LOG:-}" ]; then echo "$*" >>"$BUGOS_CONSOLE_LOG"; fi
+    return 0
+}
+
+now() { date +%s; }
+
+# --- What is there ---------------------------------------------------------------------------------------------------
+
+flatpak_metadata() {
+    local d
+    for d in "${BUGOS_FLATPAK_SYSTEM_DIR:-/var/lib/flatpak}/app" "${XDG_DATA_HOME:-$HOME/.local/share}/flatpak/app"; do
+        if [ -f "$d/$STEAM_ID/current/active/metadata" ]; then
+            echo "$d/$STEAM_ID/current/active/metadata"
+            return 0
+        fi
+    done
+    return 1
+}
+
+steam_kind() {
+    if flatpak_metadata >/dev/null; then
+        echo flatpak
+    elif [ -x "$STEAM_RPM" ]; then
+        echo rpm
+    fi
+}
+
+# The Flatpak's own PATH ([Environment] in its metadata): the shim folder goes in front of it.
+flatpak_path() {
+    local meta p=""
+    if meta="$(flatpak_metadata)"; then
+        p="$(awk '/^\[/ {s = $0; next} s == "[Environment]" && /^PATH=/ {print substr($0, 6); exit}' "$meta")"
+    fi
+    echo "${p:-/app/bin:/app/utils/bin:/usr/bin}"
+}
+
+gpu_vendor() {
+    local card vendor="" first=""
+    for card in "$SYS"/class/drm/card[0-9]*; do
+        [ -f "$card/device/vendor" ] || continue
+        case "${card##*/}" in *-*) continue ;; esac
+        local v
+        v="$(head -c 6 "$card/device/vendor" 2>/dev/null)"
+        [ -n "$first" ] || first="$v"
+        if [ "$(head -c 1 "$card/device/boot_vga" 2>/dev/null)" = 1 ]; then vendor="$v"; fi
+    done
+    case "${vendor:-$first}" in
+    0x1002) echo amd ;;
+    0x10de) echo nvidia ;;
+    0x8086) echo intel ;;
+    *) echo "" ;;
+    esac
+}
+
+# Empty when Console mode can be used here; otherwise one word: no-gamescope, login-screen or no-steam.
+unavailable_reason() {
+    if [ ! -x "$GAMESCOPE" ] || [ ! -f "$SESSIONS/$CONSOLE_SESSION" ]; then
+        echo no-gamescope
+    elif [ "$("$INLOGSCHERM" status 2>/dev/null)" != sddm ]; then
+        echo login-screen
+    elif [ -z "$(steam_kind)" ]; then
+        echo no-steam
+    fi
+}
+
+reason_text() {
+    case "$1" in
+    no-steam) t "Installeer Steam om Console-modus te gebruiken." "Install Steam to use Console mode." ;;
+    login-screen) t "Niet beschikbaar met dit inlogscherm." "Not available with this login screen." ;;
+    no-gamescope) t "Console-modus is niet geïnstalleerd." "Console mode is not installed." ;;
+    signout) t "Een app hield het afmelden tegen." "An app stopped the sign-out." ;;
+    *) t "Steam stopte direct na het starten." "Steam closed right after it started." ;;
+    esac
+}
+
+in_console() {
+    local pid
+    pid="$(head -c 16 "$RUN/session-active" 2>/dev/null | tr -cd '0-9')"
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+# The pending one-shot for this user: the session file it signs in to, or nothing.
+pending_oneshot() {
+    local f="$SDDM_DIR/zz-bugos-session.conf"
+    [ -f "$f" ] || return 0
+    grep -qx "User=$ME" "$f" && grep -qx "Relogin=true" "$f" || return 0
+    sed -n 's/^Session=//p' "$f" | head -1
+}
+
+autostart_on() {
+    local f="$SDDM_DIR/60-bugos-console.conf"
+    [ -f "$f" ] && grep -qx "User=$ME" "$f" && grep -qx "Session=$CONSOLE_SESSION" "$f"
+}
+
+failures() {
+    local n
+    n="$(head -c 8 "$STATE/failures" 2>/dev/null | tr -cd '0-9')"
+    echo "${n:-0}"
+}
+
+record_failure() {
+    mkdir -p "$STATE"
+    local n=$(($(failures) + 1))
+    echo "$n" >"$STATE/failures"
+    echo "$(now) $1" >"$STATE/last-failure"
+    echo "$n"
+}
+
+root_helper() {
+    pkexec "$ROOT_HELPER" "$@" >/dev/null 2>&1
+}
+
+notify_problem() {  # title body: a notification on the desktop (not in Console mode: nothing shows it there)
+    notify-send --app-name=BugOS --icon=input-gaming --hint=string:desktop-entry:bugos-settings "$1" "$2" \
+        >/dev/null 2>&1 || true
+}
+
+# wait_inactive UNIT SECONDS: until the user unit is no longer active (or deactivating).
+wait_inactive() {
+    local waited=0 state
+    while :; do
+        state="$(systemctl --user is-active "$1" 2>/dev/null)"
+        case "$state" in
+        active | activating | deactivating | reloading | refreshing) ;;
+        *) return 0 ;;
+        esac
+        [ "$waited" -ge "$2" ] && return 1
+        sleep "$STEP"
+        waited=$((waited + STEP))
+    done
+}
+
+need_runtime() {
+    if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ ! -d "$XDG_RUNTIME_DIR" ]; then
+        log "no XDG_RUNTIME_DIR: cannot run"
+        echo "bugos-console: XDG_RUNTIME_DIR is not set." >&2
+        exit 1
+    fi
+    mkdir -p "$RUN"
+    chmod 0700 "$RUN"
+}
+
+steam_running() {
+    case "$(steam_kind)" in
+    flatpak) flatpak ps --columns=application 2>/dev/null | grep -qx "$STEAM_ID" ;;
+    rpm) pgrep -u "$MY_UID" -x steam >/dev/null 2>&1 ;;
+    *) return 1 ;;
+    esac
+}
+
+# Ask a running Steam to close (it saves its state and stops its games).
+steam_shutdown() {
+    case "$(steam_kind)" in
+    flatpak) timeout 30 flatpak run "$STEAM_ID" -shutdown >/dev/null 2>&1 & ;;
+    rpm) timeout 30 "$STEAM_RPM" -shutdown >/dev/null 2>&1 & ;;
+    esac
+    return 0
+}
+
+# --- Settings, Start menu --------------------------------------------------------------------------------------------
+
+cmd_status() {
+    local reason kind gpu active=false last="null" auto=false available=false
+    reason="$(unavailable_reason)"
+    kind="$(steam_kind)"
+    gpu="$(gpu_vendor)"
+    [ -z "$reason" ] && available=true
+    in_console && active=true
+    autostart_on && auto=true
+    if [ -s "$STATE/last-failure" ]; then
+        local t_ r_
+        read -r t_ r_ <"$STATE/last-failure"
+        if [[ "$t_" =~ ^[0-9]+$ ]]; then
+            last="$(jq -cn --argjson time "$t_" --arg reason "${r_:-}" '{time: $time, reason: $reason}')"
+        fi
+    fi
+    if [ "${1:-}" = --json ] || [ ! -t 1 ]; then
+        jq -cn --argjson available "$available" --arg reason "$reason" --argjson session_active "$active" \
+            --argjson last_failure "$last" --argjson failures "$(failures)" --argjson autostart "$auto" \
+            --arg steam "$kind" --arg gpu "$gpu" \
+            '{available: $available, reason: $reason, session_active: $session_active, last_failure: $last_failure,
+              failures: $failures, autostart: $autostart, steam: $steam, gpu: $gpu, beta: true}'
+        return 0
+    fi
+    if [ -n "$reason" ]; then
+        reason_text "$reason"
+    elif [ "$active" = true ]; then
+        t "Console-modus staat aan." "Console mode is on."
+    else
+        t "Console-modus is beschikbaar." "Console mode is available."
+    fi
+    [ "$gpu" = nvidia ] && t "Kan haperen op Nvidia." "May stutter on Nvidia."
+    return 0
+}
+
+cmd_switch() {
+    local target="${1:-}"
+    case "$target" in
+    console | desktop) ;;
+    *)
+        echo "Usage: bugos-console switch console|desktop" >&2
+        exit 2
+        ;;
+    esac
+    if [ "$target" = console ]; then
+        local reason
+        reason="$(unavailable_reason)"
+        if [ -n "$reason" ]; then
+            log "switch: Console mode not available ($reason)"
+            reason_text "$reason"
+            exit 3
+        fi
+        if in_console; then
+            exit 0
+        fi
+    elif ! in_console; then
+        exit 0
+    fi
+    # The switch itself runs as a user unit: outside this session, so it lives on while the session ends.
+    if systemctl --user start --no-block "bugos-console-switch@$target.service" 2>/dev/null; then
+        log "switch: to $target, handed to bugos-console-switch@$target.service"
+        exit 0
+    fi
+    log "switch: the user manager did not answer; switching from here"
+    cmd_do_switch "$target"
+}
+
+cmd_autostart() {
+    case "${1:-status}" in
+    status)
+        if autostart_on; then echo on; else echo off; fi
+        ;;
+    on)
+        local reason
+        reason="$(unavailable_reason)"
+        if [ -n "$reason" ]; then
+            reason_text "$reason"
+            exit 3
+        fi
+        if root_helper autostart on; then
+            log "autostart: on"
+            echo on
+        else
+            log "autostart: could not switch on (cancelled or refused)"
+            exit 1
+        fi
+        ;;
+    off)
+        if ! autostart_on; then
+            echo off
+            return 0
+        fi
+        if root_helper autostart off; then
+            log "autostart: off"
+            echo off
+        else
+            log "autostart: could not switch off (cancelled or refused)"
+            exit 1
+        fi
+        ;;
+    *)
+        echo "Usage: bugos-console autostart on|off|status" >&2
+        exit 2
+        ;;
+    esac
+}
+
+# --- Switching -------------------------------------------------------------------------------------------------------
+
+cmd_do_switch() {
+    local target="${1:-}"
+    case "$target" in console | desktop) ;; *)
+        log "switch: unknown target '$target'"
+        exit 2
+        ;;
+    esac
+    need_runtime
+    log "switch: to $target requested"
+    if [ "$target" = console ]; then
+        local reason
+        reason="$(unavailable_reason)"
+        if [ -n "$reason" ]; then
+            log "switch: Console mode not available ($reason)"
+            notify_problem "$(t "Kon niet naar Console-modus wisselen" "Couldn't switch to Console mode")" "$(reason_text "$reason")"
+            exit 3
+        fi
+        in_console && exit 0
+        echo console >"$RUN/switching"
+        if ! root_helper session console; then
+            log "switch: could not write the one-shot sign-in; staying on the desktop"
+            rm -f "$RUN/switching"
+            notify_problem "$(t "Kon niet naar Console-modus wisselen" "Couldn't switch to Console mode")" \
+                "$(t "Je blijft op het bureaublad." "You stay on the desktop.")"
+            exit 1
+        fi
+        log "switch: one-shot written (next sign-in: Console mode)"
+        end_desktop
+        return
+    fi
+    if ! in_console; then
+        log "switch: not in Console mode; nothing to do"
+        exit 0
+    fi
+    echo desktop >"$RUN/switching"
+    if root_helper session desktop; then
+        log "switch: one-shot written (next sign-in: desktop)"
+    else
+        log "switch: could not write the one-shot sign-in; the sign-in screen will show instead"
+    fi
+    end_console
+}
+
+# The desktop session of this user (logind's "Display" session), signed out through KDE so apps can save.
+end_desktop() {
+    local sid state waited=0
+    sid="$(loginctl show-user "$MY_UID" -p Display --value 2>/dev/null)"
+    log "switch: signing out of the desktop (session ${sid:-unknown})"
+    if ! gdbus call --session --dest org.kde.Shutdown --object-path /Shutdown \
+        --method org.kde.Shutdown.logout >/dev/null 2>&1; then
+        log "switch: KDE sign-out did not answer; ending session ${sid:-unknown}"
+        [ -n "$sid" ] && loginctl terminate-session "$sid" >/dev/null 2>&1
+    fi
+    [ -n "$sid" ] || return 0
+    while :; do
+        state="$(loginctl show-session "$sid" -p State --value 2>/dev/null)"
+        if [ -z "$state" ] || [ "$state" = closing ]; then
+            log "switch: desktop session $sid ended"
+            return 0
+        fi
+        if [ "$waited" -ge "$SIGNOUT_WAIT" ]; then break; fi
+        sleep "$STEP"
+        waited=$((waited + STEP))
+    done
+    # An app with unsaved work can stop KDE's sign-out. Then the one-shot must not stay behind.
+    log "switch: the desktop did not sign out within ${SIGNOUT_WAIT}s (an app stopped it); switch cancelled"
+    root_helper session clear || log "switch: could not clear the one-shot"
+    rm -f "$RUN/switching"
+    notify_problem "$(t "Kon niet naar Console-modus wisselen" "Couldn't switch to Console mode")" "$(reason_text signout)"
+    exit 1
+}
+
+# Steam closes itself; the session script then stops gamescope with SIGTERM and waits for it (a clean exit resets
+# the display's HDR state). Only when that does not happen: SIGTERM to gamescope ourselves, then stop the unit.
+end_console() {
+    log "switch: asking Steam to close"
+    steam_shutdown
+    if wait_inactive "$SESSION_UNIT" "$STEAM_WAIT"; then
+        log "switch: Steam closed; the session ends"
+        return 0
+    fi
+    log "switch: Steam did not close within ${STEAM_WAIT}s; stopping gamescope (SIGTERM)"
+    pkill -TERM -u "$MY_UID" -x 'gamescope(-wl)?' 2>/dev/null
+    if wait_inactive "$SESSION_UNIT" 10; then
+        return 0
+    fi
+    log "switch: the session did not end; stopping $SESSION_UNIT"
+    systemctl --user stop "$SESSION_UNIT" >/dev/null 2>&1
+    return 0
+}
+
+# --- The session -----------------------------------------------------------------------------------------------------
+
+INHIBIT_PID=""
+cmd_session() {
+    mkdir -p "$STATE"
+    log "session: starting for $ME"
+    if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ ! -d "$XDG_RUNTIME_DIR" ]; then
+        # Never end without a way back: a pending one-shot would sign in to this session again and again.
+        log "session: no XDG_RUNTIME_DIR; cannot start"
+        cmd_fallback start-failed
+        exit 1
+    fi
+    need_runtime
+    # The previous session (the desktop) must be completely gone first: a stop job of its graphical-session.target
+    # that is still running would stop this session's units again (Bazzite #4869).
+    if ! wait_inactive graphical-session.target "$PREVIOUS_WAIT"; then
+        log "session: graphical-session.target still active after ${PREVIOUS_WAIT}s; starting anyway"
+    fi
+    local reason
+    reason="$(unavailable_reason)"
+    if [ "$reason" = no-gamescope ] || [ "$reason" = no-steam ]; then
+        log "session: cannot start ($reason)"
+        record_failure "$reason" >/dev/null
+        cmd_fallback "$reason"
+        exit 1
+    fi
+    echo "$$" >"$RUN/session-active"
+    rm -f "$RUN/switching" "$RUN/request"
+    # Updates wait while this runs (bugos-game-mode-wait), and never install (bugos-updates, bugos-updatecheck).
+    systemd-inhibit --what=idle --who="$WHO" --why="Console mode" --mode=block sleep infinity >/dev/null 2>&1 &
+    INHIBIT_PID=$!
+    if [ "$(steam_kind)" = flatpak ]; then
+        systemctl --user start bugos-console-bridge.path >/dev/null 2>&1 || log "session: bugos-console-bridge.path did not start"
+    fi
+    local start pid watcher rc dur n
+    start="$(now)"
+    "$SESSION_CMD" "$CLIENT" &
+    pid=$!
+    (sleep "$GRACE" && kill -0 "$pid" 2>/dev/null && "$SELF" started) &
+    watcher=$!
+    wait "$pid"
+    rc=$?
+    dur=$(($(now) - start))
+    kill "$watcher" 2>/dev/null
+    wait "$watcher" 2>/dev/null
+    if [ -e "$RUN/switching" ]; then
+        log "session: ended after ${dur}s for a switch to $(head -c 16 "$RUN/switching")"
+    elif [ "$dur" -lt "$GRACE" ]; then
+        n="$(record_failure "exited")"
+        log "session: Steam or gamescope stopped after ${dur}s (exit $rc); failed start $n of $MAX_FAILURES"
+        if [ "$n" -ge "$MAX_FAILURES" ]; then
+            cmd_fallback start-failed
+        fi
+    else
+        log "session: ended after ${dur}s (exit $rc)"
+    fi
+    cmd_cleanup
+    log "session: done"
+    exit 0
+}
+
+cmd_started() {
+    mkdir -p "$STATE"
+    echo 0 >"$STATE/failures"
+    log "session: running for ${GRACE}s; start counted as working"
+    if [ -n "$(pending_oneshot)" ]; then
+        if root_helper session clear; then
+            log "session: one-shot used up"
+        else
+            log "session: could not clear the one-shot"
+        fi
+    fi
+    return 0
+}
+
+cmd_fallback() {
+    mkdir -p "$STATE"
+    echo "${1:-start-failed}" >"$STATE/notice"
+    echo 0 >"$STATE/failures"
+    log "fallback: next sign-in goes to the desktop (${1:-start-failed})"
+    if ! root_helper session desktop; then
+        log "fallback: could not write the one-shot; clearing it so the sign-in screen shows"
+        root_helper session clear || log "fallback: could not clear the one-shot either"
+    fi
+    return 0
+}
+
+stop_leftovers() {
+    local waited=0
+    pgrep -u "$MY_UID" -x 'gamescope(-wl)?' >/dev/null 2>&1 || return 0
+    log "cleanup: gamescope still runs; SIGTERM"
+    pkill -TERM -u "$MY_UID" -x 'gamescope(-wl)?' 2>/dev/null
+    while pgrep -u "$MY_UID" -x 'gamescope(-wl)?' >/dev/null 2>&1; do
+        if [ "$waited" -ge 10 ]; then
+            log "cleanup: gamescope did not stop in 10s; SIGKILL"
+            pkill -KILL -u "$MY_UID" -x 'gamescope(-wl)?' 2>/dev/null
+            break
+        fi
+        sleep "$STEP"
+        waited=$((waited + STEP))
+    done
+}
+
+cmd_cleanup() {
+    systemctl --user stop bugos-console-bridge.path bugos-console-bridge.service >/dev/null 2>&1
+    stop_leftovers
+    # Display properties gamescope can leave behind (HDR metadata, colour space, colour pipeline): back to their
+    # defaults before the next compositor takes the screen. It logs what it changes.
+    if [ -f "$DRM_RESET" ]; then
+        python3 -I "$DRM_RESET" >/dev/null 2>&1 || log "cleanup: display reset did not finish"
+    fi
+    # gamescope-session-plus empties this for the session and resets it at the end, unless it was killed.
+    systemctl --user unset-environment XDG_DESKTOP_PORTAL_DIR >/dev/null 2>&1
+    rm -rf "${RUN:?}/bin" "$RUN/request" "$RUN/reboot-sentinel" "$RUN/shutdown-sentinel" "$RUN/mangohud.conf" \
+        "$RUN/radv_vrs.conf" "$RUN/gamescope-limiter" "$RUN/session-active"
+    if [ -n "$INHIBIT_PID" ]; then
+        kill "$INHIBIT_PID" 2>/dev/null
+        wait "$INHIBIT_PID" 2>/dev/null
+    fi
+    if wait_inactive graphical-session.target "$END_WAIT"; then
+        log "cleanup: graphical-session.target stopped"
+    else
+        log "cleanup: graphical-session.target still active after ${END_WAIT}s"
+    fi
+}
+
+cmd_client() {
+    need_runtime
+    local kind
+    kind="$(steam_kind)"
+    case "$kind" in
+    flatpak)
+        if steam_running; then
+            log "client: Steam from the desktop still runs; closing it first"
+            steam_shutdown
+            local waited=0
+            while steam_running && [ "$waited" -lt 20 ]; do
+                sleep "$STEP"
+                waited=$((waited + STEP))
+            done
+            steam_running && flatpak kill "$STEAM_ID" >/dev/null 2>&1
+        fi
+        mkdir -p "$RUN/bin"
+        local f
+        for f in steamos-session-select dbus-send; do
+            install -m 0755 "$SHIM_DIR/$f" "$RUN/bin/$f" || log "client: could not install the $f shim"
+        done
+        local args=(run "--env=PATH=$RUN/bin:$(flatpak_path)" "--filesystem=xdg-run/bugos-console")
+        if [ -n "${GAMESCOPE_WAYLAND_DISPLAY:-}" ]; then
+            args+=("--filesystem=xdg-run/$GAMESCOPE_WAYLAND_DISPLAY")
+        fi
+        log "client: flatpak ${args[*]} $STEAM_ID ${STEAM_ARGS[*]}"
+        exec flatpak "${args[@]}" "$STEAM_ID" "${STEAM_ARGS[@]}"
+        ;;
+    rpm)
+        log "client: $STEAM_RPM ${STEAM_ARGS[*]}"
+        exec "$STEAM_RPM" "${STEAM_ARGS[@]}"
+        ;;
+    *)
+        log "client: Steam is not installed"
+        exit 1
+        ;;
+    esac
+}
+
+cmd_bridge() {
+    local f="$RUN/request" word
+    [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -f "$f" ] || exit 0
+    word="$(head -c 16 "$f" | tr -cd '[:lower:]')"
+    rm -f "$f"
+    if ! in_console; then
+        log "bridge: request '$word' outside Console mode; ignored"
+        exit 0
+    fi
+    case "$word" in
+    desktop)
+        log "bridge: Steam asked to switch to the desktop"
+        exec "$OS_SESSION_SELECT" desktop
+        ;;
+    suspend | reboot | poweroff)
+        log "bridge: Steam asked to $word"
+        exec systemctl "$word"
+        ;;
+    *)
+        log "bridge: unknown request '$word'; ignored"
+        ;;
+    esac
+    exit 0
+}
+
+cmd_login_hook() {
+    # Console mode's own session uses up its one-shot after 20 seconds of running ('started').
+    in_console && exit 0
+    [ -n "${XDG_RUNTIME_DIR:-}" ] && rm -f "$RUN/switching"
+    local pending
+    pending="$(pending_oneshot)"
+    [ -n "$pending" ] || exit 0
+    # Right away, not after a delay: if this desktop fails, the sign-in screen shows instead of signing in again.
+    if root_helper session clear; then
+        log "login: desktop session started; one-shot ($pending) used up"
+    else
+        log "login: desktop session started; could not clear the one-shot ($pending)"
+    fi
+    exit 0
+}
+
+cmd_desktop_ready() {
+    in_console && exit 0
+    [ -f "$STATE/notice" ] || exit 0
+    local reason title body choice
+    reason="$(head -c 32 "$STATE/notice" | tr -cd 'a-z0-9-')"
+    rm -f "$STATE/notice"
+    title="$(t "Console-modus kon niet starten" "Console mode couldn't start")"
+    body="$(reason_text "$reason")"
+    log "desktop: telling $ME that Console mode could not start ($reason)"
+    choice="$(notify-send --app-name=BugOS --icon=input-gaming --hint=string:desktop-entry:bugos-settings \
+        --action=details="$(t "Details" "Details")" --wait "$title" "$body" 2>/dev/null)"
+    if [ "$choice" = details ]; then
+        local lines
+        # "2026-12-16T10:41:02+01:00 bugos-console[123]: text" -> "10:41:02 text"
+        lines="$(journalctl -b -t bugos-console -n 12 --no-pager --no-hostname -o short-iso 2>/dev/null |
+            sed -E -n 's/^[0-9-]+T([0-9:]{8})[^ ]* [^ ]+: /\1 /p' | tail -n 12)"
+        info "$title.\n$body\n\n${lines:-$(t "Geen logboekregels." "No log lines.")}"
+    fi
+    exit 0
+}
+
+cmd_active() {
+    busctl --json=short call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager \
+        ListInhibitors 2>/dev/null |
+        jq -e --arg who "$WHO" '[.data[0][] | select(.[1] == $who and .[3] == "block" and .[4] >= 1000)] | length > 0' \
+            >/dev/null 2>&1
+}
+
+case "${1:-status}" in
+status) cmd_status "${2:-}" ;;
+switch) cmd_switch "${2:-}" ;;
+autostart) cmd_autostart "${2:-status}" ;;
+session) cmd_session ;;
+client) cmd_client ;;
+started) cmd_started ;;
+do-switch) cmd_do_switch "${2:-}" ;;
+bridge) cmd_bridge ;;
+login-hook) cmd_login_hook ;;
+desktop-ready) cmd_desktop_ready ;;
+fallback) cmd_fallback "${2:-start-failed}" ;;
+active) cmd_active ;;
+cleanup) cmd_cleanup ;;
+*)
+    echo "Usage: bugos-console status [--json] | switch console|desktop | autostart on|off|status" >&2
+    exit 2
+    ;;
+esac

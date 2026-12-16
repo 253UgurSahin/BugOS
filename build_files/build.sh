@@ -29,6 +29,8 @@ chmod 0755 /usr/bin/bugos-* /usr/libexec/bugos-*
 # systemd-sleep runs only executable hooks: a 0644 hook is skipped without a word (no sleep history, no journal line).
 # tools/test_os_system.sh checks that every executable file in system_files is covered by a line here.
 chmod 0755 /usr/lib/systemd/system-sleep/bugos-*
+# Console mode (docs/GAME_MODE.md): the vendored gamescope-session scripts and BugOS's os-session-select hook.
+chmod 0755 /usr/bin/gamescope-session-plus /usr/bin/steamos-session-select /usr/lib/os-session-select /usr/share/gamescope-session-plus/gamescope-session-plus
 # De Python-onderdelen van BugOS vooraf vertalen: /usr is straks alleen-lezen, dus anders doet elke app dat bij
 # elke start opnieuw. Met een controlegetal (checked-hash): ostree zet de tijden van bestanden gelijk, en een
 # veranderd bestand (usr-overlay bij het zoeken naar een fout) wordt dan toch opnieuw gelezen (U313, U319).
@@ -524,6 +526,8 @@ systemctl --global enable bugos-update-doosjes.timer
 # Every user: every five minutes a look at where the memory in use goes; only when it is unusual (a leak outside the
 # programs, or almost none left) a warning in the journal, which can still be read after a restart.
 systemctl --global enable bugos-memory-log.timer
+# Console mode: finish a session switch at every sign-in, and say on the desktop when Console mode could not start.
+systemctl --global enable bugos-console-login.service bugos-console-desktop.service
 
 # 7. Standaard: updates automatisch (de gebruiker kan dit omzetten).
 mkdir -p /etc/bugos

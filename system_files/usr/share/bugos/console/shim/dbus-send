@@ -1,0 +1,15 @@
+#!/bin/sh
+# BugOS Console mode: dbus-send inside the Steam Flatpak (bugos-console client puts this folder first on the sandbox's
+# PATH). Steam's power menu runs exactly these logind calls through a shell (steamui.so); the sandbox may not talk to
+# logind (org.freedesktop.login1 is not in the Flatpak's permissions), so these three become one word in the request
+# file that the host acts on (bugos-console bridge). Every other call goes to the real dbus-send, unchanged.
+call="$*"
+case "$call" in
+"--system --print-reply --dest=org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager.Suspend boolean:true") word=suspend ;;
+"--system --print-reply --dest=org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager.Reboot boolean:true") word=reboot ;;
+"--system --print-reply --dest=org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager.PowerOff boolean:true") word=poweroff ;;
+*) exec /usr/bin/dbus-send "$@" ;;
+esac
+dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bugos-console"
+[ -d "$dir" ] || exec /usr/bin/dbus-send "$@"
+printf '%s\n' "$word" >"$dir/request.$$" && mv -f "$dir/request.$$" "$dir/request"

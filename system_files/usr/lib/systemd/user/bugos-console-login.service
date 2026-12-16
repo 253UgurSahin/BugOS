@@ -1,0 +1,14 @@
+# BugOS Console mode: at the start of every graphical session, a pending one-shot session switch is used up when this
+# is the desktop (Console mode's own session does that after 20 seconds of running). Right at the start: if the
+# desktop then fails, the sign-in screen shows instead of signing in again and again (bugos-console login-hook).
+[Unit]
+Description=Finish a switch from Console mode
+PartOf=graphical-session-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/bugos-console login-hook
+
+[Install]
+WantedBy=graphical-session-pre.target

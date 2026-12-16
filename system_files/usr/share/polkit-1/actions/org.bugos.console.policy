@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+  BugOS Console mode (bugos-console, bugos-console-root). pkexec picks the action by program and first argument
+  (org.freedesktop.policykit.exec.argv1).
+
+  session: switching between the desktop and Console mode writes a one-shot sign-in for the calling user only
+  (PKEXEC_UID). It needs no password for the active local session: Steam's "Switch to Desktop" runs it from a session
+  that has no password dialog (gamescope), and a user service is counted as the user's graphical session (polkit's
+  session monitor falls back to sd_uid_get_display). Inactive and remote sessions may not.
+
+  autostart: "Start in Console mode" signs in without a password at every start, so it asks for an administrator.
+-->
+<policyconfig>
+  <vendor>BugOS</vendor>
+  <action id="org.bugos.console.session">
+    <description>Switch between the desktop and Console mode</description>
+    <description xml:lang="nl">Wisselen tussen het bureaublad en Console-modus</description>
+    <message>Switching sessions requires authentication</message>
+    <message xml:lang="nl">Voor het wisselen van sessie is je wachtwoord nodig</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-console-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">session</annotate>
+  </action>
+  <action id="org.bugos.console.autostart">
+    <description>Start the computer in Console mode</description>
+    <description xml:lang="nl">De computer in Console-modus starten</description>
+    <message>Enter your password to change how this computer starts</message>
+    <message xml:lang="nl">Typ je wachtwoord om te veranderen hoe deze computer start</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-console-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">autostart</annotate>
+  </action>
+</policyconfig>

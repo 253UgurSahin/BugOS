@@ -12,12 +12,15 @@ set -u
 MAX="${BUGOS_GAME_WAIT_MAX:-43200}"
 STEP="${BUGOS_GAME_WAIT_STEP:-60}"
 WHO="BugOS game mode"
+# Console mode (bugos-console session) holds an inhibitor with its own name; updates wait for it the same way.
+CONSOLE_WHO="BugOS console mode"
 
 # ListInhibitors: a(ssssuu) = what, who, why, mode, uid, pid. Only a blocking one of a normal account counts.
 someone_playing() {
     busctl --json=short call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager \
         ListInhibitors 2>/dev/null |
-        jq -e --arg who "$WHO" '[.data[0][] | select(.[1] == $who and .[3] == "block" and .[4] >= 1000)] | length > 0' \
+        jq -e --arg who "$WHO" --arg console "$CONSOLE_WHO" \
+            '[.data[0][] | select((.[1] == $who or .[1] == $console) and .[3] == "block" and .[4] >= 1000)] | length > 0' \
             >/dev/null 2>&1
 }
 

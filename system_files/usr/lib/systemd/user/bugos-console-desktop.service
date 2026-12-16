@@ -1,0 +1,14 @@
+# BugOS Console mode: one notification on the desktop when Console mode could not start and BugOS came back here
+# ("Console mode couldn't start", with Details). Only when there is something to say.
+[Unit]
+Description=Tell that Console mode could not start
+ConditionPathExists=%S/bugos-console/notice
+After=graphical-session.target plasma-plasmashell.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/bugos-console desktop-ready
+
+[Install]
+WantedBy=graphical-session.target

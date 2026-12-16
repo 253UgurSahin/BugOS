@@ -1,0 +1,165 @@
+#!/usr/bin/bash
+# bugos-console-root - the root half of Console mode: SDDM sign-in files for switching sessions (bugos-console).
+# Runs through pkexec (org.bugos.console.policy); the user is always the one who called pkexec (PKEXEC_UID).
+#
+#   bugos-console-root session console|desktop   one-shot: the next SDDM sign-in of this user goes to that session
+#   bugos-console-root session clear             the one-shot is used up (the new session started)
+#   bugos-console-root autostart on|off          "Start in Console mode": sign in to Console mode at every start
+#
+# Files in /etc/sddm.conf.d (SDDM reads them in name order; a later file wins per key):
+#   50-bugos-login.conf     passwordless sign-in (bugos-login), Session=plasma
+#   60-bugos-console.conf   Start in Console mode: [Autologin] User= Session=zz-bugos-console.desktop
+#   zz-bugos-session.conf   the one-shot: [Autologin] User= Session= Relogin=true
+#
+# Why Relogin=true, and why "clear" rewrites the file instead of deleting it (SDDM 0.21 source, src/daemon):
+#  - SDDM signs in automatically only at its first display after it started, or when Relogin=true (Display.cpp).
+#    A switch happens long after SDDM started, so the one-shot needs Relogin=true.
+#  - SDDM reloads its configuration when the next display is created (Seat::createDisplay), but only when a file or
+#    the folder is newer than at the last load (ConfigReader.cpp: a file with a time in the future blocks every later
+#    reload; Bazzite #6199), and a key that is no longer in any file keeps its old value. Deleting the one-shot
+#    would leave Relogin=true in SDDM's memory, and signing out would sign you straight back in. So "clear" writes
+#    Relogin=false in the same file, and every write clamps times in the future to now.
+set -euo pipefail
+umask 022
+
+CONF_DIR="${BUGOS_SDDM_CONF_DIR:-/etc/sddm.conf.d}"
+SESSIONS="${BUGOS_WAYLAND_SESSIONS:-/usr/share/wayland-sessions}"
+INLOGSCHERM="${BUGOS_INLOGSCHERM:-/usr/bin/bugos-inlogscherm}"
+LOGIN_DEFS="${BUGOS_LOGIN_DEFS:-/etc/login.defs}"
+ONESHOT="$CONF_DIR/zz-bugos-session.conf"
+AUTOSTART="$CONF_DIR/60-bugos-console.conf"
+CONSOLE_SESSION=zz-bugos-console.desktop
+
+log() {
+    logger -t bugos-console -- "$*" 2>/dev/null || true
+    if [ -n "${BUGOS_CONSOLE_LOG:-}" ]; then echo "$*" >>"$BUGOS_CONSOLE_LOG"; fi
+    return 0
+}
+die() {
+    log "root: $2"
+    echo "$2" >&2
+    exit "$1"
+}
+
+# (A test may run this as a normal user on its own folder: BUGOS_SDDM_CONF_DIR. pkexec clears the environment.)
+[ "$(id -u)" -eq 0 ] || [ -n "${BUGOS_SDDM_CONF_DIR:-}" ] || die 1 "Run through pkexec."
+
+# Who: the caller of pkexec. Only root itself (sudo, a test) may name a user as the third argument.
+if [ -n "${PKEXEC_UID:-}" ]; then
+    USER_NAME="$(getent passwd "$PKEXEC_UID" | cut -d: -f1)"
+else
+    USER_NAME="${3:-}"
+fi
+if ! [[ "$USER_NAME" =~ ^[a-z_][a-z0-9_.-]{0,31}$ ]] || ! id "$USER_NAME" >/dev/null 2>&1; then
+    die 2 "Not a valid user: '$USER_NAME'"
+fi
+UID_NR="$(id -u "$USER_NAME")"
+MIN="$(awk '$1 == "UID_MIN" {print $2}' "$LOGIN_DEFS" 2>/dev/null || true)"
+MAX="$(awk '$1 == "UID_MAX" {print $2}' "$LOGIN_DEFS" 2>/dev/null || true)"
+if [ "$UID_NR" -lt "${MIN:-1000}" ] || [ "$UID_NR" -gt "${MAX:-60000}" ]; then
+    die 2 "Not a regular user: '$USER_NAME'"
+fi
+
+need_sddm() {
+    local screen
+    screen="$("$INLOGSCHERM" status 2>/dev/null || true)"
+    [ "$screen" = sddm ] || die 3 "Console mode needs the BugOS sign-in screen (SDDM); this computer uses '${screen:-unknown}'."
+}
+
+desktop_session() {
+    if [ -f "$SESSIONS/plasma.desktop" ]; then
+        echo plasma.desktop
+        return
+    fi
+    local f
+    for f in "$SESSIONS"/*.desktop; do
+        [ -f "$f" ] || continue
+        [ "${f##*/}" = "$CONSOLE_SESSION" ] && continue
+        echo "${f##*/}"
+        return
+    done
+    die 3 "No desktop session found in $SESSIONS."
+}
+
+# A file (or the folder) with a time in the future stops SDDM from ever reloading (see above): set it to now.
+clamp_future() {
+    local now f t
+    now="$(date +%s)"
+    for f in "$CONF_DIR" "$CONF_DIR"/*; do
+        [ -e "$f" ] || continue
+        t="$(stat -c %Y "$f" 2>/dev/null || echo 0)"
+        if [ "$t" -gt $((now + 60)) ]; then
+            touch -h -d "@$now" "$f" 2>/dev/null || true
+            log "root: $f had a time in the future ($(date -d "@$t" '+%F %T' 2>/dev/null || echo "$t")); set to now"
+        fi
+    done
+}
+
+# write FILE CONTENT: a new file next to it, then rename (a full disk keeps the old file), time = now.
+write_conf() {
+    mkdir -p "$CONF_DIR"
+    clamp_future
+    if ! { printf '%s' "$2" >"$1.nieuw" && touch -d "@$(date +%s)" "$1.nieuw" && mv -f "$1.nieuw" "$1"; } 2>/dev/null; then
+        rm -f "$1.nieuw"
+        die 1 "Could not write $1."
+    fi
+    chmod 0644 "$1" 2>/dev/null || true
+    # The folder's time changes with the rename; SDDM also looks at that.
+    touch -d "@$(date +%s)" "$CONF_DIR" 2>/dev/null || true
+}
+
+case "${1:-}:${2:-}" in
+session:console | session:desktop)
+    need_sddm
+    if [ "$2" = console ]; then
+        [ -f "$SESSIONS/$CONSOLE_SESSION" ] || die 3 "The Console mode session is not installed."
+        target="$CONSOLE_SESSION"
+    else
+        target="$(desktop_session)"
+    fi
+    write_conf "$ONESHOT" "# BugOS Console mode: one-shot session switch for $USER_NAME (bugos-console-root). Written $(date '+%F %T').
+[Autologin]
+User=$USER_NAME
+Session=$target
+Relogin=true
+"
+    log "root: one-shot written: next sign-in of $USER_NAME goes to $target"
+    echo "$target"
+    ;;
+session:clear)
+    # Only the user the one-shot was for (or nobody's) may close it.
+    if [ -f "$ONESHOT" ] && grep -q '^User=' "$ONESHOT" && ! grep -qx "User=$USER_NAME" "$ONESHOT"; then
+        die 4 "The pending switch is not for $USER_NAME."
+    fi
+    write_conf "$ONESHOT" "# BugOS Console mode: no session switch pending (bugos-console-root). Relogin=false resets SDDM's memory.
+[Autologin]
+Relogin=false
+"
+    log "root: one-shot cleared for $USER_NAME"
+    echo clear
+    ;;
+autostart:on)
+    need_sddm
+    [ -f "$SESSIONS/$CONSOLE_SESSION" ] || die 3 "The Console mode session is not installed."
+    write_conf "$AUTOSTART" "# BugOS: Start in Console mode for $USER_NAME (Settings > Gaming, bugos-console autostart).
+[Autologin]
+User=$USER_NAME
+Session=$CONSOLE_SESSION
+"
+    log "root: Start in Console mode on for $USER_NAME"
+    echo on
+    ;;
+autostart:off)
+    if [ -f "$AUTOSTART" ] && ! grep -qx "User=$USER_NAME" "$AUTOSTART"; then
+        die 4 "Start in Console mode is set for another user."
+    fi
+    rm -f "$AUTOSTART"
+    touch -d "@$(date +%s)" "$CONF_DIR" 2>/dev/null || true
+    log "root: Start in Console mode off for $USER_NAME"
+    echo off
+    ;;
+*)
+    echo "Usage: bugos-console-root session console|desktop|clear | autostart on|off" >&2
+    exit 2
+    ;;
+esac
