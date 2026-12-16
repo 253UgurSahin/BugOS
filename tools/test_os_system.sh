@@ -467,82 +467,45 @@ klopt '[ "$(licht_auto 7600000)" = uit ]' "lichte stand: 8 GB-pc -> niet vanzelf
 klopt '[ "$(licht_auto 3800000)" = aan ]' "lichte stand: 4 GB-pc -> wel vanzelf aan"
 rm -f "$TMP/bin/nproc"
 
-# U017: de FPS-teller (MANGOHUD=1) komt pas in games na opnieuw inloggen; game-modus moet dat eerlijk zeggen.
+# U017: the performance overlay (MangoHud) reaches games only after signing in again; game mode says so honestly.
+# (The overlay levels themselves are tested in tools/test_game_mode.sh.)
 kopie bugos-game-mode
 nep powerprofilesctl 'echo balanced'
 nep notify-send 'echo "$*" >>"'"$TMP"'/meldingen"'
-rm -rf "$TMP/thuis/.config/bugos" "$TMP/meldingen" "$TMP/dbus"
+rm -rf "$TMP/thuis/.config/bugos" "$TMP/thuis/.config/MangoHud" "$TMP/thuis/.config/environment.d" "$TMP/meldingen" "$TMP/dbus"
 draai bugos-game-mode aan
 # 'aan' zegt het sinds A-04 (VM-test) via de schermmelding van Plasma (gdbus, osdService), zodat 'niet storen'
 # hem niet tegenhoudt; zonder Plasma via een gewone melding. Een van de twee moet het zeggen.
-klopt 'grep -q "log in again" "$TMP/meldingen" 2>/dev/null || grep -q "osdService.showText.*log in again" "$TMP/dbus" 2>/dev/null' \
-    "game-modus aan: zegt dat de FPS-teller na opnieuw inloggen komt"
+klopt 'grep -q "Sign in again" "$TMP/meldingen" 2>/dev/null || grep -q "osdService.showText.*Sign in again" "$TMP/dbus" 2>/dev/null' \
+    "game mode on: says the performance overlay comes after signing in again"
 rm -f "$TMP/meldingen"
 MANGOHUD=1 draai bugos-game-mode uit
-klopt 'grep -q "log in again" "$TMP/meldingen"' "game-modus uit: zegt dat de FPS-teller na opnieuw inloggen weggaat"
-rm -f "$TMP/meldingen"
-MANGOHUD=1 draai bugos-game-mode aan
-klopt '! grep -q "log in again" "$TMP/meldingen"' "game-modus aan terwijl MangoHud al meedraait: niets over inloggen"
-rm -f "$TMP/meldingen"
-draai bugos-game-mode uit
-klopt '! grep -q "log in again" "$TMP/meldingen"' "game-modus uit zonder FPS-teller in deze sessie: niets over inloggen"
-
-# FPS-teller meteen klaar (instelbaar): MangoHud altijd klaar met ons eigen bestand; game-modus zet hem zichtbaar/verborgen.
+klopt 'grep -q "goes away after you sign in again" "$TMP/meldingen"' \
+    "U054: game mode off in a session with MangoHud but without our file: the overlay goes after signing in again"
+rm -f "$TMP/meldingen" "$TMP/dbus"
 CF="$TMP/thuis/.config"
-MHC="$CF/bugos/mangohud.conf"
-rm -rf "$CF/bugos" "$CF/environment.d" "$TMP/meldingen"
-draai bugos-game-mode fps status
-klopt 'grep -qx uit "$TMP/uit"' "fps meteen: staat standaard uit"
-draai bugos-game-mode fps aan
-klopt 'grep -qx "MANGOHUD=1" "$CF/environment.d/80-bugos-mangohud.conf" && grep -qx "MANGOHUD_CONFIGFILE=$MHC" "$CF/environment.d/80-bugos-mangohud.conf"' \
-    "fps meteen aan: MangoHud altijd klaar, met het BugOS-bestand"
-klopt 'grep -qx no_display "$MHC"' "fps meteen aan, game-modus uit: de teller is verborgen"
-klopt 'grep -q "Log in again once" "$TMP/meldingen"' "fps meteen aan: zegt dat het na één keer opnieuw inloggen werkt"
-draai bugos-game-mode fps status
-klopt 'grep -qx aan "$TMP/uit"' "fps meteen: status aan"
-rm -f "$TMP/meldingen"
+MHC="$CF/MangoHud/bugos.conf"
 MANGOHUD=1 MANGOHUD_CONFIGFILE="$MHC" draai bugos-game-mode aan
-klopt '! grep -q no_display "$MHC" && [ ! -f "$CF/environment.d/90-bugos-game-mode.conf" ]' "fps meteen + game-modus aan: de teller is meteen zichtbaar"
-klopt '! grep -q "log in again" "$TMP/meldingen"' "fps meteen + game-modus aan: niets over opnieuw inloggen"
-rm -f "$TMP/meldingen"
+klopt '! grep -q no_display "$MHC" && ! grep -q "Sign in again" "$TMP/meldingen" "$TMP/dbus" 2>/dev/null' \
+    "U049: game mode on in a session that loads our file: visible at once, nothing about signing in"
 MANGOHUD=1 MANGOHUD_CONFIGFILE="$MHC" draai bugos-game-mode uit
-klopt 'grep -qx no_display "$MHC" && grep -qx MANGOHUD=1 "$CF/environment.d/80-bugos-mangohud.conf"' \
-    "fps meteen + game-modus uit: meteen verborgen, MangoHud blijft klaar"
-klopt '! grep -q "log in again" "$TMP/meldingen"' "fps meteen + game-modus uit: niets over opnieuw inloggen"
-# U032: de keuze uitzetten terwijl deze sessie ons bestand nog gebruikt: niet weggooien (anders de volle teller).
-MANGOHUD=1 MANGOHUD_CONFIGFILE="$MHC" draai bugos-game-mode fps uit
+klopt 'grep -qx no_display "$MHC" && grep -qx MANGOHUD=1 "$CF/environment.d/80-bugos-mangohud.conf" && ! grep -q "sign in again" "$TMP/meldingen"' \
+    "U049: game mode off: hidden at once, MangoHud stays ready, nothing about signing in"
+# U032: the overlay off while this session still reads our file: keep it, hidden (else MangoHud's full HUD).
+MANGOHUD=1 MANGOHUD_CONFIGFILE="$MHC" draai bugos-game-mode overlay off
 klopt 'grep -qx no_display "$MHC" && [ ! -f "$CF/environment.d/80-bugos-mangohud.conf" ]' \
-    "U032: fps meteen uit in een sessie die het gebruikt: teller blijft verborgen tot opnieuw inloggen"
-# U049: in diezelfde sessie (leest ons bestand nog) game-modus aan en uit: de teller gaat echt aan en weer uit.
-rm -f "$TMP/meldingen"
-MANGOHUD=1 MANGOHUD_CONFIGFILE="$MHC" draai bugos-game-mode aan
-klopt '! grep -q no_display "$MHC"' "U049: keuze net uit, zelfde sessie, game-modus aan: de teller is echt zichtbaar"
-MANGOHUD=1 MANGOHUD_CONFIGFILE="$MHC" draai bugos-game-mode uit
-klopt 'grep -qx no_display "$MHC"' "U049: ... en game-modus uit: meteen weer verborgen"
-# U054: ingelogd met game-modus aan (MANGOHUD=1, maar niet ons bestand), dan de keuze aan, dan game-modus uit:
-# dat de teller pas na opnieuw inloggen weggaat, moet erbij staan.
-draai bugos-game-mode fps aan
-MANGOHUD=1 draai bugos-game-mode aan
-rm -f "$TMP/meldingen"
-MANGOHUD=1 draai bugos-game-mode uit
-klopt 'grep -q "goes away after you log in again" "$TMP/meldingen" && grep -qx no_display "$MHC"' \
-    "U054: game-modus uit in een sessie zonder ons bestand: zegt 'na opnieuw inloggen', bestand klaar voor de volgende keer"
-draai bugos-game-mode fps uit
-# U035: je eigen MangoHud.conf (indeling) gaat mee in ons bestand.
+    "U032: overlay off in a session that uses it: stays hidden until signing in again"
+# U035: your own MangoHud.conf is the Custom level.
 mkdir -p "$CF/MangoHud"
 printf 'fps_only\nposition=top-right\n' >"$CF/MangoHud/MangoHud.conf"
-draai bugos-game-mode fps aan
+draai bugos-game-mode overlay custom
 klopt 'grep -qx fps_only "$MHC" && grep -qx "position=top-right" "$MHC" && grep -qx no_display "$MHC"' \
-    "U035: fps meteen: je eigen MangoHud-indeling gaat mee (en verborgen als game-modus uit staat)"
+    "U035: overlay custom: your own MangoHud layout (hidden while game mode is off)"
 MANGOHUD=1 MANGOHUD_CONFIGFILE="$MHC" draai bugos-game-mode aan
-klopt 'grep -qx fps_only "$MHC" && ! grep -q no_display "$MHC"' "U035: game-modus aan: je eigen indeling, zichtbaar"
+klopt 'grep -qx fps_only "$MHC" && ! grep -q no_display "$MHC"' "U035: game mode on: your own layout, visible"
 MANGOHUD=1 MANGOHUD_CONFIGFILE="$MHC" draai bugos-game-mode uit
 rm -rf "$CF/MangoHud"
-draai bugos-game-mode aan
-draai bugos-game-mode fps uit
-klopt '[ ! -f "$MHC" ] && [ ! -f "$CF/environment.d/80-bugos-mangohud.conf" ] && grep -qx MANGOHUD=1 "$CF/environment.d/90-bugos-game-mode.conf"' \
-    "fps meteen uit terwijl game-modus aan staat: terug naar de gewone manier (na opnieuw inloggen)"
-draai bugos-game-mode uit
+draai bugos-game-mode overlay fps
 klopt '[ ! -f "$CF/environment.d/90-bugos-game-mode.conf" ]' "daarna game-modus uit: niets van MangoHud blijft staan"
 nep notify-send 'exit 0'
 

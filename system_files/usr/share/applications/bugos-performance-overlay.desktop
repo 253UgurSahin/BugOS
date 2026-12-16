@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Performance overlay
+Name[nl]=Prestatie-overlay
+Comment=Show or hide the performance overlay in games
+Comment[nl]=De prestatie-overlay in games tonen of verbergen
+Exec=bugos-game-mode overlay toggle
+Icon=bugos-game-mode
+NoDisplay=true
+Categories=Game;
+# The global shortcut (kglobalaccel reads X-KDE-Shortcuts from hidden apps in /usr/share/applications too, KWin 6.8).
+# Meta+Alt+F is free in Plasma 6.8 and in BugOS (tools/test_sneltoetsen.py); the fallback is Meta+Alt+O.
+X-KDE-Shortcuts=Meta+Alt+F
+Terminal=false

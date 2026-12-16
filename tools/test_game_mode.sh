@@ -368,5 +368,151 @@ klopt 'grep -qx "Wants=bugos-game-mode-restore.service" "$U/graphical-session.ta
     "restore unit: runs at every login, without having to be enabled"
 klopt 'grep -q "\"--who={WHO}\"\|f\"--who={WHO}\"" "$ROOT/system_files/usr/libexec/bugos-game-mode-helper" && grep -q "^WHO = \"BugOS game mode\"" "$ROOT/system_files/usr/libexec/bugos-game-mode-helper" && grep -q "^WHO=\"BugOS game mode\"" "$WAIT"' \
     "the helper's logind inhibitor and the update wait use the same name"
+# --- Performance overlay (bugos-game-mode overlay ...) -----------------------------------------------------------
+# Levels write MangoHud keys to ~/.config/MangoHud/bugos.conf (the folder the Steam Flatpak can read), game mode and
+# the Meta+Alt+F shortcut flip 'no_display' in place, and every change goes to the journal (logger).
+OV="$TMP/ov"
+rm -rf "$OV"
+mkdir -p "$OV/home"
+OVCF="$OV/home/.config"
+OVCONF="$OVCF/MangoHud/bugos.conf"
+OVOLD="$OVCF/bugos/mangohud.conf"
+OVENV="$OVCF/environment.d/80-bugos-mangohud.conf"
+nep systemctl 'echo "systemctl $*" >>"'"$OV"'/systemctl.log"; exit 0'
+nep logger 'echo "$*" >>"'"$OV"'/journal"'
+nep gdbus 'echo "gdbus $*" >>"'"$OV"'/osd"; exit 0'
+nep notify-send 'echo "notify-send $*" >>"'"$OV"'/osd"; exit 0'
+ov() { HOME="$OV/home" XDG_CONFIG_HOME="$OVCF" PATH="$TMP/bin:$PATH" bash "$TMP/spelmodus" "$@" 2>/dev/null; }
+# In the session: MangoHud loaded with our file (MANGOHUD=1, MANGOHUD_CONFIGFILE) or with the old one.
+ov_new() { MANGOHUD=1 MANGOHUD_CONFIGFILE="$OVCONF" ov "$@"; }
+ov_old() { MANGOHUD=1 MANGOHUD_CONFIGFILE="$OVOLD" ov "$@"; }
+keys() { grep -v '^#' "${1:-$OVCONF}" | grep -v '^$' | tr '\n' ' ' | sed 's/ $//'; }
+klopt '[ "$(ov overlay status)" = fps ] && [ "$(ov overlay position status)" = top-left ]' \
+    "overlay: the default level is FPS (today's FPS counter), at the top left"
+out="$(ov overlay basic)"
+klopt '[ "$(keys)" = "horizontal hud_compact fps frametime cpu_stats gpu_stats frame_timing=0 position=top-left toggle_hud=Shift_R+F12 no_display" ]' \
+    "overlay basic: exactly the Basic keys, hidden while game mode is off ($(keys))"
+klopt '[ "$(cat "$OVENV")" = "$(printf "MANGOHUD=1\nMANGOHUD_CONFIGFILE=%s" "$OVCONF")" ]' \
+    "overlay basic: environment.d loads MangoHud with ~/.config/MangoHud/bugos.conf (the Steam Flatpak reads that folder)"
+klopt '[ "$out" = sign-in-needed ] && [ ! -e "$OVOLD" ]' "overlay basic: says a sign-in is needed when this session has no MangoHud"
+klopt 'grep -qx -- "-t bugos-game-mode overlay level=basic position=top-left file=$OVCONF visible=0 session_has_layer=0" "$OV/journal"' \
+    "overlay: each change is one journal line (logger -t bugos-game-mode) with level, position, file and state"
+# shellcheck disable=SC2034  # read in the checks (through eval)
+out="$(ov_new overlay fps)"
+klopt '[ "$(keys)" = "fps_only position=top-left toggle_hud=Shift_R+F12 no_display" ] && [ -z "$out" ]' \
+    "overlay fps: fps_only (and nothing about signing in when the session has MangoHud) ($(keys))"
+ov_new overlay detailed >/dev/null
+klopt '[ "$(keys)" = "fps frametime frame_timing cpu_stats cpu_temp gpu_stats gpu_temp gpu_power ram vram gamemode position=top-left toggle_hud=Shift_R+F12 no_display" ]' \
+    "overlay detailed: fps, frame time graph, CPU/GPU load and temperature, GPU power, RAM, VRAM, GameMode ($(keys))"
+ov_new overlay position bottom-right
+klopt '[ "$(keys)" = "fps frametime frame_timing cpu_stats cpu_temp gpu_stats gpu_temp gpu_power ram vram gamemode position=bottom-right toggle_hud=Shift_R+F12 no_display" ] && [ "$(ov overlay position status)" = bottom-right ]' \
+    "overlay position bottom-right: only the position changes"
+klopt '! ov overlay position middle >/dev/null 2>&1 && ! ov overlay huge >/dev/null 2>&1' "overlay: an unknown level or corner is refused"
+# Game mode on and off flip no_display (MangoHud reloads the file in place).
+# shellcheck disable=SC2034  # read in the checks (through eval)
+ino_before="$(stat -c %i "$OVCONF")"
+ov_new aan >/dev/null
+klopt '! grep -qx no_display "$OVCONF" && grep -qx gpu_temp "$OVCONF"' "overlay: game mode on shows it at once in this session"
+ov_new uit >/dev/null
+klopt 'grep -qx no_display "$OVCONF" && [ "$(stat -c %i "$OVCONF")" = "$ino_before" ]' \
+    "overlay: game mode off hides it again, written in place (the same file, so MangoHud sees the change)"
+# The shortcut (bugos-performance-overlay.desktop: overlay toggle).
+: >"$OV/osd"
+: >"$OV/journal"
+# shellcheck disable=SC2034  # read in the checks (through eval)
+before="$(grep -vx no_display "$OVCONF")"
+ov_new overlay toggle
+klopt '! grep -qx no_display "$OVCONF" && [ "$(grep -vx no_display "$OVCONF")" = "$before" ]' \
+    "overlay toggle: shows it, without touching the other keys"
+klopt 'grep -q "osdService.showText input-gamepad Performance overlay on" "$OV/osd" && grep -qx -- "-t bugos-game-mode overlay toggle visible=1" "$OV/journal"' \
+    "overlay toggle: the Plasma OSD says 'Performance overlay on', and the journal 'overlay toggle visible=1'"
+ov_new overlay toggle
+klopt 'grep -qx no_display "$OVCONF" && grep -q "showText input-gamepad Performance overlay off" "$OV/osd"' \
+    "overlay toggle: again hides it ('Performance overlay off')"
+nep gdbus 'echo "gdbus $*" >>"'"$OV"'/osd"; exit 1'
+: >"$OV/osd"
+ov_new overlay toggle
+klopt 'grep -q "notify-send.*Performance overlay on" "$OV/osd"' "overlay toggle: without the Plasma OSD (gdbus fails), a notification"
+nep gdbus 'echo "gdbus $*" >>"'"$OV"'/osd"; exit 0'
+ov_new overlay toggle
+: >"$OV/osd"
+cp "$OVCONF" "$OV/before"
+ov overlay toggle
+klopt 'grep -q "showText input-gamepad Sign in again to use the performance overlay." "$OV/osd" && cmp -s "$OVCONF" "$OV/before"' \
+    "overlay toggle: MangoHud not loaded in this session: 'Sign in again to use the performance overlay.'"
+# Custom: the user's own layout.
+mkdir -p "$OVCF/MangoHud"
+printf 'fps\ngpu_name\nno_display\nposition=top-right\n' >"$OVCF/MangoHud/MangoHud.conf"
+ov_new overlay custom >/dev/null
+klopt '[ "$(keys)" = "fps gpu_name position=top-right toggle_hud=Shift_R+F12 no_display" ]' \
+    "overlay custom: a copy of the user's MangoHud.conf (its own position kept, its no_display left out) ($(keys))"
+printf 'fps\ntoggle_hud=F10\n' >"$OVCF/MangoHud/MangoHud.conf"
+ov_new overlay custom >/dev/null
+klopt '[ "$(grep -c "^toggle_hud" "$OVCONF")" = 1 ] && grep -qx "toggle_hud=F10" "$OVCONF" && grep -qx "position=bottom-right" "$OVCONF"' \
+    "overlay custom: the user's own toggle_hud key stays (no second one); without its own position, ours"
+rm -f "$OVCF/MangoHud/MangoHud.conf"
+klopt '! ov overlay custom >/dev/null 2>&1' "overlay custom: refused without a MangoHud.conf"
+ov_new overlay fps >/dev/null
+# Off: no layer from the next sign-in; the file stays (hidden) while this session still loads it.
+ov_new overlay off
+klopt '[ ! -e "$OVENV" ] && grep -qx no_display "$OVCONF" && grep -q "unset-environment MANGOHUD MANGOHUD_CONFIGFILE" "$OV/systemctl.log"' \
+    "overlay off: environment.d no longer loads MangoHud; this session's file stays, hidden (not MangoHud's full HUD)"
+ov overlay off
+klopt '[ ! -e "$OVENV" ] && [ ! -e "$OVCONF" ]' "overlay off without MangoHud in the session: the file goes too"
+: >"$OV/osd"
+ov_new overlay toggle
+klopt 'grep -q "Performance overlay is turned off" "$OV/osd" && [ ! -e "$OVENV" ]' "overlay toggle while off: says so and turns nothing on"
+ov aan >/dev/null
+klopt '[ ! -e "$OVENV" ] && [ ! -e "$OVCONF" ]' "overlay off: game mode on does not load MangoHud"
+ov uit >/dev/null
+# The deprecated 'fps' alias of the old switch.
+klopt '[ "$(ov fps status)" = uit ]' "fps status: 'uit' while the overlay is off"
+ov fps aan
+klopt '[ "$(ov overlay status)" = fps ] && [ "$(ov fps status)" = aan ] && [ -e "$OVENV" ]' "fps aan: level FPS"
+ov overlay detailed >/dev/null
+ov fps aan
+klopt '[ "$(ov overlay status)" = detailed ]' "fps aan: a level that is on stays"
+ov fps uit
+klopt '[ "$(ov overlay status)" = off ] && [ ! -e "$OVENV" ]' "fps uit: level off"
+# Migration from ~/.config/bugos/mangohud.conf ("FPS counter ready at once"), which the Steam Flatpak could not read.
+rm -rf "$OVCF"
+mkdir -p "$OVCF/bugos" "$OVCF/environment.d"
+touch "$OVCF/bugos/fps-meteen"
+printf 'no_display\n' >"$OVOLD"
+printf 'MANGOHUD=1\nMANGOHUD_CONFIGFILE=%s\n' "$OVOLD" >"$OVENV"
+ov_old aan >/dev/null
+klopt '! grep -qx no_display "$OVOLD" && ! grep -qx no_display "$OVCONF" && [ "$(keys "$OVOLD")" = "$(keys)" ]' \
+    "migration: while this session reads the old file, both files are written (game mode on shows it at once)"
+klopt 'grep -qx "MANGOHUD_CONFIGFILE=$OVCONF" "$OVENV"' "migration: the next sign-in uses ~/.config/MangoHud/bugos.conf"
+ov_old uit >/dev/null
+klopt 'grep -qx no_display "$OVOLD" && grep -qx no_display "$OVCONF"' "migration: game mode off hides it in both"
+rm -f "$OVCF/MangoHud/bugos.conf"
+printf 'MANGOHUD=1\nMANGOHUD_CONFIGFILE=%s\n' "$OVOLD" >"$OVENV"
+touch "$OVCF/bugos/fps-meteen"
+rm -f "$OVCF/bugos/overlay"
+ov_old restore-at-login
+klopt 'grep -qx "MANGOHUD_CONFIGFILE=$OVCONF" "$OVENV" && [ "$(ov overlay status)" = fps ] && [ ! -e "$OVCF/bugos/fps-meteen" ] && [ -e "$OVOLD" ] && grep -qx fps_only "$OVCONF"' \
+    "migration at sign-in: 'FPS counter ready at once' becomes level FPS in the new file; the old one stays for this session"
+ov_new restore-at-login
+klopt '[ ! -e "$OVOLD" ] && [ -e "$OVCONF" ]' "migration: the next sign-in (on the new file) removes the old file"
+# Game mode was on across the update with the old MANGOHUD=1 file (MangoHud's full HUD, which game mode could not hide).
+rm -rf "$OVCF"
+mkdir -p "$OVCF/bugos" "$OVCF/environment.d"
+touch "$OVCF/bugos/spelmodus-aan"
+printf 'MANGOHUD=1\n' >"$OVCF/environment.d/90-bugos-game-mode.conf"
+ov restore-at-login
+klopt '[ ! -e "$OVCF/environment.d/90-bugos-game-mode.conf" ] && grep -qx "MANGOHUD_CONFIGFILE=$OVCONF" "$OVENV" && grep -qx fps_only "$OVCONF" && ! grep -qx no_display "$OVCONF"' \
+    "migration at sign-in: game mode on with the old MANGOHUD=1 file: the next sign-in uses our file (FPS, visible)"
+rm -rf "$OVCF"
+ov restore-at-login
+klopt '[ ! -e "$OVENV" ] && [ ! -e "$OVCONF" ]' "a new account: nothing is loaded at sign-in until game mode or a level is chosen"
+ov aan >/dev/null
+klopt 'grep -qx "MANGOHUD_CONFIGFILE=$OVCONF" "$OVENV" && grep -q "showText input-gamepad Game mode is on. Sign in again to use the performance overlay." "$OV/osd"' \
+    "a new account: the first 'game mode on' loads MangoHud from the next sign-in, and says so"
+ov uit >/dev/null
+nep systemctl 'exit 0'
+nep gdbus 'exit 0'
+nep notify-send 'exit 0'
+rm -f "$TMP/bin/logger"
 echo "$fouten fout(en)."
 [ "$fouten" -eq 0 ]

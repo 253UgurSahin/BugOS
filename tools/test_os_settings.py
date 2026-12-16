@@ -528,11 +528,11 @@ klopt(dicht_na_afloop, "U006: daarna gaat Instellingen vanzelf dicht")
 klopt(open_na_fout, "U046: mislukt de update nadat je Instellingen sloot, dan blijft het open met de foutmelding")
 klopt((nep_pk / "melding").exists() and "opnieuw op" in (nep_pk / "melding").read_text(),
       "U046: gaat Instellingen vanzelf dicht na de update, dan zie je de uitkomst als melding (opnieuw opstarten)")
-# U017 (instelbaar): onder Game-modus (pagina Gamen en programmeren) staat de keuze "FPS-teller meteen klaar".
+# U017: under Game mode (page Gaming and coding) is the performance overlay (it replaced "FPS counter ready at once").
 from PySide6.QtWidgets import QLabel  # noqa: E402
 _teksten = [w.text() for w in venster.paginas["spelen"].findChildren(QLabel)]
-klopt(any("FPS" in x and ("meteen" in x or "at once" in x) for x in _teksten),
-      "U017: Instellingen heeft de keuze 'FPS-teller meteen klaar'")
+klopt(any(x in ("Prestatie-overlay", "Performance overlay") for x in _teksten),
+      "U017: Settings has the performance overlay choice under Game mode")
 klopt("lukte niet" in mislukt, "U006: 'Nu updaten' mislukt: dat zegt Instellingen ook")
 klopt("opnieuw op" in gelukt and herstart_knop, "U006: 'Nu updaten' gelukt: klaar, met een knop om opnieuw op te starten")
 klopt("toestemming" in geannuleerd, "U006: Annuleren bij het wachtwoord: niets gedaan")

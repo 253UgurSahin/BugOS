@@ -2,16 +2,19 @@
 # bugos-game-mode - game-modus aan of uit.
 #
 #   bugos-game-mode aan | uit | wissel | status
-#   bugos-game-mode fps aan | uit | status     -> FPS-teller meteen klaar (instelling)
+#   bugos-game-mode overlay off|fps|basic|detailed|custom|status   -> performance overlay level (a setting, default fps)
+#   bugos-game-mode overlay position top-left|top-right|bottom-left|bottom-right|status
+#   bugos-game-mode overlay toggle             -> show or hide the overlay now (the Meta+Alt+F shortcut)
+#   bugos-game-mode fps aan | uit | status     -> deprecated alias: aan = level fps (when off), uit = level off
 #   bugos-game-mode calls aan | uit | status   -> let calls through Do not disturb during game mode (a setting, on by
 #                                                default; Settings > Apps and gaming)
 #
 # Game-modus aan betekent:
 #   • computer op volle kracht (stroomprofiel "prestaties")
 #   • meldingen even stil (niet storen)
-#   • FPS-teller (MangoHud) in games: normaal vanaf de volgende keer inloggen; met "FPS-teller meteen
-#     klaar" (Instellingen) meteen, want dan draait MangoHud altijd verborgen mee en zetten we hem
-#     alleen zichtbaar of onzichtbaar in ons eigen MangoHud-bestand (MangoHud leest dat opnieuw als het verandert).
+#   • the performance overlay (MangoHud) in Vulkan games, see "Performance overlay" below. While the level is not
+#     off, MangoHud is always loaded with BugOS's own file and game mode only flips 'no_display' in it (MangoHud
+#     reloads the file when it changes). The first time, it needs one sign-in.
 #   • (Game mode 2.0) while you play: BugOS update downloads, cloud backup and file indexing wait, Night Light is held
 #     off, and the screen does not blank or go to sleep. A small user service holds all of that
 #     (bugos-game-mode-helper.service, see docs/GAME_MODE.md): it starts with 'aan' and stops with 'uit', and when it
@@ -31,33 +34,226 @@
 
 MARKER="$BUGOS_CONFIG/spelmodus-aan"
 STOREN_MARKER="$BUGOS_CONFIG/niet-storen-voor-spelmodus"
+# Before the overlay levels, game mode wrote MANGOHUD=1 here (for the next sign-in); 'uit' still removes it.
 ENVFILE="${XDG_CONFIG_HOME:-$HOME/.config}/environment.d/90-bugos-game-mode.conf"
 # Zo heette het bestand vóór de Engelse namen: weg ermee, anders bleef de FPS-teller voor altijd aan (U302).
 rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/environment.d/90-bugos-spelmodus.conf"
+# The old "FPS counter ready at once" setting (before the performance overlay levels): only read for migration.
 FPS_METEEN="$BUGOS_CONFIG/fps-meteen"
 MH_ENV="${XDG_CONFIG_HOME:-$HOME/.config}/environment.d/80-bugos-mangohud.conf"
-MH_CONF="$BUGOS_CONFIG/mangohud.conf"
+# The overlay file lives in ~/.config/MangoHud: the Steam Flatpak only gets --filesystem=xdg-config/MangoHud:ro, so a
+# file in ~/.config/bugos was invisible to Steam and Proton games (they fell back to MangoHud's full default HUD).
+# 'bugos.conf' cannot clash with a game's own config there (those are <exe>.conf or wine-<exe>.conf).
+MH_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/MangoHud"
+MH_CONF="$MH_DIR/bugos.conf"
+MH_CONF_OLD="$BUGOS_CONFIG/mangohud.conf"
+OVERLAY_LEVEL="$BUGOS_CONFIG/overlay"
+OVERLAY_POSITION="$BUGOS_CONFIG/overlay-position"
+OVERLAY_LEVELS="off fps basic detailed custom"
+OVERLAY_POSITIONS="top-left top-right bottom-left bottom-right"
 # 'Let calls through during game mode' is on by default: this file means you turned it off.
 NO_CALLS="$BUGOS_CONFIG/game-mode-no-calls"
 
-# Ons eigen MangoHud-bestand: zichtbaar of verborgen (no_display). Heb je zelf een MangoHud.conf
-# (eigen indeling), dan nemen we die over: MangoHud kijkt met MANGOHUD_CONFIGFILE alleen naar ons bestand.
-mangohud_bestand() {
-    local eigen="${XDG_CONFIG_HOME:-$HOME/.config}/MangoHud/MangoHud.conf"
-    mkdir -p "$BUGOS_CONFIG"
-    {
-        printf '# Gemaakt door bugos-game-mode (een kopie van je eigen MangoHud.conf, als je die hebt).\n'
-        [ -f "$eigen" ] && cat "$eigen" && printf '\n'
-        [ "$1" = zichtbaar ] || printf '# De FPS-teller is verborgen (game-modus staat uit).\nno_display\n'
-    } >"$MH_CONF.nieuw"
-    # Op dezelfde plek overschrijven (niet verplaatsen): MangoHud let op dit bestand en ziet de wijziging zo.
-    cat "$MH_CONF.nieuw" >"$MH_CONF"
-    rm -f "$MH_CONF.nieuw"
+# --- Performance overlay (MangoHud) ------------------------------------------------------------------------------
+#
+# Levels as in SteamOS and the Windows Game Bar performance widget: off, fps, basic, detailed, custom (the user's own
+# ~/.config/MangoHud/MangoHud.conf). Not off: environment.d holds MANGOHUD=1 and MANGOHUD_CONFIGFILE=<bugos.conf>, so
+# MangoHud's Vulkan layer is in every game from the next sign-in, and every change after that applies live. Visible
+# while game mode is on; the shortcut flips it at any time. Off removes the variables, so the layer is not loaded.
+# Native OpenGL games are not covered (MANGOHUD=1 is Vulkan only); Proton games are (DXVK/VKD3D).
+
+overlay_level() {
+    local level
+    level="$(cat "$OVERLAY_LEVEL" 2>/dev/null)"
+    case " $OVERLAY_LEVELS " in
+    *" $level "*) [ -n "$level" ] && { echo "$level"; return; } ;;
+    esac
+    echo fps
 }
 
-# Heeft deze sessie MangoHud al met ons bestand? Dan werkt aan/uit meteen, zonder opnieuw in te loggen.
-fps_meteen_actief() {
-    [ "${MANGOHUD:-}" = 1 ] && [ "${MANGOHUD_CONFIGFILE:-}" = "$MH_CONF" ]
+overlay_position() {
+    local pos
+    pos="$(cat "$OVERLAY_POSITION" 2>/dev/null)"
+    case " $OVERLAY_POSITIONS " in
+    *" $pos "*) [ -n "$pos" ] && { echo "$pos"; return; } ;;
+    esac
+    echo top-left
+}
+
+# Does this session already run with MangoHud and one of our files? Then changes apply at once, without signing in.
+overlay_session_file() {
+    [ "${MANGOHUD:-}" = 1 ] || return 1
+    case "${MANGOHUD_CONFIGFILE:-}" in
+    "$MH_CONF" | "$MH_CONF_OLD") echo "$MANGOHUD_CONFIGFILE" ;;
+    *) return 1 ;;
+    esac
+}
+overlay_session_has_layer() { overlay_session_file >/dev/null; }
+
+# Shown now? The file says so (no 'no_display'); with no file yet, game mode decides.
+overlay_visible() {
+    local f
+    for f in "$MH_CONF" "$MH_CONF_OLD"; do
+        if [ -f "$f" ]; then
+            ! grep -qx no_display "$f"
+            return
+        fi
+    done
+    [ -f "$MARKER" ]
+}
+
+# The MangoHud keys of a level (MangoHud README option names). Custom: the user's own file, without its no_display.
+overlay_keys() {
+    local level="$1" pos user="$MH_DIR/MangoHud.conf"
+    pos="$(overlay_position)"
+    if [ "$level" = custom ] && [ ! -f "$user" ]; then
+        level=fps   # the user's file is gone: the default level instead of MangoHud's full default HUD
+    fi
+    case "$level" in
+    fps) printf 'fps_only\nposition=%s\n' "$pos" ;;
+    basic) printf 'horizontal\nhud_compact\nfps\nframetime\ncpu_stats\ngpu_stats\nframe_timing=0\nposition=%s\n' "$pos" ;;
+    detailed)
+        printf 'fps\nframetime\nframe_timing\ncpu_stats\ncpu_temp\ngpu_stats\ngpu_temp\ngpu_power\nram\nvram\ngamemode\n'
+        printf 'position=%s\n' "$pos" ;;
+    custom)
+        grep -vx '[[:space:]]*no_display[[:space:]]*' "$user"
+        printf '\n'
+        # The user's own position and toggle key win; otherwise ours.
+        grep -q '^[[:space:]]*position[[:space:]]*=' "$user" || printf 'position=%s\n' "$pos"
+        grep -q '^[[:space:]]*toggle_hud[[:space:]]*=' "$user" && return 0 ;;
+    esac
+    printf 'toggle_hud=Shift_R+F12\n'
+}
+
+# Write the overlay file for the current level, visible (1) or hidden (0). In place, not moved: MangoHud watches the
+# file and picks the change up at once, also in a game that runs. While this session still reads the old file
+# (~/.config/bugos/mangohud.conf, until the next sign-in), that one is written too.
+overlay_write() {
+    local visible="$1" level session
+    level="$(overlay_level)"
+    [ "$level" = off ] && level=fps   # only for a session that still has the layer: hidden anyway
+    mkdir -p "$MH_DIR"
+    {
+        printf '# Written by bugos-game-mode (Settings > Apps and gaming > Gaming). Level: %s.\n' "$level"
+        overlay_keys "$level"
+        [ "$visible" = 1 ] || printf 'no_display\n'
+    } >"$MH_CONF.new"
+    cat "$MH_CONF.new" >"$MH_CONF"
+    session="$(overlay_session_file)"
+    if [ "$session" = "$MH_CONF_OLD" ]; then
+        cat "$MH_CONF.new" >"$MH_CONF_OLD"
+    fi
+    rm -f "$MH_CONF.new"
+    # The old file is only kept while this session reads it.
+    [ "$session" = "$MH_CONF_OLD" ] || rm -f "$MH_CONF_OLD"
+}
+
+# MangoHud in every game from the next sign-in (and in programs the user manager starts from now on).
+overlay_env_on() {
+    mkdir -p "$(dirname "$MH_ENV")"
+    printf 'MANGOHUD=1\nMANGOHUD_CONFIGFILE=%s\n' "$MH_CONF" >"$MH_ENV"
+    systemctl --user set-environment MANGOHUD=1 "MANGOHUD_CONFIGFILE=$MH_CONF" 2>/dev/null
+}
+
+overlay_env_off() {
+    rm -f "$MH_ENV"
+    systemctl --user unset-environment MANGOHUD MANGOHUD_CONFIGFILE 2>/dev/null
+}
+
+overlay_log() {
+    local visible=0 layer=0
+    overlay_visible && visible=1
+    overlay_session_has_layer && layer=1
+    logger -t bugos-game-mode "overlay ${1:+$1 }level=$(overlay_level) position=$(overlay_position) file=$MH_CONF" \
+        "visible=$visible session_has_layer=$layer" 2>/dev/null || true
+}
+
+# Apply the stored level: the files and the environment. The visibility stays as it is.
+overlay_apply() {
+    local visible=0
+    overlay_visible && visible=1
+    if [ "$(overlay_level)" = off ]; then
+        overlay_env_off
+        if overlay_session_has_layer; then
+            # This session still loads MangoHud with our file until the next sign-in: removing it would show
+            # MangoHud's full default HUD, so keep it, hidden.
+            overlay_write 0
+        else
+            rm -f "$MH_CONF" "$MH_CONF_OLD"
+        fi
+    else
+        overlay_write "$visible"
+        overlay_env_on
+    fi
+}
+
+# 'overlay <level>' and 'overlay position <corner>' from Settings. Prints 'sign-in-needed' when this session does not
+# load MangoHud yet (Settings shows that once).
+overlay_set_level() {
+    mkdir -p "$BUGOS_CONFIG"
+    if [ "$1" = custom ] && [ ! -f "$MH_DIR/MangoHud.conf" ]; then
+        echo "No $MH_DIR/MangoHud.conf for the custom level." >&2
+        return 2
+    fi
+    echo "$1" >"$OVERLAY_LEVEL"
+    rm -f "$FPS_METEEN"
+    overlay_apply
+    overlay_log
+    if [ "$1" != off ] && ! overlay_session_has_layer; then echo sign-in-needed; fi
+    return 0
+}
+
+overlay_set_position() {
+    mkdir -p "$BUGOS_CONFIG"
+    echo "$1" >"$OVERLAY_POSITION"
+    [ "$(overlay_level)" = off ] || overlay_apply
+    overlay_log
+}
+
+# The shortcut: show or hide it now, with the Plasma OSD as feedback (Do not disturb does not hold that back).
+overlay_toggle() {
+    local text
+    if [ "$(overlay_level)" = off ]; then
+        text="$(t "Prestatie-overlay staat uit" "Performance overlay is turned off")"
+        overlay_log "toggle"
+    elif ! overlay_session_has_layer; then
+        # Make sure the next sign-in has it (an install from before the levels, or a removed file).
+        overlay_apply
+        text="$(t "Log opnieuw in om de prestatie-overlay te gebruiken." "Sign in again to use the performance overlay.")"
+        overlay_log "toggle"
+    elif overlay_visible; then
+        overlay_write 0
+        text="$(t "Prestatie-overlay uit" "Performance overlay off")"
+        logger -t bugos-game-mode "overlay toggle visible=0" 2>/dev/null || true
+    else
+        overlay_write 1
+        text="$(t "Prestatie-overlay aan" "Performance overlay on")"
+        logger -t bugos-game-mode "overlay toggle visible=1" 2>/dev/null || true
+    fi
+    scherm_melding "$text" || melding "$text" ""
+}
+
+# At sign-in: an install from before the levels moves to ~/.config/MangoHud/bugos.conf ("FPS counter ready at once"
+# becomes level fps), so the next session reads the new file. Only for someone who chose the overlay before (the file,
+# the old setting, or game mode on with the old MANGOHUD=1 file): a new account gets MangoHud with the first 'game
+# mode on'.
+overlay_migrate() {
+    if [ -f "$FPS_METEEN" ] && [ ! -f "$OVERLAY_LEVEL" ]; then
+        echo fps >"$OVERLAY_LEVEL"
+    fi
+    rm -f "$FPS_METEEN"
+    if [ -f "$ENVFILE" ]; then
+        rm -f "$ENVFILE"   # MANGOHUD=1 without our file: MangoHud's full HUD that game mode could not hide
+        [ -f "$OVERLAY_LEVEL" ] || echo fps >"$OVERLAY_LEVEL"
+    fi
+    [ -f "$OVERLAY_LEVEL" ] || [ -f "$MH_ENV" ] || return 0
+    if [ "$(overlay_level)" != off ] && grep -qx "MANGOHUD_CONFIGFILE=$MH_CONF" "$MH_ENV" 2>/dev/null &&
+        [ -f "$MH_CONF" ] && [ ! -f "$MH_CONF_OLD" ]; then
+        return 0   # nothing to do
+    fi
+    if [ ! -f "$OVERLAY_LEVEL" ]; then echo fps >"$OVERLAY_LEVEL"; fi
+    overlay_apply
+    overlay_log "migrate"
 }
 
 # Volle kracht is voor de hele computer, maar game-modus is per account. Wie nu gamet, staat als een leeg bestand in
@@ -85,35 +281,23 @@ andere_gamers() {
     return 1
 }
 
-fps_aan() {
-    mkdir -p "$BUGOS_CONFIG" "$(dirname "$MH_ENV")"
-    touch "$FPS_METEEN"
-    if [ -f "$MARKER" ]; then mangohud_bestand zichtbaar; else mangohud_bestand verborgen; fi
-    printf 'MANGOHUD=1\nMANGOHUD_CONFIGFILE=%s\n' "$MH_CONF" >"$MH_ENV"
-    rm -f "$ENVFILE"   # niet meer nodig: MangoHud staat nu altijd klaar
-    systemctl --user set-environment MANGOHUD=1 "MANGOHUD_CONFIGFILE=$MH_CONF" 2>/dev/null
-    if ! fps_meteen_actief; then
-        melding "$(t "FPS-teller meteen klaar" "FPS counter ready at once")" \
-            "$(t "Log één keer opnieuw in. Daarna gaat de FPS-teller meteen aan en uit met game-modus." \
-                "Log in again once. After that the FPS counter turns on and off at once with game mode.")"
-    fi
-}
-
-fps_uit() {
-    rm -f "$FPS_METEEN" "$MH_ENV"
-    if fps_meteen_actief; then
-        # Deze sessie gebruikt ons bestand nog (tot opnieuw inloggen). Weggooien zou MangoHud de volle teller
-        # laten tonen; dus laten staan zoals game-modus nu is. Bij de volgende keer inloggen is het niet meer in gebruik.
-        if [ -f "$MARKER" ]; then mangohud_bestand zichtbaar; else mangohud_bestand verborgen; fi
+# Deprecated 'fps aan|uit' (the old "FPS counter ready at once" switch): aan = level fps when it was off, uit = off.
+fps_alias() {
+    local out
+    if [ "$1" = aan ]; then
+        if [ "$(overlay_level)" = off ] || [ ! -f "$OVERLAY_LEVEL" ]; then
+            out="$(overlay_set_level fps)"
+        else
+            overlay_apply
+            overlay_session_has_layer || out=sign-in-needed
+        fi
+        if [ "$out" = sign-in-needed ]; then
+            melding "$(t "Prestatie-overlay" "Performance overlay")" \
+                "$(t "Log één keer opnieuw in om de prestatie-overlay te gebruiken." \
+                    "Sign in again once to use the performance overlay.")"
+        fi
     else
-        rm -f "$MH_CONF"
-    fi
-    systemctl --user unset-environment MANGOHUD_CONFIGFILE 2>/dev/null
-    if [ -f "$MARKER" ]; then
-        # Game-modus staat aan: zoals vroeger, MANGOHUD=1 voor de volgende keer inloggen.
-        printf 'MANGOHUD=1\n' >"$ENVFILE"
-    else
-        systemctl --user unset-environment MANGOHUD 2>/dev/null
+        overlay_set_level off >/dev/null
     fi
 }
 
@@ -257,6 +441,7 @@ restore() {
 # say game mode is on while Night Light, the screen and sleep were no longer held, and they cannot re-arm it (their
 # switch only turns it off). The helper's ExecStartPre pauses again, for this new session only, at most 12 hours.
 restore_at_login() {
+    overlay_migrate
     systemctl --user is-active --quiet "$HELPER" 2>/dev/null && return 0
     restore
     if [ -f "$MARKER" ]; then
@@ -302,7 +487,7 @@ aan() {
         helper_start
         return 0
     fi
-    mkdir -p "$BUGOS_CONFIG" "$(dirname "$ENVFILE")"
+    mkdir -p "$BUGOS_CONFIG"
     # Speelt een ander account al (snel wisselen)? Dan is 'volle kracht' van die game-modus, niet jouw keuze (U394).
     if andere_gamers; then
         echo door-ander >"$BUGOS_CONFIG/stroomprofiel-voor-spelmodus"
@@ -314,35 +499,36 @@ aan() {
     touch "$GAMER_MERK" 2>/dev/null
     stroomprofiel_zet performance
     # Melding eerst, anders wordt hij door 'niet storen' meteen stilgehouden.
-    # De FPS-teller (MANGOHUD=1) krijgen games pas mee na opnieuw inloggen: dat zeggen we eerlijk,
-    # behalve als deze sessie hem al heeft (dan was game-modus aan bij het inloggen, of staat
-    # "FPS-teller meteen klaar" aan: dan zetten we hem hier gewoon zichtbaar).
-    # (Ook als je de keuze net uitzette: deze sessie leest ons bestand nog tot je opnieuw inlogt.)
-    { [ -f "$FPS_METEEN" ] || fps_meteen_actief; } && mangohud_bestand zichtbaar
+    # The performance overlay: shown at once when this session loads MangoHud; otherwise from the next sign-in, and
+    # the OSD says so honestly. A session that has MANGOHUD=1 without our file (an install from before) shows
+    # MangoHud's own HUD already.
+    local overlay=off
+    if [ "$(overlay_level)" != off ]; then
+        overlay_write 1
+        overlay_env_on
+        overlay=on
+        overlay_log "game-mode-on"
+    fi
     # A-04 (VM-test): een gewone melding hield Plasma toch vast, want 'niet storen' gaat hieronder meteen aan. Je zag
     # dan niets bij 'aan', en pas bij 'uit' kwam 'staat aan' boven op 'staat uit'. Daarom eerst de schermmelding van
     # Plasma (zoals bij het volume): die telt niet als melding en 'niet storen' houdt hem dus niet tegen. Alleen als
     # die er niet is (geen Plasma), de gewone melding zoals vroeger.
-    if [ "${MANGOHUD:-}" = 1 ]; then
+    if [ "$overlay" = off ] || [ "${MANGOHUD:-}" = 1 ]; then
         scherm_melding "$(t "Game-modus staat aan" "Game mode is on")" ||
             melding "$(t "Game-modus staat aan" "Game mode is on")" \
-                "$(t "Volle kracht, meldingen stil, FPS-teller in games." "Full power, notifications muted, FPS counter in games.")"
+                "$(t "Volle kracht en meldingen stil." "Full power and quiet notifications.")"
     else
-        scherm_melding "$(t "Game-modus staat aan. De FPS-teller komt na opnieuw inloggen." \
-            "Game mode is on. The FPS counter appears after you log in again.")" ||
+        scherm_melding "$(t "Game-modus staat aan. Log opnieuw in om de prestatie-overlay te gebruiken." \
+            "Game mode is on. Sign in again to use the performance overlay.")" ||
             melding "$(t "Game-modus staat aan" "Game mode is on")" \
-                "$(t "Volle kracht, meldingen stil. De FPS-teller in games komt na opnieuw inloggen." \
-                    "Full power, notifications muted. The FPS counter in games appears after you log in again.")"
+                "$(t "Log opnieuw in om de prestatie-overlay te gebruiken." \
+                    "Sign in again to use the performance overlay.")"
     fi
     niet_storen_status >"$STOREN_MARKER"
     # Ook de echte eindtijd bewaren ('1 uur niet storen'): anders wordt dat na de game-modus 'voor altijd' (U124).
     kreadconfig6 --file plasmanotifyrc --group DoNotDisturb --key Until >"$STOREN_MARKER.tot" 2>/dev/null
     if [ -f "$NO_CALLS" ]; then calls_allowed no; else calls_allowed yes; fi
     niet_storen_aan
-    if [ ! -f "$FPS_METEEN" ]; then
-        printf 'MANGOHUD=1\n' >"$ENVFILE"
-        systemctl --user set-environment MANGOHUD=1 2>/dev/null
-    fi
     touch "$MARKER"
     helper_start
 }
@@ -385,21 +571,22 @@ uit() {
     # here ourselves: also when the helper was not running (the session ended), nothing stays paused.
     timeout 30 systemctl --user stop "$HELPER" 2>/dev/null
     restore
-    if fps_meteen_actief; then
-        # Deze sessie leest ons MangoHud-bestand: verbergen, en de teller is meteen weg (ook in een game die draait).
-        mangohud_bestand verborgen
+    if overlay_session_has_layer; then
+        # This session reads our MangoHud file: hide it, and the overlay is gone at once (also in a running game).
+        overlay_write 0
+        overlay_log "game-mode-off"
         melding "$(t "Game-modus staat uit" "Game mode is off")" ""
         return 0
     fi
-    if [ -f "$FPS_METEEN" ]; then
-        mangohud_bestand verborgen   # klaar voor de volgende keer inloggen (dan leest de sessie het wel)
-    else
-        systemctl --user unset-environment MANGOHUD 2>/dev/null
+    if [ "$(overlay_level)" != off ] && [ -f "$MH_CONF" ]; then
+        overlay_write 0   # ready for the next sign-in (then the session does read it)
+        overlay_log "game-mode-off"
     fi
-    # Had deze sessie de FPS-teller, dan blijft hij in games tot je opnieuw inlogt.
+    # A session with MANGOHUD=1 but without our file (an install from before) keeps MangoHud's HUD until sign-in.
     if [ "${MANGOHUD:-}" = 1 ]; then
         melding "$(t "Game-modus staat uit" "Game mode is off")" \
-            "$(t "De FPS-teller in games verdwijnt na opnieuw inloggen." "The FPS counter in games goes away after you log in again.")"
+            "$(t "De prestatie-overlay verdwijnt nadat je opnieuw inlogt." \
+                "The performance overlay goes away after you sign in again.")"
     else
         melding "$(t "Game-modus staat uit" "Game mode is off")" ""
     fi
@@ -442,12 +629,27 @@ aan) aan ;;
 uit) uit ;;
 wissel) if [ -f "$MARKER" ]; then uit; else aan; fi ;;
 status) if [ -f "$MARKER" ]; then echo aan; else echo uit; fi ;;
-fps)
+overlay)
     case "${2:-status}" in
-    aan) fps_aan ;;
-    uit) fps_uit ;;
-    status) if [ -f "$FPS_METEEN" ]; then echo aan; else echo uit; fi ;;
-    *) echo "Gebruik: bugos-game-mode fps aan|uit|status" >&2; exit 2 ;;
+    off | fps | basic | detailed | custom) overlay_set_level "$2" || exit $? ;;
+    status) overlay_level ;;
+    toggle) overlay_toggle ;;
+    position)
+        case "${3:-status}" in
+        top-left | top-right | bottom-left | bottom-right) overlay_set_position "$3" ;;
+        status) overlay_position ;;
+        *) echo "Usage: bugos-game-mode overlay position top-left|top-right|bottom-left|bottom-right|status" >&2; exit 2 ;;
+        esac
+        ;;
+    *) echo "Usage: bugos-game-mode overlay off|fps|basic|detailed|custom|toggle|status|position" >&2; exit 2 ;;
+    esac
+    ;;
+fps)
+    # Deprecated alias for older Settings builds and scripts.
+    case "${2:-status}" in
+    aan | uit) fps_alias "$2" ;;
+    status) if [ "$(overlay_level)" = off ]; then echo uit; else echo aan; fi ;;
+    *) echo "Usage: bugos-game-mode fps aan|uit|status" >&2; exit 2 ;;
     esac
     ;;
 calls)
@@ -458,7 +660,7 @@ calls)
     esac
     ;;
 *)
-    echo "Usage: bugos-game-mode aan|uit|wissel|status|fps|calls" >&2
+    echo "Usage: bugos-game-mode aan|uit|wissel|status|overlay|fps|calls" >&2
     exit 2
     ;;
 esac
