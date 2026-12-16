@@ -3,6 +3,7 @@
 
     bugos-store-direct install <id>   find the newest download, check it, install it for you (or update it)
     bugos-store-direct remove <id>    remove exactly what install put down
+    bugos-store-direct resolve <id>   where the newest download is (JSON), without downloading it
     bugos-store-direct check [<id>]   is there a newer version? (JSON, for the installed apps)
     bugos-store-direct update-all     update every installed one that has a newer version (the daily timer)
     bugos-store-direct list           the installed ones

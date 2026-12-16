@@ -574,6 +574,8 @@ DIRECT = {
     "bugos-direct-curseforge": web_tegel("#E2557A", "#B32C55", "CF", grootte=19),
     # Java (built into BugOS): brick red, J.
     "bugos-direct-java": web_tegel("#C0504D", "#8E2F2C", "J"),
+    # r2modman (Thunderstore mod manager): blue, R2.
+    "bugos-direct-r2modman": web_tegel("#3B7DD8", "#24569C", "R2", grootte=19),
 }
 
 # Bij de andere eigen tegels: maak() hierboven schrijft alles uit EIGEN. (Hier toegevoegd in plaats van in EIGEN

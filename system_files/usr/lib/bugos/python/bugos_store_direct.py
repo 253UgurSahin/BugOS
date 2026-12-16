@@ -1,7 +1,7 @@
 """BugOS Store: "direct" apps, desktop apps that are not on Flathub and come straight from their maker. No Qt here.
 
-Some apps people ask for are not on Flathub: Claude Desktop, ChatGPT, the Technic Launcher, CurseForge. The Store
-offers them as ordinary entries (Install, Open, Remove, Update, in the download queue). This module is the part
+Some apps people ask for are not on Flathub: Claude Desktop, ChatGPT, the Technic Launcher, CurseForge, r2modman. The
+Store offers them as ordinary entries (Install, Open, Remove, Update, in the download queue). This module is the part
 without a window, so it can be tested: the Store (bugos-store) runs it as a separate program, `bugos-store-direct`,
 and reads its progress lines; the daily update timer runs `bugos-store-direct update-all`.
 
@@ -16,6 +16,10 @@ A catalogue entry (store.json) with a `direct` block:
         "exec": "usr/lib/x/x",                  optional (deb/rpm): the program inside the package
         "icon": "bugos-direct-technic"          the BugOS icon when the package has none of its own
     }
+
+Resolver types: apt, rpmmd (a signed repository), json (an API answer that names the download), url (a fixed
+'latest' address), github ({"repo": "owner/name", "asset": "^name-[0-9.]+\\.AppImage$"}: the newest release on
+GitHub, bugos_github_release), none (only the download page).
 
 and a `builtin` block for something that is part of BugOS itself and only shown in the Store (Java):
     "builtin": {"command": "java", "icon": "bugos-direct-java"}
@@ -33,7 +37,9 @@ or failed install leaves the old version (or nothing) as it was.
 Integrity: only https (also after a redirect). An apt repository is checked like apt does: InRelease must carry a
 valid signature (gpgv) of the vendor key pinned by fingerprint in the catalogue; the Packages index must match its
 SHA256 in InRelease; the .deb must match its SHA256 in Packages. An rpm-md repository the same way (repomd.xml.asc,
-primary checksum, package checksum). For a plain URL or a JSON API there is nothing to compare with but https.
+primary checksum, package checksum). A GitHub release asset must match the sha256 GitHub publishes for it (its
+'digest'); an asset without one is not installed. For a plain URL or a JSON API there is nothing to compare with but
+https.
 
 Vendor keys: /usr/share/bugos/keys/<file> is put in the image at build time (build_files/build.sh calls
 fetch_vendor_keys(), which checks the fingerprint in Python and again with gpg). Is it not there (a build without
@@ -79,12 +85,14 @@ import zipfile
 import zlib
 from pathlib import Path, PurePosixPath
 
+import bugos_github_release as gh
+
 CATALOG = Path("/usr/share/bugos/store.json")
 KEYS = Path("/usr/share/bugos/keys")   # vendor keys in the image (build_files/build.sh)
 DESKTOP_PREFIX = "bugos-direct-"
 DESKTOP_KEY = "X-BugOS-Direct"
 FORMATS = ("jar", "appimage", "deb", "rpm")
-RESOLVERS = ("apt", "rpmmd", "json", "url", "none")
+RESOLVERS = ("apt", "rpmmd", "json", "url", "github", "none")
 # The same rule as bugos_apps.APP_ID (not imported: that module needs Qt). The id is also a folder name.
 APP_ID = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,}$")
 USER_AGENT = "BugOS-Store/1.0"
@@ -212,7 +220,24 @@ def problems(app: dict) -> list[str]:
             uit.append("resolver.key_url")
     if soort in ("json", "url") and not _https(r.get("url")):
         uit.append("resolver.url")
+    if soort == "github":
+        if not gh.valid_repo(r.get("repo")):
+            uit.append("resolver.repo (owner/name)")
+        if not _anchored_pattern(r.get("asset")):
+            uit.append("resolver.asset (a pattern from ^ to $)")
     return uit
+
+
+def _anchored_pattern(x) -> bool:
+    """A GitHub asset pattern: anchored at both ends (so 'x.AppImage' never also matches 'x.AppImage.zsync'), and
+    one Python can compile."""
+    if not isinstance(x, str) or not 2 < len(x) <= 200 or not x.startswith("^") or not x.endswith("$"):
+        return False
+    try:
+        re.compile(x)
+    except re.error:
+        return False
+    return True
 
 
 def direct_apps(catalog: dict) -> list[dict]:
@@ -844,6 +869,33 @@ def _resolve_url(r: dict) -> dict:
             "size": info["size"]}
 
 
+def _github_open(request, timeout=TIMEOUT):
+    """The opener for bugos_github_release: https only, also after a redirect (like every other request here)."""
+    return _opener().open(request, timeout=timeout)
+
+
+def _journal(line: str) -> None:
+    """One line for the journal (the Store and the update timer run under systemd: stderr is the journal)."""
+    print(f"bugos-store-direct: {line}", file=sys.stderr, flush=True)
+
+
+def _resolve_github(r: dict) -> dict:
+    """The newest release of a project on GitHub: exactly one asset matching the pattern, from that project's own
+    release URL, with the sha256 GitHub publishes for it (download() checks it, and the size). Drafts and
+    prereleases are never used. No connection: 'network'; anything else (rate limit, no single asset, no digest):
+    'unresolved', so the Store offers the download page, and one journal line."""
+    repo, pattern = r["repo"], r["asset"]
+    try:
+        release = gh.latest(repo, opener=_github_open, timeout=TIMEOUT)
+        asset = gh.pick(release, repo, pattern, MAX_DOWNLOAD)
+    except gh.ReleaseError as e:
+        if e.code == "offline":
+            raise DirectError("network", f"github {repo}: {e.detail}") from None
+        _journal(f"github {repo}: {e.detail or e.code}")
+        raise DirectError("unresolved", f"github {repo}: {e.code}: {e.detail}") from None
+    return {"url": asset["url"], "version": gh.version_of(release), "sha256": asset["sha256"], "size": asset["size"]}
+
+
 def resolve(app: dict) -> dict:
     """Where the newest download of this app is: {'url', 'version', and when known 'sha256', 'size', 'etag',
     'modified'}. DirectError('unresolved') when the source cannot be found or read."""
@@ -860,6 +912,8 @@ def resolve(app: dict) -> dict:
         return _resolve_rpmmd(r)
     if soort == "json":
         return _resolve_json(r, d["format"])
+    if soort == "github":
+        return _resolve_github(r)
     return _resolve_url(r)
 
 
@@ -1997,9 +2051,9 @@ JAVA_COMMANDS = ("java-install", "java-remove", "java-check", "java-list")
 
 
 def main(args: list[str]) -> int:
-    """bugos-store-direct install <id> | remove <id> | check [<id>...] | update-all | list |
+    """bugos-store-direct install <id> | remove <id> | resolve <id> | check [<id>...] | update-all | list |
     java-install <feature> | java-remove <feature> | java-check [<feature>...] | java-list"""
-    if not args or args[0] not in ("install", "remove", "check", "update-all", "list") + JAVA_COMMANDS:
+    if not args or args[0] not in ("install", "remove", "resolve", "check", "update-all", "list") + JAVA_COMMANDS:
         print(main.__doc__, file=sys.stderr)
         return 2
     signal.signal(signal.SIGTERM, _cancel)
@@ -2047,6 +2101,10 @@ def main(args: list[str]) -> int:
         if wat == "remove":
             uninstall(app["id"])
             print("RESULT ok", flush=True)
+            return 0
+        if wat == "resolve":
+            # Where the newest download is, without downloading it (the weekly image build uses it as a smoke check).
+            print(json.dumps(resolve(app)), flush=True)
             return 0
         state = install(app, lambda p, s, n: print(f"PROGRESS {p} {s} {n}", flush=True))
         print(f"RESULT ok {state.get('version') or ''}".rstrip(), flush=True)

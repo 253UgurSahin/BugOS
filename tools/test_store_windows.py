@@ -647,6 +647,22 @@ klopt(code_van(met_bestanden([("npp.1.Installer.arm64.exe", b"x", None)])) == "g
       == "geen_bestand" and "geen installatieprogramma" in wa.melding("geen_bestand", "Notepad++"),
       "kiezen: geen, een leeg of meer dan één passend bestand: liever niets dan het verkeerde")
 
+# Wave 2: the GitHub part is shared with the Store's direct apps (bugos_github_release, the 'github' resolver of
+# r2modman). One code path: the same pick, the same digest rule, and Wine keeps its own rule that only .exe/.msi go.
+import bugos_github_release as gh  # noqa: E402
+
+_rel = release("notepad-plus-plus/notepad-plus-plus", "v2", [("npp.2.Installer.x64.exe", b"twee", None)])
+_shared = fout_van(lambda: gh.pick(_rel, "notepad-plus-plus/notepad-plus-plus", NP["bestand"]))
+_wine = fout_van(lambda: wa.kies(_rel, NP))
+_zip = fout_van(lambda: wa.kies(release("notepad-plus-plus/notepad-plus-plus", "v2",
+                                        [("npp.2.Installer.x64.exe.zip", b"zip", "")]),
+                                {**NP, "bestand": r"^npp\.[0-9.]+\.Installer\.x64\.exe"}))
+klopt(getattr(wa, "gh", None) is gh and wa.REPO is gh.REPO and isinstance(_shared, dict) and isinstance(_wine, dict)
+      and _wine["sha256"] == _shared["sha256"] == sha(b"twee") and _wine["adres"] == _shared["url"]
+      and code_van(_zip) == "geen_bestand",
+      f"GitHub: Wine uses the shared bugos_github_release (the Store's direct apps use it too): the same file and "
+      f"digest; a matching .zip is still 'no installer', not 'cannot check' ({code_van(_zip)})")
+
 # ============================================================== A. downloaden en controleren ===
 CACHE = TMP / "cache-a"
 NET["api"]["notepad-plus-plus/notepad-plus-plus"] = release(

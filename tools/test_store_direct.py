@@ -15,6 +15,9 @@ through SSL_CERT_FILE) plays the vendors, and a GnuPG key made here plays the ve
     its icon and StartupWMClass used; an .rpm (lead, headers, gzip cpio) the same way, from a signed rpm-md repo;
   - a .jar from a JSON answer: started with bugos-jar, a BugOS icon; uninstall removes exactly our files;
   - an AppImage inside a .zip, recognised by its magic bytes and not by its name;
+  - the 'github' resolver (r2modman): exactly one matching asset of the latest release, from the project's own
+    release URL, checked against GitHub's sha256 digest; every failure (no or two matches, no digest, a prerelease,
+    a rate limit) is 'unresolved' with one journal line, no connection is 'network';
   - update detection (a newer version, a changed download), and every resolver failure ends in 'unresolved' (the
     Store then offers the download page), never in a fake install;
   - the program bugos-store-direct: PROGRESS / RESULT / ERROR lines, and Cancel (SIGTERM) leaves nothing behind;
@@ -689,6 +692,145 @@ ROUTES["/downloads/img-latest-linux.zip"] = (302, {"Location": "http://localhost
 check(d.check_update(IMG_APP)["status"] == "unresolved",
       "update: a source that redirects to plain http is 'unresolved', not an update")
 ROUTES["/downloads/img-latest-linux.zip"] = (302, {"Location": f"{BASE}/downloads/img-1.2.4-linux.zip"}, b"")
+
+# ---- an AppImage from the newest GitHub release (the 'github' resolver: r2modman)
+import contextlib as _contextlib  # noqa: E402
+
+import bugos_github_release as gh  # noqa: E402
+
+# The local server plays api.github.com and github.com.
+gh.API = f"{BASE}/gh-api/repos/{{repo}}/releases/latest"
+gh.WEB = f"{BASE}/gh"
+GH_SEEN: list[tuple[str, str | None, str | None]] = []   # (path, User-Agent, Authorization) of each API request
+GH_APP = {"id": "org.test.GhApp", "naam": "Gh App", "cat": ["gamen", "mods"], "nl": "Test.", "en": "Test.",
+          "direct": {"vendor": "GitHub", "page": f"{BASE}/gh/test/ghapp/releases/latest", "format": "appimage",
+                     "resolver": {"type": "github", "repo": "test/ghapp", "asset": r"^ghapp-[0-9.]+\.AppImage$"},
+                     "icon": "bugos-direct-r2modman", "wmclass": "GhApp"}}
+GH_IMAGE = APPIMAGE + b"ghapp 1.0.0"
+
+
+def gh_asset(name: str, data: bytes, tag: str = "v1.0.0", digest: str | None = None, url: str | None = None) -> dict:
+    """One asset as the API lists it; its file is served at the project's release URL on the local server."""
+    path = f"/gh/test/ghapp/releases/download/{tag}/{name}"
+    ROUTES[path] = data
+    return {"name": name, "size": len(data), "state": "uploaded", "browser_download_url": url or f"{BASE}{path}",
+            "digest": f"sha256:{sha(data)}" if digest is None else digest}
+
+
+def gh_release(assets: list[dict], tag: str = "v1.0.0", status: int = 200, headers: dict | None = None,
+               **extra) -> None:
+    body = json.dumps({"tag_name": tag, "draft": False, "prerelease": False, "assets": assets, **extra}).encode()
+
+    def route(h) -> None:
+        GH_SEEN.append((h.path, h.headers.get("User-Agent"), h.headers.get("Authorization")))
+        h.send_response(status)
+        for k, v in (headers or {}).items():
+            h.send_header(k, v)
+        h.send_header("Content-Length", str(len(body)))
+        h.end_headers()
+        h.wfile.write(body)
+    ROUTES["/gh-api/repos/test/ghapp/releases/latest"] = route
+
+
+def gh_try(app: dict = GH_APP) -> tuple[str, str]:
+    """(error code or 'ok', what went to the journal) of one resolve()."""
+    err = io.StringIO()
+    with _contextlib.redirect_stderr(err):
+        code = code_of(lambda: d.resolve(app))
+    return code, err.getvalue()
+
+
+check(not d.problems(GH_APP) and not d.fallback_only(GH_APP) and "github" in d.RESOLVERS,
+      f"github: a 'github' resolver entry is valid ({d.problems(GH_APP)})")
+_badgh = [json.loads(json.dumps(GH_APP)) for _ in range(4)]
+_badgh[0]["direct"]["resolver"]["repo"] = "test/../ghapp"
+_badgh[1]["direct"]["resolver"]["repo"] = "ghapp"
+_badgh[2]["direct"]["resolver"]["asset"] = r"ghapp-[0-9.]+\.AppImage"
+_badgh[3]["direct"]["resolver"]["asset"] = "^ghapp-[$"
+check(all(d.problems(b) and d.fallback_only(b) for b in _badgh),
+      f"github: a bad repository ('..', no owner) or an asset pattern that is not anchored or not valid is a broken "
+      f"entry ({[d.problems(b) for b in _badgh]})")
+gh_release([gh_asset("ghapp-1.0.0.AppImage", GH_IMAGE), gh_asset("ghapp-1.0.0-arm64.AppImage", b"arm"),
+            gh_asset("ghapp-1.0.0.AppImage.zsync", b"zsync"), gh_asset("latest-linux.yml", b"yml")])
+GH_SEEN.clear()
+try:
+    _gr = d.resolve(GH_APP)
+except d.DirectError as _e:
+    _gr = {"error": str(_e)}
+check(_gr == {"url": f"{BASE}/gh/test/ghapp/releases/download/v1.0.0/ghapp-1.0.0.AppImage", "version": "1.0.0",
+              "sha256": sha(GH_IMAGE), "size": len(GH_IMAGE)}
+      and GH_SEEN == [("/gh-api/repos/test/ghapp/releases/latest", "BugOS", None)],
+      f"github: the one matching asset of the latest release, its version and the sha256 from GitHub's digest; one "
+      f"anonymous request as 'BugOS' ({_gr}, {GH_SEEN})")
+code_of(lambda: d.install(GH_APP))
+_gdd = desktop("org.test.GhApp")
+_gimg = DIRECT_DIR / "org.test.GhApp/app/org.test.GhApp.AppImage"
+check(_gimg.is_file() and _gimg.read_bytes() == GH_IMAGE and os.access(_gimg, os.X_OK)
+      and _gdd.get("Exec") == f'bugos-appimage start "{_gimg}" %U' and _gdd.get("Icon") == "bugos-direct-r2modman"
+      and (d.installed_state("org.test.GhApp") or {}).get("version") == "1.0.0"
+      and d.check_update(GH_APP)["status"] == "current",
+      f"github: installs the AppImage (checked), starts through bugos-appimage, the same release is current ({_gdd})")
+gh_release([gh_asset("ghapp-1.1.0.AppImage", GH_IMAGE + b"new", tag="v1.1.0")], tag="v1.1.0")
+_gu = d.check_update(GH_APP)
+check(_gu["status"] == "update" and _gu["version"] == "1.1.0" and _gu["installed"] == "1.0.0",
+      f"github: a newer release is an update ({_gu})")
+gh_release([gh_asset("ghapp-1.2.0.AppImage", GH_IMAGE + b"bad", tag="v1.2.0", digest="sha256:" + "ab" * 32)],
+           tag="v1.2.0")
+check(code_of(lambda: d.install(GH_APP)) == "checksum" and _gimg.is_file() and _gimg.read_bytes() == GH_IMAGE
+      and (d.installed_state("org.test.GhApp") or {}).get("version") == "1.0.0",
+      "github: a download that does not match GitHub's digest is refused; the installed version stays")
+_cases = {
+    "no match": ([gh_asset("ghapp-1.0.0.tar.gz", b"tar"), gh_asset("other-1.0.0.AppImage", GH_IMAGE)], {}),
+    "two matches": ([gh_asset("ghapp-1.0.0.AppImage", GH_IMAGE), gh_asset("ghapp-1.0.1.AppImage", GH_IMAGE)], {}),
+    "no digest": ([gh_asset("ghapp-1.0.0.AppImage", GH_IMAGE, digest="")], {}),
+    "null digest": ([{**gh_asset("ghapp-1.0.0.AppImage", GH_IMAGE), "digest": None}], {}),
+    "sha512 digest": ([gh_asset("ghapp-1.0.0.AppImage", GH_IMAGE, digest="sha512:" + "a" * 128)], {}),
+    "prerelease": ([gh_asset("ghapp-1.0.0.AppImage", GH_IMAGE)], {"prerelease": True}),
+    "draft": ([gh_asset("ghapp-1.0.0.AppImage", GH_IMAGE)], {"draft": True}),
+    "plain http asset": ([gh_asset("ghapp-1.0.0.AppImage", GH_IMAGE,
+                                   url="http://localhost/gh/test/ghapp/releases/download/v1.0.0/ghapp-1.0.0.AppImage")],
+                         {}),
+    "another project's asset": ([gh_asset("ghapp-1.0.0.AppImage", GH_IMAGE,
+                                          url=f"{BASE}/gh/evil/ghapp/releases/download/v1.0.0/ghapp-1.0.0.AppImage")],
+                                {}),
+}
+_got = {}
+for _what, (_assets, _extra) in _cases.items():
+    gh_release(_assets, **_extra)
+    _got[_what] = gh_try()
+check(all(c == "unresolved" for c, _ in _got.values()),
+      f"github: no match, two matches, no or another digest, a prerelease or draft, an http or foreign asset URL: "
+      f"'unresolved' (the download page), never an install ({ {k: c for k, (c, _) in _got.items()} })")
+check(_got["no match"][1].strip() == r"bugos-store-direct: github test/ghapp: no asset matches "
+      r"^ghapp-[0-9.]+\.AppImage$ (2 assets)"
+      and "2 assets match" in _got["two matches"][1] and "digest" in _got["no digest"][1]
+      and all(v[1].count("\n") == 1 and v[1].startswith("bugos-store-direct: github test/ghapp: ")
+              for v in _got.values()),
+      f"github: one journal line per failure, with the repository and the reason ({_got['no match'][1].strip()!r})")
+gh_release([], status=403, headers={"Retry-After": "120", "X-RateLimit-Remaining": "0"})
+_rl, _rl_log = gh_try()
+_rl_check = d.check_update(GH_APP)
+gh_release([], status=404)
+_nf, _ = gh_try()
+check(_rl == "unresolved" and "retry in 2 min" in _rl_log and _rl_check["status"] == "unresolved" and _nf == "unresolved",
+      f"github: rate limited (403 with Retry-After) or 404: 'unresolved', not a crash ({_rl}, {_rl_log.strip()!r})")
+ROUTES["/gh-api/repos/test/ghapp/releases/latest"] = b"{ not json"
+check(gh_try()[0] == "unresolved", "github: an answer that is not JSON is 'unresolved'")
+_api = gh.API
+gh.API = "https://localhost:1/repos/{repo}/releases/latest"
+check(gh_try()[0] == "network" and d.check_update(GH_APP)["status"] == "unknown",
+      "github: no connection is 'network' (update status 'unknown'), not 'unresolved'")
+gh.API = _api
+_cli = subprocess.run([sys.executable, "-m", "bugos_store_direct", "resolve", "org.test.ImgApp"], capture_output=True,
+                      text=True, timeout=60, env=os.environ)
+try:
+    _cli_json = json.loads(_cli.stdout)
+except ValueError:
+    _cli_json = {}
+check(_cli.returncode == 0 and _cli_json.get("url") == f"{BASE}/downloads/img-1.2.4-linux.zip",
+      f"bugos-store-direct resolve <id>: where the newest download is, as JSON, without downloading "
+      f"({_cli.stdout.strip()[:120]!r} {_cli.stderr.strip()[-200:]!r})")
+d.uninstall("org.test.GhApp")
 
 # ---- resolver failures, and Java
 check(code_of(lambda: d.resolve(NONE_APP)) == "unresolved" and d.check_update(NONE_APP)["status"] == "unresolved"

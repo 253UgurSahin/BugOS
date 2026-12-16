@@ -119,6 +119,7 @@ apps/scalable/ark.svg
 apps/scalable/bugos-backup.svg
 apps/scalable/bugos-direct-curseforge.svg
 apps/scalable/bugos-direct-java.svg
+apps/scalable/bugos-direct-r2modman.svg
 apps/scalable/bugos-direct-technic.svg
 apps/scalable/bugos-disks.svg
 apps/scalable/bugos-exe.svg

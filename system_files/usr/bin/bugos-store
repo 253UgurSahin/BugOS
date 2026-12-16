@@ -868,7 +868,8 @@ class HeldKaart(QFrame):
 class SoortTegel(QPushButton):
     """A tile under 'What are you in the mood for?': a tinted circle with a line icon and the name below it."""
 
-    TINTEN = ("#3B82F6", "#F97316", "#8B5CF6", "#16A34A", "#E11D48", "#64748B", "#0EA5E9", "#D946EF", "#CA8A04")
+    TINTEN = ("#3B82F6", "#F97316", "#8B5CF6", "#16A34A", "#E11D48", "#64748B", "#0EA5E9", "#D946EF", "#CA8A04",
+              "#0EA5A4")
 
     def __init__(self, icoon_naam: str, naam: str, tint: str):
         super().__init__()
@@ -3983,6 +3984,7 @@ class Winkel(Venster):
         self.kaarten = []
         self.lokaal_kaarten = []
         lokaal: list[dict] = []        # apps die geen Flatpak zijn, onder de Flatpaks
+        mods: list[dict] = []          # Games page: the mod managers, as their own group under the games
         extra_kop = ""                 # een kopje erboven ('Ook op deze computer', 'Hoort bij BugOS')
         zoek = self.zoek.text().strip()
         if zoek and zoek != self._toon_zoek:
@@ -4048,6 +4050,10 @@ class Winkel(Venster):
             self.pagina_ai()
         else:
             apps = [a for a in self.cat["apps"] if cat_id in a["cat"]]
+            if cat_id == "gamen":
+                # Games: the launchers and games first, then a 'Mods' group (mod-managers), like a store section.
+                mods = [a for a in apps if "mods" in a["cat"]]
+                apps = [a for a in apps if "mods" not in a["cat"]]
             item = self.lijst.item(rij)
             # Explore: under the warm block the apps get their own heading (the subject is already in the block).
             self.kop.setText(t("Populair op BugOS", "Popular on BugOS") if cat_id == "aanbevolen" else
@@ -4058,6 +4064,8 @@ class Winkel(Venster):
             kaart = FlathubKaart(app, self) if "cat" not in app else AppKaart(app, self)
             self.kaarten.append(kaart)
             self.raster.addWidget(kaart, eerste_rij + i // self.kolommen, i % self.kolommen)
+        if mods:
+            self.mods_group(mods, eerste_rij + (len(apps) + self.kolommen - 1) // self.kolommen)
         # Onder de Flatpaks: de rest (eerst wat je zelf installeerde, dan wat bij BugOS hoort, elk met een kopje).
         rij_nu = (len(apps) + self.kolommen - 1) // self.kolommen + len(self.lokaal_kaarten)
         vorige_groep = None
@@ -4104,6 +4112,18 @@ class Winkel(Venster):
             # A card in this subject is wider than the ones before (a long name): fewer columns, nothing sticks out.
             self.kolommen = self.passende_kolommen()
             self.toon()
+
+    def mods_group(self, apps: list[dict], row: int) -> None:
+        """The 'Mods' group on the Games page: the topic's name as a heading over the full width, then its cards.
+        The heading goes in lokaal_kaarten (the next toon() removes it), the cards in self.kaarten as always."""
+        topic = next((c for c in self.cat["categorieen"] if c["id"] == "mods"), {"nl": "Mods", "en": "Mods"})
+        self.mods_heading = label(topic["nl" if TAAL == "nl" else "en"], "kop3")
+        self.lokaal_kaarten.append(self.mods_heading)
+        self.raster.addWidget(self.mods_heading, row, 0, 1, max(1, self.kolommen))
+        for i, app in enumerate(apps):
+            kaart = AppKaart(app, self)
+            self.kaarten.append(kaart)
+            self.raster.addWidget(kaart, row + 1 + i // self.kolommen, i % self.kolommen)
 
     def resizeEvent(self, e):  # noqa: N802
         super().resizeEvent(e)

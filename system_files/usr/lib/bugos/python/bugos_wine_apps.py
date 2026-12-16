@@ -35,14 +35,13 @@ import errno
 import hashlib
 import http.client
 import json
-import math
 import os
 import re
-import time
 from pathlib import Path
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+import bugos_github_release as gh
 from bugos_base import t
 
 
@@ -75,7 +74,7 @@ APP_ID = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,}$")
 # letters, cijfers en '-', zodat er nooit een '/' of '..' in een pad komt.
 SLEUTEL = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 # 'eigenaar/project' op GitHub: alleen de tekens die GitHub zelf toestaat (dus nooit '/../' of een ander adres).
-REPO = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
+REPO = gh.REPO
 
 
 def _tekst_ok(x) -> bool:
@@ -137,12 +136,14 @@ def lees(pad: Path | None = None) -> dict:
 
 # ============================================================================ ophalen bij GitHub ===
 
-API = "https://api.github.com/repos/{repo}/releases/latest"
+# The GitHub API part (latest release, picking one asset, the sha256 digest) is shared with the Store's direct apps:
+# bugos_github_release. What stays here is the Wine-specific part (the file name in the cache, the download).
+API = gh.API
 # Altijd dezelfde, algemene naam: GitHub wil een User-Agent, en zo zegt hij niets over jou of je computer.
-KOPPEN = {"User-Agent": "BugOS"}
+KOPPEN = {"User-Agent": gh.HEADERS["User-Agent"]}
 TIJD = 30                         # seconden zonder antwoord voordat BugOS het opgeeft (per stap, niet in totaal)
 BLOK = 64 * 1024                  # zo veel per keer lezen en controleren
-MAX_ANTWOORD = 4 * 1024 * 1024    # de beschrijving van een versie (JSON) is nooit groter (Notepad++: 45 kB)
+MAX_ANTWOORD = gh.MAX_ANSWER     # de beschrijving van een versie (JSON) is nooit groter (Notepad++: 45 kB)
 MAX_GROOTTE = 300 * 1024 * 1024   # een installatieprogramma groter dan dit: geweigerd (WinMerge: 18 MB)
 
 # Voor de Winkel, na het starten van het installatieprogramma (zie Winkel.wine_wacht_op): zo vaak kijken of er een
@@ -231,38 +232,23 @@ def melding(code: str, naam: str, minuten: int = 0) -> str:
 
 
 def _minuten(koppen) -> int:
-    """Hoe lang wachten na 'te vaak gevraagd', in minuten (1 tot 60). GitHub zegt het in X-RateLimit-Reset (het
-    tijdstip waarop het weer mag) of Retry-After (seconden); zegt hij niets, dan een uur (hij telt per uur)."""
-    nu = time.time()
-    try:
-        reset = float(koppen.get("X-RateLimit-Reset") or 0)
-    except (TypeError, ValueError):
-        reset = 0.0
-    if reset > nu:
-        return max(1, min(60, math.ceil((reset - nu) / 60)))
-    try:
-        wacht = float(koppen.get("Retry-After") or 0)
-    except (TypeError, ValueError):
-        wacht = 0.0
-    if wacht > 0:
-        return max(1, min(60, math.ceil(wacht / 60)))
-    return 60
+    """Hoe lang wachten na 'te vaak gevraagd', in minuten (1 tot 60): see bugos_github_release.retry_minutes."""
+    return gh.retry_minutes(koppen)
+
+
+# ReleaseError code (bugos_github_release) -> WineFout code (melding() has the words).
+_CODES = {"offline": "geen_internet", "rate_limited": "te_vaak", "not_found": "niet_gevonden",
+          "bad_answer": "github", "no_asset": "geen_bestand", "no_digest": "geen_controle"}
+
+
+def _van_release(e: gh.ReleaseError) -> WineFout:
+    return WineFout(_CODES.get(e.code, "github"), e.minutes)
 
 
 def _http_fout(e: HTTPError) -> WineFout:
     """Een antwoord van GitHub met een foutcode als WineFout. 403 is alleen 'te vaak' als GitHub dat ook zegt
     (X-RateLimit-Remaining 0, of Retry-After); een andere 403 is gewoon een fout antwoord."""
-    koppen = e.headers if e.headers is not None else {}
-    try:
-        e.close()   # het antwoord van de fout niet open laten staan
-    except Exception:  # noqa: BLE001  (niets aan te doen, en het doet er niet toe)
-        pass
-    if e.code == 429 or (e.code == 403 and (str(koppen.get("X-RateLimit-Remaining", "")).strip() == "0"
-                                            or koppen.get("Retry-After"))):
-        return WineFout("te_vaak", _minuten(koppen))
-    if e.code == 404:
-        return WineFout("niet_gevonden")
-    return WineFout("github")
+    return _van_release(gh.error_of(e))
 
 
 def sha256_van(digest) -> str:
@@ -270,11 +256,10 @@ def sha256_van(digest) -> str:
 
     Geen digest (oudere bestanden, van voor medio 2025, hebben er geen), een andere soort (sha512) of iets
     onleesbaars: WineFout('geen_controle'). Dan start er niets: wat BugOS niet kan controleren, voert het niet uit."""
-    if isinstance(digest, str):
-        soort, _, waarde = digest.strip().partition(":")
-        if soort.lower() == "sha256" and re.fullmatch(r"[0-9a-fA-F]{64}", waarde):
-            return waarde.lower()
-    raise WineFout("geen_controle")
+    sha = gh.sha256_of(digest)
+    if sha is None:
+        raise WineFout("geen_controle")
+    return sha
 
 
 def schone_versie(tag) -> str:
@@ -307,30 +292,18 @@ def kies(release: dict, programma: dict) -> dict:
     weet BugOS niet zeker welke de goede is, en liever niets dan het verkeerde (een versie voor ARM, een .sig).
     Het adres moet bij het project van de maker op GitHub horen (nooit een ander adres uit het antwoord), en er
     moet een sha256-vingerafdruk bij staan. Geeft {'versie', 'origineel', 'bestand', 'adres', 'grootte', 'sha256'}."""
+    patroon = programma.get("bestand")
+    if not isinstance(patroon, str) or not isinstance(programma.get("repo"), str):
+        raise WineFout("geen_bestand")
     try:
-        patroon = re.compile(programma["bestand"])
-    except (KeyError, TypeError, re.error):
-        raise WineFout("geen_bestand") from None
-    bestanden = release.get("assets") if isinstance(release.get("assets"), list) else []
-    passend = [b for b in bestanden if isinstance(b, dict) and isinstance(b.get("name"), str)
-               and patroon.search(b["name"]) and b.get("state", "uploaded") == "uploaded"]
-    if len(passend) != 1:
-        raise WineFout("geen_bestand")
-    bestand = passend[0]
+        # Only what bugos-exe can open (.exe, .msi).
+        bestand = gh.pick(release, programma["repo"], patroon, MAX_GROOTTE, extensions=(".exe", ".msi"))
+    except gh.ReleaseError as e:
+        raise _van_release(e) from None
     ext = os.path.splitext(bestand["name"])[1].lower()
-    if ext not in (".exe", ".msi"):   # alleen wat bugos-exe kan openen
-        raise WineFout("geen_bestand")
-    adres = bestand.get("browser_download_url")
-    begin = f"https://github.com/{programma['repo']}/releases/download/"
-    if not isinstance(adres, str) or not adres.startswith(begin) or any(c.isspace() for c in adres):
-        raise WineFout("geen_bestand")
-    grootte = bestand.get("size")
-    if not isinstance(grootte, int) or isinstance(grootte, bool) or not 0 < grootte <= MAX_GROOTTE:
-        raise WineFout("geen_bestand")
-    sha = sha256_van(bestand.get("digest"))
     versie = schone_versie(release.get("tag_name"))
     return {"versie": versie, "origineel": bestand["name"], "bestand": bestandsnaam(programma, versie, ext),
-            "adres": adres, "grootte": grootte, "sha256": sha}
+            "adres": bestand["url"], "grootte": bestand["size"], "sha256": bestand["sha256"]}
 
 
 def nieuwste(programma: dict) -> dict:
@@ -341,26 +314,11 @@ def nieuwste(programma: dict) -> dict:
     repo = programma.get("repo", "")
     if not isinstance(repo, str) or not REPO.match(repo):
         raise WineFout("geen_bestand")
-    verzoek = Request(API.format(repo=repo), headers={**KOPPEN, "Accept": "application/vnd.github+json",
-                                                     "X-GitHub-Api-Version": "2022-11-28"})
     try:
-        with urlopen(verzoek, timeout=TIJD) as antwoord:
-            ruw = antwoord.read(MAX_ANTWOORD + 1)
-    except HTTPError as e:   # (eerst: HTTPError is ook een URLError)
-        raise _http_fout(e) from None
-    except (OSError, http.client.HTTPException):
-        # URLError (geen DNS, geen verbinding, een certificaat dat niet klopt, zoals bij wifi in een hotel waar je
-        # eerst moet inloggen), een time-out of een verbinding die halverwege wegvalt: voor jou is dat 'geen internet'.
-        raise WineFout("geen_internet") from None
-    if len(ruw) > MAX_ANTWOORD:
-        raise WineFout("github")
-    try:
-        release = json.loads(ruw.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
-        raise WineFout("github") from None
-    # 'latest' geeft nooit een concept of een testversie; staat dat er toch, dan niet.
-    if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
-        raise WineFout("github")
+        # urlopen as this module's name: tools/test_store_windows.py replaces it with a fake internet.
+        release = gh.latest(repo, opener=urlopen, timeout=TIJD)
+    except gh.ReleaseError as e:
+        raise _van_release(e) from None
     return kies(release, programma)
 
 
