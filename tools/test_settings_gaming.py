@@ -224,6 +224,11 @@ with Real():
     (flat / "app" / "com.valvesoftware.Steam" / "current").mkdir(parents=True)
     check(hg.steam_installed([flat]), "Steam: installed (Flatpak, from the Store)")
 
+    def unscoped(command: tuple) -> tuple:
+        """The command without the 'systemd-run --user --scope ... --' in front (only added where a systemd user
+        manager runs, as on the CI runner but not in a container)."""
+        return tuple(command[command.index("--") + 1:]) if command[:1] == ("systemd-run",) else tuple(command)
+
     # Restart: running -> 'steam -shutdown', wait until it is gone, start with the setting.
     hg.POLL = 0
     answers = iter([(0, "com.valvesoftware.Steam\n"), (0, ""), (0, "com.valvesoftware.Steam\n"), (0, "")])
@@ -231,14 +236,15 @@ with Real():
     started.clear()
     hg.RUN = lambda *c, timeout=0: (calls.append(c), next(answers) if c[:2] == ("flatpak", "ps") else (0, ""))[1]
     check(hg.restart_steam(True) == "started" and ("flatpak", "run", "com.valvesoftware.Steam", "-shutdown") in calls
-          and started == [tuple(hg.start_command(True))], "Steam: restart closes Steam nicely, then starts it with HDR")
+          and [unscoped(c) for c in started] == [tuple(hg.start_command(True))],
+          "Steam: restart closes Steam nicely, then starts it with HDR")
     hg.RUN = lambda *c, timeout=0: (0, "com.valvesoftware.Steam\n")
     hg.STEAM_STOP_WAIT = 0
     started.clear()
     check(hg.restart_steam(True) == "still_running" and not started,
           "Steam: does not close (a game holds it): say so, and do not start a second one")
     hg.RUN = lambda *c, timeout=0: (0, "org.mozilla.firefox\n")
-    check(hg.restart_steam(False) == "started" and started == [tuple(hg.start_command(False))],
+    check(hg.restart_steam(False) == "started" and [unscoped(x) for x in started] == [tuple(hg.start_command(False))],
           "Steam: not running: just start it")
     # With a systemd user manager, Steam gets a scope of its own, not Settings' scope (Task Manager, U125).
     import bugos_steam_setup as steam_setup
