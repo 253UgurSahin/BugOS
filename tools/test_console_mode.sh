@@ -75,6 +75,7 @@ fake gamescope 'exit 0'
 fake os-session-select 'echo "$*" >>"'"$TMP"'/os-session-select.log"'
 STATE="$XDG_STATE_HOME/bugos-console"
 RUN="$XDG_RUNTIME_DIR/bugos-console"
+SHARED="$RUN/shared"
 ONESHOT="$TMP/sddm/zz-bugos-session.conf"
 install_flatpak_steam() {
     mkdir -p "$TMP/flatpak/app/com.valvesoftware.Steam/current/active"
@@ -158,7 +159,7 @@ units_ok() {
     [ -z "$out" ]
 }
 klopt 'units_ok' "units: systemd-analyze finds no errors in the console units and the vendored session unit"
-klopt 'grep -qx "PathExists=%t/bugos-console/request" "$U/bugos-console-bridge.path" && grep -qx "Unit=bugos-console-bridge.service" "$U/bugos-console-bridge.path" && grep -qx "ExecStart=/usr/libexec/bugos-console bridge" "$U/bugos-console-bridge.service"' \
+klopt 'grep -qx "PathExists=%t/bugos-console/shared/request" "$U/bugos-console-bridge.path" && grep -qx "Unit=bugos-console-bridge.service" "$U/bugos-console-bridge.path" && grep -qx "ExecStart=/usr/libexec/bugos-console bridge" "$U/bugos-console-bridge.service"' \
     "bridge: a .path unit watches the request file and runs bugos-console bridge"
 klopt 'grep -qx "WantedBy=graphical-session-pre.target" "$U/bugos-console-login.service" && grep -qx "PartOf=graphical-session-pre.target" "$U/bugos-console-login.service" && grep -qx "ExecStart=/usr/libexec/bugos-console do-switch %i" "$U/bugos-console-switch@.service"' \
     "units: the login hook runs at every sign-in; the switch runs in its own unit"
@@ -169,13 +170,35 @@ touch -d "2099-01-01" "$TMP/sddm/40-from-the-future.conf"
 out="$(PKEXEC_UID="$(id -u)" bash "$HELPER" session console 2>&1)"
 klopt '[ "$out" = zz-bugos-console.desktop ] && grep -qx "User=$ME" "$ONESHOT" && grep -qx "Session=zz-bugos-console.desktop" "$ONESHOT" && grep -qx "Relogin=true" "$ONESHOT" && grep -qx "\[Autologin\]" "$ONESHOT"' \
     "one-shot: [Autologin] for this user, to Console mode, Relogin=true ($out)"
-klopt '[ "$(stat -c %Y "$ONESHOT")" -le "$(date +%s)" ] && [ "$(stat -c %Y "$TMP/sddm/40-from-the-future.conf")" -le "$(date +%s)" ] && [ ! -e "$ONESHOT.nieuw" ]' \
-    "one-shot: no time in the future (also another file there is set back to now: Bazzite #6199), no .nieuw left"
+klopt '[ "$(stat -c %Y "$ONESHOT")" -le "$(date +%s)" ] && [ "$(stat -c %Y "$TMP/sddm/40-from-the-future.conf")" -le "$(date +%s)" ] && [ ! -e "$ONESHOT.new" ]' \
+    "one-shot: no time in the future (also another file there is set back to now: Bazzite #6199), no .new left"
 klopt 'grep -q "had a time in the future" "$LOG" && grep -q "one-shot written: next sign-in of $ME goes to zz-bugos-console.desktop" "$LOG"' \
     "one-shot: both steps are in the journal"
 rm -f "$TMP/sddm/40-from-the-future.conf"
 PKEXEC_UID="$(id -u)" bash "$HELPER" session desktop >/dev/null 2>&1
 klopt 'grep -qx "Session=plasma.desktop" "$ONESHOT" && grep -qx "Relogin=true" "$ONESHOT"' "one-shot to the desktop: plasma.desktop"
+PKEXEC_UID="$(id -u)" bash "$HELPER" session desktop z-bugos-klassiek >/dev/null 2>&1
+klopt 'grep -qx "Session=z-bugos-klassiek.desktop" "$ONESHOT"' "one-shot to the desktop: the session that was left (BugOS classic)"
+ok_names=1
+for bad in zz-bugos-console ../../etc/passwd "plasma.desktop
+User=root" nothing-here ""; do
+    PKEXEC_UID="$(id -u)" bash "$HELPER" session desktop "$bad" >/dev/null 2>&1
+    grep -qx "Session=plasma.desktop" "$ONESHOT" && [ "$(grep -c "^User=" "$ONESHOT")" = 1 ] || { echo "      '$bad'"; ok_names=0; }
+done
+klopt '[ "$ok_names" = 1 ]' "one-shot to the desktop: Console mode itself, a path, an injected line or a missing session give plasma.desktop"
+# A one-shot is only for the SDDM that runs: at SDDM's start (boot, power cut during a switch) it is cleared.
+PKEXEC_UID="$(id -u)" bash "$HELPER" session console >/dev/null 2>&1
+touch -d "2 hours ago" "$ONESHOT"
+klopt 'grep -qx "ExecStartPre=-/usr/libexec/bugos-console-root boot" "$SF/usr/lib/systemd/system/sddm.service.d/60-bugos-console.conf"' \
+    "boot: sddm.service runs 'bugos-console-root boot' before SDDM starts"
+PKEXEC_UID="$(id -u)" bash "$HELPER" boot >/dev/null 2>&1
+rc=$?
+klopt '[ "$rc" = 2 ] && grep -qx "Relogin=true" "$ONESHOT"' "boot: not through pkexec (refused, $rc)"
+(unset PKEXEC_UID SUDO_USER; bash "$HELPER" boot >/dev/null 2>&1)
+klopt '[ $? = 0 ] && grep -qx "Relogin=false" "$ONESHOT" && ! grep -q "^User=" "$ONESHOT" && grep -q "switch to zz-bugos-console.desktop was still pending when SDDM started; cleared" "$LOG"' \
+    "boot: a one-shot left from before SDDM started is cleared (no sign-in without a password after a power cut)"
+(unset PKEXEC_UID SUDO_USER; bash "$HELPER" boot >/dev/null 2>&1)
+klopt '[ $? = 0 ] && grep -qx "Relogin=false" "$ONESHOT"' "boot: nothing pending, nothing to do"
 PKEXEC_UID="$(id -u)" bash "$HELPER" session clear >/dev/null 2>&1
 klopt 'grep -qx "Relogin=false" "$ONESHOT" && ! grep -q "^User=" "$ONESHOT" && ! grep -q "^Session=" "$ONESHOT"' \
     "clear: the file stays with Relogin=false (SDDM keeps a removed key in memory)"
@@ -184,7 +207,7 @@ PKEXEC_UID="$(id -u)" bash "$HELPER" session console >/dev/null 2>&1
 rc=$?
 klopt '[ "$rc" = 3 ] && grep -qx "Relogin=false" "$ONESHOT"' "Plasma Login (not SDDM): no one-shot, code 3 ($rc)"
 echo sddm >"$TMP/screen"
-(unset PKEXEC_UID; bash "$HELPER" session console >/dev/null 2>&1)
+(unset PKEXEC_UID SUDO_USER; bash "$HELPER" session console >/dev/null 2>&1)
 rc=$?
 klopt '[ "$rc" = 2 ]' "without pkexec and without a user name: refused ($rc)"
 PKEXEC_UID="$(id -u)" bash "$HELPER" session bogus >/dev/null 2>&1
@@ -193,15 +216,68 @@ PKEXEC_UID="$(id -u)" bash "$HELPER" autostart on >/dev/null 2>&1
 klopt 'grep -qx "User=$ME" "$TMP/sddm/60-bugos-console.conf" && grep -qx "Session=zz-bugos-console.desktop" "$TMP/sddm/60-bugos-console.conf" && ! grep -q Relogin "$TMP/sddm/60-bugos-console.conf"' \
     "Start in Console mode on: a persistent drop-in (60-, before the one-shot zz-)"
 klopt '[ "$(bash "$CONSOLE" autostart status)" = on ]' "Start in Console mode: status says on"
+klopt 'grep -q "^# BugOS: Start in Console mode for $ME (Settings > Apps and gaming > Console mode)" "$TMP/sddm/60-bugos-console.conf"' \
+    "Start in Console mode: the file names the page it comes from"
 PKEXEC_UID="$(id -u)" bash "$HELPER" autostart off >/dev/null 2>&1
 klopt '[ ! -e "$TMP/sddm/60-bugos-console.conf" ] && [ "$(bash "$CONSOLE" autostart status)" = off ]' "Start in Console mode off: the drop-in is gone"
+# The password prompt cancelled (126) or not allowed (127): passed on, so Settings shows no error.
+install_flatpak_steam
+fake pkexec 'exit 126'
+bash "$CONSOLE" autostart on >/dev/null 2>&1
+rc126=$?
+fake pkexec 'exit 127'
+bash "$CONSOLE" autostart on >/dev/null 2>&1
+rc127=$?
+fake pkexec 'exit 1'
+bash "$CONSOLE" autostart on >/dev/null 2>&1
+rc1=$?
+klopt '[ "$rc126" = 126 ] && [ "$rc127" = 127 ] && [ "$rc1" = 1 ] && [ ! -e "$TMP/sddm/60-bugos-console.conf" ]' \
+    "autostart: Cancel (126) and not allowed (127) are passed on; another failure is 1 ($rc126 $rc127 $rc1)"
+fake pkexec 'echo "$*" >>"'"$TMP"'/pkexec.log"; PKEXEC_UID="$(id -u)" exec "$@"'
+mv "$TMP/flatpak/app/com.valvesoftware.Steam" "$TMP/steam-later"
+# Sign-in options: turning off "sign in automatically" (bugos-login uit) also turns off Start in Console mode for that
+# user, and only for that user; the Accounts code counts the Console file and skips the one-shot.
+PKEXEC_UID="$(id -u)" bash "$HELPER" autostart on >/dev/null 2>&1
+sed -e "s|/usr/lib/plasmalogin|$TMP/no-plasmalogin|" -e "s|/etc/plasmalogin.conf.d|$TMP/plasmalogin.conf.d|" \
+    -e "s|/etc/sddm.conf.d|$TMP/sddm|g" -e "s|/etc/login.defs|$TMP/login.defs|" "$SF/usr/bin/bugos-login" >"$TMP/bugos-login"
+fake id 'case "$*" in "-u") echo 0 ;; *) /usr/bin/id "$@" ;; esac'
+sed -i "s|^User=$ME\$|User=someone-else|" "$TMP/sddm/60-bugos-console.conf"
+bash "$TMP/bugos-login" uit "$ME" >/dev/null 2>&1
+klopt '[ -e "$TMP/sddm/60-bugos-console.conf" ]' "bugos-login uit: another user's Start in Console mode stays"
+sed -i "s|^User=someone-else\$|User=$ME|" "$TMP/sddm/60-bugos-console.conf"
+printf '[Autologin]\nUser=%s\nSession=plasma\n' "$ME" >"$TMP/sddm/50-bugos-login.conf"
+bash "$TMP/bugos-login" uit "$ME" >/dev/null 2>&1
+rc=$?
+rm -f "$TMP/bin/id"
+klopt '[ "$rc" = 0 ] && [ ! -e "$TMP/sddm/60-bugos-console.conf" ] && [ ! -e "$TMP/sddm/50-bugos-login.conf" ]' \
+    "bugos-login uit: no automatic sign-in left behind, Start in Console mode included ($rc)"
+PKEXEC_UID="$(id -u)" bash "$HELPER" autostart on >/dev/null 2>&1
+PKEXEC_UID="$(id -u)" bash "$HELPER" session console >/dev/null 2>&1
+klopt 'python3 -I - "$SF/usr/lib/bugos/python" "$TMP/sddm" "$ME" <<"EOF"
+import os, sys
+sys.path.insert(0, sys.argv[1])
+import bugos_config  # noqa: F401  (loads bugos_config_account the way the apps do)
+import bugos_config_account as ca
+d, me = sys.argv[2], sys.argv[3]
+ca.inlog_bestanden = lambda: (d,)
+ca.CONSOLE_AUTOSTART = d + "/60-bugos-console.conf"
+on = ca.lees_autologin(ca._inlog_teksten(), me)
+os.rename(d + "/60-bugos-console.conf", d + "/60-away")
+oneshot_only = ca.lees_autologin(ca._inlog_teksten(), me)
+os.rename(d + "/60-away", d + "/60-bugos-console.conf")
+ca.inlog_bestanden = lambda: (d + "-plasmalogin-elsewhere",)
+other_screen = ca.lees_autologin(ca._inlog_teksten(), me)
+sys.exit(0 if on and not oneshot_only and other_screen else 1)
+EOF' "Sign-in options: Start in Console mode shows as signing in automatically (also with Plasma Login's folder), a pending one-shot does not"
+PKEXEC_UID="$(id -u)" bash "$HELPER" autostart off >/dev/null 2>&1
+PKEXEC_UID="$(id -u)" bash "$HELPER" session clear >/dev/null 2>&1
 
 # --- 5. Status (what Settings shows) -----------------------------------------------------------------------------------
 status_json() { bash "$CONSOLE" status --json; }
 klopt '[ "$(status_json | jq -r ".available, .reason")" = "$(printf "false\nno-steam")" ]' \
     "status: no Steam: not available, reason no-steam"
 install_flatpak_steam
-klopt '[ "$(status_json | jq -c "[.available, .reason, .steam, .session_active, .autostart, .last_failure, .beta]")" = "[true,\"\",\"flatpak\",false,false,null,true]" ]' \
+klopt '[ "$(status_json | jq -c "[.available, .reason, .steam, .session_active, .autostart, .last_failure, .switching, .beta]")" = "[true,\"\",\"flatpak\",false,false,null,false,true]" ]' \
     "status: Steam Flatpak, SDDM: available ($(status_json))"
 echo plasma >"$TMP/screen"
 klopt '[ "$(status_json | jq -r .reason)" = login-screen ] && [ "$(bash "$CONSOLE" switch console)" = "Not available with this login screen." ]' \
@@ -240,13 +316,19 @@ BUGOS_CONSOLE_TOOL="$TMP/bin/fake-console" bash "$SELECT" plasma >/dev/null 2>&1
 rm -f "$TMP/no-user-manager"
 klopt 'grep -qx "do-switch desktop" "$TMP/fake-console.log"' "os-session-select: without a user manager it switches itself"
 
-# Console -> desktop: one-shot to the desktop, Steam closes, the session ends.
+# Console -> desktop: one-shot to the desktop, Steam closes, the session ends. A symlink planted at the host's switch
+# marker (as a sandbox could, if it saw the folder) is replaced, never written through.
 reset_logs
 in_console_marker
 echo active >"$TMP/unit-gamescope-session-plus@bugos-steam.service"
+echo "precious user data" >"$HOME/.bashrc"
+ln -sfn "$HOME/.bashrc" "$RUN/switching"
 bash "$CONSOLE" do-switch desktop >/dev/null 2>&1
 klopt 'grep -qx "Session=plasma.desktop" "$ONESHOT" && grep -qx "Relogin=true" "$ONESHOT" && grep -q "run com.valvesoftware.Steam -shutdown" "$TMP/flatpak.log" && [ "$(cat "$RUN/switching")" = desktop ]' \
     "do-switch desktop: one-shot to the desktop, Steam asked to close, switch marked"
+klopt '[ "$(cat "$HOME/.bashrc")" = "precious user data" ] && [ ! -L "$RUN/switching" ]' \
+    "do-switch desktop: a symlink at the switch marker is replaced; the file it pointed to is unchanged"
+rm -f "$RUN/switching"
 klopt 'grep -q "switch: Steam closed; the session ends" "$LOG" && ! grep -q -- "--user stop gamescope-session-plus" "$TMP/systemctl.log"' \
     "do-switch desktop: Steam closed by itself, so gamescope is not killed"
 reset_logs
@@ -266,58 +348,100 @@ exit 0'
 reset_logs
 echo active >"$TMP/session-state"
 touch "$TMP/signout-works"
-bash "$CONSOLE" do-switch console >/dev/null 2>&1
+ln -sfn "$HOME/.bashrc" "$RUN/switching"
+DESKTOP_SESSION=z-bugos-klassiek bash "$CONSOLE" do-switch console >/dev/null 2>&1
 klopt '[ $? = 0 ] && grep -qx "Session=zz-bugos-console.desktop" "$ONESHOT" && grep -q "org.kde.Shutdown.logout" "$TMP/gdbus.log" && grep -q "desktop session c3 ended" "$LOG"' \
     "do-switch console: one-shot to Console mode, then KDE's sign-out (apps can save)"
+klopt '[ "$(cat "$HOME/.bashrc")" = "precious user data" ] && [ "$(cat "$STATE/desktop-session")" = z-bugos-klassiek ]' \
+    "do-switch console: the switch marker is not written through a symlink; the session left (BugOS classic) is remembered"
+rm -f "$RUN/switching"
+in_console_marker
+echo active >"$TMP/unit-gamescope-session-plus@bugos-steam.service"
+bash "$CONSOLE" do-switch desktop >/dev/null 2>&1
+klopt 'grep -qx "Session=z-bugos-klassiek.desktop" "$ONESHOT"' "do-switch desktop: back to the session that was left (BugOS classic)"
+kill "$(cat "$RUN/session-active")" 2>/dev/null
+rm -f "$RUN/session-active" "$RUN/switching" "$STATE/desktop-session"
+DESKTOP_SESSION=zz-bugos-console bash "$CONSOLE" switch console >/dev/null 2>&1
+klopt '[ ! -e "$STATE/desktop-session" ]' "switch console: Console mode itself is never remembered as the desktop"
+DESKTOP_SESSION=/usr/share/wayland-sessions/plasma.desktop bash "$CONSOLE" switch console >/dev/null 2>&1
+klopt '[ "$(cat "$STATE/desktop-session")" = plasma ]' "switch console: remembers the desktop session it was started from"
+rm -f "$STATE/desktop-session"
+reset_logs
+echo active >"$TMP/session-state"
+touch "$TMP/signout-works"
+bash "$CONSOLE" do-switch console >/dev/null 2>&1
 reset_logs
 rm -f "$TMP/signout-works"
 echo active >"$TMP/session-state"
 bash "$CONSOLE" do-switch console >/dev/null 2>&1
 rc=$?
-klopt '[ "$rc" = 1 ] && grep -qx "Relogin=false" "$ONESHOT" && grep -q "Couldn'"'"'t switch to Console mode An app stopped the sign-out." "$TMP/notify.log"' \
-    "do-switch console: an app stops the sign-out: one-shot undone, one notification ($rc)"
+klopt '[ "$rc" = 1 ] && grep -qx "Relogin=false" "$ONESHOT" && grep -q "Couldn'"'"'t switch to Console mode An app stopped the sign-out." "$TMP/notify.log" && [ "$(status_json | jq .switching)" = false ]' \
+    "do-switch console: an app stops the sign-out: one-shot undone, one notification, no switch under way ($rc)"
 rm -f "$TMP/session-state"
 
 # --- 7. The Flatpak bridge: shims and the host side ------------------------------------------------------------------------
 reset_logs
-mkdir -p "$RUN"
-rm -f "$RUN/request"
+mkdir -p "$SHARED"
+rm -f "$SHARED/request"
 sh "$SF/usr/share/bugos/console/shim/steamos-session-select" plasma
-klopt '[ "$(cat "$RUN/request")" = desktop ] && [ "$(ls "$RUN" | grep -v -x -e request -e switching | wc -l)" = 0 ]' \
-    "shim: 'steamos-session-select plasma' writes only the request word 'desktop'"
-rm -f "$RUN/request"
+klopt '[ "$(cat "$SHARED/request")" = desktop ] && [ "$(ls "$SHARED" | grep -v -x -e request | wc -l)" = 0 ]' \
+    "shim: 'steamos-session-select plasma' writes only the request word 'desktop', in the shared folder"
+rm -f "$SHARED/request"
 sh "$SF/usr/share/bugos/console/shim/steamos-session-select" gamescope 2>/dev/null
-klopt '[ $? = 1 ] && [ ! -e "$RUN/request" ]' "shim: any other word: refused, nothing written"
+klopt '[ $? = 1 ] && [ ! -e "$SHARED/request" ]' "shim: any other word: refused, nothing written"
 sh "$SF/usr/share/bugos/console/shim/dbus-send" --system --print-reply --dest=org.freedesktop.login1 /org/freedesktop/login1 \
     org.freedesktop.login1.Manager.Suspend boolean:true
-klopt '[ "$(cat "$RUN/request")" = suspend ]' "shim: Steam's logind Suspend call becomes the request word 'suspend'"
-rm -f "$RUN/request"
+klopt '[ "$(cat "$SHARED/request")" = suspend ]' "shim: Steam's logind Suspend call becomes the request word 'suspend'"
+rm -f "$SHARED/request"
 sh "$SF/usr/share/bugos/console/shim/dbus-send" --session --dest=org.example.Nothing / org.example.Nothing.Ping >/dev/null 2>&1
-klopt '[ ! -e "$RUN/request" ]' "shim: every other dbus-send call goes to the real dbus-send"
-echo desktop >"$RUN/request"
+klopt '[ ! -e "$SHARED/request" ]' "shim: every other dbus-send call goes to the real dbus-send"
+echo desktop >"$SHARED/request"
 bash "$CONSOLE" bridge
-klopt '[ ! -e "$RUN/request" ] && [ ! -e "$TMP/os-session-select.log" ] && grep -q "outside Console mode; ignored" "$LOG"' \
+klopt '[ ! -e "$SHARED/request" ] && [ ! -e "$TMP/os-session-select.log" ] && grep -q "outside Console mode; ignored" "$LOG"' \
     "bridge: a request outside Console mode is ignored (and removed)"
 in_console_marker
-echo desktop >"$RUN/request"
+echo desktop >"$SHARED/request"
 bash "$CONSOLE" bridge
-klopt '[ ! -e "$RUN/request" ] && grep -qx desktop "$TMP/os-session-select.log"' "bridge: 'desktop' runs os-session-select desktop on the host"
-echo suspend >"$RUN/request"
+klopt '[ ! -e "$SHARED/request" ] && grep -qx desktop "$TMP/os-session-select.log"' "bridge: 'desktop' runs os-session-select desktop on the host"
+echo suspend >"$SHARED/request"
 bash "$CONSOLE" bridge
 klopt 'grep -qx suspend "$TMP/systemctl.log"' "bridge: 'suspend' runs systemctl suspend"
-echo 'rm -rf /' >"$RUN/request"
+echo 'rm -rf /' >"$SHARED/request"
 bash "$CONSOLE" bridge
 klopt '! grep -q rm "$TMP/systemctl.log" && grep -q "unknown request" "$LOG"' "bridge: anything else is ignored"
+# The sandbox can put a symlink or a pipe there: never read through, only removed.
+echo poweroff >"$TMP/elsewhere"
+ln -s "$TMP/elsewhere" "$SHARED/request"
+bash "$CONSOLE" bridge
+mkfifo "$SHARED/request"
+timeout 10 bash "$CONSOLE" bridge
+rc=$?
+klopt '[ "$rc" = 0 ] && [ ! -e "$SHARED/request" ] && [ "$(cat "$TMP/elsewhere")" = poweroff ] && ! grep -q poweroff "$TMP/systemctl.log"' \
+    "bridge: a symlink or a pipe as the request is removed, not read (no action, no hang)"
 kill "$(cat "$RUN/session-active")" 2>/dev/null
 rm -f "$RUN/session-active"
 
 # --- 8. The client: Steam with the console flags, and only the bridge folder shared ---------------------------------------
 reset_logs
 GAMESCOPE_WAYLAND_DISPLAY=gamescope-0 bash "$CONSOLE" client
-klopt 'grep -qx "run --env=PATH=$RUN/bin:/app/bin:/app/utils/bin:/usr/bin --filesystem=xdg-run/bugos-console --filesystem=xdg-run/gamescope-0 com.valvesoftware.Steam -gamepadui -steamos3 -steampal -steamdeck" "$TMP/flatpak.log"' \
-    "client: flatpak run with the shim folder first on Steam's own PATH and -gamepadui -steamos3 -steampal -steamdeck"
-klopt '[ -x "$RUN/bin/steamos-session-select" ] && [ -x "$RUN/bin/dbus-send" ] && [ "$(ls "$RUN/bin" | wc -l)" = 2 ]' \
+klopt 'grep -qx "run --env=PATH=$SHARED/bin:/app/bin:/app/utils/bin:/usr/bin --filesystem=xdg-run/bugos-console/shared --filesystem=xdg-run/gamescope-0 com.valvesoftware.Steam -gamepadui -steamos3 -steampal -steamdeck" "$TMP/flatpak.log"' \
+    "client: flatpak run with only the shared subfolder, its shim folder first on Steam's own PATH, and the console flags"
+klopt '[ -x "$SHARED/bin/steamos-session-select" ] && [ -x "$SHARED/bin/dbus-send" ] && [ "$(ls "$SHARED/bin" | wc -l)" = 2 ]' \
     "client: exactly the two shims are in the shared folder, executable"
+klopt '! grep -q -e "--filesystem=xdg-run/bugos-console " -e "--filesystem=xdg-run/bugos-console:" "$TMP/flatpak.log"' \
+    "client: the host's own state (session-active, switching) is not in what the sandbox sees"
+# A symlink left in the shared folder's place (or as its bin folder) is removed, not followed.
+mkdir -p "$TMP/victim"
+rm -rf "${SHARED:?}/bin"
+ln -s "$TMP/victim" "$SHARED/bin"
+bash "$CONSOLE" client
+klopt '[ -z "$(ls -A "$TMP/victim")" ] && [ -d "$SHARED/bin" ] && [ ! -L "$SHARED/bin" ] && [ -x "$SHARED/bin/dbus-send" ]' \
+    "client: a symlink as the shim folder is replaced by a real folder; nothing is written where it pointed"
+rm -rf "${SHARED:?}"
+ln -s "$TMP/victim" "$SHARED"
+bash "$CONSOLE" client
+klopt '[ -z "$(ls -A "$TMP/victim")" ] && [ -d "$SHARED" ] && [ ! -L "$SHARED" ]' \
+    "client: a symlink as the shared folder is replaced by a real folder"
 klopt '! grep -q -e "talk-name" -e "--filesystem=host" -e "--filesystem=home" "$TMP/flatpak.log"' \
     "client: no extra D-Bus names, no host or home access"
 reset_logs
@@ -343,7 +467,7 @@ klopt 'grep -q "bugos-steam" "$TMP/session.log" && grep -q -- "--who=BugOS conso
     "session: runs gamescope-session-plus bugos-steam and holds the 'BugOS console mode' inhibitor (updates wait)"
 klopt 'grep -qx -- "--user start bugos-console-bridge.path" "$TMP/systemctl.log" && grep -qx -- "--user stop bugos-console-bridge.path bugos-console-bridge.service" "$TMP/systemctl.log" && grep -qx -- "--user unset-environment XDG_DESKTOP_PORTAL_DIR" "$TMP/systemctl.log"' \
     "session: the bridge runs only during the session; portals are given back afterwards"
-klopt '[ ! -e "$RUN/session-active" ] && ! pgrep -f "sleep 300" -P $$ >/dev/null && grep -q "cleanup: no display device in" "$LOG" && grep -q "cleanup: graphical-session.target stopped" "$LOG"' \
+klopt '[ ! -e "$RUN/session-active" ] && [ ! -e "$SHARED" ] && ! pgrep -f "sleep 300" -P $$ >/dev/null && grep -q "cleanup: no display device in" "$LOG" && grep -q "cleanup: graphical-session.target stopped" "$LOG"' \
     "session: after it ends: marker gone, inhibitor gone, display reset step and graphical-session.target wait in the journal"
 bash "$CONSOLE" session >/dev/null 2>&1
 klopt '[ "$(cat "$STATE/failures")" = 0 ] && [ "$(cat "$STATE/notice")" = start-failed ] && grep -qx "Session=plasma.desktop" "$ONESHOT" && grep -qx "Relogin=true" "$ONESHOT"' \
@@ -358,7 +482,7 @@ klopt 'grep -qx "Relogin=false" "$ONESHOT" && grep -q "one-shot (plasma.desktop)
 echo details >"$TMP/notify-answer"
 bash "$CONSOLE" desktop-ready
 rm -f "$TMP/notify-answer"
-klopt 'grep -q "Console mode couldn'"'"'t start Steam closed right after it started." "$TMP/notify.log" && grep -q -- "--action=details=Details" "$TMP/notify.log" && [ ! -e "$STATE/notice" ]' \
+klopt 'grep -q "Console mode couldn'"'"'t start Console mode closed right after it started." "$TMP/notify.log" && grep -q -- "--action=details=Details" "$TMP/notify.log" && [ ! -e "$STATE/notice" ]' \
     "desktop: one notification 'Console mode couldn't start' with Details; then the notice is gone"
 klopt 'grep -q "^info|Console mode couldn'"'"'t start." "$TMP/vraag.log" && grep -q "^10:00:00 session: Steam or gamescope stopped after 1s" "$TMP/vraag.log" && ! grep -q Boot "$TMP/vraag.log"' \
     "desktop: Details shows the reason and the journal lines (bugos-console)"
@@ -442,15 +566,29 @@ klopt 'grep -qx "XKB_DEFAULT_LAYOUT=us" "$TMP/gamescope.env" && grep -qx "XKB_DE
     "vendored session: the keyboard layout (US International, common in the Netherlands) passes through to gamescope"
 klopt '! grep -q "^STEAM_GAMESCOPE_HDR_SUPPORTED=" "$TMP/client.env" && grep -qx "STEAM_GAMESCOPE_VRR_SUPPORTED=1" "$TMP/client.env" && grep -qx "STEAM_USE_MANGOAPP=1" "$TMP/client.env"' \
     "vendored session: Steam is not told about HDR while the HDR switch is off; VRR and mangoapp flags are set"
-klopt 'grep -qx "MANGOHUD_CONFIGFILE=$RUN/mangohud.conf" "$TMP/client.env" && grep -qx "STEAMOS_STEAM_REBOOT_SENTINEL=$RUN/reboot-sentinel" "$TMP/client.env" && grep -qx "GAMESCOPE_LIMITER_FILE=$RUN/gamescope-limiter" "$TMP/client.env"' \
+klopt 'grep -qx "MANGOHUD_CONFIGFILE=$SHARED/mangohud.conf" "$TMP/client.env" && grep -qx "STEAMOS_STEAM_REBOOT_SENTINEL=$SHARED/reboot-sentinel" "$TMP/client.env" && grep -qx "GAMESCOPE_LIMITER_FILE=$SHARED/gamescope-limiter" "$TMP/client.env" && grep -qx "RADV_FORCE_VRS_CONFIG_FILE=$SHARED/radv_vrs.conf" "$TMP/client.env"' \
     "vendored session: the files Steam writes to are in the folder the Flatpak can see"
+klopt '[ "$(cat "$SHARED/mangohud.conf")" = no_display ] && [ "$(cat "$SHARED/radv_vrs.conf")" = 1x1 ]' \
+    "vendored session: mangoapp starts hidden, VRS at 1x1 (upstream's first contents)"
+# BugOS's performance overlay (bugos-game-mode) puts MANGOHUD=1 and its own config in environment.d, which the main
+# script sources after the session file: Steam and mangoapp still get the shared file, and games no MangoHud layer.
+printf 'MANGOHUD=1\nMANGOHUD_CONFIGFILE=%s\n' "$HOME/.config/MangoHud/bugos.conf" >"$HOME/.config/environment.d/80-bugos-mangohud.conf"
+fake mangoapp 'env | sort >"'"$TMP"'/mangoapp.env"; sleep 30'
+rm -f "$TMP/mangoapp.env"
+run_vendored
+for _i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$TMP/mangoapp.env" ] && break; sleep 0.2; done
+pkill -f "$TMP/bin/mangoapp" 2>/dev/null
+klopt 'grep -qx "MANGOHUD_CONFIGFILE=$SHARED/mangohud.conf" "$TMP/client.env" && ! grep -q "^MANGOHUD=" "$TMP/client.env" && grep -qx "MANGOHUD_CONFIGFILE=$SHARED/mangohud.conf" "$TMP/mangoapp.env" && ! grep -q "^MANGOHUD=" "$TMP/mangoapp.env"' \
+    "vendored session: the desktop performance overlay (80-bugos-mangohud.conf) does not take over Steam's overlay, and no MANGOHUD=1"
+rm -f "$HOME/.config/environment.d/80-bugos-mangohud.conf"
+fake mangoapp 'sleep 30'
 klopt 'grep -qx TERM "$TMP/gamescope.signals"' "vendored session: when Steam exits, gamescope gets SIGTERM (a clean exit resets the display)"
 sed -i 's/^ENABLE_GAMESCOPE_HDR=0/ENABLE_GAMESCOPE_HDR=1/' "$HOME/.config/environment.d/10-gamescope-session.conf"
 touch "$TMP/client-reboots"
 run_vendored
 klopt 'grep -q -- "--hdr-enabled" "$TMP/gamescope.args" && grep -qx "STEAM_GAMESCOPE_HDR_SUPPORTED=1" "$TMP/client.env" && grep -qx "DXVK_HDR=1" "$TMP/client.env"' \
     "vendored session: HDR switch on: gamescope --hdr-enabled and Steam's HDR support"
-klopt 'grep -qx reboot "$TMP/power.log" && [ ! -e "$RUN/reboot-sentinel" ]' \
+klopt 'grep -qx reboot "$TMP/power.log" && [ ! -e "$SHARED/reboot-sentinel" ]' \
     "vendored session: Steam's restart (the sentinel in the shared folder) restarts the computer"
 rm -f "$TMP/client-reboots" /tmp/chimeraos-short-session-tracker
 pkill -f "$TMP/bin/mangoapp" 2>/dev/null

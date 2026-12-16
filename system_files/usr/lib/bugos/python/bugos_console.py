@@ -10,9 +10,11 @@ through these three commands:
 
     /usr/libexec/bugos-console switch console     end this session and sign in to Console mode (exit 0: on its way;
                                                   exit 3: not available here, with one line saying why on stdout)
-    /usr/libexec/bugos-console status --json      one JSON object; read here: "autostart" (bool), and optionally
-                                                  "available" (bool) with "reason" (str) when the backend refuses
-    /usr/libexec/bugos-console autostart on|off   start the PC in Console mode, or not (polkit asks for a password)
+    /usr/libexec/bugos-console status --json      one JSON object; read here: "autostart" (bool), "switching"
+                                                  (bool: a switch is still under way), and optionally "available"
+                                                  (bool) with "reason" (str) when the backend refuses
+    /usr/libexec/bugos-console autostart on|off   start the PC in Console mode, or not (polkit asks for a password;
+                                                  exit 126/127: the prompt was cancelled or not allowed)
 
 What this module reads itself:
 - Steam: Flathub com.valvesoftware.Steam (per user or system wide) or the steam rpm (/usr/bin/steam).
@@ -30,11 +32,13 @@ is checked against a strict pattern first. The variable names are upstream's:
     SCREEN_WIDTH/HEIGHT    its current mode (-W/-H)
     CUSTOM_REFRESH_RATES   the refresh rates the display has at that size (only passed on when gamescope knows the
                            option: 3.16.31 in Fedora 44 does not, upstream checks with gamescope_has_option)
-    ADAPTIVE_SYNC          only written when VRR is on for the display: upstream tests '-n', so even 0 turns it on
+    ADAPTIVE_SYNC          1 when VRR is on for the display, else empty: upstream tests '-n', so even 0 turns it on.
+                           Always written: systemd's environment.d generator puts the file in the user manager at
+                           sign-in and never unsets a key that is left out later, so "off" has to be an empty value
     ENABLE_GAMESCOPE_HDR   1 or 0 (upstream compares with "1"); off by default (RDNA 4 colour bugs, gamescope
                            #1967 and #2536). gamescope only sends HDR to a display that can show it.
     XKB_DEFAULT_LAYOUT     the BugOS keyboards, comma separated (else gamescope types US English)
-    XKB_DEFAULT_VARIANT    only when one of them has a variant
+    XKB_DEFAULT_VARIANT    the variants, comma separated; empty when none has one (always written, as above)
 
 Every step goes to the journal with the tag bugos-console (journalctl -t bugos-console).
 """
@@ -318,16 +322,14 @@ def env_values(display: Display | None, hdr_on: bool, keys: list[tuple[str, str]
         rates = [r for r in display.rates if 0 < r <= 1000] or ([round(display.hz)] if display.hz > 0 else [])
         if rates:
             values["CUSTOM_REFRESH_RATES"] = ",".join(str(r) for r in rates)
-        if display.vrr_on:
-            values["ADAPTIVE_SYNC"] = "1"
+        values["ADAPTIVE_SYNC"] = "1" if display.vrr_on else ""
     # The user's choice as it is: on a display without HDR gamescope stays SDR by itself, and the choice is kept for
     # when the HDR display is chosen again.
     values["ENABLE_GAMESCOPE_HDR"] = "1" if hdr_on else "0"
     keys = [(lay, var) for lay, var in keys if _LAYOUT.fullmatch(lay) and _VARIANT.fullmatch(var)][:MAX_LAYOUTS]
     if keys:
         values["XKB_DEFAULT_LAYOUT"] = ",".join(lay for lay, _var in keys)
-        if any(var for _lay, var in keys):
-            values["XKB_DEFAULT_VARIANT"] = ",".join(var for _lay, var in keys)
+        values["XKB_DEFAULT_VARIANT"] = ",".join(var for _lay, var in keys) if any(var for _lay, var in keys) else ""
     return values
 
 
@@ -472,17 +474,30 @@ def read_state(run=None) -> State:
     return state
 
 
+# The display part of the file: kept as it is when the displays cannot be read now.
+DISPLAY_KEYS = ("OUTPUT_CONNECTOR", "SCREEN_WIDTH", "SCREEN_HEIGHT", "CUSTOM_REFRESH_RATES", "ADAPTIVE_SYNC")
+
+
 def prepare(display_name: str | None = None, hdr_on: bool | None = None, run=None) -> bool:
     """Write the environment file from what the computer says now: the chosen display's current mode and VRR, the
-    HDR choice and the keyboard. None keeps the saved choice. Before every switch and after every change on the page."""
+    HDR choice and the keyboard. None keeps the saved choice. Before every switch and after every change on the page.
+    When the displays cannot be read (kscreen-doctor failed or timed out), the saved display stays as it is."""
     wanted, saved_hdr = saved_choice()
     found = displays(run)
     display = pick_display(found, wanted if display_name is None else display_name)
     hdr = saved_hdr if hdr_on is None else hdr_on
+    values = env_values(display, hdr, keyboards(run))
+    if display is None:
+        saved = dict(_sample().get("console_env", {})) if _c.VOORBEELD else read_env()
+        kept = {k: saved[k] for k in DISPLAY_KEYS if k in saved and _VALUE.fullmatch(saved[k])}
+        if kept:
+            log(f"displays unknown; keeping the saved display {kept.get('OUTPUT_CONNECTOR', '')}".rstrip(),
+                warning=True)
+            values = {**kept, **values}
     if _c.VOORBEELD:
-        _sample()["console_env"] = env_values(display, hdr, keyboards(run))
+        _sample()["console_env"] = values
         return True
-    return write_env(env_values(display, hdr, keyboards(run)))
+    return write_env(values)
 
 
 def switch(run=None) -> tuple[bool, str]:
@@ -504,15 +519,31 @@ def first_line(text: str) -> str:
     return next((x.strip() for x in (text or "").splitlines() if x.strip()), "")[:200]
 
 
-def set_autostart(on: bool, run=None) -> bool:
+NOT_ALLOWED = (126, 127)     # pkexec: the password prompt was cancelled (126) or not allowed (127)
+
+
+def set_autostart(on: bool, run=None) -> bool | None:
     """Start the PC in Console mode (on) or on the desktop (off). Turning it on writes the file first, so the first
-    start already has the right display."""
+    start already has the right display. True: done; None: the password prompt was cancelled or not allowed (the
+    user's answer, not an error); False: it failed."""
     if _c.VOORBEELD:
         _sample()["console_autostart"] = on
         return True
+    if not backend_present():
+        return False
     if on:
         prepare(run=run)
     code, _out, err = (run or RUN)(BACKEND, "autostart", "on" if on else "off", timeout=SWITCH_TIME)
+    if code in NOT_ALLOWED:
+        log(f"autostart {'on' if on else 'off'}: permission not given ({code})")
+        return None
     log(f"autostart {'on' if on else 'off'}: " + ("done" if code == 0 else f"failed ({code}): {err.strip()[:200]}"),
         warning=code != 0)
     return code == 0
+
+
+def switch_pending(run=None) -> bool:
+    """Is a switch that was started still under way ('switching' in status --json)? False when it cannot be read."""
+    if _c.VOORBEELD:
+        return bool(_sample().get("console_switching", False))
+    return backend_status(run).get("switching") is True

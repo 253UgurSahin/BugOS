@@ -12,11 +12,13 @@ only through /usr/libexec/bugos-console; what it does and why goes to the journa
 from __future__ import annotations
 
 import sys
+import time
 
 import bugos_config as bi
 import bugos_console as bc
 from bugos_settings_onderdelen import Blad, Keuzes, op_achtergrond, schuifje
 from bugos_ui import LIJN, Chip, Knop, Rij, lijn_icoon, start, t, zet_label_icoon
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QWidget
 
 # A screen with a controller in front of it (the page; Gaming and coding links here with the same icon).
@@ -27,9 +29,10 @@ LIJN.setdefault(CONSOLE_ICON, '<rect x="2.5" y="3.5" width="19" height="12" rx="
 
 def reason_text(reason: str) -> str:
     """The one line that replaces the page when Console mode cannot be used here."""
+    # The same sentences as the backend's (bugos-console reason_text), so each has one translation.
     return {
-        bc.NO_STEAM: t("Installeer Steam om Consolemodus te gebruiken", "Install Steam to use Console mode"),
-        bc.LOGIN_SCREEN: t("Niet beschikbaar met dit inlogscherm", "Not available with this login screen"),
+        bc.NO_STEAM: t("Installeer Steam om Consolemodus te gebruiken.", "Install Steam to use Console mode."),
+        bc.LOGIN_SCREEN: t("Niet beschikbaar met dit inlogscherm.", "Not available with this login screen."),
         bc.NO_BACKEND: t("Consolemodus is niet beschikbaar in deze versie van BugOS.",
                          "Console mode isn't available in this version of BugOS."),
     }.get(reason, t("Consolemodus is niet beschikbaar op deze pc.", "Console mode isn't available on this PC."))
@@ -82,13 +85,26 @@ def notice_dialog(parent, title: str, text: str, action: str = ""):
 class ConsoleModePage(Blad):
     sleutel, icoon = "console-mode", CONSOLE_ICON
     titel_nl, titel_en = "Consolemodus", "Console mode"
+    uitleg_nl, uitleg_en = "Spelen op een tv, met een controller.", "Play on a TV, with a controller."
     zoekwoorden = ("console mode console consolemodus gamescope steam gamepadui big picture tv television controller "
                    "gamepad couch htpc living room game mode session sessie bank woonkamer televisie start in console "
                    "steamos bazzite")
 
+    # A switch that is on its way normally ends this session. When it does not (an app stopped the sign-out, the
+    # one-shot sign-in could not be written), the backend says so in a notification and the page comes back: as soon
+    # as 'status --json' says no switch is under way any more, and at the latest after the backend's own time.
+    SWITCH_POLL_MS = 3000
+    SWITCH_SETTLE_S = 8.0          # the switch unit needs a moment before it marks the switch
+    SWITCH_GIVE_UP_S = bc.SWITCH_TIME + 15.0
+
     def bouw(self) -> None:
         self.state: bc.State | None = None
         self.busy = False
+        self.switching = False     # from Switch now until this session ends, or until check_switch gives up
+        self.switch_started = 0.0
+        self.switch_timer = QTimer(self)
+        self.switch_timer.setInterval(self.SWITCH_POLL_MS)
+        self.switch_timer.timeout.connect(self.check_switch)
 
         # When Console mode cannot be used here: one honest line instead of the rows.
         self.status_card = self.kaart()
@@ -199,7 +215,8 @@ class ConsoleModePage(Blad):
         self.hdr_row.setVisible(bool(display and display.hdr_capable) or state.hdr_on)
         self.hdr_switch.zet_stil(state.hdr_on)
         self.autostart_switch.zet_stil(state.autostart)
-        self.set_busy(False)
+        if not self.switching:   # a switch on its way keeps the page busy (check_switch)
+            self.set_busy(False)
 
     def show_displays(self, state: bc.State) -> None:
         lay = self.display_holder.layout()
@@ -254,7 +271,10 @@ class ConsoleModePage(Blad):
         op_achtergrond(self, lambda: bc.set_autostart(on), lambda ok: self.after_autostart(on, ok))
 
     def after_autostart(self, on: bool, ok) -> None:
-        if not ok:
+        if ok is None:
+            # The password prompt was cancelled (or not allowed): the user's answer, so no error.
+            self.autostart_switch.zet_stil(not on)
+        elif not ok:
             self.autostart_switch.zet_stil(not on)
             self.melding.toon(t("Kan de instelling niet opslaan.", "Couldn't save the setting."), "fout")
         op_achtergrond(self, bc.read_state, self.show_state)
@@ -266,19 +286,48 @@ class ConsoleModePage(Blad):
             bc.log("switch cancelled")
             return
         self.set_busy(True)
+        self.switching = True
         self.melding.toon(t("Overschakelen naar Consolemodus…", "Switching to Console mode…"), seconden=0)
         op_achtergrond(self, bc.switch, self.after_switch)
 
     def after_switch(self, result) -> None:
         ok = bool(result and result[0])
         if ok and not bi.VOORBEELD:
-            return   # this session ends now
+            # This session ends now; if it does not, check_switch brings the page back.
+            self.switch_started = time.monotonic()
+            self.switch_timer.setInterval(self.SWITCH_POLL_MS)
+            self.switch_timer.start()
+            return
+        self.switching = False
         self.set_busy(False)
         if not ok:
             self.melding.toon(switch_failed_text(result[1] if result else ""), "fout")
             op_achtergrond(self, bc.read_state, self.show_state)   # the backend may know why: show that state
         else:
             self.melding.hide()
+
+    def check_switch(self) -> None:
+        if not self.switching:
+            self.switch_timer.stop()
+            return
+        waited = time.monotonic() - self.switch_started
+        if waited >= self.SWITCH_GIVE_UP_S:
+            self.switch_not_done()
+        elif waited >= self.SWITCH_SETTLE_S:
+            op_achtergrond(self, bc.switch_pending, self.after_switch_check)
+
+    def after_switch_check(self, pending) -> None:
+        if pending is False and self.switching and self.switch_timer.isActive():
+            self.switch_not_done()
+
+    def switch_not_done(self) -> None:
+        """Still here: the switch stopped (the backend showed a notification saying why). The page is usable again."""
+        self.switch_timer.stop()
+        self.switching = False
+        bc.log("switch to Console mode did not happen; Settings is usable again")
+        self.melding.hide()
+        self.set_busy(False)
+        op_achtergrond(self, bc.read_state, self.show_state)
 
 
 # ------------------------------------------------------------------------------- the Start menu entry ---

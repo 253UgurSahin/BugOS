@@ -367,6 +367,13 @@ the card, the driver from `cat /sys/module/nvidia/version` and whether it is a d
 - [ ] Make Console mode fail twice: from a TTY run `flatpak kill com.valvesoftware.Steam` within 20 seconds of each
       start. The next sign-in is the desktop with "Console mode couldn't start" and **Details**
 - [ ] Ctrl+Alt+F3 gives a text console while Console mode runs; Ctrl+Alt+F1 (or F2) goes back
+- [ ] Sign in to **BugOS classic**, switch to Console mode, Steam > Power > **Switch to Desktop**: back in BugOS classic
+- [ ] Open a document with unsaved changes, **Switch now**, choose Cancel in the app's save question: after 2 minutes a
+      notification says the switch stopped, and the Console mode page is usable again
+- [ ] Hold the power button within 20 seconds of a switch to Console mode starting: the next boot shows the sign-in
+      screen (no automatic sign-in)
+- [ ] With the performance overlay on (Gaming and coding), Steam's Quick Access Menu > Performance overlay levels work
+      in Console mode and the overlay is drawn once
 - [ ] **Start in Console mode** on (password asked), restart: the PC signs in to Console mode; off again: the desktop
 - [ ] While Console mode runs, `bugos-updates nu` from a TTY says "Console mode is on. Update from the desktop." and
       no automatic update starts (`systemctl status rpm-ostreed-automatic` waits)

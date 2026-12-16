@@ -313,17 +313,34 @@ def lees_autologin(teksten: list[str], naam: str) -> bool:
     return False
 
 
+# Console mode (bugos-console-root, always in SDDM's folder). The one-shot session switch is a sign-in for the moment
+# of a switch, not a setting: skipped. Start in Console mode does count, whichever login screen's folder is read
+# above: it signs in without a password at every start, and 'bugos-login uit' turns it off too.
+CONSOLE_ONESHOT = "zz-bugos-session.conf"
+CONSOLE_AUTOSTART = "/etc/sddm.conf.d/60-bugos-console.conf"
+
+
 def _inlog_teksten() -> list[str]:
     """De instellingen van het inlogscherm (voor 'inloggen zonder wachtwoord')."""
     teksten = []
+    read_paths: set[Path] = set()
     for pad in inlog_bestanden():
         p = Path(pad)
         bestanden = sorted(p.glob("*.conf")) if p.is_dir() else [p]
         for b in bestanden:
+            if b.name == CONSOLE_ONESHOT:
+                continue
             try:
                 teksten.append(b.read_text(encoding="utf-8"))
             except OSError:
                 pass
+            read_paths.add(b)
+    console = Path(CONSOLE_AUTOSTART)
+    if console not in read_paths:
+        try:
+            teksten.append(console.read_text(encoding="utf-8"))
+        except OSError:
+            pass
     return teksten
 
 

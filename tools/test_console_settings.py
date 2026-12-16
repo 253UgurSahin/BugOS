@@ -4,9 +4,10 @@
 - bugos_console: the displays from 'kscreen-doctor -j' (the owner's 5120x2160 165 Hz OLED on DP-1, a TV on HDMI that is
   off on the desktop), the keyboard from kxkbrc (or localectl), Steam (Flathub or rpm), the login screen
   (bugos-inlogscherm), and ~/.config/environment.d/10-gamescope-session.conf: upstream's variable names, HDR off by
-  default, no ADAPTIVE_SYNC line without VRR (gamescope-session-plus tests '-n'), nothing that is unsafe to source as
-  shell. The backend is a fake /usr/libexec/bugos-console that records its arguments: only 'switch console',
-  'status --json' and 'autostart on|off' may reach it.
+  default, an empty ADAPTIVE_SYNC without VRR (gamescope-session-plus tests '-n', and systemd never unsets a key that
+  is left out), the saved display kept when kscreen-doctor fails, nothing that is unsafe to source as shell. The
+  backend is a fake /usr/libexec/bugos-console that records its arguments: only 'switch console', 'status --json' and
+  'autostart on|off' may reach it.
 - The page, offscreen: sample mode (RX 9070 XT, DP-1 5120x2160 165 Hz), the hidden states (no Steam, Plasma Login
   fallback), the Nvidia beta line, HDR and Start in Console mode off by default, Details, the confirm dialog, and the
   page against the fake backend (switch, autostart with its own question, HDR and display choice written to the file).
@@ -119,24 +120,25 @@ check(bc.pick_display(found, "HDMI-A-1") is tv and bc.pick_display(found, "DP-9"
 values = bc.env_values(oled, False, [("us", "")])
 check(values == {"OUTPUT_CONNECTOR": "DP-1", "SCREEN_WIDTH": "5120", "SCREEN_HEIGHT": "2160",
                  "CUSTOM_REFRESH_RATES": "60,120,165", "ADAPTIVE_SYNC": "1", "ENABLE_GAMESCOPE_HDR": "0",
-                 "XKB_DEFAULT_LAYOUT": "us"},
+                 "XKB_DEFAULT_LAYOUT": "us", "XKB_DEFAULT_VARIANT": ""},
       f"env file: upstream's names for DP-1 5120x2160@165 with VRR, HDR off ({values})")
 check(bc.env_values(oled, True, [])["ENABLE_GAMESCOPE_HDR"] == "1", "env file: the HDR switch on gives 1")
 check(bc.env_values(tv, True, [])["ENABLE_GAMESCOPE_HDR"] == "1",
       "env file: the HDR choice is kept on a display without HDR (gamescope stays SDR there by itself)")
-check("ADAPTIVE_SYNC" not in bc.env_values(tv, False, []),
-      "env file: no ADAPTIVE_SYNC line at all without VRR (upstream tests -n, so even 0 would turn it on)")
+check(bc.env_values(tv, False, []).get("ADAPTIVE_SYNC") == "",
+      "env file: ADAPTIVE_SYNC is empty without VRR, never left out (upstream tests -n, so even 0 would turn it on)")
 nl = bc.env_values(oled, False, [("nl", "")])
-check(nl["XKB_DEFAULT_LAYOUT"] == "nl" and "XKB_DEFAULT_VARIANT" not in nl,
-      "env file: the Dutch keyboard passes through as XKB_DEFAULT_LAYOUT=nl")
+check(nl["XKB_DEFAULT_LAYOUT"] == "nl" and nl.get("XKB_DEFAULT_VARIANT") == "",
+      "env file: the Dutch keyboard passes through as XKB_DEFAULT_LAYOUT=nl, with an empty variant")
 two = bc.env_values(oled, False, [("us", "intl"), ("be", "")])
 check(two["XKB_DEFAULT_LAYOUT"] == "us,be" and two["XKB_DEFAULT_VARIANT"] == "intl,",
       "env file: two keyboards as xkb lists (us,be with intl,)")
 odd = bc.env_values(bc.Display("$(reboot)", 1, 1, 60), False, [("nl;id", ""), ("us", "x y")])
 check("OUTPUT_CONNECTOR" not in odd and "XKB_DEFAULT_LAYOUT" not in odd,
       "env file: a connector or keyboard that is not safe to source as shell is left out")
-check(bc.env_values(None, False, [("de", "")]) == {"ENABLE_GAMESCOPE_HDR": "0", "XKB_DEFAULT_LAYOUT": "de"},
-      "env file: without a display (kscreen-doctor failed) gamescope picks one itself")
+check(bc.env_values(None, False, [("de", "")]) == {"ENABLE_GAMESCOPE_HDR": "0", "XKB_DEFAULT_LAYOUT": "de",
+                                                   "XKB_DEFAULT_VARIANT": ""},
+      "env file: without any display known, gamescope picks one itself")
 
 ENV = TMP / "config" / "environment.d" / "10-gamescope-session.conf"
 check(bc.env_file() == ENV, "env file: ~/.config/environment.d/10-gamescope-session.conf (Bazzite's name)")
@@ -171,6 +173,22 @@ check(gamescope_options(values) == "-W 5120 -H 2160 --adaptive-sync --prefer-out
       f"upstream: the file gives -W 5120 -H 2160 --adaptive-sync --prefer-output DP-1 ({gamescope_options(values)})")
 check(gamescope_options(bc.env_values(tv, False, [("nl", "")])) == "-W 3840 -H 2160 --prefer-output HDMI-A-1 xkb=nl",
       "upstream: the TV without VRR gets no --adaptive-sync, HDR off, and the Dutch keyboard")
+
+
+def manager_then_file(vals: dict, inherited: dict) -> str:
+    """systemd's environment.d generator only adds keys to the user manager at sign-in, and the session inherits
+    them: a key the file no longer has keeps its old value. What gamescope gets after VRR was turned off later."""
+    path = TMP / "upstream.conf"
+    path.write_text(bc.env_text(vals), encoding="utf-8")
+    script = 'set -a; . "$1"; set +a; [ -n "$ADAPTIVE_SYNC" ] && echo adaptive; echo "variant=$XKB_DEFAULT_VARIANT"'
+    r = subprocess.run(["bash", "-c", script, "bash", str(path)], capture_output=True, text=True, timeout=10,
+                       check=False, env={**os.environ, **inherited})
+    return " ".join(r.stdout.split())
+
+
+check(manager_then_file(bc.env_values(tv, False, [("us", "")]), {"ADAPTIVE_SYNC": "1", "XKB_DEFAULT_VARIANT": "intl"})
+      == "variant=", "upstream: VRR turned off (and a variant removed) after sign-in still reaches gamescope: the file "
+                     "clears what the user manager kept")
 check("--hdr-enabled" in gamescope_options(bc.env_values(oled, True, [])), "upstream: HDR on gives --hdr-enabled")
 
 # ============================================================================================= keyboard ===
@@ -225,7 +243,7 @@ case "$1 $2" in
 "status --json") cat {TMP}/status.json 2>/dev/null || echo '{{"autostart": false}}' ;;
 "switch console") [ -f {TMP}/fail ] && {{ echo "Not available with this login screen."; exit 3; }}
                   [ -f {TMP}/fail1 ] && {{ echo "graphical-session.target did not stop" >&2; exit 1; }}; exit 0 ;;
-"autostart on"|"autostart off") [ -f {TMP}/fail ] && exit 126; exit 0 ;;
+"autostart on"|"autostart off") [ -f {TMP}/fail ] && exit 126; [ -f {TMP}/fail1 ] && exit 1; exit 0 ;;
 *) echo "unknown: $*" >&2; exit 2 ;;
 esac
 """, encoding="utf-8")
@@ -314,15 +332,33 @@ with Real():
           "switch: another failure shows no backend text, its stderr goes to the journal")
     (TMP / "fail1").unlink()
     (TMP / "fail").write_text("")
-    check(not bc.set_autostart(True), "autostart: a refused polkit (exit 126) is a failure")
+    check(bc.set_autostart(True) is None, "autostart: a cancelled password prompt (exit 126) is the user's answer, "
+                                          "not a failure")
     (TMP / "fail").unlink()
+    (TMP / "fail1").write_text("")
+    check(bc.set_autostart(True) is False, "autostart: another exit code is a failure")
+    (TMP / "fail1").unlink()
     CALLS.unlink()
     check(bc.set_autostart(True) and bc.set_autostart(False) and calls() == ["autostart on", "autostart off"],
           f"autostart: 'autostart on' and 'autostart off' ({calls()})")
     bc.write_env(bc.env_values(oled, True, []))
     check(bc.prepare(display_name="HDMI-A-1") and bc.read_env().get("OUTPUT_CONNECTOR") == "HDMI-A-1"
-          and bc.read_env().get("SCREEN_WIDTH") == "3840" and "ADAPTIVE_SYNC" not in bc.read_env(),
-          "prepare: another display is written with its own mode and VRR")
+          and bc.read_env().get("SCREEN_WIDTH") == "3840" and bc.read_env().get("ADAPTIVE_SYNC") == "",
+          "prepare: another display is written with its own mode and VRR (off: empty)")
+
+    def slow_kscreen(*cmd, timeout=15):
+        if cmd[:2] == ("kscreen-doctor", "-j"):
+            return 124, "", "timed out"
+        return fake_run(*cmd, timeout=timeout)
+
+    before = bc.read_env()
+    check(bc.prepare(run=slow_kscreen) and bc.saved_choice() == ("HDMI-A-1", True)
+          and all(bc.read_env().get(k) == before.get(k) for k in bc.DISPLAY_KEYS)
+          and "displays unknown; keeping the saved display HDMI-A-1" in journal(),
+          "prepare: kscreen-doctor timing out keeps the saved display, its mode and VRR (and says so in the journal)")
+    check(bc.prepare(hdr_on=False, run=slow_kscreen) and bc.saved_choice() == ("HDMI-A-1", False),
+          "prepare: the HDR switch still saves while the displays cannot be read")
+    bc.prepare(hdr_on=True)
     check(bc.prepare(display_name="DP-1") and bc.saved_choice() == ("DP-1", True),
           "prepare: back to DP-1, the saved HDR choice (on) comes back")
     check(bc.prepare(hdr_on=False) and bc.saved_choice() == ("DP-1", False), "prepare: HDR off is saved")
@@ -359,6 +395,14 @@ def real_backend(*args: str) -> subprocess.CompletedProcess:
 
 
 source = REAL_BACKEND.read_text(encoding="utf-8")
+
+
+def sc_reason_no_backend() -> str:
+    import bugos_settings_console as sc_
+    return sc_.reason_text(bc.NO_BACKEND)
+
+
+
 words = set(source.split("unavailable_reason() {", 1)[1].split("\n}", 1)[0].split("echo ")[1:])
 words = {w.split()[0] for w in words}
 check(words == set(bc.BACKEND_REASONS), f"contract: every reason word of the backend has a hidden state ({sorted(words)})")
@@ -371,12 +415,14 @@ if shutil.which("jq"):
 else:
     print("SKIP  contract: jq is not installed, 'status --json' not run")
 r = real_backend("switch", "console")
-check(r.returncode == bc.UNAVAILABLE_EXIT and r.stdout.strip() == "Console mode is not installed." and not r.stderr,
+check(r.returncode == bc.UNAVAILABLE_EXIT
+      and r.stdout.strip() == "Console mode isn't available in this version of BugOS." and not r.stderr,
       f"contract: the real 'switch console' exits 3 with one line on stdout, nothing on stderr "
       f"(exit {r.returncode}, stderr {r.stderr.strip()[:120]!r})")
 real_env["LANG"] = "nl_NL.UTF-8"
 r = real_backend("switch", "console")
-check(r.returncode == 3 and r.stdout.strip() == "Consolemodus is niet geïnstalleerd." and not r.stderr,
+check(r.returncode == 3 and r.stdout.strip() == "Consolemodus is niet beschikbaar in deze versie van BugOS."
+      and not r.stderr,
       "contract: the reason follows the language (LANG=nl_NL, LANGUAGE unset): 'Consolemodus', one word")
 real_env["LANG"] = "en_US.UTF-8"
 with Real():
@@ -388,7 +434,8 @@ with Real():
 
     bc.BACKEND, bc.RUN = str(REAL_BACKEND), real_run
     ok, why = bc.switch()
-    check(not ok and why == "Console mode is not installed.", f"contract: switch() passes the real reason on ({why!r})")
+    check(not ok and why == sc_reason_no_backend(), f"contract: switch() passes the real reason on, in the page's own "
+                                                       f"words ({why!r})")
     bc.BACKEND, bc.RUN = str(BACKEND), fake_run
     ENV.unlink(missing_ok=True)
 
@@ -432,6 +479,8 @@ window.ga_naar("console-mode")
 settle()
 page = window.paginas["console-mode"]
 check(window.huidige() == "console-mode" and page.naam() == "Console mode", "page: 'bugos-settings console-mode'")
+check(getattr(page, "sub", None) is not None and page.sub.text() == "Play on a TV, with a controller.",
+      "page: a one-line description under the title, like the other Apps and gaming pages (and in search)")
 state = page.state
 check(state is not None and "RX 9070 XT" in state.card and state.vendor == "amd",
       f"sample mode: the owner's Radeon RX 9070 XT ({state.card if state else None})")
@@ -458,14 +507,14 @@ page.toggle_details()
 bi._VB["console_steam"] = ""
 page.ververs()
 settle()
-check(page.card.isHidden() and page.status_row.titel.text() == "Install Steam to use Console mode"
-      and page.store_button.isVisibleTo(page), "no Steam: one line 'Install Steam to use Console mode' with Store")
+check(page.card.isHidden() and page.status_row.titel.text() == "Install Steam to use Console mode."
+      and page.store_button.isVisibleTo(page), "no Steam: one line 'Install Steam to use Console mode.' with Store")
 bi._VB.pop("console_steam")
 bi._VB["console_login"] = "plasma"
 page.ververs()
 settle()
-check(page.card.isHidden() and page.status_row.titel.text() == "Not available with this login screen"
-      and page.store_button.isHidden(), "Plasma Login fallback: 'Not available with this login screen'")
+check(page.card.isHidden() and page.status_row.titel.text() == "Not available with this login screen."
+      and page.store_button.isHidden(), "Plasma Login fallback: 'Not available with this login screen.'")
 bi._VB.pop("console_login")
 bi._VB["gpu_vendor"] = "nvidia"
 page.ververs()
@@ -509,8 +558,47 @@ page.switch_button.click()
 settle()
 check(calls()[-1] == "switch console" and bc.read_env().get("OUTPUT_CONNECTOR") == "DP-1",
       f"real: Switch writes the file and runs 'switch console' ({calls()[-1:]})")
-check(page.busy, "real: the page stays busy while this session ends")
+check(page.busy and not page.switch_button.isEnabled() and not page.melding.isHidden()
+      and page.melding.tekst.text() == "Switching to Console mode…",
+      "real: the page is busy while this session ends ('Switching to Console mode…')")
+
+
+def wait_until(condition, seconds: float) -> bool:
+    import time as _t
+    end = _t.monotonic() + seconds
+    while _t.monotonic() < end:
+        app.processEvents()
+        QThreadPool.globalInstance().waitForDone(50)
+        if condition():
+            return True
+        _t.sleep(0.05)
+    return condition()
+
+
+# The switch was queued (exit 0) but does not happen: an app stopped KDE's sign-out, or the one-shot could not be
+# written. The backend shows a notification; the page must come back instead of staying on 'Switching…' for good.
+page.switch_timer.stop()
+page.SWITCH_POLL_MS, page.SWITCH_SETTLE_S, page.SWITCH_GIVE_UP_S = 100, 0.3, 60.0
+(TMP / "status.json").write_text('{"autostart": false, "switching": true}')
 page.set_busy(False)
+page.switch_button.click()
+settle()
+check(not wait_until(lambda: not page.busy, 1.5) and page.busy,
+      "real: while the backend says the switch is under way ('switching' in status --json), the page waits")
+(TMP / "status.json").write_text('{"autostart": false, "switching": false}')
+check(wait_until(lambda: not page.busy, 5) and page.switch_button.isEnabled() and page.melding.isHidden()
+      and not page.switch_timer.isActive(),
+      "real: the switch stopped (an app stopped the sign-out): the page is usable again and 'Switching…' is gone")
+page.SWITCH_GIVE_UP_S = 0.5
+(TMP / "status.json").write_text("not json")
+page.switch_button.click()
+settle()
+check(wait_until(lambda: not page.busy, 5) and page.melding.isHidden(),
+      "real: when the backend cannot say, the page comes back after the backend's own time at the latest")
+(TMP / "status.json").unlink()
+page.SWITCH_POLL_MS, page.SWITCH_SETTLE_S, page.SWITCH_GIVE_UP_S = (sc.ConsoleModePage.SWITCH_POLL_MS,
+                                                                    sc.ConsoleModePage.SWITCH_SETTLE_S,
+                                                                    sc.ConsoleModePage.SWITCH_GIVE_UP_S)
 (TMP / "fail").write_text("")
 page.switch_button.click()
 settle()
@@ -542,6 +630,26 @@ ANSWER[0] = QDialog.DialogCode.Accepted
 page.autostart_switch.click()
 settle()
 check("autostart on" in calls() and page.autostart_switch.isChecked(), "real: confirmed, it runs 'autostart on'")
+(TMP / "status.json").write_text('{"autostart": false}')
+page.melding.hide()
+page.autostart_switch.click()
+settle()
+(TMP / "fail").write_text("")   # the fake backend exits 126: the password prompt was cancelled
+page.autostart_switch.click()
+settle()
+(TMP / "fail").unlink()
+check(page.autostart_switch.isChecked() is False and page.melding.isHidden() and not page.busy,
+      "real: Cancel in the password prompt turns the switch back without an error")
+(TMP / "fail1").write_text("")
+page.autostart_switch.click()
+settle()
+(TMP / "fail1").unlink()
+check(not page.autostart_switch.isChecked() and "Couldn't save the setting." in page.melding.tekst.text(),
+      "real: a real failure says 'Couldn't save the setting.'")
+page.melding.hide()
+(TMP / "status.json").write_text('{"autostart": true}')
+page.autostart_switch.click()
+settle()
 ASKED.clear()
 (TMP / "status.json").write_text('{"autostart": false}')
 page.autostart_switch.click()

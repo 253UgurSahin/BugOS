@@ -330,41 +330,41 @@ _wsess = ROOT / "system_files/usr/share/wayland-sessions"
 _console_file = _wsess / "zz-bugos-console.desktop"
 klopt(_console_file.is_file() and "Name=BugOS Console mode" in _console_file.read_text(encoding="utf-8"),
       "Console mode: the session file is there, named 'BugOS Console mode'")
-_namen = sorted({p.name for p in _wsess.glob("*.desktop")} | {"plasma.desktop"})
-_volgordes = [sorted(_namen)]
-for _taal in ("en_US.UTF-8", "nl_NL.UTF-8", "C.UTF-8"):
+_names = sorted({p.name for p in _wsess.glob("*.desktop")} | {"plasma.desktop"})
+_orders = [sorted(_names)]
+for _lang in ("en_US.UTF-8", "nl_NL.UTF-8", "C.UTF-8"):
     try:
-        locale.setlocale(locale.LC_COLLATE, _taal)
-        _volgordes.append(sorted(_namen, key=locale.strxfrm))
+        locale.setlocale(locale.LC_COLLATE, _lang)
+        _orders.append(sorted(_names, key=locale.strxfrm))
     except locale.Error:
         pass
 locale.setlocale(locale.LC_COLLATE, "C")
-klopt(all(v[-1] == "zz-bugos-console.desktop" for v in _volgordes),
-      f"Console mode: its session file sorts last, in byte order and in locale order ({_volgordes[-1]})")
+klopt(all(v[-1] == "zz-bugos-console.desktop" for v in _orders),
+      f"Console mode: its session file sorts last, in byte order and in locale order ({_orders[-1]})")
 CONSOLE = {"name": "BugOS Console mode", "file": "zz-bugos-console.desktop",
            "comment": "Steam full screen, for controllers and TVs"}
-_nooit = []
-_bewaard = []   # keep the views (and their models) alive: a view that is collected early complains about its models
-for _orde in itertools.permutations([SESSIES[0], SESSIES[1], CONSOLE]):
-    _v, _, _ = laad(GEBRUIKERS, list(_orde), laatste_gebruiker="", laatste_sessie=0)
-    _gekozen = _orde[_v.rootObject().property("sessie")]["file"]
-    if _gekozen != "plasma.desktop":
-        _nooit.append(([s["file"] for s in _orde], _gekozen))
+_never = []
+_kept = []   # keep the views (and their models) alive: a view that is collected early complains about its models
+for _order in itertools.permutations([SESSIES[0], SESSIES[1], CONSOLE]):
+    _v, _, _ = laad(GEBRUIKERS, list(_order), laatste_gebruiker="", laatste_sessie=0)
+    _chosen = _order[_v.rootObject().property("sessie")]["file"]
+    if _chosen != "plasma.desktop":
+        _never.append(([s["file"] for s in _order], _chosen))
     _v.hide()
-    _bewaard.append(_v)
-klopt(not _nooit, f"Console mode: a first sign-in gets the BugOS desktop in every session order SDDM could give ({_nooit})")
+    _kept.append(_v)
+klopt(not _never, f"Console mode: a first sign-in gets the BugOS desktop in every session order SDDM could give ({_never})")
 # The session list on the sign-in screen with Console mode in it (screenshot).
 _v, _, _ = laad(GEBRUIKERS, SESSIES + [CONSOLE])
 wacht(200)
 klik(_v, zoek(_v.rootObject(), "sessieKnop"))
 wacht(300)
-_lijst = zoek(_v.rootObject(), "sessieLijst")
-klopt(_lijst is not None and _lijst.property("visible") and zoek(_v.rootObject(), "sessie-2") is not None,
+_session_list = zoek(_v.rootObject(), "sessieLijst")
+klopt(_session_list is not None and _session_list.property("visible") and zoek(_v.rootObject(), "sessie-2") is not None,
       "Console mode: listed as the last choice in the session list")
 if FOTO:
     _v.grabWindow().scaled(960, 600).save(f"{FOTO}/inlogscherm-sessies-console.png")
 _v.hide()
-_bewaard.append(_v)
+_kept.append(_v)
 
 view4, _, _ = laad(GEBRUIKERS, SESSIES, primair=False)
 wacht(200)

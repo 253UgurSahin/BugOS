@@ -1,11 +1,11 @@
 # BugOS Console mode: the Steam Flatpak asks the host for one thing (switch to the desktop, sleep, restart, shut down)
-# by writing one word to $XDG_RUNTIME_DIR/bugos-console/request (the shims in /usr/share/bugos/console/shim).
+# by writing one word to $XDG_RUNTIME_DIR/bugos-console/shared/request (the shims in /usr/share/bugos/console/shim).
 # Started by 'bugos-console session' for the length of a Console mode session with the Steam Flatpak.
 [Unit]
 Description=Requests from Steam in Console mode
 
 [Path]
-PathExists=%t/bugos-console/request
+PathExists=%t/bugos-console/shared/request
 MakeDirectory=yes
 DirectoryMode=0700
 Unit=bugos-console-bridge.service

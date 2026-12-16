@@ -313,8 +313,10 @@ klopt 'grep -q "<action id=\"org.bugos.console.session\">" /usr/share/polkit-1/a
     "Console mode: polkit actions org.bugos.console.session and org.bugos.console.autostart"
 klopt '[ -f /usr/share/bugos/console/drm-reset.py ] && [ -f /usr/share/bugos/console/shim/steamos-session-select ] && [ -f /usr/share/bugos/console/shim/dbus-send ]' \
     "Console mode: the display reset and the two Flatpak shims"
-klopt 'HOME=/tmp /usr/libexec/bugos-console status --json | jq -e "(.available | type) == \"boolean\" and (.autostart | type) == \"boolean\" and (.reason | type) == \"string\"" >/dev/null' \
-    "Console mode: bugos-console status --json is JSON with available, reason and autostart"
+klopt 'HOME=/tmp /usr/libexec/bugos-console status --json | jq -e "(.available | type) == \"boolean\" and (.autostart | type) == \"boolean\" and (.reason | type) == \"string\" and (.switching | type) == \"boolean\"" >/dev/null' \
+    "Console mode: bugos-console status --json is JSON with available, reason, autostart and switching"
+klopt 'systemctl cat sddm.service 2>/dev/null | grep -qx "ExecStartPre=-/usr/libexec/bugos-console-root boot"' \
+    "Console mode: sddm.service clears a leftover one-shot sign-in before SDDM starts"
 klopt 'desktop-file-validate /usr/share/applications/bugos-console-mode.desktop && grep -qx "TryExec=/usr/libexec/bugos-console" /usr/share/applications/bugos-console-mode.desktop' \
     "Console mode: bugos-console-mode.desktop (Start menu) is valid and needs the backend"
 # Troubleshoot and app Advanced options: the root helper and the polkit actions it is started through.

@@ -11,8 +11,10 @@
 #  - STEAM_GAMESCOPE_HDR_SUPPORTED only when the HDR switch in Settings is on (ENABLE_GAMESCOPE_HDR=1 in
 #    ~/.config/environment.d/10-gamescope-session.conf). HDR in Console mode is beta (gamescope #1967, #2536).
 #  - The files Steam writes to while it runs (reboot and shutdown sentinels, the MangoHud config, the VRS config and
-#    the frame limiter) live in $XDG_RUNTIME_DIR/bugos-console: the Flatpak sandbox has its own /tmp and cannot see
-#    the ones the main script made there.
+#    the frame limiter) live in $XDG_RUNTIME_DIR/bugos-console/shared: the Flatpak sandbox has its own /tmp and cannot
+#    see the ones the main script made there. The main script sources ~/.config/environment.d after this file, and
+#    BugOS's performance overlay puts MANGOHUD=1 and its own MANGOHUD_CONFIGFILE there (80-bugos-mangohud.conf), so
+#    post_gamescope_start sets these paths again and drops MANGOHUD: mangoapp draws Steam's overlay, once.
 #  - short_session_recover goes back to the desktop through bugos-console (with a notification there) instead of
 #    steamos-session-select.
 #  - No first-boot Steam bootstrap (BugOS ships no Valve files) and no steam-tweaks.
@@ -21,8 +23,23 @@ function short_session_recover {
 	/usr/libexec/bugos-console fallback short-sessions
 }
 
+# The files Steam writes to, in the folder shared with the Steam Flatpak (made new by 'bugos-console session').
+function bugos_console_files {
+	export MANGOHUD_CONFIGFILE="$BUGOS_CONSOLE_RUN/mangohud.conf"
+	export RADV_FORCE_VRS_CONFIG_FILE="$BUGOS_CONSOLE_RUN/radv_vrs.conf"
+	export GAMESCOPE_LIMITER_FILE="$BUGOS_CONSOLE_RUN/gamescope-limiter"
+	export STEAMOS_STEAM_REBOOT_SENTINEL="$BUGOS_CONSOLE_RUN/reboot-sentinel"
+	export REBOOT_SENTINEL=$STEAMOS_STEAM_REBOOT_SENTINEL # for common gamescope-session-plus
+	export STEAMOS_STEAM_SHUTDOWN_SENTINEL="$BUGOS_CONSOLE_RUN/shutdown-sentinel"
+	export SHUTDOWN_SENTINEL=$STEAMOS_STEAM_SHUTDOWN_SENTINEL # for common gamescope-session-plus
+}
+
 function post_gamescope_start {
-	# The environment.d files are read after this file, so the HDR choice is only known here.
+	# Runs after the environment.d files, before mangoapp and Steam start.
+	bugos_console_files
+	# The MangoHud Vulkan layer in every game on top of mangoapp would draw the overlay twice.
+	unset MANGOHUD
+	# The HDR choice is only known here (it is in environment.d).
 	if [ "${ENABLE_GAMESCOPE_HDR:-0}" = 1 ]; then
 		export STEAM_GAMESCOPE_HDR_SUPPORTED=1
 	fi
@@ -48,31 +65,21 @@ export STEAM_GAMESCOPE_HAS_TEARING_SUPPORT=1
 # Enable tearing controls in steam
 export STEAM_GAMESCOPE_TEARING_SUPPORTED=1
 
-# Shared with the Steam Flatpak (flatpak run --filesystem=xdg-run/bugos-console, see bugos-console client).
-BUGOS_CONSOLE_RUN="${XDG_RUNTIME_DIR:?}/bugos-console"
-mkdir -p "$BUGOS_CONSOLE_RUN"
-chmod 0700 "$BUGOS_CONSOLE_RUN"
-
-# Workaround for steam getting killed immediatly during reboot
-export STEAMOS_STEAM_REBOOT_SENTINEL="$BUGOS_CONSOLE_RUN/reboot-sentinel"
-export REBOOT_SENTINEL=$STEAMOS_STEAM_REBOOT_SENTINEL # for common gamescope-session-plus
-
-# Workaround for steam getting killed immediatly during shutdown
-# Same idea as reboot sentinel above
-export STEAMOS_STEAM_SHUTDOWN_SENTINEL="$BUGOS_CONSOLE_RUN/shutdown-sentinel"
-export SHUTDOWN_SENTINEL=$STEAMOS_STEAM_SHUTDOWN_SENTINEL # for common gamescope-session-plus
-rm -f "$REBOOT_SENTINEL" "$SHUTDOWN_SENTINEL"
+# Shared with the Steam Flatpak (flatpak run --filesystem=xdg-run/bugos-console/shared, see bugos-console client).
+# Only this subfolder: the host's own state one level up stays out of the sandbox's reach.
+BUGOS_CONSOLE_RUN="${XDG_RUNTIME_DIR:?}/bugos-console/shared"
+mkdir -p -m 0700 "$BUGOS_CONSOLE_RUN"
 
 # The main script made these three in /tmp; Steam writes to them, so they move to the shared folder (same contents).
 for _old in "${MANGOHUD_CONFIGFILE:-}" "${RADV_FORCE_VRS_CONFIG_FILE:-}" "${GAMESCOPE_LIMITER_FILE:-}"; do
 	case "$_old" in /tmp/*) rm -f "$_old" ;; esac
 done
 unset _old
-export MANGOHUD_CONFIGFILE="$BUGOS_CONSOLE_RUN/mangohud.conf"
+# Workaround for steam getting killed immediatly during reboot and shutdown (the sentinels)
+bugos_console_files
+rm -f "$REBOOT_SENTINEL" "$SHUTDOWN_SENTINEL" "$MANGOHUD_CONFIGFILE" "$RADV_FORCE_VRS_CONFIG_FILE" "$GAMESCOPE_LIMITER_FILE"
 echo "no_display" >"$MANGOHUD_CONFIGFILE"
-export RADV_FORCE_VRS_CONFIG_FILE="$BUGOS_CONSOLE_RUN/radv_vrs.conf"
 echo "1x1" >"$RADV_FORCE_VRS_CONFIG_FILE"
-export GAMESCOPE_LIMITER_FILE="$BUGOS_CONSOLE_RUN/gamescope-limiter"
 : >"$GAMESCOPE_LIMITER_FILE"
 
 # Enable volume key management via steam for this session

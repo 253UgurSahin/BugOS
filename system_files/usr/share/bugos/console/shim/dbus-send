@@ -10,6 +10,6 @@ case "$call" in
 "--system --print-reply --dest=org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager.PowerOff boolean:true") word=poweroff ;;
 *) exec /usr/bin/dbus-send "$@" ;;
 esac
-dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bugos-console"
+dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bugos-console/shared"
 [ -d "$dir" ] || exec /usr/bin/dbus-send "$@"
 printf '%s\n' "$word" >"$dir/request.$$" && mv -f "$dir/request.$$" "$dir/request"
