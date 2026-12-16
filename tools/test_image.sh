@@ -195,6 +195,31 @@ klopt 'grep -qx "ExecStart=-/usr/lib/systemd/systemd-remount-fs" /usr/lib/system
 for p in /usr/share/polkit-1/actions/org.bugos.*.policy; do
     klopt 'python3 -c "import sys, xml.etree.ElementTree as E; E.parse(sys.argv[1])" "$p"' "polkit: $(basename "$p") is geldige XML"
 done
+# Graphics card tuning (Settings > Apps and gaming > Graphics card): LACT headless from the pinned RPM, lactd off until
+# something is tuned, the boot guard before it and the session notice; no second settings app in the menu or the Store.
+klopt 'rpm -q lact-headless >/dev/null 2>&1' "graphics card: lact-headless is installed ($(rpm -q lact-headless 2>/dev/null))"
+klopt '[ "$(systemctl is-enabled lactd.service 2>/dev/null)" = disabled ]' "graphics card: lactd.service is disabled until something is tuned"
+klopt '[ "$(systemctl is-enabled bugos-gpu-guard.service 2>/dev/null)" = enabled ]' "graphics card: bugos-gpu-guard.service is enabled"
+klopt '[ "$(systemctl --global is-enabled bugos-gpu-notice.service 2>/dev/null)" = enabled ]' "graphics card: bugos-gpu-notice.service is enabled for every user"
+klopt '[ ! -e /usr/share/applications/io.github.ilya_zlobintsev.LACT.desktop ] && [ ! -e /usr/share/metainfo/io.github.ilya_zlobintsev.LACT.metainfo.xml ]' \
+    "graphics card: LACT's own menu entry and AppStream data are removed"
+klopt '[ -x /usr/libexec/bugos-gpu-root ]' "graphics card: /usr/libexec/bugos-gpu-root is executable"
+uit="$(systemd-analyze verify /usr/lib/systemd/system/bugos-gpu-guard.service 2>&1 | grep -v -E 'Failed to (connect|open)|Cannot|not running|IPv6' || true)"
+klopt '[ -z "$uit" ]' "graphics card: systemd-analyze verify finds no errors in bugos-gpu-guard.service ${uit:+($uit)}"
+# The performance overlay's global shortcut (Win+Alt+F): a hidden app, so kglobalaccel reads it from applications/.
+klopt 'grep -qx "X-KDE-Shortcuts=Meta+Alt+F" /usr/share/applications/bugos-performance-overlay.desktop' \
+    "performance overlay: bugos-performance-overlay.desktop registers Win+Alt+F"
+# Game compatibility in the Store: the data file is optional (the build skips it without GitHub, and the Store then has
+# no Games group), but when it is there it must load; the licence texts are always there.
+if [ -e /usr/share/bugos/games-compat.json.gz ]; then
+    klopt 'PYTHONPATH=/usr/lib/bugos/python python3 -c "import sys, bugos_games_compat as g; d = g.load(); sys.exit(0 if d is not None and len(d.games) > 0 else 1)"' \
+        "Store: games-compat.json.gz loads ($(stat -c %s /usr/share/bugos/games-compat.json.gz 2>/dev/null) bytes)"
+else
+    ok "Store: games-compat.json.gz skipped at build time (no Games group in Store search)"
+fi
+for f in ODbL-1.0.txt DbCL-1.0.txt AWACY-MIT.txt; do
+    klopt '[ -s "/usr/share/licenses/bugos-games-compat/$f" ]' "Store: licence text $f for the game compatibility data"
+done
 
 # 5. De BugOS-stijl voor nieuwe gebruikers (style.sh)
 klopt 'grep -q "LookAndFeelPackage=org.bugos.desktop" /etc/xdg/kdeglobals' "stijl: look-and-feel org.bugos.desktop"
