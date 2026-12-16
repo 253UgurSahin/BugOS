@@ -457,6 +457,13 @@ def instellingen_apps() -> list[dict]:
     return uit
 
 
+def steam_installed() -> bool:
+    """Steam from Flathub (for you or for everyone) or the rpm; the same check as bugos_console.steam_kind()."""
+    roots = [HOME / ".local/share/flatpak", Path(os.environ.get("BUGOS_FLATPAK_SYSTEM", "/var/lib/flatpak"))]
+    return any((r / "app" / "com.valvesoftware.Steam" / "current").exists() for r in roots) \
+        or Path("/usr/bin/steam").exists()
+
+
 def settings_index_path() -> Path:
     """The index of every single setting (tools/build-settings-index.py): next to this script in the repository,
     /usr/share/bugos when installed."""
@@ -476,7 +483,11 @@ def instellingen_los() -> list[dict]:
         return []
     iconen = {pagina: icoon for pagina, _nl, _en, icoon, _zoek in INSTELLINGEN}
     uit = []
+    # Console mode is only there once Steam is installed (as in Settings): not its settings either.
+    verborgen = set() if steam_installed() else {"console-mode"}
     for e in entries:
+        if isinstance(e, dict) and e.get("page") in verborgen:
+            continue
         try:
             pagina, anker, titel = e["page"], e["anchor"], e["title"]
             nl, en = titel.get("nl") or titel["en"], titel["en"]

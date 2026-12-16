@@ -217,8 +217,9 @@ desktop until you switch back. It is opt-in, labelled beta, and never the defaul
 | Display clean-up | After gamescope: SIGTERM, SIGKILL after 10 s, then `/usr/share/bugos/console/drm-reset.py` puts HDR_OUTPUT_METADATA, Colorspace, CTM, GAMMA_LUT, DEGAMMA_LUT, AMD_CRTC_REGAMMA_TF, COLOR_PIPELINE and AMD_PLANE_* back to their defaults (gamescope #2536), logging each change. |
 | Updates | While Console mode is on (a logind block inhibitor with who="BugOS console mode"): `bugos-updatecheck` exits 75, `bugos-updates nu` says "Console mode is on. Update from the desktop.", and `bugos-game-mode-wait` holds rpm-ostreed-automatic and the app updates. |
 
-Not added on purpose: InputPlumber, steamos-manager, powerbuttond, Decky. Phase 3 (not built): non-Steam games in
-Console mode, a Controllers page, a controller-friendly shell overlay.
+Not added on purpose: InputPlumber, steamos-manager, powerbuttond, Decky. Phase 3 (not built, on hold until the owner
+asks for it; the non-gaming waves go first): non-Steam games in Console mode, a Controllers page, a controller-friendly
+shell overlay.
 
 ## Open, not built yet
 

@@ -509,7 +509,26 @@ page.ververs()
 settle()
 check(page.card.isHidden() and page.status_row.titel.text() == "Install Steam to use Console mode."
       and page.store_button.isVisibleTo(page), "no Steam: one line 'Install Steam to use Console mode.' with Store")
+# A window opened without Steam: Console mode is not in the sidebar, in search or on Gaming and coding, and its key
+# opens Gaming and coding (owner decision, 2026-12-16).
+plain = mod.Instellingen("start")
+settle()
+check("console-mode" not in plain.paginas and "console-mode" not in plain.nav.delen("apps")
+      and plain.nav.delen("apps") == ["mijnapps", "programmas", "spelen", "captures", "graphics-card"],
+      f"no Steam: no Console mode sub-page under Apps and gaming ({plain.nav.delen('apps')})")
+check(not [c for c in plain.search_candidates() if c.page == "console-mode"],
+      "no Steam: search finds neither the page nor its settings")
+plain.ga_naar("console-mode")
+settle()
+check(plain.huidige() == "spelen", f"no Steam: 'console-mode' opens Gaming and coding ({plain.huidige()})")
+check(not plain.paginas["spelen"].console_row.isVisibleTo(plain.paginas["spelen"]),
+      "no Steam: no Console mode row on Gaming and coding")
+plain.close()
+plain.deleteLater()
+settle()
 bi._VB.pop("console_steam")
+check("console-mode" in window.paginas and window.paginas["spelen"].console_row is not None,
+      "with Steam: the Console mode sub-page is there")
 bi._VB["console_login"] = "plasma"
 page.ververs()
 settle()
@@ -688,10 +707,11 @@ ini = configparser.ConfigParser(interpolation=None, strict=False)
 ini.optionxform = str
 ini.read(DESKTOP, encoding="utf-8")
 e = dict(ini["Desktop Entry"]) if ini.has_section("Desktop Entry") else {}
-check(e.get("Exec") == "bugos-settings --console-switch" and e.get("TryExec") == "/usr/libexec/bugos-console"
+check(e.get("Exec") == "bugos-settings --console-switch"
+      and e.get("TryExec") == "/var/lib/flatpak/exports/bin/com.valvesoftware.Steam"
       and e.get("Categories") == "Game;" and e.get("Name") == "Console mode" and e.get("Name[nl]")
       and e.get("Icon") == "input-gaming",
-      "Start menu: 'Console mode' (Categories=Game) runs bugos-settings --console-switch, only with the backend")
+      "Start menu: 'Console mode' (Categories=Game) runs bugos-settings --console-switch, only with Steam")
 
 bi.VOORBEELD = False
 CALLS.unlink(missing_ok=True)

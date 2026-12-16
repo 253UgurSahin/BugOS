@@ -1054,6 +1054,8 @@ class SpelenPagina(Schakelaars, Blad):
                                          "Steam full screen, for controllers and TVs"), klikbaar=True)
                 self.console_row.geklikt.connect(lambda: self.venster.ga_naar("console-mode"))
                 g.voeg(self.console_row)
+                from bugos_settings_console import ConsoleModePage
+                self.console_row.setVisible(ConsoleModePage.shown())   # only with Steam installed
         self.build_hdr_games()
         self.build_scope()
         self.build_anticheat()

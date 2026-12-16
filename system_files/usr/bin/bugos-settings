@@ -473,6 +473,12 @@ GROEPEN: list[Indeling] = [
              [UpdatesPagina, UpdateDetailsPage, OpstartenPagina, OverPagina, TroubleshootPage, AdvancedPage]),
 ]
 GROEP_VAN = {k.sleutel: g for g in GROEPEN for k in g.paginas}
+
+
+def page_shown(klasse: type[Blad]) -> bool:
+    """Is this page there on this computer? A page can hide itself (Console mode without Steam)."""
+    shown = getattr(klasse, "shown", None)
+    return shown() if callable(shown) else True
 # A section key (e.g. 'apparaten') opens the first page of that section.
 GROEP_SLEUTELS = {g.sleutel: g.paginas[0].sleutel for g in GROEPEN}
 
@@ -499,7 +505,7 @@ class Instellingen(Venster):
         QShortcut(QKeySequence("Alt+Left"), self, activated=self.terug)
         for g in GROEPEN:
             # Uitgesteld: een pagina wordt pas gebouwd als je hem opent (zie Blad). Zo is het venster er meteen.
-            bladen = [klasse(self, uitgesteld=True) for klasse in g.paginas]
+            bladen = [klasse(self, uitgesteld=True) for klasse in g.paginas if page_shown(klasse)]
             if len(bladen) == 1:
                 self.voeg_pagina(bladen[0].sleutel, g.icoon, g.naam(), bladen[0])
                 continue
@@ -580,6 +586,9 @@ class Instellingen(Venster):
         section (e.g. 'apparaten') works too."""
         sleutel = OUDE_NAMEN.get(sleutel, sleutel)
         if sleutel not in self.paginas:
+            # A hidden page opens the page it names instead (Console mode without Steam: Gaming and coding).
+            sleutel = next((getattr(k, "instead", sleutel) for k in PAGINAS if k.sleutel == sleutel), sleutel)
+        if sleutel not in self.paginas:
             sleutel = GROEP_SLEUTELS.get(sleutel, sleutel)
         super().ga_naar(sleutel)
 
@@ -646,6 +655,8 @@ class Instellingen(Venster):
         if self._candidates is None:
             pages = []
             for klasse in PAGINAS[1:]:
+                if klasse.sleutel not in self.paginas:
+                    continue   # a hidden page (Console mode without Steam): not in search either
                 g = GROEP_VAN.get(klasse.sleutel)
                 group = f"{g.nl} {g.en}" if g is not None and len(g.paginas) > 1 else ""
                 pages.append(search.PageInfo(

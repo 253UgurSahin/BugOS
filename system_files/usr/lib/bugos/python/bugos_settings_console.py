@@ -94,6 +94,15 @@ class ConsoleModePage(Blad):
     # one-shot sign-in could not be written), the backend says so in a notification and the page comes back: as soon
     # as 'status --json' says no switch is under way any more, and at the latest after the backend's own time.
     SWITCH_POLL_MS = 3000
+
+    # Only where Steam is installed (owner decision, 2026-12-16): without Steam the page is not in the sidebar, in
+    # search or on Gaming and coding, and 'bugos-settings console-mode' opens Gaming and coding instead.
+    instead = "spelen"
+
+    @staticmethod
+    def shown() -> bool:
+        return bool(bc.steam_kind())
+
     SWITCH_SETTLE_S = 8.0          # the switch unit needs a moment before it marks the switch
     SWITCH_GIVE_UP_S = bc.SWITCH_TIME + 15.0
 

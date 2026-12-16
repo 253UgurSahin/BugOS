@@ -133,6 +133,17 @@ klopt(all(isinstance(a.get("naam"), str) and a["naam"] for a in data["apps"]),
       "start menu: every entry has a name (All apps sorts and groups by it)")
 klopt(not _mist and any(a["pad"] == "instelling:over" for a in data["apps"]),
       f"U069: startmenu vindt instellingen ook in het Engels, en 'Over deze computer' (niet: {_mist})")
+# Console mode only once Steam is installed (as in Settings): without Steam none of its settings are found.
+_no_steam = {"BUGOS_FLATPAK_SYSTEM": str(TMP / "no-system-flatpak")}
+_console = [a["pad"] for a in json.loads(draai(env_extra=_no_steam))["apps"]
+            if a["pad"].startswith("instelling:console-mode#")]
+_steam_dir = TMP / "thuis" / ".local/share/flatpak/app/com.valvesoftware.Steam/current"
+_steam_dir.mkdir(parents=True)
+_console_steam = [a["pad"] for a in json.loads(draai(env_extra=_no_steam))["apps"]
+                  if a["pad"].startswith("instelling:console-mode#")]
+shutil.rmtree(TMP / "thuis" / ".local/share/flatpak")
+klopt(not _console and _console_steam,
+      f"settings search: Console mode's settings only with Steam installed ({len(_console)}, {len(_console_steam)})")
 _tr = next((a for a in data["apps"] if a["naam"] == "Sistem İzleyicisi"), None)
 klopt(_tr is not None and "izleyici" in _tr["zoek"],
       f"U268: de zoektekst van 'Sistem İzleyicisi' bevat 'izleyici' (Turkse İ), zodat het startmenu hem vindt ({_tr and _tr['zoek']!r})")

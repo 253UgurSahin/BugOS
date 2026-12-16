@@ -7,8 +7,9 @@ Comment[nl]=Steam op het hele scherm, voor controllers en tv's
 # The same confirm dialog as Settings > Apps and gaming > Console mode (bugos_settings_console.switch_entry), then
 # /usr/libexec/bugos-console switch console. Without Steam or with another login screen it says so in one line.
 Exec=bugos-settings --console-switch
-# Only in the Start menu when the Console mode backend is in the image (bugos-start-data and KDE honour TryExec).
-TryExec=/usr/libexec/bugos-console
+# Only in the Start menu once Steam from Flathub is installed, like Steam Big Picture (bugos-start-data and KDE
+# honour TryExec). Without Steam, Console mode is hidden everywhere (owner decision, 2026-12-16).
+TryExec=/var/lib/flatpak/exports/bin/com.valvesoftware.Steam
 Icon=input-gaming
 Categories=Game;
 Keywords=console;console mode;gamescope;steam;gamepadui;big picture;controller;gamepad;tv;couch;game;gaming;

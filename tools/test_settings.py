@@ -736,8 +736,8 @@ try:
     _duur01 = _tijd.perf_counter() - _begin01
     _ongebouwd = [k for k, p in _v01.paginas.items() if isinstance(p, mod.Blad) and not p.gebouwd]
     klopt(not _gui01, f"P01: bij het openen draait er geen programma terwijl je wacht ({_gui01}, {_duur01:.2f} s)")
-    klopt(_v01.paginas["start"].gebouwd and len(_ongebouwd) == len(mod.PAGINAS) - 1,
-          f"P01: alleen Start is gebouwd; de rest pas als je hem opent ({len(_ongebouwd)} van {len(mod.PAGINAS)} nog niet)")
+    klopt(_v01.paginas["start"].gebouwd and len(_ongebouwd) == len(_v01.paginas) - 1,
+          f"P01: alleen Start is gebouwd; de rest pas als je hem opent ({len(_ongebouwd)} van {len(_v01.paginas)} nog niet)")
     _v01.ga_naar("taakbalk")
     _ui01 = _v01.paginas["taakbalk"]
     _schakels01 = list(_ui01.schakels.values())
