@@ -309,6 +309,8 @@ for actie in listeners remove-rule restore-defaults; do
 done
 klopt 'command -v firewall-cmd >/dev/null && command -v ss >/dev/null && command -v nmcli >/dev/null' \
     "Firewall: firewall-cmd, ss and nmcli are installed"
+klopt '[ -f /usr/lib/firewalld/zones/FedoraWorkstation.xml ] && ! grep -q "<service name=\"ssh\"/>" /usr/lib/firewalld/zones/FedoraWorkstation.xml' \
+    "Firewall: the shipped FedoraWorkstation zone does not allow SSH (build.sh)"
 # pkexec resolves the program's path (realpath) before it looks for a polkit action: an exec.path that is a symlink
 # (/usr/bin/cancel -> cancel.cups, /usr/bin/cupsenable -> cupsaccept) never matches, and pkexec falls back to the
 # generic "run as the super user" prompt.

@@ -525,6 +525,15 @@ systemctl --global enable bugos-update-doosjes.timer
 # programs, or almost none left) a warning in the journal, which can still be read after a restart.
 systemctl --global enable bugos-memory-log.timer
 
+# Firewall: Fedora Workstation's default zone allows SSH, but BugOS ships no running SSH server. Close it in the
+# shipped zone itself, so Settings > Firewall shows the closed port as the default and Restore defaults keeps it
+# closed. A zone the user changed in /etc/firewalld/zones keeps its own rules. tools/test_image.sh checks this.
+sed -i '/<service name="ssh"\/>/d' /usr/lib/firewalld/zones/FedoraWorkstation.xml
+if grep -q '<service name="ssh"/>' /usr/lib/firewalld/zones/FedoraWorkstation.xml; then
+    echo "FedoraWorkstation zone still allows ssh" >&2
+    exit 1
+fi
+
 # 7. Standaard: updates automatisch (de gebruiker kan dit omzetten).
 mkdir -p /etc/bugos
 echo "UPDATES=auto" >/etc/bugos/updates.conf

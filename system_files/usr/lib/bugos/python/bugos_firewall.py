@@ -512,11 +512,11 @@ def restore_defaults() -> str:
 # ------------------------------------------------------------------------------------------------ sample ---
 # BUGOS_INSTELLINGEN_VOORBEELD=1 (screenshots, tests): Fedora Workstation on the Wi-Fi network "Home", its default
 # rules plus KDE Connect added, and a few apps listening (Steam, KDE Connect, printing on this computer only, network
-# discovery, NetworkManager's DHCP client on a port the zone blocks). sshd is not running: SSH is allowed, not in use.
+# discovery, NetworkManager's DHCP client on a port the zone blocks). As in the image, the zone has no SSH (build.sh).
 
 # firewalld's own files, for sample mode on a computer without firewalld (CI, a developer's machine).
 SAMPLE_ZONES = {"FedoraWorkstation": {"short": "Fedora Workstation", "target": "default",
-                                      "services": ["dhcpv6-client", "ssh", "samba-client"],
+                                      "services": ["dhcpv6-client", "samba-client"],
                                       "ports": ["1025-65535/udp", "1025-65535/tcp"]}}
 SAMPLE_SERVICES = {"ssh": ("SSH", ["22/tcp"], []), "dhcpv6-client": ("DHCPv6 Client", ["546/udp"], []),
                    "samba-client": ("Samba Client", ["138/udp"], ["netbios-ns"]),
@@ -556,7 +556,7 @@ def _sample_status() -> Status:
     lst = [Listener(**x) for x in s["listeners"]]
     if not _c._VB.setdefault("firewall", True):
         return Status("stopped", listeners=lst)
-    info = {"target": ["default"], "services": ["dhcpv6-client", "ssh", "samba-client"],
+    info = {"target": ["default"], "services": ["dhcpv6-client", "samba-client"],
             "ports": ["1025-65535/udp", "1025-65535/tcp"]}
     for kind, value in s["added"]:
         info["services" if kind == "service" else "ports"].append(value)

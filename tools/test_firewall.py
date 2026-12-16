@@ -651,7 +651,7 @@ for _ in range(5):
 p = w.paginas["firewall"]
 print("NET", [(r.titel.text(), r.uitleg.text()) for r in p.networks_card.findChildren(m.Rij)])
 print("RULES", sorted((k[2], r.rechts.text()) for k, r in p.rule_rows.items()))
-print("SSH", p.rule_rows[("FedoraWorkstation", "service", "ssh")].uitleg.text())
+print("SSHROW", ("FedoraWorkstation", "service", "ssh") in p.rule_rows)
 print("APPS", sorted((n, r.property("reach")) for n, r in p.app_rows.items()))
 '''
 env = {**os.environ, "BUGOS_INSTELLINGEN_VOORBEELD": "1", "PATH": "/usr/bin:/bin", "LC_ALL": "en_US.UTF-8"}
@@ -660,10 +660,11 @@ r = subprocess.run([sys.executable, "-c", SAMPLE_SCRIPT, str(ROOT)], capture_out
                    timeout=120)
 out = {line.split(" ", 1)[0]: line.split(" ", 1)[1] for line in r.stdout.splitlines() if " " in line}
 check("('Home', 'Wi-Fi')" in out.get("NET", ""), f"sample: the Wi-Fi connection Home ({out.get('NET')})")
-check("('kdeconnect', 'Remove')" in out.get("RULES", "") and "('ssh', 'Default')" in out.get("RULES", "")
+check("('kdeconnect', 'Remove')" in out.get("RULES", "") and "('samba-client', 'Default')" in out.get("RULES", "")
       and "('1025-65535/tcp', 'Default')" in out.get("RULES", ""),
       f"sample: Fedora Workstation's default rules and KDE Connect added ({out.get('RULES')})")
-check(out.get("SSH") == "TCP 22 · Not in use", f"sample: SSH allowed but sshd not running ({out.get('SSH')})")
+check(out.get("SSHROW") == "False" and "ssh" not in out.get("RULES", ""),
+      f"sample: SSH is closed, as in the image's zone ({out.get('SSHROW')})")
 _expected = ("('Steam', 'allowed')", "('KDE Connect', 'allowed')", "('Print service', 'local')",
              "('NetworkManager', 'blocked')")
 check(all(x in out.get("APPS", "") for x in _expected),
