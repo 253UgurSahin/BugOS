@@ -1,0 +1,142 @@
+#! /bin/bash
+# BugOS Console mode: the Steam client session for gamescope-session-plus (sourced by
+# /usr/share/gamescope-session-plus/gamescope-session-plus with 'set -a', so every assignment here is exported).
+#
+# Based on ChimeraOS gamescope-session-steam (MIT, /usr/share/gamescope-session-plus/LICENSE.gamescope-session-steam),
+# commit 1a3fdb7fa15a4bba7204bef69702b7a10a297828, usr/share/gamescope-session-plus/sessions.d/steam. Upstream variable
+# names are kept, so Bazzite and ChimeraOS documentation applies. BugOS changes:
+#  - CLIENTCMD is /usr/libexec/bugos-console client: it starts the Steam Flatpak (com.valvesoftware.Steam) or the rpm
+#    steam with -gamepadui -steamos3 -steampal -steamdeck, and gives the Flatpak the one thing it cannot do itself
+#    (switching to the desktop, through a request file; see bugos-console).
+#  - STEAM_GAMESCOPE_HDR_SUPPORTED only when the HDR switch in Settings is on (ENABLE_GAMESCOPE_HDR=1 in
+#    ~/.config/environment.d/10-gamescope-session.conf). HDR in Console mode is beta (gamescope #1967, #2536).
+#  - The files Steam writes to while it runs (reboot and shutdown sentinels, the MangoHud config, the VRS config and
+#    the frame limiter) live in $XDG_RUNTIME_DIR/bugos-console/shared: the Flatpak sandbox has its own /tmp and cannot
+#    see the ones the main script made there. The main script sources ~/.config/environment.d after this file, and
+#    BugOS's performance overlay puts MANGOHUD=1 and its own MANGOHUD_CONFIGFILE there (80-bugos-mangohud.conf), so
+#    post_gamescope_start sets these paths again and drops MANGOHUD: mangoapp draws Steam's overlay, once.
+#  - short_session_recover goes back to the desktop through bugos-console (with a notification there) instead of
+#    steamos-session-select.
+#  - No first-boot Steam bootstrap (BugOS ships no Valve files) and no steam-tweaks.
+
+function short_session_recover {
+	/usr/libexec/bugos-console fallback short-sessions
+}
+
+# The files Steam writes to, in the folder shared with the Steam Flatpak (made new by 'bugos-console session').
+function bugos_console_files {
+	export MANGOHUD_CONFIGFILE="$BUGOS_CONSOLE_RUN/mangohud.conf"
+	export RADV_FORCE_VRS_CONFIG_FILE="$BUGOS_CONSOLE_RUN/radv_vrs.conf"
+	export GAMESCOPE_LIMITER_FILE="$BUGOS_CONSOLE_RUN/gamescope-limiter"
+	export STEAMOS_STEAM_REBOOT_SENTINEL="$BUGOS_CONSOLE_RUN/reboot-sentinel"
+	export REBOOT_SENTINEL=$STEAMOS_STEAM_REBOOT_SENTINEL # for common gamescope-session-plus
+	export STEAMOS_STEAM_SHUTDOWN_SENTINEL="$BUGOS_CONSOLE_RUN/shutdown-sentinel"
+	export SHUTDOWN_SENTINEL=$STEAMOS_STEAM_SHUTDOWN_SENTINEL # for common gamescope-session-plus
+}
+
+function post_gamescope_start {
+	# Runs after the environment.d files, before mangoapp and Steam start.
+	bugos_console_files
+	# The MangoHud Vulkan layer in every game on top of mangoapp would draw the overlay twice.
+	unset MANGOHUD
+	# The HDR choice is only known here (it is in environment.d).
+	if [ "${ENABLE_GAMESCOPE_HDR:-0}" = 1 ]; then
+		export STEAM_GAMESCOPE_HDR_SUPPORTED=1
+	fi
+}
+
+# Show VRR controls in Steam
+export STEAM_GAMESCOPE_VRR_SUPPORTED=1
+
+# Enable Mangoapp
+export STEAM_MANGOAPP_PRESETS_SUPPORTED=1
+export STEAM_USE_MANGOAPP=1
+
+export STEAM_USE_DYNAMIC_VRS=1
+
+# Set up first time bootstrap status
+export STEAM_BOOTSTRAP_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/gamescope/bootstrap.cfg"
+mkdir -p "$(dirname "$STEAM_BOOTSTRAP_CONFIG")"
+touch "$STEAM_BOOTSTRAP_CONFIG"
+
+# Support for gamescope tearing with GAMESCOPE_ALLOW_TEARING atom
+export STEAM_GAMESCOPE_HAS_TEARING_SUPPORT=1
+
+# Enable tearing controls in steam
+export STEAM_GAMESCOPE_TEARING_SUPPORTED=1
+
+# Shared with the Steam Flatpak (flatpak run --filesystem=xdg-run/bugos-console/shared, see bugos-console client).
+# Only this subfolder: the host's own state one level up stays out of the sandbox's reach.
+BUGOS_CONSOLE_RUN="${XDG_RUNTIME_DIR:?}/bugos-console/shared"
+mkdir -p -m 0700 "$BUGOS_CONSOLE_RUN"
+
+# The main script made these three in /tmp; Steam writes to them, so they move to the shared folder (same contents).
+for _old in "${MANGOHUD_CONFIGFILE:-}" "${RADV_FORCE_VRS_CONFIG_FILE:-}" "${GAMESCOPE_LIMITER_FILE:-}"; do
+	case "$_old" in /tmp/*) rm -f "$_old" ;; esac
+done
+unset _old
+# Workaround for steam getting killed immediatly during reboot and shutdown (the sentinels)
+bugos_console_files
+rm -f "$REBOOT_SENTINEL" "$SHUTDOWN_SENTINEL" "$MANGOHUD_CONFIGFILE" "$RADV_FORCE_VRS_CONFIG_FILE" "$GAMESCOPE_LIMITER_FILE"
+echo "no_display" >"$MANGOHUD_CONFIGFILE"
+echo "1x1" >"$RADV_FORCE_VRS_CONFIG_FILE"
+: >"$GAMESCOPE_LIMITER_FILE"
+
+# Enable volume key management via steam for this session
+export STEAM_ENABLE_VOLUME_HANDLER=1
+
+# Have SteamRT's xdg-open send http:// and https:// URLs to Steam
+export SRT_URLOPEN_PREFER_STEAM=1
+
+# Disable automatic audio device switching in steam, now handled by wireplumber
+export STEAM_DISABLE_AUDIO_DEVICE_SWITCHING=1
+
+# Enable support for xwayland isolation per-game in Steam
+export STEAM_MULTIPLE_XWAYLANDS=1
+
+# We have the Mesa integration for the fifo-based dynamic fps-limiter
+export STEAM_GAMESCOPE_DYNAMIC_FPSLIMITER=1
+
+# We have NIS support
+export STEAM_GAMESCOPE_NIS_SUPPORTED=1
+
+# Let steam know it can unmount drives without superuser privileges
+export STEAM_ALLOW_DRIVE_UNMOUNT=1
+
+# We no longer need to set GAMESCOPE_EXTERNAL_OVERLAY from steam, mangoapp now does it itself
+export STEAM_DISABLE_MANGOAPP_ATOM_WORKAROUND=1
+
+# Enable horizontal mangoapp bar
+export STEAM_MANGOAPP_HORIZONTAL_SUPPORTED=1
+
+# Scaling support
+export STEAM_GAMESCOPE_FANCY_SCALING_SUPPORT=1
+
+# Color management support
+export STEAM_GAMESCOPE_COLOR_MANAGED=1
+export STEAM_GAMESCOPE_VIRTUAL_WHITE=1
+
+# Set input method modules for Qt/GTK that will show the Steam keyboard
+export QT_IM_MODULE=steam
+export GTK_IM_MODULE=Steam
+
+# Steam's own cursor: in the Flatpak's home (~/.var/app/com.valvesoftware.Steam) or in the rpm steam's.
+for _cursor in "$HOME/.var/app/com.valvesoftware.Steam/.local/share/Steam/tenfoot/resource/images/cursors/arrow.png" \
+	"$HOME/.local/share/Steam/tenfoot/resource/images/cursors/arrow.png"; do
+	if [ -f "$_cursor" ]; then
+		export CURSOR_FILE="$_cursor"
+		break
+	fi
+done
+unset _cursor
+
+export CLIENTCMD="/usr/libexec/bugos-console client"
+
+# Workaround for Steam login issue while Steam client change propagates out of Beta (rpm steam only; the Flatpak's
+# ~/.steam is inside its sandbox home)
+touch "${HOME}"/.steam/root/config/SteamAppData.vdf 2>/dev/null || true
+
+# If we have steam_notif_daemon binary start it
+if command -v steam_notif_daemon > /dev/null; then
+    steam_notif_daemon &
+fi

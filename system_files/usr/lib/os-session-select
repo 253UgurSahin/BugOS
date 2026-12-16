@@ -1,0 +1,37 @@
+#!/usr/bin/bash
+# os-session-select - BugOS's answer to Steam's session switch. /usr/bin/steamos-session-select (vendored from
+# ChimeraOS gamescope-session-steam) runs this file when it exists, with the word Steam gave it:
+#   plasma, plasma-wayland, plasma-x11, desktop          Power > Switch to Desktop: back to the BugOS desktop
+#   plasma-wayland-persistent, plasma-x11-persistent      the same; BugOS never changes the default session from Steam
+#   gamescope, console                                    to Console mode (from the desktop)
+# The words are the ones the Steam client sends (steamui.so: 'steamos-session-select %s'; the same list as Bazzite's
+# os-session-select). With the Steam Flatpak this runs on the host through the bridge (bugos-console bridge).
+#
+# The switch itself runs in a user unit (bugos-console-switch@.service -> bugos-console do-switch), outside the
+# session that is about to end. Every step goes to the journal: journalctl -t bugos-console.
+set -u
+
+CONSOLE="${BUGOS_CONSOLE_TOOL:-/usr/libexec/bugos-console}"
+
+log() {
+    logger -t bugos-console -- "$*" 2>/dev/null || true
+    if [ -n "${BUGOS_CONSOLE_LOG:-}" ]; then echo "$*" >>"$BUGOS_CONSOLE_LOG"; fi
+    return 0
+}
+
+case "${1:-desktop}" in
+plasma | plasma-wayland | plasma-x11 | plasma-wayland-persistent | plasma-x11-persistent | desktop) target=desktop ;;
+gamescope | console) target=console ;;
+*)
+    log "os-session-select: unknown session '${1:-}'"
+    echo "os-session-select: unknown session '${1:-}'" >&2
+    exit 1
+    ;;
+esac
+
+log "os-session-select: '${1:-desktop}' -> $target"
+if systemctl --user start --no-block "bugos-console-switch@$target.service" 2>/dev/null; then
+    exit 0
+fi
+log "os-session-select: the user manager did not answer; switching from here"
+exec "$CONSOLE" do-switch "$target"

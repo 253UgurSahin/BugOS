@@ -68,6 +68,12 @@ uit)
     [ "$(id -u)" -eq 0 ] || { echo "Alleen als beheerder (via pkexec)." >&2; exit 1; }
     # Ook een oud bestand van SDDM weg (van vóór Plasma Login), zodat het nergens meer aan staat.
     rm -f "$BESTAND" /etc/sddm.conf.d/50-bugos-login.conf
+    # "Start in Console mode" (bugos-console-root autostart) also signs this user in without a password: off as well,
+    # so Sign-in options and account removal leave no automatic sign-in behind.
+    CONSOLE_AUTOSTART=/etc/sddm.conf.d/60-bugos-console.conf
+    if [ -f "$CONSOLE_AUTOSTART" ] && grep -qx "User=$GEBRUIKER" "$CONSOLE_AUTOSTART"; then
+        rm -f "$CONSOLE_AUTOSTART"
+    fi
     echo uit
     ;;
 *)

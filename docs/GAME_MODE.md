@@ -171,6 +171,55 @@ when Steam is installed for the whole computer, the way BugOS installs it. `bugo
 KDE's menus do. Its app cache (`~/.cache/bugos/startmenu-apps.json`) keeps each file's `TryExec` and checks that
 program again on every run: installing Steam does not change the `.desktop` file, so the entry appears at once.
 
+## Console mode (beta)
+
+Console mode is a separate session: Steam's controller UI (`-gamepadui -steamos3 -steampal -steamdeck`) full screen in
+gamescope, like Game Mode on SteamOS and Bazzite. Game mode (above) stays the desktop toggle; Console mode replaces the
+desktop until you switch back. It is opt-in, labelled beta, and never the default session.
+
+**Where it is**
+
+- Settings > Apps and gaming > **Console mode** (`bugos_settings_console.py`, key `console-mode`; Gaming and coding has
+  one row that opens it). A sub-page, like Windows 11's Gaming > Game Bar or Captures:
+  - **Console mode** (Beta chip) with **Switch now**. The confirm dialog: "Switch to Console mode?" / "Open apps will
+    close. Other displays turn off." / Switch and Cancel; Enter is Cancel.
+  - **Display**: the output gamescope drives (`kscreen-doctor -j`, the primary one by default) with its mode.
+  - **HDR** (Beta chip): off by default, only shown for a display that can do HDR (RDNA 4 colour bugs, gamescope
+    #1967 and #2536).
+  - **Start in Console mode**: off by default. An account that still signs in with a password is asked first ("This PC
+    will sign in to Console mode without a password."); polkit asks for an administrator.
+  - **Details**: one display only; no BugOS taskbar, notifications or desktop apps; only games in your Steam library;
+    return with Steam > Power > Switch to Desktop.
+  - One line instead of the rows when Console mode cannot run here: no Steam ("Install Steam to use Console mode.", with
+    Store), the Plasma Login fallback ("Not available with this login screen."), no backend in the image, or the
+    backend's own reason (`status --json`: `no-steam`, `login-screen`, `no-gamescope`). Nvidia adds "May stutter on
+    Nvidia" and stays visible.
+  - A switch that was queued but does not happen (an app stopped the sign-out, the one-shot could not be written):
+    the backend shows a notification, and the page is usable again as soon as `status --json` says `switching: false`
+    (at the latest after the backend's own 120 s). Cancel in a password prompt is not an error (pkexec 126/127).
+- Start menu: **Console mode** (`bugos-console-mode.desktop`, Categories=Game) runs `bugos-settings --console-switch`:
+  the same dialog without the Settings window. No quick menu tile.
+- Sign-in screen: **BugOS Console mode** (`/usr/share/wayland-sessions/zz-bugos-console.desktop`). `zz-` sorts it last,
+  so SDDM never picks it for a new user (`tools/test_sddm_thema.py`).
+
+**How it works**
+
+| Part | What it does |
+|---|---|
+| `/usr/libexec/bugos-console` | `status --json`, `switch console\|desktop` (exit 0 queued, 2 usage, 3 not available with one line on stdout), `autostart on\|off\|status`; and the internal `session`, `client`, `bridge`, `fallback`, `cleanup`, `active`. Journal tag `bugos-console`. |
+| `/usr/libexec/bugos-console-root`, polkit `org.bugos.console.policy` | Writes `/etc/sddm.conf.d/zz-bugos-session.conf` (one-shot: `Relogin=true`, cleared by rewriting `Relogin=false`, because SDDM keeps a removed key's value) and `60-bugos-console.conf` (Start in Console mode). `session` needs no password for the active local session, `autostart` needs an administrator. mtimes are never in the future, or SDDM stops reloading its config (Bazzite #6199). The way back goes to the desktop session that was left (`DESKTOP_SESSION`, kept in `~/.local/state/bugos-console/desktop-session`; BugOS classic too), when it is an installed session other than Console mode, else `plasma.desktop`. `sddm.service.d/60-bugos-console.conf` runs `bugos-console-root boot` before SDDM starts: a one-shot left from a power cut or a restart during a switch is cleared, so it never signs in without a password. `bugos-login uit` (Sign-in options, account removal) also removes a user's `60-bugos-console.conf`; Sign-in options counts it as signing in automatically. |
+| `bugos-console-switch@.service` | Runs the switch outside the session that ends: KDE's sign-out on the desktop (120 s, then the one-shot is removed and "Couldn't switch to Console mode" is shown), Steam's `-shutdown` then SIGTERM to gamescope in Console mode. |
+| `/usr/share/gamescope-session-plus/`, `/usr/bin/gamescope-session-plus`, `/usr/bin/steamos-session-select` | ChimeraOS gamescope-session and gamescope-session-steam, vendored at pinned commits (MIT, NOTICE.md, sha256 in `UPSTREAM`). `sessions.d/bugos-steam` is BugOS's client config: `bugos-console client` as the client, the files Steam writes to in `$XDG_RUNTIME_DIR/bugos-console/shared`, HDR only with `ENABLE_GAMESCOPE_HDR=1`. The main script sources `~/.config/environment.d` after it, so `post_gamescope_start` sets those paths again and unsets `MANGOHUD` (the desktop performance overlay's `80-bugos-mangohud.conf` would otherwise take over Steam's overlay and draw it twice). |
+| `~/.config/environment.d/10-gamescope-session.conf` | Written by Settings on every change, before every switch and before Start in Console mode: `OUTPUT_CONNECTOR`, `SCREEN_WIDTH`, `SCREEN_HEIGHT`, `CUSTOM_REFRESH_RATES`, `ADAPTIVE_SYNC` (`1` with VRR, else empty: upstream tests `-n`, and systemd's environment.d generator never unsets a key that is left out), `ENABLE_GAMESCOPE_HDR`, `XKB_DEFAULT_LAYOUT`/`VARIANT` (kxkbrc, else localectl; the variant empty when there is none). When `kscreen-doctor` fails or times out, the saved display stays. Upstream's names, Bazzite's file name. Sourced as shell, so every value is checked first. |
+| `/usr/lib/os-session-select` | Steam's Switch to Desktop words: `plasma`, `plasma-wayland`, `plasma-x11`, `plasma-*-persistent` and `desktop` go to the desktop, `gamescope` and `console` to Console mode; anything else is logged and ignored. |
+| Flatpak bridge | Flathub Steam cannot start host programs (BugOS never grants `org.freedesktop.Flatpak`). `bugos-console client` shares only `$XDG_RUNTIME_DIR/bugos-console/shared` and puts its `bin` folder first on Steam's PATH; the `steamos-session-select` and `dbus-send` shims there write one word (`desktop`, `suspend`, `reboot`, `poweroff`) to `shared/request`, and `bugos-console-bridge.path` acts on it on the host. Every other `dbus-send` goes to the real program. The host's own state (`session-active`, `switching`) stays one level up, out of the sandbox's reach, and is written by rename; the shared folder is made new for every session and removed after it, and the request is read only when it is a plain file (never through a symlink or a pipe). |
+| Fallback | No Steam or no gamescope, or two sessions in a row that end within 20 s: the next sign-in goes to the desktop and `bugos-console-desktop.service` shows "Console mode couldn't start" / "Console mode closed right after it started." with Details (the last journal lines name the cause). `bugos-console-login.service` clears a leftover one-shot at every desktop sign-in, so it cannot loop. Ctrl+Alt+F3 still gives a text console. |
+| Display clean-up | After gamescope: SIGTERM, SIGKILL after 10 s, then `/usr/share/bugos/console/drm-reset.py` puts HDR_OUTPUT_METADATA, Colorspace, CTM, GAMMA_LUT, DEGAMMA_LUT, AMD_CRTC_REGAMMA_TF, COLOR_PIPELINE and AMD_PLANE_* back to their defaults (gamescope #2536), logging each change. |
+| Updates | While Console mode is on (a logind block inhibitor with who="BugOS console mode"): `bugos-updatecheck` exits 75, `bugos-updates nu` says "Console mode is on. Update from the desktop.", and `bugos-game-mode-wait` holds rpm-ostreed-automatic and the app updates. |
+
+Not added on purpose: InputPlumber, steamos-manager, powerbuttond, Decky. Phase 3 (not built): non-Steam games in
+Console mode, a Controllers page, a controller-friendly shell overlay.
+
 ## Open, not built yet
 
 What the gaming proposal asks for in phases 0 and 1 that is not done, so nobody thinks it is:
@@ -197,6 +246,8 @@ What the gaming proposal asks for in phases 0 and 1 that is not done, so nobody 
 - `python3 tools/test_gaming.py`: bugos-scope, the helper on a private D-Bus with a fake KWin, screen saver and power
   management, and the start menu entry.
 - `shell/test/meldingen_test.cpp` (through `tools/test_shell_dbus.sh`): calls during Do not disturb.
+- `bash tools/test_console_mode.sh`: Console mode's backend with fake programs: the one-shot and autostart files, os-session-select's words, the Flatpak shims and bridge, the fallback after two short sessions, the display reset, the update pause, the units (`systemd-analyze verify`) and shellcheck.
+- `python3 tools/test_console_settings.py`: the Console mode page and Start menu entry, the environment file against upstream's option logic, and the contract with the real backend (reason words, exit 3).
 
 ## Performance overlay
 
