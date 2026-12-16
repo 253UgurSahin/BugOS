@@ -50,7 +50,7 @@ APPS = [
     ("archives", "bugos-uitpakken", [], "app"), ("terminal", "bugos-terminal", [], "app"),
     ("calculator", "bugos-rekenmachine", [], "app"), ("characters", "bugos-tekens", [], "app"),
     ("backup", "bugos-backup", [], "app"), ("cloud-backup", "bugos-cloud-backup", [], "app"),
-    ("disks", "bugos-disks", [], "app"), ("help", "bugos-help", [], "app"), ("welcome", "bugos-welcome", [], "welkom"),
+    ("disks", "bugos-disks", [], "app"), ("welcome", "bugos-welcome", [], "welkom"),
     ("switch", "bugos-switch", [], "app"), ("quarantine", "bugos-quarantaine", [], "app"),
     ("windows", "bugos-windows", [], "app"), ("android", "bugos-android", [], "app"),
     ("print", "bugos-print", ["--preview"], "dialog"), ("app-stopped", "bugos-app-stopped", ["--preview"], "dialog"),
@@ -63,7 +63,7 @@ APPS = [
 # (text editor, PDF reader, terminal), Files (it shows the place), the calculator (its mode), the single-page tools
 # whose page title is the name (Windows programs, Android apps, Quarantine), the character map and the wizard do not.
 MET_NAAM = {"settings", "store", "task-manager", "photos", "music", "videos", "archives", "backup", "cloud-backup",
-            "disks", "help", "switch"}
+            "disks", "switch"}   # (Troubleshoot, once bugos-help, is a page of Settings)
 
 # Colours outside the palette that are there on purpose, per file. Anything else is an error.
 BEWUST = {

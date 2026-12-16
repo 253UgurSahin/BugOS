@@ -8,7 +8,9 @@ Instellingen niet, of een andere foutmelding). Hier staat dus:
   - welke apps er zijn (flatpak_lijst) en welke daarvan in 'Mijn apps' horen (mijn_apps_ids);
   - hoe je er een verwijdert (verwijder_opdracht) en wat je daarna zegt (verwijder_melding);
   - de vraag 'Verwijderen?' met het vinkje voor de bestanden van de app (vraag_verwijderen);
-  - het pictogram van een app (app_icoon), ook zonder internet.
+  - het pictogram van een app (app_icoon), ook zonder internet;
+  - an app's Advanced options (Settings > Apps > My apps > ... > Advanced options, as in Windows 11): Terminate
+    (terminate), Repair (repair_args, run by the Store's queue: bugos-store --reinstall <id>) and Reset (reset).
 
 De afspraak (wens van de eigenaar, 2026-11-16): ALLES wat in 'Mijn apps' staat, kun je ook verwijderen. Daarom
 staan daar alleen Flatpak-apps: die zijn los van BugOS zelf en kun je weghalen en later weer installeren. Wat in
@@ -23,9 +25,10 @@ import json
 import os
 import re
 import subprocess
+import syslog
 from pathlib import Path
 
-from bugos_ui import bestaat, draai, t
+from bugos_ui import bestaat, draai, start, t
 
 # De catalogus van de Winkel: de apps die BugOS uitkoos, met een korte uitleg in het Nederlands en Engels.
 CATALOGUS = Path("/usr/share/bugos/store.json")
@@ -172,3 +175,156 @@ def app_icoon(app_id: str):
     if QIcon.hasThemeIcon(app_id):
         return QIcon.fromTheme(app_id)
     return QIcon.fromTheme(THEMA_NAMEN.get(app_id, app_id), QIcon.fromTheme("application-x-executable"))
+
+
+# ---------------------------------------------------------------- Advanced options: Terminate, Repair, Reset
+# Where Windows 11 has them (Settings > Apps > Installed apps > ... > Advanced options). Terminate works for every
+# kind of app in My apps; Repair and Reset only for Flatpak apps: a Windows program shares one Wine folder with the
+# others and an AppImage keeps no data folder of its own, so there is nothing of just that app to reinstall or reset.
+
+def log(message: str) -> None:
+    """One line for the journal (journalctl -t bugos-apps); never on screen."""
+    try:
+        syslog.openlog("bugos-apps", 0, syslog.LOG_USER)
+        syslog.syslog(syslog.LOG_INFO, message)
+    except OSError:
+        pass
+
+
+def app_data(app_id: str) -> Path:
+    """Where a Flatpak app keeps its settings and data for this account."""
+    return Path.home() / ".var" / "app" / app_id
+
+
+def flatpak_install_info(app_id: str) -> dict | None:
+    """{'installation': 'system' or 'user', 'origin': remote} of an installed Flatpak app, or None."""
+    if not APP_ID.match(app_id or "") or not bestaat("flatpak"):
+        return None
+    code, uit = draai("flatpak", "list", "--app", "--columns=application,installation,origin", timeout=20)
+    if code != 0:
+        return None
+    for regel in uit.splitlines():
+        delen = [d.strip() for d in regel.split("\t")]
+        if len(delen) >= 3 and delen[0] == app_id and delen[1] in ("system", "user") and delen[2]:
+            return {"installation": delen[1], "origin": delen[2]}
+    return None
+
+
+def repair_args(app_id: str, info: dict | None = None) -> list[str]:
+    """The flatpak arguments that repair one app: install it again from where it came from, in the same
+    installation ('flatpak install --reinstall'). [] when the app is not installed or the id is not valid."""
+    info = info if info is not None else flatpak_install_info(app_id)
+    if not APP_ID.match(app_id or "") or not info:
+        return []
+    origin = info.get("origin", "")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", origin) or info.get("installation") not in ("system", "user"):
+        return []
+    return ["install", "--reinstall", f"--{info['installation']}", "-y", origin, app_id]
+
+
+def repair(app_id: str) -> bool:
+    """Repair goes through the Store's queue (one flatpak at a time, with progress, Try again): ask the Store."""
+    if not APP_ID.match(app_id or ""):
+        return False
+    return start("bugos-store", "--reinstall", app_id)
+
+
+def _own_processes():
+    """(pid, argv, environ) of every process of this user."""
+    for p in Path(os.environ.get("BUGOS_PROC", "/proc")).iterdir():
+        if not p.name.isdigit():
+            continue
+        try:
+            if p.stat().st_uid != os.getuid():
+                continue
+            argv = (p / "cmdline").read_bytes().split(b"\0")
+            try:
+                env = (p / "environ").read_bytes().split(b"\0")
+            except OSError:
+                env = []
+        except OSError:
+            continue
+        yield int(p.name), [a.decode(errors="replace") for a in argv if a], \
+            [e.decode(errors="replace") for e in env if e]
+
+
+def appimage_processes(path: str | Path) -> list[int]:
+    """The processes of one AppImage: the AppImage runtime sets APPIMAGE=<its file> for everything it starts."""
+    path = str(path)
+    uit = []
+    for pid, argv, env in _own_processes():
+        if pid == os.getpid():
+            continue
+        if f"APPIMAGE={path}" in env or (argv and argv[0] == path):
+            uit.append(pid)
+    return uit
+
+
+def terminate(app: dict) -> str:
+    """Terminate: stop the app and everything it started, now. 'stopped', 'not_running' or 'failed'.
+
+    Flatpak: 'flatpak kill <id>'. AppImage: its processes (SIGTERM). Windows program: every Windows program, since
+    they share one Wine folder ('wineserver -k'), as the dialog says."""
+    soort = app.get("soort", "flatpak")
+    if soort == "flatpak":
+        app_id = app.get("id", "")
+        if not APP_ID.match(app_id) or not bestaat("flatpak"):
+            return "failed"
+        code, uit = draai("flatpak", "kill", app_id, timeout=20)
+        if code == 0:
+            log(f"terminated {app_id}")
+            return "stopped"
+        if "not running" in uit.lower():
+            return "not_running"
+        log(f"flatpak kill {app_id} failed: {uit.strip()[-300:]}")
+        return "failed"
+    if soort == "appimage":
+        pad = app.get("pad")
+        pids = appimage_processes(pad) if pad else []
+        if not pids:
+            return "not_running"
+        import signal
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+        log(f"terminated AppImage {app.get('sleutel', '')}, {len(pids)} processes")
+        return "stopped"
+    if soort == "windows":
+        import bugos_windows
+        if not bugos_windows._wine_processen():
+            return "not_running"
+        if not bestaat("wineserver"):
+            return "failed"
+        try:
+            r = subprocess.run(["wineserver", "-k"], env=bugos_windows.omgeving(), stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            return "failed"
+        log("terminated all Windows programs")
+        return "stopped" if r.returncode in (0, 1) else "failed"
+    return "failed"
+
+
+def reset(app_id: str) -> bool:
+    """Reset: stop the app, then move its settings and data for this account (~/.var/app/<id>) to the trash, so it
+    starts like the first time. The trash, not gone for good: a mistake can still be undone in Files. True when
+    there is nothing left of its data (also when it had none)."""
+    if not APP_ID.match(app_id or ""):
+        return False
+    if bestaat("flatpak"):
+        draai("flatpak", "kill", app_id, timeout=20)   # not running: flatpak says so, and that is fine
+    data = app_data(app_id)
+    if not data.exists():
+        log(f"reset {app_id}: no data")
+        return True
+    if not bestaat("gio"):
+        log(f"reset {app_id}: gio missing")
+        return False
+    code, uit = draai("gio", "trash", "--", str(data), timeout=120)
+    if code != 0 or data.exists():
+        log(f"reset {app_id} failed: gio trash exit {code}")
+        return False
+    log(f"reset {app_id}: data moved to trash")
+    return True

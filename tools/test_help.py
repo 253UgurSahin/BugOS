@@ -1,21 +1,48 @@
 #!/usr/bin/env python3
-"""Test van 'Er werkt iets niet' (bugos-help): nakijken en repareren laten het venster nooit vastlopen.
-Met nep-controles: er verandert niets aan je computer.
+"""Test of Troubleshoot: the checks (bugos_troubleshoot), the page in Settings (Updates and system > Troubleshoot)
+and bugos-help, which opens that page.
 
-Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_help.py
+Every check gets fake answers from the programs it asks (nmcli, pactl, lpstat, systemd-analyze, journalctl...):
+nothing on this computer is read or changed. What we check:
+  - each troubleshooter's state and fix for the cases in the plan: an HDMI output that is plugged in but off, a
+    Bluetooth headset stuck in headset mode, a print job stuck for 12 minutes (the fix clears the queue with
+    'cancel -a'), a slow startup (75 s; the slowest units only in the journal), an app that crashed 3 times;
+  - the older cases (B003, U090, U091, U092, U100, U174, U177, U237, U290, D-13, graphics card);
+  - the page: checks in the background, 'No problems found' / '2 problems found', problem rows with their fix,
+    a fix in the background followed by a new check, 'Couldn't fix it.' when a fix fails, a fix that belongs to
+    another page opens it (My apps > Advanced options for an app that keeps crashing);
+  - the copy is plain OS wording: no 'I ', 'Let me' or 'for you' in the page, the checks or bugos-help;
+  - bugos-help opens Settings > Troubleshoot, and prints the results with --tekst.
+
+Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_help.py
 """
 
 from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
+import json
+import os
+import re
 import sys
+import tempfile
 import time
+from collections import namedtuple
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "system_files" / "usr" / "lib" / "bugos" / "python"))
-import bugos_ui  # noqa: E402
+PY = ROOT / "system_files" / "usr" / "lib" / "bugos" / "python"
+sys.path.insert(0, str(PY))
+sys.dont_write_bytecode = True
+TMP = Path(tempfile.mkdtemp(prefix="bugos-help-test-"))
+os.environ.update(BUGOS_INSTELLINGEN_VOORBEELD="1", LC_ALL="en_US.UTF-8", LANG="en_US.UTF-8", HOME=str(TMP),
+                  XDG_CONFIG_HOME=str(TMP / ".config"), XDG_DATA_HOME=str(TMP / ".local/share"),
+                  XDG_STATE_HOME=str(TMP / ".local/state"), BUGOS_SYS=str(TMP / "sys"),
+                  BUGOS_TROUBLESHOOT_LOG=str(TMP / "journal.log"), QT_QPA_PLATFORM="offscreen")
+os.environ.pop("LANGUAGE", None)
+JOURNAL = TMP / "journal.log"
+
+import bugos_troubleshoot as ts  # noqa: E402
 
 lader = importlib.machinery.SourceFileLoader("bugos_help", str(ROOT / "system_files" / "usr" / "bin" / "bugos-help"))
 spec = importlib.util.spec_from_loader("bugos_help", lader)
@@ -27,89 +54,343 @@ fouten = 0
 
 def klopt(voorwaarde: bool, wat: str) -> None:
     global fouten
-    print(("OK    " if voorwaarde else "FOUT  ") + wat)
+    print(("OK    " if voorwaarde else "FAIL  ") + wat, flush=True)
     if not voorwaarde:
         fouten += 1
 
 
-gerepareerd: list = []
+ECHT = (ts.draai, ts.bestaat, ts.start, ts.t)
+gedaan: list[tuple] = []
+antwoorden: dict[tuple, tuple[int, str]] = {}
 
 
-def trage_controle():
-    time.sleep(1.5)
-    return bh.Uitslag("Geluid", bh.PROBLEEM, "Het geluid staat uit.",
-                      lambda: (time.sleep(1.5), gerepareerd.append(1)), "Zet aan")
+def nep_draai(*cmd, **_kw):
+    gedaan.append(cmd)
+    if cmd in antwoorden:
+        return antwoorden[cmd]
+    return antwoorden.get(cmd[:1] + ("*",), (0, ""))
 
 
-# B003: zonder printer zegt lpstat -p "No destinations added." (exit 1); dat is geen printer.
-_echt = (bh.draai, bh.bestaat)
-bh.bestaat = lambda naam: True
-antwoorden = {("-r",): (0, "scheduler is running\n"), ("-p",): (1, "lpstat: No destinations added.\n"),
-              ("-e",): (0, "")}
-bh.draai = lambda *cmd, **kw: antwoorden[cmd[1:]]
-u = bh.controle_printer()
-tekst = u.tekst.lower()
-klopt(u.stand == bh.OK and u.repareer is not None and ("nog geen printer" in tekst or "no printer" in tekst),
-      "printer: zonder printer 'nog geen printer toegevoegd', met de knop erbij")
-antwoorden.update({("-p",): (0, "printer HP is idle.  enabled since Mon\n"), ("-e",): (0, "HP\n")})
-u = bh.controle_printer()
-klopt(u.stand == bh.OK and u.repareer is None, "printer: met een printer die klaarstaat 'Printer is klaar'")
-# U090: "unknown" met een verbinding is geen "Geen verbinding".
-antwoorden.update({("-t", "-f", "TYPE", "device"): (0, "wifi\nethernet\n"),
-                   ("-t", "-f", "CONNECTIVITY", "general"): (0, "unknown\n"),
-                   ("-t", "-f", "STATE", "general"): (0, "connected\n")})
-u = bh.controle_internet()
-klopt(u.stand == bh.OK, f"U090: internet 'unknown' maar wel verbonden: geen 'Geen verbinding' ({u.tekst})")
-antwoorden[("-t", "-f", "STATE", "general")] = (0, "disconnected\n")
-klopt(bh.controle_internet().stand == bh.PROBLEEM, "U090: internet 'unknown' en niet verbonden: wel 'Geen verbinding'")
-# U174: een pc zonder wifi (aan een kabel): niet 'kies je wifi', wel 'zit de kabel erin?'.
-antwoorden[("-t", "-f", "TYPE", "device")] = (0, "ethernet\nloopback\n")
-u = bh.controle_internet()
-klopt("kabel" in u.tekst or "cable" in u.tekst, f"U174: geen wifi in de computer: vraag naar de netwerkkabel ({u.tekst})")
-antwoorden[("-t", "-f", "TYPE", "device")] = (0, "wifi\nethernet\n")
-# U091: na 'Opnieuw verbinden' wachten tot er weer internet is, voor Hulp opnieuw kijkt.
-_gedaan: list = []
-bh.draai = lambda *cmd, **kw: (_gedaan.append(cmd), (0, ""))[1]
-bh.herstart_netwerk()
-klopt(_gedaan and _gedaan[-1][0] == "nm-online" and int(_gedaan[-1][-1]) <= 10, f"U091: na opnieuw verbinden wachten op het netwerk ({_gedaan[-1:]})")
-# U092: Hulp kijkt niet online, dus zegt niet 'alles is bijgewerkt'.
-import json as _json  # noqa: E402
+def nep(answers: dict) -> None:
+    gedaan.clear()
+    antwoorden.clear()
+    antwoorden.update(answers)
+    ts.draai, ts.bestaat = nep_draai, (lambda _p: True)
+
+
+def echt() -> None:
+    ts.draai, ts.bestaat, ts.start, ts.t = ECHT
+
+
+def journal() -> str:
+    return JOURNAL.read_text() if JOURNAL.exists() else ""
+
+
+ts.start = lambda *a: gedaan.append(("start",) + a) or True
+ECHT = (ts.draai, ts.bestaat, ts.start, ts.t)
+
+# ===================================================================================================== printer ===
+nep({("lpstat", "-r"): (0, "scheduler is running\n"), ("lpstat", "-p"): (1, "lpstat: No destinations added.\n"),
+     ("lpstat", "-e"): (0, "")})
+u = ts.controle_printer()
+klopt(u.stand == ts.OK and u.tekst == "No printers" and u.repareer_tekst == "Add printer" and u.instelling == "printers",
+      f"B003 printer: without a printer 'No printers' with Add printer ({u.tekst})")
+antwoorden.update({("lpstat", "-p"): (0, "printer HP is idle.  enabled since Mon 14 Dec 2026 09:00:00\n"),
+                   ("lpstat", "-e"): (0, "HP\n")})
+u = ts.controle_printer()
+klopt(u.stand == ts.OK and u.tekst == "Ready" and u.repareer is None, f"printer: a printer that is idle is 'Ready' ({u.tekst})")
+_nu = time.time()
+_oud = time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(_nu - 12 * 60))
+_vers = time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(_nu - 4 * 60))
+antwoorden.update({("lpstat", "-p"): (0, "printer HP now printing HP-12.  enabled since Mon 14 Dec 2026 09:00:00\n"),
+                   ("lpstat", "-o"): (0, f"HP-12 bugie 10240 {_vers}\n")})
+u = ts.controle_printer()
+klopt(u.stand == ts.OK, f"printer: a job of 4 minutes is not stuck ({u.tekst})")
+antwoorden[("lpstat", "-o")] = (0, f"HP-12 bugie 10240 {_oud}\n")
+u = ts.controle_printer()
+klopt(u.stand == ts.PROBLEEM and u.tekst == "Print queue is stuck" and u.repareer_tekst == "Clear print queue",
+      f"printer: a job stuck for 12 minutes is a problem with 'Clear print queue' ({u.stand}, {u.tekst})")
+gedaan.clear()
+antwoorden[("lpstat", "-o", "HP")] = (0, "")
+u.repareer()
+klopt(("cancel", "-a", "HP") in gedaan and not any(c[:2] == ("pkexec", "/usr/bin/cancel") for c in gedaan),
+      f"printer: the fix runs 'cancel -a HP' (no password when that cleared it) ({gedaan})")
+gedaan.clear()
+antwoorden[("lpstat", "-o", "HP")] = (0, f"HP-11 anna 4096 {_oud}\n")   # someone else's job: needs an administrator
+u.repareer()
+klopt(("pkexec", "/usr/bin/cancel", "-a", "HP") in gedaan,
+      "printer: someone else's job left: cancel -a again through polkit (org.bugos.printers.wachtrij)")
+antwoorden.update({("lpstat", "-p"): (0, "printer HP disabled since Mon 14 Dec 2026 09:00:00 -\n\tPaused\n"),
+                   ("lpstat", "-o"): (0, "")})
+u = ts.controle_printer()
+gedaan.clear()
+if u.repareer:
+    u.repareer()
+klopt(u.stand == ts.LET_OP and u.tekst == "Printer paused" and u.repareer_tekst == "Resume"
+      and ("pkexec", "/usr/bin/cupsenable", "HP") in gedaan, f"printer: a paused printer: Resume (cupsenable) ({u.tekst})")
+antwoorden[("lpstat", "-r")] = (1, "scheduler is not running\n")
+u = ts.controle_printer()
+gedaan.clear()
+u.repareer()
+klopt(u.stand == ts.LET_OP and u.repareer_tekst == "Start service"
+      and gedaan == [("pkexec", "/usr/bin/systemctl", "restart", "cups")],
+      f"U177 printer: print service not running: Start service waits for pkexec ({gedaan})")
+
+# ==================================================================================================== internet ===
+nep({("nmcli", "-t", "-f", "TYPE", "device"): (0, "wifi\nethernet\n"),
+     ("nmcli", "-t", "-f", "CONNECTIVITY", "general"): (0, "unknown\n"),
+     ("nmcli", "-t", "-f", "STATE", "general"): (0, "connected (site only)\n")})
+u = ts.controle_internet()
+klopt(u.stand == ts.OK and u.tekst == "Connected", f"U090 internet: 'unknown' with a connection is fine ({u.tekst})")
+antwoorden[("nmcli", "-t", "-f", "STATE", "general")] = (0, "disconnected\n")
+u = ts.controle_internet()
+klopt(u.stand == ts.PROBLEEM and u.repareer_tekst == "Choose Wi-Fi" and u.instelling == "wifi",
+      f"U090 internet: 'unknown' and not connected: Not connected, Choose Wi-Fi ({u.tekst})")
+antwoorden[("nmcli", "-t", "-f", "TYPE", "device")] = (0, "ethernet\nloopback\n")
+u = ts.controle_internet()
+klopt("cable" in u.tekst, f"U174 internet: no Wi-Fi in the computer: check the network cable ({u.tekst})")
+antwoorden[("nmcli", "-t", "-f", "CONNECTIVITY", "general")] = (0, "portal\n")
+u = ts.controle_internet()
+klopt(u.stand == ts.LET_OP and u.tekst == "Network sign-in required", f"internet: captive portal ({u.tekst})")
+nep({})
+ts.herstart_netwerk()
+klopt(gedaan and gedaan[-1][0] == "nm-online" and int(gedaan[-1][-1]) <= 10,
+      f"U091 internet: after Reconnect wait for the network ({gedaan[-1:]})")
+
+# ===================================================================================================== updates ===
 for _modus in ("auto", "hand"):
-    bh.draai = lambda *cmd, m=_modus, **kw: (0, _json.dumps({"deployments": [{"booted": True, "timestamp": 5}]})) \
-        if cmd[0] == "rpm-ostree" else (0, m + "\n")
-    u = bh.controle_updates()
-    klopt(u.stand == bh.OK and "bijgewerkt" not in u.tekst and "up to date" not in u.tekst
-          and ("herstart" in u.tekst or "restart" in u.tekst),
-          f"U092: updates ({_modus}): zegt wat Hulp weet, niet 'alles is bijgewerkt' ({u.tekst})")
+    nep({("rpm-ostree", "status", "--json"): (0, json.dumps({"deployments": [{"booted": True, "timestamp": 5}]})),
+         ("bugos-updates", "status", "--kort"): (0, _modus + "\n")})
+    u = ts.controle_updates()
+    klopt(u.stand == ts.OK and "up to date" not in u.tekst and "restart" in u.tekst.lower(),
+          f"U092 updates ({_modus}): says what it knows, not 'up to date' ({u.tekst})")
     if _modus == "hand":
-        klopt("Winkel" not in u.tekst and "Store" not in u.tekst and u.repareer is not None,
-              f"U100: zelf updaten: Hulp wijst naar 'Nu updaten' in Instellingen, niet naar de Winkel ({u.tekst})")
-bh.draai, bh.bestaat = _echt
+        klopt("Store" not in u.tekst and u.repareer is not None and u.instelling == "updates",
+              f"U100 updates: manual updates point to Settings > Updates, not the Store ({u.repareer_tekst})")
+nep({("rpm-ostree", "status", "--json"): (0, json.dumps({"deployments": [{"booted": False, "timestamp": 9},
+                                                                       {"booted": True, "timestamp": 5}]}))})
+u = ts.controle_updates()
+klopt(u.stand == ts.LET_OP and u.tekst == "Restart to finish the update" and u.repareer_tekst == "Restart now",
+      f"updates: a newer deployment waits: Restart now ({u.tekst})")
 
-bh.CONTROLES = [trage_controle]
-venster_ = {}
-bugos_ui.uitvoeren = lambda app, w: venster_.setdefault("w", w) and 0  # niet blijven wachten: de test bestuurt het
-bh.venster()
-app = bugos_ui.QApplication.instance()
-w = venster_["w"]
+# ============================================================================================ sound output (HDMI) ===
+KAART = {
+    "name": "alsa_card.pci-0000_01_00.1", "active_profile": "off",
+    "profiles": {"off": {"priority": 0, "available": True},
+                 "output:hdmi-stereo": {"priority": 5900, "available": True},
+                 "output:hdmi-stereo-extra1": {"priority": 5700, "available": True}},
+    "ports": {"hdmi-output-0": {"availability": "available", "profiles": ["output:hdmi-stereo"]},
+              "hdmi-output-1": {"availability": "not available", "profiles": ["output:hdmi-stereo-extra1"]}},
+}
+SINKS = [{"name": "alsa_output.pci-0000_01_00.1.hdmi-stereo"}]
+nep({("pactl", "-f", "json", "list", "cards"): (0, json.dumps([KAART])),
+     ("pactl", "get-default-sink"): (0, "auto_null\n"),
+     ("pactl", "-f", "json", "list", "sinks"): (0, json.dumps(SINKS))})
+u = ts.controle_geluid_uitgang()
+klopt(u.stand == ts.PROBLEEM and u.tekst == "HDMI audio is off" and u.repareer_tekst == "Use HDMI audio",
+      f"sound output: HDMI plugged in but its profile off, no other output: a problem with a fix ({u.tekst})")
+gedaan.clear()
+u.repareer()
+klopt(("pactl", "set-card-profile", "alsa_card.pci-0000_01_00.1", "output:hdmi-stereo") in gedaan
+      and ("pactl", "set-default-sink", "alsa_output.pci-0000_01_00.1.hdmi-stereo") in gedaan,
+      "sound output: the fix switches to the connected HDMI port's profile and makes it the default")
+antwoorden[("pactl", "get-default-sink")] = (0, "alsa_output.pci-0000_00_1f.3.analog-stereo\n")
+u = ts.controle_geluid_uitgang()
+klopt(u.stand == ts.OK, f"sound output: speakers on the analog output, HDMI never chosen: fine ({u.tekst})")
+_wp = TMP / ".local/state/wireplumber"
+_wp.mkdir(parents=True, exist_ok=True)
+(_wp / "default-nodes").write_text("[default-nodes]\ndefault.configured.audio.sink=alsa_output.pci-0000_01_00.1.hdmi-stereo\n")
+u = ts.controle_geluid_uitgang()
+klopt(u.stand == ts.PROBLEEM, f"sound output: HDMI chosen before but off now: a problem ({u.tekst})")
+(_wp / "default-nodes").unlink()
+antwoorden[("pactl", "-f", "json", "list", "cards")] = (0, json.dumps([dict(KAART, active_profile="output:hdmi-stereo")]))
+klopt(ts.controle_geluid_uitgang().stand == ts.OK, "sound output: HDMI profile active: fine")
 
-# The window's own title bar (design step 10): ≡ and "Help" on the left, minimize and close, no hairline; the page
-# scrolls under it and keeps its big sentence.
-from PySide6.QtCore import QPoint  # noqa: E402
-w.show()
-app.processEvents()
-_bar = w.titlebar
-_knoppen = [k.objectName() for k in _bar.window_buttons.buttons()]
-klopt(isinstance(_bar, bugos_ui.TitleBar) and _bar.mapTo(w, QPoint(0, 0)) == QPoint(0, 0) and _bar.width() == w.width()
-      and _bar.height() == 38 and not _bar.line, "title bar: on top, full width, 38 px, no hairline")
-klopt(_bar.menu_button is w.k_menu and w.k_menu.menu_ is w.menu
-      and w.k_menu.mapTo(w, QPoint(0, 0)).toTuple() == (8, 6) and _bar.title.text() in ("Hulp", "Help")
-      and _bar.title.mapTo(w, QPoint(0, 0)).x() == 42,
-      f"title bar: ≡ at x=8 with the Help menu, 'Help' 6 px after it ({_bar.title.mapTo(w, QPoint(0, 0)).x()})")
-klopt(_knoppen == ["titlebar_min", "titlebar_close"], f"title bar: minimize and close, no maximize ({_knoppen})")
-klopt(w.scroll.mapTo(w, QPoint(0, 0)).y() == 38 and w.kop.window() is w,
-      "the page scrolls under the bar and keeps its own big sentence")
-w.hide()   # the checks below run on the window as built, as before
+# =============================================================================================== bluetooth audio ===
+BT = {"name": "bluez_card.00_1B_66_AA_BB_CC", "active_profile": "headset-head-unit",
+      "profiles": {"a2dp-sink-sbc": {"priority": 18, "available": True}, "a2dp-sink": {"priority": 19, "available": True},
+                   "headset-head-unit": {"priority": 1, "available": True}, "off": {"priority": 0}}}
+nep({("pactl", "-f", "json", "list", "cards"): (0, json.dumps([BT])),
+     ("pactl", "-f", "json", "list", "source-outputs"): (0, "[]")})
+u = ts.controle_bluetooth_audio()
+klopt(u.stand == ts.LET_OP and u.tekst == "Headset mode (low quality)" and u.repareer_tekst == "Switch to high quality",
+      f"bluetooth audio: headset profile (HFP) and nothing records: attention, with a fix ({u.tekst})")
+gedaan.clear()
+u.repareer()
+klopt(("pactl", "set-card-profile", "bluez_card.00_1B_66_AA_BB_CC", "a2dp-sink") in gedaan,
+      "bluetooth audio: the fix switches to the best A2DP profile")
+antwoorden[("pactl", "-f", "json", "list", "source-outputs")] = (0, json.dumps([{"index": 7}]))
+u = ts.controle_bluetooth_audio()
+klopt(u.stand == ts.OK and "call" in u.tekst, f"bluetooth audio: headset mode during a call is fine ({u.tekst})")
+antwoorden[("pactl", "-f", "json", "list", "cards")] = (0, json.dumps([dict(BT, active_profile="a2dp-sink")]))
+klopt(ts.controle_bluetooth_audio().tekst == "High quality", "bluetooth audio: A2DP is 'High quality'")
+
+# ===================================================================================================== startup ===
+TIME_75 = ("Startup finished in 6.100s (firmware) + 2.000s (loader) + 3.200s (kernel) + 4.800s (initrd) + "
+           "1min 7.000s (userspace) = 1min 23.100s\ngraphical.target reached after 1min 6.500s in userspace.\n")
+BLAME = ("        20.512s NetworkManager-wait-online.service\n         9.004s plymouth-quit-wait.service\n"
+         "         3.221s dnf-makecache.service\n          850ms systemd-udev-settle.service\n")
+JOURNAL.write_text("")
+nep({("systemd-analyze", "time"): (0, TIME_75), ("systemd-analyze", "blame", "--no-pager"): (0, BLAME),
+     ("systemd-analyze", "critical-chain", "--no-pager"): (0, "The time when unit became active...\n\n"
+                                                             "graphical.target @1min 6.5s\n"),
+     ("systemctl", "list-dependencies", "--plain", "--no-legend", "--no-pager", "remote-fs.target"): (0, ""),
+     ("systemctl", "is-enabled", "NetworkManager-wait-online.service"): (0, "enabled\n")})
+u = ts.controle_opstarten()
+_zichtbaar = " ".join([u.naam, u.tekst, u.repareer_tekst] + [a[0] for a in u.acties])
+klopt(u.stand == ts.LET_OP and u.tekst == "Slow startup" and u.instelling == "opstarten",
+      f"startup: 75 s (kernel + initrd + userspace) is 'Slow startup' ({u.tekst})")
+klopt(".service" not in _zichtbaar and "NetworkManager-wait-online.service" in journal()
+      and "plymouth-quit-wait.service" in journal() and "critical chain" in journal(),
+      "startup: the slowest units and the critical chain go to the journal, never on screen")
+klopt([a[0] for a in u.acties] == ["Don't wait for the network"],
+      f"startup: wait-online took 20 s and nothing needs the network: offer 'Don't wait for the network' ({u.acties})")
+gedaan.clear()
+_uit = u.acties[0][1]()
+klopt(gedaan == [("pkexec", ts.ROOT_HELPER, "waitonline-off")] and "won't wait" in _uit,
+      f"startup: that action runs the root helper through polkit ({gedaan}, {_uit!r})")
+antwoorden[("systemctl", "list-dependencies", "--plain", "--no-legend", "--no-pager", "remote-fs.target")] = \
+    (0, "mnt-nas.mount\n")
+JOURNAL.write_text("")
+u = ts.controle_opstarten()
+klopt(not u.acties and "mnt-nas.mount" in journal(),
+      "startup: with a network mount the wait stays (no action), and the journal says why")
+antwoorden[("systemd-analyze", "time")] = (0, "Startup finished in 2.000s (kernel) + 3.000s (initrd) + 20.000s "
+                                              "(userspace) = 25.000s\n")
+antwoorden[("systemd-analyze", "blame", "--no-pager")] = (0, "  4.100s NetworkManager-wait-online.service\n")
+u = ts.controle_opstarten()
+klopt(u.stand == ts.OK and u.tekst == "Normal" and not u.acties, f"startup: 25 s is 'Normal' ({u.tekst})")
+
+# ======================================================================================================== apps ===
+_apps = TMP / ".local/share/applications"
+_apps.mkdir(parents=True, exist_ok=True)
+(_apps / "org.videolan.VLC.desktop").write_text("[Desktop Entry]\nType=Application\nName=VLC\nExec=/app/bin/vlc %U\n")
+_fp = TMP / "flatpak-apps"
+(_fp / "org.videolan.VLC").mkdir(parents=True)
+os.environ["BUGOS_FLATPAK_APPS"] = str(_fp)
+
+
+def coredump(n: int, uid: int, unit: str = "app-flatpak-org.videolan.VLC-1234.scope") -> str:
+    return json.dumps({"MESSAGE_ID": ts.CRASH_MESSAGE_ID, "COREDUMP_UID": str(uid), "COREDUMP_PID": str(1000 + n),
+                       "COREDUMP_EXE": "/app/bin/vlc", "COREDUMP_COMM": "vlc", "COREDUMP_SIGNAL": "11",
+                       "COREDUMP_USER_UNIT": unit, "COREDUMP_TIMESTAMP": str(int(time.time() * 1e6))})
+
+
+_cmd = ("journalctl", "--no-pager", "-o", "json", "--since=-24h", f"MESSAGE_ID={ts.CRASH_MESSAGE_ID}",
+        f"COREDUMP_UID={os.getuid()}")
+JOURNAL.write_text("")
+nep({_cmd: (0, "\n".join(coredump(i, os.getuid()) for i in range(3)) + "\n")})
+u = ts.controle_apps()
+klopt(u.stand == ts.LET_OP and u.tekst == "VLC keeps crashing" and u.repareer_tekst == "Repair"
+      and u.instelling == "mijnapps:org.videolan.VLC",
+      f"apps: 3 crashes of VLC in 24 h: 'VLC keeps crashing' with Repair (its Advanced options) ({u.tekst})")
+klopt("org.videolan.VLC crashed 3 times" in journal() and "SIGSEGV" in journal(), "apps: the crashes go to the journal")
+klopt([a[0] for a in u.acties] == ["Repair all apps"], "apps: 'Repair all apps' is there too")
+nep({_cmd: (0, coredump(1, os.getuid()) + "\n" + coredump(2, os.getuid() + 1) + "\n")})
+u = ts.controle_apps()
+klopt(u.stand == ts.OK and u.tekst == "No crashes", f"apps: one crash (and one of another user) is not a pattern ({u.tekst})")
+nep({("flatpak", "repair", "--user"): (0, ""), ("pkexec", ts.ROOT_HELPER, "repair-apps"): (0, "")})
+_uit = ts.alle_apps_repareren()
+klopt(gedaan == [("flatpak", "repair", "--user"), ("pkexec", ts.ROOT_HELPER, "repair-apps")] and _uit == "Apps repaired.",
+      f"apps: Repair all apps runs flatpak repair for you and for the system (polkit) ({gedaan})")
+antwoorden[("pkexec", ts.ROOT_HELPER, "repair-apps")] = (126, "Not authorized")
+klopt(ts.alle_apps_repareren() == "Couldn't repair all apps.", "apps: a refused password: 'Couldn't repair all apps.'")
+
+# =================================================================================================== bluetooth ===
+_sys = TMP / "sys"
+(_sys / "class" / "rfkill" / "rfkill0").mkdir(parents=True)
+(_sys / "class" / "rfkill" / "rfkill0" / "type").write_text("bluetooth\n")
+(_sys / "class" / "rfkill" / "rfkill0" / "soft").write_text("1\n")
+(_sys / "class" / "bluetooth").mkdir(parents=True)
+nep({("bluetoothctl", "show"): (1, "No default controller available")})
+u = ts.controle_bluetooth()
+klopt(u.stand == ts.LET_OP and u.repareer is not None and u.repareer_tekst == "Turn on",
+      f"U290 bluetooth: switched off by airplane mode: 'Off' with Turn on ({u.tekst})")
+echt()
+
+# ===================================================================================================== storage ===
+_oud_du = ts.shutil.disk_usage
+ts.shutil.disk_usage = lambda p: namedtuple("du", "total used free")(500 * 1000**3, 0, int(1.5 * 1000**3))
+ts.t = lambda nl, en: nl
+u = ts.controle_opslag()
+klopt("1,5 GB" in u.tekst and u.stand == ts.PROBLEEM, f"U237 storage: Dutch writes 1,5 GB with a comma ({u.tekst})")
+import bugos_drives  # noqa: E402
+
+ts.shutil.disk_usage = lambda p: namedtuple("du", "total used free")(120 * 1000**3, 0, 49_300_000_000)
+u13 = ts.controle_opslag()
+ts.shutil.disk_usage = lambda p: namedtuple("du", "total used free")(120 * 1000**3, 0, 9_540_000_000)
+u13b = ts.controle_opslag()
+ts.t = ECHT[3]
+klopt("49 GB vrij" in u13.tekst and bugos_drives.mooie_maat(49_300_000_000) == "49 GB" and "9,5 GB vrij" in u13b.tekst,
+      f"D-13 storage: free space counted like Files (49 GB, not 46; 9,5 GB) ({u13.tekst} | {u13b.tekst})")
+klopt(u13b.stand == ts.LET_OP and [a[1] for a in u13b.acties] == [ts.ruimte_vrijmaken],
+      f"storage: low on space offers Free up space ({u13b.acties})")
+ts.shutil.disk_usage = _oud_du
+_bron = (PY / "bugos_troubleshoot.py").read_text()
+klopt('start("bugos-files"' in _bron, "U291 storage: 'Show what takes up space' opens BugOS Files (not Dolphin)")
+klopt('start("bugos-settings", "wifi")' in (ROOT / "system_files/usr/bin/bugos-welcome").read_text()
+      and 'instelling="wifi"' in _bron, "U334: 'Choose Wi-Fi' opens the Wi-Fi page of Settings")
+
+# =============================================================================================== graphics card ===
+_gpu_state = TMP / "gpu"
+_gpu_state.mkdir()
+os.environ["BUGOS_GPU_STATE"] = str(_gpu_state)
+_g1 = ts.controle_videokaart()
+(_gpu_state / "state.json").write_text(json.dumps({"cards": {"0000:03:00.0": {"power_cap": 280}}}))
+_g2 = ts.controle_videokaart()
+(_gpu_state / "reset-notice").write_text("x\n")
+_g3 = ts.controle_videokaart()
+_report = ts.als_tekst([_g3])
+os.environ.pop("BUGOS_GPU_STATE")
+klopt(_g1.stand == ts.OK and _g1.tekst == "Default settings" and _g1.repareer is None,
+      f"graphics card: untuned is 'Default settings' without a button ({_g1.tekst})")
+klopt(_g2.stand == ts.OK and _g2.tekst == "Custom settings" and _g2.repareer is ts.gpu_reset_all
+      and _g2.repareer_tekst == "Reset to default", f"graphics card: tuned is 'Custom settings' with Reset ({_g2.tekst})")
+klopt(_g3.stand == ts.PROBLEEM and _g3.tekst == "Settings were reset after a crash" and _g3.repareer_tekst == "Open Settings"
+      and _g3.instelling == "graphics-card", f"graphics card: after the guard reset, a problem with Open Settings ({_g3.tekst})")
+klopt("Graphics card tuning: custom" in _report and '0000:03:00.0: {"power_cap": 280}' in _report
+      and "reset after an unclean shutdown: yes" in _report and "kernel taint:" in _report,
+      "graphics card: the text report has the values, the reset and the kernel taint")
+klopt(ts.controle_videokaart in ts.CONTROLES and ts.ICONEN.get("controle_videokaart") == "lijn:videokaart",
+      "graphics card: Troubleshoot checks it, with its own icon")
+
+# =========================================================================================== all checks, order ===
+_volgorde = [c.__name__ for c in ts.CONTROLES]
+klopt(_volgorde[:4] == ["controle_internet", "controle_wifi", "controle_bluetooth", "controle_geluid"]
+      and {"controle_geluid_uitgang", "controle_bluetooth_audio", "controle_printer", "controle_opstarten",
+           "controle_apps"} <= set(_volgorde), f"checks: every troubleshooter is there, in order ({_volgorde})")
+
+
+def boem():
+    raise RuntimeError("broken")
+
+
+_oud = ts.CONTROLES
+ts.CONTROLES = [lambda: ts.Uitslag("A", ts.OK, "fine"), boem, lambda: ts.Uitslag("C", ts.PROBLEEM, "bad")]
+_uit = ts.alles_controleren()
+ts.CONTROLES = _oud
+klopt([u.naam for u in _uit][::2] == ["A", "C"] and _uit[1].stand == ts.ONBEKEND and _uit[1].tekst == "Couldn't check",
+      "checks: a check that breaks says 'Couldn't check'; the order stays")
+klopt(ts.kop([]) == "No problems found" and ts.kop(_uit) == "1 problem found"
+      and ts.kop(_uit + [ts.Uitslag("D", ts.LET_OP, "x")]) == "2 problems found",
+      "headline: 'No problems found', '1 problem found', '2 problems found'")
+
+# ======================================================================================================== page ===
+lader = importlib.machinery.SourceFileLoader("instellingen", str(ROOT / "system_files" / "usr" / "bin" / "bugos-settings"))
+spec = importlib.util.spec_from_loader("instellingen", lader)
+mod = importlib.util.module_from_spec(spec)
+sys.modules["instellingen"] = mod
+lader.exec_module(mod)
+import bugos_config as bi  # noqa: E402
+import bugos_settings_troubleshoot as st  # noqa: E402
+import bugos_ui  # noqa: E402
+from PySide6.QtCore import QThreadPool  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+app = mod.maak_app("bugos-settings", "bugos-settings", ["test"])
+venster = mod.Instellingen("troubleshoot")
+venster.resize(1100, 900)
+venster.show()
 
 
 def wacht(tot, seconden: float = 10) -> bool:
@@ -122,158 +403,138 @@ def wacht(tot, seconden: float = 10) -> bool:
     return False
 
 
+page = venster.paginas["troubleshoot"]
+klopt(venster.open_blad() is page and mod.GROEP_VAN["troubleshoot"].sleutel == "systeem",
+      "page: 'bugos-settings troubleshoot' opens Updates and system > Troubleshoot")
+_sys_pages = [k.sleutel for k in next(g for g in mod.GROEPEN if g.sleutel == "systeem").paginas]
+klopt(_sys_pages.index("troubleshoot") == _sys_pages.index("over") + 1, f"page: right after About this computer ({_sys_pages})")
+klopt(wacht(lambda: page.status_row.titel.text() == "2 problems found"),
+      f"page (sample): '2 problems found' ({page.status_row.titel.text()})")
+_teksten = [r.titel.text() + " · " + r.uitleg.text() for r in page.problemen.findChildren(bugos_ui.Rij)]
+klopt(_teksten == ["Sound · Muted", "Startup · Slow startup"] and page.problemen.isVisibleTo(venster),
+      f"page: the problems, with their state ({_teksten})")
+_unmute = page.knoppen["controle_geluid"]
+klopt([k.text() for k in _unmute] == ["Unmute"] and _unmute[0].property("soort") in ("hoofd", None),
+      "page: the problem row has its fix ('Sound · Muted · Unmute')")
+
+
+def zichtbare_tekst(w) -> list[str]:
+    uit = []
+    from PySide6.QtWidgets import QAbstractButton, QLabel
+    for x in w.findChildren(QLabel) + w.findChildren(QAbstractButton):
+        tekst = x.text() if hasattr(x, "text") else ""
+        if tekst:
+            uit.append(tekst)
+    return uit
+
+
+# Plain OS wording: no first person, no 'for you'.
+_bronnen = {
+    "page": " ".join(zichtbare_tekst(page)),
+    "bugos_troubleshoot.py": (PY / "bugos_troubleshoot.py").read_text(),
+    "bugos_settings_troubleshoot.py": (PY / "bugos_settings_troubleshoot.py").read_text(),
+    "bugos-help": (ROOT / "system_files/usr/bin/bugos-help").read_text(),
+}
+
+
+def engels(bron: str) -> str:
+    """The English strings of t("nl", "en") calls (and the page's text as is)."""
+    gevonden = re.findall(r't\(\s*"(?:[^"\\]|\\.)*"\s*,\s*"((?:[^"\\]|\\.)*)"', bron)
+    return " ".join(gevonden) if gevonden else bron
+
+
+for _naam, _bron in _bronnen.items():
+    _en = engels(_bron)
+    _fout = [w for w in ("I ", "I'", "Let me", "let me", "for you", "For you") if re.search(rf"(^|[^A-Za-z]){re.escape(w)}", _en)]
+    klopt(not _fout, f"copy: no first person or 'for you' in {_naam} ({_fout})")
+
+# Real checks in the background: the window keeps responding, then a fix in the background and a new check.
+bi.VOORBEELD = False
+gerepareerd: list = []
+
+
+def trage_controle():
+    time.sleep(1.0)
+    if gerepareerd:
+        return ts.Uitslag("Sound", ts.OK, "Working")
+    return ts.Uitslag("Sound", ts.PROBLEEM, "Muted", lambda: (time.sleep(0.8), gerepareerd.append(1)), "Unmute")
+
+
+def eerste_knop():
+    """The fix button of the only row (the checks here are test functions: their key is their function name)."""
+    return next(k for ks in page.knoppen.values() for k in ks)
+
+
+ts.CONTROLES = [trage_controle]
 begin = time.monotonic()
-wacht(lambda: w.bezig, 2)
-klopt(w.bezig and time.monotonic() - begin < 1.0, "nakijken: gebeurt op de achtergrond, het venster blijft reageren")
-klopt(wacht(lambda: not w.bezig and w.laatste), "nakijken: daarna staat de uitslag in het venster")
-klopt(w.kop.text().startswith(("1 ding", "1 thing")), "nakijken: '1 ding om naar te kijken'")
-# D-13: opnieuw nakijken (zoals na 'Geluid aanzetten'): een rustige bezig-stand, niet het rode uitroepteken van de
-# vorige keer met de oude zin eronder.
-w.vul()
-_chips = [w.chip_plek.itemAt(i).widget() for i in range(w.chip_plek.count())]
-_chips = [c for c in _chips if c is not None and not c.isHidden() and c.parent() is not None]
-klopt(w.bezig and w.kop.text() in ("Even kijken…", "Let me check…") and "Druk op de knop" not in w.sub.text()
-      and "Press the button" not in w.sub.text() and len(_chips) == 1 and _chips[0].neutraal,
-      f"D-13: tijdens het nakijken een neutrale bezig-stand ({w.kop.text()} | {w.sub.text()} | {len(_chips)})")
-klopt(wacht(lambda: not w.bezig and w.laatste), "D-13: daarna weer de uitslag")
-
-# Keyboard scrolling: PageDown and Down scroll the page, also when nothing in it has the focus (the scroll area takes
-# no Tab stop); PageDown also when ≡ in the title bar has it (on a button the arrows move the focus, as in any Qt
-# window). Home and End go to the top and the bottom.
-from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
-
-w.show()
-w.resize(620, 200)
-app.processEvents()
-_sb = w.scroll.verticalScrollBar()
-_fw = app.focusWidget()
-klopt(not isinstance(_fw, bugos_ui.BarButton),
-      f"keyboard: the window does not start with the focus on ≡ ({type(_fw).__name__ if _fw else None})")
-_res = []
-for _doel in (w, w.k_menu):
-    _sb.setValue(0)
-    QTest.keyClick(_doel, Qt.Key.Key_Down)
-    _na_down = _sb.value()
-    _sb.setValue(0)
-    QTest.keyClick(_doel, Qt.Key.Key_PageDown)
-    _res.append((_na_down, _sb.value()))
-QTest.keyClick(w, Qt.Key.Key_End)
-_end = _sb.value()
-QTest.keyClick(w, Qt.Key.Key_Home)
-klopt(_sb.maximum() > 0 and 0 < _res[0][0] <= _res[0][1] and _res[1][1] > 0 and _end == _sb.maximum()
-      and _sb.value() == 0,
-      f"keyboard: PageDown, Down, End and Home scroll the page ({w.height()} px high: max {_sb.maximum()}, "
-      f"{_res}, end {_end})")
-w.hide()
-knop = next(k for k in w.findChildren(bugos_ui.Knop) if k.text() == "Zet aan")
+page.ververs()
+klopt(page.bezig and time.monotonic() - begin < 0.5 and page.status_row.titel.text() == "Checking…",
+      "page: checking runs in the background ('Checking…')")
+klopt(wacht(lambda: page.status_row.titel.text() == "1 problem found"), "page: then '1 problem found'")
+knop = eerste_knop()
 begin = time.monotonic()
 knop.click()
-klopt(time.monotonic() - begin < 0.5 and not knop.isEnabled(), "repareren: op de achtergrond, de knop zegt 'Bezig…'")
-klopt(wacht(lambda: gerepareerd == [1] and not w.klusjes and not w.bezig, 15), "repareren: daarna opnieuw nagekeken")
-w.close()
+klopt(time.monotonic() - begin < 0.3 and not knop.isEnabled() and knop.text() == "Working…",
+      "page: a fix runs in the background, its button says 'Working…'")
+klopt(wacht(lambda: gerepareerd == [1] and page.status_row.titel.text() == "No problems found", 15)
+      and not page.problemen.isVisibleTo(venster),
+      f"page: after the fix it checks again: 'No problems found', no Problems section ({page.status_row.titel.text()})")
+gerepareerd.clear()
+ts.CONTROLES = [lambda: ts.Uitslag("Sound", ts.PROBLEEM, "Muted", boem, "Unmute")]
+page.ververs()
+wacht(lambda: not page.bezig)
+eerste_knop().click()
+klopt(wacht(lambda: page.melding.tekst.text() == "Couldn't fix it.") and "fix failed: RuntimeError" in journal(),
+      f"page: a fix that fails says \"Couldn't fix it.\", the detail goes to the journal ({page.melding.tekst.text()})")
+wacht(lambda: not page.bezig and not page.fixes, 5)
 
-# U290: bluetooth uitgezet met de vliegtuigstand (geen Controller, wel een rfkill-schakelaar die uit staat):
-# Hulp zegt 'staat uit' met een knop, niet 'geen bluetooth'.
-import os  # noqa: E402
-import tempfile as _tf  # noqa: E402
+# A fix that belongs to another page opens it here: Apps > Repair opens My apps > that app > Advanced options.
+import bugos_settings_apps as sa  # noqa: E402
 
-_sys = Path(_tf.mkdtemp())
-(_sys / "class" / "rfkill" / "rfkill0").mkdir(parents=True)
-(_sys / "class" / "rfkill" / "rfkill0" / "type").write_text("bluetooth\n")
-(_sys / "class" / "rfkill" / "rfkill0" / "soft").write_text("1\n")
-(_sys / "class" / "bluetooth").mkdir(parents=True)
-_oud_sys = os.environ.get("BUGOS_SYS")
-os.environ["BUGOS_SYS"] = str(_sys)
-_echt2 = (bh.draai, bh.bestaat)
-bh.draai = lambda *cmd, **kw: (1, "No default controller available")
-bh.bestaat = lambda _p: True
-_u = bh.controle_bluetooth()
-bh.draai, bh.bestaat = _echt2
-if _oud_sys is None:
-    os.environ.pop("BUGOS_SYS", None)
-else:
-    os.environ["BUGOS_SYS"] = _oud_sys
-klopt(_u.stand == bh.LET_OP and _u.repareer is not None,
-      f"U290: bluetooth uit door de vliegtuigstand: 'staat uit' met een knop om hem aan te zetten ({_u.stand})")
-klopt('start("bugos-settings", "wifi")' in (ROOT / "system_files/usr/bin/bugos-help").read_text()
-      and 'start("bugos-settings", "wifi")' in (ROOT / "system_files/usr/bin/bugos-welcome").read_text()
-      and 'Kies je wifi' in (ROOT / "system_files/usr/bin/bugos-help").read_text(),
-      "U334: 'Wifi kiezen' in Hulp en Welkom opent de eenvoudige wifi-pagina van BugOS")
-klopt("from bugos_config import bt_hardware" in (ROOT / "system_files/usr/bin/bugos-help").read_text(),
-      "U297: Hulp haalt bt_hardware via bugos_config (anders mist bugos_config daarna de netwerkfuncties)")
-klopt('start("bugos-files"' in (ROOT / "system_files/usr/bin/bugos-help").read_text(),
-      "U291: 'Laat zien wat ruimte inneemt' opent BugOS Bestanden (niet Dolphin)")
+bi.VOORBEELD = True
+_geopend: list = []
+sa.AppsPagina.options_dialog = lambda self, a: _geopend.append(a["id"])
+ts.CONTROLES = [lambda: ts.Uitslag("Apps", ts.LET_OP, "VLC keeps crashing", lambda: None, "Repair",
+                                   instelling="mijnapps:org.videolan.VLC")]
+bi.VOORBEELD = False
+page.ververs()
+wacht(lambda: not page.bezig)
+bi.VOORBEELD = True   # My apps shows its sample list
+eerste_knop().click()
+klopt(wacht(lambda: _geopend == ["org.videolan.VLC"]) and venster.open_blad() is venster.paginas["mijnapps"],
+      f"page: Repair of an app that keeps crashing opens My apps and its Advanced options ({_geopend})")
+QThreadPool.globalInstance().waitForDone(5000)
 
-# U237: 'schijf bijna vol' schrijft in het Nederlands een komma (1,5 GB), zoals de rest van BugOS.
-from collections import namedtuple as _nt  # noqa: E402
+# Copy results: the text report.
+venster.ga_naar("troubleshoot")
+page.toon(st.voorbeeld_uitslagen())
+page.copy_results()
+_klembord = QApplication.clipboard().text()
+klopt(_klembord.startswith("BugOS help report") and "Sound" in _klembord and page.melding.tekst.text() == "Results copied.",
+      "page: Copy results puts the text report on the clipboard")
+klopt(page.report_row.titel.text() == "System report" and page.save_button.text() == "Save report…",
+      "page: the System report row with Save report…")
+venster.close()
 
-_oud_du, _oud_t = bh.shutil.disk_usage, bh.t
-# (GB van 1000 MB, zoals Bestanden: zie D-13.)
-bh.shutil.disk_usage = lambda p: _nt("du", "total used free")(500 * 1000**3, 0, int(1.5 * 1000**3))
-bh.t = lambda nl, en: nl
-_u = bh.controle_opslag()
-klopt("1,5 GB" in _u.tekst if hasattr(_u, "tekst") else "1,5 GB" in str(_u),
-      f"U237: 'schijf bijna vol' schrijft 1,5 GB met een komma ({_u})")
-# D-13: Hulp zei '46 GB vrij' en Bestanden '49 GB vrij' over dezelfde schijf (1024 tegen 1000). Nu net als Bestanden.
-import bugos_drives as _bd13  # noqa: E402
+# ================================================================================================== bugos-help ===
+_exec: list = []
+bh.os.execvp = lambda prog, args: _exec.append((prog, args))
+os.environ["WAYLAND_DISPLAY"] = "wayland-0"
+bh.main([])
+klopt(_exec == [("bugos-settings", ["bugos-settings", "troubleshoot"])],
+      f"bugos-help: opens Settings > Troubleshoot ({_exec})")
+_desktop = (ROOT / "system_files/usr/share/applications/bugos-help.desktop").read_text()
+klopt("Name=Troubleshoot" in _desktop and "Exec=bugos-help" in _desktop,
+      "bugos-help.desktop: 'Troubleshoot' in the Start menu")
+import contextlib  # noqa: E402
+import io  # noqa: E402
 
-_vrij13 = 49_300_000_000   # 49,3 GB = 45,9 GiB
-bh.shutil.disk_usage = lambda p: _nt("du", "total used free")(120 * 1000**3, 0, _vrij13)
-_u13 = bh.controle_opslag()
-bh.shutil.disk_usage = lambda p: _nt("du", "total used free")(120 * 1000**3, 0, 9_540_000_000)
-_u13b = bh.controle_opslag()
-bh.shutil.disk_usage, bh.t = _oud_du, _oud_t
-klopt("49 GB vrij" in _u13.tekst and _bd13.mooie_maat(_vrij13) == "49 GB" and "9,5 GB vrij" in _u13b.tekst,
-      f"D-13: Hulp rekent de vrije ruimte zoals Bestanden (49 GB, niet 46; 9,5 GB) ({_u13.tekst} | {_u13b.tekst})")
+bh.alles_controleren = lambda: [ts.Uitslag("Sound", ts.PROBLEEM, "Muted")]
+_buf = io.StringIO()
+with contextlib.redirect_stdout(_buf):
+    bh.main(["--tekst"])
+klopt("BugOS help report" in _buf.getvalue() and "Sound: Muted" in _buf.getvalue(),
+      f"bugos-help --tekst: the results as text ({_buf.getvalue().splitlines()[:1]})")
 
-# Graphics card: default, custom values (with Reset), or reset by the boot guard after a crash (with Open Settings).
-import json as _json  # noqa: E402
-
-_gpu_state = Path(_tf.mkdtemp())
-os.environ["BUGOS_GPU_STATE"] = str(_gpu_state)
-_oud_t2 = bh.t
-bh.t = lambda nl, en: en
-_g1 = bh.controle_videokaart()
-(_gpu_state / "state.json").write_text(_json.dumps({"cards": {"0000:03:00.0": {"power_cap": 280}}}))
-_g2 = bh.controle_videokaart()
-(_gpu_state / "reset-notice").write_text("x\n")
-_g3 = bh.controle_videokaart()
-_report = bh.als_tekst([_g3])
-bh.t = _oud_t2
-os.environ.pop("BUGOS_GPU_STATE")
-klopt(_g1.stand == bh.OK and _g1.tekst == "Default settings." and _g1.repareer is None,
-      f"graphics card: untuned is 'Default settings.' without a button ({_g1.tekst})")
-klopt(_g2.stand == bh.OK and _g2.tekst == "Custom settings." and _g2.repareer is bh.gpu_reset_all
-      and _g2.repareer_tekst == "Reset to default", f"graphics card: tuned is 'Custom settings.' with Reset to default ({_g2.tekst})")
-klopt(_g3.stand == bh.PROBLEEM and _g3.tekst == "Settings were reset after a crash." and _g3.repareer_tekst == "Open Settings",
-      f"graphics card: after the guard reset, a problem with Open Settings ({_g3.tekst})")
-klopt("Graphics card tuning: custom" in _report and '0000:03:00.0: {"power_cap": 280}' in _report
-      and "reset after an unclean shutdown: yes" in _report and "kernel taint:" in _report,
-      "graphics card: the text report has the values, the reset and the kernel taint")
-klopt("controle_videokaart]" in (ROOT / "system_files/usr/bin/bugos-help").read_text()
-      and bh.ICONEN.get("controle_videokaart") == "lijn:videokaart",
-      "graphics card: Help checks it, with its own icon")
-
-# The window: custom tuning is fine (under "things are fine"), but its "Reset to default" is one click away there.
-w.show()
-w.toon([_g2])
-app.processEvents()
-_card = w.blokken[-1]
-_card.kop.setChecked(True)
-app.processEvents()
-_reset = [k for k in _card.findChildren(bugos_ui.Knop) if k.text() == "Reset to default"]
-klopt(len(w.blokken) == 1 and len(_reset) == 1 and _reset[0].isVisible(),
-      f"graphics card: custom settings unfolded show a 'Reset to default' button ({[k.text() for k in _reset]})")
-_gedaan_gpu: list = []
-bh.CONTROLES = []
-w.toon([bh.Uitslag(_g2.naam, bh.OK, _g2.tekst, lambda: _gedaan_gpu.append(1), _g2.repareer_tekst)])
-app.processEvents()
-w.blokken[-1].kop.setChecked(True)
-app.processEvents()
-next(k for k in w.blokken[-1].findChildren(bugos_ui.Knop) if k.text() == "Reset to default").click()
-klopt(wacht(lambda: _gedaan_gpu == [1] and not w.klusjes, 10), "graphics card: that button runs the reset")
-w.close()
-
-print(f"{fouten} fout(en).")
+print(f"\nFailures: {fouten}")
 sys.exit(1 if fouten else 0)

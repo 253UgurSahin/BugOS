@@ -1,0 +1,83 @@
+#!/usr/bin/python3
+"""Troubleshoot, as root: only through pkexec (polkit org.bugos.troubleshoot.*, org.bugos.apps.repair).
+
+  bugos-troubleshoot-root waitonline-off   Startup: stop waiting for the network (disable
+                                           NetworkManager-wait-online.service). Refused (exit 3) while a network
+                                           mount needs it (remote-fs.target).
+  bugos-troubleshoot-root repair-apps      Repair all apps: flatpak repair --system.
+  bugos-troubleshoot-root journal          Read only: the system journal's warnings and errors of this boot and the
+                                           previous one, for the report of a user without journal access.
+
+Every action is one line in the journal (journalctl -t bugos-troubleshoot).
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+
+WAIT_ONLINE = "NetworkManager-wait-online.service"
+
+
+def log(line: str, warning: bool = False) -> None:
+    try:
+        import syslog
+        syslog.openlog("bugos-troubleshoot", 0, syslog.LOG_DAEMON)
+        syslog.syslog(syslog.LOG_WARNING if warning else syslog.LOG_INFO, line)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def run(*cmd: str, timeout: int = 120) -> tuple[int, str]:
+    if not shutil.which(cmd[0]):
+        return 127, f"{cmd[0]}: not found"
+    try:
+        r = subprocess.run(list(cmd), capture_output=True, text=True, timeout=timeout, errors="replace",
+                           env={**os.environ, "LC_ALL": "C.UTF-8"}, stdin=subprocess.DEVNULL)
+        return r.returncode, (r.stdout or "") + (r.stderr or "")
+    except (OSError, subprocess.SubprocessError) as e:
+        return 1, str(e)
+
+
+def waitonline_off() -> int:
+    _, deps = run("systemctl", "list-dependencies", "--plain", "--no-legend", "--no-pager", "remote-fs.target")
+    mounts = [w for w in deps.split() if w.endswith((".mount", ".automount"))]
+    if mounts:
+        log(f"waitonline-off: refused, network mounts need it: {', '.join(mounts)}", warning=True)
+        print("network mounts: " + ", ".join(mounts), file=sys.stderr)
+        return 3
+    code, out = run("systemctl", "disable", WAIT_ONLINE)
+    log(f"waitonline-off: systemctl disable {WAIT_ONLINE}: exit {code} {' '.join(out.split())}", warning=code != 0)
+    return 0 if code == 0 else 1
+
+
+def repair_apps() -> int:
+    code, out = run("flatpak", "repair", "--system", timeout=3600)
+    log(f"repair-apps: flatpak repair --system: exit {code} {' '.join(out.split())[-800:]}", warning=code != 0)
+    print(out)
+    return 0 if code == 0 else 1
+
+
+def journal() -> int:
+    base = ["journalctl", "--no-pager", "-p", "warning", "--no-hostname", "-o", "short-monotonic", "-n", "2000"]
+    for boot in (["-b"], ["-b", "-1"]):
+        cmd = base + boot
+        _, out = run(*cmd, timeout=60)
+        print(f"### {' '.join(cmd)}\n{out.rstrip()}\n")
+    log(f"journal: read for a report by uid {os.environ.get('PKEXEC_UID', '?')}")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if os.geteuid() != 0:
+        print("bugos-troubleshoot-root: run through pkexec", file=sys.stderr)
+        return 2
+    actions = {"waitonline-off": waitonline_off, "repair-apps": repair_apps, "journal": journal}
+    if len(argv) != 1 or argv[0] not in actions:
+        print("usage: bugos-troubleshoot-root waitonline-off | repair-apps | journal", file=sys.stderr)
+        return 2
+    return actions[argv[0]]()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

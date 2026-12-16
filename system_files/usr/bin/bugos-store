@@ -14,6 +14,8 @@ Alles gebeurt in de Winkel zelf; er gaat geen ander programma open.
   bugos-store --drivers             -> the Drivers page at once (every device, its driver, firmware updates)
   bugos-store --install <id>        -> put an app of the BugOS selection in the install queue and show Downloads
                                        (for BugOS programs, e.g. Steam from Welcome; see bugos_store_request)
+  bugos-store --reinstall <id>      -> repair an installed Flatpak app: reinstall it through the queue and show
+                                       Downloads (Settings > Apps > Advanced options > Repair)
   bugos-store <x>.flatpakref        -> de app van dat bestand (de knop 'Install' op flathub.org), alleen van Flathub
   bugos-store flatpak+https://...   -> idem, als link
   bugos-store <x>.flatpakrepo       -> uitleg: de Winkel voegt geen andere appwinkel toe
@@ -59,6 +61,7 @@ from bugos_apps import (  # noqa: E402
 )
 from bugos_apps import app_icoon as _app_icoon  # noqa: E402
 from bugos_apps import vraag_verwijderen as _vraag_verwijderen  # noqa: E402
+from bugos_apps import repair_args  # noqa: E402
 
 
 # Apps straight from their maker (bugos_store_direct): the program that installs, updates and removes them, run as a
@@ -2915,7 +2918,7 @@ class QueueItem:
     def __init__(self, app: dict, kind: str, args: list[str], name: str):
         self.app = app
         self.app_id: str = app["id"]
-        self.kind = kind          # 'install' or 'remove'
+        self.kind = kind          # 'install', 'remove' or 'reinstall' (Repair: flatpak install --reinstall)
         self.args = list(args)    # the arguments for flatpak (or for bugos-store-direct)
         # Who does the work: flatpak, or bugos-store-direct for an app straight from its maker ('direct') or for a
         # Java version of the Java page ('java', see Winkel.java_app).
@@ -2962,7 +2965,7 @@ class QueueRij(AppRij):
             self.uitleg.setText(tekst_)
             self.uitleg.setVisible(bool(tekst_))
         bezig = item.state == "running"
-        self.balk.setVisible(bezig and item.kind == "install")
+        self.balk.setVisible(bezig and item.kind in ("install", "reinstall"))
         if bezig:
             if item.progress is None:
                 self.balk.setRange(0, 0)   # flatpak has not said how far it is yet: a moving bar
@@ -3398,6 +3401,9 @@ class Winkel(Venster):
             return
         if args and args[0] == "--install":
             self.install_request(args[1] if len(args) > 1 else "")
+            return
+        if args and args[0] == "--reinstall":
+            self.reinstall_request(args[1] if len(args) > 1 else "")
             return
         if args and args[0] == "--mijn-apps":
             # Vanuit Bestanden > Deze computer ('Apps verwijderen die je niet gebruikt'): meteen 'Mijn apps', waar je
@@ -4380,6 +4386,8 @@ class Winkel(Venster):
         two)."""
         if getattr(self, "klus", "") == "verwijder":
             return t("Verwijderen…", "Removing…")
+        if self.current is not None and self.current.kind == "reinstall":
+            return t("Repareren…", "Repairing…")
         if self.voortgang is None:
             return t("Installeren…", "Installing…")
         return t("Installeren… {}%", "Installing… {}%").format(self.voortgang[0])
@@ -4634,11 +4642,16 @@ class Winkel(Venster):
     def queue_status_text(self, item: QueueItem) -> str:
         """One line about an item for the Downloads list."""
         if item.state == "queued":
+            if item.kind == "reinstall":
+                return t("In de wachtrij om te repareren", "Queued for repair")
             return t("In de wachtrij", "Queued") if item.kind == "install" else \
                 t("In de wachtrij om te verwijderen", "Queued for removal")
         if item.state == "running":
             if item.kind == "remove":
                 return t("Wordt verwijderd…", "Removing…")
+            if item.kind == "reinstall":
+                return t("Wordt gerepareerd…", "Repairing…") if item.progress is None else \
+                    t("Wordt gerepareerd… {}%", "Repairing… {}%").format(item.progress[0])
             if self._cancel_running:
                 return t("Wordt gestopt…", "Stopping…")
             if item.progress is None:
@@ -4649,6 +4662,8 @@ class Winkel(Venster):
                          f"Installing… step {stap} of {stappen}, {p}%")
             return t(f"Wordt geïnstalleerd… {p}%", f"Installing… {p}%")
         if item.state == "done":
+            if item.kind == "reinstall":
+                return t("Gerepareerd", "Repaired")
             return t("Geïnstalleerd", "Installed") if item.kind == "install" else t("Verwijderd", "Removed")
         if item.state == "cancelled":
             return t("Geannuleerd", "Cancelled")
@@ -4670,6 +4685,8 @@ class Winkel(Venster):
         else:
             self.meld(t(f"{item.name} staat in de wachtrij en komt vanzelf aan de beurt.",
                         f"{item.name} is queued and starts by itself when it is its turn.") if kind == "install" else
+                      t("{} staat in de wachtrij om te repareren.", "{} is queued for repair.").format(item.name)
+                      if kind == "reinstall" else
                       t(f"{item.name} staat in de wachtrij en wordt verwijderd als het zijn beurt is.",
                         f"{item.name} is queued and will be removed when it is its turn."), "info", item.app_id)
             self.queue_changed(rebuild=True)
@@ -4690,10 +4707,12 @@ class Winkel(Venster):
         item.state, item.progress, item.message = "running", None, ""
         self.current = item
         self.bezig_met = item.app_id
-        self.klus = "installeer" if item.kind == "install" else "verwijder"
+        self.klus = "verwijder" if item.kind == "remove" else "installeer"   # reinstall: an install for flatpak
         self.voortgang = None
         if getattr(self, "sluit_na", False):
             pass   # keep 'One moment: … closes by itself' in view; the buttons and Downloads show the progress
+        elif item.kind == "reinstall":
+            self.meld(t("{} wordt gerepareerd…", "Repairing {}…").format(item.name), "bezig", item.app_id)
         elif item.kind == "install":
             self.meld(t(f"{item.name} wordt geïnstalleerd. Dit kan een paar minuten duren…",
                         f"Installing {item.name}. This can take a few minutes…"), "bezig", item.app_id)
@@ -4746,6 +4765,8 @@ class Winkel(Venster):
         """'Try again' in the Downloads list: the same install or remove once more, at the back of the queue."""
         if item.kind == "install":
             self.installeer(item.app)
+        elif item.kind == "reinstall":
+            self.enqueue(item.app, "reinstall", item.args, item.name)
         else:
             self.enqueue(item.app, "remove", item.args, item.name)
 
@@ -4801,10 +4822,45 @@ class Winkel(Venster):
         self.show_queue()
         self.write_request_states()
 
+    def reinstall_request(self, app_id: str) -> None:
+        """--reinstall <id>: Repair in Settings > Apps > Advanced options. The app goes into the queue as a
+        reinstall ('flatpak install --reinstall' from where it came from, in its own installation), and the Store
+        shows Downloads. Only an installed Flatpak app: anything else is not repaired here."""
+        if not APP_ID.match(app_id or ""):
+            return
+        args = repair_args(app_id)
+        if not args:
+            self.meld(t("{} is niet als Flatpak-app geïnstalleerd.", "{} isn't installed as a Flatpak app.")
+                      .format(app_id), "fout")
+            return
+        pick = next((a for a in self.cat["apps"] if a["id"].lower() == app_id.lower()), None)
+        app = pick if pick is not None else \
+            {"id": app_id, "naam": flatpak_lijst().get(app_id, {}).get("naam") or self.naam_van(app_id)}
+        self.requested_ids.add(app_id.lower())
+        self.enqueue(app, "reinstall", args, app_naam(app))
+        self.show_queue()
+        self.write_request_states()
+
+    def klaar_reinstall(self, item: QueueItem, code: int, uit: str) -> None:
+        """flatpak is done repairing an app: say how it went."""
+        naam = item.name
+        if code == 0:
+            item.state = "done"
+            self.meld(t("{} is gerepareerd.", "{} is repaired.").format(naam), "goed", item.app_id)
+        elif any(w in uit.lower() for w in ("not authorized", "not allowed", "authentication", "authoriz")):
+            item.state = "failed"
+            self.meld(t("{} repareren vraagt het wachtwoord van een beheerder.",
+                        "Repairing {} needs an administrator's password.").format(naam), "fout", item.app_id)
+        else:
+            item.state = "failed"
+            self.meld(t("Kan {} niet repareren.", "Couldn't repair {}.").format(naam), "fout", item.app_id)
+        item.message = "" if item.state == "done" else self.melding.tekst.text()
+
     def write_request_states(self) -> None:
         """For every app another program asked for (install_request): write how its newest queue item is doing."""
         for app_id in self.requested_ids:
-            item = next((i for i in reversed(self.queue) if i.app_id.lower() == app_id and i.kind == "install"), None)
+            item = next((i for i in reversed(self.queue) if i.app_id.lower() == app_id
+                         and i.kind in ("install", "reinstall")), None)
             if item is not None:
                 store_request.write_state(item.app_id, item.state)
 
@@ -5222,6 +5278,13 @@ class Winkel(Venster):
             self._start_next()
             return
         self.klus = ""
+        if item is not None and item.kind == "reinstall":
+            self.klaar_reinstall(item, code, uit)
+            if item.state == "failed" and getattr(self, "sluit_na", False):
+                self.sluit_na = False   # failed: stay open, so you see the message
+            self.queue_changed(rebuild=True)
+            self._start_next()
+            return
         self.ververs_geinstalleerd()
         self.flatpaks |= {app_id} if code == 0 and app_id else set()
         self.installed = self.flatpaks | set(self.systeem) | self.direct_installed

@@ -1,0 +1,370 @@
+"""BugOS system report: one archive with what someone helping you needs, without personal files.
+
+Like macOS "Save System Report" and Fedora's `sos report`, but small and as yourself (no root, a few seconds):
+Settings > Updates and system > Troubleshoot > Save report, or `bugos-help --report [PATH]`. BugOS never uploads it.
+
+The archive (bugos-report-YYYYMMDD-HHMM.tar.zst, or .zip when you pick that) holds one text file per subject (FILES).
+Every file goes through redact() before it is packed: your user name, full name and computer name, your home folder,
+MAC, IPv4, IPv6 and e-mail addresses, Wi-Fi network names and serial numbers. README.txt lists what is inside and
+what was removed. A missing program or one that hangs writes "unavailable" into its file; the report still saves.
+
+Nothing under your home folder is read (only the archive is written there). The system journal needs the wheel, adm
+or systemd-journal group; without it, journal-system.txt says so, unless the page got it as an administrator through
+/usr/libexec/bugos-troubleshoot-root journal (polkit org.bugos.troubleshoot.journal).
+Why not sos report: it needs root, takes minutes and collects configuration that can hold secrets.
+"""
+
+from __future__ import annotations
+
+import grp
+import io
+import ipaddress
+import json
+import os
+import pwd
+import re
+import shutil
+import socket
+import subprocess
+import tarfile
+import time
+import zipfile
+from pathlib import Path
+
+from bugos_base import t
+
+UNAVAILABLE = "unavailable"
+NEEDS_ADMIN = "Needs an administrator."
+TIMEOUT = 20
+
+# (file, what it holds) in the order of README.txt.
+FILES = [
+    ("checks.txt", "Troubleshoot results"),
+    ("image.json", "BugOS image (image-info.json)"),
+    ("os-release", "/etc/os-release"),
+    ("uname.txt", "Kernel (uname -srvmo)"),
+    ("rpm-ostree-status.json", "Deployments (rpm-ostree status --json, without local package names)"),
+    ("hardware.txt", "lspci -nnk, lsusb, DMI vendor, product and BIOS (no serial numbers)"),
+    ("storage.txt", "lsblk -o NAME,SIZE,TYPE,FSTYPE,FSUSE%,ROTA,TRAN"),
+    ("boot.txt", "systemd-analyze time and blame (top 20), systemctl --failed"),
+    ("journal-system.txt", "System journal, warnings and errors, this boot and the previous boot"),
+    ("journal-user.txt", "Your session's journal, warnings and errors, this boot"),
+    ("crashes.txt", "coredumpctl list, last 7 days (no core dumps)"),
+    ("audio.txt", "wpctl status"),
+    ("display.txt", "kscreen-doctor -o"),
+    ("network.txt", "nmcli general and device states (no network names or addresses)"),
+    ("apps.txt", "Installed Flatpak apps and versions"),
+]
+REMOVED = ("user name", "full name", "computer name", "home folder path", "MAC addresses", "IPv4 addresses",
+           "IPv6 addresses", "e-mail addresses", "Wi-Fi network names", "serial numbers")
+DMI = ("sys_vendor", "product_name", "product_version", "bios_version", "bios_date")
+DEPLOYMENT_KEYS = ("id", "osname", "version", "timestamp", "booted", "staged", "pinned", "unlocked", "checksum",
+                   "base-checksum", "container-image-reference", "container-image-reference-digest")
+GENERIC_HOSTS = {"localhost", "localhost.localdomain", "fedora", "bugos", "bugos-live"}
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def log(line: str, warning: bool = False) -> None:
+    """One line for the journal (journalctl -t bugos-report); never a path in the home folder."""
+    extra = os.environ.get("BUGOS_REPORT_LOG")
+    if extra:
+        try:
+            with open(extra, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+    try:
+        import syslog
+        syslog.openlog("bugos-report", 0, syslog.LOG_USER)
+        syslog.syslog(syslog.LOG_WARNING if warning else syslog.LOG_INFO, line)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+# ---------------------------------------------------------------------------------------------- redaction ---
+
+class Redactor:
+    """What to remove: the words that identify you and this computer, plus the patterns in redact()."""
+
+    def __init__(self, user: str = "", full_name: str = "", hosts: tuple[str, ...] = (), home: str = ""):
+        self.user, self.full_name, self.home = user, full_name, home
+        self.hosts = tuple(h for h in hosts if h and h.lower() not in GENERIC_HOSTS)
+
+    @classmethod
+    def for_this_computer(cls) -> Redactor:
+        try:
+            entry = pwd.getpwuid(os.getuid())
+            user, full_name, home = entry.pw_name, entry.pw_gecos.split(",")[0].strip(), entry.pw_dir
+        except KeyError:
+            user, full_name, home = os.environ.get("USER", ""), "", os.environ.get("HOME", "")
+        hosts = {socket.gethostname(), socket.gethostname().split(".")[0]}
+        for path, key in ((Path("/etc/hostname"), ""), (Path("/etc/machine-info"), "PRETTY_HOSTNAME=")):
+            text = read_file(path)
+            for line in text.splitlines():
+                if key and line.startswith(key):
+                    hosts.add(line[len(key):].strip().strip('"'))
+                elif not key and line.strip():
+                    hosts.add(line.strip())
+        return cls(user, full_name, tuple(sorted(hosts, key=len, reverse=True)),
+                   str(Path(os.environ.get("HOME") or home)))
+
+
+def _word(text: str, word: str, replacement: str) -> str:
+    return re.sub(r"(?<![\w.-])" + re.escape(word) + r"(?![\w-])", replacement, text)
+
+
+def _ipv6(m: re.Match) -> str:
+    candidate = m.group(0)
+    if candidate.count(":") < 2 or len(candidate) < 3:
+        return candidate
+    try:
+        ipaddress.IPv6Address(candidate)
+    except ValueError:
+        return candidate
+    return "<ipv6>"
+
+
+def redact(text: str, r: Redactor) -> str:
+    """Remove what identifies you or this computer (REMOVED) from one file's text."""
+    homes = {r.home} if r.home else set()
+    if r.user:
+        homes |= {f"/home/{r.user}", f"/var/home/{r.user}"}
+    for h in sorted(homes, key=len, reverse=True):
+        if h not in ("", "/"):
+            text = text.replace(h, "~")
+    text = re.sub(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "<email>", text)
+    text = re.sub(r"(?<![\w:])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![\w:])", "<mac>", text)
+    text = re.sub(r"(?<![\w:.])(?=[0-9A-Fa-f]*:[0-9A-Fa-f]*:)[0-9A-Fa-f:]{2,39}(?![\w:])", _ipv6, text)
+    text = re.sub(r"(?<![\w.])(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}(?![\w.])", "<ipv4>",
+                  text)
+    # Wi-Fi network names: wpa_supplicant ("SSID 'Home'", "ssid=\"Home\""), NetworkManager (connection names are the
+    # network's name by default: "starting connection 'Home'", "set 'Home' (wlp4s0) as default").
+    text = re.sub(r"(?i)(\bssid[ =:]+)(['\"])(.*?)\2", r"\1\2<ssid>\2", text)
+    text = re.sub(r"(?i)(\bssid[=:])(?!['\"<])\S+", r"\1<ssid>", text)
+    text = re.sub(r"(?im)^(.*(?:NetworkManager|wpa_supplicant|nm-).*)$",
+                  lambda m: re.sub(r"'[^'\n]*'", "'<redacted>'", m.group(1)), text)
+    text = re.sub(r"(?i)(\b(?:SerialNumber|Serial[ _]Number|serial|iSerial)(?:\s*[=:]\s*|\s+\d+\s+))(?!<)[\w./-]{3,}",
+                  r"\1<serial>", text)
+    for name in (r.full_name, r.full_name.split()[0] if len(r.full_name.split()) > 1 else ""):
+        if len(name) >= 3:
+            text = _word(text, name, "<name>")
+    if len(r.user) >= 3:
+        text = _word(text, r.user, "<user>")
+    for host in r.hosts:
+        if len(host) >= 3:
+            text = _word(text, host, "<host>")
+    return text
+
+
+# ------------------------------------------------------------------------------------------- collecting ---
+
+def read_file(path: Path) -> str:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def run(*cmd: str, timeout: int = TIMEOUT) -> str:
+    """A program's output in English, or 'unavailable' when it is missing, fails to start or hangs."""
+    if not shutil.which(cmd[0]):
+        return UNAVAILABLE
+    try:
+        r = subprocess.run(list(cmd), capture_output=True, text=True, timeout=timeout, errors="replace",
+                           env={**os.environ, "LC_ALL": "C.UTF-8", "SYSTEMD_COLORS": "0", "NO_COLOR": "1"},
+                           stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return UNAVAILABLE
+    out = ANSI.sub("", (r.stdout or "") + (r.stderr or ""))
+    return out if out.strip() else ("" if r.returncode == 0 else UNAVAILABLE)
+
+
+def section(title: str, body: str) -> str:
+    return f"### {title}\n{body.rstrip()}\n"
+
+
+def can_read_system_journal() -> bool:
+    """Fedora lets root and the wheel, adm and systemd-journal groups read the whole journal."""
+    if os.geteuid() == 0:
+        return True
+    names = set()
+    for gid in os.getgroups():
+        try:
+            names.add(grp.getgrgid(gid).gr_name)
+        except KeyError:
+            pass
+    return bool(names & {"wheel", "adm", "systemd-journal"})
+
+
+def system_journal_commands() -> list[list[str]]:
+    base = ["journalctl", "--no-pager", "-p", "warning", "--no-hostname", "-o", "short-monotonic", "-n", "2000"]
+    return [base + ["-b"], base + ["-b", "-1"]]
+
+
+def system_journal() -> str:
+    if not can_read_system_journal():
+        return NEEDS_ADMIN
+    return "\n".join(section(" ".join(c), run(*c, timeout=30)) for c in system_journal_commands())
+
+
+def rpm_ostree_status() -> str:
+    out = run("rpm-ostree", "status", "--json")
+    try:
+        data = json.loads(out)
+    except ValueError:
+        return UNAVAILABLE
+    deployments = [{k: d[k] for k in DEPLOYMENT_KEYS if k in d} for d in data.get("deployments", [])]
+    return json.dumps({"deployments": deployments}, indent=2) + "\n"
+
+
+def hardware() -> str:
+    dmi = "\n".join(f"{k}: {read_file(Path(os.environ.get('BUGOS_SYS', '/sys')) / 'class/dmi/id' / k).strip()}"
+                    for k in DMI)
+    return section("lspci -nnk", run("lspci", "-nnk")) + section("lsusb", run("lsusb")) + section("DMI", dmi)
+
+
+def boot() -> str:
+    blame = run("systemd-analyze", "blame", "--no-pager")
+    if blame != UNAVAILABLE:
+        blame = "\n".join(blame.splitlines()[:20])
+    return (section("systemd-analyze time", run("systemd-analyze", "time"))
+            + section("systemd-analyze blame (top 20)", blame)
+            + section("systemctl --failed", run("systemctl", "--failed", "--no-pager", "--plain")))
+
+
+def collect(include_apps: bool = True, checks: str | None = None, journal: str | None = None) -> dict[str, str]:
+    """{file name: text} for every file of FILES, not yet redacted. checks: the Troubleshoot results as text (the
+    page has them; otherwise they are run now). journal: the system journal read as an administrator."""
+    if checks is None:
+        import bugos_troubleshoot
+        checks = bugos_troubleshoot.als_tekst(bugos_troubleshoot.alles_controleren())
+    image = read_file(Path("/usr/share/bugos/image-info.json")) or UNAVAILABLE
+    os_release = read_file(Path("/etc/os-release")) or read_file(Path("/usr/lib/os-release")) or UNAVAILABLE
+    files = {
+        "checks.txt": checks,
+        "image.json": image,
+        "os-release": os_release,
+        "uname.txt": run("uname", "-srvmo"),
+        "rpm-ostree-status.json": rpm_ostree_status(),
+        "hardware.txt": hardware(),
+        "storage.txt": run("lsblk", "-o", "NAME,SIZE,TYPE,FSTYPE,FSUSE%,ROTA,TRAN"),
+        "boot.txt": boot(),
+        "journal-system.txt": journal if journal is not None else system_journal(),
+        "journal-user.txt": run("journalctl", "--user", "--no-pager", "-b", "-p", "warning", "-o", "short-monotonic",
+                                "-n", "1000", timeout=30),
+        "crashes.txt": run("coredumpctl", "list", "--since=-7d", "--no-pager"),
+        "audio.txt": run("wpctl", "status"),
+        "display.txt": run("kscreen-doctor", "-o"),
+        "network.txt": section("nmcli general", run("nmcli", "-t", "-f", "STATE,CONNECTIVITY,WIFI-HW,WIFI", "general"))
+        + section("nmcli device", run("nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device")),
+        "apps.txt": run("flatpak", "list", "--app", "--columns=application,version,branch,installation")
+        if include_apps else "Not included.",
+    }
+    return {name: files[name] for name, _ in FILES}
+
+
+def readme(stamp: str) -> str:
+    lines = [f"BugOS system report, {stamp}", "", "Files:"]
+    lines += [f"  {name:<24} {what}" for name, what in FILES]
+    lines += ["", "Removed from every file: " + ", ".join(REMOVED) + ".",
+              "No personal files are included. BugOS does not upload this report.", ""]
+    return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------------------------- the archive ---
+
+def default_name(now: float | None = None) -> str:
+    return time.strftime("bugos-report-%Y%m%d-%H%M.tar.zst", time.localtime(now))
+
+
+def default_folder() -> Path:
+    """Documents (xdg-user-dir DOCUMENTS, else ~/Documents), or the home folder."""
+    try:
+        r = subprocess.run(["xdg-user-dir", "DOCUMENTS"], capture_output=True, text=True, timeout=5)
+        p = Path(r.stdout.strip())
+        if r.returncode == 0 and p.is_dir() and p != Path.home():   # not set up: xdg-user-dir says the home folder
+            return p
+    except (OSError, subprocess.SubprocessError):
+        pass
+    documents = Path.home() / "Documents"
+    return documents if documents.is_dir() else Path.home()
+
+
+def _tar_bytes(folder: str, files: dict[str, str], mtime: float) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for name, text in files.items():
+            data = text.encode("utf-8")
+            info = tarfile.TarInfo(f"{folder}/{name}")
+            info.size, info.mtime, info.mode = len(data), int(mtime), 0o644
+            tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def _zstd(data: bytes) -> bytes:
+    """zstd compression: the zstd program (in the image), or Python 3.14's compression.zstd."""
+    if shutil.which("zstd"):
+        r = subprocess.run(["zstd", "-q", "-19", "-c"], input=data, capture_output=True, timeout=120)
+        if r.returncode == 0:
+            return r.stdout
+    try:
+        from compression import zstd  # type: ignore[import-not-found]  (Python 3.14)
+        return zstd.compress(data)
+    except ImportError as e:
+        raise OSError("zstd is not available") from e
+
+
+def write_archive(dest: Path, files: dict[str, str], now: float | None = None) -> Path:
+    """Write the archive (.zip by its name, otherwise .tar.zst) with its files in one folder, through a temporary
+    file next to it (no half archive under the real name)."""
+    now = time.time() if now is None else now
+    folder = time.strftime("bugos-report-%Y%m%d-%H%M", time.localtime(now))
+    dest = Path(dest)
+    tmp = dest.with_name(f".{dest.name}.part")
+    try:
+        if dest.suffix.lower() == ".zip":
+            with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+                for name, text in files.items():
+                    zi = zipfile.ZipInfo(f"{folder}/{name}", time.localtime(now)[:6])
+                    zi.compress_type = zipfile.ZIP_DEFLATED
+                    z.writestr(zi, text)
+        else:
+            tmp.write_bytes(_zstd(_tar_bytes(folder, files, now)))
+        os.replace(tmp, dest)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return dest
+
+
+def build(include_apps: bool = True, checks: str | None = None, journal: str | None = None,
+          redactor: Redactor | None = None, now: float | None = None) -> dict[str, str]:
+    """Every file of the archive, redacted, plus README.txt."""
+    now = time.time() if now is None else now
+    redactor = redactor or Redactor.for_this_computer()
+    files = {name: redact(text, redactor) for name, text in collect(include_apps, checks, journal).items()}
+    files["README.txt"] = readme(time.strftime("%Y-%m-%d %H:%M", time.localtime(now)))
+    return files
+
+
+def save(dest: str | Path, include_apps: bool = True, checks: str | None = None, journal: str | None = None,
+         redactor: Redactor | None = None) -> tuple[Path, int, int]:
+    """Collect, redact and write the report. (path, number of files, size in bytes)."""
+    now = time.time()
+    files = build(include_apps, checks, journal, redactor, now)
+    path = write_archive(Path(dest), files, now)
+    size = path.stat().st_size
+    unavailable = sorted(n for n, text in files.items() if text.strip() in (UNAVAILABLE, NEEDS_ADMIN))
+    log(f"report written, {len(files)} files, {size} bytes, {path.suffix.lstrip('.')}"
+        + (f", unavailable: {', '.join(unavailable)}" if unavailable else ""))
+    return path, len(files), size
+
+
+def file_list() -> list[str]:
+    """For the Details of the save dialog: one line per file, in your language where it matters."""
+    return [name for name, _ in FILES] + ["README.txt"]
+
+
+def summary() -> str:
+    return t("Bevat systeemlogboeken en hardwaregegevens. Geen persoonlijke bestanden.",
+             "Includes system logs and hardware details. No personal files.")
