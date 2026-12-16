@@ -104,6 +104,13 @@ for d in /usr/share/applications/bugos-*.desktop; do
     klopt '[ -z "$uit" ]' "starter: $(basename "$d") is geldig ${uit:+($uit)}"
     icoon="$(sed -n 's/^Icon=//p' "$d" | head -1)"
     gevonden="$(find /usr/share/icons/BugOS /usr/share/icons/hicolor -name "$icoon.svg" -o -name "$icoon.png" 2>/dev/null | head -1)"
+    # A launcher that only shows once a Flatpak app is installed (TryExec in /var/lib/flatpak/exports/bin, like Steam
+    # Big Picture) uses that app's icon, which Flatpak exports with it. The image does not have the app yet.
+    if [ -z "$gevonden" ] && grep -q '^TryExec=/var/lib/flatpak/exports/bin/' "$d" &&
+        [ ! -e "$(sed -n 's/^TryExec=//p' "$d" | head -1)" ]; then
+        echo "OK    icon: $icoon (from $(basename "$d")) comes with its Flatpak app, hidden until it is installed"
+        continue
+    fi
     klopt '[ -n "$gevonden" ]' "pictogram: $icoon (uit $(basename "$d")) bestaat"
 done
 

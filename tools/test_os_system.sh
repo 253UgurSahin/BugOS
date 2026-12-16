@@ -249,6 +249,9 @@ nep notify-send 'exit 0'
 # U178: nog geen internet: niet 'niets aan de hand' (0), maar een fout, zodat systemd het later opnieuw probeert.
 printf '{"deployments":[{"booted":true,"timestamp":2000,"container-image-reference":"ostree-image-signed:docker://ghcr.io/x/bugos:latest","container-image-reference-digest":"sha256:aa"}]}' >"$TMP/status.json"
 nep skopeo 'exit 1'
+# Offline for NetworkManager. Without this the real nmcli answered: in the image build NetworkManager is not running,
+# so it said nothing, and with the build container's default route that counts as online (lib.sh bugos_online).
+nep nmcli 'echo none'
 draai bugos-updatecheck
 klopt '[ "$code" -ne 0 ] && grep -q "^Restart=on-failure" "$ROOT/system_files/usr/lib/systemd/user/bugos-updatecheck.service"' \
     "U178: updatecheck zonder internet: later opnieuw proberen (code $code), niet pas morgen"
