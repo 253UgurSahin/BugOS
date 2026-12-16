@@ -337,6 +337,11 @@ TEKENS = {
 }
 STYLE_REDEN = "style.sh verbergt, hernoemt, zet een pictogram of zet een plug-in uit; elke stap slaat een ontbrekend bestand over"
 TOEGESTAAN = {
+    # Settings > Firewall: friendly names for processes that may listen for connections (KDE Connect can come from
+    # Flathub) and firewalld's own 'kdeconnect' service in the sample data; a name in a table is not a dependency.
+    "system_files/usr/lib/bugos/python/bugos_firewall.py": {"kde-connect": "only sample data and a firewalld service name"},
+    "system_files/usr/lib/bugos/python/bugos_settings_firewall.py": {
+        p: "only a process name in the table of known listeners" for p in ("kde-connect", "krfb")},
     # Winkel, pagina Windows-programma's: 'Notepad++ / Kladblok -> Kate' wijst naar Kate van Flathub (org.kde.kate,
     # te installeren in de Winkel), niet naar het systeempakket dat hier weggaat.
     "system_files/usr/share/bugos/windows-apps.json": {"kate": "Flathub-app org.kde.kate via de Winkel, niet het pakket"},
