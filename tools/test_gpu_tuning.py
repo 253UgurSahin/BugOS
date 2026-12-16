@@ -459,6 +459,19 @@ check((hw / "power1_cap").read_text().strip() == "304000000"
 lactd.close()
 
 # ================================================================================================ guard ===
+def gpu_notice_gone(state: Path) -> bool:
+    """bugos_gpu.reset_notice() as Settings, Help and the notification see it, for this state folder."""
+    before = os.environ.get("BUGOS_GPU_STATE")
+    os.environ["BUGOS_GPU_STATE"] = str(state)
+    try:
+        return not gpu.reset_notice()
+    finally:
+        if before is None:
+            os.environ.pop("BUGOS_GPU_STATE")
+        else:
+            os.environ["BUGOS_GPU_STATE"] = before
+
+
 state = TMP / "guard"
 config = state / "etc-lact" / "config.yaml"
 config.parent.mkdir(parents=True)
@@ -479,10 +492,22 @@ check(len(failed) == 1 and failed[0].read_text() == "gpus:\n  x: {power_cap: 280
 check((state / "reset-notice").exists() and stat.S_IMODE((state / "reset-notice").stat().st_mode) == 0o644
       and "systemctl disable lactd.service" in calls() and "ended uncleanly" in (state / "journal").read_text(),
       "guard: a notice for the session (0644), lactd disabled, a warning in the journal")
-(state / "reset-notice").unlink()
+notice_text = (state / "reset-notice").read_text()
+run_helper(state, "guard-shutdown")
+run_helper(state, "guard-boot")   # the next boot, after a clean shutdown
+check(not (state / "reset-notice").exists() and gpu_notice_gone(state) and (state / "running").exists()
+      and "reset notice of the previous boot cleared" in (state / "journal").read_text(),
+      f"guard: the notice lasts one boot: a clean shutdown and the next boot remove it ({notice_text.strip()})")
+run_helper(state, "guard-shutdown")
+run_helper(state, "guard-boot")
+check(not (state / "reset-notice").exists() and len(list(state.glob("config-*.yaml.failed"))) == 1,
+      "guard: later clean boots: still no notice, nothing reset")
 r = run_helper(state, "guard-boot")   # unclean again, but nothing tuned now
 check(len(list(state.glob("config-*.yaml.failed"))) == 1 and not (state / "reset-notice").exists(),
       "guard: unclean but untuned: nothing to do")
+(state / "reset-notice").write_text(notice_text)   # a notice from the boot before, then another crash, untuned
+r = run_helper(state, "guard-boot")
+check(not (state / "reset-notice").exists(), "guard: an old notice never outlives the boot after it, crash or not")
 
 # ========================================================================================== unlock/lock ===
 state = TMP / "od"
@@ -595,14 +620,26 @@ fake("bugos-settings", f'echo "$*" >>"{TMP}/opened"')
 os.environ["PATH"] = f"{BIN}:{os.environ['PATH']}"
 os.environ["XDG_STATE_HOME"] = str(TMP / "xdg-state")
 check(gpu.notify_reset() == 0 and not (TMP / "notified").exists(), "notice: none without a reset-notice file")
-(TMP / "state-start" / "reset-notice").write_text("x\n")
+boot = TMP / "proc-boot"
+(boot / "sys" / "kernel" / "random").mkdir(parents=True)
+(boot / "sys" / "kernel" / "random" / "boot_id").write_text("boot-a\n")
+os.environ["BUGOS_PROC"] = str(boot)
+(TMP / "state-start" / "reset-notice").write_text("2026-12-15T22:10:00 0000:03:00.0\n")
 gpu.notify_reset()
 time.sleep(0.3)
 gpu.notify_reset()
 sent_lines = (TMP / "notified").read_text().splitlines()
 check(len(sent_lines) == 1 and "Graphics card settings reset" in sent_lines[0] and "--action=settings=Settings"
       in sent_lines[0] and (TMP / "opened").read_text().strip() == "graphics-card",
-      f"notice: once per boot, 'Graphics card settings reset' with Settings, which opens the page ({sent_lines})")
+      f"notice: once, 'Graphics card settings reset' with Settings, which opens the page ({sent_lines})")
+(boot / "sys" / "kernel" / "random" / "boot_id").write_text("boot-b\n")
+gpu.notify_reset()   # a later boot with the same notice (the guard did not run): not again
+check(len((TMP / "notified").read_text().splitlines()) == 1, "notice: the same reset is never told twice, not in a later boot")
+(TMP / "state-start" / "reset-notice").write_text("2026-12-16T20:00:00 0000:03:00.0\n")
+gpu.notify_reset()   # a new crash reset: told again
+time.sleep(0.3)
+check(len((TMP / "notified").read_text().splitlines()) == 2, "notice: a new crash reset is told again")
+os.environ.pop("BUGOS_PROC")
 (TMP / "state-start" / "reset-notice").unlink()
 
 # ============================================================================================ the page ===
@@ -611,7 +648,9 @@ spec = importlib.util.spec_from_loader("instellingen", loader)
 mod = importlib.util.module_from_spec(spec)
 sys.modules["instellingen"] = mod
 loader.exec_module(mod)
-from PySide6.QtCore import QThreadPool  # noqa: E402
+from PySide6.QtCore import QObject, QThreadPool, QTimer, Signal  # noqa: E402
+import shiboken6  # noqa: E402
+from PySide6.QtGui import QAccessible  # noqa: E402
 from PySide6.QtWidgets import QDialog  # noqa: E402
 
 import bugos_settings_gpu as sg  # noqa: E402
@@ -648,7 +687,14 @@ texts = " ".join(w.text() for w in page.findChildren(sg.QWidget) if hasattr(w, "
                  and isinstance(w.text(), str))
 check(not any(x in texts for x in ("°C ·", " W ·", "pp_od", "0x", "1002:")),
       "page: no live numbers or driver jargon in the header (G4)")
+closed_icon = page.advanced_row.pijl.pixmap().toImage()
+check(page.advanced_row.property("uitgeklapt") is False and not QAccessible.queryAccessibleInterface(
+      page.advanced_row).state().expanded, "page: Advanced is a collapsed expander at first")
 page.toggle_advanced()
+access = QAccessible.queryAccessibleInterface(page.advanced_row).state()
+check(page.advanced_row.property("uitgeklapt") is True and access.expandable and access.expanded
+      and page.advanced_row.pijl.pixmap().toImage() != closed_icon,
+      "page: Advanced expands in place: the chevron turns down and a screen reader hears 'expanded'")
 check(page.unlock_row.isVisibleTo(page) and page.unlock_row.uitleg.text()
       == "Unlocks the fan curve, clock and voltage. Restart required." and not page.clock_row.isVisibleTo(page),
       "page: Advanced without overdrive: only 'Advanced tuning' with 'Turn on…'")
@@ -675,12 +721,20 @@ sg.GraphicsCardPage.HELPER = [sys.executable, str(HELPER)]
 answers: list[bool] = []
 
 
-class FakeKeep:
-    def __init__(self, _parent, seconds: int = 15):
-        pass
+class FakeKeep(QObject):
+    """Answers "Keep these settings?" from the list, right after it opens (as the page uses it: open(), finished)."""
+    finished = Signal(int)
 
-    def exec(self):
-        return QDialog.DialogCode.Accepted if answers.pop(0) else QDialog.DialogCode.Rejected
+    def __init__(self, _parent, seconds: int = 15):
+        super().__init__()
+        self.timer = QTimer()
+
+    def open(self):
+        answer = QDialog.DialogCode.Accepted if answers.pop(0) else QDialog.DialogCode.Rejected
+        QTimer.singleShot(50, lambda: self.finished.emit(answer))
+
+    def reject(self):
+        self.finished.emit(QDialog.DialogCode.Rejected)
 
 
 real_keep = sg.KeepDialog
@@ -726,7 +780,52 @@ with Real():
     settle()
     check(page.melding.tekst.text() == "Graphics card settings reset. The computer did not shut down properly.",
           "page: after a guard reset the page says so")
-    (TMP / "state-page" / "reset-notice").unlink()
+    tuned_before = (TMP / "state-page" / "state.json").read_text()
+    (TMP / "state-page" / "state.json").write_text(json.dumps({"cards": {}}))   # as the guard leaves it
+    page.ververs()
+    settle()
+    check(page.saved == {} and page.reset_button.isEnabled() and not page.apply_button.isEnabled()
+          and page.melding.isVisibleTo(page), "page: after a guard reset Reset is on, also with nothing tuned")
+    page.ask_reset()
+    deadline = time.monotonic() + 30
+    while (TMP / "state-page" / "reset-notice").exists() and time.monotonic() < deadline:
+        settle()
+        time.sleep(0.05)
+    settle()
+    check(not (TMP / "state-page" / "reset-notice").exists() and not page.melding.isVisibleTo(page)
+          and not page.reset_button.isEnabled(), "page: Reset clears the notice; the banner goes and Reset turns off")
+    (TMP / "state-page" / "state.json").write_text(tuned_before)
+    page.ververs()
+    settle()
+
+    # The helper reverts by itself while "Keep these settings?" is still open (its 15 s start first): the question
+    # closes with it, nothing touches the finished process, and the page says Reverted.
+    sg.KeepDialog = real_keep
+    os.environ["BUGOS_GPU_CONFIRM_SECONDS"] = "1"
+    slot_errors: list = []
+    real_hook = sys.excepthook
+    sys.excepthook = lambda *a: slot_errors.append(a[1])
+    page.power.balk.setValue(260)
+    settle()
+    page.apply()
+    deadline = time.monotonic() + 30
+    while page.keep_dialog is None and page.proc is not None and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.02)
+    dialog = page.keep_dialog
+    opened = dialog is not None and dialog.isVisible()
+    while page.proc is not None and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.02)
+    settle()
+    sys.excepthook = real_hook
+    check(opened and not (shiboken6.isValid(dialog) and dialog.isVisible()) and page.keep_dialog is None and not slot_errors
+          and page.melding.tekst.text() == "Reverted." and lactd.commands()[-1] == "confirm_pending_config:revert"
+          and json.loads((TMP / "state-page" / "state.json").read_text())["cards"][SLOT]["power_cap"] == 280,
+          f"page: the helper reverts first: the question closes, 'Reverted.', no error ({slot_errors})")
+    os.environ["BUGOS_GPU_CONFIRM_SECONDS"] = "10"
+    sg.KeepDialog = FakeKeep
+    (TMP / "state-page" / "reset-notice").unlink(missing_ok=True)
     os.environ["BUGOS_SYS"] = str(intel)
     page.card = None
     page.ververs()
@@ -750,6 +849,8 @@ while d.isVisible() and time.monotonic() < deadline:
     app.processEvents()
     time.sleep(0.05)
 check(not d.isVisible() and d.result() == QDialog.DialogCode.Rejected, "dialog: no answer -> it closes as Revert")
+d1 = sg.KeepDialog(None, seconds=1)
+check(d1.count.text() == "Reverting in 1 second.", f"dialog: 'Reverting in 1 second.' ({d1.count.text()})")
 
 print(f"{failures} failure(s).")
 sys.exit(1 if failures else 0)

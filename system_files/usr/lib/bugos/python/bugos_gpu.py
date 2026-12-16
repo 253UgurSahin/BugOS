@@ -612,19 +612,22 @@ def sample_cards(overdrive: bool | None = None) -> list[Card]:
 # ------------------------------------------------------------------------------------- the reset notice ---
 
 def notify_reset() -> int:
-    """bugos-gpu-notice.service: once per boot, tell that the guard reset the tuning (with a Settings button)."""
+    """bugos-gpu-notice.service: tell once that the guard reset the tuning (with a Settings button).
+
+    The guard removes the notice at the next boot; on top of that every user sees each notice (its time stamp and
+    slots) only once, so a notice that outlives its boot never comes back."""
     import subprocess
 
     from bugos_base import t
     if not reset_notice():
         return 0
-    boot_id = _read(Path("/proc/sys/kernel/random/boot_id"))
+    key = _read(notice_file()) or _read(Path(os.environ.get("BUGOS_PROC", "/proc")) / "sys/kernel/random/boot_id")
     seen = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "bugos" / "gpu-reset-notice"
-    if boot_id and _read(seen) == boot_id:
+    if key and _read(seen) == key:
         return 0
     try:
         seen.parent.mkdir(parents=True, exist_ok=True)
-        seen.write_text(boot_id + "\n", encoding="utf-8")
+        seen.write_text(key + "\n", encoding="utf-8")
     except OSError:
         pass
     try:

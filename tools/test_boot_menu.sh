@@ -10,7 +10,7 @@ set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCRIPT="$ROOT/system_files/usr/libexec/bugos-boot-menu"
 UNIT="$ROOT/system_files/usr/lib/systemd/system/bugos-boot-menu.service"
-TMP="$(mktemp -d)"
+TMP="$(mktemp -d)" && [ -d "$TMP" ] || { echo "FAIL  mktemp failed, nothing run"; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 errors=0
 check() { if eval "$1"; then echo "OK    $2"; else echo "FAIL  $2"; errors=$((errors + 1)); fi; }

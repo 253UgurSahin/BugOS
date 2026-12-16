@@ -1,4 +1,5 @@
-# BugOS: one notification per boot when bugos-gpu-guard reset the graphics card tuning after an unclean shutdown.
+# BugOS: one notification when bugos-gpu-guard reset the graphics card tuning after an unclean shutdown (the notice
+# lasts for the boot after the crash only; each reset is told once).
 [Unit]
 Description=Tell that the graphics card settings were reset
 ConditionPathExists=/var/lib/bugos/gpu/reset-notice

@@ -466,9 +466,10 @@ def venster() -> int:
 
     class InOrde(QFrame):
         """Everything that is fine, folded into one card: a tick, 'n things are fine' and small chips.
-        Click the top line to unfold it and read what was checked."""
+        Click the top line to unfold it and read what was checked. A line with an action ('Reset to default') gets
+        a quiet button next to it; repareer(knop, f) runs it like a problem card's button."""
 
-        def __init__(self, goed: list[Uitslag], onbekend: list[Uitslag]):
+        def __init__(self, goed: list[Uitslag], onbekend: list[Uitslag], repareer=None):
             super().__init__()
             self.setObjectName("inorde")
             lay = QVBoxLayout(self)
@@ -503,12 +504,22 @@ def venster() -> int:
             dl = QVBoxLayout(self.details)
             dl.setContentsMargins(px(32), 0, 0, 0)
             dl.setSpacing(px(8))
+            self.knoppen: list = []
             for u in goed + onbekend:
+                rij = QHBoxLayout()
+                rij.setSpacing(px(12))
                 r = QVBoxLayout()
                 r.setSpacing(0)
                 r.addWidget(label(u.naam, "rij"))
                 r.addWidget(label(u.tekst, "klein"))
-                dl.addLayout(r)
+                rij.addLayout(r, 1)
+                if u.repareer and u.repareer_tekst and repareer is not None:
+                    knop = Knop(u.repareer_tekst, "rand")
+                    knop.setAccessibleDescription(f"{u.naam}. {u.tekst}")
+                    knop.clicked.connect(lambda _=False, k=knop, f=u.repareer: repareer(k, f))
+                    rij.addWidget(knop, 0, Qt.AlignmentFlag.AlignVCenter)
+                    self.knoppen.append(knop)
+                dl.addLayout(rij)
             lay.addWidget(self.details)
             self.klap(False)
 
@@ -694,7 +705,7 @@ def venster() -> int:
             for u in sorted(problemen, key=lambda x: {PROBLEEM: 0, LET_OP: 1}[x.stand]):
                 self.blokken.append(self.probleem_kaart(u))
             if goed or onbekend:
-                self.blokken.append(InOrde(goed, onbekend))
+                self.blokken.append(InOrde(goed, onbekend, self.repareer))
             for b in self.blokken:
                 self.groep_plek.addWidget(b)
 

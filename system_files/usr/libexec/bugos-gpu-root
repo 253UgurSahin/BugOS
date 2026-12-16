@@ -10,6 +10,7 @@
   bugos-gpu-root unlock | lock         Add or remove amdgpu's overdrive bit as a kernel argument (after a restart).
   bugos-gpu-root guard-boot            After an unclean shutdown with tuning active: back to defaults, keep the old
                                        LACT config as config-<date>.yaml.failed, leave a notice for the session.
+                                       The notice lasts for that one boot: the next guard-boot removes it.
   bugos-gpu-root guard-shutdown        A clean shutdown.
 
 Values (all optional, None = driver default): power_cap (W), fan_curve ([[°C, %], ...]), zero_rpm (bool),
@@ -330,6 +331,10 @@ def guard_boot() -> int:
     running = gpu.state_dir() / "running"
     gpu.state_dir().mkdir(parents=True, exist_ok=True)
     state = gpu.read_state()
+    # The notice lives for exactly one boot: the one right after the crash. Any later boot starts without it.
+    if gpu.notice_file().exists():
+        gpu.notice_file().unlink(missing_ok=True)
+        gpu.log("guard: reset notice of the previous boot cleared")
     if running.exists() and state["cards"]:
         kept = gpu.state_dir() / f"config-{datetime.date.today().isoformat()}.yaml.failed"
         config = gpu.lact_config_path()

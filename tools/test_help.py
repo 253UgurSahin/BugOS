@@ -255,5 +255,25 @@ klopt("controle_videokaart]" in (ROOT / "system_files/usr/bin/bugos-help").read_
       and bh.ICONEN.get("controle_videokaart") == "lijn:videokaart",
       "graphics card: Help checks it, with its own icon")
 
+# The window: custom tuning is fine (under "things are fine"), but its "Reset to default" is one click away there.
+w.show()
+w.toon([_g2])
+app.processEvents()
+_card = w.blokken[-1]
+_card.kop.setChecked(True)
+app.processEvents()
+_reset = [k for k in _card.findChildren(bugos_ui.Knop) if k.text() == "Reset to default"]
+klopt(len(w.blokken) == 1 and len(_reset) == 1 and _reset[0].isVisible(),
+      f"graphics card: custom settings unfolded show a 'Reset to default' button ({[k.text() for k in _reset]})")
+_gedaan_gpu: list = []
+bh.CONTROLES = []
+w.toon([bh.Uitslag(_g2.naam, bh.OK, _g2.tekst, lambda: _gedaan_gpu.append(1), _g2.repareer_tekst)])
+app.processEvents()
+w.blokken[-1].kop.setChecked(True)
+app.processEvents()
+next(k for k in w.blokken[-1].findChildren(bugos_ui.Knop) if k.text() == "Reset to default").click()
+klopt(wacht(lambda: _gedaan_gpu == [1] and not w.klusjes, 10), "graphics card: that button runs the reset")
+w.close()
+
 print(f"{fouten} fout(en).")
 sys.exit(1 if fouten else 0)

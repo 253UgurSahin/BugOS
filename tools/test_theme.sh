@@ -8,7 +8,7 @@
 # Gebruik:  bash tools/test_theme.sh
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TMP="$(mktemp -d)"
+TMP="$(mktemp -d)" && [ -d "$TMP" ] || { echo "FAIL  mktemp failed, nothing run"; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin" "$TMP/thuis/.config" "$TMP/kde" "$TMP/thuis/.local/share/bugos/windows" "$TMP/konsole"
 fouten=0

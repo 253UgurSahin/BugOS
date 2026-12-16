@@ -216,6 +216,20 @@ tests = sorted(p.name for p in (ROOT / "tools").glob("test_*") if p.suffix in ("
 mist = [t for t in tests if f"tools/{t}" not in bouw]
 klopt(not mist, f"build.yml: draait elke test uit tools/ ({len(tests)})" + (f"; mist: {mist}" if mist else ""))
 
+# Shell tests put fake commands in "$TMP/bin": if mktemp fails (a full disk) and TMP is "", they would write to and
+# delete from /bin. Every one must stop right there.
+_tmp_tests = {p.name: p.read_text(encoding="utf-8") for p in sorted((ROOT / "tools").glob("test_*.sh"))}
+_tmp_tests = {n: s for n, s in _tmp_tests.items() if re.search(r'^TMP="\$\(mktemp -d\)"', s, re.M)}
+_unguarded = [n for n, s in _tmp_tests.items()
+              if not re.search(r'^TMP="\$\(mktemp -d\)" && \[ -d "\$TMP" \] \|\| \{ [^}]*exit 1; \}$', s, re.M)]
+klopt(len(_tmp_tests) >= 10 and not _unguarded,
+      f"shell tests: stop when mktemp fails ({len(_tmp_tests)})" + (f"; unguarded: {_unguarded}" if _unguarded else ""))
+if "test_game_mode.sh" in _tmp_tests and "test_game_mode.sh" not in _unguarded:   # never run an unguarded one this way
+    _r = subprocess.run(["bash", str(ROOT / "tools" / "test_game_mode.sh")], capture_output=True, text=True,
+                        timeout=60, check=False, env={**os.environ, "TMPDIR": str(ROOT / "tools" / "no-such-dir")})
+    klopt(_r.returncode == 1 and _r.stdout.strip() == "FAIL  mktemp failed, nothing run",
+          f"shell tests: with no temporary folder, test_game_mode.sh stops before it runs anything ({_r.stdout[-200:]!r})")
+
 # U022: app-namen volgen de taal die je in KDE kiest (LANGUAGE), ook als LANG Engels is
 import configparser as _cp  # noqa: E402
 import bugos_desktop  # noqa: E402

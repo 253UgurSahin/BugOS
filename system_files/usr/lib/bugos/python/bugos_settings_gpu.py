@@ -17,7 +17,7 @@ import bugos_gpu as gpu
 import bugos_steam_env as steam
 import bugos_upscaling as up
 from bugos_settings_onderdelen import Blad, Keuzes, op_achtergrond, schuifje
-from bugos_ui import Groep, Knop, Rij, kleur, label, px, sectie, t, vraag_ja
+from bugos_ui import Groep, Knop, Rij, kleur, label, lijn_icoon, px, sectie, t, vraag_ja, zet_label_icoon
 from PySide6.QtCore import QPointF, QProcess, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QSlider, QVBoxLayout, QWidget
@@ -246,7 +246,8 @@ class KeepDialog(QDialog):
         self._show_count()
 
     def _show_count(self) -> None:
-        self.count.setText(t("Terugzetten over {n} seconden.", "Reverting in {n} seconds.").format(n=self.left))
+        self.count.setText(t("Terugzetten over 1 seconde.", "Reverting in 1 second.") if self.left == 1 else
+                           t("Terugzetten over {n} seconden.", "Reverting in {n} seconds.").format(n=self.left))
 
     def _tick(self) -> None:
         self.left -= 1
@@ -274,6 +275,8 @@ class GraphicsCardPage(Blad):
         self.state: dict = {"cards": {}}
         self.saved: dict = {}
         self.proc: QProcess | None = None
+        self.keep_dialog: KeepDialog | None = None
+        self.notice = False
         self.result = ""
         self.loading = False
         self.limits: dict[str, tuple[int, int]] = {}
@@ -340,16 +343,17 @@ class GraphicsCardPage(Blad):
                                   "Fans stop while the card is cool."), self.zero_rpm)
         g.voeg(self.zero_rpm_row)
         self.advanced_row = Rij("code", t("Geavanceerd", "Advanced"), "", klikbaar=True, pijl=True)
+        self.advanced_row.setProperty("uitklapbaar", True)   # an expander: a screen reader hears expanded/collapsed
         self.advanced_row.geklikt.connect(self.toggle_advanced)
         g.voeg(self.advanced_row)
         self.advanced_open = False
         self.clock = ValueSlider("MHz", 5)
         self.clock.changed.connect(lambda _v: self.edited())
-        self.clock_row = Rij("grafiek", t("Kloksnelheid GPU", "GPU clock offset"), "", self.clock)
+        self.clock_row = Rij("grafiek", t("Kloksnelheid-offset GPU", "GPU clock offset"), "", self.clock)
         g.voeg(self.clock_row)
         self.voltage = ValueSlider("mV", 5)
         self.voltage.changed.connect(lambda _v: self.edited())
-        self.voltage_row = Rij("batterij", t("Spanning", "Voltage offset"), "", self.voltage)
+        self.voltage_row = Rij("batterij", t("Spanningsoffset", "Voltage offset"), "", self.voltage)
         g.voeg(self.voltage_row)
         self.mclk = ValueSlider("MHz", 1)
         self.mclk.changed.connect(lambda _v: self.edited())
@@ -415,8 +419,9 @@ class GraphicsCardPage(Blad):
             else gpu.default_slot(self.cards)
         self.build_chooser(slot)
         self.show_upscaling(data["offers"], data["upscaling"])
+        self.notice = bool(data["notice"])
         self.show_card(slot)
-        if data["notice"]:
+        if self.notice:
             self.melding.toon(t("Instellingen van de videokaart teruggezet. De computer is niet goed afgesloten.",
                                 "Graphics card settings reset. The computer did not shut down properly."),
                               "let_op", seconden=0)
@@ -484,7 +489,7 @@ class GraphicsCardPage(Blad):
         # Advanced: clocks and voltage with overdrive, else the unlock row.
         limits = gpu.ranges(card)
         if "clock_offset" in limits:
-            self.clock_row.titel.setText(t("Kloksnelheid GPU", "GPU clock offset"))
+            self.clock_row.titel.setText(t("Kloksnelheid-offset GPU", "GPU clock offset"))
             self.clock.set_range(*limits["clock_offset"])
             self.clock.zet(saved.get("clock_offset") or 0)
         elif "max_core_clock" in limits:
@@ -516,6 +521,10 @@ class GraphicsCardPage(Blad):
         self.advanced_row.zet_uitleg("" if self.advanced_open else
                                      t("Kloksnelheid en spanning", "Clock and voltage"))
         show = self.advanced_open
+        self.advanced_row.setProperty("uitgeklapt", show)
+        if self.advanced_row.pijl is not None:   # down while open, right while closed, like every expander here
+            zet_label_icoon(self.advanced_row.pijl, lijn_icoon("onder" if show else "rechts", "tekst3", 16,
+                                                               gekozen=None), 16)
         self.clock_row.setVisible(show and ("clock_offset" in self.limits or "max_core_clock" in self.limits))
         self.voltage_row.setVisible(show and "voltage_offset" in self.limits)
         self.mclk_row.setVisible(show and "max_memory_clock" in self.limits)
@@ -594,7 +603,7 @@ class GraphicsCardPage(Blad):
     def edited(self) -> None:
         busy = self.proc is not None
         self.apply_button.setEnabled(not busy and self.card is not None and self.current_values() != self.saved)
-        self.reset_button.setEnabled(not busy and bool(self.saved))
+        self.reset_button.setEnabled(not busy and (bool(self.saved) or self.notice))   # Reset also clears the notice
 
     # --------------------------------------------------------------------------------------------- apply ---
 
@@ -631,14 +640,32 @@ class GraphicsCardPage(Blad):
         while proc.canReadLine():
             word = bytes(proc.readLine()).decode(errors="replace").strip()
             if word == "PENDING":
-                keep = KeepDialog(self.window()).exec() == QDialog.DialogCode.Accepted
-                if self.proc is proc:
-                    proc.write(b"keep\n" if keep else b"revert\n")
+                self.ask_keep(proc)
             elif word in ("KEPT", "REVERTED"):
                 self.result = word
 
+    def ask_keep(self, proc: QProcess) -> None:
+        """'Keep these settings?' without a nested event loop: the answer goes to the helper when the dialog closes,
+        and only while that helper still runs (it reverts on its own after 15 s)."""
+        dialog = KeepDialog(self.window())
+        self.keep_dialog = dialog
+
+        def answered(result: int) -> None:
+            if self.keep_dialog is dialog:
+                self.keep_dialog = None
+            dialog.deleteLater()
+            if self.proc is proc and proc.state() != QProcess.ProcessState.NotRunning:
+                proc.write(b"keep\n" if result == QDialog.DialogCode.Accepted else b"revert\n")
+
+        dialog.finished.connect(answered)
+        dialog.open()
+
     def _helper_done(self, code: int, _status=None) -> None:
         proc, self.proc = self.proc, None
+        dialog, self.keep_dialog = self.keep_dialog, None
+        if dialog is not None:   # the helper already decided (no answer in time): the question is over
+            dialog.timer.stop()
+            dialog.reject()
         if proc is not None:
             self._helper_output_from(proc)
             proc.deleteLater()
@@ -672,6 +699,8 @@ class GraphicsCardPage(Blad):
             return
         if bi.VOORBEELD:
             bi._VB.setdefault("gpu_tuned", {}).pop(self.card.slot, None)
+            bi._VB["gpu_reset_notice"] = False
+            self.melding.hide()
             self.ververs()
             return
         slot = self.card.slot

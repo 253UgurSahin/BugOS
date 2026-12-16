@@ -444,8 +444,8 @@ GROEPEN: list[Indeling] = [
              "Grotere letters, vergrootglas, voorlezen.", "Bigger text, magnifier, read aloud.", [ZienPagina]),
     # Zoals Windows 11 (Apps > Geïnstalleerde apps): eerst je apps, met Verwijderen; dan de standaardprogramma's.
     Indeling("apps", SpelenPagina.icoon, "Apps en gamen", "Apps and gaming",
-             "Je apps verwijderen, standaardprogramma's, gamen en videokaart.",
-             "Remove your apps, default programs, gaming and graphics card.",
+             "Je apps, standaard-apps, gamen en videokaart.",
+             "Your apps, default apps, gaming and graphics card.",
              [AppsPagina, ProgrammasPagina, SpelenPagina, GraphicsCardPage]),
     # Opstart-apps hier en niet bij Apps. Advanced (all KDE settings) is the last sub-page here.
     Indeling("systeem", UpdatesPagina.icoon, "Updates en systeem", "Updates and system",
