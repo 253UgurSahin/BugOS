@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import bugos_config as bi
-from bugos_ui import Groep, Knop, Rij, sectie, t
-from bugos_settings_onderdelen import Blad, Doorloop, Regelaar, op_achtergrond, schuifje, tegelijk
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+import bugos_gear as gear
+from bugos_ui import Groep, Knop, Rij, label, px, schermmaat, sectie, t
+from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, Regelaar, menu_bij, op_achtergrond, schuifje,
+                                       tegelijk)
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QScrollArea, QSlider, QVBoxLayout, QWidget
 
 
 # ======================================================= makkelijker zien ===
@@ -87,6 +90,138 @@ class ZienPagina(Blad):
 
 # ======================================================== muis en touchpad ===
 
+def keuze_knop(tekst: str) -> Knop:
+    """A button that opens a short list, like a drop-down ('1000 Hz ⌄')."""
+    k = Knop(tekst, "gewoon", "lijn:onder")
+    k.setLayoutDirection(Qt.LayoutDirection.RightToLeft)   # the arrow on the right
+    return k
+
+
+def dialoog_lijst(d: QDialog, titel_tekst: str) -> tuple[QVBoxLayout, Groep]:
+    """A dialog with a title and a card of rows that scrolls when the mouse has many buttons or stages."""
+    d.setWindowTitle(titel_tekst)
+    d.setMinimumWidth(schermmaat((px(520), 0))[0][0])
+    lay = QVBoxLayout(d)
+    lay.setContentsMargins(24, 22, 24, 20)
+    lay.setSpacing(12)
+    lay.addWidget(label(titel_tekst, "kop2"))
+    groep = Groep()
+    groep.lay.setContentsMargins(4, 4, 4, 4)
+    vlak = QScrollArea()
+    vlak.setFrameShape(QFrame.Shape.NoFrame)
+    vlak.setWidgetResizable(True)
+    vlak.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    vlak.setWidget(groep)
+    vlak.setMinimumHeight(min(px(420), schermmaat((0, 9999))[0][1] - px(200)))
+    lay.addWidget(vlak, 1)
+    return lay, groep
+
+
+class ButtonsDialog(QDialog):
+    """What each button of a gaming mouse does (the active profile). A change is saved to the mouse right away;
+    macros and keys are shown, not edited."""
+
+    def __init__(self, ouder: QWidget, profiel: gear.Profile, gekozen):
+        super().__init__(ouder)
+        self.setModal(True)   # shown with exec(); KWin draws its title bar (own-title-bar, test_kwin_bugos)
+        lay, groep = dialoog_lijst(self, t("Knoppen", "Buttons"))
+        self.knoppen: dict[str, Knop] = {}
+        for b in profiel.buttons:
+            keuzes = gear.choices_for(b)
+            if keuzes and b.action not in (gear.ACTION_MACRO, gear.ACTION_KEY):
+                k = keuze_knop(gear.action_name(b.action, b.value))
+                k.setMinimumWidth(px(160))   # the arrows line up under each other
+                k.setAccessibleDescription(gear.button_name(b))
+                k.clicked.connect(lambda _c=False, x=b, kn=k, ks=keuzes: menu_bij(kn, [
+                    ("vink" if gear.action_key(x.action, x.value) == key else "muis",
+                     gear.action_label(key), lambda key=key, x=x, kn=kn: self.kies(x, key, kn, gekozen))
+                    for key in ks]))
+                self.knoppen[b.path] = k
+                rechts = k
+            else:
+                rechts = label(gear.action_name(b.action, b.value), "klein", wrap=False)
+            groep.voeg(Rij("muis", gear.button_name(b), "", rechts))
+        knoppen = QHBoxLayout()
+        knoppen.addStretch(1)
+        klaar = Knop(t("Sluiten", "Close"), "hoofd")
+        klaar.clicked.connect(self.accept)
+        klaar.setDefault(True)
+        knoppen.addWidget(klaar)
+        lay.addLayout(knoppen)
+
+    @staticmethod
+    def kies(b: gear.Button, key: str, knop: Knop, gekozen) -> None:
+        action, value = next((a, v) for k, a, v in gear.ACTIONS if k == key)
+        knop.setText(gear.action_label(key))
+        gekozen(b, action, value)
+
+
+class DpiSlider(QWidget):
+    """A slider over the DPI values the mouse supports, with the value next to it."""
+
+    def __init__(self, keuzes: list[int], waarde: int):
+        super().__init__()
+        self.keuzes = keuzes or [waarde]
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(12)
+        self.balk = QSlider(Qt.Orientation.Horizontal)
+        self.balk.setRange(0, len(self.keuzes) - 1)
+        self.balk.setMinimumWidth(px(160))
+        self.balk.setPageStep(max(1, len(self.keuzes) // 20))
+        self.balk.setCursor(Qt.CursorShape.PointingHandCursor)
+        lay.addWidget(self.balk, 1)
+        self.getal = label("", "kop3", wrap=False)
+        self.getal.setMinimumWidth(px(96))
+        self.getal.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        lay.addWidget(self.getal)
+        self.balk.valueChanged.connect(lambda _i: self.getal.setText(f"{self.waarde()} DPI"))
+        self.balk.setValue(self.keuzes.index(gear.nearest(self.keuzes, waarde)))
+        self.getal.setText(f"{self.waarde()} DPI")
+
+    def waarde(self) -> int:
+        return self.keuzes[self.balk.value()]
+
+
+class StagesDialog(QDialog):
+    """The DPI value of each stage of the active profile. Save writes the changed stages."""
+
+    def __init__(self, ouder: QWidget, profiel: gear.Profile):
+        super().__init__(ouder)
+        self.setModal(True)   # shown with exec(); KWin draws its title bar (own-title-bar, test_kwin_bugos)
+        lay, groep = dialoog_lijst(self, t("DPI-stappen", "DPI stages"))
+        self.balken: list[tuple[gear.Stage, DpiSlider]] = []
+        for n, s in enumerate((s for s in profiel.stages if s.usable), start=1):
+            balk = DpiSlider(s.choices, s.dpi[0])
+            balk.balk.setAccessibleName(t("Stap {n}", "Stage {n}").format(n=n))
+            self.balken.append((s, balk))
+            groep.voeg(Rij("grafiek", t("Stap {n}", "Stage {n}").format(n=n), "", balk))
+        knoppen = QHBoxLayout()
+        knoppen.addStretch(1)
+        weg = Knop(t("Annuleren", "Cancel"), "stil")
+        weg.clicked.connect(self.reject)
+        ok = Knop(t("Opslaan", "Save"), "hoofd")
+        ok.clicked.connect(self.accept)
+        ok.setDefault(True)
+        knoppen.addWidget(weg)
+        knoppen.addWidget(ok)
+        lay.addLayout(knoppen)
+
+    def nieuw(self) -> list[tuple[gear.Stage, tuple[int, ...]]]:
+        """The stages that changed, with their new DPI (X and Y keep their ratio)."""
+        uit = []
+        for s, balk in self.balken:
+            x = balk.waarde()
+            if x == s.dpi[0]:
+                continue
+            if len(s.dpi) == 2:
+                y = x if s.dpi[0] == s.dpi[1] else gear.nearest(s.choices, round(s.dpi[1] * x / s.dpi[0]))
+                uit.append((s, (x, y)))
+            else:
+                uit.append((s, (x,)))
+        return uit
+
+
 class MuisPagina(Blad):
     sleutel, icoon = "muis", "muis"
     titel_nl, titel_en = "Muis en touchpad", "Mouse and touchpad"
@@ -94,8 +229,11 @@ class MuisPagina(Blad):
     uitleg_en = "How fast the pointer moves, and what clicking and scrolling do."
     zoekwoorden = ("dubbelklikken dubbelklik muis touchpad aanwijzer cursor snelheid linkshandig scrollen scrollrichting tikken klikken "
                    "dubbelklik mouse touchpad trackpad pointer cursor speed left-handed left handed scrolling "
-                   "scroll direction natural scrolling tap click double click")
+                   "scroll direction natural scrolling tap click double click "
+                   "gaming mouse gamingmuis dpi cpi polling rate report rate hz knoppen buttons profiel profile "
+                   "macro batterij battery logitech razer steelseries g hub synapse piper")
     kde = "kcm_mouse"
+    COMMIT_MS = 800   # writes to a gaming mouse wait this long for the next change, then one Commit
 
     def bouw(self) -> None:
         self.vak = QWidget()
@@ -108,24 +246,52 @@ class MuisPagina(Blad):
         g.voeg(Rij("vink", t("Dubbelklikken om te openen", "Double-click to open"),
                    t("Zoals in Windows. Uit: één klik opent een bestand of map.",
                      "Like in Windows. Off: one click opens a file or folder."), self.dubbel))
+        # Gaming mice (bugos_gear): per KWin pointer its card, header and ratbag mouse.
+        self.kaarten: dict[str, Groep] = {}
+        self.batterij_labels: dict[str, object] = {}
+        self.gear: dict[str, gear.PointerGear] = {}
+        self.ronde = 0                       # a newer refresh makes an older gear result stale
+        self.wachtend: dict[str, list[gear.Change]] = {}
+        self.dpi_keuzes: dict[str, Keuzes] = {}
+        self.bezig = False
+        self.commit_klok = QTimer(self)
+        self.commit_klok.setSingleShot(True)
+        self.commit_klok.setInterval(self.COMMIT_MS)
+        self.commit_klok.timeout.connect(self.bewaar)
 
     def ververs(self) -> None:
         op_achtergrond(self, lambda: tegelijk(bi.aanwijzers, bi.dubbelklik), self.toon)
 
+    def kop(self, a: bi.Aanwijzer) -> QWidget:
+        """The card's heading: the device name, and its battery on the right (filled in by toon_gear)."""
+        w = QWidget()
+        r = QHBoxLayout(w)
+        r.setContentsMargins(0, 0, 0, 0)
+        r.setSpacing(8)
+        r.addWidget(sectie(a.naam), 1, Qt.AlignmentFlag.AlignBottom)
+        batterij = label("", "klein", wrap=False)
+        batterij.setContentsMargins(0, 6, 4, 0)
+        batterij.hide()
+        r.addWidget(batterij, 0, Qt.AlignmentFlag.AlignBottom)
+        self.batterij_labels[a.sysnaam] = batterij
+        return w
+
     def toon(self, uitkomst) -> None:
         if not uitkomst:
             return
-        apparaten, dubbel = uitkomst
+        apparaten, dubbel = uitkomst[:2]
         self.dubbel.zet_stil(bool(dubbel))
         while self.vak_lay.count():
             item = self.vak_lay.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
+        self.kaarten, self.batterij_labels, self.dpi_keuzes = {}, {}, {}
         for a in apparaten:
-            self.vak_lay.addWidget(sectie(a.naam))
+            self.vak_lay.addWidget(self.kop(a))
             g = Groep()
             g.lay.setContentsMargins(4, 4, 4, 4)
             self.vak_lay.addWidget(g)
+            self.kaarten[a.sysnaam] = g
             if a.touchpad and "aan" in a.kan:
                 g.voeg(Rij("schakelaar", t("Touchpad aan", "Touchpad on"), "",
                            schuifje(a.aan, lambda aan, x=a: self.zet(x, "aan", aan))))
@@ -156,6 +322,138 @@ class MuisPagina(Blad):
             g.voeg(Rij("muis", t("Geen muis of touchpad gevonden", "No mouse or touchpad found"),
                        t("Sluit een muis aan; BugOS ziet hem vanzelf.", "Connect a mouse; BugOS sees it by itself.")))
             self.vak_lay.addWidget(g)
+        # Then, without holding up the page: what ratbagd and UPower know about these mice.
+        self.ronde += 1
+        ronde = self.ronde
+        lijst = list(apparaten)
+        op_achtergrond(self, lambda: gear.pointer_gear(lijst), lambda uit, r=ronde: self.toon_gear(uit, r))
+
+    # ------------------------------------------------------------------------------------------ gaming mouse ---
+
+    def toon_gear(self, uitkomst, ronde: int | None = None) -> None:
+        """Battery in the heading, and DPI, polling rate, profile and buttons in the card of a mouse ratbagd knows."""
+        if ronde is not None and ronde != self.ronde:
+            return
+        self.gear = dict(uitkomst or {})
+        for sysnaam, pg in self.gear.items():
+            g = self.kaarten.get(sysnaam)
+            if g is None:
+                continue
+            batterij = self.batterij_labels.get(sysnaam)
+            if batterij is not None and pg.battery is not None:
+                batterij.setText(gear.battery_text(pg.battery))
+                batterij.show()
+            if pg.mouse is not None and not g.property("gaming"):
+                g.setProperty("gaming", True)
+                self.gaming_rijen(g, pg.mouse)
+
+    def gaming_rijen(self, g: Groep, m: gear.Mouse) -> None:
+        p = m.profile
+        if p is None:
+            return
+        stappen = [s for s in p.stages if s.usable]
+        if stappen:
+            dpi = Keuzes([(s.path, gear.dpi_text(s.dpi)) for s in stappen])
+            actief = next((s for s in stappen if s.active), None)
+            if actief is not None:
+                dpi.zet(actief.path)
+            dpi.gekozen.connect(lambda pad, m=m, p=p: self.kies_stap(m, p, pad))
+            self.dpi_keuzes[m.path] = dpi
+            g.voeg(Rij("grafiek", "DPI", "", dpi))
+        if len(p.report_rates) > 1:
+            snelheid = keuze_knop(f"{p.report_rate} Hz")
+            snelheid.clicked.connect(lambda _c=False, m=m, p=p, k=snelheid: menu_bij(k, [
+                ("vink" if hz == p.report_rate else "klok", f"{hz} Hz",
+                 lambda hz=hz: self.kies_snelheid(m, p, hz, k)) for hz in sorted(p.report_rates)]))
+            g.voeg(Rij("klok", t("Pollingrate", "Polling rate"), "", snelheid))
+        profielen = m.enabled_profiles
+        if len(profielen) > 1:
+            keuze = Keuzes([(q.path, gear.profile_name(q)) for q in profielen])
+            keuze.zet(p.path)
+            keuze.gekozen.connect(lambda pad, m=m, p=p: self.kies_profiel(m, p, pad))
+            g.voeg(Rij("lijst", t("Profiel", "Profile"), "", keuze))
+        if any(gear.choices_for(b) for b in p.buttons):
+            rij = Rij("muis", t("Knoppen", "Buttons"), "", klikbaar=True, pijl=True)
+            rij.geklikt.connect(lambda m=m, p=p: self.open_knoppen(m, p))
+            g.voeg(rij)
+        if any(len(s.choices) > 1 for s in stappen):
+            rij = Rij("getal", t("DPI-stappen", "DPI stages"), "", klikbaar=True, pijl=True)
+            rij.geklikt.connect(lambda m=m, p=p: self.open_stappen(m, p))
+            g.voeg(rij)
+        # Lighting (later wave, plan D1): no row until Settings > Devices > Lighting exists.
+
+    def wacht(self, m: gear.Mouse, ch: gear.Change) -> None:
+        """Queue a write; one Commit COMMIT_MS after the last change. A newer change to the same thing replaces it."""
+        lijst = self.wachtend.setdefault(m.path, [])
+        for oud in list(lijst):
+            zelfde = oud.kind == ch.kind and (oud.path == ch.path or (ch.kind == "stage" and oud.profile == ch.profile)
+                                              or ch.kind == "profile")
+            if zelfde:
+                ch.old = oud.old
+                lijst.remove(oud)
+        lijst.append(ch)
+        self.commit_klok.start()
+
+    def kies_stap(self, m: gear.Mouse, p: gear.Profile, pad: str) -> None:
+        oud = next((s for s in p.stages if s.active), None)
+        for s in p.stages:
+            s.active = s.path == pad
+        self.wacht(m, gear.Change("stage", pad, p.path, True, oud.dpi if oud else None))
+
+    def kies_snelheid(self, m: gear.Mouse, p: gear.Profile, hz: int, knop: Knop) -> None:
+        oud, p.report_rate = p.report_rate, hz
+        knop.setText(f"{hz} Hz")
+        self.wacht(m, gear.Change("rate", p.path, p.path, hz, oud))
+
+    def kies_profiel(self, m: gear.Mouse, p: gear.Profile, pad: str) -> None:
+        if pad == p.path:
+            return
+        self.wacht(m, gear.Change("profile", pad, pad, True, p.path))
+
+    def kies_knop(self, m: gear.Mouse, p: gear.Profile, b: gear.Button, action: int, value) -> None:
+        oud = (b.action, b.value)
+        b.action, b.value = action, value
+        self.wacht(m, gear.Change("button", b.path, p.path, (action, value), oud))
+
+    def open_knoppen(self, m: gear.Mouse, p: gear.Profile) -> None:
+        d = ButtonsDialog(self.window(), p, lambda b, action, value: self.kies_knop(m, p, b, action, value))
+        d.exec()
+
+    def open_stappen(self, m: gear.Mouse, p: gear.Profile) -> None:
+        d = StagesDialog(self.window(), p)
+        if d.exec() != QDialog.DialogCode.Accepted:
+            return
+        nieuw = d.nieuw()
+        for s, dpi in nieuw:
+            oud, s.dpi = s.dpi, dpi
+            self.wacht(m, gear.Change("stage_dpi", s.path, p.path, dpi, oud))
+        keuzes = self.dpi_keuzes.get(m.path)
+        for s, dpi in nieuw:
+            knop = keuzes.knoppen.get(s.path) if keuzes is not None else None
+            if knop is not None:
+                knop.setText(gear.dpi_text(dpi))
+
+    def bewaar(self) -> None:
+        """Write what is queued (one Commit per mouse); if the mouse did not take it: say so and show its real state."""
+        if self.bezig:
+            self.commit_klok.start()
+            return
+        werk, self.wachtend = self.wachtend, {}
+        if not werk:
+            return
+        self.bezig = True
+
+        def klaar(uitkomst) -> None:
+            self.bezig = False
+            uitkomst = uitkomst or [(pad, False, False) for pad in werk]
+            if not all(ok for _p, ok, _prof in uitkomst):
+                self.melding.toon(t("Opslaan op de muis is niet gelukt.", "Couldn't save to the mouse."), "fout")
+                self.ververs()
+            elif any(prof for _p, _ok, prof in uitkomst):
+                self.ververs()   # another profile: other stages and buttons
+
+        op_achtergrond(self, lambda: [(pad, gear.apply(pad, chs), any(c.kind == "profile" for c in chs))
+                                      for pad, chs in werk.items()], klaar)
 
     def zet(self, a: bi.Aanwijzer, wat: str, waarde) -> None:
         def klaar(ok) -> None:

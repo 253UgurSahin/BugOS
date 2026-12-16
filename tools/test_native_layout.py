@@ -83,6 +83,8 @@ ZELFDE_MAG = {
     "• ",
     # Settings > Graphics card: the sample card's name and its driver line (the driver's own name and the memory).
     "AMD Radeon RX 9070 XT", "amdgpu · ",
+    # Settings > Bluetooth > Other devices: the sample devices' model names, as UPower reports them (bugos_gear).
+    "Arctis Nova 7", "DualSense Wireless Controller",
 }
 # Nederlandse namen in de voorbeeldstand die andere pakketten nog vertalen (D08 in het verslag). Tot dan: gemeld,
 # geen fout. Zodra ze vertaald zijn, verschijnen ze vanzelf niet meer (en meldt de test 'OPGELOST?': haal ze weg).
