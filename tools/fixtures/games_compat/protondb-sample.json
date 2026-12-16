@@ -1,0 +1,107 @@
+[
+  {
+    "app": {
+      "steam": {
+        "appId": "352620"
+      },
+      "title": "Porcunipine"
+    },
+    "responses": {
+      "answerToWhatGame": "352620",
+      "appSelectionMethod": "libraryLookup",
+      "installs": "no",
+      "protonVersion": "Default",
+      "type": "steamPlay",
+      "verdict": "no"
+    },
+    "timestamp": 1572299227,
+    "systemInfo": {
+      "cpu": "Intel Core i5-6600K @ 3.50GHz",
+      "gpu": "NVIDIA GeForce GTX 980 Ti",
+      "gpuDriver": "NVIDIA 396.54",
+      "kernel": "4.15.0-33-generic",
+      "os": "Ubuntu 18.04.1 LTS",
+      "ram": "16 GB"
+    }
+  },
+  {
+    "app": {
+      "steam": {
+        "appId": "219990"
+      },
+      "title": "Grim Dawn"
+    },
+    "responses": {
+      "answerToWhatGame": "219990",
+      "audioFaults": "no",
+      "duration": "lessThanAnHour",
+      "extra": "no",
+      "graphicalFaults": "no",
+      "inputFaults": "no",
+      "installs": "yes",
+      "isImpactedByAntiCheat": "no",
+      "isMultiplayerImportant": "no",
+      "localMultiplayerAttempted": "no",
+      "onlineMultiplayerAttempted": "no",
+      "opens": "yes",
+      "performanceFaults": "no",
+      "protonVersion": "Default",
+      "saveGameFaults": "no",
+      "significantBugs": "no",
+      "stabilityFaults": "no",
+      "startsPlay": "yes",
+      "type": "steamPlay",
+      "verdict": "yes",
+      "windowingFaults": "no"
+    },
+    "timestamp": 1572304395,
+    "systemInfo": {
+      "cpu": "Intel Core i7-6700 @ 3.40GHz",
+      "gpu": "NVIDIA GeForce GTX 980",
+      "gpuDriver": "NVIDIA 440.26",
+      "kernel": "5.3.7-arch1-1-ARCH",
+      "os": "Arch Linux",
+      "ram": "16 GB"
+    }
+  },
+  {
+    "app": {
+      "steam": {
+        "appId": "1245620"
+      },
+      "title": "ELDEN RING"
+    },
+    "responses": {
+      "answerToWhatGame": "1245620",
+      "audioFaults": "no",
+      "concludingNotes": "stable 80-100fps (from what I understand, this is a bottleneck of the engine since the game is originally locked to 60fps)",
+      "graphicalFaults": "no",
+      "inputFaults": "no",
+      "installs": "yes",
+      "launchOptions": "WINEDLLOVERRIDES=\"dinput8=n,b\" %command%",
+      "launcher": "steam",
+      "opens": "yes",
+      "performanceFaults": "no",
+      "saveGameFaults": "no",
+      "significantBugs": "no",
+      "stabilityFaults": "no",
+      "startsPlay": "yes",
+      "triedOob": "yes",
+      "variant": "official",
+      "verdict": "yes",
+      "verdictOob": "yes",
+      "windowingFaults": "no"
+    },
+    "timestamp": 1780042183,
+    "systemInfo": {
+      "cpu": "AMD Ryzen 9 7900X 12-Core",
+      "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+      "gpuDriver": "NVIDIA 595.71.05",
+      "kernel": "7.0.5-1-cachyos",
+      "os": "CachyOS",
+      "ram": "64 GB",
+      "steamRuntimeVersion": "steam-runtime_1.0.20260316.216267",
+      "xWindowManager": "D"
+    }
+  }
+]

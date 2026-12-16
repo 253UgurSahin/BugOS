@@ -55,6 +55,12 @@ print(len(list(uit.glob("*.png"))), "van", len(apps), "Winkel-pictogrammen")
 EOF
 chmod 0644 /usr/share/bugos/store-icons/* 2>/dev/null || true
 
+# Game compatibility in the Store (compat-badges): ProtonDB reports (ODbL) and Are We Anti-Cheat Yet (MIT), built
+# into /usr/share/bugos/games-compat.json.gz once per image build; the Store never looks anything up itself. Data,
+# not a feature binary: without GitHub the build goes on and the log says 'games-compat: skipped (<reason>)'.
+python3 /ctx/games_compat.py --out /usr/share/bugos/games-compat.json.gz \
+    || echo "games-compat: skipped (generator exited with $?)"
+
 # The signing keys of the makers of the Store's direct apps (Claude Desktop, Perplexity). Each key is
 # only kept when its fingerprint is the one pinned in store.json (checked in Python and again with gpg); the Store
 # then checks every apt/rpm-md index with gpgv against that key. No internet while building? Then the build goes on
