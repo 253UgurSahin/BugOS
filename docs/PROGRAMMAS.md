@@ -330,8 +330,10 @@ Only the pinned key goes into the keyring given to `gpgv`; any other key in the 
 | Technic Launcher (`net.technicpack.Launcher`) | JSON `https://api.technicpack.net/launcher/version/stable4`: the first https address ending in `.jar`, with its build number | none (sha256 when the API gives one) |
 | CurseForge (`com.curseforge.CurseForge`) | `https://curseforge.overwolf.com/downloads/curseforge-latest-linux.zip` (a zip or an AppImage) | none |
 
-Claude Desktop is a beta for paid plans (Pro, Max, Team, Enterprise); Cowork does not work yet, because it needs
-`qemu-system-x86`, `ovmf` and `virtiofsd`, which BugOS does not have.
+Claude Desktop is a beta. Chat works with any Claude account; Claude Code and Cowork need a paid plan (Pro, Max,
+Team, Enterprise). Cowork does not work yet, because it needs `qemu-system-x86`, `ovmf` and `virtiofsd`, which BugOS
+does not have. Anthropic's apt repository publishes `Release` with a detached `Release.gpg` and no `InRelease`; the
+resolver reads it the way apt does (InRelease first, then Release + Release.gpg).
 
 ### Java: the built-in version and other versions
 

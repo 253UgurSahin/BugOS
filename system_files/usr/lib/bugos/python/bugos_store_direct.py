@@ -34,9 +34,9 @@ a Flatpak removed without 'also delete its files'.
 Every install is built in a staging folder next to the final one and moved in as a whole at the end, so a cancelled
 or failed install leaves the old version (or nothing) as it was.
 
-Integrity: only https (also after a redirect). An apt repository is checked like apt does: InRelease must carry a
-valid signature (gpgv) of the vendor key pinned by fingerprint in the catalogue; the Packages index must match its
-SHA256 in InRelease; the .deb must match its SHA256 in Packages. An rpm-md repository the same way (repomd.xml.asc,
+Integrity: only https (also after a redirect). An apt repository is checked like apt does: InRelease (or Release
+with its detached Release.gpg when there is no InRelease) must carry a valid signature (gpgv) of the vendor key pinned
+by fingerprint in the catalogue; the Packages index must match its SHA256 in that Release text; the .deb must match its SHA256 in Packages. An rpm-md repository the same way (repomd.xml.asc,
 primary checksum, package checksum). A GitHub release asset must match the sha256 GitHub publishes for it (its
 'digest'); an asset without one is not installed. For a plain URL or a JSON API there is nothing to compare with but
 https.
@@ -718,14 +718,29 @@ def _safe_rel(path: str) -> PurePosixPath | None:
     return p
 
 
+def _signed_release(basis: str, ring: bytes, fingerprint: str) -> bytes:
+    """The verified text of an apt repository's Release file, read the way apt reads it: InRelease (clear-signed)
+    first, and when the repository has none (HTTP 404), Release with its detached Release.gpg. Anthropic's Claude
+    Desktop repository only publishes the second pair."""
+    try:
+        inrelease = fetch(f"{basis}/InRelease", MAX_SMALL)
+    except DirectError as e:
+        if e.code != "unresolved" or "HTTP 404" not in e.detail:
+            raise
+    else:
+        return gpgv_verify(ring, inrelease, fingerprint=fingerprint)
+    release = fetch(f"{basis}/Release", MAX_SMALL)
+    signature = fetch(f"{basis}/Release.gpg", MAX_SMALL)
+    return gpgv_verify(ring, release, signature, fingerprint=fingerprint)
+
+
 def _resolve_apt(r: dict) -> dict:
     root = r["repo"].rstrip("/")
     suite, comp, pakket = r["suite"], r["component"], r["package"]
     arch = r.get("arch", "amd64")
     ring = vendor_key(r)
     basis = f"{root}/dists/{suite}"
-    inrelease = fetch(f"{basis}/InRelease", MAX_SMALL)
-    release = parse_deb822(gpgv_verify(ring, inrelease, fingerprint=r["fingerprint"]).decode("utf-8", "replace"))
+    release = parse_deb822(_signed_release(basis, ring, r["fingerprint"]).decode("utf-8", "replace"))
     if not release:
         raise DirectError("unresolved", "empty InRelease")
     rel = release[0]

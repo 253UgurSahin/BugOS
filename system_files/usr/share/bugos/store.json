@@ -112,7 +112,7 @@
     {"id": "com.vscodium.codium", "naam": "VSCodium", "cat": ["programmeren"], "nl": "VS Code zonder meekijken van Microsoft.", "en": "VS Code without Microsoft's tracking."},
     {"id": "com.jetbrains.PyCharm-Community", "naam": "PyCharm", "cat": ["programmeren"], "nl": "Voor Python.", "en": "For Python."},
     {"id": "io.dbeaver.DBeaverCommunity", "naam": "DBeaver", "cat": ["programmeren"], "nl": "Databases bekijken en bewerken.", "en": "View and edit databases."},
-    {"id": "io.github.shiftey.Desktop", "naam": "GitHub Desktop", "cat": ["programmeren"], "nl": "Git met muisklikken (niet van GitHub zelf).", "en": "Git with clicks (not made by GitHub)."},
+    {"id": "org.desktop_plus.desktop-plus", "naam": "Desktop Plus", "cat": ["programmeren"], "nl": "Git met muisklikken, gebaseerd op GitHub Desktop.", "en": "Git with clicks, based on GitHub Desktop."},
     {"id": "io.gitlab.librewolf-community", "naam": "LibreWolf", "cat": ["internet"], "nl": "Een browser die op Firefox lijkt, met extra privacy.", "en": "A browser like Firefox, with extra privacy."},
     {"id": "com.vivaldi.Vivaldi", "naam": "Vivaldi", "cat": ["internet"], "nl": "Een browser die je helemaal naar je hand zet.", "en": "A browser you can shape to your liking."},
     {"id": "com.opera.Opera", "naam": "Opera", "cat": ["internet"], "nl": "Een browser met een ingebouwde VPN en zijbalk.", "en": "A browser with a built-in VPN and sidebar."},
@@ -130,16 +130,16 @@
     {"id": "org.godotengine.Godot", "naam": "Godot", "cat": ["programmeren"], "nl": "Zelf spellen maken.", "en": "Make your own games."},
 
     {"id": "com.anthropic.Claude", "naam": "Claude Desktop", "cat": ["ai", "kantoor"],
-     "nl": "De officiële Claude-app (bèta), voor betaalde abonnementen. Cowork werkt nog niet.",
-     "en": "The official Claude app (beta), for paid plans. Cowork does not work yet.",
+     "nl": "De officiële Claude-app (bèta). Cowork werkt nog niet.",
+     "en": "The official Claude app (beta). Cowork does not work yet.",
      "direct": {"vendor": "Anthropic", "page": "https://claude.com/download", "format": "deb",
                 "resolver": {"type": "apt", "repo": "https://downloads.claude.ai/claude-desktop/apt/stable",
                              "suite": "stable", "component": "main", "arch": "amd64", "package": "claude-desktop",
                              "key": "claude-desktop.asc", "key_url": "https://downloads.claude.ai/claude-desktop/key.asc",
                              "fingerprint": "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"},
                 "icon": "bugos-web-claude",
-                "about": {"nl": "Claude Desktop is de officiële app van Anthropic voor Linux, nog in bèta. Je logt in met een betaald Claude-abonnement: Pro, Max, Team of Enterprise. Chatten werkt op BugOS. Cowork (Claude dat in een eigen virtuele machine op je computer werkt) heeft qemu-system-x86, ovmf en virtiofsd nodig; die heeft BugOS nog niet, dus Cowork werkt op BugOS nog niet.",
-                          "en": "Claude Desktop is Anthropic's official app for Linux, still in beta. You sign in with a paid Claude plan: Pro, Max, Team or Enterprise. The chat works on BugOS. Cowork (Claude working in its own virtual machine on your computer) needs qemu-system-x86, ovmf and virtiofsd; BugOS does not have those yet, so Cowork is not supported on BugOS yet."}}},
+                "about": {"nl": "Claude Desktop is de officiële app van Anthropic voor Linux, nog in bèta. Chatten kan met elk Claude-account, ook gratis; Claude Code en Cowork vragen een betaald abonnement (Pro, Max, Team of Enterprise). Chatten werkt op BugOS. Cowork (Claude dat in een eigen virtuele machine op je computer werkt) heeft qemu-system-x86, ovmf en virtiofsd nodig; die heeft BugOS nog niet, dus Cowork werkt op BugOS nog niet.",
+                          "en": "Claude Desktop is Anthropic's official app for Linux, still in beta. Chat works with any Claude account, including Free; Claude Code and Cowork need a paid plan (Pro, Max, Team or Enterprise). The chat works on BugOS. Cowork (Claude working in its own virtual machine on your computer) needs qemu-system-x86, ovmf and virtiofsd; BugOS does not have those yet, so Cowork is not supported on BugOS yet."}}},
     {"id": "com.openai.ChatGPT", "naam": "ChatGPT Desktop", "cat": ["ai", "kantoor"],
      "nl": "De officiële ChatGPT-app van OpenAI (preview voor Linux).",
      "en": "The official ChatGPT app from OpenAI (preview for Linux).",
@@ -195,6 +195,6 @@
     {"id": "cc.arduino.IDE2", "naam": "Arduino IDE", "cat": ["programmeren", "leren"], "nl": "Programma's schrijven voor je Arduino.", "en": "Write programs for your Arduino."},
     {"id": "org.wireshark.Wireshark", "naam": "Wireshark", "cat": ["programmeren"], "nl": "Bekijken wat er over je netwerk gaat.", "en": "See what goes over your network."},
     {"id": "com.getpostman.Postman", "naam": "Postman", "cat": ["programmeren"], "nl": "Web-API's testen en uitproberen.", "en": "Test and try out web APIs."},
-    {"id": "com.sublimetext.three", "naam": "Sublime Text", "cat": ["programmeren"], "nl": "Snelle teksteditor voor code.", "en": "Fast text editor for code."}
+    {"id": "com.sublimehq.SublimeText", "naam": "Sublime Text", "cat": ["programmeren"], "nl": "Snelle teksteditor voor code.", "en": "Fast text editor for code."}
   ]
 }
