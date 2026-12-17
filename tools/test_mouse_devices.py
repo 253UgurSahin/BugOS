@@ -78,6 +78,8 @@ NODES = [
      (0, 1, 2), "usb-0000:00:14.0-5/input0", "", USB),
     ("event12", "ELAN0001:00 04F3:3140 Touchpad", 0x04F3, 0x3140, True, False, False, True,
      POINTER_SUPPORT + ("supportsDisableEvents",), None, "i2c-ELAN0001:00", "", I2C),
+    ("event15", "ELAN0001:00 04F3:3140 Mouse", 0x04F3, 0x3140, True, False, False, False, POINTER_SUPPORT, None,
+     "i2c-ELAN0001:00", "", I2C),
     ("event13", "MX Anywhere 3 Mouse", 0x046D, 0xB025, True, False, False, False, POINTER_SUPPORT, None,
      "aa:bb:cc:00:00:01", "aa:bb:cc:dd:ee:02", BT),
     ("event14", "MX Anywhere 3 Mouse", 0x046D, 0xB025, True, False, False, False, POINTER_SUPPORT, None,
@@ -153,7 +155,8 @@ bt = [a for a in devices if a.naam == "MX Anywhere 3 Mouse"]
 ok(len(bt) == 2 and {a.sysnaam for a in bt} == {"event13", "event14"},
    "two Bluetooth mice on one adapter (same phys) stay two: grouped by their own address")
 pad = devices[-1]
-ok(pad.touchpad and "aan" in pad.kan and len(pad.knopen) == 1, "the touchpad: its own card, with its own switches")
+ok(pad.touchpad and "aan" in pad.kan and [n for n, _k in pad.knopen] == ["event12", "event15"],
+   f"the touchpad: one card with its own name and switches, its ' Mouse' node goes with it ({pad.knopen})")
 
 # Without /sys (another kernel layout, or sandboxed): the ids and the name without ' Keyboard' still group the nodes.
 os.environ["BUGOS_SYS"] = str(TMP / "empty-sys")

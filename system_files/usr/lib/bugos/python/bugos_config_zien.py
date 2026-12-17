@@ -456,7 +456,8 @@ def groepeer(knopen: list[dict]) -> list[Aanwijzer]:
         # The node that does the pointing first: the touchpad, a node with the device's own name that only points.
         wijzers.sort(key=lambda k: (not k["touchpad"], k["keyboard"], k["naam"] != naam, k["sysnaam"]))
         hoofd = wijzers[0]["aanwijzer"]
-        hoofd.naam = nette_naam(naam)
+        # A touchpad keeps its own name ('ELAN0001:00 04F3:3140 Touchpad', not what it shares with its ' Mouse' node).
+        hoofd.naam = nette_naam(wijzers[0]["naam"] if wijzers[0]["touchpad"] else naam)
         hoofd.knopen = [(k["sysnaam"], set(k["aanwijzer"].kan)) for k in wijzers]
         uit.append(hoofd)
     return sorted(uit, key=lambda a: (a.touchpad, a.naam.lower()))
