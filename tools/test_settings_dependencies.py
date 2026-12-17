@@ -148,6 +148,12 @@ def dnd(on: bool) -> str:
     return "meldingen"
 
 
+def dnd_fullscreen(on: bool) -> str:
+    set_game_mode(False)
+    set_switch(page("meldingen").storen, on)
+    return "meldingen"
+
+
 def power_mode(on: bool) -> str:
     set_game_mode(on)
     page("energie").profielen["performance"].click()
@@ -258,11 +264,38 @@ def light_mode(on: bool) -> str:
     return "zien"
 
 
+def lighting_page():
+    p = page("lighting")
+    set_switch(p.master, True)
+    return p
+
+
+def lighting_off(on: bool) -> str:
+    set_switch(page("lighting").master, not on)
+    return "lighting"
+
+
+def lighting_accent(on: bool) -> str:
+    p = lighting_page()
+    p.effect.knoppen["static"].click()
+    set_switch(p.accent, on)
+    return "lighting"
+
+
+def lighting_effect(on: bool) -> str:
+    p = lighting_page()
+    set_switch(p.accent, False)
+    p.effect.knoppen["spectrum" if on else "static"].click()
+    settle()
+    return "lighting"
+
+
 SCENARIOS = {
     "gpu-fan-curve-zero-rpm": gpu_curve,
     "gpu-clock-power-limit": gpu_clock,
     "display-night-light-game-mode": night_light,
     "notifications-dnd-game-mode": dnd,
+    "notifications-fullscreen-dnd": dnd_fullscreen,
     "power-mode-game-mode": power_mode,
     "power-screen-off-game-mode": screen_off,
     "power-sleep-game-mode": sleep,
@@ -274,6 +307,9 @@ SCENARIOS = {
     "appearance-true-black-dark": true_black,
     "taskbar-background-true-black": taskbar_background,
     "taskbar-all-apps-view": all_apps,
+    "lighting-off": lighting_off,
+    "lighting-colour-accent": lighting_accent,
+    "lighting-colour-effect": lighting_effect,
     "keyboard-repeat": key_repeat,
     "signin-autologin-console": console_autostart,
     "family-dns-connection": family_dns,

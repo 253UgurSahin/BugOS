@@ -216,6 +216,7 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
 - [ ] Rather have the KDE menu? Settings → Display and appearance → Appearance → Taskbar and Start: turn the BugOS start menu off and on again
 - [ ] The taskbar and desktop are **locked**: right-click an empty spot on the desktop, the taskbar, the start button, the clock and the quick menu. Nowhere "Enter Edit Mode", "Add Widgets…" or "Configure…". The desktop menu ends with "Display settings" and "Change background", the clock's with "Adjust date and time" and "Notification settings", the quick menu's with "Wi-Fi and internet", "Sound settings" and "Open Settings"; each opens the right page in Settings
 - [ ] Everyday things still work while it is locked: right-click a running app on the taskbar → "Pin to Task Manager", drag the pinned apps into another order, unpin one; drag a file from Files onto the desktop, move it, rename it (F2); right-click an image → "Set as Wallpaper"; click the clock (the calendar opens and closes again)
+- [ ] **Quiet during games and movies** (Settings > Sound and notifications > Notifications, on by default): play a game in fullscreen (or F11 on a video) and send `notify-send Test` from another terminal: no popup; it is in the notification centre. `notify-send -u critical Test` still shows. Leave fullscreen: one card "Notifications were paused" with the number missed. With game mode on and **Let calls through** on, a call from Discord/Vesktop rings in fullscreen; with game mode off it waits. With a second screen: a fullscreen video on one screen quiets popups everywhere
 - [ ] **Taskbar: never stuck away** (the owner's PC, Settings → Taskbar → Hide automatically: Smart): install a small Windows program (Notepad++), start it, then uninstall it from My apps. Afterwards the bar comes back at the bottom edge and with the Windows key, every time. Start a game in fullscreen (a Steam game, or F11 in a video): the bar is gone; the Windows key brings Start and the bar; click back into the game and the bar goes away again; Alt+Tab to another window and the bar is back. Repeat with the setting on Never and Always
 - [ ] **Taskbar: drag to reorder** (the BugOS desktop): press a pinned app and drag it left or right. It follows the mouse and the other icons slide aside smoothly; let go and it stays there. Sign out and in: the order is kept (`~/.config/bugos/taakbalk`). Drag an open app that is not pinned between pinned ones: it stays there until you close it. A click that moves the mouse only a few pixels still opens the app (no accidental moves); right-click and middle-click (new window) work as before
 - [ ] **Taskbar: window previews** (the BugOS desktop): open two Files windows and one Firefox window. Hover Files on the taskbar: after a short moment a card appears above it with both windows side by side, each with its title, the Files icon and a live picture that moves (play a video in Firefox and hover Firefox: the picture plays along). Move to Firefox while the card is open: its card comes at once. Move up onto the card: it stays open; move away from the button and the card: it closes after a moment
@@ -436,6 +437,23 @@ the card, the driver from `cat /sys/module/nvidia/version` and whether it is a d
 - [ ] A wireless mouse shows "Battery …%" in its card's heading; Bluetooth > **Other devices** lists a 2.4 GHz headset
       or controller with its battery, and nothing for a laptop battery or a Bluetooth device that is already listed
 
+**Headset and Lighting (beta)** (a wired or 2.4 GHz gaming headset that `headsetcontrol --list` names; for Lighting the
+owner's Corsair K95 RGB Platinum XT and Razer Basilisk V3 X HyperSpeed)
+- [ ] Settings > Devices > **Headset** appears only with the headset plugged in (`journalctl -t bugos-settings` says why
+      it is hidden without one). The card shows the headset's name and battery like `headsetcontrol -b`, and only the
+      controls `headsetcontrol -o json` lists as capabilities. Sidetone, Turn off automatically, Equalizer and Lights
+      change the headset within a second; the chat-mix line follows the dial within 15 seconds
+- [ ] Unplug the headset while the page is open: "No headset found"; plug it in again: the card comes back
+- [ ] Settings > Devices > **Lighting** appears (the keyboard's USB id is in OpenRGB's udev rules). Turn on **Lighting
+      on my devices**: `systemctl --user status bugos-openrgb` is active, `ss -ltn | grep 6742` shows **127.0.0.1:6742**
+      only (not 0.0.0.0), and the page lists the keyboard and the mouse
+- [ ] Static, Breathing, Spectrum and Off on both devices; Brightness dims them; a device switched off in the list
+      keeps its own lighting; **Match my accent colour** follows Settings > Appearance > accent colour (the next time
+      you change the lighting). `journalctl --user -t bugos-lighting` says which device fell back to a static colour
+- [ ] Sign out and in, and restart: the lighting comes back by itself. Turn Lighting off: the service stops and the
+      devices keep the last colour (their own firmware takes over after a power cycle)
+- [ ] The root `openrgb.service` stays disabled (`systemctl is-enabled openrgb` says disabled)
+
 **Store: Vesktop and mods**
 - [ ] Search "discord": Discord first, then Vesktop. Vesktop installs, and screen sharing with audio shares only the
       chosen app's sound
@@ -470,6 +488,12 @@ the card, the driver from `cat /sys/module/nvidia/version` and whether it is a d
       A desktop on s2idle: the line has a residency percentage, or no residency when the counter is missing
 - [ ] After a sleep that failed or drained the battery: Settings > Power shows one line with **Details**, and
       Troubleshoot lists **Sleep** with **Power settings**
+- [ ] Power > **Battery usage (beta)**: after an hour on battery with a browser and a video, the page lists them with
+      "Estimated, … Wh on battery", the browser and System on top; Last 7 days shows more. On a desktop the row and the
+      page are not there. `systemctl --user list-timers bugos-battery-usage.timer` runs every 5 minutes on the laptop,
+      and `~/.local/share/bugos/battery-usage/` holds one small `.jsonl` file per day (no more than 8)
+- [ ] Battery usage: charging, a suspend and a restart leave no jump in the numbers (`journalctl --user -t
+      bugos-battery-usage` says "sample: suspend" or "baseline")
 
 **Family** (beta; Settings > Account and privacy > Family; a second, standard account as the child)
 - [ ] **Add a child** makes a standard account (asks for the administrator password once) and it shows under Your

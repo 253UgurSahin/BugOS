@@ -406,11 +406,15 @@ BETA_PAGES = frozenset({
     "family",            # Account and privacy > Family (screen time, Family-safe DNS)
     "troubleshoot",      # Updates and system > Troubleshoot
     "windows-apps",      # Apps and gaming > Windows apps (Windows in a virtual machine)
+    "headset",           # Devices > Headset (HeadsetControl)
+    "lighting",          # Devices > Lighting (OpenRGB)
+    "battery-usage",     # Power > Battery usage (the estimate of bugos_battery_usage)
 })
 BETA_ROWS = frozenset({
     "inloggen/fingerprint",          # fprintd; lock screen, sudo and password prompts take the finger
     "energie/battery-health",
     "energie/charge-limit",
+    "energie/battery-usage",         # the row that opens Power > Battery usage
     "muis/dpi",                      # gaming mouse (ratbagd)
     "muis/polling-rate",
     "muis/profile",

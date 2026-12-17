@@ -43,6 +43,10 @@ bool callsAllowed(const QList<KdeBestand::Inhoud> &lagen);
 // from Settings > Apps and gaming > Captures) always, like the Game Bar's toast in a game.
 bool passesDoNotDisturb(const QString &category, const QList<KdeBestand::Inhoud> &lagen, bool screenShared);
 
+// "Quiet during games and movies" (Settings > Notifications): [DoNotDisturb] WhenFullscreen in plasmanotifyrc, true
+// unless set to false (Plasma's default too).
+bool quietWhenFullscreen(const QList<KdeBestand::Inhoud> &lagen);
+
 // Captures (bugos-captures) records the screen through the portal, so xdg-desktop-portal-kde asks the notification
 // server to be quiet for as long as it records (Inhibit). A replay buffer runs for hours: that request is ignored.
 // desktop_entry: as Inhibit got it (with or without .desktop).

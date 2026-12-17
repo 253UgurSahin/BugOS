@@ -39,6 +39,14 @@ gamemode
 mangohud
 steam-devices
 gamescope
+# Gaming headsets (Settings > Devices > Headset, bugos_headset): battery, sidetone, auto-off, chat-mix, presets and
+# lights over USB or a 2.4 GHz dongle. Its udev rules (70-headsets.rules) let the person at the computer use them.
+headsetcontrol
+# RGB lighting (Settings > Devices > Lighting, bugos_lighting): the OpenRGB server, run as the user's own service
+# (bugos-openrgb.service, off until you turn Lighting on). Its udev rules give the seat's user the RGB USB devices and
+# the I2C buses (memory, motherboard); i2c-dev is already loaded by modules-load.d/bugos-ddc.conf. Brings Qt 5 along.
+openrgb
+openrgb-udev-rules
 
 # --- Screens ---
 # DDC/CI for an external monitor's brightness: PowerDevil uses libddcutil (in the base); the ddcutil tool itself is

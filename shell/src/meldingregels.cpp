@@ -157,6 +157,11 @@ bool callsAllowed(const QList<KdeBestand::Inhoud> &lagen)
     return alsWaar(KdeBestand::waarde(lagen, QStringLiteral("DoNotDisturb"), QStringLiteral("BugOSAllowCalls")), false);
 }
 
+bool quietWhenFullscreen(const QList<KdeBestand::Inhoud> &lagen)
+{
+    return alsWaar(KdeBestand::waarde(lagen, QStringLiteral("DoNotDisturb"), QStringLiteral("WhenFullscreen")), true);
+}
+
 bool passesDoNotDisturb(const QString &category, const QList<KdeBestand::Inhoud> &lagen, bool screenShared)
 {
     const QString c = category.trimmed();

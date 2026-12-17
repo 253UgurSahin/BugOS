@@ -246,9 +246,10 @@ _segmenten = [x for x in venster.findChildren(sys.modules["bugos_widgets"].Segme
               if not isinstance(x.parentWidget(), sys.modules["bugos_settings_taakbalk"].OptieKaart)]
 klopt(not _segmenten, f"sub-pages: no segmented choice between pages anywhere in Settings ({len(_segmenten)})")
 klopt([(g.sleutel, _nav.delen(g.sleutel)) for g in mod.GROEPEN if len(g.paginas) > 1]
-      == [("apparaten", ["bluetooth", "printers", "muis", "toetsenbord", "shortcuts"]),
+      == [("apparaten", ["bluetooth", "printers", "muis", "toetsenbord", "shortcuts", "headset", "lighting"]),
           ("geluid-groep", ["geluid", "meldingen"]),
           ("beeld", ["scherm", "uiterlijk", "taakbalk"]),
+          ("energie-groep", ["energie", "battery-usage"]),
           ("account", ["inloggen", "family", "tijd", "privacy", "privacydetails", "app-permissions", "firewall"]),
           ("apps", ["mijnapps", "programmas", "windows-apps", "spelen", "console-mode", "captures",
                     "graphics-card"]),
@@ -257,9 +258,10 @@ klopt([(g.sleutel, _nav.delen(g.sleutel)) for g in mod.GROEPEN if len(g.paginas)
 venster.ga_naar("printers")
 app.processEvents()
 _r = _rijen()
-klopt(_r[_r.index("apparaten") + 1:_r.index("apparaten") + 6] == ["  bluetooth", "  printers", "  muis",
-                                                                  "  toetsenbord", "  shortcuts"]
-      and sum(x.startswith("  ") for x in _r) == 5 and _nav.open_groep == "apparaten",
+klopt(_r[_r.index("apparaten") + 1:_r.index("apparaten") + 8] == ["  bluetooth", "  printers", "  muis",
+                                                                  "  toetsenbord", "  shortcuts", "  headset",
+                                                                  "  lighting"]
+      and sum(x.startswith("  ") for x in _r) == 7 and _nav.open_groep == "apparaten",
       f"sub-pages: only the sub-pages of the open section show, right under it ({_r})")
 klopt(_nav.sleutel(_nav.currentRow()) == "printers" and _nav.currentItem().isSelected(),
       "sub-pages: the open sub-page is the chosen row of the sidebar")
@@ -296,14 +298,14 @@ venster.ga_naar("wifi")
 app.processEvents()
 _nav.setFocus()
 _stappen = []
-for _toets in [_Qt.Key.Key_Down] * 7 + [_Qt.Key.Key_Up] * 2:
+for _toets in [_Qt.Key.Key_Down] * 9 + [_Qt.Key.Key_Up] * 2:
     _QTest.keyClick(_nav, _toets)
     app.processEvents()
     _stappen.append(venster.huidige())
-klopt(_stappen == ["bluetooth", "printers", "muis", "toetsenbord", "shortcuts", "geluid", "meldingen", "geluid",
-                   "shortcuts"],
+klopt(_stappen == ["bluetooth", "printers", "muis", "toetsenbord", "shortcuts", "headset", "lighting", "geluid",
+                   "meldingen", "geluid", "lighting"],
       f"sub-pages: down and up walk over the sub-pages; up from a first sub-page goes to the last one above ({_stappen})")
-for _ in range(5):
+for _ in range(7):
     _QTest.keyClick(_nav, _Qt.Key.Key_Up)
 app.processEvents()
 klopt(venster.huidige() == "wifi" and _nav.zichtbare_delen() == [], f"sub-pages: up from Bluetooth goes to Wi-Fi ({venster.huidige()})")

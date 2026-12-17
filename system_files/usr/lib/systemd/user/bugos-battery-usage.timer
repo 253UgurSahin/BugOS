@@ -1,0 +1,13 @@
+[Unit]
+Description=BugOS: note which apps use the battery, every five minutes (Settings > Power > Battery usage)
+# Laptops only: a desktop without a system battery never starts it (the sampler also stops at once without one).
+ConditionPathExistsGlob=|/sys/class/power_supply/*/energy_now
+ConditionPathExistsGlob=|/sys/class/power_supply/*/charge_now
+
+[Timer]
+OnStartupSec=1min
+OnUnitActiveSec=5min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

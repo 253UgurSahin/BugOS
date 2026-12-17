@@ -50,6 +50,8 @@ SKIP_TITLES = {
     "Not ready for anti-cheat yet",
     "No packages changed",
     "1 document is waiting",
+    "No headset found",
+    "No battery use in this period",
 }
 # Sections that list what this computer has right now (rules, listening apps, problems found): their heading is a
 # setting, the rows under it are not. (page, English heading)
@@ -58,6 +60,8 @@ DYNAMIC_SECTIONS = {
     ("firewall", "Allowed incoming"),
     ("firewall", "Apps listening for connections"),
     ("troubleshoot", "Problems"),
+    ("battery-usage", "Estimated use per app"),
+    ("lighting", "Devices"),
 }
 # Buttons that only make sense next to what they act on: not a search result of their own.
 GENERIC_BUTTONS = {"Details", "Apply", "Reset", "Copy details", "Search again", "Try again", "Cancel", "OK", "Close"}

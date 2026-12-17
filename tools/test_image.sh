@@ -263,6 +263,13 @@ klopt '[ -s /usr/share/licenses/gpu-screen-recorder/LICENSE ]' "Captures: gpu-sc
 klopt '[ -f /usr/lib/systemd/user/bugos-captures.service ] && grep -qx "SystemdService=bugos-captures.service" /usr/share/dbus-1/services/org.bugos.Captures.service && [ -x /usr/libexec/bugos-captures ] && [ -x /usr/libexec/bugos-captures-saved ]' \
     "Captures: the user service, its D-Bus activation file and both helpers"
 klopt 'desktop-file-validate /usr/share/applications/bugos-captures.desktop' "Captures: bugos-captures.desktop is valid"
+# Devices: gaming headsets (HeadsetControl) and RGB lighting (OpenRGB as the user's own service, off by default).
+klopt 'command -v headsetcontrol >/dev/null && [ -f /usr/lib/udev/rules.d/70-headsets.rules ]' \
+    "Headset: headsetcontrol and its udev rules"
+klopt 'command -v openrgb >/dev/null && [ -f /usr/lib/udev/rules.d/60-openrgb.rules ] && [ -x /usr/bin/bugos-lighting ] && grep -q -- "--server-host 127.0.0.1" /usr/lib/systemd/user/bugos-openrgb.service' \
+    "Lighting: openrgb, its udev rules, bugos-lighting and the user service (only on 127.0.0.1)"
+klopt '[ "$(systemctl --global is-enabled bugos-openrgb.service 2>/dev/null)" != enabled ] && ! systemctl is-enabled openrgb.service >/dev/null 2>&1' \
+    "Lighting: no OpenRGB server runs until you turn Lighting on (neither the user nor the root service)"
 # Win+Alt+G and Win+Alt+R belong to Captures alone (Spectacle's Win+Alt+R is removed by style.sh).
 bezet="$(grep -l -E "^X-KDE-Shortcuts=(.*[,\\t])?Meta\+Alt\+[GR](,|\\\\t|$)" /usr/share/applications/*.desktop /usr/share/kglobalaccel/*.desktop 2>/dev/null \
          | grep -v -e '/bugos-captures\.desktop$' | tr '\n' ' ')"

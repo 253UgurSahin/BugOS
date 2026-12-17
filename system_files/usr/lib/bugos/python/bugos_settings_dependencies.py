@@ -27,6 +27,11 @@ What each pair does in the backend, so the line is honest (checked 2026-12):
   * Game mode (bugos-game-mode, docs/GAME_MODE.md): sets the power profile to performance, turns Do not disturb on,
     holds a KWin Night Light inhibit, an org.freedesktop.ScreenSaver and PowerManagement inhibit and a logind
     sleep:idle block (so no screen off, no sleep and no automatic lock), and makes the system updates wait.
+  * Do not disturb and Quiet during games and movies: the shell's notification service (shell/src/meldingen.cpp) holds
+    every popup back while do not disturb is on ([DoNotDisturb] Until, also game mode's); WhenFullscreen only adds
+    the time a fullscreen window is active, under the same rules, so with do not disturb on it changes nothing.
+  * Lighting (bugos_lighting): off, BugOS sets nothing on the devices; the accent colour replaces the chosen colour;
+    the Spectrum and Off effects send no colour at all (set_effect).
   * Captures 'When: In game mode': the replay buffer runs only while game mode is on (bugos_captures.should_replay).
   * Performance overlay: visible while game mode is on; the shortcut shows it at any time.
   * HDR in games (PROTON_ENABLE_WAYLAND): Proton only gets HDR from a screen that has HDR on (Display).
@@ -103,6 +108,14 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: t("{link} staat op {power_percent}: de kaart haalt deze klok misschien niet.",
                     "{link} is at {power_percent}: the card may not reach this clock."),
         ("clock_raised", "power_below_default", "power_percent")),
+    # -------------------------------------------------------------------------------------- notifications ---
+    Dependency(
+        "notifications-fullscreen-dnd", "meldingen", "quiet-during-games-and-movies", "meldingen", "do-not-disturb",
+        ("Niet storen", "Do not disturb"),
+        "Do not disturb is on (also from game mode): popups are quiet everywhere, fullscreen or not",
+        lambda f: f["dnd"],
+        lambda f: t("{link} staat aan: meldingen zijn overal stil.", "{link} is on: notifications are quiet everywhere."),
+        ("dnd",), disables=True),
     # ---------------------------------------------------------------------------------- game mode wins ---
     _game_mode_entry(
         "display-night-light-game-mode", "scherm", "night-light", "Night light on while game mode is on",
@@ -172,6 +185,26 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: f["below_pinned"] != "all",
         lambda f: t("Werkt als {link} op Alle apps staat.", "Works when {link} is set to All apps."),
         ("below_pinned",), disables=True),
+    # ------------------------------------------------------------------------------------------- lighting ---
+    Dependency(
+        "lighting-off", "lighting", "brightness", "lighting", "lighting-on-my-devices",
+        ("Verlichting op mijn apparaten", "Lighting on my devices"),
+        "Lighting is off: BugOS leaves the devices alone, so brightness, effect and colour do nothing",
+        lambda f: not f["lighting_on"],
+        lambda f: t("Zet {link} aan om dit te gebruiken.", "Turn on {link} to use this."), ("lighting_on",),
+        disables=True, also=("effect", "match-my-accent-colour", "colour")),
+    Dependency(
+        "lighting-colour-accent", "lighting", "colour", "lighting", "match-my-accent-colour",
+        ("Mijn accentkleur gebruiken", "Match my accent colour"),
+        "the accent colour is used instead of the colour chosen here",
+        lambda f: f["lighting_on"] and f["accent"] and f["effect"] in ("static", "breathing"),
+        lambda f: t("{link} staat aan.", "{link} is on."), ("lighting_on", "accent", "effect"), disables=True),
+    Dependency(
+        "lighting-colour-effect", "lighting", "colour", "lighting", "effect", ("Effect", "Effect"),
+        "the Spectrum and Off effects have no colour (the accent colour neither)",
+        lambda f: f["lighting_on"] and f["effect"] in ("spectrum", "off"),
+        lambda f: t("Het {link} gebruikt geen kleur.", "The {link} uses no colour."), ("lighting_on", "effect"),
+        disables=True, also=("match-my-accent-colour",)),
     # ---------------------------------------------------------------------------------------------- input ---
     Dependency(
         "keyboard-repeat", "toetsenbord", "wait-before-repeating-starts", "toetsenbord", "holding-a-key-repeats-it",

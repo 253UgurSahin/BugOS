@@ -171,6 +171,10 @@ jobs:
           QT_QPA_PLATFORM=offscreen python3 tools/test_gear.py
       - name: Test Mouse and touchpad devices (one card per physical device; the owner's Corsair and Razer node lists, fake /sys)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_mouse_devices.py
+      - name: Test headset controls (HeadsetControl JSON, a fake headsetcontrol, only the controls a headset has)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_headset.py
+      - name: Test Lighting (a fake OpenRGB SDK server, effects per device, accent colour, the page)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_lighting.py
       - name: Pakket installeren testen (rare bestandsnamen voeren niets uit; met nep-programma's)
         run: bash tools/test_package.sh
       - name: BugOS-vraagvenster testen (vraag, fout en info zonder kdialog; Enter, Escape, lange teksten, past van 75 tot 150 procent)
@@ -247,6 +251,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_accessibility.py
       - name: Test Power (power mode backend, battery health, charge limit over UPower; fake sysfs and busctl)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_power.py
+      - name: Test battery usage per app (the sampler on fake /sys, /proc and cgroups, the 24 h and 7 day view, the page)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_battery_usage.py
       - name: Test the sleep log hook (failed, shallow and draining sleeps; fake sysfs)
         run: python3 tools/test_sleep_log.py
       - name: Overstappen op ondertekende updates testen (met een nep-rpm-ostree)

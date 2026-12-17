@@ -1,0 +1,16 @@
+#!/usr/bin/python3
+"""bugos-lighting apply - set your saved lighting (Settings > Devices > Lighting) on every RGB device.
+
+Run by bugos-openrgb.service once the OpenRGB server is up (ExecStartPost), so the lighting you chose comes back after
+every sign-in. Does nothing while Lighting is off. Diagnostics: journalctl --user -t bugos-lighting. See bugos_lighting.py.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_lighting  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(bugos_lighting.main(sys.argv[1:]))

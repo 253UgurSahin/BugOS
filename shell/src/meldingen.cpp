@@ -230,13 +230,17 @@ uint Meldingen::plaats(const Kaart &k, uint vervang, Bron bron)
     // Knipprogramma) ook. Het meldingencentrum heeft hem in elk geval (hierboven).
     // The do not disturb allow-list (MeldingRegels::passesDoNotDisturb): an incoming call when do not disturb allows
     // calls (game mode) and nobody shares the screen; "Clip saved" from Captures always.
-    const bool stilNu = nietStoren(lagen) || !m_tegenhouders.isEmpty();
+    // A fullscreen window with "Quiet during games and movies" on is quiet under the same rules as do not disturb
+    // (game mode's do not disturb included): one rule set, so a call that game mode lets through also shows over a
+    // fullscreen game, and an urgent notification always shows.
+    const bool volSchermStil = fullscreenQuiet(lagen);
+    const bool stilNu = nietStoren(lagen) || !m_tegenhouders.isEmpty() || volSchermStil;
     const bool doorgelaten = MeldingRegels::passesDoNotDisturb(k.category, lagen, !m_tegenhouders.isEmpty());
     const bool tonen = !k.geenKaartje && beleid.kaartje
         && (!stilNu || k.dringend || beleid.ookBijNietStoren || doorgelaten);
     if (!tonen) {
         oudeWeg();
-        if (!m_tegenhouders.isEmpty() && beleid.kaartje && !k.geenKaartje)
+        if ((!m_tegenhouders.isEmpty() || volSchermStil) && beleid.kaartje && !k.geenKaartje)
             ++m_gemist;
         // De app hoort dat de melding 'vervallen' is, zodat hij niet blijft wachten.
         if (fdo)
@@ -545,7 +549,34 @@ void Meldingen::stilVoorbij(const QList<uint> &koekjes)
     if (!veranderd)
         return;
     Q_EMIT stilVeranderd();
-    if (!m_tegenhouders.isEmpty() || m_gemist == 0)
+    reportMissed();
+}
+
+bool Meldingen::fullscreenQuiet(const QList<KdeBestand::Inhoud> &lagen) const
+{
+    return m_fullscreen && MeldingRegels::quietWhenFullscreen(lagen);
+}
+
+bool Meldingen::fullscreenQuiet() const
+{
+    return m_fullscreen && fullscreenQuiet(KdeBestand::lagen(QStringLiteral("plasmanotifyrc")));
+}
+
+void Meldingen::setFullscreen(bool on)
+{
+    if (m_fullscreen == on)
+        return;
+    m_fullscreen = on;
+    qInfo("notifications: fullscreen window %s", on ? "active (popups wait when Quiet during games and movies is on)"
+                                                     : "gone");
+    Q_EMIT fullscreenChanged();
+    if (!on)
+        reportMissed();
+}
+
+void Meldingen::reportMissed()
+{
+    if (!m_tegenhouders.isEmpty() || m_gemist == 0 || fullscreenQuiet())
         return;
     // Weer gewoon: zeg in één kaartje hoeveel er binnenkwamen (zoals Plasma). Vluchtig: het meldingencentrum heeft
     // de meldingen zelf al.
