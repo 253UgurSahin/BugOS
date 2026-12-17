@@ -111,6 +111,28 @@ check(oled.vrr_on and oled.hdr_capable and oled.primary and oled.enabled,
 check((tv.width, tv.height, round(tv.hz)) == (3840, 2160, 60) and not tv.vrr_on and not tv.enabled,
       "displays: the TV, off on the desktop, is offered with its preferred mode (3840x2160@60), VRR never")
 check(bc.read_displays("not json") == [] and bc.read_displays("") == [], "displays: odd output gives none, no crash")
+
+# Console mode drives the display at its native size (the preferred mode, "recommended"), not at the desktop's mode:
+# the owner's 21:9 OLED with the desktop set to 2560x1080 still gets 5120x2160 (the report: not 5120x2160 / 21:9).
+OLED_LOW = {**OLED, "currentModeId": "4", "size": {"width": 2560, "height": 1080}}
+low = bc.read_displays(json.dumps({"outputs": [OLED_LOW]}))[0]
+check((low.width, low.height, round(low.hz), low.native, low.desktop, low.is_native)
+      == (5120, 2160, 165, (5120, 2160), (2560, 1080), True),
+      f"native: the desktop at 2560x1080 does not shrink Console mode: 5120x2160 at 165 Hz ({low.mode_text})")
+check(low.sizes == [(5120, 2160), (2560, 1080)] and oled.sizes == low.sizes, f"native: every size, largest first "
+                                                                             f"({low.sizes})")
+small = bc.at_size(low, 2560, 1080)
+check((small.width, small.height, round(small.hz), small.rates, small.is_native) == (2560, 1080, 60, [60], False),
+      "native: another size has its own rates (2560x1080: 60 Hz)")
+check((bc.at_size(low, 1234, 567).width, bc.at_size(low, 1234, 567).height) == (5120, 2160),
+      "native: a size the display does not have falls back to native")
+NO_PREF = {**OLED_LOW, "preferredModes": []}
+check((bc.read_displays(json.dumps({"outputs": [NO_PREF]}))[0].width) == 2560,
+      "native: without a preferred mode the current mode counts (KWin's own fallback)")
+check(bc.parse_size("2560x1080") == (2560, 1080) and bc.parse_size("") is None and bc.parse_size("1x1") is None
+      and bc.parse_size("2560x1080;id") is None, "resolution: '2560x1080' is read, anything else is native")
+check(bc.with_resolution(low, (2560, 1080)).width == 2560 and bc.with_resolution(low, None).width == 5120
+      and bc.with_resolution(None, (1, 1)) is None, "resolution: the chosen size, else native")
 check(bc.pick_display(found, "HDMI-A-1") is tv and bc.pick_display(found, "DP-9") is oled
       and bc.pick_display([], "DP-1") is None,
       "displays: the saved choice when it is still there, else the primary one")
@@ -119,10 +141,16 @@ check(bc.pick_display(found, "HDMI-A-1") is tv and bc.pick_display(found, "DP-9"
 
 values = bc.env_values(oled, False, [("us", "")])
 check(values == {"OUTPUT_CONNECTOR": "DP-1", "SCREEN_WIDTH": "5120", "SCREEN_HEIGHT": "2160",
-                 "CUSTOM_REFRESH_RATES": "60,120,165", "ADAPTIVE_SYNC": "1", "ENABLE_GAMESCOPE_HDR": "0",
-                 "XKB_DEFAULT_LAYOUT": "us", "XKB_DEFAULT_VARIANT": ""},
+                 "CUSTOM_REFRESH_RATES": "60,120,165", "ADAPTIVE_SYNC": "1", "BUGOS_CONSOLE_RESOLUTION": "",
+                 "ENABLE_GAMESCOPE_HDR": "0", "XKB_DEFAULT_LAYOUT": "us", "XKB_DEFAULT_VARIANT": ""},
       f"env file: upstream's names for DP-1 5120x2160@165 with VRR, HDR off ({values})")
 check(bc.env_values(oled, True, [])["ENABLE_GAMESCOPE_HDR"] == "1", "env file: the HDR switch on gives 1")
+chosen = bc.env_values(small, False, [])
+check((chosen["SCREEN_WIDTH"], chosen["SCREEN_HEIGHT"], chosen["CUSTOM_REFRESH_RATES"], chosen["BUGOS_CONSOLE_RESOLUTION"])
+      == ("2560", "1080", "60", "2560x1080"), "env file: a size chosen in Settings is written, and remembered as chosen")
+check(bc.env_values(low, False, [])["SCREEN_WIDTH"] == "5120"
+      and bc.env_values(low, False, [])["BUGOS_CONSOLE_RESOLUTION"] == "",
+      "env file: native is remembered as native (empty), so another monitor later gets its own size")
 check(bc.env_values(tv, True, [])["ENABLE_GAMESCOPE_HDR"] == "1",
       "env file: the HDR choice is kept on a display without HDR (gamescope stays SDR there by itself)")
 check(bc.env_values(tv, False, []).get("ADAPTIVE_SYNC") == "",
@@ -171,6 +199,10 @@ def gamescope_options(vals: dict) -> str:
 
 check(gamescope_options(values) == "-W 5120 -H 2160 --adaptive-sync --prefer-output DP-1 xkb=us",
       f"upstream: the file gives -W 5120 -H 2160 --adaptive-sync --prefer-output DP-1 ({gamescope_options(values)})")
+check(gamescope_options(bc.env_values(low, False, [("us", "")]))
+      == "-W 5120 -H 2160 --adaptive-sync --prefer-output DP-1 xkb=us",
+      "upstream: with the desktop at 2560x1080, gamescope still gets -W 5120 -H 2160 (and no -w/-h: games and Steam "
+      "follow the output size, so 21:9 stays 21:9)")
 check(gamescope_options(bc.env_values(tv, False, [("nl", "")])) == "-W 3840 -H 2160 --prefer-output HDMI-A-1 xkb=nl",
       "upstream: the TV without VRR gets no --adaptive-sync, HDR off, and the Dutch keyboard")
 
@@ -261,6 +293,9 @@ def calls() -> list[str]:
         return []
 
 
+SCREENS = [KSCREEN]   # what 'kscreen-doctor -j' says now
+
+
 def fake_run(*cmd, timeout=15):
     """The computer: the fake backend and bugos-login for real (subprocess), the rest from fixtures."""
     if cmd[0] == bc.BACKEND:
@@ -268,7 +303,7 @@ def fake_run(*cmd, timeout=15):
     if cmd[0] == "bugos-login":
         return bc._run(str(LOGIN), *cmd[1:], timeout=timeout)
     if cmd[:2] == ("kscreen-doctor", "-j"):
-        return 0, KSCREEN, ""
+        return 0, SCREENS[0], ""
     if cmd[:2] == ("bugos-inlogscherm", "status"):
         return 0, (TMP / "login-screen").read_text() if (TMP / "login-screen").exists() else "sddm\n", ""
     if cmd[0] == "localectl":
@@ -362,6 +397,34 @@ with Real():
     check(bc.prepare(display_name="DP-1") and bc.saved_choice() == ("DP-1", True),
           "prepare: back to DP-1, the saved HDR choice (on) comes back")
     check(bc.prepare(hdr_on=False) and bc.saved_choice() == ("DP-1", False), "prepare: HDR off is saved")
+
+    # Native size by default, whatever the desktop runs at; a size chosen in Settings sticks to its display.
+    SCREENS[0] = json.dumps({"outputs": [TV, OLED_LOW]})
+    bc.write_env({**bc.read_env(), "SCREEN_WIDTH": "2560", "SCREEN_HEIGHT": "1080"})   # an older BugOS's file
+    check(bc.prepare() and (bc.read_env().get("SCREEN_WIDTH"), bc.read_env().get("SCREEN_HEIGHT")) == ("5120", "2160")
+          and bc.read_env().get("BUGOS_CONSOLE_RESOLUTION") == "",
+          "prepare: a file from the desktop's 2560x1080 mode becomes native 5120x2160 at the next prepare")
+    check("display DP-1: 5120x2160 (native; native 5120x2160, desktop 2560x1080)" in journal(),
+          "prepare: the size, native and the desktop's mode go to the journal")
+    check(bc.prepare(resolution=(2560, 1080)) and bc.read_env().get("SCREEN_WIDTH") == "2560"
+          and bc.read_env().get("BUGOS_CONSOLE_RESOLUTION") == "2560x1080" and bc.saved_resolution() == (2560, 1080),
+          "prepare: a size chosen in Settings is written")
+    check(bc.prepare() and bc.read_env().get("SCREEN_WIDTH") == "2560" and bc.read_state().display.width == 2560,
+          "prepare: the chosen size is kept on the next prepare and shown on the page")
+    check(bc.prepare(run=slow_kscreen) and bc.read_env().get("BUGOS_CONSOLE_RESOLUTION") == "2560x1080",
+          "prepare: kscreen-doctor timing out keeps the chosen size too")
+    check(bc.prepare(display_name="HDMI-A-1") and bc.read_env().get("SCREEN_WIDTH") == "3840"
+          and bc.read_env().get("BUGOS_CONSOLE_RESOLUTION") == "",
+          "prepare: another display starts at its own native size")
+    bc.prepare(display_name="DP-1", resolution=(2560, 1080))
+    SCREENS[0] = json.dumps({"outputs": [{**OLED_LOW, "modes": OLED["modes"][:3]}]})
+    check(bc.prepare() and bc.read_env().get("SCREEN_WIDTH") == "5120"
+          and "has no 2560x1080 mode any more; using its native size" in journal(),
+          "prepare: a chosen size the display no longer has falls back to native (with a journal line)")
+    SCREENS[0] = json.dumps({"outputs": [TV, OLED_LOW]})
+    check(bc.prepare(resolution="") and bc.read_env().get("BUGOS_CONSOLE_RESOLUTION") == ""
+          and bc.read_env().get("SCREEN_WIDTH") == "5120", "prepare: back to native")
+    SCREENS[0] = KSCREEN
 
 check({c.split()[0] + " " + c.split()[1] for c in calls()} <= {"switch console", "status --json", "autostart on",
                                                                  "autostart off"},
@@ -484,8 +547,16 @@ check(getattr(page, "sub", None) is not None and page.sub.text() == "Play on a T
 state = page.state
 check(state is not None and "RX 9070 XT" in state.card and state.vendor == "amd",
       f"sample mode: the owner's Radeon RX 9070 XT ({state.card if state else None})")
-check(page.display_row.uitleg.text() == "DP-1 · 5120 × 2160, 165 Hz" and page.display_choices is None,
-      f"sample mode: DP-1 5120 × 2160 at 165 Hz, no choice with one display ({page.display_row.uitleg.text()})")
+check(page.display_row.uitleg.text() == "DP-1" and page.display_choices is None,
+      f"sample mode: DP-1, no choice with one display ({page.display_row.uitleg.text()})")
+check(page.resolution_row.isVisibleTo(page) and page.resolution_row.titel.text() == "Resolution"
+      and page.resolution_row.uitleg.text() == "5120 × 2160 (recommended)",
+      f"sample mode: Resolution 5120 × 2160 (recommended), the native size ({page.resolution_row.uitleg.text()})")
+dialog = page.resolution_dialog()
+check(dialog is not None and [dialog.lijst.item(i).text() for i in range(dialog.lijst.count())]
+      == ["5120 × 2160 (recommended)", "3840 × 2160"] and dialog.lijst.currentItem().text().startswith("5120"),
+      "sample mode: the resolution list, native first and marked, the current one selected")
+dialog.deleteLater()
 check(page.card.isVisibleTo(page) and page.status_card.isHidden() and page.nvidia_row.isHidden(),
       "page: the rows, no status line, no Nvidia line on AMD")
 check(not page.hdr_switch.isChecked() and page.hdr_row.isVisibleTo(page),
@@ -546,7 +617,7 @@ os.environ["BUGOS_VB_SCHERMEN"] = "2"
 page.ververs()
 settle()
 check(page.display_choices is not None and list(page.display_choices.knoppen) == ["DP-1", "HDMI-A-1"]
-      and page.display_row.uitleg.text() == "5120 × 2160, 165 Hz",
+      and page.display_row.uitleg.text() == "" and page.resolution_row.uitleg.text() == "5120 × 2160 (recommended)",
       "two displays: a choice between DP-1 and HDMI-A-1, the primary one chosen")
 os.environ.pop("BUGOS_VB_SCHERMEN")
 
@@ -636,6 +707,16 @@ check(bc.read_env().get("OUTPUT_CONNECTOR") == "HDMI-A-1" and page.state.display
       and page.hdr_row.isVisibleTo(page), "real: choosing HDMI-A-1 writes it; HDR stays shown while it is on")
 page.display_choices.knoppen["DP-1"].click()
 settle()
+page.set_resolution((2560, 1080))
+settle()
+check(bc.read_env().get("SCREEN_WIDTH") == "2560" and bc.read_env().get("BUGOS_CONSOLE_RESOLUTION") == "2560x1080"
+      and page.resolution_row.uitleg.text() == "2560 × 1080" and not page.busy,
+      f"real: choosing 2560 × 1080 writes it and shows it ({page.resolution_row.uitleg.text()})")
+page.set_resolution((5120, 2160))
+settle()
+check(bc.read_env().get("SCREEN_WIDTH") == "5120" and bc.read_env().get("BUGOS_CONSOLE_RESOLUTION") == ""
+      and page.resolution_row.uitleg.text() == "5120 × 2160 (recommended)",
+      "real: choosing the recommended size saves it as native")
 
 ASKED.clear()
 ANSWER[0] = QDialog.DialogCode.Rejected

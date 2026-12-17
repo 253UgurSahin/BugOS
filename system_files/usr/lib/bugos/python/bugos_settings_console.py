@@ -16,7 +16,7 @@ import time
 
 import bugos_config as bi
 import bugos_console as bc
-from bugos_settings_onderdelen import Blad, Keuzes, op_achtergrond, schuifje
+from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, op_achtergrond, schuifje
 from bugos_ui import LIJN, Chip, Knop, Rij, lijn_icoon, start, t, zet_label_icoon
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QWidget
@@ -42,6 +42,13 @@ def switch_failed_text(why: str = "") -> str:
     """'Couldn't switch to Console mode.', with the backend's one line when it said why (exit 3)."""
     text = t("Kan niet overschakelen naar Consolemodus.", "Couldn't switch to Console mode.")
     return f"{text} {why}" if why else text
+
+
+def size_text(width: int, height: int, native: bool) -> str:
+    """'5120 × 2160 (recommended)' for the native size, as on the Display page (the same translation)."""
+    if native:
+        return t("{b} × {h} (aanbevolen)", "{b} × {h} (recommended)").format(b=width, h=height)
+    return f"{width} × {height}"
 
 
 def beta_chip() -> Chip:
@@ -148,6 +155,11 @@ class ConsoleModePage(Blad):
         self.display_row = Rij("schermen", t("Scherm", "Display"), "", self.display_holder)
         self.card.voeg(self.display_row)
 
+        # The size gamescope drives the display at: its native size unless picked here (bugos_console.prepare).
+        self.resolution_row = Rij("computer", t("Resolutie", "Resolution"), "", klikbaar=True, pijl=True)
+        self.resolution_row.geklikt.connect(self.choose_resolution)
+        self.card.voeg(self.resolution_row)
+
         hdr_right = QWidget()
         lay = QHBoxLayout(hdr_right)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -185,7 +197,8 @@ class ConsoleModePage(Blad):
             self.card.voeg(row)
             self.limit_rows.append(row)
 
-        self.controls = [self.switch_button, self.hdr_switch, self.autostart_switch, self.display_holder]
+        self.controls = [self.switch_button, self.hdr_switch, self.autostart_switch, self.display_holder,
+                         self.resolution_row]
         for w in self.controls:
             w.setEnabled(bi.VOORBEELD)   # until the state is read
 
@@ -235,18 +248,18 @@ class ConsoleModePage(Blad):
             self.display_choices = None
         d = state.display
         self.display_row.setVisible(d is not None)
+        self.resolution_row.setVisible(d is not None and bool(d.width))
         if d is None:
             return
+        self.resolution_row.zet_uitleg(size_text(d.width, d.height, d.is_native))
         if len(state.displays) > 1:
             self.display_choices = Keuzes([(x.name, x.name) for x in state.displays])
             self.display_choices.zet(d.name)
             self.display_choices.gekozen.connect(self.set_display)
             lay.addWidget(self.display_choices)
-        # The connector names are on the choices when there are several; with one display it is in the line.
-        if self.display_choices is not None:
-            self.display_row.zet_uitleg(d.mode_text)
-        else:
-            self.display_row.zet_uitleg(f"{d.name} · {d.mode_text}" if d.mode_text else d.name)
+        # The connector names are on the choices when there are several; with one display it is in the line. The
+        # size is on the Resolution row.
+        self.display_row.zet_uitleg("" if self.display_choices is not None else d.name)
 
     def set_busy(self, busy: bool) -> None:
         self.busy = busy
@@ -255,9 +268,9 @@ class ConsoleModePage(Blad):
 
     # --------------------------------------------------------------------------------------------- changing ---
 
-    def save(self, display_name: str | None = None, hdr_on: bool | None = None) -> None:
+    def save(self, display_name: str | None = None, hdr_on: bool | None = None, resolution=None) -> None:
         self.set_busy(True)
-        op_achtergrond(self, lambda: bc.prepare(display_name, hdr_on), self.after_save)
+        op_achtergrond(self, lambda: bc.prepare(display_name, hdr_on, resolution=resolution), self.after_save)
 
     def after_save(self, ok) -> None:
         if not ok:
@@ -266,6 +279,29 @@ class ConsoleModePage(Blad):
 
     def set_display(self, name: str) -> None:
         self.save(display_name=name)
+
+    def resolution_dialog(self):
+        """The sizes of the chosen display, the native one marked as recommended; None without a display."""
+        d = self.state.display if self.state else None
+        if d is None or not d.sizes:
+            return None
+        items = [(size, size_text(size[0], size[1], size == d.native)) for size in d.sizes]
+        return KiesDialoog(self, t("Kies een resolutie", "Choose a resolution"), items, huidig=(d.width, d.height))
+
+    def choose_resolution(self) -> None:
+        if self.busy:
+            return
+        dialog = self.resolution_dialog()
+        if dialog is None or not dialog.exec() or not dialog.gekozen:
+            return
+        self.set_resolution(tuple(dialog.gekozen))
+
+    def set_resolution(self, size: tuple[int, int]) -> None:
+        d = self.state.display if self.state else None
+        if d is None or size == (d.width, d.height):
+            return
+        # The native size is saved as "native", so a new monitor later gets its own.
+        self.save(resolution="" if size == d.native else size)
 
     def set_hdr(self, on: bool) -> None:
         self.save(hdr_on=on)

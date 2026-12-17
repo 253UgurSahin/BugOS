@@ -491,9 +491,27 @@ end_console() {
 # --- The session -----------------------------------------------------------------------------------------------------
 
 INHIBIT_PID=""
+# The display part of the file Settings writes (bugos_console.prepare) and gamescope-session-plus sources: what
+# gamescope will be told. Read line by line, never sourced here.
+display_settings() {
+    local f="${XDG_CONFIG_HOME:-${HOME:-}/.config}/environment.d/10-gamescope-session.conf" line out=""
+    if [ ! -f "$f" ]; then
+        echo "no settings file (gamescope picks a display and its preferred mode)"
+        return 0
+    fi
+    while IFS= read -r line; do
+        case "$line" in
+            OUTPUT_CONNECTOR=* | SCREEN_WIDTH=* | SCREEN_HEIGHT=* | CUSTOM_REFRESH_RATES=* | ADAPTIVE_SYNC=* | \
+                BUGOS_CONSOLE_RESOLUTION=* | ENABLE_GAMESCOPE_HDR=*) out+="$line " ;;
+        esac
+    done <"$f"
+    echo "${out% }"
+}
+
 cmd_session() {
     mkdir -p "$STATE"
     log "session: starting for $ME"
+    log "session: display: $(display_settings)"
     if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ ! -d "$XDG_RUNTIME_DIR" ]; then
         # Never end without a way back: a pending one-shot would sign in to this session again and again.
         log "session: no XDG_RUNTIME_DIR; cannot start"
