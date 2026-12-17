@@ -28,4 +28,12 @@ BugOS has to feel like a production OS (Windows 11, macOS, Fedora, Bazzite), not
 - Diagnostics, raw numbers and internals go to the journal or a log, not on screen (see `bugos-memory-log`). The UI
   shows state and actions; detail is one click away at most ("Details", "Advanced").
 - Defaults that are safe and quiet, and a real backend (systemd units, polkit, D-Bus, sysfs, kernel interfaces)
-  instead of a script that pretends. Fail visibly with a short, honest message when hardware does not support it.
+  instead of a script that pretends. A setting the hardware does not support is not shown at all (no greyed-out row,
+  no "Not supported" line); log why it is hidden to the journal. Only an action the user started that then fails gets
+  a short, honest message.
+- Settings that affect each other say so. When one setting overrides, limits or switches off another (Zero RPM and a
+  fan curve, Game mode and Night light, HDR on Display and HDR in games), the affected row shows one short line naming
+  what takes precedence, with a link to it, and a row that does nothing while the other is on is disabled with that
+  reason. Every such dependency is listed in one place in code and a test checks that each one is shown.
+- New features carry a "Beta" label (page title or row) until they are proven on real hardware; remove the label only
+  when the owner confirms it works.
