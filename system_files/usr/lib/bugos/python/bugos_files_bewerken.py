@@ -12,7 +12,8 @@ import errno
 import os
 from pathlib import Path
 
-from bugos_ui import lijn_icoon, start, t
+import bugos_phone_link as phone_link
+from bugos_ui import LIJN, lijn_icoon, start, t
 from bugos_ui import vraag_ja as _vraag_ja, vraag_tekst as _vraag_tekst
 from bugos_shell import VraagDialoog
 from bugos_desktop import app_mappen, lees_bureaublad, vertaald
@@ -28,6 +29,12 @@ from bugos_files_move import progress_text
 from PySide6.QtCore import QEvent, QMimeData, QMimeDatabase, QModelIndex, QPoint, Qt, QTimer, QUrl
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QApplication, QMenu
+LIJN.setdefault("delen", phone_link.SHARE_ICON)
+
+
+def share_possible(chosen: list[Path]) -> bool:
+    """'Share' in the right-click menu: files only (KDE Connect cannot send a folder) and KDE Connect installed."""
+    return bool(chosen) and all(p.is_file() for p in chosen) and phone_link.available()
 
 
 # Bestanden die BugOS zelf opent, met een eigen helper (D-01). De standaardweg (QDesktopServices -> kde-open -> KIO)
@@ -163,7 +170,8 @@ class Bewerken:
         """Het menu onder de rechtermuisknop, zoals in de Verkenner van Windows (C-01). Dezelfde acties als de
         knoppenbalk onderin en de knoppen bovenin: niets dat alleen hier kan.
 
-          op een tegel:  Openen, Openen met ▸, (Alles uitpakken), Inpakken als zip, Inpakken als…, Knippen, Kopiëren,
+          op een tegel:  Openen, Openen met ▸, (Alles uitpakken), Inpakken als zip, Inpakken als…, (Share), Knippen,
+                         Kopiëren,
                          Pad kopiëren, Verplaatsen naar ▸, Kopiëren naar ▸, Naam wijzigen, Weggooien, Eigenschappen
           op leeg vlak:  Nieuwe map, Nieuw tekstbestand, Plakken (als er iets gekopieerd is), Open in Terminal,
                          Pad kopiëren, Sorteren op ▸
@@ -236,6 +244,9 @@ class Bewerken:
             # Another format (7z, tar.gz, tar.xz) or a zip with a password: Archives asks first.
             actie("doos", t("Inpakken als…", "Compress as…"),
                   lambda g=list(gekozen): start("bugos-uitpakken", "--inpakken-als", *map(str, g)))
+            if share_possible(gekozen):   # like Windows' Share: to a phone or computer nearby (bugos-nearby-share)
+                actie("delen", t("Delen", "Share"),
+                      lambda g=list(gekozen): start("bugos-nearby-share", *map(str, g)))
             m.addSeparator()
             actie("schaar", t("Knippen", "Cut"), self.knip)
             actie("kopieer", t("Kopiëren", "Copy"), self.kopieer)

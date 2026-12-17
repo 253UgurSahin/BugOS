@@ -534,9 +534,12 @@ Het doel (zie boven): zo min mogelijk KDE zien en horen. Wat al weg of stil is, 
 | 'Handboek' (F1), 'Wat is dit?', 'Over <programma>', 'Sneltoetsen/Werkbalken/Meldingen instellen' in KDE-programma's | Kiosk-regels `action/...=false`; geldt voor de KDE-programma's in BugOS zelf (KWrite, Konsole, Ark), niet voor Flatpaks uit de Winkel | `style.sh` (kdeglobals) |
 | KRunner (Alt+F2, Alt+spatie) | Stopt meteen: kiosk-sleutel `run_command=false` (zonder `action/`) | `style.sh` (kdeglobals) |
 | 'Nieuw bericht' van wall/write, de inotify-vraag, 'Get Plasma Browser Integration' | Modules uit (`kwrited`, `inotify`, `browserintegrationreminder`) | `kded5rc` |
-| KDE Connect (tel:/sms:-links), Kate, KCharSelect, KHelpCenter, colord-kde, KFind, KDebugSettings, KJournald, KInfoCenter, KWalletManager, KRDP, Krfb, Plasma Vault, audio-cd's, KDE-accounts, het tabblad Delen, KDE's achtergronden, Plasma Browser Integration, kde-inotify-survey | Pakketten uit het beeld (`rpm -e`, zonder `--nodeps`) | `build.sh` (KDE_EXTRA) |
+| Kate, KCharSelect, KHelpCenter, colord-kde, KFind, KDebugSettings, KJournald, KInfoCenter, KWalletManager, KRDP, Krfb, Plasma Vault, audio-cd's, KDE-accounts, het tabblad Delen, KDE's achtergronden, Plasma Browser Integration, kde-inotify-survey | Pakketten uit het beeld (`rpm -e`, zonder `--nodeps`) | `build.sh` (KDE_EXTRA) |
 
 Kate en KCharSelect staan in de Winkel (Flathub) voor wie ze mist; het startmenu geeft ze dan dezelfde BugOS-naam.
+KDE Connect stays in the image: it is the engine of Phone Link and Nearby sharing (Settings). Its own autostart,
+tray applet, menu entries and Dolphin menu item stay off; its daemon runs only while one of the two is on
+(`bugos-phone-link.service`).
 BugOS has its own Special characters app with emoji on Win+. (`bugos-tekens`, like in Windows 11).
 
 **Blijft, met reden:**

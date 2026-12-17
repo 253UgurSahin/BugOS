@@ -27,6 +27,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -84,6 +85,8 @@ for name, short, body in (
                                       '  <port port="1714-1764" protocol="udp"/>\n'),
         ("mdns", "Multicast DNS (mDNS)", '  <port protocol="udp" port="5353"/>\n')):
     (LIB / f"services/{name}.xml").write_text(SERVICE.format(short=short, body=body))
+# BugOS's own service for Phone Link, as the image ships it
+shutil.copy(ROOT / "system_files/usr/lib/firewalld/services/bugos-phone-link.xml", LIB / "services")
 
 # ----------------------------------------------------------------------------------------------- fake tools ---
 FAKE_FIREWALL_CMD = r'''#!/usr/bin/env python3
@@ -140,7 +143,7 @@ elif "info-zone" in opt:
 elif "info-service" in opt:
     print(opt["info-service"]); print("  ports: 9999/tcp"); print("  includes: ")
 elif any(k in opt for k in ("remove-service", "remove-port", "query-service", "query-port", "query-interface",
-                            "add-interface")):
+                            "add-interface", "add-service")):
     (k, v), = [(k, v) for k, v in opt.items() if k != "zone"]
     action, what = k.split("-", 1)
     key = {"service": "services", "port": "ports", "interface": "interfaces"}[what]
@@ -420,6 +423,50 @@ check(helper.main(["remove-rule", "FedoraWorkstation", "service", "kdeconnect"])
 check(helper.main(["remove-rule", "FedoraWorkstation", "port", "27036/tcp"]) == 0
       and "27036/tcp" not in state()["runtime"]["FedoraWorkstation"]["ports"], "helper: remove-rule for an added port")
 
+# Phone Link: its own service (bugos-phone-link, 1714-1764 TCP and UDP) in the zones of trusted networks only.
+set_state(base_state())
+_st = state()
+for _z in ("home", "work", "internal"):
+    _st["permanent"][_z] = {"target": "default", "services": [], "ports": [], "interfaces": []}
+_st["runtime"] = json.loads(json.dumps(_st["permanent"]))
+set_state(_st)
+LOG.write_text("")
+check(helper.main(["phone-link", "on"]) == 0, "helper: phone-link on: exit 0")
+_after = state()
+check(all("bugos-phone-link" in _after[k][z]["services"] for k in ("permanent", "runtime")
+          for z in ("FedoraWorkstation", "home", "work", "internal")),
+      "helper: phone-link on: the rule in Fedora Workstation, home, work and internal, permanently and now")
+check(all("bugos-phone-link" not in _after[k][z]["services"] for k in ("permanent", "runtime")
+          for z in ("public", "trusted")),
+      "helper: phone-link on: never in public (or any other zone)")
+check("phone-link on: FedoraWorkstation, home, work, internal" in LOG.read_text(),
+      f"helper: phone-link on: logged ({LOG.read_text().strip()[-200:]})")
+_n = len(calls())
+check(helper.main(["phone-link", "on"]) == 0 and not any("--add-service" in c for c in calls()[_n:]),
+      "helper: phone-link on twice: nothing added again")
+_st = state()
+_st["permanent"]["public"]["services"].append("bugos-phone-link")   # e.g. added by hand
+set_state(_st)
+check(helper.main(["phone-link", "off"]) == 0
+      and not any("bugos-phone-link" in z.get("services", []) for k in ("permanent", "runtime")
+                  for z in state()[k].values()),
+      "helper: phone-link off: the rule leaves every zone, also one it was never put in")
+check([helper.main(a) for a in (["phone-link"], ["phone-link", "yes"], ["phone-link", "on", "x"])] == [2, 2, 2],
+      "helper: phone-link needs exactly on or off")
+set_state(base_state(running=False))
+_n = len(calls())
+check(helper.main(["phone-link", "on"]) == 0 and not any("service" in c for c in calls()[_n:]),
+      "helper: phone-link with the firewall stopped: nothing to open, exit 0")
+(LIB / "services/bugos-phone-link.xml").rename(LIB / "services/bugos-phone-link.off")
+set_state(base_state())
+check(helper.main(["phone-link", "on"]) == 1, "helper: phone-link without its service file: exit 1 (logged)")
+(LIB / "services/bugos-phone-link.off").rename(LIB / "services/bugos-phone-link.xml")
+pol = (ROOT / "system_files/usr/share/polkit-1/actions/org.bugos.firewall.policy").read_text()
+_m = re.search(r'(?s)<action id="org\.bugos\.firewall\.phone-link">.*?</action>', pol)
+check(bool(_m) and "<allow_active>yes</allow_active>" in _m.group(0)
+      and '<annotate key="org.freedesktop.policykit.exec.argv1">phone-link</annotate>' in _m.group(0),
+      "polkit: phone-link is its own action, allowed for the person at the computer without a password")
+
 # Restore defaults: firewalld stopped, the default zone changed, FedoraWorkstation and trusted changed, a zone and a
 # policy of the user's own, direct.xml; the Android bridge is in trusted; a connection uses the custom zone.
 (ETC / "zones").mkdir(parents=True)
@@ -539,7 +586,7 @@ kde = rows[("FedoraWorkstation", "service", "kdeconnect")]
 ssh = rows[("FedoraWorkstation", "service", "ssh")]
 rng = rows[("FedoraWorkstation", "port", "1025-65535/tcp")]
 check(isinstance(kde.rechts, sf.Knop) and kde.rechts.text() == "Remove"
-      and kde.uitleg.text() == "Fedora Workstation · Added · TCP and UDP 1714–1764 · Used by KDE Connect",
+      and kde.uitleg.text() == "Fedora Workstation · Added · TCP and UDP 1714–1764 · Used by Phone Link",
       f"Allowed incoming: an added service has Remove; with two zones the zone leads ({kde.uitleg.text()})")
 check(isinstance(ssh.rechts, sf.Chip) and ssh.rechts.text() == "Default"
       and ssh.uitleg.text() == "Fedora Workstation · TCP 22 · Used by System service",
@@ -665,10 +712,10 @@ check("('kdeconnect', 'Remove')" in out.get("RULES", "") and "('samba-client', '
       f"sample: Fedora Workstation's default rules and KDE Connect added ({out.get('RULES')})")
 check(out.get("SSHROW") == "False" and "ssh" not in out.get("RULES", ""),
       f"sample: SSH is closed, as in the image's zone ({out.get('SSHROW')})")
-_expected = ("('Steam', 'allowed')", "('KDE Connect', 'allowed')", "('Print service', 'local')",
+_expected = ("('Steam', 'allowed')", "('Phone Link', 'allowed')", "('Print service', 'local')",
              "('NetworkManager', 'blocked')")
 check(all(x in out.get("APPS", "") for x in _expected),
-      f"sample: Steam and KDE Connect allowed, printing local only, a blocked one ({out.get('APPS')})")
+      f"sample: Steam and Phone Link (kdeconnectd) allowed, printing local only, a blocked one ({out.get('APPS')})")
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{failures} failed" if failures else "\nAll firewall tests passed.")

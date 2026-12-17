@@ -1,0 +1,13 @@
+# Next to KDE Connect's daemon (bugos-phone-link.service): a notification with Open for every received file,
+# pairing requests declined where Settings says so, and the progress of transfers for the Share picker.
+[Unit]
+Description=Phone Link helper (received files, pairing, transfers)
+PartOf=bugos-phone-link.service
+After=bugos-phone-link.service
+ConditionPathExists=%E/bugos/phone-link.on
+
+[Service]
+ExecStart=/usr/libexec/bugos-phone-link-agent
+Restart=on-failure
+RestartSec=5
+Slice=background.slice

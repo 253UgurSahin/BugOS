@@ -30,7 +30,7 @@ def known_process(process: str) -> tuple[str, str] | None:
     samba = t("Bestandsdeling (Samba)", "File sharing (Samba)")
     return {
         "steam": ("Steam", "spel"), "steamwebhelper": ("Steam", "spel"),
-        "kdeconnectd": ("KDE Connect", "telefoon"),
+        "kdeconnectd": (t("Telefoonkoppeling", "Phone Link"), "telefoon"),
         "sshd": (t("SSH-server", "SSH server"), "terminal"),
         "cupsd": (t("Afdrukservice", "Print service"), "printer"),
         "avahi-daemon": (t("Netwerkdetectie", "Network discovery"), "wereld"),
@@ -122,6 +122,8 @@ def rule_title(r: fw.Rule) -> str:
             return t("Poort {p} ({proto})", "Port {p} ({proto})").format(p=lo, proto=proto.upper())
         text = t("Poorten {lo}–{hi} ({proto})", "Ports {lo}–{hi} ({proto})")
         return text.format(lo=lo, hi=hi, proto=proto.upper())
+    if r.kind == "service" and r.value == "bugos-phone-link":
+        return t("Telefoonkoppeling", "Phone Link")   # BugOS's own rule (bugos_phone_link), in the UI language
     return r.name or r.value
 
 

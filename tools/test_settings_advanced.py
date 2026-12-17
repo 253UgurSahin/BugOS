@@ -165,7 +165,7 @@ app.processEvents()
 page = window.paginas["geavanceerd"]
 check(window.huidige() == "geavanceerd" and window.open_blad() is page,
       "page: 'bugos-settings geavanceerd' opens Updates and system > Advanced")
-check(window.nav.delen("systeem") == ["updates", "updatedetails", "opstarten", "over", "troubleshoot", "geavanceerd"]
+check(window.nav.delen("systeem")[-1] == "geavanceerd" and "nearby" in window.nav.delen("systeem")
       and window.nav.sleutel(window.nav.currentRow()) == "geavanceerd",
       "page: Advanced is the last sub-page of Updates and system in the sidebar")
 names = page.visible_names()

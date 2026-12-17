@@ -7,6 +7,12 @@
   bugos-firewall-root remove-rule ZONE service NAME   Remove an added service or port from the zone, permanently and
   bugos-firewall-root remove-rule ZONE port P[-Q]/PROTO   now. Refused (exit 3) for a rule of the shipped zone file:
                                                       those come back with Restore defaults only.
+  bugos-firewall-root phone-link on|off               Phone Link and Nearby sharing (KDE Connect): on adds the
+                                                      shipped service 'bugos-phone-link' (TCP and UDP 1714-1764) to
+                                                      the non-public zones that exist (Fedora Workstation, home,
+                                                      work, internal), off removes it from every zone. Permanent and
+                                                      now. polkit lets the active session do this without a password:
+                                                      it only ever opens that one fixed rule, never on a public zone.
   bugos-firewall-root restore-defaults                Restore defaults: firewalld on, the image's default zone, every
                                                       zone and policy in /etc/firewalld back to how firewalld ships it
                                                       (zones and policies BugOS did not ship are deleted, direct.xml
@@ -211,9 +217,43 @@ def restore_defaults() -> int:
     return 0 if not failed else 1
 
 
+PHONE_LINK_SERVICE = "bugos-phone-link"
+PHONE_LINK_ZONES = ("FedoraWorkstation", "home", "work", "internal")   # bugos_phone_link.PHONE_LINK_ZONES
+
+
+def phone_link(on: bool) -> int:
+    """Add the Phone Link rule to the non-public zones, or take it out of every zone. Without firewalld (or with it
+    stopped) there is nothing to open: exit 0."""
+    if fw.run("firewall-cmd", "--state", timeout=15)[0] != 0:
+        log(f"phone-link {'on' if on else 'off'}: the firewall is not running, nothing to change")
+        return 0
+    if not (fw.FIREWALLD_LIB / "services" / f"{PHONE_LINK_SERVICE}.xml").is_file():
+        log(f"phone-link: the service {PHONE_LINK_SERVICE} is not installed", warning=True)
+        return 1
+    code, out, _err = fw.run("firewall-cmd", "--permanent", "--get-zones", timeout=30)
+    zones = [z for z in out.split() if fw.valid_zone(z)] if code == 0 else []
+    targets = [z for z in PHONE_LINK_ZONES if z in zones] if on else zones
+    failed, changed = 0, []
+    for zone in targets:
+        for permanent in (True, False):
+            where = ["--permanent"] if permanent else []
+            has = fw.run("firewall-cmd", *where, f"--zone={zone}", f"--query-service={PHONE_LINK_SERVICE}")[0] == 0
+            if has == on:
+                continue
+            action = "add" if on else "remove"
+            ok = cmd("firewall-cmd", *where, f"--zone={zone}", f"--{action}-service={PHONE_LINK_SERVICE}") == 0
+            failed += not ok
+            if ok and permanent:
+                changed.append(zone)
+    log(f"phone-link {'on' if on else 'off'}: " + (", ".join(changed) if changed else "no change")
+        + (f", {failed} step(s) failed" if failed else "") + f" (uid {os.environ.get('PKEXEC_UID', '?')})",
+        warning=bool(failed))
+    return 1 if failed else 0
+
+
 def usage() -> int:
-    print("usage: bugos-firewall-root listeners | restore-defaults | remove-rule ZONE service NAME | "
-          "remove-rule ZONE port PORT[-PORT]/PROTO", file=sys.stderr)
+    print("usage: bugos-firewall-root listeners | restore-defaults | phone-link on|off | remove-rule ZONE service NAME"
+          " | remove-rule ZONE port PORT[-PORT]/PROTO", file=sys.stderr)
     return 2
 
 
@@ -225,6 +265,8 @@ def main(argv: list[str]) -> int:
         return listeners()
     if argv == ["restore-defaults"]:
         return restore_defaults()
+    if len(argv) == 2 and argv[0] == "phone-link" and argv[1] in ("on", "off"):
+        return phone_link(argv[1] == "on")
     if len(argv) == 4 and argv[0] == "remove-rule":
         _a, zone, kind, value = argv
         if not fw.valid_zone(zone) or not fw.valid_rule(kind, value):

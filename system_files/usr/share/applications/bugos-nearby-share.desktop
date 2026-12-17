@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Share
+Name[nl]=Delen
+Comment=Send files to a phone or computer nearby
+Comment[nl]=Bestanden versturen naar een telefoon of computer in de buurt
+Exec=bugos-nearby-share %F
+Icon=folder-publicshare
+NoDisplay=true
+OnlyShowIn=KDE;
+# Not in the start menu (NoDisplay): Files' right-click 'Share' and Settings > Mobile devices > Send files start it.
+# This file gives the window its name and icon in the taskbar and Task Manager (app id bugos-nearby-share).

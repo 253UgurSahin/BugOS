@@ -92,10 +92,16 @@ rm -f /usr/share/kio/servicemenus/filelight.desktop
 # KWin (vensters, titelbalk, Alt+Tab, vastklikken, animaties, de hete hoek): alles staat in
 # system_files/etc/xdg/kwinrc, met uitleg. Schrijf hier NIET met kwriteconfig6 in /etc/xdg/kwinrc: dat haalt de uitleg
 # weg en dan klopt het bestand niet meer met de repo (tools/test_image.sh, 1b).
-# KDE Connect (koppelen met je telefoon) start niet vanzelf: het gaf meldingen met "KDE Connect" die niemand vroeg.
-# (Starten met de hand kan nog: kdeconnectd.)
+# KDE Connect does not start at sign-in by its own autostart entry: it gave "KDE Connect" notifications nobody asked
+# for. Phone Link and Nearby sharing (Settings) start it through bugos-phone-link.service, only while one of them is
+# on. Its D-Bus activation goes through that unit too (SystemdService=): a call to org.kde.kdeconnect while both are
+# off then fails on the unit's condition instead of starting the daemon behind the settings' back.
 if [ -f /etc/xdg/autostart/org.kde.kdeconnect.daemon.desktop ]; then
     printf '%s\n' '[Desktop Entry]' 'Hidden=true' >/etc/xdg/autostart/org.kde.kdeconnect.daemon.desktop
+fi
+if [ -f /usr/share/dbus-1/services/org.kde.kdeconnect.service ]; then
+    sed -i '/^SystemdService=/d' /usr/share/dbus-1/services/org.kde.kdeconnect.service
+    printf 'SystemdService=bugos-phone-link.service\n' >>/usr/share/dbus-1/services/org.kde.kdeconnect.service
 fi
 
 # The window title bar: BugOS's own KWin decoration (org.bugos.decoration, built in the 'decoration' stage of the

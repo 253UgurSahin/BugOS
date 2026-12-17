@@ -290,6 +290,21 @@ def lighting_effect(on: bool) -> str:
     return "lighting"
 
 
+def phone_link_firewall(on: bool) -> str:
+    """Phone Link on (the sample), on a network whose firewall zone blocks KDE Connect's ports (on) or not."""
+    bi._VB["phone_link_blocked"] = on
+    page("telefoon").ververs()
+    settle()
+    return "telefoon"
+
+
+def nearby_firewall(on: bool) -> str:
+    bi._VB["phone_link_blocked"] = on
+    page("nearby").ververs()
+    settle()
+    return "nearby"
+
+
 SCENARIOS = {
     "gpu-fan-curve-zero-rpm": gpu_curve,
     "gpu-clock-power-limit": gpu_clock,
@@ -314,6 +329,8 @@ SCENARIOS = {
     "signin-autologin-console": console_autostart,
     "family-dns-connection": family_dns,
     "accessibility-animations-light-mode": light_mode,
+    "phone-link-firewall": phone_link_firewall,
+    "nearby-sharing-firewall": nearby_firewall,
 }
 check(set(SCENARIOS) == set(keys), f"every registry entry has a scenario here (missing: {sorted(set(keys) - set(SCENARIOS))}, "
                                    f"unknown: {sorted(set(SCENARIOS) - set(keys))})")

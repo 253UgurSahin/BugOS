@@ -1,0 +1,21 @@
+# Phone Link and Nearby sharing: KDE Connect's daemon, only while Settings turned one of them on (the marker below,
+# written by bugos_phone_link.save). Enabled for every user (build.sh), so it comes back at sign-in when on. KDE's own
+# autostart for kdeconnectd is hidden and its D-Bus activation goes through this unit (build_files/style.sh), so
+# nothing starts it while both features are off: the condition stops it.
+[Unit]
+Description=Phone Link and Nearby sharing (KDE Connect)
+ConditionPathExists=%E/bugos/phone-link.on
+PartOf=graphical-session.target
+After=graphical-session.target
+Wants=bugos-phone-link-agent.service
+
+[Service]
+Type=dbus
+BusName=org.kde.kdeconnect
+ExecStart=/usr/bin/kdeconnectd
+Restart=on-failure
+RestartSec=5
+Slice=background.slice
+
+[Install]
+WantedBy=graphical-session.target

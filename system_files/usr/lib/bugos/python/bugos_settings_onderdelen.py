@@ -409,6 +409,8 @@ BETA_PAGES = frozenset({
     "headset",           # Devices > Headset (HeadsetControl)
     "lighting",          # Devices > Lighting (OpenRGB)
     "battery-usage",     # Power > Battery usage (the estimate of bugos_battery_usage)
+    "telefoon",          # Devices > Mobile devices (Phone Link, KDE Connect)
+    "nearby",            # Updates and system > Nearby sharing (KDE Connect)
 })
 BETA_ROWS = frozenset({
     "inloggen/fingerprint",          # fprintd; lock screen, sudo and password prompts take the finger
@@ -435,6 +437,7 @@ BETA_ROWS = frozenset({
     "zien/bounce-keys",
     "zien/mouse-keys",
     "zien/on-screen-keyboard",
+    "telefoon/use-as-a-remote",      # KDE Connect's remote input needs the remote desktop portal on Wayland
 })
 
 

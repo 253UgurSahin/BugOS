@@ -1,0 +1,13 @@
+#!/usr/bin/python3
+"""bugos-nearby-share: the Share picker. Sends files to a phone or computer nearby over KDE Connect.
+
+Usage:  bugos-nearby-share FILE...
+        bugos-nearby-share --device ID FILE...   (send to this paired device at once)
+See bugos_nearby_share.py.
+"""
+import sys
+sys.path.insert(0, "/usr/lib/bugos/python")
+import bugos_nearby_share  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(bugos_nearby_share.main(sys.argv))

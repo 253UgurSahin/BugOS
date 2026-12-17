@@ -13,6 +13,12 @@
     "nl": "Bluetooth"
    }
   },
+  "telefoon": {
+   "title": {
+    "en": "Mobile devices",
+    "nl": "Mobiele apparaten"
+   }
+  },
   "printers": {
    "title": {
     "en": "Printers and scanning",
@@ -193,6 +199,12 @@
     "nl": "Updatedetails"
    }
   },
+  "nearby": {
+   "title": {
+    "en": "Nearby sharing",
+    "nl": "Dichtbij delen"
+   }
+  },
   "opstarten": {
    "title": {
     "en": "Startup apps",
@@ -278,6 +290,137 @@
    "title": {
     "en": "Other devices",
     "nl": "Andere apparaten"
+   }
+  },
+  {
+   "page": "telefoon",
+   "anchor": "phone-link",
+   "kind": "row",
+   "title": {
+    "en": "Phone Link",
+    "nl": "Telefoonkoppeling"
+   },
+   "description": {
+    "en": "Your phone's notifications, files and more on this PC.",
+    "nl": "Meldingen, bestanden en meer van je telefoon op deze pc."
+   },
+   "keywords": "kde connect your phone je telefoon"
+  },
+  {
+   "page": "telefoon",
+   "anchor": "section-your-phones",
+   "kind": "section",
+   "title": {
+    "en": "Your phones",
+    "nl": "Je telefoons"
+   }
+  },
+  {
+   "page": "telefoon",
+   "anchor": "phone-notifications",
+   "kind": "row",
+   "title": {
+    "en": "Phone notifications",
+    "nl": "Meldingen van je telefoon"
+   },
+   "description": {
+    "en": "In this PC's notification center.",
+    "nl": "In het meldingencentrum van deze pc."
+   },
+   "section": {
+    "en": "Your phones",
+    "nl": "Je telefoons"
+   }
+  },
+  {
+   "page": "telefoon",
+   "anchor": "shared-clipboard",
+   "kind": "row",
+   "title": {
+    "en": "Shared clipboard",
+    "nl": "Gedeeld klembord"
+   },
+   "description": {
+    "en": "Copy on one device, paste on the other.",
+    "nl": "Kopieer op het ene apparaat, plak op het andere."
+   },
+   "section": {
+    "en": "Your phones",
+    "nl": "Je telefoons"
+   }
+  },
+  {
+   "page": "telefoon",
+   "anchor": "use-as-a-remote",
+   "kind": "row",
+   "title": {
+    "en": "Use as a remote",
+    "nl": "Gebruiken als afstandsbediening"
+   },
+   "description": {
+    "en": "Mouse, keyboard and presentations from your phone.",
+    "nl": "Muis, toetsenbord en presentaties vanaf je telefoon."
+   },
+   "section": {
+    "en": "Your phones",
+    "nl": "Je telefoons"
+   }
+  },
+  {
+   "page": "telefoon",
+   "anchor": "send-files",
+   "kind": "row",
+   "title": {
+    "en": "Send files",
+    "nl": "Bestanden versturen"
+   },
+   "section": {
+    "en": "Your phones",
+    "nl": "Je telefoons"
+   }
+  },
+  {
+   "page": "telefoon",
+   "anchor": "browse-phone-files",
+   "kind": "row",
+   "title": {
+    "en": "Browse phone files",
+    "nl": "Bestanden op je telefoon"
+   },
+   "section": {
+    "en": "Your phones",
+    "nl": "Je telefoons"
+   }
+  },
+  {
+   "page": "telefoon",
+   "anchor": "ring-my-phone",
+   "kind": "row",
+   "title": {
+    "en": "Ring my phone",
+    "nl": "Mijn telefoon laten overgaan"
+   },
+   "section": {
+    "en": "Your phones",
+    "nl": "Je telefoons"
+   },
+   "keywords": "find my phone zoek"
+  },
+  {
+   "page": "telefoon",
+   "anchor": "add-a-phone",
+   "kind": "row",
+   "title": {
+    "en": "Add a phone",
+    "nl": "Een telefoon toevoegen"
+   },
+   "description": {
+    "en": "With the KDE Connect app on your phone.",
+    "nl": "Met de app KDE Connect op je telefoon."
+   },
+   "section": {
+    "en": "Your phones",
+    "nl": "Je telefoons"
    }
   },
   {
@@ -4297,6 +4440,65 @@
    "title": {
     "en": "Changed on this computer",
     "nl": "Veranderd op deze computer"
+   }
+  },
+  {
+   "page": "nearby",
+   "anchor": "nearby-sharing",
+   "kind": "row",
+   "title": {
+    "en": "Nearby sharing",
+    "nl": "Dichtbij delen"
+   },
+   "description": {
+    "en": "Only devices you paired.",
+    "nl": "Alleen apparaten die je hebt gekoppeld."
+   }
+  },
+  {
+   "page": "nearby",
+   "anchor": "save-files-i-receive-to",
+   "kind": "row",
+   "title": {
+    "en": "Save files I receive to",
+    "nl": "Ontvangen bestanden opslaan in"
+   },
+   "keywords": "downloads map folder ontvangen"
+  },
+  {
+   "page": "nearby",
+   "anchor": "discoverable-as",
+   "kind": "row",
+   "title": {
+    "en": "Discoverable as",
+    "nl": "Zichtbaar als"
+   },
+   "keywords": "rename naam wijzigen"
+  },
+  {
+   "page": "nearby",
+   "anchor": "section-my-devices",
+   "kind": "section",
+   "title": {
+    "en": "My devices",
+    "nl": "Mijn apparaten"
+   }
+  },
+  {
+   "page": "nearby",
+   "anchor": "add-a-device",
+   "kind": "row",
+   "title": {
+    "en": "Add a device",
+    "nl": "Een apparaat toevoegen"
+   },
+   "description": {
+    "en": "Another computer with BugOS or KDE Connect.",
+    "nl": "Een andere computer met BugOS of KDE Connect."
+   },
+   "section": {
+    "en": "My devices",
+    "nl": "Mijn apparaten"
    }
   },
   {

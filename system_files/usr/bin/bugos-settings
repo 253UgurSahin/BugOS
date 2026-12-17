@@ -8,7 +8,7 @@ netwerk om te verbinden, op een luidspreker om die te gebruiken. Wie meer wil, v
 onderdeel 'Meer instellingen (voor gevorderden)'.
 
 Gebruik:  bugos-settings [pagina] [--setting <anchor>]   (anchor: a setting of settings-index.json, e.g. zero-rpm)
-          pagina = start | wifi | bluetooth | printers | geluid | scherm | energie | uiterlijk | taakbalk | meldingen
+          pagina = start | wifi | bluetooth | telefoon | nearby | printers | geluid | scherm | energie | uiterlijk | taakbalk | meldingen
                    | muis | zien | tijd | inloggen | privacy | privacydetails | app-permissions | mijnapps | programmas | spelen
                    | windows-apps | captures | graphics-card | updates | over | troubleshoot | headset | lighting
                    | battery-usage
@@ -59,6 +59,7 @@ from bugos_settings_meldingen import MeldingenPagina, PrintersPagina, Programmas
 from bugos_settings_meer import OpstartenPagina, PrivacyDetailsPage, PrivacyPagina, ToetsenbordPagina  # noqa: E402
 from bugos_settings_permissions import AppPermissionsPage  # noqa: E402
 from bugos_settings_netwerk import BluetoothPagina, WifiPagina  # noqa: E402
+from bugos_settings_phone import NearbySharingPage, PhoneLinkPage  # noqa: E402
 # Doorloop staat in bugos_settings_onderdelen, zodat de pagina's hem ook kunnen gebruiken (Uiterlijk, D05); hier
 # blijft hij onder dezelfde naam te vinden (de test kijkt naar inst.Doorloop).
 from bugos_settings_onderdelen import (  # noqa: E402,F401  (KiesDialoog en WachtwoordDialoog: voor de test)
@@ -421,13 +422,13 @@ class StartPagina(Blad):
         ic = QIcon.fromTheme(c.icon) if c.icon else QIcon()
         return ic if not ic.isNull() else group_icon(c.group)
 
-PAGINAS: list[type[Blad]] = [StartPagina, WifiPagina, BluetoothPagina, PrintersPagina, GeluidPagina, SchermPagina,
+PAGINAS: list[type[Blad]] = [StartPagina, WifiPagina, BluetoothPagina, PhoneLinkPage, PrintersPagina, GeluidPagina, SchermPagina,
                              EnergiePagina, BatteryUsagePage, UiterlijkPagina, TaakbalkPagina, MeldingenPagina,
                              MuisPagina, ToetsenbordPagina, ShortcutsPage, HeadsetPage, LightingPage, ZienPagina,
                              TijdPagina, InloggenPagina, FamilyPage, PrivacyPagina, PrivacyDetailsPage,
                              AppPermissionsPage, FirewallPage, AppsPagina, ProgrammasPagina, WindowsAppsPage,
                              SpelenPagina, ConsoleModePage, CapturesPage, GraphicsCardPage, UpdatesPagina,
-                             UpdateDetailsPage,
+                             UpdateDetailsPage, NearbySharingPage,
                              OpstartenPagina, OverPagina, TroubleshootPage, AdvancedPage]
 OUDE_NAMEN = {"schakelaars": "updates"}
 
@@ -459,9 +460,9 @@ GROEPEN: list[Indeling] = [
     # Devices), not with the account.
     # Headset and Lighting are only there when such a device is plugged in (their shown()).
     Indeling("apparaten", BluetoothPagina.icoon, "Apparaten", "Devices",
-             "Bluetooth, printers en scanners, muis, toetsenbord, sneltoetsen, headset en verlichting.",
-             "Bluetooth, printers and scanners, mouse, keyboard, shortcuts, headset and lighting.",
-             [BluetoothPagina, PrintersPagina, MuisPagina, ToetsenbordPagina, ShortcutsPage, HeadsetPage,
+             "Bluetooth, je telefoon, printers en scanners, muis, toetsenbord, sneltoetsen, headset en verlichting.",
+             "Bluetooth, your phone, printers and scanners, mouse, keyboard, shortcuts, headset and lighting.",
+             [BluetoothPagina, PhoneLinkPage, PrintersPagina, MuisPagina, ToetsenbordPagina, ShortcutsPage, HeadsetPage,
               LightingPage]),
     Indeling("geluid-groep", GeluidPagina.icoon, "Geluid en meldingen", "Sound and notifications",
              "Volume, luidsprekers, niet storen.", "Volume, speakers, do not disturb.", [GeluidPagina, MeldingenPagina]),
@@ -488,9 +489,12 @@ GROEPEN: list[Indeling] = [
               GraphicsCardPage]),
     # Opstart-apps hier en niet bij Apps. Advanced (all KDE settings) is the last sub-page here.
     Indeling("systeem", UpdatesPagina.icoon, "Updates en systeem", "Updates and system",
-             "Updates, terug naar de vorige versie, opstart-apps, over deze computer, probleemoplossing, geavanceerd.",
-             "Updates, back to the previous version, startup apps, about this computer, troubleshoot, advanced.",
-             [UpdatesPagina, UpdateDetailsPage, OpstartenPagina, OverPagina, TroubleshootPage, AdvancedPage]),
+             "Updates, terug naar de vorige versie, dichtbij delen, opstart-apps, over deze computer, probleemoplossing,"
+             " geavanceerd.",
+             "Updates, back to the previous version, nearby sharing, startup apps, about this computer, troubleshoot,"
+             " advanced.",
+             [UpdatesPagina, UpdateDetailsPage, NearbySharingPage, OpstartenPagina, OverPagina, TroubleshootPage,
+              AdvancedPage]),
 ]
 GROEP_VAN = {k.sleutel: g for g in GROEPEN for k in g.paginas}
 
