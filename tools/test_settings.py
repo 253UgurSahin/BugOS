@@ -411,6 +411,65 @@ printers_p = venster.paginas["printers"]
 klopt(len(printers_p.lijst.findChildren(mod.Rij)) == 2 and "wacht" in printers_p.wacht_rij.titel.text(),
       "printers-pagina: twee printers en de wachtrij")
 klopt(venster.paginas["tijd"].zone_rij.uitleg.text() == "Amsterdam (Europa)", "tijd-pagina: de tijdzone in gewone woorden")
+
+# Language (2026-12, owner: "the message was easy to miss"): like Windows, a change shows one line above the Language
+# card with Sign out now, and it stays until you sign out, also in a Settings opened again. No popup.
+import bugos_settings_account as _sa  # noqa: E402
+
+
+class _KiesTaal:
+    keuze = "de"   # the sample computer is set to English, this session runs in Dutch
+
+    def __init__(self, *_a, **_k):
+        self.gekozen = _KiesTaal.keuze
+
+    def exec(self) -> bool:
+        return True
+
+
+def _klaar_tijd() -> None:
+    for _ in range(3):
+        QThreadPool.globalInstance().waitForDone(5000)
+        app.processEvents()
+
+
+_tp = venster.paginas["tijd"]
+venster.ga_naar("tijd")
+_klaar_tijd()
+klopt(_tp.taal_banner is None or not _tp.taal_banner.isVisibleTo(_tp),
+      "language: no notice before a change (also when the saved language differs from the session's)")
+_echte_kies, _echt_afmelden = _sa.KiesDialoog, bi.afmelden
+_afgemeld: list = []
+_sa.KiesDialoog = _KiesTaal
+bi.afmelden = lambda: _afgemeld.append(True)
+try:
+    _tp.kies_taal()
+    _klaar_tijd()
+    _b = _tp.taal_banner
+    klopt(_b is not None and _b.isVisibleTo(_tp) and _b.tekst.text() == "Meld je af om de nieuwe taal te gebruiken."
+          and _tp.taal_afmelden.text() == "Nu afmelden" and not _tp.melding.isVisible()
+          and _tp.lay.indexOf(_b) == _tp.lay.indexOf(_tp.taal_kaart) - 1,
+          "language: after a change, 'Sign out to apply the new language' with Sign out now above the Language card, "
+          "no popup")
+    _tp.taal_afmelden.click()
+    klopt(_afgemeld == [True], "language: Sign out now uses the same sign-out as the Start menu (KDE's LogoutPrompt)")
+    _tp.ververs()
+    _klaar_tijd()
+    klopt(_tp.taal_banner.isVisibleTo(_tp), "language: the notice stays after the page reads again")
+    _tp2 = _sa.TijdPagina(venster)   # the page of a Settings opened again in this session
+    _tp2.ververs()
+    _klaar_tijd()
+    klopt(_tp2.taal_banner is not None and _tp2.taal_banner.isVisibleTo(_tp2),
+          "language: Settings opened again in the same session still says to sign out")
+    _KiesTaal.keuze = "nl"   # back to the language this session runs in: nothing to apply
+    _tp.kies_taal()
+    _klaar_tijd()
+    klopt(not _tp.taal_banner.isVisibleTo(_tp), "language: choosing the current language again removes the notice")
+finally:
+    _sa.KiesDialoog, bi.afmelden = _echte_kies, _echt_afmelden
+    bi._VB["taal"] = "en"
+import gc as _gc  # noqa: E402
+_gc.collect()   # here, in the window's thread: not later in a background thread (PySide)
 energie_p = venster.paginas["energie"]
 klopt(energie_p.scherm_uit.knoppen[600].isChecked() and energie_p.slaap.knoppen[1800].isChecked()
       and energie_p.deksel_rij.isVisibleTo(energie_p), "energie-pagina: scherm uit na 10 min, slapen na 30 min, dichtklappen")

@@ -13,7 +13,7 @@ import bugos_ui
 from bugos_ui import (Chip, Groep, Kaart, KeuzeKaart, Knop, Rij, Voortgang, label, leeg_groep, lijn_icoon, px,
                       schermmaat, sectie, t)
 from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, KiesDialoog, Kolommen, Regelaar, dichtstbij,
-                                       op_achtergrond, schuifje, tegelijk)
+                                       log_hidden, op_achtergrond, schuifje, tegelijk)
 from bugos_settings_systeem import Schakelaars
 from bugos_settings_taakbalk import VOORBEELD_STAND, samenvatting, taakbalk_stand
 from PySide6.QtCore import QProcess, QRectF, QSize, Qt, QTimer
@@ -741,6 +741,10 @@ class SchermPagina(Blad):
         self.vrr_row.setVisible(k is not None and k.vrr_capable)
         if k is None:
             return
+        if not k.hdr_capable:
+            log_hidden(f"Display > HDR ({s.naam})", "the display does not report HDR (kscreen-doctor)")
+        if not k.vrr_capable:
+            log_hidden(f"Display > Adaptive sync ({s.naam})", "the display does not report VRR (kscreen-doctor)")
         self.hdr_switch.zet_stil(k.hdr_on)
         if not self._sdr_busy:   # not while you drag the slider
             self.sdr_slider.zet(hdr.nits_to_percent(k.sdr_nits))
@@ -1065,7 +1069,8 @@ class EnergiePagina(Blad):
         self.batterij_kaart = self.kaart()
         self.batterij = Rij("batterij", t("Batterij", "Battery"), "")
         self.batterij_kaart.voeg(self.batterij)
-        self.lay.addWidget(sectie(t("Energiestand", "Power mode"), wrap=True))
+        self.profiel_kop = sectie(t("Energiestand", "Power mode"), wrap=True)
+        self.lay.addWidget(self.profiel_kop)
         # Kolommen (zonder marge: op één lijn met de titel en de andere kaarten, D06): drie naast elkaar, en op een
         # half scherm (640 px) minder per regel in plaats van dat 'Snel' rechts wegvalt (B-02).
         self.profiel_rij = Kolommen(12)
@@ -1082,10 +1087,6 @@ class EnergiePagina(Blad):
         # Settings that game mode overrides (bugos_settings_dependencies): the power mode, screen off and sleep.
         self.deps = deps.Notes(self)
         self.deps.attach("power-mode-game-mode", layout=self.lay)
-        self.geen_profiel = label(t("Energiestanden zijn niet beschikbaar op deze pc.",
-                                    "Power modes aren't available on this PC."), "sub")
-        self.geen_profiel.hide()
-        self.lay.addWidget(self.geen_profiel)
         g = self.kaart(t("Scherm uit en slapen", "Screen off and sleep"))
         self.scherm_uit = Keuzes([(300, t("5 min", "5 min")), (600, t("10 min", "10 min")), (1800, t("30 min", "30 min")),
                                   (0, t("Nooit", "Never"))])
@@ -1169,8 +1170,11 @@ class EnergiePagina(Blad):
             elif bat.laadt and 60 <= vol <= 24 * 3600:
                 tijd = " · " + t("vol over ongeveer {tijd}", "full in about {tijd}").format(tijd=bi.duur_tekst(vol))
             self.batterij.zet_uitleg(f"{bat.procent}% · {staat}{tijd}")
+        # No power profiles service on this PC: no Power mode section at all (not a 'not available' line).
         self.profiel_rij.setVisible(profiel is not None)
-        self.geen_profiel.setVisible(profiel is None)
+        self.profiel_kop.setVisible(profiel is not None)
+        if profiel is None:
+            log_hidden("Power > Power mode", "no power profiles service (power-profiles-daemon or tuned-ppd)")
         if profiel in self.profielen:
             self.profielen[profiel].setChecked(True)
         self.deps.update(power_mode=profiel, screen_off=scherm_uit, sleep=slaap)

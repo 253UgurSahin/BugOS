@@ -401,7 +401,8 @@ Settings > Apps and gaming > **Captures**, like the Xbox Game Bar's Captures, Nv
 - **Recording** shows a red dot in the tray (StatusNotifierItem, "Recording 0:42"); click it to stop.
 - Codec (Advanced): Automatic lets gpu-screen-recorder choose (H.264, or HEVC/AV1 when the screen is larger than
   H.264 allows, like 5120 x 2160); a codec the graphics card cannot encode falls back to Automatic. Without a hardware
-  encoder, replay is not offered and a recording falls back to the CPU.
+  encoder the Background recording section is hidden and a recording falls back to the CPU; with no encoder at all
+  only the captures folder stays (the reason goes to the journal, `journalctl -t bugos-settings`).
 - Errors are short: "Not supported on this graphics card", "Screen sharing was cancelled", "Not enough free space"
   (under 1 GB). Details go to the journal (`journalctl --user -t bugos-captures`).
 - Tested: `tools/test_captures.py` (arguments, settings, names, `--info` parsing, the service on a private bus with a

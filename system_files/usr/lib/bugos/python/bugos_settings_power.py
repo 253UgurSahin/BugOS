@@ -18,7 +18,7 @@ import bugos_config as bi
 import bugos_power as power
 import bugos_sleep as sleep
 from bugos_base import TAAL
-from bugos_settings_onderdelen import op_achtergrond, schuifje
+from bugos_settings_onderdelen import beta_row, log_hidden, op_achtergrond, schuifje
 from bugos_ui import Groep, Knop, Rij, label, px, schermmaat, t
 from PySide6.QtCore import QDateTime, QLocale, Qt
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
@@ -51,8 +51,7 @@ def health_text(h: power.Health) -> str:
 
 
 def charge_text(c: power.ChargeLimit) -> str:
-    if not c.supported:
-        return t("Niet ondersteund op deze laptop", "Not supported on this laptop")
+    """The row's line. Only for a battery that supports a charge limit: otherwise the row is hidden."""
     return t("Opladen beperken tot {n}%", "Limit charging to {n}%").format(n=c.end)
 
 
@@ -209,10 +208,11 @@ class PowerRows:
         self.health_details = Knop(t("Details", "Details"), "gewoon")
         self.health_details.setAccessibleDescription(t("Batterijconditie", "Battery health"))
         self.health_details.clicked.connect(self.open_health)
-        self.health = battery_card.voeg(Rij("hart", t("Batterijconditie", "Battery health"), "",
-                                            self.health_details))
+        self.health = battery_card.voeg(beta_row(Rij("hart", t("Batterijconditie", "Battery health"), "",
+                                                     self.health_details), "energie", "battery-health"))
         self.charge_switch = schuifje(False, self.set_charge)
-        self.charge = battery_card.voeg(Rij("kabel", t("Laadlimiet", "Charge limit"), "", self.charge_switch))
+        self.charge = battery_card.voeg(beta_row(Rij("kabel", t("Laadlimiet", "Charge limit"), "", self.charge_switch),
+                                                 "energie", "charge-limit"))
         # The sleep line: in the Battery card on a laptop, in "Screen off and sleep" on a desktop.
         self.sleep_rows = []
         for card in (battery_card, sleep_card):
@@ -241,11 +241,18 @@ class PowerRows:
         self.health.setVisible(laptop and data.health is not None)
         if data.health is not None:
             self.health.zet_uitleg(health_text(data.health))
-        self.charge.setVisible(laptop and data.charge is not None)
-        if data.charge is not None:
+        # A battery without a charge threshold: no Charge limit row at all (not a greyed-out 'Not supported').
+        supported = data.charge is not None and data.charge.supported
+        self.charge.setVisible(laptop and supported)
+        if supported:
             self.charge.zet_uitleg(charge_text(data.charge))
-            self.charge_switch.zet_stil(data.charge.supported and data.charge.enabled)
-            self.charge_switch.setEnabled(data.charge.supported)
+            self.charge_switch.zet_stil(data.charge.enabled)
+            self.charge_switch.setEnabled(True)
+        elif laptop:
+            log_hidden("Power > Charge limit", "the battery reports no charge threshold support (UPower)"
+                       if data.charge is not None else "the charge limit could not be read")
+        if laptop and data.health is None:
+            log_hidden("Power > Battery health", "no usable design and full capacity in sysfs")
         found = sleep.problem(data.history)
         here, other = (self.sleep_rows[0], self.sleep_rows[1]) if laptop else (self.sleep_rows[1], self.sleep_rows[0])
         other.hide()

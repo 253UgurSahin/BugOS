@@ -7,7 +7,7 @@ import threading
 import bugos_config as bi
 import bugos_gear as gear
 from bugos_ui import Groep, Knop, Rij, label, px, schermmaat, sectie, t
-from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, Regelaar, menu_bij, op_achtergrond, schuifje,
+from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, Regelaar, beta_row, menu_bij, op_achtergrond, schuifje,
                                        tegelijk)
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QScrollArea, QSlider, QVBoxLayout, QWidget
@@ -379,25 +379,26 @@ class MuisPagina(Blad):
                 dpi.zet(actief.path)
             dpi.gekozen.connect(lambda pad, m=m, p=p: self.kies_stap(m, p, pad))
             self.dpi_keuzes[m.path] = dpi
-            g.voeg(Rij("grafiek", "DPI", "", dpi))
+            g.voeg(beta_row(Rij("grafiek", t("DPI", "DPI"), "", dpi), "muis", "dpi"))
         if len(p.report_rates) > 1:
             snelheid = keuze_knop(f"{p.report_rate} Hz")
             snelheid.clicked.connect(lambda _c=False, m=m, p=p, k=snelheid: menu_bij(k, [
                 ("vink" if hz == p.report_rate else "klok", f"{hz} Hz",
                  lambda hz=hz: self.kies_snelheid(m, p, hz, k)) for hz in sorted(p.report_rates)]))
-            g.voeg(Rij("klok", t("Pollingrate", "Polling rate"), "", snelheid))
+            g.voeg(beta_row(Rij("klok", t("Pollingrate", "Polling rate"), "", snelheid), "muis", "polling-rate"))
         profielen = m.enabled_profiles
         if len(profielen) > 1:
             keuze = Keuzes([(q.path, gear.profile_name(q)) for q in profielen])
             keuze.zet(p.path)
             keuze.gekozen.connect(lambda pad, m=m, p=p: self.kies_profiel(m, p, pad))
-            g.voeg(Rij("lijst", t("Profiel", "Profile"), "", keuze))
+            g.voeg(beta_row(Rij("lijst", t("Profiel", "Profile"), "", keuze), "muis", "profile"))
         if any(gear.choices_for(b) for b in p.buttons):
-            rij = Rij("muis", t("Knoppen", "Buttons"), "", klikbaar=True, pijl=True)
+            rij = beta_row(Rij("muis", t("Knoppen", "Buttons"), "", klikbaar=True, pijl=True), "muis", "buttons")
             rij.geklikt.connect(lambda m=m, p=p: self.open_knoppen(m, p))
             g.voeg(rij)
         if any(len(s.choices) > 1 for s in stappen):
-            rij = Rij("getal", t("DPI-stappen", "DPI stages"), "", klikbaar=True, pijl=True)
+            rij = beta_row(Rij("getal", t("DPI-stappen", "DPI stages"), "", klikbaar=True, pijl=True), "muis",
+                           "dpi-stages")
             rij.geklikt.connect(lambda m=m, p=p: self.open_stappen(m, p))
             g.voeg(rij)
         # Lighting (later wave, plan D1): no row until Settings > Devices > Lighting exists.

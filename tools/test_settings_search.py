@@ -78,6 +78,11 @@ if not DUTCH:
           "index: rows behind a collapsed expander are in it too")
     check(("firewall", "restore-defaults") in by_anchor and by_anchor[("firewall", "restore-defaults")]["kind"] == "action",
           "index: a button of its own on a sub-page (Firewall > Restore defaults)")
+    # Beta (CLAUDE.md): BETA_PAGES and BETA_ROWS name real pages and settings, so taking a label off is one line.
+    import bugos_settings_onderdelen as so
+    unknown = sorted(r for r in so.BETA_ROWS if tuple(r.split("/", 1)) not in by_anchor)
+    check(not unknown and so.BETA_PAGES <= set(data.get("pages") or {}),
+          f"beta: every Beta page and row is a real page and setting ({unknown or sorted(so.BETA_PAGES)})")
     check("instant replay" in by_anchor.get(("captures", "record-what-happened"), {}).get("keywords", ""),
           "index: extra keywords of a single setting (setting_keywords)")
     titles = " | ".join(e["title"]["en"] for e in entries)
@@ -101,7 +106,7 @@ mod = importlib.util.module_from_spec(spec)
 sys.modules["bugos_settings_app"] = mod
 loader.exec_module(mod)
 
-from PySide6.QtCore import QPoint, QThreadPool  # noqa: E402
+from PySide6.QtCore import QPoint, Qt, QThreadPool  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QWidget  # noqa: E402
 
@@ -318,7 +323,74 @@ bar = win.paginas["taakbalk"]
 heading = ss.find_widget(bar, ss.find_entry("taakbalk", "section-hide-automatically"))
 check(heading is not None and in_view(bar, heading) and flashed(heading), "open: a card heading (Taskbar)")
 
-check(win.terug_lijst and win.terug_lijst[-1] == "start", "open: Back goes to the results")
+check(win.terug_lijst and win.terug_lijst[-1] == "start", "open: Back goes to Home")
+
+# --------------------------------------------------------------------------- leaving search mode ---
+# Owner, 2026-12: "search, then clicking a result does not clear the search bar, and Home is then the search result".
+# Like Windows 11: opening a result empties the field and leaves search mode; any click in the sidebar does too.
+start_page = win.paginas["start"]
+
+
+def click_sidebar(key: str) -> None:
+    row = next(r for r in range(win.nav.count()) if win.nav.sleutel(r) == key)
+    rect = win.nav.visualItemRect(win.nav.item(row))
+    QTest.mouseClick(win.nav.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, rect.center())
+    settle()
+
+
+def home_shown() -> bool:
+    return (win.huidige() == "start" and start_page.ik_kaart.isVisibleTo(start_page)
+            and not start_page.zoek_kaart.isVisibleTo(start_page))
+
+
+res = results("zero rpm")
+row = next(r for r, c in start_page.resultaten if c.anchor == "zero-rpm")
+row.geklikt.emit()
+settle()
+check(win.huidige() == "graphics-card" and win.zoekveld.text() == "",
+      "search mode: opening a result empties the search field")
+click_sidebar("start")
+check(home_shown(), "search mode: after opening a result, Home in the sidebar shows Home, not the results")
+results("battery")
+win.zoekveld.returnPressed.emit()
+settle()
+check(win.huidige() == "energie" and win.zoekveld.text() == "", "search mode: Enter opens the first result and empties "
+                                                                "the field")
+results("battery")
+click_sidebar("wifi")
+check(win.huidige() == "wifi" and win.zoekveld.text() == "",
+      "search mode: a click on another page in the sidebar leaves search mode")
+click_sidebar("start")
+check(home_shown(), "search mode: ... and Home is Home again")
+results("battery")
+check(start_page.zoek_kaart.isVisibleTo(start_page), "search mode: the results show on Home")
+click_sidebar("start")
+check(home_shown() and win.zoekveld.text() == "", "search mode: Home in the sidebar while the results show: Home")
+win.ga_naar("wifi")
+settle()
+win.zoekveld.setText("zero rpm")
+settle()
+check(win.huidige() == "start" and win.zoekveld.text() == "zero rpm" and start_page.zoek_kaart.isVisibleTo(start_page),
+      "search mode: typing on another page still opens the results on Home and keeps what you typed")
+res = results("dictionary")
+win.open_result(next(c for c in res if c.kind == "module"))
+settle()
+check(win.zoekveld.text() == "" and home_shown(), "search mode: opening a KDE module result empties the field too")
+
+# Beta badges: next to a page title (Graphics card) and next to rows and a card heading (Gaming and coding).
+import bugos_settings_onderdelen as so  # noqa: E402
+win.ga_naar("spelen")
+settle()
+sp = win.paginas["spelen"]
+badges = [b.text() for b in sp.findChildren(so.BetaBadge)]
+check(sp.beta_label is None and sp.overlay_row.badge is not None and sp.hdr_games_row.badge is not None
+      and sp.paused_row.badge is not None and len(badges) == 5 and set(badges) == {so.t("Bèta", "Beta")},
+      f"beta: Gaming and coding: Performance overlay, Let calls through, While you play, HDR in games and the "
+      f"anti-cheat card carry Beta, the page title not ({len(badges)})")
+gp = win.paginas["graphics-card"]
+check(gp.beta_label is not None and gp.beta_label.isVisibleTo(gp)
+      and gp.beta_label.parentWidget() is gp.titel.parentWidget(),
+      "beta: Graphics card: the badge sits next to the page title")
 
 # A setting this computer does not have: the page opens and says so.
 bi._VB["gpu_overdrive"] = False

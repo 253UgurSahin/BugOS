@@ -22,7 +22,8 @@ import bugos_settings_dependencies as deps
 import bugos_update_details as ud
 import bugos_update_progress as up
 from bugos_ui import K, Chip, Groep, Kaart, Knop, Rij, bestaat, draai, label, lijn, sectie, start, t, vraag_ja
-from bugos_settings_onderdelen import Blad, Keuzes, Sein, op_achtergrond, schuifje, tegelijk
+from bugos_settings_onderdelen import (Blad, Keuzes, Sein, beta_next_to, beta_row, op_achtergrond, schuifje,
+                                       tegelijk)
 from bugos_settings_updates import VOORBEELD_NOTES, ChangesList, UpdateProgress, current_notes
 from PySide6.QtCore import QProcess, Qt, QTimer
 from PySide6.QtGui import QPixmap
@@ -1068,11 +1069,12 @@ class SpelenPagina(Schakelaars, Blad):
             if script == "bugos-game-mode":
                 self.build_overlay(g)
                 # Game mode 2.0 (docs/GAME_MODE.md): calls through Do not disturb is a setting of its own.
-                g.voeg(Rij("telefoon", t("Gesprekken komen door", "Let calls through"),
-                           t("Inkomende gesprekken tijdens game-modus, ook met 'niet storen'.",
-                             "Incoming calls during game mode, also with Do not disturb."),
-                           self.schakel("bugos-game-mode", "calls")))
-                self.paused_row = Rij("klok", t("Terwijl je speelt", "While you play"), self.paused_text([]))
+                g.voeg(beta_row(Rij("telefoon", t("Gesprekken komen door", "Let calls through"),
+                                    t("Inkomende gesprekken tijdens game-modus, ook met 'niet storen'.",
+                                      "Incoming calls during game mode, also with Do not disturb."),
+                                    self.schakel("bugos-game-mode", "calls")), "spelen", "let-calls-through"))
+                self.paused_row = beta_row(Rij("klok", t("Terwijl je speelt", "While you play"), self.paused_text([])),
+                                           "spelen", "while-you-play")
                 g.voeg(self.paused_row)
                 # Console mode is a sub-page of its own (bugos_settings_console); this row leads there.
                 from bugos_settings_console import CONSOLE_ICON
@@ -1099,7 +1101,7 @@ class SpelenPagina(Schakelaars, Blad):
         self.overlay_row = Rij("grafiek", t("Prestatie-overlay", "Performance overlay"),
                                t("FPS en meer, bovenop je games.", "FPS and more, on top of your games."),
                                self.overlay_choices)
-        g.voeg(self.overlay_row)
+        g.voeg(beta_row(self.overlay_row, "spelen", "performance-overlay"))
         # Shown while game mode is on: with game mode off, the row says so (bugos_settings_dependencies).
         self.deps.attach("gaming-overlay-game-mode", self.overlay_row)
         corners = {"top-left": t("Linksboven", "Top left"), "top-right": t("Rechtsboven", "Top right"),
@@ -1283,7 +1285,7 @@ class SpelenPagina(Schakelaars, Blad):
                                  t("HDR voor Windows-games in Steam. Werkt met GE-Proton.",
                                    "HDR for Windows games in Steam. Works with GE-Proton."),
                                  self.hdr_games_switch)
-        self.hdr_games_card.voeg(self.hdr_games_row)
+        self.hdr_games_card.voeg(beta_row(self.hdr_games_row, "spelen", "hdr-in-games"))
         # Games only get HDR from a screen with HDR on: the row says so, with a link to Display > HDR.
         self.hdr_off_line = self.deps.attach("gaming-hdr-games-display", self.hdr_games_row)
         for w in (self.hdr_games_title, self.hdr_games_card):
@@ -1344,6 +1346,7 @@ class SpelenPagina(Schakelaars, Blad):
         """'Ready for anti-cheat': a short checklist (bugos_anticheat reads it all without root)."""
         g = self.kaart(t("Klaar voor anti-cheat?", "Ready for anti-cheat?"))
         self.anticheat_card = g
+        beta_next_to(self.lay.itemAt(self.lay.indexOf(g) - 1).widget(), "spelen", "section-ready-for-anti-cheat")
         self.anticheat_summary = Rij("slot", t("Even kijken…", "Checking…"),
                                      t("Secure Boot, TPM, IOMMU, kernel, lockdown en stuurprogramma's.",
                                        "Secure Boot, TPM, IOMMU, kernel, lockdown and drivers."))

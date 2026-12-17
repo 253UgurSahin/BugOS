@@ -1260,10 +1260,14 @@ with Real():
     page.card = None
     page.ververs()
     settle()
-    check(page.unavailable_row.isVisibleTo(page) and page.unavailable_row.titel.text()
-          == "Tuning isn't available for this graphics card." and not page.power_row.isVisibleTo(page)
-          and not page.buttons.isVisibleTo(page) and not page.upscaling_card.isVisibleTo(page),
-          "page: Intel: 'Tuning isn't available for this graphics card.' and nothing else")
+    texts = " ".join(w.text() for w in page.findChildren(sg.QWidget) if hasattr(w, "text") and callable(w.text)
+                     and isinstance(w.text(), str) and w.isVisibleTo(page))
+    check(not page.tuning_card.isVisibleTo(page) and not page.tuning_title.isVisibleTo(page)
+          and not page.power_row.isVisibleTo(page) and not page.buttons.isVisibleTo(page)
+          and not page.upscaling_card.isVisibleTo(page) and "available" not in texts,
+          "page: Intel: no Performance tuning section at all (no 'not available' line), only the card")
+    check(page.beta_label is not None and page.beta_label.text() == "Beta" and page.beta_label.isVisibleTo(page),
+          "page: 'Beta' next to the Graphics card title (BETA_PAGES)")
 
     # Nvidia: the page asks the helper for the limits once (no password: polkit org.bugos.gpu.probe), then shows the
     # Nvidia App's Performance set.
@@ -1279,7 +1283,7 @@ with Real():
     check(page.card_row.titel.text() == "NVIDIA GeForce RTX 4070" and page.card_row.uitleg.text() == "nvidia · 12 GB"
           and page.power_row.isVisibleTo(page) and page.power_row.uitleg.text() == "200 W, default 200 W"
           and page.power.value() == 200 and page.power.getal.text() == "100%" and page.fan_row.isVisibleTo(page) and not page.zero_rpm_row.isVisibleTo(page)
-          and not page.unavailable_row.isVisibleTo(page) and page.buttons.isVisibleTo(page),
+          and page.tuning_card.isVisibleTo(page) and page.buttons.isVisibleTo(page),
           f"page (Nvidia): the card, '100%' with '200 W, default 200 W', the fan row, no zero RPM "
           f"({page.card_row.uitleg.text()})")
     check(page.advanced_row.isVisibleTo(page) and page.advanced_row.uitleg.text() == "GPU and memory clock"
@@ -1344,16 +1348,16 @@ with Real():
     settle()
     page.ververs()
     settle()
-    check(len(counter.read_text().splitlines()) == 1 and page.unavailable_row.isVisibleTo(page)
+    check(len(counter.read_text().splitlines()) == 1 and not page.tuning_card.isVisibleTo(page)
           and not page.power_row.isVisibleTo(page) and not page.buttons.isVisibleTo(page),
-          "page (Nvidia): a cancelled read is asked once per visit; then 'Tuning isn't available…'")
+          "page (Nvidia): a cancelled read is asked once per visit; then no tuning section")
     os.environ["BUGOS_SYS"] = str(nouveau_sys)
     page.card = None
     page.ververs()
     settle()
-    check(len(counter.read_text().splitlines()) == 1 and page.unavailable_row.isVisibleTo(page)
+    check(len(counter.read_text().splitlines()) == 1 and not page.tuning_card.isVisibleTo(page)
           and page.card_row.uitleg.text() == "nouveau",
-          "page (nouveau): 'Tuning isn't available for this graphics card.', nothing asked")
+          "page (nouveau): no tuning section, nothing asked")
 
     # A hybrid laptop: Intel graphics and an RTX 4070 Laptop GPU; the page opens on the Nvidia card.
     sg.GraphicsCardPage.HELPER = [sys.executable, str(HELPER)]
@@ -1366,11 +1370,11 @@ with Real():
     settle()
     check(page.chooser is not None and page.chooser_box.isVisibleTo(page) and page.card is not None
           and page.card.slot == NV_SLOT and not page.power_row.isVisibleTo(page) and not page.fan_row.isVisibleTo(page)
-          and page.advanced_row.isVisibleTo(page) and not page.unavailable_row.isVisibleTo(page),
+          and page.advanced_row.isVisibleTo(page) and page.tuning_card.isVisibleTo(page),
           "page (hybrid laptop): opens on the Nvidia card; no power or fan rows (NVML has none), offsets stay")
     page.show_card("0000:00:02.0")
-    check(page.unavailable_row.isVisibleTo(page) and not page.advanced_row.isVisibleTo(page),
-          "page (hybrid laptop): the Intel graphics: 'Tuning isn't available for this graphics card.'")
+    check(not page.tuning_card.isVisibleTo(page) and not page.advanced_row.isVisibleTo(page),
+          "page (hybrid laptop): the Intel graphics: no tuning section")
     for key in ("BUGOS_PROC",):
         os.environ.pop(key, None)
 sg.KeepDialog = real_keep

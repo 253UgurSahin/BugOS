@@ -289,6 +289,9 @@ check(rows.charge.isVisibleTo(page) and rows.charge.titel.text() == "Charge limi
       and rows.charge.uitleg.text() == "Limit charging to 80%" and rows.charge_switch.isEnabled()
       and not rows.charge_switch.isChecked(),
       f"page: Charge limit 'Limit charging to 80%', a switch, off ({rows.charge.uitleg.text()!r})")
+check(rows.health.badge is not None and rows.health.badge.text() == "Beta" and rows.charge.badge is not None
+      and rows.charge.badge.text() == "Beta" and rows.charge.badge.isVisibleTo(page),
+      "page: Battery health and Charge limit carry the Beta badge (BETA_ROWS)")
 check(not any(r.isVisibleTo(page) for r in rows.sleep_rows), "page: no sleep line while there is no sleep problem")
 check("Power mode" in texts and [page.profielen[p].findChildren(QLabel)[1].text() for p in bi.PROFIELEN]
       == ["Best power efficiency", "Balanced", "Best performance"]
@@ -348,11 +351,20 @@ check(page.melding.isVisible() and page.melding.tekst.text() == "Couldn't change
       f"page: a refusal -> 'Couldn't change the charge limit.' and the switch shows what is really set "
       f"({page.melding.tekst.text()!r})")
 bus.answers[p0] = (0, "b false\nb false\nu 0\nu 0\n", "")
+hidden_log = TMP / "settings-hidden.log"
+os.environ["BUGOS_SETTINGS_LOG"] = str(hidden_log)
 page.ververs()
 settle()
-check(rows.charge.isVisibleTo(page) and not rows.charge_switch.isEnabled()
-      and rows.charge.uitleg.text() == "Not supported on this laptop",
-      f"page: unsupported -> the row stays, switched off, 'Not supported on this laptop' ({rows.charge.uitleg.text()!r})")
+logged = hidden_log.read_text() if hidden_log.exists() else ""
+check(not rows.charge.isVisibleTo(page) and rows.health.isVisibleTo(page)
+      and "Power > Charge limit hidden: " in logged and "Not supported" not in logged,
+      f"page: unsupported -> no Charge limit row at all (no 'Not supported' line), why goes to the journal "
+      f"({logged.strip()!r})")
+page.ververs()
+settle()
+logged = hidden_log.read_text() if hidden_log.exists() else ""
+check(logged.count("Power > Charge limit hidden: ") == 1, "page: the reason is logged once, not on every refresh")
+os.environ.pop("BUGOS_SETTINGS_LOG", None)
 power.RUN = power.run
 bsp.VOORBEELD = True
 

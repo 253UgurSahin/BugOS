@@ -19,7 +19,7 @@ import bugos_gpu as gpu
 import bugos_settings_dependencies as deps
 import bugos_steam_env as steam
 import bugos_upscaling as up
-from bugos_settings_onderdelen import Blad, Keuzes, op_achtergrond, schuifje
+from bugos_settings_onderdelen import Blad, Keuzes, log_hidden, op_achtergrond, schuifje
 from bugos_ui import Groep, Knop, Rij, kleur, label, lijn_icoon, px, sectie, t, vraag_ja, zet_label_icoon
 from PySide6.QtCore import QPointF, QProcess, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
@@ -328,14 +328,13 @@ class GraphicsCardPage(Blad):
             self.upscaling_switches[kind], self.upscaling_rows[kind] = switch, row
 
         # Performance tuning (bugos_gpu): only the rows the card has.
-        self.lay.addWidget(sectie(t("Prestaties afstellen", "Performance tuning"), wrap=True))
+        # A card the driver cannot tune (Intel, nouveau): the whole section is hidden, why goes to the journal.
+        self.tuning_title = sectie(t("Prestaties afstellen", "Performance tuning"), wrap=True)
+        self.lay.addWidget(self.tuning_title)
         g = Groep()
         g.lay.setContentsMargins(4, 4, 4, 4)
         self.lay.addWidget(g)
         self.tuning_card = g
-        self.unavailable_row = Rij("info", t("Afstellen kan niet voor deze videokaart.",
-                                             "Tuning isn't available for this graphics card."))
-        g.voeg(self.unavailable_row)
         # Shown as a percentage of the card's default power, like the power target in other GPU tools; the watts
         # (what the driver takes) go in the row's description.
         self.power = ValueSlider("W", fmt=self.power_percent)
@@ -501,9 +500,13 @@ class GraphicsCardPage(Blad):
             self.card_row.zet_uitleg(" · ".join(detail))
         self.saved = dict(self.state["cards"].get(slot, {})) if card else {}
         supported = bool(card and card.supported)
-        self.unavailable_row.setVisible(not supported)
+        self.tuning_title.setVisible(supported)
+        self.tuning_card.setVisible(supported)
         self.buttons.setVisible(supported)
         if not supported:
+            if card is not None:
+                log_hidden(f"Graphics card > Performance tuning ({card.slot})",
+                           f"driver {card.driver or 'none'} has no tuning interface")
             for row in (self.power_row, self.fan_row, self.curve_box, self.zero_rpm_row, self.advanced_row,
                         self.clock_row, self.voltage_row, self.mclk_row, self.unlock_row, self.lock_row):
                 row.hide()
