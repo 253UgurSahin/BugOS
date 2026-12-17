@@ -119,6 +119,16 @@ if os.path.exists(os.path.join(D, "deny")):
     time.sleep(0.2)
     print("gsr error: gsr_capture_portal_start: failed to setup ScreenCast session. Make sure you have selected a source", flush=True)
     sys.exit(60)
+if os.path.exists(os.path.join(D, "hang")):
+    # As gpu-screen-recorder 5.12.3 at an unanswered screen chooser: it waits for the portal without a timeout and
+    # SIGINT does not get it out of that loop.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    while True:
+        time.sleep(1)
+token = opt("-portal-session-token-filepath")
+if token and not os.path.exists(os.path.join(D, "notoken")):
+    with open(token, "w") as f:      # the portal's restore token, saved after Start (KDE: 'remember')
+        f.write("fake-restore-token")
 replay = "-r" in args
 hook, out, ro = opt("-sc"), opt("-o"), opt("-ro")
 print("gsr info: gsr_capture_portal_start: pipewire negotiation finished", flush=True)
@@ -215,7 +225,7 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
                PATH=f"{tmp / 'bin'}:{os.environ.get('PATH', '/usr/bin')}", BUGOS_PYTHON=str(PY), BUGOS_GSR=str(gsr),
                BUGOS_CAPTURES_HOOK=str(HOOK), BUGOS_THUMBNAILER=str(thumbnailer), BUGOS_CAPTURES_CONFIRM_MS="200",
                BUGOS_CAPTURES_IDLE="2", BUGOS_CAPTURES_RESTART="1", BUGOS_CAPTURES_LOG=str(journal),
-               BUGOS_CAPTURES_STABLE="1",
+               BUGOS_CAPTURES_STABLE="1", BUGOS_CAPTURES_CHOOSER="2",
                FAKE_GSR_DIR=str(fake))
     (tmp / "run").mkdir(mode=0o700)
     # Make bugos_captures in this process look where the service looks.
@@ -335,6 +345,19 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
         except (GLib.Error, KeyError) as e:
             return f"error: {getattr(e, 'message', e)}"
         return out[0] if out else ""
+
+    def call_async(method: str, timeout: float = 30.0) -> dict:
+        """Start a call and return at once; the answer lands in box['answer']."""
+        box: dict = {}
+
+        def done(c, r):
+            try:
+                box["answer"] = c.call_finish(r).unpack()[0]
+            except GLib.Error as e:
+                box["answer"] = f"error: {e.message}"
+        conn.call(bc.BUS_NAME, bc.OBJECT_PATH, bc.INTERFACE, method, None, None, Gio.DBusCallFlags.NO_AUTO_START,
+                  int(timeout * 1000), None, done)
+        return box
 
     def prop(name: str):
         try:
@@ -539,6 +562,53 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
           f"({len(argv_lines()) - starts} starts, Error {prop('Error')!r})")
     (fake / "crash").unlink()
     check(wait(lambda: prop("ReplayActive") is True, 10), "the recorder runs again")
+
+    # ---- the screen chooser never answered: nothing hangs (the switch in Settings used to wait for minutes)
+    settings(replay=False)
+    call("StopReplay")
+    check(wait(lambda: prop("ReplayActive") is False and not bc.read_state().get("replay")), "replay off again")
+    spin(0.5)
+    (fake / "hang").write_text("")
+    settings(replay=True)
+    box = call_async("StartReplay")
+    spin(0.5)
+    check(call("StopReplay") == "ok" and wait(lambda: "answer" in box, 5) and box["answer"] == "stopped"
+          and prop("Error") == "", f"turned off while the chooser is open: the start ends as 'stopped', no error "
+                                   f"({box.get('answer')}, Error {prop('Error')!r})")
+    began = time.monotonic()
+    answer = call("StartReplay", timeout=20)
+    took = time.monotonic() - began
+    log_text = journal.read_text() if journal.exists() else ""
+    check(answer == "timeout" and took < 8 and prop("Error") == "timeout" and prop("ReplayActive") is False
+          and "no answer from the screen chooser" in log_text,
+          f"a chooser nobody answers: the recorder is killed after BUGOS_CAPTURES_CHOOSER and StartReplay says "
+          f"'timeout' ({answer}, {took:.1f} s)")
+    (fake / "hang").unlink()
+
+    # ---- no saved permission: a start nobody asked for just now never opens the chooser
+    (fake / "notoken").write_text("")
+    bc.token_path().unlink(missing_ok=True)
+    check(call("StartReplay") == "ok" and wait(lambda: prop("ReplayActive") is True)
+          and "gave no restore token" in journal.read_text(),
+          "the chooser gave no restore token (KDE did not remember): it runs, and the journal says so")
+    settings(replay=False)
+    call("Reload")
+    check(wait(lambda: prop("ReplayActive") is False), "replay off")
+    spin(0.5)
+    starts = len(argv_lines())
+    settings(replay=True)
+    call("Reload")
+    spin(1.0)
+    check(len(argv_lines()) == starts and prop("Error") == "permission" and call("SaveReplay") == "permission"
+          and "not started automatically" in journal.read_text(),
+          "an automatic start without a restore token: no recorder (no chooser out of context), Error 'permission'")
+    (fake / "notoken").unlink()
+    check(call("StartReplay") == "ok" and wait(lambda: prop("ReplayActive") is True) and bc.token_path().is_file()
+          and prop("Error") == "", "StartReplay (Settings) asks again, the token is saved, it runs")
+    call_async("StopReplay")
+    box = call_async("StartReplay")
+    check(wait(lambda: "answer" in box, 10) and box["answer"] == "ok" and wait(lambda: prop("ReplayActive") is True),
+          f"off and on at once: StartReplay waits for the old buffer to stop, then 'ok', not 'busy' ({box})")
 
     # ---- a plain recording (replay off): its own recorder, CPU fallback, the tray
     settings(replay=False)
@@ -866,44 +936,81 @@ def page_part(tmp: Path, bc) -> None:  # noqa: PLR0915
     page.storage.gekozen.emit("ram")
     settle()
 
-    # The switch is serialised: off and at once on again must not race 'systemctl disable' against 'enable'.
+    # The switch never waits for the service: it stays usable while the screen chooser is open, the unit follows the
+    # last toggle (never 'enable' and 'disable' at once), and a late answer of an older toggle changes nothing.
+    import threading
     calls: list[tuple] = []
+    gdbus_calls: list[tuple] = []
     real_systemctl, real_gdbus = sc.systemctl, sc.gdbus_call
+    answers = {"StartReplay": "ok"}
+    release = threading.Event()
+    release.set()
+    running = {"n": 0, "max": 0}
 
     def slow_systemctl(*args):
-        time.sleep(0.4 if args[0] == "disable" else 0.0)
+        running["n"] += 1
+        running["max"] = max(running["max"], running["n"])
+        time.sleep(0.4 if args[0] == "disable" else 0.05)
         calls.append(args)
-    sc.systemctl, sc.gdbus_call = slow_systemctl, lambda method, timeout=300: "ok"
-    real_installed = bc.installed
+        running["n"] -= 1
+
+    def fake_gdbus(method, timeout=300):
+        gdbus_calls.append((method, timeout))
+        if method == "StartReplay":
+            release.wait(10)          # the screen chooser is open until the test lets go
+        return answers.get(method, "ok")
+    sc.systemctl, sc.gdbus_call = slow_systemctl, fake_gdbus
+    real_installed, real_read_state = bc.installed, bc.read_state
     bc.installed = lambda: True        # the page reads the real state now; the recorder is not installed here
+    bc.read_state = lambda path=None: {"running": True}
     bi.VOORBEELD = False
     try:
         page.replay_switch.setChecked(False)          # off ...
         app.processEvents()
-        if page.replay_switch.isEnabled():
-            page.replay_switch.setChecked(True)        # ... and on again right away, when the switch lets you
+        check(page.replay_switch.isEnabled(), "page: the switch stays usable while it turns off")
+        page.replay_switch.setChecked(True)            # ... and on again right away
         settle()
-        last = calls[-1][0] if calls else None
-        check(bc.load_settings()["replay"] == (last == "enable") and len(calls) >= 1,
-              f"page: off then on at once: the unit ends up as the switch says ({calls}, replay "
-              f"{bc.load_settings()['replay']})")
+        check(bc.load_settings()["replay"] is True and calls and calls[-1][0] == "enable" and running["max"] == 1,
+              f"page: off then on at once: the unit ends up enabled, never two systemctl at once ({calls})")
         calls.clear()
-        page.replay_switch.setChecked(True)
-        check(not page.replay_switch.isEnabled(), "page: the switch waits while it turns on")
-        settle()
-        check(calls == [("enable", "bugos-captures.service")] and page.replay_switch.isEnabled()
-              and bc.load_settings()["replay"] is True, f"page: on -> enabled, the switch is free again ({calls})")
-        calls.clear()
+        gdbus_calls.clear()
+        release.clear()
         page.replay_switch.setChecked(False)
-        check(not page.replay_switch.isEnabled(), "page: the switch waits while it turns off too")
         settle()
-        check(calls == [("disable", "bugos-captures.service")] and page.replay_switch.isEnabled(),
-              f"page: off -> disabled, then the switch is free again ({calls})")
+        page.replay_switch.setChecked(True)            # StartReplay now waits for the 'chooser'
+        app.processEvents()
+        time.sleep(0.2)
+        app.processEvents()
+        check(page.replay_switch.isEnabled() and page.replay_switch.isChecked()
+              and page.replay_row.uitleg.text() == "Starting…",
+              f"page: while the screen chooser is open the switch is on, usable, and the row says 'Starting…' "
+              f"({page.replay_row.uitleg.text()!r})")
+        check(("StartReplay", sc.START_TIMEOUT) in gdbus_calls and sc.START_TIMEOUT <= 150,
+              f"page: StartReplay waits at most {sc.START_TIMEOUT} s, not five minutes ({gdbus_calls})")
+        answers["StartReplay"] = "timeout"
+        page.replay_switch.setChecked(False)            # cancel: turned off while it starts
+        release.set()
+        settle()
+        check(bc.load_settings()["replay"] is False and not page.replay_switch.isChecked()
+              and ("StopReplay", 30) in gdbus_calls and not page.melding.isVisible()
+              and calls and calls[-1][0] == "disable",
+              f"page: off while starting cancels it; the late 'timeout' of the old start shows nothing ({calls})")
+        page.replay_switch.setChecked(True)            # now the start itself fails
+        settle()
+        check(bc.load_settings()["replay"] is False and not page.replay_switch.isChecked()
+              and page.melding.isVisible() and calls[-1][0] == "disable",
+              "page: a start that fails ('timeout'): the switch goes back off, one line, the unit disabled again")
+        answers["StartReplay"] = "ok"
+        page.melding.hide()
         page.replay_switch.setChecked(True)
         settle()
+        check(bc.load_settings()["replay"] is True and page.replay_switch.isChecked() and page.replay_switch.isEnabled()
+              and page.replay_row.uitleg.text() == "Save the last moments with Win + Alt + G.",
+              "page: on -> stays on once the service says 'ok'")
     finally:
+        release.set()
         bi.VOORBEELD = True
-        bc.installed = real_installed
+        bc.installed, bc.read_state = real_installed, real_read_state
         sc.systemctl, sc.gdbus_call = real_systemctl, real_gdbus
 
     bi._VB["captures_battery"] = True
