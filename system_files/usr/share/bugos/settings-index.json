@@ -103,6 +103,12 @@
     "nl": "Privacydetails"
    }
   },
+  "app-permissions": {
+   "title": {
+    "en": "App permissions",
+    "nl": "App-machtigingen"
+   }
+  },
   "firewall": {
    "title": {
     "en": "Firewall",
@@ -1741,6 +1747,32 @@
   },
   {
    "page": "inloggen",
+   "anchor": "section-sign-in-options",
+   "kind": "section",
+   "title": {
+    "en": "Sign-in options",
+    "nl": "Aanmeldopties"
+   }
+  },
+  {
+   "page": "inloggen",
+   "anchor": "fingerprint",
+   "kind": "row",
+   "title": {
+    "en": "Fingerprint",
+    "nl": "Vingerafdruk"
+   },
+   "description": {
+    "en": "Unlock the screen and confirm changes with your finger",
+    "nl": "Ontgrendel het scherm en bevestig wijzigingen met je vinger"
+   },
+   "section": {
+    "en": "Sign-in options",
+    "nl": "Aanmeldopties"
+   }
+  },
+  {
+   "page": "inloggen",
    "anchor": "section-screen-lock",
    "kind": "section",
    "title": {
@@ -1862,6 +1894,32 @@
    "section": {
     "en": "Diagnostics",
     "nl": "Diagnostiek"
+   }
+  },
+  {
+   "page": "privacy",
+   "anchor": "section-app-permissions",
+   "kind": "section",
+   "title": {
+    "en": "App permissions",
+    "nl": "App-machtigingen"
+   }
+  },
+  {
+   "page": "privacy",
+   "anchor": "app-permissions",
+   "kind": "row",
+   "title": {
+    "en": "App permissions",
+    "nl": "App-machtigingen"
+   },
+   "description": {
+    "en": "Camera, microphone, location, notifications and files",
+    "nl": "Camera, microfoon, locatie, meldingen en bestanden"
+   },
+   "section": {
+    "en": "App permissions",
+    "nl": "App-machtigingen"
    }
   },
   {
@@ -2266,6 +2324,69 @@
    "section": {
     "en": "Apps",
     "nl": "Apps"
+   }
+  },
+  {
+   "page": "app-permissions",
+   "anchor": "section-camera",
+   "kind": "section",
+   "title": {
+    "en": "Camera",
+    "nl": "Camera"
+   }
+  },
+  {
+   "page": "app-permissions",
+   "anchor": "section-microphone",
+   "kind": "section",
+   "title": {
+    "en": "Microphone",
+    "nl": "Microfoon"
+   }
+  },
+  {
+   "page": "app-permissions",
+   "anchor": "section-location",
+   "kind": "section",
+   "title": {
+    "en": "Location",
+    "nl": "Locatie"
+   }
+  },
+  {
+   "page": "app-permissions",
+   "anchor": "section-screenshots",
+   "kind": "section",
+   "title": {
+    "en": "Screenshots",
+    "nl": "Schermafbeeldingen"
+   }
+  },
+  {
+   "page": "app-permissions",
+   "anchor": "section-notifications",
+   "kind": "section",
+   "title": {
+    "en": "Notifications",
+    "nl": "Meldingen"
+   }
+  },
+  {
+   "page": "app-permissions",
+   "anchor": "section-background-apps",
+   "kind": "section",
+   "title": {
+    "en": "Background apps",
+    "nl": "Apps op de achtergrond"
+   }
+  },
+  {
+   "page": "app-permissions",
+   "anchor": "section-files-outside-the-app",
+   "kind": "section",
+   "title": {
+    "en": "Files outside the app",
+    "nl": "Bestanden buiten de app"
    }
   },
   {

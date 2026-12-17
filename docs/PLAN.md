@@ -213,13 +213,17 @@ All heavy work runs next to the window (a runspace, or a hidden administrator ta
   (`tools/test_taskbar.py`, `tools/test_shell.py`); check on a real PC, see TESTING.md
 - [ ] **Console mode (beta) on the owner's PC** (gaming phase 2; built and tested with fake programs only: `tools/test_console_mode.sh`, `tools/test_console_settings.py`): 20 round trips between the desktop and Console mode without a loop, colours right on the desktop after leaving with HDR on, suspend and resume inside the session, Flatpak Steam's Switch to Desktop and power menu, and an Nvidia PC (beta). See TESTING.md
 - [ ] **Sharp and quick on a 5120x2160 screen** (same day): boot screen at the screen's own resolution (no blurry logo that jumps), sign-in screen, lock screen and the taskbar's icons sharp at 125 % and 150 %. See TESTING.md
+- [ ] **Fingerprint sign-in (beta) with a real reader** (built and tested against a fake fprintd only: `tools/test_fingerprint.py`): Settings > Account > Login and password > Fingerprint > Set up enrolls a finger with live progress; the lock screen unlocks with the finger while the password still works; sudo and the password window accept the finger; `authselect current` on the image lists with-fingerprint; the sign-in screen after a restart still asks for the password (by design: it unlocks the keyring)
+- [ ] **App permissions (beta) with real portals** (tested with a fake flatpak only: `tools/test_app_permissions.py`): turn Camera off for a Flatpak browser and a website cannot open the camera; Files outside the app off takes effect after the app restarts; Apps > app > Permissions shows the same switches
+- [ ] **Store: search by Windows names**: typing Word, Photoshop, Notepad, WinRAR, iTunes and Outlook shows the BugOS or Flathub app with an "Instead of" chip; BugOS's own apps open directly
 
 ### Beta until proven on real hardware
 Settings shows a small "Beta" pill next to what is not yet proven on real hardware. The list is data in
 `bugos_settings_onderdelen.py` (`BETA_PAGES` for a page title, `BETA_ROWS` for a row or card heading as
 `page/anchor`); when the owner confirms a feature works, delete its line there.
-- Pages: Console mode, Captures, Graphics card (FSR 4 / DLSS upgrade, performance tuning), Firewall, Troubleshoot.
-- Rows: Power > Battery health and Charge limit; Mouse > DPI, Polling rate, Profile, Buttons and DPI stages (gaming
+- Pages: Console mode, Captures, Graphics card (FSR 4 / DLSS upgrade, performance tuning), Firewall, App permissions,
+  Troubleshoot.
+- Rows: Login and password > Fingerprint; Power > Battery health and Charge limit; Mouse > DPI, Polling rate, Profile, Buttons and DPI stages (gaming
   mouse); Gaming and coding > Performance overlay, Let calls through and While you play (game mode 2.0), HDR in games,
   and the Ready for anti-cheat? card.
 

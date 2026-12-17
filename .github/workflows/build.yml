@@ -235,6 +235,12 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_privacy_connections.py
       - name: Test the Firewall page (firewalld parsing, default vs added, listeners, the root helper, Restore defaults)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_firewall.py
+      - name: Test App permissions (portal permission store and Flatpak overrides per app; with a fake flatpak)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_app_permissions.py
+      - name: Test Fingerprint sign-in (enroll, list and remove over a fake fprintd on its own D-Bus; PAM files in the image)
+        run: |
+          sudo apt-get install -y -qq dbus >/dev/null
+          QT_QPA_PLATFORM=offscreen python3 tools/test_fingerprint.py
       - name: Test Power (power mode backend, battery health, charge limit over UPower; fake sysfs and busctl)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_power.py
       - name: Test the sleep log hook (failed, shallow and draining sleeps; fake sysfs)
@@ -284,6 +290,8 @@ jobs:
         run: python3 tools/test_games_compat.py
       - name: Test games in Store search (Games group, chips, View in Steam / Get Steam through the queue, game page, T-FIT; with fake flatpak and xdg-open)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_games.py
+      - name: Test Store search by Windows and macOS app names (Word, Photoshop, Notepad, WinRAR; Instead of chips; with fake flatpak)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_aliases.py
       - name: Test that "I'm going to play games" in Welcome really installs Steam (through the Store's queue; offline, hotspot, cancel, retry; with fake flatpak and nmcli)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_steam_setup.py
       - name: Test the Store's direct apps (not on Flathub - apt/rpm-md signatures, .deb/.rpm/.jar/AppImage installs, updates, fail-soft; with a local HTTPS server)
