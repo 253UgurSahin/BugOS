@@ -64,9 +64,14 @@ def is_noise(subject: str) -> bool:
     return bool(_NOISE.match(subject or ""))
 
 
+# About how BugOS is made, not about BugOS: never shown, not even counted (older images still carry these).
+_NOT_PRODUCT = re.compile(r"CLAUDE\.md|AGENTS\.md|\bAI agents?\b|working rules", re.I)
+
+
 def split_changes(subjects: list[str]) -> tuple[list[str], int]:
     """(the changes worth listing, how many smaller ones there are besides)."""
-    main = [s for s in subjects if s and not is_noise(s)]
+    subjects = [s for s in subjects if s and not _NOT_PRODUCT.search(s)]
+    main = [s for s in subjects if not is_noise(s)]
     return main, sum(1 for s in subjects if s and is_noise(s))
 
 

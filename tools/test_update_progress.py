@@ -364,7 +364,8 @@ cj.write_text(json.dumps({"format": 1, "version": "2026.12.13", "built": "2026-1
     {"commit": "1111111", "date": "2026-12-12", "subject": "Tests: wait for bugos-theme with a lock"},
     {"commit": "2222222", "date": "2026-12-12", "subject": "Docs: Files zoom"},
     {"commit": "3333333", "date": "2026-12-12", "subject": "Merge branch 'x' into main"},
-    {"commit": "4444444", "date": "2026-12-12", "subject": "test_exe: use a fake umu-run"}]}))
+    {"commit": "4444444", "date": "2026-12-12", "subject": "test_exe: use a fake umu-run"},
+    {"commit": "5555555", "date": "2026-12-12", "subject": "CLAUDE.md: Beta labels"}]}))
 notes = ud.read_changes(cj)
 main, minor = ud.split_changes(notes["subjects"])
 ok(notes["version"] == "2026.12.13" and main == ["Store: only well-known apps",
@@ -488,18 +489,26 @@ def git(*args, date: str = "2026-12-01T10:00:00+00:00") -> str:
 
 git("init", "-q", "-b", "main")
 shas = []
-for i, (subject, date) in enumerate((("Start", "2026-12-01T10:00:00+00:00"), ("Files: zoom", "2026-12-02T10:00:00+00:00"),
-                                      ("Store: Minecraft Launcher", "2026-12-08T10:00:00+00:00"),
-                                      ("Tests: a lock", "2026-12-09T10:00:00+00:00"),
-                                      ("Settings: what is new", "2026-12-10T10:00:00+00:00"))):
-    (repo / "f.txt").write_text(str(i))
-    git("add", "f.txt")
+(repo / "docs").mkdir()
+for i, (subject, date, name) in enumerate((
+        ("Start", "2026-12-01T10:00:00+00:00", "f.txt"), ("Files: zoom", "2026-12-02T10:00:00+00:00", "f.txt"),
+        ("Store: Minecraft Launcher", "2026-12-08T10:00:00+00:00", "f.txt"),
+        ("CLAUDE.md: working rules", "2026-12-08T12:00:00+00:00", "CLAUDE.md"),    # not the product: left out
+        ("Sound: a lock", "2026-12-09T10:00:00+00:00", "f.txt"),
+        ("Explain the lock", "2026-12-09T12:00:00+00:00", "docs/lock.md"),        # only docs: left out
+        ("Settings: what is new", "2026-12-10T10:00:00+00:00", "f.txt"))):
+    (repo / name).write_text(str(i))
+    git("add", name)
     git("commit", "-q", "-m", subject, date=date)
     shas.append(git("rev-parse", "HEAD"))
 commits, prev, how = ch_mod.collect(str(repo), shas[-1], {"Labels": {"org.opencontainers.image.revision": shas[1]}})
-ok([c["subject"] for c in commits] == ["Settings: what is new", "Tests: a lock", "Store: Minecraft Launcher"]
+ok([c["subject"] for c in commits] == ["Settings: what is new", "Sound: a lock", "Store: Minecraft Launcher"]
       and prev == shas[1] and how == "revision",
-      "changes.py: the commits since the previous BugOS (its revision label), newest first")
+      "changes.py: the commits since the previous BugOS (its revision label), newest first, only product changes")
+ok(not ch_mod.is_product_change("Add a rule to CLAUDE.md", ["system_files/x"])
+      and not ch_mod.is_product_change("Test the pages in CI", ["tools/t.py", "system_files/usr/share/bugos/settings-index.json"])
+      and ch_mod.is_product_change("Store: fix Claude Desktop's apt source", ["system_files/usr/share/bugos/store.json"]),
+      "changes.py: rules, docs, tests and CI are no product changes; an app named Claude in the Store is")
 commits, prev, how = ch_mod.collect(str(repo), shas[-1], {"Labels": {"org.opencontainers.image.revision": "f" * 40},
                                                          "Created": "2026-12-07T00:00:00Z"})
 ok(how == "date" and prev is None and len(commits) == 3,

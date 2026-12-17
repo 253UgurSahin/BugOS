@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -36,6 +37,15 @@ FALLBACK_COMMITS = 20    # when the previous BugOS is not known at all
 LABEL_MAX_BYTES = 4000   # registries and podman take far more; small keeps 'skopeo inspect' small
 LABEL_MAX_ITEMS = 40
 SUBJECT_MAX = 120
+
+# Only changes to the product itself are listed. A commit that touches nothing but the files below (working rules for
+# the people and tools that build BugOS, docs, tests, CI, generated translation and search files) is left out, and
+# so is a subject about those rules, tests or CI.
+NOT_PRODUCT = re.compile(r"^(CLAUDE\.md|AGENTS\.md|[^/]+\.md|docs/|tools/|\.github/|\.claude/"
+                         r"|system_files/usr/share/bugos/translations/template\.json"
+                         r"|system_files/usr/share/bugos/settings-index\.json)")
+NOT_PRODUCT_SUBJECT = re.compile(r"CLAUDE\.md|AGENTS\.md|\bAI agents?\b|working rules|^(fix )?tests?\b|\bin CI\b",
+                                 re.I)
 
 
 def run(cmd: list[str], timeout: int = 120) -> str | None:
@@ -70,13 +80,24 @@ def is_ancestor(old: str, new: str, repo: str) -> bool:
         return False
 
 
+def is_product_change(subject: str, files: list[str]) -> bool:
+    """False for a commit about how BugOS is built rather than what it does (see NOT_PRODUCT)."""
+    if NOT_PRODUCT_SUBJECT.search(subject):
+        return False
+    return not files or any(not NOT_PRODUCT.match(f) for f in files)
+
+
 def log(repo: str, *args: str) -> list[dict]:
-    """Commits (newest first, no merges) as {commit, date, subject}."""
-    out = run(["git", "-C", repo, "log", "--no-merges", "--format=%h%x1f%cI%x1f%s", *args])
+    """Commits that change the product (newest first, no merges) as {commit, date, subject}."""
+    out = run(["git", "-C", repo, "log", "--no-merges", "--name-only", "--format=%x1e%h%x1f%cI%x1f%s", *args])
     commits = []
-    for line in (out or "").splitlines():
-        parts = line.split("\x1f")
-        if len(parts) == 3 and parts[2].strip():
+    for block in (out or "").split("\x1e"):
+        head, _, rest = block.partition("\n")
+        parts = head.split("\x1f")
+        if len(parts) != 3 or not parts[2].strip():
+            continue
+        files = [f for f in rest.splitlines() if f.strip()]
+        if is_product_change(parts[2].strip(), files):
             commits.append({"commit": parts[0], "date": parts[1], "subject": parts[2].strip()})
     return commits
 
