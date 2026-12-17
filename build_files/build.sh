@@ -192,9 +192,8 @@ chmod 0644 /usr/share/bugos/android/iconen/* 2>/dev/null || true
 # en stopt de bouw als dat niet lukt. Kate gaat toch weg, dus mag een kapotte Kate de bouw niet tegenhouden. Na deze
 # stap test D-09 alleen KWrite, de editor die BugOS houdt. En ná packages.txt: dat kan dan niets terugbrengen.
 KDE_EXTRA=(
-    # KDE Connect (je telefoon koppelen): opende tel:- en sms:-links (x-scheme-handler/tel en sms) en had een
-    # D-Bus-dienst die vanzelf kon starten. Het starten bij het aanmelden stond al uit (style.sh).
-    kde-connect kde-connect-libs kdeconnectd
+    # KDE Connect is NOT in this list any more: it is the backend of Settings > Mobile devices (Phone Link) and
+    # Nearby sharing (packages.txt, bugos-phone-link.service). Only its daemon runs, and only while one of them is on.
     # Kate, de editor voor programmeurs ('Kate (voor programmeurs)' in het startmenu, A-14). Als pakket in het beeld
     # kun je hem niet verwijderen; als Flatpak uit de Winkel (Flathub: org.kde.kate) wel, en het startmenu geeft hem
     # dan dezelfde naam (bugos-start-data). KWrite (de Teksteditor) en kate-libs blijven: KWrite heeft kate-libs nodig.
@@ -528,6 +527,10 @@ systemctl --global enable bugos-update-doosjes.timer
 systemctl --global enable bugos-memory-log.timer
 # Console mode: finish a session switch at every sign-in, and say on the desktop when Console mode could not start.
 systemctl --global enable bugos-console-login.service bugos-console-desktop.service
+# Phone Link and Nearby sharing: KDE Connect's daemon (kdeconnectd) with BugOS's agent, only while one of them is on
+# (the unit's condition, ~/.config/bugos/phone-link.on; Settings writes it). style.sh routes KDE Connect's D-Bus
+# activation through this unit, so nothing else can start the daemon while both are off.
+systemctl --global enable bugos-phone-link.service
 
 # Firewall: Fedora Workstation's default zone allows SSH, but BugOS ships no running SSH server. Close it in the
 # shipped zone itself, so Settings > Firewall shows the closed port as the default and Restore defaults keeps it

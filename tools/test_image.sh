@@ -339,10 +339,24 @@ done
 klopt '[ -x /usr/libexec/bugos-firewall-root ]' "Firewall: /usr/libexec/bugos-firewall-root is executable"
 klopt '/usr/libexec/bugos-firewall-root >/dev/null 2>&1; [ $? -eq 2 ] && python3 -I -c "import sys; sys.path.insert(0, \"/usr/lib/bugos/python\"); import bugos_firewall as f; assert f.shipped_zone(\"FedoraWorkstation\")"' \
     "Firewall: the root helper starts (usage, exit 2) and bugos_firewall reads the shipped FedoraWorkstation zone"
-for actie in listeners remove-rule restore-defaults; do
+for actie in listeners phone-link remove-rule restore-defaults; do
     klopt 'grep -q "<action id=\"org.bugos.firewall.$actie\">" /usr/share/polkit-1/actions/org.bugos.firewall.policy' \
         "Firewall: polkit action org.bugos.firewall.$actie"
 done
+# Phone Link and Nearby sharing (Settings > Mobile devices, Settings > System > Nearby sharing): KDE Connect's daemon
+# is in the image, starts only through bugos-phone-link.service, and has its own firewalld service.
+klopt '[ -x /usr/bin/kdeconnectd ] && rpm -q kde-connect kdeconnectd fuse-sshfs >/dev/null' \
+    "Phone Link: KDE Connect's daemon (kdeconnectd), kde-connect and fuse-sshfs are installed"
+klopt '[ "$(systemctl --global is-enabled bugos-phone-link.service 2>/dev/null)" = enabled ]' \
+    "Phone Link: bugos-phone-link.service is enabled for every user (it runs only while Phone Link or Nearby sharing is on)"
+klopt 'grep -qx "SystemdService=bugos-phone-link.service" /usr/share/dbus-1/services/org.kde.kdeconnect.service && [ "$(grep -c "^SystemdService=" /usr/share/dbus-1/services/org.kde.kdeconnect.service)" = 1 ]' \
+    "Phone Link: D-Bus activation of org.kde.kdeconnect goes through bugos-phone-link.service"
+klopt 'grep -qx "Hidden=true" /etc/xdg/autostart/org.kde.kdeconnect.daemon.desktop' \
+    "Phone Link: KDE Connect's own autostart stays off"
+klopt '[ -f /usr/lib/firewalld/services/bugos-phone-link.xml ] && firewall-offline-cmd --info-service=bugos-phone-link 2>/dev/null | grep -q "1714-1764/tcp 1714-1764/udp"' \
+    "Phone Link: the firewalld service bugos-phone-link (1714-1764 TCP and UDP) is valid"
+klopt '[ -x /usr/bin/bugos-nearby-share ] && [ -x /usr/libexec/bugos-phone-link-agent ] && python3 -I -c "import sys; sys.path.insert(0, \"/usr/lib/bugos/python\"); import bugos_phone_link as p; assert p.available()"' \
+    "Nearby sharing: the Share picker and the Phone Link agent are there, and bugos_phone_link finds kdeconnectd"
 klopt 'command -v firewall-cmd >/dev/null && command -v ss >/dev/null && command -v nmcli >/dev/null' \
     "Firewall: firewall-cmd, ss and nmcli are installed"
 klopt '[ -f /usr/lib/firewalld/zones/FedoraWorkstation.xml ] && ! grep -q "<service name=\"ssh\"/>" /usr/lib/firewalld/zones/FedoraWorkstation.xml' \
@@ -388,7 +402,7 @@ klopt 'grep -q "plasma/allow_configure_when_locked=false" /etc/xdg/kdeglobals &&
 klopt 'grep -q BugosBureaubladActies.qml "$MAP/FolderViewLayer.qml" && [ -f "$MAP/BugosBureaubladActies.qml" ]' "bureaubladmenu: BugOS-regels in de mapweergave van KDE"
 klopt '! grep -q "Ctrl+Shift+D" "$MAP/main.qml"' "bureaubladmenu: geen Ctrl+Shift+D (KDE's achtergrondvenster)"
 klopt 'grep -q "edit mode=false" /etc/skel/.config/plasma-org.kde.plasma.desktop-appletsrc && grep -q "RightButton;NoModifier=org.kde.contextmenu" /etc/skel/.config/plasma-org.kde.plasma.desktop-appletsrc' "nieuwe gebruikers: bureaubladmenu zonder KDE-regels"
-klopt '( for p in kactivitymanagerd_fileitem_linking_plugin tagsfileitemaction kio-admin; do [ -f /usr/lib64/qt6/plugins/kf6/kfileitemaction/$p.so ] && grep -qx "$p=false" /etc/xdg/kservicemenurc || exit 1; done; for p in kdeconnectfileitemaction plasmavaultfileitemaction; do [ ! -f /usr/lib64/qt6/plugins/kf6/kfileitemaction/$p.so ] || grep -qx "$p=false" /etc/xdg/kservicemenurc || exit 1; done )' "bestandsmenu: geen Activiteiten, tags en Openen als beheerder (de plug-ins bestaan en staan uit); KDE Connect en de kluis zijn weg (build.sh KDE_EXTRA) of staan uit"
+klopt '( for p in kactivitymanagerd_fileitem_linking_plugin tagsfileitemaction kio-admin; do [ -f /usr/lib64/qt6/plugins/kf6/kfileitemaction/$p.so ] && grep -qx "$p=false" /etc/xdg/kservicemenurc || exit 1; done; for p in kdeconnectfileitemaction plasmavaultfileitemaction; do [ ! -f /usr/lib64/qt6/plugins/kf6/kfileitemaction/$p.so ] || grep -qx "$p=false" /etc/xdg/kservicemenurc || exit 1; done )' "bestandsmenu: geen Activiteiten, tags en Openen als beheerder (de plug-ins bestaan en staan uit); KDE Connect (Bestanden heeft eigen Delen) en de kluis zijn weg of staan uit"
 klopt '[ ! -e /usr/share/kio/servicemenus/filelight.desktop ]' "bestandsmenu: geen 'Gebruiksstatistieken van schijven bekijken' (Filelight) op mappen"
 # Discover en Filelight niet in het startmenu (style.sh, 4c): weg uit het beeld (Discover: pakket store) of verborgen.
 # Werkt met en zonder Discover in het beeld. 5b hieronder ziet alleen namen met "Discover" erin, Filelight niet.
@@ -556,7 +570,7 @@ KDE_EXTRA=()
 if [ -f "$REPO/build_files/build.sh" ]; then
     eval "$(sed -n '/^KDE_EXTRA=(/,/^)$/p' "$REPO/build_files/build.sh")"
 fi
-[ "${#KDE_EXTRA[@]}" -gt 0 ] || KDE_EXTRA=(kde-connect kdeconnectd kate kcharselect colord-kde khelpcenter kfind
+[ "${#KDE_EXTRA[@]}" -gt 0 ] || KDE_EXTRA=(kate kcharselect colord-kde khelpcenter kfind
     kdebugsettings kjournald kinfocenter kwalletmanager5 krdp krfb plasma-vault audiocd-kio kaccounts-providers
     kio-gdrive signon-ui kdenetwork-filesharing plasma-workspace-wallpapers plasma-browser-integration
     kde-inotify-survey)

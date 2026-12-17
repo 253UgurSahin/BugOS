@@ -1,0 +1,228 @@
+#!/usr/bin/python3
+"""bugos-phone-link-agent: the helper next to KDE Connect's daemon while Phone Link or Nearby sharing is on.
+
+Started with bugos-phone-link.service (Wants=, PartOf=). It:
+  * puts a notification "File received" with Open and Open folder up for every file a phone or computer sent
+    (the share plugin's shareReceived signal) when it is the job server (below): KDE Connect itself only reports a
+    received file to the job server, and in the classic Plasma session plasmashell already shows that one;
+  * declines pairing requests the settings do not allow (bugos_phone_link.pairing_allowed): phones while Phone Link
+    is off, computers unless Nearby sharing is Everyone nearby, except while Settings' Add dialog is open;
+  * keeps the paired devices in line with the settings (bugos_phone_link.sync_devices) when the daemon starts and when
+    a device is paired;
+  * is org.kde.JobViewServer (KDE's job progress, org.kde.JobViewServerV2 / JobViewV3) when nobody else is, as in
+    the BugOS shell session: KDE Connect's sends and receives report their progress here, and the Share picker reads
+    them (Transfers) and cancels them (Cancel). Jobs of other apps get a view and are otherwise ignored. In the classic
+    Plasma session plasmashell has that name and shows the progress itself.
+
+On the session bus as org.bugos.PhoneLink (/org/bugos/PhoneLink): Transfers() -> s (JSON), TracksTransfers() -> b,
+Cancel(s id) -> b. One line per step in the journal (journalctl -t bugos-phone-link).
+
+Uses python3-dbus and GLib (both in the image), no Qt. BUGOS_PHONE_LINK_PY: where bugos_phone_link is (tests).
+"""
+
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, os.environ.get("BUGOS_PHONE_LINK_PY", "/usr/lib/bugos/python"))
+
+NOTIFICATIONS = "org.freedesktop.Notifications"
+JOB_SERVER = "org.kde.JobViewServer"
+
+
+def main() -> int:
+    import bugos_phone_link as pl
+    from bugos_base import t
+    try:
+        import dbus
+        import dbus.bus
+        import dbus.mainloop.glib
+        import dbus.service
+        from gi.repository import GLib
+    except ImportError as e:
+        print(f"bugos-phone-link-agent: no D-Bus for Python ({e})", file=sys.stderr)
+        return 1
+
+    dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+    bus = dbus.SessionBus()
+    if bus.request_name(pl.AGENT_NAME, dbus.bus.NAME_FLAG_DO_NOT_QUEUE) not in (
+            dbus.bus.REQUEST_NAME_REPLY_PRIMARY_OWNER, dbus.bus.REQUEST_NAME_REPLY_ALREADY_OWNER):
+        return 0
+    transfers = pl.Transfers()
+    notes: dict[int, str] = {}   # notification id -> received file
+    names: dict[str, str] = {}   # device id -> name (for the notification)
+
+    # ------------------------------------------------------------------------------------- job server ---
+    class JobView(dbus.service.Object):
+        def __init__(self, path: str):
+            super().__init__(bus, path)
+            self.path = path
+
+        @dbus.service.method("org.kde.JobViewV3", in_signature="usa{sv}", out_signature="")
+        def terminate(self, error_code, error_message, _hints):
+            job = transfers.jobs.get(self.path)
+            transfers.terminate(self.path, int(error_code), str(error_message))
+            if job is not None and job["ours"]:
+                pl.log(f"transfer {job['id']}: ended" + (f" with error {int(error_code)}" if error_code else ""))
+            try:
+                self.remove_from_connection()
+            except LookupError:
+                pass
+
+        @dbus.service.method("org.kde.JobViewV3", in_signature="a{sv}", out_signature="")
+        def update(self, properties):
+            transfers.update(self.path, {str(k): v for k, v in properties.items()})
+
+        @dbus.service.signal("org.kde.JobViewV3")
+        def cancelRequested(self):  # noqa: N802  (the D-Bus name)
+            pass
+
+        @dbus.service.signal("org.kde.JobViewV3")
+        def suspendRequested(self):  # noqa: N802
+            pass
+
+        @dbus.service.signal("org.kde.JobViewV3")
+        def resumeRequested(self):  # noqa: N802
+            pass
+
+    views: dict[str, JobView] = {}
+
+    class JobServer(dbus.service.Object):
+        @dbus.service.method("org.kde.JobViewServerV2", in_signature="sia{sv}", out_signature="o")
+        def requestView(self, desktop_entry, capabilities, hints):  # noqa: N802
+            path = transfers.new(str(desktop_entry), int(capabilities), {str(k): v for k, v in hints.items()})
+            views[path] = JobView(path)
+            job = transfers.jobs[path]
+            if job["ours"]:
+                pl.log(f"transfer {job['id']}: started ({'send' if job['sending'] else 'receive'})")
+            for stale in [p for p in views if p not in transfers.jobs]:
+                views.pop(stale, None)
+            return dbus.ObjectPath(path)
+
+    tracking = bus.request_name(JOB_SERVER, dbus.bus.NAME_FLAG_DO_NOT_QUEUE) in (
+        dbus.bus.REQUEST_NAME_REPLY_PRIMARY_OWNER, dbus.bus.REQUEST_NAME_REPLY_ALREADY_OWNER)
+    if tracking:
+        JobServer(bus, "/JobViewServer")
+        pl.log("agent: tracking KDE Connect's transfers (org.kde.JobViewServer)")
+    else:
+        pl.log("agent: another job server runs (Plasma); transfers show there")
+
+    # ------------------------------------------------------------------------------------- our service ---
+    class Agent(dbus.service.Object):
+        @dbus.service.method(pl.AGENT_IFACE, in_signature="", out_signature="s")
+        def Transfers(self):  # noqa: N802
+            import json
+            return json.dumps(transfers.summary())
+
+        @dbus.service.method(pl.AGENT_IFACE, in_signature="", out_signature="b")
+        def TracksTransfers(self):  # noqa: N802
+            return tracking
+
+        @dbus.service.method(pl.AGENT_IFACE, in_signature="s", out_signature="b")
+        def Cancel(self, job_id):  # noqa: N802
+            path = transfers.cancellable(str(job_id))
+            if path is None or path not in views:
+                return False
+            views[path].cancelRequested()
+            pl.log(f"transfer {job_id}: cancel asked")
+            return True
+
+    Agent(bus, pl.AGENT_PATH)
+
+    # ------------------------------------------------------------------------------------- notifications ---
+    def notify(title: str, body: str, actions: list[str]) -> int:
+        try:
+            service = dbus.Interface(bus.get_object(NOTIFICATIONS, "/org/freedesktop/Notifications"), NOTIFICATIONS)
+            hints = {"category": dbus.String("transfer.complete")}
+            return int(service.Notify(t("Telefoonkoppeling", "Phone Link"), dbus.UInt32(0), "document-save", title,
+                                      body, dbus.Array(actions, signature="s"),
+                                      dbus.Dictionary(hints, signature="sv"), dbus.Int32(-1)))
+        except dbus.DBusException as e:
+            pl.log(f"agent: no notification ({e.get_dbus_name()})", warning=True)
+            return 0
+
+    def device_name(path: str) -> str:
+        dev_id = path.split("/")[4] if path.count("/") >= 4 else ""
+        if dev_id and dev_id not in names:
+            ok, values = pl.call(pl.device_path(dev_id), "org.freedesktop.DBus.Properties", "Get", "ss",
+                                 pl.DEVICE_IFACE, "name")
+            names[dev_id] = str(values[0]) if ok and values else ""
+        return names.get(dev_id, "")
+
+    def received(url, path=None) -> None:
+        if not tracking:
+            return   # Plasma's job view already says it, with Open
+        note = pl.received_note(str(url), device_name(str(path or "")))
+        if note is None:
+            return
+        title, body, file = note
+        note_id = notify(title, body, ["default", t("Openen", "Open"), "open", t("Openen", "Open"),
+                                       "folder", t("Map openen", "Open folder")])
+        if note_id:
+            notes[note_id] = str(file)
+        pl.log(f"received a file from {path.split('/')[4] if path and path.count('/') >= 4 else '?'}")
+
+    def action(note_id, key) -> None:
+        file = notes.get(int(note_id))
+        if file is None:
+            return
+        cmd = ["bugos-files", "--kies", file] if str(key) == "folder" else ["xdg-open", file]
+        try:
+            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as e:
+            pl.log(f"agent: cannot open the received file ({e})", warning=True)
+
+    # ------------------------------------------------------------------------------------- pairing ---
+    def pairing_requests() -> None:
+        cfg = pl.load()
+        window = pl.pairing_window_open()
+        ok, values = pl.call(pl.ROOT_PATH, "org.freedesktop.DBus.Properties", "Get", "ss", pl.DAEMON_IFACE,
+                             "pairingRequests")
+        for dev_id in (values[0] if ok and values and isinstance(values[0], list) else []):
+            dev_id = str(dev_id)
+            if not pl.valid_id(dev_id):
+                continue
+            ok, kind = pl.call(pl.device_path(dev_id), "org.freedesktop.DBus.Properties", "Get", "ss",
+                               pl.DEVICE_IFACE, "type")
+            kind = str(kind[0]) if ok and kind else ""
+            if pl.pairing_allowed(cfg, kind, window):
+                pl.log(f"{dev_id}: pairing request from a {kind or 'device'} let through")
+            else:
+                pl.log(f"{dev_id}: pairing request from a {kind or 'device'} declined by the settings")
+                pl.cancel_pairing(dev_id)
+
+    pending = {"sync": None}
+
+    def sync() -> bool:
+        pending["sync"] = None
+        try:
+            pl.sync_devices(pl.load())
+        except Exception as e:  # noqa: BLE001  one odd device must not stop the agent
+            pl.log(f"agent: sync failed: {e}", warning=True)
+        return False
+
+    def later_sync(*_args) -> None:
+        if pending["sync"] is not None:
+            GLib.source_remove(pending["sync"])
+        pending["sync"] = GLib.timeout_add(1500, sync)
+
+    bus.add_signal_receiver(received, signal_name="shareReceived", dbus_interface="org.kde.kdeconnect.device.share",
+                            bus_name=pl.SERVICE, path_keyword="path")
+    bus.add_signal_receiver(lambda *_a: pairing_requests(), signal_name="pairingRequestsChanged",
+                            dbus_interface=pl.DAEMON_IFACE, bus_name=pl.SERVICE)
+    bus.add_signal_receiver(later_sync, signal_name="pairStateChanged", dbus_interface=pl.DEVICE_IFACE,
+                            bus_name=pl.SERVICE)
+    bus.add_signal_receiver(later_sync, signal_name="NameOwnerChanged", dbus_interface="org.freedesktop.DBus",
+                            arg0=pl.SERVICE)
+    bus.add_signal_receiver(action, signal_name="ActionInvoked", dbus_interface=NOTIFICATIONS)
+    bus.add_signal_receiver(lambda note_id, _reason: notes.pop(int(note_id), None),
+                            signal_name="NotificationClosed", dbus_interface=NOTIFICATIONS)
+    later_sync()
+    pairing_requests()
+    pl.log("agent: running")
+    GLib.MainLoop().run()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

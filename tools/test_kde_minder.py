@@ -239,7 +239,7 @@ klopt(not (XDG / "kdeglobals").exists(), "kiosk-regels via style.sh, niet via ee
 bouw = BUILD.read_text(encoding="utf-8")
 blok = tussen(bouw, "# >>> kde-minder: KDE-extra's eruit", "# <<< kde-minder")
 klopt(bool(blok.strip()), "build.sh: het blok 'kde-minder: KDE-extra's eruit' staat er")
-WEG = ["kde-connect", "kde-connect-libs", "kdeconnectd", "kate", "kate-plugins", "kate-krunner-plugin",
+WEG = ["kate", "kate-plugins", "kate-krunner-plugin",
        "kcharselect", "colord-kde", "khelpcenter", "kfind", "kdebugsettings", "kjournald", "kjournald-libs",
        "kinfocenter", "kwalletmanager5", "krdp", "krdp-libs", "krfb", "krfb-libs", "plasma-vault", "audiocd-kio",
        "audiocd-kio-doc", "kaccounts-providers", "kio-gdrive", "signon-ui", "kdenetwork-filesharing",
@@ -267,6 +267,9 @@ BLIJFT = {
     "spectacle": "de motor van het Knipprogramma",
     "samba": "wat al gedeeld is, blijft gedeeld",
     "plasma-drkonqi": "its crash socket brings a crash to BugOS's 'X stopped working' window (bugos-crash-launcher)",
+    "kde-connect": "the backend of Phone Link and Nearby sharing (bugos_phone_link.py)",
+    "kde-connect-libs": "the backend of Phone Link and Nearby sharing (bugos_phone_link.py)",
+    "kdeconnectd": "the daemon of Phone Link and Nearby sharing (bugos-phone-link.service)",
 }
 klopt(not set(BLIJFT) & set(extra), "build.sh: geen pakket dat BugOS nodig heeft in KDE_EXTRA ("
       + ", ".join(f"{p}: {w}" for p, w in BLIJFT.items() if p in extra) + ")")
@@ -315,7 +318,6 @@ for scenario, basis in (("bijna alles", [p for p in WEG if p not in ("kjournald-
 # zonder dat pakket gewoon werkt. Een nieuwe verwijzing (bijv. een knop die kate start) laat deze test falen: houd het
 # pakket dan, of maak de verwijzing veilig en zet hem hier met de reden.
 TEKENS = {
-    "kde-connect": r"kdeconnect|kde-connect",
     "kate": r"\bkate\b(?!-libs)|org\.kde\.kate\b",
     "kcharselect": r"kcharselect",
     "colord-kde": r"colord-kde|colordkde|kcm_colord",
@@ -337,11 +339,8 @@ TEKENS = {
 }
 STYLE_REDEN = "style.sh verbergt, hernoemt, zet een pictogram of zet een plug-in uit; elke stap slaat een ontbrekend bestand over"
 TOEGESTAAN = {
-    # Settings > Firewall: friendly names for processes that may listen for connections (KDE Connect can come from
-    # Flathub) and firewalld's own 'kdeconnect' service in the sample data; a name in a table is not a dependency.
-    "system_files/usr/lib/bugos/python/bugos_firewall.py": {"kde-connect": "only sample data and a firewalld service name"},
     "system_files/usr/lib/bugos/python/bugos_settings_firewall.py": {
-        p: "only a process name in the table of known listeners" for p in ("kde-connect", "krfb")},
+        "krfb": "only a process name in the table of known listeners"},
     # Winkel, pagina Windows-programma's: 'Notepad++ / Kladblok -> Kate' wijst naar Kate van Flathub (org.kde.kate,
     # te installeren in de Winkel), niet naar het systeempakket dat hier weggaat.
     "system_files/usr/share/bugos/windows-apps.json": {"kate": "Flathub-app org.kde.kate via de Winkel, niet het pakket"},
@@ -356,22 +355,18 @@ TOEGESTAAN = {
     "system_files/usr/share/applications/bugos-tekens.desktop": {"kcharselect": "only a search word (Keywords=)"},
     # Settings > Advanced: names of KDE settings modules sorted into groups; a module that is not there is skipped.
     "system_files/usr/lib/bugos/python/bugos_kde_modules.py": {p: "only a module name in the group table"
-                                                               for p in ("audiocd-kio", "kaccounts", "kde-connect")},
-    "build_files/style.sh": {p: STYLE_REDEN for p in ("kde-connect", "kate", "kcharselect", "khelpcenter", "kfind",
+                                                               for p in ("audiocd-kio", "kaccounts")},
+    "build_files/style.sh": {p: STYLE_REDEN for p in ("kate", "kcharselect", "khelpcenter", "kfind",
                                                       "kdebugsettings", "kjournald", "kinfocenter", "kwalletmanager5",
                                                       "krfb", "plasma-drkonqi", "plasma-vault")},
     "system_files/etc/xdg/kded5rc": {"plasma-browser-integration": "zet de module van dat pakket uit, mocht het terugkomen"},
-    "system_files/usr/bin/bugos-panel": {"kde-connect": "lijst van systeemvak-onderdelen om te verbergen",
-                                         "plasma-vault": "lijst van systeemvak-onderdelen om te verbergen"},
+    "system_files/usr/bin/bugos-panel": {"plasma-vault": "lijst van systeemvak-onderdelen om te verbergen"},
     "system_files/usr/share/plasma/look-and-feel/org.bugos.desktop/contents/layouts/org.kde.plasma.desktop-layout.js": {
-        "kde-connect": "lijst van systeemvak-onderdelen om te verbergen",
         "plasma-vault": "lijst van systeemvak-onderdelen om te verbergen"},
     "system_files/usr/bin/bugos-start-data": {"kate": "alleen een BugOS-naam, ook voor de Flatpak uit de Winkel",
                                               "kcharselect": "alleen een BugOS-naam, ook voor de Flatpak uit de Winkel"},
     "system_files/usr/bin/bugos-store": {"kate": "alleen als voorbeeld in uitleg (docstring)"},
     "system_files/usr/lib/bugos/python/bugos_config_meldingen.py": {"kate": "alleen voorbeeldgegevens (VOORBEELD)"},
-    "system_files/usr/lib/bugos/python/bugos_desktop.py": {"kde-connect": "alleen een naam voor de rij in Opstarten"},
-    "system_files/usr/lib/bugos/python/bugos_tasks.py": {"kde-connect": "alleen een lijst van hulpjes om te verbergen"},
     "system_files/usr/share/bugos/overstap-apps.json": {"kate": "wijst naar Kate in de Winkel (Flathub), niet het pakket"},
 }
 

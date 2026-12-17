@@ -89,6 +89,7 @@ bi.VOORBEELD = False
 bat = bi.batterij()
 klopt(bat is not None and bat.procent == 64 and bat.laadt, "energie: batterij 64%, wordt opgeladen")
 bi.VOORBEELD = True
+os.environ["BUGOS_INSTELLINGEN_VOORBEELD"] = "1"   # back to sample mode: backends imported later read it (Phone Link)
 klopt(len(bi.bugos_achtergronden()) == 3 and Path(bi.bugos_achtergronden()[0][1]).is_dir(),
       "uiterlijk: de achtergronden van BugOS (eerst het pakket dat licht/donker volgt, U131)")
 
@@ -246,19 +247,19 @@ _segmenten = [x for x in venster.findChildren(sys.modules["bugos_widgets"].Segme
               if not isinstance(x.parentWidget(), sys.modules["bugos_settings_taakbalk"].OptieKaart)]
 klopt(not _segmenten, f"sub-pages: no segmented choice between pages anywhere in Settings ({len(_segmenten)})")
 klopt([(g.sleutel, _nav.delen(g.sleutel)) for g in mod.GROEPEN if len(g.paginas) > 1]
-      == [("apparaten", ["bluetooth", "printers", "muis", "toetsenbord", "shortcuts"]),
+      == [("apparaten", ["bluetooth", "telefoon", "printers", "muis", "toetsenbord", "shortcuts"]),
           ("geluid-groep", ["geluid", "meldingen"]),
           ("beeld", ["scherm", "uiterlijk", "taakbalk"]),
           ("account", ["inloggen", "tijd", "privacy", "privacydetails", "firewall"]),
           ("apps", ["mijnapps", "programmas", "spelen", "console-mode", "captures", "graphics-card"]),
-          ("systeem", ["updates", "updatedetails", "opstarten", "over", "troubleshoot", "geavanceerd"])],
+          ("systeem", ["updates", "updatedetails", "nearby", "opstarten", "over", "troubleshoot", "geavanceerd"])],
       "sub-pages: every section with several pages has them as sub-pages (Taskbar and Update details too)")
 venster.ga_naar("printers")
 app.processEvents()
 _r = _rijen()
-klopt(_r[_r.index("apparaten") + 1:_r.index("apparaten") + 6] == ["  bluetooth", "  printers", "  muis",
+klopt(_r[_r.index("apparaten") + 1:_r.index("apparaten") + 7] == ["  bluetooth", "  telefoon", "  printers", "  muis",
                                                                   "  toetsenbord", "  shortcuts"]
-      and sum(x.startswith("  ") for x in _r) == 5 and _nav.open_groep == "apparaten",
+      and sum(x.startswith("  ") for x in _r) == 6 and _nav.open_groep == "apparaten",
       f"sub-pages: only the sub-pages of the open section show, right under it ({_r})")
 klopt(_nav.sleutel(_nav.currentRow()) == "printers" and _nav.currentItem().isSelected(),
       "sub-pages: the open sub-page is the chosen row of the sidebar")
@@ -295,14 +296,14 @@ venster.ga_naar("wifi")
 app.processEvents()
 _nav.setFocus()
 _stappen = []
-for _toets in [_Qt.Key.Key_Down] * 7 + [_Qt.Key.Key_Up] * 2:
+for _toets in [_Qt.Key.Key_Down] * 8 + [_Qt.Key.Key_Up] * 2:
     _QTest.keyClick(_nav, _toets)
     app.processEvents()
     _stappen.append(venster.huidige())
-klopt(_stappen == ["bluetooth", "printers", "muis", "toetsenbord", "shortcuts", "geluid", "meldingen", "geluid",
-                   "shortcuts"],
+klopt(_stappen == ["bluetooth", "telefoon", "printers", "muis", "toetsenbord", "shortcuts", "geluid", "meldingen",
+                   "geluid", "shortcuts"],
       f"sub-pages: down and up walk over the sub-pages; up from a first sub-page goes to the last one above ({_stappen})")
-for _ in range(5):
+for _ in range(6):
     _QTest.keyClick(_nav, _Qt.Key.Key_Up)
 app.processEvents()
 klopt(venster.huidige() == "wifi" and _nav.zichtbare_delen() == [], f"sub-pages: up from Bluetooth goes to Wi-Fi ({venster.huidige()})")

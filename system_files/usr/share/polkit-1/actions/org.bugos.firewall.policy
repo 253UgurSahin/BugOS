@@ -19,6 +19,22 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-firewall-root</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">listeners</annotate>
   </action>
+  <!-- Phone Link and Nearby sharing turned on or off in Settings: adds or removes the one rule BugOS ships for KDE
+       Connect (service bugos-phone-link, TCP and UDP 1714-1764) on the non-public zones only. No password for the
+       active session, as turning on Phone Link in Windows asks none; the helper never opens anything else. -->
+  <action id="org.bugos.firewall.phone-link">
+    <description>Allow Phone Link through the firewall</description>
+    <description xml:lang="nl">Telefoonkoppeling toestaan in de firewall</description>
+    <message>Authentication is required to allow Phone Link through the firewall</message>
+    <message xml:lang="nl">Verificatie is nodig om Telefoonkoppeling toe te staan in de firewall</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-firewall-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">phone-link</annotate>
+  </action>
   <action id="org.bugos.firewall.remove-rule">
     <description>Remove a firewall rule</description>
     <description xml:lang="nl">Een firewallregel verwijderen</description>

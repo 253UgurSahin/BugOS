@@ -89,6 +89,12 @@ glibc-all-langpacks
 # Telefoon en camera (MTP/PTP) openen in Bestanden: KDE geeft dan een gewone map door (U225)
 kio-fuse
 
+# Phone Link (Settings > Mobile devices) and Nearby sharing: KDE Connect's daemon is the backend (the base has it; this
+# keeps it if the base drops it). fuse-sshfs: 'Browse phone files' mounts the phone over SFTP.
+kde-connect
+kdeconnectd
+fuse-sshfs
+
 # Schijven: USB-sticks leegmaken (exFAT, werkt overal) en repareren, in Bestanden zelf.
 # (Geen KDE Partition Manager meer: Bestanden doet de schijven zelf, met het pakket tools ook een tweede interne
 # schijf wissen. De basis brengt hem wel mee, dus alleen hier weglaten helpt niet: build.sh haalt hem weg, met kpmcore.)

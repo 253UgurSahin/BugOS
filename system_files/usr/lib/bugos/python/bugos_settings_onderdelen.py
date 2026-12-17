@@ -403,6 +403,8 @@ BETA_PAGES = frozenset({
     "graphics-card",     # Apps and gaming > Graphics card (FSR 4 / DLSS upgrade, performance tuning)
     "firewall",          # Account and privacy > Firewall
     "troubleshoot",      # Updates and system > Troubleshoot
+    "telefoon",          # Devices > Mobile devices (Phone Link, KDE Connect)
+    "nearby",            # Updates and system > Nearby sharing (KDE Connect)
 })
 BETA_ROWS = frozenset({
     "energie/battery-health",
@@ -417,6 +419,7 @@ BETA_ROWS = frozenset({
     "spelen/while-you-play",         # game mode 2.0
     "spelen/hdr-in-games",
     "spelen/section-ready-for-anti-cheat",
+    "telefoon/use-as-a-remote",      # KDE Connect's remote input needs the remote desktop portal on Wayland
 })
 
 

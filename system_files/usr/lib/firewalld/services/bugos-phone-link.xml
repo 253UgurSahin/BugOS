@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BugOS Phone Link and Nearby sharing (KDE Connect). Added to the non-public zones only while one of them is on, by
+     /usr/libexec/bugos-firewall-root phone-link on|off; Settings > Firewall shows it as "Phone Link". -->
+<service>
+  <short>Phone Link</short>
+  <description>Phone Link and Nearby sharing (KDE Connect): find, pair with and share with your phone and other computers on this network.</description>
+  <port protocol="tcp" port="1714-1764"/>
+  <port protocol="udp" port="1714-1764"/>
+</service>

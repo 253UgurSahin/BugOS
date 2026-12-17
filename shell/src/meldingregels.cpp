@@ -43,6 +43,9 @@ const Dienst DIENSTEN[] = {
     // Spectacle is onder de motorkap de camera van het BugOS-Knipprogramma (bugos-knip): zijn melding 'Schermafbeelding
     // bewaard' hoort bij het Knipprogramma, niet bij een KDE-programma dat je nooit zelf opende.
     {"spectacle", "Spectacle", "Knipprogramma", "Snipping Tool", "bugos-knip"},
+    // KDE Connect is the engine of Phone Link (Settings > Mobile devices): your phone's notifications, a call, 'Ring my
+    // phone' come from Phone Link, like on Windows, not from a KDE program you never opened.
+    {"kdeconnect", "KDE Connect", "Telefoonkoppeling", "Phone Link", "phone"},
 };
 
 // Algemene KDE-pictogrammen van diensten (het KDE-logo, het Plasma-logo, Tux, de KDE-apparatenmelder) en hun

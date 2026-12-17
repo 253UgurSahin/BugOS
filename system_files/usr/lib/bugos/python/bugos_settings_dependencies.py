@@ -33,6 +33,8 @@ What each pair does in the backend, so the line is honest (checked 2026-12):
   * True black: only in dark (bugos-theme BugOSBlack); the new desktop's taskbar is then solid #000000 whatever its
     background choice (Paneel.qml glas).
   * Start in Console mode signs in without a password (60-bugos-console.conf), and Sign-in options counts it as such.
+  * Phone Link and Nearby sharing (KDE Connect, TCP/UDP 1714-1764): the rule "Phone Link" only goes on non-public
+    zones (bugos-firewall-root phone-link), so on a public network, or with that rule removed, nothing reaches it.
 """
 
 from __future__ import annotations
@@ -174,6 +176,23 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: not f["repeat"],
         lambda f: t("Zet {link} aan om dit te gebruiken.", "Turn on {link} to use this."), ("repeat",),
         disables=True, also=("repeat-speed",)),
+    # ------------------------------------------------------------------------------ Phone Link, nearby sharing ---
+    # The firewall wins over both: on a public zone (or with the Phone Link rule removed) KDE Connect is unreachable.
+    Dependency(
+        "phone-link-firewall", "telefoon", "phone-link", "firewall", "section-allowed-incoming",
+        ("Firewall", "Firewall"),
+        "Phone Link is on and the firewall blocks KDE Connect on the network in use (a public zone, the rule removed)",
+        lambda f: f["phone_link"] and f["firewall_blocks"],
+        lambda f: t("Geblokkeerd door de {link} op dit netwerk.", "Blocked by the {link} on this network."),
+        ("phone_link", "firewall_blocks")),
+    Dependency(
+        "nearby-sharing-firewall", "nearby", "nearby-sharing", "firewall", "section-allowed-incoming",
+        ("Firewall", "Firewall"),
+        "Nearby sharing is on and the firewall blocks KDE Connect on the network in use (a public zone, the rule "
+        "removed)",
+        lambda f: f["nearby_on"] and f["firewall_blocks"],
+        lambda f: t("Geblokkeerd door de {link} op dit netwerk.", "Blocked by the {link} on this network."),
+        ("nearby_on", "firewall_blocks")),
     # ------------------------------------------------------------------------------------------- sign-in ---
     Dependency(
         "signin-autologin-console", "inloggen", "log-in-without-a-password", "console-mode", "start-in-console-mode",

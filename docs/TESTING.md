@@ -351,6 +351,33 @@ the card, the driver from `cat /sys/module/nvidia/version` and whether it is a d
 - [ ] **Reset**: `nvidia-smi -q -d POWER` shows the default limit again, the offsets are 0, the fans automatic, and
       `systemctl is-enabled lactd` says disabled
 
+**Phone Link and Nearby sharing** (beta; Settings > Devices > Mobile devices and Updates and system > Nearby sharing;
+an Android phone with the KDE Connect app on the same Wi-Fi, and a second PC with BugOS or KDE Connect)
+- [ ] Both pages are there; with both off, `pgrep kdeconnectd` finds nothing and `busctl --user call
+      org.kde.kdeconnect /modules/kdeconnect org.kde.kdeconnect.daemon announcedName` fails (no activation)
+- [ ] **Phone Link** on: no password prompt; `systemctl --user status bugos-phone-link` is active with the agent;
+      `firewall-cmd --zone=FedoraWorkstation --list-services` lists `bugos-phone-link`, `--zone=public` does not;
+      Settings > Firewall shows the rule as "Phone Link" and kdeconnectd as "Phone Link"
+- [ ] **Add a phone**: the phone shows up, Pair, the same code on both screens, accept on the phone; the phone's card
+      shows "Connected · NN% battery"
+- [ ] A notification on the phone (a message) shows in BugOS's notification center from "Phone Link"
+- [ ] **Shared clipboard**: copy on the phone, paste on the PC and the other way; the switch off stops it
+- [ ] **Send files** (Settings, and right-click > **Share** in Files): the picker lists the phone, shows progress
+      and Cancel; Cancel stops a big file; the file arrives on the phone
+- [ ] Send a photo from the phone: it lands in Downloads (or the folder chosen under Nearby sharing) and "File
+      received" has Open and Open folder, both work
+- [ ] **Ring my phone** rings; **Browse phone files** opens the phone's storage in Files (allow it on the phone first)
+- [ ] **Use as a remote**: the phone's touchpad moves the pointer, presenter mode goes to the next slide
+- [ ] Phone Link off with Nearby sharing on: the phone's notifications and clipboard stop, the phone cannot pair or
+      share; Phone Link on again: everything as it was, without pairing again
+- [ ] **Nearby sharing**, My devices only: a second PC that asks to pair is declined (journal: `journalctl -t
+      bugos-phone-link`, "declined by the settings"); Everyone nearby: it can pair, and Share sends to it
+- [ ] Rename this PC under "Discoverable as": the phone and the other PC show the new name
+- [ ] Switch the Wi-Fi connection's zone to public (Settings > Firewall): Phone Link says "Blocked by the Firewall
+      on this network" with a link; the phone cannot connect. Back to the home zone: it works
+- [ ] Both off: the daemon stops and `bugos-phone-link` is gone from every zone
+- [ ] Classic Plasma session: transfers show Plasma's own progress; no second "File received"
+
 **Captures** (Settings > Apps and gaming > Captures; best on the owner's PC with a game in Steam)
 - [ ] `gpu-screen-recorder --version` prints the pinned version; `getcap /usr/bin/gpu-screen-recorder` prints nothing
 - [ ] **Record what happened** on: KDE's screen chooser appears at once and its title names Captures (the portal reads

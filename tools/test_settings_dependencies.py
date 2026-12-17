@@ -241,6 +241,21 @@ def console_autostart(on: bool) -> str:
     return "inloggen"
 
 
+def phone_link_firewall(on: bool) -> str:
+    """Phone Link on (the sample), on a network whose firewall zone blocks KDE Connect's ports (on) or not."""
+    bi._VB["phone_link_blocked"] = on
+    page("telefoon").ververs()
+    settle()
+    return "telefoon"
+
+
+def nearby_firewall(on: bool) -> str:
+    bi._VB["phone_link_blocked"] = on
+    page("nearby").ververs()
+    settle()
+    return "nearby"
+
+
 SCENARIOS = {
     "gpu-fan-curve-zero-rpm": gpu_curve,
     "gpu-clock-power-limit": gpu_clock,
@@ -259,6 +274,8 @@ SCENARIOS = {
     "taskbar-all-apps-view": all_apps,
     "keyboard-repeat": key_repeat,
     "signin-autologin-console": console_autostart,
+    "phone-link-firewall": phone_link_firewall,
+    "nearby-sharing-firewall": nearby_firewall,
 }
 check(set(SCENARIOS) == set(keys), f"every registry entry has a scenario here (missing: {sorted(set(keys) - set(SCENARIOS))}, "
                                    f"unknown: {sorted(set(SCENARIOS) - set(keys))})")
