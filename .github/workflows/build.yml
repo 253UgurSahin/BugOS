@@ -209,6 +209,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_window_identity.py
       - name: Test design rules (palette only, focus ring only for the keyboard, one surface, one red button, shared app name)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_design_rules.py
+      - name: Test accessible names (every control in every app and Settings page has a name; QML MouseArea buttons too)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_accessible_names.py
       - name: Minder KDE testen (modules uit, geen KDE-geluiden, kiosk-regels, KDE-extra's uit het beeld)
         run: python3 tools/test_kde_minder.py
       - name: OS-systeem testen (updates, ontwikkelaar, taal, lichte stand, game-modus, diensten; met nep-programma's)

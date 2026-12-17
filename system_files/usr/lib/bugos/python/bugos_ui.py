@@ -763,6 +763,15 @@ def focus_ring_aan(app: QApplication) -> None:
     _ring_wacht()
 
 
+def name_clear_button(field) -> None:
+    """Give the x that clears a text field (QLineEdit.setClearButtonEnabled) a name: Qt leaves it nameless, so a
+    screen reader only said 'button'. Call it right after setClearButtonEnabled(True)."""
+    from PySide6.QtWidgets import QToolButton
+    for b in field.findChildren(QToolButton):
+        if not b.accessibleName() and not b.text():
+            b.setAccessibleName(t("Wissen", "Clear"))
+
+
 # ================================================================ motion ===
 # Soft transitions for the BugOS apps (2026-12, "transitions"): a page that comes into view in a stack (a sidebar or
 # tab switch) fades in instead of popping, the switch (Schuif) already glides, and buttons have a pressed state one

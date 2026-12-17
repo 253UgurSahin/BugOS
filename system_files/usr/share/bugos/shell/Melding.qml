@@ -229,6 +229,8 @@ Rectangle {
             id: tegelMuis
             anchors.fill: parent
             hoverEnabled: true
+            Accessible.role: Accessible.Button
+            Accessible.name: (kaart.melding.kop || "") + ". " + (kaart.melding.tekst || "")
             onClicked: kaart.melding.standaard ? kaart.actie("default") : kaart.dicht()
         }
         ColumnLayout {

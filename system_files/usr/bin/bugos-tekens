@@ -25,7 +25,8 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 import bugos_tekens as bt  # noqa: E402
 import bugos_rustig as rustig  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_ui import K, Knop, TitleBar, TitleSearch, label, lijn_icoon, maak_app, t, uitvoeren  # noqa: E402
+from bugos_ui import (K, Knop, TitleBar, TitleSearch, label, lijn_icoon, maak_app, name_clear_button, t,  # noqa: E402
+                      uitvoeren)
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPainterPath, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (QAbstractScrollArea, QApplication, QFrame, QHBoxLayout, QLabel,  # noqa: E402
@@ -399,6 +400,7 @@ class Tekens(QWidget):
         self.verzamel.setPlaceholderText(t("Meer tekens tegelijk? Zet ze hier met 'Erbij zetten'",
                                            "Several characters at once? Put them here with 'Add to row'"))
         self.verzamel.setClearButtonEnabled(True)
+        name_clear_button(self.verzamel)
         self.verzamel.textChanged.connect(self._verzamel_bij)
         el.addWidget(self.verzamel, 1)
         self.k_alles = rustig.tekst_knop(t("Alles kopiëren", "Copy all"),

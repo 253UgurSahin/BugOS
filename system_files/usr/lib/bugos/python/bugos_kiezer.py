@@ -29,7 +29,8 @@ import shutil
 import time
 from pathlib import Path
 
-from bugos_ui import Knop, Melding, Zijbalk, label, lijn_icoon, px, ronde_knop, schermmaat, t, vraag_ja, vraag_tekst
+from bugos_ui import (Knop, Melding, Zijbalk, label, lijn_icoon, name_clear_button, px, ronde_knop, schermmaat, t,
+                      vraag_ja, vraag_tekst)
 from bugos_shell import als_dialoog
 from bugos_drives import Schijf, openen_stappen, schijven
 from bugos_files_acties import vrije_naam
@@ -257,8 +258,10 @@ class KiesVenster(QDialog):
 
         # Onderin: de naam (en de soort bestand ernaast, zoals in Windows), de extra keuzes van de app, en de knoppen.
         self.naam = QLineEdit()
+        self.naam.setAccessibleName(t("Bestandsnaam", "File name"))
         self.naam.setMinimumHeight(px(36))
         self.naam.setClearButtonEnabled(True)
+        name_clear_button(self.naam)
         self.naam.returnPressed.connect(self.enter_in_naam)
         self.naam.textEdited.connect(self._naam_getypt)
         if self.o.soort in ("map", "bewaar_meer"):

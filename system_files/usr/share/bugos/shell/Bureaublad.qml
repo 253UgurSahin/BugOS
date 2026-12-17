@@ -351,6 +351,7 @@ LaagVenster {
     MouseArea {
         id: leegVlak
         objectName: "bureaubladLeeg"
+        Accessible.ignored: true   // the empty desktop is not a control; the icons on it are
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onPressed: mouse => {

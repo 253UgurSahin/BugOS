@@ -261,6 +261,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
 
         self.voorbeelden = Voorbeelden()
         self.lijst = QListView()
+        self.lijst.setAccessibleName(t("Bestanden en mappen", "Files and folders"))
         self.lijst.setObjectName("tegels")
         self.lijst.setViewMode(QListView.ViewMode.IconMode)
         self.lijst.setResizeMode(QListView.ResizeMode.Adjust)

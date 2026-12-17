@@ -733,6 +733,7 @@ class MetricRow(QFrame):
                  naam_breedte: int = 190, letter: str = ""):
         super().__init__()
         self.setObjectName("taakrij")
+        self.setAccessibleName(naam)   # a clickable row: Orca reads the program's name
         self.setProperty("klikbaar", "true" if klikbaar else "false")
         self.setProperty("gekozen", "false")
         if klikbaar:

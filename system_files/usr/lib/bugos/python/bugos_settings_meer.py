@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import bugos_config as bi
 import bugos_settings_dependencies as deps
-from bugos_ui import TAAL, Chip, Knop, Rij, label, leeg_groep, px, t, vraag_ja
+from bugos_ui import TAAL, Chip, Knop, Rij, label, leeg_groep, name_clear_button, px, t, vraag_ja
 from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, log_hidden, op_achtergrond, schuifje, tegelijk
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
@@ -51,7 +51,9 @@ class ToetsenbordPagina(Blad):
         self.deps.block_also("keyboard-repeat", self.snelheid_rij)
         self.proef = QLineEdit()
         self.proef.setPlaceholderText(t("Houd hier een toets ingedrukt", "Hold down a key here"))
+        self.proef.setAccessibleName(t("Uitproberen", "Try it"))
         self.proef.setClearButtonEnabled(True)
+        name_clear_button(self.proef)
         self.proef.setMinimumWidth(px(150))
         g.voeg(Rij("potlood", t("Uitproberen", "Try it"), "", self.proef))
         self.numlock = schuifje(False, lambda aan: self.zet("numlock", aan))
