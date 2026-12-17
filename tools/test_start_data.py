@@ -728,6 +728,61 @@ klopt(json.loads(draai("--snel")).get("media") is None, "media: no session bus: 
 s = json.loads(draai("--snel", env_extra={"BUGOS_SNEL_VOORBEELD": "1"}))
 klopt((s.get("media") or {}).get("titel") == "Zomeravond", "media: the example status has a song (for pictures)")
 
+# Brightness in the quick menu ("misschien scherm helderheid toevoegen", a desktop with one external monitor):
+# PowerDevil's org.kde.ScreenBrightness lists every display that can change brightness, an external monitor over DDC/CI
+# too. One slider (Windows 11): the built-in screen when there is one, else the first display. Without the service:
+# the laptop backlight as before, and no slider at all on a desktop.
+_helder = TMP / "helder.json"
+(NEP / "busctl").write_text(f"""#!{sys.executable}
+import json, sys
+args = sys.argv[1:]
+open({str(LOG)!r}, "a").write("busctl " + " ".join(args) + "\\n")
+displays = json.load(open({str(_helder)!r}))
+if displays is None:
+    sys.exit(1)
+def v(t, d):
+    return {{"type": t, "data": d}}
+if "get-property" in args and args[-1] == "DisplaysDBusNames":
+    print(json.dumps(v("as", list(displays))))
+elif "GetAll" in args:
+    d = displays[args[args.index("call") + 2].rsplit("/", 1)[1]]
+    print(json.dumps(v("a{{sv}}", [{{"Label": v("s", d[0]), "IsInternal": v("b", d[1]), "Brightness": v("i", d[2]),
+                                     "MaxBrightness": v("i", d[3])}}])))
+""")
+(NEP / "busctl").chmod(0o755)
+_helder.write_text(json.dumps({"display0": ["LG OLED", False, 70, 100]}))
+s = json.loads(draai("--snel"))
+klopt(s.get("helderheid") == 70, f"brightness: an external monitor over DDC/CI (PowerDevil) gives the slider ({s.get('helderheid')})")
+LOG.write_text("")
+draai("--zet", "helderheid", "40")
+klopt("busctl --user --timeout=2 call org.kde.ScreenBrightness /org/kde/ScreenBrightness/display0 "
+      "org.kde.ScreenBrightness.Display SetBrightness iu 40 1" in logboek() and "login1" not in logboek(),
+      "brightness: the slider sets it through PowerDevil, without its own on-screen indicator")
+LOG.write_text("")
+draai("--zet", "helderheid", "0")
+klopt("SetBrightness iu 5 1" in logboek(), "brightness: never below 5 %, so the screen does not go dark by accident")
+_helder.write_text(json.dumps({"display0": ["LG OLED", False, 70, 100], "display1": ["Built-in", True, 120, 400]}))
+LOG.write_text("")
+s = json.loads(draai("--zet", "helderheid", "50"))
+klopt(s.get("helderheid") == 30 and "/org/kde/ScreenBrightness/display1 org.kde.ScreenBrightness.Display "
+      "SetBrightness iu 200 1" in logboek(),
+      f"brightness: with a built-in screen and a monitor the one slider is the built-in screen's, like Windows 11 "
+      f"({s.get('helderheid')})")
+_helder.write_text(json.dumps({"display0": ["Monitor", False, 0, 0], "../x": ["Rare", False, 5, 10]}))
+klopt(json.loads(draai("--snel")).get("helderheid") is None,
+      "brightness: a display without a range or with a strange name gives no slider")
+_helder.write_text("null")
+klopt(json.loads(draai("--snel")).get("helderheid") is None,
+      "brightness: no PowerDevil and no backlight (a desktop): no slider")
+_bl = TMP / "sys" / "class" / "backlight" / "intel_backlight"
+_bl.mkdir(parents=True)
+(_bl / "brightness").write_text("300\n")
+(_bl / "max_brightness").write_text("600\n")
+klopt(json.loads(draai("--snel")).get("helderheid") == 50,
+      "brightness: no PowerDevil on a laptop: the backlight as before")
+shutil.rmtree(TMP / "sys" / "class" / "backlight")
+(NEP / "busctl").write_text("#!/usr/bin/bash\nexit 1\n")
+
 # The start menu keeps what it read from the .desktop files (~/.cache/bugos/startmenu-apps.json) and reads a file
 # again only when it changed.
 cache_apps = TMP / "cache-apps" / "applications"

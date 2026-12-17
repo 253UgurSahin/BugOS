@@ -20,6 +20,12 @@ mangohud
 steam-devices
 gamescope
 
+# --- Screens ---
+# DDC/CI for an external monitor's brightness: PowerDevil uses libddcutil (in the base); the ddcutil tool itself is
+# for diagnostics ('ddcutil detect' shows whether a monitor answers). BugOS's own udev rule and i2c-dev
+# (60-bugos-ddc.rules, modules-load.d/bugos-ddc.conf) give the logged-in user the graphics card's I2C buses.
+ddcutil
+
 # --- Developers ---
 podman-docker
 distrobox
