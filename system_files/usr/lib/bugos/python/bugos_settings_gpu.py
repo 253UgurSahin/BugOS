@@ -16,6 +16,7 @@ import subprocess
 
 import bugos_config as bi
 import bugos_gpu as gpu
+import bugos_settings_dependencies as deps
 import bugos_steam_env as steam
 import bugos_upscaling as up
 from bugos_settings_onderdelen import Blad, Keuzes, op_achtergrond, schuifje
@@ -402,6 +403,12 @@ class GraphicsCardPage(Blad):
         buttons.setContentsMargins(0, 0, 0, 0)
         self.lay.addWidget(self.buttons)
 
+        # Settings that affect each other (bugos_settings_dependencies): Zero RPM over the curve, the power limit over
+        # a raised clock.
+        self.deps = deps.Notes(self)
+        self.deps.attach("gpu-fan-curve-zero-rpm", self.fan_row)
+        self.deps.attach("gpu-clock-power-limit", self.clock_row)
+
         self.live = QTimer(self)
         self.live.setInterval(2000)
         self.live.timeout.connect(self.show_fan_now)
@@ -683,6 +690,30 @@ class GraphicsCardPage(Blad):
         busy = self.proc is not None
         self.apply_button.setEnabled(not busy and self.card is not None and self.current_values() != self.saved)
         self.reset_button.setEnabled(not busy and (bool(self.saved) or self.notice))   # Reset also clears the notice
+        self.deps.update(**self.dependency_facts())
+
+    def dependency_facts(self) -> dict:
+        """What the controls say now, for the lines about settings that affect each other."""
+        card = self.card
+        if card is None or not card.supported:
+            return {"fan_custom": False, "zero_rpm": False, "zero_rpm_stop": None, "clock_raised": False,
+                    "power_below_default": False, "power_percent": None}
+        limits = getattr(self, "limits", {})
+        clock = self.clock.value()
+        if "clock_offset" in limits:
+            raised = clock > 0
+        elif "max_core_clock" in limits:
+            base = card.od.sclk[1] if card.od and card.od.sclk else limits["max_core_clock"][1]
+            raised = clock > base
+        else:
+            raised = False
+        power = self.power.value()
+        return {"fan_custom": bool(card.fan) and self.fan_mode_value() == "custom",
+                "zero_rpm": card.zero_rpm is not None and self.zero_rpm.isChecked(),
+                "zero_rpm_stop": card.zero_rpm_stop,
+                "clock_raised": raised,
+                "power_below_default": bool(card.power) and power < card.power.default,
+                "power_percent": self.power_percent(power) if card.power else None}
 
     # --------------------------------------------------------------------------------------------- apply ---
 

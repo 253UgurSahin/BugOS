@@ -657,10 +657,11 @@ check(not games.hdr_games_card.isVisibleTo(games) and not games.hdr_games_title.
 games.show_hdr_games(({"DVI-I-1": screens["DVI-I-1"]}, True))
 check(games.hdr_games_card.isVisibleTo(games), "Gaming: switched on earlier: still shown, so you can turn it off")
 games.show_hdr_games(({"HDMI-A-1": screens["HDMI-A-1"]}, False))
-check(games.hdr_games_card.isVisibleTo(games) and games.hdr_off_row.isVisibleTo(games),
-      "Gaming: an HDR screen with HDR off: a hint to turn it on under Display")
+check(games.hdr_games_card.isVisibleTo(games) and games.hdr_off_line.isVisibleTo(games)
+      and games.hdr_off_line.plain == "Only works while HDR is on in Display.",
+      "Gaming: an HDR screen with HDR off: the row says it needs HDR in Display (a link to it)")
 games.show_hdr_games((screens, False))
-check(not games.hdr_off_row.isVisibleTo(games), "Gaming: HDR on for a screen: no hint")
+check(not games.hdr_off_line.isVisibleTo(games), "Gaming: HDR on for a screen: no line")
 games.hdr_games_switch.click()
 settle()
 check(bi._VB.get("hdr_games") is True and games.melding.knop.text() == "Restart Steam",

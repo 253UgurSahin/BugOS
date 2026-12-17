@@ -332,6 +332,8 @@ QLabel[rol="rij"] {{ font-size: 14px; font-weight: 500; }}
 QLabel[rol="sub"] {{ color: {k['tekst2']}; font-size: 13px; }}
 QLabel[rol="klein"] {{ color: {k['tekst2']}; font-size: 12px; }}
 QLabel[rol="sectie"] {{ color: {k['tekst2']}; font-size: 12px; font-weight: 600; }}
+/* A row that does nothing right now (another setting overrides it, bugos_settings_dependencies): its texts greyed. */
+QLabel[rol="rij"]:disabled, QLabel[rol="klein"]:disabled {{ color: {k['tekst3']}; }}
 /* The app's name at the top left, after the ≡ menu: the same in every app
    (Venster, the quiet pattern, the media apps). */
 QLabel[rol="appnaam"], QLabel#appnaam_klein {{ font-family: "{DISPLAY}"; font-size: 16px; font-weight: 600; letter-spacing: -0.2px; }}

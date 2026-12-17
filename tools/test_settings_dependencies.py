@@ -1,0 +1,356 @@
+#!/usr/bin/env python3
+"""Tests for settings that affect each other (bugos_settings_dependencies, CLAUDE.md "Settings that affect each other
+say so").
+
+  * the registry: unique keys, pages that exist, a link to a setting that is in the settings index, a {link} in every
+    line, and the condition written out;
+  * every entry is attached to its page (nothing in the registry that no page shows);
+  * for every entry, in Settings itself (offscreen, preview mode): the state that makes its condition true is set the
+    way a person would (a switch, a choice, game mode on), and then the affected row shows its one line with the name
+    of the other setting, the row is disabled when the entry says so, the link opens the other setting (its page,
+    scrolled to it and flashed, as search does), and when the condition ends the line goes and the row works again.
+
+A new entry without a scenario here fails the test. Nothing on the computer changes.
+Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_settings_dependencies.py
+"""
+
+from __future__ import annotations
+
+import importlib.machinery
+import importlib.util
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PY = ROOT / "system_files" / "usr" / "lib" / "bugos" / "python"
+INDEX = ROOT / "system_files" / "usr" / "share" / "bugos" / "settings-index.json"
+sys.path.insert(0, str(PY))
+TMP = Path(tempfile.mkdtemp(prefix="bugos-settings-deps-test-"))
+os.environ.update(BUGOS_INSTELLINGEN_VOORBEELD="1", LC_ALL="en_US.UTF-8", LANG="en_US.UTF-8", LANGUAGE="",
+                  HOME=str(TMP), XDG_CONFIG_HOME=str(TMP / "config"), BUGOS_SYS=str(TMP / "sys"), BUGOS_MEERDERE="1",
+                  XDG_RUNTIME_DIR=str(TMP / "run"))
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.dont_write_bytecode = True
+
+failures = 0
+
+
+def check(condition: bool, what: str) -> None:
+    global failures
+    print(("OK    " if condition else "FAIL  ") + what)
+    if not condition:
+        failures += 1
+
+
+import bugos_config as bi  # noqa: E402
+import bugos_display_hdr as hdr  # noqa: E402
+import bugos_settings_dependencies as deps  # noqa: E402
+import bugos_ui  # noqa: E402
+
+# Affected settings that are not a row of the index (a custom layout), with why.
+NOT_INDEXED = {("updates", "updates-happen-by-themselves"): "the Updates list is not made of rows"}
+
+# ---------------------------------------------------------------------------------------------- registry ---
+index = json.loads(INDEX.read_text(encoding="utf-8"))
+anchors = {(e["page"], e["anchor"]) for e in index["settings"]}
+keys = [d.key for d in deps.DEPENDENCIES]
+check(len(keys) == len(set(keys)) and len(keys) >= 15, f"registry: {len(keys)} entries, each key once")
+for d in deps.DEPENDENCIES:
+    check((d.source_page, d.source_anchor) in anchors,
+          f"registry {d.key}: the link opens a setting of the index ({d.source_page} > {d.source_anchor})")
+    check((d.page, d.anchor) in anchors or (d.page, d.anchor) in NOT_INDEXED,
+          f"registry {d.key}: the affected setting is a setting of the index ({d.page} > {d.anchor})")
+    check(all((d.page, a) in anchors for a in d.also), f"registry {d.key}: the rows disabled with it exist")
+    check(bool(d.condition.strip()) and all(isinstance(x, str) and x for x in d.link) and d.needs,
+          f"registry {d.key}: condition in words, the link's name in Dutch and English, the facts it reads")
+
+# ------------------------------------------------------------------------------------------------ window ---
+loader = importlib.machinery.SourceFileLoader("bugos_settings_app", str(ROOT / "system_files/usr/bin/bugos-settings"))
+spec = importlib.util.spec_from_loader("bugos_settings_app", loader)
+mod = importlib.util.module_from_spec(spec)
+sys.modules["bugos_settings_app"] = mod
+loader.exec_module(mod)
+
+from PySide6.QtCore import QThreadPool  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+
+app = mod.maak_app("bugos-settings", "bugos-settings", ["test"])
+bi._VB["gpu_overdrive"] = True   # the sample card with fan curve, Zero RPM and clocks
+win = mod.Instellingen("start")
+win.resize(1120, 1000)
+win.show()
+
+
+def settle(ms: int = 0) -> None:
+    for _ in range(6):
+        QThreadPool.globalInstance().waitForDone(5000)
+        app.processEvents()
+    if ms:
+        QTest.qWait(ms)
+
+
+def page(key: str):
+    win.ga_naar(key)
+    settle()
+    return win.paginas[key]
+
+
+def set_game_mode(on: bool) -> None:
+    """The Game mode switch on Gaming and coding, as a person flips it."""
+    games = page("spelen")
+    switch = games.schakels[("bugos-game-mode", ())]
+    if switch.isChecked() != on:
+        switch.click()
+    settle()
+    check(bool(bi._VB.get("game_mode")) is on, f"game mode is {'on' if on else 'off'} (the switch)")
+
+
+def set_switch(switch, on: bool) -> None:
+    if switch.isChecked() != on:
+        switch.click()
+    settle()
+
+
+settle()
+
+# Each scenario: (make it true, make it false), each returning the page key the affected row is on.
+
+
+def gpu_curve(on: bool) -> str:
+    p = page("graphics-card")
+    p.fan_mode.knoppen["custom" if on else "auto"].click()
+    set_switch(p.zero_rpm, True)
+    return "graphics-card"
+
+
+def gpu_clock(on: bool) -> str:
+    p = page("graphics-card")
+    if not p.advanced_open:
+        p.toggle_advanced()
+    p.power.balk.setValue(p.card.power.minimum if on else p.card.power.default)
+    p.clock.balk.setValue(100)
+    settle()
+    return "graphics-card"
+
+
+def night_light(on: bool) -> str:
+    set_game_mode(on)
+    set_switch(page("scherm").nacht, True)
+    return "scherm"
+
+
+def dnd(on: bool) -> str:
+    set_game_mode(True)
+    set_switch(page("meldingen").storen, on)
+    return "meldingen"
+
+
+def power_mode(on: bool) -> str:
+    set_game_mode(on)
+    page("energie").profielen["performance"].click()
+    settle()
+    return "energie"
+
+
+def screen_off(on: bool) -> str:
+    set_game_mode(True)
+    page("energie").scherm_uit.knoppen[600 if on else 0].click()
+    settle()
+    return "energie"
+
+
+def sleep(on: bool) -> str:
+    set_game_mode(True)
+    page("energie").slaap.knoppen[1800 if on else 0].click()
+    settle()
+    return "energie"
+
+
+def lock(on: bool) -> str:
+    set_game_mode(on)
+    page("inloggen").slot.knoppen[15].click()
+    settle()
+    return "inloggen"
+
+
+def updates(on: bool) -> str:
+    set_game_mode(on)
+    set_switch(page("updates").auto, True)
+    return "updates"
+
+
+def captures(on: bool) -> str:
+    set_game_mode(not on)
+    p = page("captures")
+    set_switch(p.replay_switch, True)
+    p.when.knoppen["gamemode"].click()
+    settle()
+    return "captures"
+
+
+def overlay(on: bool) -> str:
+    set_game_mode(not on)
+    page("spelen").overlay_choices.knoppen["fps"].click()
+    settle()
+    return "spelen"
+
+
+def hdr_games(on: bool) -> str:
+    """An HDR screen, with HDR off (on: the line) or on in Display."""
+    p = page("spelen")
+    screen = hdr.ScreenColor("DP-1", True, True, not on, 203, True, "automatic")
+    p.show_hdr_games(({"DP-1": screen}, False))
+    settle()
+    return "spelen"
+
+
+def true_black(on: bool) -> str:
+    p = page("uiterlijk")
+    p.thema[not on].click()
+    settle()
+    return "uiterlijk"
+
+
+def taskbar_background(on: bool) -> str:
+    bugos_ui.zet_thema(True)
+    bi._VB["zwart"] = on
+    settle()
+    page("taakbalk")
+    return "taakbalk"
+
+
+def all_apps(on: bool) -> str:
+    p = page("taakbalk")
+    below = p.kaarten["below_pinned"]
+    below.segment.knoppen[0 if on else 1].click()
+    settle()
+    return "taakbalk"
+
+
+def key_repeat(on: bool) -> str:
+    set_switch(page("toetsenbord").herhalen, not on)
+    return "toetsenbord"
+
+
+def console_autostart(on: bool) -> str:
+    bi._VB["console_autostart"] = on
+    page("inloggen")
+    return "inloggen"
+
+
+SCENARIOS = {
+    "gpu-fan-curve-zero-rpm": gpu_curve,
+    "gpu-clock-power-limit": gpu_clock,
+    "display-night-light-game-mode": night_light,
+    "notifications-dnd-game-mode": dnd,
+    "power-mode-game-mode": power_mode,
+    "power-screen-off-game-mode": screen_off,
+    "power-sleep-game-mode": sleep,
+    "signin-lock-game-mode": lock,
+    "updates-game-mode": updates,
+    "captures-when-game-mode": captures,
+    "gaming-overlay-game-mode": overlay,
+    "gaming-hdr-games-display": hdr_games,
+    "appearance-true-black-dark": true_black,
+    "taskbar-background-true-black": taskbar_background,
+    "taskbar-all-apps-view": all_apps,
+    "keyboard-repeat": key_repeat,
+    "signin-autologin-console": console_autostart,
+}
+check(set(SCENARIOS) == set(keys), f"every registry entry has a scenario here (missing: {sorted(set(keys) - set(SCENARIOS))}, "
+                                   f"unknown: {sorted(set(SCENARIOS) - set(keys))})")
+
+# Every entry is attached on its page.
+attached: set[str] = set()
+for d in deps.DEPENDENCIES:
+    p = page(d.page)
+    notes = getattr(p, "deps", None)
+    attached |= set(notes.lines) if notes is not None else set()
+check(attached == set(keys), f"every registry entry is attached to a row of its page (not: {sorted(set(keys) - attached)})")
+
+
+def disabled(notes, key: str) -> bool:
+    blocks = notes.blocks.get(key) or []
+    return bool(blocks) and not any(w.isEnabled() for w in blocks)
+
+
+for d in deps.DEPENDENCIES:
+    scenario = SCENARIOS.get(d.key)
+    if scenario is None or d.key not in attached:
+        continue
+    key = scenario(True)
+    p = win.paginas[key]
+    if win.huidige() != key:
+        win.ga_naar(key)
+        settle()
+    line = p.deps.lines[d.key]
+    shown = line.isVisibleTo(p) and win.huidige() == d.page
+    check(shown and d.link_text() in line.plain and f'href="{d.key}"' in line.text(),
+          f"{d.key}: the line shows on {d.page} > {d.anchor} with a link to {d.link_text()} ({line.plain!r})")
+    if d.disables:
+        check(disabled(p.deps, d.key) and line.isEnabled(),
+              f"{d.key}: the row is disabled while it holds, the line and its link are not")
+        if d.also:
+            check(len(p.deps.blocks[d.key]) > 4, f"{d.key}: {', '.join(d.also)} disabled with it")
+    # The link: the other setting's page, scrolled to it and flashed (search's jump).
+    line.linkActivated.emit(d.key)
+    settle(300)
+    jump = win._jump
+    check(win.huidige() == d.source_page and jump is not None and jump.entry["anchor"] == d.source_anchor
+          and jump.widget is not None,
+          f"{d.key}: the link opens {d.source_page} > {d.source_anchor} (found: {jump.widget is not None if jump else None})")
+    # The condition ends: the line goes, the row works again.
+    key = scenario(False)
+    if win.huidige() != key:
+        win.ga_naar(key)
+        settle()
+    check(not line.isVisibleTo(p) and (not d.disables or not disabled(p.deps, d.key)),
+          f"{d.key}: when the condition ends the line goes" + (" and the row works again" if d.disables else ""))
+
+# The Zero RPM line names the stop temperature when the card reports it (amdgpu fan_zero_rpm_stop_temperature).
+gpu_page = page("graphics-card")
+gpu_curve(True)
+gpu_page.card.zero_rpm_stop = 50
+gpu_page.edited()
+check("below 50 °C, whatever the curve" in gpu_page.deps.lines["gpu-fan-curve-zero-rpm"].plain,
+      "Graphics card: Zero RPM with a custom curve names the stop temperature")
+set_switch(gpu_page.zero_rpm, False)
+check(not gpu_page.deps.lines["gpu-fan-curve-zero-rpm"].isVisibleTo(gpu_page),
+      "Graphics card: Zero RPM off: the curve is the curve, no line")
+
+# A change elsewhere (the quick menu) reaches an open page: game mode's marker in ~/.config/bugos.
+win.ga_naar("scherm")
+settle()
+set_switch(page("scherm").nacht, True)
+bi._VB["game_mode"] = True
+deps.shared_changed()
+settle()
+check(page("scherm").deps.lines["display-night-light-game-mode"].isVisibleTo(page("scherm")),
+      "Display: game mode turned on elsewhere: the Night light line follows")
+
+# Not in preview: the game mode marker and Start in Console mode are read from the real files.
+bi.VOORBEELD = False
+try:
+    marker = deps.config_dir() / "spelmodus-aan"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("")
+    on = deps.read_game_mode()
+    marker.unlink()
+    check(on and not deps.read_game_mode(), "game mode: read from bugos-game-mode's marker (~/.config/bugos/spelmodus-aan)")
+    conf = TMP / "60-bugos-console.conf"
+    import getpass
+    conf.write_text(f"[Autologin]\nUser={getpass.getuser()}\nSession=zz-bugos-console.desktop\n")
+    deps.CONSOLE_AUTOSTART = conf
+    on = deps.read_console_autostart()
+    conf.write_text("[Autologin]\nUser=someone-else\n")
+    check(on and not deps.read_console_autostart(), "Start in Console mode: read from SDDM's file, for this account only")
+finally:
+    bi.VOORBEELD = True
+
+win.close()
+print()
+print("All dependency checks passed." if not failures else f"{failures} check(s) FAILED.")
+sys.exit(1 if failures else 0)

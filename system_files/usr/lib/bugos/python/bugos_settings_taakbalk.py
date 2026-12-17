@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 
 import bugos_config as bi
+import bugos_settings_dependencies as deps
 from bugos_ui import K, Kaart, Rij, Segment, draai, label, px, ring_zichtbaar, sectie, t
 from bugos_settings_onderdelen import Blad, Kolommen, op_achtergrond
 from bugos_settings_systeem import Schakelaars
@@ -96,9 +97,9 @@ START_OPTIONS = [
       "A list under letters, or a grid of tiles like Pinned."),
      [("list", "Lijst", "List"), ("grid", "Raster", "Grid")]),
 ]
-# The line of the All apps card, and what it says while Below Pinned is not All apps (the card is greyed out then).
+# The line of the All apps card. While Below Pinned is not All apps the card is greyed out and says why
+# (bugos_settings_dependencies, 'taskbar-all-apps-view').
 ALL_APPS_VIEW_TEXT = START_OPTIONS[1][2]
-ALL_APPS_VIEW_OFF = ("Werkt als Onder Vastgezet op Alle apps staat.", "Works when Below Pinned is set to All apps.")
 # Choices that only the new desktop (bugos-shell) has, and the ones Plasma has.
 ALLEEN_SCHIL = {"uitlijning"}
 VAN_PLASMA = {"plek", "verbergen", "namen", "zoeken", "achtergrond", "klok", "groeperen"}
@@ -337,6 +338,14 @@ class TaakbalkPagina(Schakelaars, Blad):
             below = self.kaarten["below_pinned"]
             below.segment.gekozen.connect(lambda i, k=below: self.toon_start_weergave(k.waarden[i] == "all"))
             self.lay.addWidget(self.start_raster)
+        # Settings that affect each other (bugos_settings_dependencies): True black makes the bar solid black whatever
+        # its background; List or Grid is only about All apps.
+        self.deps = deps.Notes(self)
+        self.deps.facts["shell_taskbar"] = eigen or bi.VOORBEELD
+        for key, card in (("taskbar-background-true-black", "achtergrond"), ("taskbar-all-apps-view", "all_apps_view")):
+            kaart = self.kaarten.get(card)
+            if kaart is not None and kaart.segment is not None:
+                self.deps.attach(key, layout=kaart.lay, index=2, blocks=[kaart.segment])
         # What is set now. The new desktop: its own file (quick, and complete). The classic desktop: only what is ours
         # (size and alignment, and Start); Plasma's own state, the style among it, comes from bugos-panel when the page
         # refreshes (ververs). Until then no style picture is checked: example data must not claim a style.
@@ -380,16 +389,18 @@ class TaakbalkPagina(Schakelaars, Blad):
             self.toon_start_weergave(stand.get("below_pinned", default) == "all")
 
     def toon_start_weergave(self, alle_apps: bool) -> None:
-        """List or grid is only about All apps: with Recently used or nothing below Pinned it is greyed out, and its
-        line says which choice turns it on (greyed out alone did not tell the owner why, 2026-12)."""
-        kaart = self.kaarten.get("all_apps_view")
-        if kaart is not None and kaart.segment is not None:
-            kaart.segment.setEnabled(alle_apps)
-            kaart.uitleg.setText(t(*ALL_APPS_VIEW_TEXT) if alle_apps else t(*ALL_APPS_VIEW_OFF))
+        """List or grid is only about All apps: with Recently used or nothing below Pinned it is greyed out, and a line
+        on it says which choice turns it on, with a link to it (bugos_settings_dependencies)."""
+        if getattr(self, "deps", None) is not None:
+            self.deps.update(below_pinned="all" if alle_apps else "not-all")
+
+    def thema_veranderd(self) -> None:
+        self.deps.refresh()   # True black only counts in dark
 
     def ververs(self) -> None:
         op_achtergrond(self, taakbalk_stand, lambda stand: self.toon_stand(stand or {}))
         self.ververs_schakels()
+        self.deps.refresh()
 
     def kies(self, sleutel: str, waarde: str) -> None:
         def klaar(ok) -> None:

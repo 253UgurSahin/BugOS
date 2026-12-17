@@ -350,8 +350,9 @@ wacht()
 klopt(bi._VB["typen"].get("wachten") == "lang", "toetsenbord: 'Lang' kiezen zet het")
 tp.herhalen.click()
 wacht()
-klopt(bi._VB["typen"].get("herhalen") is False and not tp.wachten_rij.isEnabled(),
-      "herhalen uit: wachten en snelheid op slot")
+klopt(bi._VB["typen"].get("herhalen") is False and not tp.wachten.isEnabled() and not tp.snelheid_rij.isEnabled()
+      and tp.deps.lines["keyboard-repeat"].isVisibleTo(tp),
+      "key repeat off: delay and speed disabled, with a line that says why")
 klopt(len([r for r in tp.findChildren(mod.Rij) if r.findChild(sm_.Chip)]) == len(bi.SNELTOETSEN),
       "het lijstje sneltoetsen staat erop")
 venster.ga_naar("opstarten")

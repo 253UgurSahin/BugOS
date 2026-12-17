@@ -6,6 +6,7 @@ import threading
 from pathlib import Path
 
 import bugos_config as bi
+import bugos_settings_dependencies as deps
 from bugos_ui import (TAAL, Banner, Chip, Groep, Knop, Rij, label, leeg_groep, px, schermmaat, sectie, sectie_met_knop,
                       start, t, vraag_ja, vraag_tekst)
 from bugos_settings_onderdelen import (Blad, KiesDialoog, Keuzes, Sein, meer_knop, menu_bij, op_achtergrond, schuifje,
@@ -47,11 +48,15 @@ class MeldingenPagina(Blad):
 
     def bouw(self) -> None:
         g = self.kaart()
-        self.storen = schuifje(False, lambda aan: self.zet(bi.zet_niet_storen, aan))
-        g.voeg(Rij("maan", t("Niet storen", "Do not disturb"),
-                   t("Geen berichtjes in beeld tot je dit weer uitzet. Je vindt ze later terug in de lijst.",
-                     "No messages on screen until you turn this off again. You find them in the list later."),
-                   self.storen))
+        self.storen = schuifje(False, lambda aan: (self.zet(bi.zet_niet_storen, aan), self.deps.update(dnd=aan)))
+        self.storen_rij = Rij("maan", t("Niet storen", "Do not disturb"),
+                              t("Geen berichtjes in beeld tot je dit weer uitzet. Je vindt ze later terug in de lijst.",
+                                "No messages on screen until you turn this off again. You find them in the list "
+                                "later."), self.storen)
+        g.voeg(self.storen_rij)
+        # Game mode turns Do not disturb on (bugos_settings_dependencies).
+        self.deps = deps.Notes(self)
+        self.deps.attach("notifications-dnd-game-mode", self.storen_rij)
         self.games = schuifje(True, lambda aan: self.zet(bi.zet_stil_bij_games, aan))
         g.voeg(Rij("spel", t("Stil tijdens games en films", "Quiet during games and movies"),
                    t("Als iets het hele scherm vult", "When something fills the whole screen"), self.games))
@@ -115,6 +120,7 @@ class MeldingenPagina(Blad):
             return
         for schuif, aan in zip((self.storen, self.games, self.geluidje), uitkomst[:3]):
             schuif.zet_stil(bool(aan))
+        self.deps.update(dnd=bool(uitkomst[0]))
         apps = uitkomst[3] or []
         leeg_groep(self.apps)
         self.app_schuifjes = {}

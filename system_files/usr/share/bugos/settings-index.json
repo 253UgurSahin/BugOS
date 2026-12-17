@@ -2456,8 +2456,8 @@
     "nl": "Prestatie-overlay"
    },
    "description": {
-    "en": "In games while game mode is on.",
-    "nl": "In games terwijl game-modus aan staat."
+    "en": "FPS and more, on top of your games.",
+    "nl": "FPS en meer, bovenop je games."
    },
    "section": {
     "en": "Play and work",
@@ -2599,23 +2599,6 @@
    "description": {
     "en": "HDR for Windows games in Steam. Works with GE-Proton.",
     "nl": "HDR voor Windows-games in Steam. Werkt met GE-Proton."
-   },
-   "section": {
-    "en": "HDR in games",
-    "nl": "HDR voor games"
-   }
-  },
-  {
-   "page": "spelen",
-   "anchor": "turn-on-hdr-for-your-screen-too",
-   "kind": "row",
-   "title": {
-    "en": "Turn on HDR for your screen too",
-    "nl": "Zet HDR ook aan voor je scherm"
-   },
-   "description": {
-    "en": "Games only get HDR when HDR is on in Settings > Display.",
-    "nl": "Games krijgen alleen HDR als HDR aan staat bij Instellingen > Scherm."
    },
    "section": {
     "en": "HDR in games",
