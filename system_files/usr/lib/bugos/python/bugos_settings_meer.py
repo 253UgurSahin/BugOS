@@ -7,6 +7,7 @@ staan in bugos_config_meer.
 from __future__ import annotations
 
 import bugos_config as bi
+import bugos_settings_dependencies as deps
 from bugos_ui import TAAL, Chip, Knop, Rij, kde_instelling, label, leeg_groep, px, t, vraag_ja
 from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, op_achtergrond, schuifje, tegelijk
 from PySide6.QtCore import Qt
@@ -44,6 +45,10 @@ class ToetsenbordPagina(Blad):
         self.snelheid.gekozen.connect(lambda w: self.zet("snelheid", w))
         self.snelheid_rij = Rij("herhaal", t("Snelheid van herhalen", "Repeat speed"), "", self.snelheid)
         g.voeg(self.snelheid_rij)
+        # Delay and speed do nothing while key repeat is off: disabled, and the row says why.
+        self.deps = deps.Notes(self)
+        self.deps.attach("keyboard-repeat", self.wachten_rij)
+        self.deps.block_also("keyboard-repeat", self.snelheid_rij)
         self.proef = QLineEdit()
         self.proef.setPlaceholderText(t("Houd hier een toets ingedrukt", "Hold down a key here"))
         self.proef.setClearButtonEnabled(True)
@@ -77,13 +82,11 @@ class ToetsenbordPagina(Blad):
         self.wachten.zet(ty.wachten)
         self.snelheid.zet(ty.snelheid)
         self.numlock.zet_stil(ty.numlock)
-        for rij in (self.wachten_rij, self.snelheid_rij):
-            rij.setEnabled(ty.herhalen)
+        self.deps.update(repeat=bool(ty.herhalen))
 
     def zet(self, wat: str, waarde) -> None:
         if wat == "herhalen":
-            for rij in (self.wachten_rij, self.snelheid_rij):
-                rij.setEnabled(bool(waarde))
+            self.deps.update(repeat=bool(waarde))
 
         def klaar(ok) -> None:
             if not ok:

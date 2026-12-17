@@ -13,7 +13,9 @@ What is offered, per AMD card (vendor 0x1002, driver amdgpu), only where sysfs h
 - Power limit: hwmon power1_cap with power1_cap_min/max/default (µW). Works without overdrive.
 - Fan: RDNA 3 and newer use the firmware's 5-point curve (gpu_od/fan_ctrl/fan_curve, needs overdrive, temperature is
   the hotspot); older cards a software curve through hwmon pwm1 (no overdrive needed).
-- Zero RPM: gpu_od/fan_ctrl/fan_zero_rpm_enable (RDNA 3+, kernel 6.13+).
+- Zero RPM: gpu_od/fan_ctrl/fan_zero_rpm_enable (RDNA 3+, kernel 6.13+), and the temperature it stops the fans below,
+  gpu_od/fan_ctrl/fan_zero_rpm_stop_temperature. The firmware applies Zero RPM on top of the fan curve: while it is on,
+  the fans stand still below that temperature whatever the curve says (Settings says so on the Fan row).
 - Overdrive (amdgpu.ppfeaturemask bit 14, a kernel argument): GPU clock offset (OD_SCLK_OFFSET, RDNA 4) or max GPU
   clock (OD_SCLK, RDNA 1-3), voltage offset (OD_VDDGFX_OFFSET), max memory clock (OD_MCLK), all with OD_RANGE.
 
@@ -201,6 +203,20 @@ def parse_zero_rpm(text: str) -> bool | None:
     return None
 
 
+def parse_zero_rpm_stop(text: str) -> int | None:
+    """Read gpu_od/fan_ctrl/fan_zero_rpm_stop_temperature: the temperature (°C) below which Zero RPM stops the fans.
+    amdgpu prints 'FAN_ZERO_RPM_STOP_TEMPERATURE:', the value, then 'OD_RANGE:' with its limits."""
+    section = ""
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if line.endswith(":") and " " not in line:
+            section = line[:-1]
+            continue
+        if section == "FAN_ZERO_RPM_STOP_TEMPERATURE" and re.fullmatch(r"\d+", line):
+            return int(line)
+    return None
+
+
 # -------------------------------------------------------------------------------------------------- cards ---
 
 @dataclass
@@ -271,6 +287,7 @@ class Card:
     fan: str = ""                         # 'pmfw' (firmware curve, RDNA 3+), 'pwm' (software curve) or ''
     fan_curve: FanCurveInfo | None = None
     zero_rpm: bool | None = None
+    zero_rpm_stop: int | None = None      # °C: below it Zero RPM stops the fans, whatever the curve
     od: OdTable | None = None
     nvml: NvmlInfo | None = None          # Nvidia: the limits LACT read through NVML (None: not read yet)
     beside_nvidia: bool = False           # an AMD card next to an Nvidia card on the nvidia driver: not tuned
@@ -355,6 +372,7 @@ def read_card(gc: _drivers.GraphicsCard, device: Path | None) -> Card:
             and (card.hwmon / "pwm1_enable").exists() and (card.hwmon / "pwm1").exists():
         card.fan = "pwm"
     card.zero_rpm = parse_zero_rpm(_read(fan_ctrl / "fan_zero_rpm_enable"))
+    card.zero_rpm_stop = parse_zero_rpm_stop(_read(fan_ctrl / "fan_zero_rpm_stop_temperature"))
     card.od = parse_od(_read(device / "pp_od_clk_voltage"))
     return card
 
@@ -729,6 +747,7 @@ def attach_nvml(card: Card, info: NvmlInfo | None) -> None:
     clock offsets. Overdrive, voltage and zero RPM are AMD only."""
     card.nvml = info
     card.power, card.fan, card.fan_curve, card.zero_rpm, card.od = None, "", None, None, None
+    card.zero_rpm_stop = None
     if info is None or not info.available:
         return
     card.power = info.power

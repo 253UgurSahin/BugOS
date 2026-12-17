@@ -7,6 +7,7 @@ from pathlib import Path
 
 import bugos_config as bi
 import bugos_display_hdr as hdr
+import bugos_settings_dependencies as deps
 import bugos_settings_power as bsp
 import bugos_ui
 from bugos_ui import (Chip, Groep, Kaart, KeuzeKaart, Knop, Rij, Voortgang, label, leeg_groep, lijn_icoon, px,
@@ -471,10 +472,15 @@ class SchermPagina(Blad):
         self.helder.veranderd.connect(lambda w: op_achtergrond(self, lambda: bi.zet_helderheid(w), lambda _u: None))
         self.helder_rij = Rij("zon", t("Helderheid", "Brightness"), "", self.helder)
         g.voeg(self.helder_rij)
-        self.nacht = schuifje(False, lambda aan: op_achtergrond(self, lambda: bi.zet_nachtlicht(aan), lambda _u: None))
-        g.voeg(Rij("maan", t("Nachtlicht", "Night light"),
-                   t("'s Avonds warmer licht, prettiger voor je ogen", "Warmer light in the evening, easier on your eyes"),
-                   self.nacht))
+        self.nacht = schuifje(False, lambda aan: (op_achtergrond(self, lambda: bi.zet_nachtlicht(aan), lambda _u: None),
+                                                  self.deps.update(night_light=aan)))
+        self.nacht_rij = Rij("maan", t("Nachtlicht", "Night light"),
+                             t("'s Avonds warmer licht, prettiger voor je ogen",
+                               "Warmer light in the evening, easier on your eyes"), self.nacht)
+        g.voeg(self.nacht_rij)
+        # Game mode holds Night light off (bugos_settings_dependencies).
+        self.deps = deps.Notes(self)
+        self.deps.attach("display-night-light-game-mode", self.nacht_rij)
         # Je schermen: alleen met twee of meer (een laptop met een tv, twee monitoren).
         self.schermen_kop = sectie(t("Je schermen", "Your screens"), wrap=True)
         self.lay.addWidget(self.schermen_kop)
@@ -618,6 +624,7 @@ class SchermPagina(Blad):
         if helder is not None:
             self.helder.zet(helder)
         self.nacht.zet_stil(nacht)
+        self.deps.update(night_light=bool(nacht))
         self.toon_schermen()
         s = self.gekozen_scherm()
         self.toon_beeld(s, s.schaal if s is not None else schaal)
@@ -1072,6 +1079,9 @@ class EnergiePagina(Blad):
             self.profielen[profiel] = kaart
             self.profiel_rij.voeg(kaart)
         self.lay.addWidget(self.profiel_rij)
+        # Settings that game mode overrides (bugos_settings_dependencies): the power mode, screen off and sleep.
+        self.deps = deps.Notes(self)
+        self.deps.attach("power-mode-game-mode", layout=self.lay)
         self.geen_profiel = label(t("Energiestanden zijn niet beschikbaar op deze pc.",
                                     "Power modes aren't available on this PC."), "sub")
         self.geen_profiel.hide()
@@ -1090,6 +1100,10 @@ class EnergiePagina(Blad):
                              t("Zuinig; alles staat er weer zodra je een toets indrukt",
                                "Saves power; everything is back as soon as you press a key"), self.slaap)
         g.voeg(self.slaap_rij)
+        self.deps.attach("power-screen-off-game-mode", self.scherm_rij)
+        self.deps.attach("power-sleep-game-mode", self.slaap_rij)
+        self.scherm_uit.gekozen.connect(lambda s: self.deps.update(screen_off=s))
+        self.slaap.gekozen.connect(lambda s: self.deps.update(sleep=s))
         self.aanuit = Keuzes([(bi.KNOP_VRAGEN, t("Vragen", "Ask")), (bi.KNOP_SLAPEN, t("Slapen", "Sleep")),
                               (bi.KNOP_UIT, t("Uitzetten", "Shut down"))])
         self.aanuit.gekozen.connect(lambda w: op_achtergrond(self, lambda: bi.zet_aanuit_knop(w), lambda _u: None))
@@ -1159,6 +1173,7 @@ class EnergiePagina(Blad):
         self.geen_profiel.setVisible(profiel is None)
         if profiel in self.profielen:
             self.profielen[profiel].setChecked(True)
+        self.deps.update(power_mode=profiel, screen_off=scherm_uit, sleep=slaap)
 
     def zet_profiel(self, profiel: str) -> None:
         # Daarna opnieuw lezen: lukte het niet, dan staat de keuze weer op wat echt aan staat (U156).
@@ -1316,6 +1331,10 @@ class UiterlijkPagina(Schakelaars, Blad):
                              self.zwart)
         thema_kaart.lay.addWidget(self.zwart_rij)
         self.lay.addWidget(thema_kaart)
+        # Only in dark: in light the row is disabled and says so (bugos_settings_dependencies).
+        self.deps = deps.Notes(self)
+        self.deps.attach("appearance-true-black-dark", self.zwart_rij)
+        self.deps.refresh()
         # Background: the pictures, a dashed '+' tile for your own photo, and the same as a red text link.
         self.eigen = QPushButton(t("Eigen foto kiezen…", "Choose your own photo…"))
         self.eigen.setObjectName("tekstlink")
@@ -1384,6 +1403,8 @@ class UiterlijkPagina(Schakelaars, Blad):
         # (Nog niet gebouwd, dan doet ververs() het later.)
         if getattr(self, "thema", None):
             self.thema[bugos_ui.DONKER].setChecked(True)
+        if getattr(self, "deps", None) is not None:
+            self.deps.refresh()
 
     def zet_thema(self, donker: bool) -> None:
         def klaar(ok) -> None:
@@ -1391,6 +1412,7 @@ class UiterlijkPagina(Schakelaars, Blad):
                 # Instellingen zelf kleurt meteen mee (A-03, B-10), net als de andere BugOS-apps en (via
                 # bugos-theme) de KDE-programma's die open zijn. Dus geen 'opnieuw openen' meer nodig.
                 bugos_ui.zet_thema(donker)
+                self.deps.refresh()
                 self.melding.toon(t("Klaar.", "Done."), "goed")
             else:   # niet 'Klaar' zeggen als het niet lukte; de knoppen weer zoals het echt is (U336)
                 self.melding.toon(t("Dat lukte niet. Probeer het nog eens.", "That did not work. Try again."), "fout")

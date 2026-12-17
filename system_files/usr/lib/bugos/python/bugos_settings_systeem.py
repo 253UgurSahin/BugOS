@@ -18,6 +18,7 @@ import bugos_config as bi
 import bugos_display_hdr as hdr
 import bugos_game_settings as gs
 import bugos_hdr_games as hg
+import bugos_settings_dependencies as deps
 import bugos_update_details as ud
 import bugos_update_progress as up
 from bugos_ui import K, Chip, Groep, Kaart, Knop, Rij, bestaat, draai, label, lijn, sectie, start, t, vraag_ja
@@ -35,8 +36,10 @@ def status_van(script: str, *voor: str) -> bool:
     if bi.VOORBEELD:
         # (The start-up menu is hidden by default: its switch is off in pictures and tests.)
         # ('Let calls through during game mode' is on by default.)
+        # (Game mode: what the preview has, so the lines about settings it overrides can be shown.)
         return (script in ("bugos-updates", "bugos-panel", "bugos-schil") and voor != ("startup-menu",)) or \
-            (script, voor) == ("bugos-game-mode", ("calls",))
+            (script, voor) == ("bugos-game-mode", ("calls",)) or \
+            ((script, voor) == ("bugos-game-mode", ()) and bool(bi._VB.get("game_mode", False)))
     if not bestaat(script):
         return False
     # draai() vangt de uitvoer op (geen terminal): bugos-updates geeft dan het ene woord, geen zin voor mensen (A-15).
@@ -296,7 +299,11 @@ class Schakelaars:
         return schuif
 
     def zet_schakel(self, script: str, voor: tuple, aan: bool) -> None:
+        game_mode = (script, voor) == ("bugos-game-mode", ())
         if bi.VOORBEELD:
+            if game_mode:   # the preview remembers it, for the lines of the settings game mode overrides
+                bi._VB["game_mode"] = aan
+                deps.shared_changed()
             return
         schuif = self.schakels[(script, voor)]
         schuif.setEnabled(False)
@@ -304,8 +311,13 @@ class Schakelaars:
         # Los gestart (in een eigen draad die wacht), zodat sluiten van Instellingen bijvoorbeeld het klaarzetten
         # van de ontwikkelaarsmodus (5-10 minuten) niet afbreekt.
         sein = Sein(self)
-        sein.klaar.connect(lambda _c: op_achtergrond(
-            self, lambda: status_van(script, *voor), lambda stand: (schuif.zet_stil(stand is True), schuif.setEnabled(True))))
+
+        def gelezen(stand) -> None:
+            schuif.zet_stil(stand is True)
+            schuif.setEnabled(True)
+            if game_mode:   # Night light, Do not disturb, power mode ...: their lines follow at once
+                deps.shared_changed()
+        sein.klaar.connect(lambda _c: op_achtergrond(self, lambda: status_van(script, *voor), gelezen))
 
         def wacht_op_script() -> None:
             try:
@@ -410,6 +422,9 @@ class UpdatesPagina(Schakelaars, Blad):
         self.auto = schuifje(auto, lambda aan: None if bi.VOORBEELD else self.updates("auto" if aan else "hand"))
         self.auto.setEnabled(not self.auto_onbekend)
         self.auto.toggled.connect(lambda _a: self.zet_held())
+        # Updates wait while game mode is on: the row says so (bugos_settings_dependencies).
+        self.deps = deps.Notes(self)
+        self.auto.toggled.connect(lambda aan: self.deps.update(auto_updates=aan))
         self.terug = Knop(t("Teruggaan", "Go back"), "stil")
         self.terug.setObjectName("rodetekst")
         self.terug.setToolTip(t("Terug naar de vorige versie", "Back to the previous version"))
@@ -440,6 +455,8 @@ class UpdatesPagina(Schakelaars, Blad):
             tekst.setSpacing(1)
             tekst.addWidget(label(kop, "rij"))
             tekst.addWidget(onder)
+            if rechts is self.auto:
+                self.deps.attach("updates-game-mode", layout=tekst)
             rij.addLayout(tekst, 1)
             if rechts is not None:
                 rij.addWidget(rechts)
@@ -617,6 +634,7 @@ class UpdatesPagina(Schakelaars, Blad):
     def ververs(self) -> None:
         super().ververs()
         if self.auto is not None:
+            self.deps.update(auto_updates=self.auto.isChecked())
             self.lees_versies()
             if not bi.VOORBEELD:   # (pictures and tests: no question to a real update server)
                 self.kijk_lopend()
@@ -627,6 +645,7 @@ class UpdatesPagina(Schakelaars, Blad):
         def klaar(aan) -> None:
             if self.auto_onbekend and aan is not None and not getattr(self, "bezig_keuze", False):
                 self.auto.zet_stil(aan is True)
+                self.deps.update(auto_updates=aan is True)
             self.auto_onbekend = False
             if not getattr(self, "bezig_keuze", False):
                 self.auto.setEnabled(True)
@@ -1026,6 +1045,7 @@ class SpelenPagina(Schakelaars, Blad):
     STATE_CHIP = {ac.OK: "goed", ac.BAD: "fout", ac.WARN: "let_op", ac.UNKNOWN: "grijs"}
 
     def bouw(self) -> None:
+        self.deps = deps.Notes(self)   # settings that affect each other (bugos_settings_dependencies)
         g = self.kaart(t("Spelen en werken", "Play and work"))
         for script, ic, (nl, en), (unl, uen) in (
                 ("bugos-game-mode", "spel", ("Game-modus", "Game mode"),
@@ -1070,9 +1090,11 @@ class SpelenPagina(Schakelaars, Blad):
         self.overlay_choices = Keuzes([(v, labels[v]) for v in OVERLAY_LEVELS])
         self.overlay_choices.gekozen.connect(self.set_overlay_level)
         self.overlay_row = Rij("grafiek", t("Prestatie-overlay", "Performance overlay"),
-                               t("In games terwijl game-modus aan staat.", "In games while game mode is on."),
+                               t("FPS en meer, bovenop je games.", "FPS and more, on top of your games."),
                                self.overlay_choices)
         g.voeg(self.overlay_row)
+        # Shown while game mode is on: with game mode off, the row says so (bugos_settings_dependencies).
+        self.deps.attach("gaming-overlay-game-mode", self.overlay_row)
         corners = {"top-left": t("Linksboven", "Top left"), "top-right": t("Rechtsboven", "Top right"),
                    "bottom-left": t("Linksonder", "Bottom left"), "bottom-right": t("Rechtsonder", "Bottom right")}
         self.position_choices = Keuzes([(v, corners[v]) for v in OVERLAY_POSITIONS])
@@ -1101,6 +1123,7 @@ class SpelenPagina(Schakelaars, Blad):
             return
         level, position, custom = status
         self.overlay = status
+        self.deps.update(overlay=level)
         self.overlay_choices.knoppen["custom"].setVisible(custom or level == "custom")
         self.overlay_choices.zet(level)
         self.position_choices.zet(position)
@@ -1254,13 +1277,9 @@ class SpelenPagina(Schakelaars, Blad):
                                    "HDR for Windows games in Steam. Works with GE-Proton."),
                                  self.hdr_games_switch)
         self.hdr_games_card.voeg(self.hdr_games_row)
-        to_display = Knop(t("Scherm", "Display"), "gewoon")
-        to_display.clicked.connect(lambda _c=False: self.venster.ga_naar("scherm"))
-        self.hdr_off_row = Rij("info", t("Zet HDR ook aan voor je scherm", "Turn on HDR for your screen too"),
-                               t("Games krijgen alleen HDR als HDR aan staat bij Instellingen > Scherm.",
-                                 "Games only get HDR when HDR is on in Settings > Display."), to_display)
-        self.hdr_games_card.voeg(self.hdr_off_row)
-        for w in (self.hdr_games_title, self.hdr_games_card, self.hdr_off_row):
+        # Games only get HDR from a screen with HDR on: the row says so, with a link to Display > HDR.
+        self.hdr_off_line = self.deps.attach("gaming-hdr-games-display", self.hdr_games_row)
+        for w in (self.hdr_games_title, self.hdr_games_card):
             w.hide()
 
     def show_hdr_games(self, result) -> None:
@@ -1270,7 +1289,8 @@ class SpelenPagina(Schakelaars, Blad):
         self.hdr_games_card.setVisible(offered)
         self.hdr_games_switch.zet_stil(on)
         self.hdr_games_switch.setEnabled(True)
-        self.hdr_off_row.setVisible(offered and not any(s.hdr_on for s in (screens or {}).values()))
+        self.deps.update(hdr_games_offered=bool(offered),
+                         display_hdr=any(s.hdr_on for s in (screens or {}).values()))
 
     def set_hdr_games(self, on: bool) -> None:
         self.hdr_games_switch.setEnabled(False)

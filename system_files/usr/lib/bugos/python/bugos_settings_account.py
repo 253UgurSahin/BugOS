@@ -8,6 +8,7 @@ import time
 from datetime import datetime
 
 import bugos_config as bi
+import bugos_settings_dependencies as deps
 from bugos_ui import TAAL, K, Knop, Rij, label, leeg_groep, ronde_pixmap, t, vraag_ja, vraag_tekst
 from bugos_settings_onderdelen import (
     Blad, Doorloop, Keuzes, KiesDialoog, WachtwoordDialoog, dichtstbij, meer_knop, op_achtergrond, schuifje,
@@ -674,15 +675,24 @@ class InloggenPagina(Blad):
         self.ik = Rij("persoon", "…", "", rechts)
         g.voeg(self.ik)
         self.auto = schuifje(False, self.zet_auto)
-        g.voeg(Rij("aan", t("Inloggen zonder wachtwoord", "Log in without a password"),
-                   t("Handig thuis. Let op: iedereen die de computer aanzet, kan dan bij je bestanden.",
-                     "Handy at home. Note: anyone who turns on the computer can then reach your files."), self.auto))
+        self.auto_rij = Rij("aan", t("Inloggen zonder wachtwoord", "Log in without a password"),
+                            t("Handig thuis. Let op: iedereen die de computer aanzet, kan dan bij je bestanden.",
+                              "Handy at home. Note: anyone who turns on the computer can then reach your files."),
+                            self.auto)
+        g.voeg(self.auto_rij)
         g2 = self.kaart(t("Scherm op slot", "Screen lock"))
         self.slot = Keuzes([(5, t("5 min", "5 min")), (15, t("15 min", "15 min")), (30, t("30 min", "30 min")),
                             (0, t("Nooit", "Never"))])
         self.slot.gekozen.connect(lambda m: op_achtergrond(self, lambda: bi.zet_slot_na(m), lambda _u: None))
-        g2.voeg(Rij("slot", t("Vanzelf op slot als je even weg bent", "Lock by itself when you step away"),
-                    t("Daarna is je wachtwoord nodig", "Your password is needed after that"), self.slot))
+        self.slot_rij = Rij("slot", t("Vanzelf op slot als je even weg bent", "Lock by itself when you step away"),
+                            t("Daarna is je wachtwoord nodig", "Your password is needed after that"), self.slot)
+        g2.voeg(self.slot_rij)
+        # Settings that affect these (bugos_settings_dependencies): Start in Console mode signs in without a password;
+        # game mode keeps the screen from locking.
+        self.deps = deps.Notes(self)
+        self.deps.attach("signin-autologin-console", self.auto_rij)
+        self.deps.attach("signin-lock-game-mode", self.slot_rij)
+        self.slot.gekozen.connect(lambda m: self.deps.update(lock=m))
         self.slot_slaap = schuifje(True, lambda aan: op_achtergrond(self, lambda: bi.zet_slot_na_slapen(aan),
                                                                      lambda _u: None))
         g2.voeg(Rij("maan", t("Wachtwoord vragen na de slaapstand", "Ask for the password after sleep"), "",
@@ -734,6 +744,7 @@ class InloggenPagina(Blad):
         self.ik.zet_icoon(_foto_icoon(getattr(g, "foto", "")) or "persoon")
         self.auto.zet_stil(g.auto_inloggen)
         self.slot.zet(dichtstbij(bi.SLOT_KEUZES, slot))
+        self.deps.update(lock=slot)
         self.slot_slaap.zet_stil(bool(slaap))
         self.alleen_beheerder.setVisible(not g.beheerder)
         if len(uitkomst) > 3 and uitkomst[3] is not None:   # (een oude aanroeper geeft er drie: mensen dan laten)

@@ -15,6 +15,7 @@ import subprocess
 
 import bugos_captures as bc
 import bugos_config as bi
+import bugos_settings_dependencies as deps
 from bugos_settings_onderdelen import Blad, Keuzes, op_achtergrond, schuifje
 from bugos_ui import LIJN, Groep, Knop, Rij, lijn_icoon, sectie, start, t, zet_label_icoon
 from PySide6.QtWidgets import QHBoxLayout, QWidget
@@ -120,6 +121,9 @@ class CapturesPage(Blad):
         self.when.gekozen.connect(lambda v: self.change(when=v))
         self.when_row = Rij("spel", t("Wanneer", "When"), "", self.when)
         replay.voeg(self.when_row)
+        # 'In game mode' while game mode is off: the row says nothing is recorded now (bugos_settings_dependencies).
+        self.deps = deps.Notes(self)
+        self.deps.attach("captures-when-game-mode", self.when_row)
         self.length = Keuzes([(s, bc.short_length(s)) for s in bc.SECONDS])
         self.length.gekozen.connect(lambda v: self.change(seconds=v))
         self.length_row = Rij("klok", t("Neem de laatste op", "Record the last"), "", self.length)
@@ -246,6 +250,7 @@ class CapturesPage(Blad):
             button.setVisible(c == "auto" or c == s["codec"] or info is None or not info.ok or c in info.codecs)
         for row in (self.when_row, self.length_row):
             row.setVisible(on)
+        self.deps.update(replay=on, replay_when=s["when"])
         self.battery_row.setVisible(on and self.laptop)
         self.screen_row.setVisible(on and self.screens > 1)
         self.show_status()

@@ -1,0 +1,395 @@
+"""Settings that affect each other: one registry, and the line an affected row shows about it.
+
+CLAUDE.md, product standard: when one setting overrides, limits or switches off another, the affected row says so in
+one short line that names what takes precedence, with a link to it; a row that does nothing while the other is on is
+disabled with that reason. Every such pair is listed here, in DEPENDENCIES, and nowhere else.
+tools/test_settings_dependencies.py opens each one in Settings and checks that its line shows under its condition, that
+the row is disabled when the entry says so, and that the link opens the setting it names.
+
+How a page uses it:
+
+    self.deps = Notes(self)
+    self.deps.attach("gpu-fan-curve-zero-rpm", self.fan_row)          # a Rij: the line goes under its description
+    self.deps.attach("power-mode-game-mode", layout=self.lay, index=i)  # anything else: a line in that layout
+    self.deps.update(zero_rpm=True, fan_custom=True)                  # what the page knows; re-checked at once
+
+A condition reads facts: what the page itself knows (update(), the facts each entry lists in `needs`) and a few shared
+ones that any page can read cheaply (READERS: game mode, dark, true black, Start in Console mode). The shared ones are
+read again on every refresh, and a file watcher on ~/.config/bugos refreshes every open page when game mode or true
+black changes elsewhere (the quick menu, the Start menu). The link opens the other setting the way search does
+(Instellingen.ga_naar_instelling: the page, scrolled to the row, a short flash).
+
+What each pair does in the backend, so the line is honest (checked 2026-12):
+  * Zero RPM and the fan curve (RDNA 3/4): amdgpu's firmware applies fan_zero_rpm_enable on top of the OD fan curve
+    (gpu_od/fan_ctrl/fan_curve): below fan_zero_rpm_stop_temperature the fans stand still whatever the curve says.
+  * Power limit and the clock: the card boosts only as far as its power limit (power1_cap) lets it; a raised clock
+    offset or max clock under a lowered power limit is often not reached.
+  * Game mode (bugos-game-mode, docs/GAME_MODE.md): sets the power profile to performance, turns Do not disturb on,
+    holds a KWin Night Light inhibit, an org.freedesktop.ScreenSaver and PowerManagement inhibit and a logind
+    sleep:idle block (so no screen off, no sleep and no automatic lock), and makes the system updates wait.
+  * Captures 'When: In game mode': the replay buffer runs only while game mode is on (bugos_captures.should_replay).
+  * Performance overlay: visible while game mode is on; the shortcut shows it at any time.
+  * HDR in games (PROTON_ENABLE_WAYLAND): Proton only gets HDR from a screen that has HDR on (Display).
+  * True black: only in dark (bugos-theme BugOSBlack); the new desktop's taskbar is then solid #000000 whatever its
+    background choice (Paneel.qml glas).
+  * Start in Console mode signs in without a password (60-bugos-console.conf), and Sign-in options counts it as such.
+"""
+
+from __future__ import annotations
+
+import html
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from bugos_base import t
+
+
+@dataclass(frozen=True)
+class Dependency:
+    key: str                         # unique id
+    page: str                        # the affected setting: its page ...
+    anchor: str                      # ... and its anchor (settings-index.json; a row or a card heading)
+    source_page: str                 # the setting that takes precedence: its page ...
+    source_anchor: str               # ... and its anchor (the link opens it)
+    link: tuple[str, str]            # the name of that setting (Dutch, English), shown as the link
+    condition: str                   # when the line shows, in words (for people reading this file)
+    when: Callable[[dict], bool]     # the same, on the facts
+    text: Callable[[dict], str]      # the line, through t(); '{link}' is where the link goes, '{name}' a fact
+    needs: tuple[str, ...] = ()      # the facts the condition reads
+    disables: bool = False           # the affected row does nothing while the condition holds: disabled
+    also: tuple[str, ...] = ()       # other anchors on the same page that are disabled with it
+
+    def link_text(self) -> str:
+        return t(*self.link)
+
+
+GAME_MODE = ("spelen", "game-mode")
+GAME_MODE_NAME = ("Game-modus", "Game mode")
+
+
+def _game_mode_entry(key: str, page: str, anchor: str, condition: str, when, text, needs=()) -> Dependency:
+    return Dependency(key, page, anchor, *GAME_MODE, GAME_MODE_NAME, condition, when, text, ("game_mode", *needs))
+
+
+def _paused(_f) -> str:
+    return t("Gepauzeerd zolang {link} aan staat.", "Paused while {link} is on.")
+
+
+DEPENDENCIES: list[Dependency] = [
+    # ------------------------------------------------------------------------------------- graphics card ---
+    Dependency(
+        "gpu-fan-curve-zero-rpm", "graphics-card", "fan", "graphics-card", "zero-rpm", ("Nul toeren", "Zero RPM"),
+        "a custom fan curve while Zero RPM is on",
+        lambda f: f["fan_custom"] and f["zero_rpm"],
+        lambda f: t("{link} staat aan: onder {zero_rpm_stop} °C staan de ventilatoren stil, wat de curve ook zegt.",
+                    "{link} is on: the fans stop below {zero_rpm_stop} °C, whatever the curve.")
+        if f.get("zero_rpm_stop") else
+        t("{link} staat aan: als de kaart koel is, staan de ventilatoren stil, wat de curve ook zegt.",
+          "{link} is on: the fans stop while the card is cool, whatever the curve."),
+        ("fan_custom", "zero_rpm", "zero_rpm_stop")),
+    Dependency(
+        "gpu-clock-power-limit", "graphics-card", "gpu-clock-offset", "graphics-card", "power-limit",
+        ("Vermogenslimiet", "Power limit"),
+        "a raised GPU clock while the power limit is below the card's default",
+        lambda f: f["clock_raised"] and f["power_below_default"],
+        lambda f: t("{link} staat op {power_percent}: de kaart haalt deze klok misschien niet.",
+                    "{link} is at {power_percent}: the card may not reach this clock."),
+        ("clock_raised", "power_below_default", "power_percent")),
+    # ---------------------------------------------------------------------------------- game mode wins ---
+    _game_mode_entry(
+        "display-night-light-game-mode", "scherm", "night-light", "Night light on while game mode is on",
+        lambda f: f["game_mode"] and f["night_light"],
+        lambda f: t("Uit zolang {link} aan staat.", "Off while {link} is on."), ("night_light",)),
+    _game_mode_entry(
+        "notifications-dnd-game-mode", "meldingen", "do-not-disturb", "Do not disturb on while game mode is on",
+        lambda f: f["game_mode"] and f["dnd"],
+        lambda f: t("Aan zolang {link} aan staat.", "On while {link} is on."), ("dnd",)),
+    _game_mode_entry(
+        "power-mode-game-mode", "energie", "section-power-mode", "game mode is on and the PC is on Best performance",
+        lambda f: f["game_mode"] and f["power_mode"] == "performance",
+        lambda f: t("Beste prestaties zolang {link} aan staat.", "Best performance while {link} is on."),
+        ("power_mode",)),
+    _game_mode_entry(
+        "power-screen-off-game-mode", "energie", "screen-off-when-you-do-nothing",
+        "a screen-off time while game mode is on (it holds a screen saver inhibit)",
+        lambda f: f["game_mode"] and bool(f["screen_off"]), _paused, ("screen_off",)),
+    _game_mode_entry(
+        "power-sleep-game-mode", "energie", "sleep-when-you-do-nothing",
+        "a sleep time while game mode is on (it holds a logind sleep:idle block)",
+        lambda f: f["game_mode"] and bool(f["sleep"]), _paused, ("sleep",)),
+    _game_mode_entry(
+        "signin-lock-game-mode", "inloggen", "lock-by-itself-when-you-step-away",
+        "an automatic lock time while game mode is on (the screen saver inhibit stops it)",
+        lambda f: f["game_mode"] and bool(f["lock"]), _paused, ("lock",)),
+    _game_mode_entry(
+        "updates-game-mode", "updates", "updates-happen-by-themselves",
+        "automatic updates while game mode is on (they wait until it is off, at most 12 hours)",
+        lambda f: f["game_mode"] and f["auto_updates"],
+        lambda f: t("Wachten zolang {link} aan staat.", "Wait while {link} is on."), ("auto_updates",)),
+    _game_mode_entry(
+        "captures-when-game-mode", "captures", "when", "Record what happened 'In game mode' while game mode is off",
+        lambda f: f["replay"] and f["replay_when"] == "gamemode" and not f["game_mode"],
+        lambda f: t("Neemt nu niet op: {link} staat uit.", "Not recording now: {link} is off."),
+        ("replay", "replay_when")),
+    _game_mode_entry(
+        "gaming-overlay-game-mode", "spelen", "performance-overlay", "an overlay level while game mode is off",
+        lambda f: f["overlay"] not in (None, "off") and not f["game_mode"],
+        lambda f: t("Te zien terwijl {link} aan staat, of met de sneltoets.",
+                    "Shows while {link} is on, or with the shortcut."), ("overlay",)),
+    # ------------------------------------------------------------------------------------------------ HDR ---
+    Dependency(
+        "gaming-hdr-games-display", "spelen", "hdr-in-games", "scherm", "hdr", ("HDR", "HDR"),
+        "HDR in games is offered while no screen has HDR on in Display",
+        lambda f: f["hdr_games_offered"] and not f["display_hdr"],
+        lambda f: t("Werkt alleen als {link} aan staat bij Scherm.", "Only works while {link} is on in Display."),
+        ("hdr_games_offered", "display_hdr")),
+    # ----------------------------------------------------------------------------------- appearance, bar ---
+    Dependency(
+        "appearance-true-black-dark", "uiterlijk", "true-black-oled", "uiterlijk", "section-theme", ("Donker", "Dark"),
+        "the Light theme (true black is only for Dark)",
+        lambda f: not f["dark"],
+        lambda f: t("Werkt alleen met het thema {link}.", "Only works with the {link} theme."), ("dark",),
+        disables=True),
+    Dependency(
+        "taskbar-background-true-black", "taakbalk", "section-background-of-the-bar", "uiterlijk", "true-black-oled",
+        ("Echt zwart", "True black"),
+        "the new desktop's taskbar, in Dark with True black on (the bar is solid black)",
+        lambda f: f["shell_taskbar"] and f["dark"] and f["true_black"],
+        lambda f: t("{link} staat aan: de balk is helemaal zwart.", "{link} is on: the bar is solid black."),
+        ("shell_taskbar", "dark", "true_black"), disables=True),
+    Dependency(
+        "taskbar-all-apps-view", "taakbalk", "section-all-apps", "taakbalk", "section-below-pinned",
+        ("Onder Vastgezet", "Below Pinned"),
+        "Below Pinned is not All apps (list or grid is only about All apps)",
+        lambda f: f["below_pinned"] != "all",
+        lambda f: t("Werkt als {link} op Alle apps staat.", "Works when {link} is set to All apps."),
+        ("below_pinned",), disables=True),
+    # ---------------------------------------------------------------------------------------------- input ---
+    Dependency(
+        "keyboard-repeat", "toetsenbord", "wait-before-repeating-starts", "toetsenbord", "holding-a-key-repeats-it",
+        ("Toetsherhaling", "Key repeat"),
+        "key repeat is off (the delay and the speed do nothing)",
+        lambda f: not f["repeat"],
+        lambda f: t("Zet {link} aan om dit te gebruiken.", "Turn on {link} to use this."), ("repeat",),
+        disables=True, also=("repeat-speed",)),
+    # ------------------------------------------------------------------------------------------- sign-in ---
+    Dependency(
+        "signin-autologin-console", "inloggen", "log-in-without-a-password", "console-mode", "start-in-console-mode",
+        ("Starten in Consolemodus", "Start in Console mode"),
+        "Start in Console mode is on (it signs in without a password at every start)",
+        lambda f: f["console_autostart"],
+        lambda f: t("Aan door {link}.", "On because of {link}."), ("console_autostart",)),
+]
+BY_KEY = {d.key: d for d in DEPENDENCIES}
+
+
+def for_page(page: str) -> list[Dependency]:
+    return [d for d in DEPENDENCIES if d.page == page]
+
+
+# ------------------------------------------------------------------------------------------- shared facts ---
+
+def config_dir() -> Path:
+    """~/.config/bugos ($BUGOS_CONFIG of the scripts)."""
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos"
+
+
+def read_game_mode() -> bool:
+    """Game mode is on while bugos-game-mode's marker exists (the same test as 'bugos-game-mode status')."""
+    import bugos_config as bi
+    if bi.VOORBEELD:
+        return bool(bi._VB.get("game_mode", False))
+    return (config_dir() / "spelmodus-aan").exists()
+
+
+def read_dark() -> bool:
+    import bugos_ui
+    return bool(bugos_ui.DONKER)
+
+
+def read_true_black() -> bool:
+    import bugos_config as bi
+    try:
+        return bool(bi.zwart())
+    except OSError:
+        return False
+
+
+CONSOLE_AUTOSTART = Path(os.environ.get("BUGOS_CONSOLE_AUTOSTART", "/etc/sddm.conf.d/60-bugos-console.conf"))
+
+
+def read_console_autostart() -> bool:
+    """Start in Console mode is on for this account: bugos-console-root's SDDM file names it (User=)."""
+    import bugos_config as bi
+    if bi.VOORBEELD:
+        return bool(bi._VB.get("console_autostart", False))
+    import getpass
+    try:
+        lines = CONSOLE_AUTOSTART.read_text(encoding="utf-8").splitlines()
+        me = getpass.getuser()
+    except (OSError, KeyError):
+        return False
+    return any(line.split("=", 1)[1].strip() == me for line in lines
+               if line.strip().startswith("User=") and "=" in line)
+
+
+READERS: dict[str, Callable[[], object]] = {
+    "game_mode": read_game_mode,
+    "dark": read_dark,
+    "true_black": read_true_black,
+    "console_autostart": read_console_autostart,
+}
+
+
+# ----------------------------------------------------------------------------------------------- widgets ---
+# Qt from here on: the registry above is usable without it.
+
+from PySide6.QtCore import QFileSystemWatcher, QObject, Qt, QTimer, Signal  # noqa: E402
+from PySide6.QtWidgets import QLabel, QWidget  # noqa: E402
+
+_hub = None
+
+
+class _Hub(QObject):
+    """Tells every page that a shared fact may have changed (a file in ~/.config/bugos came or went)."""
+
+    changed = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.watcher = QFileSystemWatcher(self)
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.setInterval(150)
+        self.timer.timeout.connect(self.changed)
+        folder = config_dir()
+        if folder.is_dir():
+            self.watcher.addPath(str(folder))
+        self.watcher.directoryChanged.connect(lambda _p: self.timer.start())
+
+
+def hub() -> _Hub:
+    global _hub
+    if _hub is None:
+        _hub = _Hub()
+    return _hub
+
+
+def shared_changed() -> None:
+    """A shared fact changed from inside Settings (the preview has no files to watch): refresh every page now."""
+    hub().changed.emit()
+
+
+class DependencyLine(QLabel):
+    """The one line on an affected row: what takes precedence, with its name as a link to it."""
+
+    def __init__(self, dep: Dependency):
+        super().__init__()
+        self.dep = dep
+        self.setProperty("rol", "klein")
+        self.setObjectName("dependency")
+        self.setWordWrap(True)
+        self.setTextFormat(Qt.TextFormat.RichText)
+        self.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse
+                                     | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setOpenExternalLinks(False)
+        self.plain = ""
+        self.hide()
+
+    def show_text(self, facts: dict) -> None:
+        template = self.dep.text(facts)
+        values = {k: html.escape(str(v)) for k, v in facts.items() if v is not None}
+        link = f'<a href="{self.dep.key}">{html.escape(self.dep.link_text())}</a>'
+        self.setText(html.escape(template, quote=False).format(**{**values, "link": link}))
+        try:
+            self.plain = template.format(**{**{k: str(v) for k, v in facts.items() if v is not None},
+                                            "link": self.dep.link_text()})
+        except (KeyError, IndexError, ValueError):
+            self.plain = template
+        self.setAccessibleName(self.plain)
+        self.setToolTip("")
+
+
+class Notes(QObject):
+    """The dependency lines of one page: attach them to rows, feed them facts, and they show, hide and disable."""
+
+    def __init__(self, page: QWidget):
+        super().__init__(page)
+        self.page = page
+        self.facts: dict = {}
+        self.lines: dict[str, DependencyLine] = {}
+        self.blocks: dict[str, list[QWidget]] = {}
+        self.blocked: set[str] = set()
+        hub().changed.connect(self.refresh)
+
+    def attach(self, key: str, row: QWidget | None = None, layout=None, index: int = -1,
+               blocks: list[QWidget] | None = None) -> DependencyLine:
+        """Put the line of registry entry 'key' under a row's description (a Rij), or into 'layout' at 'index'.
+        'blocks': what is disabled while the condition holds (default: the row's icon, texts and control)."""
+        dep = BY_KEY[key]
+        line = DependencyLine(dep)
+        line.linkActivated.connect(lambda _href, d=dep: self.open_source(d))
+        if row is not None and layout is None:
+            text_block = row.layout().itemAt(1).layout()   # Rij: icon, [title, description], control
+            text_block.insertWidget(2, line)
+        else:
+            layout.insertWidget(index if index >= 0 else layout.count(), line)
+        if blocks is None and row is not None:
+            blocks = [w for w in (getattr(row, "icoon", None), getattr(row, "titel", None),
+                                  getattr(row, "uitleg", None), getattr(row, "rechts", None),
+                                  getattr(row, "pijl", None)) if w is not None]
+        self.lines[key] = line
+        self.blocks[key] = list(blocks or []) if dep.disables else []
+        return line
+
+    def block_also(self, key: str, *widgets: QWidget) -> None:
+        """More widgets that are disabled with entry 'key' (its 'also' rows)."""
+        self.blocks.setdefault(key, []).extend(widgets)
+
+    def update(self, **facts) -> None:
+        self.facts.update(facts)
+        self.refresh()
+
+    def current_facts(self) -> dict:
+        needed = {n for key in self.lines for n in BY_KEY[key].needs}
+        shared = {n: READERS[n]() for n in needed if n in READERS}
+        return {**shared, **self.facts}
+
+    def active(self, key: str, facts: dict | None = None) -> bool:
+        dep = BY_KEY[key]
+        facts = self.current_facts() if facts is None else facts
+        try:
+            return bool(dep.when(facts))
+        except (KeyError, TypeError):   # the page has not told yet: say nothing
+            return False
+
+    def refresh(self) -> None:
+        try:
+            facts = self.current_facts()
+        except RuntimeError:   # the page is gone
+            return
+        for key, line in self.lines.items():
+            on = self.active(key, facts)
+            if on:
+                line.show_text(facts)
+            line.setVisible(on)
+            if on and self.blocks.get(key):
+                for w in self.blocks[key]:
+                    w.setEnabled(False)
+                self.blocked.add(key)
+            elif not on and key in self.blocked:
+                for w in self.blocks[key]:
+                    w.setEnabled(True)
+                self.blocked.discard(key)
+
+    def open_source(self, dep: Dependency) -> None:
+        """The link: open the setting that takes precedence, as search does."""
+        window = getattr(self.page, "venster", None) or self.page.window()
+        go = getattr(window, "ga_naar_instelling", None)
+        if callable(go):
+            go(dep.source_page, dep.source_anchor)
+        elif callable(getattr(window, "ga_naar", None)):
+            window.ga_naar(dep.source_page)
