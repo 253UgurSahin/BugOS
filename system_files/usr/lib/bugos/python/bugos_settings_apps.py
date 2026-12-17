@@ -13,7 +13,7 @@ from pathlib import Path
 import bugos_apps
 import bugos_config as bi
 from bugos_ui import TAAL, Groep, Knop, Rij, label, leeg_groep, px, start, t, vraag_ja
-from bugos_settings_onderdelen import Blad, meer_knop, op_achtergrond
+from bugos_settings_onderdelen import Blad, Keuzes, beta_row, log_hidden, meer_knop, op_achtergrond
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout, QWidget
 
@@ -134,6 +134,8 @@ class AppOptionsDialog(QDialog):
             self.buttons[key] = knop
             g.voeg(Rij(icon, title, sub, knop))
         lay.addWidget(g)
+        if windows:
+            self.add_dpi_row(app)
         row = QHBoxLayout()
         row.addStretch(1)
         close = Knop(t("Sluiten", "Close"), "stil")
@@ -145,6 +147,38 @@ class AppOptionsDialog(QDialog):
     def kies(self, key: str) -> None:
         self.choice = key
         self.accept()
+
+    def add_dpi_row(self, app: dict) -> None:
+        """A Windows program: its High DPI scaling override (Windows: Properties > Compatibility), saved and applied
+        to the Windows folder at once (bugos_app_scaling). Hidden when BugOS cannot tell its .exe."""
+        import bugos_app_scaling as scaling
+        self.dpi_exe = app.get("exe") or ("sample.exe" if bi.VOORBEELD else scaling.exe_for(app.get("sleutel", "")))
+        self.dpi = None
+        if not self.dpi_exe:
+            log_hidden(f"Apps > {app['naam']} > High DPI scaling", "no .exe in its uninstall entry (DisplayIcon)")
+            return
+        self.dpi = Keuzes([("default", t("Standaard", "Default")), ("application", t("Programma", "Program")),
+                           ("system", t("Systeem", "System"))])
+        for knop in self.dpi.knoppen.values():
+            knop.setAccessibleDescription(t("Hoge DPI-schaling", "High DPI scaling"))
+        current = (bi._VB.get("dpi_apps", {}).get(self.dpi_exe, "default") if bi.VOORBEELD
+                   else scaling.app_choice(self.dpi_exe))
+        self.dpi.zet(current)
+        self.dpi.gekozen.connect(self.set_dpi)
+        g = Groep()
+        g.lay.setContentsMargins(4, 4, 4, 4)
+        g.voeg(beta_row(Rij("computer", t("Hoge DPI-schaling", "High DPI scaling"),
+                            t("Wie dit programma schaalt", "Who scales this program"), self.dpi),
+                        "scherm", "windows-programs"))   # Beta with the Wine text size on Display
+        self.layout().addWidget(g)
+
+    def set_dpi(self, choice: str) -> None:
+        import bugos_app_scaling as scaling
+        exe = self.dpi_exe
+        if bi.VOORBEELD:
+            bi._VB.setdefault("dpi_apps", {})[exe] = choice
+            return
+        op_achtergrond(self, lambda: scaling.set_app_choice(exe, choice), lambda _ok: None)
 
 
 class AppsPagina(Blad):

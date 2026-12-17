@@ -480,6 +480,9 @@ the card, the driver from `cat /sys/module/nvidia/version` and whether it is a d
 - [ ] The **boot screen** (ladybug with three dots) is sharp and appears at the screen's own resolution, with no blurry version first and no jump in size halfway; it does not wait before it shows
 - [ ] The **sign-in screen** and the **lock screen** are sharp, with sensible sizes (Plasma picks 125-150 % for a big 5K2K screen by itself; check what Settings > Display shows)
 - [ ] At 125 % and 150 % (Settings > Display): the icons on the taskbar, in the start menu and in the system tray are sharp, not slightly blurred; BugOS's own apps (Settings, Files, Store) have sharp text and icons
+- [ ] Settings > Display > **Advanced scaling** (Beta) at 150 %: with **Fix scaling for apps** on, an X11 app (`xterm`, an older game launcher) is sharp but may be small; off (after reopening the app) it is the right size but softer. `kreadconfig6 --file kwinrc --group Xwayland --key XwaylandClientsScale` shows true/false
+- [ ] Same page, **Windows programs**: Automatic at 150 % makes Notepad++ (Wine) text the same size as BugOS's own; 100 % makes it small again (the next time it starts). `journalctl -t bugos-app-scaling` shows the LogPixels it set
+- [ ] Settings > Apps > a Windows program > Advanced options > **High DPI scaling**: System versus Program on a program that looks blurry or tiny (needs Wine 10 or newer for System); write down which programs need which
 - [ ] Time from switching on to the sign-in screen, and from signing in to a usable desktop (a phone's stopwatch is fine); `systemd-analyze blame | head -20` and `systemd-analyze critical-chain graphical.target` in a terminal, for the report
 
 **Drives and Disks**

@@ -418,6 +418,8 @@ BETA_ROWS = frozenset({
     "spelen/while-you-play",         # game mode 2.0
     "spelen/hdr-in-games",
     "spelen/section-ready-for-anti-cheat",
+    "scherm/fix-scaling-for-apps",   # Advanced scaling (XwaylandClientsScale)
+    "scherm/windows-programs",       # Wine text size, and High DPI scaling per Windows program (Apps)
 })
 
 

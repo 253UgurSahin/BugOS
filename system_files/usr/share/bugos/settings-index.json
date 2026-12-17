@@ -614,6 +614,53 @@
   },
   {
    "page": "scherm",
+   "anchor": "advanced-scaling",
+   "kind": "row",
+   "title": {
+    "en": "Advanced scaling",
+    "nl": "Geavanceerd schalen"
+   },
+   "section": {
+    "en": "Picture",
+    "nl": "Beeld"
+   }
+  },
+  {
+   "page": "scherm",
+   "anchor": "fix-scaling-for-apps",
+   "kind": "row",
+   "title": {
+    "en": "Fix scaling for apps",
+    "nl": "Schaal van apps herstellen"
+   },
+   "description": {
+    "en": "Sharp in older apps; turn off if an app is too small",
+    "nl": "Scherp in oudere apps; zet uit als een app te klein is"
+   },
+   "section": {
+    "en": "Picture",
+    "nl": "Beeld"
+   }
+  },
+  {
+   "page": "scherm",
+   "anchor": "windows-programs",
+   "kind": "row",
+   "title": {
+    "en": "Windows programs",
+    "nl": "Windows-programma's"
+   },
+   "description": {
+    "en": "Text size",
+    "nl": "Tekstgrootte"
+   },
+   "section": {
+    "en": "Picture",
+    "nl": "Beeld"
+   }
+  },
+  {
+   "page": "scherm",
    "anchor": "this-screen-is-off",
    "kind": "row",
    "title": {
