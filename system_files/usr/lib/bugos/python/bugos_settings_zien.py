@@ -80,6 +80,10 @@ class ZienPagina(Blad):
                    self.schud))
         # Text cursor thickness (Windows has it): Plasma 6 has no system-wide setting for it, so no row.
         log_hidden("Text cursor thickness", "Plasma 6 has no system-wide text cursor width")
+        contrast = Rij("contrast", t("Contrastthema's", "Contrast themes"),
+                       t("Kleuren met veel contrast", "High-contrast colours"), klikbaar=True)
+        contrast.geklikt.connect(lambda: self.venster.ga_naar("contrast"))
+        g.voeg(contrast)
         g2 = self.kaart(t("Vergrootglas", "Magnifier"))
         knoppen = QWidget()
         # Doorloop: op een half scherm (640 px) gaat 'Gewoon' naar een tweede regel (B-02).

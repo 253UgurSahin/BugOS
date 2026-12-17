@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app start
-from bugos_ui import DISPLAY, K, icoon, lijn_icoon, t
+from bugos_ui import DISPLAY, K, icoon, lijn_icoon, name_clear_button, t
 from bugos_widgets import IcoonChip, Kaart, KeuzeKaart, label
 
 
@@ -197,8 +197,11 @@ class Zoekveld(QLineEdit):
     def __init__(self, hint: str):
         super().__init__()
         self.setPlaceholderText(hint)
+        self.setAccessibleName(hint)   # Orca reads the name, not the placeholder
         self.setClearButtonEnabled(True)
-        self.addAction(lijn_icoon("zoek", "tekst3", 18, gekozen=None), QLineEdit.ActionPosition.LeadingPosition)
+        zoek = self.addAction(lijn_icoon("zoek", "tekst3", 18, gekozen=None), QLineEdit.ActionPosition.LeadingPosition)
+        zoek.setText(t("Zoeken", "Search"))   # the magnifier: its button is named after this text
+        name_clear_button(self)
         self.setMinimumHeight(bugos_ui.px(VELD_HOOGTE))
 
 
@@ -216,6 +219,7 @@ class Zijbalk(QListWidget):
     def __init__(self):
         super().__init__()
         self.setObjectName("zijbalk")
+        self.setAccessibleName(t("Navigatie", "Navigation"))
         self._was_gekozen = -1
         self.open_groep = ""   # the section whose sub-pages show
         self._delen: dict[str, list[str]] = {}   # section key -> keys of its sub-pages, in order

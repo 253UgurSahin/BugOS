@@ -5,6 +5,9 @@
 #   bugos-theme status         print licht of donker
 #   bugos-theme zwart aan|uit  true black for dark (OLED screens): remembered, and applied right away when dark is on
 #   bugos-theme variant        print licht, donker or zwart (dark with true black)
+#   bugos-theme contrast aquatic|desert|dusk|night-sky|none|toggle
+#                              a contrast theme (Settings > Easier to see > Contrast themes; toggle: Left Alt+Left
+#                              Shift+Print Screen): it overrides light, dark and true black until 'none'.
 #   bugos-theme inloggen       (bij elk inloggen) de BugOS-laag voor GTK- en Flatpak-apps en de
 #                              Terminal bijwerken, en de eerste keer ook "eerste-keer"
 #   bugos-theme eerste-keer    (één keer) de BugOS-ontwerptaal aanzetten voor wie nog de oude
@@ -82,12 +85,37 @@ stijl_zet() {
             org.kde.KGlobalSettings.notifyChange int32:2 int32:0 >/dev/null 2>&1 || true
 }
 
+# ---- Contrast themes ----------------------------------------------------------------------------------------------
+# Like Windows 11: Aquatic, Desert, Dusk and Night sky. Each is a colour scheme BugOSContrast<Name> with a Kvantum style
+# of the same name (tools/design/make_contrast.py, from CONTRAST_THEMES in bugos_ui.py). The BugOS apps and the shell
+# follow the colour scheme themselves. While one is on, light, dark and true black are only remembered (in
+# CONTRAST_VORIG): 'contrast none' goes back to what was chosen last.
+CONTRAST="$BUGOS_CONFIG/contrast"
+CONTRAST_VORIG="$BUGOS_CONFIG/contrast-vorig"
+CONTRAST_LAATST="$BUGOS_CONFIG/contrast-laatst"   # the last theme chosen: what the shortcut turns on again
+
+contrast_schema() {
+    case "$1" in
+    aquatic) echo BugOSContrastAquatic ;;
+    desert) echo BugOSContrastDesert ;;
+    dusk) echo BugOSContrastDusk ;;
+    night-sky) echo BugOSContrastNightSky ;;
+    *) return 1 ;;
+    esac
+}
+
+contrast_aan() {
+    local naam
+    naam="$(cat "$CONTRAST" 2>/dev/null)" || return 1
+    contrast_schema "$naam" >/dev/null
+}
+
 huidig() {
     local schema achter r g b
     schema="$(kreadconfig6 --file kdeglobals --group General --key ColorScheme 2>/dev/null)"
     case "$schema" in
-    BugOSDark | BugOSBlack) echo donker; return ;;
-    BugOSLight | "") echo licht; return ;;
+    BugOSDark | BugOSBlack | BugOSContrastAquatic | BugOSContrastDusk | BugOSContrastNightSky) echo donker; return ;;
+    BugOSLight | BugOSContrastDesert | "") echo licht; return ;;
     esac
     # Een ander kleurenschema (bijv. Breeze Dark in de KDE-instellingen): donker als de vensters donker zijn (U325).
     achter="$(kreadconfig6 --file kdeglobals --group Colors:Window --key BackgroundNormal 2>/dev/null)"
@@ -177,7 +205,7 @@ gtk_laag() {
 # (Kvantum kijkt daar eerst) en geef apps leestoegang tot de stijlbestanden.
 flatpak_toegang() {
     local t
-    for t in BugOS BugOSDark BugOSBlack; do
+    for t in BugOS BugOSDark BugOSBlack BugOSContrastAquatic BugOSContrastDesert BugOSContrastDusk BugOSContrastNightSky; do
         [ -d "/usr/share/Kvantum/$t" ] || continue
         if ! diff -rq "/usr/share/Kvantum/$t" "$CONFIG/Kvantum/$t" >/dev/null 2>&1; then
             mkdir -p "$CONFIG/Kvantum" && rm -rf "$CONFIG/Kvantum/$t" &&
@@ -444,6 +472,11 @@ eerste_keer() {
 
 case "${1:-status}" in
 licht | donker)
+    # A contrast theme is on: it wins. Remember the choice for when it is turned off (Settings says so on the row).
+    if contrast_aan; then
+        mkdir -p "$BUGOS_CONFIG" && echo "$1" >"$CONTRAST_VORIG"
+        exit 0
+    fi
     # Eerst onthouden dat dit de nieuwste keuze is, pas dan op een vorige wachten (zie keuze_onthouden).
     keuze_onthouden "$1"
     # Intussen alweer omgezet: die nieuwere keuze zet het om (en zegt of dat lukte). Voor deze is er niets mis.
@@ -495,6 +528,7 @@ zwart)
     uit) mkdir -p "$BUGOS_CONFIG" && touch "$ZWART_STANDAARD" && rm -f "$ZWART" ;;
     *) echo "Usage: bugos-theme zwart aan|uit" >&2; exit 2 ;;
     esac
+    contrast_aan && exit 0   # remembered; a contrast theme is on and wins
     [ "$(huidig)" = donker ] || exit 0
     exec bash "$0" donker
     ;;
@@ -503,7 +537,7 @@ inloggen)
     # before the lock is taken below ('donker' takes it itself) and before the terminal and title bar follow.
     if [ ! -e "$ZWART_STANDAARD" ]; then
         mkdir -p "$BUGOS_CONFIG" && touch "$ZWART" "$ZWART_STANDAARD"
-        [ "$(huidig)" = donker ] && bash "$0" donker
+        ! contrast_aan && [ "$(huidig)" = donker ] && bash "$0" donker
     fi
     # Eerst wat traag kan zijn en kdeglobals niet raakt (bestanden kopiëren, flatpak), buiten het slot: een keuze in
     # Welkom die nu al komt, hoeft daar niet op te wachten.
@@ -529,8 +563,50 @@ eerste-keer)
     slot_pakken
     eerste_keer
     ;;
+contrast)
+    naam="${2:-}"
+    if [ "$naam" = toggle ]; then
+        if contrast_aan; then
+            naam=none
+        else
+            naam="$(cat "$CONTRAST_LAATST" 2>/dev/null)"
+            contrast_schema "$naam" >/dev/null || naam=aquatic   # Windows starts with Aquatic too
+        fi
+    fi
+    if [ "$naam" = none ]; then
+        contrast_aan || exit 0
+        rm -f "$CONTRAST"
+        vorig="$(cat "$CONTRAST_VORIG" 2>/dev/null)"
+        [ "$vorig" = donker ] || vorig=licht
+        logger -t bugos-theme "contrast: off, back to $vorig" 2>/dev/null || true
+        # Light or dark the normal way (with true black when chosen): every part follows again.
+        exec bash "$0" "$vorig"
+    fi
+    if ! schema="$(contrast_schema "$naam")"; then
+        echo "Usage: bugos-theme contrast aquatic|desert|dusk|night-sky|none|toggle" >&2
+        exit 2
+    fi
+    [ -f "/usr/share/color-schemes/$schema.colors" ] || exit 1
+    keuze_onthouden "contrast-$naam"
+    slot_pakken || exit 0
+    nog_de_nieuwste || exit 0
+    mkdir -p "$BUGOS_CONFIG"
+    # Light or dark from before: only when coming from them (not from another contrast theme).
+    contrast_aan || huidig >"$CONTRAST_VORIG"
+    echo "$naam" >"$CONTRAST" && echo "$naam" >"$CONTRAST_LAATST" || exit 1
+    soort=donker
+    [ "$naam" = desert ] && soort=licht
+    kv="$schema"
+    [ -d "/usr/share/Kvantum/$schema" ] || { kv=BugOSDark; [ "$soort" = licht ] && kv=BugOS; }
+    kvantum_zet "$kv" 9>&- &
+    plasma-apply-colorscheme "$schema" 9>&- >/dev/null 2>&1
+    wait
+    stijl_zet "$soort" melden 9>&-
+    logger -t bugos-theme "contrast: $naam ($schema)" 2>/dev/null || true
+    [ "$(kreadconfig6 --file kdeglobals --group General --key ColorScheme 2>/dev/null)" = "$schema" ] || exit 1
+    ;;
 *)
-    echo "Gebruik: bugos-theme licht|donker|status|variant|zwart aan|uit|inloggen|eerste-keer" >&2
+    echo "Gebruik: bugos-theme licht|donker|status|variant|zwart aan|uit|contrast <thema>|none|toggle|inloggen|eerste-keer" >&2
     exit 2
     ;;
 esac

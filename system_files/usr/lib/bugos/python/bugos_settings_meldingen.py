@@ -223,20 +223,13 @@ class ProgrammasPagina(Blad):
                        lambda uitkomst: self.kies_programma(mime, *(uitkomst or (mime, [], ""))))
 
     def kies_programma(self, mime: str, naam: str, apps: list, huidig: str) -> None:
-        items = list(apps) + [("__alle__", t("Een ander programma...", "Another program..."))]
-        d = KiesDialoog(self, t("Waarmee open je {naam}?", "What opens {naam}?").format(naam=naam), items,
-                        huidig if any(a == huidig for a, _n in apps) else None)
-        if d.exec() != QDialog.DialogCode.Accepted or not d.gekozen:
+        """The Open with chooser in 'Set default' mode (bugos_open_with): the apps for this type, More apps, and the
+        Store."""
+        import bugos_open_with
+        picked = bugos_open_with.choose_default(self, mime, naam, apps, huidig)
+        if not picked:
             return
-        app = d.gekozen
-        if app == "__alle__":
-            alle = bi.alle_apps(TAAL)
-            d = KiesDialoog(self, t("Waarmee open je {naam}?", "What opens {naam}?").format(naam=naam), alle,
-                            huidig, t("Zoek een programma", "Search for a program"))
-            if d.exec() != QDialog.DialogCode.Accepted or not d.gekozen:
-                return
-            app, apps = d.gekozen, alle
-        app_tekst = dict(apps).get(app, app)
+        app, app_tekst = picked
         op_achtergrond(self, lambda: bi.zet_standaard_voor_soort(mime, app), lambda ok: self.melding.toon(
             t("{naam} opent voortaan met {app}.", "{naam} now opens with {app}.").format(naam=naam, app=app_tekst)
             if ok else t("Dat lukte niet.", "That did not work."), "goed" if ok else "fout"))

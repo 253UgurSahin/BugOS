@@ -549,6 +549,9 @@ class SchermPagina(Blad):
         self.grootte_rij = Rij("computer", t("Alles groter of kleiner", "Make everything bigger or smaller"),
                                t("Tekst, knoppen en vensters", "Text, buttons and windows"), self.grootte)
         self.beeld_kaart.voeg(self.grootte_rij)
+        # Advanced scaling (Windows 11: Scale > Advanced scaling): apps that do not scale well by themselves.
+        from bugos_settings_app_scaling import AppScaling
+        self.app_scaling = AppScaling(self, self.beeld_kaart)
         aanzetten = Knop(t("Aanzetten", "Turn on"), "gewoon")
         aanzetten.clicked.connect(self.zet_aan)
         self.uit_rij = Rij("computer", t("Dit scherm staat uit", "This screen is off"),
@@ -690,6 +693,7 @@ class SchermPagina(Blad):
         if not s.aan:   # 'Alleen' het andere scherm: dit scherm staat uit
             for r in (self.hoofd_rij, self.plek_rij, self.resolutie_rij, self.hz_rij, self.draai_rij, self.grootte_rij):
                 r.hide()
+            self.app_scaling.set_visible(False)
             self.uit_rij.show()
             self.show_color(None)
             return
@@ -755,6 +759,8 @@ class SchermPagina(Blad):
 
     def toon_grootte(self, schaal: float) -> None:
         self.grootte.zet(min(bi.SCHALEN, key=lambda w: abs(w - schaal)))
+        self.app_scaling.set_visible(True)
+        self.app_scaling.scale_seen(schaal)
         # Op een klein scherm (1366×768) is 200% maar 683×384: dan past niets meer, ook de knop terug niet. Alleen
         # groottes aanbieden waarbij minstens 1024×700 overblijft (de huidige blijft altijd te kiezen) (U397).
         grens = self.grens()
@@ -863,6 +869,7 @@ class SchermPagina(Blad):
         def klaar(ok) -> None:
             if ok:
                 self._schaal = waarde
+                self.app_scaling.scale_seen(waarde)
                 self.melding.toon(t("Klaar. Sommige programma's worden pas groter als je ze opnieuw opent.",
                                     "Done. Some programs only change after you open them again."), "goed")
                 if per_scherm:
@@ -1345,7 +1352,10 @@ class UiterlijkPagina(Schakelaars, Blad):
         self.lay.addWidget(thema_kaart)
         # Only in dark: in light the row is disabled and says so (bugos_settings_dependencies).
         self.deps = deps.Notes(self)
+        self.deps.attach("appearance-theme-contrast", layout=thema_kaart.lay, index=1,
+                         blocks=list(self.thema.values()))
         self.deps.attach("appearance-true-black-dark", self.zwart_rij)
+        self.deps.attach("appearance-true-black-contrast", self.zwart_rij)
         self.deps.refresh()
         # Background: the pictures, a dashed '+' tile for your own photo, and the same as a red text link.
         self.eigen = QPushButton(t("Eigen foto kiezen…", "Choose your own photo…"))

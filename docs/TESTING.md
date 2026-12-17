@@ -589,6 +589,9 @@ owner's Corsair K95 RGB Platinum XT and Razer Basilisk V3 X HyperSpeed)
 - [ ] The **boot screen** (ladybug with three dots) is sharp and appears at the screen's own resolution, with no blurry version first and no jump in size halfway; it does not wait before it shows
 - [ ] The **sign-in screen** and the **lock screen** are sharp, with sensible sizes (Plasma picks 125-150 % for a big 5K2K screen by itself; check what Settings > Display shows)
 - [ ] At 125 % and 150 % (Settings > Display): the icons on the taskbar, in the start menu and in the system tray are sharp, not slightly blurred; BugOS's own apps (Settings, Files, Store) have sharp text and icons
+- [ ] Settings > Display > **Advanced scaling** (Beta) at 150 %: with **Fix scaling for apps** on, an X11 app (`xterm`, an older game launcher) is sharp but may be small; off (after reopening the app) it is the right size but softer. `kreadconfig6 --file kwinrc --group Xwayland --key XwaylandClientsScale` shows true/false
+- [ ] Same page, **Windows programs**: Automatic at 150 % makes Notepad++ (Wine) text the same size as BugOS's own; 100 % makes it small again (the next time it starts). `journalctl -t bugos-app-scaling` shows the LogPixels it set
+- [ ] Settings > Apps > a Windows program > Advanced options > **High DPI scaling**: System versus Program on a program that looks blurry or tiny (needs Wine 10 or newer for System); write down which programs need which
 - [ ] Time from switching on to the sign-in screen, and from signing in to a usable desktop (a phone's stopwatch is fine); `systemd-analyze blame | head -20` and `systemd-analyze critical-chain graphical.target` in a terminal, for the report
 
 **Drives and Disks**
@@ -612,6 +615,21 @@ owner's Corsair K95 RGB Platinum XT and Razer Basilisk V3 X HyperSpeed)
 - [ ] Advanced > **Services**: Stop and Start a harmless service of the computer (for example `cups`): the password window appears and the state changes; a BugOS or system service (sddm, pipewire, systemd-*) cannot be touched
 - [ ] Advanced > **Details**: right-click the column header to add Command line or Threads; it is remembered
 - [ ] Troubleshoot on a nearly full disk: the storage check says so, and **What takes up the most space** shows your biggest folders
+
+**Contrast themes and screen readers** (Settings > Easier to see)
+- [ ] **Contrast themes** (Beta): pick Aquatic, Desert, Dusk and Night sky in turn and press **Apply**: Settings, Files, the Store, a KDE app (Dolphin or KWrite), a GTK app (Firefox, LibreOffice) and the taskbar, Start, quick menu and notifications all change within a second or two, with outlined buttons and readable selected text
+- [ ] With a contrast theme on: Settings > Appearance shows the theme pictures and True black disabled with "A Contrast theme is on…"; picking None + Apply gives back exactly the light or dark (and true black) you had before
+- [ ] **Alt+Shift+PrtSc** (either Alt and Shift) turns the last contrast theme off and on again, from any app and from the desktop; it does not start the Snipping Tool
+- [ ] Sign out and in with a contrast theme on: it stays on, and the first-login true black default does not undo it
+- [ ] Windows programs (Wine) keep their light or dark colours under a contrast theme (known gap, not yet themed)
+- [ ] Orca (Settings > Easier to see > Screen reader): Tab through Settings, Files, the Store and Task Manager: every button, field, list and switch is read with a name, and the focus ring is visible; in the shell, the overview's window cards and close buttons and the compact notifications are read too
+
+**Open with** (Files, Settings > Apps > Default apps, Flatpak apps)
+- [ ] Install a second app for a type you already open (for example a second image viewer or PDF reader), then double-click such a file in Files: the **How do you want to open this file?** chooser appears once, with the new app marked "New"; **Just once** opens it without changing the default, the next open asks no more
+- [ ] Right-click a file > **Open with** > **Choose another app**: the list shows every app for the type, **More apps** shows the rest, **Always** makes it the default (`xdg-mime query default <type>` and Settings > Apps > Default apps agree)
+- [ ] **Look for an app in the Store** opens the Store searching for that file type
+- [ ] A Flatpak app (Firefox: open a downloaded file; Flatseal or another app's "Open with") shows the same BugOS chooser through the portal; with the BugOS portal stopped, KDE's chooser appears instead
+- [ ] Orca reads the chooser's title, every app in the list and the Always / Just once buttons
 
 ## Downloading BugOS Switch (for Windows)
 

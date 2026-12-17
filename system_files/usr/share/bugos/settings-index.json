@@ -103,6 +103,12 @@
     "nl": "Toegankelijkheid"
    }
   },
+  "contrast": {
+   "title": {
+    "en": "Contrast themes",
+    "nl": "Contrastthema's"
+   }
+  },
   "tijd": {
    "title": {
     "en": "Time and language",
@@ -779,6 +785,53 @@
    "title": {
     "en": "Make everything bigger or smaller",
     "nl": "Alles groter of kleiner"
+   },
+   "section": {
+    "en": "Picture",
+    "nl": "Beeld"
+   }
+  },
+  {
+   "page": "scherm",
+   "anchor": "advanced-scaling",
+   "kind": "row",
+   "title": {
+    "en": "Advanced scaling",
+    "nl": "Geavanceerd schalen"
+   },
+   "section": {
+    "en": "Picture",
+    "nl": "Beeld"
+   }
+  },
+  {
+   "page": "scherm",
+   "anchor": "fix-scaling-for-apps",
+   "kind": "row",
+   "title": {
+    "en": "Fix scaling for apps",
+    "nl": "Schaal van apps herstellen"
+   },
+   "description": {
+    "en": "Sharp in older apps; turn off if an app is too small",
+    "nl": "Scherp in oudere apps; zet uit als een app te klein is"
+   },
+   "section": {
+    "en": "Picture",
+    "nl": "Beeld"
+   }
+  },
+  {
+   "page": "scherm",
+   "anchor": "windows-programs",
+   "kind": "row",
+   "title": {
+    "en": "Windows programs",
+    "nl": "Windows-programma's"
+   },
+   "description": {
+    "en": "Text size",
+    "nl": "Tekstgrootte"
    },
    "section": {
     "en": "Picture",
@@ -1651,6 +1704,19 @@
   },
   {
    "page": "toetsenbord",
+   "anchor": "contrast-theme-on-or-off",
+   "kind": "row",
+   "title": {
+    "en": "Contrast theme on or off",
+    "nl": "Contrastthema aan of uit"
+   },
+   "section": {
+    "en": "Shortcuts (Win = the Windows key)",
+    "nl": "Sneltoetsen (Win = de Windows-toets)"
+   }
+  },
+  {
+   "page": "toetsenbord",
    "anchor": "other-window",
    "kind": "row",
    "title": {
@@ -1982,6 +2048,23 @@
   },
   {
    "page": "zien",
+   "anchor": "contrast-themes",
+   "kind": "row",
+   "title": {
+    "en": "Contrast themes",
+    "nl": "Contrastthema's"
+   },
+   "description": {
+    "en": "High-contrast colours",
+    "nl": "Kleuren met veel contrast"
+   },
+   "section": {
+    "en": "Vision",
+    "nl": "Zien"
+   }
+  },
+  {
+   "page": "zien",
    "anchor": "section-magnifier",
    "kind": "section",
    "title": {
@@ -2223,6 +2306,32 @@
     "nl": "Toetsenbord en voorlezen"
    },
    "keywords": "narrator verteller orca"
+  },
+  {
+   "page": "contrast",
+   "anchor": "section-contrast-theme",
+   "kind": "section",
+   "title": {
+    "en": "Contrast theme",
+    "nl": "Contrastthema"
+   }
+  },
+  {
+   "page": "contrast",
+   "anchor": "keyboard-shortcut",
+   "kind": "row",
+   "title": {
+    "en": "Keyboard shortcut",
+    "nl": "Sneltoets"
+   },
+   "description": {
+    "en": "Turns the last contrast theme on or off",
+    "nl": "Zet het laatste contrastthema aan of uit"
+   },
+   "section": {
+    "en": "Contrast theme",
+    "nl": "Contrastthema"
+   }
   },
   {
    "page": "tijd",

@@ -30,7 +30,7 @@ import bugos_ui  # noqa: E402
 from bugos_shell import als_dialoog  # noqa: E402
 from bugos_titlebar import DETAIL_LINE, TitleBar, TitleTabBar  # noqa: E402
 from bugos_ui import (CONFIG, K, Banner, KeuzeKaart, Knop, label, lijn_icoon, maak_app,  # noqa: E402
-                      ronde_knop, start, t, uitvoeren, vraag_ja, vraag_tekst)
+                      name_clear_button, ronde_knop, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from PySide6.QtCore import (QEvent, QFileSystemWatcher, QLocale, QMargins, QModelIndex, QPoint, QPointF, QRect,  # noqa: E402
                             QRectF, QSize, QSizeF, QStandardPaths, Qt, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence,  # noqa: E402
@@ -1755,6 +1755,7 @@ class Zoekbalk(QFrame):
         self.veld.setPlaceholderText(t("Zoeken in de PDF", "Find in PDF"))
         self.veld.setAccessibleName(t("Zoeken naar", "Find what"))
         self.veld.setClearButtonEnabled(True)
+        name_clear_button(self.veld)
         self.veld.textChanged.connect(lambda _t: self._klok.start())
         self.veld.returnPressed.connect(lambda: self.lezer.zoek(achteruit=bool(
             QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier)))

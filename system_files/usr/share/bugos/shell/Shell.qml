@@ -44,7 +44,14 @@ Houder {
     // colour is pure black. That colour is the one source of truth for the whole shell: o.zwart gives every surface
     // (taskbar, menus, notifications, previews, OSD) a #000000 background, and the desktop gets the black Dot.
     readonly property bool zwart: donker && systeemPalet.window.hslLightness < 0.02
-    readonly property SM.Design o: SM.Design { donker: root.donker; zwart: root.zwart }
+    // A contrast theme (Settings > Easier to see > Contrast themes, or Left Alt+Left Shift+Print Screen): bugos-theme
+    // writes its name to ~/.config/bugos/contrast, and every surface of the shell takes that theme's colours.
+    property string contrast: leesContrast()
+    function leesContrast() {
+        const naam = (instellingen.lees("contrast") || "").trim()
+        return ["aquatic", "desert", "dusk", "night-sky"].indexOf(naam) >= 0 ? naam : ""
+    }
+    readonly property SM.Design o: SM.Design { donker: root.donker; zwart: root.zwart; contrast: root.contrast }
     readonly property real schaal: Qt.application.font.pointSize > 0
         ? Math.min(1.5, Math.max(1, Qt.application.font.pointSize / 10)) : 1
     // The taskbar: small (48), normal (56, the design of December 2026) or large (64); the buttons on the left or in the
@@ -365,6 +372,8 @@ Houder {
                 root.readStartMenu()
             else if (naam === "start-recent-apps")
                 root.readRecentApps()
+            else if (naam === "contrast")
+                root.contrast = root.leesContrast()
             else if (naam === "remember-recent")
                 root.startData([], "gegevens")   // the Privacy switch changed: read onthoud_recent again
         }
@@ -786,6 +795,7 @@ Houder {
             id: startMenu
             anchors.fill: parent
             schaal: root.schaal
+            contrast: root.contrast
             maxHoogte: root.menuScherm && root.menuScherm.height > 0
                        ? Math.max(420, Math.min(720, root.menuScherm.height - root.paneelRuimte - 72)) : 680
             gegevens: root.gegevens
@@ -826,6 +836,7 @@ Houder {
             id: snelMenu
             anchors.fill: parent
             schaal: root.schaal
+            contrast: root.contrast
             status: root.snelStatus
             nederlands: root.nederlands
             radius: 12

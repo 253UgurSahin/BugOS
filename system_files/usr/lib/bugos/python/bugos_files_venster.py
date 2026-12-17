@@ -9,6 +9,7 @@ navigeren, bewerken, Deze computer en schijven.
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 from bugos_ui import (ActieBalk, K, Knop, Melding, Venster, Zijbalk, label, lijn_pixmap, px, start, t)
@@ -261,6 +262,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
 
         self.voorbeelden = Voorbeelden()
         self.lijst = QListView()
+        self.lijst.setAccessibleName(t("Bestanden en mappen", "Files and folders"))
         self.lijst.setObjectName("tegels")
         self.lijst.setViewMode(QListView.ViewMode.IconMode)
         self.lijst.setResizeMode(QListView.ResizeMode.Adjust)
@@ -713,6 +715,19 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         import time as _tijd
         return _tijd.monotonic() - getattr(self, "_laatste_muis", 0.0) < 0.5
 
+    def open_with_prompt(self, pad: Path) -> bool:
+        """True when the Open with chooser handled this file (opened it, or you cancelled)."""
+        try:
+            import bugos_open_with as ow
+            mime = ow.mime_for(str(pad))
+            if not ow.needs_prompt(mime):
+                return False
+            ow.choose(self, pad, mime)
+            return True
+        except Exception as e:  # noqa: BLE001  (the chooser must never stop a file from opening)
+            print(f"bugos-files: open-with chooser: {e}", file=sys.stderr)
+            return False
+
     def openen(self, index=None) -> None:
         paden = [Path(index.data(PAD_ROL))] if index is not None and index.data(PAD_ROL) else self.gekozen()
         if self.in_prullenbak:
@@ -728,5 +743,9 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
             if opener is not None:
                 if not start(opener, str(pad)):
                     self.melding.toon(t("Dit bestand openen lukte niet.", "Could not open this file."), "fout")
+                continue
+            # A new app for this kind of file since the last time (and no default you picked yourself): ask first,
+            # like Windows ('How do you want to open this file?', bugos_open_with). Never in the way of opening.
+            if len(paden) == 1 and self.open_with_prompt(pad):
                 continue
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(pad)))

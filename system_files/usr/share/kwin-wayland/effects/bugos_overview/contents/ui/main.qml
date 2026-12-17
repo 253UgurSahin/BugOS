@@ -218,9 +218,10 @@ KWin.SceneEffect {
             color: Kirigami.Theme.backgroundColor.hslLightness < 0.02 ? "#000000" : "#0B0C10"
             opacity: 0.55
         }
-        // A click next to the windows closes the overview.
+        // A click next to the windows closes the overview (Escape does the same).
         MouseArea {
             anchors.fill: parent
+            Accessible.ignored: true
             onClicked: view.close()
         }
 
@@ -242,6 +243,7 @@ KWin.SceneEffect {
             MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.IBeamCursor
+                Accessible.ignored: true   // the search field itself is what a screen reader reads
                 onClicked: search.forceActiveFocus()
             }
             Kirigami.Icon {
@@ -385,6 +387,8 @@ KWin.SceneEffect {
                         id: mouse
                         anchors.fill: thumbnail
                         hoverEnabled: true
+                        Accessible.role: Accessible.Button
+                        Accessible.name: card.window.caption
                         acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                         onEntered: view.selected = card.index
                         onClicked: event => {
@@ -455,6 +459,8 @@ KWin.SceneEffect {
                             id: closeMouse
                             anchors.fill: parent
                             hoverEnabled: true
+                            Accessible.role: Accessible.Button
+                            Accessible.name: effect.tr("Sluiten", "Close") + ": " + card.window.caption
                             onClicked: card.window.closeWindow()
                         }
                     }

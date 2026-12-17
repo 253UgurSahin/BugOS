@@ -45,6 +45,7 @@ from bugos_kde_modules import (  # noqa: E402
 import bugos_settings_search as search  # noqa: E402
 from bugos_settings_advanced import AdvancedPage  # noqa: E402
 from bugos_settings_captures import CapturesPage  # noqa: E402
+from bugos_settings_contrast import ContrastPage  # noqa: E402
 from bugos_settings_firewall import FirewallPage  # noqa: E402
 from bugos_settings_family import FamilyPage  # noqa: E402
 from bugos_settings_console import ConsoleModePage, switch_entry  # noqa: E402
@@ -424,7 +425,7 @@ class StartPagina(Blad):
 
 PAGINAS: list[type[Blad]] = [StartPagina, WifiPagina, BluetoothPagina, PhoneLinkPage, PrintersPagina, GeluidPagina, SchermPagina,
                              EnergiePagina, BatteryUsagePage, UiterlijkPagina, TaakbalkPagina, MeldingenPagina,
-                             MuisPagina, ToetsenbordPagina, ShortcutsPage, HeadsetPage, LightingPage, ZienPagina,
+                             MuisPagina, ToetsenbordPagina, ShortcutsPage, HeadsetPage, LightingPage, ZienPagina, ContrastPage,
                              TijdPagina, InloggenPagina, FamilyPage, PrivacyPagina, PrivacyDetailsPage,
                              AppPermissionsPage, FirewallPage, AppsPagina, ProgrammasPagina, WindowsAppsPage,
                              SpelenPagina, ConsoleModePage, CapturesPage, GraphicsCardPage, UpdatesPagina,
@@ -478,9 +479,9 @@ GROEPEN: list[Indeling] = [
              "Je naam en wachtwoord, gezin, klok en taal, privacy en beveiliging.",
              "Your name and password, family, clock and language, privacy and security.",
              [InloggenPagina, FamilyPage, TijdPagina, PrivacyPagina, PrivacyDetailsPage, AppPermissionsPage, FirewallPage]),
-    Indeling("zien", ZienPagina.icoon, "Toegankelijkheid", "Accessibility",
-             "Tekstgrootte, kleurfilters, ondertiteling, voorlezen.", "Text size, colour filters, captions, read aloud.",
-             [ZienPagina]),
+    Indeling("zien-groep", ZienPagina.icoon, "Toegankelijkheid", "Accessibility",
+             "Tekstgrootte, kleurfilters, contrastthema's, ondertiteling, voorlezen.",
+             "Text size, colour filters, contrast themes, captions, read aloud.", [ZienPagina, ContrastPage]),
     # Zoals Windows 11 (Apps > Geïnstalleerde apps): eerst je apps, met Verwijderen; dan de standaardprogramma's.
     Indeling("apps", SpelenPagina.icoon, "Apps en gamen", "Apps and gaming",
              "Je apps, standaard-apps, Windows-apps, gamen, opnamen en videokaart.",

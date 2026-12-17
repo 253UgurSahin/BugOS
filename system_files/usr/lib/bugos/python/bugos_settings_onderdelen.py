@@ -411,6 +411,7 @@ BETA_PAGES = frozenset({
     "battery-usage",     # Power > Battery usage (the estimate of bugos_battery_usage)
     "telefoon",          # Devices > Mobile devices (Phone Link, KDE Connect)
     "nearby",            # Updates and system > Nearby sharing (KDE Connect)
+    "contrast",          # Easier to see > Contrast themes
 })
 BETA_ROWS = frozenset({
     "inloggen/fingerprint",          # fprintd; lock screen, sudo and password prompts take the finger
@@ -438,6 +439,8 @@ BETA_ROWS = frozenset({
     "zien/mouse-keys",
     "zien/on-screen-keyboard",
     "telefoon/use-as-a-remote",      # KDE Connect's remote input needs the remote desktop portal on Wayland
+    "scherm/fix-scaling-for-apps",   # Advanced scaling (XwaylandClientsScale)
+    "scherm/windows-programs",       # Wine text size, and High DPI scaling per Windows program (Apps)
 })
 
 

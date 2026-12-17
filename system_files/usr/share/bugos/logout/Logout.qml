@@ -115,7 +115,8 @@ Item {
         color: root.zwart ? "#000000" : "#0E0F13"
         opacity: root.zwart ? 1 : 0.86
     }
-    MouseArea { anchors.fill: parent; onClicked: root.cancelRequested() }
+    // A click next to the tiles cancels (Escape does the same): the backdrop is not a control of its own.
+    MouseArea { anchors.fill: parent; onClicked: root.cancelRequested(); Accessible.ignored: true }
 
     ColumnLayout {
         anchors.centerIn: parent

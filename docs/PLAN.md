@@ -217,6 +217,10 @@ All heavy work runs next to the window (a runspace, or a hidden administrator ta
   against a fake kdeconnectd only: `tools/test_phone_link.py`): pair an Android phone, its notifications, files both
   ways, shared clipboard, Ring, Browse phone files, the firewall rule on a home and a public network, Share from Files
   to a second BugOS or KDE PC. See TESTING.md
+- [ ] **Advanced scaling (beta)** (wave 6): Settings > Display > Advanced scaling, "Fix scaling for apps" (KWin's XwaylandClientsScale with a KWin reconfigure) and the text size of Windows programs (Wine LogPixels, Automatic follows the scale); per Windows program a High DPI scaling override (Image File Execution Options dpiAwareness) in Apps > Advanced options (`bugos_app_scaling.py`, applied at once and by bugos-exe; `tools/test_app_scaling.py`). No Qt5/GTK scale variables: both follow the Wayland scale themselves, and QT_SCALE_FACTOR/GDK_SCALE would scale twice. Check at 125-150 % on the owner's 5120x2160 screen, see TESTING.md
+- [ ] **Contrast themes (beta)** (wave 6): Aquatic, Desert, Dusk and Night sky, every pair WCAG AAA (7:1), as KDE colour schemes (`BugOSContrast*`), Kvantum styles, the BugOS apps' palette and the shell's Design.qml (`tools/design/make_contrast.py`, `tools/test_contrast_themes.py`); Settings > Easier to see > Contrast themes with previews and Apply, shortcut Alt+Shift+PrtSc (`bugos-contrast.desktop`). Check on a real PC, see TESTING.md
+- [ ] **Open with chooser** (wave 6): a Windows 11-style "How do you want to open this file?" chooser (`bugos_open_with.py`): Keep using this app / Other options, More apps, Look for an app in the Store, Always / Just once; in Files once on the first open after a second app for the type is installed and from Open with > Choose another app, in Settings > Default apps, and as the AppChooser portal for Flatpak apps (`bugos_kiezer_portal.py`, kde-portals.conf falls back to KDE). Defaults go to `~/.config/mimeapps.list`. `tools/test_open_with.py`, `tools/test_kiezer.py`. Check on a real PC, see TESTING.md
+- [x] **Accessible names** (wave 6): every control in the BugOS apps and Settings has an accessible name and role, and every clickable MouseArea in the shell QML is named or ignored (`tools/test_accessible_names.py`, in CI). Orca walk-through on a real PC still to do, see TESTING.md
 - [ ] **Sharp and quick on a 5120x2160 screen** (same day): boot screen at the screen's own resolution (no blurry logo that jumps), sign-in screen, lock screen and the taskbar's icons sharp at 125 % and 150 %. See TESTING.md
 - [ ] **Fingerprint sign-in (beta) with a real reader** (built and tested against a fake fprintd only: `tools/test_fingerprint.py`): Settings > Account > Login and password > Fingerprint > Set up enrolls a finger with live progress; the lock screen unlocks with the finger while the password still works; sudo and the password window accept the finger; `authselect current` on the image lists with-fingerprint; the sign-in screen after a restart still asks for the password (by design: it unlocks the keyring)
 - [ ] **App permissions (beta) with real portals** (tested with a fake flatpak only: `tools/test_app_permissions.py`): turn Camera off for a Flatpak browser and a website cannot open the camera; Files outside the app off takes effect after the app restarts; Apps > app > Permissions shows the same switches
@@ -246,11 +250,12 @@ Settings shows a small "Beta" pill next to what is not yet proven on real hardwa
 `page/anchor`); when the owner confirms a feature works, delete its line there.
 - Pages: Console mode, Captures, Graphics card (FSR 4 / DLSS upgrade, performance tuning), Firewall, App permissions,
   Family, Troubleshoot, Windows apps (Windows in a virtual machine), Headset, Lighting, Battery usage,
-  Mobile devices (Phone Link), Nearby sharing.
+  Mobile devices (Phone Link), Nearby sharing, Contrast themes.
 - Rows: Login and password > Fingerprint; Power > Battery health, Charge limit and Battery usage; Mouse > DPI, Polling rate, Profile, Buttons and DPI stages (gaming
   mouse); Gaming and coding > Performance overlay, Let calls through and While you play (game mode 2.0), HDR in games,
   and the Ready for anti-cheat? card; Accessibility > Animation effects, Pointer colour, Colour filter, Invert colours,
-  Mono audio, Flash the screen for alerts, Live captions, Bounce keys, Mouse keys and On-screen keyboard; Mobile devices > Use as a remote.
+  Mono audio, Flash the screen for alerts, Live captions, Bounce keys, Mouse keys and On-screen keyboard; Mobile devices > Use as a remote; Display > Fix scaling for apps and
+  Windows programs (also High DPI scaling in a Windows program's Advanced options).
 
 A setting the hardware or driver does not support is not shown at all; why goes to the journal once
 (`journalctl -t bugos-settings`, "<setting> hidden: <reason>").

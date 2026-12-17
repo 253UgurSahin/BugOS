@@ -46,7 +46,7 @@ from PySide6.QtWidgets import (
 )
 
 import bugos_ui  # SCHAAL and the theme via the module: maak_app sets them when the app starts
-from bugos_ui import K, TITLE_BAR, WINDOW_GLYPHS, px, ring_zichtbaar, t
+from bugos_ui import K, TITLE_BAR, WINDOW_GLYPHS, name_clear_button, px, ring_zichtbaar, t
 
 # The list of apps that draw their own bar (one desktop id per line). The BugOS KWin decoration reads the same file
 # and leaves out its own bar for these apps; see own_title_bar_active().
@@ -966,6 +966,7 @@ class TitleSearch(QLineEdit):
         self.bar: TitleBar | None = None   # set by TitleBar.set_search
         self.setAccessibleName(hint)
         self.setClearButtonEnabled(True)
+        name_clear_button(self)
         self.setFixedHeight(px(28 if pill else TITLE_BAR["tab_height"]))
         self.setMinimumWidth(0)
         self.setMaximumWidth(px(width))
@@ -1167,6 +1168,7 @@ class TitleTabBar(QTabBar):
                  spacing: int | None = None, close: str = "none", close_alone: bool = True):
         super().__init__(parent)
         self.setObjectName("titlebar_tabs")
+        self.setAccessibleName(t("Tabbladen", "Tabs"))
         self.tab_h = px(height or TITLE_BAR["tab_height"])
         self.radius = px(TITLE_BAR["tab_radius"] if radius is None else radius)
         self.gap = px(TITLE_BAR["gap"] if spacing is None else spacing)

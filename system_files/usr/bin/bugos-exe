@@ -782,6 +782,10 @@ if [ -f "$KLEUREN" ]; then
     fi
 fi
 
+# Text size of Windows programs and per-program High DPI overrides (Settings > Display > Advanced scaling): only
+# when they changed (a stamp in the Windows folder), so a folder made later or a new display scale catches up.
+python3 -I "$PYLIB/bugos_app_scaling.py" apply-wine >/dev/null 2>&1 || true
+
 # Een Windows-script (.bat, .cmd) kan net zo veel als een programma, ook bij je eigen bestanden: eerst vragen.
 case "${NAAM,,}" in
 *.bat | *.cmd)

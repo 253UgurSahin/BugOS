@@ -30,7 +30,7 @@ import bugos_ui  # noqa: E402
 import bugos_music_lists as ml  # noqa: E402
 import bugos_mpris  # noqa: E402
 from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, Segment, TitleBar, label, lijn_icoon, maak_app,  # noqa: E402
-                      ronde_knop, sectie, start, t, uitvoeren, vraag_ja, vraag_tekst)
+                      name_clear_button, ronde_knop, sectie, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from PySide6.QtCore import (QAbstractTableModel, QEvent, QLocale, QModelIndex, QPoint, QRect, QSize,  # noqa: E402
                             QStandardPaths, Qt, QThread, QTimer, QUrl, Signal)
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPixmap  # noqa: E402
@@ -521,6 +521,7 @@ class Muziek(QWidget):
         lay.addLayout(kop)
         self.zij_lijsten = QListWidget()
         self.zij_lijsten.setObjectName("zijlijsten")
+        self.zij_lijsten.setAccessibleName(t("Afspeellijsten", "Playlists"))
         self.zij_lijsten.setIconSize(QSize(18, 18))
         self.zij_lijsten.setFrameShape(QFrame.Shape.NoFrame)
         self.zij_lijsten.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -1356,6 +1357,7 @@ class Muziek(QWidget):
         self.k_herhaal.setToolTip({"uit": t("Herhalen: uit (Ctrl+T)", "Repeat: off (Ctrl+T)"),
                                    "alles": t("Herhalen: alles (Ctrl+T)", "Repeat: all (Ctrl+T)"),
                                    "een": t("Herhalen: dit nummer (Ctrl+T)", "Repeat: this song (Ctrl+T)")}[h])
+        self.k_herhaal.setAccessibleName(self.k_herhaal.toolTip())
         heeft = len(self.wachtrij) > 0 and self.radio is None
         self.k_vorige.setEnabled(heeft)
         self.k_volgende.setEnabled(heeft)
@@ -1738,6 +1740,7 @@ class Muziek(QWidget):
         self.radio_search = QLineEdit()
         self.radio_search.setPlaceholderText(t("Zoek een zender", "Find a station"))
         self.radio_search.setClearButtonEnabled(True)
+        name_clear_button(self.radio_search)
         self.radio_search.setFixedWidth(bugos_ui.px(240))
         self.radio_search.addAction(lijn_icoon("zoek", "tekst3", 16, gekozen=None),
                                     QLineEdit.ActionPosition.LeadingPosition)

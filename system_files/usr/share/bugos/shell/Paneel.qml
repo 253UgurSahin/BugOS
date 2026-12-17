@@ -308,6 +308,7 @@ LaagVenster {
             MouseArea {
                 objectName: "leegVlak"
                 anchors.fill: parent
+                Accessible.ignored: true   // an empty part of the bar, not a control
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onClicked: mouse => {
                     if (mouse.button === Qt.RightButton)

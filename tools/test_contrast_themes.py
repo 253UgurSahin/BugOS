@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""Contrast themes (Settings > Easier to see > Contrast themes): WCAG AAA and every part that follows them.
+
+  A. Every text and control colour pair of the four themes (Aquatic, Desert, Dusk, Night sky) meets WCAG AAA: 7:1,
+     for normal text, links, disabled text, selected text, the main button, and the status colours.
+  B. The generated files are up to date (tools/design/make_contrast.py --check) and the KDE colour schemes carry the
+     same colours (window, view, button, selection, link, tooltip), also checked at 7:1.
+  C. The BugOS apps: BUGOS_THEMA=contrast:<name> and zet_thema(contrast=...) switch the palette and style sheet; true
+     black is off under a contrast theme; off again gives the light or dark theme back.
+  D. The shell: Design.qml of the Start menu and the quick menu has the four palettes, and Shell.qml reads
+     ~/.config/bugos/contrast.
+  E. Settings: the page lists None and the four themes with a preview each, Apply calls bugos-theme, the page is Beta,
+     Easier to see links to it, and the shortcut file exists.
+
+Run: QT_QPA_PLATFORM=offscreen python3 tools/test_contrast_themes.py
+"""
+
+from __future__ import annotations
+
+import atexit
+import configparser
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SYSTEM = ROOT / "system_files"
+sys.path.insert(0, str(SYSTEM / "usr/lib/bugos/python"))
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# A clean home, so the theme the computer running the test uses does not leak in.
+_HOME = tempfile.mkdtemp(prefix="bugos-contrast-")
+atexit.register(shutil.rmtree, _HOME, True)
+os.environ["XDG_CONFIG_HOME"] = _HOME
+os.environ.pop("BUGOS_THEMA", None)
+
+failures = 0
+
+
+def check(ok: bool, text: str) -> None:
+    global failures
+    print(("OK    " if ok else "FAIL  ") + text)
+    if not ok:
+        failures += 1
+
+
+def luminance(colour: str) -> float:
+    h = colour.lstrip("#")
+    c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    c = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def ratio(a: str, b: str) -> float:
+    x, y = sorted((luminance(a), luminance(b)), reverse=True)
+    return (x + 0.05) / (y + 0.05)
+
+
+import bugos_ui  # noqa: E402
+
+# --- A. WCAG AAA ------------------------------------------------------------------------------------------------
+SURFACES = ("achter", "zijbalk", "vlak", "vlak_hover", "knop", "knop_hover", "knop_druk", "accent_zacht")
+PAIRS = [(f, b) for f in ("tekst", "tekst2", "tekst3") for b in SURFACES]
+PAIRS += [("accent", b) for b in ("achter", "vlak", "vlak_hover", "knop", "knop_hover")]
+PAIRS += [("accent_gekozen", b) for b in ("accent_zacht", "vlak", "achter", "vlak_hover")]
+PAIRS += [("accent_tekst", b) for b in ("knop_hoofd", "knop_hoofd_hover", "knop_hoofd_druk")]
+for status in ("goed", "let_op", "fout"):
+    PAIRS += [(status, f"{status}_zacht"), (status, "vlak"), (status, "achter")]
+
+check(set(bugos_ui.CONTRAST_THEMES) == {"aquatic", "desert", "dusk", "night-sky"}
+      and set(bugos_ui.CONTRAST_THEMES) == set(bugos_ui.CONTRAST_SELECTION) == set(bugos_ui.CONTRAST_NAMES)
+      == set(bugos_ui.CONTRAST_SCHEMES), "four contrast themes, each with a selection colour, a name and a scheme")
+light_keys = set(bugos_ui.KLEUREN["licht"])
+for name, k in bugos_ui.CONTRAST_THEMES.items():
+    check(set(k) >= light_keys, f"{name}: has every colour key the light theme has ({sorted(light_keys - set(k))})")
+    low = [(f, b, round(ratio(k[f], k[b]), 2)) for f, b in PAIRS if ratio(k[f], k[b]) < 7]
+    check(not low, f"{name}: every text and control pair is at least 7:1 (WCAG AAA) ({low})")
+    sel_bg, sel_fg = bugos_ui.CONTRAST_SELECTION[name]
+    check(ratio(sel_bg, sel_fg) >= 7, f"{name}: selected text on the selection is at least 7:1 "
+                                      f"({ratio(sel_bg, sel_fg):.2f})")
+    check(ratio(k["rand_sterk"], k["achter"]) >= 3, f"{name}: control outlines stand off the page (3:1, WCAG 1.4.11)")
+    check(bugos_ui.contrast_is_dark(name) == (luminance(k["achter"]) < 0.2), f"{name}: dark or light by its background")
+
+# --- B. Generated files -------------------------------------------------------------------------------------------
+r = subprocess.run([sys.executable, str(ROOT / "tools/design/make_contrast.py"), "--check"], capture_output=True,
+                   text=True)
+check(r.returncode == 0, f"make_contrast.py --check: the colour schemes and Kvantum styles are up to date "
+                         f"({(r.stdout + r.stderr).strip()[-200:]})")
+r = subprocess.run([sys.executable, str(ROOT / "tools/design/make_qml.py"), "--check"], capture_output=True, text=True)
+check(r.returncode == 0, "make_qml.py --check: Design.qml is up to date")
+
+
+def rgb(value: str) -> str:
+    return "#{:02X}{:02X}{:02X}".format(*(int(x) for x in value.split(",")[:3]))
+
+
+for name, scheme in bugos_ui.CONTRAST_SCHEMES.items():
+    path = SYSTEM / f"usr/share/color-schemes/{scheme}.colors"
+    cp = configparser.ConfigParser(interpolation=None)
+    cp.optionxform = str
+    ok = path.is_file()
+    if ok:
+        cp.read(path, encoding="utf-8")
+    check(ok and cp.get("General", "ColorScheme", fallback="") == scheme,
+          f"{name}: {path.name} exists and names itself {scheme}")
+    if not ok:
+        continue
+    k = bugos_ui.CONTRAST_THEMES[name]
+    sel_bg, sel_fg = bugos_ui.CONTRAST_SELECTION[name]
+    low = []
+    for group in ("Colors:Window", "Colors:View", "Colors:Button", "Colors:Tooltip", "Colors:Header"):
+        bg = rgb(cp.get(group, "BackgroundNormal"))
+        for key in ("ForegroundNormal", "ForegroundLink", "ForegroundInactive", "ForegroundNegative",
+                    "ForegroundNeutral", "ForegroundPositive"):
+            if ratio(rgb(cp.get(group, key)), bg) < 7:
+                low.append(f"{group}/{key}")
+    sel = cp["Colors:Selection"]
+    if ratio(rgb(sel["ForegroundNormal"]), rgb(sel["BackgroundNormal"])) < 7:
+        low.append("Colors:Selection")
+    check(not low, f"{name}: every foreground of the KDE colour scheme is 7:1 on its background ({low})")
+    check(rgb(cp.get("Colors:Window", "BackgroundNormal")) == k["achter"].upper()
+          and rgb(sel["BackgroundNormal"]) == sel_bg.upper(),
+          f"{name}: the KDE colour scheme has the same window and selection colours as the BugOS apps")
+    kv = SYSTEM / f"usr/share/Kvantum/{scheme}"
+    check((kv / f"{scheme}.kvconfig").is_file() and (kv / f"{scheme}.svg").is_file(),
+          f"{name}: a Kvantum style {scheme} (KDE and Qt apps follow)")
+
+# --- C. The BugOS apps --------------------------------------------------------------------------------------------
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+os.environ["BUGOS_THEMA"] = "contrast:night-sky"
+app = bugos_ui.maak_app("bugos-settings", "bugos-settings", ["test-contrast"])
+check(bugos_ui.CONTRAST == "night-sky" and bugos_ui.DONKER and not bugos_ui.ZWART_AAN
+      and bugos_ui.K["achter"] == bugos_ui.CONTRAST_THEMES["night-sky"]["achter"],
+      "BUGOS_THEMA=contrast:night-sky: the app opens in Night sky (dark, no true black)")
+check(app.palette().color(app.palette().ColorRole.Highlight).name().upper()
+      == bugos_ui.CONTRAST_SELECTION["night-sky"][0].upper(),
+      "Night sky: the Qt palette's selection is the theme's selection colour")
+bugos_ui.zet_thema(True, app, zwart=True, contrast="desert")
+check(bugos_ui.CONTRAST == "desert" and not bugos_ui.DONKER and not bugos_ui.ZWART_AAN
+      and bugos_ui.K["tekst"] == bugos_ui.CONTRAST_THEMES["desert"]["tekst"],
+      "zet_thema(contrast='desert'): light, whatever dark/true black asked")
+sheet = app.styleSheet()
+check(bugos_ui.CONTRAST_THEMES["desert"]["rand_sterk"] in sheet, "Desert: the style sheet outlines controls")
+bugos_ui.zet_thema(True, app, zwart=True, contrast="")
+check(bugos_ui.CONTRAST == "" and bugos_ui.DONKER and bugos_ui.ZWART_AAN
+      and bugos_ui.K == bugos_ui.thema_kleuren(True, True), "contrast off: dark with true black again")
+os.environ.pop("BUGOS_THEMA", None)
+
+# --- D. The shell -------------------------------------------------------------------------------------------------
+for plasmoid in ("org.bugos.startmenu", "org.bugos.quickmenu"):
+    d = (SYSTEM / f"usr/share/plasma/plasmoids/{plasmoid}/contents/ui/Design.qml").read_text(encoding="utf-8")
+    check('property string contrast: ""' in d and all(f'"{n}"' in d for n in bugos_ui.CONTRAST_THEMES)
+          and all(k["achter"] in d for k in bugos_ui.CONTRAST_THEMES.values()),
+          f"{plasmoid}: Design.qml has the four contrast palettes")
+shell = (SYSTEM / "usr/share/bugos/shell/Shell.qml").read_text(encoding="utf-8")
+check('instellingen.lees("contrast")' in shell and "contrast: root.contrast" in shell,
+      "the shell reads ~/.config/bugos/contrast and passes it to its colours, Start and the quick menu")
+
+# --- E. Settings and the shortcut ---------------------------------------------------------------------------------
+import bugos_config as bi  # noqa: E402
+
+bi.VOORBEELD = True
+import bugos_settings_contrast as sc  # noqa: E402
+from bugos_settings_onderdelen import BETA_PAGES  # noqa: E402
+from PySide6.QtCore import QThreadPool  # noqa: E402
+
+
+class FakeWindow:
+    def ga_naar(self, _key):
+        pass
+
+
+bi._VB["contrast"] = ""
+page = sc.ContrastPage(FakeWindow())
+
+
+def settle() -> None:
+    for _ in range(4):
+        QThreadPool.globalInstance().waitForDone(5000)
+        app.processEvents()
+
+
+settle()
+check(list(page.previews) == ["", "aquatic", "desert", "dusk", "night-sky"]
+      and all(pv.accessibleName() for pv in page.previews.values()),
+      "Settings: None and the four themes, each a named preview")
+check(page.previews[""].isChecked() and not page.apply_button.isEnabled(), "Settings: None is chosen; Apply waits")
+page.previews["aquatic"].click()
+check(page.apply_button.isEnabled(), "Settings: another theme picked: Apply is enabled")
+page.apply_button.click()
+settle()
+check(bi.contrast() == "aquatic" and bugos_ui.CONTRAST == "aquatic" and not page.apply_button.isEnabled(),
+      "Settings: Apply turns Aquatic on, and Settings itself follows")
+page.previews[""].click()
+page.apply_button.click()
+settle()
+check(bi.contrast() == "" and bugos_ui.CONTRAST == "", "Settings: None + Apply turns it off")
+check("contrast" in BETA_PAGES, "Settings: the page carries the Beta label")
+zien = (SYSTEM / "usr/lib/bugos/python/bugos_settings_zien.py").read_text(encoding="utf-8")
+check('ga_naar("contrast")' in zien, "Settings > Easier to see links to Contrast themes")
+calls: list[list[str]] = []
+bi.VOORBEELD = False
+_draai = bi.draai
+bi.draai = lambda *a, **_k: (calls.append(list(a)), (0, ""))[1]
+try:
+    bi.zet_contrast("dusk")
+    bi.zet_contrast("")
+    bad = bi.zet_contrast("rainbow")
+finally:
+    bi.draai = _draai
+check(calls == [["bugos-theme", "contrast", "dusk"], ["bugos-theme", "contrast", "none"]] and bad is False,
+      f"zet_contrast runs 'bugos-theme contrast <name>' ('none' to turn it off), and refuses unknown names ({calls})")
+desktop = (SYSTEM / "usr/share/applications/bugos-contrast.desktop").read_text(encoding="utf-8").splitlines()
+check("X-KDE-Shortcuts=Alt+Shift+Print" in desktop and "Exec=bugos-theme contrast toggle" in desktop
+      and "NoDisplay=true" in desktop, "the shortcut: Alt+Shift+Print runs 'bugos-theme contrast toggle'")
+workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+check("tools/test_contrast_themes.py" in workflow, "CI runs this test")
+
+print()
+print("All good." if not failures else f"{failures} failure(s).")
+sys.exit(1 if failures else 0)

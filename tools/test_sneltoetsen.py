@@ -739,6 +739,8 @@ KAART = [
     # Captures, as in the Xbox Game Bar: save the last seconds, start or stop a recording.
     ("Win+Alt+G", "app", ("bugos-captures.desktop", ["Meta+Alt+G"])),
     ("Win+Alt+R", "app", ("bugos-captures.desktop", ["Meta+Alt+R"])),
+    # As in Windows 11 (Left Alt+Left Shift+PrtSc): the last contrast theme on or off.
+    ("Alt+Shift+PrtSc", "app", ("bugos-contrast.desktop", ["Alt+Shift+Print"])),
 ]
 # Wat de bouw aan KDE-sneltoetsen overlaat (A3, op allebei de plekken): daaruit volgt welke toetsen KDE-programma's nog
 # hebben.
@@ -750,7 +752,8 @@ if _stuk and shutil.which("bash"):
         _kde_bestanden = [toets for _, toets in kde_toetsen(_apps, _kga)]
 _alle_bugos_apps = {n: desktop_toetsen(n) for n in ("bugos-files.desktop", "bugos-settings.desktop",
                                                      "bugos-knip.desktop", "bugos-task-manager.desktop",
-                                                     "bugos-performance-overlay.desktop", "bugos-captures.desktop")}
+                                                     "bugos-performance-overlay.desktop", "bugos-captures.desktop",
+                                                     "bugos-contrast.desktop")}
 for label, soort, wat in KAART:
     if soort == "app":
         bestand, toetsen = wat
@@ -840,6 +843,23 @@ klopt("Meta+Alt+R" in {t for r in SPECTACLE_TEKST.splitlines() if r.startswith("
 klopt(("film", ("Clip bewaren", "Save a clip"), "Win + Alt + G") in bugos_config_meer.SNELTOETSEN
       and ("film", ("Opnemen starten of stoppen", "Start or stop recording"), "Win + Alt + R") in bugos_config_meer.SNELTOETSEN,
       "G4: Settings > Keyboard lists both Captures shortcuts (bugos_config_meer.SNELTOETSEN)")
+
+
+# --- H. The contrast theme shortcut (Alt+Shift+Print) ---------------------------------------------------------------
+# bugos-contrast.desktop: hidden, runs 'bugos-theme contrast toggle'. Windows 11 uses Left Alt+Left Shift+PrtSc;
+# KGlobalAccel does not tell left and right apart. The key is BugOS's alone, and Settings > Keyboard lists it.
+CONTRAST_KEY = "Alt+Shift+Print"
+_ct = lees(APPS / "bugos-contrast.desktop").splitlines()
+klopt("Exec=bugos-theme contrast toggle" in _ct and "NoDisplay=true" in _ct and "Name=Contrast themes" in _ct
+      and f"X-KDE-Shortcuts={CONTRAST_KEY}" in _ct,
+      "H1: bugos-contrast.desktop: hidden, runs 'bugos-theme contrast toggle', registers Alt+Shift+Print")
+_waar = [n.name for n in sorted(APPS.glob("*.desktop")) if CONTRAST_KEY in desktop_toetsen(n.name)]
+klopt(_waar == ["bugos-contrast.desktop"], f"H2: Alt+Shift+Print is declared exactly once among the BugOS .desktop files ({_waar})")
+klopt(CONTRAST_KEY not in _kde_defaults and CONTRAST_KEY not in _kde_bestanden and not in_regels(CONTRAST_KEY)
+      and not any(CONTRAST_KEY in r["kde"] for r in REGELS),
+      "H3: Alt+Shift+Print is not a KDE default (Spectacle has Print, Shift+Print, Meta+Print ...), and step 8 leaves it")
+klopt(("contrast", ("Contrastthema aan of uit", "Contrast theme on or off"), "Alt + Shift + PrtSc")
+      in bugos_config_meer.SNELTOETSEN, "H4: Settings > Keyboard lists the contrast theme shortcut")
 
 
 # --- E. Het gebouwde beeld en de bouw ------------------------------------------------------------------------------

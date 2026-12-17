@@ -605,6 +605,7 @@ Rectangle {
     MouseArea {
         anchors.fill: parent
         visible: sessieLijst.visible
+        Accessible.ignored: true
         onClicked: sessieLijst.visible = false
     }
     Rectangle {

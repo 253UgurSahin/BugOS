@@ -682,7 +682,7 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
 def kiezer() -> int:
     """Quarantaine vanuit het startmenu (zonder iets erbij): uitleg, en kiezen welke app je veilig wilt proberen, of een
     programma (.exe, .msi, AppImage) uit je bestanden. Het gekozen ding start in het gewone quarantainevenster."""
-    from bugos_ui import K, Kaart, Knop, TitleBar, label, maak_app, start, t, uitvoeren
+    from bugos_ui import K, Kaart, Knop, TitleBar, label, maak_app, name_clear_button, start, t, uitvoeren
     from PySide6.QtCore import QSize, Qt
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import (QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout,
@@ -721,11 +721,14 @@ def kiezer() -> int:
             kaart = Kaart(marge=12, ruimte=8)
             self.zoek = QLineEdit()
             self.zoek.setPlaceholderText(t("Zoek een app", "Search for an app"))
+            self.zoek.setAccessibleName(self.zoek.placeholderText())
             self.zoek.setClearButtonEnabled(True)
+            name_clear_button(self.zoek)
             self.zoek.textChanged.connect(self.filter)
             kaart.lay.addWidget(self.zoek)
             self.lijst = QListWidget()
             self.lijst.setObjectName("applijst")
+            self.lijst.setAccessibleName(t("Apps", "Apps"))
             self.lijst.setIconSize(QSize(28, 28))
             self.lijst.itemDoubleClicked.connect(lambda _i: self.proberen())
             self.lijst.currentItemChanged.connect(lambda *_: self.knop.setEnabled(self.lijst.currentItem() is not None))

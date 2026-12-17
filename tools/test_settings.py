@@ -252,6 +252,7 @@ klopt([(g.sleutel, _nav.delen(g.sleutel)) for g in mod.GROEPEN if len(g.paginas)
           ("beeld", ["scherm", "uiterlijk", "taakbalk"]),
           ("energie-groep", ["energie", "battery-usage"]),
           ("account", ["inloggen", "family", "tijd", "privacy", "privacydetails", "app-permissions", "firewall"]),
+          ("zien-groep", ["zien", "contrast"]),
           ("apps", ["mijnapps", "programmas", "windows-apps", "spelen", "console-mode", "captures",
                     "graphics-card"]),
           ("systeem", ["updates", "updatedetails", "nearby", "opstarten", "over", "troubleshoot", "geavanceerd"])],

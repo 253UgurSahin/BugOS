@@ -219,6 +219,9 @@ class Bewerken:
                 if not apps:
                     geen = sub.addAction(t("Geen andere app gevonden", "No other app found"))
                     geen.setEnabled(False)
+                sub.addSeparator()
+                ander = sub.addAction(t("Een andere app kiezen", "Choose another app"))
+                ander.triggered.connect(lambda _c=False, p=gekozen[0]: self.choose_app(p))
                 # Een programma (Windows-programma, AppImage, starter of uitvoerbaar bestand) eerst veilig proberen:
                 # in quarantaine kan het niet bij je bestanden (bugos-quarantaine).
                 # A Windows game: start it with Proton, the game layer of Steam (bugos-exe --game). A remembered
@@ -375,6 +378,11 @@ class Bewerken:
         omgekeerd = not self.sorteer.omgekeerd if sleutel == self.sorteer.sleutel else False
         self.sorteer.zet_sleutel(sleutel, omgekeerd)
         self.details.toon_sortering(self.sorteer.sleutel, self.sorteer.omgekeerd)
+
+    def choose_app(self, pad: Path) -> None:
+        """Open with > Choose another app: 'How do you want to open this file?' (bugos_open_with)."""
+        import bugos_open_with
+        bugos_open_with.choose(self, pad)
 
     def open_met(self, bureaublad: str, pad: Path) -> None:
         """Open dit bestand met een andere app (uit 'Openen met'). gio start het .desktop-bestand met het bestand
