@@ -2824,6 +2824,15 @@
   },
   {
    "page": "console-mode",
+   "anchor": "resolution",
+   "kind": "row",
+   "title": {
+    "en": "Resolution",
+    "nl": "Resolutie"
+   }
+  },
+  {
+   "page": "console-mode",
    "anchor": "start-in-console-mode",
    "kind": "row",
    "title": {
