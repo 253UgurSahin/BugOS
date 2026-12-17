@@ -76,6 +76,15 @@ def andere_apps() -> list[dict]:
                         "sleutel": p["sleutel"], "uitleg": t("Windows-programma", "Windows program")})
     except OSError:
         pass
+    try:
+        # Windows apps in the Windows virtual machine (Settings > Windows apps): removing one takes it out of Start;
+        # the app itself stays in Windows.
+        import bugos_windows_vm
+        for a in bugos_windows_vm.apps():
+            uit.append({"id": f"winvm:{a['slug']}", "naam": a["name"], "soort": "windows-vm", "sleutel": a["slug"],
+                        "uitleg": t("Windows-app (virtuele machine)", "Windows app (virtual machine)")})
+    except OSError:
+        pass
     return uit
 
 
@@ -87,7 +96,12 @@ def app_icoon(app: dict):
         if icoon.startswith("/") and Path(icoon).is_file():
             return QIcon(QPixmap(icoon)) if not icoon.endswith(".svg") else QIcon(icoon)
         return QIcon.fromTheme("application-x-executable")
-    if app.get("soort") == "windows":
+    if app.get("soort") in ("windows", "windows-vm"):
+        if app.get("soort") == "windows-vm":
+            import bugos_windows_vm
+            icoon = bugos_windows_vm.icon_path(app["sleutel"])
+            if icoon.is_file():
+                return QIcon(QPixmap(str(icoon)))
         return QIcon.fromTheme("bugos-exe", QIcon.fromTheme("application-x-ms-dos-executable"))
     return bugos_apps.app_icoon(app["id"])
 
@@ -95,6 +109,8 @@ def app_icoon(app: dict):
 def options_for(app: dict) -> list[str]:
     """The Advanced options an app has: Terminate for every app; Repair and Reset only for a Flatpak app (a Windows
     program shares one Wine folder with the others, an AppImage keeps no data folder of its own)."""
+    if app.get("soort") == "windows-vm":
+        return []   # an entry in Start for an app inside the VM: nothing to terminate, repair or reset here
     return ["terminate", "repair", "reset"] if app.get("soort", "flatpak") == "flatpak" else ["terminate"]
 
 
@@ -215,7 +231,8 @@ class AppsPagina(Blad):
             rl.setContentsMargins(0, 0, 0, 0)
             rl.setSpacing(4)
             rl.addWidget(weg)
-            rl.addWidget(meer)
+            if options_for(app):
+                rl.addWidget(meer)
             self.lijst.voeg(Rij(app_icoon(app), app["naam"], app["uitleg"], rechts))
         if self.options_wanted:
             wanted, self.options_wanted = self.options_wanted, ""
@@ -276,7 +293,7 @@ class AppsPagina(Blad):
         """Verwijderen? Dezelfde vraag als in de Winkel (met het vinkje voor de bestanden van de app)."""
         if self.bezig is not None:
             return
-        if app.get("soort") in ("appimage", "windows"):
+        if app.get("soort") in ("appimage", "windows", "windows-vm"):
             self.vraag_ander(app)
             return
         met_gegevens = bugos_apps.vraag_verwijderen(self, app["naam"])
@@ -303,6 +320,16 @@ class AppsPagina(Blad):
     def vraag_ander(self, app: dict) -> None:
         """Een AppImage (meteen weg, na een vraag) of een Windows-programma (zijn eigen verwijderprogramma, zoals in
         Windows). Both after the BugOS question: an .msi program is removed without questions of its own."""
+        if app["soort"] == "windows-vm":
+            if not vraag_ja(self, t("{} uit Start halen?", "Remove {} from Start?").format(app["naam"]),
+                            t("De app blijft in Windows staan.", "The app stays installed in Windows."),
+                            t("Verwijderen", "Remove"), enter_is_nee=True):
+                return
+            import bugos_windows_vm
+            bugos_windows_vm.remove_app(app["sleutel"])
+            self.melding.toon(t("{} is uit Start gehaald.", "{} was removed from Start.").format(app["naam"]), "goed")
+            self.ververs()
+            return
         if app["soort"] == "appimage":
             if not vraag_ja(self, t(f"{app['naam']} verwijderen?", f"Remove {app['naam']}?"),
                             t("Het programma gaat van de computer en uit je startmenu.",

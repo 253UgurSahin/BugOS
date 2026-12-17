@@ -276,6 +276,8 @@ jobs:
         run: python3 tools/test_wine_install.py
       - name: Test the install window (driven like bugos-exe, and the uninstall window of bugos-windows)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_install_window.py
+      - name: Test Windows apps in a virtual machine (setup, answer file, install done, RemoteApp launchers, Settings page; with fake virsh and FreeRDP)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_windows_vm.py
       - name: Winkel Windows-programma's testen (apps voor wie van Windows komt, echte Windows-programma's ophalen en controleren; met nep-internet)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_windows.py
       - name: Test the Store install queue (order, one flatpak at a time, cancel, a failure does not stop the rest; with a fake flatpak)

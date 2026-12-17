@@ -1,0 +1,37 @@
+# Windows installers known to need Windows itself (they do not install or activate under Wine or Proton).
+# When the Windows virtual machine is set up (Settings > Apps and gaming > Windows apps), bugos-exe offers to run these
+# there first, with "Try with Wine" as the other choice. Without the VM nothing changes.
+# One shell pattern per line (* and ?), matched against the lower-case file name. Read by bugos_windows_vm.needs_windows.
+
+# Microsoft Office / Microsoft 365 (Click-to-Run, sign-in and activation)
+officesetup*.exe
+setup.x64.*.exe
+setup.x86.*.exe
+*o365*setup*.exe
+*microsoft*365*.exe
+visiosetup*.exe
+projectsetup*.exe
+
+# Adobe Creative Cloud and its apps (Photoshop, Illustrator, Premiere Pro, Acrobat)
+*creative*cloud*set*up*.exe
+*creative_cloud*.exe
+*photoshop*set*up*.exe
+*illustrator*set*up*.exe
+*premiere*pro*set*up*.exe
+*acrobat*set*up*.exe
+*acrobat*installer*.exe
+
+# Autodesk (AutoCAD, Revit, Inventor, Fusion)
+*autocad*.exe
+*revit*.exe
+*inventor*.exe
+*fusion*admin*install*.exe
+fusion*client*downloader*.exe
+
+# Engineering and business software that checks the system or needs drivers
+*solidworks*.exe
+*sldim*.exe
+*catia*.exe
+*exact*globe*.exe
+*afas*.exe
+*sap*gui*.exe

@@ -101,6 +101,73 @@ website. Dit is wat BugOS dan doet (gebouwd 2026-11-24).
 - `bugos-webapp <https-adres>` opent een web-app in de browser die je in Welkom koos als die een app-venster kan (Edge,
   Chrome, Chromium, Brave), anders een andere geïnstalleerde die het kan, en anders gewoon in de browser.
 
+## Windows apps in a virtual machine (beta)
+
+For Windows programs that do not work with Wine or Proton (Office with activation, Adobe Creative Cloud, Autodesk,
+business software that checks the system, tools tied to drivers), BugOS can run a real Windows in a virtual machine
+and show its apps as normal windows, the way WinApps and winboat do. **Settings > Apps and gaming > Windows apps**
+(`bugos_settings_windows_vm.py`, Beta); the backend is `bugos_windows_vm.py` (no Qt), the command
+`/usr/bin/bugos-windows-vm`; diagnostics go to `journalctl -t bugos-windows-vm`.
+
+- **Where it shows:** only when the processor has hardware virtualization (`/dev/kvm`: AMD-V/SVM or Intel VT-x, on in
+  the firmware) and the image has libvirt, virt-install and FreeRDP. Otherwise the page is not in Settings, search or
+  My apps, and `journalctl -t bugos-settings` says why (`Apps and gaming > Windows apps hidden: ...`);
+  `bugos-settings windows-apps` then opens My apps.
+- **Your own Windows:** BugOS never downloads or ships Windows. **Set up** asks for a Windows 10 or 11 disc image
+  (`.iso`) you own, the Windows account (name and password), memory, processors and disk (defaults: a quarter of the
+  RAM, 4 processors, 80 GB that only grows as Windows writes), and an optional
+  product key. Windows **Pro** (or Enterprise/Education) is needed: Home has no Remote Desktop host. Without a key the
+  answer file uses Microsoft's generic installation key for Pro, which only picks the edition; Windows is not activated
+  until you enter your own licence in Windows.
+- **Unattended install:** the disc image is copied into libvirt's `default` storage pool (`/var/lib/libvirt/images`,
+  `virsh vol-upload`, with a percentage on the page), and a second small disc (`xorriso`) carries `autounattend.xml`:
+  disk 0 wiped (EFI, MSR, Windows), the edition, a local administrator account with your name and password, no online
+  account screens, the disc's own language (from its label, e.g. `CCCOMA_X64FRE_NL-NL_DV9`; unknown: en-US). At the
+  first sign-in it turns on Remote Desktop (the firewall group by its resource name, the same in every language),
+  RemoteApp for any program (`fDisabledAllowList`, `fAllowUnlistedRemotePrograms`), time zone redirection, no sleep or
+  hibernate, power button = shut down, and then shuts Windows down. That shutdown with Windows on the disk (more than
+  8 GB) is how BugOS knows the install is done: the two discs are detached and deleted and the page says Stopped. A VM
+  that stopped with almost nothing on its disk, or that has nothing on its disk ten minutes after the start (the disc
+  did not boot), ends as **failed** with one line and **Try again**; **Show screen** (virt-viewer, SPICE) shows the
+  VM's own screen while it installs. Windows' UEFI disc waits five seconds for "Press any key to boot from CD": BugOS
+  presses Enter through `virsh send-key` for the first 20 seconds.
+- **The VM** (`virt-install --import`): `qemu:///system`, UEFI with Secure Boot (OVMF) and a TPM 2.0 (swtpm), one
+  socket with N cores (`host-passthrough`), a SATA disk and discs and an `e1000e` network card (Windows has drivers for
+  those on its disc; virtio would need a separate driver disc), libvirt's NAT network `default`. The setup runs as a
+  systemd user unit (`bugos-windows-vm-setup`), so it goes on when Settings closes, and ends with one notification.
+- **No root at use time:** `/usr/share/polkit-1/rules.d/50-bugos-libvirt.rules` lets an administrator (group `wheel`)
+  in the active local session use libvirt (`org.libvirt.unix.manage`) without a password; no group change is needed.
+  libvirt's daemons start on their sockets (`build.sh`); `tmpfiles.d/bugos-libvirt.conf` makes libvirt's folders under
+  `/var` on a PC that got libvirt with an update.
+- **Apps as windows:** **Find apps** runs a small PowerShell script in Windows through RemoteApp (from a folder shared
+  over RDP) that lists the shortcuts in Windows' Start menu with their icons; you tick which ones go into BugOS's
+  Start (Windows' own apps start unticked). **Add app** takes a name and a `C:\...\app.exe` path. Each app gets
+  `~/.local/share/applications/bugos-winvm-<slug>.desktop` (`Exec=bugos-windows-vm run <slug>`, its own
+  `StartupWMClass`, so the taskbar groups its windows). Starting one starts the VM when it is off (one notification,
+  "Starting Windows…") and opens the app with `xfreerdp /app:program:...` (RAIL) as its own window, with the clipboard,
+  sound and (switch **Share Home folder**, on by default) your Home folder as `\\tsclient\home`. FreeRDP 3 reads all
+  its arguments from stdin (`/args-from:stdin`), so the password is never on a command line. The account is kept in
+  `~/.config/bugos/windows-vm/config.json` (mode 0600). The VM's certificate is not checked: it is on libvirt's private
+  NAT network on this PC.
+- **Windows desktop** opens all of Windows in a window (for Windows Update, settings, installing from inside
+  Windows). **Memory** and **Processors** change while Windows is stopped (`virt-xml`); the rows say so while it runs.
+  **Stop** asks Windows to shut down; **Force stop** (More) turns it off. **Remove virtual machine** deletes the VM, its
+  disk, TPM and firmware variables, and every Start entry. My apps lists the Windows apps too; Remove there only takes
+  the app out of Start.
+- **From a .exe:** with the VM set up, `bugos-exe` offers it in its one calm window: a program on
+  `/usr/share/bugos/needs-windows.txt` (Office, Adobe, Autodesk, SolidWorks, ...) first gets "needs Windows" with
+  **Run in Windows** or **Try with Wine**; an install that fails in Wine gets **Run in Windows** in its error line; a
+  program that stops at once with Wine gets one question for the VM instead of the components question. Running it
+  (`bugos-windows-vm run-file`) shows the same calm window: *Starting Windows*, *"name" in Windows* (its window opens
+  as a RemoteApp; the file's folder is shared as `\\tsclient\bugos-file`, so an installer finds the files next to
+  it), *Adding to Start* (Find apps, and the new apps that are not Windows' own get a Start entry by themselves), then
+  Done with what was added.
+- **Limits (honest):** Windows Home cannot be used; one RDP session per user, so a second app reconnects the session
+  of the first (Windows shows both); a Microsoft Store (UWP) app has no `.exe` shortcut and is not found by Find apps
+  (open it through Windows desktop); GPU acceleration in the VM is the basic display adapter (no 3D for games: use
+  Proton for games); USB devices are not passed through yet. Tested with fakes (`tools/test_windows_vm.py`, cases in
+  `tools/test_exe.sh`); the hardware checks are in `docs/TESTING.md`.
+
 ## Web apps in the Store: Microsoft 365, AI and Google
 
 A web app is only a starter in your start menu: `bugos-webapp` opens the website in its own window, and you sign in

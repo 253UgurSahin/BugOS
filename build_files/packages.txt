@@ -12,6 +12,26 @@ java-25-openjdk
 # (zonder venster) en vraagt zelf via /usr/libexec/bugos-vraag. Zonder kdialog zou zenity (GTK) erbij komen.
 kdialog
 
+# --- Windows apps in a virtual machine (beta; Settings > Apps and gaming > Windows apps, bugos-windows-vm) ---
+# For Windows programs that do not work with Wine or Proton: a real Windows (the user's own disc image; BugOS never
+# downloads or ships Windows) in a KVM virtual machine, its apps as RemoteApp windows through FreeRDP, like WinApps.
+# The system libvirt with its NAT network; 50-bugos-libvirt.rules lets an administrator use it without a password.
+qemu-kvm
+libvirt-daemon-kvm
+libvirt-daemon-config-network
+libvirt-client
+# virt-install defines the VM; virt-xml (same package) changes its memory and processors.
+virt-install
+# Windows 11 needs UEFI with Secure Boot (OVMF) and a TPM 2.0 (swtpm_setup is in swtpm-tools).
+edk2-ovmf
+swtpm-tools
+# The small answer disc with autounattend.xml.
+xorriso
+# xfreerdp: each Windows app as its own window (RemoteApp/RAIL), the clipboard and the Home folder.
+freerdp
+# 'Show screen' while Windows installs (the VM's own SPICE screen).
+virt-viewer
+
 # --- Gamers ---
 # vulkaninfo: bugos-exe checks whether Vulkan runs on a real graphics card before it starts a game with Proton.
 vulkan-tools
