@@ -380,7 +380,8 @@ Rectangle {
 
     // Huisstijl: dezelfde kleuren en maten als de BugOS-apps (Design.qml wordt gemaakt uit bugos_ui.py)
     readonly property bool donker: palette.window.hslLightness < 0.5
-    readonly property Design o: Design { donker: snel.donker; zwart: snel.donker && palette.window.hslLightness < 0.02 }
+    property string contrast: ""   // a contrast theme (the BugOS shell sets it, see Shell.qml)
+    readonly property Design o: Design { donker: snel.donker; zwart: snel.donker && palette.window.hslLightness < 0.02; contrast: snel.contrast }
     readonly property color rood: o.accent
     readonly property color tekst: o.tekst
     readonly property color tekst2: o.tekst2

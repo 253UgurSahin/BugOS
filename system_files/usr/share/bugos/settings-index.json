@@ -79,6 +79,12 @@
     "nl": "Makkelijker zien"
    }
   },
+  "contrast": {
+   "title": {
+    "en": "Contrast themes",
+    "nl": "Contrastthema's"
+   }
+  },
   "tijd": {
    "title": {
     "en": "Time and language",
@@ -1441,6 +1447,19 @@
   },
   {
    "page": "toetsenbord",
+   "anchor": "contrast-theme-on-or-off",
+   "kind": "row",
+   "title": {
+    "en": "Contrast theme on or off",
+    "nl": "Contrastthema aan of uit"
+   },
+   "section": {
+    "en": "Shortcuts (Win = the Windows key)",
+    "nl": "Sneltoetsen (Win = de Windows-toets)"
+   }
+  },
+  {
+   "page": "toetsenbord",
    "anchor": "other-window",
    "kind": "row",
    "title": {
@@ -1576,6 +1595,19 @@
   },
   {
    "page": "zien",
+   "anchor": "contrast-themes",
+   "kind": "row",
+   "title": {
+    "en": "Contrast themes",
+    "nl": "Contrastthema's"
+   },
+   "description": {
+    "en": "High-contrast colours",
+    "nl": "Kleuren met veel contrast"
+   }
+  },
+  {
+   "page": "zien",
    "anchor": "section-magnifier",
    "kind": "section",
    "title": {
@@ -1658,6 +1690,32 @@
    "section": {
     "en": "Keyboard and reading aloud",
     "nl": "Toetsenbord en voorlezen"
+   }
+  },
+  {
+   "page": "contrast",
+   "anchor": "section-contrast-theme",
+   "kind": "section",
+   "title": {
+    "en": "Contrast theme",
+    "nl": "Contrastthema"
+   }
+  },
+  {
+   "page": "contrast",
+   "anchor": "keyboard-shortcut",
+   "kind": "row",
+   "title": {
+    "en": "Keyboard shortcut",
+    "nl": "Sneltoets"
+   },
+   "description": {
+    "en": "Turns the last contrast theme on or off",
+    "nl": "Zet het laatste contrastthema aan of uit"
+   },
+   "section": {
+    "en": "Contrast theme",
+    "nl": "Contrastthema"
    }
   },
   {

@@ -230,6 +230,7 @@ toets doet wat hij in Windows doet, of hij doet niets en gaat naar het programma
 | Win+Alt+F | Show or hide the performance overlay in games (BugOS's own; not a Windows key) | `bugos-performance-overlay.desktop` |
 | Win+Alt+G | Captures: save what happened (the last 30 seconds, or the length you chose), as in the Xbox Game Bar | `bugos-captures.desktop` |
 | Win+Alt+R | Captures: start or stop recording, as in the Xbox Game Bar | `bugos-captures.desktop` |
+| Alt+Shift+PrtSc | Turn the last contrast theme on or off, as in Windows 11 (Left Alt+Left Shift+PrtSc; either Alt and Shift work) | `bugos-contrast.desktop` |
 
 Deze toetsen doen niets meer (ze gaan naar het programma waarin je werkt):
 

@@ -40,6 +40,10 @@ class ZienPagina(Blad):
         g.voeg(Rij("zoek", t("Muisaanwijzer kwijt? Schud de muis", "Lost the pointer? Shake the mouse"),
                    t("Dan wordt hij even groot, zodat je hem terugvindt", "It grows for a moment so you can find it"),
                    self.schud))
+        contrast = Rij("contrast", t("Contrastthema's", "Contrast themes"),
+                       t("Kleuren met veel contrast", "High-contrast colours"), klikbaar=True)
+        contrast.geklikt.connect(lambda: self.venster.ga_naar("contrast"))
+        g.voeg(contrast)
         g2 = self.kaart(t("Vergrootglas", "Magnifier"))
         knoppen = QWidget()
         # Doorloop: op een half scherm (640 px) gaat 'Gewoon' naar een tweede regel (B-02).

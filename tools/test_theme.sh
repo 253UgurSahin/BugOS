@@ -234,6 +234,48 @@ klopt '[ -f "$B/zwart" ] && [ "$(schema)" = BugOSLight ]' \
 draai zwart uit
 rustig
 
+# ---- 5d. Contrast themes: they win over light, dark and true black; 'none' goes back to what was chosen -------------
+draai donker
+rustig
+: >"$LOG"
+draai contrast dusk
+rustig
+klopt '[ "$code" -eq 0 ] && [ "$(schema)" = BugOSContrastDusk ] && [ "$(cat "$B/contrast")" = dusk ] && [ "$(cat "$B/contrast-vorig")" = donker ]' \
+    "contrast dusk: the colour scheme is BugOSContrastDusk, and dark is remembered for later"
+draai status
+klopt '[ "$(cat "$TMP/uit")" = donker ]' "contrast dusk: 'status' says donker (a dark contrast theme)"
+draai licht
+rustig
+klopt '[ "$code" -eq 0 ] && [ "$(schema)" = BugOSContrastDusk ] && [ "$(cat "$B/contrast-vorig")" = licht ]' \
+    "light while a contrast theme is on: only remembered, the contrast theme stays"
+draai zwart aan
+rustig
+klopt '[ "$code" -eq 0 ] && [ "$(schema)" = BugOSContrastDusk ] && [ -f "$B/zwart" ]' \
+    "true black while a contrast theme is on: only remembered"
+draai contrast desert
+rustig
+klopt '[ "$(schema)" = BugOSContrastDesert ] && [ "$(cat "$B/contrast-vorig")" = licht ]' \
+    "contrast desert after dusk: the scheme changes, and the light/dark choice from before is kept"
+draai contrast none
+rustig
+klopt '[ "$code" -eq 0 ] && [ ! -e "$B/contrast" ] && [ "$(schema)" = BugOSLight ]' \
+    "contrast none: back to the remembered light theme"
+draai contrast toggle
+rustig
+klopt '[ "$(schema)" = BugOSContrastDesert ]' "the shortcut (toggle) turns the last contrast theme on again"
+draai contrast toggle
+rustig
+klopt '[ ! -e "$B/contrast" ] && [ "$(schema)" = BugOSLight ]' "and off again"
+draai contrast rainbow
+klopt '[ "$code" -eq 2 ] && [ "$(schema)" = BugOSLight ]' "an unknown contrast theme: a usage error, nothing changes"
+rm -f "$B/contrast-laatst"
+draai contrast toggle
+rustig
+klopt '[ "$(schema)" = BugOSContrastAquatic ]' "the shortcut with no theme chosen yet: Aquatic, as in Windows"
+draai contrast none
+draai zwart uit
+rustig
+
 # ---- 6. Lukt het kleurenschema niet, dan zegt bugos-theme dat (U342), en het trage deel blijft weg ------------------
 printf BugOSLight >"$K/kdeglobals.General.ColorScheme"
 nep plasma-apply-colorscheme 'exit 1'

@@ -1237,6 +1237,8 @@ def donker() -> bool:
     schema = _c.kde_lees("kdeglobals", "General", "ColorScheme", "BugOSLight")
     if schema in ("BugOSDark", "BugOSBlack", "BugOSLight", ""):
         return schema in ("BugOSDark", "BugOSBlack")
+    if schema.startswith("BugOSContrast"):   # a contrast theme: Desert is the light one
+        return schema != "BugOSContrastDesert"
     # Een ander kleurenschema (Breeze Dark in de KDE-instellingen): donker als de vensters donker zijn (U325).
     try:
         r, g, b = (int(x) for x in _c.kde_lees("kdeglobals", "Colors:Window", "BackgroundNormal", "").split(",")[:3])
@@ -1270,6 +1272,37 @@ def zet_zwart(aan: bool) -> bool:
         return True
     # bugos-theme remembers it and, when dark is on, switches every part over right away.
     return _c.draai("bugos-theme", "zwart", "aan" if aan else "uit", timeout=30)[0] == 0
+
+
+# Contrast themes (Settings > Easier to see > Contrast themes). bugos-theme writes the chosen one to
+# ~/.config/bugos/contrast and applies its colour scheme (BugOSContrast*); 'none' goes back to light or dark.
+CONTRAST_KEYS = ("aquatic", "desert", "dusk", "night-sky")
+
+
+def _contrast_bestand() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos" / "contrast"
+
+
+def contrast() -> str:
+    """The contrast theme in use ('aquatic', 'desert', 'dusk', 'night-sky'), or '' for none."""
+    if _c.VOORBEELD:
+        return _c._VB.get("contrast", "")
+    try:
+        naam = _contrast_bestand().read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    return naam if naam in CONTRAST_KEYS else ""
+
+
+def zet_contrast(naam: str) -> bool:
+    """Turn a contrast theme on ('' or 'none': off, back to light or dark). True when it worked."""
+    naam = naam or "none"
+    if naam != "none" and naam not in CONTRAST_KEYS:
+        return False
+    if _c.VOORBEELD:
+        _c._VB["contrast"] = "" if naam == "none" else naam
+        return True
+    return _c.draai("bugos-theme", "contrast", naam, timeout=30)[0] == 0
 
 
 def bugos_achtergronden() -> list[tuple[str, str]]:

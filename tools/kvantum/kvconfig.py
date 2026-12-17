@@ -10,7 +10,7 @@ THEMA_EN = {"licht": "light", "donker": "dark", "zwart": "dark, true black"}
 
 
 def maak_kvconfig(thema: str, k: dict) -> str:
-    donker = thema != "licht"
+    donker = k.get("donker", thema != "licht")
     naam = THEMAS[thema][0]
     st = k["selectie_tekst"]
     e_knop = KNOP * 2     # frame.expansion: hoeken van 12 px

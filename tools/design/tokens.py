@@ -35,7 +35,8 @@ def _lees_constanten(pad: Path, namen: set[str]) -> dict:
     return uit
 
 
-_C = _lees_constanten(BUGOS_UI, {"KLEUREN", "ZWART", "LIJN", "ROOD", "TINTEN", "MATEN", "TITLE_BAR", "WINDOW_GLYPHS"})
+_C = _lees_constanten(BUGOS_UI, {"KLEUREN", "ZWART", "LIJN", "ROOD", "TINTEN", "MATEN", "TITLE_BAR", "WINDOW_GLYPHS",
+                                 "CONTRAST_THEMES", "CONTRAST_SELECTION", "CONTRAST_NAMES", "CONTRAST_SCHEMES"})
 
 #: {"licht": {...}, "donker": {...}}: achter, zijbalk, vlak, rand, tekst, tekst2, accent, ...
 KLEUREN: dict[str, dict[str, str]] = _C["KLEUREN"]
@@ -45,14 +46,29 @@ ZWART: dict[str, str] = _C["ZWART"]
 THEMA_NAMEN = ("licht", "donker", "zwart")
 
 
+#: Contrast themes (Settings > Easier to see): full palettes, the selection colours, names and KDE colour schemes.
+CONTRAST_THEMES: dict[str, dict[str, str]] = _C["CONTRAST_THEMES"]
+CONTRAST_SELECTION: dict[str, tuple[str, str]] = _C["CONTRAST_SELECTION"]
+CONTRAST_NAMES: dict[str, tuple[str, str]] = _C["CONTRAST_NAMES"]
+CONTRAST_SCHEMES: dict[str, str] = _C["CONTRAST_SCHEMES"]
+#: The contrast themes as generator theme names ("contrast-aquatic", ...): made by tools/design/make_contrast.py.
+CONTRAST_THEMA_NAMEN = tuple(f"contrast-{n}" for n in CONTRAST_THEMES)
+
+
 def kleuren_voor(thema: str) -> dict[str, str]:
-    """The full set of colours for "licht", "donker" or "zwart" (dark with true black)."""
+    """The full set of colours for "licht", "donker" or "zwart" (dark with true black), or a contrast theme
+    ("contrast-aquatic")."""
+    if thema.startswith("contrast-"):
+        return dict(CONTRAST_THEMES[thema.removeprefix("contrast-")])
     if thema == "zwart":
         return {**KLEUREN["donker"], **ZWART}
     return dict(KLEUREN[thema])
 
 
 def is_donker(thema: str) -> bool:
+    if thema.startswith("contrast-"):
+        r, g, b = rgb(kleuren_voor(thema)["achter"])
+        return r * 299 + g * 587 + b * 114 < 128000
     return thema != "licht"
 
 #: BugOS-lijniconen: naam -> SVG-binnenkant op een raster van 24 x 24 (lijn 2, ronde uiteinden).

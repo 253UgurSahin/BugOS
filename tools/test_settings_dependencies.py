@@ -214,6 +214,16 @@ def true_black(on: bool) -> str:
     return "uiterlijk"
 
 
+def contrast_theme(on: bool) -> str:
+    """Settings > Easier to see > Contrast themes: pick Dusk (or None) and Apply, as a person does."""
+    p = page("contrast")
+    p.previews["dusk" if on else ""].click()
+    p.apply_button.click()
+    settle()
+    page("uiterlijk")
+    return "uiterlijk"
+
+
 def taskbar_background(on: bool) -> str:
     bugos_ui.zet_thema(True)
     bi._VB["zwart"] = on
@@ -254,7 +264,9 @@ SCENARIOS = {
     "captures-when-game-mode": captures,
     "gaming-overlay-game-mode": overlay,
     "gaming-hdr-games-display": hdr_games,
+    "appearance-theme-contrast": contrast_theme,
     "appearance-true-black-dark": true_black,
+    "appearance-true-black-contrast": contrast_theme,
     "taskbar-background-true-black": taskbar_background,
     "taskbar-all-apps-view": all_apps,
     "keyboard-repeat": key_repeat,
@@ -309,6 +321,28 @@ for d in deps.DEPENDENCIES:
         settle()
     check(not line.isVisibleTo(p) and (not d.disables or not disabled(p.deps, d.key)),
           f"{d.key}: when the condition ends the line goes" + (" and the row works again" if d.disables else ""))
+
+# A light contrast theme (Desert): the true-black row names the contrast theme only, not 'only works with Dark';
+# turned off again, light gives the 'Dark' line back and the row stays disabled (two entries block the same row).
+true_black(True)   # Light
+cpage = page("contrast")
+cpage.previews["desert"].click()
+cpage.apply_button.click()
+settle()
+look = page("uiterlijk")
+check(look.deps.lines["appearance-true-black-contrast"].isVisibleTo(look)
+      and not look.deps.lines["appearance-true-black-dark"].isVisibleTo(look) and not look.zwart_rij.rechts.isEnabled()
+      and bugos_ui.CONTRAST == "desert" and not bugos_ui.DONKER,
+      "Appearance: Desert (light) is on: one line names the contrast theme, true black is disabled")
+cpage = page("contrast")
+cpage.previews[""].click()
+cpage.apply_button.click()
+settle()
+look = page("uiterlijk")
+check(not look.deps.lines["appearance-true-black-contrast"].isVisibleTo(look)
+      and look.deps.lines["appearance-true-black-dark"].isVisibleTo(look) and not look.zwart_rij.rechts.isEnabled()
+      and bugos_ui.CONTRAST == "",
+      "Appearance: contrast off, light again: the 'Dark' line is back and true black stays disabled")
 
 # The Zero RPM line names the stop temperature when the card reports it (amdgpu fan_zero_rpm_stop_temperature).
 gpu_page = page("graphics-card")

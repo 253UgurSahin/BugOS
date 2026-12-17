@@ -212,13 +212,16 @@ All heavy work runs next to the window (a runspace, or a hidden administrator ta
   the window over PipeWire; without kpipewire the card shows the app icon). Built and tested outside KWin
   (`tools/test_taskbar.py`, `tools/test_shell.py`); check on a real PC, see TESTING.md
 - [ ] **Console mode (beta) on the owner's PC** (gaming phase 2; built and tested with fake programs only: `tools/test_console_mode.sh`, `tools/test_console_settings.py`): 20 round trips between the desktop and Console mode without a loop, colours right on the desktop after leaving with HDR on, suspend and resume inside the session, Flatpak Steam's Switch to Desktop and power menu, and an Nvidia PC (beta). See TESTING.md
+- [ ] **Contrast themes (beta)** (wave 6): Aquatic, Desert, Dusk and Night sky, every pair WCAG AAA (7:1), as KDE colour schemes (`BugOSContrast*`), Kvantum styles, the BugOS apps' palette and the shell's Design.qml (`tools/design/make_contrast.py`, `tools/test_contrast_themes.py`); Settings > Easier to see > Contrast themes with previews and Apply, shortcut Alt+Shift+PrtSc (`bugos-contrast.desktop`). Check on a real PC, see TESTING.md
+- [x] **Accessible names** (wave 6): every control in the BugOS apps and Settings has an accessible name and role, and every clickable MouseArea in the shell QML is named or ignored (`tools/test_accessible_names.py`, in CI). Orca walk-through on a real PC still to do, see TESTING.md
 - [ ] **Sharp and quick on a 5120x2160 screen** (same day): boot screen at the screen's own resolution (no blurry logo that jumps), sign-in screen, lock screen and the taskbar's icons sharp at 125 % and 150 %. See TESTING.md
 
 ### Beta until proven on real hardware
 Settings shows a small "Beta" pill next to what is not yet proven on real hardware. The list is data in
 `bugos_settings_onderdelen.py` (`BETA_PAGES` for a page title, `BETA_ROWS` for a row or card heading as
 `page/anchor`); when the owner confirms a feature works, delete its line there.
-- Pages: Console mode, Captures, Graphics card (FSR 4 / DLSS upgrade, performance tuning), Firewall, Troubleshoot.
+- Pages: Console mode, Captures, Graphics card (FSR 4 / DLSS upgrade, performance tuning), Firewall, Troubleshoot,
+  Contrast themes.
 - Rows: Power > Battery health and Charge limit; Mouse > DPI, Polling rate, Profile, Buttons and DPI stages (gaming
   mouse); Gaming and coding > Performance overlay, Let calls through and While you play (game mode 2.0), HDR in games,
   and the Ready for anti-cheat? card.

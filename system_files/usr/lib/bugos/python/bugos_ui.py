@@ -91,8 +91,76 @@ ZWART = {
 }
 
 
-def thema_kleuren(donker: bool, zwart: bool = False) -> dict[str, str]:
-    """The colours for light, dark, or dark with true black (zwart only counts in dark)."""
+# Contrast themes (Settings > Easier to see > Contrast themes), like Windows 11's Aquatic, Desert, Dusk and Night sky.
+# Each is a full palette with the same keys as KLEUREN: few colours, every surface the page colour (cards and controls
+# show by their outline, see _stijlblad), and every text colour at least 7:1 on every surface it is drawn on (WCAG AAA;
+# checked by tools/test_palette.py). A contrast theme overrides light or dark, true black and the red accent. The
+# colour scheme, Kvantum style and shell colours for it are made from these values (tools/design/make_contrast.py,
+# tools/design/make_qml.py); bugos-theme applies it ('bugos-theme contrast <name>').
+CONTRAST_THEMES = {
+    "aquatic": {
+        "achter": "#202020", "zijbalk": "#202020", "vlak": "#202020", "vlak_hover": "#2C2C2C", "rand": "#A6A6A6",
+        "rand_sterk": "#FFFFFF", "tekst": "#FFFFFF", "tekst2": "#FFFFFF", "tekst3": "#CFCFCF", "accent": "#75E9FC",
+        "accent_hover": "#A3F1FD", "accent_tekst": "#202020", "accent_zacht": "#163A42", "accent_lijn": "#75E9FC",
+        "goed": "#7DF0A0", "goed_zacht": "#173322", "let_op": "#FFE070", "let_op_zacht": "#3A3315", "fout": "#FFA8AC",
+        "fout_zacht": "#40201F", "schaduw": "rgba(0,0,0,0)", "knop": "#202020", "knop_hover": "#2C2C2C",
+        "schuif_uit": "#CFCFCF", "map_voor": "#CFCFCF", "map_achter": "#A6A6A6", "map_teken": "#202020",
+        "knop_hoofd": "#75E9FC", "knop_hoofd_hover": "#A3F1FD", "accent_gekozen": "#75E9FC", "knop_druk": "#363636",
+        "knop_hoofd_druk": "#5AD3E8",
+    },
+    "desert": {
+        "achter": "#FFFAEF", "zijbalk": "#FFFAEF", "vlak": "#FFFAEF", "vlak_hover": "#F7F0E2", "rand": "#676767",
+        "rand_sterk": "#3D3D3D", "tekst": "#3D3D3D", "tekst2": "#3D3D3D", "tekst3": "#474747", "accent": "#164B5E",
+        "accent_hover": "#0F3644", "accent_tekst": "#FFFAEF", "accent_zacht": "#EAF2F3", "accent_lijn": "#1C5E75",
+        "goed": "#174A24", "goed_zacht": "#E6F2E6", "let_op": "#6B4200", "let_op_zacht": "#FBEFD2", "fout": "#8E1B1B",
+        "fout_zacht": "#F9E3DE", "schaduw": "rgba(0,0,0,0)", "knop": "#FFFAEF", "knop_hover": "#F7F0E2",
+        "schuif_uit": "#555555", "map_voor": "#676767", "map_achter": "#3D3D3D", "map_teken": "#FFFAEF",
+        "knop_hoofd": "#903909", "knop_hoofd_hover": "#7A3008", "accent_gekozen": "#7E3108", "knop_druk": "#F0E7D5",
+        "knop_hoofd_druk": "#652806",
+    },
+    "dusk": {
+        "achter": "#2D3236", "zijbalk": "#2D3236", "vlak": "#2D3236", "vlak_hover": "#373D42", "rand": "#A6A6A6",
+        "rand_sterk": "#B6F6F0", "tekst": "#FFFFFF", "tekst2": "#FFFFFF", "tekst3": "#DCDCDC", "accent": "#70EBDE",
+        "accent_hover": "#9CF2E9", "accent_tekst": "#212D3B", "accent_zacht": "#1E3E41", "accent_lijn": "#70EBDE",
+        "goed": "#8EF0A8", "goed_zacht": "#24402F", "let_op": "#FFE27A", "let_op_zacht": "#46402A", "fout": "#FFB0B3",
+        "fout_zacht": "#4A2E31", "schaduw": "rgba(0,0,0,0)", "knop": "#2D3236", "knop_hover": "#373D42",
+        "schuif_uit": "#D2D2D2", "map_voor": "#D2D2D2", "map_achter": "#A6A6A6", "map_teken": "#2D3236",
+        "knop_hoofd": "#A1BFDE", "knop_hoofd_hover": "#B3CCE6", "accent_gekozen": "#70EBDE", "knop_druk": "#3B4146",
+        "knop_hoofd_druk": "#C6DAEE",
+    },
+    "night-sky": {
+        "achter": "#000000", "zijbalk": "#000000", "vlak": "#000000", "vlak_hover": "#161616", "rand": "#A6A6A6",
+        "rand_sterk": "#FFEE32", "tekst": "#FFFFFF", "tekst2": "#FFFFFF", "tekst3": "#C4C4C4", "accent": "#A6A6FF",
+        "accent_hover": "#C2C2FF", "accent_tekst": "#000000", "accent_zacht": "#1F1A33", "accent_lijn": "#D6B4FD",
+        "goed": "#6FF08F", "goed_zacht": "#0E2A16", "let_op": "#FFEE32", "let_op_zacht": "#2E2A08", "fout": "#FF9EA3",
+        "fout_zacht": "#331214", "schaduw": "rgba(0,0,0,0)", "knop": "#000000", "knop_hover": "#161616",
+        "schuif_uit": "#C4C4C4", "map_voor": "#C4C4C4", "map_achter": "#8C8C8C", "map_teken": "#000000",
+        "knop_hoofd": "#D6B4FD", "knop_hoofd_hover": "#E4CCFE", "accent_gekozen": "#D6B4FD", "knop_druk": "#262626",
+        "knop_hoofd_druk": "#EEDDFE",
+    },
+}
+# Selected text in other programs (the colour scheme's Selection group), as in Windows: (background, text), 7:1 too.
+CONTRAST_SELECTION = {"aquatic": ("#8EE3F0", "#263B50"), "desert": ("#8A3608", "#FFF5E3"),
+                      "dusk": ("#A1BFDE", "#212D3B"), "night-sky": ("#D6B4FD", "#2B2B2B")}
+# The names people see (Dutch, English) and the KDE colour scheme of each theme.
+CONTRAST_NAMES = {"aquatic": ("Water", "Aquatic"), "desert": ("Woestijn", "Desert"), "dusk": ("Schemer", "Dusk"),
+                  "night-sky": ("Nachthemel", "Night sky")}
+CONTRAST_SCHEMES = {"aquatic": "BugOSContrastAquatic", "desert": "BugOSContrastDesert",
+                    "dusk": "BugOSContrastDusk", "night-sky": "BugOSContrastNightSky"}
+
+
+def contrast_is_dark(name: str) -> bool:
+    """Is this contrast theme a dark one (light text on a dark page)? Only Desert is light."""
+    h = CONTRAST_THEMES[name]["achter"].lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    return r * 299 + g * 587 + b * 114 < 128000
+
+
+def thema_kleuren(donker: bool, zwart: bool = False, contrast: str = "") -> dict[str, str]:
+    """The colours for light, dark, or dark with true black (zwart only counts in dark). A contrast theme (its key in
+    CONTRAST_THEMES) replaces all of them."""
+    if contrast in CONTRAST_THEMES:
+        return dict(CONTRAST_THEMES[contrast])
     if not donker:
         return dict(KLEUREN["licht"])
     return {**KLEUREN["donker"], **ZWART} if zwart else dict(KLEUREN["donker"])
@@ -171,6 +239,7 @@ DISPLAY = "Inter"
 K: dict[str, str] = dict(KLEUREN["licht"])  # actieve kleuren (wordt gezet door maak_app)
 DONKER = False
 ZWART_AAN = False   # dark with true black (OLED), see ZWART
+CONTRAST = ""       # the contrast theme in use (a key of CONTRAST_THEMES), or "" for none
 # Hoeveel groter de letters zijn dan gewoon (KDE: 10 punten gewoon, 12 bij 'Grote letters'). maak_app zet hem,
 # en alle letters van de BugOS-apps (die in pixels staan) groeien mee (U067).
 SCHAAL = 1.0
@@ -195,8 +264,16 @@ def schaal_css(css: str) -> str:
     return re.sub(r"font-size:\s*(\d+(?:\.\d+)?)px", lambda m: f"font-size: {px(float(m.group(1)))}px", css)
 
 
+def _vast_thema() -> bool:
+    """BUGOS_THEMA (previews, tests) fixes the theme: licht, donker, zwart, or contrast:<name>."""
+    keuze = os.environ.get("BUGOS_THEMA") or ""
+    return keuze in ("licht", "donker", "zwart") or keuze.removeprefix("contrast:") in CONTRAST_THEMES
+
+
 def _kies_thema(app: QApplication) -> bool:
-    keuze = os.environ.get("BUGOS_THEMA")
+    keuze = os.environ.get("BUGOS_THEMA") or ""
+    if keuze.removeprefix("contrast:") in CONTRAST_THEMES:
+        return contrast_is_dark(keuze.removeprefix("contrast:"))
     if keuze in ("licht", "donker", "zwart"):
         return keuze != "licht"
     try:
@@ -258,11 +335,22 @@ def _kdeglobals_lezer():
     return lees
 
 
+def systeem_contrast() -> str:
+    """The contrast theme the system uses (its colour scheme is one of CONTRAST_SCHEMES), or "". BUGOS_THEMA
+    (previews, tests) answers without looking: contrast:<name> is that theme, anything else none."""
+    if _vast_thema():
+        keuze = (os.environ.get("BUGOS_THEMA") or "").removeprefix("contrast:")
+        return keuze if keuze in CONTRAST_THEMES else ""
+    lees = _kdeglobals_lezer()
+    schema = (lees("General", "ColorScheme") or "") if lees is not None else ""
+    return next((naam for naam, s in CONTRAST_SCHEMES.items() if s == schema), "")
+
+
 def systeem_zwart() -> bool:
     """Is the system on dark with true black (the colour scheme BugOSBlack, Settings > Appearance)?
     BUGOS_THEMA=zwart (previews, tests) says yes without looking."""
     keuze = os.environ.get("BUGOS_THEMA")
-    if keuze in ("licht", "donker", "zwart"):
+    if _vast_thema():
         return keuze == "zwart"
     lees = _kdeglobals_lezer()
     return lees is not None and (lees("General", "ColorScheme") or "") == "BugOSBlack"
@@ -488,6 +576,23 @@ QSlider::handle:horizontal {{ width: 18px; height: 18px; margin: -6px 0; border-
   border: 1px solid {k['rand_sterk']}; }}
 QSlider::groove:horizontal:disabled, QSlider::sub-page:horizontal:disabled {{ background: {k['knop']}; }}
 QSlider[ring="true"]::handle:horizontal {{ border: 3px solid {k['accent']}; }}
+""") + (_contrast_stijlblad(k) if CONTRAST else "")
+
+
+def _contrast_stijlblad(k: dict[str, str]) -> str:
+    """With a contrast theme every surface has the page colour, so controls and cards show by a clear outline (like
+    Windows' contrast themes), and the slider is the theme's accent instead of the red gradient. Selected text and
+    rows use the theme's selection colours (CONTRAST_SELECTION, 7:1)."""
+    sel, sel_tekst = CONTRAST_SELECTION.get(CONTRAST, (k["accent"], k["accent_tekst"]))
+    return schaal_css(f"""
+QLineEdit, QTextEdit, QPlainTextEdit, QAbstractItemView {{ selection-background-color: {sel};
+  selection-color: {sel_tekst}; }}
+QPushButton {{ border: 1px solid {k['rand_sterk']}; }}
+QPushButton[soort="hoofd"] {{ border: 1px solid {k['knop_hoofd']}; }}
+QPushButton[ring="true"], QPushButton[soort="rand"][ring="true"] {{ border: 2px solid {k['accent']}; }}
+QFrame[kaart="true"], QPushButton#tegel, QLineEdit, QComboBox {{ border: 1px solid {k['rand_sterk']}; }}
+QSlider::sub-page:horizontal {{ background: {k['accent']}; }}
+QSlider::handle:horizontal {{ background: {k['tekst']}; border: 2px solid {k['achter']}; }}
 """)
 
 
@@ -503,6 +608,8 @@ def _palet(k: dict[str, str]) -> QPalette:
         QPalette.ColorRole.Mid: k["rand"], QPalette.ColorRole.Midlight: k["rand"],
         QPalette.ColorRole.Link: k["accent"],
     }
+    if CONTRAST in CONTRAST_SELECTION:   # a contrast theme: its own selection colours (7:1), not the accent
+        rollen[QPalette.ColorRole.Highlight], rollen[QPalette.ColorRole.HighlightedText] = CONTRAST_SELECTION[CONTRAST]
     for rol, kleur in rollen.items():
         p.setColor(rol, QColor(kleur))
     p.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, QColor(k["tekst3"]))
@@ -916,11 +1023,12 @@ def maak_app(naam: str, bureaublad_bestand: str, args: Sequence[str], een_keer: 
     app.setWindowIcon(QIcon.fromTheme(icon_name, QIcon.fromTheme("bugos-logo", QIcon("/usr/share/bugos/logo.svg"))))
     app.setProperty("bugos_app_name", app_name)
     _laad_lettertypes()
-    global ZWART_AAN
+    global ZWART_AAN, CONTRAST
     DONKER = _kies_thema(app)
-    ZWART_AAN = DONKER and systeem_zwart()
+    CONTRAST = systeem_contrast()
+    ZWART_AAN = DONKER and not CONTRAST and systeem_zwart()
     K.clear()
-    K.update(thema_kleuren(DONKER, ZWART_AAN))
+    K.update(thema_kleuren(DONKER, ZWART_AAN, CONTRAST))
     app.setStyle("Fusion")
     app.setPalette(_palet(K))
     # Inter is de BugOS-letter; gebruik hem als het systeem een algemene letter geeft.
@@ -963,13 +1071,15 @@ def _stijl_adres(app: QApplication) -> int:
     return int(shiboken6.getCppPointer(stijl)[0]) if stijl is not None else 0
 
 
-def zet_thema(donker: bool, app: QApplication | None = None, zwart: bool | None = None) -> bool:
+def zet_thema(donker: bool, app: QApplication | None = None, zwart: bool | None = None,
+              contrast: str | None = None) -> bool:
     """Zet de kleuren van deze app op licht of donker, terwijl hij open is. True als er iets veranderde.
-    zwart: dark with true black (OLED); None keeps what it was.
+    zwart: dark with true black (OLED); None keeps what it was. contrast: a contrast theme (a key of CONTRAST_THEMES,
+    "" for none); None keeps what it was. A contrast theme decides dark or light itself.
 
     Ook als het thema hetzelfde bleef, zetten we de stijl (Fusion) en het palet terug: KDE kan bij een wissel
     van de programmastijl (bugos-theme stuurt StyleChanged, A-01) zijn eigen stijl en palet in de app zetten."""
-    global DONKER, ZWART_AAN
+    global DONKER, ZWART_AAN, CONTRAST
     app = app or QApplication.instance()
     if app is None:
         return False
@@ -980,14 +1090,17 @@ def zet_thema(donker: bool, app: QApplication | None = None, zwart: bool | None 
         app.setStyle("Fusion")
         app.setStyleSheet(_stijlblad(K))
         app.setProperty("bugos_stijl", _stijl_adres(app))
+    contrast = CONTRAST if contrast is None else (contrast if contrast in CONTRAST_THEMES else "")
+    if contrast:
+        donker = contrast_is_dark(contrast)
     zwart = ZWART_AAN if zwart is None else zwart
-    zwart = bool(zwart and donker)
-    if donker == DONKER and zwart == ZWART_AAN:
+    zwart = bool(zwart and donker and not contrast)
+    if donker == DONKER and zwart == ZWART_AAN and contrast == CONTRAST:
         app.setPalette(_palet(K))
         return False
-    DONKER, ZWART_AAN = donker, zwart
+    DONKER, ZWART_AAN, CONTRAST = donker, zwart, contrast
     K.clear()
-    K.update(thema_kleuren(donker, zwart))
+    K.update(thema_kleuren(donker, zwart, contrast))
     app.setPalette(_palet(K))
     app.setStyleSheet(_stijlblad(K))
     app.setProperty("bugos_stijl", _stijl_adres(app))   # ons eigen nieuwe stijlblad is geen vreemde stijl
@@ -1022,7 +1135,7 @@ def _volg_systeem(app: QApplication) -> None:
     wachter het bestand kwijt, dus na elke melding zetten we hem opnieuw. Een korte timer (300 ms) voegt de
     meldingen van één wissel samen (kleurenschema, stijl, Plasma-stijl schrijven allemaal in kdeglobals).
     BUGOS_THEMA=licht/donker (voorbeelden, tests): vast thema, niet volgen."""
-    if os.environ.get("BUGOS_THEMA") in ("licht", "donker", "zwart"):
+    if _vast_thema():
         return
     from PySide6.QtCore import QFileSystemWatcher, QTimer
     config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
@@ -1049,7 +1162,7 @@ def _volg_systeem(app: QApplication) -> None:
         bewaak()
         nu = systeem_donker()
         if nu is not None:
-            zet_thema(nu, app, zwart=nu and systeem_zwart())
+            zet_thema(nu, app, zwart=nu and systeem_zwart(), contrast=systeem_contrast())
 
     wachter.fileChanged.connect(lambda _p: timer.start())
     wachter.directoryChanged.connect(lambda _p: timer.start())
@@ -1275,6 +1388,7 @@ LIJN = {
     "zon": '<circle cx="12" cy="12" r="3.8"/><path d="M12 2.8v2.2M12 19v2.2M2.8 12H5M19 12h2.2M5.5 5.5l1.6 1.6'
            'M16.9 16.9l1.6 1.6M5.5 18.5l1.6-1.6M16.9 7.1l1.6-1.6"/>',
     "maan": '<path d="M19.5 14.6A8 8 0 1 1 9.4 4.5a6.4 6.4 0 0 0 10.1 10.1z"/>',
+    "contrast": '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="{k}"/>',
     "muis": '<rect x="7" y="3.5" width="10" height="17" rx="5"/><path d="M12 3.5v5M7 10.5h10"/>',
     "bel": '<path d="M6.5 16.5v-5.5a5.5 5.5 0 0 1 11 0v5.5l1.5 2h-14z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
     "persoon": '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>',

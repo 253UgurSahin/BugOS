@@ -15,7 +15,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from tokens import KLEUREN, LETTERS, MATEN, ROOD_VERLOOP, ROOD_VERLOOP_DONKER, SYSTEM, ZWART  # noqa: E402
+from tokens import (CONTRAST_THEMES, KLEUREN, LETTERS, MATEN, ROOD_VERLOOP, ROOD_VERLOOP_DONKER, SYSTEM,  # noqa: E402
+                    ZWART)
 
 DOELEN = [SYSTEM / "usr/share/plasma/plasmoids" / p / "contents/ui/Design.qml"
           for p in ("org.bugos.startmenu", "org.bugos.quickmenu")]
@@ -50,23 +51,31 @@ def maak() -> str:
          "import QtQuick", "", "QtObject {",
          "    property bool donker: false",
          "    // Dark with true black (OLED, Settings > Appearance): the window colour of the scheme is pure black.",
-         "    property bool zwart: false", ""]
-    for k in licht:
-        if k not in donker:
-            continue
+         "    property bool zwart: false",
+         "    // A contrast theme (Settings > Easier to see > Contrast themes): 'aquatic', 'desert', 'dusk', 'night-sky'",
+         "    // or '' for none. It replaces every colour below (CONTRAST_THEMES in bugos_ui.py).",
+         '    property string contrast: ""']
+    kleuren = [k for k in licht if k in donker and not licht[k].startswith("rgba") and not donker[k].startswith("rgba")]
+    r.append("    readonly property var contrastKleuren: ({")
+    for naam, c in CONTRAST_THEMES.items():
+        delen = ", ".join(f'{qml_naam(k)}: "{c[k]}"' for k in kleuren)
+        r.append(f'        "{naam}": {{ {delen} }},')
+    r.append("    })")
+    r.append("    readonly property var ck: contrastKleuren[contrast] || null")
+    r.append("")
+    for k in kleuren:
         a, b = licht[k], donker[k]
-        if a.startswith("rgba") or b.startswith("rgba"):
-            continue  # schaduwen: QML tekent die zelf niet
+        q = qml_naam(k)
         if k in ZWART and not ZWART[k].startswith("rgba"):
-            r.append(f'    readonly property color {qml_naam(k)}: donker ? (zwart ? "{ZWART[k]}" : "{b}") : "{a}"')
+            r.append(f'    readonly property color {q}: ck ? ck.{q} : donker ? (zwart ? "{ZWART[k]}" : "{b}") : "{a}"')
         else:
-            r.append(f'    readonly property color {qml_naam(k)}: donker ? "{b}" : "{a}"')
+            r.append(f'    readonly property color {q}: ck ? ck.{q} : donker ? "{b}" : "{a}"')
     # The background of a surface drawn straight on the desktop (taskbar, menus, notifications, tooltips, the OSD in
     # bugos-shell): a card (vlak) in light and dark, and with true black the page colour itself, so an OLED screen is
     # off behind it. Its border (rand) and the rows on it (knop, vlakHover) keep it readable.
-    r.append(f'    readonly property color surface: donker ? (zwart ? "{ZWART["achter"]}" : "{donker["vlak"]}") : "{licht["vlak"]}"')
-    r.append(f'    readonly property color verloopBegin: donker ? "{ROOD_VERLOOP_DONKER[0]}" : "{ROOD_VERLOOP[0]}"')
-    r.append(f'    readonly property color verloopEind: donker ? "{ROOD_VERLOOP_DONKER[1]}" : "{ROOD_VERLOOP[1]}"')
+    r.append(f'    readonly property color surface: ck ? ck.vlak : donker ? (zwart ? "{ZWART["achter"]}" : "{donker["vlak"]}") : "{licht["vlak"]}"')
+    r.append(f'    readonly property color verloopBegin: ck ? ck.accent : donker ? "{ROOD_VERLOOP_DONKER[0]}" : "{ROOD_VERLOOP[0]}"')
+    r.append(f'    readonly property color verloopEind: ck ? ck.accent : donker ? "{ROOD_VERLOOP_DONKER[1]}" : "{ROOD_VERLOOP[1]}"')
     r.append("")
     r.append(f"    readonly property int rKnop: {MATEN['knop']}     // knoppen, velden, regels")
     r.append(f"    readonly property int rPil: {MATEN['pil']}      // buttons (pills)")

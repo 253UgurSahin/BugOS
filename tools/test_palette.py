@@ -129,10 +129,10 @@ check('"Background"="0 0 0"' in (SYSTEM / "usr/share/bugos/wine/zwart.reg").read
       "Windows programs: zwart.reg with a black desktop")
 for plasmoid in ("org.bugos.startmenu", "org.bugos.quickmenu"):
     d = (SYSTEM / f"usr/share/plasma/plasmoids/{plasmoid}/contents/ui/Design.qml").read_text(encoding="utf-8")
-    check("property bool zwart" in d and 'achter: donker ? (zwart ? "#000000"' in d,
+    check("property bool zwart" in d and 'achter: ck ? ck.achter : donker ? (zwart ? "#000000"' in d,
           f"{plasmoid}: Design.qml knows true black")
     # The surface of what bugos-shell draws straight on the desktop: pure black with true black, a card otherwise.
-    check(f'surface: donker ? (zwart ? "#000000" : "{kleuren_voor("donker")["vlak"]}") : "{kleuren_voor("licht")["vlak"]}"' in d,
+    check(f'surface: ck ? ck.vlak : donker ? (zwart ? "#000000" : "{kleuren_voor("donker")["vlak"]}") : "{kleuren_voor("licht")["vlak"]}"' in d,
           f"{plasmoid}: Design.qml has a surface colour: #000000 with true black, the card colour (vlak) otherwise")
 for qml, naam in ((SYSTEM / "usr/share/bugos/shell/Shell.qml", "the desktop shell"),
                   (SYSTEM / "usr/share/plasma/plasmoids/org.bugos.startmenu/contents/ui/StartMenu.qml", "start menu"),

@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Contrast themes
+Name[nl]=Contrastthema's
+Comment=Turn the last contrast theme on or off
+Comment[nl]=Het laatste contrastthema aan- of uitzetten
+Exec=bugos-theme contrast toggle
+Icon=preferences-desktop-color
+NoDisplay=true
+Categories=Settings;
+# The global shortcut, as in Windows 11 (Left Alt+Left Shift+Print Screen). KGlobalAccel reads X-KDE-Shortcuts from
+# hidden apps in /usr/share/applications and does not tell left and right modifiers apart. Alt+Shift+Print is free in
+# Plasma 6.8 and in BugOS (tools/test_sneltoetsen.py, section H).
+X-KDE-Shortcuts=Alt+Shift+Print
+Terminal=false

@@ -14,7 +14,7 @@ How a page uses it:
     self.deps.update(zero_rpm=True, fan_custom=True)                  # what the page knows; re-checked at once
 
 A condition reads facts: what the page itself knows (update(), the facts each entry lists in `needs`) and a few shared
-ones that any page can read cheaply (READERS: game mode, dark, true black, Start in Console mode). The shared ones are
+ones that any page can read cheaply (READERS: game mode, dark, true black, contrast theme, Start in Console mode). The shared ones are
 read again on every refresh, and a file watcher on ~/.config/bugos refreshes every open page when game mode or true
 black changes elsewhere (the quick menu, the Start menu). The link opens the other setting the way search does
 (Instellingen.ga_naar_instelling: the page, scrolled to the row, a short flash).
@@ -32,6 +32,9 @@ What each pair does in the backend, so the line is honest (checked 2026-12):
   * HDR in games (PROTON_ENABLE_WAYLAND): Proton only gets HDR from a screen that has HDR on (Display).
   * True black: only in dark (bugos-theme BugOSBlack); the new desktop's taskbar is then solid #000000 whatever its
     background choice (Paneel.qml glas).
+  * Contrast themes (bugos-theme contrast): the BugOSContrast* colour scheme replaces light or dark, true black and
+    the accent colour everywhere (KDE, Kvantum, the BugOS apps, the shell); 'licht', 'donker' and 'zwart' are only
+    remembered for when the contrast theme is turned off. BugOS has no accent colour setting, so that part has no row.
   * Start in Console mode signs in without a password (60-bugos-console.conf), and Sign-in options counts it as such.
 """
 
@@ -147,18 +150,32 @@ DEPENDENCIES: list[Dependency] = [
         ("hdr_games_offered", "display_hdr")),
     # ----------------------------------------------------------------------------------- appearance, bar ---
     Dependency(
+        "appearance-theme-contrast", "uiterlijk", "section-theme", "contrast", "section-contrast-theme",
+        ("Contrastthema", "Contrast theme"),
+        "a contrast theme is on (it sets the colours; light or dark is kept for when it is off)",
+        lambda f: bool(f["contrast"]),
+        lambda f: t("Een {link} staat aan en bepaalt de kleuren.", "A {link} is on and sets the colours."),
+        ("contrast",), disables=True),
+    Dependency(
         "appearance-true-black-dark", "uiterlijk", "true-black-oled", "uiterlijk", "section-theme", ("Donker", "Dark"),
-        "the Light theme (true black is only for Dark)",
-        lambda f: not f["dark"],
-        lambda f: t("Werkt alleen met het thema {link}.", "Only works with the {link} theme."), ("dark",),
+        "the Light theme (true black is only for Dark), with no contrast theme on",
+        lambda f: not f["dark"] and not f["contrast"],
+        lambda f: t("Werkt alleen met het thema {link}.", "Only works with the {link} theme."), ("dark", "contrast"),
+        disables=True),
+    Dependency(
+        "appearance-true-black-contrast", "uiterlijk", "true-black-oled", "contrast", "section-contrast-theme",
+        ("Contrastthema", "Contrast theme"),
+        "a contrast theme is on (it has its own background)",
+        lambda f: bool(f["contrast"]),
+        lambda f: t("Uit zolang een {link} aan staat.", "Off while a {link} is on."), ("contrast",),
         disables=True),
     Dependency(
         "taskbar-background-true-black", "taakbalk", "section-background-of-the-bar", "uiterlijk", "true-black-oled",
         ("Echt zwart", "True black"),
         "the new desktop's taskbar, in Dark with True black on (the bar is solid black)",
-        lambda f: f["shell_taskbar"] and f["dark"] and f["true_black"],
+        lambda f: f["shell_taskbar"] and f["dark"] and f["true_black"] and not f["contrast"],
         lambda f: t("{link} staat aan: de balk is helemaal zwart.", "{link} is on: the bar is solid black."),
-        ("shell_taskbar", "dark", "true_black"), disables=True),
+        ("shell_taskbar", "dark", "true_black", "contrast"), disables=True),
     Dependency(
         "taskbar-all-apps-view", "taakbalk", "section-all-apps", "taakbalk", "section-below-pinned",
         ("Onder Vastgezet", "Below Pinned"),
@@ -217,6 +234,15 @@ def read_true_black() -> bool:
         return False
 
 
+def read_contrast() -> str:
+    """The contrast theme in use ('' for none): ~/.config/bugos/contrast, written by bugos-theme."""
+    import bugos_config as bi
+    try:
+        return bi.contrast()
+    except OSError:
+        return ""
+
+
 CONSOLE_AUTOSTART = Path(os.environ.get("BUGOS_CONSOLE_AUTOSTART", "/etc/sddm.conf.d/60-bugos-console.conf"))
 
 
@@ -239,6 +265,7 @@ READERS: dict[str, Callable[[], object]] = {
     "game_mode": read_game_mode,
     "dark": read_dark,
     "true_black": read_true_black,
+    "contrast": read_contrast,
     "console_autostart": read_console_autostart,
 }
 
@@ -371,6 +398,8 @@ class Notes(QObject):
             facts = self.current_facts()
         except RuntimeError:   # the page is gone
             return
+        held: set[int] = set()   # widgets an active entry disables (two entries can block the same row)
+        released: list[QWidget] = []
         for key, line in self.lines.items():
             on = self.active(key, facts)
             if on:
@@ -379,11 +408,14 @@ class Notes(QObject):
             if on and self.blocks.get(key):
                 for w in self.blocks[key]:
                     w.setEnabled(False)
+                    held.add(id(w))
                 self.blocked.add(key)
             elif not on and key in self.blocked:
-                for w in self.blocks[key]:
-                    w.setEnabled(True)
+                released.extend(self.blocks[key])
                 self.blocked.discard(key)
+        for w in released:
+            if id(w) not in held:
+                w.setEnabled(True)
 
     def open_source(self, dep: Dependency) -> None:
         """The link: open the setting that takes precedence, as search does."""

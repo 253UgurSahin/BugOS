@@ -1337,7 +1337,10 @@ class UiterlijkPagina(Schakelaars, Blad):
         self.lay.addWidget(thema_kaart)
         # Only in dark: in light the row is disabled and says so (bugos_settings_dependencies).
         self.deps = deps.Notes(self)
+        self.deps.attach("appearance-theme-contrast", layout=thema_kaart.lay, index=1,
+                         blocks=list(self.thema.values()))
         self.deps.attach("appearance-true-black-dark", self.zwart_rij)
+        self.deps.attach("appearance-true-black-contrast", self.zwart_rij)
         self.deps.refresh()
         # Background: the pictures, a dashed '+' tile for your own photo, and the same as a red text link.
         self.eigen = QPushButton(t("Eigen foto kiezen…", "Choose your own photo…"))

@@ -403,6 +403,7 @@ BETA_PAGES = frozenset({
     "graphics-card",     # Apps and gaming > Graphics card (FSR 4 / DLSS upgrade, performance tuning)
     "firewall",          # Account and privacy > Firewall
     "troubleshoot",      # Updates and system > Troubleshoot
+    "contrast",          # Easier to see > Contrast themes
 })
 BETA_ROWS = frozenset({
     "energie/battery-health",

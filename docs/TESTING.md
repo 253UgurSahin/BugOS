@@ -504,6 +504,14 @@ the card, the driver from `cat /sys/module/nvidia/version` and whether it is a d
 - [ ] Advanced > **Details**: right-click the column header to add Command line or Threads; it is remembered
 - [ ] Troubleshoot on a nearly full disk: the storage check says so, and **What takes up the most space** shows your biggest folders
 
+**Contrast themes and screen readers** (Settings > Easier to see)
+- [ ] **Contrast themes** (Beta): pick Aquatic, Desert, Dusk and Night sky in turn and press **Apply**: Settings, Files, the Store, a KDE app (Dolphin or KWrite), a GTK app (Firefox, LibreOffice) and the taskbar, Start, quick menu and notifications all change within a second or two, with outlined buttons and readable selected text
+- [ ] With a contrast theme on: Settings > Appearance shows the theme pictures and True black disabled with "A Contrast theme is on…"; picking None + Apply gives back exactly the light or dark (and true black) you had before
+- [ ] **Alt+Shift+PrtSc** (either Alt and Shift) turns the last contrast theme off and on again, from any app and from the desktop; it does not start the Snipping Tool
+- [ ] Sign out and in with a contrast theme on: it stays on, and the first-login true black default does not undo it
+- [ ] Windows programs (Wine) keep their light or dark colours under a contrast theme (known gap, not yet themed)
+- [ ] Orca (Settings > Easier to see > Screen reader): Tab through Settings, Files, the Store and Task Manager: every button, field, list and switch is read with a name, and the focus ring is visible; in the shell, the overview's window cards and close buttons and the compact notifications are read too
+
 ## Downloading BugOS Switch (for Windows)
 
 - Go to **Actions**, then **Windows-overstap**, pick the latest green run and download **BugOS-Switch** at the bottom.
