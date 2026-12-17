@@ -1,0 +1,320 @@
+"""BugOS Settings: Keyboard shortcuts (Devices > Keyboard > Keyboard shortcuts), the BugOS page instead of KDE's
+kcm_keys.
+
+The overview lists the system parts (Windows and desktops, Taskbar and Start, Sign out and lock...) and the apps that
+have shortcuts; a click opens that part's shortcuts. Search finds a shortcut by its name, its part or its keys. A
+shortcut's key button records a new key (other shortcuts are blocked meanwhile); its '...' menu resets it or removes
+it. A key that another shortcut already has: BugOS asks first (Replace or Cancel). The data and writes are in
+bugos_shortcuts (kglobalaccel over D-Bus).
+"""
+
+from __future__ import annotations
+
+import bugos_shortcuts as sc
+from bugos_ui import Chip, Groep, Knop, Rij, Zoekveld, label, px, sectie, t, vraag_ja, zoeksleutel
+from bugos_settings_onderdelen import Blad, meer_knop, op_achtergrond
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QKeySequence
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout, QWidget
+
+MODIFIERS = (Qt.Key.Key_Control, Qt.Key.Key_Shift, Qt.Key.Key_Alt, Qt.Key.Key_Meta, Qt.Key.Key_AltGr,
+             Qt.Key.Key_Super_L, Qt.Key.Key_Super_R, Qt.Key.Key_Hyper_L, Qt.Key.Key_Hyper_R)
+MODIFIER_MASK = (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+                 | Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier)
+SEARCH_LIMIT = 60   # results shown at once while searching
+
+
+def key_text(key: int) -> str:
+    """A Qt key combination as people read it, with Win for the Windows key: 268435525 -> 'Win+E'."""
+    if not key:
+        return ""
+    tekst = QKeySequence(key).toString(QKeySequence.SequenceFormat.NativeText)
+    parts = ["Win" if p == "Meta" else p for p in tekst.split("+")] if tekst != "+" else [tekst]
+    return "+".join(parts) or tekst
+
+
+def keys_text(keys: list[int]) -> str:
+    return ", ".join(key_text(k) for k in keys if k)
+
+
+class KeyCaptureDialog(QDialog):
+    """'Press the new shortcut': records one key combination (a lone Windows key counts when it is let go). Esc
+    without modifiers cancels. Save is there once something was pressed."""
+
+    def __init__(self, ouder: QWidget, naam: str, huidig: list[int]):
+        super().__init__(ouder)
+        self.setModal(True)
+        self.setWindowTitle(t("Sneltoets veranderen", "Change shortcut"))
+        self.setMinimumWidth(px(440))
+        self.key = 0
+        self._alleen_meta = False
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 22, 24, 20)
+        lay.setSpacing(12)
+        lay.addWidget(label(t("Sneltoets veranderen", "Change shortcut"), "kop2"))
+        lay.addWidget(label(naam, "sub"))
+        self.toetsen = label(t("Druk op de nieuwe toetsen…", "Press the new keys…"), "kop3")
+        self.toetsen.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.toetsen.setMinimumHeight(px(64))
+        self.toetsen.setAccessibleName(t("Nieuwe sneltoets", "New shortcut"))
+        lay.addWidget(self.toetsen)
+        self.nu = label(t("Nu: {keys}", "Now: {keys}").format(keys=keys_text(huidig)) if huidig else
+                        t("Nu: geen sneltoets", "Now: no shortcut"), "klein")
+        lay.addWidget(self.nu)
+        knoppen = QHBoxLayout()
+        knoppen.addStretch(1)
+        self.annuleer = Knop(t("Annuleren", "Cancel"), "stil")
+        self.annuleer.clicked.connect(self.reject)
+        self.annuleer.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.bewaar = Knop(t("Opslaan", "Save"), "hoofd")
+        self.bewaar.clicked.connect(self.accept)
+        self.bewaar.setEnabled(False)
+        self.bewaar.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        knoppen.addWidget(self.annuleer)
+        knoppen.addWidget(self.bewaar)
+        lay.addLayout(knoppen)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        self.grabKeyboard()   # every key to the recorder, also Tab and keys the buttons would take
+
+    def done(self, r: int) -> None:
+        self.releaseKeyboard()
+        super().done(r)
+
+    def event(self, e) -> bool:  # noqa: D401
+        # Tab and Shift+Tab are keys too (Alt+Tab): not focus moves while recording.
+        if e.type() == QEvent.Type.KeyPress and e.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+            self.keyPressEvent(e)
+            return True
+        return super().event(e)
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        key = Qt.Key(e.key())
+        mods = e.modifiers() & MODIFIER_MASK
+        if key == Qt.Key.Key_Escape and not mods:
+            self.reject()
+            return
+        if key in MODIFIERS or key == Qt.Key.Key_unknown:
+            self._alleen_meta = key in (Qt.Key.Key_Meta, Qt.Key.Key_Super_L, Qt.Key.Key_Super_R) and not (
+                mods & ~Qt.KeyboardModifier.MetaModifier)
+            deel = key_text(int(mods.value)) if hasattr(mods, "value") else ""
+            self.toetsen.setText((deel + "+…") if deel else t("Druk op de nieuwe toetsen…", "Press the new keys…"))
+            return
+        if key == Qt.Key.Key_Backtab:
+            key = Qt.Key.Key_Tab
+            mods |= Qt.KeyboardModifier.ShiftModifier
+        self._alleen_meta = False
+        self.zet(int(mods.value) | int(key))
+
+    def keyReleaseEvent(self, e) -> None:  # noqa: N802
+        if self._alleen_meta and Qt.Key(e.key()) in (Qt.Key.Key_Meta, Qt.Key.Key_Super_L, Qt.Key.Key_Super_R):
+            self._alleen_meta = False
+            self.zet(sc.KEY_META)   # the Windows key on its own (opens Start)
+
+    def zet(self, key: int) -> None:
+        self.key = key
+        self.toetsen.setText(key_text(key))
+        self.bewaar.setEnabled(True)
+
+
+class ShortcutsPage(Blad):
+    sleutel, icoon = "shortcuts", "toetsenbord"
+    titel_nl, titel_en = "Sneltoetsen", "Keyboard shortcuts"
+    uitleg_nl = "Toetscombinaties voor vensters, de taakbalk en apps."
+    uitleg_en = "Key combinations for windows, the taskbar and apps."
+    zoekwoorden = ("sneltoets sneltoetsen toetscombinatie toetscombinaties sneltoets veranderen sneltoets wijzigen "
+                   "standaard terugzetten windows-toets win "
+                   "keyboard shortcuts shortcut hotkey hotkeys key combination change shortcut reset shortcut "
+                   "global shortcuts windows key kglobalaccel kcm_keys")
+    kde = "kcm_keys"
+
+    comps: list | None = None
+    open_id = ""      # the component whose shortcuts are open, or '' for the overview
+
+    def bouw(self) -> None:
+        rij = QHBoxLayout()
+        rij.setSpacing(8)
+        self.zoek = Zoekveld(t("Zoek een sneltoets", "Search shortcuts"))
+        self.zoek.textChanged.connect(lambda _t: self.teken())
+        rij.addWidget(self.zoek, 1)
+        self.alles_terug = Knop(t("Alles terugzetten", "Reset all"), "rand", "lijn:verversen")
+        self.alles_terug.setToolTip(t("Alle sneltoetsen terug naar de standaard", "All shortcuts back to their defaults"))
+        self.alles_terug.clicked.connect(lambda _c=False: self.vraag_alles_terug())
+        rij.addWidget(self.alles_terug)
+        self.lay.addLayout(rij)
+        self.vak = QWidget()
+        self.vak_lay = QVBoxLayout(self.vak)
+        self.vak_lay.setContentsMargins(0, 0, 0, 0)
+        self.vak_lay.setSpacing(14)
+        self.lay.addWidget(self.vak)
+        self.laden = label(t("Even kijken…", "One moment…"), "klein")
+        self.vak_lay.addWidget(self.laden)
+
+    def ververs(self) -> None:
+        op_achtergrond(self, sc.components, self.toon)
+
+    def toon(self, comps) -> None:
+        self.comps = comps if isinstance(comps, list) else None
+        self.teken()
+
+    # ----------------------------------------------------------------------------------------- drawing ---
+    def _leeg(self) -> None:
+        while self.vak_lay.count():
+            item = self.vak_lay.takeAt(0)
+            if item.widget():
+                item.widget().hide()   # gone at once, not only when Qt deletes it later
+                item.widget().deleteLater()
+
+    def _kaart(self, kopje: str = "") -> Groep:
+        if kopje:
+            self.vak_lay.addWidget(sectie(kopje, wrap=True))
+        g = Groep()
+        g.lay.setContentsMargins(4, 4, 4, 4)
+        self.vak_lay.addWidget(g)
+        return g
+
+    def teken(self) -> None:
+        """Draw what fits now: the overview, one part's shortcuts, or the search results."""
+        self._leeg()
+        self.alles_terug.setEnabled(self.comps is not None)
+        if self.comps is None:
+            g = self._kaart()
+            g.voeg(Rij("info", t("Sneltoetsen zijn nu niet beschikbaar", "Shortcuts are not available right now"),
+                       t("De sneltoetsendienst antwoordt niet. Meld je af en weer aan.",
+                         "The shortcut service does not answer. Sign out and in again.")))
+            return
+        woorden = zoeksleutel(self.zoek.text()).split()
+        if woorden:
+            self.teken_zoeken(woorden)
+        elif self.open_id and any(c.id == self.open_id for c in self.comps):
+            self.teken_deel(next(c for c in self.comps if c.id == self.open_id))
+        else:
+            self.open_id = ""
+            self.teken_overzicht()
+
+    def teken_overzicht(self) -> None:
+        for area, kop in (("system", t("Systeem", "System")), ("apps", t("Apps", "Apps"))):
+            deel = [c for c in self.comps if c.area == area]
+            if not deel:
+                continue
+            g = self._kaart(kop)
+            for c in deel:
+                aantal = Chip(str(len(c.shortcuts)), "grijs")
+                aantal.setAccessibleName(t("{n} sneltoetsen", "{n} shortcuts").format(n=len(c.shortcuts)))
+                r = Rij("toetsenbord" if area == "system" else "apps", c.name, "", aantal, klikbaar=True, pijl=True)
+                r.geklikt.connect(lambda cid=c.id: self.open_deel(cid))
+                g.voeg(r)
+
+    def teken_deel(self, c) -> None:
+        terug = Knop(t("Alle sneltoetsen", "All shortcuts"), "stil", "lijn:links")
+        terug.clicked.connect(lambda _c=False: self.open_deel(""))
+        self.vak_lay.addWidget(terug, 0, Qt.AlignmentFlag.AlignLeft)
+        g = self._kaart(c.name)
+        for s in c.shortcuts:
+            g.voeg(self.rij(s))
+
+    def teken_zoeken(self, woorden: list[str]) -> None:
+        gevonden = []
+        for c in self.comps:
+            for s in c.shortcuts:
+                tekst = zoeksleutel(f"{s.name} {s.kde_name} {c.name} {keys_text(s.keys)}")
+                if all(w in tekst for w in woorden):
+                    gevonden.append((c, s))
+        g = self._kaart()
+        if not gevonden:
+            g.voeg(Rij("kruis", t("Niks gevonden", "Nothing found"), t("Probeer een ander woord.", "Try another word.")))
+            return
+        for c, s in gevonden[:SEARCH_LIMIT]:
+            g.voeg(self.rij(s, c.name))
+
+    def rij(self, s: sc.Shortcut, deel: str = "") -> Rij:
+        """One shortcut: its name, its part (when searching) or its default (when changed), the keys as a button that
+        records new ones, and '...' with Reset and Remove."""
+        uitleg = deel
+        if s.changed:
+            standaard = keys_text(s.defaults) or t("geen", "none")
+            extra = t("Standaard: {keys}", "Default: {keys}").format(keys=standaard)
+            uitleg = f"{uitleg} · {extra}" if uitleg else extra
+        rechts = QWidget()
+        rl = QHBoxLayout(rechts)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setSpacing(6)
+        knop = Knop(keys_text(s.keys) or t("Geen", "None"), "gewoon")
+        knop.setToolTip(t("Klik en druk op de nieuwe toetsen", "Click and press the new keys"))
+        knop.setAccessibleName(t("{name}: {keys}. Veranderen", "{name}: {keys}. Change").format(
+            name=s.name, keys=keys_text(s.keys) or t("geen sneltoets", "no shortcut")))
+        knop.clicked.connect(lambda _c=False, x=s: self.verander(x))
+        rl.addWidget(knop)
+        rl.addWidget(meer_knop(lambda x=s: self.menu(x)))
+        r = Rij("toetsenbord", s.name, uitleg, rechts, hoogte=52)
+        r.titel.setWordWrap(True)
+        r.setProperty("shortcut", f"{s.component}\n{s.action}")
+        return r
+
+    def menu(self, s: sc.Shortcut) -> list:
+        items = []
+        if s.changed:
+            items.append(("verversen", t("Standaard terugzetten", "Reset to default"),
+                          lambda: self.schrijf([(s, list(s.defaults))])))
+        if s.keys:
+            items.append(("kruis", t("Sneltoets weghalen", "Remove shortcut"), lambda: self.schrijf([(s, [])])))
+        items.append(("toetsenbord", t("Veranderen…", "Change…"), lambda: self.verander(s)))
+        return items
+
+    def open_deel(self, cid: str) -> None:
+        self.open_id = cid
+        self.teken()
+        self.verticalScrollBar().setValue(0)
+
+    # ----------------------------------------------------------------------------------------- changing ---
+    def vraag_toets(self, s: sc.Shortcut) -> int | None:
+        """The recording dialog (tests replace this). None: cancelled."""
+        d = KeyCaptureDialog(self.window(), s.name, s.keys)
+        sc.block(True)
+        try:
+            gekozen = d.exec() == QDialog.DialogCode.Accepted
+        finally:
+            sc.block(False)
+        return d.key if gekozen and d.key else None
+
+    def verander(self, s: sc.Shortcut) -> None:
+        key = self.vraag_toets(s)
+        if not key or key in s.keys and len(s.keys) == 1:
+            return
+        werk = [(s, [key])]
+        anderen = sc.conflicts(self.comps or [], key, s)
+        if anderen:
+            namen = ", ".join(f"'{o.name}'" for o in anderen)
+            if not vraag_ja(self, t("Sneltoets al in gebruik", "Shortcut already in use"),
+                            t("{keys} wordt al gebruikt voor {names}. Vervangen? Dan heeft dat geen sneltoets meer.",
+                              "{keys} is already used for {names}. Replace it? That one then has no shortcut.").format(
+                                keys=key_text(key), names=namen),
+                            t("Vervangen", "Replace"), enter_is_nee=True):
+                return
+            werk = [(o, [k for k in o.keys if k != key]) for o in anderen] + werk
+        self.schrijf(werk)
+
+    def vraag_alles_terug(self) -> None:
+        werk = [(s, list(s.defaults)) for c in self.comps or [] for s in c.shortcuts if s.changed]
+        if not werk:
+            self.melding.toon(t("Alle sneltoetsen staan al op de standaard.", "All shortcuts are already at their defaults."),
+                              "goed")
+            return
+        if vraag_ja(self, t("Alle sneltoetsen terugzetten?", "Reset all shortcuts?"),
+                    t("{n} veranderde sneltoetsen gaan terug naar de standaard.",
+                      "{n} changed shortcuts go back to their defaults.").format(n=len(werk)),
+                    t("Terugzetten", "Reset"), enter_is_nee=True):
+            self.schrijf(werk)
+
+    def schrijf(self, werk: list) -> None:
+        """Write the keys in the background, then read back what kglobalaccel really has."""
+        def doe() -> bool:
+            return all([sc.set_keys(s, keys) for s, keys in werk])
+
+        def klaar(ok) -> None:
+            if not ok:
+                self.melding.toon(t("Dat lukte niet.", "That did not work."), "fout")
+            self.ververs()
+        op_achtergrond(self, doe, klaar)

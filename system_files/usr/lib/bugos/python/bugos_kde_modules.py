@@ -119,6 +119,7 @@ COVERED = {
     "kcm_mouse": "muis",
     "kcm_touchpad": "muis",
     "kcm_keyboard": "toetsenbord",
+    "kcm_keys": "shortcuts",
     "kcm_access": "zien",
     "kcm_regionandlang": "tijd",
     "kcm_clock": "tijd",

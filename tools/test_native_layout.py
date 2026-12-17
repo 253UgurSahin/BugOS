@@ -900,7 +900,7 @@ if _resultaat is not None:
     _resultaat.geklikt.emit()
     verwerk()
     klopt(w.huidige() == "printers" and _nav.sleutel(_nav.currentRow()) == "printers"
-          and _nav.zichtbare_delen() == ["bluetooth", "printers", "muis"],
+          and _nav.zichtbare_delen() == ["bluetooth", "printers", "muis", "toetsenbord", "shortcuts"],
           f"B-13: the search result opens Devices > Printers in the sidebar ({w.huidige()}, {_nav.zichtbare_delen()})")
 w.zoekveld.setText("")
 verwerk()

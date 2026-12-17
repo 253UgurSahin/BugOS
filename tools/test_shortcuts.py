@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""Test of Settings > Devices > Keyboard > Keyboard shortcuts, the BugOS page instead of KDE's kcm_keys.
+
+A fake kglobalaccel answers the busctl calls of bugos_shortcuts the way KDE's shortcut service does (allComponents,
+allShortcutInfos with keys as ints and as four-int sequences, setForeignShortcutKeys, blockGlobalShortcuts) and keeps
+the shortcuts it is given, like ~/.config/kglobalshortcutsrc. Checked:
+
+  - reading: BugOS names for the system parts, apps by their own name, KDE internals hidden (activities, KRunner,
+    Konsole when BugOS hides it, an org.kde app without a visible .desktop file);
+  - writing: the exact setForeignShortcutKeys call, remove, reset one, reset all; other shortcuts are blocked while a
+    key is recorded;
+  - a key that another shortcut has: Replace takes it away from that one first, Cancel changes nothing;
+  - the page: overview, one part's shortcuts, search by name and by keys, the key recording dialog (Ctrl+Alt+T, the
+    Windows key alone, Esc), 'Win' instead of 'Meta';
+  - Settings: the page sits under Devices right after Keyboard, the Keyboard page links to it, and 'systemsettings
+    kcm_keys' (also from the Advanced page) opens it instead of KDE's window.
+
+Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_shortcuts.py
+"""
+
+from __future__ import annotations
+
+import copy
+import importlib.machinery
+import importlib.util
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PY = ROOT / "system_files" / "usr" / "lib" / "bugos" / "python"
+sys.path.insert(0, str(PY))
+sys.dont_write_bytecode = True
+TMP = Path(tempfile.mkdtemp(prefix="bugos-shortcuts-test-"))
+APPS = TMP / "applications"
+APPS.mkdir()
+os.environ.update(LC_ALL="C.UTF-8", LANGUAGE="en", HOME=str(TMP / "home"), XDG_CONFIG_HOME=str(TMP / "config"),
+                  BUGOS_APPLICATIONS=str(APPS), QT_QPA_PLATFORM=os.environ.get("QT_QPA_PLATFORM", "offscreen"))
+os.environ.pop("BUGOS_INSTELLINGEN_VOORBEELD", None)
+
+from PySide6.QtCore import QThreadPool, Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication, QDialog  # noqa: E402
+
+app = QApplication.instance() or QApplication(["test"])
+import bugos_config as bi  # noqa: E402
+import bugos_settings_shortcuts as page_mod  # noqa: E402
+import bugos_shortcuts as sc  # noqa: E402
+
+failures = 0
+
+
+def ok(condition: bool, what: str) -> None:
+    global failures
+    print(("OK    " if condition else "FAIL  ") + what, flush=True)
+    if not condition:
+        failures += 1
+
+
+def settle(rounds: int = 6) -> None:
+    for _ in range(rounds):
+        QThreadPool.globalInstance().waitForDone(3000)
+        app.processEvents()
+
+
+META, CTRL, ALT, SHIFT = 0x10000000, 0x04000000, 0x08000000, 0x02000000
+K = {"E": 0x45, "W": 0x57, "L": 0x4C, "T": 0x54, "D": 0x44, "F1": 0x01000030, "F4": 0x01000033, "Up": 0x01000013,
+     "PgUp": 0x01000016, "Del": 0x01000007, "Tab": 0x01000001, "Meta": 0x01000022}
+
+# .desktop files: Kate is a visible KDE app, Konsole is hidden by BugOS (NoDisplay), Spectacle is gone.
+(APPS / "org.kde.kate.desktop").write_text("[Desktop Entry]\nName=Kate\nExec=kate\n")
+(APPS / "org.kde.konsole.desktop").write_text("[Desktop Entry]\nName=Konsole\nNoDisplay=true\n")
+
+
+class FakeKGlobalAccel:
+    """kglobalaccel behind 'busctl --user call org.kde.kglobalaccel ... --json=short'."""
+
+    def __init__(self):
+        # component -> (friendly name, {action: [friendly, keys, defaults]}, key format: 'seq' (KF6) or 'int')
+        self.components = {
+            "kwin": ("KWin", {
+                "Window Maximize": ["Maximize Window", [META | K["PgUp"], META | K["Up"]], [META | K["PgUp"]]],
+                "Window Close": ["Close Window", [ALT | K["F4"]], [ALT | K["F4"]]],
+                "Overview": ["Toggle Overview", [META | K["W"]], [META | K["W"]]],
+                "Switch to Desktop 1": ["Switch to Desktop 1", [META | K["F1"]], [CTRL | K["F1"]]],
+                "Walk Through Windows": ["Walk Through Windows", [ALT | K["Tab"]], [ALT | K["Tab"]]],
+            }, "seq"),
+            "plasmashell": ("Plasma", {
+                "activate application launcher": ["Activate Application Launcher", [K["Meta"], ALT | K["F1"]],
+                                                  [K["Meta"], ALT | K["F1"]]],
+                "show dashboard": ["Show Desktop", [], [CTRL | 0x0100003B]],
+            }, "int"),
+            "ksmserver": ("Session Management", {
+                "Lock Session": ["Lock Session", [META | K["L"]], [META | K["L"]]],
+                "Log Out": ["Log Out", [CTRL | ALT | K["Del"]], [CTRL | ALT | K["Del"]]],
+            }, "seq"),
+            "ActivityManager": ("Activity Manager", {
+                "switch-to-activity-x": ["Switch to activity \"Default\"", [], []],
+                "next activity": ["Walk through activities", [META | K["Tab"]], [META | K["Tab"]]],
+            }, "seq"),
+            "org.kde.konsole.desktop": ("Konsole", {"_launch": ["Konsole", [CTRL | ALT | K["T"]], []]}, "seq"),
+            "org.kde.spectacle.desktop": ("Spectacle", {"RectangularRegionScreenShot": ["Capture Region", [], []]},
+                                          "seq"),
+            "org.kde.krunner.desktop": ("KRunner", {"_launch": ["KRunner", [ALT | 0x20], [ALT | 0x20]]}, "seq"),
+            "org.kde.kate.desktop": ("Kate", {"_launch": ["Kate", [], []]}, "seq"),
+            "bugos-captures.desktop": ("Captures", {
+                "SaveClip": ["Save a clip", [META | ALT | 0x47], [META | ALT | 0x47]],
+                "Record": ["Start or stop recording", [META | ALT | 0x52], [META | ALT | 0x52]],
+            }, "seq"),
+            "bugos-terminal.desktop": ("Terminal", {"_launch": ["Terminal", [CTRL | ALT | K["T"]],
+                                                                [CTRL | ALT | K["T"]]]}, "seq"),
+        }
+        self.calls: list[tuple] = []
+        self.blocked: list[bool] = []
+        self.up = True
+
+    def path(self, comp: str) -> str:
+        return "/component/" + "".join(ch if ch.isalnum() else "_" for ch in comp)
+
+    def keys_out(self, keys: list[int], fmt: str) -> list:
+        return [[[k, 0, 0, 0]] for k in keys] if fmt == "seq" else list(keys)
+
+    def __call__(self, *cmd, timeout=None, **_kw):
+        self.calls.append(cmd)
+        if not self.up:
+            return 1, ""
+        if cmd[:4] != ("busctl", "--user", "call", sc.DEST) or cmd[-1] != "--json=short":
+            return 1, ""
+        path, iface, method, *args = cmd[4:-1]
+        if (path, iface, method) == ("/kglobalaccel", "org.kde.KGlobalAccel", "allComponents"):
+            return 0, json.dumps({"type": "ao", "data": [[self.path(c) for c in self.components]]}) + "\n"
+        if iface == "org.kde.kglobalaccel.Component" and method == "allShortcutInfos":
+            comp = next((c for c in self.components if self.path(c) == path), None)
+            if comp is None:
+                return 1, ""
+            name, actions, fmt = self.components[comp]
+            infos = [[a, f, comp, name, "default", "Default Context", self.keys_out(keys, fmt),
+                      self.keys_out(defaults, fmt)] for a, (f, keys, defaults) in actions.items()]
+            return 0, json.dumps({"type": "a(ssssssaiai)", "data": [infos]}) + "\n"
+        if method == "setForeignShortcutKeys":
+            # asa(ai) 4 comp action compF actionF N (4 k 0 0 0)...
+            assert args[0] == "asa(ai)" and args[1] == "4", args
+            comp, action = args[2], args[3]
+            n = int(args[6])
+            rest = args[7:]
+            keys = [int(rest[i * 5 + 1]) for i in range(n)]
+            assert all(rest[i * 5] == "4" for i in range(n)) and len(rest) == 5 * n, rest
+            self.components[comp][1][action][1] = keys
+            return 0, json.dumps({"type": "", "data": []}) + "\n"
+        if method == "blockGlobalShortcuts":
+            self.blocked.append(args[1] == "true")
+            return 0, json.dumps({"type": "", "data": []}) + "\n"
+        return 1, ""
+
+    def keys(self, comp: str, action: str) -> list[int]:
+        return self.components[comp][1][action][1]
+
+
+fake = FakeKGlobalAccel()
+real_draai = bi.draai
+bi.draai = fake
+
+# ================================================================ reading ===
+comps = sc.components()
+ids = [c.id for c in comps]
+ok(ids == ["kwin", "plasmashell", "ksmserver", "bugos-captures.desktop", "org.kde.kate.desktop",
+           "bugos-terminal.desktop"],
+   f"reading: the system parts first in BugOS order, then the apps; KDE internals hidden ({ids})")
+names = {c.id: c.name for c in comps}
+ok(names["kwin"] == "Windows and desktops" and names["plasmashell"] == "Taskbar and Start"
+   and names["ksmserver"] == "Sign out and lock" and names["bugos-captures.desktop"] == "Captures",
+   f"reading: BugOS names for the system parts, the app's own name for apps ({names})")
+ok(not any(i in ids for i in ("ActivityManager", "org.kde.konsole.desktop", "org.kde.spectacle.desktop",
+                              "org.kde.krunner.desktop")),
+   "reading: no activities, no Konsole (hidden by BugOS), no Spectacle (gone), no KRunner")
+maximize = sc.find(comps, "kwin", "Window Maximize")
+ok(maximize is not None and maximize.name == "Maximize window" and maximize.keys == [META | K["PgUp"], META | K["Up"]]
+   and maximize.changed, f"reading: KF6 key sequences (a(ai)) and a BugOS name ({maximize})")
+start = sc.find(comps, "plasmashell", "activate application launcher")
+ok(start is not None and start.name == "Open Start" and start.keys == [K["Meta"], ALT | K["F1"]] and not start.changed,
+   "reading: keys as plain ints (ai) too; the Windows key alone")
+ok(sc.parse_keys([[[0, 0, 0, 0]], 5, [7, 1, 0, 0], "x"]) == [5, 7] and sc.first_key([]) == 0,
+   "reading: empty and odd keys are skipped")
+
+# ============================================================ the page ===
+from bugos_ui import Venster  # noqa: E402
+
+window = Venster("test")
+page = page_mod.ShortcutsPage(window)
+page.ververs()
+settle()
+
+
+def visible_titles() -> list[str]:
+    return [r.titel.text() for r in page.vak.findChildren(page_mod.Rij) if r.isVisibleTo(page)]
+
+
+page.show()
+settle()
+over = visible_titles()
+ok(over == ["Windows and desktops", "Taskbar and Start", "Sign out and lock", "Captures", "Kate", "Terminal"],
+   f"page: the overview lists the parts, System and Apps ({over})")
+rows = [r for r in page.vak.findChildren(page_mod.Rij) if r.titel.text() == "Windows and desktops"]
+rows[0].geklikt.emit()
+settle()
+kwin_rows = visible_titles()
+ok(kwin_rows == ["Close window", "Maximize window", "Switch between windows", "Switch to Desktop 1", "Task view"],
+   f"page: a part opens with its shortcuts, by name ({kwin_rows})")
+max_row = next(r for r in page.vak.findChildren(page_mod.Rij) if r.titel.text() == "Maximize window")
+ok(max_row.uitleg.text() == "Default: Win+PgUp" and "Win+PgUp, Win+Up" in [b.text() for b in max_row.findChildren(
+    page_mod.Knop)], f"page: keys with 'Win', and the default under a changed shortcut ({max_row.uitleg.text()!r})")
+ok(page_mod.key_text(META | K["E"]) == "Win+E" and page_mod.key_text(K["Meta"]) == "Win"
+   and page_mod.key_text(CTRL | ALT | K["T"]) == "Ctrl+Alt+T", "key names: Win for the Windows key, like the Keyboard page")
+
+page.zoek.setText("maxim")
+settle()
+found = visible_titles()
+ok(found == ["Maximize window"], f"search: by name across all parts ({found})")
+page.zoek.setText("lock")
+settle()
+found = visible_titles()
+ok(found == ["Lock", "Sign out"], f"search: by the part's name too (Sign out and lock) ({found})")
+page.zoek.setText("win+alt+g")
+settle()
+ok(visible_titles() == ["Save a clip"], f"search: by keys ({visible_titles()})")
+page.zoek.setText("zzzz")
+settle()
+ok(visible_titles() == ["Nothing found"], "search: nothing found says so")
+page.zoek.setText("")
+page.open_deel("")
+settle()
+
+# ======================================================= changing a key ===
+answers: list = []
+asked: list = []
+page.vraag_toets = lambda s: answers.pop(0)
+page_mod.vraag_ja = lambda *a, **kw: (asked.append(a[2]), asked_answer[0])[1]
+asked_answer = [False]
+
+comps = page.comps
+lock = sc.find(comps, "ksmserver", "Lock Session")
+answers.append(META | K["E"])
+page.verander(lock)
+settle()
+ok(fake.keys("ksmserver", "Lock Session") == [META | K["E"]] and not asked,
+   "change: a free key is set with setForeignShortcutKeys, no question")
+set_call = [c for c in fake.calls if "setForeignShortcutKeys" in c][-1]
+ok(list(set_call[4:]) == ["/kglobalaccel", "org.kde.KGlobalAccel", "setForeignShortcutKeys", "asa(ai)", "4", "ksmserver",
+                          "Lock Session", "Session Management", "Lock Session", "1", "4", str(META | K["E"]), "0", "0",
+                          "0", "--json=short"],
+   f"change: the exact call kglobalaccel gets (the action id, one key as a sequence of four) ({set_call[4:]})")
+
+# A key that Terminal already has: Cancel changes nothing, Replace takes it away from Terminal first.
+comps = page.comps
+close = sc.find(comps, "kwin", "Window Close")
+answers.append(CTRL | ALT | K["T"])
+asked_answer[0] = False
+page.verander(close)
+settle()
+ok(asked and "Ctrl+Alt+T is already used for 'Terminal'" in asked[-1] and fake.keys("kwin", "Window Close") == [ALT | K["F4"]]
+   and fake.keys("bugos-terminal.desktop", "_launch") == [CTRL | ALT | K["T"]],
+   f"conflict: asked first ({asked[-1] if asked else ''!r}); Cancel changes nothing")
+answers.append(CTRL | ALT | K["T"])
+asked_answer[0] = True
+page.verander(sc.find(page.comps, "kwin", "Window Close"))
+settle()
+ok(fake.keys("kwin", "Window Close") == [CTRL | ALT | K["T"]] and fake.keys("bugos-terminal.desktop", "_launch") == [],
+   "conflict: Replace gives the key to this shortcut and takes it from Terminal")
+answers.append(None)
+calls_before = len(fake.calls)
+page.verander(sc.find(page.comps, "kwin", "Overview"))
+settle()
+ok(not any("setForeignShortcutKeys" in c for c in fake.calls[calls_before:]), "change: Cancel in the dialog changes nothing")
+
+# Menu: Reset to default and Remove shortcut.
+overview = sc.find(page.comps, "kwin", "Overview")
+labels = [text for _ic, text, _f in page.menu(overview)]
+ok(labels == ["Remove shortcut", "Change…"], f"menu: an unchanged shortcut has no Reset ({labels})")
+next(f for _ic, text, f in page.menu(overview) if text == "Remove shortcut")()
+settle()
+ok(fake.keys("kwin", "Overview") == [], "menu: Remove shortcut leaves it without keys")
+overview = sc.find(page.comps, "kwin", "Overview")
+next(f for _ic, text, f in page.menu(overview) if text == "Reset to default")()
+settle()
+ok(fake.keys("kwin", "Overview") == [META | K["W"]], "menu: Reset to default puts KDE's default back")
+
+# Reset all: every changed shortcut back to its default (asked first).
+asked_answer[0] = True
+page.vraag_alles_terug()
+settle()
+ok(fake.keys("kwin", "Window Maximize") == [META | K["PgUp"]] and fake.keys("kwin", "Window Close") == [ALT | K["F4"]]
+   and fake.keys("bugos-terminal.desktop", "_launch") == [CTRL | ALT | K["T"]]
+   and fake.keys("ksmserver", "Lock Session") == [META | K["L"]]
+   and fake.keys("kwin", "Switch to Desktop 1") == [CTRL | K["F1"]],
+   "reset all: every changed shortcut is back at its default")
+page.melding.hide()
+page.vraag_alles_terug()
+ok("already at their defaults" in page.melding.tekst.text(), "reset all: nothing changed -> it says so, no question")
+
+# ======================================================== recording a key ===
+dialog = page_mod.KeyCaptureDialog(window, "Lock", [META | K["L"]])
+dialog.show()
+QTest.keyClick(dialog, Qt.Key.Key_T, Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
+ok(dialog.key == CTRL | ALT | K["T"] and dialog.toetsen.text() == "Ctrl+Alt+T" and dialog.bewaar.isEnabled(),
+   f"recording: Ctrl+Alt+T ({dialog.toetsen.text()!r})")
+QTest.keyClick(dialog, Qt.Key.Key_Tab, Qt.KeyboardModifier.AltModifier)
+ok(dialog.key == ALT | K["Tab"], "recording: Alt+Tab is a key, not a focus move")
+QTest.keyPress(dialog, Qt.Key.Key_Meta, Qt.KeyboardModifier.MetaModifier)
+QTest.keyRelease(dialog, Qt.Key.Key_Meta)
+ok(dialog.key == K["Meta"] and dialog.toetsen.text() == "Win", "recording: the Windows key alone, when it is let go")
+QTest.keyClick(dialog, Qt.Key.Key_Escape)
+ok(dialog.result() == QDialog.DialogCode.Rejected and not dialog.isVisible(), "recording: Esc cancels")
+
+real_exec = page_mod.KeyCaptureDialog.exec
+page_mod.KeyCaptureDialog.exec = lambda self: (self.zet(META | K["D"]), QDialog.DialogCode.Accepted)[1]
+fake.blocked.clear()
+got = page_mod.ShortcutsPage.vraag_toets(page, sc.find(page.comps, "kwin", "Overview"))
+ok(got == META | K["D"] and fake.blocked == [True, False],
+   f"recording: other shortcuts are blocked while recording and unblocked after ({fake.blocked})")
+page_mod.KeyCaptureDialog.exec = real_exec
+
+# ======================================================= no shortcut service ===
+fake.up = False
+page.ververs()
+settle()
+ok(visible_titles() == ["Shortcuts are not available right now"] and not page.alles_terug.isEnabled(),
+   "no kglobalaccel (no KWin session): an honest line, nothing to press")
+fake.up = True
+bi.draai = real_draai
+
+# ========================================================= in Settings ===
+loader = importlib.machinery.SourceFileLoader("instellingen", str(ROOT / "system_files/usr/bin/bugos-settings"))
+spec = importlib.util.spec_from_loader("instellingen", loader)
+mod = importlib.util.module_from_spec(spec)
+sys.modules["instellingen"] = mod
+loader.exec_module(mod)
+devices = mod.GROEP_VAN["shortcuts"]
+keys = [p.sleutel for p in devices.paginas]
+ok(devices.sleutel == "apparaten" and keys.index("shortcuts") == keys.index("toetsenbord") + 1,
+   f"Settings: Devices > Keyboard, then Keyboard shortcuts ({keys})")
+ok(mod.kde_module_args(["--kde-module", "kcm_keys"]) == ["shortcuts"],
+   "Settings: 'systemsettings kcm_keys' opens the BugOS page, not KDE's window")
+import bugos_kde_modules as km  # noqa: E402
+
+ok(km.page_for("kcm_keys") == "shortcuts" and km.page_for("keys") == "shortcuts",
+   "Advanced: the KDE module list sends Shortcuts to the BugOS page")
+import bugos_settings_meer as sm  # noqa: E402
+
+bi.VOORBEELD = True
+went: list[str] = []
+window.ga_naar = lambda key: went.append(key)
+keyboard = sm.ToetsenbordPagina(window)
+link = next(r for r in keyboard.findChildren(page_mod.Rij) if r.titel.text() == "Keyboard shortcuts")
+link.geklikt.emit()
+ok(went == ["shortcuts"], f"Keyboard page: 'Keyboard shortcuts' opens the BugOS page ({went})")
+bi.VOORBEELD = False
+
+print(f"\n{failures} failure(s).")
+sys.exit(1 if failures else 0)
