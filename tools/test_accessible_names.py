@@ -47,7 +47,7 @@ APPS = [
     ("android", "bugos-android", []), ("print", "bugos-print", ["--preview"]),
     ("app-stopped", "bugos-app-stopped", ["--preview"]),
     ("question", "libexec:bugos-vraag", ["vraag", "Do you want to install this program? It comes from the internet."]),
-    ("file-chooser", "kiezer", []),
+    ("file-chooser", "kiezer", []), ("open-with", "open-with", []),
 ]
 
 # The QML files of the shell, its menus and the screens around a session.

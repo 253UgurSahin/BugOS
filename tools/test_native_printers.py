@@ -1067,21 +1067,43 @@ def kies_rij_exec(self):
     return QDialog.DialogCode.Accepted
 
 
+# The app for a kind of file: the Open with chooser in 'Set default' mode (bugos_open_with), as a person uses it.
+import bugos_open_with as ow  # noqa: E402
+
+
+def chooser_exec(self):
+    _gekozen_lijsten.append(list(self.ids))
+    while _keuzes_rij and _keuzes_rij[0] == "__meer__":   # 'More apps'
+        _keuzes_rij.pop(0)
+        self.more_apps()
+        _gekozen_lijsten.append(list(self.ids))
+    if not _keuzes_rij:
+        self.reject()
+        return QDialog.DialogCode.Rejected
+    self.lijst.setCurrentRow(next(i for i in range(self.lijst.count())
+                                  if self.lijst.item(i).data(sm.Qt.ItemDataRole.UserRole) == _keuzes_rij[0]))
+    _keuzes_rij.pop(0)
+    self.always.click()
+    return QDialog.DialogCode.Accepted
+
+
+ow.ChooserDialog.exec = chooser_exec
 so.KiesDialoog.exec = kies_rij_exec
 _keuzes_rij[:] = ["org.kde.kate.desktop"]
 pg.kies_soort("application/epub+zip")
 wacht()
-klopt(_gekozen_lijsten[-1] == ["org.kde.okular.desktop", "org.kde.kate.desktop", "__alle__"]
+klopt(_gekozen_lijsten[-1] == ["org.kde.okular.desktop", "org.kde.kate.desktop"]
       and bi.standaard_voor_soort("application/epub+zip") == "org.kde.kate.desktop"
       and pg.melding.tekst.text() == "EPUB-e-boek opent voortaan met Kate (tekst).",
-      f"programma's: een EPUB: de programma's ervoor, en 'Een ander programma...' ({pg.melding.tekst.text()!r})")
-_keuzes_rij[:] = ["__alle__", "org.mozilla.firefox.desktop"]
+      f"programma's: een EPUB: de standaard eerst, dan de andere apps ervoor ({pg.melding.tekst.text()!r})")
+_keuzes_rij[:] = ["__meer__", "org.mozilla.firefox.desktop"]
 pg.kies_soort("application/epub+zip")
 wacht()
-klopt(_gekozen_lijsten[-1] == ["org.kde.okular.desktop", "org.kde.kate.desktop", "org.mozilla.firefox.desktop", "org.kde.ark.desktop"]
+klopt(_gekozen_lijsten[-1] == ["org.kde.kate.desktop", "org.kde.okular.desktop", "org.mozilla.firefox.desktop",
+                               "org.kde.ark.desktop"]
       and bi.standaard_voor_soort("application/epub+zip") == "org.mozilla.firefox.desktop"
       and pg.melding.tekst.text() == "EPUB-e-boek opent voortaan met Firefox.",
-      "programma's: 'Een ander programma...' laat alle programma's zien")
+      f"programma's: 'Meer apps' laat alle programma's zien ({_gekozen_lijsten[-1]}, {pg.melding.tekst.text()!r})")
 _keuzes_rij[:] = []
 pg.kies_soort("application/epub+zip")
 wacht()

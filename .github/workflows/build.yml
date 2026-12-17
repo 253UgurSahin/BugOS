@@ -215,6 +215,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_contrast_themes.py
       - name: Test app scaling (Fix scaling for apps, Windows programs' text size and High DPI override; fake KWin and Wine)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_app_scaling.py
+      - name: Test the Open with chooser (when Files asks, Always and Just once, More apps, the Store link)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_open_with.py
       - name: Minder KDE testen (modules uit, geen KDE-geluiden, kiosk-regels, KDE-extra's uit het beeld)
         run: python3 tools/test_kde_minder.py
       - name: OS-systeem testen (updates, ontwikkelaar, taal, lichte stand, game-modus, diensten; met nep-programma's)

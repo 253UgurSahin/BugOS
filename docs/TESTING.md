@@ -515,6 +515,13 @@ the card, the driver from `cat /sys/module/nvidia/version` and whether it is a d
 - [ ] Windows programs (Wine) keep their light or dark colours under a contrast theme (known gap, not yet themed)
 - [ ] Orca (Settings > Easier to see > Screen reader): Tab through Settings, Files, the Store and Task Manager: every button, field, list and switch is read with a name, and the focus ring is visible; in the shell, the overview's window cards and close buttons and the compact notifications are read too
 
+**Open with** (Files, Settings > Apps > Default apps, Flatpak apps)
+- [ ] Install a second app for a type you already open (for example a second image viewer or PDF reader), then double-click such a file in Files: the **How do you want to open this file?** chooser appears once, with the new app marked "New"; **Just once** opens it without changing the default, the next open asks no more
+- [ ] Right-click a file > **Open with** > **Choose another app**: the list shows every app for the type, **More apps** shows the rest, **Always** makes it the default (`xdg-mime query default <type>` and Settings > Apps > Default apps agree)
+- [ ] **Look for an app in the Store** opens the Store searching for that file type
+- [ ] A Flatpak app (Firefox: open a downloaded file; Flatseal or another app's "Open with") shows the same BugOS chooser through the portal; with the BugOS portal stopped, KDE's chooser appears instead
+- [ ] Orca reads the chooser's title, every app in the list and the Always / Just once buttons
+
 ## Downloading BugOS Switch (for Windows)
 
 - Go to **Actions**, then **Windows-overstap**, pick the latest green run and download **BugOS-Switch** at the bottom.

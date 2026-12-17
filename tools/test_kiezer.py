@@ -204,9 +204,9 @@ def ini(pad: Path) -> configparser.ConfigParser:
 
 _portal = ini(SYSTEM / "usr/share/xdg-desktop-portal/portals/bugos.portal")
 klopt(_portal.get("portal", "DBusName", fallback="") == kp.NAAM
-      and kp.FC in _portal.get("portal", "Interfaces", fallback="").split(";")
+      and _portal.get("portal", "Interfaces", fallback="").split(";") == [kp.FC, kp.AC, ""]
       and not _portal.has_option("portal", "UseIn"),
-      "bugos.portal: de D-Bus-naam van de kiezer, alleen FileChooser, zonder het verouderde UseIn")
+      "bugos.portal: de D-Bus-naam van de kiezer, FileChooser and AppChooser, zonder het verouderde UseIn")
 _dienst = ini(SYSTEM / f"usr/share/dbus-1/services/{kp.NAAM}.service")
 _unit = _dienst.get("D-BUS Service", "SystemdService", fallback="")
 klopt(_dienst.get("D-BUS Service", "Name", fallback="") == kp.NAAM
@@ -219,8 +219,9 @@ klopt(_regel.sections() == ["preferred"]
                                         "org.freedesktop.impl.portal.Secret": "kwallet",
                                         "org.freedesktop.impl.portal.Notification": "plasmanotify",
                                         "org.freedesktop.impl.portal.FileChooser": "bugos;kde;",
+                                        "org.freedesktop.impl.portal.AppChooser": "bugos;kde;",
                                         "org.freedesktop.impl.portal.Print": "bugosprint;kde;"},
-      "kde-portals.conf in /etc: KDE's eigen regels (ook Notification=plasmanotify voor de schil) plus FileChooser=bugos;kde and Print=bugosprint;kde")
+      "kde-portals.conf in /etc: KDE's eigen regels (ook Notification=plasmanotify voor de schil) plus FileChooser=bugos;kde, AppChooser=bugos;kde and Print=bugosprint;kde")
 _start = SYSTEM / "usr/libexec/bugos-kiezer-portal"
 _bouw = (ROOT / "build_files" / "build.sh").read_text(encoding="utf-8")
 klopt(_start.is_file() and _start.read_text(encoding="utf-8").startswith("#!/usr/bin/python3")
@@ -929,6 +930,87 @@ venster().reject()
 wacht_tot(lambda: "antwoord" in uit)
 klopt(not dienst.vragen and dienst.stil_loopt(), "na de laatste vraag loopt de klok om stil te stoppen")
 
+# 8b. AppChooser: 'How do you want to open this file?' for a Store app (OpenURI), the bugos_open_with window.
+import bugos_open_with as ow  # noqa: E402
+
+APPS = THUIS / ".local/share/applications"
+APPS.mkdir(parents=True, exist_ok=True)
+for _id, _naam in (("org.example.Reader", "Reader"), ("org.example.Writer", "Writer"), ("org.example.Viewer", "Viewer")):
+    (APPS / f"{_id}.desktop").write_text(f"[Desktop Entry]\nType=Application\nName={_naam}\nExec=true %f\n"
+                                         "MimeType=application/epub+zip;\n")
+_altijd: list = []
+_winkel: list = []
+echte_altijd, echte_winkel = ow.set_always, ow.open_store
+ow.set_always = lambda mime, app: _altijd.append((mime, app)) or True
+ow.open_store = lambda mime, pad="": _winkel.append((mime, pad)) or True
+
+
+def roep_ac(choices: list[str], opties: dict) -> tuple[str, dict]:
+    TELLER[0] += 1
+    handle = f"/org/freedesktop/portal/desktop/request/1_99/bugos_test{TELLER[0]}"
+    uit_: dict = {}
+
+    def terug(bron, res) -> None:
+        try:
+            uit_["antwoord"] = bron.call_finish(res).unpack()
+        except GLib.Error as e:
+            uit_["fout"] = e.message
+
+    nep.call(kp.NAAM, kp.PAD, kp.AC, "ChooseApplication",
+             GLib.Variant("(ossasa{sv})", (handle, "org.example.App", "wayland:abc", choices, opties)),
+             GLib.VariantType.new("(ua{sv})"), Gio.DBusCallFlags.NONE, GLib.MAXINT, None, terug)
+    return handle, uit_
+
+
+def app_venster():
+    return next((w for w in QApplication.topLevelWidgets() if isinstance(w, ow.ChooserDialog) and w.isVisible()), None)
+
+
+EPUB = {"content_type": GLib.Variant("s", "application/epub+zip"), "filename": GLib.Variant("s", "boek.epub"),
+        "last_choice": GLib.Variant("s", "org.example.Writer")}
+h, uit = roep_ac(["org.example.Reader", "org.example.Writer"], EPUB)
+klopt(wacht_tot(lambda: app_venster() is not None), "AppChooser: the BugOS Open with window opens")
+v = app_venster()
+klopt(v.ids == ["org.example.Writer.desktop", "org.example.Reader.desktop"] and v.always.isVisible()
+      and v.windowTitle() == "Hoe wil je dit bestand openen?",
+      f"AppChooser: the last choice first ('Keep using this app'), then the others; Always and Just once ({v.ids})")
+v.lijst.setCurrentRow(next(i for i in range(v.lijst.count())
+                           if v.lijst.item(i).data(Qt.ItemDataRole.UserRole) == "org.example.Reader.desktop"))
+v.once.click()
+klopt(wacht_tot(lambda: "antwoord" in uit) and uit["antwoord"] == (0, {"choice": "org.example.Reader"}) and not _altijd,
+      f"AppChooser: Just once: response 0 with the app id (no .desktop), no default written ({uit})")
+h, uit = roep_ac(["org.example.Reader", "org.example.Writer"], EPUB)
+wacht_tot(lambda: app_venster() is not None)
+v = app_venster()
+_upd: dict = {}
+nep.call(kp.NAAM, kp.PAD, kp.AC, "UpdateChoices",
+         GLib.Variant("(oas)", (h, ["org.example.Reader", "org.example.Writer", "org.example.Viewer"])),
+         None, Gio.DBusCallFlags.NONE, 5000, None, lambda b, r: _upd.setdefault("ok", b.call_finish(r) is not None))
+klopt(wacht_tot(lambda: "org.example.Viewer.desktop" in v.ids and "ok" in _upd),
+      f"AppChooser: UpdateChoices adds a newly installed app to the open window ({v.ids})")
+v.lijst.setCurrentRow(next(i for i in range(v.lijst.count())
+                           if v.lijst.item(i).data(Qt.ItemDataRole.UserRole) == "org.example.Viewer.desktop"))
+v.always.click()
+klopt(wacht_tot(lambda: "antwoord" in uit) and uit["antwoord"] == (0, {"choice": "org.example.Viewer"})
+      and _altijd == [("application/epub+zip", "org.example.Viewer.desktop")],
+      f"AppChooser: Always: response 0, and the default for the type is written ({uit}, {_altijd})")
+h, uit = roep_ac(["org.example.Reader"], EPUB)
+wacht_tot(lambda: app_venster() is not None)
+app_venster().store.click()
+klopt(wacht_tot(lambda: "antwoord" in uit) and uit["antwoord"] == (1, {}) and _winkel == [("application/epub+zip", "boek.epub")],
+      f"AppChooser: Look for an app in the Store: the Store searches, the app gets 1 ({uit}, {_winkel})")
+h, uit = roep_ac(["org.example.Reader"], {})
+wacht_tot(lambda: app_venster() is not None)
+klopt(not app_venster().always.isVisible(), "AppChooser: no content type: no Always (nothing to set a default for)")
+dicht = roep_close(h)
+klopt(wacht_tot(lambda: "antwoord" in uit and "ok" in dicht) and uit["antwoord"] == (2, {})
+      and wacht_tot(lambda: app_venster() is None), f"AppChooser: Close: window shut, response 2 ({uit})")
+h, uit = roep_ac(["org.example.Reader"], EPUB)
+wacht_tot(lambda: app_venster() is not None)
+app_venster().reject()
+klopt(wacht_tot(lambda: "antwoord" in uit) and uit["antwoord"] == (1, {}), f"AppChooser: Cancel: response 1 ({uit})")
+ow.set_always, ow.open_store = echte_altijd, echte_winkel
+
 # 9. Lukt ons venster niet (een fout na een update)? Dan die ene vraag naar KDE's portal (hier nagespeeld).
 kde = verbinding()
 KDE_ER: list = []
@@ -952,6 +1034,22 @@ klopt(wacht_tot(lambda: "antwoord" in uit) and uit["antwoord"] == (0, {"uris": [
       and kde_vragen == [("OpenFile", h)],
       f"noodweg: lukt ons venster niet, dan beantwoordt KDE's portal die vraag ({uit}, {kde_vragen})")
 dienst.maak_venster, kp.traceback = echt_maak, echte_tb
+
+
+def kde_ac(_c, _a, _p, _i, methode, params, inv) -> None:
+    kde_vragen.append((methode, params.get_child_value(0).get_string()))
+    inv.return_value(GLib.Variant("(ua{sv})", (0, {"choice": GLib.Variant("s", "org.kde.okular")})))
+
+
+kp.registreer(kde, kp.PAD, kp._info()[2], kde_ac)
+echt_app = dienst.maak_app_venster
+dienst.maak_app_venster = lambda k: (_ for _ in ()).throw(RuntimeError("proef: het venster lukt niet"))
+kp.traceback = type("Stil", (), {"print_exc": staticmethod(lambda: print("      (de fout in het venster is hier nagedaan)"))})
+h, uit = roep_ac(["org.kde.okular"], EPUB)
+klopt(wacht_tot(lambda: "antwoord" in uit) and uit["antwoord"] == (0, {"choice": "org.kde.okular"})
+      and kde_vragen[-1] == ("ChooseApplication", h),
+      f"noodweg: AppChooser goes to KDE's portal when our window fails ({uit})")
+dienst.maak_app_venster, kp.traceback = echt_app, echte_tb
 
 # 10. Het echte startpunt (main) als eigen proces: neemt de naam, antwoordt (PROEF), en stopt vanzelf als er een tijd
 #     niets gevraagd wordt (BUGOS_KIEZER_STIL_MS). Eerst geven wij de naam terug.

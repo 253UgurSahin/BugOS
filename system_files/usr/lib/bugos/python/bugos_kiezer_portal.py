@@ -20,6 +20,8 @@ Hoe het werkt (nagegaan in de VM: Fedora 44, Qt 6.11, PyGObject 3.56, GLib 2.88,
 
 Waarom Gio en niet QtDBus: het antwoord moet precies (ua{sv}) zijn met daarin (sa(us)) en a(ss), en de vraag komt met
 a(sa(us)) binnen; dat lukt met PySide6 niet netjes (zie de waarschuwing in bugos_settings_netwerk.py).
+The same service answers org.freedesktop.impl.portal.AppChooser ('How do you want to open this file?' when a Store
+app opens a file or link through OpenURI): the window of bugos_open_with, KDE's as the fallback, like FileChooser.
 Gestart wordt het door /usr/libexec/bugos-kiezer-portal (D-Bus: org.freedesktop.impl.portal.desktop.bugos.service).
 """
 
@@ -45,6 +47,8 @@ NAAM = "org.freedesktop.impl.portal.desktop.bugos"
 PAD = "/org/freedesktop/portal/desktop"
 FC = "org.freedesktop.impl.portal.FileChooser"
 REQ = "org.freedesktop.impl.portal.Request"
+# 'How do you want to open this file?' for apps from the Store (OpenURI asks the AppChooser): bugos_open_with.
+AC = "org.freedesktop.impl.portal.AppChooser"
 KDE = "org.freedesktop.impl.portal.desktop.kde"
 # Wat we aanbieden, in de woorden van /usr/share/dbus-1/interfaces/org.freedesktop.impl.portal.*.xml (xdg-desktop-
 # portal 1.22). Hier zelf neergezet: op de testcomputer van GitHub (Ubuntu) staat xdg-desktop-portal er niet op.
@@ -52,16 +56,23 @@ _METHODE = ('<method name="{}"><arg type="o" name="handle" direction="in"/><arg 
             '<arg type="s" name="parent_window" direction="in"/><arg type="s" name="title" direction="in"/>'
             '<arg type="a{{sv}}" name="options" direction="in"/><arg type="u" name="response" direction="out"/>'
             '<arg type="a{{sv}}" name="results" direction="out"/></method>')
+_AC_XML = ('<method name="ChooseApplication"><arg type="o" name="handle" direction="in"/>'
+           '<arg type="s" name="app_id" direction="in"/><arg type="s" name="parent_window" direction="in"/>'
+           '<arg type="as" name="choices" direction="in"/><arg type="a{sv}" name="options" direction="in"/>'
+           '<arg type="u" name="response" direction="out"/><arg type="a{sv}" name="results" direction="out"/></method>'
+           '<method name="UpdateChoices"><arg type="o" name="handle" direction="in"/>'
+           '<arg type="as" name="choices" direction="in"/></method>')
 XML = (f'<node><interface name="{FC}">' + "".join(_METHODE.format(m) for m in ("OpenFile", "SaveFile", "SaveFiles"))
-       + f'</interface><interface name="{REQ}"><method name="Close"/></interface></node>')
-_INFO: list = []   # (FileChooser, Request) als Gio-beschrijving; pas gemaakt als het nodig is
+       + f'</interface><interface name="{REQ}"><method name="Close"/></interface>'
+       + f'<interface name="{AC}">{_AC_XML}</interface></node>')
+_INFO: list = []   # (FileChooser, Request, AppChooser) als Gio-beschrijving; pas gemaakt als het nodig is
 
 
 def _info() -> tuple:
     if not _INFO:
         knoop = Gio.DBusNodeInfo.new_for_xml(XML)
-        _INFO.extend((knoop.lookup_interface(FC), knoop.lookup_interface(REQ)))
-    return _INFO[0], _INFO[1]
+        _INFO.extend((knoop.lookup_interface(FC), knoop.lookup_interface(REQ), knoop.lookup_interface(AC)))
+    return _INFO[0], _INFO[1], _INFO[2]
 
 
 def proef() -> str:
@@ -200,17 +211,48 @@ def _venster(o):
     return KiesVenster(None, o)
 
 
+def app_keuze(choices: list[str], opties) -> dict:
+    """The AppChooser's question in plain values: the apps (desktop id, name), the last choice, the MIME type and the
+    file name (options last_choice, content_type, filename, uri; see org.freedesktop.impl.portal.AppChooser)."""
+    import bugos_config as bi
+    from bugos_base import TAAL
+
+    def tekst(sleutel: str) -> str:
+        v = _waarde(opties, sleutel, "s")
+        return v.get_string() if v is not None else ""
+
+    apps = []
+    for c in choices:
+        desktop = c if c.endswith(".desktop") else c + ".desktop"
+        naam = bi.app_naam(desktop, TAAL, ook_verborgen=True)
+        if naam and desktop not in dict(apps):
+            apps.append((desktop, naam))
+    laatste = tekst("last_choice")
+    naam = tekst("filename") or os.path.basename(tekst("uri").rstrip("/"))
+    return {"apps": apps, "current": (laatste + ".desktop") if laatste and not laatste.endswith(".desktop") else laatste,
+            "mime": tekst("content_type"), "file_name": naam}
+
+
+def _app_venster(vraag: dict):
+    import bugos_config as bi
+    from bugos_open_with import ChooserDialog
+    mime = vraag["mime"]
+    return ChooserDialog(None, mime, vraag["apps"], vraag["current"], set(), vraag["file_name"],
+                         allow_always=bool(mime) and bi.mag_soort_zetten(mime))
+
+
 class Dienst:
     """De D-Bus-kant: vragen aannemen, een venster openen, antwoorden als het dicht is.
 
     stop: wat 'stoppen' is na een stille tijd (app.quit met Qt, lus.quit zonder). alleen_kde: geen eigen venster,
     alles doorgeven aan KDE (als Qt of de kiezer niet laadt)."""
 
-    def __init__(self, maak_venster=None, stop=None, alleen_kde: bool = False):
+    def __init__(self, maak_venster=None, stop=None, alleen_kde: bool = False, maak_app_venster=None):
         self.verbinding = None
         self.vragen: dict[str, Vraag] = {}
         self.doorgegeven = 0             # vragen die nu bij KDE liggen (dan nog niet stoppen)
         self.maak_venster = maak_venster or _venster
+        self.maak_app_venster = maak_app_venster or _app_venster
         self.stop = stop
         self.alleen_kde = alleen_kde
         self._stil_bron = 0
@@ -220,6 +262,7 @@ class Dienst:
         """De bus is er (bus_acquired): het FileChooser-object neerzetten, nog vóór we de naam krijgen."""
         self.verbinding = verbinding
         registreer(verbinding, PAD, _info()[0], self._roep)
+        registreer(verbinding, PAD, _info()[2], self._roep_app)
 
     # -------------------------------------------------- stil stoppen
     # Een GLib-klok (geen QTimer): die loopt met Qt (Qt draait de GLib-lus) en zonder Qt (_alleen_doorgeven).
@@ -296,6 +339,86 @@ class Dienst:
         if proef():
             self._proef(venster)
 
+    # -------------------------------------------------- AppChooser
+    def _roep_app(self, verbinding, _afzender, _pad, _iface, methode, params, inv) -> None:
+        """ChooseApplication: 'How do you want to open this file?' (bugos_open_with). UpdateChoices: a new app came
+        while the window is open (it joins the list)."""
+        if methode == "UpdateChoices":
+            try:
+                handle = params.get_child_value(0).get_string()
+                choices = list(params.get_child_value(1).unpack())
+                vraag = self.vragen.get(handle)
+                if vraag is not None and vraag.venster is not None:
+                    keuze = app_keuze(choices, GLib.Variant("a{sv}", {}))
+                    for desktop, naam in keuze["apps"]:
+                        vraag.venster._add(desktop, naam)
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+            inv.return_value(None)
+            return
+        if methode != "ChooseApplication":
+            inv.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", methode)
+            return
+        try:
+            handle = params.get_child_value(0).get_string()
+            app_id = params.get_child_value(1).get_string()
+            choices = list(params.get_child_value(3).unpack())
+            opties = params.get_child_value(4)
+        except Exception as e:  # noqa: BLE001
+            inv.return_dbus_error("org.freedesktop.DBus.Error.InvalidArgs", str(e))
+            return
+        if handle in self.vragen:
+            inv.return_dbus_error("org.freedesktop.DBus.Error.Failed", "handle is al in gebruik")
+            return
+        self._stop_stil()
+        if self.alleen_kde:
+            self._via_kde(methode, params, inv, handle, AC)
+            return
+        try:
+            keuze = app_keuze(choices, opties)
+            venster = self.maak_app_venster(keuze)
+        except Exception:  # noqa: BLE001  our window fails: KDE's chooser, rather than nothing
+            traceback.print_exc()
+            self._via_kde(methode, params, inv, handle, AC)
+            return
+        try:
+            reg = registreer(verbinding, handle, _info()[1],
+                             lambda _c, _a, _p, _i, _m, _prm, inv_c, h=handle: self._sluit(h, inv_c))
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+            reg = 0
+        vraag = Vraag(handle, methode, inv, reg, keuze, venster)
+        self.vragen[handle] = vraag
+        venster.klaar.connect(lambda uit, h=handle: self._app_klaar(h, uit))
+        try:
+            venster.show()
+            venster.raise_()
+            venster.activateWindow()
+            plaats_venster(venster, app_id, "", True)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+            if self.vragen.pop(handle, None) is not None:
+                self._antwoord(vraag, 2, {})
+
+    def _app_klaar(self, handle: str, uit) -> None:
+        """The chooser closed: an app (0, 'choice' without .desktop), the Store or Cancel (1)."""
+        vraag = self.vragen.pop(handle, None)
+        if vraag is None:
+            return
+        import bugos_open_with as ow
+        mime, naam = vraag.opdracht["mime"], vraag.opdracht["file_name"]
+        if not uit or uit[0] != "app":
+            if uit and uit[0] == "store":
+                ow.open_store(mime, naam)
+            self._antwoord(vraag, 1, {})
+            return
+        _soort, desktop, altijd = uit
+        if altijd and mime:
+            ow.set_always(mime, desktop)
+        if mime:
+            ow.remember(mime)
+        self._antwoord(vraag, 0, {"choice": GLib.Variant("s", desktop.removesuffix(".desktop"))})
+
     # -------------------------------------------------- antwoorden
     def _klaar(self, handle: str, uit) -> None:
         """Het venster ging dicht: kiezen (0) of Annuleren (1)."""
@@ -339,7 +462,7 @@ class Dienst:
             self._misschien_stil()
 
     # -------------------------------------------------- vangnet: KDE
-    def _via_kde(self, methode: str, params, inv, handle: str) -> None:
+    def _via_kde(self, methode: str, params, inv, handle: str, iface: str = FC) -> None:
         """Doorgeven aan xdg-desktop-portal-kde (staat er altijd, wordt via D-Bus gestart). Ook Close geven we door.
         KDE zet zijn eigen Request-object op 'handle', op zijn eigen verbinding: dat botst niet met het onze."""
         verbinding = self.verbinding
@@ -366,7 +489,7 @@ class Dienst:
                 inv.return_value(GLib.Variant("(ua{sv})", (2, {})))
             self._misschien_stil()
 
-        verbinding.call(KDE, PAD, FC, methode, params, GLib.VariantType.new("(ua{sv})"), Gio.DBusCallFlags.NONE,
+        verbinding.call(KDE, PAD, iface, methode, params, GLib.VariantType.new("(ua{sv})"), Gio.DBusCallFlags.NONE,
                         GLib.MAXINT, None, terug)
 
     def _proef(self, venster) -> None:
