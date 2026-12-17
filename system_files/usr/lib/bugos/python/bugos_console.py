@@ -29,7 +29,12 @@ applies. gamescope-session-plus sources every ~/.config/environment.d/*.conf as 
 is checked against a strict pattern first. The variable names are upstream's:
 
     OUTPUT_CONNECTOR       the chosen display (gamescope --prefer-output)
-    SCREEN_WIDTH/HEIGHT    its current mode (-W/-H)
+    SCREEN_WIDTH/HEIGHT    the size gamescope drives it at (-W/-H): the display's native size (its preferred mode,
+                           what KDE and Windows mark "recommended"), not the desktop's mode, unless Settings > Console
+                           mode > Resolution picked another. gamescope runs games and Steam at the same size (no -w/-h:
+                           the nested size follows the output), so a 21:9 display stays 21:9
+    BUGOS_CONSOLE_RESOLUTION  empty: native (follows the display); WxH: the size chosen in Settings. Not read by
+                           gamescope-session-plus; it lets a later change of display or monitor go back to native
     CUSTOM_REFRESH_RATES   the refresh rates the display has at that size (only passed on when gamescope knows the
                            option: 3.16.31 in Fedora 44 does not, upstream checks with gamescope_has_option)
     ADAPTIVE_SYNC          1 when VRR is on for the display, else empty: upstream tests '-n', so even 0 turns it on.
@@ -51,7 +56,7 @@ import os
 import re
 import shutil
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import bugos_config as _c
@@ -61,6 +66,7 @@ BACKEND = "/usr/libexec/bugos-console"
 STEAM_ID = "com.valvesoftware.Steam"
 RPM_STEAM = Path("/usr/bin/steam")
 ENV_NAME = "10-gamescope-session.conf"
+RESOLUTION_KEY = "BUGOS_CONSOLE_RESOLUTION"
 STORE_STEAM = f"appstream://{STEAM_ID}"
 KSCREEN_TIME = 25            # seconds, as bugos_config_scherm.KSCREEN_TIJD
 SWITCH_TIME = 120            # seconds the backend gets to end this session cleanly
@@ -183,19 +189,52 @@ class Display:
     hdr_on: bool = False
     primary: bool = False
     enabled: bool = True
+    native: tuple[int, int] = (0, 0)     # the preferred mode's size ("recommended"); Console mode's default
+    modes: list[tuple[int, int, float]] = field(default_factory=list)   # every mode: (width, height, Hz)
+    preferred_hz: float = 0.0            # the preferred mode's rate (gamescope takes the first mode of a size)
+    desktop: tuple[int, int] = (0, 0)    # the desktop's mode now, for the journal only
 
     @property
     def mode_text(self) -> str:
         return f"{self.width} × {self.height}, {round(self.hz)} Hz" if self.width and self.height else ""
 
     @property
+    def size_text(self) -> str:
+        return f"{self.width} × {self.height}" if self.width and self.height else ""
+
+    @property
+    def sizes(self) -> list[tuple[int, int]]:
+        """Every size the display has, the largest first."""
+        return sorted({(w, h) for w, h, _hz in self.modes}, key=lambda s: (s[0] * s[1], s[0]), reverse=True)
+
+    @property
+    def is_native(self) -> bool:
+        return (self.width, self.height) == self.native
+
+    @property
     def vrr_on(self) -> bool:
         return self.vrr in ("automatic", "always")
 
 
+def at_size(display: Display, width: int, height: int) -> Display:
+    """The display driven at this size: its rates there, and the rate gamescope will most likely pick (the preferred
+    mode's at the native size, else the highest). A size the display does not have gives its native size."""
+    if (width, height) not in display.sizes:
+        width, height = display.native
+    hzs = [hz for w, h, hz in display.modes if (w, h) == (width, height) and hz > 0]
+    rates = sorted({round(hz) for hz in hzs})
+    if (width, height) == display.native and display.preferred_hz > 0:
+        hz = display.preferred_hz
+    else:
+        hz = max(hzs, default=0.0)
+    return replace(display, width=width, height=height, hz=hz, rates=rates)
+
+
 def read_displays(json_text: str) -> list[Display]:
-    """From 'kscreen-doctor -j': the connected displays, the primary one first. A display that is off on the desktop
-    is offered too (gamescope can light it up) with its preferred mode."""
+    """From 'kscreen-doctor -j': the connected displays, the primary one first, each at its native size (the preferred
+    mode's; without one the current mode's, else the largest). Not the desktop's mode: a desktop set to a lower
+    resolution must not shrink Console mode. A display that is off on the desktop is offered too (gamescope can light
+    it up)."""
     import bugos_config_scherm as cs
     import bugos_display_hdr as hdr
 
@@ -204,15 +243,34 @@ def read_displays(json_text: str) -> list[Display]:
     for s in cs.lees_beeldschermen(json_text):
         if not _CONNECTOR.fullmatch(s.naam):
             continue
-        mode = s.stand() or s.stand(s.voorkeur_id) or (s.standen[0] if s.standen else None)
-        if mode is None:
+        preferred = s.stand(s.voorkeur_id)
+        current = s.stand()
+        largest = max(s.standen, key=lambda m: (m.breed * m.hoog, m.breed, m.hz), default=None)
+        native = preferred or current or largest
+        if native is None:
             continue
-        rates = sorted({round(m.hz) for m in s.standen if (m.breed, m.hoog) == (mode.breed, mode.hoog) and m.hz > 0})
         c = colours.get(s.naam)
-        found.append(Display(s.naam, mode.breed, mode.hoog, mode.hz, rates, c.vrr if c else None,
-                             bool(c and c.hdr_capable), bool(c and c.hdr_on), s.hoofd, s.aan))
+        d = Display(s.naam, native.breed, native.hoog, native.hz, [], c.vrr if c else None,
+                    bool(c and c.hdr_capable), bool(c and c.hdr_on), s.hoofd, s.aan,
+                    native=(native.breed, native.hoog), modes=[(m.breed, m.hoog, m.hz) for m in s.standen],
+                    preferred_hz=preferred.hz if preferred is not None else 0.0,
+                    desktop=(current.breed, current.hoog) if current is not None and s.aan else (0, 0))
+        found.append(at_size(d, *d.native))
     found.sort(key=lambda d: (not d.primary, not d.enabled))
     return found
+
+
+def parse_size(text: str) -> tuple[int, int] | None:
+    """'5120x2160' -> (5120, 2160); anything else (empty: native) -> None."""
+    m = re.fullmatch(r"([1-9][0-9]{2,4})x([1-9][0-9]{2,4})", text or "")
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def with_resolution(display: Display | None, size: tuple[int, int] | None) -> Display | None:
+    """The display at the chosen size when it still has it, else at its native size."""
+    if display is None:
+        return None
+    return at_size(display, *size) if size else at_size(display, *display.native)
 
 
 # The owner's PC for the preview (BUGOS_INSTELLINGEN_VOORBEELD) and the screenshots: a 5120x2160 165 Hz HDR OLED on
@@ -323,6 +381,9 @@ def env_values(display: Display | None, hdr_on: bool, keys: list[tuple[str, str]
         if rates:
             values["CUSTOM_REFRESH_RATES"] = ",".join(str(r) for r in rates)
         values["ADAPTIVE_SYNC"] = "1" if display.vrr_on else ""
+        # Empty: native, so a new monitor or another display gets its own native size; WxH: chosen in Settings.
+        chosen = display.width > 0 and display.native != (0, 0) and not display.is_native
+        values[RESOLUTION_KEY] = f"{int(display.width)}x{int(display.height)}" if chosen else ""
     # The user's choice as it is: on a display without HDR gamescope stays SDR by itself, and the choice is kept for
     # when the HDR display is chosen again.
     values["ENABLE_GAMESCOPE_HDR"] = "1" if hdr_on else "0"
@@ -367,6 +428,12 @@ def write_env(values: dict[str, str], path: Path | None = None) -> bool:
     ok = read_env(path) == {k: v for k, v in values.items() if _VALUE.fullmatch(v)}
     log(f"wrote {path.name}: " + " ".join(f"{k}={v}" for k, v in values.items()), warning=not ok)
     return ok
+
+
+def saved_resolution(path: Path | None = None) -> tuple[int, int] | None:
+    """The size chosen in Settings for the saved display; None: native."""
+    v = dict(_sample().get("console_env", {})) if _c.VOORBEELD and path is None else read_env(path)
+    return parse_size(v.get(RESOLUTION_KEY, ""))
 
 
 def saved_choice(path: Path | None = None) -> tuple[str, bool]:
@@ -469,22 +536,37 @@ def read_state(run=None) -> State:
     state.vendor, state.card = graphics_card()
     state.displays = displays(run)
     wanted, state.hdr_on = saved_choice()
-    state.display = pick_display(state.displays, wanted)
+    display = pick_display(state.displays, wanted)
+    state.display = with_resolution(display, saved_resolution() if display and display.name == wanted else None)
     state.passwordless = passwordless(run)
     return state
 
 
 # The display part of the file: kept as it is when the displays cannot be read now.
-DISPLAY_KEYS = ("OUTPUT_CONNECTOR", "SCREEN_WIDTH", "SCREEN_HEIGHT", "CUSTOM_REFRESH_RATES", "ADAPTIVE_SYNC")
+DISPLAY_KEYS = ("OUTPUT_CONNECTOR", "SCREEN_WIDTH", "SCREEN_HEIGHT", "CUSTOM_REFRESH_RATES", "ADAPTIVE_SYNC",
+                RESOLUTION_KEY)
 
 
-def prepare(display_name: str | None = None, hdr_on: bool | None = None, run=None) -> bool:
-    """Write the environment file from what the computer says now: the chosen display's current mode and VRR, the
-    HDR choice and the keyboard. None keeps the saved choice. Before every switch and after every change on the page.
-    When the displays cannot be read (kscreen-doctor failed or timed out), the saved display stays as it is."""
+def prepare(display_name: str | None = None, hdr_on: bool | None = None, run=None,
+            resolution: tuple[int, int] | str | None = None) -> bool:
+    """Write the environment file from what the computer says now: the chosen display at its native size (or the
+    size chosen in Settings), its VRR, the HDR choice and the keyboard. None keeps the saved choice; resolution ""
+    is native again. Another display starts at its native size. Before every switch and after every change on the
+    page. When the displays cannot be read (kscreen-doctor failed or timed out), the saved display stays as it is."""
     wanted, saved_hdr = saved_choice()
     found = displays(run)
     display = pick_display(found, wanted if display_name is None else display_name)
+    if resolution is None:
+        size = saved_resolution() if display is not None and display.name == wanted else None
+    else:
+        size = resolution or None
+    display = with_resolution(display, size)
+    if display is not None:
+        if size and (display.width, display.height) != size:
+            log(f"{display.name} has no {size[0]}x{size[1]} mode any more; using its native size", warning=True)
+        log(f"display {display.name}: {display.width}x{display.height}"
+            f" ({'native' if display.is_native else 'chosen'}; native {display.native[0]}x{display.native[1]},"
+            f" desktop {display.desktop[0]}x{display.desktop[1]}), rates {display.rates}")
     hdr = saved_hdr if hdr_on is None else hdr_on
     values = env_values(display, hdr, keyboards(run))
     if display is None:

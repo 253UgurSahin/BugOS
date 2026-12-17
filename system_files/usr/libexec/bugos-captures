@@ -11,7 +11,7 @@ screencast). Interface org.bugos.Captures1 on /org/bugos/Captures:
   SaveReplay() -> s          save the replay buffer (SIGUSR1); 'off', 'gamemode', 'battery', ... when it is not on
   ToggleRecording() -> s     'started' / 'stopped': SIGRTMIN inside the replay session, else a plain recording
   StartReplay() -> s         start the buffer now (Settings, when you turn it on: the chooser appears in context);
-                             'ok', 'denied', 'failed', 'unsupported', 'unavailable', 'no-space'
+                             'ok', 'denied', 'timeout', 'failed', 'unsupported', 'unavailable', 'no-space'
   StopReplay() -> s, ChooseScreen() -> s (forget the restore token, ask again), Reload() -> s (settings changed)
   SavedFromHook(s path, s kind, s thumbnail)   from /usr/libexec/bugos-captures-saved; only files in the folder
   properties ReplayActive b, Recording b, RecordingSince x, Supported b, Error s; signals Saved(ss), StateChanged()
@@ -20,6 +20,11 @@ The replay buffer follows the settings: 'While game mode is on' watches the game
 unless 'Record on battery power' is on, and it stops before sleep (a logind delay inhibitor, held only while a
 recorder runs) and starts again after. Three crashes in a row turn it off until Settings starts it again; a crash
 after a minute of recording starts the count afresh.
+The screen chooser never hangs the service: gpu-screen-recorder waits for the portal's answer without a timeout (and
+ignores SIGINT meanwhile), so a recorder that has no picture after CHOOSER_SECONDS is killed and the call answers
+'timeout'. A start the user did not ask for just now (game mode, sign-in, power, a restart after a crash) never opens
+the chooser: without a saved restore token it is skipped with Error 'permission' (Settings says so; turning the
+switch off and on asks again), instead of a chooser popping up behind a full-screen game.
 'Clip saved' is a notification with category x-bugos.capture, which gets through Do not disturb and game mode
 (bugos-shell, meldingregels.cpp). During a recording a tray icon shows 'Recording 0:42'; clicking it stops.
 Everything with numbers (argv, encoder, buffer size, saved bytes, exit codes) goes to the journal:
@@ -54,6 +59,8 @@ STABLE_SECONDS = float(os.environ.get("BUGOS_CAPTURES_STABLE", "60"))   # ran th
 MAX_CRASHES = 3          # crashes in a row (each within STABLE_SECONDS of its start) before replay gives up
 SLEEP_CAP_MS = 1500      # before sleep: let go of the delay lock once the recorder ended, at the latest after this
 CANCELLED = 60          # gpu-screen-recorder's exit code when the screen chooser was cancelled or denied
+# How long a start may wait for the screen chooser (and PipeWire) before the recorder is killed.
+CHOOSER_SECONDS = float(os.environ.get("BUGOS_CAPTURES_CHOOSER", "90"))
 NEGOTIATED = "pipewire negotiation finished"
 
 XML = """
@@ -119,6 +126,9 @@ class Child:
         self.recording = False
         self.since = 0.0
         self.stopping = False
+        self.timed_out = False    # no picture within CHOOSER_SECONDS (the chooser was never answered)
+        self.interactive = False  # asked for just now (Settings, a shortcut): the chooser may appear
+        self.token_before = False
         self.last_error = ""
 
     def signal(self, sig: int) -> None:
@@ -209,6 +219,7 @@ class Captures:
         self.denied = False          # the chooser was cancelled: no automatic start until Settings asks again
         self.restart_after_exit = False
         self.record_after_exit = False   # Win+Alt+R while the replay buffer was still stopping
+        self.start_after_exit = False    # StartReplay while the replay buffer was still stopping (off, then on)
         self.drop_timer = 0
         self.game_mode = bc.game_mode_marker().exists()
         self.on_battery = False
@@ -298,10 +309,19 @@ class Captures:
 
     # ------------------------------------------------------------------------------------------ the child ---
 
-    def start_child(self, mode: str, probe: bool = False, output: Path | None = None) -> str | None:
-        """Start gpu-screen-recorder. None when it runs (the outcome comes later), else an error code."""
+    def start_child(self, mode: str, probe: bool = False, output: Path | None = None,
+                    interactive: bool = True) -> str | None:
+        """Start gpu-screen-recorder. None when it runs (the outcome comes later), else an error code. interactive:
+        the user asked for it just now, so the screen chooser may appear; an automatic start without a saved restore
+        token is not made ('permission')."""
         if not bc.installed():
             return "unavailable"
+        token = bc.token_path().is_file() and bc.token_path().stat().st_size > 0
+        if not interactive and not token:
+            say(f"{mode} not started automatically: no saved screen capture permission ({bc.token_path()} missing); "
+                "it would open the screen chooser out of context. Turn Record what happened off and on in Settings",
+                warning=True)
+            return "permission"
         info = self.get_info()
         if not (info.replay_supported if mode == "replay" else info.record_supported):
             say(f"{mode} not supported here ({bc.summary(info)})", warning=True)
@@ -325,7 +345,9 @@ class Captures:
             say(f"cannot start {argv[0]}: {e.message}", warning=True)
             return "failed"
         self.child = Child(proc, mode, args, output, probe)
+        self.child.interactive, self.child.token_before = interactive, token
         self.take_sleep_lock()
+        GLib.timeout_add(int(CHOOSER_SECONDS * 1000), self.start_timeout, self.child)
         extra = ""
         if mode == "replay":
             where = args[args.index("-replay-storage") + 1]
@@ -375,6 +397,17 @@ class Captures:
         elif line == "Stopped recording":
             self.recording_ended(child, None)
 
+    def start_timeout(self, child: Child) -> bool:
+        """No picture after CHOOSER_SECONDS: the chooser was not answered (hidden, or the portal hangs). The
+        recorder waits for the portal without a timeout and ignores SIGINT there; it has nothing to save, so it is
+        killed (its portal request goes with it)."""
+        if child is self.child and not child.started and not child.stopping:
+            say(f"{child.mode}: no answer from the screen chooser (xdg-desktop-portal ScreenCast) in "
+                f"{CHOOSER_SECONDS:g} s; stopping pid {child.pid}", warning=True)
+            child.timed_out = child.stopping = True
+            child.signal(signal.SIGKILL)
+        return False
+
     def confirm_started(self, child: Child) -> bool:
         if child is not self.child or child.stopping or child.started:
             return False
@@ -382,6 +415,12 @@ class Captures:
         child.started_at = time.monotonic()
         self.error = ""
         say(f"{child.mode} running (pid {child.pid})")
+        token = bc.token_path().is_file() and bc.token_path().stat().st_size > 0
+        if not token:
+            say("the screen chooser gave no restore token: starts in game mode or at sign-in cannot reuse this "
+                "permission and will not start by themselves", warning=True)
+        elif not child.token_before:
+            say("screen capture permission saved (restore token): later starts do not ask")
         if child.mode == "record":
             child.recording, child.since = True, time.time()
         self.resolve("ok", child.mode)
@@ -405,7 +444,11 @@ class Captures:
         if child is None or child.stopping:
             return
         child.stopping = True
-        if child.mode == "replay" and child.recording:
+        if not child.started:
+            # Still at the screen chooser or PipeWire: nothing to save, and SIGINT is ignored while gpu-screen-recorder
+            # waits for the portal. Killing it closes its portal request (the chooser goes away too).
+            child.signal(signal.SIGKILL)
+        elif child.mode == "replay" and child.recording:
             child.signal(signal.SIGRTMIN)
             GLib.timeout_add(1500, lambda: (child.signal(signal.SIGINT), False)[1])
         else:
@@ -433,17 +476,27 @@ class Captures:
         if child.since:   # a recording ran until now (a plain one, or one inside the replay session)
             self.recording_ended(child, str(child.output) if child.mode == "record" else None)
         record_next, self.record_after_exit = self.record_after_exit, False
+        start_next, self.start_after_exit = self.start_after_exit, False
         if not child.started:
-            result = "denied" if code == CANCELLED else "failed"
+            if child.timed_out:
+                result = "timeout"
+            elif code == CANCELLED:
+                result = "denied"
+            elif child.stopping:
+                result = "stopped"      # stopped on purpose before it ran (Settings turned it off): no error
+            else:
+                result = "failed"
             if result == "denied":
                 say("screen capture was not allowed (chooser cancelled)")
-            if child.mode == "replay":
-                # No automatic start after a cancelled chooser (it would ask again and again) until Settings asks.
-                self.denied = self.denied or result == "denied"
+            if child.mode == "replay" and result != "stopped":
+                # No automatic start after a cancelled or unanswered chooser (it would ask again and again) until
+                # Settings asks.
+                self.denied = self.denied or result in ("denied", "timeout")
                 self.error = result
-            elif result == "failed":
-                self.notify_problem("failed")
-            self.resolve(result, child.mode)
+            elif result in ("failed", "timeout"):
+                self.notify_problem(result)
+            if not (self.start_after_exit and child.mode == "replay"):   # those calls wait for the next start
+                self.resolve(result, child.mode)
         elif not child.stopping and code != 0:
             ran = time.monotonic() - child.started_at
             if self.crashes and ran >= STABLE_SECONDS:
@@ -456,6 +509,11 @@ class Captures:
                     warning=True)
             elif not self.restart_timer:
                 self.restart_timer = GLib.timeout_add_seconds(RESTART_SECONDS, self.restart_later)
+        if start_next and self.child is None:
+            err = self.start_child("replay", probe=not self.wanted())
+            if err:
+                self.error = err
+                self.resolve(err, "replay")
         if record_next:
             err = self.start_child("record")
             if err:
@@ -483,10 +541,11 @@ class Captures:
 
     def evaluate(self, force: bool = False) -> None:
         """Start or stop the replay buffer to match the settings, game mode, power and sleep."""
-        want = self.wanted() and self.error != "crashed"
+        want = self.wanted() and self.error not in ("crashed", "permission")
         if self.child is None:
             if want and (not self.restart_timer or force):
-                err = self.start_child("replay")
+                # force: a restart the user caused just now (ChooseScreen, new settings in Settings)
+                err = self.start_child("replay", interactive=force)
                 if err:
                     self.error = err
                     say(f"replay could not start: {err}", warning=True)
@@ -654,6 +713,7 @@ class Captures:
             "unsupported": t("Niet ondersteund op deze videokaart.", "Not supported on this graphics card."),
             "no-space": t("Niet genoeg vrije ruimte voor opnamen.", "Not enough free space for captures."),
             "failed": t("Kan niet opnemen.", "Couldn't start recording."),
+            "timeout": t("Schermopname is niet bevestigd.", "Screen capture wasn't confirmed."),
         }
         if code in texts:
             self.notify(t("Opnamen", "Captures"), texts[code], ["settings", t("Instellingen", "Settings")])
@@ -676,11 +736,19 @@ class Captures:
     def m_StartReplay(self, invocation) -> str | None:  # noqa: N802
         self.settings = bc.load_settings()
         self.denied, self.crashes = False, 0
-        if self.error in ("denied", "crashed", "failed"):
+        if self.error in ("denied", "crashed", "failed", "timeout", "permission"):
             self.error = ""
         if self.replay_active():
             return "ok"
         if self.child is not None and self.child.mode == "replay" and not self.child.stopping:
+            self.pending.append((invocation, "replay"))
+            return None
+        if self.child is not None and self.child.mode == "replay" and not self.record_after_exit:
+            # Turned off and on again quickly: the old buffer is still stopping. Start once it is gone, instead of
+            # answering 'busy' (which turned the switch back off).
+            say("StartReplay while the replay buffer is stopping: starting again once it has stopped")
+            self.resolve("stopped", "replay")
+            self.start_after_exit = True
             self.pending.append((invocation, "replay"))
             return None
         if self.child is not None:
@@ -694,6 +762,9 @@ class Captures:
 
     def m_StopReplay(self, _invocation) -> str:  # noqa: N802
         self.settings = bc.load_settings()   # Settings saved 'off' first: do not start again after this stop
+        if self.start_after_exit:            # a start queued behind a stopping buffer: cancelled
+            self.start_after_exit = False
+            self.resolve("stopped", "replay")
         if self.child is not None and self.child.mode == "replay":
             self.stop_child()
         return "ok"
@@ -735,7 +806,7 @@ class Captures:
         mode = bc.replay_mode(self.settings)
         if not bc.installed():
             reason = "unavailable"
-        elif self.error in ("unsupported", "no-space"):
+        elif self.error in ("unsupported", "no-space", "permission", "timeout"):
             reason = self.error
         elif mode == "off" or self.denied:
             reason = "off"
@@ -759,6 +830,9 @@ class Captures:
             "unavailable": t("Opnamen zijn niet beschikbaar in deze versie van BugOS.",
                              "Captures aren't available in this version of BugOS."),
             "stopped": t("Opnemen wat er gebeurde is gestopt.", "Record what happened stopped."),
+            "permission": t("Opnemen wat er gebeurde heeft opnieuw toestemming voor schermopname nodig.",
+                            "Record what happened needs screen capture permission again."),
+            "timeout": t("Schermopname is niet bevestigd.", "Screen capture wasn't confirmed."),
         }
         say(f"nothing to save: {reason}")
         self.notify(t("Geen clip bewaard", "No clip saved"), texts[reason],

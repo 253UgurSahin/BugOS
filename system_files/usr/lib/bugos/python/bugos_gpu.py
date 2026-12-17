@@ -13,9 +13,11 @@ What is offered, per AMD card (vendor 0x1002, driver amdgpu), only where sysfs h
 - Power limit: hwmon power1_cap with power1_cap_min/max/default (µW). Works without overdrive.
 - Fan: RDNA 3 and newer use the firmware's 5-point curve (gpu_od/fan_ctrl/fan_curve, needs overdrive, temperature is
   the hotspot); older cards a software curve through hwmon pwm1 (no overdrive needed).
-- Zero RPM: gpu_od/fan_ctrl/fan_zero_rpm_enable (RDNA 3+, kernel 6.13+), and the temperature it stops the fans below,
-  gpu_od/fan_ctrl/fan_zero_rpm_stop_temperature. The firmware applies Zero RPM on top of the fan curve: while it is on,
-  the fans stand still below that temperature whatever the curve says (Settings says so on the Fan row).
+- Zero RPM: gpu_od/fan_ctrl/fan_zero_rpm_enable (RDNA 3+, kernel 6.13+). It also holds with a custom curve: below
+  fan_zero_rpm_stop_temperature the firmware keeps the fans stopped whatever the curve says (LACT applies zero RPM in
+  curve mode too, and only turns it off for a static speed). The helper logs that interplay and reads every value back
+  from sysfs after LACT applied it (journalctl -t bugos-gpu), so "the curve is not applied" and "zero RPM holds the
+  fans" can be told apart. LACT never resets zero RPM itself: Reset writes 'r' to the sysfs file.
 - Overdrive (amdgpu.ppfeaturemask bit 14, a kernel argument): GPU clock offset (OD_SCLK_OFFSET, RDNA 4) or max GPU
   clock (OD_SCLK, RDNA 1-3), voltage offset (OD_VDDGFX_OFFSET), max memory clock (OD_MCLK), all with OD_RANGE.
 
@@ -204,16 +206,18 @@ def parse_zero_rpm(text: str) -> bool | None:
 
 
 def parse_zero_rpm_stop(text: str) -> int | None:
-    """Read gpu_od/fan_ctrl/fan_zero_rpm_stop_temperature: the temperature (°C) below which Zero RPM stops the fans.
-    amdgpu prints 'FAN_ZERO_RPM_STOP_TEMPERATURE:', the value, then 'OD_RANGE:' with its limits."""
+    """Read gpu_od/fan_ctrl/fan_zero_rpm_stop_temperature (RDNA 3+, kernel 6.13+): the temperature (°C, on the
+    curve's sensor) below which zero RPM stops the fans."""
     section = ""
     for raw in (text or "").splitlines():
         line = raw.strip()
         if line.endswith(":") and " " not in line:
             section = line[:-1]
             continue
-        if section == "FAN_ZERO_RPM_STOP_TEMPERATURE" and re.fullmatch(r"\d+", line):
-            return int(line)
+        if section == "FAN_ZERO_RPM_STOP_TEMPERATURE":
+            m = re.fullmatch(r"(\d+)\s*C?", line, re.I)
+            if m:
+                return int(m.group(1))
     return None
 
 
@@ -287,7 +291,7 @@ class Card:
     fan: str = ""                         # 'pmfw' (firmware curve, RDNA 3+), 'pwm' (software curve) or ''
     fan_curve: FanCurveInfo | None = None
     zero_rpm: bool | None = None
-    zero_rpm_stop: int | None = None      # °C: below it Zero RPM stops the fans, whatever the curve
+    zero_rpm_stop: int | None = None      # °C below which zero RPM keeps the fans stopped (None: not reported)
     od: OdTable | None = None
     nvml: NvmlInfo | None = None          # Nvidia: the limits LACT read through NVML (None: not read yet)
     beside_nvidia: bool = False           # an AMD card next to an Nvidia card on the nvidia driver: not tuned
@@ -535,6 +539,20 @@ def _check_curve(card: Card, curve) -> list[str]:
     return problems
 
 
+def lact_ratio(percent: int) -> float:
+    """A fan speed (%) as LACT's curve ratio. LACT turns the ratio (an f32) back into a percentage with
+    '(ratio * 100.0) as u8', which truncates: 0.53 and 0.59 land on 52 % and 58 %. Nudge those up so the firmware gets
+    the speed that was asked for (the 0.0001 never adds a whole percent)."""
+    import struct
+
+    def f32(x: float) -> float:
+        return struct.unpack("f", struct.pack("f", x))[0]
+    ratio = round(percent / 100, 4)
+    if int(f32(f32(ratio) * f32(100.0))) < percent:
+        ratio = round(ratio + 0.0001, 4)
+    return ratio
+
+
 MANAGED = ("power_cap", "fan_control_enabled", "fan_control_settings", "gpu_clock_offsets", "max_core_clock",
            "voltage_offset", "max_memory_clock", "mem_clock_offsets")
 
@@ -553,7 +571,7 @@ def to_lact(card: Card, tuning: dict, current: dict | None = None) -> dict:
             "mode": "curve", "static_speed": 0.5,
             "temperature_key": card.fan_curve.sensor if card.fan == "pmfw" and card.fan_curve else "edge",
             "interval_ms": 500, "spindown_delay_ms": 5000, "change_threshold": 2,
-            "curve": {str(t): round(s / 100, 2) for t, s in tuning["fan_curve"]},
+            "curve": {str(t): lact_ratio(s) for t, s in tuning["fan_curve"]},
         }
     if tuning.get("zero_rpm") is not None:
         pmfw["zero_rpm"] = bool(tuning["zero_rpm"])
@@ -585,6 +603,9 @@ def describe(card: Card, tuning: dict) -> str:
         parts.append("fan curve [" + ",".join(f"({t},{s})" for t, s in tuning["fan_curve"]) + f"] on {sensor}")
     if tuning.get("zero_rpm") is not None:
         parts.append(f"zero_rpm {int(bool(tuning['zero_rpm']))}")
+    note = zero_rpm_note(card, tuning)
+    if note:
+        parts.append(note)
     units = {"clock_offset": ("sclk_offset", "MHz"), "max_core_clock": ("max_sclk", "MHz"),
              "voltage_offset": ("voltage_offset", "mV"), "max_memory_clock": ("max_mclk", "MHz"),
              "mem_clock_offset": ("mclk_offset", "MHz")}
@@ -592,6 +613,57 @@ def describe(card: Card, tuning: dict) -> str:
         if tuning.get(key) is not None:
             parts.append(f"{name} {tuning[key]}{unit}")
     return ", ".join(parts) or "driver defaults"
+
+
+def zero_rpm_note(card: Card, tuning: dict) -> str:
+    """With a custom curve and zero RPM on (asked, or the firmware default), the firmware keeps the fans stopped below
+    the stop temperature whatever the curve says. One journal phrase for that interplay, else ''."""
+    if not tuning.get("fan_curve") or card.fan != "pmfw":
+        return ""
+    on = tuning.get("zero_rpm")
+    on = card.zero_rpm if on is None else on
+    if not on:
+        return ""
+    below = f"{card.zero_rpm_stop} °C" if card.zero_rpm_stop is not None else "the firmware's stop temperature"
+    return f"zero RPM on: fans stay at 0 RPM below {below} whatever the curve says"
+
+
+def readback(card: Card) -> dict:
+    """What the driver reports now (sysfs), after LACT applied a change: power_cap (W), fan_curve (the firmware's
+    points), zero_rpm, zero_rpm_stop. Only what the card has."""
+    out: dict = {}
+    if card.path is None:
+        return out
+    if card.hwmon is not None and card.power is not None:
+        cap = _int(_read(card.hwmon / "power1_cap"))
+        if cap is not None:
+            out["power_cap"] = round(cap / 1_000_000)
+    fan_ctrl = card.path / "gpu_od" / "fan_ctrl"
+    if card.fan == "pmfw":
+        info = parse_fan_curve(_read(fan_ctrl / "fan_curve"))
+        if info is not None:
+            out["fan_curve"] = [list(p) for p in info.points]
+    if card.zero_rpm is not None:
+        out["zero_rpm"] = parse_zero_rpm(_read(fan_ctrl / "fan_zero_rpm_enable"))
+        stop = parse_zero_rpm_stop(_read(fan_ctrl / "fan_zero_rpm_stop_temperature"))
+        if stop is not None:
+            out["zero_rpm_stop"] = stop
+    return out
+
+
+def readback_problems(card: Card, tuning: dict, now: dict) -> list[str]:
+    """Where the driver does not report what was applied ([] = it does). The firmware's fan curve and zero RPM, and
+    the power limit, are compared; values left at the driver default are not."""
+    problems = []
+    if tuning.get("power_cap") is not None and "power_cap" in now and now["power_cap"] != tuning["power_cap"]:
+        problems.append(f"power_cap is {now['power_cap']}W, not {tuning['power_cap']}W")
+    if tuning.get("fan_curve") and card.fan == "pmfw":
+        want = [list(p) for p in tuning["fan_curve"]]
+        if now.get("fan_curve") != want:
+            problems.append(f"firmware fan curve is {now.get('fan_curve')}, not {want}")
+    if tuning.get("zero_rpm") is not None and "zero_rpm" in now and now["zero_rpm"] != tuning["zero_rpm"]:
+        problems.append(f"zero_rpm is {now['zero_rpm']}, not {tuning['zero_rpm']}")
+    return problems
 
 
 class LactError(Exception):
@@ -888,6 +960,7 @@ def sample_cards(overdrive: bool | None = None, vendor: str | None = None) -> li
         card.fan = "pmfw"
         card.fan_curve = FanCurveInfo([(0, 0)] * 5, (25, 100), (15, 100), "junction")
         card.zero_rpm = True
+        card.zero_rpm_stop = 50
         card.od = OdTable(sclk_offset=0, mclk=(97, 2518), voltage_offset=0,
                           ranges={"SCLK_OFFSET": (-500, 1000), "MCLK": (97, 2800), "VDDGFX_OFFSET": (-200, 0)})
     return [card]

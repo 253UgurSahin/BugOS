@@ -195,6 +195,11 @@ def apply(slot: str) -> int:
         return 4
     seconds = confirm_seconds()
     gpu.log(f"apply {slot} ({card.pci_id()}): {gpu.describe(card, values)} -> pending")
+    if not card.is_nvidia:   # what the driver reports now: tells "not applied" apart from "zero RPM holds the fans"
+        now = gpu.readback(card)
+        problems = gpu.readback_problems(card, values, now)
+        gpu.log(f"apply {slot}: sysfs readback {json.dumps(now, sort_keys=True)}"
+                + (" MISMATCH: " + "; ".join(problems) if problems else ""), warning=bool(problems))
     say("PENDING")
     answer = wait_answer(seconds)
     if answer == "keep":
@@ -290,6 +295,12 @@ def sysfs_defaults(card: gpu.Card) -> None:
         write_sysfs(fan_curve, "c\n")
     if card.fan == "pwm" and card.hwmon is not None:
         write_sysfs(card.hwmon / "pwm1_enable", "2\n")
+    # LACT never resets zero RPM (not on Reset, not when fan control is turned off): a 'Zero RPM off' would outlive it
+    for name in ("fan_zero_rpm_enable", "fan_zero_rpm_stop_temperature"):
+        path = card.path / "gpu_od" / "fan_ctrl" / name
+        if card.zero_rpm is not None and path.exists():
+            write_sysfs(path, "r\n")
+            write_sysfs(path, "c\n")
     od = card.path / "pp_od_clk_voltage"
     if card.od is not None and od.exists():
         write_sysfs(od, "r\n")

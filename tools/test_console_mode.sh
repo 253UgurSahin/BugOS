@@ -463,6 +463,8 @@ echo fail >"$TMP/behaviour"
 bash "$CONSOLE" session >/dev/null 2>&1
 klopt '[ "$(cat "$STATE/failures")" = 1 ] && grep -qx "Session=zz-bugos-console.desktop" "$ONESHOT" && [ ! -e "$STATE/notice" ] && grep -q "failed start 1 of 2" "$LOG"' \
     "session: the first quick failure is counted; the one-shot stays, so SDDM tries Console mode once more"
+klopt 'grep -q "session: display: no settings file" "$LOG"' \
+    "session: the journal says when Settings never wrote the display settings (gamescope picks)"
 klopt 'grep -q "bugos-steam" "$TMP/session.log" && grep -q -- "--who=BugOS console mode --why=Console mode --mode=block" "$TMP/inhibit.log"' \
     "session: runs gamescope-session-plus bugos-steam and holds the 'BugOS console mode' inhibitor (updates wait)"
 klopt 'grep -qx -- "--user start bugos-console-bridge.path" "$TMP/systemctl.log" && grep -qx -- "--user stop bugos-console-bridge.path bugos-console-bridge.service" "$TMP/systemctl.log" && grep -qx -- "--user unset-environment XDG_DESKTOP_PORTAL_DIR" "$TMP/systemctl.log"' \
@@ -555,11 +557,14 @@ SCREEN_WIDTH=5120
 SCREEN_HEIGHT=2160
 CUSTOM_REFRESH_RATES=165
 ADAPTIVE_SYNC=1
+BUGOS_CONSOLE_RESOLUTION=
 ENABLE_GAMESCOPE_HDR=0
 XKB_DEFAULT_LAYOUT=us
 XKB_DEFAULT_VARIANT=intl
 EOF
 run_vendored
+klopt '! grep -qE -- "(^| )-(w|h) " "$TMP/gamescope.args"' \
+    "vendored session: no nested -w/-h, so games and Steam run at the output size (21:9 stays 21:9, not 16:9)"
 klopt 'grep -q -- "-W 5120 -H 2160" "$TMP/gamescope.args" && grep -q -- "--adaptive-sync" "$TMP/gamescope.args" && grep -q -- "--custom-refresh-rates 165" "$TMP/gamescope.args" && grep -q -- "--prefer-output DP-1" "$TMP/gamescope.args" && ! grep -q -- "--hdr-enabled" "$TMP/gamescope.args"' \
     "vendored session: display, size, refresh rate and VRR from environment.d reach gamescope; HDR off by default ($(cat "$TMP/gamescope.args" 2>/dev/null))"
 klopt 'grep -qx "XKB_DEFAULT_LAYOUT=us" "$TMP/gamescope.env" && grep -qx "XKB_DEFAULT_VARIANT=intl" "$TMP/gamescope.env"' \
@@ -592,6 +597,14 @@ klopt 'grep -qx reboot "$TMP/power.log" && [ ! -e "$SHARED/reboot-sentinel" ]' \
     "vendored session: Steam's restart (the sentinel in the shared folder) restarts the computer"
 rm -f "$TMP/client-reboots" /tmp/chimeraos-short-session-tracker
 pkill -f "$TMP/bin/mangoapp" 2>/dev/null
+
+echo 0 >"$STATE/failures"
+echo "run 0" >"$TMP/behaviour"
+: >"$LOG"
+bash "$CONSOLE" session >/dev/null 2>&1
+echo 0 >"$STATE/failures"
+klopt 'grep -q "session: display: OUTPUT_CONNECTOR=DP-1 SCREEN_WIDTH=5120 SCREEN_HEIGHT=2160 CUSTOM_REFRESH_RATES=165 ADAPTIVE_SYNC=1 BUGOS_CONSOLE_RESOLUTION= ENABLE_GAMESCOPE_HDR=1$" "$LOG"' \
+    "session: the display settings gamescope gets are in the journal ($(grep "session: display:" "$LOG" 2>/dev/null))"
 
 # --- 11. Display clean-up (drm-reset.py) -----------------------------------------------------------------------------------
 klopt 'python3 -I - "$SF/usr/share/bugos/console/drm-reset.py" <<"EOF"

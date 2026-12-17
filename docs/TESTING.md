@@ -120,6 +120,10 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
   - [ ] Settings > Display on an HDR screen: turn **HDR** on, do nothing: after 15 s "Keep this display?" turns it off
         again. Turn it on again and press Keep: it stays on, and **SDR content brightness** appears and changes the
         brightness of ordinary windows
+  - [ ] HDR on and kept: `kscreen-doctor -j` shows both `"hdr": true` and `"wcg": true` for the screen (BugOS switches
+        them together, as KDE does), the HDR switch in Settings still reads on after reopening the page, and an HDR
+        video or game looks bright and saturated, not washed out. `journalctl -t bugos-display` has an `applied` line
+        with what KWin reported; a `does not report it` or `refused` line says why it did not stick
   - [ ] Settings > Display: set **Adaptive sync** to Automatic, then Always: `kscreen-doctor -o` shows the same VRR
         policy each time
   - [ ] Welcome, while **offline**: turn on "I'm going to play games": the text under it says Steam comes once you are
@@ -302,12 +306,18 @@ Write down what you see; a photo of the screen helps when something is wrong.
       mask with bit 14), the Fan curve, GPU clock offset and Voltage offset rows appear. Note `cat /proc/sys/kernel/tainted`
       and check that Gaming > **Ready for anti-cheat?** still says the drivers are fine
 - [ ] A custom fan curve: the fans follow it (`sensors`, fan1_input), "Now: … °C · … RPM" updates every two seconds
+- [ ] A custom fan curve with every point at 100 % and **Zero RPM** on, idle at about 40 °C: 0 RPM is expected (the
+      firmware keeps the fans stopped below the zero RPM stop temperature). `journalctl -t bugos-gpu` has a
+      `sysfs readback` line after Apply: the firmware fan curve must match the points you set; a `MISMATCH` line says
+      what did not reach the card. Zero RPM off and Apply: the fans spin up at once.
+      `cat /sys/class/drm/card*/device/gpu_od/fan_ctrl/fan_curve` shows the same points (53 % stays 53 %)
 - [ ] Unclean shutdown with tuning on (hold the power button): after the restart a notification **Graphics card settings
       reset** with **Settings**, the page shows the same line, Help lists "Settings were reset after a crash", and
       `/var/lib/bugos/gpu/config-<date>.yaml.failed` holds the old LACT config
 - [ ] Escape hatch: add `bugos.gpu=default` to the kernel command line in the start-up menu (press `e`): lactd does not
       start (`systemctl status lactd` says the condition failed) and the card runs at driver defaults
-- [ ] **Reset** asks first and puts everything back; `systemctl is-enabled lactd` says disabled again.
+- [ ] **Reset** asks first and puts everything back; `systemctl is-enabled lactd` says disabled again, and
+      `cat /sys/class/drm/card*/device/gpu_od/fan_ctrl/fan_zero_rpm_enable` shows the card's default again.
       `journalctl -t bugos-gpu` has one line per apply, confirm, revert and reset
 - [ ] Game mode on, then check that the power limit you set stays (`power-profiles-daemon` must not overwrite it)
 - [ ] Task Manager > Performance > Graphics card shows **GPU temperature**
@@ -353,12 +363,24 @@ the card, the driver from `cat /sys/module/nvidia/version` and whether it is a d
 - [ ] On battery (laptop) the replay buffer pauses unless **Record on battery power** is on; sleep and wake: the buffer
       stops before sleep and starts again after. `systemd-inhibit --list` shows "Captures" only while a recorder runs
 - [ ] A plain recording (replay off): "Recording saved" says its length ("0:42"), not the file name
+- [ ] With 120 fps, Very high, game audio on, microphone off and the cursor on: turn **Record what happened** on, then
+      ignore the screen chooser. The switch stays usable and shows "Starting…"; after 90 seconds it turns off with
+      "Screen capture wasn't confirmed." Turn it on again and choose the screen: it stays on. Turn it off and at once
+      on again: it ends on, without "busy". `journalctl --user -u bugos-captures` (or `-t bugos-captures`) has the
+      recorder's start, whether a restore token was saved (`gave no restore token` is a warning: the chooser comes back at
+      every sign-in) and the exit reason (`timeout`, `denied`, `stopped`, `failed`)
 - [ ] Task Manager lists the recorder under background as "Captures" and protects it from End task (Settings >
       Captures turns it off)
 
 **Console mode (beta)** (the owner's PC: RX 9070 XT, 5120x2160 HDR OLED; Steam from Flathub; the SDDM login screen)
-- [ ] Settings > Apps and gaming > **Console mode** shows the card, DP-1 with its mode, HDR off and Start in Console
-      mode off. **Switch now** > **Switch**: the desktop signs out and Steam's controller UI starts full screen
+- [ ] Settings > Apps and gaming > **Console mode** shows the card, DP-1, **Resolution** 5120 × 2160 (recommended), HDR
+      off and Start in Console mode off. **Switch now** > **Switch**: the desktop signs out and Steam's controller UI
+      starts full screen at 5120x2160, 21:9 without black bars (also when the desktop runs at a lower resolution).
+      `journalctl -t bugos-console | grep display` shows `SCREEN_WIDTH=5120 SCREEN_HEIGHT=2160` and
+      `journalctl --user -u gamescope-session-plus@bugos-steam` shows gamescope started with `-W 5120 -H 2160`.
+      A game whose own resolution is 16:9 still gets black bars: set the game's resolution to 5120x2160 in the game, or
+      Steam > the game > Properties > Game resolution
+- [ ] **Resolution** > 3840 × 2160, switch: Console mode runs at 3840x2160; back to 5120 × 2160 (recommended)
 - [ ] Steam > Power > **Switch to Desktop** comes back to the desktop. Do 20 round trips (Settings, the Start menu entry
       **Console mode**, Steam): never a loop, never a black screen, `journalctl -t bugos-console` has a line for each step
 - [ ] HDR on, play an HDR game in Console mode, switch back: the desktop's colours are right (no washed-out or dark

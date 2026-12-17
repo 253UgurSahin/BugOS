@@ -9,10 +9,17 @@ What kscreen-doctor (libkscreen 6.8.4, the version in the BugOS image) does, rea
     "wcg" (bool)                                     only with Capability::WideColorGamut
     "vrrPolicy" (int: 0 never, 1 always, 2 automatic) only with Capability::Vrr
   KDE's own display settings offer HDR only when a screen has both HDR and wide colour gamut; so do we.
-- Setting: 'output.<name>.hdr.enable|disable', 'output.<name>.sdr-brightness.<50..10000>' and
+- Setting: 'output.<name>.hdrAndWcg.enable|disable', 'output.<name>.sdr-brightness.<50..10000>' and
   'output.<name>.vrrpolicy.never|always|automatic'. A value it does not accept exits with code 9 (message on stderr);
   a change KWin refuses still exits with 0 and prints 'applying config failed!' on stdout. So we only send values
   from fixed lists, and read the outputs back afterwards to see whether the change is really there.
+- HDR is HDR and wide colour gamut together, as KDE's own display settings switch it (kscreen-doctor's 'hdrAndWcg':
+  "HDR and Wcg couple should be in the same state"). 'hdr.enable' alone left wide colour gamut off: KWin (6.5,
+  DrmOutput::createColorDescription) then sends PQ in a BT.709 container with the connector's Colorspace at Default,
+  which a monitor shows washed out or not as HDR at all. A screen counts as 'HDR on' only when both are on, so a
+  screen left half on by an older BugOS reads as off and the switch puts it right.
+- KWin keeps what kscreen-doctor sets per output in ~/.config/kwinoutputconfig.json: it survives a restart.
+Every apply and its read-back go to the journal (journalctl -t bugos-display).
 """
 
 from __future__ import annotations
@@ -46,7 +53,7 @@ class ScreenColor:
     name: str                   # the connector, e.g. DP-1
     enabled: bool
     hdr_capable: bool
-    hdr_on: bool
+    hdr_on: bool                # HDR and wide colour gamut both on (what KDE's settings call HDR)
     sdr_nits: int | None        # None: no HDR on this screen
     vrr_capable: bool
     vrr: str | None             # 'never' | 'automatic' | 'always', None: no VRR on this screen
@@ -81,7 +88,8 @@ def read_screens(json_text: str) -> dict[str, ScreenColor]:
         nits = _number(o.get("sdr-brightness")) if hdr_capable else None
         vrr = VRR_FROM_NUMBER.get(_number(o.get("vrrPolicy"), -1)) if "vrrPolicy" in o else None
         screens[name] = ScreenColor(name=name, enabled=enabled, hdr_capable=hdr_capable,
-                                    hdr_on=hdr_capable and o.get("hdr") is True, sdr_nits=nits,
+                                    hdr_on=hdr_capable and o.get("hdr") is True and o.get("wcg") is True,
+                                    sdr_nits=nits,
                                     vrr_capable=vrr is not None, vrr=vrr)
     return screens
 
@@ -109,7 +117,7 @@ def percent_to_nits(percent: int) -> int:
 # ------------------------------------------------------------------------------------------- the steps ---
 
 _NAME = r"(?!-)[A-Za-z0-9_-]+"   # kscreen-doctor splits on '.', so a name cannot hold a dot
-_STEP = re.compile(r"output\.(" + _NAME + r")\.(hdr\.(?:enable|disable)|sdr-brightness\.(\d{2,3})|"
+_STEP = re.compile(r"output\.(" + _NAME + r")\.((?:hdr|hdrAndWcg)\.(?:enable|disable)|sdr-brightness\.(\d{2,3})|"
                    r"vrrpolicy\.(?:never|always|automatic))")
 
 
@@ -124,7 +132,8 @@ def valid_step(step: str) -> bool:
 
 
 def hdr_step(name: str, on: bool) -> str:
-    return f"output.{name}.hdr.{'enable' if on else 'disable'}"
+    """HDR together with wide colour gamut, as KDE's own display settings switch it."""
+    return f"output.{name}.hdrAndWcg.{'enable' if on else 'disable'}"
 
 
 def sdr_step(name: str, nits: int) -> str:
@@ -150,7 +159,7 @@ def applied(steps: list[str], screens: dict[str, ScreenColor]) -> bool:
         s = screens.get(name)
         if s is None:
             return False
-        if kind == "hdr" and s.hdr_on != (value == "enable"):
+        if kind in ("hdr", "hdrAndWcg") and s.hdr_on != (value == "enable"):
             return False
         if kind == "sdr-brightness" and (s.sdr_nits is None or abs(s.sdr_nits - int(value)) > 2):
             return False
@@ -197,8 +206,10 @@ def _apply_preview(steps: list[str]) -> None:
         o = outputs.get(name)
         if o is None:
             continue
-        if kind == "hdr":
+        if kind in ("hdr", "hdrAndWcg"):
             o["hdr"] = value == "enable"
+            if kind == "hdrAndWcg":
+                o["wcg"] = value == "enable"
         elif kind == "sdr-brightness":
             o["sdr-brightness"] = int(value)
         elif kind == "vrrpolicy":
@@ -236,29 +247,73 @@ class Result:
     reason: str = ""            # '', 'invalid', 'missing', 'refused', 'not_applied', 'no_answer'
 
 
+def describe_raw(doc, names: set[str] | None = None) -> str:
+    """One journal phrase with the raw keys KWin reports per output: 'DP-1 hdr=true wcg=false sdr-brightness=200
+    vrrPolicy=2 maxBpc=10 mode 5120x2160@165'."""
+    parts = []
+    for o in (doc or {}).get("outputs") or [] if isinstance(doc, dict) else []:
+        if not isinstance(o, dict) or (names and o.get("name") not in names) or not o.get("connected", True):
+            continue
+        keys = " ".join(f"{k}={json.dumps(o[k])}" for k in ("enabled", "hdr", "wcg", "sdr-brightness", "vrrPolicy",
+                                                              "maxBpc", "edrPolicy") if k in o)
+        mode = next((m.get("name") for m in o.get("modes") or [] if isinstance(m, dict)
+                     and str(m.get("id")) == str(o.get("currentModeId"))), None)
+        parts.append(f"{o.get('name')} {keys}" + (f" mode {mode}" if mode else ""))
+    return "; ".join(parts) or "no outputs"
+
+
+def log(line: str, warning: bool = False) -> None:
+    """One line for the journal (journalctl -t bugos-display). BUGOS_DISPLAY_LOG: also to this file (tests)."""
+    extra = os.environ.get("BUGOS_DISPLAY_LOG")
+    if extra:
+        try:
+            with open(extra, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+    try:
+        import syslog
+        syslog.openlog("bugos-display", 0, syslog.LOG_USER)
+        syslog.syslog(syslog.LOG_WARNING if warning else syslog.LOG_INFO, line)
+    except Exception:  # noqa: BLE001  logging never stops a change
+        pass
+
+
 def apply(steps: list[str]) -> Result:
     """Give the steps to kscreen-doctor and read back whether they are really there."""
     if not steps:
         return Result(True)
     if not all(valid_step(s) for s in steps):
+        log(f"refused to send invalid steps {steps!r}", warning=True)
         return Result(False, "invalid")
     if _c.VOORBEELD:
         _apply_preview(steps)
         return Result(True)
+    names = {_parse(s)[0] for s in steps}
     code, out = RUN("kscreen-doctor", *steps)
+    said = " ".join(out.split())[-400:]
     if code == 127:
+        log("kscreen-doctor is missing", warning=True)
         return Result(False, "missing")
     if code == 124:
+        log(f"kscreen-doctor {' '.join(steps)}: no answer in {KSCREEN_TIME} s", warning=True)
         return Result(False, "no_answer")
     low = out.lower()
     if code != 0 or "failed" in low or "wrong input" in low or "unable to parse" in low:
+        log(f"kscreen-doctor {' '.join(steps)}: refused (exit {code}): {said}; now {describe_raw(read_doc(), names)}",
+            warning=True)
         return Result(False, "refused")
+    doc = None
     for attempt in range(3):
         if attempt:
             time.sleep(REREAD_WAIT)
-        screens = read()
+        doc = read_doc()
+        screens = None if doc is None else read_screens(json.dumps(doc))
         if screens is not None and applied(steps, screens):
+            log(f"kscreen-doctor {' '.join(steps)}: applied; {describe_raw(doc, names)}")
             return Result(True)
+    log(f"kscreen-doctor {' '.join(steps)}: exit 0 but KWin does not report it after 3 reads; "
+        f"{describe_raw(doc, names)}" + (f"; said: {said}" if said else ""), warning=True)
     return Result(False, "not_applied")
 
 
