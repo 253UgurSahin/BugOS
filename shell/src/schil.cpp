@@ -296,7 +296,9 @@ bool Schil::laag(QWindow *venster, const QString &soortMetRand, int marge)
         l->setLayer(W::LayerBackground);
         l->setAnchors(W::Anchors(W::AnchorTop | W::AnchorBottom | W::AnchorLeft | W::AnchorRight));
         l->setExclusiveZone(-1);
-        l->setKeyboardInteractivity(W::KeyboardInteractivityNone);
+        // The desktop takes the keyboard when you click it, like Windows: Esc cancels a selection rectangle, Ctrl+A
+        // selects every icon (Bureaublad.qml). It never takes it by itself.
+        l->setKeyboardInteractivity(W::KeyboardInteractivityOnDemand);
     } else if (soort == QLatin1String("menu")) {
         // menu, uitleg and preview: exclusive zone -1, so the place plaats() gives is from the top left of the screen
         // itself, whatever edge the taskbar is on (with 0, a bar at the top would push them down by its height).

@@ -1,7 +1,12 @@
 // Het bureaublad van één scherm: de achtergrond (je eigen foto of de BugOS-achtergrond) en, op het hoofdscherm, de
 // bestanden uit je bureaubladmap als pictogrammen in een raster, zoals Windows ('Uitlijnen op raster').
 //   dubbelklik: openen (een starter start de app)
-//   slepen: een pictogram naar een andere plek (BugOS onthoudt die), of op een map: erin verplaatsen
+//   select (like Windows): a click selects one icon, Ctrl+click adds or removes one, Shift+click adds one; drag on an
+//   empty part of the desktop draws a selection rectangle in the accent colour that selects every icon it touches
+//   (with Ctrl or Shift held: added to what was selected), Esc while dragging cancels it, a click on an empty part
+//   clears the selection, Ctrl+A selects everything
+//   slepen: een pictogram naar een andere plek (BugOS onthoudt die), of op een map: erin verplaatsen; with more icons
+//   selected, dragging one of them moves them all (they keep their places relative to each other)
 //   iets uit een ander venster (Bestanden) hierheen slepen: kopiëren, met Shift verplaatsen (zoals in Bestanden)
 //   rechtermuisknop op een pictogram: Openen, Openen in quarantaine (een programma), Tonen in Bestanden, Weggooien
 //   rechtermuisknop op het bureaublad: Achtergrond wijzigen, Beeldscherm, Pictogrammen op volgorde, Bureaubladmap
@@ -158,6 +163,112 @@ LaagVenster {
         return "plek"
     }
 
+    // The free cell nearest to [k, rij] in 'bezet' ("kolom,rij" -> true), or null.
+    function vrijeCelIn(k, rij, bezet) {
+        let beste = null, afstand = Infinity
+        for (let kk = 0; kk < kolommen; kk++) {
+            for (let rr = 0; rr < rijen; rr++) {
+                if (bezet[kk + "," + rr])
+                    continue
+                const d = (kk - k) * (kk - k) + (rr - rij) * (rr - rij)
+                if (d < afstand) {
+                    afstand = d
+                    beste = [kk, rr]
+                }
+            }
+        }
+        return beste
+    }
+    // Several selected icons dragged by one of them (naam) and let go at x, y (the middle of that one). On a folder
+    // that is not selected: they all go in it. Else every icon moves as far as the one you held, keeping their places
+    // relative to each other; one that would land on another icon or off the grid takes the nearest free cell.
+    // Returns "zelfde", "map", "plek" or "" like laatLos.
+    function laatLosMeer(namen, naam, x, y) {
+        const groep = namen.filter(n => indeling[n] !== undefined)
+        if (indeling[naam] === undefined || groep.indexOf(naam) < 0)
+            return ""
+        const cel = celOp(x, y)
+        const daar = bezetting[cel[0] + "," + cel[1]]
+        if (daar !== undefined && groep.indexOf(daar) < 0 && info[daar] && info[daar].map) {
+            r.startData(["--naar-map", "verplaats", info[daar].pad].concat(groep.map(n => info[n].pad)),
+                        "bureaublad-slepen")
+            return "map"
+        }
+        const dk = cel[0] - indeling[naam][0], dr = cel[1] - indeling[naam][1]
+        if (dk === 0 && dr === 0)
+            return "zelfde"
+        const nieuw = {}, bezet = {}
+        for (const n in indeling) {
+            nieuw[n] = indeling[n].slice()
+            if (groep.indexOf(n) < 0)
+                bezet[indeling[n][0] + "," + indeling[n][1]] = true
+        }
+        // The icon you held first, so it lands exactly where you let go.
+        for (const n of [naam].concat(groep.filter(g => g !== naam))) {
+            const k = Math.max(0, Math.min(kolommen - 1, indeling[n][0] + dk))
+            const rij = Math.max(0, Math.min(rijen - 1, indeling[n][1] + dr))
+            const doel = bezet[k + "," + rij] ? vrijeCelIn(k, rij, bezet) : [k, rij]
+            if (doel === null)
+                continue   // no room at all: this one stays where it was
+            bezet[doel[0] + "," + doel[1]] = true
+            nieuw[n] = doel
+        }
+        plekken = nieuw
+        bewaarPlekken()
+        herindelen()
+        return "plek"
+    }
+
+    // ------------------------------------------------------------------------------------- selecting
+    // Which icons are selected (pictogrammen.selectie, file names) and the selection rectangle.
+    function kies(naam, modifiers) {
+        const lijst = pictogrammen.selectie
+        if (modifiers & Qt.ControlModifier)
+            pictogrammen.selectie = lijst.indexOf(naam) >= 0 ? lijst.filter(n => n !== naam) : lijst.concat([naam])
+        else if (modifiers & Qt.ShiftModifier)
+            pictogrammen.selectie = lijst.indexOf(naam) >= 0 ? lijst : lijst.concat([naam])
+        else
+            pictogrammen.selectie = [naam]
+        pictogrammen.gekozen = naam
+    }
+    function kiesNiets() {
+        pictogrammen.selectie = []
+        pictogrammen.gekozen = ""
+    }
+    function kiesAlles() {
+        pictogrammen.selectie = Object.keys(indeling)
+    }
+    // The icons that the rectangle (in the window) touches.
+    function pictogrammenIn(rx, ry, rw, rh) {
+        const uit = []
+        for (const n in indeling) {
+            const x = rand + indeling[n][0] * celB, y = bovenRand + indeling[n][1] * celH
+            if (x < rx + rw && rx < x + 96 && y < ry + rh && ry < y + 100)
+                uit.push(n)
+        }
+        return uit
+    }
+    // Draw the rectangle from where the button went down to (x, y), and select what it touches (plus what was
+    // selected before, when Ctrl or Shift was held).
+    function sleepSelectie(x, y) {
+        const b = selectieVlak.begin
+        selectieVlak.x = Math.min(b.x, x)
+        selectieVlak.y = Math.min(b.y, y)
+        selectieVlak.width = Math.abs(x - b.x)
+        selectieVlak.height = Math.abs(y - b.y)
+        const binnen = pictogrammenIn(selectieVlak.x, selectieVlak.y, selectieVlak.width, selectieVlak.height)
+        pictogrammen.selectie = selectieVlak.eerder.concat(binnen.filter(n => selectieVlak.eerder.indexOf(n) < 0))
+    }
+    // Esc while dragging: the rectangle goes and the selection is what it was before.
+    function stopSelectie() {
+        if (!selectieVlak.bezig)
+            return false
+        pictogrammen.selectie = selectieVlak.eerder
+        selectieVlak.bezig = false
+        selectieVlak.afgebroken = true
+        return true
+    }
+
     // Iets uit een ander venster losgelaten op x, y: naar het bureaublad (of de map waar je het op losliet).
     // Kopiëren, met Shift verplaatsen, net als in Bestanden. De nieuwe bestanden komen op de plek waar je losliet.
     property var wachtOpPlek: []    // [x, y] waar de bestanden uit het laatste loslaten heen moeten
@@ -235,11 +346,42 @@ LaagVenster {
         sourceSize.width: bureaublad.width
     }
 
+    // An empty part of the desktop: a click clears the selection (not with Ctrl or Shift), the right button opens the
+    // desktop's menu, and dragging with the left button draws the selection rectangle (selectieVlak).
     MouseArea {
+        id: leegVlak
+        objectName: "bureaubladLeeg"
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onPressed: mouse => {
+            pictogrammen.forceActiveFocus()
+            if (mouse.button !== Qt.LeftButton)
+                return
+            selectieVlak.begin = Qt.point(mouse.x, mouse.y)
+            selectieVlak.eerder = mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)
+                                  ? pictogrammen.selectie.slice() : []
+            selectieVlak.afgebroken = false
+            selectieVlak.gesleept = false
+        }
+        onPositionChanged: mouse => {
+            if (!(pressedButtons & Qt.LeftButton) || selectieVlak.afgebroken || !bureaublad.hoofd)
+                return
+            if (!selectieVlak.bezig) {
+                if (Math.abs(mouse.x - selectieVlak.begin.x) + Math.abs(mouse.y - selectieVlak.begin.y)
+                        < Qt.styleHints.startDragDistance)
+                    return
+                selectieVlak.bezig = true
+                selectieVlak.gesleept = true
+            }
+            bureaublad.sleepSelectie(mouse.x, mouse.y)
+        }
+        onReleased: selectieVlak.bezig = false
+        onCanceled: bureaublad.stopSelectie()
         onClicked: mouse => {
-            pictogrammen.gekozen = ""
+            if (selectieVlak.gesleept || selectieVlak.afgebroken)
+                return   // the end of a rectangle (or one cancelled with Esc), not a click
+            if (!(mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)))
+                bureaublad.kiesNiets()
             if (mouse.button === Qt.RightButton)
                 bureaublad.r.bureaubladMenu(bureaublad.screen, mouse.x, mouse.y, "")
         }
@@ -299,9 +441,37 @@ LaagVenster {
         visible: bureaublad.hoofd
         anchors.fill: parent
         readonly property int count: lijst.count
-        property string gekozen: ""      // de naam van het gekozen pictogram
+        property string gekozen: ""      // de naam van het gekozen pictogram (the last one clicked)
+        property var selectie: []        // the selected icons (file names)
         property string sleept: ""       // de naam van het pictogram dat je nu sleept
         property var doelCel: null       // de cel onder het pictogram dat je sleept
+        // The keyboard (the desktop takes it when you click it, like Windows): Esc cancels a selection rectangle,
+        // Ctrl+A selects every icon.
+        focus: true
+        Keys.onEscapePressed: event => { event.accepted = bureaublad.stopSelectie() }
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_A && (event.modifiers & Qt.ControlModifier)) {
+                bureaublad.kiesAlles()
+                event.accepted = true
+            }
+        }
+
+        // The selection rectangle: translucent accent colour with an accent line, like Windows.
+        Rectangle {
+            id: selectieVlak
+            objectName: "bureaubladSelectie"
+            property point begin: Qt.point(0, 0)
+            property var eerder: []          // what was selected before (kept with Ctrl or Shift, back on Esc)
+            property bool bezig: false       // the rectangle is being drawn
+            property bool gesleept: false    // this press became a rectangle (its release is no click)
+            property bool afgebroken: false  // cancelled with Esc: the rest of this drag does nothing
+            visible: bezig && width > 0 && height > 0
+            z: 5
+            readonly property color accent: bureaublad.r.o ? bureaublad.r.o.accent : "#DE2F3E"
+            color: Qt.rgba(accent.r, accent.g, accent.b, 0.22)
+            border.width: 1
+            border.color: accent
+        }
 
         // De cel waar het naartoe gaat: een zacht vlak, of de map waar het in gaat (in de accentkleur).
         Rectangle {
@@ -337,8 +507,8 @@ LaagVenster {
                 y: bureaublad.bovenRand + plek[1] * bureaublad.celH
                 width: 96
                 height: 100
-                opacity: pictogrammen.sleept === fileName ? 0.4 : 1
-                readonly property bool gekozen: pictogrammen.gekozen === fileName
+                opacity: pictogrammen.sleept !== "" && pictogram.gekozen ? 0.4 : 1
+                readonly property bool gekozen: pictogrammen.selectie.indexOf(fileName) >= 0
                 // A launcher (.desktop) shows its own name, like KDE's desktop does; without one, the file name.
                 readonly property string naam: fileName.endsWith(".desktop")
                                                ? (instellingen.desktopNaam(filePath) || fileName.slice(0, -8)) : fileName
@@ -383,8 +553,14 @@ LaagVenster {
                     property point begin: Qt.point(0, 0)
                     property bool bezig: false     // je sleept (verder dan een klein stukje bewogen)
                     onPressed: mouse => {
+                        pictogrammen.forceActiveFocus()
                         begin = Qt.point(mouse.x, mouse.y)
                         bezig = false
+                        // Like Windows: pressing an icon that is not selected selects it (Shift adds it); Ctrl
+                        // toggles on the click instead, and a selected icon keeps the selection, so you can drag
+                        // them all.
+                        if (!pictogram.gekozen && !(mouse.modifiers & Qt.ControlModifier))
+                            bureaublad.kies(pictogram.fileName, mouse.modifiers)
                     }
                     onPositionChanged: mouse => {
                         if (!pressed || !(pressedButtons & Qt.LeftButton))
@@ -393,10 +569,13 @@ LaagVenster {
                             return
                         if (!bezig) {
                             bezig = true
+                            if (!pictogram.gekozen)
+                                bureaublad.kies(pictogram.fileName, Qt.ShiftModifier)
                             pictogrammen.gekozen = pictogram.fileName
                             pictogrammen.sleept = pictogram.fileName
                             sleepBeeld.icoon = plaatje.source
                             sleepBeeld.naam = pictogram.naam
+                            sleepBeeld.aantal = pictogrammen.selectie.length
                         }
                         const p = mapToItem(pictogrammen, mouse.x, mouse.y)
                         sleepBeeld.x = p.x - begin.x
@@ -409,7 +588,11 @@ LaagVenster {
                         const p = mapToItem(pictogrammen, mouse.x, mouse.y)
                         pictogrammen.sleept = ""
                         pictogrammen.doelCel = null
-                        bureaublad.laatLos(pictogram.fileName, p.x - begin.x + 48, p.y - begin.y + 50)
+                        if (pictogrammen.selectie.length > 1)
+                            bureaublad.laatLosMeer(pictogrammen.selectie, pictogram.fileName,
+                                                   p.x - begin.x + 48, p.y - begin.y + 50)
+                        else
+                            bureaublad.laatLos(pictogram.fileName, p.x - begin.x + 48, p.y - begin.y + 50)
                     }
                     onCanceled: {
                         bezig = false
@@ -421,10 +604,25 @@ LaagVenster {
                             bezig = false
                             return
                         }
-                        pictogrammen.gekozen = pictogram.fileName
-                        if (mouse.button === Qt.RightButton)
-                            bureaublad.r.bureaubladMenu(bureaublad.screen, pictogram.x + mouse.x,
-                                                        pictogram.y + mouse.y, pictogram.filePath)
+                        if (mouse.button === Qt.RightButton) {
+                            // A right click on one of several selected icons: the menu for all of them.
+                            if (!pictogram.gekozen)
+                                bureaublad.kies(pictogram.fileName, Qt.NoModifier)
+                            const paden = pictogrammen.selectie.map(n => bureaublad.info[n] ? bureaublad.info[n].pad : "")
+                                                               .filter(p => p !== "")
+                            if (paden.length > 1)
+                                bureaublad.r.bureaubladMenuMeer(bureaublad.screen, pictogram.x + mouse.x,
+                                                                pictogram.y + mouse.y, paden)
+                            else
+                                bureaublad.r.bureaubladMenu(bureaublad.screen, pictogram.x + mouse.x,
+                                                            pictogram.y + mouse.y, pictogram.filePath)
+                            return
+                        }
+                        // Ctrl toggles this one; a plain click on one of several selected selects only it.
+                        if (mouse.modifiers & Qt.ControlModifier)
+                            bureaublad.kies(pictogram.fileName, Qt.ControlModifier)
+                        else if (!(mouse.modifiers & Qt.ShiftModifier))
+                            bureaublad.kies(pictogram.fileName, Qt.NoModifier)
                     }
                     onDoubleClicked: bureaublad.r.openBestand(pictogram.filePath)
                 }
@@ -441,6 +639,7 @@ LaagVenster {
             opacity: 0.85
             property url icoon
             property string naam: ""
+            property int aantal: 1           // how many icons are dragged along (a badge with the number when more)
             Image {
                 id: sleepPlaatje
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -464,6 +663,24 @@ LaagVenster {
                 style: Text.Outline
                 styleColor: Qt.rgba(0, 0, 0, 0.55)
                 font.pixelSize: 12
+            }
+            Rectangle {
+                objectName: "bureaubladSleepAantal"
+                visible: sleepBeeld.aantal > 1
+                x: sleepPlaatje.x + sleepPlaatje.width - width / 2
+                y: sleepPlaatje.y - height / 3
+                width: Math.max(20, aantalTekst.implicitWidth + 10)
+                height: 20
+                radius: 10
+                color: bureaublad.r.o ? bureaublad.r.o.accent : "#DE2F3E"
+                Text {
+                    id: aantalTekst
+                    anchors.centerIn: parent
+                    text: sleepBeeld.aantal
+                    color: "white"
+                    font.pixelSize: 11
+                    font.bold: true
+                }
             }
         }
     }

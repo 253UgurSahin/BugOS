@@ -7,6 +7,7 @@
 //   bugos-shell --geen-dbus       zonder de D-Bus-namen (naast een draaiende Plasma, tests)
 //   bugos-shell --stop-na <ms>    na zoveel milliseconden stoppen (de rooktest in CI)
 
+#include "appstarts.h"
 #include "instellingen.h"
 #include "meldingen.h"
 #include "opdracht.h"
@@ -181,6 +182,8 @@ int main(int argc, char *argv[])
     Systeemvak systeemvak(QDBusConnection::sessionBus());
     PortaalMeldingen portaal(&meldingen);
     SchermKeuze schermKeuze;
+    // Every app that starts, by any route (Start, the taskbar, Files, Flatpak): "Recently used" in Start.
+    AppStarts appStarts(QDBusConnection::sessionBus());
     schil.zetInstellingen(&instellingen);   // setWallpaper bewaart de achtergrond zoals Instellingen
     if (!opties.isSet(geenDbus)) {
         // De andere namen van Plasma (het meldingenportaal van Flatpak-apps en de schermkeuze van Win+P) pas als de
@@ -200,6 +203,8 @@ int main(int argc, char *argv[])
             std::fprintf(stderr, "bugos-shell: org.kde.plasmashell is al van een ander programma\n");
         osd.aanmelden();   // op dezelfde verbinding als org.kde.plasmashell (Schil)
         systeemvak.start();
+        if (!appStarts.start())
+            std::fprintf(stderr, "bugos-shell: no systemd user manager on the session bus: app starts are not seen\n");
     }
 
     QQmlApplicationEngine engine;
@@ -212,6 +217,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("systeemvak"), &systeemvak);
     engine.rootContext()->setContextProperty(QStringLiteral("osd"), &osd);
     engine.rootContext()->setContextProperty(QStringLiteral("schermkeuze"), &schermKeuze);
+    engine.rootContext()->setContextProperty(QStringLiteral("appStarts"), &appStarts);
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      []() { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     engine.load(QUrl::fromLocalFile(opties.value(qmlOptie)));

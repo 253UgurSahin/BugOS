@@ -44,6 +44,7 @@ from urllib.parse import unquote, urlparse
 _HELPERS = Path(__file__).resolve().parent.parent / "lib" / "bugos" / "python"
 sys.path.insert(0, str(_HELPERS) if (_HELPERS / "bugos_quick_tiles.py").exists() else "/usr/lib/bugos/python")
 import bugos_audio_devices as audio  # noqa: E402
+import bugos_brightness as brightness  # noqa: E402
 import bugos_quick_tiles as qt  # noqa: E402
 
 HOME = Path.home()
@@ -1016,6 +1017,12 @@ def backlight() -> Path | None:
 
 
 def helderheid() -> int | None:
+    """The brightness slider of the quick menu, in percent; None: no slider (nothing can change it). PowerDevil's
+    org.kde.ScreenBrightness first (a laptop panel and an external monitor over DDC/CI: bugos_brightness), else the
+    laptop backlight."""
+    scherm = brightness.main_display(draai)
+    if scherm is not None:
+        return brightness.percent(scherm)
     pad = backlight()
     if pad is None:
         return None
@@ -1221,7 +1228,8 @@ def snel_status() -> dict:
              "nachtlicht": _snel_nachtlicht, "volume": volume_status, "niet_storen": _snel_niet_storen,
              "media": media_status, "outputs": _quick_outputs, "mic_mute": _quick_mic_mute,
              "power_mode": _quick_power_mode, "keep_awake": _quick_keep_awake, "connections": _quick_connections,
-             "keyboard": _quick_keyboard, "project": _quick_project, "accessibility": _quick_accessibility}
+             "keyboard": _quick_keyboard, "project": _quick_project, "accessibility": _quick_accessibility,
+             "helderheid": helderheid}
     with ThreadPoolExecutor(max_workers=len(delen)) as pool:
         bezig = {naam: pool.submit(doe) for naam, doe in delen.items()}
         klaar = {naam: f.result() for naam, f in bezig.items()}
@@ -1232,7 +1240,7 @@ def snel_status() -> dict:
     s["nachtlicht"] = klaar["nachtlicht"]
     s["volume"], s["stil"] = klaar["volume"]
     s["niet_storen"] = klaar["niet_storen"]
-    s["helderheid"] = helderheid()
+    s["helderheid"] = klaar["helderheid"]
     s["batterij"], s["laadt"] = batterij()
     s["verborgen"] = snel_verborgen()
     s["tiles"] = pinned_tiles()
@@ -1539,6 +1547,14 @@ def snel_zet(wat: str, waarde: str) -> None:
         # Alleen het volume; 'stil' blijft zoals het was (dat is een eigen knop).
         draai("wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{procent / 100:.2f}")
     elif wat == "helderheid":
+        # One owner: PowerDevil when it is there (it remembers the level and dims when idle), else logind.
+        scherm = brightness.main_display(draai)
+        if scherm is not None:
+            try:
+                brightness.set_percent(draai, scherm, int(waarde))
+            except ValueError:
+                pass
+            return
         pad = backlight()
         try:
             procent = max(5, min(100, int(waarde)))

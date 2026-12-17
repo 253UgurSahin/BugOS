@@ -103,18 +103,26 @@ LaagVenster {
     readonly property bool vensterOnderBalk: takenlijst.item ? takenlijst.item.windowOverlaps === true : false
     // In use: the pointer is on the bar (or on the strip at the edge), or something of this bar is open on its screen
     // (a menu, the window preview, a tooltip, a drag on the task list).
+    // Asked for: Start (also with the Windows key) or another menu of this bar is open on its screen. The bar then
+    // always shows, like Windows, whatever the hiding setting or the window in front says.
+    readonly property bool gevraagd: r.open !== "" && r.zelfdeScherm(r.menuScherm, screen)
     readonly property bool inGebruik: muisErop.hovered
-        || (r.open !== "" && r.zelfdeScherm(r.menuScherm, screen))
+        || gevraagd
         || (r.uitleg !== null && r.zelfdeScherm(r.uitleg.scherm, screen))
         || (!!r.windowPreview && r.windowPreview.shown !== null && r.zelfdeScherm(r.windowPreview.shown.screen, screen))
         || (!!takenlijst.item && takenlijst.item.dragIndex >= 0)
-    readonly property bool tonen: !kanVerbergen || inGebruik || (slim && !vensterOnderBalk)
+    // While a fullscreen window is in front the bar is away too, whatever the setting, until you ask for it (the
+    // Windows key, or the pointer on the strip at the edge).
+    readonly property bool tonen: inGebruik || (!volScherm && (!kanVerbergen || (slim && !vensterOnderBalk)))
     property bool weg: false          // slid away
     property int verbergWacht: 600    // how long after the pointer left before it goes
     onTonenChanged: {
         if (tonen) {
             wegKlok.stop()
             weg = false
+        } else if (volScherm) {
+            wegKlok.stop()
+            weg = true     // a game in front: at once, not after the pause for a pointer that left
         } else {
             wegKlok.restart()
         }
@@ -126,18 +134,25 @@ LaagVenster {
     readonly property int strook: 2   // the strip at the edge that brings a hidden bar back
 
     // ------------------------------------------------------------------------- a fullscreen window
-    // The active window on this screen is fullscreen (a game, a video), also a game in "borderless fullscreen" that KWin
-    // sees as a normal window and would keep under the bar: the bar's window goes away completely (no strip at the
-    // edge, no reserved room), so the game gets the whole screen and every pixel of the mouse. It comes back as soon as
-    // another window is active, for example after Alt+Tab or the Windows key (Start takes the focus).
-    // (Takenlijst.qml fullscreenActive; the other screens keep their bar.)
+    // The active window on this screen is fullscreen (a game, a video), or a game in "borderless fullscreen" that
+    // covers the screen (Takenlijst.qml fullscreenActive; the other screens keep their bar). The bar steps aside:
+    //   - a window that is fullscreen to KWin (volSchermStaat): KWin keeps it above the bar while it is active, so the
+    //     bar only slides away. Its 2 px strip at the edge stays: under the game it takes nothing from it, and if the
+    //     window in front is not really above the bar (a leftover window of an uninstalled Windows program, 2026-12),
+    //     the pointer at the edge still brings the bar back.
+    //   - a borderless game (a normal window to KWin, which would keep it under the bar): the bar's window goes away
+    //     completely (no strip, no reserved room), so the game gets the whole screen and every pixel of the mouse.
+    // Either way the bar comes back as soon as another window is active (Alt+Tab, a click elsewhere), and whenever
+    // you ask for it: the Windows key or Start opens on this screen (gevraagd) and the bar shows, Windows-style.
     property bool volScherm: takenlijst.item ? takenlijst.item.fullscreenActive === true : false
+    property bool volSchermStaat: takenlijst.item ? takenlijst.item.fullscreenState === true : false
+    readonly property bool stapOpzij: volScherm && !volSchermStaat && !gevraagd
     property bool _getoond: false     // set once Component.onCompleted showed the bar (LaagVenster: meteen)
-    onVolSchermChanged: {
+    onStapOpzijChanged: {
         if (!_getoond)
             return
-        visible = !volScherm
-        if (!volScherm)
+        visible = !stapOpzij
+        if (!stapOpzij)
             geefDoor()     // a new surface: send the room, the input region and the blur again
     }
 
@@ -186,7 +201,7 @@ LaagVenster {
         // After LaagVenster showed the bar (the order of the two onCompleted handlers is not fixed).
         Qt.callLater(() => {
             _getoond = true
-            if (volScherm)
+            if (stapOpzij)
                 visible = false
         })
     }

@@ -227,3 +227,14 @@ if [ -x "$IT" ]; then
 else
     echo "(no instellingen-test next to bugos-shell: build with cmake -DBUGOS_TESTS=ON)"
 fi
+
+# Recently used in Start (shell/test/appstarts_test.cpp): which systemd units are app starts (Flatpak's own scope for
+# Chrome and Steam, Start, Files, KIO), and the UnitNew signal of a stand-in systemd user manager on a private bus.
+AT="$(dirname "$BIN")/appstarts-test"
+if [ -x "$AT" ]; then
+    echo "--- app starts for Recently used (appstarts-test)"
+    dbus-run-session -- "$AT" 2>&1 | grep -v "fd limit\|XDG_RUNTIME_DIR"
+    [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
+else
+    echo "(no appstarts-test next to bugos-shell: build with cmake -DBUGOS_TESTS=ON)"
+fi

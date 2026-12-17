@@ -250,8 +250,11 @@ Houder {
     // Without a choice (a fresh install, or no file) Start shows "Recently used"; a saved "all" or "none" stays.
     property var startMenuStyle: ({ below_pinned: "recent", all_apps_view: "list" })
     // The apps you used last (paths of .desktop files, newest first), for "Recently used": opened from Start, from a
-    // pinned app on the taskbar, or any app whose window opened (Takenlijst.qml, appOpened). Kept in
-    // ~/.config/bugos/start-recent-apps, and only while Start shows "Recently used": choosing something else clears it.
+    // pinned app on the taskbar, any app whose window opened (Takenlijst.qml, appOpened), and every app that starts
+    // by any other route (Files, a .desktop file, a Flatpak app such as Chrome or Steam, a terminal): bugos-shell sees
+    // its systemd unit appear (appStarts, shell/src/appstarts.cpp). Kept in ~/.config/bugos/start-recent-apps, so it
+    // survives signing out and restarting, and read again from there each time Start opens. Only while Start shows
+    // "Recently used": choosing something else clears it.
     // Also not while "Remember the files you opened" is off (Settings > Privacy; bugos-start-data reports it in the
     // start menu data as onthoud_recent): then nothing is recorded and the list is cleared. Settings writes
     // ~/.config/bugos/remember-recent when that switch changes (and empties start-recent-apps when it goes off or the
@@ -301,10 +304,12 @@ Houder {
                 || !pad.endsWith(".desktop") || pad.indexOf("/") !== 0)
             return
         // Apps that are no longer installed make room (once the start menu data is in), so the list keeps up to
-        // recentAppsMax apps that Start can show.
+        // recentAppsMax apps that Start can show. An app counts by its desktop id (the file name), not its folder: an
+        // app that moved (a Flatpak installed again for you instead of for everyone) keeps its place.
         const apps = gegevens.apps || []
-        const installed = p => apps.length === 0 || apps.some(a => a.pad === p)
-        const list = [pad].concat(recentApps.filter(p => p !== pad && installed(p))).slice(0, recentAppsMax)
+        const installed = p => apps.length === 0 || apps.some(a => a.pad === p || a.id === desktopIdOf(p))
+        const id = desktopIdOf(pad)
+        const list = [pad].concat(recentApps.filter(p => desktopIdOf(p) !== id && installed(p))).slice(0, recentAppsMax)
         if (JSON.stringify(list) === JSON.stringify(recentApps))
             return
         recentApps = list
@@ -318,9 +323,35 @@ Houder {
         const s = String(launcher || "")
         if (s.indexOf("applications:") !== 0)
             return
+        // Before the start menu data is in (right after signing in), keep it until it is: else the first apps you
+        // open would not count.
+        if ((gegevens.apps || []).length === 0) {
+            if (pendingLaunchers.indexOf(s) < 0)
+                pendingLaunchers = pendingLaunchers.concat([s])
+            return
+        }
         const app = appWithId(s.substring(13))
         if (app)
             rememberStarted(app.pad)
+    }
+    property var pendingLaunchers: []
+    function rememberPendingLaunchers() {
+        const list = pendingLaunchers
+        pendingLaunchers = []
+        for (const l of list)
+            rememberLauncher(l)
+    }
+    // "/var/lib/flatpak/exports/share/applications/com.google.Chrome.desktop" -> "com.google.Chrome.desktop"
+    function desktopIdOf(pad) {
+        const s = String(pad || "")
+        return s.substring(s.lastIndexOf("/") + 1)
+    }
+    // Every app that starts, whatever started it (bugos-shell's AppStarts: a new systemd unit of an app). Not there
+    // in the tests that run this QML without bugos-shell.
+    Connections {
+        target: typeof appStarts !== "undefined" ? appStarts : null
+        ignoreUnknownSignals: true
+        function onStarted(desktopId) { root.rememberLauncher("applications:" + desktopId) }
     }
     Connections {
         target: instellingen
@@ -406,6 +437,7 @@ Houder {
                 if (sleutel === "gegevens") {
                     root.gegevens = root.metTaakbalk(JSON.parse(uitvoer))
                     root.appsTel++
+                    root.rememberPendingLaunchers()
                 }
                 else if (sleutel === "snel") {
                     root.snelStatus = JSON.parse(uitvoer)
@@ -445,6 +477,7 @@ Houder {
         open = wat
         if (wat === "start") {
             startData([], "gegevens")
+            readRecentApps()   // what is on disk now: the list is never older than the file
             startMenu.terugNaarBegin()
         } else if (wat === "snel" || wat === "meldingen" || wat === "kalender") {
             startData(["--snel"], "snel")   // ook voor 'niet storen' in het meldingencentrum
@@ -572,6 +605,21 @@ Houder {
         regels.push({ scheiding: true })
         regels.push({ tekst: tr("Weggooien", "Delete"), icoon: "edit-delete", doe: () => opdracht.start(["gio", "trash", pad]) })
         toonMenu(scherm, x, y, regels, r => r.doe())
+    }
+    // Right click on one of several selected icons on the desktop (Bureaublad.qml): open them all, show them in Files,
+    // or move them all to the trash, like Windows.
+    function bureaubladMenuMeer(scherm, x, y, paden) {
+        const lijst = (paden || []).filter(p => typeof p === "string" && p.indexOf("/") === 0)
+        if (lijst.length === 0)
+            return
+        const eerste = lijst[0]
+        toonMenu(scherm, x, y, [
+            { tekst: tr("Openen", "Open"), icoon: "document-open", doe: () => lijst.forEach(p => openBestand(p)) },
+            { tekst: tr("Tonen in Bestanden", "Show in Files"), icoon: "folder-open",
+              doe: () => opdracht.start(["bugos-files", eerste.substring(0, eerste.lastIndexOf("/"))]) },
+            { scheiding: true },
+            { tekst: tr("Weggooien", "Delete"), icoon: "edit-delete", doe: () => opdracht.start(["gio", "trash"].concat(lijst)) }
+        ], r => r.doe())
     }
     // Dubbelklik op het bureaublad: een starter start de app, de rest opent met de standaard-app.
     function openBestand(pad) {

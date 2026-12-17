@@ -16,6 +16,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import bugos_brightness as _brightness
 import bugos_config as _c
 import bugos_power as _power
 from bugos_base import t
@@ -325,9 +326,19 @@ def backlight() -> Path | None:
     return None
 
 
+def _run(*cmd: str) -> str:
+    return _c.draai(*cmd, timeout=3)[1]
+
+
 def helderheid() -> int | None:
+    """Brightness in percent, the same as the quick menu's slider: PowerDevil's org.kde.ScreenBrightness first (a
+    laptop panel, an external monitor over DDC/CI: bugos_brightness), else the laptop backlight; None: nothing can
+    change it (the row is hidden)."""
     if _c.VOORBEELD:
         return _c._VB["helderheid"]
+    scherm = _brightness.main_display(_run)
+    if scherm is not None:
+        return _brightness.percent(scherm)
     pad = backlight()
     if pad is None:
         return None
@@ -338,9 +349,14 @@ def helderheid() -> int | None:
 
 
 def zet_helderheid(procent: int) -> None:
-    """Via logind: dat mag zonder wachtwoord voor wie achter de computer zit."""
+    """Through PowerDevil when it is there (one owner, like the quick menu), else via logind: dat mag zonder
+    wachtwoord voor wie achter de computer zit."""
     if _c.VOORBEELD:
         _c._VB["helderheid"] = procent
+        return
+    scherm = _brightness.main_display(_run)
+    if scherm is not None:
+        _brightness.set_percent(_run, scherm, procent)
         return
     pad = backlight()
     if pad is None:
