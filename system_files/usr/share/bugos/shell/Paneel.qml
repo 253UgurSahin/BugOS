@@ -135,18 +135,16 @@ LaagVenster {
 
     // ------------------------------------------------------------------------- a fullscreen window
     // The active window on this screen is fullscreen (a game, a video), or a game in "borderless fullscreen" that
-    // covers the screen (Takenlijst.qml fullscreenActive; the other screens keep their bar). The bar steps aside:
-    //   - a window that is fullscreen to KWin (volSchermStaat): KWin keeps it above the bar while it is active, so the
-    //     bar only slides away. Its 2 px strip at the edge stays: under the game it takes nothing from it, and if the
-    //     window in front is not really above the bar (a leftover window of an uninstalled Windows program, 2026-12),
-    //     the pointer at the edge still brings the bar back.
-    //   - a borderless game (a normal window to KWin, which would keep it under the bar): the bar's window goes away
-    //     completely (no strip, no reserved room), so the game gets the whole screen and every pixel of the mouse.
-    // Either way the bar comes back as soon as another window is active (Alt+Tab, a click elsewhere), and whenever
-    // you ask for it: the Windows key or Start opens on this screen (gevraagd) and the bar shows, Windows-style.
+    // covers the screen (Takenlijst.qml fullscreenActive; the other screens keep their bar): the bar's window goes away
+    // completely (no strip, no reserved room), so the game gets the whole screen and every pixel of the mouse. Keeping
+    // the bar's window (and its reserved room) under a fullscreen game broke Proton games at a fractional scale: Hearts
+    // of Iron IV stayed a white screen that took no clicks until the Windows key was pressed (2026-12-17).
+    // The bar comes back as soon as another window is active (Alt+Tab, a click elsewhere), and whenever you ask for
+    // it: the Windows key or Start opens on this screen (gevraagd) and the bar shows, Windows-style. So a leftover
+    // window that looks fullscreen (an uninstalled Windows program, 2026-12) can never keep the bar away.
     property bool volScherm: takenlijst.item ? takenlijst.item.fullscreenActive === true : false
     property bool volSchermStaat: takenlijst.item ? takenlijst.item.fullscreenState === true : false
-    readonly property bool stapOpzij: volScherm && !volSchermStaat && !gevraagd
+    readonly property bool stapOpzij: volScherm && !gevraagd
     property bool _getoond: false     // set once Component.onCompleted showed the bar (LaagVenster: meteen)
     onStapOpzijChanged: {
         if (!_getoond)

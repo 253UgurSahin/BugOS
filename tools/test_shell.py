@@ -1412,25 +1412,16 @@ klopt(paneel.isVisible() and p_("weg") is False and root.property("open") == "st
 roep(root, "sluitAlles")
 wacht(50)
 klopt(not paneel.isVisible(), "fullscreen: Start closed and the game still in front: the bar steps aside again")
-# A window that is fullscreen to KWin (KWin keeps it above the bar while it is active): the bar slides away but keeps
-# its strip at the edge, so the pointer there always brings it back, even when the window in front is a leftover that
-# is not really above the bar.
+# A window that is fullscreen to KWin goes the same way: the bar's window and its reserved room go away (keeping them
+# under the game left Hearts of Iron IV, a Proton game, a white screen that took no clicks), and the Windows key
+# still brings the bar back.
 paneel.setProperty("volSchermStaat", True)
 wacht(100)
-muis_weg()   # (offscreen, the pointer sits on the window that came back)
-_strook = laatste(schil.invoeren)
-klopt(paneel.isVisible() and p_("weg") is True and laatste(schil.ruimtes) == ("paneel", 56)
-      and _strook == ("paneel", [(0, paneel.height() - 2, paneel.width(), 2)]),
-      f"fullscreen (to KWin): the bar slides away at once, keeps its room and only its 2 px strip takes the mouse "
-      f"({paneel.isVisible()}, weg {p_('weg')}, {laatste(schil.ruimtes)}, {_strook})")
-muis_naar_rand()
-klopt(p_("weg") is False, "fullscreen (to KWin): the pointer on the edge of the screen brings the bar back")
-muis_weg()
-wacht(50)
-klopt(p_("weg") is True, "fullscreen (to KWin): and it goes again at once when the pointer leaves")
+klopt(not paneel.isVisible(),
+      f"fullscreen (to KWin): the bar's window goes away too, with its reserved room ({paneel.isVisible()})")
 roep(root, "toon", "start", None)
 wacht(50)
-klopt(p_("weg") is False, "fullscreen (to KWin): the Windows key brings it back too")
+klopt(paneel.isVisible() and p_("weg") is False, "fullscreen (to KWin): the Windows key brings it back")
 roep(root, "sluitAlles")
 paneel.setProperty("volSchermStaat", False)
 paneel.setProperty("volScherm", False)
