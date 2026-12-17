@@ -116,6 +116,7 @@ BUGOS_EXE = r'''#!/usr/bin/bash
 # Nep-bugos-exe: schrijft op welk bestand hij kreeg (met de vingerafdruk), en doet na een tel alsof het
 # installatieprogramma klaar is: het programma in de lijst van Wine en een starter in het startmenu, zoals Wine die
 # maakt (~/.local/share/applications/wine/Programs/...).
+[ "$1" = --install ] && shift
 echo "bugos-exe $1 $(sha256sum "$1" | cut -d' ' -f1)" >> "$NEP_LOG"
 /usr/bin/sleep 0.3
 case "$(basename "$1")" in
@@ -965,7 +966,7 @@ even(50)
 _cachemap = Path(os.environ["XDG_CACHE_HOME"]) / "bugos" / "windows"
 _doel = _cachemap / "7-zip-26.06-setup.exe"
 _goed = [m for m in meldingen if m[1] == "goed"]
-klopt(_direct and _onderweg and gestart == [("bugos-exe", str(_doel))] and _doel.read_bytes() == _zip
+klopt(_direct and _onderweg and gestart == [("bugos-exe", "--install", str(_doel))] and _doel.read_bytes() == _zip
       and not list(_cachemap.glob("*.part")) and _goed and "gedownload en gecontroleerd" in _goed[0][0],
       f"Echt Windows-programma: op de achtergrond downloaden met 'Bezig… %' (ook de melding), één tegelijk, en pas "
       f"na de controle bugos-exe met het installatieprogramma ({_tijdens}, {gestart}, {_goed[:1]})")

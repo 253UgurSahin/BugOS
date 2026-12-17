@@ -18,6 +18,7 @@ Het startmenu op de taakbalk (QML) roept dit aan en krijgt JSON terug.
                                    (<id> can also be the absolute path of a folder or a file: Files pins those too)
   bugos-start-data --taakbalk vastmaken|losmaken <id>  -> app op de taakbalk zetten of eraf halen (idem)
   bugos-start-data --verwijder <flatpak-id>  -> de Winkel openen op die app, om hem te verwijderen
+  bugos-start-data --verwijder wine:<starter>  -> a Windows program: its uninstall window (bugos-windows uninstall)
   bugos-start-data --quarantaine <pad>   -> de app (.desktop) openen in quarantaine (bugos-quarantaine)
   bugos-start-data --naar-map kopieer|verplaats <map> <bron>...  -> bestanden die je op het bureaublad sleept naar
                                    een map; nooit overschrijven (JSON: de nieuwe paden en wat niet lukte)
@@ -219,11 +220,26 @@ def lees_desktop(pad: Path, details: dict | None = None) -> dict | None:
         "soort": "app",
         # De eigen acties van de app ('Nieuw privévenster' bij Firefox), voor het menu van de rechtermuisknop.
         "acties": desktop_acties(cp, d),
-        # Het Flatpak-id ('org.mozilla.firefox') als je de app kunt verwijderen, anders leeg.
-        "verwijder": flatpak if APP_ID_VORM.match(flatpak) else "",
+        # Het Flatpak-id ('org.mozilla.firefox') als je de app kunt verwijderen, 'wine:<starter>' for a Windows
+        # program (its uninstall window, like Uninstall in Windows' Start), anders leeg.
+        "verwijder": flatpak if APP_ID_VORM.match(flatpak) else ("wine:" + str(pad) if wine_starter(pad, d) else ""),
         # 'Openen in quarantaine' (bugos-quarantaine): voor elke app, behalve de onderdelen van BugOS zelf.
         "quarantaine": not pad.name.startswith("bugos-") and quarantaine_kan(),
     }
+
+
+def wine_map() -> Path:
+    """Where Wine puts the start menu starters of Windows programs."""
+    return Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share")) / "applications" / "wine"
+
+
+def wine_starter(pad: Path, d) -> bool:
+    """A start menu starter that Wine made for an installed Windows program (applications/wine/...)."""
+    try:
+        binnen = wine_map().resolve() in pad.resolve().parents
+    except OSError:
+        return False
+    return binnen and re.search(r"\bwine\b", d.get("Exec", "")) is not None
 
 
 _QUARANTAINE: list[bool] = []
@@ -354,7 +370,7 @@ def zoeksleutel(tekst: str) -> str:
 # whether quarantine is possible, or this program itself (after a BugOS update).
 # Each entry is [kenmerk, info, try_exec, try_exec_ok]: a file with TryExec (Steam Big Picture) is shown or hidden by
 # whether another program exists, so that check runs again on every cache hit (version 2).
-APPS_CACHE_VERSIE = 2
+APPS_CACHE_VERSIE = 3
 
 
 def apps_cache_pad() -> Path:
@@ -772,7 +788,17 @@ def taakbalk_zet(app_id: str, aan: bool) -> bool:
 def verwijder(flatpak_id: str) -> None:
     """'Verwijderen' in het menu van de rechtermuisknop: opent de Winkel op die app. Daar staat de knop
     'Verwijderen' met de vraag 'Weet je het zeker?' (en of je je eigen gegevens wilt houden). Het startmenu
-    verwijdert dus nooit zelf iets."""
+    verwijdert dus nooit zelf iets. A Windows program ('wine:<starter>'): the uninstall window of bugos-windows,
+    which asks first too."""
+    if flatpak_id.startswith("wine:"):
+        pad = Path(flatpak_id[len("wine:"):])
+        try:
+            binnen = wine_map().resolve() in pad.resolve().parents
+        except OSError:
+            binnen = False
+        if binnen and pad.suffix == ".desktop" and pad.is_file():
+            los_starten("bugos-windows", "uninstall", "--starter", str(pad))
+        return
     if APP_ID_VORM.match(flatpak_id):
         los_starten("bugos-store", f"appstream://{flatpak_id}")
 

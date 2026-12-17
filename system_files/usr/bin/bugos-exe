@@ -12,12 +12,20 @@
 
 # Games: "bugos-exe --game spel.exe" starts a Windows game with Proton, the game layer of Steam, without Steam (see
 # start_game below). "bugos-exe --wine spel.exe" starts it the normal way again and forgets that it was a game.
+# "bugos-exe --install setup.exe": the user already chose Install (the Store's Install button): no question first, and
+# the installer runs unattended when its type allows it (see the install window below).
 GAME=0
 WINE_ONLY=0
+INSTALL_CHOSEN=0
 case "${1:-}" in
 --game) GAME=1; shift ;;
 --wine) WINE_ONLY=1; shift ;;
+--install) INSTALL_CHOSEN=1; shift ;;
 esac
+# BugOS's Python modules (bugos_wine_install: installer type, game or program, what an install added).
+# BUGOS_PYLIB: only for tools/test_exe.sh.
+PYLIB="${BUGOS_PYLIB:-/usr/lib/bugos/python}"
+wine_install() { python3 -I "$PYLIB/bugos_wine_install.py" "$@"; }
 BESTAND="${1:-}"
 if [ -z "$BESTAND" ] || [ ! -f "$BESTAND" ]; then
     fout "$(t "Ik kan dit bestand niet vinden." "I cannot find this file.")"
@@ -56,10 +64,12 @@ andere_runs() {
     done
 }
 opruimen() {
+    iw_close
     rm -f -- "$EXE_RUNS/$$" 2>/dev/null
     [ "$VAST_SPOOR" = /dev/null ] || rm -f -- "$VAST_SPOOR"
     [ -z "${STARTERS_MERK:-}" ] || rm -f -- "$STARTERS_MERK"
     [ -z "${MSI_RUN_LOG:-}" ] || rm -f -- "$MSI_RUN_LOG"
+    [ -z "${KEYS_VOOR:-}" ] || rm -f -- "$KEYS_VOOR"
 }
 # exec replaces this run with another program, and then the EXIT trap does not run: clean up first. Otherwise this
 # run's files stay behind, and a program that stays open (bugos-windows) keeps counting as a running bugos-exe run.
@@ -81,6 +91,62 @@ else
     ANDERE_RUNS=""
 fi
 log() { printf '%s [%s] %s\n' "$(date '+%F %T')" "$$" "$*" >>"$EXE_LOG" 2>/dev/null; }
+# What went wrong, also for the journal ("journalctl -t bugos-exe"): the screen only gets one short line.
+journal() {
+    log "$*"
+    command -v logger >/dev/null 2>&1 && logger -t bugos-exe -- "$*" 2>/dev/null
+    return 0
+}
+
+# --- The install window: one calm window for an install (bugos_install_window.py) ---
+# Installing used to open a stack of windows and notifications (a busy window, the installer, "starting slowly",
+# "installed, open it now?"). Now an install has one window with one progress bar and three stages: Preparing,
+# Installing <name>, Adding to Start. It asks once (Install), and ends with Open or Done; an error is one short line,
+# with the details in exe.log and the journal. It runs as a coprocess: iw sends a command, iw_ask waits for the answer.
+# Without a screen, or when the window cannot start, IW_PID stays empty and bugos-exe uses its plain dialogs and
+# notifications, as before. BUGOS_INSTALL_WINDOW: only for tools/test_exe.sh.
+BUGOS_INSTALL_WINDOW="${BUGOS_INSTALL_WINDOW:-/usr/libexec/bugos-install-window}"
+IW_PID=""
+IW_IN=""
+IW_OUT=""
+iw_open() {
+    [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] && [ -x "$BUGOS_INSTALL_WINDOW" ] || return 1
+    # bash unsets IWC and IWC_PID (and closes the pipes) when the window ends: keep copies of the numbers. Its pipes
+    # are not inherited by Wine.
+    coproc IWC { exec "$BUGOS_INSTALL_WINDOW" 2>/dev/null; }
+    # shellcheck disable=SC2153 # IWC_PID is set by coproc
+    IW_PID="$IWC_PID" IW_IN="${IWC[1]}" IW_OUT="${IWC[0]}"
+    sleep 0.2
+    kill -0 "$IW_PID" 2>/dev/null || { IW_PID=""; return 1; }
+}
+iw() {
+    [ -n "$IW_PID" ] && kill -0 "$IW_PID" 2>/dev/null || return 1
+    local IFS=$'\t'
+    { printf '%s\n' "$*" >&"$IW_IN"; } 2>/dev/null
+}
+# iw_ask <command> <fields...>: the answer of the window on stdout (nothing when it is gone).
+iw_ask() {
+    local antwoord=""
+    iw "$@" || return 1
+    read -r -u "$IW_OUT" antwoord 2>/dev/null || return 1
+    printf '%s\n' "$antwoord"
+}
+iw_close() {
+    [ -n "$IW_PID" ] || return 0
+    iw quit
+    exec {IW_IN}>&- 2>/dev/null
+    wait "$IW_PID" 2>/dev/null
+    IW_PID=""
+}
+# A step of the install: in the window when it is open, otherwise the plain BugOS busy window (bezig_aan).
+iw_or_busy() {
+    if [ -n "$IW_PID" ]; then
+        iw stage "$1" "$2"
+        iw note "${3:-}"
+    elif [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
+        bezig_aan "$2${3:+\n$3}"
+    fi
+}
 # Wine's error messages: only the err class, from every part of Wine (no fixme and trace: those fill megabytes).
 WINE_FOUTEN="-all,err+all"
 # Wine's output (stderr) into the log, at most 1 MB. Line by line as it comes, and it keeps reading after the 1 MB, so
@@ -217,6 +283,10 @@ gpu_vulkan() {
         grep -qE 'deviceType *= *PHYSICAL_DEVICE_TYPE_(DISCRETE|INTEGRATED|VIRTUAL)_GPU'
 }
 
+# AUTO_GAME=1: BugOS chose Proton by itself (bugos_wine_install.py runner: the .exe looks like a game). Then a game that
+# cannot be prepared or does not start with Proton falls back to Wine without an error: start_game returns 1 and
+# bugos-exe goes on the normal way. Chosen by the user (--game, the Proton question, a remembered game): its own errors.
+AUTO_GAME=0
 start_game() {
     local echt folder nieuw=0 log code begin duur installer=0 eerste
     case "${NAAM,,}" in
@@ -259,6 +329,11 @@ start_game() {
         if [ "$code" != 0 ] || [ ! -d "$folder/drive_c" ]; then
             # Half a game folder never works: away with it (only one BugOS made just now), then next time again.
             [ "$nieuw" = 1 ] && rm -rf -- "$folder"
+            if [ "$AUTO_GAME" = 1 ]; then
+                journal "Proton could not be prepared (code $code): starting $NAAM with Wine instead"
+                rm -f -- "$log"
+                return 1
+            fi
             if schijf_vol "$GAMES_DIR"; then
                 fout "$(t "Klaarzetten voor games lukte niet: je computer is vol. Maak eerst ruimte (bijv. de prullenbak leegmaken in Bestanden) en probeer het dan nog eens." \
                     "Preparing for games did not work: your computer is full. Make room first (for example empty the trash in Files) and then try again.")"
@@ -284,6 +359,12 @@ start_game() {
     duur=$((SECONDS - begin))
     rm -f -- "$log"
 
+    if [ "$code" -ne 0 ] && [ "$duur" -lt 10 ] && [ "$AUTO_GAME" = 1 ]; then
+        # Chosen by BugOS, not by the user: Wine gets its turn, as if Proton had not been tried.
+        journal "$NAAM did not start with Proton (code $code after ${duur}s): starting it with Wine instead"
+        [ "$nieuw" = 1 ] && rm -rf -- "$folder"
+        return 1
+    fi
     if [ "$code" -ne 0 ] && [ "$duur" -lt 10 ] && [ "$installer" = 1 ]; then
         fout "$(t \
             "\"$TOON\" stopte meteen.\n\nKlikte je op Annuleren? Dan is er niets aan de hand." \
@@ -318,6 +399,19 @@ elif [[ "${NAAM,,}" == *.exe ]]; then
     # Started as a game before, or inside a game folder: Proton again, without asking.
     if remembered_game "$ECHT" >/dev/null || game_folder_of "$ECHT" >/dev/null; then
         start_game
+    elif [ "$INSTALL_CHOSEN" = 0 ] && command -v "$UMU_RUN" >/dev/null 2>&1 &&
+        RUNNER="$(BUGOS_UMU_RUN="$UMU_RUN" wine_install runner "$BESTAND" 2>"$EXE_LOG_DIR/runner.$$")" &&
+        [ "$RUNNER" = proton ]; then
+        # A game (by what it imports and what is next to it): Proton, the better Wine for games. Programs and
+        # installers stay with Wine (one shared Windows folder, the start menu, no 1 GB download). If Proton does not
+        # work, Wine after all (AUTO_GAME). See docs/PROGRAMMAS.md, "Proton or Wine".
+        log "Proton chosen: $(cat -- "$EXE_LOG_DIR/runner.$$" 2>/dev/null)"
+        rm -f -- "$EXE_LOG_DIR/runner.$$"
+        AUTO_GAME=1
+        start_game || AUTO_GAME=0
+    else
+        [ -z "${RUNNER:-}" ] || log "Wine chosen: $(cat -- "$EXE_LOG_DIR/runner.$$" 2>/dev/null)"
+        rm -f -- "$EXE_LOG_DIR/runner.$$"
     fi
 fi
 # A Windows app package (.msix, .appx): only Windows' own App Installer can install it, and Wine has none. Say so
@@ -408,6 +502,57 @@ fi
 # Elke gebruiker krijgt één eigen "Windows-map" voor zijn programma's.
 export WINEPREFIX="${WINEPREFIX:-$HOME/.local/share/bugos/windows}"
 log "Windows folder $WINEPREFIX, screen: WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-none} DISPLAY=${DISPLAY:-none}"
+
+# An installer (by its name; a .msi always). A setup or install program (NSIS, Inno) gives 1 or 2 on Cancel: then do
+# not firmly say "does not work". A Microsoft redistributable (VC_redist.x64.exe) is one too.
+installatie=0
+case "${NAAM,,}" in *setup* | *install* | *redist* | *.msi) installatie=1 ;; esac
+
+# An install gets the install window (see iw_open above). It asks once: Install (unattended when the installer type
+# allows it: .msi, Inno Setup, NSIS, WiX Burn), Choose options (the installer's own window) or Cancel. With
+# --install (the Store) the user already chose Install. SILENT_ARGS: the switches for an .exe installer.
+UNATTENDED=0
+SILENT_ARGS=()
+INSTALL_KIND=other
+if [ "$installatie" = 1 ] && iw_open; then
+    INSTALL_KIND="$(wine_install kind "$BESTAND" 2>/dev/null)" || INSTALL_KIND=other
+    [[ "${NAAM,,}" == *.msi ]] && INSTALL_KIND=msi
+    if [ "$INSTALL_KIND" != msi ]; then
+        mapfile -t SILENT_ARGS < <(wine_install silent "$BESTAND" 2>/dev/null)
+    fi
+    KAN_STIL=0
+    if [ "$INSTALL_KIND" = msi ] || [ "${#SILENT_ARGS[@]}" -gt 0 ]; then KAN_STIL=1; fi
+    log "installer: kind $INSTALL_KIND, unattended possible: $KAN_STIL"
+    iw title "$(t "Windows-programma installeren" "Install a Windows program")"
+    if [ "$INSTALL_CHOSEN" = 1 ]; then
+        KEUZE=install
+    else
+        KEUZE="$(iw_ask confirm "$(t "\"$TOON\" installeren?" "Install \"$TOON\"?")" \
+            "$(t "Een Windows-programma. BugOS zet alles klaar en zet het in Start." \
+                "A Windows program. BugOS sets everything up and adds it to Start.")" \
+            "$(t "Installeren" "Install")" \
+            "$([ "$KAN_STIL" = 1 ] && t "Opties kiezen…" "Choose options…")")" || KEUZE=cancel
+    fi
+    case "$KEUZE" in
+    install) [ "$KAN_STIL" = 1 ] && UNATTENDED=1 ;;
+    custom) ;;
+    *)
+        log "install cancelled before it started"
+        exit 0
+        ;;
+    esac
+    log "install: ${KEUZE}, unattended=$UNATTENDED"
+    iw stage 1 "$(t "Voorbereiden" "Preparing")"
+fi
+# An error in one short line: in the install window when it is open (the details are in exe.log and the journal),
+# else the BugOS error window with the full text. fout_kort <heading> <one line> <full text>
+fout_kort() {
+    if [ -n "$IW_PID" ]; then
+        iw_ask error "$1" "$2" >/dev/null
+    else
+        fout "$3"
+    fi
+}
 
 # Windows klaarzetten zonder dat Wine zijn eigen vensters laat zien ("De Wine-configuratie wordt bijgewerkt", en
 # vroeger de vraag om Mono te downloaden) (D-05). BugOS laat zelf al "Even geduld..." zien. Zonder DISPLAY en
@@ -507,8 +652,11 @@ if [ ! -d "$WINEPREFIX" ]; then
     WACHT_TITEL="$(t "Even geduld..." "Please wait...")"
     WACHT_TEKST="$(t "De eerste keer zet BugOS alles klaar voor Windows-programma's. Dit duurt een paar minuten; je kunt intussen gewoon doorwerken." \
         "The first time, BugOS prepares everything for Windows programs. This takes a few minutes; you can keep working.")"
-    # A BugOS window with a moving bar (bezig_aan, lib.sh). Without a screen: the notification, as before.
-    if [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
+    # A BugOS window with a moving bar (bezig_aan, lib.sh), or the install window. Without a screen: the
+    # notification, as before.
+    if [ -n "$IW_PID" ]; then
+        iw note "$(t "De eerste keer duurt dit een paar minuten." "The first time, this takes a few minutes.")"
+    elif [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
         bezig_aan "$(t "BugOS zet Windows-programma's klaar" "BugOS is preparing Windows programs")\n$WACHT_TEKST"
     else
         voortgang "$WACHT_TITEL" "$WACHT_TEKST"
@@ -524,7 +672,7 @@ if [ ! -d "$WINEPREFIX" ]; then
     VOLGENDE=60
     while kill -0 "$KLAAR_PID" 2>/dev/null; do
         sleep 1
-        if [ -z "$BEZIG_PID" ] && [ $((SECONDS - BEGIN)) -ge "$VOLGENDE" ]; then
+        if [ -z "$BEZIG_PID" ] && [ -z "$IW_PID" ] && [ $((SECONDS - BEGIN)) -ge "$VOLGENDE" ]; then
             voortgang "$WACHT_TITEL" "$WACHT_TEKST $(t "(al $((VOLGENDE / 60)) min. bezig)" "($((VOLGENDE / 60)) min. so far)")"
             VOLGENDE=$((VOLGENDE + 60))
         fi
@@ -539,6 +687,8 @@ if [ ! -d "$WINEPREFIX" ]; then
             fi
         fi
         bezig_uit
+    elif [ -n "$IW_PID" ]; then
+        iw note ""
     elif [ "$KLAAR_CODE" = 0 ]; then
         voortgang_klaar "$(t "Klaar" "Ready")" "$(t "\"$TOON\" start nu." "\"$TOON\" is starting now.")"
     else
@@ -547,11 +697,18 @@ if [ ! -d "$WINEPREFIX" ]; then
     if [ "$KLAAR_CODE" != 0 ]; then
         # Een half klaargezette Windows-map werkt later ook niet: weg ermee, dan de volgende keer opnieuw.
         rm -rf -- "$WINEPREFIX"
+        journal "preparing the Windows folder failed (code $KLAAR_CODE)"
         if schijf_vol "$WINEPREFIX"; then
-            fout "$(t "Klaarzetten voor Windows-programma's lukte niet: je computer is vol. Maak eerst ruimte (bijv. de prullenbak leegmaken in Bestanden) en probeer het dan nog eens." \
+            fout_kort "$(t "Klaarzetten lukte niet" "Preparing did not work")" \
+                "$(t "Je computer is vol. Maak eerst ruimte en probeer het dan nog eens." \
+                    "Your computer is full. Make room first, then try again.")" \
+                "$(t "Klaarzetten voor Windows-programma's lukte niet: je computer is vol. Maak eerst ruimte (bijv. de prullenbak leegmaken in Bestanden) en probeer het dan nog eens." \
                 "Preparing for Windows programs did not work: your computer is full. Make room first (for example empty the trash in Files) and then try again.")"
         else
-            fout "$(t "Klaarzetten voor Windows-programma's lukte niet. Probeer het straks nog eens, of herstart de computer eerst." \
+            fout_kort "$(t "Klaarzetten lukte niet" "Preparing did not work")" \
+                "$(t "Probeer het straks nog eens, of herstart de computer eerst." \
+                    "Try again later, or restart the computer first.")" \
+                "$(t "Klaarzetten voor Windows-programma's lukte niet. Probeer het straks nog eens, of herstart de computer eerst." \
                 "Preparing for Windows programs did not work. Try again later, or restart the computer first.")"
         fi
         exit 1
@@ -564,7 +721,9 @@ fi
 if wine_bijwerken_nodig && wine_draait; then
     log "Windows folder needs an update, but Windows programs are running: not now"
 elif wine_bijwerken_nodig; then
-    if [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
+    if [ -n "$IW_PID" ]; then
+        iw note "$(t "Na een update van BugOS hoort dit één keer." "This happens once after a BugOS update.")"
+    elif [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
         bezig_aan "$(t "BugOS werkt Windows-programma's bij" "BugOS is updating Windows programs")\n$(t \
             "Na een update van BugOS hoort dit één keer. Daarna start \"$TOON\" vanzelf." \
             "This happens once after a BugOS update. Then \"$TOON\" starts by itself.")"
@@ -575,6 +734,7 @@ elif wine_bijwerken_nodig; then
     log "wineboot -u done ($?)"
     wine_klaar_wachten
     bezig_uit
+    iw note ""
 fi
 
 # BugOS-kleuren in Windows-programma's (licht of donker, zoals de rest). Alleen als
@@ -702,10 +862,6 @@ eigen_starters() {
     done
 }
 
-# An installer (by its name; a .msi always). A setup or install program (NSIS, Inno) gives 1 or 2 on Cancel: then do
-# not firmly say "does not work". A Microsoft redistributable (VC_redist.x64.exe) is one too.
-installatie=0
-case "${NAAM,,}" in *setup* | *install* | *redist* | *.msi) installatie=1 ;; esac
 # Made just before the program starts: the starters newer than it came from this install. opruimen removes it. The
 # run registry notes it, with whether this run is an installer, for eigen_starters in the other runs.
 STARTERS_MERK="$(mktemp 2>/dev/null)" || STARTERS_MERK=""
@@ -817,45 +973,100 @@ if [[ "${NAAM,,}" == *.exe ]] && [ -f "$VAST_MERK" ]; then
     fi
 fi
 
-log "start: $NAAM with $(wine --version 2>&1 | head -1)"
-START=$EPOCHSECONDS
-VAST_SPOOR="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/bugos-exe-XXXXXX" 2>/dev/null || mktemp 2>/dev/null)" || VAST_SPOOR=/dev/null
-case "${NAAM,,}" in
-# The .msi with its own log (/lie: errors, warnings and steps, about 40 KB), for exe.log when it does not work.
-*.msi) WINEDEBUG="$WINE_FOUTEN" wine msiexec /i "$BESTAND" /lie "$MSI_RUN_LOG" 2> >(wine_log) & ;;
-*.bat | *.cmd) WINEDEBUG="$WINE_FOUTEN" wine cmd /c "$(WINEDEBUG=-all winepath -w "$BESTAND")" 2> >(wine_log) & ;;
-# .exe, en een Windows-snelkoppeling (.lnk): start opent wat erachter zit.
-*) WINEDEBUG="$WINE_FOUTEN" wine start /wait /unix "$BESTAND" 2> >(wine_log) & ;;
-esac
-WINE_PID=$!
-GEZIEN=0
-TRAAG=0
-while [ "$GEZIEN" = 0 ] && [ $((EPOCHSECONDS - START)) -lt "$WACHT_OP_VASTLOPEN" ] && kill -0 "$WINE_PID" 2>/dev/null; do
-    sleep 1
-    if [ "$TRAAG" = 0 ] && [ -s "$VAST_SPOOR" ]; then
-        # The first "wait timed out": maybe slow, maybe stuck. Say that it takes long; ask only when it is confirmed.
-        TRAAG=1
-        log "Wine waited more than 5 s for its loader lock: watching whether the program is stuck"
-        # In the background: without a notification service notify-send waits half a minute, and the watch goes on.
-        # Only an .exe gets the stuck question (programma_vastgelopen): only there the promise that BugOS says so.
-        if [[ "${NAAM,,}" == *.exe ]]; then
-            melding "$(t "\"$TOON\" start langzaam" "\"$TOON\" is starting slowly")" \
-                "$(t "Een moment geduld. Loopt het vast, dan zegt BugOS dat binnen ongeveer een minuut." \
-                    "Please wait a moment. If it gets stuck, BugOS tells you within about a minute.")" &
+# Start the program (or the installer) and watch it while it starts. STIL=1: the installer unattended (msiexec /qn,
+# or the switches of its type in SILENT_ARGS). Sets CODE and DUUR.
+start_en_wacht() {
+    local stil="${1:-0}" regel
+    log "start: $NAAM with $(wine --version 2>&1 | head -1)$([ "$stil" = 1 ] && echo " (unattended)")"
+    START=$EPOCHSECONDS
+    : >"$VAST_SPOOR" 2>/dev/null
+    case "${NAAM,,}" in
+    # The .msi with its own log (/lie: errors, warnings and steps, about 40 KB), for exe.log when it does not work.
+    *.msi)
+        if [ "$stil" = 1 ]; then
+            WINEDEBUG="$WINE_FOUTEN" wine msiexec /i "$BESTAND" /qn /norestart /lie "$MSI_RUN_LOG" 2> >(wine_log) &
         else
-            melding "$(t "\"$TOON\" start langzaam" "\"$TOON\" is starting slowly")" \
-                "$(t "Een moment geduld." "Please wait a moment.")" &
+            WINEDEBUG="$WINE_FOUTEN" wine msiexec /i "$BESTAND" /lie "$MSI_RUN_LOG" 2> >(wine_log) &
         fi
+        ;;
+    *.bat | *.cmd) WINEDEBUG="$WINE_FOUTEN" wine cmd /c "$(WINEDEBUG=-all winepath -w "$BESTAND")" 2> >(wine_log) & ;;
+    # .exe, en een Windows-snelkoppeling (.lnk): start opent wat erachter zit.
+    *)
+        if [ "$stil" = 1 ]; then
+            WINEDEBUG="$WINE_FOUTEN" wine start /wait /unix "$BESTAND" "${SILENT_ARGS[@]}" 2> >(wine_log) &
+        else
+            WINEDEBUG="$WINE_FOUTEN" wine start /wait /unix "$BESTAND" 2> >(wine_log) &
+        fi
+        ;;
+    esac
+    WINE_PID=$!
+    GEZIEN=0
+    TRAAG=0
+    while [ "$GEZIEN" = 0 ] && [ $((EPOCHSECONDS - START)) -lt "$WACHT_OP_VASTLOPEN" ] && kill -0 "$WINE_PID" 2>/dev/null; do
+        sleep 1
+        if [ "$TRAAG" = 0 ] && [ -s "$VAST_SPOOR" ]; then
+            # The first "wait timed out": maybe slow, maybe stuck. Say that it takes long; ask only when it is
+            # confirmed.
+            TRAAG=1
+            log "Wine waited more than 5 s for its loader lock: watching whether the program is stuck"
+            # In the background: without a notification service notify-send waits half a minute, and the watch goes
+            # on. Only an .exe gets the stuck question (programma_vastgelopen): only there the promise that BugOS
+            # says so. In the install window: a quiet note, no notification.
+            if [ -n "$IW_PID" ]; then
+                iw note "$(t "Het installatieprogramma start langzaam. Een moment geduld." \
+                    "The installer is starting slowly. Please wait a moment.")"
+            elif [[ "${NAAM,,}" == *.exe ]]; then
+                melding "$(t "\"$TOON\" start langzaam" "\"$TOON\" is starting slowly")" \
+                    "$(t "Een moment geduld. Loopt het vast, dan zegt BugOS dat binnen ongeveer een minuut." \
+                        "Please wait a moment. If it gets stuck, BugOS tells you within about a minute.")" &
+            else
+                melding "$(t "\"$TOON\" start langzaam" "\"$TOON\" is starting slowly")" \
+                    "$(t "Een moment geduld." "Please wait a moment.")" &
+            fi
+        fi
+        if regel="$(wine_vastgelopen)" && [ -n "$regel" ]; then
+            GEZIEN=1
+            programma_vastgelopen "$regel"
+        fi
+    done
+    wait "$WINE_PID"
+    CODE=$?
+    DUUR=$((EPOCHSECONDS - START))
+    log "end: $NAAM code=$CODE after ${DUUR}s"
+}
+
+VAST_SPOOR="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/bugos-exe-XXXXXX" 2>/dev/null || mktemp 2>/dev/null)" || VAST_SPOOR=/dev/null
+# Before an install in the window: the 'Programs and Features' keys now, so BugOS knows afterwards what the install
+# added (bugos_wine_install.py record): an unattended install that added nothing gets the installer's own window, and
+# an uninstall later removes exactly what came with it.
+KEYS_VOOR=""
+if [ -n "$IW_PID" ]; then
+    iw stage 2 "$(t "\"$TOON\" installeren" "Installing \"$TOON\"")"
+    KEYS_VOOR="$(mktemp 2>/dev/null)" && wine_install keys >"$KEYS_VOOR" 2>/dev/null
+    [ "$UNATTENDED" = 1 ] || iw note "$(t "Volg de stappen in het installatieprogramma." \
+        "Follow the steps in the installer.")"
+fi
+start_en_wacht "$UNATTENDED"
+# Unattended did not work (an error that is no Cancel or restart, or nothing was added): the installer's own window,
+# once. Some installers refuse their silent switch, or need an answer (a licence key, a folder).
+if [ "$UNATTENDED" = 1 ]; then
+    NIEUW_STIL=""
+    if [ "$CODE" -eq 0 ] || [ "$CODE" -eq 194 ] || [ "$CODE" -eq 105 ]; then
+        sleep 1
+        NIEUW_STIL="$(nieuwe_starters "$STARTERS_MERK")$(comm -13 <(sort -- "$KEYS_VOOR" 2>/dev/null) \
+            <(wine_install keys 2>/dev/null | sort) 2>/dev/null)"
     fi
-    if REGEL="$(wine_vastgelopen)" && [ -n "$REGEL" ]; then
-        GEZIEN=1
-        programma_vastgelopen "$REGEL"
+    if [ "$CODE" -eq 66 ] || [ "$CODE" -eq 199 ]; then
+        :   # cancelled: handled below
+    elif [ -z "$NIEUW_STIL" ]; then
+        journal "unattended install of $NAAM did not work (code $CODE after ${DUUR}s, kind $INSTALL_KIND): the installer's own window"
+        [ ! -f "$MSI_RUN_LOG" ] || mv -f -- "$MSI_RUN_LOG" "$MSI_LOG" 2>/dev/null
+        iw note "$(t "Het installatieprogramma heeft je nodig. Volg de stappen in zijn venster." \
+            "The installer needs your input. Follow the steps in its window.")"
+        UNATTENDED=0
+        start_en_wacht 0
     fi
-done
-wait "$WINE_PID"
-CODE=$?
-DUUR=$((EPOCHSECONDS - START))
-log "end: $NAAM code=$CODE after ${DUUR}s"
+fi
 # This run's .msi log: its errors for below, then it becomes msi-last.log.
 MSI_ERRORS=""
 if [[ "${NAAM,,}" == *.msi ]] && [ -f "$MSI_RUN_LOG" ]; then
@@ -879,9 +1090,18 @@ if [ "$installatie" = 1 ] && { [ "$CODE" -eq 194 ] || [ "$CODE" -eq 105 ]; }; th
     CODE=0
 fi
 
+# After an install in the window: no Wine parts stay behind (wineserver, an explorer.exe without a window on the
+# taskbar) when no Windows program runs and no other run uses the Windows folder (bugos_wine_install.py settle).
+wine_settle() {
+    [ -n "$IW_PID" ] && [ -z "$(andere_runs)" ] || return 0
+    log "Wine after the install: $(wine_install settle 2>/dev/null)"
+}
+
 # Annuleren in een Windows-installatie (msiexec 1602, ERROR_CANCELLED 1223): niets aan de hand, niets zeggen (U082).
 # Linux houdt van een afsluitcode alleen de laatste 8 bits over: 1602 wordt 66, 1223 wordt 199.
 if [ "$CODE" -eq 199 ] || { [ "$CODE" -eq 66 ] && [[ "${NAAM,,}" == *.msi ]]; }; then
+    [ -z "$IW_PID" ] || log "install cancelled in the installer"
+    wine_settle
     exit 0
 fi
 # An .msi that did not work: the errors from its own log in exe.log. And opened alone from inside a zip file (in
@@ -894,7 +1114,10 @@ if [[ "${NAAM,,}" == *.msi ]] && [ "$CODE" -ne 0 ]; then
     MAP_ECHT="$(dirname -- "$(realpath -- "$BESTAND" 2>/dev/null)")"
     if [[ "$MAP_ECHT/" == "$(realpath -m -- "${XDG_CACHE_HOME:-$HOME/.cache}/bugos-uitpakken")"/* ]] &&
         [ "$(find "$MAP_ECHT" -mindepth 1 -maxdepth 1 | head -n 2 | wc -l)" -lt 2 ]; then
-        fout "$(t \
+        wine_settle
+        fout_kort "$(t "\"$TOON\" is niet geïnstalleerd" "\"$TOON\" was not installed")" \
+            "$(t "Pak eerst het hele zip-bestand uit en open \"$TOON\" in de uitgepakte map." \
+                "Extract the whole zip file first, then open \"$TOON\" in the extracted folder.")" "$(t \
             "\"$TOON\" kwam los uit een zip-bestand, zonder de bestanden die ernaast stonden. Veel installatieprogramma's hebben die nodig.\n\nKies in Uitpakken 'Alles uitpakken' en dubbelklik dan op \"$TOON\" in de uitgepakte map." \
             "\"$TOON\" was opened on its own from a zip file, without the files next to it. Many installers need those.\n\nChoose 'Extract all' in Archives, then double-click \"$TOON\" in the extracted folder.")"
         exit 1
@@ -902,13 +1125,26 @@ if [[ "${NAAM,,}" == *.msi ]] && [ "$CODE" -ne 0 ]; then
 fi
 # Een installatieprogramma (NSIS, Inno) geeft bij Annuleren 1 of 2: dan niet stellig "werkt niet" zeggen.
 if [ "$CODE" -ne 0 ] && [ "$DUUR" -lt 10 ] && [ "$installatie" = 1 ] && { [ "$CODE" -eq 1 ] || [ "$CODE" -eq 2 ]; }; then
-    fout "$(t \
+    journal "installer $NAAM stopped right away (code $CODE)"
+    wine_settle
+    fout_kort "$(t "\"$TOON\" stopte meteen" "\"$TOON\" stopped right away")" \
+        "$(t "Klikte je op Annuleren? Dan is er niets veranderd." "Did you click Cancel? Then nothing has changed.")" "$(t \
         "\"$TOON\" stopte meteen.\n\nKlikte je op Annuleren? Dan is er niets aan de hand.\nAnders werkt het misschien niet op BugOS: kijk in de BugOS Winkel of er een versie voor BugOS is." \
         "\"$TOON\" stopped right away.\n\nDid you click Cancel? Then nothing is wrong.\nOtherwise it may not work on BugOS: check the BugOS Store for a BugOS version.")"
     exit 1
 fi
 # Stopte het programma meteen met een fout? Dan vriendelijk uitleggen. Vaak ontbreekt een onderdeel van Microsoft
 # (Visual C++, .NET, een .dll): dat kun je toevoegen in Windows-programma's (bugos-windows), en dan opnieuw proberen.
+# In the install window: one short line (the details are in exe.log and the journal), also for an installer that
+# stopped with an error after a while.
+if [ "$CODE" -ne 0 ] && [ -n "$IW_PID" ]; then
+    journal "installer $NAAM failed (code $CODE after ${DUUR}s)"
+    wine_settle
+    iw_ask error "$(t "\"$TOON\" is niet geïnstalleerd" "\"$TOON\" was not installed")" \
+        "$(t "Mogelijk mist er een onderdeel van Microsoft. Voeg het toe in Windows-programma's." \
+            "A Microsoft component may be missing. Add it in Windows programs.")" >/dev/null
+    exit 1
+fi
 if [ "$CODE" -ne 0 ] && [ "$DUUR" -lt 10 ]; then
     # A game often does start with Proton (the game layer of Steam): offer that first, for an .exe that is no installer.
     if [ "$installatie" = 0 ] && [[ "${NAAM,,}" == *.exe ]] && command -v "$UMU_RUN" >/dev/null 2>&1; then
@@ -931,7 +1167,9 @@ fi
 # the start menu, but you had to know that (VM test 2026-12, MobaXterm). Only for what Wine put in the start menu or
 # on the desktop during this run, and not what another run made at the same time (eigen_starters). A program that is
 # no installer makes none, so it asks nothing.
-if [ "$CODE" -eq 0 ] && [ -n "$STARTERS_MERK" ]; then
+if [ "$CODE" -eq 0 ] && { [ -n "$STARTERS_MERK" ] || [ -n "$IW_PID" ]; }; then
+    iw stage 3 "$(t "Toevoegen aan Start" "Adding to Start")"
+    iw note ""
     # Wine writes the starters a moment after the installer stops (winemenubuilder, one per shortcut): wait for that,
     # at most 15 seconds.
     sleep 1
@@ -946,7 +1184,34 @@ if [ "$CODE" -eq 0 ] && [ -n "$STARTERS_MERK" ]; then
         [ -z "$f" ] || starter_stempel "$f"
     done >>"$STARTERS_GEMELD" 2>/dev/null
     HOOFD="$(printf '%s\n' "$NIEUW" | grep -v '^$' | hoofd_starter)"
-    if [ -n "$HOOFD" ]; then
+    if [ -n "$IW_PID" ]; then
+        # The install window: note what came with the install (for a clean uninstall later), let Wine go quiet, and
+        # end with Open or Done.
+        mapfile -t NIEUW_LIJST < <(printf '%s\n' "$NIEUW" | grep -v '^$')
+        exe_log "installed: $(wine_install record "$KEYS_VOOR" "$NAAM" "${NIEUW_LIJST[@]}" 2>/dev/null | tr '\n' ';')"
+        command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q "$APPS_WINE/.." 2>/dev/null
+        if [ -n "$HOOFD" ]; then
+            PROG="$(als_tekst "$(starter_naam "$HOOFD")")"
+            if draait_al "$HOOFD"; then
+                iw_ask "done" "$(t "\"$PROG\" is geïnstalleerd" "\"$PROG\" is installed")" \
+                    "$(t "Je vindt het in Start." "You find it in Start.")" >/dev/null
+            else
+                wine_settle
+                KEUZE="$(iw_ask "done" "$(t "\"$PROG\" is geïnstalleerd" "\"$PROG\" is installed")" \
+                    "$(t "Je vindt het in Start." "You find it in Start.")" "$(t "Openen" "Open")")"
+                if [ "$KEUZE" = open ]; then
+                    exe_log "open: $HOOFD"
+                    command -v kioclient >/dev/null 2>&1 && replace_run kioclient exec "$HOOFD"
+                    replace_run gio launch "$HOOFD"
+                fi
+            fi
+        else
+            wine_settle
+            iw_ask "done" "$(t "\"$TOON\" is klaar" "\"$TOON\" is done")" \
+                "$(t "Zoek het programma in Start of bij Windows-programma's." \
+                    "Look for the program in Start or in Windows programs.")" >/dev/null
+        fi
+    elif [ -n "$HOOFD" ]; then
         PROG="$(als_tekst "$(starter_naam "$HOOFD")")"
         if draait_al "$HOOFD"; then
             melding "$(t "\"$PROG\" is geïnstalleerd" "\"$PROG\" is installed")" \

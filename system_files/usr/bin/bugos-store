@@ -5201,11 +5201,11 @@ class Winkel(Venster):
         op_achtergrond(self, alle.lokale_apps, klaar)
 
     def verwijder_lokaal(self, app: dict) -> None:
-        """Remove an app that is not a Flatpak, after the BugOS question. A Windows program too, like in Windows: an
-        .msi program is removed without questions of its own (bugos_windows.verwijder_opdracht)."""
+        """Remove an app that is not a Flatpak, after the BugOS question. A Windows program gets the uninstall window
+        of bugos-windows instead, which asks that one question itself (like Windows)."""
         if self.lokaal_bezig is not None or not app.get("verwijderbaar"):
             return
-        if not vraag_ja(
+        if app["soort"] != "windows" and not vraag_ja(
                 self, t(f"{app['naam']} verwijderen?", f"Remove {app['naam']}?"),
                 t("Microsoft 365-app: hij gaat uit je startmenu (je kunt hem in Microsoft 365 weer aanzetten)."
                   if app["soort"] == "m365" else "De app gaat van de computer en uit je startmenu.",
@@ -5218,10 +5218,15 @@ class Winkel(Venster):
             # Een kaart (Mijn apps) of een regel in de lijst van een pagina (Windows, Android): overal 'Bezig…'.
             for item in ([k] if isinstance(k, LokaleKaart) else k.findChildren(LokaleRij)):
                 item.ververs()
-        self.meld(t(f"{app['naam']} wordt verwijderd…", f"Removing {app['naam']}…"), "bezig", None)
+        if app["soort"] != "windows":   # a Windows program: its uninstall window shows the progress
+            self.meld(t(f"{app['naam']} wordt verwijderd…", f"Removing {app['naam']}…"), "bezig", None)
 
         def klaar(gelukt) -> None:
             self.lokaal_bezig = None
+            if gelukt is None and app["soort"] == "windows":   # Cancel in the uninstall window: nothing happened
+                self.meld("", "info", None)
+                self.toon()
+                return
             self.meld(t(f"{app['naam']} is verwijderd.", f"{app['naam']} has been removed.") if gelukt else
                       t(f"{app['naam']} verwijderen lukte niet.", f"Removing {app['naam']} did not work."),
                       "goed" if gelukt else "fout", None)
@@ -5833,12 +5838,11 @@ class Winkel(Venster):
             # Welke starters van Wine er nu al zijn: vóór het starten bekijken, anders zou een snel
             # installatieprogramma zijn starter al geschreven kunnen hebben en zag de Winkel niets nieuws.
             voor = wa.alle_starters()
-            if start("bugos-exe", str(uitkomst)):
-                # 'opent zo': de eerste keer zet bugos-exe eerst Windows klaar (minuten, met een eigen melding).
-                self.meld(t("{} is gedownload en gecontroleerd. Het installatieprogramma van de maker opent zo; "
-                            "volg de stappen in dat venster.",
-                            "{} has been downloaded and checked. The maker's installer opens shortly; follow the "
-                            "steps in that window.").format(naam), "goed")
+            # --install: you chose Install here, so bugos-exe asks nothing more and installs unattended when the
+            # installer's type allows it, in its own install window (progress, then Open).
+            if start("bugos-exe", "--install", str(uitkomst)):
+                self.meld(t("{} is gedownload en gecontroleerd en wordt nu geïnstalleerd.",
+                            "{} has been downloaded and checked, and is being installed.").format(naam), "goed")
                 self.wine_wacht_op(programma, voor)
             else:
                 self.meld(t("Het installatieprogramma van {} kon niet starten.",

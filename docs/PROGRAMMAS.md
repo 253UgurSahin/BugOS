@@ -26,7 +26,35 @@ website. Dit is wat BugOS dan doet (gebouwd 2026-11-24).
   startmenu** aan: Word, Excel, PowerPoint, Outlook en OneDrive als web-apps, elk in een eigen venster (de echte Office
   in je browser, gratis met een Microsoft-account). Nee kiezen probeert het installatieprogramma toch.
 - **Start een programma meteen niet**, dan vraagt BugOS of je onderdelen van Microsoft wilt toevoegen.
-- **After an installer** (an `.exe` installer, or a `.msi` with `msiexec /i`): BugOS looks for the starters Wine
+- **Installing: one calm window** (2026-12-17). An installer (by its name: setup, install, redist, or a `.msi`) gets
+  one BugOS window (`bugos_install_window.py`, run by `bugos-exe` as a coprocess through
+  `/usr/libexec/bugos-install-window`) instead of a stack of dialogs and notifications. It asks once: **Install**, or
+  **Choose options…** for the installer's own wizard. Then one progress bar with three stages: *Preparing* (the Windows
+  folder, a Wine update), *Installing "name"* and *Adding to Start*; it ends with **Open** or **Done**, or one short
+  error line (the details go to `exe.log` and the journal, `journalctl -t bugos-exe`). Closing it while it works only
+  minimises it.
+  - **Unattended** only after you chose Install: the installer type comes from markers in the file
+    (`bugos_wine_install.py`): `.msi` gets `msiexec /i /qn /norestart`, Inno Setup `/VERYSILENT /SUPPRESSMSGBOXES
+    /NORESTART /SP-`, NSIS `/S`, WiX Burn `/install /quiet /norestart`. InstallShield, Squirrel and unknown types get
+    their own window. When the unattended run fails or adds nothing (no new starter, no new 'Programs and Features'
+    entry), the installer runs once more with its own window ("The installer needs your input").
+  - The Store starts `bugos-exe --install <file>`: you already chose Install there, so it asks nothing more.
+  - **Recorded:** what the install added (its 'Programs and Features' keys, its starters and Wine's file associations)
+    goes to `~/.local/share/bugos/windows-installs.json`, so an uninstall later removes exactly that.
+  - **No Wine left behind:** after the install (also after Cancel or an error), when no Windows program runs and no
+    other `bugos-exe` run uses the folder, Wine is stopped (`wineserver -w`, then `-k` after 15 s), so no invisible
+    `explorer.exe` window stays on the taskbar.
+  - Without a screen (or when the window cannot start) `bugos-exe` keeps its plain dialogs, as before.
+- **Uninstalling, like Windows** (2026-12-17): **Uninstall** in Start (right-click a Windows program), in the Store's
+  *My apps* and in Settings > Apps all open the same window, `bugos-windows uninstall <key>` (from Start:
+  `--starter <file.desktop>`). One question (with "Also remove the Windows folder (C: drive)" when it is the last
+  program), then the program's own uninstaller **without questions** when its type allows it: `QuietUninstallString`,
+  `msiexec /x /qn`, Inno Setup (`_is1`) with `/VERYSILENT`, NSIS with `/S`; otherwise, or when that leaves the program
+  in place, its own uninstaller window. Afterwards its starters (start menu and desktop), Wine's file associations
+  whose ProgID is gone (`wine-extension-*.desktop`, `x-wine-extension-*.xml`) and the record go, the menus are updated
+  and Wine is stopped. Exit code 0 removed, 1 still there, 2 cancelled. Tested in `tools/test_wine_install.py` and
+  `tools/test_install_window.py`.
+- **After an installer** without the install window (no screen): BugOS looks for the starters Wine
   just wrote in the start menu and on the desktop, says the program is installed and asks to open it. Windows programs
   often run side by side, so a run only counts the starters it made itself: not the ones another run already reported,
   and not the ones that another run that is still going more likely made (an installer, or a run that started later).
@@ -109,6 +137,30 @@ niet meer in kdialog van KDE (gebouwd 2026-11-30).
 - kdialog staat nog in het image, maar alleen omdat het pakket winetricks hem eist ("kdialog of zenity"). BugOS draait
   winetricks altijd met `-q` (zonder venster), dus kdialog komt nooit in beeld.
 - Getest in `tools/test_vraag.py` (en de scripts met een nep-venster in `tools/test_exe.sh` en `tools/test_package.sh`).
+
+## Proton or Wine
+
+Proton is Wine plus DXVK and VKD3D (DirectX on Vulkan), game fixes and Valve's Steam Linux Runtime around it. It is
+the better Wine for **games**, and the worse one for **programs and installers**:
+
+- Proton runs each game in its own prefix inside a container: no shared Windows folder, so an installed program, its
+  Visual C++ or .NET parts and its settings are not there for the next program, and its start menu shortcuts and file
+  associations do not reach the desktop.
+- The first Proton start downloads about 1 GB (Proton and the runtime), and every start goes through the container.
+- Programs (Notepad++, 7-Zip, MobaXterm, office tools) do not need DXVK; they work as well or better with Wine 11.
+
+So BugOS does not use Proton for everything. Since 2026-12-17 it picks per `.exe` (`bugos_wine_install.py runner`):
+
+- **A game goes to Proton by itself** (umu-run, see below), without a question: an `.exe` that imports Direct3D
+  9/10/12, Vulkan, XInput, DirectInput 8 or XAudio2, or sits next to a game engine or store runtime (Unity's
+  `UnityPlayer.dll` or `<name>_Data`, Unreal's `Engine/Binaries`, `steam_api`, GOG Galaxy, Epic Online Services,
+  `.pak` files). Direct3D 11 and DXGI alone do not count: Electron and Chromium apps draw with them, and an `.exe` next
+  to Electron/CEF/Qt files is never a game by its graphics imports alone.
+- **If Proton fails** (it cannot be prepared, for example offline the first time, or the game stops within 10
+  seconds) BugOS starts it with **Wine** after all, and removes the game folder it just made. The reason is in
+  `exe.log` and the journal.
+- **Installers and programs stay with Wine**: one shared Windows folder, Start and file associations, no download.
+- "Start as game (Proton)" and "Start as program (Wine)" in Files still choose by hand.
 
 ## Windows games with Proton (built 2026-12-12)
 

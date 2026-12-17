@@ -286,9 +286,9 @@ def open_app(app: dict) -> bool:
     return False
 
 
-def verwijder(app: dict) -> bool:
-    """Verwijderen (blokkeert: op de achtergrond aanroepen). Een Windows-programma: zijn eigen verwijderprogramma,
-    dat zelf vragen stelt. Een app van BugOS zelf: nooit."""
+def verwijder(app: dict) -> bool | None:
+    """Verwijderen (blokkeert: op de achtergrond aanroepen). Een Windows-programma: the uninstall window of
+    bugos-windows, which asks the one question itself (None: you chose Cancel there). Een app van BugOS zelf: nooit."""
     if not app.get("verwijderbaar"):
         return False
     soort, sleutel = app["soort"], app.get("sleutel", "")
@@ -305,10 +305,11 @@ def verwijder(app: dict) -> bool:
         # (nooit een '/' of '..' in een bestandsnaam).
         return bugos_webapps.uit(sleutel)
     if soort == "windows":
-        # Its own uninstaller (an .msi: msiexec /x), waits until it is really gone, then its starters leave the
-        # start menu (bugos_windows.verwijder).
+        # The uninstall window (bugos-windows uninstall): one question, its own uninstaller without questions when
+        # possible, then its starters and file types are gone. It asks itself, so the caller does not.
         import bugos_windows
-        return bugos_windows.verwijder(sleutel)
+        code = bugos_windows.verwijder_in_venster(sleutel)
+        return None if code == 2 else code == 0
     if soort == "android":
         # Via bugos_android.verwijder_app: 'waydroid app remove' zegt ook 0 als het mislukt. verwijder_app kijkt de
         # pakketnaam na, start Android als dat nodig is, haalt de app weg en controleert daarna echt dat hij weg is.

@@ -10,6 +10,11 @@
     bugos-windows office bijwerken  (bij het inloggen) de starters van Microsoft 365 bijwerken, als ze er zijn
     bugos-windows lijst             de geïnstalleerde Windows-programma's
     bugos-windows verwijder <key>   remove one (its key from 'lijst'), wait until it is gone, tidy the start menu
+    bugos-windows uninstall <key>   remove one like Windows does: one question, its uninstaller without questions
+                                    when possible, its starters and file types tidied; exit 0 removed, 1 still
+                                    there, 2 cancelled
+    bugos-windows uninstall --starter <file.desktop>
+                                    the same for the program of a start menu starter (Start, right-click)
 
 De logica staat in /usr/lib/bugos/python/bugos_windows.py.
 """
@@ -52,6 +57,109 @@ def cli(args: list[str]) -> int:
         return 0
     print(GEBRUIK, file=sys.stderr)
     return 2
+
+
+def uninstall(args: list[str]) -> int:
+    """Uninstall one Windows program in the one calm window (bugos_install_window): one question (Uninstall, and when
+    it is the last program: also remove the Windows folder), the uninstaller without questions when its type allows
+    it, then its starters, desktop shortcuts and file types are gone and Wine stops. No other window."""
+    import queue
+    import threading
+    from pathlib import Path
+
+    import bugos_wine_install as wi
+    from bugos_base import t
+    if len(args) == 2 and args[0] == "--starter":
+        starter = Path(args[1])
+        sleutel = w.sleutel_voor_starter(starter) if starter.suffix == ".desktop" and starter.is_file() else None
+    elif len(args) == 1:
+        sleutel = args[0]
+    else:
+        print(GEBRUIK, file=sys.stderr)
+        return 2
+    scherm = bool(os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"))
+    if not sleutel or not w.SLEUTEL.match(sleutel):
+        w.log(f"uninstall: no Windows program found for {args[-1]}")
+        # Not known which program this is: the list of Windows programs, to choose there.
+        return venster() if scherm else 1
+    bekend = w.programmas_snel()
+    naam = bekend.get(sleutel) or (wi.records().get(sleutel) or {}).get("name") or sleutel
+    laatste = not (set(bekend) - {sleutel})
+
+    def werk(melden, map_weg: bool) -> bool:
+        gelukt = w.verwijder_stil(sleutel, eigen_venster=lambda: melden(
+            "note", t("Het verwijderprogramma heeft je nodig. Volg de stappen in zijn venster.",
+                      "The uninstaller needs your input. Follow the steps in its window.")))
+        melden("stage", t("Opruimen", "Cleaning up"))
+        rust = wi.settle(str(w.prefix()))
+        if gelukt:
+            w.na_verwijderen(sleutel, associaties=rust != "busy")
+            if map_weg and rust != "busy" and not w.windows_map_weg():
+                w.log("uninstall: the Windows folder was kept (a program or Wine is still there)")
+        else:
+            w.log(f"uninstall: {sleutel} ({naam}) is still installed after its uninstaller")
+        return gelukt
+
+    if not scherm:
+        return 0 if werk(lambda *_a: None, False) else 1
+
+    from bugos_install_window import InstallWindow
+    from bugos_ui import maak_app
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or maak_app("bugos-windows", "bugos-windows", sys.argv[:1])
+    venster_ = InstallWindow(t("Programma verwijderen", "Uninstall a program"))
+    berichten: queue.Queue = queue.Queue()
+    uitkomst = {"code": 2}
+
+    def lees() -> None:
+        while not berichten.empty():
+            soort, waarde = berichten.get_nowait()
+            if soort == "note":
+                venster_.set_note(waarde)
+            elif soort == "stage":
+                venster_.set_note("")
+                venster_.stage(3, waarde)
+            elif soort == "klaar":
+                klok.stop()
+                if waarde:
+                    uitkomst["code"] = 0
+                    venster_.finish(t(f"{naam} is verwijderd", f"{naam} has been uninstalled"))
+                else:
+                    uitkomst["code"] = 1
+                    venster_.fail(t(f"{naam} is niet verwijderd", f"{naam} was not uninstalled"),
+                                  t("Het staat nog bij je Windows-programma's.", "It is still in Windows programs."))
+
+    klok = QTimer()
+    klok.timeout.connect(lees)
+
+    def antwoord(tekst: str) -> None:
+        if tekst == "cancel" or venster_.mode in ("answered",):
+            app.exit(uitkomst["code"] if tekst != "cancel" else 2)
+            return
+        venster_.stage(2, t(f"{naam} verwijderen", f"Uninstalling {naam}"))
+        klok.start(150)
+
+        def draad() -> None:
+            try:
+                gelukt = werk(lambda soort, waarde: berichten.put((soort, waarde)), tekst == "install checked")
+            except Exception as e:   # noqa: BLE001  (the window must end, whatever went wrong)
+                w.log(f"uninstall of {sleutel} failed: {e!r}")
+                gelukt = False
+            berichten.put(("klaar", gelukt))
+        threading.Thread(target=draad, daemon=True).start()
+
+    venster_.answered.connect(antwoord)
+    venster_.confirm(t(f"{naam} verwijderen?", f"Uninstall {naam}?"),
+                     t("Het programma gaat van deze computer, uit Start en van het bureaublad.",
+                       "The program is removed from this computer, Start and the desktop."),
+                     t("Verwijderen", "Uninstall"),
+                     checkbox=t("Ook de Windows-map (C:-schijf) verwijderen", "Also remove the Windows folder (C: drive)")
+                     if laatste else "")
+    venster_.show()
+    code = app.exec()
+    venster_.hide()
+    return code
 
 
 def venster() -> int:
@@ -213,31 +321,25 @@ def venster() -> int:
             self.ververs()
 
         def verwijder(self, p: dict) -> None:
-            if not w.SLEUTEL.match(p["sleutel"]) or self.proces is not None:   # is_msi may ask Wine: not here
+            if not w.SLEUTEL.match(p["sleutel"]) or self.proces is not None:
                 return
-            # First the BugOS question, like Windows: an .msi program is removed without questions of its own.
-            if not vraag_ja(self, t(f"{p['naam']} verwijderen?", f"Remove {p['naam']}?"),
-                            t("Het programma gaat van de computer en uit je startmenu.",
-                              "The program is removed from the computer and your start menu."),
-                            t("Verwijderen", "Remove"), enter_is_nee=True):
-                return
-            # The program's own uninstaller (like in Windows), then the list again. Through 'bugos-windows
-            # verwijder': that waits until it is really gone and tidies the start menu.
-            self.melding.zet(t(f"Het verwijderprogramma van {p['naam']} start…", f"Starting the uninstaller of "
-                               f"{p['naam']}…"), "bezig")
+            # Like Windows: the one uninstall window ('bugos-windows uninstall') asks once, runs the program's own
+            # uninstaller (without questions when it can) and tidies Start; this list waits and then reads again.
             self.verwijder_naam = p["naam"]
             self.proces = QProcess(self)
             self.proces.setProcessEnvironment(self._omgeving())
             self.proces.finished.connect(self.verwijderd)
             self.ververs()
-            self.proces.start(sys.executable, ["-I", os.path.abspath(__file__), "verwijder", p["sleutel"]])
+            self.proces.start(sys.executable, ["-I", os.path.abspath(__file__), "uninstall", p["sleutel"]])
 
         def verwijderd(self, code: int, _status) -> None:
             self.proces.deleteLater()
             self.proces = None
             naam = getattr(self, "verwijder_naam", "")
-            self.melding.zet(t(f"{naam} is verwijderd.", f"{naam} has been removed.") if code == 0 else
-                             t(f"{naam} staat er nog.", f"{naam} is still installed."), "goed" if code == 0 else "info")
+            if code == 0:
+                self.melding.zet(t(f"{naam} is verwijderd.", f"{naam} has been uninstalled."), "goed")
+            elif code == 1:
+                self.melding.zet(t(f"{naam} staat er nog.", f"{naam} is still installed."), "info")
             self.ververs()
 
         def _omgeving(self):
@@ -284,6 +386,8 @@ def main(args: list[str]) -> int:
         return 0
     if args and args[0] in ("onderdeel", "office", "lijst", "verwijder"):
         return cli(args)
+    if args and args[0] == "uninstall":
+        return uninstall(args[1:])
     if args:
         print(GEBRUIK, file=sys.stderr)
         return 2
