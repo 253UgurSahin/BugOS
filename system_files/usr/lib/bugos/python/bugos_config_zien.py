@@ -13,7 +13,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import bugos_config as _c
@@ -261,6 +261,9 @@ class Aanwijzer:
     snelheid: int       # 0-100
     tikken: bool        # tikken om te klikken (touchpad)
     kan: set[str]       # welke dingen dit apparaat kan: aan, linkshandig, natuurlijk, snelheid, tikken
+    # Every pointer node of the same physical device (sysName, what it supports), this one first. A USB mouse or
+    # keyboard often has several input nodes (a mouse with a keyboard interface for macro keys); a setting goes to all.
+    knopen: list = field(default_factory=list)
 
 
 def lees_busctl(uitvoer: str) -> list:
@@ -306,6 +309,163 @@ def lees_aanwijzer(sysnaam: str, eigenschappen: dict) -> Aanwijzer | None:
                      max(0, min(100, round((float(versnelling) + 1) * 50))), bool(w("tapToClick", False)), kan)
 
 
+def _waarde(eigenschappen: dict, naam: str, standaard=None):
+    v = eigenschappen.get(naam)
+    if isinstance(v, dict) and "data" in v:
+        v = v["data"]
+    return standaard if v is None else v
+
+
+def lees_knoop(sysnaam: str, eigenschappen: dict) -> dict:
+    """One KWin input node (GetAll of org.kde.KWin.InputDevice) with what grouping needs: its name, ids, what kind of
+    node it is, and the Aanwijzer when it is a pointer."""
+    w = lambda naam, standaard=None: _waarde(eigenschappen, naam, standaard)  # noqa: E731
+    try:
+        vendor, product = int(w("vendor", 0) or 0), int(w("product", 0) or 0)
+    except (TypeError, ValueError):
+        vendor = product = 0
+    return {"sysnaam": sysnaam, "naam": str(w("name", sysnaam)), "vendor": vendor, "product": product,
+            "pointer": bool(w("pointer", False)), "touchpad": bool(w("touchpad", False)),
+            "keyboard": bool(w("keyboard", False)), "alfanumeriek": bool(w("alphaNumericKeyboard", False)),
+            "aanwijzer": lees_aanwijzer(sysnaam, eigenschappen)}
+
+
+# What the kernel's hid-input adds to the name of each extra input node of one USB device ('Razer Basilisk V3 X
+# HyperSpeed Keyboard', '... Consumer Control'). Only cut off when another node of the device has the name without it.
+HID_ACHTERVOEGSELS = (" Keyboard", " Mouse", " Consumer Control", " System Control", " Wireless Radio Control")
+TOETSENBORD_WOORDEN = ("keyboard", "keypad", "toetsenbord", "kbd")
+AANWIJZER_WOORDEN = ("mouse", "muis", "trackball", "trackpad", "touchpad", "trackpoint")
+
+
+def fysieke_plek(sysnaam: str) -> dict:
+    """Where an input node sits in /sys (BUGOS_SYS for the tests): phys ('usb-0000:00:14.0-2/input1'), uniq (a
+    Bluetooth address or serial), the bus, and for USB the boot protocol of its interface: (interface number,
+    1 = keyboard or 2 = mouse), or None. Empty values when /sys does not say."""
+    uit = {"phys": "", "uniq": "", "bus": "", "boot": None}
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", sysnaam or "") or sysnaam.startswith("."):
+        return uit
+    base = Path(os.environ.get("BUGOS_SYS", "/sys")) / "class" / "input" / sysnaam / "device"
+    for naam in ("phys", "uniq"):
+        try:
+            uit[naam] = (base / naam).read_text(encoding="utf-8").strip()
+        except OSError:
+            pass
+    try:
+        uit["bus"] = BUS_TYPES.get((base / "id" / "bustype").read_text(encoding="utf-8").strip().lower().zfill(4), "")
+    except OSError:
+        pass
+    # input/inputN -> the HID device -> the USB interface (1-2:1.0) with bInterfaceSubClass 1 (boot) and its protocol.
+    try:
+        map_ = Path(os.path.realpath(base))
+    except OSError:
+        return uit
+    for ouder in list(map_.parents)[:4]:
+        if (ouder / "bInterfaceProtocol").is_file():
+            try:
+                sub, proto, nummer = (int((ouder / n).read_text(encoding="utf-8").strip() or "0", 16)
+                                      for n in ("bInterfaceSubClass", "bInterfaceProtocol", "bInterfaceNumber"))
+            except (OSError, ValueError):
+                break
+            if sub == 1 and proto in (1, 2):
+                uit["boot"] = (nummer, proto)
+            break
+    return uit
+
+
+def apparaat_sleutel(knoop: dict, plek: dict) -> tuple:
+    """One key per physical device: the same vendor and product at the same place. USB: phys without '/inputN' (all
+    interfaces of one plug); Bluetooth: the device address (phys is the adapter there); else the name."""
+    ids = (knoop.get("vendor", 0), knoop.get("product", 0))
+    if plek.get("bus") == "bluetooth" and plek.get("uniq"):
+        return ids + ("bt", plek["uniq"].lower())
+    if plek.get("phys"):
+        return ids + ("phys", re.sub(r"/input\d+$", "", plek["phys"]))
+    if plek.get("uniq"):
+        return ids + ("uniq", plek["uniq"].lower())
+    naam = knoop.get("naam", "")
+    for achter in HID_ACHTERVOEGSELS:
+        if naam.endswith(achter) and len(naam) > len(achter):
+            naam = naam[: -len(achter)]
+            break
+    return ids + ("naam", naam)
+
+
+def gemeenschappelijke_naam(namen: list[str]) -> str:
+    """The device's own name from the names of its nodes: the words they all start with ('Razer Basilisk' for
+    'Razer Basilisk' and 'Razer Basilisk Keyboard'), else the shortest name."""
+    if len(set(namen)) <= 1:
+        return namen[0] if namen else ""
+    woorden = [n.split() for n in namen]
+    samen = []
+    for groep in zip(*woorden):
+        if len(set(groep)) != 1:
+            break
+        samen.append(groep[0])
+    if len(samen) >= 2:
+        return " ".join(samen)
+    return min(namen, key=len)
+
+
+def nette_naam(naam: str) -> str:
+    """The kernel writes '<maker> <product>', and many products already start with the maker: 'Razer Razer Basilisk
+    V3 X HyperSpeed' -> 'Razer Basilisk V3 X HyperSpeed', 'Corsair CORSAIR K95 ...' -> 'Corsair K95 ...'."""
+    woorden = naam.split()
+    if len(woorden) >= 3 and woorden[0].lower() == woorden[1].lower():
+        woorden = woorden[:1] + woorden[2:]
+    return " ".join(woorden) or naam
+
+
+def is_toetsenbord(groep: list[dict], naam: str) -> bool:
+    """Is this physical device a keyboard (that also has a pointer node, for media keys or macros), not a mouse?
+    In this order: a touchpad; the words in its name; the USB boot interface with the lowest number (a mouse's first
+    interface is a boot mouse, a keyboard's a boot keyboard); the node with the device's own name; a node that only
+    points."""
+    if any(k["touchpad"] for k in groep):
+        return False
+    woorden = re.findall(r"[a-z]+", naam.lower())
+    if any(w in TOETSENBORD_WOORDEN for w in woorden):
+        return True
+    if any(w in AANWIJZER_WOORDEN for w in woorden):
+        return False
+    boot = sorted(k["plek"]["boot"] for k in groep if (k.get("plek") or {}).get("boot"))
+    if boot:
+        return boot[0][1] == 1
+    eigen = [k for k in groep if k["naam"] == naam]
+    if any(k["pointer"] and not k["keyboard"] for k in eigen):
+        return False
+    if any(k["alfanumeriek"] for k in eigen):
+        return True
+    return not any(k["pointer"] and not k["keyboard"] for k in groep)
+
+
+def groepeer(knopen: list[dict]) -> list[Aanwijzer]:
+    """KWin's input nodes -> one Aanwijzer per physical mouse, touchpad or trackball. Keyboards with a pointer node
+    (media keys, macros) are left out; the doubled maker in the name goes."""
+    groepen: dict[tuple, list[dict]] = {}
+    for k in knopen:
+        k["plek"] = fysieke_plek(k["sysnaam"])
+        groepen.setdefault(apparaat_sleutel(k, k["plek"]), []).append(k)
+    uit = []
+    for groep in groepen.values():
+        wijzers = [k for k in groep if k.get("aanwijzer") is not None]
+        if not wijzers:
+            continue
+        naam = gemeenschappelijke_naam([k["naam"] for k in groep])
+        if is_toetsenbord(groep, naam):
+            continue
+        # The node that does the pointing first: the touchpad, a node with the device's own name that only points.
+        wijzers.sort(key=lambda k: (not k["touchpad"], k["keyboard"], k["naam"] != naam, k["sysnaam"]))
+        hoofd = wijzers[0]["aanwijzer"]
+        hoofd.naam = nette_naam(naam)
+        hoofd.knopen = [(k["sysnaam"], set(k["aanwijzer"].kan)) for k in wijzers]
+        uit.append(hoofd)
+    return sorted(uit, key=lambda a: (a.touchpad, a.naam.lower()))
+
+
+# The members of each device from the last aanwijzers(), for zet_aanwijzer with only a sysName (the undo log).
+_LEDEN: dict[str, list] = {}
+
+
 def aanwijzers() -> list[Aanwijzer]:
     if _c.VOORBEELD:
         if _c._VB["aanwijzers"] is None:
@@ -317,15 +477,16 @@ def aanwijzers() -> list[Aanwijzer]:
         return _c._VB["aanwijzers"]
     namen = _busctl("get-property", "org.kde.KWin", "/org/kde/KWin/InputDevice", "org.kde.KWin.InputDeviceManager",
                     "devicesSysNames")
-    lijst = []
+    knopen = []
     for sysnaam in (namen[0] if namen and isinstance(namen[0], list) else []):
         alles = _busctl("call", "org.kde.KWin", f"/org/kde/KWin/InputDevice/{sysnaam}", "org.freedesktop.DBus.Properties",
                         "GetAll", "s", "org.kde.KWin.InputDevice")
         if alles and isinstance(alles[0], list) and alles[0] and isinstance(alles[0][0], dict):
-            a = lees_aanwijzer(sysnaam, alles[0][0])
-            if a is not None:
-                lijst.append(a)
-    return sorted(lijst, key=lambda a: (a.touchpad, a.naam.lower()))
+            knopen.append(lees_knoop(sysnaam, alles[0][0]))
+    lijst = groepeer(knopen)
+    _LEDEN.clear()
+    _LEDEN.update({a.sysnaam: a.knopen for a in lijst})
+    return lijst
 
 
 # Linux input bus types (BUS_USB, BUS_BLUETOOTH in input.h).
@@ -356,17 +517,25 @@ EIGENSCHAP = {"aan": ("enabled", "b"), "linkshandig": ("leftHanded", "b"), "natu
               "snelheid": ("pointerAcceleration", "d"), "tikken": ("tapToClick", "b")}
 
 
-def zet_aanwijzer(sysnaam: str, wat: str, waarde: bool | int) -> bool:
-    """Zet iets om op een muis of touchpad; KWin onthoudt het zelf (in kcminputrc)."""
+def zet_aanwijzer(apparaat: "str | Aanwijzer", wat: str, waarde: bool | int) -> bool:
+    """Zet iets om op een muis of touchpad; KWin onthoudt het zelf (in kcminputrc). On every pointer node of that
+    physical device that supports it (an Aanwijzer, or its first sysName from the last aanwijzers())."""
+    sysnaam = apparaat.sysnaam if isinstance(apparaat, Aanwijzer) else apparaat
     if _c.VOORBEELD:
         for a in aanwijzers():
             if a.sysnaam == sysnaam:
                 setattr(a, wat, waarde)
         return True
+    leden = (apparaat.knopen if isinstance(apparaat, Aanwijzer) else _LEDEN.get(sysnaam)) or [(sysnaam, None)]
     sleutel, soort = EIGENSCHAP[wat]
     tekst = f"{(int(waarde) / 50) - 1:.2f}" if soort == "d" else ("true" if waarde else "false")
-    return _c.draai("busctl", "--user", "set-property", "org.kde.KWin", f"/org/kde/KWin/InputDevice/{sysnaam}",
-                 "org.kde.KWin.InputDevice", sleutel, soort, tekst, timeout=5)[0] == 0
+    gelukt = True
+    for naam, kan in leden:
+        if kan is not None and wat not in kan and naam != sysnaam:
+            continue
+        gelukt &= _c.draai("busctl", "--user", "set-property", "org.kde.KWin", f"/org/kde/KWin/InputDevice/{naam}",
+                           "org.kde.KWin.InputDevice", sleutel, soort, tekst, timeout=5)[0] == 0
+    return gelukt
 
 
 def dubbelklik() -> bool:

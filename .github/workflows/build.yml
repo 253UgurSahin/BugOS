@@ -167,6 +167,8 @@ jobs:
         run: |
           sudo apt-get install -y -qq dbus python3-gi >/dev/null
           QT_QPA_PLATFORM=offscreen python3 tools/test_gear.py
+      - name: Test Mouse and touchpad devices (one card per physical device; the owner's Corsair and Razer node lists, fake /sys)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_mouse_devices.py
       - name: Pakket installeren testen (rare bestandsnamen voeren niets uit; met nep-programma's)
         run: bash tools/test_package.sh
       - name: BugOS-vraagvenster testen (vraag, fout en info zonder kdialog; Enter, Escape, lange teksten, past van 75 tot 150 procent)
