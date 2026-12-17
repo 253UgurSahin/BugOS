@@ -439,6 +439,11 @@ class NepPictogram(QQuickImageProvider):
         return pm
 
 
+class FakeAppStarts(QObject):
+    """bugos-shell's AppStarts (shell/src/appstarts.cpp): an app started by any route (its systemd unit appeared)."""
+    started = Signal(str)
+
+
 app = QGuiApplication(sys.argv)
 if os.environ.get("BUGOS_SHELL_DONKER") == "1":
     # Schermafbeeldingen in donker: de schil volgt het palet van het systeem (SystemPalette in Shell.qml).
@@ -466,6 +471,8 @@ ctx.setContextProperty("instellingen", instellingen)
 ctx.setContextProperty("systeemvak", systeemvak)
 ctx.setContextProperty("osd", osd)
 ctx.setContextProperty("schermkeuze", schermkeuze)
+app_starts = FakeAppStarts()
+ctx.setContextProperty("appStarts", app_starts)
 fout_meldingen: list[str] = []
 engine.warnings.connect(lambda ws: fout_meldingen.extend(w.toString() for w in ws))
 engine.load(QUrl.fromLocalFile(str(SHELL / "Shell.qml")))
@@ -1287,6 +1294,44 @@ wacht(50)
 klopt(paneel.isVisible() and laatste(schil.ruimtes) == ("paneel", 56) and laatste(schil.invoeren) == ("paneel", []),
       f"fullscreen: and comes back, with its room and input region sent again "
       f"({paneel.isVisible()}, {laatste(schil.ruimtes)}, {laatste(schil.invoeren)})")
+# The bar must never get stuck away ("na het verwijderen van een Windows-app kwam mijn taakbalk niet meer terug, ook
+# niet met Start"). Start (the Windows key) always brings it back on its screen, also over a borderless game, and it
+# goes again when Start closes and the game is still in front.
+paneel.setProperty("volScherm", True)
+wacht(50)
+roep(root, "toon", "start", None)
+wacht(50)
+klopt(paneel.isVisible() and p_("weg") is False and root.property("open") == "start",
+      f"fullscreen: the Windows key (Start) always shows the bar, also over a borderless game "
+      f"({paneel.isVisible()}, weg {p_('weg')})")
+roep(root, "sluitAlles")
+wacht(50)
+klopt(not paneel.isVisible(), "fullscreen: Start closed and the game still in front: the bar steps aside again")
+# A window that is fullscreen to KWin (KWin keeps it above the bar while it is active): the bar slides away but keeps
+# its strip at the edge, so the pointer there always brings it back, even when the window in front is a leftover that
+# is not really above the bar.
+paneel.setProperty("volSchermStaat", True)
+wacht(100)
+muis_weg()   # (offscreen, the pointer sits on the window that came back)
+_strook = laatste(schil.invoeren)
+klopt(paneel.isVisible() and p_("weg") is True and laatste(schil.ruimtes) == ("paneel", 56)
+      and _strook == ("paneel", [(0, paneel.height() - 2, paneel.width(), 2)]),
+      f"fullscreen (to KWin): the bar slides away at once, keeps its room and only its 2 px strip takes the mouse "
+      f"({paneel.isVisible()}, weg {p_('weg')}, {laatste(schil.ruimtes)}, {_strook})")
+muis_naar_rand()
+klopt(p_("weg") is False, "fullscreen (to KWin): the pointer on the edge of the screen brings the bar back")
+muis_weg()
+wacht(50)
+klopt(p_("weg") is True, "fullscreen (to KWin): and it goes again at once when the pointer leaves")
+roep(root, "toon", "start", None)
+wacht(50)
+klopt(p_("weg") is False, "fullscreen (to KWin): the Windows key brings it back too")
+roep(root, "sluitAlles")
+paneel.setProperty("volSchermStaat", False)
+paneel.setProperty("volScherm", False)
+wacht(50)
+klopt(paneel.isVisible() and p_("weg") is False and laatste(schil.invoeren) == ("paneel", []),
+      f"fullscreen: the game gone, the bar is back as before ({paneel.isVisible()}, {laatste(schil.invoeren)})")
 
 taakbalk(stijl="zwevend")
 klopt(root.property("paneelMarge") == 8 and root.property("paneelRuimte") == 64 and paneel.height() == 72
@@ -1635,6 +1680,51 @@ root.setProperty("open", "")
 wacht()
 klopt(root.property("rememberRecent") is True and _var(root.property("recentApps")) == [_ff],
       "and turned on again: recording starts again")
+# Any route counts ("onlangs gebruikte apps list werkt niet goed", Chrome and Steam were missing): bugos-shell sees
+# every app start as a new systemd unit (AppStarts): Flatpak's own scope for Chrome and Steam, Files, a .desktop file.
+_chrome = dict(GEGEVENS["apps"][0], id="com.google.Chrome.desktop", naam="Google Chrome", verwijder="com.google.Chrome",
+               pad="/var/lib/flatpak/exports/share/applications/com.google.Chrome.desktop")
+_steam = dict(GEGEVENS["apps"][0], id="com.valvesoftware.Steam.desktop", naam="Steam", verwijder="com.valvesoftware.Steam",
+              pad="/var/lib/flatpak/exports/share/applications/com.valvesoftware.Steam.desktop")
+_alle = dict(GEGEVENS, apps=GEGEVENS["apps"] + _extra + [_chrome, _steam])
+opdracht.gegevens = _alle
+root.setProperty("gegevens", _alle)
+wacht()
+app_starts.started.emit("com.google.Chrome.desktop")
+app_starts.started.emit("com.valvesoftware.Steam.desktop")
+app_starts.started.emit("org.example.NotInStart.desktop")
+wacht()
+klopt(_var(root.property("recentApps")) == [_steam["pad"], _chrome["pad"], _ff]
+      and json.loads(_recent_bestand.read_text()) == [_steam["pad"], _chrome["pad"], _ff],
+      f"Recently used: Flatpak apps started outside Start (Steam, Chrome) come first, saved at once; an app Start does "
+      f"not list does not count ({_var(root.property('recentApps'))})")
+# Right after signing in the start menu data is not in yet: an app started then still counts once it is.
+root.setProperty("gegevens", dict(GEGEVENS, apps=[]))
+wacht()
+app_starts.started.emit("app2.desktop")
+wacht()
+_voor = _var(root.property("recentApps"))
+opdracht.klaar.emit("gegevens", 0, json.dumps(_alle))
+wacht()
+klopt(_voor == [_steam["pad"], _chrome["pad"], _ff]
+      and _var(root.property("recentApps"))[0] == "/usr/share/applications/app2.desktop",
+      f"Recently used: an app started before the start menu data was in counts once it is "
+      f"({_var(root.property('recentApps'))[:2]})")
+# Persistent: the list is the file in ~/.config/bugos, read again each time Start opens (a new session reads the same
+# file), and an app is found by its desktop id when its folder changed (a Flatpak installed again for you only).
+_chrome_eigen = "/home/x/.local/share/flatpak/exports/share/applications/com.google.Chrome.desktop"
+_recent_bestand.write_text(json.dumps([_chrome_eigen, _ff]))
+roep(root, "sluitAlles")
+roep(root, "toon", "start", None)
+wacht()
+klopt(_var(root.property("recentApps")) == [_chrome_eigen, _ff]
+      and [r["apps"][0]["naam"] for r in _var(startmenu.property("belowRows"))] == ["Google Chrome", "Firefox"],
+      f"Recently used: Start reads the saved list when it opens, and finds Chrome by its desktop id "
+      f"({[r['apps'][0]['naam'] for r in _var(startmenu.property('belowRows'))]})")
+roep(root, "sluitAlles")
+opdracht.gegevens = None
+root.setProperty("gegevens", GEGEVENS)
+wacht()
 _sm_stijl.write_text(json.dumps({"below_pinned": "none", "all_apps_view": "list"}))
 instellingen.veranderd.emit("start-menu")
 wacht()

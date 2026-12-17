@@ -156,13 +156,16 @@ Rectangle {
                   : x.letter.localeCompare(y.letter) || x.sleutel.localeCompare(y.sleutel))
     }
     // The apps of 'recentApps' that are still installed (no Settings pages, no app twice), newest first, at most
-    // recentAppsShown. Nothing while remembering is off in Settings > Privacy.
+    // recentAppsShown. Nothing while remembering is off in Settings > Privacy. An app is found by its path, or else by
+    // its desktop id (the file name): a Flatpak installed again for you instead of for everyone keeps its place.
     function recentAppList() {
         const out = []
         if (!rememberRecent)
             return out
         for (const pad of (recentApps || [])) {
+            const id = String(pad).substring(String(pad).lastIndexOf("/") + 1)
             const a = gegevens.apps.find(x => x.pad === pad && x.soort !== "instelling")
+                || gegevens.apps.find(x => x.id === id && x.soort !== "instelling")
             if (a && out.indexOf(a) < 0)
                 out.push(a)
             if (out.length >= recentAppsShown)

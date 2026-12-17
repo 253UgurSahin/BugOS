@@ -21,6 +21,7 @@ add_executable(bugos-shell
     src/instellingen.cpp
     src/systeemvak.cpp
     src/osd.cpp
+    src/appstarts.cpp
 )
 target_link_libraries(bugos-shell PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus)
 
@@ -63,4 +64,7 @@ if(BUGOS_TESTS)
     # The wallpaper choice: light, dark and true black (the black Dot only for BugOS's own wallpaper).
     add_executable(instellingen-test test/instellingen_test.cpp src/instellingen.cpp src/kdebestand.cpp)
     target_link_libraries(instellingen-test PRIVATE Qt6::Core Qt6::Gui)
+    # Recently used apps: which systemd units are app starts, and the UnitNew signal from a stand-in user manager.
+    add_executable(appstarts-test test/appstarts_test.cpp src/appstarts.cpp)
+    target_link_libraries(appstarts-test PRIVATE Qt6::Core Qt6::DBus)
 endif()

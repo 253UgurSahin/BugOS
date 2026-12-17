@@ -203,14 +203,32 @@ Row {
             readonly property bool active: model.IsActive === true
             readonly property bool fullScreen: model.IsFullScreen === true
             readonly property bool maximized: model.IsMaximized === true
+            // A window you can see and that has a button on the taskbar: not a launcher or a starting app, not a
+            // window that skips the taskbar (a tool window, a splash, an overlay), and one with a name (an app or a
+            // title). Only such a window can make the bar step aside for a fullscreen game; a nameless or hidden
+            // leftover (a Windows program's helper window after it was uninstalled) cannot.
+            readonly property bool real: model.IsWindow !== false && model.IsStartup !== true
+                                         && model.SkipTaskbar !== true && String(model.AppName || model.display || "") !== ""
             onGeometryChanged: lijst.dodgeTick++
             onAwayChanged: lijst.dodgeTick++
             onActiveChanged: lijst.dodgeTick++
             onFullScreenChanged: lijst.dodgeTick++
             onMaximizedChanged: lijst.dodgeTick++
+            onRealChanged: lijst.dodgeTick++
         }
         onObjectAdded: lijst.dodgeTick++
         onObjectRemoved: lijst.dodgeTick++
+    }
+    // Another virtual desktop or activity: work it out again at once (the model refilters, but not always as one reset).
+    Connections {
+        target: desktopInfo
+        ignoreUnknownSignals: true
+        function onCurrentDesktopChanged() { lijst.dodgeTick++ }
+    }
+    Connections {
+        target: activityInfo
+        ignoreUnknownSignals: true
+        function onCurrentActivityChanged() { lijst.dodgeTick++ }
     }
     readonly property bool windowOverlaps: {
         if (!dodgeActive || dodgeTick < 0)
@@ -218,7 +236,7 @@ Row {
         for (let i = 0; i < dodgeList.count; i++) {
             const w = dodgeList.objectAt(i)
             const g = w ? w.geometry : null
-            if (!w || w.away || !g || !(g.width > 0) || !(g.height > 0))
+            if (!w || w.away || !w.real || !g || !(g.width > 0) || !(g.height > 0))
                 continue
             for (const b of dodgeRects)
                 if (g.x < b.x + b.width && b.x < g.x + g.width && g.y < b.y + b.height && b.y < g.y + g.height)
@@ -230,25 +248,31 @@ Row {
     // ------------------------------------------------------------------------------------- fullscreen
     // fullscreenActive: the active window is fullscreen on this bar's screen (screenRect, in screen coordinates), or
     // covers that whole screen without being maximised (a game in "borderless fullscreen", which KWin sees as a normal
-    // window). The bar then gets out of the way completely, as in Windows 11 (Paneel.qml). A maximised window is left
-    // out: with a bar that hides (no reserved room) it covers the screen too, and the bar must still come back there.
+    // window). The bar then gets out of the way, as in Windows 11 (Paneel.qml). A maximised window is left out: with a
+    // bar that hides (no reserved room) it covers the screen too, and the bar must still come back there. Only a real
+    // window counts (see 'real' above): visible, with a size, with a taskbar button and a name.
+    // fullscreenState: that window is fullscreen to KWin itself (IsFullScreen). KWin then keeps it above the bar while
+    // it is active, so the bar only slides away and keeps its strip at the edge; a borderless game is a normal window
+    // to KWin, so for that one the bar's window goes away completely (Paneel.qml).
     property var screenRect: null
-    readonly property bool fullscreenActive: {
+    readonly property var fullscreenWindow: {
         const s = screenRect
         if (dodgeTick < 0 || !s || !(s.width > 0) || !(s.height > 0))
-            return false
+            return null
         for (let i = 0; i < dodgeList.count; i++) {
             const w = dodgeList.objectAt(i)
             const g = w ? w.geometry : null
-            if (!w || !w.active || w.away || !g || !(g.width > 0) || !(g.height > 0))
+            if (!w || !w.active || w.away || !w.real || !g || !(g.width > 0) || !(g.height > 0))
                 continue
             const covers = g.x <= s.x + 1 && g.y <= s.y + 1 && g.x + g.width >= s.x + s.width - 1
                 && g.y + g.height >= s.y + s.height - 1
             if (covers && (w.fullScreen || !w.maximized))
-                return true
+                return w
         }
-        return false
+        return null
     }
+    readonly property bool fullscreenActive: fullscreenWindow !== null
+    readonly property bool fullscreenState: fullscreenWindow !== null && fullscreenWindow.fullScreen
 
     // ------------------------------------------------------------------------------------- drag to reorder
     readonly property int dragThreshold: Math.max(6, Qt.styleHints.startDragDistance)

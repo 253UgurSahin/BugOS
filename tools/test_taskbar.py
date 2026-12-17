@@ -92,7 +92,8 @@ class TasksModel(QAbstractItemModel):
              Qt.ItemDataRole.UserRole + 7: b"IsGroupParent", Qt.ItemDataRole.UserRole + 8: b"AppName",
              Qt.ItemDataRole.UserRole + 9: b"StackingOrder", Qt.ItemDataRole.UserRole + 10: b"IsHidden",
              Qt.ItemDataRole.UserRole + 11: b"IsKeepAbove", Qt.ItemDataRole.UserRole + 12: b"Geometry",
-             Qt.ItemDataRole.UserRole + 13: b"IsFullScreen", Qt.ItemDataRole.UserRole + 14: b"IsMaximized"}
+             Qt.ItemDataRole.UserRole + 13: b"IsFullScreen", Qt.ItemDataRole.UserRole + 14: b"IsMaximized",
+             Qt.ItemDataRole.UserRole + 15: b"SkipTaskbar", Qt.ItemDataRole.UserRole + 16: b"IsWindow"}
     launcherListChanged = Signal()
     last = None   # the model the QML made last (for the test)
     made: list = []   # every model the QML made, in order
@@ -1554,6 +1555,32 @@ _set_game(Geometry=QRect(0, 0, 1920, 1000), IsFullScreen=False, IsMaximized=Fals
 check(task_list.property("fullscreenActive") is False, "fullscreen: a window smaller than the screen does not")
 _set_game(Geometry=QRect(0, 0, 1920, 1080), IsMinimized=True)
 check(task_list.property("fullscreenActive") is False, "fullscreen: a minimised game does not")
+_set_game(IsMinimized=False, IsFullScreen=True)
+check(task_list.property("fullscreenActive") is True and task_list.property("fullscreenState") is True,
+      "fullscreen: a window that is fullscreen to KWin (the bar keeps its strip at the edge)")
+_set_game(IsFullScreen=False)
+check(task_list.property("fullscreenActive") is True and task_list.property("fullscreenState") is False,
+      "fullscreen: a borderless game is not fullscreen to KWin (the bar's window goes away)")
+# A leftover window must not keep the bar away ("na het verwijderen van een Windows-app kwam mijn taakbalk niet meer
+# terug"): only a real window with a taskbar button and a name counts, and a desktop switch works it out again.
+_set_game(SkipTaskbar=True)
+check(task_list.property("fullscreenActive") is False, "fullscreen: a window that skips the taskbar does not count")
+_set_game(SkipTaskbar=False, IsWindow=False)
+check(task_list.property("fullscreenActive") is False, "fullscreen: a row that is no window does not count")
+_set_game(IsWindow=True, AppName="", display="")
+check(task_list.property("fullscreenActive") is False, "fullscreen: a window without any name does not count")
+_set_game(AppName="Game", display="Game", Geometry=QRect(0, 0, 0, 0))
+check(task_list.property("fullscreenActive") is False, "fullscreen: a window without a size does not count")
+_set_game(Geometry=QRect(0, 0, 1920, 1080))
+check(task_list.property("fullscreenActive") is True, "fullscreen: the real game counts again")
+_game["Desktop"] = "desktop-1"
+desktops.set_current("desktop-2")
+wait(50)
+check(task_list.property("fullscreenActive") is False,
+      "fullscreen: switch to another desktop and the game there no longer keeps the bar away")
+desktops.set_current("desktop-1")
+wait(50)
+check(task_list.property("fullscreenActive") is True, "fullscreen: and back on its desktop it does")
 dodge.rows[:] = [r for r in dodge.rows if r is not _game]
 dodge.layoutChanged.emit()
 wait(50)
