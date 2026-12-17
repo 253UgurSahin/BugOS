@@ -91,6 +91,9 @@ check(bs.pick_screen({}) is None and bs.pick_screen({"outputs": "rubbish"}) is N
 plain = bs.pick_screen({"outputs": [output(1, "eDP-1", 1920, 1200, 60.0, priority=1)]})
 check(plain is not None and not plain.hdr and not plain.vrr,
       "scope: a screen that cannot do HDR or VRR (no 'hdr'/'vrrPolicy' in the JSON): both off")
+half = bs.pick_screen({"outputs": [dict(output(1, "DP-1", 2560, 1440, 144.0, priority=1, hdr=True), wcg=False)]})
+check(half is not None and not half.hdr,
+      "scope: HDR on without wide colour gamut (only half on, not what KDE calls HDR) is not HDR for gamescope")
 always = bs.pick_screen({"outputs": [output(1, "DP-1", 2560, 1440, 144.0, priority=1, vrr=1)]})
 check(always is not None and always.vrr, "scope: VRR 'always' is on")
 

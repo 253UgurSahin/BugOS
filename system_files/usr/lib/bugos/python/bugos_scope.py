@@ -86,7 +86,7 @@ def screens(doc: dict) -> list[Screen]:
             width, height = height, width
         priority = int(_number(o.get("priority"), 99)) or 99
         found.append((priority, Screen(name=str(o.get("name") or ""), width=width, height=height,
-                                       refresh=_number(mode.get("refreshRate")), hdr=o.get("hdr") is True,
+                                       refresh=_number(mode.get("refreshRate")), hdr=o.get("hdr") is True and o.get("wcg") is not False,
                                        vrr=o.get("vrrPolicy") in VRR_ON)))
     found.sort(key=lambda p: p[0])
     return [s for _p, s in found]

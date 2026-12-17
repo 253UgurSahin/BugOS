@@ -34,7 +34,7 @@ FIX = ROOT / "tools" / "fixtures" / "anticheat"
 sys.path.insert(0, str(ROOT / "system_files" / "usr" / "lib" / "bugos" / "python"))
 TMP = Path(tempfile.mkdtemp(prefix="bugos-gaming-test-"))
 os.environ.update(BUGOS_INSTELLINGEN_VOORBEELD="1", LC_ALL="en_US.UTF-8", HOME=str(TMP), BUGOS_SYS=str(TMP / "sys"),
-                  XDG_CONFIG_HOME=str(TMP / "config"))
+                  XDG_CONFIG_HOME=str(TMP / "config"), BUGOS_DISPLAY_LOG=str(TMP / "display.log"))
 os.environ.pop("BUGOS_VB_HDR", None)
 os.environ.pop("BUGOS_VB_SCHERMEN", None)
 
@@ -110,12 +110,17 @@ check((hdr.nits_to_percent(80), hdr.nits_to_percent(480), hdr.nits_to_percent(20
 check(all(hdr.nits_to_percent(hdr.percent_to_nits(p)) == p for p in range(101)) and hdr.percent_to_nits(130) == 480,
       "SDR brightness: percent -> nits -> percent is the same, and it never goes past 480 nits")
 
-check(hdr.hdr_step("DP-1", True) == "output.DP-1.hdr.enable" and hdr.hdr_step("DP-1", False) == "output.DP-1.hdr.disable",
-      "steps: HDR on and off in kscreen-doctor's words")
+check(hdr.hdr_step("DP-1", True) == "output.DP-1.hdrAndWcg.enable"
+      and hdr.hdr_step("DP-1", False) == "output.DP-1.hdrAndWcg.disable",
+      "steps: HDR on and off together with wide colour gamut, as KDE's display settings (kscreen-doctor hdrAndWcg)")
+half = hdr.read_screens(json.dumps({"outputs": [dict(OLED, wcg=False)]}))["DP-1"]
+check(half.hdr_capable and not half.hdr_on,
+      "kscreen -j: HDR on but wide colour gamut off (an older BugOS' hdr.enable) reads as off, so the switch fixes it")
 check(hdr.sdr_step("DP-1", 250) == "output.DP-1.sdr-brightness.250" and hdr.sdr_step("DP-1", 9000).endswith(".480"),
       "steps: SDR brightness in nits, never more than 480")
 check(hdr.vrr_step("DP-1", "automatic") == "output.DP-1.vrrpolicy.automatic", "steps: adaptive sync 'vrrpolicy'")
-check(all(hdr.valid_step(s) for s in ("output.DP-1.hdr.enable", "output.HDMI-A-1.sdr-brightness.80",
+check(all(hdr.valid_step(s) for s in ("output.DP-1.hdr.enable", "output.DP-1.hdrAndWcg.disable",
+                                       "output.HDMI-A-1.sdr-brightness.80",
                                        "output.eDP-1.vrrpolicy.never")), "steps: what BugOS builds is valid")
 check(not any(hdr.valid_step(s) for s in ("output.DP-1.hdr.toggle", "output.DP-1.sdr-brightness.5000",
                                            "output.DP-1.sdr-brightness.50", "output.DP.1.hdr.enable",
@@ -151,6 +156,8 @@ class FakeDoctor:
                 _o, name, kind, value = step.split(".", 3)
                 if kind == "hdr":
                     o[name]["hdr"] = value == "enable"
+                elif kind == "hdrAndWcg":
+                    o[name]["hdr"] = o[name]["wcg"] = value == "enable"
                 elif kind == "sdr-brightness":
                     o[name]["sdr-brightness"] = int(value)
                 else:
@@ -164,8 +171,19 @@ with Real():
     doc = FakeDoctor([dict(TV)], warning="kscreen.doctor: some Qt warning {with braces}")
     hdr.RUN = doc
     r = hdr.apply([hdr.hdr_step("HDMI-A-1", True)])
-    check(r.ok and doc.calls[0] == ("kscreen-doctor", "output.HDMI-A-1.hdr.enable") and doc.outputs[0]["hdr"] is True,
+    check(r.ok and doc.calls[0] == ("kscreen-doctor", "output.HDMI-A-1.hdrAndWcg.enable")
+          and doc.outputs[0]["hdr"] is True and doc.outputs[0]["wcg"] is True,
           "apply: HDR on goes to kscreen-doctor and is read back (a warning after the JSON does no harm)")
+    journal = Path(os.environ["BUGOS_DISPLAY_LOG"]).read_text()
+    check("output.HDMI-A-1.hdrAndWcg.enable: applied; HDMI-A-1 " in journal and "hdr=true wcg=true" in journal,
+          f"apply: the journal (bugos-display) gets the step and the raw keys KWin reports back ({journal!r})")
+    doc = FakeDoctor([dict(TV)])
+    hdr.RUN = lambda *c, timeout=0: (doc(*c) if c[1:] == ("-j",) else (doc.calls.append(c), (0, ""))[1])
+    r = hdr.apply([hdr.hdr_step("HDMI-A-1", True)])
+    journal = Path(os.environ["BUGOS_DISPLAY_LOG"]).read_text()
+    check(not r.ok and r.reason == "not_applied" and "KWin does not report it" in journal
+          and "HDMI-A-1 enabled=true hdr=false wcg=false" in journal,
+          "apply: a change KWin does not show: the journal has the raw state for the report")
     doc = FakeDoctor([dict(TV)], code=9, says="Wrong input: Only allowed values for hdr are \"enable\", \"disable\"")
     hdr.RUN = doc
     r = hdr.apply([hdr.hdr_step("HDMI-A-1", True)])
