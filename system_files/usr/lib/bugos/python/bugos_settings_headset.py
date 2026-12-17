@@ -28,7 +28,7 @@ def battery_text(h: bh.Headset) -> str:
 
 def chatmix_text(value: int) -> str:
     game, chat = bh.chatmix_split(value)
-    return t("Game {g}% · chat {c}%", "Game {g}% · chat {c}%").format(g=game, c=chat)
+    return t("Spel {g}% · chat {c}%", "Game {g}% · chat {c}%").format(g=game, c=chat)
 
 
 class HeadsetPage(Blad):

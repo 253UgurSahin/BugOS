@@ -75,6 +75,9 @@ ZELFDE_MAG = {
     "Bugie's HP LaserJet", "Canon PIXMA", "Intel Core i5-1235U", "LibreOffice Writer",
     # The sample computer of Task manager > Performance (bugos_hardware): model and parts are names.
     "Lenovo ThinkPad T14", "Iris Xe Graphics", "Samsung SSD 980",
+    # Sample devices of Lighting, Phone Link and Nearby sharing: product and device names.
+    "Corsair K95 RGB PLATINUM XT", "Razer Basilisk V3 X HyperSpeed", "Studio PC", "Pixel 8",
+    "Adobe Photoshop 2025",   # a sample program in Windows apps
     # Namen die het systeem zelf geeft (PipeWire, BlueZ): die vertaalt BugOS niet, ook niet in de voorbeeldstand.
     "Bugie's headphones", "Built-in speakers", "TV (HDMI)",
     # Toetscombinaties (Instellingen > Toetsenbord): die heten in elke taal hetzelfde.
@@ -900,7 +903,8 @@ if _resultaat is not None:
     _resultaat.geklikt.emit()
     verwerk()
     klopt(w.huidige() == "printers" and _nav.sleutel(_nav.currentRow()) == "printers"
-          and _nav.zichtbare_delen() == ["bluetooth", "printers", "muis", "toetsenbord", "shortcuts"],
+          and _nav.zichtbare_delen() == ["bluetooth", "telefoon", "printers", "muis", "toetsenbord", "shortcuts",
+                                     "headset", "lighting"],
           f"B-13: the search result opens Devices > Printers in the sidebar ({w.huidige()}, {_nav.zichtbare_delen()})")
 w.zoekveld.setText("")
 verwerk()

@@ -228,7 +228,8 @@ class ChooserDialog(QDialog):
         self.mime, self.mode, self.result_ = mime, mode, None
         self.new = set(new or ())
         self._done = False
-        self.setModal(parent is not None)
+        if parent is not None:      # Settings and Files: modal, so KWin draws the title bar (the portal has no parent)
+            self.setModal(True)
         title = (t("Kies een standaard-app voor {naam}", "Select a default app for {naam}").format(
             naam=type_name or mime) if mode == "default" else t("Hoe wil je dit bestand openen?",
                                                                  "How do you want to open this file?"))

@@ -250,7 +250,8 @@ theme = (SYSTEM / "usr/bin/bugos-theme").read_text(encoding="utf-8")
 check("aanwijzer_eerste_keer" in theme and "cursorTheme --delete" in theme,
       "bugos-theme: people who had breeze_cursors in their own kcminputrc get the BugOS pointer once")
 zien = (SYSTEM / "usr/lib/bugos/python/bugos_config_zien.py").read_text(encoding="utf-8")
-check('"cursorSize"' in zien and "cursorTheme" not in zien and 48 in make.XCURSOR_SIZES,
+_groot = zien[zien.index("def zet_grote_aanwijzer"):zien.index("def schud_aanwijzer")]
+check('"cursorSize"' in _groot and "cursorTheme" not in _groot and 48 in make.XCURSOR_SIZES,
       "Settings > bigger pointer: writes only cursorSize (48 is one of the Xcursor sizes), the theme stays BugOS")
 kwinrc = (SYSTEM / "etc/xdg/kwinrc").read_text(encoding="utf-8")
 check("shakecursorEnabled" not in kwinrc, "kwinrc: shake to find the pointer stays KWin's default (on)")
