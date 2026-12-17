@@ -146,6 +146,16 @@ if [ -x /usr/bin/sddm ]; then
     klopt 'grep -q "bugos-inlogscherm gelukt" /etc/pam.d/sddm && /usr/bin/bugos-inlogscherm status >/dev/null' \
         "inlogscherm: inloggen zet de teller van het vangnet op nul (PAM)"
     klopt '[ -f /usr/lib/systemd/system/plasmalogin.service ]' "inlogscherm: Plasma Login staat erin als reserve"
+    # Fingerprint sign-in (build.sh, 'fingerprint'): sudo and polkit through system-auth, the lock screen through
+    # kde-fingerprint, the login screen stays on password-auth.
+    klopt 'rpm -q fprintd fprintd-pam >/dev/null && authselect current | grep -qx -- "- with-fingerprint"' \
+        "fingerprint: fprintd and pam_fprintd, authselect with-fingerprint (sudo, password prompts)"
+    klopt 'grep -q pam_fprintd /etc/pam.d/system-auth && ! grep -q pam_fprintd /etc/pam.d/password-auth' \
+        "fingerprint: in system-auth, not in password-auth (the login screen)"
+    klopt 'f=$(ls /etc/pam.d/kde-fingerprint /usr/lib/pam.d/kde-fingerprint 2>/dev/null | head -1); [ -n "$f" ] && grep -q pam_fprintd "$f"' \
+        "fingerprint: the lock screen has its kde-fingerprint PAM service"
+    klopt 'k=$(ls /etc/pam.d/kde /usr/lib/pam.d/kde 2>/dev/null | head -1); [ -z "$k" ] || ! grep -Eq "(include|substack)[[:space:]]+system-auth" "$k"' \
+        "fingerprint: the lock screen's password field never waits for the reader (kde uses password-auth)"
     # Het thema gebruikt QtQuick.Shapes (de pictogrammen) en QtQuick.Effects (de vervaagde achtergrond, de ronde foto).
     klopt 'ls /usr/lib*/qt6/qml/QtQuick/Shapes/qmldir /usr/lib*/qt6/qml/QtQuick/Effects/qmldir >/dev/null 2>&1' \
         "inlogscherm: de Qt-onderdelen voor de pictogrammen en de vervaagde achtergrond staan erin"

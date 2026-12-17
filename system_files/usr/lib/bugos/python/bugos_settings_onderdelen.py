@@ -406,6 +406,7 @@ BETA_PAGES = frozenset({
     "troubleshoot",      # Updates and system > Troubleshoot
 })
 BETA_ROWS = frozenset({
+    "inloggen/fingerprint",          # fprintd; lock screen, sudo and password prompts take the finger
     "energie/battery-health",
     "energie/charge-limit",
     "muis/dpi",                      # gaming mouse (ratbagd)

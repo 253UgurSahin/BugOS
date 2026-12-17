@@ -149,6 +149,41 @@ elif [ -f /usr/lib/systemd/system/plasmalogin.service ]; then
     systemctl enable --force plasmalogin.service
 fi
 
+# >>> fingerprint
+# Fingerprint sign-in (Settings > Login and password > Sign-in options, bugos_fingerprint; tools/test_fingerprint.py
+# and tools/test_image.sh check it). Set here, in the image, never at runtime. Where a finger is accepted:
+#   * sudo and password prompts (polkit: the BugOS password window shows fprintd's 'place your finger'): Fedora's own
+#     way, authselect's with-fingerprint feature, which puts pam_fprintd in system-auth (both include system-auth);
+#   * the lock screen: kscreenlocker runs the 'kde-fingerprint' PAM service next to the 'kde' password service. The
+#     image's own file is kept; without one, BugOS's (/usr/share/bugos/pam/kde-fingerprint). Should the 'kde' service
+#     include system-auth (which now has pam_fprintd), it gets password-auth instead, so the password field never
+#     waits for the reader and a finger is asked once, by kde-fingerprint;
+#   * not the login screen after a restart: sddm stays on password-auth, which has no pam_fprintd (Fedora does the
+#     same). Only the password unlocks the keyring (KWallet) there, and SDDM has one PAM conversation: a finger step
+#     in it would hold up a typed password until the reader times out.
+# pam_fprintd answers 'not available' at once for an account without fingers, so nothing changes until someone sets a
+# finger up.
+if command -v authselect >/dev/null 2>&1 && authselect current >/dev/null 2>&1; then
+    authselect enable-feature with-fingerprint
+elif command -v authselect >/dev/null 2>&1 && authselect select local with-fingerprint; then
+    # No profile chosen yet: the profile Fedora uses for local accounts (without --force: never over PAM files that
+    # authselect did not write).
+    echo "fingerprint: authselect profile 'local' with with-fingerprint"
+else
+    echo "WARNING: fingerprint: authselect could not be set; sudo and password prompts do not take a finger"
+fi
+if [ ! -e /etc/pam.d/kde-fingerprint ] && [ ! -e /usr/lib/pam.d/kde-fingerprint ]; then
+    install -m 0644 /usr/share/bugos/pam/kde-fingerprint /etc/pam.d/kde-fingerprint
+fi
+for kde_pam in /etc/pam.d/kde /usr/lib/pam.d/kde; do
+    if [ -f "$kde_pam" ] && grep -Eq '^[[:space:]]*[a-z-]+[[:space:]]+(include|substack)[[:space:]]+system-auth' "$kde_pam"; then
+        sed -E 's/^([[:space:]]*[a-z-]+[[:space:]]+(include|substack)[[:space:]]+)system-auth/\1password-auth/' \
+            "$kde_pam" >/etc/pam.d/kde.bugos && mv /etc/pam.d/kde.bugos /etc/pam.d/kde
+        break
+    fi
+done
+# <<< fingerprint
+
 # Android-apps (Waydroid, packages.txt): de dienst blijft uit tot je Android klaarzet in 'Android-apps'
 # (bugos-android-root zet hem dan aan). Zonder klaargezet Android start hij toch niet, en kost hij alleen opstarttijd.
 if [ -f /usr/lib/systemd/system/waydroid-container.service ]; then

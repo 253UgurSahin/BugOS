@@ -26,6 +26,12 @@ gamescope
 # (60-bugos-ddc.rules, modules-load.d/bugos-ddc.conf) give the logged-in user the graphics card's I2C buses.
 ddcutil
 
+# --- Fingerprint sign-in (Settings > Login and password > Sign-in options; see build.sh, 'fingerprint') ---
+# fprintd talks to the reader (D-Bus net.reactivated.Fprint); fprintd-pam is pam_fprintd for the lock screen, sudo and
+# password prompts. Kinoite usually has both already; named so a slimmer base can never drop them.
+fprintd
+fprintd-pam
+
 # --- Developers ---
 podman-docker
 distrobox

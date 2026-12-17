@@ -674,7 +674,8 @@ class InloggenPagina(Blad):
                    "inloggen zonder wachtwoord login log in sign in password account user name administrator admin "
                    "lock screen lock automatic login "
                    "mensen persoon toevoegen verwijderen kind kinderen gezin gast foto profielfoto plaatje "
-                   "people person add remove family guest picture photo avatar account type standard")
+                   "people person add remove family guest picture photo avatar account type standard "
+                   "vingerafdruk vinger aanmeldopties fingerprint finger reader sign-in options windows hello touch id")
     kde = "kcm_users"
 
     def bouw(self) -> None:
@@ -700,6 +701,9 @@ class InloggenPagina(Blad):
                               "Handy at home. Note: anyone who turns on the computer can then reach your files."),
                             self.auto)
         g.voeg(self.auto_rij)
+        # Sign-in options: Fingerprint (Beta; bugos_settings_fingerprint, fprintd). Hidden without a reader.
+        from bugos_settings_fingerprint import FingerprintSection
+        self.fingerprint = FingerprintSection(self)
         g2 = self.kaart(t("Scherm op slot", "Screen lock"))
         self.slot = Keuzes([(5, t("5 min", "5 min")), (15, t("15 min", "15 min")), (30, t("30 min", "30 min")),
                             (0, t("Nooit", "Never"))])
@@ -752,6 +756,7 @@ class InloggenPagina(Blad):
 
     def ververs(self) -> None:
         op_achtergrond(self, lambda: tegelijk(bi.gebruiker, bi.slot_na, bi.slot_na_slapen, bi.mensen), self.toon)
+        self.fingerprint.refresh()
 
     def toon(self, uitkomst) -> None:
         if not uitkomst:
