@@ -955,12 +955,12 @@ def _muis(ins: dict) -> list[Uitslag]:
         # Links- of rechtshandig geldt in Windows voor alles (ook het touchpad); snelheid en scrollen voor de muis.
         if isinstance(links, bool) and "linkshandig" in a.kan and a.linkshandig != links:
             _onthoud("muis", sysnaam=a.sysnaam, wat="linkshandig", oud=a.linkshandig)
-            mislukt |= not bi.zet_aanwijzer(a.sysnaam, "linkshandig", links)
+            mislukt |= not bi.zet_aanwijzer(a, "linkshandig", links)
         if a.touchpad:
             continue
         if snelheid is not None and "snelheid" in a.kan and a.snelheid != snelheid:
             _onthoud("muis", sysnaam=a.sysnaam, wat="snelheid", oud=a.snelheid)
-            mislukt |= not bi.zet_aanwijzer(a.sysnaam, "snelheid", snelheid)
+            mislukt |= not bi.zet_aanwijzer(a, "snelheid", snelheid)
         if regels is not None:
             try:
                 import bugos_overstap_logboek as lb

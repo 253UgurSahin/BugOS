@@ -49,6 +49,7 @@ check(km.group_of("kcm_new", "appearanceandstyle") == "look" and km.group_of("kc
 check(km.page_for("kcm_kscreen") == "scherm" and km.page_for("kscreen") == "scherm" and km.page_for("kcm_fonts") == "",
       "covered: Display is a BugOS page (also without 'kcm_'), Fonts is not")
 _pages = {"wifi", "bluetooth", "printers", "geluid", "scherm", "energie", "uiterlijk", "meldingen", "muis", "toetsenbord",
+          "shortcuts",
           "zien", "tijd", "inloggen", "opstarten", "programmas", "privacy", "firewall", "updates", "over"}
 check(set(km.COVERED.values()) <= _pages, f"covered: every page exists ({set(km.COVERED.values()) - _pages or 'all'})")
 check(len(km.GROUP_KEYS) == len(set(km.GROUP_KEYS)) and km.GROUP_KEYS[-1] == "other", "groups: unique, 'Other' last")

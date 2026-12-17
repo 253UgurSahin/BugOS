@@ -342,8 +342,8 @@ def wacht() -> None:
 
 
 wacht()
-klopt(venster.huidige() == "toetsenbord" and venster.huidige_groep() == "account",
-      "'bugos-settings toetsenbord': Account en privacy > Toetsenbord (naast Tijd en taal, zoals Typen in Windows)")
+klopt(venster.huidige() == "toetsenbord" and venster.huidige_groep() == "apparaten",
+      "'bugos-settings toetsenbord': Devices > Keyboard, with Keyboard shortcuts right under it")
 tp = venster.paginas["toetsenbord"]
 tp.wachten.knoppen["lang"].click()
 wacht()
@@ -461,7 +461,7 @@ for _woord in ("secure boot", "versleuteling", "telemetry", "connectivity"):
     app.processEvents()
     gevonden = [r.titel.text() for r in venster.paginas["start"].zoek_kaart.findChildren(mod.Rij)]
     klopt("Privacy en beveiliging" in gevonden, f"zoeken: '{_woord}' vindt Privacy en beveiliging ({gevonden[:3]})")
-klopt(mod.GROEP_VAN["privacy"].uen == "Your name and password, clock, language and keyboard, privacy and security."
+klopt(mod.GROEP_VAN["privacy"].uen == "Your name and password, clock and language, privacy and security."
       and mod.GROEP_VAN["privacydetails"].sleutel == "account"
       and mod.begin_pagina(["privacydetails"]) == "privacydetails",
       "Account and privacy: its description names privacy and security; 'bugos-settings privacydetails' works")
@@ -480,7 +480,7 @@ venster.close()
 r = subprocess.run(["grep", "-c", "kde_instelling",
                     str(ROOT / "system_files/usr/lib/bugos/python/bugos_settings_meer.py")],
                    capture_output=True, text=True)
-klopt(r.stdout.strip() == "2", "maar één weg naar KDE op deze pagina's: 'Sneltoetsen veranderen' (voor gevorderden)")
+klopt(r.stdout.strip() == "0", "no way to KDE on these pages any more: Keyboard shortcuts is a BugOS page")
 
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")

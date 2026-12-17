@@ -1470,6 +1470,25 @@ rm -f "$TMP/rpm-ostree-klaar" "$TMP/nu-code"
 klopt '[ -f "$TMP/rpm-ostree-klaar" ] && [ "$(cat "$TMP/nu-code")" = 0 ] && jq -e ".state == \"done\" and .layers_done == 300" "$TMP/progress.json" >/dev/null' \
     "progress: Settings goes away during the update (broken pipe): rpm-ostree still runs to the end, and the file says done"
 klopt 'grep -q "^    trap '"''"' PIPE" "$BIN/bugos-updates"' "progress: 'nu' ignores SIGPIPE (a closed Settings never stops the update)"
+# A big layer: rpm-ostree prints nothing between 'Fetching ...' and '... done' (a 1 GB BugOS layer takes minutes). The
+# progress file must still move, by the network bytes that come in (a fake /proc/net/dev), never past 99% of the layer.
+export BUGOS_UPDATE_NET_DEV="$TMP/net-dev" BUGOS_UPDATE_DBUS=0 BUGOS_UPDATE_PROGRESS_LOG="$TMP/progress-journal"
+netdev() { printf 'Inter-|   Receive\n face |bytes    packets\n    lo: 999999999 1 0 0 0 0 0 0 0\n  eth0: %s 10 0 0 0 0 0 0 0\n' "$1" >"$TMP/net-dev"; }
+netdev 1000
+nep rpm-ostree 'case "$1" in status) cat "'"$TMP"'/status.json";; upgrade)
+printf "Pulling manifest: x\nostree chunk layers needed: 1 (100 MB)\n[0/1] Fetching layer sha256:cccccccccccc (100 MB)..."
+sleep 0.8; printf "Inter-|\n face |\n  eth0: 60001000 10 0 0 0 0 0 0 0\n" >"'"$TMP"'/net-dev"; sleep 1.5
+cp "'"$TMP"'/progress.json" "'"$TMP"'/progress-midway.json"
+printf "Inter-|\n face |\n  eth0: 900001000 10 0 0 0 0 0 0 0\n" >"'"$TMP"'/net-dev"; sleep 1.2
+cp "'"$TMP"'/progress.json" "'"$TMP"'/progress-late.json"; printf " done\nStaging deployment... done\n";; esac'
+printf '{"deployments":[{"booted":true,"timestamp":2000,"checksum":"oud"}]}' >"$TMP/status.json"
+rm -f "$TMP/progress-midway.json" "$TMP/progress-late.json" "$TMP/progress-journal"
+draai bugos-updates nu
+klopt '[ $code -eq 0 ] && jq -e ".step == \"download\" and .layers_done == 0 and .percent > 55 and .percent < 65" "$TMP/progress-midway.json" >/dev/null && jq -e ".percent == 99" "$TMP/progress-late.json" >/dev/null && jq -e ".state == \"done\" and .layers_done == 1" "$TMP/progress.json" >/dev/null' \
+    "progress: a big layer with no output still moves the bar by the bytes that came in, capped at 99% until done ($(jq -c .percent "$TMP/progress-midway.json" 2>/dev/null))"
+klopt 'grep -q "stage download -> install" "$TMP/progress-journal" && grep -q "comes from: net" "$TMP/progress-journal" && grep -q "update done (code 0" "$TMP/progress-journal"' \
+    "progress: the stages and the outcome go to the journal (journalctl -t bugos-update-progress), not on screen"
+unset BUGOS_UPDATE_NET_DEV BUGOS_UPDATE_DBUS BUGOS_UPDATE_PROGRESS_LOG
 # 'Check for updates' and the daily check remember when they asked and what the new image says is in it.
 _ref='"container-image-reference":"ostree-image-signed:docker://ghcr.io/253ugursahin/bugos:latest","container-image-reference-digest":"sha256:oud"'
 printf '{"deployments":[{"booted":true,"timestamp":2000,%s}]}' "$_ref" >"$TMP/status.json"

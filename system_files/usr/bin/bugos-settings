@@ -60,6 +60,7 @@ from bugos_settings_onderdelen import (  # noqa: E402,F401  (KiesDialoog en Wach
 from bugos_settings_scherm import EnergiePagina, GeluidPagina, SchermPagina, UiterlijkPagina  # noqa: E402
 from bugos_settings_systeem import OverPagina, SpelenPagina, UpdatesPagina, herstart, versie  # noqa: E402
 from bugos_settings_updates import UpdateDetailsPage  # noqa: E402
+from bugos_settings_shortcuts import ShortcutsPage  # noqa: E402
 from bugos_settings_taakbalk import TaakbalkPagina  # noqa: E402
 from bugos_settings_troubleshoot import TroubleshootPage  # noqa: E402
 from bugos_settings_zien import MuisPagina, ZienPagina  # noqa: E402
@@ -415,7 +416,7 @@ class StartPagina(Blad):
 
 PAGINAS: list[type[Blad]] = [StartPagina, WifiPagina, BluetoothPagina, PrintersPagina, GeluidPagina, SchermPagina,
                              EnergiePagina, UiterlijkPagina, TaakbalkPagina, MeldingenPagina, MuisPagina,
-                             ToetsenbordPagina, ZienPagina, TijdPagina, InloggenPagina, PrivacyPagina,
+                             ToetsenbordPagina, ShortcutsPage, ZienPagina, TijdPagina, InloggenPagina, PrivacyPagina,
                              PrivacyDetailsPage, FirewallPage, AppsPagina, ProgrammasPagina, SpelenPagina,
                              ConsoleModePage, CapturesPage, GraphicsCardPage, UpdatesPagina, UpdateDetailsPage,
                              OpstartenPagina, OverPagina, TroubleshootPage, AdvancedPage]
@@ -445,9 +446,12 @@ GROEPEN: list[Indeling] = [
     Indeling("start", StartPagina.icoon, "Start", "Home", "", "", [StartPagina]),
     Indeling("wifi", WifiPagina.icoon, "Wifi en internet", "Wi-Fi and internet",
              "Klik op een netwerk om te verbinden.", "Click a network to connect.", [WifiPagina]),
+    # Keyboard and its shortcuts with the other devices (like Windows' Bluetooth & devices; KDE has them under Input
+    # Devices), not with the account.
     Indeling("apparaten", BluetoothPagina.icoon, "Apparaten", "Devices",
-             "Bluetooth, printers en scanners, muis en touchpad.", "Bluetooth, printers and scanners, mouse and touchpad.",
-             [BluetoothPagina, PrintersPagina, MuisPagina]),
+             "Bluetooth, printers en scanners, muis, toetsenbord en sneltoetsen.",
+             "Bluetooth, printers and scanners, mouse, keyboard and shortcuts.",
+             [BluetoothPagina, PrintersPagina, MuisPagina, ToetsenbordPagina, ShortcutsPage]),
     Indeling("geluid-groep", GeluidPagina.icoon, "Geluid en meldingen", "Sound and notifications",
              "Volume, luidsprekers, niet storen.", "Volume, speakers, do not disturb.", [GeluidPagina, MeldingenPagina]),
     Indeling("beeld", SchermPagina.icoon, "Scherm en uiterlijk", "Display and appearance",
@@ -456,9 +460,9 @@ GROEPEN: list[Indeling] = [
     Indeling("energie", EnergiePagina.icoon, "Energie", "Power",
              "Energiestand, batterij en slaapstand.", "Power mode, battery and sleep.", [EnergiePagina]),
     Indeling("account", InloggenPagina.icoon, "Account en privacy", "Account and privacy",
-             "Je naam en wachtwoord, klok, taal en toetsenbord, privacy en beveiliging.",
-             "Your name and password, clock, language and keyboard, privacy and security.",
-             [InloggenPagina, TijdPagina, ToetsenbordPagina, PrivacyPagina, PrivacyDetailsPage, FirewallPage]),
+             "Je naam en wachtwoord, klok en taal, privacy en beveiliging.",
+             "Your name and password, clock and language, privacy and security.",
+             [InloggenPagina, TijdPagina, PrivacyPagina, PrivacyDetailsPage, FirewallPage]),
     Indeling("zien", ZienPagina.icoon, "Makkelijker zien", "Easier to see",
              "Grotere letters, vergrootglas, voorlezen.", "Bigger text, magnifier, read aloud.", [ZienPagina]),
     # Zoals Windows 11 (Apps > Geïnstalleerde apps): eerst je apps, met Verwijderen; dan de standaardprogramma's.

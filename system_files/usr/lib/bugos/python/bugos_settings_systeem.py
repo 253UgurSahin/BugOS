@@ -392,8 +392,11 @@ class UpdatesPagina(Schakelaars, Blad):
         self.herstart_knop = Knop(t("Nu herstarten", "Restart now"), "hoofd")
         self.herstart_knop.clicked.connect(lambda _c=False: None if bi.VOORBEELD else herstart())
         self.herstart_knop.hide()
-        self.nu = Knop(t("Nu updaten", "Update now"), "gewoon", "lijn:verversen")
+        # Only there when the update server has a newer BugOS (like Windows: 'You're up to date' has no install
+        # button, only 'Check for updates').
+        self.nu = Knop(t("Nu updaten", "Update now"), "hoofd", "lijn:verversen")
         self.nu.clicked.connect(lambda _c=False: None if bi.VOORBEELD else self.updates("nu"))
+        self.nu.hide()
         # Check for updates (like Windows): ask the update server now, without downloading. BugOS also does this by
         # itself when you open this page (VM test 2026-12-12: a new version was out, and nothing on the page said so).
         self.zoek_knop = Knop(t("Zoeken naar updates", "Check for updates"), "rand", "lijn:zoek")
@@ -500,6 +503,7 @@ class UpdatesPagina(Schakelaars, Blad):
     zoekt = False
     nieuw_notes: dict | None = None   # what is in the downloaded version (its own changes.json)
     extern = False                # following an update this page did not start (the notification, an earlier Settings)
+    bij_om = ""                   # the last check said 'up to date' (the time, HH:MM), or ''
     volg_sinds = 0.0              # our own update started (time.time): older progress belongs to an earlier update
 
     def zet_held(self) -> None:
@@ -507,28 +511,28 @@ class UpdatesPagina(Schakelaars, Blad):
         if getattr(self, "held_versie", None) is None:
             return
         if self.nieuw:
-            self.held_klein.setText(t("Nieuwe versie", "New version"))
+            self.held_klein.setText(t("Opnieuw opstarten nodig", "Restart required"))
             self.held_versie.setText(f"BugOS {mooie_versie(self.nieuw)}")
-            self.held_zin.setText(t("Al gedownload. Start de computer opnieuw op om hem te gebruiken.",
-                                    "Already downloaded. Restart the computer to use it."))
+            self.held_zin.setText(t("Gedownload en geïnstalleerd. Start opnieuw op om de update af te ronden.",
+                                    "Downloaded and installed. Restart to finish the update."))
         elif self.gevonden is not None:
-            self.held_klein.setText(t("Er is een update", "An update is available"))
+            self.held_klein.setText(t("Er is een update", "Update available"))
             self.held_versie.setText(f"BugOS {mooie_versie(self.gevonden)}" if self.gevonden else
                                      t("Een nieuwe BugOS", "A new BugOS"))
-            self.held_zin.setText(t("Kies 'Nu updaten' om hem te downloaden. Je kunt gewoon doorwerken; hij wordt "
-                                    "gebruikt na opnieuw opstarten.",
-                                    "Choose 'Update now' to download it. You can keep working; it is used after a "
-                                    "restart."))
+            self.held_zin.setText(t("Je kunt gewoon doorwerken. De nieuwe versie wordt gebruikt na opnieuw opstarten.",
+                                    "You can keep working. The new version is used after a restart."))
         else:
-            self.held_klein.setText(t("Je gebruikt", "You are using"))
+            self.held_klein.setText(t("Je bent helemaal bij", "You're up to date") if self.bij_om else
+                                    t("Je gebruikt", "You are using"))
             self.held_versie.setText(f"BugOS {mooie_versie(versie()) or '?'}")
             self.held_zin.setText(t("Updates gaan vanzelf. Je hoeft niets te doen.",
                                     "Updates happen by themselves. You don't have to do anything.")
                                   if self.auto is not None and self.auto.isChecked() else
-                                  t("Jij kiest wanneer. Met 'Nu updaten' kijkt BugOS of er iets nieuws is.",
-                                    "You choose when. 'Update now' checks whether there is something new."))
+                                  t("Jij kiest wanneer. BugOS meldt het als er een update is.",
+                                    "You choose when. BugOS tells you when an update is available."))
         self.herstart_knop.setVisible(bool(self.nieuw))
-        self.nu.setVisible(not self.nieuw)
+        # 'Update now' only for an update that is really there; while one runs it stays (disabled) under the progress.
+        self.nu.setVisible(not self.nieuw and (self.gevonden is not None or self.bezig or self.extern))
         self.zoek_knop.setVisible(not self.nieuw)
         if self.vorige:
             self.vorige_regel.setText(t(f"BugOS {mooie_versie(self.vorige)} · terug kan altijd",
@@ -574,6 +578,8 @@ class UpdatesPagina(Schakelaars, Blad):
         woord, extra = uitkomst if isinstance(uitkomst, tuple) else ("onbekend", "")
         nu = time.strftime("%H:%M")
         regel = ""
+        if woord != "bij":
+            self.bij_om = ""
         if woord == "klaar":
             self.gevonden = None
             self.lees_versies()   # the top block shows the downloaded version and 'Restart now'
@@ -581,7 +587,8 @@ class UpdatesPagina(Schakelaars, Blad):
             self.gevonden = extra
         elif woord == "bij":
             self.gevonden = None
-            regel = t(f"BugOS is helemaal bij (gekeken om {nu}).", f"BugOS is up to date (checked at {nu}).")
+            self.bij_om = nu
+            regel = t(f"Laatst gekeken: vandaag om {nu}", f"Last checked: today, {nu}")
         elif woord == "offline":
             regel = t("Zoeken naar updates lukte niet: je computer is niet online.",
                       "Could not check for updates: your computer is not online.")

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import bugos_config as bi
 import bugos_settings_dependencies as deps
-from bugos_ui import TAAL, Chip, Knop, Rij, kde_instelling, label, leeg_groep, px, t, vraag_ja
+from bugos_ui import TAAL, Chip, Knop, Rij, label, leeg_groep, px, t, vraag_ja
 from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, op_achtergrond, schuifje, tegelijk
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
@@ -66,10 +66,9 @@ class ToetsenbordPagina(Blad):
             rij = Rij(icoon, t(nl, en), "", chip, hoogte=48)
             rij.titel.setWordWrap(True)   # a long name ('Opnemen starten of stoppen') wraps on a half screen
             g2.voeg(rij)
-        meer = Rij("code", t("Sneltoetsen veranderen", "Change shortcuts"),
-                   t("Voor gevorderden: opent de sneltoetsen van KDE, het onderdeel waar BugOS op draait",
-                     "For advanced users: opens the shortcuts of KDE, the part BugOS runs on"), klikbaar=True)
-        meer.geklikt.connect(lambda: None if bi.VOORBEELD else kde_instelling("kcm_keys"))
+        meer = Rij("toetsenbord", t("Sneltoetsen", "Keyboard shortcuts"),
+                   t("Alle sneltoetsen bekijken en veranderen", "View and change all shortcuts"), klikbaar=True)
+        meer.geklikt.connect(lambda: self.venster.ga_naar("shortcuts"))
         g2.voeg(meer)
 
     def ververs(self) -> None:

@@ -500,4 +500,4 @@ class MuisPagina(Blad):
             if not ok:   # de schakelaar terug zoals het echt is (U350)
                 self.melding.toon(t("Dat lukte niet.", "That did not work."), "fout")
                 self.ververs()
-        op_achtergrond(self, lambda: bi.zet_aanwijzer(a.sysnaam, wat, waarde), klaar)
+        op_achtergrond(self, lambda: bi.zet_aanwijzer(a, wat, waarde), klaar)

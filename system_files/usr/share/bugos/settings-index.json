@@ -67,6 +67,12 @@
     "nl": "Toetsenbord"
    }
   },
+  "shortcuts": {
+   "title": {
+    "en": "Keyboard shortcuts",
+    "nl": "Sneltoetsen"
+   }
+  },
   "zien": {
    "title": {
     "en": "Easier to see",
@@ -1439,19 +1445,85 @@
   },
   {
    "page": "toetsenbord",
-   "anchor": "change-shortcuts",
+   "anchor": "keyboard-shortcuts",
    "kind": "row",
    "title": {
-    "en": "Change shortcuts",
-    "nl": "Sneltoetsen veranderen"
+    "en": "Keyboard shortcuts",
+    "nl": "Sneltoetsen"
    },
    "description": {
-    "en": "For advanced users: opens the shortcuts of KDE, the part BugOS runs on",
-    "nl": "Voor gevorderden: opent de sneltoetsen van KDE, het onderdeel waar BugOS op draait"
+    "en": "View and change all shortcuts",
+    "nl": "Alle sneltoetsen bekijken en veranderen"
    },
    "section": {
     "en": "Shortcuts (Win = the Windows key)",
     "nl": "Sneltoetsen (Win = de Windows-toets)"
+   }
+  },
+  {
+   "page": "shortcuts",
+   "anchor": "reset-all",
+   "kind": "action",
+   "title": {
+    "en": "Reset all",
+    "nl": "Alles terugzetten"
+   }
+  },
+  {
+   "page": "shortcuts",
+   "anchor": "section-system",
+   "kind": "section",
+   "title": {
+    "en": "System",
+    "nl": "Systeem"
+   }
+  },
+  {
+   "page": "shortcuts",
+   "anchor": "windows-and-desktops",
+   "kind": "row",
+   "title": {
+    "en": "Windows and desktops",
+    "nl": "Vensters en bureaubladen"
+   },
+   "section": {
+    "en": "System",
+    "nl": "Systeem"
+   }
+  },
+  {
+   "page": "shortcuts",
+   "anchor": "taskbar-and-start",
+   "kind": "row",
+   "title": {
+    "en": "Taskbar and Start",
+    "nl": "Taakbalk en Start"
+   },
+   "section": {
+    "en": "System",
+    "nl": "Systeem"
+   }
+  },
+  {
+   "page": "shortcuts",
+   "anchor": "sign-out-and-lock",
+   "kind": "row",
+   "title": {
+    "en": "Sign out and lock",
+    "nl": "Afmelden en vergrendelen"
+   },
+   "section": {
+    "en": "System",
+    "nl": "Systeem"
+   }
+  },
+  {
+   "page": "shortcuts",
+   "anchor": "section-apps",
+   "kind": "section",
+   "title": {
+    "en": "Apps",
+    "nl": "Apps"
    }
   },
   {

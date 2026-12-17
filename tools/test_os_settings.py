@@ -1125,15 +1125,22 @@ klopt(_up.zoek_knop.isHidden(), "check for updates: no button while a downloaded
 _up.nieuw = None
 _up.zet_held()
 klopt(not _up.zoek_knop.isHidden() and _up.zoek_knop.text() == "Zoeken naar updates", "check for updates: the button is there")
+_up.gevonden = None
+_up.zet_held()
+klopt(_up.nu.isHidden(), "update now: no 'Update now' while no update is known to be available")
 _zoek(("nieuw", "2026.12.121"))
 klopt(_up.held_klein.text() == "Er is een update" and _up.held_versie.text() == "BugOS 2026.12.121" and not _up.nu.isHidden(),
       f"check for updates: a new version is named at the top, with 'Update now' ({_up.held_versie.text()!r})")
 _zoek(("nieuw", "44.20261212"))
 klopt(_up.held_versie.text() == "BugOS 2026.12.12", f"check for updates: an old-style version reads as BugOS's ({_up.held_versie.text()!r})")
 _zoek(("bij", ""))
-klopt(_up.held_klein.text() == "Je gebruikt" and "helemaal bij" in _up.zoek_regel.text() and not _up.zoek_regel.isHidden(),
-      f"check for updates: up to date is said under the buttons ({_up.zoek_regel.text()!r})")
+klopt(_up.held_klein.text() == "Je bent helemaal bij" and "Laatst gekeken" in _up.zoek_regel.text()
+      and not _up.zoek_regel.isHidden() and _up.nu.isHidden() and not _up.zoek_knop.isHidden(),
+      f"check for updates: up to date -> 'You're up to date', when it last checked, only 'Check for updates' "
+      f"({_up.held_klein.text()!r}, {_up.zoek_regel.text()!r})")
 _zoek(("server", "unauthorized: authentication required"))
+klopt(_up.nu.isHidden() and _up.held_klein.text() == "Je gebruikt",
+      "check for updates: the server does not answer -> still no 'Update now', and no 'up to date' either")
 klopt("geen antwoord" in _up.zoek_regel.text() and _up.melding.knop.text() == "Details" and not _up.melding.isHidden(),
       f"check for updates: the server does not answer -> said, with Details when you asked ({_up.melding.tekst.text()!r})")
 _zoek(("offline", ""))
@@ -1240,7 +1247,7 @@ for _ in range(400):
     if not _up.bezig:
         break
 settle()
-klopt(ok_running and seen_title == "De nieuwe BugOS downloaden…" and seen_detail.startswith("33%") and "100 MB van 300 MB" in seen_detail,
+klopt(ok_running and seen_title == "Downloaden…" and seen_detail.startswith("33%") and "100 MB van 300 MB" in seen_detail,
       f"progress: 'Update now' shows what it does and how far, under the buttons ({seen_title!r}, {seen_detail!r})")
 klopt(_up.voortgang.isHidden() and not _up.bezig and "opnieuw op" in _up.melding.tekst.text(),
       f"progress: done -> the bar goes away and the outcome is said as before ({_up.melding.tekst.text()!r})")
@@ -1250,12 +1257,12 @@ write_progress()
 _up.melding.hide()
 _up.kijk_lopend()
 klopt(_up.extern and not _up.voortgang.isHidden() and not _up.nu.isEnabled() and not _up.terug.isEnabled()
-      and _up.voortgang.detail.text() == "34% · 412 MB van 1.2 GB · deel 6 van 17"
+      and _up.voortgang.detail.text() == "34% · 412 MB van 1.2 GB"
       and "nog ongeveer 3 min" in _up.voortgang.tijd.text(),
       f"pick up: a running update shows its progress, the buttons wait ({_up.voortgang.detail.text()!r}, {_up.voortgang.tijd.text()!r})")
 write_progress(step="install", percent=100)
 _up.volg()
-klopt(_up.voortgang.balk.maximum() == 0 and "klaarzetten" in _up.voortgang.titel.text(),
+klopt(_up.voortgang.balk.maximum() == 0 and _up.voortgang.titel.text() == "Installeren…",
       f"pick up: setting up the new version -> a busy bar and its own words ({_up.voortgang.titel.text()!r})")
 write_progress(state="done", result="staged", finished=time.time())
 _up.volg()

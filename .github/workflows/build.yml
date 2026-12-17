@@ -169,6 +169,8 @@ jobs:
         run: |
           sudo apt-get install -y -qq dbus python3-gi >/dev/null
           QT_QPA_PLATFORM=offscreen python3 tools/test_gear.py
+      - name: Test Mouse and touchpad devices (one card per physical device; the owner's Corsair and Razer node lists, fake /sys)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_mouse_devices.py
       - name: Pakket installeren testen (rare bestandsnamen voeren niets uit; met nep-programma's)
         run: bash tools/test_package.sh
       - name: BugOS-vraagvenster testen (vraag, fout en info zonder kdialog; Enter, Escape, lange teksten, past van 75 tot 150 procent)
@@ -191,6 +193,8 @@ jobs:
         run: bash tools/test_panel.sh
       - name: Sneltoetsen zoals in Windows testen (geen toets meer naar een KDE-programma; met een nagemaakte kglobalaccel)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_sneltoetsen.py
+      - name: Test the Keyboard shortcuts page (a fake kglobalaccel; read, change, conflicts, reset, kcm_keys opens it)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_shortcuts.py
       - name: Opstartscherm testen (Plymouth-thema bugos; wachtwoordveld op elk scherm in beeld, maker klopt)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_plymouth.py
       - name: Windows-programma openen testen (rare namen, mislukte Wine-start; met nep-programma's)

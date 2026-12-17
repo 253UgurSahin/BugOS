@@ -38,7 +38,7 @@ def standaard() -> int:
         sleutel = a.naam.strip() or a.sysnaam
         if sleutel in gezien:
             continue
-        if a.natuurlijk and not zien.zet_aanwijzer(a.sysnaam, "natuurlijk", False):
+        if a.natuurlijk and not zien.zet_aanwijzer(a, "natuurlijk", False):
             continue   # lukte niet (KWin nog niet klaar?): de volgende keer inloggen opnieuw proberen
         nieuw.append(sleutel)
     if nieuw:
