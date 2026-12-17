@@ -409,7 +409,7 @@ Rectangle {
             regels.push(app.op_taakbalk
                 ? { soort: "taakbalk", tekst: tr("Losmaken van taakbalk", "Unpin from taskbar"), icoon: "window-unpin" }
                 : { soort: "taakbalk", tekst: tr("Vastmaken aan taakbalk", "Pin to taskbar"), icoon: "window-pin" })
-        // Alleen apps uit de Winkel (Flatpak) kun je verwijderen; de onderdelen van BugOS zelf niet.
+        // Alleen apps uit de Winkel (Flatpak) en Windows-programma's kun je verwijderen; de onderdelen van BugOS zelf niet.
         if (app.verwijder)
             regels.push({ soort: "verwijder", tekst: tr("Verwijderen", "Uninstall"), icoon: "edit-delete", lijn: true })
         return regels

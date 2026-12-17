@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Test of bugos_wine_install.py (no Qt, no Wine): the installer type and its unattended switches, the imports of a
+Windows program, Proton or Wine, and the record of what an install added (for a clean uninstall). Also the silent
+uninstall commands and the clean-up after an uninstall in bugos_windows.py, with registry files written here.
+
+Usage:  python3 tools/test_wine_install.py
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import struct
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "system_files" / "usr" / "lib" / "bugos" / "python"))
+TMP = Path(tempfile.mkdtemp(prefix="bugos-wine-install-test-"))
+os.environ["XDG_DATA_HOME"] = str(TMP / "data")
+os.environ["HOME"] = str(TMP / "home")
+os.environ["WINEPREFIX"] = str(TMP / "home" / ".local" / "share" / "bugos" / "windows")
+os.environ["BUGOS_WINE"] = str(TMP / "no-wine")   # nothing here may start Wine
+
+import bugos_wine_install as wi  # noqa: E402
+import bugos_windows as w  # noqa: E402
+
+errors = 0
+
+
+def check(condition: bool, what: str) -> None:
+    global errors
+    print(("OK    " if condition else "FAIL  ") + what)
+    if not condition:
+        errors += 1
+
+
+def pe(imports: list[str], delay: list[str] = ()) -> bytes:
+    """A minimal 64-bit PE file with an import table and a delay-load import table."""
+    data = bytearray(0x600)
+    data[0:2] = b"MZ"
+    struct.pack_into("<I", data, 0x3C, 0x40)
+    data[0x40:0x44] = b"PE\0\0"
+    opt_size = 112 + 16 * 8
+    struct.pack_into("<HH", data, 0x44, 0x8664, 1)            # machine, one section
+    struct.pack_into("<H", data, 0x40 + 20, opt_size)
+    opt = 0x40 + 24
+    struct.pack_into("<H", data, opt, 0x20B)                    # PE32+
+    struct.pack_into("<I", data, opt + 108, 16)                 # NumberOfRvaAndSizes
+    struct.pack_into("<II", data, opt + 112 + 8 * 1, 0x1000, 20 * (len(imports) + 1))
+    if delay:
+        struct.pack_into("<II", data, opt + 112 + 8 * 13, 0x1080, 32 * (len(delay) + 1))
+    sec = opt + opt_size
+    data[sec:sec + 8] = b".idata\0\0"
+    struct.pack_into("<IIII", data, sec + 8, 0x200, 0x1000, 0x200, 0x400)
+    name_rva = 0x1100
+    for i, dll in enumerate(imports):
+        struct.pack_into("<I", data, 0x400 + 20 * i + 12, name_rva)
+        data[0x400 + name_rva - 0x1000:0x400 + name_rva - 0x1000 + len(dll)] = dll.encode()
+        name_rva += 0x20
+    for i, dll in enumerate(delay):
+        struct.pack_into("<I", data, 0x480 + 32 * i + 4, name_rva)
+        data[0x400 + name_rva - 0x1000:0x400 + name_rva - 0x1000 + len(dll)] = dll.encode()
+        name_rva += 0x20
+    return bytes(data)
+
+
+def write(path: Path, data: bytes | str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(data, str):
+        path.write_text(data, encoding="utf-8")
+    else:
+        path.write_bytes(data)
+    return path
+
+
+# --- The installer type and its unattended switches ---
+inno = write(TMP / "inno-setup.exe", b"MZ" + b"\0" * 5000 + b"Inno Setup Setup Data (6.3.0)")
+nsis = write(TMP / "nsis-setup.exe", b"MZ" + b"\0" * 200 + b"\xef\xbe\xad\xdeNullsoftInst")
+burn = write(TMP / "vc_redist.x64.exe", b"MZ" + b"\0" * 64 + b".wixburn")
+other = write(TMP / "Squirrel-Setup.exe", b"MZ nothing to see")
+check(wi.installer_kind(inno) == "inno" and wi.silent_args("inno") == ["/VERYSILENT", "/SUPPRESSMSGBOXES",
+                                                                       "/NORESTART", "/SP-"],
+      "Inno Setup: found, unattended with /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-")
+check(wi.installer_kind(nsis) == "nsis" and wi.silent_args("nsis") == ["/S"], "NSIS: found, unattended with /S")
+check(wi.installer_kind(burn) == "burn" and wi.silent_args("burn") == ["/install", "/quiet", "/norestart"],
+      "WiX Burn (Visual C++ redistributable): /install /quiet /norestart")
+check(wi.installer_kind(other) == "other" and wi.silent_args("other") is None,
+      "an unknown installer: no switches (its own window)")
+check(wi.installer_kind(TMP / "x.msi") == "msi", ".msi: by its name")
+# A marker across two read blocks is still found.
+cross = write(TMP / "cross-setup.exe", b"MZ" + b"\0" * (wi.BLOCK - 2 - 8) + b"Inno Setup Setup Data")
+check(wi.installer_kind(cross) == "inno", "a marker that sits across two read blocks is found")
+check(wi.main(["silent", str(other)]) == 1, "command line: 'silent' for an unknown type exits 1")
+
+# --- Imports and Proton or Wine ---
+game = write(TMP / "Galaxy" / "Galaxy.exe", pe(["KERNEL32.dll", "d3d9.dll"], ["XINPUT1_3.dll"]))
+check(wi.pe_imports(game) == {"kernel32.dll", "d3d9.dll", "xinput1_3.dll"},
+      f"PE imports: normal and delay-loaded, in lower case ({sorted(wi.pe_imports(game))})")
+check(wi.pe_imports(other) == set() and wi.pe_imports(TMP / "missing.exe") == set(),
+      "PE imports: nothing for a file that is no PE or does not exist")
+check(wi.runner_for(game) == ("proton", "game: imports d3d9.dll, imports xinput1_3.dll"),
+      f"a game (Direct3D 9, XInput): Proton ({wi.runner_for(game)})")
+check(wi.runner_for(game, umu=False)[0] == "wine", "a game without umu-run: Wine")
+app = write(TMP / "Editor" / "Editor.exe", pe(["KERNEL32.dll", "d3d11.dll", "dxgi.dll"]))
+check(wi.runner_for(app)[0] == "wine", "a program with Direct3D 11 only (Electron, Chromium): Wine")
+electron = write(TMP / "Chat" / "Chat.exe", pe(["KERNEL32.dll", "d3d9.dll"]))
+write(TMP / "Chat" / "libEGL.dll", b"")
+write(TMP / "Chat" / "resources.pak", b"")
+check(wi.runner_for(electron)[0] == "wine", "an Electron program (libEGL, resources.pak) with d3d9: still Wine")
+unity = write(TMP / "Unity" / "Hollow.exe", pe(["KERNEL32.dll"]))
+(TMP / "Unity" / "Hollow_Data").mkdir()
+check(wi.runner_for(unity)[0] == "proton", "a Unity game (Hollow_Data next to it): Proton")
+setup = write(TMP / "Galaxy" / "setup_galaxy.exe", pe(["d3d9.dll"]))
+check(wi.runner_for(setup) == ("wine", "an installer"), "an installer of a game: Wine (it installs, it is no game)")
+
+# --- What an install added ---
+apps = TMP / "data" / "applications"
+write(apps / "wine-extension-txt.desktop", "[Desktop Entry]\nType=Application\n")
+write(TMP / "data" / "mime" / "packages" / "x-wine-extension-txt.xml", "<mime-info/>")
+since = os.path.getmtime(apps / "wine-extension-txt.desktop") - 1
+check(sorted(Path(p).name for p in wi.association_files(since)) == ["wine-extension-txt.desktop",
+                                                                    "x-wine-extension-txt.xml"],
+      "the file associations Wine wrote during the install are found")
+check(wi.association_files(since + 3600) == [], "older file associations are not")
+starter = str(apps / "wine" / "Programs" / "Bug Tool" / "Bug Tool.desktop")
+wi.remember("{B0G-1}", "Bug Tool", "BugTool-setup.exe", [starter], wi.association_files(since), "/prefix")
+wi.remember("{B0G-1}", "Bug Tool", "BugTool-setup.exe", [starter + "x"], [], "/prefix")
+entry = json.loads(wi.records_path().read_text())["{B0G-1}"]
+check(entry["starters"] == [starter, starter + "x"] and len(entry["associations"]) == 2,
+      "a second install of the same program adds to its record")
+check(wi.key_for_starter(starter) == "{B0G-1}" and wi.key_for_starter("/nope.desktop") is None,
+      "a starter leads back to its program")
+check(wi.forget("{B0G-1}")["name"] == "Bug Tool" and wi.records() == {} and wi.forget("{B0G-1}") is None,
+      "forget: the record goes, once")
+write(wi.records_path(), "not json")
+check(wi.records() == {}, "a broken record file reads as empty, no crash")
+
+# --- Uninstall like Windows (bugos_windows) ---
+prefix = Path(os.environ["WINEPREFIX"])
+prog = prefix / "drive_c" / "Program Files" / "Bug Tool"
+write(prog / "unins000.exe", b"MZ" + b"\0" * 50 + b"Inno Setup Setup Data")
+write(prog / "uninst.exe", b"MZ" + b"\0" * 50 + b"Nullsoft.NSIS.exehead")
+write(prog / "plain-uninstall.exe", b"MZ")
+reg = r'''WINE REGISTRY Version 2
+
+[Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\BugTool_is1] 1700000000
+"DisplayName"="Bug Tool"
+"UninstallString"="\"C:\\Program Files\\Bug Tool\\unins000.exe\""
+
+[Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Nsis Tool] 1700000000
+"DisplayName"="Nsis Tool"
+"UninstallString"="\"C:\\program files\\bug tool\\uninst.exe\""
+
+[Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Quiet] 1700000000
+"DisplayName"="Quiet One"
+"QuietUninstallString"="\"C:\\Program Files\\Q\\remove.exe\" /quiet /x"
+"UninstallString"="\"C:\\Program Files\\Q\\remove.exe\""
+
+[Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Plain] 1700000000
+"DisplayName"="Plain"
+"UninstallString"="C:\\Program Files\\Bug Tool\\plain-uninstall.exe"
+
+[Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{AC76BA86-0000}] 1700000000
+"DisplayName"="Msi Tool"
+"WindowsInstaller"=dword:00000001
+
+[Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Wine Mono] 1700000000
+"DisplayName"="Wine Mono Windows Support"
+
+[Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Hidden] 1700000000
+"DisplayName"="Hidden part"
+"SystemComponent"=dword:00000001
+
+[Software\\Classes\\BugTool.Document] 1700000000
+@="Bug Tool document"
+'''
+write(prefix / "system.reg", reg)
+wine = os.environ["BUGOS_WINE"]
+check(w.stil_verwijder_opdracht("BugTool_is1") == [wine, "C:\\Program Files\\Bug Tool\\unins000.exe",
+                                                    "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
+      "silent uninstall: Inno Setup (key _is1) with /VERYSILENT")
+check(w.stil_verwijder_opdracht("Nsis Tool") == [wine, "C:\\program files\\bug tool\\uninst.exe", "/S"],
+      "silent uninstall: NSIS (its uninstaller found with other capitals) with /S")
+check(w.stil_verwijder_opdracht("Quiet") == [wine, "C:\\Program Files\\Q\\remove.exe", "/quiet", "/x"],
+      "silent uninstall: QuietUninstallString first (also a 32-bit program)")
+check(w.stil_verwijder_opdracht("{AC76BA86-0000}") == [wine, "msiexec", "/x", "{AC76BA86-0000}", "/qn",
+                                                       "/norestart"],
+      "silent uninstall: a Windows Installer program with msiexec /x /qn")
+check(w.stil_verwijder_opdracht("Plain") is None and w.stil_verwijder_opdracht("a;b") is None,
+      "silent uninstall: an unknown uninstaller or an unsafe key: none (its own window)")
+check(w.programmas_snel() == {"BugTool_is1": "Bug Tool", "Nsis Tool": "Nsis Tool", "Quiet": "Quiet One",
+                              "Plain": "Plain", "{AC76BA86-0000}": "Msi Tool"},
+      f"the programs from the registry files, without Wine, Mono or system parts ({w.programmas_snel()})")
+uninstall_starter = write(apps / "wine" / "Programs" / "Bug Tool" / "Uninstall Bug Tool.desktop",
+                          "[Desktop Entry]\nName=Uninstall Bug Tool\nExec=wine x\n")
+check(w.sleutel_voor_starter(uninstall_starter) == "BugTool_is1",
+      "a starter without a record ('Uninstall Bug Tool') leads to its program by name")
+
+# File associations: one whose ProgID is gone goes, one whose ProgID is there stays, another prefix is left alone.
+exec_ = f'Exec=env WINEPREFIX="{prefix}" wine start /ProgIDOpen %s %%f\n'
+write(apps / "wine-extension-btd.desktop", "[Desktop Entry]\nType=Application\n" + exec_ % "BugTool.Document")
+write(apps / "wine-extension-old.desktop", "[Desktop Entry]\nType=Application\n" + exec_ % "Gone.File")
+write(TMP / "data" / "mime" / "packages" / "x-wine-extension-old.xml", "<mime-info/>")
+write(apps / "wine-extension-oth.desktop",
+      "[Desktop Entry]\nType=Application\nExec=env WINEPREFIX=\"/elsewhere\" wine start /ProgIDOpen Gone.File %f\n")
+gone = sorted(p.name for p in w.associaties_opruimen())
+check(gone == ["wine-extension-old.desktop", "x-wine-extension-old.xml"]
+      and (apps / "wine-extension-btd.desktop").exists() and (apps / "wine-extension-oth.desktop").exists(),
+      f"after an uninstall: only the file types of a program that is gone are removed ({gone})")
+
+# The Windows folder: only removed when no program is left in it.
+check(not w.windows_map_weg() and prefix.is_dir(), "the Windows folder stays while programs are in it")
+write(prefix / "system.reg", "WINE REGISTRY Version 2\n")
+check(w.windows_map_weg() and not prefix.exists() and not (apps / "wine-extension-btd.desktop").exists(),
+      "the last program gone, asked for: the Windows folder and its file types are removed")
+
+import shutil  # noqa: E402
+shutil.rmtree(TMP, ignore_errors=True)
+print()
+print("All good." if errors == 0 else f"{errors} failure(s).")
+sys.exit(1 if errors else 0)

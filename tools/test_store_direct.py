@@ -119,7 +119,7 @@ check(_claude.get("direct", {}).get("format") == "deb" and _r.get("type") == "ap
 _about = json.dumps(_claude.get("direct", {}).get("about", {}))
 check("Cowork" in _about and all(w in _about for w in ("Pro", "Max", "Team", "Enterprise", "qemu-system-x86",
                                                           "ovmf", "virtiofsd")) and "beta" in _claude.get("en", ""),
-      "catalogue: Claude Desktop says it is a beta for paid plans (Pro, Max, Team, Enterprise) and Cowork does not work")
+      "catalogue: Claude Desktop says it is a beta, which plans Claude Code and Cowork need, and Cowork does not work")
 _gpt = _by.get("com.openai.ChatGPT", {})
 _r = _gpt.get("direct", {}).get("resolver", {})
 _key = DATA / "keys" / str(_r.get("key", "-"))
@@ -571,6 +571,22 @@ if GPG:
     # Text outside the signed part (an attacker adds a stanza after the signature) is never read.
     ROUTES["/apt/dists/stable/InRelease"] = _signed + b"\nSHA256:\n " + b"0" * 64 + b" 1 main/binary-amd64/Packages\n"
     check(d.resolve(APT_APP)["version"] == "1.2.0", "apt: only the signed text of InRelease counts (what gpgv gives)")
+    ROUTES["/apt/dists/stable/InRelease"] = _signed
+
+    # A repository with only Release + Release.gpg (no InRelease), like Anthropic's Claude Desktop repository.
+    _release_text = d.gpgv_verify(d.vendor_key(APT_APP["direct"]["resolver"]), _signed)
+    del ROUTES["/apt/dists/stable/InRelease"]
+    ROUTES["/apt/dists/stable/Release"] = _release_text
+    ROUTES["/apt/dists/stable/Release.gpg"] = gpg("--local-user", "BugOS Test Vendor <vendor@example.invalid>",
+                                                  "--detach-sign", data=_release_text)
+    check(d.resolve(APT_APP)["version"] == "1.2.0",
+          "apt: no InRelease -> Release with its detached Release.gpg, checked against the pinned key")
+    ROUTES["/apt/dists/stable/Release.gpg"] = gpg("--local-user", "Someone Else <other@example.invalid>",
+                                                  "--detach-sign", data=_release_text)
+    check(code_of(lambda: d.resolve(APT_APP)) == "signature", "apt: a Release.gpg made by another key is refused")
+    del ROUTES["/apt/dists/stable/Release.gpg"]
+    check(code_of(lambda: d.resolve(APT_APP)) == "unresolved", "apt: a Release without Release.gpg is not used")
+    del ROUTES["/apt/dists/stable/Release"]
     ROUTES["/apt/dists/stable/InRelease"] = _signed
 
     # ---- apt: install, the desktop entry, and a damaged download

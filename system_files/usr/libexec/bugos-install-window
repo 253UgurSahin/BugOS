@@ -1,0 +1,15 @@
+#!/usr/bin/python3 -I
+"""bugos-install-window: the one calm window of bugos-exe for installing a Windows program.
+
+bugos-exe starts it as a coprocess and sends it one command per line (see bugos_install_window.py). Exit code 3: no
+screen (the script then carries on without it). "python3 -I": nothing from PYTHONPATH or ~/.local, like bugos-vraag.
+"""
+
+import sys
+
+sys.path.insert(0, "/usr/lib/bugos/python")
+
+import bugos_install_window  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(bugos_install_window.main(sys.argv))

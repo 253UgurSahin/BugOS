@@ -31,6 +31,10 @@ nep bugos-windows 'echo "$*" >>"'"$TMP"'/bugos-windows"'
 # umu-run (games with Proton) is a fake too, and absent until a test makes one: in the image the real umu-run is
 # installed, and then every program that stops right away would first get the Proton question.
 export BUGOS_UMU_RUN="$TMP/bin/umu-run"
+# The Python helpers come from this checkout. The install window is absent until the tests at the end: the tests above
+# check the plain dialogs (also what happens on a computer without a screen).
+export BUGOS_PYLIB="$ROOT/system_files/usr/lib/bugos/python"
+export BUGOS_INSTALL_WINDOW="$TMP/bin/geen-venster"
 draai() { HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" LANG=nl_NL.UTF-8 bash "$TMP/exe" "$1" >/dev/null 2>&1; echo $?; }
 
 RAAR="$TMP/spel\\nieuw.exe"   # een echte backslash in de naam
@@ -761,6 +765,121 @@ touch "$TMP/geen-starters"
 code="$(WINE_CODE=1 draai_en "$TMP/spel.exe")"
 klopt '[ -s "$TMP/bugos-windows" ] && niets_over' \
     "A failing .exe, Yes opens Windows programs (exec): no registry entry or temporary files left behind ($code)"
+
+# --- The install window: one calm window, unattended when the installer type allows it ---
+# A fake window (bugos-install-window) notes every command it gets and answers like the real one: confirm with the
+# answer in file "venster-keuze" (else install), done with the one in "venster-einde" (else done), error with done.
+nep venster 'while IFS= read -r regel; do
+printf "%s\n" "$regel" >>"'"$TMP"'/venster"
+case "$regel" in
+confirm*) cat "'"$TMP"'/venster-keuze" 2>/dev/null || echo install ;;
+done*) cat "'"$TMP"'/venster-einde" 2>/dev/null || echo done ;;
+error*) echo done ;;
+quit) exit 0 ;;
+esac
+done'
+# A fake Wine that installs "Bug Tool": its starters, and its key in 'Programs and Features' (wine uninstaller
+# --list). Unattended (/VERYSILENT, /qn) with file "stil-faalt": it accepts the switch but installs nothing.
+nep wine 'echo "$*" >>"'"$TMP"'/wine-gestart"
+[ "$1" = --version ] && { echo wine-11.0; exit 0; }
+[ "$1" = start ] || [ "$1" = msiexec ] || [ "$1" = uninstaller ] || exit 0
+[ "$1" = uninstaller ] && { [ -f "'"$TMP"'/geinstalleerd" ] && echo "{B0G-1}|||Bug Tool"; exit 0; }
+case " $* " in *" /VERYSILENT "* | *" /qn "*) [ -f "'"$TMP"'/stil-faalt" ] && exit 0 ;; esac
+[ -f "'"$TMP"'/geen-starters" ] && exit "${WINE_CODE:-0}"
+P="$XDG_DATA_HOME/applications/wine/Programs/Bug Tool"
+starter "$P/Bug Tool.desktop" "Bug Tool" bugtool.exe
+starter "$P/Uninstall Bug Tool.desktop" "Uninstall Bug Tool" unins000.exe
+touch "'"$TMP"'/geinstalleerd"
+exit "${WINE_CODE:-0}"'
+touch "$TMP/thuis/.local/share/bugos/windows/system.reg"
+printf 'MZ\0\0 Inno Setup Setup Data (6.3.0)' >"$TMP/BugTool-setup.exe"
+printf 'MZ\0\0 nothing known' >"$TMP/Other-setup.exe"
+vdraai() {
+    timeout 60 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" LANG=en_US.UTF-8 DISPLAY=:0 BUGOS_INSTALL_WINDOW="$1/bin/venster" \
+        bash "$1/exe" "${@:2}" >/dev/null 2>&1; echo $?' _ "$TMP" "$@"
+}
+vopnieuw() {
+    opnieuw
+    rm -f "$TMP/venster" "$TMP/venster-keuze" "$TMP/venster-einde" "$TMP/wine-gestart" "$TMP/geinstalleerd" \
+        "$TMP/stil-faalt" "$M/bugos/windows-installs.json"
+    : >"$TMP/meldingen"
+}
+REC="$M/bugos/windows-installs.json"
+VLOG="$TMP/msi-cache/bugos/exe.log"
+
+vopnieuw
+echo open >"$TMP/venster-einde"
+code="$(vdraai "$TMP/BugTool-setup.exe")"
+klopt '[ "$code" = 0 ] && grep -q "^confirm.Install \"BugTool-setup.exe\"?" "$TMP/venster" && grep -q "^stage.1.Preparing" "$TMP/venster" && grep -q "^stage.2.Installing" "$TMP/venster" && grep -q "^stage.3.Adding to Start" "$TMP/venster" && grep -q "^done.\"Bug Tool\" is installed.You find it in Start..Open$" "$TMP/venster"' \
+    "Install window: one confirm, the three stages, and Open at the end ($code)"
+klopt 'grep -qx "start /wait /unix $TMP/BugTool-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-" "$TMP/wine-gestart" && [ "$(grep -c "BugTool-setup.exe" "$TMP/wine-gestart")" = 1 ]' \
+    "Install window: an Inno Setup installer runs unattended (/VERYSILENT), once"
+klopt '[ ! -s "$TMP/dialogen" ] && [ ! -s "$TMP/meldingen" ] && [ "$(cat "$TMP/kioclient" 2>/dev/null)" = "exec $M/applications/wine/Programs/Bug Tool/Bug Tool.desktop" ]' \
+    "Install window: no other dialog or notification, and Open starts the program"
+klopt 'python3 -c "import json,sys; e=json.load(open(sys.argv[1]))[\"{B0G-1}\"]; sys.exit(not (e[\"name\"]==\"Bug Tool\" and any(s.endswith(\"/Bug Tool.desktop\") for s in e[\"starters\"])))" "$REC" && niets_over' \
+    "Install window: the install is recorded with its starters (for a clean uninstall), nothing left behind"
+
+vopnieuw
+touch "$TMP/stil-faalt"
+code="$(vdraai "$TMP/BugTool-setup.exe")"
+klopt '[ "$code" = 0 ] && [ "$(grep -c "BugTool-setup.exe" "$TMP/wine-gestart")" = 2 ] && grep -qx "start /wait /unix $TMP/BugTool-setup.exe" "$TMP/wine-gestart" && grep -q "^note.The installer needs your input" "$TMP/venster" && grep -q "unattended install of BugTool-setup.exe did not work" "$VLOG" && grep -q "^done.\"Bug Tool\" is installed" "$TMP/venster"' \
+    "Install window: unattended installs nothing, then the installer's own window, once ($code)"
+
+vopnieuw
+echo custom >"$TMP/venster-keuze"
+code="$(vdraai "$TMP/BugTool-setup.exe")"
+klopt '[ "$code" = 0 ] && grep -qx "start /wait /unix $TMP/BugTool-setup.exe" "$TMP/wine-gestart" && [ "$(grep -c "BugTool-setup.exe" "$TMP/wine-gestart")" = 1 ] && grep -q "^note.Follow the steps in the installer" "$TMP/venster"' \
+    "Install window: 'Choose options' opens the installer's own window, no switches ($code)"
+
+vopnieuw
+code="$(vdraai "$TMP/Other-setup.exe")"
+klopt '[ "$code" = 0 ] && grep -q "^confirm" "$TMP/venster" && ! grep -q "^confirm.*Choose options" "$TMP/venster" && grep -qx "start /wait /unix $TMP/Other-setup.exe" "$TMP/wine-gestart"' \
+    "Install window: an installer of unknown type gets no 'Choose options' and its own window ($code)"
+
+vopnieuw
+echo cancel >"$TMP/venster-keuze"
+code="$(vdraai "$TMP/BugTool-setup.exe")"
+klopt '[ "$code" = 0 ] && ! grep -q "BugTool-setup.exe" "$TMP/wine-gestart" 2>/dev/null && ! grep -q "^stage" "$TMP/venster" && niets_over' \
+    "Install window: Cancel starts nothing and leaves nothing behind ($code)"
+
+vopnieuw
+code="$(vdraai --install "$TMP/BugTool-1.2.msi")"
+klopt '[ "$code" = 0 ] && ! grep -q "^confirm" "$TMP/venster" && grep -q "^msiexec /i $TMP/BugTool-1.2.msi /qn /norestart /lie " "$TMP/wine-gestart" && grep -q "^done" "$TMP/venster"' \
+    "Install window: --install (chosen in the Store) asks nothing; a .msi runs with msiexec /qn ($code)"
+
+vopnieuw
+touch "$TMP/geen-starters"
+code="$(WINE_CODE=5 vdraai --install "$TMP/BugTool-setup.exe")"
+klopt '[ "$code" = 1 ] && grep -q "^error.\"BugTool-setup.exe\" was not installed.A Microsoft component may be missing" "$TMP/venster" && [ ! -s "$TMP/dialogen" ] && grep -q "installer BugTool-setup.exe failed (code 5" "$VLOG"' \
+    "Install window: a failed install is one short line in the window, the details in the log ($code)"
+
+vopnieuw
+touch "$TMP/draait"
+code="$(vdraai --install "$TMP/BugTool-setup.exe")"
+klopt '[ "$code" = 0 ] && grep -q "^done.\"Bug Tool\" is installed.You find it in Start.$" "$TMP/venster" && [ ! -e "$TMP/kioclient" ]' \
+    "Install window: an installer that opened its program itself ends with Done, no Open ($code)"
+rm -f "$TMP/draait"
+
+# Proton or Wine: an .exe that is a game (Unity next to it) starts with Proton by itself; when Proton fails right away,
+# Wine after all. An installer stays with Wine.
+nep umu-run 'echo "$* | $WINEPREFIX" >>"'"$TMP"'/umu"; [ "$1" = createprefix ] && { mkdir -p "$WINEPREFIX/drive_c" "$HOME/.local/share/umu"; exit 0; }; [ -f "'"$TMP"'/umu-faalt" ] && exit 1; exit 0'
+export BUGOS_GAMES_DIR="$G"
+mkdir -p "$TMP/auto/Galaxy"
+touch "$TMP/auto/Galaxy/Galaxy.exe" "$TMP/auto/Galaxy/UnityPlayer.dll"
+vopnieuw
+rm -rf "$G/Galaxy"
+code="$(draai_en "$TMP/auto/Galaxy/Galaxy.exe")"
+klopt '[ "$code" = 0 ] && grep -q "Galaxy.exe | $G/Galaxy" "$TMP/umu" && ! grep -q "Galaxy.exe" "$TMP/wine-gestart" 2>/dev/null && grep -q "Proton chosen: game: unityplayer.dll" "$VLOG"' \
+    "Proton or Wine: a game (Unity) starts with Proton without a question ($code)"
+vopnieuw
+rm -rf "$G/Galaxy"
+sed -i "\|Galaxy.exe|d" "$TMP/thuis/.local/share/bugos/games.list" "$M/bugos/games.list" 2>/dev/null
+touch "$TMP/umu-faalt"
+code="$(draai_en "$TMP/auto/Galaxy/Galaxy.exe")"
+klopt 'grep -q "Galaxy.exe | $G/Galaxy" "$TMP/umu" && grep -q "start /wait /unix $TMP/auto/Galaxy/Galaxy.exe" "$TMP/wine-gestart" && grep -q "did not start with Proton.*with Wine instead" "$VLOG" && [ ! -e "$G/Galaxy" ]' \
+    "Proton or Wine: Proton fails right away, then Wine after all and no game folder left ($code)"
+rm -f "$TMP/umu-faalt" "$TMP/bin/umu-run"
+unset BUGOS_GAMES_DIR
 
 unset XDG_DATA_HOME XDG_CACHE_HOME TMPDIR XDG_RUNTIME_DIR
 rm -f "$TMP/bin/pgrep" "$TMP/bin/kioclient" "$TMP/bin/xdg-user-dir"

@@ -316,27 +316,23 @@ class AppsPagina(Blad):
             self.ververs()
             return
         import bugos_windows
-        if not bugos_windows.SLEUTEL.match(app["sleutel"]):   # only the safety check: is_msi may ask Wine (slow)
+        if not bugos_windows.SLEUTEL.match(app["sleutel"]):   # only the safety check
             return
-        if not vraag_ja(self, t(f"{app['naam']} verwijderen?", f"Remove {app['naam']}?"),
-                        t("Het programma gaat van de computer en uit je startmenu.",
-                          "The program is removed from the computer and your start menu."),
-                        t("Verwijderen", "Remove"), enter_is_nee=True):
-            return
+        # The uninstall window of bugos-windows asks the one question itself (like Windows), runs the uninstaller
+        # without questions when it can, and tidies Start.
         self.bezig = app["id"]
         for knop in self.knoppen.values():
             knop.setEnabled(False)
         self.knoppen[app["id"]].setText(t("Bezig…", "Working…"))
-        self.melding.toon(t(f"Het verwijderprogramma van {app['naam']} start…",
-                            f"Starting the uninstaller of {app['naam']}…"), "info", seconden=0)
 
         def werk() -> tuple[int, str]:
-            # Waits until it is really gone (an uninstaller of Wine returns at once), then its starters leave the
-            # start menu.
-            return (0 if bugos_windows.verwijder(app["sleutel"]) else 1), ""
+            return bugos_windows.verwijder_in_venster(app["sleutel"]), ""
 
         def klaar_windows(uitkomst) -> None:
             self.bezig = None
+            if uitkomst and uitkomst[0] == 2:   # Cancel in the uninstall window: nothing happened
+                self.ververs()
+                return
             gelukt = bool(uitkomst) and uitkomst[0] == 0
             # Still in the list (you clicked Cancel in its uninstaller, or it failed): say so, quietly.
             self.melding.toon(t(f"{app['naam']} is verwijderd.", f"{app['naam']} has been removed.") if gelukt else

@@ -411,7 +411,8 @@ def _wine_processen() -> set[int]:
         except OSError:
             continue
         naam = argv0.replace("\\", "/").rsplit("/", 1)[-1].lower()
-        if "\\" in argv0 and naam.endswith(".exe") and naam not in systeem:
+        # Inno Setup runs its installer and uninstaller as a copy named '_iu14D2N.tmp' / 'is-XXXX.tmp'.
+        if "\\" in argv0 and naam.endswith((".exe", ".tmp")) and naam not in systeem:
             uit.add(int(p.name))
     return uit
 
@@ -426,6 +427,13 @@ def verwijder(sleutel: str, wacht_s: float = 3600) -> bool:
     opdracht = verwijder_opdracht(sleutel)
     if opdracht is None:
         return False
+    gelukt = _draai_en_wacht(sleutel, opdracht, wacht_s)
+    starters_opruimen()
+    return gelukt
+
+
+def _draai_en_wacht(sleutel: str, opdracht: list[str], wacht_s: float) -> bool:
+    """Run an uninstall command and wait until the program is gone (see verwijder). True when it is gone."""
     voor = _wine_processen()
     try:
         subprocess.run(opdracht, env=omgeving(), capture_output=True, timeout=wacht_s)
@@ -439,9 +447,250 @@ def verwijder(sleutel: str, wacht_s: float = 3600) -> bool:
             if time.monotonic() - begin > 10 and not (_wine_processen() - voor):
                 break
             time.sleep(2)
-    gelukt = not any(p["sleutel"] == sleutel for p in programmas())
+    return not any(p["sleutel"] == sleutel for p in programmas())
+
+
+# ------------------------------------------------------------------------------- uninstall like Windows ---
+
+def _reg_waarde(sectie: str, naam: str) -> str | None:
+    """A string value from a registry section as Wine writes it ('"UninstallString"="\\"C:\\\\X\\\\unins000.exe\\""'),
+    unescaped, or None."""
+    m = re.search(r'^"' + re.escape(naam) + r'"="((?:[^"\\]|\\.)*)"\s*$', sectie, re.MULTILINE | re.IGNORECASE)
+    return re.sub(r"\\(.)", r"\1", m.group(1)) if m else None
+
+
+def windows_opdracht(regel: str) -> list[str] | None:
+    """A Windows command line ('"C:\\X\\unins000.exe" /x') as the program and its arguments, or None. Only double
+    quotes group (that is all Windows uninstall strings use)."""
+    regel = regel.strip()
+    if regel.startswith('"'):
+        eind = regel.find('"', 1)
+        if eind < 0:
+            return None
+        exe, rest = regel[1:eind], regel[eind + 1:]
+    else:
+        m = re.match(r"(.+?\.exe)(\s.*)?$", regel, re.IGNORECASE)
+        if m is None:
+            return None
+        exe, rest = m.group(1), m.group(2) or ""
+    if not re.match(r"^[A-Za-z]:\\", exe):
+        return None
+    return [exe] + [a or b for a, b in re.findall(r'"([^"]*)"|(\S+)', rest)]
+
+
+def unix_pad(windows_pad: str) -> Path | None:
+    """A C:\\ path of the Windows folder as a path on this computer (any capitals), or None."""
+    if not re.match(r"^[Cc]:\\", windows_pad) or ".." in windows_pad.split("\\"):
+        return None
+    huidig = prefix() / "drive_c"
+    for deel in [d for d in windows_pad[3:].split("\\") if d]:
+        try:
+            huidig = next(k for k in huidig.iterdir() if k.name.lower() == deel.lower())
+        except (OSError, StopIteration):
+            return None
+    return huidig
+
+
+INNO_STIL = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
+
+
+def stil_verwijder_opdracht(sleutel: str) -> list[str] | None:
+    """The command that removes this program without questions, or None (then its own uninstaller window):
+      - QuietUninstallString, when the program has one;
+      - a Windows Installer program: msiexec /x <key> /qn;
+      - Inno Setup (key '..._is1', or an Inno uninstaller): its UninstallString with /VERYSILENT;
+      - NSIS: its UninstallString with /S."""
+    if not SLEUTEL.match(sleutel):
+        return None
+    if is_msi(sleutel):
+        return [WINE, "msiexec", "/x", sleutel, "/qn", "/norestart"]
+    sectie = _registry_sectie(sleutel)
+    if sectie is None:
+        return None
+    stil = _reg_waarde(sectie, "QuietUninstallString")
+    delen = windows_opdracht(stil) if stil else None
+    if delen:
+        return [WINE] + delen
+    gewoon = _reg_waarde(sectie, "UninstallString")
+    delen = windows_opdracht(gewoon) if gewoon else None
+    if not delen or delen[0].lower().endswith("msiexec.exe"):
+        return None
+    if sleutel.lower().endswith("_is1"):
+        return [WINE] + delen + INNO_STIL
+    import bugos_wine_install
+    exe = unix_pad(delen[0])
+    soort = bugos_wine_install.installer_kind(exe) if exe is not None else "other"
+    if soort == "inno":
+        return [WINE] + delen + INNO_STIL
+    if soort == "nsis":
+        return [WINE] + delen + ["/S"]
+    return None
+
+
+def verwijder_stil(sleutel: str, wacht_s: float = 3600, eigen_venster=None) -> bool:
+    """Remove a program like Windows does after one question: its own uninstaller without questions when the
+    uninstaller type allows it; when that leaves the program in place, its uninstaller window after all (then
+    eigen_venster() is called first, for a note in the window). Tidies the start menu. True when it is gone."""
+    opdracht = stil_verwijder_opdracht(sleutel)
+    if opdracht is not None:
+        if _draai_en_wacht(sleutel, opdracht, min(wacht_s, 900)):
+            starters_opruimen()
+            return True
+        log(f"unattended uninstall of {sleutel} left it in place: its own uninstaller")
+    if eigen_venster is not None:
+        eigen_venster()
+    return verwijder(sleutel, wacht_s)
+
+
+def log(tekst: str) -> None:
+    """For the journal ('journalctl -t bugos-windows'): what went wrong stays out of the window."""
+    try:
+        subprocess.run(["logger", "-t", "bugos-windows", "--", tekst], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=5, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def programmas_snel() -> dict[str, str]:
+    """{key: name} of 'Programs and Features' from the registry files, without starting Wine (a second at most). Wine
+    writes those files now and then, so right after an install a program can be missing: for a first look only."""
+    kop = re.compile(r"^\[Software\\\\(?:Wow6432Node\\\\)?Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall"
+                     r"\\\\([^\]\\]+)\]", re.IGNORECASE)
+    uit: dict[str, str] = {}
+    for bestand in ("system.reg", "user.reg"):
+        try:
+            tekst = (prefix() / bestand).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for blok in tekst.split("\n["):
+            m = kop.match("[" + blok.lstrip("["))
+            if m is None:
+                continue
+            naam = _reg_waarde(blok, "DisplayName")
+            if naam and SLEUTEL.match(m.group(1)) and not naam.startswith(VAN_WINE) \
+                    and not re.search(r'^"SystemComponent"=dword:0*1$', blok, re.MULTILINE):
+                uit[m.group(1)] = naam
+    return uit
+
+
+def sleutel_voor_starter(starter: Path) -> str | None:
+    """The 'Programs and Features' key of the program a start menu starter belongs to: from what BugOS noted at the
+    install (bugos_wine_install), else by its name ('Notepad++' for 'Notepad++ (64-bit x64)', 'Uninstall X' for
+    X). None when unknown."""
+    import bugos_wine_install
+    sleutel = bugos_wine_install.key_for_starter(starter)
+    if sleutel:
+        return sleutel
+    from bugos_desktop import lees_bureaublad
+    c = lees_bureaublad(starter)
+    if c is None:
+        return None
+    naam = _kaal(re.sub(r"^(uninstall|deinstall|verwijder(en)?)\s+", "", c["Desktop Entry"].get("Name", "").strip(),
+                        flags=re.IGNORECASE))
+    if len(naam) < 3:
+        return None
+    lijst = programmas_snel() or {p["sleutel"]: p["naam"] for p in programmas()}
+    beste, lengte = None, 0
+    for sleutel, programma in lijst.items():
+        kaal = _kaal(programma)
+        if kaal == naam:
+            return sleutel
+        if kaal.startswith(naam) and len(naam) > lengte:
+            beste, lengte = sleutel, len(naam)
+    return beste
+
+
+def associaties_opruimen(alles: bool = False) -> list[Path]:
+    """Wine's file associations (applications/wine-extension-*.desktop and mime/packages/x-wine-extension-*.xml) of
+    BugOS's Windows folder whose program is gone: Wine leaves them behind, and 'Open with' keeps offering a removed
+    program. A file type's ProgID ('/ProgIDOpen Notepad++_file') that is no longer in the registry files means it is
+    gone. alles=True: all of them (the Windows folder itself is gone). Returns what was removed."""
+    from bugos_desktop import lees_bureaublad
+    registry = ""
+    for bestand in ("system.reg", "user.reg"):
+        try:
+            registry += (prefix() / bestand).read_text(encoding="utf-8", errors="replace").lower()
+        except OSError:
+            pass
+    if not alles and "[software\\\\classes\\\\" not in registry:
+        return []   # no registry to check against: keep everything
+    eigen = os.path.realpath(prefix())
+    weg = []
+    for starter in sorted((data_map() / "applications").glob("wine-extension-*.desktop")):
+        c = lees_bureaublad(starter)
+        regel = c["Desktop Entry"].get("Exec", "") if c is not None else ""
+        if f"WINEPREFIX={eigen}" not in regel.replace('"', "") and f"WINEPREFIX={prefix()}" not in regel.replace('"', ""):
+            continue
+        m = re.search(r"/ProgIDOpen\s+(\S+)", regel)
+        if not alles and (m is None or f"[software\\\\classes\\\\{m.group(1).lower()}]" in registry):
+            continue
+        soort = starter.name[len("wine-extension-"):-len(".desktop")]
+        for pad in (starter, data_map() / "mime" / "packages" / f"x-wine-extension-{soort}.xml"):
+            try:
+                pad.unlink()
+                weg.append(pad)
+            except OSError:
+                pass
+    return weg
+
+
+def menus_bijwerken() -> None:
+    """Let the desktop see removed starters and file types at once (as after an install by a package manager)."""
+    for opdracht in (["update-desktop-database", "-q", str(data_map() / "applications")],
+                     ["update-mime-database", str(data_map() / "mime")]):
+        if shutil.which(opdracht[0]) and Path(opdracht[-1]).is_dir():
+            try:
+                subprocess.run(opdracht, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, check=False)
+            except (OSError, subprocess.SubprocessError):
+                pass
+
+
+def windows_map_weg() -> bool:
+    """Delete the Windows folder (the C: drive) when no program is left in it, after an uninstall where you asked for
+    that. Only BugOS's own folder, never a link. Its starters and file types go with it. True when it is gone."""
+    p = prefix()
+    standaard = Path.home() / ".local" / "share" / "bugos"
+    if p.is_symlink() or not p.is_dir() or standaard not in p.resolve().parents or _wine_processen():
+        return False
+    if shutil.which("wineserver"):   # Wine writes its registry files when it stops: then they are complete
+        subprocess.run(["wineserver", "-k"], env=omgeving(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       check=False)
+    if programmas_snel():
+        return False
+    shutil.rmtree(p, ignore_errors=True)
     starters_opruimen()
-    return gelukt
+    associaties_opruimen(alles=True)
+    return not p.exists()
+
+
+def verwijder_in_venster(sleutel: str) -> int:
+    """'bugos-windows uninstall <key>': the one uninstall window, its question included (blocks until it is closed:
+    call it in the background). 0 removed, 1 still there, 2 cancelled."""
+    if not SLEUTEL.match(sleutel):
+        return 1
+    opdracht = os.environ.get("BUGOS_WINDOWS_CMD") or shutil.which("bugos-windows") or "/usr/bin/bugos-windows"
+    try:
+        return subprocess.run([opdracht, "uninstall", sleutel], stdin=subprocess.DEVNULL, check=False).returncode
+    except OSError:
+        return 1
+
+
+def na_verwijderen(sleutel: str, associaties: bool = True) -> None:
+    """After a program is gone: what came with its install (bugos_wine_install noted it) and Wine left behind: its
+    start menu and desktop starters, and (associaties: only when Wine has stopped, so its registry files are
+    complete) its file types. Then the menus see it at once."""
+    import bugos_wine_install
+    entry = bugos_wine_install.forget(sleutel) or {}
+    # Its own starters go, also when its uninstaller left the shortcut behind; not one that another program's install
+    # also made (a bundle that installed two programs).
+    andere = {s for e in bugos_wine_install.records().values() if isinstance(e, dict) for s in e.get("starters", [])}
+    for pad in entry.get("starters", []):
+        if pad not in andere and _lnk_van(Path(pad)) is not None:
+            Path(pad).unlink(missing_ok=True)
+    starters_opruimen()
+    if associaties:
+        associaties_opruimen()
+    menus_bijwerken()
 
 
 # ------------------------------------------------------------------------------------------- onderdelen

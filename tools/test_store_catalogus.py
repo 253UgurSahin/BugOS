@@ -62,6 +62,9 @@ EOL = {
     "io.github.eneshecan.WhatsAppForLinux": "van Flathub gehaald; ZapZap is de WhatsApp-app",
     "edu.mit.Scratch": "uit 2020, runtime end-of-life; TurboWarp is de Scratch-app",
     "net.mkiol.SpeechNote": "runtime end-of-life (flatpak waarschuwt bij installeren)",
+    # Checked 2026-12-17 with tools/check_store_sources.py (Flathub /eol/message).
+    "io.github.shiftey.Desktop": "end-of-life; Flathub points to org.desktop_plus.desktop-plus",
+    "com.sublimetext.three": "end-of-life; Sublime HQ publishes com.sublimehq.SublimeText",
 }
 # Programma's die in BugOS zelf zitten: alternatives.txt mag daarnaar wijzen, ook al staan ze niet in de Winkel.
 # BugOS's own apps (bugos-teksteditor, bugos-pdf, bugos-uitpakken, ...) are in the image itself, not in the Store.

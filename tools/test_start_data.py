@@ -641,6 +641,25 @@ draai("--verwijder", "org.mozilla.firefox; rm -rf ~")
 time.sleep(0.3)
 klopt("bugos-store" not in logboek(), "verwijderen: een vreemde naam opent niets")
 
+# A Windows program (a starter Wine made in applications/wine): Uninstall opens its uninstall window
+# (bugos-windows uninstall --starter), like Uninstall in Windows' Start. A path outside that folder opens nothing.
+_wm = TMP / "data" / "applications" / "wine" / "Programs" / "Bug Tool"
+_wm.mkdir(parents=True)
+(_wm / "Bug Tool.desktop").write_text(
+    "[Desktop Entry]\nType=Application\nName=Bug Tool\nExec=env WINEPREFIX=\"/x\" wine C:\\\\x.lnk\n", encoding="utf-8")
+_bt = next((a for a in json.loads(draai())["apps"] if a["naam"] == "Bug Tool"), {})
+klopt(_bt.get("verwijder") == f"wine:{_wm / 'Bug Tool.desktop'}",
+      f"app menu: a Windows program can be uninstalled from Start ({_bt.get('verwijder')!r})")
+LOG.write_text("")
+nep("bugos-windows")
+draai("--verwijder", _bt.get("verwijder", "-"))
+klopt(wacht_op(f"bugos-windows uninstall --starter {_wm / 'Bug Tool.desktop'}"),
+      "uninstall from Start: a Windows program opens its uninstall window")
+LOG.write_text("")
+draai("--verwijder", f"wine:{TMP / 'elders.desktop'}")
+time.sleep(0.3)
+klopt("bugos-windows" not in logboek(), "uninstall from Start: a starter outside Wine's folder opens nothing")
+
 # Slepen op het bureaublad (de schil): naar een map, met dezelfde code als Bestanden (nooit overschrijven).
 _py = {"PYTHONPATH": str(ROOT / "system_files/usr/lib/bugos/python")}
 _bb = TMP / "thuis" / "Bureaublad"
