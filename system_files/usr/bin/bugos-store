@@ -3477,7 +3477,8 @@ class Winkel(Venster):
             return
         # What the Store itself found: the cards, and the web apps above them (a search for 'drive' found something,
         # so no 'Nothing found').
-        picks = len(self.kaarten) + len(getattr(self, "_web_rijen", {})) + len(self._games_hits)
+        picks = (len(self.kaarten) + len(getattr(self, "_web_rijen", {})) + len(getattr(self, "_alias_rijen", {}))
+                 + len(self._games_hits))
         self.meer_blok.show()
         resultaten: list[dict] = []
         if self.flathub is None:
@@ -4013,13 +4014,19 @@ class Winkel(Venster):
         # focus goes back to the same row (web_wissel).
         self._web_rijen: dict[str, AppRij] = {}
         eerste_rij = 0   # the first grid row for the cards (1 when a holder with web apps sits above them)
+        self._alias_rijen: dict[str, AlternatiefRij] = {}
         if zoek:
             apps = [a for a in self.cat["apps"] if past(a, zoek)]
             self.kop.setText(t(f"Zoeken: {zoek}", f"Search: {zoek}"))
+            # A Windows or macOS name ('Word', 'Photoshop', 'Notepad'): what does the same on BugOS, as rows with an
+            # 'Instead of Word' chip on top (bugos_store_aliases). Those apps are not repeated as cards below.
+            if self.search_aliases(zoek, eerste_rij):
+                eerste_rij += 1
+                apps = [a for a in apps if a["id"].lower() not in self._alias_rijen]
             # Web apps that match (Gmail, YouTube, ChatGPT ...): as rows above the cards, with the same buttons as
             # on their own page. They are not in store.json, so without this, searching 'gmail' found nothing.
-            if self.zoek_web(zoek):
-                eerste_rij = 1
+            if self.zoek_web(zoek, eerste_rij):
+                eerste_rij += 1
         elif cat_id == "_mijn":
             self.kop.setText(t("Mijn apps", "My apps"))
             # Alleen de Flatpak-apps: elke app hier heeft een werkende knop 'Verwijderen'. Een programma dat in BugOS
@@ -5508,9 +5515,9 @@ class Winkel(Venster):
             groep.voeg(rij_)
         return groep
 
-    def zoek_web(self, zoek: str) -> int:
+    def zoek_web(self, zoek: str, rij: int = 0) -> int:
         """Search results: the web apps that match (name, line of text, key and search words from webapps.json) as
-        rows in a holder at the top, above the cards. Returns how many there are (0: no holder)."""
+        rows in a holder at the top (grid row 'rij'), above the cards. Returns how many there are (0: no holder)."""
         websites = [a for a in self.web_lees() if past_web(a, zoek)]
         if not websites:
             return 0
@@ -5519,8 +5526,76 @@ class Winkel(Venster):
         lay.addWidget(self.web_groep(websites))
         lay.addSpacing(8)
         self.lokaal_kaarten.append(houder)
-        self.raster.addWidget(houder, 0, 0, 1, max(1, self.kolommen))
+        self.raster.addWidget(houder, rij, 0, 1, max(1, self.kolommen))
         return len(websites)
+
+    # ------------------------------------------------------------------------- Windows and macOS names ---
+
+    def search_aliases(self, zoek: str, rij: int = 0) -> int:
+        """Search results for a Windows or macOS app name (bugos_store_aliases): each app that does the same as a row
+        with an 'Instead of Word' chip, in a holder on grid row 'rij'. BugOS's own apps (Text editor, Archives, Snip)
+        have Open and start at once; a Flathub app has Install, or Open and Remove, like on the Windows programs page
+        (AlternatiefRij). An app shows once, under the first name that matched. Returns how many rows there are."""
+        import bugos_store_aliases as aliases
+        rows: list[AlternatiefRij] = []
+        for match in aliases.find(zoek):
+            for target in match.alias.targets:
+                key = target.app_id.lower()
+                if key in self._alias_rijen:
+                    continue
+                row = self.alias_row(match, target)
+                if row is None:
+                    continue
+                self._alias_rijen[key] = row
+                rows.append(row)
+        if not rows:
+            return 0
+        self.windows_verbind()   # Installing… 45% on these rows too (windows_ververs looks in lokaal_kaarten)
+        houder, lay = self.web_houder()
+        lay.addWidget(label(t("Doet hetzelfde op BugOS", "Does the same on BugOS"), "kop3"))
+        groep = Groep()
+        groep.lay.setContentsMargins(4, 4, 4, 4)
+        for row in rows:
+            groep.voeg(row)
+        lay.addWidget(groep)
+        lay.addSpacing(8)
+        self.lokaal_kaarten.append(houder)
+        self.raster.addWidget(houder, rij, 0, 1, max(1, self.kolommen))
+        return len(rows)
+
+    def alias_row(self, match, target) -> "AlternatiefRij | None":
+        """One row of search_aliases. A BugOS app that is not on this computer, or a Flathub id the Store knows
+        nothing about, gives no row (None)."""
+        if target.builtin:
+            pad = self.systeem_ids.get(target.app_id.lower())
+            if pad is None:
+                return None
+            naam, icoon_naam, _hidden = desktop_info(pad)
+            app = {"id": target.app_id, "naam": naam, "nl": "", "en": "", "builtin_desktop": True}
+            icoon_ = QIcon.fromTheme(icoon_naam) if icoon_naam and QIcon.hasThemeIcon(icoon_naam) else "lijn:apps"
+            uitleg_ = target.text() or t("Zit in BugOS", "Part of BugOS")
+        else:
+            pick = next((a for a in self.cat["apps"] if a["id"].lower() == target.app_id.lower()), None)
+            e = self.entry_van(target.app_id)
+            if pick is not None:
+                app = pick
+            elif target.app_id.lower() in self.op_id:
+                app = entry_naar_app(e)
+            elif target.name and APP_ID.match(target.app_id):
+                app = {"id": target.app_id, "naam": target.name, "nl": target.nl, "en": target.en}
+            else:
+                return None
+            pm = flathub_icoon(e, 64)
+            icoon_ = QIcon(pm) if not pm.isNull() else icoon_voor(app["id"])
+            uitleg_ = target.text() or tekst(app)
+        row = AlternatiefRij(app, icoon_, uitleg_, self)
+        row.alias_chip = None
+        # BugOS's Snip is called Snipping Tool: no 'Instead of Snipping Tool' next to its own name.
+        if zoeksleutel(row.titel.text()) != zoeksleutel(match.shown):
+            row.alias_chip = Chip(match.chip(), "grijs")
+            row.alias_chip.setAccessibleName(match.chip())
+            row.add_badge(row.alias_chip)
+        return row
 
     def pagina_google(self) -> None:
         """The Google page (the owner, 2026-12: 'a Google tab in the Store'). In the style of Microsoft 365: a short
