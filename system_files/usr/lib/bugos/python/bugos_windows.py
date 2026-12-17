@@ -144,7 +144,12 @@ SLEUTEL = re.compile(r"^[A-Za-z0-9{][A-Za-z0-9{}._+ -]{0,127}$")
 
 
 def prefix() -> Path:
-    return Path(os.environ.get("WINEPREFIX") or Path.home() / ".local" / "share" / "bugos" / "windows")
+    """BugOS's own Windows folder. A WINEPREFIX from the environment only counts when it is a BugOS Windows folder:
+    one inherited from Steam (Proton), Lutris or Heroic belongs to a game and is never touched."""
+    env = os.environ.get("WINEPREFIX", "")
+    if env.rstrip("/").endswith("/.local/share/bugos/windows"):
+        return Path(env)
+    return Path.home() / ".local" / "share" / "bugos" / "windows"
 
 
 def data_map() -> Path:

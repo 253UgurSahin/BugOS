@@ -529,7 +529,19 @@ if ! command -v wine >/dev/null 2>&1; then
 fi
 
 # Elke gebruiker krijgt één eigen "Windows-map" voor zijn programma's.
-export WINEPREFIX="${WINEPREFIX:-$HOME/.local/share/bugos/windows}"
+# Only BugOS's own Windows folder, never one from the environment: a program opened from a Steam game (Proton), Lutris
+# or Heroic inherits their WINEPREFIX, and BugOS would update, repair or move that folder with its own Wine and break
+# the game. Their other Wine settings go too, for the same reason.
+case "${WINEPREFIX:-}" in
+"" | */.local/share/bugos/windows) ;;
+*) journal "not using WINEPREFIX=$WINEPREFIX from the environment (another program's Windows folder)" ;;
+esac
+case "${WINEPREFIX:-}" in
+*/.local/share/bugos/windows) ;;
+*) WINEPREFIX="$HOME/.local/share/bugos/windows" ;;
+esac
+export WINEPREFIX
+unset WINESERVER WINELOADER WINEDLLPATH WINEARCH WINEDLLOVERRIDES
 log "Windows folder $WINEPREFIX, screen: WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-none} DISPLAY=${DISPLAY:-none}"
 
 # An installer (by its name; a .msi always). A setup or install program (NSIS, Inno) gives 1 or 2 on Cancel: then do

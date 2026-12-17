@@ -134,9 +134,9 @@ if [[ " ${PAKKETTEN[*]} " == *" wine "* ]]; then
         echo "newest (the release repo had no stable Wine: '$WINE_STABIEL')" >/usr/share/bugos/wine-release
     fi
 fi
-# OpenRGB: Fedora's own app. The base image carries ublue-os's akmods COPR, which has a package with the same name
+# OpenRGB: Fedora's own app. The base image carries ublue-os's akmods repository, with a package of the same name
 # (0.0.git, a kernel module for an old Fedora) that dnf would take, and its akmod fails to build (build of
-# 2026-12-17). So the version from Fedora's repos is named exactly; the COPR's version never matches it.
+# 2026-12-17). So the version from Fedora's repos is named exactly; that other version never matches it.
 for i in "${!PAKKETTEN[@]}"; do
     [ "${PAKKETTEN[$i]}" = openrgb ] || continue
     if ! OPENRGB_FEDORA="$(dnf5 repoquery -q --repo=fedora --repo=updates --latest-limit=1 --arch=x86_64 \
