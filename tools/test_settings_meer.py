@@ -381,10 +381,10 @@ klopt(venster.huidige_groep() == "account" and pp.fw_kaart.isVisible() and pp.fw
       and pp.naam() == "Privacy en beveiliging",
       "privacy: Account en privacy > Privacy en beveiliging, met de firewall")
 _titels = [r.titel.text() for r in pp.findChildren(mod.Rij) if r.isVisibleTo(pp)]
-klopt(_titels == ["Diagnosegegevens", "Verbindingen", "Onthoud welke bestanden je opende",
+klopt(_titels == ["Diagnosegegevens", "Verbindingen", "App-machtigingen", "Onthoud welke bestanden je opende",
                   "Recente bestanden wissen", "Bewaren na opnieuw opstarten", "Klembordgeschiedenis wissen",
                   "Connectiviteitscontrole", "Firewall", "Updates", "Beveiligd opstarten", "Apparaatversleuteling"],
-      f"privacy and security: Diagnostics, Activity, Clipboard, Network, Security; no Permissions yet ({_titels})")
+      f"privacy and security: Diagnostics, App permissions, Activity, Clipboard, Network, Security ({_titels})")
 
 
 def _chip(rij) -> str:

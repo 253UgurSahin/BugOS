@@ -212,6 +212,14 @@ class PrivacyPagina(Blad):
         self.verbindingen_rij.geklikt.connect(lambda: self.venster.ga_naar("privacydetails"))
         g.voeg(self.verbindingen_rij)
 
+        # App permissions (bugos_settings_permissions): camera, microphone, location and files, per Flatpak app.
+        g = self.kaart(t("App-machtigingen", "App permissions"))
+        self.machtigingen_rij = Rij("apps", t("App-machtigingen", "App permissions"),
+                                    t("Camera, microfoon, locatie, meldingen en bestanden",
+                                      "Camera, microphone, location, notifications and files"), klikbaar=True)
+        self.machtigingen_rij.geklikt.connect(lambda: self.venster.ga_naar("app-permissions"))
+        g.voeg(self.machtigingen_rij)
+
         g = self.kaart(t("Activiteit", "Activity"))
         self.recent = schuifje(True, lambda aan: self.zet(bi.zet_onthoud_recent, aan, t(
             "BugOS onthoudt weer welke bestanden je opent." if aan else

@@ -207,8 +207,7 @@ class AppsPagina(Blad):
             weg.clicked.connect(lambda _c=False, a=app: self.vraag(a))
             weg.setEnabled(self.bezig is None)
             self.knoppen[app["id"]] = weg
-            meer = meer_knop(lambda a=app: [("meer", t("Geavanceerde opties", "Advanced options"),
-                                                lambda: self.options_dialog(a))])
+            meer = meer_knop(lambda a=app: self.menu_for(a))
             meer.setAccessibleDescription(app["naam"])
             rechts = QWidget()
             rl = QHBoxLayout(rechts)
@@ -220,6 +219,19 @@ class AppsPagina(Blad):
         if self.options_wanted:
             wanted, self.options_wanted = self.options_wanted, ""
             self.open_options_for(wanted)
+
+    def menu_for(self, app: dict) -> list:
+        """The '...' menu of an app: Permissions (a Flatpak app: bugos_settings_permissions), Advanced options."""
+        items = []
+        if app.get("soort", "flatpak") == "flatpak":
+            items.append(("slot", t("Machtigingen", "Permissions"), lambda: self.permissions_dialog(app)))
+        items.append(("meer", t("Geavanceerde opties", "Advanced options"), lambda: self.options_dialog(app)))
+        return items
+
+    def permissions_dialog(self, app: dict) -> None:
+        """An app's permissions: the switches of Privacy and security > App permissions, for this app only."""
+        from bugos_settings_permissions import AppPermissionsDialog
+        AppPermissionsDialog(self, app["id"], app["naam"]).exec()
 
     # ------------------------------------------------------------------------------------- advanced options ---
 

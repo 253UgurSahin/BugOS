@@ -402,6 +402,7 @@ BETA_PAGES = frozenset({
     "captures",          # Apps and gaming > Captures
     "graphics-card",     # Apps and gaming > Graphics card (FSR 4 / DLSS upgrade, performance tuning)
     "firewall",          # Account and privacy > Firewall
+    "app-permissions",   # Account and privacy > App permissions (Flatpak permission store and overrides)
     "troubleshoot",      # Updates and system > Troubleshoot
 })
 BETA_ROWS = frozenset({
