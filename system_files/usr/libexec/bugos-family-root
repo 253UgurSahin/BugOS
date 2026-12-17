@@ -1,0 +1,163 @@
+#!/usr/bin/python3
+"""Settings > Account and privacy > Family, as root: changes only through pkexec (polkit org.bugos.family.*, an
+administrator's password); `tick` from bugos-family.service (the timer, every minute, and once at boot).
+
+  bugos-family-root set-policy USER on|off DAYS   Make a standard account a child, or change its screen time.
+                                                  DAYS: 'mo=120@0700-2100,tu=-@0000-2400,...' (bugos_family).
+                                                  Refused (exit 3) for root, an administrator (wheel) or an account
+                                                  that is not a person's (uid outside login.defs, no login shell).
+  bugos-family-root remove-child USER             No longer a child: its limits and screen time go, the account stays.
+  bugos-family-root set-dns PROVIDER|off          Family-safe DNS: the systemd-resolved drop-in with that family
+                                                  filter (cloudflare, adguard, cleanbrowsing), or none; resolved
+                                                  reloads and its cache is flushed.
+  bugos-family-root tick                          Count screen time, warn, lock, rewrite the sign-in hours.
+
+Every argument is checked before anything runs (exit 2). Every step is one line in the journal
+(journalctl -t bugos-family).
+"""
+
+import grp
+import os
+import pwd
+import sys
+from pathlib import Path
+
+# The shared module, next to this file in the repository (tests) and in the image (/usr/lib/bugos/python).
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib" / "bugos" / "python"))
+os.environ.pop("BUGOS_INSTELLINGEN_VOORBEELD", None)   # always the real state, never sample data
+import bugos_family as fam  # noqa: E402
+
+LOGIN_DEFS = Path("/etc/login.defs")
+
+
+def log(line: str, warning: bool = False) -> None:
+    fam.log(line, warning=warning)
+
+
+def who() -> str:
+    return f"uid {os.environ.get('PKEXEC_UID', '?')}"
+
+
+def uid_range() -> tuple[int, int]:
+    lo, hi = 1000, 60000
+    try:
+        for line in LOGIN_DEFS.read_text(encoding="utf-8", errors="replace").splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[1].isdigit():
+                if parts[0] == "UID_MIN":
+                    lo = int(parts[1])
+                elif parts[0] == "UID_MAX":
+                    hi = int(parts[1])
+    except OSError:
+        pass
+    return lo, hi
+
+
+def standard_person(user: str) -> str:
+    """'' when the account can be a child; else why not."""
+    try:
+        pw = pwd.getpwnam(user)
+    except KeyError:
+        return "no such account"
+    lo, hi = uid_range()
+    if not lo <= pw.pw_uid <= hi or pw.pw_shell.endswith(("nologin", "false")):
+        return "not a person's account"
+    try:
+        admins = set(grp.getgrnam("wheel").gr_mem)
+    except KeyError:
+        admins = set()
+    try:
+        if pw.pw_gid == grp.getgrnam("wheel").gr_gid:
+            admins.add(user)
+    except KeyError:
+        pass
+    if user in admins:
+        return "an administrator"
+    return ""
+
+
+def save(children: dict) -> None:
+    fam._write(fam.STATE_DIR / "policy.json", fam.policy_text(children), 0o644)
+
+
+def set_policy(user: str, enabled: bool, days: list) -> int:
+    why = standard_person(user)
+    if why:
+        log(f"set-policy {user}: refused, {why} ({who()})", warning=True)
+        return 3
+    children = fam.load_policy()
+    new = user not in children
+    children[user] = fam.Child(user, enabled, days)
+    save(children)
+    log(f"set-policy {user}: {'added as a child' if new else 'screen time changed'}, limits "
+        f"{'on' if enabled else 'off'} ({who()})")
+    return fam.tick()
+
+
+def remove_child(user: str) -> int:
+    children = fam.load_policy()
+    if user not in children:
+        log(f"remove-child {user}: not a child account")
+        return 0
+    del children[user]
+    save(children)
+    try:
+        fam.usage_path(user).unlink()
+    except OSError:
+        pass
+    log(f"remove-child {user}: no longer a child account ({who()})")
+    return fam.tick()
+
+
+def set_dns(key: str) -> int:
+    path = fam.RESOLVED_DROPIN
+    try:
+        if key == "off":
+            if path.exists():
+                path.unlink()
+        else:
+            fam._write(path, fam.resolved_text(key), 0o644)
+    except OSError as e:
+        log(f"set-dns {key}: could not write {path}: {e}", warning=True)
+        return 1
+    code = fam.run("systemctl", "try-reload-or-restart", "systemd-resolved.service", timeout=60)[0]
+    fam.run("resolvectl", "flush-caches", timeout=20)
+    name = fam.PROVIDERS[key].name if key in fam.PROVIDERS else "off"
+    log(f"set-dns: Family-safe DNS {name} ({who()}); resolved reload exit {code}", warning=code != 0)
+    return 0 if code in (0, 127) else 1
+
+
+def usage() -> int:
+    print("usage: bugos-family-root set-policy USER on|off DAYS | remove-child USER | "
+          "set-dns cloudflare|adguard|cleanbrowsing|off | tick", file=sys.stderr)
+    return 2
+
+
+def main(argv: list[str]) -> int:
+    if os.geteuid() != 0:
+        print("bugos-family-root: run through pkexec", file=sys.stderr)
+        return 2
+    if argv == ["tick"]:
+        return fam.tick()
+    if len(argv) == 4 and argv[0] == "set-policy":
+        _a, user, on, spec = argv
+        days = fam.parse_days(spec)
+        if not fam.valid_user(user) or on not in ("on", "off") or days is None:
+            log(f"set-policy: refused a bad argument ({' '.join(argv[1:])[:160]!r})", warning=True)
+            return 2
+        return set_policy(user, on == "on", days)
+    if len(argv) == 2 and argv[0] == "remove-child":
+        if not fam.valid_user(argv[1]):
+            log(f"remove-child: refused a bad argument ({argv[1][:40]!r})", warning=True)
+            return 2
+        return remove_child(argv[1])
+    if len(argv) == 2 and argv[0] == "set-dns":
+        if argv[1] != "off" and argv[1] not in fam.PROVIDERS:
+            log(f"set-dns: refused a bad argument ({argv[1][:40]!r})", warning=True)
+            return 2
+        return set_dns(argv[1])
+    return usage()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

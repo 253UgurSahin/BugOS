@@ -45,6 +45,7 @@ import bugos_settings_search as search  # noqa: E402
 from bugos_settings_advanced import AdvancedPage  # noqa: E402
 from bugos_settings_captures import CapturesPage  # noqa: E402
 from bugos_settings_firewall import FirewallPage  # noqa: E402
+from bugos_settings_family import FamilyPage  # noqa: E402
 from bugos_settings_console import ConsoleModePage, switch_entry  # noqa: E402
 from bugos_settings_gpu import GraphicsCardPage  # noqa: E402
 from bugos_settings_windows_vm import WindowsAppsPage  # noqa: E402
@@ -418,7 +419,7 @@ class StartPagina(Blad):
 
 PAGINAS: list[type[Blad]] = [StartPagina, WifiPagina, BluetoothPagina, PrintersPagina, GeluidPagina, SchermPagina,
                              EnergiePagina, UiterlijkPagina, TaakbalkPagina, MeldingenPagina, MuisPagina,
-                             ToetsenbordPagina, ShortcutsPage, ZienPagina, TijdPagina, InloggenPagina, PrivacyPagina,
+                             ToetsenbordPagina, ShortcutsPage, ZienPagina, TijdPagina, InloggenPagina, FamilyPage, PrivacyPagina,
                              PrivacyDetailsPage, AppPermissionsPage, FirewallPage, AppsPagina, ProgrammasPagina,
                              WindowsAppsPage, SpelenPagina, ConsoleModePage, CapturesPage, GraphicsCardPage, UpdatesPagina,
                              UpdateDetailsPage,
@@ -463,11 +464,12 @@ GROEPEN: list[Indeling] = [
     Indeling("energie", EnergiePagina.icoon, "Energie", "Power",
              "Energiestand, batterij en slaapstand.", "Power mode, battery and sleep.", [EnergiePagina]),
     Indeling("account", InloggenPagina.icoon, "Account en privacy", "Account and privacy",
-             "Je naam en wachtwoord, klok en taal, privacy en beveiliging.",
-             "Your name and password, clock and language, privacy and security.",
-             [InloggenPagina, TijdPagina, PrivacyPagina, PrivacyDetailsPage, AppPermissionsPage, FirewallPage]),
-    Indeling("zien", ZienPagina.icoon, "Makkelijker zien", "Easier to see",
-             "Grotere letters, vergrootglas, voorlezen.", "Bigger text, magnifier, read aloud.", [ZienPagina]),
+             "Je naam en wachtwoord, gezin, klok en taal, privacy en beveiliging.",
+             "Your name and password, family, clock and language, privacy and security.",
+             [InloggenPagina, FamilyPage, TijdPagina, PrivacyPagina, PrivacyDetailsPage, AppPermissionsPage, FirewallPage]),
+    Indeling("zien", ZienPagina.icoon, "Toegankelijkheid", "Accessibility",
+             "Tekstgrootte, kleurfilters, ondertiteling, voorlezen.", "Text size, colour filters, captions, read aloud.",
+             [ZienPagina]),
     # Zoals Windows 11 (Apps > Geïnstalleerde apps): eerst je apps, met Verwijderen; dan de standaardprogramma's.
     Indeling("apps", SpelenPagina.icoon, "Apps en gamen", "Apps and gaming",
              "Je apps, standaard-apps, Windows-apps, gamen, opnamen en videokaart.",

@@ -503,15 +503,17 @@ class PersoonDialoog(QDialog):
     Compact (twee wachtwoordvelden naast elkaar, uitleg op één regel): op 1280x800 bij 150 % is er maar
     485 - 40 (titelbalk) px hoog vrij, en dan moet 'Standaard / Beheerder' er nog heel op staan."""
 
-    def __init__(self, ouder: QWidget, volledig: str = "", inlog: str = ""):
+    def __init__(self, ouder: QWidget, volledig: str = "", inlog: str = "", child: bool = False):
+        """child: Settings > Family's 'Add a child': always a standard account, no choice of kind."""
         super().__init__(ouder)
         self.setModal(True)   # shown with exec(); said here too, for KWin's bar (own-title-bar, test_kwin_bugos)
-        self.setWindowTitle(t("Iemand toevoegen", "Add someone"))
+        kop = t("Een kind toevoegen", "Add a child") if child else t("Iemand toevoegen", "Add someone")
+        self.setWindowTitle(kop)
         self.setMinimumWidth(520)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 20, 24, 18)
         lay.setSpacing(8)
-        lay.addWidget(label(t("Iemand toevoegen", "Add someone"), "kop2"))
+        lay.addWidget(label(kop, "kop2"))
         lay.addWidget(label(t("Met eigen bestanden, eigen instellingen en een eigen wachtwoord.",
                               "With their own files, their own settings and their own password."), "klein"))
         self.vol = QLineEdit(volledig)
@@ -552,8 +554,15 @@ class PersoonDialoog(QDialog):
         self.soort.gekozen.connect(lambda w: setattr(self, "_soort", w))
         soort.addWidget(self.soort)
         lay.addLayout(soort)
-        lay.addWidget(label(t("Een beheerder kan ook apps installeren en alles veranderen.",
-                              "An administrator can also install apps and change everything."), "klein"))
+        uitleg_soort = label(t("Een beheerder kan ook apps installeren en alles veranderen.",
+                               "An administrator can also install apps and change everything."), "klein")
+        lay.addWidget(uitleg_soort)
+        if child:   # a child's account is a standard account
+            for i in range(soort.count()):
+                w = soort.itemAt(i).widget()
+                if w is not None:
+                    w.hide()
+            uitleg_soort.hide()
         self.fout = label("", "klein")
         self.fout.setStyleSheet(f"color: {K['fout']};")
         lay.addWidget(self.fout)

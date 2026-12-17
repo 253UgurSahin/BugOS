@@ -403,6 +403,7 @@ BETA_PAGES = frozenset({
     "graphics-card",     # Apps and gaming > Graphics card (FSR 4 / DLSS upgrade, performance tuning)
     "firewall",          # Account and privacy > Firewall
     "app-permissions",   # Account and privacy > App permissions (Flatpak permission store and overrides)
+    "family",            # Account and privacy > Family (screen time, Family-safe DNS)
     "troubleshoot",      # Updates and system > Troubleshoot
     "windows-apps",      # Apps and gaming > Windows apps (Windows in a virtual machine)
 })
@@ -420,6 +421,16 @@ BETA_ROWS = frozenset({
     "spelen/while-you-play",         # game mode 2.0
     "spelen/hdr-in-games",
     "spelen/section-ready-for-anti-cheat",
+    "zien/animation-effects",        # Accessibility (Windows 11 level)
+    "zien/pointer-colour",
+    "zien/colour-filter",
+    "zien/invert-colours",
+    "zien/mono-audio",
+    "zien/flash-the-screen-for-alerts",
+    "zien/live-captions",
+    "zien/bounce-keys",
+    "zien/mouse-keys",
+    "zien/on-screen-keyboard",
 })
 
 

@@ -223,6 +223,20 @@ klopt '[ ! -e /usr/share/applications/io.github.ilya_zlobintsev.LACT.desktop ] &
 klopt '[ -x /usr/libexec/bugos-gpu-root ]' "graphics card: /usr/libexec/bugos-gpu-root is executable"
 uit="$(systemd-analyze verify /usr/lib/systemd/system/bugos-gpu-guard.service 2>&1 | grep -v -E 'Failed to (connect|open)|Cannot|not running|IPv6' || true)"
 klopt '[ -z "$uit" ]' "graphics card: systemd-analyze verify finds no errors in bugos-gpu-guard.service ${uit:+($uit)}"
+# Family (Settings > Account and privacy > Family): the screen time unit and timer enabled, pam_time with BugOS's own
+# file in the sign-in screen's account stack, and the file itself without rules (no child accounts yet).
+klopt '[ "$(systemctl is-enabled bugos-family.service 2>/dev/null)" = enabled ] && [ "$(systemctl is-enabled bugos-family.timer 2>/dev/null)" = enabled ]' \
+    "family: bugos-family.service and bugos-family.timer are enabled"
+klopt 'grep -q "^account *\\[success=ok perm_denied=bad default=ignore\\] *pam_time.so conffile=/etc/security/bugos-family-time.conf" /etc/pam.d/sddm && [ -f /etc/security/bugos-family-time.conf ] && ! grep -qv "^#" /etc/security/bugos-family-time.conf' \
+    "family: the sign-in screen checks the allowed hours (pam_time), no rules until there is a child account"
+uit="$(systemd-analyze verify /usr/lib/systemd/system/bugos-family.service /usr/lib/systemd/system/bugos-family.timer 2>&1 | grep -v -E 'Failed to (connect|open)|Cannot|not running|IPv6' || true)"
+klopt '[ -z "$uit" ]' "family: systemd-analyze verify finds no errors in bugos-family.service and .timer ${uit:+($uit)}"
+klopt '[ -x /usr/libexec/bugos-family-root ] && { /usr/libexec/bugos-family-root >/dev/null 2>&1; [ $? -eq 2 ]; }' \
+    "family: /usr/libexec/bugos-family-root is executable and refuses a call without an action"
+for actie in set-policy remove-child set-dns; do
+    klopt 'grep -q "<action id=\"org.bugos.family.$actie\">" /usr/share/polkit-1/actions/org.bugos.family.policy' \
+        "family: polkit action org.bugos.family.$actie"
+done
 # The performance overlay's global shortcut (Win+Alt+F): a hidden app, so kglobalaccel reads it from applications/.
 klopt 'grep -qx "X-KDE-Shortcuts=Meta+Alt+F" /usr/share/applications/bugos-performance-overlay.desktop' \
     "performance overlay: bugos-performance-overlay.desktop registers Win+Alt+F"
@@ -698,6 +712,9 @@ done
 for a in "activate application launcher" "show dashboard"; do
     klopt 'strings -a -el /usr/bin/plasmashell | grep -qxF "$a"' "sneltoetsen: Plasma kent de actie '$a'"
 done
+# A launch shortcut of a .desktop file (component = the file name, action _launch): the screen reader's file is there.
+klopt 'grep -qs "^X-KDE-Shortcuts=.*Meta+Alt+S" /usr/share/kglobalaccel/org.kde.screenreader.desktop' \
+    "sneltoetsen: the screen reader's shortcut is org.kde.screenreader.desktop/_launch (Win+Ctrl+Enter is added)"
 klopt 'find /usr/lib64/qt6/plugins/kwin -name "*windowview*" -print0 | xargs -0r strings -a -el | grep -qx "ExposeClass"' \
     "sneltoetsen: KWin's vensteroverzicht heet nog Expose, ExposeAll en ExposeClass"
 # De test uit de repo, nu met de bash, sed en Qt van het beeld zelf (de kopie van de repo uit stap 7).

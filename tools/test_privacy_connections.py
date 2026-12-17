@@ -57,7 +57,8 @@ USER_OPENED = {
     "claude.ai": "a comment in bugos-webapp (a web app's window class)",
     "drive.google.com": "Cloud backup: 'Open in browser'",
 }
-NOT_A_CONNECTION = {"www.w3.org", "www.freedesktop.org", "linux.duke.edu"}   # XML namespaces and spec links
+NOT_A_CONNECTION = {"www.w3.org", "www.freedesktop.org", "linux.duke.edu",   # XML namespaces and spec links
+                    "schemas.microsoft.com"}                                # the Windows answer file's namespace
 
 URL = re.compile(r"\b(?:https?|docker)://([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")
 REGISTRY = re.compile(r"\b(ghcr\.io|quay\.io|docker\.io|registry\.fedoraproject\.org)/")
@@ -152,6 +153,12 @@ check({"fsr4", "dlss", "mods", "firefox"} <= set(by_id) and all(by_id[i]["group"
 check(by_id["fsr4"]["page"] == by_id["dlss"]["page"] == "graphics-card" and by_id["connectivity"]["page"] == "privacy",
       "FSR 4 / DLSS lead to Graphics card, connectivity checks to Privacy and security")
 check("api.github.com" in by_id["direct-apps"]["hosts"], "direct apps (api.github.com, daily) are listed")
+# Family-safe DNS: resolvers BugOS sends every lookup to over DNS-over-TLS (no http:// address in the code, so the scan
+# above cannot see them): each provider's TLS name is listed, and the row leads to Family.
+import bugos_family  # noqa: E402
+tls_names = {p.tls_name for p in bugos_family.PROVIDERS.values()}
+check(tls_names <= set(by_id.get("family-dns", {}).get("hosts", [])) and by_id["family-dns"]["page"] == "family",
+      f"Family-safe DNS: every family filter resolver is listed ({sorted(tls_names - set(by_id.get('family-dns', {}).get('hosts', [])))  or 'all'})")
 firmware = (PY / "bugos_firmware.py").read_text(encoding="utf-8")
 check("refresh" in firmware and by_id.get("firmware", {}).get("hosts") == ["cdn.fwupd.org"],
       "firmware: fwupdmgr refresh (the Store's Drivers page) is listed as the LVFS connection")

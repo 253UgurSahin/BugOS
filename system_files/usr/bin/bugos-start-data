@@ -103,7 +103,7 @@ INSTELLINGEN = [
     ("uiterlijk", "Uiterlijk", "Appearance", "preferences-desktop-color", "uiterlijk licht donker thema achtergrond wallpaper taakbalk startmenu snelmenu onlangs gebruikt raster dark light appearance light dark theme dark mode color colour background desktop wallpaper picture taskbar start menu quick menu recently used grid"),
     ("meldingen", "Meldingen", "Notifications", "preferences-desktop-notification", "meldingen berichtjes niet storen notifications notifications notification popups do not disturb dnd quiet silent sounds games movies"),
     ("muis", "Muis en touchpad", "Mouse and touchpad", "input-mouse", "dubbelklikken dubbelklik muis touchpad aanwijzer cursor scrollen linkshandig mouse mouse touchpad trackpad pointer cursor speed left-handed left handed scrolling scroll direction natural scrolling tap click double click"),
-    ("zien", "Makkelijker zien", "Easier to see", "preferences-desktop-accessibility", "lettergrootte tekstgrootte vergroten zien grote letters vergrootglas muisaanwijzer toegankelijkheid zoom easier to see accessibility eyes vision big large text letters font size mouse pointer cursor magnifier zoom sticky keys slow keys screen reader read aloud orca"),
+    ("zien", "Toegankelijkheid", "Accessibility", "preferences-desktop-accessibility", "lettergrootte tekstgrootte vergroten zien grote letters vergrootglas muisaanwijzer toegankelijkheid zoom kleurfilter kleurenblind ondertiteling schermtoetsenbord easier to see accessibility eyes vision big large text letters font size mouse pointer cursor magnifier zoom sticky keys slow keys bounce keys mouse keys screen reader read aloud orca colour filters color blind grayscale invert mono audio live captions on-screen keyboard"),
     ("tijd", "Tijd en taal", "Time and language", "preferences-system-time", "tijd klok datum tijdzone taal language clock time clock date time zone timezone daylight saving language english dutch region"),
     ("inloggen", "Inloggen en wachtwoord", "Login and password", "system-lock-screen", "inloggen wachtwoord account gebruiker op slot vergrendelen login password login log in sign in password account user name administrator admin lock screen lock automatic login"),
     # Geïnstalleerde apps: een app verwijderen kan ook vanuit Instellingen (net als 'Mijn apps' in de Winkel).
@@ -1400,7 +1400,7 @@ def _magnifier_file() -> Path:
 
 
 def _quick_accessibility() -> dict | None:
-    """The switches of Settings > Easier to see that the Accessibility button offers (the same code: bugos_config)."""
+    """The switches of Settings > Accessibility that the Accessibility button offers (the same code: bugos_config)."""
     if not shutil.which("kreadconfig6"):
         return None   # not a KDE session: nothing to switch
     try:
@@ -1789,7 +1789,7 @@ def set_vpn(uuid: str) -> None:
 
 
 def set_accessibility(value: str) -> None:
-    """'<switch>:aan|uit' for the switches of the Accessibility button (the same code as Settings > Easier to see)."""
+    """'<switch>:aan|uit' for the switches of the Accessibility button (the same code as Settings > Accessibility)."""
     name, _, state = value.partition(":")
     if name not in qt.ACCESSIBILITY:
         return

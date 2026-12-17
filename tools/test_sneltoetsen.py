@@ -109,6 +109,8 @@ KDE_683 = {
     ("kwin", "view_zoom_out"): {"Meta+-"},
     ("plasmashell", "show dashboard"): {"Ctrl+F12"},
     ("plasmashell", "activate application launcher"): {"Meta", "Alt+F1"},
+    # The screen reader (KGA_683 below): Windows key + Ctrl + Enter is added, like Narrator on Windows.
+    ("org.kde.screenreader.desktop", "_launch"): {"Meta+Alt+S"},
     ("ksmserver", "Lock Session"): {"Screensaver", "Meta+L"},
     ("ksmserver", "Log Out"): {"Ctrl+Alt+Del"},
 }
@@ -297,8 +299,8 @@ if _regels_blok:
         if len(delen) == 5:
             REGELS.append({"id": delen[0], "onderdeel": delen[1], "actie": delen[2],
                            "kde": [x for x in delen[3].split(",") if x], "bugos": [x for x in delen[4].split(",") if x]})
-klopt(len(REGELS) == 13 and len({r["id"] for r in REGELS}) == len(REGELS),
-      f"B2: 13 regels in stap 8, elk met een eigen id ({[r['id'] for r in REGELS]})")
+klopt(len(REGELS) == 14 and len({r["id"] for r in REGELS}) == len(REGELS),
+      f"B2: 14 regels in stap 8, elk met een eigen id ({[r['id'] for r in REGELS]})")
 klopt(all("'" not in r["onderdeel"] + r["actie"] and '"' not in r["onderdeel"] + r["actie"] for r in REGELS),
       "B2: geen aanhalingstekens in de namen (ze gaan tussen enkele aanhalingstekens naar D-Bus)")
 _onbekend = sorted({t for r in REGELS for t in r["kde"] + r["bugos"] if t not in SNELTOETS_CODE})
@@ -850,8 +852,10 @@ klopt(_beeld is not None and all(n in _beeld.group(0) for n in (
       "E1: tools/test_image.sh kijkt in het beeld dezelfde bestanden en acties na, en draait deze test daar ook")
 _beeld_acties = re.findall(r'"([A-Z][A-Za-z ]+|[a-z][a-z ]+)"', _beeld.group(0)) if _beeld else []
 klopt(all(r["actie"] in _beeld_acties or r["actie"].startswith(("Switch to Desktop", "Expose"))
+          or (r["actie"] == "_launch" and f"/usr/share/kglobalaccel/{r['onderdeel']}" in _beeld.group(0))
           for r in REGELS),
-      "E1: elke actie die stap 8 gebruikt, kijkt test_image.sh na in KWin of Plasma (behalve de genummerde en Expose*)")
+      "E1: elke actie die stap 8 gebruikt, kijkt test_image.sh na in KWin of Plasma (behalve de genummerde en Expose*; "
+      "a .desktop launch shortcut by its file in /usr/share/kglobalaccel)")
 WORKFLOW = lees(ROOT / ".github/workflows/build.yml")
 _paneel = WORKFLOW.find("run: bash tools/test_panel.sh")
 _hier = WORKFLOW.find("python3 tools/test_sneltoetsen.py")

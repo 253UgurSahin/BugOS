@@ -605,3 +605,19 @@ for pam_naam in sddm sddm-autologin; do
         printf 'session    optional     pam_exec.so quiet /usr/bin/bugos-inlogscherm gelukt\n' >>"$pam_bestand"
     fi
 done
+
+# 4h. Family (Settings > Account and privacy > Family): children may sign in only in their allowed hours and not after
+#     today's screen time is used up. pam_time reads BugOS's own file (conffile=), which bugos-family-root rewrites
+#     every minute from the policy; with no child accounts it has no rules and everyone signs in as before. In the
+#     account stack of the sign-in screens (SDDM, Plasma Login, with and without automatic sign-in) and the text console.
+#     A copy in /etc/pam.d when the file is only in /usr/lib/pam.d (as in 4g). Only an explicit time refusal denies: a
+#     missing or unreadable file (or any other pam_time error) is ignored, so it can never lock everyone out.
+for pam_naam in sddm sddm-autologin plasmalogin plasmalogin-autologin login; do
+    pam_bestand="/etc/pam.d/$pam_naam"
+    if [ ! -f "$pam_bestand" ] && [ -f "/usr/lib/pam.d/$pam_naam" ]; then
+        cp "/usr/lib/pam.d/$pam_naam" "$pam_bestand"
+    fi
+    if [ -f "$pam_bestand" ] && ! grep -q 'bugos-family-time.conf' "$pam_bestand"; then
+        printf 'account    [success=ok perm_denied=bad default=ignore]    pam_time.so conffile=/etc/security/bugos-family-time.conf\n' >>"$pam_bestand"
+    fi
+done

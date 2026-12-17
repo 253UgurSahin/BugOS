@@ -241,6 +241,23 @@ def console_autostart(on: bool) -> str:
     return "inloggen"
 
 
+def family_dns(on: bool) -> str:
+    """Family-safe DNS on, and a connection that routes every name to its own DNS (on) or none."""
+    import bugos_family
+    bugos_family.set_dns("cloudflare")
+    bi._VB["family"]["bypass"] = "Work VPN" if on else ""
+    p = page("family")
+    p.ververs()
+    settle()
+    return "family"
+
+
+def light_mode(on: bool) -> str:
+    """Light mode (Gaming and coding) turns animations off: the Animation effects switch on Accessibility waits."""
+    set_switch(page("spelen").schakels[("bugos-light-mode", ())], on)
+    return "zien"
+
+
 SCENARIOS = {
     "gpu-fan-curve-zero-rpm": gpu_curve,
     "gpu-clock-power-limit": gpu_clock,
@@ -259,6 +276,8 @@ SCENARIOS = {
     "taskbar-all-apps-view": all_apps,
     "keyboard-repeat": key_repeat,
     "signin-autologin-console": console_autostart,
+    "family-dns-connection": family_dns,
+    "accessibility-animations-light-mode": light_mode,
 }
 check(set(SCENARIOS) == set(keys), f"every registry entry has a scenario here (missing: {sorted(set(keys) - set(SCENARIOS))}, "
                                    f"unknown: {sorted(set(SCENARIOS) - set(keys))})")

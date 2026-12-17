@@ -203,7 +203,10 @@ def vergrootglas(stap: int) -> bool:
     return _c.kwin_sneltoets("view_zoom_in" if stap > 0 else "view_zoom_out" if stap < 0 else "view_actual_size")
 
 
+# kaccessrc keys. KWin (Wayland) applies the keyboard ones itself (sticky, slow and bounce keys, mouse keys: the
+# numeric keypad moves the pointer) and follows kaccessrc when kwriteconfig6 --notify writes it.
 TOETSHULP = {"plaktoetsen": ("Keyboard", "StickyKeys"), "langzame_toetsen": ("Keyboard", "SlowKeys"),
+             "stuitertoetsen": ("Keyboard", "BounceKeys"), "muistoetsen": ("Mouse", "MouseKeys"),
              "schermlezer": ("ScreenReader", "Enabled")}
 
 
@@ -245,6 +248,284 @@ def zet_toetshulp(naam: str, aan: bool) -> None:
 
 def kan_schermlezer() -> bool:
     return _c.VOORBEELD or shutil.which("orca") is not None
+
+
+# ============================================================ accessibility (Windows 11 level) ===
+# Settings > Accessibility (the page key stays 'zien'). Every row has a real KDE/KWin backend; what this image or this
+# KWin cannot do is not shown (the page logs why with log_hidden). Test hooks: BUGOS_KWIN_EFFECTS (a folder of KWin
+# effect plugins), BUGOS_ICONS (the icon themes folder), BUGOS_APPLICATIONS (.desktop files).
+
+def _bugos_config_dir() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos"
+
+
+# ---- visual effects: animations (kdeglobals [KDE] AnimationDurationFactor; 0 = none; KWin, Plasma and BugOS's own
+#      apps all follow it, bugos_ui.animatie_factor). BugOS's default is 0.85 in /etc/xdg (build_files/style.sh).
+
+def animaties() -> bool:
+    if _c.VOORBEELD:
+        return _c._VB["animaties"]
+    try:
+        return float(_c.kde_lees("kdeglobals", "KDE", "AnimationDurationFactor", "1") or 1) > 0
+    except ValueError:
+        return True
+
+
+def zet_animaties(aan: bool) -> None:
+    """Off: animation speed 0, your own speed kept to put back. On: that speed again, or the system default."""
+    if _c.VOORBEELD:
+        _c._VB["animaties"] = aan
+        return
+    voor = _bugos_config_dir() / "animaties-voor"
+    if not aan:
+        eigen = own_kde_value("kdeglobals", "KDE", "AnimationDurationFactor")
+        try:
+            if eigen and eigen not in ("0", "0.0"):
+                voor.parent.mkdir(parents=True, exist_ok=True)
+                voor.write_text(eigen, encoding="utf-8")
+            elif not eigen:
+                voor.unlink(missing_ok=True)   # no own speed: 'on' goes back to the system default
+        except OSError:
+            pass
+        _c.kde_schrijf("kdeglobals", "KDE", "AnimationDurationFactor", "0")
+    else:
+        try:
+            oud = voor.read_text(encoding="utf-8").strip()
+        except OSError:
+            oud = ""
+        try:
+            ok = bool(oud) and float(oud) > 0
+        except ValueError:
+            ok = False
+        if ok:
+            _c.kde_schrijf("kdeglobals", "KDE", "AnimationDurationFactor", oud)
+        else:
+            reset_kde_value("kdeglobals", "KDE", "AnimationDurationFactor")
+        voor.unlink(missing_ok=True)
+    _c.kwin_herlees()
+
+
+# ---- mouse pointer colour: BugOS's own pointer is dark ink with a white outline (/etc/xdg/kcminputrc); White is
+#      KDE's Breeze Light pointer, when the image has it.
+
+WIT_AANWIJZER = "Breeze_Light"
+
+
+def _icons_dir() -> Path:
+    return Path(os.environ.get("BUGOS_ICONS", "/usr/share/icons"))
+
+
+def kan_aanwijzer_kleur() -> bool:
+    return _c.VOORBEELD or (_icons_dir() / WIT_AANWIJZER / "cursors").is_dir()
+
+
+def aanwijzer_kleur() -> str:
+    """'zwart' (BugOS's pointer) or 'wit'."""
+    if _c.VOORBEELD:
+        return _c._VB["aanwijzer_kleur"]
+    return "wit" if _c.kde_lees("kcminputrc", "Mouse", "cursorTheme", "") == WIT_AANWIJZER else "zwart"
+
+
+def zet_aanwijzer_kleur(kleur: str) -> None:
+    if _c.VOORBEELD:
+        _c._VB["aanwijzer_kleur"] = kleur
+        return
+    if kleur == "wit":
+        _c.kde_schrijf("kcminputrc", "Mouse", "cursorTheme", WIT_AANWIJZER)
+    else:
+        reset_kde_value("kcminputrc", "Mouse", "cursorTheme")   # back to BugOS's pointer from /etc/xdg
+    _c.draai("gdbus", "emit", "--session", "--object-path", "/KGlobalSettings", "--signal",
+             "org.kde.KGlobalSettings.notifyChange", "5", "0", timeout=5)
+    _c.kwin_herlees()
+
+
+# ---- KWin effects (colour filters, invert, the visual bell): a built-in effect is a plugin in kwin/effects/plugins.
+
+EFFECT_DIRS = ("/usr/lib64/qt6/plugins/kwin/effects/plugins", "/usr/lib/qt6/plugins/kwin/effects/plugins",
+               "/usr/lib/x86_64-linux-gnu/qt6/plugins/kwin/effects/plugins")
+
+
+def kwin_effect(naam: str) -> bool:
+    """Does this KWin have the effect (a plugin, or a scripted effect in /usr/share/kwin/effects)?"""
+    if _c.VOORBEELD:
+        return True
+    extra = os.environ.get("BUGOS_KWIN_EFFECTS")
+    dirs = [extra] if extra else list(EFFECT_DIRS)
+    if any((Path(d) / f"{naam}.so").is_file() for d in dirs):
+        return True
+    return not extra and (Path("/usr/share/kwin/effects") / naam).is_dir()
+
+
+def kwin_versie() -> tuple[int, int]:
+    """(6, 4) from 'kwin 6.4.5' (kwin_wayland --version); (0, 0) when unknown."""
+    if _c.VOORBEELD:
+        return 6, 6
+    m = re.search(r"(\d+)\.(\d+)", _c.draai("kwin_wayland", "--version", timeout=5)[1])
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
+def _effect_dbus(methode: str, naam: str) -> None:
+    _c.draai("gdbus", "call", "--session", "--dest", "org.kde.KWin", "--object-path", "/Effects", "--method",
+             f"org.kde.kwin.Effects.{methode}", naam, timeout=5)
+
+
+# KWin's colour blindness correction effect (Mode in [Effect-colorblindnesscorrection]): 0 protanopia, 1 deuteranopia,
+# 2 tritanopia; KWin 6.3 added 3, monochrome (grayscale).
+KLEURFILTER_MODE = {"protanopie": 0, "deuteranopie": 1, "tritanopie": 2, "grijs": 3}
+KLEURFILTER = "colorblindnesscorrection"
+
+
+def kleurfilters() -> list[str]:
+    """The filters this KWin offers ([] without the effect)."""
+    if not kwin_effect(KLEURFILTER):
+        return []
+    filters = ["protanopie", "deuteranopie", "tritanopie"]
+    if kwin_versie() >= (6, 3):
+        filters.insert(0, "grijs")
+    return filters
+
+
+def kleurfilter() -> str:
+    """'uit' or a key of KLEURFILTER_MODE."""
+    if _c.VOORBEELD:
+        return _c._VB["kleurfilter"]
+    if _c.kde_lees("kwinrc", "Plugins", f"{KLEURFILTER}Enabled", "false") != "true":
+        return "uit"
+    try:
+        mode = int(_c.kde_lees("kwinrc", f"Effect-{KLEURFILTER}", "Mode", "0") or 0)
+    except ValueError:
+        mode = 0
+    return next((k for k, v in KLEURFILTER_MODE.items() if v == mode), "protanopie")
+
+
+def zet_kleurfilter(filter_: str) -> None:
+    if _c.VOORBEELD:
+        _c._VB["kleurfilter"] = filter_
+        return
+    aan = filter_ in KLEURFILTER_MODE
+    if aan:
+        _c.kde_schrijf("kwinrc", f"Effect-{KLEURFILTER}", "Mode", str(KLEURFILTER_MODE[filter_]))
+    _c.kde_schrijf("kwinrc", "Plugins", f"{KLEURFILTER}Enabled", "true" if aan else "false")
+    _c.kwin_herlees()
+    if aan:
+        _effect_dbus("loadEffect", KLEURFILTER)
+        _effect_dbus("reconfigureEffect", KLEURFILTER)
+    else:
+        _effect_dbus("unloadEffect", KLEURFILTER)
+
+
+def kleuren_omkeren() -> bool:
+    """Invert the screen's colours, or back (KWin's Invert effect, like Windows key + Ctrl + I)."""
+    if not _c.VOORBEELD and _c.kde_lees("kwinrc", "Plugins", "invertEnabled", "true") != "true":
+        _c.kde_schrijf("kwinrc", "Plugins", "invertEnabled", "true")
+        _c.kwin_herlees()
+    return _c.kwin_sneltoets("Invert")
+
+
+# ---- audio: flash the screen for alerts (the visual bell: kaccessrc [Bell] VisibleBell, drawn by KWin's systembell
+#      effect on Wayland) and mono audio (WirePlumber's node.features.audio.mono, where this WirePlumber has it).
+
+FLITS_EFFECT = "systembell"
+
+
+def kan_flits() -> bool:
+    return kwin_effect(FLITS_EFFECT)
+
+
+def flits() -> bool:
+    if _c.VOORBEELD:
+        return _c._VB["flits"]
+    return _c.kde_lees("kaccessrc", "Bell", "VisibleBell", "false") == "true"
+
+
+def zet_flits(aan: bool) -> None:
+    if _c.VOORBEELD:
+        _c._VB["flits"] = aan
+        return
+    _c.kde_schrijf("kaccessrc", "Bell", "VisibleBell", "true" if aan else "false")
+    if aan:
+        _c.kde_schrijf("kwinrc", "Plugins", f"{FLITS_EFFECT}Enabled", "true")
+    _c.kwin_herlees()
+    if aan:
+        _effect_dbus("loadEffect", FLITS_EFFECT)
+    _effect_dbus("reconfigureEffect", FLITS_EFFECT)
+
+
+MONO = "node.features.audio.mono"
+
+
+def kan_mono() -> bool:
+    """Does this WirePlumber know the mono setting? ('wpctl settings' lists the settings it has.)"""
+    if _c.VOORBEELD:
+        return True
+    code, uit = _c.draai("wpctl", "settings", timeout=5)
+    return code == 0 and MONO in uit
+
+
+def mono() -> bool:
+    if _c.VOORBEELD:
+        return _c._VB["mono"]
+    code, uit = _c.draai("wpctl", "settings", MONO, timeout=5)
+    return code == 0 and "true" in uit.lower()
+
+
+def zet_mono(aan: bool) -> bool:
+    """Saved (--save), so it lasts after signing out; WirePlumber applies it to every output at once."""
+    if _c.VOORBEELD:
+        _c._VB["mono"] = aan
+        return True
+    return _c.draai("wpctl", "settings", "--save", MONO, "true" if aan else "false", timeout=10)[0] == 0
+
+
+# ---- on-screen keyboard: KWin's virtual keyboard with the input method the image ships (Plasma Keyboard or Maliit).
+
+SCHERMTOETSENBORDEN = ("org.kde.plasma.keyboard.desktop", "com.github.maliit.keyboard.desktop")
+_VK = ("org.kde.KWin", "/VirtualKeyboard", "org.kde.kwin.VirtualKeyboard")
+
+
+def schermtoetsenbord_bestand() -> str:
+    """The .desktop file of the on-screen keyboard on this image ('' when there is none)."""
+    if _c.VOORBEELD:
+        return "/usr/share/applications/org.kde.plasma.keyboard.desktop"
+    apps = Path(os.environ.get("BUGOS_APPLICATIONS", "/usr/share/applications"))
+    return next((str(apps / n) for n in SCHERMTOETSENBORDEN if (apps / n).is_file()), "")
+
+
+def schermtoetsenbord() -> bool:
+    if _c.VOORBEELD:
+        return _c._VB["schermtoetsenbord"]
+    waarde = _busctl("get-property", *_VK, "enabled")
+    if waarde and isinstance(waarde[0], bool):
+        return waarde[0]
+    return bool(_c.kde_lees("kwinrc", "Wayland", "InputMethod", "")) and \
+        _c.kde_lees("kwinrc", "Wayland", "VirtualKeyboardEnabled", "true") == "true"
+
+
+def zet_schermtoetsenbord(aan: bool) -> bool:
+    """On: KWin's input method is the on-screen keyboard and it is enabled (it shows when you type in a text field)."""
+    if _c.VOORBEELD:
+        _c._VB["schermtoetsenbord"] = aan
+        return True
+    bestand = schermtoetsenbord_bestand()
+    if aan and not bestand:
+        return False
+    if aan:
+        _c.kde_schrijf("kwinrc", "Wayland", "InputMethod", bestand)
+    _c.kde_schrijf("kwinrc", "Wayland", "VirtualKeyboardEnabled", "true" if aan else "false")
+    _c.kwin_herlees()
+    return _c.draai("busctl", "--user", "set-property", *_VK, "enabled", "b", "true" if aan else "false",
+                    timeout=5)[0] == 0
+
+
+# ---- live captions: the Live Captions app from the Store (Flathub), opened from here once it is installed.
+
+LIVE_CAPTIONS = "net.sapples.LiveCaptions"
+
+
+def live_captions() -> bool:
+    if _c.VOORBEELD:
+        return bool(_c._VB.get("live_captions", False))
+    return shutil.which("flatpak") is not None and _c.draai("flatpak", "info", LIVE_CAPTIONS, timeout=10)[0] == 0
 
 
 # ======================================================== muis en touchpad ===

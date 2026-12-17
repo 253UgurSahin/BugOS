@@ -249,7 +249,7 @@ klopt([(g.sleutel, _nav.delen(g.sleutel)) for g in mod.GROEPEN if len(g.paginas)
       == [("apparaten", ["bluetooth", "printers", "muis", "toetsenbord", "shortcuts"]),
           ("geluid-groep", ["geluid", "meldingen"]),
           ("beeld", ["scherm", "uiterlijk", "taakbalk"]),
-          ("account", ["inloggen", "tijd", "privacy", "privacydetails", "app-permissions", "firewall"]),
+          ("account", ["inloggen", "family", "tijd", "privacy", "privacydetails", "app-permissions", "firewall"]),
           ("apps", ["mijnapps", "programmas", "windows-apps", "spelen", "console-mode", "captures",
                     "graphics-card"]),
           ("systeem", ["updates", "updatedetails", "opstarten", "over", "troubleshoot", "geavanceerd"])],

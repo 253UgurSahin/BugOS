@@ -1,4 +1,4 @@
-"""BugOS Instellingen: de pagina's Makkelijker zien, en Muis en touchpad."""
+"""BugOS Settings: the Accessibility page (key 'zien', formerly Easier to see), and Mouse and touchpad."""
 
 from __future__ import annotations
 
@@ -6,40 +6,80 @@ import threading
 
 import bugos_config as bi
 import bugos_gear as gear
-from bugos_ui import Groep, Knop, Rij, label, px, schermmaat, sectie, t
-from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, Regelaar, beta_row, menu_bij, op_achtergrond, schuifje,
-                                       tegelijk)
+import bugos_settings_dependencies as deps
+from bugos_ui import Groep, Knop, Rij, bestaat, label, px, schermmaat, sectie, start, t
+from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, Regelaar, beta_row, log_hidden, menu_bij, op_achtergrond,
+                                       schuifje, tegelijk)
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QScrollArea, QSlider, QVBoxLayout, QWidget
 
 
-# ======================================================= makkelijker zien ===
+# ========================================================== accessibility ===
+# Settings > Accessibility (the page key stays 'zien', so links and the Start menu keep working), like Windows 11's
+# Accessibility: Vision (text size, visual effects, mouse pointer, magnifier, colour filters), Hearing (mono audio,
+# flashing the screen for alerts, live captions) and Interaction (keyboard, mouse keys, on-screen keyboard, screen
+# reader). Every row is a real KDE/KWin setting (bugos_config_zien); what this image or this KWin cannot do is not
+# shown, and why goes to the journal (log_hidden). Contrast themes are a later addition to the Vision card (wave 6).
+
+FILTER_NAMES = {"uit": ("Uit", "Off"), "grijs": ("Grijswaarden", "Grayscale"),
+                "deuteranopie": ("Rood-groen (groen zwak, deuteranopie)", "Red-green (green weak, deuteranopia)"),
+                "protanopie": ("Rood-groen (rood zwak, protanopie)", "Red-green (red weak, protanopia)"),
+                "tritanopie": ("Blauw-geel (tritanopie)", "Blue-yellow (tritanopia)")}
+
+
+def filter_name(key: str) -> str:
+    return t(*FILTER_NAMES.get(key, FILTER_NAMES["uit"]))
+
 
 class ZienPagina(Blad):
     sleutel, icoon = "zien", "oog"
-    titel_nl, titel_en = "Makkelijker zien", "Easier to see"
-    uitleg_nl = "Grotere letters, een grotere muisaanwijzer en een vergrootglas."
-    uitleg_en = "Bigger letters, a bigger mouse pointer and a magnifier."
+    titel_nl, titel_en = "Toegankelijkheid", "Accessibility"
+    uitleg_nl = "Tekstgrootte, aanwijzer, vergrootglas, kleurfilters, geluid, ondertiteling en toetsenbord."
+    uitleg_en = "Text size, pointer, magnifier, colour filters, audio, captions and keyboard."
     zoekwoorden = ("lettergrootte tekstgrootte vergroten zien ogen bril slecht groot grote letters tekst lettertype muisaanwijzer cursor vergrootglas "
-                   "inzoomen zoom toegankelijkheid plaktoetsen langzame toetsen schermlezer voorlezen easier to see "
+                   "inzoomen zoom toegankelijkheid plaktoetsen langzame toetsen stuitertoetsen schermlezer voorlezen "
+                   "animaties beweging kleurenblind kleurfilter grijs omkeren mono geluid flitsen ondertiteling "
+                   "schermtoetsenbord muistoetsen easier to see "
                    "accessibility eyes vision big large text letters font size mouse pointer cursor magnifier zoom "
-                   "sticky keys slow keys screen reader read aloud orca")
+                   "sticky keys slow keys bounce keys filter keys screen reader narrator read aloud orca animations "
+                   "reduce motion visual effects colour color filters colorblind grayscale invert mono audio flash "
+                   "live captions subtitles on-screen keyboard mouse keys hearing interaction")
+    setting_keywords = {"animation-effects": "reduce motion minder beweging animaties",
+                        "colour-filter": "color filter kleurenblind colorblind grayscale grijswaarden",
+                        "mono-audio": "mono geluid één kanaal one channel",
+                        "live-captions": "ondertitels subtitles captions",
+                        "screen-reader": "narrator verteller orca"}
     kde = "kcm_access"
 
     def bouw(self) -> None:
-        g = self.kaart()
+        self.deps = deps.Notes(self)   # settings that affect each other (bugos_settings_dependencies)
+        # ---- vision
+        g = self.kaart(t("Zien", "Vision"))
         self.tekst = schuifje(False, lambda aan: self.zet(bi.zet_grote_tekst, aan, t(
             "Klaar. Programma's die al open staan, krijgen de nieuwe letters als je ze opnieuw opent.",
             "Done. Programs that are already open get the new letters when you open them again.")))
         g.voeg(Rij("letter", t("Grote letters", "Big letters"),
                    t("In menu's, knoppen en vensters", "In menus, buttons and windows"), self.tekst))
+        self.animaties = schuifje(True, lambda aan: self.zet(bi.zet_animaties, aan))
+        self.animaties_rij = Rij("ster", t("Animatie-effecten", "Animation effects"),
+                                 t("Vensters en menu's vervagen en schuiven", "Windows and menus fade and slide"),
+                                 self.animaties)
+        g.voeg(beta_row(self.animaties_rij, "zien", "animation-effects"))
+        self.deps.attach("accessibility-animations-light-mode", self.animaties_rij)
         self.aanwijzer = schuifje(False, lambda aan: self.zet(bi.zet_grote_aanwijzer, aan))
         g.voeg(Rij("muis", t("Grote muisaanwijzer", "Big mouse pointer"), t("Twee keer zo groot", "Twice as big"),
                    self.aanwijzer))
+        self.kleur = Keuzes([("zwart", t("Zwart", "Black")), ("wit", t("Wit", "White"))])
+        self.kleur.gekozen.connect(lambda k: self.zet(bi.zet_aanwijzer_kleur, k))
+        self.kleur_rij = beta_row(Rij("palet", t("Kleur van de aanwijzer", "Pointer colour"), "", self.kleur),
+                                  "zien", "pointer-colour")
+        g.voeg(self.kleur_rij)
         self.schud = schuifje(True, lambda aan: self.zet(bi.zet_schud_aanwijzer, aan))
         g.voeg(Rij("zoek", t("Muisaanwijzer kwijt? Schud de muis", "Lost the pointer? Shake the mouse"),
                    t("Dan wordt hij even groot, zodat je hem terugvindt", "It grows for a moment so you can find it"),
                    self.schud))
+        # Text cursor thickness (Windows has it): Plasma 6 has no system-wide setting for it, so no row.
+        log_hidden("Text cursor thickness", "Plasma 6 has no system-wide text cursor width")
         g2 = self.kaart(t("Vergrootglas", "Magnifier"))
         knoppen = QWidget()
         # Doorloop: op een half scherm (640 px) gaat 'Gewoon' naar een tweede regel (B-02).
@@ -53,6 +93,49 @@ class ZienPagina(Blad):
         g2.voeg(Rij("oog", t("Het hele scherm dichterbij halen", "Bring the whole screen closer"),
                     t("Of houd de Windows-toets ingedrukt en druk op + of −",
                       "Or hold the Windows key and press + or −"), knoppen))
+        # ---- colour filters (KWin's colour blindness correction and invert effects)
+        self.filter_kaart = self.kaart(t("Kleurfilters", "Colour filters"))
+        self.filter_kop = self.lay.itemAt(self.lay.indexOf(self.filter_kaart) - 1).widget()
+        self.filter_knop = Knop(filter_name("uit"), "gewoon", "lijn:onder")
+        self.filter_knop.setLayoutDirection(Qt.LayoutDirection.RightToLeft)   # the arrow on the right
+        self.filter_knop.clicked.connect(self.kies_filter)
+        self.filters: list[str] = []
+        self.filter_nu = "uit"
+        self.filter_rij = beta_row(Rij("palet", t("Kleurfilter", "Colour filter"),
+                                       t("Kleuren makkelijker uit elkaar houden, of alles grijs",
+                                         "Tell colours apart more easily, or make everything grey"), self.filter_knop),
+                                   "zien", "colour-filter")
+        self.filter_kaart.voeg(self.filter_rij)
+        omkeren = Knop(t("Omkeren", "Invert"), "gewoon")
+        omkeren.clicked.connect(lambda _c=False: op_achtergrond(self, bi.kleuren_omkeren, lambda ok: None if ok else
+                                                                self.melding.toon(t("Dat lukte niet.",
+                                                                                    "That did not work."), "fout")))
+        self.omkeren_rij = beta_row(Rij("verversen", t("Kleuren omkeren", "Invert colours"),
+                                        t("Of druk op Windows-toets + Ctrl + I", "Or press Windows key + Ctrl + I"),
+                                        omkeren), "zien", "invert-colours")
+        self.filter_kaart.voeg(self.omkeren_rij)
+        # ---- hearing
+        self.horen_kaart = self.kaart(t("Horen", "Hearing"))
+        self.horen_kop = self.lay.itemAt(self.lay.indexOf(self.horen_kaart) - 1).widget()
+        self.mono = schuifje(False, lambda aan: self.zet(bi.zet_mono, aan))
+        self.mono_rij = beta_row(Rij("geluid", t("Mono-audio", "Mono audio"),
+                                     t("Links en rechts samen op elke luidspreker", "Left and right together on every "
+                                       "speaker"), self.mono), "zien", "mono-audio")
+        self.horen_kaart.voeg(self.mono_rij)
+        self.flits = schuifje(False, lambda aan: self.zet(bi.zet_flits, aan))
+        self.flits_rij = beta_row(Rij("bel", t("Scherm laten flitsen bij waarschuwingen", "Flash the screen for alerts"),
+                                      t("In plaats van alleen een geluid", "Instead of only a sound"), self.flits),
+                                  "zien", "flash-the-screen-for-alerts")
+        self.horen_kaart.voeg(self.flits_rij)
+        self.captions_knop = Knop(t("Downloaden in de Winkel", "Get it in the Store"), "gewoon", "lijn:download")
+        self.captions_knop.clicked.connect(self.live_captions)
+        self.captions_rij = beta_row(Rij("ondertitel", t("Live ondertiteling", "Live captions"),
+                                         t("Ondertitels bij alles wat je hoort (Engels)",
+                                           "Captions for everything you hear (English)"), self.captions_knop),
+                                     "zien", "live-captions")
+        self.horen_kaart.voeg(self.captions_rij)
+        self.captions_geinstalleerd = False
+        # ---- interaction: keyboard, mouse keys, on-screen keyboard, screen reader
         g3 = self.kaart(t("Toetsenbord en voorlezen", "Keyboard and reading aloud"))
         self.plak = schuifje(False, lambda aan: self.zet(lambda a: bi.zet_toetshulp("plaktoetsen", a), aan))
         g3.voeg(Rij("toetsenbord", t("Plaktoetsen", "Sticky keys"),
@@ -62,28 +145,101 @@ class ZienPagina(Blad):
         g3.voeg(Rij("klok", t("Langzame toetsen", "Slow keys"),
                     t("Een toets telt pas als je hem even vasthoudt, tegen per ongeluk drukken",
                       "A key only counts when you hold it a moment, against accidental presses"), self.langzaam))
+        self.stuiter = schuifje(False, lambda aan: self.zet(lambda a: bi.zet_toetshulp("stuitertoetsen", a), aan))
+        g3.voeg(beta_row(Rij("herhaal", t("Stuitertoetsen", "Bounce keys"),
+                             t("Een toets die snel twee keer wordt ingedrukt, telt één keer",
+                               "A key pressed twice quickly counts once"), self.stuiter), "zien", "bounce-keys"))
+        self.muistoetsen = schuifje(False, lambda aan: self.zet(lambda a: bi.zet_toetshulp("muistoetsen", a), aan))
+        g3.voeg(beta_row(Rij("muis", t("Muistoetsen", "Mouse keys"),
+                             t("De aanwijzer bewegen met het numerieke toetsenblok",
+                               "Move the pointer with the numeric keypad"), self.muistoetsen), "zien", "mouse-keys"))
+        self.osk = schuifje(False, self.zet_osk)
+        self.osk_rij = beta_row(Rij("toetsenbord", t("Schermtoetsenbord", "On-screen keyboard"),
+                                    t("Verschijnt als je in een tekstveld typt", "Shows when you type in a text field"),
+                                    self.osk), "zien", "on-screen-keyboard")
+        g3.voeg(self.osk_rij)
         self.lezer = schuifje(False, lambda aan: self.zet(lambda a: bi.zet_toetshulp("schermlezer", a), aan))
         self.lezer_rij = Rij("geluid", t("Schermlezer", "Screen reader"),
-                             t("Leest voor wat op het scherm staat", "Reads aloud what is on the screen"), self.lezer)
+                             t("Leest voor wat op het scherm staat · Windows-toets + Ctrl + Enter",
+                               "Reads aloud what is on the screen · Windows key + Ctrl + Enter"), self.lezer)
         g3.voeg(self.lezer_rij)
 
     def ververs(self) -> None:
-        op_achtergrond(self, lambda: tegelijk(bi.grote_tekst, bi.grote_aanwijzer, bi.schud_aanwijzer,
-                                              lambda: bi.toetshulp("plaktoetsen"),
-                                              lambda: bi.toetshulp("langzame_toetsen"),
-                                              lambda: bi.toetshulp("schermlezer"), bi.kan_schermlezer), self.toon)
+        def lees():
+            return tegelijk(bi.grote_tekst, bi.grote_aanwijzer, bi.schud_aanwijzer,
+                            lambda: bi.toetshulp("plaktoetsen"), lambda: bi.toetshulp("langzame_toetsen"),
+                            lambda: bi.toetshulp("schermlezer"), bi.kan_schermlezer,
+                            bi.animaties, bi.kan_aanwijzer_kleur, bi.aanwijzer_kleur, bi.kleurfilters, bi.kleurfilter,
+                            lambda: bi.kwin_effect("invert"), bi.kan_mono, bi.mono, bi.kan_flits, bi.flits,
+                            bi.live_captions, lambda: bi.VOORBEELD or bestaat("bugos-store"),
+                            lambda: bi.toetshulp("stuitertoetsen"), lambda: bi.toetshulp("muistoetsen"),
+                            bi.schermtoetsenbord_bestand, bi.schermtoetsenbord)
+        op_achtergrond(self, lees, self.toon)
 
     def toon(self, uitkomst) -> None:
         if not uitkomst:
             return
-        tekst, aanwijzer, schud, plak, langzaam, lezer, kan_lezer = uitkomst
+        (tekst, aanwijzer, schud, plak, langzaam, lezer, kan_lezer, animaties, kan_kleur, kleur, filters, filter_nu,
+         kan_omkeren, kan_mono, mono, kan_flits, flits, captions, winkel, stuiter, muistoetsen, osk_bestand,
+         osk) = uitkomst
         for schuif, aan in ((self.tekst, tekst), (self.aanwijzer, aanwijzer), (self.schud, schud), (self.plak, plak),
-                            (self.langzaam, langzaam), (self.lezer, lezer)):
+                            (self.langzaam, langzaam), (self.lezer, lezer), (self.animaties, animaties),
+                            (self.mono, mono), (self.flits, flits), (self.stuiter, stuiter),
+                            (self.muistoetsen, muistoetsen), (self.osk, osk)):
             schuif.zet_stil(bool(aan))
-        self.lezer_rij.setVisible(bool(kan_lezer))
+        self.kleur.zet(kleur)
+        self.filters, self.filter_nu = list(filters or []), filter_nu
+        self.filter_knop.setText(filter_name(filter_nu))
+        self.captions_geinstalleerd = bool(captions)
+        self.captions_knop.setText(t("Openen", "Open") if captions else t("Downloaden in de Winkel",
+                                                                          "Get it in the Store"))
+        # What this image or this KWin cannot do is not shown; the journal says why.
+        for rij, kan, wat, waarom in (
+                (self.lezer_rij, kan_lezer, "Screen reader", "Orca is not installed"),
+                (self.kleur_rij, kan_kleur, "Pointer colour", "no Breeze_Light cursor theme"),
+                (self.filter_rij, bool(self.filters), "Colour filter", "KWin has no colorblindnesscorrection effect"),
+                (self.omkeren_rij, kan_omkeren, "Invert colours", "KWin has no invert effect"),
+                (self.mono_rij, kan_mono, "Mono audio", f"WirePlumber has no {bi.MONO} setting"),
+                (self.flits_rij, kan_flits, "Flash the screen for alerts", "KWin has no systembell effect"),
+                (self.captions_rij, captions or winkel, "Live captions", "not installed and no Store"),
+                (self.osk_rij, bool(osk_bestand), "On-screen keyboard", "no Plasma Keyboard or Maliit")):
+            rij.setVisible(bool(kan))
+            if not kan:
+                log_hidden(wat, waarom)
+        for kaart, kop in ((self.filter_kaart, self.filter_kop), (self.horen_kaart, self.horen_kop)):
+            zichtbaar = any(not r.isHidden() for r in kaart.findChildren(Rij))
+            kaart.setVisible(zichtbaar)
+            kop.setVisible(zichtbaar)
+        self.deps.refresh()
 
-    def zet(self, werk, aan: bool, tekst: str = "") -> None:
-        op_achtergrond(self, lambda: werk(aan), lambda _u: self.melding.toon(tekst, "goed") if tekst else None)
+    def zet(self, werk, aan, tekst: str = "") -> None:
+        def klaar(uit) -> None:
+            if uit is False:   # a backend that says it did not work: say so and show the real state
+                self.melding.toon(t("Dat lukte niet.", "That did not work."), "fout")
+                self.ververs()
+            elif tekst:
+                self.melding.toon(tekst, "goed")
+        op_achtergrond(self, lambda: werk(aan), klaar)
+
+    def zet_osk(self, aan: bool) -> None:
+        self.zet(bi.zet_schermtoetsenbord, aan)
+
+    def kies_filter(self) -> None:
+        menu_bij(self.filter_knop, [("vink" if k == self.filter_nu else "palet", filter_name(k),
+                                     lambda k=k: self.zet_filter(k)) for k in ["uit", *self.filters]])
+
+    def zet_filter(self, filter_: str) -> None:
+        self.filter_nu = filter_
+        self.filter_knop.setText(filter_name(filter_))
+        self.zet(bi.zet_kleurfilter, filter_)
+
+    def live_captions(self) -> None:
+        if bi.VOORBEELD:
+            return
+        if self.captions_geinstalleerd:
+            start("flatpak", "run", bi.LIVE_CAPTIONS)
+        else:
+            start("bugos-store", f"appstream://{bi.LIVE_CAPTIONS}")
 
     def zoom(self, stap: int) -> None:
         op_achtergrond(self, lambda: bi.vergrootglas(stap), lambda ok: None if ok else self.melding.toon(

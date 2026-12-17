@@ -471,6 +471,41 @@ the card, the driver from `cat /sys/module/nvidia/version` and whether it is a d
 - [ ] After a sleep that failed or drained the battery: Settings > Power shows one line with **Details**, and
       Troubleshoot lists **Sleep** with **Power settings**
 
+**Family** (beta; Settings > Account and privacy > Family; a second, standard account as the child)
+- [ ] **Add a child** makes a standard account (asks for the administrator password once) and it shows under Your
+      family with "No limits"; `cat /var/lib/bugos/family/policy.json` lists it
+- [ ] **Screen time**: a limit of 10 minutes for today. Sign in as the child: after 5 and 9 minutes a notification in
+      the child's language ("5 minutes left", "1 minute left"); at 10 minutes the screen locks; unlocked again, the
+      session ends within a minute (`journalctl -t bugos-family`)
+- [ ] Signing in again as the child that day is refused (SDDM says so), and outside the allowed hours too
+      (`cat /etc/security/bugos-family-time.conf`); the parent can still sign in. Limits off: the child can sign in
+- [ ] The Family page shows the child's screen time today ("Today 9 min of 10 min"), the same as
+      `/var/lib/bugos/family/usage/<child>.json`; a suspend in between does not count
+- [ ] **Family-safe DNS** on (Cloudflare for Families): `resolvectl status` shows the global DNS servers with
+      `+DNSOverTLS` (opportunistic), and a known adult test domain does not load in Firefox. Firefox's own DNS over
+      HTTPS can go around it (write down whether it does); router names (`fritz.box`, a printer) still work
+- [ ] With a VPN that takes all DNS (or a connection with its own `~.` domain) the Family page names that connection
+      under Family-safe DNS
+
+**Accessibility** (Settings > Accessibility; rows with Beta are new)
+- [ ] **Animation effects** off: windows and menus open without fading or sliding; on again: the old speed is back.
+      Light mode (Gaming and coding) on: the switch is greyed with "Off while Light mode is on."
+- [ ] **Pointer colour** White: the pointer turns white in every app at once; Black: back to the BugOS pointer
+- [ ] **Colour filter**: each of Grayscale, Red-green (both) and Blue-yellow visibly changes the colours at once and
+      stays after signing out and in; Off puts the colours back. Write down the KWin version (`kwin_wayland --version`)
+- [ ] **Invert colours** and Windows key + Ctrl + I both invert the screen, and again puts it back
+- [ ] **Mono audio**: a stereo test (left/right) plays on both speakers or both earbuds; off: left and right again. Row
+      not there: write down `wpctl settings | grep mono`
+- [ ] **Flash the screen for alerts**: a terminal `printf '\a'` flashes the screen
+- [ ] **Live captions**: "Get it in the Store" opens the Store at Live Captions; after installing, the row says Open
+      and captions show for a video
+- [ ] **Bounce keys**, **Mouse keys** (the numeric keypad moves the pointer, 5 clicks), **Sticky keys**, **Slow keys**
+      each work at once without signing out
+- [ ] **On-screen keyboard** on: tapping a text field (touch screen) or clicking one shows the keyboard; off: it does
+      not come any more
+- [ ] **Windows key + Ctrl + Enter** starts the screen reader (Orca speaks), and again stops it; the Screen reader
+      switch follows
+
 **Screens**
 - [ ] An OLED monitor (for example 5120x2160): in dark with True black, black areas are really off (no grey glow in a
       dark room), and there is no colour fringe around text; the pointer is sharp at 150% and 200% scaling

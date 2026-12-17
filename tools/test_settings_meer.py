@@ -462,7 +462,7 @@ for _woord in ("secure boot", "versleuteling", "telemetry", "connectivity"):
     app.processEvents()
     gevonden = [r.titel.text() for r in venster.paginas["start"].zoek_kaart.findChildren(mod.Rij)]
     klopt("Privacy en beveiliging" in gevonden, f"zoeken: '{_woord}' vindt Privacy en beveiliging ({gevonden[:3]})")
-klopt(mod.GROEP_VAN["privacy"].uen == "Your name and password, clock and language, privacy and security."
+klopt(mod.GROEP_VAN["privacy"].uen == "Your name and password, family, clock and language, privacy and security."
       and mod.GROEP_VAN["privacydetails"].sleutel == "account"
       and mod.begin_pagina(["privacydetails"]) == "privacydetails",
       "Account and privacy: its description names privacy and security; 'bugos-settings privacydetails' works")

@@ -40,7 +40,8 @@ def status_van(script: str, *voor: str) -> bool:
         # (Game mode: what the preview has, so the lines about settings it overrides can be shown.)
         return (script in ("bugos-updates", "bugos-panel", "bugos-schil") and voor != ("startup-menu",)) or \
             (script, voor) == ("bugos-game-mode", ("calls",)) or \
-            ((script, voor) == ("bugos-game-mode", ()) and bool(bi._VB.get("game_mode", False)))
+            ((script, voor) == ("bugos-game-mode", ()) and bool(bi._VB.get("game_mode", False))) or \
+            ((script, voor) == ("bugos-light-mode", ()) and bool(bi._VB.get("light_mode", False)))
     if not bestaat(script):
         return False
     # draai() vangt de uitvoer op (geen terminal): bugos-updates geeft dan het ene woord, geen zin voor mensen (A-15).
@@ -305,6 +306,9 @@ class Schakelaars:
             if game_mode:   # the preview remembers it, for the lines of the settings game mode overrides
                 bi._VB["game_mode"] = aan
                 deps.shared_changed()
+            elif (script, voor) == ("bugos-light-mode", ()):   # and light mode, for Accessibility's animations
+                bi._VB["light_mode"] = aan
+                deps.shared_changed()
             return
         schuif = self.schakels[(script, voor)]
         schuif.setEnabled(False)
@@ -316,7 +320,7 @@ class Schakelaars:
         def gelezen(stand) -> None:
             schuif.zet_stil(stand is True)
             schuif.setEnabled(True)
-            if game_mode:   # Night light, Do not disturb, power mode ...: their lines follow at once
+            if game_mode or script == "bugos-light-mode":   # the lines of the settings they affect follow at once
                 deps.shared_changed()
         sein.klaar.connect(lambda _c: op_achtergrond(self, lambda: status_van(script, *voor), gelezen))
 

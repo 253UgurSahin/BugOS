@@ -20,6 +20,8 @@
      "page": "", "group": "bugos"},
     {"id": "radio", "hosts": ["all.api.radio-browser.info", "de1.api.radio-browser.info", "fi1.api.radio-browser.info"],
      "to": "radio-browser.info", "page": "", "group": "bugos"},
+    {"id": "family-dns", "hosts": ["family.cloudflare-dns.com", "family.adguard-dns.com", "family-filter-dns.cleanbrowsing.org"],
+     "to": "Cloudflare, AdGuard, CleanBrowsing", "page": "family", "group": "bugos"},
     {"id": "fsr4", "hosts": [], "to": "AMD", "page": "graphics-card", "group": "apps"},
     {"id": "dlss", "hosts": [], "to": "Nvidia", "page": "graphics-card", "group": "apps"},
     {"id": "mods", "hosts": [], "to": "Nexus Mods, Thunderstore", "page": "", "group": "apps"},
